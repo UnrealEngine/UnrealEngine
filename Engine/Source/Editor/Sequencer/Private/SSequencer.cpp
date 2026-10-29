@@ -1912,31 +1912,15 @@ void SSequencer::FillAdvancedMenu(FMenuBuilder& MenuBuilder)
 	{
 		auto SetNetworkMode = [WeakSequencer = SequencerPtr](EMovieSceneServerClientMask InMode)
 		{
-			TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin();
-			if (SequencerPin)
+			if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
 			{
-				// When changing the enumlated network mode, we have to re-initialize and re-compile the 
-				// sequence data to ensure that the emulation is reading the correct client/server/all data
-				FMovieSceneRootEvaluationTemplateInstance& Template = SequencerPin->GetEvaluationTemplate();
-
-				UMovieSceneSequence* RootSequence = Template.GetRootSequence();
-
-				// Set the new emulation mode
-				Template.SetEmulatedNetworkMask(InMode);
-				// Since sequencer owns its own compiled data manager, it's ok to override the mask here and reset everything
-				Template.GetCompiledDataManager()->SetEmulatedNetworkMask(InMode);
-				// Reinitialize the template again
-				Template.Initialize(*RootSequence, *SequencerPin, Template.GetCompiledDataManager());
+				Sequencer->SetEmulatedNetworkMask(InMode);
 			}
 		};
 		auto IsNetworkModeChecked = [WeakSequencer = SequencerPtr](EMovieSceneServerClientMask InMode)
 		{
-			TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin();
-			if (SequencerPin)
-			{
-				return InMode == SequencerPin->GetEvaluationTemplate().GetEmulatedNetworkMask();
-			}
-			return false;
+			const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+			return Sequencer.IsValid() ? Sequencer->GetEmulatedNetworkMask() == InMode : false;
 		};
 
 		MenuBuilder.AddMenuEntry(

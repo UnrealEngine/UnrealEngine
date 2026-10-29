@@ -5,6 +5,7 @@
 
 #include "EditorSubsystem.h"
 
+#include "MovieSceneFwd.h"
 #include "MovieSceneTimeUnit.h"
 #include "Containers/SortedMap.h"
 #include "Containers/UnrealString.h"
@@ -380,6 +381,18 @@ public:
 	/** Focus the parent sequence and wait for its editor world evaluation. Fails when the parent is hidden from scripting in this editor. */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	UE_API UAsyncFunctionResultVoid* FocusParentSequenceAsync();
+
+	/** Set the network mode the active Sequencer's root sequence emulates during playback and recompile to match. Raises when no Sequencer is open or the mask is None. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SetEmulatedNetworkMask(const EMovieSceneServerClientMask NetworkMask);
+
+	/** Set the network mode the active Sequencer's root sequence emulates during playback and wait for evaluation. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API UAsyncFunctionResultVoid* SetEmulatedNetworkMaskAsync(const EMovieSceneServerClientMask NetworkMask);
+
+	/** The network mode the active Sequencer's root sequence emulates during playback. Session state; not saved with the sequence. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API EMovieSceneServerClientMask GetEmulatedNetworkMask() const;
 
 	/** Retrieve the scripting layer */
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
@@ -792,7 +805,7 @@ private:
 	UE_API void AddTrackRowMetadataCustomizations(TSharedRef<IDetailsView> DetailsView, TSharedPtr<ISequencer> ActiveSequencer, UMovieSceneSequence* Sequence);
 	UE_API void OnTrackRowMetadataMenuBeingDestroyed(const TSharedRef<IMenu>& Menu, TSharedRef<IDetailsView> DetailsView);
 
-	UE_API TSharedPtr<ISequencer> GetActiveSequencer();
+	UE_API TSharedPtr<ISequencer> GetActiveSequencer() const;
 
 	/** The playback context of the active Level Sequence editor, or null after raising a scripting error. */
 	TSharedPtr<FLevelSequencePlaybackContext> GetActivePlaybackContext();

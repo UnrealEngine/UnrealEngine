@@ -246,6 +246,18 @@ namespace UE::LevelSequenceEditor::Tests
 		return GEditor ? GEditor->GetEditorSubsystem<ULevelSequenceEditorSubsystem>() : nullptr;
 	}
 
+	/** Resets the emulated network mask to All on exit, so one test's mask choice never leaks into the next. */
+	struct FResetEmulatedNetworkMaskOnExit
+	{
+		~FResetEmulatedNetworkMaskOnExit()
+		{
+			if (ULevelSequenceEditorSubsystem* const Subsystem = GetSubsystem())
+			{
+				Subsystem->SetEmulatedNetworkMask(EMovieSceneServerClientMask::All);
+			}
+		}
+	};
+
 	/** Waits for an async result, then runs the checks, which may release the fixture they captured. */
 	class FCheckAsyncResult final : public IAutomationLatentCommand
 	{
@@ -289,7 +301,7 @@ namespace UE::LevelSequenceEditor::Tests
 	{
 		return ConvertFrameTime(Sequencer.GetLocalTime().Time, Sequencer.GetFocusedTickResolution(), Sequencer.GetFocusedDisplayRate()).RoundToFrame().Value;
 	}
-}
+} // namespace UE::LevelSequenceEditor::Tests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorNoSequencerErrorTests,
 	"AI.Sequencer.LevelSequenceEditorTools.ScriptErrors.NoSequencer",
@@ -599,6 +611,15 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 	TestTrue(TEXT("No hidden outliner nodes are returned"),
 		Nodes.Param<TArray<FLevelSequenceOutlinerNodeHandle>>(TEXT("ReturnValue")).IsEmpty());
 
+	FScriptCall GetNetworkMask(Subsystem, TEXT("GetEmulatedNetworkMask"));
+	TestTrue(TEXT("GetEmulatedNetworkMask refuses a hidden root sequence"),
+		GetNetworkMask.CallAndCaptureErrors().Contains(TEXT("hidden or read-only")));
+
+	FScriptCall SetNetworkMask(Subsystem, TEXT("SetEmulatedNetworkMask"));
+	SetNetworkMask.Param<EMovieSceneServerClientMask>(TEXT("NetworkMask")) = EMovieSceneServerClientMask::Client;
+	TestTrue(TEXT("SetEmulatedNetworkMask refuses a hidden root sequence"),
+		SetNetworkMask.CallAndCaptureErrors().Contains(TEXT("hidden or read-only")));
+
 	const TSharedPtr<ISequencer> Sequencer = Fixture.Sequencer.Pin();
 	const FFrameTime TimeBefore = Sequencer->GetGlobalTime().Time;
 	const TStrongObjectPtr<UAsyncFunctionResultVoid> Played(Subsystem->PlayAsync());
@@ -637,6 +658,80 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 		OpenedUnlisted->bIsComplete && OpenedUnlisted->Error.Contains(TEXT("hidden or read-only")));
 	TestEqual(TEXT("The refused unlisted open leaves the root sequence open"),
 		ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence(), Fixture.Sequence.Get());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorNetworkEmulationSubSequenceTests,
+	"AI.Sequencer.LevelSequenceEditorTools.NetworkEmulation.ExcludesSubSequence",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FLevelSequenceEditorNetworkEmulationSubSequenceTests::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+	ULevelSequenceEditorSubsystem* const Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Level sequence editor subsystem"), Subsystem))
+	{
+		return false;
+	}
+
+	FFixtureOptions Options;
+	Options.KeyedActorOwner = EKeyedActorOwner::Child;
+	const FOpenSequenceFixture Fixture(Options);
+	if (!TestTrue(TEXT("The fixture sequence is open in Sequencer"), Fixture.IsOpen()))
+	{
+		return false;
+	}
+	const TSharedPtr<ISequencer> Sequencer = Fixture.Sequencer.Pin();
+	const FResetEmulatedNetworkMaskOnExit ResetMaskOnExit;
+
+	// The keyed actor moves linearly from X=0 at 0s to X=1200 at 4s, so 1 second in reads a quarter of that.
+	Fixture.SubSection->SetNetworkMask(EMovieSceneServerClientMask::Server);
+	const FFrameRate TickResolution = Fixture.Sequence->GetMovieScene()->GetTickResolution();
+	Sequencer->SetLocalTimeDirectly(FFrameTime(TickResolution.AsFrameNumber(1.0)));
+
+	Subsystem->SetEmulatedNetworkMask(EMovieSceneServerClientMask::Server);
+	Sequencer->ForceEvaluate();
+	TestEqual(TEXT("Emulating Server evaluates the Server-only sub-sequence"), Fixture.GetKeyedActorX(), KeyedUnitsPerSecond * 1.0);
+
+	Subsystem->SetEmulatedNetworkMask(EMovieSceneServerClientMask::Client);
+	Sequencer->ForceEvaluate();
+	TestEqual(TEXT("Emulating Client excludes the Server-only sub-sequence"), Fixture.GetKeyedActorX(), 0.0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorNetworkEmulationAsyncTests,
+	"AI.Sequencer.LevelSequenceEditorTools.NetworkEmulation.Async",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FLevelSequenceEditorNetworkEmulationAsyncTests::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+	ULevelSequenceEditorSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Level sequence editor subsystem"), Subsystem))
+	{
+		return false;
+	}
+
+	TSharedRef<FOpenSequenceFixture> Fixture = MakeShared<FOpenSequenceFixture>();
+	if (!TestTrue(TEXT("The fixture sequence is open in Sequencer"), Fixture->IsOpen()))
+	{
+		return false;
+	}
+
+	const TStrongObjectPtr<UAsyncFunctionResultVoid> NoneResult(Subsystem->SetEmulatedNetworkMaskAsync(EMovieSceneServerClientMask::None));
+	TestTrue(TEXT("SetEmulatedNetworkMaskAsync fails immediately on None"),
+		NoneResult->bIsComplete && NoneResult->Error.Contains(TEXT("cannot set the emulation mask to None")));
+
+	UAsyncFunctionResultVoid* Result = Subsystem->SetEmulatedNetworkMaskAsync(EMovieSceneServerClientMask::Server);
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FCheckAsyncResult>(this, Result,
+		[this, Fixture, Subsystem](UAsyncFunctionResultVoid& Completed)
+		{
+			TestTrue(TEXT("SetEmulatedNetworkMaskAsync succeeds"), Completed.Error.IsEmpty());
+			TestTrue(TEXT("SetEmulatedNetworkMaskAsync sets Server"), Subsystem->GetEmulatedNetworkMask() == EMovieSceneServerClientMask::Server);
+			Subsystem->SetEmulatedNetworkMask(EMovieSceneServerClientMask::All);
+		}));
+
 	return true;
 }
 

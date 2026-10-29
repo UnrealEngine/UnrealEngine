@@ -22,6 +22,7 @@
 #include "Misc/FrameRate.h"
 #include "Misc/Guid.h"
 #include "Misc/QualifiedFrameTime.h"
+#include "MovieSceneFwd.h"
 #include "MovieSceneBinding.h"
 #include "MovieSceneSequenceID.h"
 #include "Templates/SharedPointer.h"
@@ -682,6 +683,12 @@ public:
 	/** Snaps to the closest available speed to the current one.
 	 * Useful when external systems update the available speeds so the current speed is no longer valid. */
 	virtual void SnapToClosestPlaybackSpeed() = 0;
+
+	/** Set the network mode this Sequencer emulates during playback, re-initializing and re-compiling so evaluation reads the correct client/server/all data. */
+	virtual void SetEmulatedNetworkMask(EMovieSceneServerClientMask InMask) {}
+
+	/** Get the network mode this Sequencer emulates during playback. */
+	virtual EMovieSceneServerClientMask GetEmulatedNetworkMask() const { return EMovieSceneServerClientMask::All; }
 
 	/** Get all the keys for the current sequencer selection */
 	virtual void GetKeysFromSelection(TUniquePtr<FSequencerKeyCollection>& KeyCollection, float DuplicateThresoldTime) = 0;

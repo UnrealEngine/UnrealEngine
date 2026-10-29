@@ -916,6 +916,8 @@ public:
 	virtual void UpdatePlaybackRange() override;
 	virtual void SetPlaybackSpeed(float InPlaybackSpeed) override;
 	virtual float GetPlaybackSpeed() const override { return PlaybackSpeed; }
+	virtual void SetEmulatedNetworkMask(const EMovieSceneServerClientMask InMask) override;
+	virtual EMovieSceneServerClientMask GetEmulatedNetworkMask() const override;
 	virtual TArray<FGuid> AddActors(const TArray<TWeakObjectPtr<AActor> >& InActors, bool bSelectActors = true) override;
 	virtual FGuid AddEmptyBinding() override;
 	virtual TArray<FGuid> ConvertToSpawnable(FGuid Guid) override;

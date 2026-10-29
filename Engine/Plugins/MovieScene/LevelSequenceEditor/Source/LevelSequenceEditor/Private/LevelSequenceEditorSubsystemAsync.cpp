@@ -362,3 +362,25 @@ UAsyncFunctionResultVoid* ULevelSequenceEditorSubsystem::FocusParentSequenceAsyn
 	UE::Sequencer::CompleteAfterWorldTick(Result);
 	return Result;
 }
+
+UAsyncFunctionResultVoid* ULevelSequenceEditorSubsystem::SetEmulatedNetworkMaskAsync(const EMovieSceneServerClientMask NetworkMask)
+{
+	UAsyncFunctionResultVoid* const Result = NewObject<UAsyncFunctionResultVoid>();
+
+	const TSharedPtr<ISequencer> Sequencer = UE::Sequencer::Private::RequireReadableSequencer(Result);
+	if (!Sequencer.IsValid())
+	{
+		return Result;
+	}
+
+	if (NetworkMask == EMovieSceneServerClientMask::None)
+	{
+		Result->SetError(TEXT("SetEmulatedNetworkMaskAsync cannot set the emulation mask to None"));
+		return Result;
+	}
+
+	Sequencer->SetEmulatedNetworkMask(NetworkMask);
+	UE::Sequencer::CompleteAfterWorldTick(Result);
+
+	return Result;
+}

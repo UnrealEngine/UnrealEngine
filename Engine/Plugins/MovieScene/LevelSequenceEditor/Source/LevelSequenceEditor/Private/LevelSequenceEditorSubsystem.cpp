@@ -12,6 +12,7 @@
 #include "GameFramework/Actor.h"
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
+#include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Scripting/SequencerModuleScriptingLayer.h"
 #include "SequencerCurveEditorObject.h"
@@ -887,7 +888,7 @@ void ULevelSequenceEditorSubsystem::OnTrackRowMetadataMenuBeingDestroyed(const T
 	}
 }
 
-TSharedPtr<ISequencer> ULevelSequenceEditorSubsystem::GetActiveSequencer()
+TSharedPtr<ISequencer> ULevelSequenceEditorSubsystem::GetActiveSequencer() const
 {
 	for (TWeakPtr<ISequencer> Ptr : Sequencers)
 	{
@@ -902,6 +903,50 @@ TSharedPtr<ISequencer> ULevelSequenceEditorSubsystem::GetActiveSequencer()
 	}
 
 	return nullptr;
+}
+
+void ULevelSequenceEditorSubsystem::SetEmulatedNetworkMask(const EMovieSceneServerClientMask NetworkMask)
+{
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!Sequencer.IsValid())
+	{
+		RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
+		return;
+	}
+
+	const FMovieSceneRootEvaluationTemplateInstance& Template = Sequencer->GetEvaluationTemplate();
+	if (!GetScriptableMovieScene(Template.GetRootSequence(), false, TEXT("root level sequence"))
+		|| !GetScriptableMovieScene(Sequencer->GetFocusedMovieSceneSequence(), false, TEXT("focused level sequence")))
+	{
+		return;
+	}
+
+	if (NetworkMask == EMovieSceneServerClientMask::None)
+	{
+		RaiseScriptingError(TEXT("SetEmulatedNetworkMask cannot set the emulation mask to None"));
+		return;
+	}
+
+	Sequencer->SetEmulatedNetworkMask(NetworkMask);
+}
+
+EMovieSceneServerClientMask ULevelSequenceEditorSubsystem::GetEmulatedNetworkMask() const
+{
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!Sequencer.IsValid())
+	{
+		RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
+		return EMovieSceneServerClientMask::All;
+	}
+
+	const FMovieSceneRootEvaluationTemplateInstance& Template = Sequencer->GetEvaluationTemplate();
+	if (!GetScriptableMovieScene(Template.GetRootSequence(), false, TEXT("root level sequence"))
+		|| !GetScriptableMovieScene(Sequencer->GetFocusedMovieSceneSequence(), false, TEXT("focused level sequence")))
+	{
+		return EMovieSceneServerClientMask::All;
+	}
+
+	return Sequencer->GetEmulatedNetworkMask();
 }
 
 TSharedPtr<FLevelSequencePlaybackContext> ULevelSequenceEditorSubsystem::GetActivePlaybackContext()

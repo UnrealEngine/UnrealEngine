@@ -130,14 +130,14 @@ ENUM_CLASS_FLAGS(EMovieSceneSequenceFlags);
 /**
  * 
  */
-UENUM(Flags, meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+UENUM(Flags, meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor = "true", PythonType))
 enum class EMovieSceneServerClientMask : uint8
 {
 	None           = 0 UMETA(Hidden),
 	Server         = 1 << 0,
 	Client         = 1 << 1,
 
-	All            = Server | Client UMETA(Hidden)
+	All            = Server | Client
 };
 ENUM_CLASS_FLAGS(EMovieSceneServerClientMask)
 

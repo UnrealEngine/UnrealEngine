@@ -207,7 +207,19 @@ namespace UE::LevelSequenceEditor::SubsystemTests
 		Call.Param<FName>(TEXT("ComponentName")) = ComponentName;
 		return Call.CallAndCaptureErrors();
 	}
-}
+
+	/** Resets the emulated network mask to All on exit, so one test's mask choice never leaks into the next. */
+	struct FResetEmulatedNetworkMaskOnExit
+	{
+		~FResetEmulatedNetworkMaskOnExit()
+		{
+			if (ULevelSequenceEditorSubsystem* const Subsystem = GetSubsystem())
+			{
+				Subsystem->SetEmulatedNetworkMask(EMovieSceneServerClientMask::All);
+			}
+		}
+	};
+} // namespace UE::LevelSequenceEditor::SubsystemTests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorSubsystemNoSequencerTest,
 	"Sequencer.LevelSequenceEditor.Subsystem.NoSequencer",
@@ -243,6 +255,48 @@ bool FLevelSequenceEditorSubsystemNoSequencerTest::RunTest(const FString& Parame
 	TestTrue(TEXT("RemoveAllBindings raises"), ErrorOf(TEXT("RemoveAllBindings")).Contains(NoSequencer));
 	TestTrue(TEXT("RemoveInvalidBindings raises"), ErrorOf(TEXT("RemoveInvalidBindings")).Contains(NoSequencer));
 	TestTrue(TEXT("RebindComponent raises"), ErrorOf(TEXT("RebindComponent")).Contains(NoSequencer));
+	TestTrue(TEXT("GetEmulatedNetworkMask raises"), ErrorOf(TEXT("GetEmulatedNetworkMask")).Contains(NoSequencer));
+	TestTrue(TEXT("SetEmulatedNetworkMask raises"), ErrorOf(TEXT("SetEmulatedNetworkMask")).Contains(NoSequencer));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorSubsystemNetworkEmulationTest,
+	"Sequencer.LevelSequenceEditor.Subsystem.NetworkEmulation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLevelSequenceEditorSubsystemNetworkEmulationTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::SubsystemTests;
+
+	ULevelSequenceEditorSubsystem* const Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem))
+	{
+		return false;
+	}
+
+	const FBindingSequence Fixture(TEXT("NetworkEmulation"));
+	if (!TestTrue(TEXT("Sequence opens"), ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Fixture.Sequence.Get())))
+	{
+		return false;
+	}
+	const FCloseSequenceOnExit CloseOnExit;
+	const FResetEmulatedNetworkMaskOnExit ResetMaskOnExit;
+
+	TestTrue(TEXT("Defaults to All"), Subsystem->GetEmulatedNetworkMask() == EMovieSceneServerClientMask::All);
+
+	Subsystem->SetEmulatedNetworkMask(EMovieSceneServerClientMask::Client);
+	TestTrue(TEXT("Reads back Client"), Subsystem->GetEmulatedNetworkMask() == EMovieSceneServerClientMask::Client);
+
+	Subsystem->SetEmulatedNetworkMask(EMovieSceneServerClientMask::Server);
+	TestTrue(TEXT("Reads back Server"), Subsystem->GetEmulatedNetworkMask() == EMovieSceneServerClientMask::Server);
+
+	{
+		FSubsystemScriptCall Call(Subsystem, TEXT("SetEmulatedNetworkMask"));
+		Call.Param<EMovieSceneServerClientMask>(TEXT("NetworkMask")) = EMovieSceneServerClientMask::None;
+		TestTrue(TEXT("None raises"), Call.CallAndCaptureErrors().Contains(TEXT("cannot set the emulation mask to None")));
+	}
+	TestTrue(TEXT("Mask unchanged after None"), Subsystem->GetEmulatedNetworkMask() == EMovieSceneServerClientMask::Server);
 
 	return true;
 }

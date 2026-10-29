@@ -99,7 +99,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"SetPlaybackContext", "ResetPlaybackContext",
 		"SetCurveEditorViewMode", "FrameAllCurves", "FrameCurveEditorSelection",
 		"SetNodeHidden", "SetNodeIsolated", "ShowAllNodes",
-		"OpenCinematicViewport", "CloseCinematicViewport", "SetFilmOverlay", "SetFilmOverlayFrameEnabled", "SetFilmOverlayTint", "SetFilmOverlayFrameTint", "SetSafeFrameSize", "SetLetterboxAspectRatio"
+		"OpenCinematicViewport", "CloseCinematicViewport", "SetFilmOverlay", "SetFilmOverlayFrameEnabled", "SetFilmOverlayTint", "SetFilmOverlayFrameTint", "SetSafeFrameSize", "SetLetterboxAspectRatio",
+		"SetEmulatedNetworkMask", "SetEmulatedNetworkMaskAsync"
 	};
 	const TSet<FName> ReadNames = {
 		"GetBoundObjectsForBinding", "IsCurveEditorOpen", "GetCurveEditorChannelsWithSelectedKeys", "GetCurveEditorSelectedKeys", "IsCurveShown",
@@ -108,7 +109,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"GetPlaybackContextOptions", "GetPlaybackContext",
 		"GetCurveEditorViewMode",
 		"GetHiddenNodes", "IsNodeHidden", "GetIsolatedNodes", "IsNodeIsolated",
-		"IsCinematicViewportOpen", "GetOpenCinematicViewports", "GetActiveCinematicViewport", "GetFilmOverlayNames", "GetFilmOverlay", "GetFilmOverlayFrameNames", "IsFilmOverlayFrameEnabled", "GetEnabledFilmOverlayFrames", "GetFilmOverlayTint", "GetFilmOverlayFrameTint", "GetSafeFrameSize", "GetLetterboxAspectRatio"
+		"IsCinematicViewportOpen", "GetOpenCinematicViewports", "GetActiveCinematicViewport", "GetFilmOverlayNames", "GetFilmOverlay", "GetFilmOverlayFrameNames", "IsFilmOverlayFrameEnabled", "GetEnabledFilmOverlayFrames", "GetFilmOverlayTint", "GetFilmOverlayFrameTint", "GetSafeFrameSize", "GetLetterboxAspectRatio",
+		"GetEmulatedNetworkMask"
 	};
 	const TSet<FName> OutlinerNames = { "GetOutlinerNodes", "GetOutlinerPaths", "SetNodesExpandedByPath", "IsNodeExpandedByPath", "ExpandAllOutlinerNodes", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "SetOutlinerSelection", "GetNodeLabel", "SetNodeExpanded", "IsNodeExpanded", "SetNodeMuted", "SetNodeSolo", "GetMutedNodes", "GetSoloedNodes", "SetNodeDeactivated", "GetDeactivatedNodes", "SetNodeLocked", "GetLockedNodes", "SetNodePinned", "GetPinnedNodes", "SetNodeHidden", "GetHiddenNodes", "IsNodeHidden", "SetNodeIsolated", "GetIsolatedNodes", "IsNodeIsolated", "ShowAllNodes" };
 	const TSet<FName> FilmOverlayNames = {
@@ -151,7 +153,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "PasteSectionsFromText" || Name == "PasteFoldersFromText"
 			|| Name == "GetPlaybackContextOptions" || Name == "GetPlaybackContext"
 			|| Name == "SetPlaybackContext" || Name == "ResetPlaybackContext"
-			|| Name == "SetCurveEditorViewMode" || Name == "GetCurveEditorViewMode" || Name == "FrameAllCurves" || Name == "FrameCurveEditorSelection")
+			|| Name == "SetCurveEditorViewMode" || Name == "GetCurveEditorViewMode" || Name == "FrameAllCurves" || Name == "FrameCurveEditorSelection"
+			|| Name == "SetEmulatedNetworkMask" || Name == "GetEmulatedNetworkMask")
 		{
 			TestTrue(TEXT("Python-only tool has Python exposure"), Function->HasMetaData("PythonCallable"));
 			TestFalse(TEXT("Python-only tool adds no Blueprint surface"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
@@ -161,7 +164,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			TestTrue(TEXT("Existing Blueprint signature remains callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
 		}
 	}
-	TestEqual(TEXT("Reviewed live subsystem method count"), ToolCount, 110);
+	TestEqual(TEXT("Reviewed live subsystem method count"), ToolCount, ReadNames.Num() + WriteNames.Num());
 	const UFunction* CreateCamera = SubsystemClass->FindFunctionByName("CreateCamera");
 	if (TestNotNull(TEXT("CreateCamera exists"), CreateCamera))
 	{

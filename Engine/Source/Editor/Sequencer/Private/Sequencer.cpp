@@ -5984,6 +5984,37 @@ void FSequencer::RestorePlaybackSpeedAfterPlay()
 	PlaybackSpeed = PlaybackSpeedBeforePlay;
 }
 
+void FSequencer::SetEmulatedNetworkMask(const EMovieSceneServerClientMask InMask)
+{
+	if (!ensure(InMask != EMovieSceneServerClientMask::None))
+	{
+		return;
+	}
+
+	UMovieSceneSequence* const TemplateRootSequence = RootTemplateInstance.GetRootSequence();
+	if (!ensure(TemplateRootSequence))
+	{
+		return;
+	}
+
+	UMovieSceneCompiledDataManager* const TemplateCompiledDataManager = RootTemplateInstance.GetCompiledDataManager();
+	if (!ensure(TemplateCompiledDataManager))
+	{
+		return;
+	}
+
+	// When changing the emulated network mode, re-initialize and re-compile the sequence data so the
+	// emulation reads the correct client/server/all data
+	RootTemplateInstance.SetEmulatedNetworkMask(InMask);
+	TemplateCompiledDataManager->SetEmulatedNetworkMask(InMask);
+	RootTemplateInstance.Initialize(*TemplateRootSequence, *this, TemplateCompiledDataManager);
+}
+
+EMovieSceneServerClientMask FSequencer::GetEmulatedNetworkMask() const
+{
+	return RootTemplateInstance.GetEmulatedNetworkMask();
+}
+
 EPlaybackMode::Type FSequencer::GetPlaybackMode() const
 {
 	if (PlaybackState == EMovieScenePlayerStatus::Playing)
