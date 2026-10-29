@@ -130,6 +130,13 @@ static TAutoConsoleVariable<float> CVarLumenRefScreenTracesPullbackBias(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarLumenRefScreenTracesPullbackTMin(
+	TEXT("r.LumenRef.ScreenTraces.PullbackTMin"),
+	1.0f,
+	TEXT("Distance from the ray origin which the pullback is never allowed to re-enter. This avoids self-intersection artifacts when pullback bias pushes a short ray back into the surface."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarLumenRefScreenTracesMaxDistance(
 	TEXT("r.LumenRef.ScreenTraces.MaxDistance"),
 	100.0f,
@@ -468,6 +475,7 @@ class FLumenRefInitialSampling : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(float, ScreenTraceRelativeDepthThickness)
 		SHADER_PARAMETER(float, ScreenTraceMaxTraceDistance)
 		SHADER_PARAMETER(float, ScreenTracePullbackBias)
+		SHADER_PARAMETER(float, ScreenTracePullbackTMin)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
@@ -530,6 +538,7 @@ class FLumenRefDirectLighting : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(float, ScreenTraceRelativeDepthThickness)
 		SHADER_PARAMETER(float, ScreenTraceMaxTraceDistance)
 		SHADER_PARAMETER(float, ScreenTracePullbackBias)
+		SHADER_PARAMETER(float, ScreenTracePullbackTMin)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -763,6 +772,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 			PassParameters->ScreenTraceMaxIterations = CVarLumenRefScreenTracesMaxIterations.GetValueOnRenderThread();
 			PassParameters->ScreenTraceRelativeDepthThickness = RelativeDepthThickness;
 			PassParameters->ScreenTracePullbackBias = FMath::Max(CVarLumenRefScreenTracesPullbackBias.GetValueOnRenderThread(), 0.0f);
+			PassParameters->ScreenTracePullbackTMin = FMath::Max(CVarLumenRefScreenTracesPullbackTMin.GetValueOnRenderThread(), 0.0f);
 			PassParameters->ScreenTraceMaxTraceDistance = CVarLumenRefScreenTracesMaxDistance.GetValueOnRenderThread();
 			PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
 
@@ -816,6 +826,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 			PassParameters->ScreenTraceMaxIterations = CVarLumenRefScreenTracesMaxIterations.GetValueOnRenderThread();
 			PassParameters->ScreenTraceRelativeDepthThickness = RelativeDepthThickness;
 			PassParameters->ScreenTracePullbackBias = FMath::Max(CVarLumenRefScreenTracesPullbackBias.GetValueOnRenderThread(), 0.0f);
+			PassParameters->ScreenTracePullbackTMin = FMath::Max(CVarLumenRefScreenTracesPullbackTMin.GetValueOnRenderThread(), 0.0f);
 			PassParameters->ScreenTraceMaxTraceDistance = CVarLumenRefScreenTracesMaxDistance.GetValueOnRenderThread();
 			PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
 

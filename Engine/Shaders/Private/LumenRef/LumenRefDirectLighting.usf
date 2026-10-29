@@ -41,6 +41,7 @@ float ScreenTraceMaxIterations;
 float ScreenTraceRelativeDepthThickness;
 float ScreenTraceMaxTraceDistance;
 float ScreenTracePullbackBias;
+float ScreenTracePullbackTMin;
 
 #if DEBUG_MODE
 void PrintLightType(inout FDebugContext DebugContext, FDeferredLightData LightData)
@@ -238,7 +239,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 					#endif
 
 					// Advance world space ray based on trace distance
-					Ray.TMin = clamp(ScreenRayT - ScreenTracePullbackBias, Ray.TMin, Ray.TMax);
+					float MaxPullback = max(ScreenRayT - ScreenTracePullbackTMin, 0.0);
+					Ray.TMin = clamp(ScreenRayT - min(ScreenTracePullbackBias, MaxPullback), Ray.TMin, Ray.TMax);
 				}
 
 				ApplyRayBias(Ray, Material.WorldNormal, GBufferRayBias);
