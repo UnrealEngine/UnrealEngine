@@ -1291,7 +1291,11 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 			}
 		}
 
-		if (!TargetStatus->ClosestNativeClassOfTarget)
+		if (!CanStripUncookableSoftObjectPaths(SaveContext.GetTargetCapabilities(), SaveContext.GetTargetPlatform()))
+		{
+			bIncludeInRealm = true;
+		}
+		else if (!TargetStatus->ClosestNativeClassOfTarget)
 		{
 			// If we can't find the class, treat it conservatively as NeedsCook=true
 

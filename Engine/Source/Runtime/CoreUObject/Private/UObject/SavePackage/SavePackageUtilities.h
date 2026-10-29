@@ -214,6 +214,13 @@ bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapab
 const UClass* FindClassDisallowedByITargetPlatform(const UObject* Object, const ITargetPlatform* TargetPlatform);
 #endif
 
+/**
+ * Called during cook saves. Returns whether SoftObjectPaths whose targets do not need to be cooked for the given
+ * platform may be nulled out and excluded from the cook, based on enable settings in config.
+ */
+bool CanStripUncookableSoftObjectPaths(const FTargetPlatformCapabilities& TargetCapabilities,
+	const ITargetPlatform* TargetPlatform);
+
 void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects, FSaveContext& SaveContext,
 	ESaveRealm HarvestedRealm, UObject*& OutMostLikelyCulprit, UObject*& OutReferencer,
 	const FProperty*& OutReferencerProperty, bool& OutIsCulpritArchetype, FString& OutDiagnosticText);

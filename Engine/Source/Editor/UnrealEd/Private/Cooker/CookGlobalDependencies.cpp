@@ -43,6 +43,23 @@ namespace UE::Cook
 			UE_LOGF(LogCook, Display, "\t[Engine]:Core.System.CanStripEditorOnlyExportsAndImports = %ls", bValue ? TEXT("True") : TEXT("False"));
 		}
 
+		// Defaults and platform conditions must match UE::SavePackageUtilities::CanStripUncookableSoftObjectPaths
+		if (!Platform->AllowsEditorObjects() && !Platform->IsClientOnly())
+		{
+			bool bValue = true;
+			GConfig->GetBool(TEXT("CookSettings"), TEXT("bStripUncookableSoftObjectPathsOnServer"), bValue, GEditorIni);
+			Hasher.Update(&bValue, sizeof(bValue));
+			UE_LOGF(LogCook, Display, "\t[Editor]:CookSettings.bStripUncookableSoftObjectPathsOnServer = %ls", bValue ? TEXT("True") : TEXT("False"));
+		}
+
+		if (!Platform->AllowsEditorObjects() && !Platform->IsServerOnly())
+		{
+			bool bValue = true;
+			GConfig->GetBool(TEXT("CookSettings"), TEXT("bStripUncookableSoftObjectPathsOnClient"), bValue, GEditorIni);
+			Hasher.Update(&bValue, sizeof(bValue));
+			UE_LOGF(LogCook, Display, "\t[Editor]:CookSettings.bStripUncookableSoftObjectPathsOnClient = %ls", bValue ? TEXT("True") : TEXT("False"));
+		}
+
 		{
 			bool bCanUseUnversionedPropertySerialization = CanUseUnversionedPropertySerialization(Platform);
 			Hasher.Update(&bCanUseUnversionedPropertySerialization, sizeof(bCanUseUnversionedPropertySerialization));

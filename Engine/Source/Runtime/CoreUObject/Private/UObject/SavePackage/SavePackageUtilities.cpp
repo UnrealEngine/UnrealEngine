@@ -481,6 +481,47 @@ bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapab
 	return true;
 }
 
+bool CanStripUncookableSoftObjectPaths(const FTargetPlatformCapabilities& TargetCapabilities,
+	const ITargetPlatform* TargetPlatform)
+{
+	if (TargetCapabilities.bAllowsEditorObjects)
+	{
+		return false;
+	}
+
+	// Config reads are ignored for incremental cook tracking; CalculateGlobalDependenciesHash covers these settings.
+	if (!TargetCapabilities.bClientOnly)
+	{
+		static bool bStripOnServer = []()
+		{
+			bool bValue = true;
+			UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
+			GConfig->GetBool(TEXT("CookSettings"), TEXT("bStripUncookableSoftObjectPathsOnServer"), bValue, GEditorIni);
+			return bValue;
+		}();
+		if (!bStripOnServer)
+		{
+			return false;
+		}
+	}
+	if (!TargetCapabilities.bServerOnly)
+	{
+		static bool bStripOnClient = []()
+		{
+			bool bValue = true;
+			UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
+			GConfig->GetBool(TEXT("CookSettings"), TEXT("bStripUncookableSoftObjectPathsOnClient"), bValue, GEditorIni);
+			return bValue;
+		}();
+		if (!bStripOnClient)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 /**
  * Find the most likely culprit that caused the objects in the passed in array to be considered illegal for saving.
  *
