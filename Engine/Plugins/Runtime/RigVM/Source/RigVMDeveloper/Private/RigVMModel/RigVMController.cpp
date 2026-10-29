@@ -1164,6 +1164,15 @@ TArray<FString> URigVMController::GeneratePythonCommands(
 {
 	TArray<FString> Commands;
 
+	// Name the controller once: repeated on every line, the expression was close to half of a module's script. Cleared
+	// first, so a graph whose controller cannot be found fails its lines rather than editing the previous graph.
+	const FString ControllerExpression = RigVMPythonUtils::ScriptVariableNames::GraphController;
+	if (InControllerExpression != ControllerExpression)
+	{
+		Commands.Add(FString::Printf(TEXT("%s = None"), *ControllerExpression));
+		Commands.Add(FString::Printf(TEXT("%s = %s"), *ControllerExpression, *InControllerExpression));
+	}
+
 	// Add local variables
 	for (const FRigVMGraphVariableDescription& Variable : GetGraph()->LocalVariables)
 	{
@@ -1173,7 +1182,7 @@ TArray<FString> URigVMController::GeneratePythonCommands(
 		{
 			// FRigVMGraphVariableDescription AddLocalVariable(const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo = true);
 			Commands.Add(FString::Printf(TEXT("%s.add_local_variable_from_object_path('%s', '%s', '%s', %s)"),
-						*InControllerExpression,
+						*ControllerExpression,
 						*VariableName,
 						*Variable.CPPType,
 						Variable.CPPTypeObject ? *Variable.CPPTypeObject->GetPathName() : TEXT(""),
@@ -1183,7 +1192,7 @@ TArray<FString> URigVMController::GeneratePythonCommands(
 		{
 			// FRigVMGraphVariableDescription AddLocalVariable(const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo = true);
 			Commands.Add(FString::Printf(TEXT("%s.add_local_variable('%s', '%s', None, %s)"),
-						*InControllerExpression,
+						*ControllerExpression,
 						*VariableName,
 						*Variable.CPPType,
 						*RigVMPythonUtils::StringToPythonString(Variable.DefaultValue)));
@@ -1191,11 +1200,19 @@ TArray<FString> URigVMController::GeneratePythonCommands(
 	}
 	
 	
-	// All nodes
+	// All nodes. Bindings go after every node: a binding injects a variable node named like the next free
+	// "VariableNode_N", which would take the name a later add_variable_node asks for.
+	TArray<FString> BindingCommands;
+	const FString BindingCall = TEXT(".bind_pin_to_variable(");
 	for (URigVMNode* Node : GetGraph()->GetNodes())
 	{
-		Commands.Append(GetAddNodePythonCommands(Node, InControllerExpression, InLibraryFunctionNames));
+		for (FString& NodeCommand : GetAddNodePythonCommands(Node, ControllerExpression, InLibraryFunctionNames))
+		{
+			TArray<FString>& Destination = NodeCommand.Contains(BindingCall, ESearchCase::CaseSensitive) ? BindingCommands : Commands;
+			Destination.Add(MoveTemp(NodeCommand));
+		}
 	}
+	Commands.Append(MoveTemp(BindingCommands));
 
 	// All links
 	for (URigVMLink* Link : GetGraph()->GetLinks())
@@ -1213,7 +1230,7 @@ TArray<FString> URigVMController::GeneratePythonCommands(
 
 		//bool AddLink(const FString& InOutputPinPath, const FString& InInputPinPath, bool bSetupUndoRedo = true);
 		Commands.Add(FString::Printf(TEXT("%s.add_link('%s', '%s')"),
-					*InControllerExpression,
+					*ControllerExpression,
 					*SourcePinPath,
 					*TargetPinPath));
 	}
@@ -1337,6 +1354,19 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(
 	else if (const URigVMAggregateNode* AggregateNode = Cast<URigVMAggregateNode>(Node))
 	{
 		TArray<FString> InnerNodeCommands = GetAddNodePythonCommands(AggregateNode->GetFirstInnerNode(), InControllerExpression, InLibraryFunctionNames);
+
+		// The inner node is added under the aggregate's name: add_aggregate_pin keeps the node's name, and the lines below
+		// address the aggregate, which is often named apart from its inner node ("Concat_1" around "Concat").
+		const FString InnerNodeName = GetSchema()->GetSanitizedNodeName(AggregateNode->GetFirstInnerNode()->GetName());
+		const FString AggregateNodeName = GetSchema()->GetSanitizedNodeName(AggregateNode->GetName());
+		if (InnerNodeName != AggregateNodeName)
+		{
+			for (FString& InnerNodeCommand : InnerNodeCommands)
+			{
+				InnerNodeCommand.ReplaceInline(*FString::Printf(TEXT("'%s'"), *InnerNodeName), *FString::Printf(TEXT("'%s'"), *AggregateNodeName), ESearchCase::CaseSensitive);
+				InnerNodeCommand.ReplaceInline(*FString::Printf(TEXT("'%s."), *InnerNodeName), *FString::Printf(TEXT("'%s."), *AggregateNodeName), ESearchCase::CaseSensitive);
+			}
+		}
 		Commands.Append(InnerNodeCommands);
 
 		// set_node_position(node_name, position)
@@ -1499,13 +1529,35 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(
 			const FString DefaultValue = Pin->GetDefaultValue();
 			if (!DefaultValue.IsEmpty() && DefaultValue != TEXT("()"))
 			{
-				const FString PinPath = GetSchema()->GetSanitizedPinPath(Pin->GetPinPath());
+				// Only a singleton unit node's original default is the value a new node gets: elsewhere the original is empty,
+				// and on a template node it is the resolved type's default rather than the template's ("None" for "_").
+				// An array anywhere below the pin always writes its value: HasOriginalDefaultValue compares element by element,
+				// so an array of default elements reads as original although the original holds none.
+				const auto ContainsArray = [](const URigVMPin* InPin)
+				{
+					TArray<const URigVMPin*> PinsToVisit = { InPin };
+					for (int32 VisitIndex = 0; VisitIndex < PinsToVisit.Num(); ++VisitIndex)
+					{
+						if (PinsToVisit[VisitIndex]->IsArray())
+						{
+							return true;
+						}
+						PinsToVisit.Append(PinsToVisit[VisitIndex]->GetSubPins());
+					}
+					return false;
+				};
+				const URigVMUnitNode* PinUnitNode = Cast<URigVMUnitNode>(Node);
+				const bool bHasOriginalValue = PinUnitNode && PinUnitNode->IsSingleton() && !ContainsArray(Pin)
+					&& Pin->HasOriginalDefaultValue() && !Pin->HasDefaultValueOverride();
+				if (!bHasOriginalValue)
+				{
+					const FString PinPath = GetSchema()->GetSanitizedPinPath(Pin->GetPinPath());
 
-				Commands.Add(FString::Printf(TEXT("%s.set_pin_default_value('%s', %s)"),
-							*InControllerExpression,
-							*PinPath,
-							*RigVMPythonUtils::StringToPythonString(Pin->GetDefaultValue())));
-
+					Commands.Add(FString::Printf(TEXT("%s.set_pin_default_value('%s', %s)"),
+								*InControllerExpression,
+								*PinPath,
+								*RigVMPythonUtils::StringToPythonString(DefaultValue)));
+				}
 
 				TArray<const URigVMPin*> SubPins = { Pin };
 				for (int32 i = 0; i < SubPins.Num(); ++i)
@@ -1513,8 +1565,16 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(
 					if (SubPins[i]->IsStruct() || SubPins[i]->IsArray())
 					{
 						SubPins.Append(SubPins[i]->GetSubPins());
-						const FString SubPinPath = GetSchema()->GetSanitizedPinPath(SubPins[i]->GetPinPath());
 
+						// A pin is created collapsed; the exceptions (fixed-size arrays, ExpandByDefault metadata) are not applied
+						// on every path a script adds a node by, so their state is always written.
+						const bool bMayBeExpandedOnCreation = SubPins[i]->IsFixedSizeArray() || SubPins[i]->HasMetaData(FRigVMStruct::ExpandPinByDefaultMetaName);
+						if (!SubPins[i]->IsExpanded() && !bMayBeExpandedOnCreation)
+						{
+							continue;
+						}
+
+						const FString SubPinPath = GetSchema()->GetSanitizedPinPath(SubPins[i]->GetPinPath());
 						Commands.Add(FString::Printf(TEXT("%s.set_pin_expansion('%s', %s)"),
 							*InControllerExpression,
 							*SubPinPath,

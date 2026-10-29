@@ -44,6 +44,7 @@ namespace RigVMPythonUtils
 		inline constexpr TCHAR Factory[] = TEXT("factory");
 		inline constexpr TCHAR Library[] = TEXT("library");
 		inline constexpr TCHAR LibraryController[] = TEXT("library_controller");
+		inline constexpr TCHAR GraphController[] = TEXT("controller");
 	}
 
 	/** Returns the Python expression that names InStruct, such as unreal.RigElementKey. Returns an empty name without Python. */

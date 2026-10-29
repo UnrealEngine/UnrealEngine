@@ -2487,6 +2487,24 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 
 	const UClass* AssetClass = GetObject()->GetClass();
 
+	// Load user-defined types first: the commands below name them by path, which finds only a type already loaded.
+	{
+		TSet<FString> LoadedTypePaths;
+		for (const FName Category : { FName(IRigVMExternalDependencyManager::UserDefinedStructCategory), FName(IRigVMExternalDependencyManager::UserDefinedEnumCategory) })
+		{
+			for (const FRigVMExternalDependency& Dependency : GetExternalDependenciesForCategory(Category))
+			{
+				bool bIsAlreadyLoaded = false;
+				LoadedTypePaths.Add(Dependency.GetExternalPath(), &bIsAlreadyLoaded);
+				if (!bIsAlreadyLoaded)
+				{
+					InternalCommands.Add(FString::Printf(TEXT("unreal.load_object(None, %s)"),
+						*RigVMPythonUtils::StringToPythonString(Dependency.GetExternalPath())));
+				}
+			}
+		}
+	}
+
 	// Add variables
 	const TArray<FRigVMGraphVariableDescription> AssetVariables = GetAssetVariables();
 	for (const FRigVMExternalVariable& ExternalVariable : GetExternalVariables(true))
@@ -2673,6 +2691,11 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 							*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, AddFunctionToLibrary),
 							*QuotedLibraryFunctionName,
 							LibraryNode->IsMutable() ? TEXT("True") : TEXT("False")));
+
+					// Name the function's controller once, as URigVMController::GeneratePythonCommands does for the rest of the block.
+					InternalCommands.Add(FString::Printf(TEXT("%s = None"), RigVMPythonUtils::ScriptVariableNames::GraphController));
+					InternalCommands.Add(FString::Printf(TEXT("%s = %s"), RigVMPythonUtils::ScriptVariableNames::GraphController, *ControllerExpression));
+					ControllerExpression = RigVMPythonUtils::ScriptVariableNames::GraphController;
 
 					InternalCommands.Add(FString::Printf(TEXT("%s.%s(%s, %s)"),
 						RigVMPythonUtils::ScriptVariableNames::LibraryController,
