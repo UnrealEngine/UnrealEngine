@@ -131,8 +131,15 @@ namespace UE::UAF
 
 				// We need to convert from our sorted LOD bone map to the skeleton bone map, otherwise the mapping is broken.
 				const FBoneIndexType SkeletonBoneIndex = LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex];
-				
-				// since this is a skeleton index we need to use the skeleton to find the name 
+
+				// The reference pose maps a mesh bone that the skeleton does not have to INVALID_BONE_INDEX.
+				// Skip the bone, because the mirror table matches skeleton bone names.
+				if (!FullLODSkeleton.IsValidIndex(SkeletonBoneIndex))
+				{
+					continue;
+				}
+
+				// since this is a skeleton index we need to use the skeleton to find the name
 				// Find the candidate mirror partner for this bone
 				const FName SourceBoneName = FullLODSkeleton.GetBoneName(SkeletonBoneIndex);
 				FBoneIndexType MirrorMeshBoneIndex = INVALID_BONE_INDEX;
