@@ -1474,6 +1474,11 @@ void UWorldPartitionSubsystem::OnLevelBeginMakingInvisible(UWorld* InWorld, cons
 		check(WorldPartition != InWorld->GetWorldPartition());
 		check(WorldPartition->GetWorld() == GetWorld());
 		check(InLoadedLevel == WorldPartition->GetTypedOuter<UWorld>()->PersistentLevel);
+#if WITH_EDITOR
+		// Always loaded actors are in the persistent level, which routes their EndPlay and unregisters them after this,
+		// so releasing their references must not unload them now (same as UWorldPartition::OnCleanupLevel)
+		FWorldPartitionLoadingContext::FNull LoadingContext;
+#endif
 		WorldPartition->Uninitialize();
 	}
 }

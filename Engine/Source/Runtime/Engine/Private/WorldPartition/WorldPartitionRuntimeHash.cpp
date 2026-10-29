@@ -340,7 +340,9 @@ bool UWorldPartitionRuntimeHash::PopulateCellActorInstances(const TArray<const I
 	{
 		FWorldPartitionLoadingContext::FDeferred LoadingContext;
 
-		const bool bForceLoadAlwaysLoadedReferences = bIsMainWorldPartition && bIsCellAlwaysLoaded && !IsRunningCookCommandlet();
+		// An instanced world partition in a game world (-game, dedicated server, streamed in PIE) does the same in its own persistent level,
+		// like a cooked build, so actors referenced by that level aren't loaded a second time in an always loaded cell.
+		const bool bForceLoadAlwaysLoadedReferences = bIsCellAlwaysLoaded && !IsRunningCookCommandlet() && (bIsMainWorldPartition || GetWorld()->IsGameWorld());
 
 		for (const IStreamingGenerationContext::FActorSetInstance* ActorSetInstance : ActorSetInstances)
 		{
@@ -351,7 +353,7 @@ bool UWorldPartitionRuntimeHash::PopulateCellActorInstances(const TArray<const I
 
 				// Instanced world partition, ContainerID is the main container, but it's not the main world partition,
 				// so the always loaded actors don't be part of the process of ForceExternalActorLevelReference/AlwaysLoadedActorsForPIE.
-				// In PIE, always loaded actors of an instanced world partition will go in the always loaded cell.
+				// Outside of a game world, always loaded actors of an instanced world partition will go in the always loaded cell.
 				if (bForceLoadAlwaysLoadedReferences && ActorSetInstance->ContainerID.IsMainContainer())
 				{
 					// This will load the actor if it isn't already loaded, when the deferred context ends.
@@ -360,12 +362,8 @@ bool UWorldPartitionRuntimeHash::PopulateCellActorInstances(const TArray<const I
 				else
 				{
 					// Actors that return true to ShouldLevelKeepRefIfExternal will always be part of the partitioned persistent level of a
-					// world partition. In PIE, for an instanced world partition, we don't want this actor to be both in the persistent level
+					// world partition. For an instanced world partition, we don't want this actor to be both in the persistent level
 					// and also part of the always loaded cell level.
-					//
-					// @todo_ow: We need to implement PIE always loaded actors of instanced world partitions to be part
-					//			 of the persistent level and get rid of the always loaded cell (to have the same behavior
-					//			 as non-instanced world partition and as cooked world partition).
 					if (!CastChecked<AActor>(ActorDescView.GetActorNativeClass()->GetDefaultObject())->ShouldLevelKeepRefIfExternal())
 					{
 						OutCellActorInstances.Emplace(ActorInstance);
