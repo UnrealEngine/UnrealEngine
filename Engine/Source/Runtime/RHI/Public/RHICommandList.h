@@ -2388,7 +2388,6 @@ FRHICOMMAND_UNNAMED(FRHICommandExecuteMultiIndirectClusterOperation)
 FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)
 {
 	FRayTracingPipelineState* Pipeline;
-	FRHIRayTracingScene* Scene;
 	FRHIShaderBindingTable* SBT;
 	FRayTracingShaderBindings GlobalResourceBindings;
 	FRHIRayTracingShader* RayGenShader;
@@ -2397,21 +2396,8 @@ FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)
 	uint32 Width;
 	uint32 Height;
 
-	FRHICommandRayTraceDispatch(FRayTracingPipelineState* InPipeline, FRHIRayTracingShader* InRayGenShader, FRHIRayTracingScene* InScene, const FRayTracingShaderBindings& InGlobalResourceBindings, uint32 InWidth, uint32 InHeight)
-		: Pipeline(InPipeline)
-		, Scene(InScene)
-		, SBT(nullptr)
-		, GlobalResourceBindings(InGlobalResourceBindings)
-		, RayGenShader(InRayGenShader)
-		, ArgumentBuffer(nullptr)
-		, ArgumentOffset(0)
-		, Width(InWidth)
-		, Height(InHeight)
-	{}
-
 	FRHICommandRayTraceDispatch(FRayTracingPipelineState* InPipeline, FRHIRayTracingShader* InRayGenShader, FRHIShaderBindingTable* InSBT, const FRayTracingShaderBindings& InGlobalResourceBindings, uint32 InWidth, uint32 InHeight)
 		: Pipeline(InPipeline)
-		, Scene(nullptr)
 		, SBT(InSBT)
 		, GlobalResourceBindings(InGlobalResourceBindings)
 		, RayGenShader(InRayGenShader)
@@ -2421,21 +2407,8 @@ FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)
 		, Height(InHeight)
 	{}
 
-	FRHICommandRayTraceDispatch(FRayTracingPipelineState* InPipeline, FRHIRayTracingShader* InRayGenShader, FRHIRayTracingScene* InScene, const FRayTracingShaderBindings& InGlobalResourceBindings, FRHIBuffer* InArgumentBuffer, uint32 InArgumentOffset)
-		: Pipeline(InPipeline)
-		, Scene(InScene)
-		, SBT(nullptr)
-		, GlobalResourceBindings(InGlobalResourceBindings)
-		, RayGenShader(InRayGenShader)
-		, ArgumentBuffer(InArgumentBuffer)
-		, ArgumentOffset(InArgumentOffset)
-		, Width(0)
-		, Height(0)
-	{}
-
 	FRHICommandRayTraceDispatch(FRayTracingPipelineState* InPipeline, FRHIRayTracingShader* InRayGenShader, FRHIShaderBindingTable* InSBT, const FRayTracingShaderBindings& InGlobalResourceBindings, FRHIBuffer* InArgumentBuffer, uint32 InArgumentOffset)
 		: Pipeline(InPipeline)
-		, Scene(nullptr)
 		, SBT(InSBT)
 		, GlobalResourceBindings(InGlobalResourceBindings)
 		, RayGenShader(InRayGenShader)
@@ -2451,24 +2424,11 @@ FRHICOMMAND_MACRO(FRHICommandRayTraceDispatch)
 FRHICOMMAND_MACRO(FRHICommandSetBindingsOnShaderBindingTable)
 {
 	FRHIShaderBindingTable* SBT = nullptr;
-	FRHIRayTracingScene* Scene = nullptr;
 	FRayTracingPipelineState* Pipeline = nullptr;
 	int32 NumBindings = -1;
 	const FRayTracingLocalShaderBindings* Bindings = nullptr;
 	ERayTracingBindingType BindingType = ERayTracingBindingType::HitGroup;
 
-	// Bindings Batch
-	FRHICommandSetBindingsOnShaderBindingTable(FRHIRayTracingScene* InScene, FRayTracingPipelineState* InPipeline, uint32 InNumBindings, const FRayTracingLocalShaderBindings* InBindings, ERayTracingBindingType InBindingType)
-		: Scene(InScene)
-		, Pipeline(InPipeline)
-		, NumBindings(InNumBindings)
-		, Bindings(InBindings)
-		, BindingType(InBindingType)
-	{
-
-	}
-
-	// Bindings Batch
 	FRHICommandSetBindingsOnShaderBindingTable(FRHIShaderBindingTable* InSBT, FRayTracingPipelineState* InPipeline, uint32 InNumBindings, const FRayTracingLocalShaderBindings* InBindings, ERayTracingBindingType InBindingType)
 		: SBT(InSBT)
 		, Pipeline(InPipeline)
