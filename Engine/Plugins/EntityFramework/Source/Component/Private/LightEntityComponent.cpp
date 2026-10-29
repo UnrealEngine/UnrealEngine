@@ -206,10 +206,13 @@ namespace verse
 			return;
 		}
 
-		// Consumes the finalized entity transform right after the TransformComputation graph.
+		// Consumes the finalized entity transform in the EndFrame window, as the mesh render proxy does, so a transform change
+		// signaled at any point of the frame reaches the light in the same frame. An entity attached to an animated socket is
+		// moved late in the frame; consumed in the pre-physics window instead, the light trailed the mesh it is attached to by a
+		// frame and sat inside that mesh's shadow while its owner moved.
 		FUpdateDependencies Deps;
 		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
-		UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &ThisClass::UpdateTransform, Deps);
+		UpdateTransformConnector = UWorldExecutionSubsystem::GetEndFrameOrGlobal(GetWorld()).RegisterObject(this, &ThisClass::UpdateTransform, Deps);
 
 		LoadPresentationAssets();
 		SpawnLightProxy();
