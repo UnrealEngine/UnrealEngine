@@ -253,7 +253,8 @@ void CollectLumenCardPSOInitializers(
 void RecordLumenCardParameters(
 	FRHIBatchedShaderParameters& ShaderParameters,
 	FNaniteShadingCommand& ShadingCommand,
-	TUniformBufferRef<FLumenCardOutputs> Outputs
+	TUniformBufferRef<FLumenCardOutputs> Outputs,
+	uint32 TotalTileCount
 )
 {
 	check(!ShadingCommand.IsBindless());
@@ -263,7 +264,7 @@ void RecordLumenCardParameters(
 	ShadingCommand.PassData.X = ShadingCommand.ArgsIndex; // Active Shading Bin
 	ShadingCommand.PassData.Y = bNoDerivativeOps ? 0 /* Pixel Binning */ : 1 /* Quad Binning */;
 	ShadingCommand.PassData.Z = uint32(ENaniteMeshPass::LumenCardCapture);
-	ShadingCommand.PassData.W = 0; // Unused
+	ShadingCommand.PassData.W = TotalTileCount;
 
 	ShadingCommand.Pipeline->ShaderBindings->SetParameters(ShaderParameters);
 

@@ -165,6 +165,7 @@ namespace Nanite
 	void RecordLumenCardParameters(
 		FRHIBatchedShaderParameters& ShaderParameters,
 		FNaniteShadingCommand& ShadingCommand,
-		TUniformBufferRef<FLumenCardOutputs> Outputs
+		TUniformBufferRef<FLumenCardOutputs> Outputs,
+		uint32 TotalTileCount
 	);
 }
