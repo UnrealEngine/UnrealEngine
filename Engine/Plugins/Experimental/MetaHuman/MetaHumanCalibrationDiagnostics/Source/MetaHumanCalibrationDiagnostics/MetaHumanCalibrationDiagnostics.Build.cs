@@ -35,7 +35,10 @@ public class MetaHumanCalibrationDiagnostics : ModuleRules
 			"OutputLog",
 			"Json",
 			"JsonUtilities",
-			"WorkspaceMenuStructure"
+			"WorkspaceMenuStructure",
+			"ToolsetCore",          // IToolsetProvider on UMetaHumanRobustFeatureMatcher
+			"AsyncFunctionResult",  // UMetaHumanDiagnoseCalibrationAsyncResult
+			"CaptureUtilsEditor"    // UCaptureCancellableAsyncResult and FCaptureProgressNotifier
 		});
 
 		if (Target.bBuildEditor)

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UMetaHumanRobustFeatureMatcher.h"
+#include "Utils/MetaHumanCalibrationDiagnosticsUtils.h"
 
 #include "CaptureData.h"
 #include "CameraCalibration.h"
