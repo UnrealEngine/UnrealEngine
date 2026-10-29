@@ -194,6 +194,12 @@ namespace Chaos
 
 		if (!Graph.IsEmpty())
 		{
+			// NaN fails every bounds test below and casts to INT_MIN
+			if (!FMath::IsFinite(InX))
+			{
+				return Graph[0].Y;
+			}
+
 			float RangeX = BoundsX.Y - BoundsX.X;
 			float Step = (RangeX) / (Graph.Num() - 1);
 			float Start = (InX - BoundsX.X) / Step;

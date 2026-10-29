@@ -2637,7 +2637,8 @@ void UChaosWheeledVehicleMovementComponent::SetWheelRadius(int WheelIndex, float
 			{
 				Chaos::FSimpleWheelSim& VehicleWheel = VehicleSimulationPT->PVehicle->Wheels[WheelIndex];
 
-				VehicleWheel.SetWheelRadius(Radius);
+				// Matches the ClampMin on UChaosVehicleWheel::WheelRadius
+				VehicleWheel.SetWheelRadius(FMath::Max(Radius, 0.01f));
 			}
 		});
 	}
