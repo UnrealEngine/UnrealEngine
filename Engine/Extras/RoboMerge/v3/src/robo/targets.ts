@@ -800,8 +800,8 @@ export class ChangelistFilter {
 
 export const changelistFilters = new Map<string, typeof ChangelistFilter>()
 
-// Membership of a filter used as an access list (an approverFilter, or shelfSubmit's
-// submitterFilter). No filter means the edge has not opted in, so nobody is a member.
+// Membership of a filter used as an access list (an approverFilter). No filter means
+// the edge has not opted in, so nobody is a member.
 // Calls the filter's edge-independent isMember. Fails closed (nonmember) on any error.
 export async function filterMembership(who: string, filterConfig: { name: string, parameters: string[] } | undefined,
 	makeContext: () => FilterContext, logger: ContextualLogger, label: string): Promise<Membership> {

@@ -195,6 +195,7 @@ type RobomergeBranchOptions = {
 	forcePause: boolean
 
 	disallowSkip: boolean
+	disallowShelfSubmit: boolean
 	incognitoMode: boolean
 
 	excludeAuthors: string[] // if present, completely overrides BotConfig
@@ -259,9 +260,7 @@ type EdgeOptionFields = {
 		parameters: string[]
 	}
 
-	shelfSubmit: {
-		submitterFilter?: { name: string, parameters: string[] }
-	}
+	disallowShelfSubmit: boolean
 }
 
 export type EdgeProperties = Partial<EdgeOptionFields> & {

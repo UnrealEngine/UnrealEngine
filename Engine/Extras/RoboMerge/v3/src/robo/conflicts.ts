@@ -99,15 +99,6 @@ function makePersistentConflict(blockage: Blockage): PersistentConflict {
 		result.approverConfigured = true
 	}
 
-	// Only offer Submit Shelf when the edge opted in (shelfSubmit) and has no approval gate,
-	// which submit_shelf refuses
-	if (blockage.action) {
-		const edgeOptions = blockage.change.branch.edgeProperties.get(blockage.action.branch.upperName)
-		if (edgeOptions && edgeOptions.shelfSubmit && !edgeOptions.approval) {
-			result.shelfSubmitConfigured = true
-		}
-	}
-
 	const { snapshot, truncated } = buildDetailsSnapshot(blockage)
 	if (snapshot.length > 0) {
 		result.detailsSnapshot = snapshot
@@ -553,7 +544,10 @@ export class Conflicts {
 		return null
 	}
 
-	async applyStatus(conflictsForStatus: Partial<ConflictStatusFields>[], slackMessages?: SlackMessages) {
+	// shelfSubmitConfigured: whether the edge to a target takes a submitted shelf, read from the
+	// current config so a conflict raised before a config change still shows the right ops
+	async applyStatus(conflictsForStatus: Partial<ConflictStatusFields>[], slackMessages?: SlackMessages,
+		shelfSubmitConfigured?: (targetBranchName: string) => boolean) {
 		for (const conflict of this.conflicts) {
 			const conflictObj: Partial<ConflictStatusFields> = {}
 
@@ -573,7 +567,8 @@ export class Conflicts {
 			conflictObj.author = conflict.author
 			conflictObj.owner = conflict.owner
 			conflictObj.ops = computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName,
-				approverConfigured: conflict.approverConfigured, shelfSubmitConfigured: conflict.shelfSubmitConfigured })
+				approverConfigured: conflict.approverConfigured,
+				shelfSubmitConfigured: !!target && !!shelfSubmitConfigured && shelfSubmitConfigured(target) })
 			conflictObj.nagCount = conflict.nagCount
 			if (conflict.shelfSubmit) {
 				conflictObj.shelfSubmit = conflict.shelfSubmit

@@ -153,7 +153,7 @@ export async function dispatchTool(
 	switch (name) {
 		case 'get_branches': {
 			// The bot process caches the write tags for Slack actions, as for the web's getBranches.
-			const query = {...baseQuery(ctx), writeTags: [...(ctx.writeTags || ctx.tags)].join(',')}
+			const query = {...baseQuery(ctx), writeTags: [...(ctx.writeTags || ctx.tags)].join(','), readOnly: ctx.readOnly ? 'true' : ''}
 			const raw = await ctx.sendMessage('getBranches', [query])
 			const filtered = filterStatusForUser(raw, ctx)
 			if (!filtered) {
@@ -168,7 +168,9 @@ export async function dispatchTool(
 		}
 
 		case 'get_branch': {
-			const raw = await ctx.sendMessage('getBranch', [args.bot, args.branch, baseQuery(ctx)])
+			// write tags for the caller's ops.submitShelf
+			const query = {...baseQuery(ctx), writeTags: [...(ctx.writeTags || ctx.tags)].join(','), readOnly: ctx.readOnly ? 'true' : ''}
+			const raw = await ctx.sendMessage('getBranch', [args.bot, args.branch, query])
 			if (raw && raw.statusCode !== 200) {
 				return raw
 			}

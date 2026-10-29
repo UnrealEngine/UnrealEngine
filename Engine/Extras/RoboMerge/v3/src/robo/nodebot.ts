@@ -26,7 +26,8 @@ import { SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
 import { changelistFilters, combineMacros, computeTargets, descriptionParsers, filterMembership, FilterContext, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
-import { checkShelfDescription, checkShelfSubmitBlockage } from './shelf-submit';
+import { checkShelfDescription, checkShelfSubmitBlockage, shelfSubmitUnavailable } from './shelf-submit';
+import { Status } from './status';
 import { GraphAPI } from './graph';
 
 /**********************************
@@ -1707,19 +1708,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return { success: false, message: `Unknown target branch ${targetBranchName}` }
 		}
 
-		// No shelfSubmit option: the edge has not opted in, so nobody may submit a shelf to it
-		const edgeProperties = this.branch.edgeProperties.get(targetBranch.upperName)
-		const shelfSubmit = edgeProperties && edgeProperties.shelfSubmit
-		if (!shelfSubmit) {
-			return { success: false, message: `${targetBranch.name} is not configured for shelf submit` }
-		}
-		if (targetBranch.config.streamServer !== this.branch.config.streamServer) {
-			return { success: false, message: `Shelf submit is not supported across servers (${this.branch.name} -> ${targetBranch.name})` }
-		}
-		// The approval gate would shelve the resolved merge for an approval nobody can act on,
-		// as the edge stays blocked on the merge conflict
-		if (edgeProperties!.approval) {
-			return { success: false, message: `Shelf submit is not supported on ${targetBranch.name}, which has an approval gate` }
+		const unavailable = this.shelfSubmitUnavailable(targetBranch)
+		if (unavailable) {
+			return { success: false, message: unavailable }
 		}
 
 		const edge = this.getImmediateEdge(targetBranchName)
@@ -1738,22 +1729,22 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return { success: false, message: alreadyMerged }
 		}
 
-		// A caller with an email is mapped to their P4 user, as the filters are P4-name based. An
-		// Okta token's user name can itself be an email.
+		// Authorization denial is the only 403 case
+		if (!this.maySubmitShelf(userTags)) {
+			return { success: false, message: `${who} may not act on blockages to ${targetBranch.name}`, code: 'forbidden' }
+		}
+
+		// A caller who will own the merge is mapped from an email to their Perforce user (an Okta user
+		// name can itself be an email). A request naming its resolver doesn't make the caller the owner,
+		// so the caller needn't have one.
 		let resolver = who
-		const email = whoEmail || (who.includes('@') ? who : undefined)
+		const email = resolvedBy === undefined && (whoEmail || (who.includes('@') ? who : undefined))
 		if (email) {
 			const resolved = await this.p4.getUserByEmail(email)
 			if (!resolved) {
 				return { success: false, message: `Could not resolve ${who} (${email}) to a Perforce user`, code: 'forbidden' }
 			}
 			resolver = resolved
-		}
-
-		// Authorization denial is the only 403 case. Only a definite 'member' may submit.
-		if (await filterMembership(resolver, shelfSubmit.submitterFilter, () => this.filterContext(resolver, targetBranch, userTags),
-			this.nodeBotLogger, 'Shelf submitter') !== 'member') {
-			return { success: false, message: `${resolver} is not authorized to submit shelves to ${targetBranch.name}`, code: 'forbidden' }
 		}
 
 		let shelf: DescribeResult | null = null
@@ -1798,6 +1789,24 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.conflicts.setShelfSubmitStatus(changeCl, targetBranch, { ...request, state: 'queued' })
 		running.then(outcome => this.finishShelfSubmit(outcome, changeCl, targetBranch, request))
 		return { success: true, message: `Shelf ${shelfCl} is queued to submit CL ${changeCl} to ${targetBranch.name}` }
+	}
+
+	// Why the edge to targetBranch never takes a submitted shelf, or null
+	private shelfSubmitUnavailable(targetBranch: Branch): string | null {
+		const edgeProperties = this.branch.edgeProperties.get(targetBranch.upperName)
+		return shelfSubmitUnavailable({ target: targetBranch.name, disallowed: !!(edgeProperties && edgeProperties.disallowShelfSubmit),
+			approval: !!(edgeProperties && edgeProperties.approval), crossServer: targetBranch.config.streamServer !== this.branch.config.streamServer })
+	}
+
+	// Anyone whose write tags let them see this node may submit a shelf, as they may acknowledge or skip
+	private maySubmitShelf(userTags?: string[]) {
+		return !!userTags && Status.includeBranch(this.branch.visibility, new Set(userTags), this.nodeBotLogger)
+	}
+
+	// For get_branch: whether this caller may submit a shelf for a merge conflict to targetBranchName
+	canSubmitShelf(targetBranchName: string, userTags?: string[]): boolean {
+		const targetBranch = this._getBranch(targetBranchName)
+		return !!targetBranch && !this.shelfSubmitUnavailable(targetBranch) && this.maySubmitShelf(userTags)
 	}
 
 	// requester: told by DM (or email) if it failed, even when an automated resolver is named,
@@ -2182,7 +2191,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		status.conflicts = [] as any[]
-		await this.conflicts.applyStatus(status.conflicts, this.slackMessages)
+		await this.conflicts.applyStatus(status.conflicts, this.slackMessages, targetBranchName => {
+			const targetBranch = this._getBranch(targetBranchName)
+			return !!targetBranch && !this.shelfSubmitUnavailable(targetBranch)
+		})
 
 		status.tick_count = this.tickCount
 

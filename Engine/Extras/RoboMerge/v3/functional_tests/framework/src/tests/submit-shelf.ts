@@ -38,14 +38,7 @@ abstract class SubmitShelfTestBase extends SimpleMainAndReleaseTestBase {
 		await P4Util.submit(release, 'Edited test.txt and other.txt')
 	}
 
-	getEdges(): EdgeProperties[] {
-		return [{
-			from: this.fullBranchName('Release'), to: this.fullBranchName('Main'),
-			shelfSubmit: { submitterFilter: { name: 'userlist', parameters: ['testuser1'] } }
-		}]
-	}
-
-	// The blockage offers Submit Shelf in the web UI only on an opted-in edge
+	// Whether the blockage offers Submit Shelf to the caller
 	protected async checkSubmitShelfOffered(expected: boolean) {
 		const offered = !!(await this.getBranchState('Release')).getConflictOps(this.fullBranchName('Main')).submitShelf
 		if (offered !== expected) {
@@ -236,31 +229,31 @@ export class SubmitShelfWrongCl extends SubmitShelfTestBase {
 	}
 }
 
-export class SubmitShelfNotAuthorized extends SubmitShelfTestBase {
-	async verify() {
-		const cl = await this.blockedCl()
-		const shelfCl = await this.createResolverShelf(cl)
-		await this.expectRefused(cl, shelfCl, 403, /testuser1 is not authorized/)
-	}
-
-	getEdges(): EdgeProperties[] {
-		return [{
-			from: this.fullBranchName('Release'), to: this.fullBranchName('Main'),
-			shelfSubmit: { submitterFilter: { name: 'userlist', parameters: ['testuser2'] } }
-		}]
-	}
-}
-
-export class SubmitShelfNotOptedIn extends SubmitShelfTestBase {
+// disallowShelfSubmit on the source node reaches its edges, like disallowSkip
+export class SubmitShelfDisallowedOnNode extends SubmitShelfTestBase {
 	async verify() {
 		const cl = await this.blockedCl()
 		await this.checkSubmitShelfOffered(false)
 		const shelfCl = await this.createResolverShelf(cl)
-		await this.expectRefused(cl, shelfCl, 400, /not configured for shelf submit/)
+		await this.expectRefused(cl, shelfCl, 400, /not allowed on/)
+	}
+
+	getBranches() {
+		const [main, release] = super.getBranches()
+		return [main, { ...release, disallowShelfSubmit: true }]
+	}
+}
+
+export class SubmitShelfDisallowed extends SubmitShelfTestBase {
+	async verify() {
+		const cl = await this.blockedCl()
+		await this.checkSubmitShelfOffered(false)
+		const shelfCl = await this.createResolverShelf(cl)
+		await this.expectRefused(cl, shelfCl, 400, /not allowed on/)
 	}
 
 	getEdges(): EdgeProperties[] {
-		return []
+		return [{ from: this.fullBranchName('Release'), to: this.fullBranchName('Main'), disallowShelfSubmit: true }]
 	}
 }
 

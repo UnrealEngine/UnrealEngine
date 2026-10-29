@@ -34,10 +34,10 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		assert(ops.skip, 'merge conflict -> skip (allowed by default)')
 		assert(!ops.unlock, 'merge conflict -> no unlock')
 		assert(!ops.approve, 'merge conflict -> no approve')
-		assert(!ops.submitShelf, 'merge conflict on an edge without shelfSubmit -> no submit shelf')
+		assert(!ops.submitShelf, 'merge conflict on an edge that takes no shelf -> no submit shelf')
 	}
 
-	// Submit Shelf: only a merge conflict, only on an edge that opted in, only with a target.
+	// Submit Shelf: only a merge conflict, only where the edge takes a shelf, only with a target.
 	{
 		assert(computeBlockageOps({ kind: 'Merge conflict', hasAction: true, shelfSubmitConfigured: true }).submitShelf,
 			'merge conflict + shelfSubmitConfigured -> submit shelf')

@@ -1154,9 +1154,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 		// A contractor who is also in a readOnly group: sees with both groups' tags, writes with their own.
 		const mixed = cookieFor(['GC', 'GR'], ['fn', 'fte'])
 		ops.length = 0
-		await __secureAppForTest(mixed, stub, 'https://robomerge.test/api/op?writeTags=admin').nodeOp()
+		await __secureAppForTest(mixed, stub, 'https://robomerge.test/api/op?writeTags=admin&readOnly=').nodeOp()
 		assert(ops.length === 1 && ops[0].args[3].tags === 'fn' && ops[0].args[3].writeTags === undefined,
 			`a write carries only the writable groups' tags, and a client-sent writeTags is dropped: ${JSON.stringify(ops[0] && ops[0].args[3])}`)
+		assert(ops[0].args[3].readOnly === undefined,
+			`a client-sent readOnly is dropped: ${JSON.stringify(ops[0] && ops[0].args[3])}`)
 		const restart = await __secureAppForTest(mixed, stub).restartBot()
 		assert(restart.statusCode === 403 && ops.length === 1, 'a write route\'s required tag must come from a writable group')
 		ops.length = 0
