@@ -60,18 +60,14 @@ static FAutoConsoleCommand ConsoleCmd_FabSetEnvironment(
 		{
 			NewEnvironment = EFabEnvironment::Gamedev;
 		}
-		else if (Environment.Equals(TEXT("test"), ESearchCase::IgnoreCase))
+		else if (Environment.Equals(TEXT("local"), ESearchCase::IgnoreCase))
 		{
-			NewEnvironment = EFabEnvironment::Test;
-		}
-		else if (Environment.Equals(TEXT("custom-url"), ESearchCase::IgnoreCase))
-		{
-			NewEnvironment = EFabEnvironment::CustomUrl;
+			NewEnvironment = EFabEnvironment::Local;
 		}
 		else
 		{
 			// Rejected before anything changes: switching signs the user out, which a typo must not do.
-			FAB_LOG_ERROR("Unknown Fab environment '%ls'. Use prod, gamedev, test or custom-url.", *Environment);
+			FAB_LOG_ERROR("Unknown Fab environment '%ls'. Use prod, gamedev or local.", *Environment);
 			return;
 		}
 

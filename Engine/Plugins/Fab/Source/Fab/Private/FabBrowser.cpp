@@ -593,7 +593,7 @@ void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, co
 	InstallUrlRestrictions(Context);
 	InstallDebugPopup(Context);
 
-	const bool bShowAddressBar = (FabPluginSettings->Environment == EFabEnvironment::CustomUrl);
+	const bool bShowAddressBar = (FabPluginSettings->Environment == EFabEnvironment::Local);
 	SAssignNew(Context.WebBrowserInstance, SWebBrowser, Context.WebBrowserWindow)
 	.ShowAddressBar(bShowAddressBar)
 	.ShowControls(bShowAddressBar)
@@ -743,7 +743,7 @@ void FFabBrowser::PreventBrowserKeyConflictWithEditor(const FFabBrowserTabContex
 
 void FFabBrowser::InstallUrlRestrictions(const FFabBrowserTabContext& Context)
 {
-	if (!FabPluginSettings || FabPluginSettings->Environment == EFabEnvironment::CustomUrl)
+	if (!FabPluginSettings)
 	{
 		return;
 	}
@@ -758,7 +758,7 @@ void FFabBrowser::InstallUrlRestrictions(const FFabBrowserTabContext& Context)
 			return;
 		}
 
-		if (!FabPluginSettings || FabPluginSettings->Environment == EFabEnvironment::CustomUrl)
+		if (!FabPluginSettings)
 		{
 			return;
 		}
@@ -774,7 +774,7 @@ void FFabBrowser::InstallUrlRestrictions(const FFabBrowserTabContext& Context)
 			return false;
 		}
 
-		if (!FabPluginSettings || FabPluginSettings->Environment == EFabEnvironment::CustomUrl)
+		if (!FabPluginSettings)
 		{
 			return false;
 		}
@@ -964,15 +964,11 @@ FString FFabBrowser::GetUrl()
 		default: // fall through
 		case EFabEnvironment::Prod:  // fall through
 		case EFabEnvironment::Gamedev: // fall through
-		case EFabEnvironment::Test:  // fall through
+		case EFabEnvironment::Local: // fall through
 		{
 			FString Url = FabPluginSettings->GetUrlFromEnvironment();
 			Url += TEXT("/plugins/ue5");
 			return Url;
-		}
-		case EFabEnvironment::CustomUrl:
-		{
-			return FabPluginSettings->CustomUrl;
 		}
 	}
 }
@@ -1123,7 +1119,7 @@ void FFabBrowser::OpenURL(const FString& InURL)
 		{
 			if (!FabBrowserTabContext->WebBrowserWindow.IsValid())
 			{
-				UE_LOGF(LogFab, Warning, "OpenURL: Active tab '%ls' has no valid WebBrowserWindow (browser may still be attaching). URL not loaded: %ls", *ActiveFabTabId.ToString(), *InURL);
+				FAB_LOG_WARNING("OpenURL: Active tab '%ls' has no valid WebBrowserWindow (browser may still be attaching). URL not loaded: %ls", *ActiveFabTabId.ToString(), *InURL);
 				return;
 			}
 			FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager()->TryInvokeTab(FabBrowserTabContext->TabId);

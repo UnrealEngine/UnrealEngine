@@ -13,8 +13,7 @@ enum class EFabEnvironment : uint8
 {
 	Prod UMETA(DisplayName = "Prod"),
 	Gamedev UMETA(DisplayName = "Gamedev"),
-	Test UMETA(DisplayName = "Test"),
-	CustomUrl UMETA(DisplayName = "Custom URL"),
+	Local UMETA(DisplayName = "Local"),
 };
 
 UENUM()
@@ -51,10 +50,6 @@ public:
 	/** Frontend used by the Fab plugin (reopen the tab to see the change) */
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
 	EFabEnvironment Environment = EFabEnvironment::Prod;
-
-	/** URL used when the [Fab (custom)] frontend is selected */
-	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
-	FString CustomUrl;
 
 	/** Custom auth token used when it's non-empty */
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
@@ -106,7 +101,7 @@ public:
 	bool SetEnvironment(EFabEnvironment NewEnvironment);
 
 	/**
-	 * The browser origin for the current environment, empty for CustomUrl. Use this for anything
+	 * The browser origin for the current environment. Use this for anything
 	 * the embedded browser loads or matches against. Prod returns the bare domain: FFabBrowser's
 	 * URL matching assumes no www, and this is also the CEF cookie origin.
 	 */
@@ -114,8 +109,7 @@ public:
 
 	/**
 	 * The API host for the current environment. Use this for the native REST clients - /p/agents and
-	 * /e/. Prod and Gamedev serve those paths on the www host, Test on the browser host, and
-	 * CustomUrl on the origin of CustomUrl - empty when CustomUrl has no scheme or no host.
+	 * /e/. Prod and Gamedev serve those paths on the www host, Local on the browser host.
 	 */
 	FString GetApiUrlFromEnvironment() const;
 

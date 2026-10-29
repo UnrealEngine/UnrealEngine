@@ -7,7 +7,9 @@
 #include "FabModule.h"
 #include "FabSettings.h"
 #include "FabLog.h"
+#include "FabWebLog.h"
 
+#include "Async/Async.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Interfaces/IPluginManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -17,6 +19,22 @@
 #include "Workflows/QuixelDragDropWorkflow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FabBrowserApi)
+
+void UFabBrowserApi::BeginDestroy()
+{
+	// Drag-drop workflows waiting on a signed url only finish through this delegate. An empty
+	// asset id cancels every one of them; deferred so the cancel does not destroy actors during GC.
+	// Skipped at exit, where the module has already released every workflow.
+	if (!IsEngineExitRequested() && OnSignedUrlGeneratedDelegate.IsBound())
+	{
+		AsyncTask(ENamedThreads::GameThread, [PendingCallbacks = MoveTemp(OnSignedUrlGeneratedDelegate)]()
+		{
+			PendingCallbacks.Broadcast(FString(), FFabAssetMetadata());
+		});
+	}
+
+	Super::BeginDestroy();
+}
 
 void UFabBrowserApi::RegisterCallbacks(const FFabCallbacks& Callbacks)
 {
@@ -103,6 +121,12 @@ void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
 
 void UFabBrowserApi::OnDragInfoSuccess(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
+	// An empty asset id is reserved for BeginDestroy and would match every pending drag.
+	if (AssetMetadata.AssetId.IsEmpty())
+	{
+		return;
+	}
+
 	// An empty url, as a refused one becomes, cancels the drag workflow waiting on it.
 	OnSignedUrlGenerated().Broadcast(FabAssetInstaller::NormalizeDownloadUrl(DownloadUrl), AssetMetadata);
 }
@@ -110,6 +134,11 @@ void UFabBrowserApi::OnDragInfoSuccess(const FString& DownloadUrl, const FFabAss
 void UFabBrowserApi::OnDragInfoFailure(const FString& AssetId)
 {
 	FAB_LOG_ERROR("Drag drop failure for asset id %ls", *AssetId);
+	if (AssetId.IsEmpty())
+	{
+		return;
+	}
+
 	// Get the drag workflow
 	FFabAssetMetadata Metadata;
 	Metadata.AssetId = AssetId;
@@ -262,6 +291,26 @@ void UFabBrowserApi::PluginOpened()
 FString UFabBrowserApi::GetUrl()
 {
 	return FFabBrowser::GetUrl();
+}
+
+void UFabBrowserApi::LogError(const FString& Payload)
+{
+	FabWebLog::Log(ELogVerbosity::Error, Payload);
+}
+
+void UFabBrowserApi::LogWarning(const FString& Payload)
+{
+	FabWebLog::Log(ELogVerbosity::Warning, Payload);
+}
+
+void UFabBrowserApi::LogDisplay(const FString& Payload)
+{
+	FabWebLog::Log(ELogVerbosity::Display, Payload);
+}
+
+void UFabBrowserApi::LogVerbose(const FString& Payload)
+{
+	FabWebLog::Log(ELogVerbosity::Verbose, Payload);
 }
 
 FString UFabBrowserApi::GetAuthToken()

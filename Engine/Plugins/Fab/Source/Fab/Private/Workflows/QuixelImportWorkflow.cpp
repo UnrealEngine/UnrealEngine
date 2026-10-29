@@ -367,5 +367,7 @@ void FQuixelImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 	else
 	{
 		FAB_LOG_ERROR("Invalid Quixel asset type: %ls", *SubType);
+		ExpireImportNotification(false);
+		CancelWorkflow();
 	}
 }

@@ -102,9 +102,17 @@ void FQuixelDragDropWorkflow::Execute()
 		return;
 	}
 
-	auto OnDragInfoSuccess = [this, WeakApi](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
+	auto OnDragInfoSuccess = [this, WeakThis = AsWeak(), WeakApi](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
 	{
-		if (AssetId == AssetMetadata.AssetId)
+		// The bridge holds this callback but the module's workflow tracker owns the workflow, which can be released first.
+		const TSharedPtr<IFabWorkflow> PinnedThis = WeakThis.Pin();
+		if (!PinnedThis.IsValid())
+		{
+			return;
+		}
+
+		// An empty asset id means the bridge is being destroyed and no url will arrive.
+		if (AssetMetadata.AssetId.IsEmpty() || AssetId == AssetMetadata.AssetId)
 		{
 			if (InDownloadUrl.IsEmpty())
 			{

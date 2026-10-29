@@ -2,71 +2,12 @@
 
 #include "FabSettings.h"
 
-#include "Algo/AllOf.h"
 #include "FabAuthentication.h"
 #include "FabBrowser.h"
-#include "Misc/Char.h"
 #include "Misc/Paths.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FabSettings)
-
-namespace
-{
-	/** Characters in the "://" that separates a url's scheme from its authority. */
-	constexpr int32 SchemeSeparatorLength = 3;
-
-	/**
-	 * The scheme and authority of a url, with any path discarded. Empty if there is no scheme.
-	 *
-	 * CustomUrl is a page address and carries the route the browser opens - the local setup points
-	 * it at .../plugins/ue5 - while the REST paths are rooted at the origin. Appending an API path
-	 * to the configured value verbatim would ask for /plugins/ue5/p/agents/..., which is not a
-	 * route, so the path has to come off before a native client can use it as a host.
-	 */
-	FString GetUrlOrigin(const FString& Url)
-	{
-		const FString Trimmed = Url.TrimStartAndEnd();
-
-		// The scheme has to open the value. A "://" after anything but scheme characters belongs
-		// to a path or a query - "localhost:3000/a?next=http://x" has no scheme of its own.
-		const int32 SchemeEnd = Trimmed.Find(TEXT("://"), ESearchCase::CaseSensitive);
-		const bool bHasScheme = SchemeEnd > 0
-			&& FChar::IsAlpha(Trimmed[0])
-			&& Algo::AllOf(Trimmed.Left(SchemeEnd), [](TCHAR Char)
-			{
-				return FChar::IsAlnum(Char) || Char == TEXT('+') || Char == TEXT('-') || Char == TEXT('.');
-			});
-
-		if (!bHasScheme)
-		{
-			// No scheme means this is not something a request can be issued against. Reported as
-			// absent rather than guessed at, so the caller's "no host configured" message stands.
-			return FString();
-		}
-
-		// The authority ends at whichever of a path, a query or a fragment comes first, so that
-		// "http://localhost:3000?env=dev" does not leave its query in the host.
-		const int32 AuthorityStart = SchemeEnd + SchemeSeparatorLength;
-		int32 AuthorityEnd = AuthorityStart;
-		while (AuthorityEnd < Trimmed.Len()
-			&& Trimmed[AuthorityEnd] != TEXT('/')
-			&& Trimmed[AuthorityEnd] != TEXT('?')
-			&& Trimmed[AuthorityEnd] != TEXT('#'))
-		{
-			++AuthorityEnd;
-		}
-
-		// "https://" or "https:///plugins/ue5" names no host, and is reported as absent for the same
-		// reason as a missing scheme.
-		if (AuthorityEnd == AuthorityStart)
-		{
-			return FString();
-		}
-
-		return Trimmed.Left(AuthorityEnd);
-	}
-}
 
 UFabSettings::UFabSettings()
 {
@@ -101,13 +42,6 @@ void UFabSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Property
 		{
 			ApplyEnvironmentChange();
 		}
-		else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UFabSettings, CustomUrl))
-		{
-			if (Environment == EFabEnvironment::CustomUrl)
-			{
-				FFabBrowser::OpenURL();
-			}
-		}
 	}
 }
 
@@ -140,10 +74,7 @@ void UFabSettings::ApplyEnvironmentChange()
 	// while the old session's token was still the one handed out.
 	FabAuthentication::DeletePersistentAuth();
 	FabAuthentication::Init();
-	if (Environment != EFabEnvironment::CustomUrl)
-	{
-		FFabBrowser::OpenURL();
-	}
+	FFabBrowser::OpenURL();
 }
 
 FString UFabSettings::GetUrlFromEnvironment() const
@@ -161,10 +92,8 @@ FString UFabSettings::GetUrlFromEnvironment() const
 		return TEXT("https://fab.com");
 	case EFabEnvironment::Gamedev:
 		return TEXT("https://fab-public.cceb.dev.use1a.on.epicgames.com");
-	case EFabEnvironment::Test:
-		return TEXT("https://fab.daec.live.use1a.on.epicgames.com");
-	case EFabEnvironment::CustomUrl:
-		return FString();
+	case EFabEnvironment::Local:
+		return TEXT("https://local-fab.on.epicgames.com");
 	}
 }
 
@@ -181,13 +110,8 @@ FString UFabSettings::GetApiUrlFromEnvironment() const
 		return TEXT("https://www.fab.com");
 	case EFabEnvironment::Gamedev:
 		return TEXT("https://www.fab-public.cceb.dev.use1a.on.epicgames.com");
-	case EFabEnvironment::Test:
-		// Test serves the API from the same host the browser uses.
+	case EFabEnvironment::Local:
+		// Local serves the API from the same host the browser uses.
 		return GetUrlFromEnvironment();
-	case EFabEnvironment::CustomUrl:
-		// Read from CustomUrl rather than from GetUrlFromEnvironment(), which reports nothing for
-		// this environment because FFabBrowser handles it separately. A native client has no such
-		// special case, so without this it would issue requests against an empty host.
-		return GetUrlOrigin(CustomUrl);
 	}
 }
