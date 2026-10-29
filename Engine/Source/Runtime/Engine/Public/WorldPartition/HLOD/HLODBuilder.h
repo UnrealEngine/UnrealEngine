@@ -227,7 +227,8 @@ class UNullHLODBuilder : public UHLODBuilder
 
 #if WITH_EDITOR
 	virtual bool RequiresWarmup() const { return false; }
-	virtual bool ComputeHLODHash(FHLODHashBuilder& HashBuilder, const UActorComponent* InSourceComponent) const { return false; }
+	// Ignored input has nothing to hash; returning false would flag the component as unhashable and always dirty
+	virtual bool ComputeHLODHash(FHLODHashBuilder& HashBuilder, const UActorComponent* InSourceComponent) const { return true; }
 	virtual TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<UActorComponent*>& InSourceComponents) const { return {}; }
 #endif
 };
