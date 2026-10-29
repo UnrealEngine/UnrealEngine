@@ -700,14 +700,16 @@ public class DeploymentContext //: ProjectParams
 			"sourcecontrolsettings.ini"
 		};
 
-		// Only stage the Insights base settings with the program.
+		// Only stage the Insights ini files with the program.
 		if (InProgram)
 		{
 			IniSuffixAllowList.Add("unrealinsightssettings.ini");
+			IniSuffixAllowList.Add("unrealinsightsmetrics.ini");
 		}
 		else
 		{
 			IniSuffixDenyList.Add("unrealinsightssettings.ini");
+			IniSuffixDenyList.Add("unrealinsightsmetrics.ini");
 		}
 
 		// If we were configured to use manifests across the whole project, then this platform should use manifests.
