@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../Common.ush"
+#include "../LightAccumulator.ush"
 #include "LumenRef.ush"
 #include "LumenRefWorldCache.ush"
 
@@ -10,7 +11,7 @@
 
 Texture2D<float3> PathRadiance;
 Texture2D<float3> PathThroughput;
-Texture2D<uint> PathWorldCacheEntryIndex;
+Texture2D<uint> PathWorldCacheEntryIndexAndFlags;
 
 RWTexture2D<float4> RWSceneColor;
 
@@ -26,11 +27,11 @@ void LumenRefPathResolveCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		FDebugContext DebugContext = InitDebugContext(ScreenCoord, float2(0.05, 0.3));
 
 		float3 Radiance = PathRadiance[ScreenCoord];
+		FPathWorldCacheEntryAndFlags PathWorldCacheEntryAndFlags = UnpackPathWorldCacheEntryAndFlags(PathWorldCacheEntryIndexAndFlags[ScreenCoord]);
 
-		uint WorldCacheEntryIndex = PathWorldCacheEntryIndex[ScreenCoord];
-		if (WorldCacheEntryIndex < WorldCacheMaxEntries)
+		if (PathWorldCacheEntryAndFlags.WorldCacheEntryIndex < WorldCacheMaxEntries)
 		{
-			Radiance += PathThroughput[ScreenCoord] * SampleWorldCacheLighting(WorldCacheEntryIndex) * View.PreExposure;
+			Radiance += PathThroughput[ScreenCoord] * SampleWorldCacheLighting(PathWorldCacheEntryAndFlags.WorldCacheEntryIndex) * View.PreExposure;
 		}
 
 		float MaxRadianceComponent = max3(Radiance.x, Radiance.y, Radiance.z);
@@ -38,6 +39,14 @@ void LumenRefPathResolveCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			Radiance *= MaxRayIntensity / MaxRadianceComponent;
 		}
+
+		const float3 DiffuseLighting = PathWorldCacheEntryAndFlags.bDiffuse ? Radiance : float3(0.0, 0.0, 0.0);
+		const float3 SpecularLighting = PathWorldCacheEntryAndFlags.bDiffuse ? float3(0.0, 0.0, 0.0) : Radiance;
+
+		// Composite diffuse and specular into scene color
+		FLightAccumulator LightAccumulator = (FLightAccumulator)0;
+		LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0, PathWorldCacheEntryAndFlags.bSeparateSubsurface);
+		float4 AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
 
 		#if DEBUG_MODE
 		if (DebugContext.bIsActive)
@@ -47,10 +56,16 @@ void LumenRefPathResolveCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			Print(DebugContext, TEXT("Radiance           : "));
 			Print(DebugContext, Radiance, FontValue, 8, 3);
 			Newline(DebugContext);
+			Print(DebugContext, TEXT("Diffuse            : "));
+			Print(DebugContext, PathWorldCacheEntryAndFlags.bDiffuse ? 1u : 0u, FontValue, 8);
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("SeparateSubsurface : "));
+			Print(DebugContext, PathWorldCacheEntryAndFlags.bSeparateSubsurface ? 1u : 0u, FontValue, 8);
+			Newline(DebugContext);
 		}
 		AddTextBackground(DebugContext, FontBackground);
 		#endif
 
-		RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + float4(Radiance, 0.0);
+		RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
 	}
 }

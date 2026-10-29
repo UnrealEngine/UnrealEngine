@@ -404,7 +404,7 @@ class FLumenRefPathResolveCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenRefWorldCacheLighting)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathRadiance)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathThroughput)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathWorldCacheEntryIndex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathWorldCacheEntryIndexAndFlags)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -450,7 +450,7 @@ class FLumenRefInitialSampling : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefRayTracingParameters, RayTracingParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWPathRadiance)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWPathThroughput)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWPathWorldCacheEntryIndex)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWPathWorldCacheEntryIndexAndFlags)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRefWorldCacheParameters, LumenRefWorldCacheParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHashTable)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHeader)
@@ -783,16 +783,16 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("LumenRef.PathThroughput"));
 
-		FRDGTextureRef PathWorldCacheEntryIndex = GraphBuilder.CreateTexture(
+		FRDGTextureRef PathWorldCacheEntryIndexAndFlags = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("LumenRef.PathWorldCacheEntryIndex"));
+			TEXT("LumenRef.PathWorldCacheEntryIndexAndFlags"));
 
 		{
 			FLumenRefInitialSampling::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRefInitialSampling::FParameters>();
 
 			PassParameters->RWPathRadiance = GraphBuilder.CreateUAV(PathRadiance);
 			PassParameters->RWPathThroughput = GraphBuilder.CreateUAV(PathThroughput);
-			PassParameters->RWPathWorldCacheEntryIndex = GraphBuilder.CreateUAV(PathWorldCacheEntryIndex);
+			PassParameters->RWPathWorldCacheEntryIndexAndFlags = GraphBuilder.CreateUAV(PathWorldCacheEntryIndexAndFlags);
 			LumenRef::SetRayTracingParameters(GraphBuilder, View, PassParameters->RayTracingParameters);
 			PassParameters->LumenRefParameters = ViewContext.LumenRefParameters;
 
@@ -841,7 +841,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 			ResolvePassParameters->LumenRefWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext.WorldCacheLighting);
 			ResolvePassParameters->PathRadiance = PathRadiance;
 			ResolvePassParameters->PathThroughput = PathThroughput;
-			ResolvePassParameters->PathWorldCacheEntryIndex = PathWorldCacheEntryIndex;
+			ResolvePassParameters->PathWorldCacheEntryIndexAndFlags = PathWorldCacheEntryIndexAndFlags;
 			ResolvePassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
 
 			FLumenRefPathResolveCS::FPermutationDomain PermutationVector;
