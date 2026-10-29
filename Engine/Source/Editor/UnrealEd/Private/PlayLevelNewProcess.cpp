@@ -421,6 +421,9 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 	FString FinalCommandLine = FString::Format(
 		TEXT("{GameNameOrProjectFile} {PlayWorldURL} -game -PIEVIACONSOLE {SubprocessCommandLine} {CommandLineParams}"), NamedArguments);
 
+	// Not the full command line: online PIE adds login credentials to it.
+	UE_LOGF(LogPlayLevel, Log, "Launching %ls process: %ls", bIsDedicatedServer ? TEXT("dedicated server") : TEXT("game"), *FString::Format(TEXT("{PlayWorldURL}"), NamedArguments));
+
 	// Create a handle that we can keep track of for later killing.
 	FPlayOnPCInfo& NewSession = PlayOnLocalPCSessions.Add_GetRef(FPlayOnPCInfo());
 	const TCHAR* ExecutablePath = FPlatformProcess::ExecutablePath();
