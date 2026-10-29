@@ -114,6 +114,24 @@ float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 Transla
 	return IndirectLighting;
 }
 
+float3 EvaluateLightIrradiance(FDeferredLightData LightData, float3 WorldNormal, float3 TranslatedWorldPosition)
+{
+	float3 Irradiance = GetIrradianceForLight(LightData, WorldNormal, TranslatedWorldPosition, /*bSupportRectLight*/ true);
+
+	#if USE_LIGHT_FUNCTION_ATLAS
+	{
+		Irradiance *= GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
+	}
+	#endif
+
+	if (LightData.IESAtlasIndex >= 0)
+	{
+		Irradiance *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+	}
+
+	return Irradiance;
+}
+
 float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 TranslatedWorldPosition, float3 WorldNormal, inout FDebugContext DebugContext)
 {
 	// Pick one light from the current light grid cell proportionally to its contribution to the cache entry
@@ -134,7 +152,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		uint LightType = 0;
 		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ true, LightType);
 
-		float3 DirectLighting = GetIrradianceForLight(LightData, WorldNormal, TranslatedWorldPosition, /*bSupportRectLight*/ true);
+		float3 DirectLighting = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition);
 		float SampleWeight = Luminance(DirectLighting);
 
 		if (SampleWeight > 0.0)
@@ -197,7 +215,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		Ray.Origin = TranslatedWorldPosition;
 		Ray.Direction = LightSampleTraceDirection;
 		Ray.TMin = 0.0;
-		Ray.TMax = LightSampleTraceDistance;
+		Ray.TMax = max(LightSampleTraceDistance - LightEndBias, 0.0);
 
 		ApplyRayBias(Ray, WorldNormal, RayHitRayBias);
 
@@ -224,7 +242,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 
 		if (!TraceResult.bHit)
 		{
-			DirectLighting = GetIrradianceForLight(LightData, WorldNormal, TranslatedWorldPosition, /*bSupportRectLight*/ true) * (LightSampler.WeightSum / LightSampler.LightWeight);
+			DirectLighting = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * (LightSampler.WeightSum / LightSampler.LightWeight);
 		}
 
 		#if DEBUG_MODE
