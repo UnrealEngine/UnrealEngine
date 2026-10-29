@@ -65,18 +65,18 @@ inline uint64 ToTraceID(const void* Pointer)
 
 // The top 8 bits of an InternString() key identify how the remaining 56 bits were derived, so that keys produced by
 // different methods can't collide with each other. Every prefix in use is listed below; add new ones here.
-static constexpr uint64 StringKeyBits = 56;
-static constexpr uint64 StringKeyPayloadMask = (1ull << StringKeyBits) - 1;
-static constexpr uint32 InvalidStringID = 0;
+inline constexpr uint64 StringKeyBits = 56;
+inline constexpr uint64 StringKeyPayloadMask = (1ull << StringKeyBits) - 1;
+inline constexpr uint32 InvalidStringID = 0;
 
 // Address of an immortal string.
-static constexpr uint64 StringKeyStaticAddress = 0x00ull << StringKeyBits;
+inline constexpr uint64 StringKeyStaticAddress = 0x00ull << StringKeyBits;
 // Hash of the string contents.
-static constexpr uint64 StringKeyContentHash = 0x01ull << StringKeyBits;
+inline constexpr uint64 StringKeyContentHash = 0x01ull << StringKeyBits;
 // UObject index and serial number.
-static constexpr uint64 StringKeyUObject = 0x02ull << StringKeyBits;
+inline constexpr uint64 StringKeyUObject = 0x02ull << StringKeyBits;
 // FName display index and number.
-static constexpr uint64 StringKeyFName = 0x03ull << StringKeyBits;
+inline constexpr uint64 StringKeyFName = 0x03ull << StringKeyBits;
 
 RHI_API uint32 InternString(uint64 Key, const TCHAR* String, int32 Length = -1);
 RHI_API uint32 InternString(uint64 Key, FStringView String);
