@@ -70,43 +70,7 @@ int64 FindUObjectPacket(const FLinkerLoad& Linker)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FUObjectPacket ReadUObjectPacket(const FLinkerSave& Linker)
-{
-	// To find and load the spot and get the NSS packet we need reading archive. The
-	// saving linker is writing by nature. Here we rely on prior knowledge/assumption
-	// that async saving is in use and that means a memory archive.
-	check(Linker.GetDebugName() == TEXT("$$Memory$$"));
-
-	FLargeMemoryWriter& MemoryWriter = *(FLargeMemoryWriter*)(Linker.Saver);
-	FMemoryView View = MemoryWriter.GetView();
-	FLargeMemoryReader MemoryReader((const uint8*)(View.GetData()), View.GetSize());
-
-	uint32 Value;
-	MemoryReader << Value;
-	if (Value != PACKAGE_FILE_TAG)
-	{
-		return {};
-	}
-
-	MemoryReader << Value;
-	Value = (Value & 0x7fff'ffff) >> 8;
-	if (Value == 0x007f'ffff)
-	{
-		return {};
-	}
-	MemoryReader.Seek(Value);
-
-	FPackageOffsetTable Spot;
-	if (!Spot.Read(MemoryReader))
-	{
-		return {};
-	}
-
-	return ReadUObjectPacket(MemoryReader, &Spot);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-FUObjectPacket ReadUObjectPacket(FArchive& Archive, const FPackageOffsetTable* Spot)
+FUObjectPacket ReadUObjectPacket(FArchive& Archive, const FPackageOffsetTable* Spot = nullptr)
 {
 	int64 RestorePos = -1;
 	ON_SCOPE_EXIT { if (RestorePos >= 0) Archive.Seek(RestorePos); };
@@ -141,6 +105,42 @@ FUObjectPacket ReadUObjectPacket(FArchive& Archive, const FPackageOffsetTable* S
 
 	FUObjectPacket Packet(MoveTemp(Data));
 	return Packet;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacket ReadUObjectPacket(const FLinkerSave& Linker)
+{
+	// To find and load the spot and get the NSS packet we need reading archive. The
+	// saving linker is writing by nature. Here we rely on prior knowledge/assumption
+	// that async saving is in use and that means a memory archive.
+	check(Linker.GetDebugName() == TEXT("$$Memory$$"));
+
+	FLargeMemoryWriter& MemoryWriter = *(FLargeMemoryWriter*)(Linker.Saver);
+	FMemoryView View = MemoryWriter.GetView();
+	FLargeMemoryReader MemoryReader((const uint8*)(View.GetData()), View.GetSize());
+
+	uint32 Value;
+	MemoryReader << Value;
+	if (Value != PACKAGE_FILE_TAG)
+	{
+		return {};
+	}
+
+	MemoryReader << Value;
+	Value = (Value & 0x7fff'ffff) >> 8;
+	if (Value == 0x007f'ffff)
+	{
+		return {};
+	}
+	MemoryReader.Seek(Value);
+
+	FPackageOffsetTable Spot;
+	if (!Spot.Read(MemoryReader))
+	{
+		return {};
+	}
+
+	return ReadUObjectPacket(MemoryReader, &Spot);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

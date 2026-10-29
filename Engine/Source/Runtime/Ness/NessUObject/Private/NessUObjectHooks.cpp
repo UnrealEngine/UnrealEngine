@@ -45,11 +45,6 @@ FLoadingHooks::FLoadingHooks(FLinkerLoad& Linker, FState&& State, int64 PacketPo
 {
 }
 
-FLoadingHooks::FLoadingHooks(FArchive& Loader, FState&& State)
-: FLoadingHooks(ReadUObjectPacket(Loader), MoveTemp(State))
-{
-}
-
 FLoadingHooks::FLoadingHooks(FUObjectPacket InPacket, FState&& State)
 // MoveTemp is just a cast, so InPacket isn't moved until the delegated ctor's init list
 : FLoadingHooks(MoveTemp(InPacket), FUObjectBatch(InPacket, State.NameRemap), MoveTemp(State))

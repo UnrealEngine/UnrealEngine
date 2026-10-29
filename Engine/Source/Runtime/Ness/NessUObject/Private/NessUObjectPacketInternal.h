@@ -100,11 +100,9 @@ private:
 
 
 ////////////////////////////////////////////////////////////////////////////////
-void			WriteUObjectPacket(FArchive&, const FUObjectPacket&);
 void			WriteUObjectPacket(FLinkerSave&, const FUObjectPacket&);
 int64			FindUObjectPacket(const FLinkerLoad&);
 FUObjectPacket	ReadUObjectPacket(const FLinkerSave&);
-FUObjectPacket	ReadUObjectPacket(FArchive&, const FPackageOffsetTable* =nullptr);
 FUObjectPacket	ReadUObjectPacket(FLinkerLoad&, int64 Pos=-1);
 
 
