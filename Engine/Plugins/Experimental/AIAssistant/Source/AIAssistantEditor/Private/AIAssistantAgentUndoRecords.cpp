@@ -8,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "Math/UnrealMathUtility.h"
 #include "Model.h"
+#include "ToolsetRegistry/UndoCaptureParticipant.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
@@ -192,7 +193,7 @@ namespace UE::AIAssistant
 	bool FAgentUndoRecordStore::CaptureObject(UObject* Object)
 	{
 		check(IsInGameThread());
-		if (!Object)
+		if (!Object || UE::ToolsetRegistry::IsDerivedEditorState(*Object))
 		{
 			return false;
 		}
@@ -214,7 +215,7 @@ namespace UE::AIAssistant
 	void FAgentUndoRecordStore::MarkCreated(UObject* Object, uint64 CreationSequence)
 	{
 		check(IsInGameThread());
-		if (!Object)
+		if (!Object || UE::ToolsetRegistry::IsDerivedEditorState(*Object))
 		{
 			return;
 		}
@@ -503,6 +504,22 @@ namespace UE::AIAssistant
 			}
 		}
 		return PackageNames;
+	}
+
+	TArray<UObject*> FAgentUndoRecordStore::GetTouchedAssets() const
+	{
+		check(IsInGameThread());
+		TArray<UObject*> Assets;
+		for (const TUniquePtr<FAgentObjectRecord>& Record : Records)
+		{
+			const UObject* Object = Record->ObjectRef.Get();
+			UObject* TopLevelObject = Object ? Object->GetOutermostObject() : nullptr;
+			if (TopLevelObject && TopLevelObject->IsAsset())
+			{
+				Assets.AddUnique(TopLevelObject);
+			}
+		}
+		return Assets;
 	}
 
 	int32 FAgentUndoRecordStore::RemapReinstancedObjects(

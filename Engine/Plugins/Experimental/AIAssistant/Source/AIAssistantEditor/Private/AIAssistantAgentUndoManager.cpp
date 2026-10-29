@@ -9,6 +9,7 @@
 #include "EditorSupportDelegates.h"
 #include "Engine/World.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ToolsetRegistry/UndoCaptureParticipant.h"
 #include "UObject/Package.h"
 #include "UObject/PackageReload.h"
 #include "UObject/UObjectGlobals.h"
@@ -34,6 +35,21 @@ namespace UE::AIAssistant
 				MaxQueuedMb = DefaultMaxQueuedMb;
 			}
 			return static_cast<SIZE_T>(MaxQueuedMb) * 1024 * 1024;
+		}
+
+		// Hand the assets a rollback touched to the undo capture participants, so editor
+		// state they keep out of captures is rebuilt from what was restored.
+		static void NotifyRolledBack(TConstArrayView<FAgentUndoRecordStore*> Stores)
+		{
+			TArray<UObject*> RestoredAssets;
+			for (const FAgentUndoRecordStore* Store : Stores)
+			{
+				for (UObject* Asset : Store->GetTouchedAssets())
+				{
+					RestoredAssets.AddUnique(Asset);
+				}
+			}
+			UE::ToolsetRegistry::NotifyUndoCaptureRolledBack(RestoredAssets);
 		}
 	}
 
@@ -161,7 +177,9 @@ namespace UE::AIAssistant
 			return {};
 		}
 		Store->BlockSupersededRestores(CollectHeldCaptures());
-		return Store->RestoreAll();
+		TArray<FAgentRecordRestoreReport> Reports = Store->RestoreAll();
+		AgentUndoManager::NotifyRolledBack({Store.Get()});
+		return Reports;
 	}
 
 	void FAgentUndoManager::DiscardToolCall(const FString& ToolCallId)
@@ -248,6 +266,7 @@ namespace UE::AIAssistant
 			Entries.RemoveAt(EntryIndex);
 			Entry->Records->BlockSupersededRestores(CollectHeldCaptures());
 			TArray<FAgentRecordRestoreReport> Reports = Entry->Records->RestoreAll();
+			AgentUndoManager::NotifyRolledBack({Entry->Records.Get()});
 			NotifyEntriesChanged({ConversationId});
 			return Reports;
 		}
@@ -283,6 +302,7 @@ namespace UE::AIAssistant
 		}
 		TArray<FAgentRecordRestoreReport> Reports =
 			FAgentUndoRecordStore::RestoreAllNewestFirst(Stores);
+		AgentUndoManager::NotifyRolledBack(Stores);
 		NotifyEntriesChanged({ConversationId});
 		return Reports;
 	}

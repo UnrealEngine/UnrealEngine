@@ -95,7 +95,12 @@ uint64 AllocateAgentCaptureSequence();
  * object already matches it (reported restored), and one alive at restore is
  * skipped - Blueprint reinstancing transiently marks replacement objects
  * garbage while they are captured, so such snapshots cannot be applied or
- * acted on safely. All methods must be called on the game thread.
+ * acted on safely.
+ *
+ * Objects a UE::ToolsetRegistry::IUndoCaptureParticipant claims as derived
+ * editor state are neither captured nor marked created: their owner rebuilds
+ * them from the asset, so only the asset is rolled back. All methods must be
+ * called on the game thread.
  */
 class FAgentUndoRecordStore final : public FGCObject
 {
@@ -124,8 +129,9 @@ public:
 	 * later calls for the same object only mark it as touched again, which is
 	 * what another store's restore is checked against.
 	 *
-	 * @param Object Object about to be modified. Null is ignored.
-	 * @return true if a new record was captured; false for repeats and null.
+	 * @param Object Object about to be modified. Null and derived editor state
+	 *        are ignored.
+	 * @return true if a new record was captured; false for repeats and ignored objects.
 	 */
 	bool CaptureObject(UObject* Object);
 
@@ -139,7 +145,8 @@ public:
 	 * already collected, and one another capture still holds - the object itself
 	 * captured later, or anything inside it, which the teardown would take too.
 	 *
-	 * @param Object Newly created object. Null is ignored.
+	 * @param Object Newly created object. Null and derived editor state are
+	 *        ignored.
 	 * @param CreationSequence Capture sequence taken when the object was
 	 *        created, which can be well before it is marked. An existing record
 	 *        for the object keeps whichever of the two sequences is older.
@@ -224,6 +231,15 @@ public:
 	 * @return Unique long package names (e.g. "/Game/Maps/MyMap").
 	 */
 	TSet<FString> GetTouchedPackageNames() const;
+
+	/**
+	 * Assets the recorded objects belong to, for telling undo capture
+	 * participants what a rollback restored. Each recorded object maps to the
+	 * top-level object of its package, kept only when that object is an asset.
+	 *
+	 * @return Unique assets, in the order first recorded.
+	 */
+	TArray<UObject*> GetTouchedAssets() const;
 
 	/**
 	 * Repoint records at replacement instances after a Blueprint reinstance,

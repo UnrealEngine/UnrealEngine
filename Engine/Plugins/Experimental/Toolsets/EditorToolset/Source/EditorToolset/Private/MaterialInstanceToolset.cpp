@@ -82,6 +82,9 @@ void UMaterialInstanceToolset::SetScalarParameter(UMaterialInstanceConstant* Ins
 	{
 		return;
 	}
+	// UMaterialEditingLibrary's instance mutators do not call Modify(), so record the
+	// instance here or the edit cannot be undone.
+	Instance->Modify();
 	UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(Instance, FName(*Name), Value);
 	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	RefreshEditor(Instance);
@@ -102,6 +105,7 @@ void UMaterialInstanceToolset::SetVectorParameter(UMaterialInstanceConstant* Ins
 	{
 		return;
 	}
+	Instance->Modify();
 	UMaterialEditingLibrary::SetMaterialInstanceVectorParameterValue(Instance, FName(*Name), Value);
 	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	RefreshEditor(Instance);
@@ -122,6 +126,7 @@ void UMaterialInstanceToolset::SetTextureParameter(UMaterialInstanceConstant* In
 	{
 		return;
 	}
+	Instance->Modify();
 	UMaterialEditingLibrary::SetMaterialInstanceTextureParameterValue(Instance, FName(*Name), Value);
 	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	RefreshEditor(Instance);
@@ -142,6 +147,7 @@ void UMaterialInstanceToolset::SetStaticSwitchParameter(UMaterialInstanceConstan
 	{
 		return;
 	}
+	Instance->Modify();
 	UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(Instance, FName(*Name), Value);
 	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	// Unlike scalar/vector/texture, a static switch override always triggers a full shader
@@ -162,6 +168,7 @@ void UMaterialInstanceToolset::SetParent(UMaterialInstanceConstant* Instance, UM
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
 		return;
 	}
+	Instance->Modify();
 	UMaterialEditingLibrary::SetMaterialInstanceParent(Instance, Parent);
 	Instance->MarkPackageDirty();
 	RefreshEditor(Instance);
@@ -174,6 +181,7 @@ void UMaterialInstanceToolset::ClearParameters(UMaterialInstanceConstant* Instan
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Instance must not be null."));
 		return;
 	}
+	Instance->Modify();
 	UMaterialEditingLibrary::ClearAllMaterialInstanceParameters(Instance);
 	UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 	RefreshEditor(Instance);
@@ -189,6 +197,7 @@ void UMaterialInstanceToolset::SetParameterOverride(UMaterialInstanceConstant* I
 	// SetMaterialInstanceParameterOverride internally runs UpdateMaterialInstance +
 	// RebuildMaterialInstanceEditor; RefreshEditor on top of that adds the Refresh() (viewport +
 	// property window) that the C++ path omits.
+	Instance->Modify();
 	const bool bSuccess = UMaterialEditingLibrary::SetMaterialInstanceParameterOverride(Instance, FName(*Name), bOverride);
 	if (!bSuccess)
 	{

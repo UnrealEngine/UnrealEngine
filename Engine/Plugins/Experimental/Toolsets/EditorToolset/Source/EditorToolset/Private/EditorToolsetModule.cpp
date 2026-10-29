@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
@@ -13,6 +14,7 @@
 #include "LevelToolset.h"
 #include "MaterialInstanceToolset.h"
 #include "MaterialToolset.h"
+#include "MaterialUndoCaptureParticipant.h"
 #include "ObjectToolset.h"
 #include "PrimitiveToolset.h"
 #include "SkeletalMeshToolset.h"
@@ -52,10 +54,18 @@ class FEditorToolsetModule : public IModuleInterface
 		UToolsetRegistry::RegisterToolsetClass(UUndoHistoryToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UUserDefinedEnumToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UUserDefinedStructToolset::StaticClass());
+
+		IModularFeatures::Get().RegisterModularFeature(
+			UE::ToolsetRegistry::IUndoCaptureParticipant::ModularFeatureName,
+			&MaterialUndoCaptureParticipant);
 	}
 
 	void ShutdownModule()
 	{
+		IModularFeatures::Get().UnregisterModularFeature(
+			UE::ToolsetRegistry::IUndoCaptureParticipant::ModularFeatureName,
+			&MaterialUndoCaptureParticipant);
+
 		UToolsetRegistry::UnregisterToolsetClass(UUserDefinedStructToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UUserDefinedEnumToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UUndoHistoryToolset::StaticClass());
@@ -78,6 +88,8 @@ class FEditorToolsetModule : public IModuleInterface
 		UToolsetRegistry::UnregisterToolsetClass(UAssetToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UActorToolset::StaticClass());
 	}
+
+	UE::EditorToolset::FMaterialUndoCaptureParticipant MaterialUndoCaptureParticipant;
 };
 
 #undef LOCTEXT_NAMESPACE

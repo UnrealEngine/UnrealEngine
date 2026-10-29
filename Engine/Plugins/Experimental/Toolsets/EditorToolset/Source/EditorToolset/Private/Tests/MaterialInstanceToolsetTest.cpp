@@ -4,10 +4,12 @@
 
 #include "AssetCompilingManager.h"
 #include "DiffTestHelpers.h"
+#include "Editor.h"
 #include "Engine/Texture.h"
 #include "MaterialAssetSandbox.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/AutomationTest.h"
+#include "ScopedTransaction.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -319,6 +321,43 @@ void FMaterialInstanceToolsetSpec::Define()
 			TestFalse(TEXT("Unset old value does not serialize as an empty string"),
 				Diff.Contains(TEXT("\"Texture.TestTexture\": \"\"")));
 			TestTrue(TEXT("Mentions new texture name"), Diff.Contains(Texture->GetName()));
+		});
+	});
+
+	// Undo rolls back exactly what a transaction recorded, so each edit made inside one must
+	// come back out when it is undone.
+	Describe(TEXT("transaction recording"), [this]()
+	{
+		It(TEXT("records setting a scalar parameter"), [this]()
+		{
+			UMaterial* Parent = Sandbox->CreateMaterialWithParams();
+			UMaterialInstanceConstant* Instance = Sandbox->CreateInstance(Parent);
+			UMaterialInstanceToolset::SetScalarParameter(Instance, TEXT("TestScalar"), 0.25f);
+			{
+				FScopedTransaction Transaction(
+					FText::FromString(TEXT("MaterialInstanceToolsetSpec")));
+				UMaterialInstanceToolset::SetScalarParameter(Instance, TEXT("TestScalar"), 0.75f);
+			}
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			TestEqual(
+				TEXT("Scalar value"),
+				UMaterialInstanceToolset::GetScalarParameter(Instance, TEXT("TestScalar")), 0.25f);
+		});
+
+		It(TEXT("records clearing the parameters"), [this]()
+		{
+			UMaterial* Parent = Sandbox->CreateMaterialWithParams();
+			UMaterialInstanceConstant* Instance = Sandbox->CreateInstance(Parent);
+			UMaterialInstanceToolset::SetScalarParameter(Instance, TEXT("TestScalar"), 0.25f);
+			{
+				FScopedTransaction Transaction(
+					FText::FromString(TEXT("MaterialInstanceToolsetSpec")));
+				UMaterialInstanceToolset::ClearParameters(Instance);
+			}
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			TestEqual(
+				TEXT("Scalar value"),
+				UMaterialInstanceToolset::GetScalarParameter(Instance, TEXT("TestScalar")), 0.25f);
 		});
 	});
 }

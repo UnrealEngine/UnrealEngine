@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "DiffTestHelpers.h"
+#include "Editor.h"
 #include "EditorAssetLibrary.h"
 #include "GameFramework/Actor.h"
 #include "MaterialAssetSandbox.h"
@@ -23,6 +24,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "ScopedTransaction.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
 
@@ -923,6 +925,83 @@ void FMaterialToolsetSpec::Define()
 				+ FString::Printf(TEXT("%*s"), 26, TEXT("")) + TEXT("\"description\": \"{\\\"description\\\":\\\"")
 				+ FString::Printf(TEXT("%*s"), 5, TEXT("")) + TEXT("CustomDescription\\\"}\",\n");
 			TestEqual(TEXT("Exact diff text"), NormalizeDiffForComparison(Diff), Expected);
+		});
+	});
+
+	// Undo rolls back exactly what a transaction recorded, so each edit made inside one must
+	// come back out when it is undone.
+	Describe(TEXT("transaction recording"), [this]()
+	{
+		It(TEXT("records adding an expression to a Material"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			const int32 OriginalCount = Material->GetExpressions().Num();
+			{
+				FScopedTransaction Transaction(FText::FromString(TEXT("MaterialToolsetSpec")));
+				UMaterialToolset::AddExpression(
+					Material, UMaterialExpressionConstant::StaticClass());
+			}
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			TestEqual(TEXT("Expression count"), Material->GetExpressions().Num(), OriginalCount);
+		});
+
+		It(TEXT("records adding an expression to a MaterialFunction"), [this]()
+		{
+			UMaterialFunction* Function = Sandbox->CreateFunction();
+			const int32 OriginalCount = Function->GetExpressions().Num();
+			{
+				FScopedTransaction Transaction(FText::FromString(TEXT("MaterialToolsetSpec")));
+				UMaterialToolset::AddExpression(
+					Function, UMaterialExpressionConstant::StaticClass());
+			}
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			TestEqual(TEXT("Expression count"), Function->GetExpressions().Num(), OriginalCount);
+		});
+
+		It(TEXT("records deleting an expression"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpression* Const = UMaterialToolset::AddExpression(
+				Material, UMaterialExpressionConstant::StaticClass());
+			{
+				FScopedTransaction Transaction(FText::FromString(TEXT("MaterialToolsetSpec")));
+				UMaterialToolset::DeleteExpression(Material, Const);
+			}
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			TestTrue(TEXT("Expression restored"), Material->GetExpressions().Contains(Const));
+		});
+
+		It(TEXT("records connecting two expressions"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpression* Const = UMaterialToolset::AddExpression(
+				Material, UMaterialExpressionConstant::StaticClass());
+			UMaterialExpression* Add =
+				UMaterialToolset::AddExpression(Material, UMaterialExpressionAdd::StaticClass());
+			{
+				FScopedTransaction Transaction(FText::FromString(TEXT("MaterialToolsetSpec")));
+				UMaterialToolset::ConnectExpressions(Const, TEXT(""), Add, TEXT("A"));
+			}
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			TestFalse(
+				TEXT("Wired"),
+				UMaterialEditingLibrary::GetInputsForMaterialExpression(Material, Add)
+					.Contains(Const));
+		});
+
+		It(TEXT("records connecting an expression to a material output property"), [this]()
+		{
+			UMaterial* Material = Sandbox->CreateMaterial();
+			UMaterialExpression* Const = UMaterialToolset::AddExpression(
+				Material, UMaterialExpressionConstant::StaticClass());
+			{
+				FScopedTransaction Transaction(FText::FromString(TEXT("MaterialToolsetSpec")));
+				UMaterialToolset::ConnectToOutput(Const, TEXT(""), MP_Roughness);
+			}
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			TestNull(
+				TEXT("Connected"),
+				UMaterialEditingLibrary::GetMaterialPropertyInputNode(Material, MP_Roughness));
 		});
 	});
 }
