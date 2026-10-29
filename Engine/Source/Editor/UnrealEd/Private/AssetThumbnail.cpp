@@ -862,6 +862,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
+						.VAlign(VAlign_Center)
 						.Padding(0.f, 0.f, 4.f, 0.f)
 						[
 						   SNew(SBox)
