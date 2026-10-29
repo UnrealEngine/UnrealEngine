@@ -1128,7 +1128,8 @@ private:
 			return;
 		}
 #endif // UE_INTERNAL_LINKER_BOUNDS
-		if (UNLIKELY(IsLoadingToPropertyBagObject() && !bIsSerializingScriptProperties))
+		// IsLoadingToPropertyBagObject reads the thread's serialize context, so test the member flag first.
+		if (UNLIKELY(!bIsSerializingScriptProperties && IsLoadingToPropertyBagObject()))
 		{
 			Loader->Seek(Tell() + Length);
 		}
