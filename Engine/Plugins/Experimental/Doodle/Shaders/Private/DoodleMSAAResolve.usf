@@ -16,8 +16,11 @@ Texture2D ColorTexture;
 float Opacity;
 
 #if DOODLE_ERASE_MASK
-/** Erase mask, the size of the output. It holds the distance to the edge of the hidden area. It goes from 0 at 2 pixels inside to 1 at 2 pixels outside. */
-Texture2D<float> EraseMaskTexture;
+/**
+ * Erase mask, the size of the output. Red is the distance to the edge of the fully hidden area. It goes from 0 at 2 pixels inside to 1 at 2 pixels outside.
+ * Green is how much the soft part leaves visible.
+ */
+Texture2D<float2> EraseMaskTexture;
 #endif
 
 /** Gets how much of the pixel the erase mask leaves shown */
@@ -25,8 +28,9 @@ float GetEraseMaskVisibility(int2 InPixelPos)
 {
 #if DOODLE_ERASE_MASK
 	// Back to the distance in pixels, as EncodeEraseMaskDistance in DoodleEraseMask.usf stores it. A pixel on the edge is half shown.
-	const float Distance = (EraseMaskTexture.Load(int3(InPixelPos, 0)) - 0.5f) * 4.0f;
-	return saturate(Distance + 0.5f);
+	const float2 Mask = EraseMaskTexture.Load(int3(InPixelPos, 0));
+	const float Distance = (Mask.r - 0.5f) * 4.0f;
+	return saturate(Distance + 0.5f) * Mask.g;
 #else
 	return 1.0f;
 #endif

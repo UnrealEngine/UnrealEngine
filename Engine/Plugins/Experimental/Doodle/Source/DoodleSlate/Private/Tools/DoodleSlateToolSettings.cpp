@@ -86,7 +86,12 @@ FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings)
 		return Private::MakeAreaDrawTool(ESlateAreaDrawToolType::Triangle, InSettings);
 
 	case EDoodleSlateToolType::Eraser:
-		return FSlateEraseTool(FSlateEraseToolOptions{ .Size = Private::GetBrushSize(InSettings.EraserSize) });
+		return FSlateEraseTool(FSlateEraseToolOptions
+			{
+				.Size = Private::GetBrushSize(InSettings.EraserSize),
+				.Opacity = FMath::Clamp(InSettings.EraserOpacity, 0.f, 1.f),
+				.Hardness = FMath::Clamp(InSettings.EraserHardness, 0.f, 1.f),
+			});
 	}
 
 	checkNoEntry();

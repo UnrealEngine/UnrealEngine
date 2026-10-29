@@ -14,6 +14,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
+#include "Primitives/DoodleEraser.h"
 #include "Primitives/DoodleSceneTransform.h"
 
 #define UE_API DOODLE_API
@@ -123,6 +124,9 @@ struct FGeometryErasePoint
 
 	/** Half the width of the eraser at the point */
 	float Radius = 0.f;
+
+	/** Index of the point's stroke in the strokes of the erase data */
+	int32 Stroke = 0;
 };
 
 /** Erase data of one primitive. It holds the paths of its erasers, and a grid of cells over its geometry that lists the segments reaching each cell. */
@@ -133,6 +137,9 @@ struct FGeometryPrimitiveErase
 
 	/** Points of the paths of the primitive's erasers, near its geometry */
 	TArray<FGeometryErasePoint> Points;
+
+	/** Tip of each of the primitive's eraser strokes */
+	TArray<FEraserTip> Strokes;
 
 	/** Corner of the first cell */
 	FVector2f Origin = FVector2f::ZeroVector;
@@ -296,8 +303,14 @@ UE_API void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCach
 /** Makes the next build of the erase data build every primitive's erase data from scratch */
 UE_API void ResetGeometryCacheErase(FGeometryCache& InOutCache);
 
-/** Returns whether the given point of the primitive at the given index is erased. The point is in the primitive's own space. */
+/** Returns whether the given point of the primitive at the given index is erased fully. The point is in the primitive's own space. */
 UE_API bool IsErased(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, FVector2f InPoint);
+
+/**
+ * Gets how much of the primitive at the given index is left at the given point, from 0 to 1. The point is in the primitive's own space.
+ * Agrees with the drawing, except that the drawing smooths edges thinner than a pixel.
+ */
+UE_API float GetEraseVisibility(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, FVector2f InPoint);
 
 /** Places the primitives of the geometry scene through the scene transforms of the scene the geometry was built from. */
 UE_API void PlaceGeometryScenePrimitives(FGeometryScenePlacement& OutPlacement, const FGeometryScene& InGeometryScene, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene);

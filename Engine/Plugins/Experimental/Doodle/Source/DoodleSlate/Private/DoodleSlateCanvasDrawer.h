@@ -53,7 +53,7 @@ private:
 	/** What the scene in SceneCache was drawn with */
 	FSceneCacheKey SceneCacheKey;
 
-	/** Hides parts of the scene where it is composited, or null */
+	/** Hides parts of the scene, or null */
 	TSharedPtr<FSlateEraseMask> EraseMask;
 };
 

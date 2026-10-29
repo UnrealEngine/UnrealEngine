@@ -942,6 +942,16 @@ bool IsErased(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, FVecto
 	return Erase && IsPointErased(*Erase, InPoint);
 }
 
+float GetEraseVisibility(const FGeometrySceneErase& InErase, int32 InPrimitiveIndex, FVector2f InPoint)
+{
+	const FGeometryPrimitiveErase* const Erase = Private::GetPrimitiveErase(InErase, InPrimitiveIndex);
+	if (!Erase)
+	{
+		return 1.f;
+	}
+	return IsPointErased(*Erase, InPoint) ? 0.f : GetPointVisibility(*Erase, InPoint);
+}
+
 void PlaceGeometryScenePrimitives(FGeometryScenePlacement& OutPlacement, const FGeometryScene& InGeometryScene, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::PlaceGeometryScenePrimitives);

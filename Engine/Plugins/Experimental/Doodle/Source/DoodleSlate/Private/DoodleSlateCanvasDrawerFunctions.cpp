@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleSlateCanvasDrawerFunctions.h"
+#include "Algo/AnyOf.h"
 #include "Algo/IsSorted.h"
 #include "BatchedElements.h"
 #include "CanvasTypes.h"
@@ -18,6 +19,7 @@
 #include "MeshPassProcessor.h"
 #include "Misc/Zip.h"
 #include "PipelineStateCache.h"
+#include "Primitives/DoodleEraser.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
@@ -66,7 +68,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DMS<float4>, ColorTextureMS)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, EraseMaskTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, EraseMaskTexture)
 		SHADER_PARAMETER(float, Opacity)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -89,7 +91,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, EraseMaskTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, EraseMaskTexture)
 		SHADER_PARAMETER(float, Opacity)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
@@ -128,6 +130,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDoodleEraseMaskParameters,)
 	SHADER_PARAMETER(FVector2f, PointOffset)
 	SHADER_PARAMETER(float, RadiusScale)
 	SHADER_PARAMETER(FVector2f, InvExtent)
+	SHADER_PARAMETER(float, Opacity)
+	SHADER_PARAMETER(float, Hardness)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -166,12 +170,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(float, PrimitiveDepthStep)
 	SHADER_PARAMETER(uint32, EraseSampleCount)
 	SHADER_PARAMETER(uint32, ErasePrimitiveCount)
+	SHADER_PARAMETER(uint32, EraseSoftEnabled)
 	SHADER_PARAMETER_SRV(Buffer<float4>, EraseGrids)
 	SHADER_PARAMETER_SRV(Buffer<uint4>, EraseGridCells)
 	SHADER_PARAMETER_SRV(StructuredBuffer<uint>, EraseCellStarts)
 	SHADER_PARAMETER_SRV(StructuredBuffer<uint>, EraseEntries)
 	SHADER_PARAMETER_SRV(StructuredBuffer<FErasePoint>, ErasePoints)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, EraseMaskTexture)
+	SHADER_PARAMETER_SRV(StructuredBuffer<float2>, EraseStrokes)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, EraseMaskTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, EraseMaskSampler)
 	SHADER_PARAMETER(FVector2f, EraseMaskInvExtent)
 	RENDER_TARGET_BINDING_SLOTS()
@@ -535,7 +541,7 @@ FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FR
 	return MaskResolve;
 }
 
-void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskTexture, TConstArrayView<FSlateEraseMaskPoint> InPath, const FSlateEraseMaskPlacement& InPlacement)
+void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskTexture, TConstArrayView<FSlateEraseMaskPoint> InPath, const FSlateEraseMaskPlacement& InPlacement, const FEraserStyle& InStyle)
 {
 	if (InPath.IsEmpty())
 	{
@@ -564,6 +570,8 @@ void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InM
 	PassParams->PointOffset = InPlacement.PointOffset;
 	PassParams->RadiusScale = InPlacement.RadiusScale;
 	PassParams->InvExtent = FVector2f::UnitVector / FVector2f(Extent);
+	PassParams->Opacity = InStyle.Tip.Opacity;
+	PassParams->Hardness = InStyle.Tip.Hardness;
 	PassParams->RenderTargets[0] = FRenderTargetBinding(InMaskTexture, ERenderTargetLoadAction::EClear);
 
 	const uint32 PointCount = static_cast<uint32>(InPath.Num());
@@ -576,8 +584,8 @@ void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InM
 			FGraphicsPipelineStateInitializer PSOInit;
 			RHICmdList.ApplyCachedRenderTargets(PSOInit);
 
-			// Where segments overlap, the distance to the closest edge wins
-			PSOInit.BlendState = TStaticBlendState<CW_RED, BO_Min, BF_One, BF_One>::GetRHI();
+			// Where segments overlap, the smallest value wins in both channels. Red keeps the distance to the closest edge, and green keeps the most faded value.
+			PSOInit.BlendState = TStaticBlendState<CW_RG, BO_Min, BF_One, BF_One>::GetRHI();
 			PSOInit.DepthStencilState = TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI();
 			PSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 			PSOInit.PrimitiveType = PT_TriangleList;
@@ -657,6 +665,7 @@ FGeometryEraseBuffers CreateGeometryEraseBuffers(FRHICommandListBase& InRHICmdLi
 	int32 CellStartCount = 0;
 	int32 EntryCount = 0;
 	int32 PointCount = 0;
+	int32 StrokeCount = 0;
 	for (const TSharedPtr<const FGeometryPrimitiveErase>& Erase : Primitives)
 	{
 		if (Erase.IsValid())
@@ -664,6 +673,7 @@ FGeometryEraseBuffers CreateGeometryEraseBuffers(FRHICommandListBase& InRHICmdLi
 			CellStartCount += Erase->CellStarts.Num();
 			EntryCount += Erase->Entries.Num();
 			PointCount += Erase->Points.Num();
+			StrokeCount += Erase->Strokes.Num();
 		}
 	}
 
@@ -673,23 +683,32 @@ FGeometryEraseBuffers CreateGeometryEraseBuffers(FRHICommandListBase& InRHICmdLi
 		return {};
 	}
 
-	// The layout must match DoodleErase.ush. Each primitive has its grid, where its data starts, its size in cells and its flag.
-	static_assert(sizeof(FGeometryErasePoint) == 3 * sizeof(float), "DoodleErase.ush reads FGeometryErasePoint as three floats");
+	// The layout must match DoodleErase.ush. Each primitive has its grid, where its data starts, its size in cells and its flags.
+	static_assert(sizeof(FGeometryErasePoint) == 4 * sizeof(float), "DoodleErase.ush reads FGeometryErasePoint as three floats and a stroke index");
 	constexpr int32 MaxGridSize = 0xFFF;
 	constexpr uint32 GridHeightShift = 12;
-	constexpr uint32 TestsCoverage = 1u << 24;
+	constexpr uint32 GridTestsCoverage = 1u << 24;
+	constexpr uint32 GridSoft = 1u << 25;
+
+	// Flags in the cell starts and entries that let the shaders skip work
+	constexpr uint32 CellSoft = 1u << 29;
+	constexpr uint32 CellFullOpacity = 1u << 30;
+	constexpr uint32 EntryHard = 1u << 30;
+	constexpr uint32 EntryPartialOpacity = 1u << 31;
 
 	TArray<FVector4f> Grids;
 	TArray<FUintVector4> GridCells;
 	TArray<uint32> CellStarts;
 	TArray<uint32> Entries;
 	TArray<FGeometryErasePoint> Points;
+	TArray<FVector2f> Strokes;
 
 	Grids.Reserve(Primitives.Num());
 	GridCells.Reserve(Primitives.Num());
 	CellStarts.Reserve(CellStartCount);
 	Entries.Reserve(EntryCount);
 	Points.Reserve(PointCount);
+	Strokes.Reserve(StrokeCount);
 
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < Primitives.Num(); ++PrimitiveIndex)
 	{
@@ -706,19 +725,100 @@ FGeometryEraseBuffers CreateGeometryEraseBuffers(FRHICommandListBase& InRHICmdLi
 			? InGeometryErase.PrimitiveEraseStates[PrimitiveIndex]
 			: EGeometryEraseState::Any;
 
-		const uint32 Flags = PrimitiveState != EGeometryEraseState::Shown ? TestsCoverage : 0u;
+		// Only strokes at full opacity and erased cells hide samples
+		const bool bHasFullOpacityStroke = Algo::AnyOf(Erase->Strokes,
+			[](const FEraserTip& InStroke)
+			{
+				return InStroke.Opacity >= 1.f;
+			});
+
+		// A stroke is dropped once all the cells it reaches are erased, so the erased cells are checked too
+		const bool bHasErasedCell = Algo::AnyOf(Erase->CellStarts,
+			[](uint32 InCellStart)
+			{
+				return (InCellStart & FGeometryPrimitiveErase::ErasedCell) != 0;
+			});
+
+		// Only soft and partial strokes fade the geometry
+		const bool bHasSoft = Algo::AnyOf(Erase->Strokes,
+			[](const FEraserTip& InStroke)
+			{
+				return !InStroke.IsHard();
+			});
+
+		const bool bCanHideSamples = bHasFullOpacityStroke || bHasErasedCell;
+
+		uint32 Flags = 0;
+		if (PrimitiveState != EGeometryEraseState::Shown && bCanHideSamples)
+		{
+			Flags |= GridTestsCoverage;
+		}
+
+		if (bHasSoft)
+		{
+			Flags |= GridSoft;
+		}
+
 		Grids.Emplace(Erase->Origin.X, Erase->Origin.Y, 1.f / Erase->CellSize, 0.f);
 
-		// The low 12 bits of w hold the width in cells. The next 12 bits hold the height. The EraseTestsCoverage flag is above them.
+		// The low 12 bits of w hold the width in cells. The next 12 bits hold the height. The grid flags are above them.
 		GridCells.Emplace(CellStarts.Num(), Entries.Num(), Points.Num(), static_cast<uint32>(Erase->Width) | (static_cast<uint32>(Erase->Height) << GridHeightShift) | Flags);
 
-		// Cell starts and entries count from the primitive's own first entry and point, so they are copied as they are
-		CellStarts.Append(Erase->CellStarts);
+		// Cell starts and entries count from the primitive's own first entry and point, so they are copied as they are. Flags are added that say what their strokes do.
+		auto GetEntryFlags =
+			[Erase, EntryPartialOpacity, EntryHard](int32 InEntry)
+			{
+				const FEraserTip& Stroke = Erase->Strokes[Erase->Points[InEntry].Stroke];
+
+				uint32 EntryFlags = 0;
+				if (Stroke.Opacity < 1.f)
+				{
+					EntryFlags |= EntryPartialOpacity;
+				}
+
+				if (Stroke.IsHard())
+				{
+					EntryFlags |= EntryHard;
+				}
+				return EntryFlags;
+			};
+
+		const int32 CellCount = Erase->Width * Erase->Height;
+		for (int32 CellIndex = 0; CellIndex < CellCount; ++CellIndex)
+		{
+			uint32 CellFlags = 0;
+			for (const int32 Entry : Erase->GetCellEntries(CellIndex))
+			{
+				const uint32 EntryFlags = GetEntryFlags(Entry);
+				if ((EntryFlags & EntryPartialOpacity) == 0)
+				{
+					CellFlags |= CellFullOpacity;
+				}
+
+				if ((EntryFlags & EntryHard) == 0)
+				{
+					CellFlags |= CellSoft;
+				}
+			}
+			CellStarts.Add(Erase->CellStarts[CellIndex] | CellFlags);
+		}
+		CellStarts.Add(Erase->CellStarts[CellCount]);
+
 		for (const int32 Entry : Erase->Entries)
 		{
-			Entries.Add(static_cast<uint32>(Entry));
+			Entries.Add(static_cast<uint32>(Entry) | GetEntryFlags(Entry));
 		}
-		Points.Append(Erase->Points);
+
+		// The points' stroke indices count from the primitive's first stroke. They are changed to count from the first stroke in the buffer.
+		const int32 FirstStroke = Strokes.Num();
+		for (const FGeometryErasePoint& Point : Erase->Points)
+		{
+			Points.Add_GetRef(Point).Stroke += FirstStroke;
+		}
+		for (const FEraserTip& Stroke : Erase->Strokes)
+		{
+			Strokes.Emplace(Stroke.Opacity, Stroke.Hardness);
+		}
 	}
 
 	FGeometryEraseBuffers Buffers;
@@ -727,6 +827,7 @@ FGeometryEraseBuffers CreateGeometryEraseBuffers(FRHICommandListBase& InRHICmdLi
 	Buffers.CellStarts = Private::CreateStructuredBufferView(InRHICmdList, TEXT("DoodleEraseCellStarts"), MakeConstArrayView(CellStarts));
 	Buffers.Entries = Private::CreateStructuredBufferView(InRHICmdList, TEXT("DoodleEraseEntries"), MakeConstArrayView(Entries));
 	Buffers.Points = Private::CreateStructuredBufferView(InRHICmdList, TEXT("DoodleErasePoints"), MakeConstArrayView(Points));
+	Buffers.Strokes = Private::CreateStructuredBufferView(InRHICmdList, TEXT("DoodleEraseStrokes"), MakeConstArrayView(Strokes));
 	Buffers.PrimitiveCount = static_cast<uint32>(Primitives.Num());
 	return Buffers;
 }
@@ -872,6 +973,8 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	PassParams->EraseCellStarts = EraseBuffers.CellStarts.GetReference();
 	PassParams->EraseEntries = EraseBuffers.Entries.GetReference();
 	PassParams->ErasePoints = EraseBuffers.Points.GetReference();
+	PassParams->EraseStrokes = EraseBuffers.Strokes.GetReference();
+	PassParams->EraseSoftEnabled = InDraw.bSoftErase ? 1u : 0u;
 
 	// Null for draws without an erase mask, whose pixel shader permutation doesn't read it
 	PassParams->EraseMaskTexture = InDraw.EraseMask;

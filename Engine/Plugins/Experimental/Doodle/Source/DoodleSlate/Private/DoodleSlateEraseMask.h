@@ -7,6 +7,7 @@
 #include "HAL/Platform.h"
 #include "Math/IntPoint.h"
 #include "Math/Vector2D.h"
+#include "Primitives/DoodleEraser.h"
 
 class FRDGBuilder;
 class FRDGTexture;
@@ -43,13 +44,19 @@ public:
 	/** Sets how the points map to the pixels of the output */
 	void SetPlacement_RenderThread(const FSlateEraseMaskPlacement& InPlacement);
 
-	/** Replaces the points of the path the mask hides from the given index on. The mask hides one path. */
-	void UpdatePath_RenderThread(int32 InFirstChangedPoint, TConstArrayView<FSlateEraseMaskPoint> InPoints);
+	/** Replaces the points of the path the mask hides from the given index on, and sets the path's style. The mask hides one path. */
+	void UpdatePath_RenderThread(int32 InFirstChangedPoint, TConstArrayView<FSlateEraseMaskPoint> InPoints, const FEraserStyle& InStyle);
 
 	/** Removes the path */
 	void Clear_RenderThread();
 
-	/** Gets the mask texture for an output of the given size. Returns null when the mask hides nothing. Its value is the distance to the edge of the hidden area. */
+	/** Returns whether the path is a soft path */
+	bool IsSoft_RenderThread() const;
+
+	/**
+	 * Gets the mask texture for an output of the given size. Returns null when the mask hides nothing.
+	 * Red is the distance to the edge of the fully hidden area. Green is how much the soft part leaves visible.
+	 */
 	FRDGTexture* GetTexture_RenderThread(FRDGBuilder& InGraphBuilder, FIntPoint InExtent);
 
 private:
@@ -58,6 +65,9 @@ private:
 
 	/** How the points map to the pixels of the output */
 	FSlateEraseMaskPlacement Placement;
+
+	/** Style of the path */
+	FEraserStyle Style;
 };
 
 } // UE::Doodle

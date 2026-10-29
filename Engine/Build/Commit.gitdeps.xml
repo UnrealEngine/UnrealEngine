@@ -89588,6 +89588,7 @@
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Exit.svg" Hash="43212e7311d5f964b8df45489975f5c8e6b0767d" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/FillOpacity.svg" Hash="c61bc7aff82c4a8224774e0a6a9e310ab53be59a" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/GreasePencil.svg" Hash="339e97d75ba184138532963ae79c9b30cf638f53" />
+    <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Hardness.svg" Hash="1df3c211b8ca7b71788e19c9fa02ce4be4342e63" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Lasso.svg" Hash="ce95afc5ccfa4342cb916bd3bb77f04d0de464c7" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Line.svg" Hash="483aeaf0e8aca3f338d14ae315f28af2f601967a" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Rectangle.svg" Hash="0a23022fda9ef0a828546213d7f18c431ad28001" />
@@ -146322,6 +146323,7 @@
     <Blob Hash="1df23798637b70277e1a5477de321d94bb95f1af" Size="1153208" PackHash="ff4ff36eb1c0bdf2ec78d492de75a8338c8a2e76" PackOffset="8" />
     <Blob Hash="1df33afe746b187c38dcfed719aeb694cdb09b04" Size="7783" PackHash="17f4947d778f050451699920ee4cb10ea80fd571" PackOffset="284277" />
     <Blob Hash="1df342ef03150d1cac37eb1f3a5fcab99b05bfea" Size="6093064" PackHash="b23caf8950631cab8324f498ad168d4ec7f70bf6" PackOffset="8" />
+    <Blob Hash="1df3c211b8ca7b71788e19c9fa02ce4be4342e63" Size="269" PackHash="4fc10bf433d59bb8cf09bc33ce6ebf786cdf6b4e" PackOffset="8" />
     <Blob Hash="1df3f16de20b3f61f71a79fc53f5567e64fe372c" Size="3639728" PackHash="0b714a5f61a7f14167c644dbb3811a749ed855c2" PackOffset="8" />
     <Blob Hash="1df411fe146d045c4de244bd10bfb35c2e5d613b" Size="4998" PackHash="82117fe3d530f4984e338f0cf1903d919531a3a1" PackOffset="135780" />
     <Blob Hash="1df475234c26cba03fa1e3e3b351dd47bcd4ea2d" Size="105247" PackHash="171ac6eaced0ed607fdbfb723f48e257d45b5691" PackOffset="659246" />
@@ -228987,6 +228989,7 @@
     <Pack Hash="4facc6339b83bd71822cd946cacf5fcaf672b293" Size="1620137" CompressedSize="481183" RemotePath="UnrealEngine-31090618" />
     <Pack Hash="4fb01bbe622c2ce981073165549d74a5963b11e2" Size="2332" CompressedSize="840" RemotePath="UnrealEngine-32907109" />
     <Pack Hash="4fb3a36e100dac60dc9e48f075a7d9fcf60a4e5d" Size="4424594" CompressedSize="1836455" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="4fc10bf433d59bb8cf09bc33ce6ebf786cdf6b4e" Size="277" CompressedSize="182" RemotePath="UnrealEngine-59812480" />
     <Pack Hash="4fc539118e75f95f7e4ab499fc99715909b17a17" Size="2775280" CompressedSize="2764432" RemotePath="UnrealEngine-35733782" />
     <Pack Hash="4fc9a8b3e228191a74324ec09c72591fc2e15353" Size="7507" CompressedSize="4744" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="4fca3f09d6914b0ba3fc95c29197f0160ab0f830" Size="1918338" CompressedSize="552210" RemotePath="UnrealEngine-41197559" />

@@ -117,10 +117,15 @@ void FSlateEraseTool::UpdateEraseMask(const FSlateToolContext& InContext, int32 
 		Radii.Add(BrushRadius * Stroke.GetStrokeScale(Pressure));
 	}
 
-	InContext.Canvas.UpdateEraseMaskPath(InFirstChangedPointIndex, Points.RightChop(InFirstChangedPointIndex), Radii);
+	InContext.Canvas.UpdateEraseMaskPath(InFirstChangedPointIndex, Points.RightChop(InFirstChangedPointIndex), Radii, GetStyle());
 	bMaskingPath = true;
 
 	TipWidth = Stroke.GetBrushSize() * Stroke.GetStrokeScale(Pressures.Last());
+}
+
+FEraserStyle FSlateEraseTool::GetStyle() const
+{
+	return FEraserStyle{ .Size = Stroke.GetBrushSize(), .Tip = { .Opacity = Options.Opacity, .Hardness = Options.Hardness } };
 }
 
 TArray<TArray<FGuid>> FSlateEraseTool::HitTestSegments(const FSlateToolContext& InContext) const
@@ -235,7 +240,7 @@ void FSlateEraseTool::Erase(const FSlateToolContext& InContext)
 	InContext.Canvas.ModifyScenes(LOCTEXT("Erase", "Erase"),
 		[this, &Paths](FDoodleScene& InScene)
 		{
-			return ErasePrimitives(InScene, EraserId, Paths, Stroke.GetBrushSize());
+			return ErasePrimitives(InScene, EraserId, Paths, GetStyle());
 		});
 }
 

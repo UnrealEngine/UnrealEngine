@@ -29,6 +29,7 @@ public:
 	TSharedPtr<FUICommandInfo> BrushSizesCategory;
 	TSharedPtr<FUICommandInfo> EraserToolsCategory;
 	TSharedPtr<FUICommandInfo> EraserSizesCategory;
+	TSharedPtr<FUICommandInfo> EraserSettingsCategory;
 
 	/** Selection mode */
 	TSharedPtr<FUICommandInfo> ToolSelect;
@@ -59,6 +60,10 @@ public:
 	TSharedPtr<FUICommandInfo> EraserSmall;
 	TSharedPtr<FUICommandInfo> EraserMedium;
 	TSharedPtr<FUICommandInfo> EraserLarge;
+
+	/** Eraser settings */
+	TSharedPtr<FUICommandInfo> ToolEraserOpacity;
+	TSharedPtr<FUICommandInfo> ToolEraserHardness;
 
 	/** Misc settings */
 	TSharedPtr<FUICommandInfo> ToolStrokeOpacity;

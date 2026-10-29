@@ -3,6 +3,7 @@
 #pragma once
 
 #include "/Engine/Private/Common.ush"
+#include "/Plugin/Doodle/Private/DoodleEraseStroke.ush"
 
 /** Number of samples per pixel of the target */
 uint EraseSampleCount;
@@ -10,24 +11,30 @@ uint EraseSampleCount;
 /** Number of primitives in the erase buffers. Zero when nothing is erased. */
 uint ErasePrimitiveCount;
 
+/** Whether soft and partial strokes fade the primitives */
+uint EraseSoftEnabled;
+
 /** The grid of each primitive. xy is the corner of the first cell. z is 1 divided by the cell size. */
 Buffer<float4> EraseGrids;
 
 /**
  * The start of each primitive's data, and the size of its grid.
  * x is the index of the first cell. y is the index of the first entry. z is the index of the first point.
- * The low 12 bits of w hold the width in cells. The next 12 bits hold the height. The EraseTestsCoverage flag is above them.
+ * The low 12 bits of w hold the width in cells. The next 12 bits hold the height. The grid flags are above them.
  */
 Buffer<uint4> EraseGridCells;
 
 /**
  * The index of the first entry of each cell. It counts from the first entry of the primitive.
- * EraseErasedCell marks a cell that is erased all over.
+ * The cell flags are in the top bits.
  * After the last cell of a primitive, one more value ends that cell.
  */
 StructuredBuffer<uint> EraseCellStarts;
 
-/** The segments of each cell. Each entry is the index of a segment's start point, counted from the first point of the primitive. A segment ends at the next point. */
+/**
+ * The segments of each cell. Each entry is the index of a segment's start point, counted from the first point of the primitive. A segment ends at the next point.
+ * The entry flags are in the top bits.
+ */
 StructuredBuffer<uint> EraseEntries;
 
 /** One point of an eraser's path. It must match FGeometryErasePoint. */
@@ -35,16 +42,29 @@ struct FErasePoint
 {
 	float2 Position;
 	float Radius;
+
+	/** Index of the point's stroke in EraseStrokes */
+	uint Stroke;
 };
 
 /** The points of the erasers' paths */
 StructuredBuffer<FErasePoint> ErasePoints;
 
-/** This flag in w of EraseGridCells means the primitive tests each sample. It must match UpdateGeometryEraseBuffers. */
-static const uint EraseTestsCoverage = 1u << 24;
+/** The opacity and hardness of each eraser stroke */
+StructuredBuffer<float2> EraseStrokes;
 
-/** This flag marks a cell that is erased all over. It must match FGeometryPrimitiveErase::ErasedCell. */
-static const uint EraseErasedCell = 0x80000000u;
+/** These flags must match with the flags in CreateGeometryEraseBuffers. */
+static const uint EraseGridFlag_TestsCoverage = 1u << 24; // The primitive tests each sample
+static const uint EraseGridFlag_Soft = 1u << 25; // The primitive has soft or partial strokes
+
+static const uint EraseCellFlag_Erased = 0x80000000u; // The cell is erased all over. Must match FGeometryPrimitiveErase::ErasedCell.
+static const uint EraseCellFlag_FullOpacity = 1u << 30; // The cell lists a stroke at full opacity
+static const uint EraseCellFlag_Soft = 1u << 29; // The cell lists a soft or partial stroke
+static const uint EraseCellFlags = EraseCellFlag_Erased | EraseCellFlag_FullOpacity | EraseCellFlag_Soft;
+
+static const uint EraseEntryFlag_PartialOpacity = 1u << 31; // The entry's stroke is below full opacity
+static const uint EraseEntryFlag_Hard = 1u << 30; // The entry's stroke is hard
+static const uint EraseEntryFlags = EraseEntryFlag_PartialOpacity | EraseEntryFlag_Hard;
 
 /** Gets the offset of the sample from the center of its pixel, in pixels */
 float2 GetSampleOffset(uint InSampleCount, uint InSampleIndex)
@@ -69,9 +89,9 @@ float2 GetSampleOffset(uint InSampleCount, uint InSampleIndex)
 
 /**
  * Finds the primitive's cell at the given point. The point is in the primitive's own space.
- * Gives the range of the cell's entries and the first point of the primitive. Returns false when the cell is erased all over.
+ * Gives the range of the cell's entries, the first point of the primitive and the cell's flags. Returns false when the cell is erased all over.
  */
-bool FindEraseCell(uint InPrimitiveIndex, float2 InPoint, out uint OutFirstEntry, out uint OutEndEntry, out uint OutFirstPoint)
+bool FindEraseCell(uint InPrimitiveIndex, float2 InPoint, out uint OutFirstEntry, out uint OutEndEntry, out uint OutFirstPoint, out uint OutCellFlags)
 {
 	const float4 Grid = EraseGrids[InPrimitiveIndex];
 	const uint4 GridCells = EraseGridCells[InPrimitiveIndex];
@@ -82,10 +102,11 @@ bool FindEraseCell(uint InPrimitiveIndex, float2 InPoint, out uint OutFirstEntry
 	const uint CellIndex = GridCells.x + uint(Cell.y * GridSize.x + Cell.x);
 
 	const uint Start = EraseCellStarts[CellIndex];
-	OutFirstEntry = GridCells.y + (Start & ~EraseErasedCell);
-	OutEndEntry = GridCells.y + (EraseCellStarts[CellIndex + 1] & ~EraseErasedCell);
+	OutFirstEntry = GridCells.y + (Start & ~EraseCellFlags);
+	OutEndEntry = GridCells.y + (EraseCellStarts[CellIndex + 1] & ~EraseCellFlags);
 	OutFirstPoint = GridCells.z;
-	return (Start & EraseErasedCell) == 0;
+	OutCellFlags = Start & EraseCellFlags;
+	return (Start & EraseCellFlag_Erased) == 0;
 }
 
 /** Measures the point against the segment that starts at the given point index. x is the distance to the segment. y is the segment's radius at the closest point. */
@@ -112,7 +133,7 @@ uint GetUnerasedCoverage(uint InPrimitiveIndex, float2 InPoint, float2 InPointDx
 		return 0xFFFFFFFFu;
 	}
 
-	if ((EraseGridCells[InPrimitiveIndex].w & EraseTestsCoverage) == 0)
+	if ((EraseGridCells[InPrimitiveIndex].w & EraseGridFlag_TestsCoverage) == 0)
 	{
 		return 0xFFFFFFFFu;
 	}
@@ -130,13 +151,28 @@ uint GetUnerasedCoverage(uint InPrimitiveIndex, float2 InPoint, float2 InPointDx
 		uint EntryIndex = 0;
 		uint EntryEnd = 0;
 		uint FirstPoint = 0;
-		bool bShown = FindEraseCell(InPrimitiveIndex, SamplePoint, EntryIndex, EntryEnd, FirstPoint);
+		uint CellFlags = 0;
+		bool bShown = FindEraseCell(InPrimitiveIndex, SamplePoint, EntryIndex, EntryEnd, FirstPoint, CellFlags);
 
-		LOOP
-		for (; bShown && EntryIndex < EntryEnd; ++EntryIndex)
+		// Only a stroke at full opacity hides samples
+		if (bShown && (CellFlags & EraseCellFlag_FullOpacity) != 0)
 		{
-			const float2 DistanceAndRadius = GetEraseSegmentDistance(FirstPoint + EraseEntries[EntryIndex], SamplePoint);
-			bShown = DistanceAndRadius.x > DistanceAndRadius.y;
+			LOOP
+			for (; bShown && EntryIndex < EntryEnd; ++EntryIndex)
+			{
+				const uint Entry = EraseEntries[EntryIndex];
+				if ((Entry & EraseEntryFlag_PartialOpacity) != 0)
+				{
+					continue;
+				}
+
+				// A soft stroke at full opacity erases fully out to its radius times its hardness
+				const uint Start = FirstPoint + (Entry & ~EraseEntryFlags);
+				const float FullEraseScale = (Entry & EraseEntryFlag_Hard) != 0 ? 1.0f : EraseStrokes[ErasePoints[Start].Stroke].y;
+
+				const float2 DistanceAndRadius = GetEraseSegmentDistance(Start, SamplePoint);
+				bShown = DistanceAndRadius.x > DistanceAndRadius.y * FullEraseScale;
+			}
 		}
 
 		if (bShown)
@@ -146,4 +182,112 @@ uint GetUnerasedCoverage(uint InPrimitiveIndex, float2 InPoint, float2 InPointDx
 	}
 
 	return Coverage;
+}
+
+/**
+ * Gets how much of the primitive is still visible at the given point after soft and partial strokes.
+ * Gives the same result as GetEraseVisibility in DoodleGeoScene.h, except that edges here fade over at least one pixel.
+ * @param InPrimitiveIndex index of the primitive
+ * @param InPoint the point, in the primitive's own space
+ * @param InPointDx how much the point changes from one pixel to the next along x
+ * @param InPointDy how much the point changes from one pixel to the next along y
+ * @param InCoverage mask of the pixel's samples that are not erased
+ * @return how much of the primitive is visible, from 0 to 1
+ */
+float GetSoftEraseVisibility(uint InPrimitiveIndex, float2 InPoint, float2 InPointDx, float2 InPointDy, uint InCoverage)
+{
+	if (EraseSoftEnabled == 0)
+	{
+		return 1.0f;
+	}
+
+	if (InPrimitiveIndex >= ErasePrimitiveCount)
+	{
+		return 1.0f;
+	}
+
+	if ((EraseGridCells[InPrimitiveIndex].w & EraseGridFlag_Soft) == 0)
+	{
+		return 1.0f;
+	}
+
+	uint EntryIndex = 0;
+	uint EntryEnd = 0;
+	uint FirstPoint = 0;
+	uint CellFlags = 0;
+	float2 Point = InPoint;
+
+	if (!FindEraseCell(InPrimitiveIndex, Point, EntryIndex, EntryEnd, FirstPoint, CellFlags))
+	{
+		// With MSAA, some samples of the pixel can fall in another cell. The first drawn sample that is not in an erased cell is used.
+		// The coverage doesn't say which samples are in erased cells, so each sample's cell is checked.
+		const uint SampleCount = max(EraseSampleCount, 1u);
+		uint SamplesLeft = InCoverage & ((1u << SampleCount) - 1u);
+		bool bFound = false;
+
+		LOOP
+		while (SamplesLeft != 0 && !bFound)
+		{
+			const uint SampleIndex = firstbitlow(SamplesLeft);
+			SamplesLeft &= SamplesLeft - 1u;
+
+			const float2 Offset = GetSampleOffset(SampleCount, SampleIndex);
+			Point = InPoint + InPointDx * Offset.x + InPointDy * Offset.y;
+			bFound = FindEraseCell(InPrimitiveIndex, Point, EntryIndex, EntryEnd, FirstPoint, CellFlags);
+		}
+
+		if (!bFound)
+		{
+			return 1.0f;
+		}
+	}
+
+	if ((CellFlags & EraseCellFlag_Soft) == 0)
+	{
+		return 1.0f;
+	}
+
+	// The size of one pixel in the primitive's space. Edges fade over at least this much.
+	const float PixelLength = max(length(InPointDx), length(InPointDy));
+
+	// Below half of one 8-bit step, more strokes can't change what is shown. It must match GetPointVisibility in DoodleGeoEraser.cpp.
+	const float MinVisibility = 0.5f * (1.0f / 255.0f);
+
+	// A cell lists the segments of each stroke next to each other. Each stroke fades as much as its closest segment, and the fades of the strokes are multiplied.
+	// A stroke is applied when the next one starts. The loop starts with a stroke of no opacity, so applying it changes nothing. Hard strokes only hide samples, so they are skipped.
+	float Visibility = 1.0f;
+	uint Stroke = 0xFFFFFFFFu;
+	float2 OpacityAndHardness = float2(0.0f, 1.0f);
+	float Fraction = 0.0f;
+	float Radius = 1.0f;
+
+	LOOP
+	for (; EntryIndex < EntryEnd && Visibility >= MinVisibility; ++EntryIndex)
+	{
+		const uint Entry = EraseEntries[EntryIndex];
+		if ((Entry & EraseEntryFlag_Hard) != 0)
+		{
+			continue;
+		}
+
+		const uint Start = FirstPoint + (Entry & ~EraseEntryFlags);
+		const uint SegmentStroke = ErasePoints[Start].Stroke;
+		if (SegmentStroke != Stroke)
+		{
+			Visibility *= GetStrokeVisibility(Fraction, Radius, OpacityAndHardness, PixelLength);
+			Stroke = SegmentStroke;
+			OpacityAndHardness = EraseStrokes[SegmentStroke];
+			Fraction = 3.0e38f;
+		}
+
+		const float2 DistanceAndRadius = GetEraseSegmentDistance(Start, Point);
+		const float SegmentFraction = DistanceAndRadius.x / max(DistanceAndRadius.y, 1e-4f);
+		if (SegmentFraction < Fraction)
+		{
+			Fraction = SegmentFraction;
+			Radius = DistanceAndRadius.y;
+		}
+	}
+
+	return Visibility * GetStrokeVisibility(Fraction, Radius, OpacityAndHardness, PixelLength);
 }

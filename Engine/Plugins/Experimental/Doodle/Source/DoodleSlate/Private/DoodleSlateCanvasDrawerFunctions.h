@@ -27,6 +27,7 @@ DECLARE_GPU_STAT_NAMED_EXTERN(DoodleCanvas, TEXT("Doodle Canvas"));
 namespace UE::Doodle
 {
 
+struct FEraserStyle;
 struct FGeometryScene;
 struct FGeometrySceneErase;
 struct FSlateEraseMaskPlacement;
@@ -62,7 +63,7 @@ struct FGeometryEraseBuffers
 {
 	bool IsValid() const
 	{
-		return Grids.IsValid() && GridCells.IsValid() && CellStarts.IsValid() && Entries.IsValid() && Points.IsValid();
+		return Grids.IsValid() && GridCells.IsValid() && CellStarts.IsValid() && Entries.IsValid() && Points.IsValid() && Strokes.IsValid();
 	}
 
 	FShaderResourceViewRHIRef Grids;
@@ -70,6 +71,7 @@ struct FGeometryEraseBuffers
 	FShaderResourceViewRHIRef CellStarts;
 	FShaderResourceViewRHIRef Entries;
 	FShaderResourceViewRHIRef Points;
+	FShaderResourceViewRHIRef Strokes;
 
 	/** Number of primitives the grids cover */
 	uint32 PrimitiveCount = 0;
@@ -105,6 +107,9 @@ struct FGeometryDraw
 
 	/** Whether every primitive draws in solid white instead of its vertex colors */
 	bool bSolidColor = false;
+
+	/** Whether soft and partial erasers, and the soft part of the erase mask, fade the primitives. Otherwise only what they erase fully is hidden. */
+	bool bSoftErase = true;
 };
 
 /** Pipeline state a geometry pass draws with. */
@@ -164,7 +169,7 @@ void AddCompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InS
 FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskMSAA, const FSlateSceneDrawParams& InDrawParams);
 
 /** Adds a pass that clears the erase mask and draws the area around the path into it */
-void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskTexture, TConstArrayView<FSlateEraseMaskPoint> InPath, const FSlateEraseMaskPlacement& InPlacement);
+void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskTexture, TConstArrayView<FSlateEraseMaskPoint> InPath, const FSlateEraseMaskPlacement& InPlacement, const FEraserStyle& InStyle);
 
 /** Adds the triangles of the geometry scene as lines (wireframe) into the given batched elements, each primitive placed by its transform */
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, TConstArrayView<FTransform2f> InPrimitiveTransforms, const FSlateSceneDrawParams& InDrawParams);

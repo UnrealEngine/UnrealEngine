@@ -19,6 +19,7 @@ struct FDoodlePrimitiveDescs;
 struct FDoodleScene;
 struct FDoodleSceneTransforms;
 struct FErasePath;
+struct FEraserStyle;
 
 /** Returns the total number of primitives across all primitive containers of the scene. */
 UE_API int32 GetPrimitiveCount(const FDoodleScene& InScene);
@@ -44,11 +45,11 @@ UE_API bool RemovePrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& 
 UE_API bool OffsetPrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& InPrimitiveIds, FVector2f InOffset);
 
 /**
- * Erases the area along each given path from its primitive, with the eraser of the given id and size, in the view box space of the scene.
+ * Erases the area along each path from its primitive, with the eraser of the given id and style. The paths are in the view box space of the scene.
  * Paths of primitives the scene doesn't have are skipped. The erased area moves with each primitive.
  * Returns true if the scene changed.
  */
-UE_API bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TConstArrayView<FErasePath> InPaths, float InSize);
+UE_API bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TConstArrayView<FErasePath> InPaths, const FEraserStyle& InStyle);
 
 /** Resets all primitives of the scene, preserving its view box. */
 UE_API void ResetPrimitives(FDoodleScene& InOutScene);

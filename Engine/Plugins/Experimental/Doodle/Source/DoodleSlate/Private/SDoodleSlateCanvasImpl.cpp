@@ -14,6 +14,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/EnumerateRange.h"
 #include "Misc/Zip.h"
+#include "Primitives/DoodleEraser.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderingThread.h"
 #include "Styling/StyleColors.h"
@@ -619,7 +620,7 @@ void SSlateCanvasImpl::EndMoveSelection()
 	OnEndMoveSelection.ExecuteIfBound();
 }
 
-void SSlateCanvasImpl::UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii)
+void SSlateCanvasImpl::UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii, const FEraserStyle& InStyle)
 {
 	if (!ensureMsgf(InRadii.Num() == InPoints.Num(), TEXT("Tried to hide a path of %d points with %d radii"), InPoints.Num(), InRadii.Num()))
 	{
@@ -638,9 +639,9 @@ void SSlateCanvasImpl::UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArra
 	}
 
 	ENQUEUE_RENDER_COMMAND(DoodleSlateEraseMaskUpdate)(
-		[EraseMask=EraseMask, InFirstChangedPoint, Points=MoveTemp(Points)](FRHICommandListImmediate& RHICmdList)
+		[EraseMask=EraseMask, InFirstChangedPoint, Points=MoveTemp(Points), Style=InStyle](FRHICommandListImmediate& RHICmdList)
 		{
-			EraseMask->UpdatePath_RenderThread(InFirstChangedPoint, Points);
+			EraseMask->UpdatePath_RenderThread(InFirstChangedPoint, Points, Style);
 		});
 }
 

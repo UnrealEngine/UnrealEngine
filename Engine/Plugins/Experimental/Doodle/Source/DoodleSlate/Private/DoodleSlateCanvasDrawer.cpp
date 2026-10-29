@@ -90,8 +90,11 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 	const bool bDebugWireframe = IsDebugWireframeEnabled();
 	const bool bUseMSAA = MSAASampleCount > 1 && !bDebugWireframe && RHISupportsMSAA(GMaxRHIShaderPlatform);
 
+	// A soft erase mask fades each primitive on its own, as erasing does, so primitives on top of each other show through. So the scene is drawn again with the mask, instead of taken from the cache.
+	const bool bSoftEraseMask = EraseMask.IsValid() && EraseMask->IsSoft_RenderThread();
+
 	// Wireframe lines don't write alpha, so they can't be composited from the cache
-	const bool bUseSceneCache = Private::bSlateCacheScene && !bDebugWireframe;
+	const bool bUseSceneCache = Private::bSlateCacheScene && !bDebugWireframe && !bSoftEraseMask;
 
 	FRDGTexture* SceneTexture = InInputs.OutputTexture;
 	bool bDrawScene = true;
@@ -119,6 +122,9 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 	FRDGTexture* const EraseMaskTexture = EraseMask.IsValid()
 		? EraseMask->GetTexture_RenderThread(InGraphBuilder, InInputs.OutputTexture->Desc.Extent)
 		: nullptr;
+
+	// A hard erase mask is applied when compositing into the output, and a soft one when drawing the scene
+	FRDGTexture* const CompositeEraseMask = bSoftEraseMask ? nullptr : EraseMaskTexture;
 
 	if (bDrawScene)
 	{
@@ -153,6 +159,7 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 			Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
 			Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 			Draw.EraseBuffers = GetGeometryEraseBuffers_RenderThread(InGraphBuilder.RHICmdList);
+			Draw.EraseMask = bSoftEraseMask ? EraseMaskTexture : nullptr;
 			Draw.Ranges = MakeSceneIndexRanges(InGraphBuilder, GeometrySceneRef);
 
 			AddGeometryPass_RenderThread(InGraphBuilder
@@ -172,14 +179,14 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 		const float Opacity = bSceneHasOwnTexture ? 1.f : DrawParams.GlobalOpacity;
 
 		// The erase mask is only applied when compositing into the output, not to the cache
-		FRDGTexture* const EraseMaskMSAA = bSceneHasOwnTexture ? nullptr : EraseMaskTexture;
+		FRDGTexture* const EraseMaskMSAA = bSceneHasOwnTexture ? nullptr : CompositeEraseMask;
 
 		AddMSAACompositePass_RenderThread(InGraphBuilder, SceneColorTexture, SceneTexture, DrawParams, Opacity, EraseMaskMSAA);
 	}
 
 	if (bSceneHasOwnTexture)
 	{
-		AddCompositePass_RenderThread(InGraphBuilder, SceneTexture, InInputs.OutputTexture, DrawParams, DrawParams.GlobalOpacity, EraseMaskTexture);
+		AddCompositePass_RenderThread(InGraphBuilder, SceneTexture, InInputs.OutputTexture, DrawParams, DrawParams.GlobalOpacity, CompositeEraseMask);
 	}
 
 	AddSelectionOutlinePass_RenderThread(InGraphBuilder, InInputs.OutputTexture, EraseMaskTexture, bUseMSAA ? MSAASampleCount : 1, InInputs.DisplayGamma);
@@ -256,6 +263,9 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 		Draw.EraseMask = InEraseMask;
 		Draw.Ranges = MakePrimitiveIndexRanges(InGraphBuilder, GeometrySceneRef, SelectedPrimitives);
 		Draw.bSolidColor = true;
+
+		// The outline follows what is erased fully, not the soft fade
+		Draw.bSoftErase = false;
 
 		constexpr float DisplayGamma = 1.f;
 

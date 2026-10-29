@@ -175,9 +175,9 @@ bool OffsetPrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& InPrimi
 	return bOffset;
 }
 
-bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TConstArrayView<FErasePath> InPaths, float InSize)
+bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TConstArrayView<FErasePath> InPaths, const FEraserStyle& InStyle)
 {
-	if (!InEraserId.IsValid() || InSize <= 0.f || InPaths.IsEmpty())
+	if (!InEraserId.IsValid() || InStyle.Size <= 0.f || InStyle.Tip.Opacity <= 0.f || InPaths.IsEmpty())
 	{
 		return false;
 	}
@@ -217,14 +217,14 @@ bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TC
 		{
 			const FVector2f LocalPoint = Path.Points[PointIndex] - *Offset;
 			const float Scale = Path.Scales.IsValidIndex(PointIndex) ? Path.Scales[PointIndex] : 1.f;
-			LocalPoints.Emplace(LocalPoint.X, LocalPoint.Y, InSize * Scale * 0.5f);
+			LocalPoints.Emplace(LocalPoint.X, LocalPoint.Y, InStyle.Size * Scale * 0.5f);
 		}
 
 		constexpr float ClusterTolerance = 0.f;
 		constexpr float SimplifyToleranceWidthFraction = 0.015625f;
 
 		UE::Geometry::TPolyline<float, 3> Polyline(LocalPoints);
-		Polyline.Simplify(ClusterTolerance, InSize * SimplifyToleranceWidthFraction);
+		Polyline.Simplify(ClusterTolerance, InStyle.Size * SimplifyToleranceWidthFraction);
 
 		TArray<FVector2f> Points;
 		Points.Reserve(Polyline.VertexCount());
@@ -235,10 +235,10 @@ bool ErasePrimitives(FDoodleScene& InOutTargetScene, const FGuid& InEraserId, TC
 		for (const FVector3f& Vertex : Polyline.GetVertices())
 		{
 			Points.Emplace(Vertex.X, Vertex.Y);
-			Scales.Add(Vertex.Z * 2.f / InSize);
+			Scales.Add(Vertex.Z * 2.f / InStyle.Size);
 		}
 
-		InOutTargetScene.Erasers.AddEraser(InEraserId, Path.PrimitiveId, Points, Scales, InSize);
+		InOutTargetScene.Erasers.AddEraser(InEraserId, Path.PrimitiveId, Points, Scales, InStyle);
 		bChanged = true;
 	}
 

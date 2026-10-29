@@ -13,6 +13,7 @@
 namespace UE::Doodle
 {
 
+struct FEraserStyle;
 struct FSlateToolContext;
 struct FSlateToolPaintArgs;
 
@@ -20,6 +21,12 @@ struct FSlateEraseToolOptions
 {
 	/** Width of the eraser at full pressure, in view box space */
 	float Size = 0.f;
+
+	/** How much one stroke erases at most, from 0 to 1 */
+	float Opacity = 1.f;
+
+	/** Fraction of the radius that erases at full opacity, from 0 to 1 */
+	float Hardness = 1.f;
 };
 
 /** Tool that erases the area it is dragged along from the primitives under it. The erased area moves with each primitive. */
@@ -39,6 +46,9 @@ private:
 
 	/** Hides what the path covers from the given changed point on */
 	void UpdateEraseMask(const FSlateToolContext& InContext, int32 InFirstChangedPointIndex);
+
+	/** Returns the style of the eraser being dragged */
+	FEraserStyle GetStyle() const;
 
 	/** Returns the ids of the primitives under each segment of the path. The segment at an index ends at the point at that index, so the first is the first point on its own. */
 	TArray<TArray<FGuid>> HitTestSegments(const FSlateToolContext& InContext) const;

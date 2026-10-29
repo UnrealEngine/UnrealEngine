@@ -120,6 +120,24 @@ private:
 	/** Sets a new fill opacity to use */
 	void OnFillOpacityCommitted(float InFillOpacity, ETextCommit::Type InCommitType);
 
+	/** Gets the current eraser opacity to use */
+	float GetEraserOpacity() const;
+
+	/** Interactive change for setting eraser opacity. Does not commit it. */
+	void SetEraserOpacity(float InEraserOpacity);
+
+	/** Sets a new eraser opacity to use */
+	void OnEraserOpacityCommitted(float InEraserOpacity, ETextCommit::Type InCommitType);
+
+	/** Gets the current eraser hardness to use */
+	float GetEraserHardness() const;
+
+	/** Interactive change for setting eraser hardness. Does not commit it. */
+	void SetEraserHardness(float InEraserHardness);
+
+	/** Sets a new eraser hardness to use */
+	void OnEraserHardnessCommitted(float InEraserHardness, ETextCommit::Type InCommitType);
+
 	/** Updates the latest tools that should be in the toolbar based on current active tool */
 	void UpdateToolboxLatestTools();
 

@@ -78,6 +78,12 @@ void FEditorCommands::RegisterCommands()
 		, EUserInterfaceActionType::None
 		, FInputChord());
 
+	UI_COMMAND(EraserSettingsCategory
+		, "Settings"
+		, "All the settings available for the eraser"
+		, EUserInterfaceActionType::None
+		, FInputChord());
+
 	UI_COMMAND(ToolSelect
 		, "Select"
 		, "Select tool can be used to pick individual elements to move around or delete."
@@ -172,6 +178,18 @@ void FEditorCommands::RegisterCommands()
 		, "Large"
 		, "Set the eraser size to large."
 		, EUserInterfaceActionType::RadioButton
+		, FInputChord());
+
+	UI_COMMAND(ToolEraserOpacity
+		, "Opacity"
+		, "Sets how much one eraser stroke erases. At 1 it erases fully."
+		, EUserInterfaceActionType::None
+		, FInputChord());
+
+	UI_COMMAND(ToolEraserHardness
+		, "Hardness"
+		, "Sets how much of the eraser's width erases at full opacity. Past it, the eraser fades out toward its edge."
+		, EUserInterfaceActionType::None
 		, FInputChord());
 
 	UI_COMMAND(ToolStrokeOpacity

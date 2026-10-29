@@ -67,6 +67,8 @@ FEditorStyle::FEditorStyle()
 	Set("DoodleEditorCommands.ToolArrowBidirectional", new IMAGE_BRUSH_SVG("Toolbox/Arrow", CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.ToolStrokeOpacity", new IMAGE_BRUSH_SVG("Toolbox/FillOpacity", CoreStyleConstants::Icon16x16)); // TODO: Missing SVG for StrokeOpacity
 	Set("DoodleEditorCommands.ToolFillOpacity", new IMAGE_BRUSH_SVG("Toolbox/FillOpacity", CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.ToolEraserOpacity", new IMAGE_BRUSH_SVG("Toolbox/FillOpacity", CoreStyleConstants::Icon16x16)); // TODO: Missing SVG for EraserOpacity
+	Set("DoodleEditorCommands.ToolEraserHardness", new IMAGE_BRUSH_SVG("Toolbox/Hardness", CoreStyleConstants::Icon16x16));
 
 	// Modes
 	Set("DoodleEditor.DefaultMode", new IMAGE_BRUSH_SVG("Toolbox/GreasePencil", CoreStyleConstants::Icon16x16));

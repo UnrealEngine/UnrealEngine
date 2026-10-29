@@ -24,6 +24,7 @@ namespace UE::Doodle
 {
 
 struct FDoodleScene;
+struct FEraserStyle;
 
 /** Interface for the canvas hosting the tools. */
 class ISlateToolContextCanvas
@@ -72,7 +73,7 @@ public:
 	 * Replaces the points of the path the erase mask hides in the active scenes, starting from the given index. The mask hides one path until it is cleared.
 	 * The points are in the scene's view box space, with one radius per point.
 	 */
-	virtual void UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii) = 0;
+	virtual void UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii, const FEraserStyle& InStyle) = 0;
 
 	/** Shows again everything the erase mask hides */
 	virtual void ClearEraseMask() = 0;

@@ -42,7 +42,7 @@ FGuid AddFreeLine(FDoodleScene& InOutScene, FVector2f InStart, FVector2f InEnd, 
 }
 
 /** Erases the area along the given points from each of the given primitives, with an eraser of its own */
-bool Erase(FDoodleScene& InOutScene, TConstArrayView<FVector2f> InPoints, float InSize, const TArray<FGuid>& InPrimitiveIds)
+bool Erase(FDoodleScene& InOutScene, TConstArrayView<FVector2f> InPoints, const FEraserStyle& InStyle, const TArray<FGuid>& InPrimitiveIds)
 {
 	TArray<FErasePath> Paths;
 	for (const FGuid& PrimitiveId : InPrimitiveIds)
@@ -53,7 +53,13 @@ bool Erase(FDoodleScene& InOutScene, TConstArrayView<FVector2f> InPoints, float 
 				.Points = TArray<FVector2f>(InPoints),
 			});
 	}
-	return ErasePrimitives(InOutScene, FGuid::NewGuid(), Paths, InSize);
+	return ErasePrimitives(InOutScene, FGuid::NewGuid(), Paths, InStyle);
+}
+
+/** Erases the area along the given points from each of the given primitives, with a new hard eraser */
+bool Erase(FDoodleScene& InOutScene, TConstArrayView<FVector2f> InPoints, float InSize, const TArray<FGuid>& InPrimitiveIds)
+{
+	return Erase(InOutScene, InPoints, FEraserStyle{ .Size = InSize }, InPrimitiveIds);
 }
 
 /** Builds the geometry, erase data and placement of a scene */
@@ -79,10 +85,16 @@ struct FBuiltScene
 		return Primitives.Ids.IndexOfByKey(InId);
 	}
 
-	/** Whether the primitive with the given id is erased at the given point of its own space */
+	/** Whether the primitive with the given id is erased fully at the given point of its own space */
 	bool IsErasedAt(const FGuid& InId, FVector2f InPoint) const
 	{
 		return IsErased(GeometryErase, IndexOf(InId), InPoint);
+	}
+
+	/** How much of the primitive with the given id is left at the given point of its own space */
+	float GetVisibilityAt(const FGuid& InId, FVector2f InPoint) const
+	{
+		return GetEraseVisibility(GeometryErase, IndexOf(InId), InPoint);
 	}
 
 	/** Ids of the primitives overlapping a small box around the given point */
@@ -158,17 +170,30 @@ bool FDoodleErasersSceneDataTest::RunTest(const FString& InParameters)
 		SwellingPath.Scales.Add(X == 50.f ? 1.5f : 1.f);
 	}
 
-	ErasePrimitives(Scene, FGuid::NewGuid(), MakeArrayView(&SwellingPath, 1), EraserSize);
+	ErasePrimitives(Scene, FGuid::NewGuid(), MakeArrayView(&SwellingPath, 1), FEraserStyle{ .Size = EraserSize });
 	bResult &= TestTrue(TEXT("Simplifying keeps the point where only the width changes"), Scene.Erasers.GetStrokeScales(2).Contains(1.5f));
+	bResult &= TestTrue(TEXT("An eraser without a style erases fully, with a hard edge"), Scene.Erasers.GetStyle(2).Tip.IsHard());
+
+	// One soft stroke over both lines
+	Private::Erase(Scene, Path, FEraserStyle{ .Size = EraserSize, .Tip = { .Opacity = 0.5f, .Hardness = 0.25f } }, { LineA, LineB });
+	bResult &= TestTrue(TEXT("A stroke over two lines gives both entries its id"), Scene.Erasers.GetIds()[3] == Scene.Erasers.GetIds()[4]);
+	bResult &= TestEqual(TEXT("Each entry keeps the stroke's opacity"), Scene.Erasers.GetStyle(4).Tip.Opacity, 0.5f);
+	bResult &= TestEqual(TEXT("Each entry keeps the stroke's hardness"), Scene.Erasers.GetStyle(4).Tip.Hardness, 0.25f);
+
+	bResult &= TestFalse(TEXT("An eraser with no opacity changes nothing"), Private::Erase(Scene, Path, FEraserStyle{ .Size = EraserSize, .Tip = { .Opacity = 0.f } }, { LineA }));
+
+	Private::Erase(Scene, Path, FEraserStyle{ .Size = EraserSize, .Tip = { .Opacity = 2.f, .Hardness = -1.f } }, { LineB });
+	bResult &= TestTrue(TEXT("Styles are kept between 0 and 1"), Scene.Erasers.GetStyle(5).Tip.Opacity == 1.f && Scene.Erasers.GetStyle(5).Tip.Hardness == 0.f);
 
 	RemovePrimitives(Scene, { LineA });
-	bResult &= TestEqual(TEXT("Removing a line removes its entries"), Scene.Erasers.Num(), 2);
+	bResult &= TestEqual(TEXT("Removing a line removes its entries"), Scene.Erasers.Num(), 4);
 	bResult &= TestTrue(TEXT("The entries left erase the second line"), Algo::AllOf(Scene.Erasers.GetPrimitiveIds(),
 		[LineB](const FGuid& InId)
 		{
 			return InId == LineB;
 		}));
 	bResult &= TestEqual(TEXT("The entries left keep their paths"), Scene.Erasers.GetPoints(0).Num(), 2);
+	bResult &= TestEqual(TEXT("The entries left keep their styles"), Scene.Erasers.GetStyle(2).Tip.Opacity, 0.5f);
 
 	return bResult;
 }
@@ -186,7 +211,7 @@ bool FDoodleErasersErasedAreaTest::RunTest(const FString& InParameters)
 			.Points = { FVector2f(20.f, 10.f), FVector2f(80.f, 10.f) },
 			.Scales = { 0.2f, 1.5f },
 		};
-	ErasePrimitives(Scene, FGuid::NewGuid(), MakeArrayView(&TaperedPath, 1), 10.f);
+	ErasePrimitives(Scene, FGuid::NewGuid(), MakeArrayView(&TaperedPath, 1), FEraserStyle{ .Size = 10.f });
 
 	Private::FBuiltScene Built;
 	Built.Build(Scene);
@@ -389,7 +414,7 @@ bool FDoodleErasersNarrowingTest::RunTest(const FString& InParameters)
 			.Points = { Start, End },
 			.Scales = { 1.f, EndScale },
 		};
-	ErasePrimitives(Scene, FGuid::NewGuid(), MakeArrayView(&Path, 1), BrushRadius * 2.f);
+	ErasePrimitives(Scene, FGuid::NewGuid(), MakeArrayView(&Path, 1), FEraserStyle{ .Size = BrushRadius * 2.f });
 	Built.BuildErase(Scene);
 
 	// Everywhere within the radius at the closest point of the path, clear of the edge
@@ -470,7 +495,12 @@ bool FDoodleErasersAddedTest::RunTest(const FString& InParameters)
 
 			auto IsSamePoint = [](const FGeometryErasePoint& InA, const FGeometryErasePoint& InB)
 				{
-					return InA.Position == InB.Position && InA.Radius == InB.Radius;
+					return InA.Position == InB.Position && InA.Radius == InB.Radius && InA.Stroke == InB.Stroke;
+				};
+
+			auto IsSameStroke = [](const FEraserTip& InA, const FEraserTip& InB)
+				{
+					return InA.Opacity == InB.Opacity && InA.Hardness == InB.Hardness;
 				};
 
 			const FGeometrySceneErase& Added = Built.GeometryErase;
@@ -486,6 +516,7 @@ bool FDoodleErasersAddedTest::RunTest(const FString& InParameters)
 				if (bSame && AddedErase)
 				{
 					bSame = Algo::Compare(AddedErase->Points, NewErase->Points, IsSamePoint)
+						&& Algo::Compare(AddedErase->Strokes, NewErase->Strokes, IsSameStroke)
 						&& AddedErase->Origin == NewErase->Origin
 						&& AddedErase->CellSize == NewErase->CellSize
 						&& AddedErase->Width == NewErase->Width
@@ -506,6 +537,10 @@ bool FDoodleErasersAddedTest::RunTest(const FString& InParameters)
 
 	const FDoodleScene SceneBefore = Scene;
 
+	Private::Erase(Scene, { FVector2f(60.f, 20.f), FVector2f(60.f, 80.f) }, FEraserStyle{ .Size = 10.f, .Tip = { .Opacity = 0.5f, .Hardness = 0.5f } }, { WideLine });
+	Built.BuildErase(Scene);
+	bResult &= MatchesNewBuild(TEXT("Adding a soft eraser gives the same erase data too"));
+
 	// Many erasers over the same cells, one at a time
 	for (int32 StrokeIndex = 0; StrokeIndex < 6; ++StrokeIndex)
 	{
@@ -514,6 +549,15 @@ bool FDoodleErasersAddedTest::RunTest(const FString& InParameters)
 		Built.BuildErase(Scene);
 	}
 	bResult &= MatchesNewBuild(TEXT("Adding many erasers over the same cells gives the same erase data too"));
+
+	// Many soft erasers over the same cells, one at a time
+	for (int32 StrokeIndex = 0; StrokeIndex < 6; ++StrokeIndex)
+	{
+		const float X = 104.f + 4.f * static_cast<float>(StrokeIndex);
+		Private::Erase(Scene, { FVector2f(X, 20.f), FVector2f(X, 80.f) }, FEraserStyle{ .Size = 10.f, .Tip = { .Opacity = 0.5f, .Hardness = 0.5f } }, { WideLine });
+		Built.BuildErase(Scene);
+	}
+	bResult &= MatchesNewBuild(TEXT("Adding many soft erasers over the same cells gives the same erase data too"));
 
 	// Wide enough to erase all of cells the earlier erasers reached
 	Private::Erase(Scene, { FVector2f(40.f, 50.f), FVector2f(80.f, 50.f) }, 120.f, { WideLine });
@@ -524,6 +568,10 @@ bool FDoodleErasersAddedTest::RunTest(const FString& InParameters)
 	Private::Erase(Scene, { FVector2f(200.f, 50.f), FVector2f(260.f, 50.f) }, 4.f, { WideLine });
 	Built.BuildErase(Scene);
 	bResult &= MatchesNewBuild(TEXT("Adding a thinner eraser gives the same erase data too"));
+
+	Private::Erase(Scene, { FVector2f(270.f, 50.f), FVector2f(290.f, 50.f) }, FEraserStyle{ .Size = 4.f, .Tip = { .Opacity = 0.5f, .Hardness = 0.5f } }, { WideLine });
+	Built.BuildErase(Scene);
+	bResult &= MatchesNewBuild(TEXT("Adding a thinner soft eraser gives the same erase data too"));
 
 	Private::Erase(Scene, { FVector2f(50.f, 190.f), FVector2f(50.f, 210.f) }, 10.f, { OtherLine });
 	Built.BuildErase(Scene);
@@ -540,6 +588,88 @@ bool FDoodleErasersAddedTest::RunTest(const FString& InParameters)
 	Scene.MarkDirty();
 	Built.Build(Scene);
 	bResult &= TestTrue(TEXT("A line whose geometry changed stays erased"), Built.IsErasedAt(WideLine, FVector2f(100.f, 50.f)));
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleErasersPartialTest, "VirtualProduction.Doodle.Erasers.Partial", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleErasersPartialTest::RunTest(const FString& InParameters)
+{
+	FDoodleScene Scene;
+	const FGuid Line = Private::AddFreeLine(Scene, FVector2f(0.f, 10.f), FVector2f(200.f, 10.f), 10.f, 1);
+
+	// Across the line, at half opacity with a hard edge
+	const FEraserStyle HalfStyle{ .Size = 20.f, .Tip = { .Opacity = 0.5f } };
+	Private::Erase(Scene, { FVector2f(50.f, 0.f), FVector2f(50.f, 20.f) }, HalfStyle, { Line });
+
+	Private::FBuiltScene Built;
+	Built.Build(Scene);
+
+	constexpr float Tolerance = 0.01f;
+	bool bResult = TestEqual(TEXT("A stroke at half opacity leaves half of the line"), Built.GetVisibilityAt(Line, FVector2f(50.f, 10.f)), 0.5f, Tolerance);
+	bResult &= TestEqual(TEXT("Away from the stroke the line is whole"), Built.GetVisibilityAt(Line, FVector2f(100.f, 10.f)), 1.f, Tolerance);
+	bResult &= TestFalse(TEXT("A partly erased spot isn't fully erased"), Built.IsErasedAt(Line, FVector2f(50.f, 10.f)));
+	bResult &= TestTrue(TEXT("A partly erased spot can still be selected"), Built.GetPrimitivesAt(FVector2f(50.f, 10.f)).Contains(Line));
+
+	// Along the line, over the first stroke
+	Private::Erase(Scene, { FVector2f(40.f, 10.f), FVector2f(60.f, 10.f) }, HalfStyle, { Line });
+
+	// Goes back over itself
+	Private::Erase(Scene, { FVector2f(150.f, 10.f), FVector2f(180.f, 10.f), FVector2f(155.f, 10.f) }, HalfStyle, { Line });
+	Built.BuildErase(Scene);
+
+	bResult &= TestEqual(TEXT("Two strokes over one spot leave a quarter"), Built.GetVisibilityAt(Line, FVector2f(50.f, 10.f)), 0.25f, Tolerance);
+	bResult &= TestEqual(TEXT("Where only the second stroke is, half is left"), Built.GetVisibilityAt(Line, FVector2f(65.f, 10.f)), 0.5f, Tolerance);
+	bResult &= TestEqual(TEXT("A stroke that goes back over itself doesn't erase more"), Built.GetVisibilityAt(Line, FVector2f(165.f, 10.f)), 0.5f, Tolerance);
+
+	// One drag that crosses the line twice gives it two paths with the drag's id
+	const FErasePath CrossingPaths[] =
+		{
+			{ .PrimitiveId = Line, .Points = { FVector2f(90.f, 0.f), FVector2f(90.f, 20.f) } },
+			{ .PrimitiveId = Line, .Points = { FVector2f(85.f, 20.f), FVector2f(95.f, 0.f) } },
+		};
+	ErasePrimitives(Scene, FGuid::NewGuid(), MakeArrayView(CrossingPaths), HalfStyle);
+	Built.BuildErase(Scene);
+
+	bResult &= TestEqual(TEXT("Where two paths of one drag overlap, they erase as one stroke"), Built.GetVisibilityAt(Line, FVector2f(90.f, 10.f)), 0.5f, Tolerance);
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleErasersSoftTest, "VirtualProduction.Doodle.Erasers.Soft", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleErasersSoftTest::RunTest(const FString& InParameters)
+{
+	FDoodleScene Scene;
+	const FGuid Line = Private::AddFreeLine(Scene, FVector2f(0.f, 50.f), FVector2f(300.f, 50.f), 60.f, 1);
+
+	// A dot of radius 10 that erases fully out to half its radius, then fades out to its edge
+	Private::Erase(Scene, { FVector2f(50.f, 50.f) }, FEraserStyle{ .Size = 20.f, .Tip = { .Hardness = 0.5f } }, { Line });
+
+	// A dot that fades out from its middle
+	Private::Erase(Scene, { FVector2f(150.f, 50.f) }, FEraserStyle{ .Size = 20.f, .Tip = { .Hardness = 0.f } }, { Line });
+
+	// A thin hard dot, away from the soft strokes
+	Private::Erase(Scene, { FVector2f(290.f, 50.f) }, 2.f, { Line });
+
+	Private::FBuiltScene Built;
+	Built.Build(Scene);
+
+	constexpr float Tolerance = 0.02f;
+	bool bResult = TestTrue(TEXT("The full-opacity middle is fully erased"), Built.IsErasedAt(Line, FVector2f(50.f, 50.f)));
+	bResult &= TestFalse(TEXT("The full-opacity middle can't be selected"), Built.GetPrimitivesAt(FVector2f(50.f, 50.f)).Contains(Line));
+	bResult &= TestEqual(TEXT("Halfway through the fade, half of the line is left"), Built.GetVisibilityAt(Line, FVector2f(57.5f, 50.f)), 0.5f, Tolerance);
+	bResult &= TestTrue(TEXT("Where it fades, the line can still be selected"), Built.GetPrimitivesAt(FVector2f(57.5f, 50.f)).Contains(Line));
+	bResult &= TestEqual(TEXT("Past the edge the line is whole"), Built.GetVisibilityAt(Line, FVector2f(61.f, 50.f)), 1.f, Tolerance);
+
+	// With no hardness, it erases fully only exactly on its path
+	bResult &= TestFalse(TEXT("Without a full-opacity middle, nothing next to the path is fully erased"), Built.IsErasedAt(Line, FVector2f(151.f, 50.f)));
+	bResult &= TestEqual(TEXT("It fades out from its middle"), Built.GetVisibilityAt(Line, FVector2f(155.f, 50.f)), 0.5f, Tolerance);
+
+	Private::Erase(Scene, { FVector2f(230.f, 0.f), FVector2f(230.f, 100.f) }, FEraserStyle{ .Size = 100.f, .Tip = { .Opacity = 0.5f, .Hardness = 0.5f } }, { Line });
+	Built.BuildErase(Scene);
+
+	// Its radius is 50 and its hardness 0.5, so it fades from 25 to 50 away from its path. At 37.5 away, it hides a quarter of the line.
+	bResult &= TestEqual(TEXT("Halfway through a wide soft stroke's fade, three quarters of the line are left"), Built.GetVisibilityAt(Line, FVector2f(267.5f, 50.f)), 0.75f, Tolerance);
 
 	return bResult;
 }

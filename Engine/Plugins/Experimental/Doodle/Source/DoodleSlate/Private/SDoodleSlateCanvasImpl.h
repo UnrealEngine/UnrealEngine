@@ -115,7 +115,7 @@ public:
 	virtual FViewTransform GetViewTransform() const override;
 	virtual void BeginMoveSelection() override;
 	virtual void EndMoveSelection() override;
-	virtual void UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii) override;
+	virtual void UpdateEraseMaskPath(int32 InFirstChangedPoint, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii, const FEraserStyle& InStyle) override;
 	virtual void ClearEraseMask() override;
 	//~ End ISlateToolContextCanvas
 

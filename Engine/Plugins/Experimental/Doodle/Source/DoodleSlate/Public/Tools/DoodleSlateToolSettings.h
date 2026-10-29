@@ -67,6 +67,14 @@ struct FDoodleSlateToolSettings
 	UPROPERTY(EditAnywhere, Category="Eraser")
 	EDoodleSlateBrushSize EraserSize = EDoodleSlateBrushSize::Medium;
 
+	/** How much one eraser stroke erases at most */
+	UPROPERTY(EditAnywhere, Category="Eraser", meta=(ClampMin=0, ClampMax=1))
+	float EraserOpacity = 1.f;
+
+	/** Fraction of the eraser's radius that erases at full opacity. Past it, the opacity fades to nothing at the edge. */
+	UPROPERTY(EditAnywhere, Category="Eraser", meta=(ClampMin=0, ClampMax=1))
+	float EraserHardness = 1.f;
+
 	/** Stroke opacity for the primitives the draw tools make */
 	UPROPERTY(EditAnywhere, Category="Tool", meta=(ClampMin=0, ClampMax=1))
 	float StrokeOpacity = 1.f;

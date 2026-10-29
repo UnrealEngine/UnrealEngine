@@ -23,10 +23,13 @@ struct FGeometryPrimitiveErase;
  */
 TSharedPtr<const FGeometryPrimitiveErase> BuildPrimitiveErase(const FBox2f& InBounds, const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const TSharedPtr<const FGeometryPrimitiveErase>& InEarlier = nullptr, int32 InFirstNewEraser = 0);
 
-/** Returns whether the given point of a primitive is erased. The point is in the primitive's own space. Agrees with the drawing. */
+/** Returns whether the given point of a primitive is erased fully. The point is in the primitive's own space. Agrees with the drawing. */
 bool IsPointErased(const FGeometryPrimitiveErase& InErase, FVector2f InPoint);
 
-/** Returns whether all of the given convex polygon is erased. The polygon is in the primitive's own space, inside the cell at the given index. */
+/** Gets how much of a primitive is still visible at the given point after soft and partial strokes, from 0 to 1. The point is in the primitive's own space. */
+float GetPointVisibility(const FGeometryPrimitiveErase& InErase, FVector2f InPoint);
+
+/** Returns whether all of the given convex polygon is erased fully. The polygon is in the primitive's own space, inside the cell at the given index. */
 bool IsPolygonErased(const FGeometryPrimitiveErase& InErase, int32 InCellIndex, TConstArrayView<FVector2f> InPolygon);
 
 } // UE::Doodle

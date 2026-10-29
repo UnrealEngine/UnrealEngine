@@ -32,6 +32,16 @@
 
 namespace UE::Doodle
 {
+namespace Private
+{
+namespace
+{
+
+/** Lowest eraser opacity */
+constexpr float MinEraserOpacity = 0.25f;
+
+} // Anonymous namespace
+} // Private
 
 FName TModeTraits<FDefaultMode>::GetModeName()
 {
@@ -71,6 +81,8 @@ void FDefaultMode::OnInitialize(TSharedRef<IEditorContext> InContext)
 		// Clamp opacities
 		SetStrokeOpacity(ToolSettings.StrokeOpacity);
 		SetFillOpacity(ToolSettings.FillOpacity);
+		SetEraserOpacity(ToolSettings.EraserOpacity);
+		SetEraserHardness(ToolSettings.EraserHardness);
 	}
 
 	InitializeToolbox();
@@ -383,6 +395,16 @@ void FDefaultMode::InitializeToolbox()
 				},
 			.OtherSections =
 				{
+					// Settings
+					{
+						.Name = EraserSettingsSectionName,
+						.Info = Commands.EraserSettingsCategory,
+						.Commands =
+						{
+							Commands.ToolEraserOpacity,
+							Commands.ToolEraserHardness,
+						},
+					},
 					{
 						.Name = EraserSizesSectionName,
 						.Info = Commands.EraserSizesCategory,
@@ -439,6 +461,28 @@ void FDefaultMode::InitializeToolbox()
 		.Value(this, &FDefaultMode::GetFillOpacity)
 		.OnValueChanged(this, &FDefaultMode::SetFillOpacity)
 		.OnValueCommitted(this, &FDefaultMode::OnFillOpacityCommitted)));
+
+	ToolboxCategories->AddWidgetOverride(Commands.ToolEraserOpacity, WrapWidget(SNew(SSpinBox<float>)
+		.MinSliderValue(Private::MinEraserOpacity)
+		.MaxSliderValue(1.f)
+		.MinFractionalDigits(2)
+		.MaxFractionalDigits(2)
+		.PreventThrottling(true)
+		.RevertTextOnEscape(true)
+		.Value(this, &FDefaultMode::GetEraserOpacity)
+		.OnValueChanged(this, &FDefaultMode::SetEraserOpacity)
+		.OnValueCommitted(this, &FDefaultMode::OnEraserOpacityCommitted)));
+
+	ToolboxCategories->AddWidgetOverride(Commands.ToolEraserHardness, WrapWidget(SNew(SSpinBox<float>)
+		.MinSliderValue(0.f)
+		.MaxSliderValue(1.f)
+		.MinFractionalDigits(2)
+		.MaxFractionalDigits(2)
+		.PreventThrottling(true)
+		.RevertTextOnEscape(true)
+		.Value(this, &FDefaultMode::GetEraserHardness)
+		.OnValueChanged(this, &FDefaultMode::SetEraserHardness)
+		.OnValueCommitted(this, &FDefaultMode::OnEraserHardnessCommitted)));
 }
 
 void FDefaultMode::BindCommands()
@@ -658,6 +702,48 @@ void FDefaultMode::OnFillOpacityCommitted(float InFillOpacity, ETextCommit::Type
 	SetFillOpacity(InFillOpacity);
 	RequestSaveToolSettings();
 	ReactivateActiveTool();
+}
+
+float FDefaultMode::GetEraserOpacity() const
+{
+	return ToolSettings.EraserOpacity;
+}
+
+void FDefaultMode::SetEraserOpacity(float InEraserOpacity)
+{
+	ToolSettings.EraserOpacity = FMath::Clamp(InEraserOpacity, Private::MinEraserOpacity, 1.f);
+}
+
+void FDefaultMode::OnEraserOpacityCommitted(float InEraserOpacity, ETextCommit::Type InCommitType)
+{
+	SetEraserOpacity(InEraserOpacity);
+	RequestSaveToolSettings();
+
+	if (IsToolActive(EDoodleSlateToolType::Eraser))
+	{
+		ReactivateActiveTool();
+	}
+}
+
+float FDefaultMode::GetEraserHardness() const
+{
+	return ToolSettings.EraserHardness;
+}
+
+void FDefaultMode::SetEraserHardness(float InEraserHardness)
+{
+	ToolSettings.EraserHardness = FMath::Clamp(InEraserHardness, 0.f, 1.f);
+}
+
+void FDefaultMode::OnEraserHardnessCommitted(float InEraserHardness, ETextCommit::Type InCommitType)
+{
+	SetEraserHardness(InEraserHardness);
+	RequestSaveToolSettings();
+
+	if (IsToolActive(EDoodleSlateToolType::Eraser))
+	{
+		ReactivateActiveTool();
+	}
 }
 
 void FDefaultMode::UpdateToolboxLatestTools()

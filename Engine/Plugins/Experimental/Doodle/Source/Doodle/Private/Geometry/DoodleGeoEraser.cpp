@@ -8,6 +8,7 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Geometry/DoodleGeoScene.h"
 #include "Math/Box2D.h"
+#include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "Primitives/DoodleEraser.h"
 
@@ -18,32 +19,48 @@ namespace Private
 namespace
 {
 
-/** Appends the points of the paths of the erasers at the given indices near the given bounds, and the index of the start point of each segment. The erasers must all erase one primitive. */
-void AddEraseSegments(TArray<FGeometryErasePoint>& OutPoints, TArray<int32>& OutStarts, const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const FBox2f& InPrimitiveBounds)
+/**
+ * Adds the points of the given erasers' paths near the given bounds. Also adds the index of each segment's start point, and the tip of each stroke.
+ * The erasers must all erase one primitive. Erasers in a row with the same id are one stroke. Strokes are numbered starting from the given first stroke.
+ */
+void AddEraseSegments(TArray<FGeometryErasePoint>& OutPoints, TArray<int32>& OutStarts, TArray<FEraserTip>& OutStrokes, const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const FBox2f& InPrimitiveBounds, int32 InFirstStroke)
 {
 	if (!InPrimitiveBounds.bIsValid)
 	{
 		return;
 	}
 
+	const TConstArrayView<FGuid> EraserIds = InErasers.GetIds();
+	const FGuid* PreviousEraserId = nullptr;
 	for (const int32 EraserIndex : InEraserIndices)
 	{
+		const FEraserStyle Style = InErasers.GetStyle(EraserIndex);
+
+		// One drag gives a primitive a path for each time it crosses it. They are one stroke, so their fades don't add up where they overlap.
+		if (!PreviousEraserId || *PreviousEraserId != EraserIds[EraserIndex])
+		{
+			OutStrokes.Add(Style.Tip);
+		}
+		PreviousEraserId = &EraserIds[EraserIndex];
+		const int32 Stroke = InFirstStroke + OutStrokes.Num() - 1;
+
 		const TConstArrayView<FVector2f> Points = InErasers.GetPoints(EraserIndex);
 		const TConstArrayView<float> StrokeScales = InErasers.GetStrokeScales(EraserIndex);
-		const float BrushRadius = InErasers.GetBrushSizes()[EraserIndex] * 0.5f;
+		const float BrushRadius = Style.Size * 0.5f;
 
 		if (Points.IsEmpty() || BrushRadius <= 0.f)
 		{
 			continue;
 		}
 
-		auto MakePoint = [&Points, &StrokeScales, BrushRadius](int32 InPointIndex)
+		auto MakePoint = [&Points, &StrokeScales, BrushRadius, Stroke](int32 InPointIndex)
 			{
 				const float StrokeScale = StrokeScales.IsValidIndex(InPointIndex) ? StrokeScales[InPointIndex] : 1.f;
 				return FGeometryErasePoint
 					{
 						.Position = Points[InPointIndex],
 						.Radius = BrushRadius * StrokeScale,
+						.Stroke = Stroke,
 					};
 			};
 
@@ -169,9 +186,13 @@ struct FEraseSegments
 
 	/** Index of each segment's start in Points. A segment ends at the next point. */
 	TArray<int32> Starts;
+
+	/** Tip of each stroke, in the order of the erasers */
+	TArray<FEraserTip> Strokes;
 };
-/** Gathers the segments of the erasers at the given indices near the given bounds. The erasers must all erase one primitive. */
-FEraseSegments GatherEraseSegments(const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const FBox2f& InPrimitiveBounds)
+
+/** Gathers the segments of the erasers at the given indices near the given bounds. The erasers must all erase one primitive. Strokes are numbered starting from the given first stroke. */
+FEraseSegments GatherEraseSegments(const FDoodleErasers& InErasers, TConstArrayView<int32> InEraserIndices, const FBox2f& InPrimitiveBounds, int32 InFirstStroke)
 {
 	int32 PointCount = 0;
 	for (const int32 EraserIndex : InEraserIndices)
@@ -182,10 +203,27 @@ FEraseSegments GatherEraseSegments(const FDoodleErasers& InErasers, TConstArrayV
 	FEraseSegments Segments;
 	Segments.Points.Reserve(PointCount + InEraserIndices.Num());
 	Segments.Starts.Reserve(PointCount);
+	Segments.Strokes.Reserve(InEraserIndices.Num());
 
-	AddEraseSegments(Segments.Points, Segments.Starts, InErasers, InEraserIndices, InPrimitiveBounds);
+	AddEraseSegments(Segments.Points, Segments.Starts, Segments.Strokes, InErasers, InEraserIndices, InPrimitiveBounds, InFirstStroke);
 	return Segments;
 }
+
+/** Gets how much one soft or partial stroke leaves visible at a point, from 0 to 1. The fraction is the point's distance divided by the stroke's radius there. It must match DoodleEraseStroke.ush. */
+float GetStrokeVisibility(float InFraction, const FEraserTip& InTip)
+{
+	// DoodleEraseStroke.ush also widens the fade to at least a pixel
+	constexpr float MinFade = 1e-4f;
+	const float Fade = FMath::Max(1.f - InTip.Hardness, MinFade);
+	return 1.f - InTip.Opacity * (1.f - FMath::SmoothStep(1.f - Fade, 1.f, InFraction));
+}
+
+/** A segment, with the radius it erases fully at each end */
+struct FFullEraseSegment
+{
+	FGeometryErasePoint Start;
+	FGeometryErasePoint End;
+};
 
 struct FErasePolygon
 {
@@ -230,8 +268,8 @@ float GetDoubleArea(TConstArrayView<FVector2f> InPolygon)
 	return DoubleArea;
 }
 
-/** Returns whether the segments starting at the given points erase all of the convex polygon. Gaps narrower than about three times the given size can be missed. */
-bool IsPolygonErasedBySegments(TConstArrayView<FGeometryErasePoint> InPoints, TConstArrayView<int32> InStarts, TConstArrayView<FVector2f> InPolygon, float InMinPartSize)
+/** Returns whether the given segments erase all of the convex polygon. Gaps narrower than about three times the given size can be missed. */
+bool IsPolygonErasedBySegments(TConstArrayView<FFullEraseSegment> InSegments, TConstArrayView<FVector2f> InPolygon, float InMinPartSize)
 {
 	FBox2f Bounds(ForceInit);
 	FVector2f Middle = FVector2f::ZeroVector;
@@ -243,31 +281,29 @@ bool IsPolygonErasedBySegments(TConstArrayView<FGeometryErasePoint> InPoints, TC
 	const FVector2f Center = Bounds.GetCenter();
 	const float HalfDiagonal = Bounds.GetExtent().Size();
 
-	TArray<int32, TInlineAllocator<32>> ReachingStarts;
-	for (const int32 Start : InStarts)
+	TArray<FFullEraseSegment, TInlineAllocator<32>> Reaching;
+	for (const FFullEraseSegment& Segment : InSegments)
 	{
-		const FGeometryErasePoint& StartPoint = InPoints[Start];
-		const FGeometryErasePoint& EndPoint = InPoints[Start + 1];
-		if (ProjectOnEraseSegment(StartPoint, EndPoint, Center).Distance > FMath::Max(StartPoint.Radius, EndPoint.Radius) + HalfDiagonal)
+		if (ProjectOnEraseSegment(Segment.Start, Segment.End, Center).Distance > FMath::Max(Segment.Start.Radius, Segment.End.Radius) + HalfDiagonal)
 		{
 			continue;
 		}
 
-		if (DoesSegmentEraseWholePolygon(StartPoint, EndPoint, InPolygon))
+		if (DoesSegmentEraseWholePolygon(Segment.Start, Segment.End, InPolygon))
 		{
 			return true;
 		}
 
-		ReachingStarts.Add(Start);
+		Reaching.Add(Segment);
 	}
 
 	// A corner or the middle that no segment erases is shown
-	auto IsErased = [&InPoints, &ReachingStarts](const FVector2f& InPoint)
+	auto IsErased = [&Reaching](const FVector2f& InPoint)
 		{
-			return Algo::AnyOf(ReachingStarts,
-				[&InPoints, &InPoint](int32 InStart)
+			return Algo::AnyOf(Reaching,
+				[&InPoint](const FFullEraseSegment& InSegment)
 				{
-					return DoesSegmentErase(InPoints[InStart], InPoints[InStart + 1], InPoint);
+					return DoesSegmentErase(InSegment.Start, InSegment.End, InPoint);
 				});
 		};
 
@@ -290,7 +326,7 @@ bool IsPolygonErasedBySegments(TConstArrayView<FGeometryErasePoint> InPoints, TC
 		const FErasePolygon Part = ClipToHalfPlane(ClipToHalfPlane(InPolygon, FVector2f(SideX, 0.f), SideX * Center.X).Vertices, FVector2f(0.f, SideY), SideY * Center.Y);
 
 		// A part too small to hold a gap is skipped
-		if (FMath::Abs(GetDoubleArea(Part.Vertices)) > FMath::Square(InMinPartSize) && !IsPolygonErasedBySegments(InPoints, ReachingStarts, Part.Vertices, InMinPartSize))
+		if (FMath::Abs(GetDoubleArea(Part.Vertices)) > FMath::Square(InMinPartSize) && !IsPolygonErasedBySegments(Reaching, Part.Vertices, InMinPartSize))
 		{
 			return false;
 		}
@@ -331,7 +367,8 @@ TSharedPtr<const FGeometryPrimitiveErase> BuildPrimitiveErase(const FBox2f& InBo
 		FirstNewEraser = 0;
 	}
 
-	const Private::FEraseSegments Gathered = Private::GatherEraseSegments(InErasers, InEraserIndices.RightChop(FirstNewEraser), InBounds);
+	const int32 FirstNewStroke = Earlier ? Earlier->Strokes.Num() : 0;
+	const Private::FEraseSegments Gathered = Private::GatherEraseSegments(InErasers, InEraserIndices.RightChop(FirstNewEraser), InBounds, FirstNewStroke);
 	if (Gathered.Starts.IsEmpty())
 	{
 		return Earlier ? InEarlier : nullptr;
@@ -367,7 +404,9 @@ TSharedPtr<const FGeometryPrimitiveErase> BuildPrimitiveErase(const FBox2f& InBo
 		const FGeometryErasePoint& EndPoint = Gathered.Points[Start + 1];
 
 		const float MaxRadius = FMath::Max(StartPoint.Radius, EndPoint.Radius);
-		const float MinRadius = FMath::Min(StartPoint.Radius, EndPoint.Radius);
+
+		// Negative when the stroke erases nothing fully
+		const float MinFullEraseRadius = FMath::Min(StartPoint.Radius, EndPoint.Radius) * Gathered.Strokes[StartPoint.Stroke - FirstNewStroke].GetFullEraseScale();
 
 		const FVector2f ReachMin = (FVector2f::Min(StartPoint.Position, EndPoint.Position) - MaxRadius - Erase->Origin) / Erase->CellSize;
 		const FVector2f ReachMax = (FVector2f::Max(StartPoint.Position, EndPoint.Position) + MaxRadius - Erase->Origin) / Erase->CellSize;
@@ -398,7 +437,7 @@ TSharedPtr<const FGeometryPrimitiveErase> BuildPrimitiveErase(const FBox2f& InBo
 				++CellCounts[Cell];
 
 				// A cell within the narrower radius is erased all over
-				if (Distance + HalfDiagonal <= MinRadius)
+				if (Distance + HalfDiagonal <= MinFullEraseRadius)
 				{
 					IsCellErased[Cell] = true;
 				}
@@ -421,6 +460,13 @@ TSharedPtr<const FGeometryPrimitiveErase> BuildPrimitiveErase(const FBox2f& InBo
 		Points.Append(Earlier->Points);
 	}
 	Points.Append(Gathered.Points);
+
+	Erase->Strokes.Reserve(FirstNewStroke + Gathered.Strokes.Num());
+	if (Earlier)
+	{
+		Erase->Strokes.Append(Earlier->Strokes);
+	}
+	Erase->Strokes.Append(Gathered.Strokes);
 
 	// An erased cell needs no list
 	Erase->CellStarts.SetNum(CellCount + 1);
@@ -527,6 +573,25 @@ TSharedPtr<const FGeometryPrimitiveErase> BuildPrimitiveErase(const FBox2f& InBo
 	{
 		Entry = ListedPointIndices[Entry];
 	}
+
+	// Strokes with no points left are removed too. Then the strokes are the same whether the data was built all at once or step by step.
+	TArray<int32> KeptStrokeIndices;
+	TArray<FEraserTip> KeptStrokes;
+
+	KeptStrokeIndices.Init(INDEX_NONE, Erase->Strokes.Num());
+	KeptStrokes.Reserve(Erase->Strokes.Num());
+
+	for (FGeometryErasePoint& Point : Points)
+	{
+		int32& KeptStrokeIndex = KeptStrokeIndices[Point.Stroke];
+		if (KeptStrokeIndex == INDEX_NONE)
+		{
+			KeptStrokeIndex = KeptStrokes.Add(Erase->Strokes[Point.Stroke]);
+		}
+		Point.Stroke = KeptStrokeIndex;
+	}
+
+	Erase->Strokes = MoveTemp(KeptStrokes);
 	return Erase;
 }
 
@@ -540,12 +605,59 @@ bool IsPointErased(const FGeometryPrimitiveErase& InErase, FVector2f InPoint)
 
 	for (const int32 Start : InErase.GetCellEntries(CellIndex))
 	{
-		if (Private::DoesSegmentErase(InErase.Points[Start], InErase.Points[Start + 1], InPoint))
+		const FGeometryErasePoint& StartPoint = InErase.Points[Start];
+		const Private::FEraseSegmentProjection Projection = Private::ProjectOnEraseSegment(StartPoint, InErase.Points[Start + 1], InPoint);
+		if (Projection.Distance <= Projection.Radius * InErase.Strokes[StartPoint.Stroke].GetFullEraseScale())
 		{
 			return true;
 		}
 	}
 	return false;
+}
+
+float GetPointVisibility(const FGeometryPrimitiveErase& InErase, FVector2f InPoint)
+{
+	// Below half of one 8-bit step, more strokes can't change what is shown. Must match DoodleErase.ush.
+	constexpr float MinVisibility = 0.5f * (1.f / 255.f);
+	constexpr float MinRadius = 1e-4f;
+
+	// A cell lists the segments of each stroke next to each other. Each stroke fades as much as its closest segment, and the fades of the strokes are multiplied.
+	// A stroke is applied when the next one starts. The loop starts with a stroke of no opacity, so applying it changes nothing.
+	float Visibility = 1.f;
+	int32 Stroke = INDEX_NONE;
+	float Fraction = 0.f;
+
+	FEraserTip Tip;
+	Tip.Opacity = 0.f;
+
+	for (const int32 Start : InErase.GetCellEntries(InErase.GetCellIndex(InPoint)))
+	{
+		if (Visibility < MinVisibility)
+		{
+			break;
+		}
+
+		const FGeometryErasePoint& StartPoint = InErase.Points[Start];
+
+		const FEraserTip& SegmentTip = InErase.Strokes[StartPoint.Stroke];
+		if (SegmentTip.IsHard())
+		{
+			continue;
+		}
+
+		if (StartPoint.Stroke != Stroke)
+		{
+			Visibility *= Private::GetStrokeVisibility(Fraction, Tip);
+			Stroke = StartPoint.Stroke;
+			Tip = SegmentTip;
+			Fraction = TNumericLimits<float>::Max();
+		}
+
+		const Private::FEraseSegmentProjection Projection = Private::ProjectOnEraseSegment(StartPoint, InErase.Points[Start + 1], InPoint);
+		Fraction = FMath::Min(Fraction, Projection.Distance / FMath::Max(Projection.Radius, MinRadius));
+	}
+
+	return Visibility * Private::GetStrokeVisibility(Fraction, Tip);
 }
 
 bool IsPolygonErased(const FGeometryPrimitiveErase& InErase, int32 InCellIndex, TConstArrayView<FVector2f> InPolygon)
@@ -555,9 +667,32 @@ bool IsPolygonErased(const FGeometryPrimitiveErase& InErase, int32 InCellIndex, 
 		return true;
 	}
 
+	// Only strokes at full opacity erase fully, out to their radius times their hardness
+	const TConstArrayView<int32> Entries = InErase.GetCellEntries(InCellIndex);
+
+	TArray<Private::FFullEraseSegment, TInlineAllocator<32>> Segments;
+	Segments.Reserve(Entries.Num());
+
+	for (const int32 Start : Entries)
+	{
+		Private::FFullEraseSegment Segment
+			{
+				.Start = InErase.Points[Start],
+				.End = InErase.Points[Start + 1]
+			};
+
+		const float FullEraseScale = InErase.Strokes[Segment.Start.Stroke].GetFullEraseScale();
+		if (FullEraseScale >= 0.f)
+		{
+			Segment.Start.Radius *= FullEraseScale;
+			Segment.End.Radius *= FullEraseScale;
+			Segments.Add(Segment);
+		}
+	}
+
 	// Gaps narrower than about three times this can be missed. It is a tiny part of a cell.
 	const float MinPartSize = InErase.CellSize * 0.0005f;
-	return Private::IsPolygonErasedBySegments(InErase.Points, InErase.GetCellEntries(InCellIndex), InPolygon, MinPartSize);
+	return Private::IsPolygonErasedBySegments(Segments, InPolygon, MinPartSize);
 }
 
 } // UE::Doodle

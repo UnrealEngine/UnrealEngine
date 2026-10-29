@@ -8,6 +8,7 @@
 #include "DoodleStroke.h"
 #include "Math/Vector2D.h"
 #include "Misc/Guid.h"
+#include "UObject/StructOpsTypeTraits.h"
 #include "DoodleEraser.generated.h"
 
 #define UE_API DOODLE_API
@@ -26,6 +27,32 @@ struct FErasePath
 
 	/** Multiple of the eraser's width at each point: one per point, or empty for the eraser's width throughout */
 	TArray<float> Scales;
+};
+
+/** How much an eraser erases across its width */
+struct FEraserTip
+{
+	/** How much one stroke erases at most, from 0 to 1 */
+	float Opacity = 1.f;
+
+	/** Fraction of the radius that erases at full opacity, from 0 to 1. Past it, the opacity fades to nothing at the edge. */
+	float Hardness = 1.f;
+
+	/** Returns whether the tip erases fully, with a hard edge */
+	UE_API bool IsHard() const;
+
+	/** Gets the fraction of the radius that the tip erases fully. It is negative when the tip erases nothing fully. */
+	UE_API float GetFullEraseScale() const;
+};
+
+/** Style of an eraser */
+struct FEraserStyle
+{
+	/** Width at full pressure, in the view box space of the scene */
+	float Size = 0.f;
+
+	/** How much the eraser erases across its width */
+	FEraserTip Tip;
 };
 
 /**
@@ -64,8 +91,21 @@ struct FDoodleErasers
 		return BrushSizes;
 	}
 
-	/** Adds an entry erasing the area along the given points from the given primitive, with the eraser of the given id and size */
-	UE_API void AddEraser(const FGuid& InId, const FGuid& InPrimitiveId, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InScales, float InSize);
+	TConstArrayView<float> GetOpacities() const
+	{
+		return Opacities;
+	}
+
+	TConstArrayView<float> GetHardnesses() const
+	{
+		return Hardnesses;
+	}
+
+	/** Style of the entry at the given index */
+	UE_API FEraserStyle GetStyle(int32 InIndex) const;
+
+	/** Adds an entry erasing the area along the given points from the given primitive, with the eraser of the given id and style */
+	UE_API void AddEraser(const FGuid& InId, const FGuid& InPrimitiveId, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InScales, const FEraserStyle& InStyle);
 
 	/** Removes the entries of the given primitives. Returns true if any was removed. */
 	UE_API bool RemoveErasers(const TSet<FGuid>& InPrimitiveIds);
@@ -74,6 +114,8 @@ struct FDoodleErasers
 
 	/** Returns the number of bytes allocated by the arrays of the erasers */
 	UE_API SIZE_T GetAllocatedSize() const;
+
+	UE_API void PostSerialize(const FArchive& Ar);
 
 protected:
 	bool EnsureValidNum() const;
@@ -95,9 +137,26 @@ protected:
 	UPROPERTY()
 	TArray<float> BrushSizes;
 
+	/** How much each entry's stroke erases at most */
+	UPROPERTY()
+	TArray<float> Opacities;
+
+	/** Fraction of each entry's radius that erases at full opacity */
+	UPROPERTY()
+	TArray<float> Hardnesses;
+
 	friend TStrokesProvider<FDoodleErasers>;
 };
 
 } // UE::Doodle
+
+template<>
+struct TStructOpsTypeTraits<UE::Doodle::FDoodleErasers> : public TStructOpsTypeTraitsBase2<UE::Doodle::FDoodleErasers>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
 
 #undef UE_API

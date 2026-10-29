@@ -17,8 +17,11 @@ float DisplayGamma;
 float PrimitiveDepthStep;
 
 #if DOODLE_ERASE_MASK
-/** Erase mask, the size of the target. It holds the distance to the edge of the hidden area. It goes from 0 at 2 pixels inside to 1 at 2 pixels outside. */
-Texture2D<float> EraseMaskTexture;
+/**
+ * Erase mask, the size of the target. Red is the distance to the edge of the fully hidden area. It goes from 0 at 2 pixels inside to 1 at 2 pixels outside.
+ * Green is how much the soft part leaves visible.
+ */
+Texture2D<float2> EraseMaskTexture;
 SamplerState EraseMaskSampler;
 
 /** One over the size of the erase mask, in pixels */
@@ -34,7 +37,7 @@ uint GetEraseMaskCoverage(float2 InPixelPosition)
 	for (uint SampleIndex = 0; SampleIndex < SampleCount; ++SampleIndex)
 	{
 		const float2 SamplePosition = InPixelPosition + GetSampleOffset(SampleCount, SampleIndex);
-		if (EraseMaskTexture.SampleLevel(EraseMaskSampler, SamplePosition * EraseMaskInvExtent, 0) >= 0.5f)
+		if (EraseMaskTexture.SampleLevel(EraseMaskSampler, SamplePosition * EraseMaskInvExtent, 0).r >= 0.5f)
 		{
 			Coverage |= 1u << SampleIndex;
 		}
@@ -83,12 +86,24 @@ void MainPS(in float4 InColor : TEXCOORD0
 #endif
 
 #if DOODLE_ERASE
-	OutCoverage = GetUnerasedCoverage(InPrimitiveIndex, InLocalPosition, ddx(InLocalPosition), ddy(InLocalPosition));
+	const float2 LocalPositionDx = ddx(InLocalPosition);
+	const float2 LocalPositionDy = ddy(InLocalPosition);
+	OutCoverage = GetUnerasedCoverage(InPrimitiveIndex, InLocalPosition, LocalPositionDx, LocalPositionDy);
+
+	// A pixel erased at every sample isn't drawn
+	if (OutCoverage != 0)
+	{
+		OutColor.a *= GetSoftEraseVisibility(InPrimitiveIndex, InLocalPosition, LocalPositionDx, LocalPositionDy, OutCoverage);
+	}
 #endif
 
 #if DOODLE_ERASE_MASK
-	// As in erasing, the hidden part drops samples. Stacked primitives then lose the same samples.
+	// As in erasing, the fully hidden part removes samples and the soft part fades each primitive. This way the preview looks like the result.
 	OutCoverage &= GetEraseMaskCoverage(SvPosition.xy);
+	if (EraseSoftEnabled != 0)
+	{
+		OutColor.a *= EraseMaskTexture.Load(int3(SvPosition.xy, 0)).g;
+	}
 #endif
 
 	if (DisplayGamma != 1.0f)
