@@ -80,6 +80,8 @@ public:
 
 	// Shared by FValidationComputeContext and FValidationContext.
 	static RHI_API void ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params);
+	static RHI_API void ValidateBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params);
+	static RHI_API void ValidateBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params);
 
 	virtual void Init() override final
 	{
@@ -1010,6 +1012,12 @@ public:
 				RHI_VALIDATION_CHECK(IsAligned(Segment.VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT),
 					*FString::Printf(TEXT("Ray tracing geometry '%s': segment %d VertexBufferOffset (%u) must be a multiple of %d."), *Initializer.DebugName.ToString(), SegmentIndex, Segment.VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
 			}
+		}
+
+		if (Initializer.SourceGeometry)
+		{
+			RHI_VALIDATION_CHECK(!Initializer.SourceGeometry->GetInitializer().IsNull(),
+				*FString::Printf(TEXT("Ray tracing geometry '%s': SourceGeometry '%s' must not be a null geometry."), *Initializer.DebugName.ToString(), *Initializer.SourceGeometry->GetInitializer().DebugName.ToString()));
 		}
 
 		FRayTracingGeometryRHIRef Result = RHI->RHICreateRayTracingGeometry(RHICmdList, Initializer);

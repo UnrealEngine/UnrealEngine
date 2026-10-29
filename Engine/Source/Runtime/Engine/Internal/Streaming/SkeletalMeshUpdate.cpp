@@ -104,7 +104,6 @@ void FSkeletalMeshStreamIn::FIntermediateBuffers::TransferBuffers(FSkeletalMeshL
 void FSkeletalMeshStreamIn::FIntermediateRayTracingGeometry::CreateFromCPUData(FRHICommandListBase& RHICmdList, FRayTracingGeometry& RayTracingGeometry)
 {
 	Initializer = RayTracingGeometry.GetInitializer();
-	Initializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
 
 	if (RayTracingGeometry.RawData.Num())
 	{

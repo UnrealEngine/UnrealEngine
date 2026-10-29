@@ -422,6 +422,8 @@ public:
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
+		FValidationRHI::ValidateBuildAccelerationStructures(Params);
+
 		// #hwrt_todo: explicit transitions and state validation for BLAS
 		for (const FRayTracingGeometryBuildParams& P : Params)
 		{
@@ -464,6 +466,8 @@ public:
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) override final
 	{
+		FValidationRHI::ValidateBuildAccelerationStructures(Params);
+
 		// #hwrt_todo: validate all referenced BLAS states
 		for (const FRayTracingSceneBuildParams& P : Params)
 		{
@@ -1286,6 +1290,8 @@ public:
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
+		FValidationRHI::ValidateBuildAccelerationStructures(Params);
+
 		// #hwrt_todo: explicit transitions and state validation for BLAS
 		for (const FRayTracingGeometryBuildParams& P : Params)
 		{
@@ -1328,6 +1334,8 @@ public:
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) override final
 	{
+		FValidationRHI::ValidateBuildAccelerationStructures(Params);
+
 		// #hwrt_todo: validate all referenced BLAS states
 		for (const FRayTracingSceneBuildParams& P : Params)
 		{

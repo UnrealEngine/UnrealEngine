@@ -222,10 +222,10 @@ public:
 	void RegisterAsRenameListener(uint32 InGPUIndex);
 	void UnregisterAsRenameListener(uint32 InGPUIndex);
 
-	// Moves Other's resources into this geometry (see RHIReplaceResources). Like buffers, this geometry keeps its own names and Other is left as an empty placeholder.
+	// Moves Other's resources into this geometry (see RHIReplaceResources). Like buffers, this geometry keeps its own names and Other is left as a null geometry.
 	void TakeOwnership(FD3D12RayTracingGeometry& Other);
 
-	// Releases owned resources, leaving this as an empty placeholder (ERayTracingGeometryInitializerType::StreamingDestination).
+	// Releases owned resources, leaving this as a null geometry.
 	void ReleaseOwnership();
 
 	void SetDirty(FRHIGPUMask GPUMask, bool bState)

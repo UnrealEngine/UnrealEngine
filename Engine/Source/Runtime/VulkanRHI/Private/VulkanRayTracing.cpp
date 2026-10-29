@@ -401,18 +401,16 @@ FVulkanRayTracingGeometry::FVulkanRayTracingGeometry(FRHICommandListBase& RHICmd
 	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FDebugName(FName("BLAS"));
 	OwnerName = Initializer.OwnerName;
 
+	// Null geometries are placeholders that own no memory until they take ownership of another geometry (see FVulkanRayTracingGeometry::TakeOwnership).
+	if (Initializer.IsNull())
+	{
+		return;
+	}
+
 	const uint32 IndexBufferStride = Initializer.GetIndexBufferStride();
 	checkf(!Initializer.IndexBuffer || (IndexBufferStride == 2 || IndexBufferStride == 4), TEXT("Index buffer must be 16 or 32 bit if in use."));
 
 	SizeInfo = RHICalcRayTracingGeometrySize(Initializer);
-
-	// If this RayTracingGeometry going to be used as streaming destination 
-	// we don't want to allocate its memory as it will be replaced later by streamed version
-	// but we still need correct SizeInfo as it is used to estimate its memory requirements outside of RHI.
-	if (Initializer.Type == ERayTracingGeometryInitializerType::StreamingDestination)
-	{
-		return;
-	}
 
 	FString DebugNameString = Initializer.DebugName.ToString();
 
@@ -481,9 +479,8 @@ void FVulkanRayTracingGeometry::TakeOwnership(FVulkanRayTracingGeometry& Other)
 	Initializer = MoveTemp(Other.Initializer);
 	Initializer.DebugName = InitializerDebugName;
 	Initializer.OwnerName = InitializerOwnerName;
-	Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
 
-	// Other no longer owns any memory, so this only resets it to an empty placeholder
+	// Other no longer owns any memory, so this only releases its bindless handles and resets it to a null geometry
 	Other.ReleaseOwnership();
 
 	SetupHitGroupSystemParameters();
@@ -515,17 +512,13 @@ void FVulkanRayTracingGeometry::ReleaseOwnership()
 
 		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::AccelerationStructure, Handle);
 		Handle = VK_NULL_HANDLE;
-	}	
+	}
 
 	AccelerationStructureBuffer.SafeRelease();
 	Address = 0;
 	AccelerationStructureCompactedSize = 0;
 
-	FRayTracingGeometryInitializer PlaceholderInitializer;
-	PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
-	PlaceholderInitializer.DebugName = Initializer.DebugName;
-	PlaceholderInitializer.OwnerName = Initializer.OwnerName;
-	Initializer = MoveTemp(PlaceholderInitializer);
+	Initializer = FRayTracingGeometryInitializer::CreateNull(Initializer.DebugName, Initializer.OwnerName);
 	SizeInfo = {};
 }
 

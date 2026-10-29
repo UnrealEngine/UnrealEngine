@@ -3400,7 +3400,7 @@ static bool GeometryUsesLinearSweptSpheres(const FRayTracingGeometryInitializer&
 
 static bool AnySegmentUsesOpacityMicromaps(const FRayTracingGeometryInitializer& Initializer)
 {
-	if (GRHIGlobals.RayTracing.SupportsOpacityMicromaps && (Initializer.Type != ERayTracingGeometryInitializerType::StreamingDestination))
+	if (GRHIGlobals.RayTracing.SupportsOpacityMicromaps)
 	{
 		for (const FRHIRayTracingGeometryOpacityMicromapLink& OmmLink : Initializer.SegmentsOpacityMicromaps)
 		{
@@ -4064,13 +4064,19 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 	RegisterD3D12RayTracingGeometry(this);
 
+	SetDirty(FRHIGPUMask::All(), true);
+
+	// Null geometries are placeholders that own no memory until they take ownership of another geometry (see FD3D12RayTracingGeometry::TakeOwnership).
+	if (Initializer.IsNull())
+	{
+		return;
+	}
+
 	checkf(Initializer.Segments.Num() > 0, TEXT("Ray tracing geometry must be initialized with at least one segment."));
 
 #if DO_CHECK
 	Initializer.ValidateOpacityMicromapLinks();
 #endif
-
-	SetDirty(FRHIGPUMask::All(), true);
 
 	const bool bHasOfflineMetadata = Initializer.OfflineDataHeader.IsValid();
 	FRayTracingAccelerationStructureOfflineMetadata OfflineBvhMetadata;
@@ -4121,14 +4127,6 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 		TEXT("Unexpected acceleration structure buffer size (0).\nGeometry initializer details:\n%s"),
 		*GetGeometryInitializerDebugString(Initializer));
 
-	// If this RayTracingGeometry going to be used as streaming destination 
-	// we don't want to allocate its memory as it will be replaced later by streamed version
-	// but we still need correct SizeInfo as it is used to estimate its memory requirements outside of RHI.
-	if (Initializer.Type == ERayTracingGeometryInitializerType::StreamingDestination)
-	{
-		return;
-	}
-
 	// Allocate acceleration structure buffer
 	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
@@ -4150,7 +4148,6 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 		case RTGT_LinearSweptSpheres: INC_DWORD_STAT_BY(STAT_D3D12RayTracingLinearSweptSpheresBLAS  , Initializer.TotalPrimitiveCount); break;
 	}
 
-	const bool bForRendering = Initializer.Type == ERayTracingGeometryInitializerType::Rendering;
 	if (SourceData != nullptr)
 	{
 		FD3D12Device* Device = Adapter->GetDevice(0);
@@ -4159,7 +4156,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 		uint8* DstDataBase = (uint8*)Adapter->GetUploadHeapAllocator(0).AllocUploadResource(OfflineBvhMetadata.SerializedSize, 256, SrcResourceLoc);
 		FMemory::Memcpy(DstDataBase, SourceData, OfflineBvhMetadata.SerializedSize);
 
-		RHICmdList.EnqueueLambda([this, SrcResourceLoc = MoveTemp(SrcResourceLoc), bForRendering](FRHICommandListBase& ExecutingCmdList)
+		RHICmdList.EnqueueLambda([this, SrcResourceLoc = MoveTemp(SrcResourceLoc)](FRHICommandListBase& ExecutingCmdList)
 		{
 			FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 			{
@@ -4178,9 +4175,14 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 				Context.UpdateResidency(AccelerationStructure->GetResource());
 				Context.ConditionalSplitCommandList();
 
-				if (bForRendering)
+				// TODO: Rename listener registration and hit group parameters are wasted for intermediate geometries that replace a null placeholder,
+				// since TakeOwnership() releases them and sets them up again on the destination.
+				RegisterAsRenameListener(GPUIndex);
+
+				// Referenced buffers may still be null placeholders (e.g. when this geometry is about to replace a placeholder geometry).
+				// Hit group parameters are then set up when the buffers are renamed or when the destination takes ownership of this geometry.
+				if (!Initializer.ReferencesNullBuffers())
 				{
-					RegisterAsRenameListener(GPUIndex);
 					SetupHitGroupSystemParameters(GPUIndex);
 				}
 			}
@@ -4193,6 +4195,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	else
 	{
 		// Offline data already registered via FD3D12RHICommandInitializeRayTracingGeometry
+		// TODO: Wasted for intermediate geometries that replace a null placeholder, since TakeOwnership() unregisters them and registers the destination.
 		FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 		{
 			RegisterAsRenameListener(GPUIndex);
@@ -4224,9 +4227,8 @@ void FD3D12RayTracingGeometry::TakeOwnership(FD3D12RayTracingGeometry& Other)
 	Initializer = Other.Initializer;
 	Initializer.DebugName = InitializerDebugName;
 	Initializer.OwnerName = InitializerOwnerName;
-	Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
 
-	// Other no longer owns any memory, so this only unregisters it from the buffers named by its initializer and resets it to an empty placeholder
+	// Other no longer owns any memory, so this only unregisters it from the buffers named by its initializer and resets it to a null geometry
 	Other.ReleaseOwnership();
 
 	checkf(Initializer.Segments.Num() > 0, TEXT("Ray tracing geometry must be initialized with at least one segment."));
@@ -4305,11 +4307,7 @@ void FD3D12RayTracingGeometry::ReleaseOwnership()
 		BindingInvalidationNotifier.Notify();
 	}
 
-	FRayTracingGeometryInitializer PlaceholderInitializer;
-	PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
-	PlaceholderInitializer.DebugName = Initializer.DebugName;
-	PlaceholderInitializer.OwnerName = Initializer.OwnerName;
-	Initializer = MoveTemp(PlaceholderInitializer);
+	Initializer = FRayTracingGeometryInitializer::CreateNull(Initializer.DebugName, Initializer.OwnerName);
 	SizeInfo = {};
 
 	AccelerationStructureCompactedSize = 0;
