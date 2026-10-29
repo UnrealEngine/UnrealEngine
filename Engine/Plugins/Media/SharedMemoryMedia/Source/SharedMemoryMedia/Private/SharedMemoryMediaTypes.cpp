@@ -110,6 +110,17 @@ bool FSharedMemoryMediaFrameMetadata::KeepAlive(const int32 SlotIndex)
 	return false;
 }
 
+void FSharedMemoryMediaFrameMetadata::AckFrameNumber(const FGuid& Id, const int32 SlotIndex, const uint32 FrameNumber)
+{
+	// The slot can time out between picking a frame and acking it, and then belong to another receiver.
+	// As in FReceiver::Disconnect, a handover between this check and the write is still possible. The other
+	// receiver then takes one stale ack, which at worst lets the sender reuse a texture it is still reading.
+	if (IsReceiverConnectedToSlot(Id, SlotIndex))
+	{
+		Receivers[SlotIndex].FrameNumberAcked = FrameNumber;
+	}
+}
+
 
 bool FSharedMemoryMediaFrameMetadata::AllReceiversAckedFrameNumber(const uint32 FrameNumber) const
 {

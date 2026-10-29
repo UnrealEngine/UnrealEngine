@@ -70,6 +70,8 @@ bool USharedMemoryMediaCapture::InitializeCapture()
 		}
 	}
 
+	bWaitForReceivers = SharedMemoryMediaOutput->bWaitForReceivers;
+
 	const SIZE_T SharedMemorySize = sizeof(FSharedMemoryMediaFrameMetadata);
 
 	for (int32 BufferIdx = 0; BufferIdx < NUMBUFFERS; ++BufferIdx)
@@ -490,8 +492,9 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 					FMemory::Memcpy(&SharedMemoryData->Sender, &SenderMetadata, sizeof(FSharedMemoryMediaFrameMetadata::FSender));
 				}
 
-				// Wait for FrameNumber ack. Since we may have more than one receiver, we must wait until 
-				// all active receivers have acked a frame number equal or greater than FrameNumber.
+				// Wait for FrameNumber ack, unless the output does not wait for its receivers. Since we may have more than
+				// one receiver, we must wait until all active receivers have acked a frame number equal or greater than FrameNumber.
+				if (bWaitForReceivers)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(WaitForGpuTextureAck)
 

@@ -13,6 +13,7 @@
 
 
 class UTexture2D;
+class UTextureRenderTarget2D;
 class FSharedMemoryMediaPlatform;
 
 /**
@@ -244,8 +245,9 @@ protected:
 	/** Set of cross Gpu textures that the Media Capture allocates and the player opens */
 	FTextureRHIRef SharedCrossGpuTextures[NUMSHAREDMEM];
 
-	/** Receiver Index used to know what part of the shared metadata corresponds to this receiver */
-	int32 ReceiverIndex[NUMSHAREDMEM] = { 0 };
+	/** Receiver Index used to know what part of the shared metadata corresponds to this receiver.
+	 *  Written on the game thread, read on the render thread and by the frame ack tasks. */
+	std::atomic<int32> ReceiverIndex[NUMSHAREDMEM] = { 0 };
 
 	/** Unique number that identifies this receiver from any other */
 	FGuid ReceiverId = FGuid::NewGuid();
@@ -261,6 +263,13 @@ protected:
 
 	/** For all media samples to re-use */
 	TStrongObjectPtr<UTexture2D> SampleCommonTexture; // @todo we sure we don't need 2 to avoid tearing
+
+	/** Float copy of SampleCommonTexture, drawn after each copy when no media sample format describes the shared
+	 *  pixel format. Valid only then. */
+	TStrongObjectPtr<UTextureRenderTarget2D> ConvertedSampleTexture;
+
+	/** Shared pixel format last reported as unreadable, so that it is logged once. */
+	EPixelFormat UnreadableFormatLogged = PF_Unknown;
 
 	/** Used to ensure that JustInTimeSampleRender is only run once per frame */
 	uint32 LastFrameNumberThatUpdatedJustInTime = 0;

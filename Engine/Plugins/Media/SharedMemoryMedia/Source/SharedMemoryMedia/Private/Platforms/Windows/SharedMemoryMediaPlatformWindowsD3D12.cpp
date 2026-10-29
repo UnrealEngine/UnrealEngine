@@ -285,12 +285,17 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::OpenSharedTextureByGuid(c
 		Flags |= TexCreate_SRGB;
 	}
 
-	return GetID3D12DynamicRHI()->RHICreateTexture2DFromResource(
+	FTextureRHIRef Texture = GetID3D12DynamicRHI()->RHICreateTexture2DFromResource(
 		OutTextureDescription.Format,
 		Flags,
 		FClearValueBinding::None,
 		SharedCrossGpuTexture
 	);
+
+	// The RHI texture holds its own reference, so drop the one OpenSharedHandle returned.
+	SharedCrossGpuTexture->Release();
+
+	return Texture;
 }
 
 

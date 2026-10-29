@@ -3,11 +3,19 @@
 #include "SharedMemoryMediaPlayer.h"
 
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "IMediaEventSink.h"
 #include "IMediaTextureSampleConverter.h"
 #include "Misc/Timespan.h"
 #include "Tasks/Task.h"
+#include "UObject/Package.h"
 
+#include "GlobalShader.h"
+#include "PixelFormat.h"
+#include "PooledRenderTarget.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RHI.h"
 #include "RHIUtilities.h"
 #include "TextureResource.h"
 
@@ -29,6 +37,39 @@ DECLARE_GPU_STAT_NAMED(SharedMemoryMedia_WaitForPixels, TEXT("SharedMemoryMedia_
 
 
 using namespace UE::SharedMemoryMedia;
+
+namespace UE::SharedMemoryMediaPlayer::Private
+{
+	/** The media sample format that describes a texture of this pixel format, or Undefined if there is none. The media
+	 *  texture may copy the sample texture into a target of that format, so it must match the texture exactly. */
+	EMediaTextureSampleFormat SampleFormatForPixelFormat(EPixelFormat Format)
+	{
+		switch (Format)
+		{
+		case PF_B8G8R8A8:           return EMediaTextureSampleFormat::CharBGRA;
+		case PF_R8G8B8A8:           return EMediaTextureSampleFormat::CharRGBA;
+		case PF_A2B10G10R10:        return EMediaTextureSampleFormat::CharBGR10A2;
+		case PF_FloatRGB:
+		case PF_FloatR11G11B10:     return EMediaTextureSampleFormat::FloatRGB;
+		case PF_FloatRGBA:          return EMediaTextureSampleFormat::FloatRGBA;
+		case PF_A16B16G16R16:       return EMediaTextureSampleFormat::ABGR16;
+		case PF_R16G16B16A16_UNORM: return EMediaTextureSampleFormat::RGBA16;
+		default:                    return EMediaTextureSampleFormat::Undefined;
+		}
+	}
+
+	/** Pixel format of the float copy made for shared formats that no media sample format describes. */
+	constexpr EPixelFormat ConvertedSampleFormat = PF_FloatRGBA;
+
+	/** Whether a texture of this pixel format can be drawn into that float copy as color. Single channel formats,
+	 *  depth included, come out red. */
+	bool CanConvertToFloatSample(EPixelFormat Format)
+	{
+		return RHIPixelFormatHasCapabilities(Format, EPixelFormatCapabilities::TextureSample)
+			&& !IsInteger(Format)
+			&& !IsAnyBlockCompressedPixelFormat(Format);
+	}
+}
 
 int32 GDisplayClusterSharedMemoryLatency = -1;
 static FAutoConsoleVariableRef CVarDisplayClusterSharedMemoryLatency(
@@ -176,6 +217,8 @@ void FSharedMemoryMediaPlayer::Close()
 
 	// Free sample common texture
 	SampleCommonTexture = nullptr;
+	ConvertedSampleTexture = nullptr;
+	UnreadableFormatLogged = PF_Unknown;
 
 	// Free platform specific resources
 	PlatformData.Reset();
@@ -320,9 +363,6 @@ void FSharedMemoryMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode
 			// Release our current gpu texture
 			SharedCrossGpuTextures[MemIdx].SafeRelease();
 
-			// Release our sample common texture as well, since its description will likely not match the cross gpu texture anymore
-			SampleCommonTexture = nullptr;
-
 			// No need for the sender to wait for us while we figure out the new textures.
 			SharedMemoryMetadataPtr->DisconnectReceiverFromSlot(ReceiverId, ReceiverIndex[MemIdx]); // Already checks for INDEX_NONE
 			ReceiverIndex[MemIdx] = INDEX_NONE;
@@ -375,17 +415,29 @@ void FSharedMemoryMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode
 		}
 	}
 
-	// Initialize sample texture if needed
-	if (!SampleCommonTexture.IsValid())
+	// Make the sample texture match the shared textures. A sender that restarts with the same size and format keeps it,
+	// so its restarts leave no textures waiting for garbage collection.
+	const FSharedMemoryMediaTextureDescription& SharedDescription = SharedCrossGpuTextureDescriptions[0];
+	if (!SampleCommonTexture.IsValid()
+		|| SampleCommonTexture->GetSizeX() != static_cast<int32>(SharedDescription.Width)
+		|| SampleCommonTexture->GetSizeY() != static_cast<int32>(SharedDescription.Height)
+		|| SampleCommonTexture->GetPixelFormat() != SharedDescription.Format
+		|| static_cast<bool>(SampleCommonTexture->SRGB) != SharedDescription.bSrgb)
 	{
+		if (SampleCommonTexture.IsValid())
+		{
+			// The render thread copies into it (JustInTimeSampleRender).
+			FlushRenderingCommands();
+		}
+
 		SampleCommonTexture.Reset(UTexture2D::CreateTransient(
-			SharedCrossGpuTextureDescriptions[0].Width,
-			SharedCrossGpuTextureDescriptions[0].Height,
-			SharedCrossGpuTextureDescriptions[0].Format,
+			SharedDescription.Width,
+			SharedDescription.Height,
+			SharedDescription.Format,
 			MakeUniqueObjectName(nullptr, UTexture2D::StaticClass(), FName(*FString::Printf(TEXT("SampleCommonTexture_%s"), *UniqueName)))
 		));
 
-		SampleCommonTexture->SRGB = SharedCrossGpuTextureDescriptions[0].bSrgb;
+		SampleCommonTexture->SRGB = SharedDescription.bSrgb;
 
 		SampleCommonTexture->UpdateResource();
 	}
@@ -398,33 +450,73 @@ void FSharedMemoryMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode
 		return;
 	}
 
+	// A shared format that no media sample format describes reaches the media texture as a float copy instead.
+	const EMediaTextureSampleFormat SharedSampleFormat = UE::SharedMemoryMediaPlayer::Private::SampleFormatForPixelFormat(SharedDescription.Format);
+	const bool bConvertSample = SharedSampleFormat == EMediaTextureSampleFormat::Undefined;
+
+	if (bConvertSample && !UE::SharedMemoryMediaPlayer::Private::CanConvertToFloatSample(SharedDescription.Format))
+	{
+		if (UnreadableFormatLogged != SharedDescription.Format)
+		{
+			UE_LOGF(LogSharedMemoryMedia, Error, "'%ls' shares textures of pixel format %ls, which cannot be shown as color.",
+				*UniqueName, GetPixelFormatString(SharedDescription.Format));
+			UnreadableFormatLogged = SharedDescription.Format;
+		}
+		return;
+	}
+
+	if (!bConvertSample && ConvertedSampleTexture.IsValid())
+	{
+		// The render thread draws into it (JustInTimeSampleRender).
+		FlushRenderingCommands();
+		ConvertedSampleTexture.Reset();
+	}
+	else if (bConvertSample
+		&& (!ConvertedSampleTexture.IsValid()
+			|| ConvertedSampleTexture->SizeX != static_cast<int32>(SharedDescription.Width)
+			|| ConvertedSampleTexture->SizeY != static_cast<int32>(SharedDescription.Height)))
+	{
+		if (ConvertedSampleTexture.IsValid())
+		{
+			FlushRenderingCommands();
+		}
+
+		UTextureRenderTarget2D* ConvertedTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(),
+			MakeUniqueObjectName(GetTransientPackage(), UTextureRenderTarget2D::StaticClass(), FName(*FString::Printf(TEXT("ConvertedSampleTexture_%s"), *UniqueName))));
+		ConvertedTarget->InitCustomFormat(SharedDescription.Width, SharedDescription.Height, UE::SharedMemoryMediaPlayer::Private::ConvertedSampleFormat, true);
+		ConvertedTarget->UpdateResourceImmediate(false);
+		ConvertedSampleTexture.Reset(ConvertedTarget);
+	}
+
+	if (bConvertSample && !ConvertedSampleTexture->GetResource()->GetTextureRHI())
+	{
+		return;
+	}
+
 	// Make sure that we have a receiver slot, and keep it alive.
 	for (int32 MemIdx = 0; MemIdx < NUMSHAREDMEM; ++MemIdx)
 	{
 		FSharedMemoryMediaFrameMetadata* SharedMemoryMetadataPtr = static_cast<FSharedMemoryMediaFrameMetadata*>(SharedMemory[MemIdx]->GetAddress());
 
-		// Make sure our current index is valid
-		if (!SharedMemoryMetadataPtr->IsReceiverConnectedToSlot(ReceiverId, ReceiverIndex[MemIdx]))
+		// Keep our slot if it is still ours, else find one. Stored once, since the render thread reads it.
+		int32 SlotIndex = ReceiverIndex[MemIdx];
+
+		if (!SharedMemoryMetadataPtr->IsReceiverConnectedToSlot(ReceiverId, SlotIndex))
 		{
-			ReceiverIndex[MemIdx] = INDEX_NONE;
+			SlotIndex = SharedMemoryMetadataPtr->ConnectToSlot(ReceiverId);
 		}
 
-		// Find a slot if we don't have one
-		
-		if (ReceiverIndex[MemIdx] == INDEX_NONE)
-		{
-			ReceiverIndex[MemIdx] = SharedMemoryMetadataPtr->ConnectToSlot(ReceiverId);
+		ReceiverIndex[MemIdx] = SlotIndex;
 
-			// If we don't have a valid slot at this point, we must return and try again later.
-			if (ReceiverIndex[MemIdx] == INDEX_NONE)
-			{
-				return;
-			}
+		// If we don't have a valid slot at this point, we must return and try again later.
+		if (SlotIndex == INDEX_NONE)
+		{
+			return;
 		}
 
 		// Let sender know that we're monitoring this shared memory.
 		// We expect the sender to not wait for acks if nobody is monitoring it.
-		if (!SharedMemoryMetadataPtr->KeepAlive(ReceiverIndex[MemIdx]))
+		if (!SharedMemoryMetadataPtr->KeepAlive(SlotIndex))
 		{
 			// If keep alive failed, it means that we're not connected anymore.
 			ReceiverIndex[MemIdx] = INDEX_NONE;
@@ -436,20 +528,22 @@ void FSharedMemoryMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode
 	{
 		Samples->CurrentSample = MakeShared<FSharedMemoryMediaSample>();
 		Samples->CurrentSample->Player = AsShared();
-		Samples->CurrentSample->Texture = SampleCommonTexture->GetResource()->GetTextureRHI();
-		Samples->CurrentSample->Dim = FIntPoint(SharedCrossGpuTextureDescriptions[0].Width, SharedCrossGpuTextureDescriptions[0].Height);
-		Samples->CurrentSample->Stride = SharedCrossGpuTextureDescriptions[0].Stride;
-		Samples->CurrentSample->bSrgb = SharedCrossGpuTextureDescriptions[0].bSrgb;
-		
-		// Try to preserve the common input formats when specifying EMediaTextureSampleFormat
+		Samples->CurrentSample->Dim = FIntPoint(SharedDescription.Width, SharedDescription.Height);
 
-		switch (SharedCrossGpuTextureDescriptions[0].Format)
+		if (bConvertSample)
 		{
-		case PF_FloatRGB   : Samples->CurrentSample->Format = EMediaTextureSampleFormat::FloatRGB;    break;
-		case PF_FloatRGBA  : Samples->CurrentSample->Format = EMediaTextureSampleFormat::FloatRGBA;   break;
-		case PF_B8G8R8A8   : Samples->CurrentSample->Format = EMediaTextureSampleFormat::CharBGRA;    break;
-		case PF_A2B10G10R10: Samples->CurrentSample->Format = EMediaTextureSampleFormat::CharBGR10A2; break;
-		default            : Samples->CurrentSample->Format = EMediaTextureSampleFormat::CharBGR10A2; break;
+			// Float formats are never sRGB encoded.
+			Samples->CurrentSample->Texture = ConvertedSampleTexture->GetResource()->GetTextureRHI();
+			Samples->CurrentSample->Stride = SharedDescription.Width * GPixelFormats[UE::SharedMemoryMediaPlayer::Private::ConvertedSampleFormat].BlockBytes;
+			Samples->CurrentSample->bSrgb = false;
+			Samples->CurrentSample->Format = EMediaTextureSampleFormat::FloatRGBA;
+		}
+		else
+		{
+			Samples->CurrentSample->Texture = SampleCommonTexture->GetResource()->GetTextureRHI();
+			Samples->CurrentSample->Stride = SharedDescription.Stride;
+			Samples->CurrentSample->bSrgb = SharedDescription.bSrgb;
+			Samples->CurrentSample->Format = SharedSampleFormat;
 		}
 
 		// Ticks are "frames" in our player. W/o constraining the sample timing, it would be possible for the
@@ -673,9 +767,8 @@ bool FSharedMemoryMediaPlayer::DetermineNextSourceFrameFreerunMode(uint64 FrameN
 		// Ack the skipped frames (that haven't been considered and therefore acked before)
 		if (LastSourceFrameNumberConsideredAtThisIdx < SenderMetadata[MemIdx].FrameNumber)
 		{
-			check(ReceiverIndex[MemIdx] != INDEX_NONE); // We don't expect this function to be called if we didn't have a valid slot.
-
-			SharedMemoryData[MemIdx]->Receivers[ReceiverIndex[MemIdx]].FrameNumberAcked = SenderMetadata[MemIdx].FrameNumber;
+			// The game thread may have lost the slot since this frame's sample was made.
+			SharedMemoryData[MemIdx]->AckFrameNumber(ReceiverId, ReceiverIndex[MemIdx], SenderMetadata[MemIdx].FrameNumber);
 		}
 	}
 
@@ -851,6 +944,24 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 		RHICmdList.WriteGPUFence(FrameAckFences[SharedMemoryIdx]);
 	}
 
+	// Shared formats that no media sample format describes are handed to the media texture as a float copy (TickFetch).
+	// After the fence: the draw reads only the sample texture, so the sender need not wait for it.
+	if (ConvertedSampleTexture.IsValid())
+	{
+		FRDGBuilder GraphBuilder(RHICmdList);
+
+		FRDGTextureRef SampleTexture = GraphBuilder.RegisterExternalTexture(
+			CreateRenderTarget(SampleCommonTexture->GetResource()->GetTextureRHI(), TEXT("SharedMemoryMediaSample")));
+		FRDGTextureRef ConvertedTexture = GraphBuilder.RegisterExternalTexture(
+			CreateRenderTarget(ConvertedSampleTexture->GetResource()->GetTextureRHI(), TEXT("SharedMemoryMediaConvertedSample")));
+
+		AddDrawTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), SampleTexture, ConvertedTexture, FRDGDrawTextureInfo());
+
+		GraphBuilder.SetTextureAccessFinal(SampleTexture, ERHIAccess::SRVMask);
+		GraphBuilder.SetTextureAccessFinal(ConvertedTexture, ERHIAccess::SRVMask);
+		GraphBuilder.Execute();
+	}
+
 	// spawn async task that will wait on FrameAckFence, ack the frame to the Media Capture, and flag that it is clear for re-use
 
 	RunningTasksCount++;
@@ -860,7 +971,7 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 			SharedMemoryData, 
 			ExpectedFrameNumber, 
 			SharedMemoryIdx, 
-			ReceiverIdx = ReceiverIndex[SharedMemoryIdx], 
+			ReceiverIdx = ReceiverIndex[SharedMemoryIdx].load(),
 			this
 	    ]()
 		{
@@ -890,7 +1001,7 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 			bFrameAckFenceBusy[SharedMemoryIdx] = false;
 
 			// Ack the frame to the Media Capture, indicating that the cross gpu texture can be re-used.
-			SharedMemoryData->Receivers[ReceiverIdx].FrameNumberAcked = ExpectedFrameNumber;
+			SharedMemoryData->AckFrameNumber(ReceiverId, ReceiverIdx, ExpectedFrameNumber);
 		}
 	);
 }

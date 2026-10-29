@@ -126,6 +126,9 @@ public:
 	// Keeps the connection to the slot alive. True if succeeded.
 	bool KeepAlive(const int32 SlotIndex);
 
+	// Acks FrameNumber on the given slot, unless the slot has passed to another receiver (racy, see the definition).
+	void AckFrameNumber(const FGuid& Id, const int32 SlotIndex, const uint32 FrameNumber);
+
 	// Returns true only if all active receivers have acked the given frame number
 	bool AllReceiversAckedFrameNumber(const uint32 FrameNumber) const;
 

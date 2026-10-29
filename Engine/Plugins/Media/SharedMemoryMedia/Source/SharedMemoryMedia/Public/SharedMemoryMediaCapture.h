@@ -107,4 +107,7 @@ private:
 
 	/** Counter of running tasks used to detect when to release resources */
 	std::atomic<int32> RunningTasksCount{ 0 };
+
+	/** USharedMemoryMediaOutput::bWaitForReceivers, copied when the capture starts for the frame tasks to read. */
+	bool bWaitForReceivers = true;
 };

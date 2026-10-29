@@ -32,6 +32,15 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = "Output")
 	bool bCrossGpu = true;
 
+	/**
+	 * If checked, a shared texture is reused only once every connected receiver has released it, waiting up to half a
+	 * second for them. Uncheck it when receivers must not slow this process down (a viewer that can be throttled or
+	 * closed at any time). A receiver that holds on to a frame for longer than the shared buffers last may then see a
+	 * torn frame.
+	 */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = "Output")
+	bool bWaitForReceivers = true;
+
 public:
 	
 	//~ Begin UMediaOutput interface
