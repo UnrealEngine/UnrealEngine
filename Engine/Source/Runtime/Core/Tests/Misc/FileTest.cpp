@@ -838,4 +838,83 @@ TEST_CASE_NAMED(FFileDeleteDirectoryNonRecursiveTest, "System::Core::Misc::FileD
 
 #endif // !(PLATFORM_ANDROID && WITH_LOW_LEVEL_TESTS)
 
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+
+TEST_CASE_NAMED(FFileMarkOfTheWebTest, "System::Core::Misc::FileMarkOfTheWeb", "[EditorContext][CriticalPriority][EngineFilter]")
+{
+	IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
+	const FString TestDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(GetUEFileTestRoot(), FString::Printf(TEXT("MotW_%s"), *FGuid::NewGuid().ToString().Left(8))));
+	ON_SCOPE_EXIT
+	{
+		PlatformFile.DeleteDirectoryRecursively(*TestDir);
+	};
+	REQUIRE_MESSAGE(FString::Printf(TEXT("Failed to create %s"), *TestDir), PlatformFile.CreateDirectoryTree(*TestDir));
+
+	const FString File = FPaths::Combine(TestDir, TEXT("File.uasset"));
+	REQUIRE_MESSAGE(FString::Printf(TEXT("Failed to write %s"), *File), FFileHelper::SaveStringToFile(TEXT("Data"), *File));
+
+	// Writes the file's Zone.Identifier stream the way browsers do.
+	auto WriteZoneId = [&File](const TCHAR* ZoneId)
+	{
+		const FString StreamPath = File + TEXT(":Zone.Identifier");
+		return WritePrivateProfileStringW(TEXT("ZoneTransfer"), TEXT("ZoneId"), ZoneId, *StreamPath) != 0;
+	};
+	auto DeleteZoneIdStream = [&File]()
+	{
+		const FString StreamPath = File + TEXT(":Zone.Identifier");
+		return DeleteFileW(*StreamPath) != 0 || GetLastError() == ERROR_FILE_NOT_FOUND;
+	};
+
+	// No alternate data stream.
+	CHECK_MESSAGE(TEXT("A file without streams has no mark"), !PlatformFile.HasMarkOfTheWeb(File));
+
+	// An unrelated alternate data stream is not a mark.
+	{
+		const FString OtherStreamPath = File + TEXT(":Other");
+		const HANDLE Handle = CreateFileW(*OtherStreamPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		REQUIRE_MESSAGE(TEXT("Failed to create an alternate data stream"), Handle != INVALID_HANDLE_VALUE);
+		DWORD Written = 0;
+		WriteFile(Handle, "x", 1, &Written, nullptr);
+		CloseHandle(Handle);
+		CHECK_MESSAGE(TEXT("A file with only another stream has no mark"), !PlatformFile.HasMarkOfTheWeb(File));
+	}
+
+	// SetMarkOfTheWeb writes the internet zone and the source URL.
+	{
+		const FString SourceURL = TEXT("https://example.com/File.uasset");
+		REQUIRE(PlatformFile.SetMarkOfTheWeb(File, true, &SourceURL));
+		FString OutSourceURL;
+		CHECK_MESSAGE(TEXT("SetMarkOfTheWeb(true) marks the file"), PlatformFile.HasMarkOfTheWeb(File, &OutSourceURL));
+		CHECK_MESSAGE(FString::Printf(TEXT("Source URL round trip, got '%s'"), *OutSourceURL), OutSourceURL == SourceURL);
+		CHECK_MESSAGE(TEXT("The source URL is optional"), PlatformFile.HasMarkOfTheWeb(File));
+	}
+
+	// Trusted, internet and untrusted zones are marks; local machine and intranet are not.
+	for (const TCHAR* ZoneId : {TEXT("2"), TEXT("3"), TEXT("4")})
+	{
+		REQUIRE(DeleteZoneIdStream());
+		REQUIRE(WriteZoneId(ZoneId));
+		CHECK_MESSAGE(FString::Printf(TEXT("ZoneId %s is a mark"), ZoneId), PlatformFile.HasMarkOfTheWeb(File));
+	}
+	for (const TCHAR* ZoneId : {TEXT("0"), TEXT("1")})
+	{
+		REQUIRE(DeleteZoneIdStream());
+		REQUIRE(WriteZoneId(ZoneId));
+		CHECK_MESSAGE(FString::Printf(TEXT("ZoneId %s is not a mark"), ZoneId), !PlatformFile.HasMarkOfTheWeb(File));
+	}
+
+	// Clearing the mark removes the stream.
+	REQUIRE(WriteZoneId(TEXT("3")));
+	REQUIRE(PlatformFile.SetMarkOfTheWeb(File, false));
+	CHECK_MESSAGE(TEXT("SetMarkOfTheWeb(false) clears the mark"), !PlatformFile.HasMarkOfTheWeb(File));
+	CHECK_MESSAGE(TEXT("Clearing the mark keeps the file"), PlatformFile.FileExists(*File));
+
+	// Missing files and directories have no mark.
+	CHECK_MESSAGE(TEXT("A missing file has no mark"), !PlatformFile.HasMarkOfTheWeb(FPaths::Combine(TestDir, TEXT("Missing.uasset"))));
+	CHECK_MESSAGE(TEXT("A directory has no mark"), !PlatformFile.HasMarkOfTheWeb(TestDir));
+}
+#endif // PLATFORM_WINDOWS
+
 #endif //WITH_TESTS

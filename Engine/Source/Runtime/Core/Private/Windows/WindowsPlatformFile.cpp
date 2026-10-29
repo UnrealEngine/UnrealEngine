@@ -1525,6 +1525,40 @@ ESymlinkResult FWindowsPlatformFile::IsSymlink(const TCHAR* Filename)
 
 bool FWindowsPlatformFile::HasMarkOfTheWeb(FStringView Filename, FString* OutSourceURL)
 {
+	// Almost no file has a Zone.Identifier stream, and opening the stream to find out is slow (file system filters see
+	// an open of a new path), so list the streams of the file and only parse the stream when the file has it.
+	{
+		FNormalizedFilename FilePath(Filename);
+		WIN32_FIND_STREAM_DATA StreamData;
+		const HANDLE FindHandle = FindFirstStreamW(*FilePath, FindStreamInfoStandard, &StreamData, 0);
+		if (FindHandle == INVALID_HANDLE_VALUE)
+		{
+			// ERROR_HANDLE_EOF: the file has no data streams. A file that does not exist has no mark either. Other errors
+			// (e.g. a file system that cannot list streams) fall back to reading the stream.
+			const DWORD Error = GetLastError();
+			if (Error == ERROR_HANDLE_EOF || Error == ERROR_FILE_NOT_FOUND || Error == ERROR_PATH_NOT_FOUND)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			bool bHasZoneIdentifierStream = false;
+			do
+			{
+				bHasZoneIdentifierStream = FCString::Stricmp(StreamData.cStreamName, TEXT(":Zone.Identifier:$DATA")) == 0;
+			}
+			while (!bHasZoneIdentifierStream && FindNextStreamW(FindHandle, &StreamData));
+			// FindNextStreamW fails with ERROR_HANDLE_EOF once every stream was listed; other errors fall back to reading the stream.
+			const bool bListedAllStreams = bHasZoneIdentifierStream || GetLastError() == ERROR_HANDLE_EOF;
+			FindClose(FindHandle);
+			if (!bHasZoneIdentifierStream && bListedAllStreams)
+			{
+				return false;
+			}
+		}
+	}
+
 	FNormalizedFilename StreamPath(Filename);
 	StreamPath.Append(FileConstants::ZoneIdentifierStreamSuffix);
 
