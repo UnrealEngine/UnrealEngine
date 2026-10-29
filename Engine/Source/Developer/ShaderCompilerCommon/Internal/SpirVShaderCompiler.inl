@@ -991,13 +991,16 @@ static bool BuildShaderOutputFromSpirv(
 	}
 
 	// For Android run an additional pass to patch spirv to be compatible across drivers
-	if (InternalState.IsAndroid())
+	// Applied to every mobile ES3.1 target so the same material produces the same shader everywhere
+	if (InternalState.IsMobileES31() || InternalState.IsAndroid())
 	{
 		const char* OptArgs[] = {
 			"--android-driver-patch",
 			// FORT-733360: Some Adreno drivers have bugs for interpolators, which are arrays,
 			// hence we need to get rid of them.
-			"--adv-interface-variable-scalar-replacement=skip-matrices"
+			"--adv-interface-variable-scalar-replacement=skip-matrices",
+			// Make sure all declared PS outputs are written, otherwise Adreno hangs the GPU on that shader
+			"--patch-missing-fragment-outputs"
 		};
 		if (!CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{

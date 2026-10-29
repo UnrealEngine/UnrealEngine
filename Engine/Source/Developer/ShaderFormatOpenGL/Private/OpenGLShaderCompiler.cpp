@@ -2856,6 +2856,17 @@ static bool CompileToGlslWithShaderConductor(
 		}
 	}
 
+	// Make sure all declared PS outputs are written, otherwise Adreno hangs the GPU on that shader
+	if (!bCompilationFailed && (Version == GLSL_ES3_1_ANDROID || Version == GLSL_150_ES3_1))
+	{
+		const char* OptArgs[] = {"--patch-missing-fragment-outputs"};
+		if (!CompilerContext.OptimizeSpirv(SpirvData, OptArgs, UE_ARRAY_COUNT(OptArgs)))
+		{
+			UE_LOGF(LogOpenGLShaderCompiler, Error, "Failed to patch missing fragment outputs");
+			return false;
+		}
+	}
+
 	if (!bCompilationFailed)
 	{
 		ReflectionData ReflectData;
