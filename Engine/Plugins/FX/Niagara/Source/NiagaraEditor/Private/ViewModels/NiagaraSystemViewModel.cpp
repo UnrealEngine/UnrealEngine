@@ -49,7 +49,6 @@
 #include "NiagaraNotificationWidgetProvider.h"
 #include "NiagaraOverviewNode.h"
 #include "NiagaraParameterDefinitionsSubscriber.h"
-#include "AssetOperations/NiagaraParameterReferenceUtilities.h"
 #include "NiagaraRecentAndFavoritesManager.h"
 #include "NiagaraScriptGraphViewModel.h"
 #include "NiagaraScriptRuntimeData.h"
@@ -71,7 +70,6 @@
 #include "ViewModels/NiagaraPlaceholderDataInterfaceManager.h"
 #include "ViewModels/NiagaraScratchPadUtilities.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
-#include "ViewModels/NiagaraScratchPadScriptViewModel.h"
 #include "ViewModels/NiagaraSystemEditorDocumentsViewModel.h"
 #include "ViewModels/NiagaraSystemGraphSelectionViewModel.h"
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
@@ -1740,50 +1738,104 @@ TArray<UNiagaraGraph*> FNiagaraSystemViewModel::GetSelectedGraphs()
 
 TArray<FNiagaraGraphParameterReference> FNiagaraSystemViewModel::GetGraphParameterReferences(const FNiagaraVariable& Parameter, ENiagaraGetGraphParameterReferencesMode Mode)
 {
-	if (Mode != ENiagaraGetGraphParameterReferencesMode::AllGraphs && Mode != ENiagaraGetGraphParameterReferencesMode::SelectedGraphs)
+	TArray<UNiagaraGraph*> Graphs;
+	if (Mode == ENiagaraGetGraphParameterReferencesMode::AllGraphs)
+	{
+		Graphs = GetAllGraphs();
+	}
+	else if (Mode == ENiagaraGetGraphParameterReferencesMode::SelectedGraphs)
+	{
+		Graphs = GetSelectedGraphs();
+	}
+	else
 	{
 		ensureMsgf(false, TEXT("Encountered unexpected ENiagaraGetGraphParameterReferencesMode value!"));
 		return {};
 	}
 
-	TArray<FNiagaraGraphParameterReference> References;
-	if (GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset)
+	TArray<FNiagaraGraphParameterReference> GraphParameterReferences;
+	for (const UNiagaraGraph* Graph : Graphs)
 	{
-		if (Mode == ENiagaraGetGraphParameterReferencesMode::AllGraphs)
+		TArray<UNiagaraNodeOutput*> OutputNodes;
+		Graph->GetNodesOfClass<UNiagaraNodeOutput>(OutputNodes);
+		for (UNiagaraNodeOutput* OutputNode : OutputNodes)
 		{
-			References = UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences(GetSystem(), Parameter);
-		}
-		else
-		{
-			const TArray<FGuid> EmitterHandleIds = GetSelectionViewModel()->GetSelectedEmitterHandleIds();
-			if (!EmitterHandleIds.IsEmpty())
+			UNiagaraNode* NodeToTraverse = OutputNode;
+			if (OutputNode->GetUsage() == ENiagaraScriptUsage::SystemSpawnScript || OutputNode->GetUsage() == ENiagaraScriptUsage::SystemUpdateScript)
 			{
-				FNiagaraScriptScope SelectedEmitters;
-				SelectedEmitters.SetIncludeSystemScripts(false);
-				SelectedEmitters.SetEmitterHandleIds(EmitterHandleIds);
-				References = UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences(GetSystem(), Parameter, SelectedEmitters);
+				// System histories must not traverse into emitter and particle scripts.
+				UEdGraphPin* InputPin = FNiagaraStackGraphUtilities::GetParameterMapInputPin(*NodeToTraverse);
+				while (NodeToTraverse != nullptr && InputPin != nullptr && InputPin->LinkedTo.Num() == 1 &&
+					(NodeToTraverse->IsA<UNiagaraNodeOutput>() || NodeToTraverse->IsA<UNiagaraNodeEmitter>()))
+				{
+					NodeToTraverse = Cast<UNiagaraNode>(InputPin->LinkedTo[0]->GetOwningNode());
+					InputPin = NodeToTraverse != nullptr ? FNiagaraStackGraphUtilities::GetParameterMapInputPin(*NodeToTraverse) : nullptr;
+				}
 			}
 
-			FNiagaraScriptScope SystemScripts;
-			SystemScripts.SetIncludeEmitterScripts(false);
-			References.Append(UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences(GetSystem(), Parameter, SystemScripts));
-		}
-	}
-	else
-	{
-		const FNiagaraEmitterHandle* Handle = GetEmitterHandleViewModels()[0]->GetEmitterHandle();
-		if (Handle->GetEmitterData() != nullptr)
-		{
-			References = UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences(Handle->GetInstance(), Parameter);
+			if (NodeToTraverse == nullptr)
+			{
+				continue;
+			}
+
+			FNiagaraParameterMapHistoryBuilder Builder;
+			FVersionedNiagaraEmitter GraphOwningEmitter = Graph->GetOwningEmitter();
+			FCompileConstantResolver ConstantResolver = GraphOwningEmitter.Emitter != nullptr
+				? FCompileConstantResolver(GraphOwningEmitter, OutputNode->GetUsage())
+				: FCompileConstantResolver();
+
+			Builder.SetIgnoreDisabled(true);
+			*Builder.ConstantResolver = ConstantResolver;
+			FName StageName;
+			ENiagaraScriptUsage StageUsage = OutputNode->GetUsage();
+			if (StageUsage == ENiagaraScriptUsage::ParticleSimulationStageScript && GraphOwningEmitter.Emitter)
+			{
+				UNiagaraSimulationStageBase* Stage = GraphOwningEmitter.GetEmitterData()->GetSimulationStageById(OutputNode->GetUsageId());
+				if (Stage)
+				{
+					StageName = Stage->GetStackContextReplacementName();
+				}
+			}
+
+			Builder.BeginUsage(StageUsage, StageName);
+			NodeToTraverse->BuildParameterMapHistory(Builder, true, false);
+			Builder.EndUsage();
+
+			if (Builder.Histories.Num() != 1)
+			{
+				UE_LOGF(LogNiagaraEditor, Warning, "Encountered more than one parameter map history when collecting graph parameter reference collections for system parameter panel view model!");
+			}
+
+			if (Builder.Histories.Num() == 0)
+			{
+				continue;
+			}
+
+			for (int32 VariableIndex = 0; VariableIndex < Builder.Histories[0].Variables.Num(); ++VariableIndex)
+			{
+				if (Parameter == Builder.Histories[0].Variables[VariableIndex])
+				{
+					for (const FNiagaraParameterMapHistory::FReadHistory& ReadHistory : Builder.Histories[0].PerVariableReadHistory[VariableIndex])
+					{
+						if (ReadHistory.ReadPin.Pin->GetOwningNode() != nullptr)
+						{
+							GraphParameterReferences.Add(FNiagaraGraphParameterReference(ReadHistory.ReadPin.Pin->PersistentGuid, ReadHistory.ReadPin.Pin->GetOwningNode()));
+						}
+					}
+
+					for (const FNiagaraParameterMapHistory::FModuleScopedPin& Write : Builder.Histories[0].PerVariableWriteHistory[VariableIndex])
+					{
+						if (Write.Pin->GetOwningNode() != nullptr)
+						{
+							GraphParameterReferences.Add(FNiagaraGraphParameterReference(Write.Pin->PersistentGuid, Write.Pin->GetOwningNode()));
+						}
+					}
+				}
+			}
 		}
 	}
 
-	if (TSharedPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModel = GetDocumentViewModel()->GetActiveDocumentScriptViewModel())
-	{
-		References.Append(UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences(ScriptViewModel->GetEditScript(), Parameter));
-	}
-
-	return References;
+	return GraphParameterReferences;
 }
 
 void FNiagaraSystemViewModel::GetSystemMessageStores(TArray<FNiagaraMessageSourceAndStore>& OutMessageStores)

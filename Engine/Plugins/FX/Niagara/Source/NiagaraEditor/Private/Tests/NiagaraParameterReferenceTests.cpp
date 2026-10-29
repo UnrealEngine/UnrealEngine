@@ -8,7 +8,6 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraph.h"
 #include "Engine/Texture.h"
-#include "IPythonScriptPlugin.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/ScopeExit.h"
 #include "NiagaraEditorTestUtilities.h"
@@ -22,7 +21,6 @@
 #include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraNodeParameterMapSet.h"
 #include "NiagaraParameterPanelTypes.h"
-#include "AssetOperations/NiagaraParameterReferenceUtilities.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
@@ -47,6 +45,18 @@
 
 namespace NiagaraParameterReferenceTests
 {
+	TSharedRef<FNiagaraSystemViewModel> CreateModel(UNiagaraSystem& System)
+	{
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		Options.MessageLogGuid = FGuid::NewGuid();
+		TSharedRef<FNiagaraSystemViewModel> Model = MakeShared<FNiagaraSystemViewModel>();
+		Model->Initialize(System, Options);
+		return Model;
+	}
+
 	bool RecordExpectedReadReferences(FAutomationTestBase& Test, UEdGraphPin& Read, TArray<FNiagaraGraphParameterReference>& OutReferences)
 	{
 		UNiagaraNodeParameterMapGet* GetNode = Cast<UNiagaraNodeParameterMapGet>(Read.GetOwningNode());
@@ -130,9 +140,9 @@ namespace NiagaraParameterReferenceTests
 	};
 }
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraNativeParameterReferencesTest, "System.Plugins.Niagara.Editor.ParameterReferences.NativeQueries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraViewModelParameterReferencesTest, "System.Plugins.Niagara.Editor.ParameterReferences.ViewModelQueries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-void FNiagaraNativeParameterReferencesTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutCommands) const
+void FNiagaraViewModelParameterReferencesTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutCommands) const
 {
 	for (const TCHAR* Namespace : { TEXT("User"), TEXT("Emitter"), TEXT("System"), TEXT("Particles") })
 	{
@@ -141,35 +151,40 @@ void FNiagaraNativeParameterReferencesTest::GetTests(TArray<FString>& OutNames, 
 	}
 }
 
-bool FNiagaraNativeParameterReferencesTest::RunTest(const FString& Parameters)
+bool FNiagaraViewModelParameterReferencesTest::RunTest(const FString& Parameters)
 {
 	using namespace NiagaraParameterReferenceTests;
-	using UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences;
 	const FNiagaraVariable Parameter(FNiagaraTypeDefinition::GetFloatDef(), FName(*(Parameters + TEXT(".ReferenceSource"))));
-	FFixture Fixture;
-	if (!Fixture.Initialize(*this, Parameter))
+	const FNiagaraVariable WriteParameter(Parameter.GetType(), FName("Particles.ReferenceResult"));
+	TStrongObjectPtr<UNiagaraEmitter> Emitter(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+	TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Emitter.Get()));
+	UNiagaraGraph* Graph = CastChecked<UNiagaraScriptSource>(System->GetEmitterHandle(0).GetEmitterData()->GraphSource)->NodeGraph;
+	UNiagaraNodeAssignment* Assignment = nullptr;
+	UEdGraphPin* ReadPin = AddLinkedRead(*this, *Graph, ENiagaraScriptUsage::ParticleUpdateScript, WriteParameter, Parameter, Assignment);
+	if (!TestNotNull(TEXT("Native authoring creates a linked read"), ReadPin))
 	{
 		return false;
 	}
 
-	const FVersionedNiagaraEmitter Emitter(Fixture.Emitter.Get(), Fixture.Emitter->GetExposedVersion().VersionGuid);
-	const TArray<FNiagaraGraphParameterReference> Reads = GetGraphParameterReferences(Emitter, Parameter);
-	const FNiagaraGraphParameterReference ExpectedRead(Fixture.ReadPin->PersistentGuid, Fixture.ReadPin->GetOwningNode());
+	TSharedRef<FNiagaraSystemViewModel> Model = CreateModel(*System);
+	ON_SCOPE_EXIT
+	{
+		System->KillAllActiveCompilations();
+		Model->Cleanup();
+	};
+
+	const TArray<FNiagaraGraphParameterReference> Reads = Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::AllGraphs);
+	const FNiagaraGraphParameterReference ExpectedRead(ReadPin->PersistentGuid, ReadPin->GetOwningNode());
 	TestTrue(TEXT("Query returns the authored read pin and node"), Reads.Contains(ExpectedRead));
-	const TArray<FNiagaraGraphParameterReference> Writes = GetGraphParameterReferences(Emitter, Fixture.WriteParameter);
+	const TArray<FNiagaraGraphParameterReference> Writes = Model->GetGraphParameterReferences(WriteParameter, ENiagaraGetGraphParameterReferencesMode::AllGraphs);
 	TestTrue(TEXT("Query returns assignment write references"), Writes.ContainsByPredicate([](const FNiagaraGraphParameterReference& Reference)
 	{
 		return Reference.Key.IsValid() && Cast<UNiagaraNodeParameterMapSet>(Reference.Value.Get()) != nullptr;
 	}));
-	TestTrue(TEXT("A different type with the same name does not match"), GetGraphParameterReferences(Emitter, FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), Parameter.GetName())).IsEmpty());
-	TestTrue(TEXT("A different name does not match"), GetGraphParameterReferences(Emitter, FNiagaraVariable(Parameter.GetType(), FName("User.Unreferenced"))).IsEmpty());
-	TStrongObjectPtr<UNiagaraEmitter> UnrelatedEmitter(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
-	TestTrue(TEXT("References in another emitter are not discovered"), GetGraphParameterReferences(FVersionedNiagaraEmitter(UnrelatedEmitter.Get(), UnrelatedEmitter->GetExposedVersion().VersionGuid), Parameter).IsEmpty());
-	const FVersionedNiagaraScript Script(Emitter.GetEmitterData()->UpdateScriptProps.Script);
-	TestTrue(TEXT("Script asset query returns the authored read"), GetGraphParameterReferences(Script, Parameter).Contains(ExpectedRead));
-
-	FNiagaraStackGraphUtilities::SetModuleIsEnabled(*Fixture.Assignment, false);
-	TestTrue(TEXT("Disabled assignment inputs are excluded"), GetGraphParameterReferences(Emitter, Parameter).IsEmpty());
+	TestTrue(TEXT("A different type with the same name does not match"), Model->GetGraphParameterReferences(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), Parameter.GetName()), ENiagaraGetGraphParameterReferencesMode::AllGraphs).IsEmpty());
+	TestTrue(TEXT("A different name does not match"), Model->GetGraphParameterReferences(FNiagaraVariable(Parameter.GetType(), FName("User.Unreferenced")), ENiagaraGetGraphParameterReferencesMode::AllGraphs).IsEmpty());
+	FNiagaraStackGraphUtilities::SetModuleIsEnabled(*Assignment, false);
+	TestTrue(TEXT("Disabled assignment inputs are excluded"), Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::AllGraphs).IsEmpty());
 	return !HasAnyErrors();
 }
 
@@ -282,7 +297,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraSystemParameterReferenceScopeTest, "Sys
 bool FNiagaraSystemParameterReferenceScopeTest::RunTest(const FString& Parameters)
 {
 	using namespace NiagaraParameterReferenceTests;
-	using UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences;
 	const FNiagaraVariable Parameter(FNiagaraTypeDefinition::GetFloatDef(), FName("User.ReferenceSource"));
 	FFixture Fixture;
 	if (!Fixture.Initialize(*this, Parameter))
@@ -291,72 +305,64 @@ bool FNiagaraSystemParameterReferenceScopeTest::RunTest(const FString& Parameter
 	}
 
 	TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Fixture.Emitter.Get()));
+	FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Fixture.Emitter, Fixture.Emitter->GetExposedVersion().VersionGuid);
+	FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Fixture.Emitter, Fixture.Emitter->GetExposedVersion().VersionGuid);
+	FNiagaraEmitterHandle& LightweightHandle = System->GetEmitterHandle(2);
+	UNiagaraGraph* SidecarGraph = CastChecked<UNiagaraScriptSource>(LightweightHandle.GetEmitterData()->GraphSource)->NodeGraph;
+	LightweightHandle.SetStatelessEmitter(NewObject<UNiagaraStatelessEmitter>(System.Get()));
+	LightweightHandle.SetEmitterMode(*System, ENiagaraEmitterMode::Stateless);
+	UNiagaraScriptSource* Source = CastChecked<UNiagaraScriptSource>(System->GetSystemSpawnScript()->GetLatestSource());
+	UNiagaraNodeAssignment* SystemAssignment = nullptr;
+	UEdGraphPin* SystemRead = AddLinkedRead(*this, *Source->NodeGraph, ENiagaraScriptUsage::SystemSpawnScript, FNiagaraVariable(Parameter.GetType(), FName("System.ReferenceResult")), Parameter, SystemAssignment);
+	if (!TestNotNull(TEXT("System has a connected reference"), SystemRead))
+	{
+		return false;
+	}
+
+	TArray<FNiagaraGraphParameterReference> SystemReferences;
+	if (!RecordExpectedReadReferences(*this, *SystemRead, SystemReferences))
+	{
+		return false;
+	}
+
+	TSharedRef<FNiagaraSystemViewModel> Model = CreateModel(*System);
 	ON_SCOPE_EXIT
 	{
 		System->KillAllActiveCompilations();
+		Model->Cleanup();
 	};
-	const FGuid FirstId = System->GetEmitterHandle(0).GetId();
-	const FGuid SecondId = FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Fixture.Emitter, Fixture.Emitter->GetExposedVersion().VersionGuid);
-	FNiagaraScriptScope EmitterScope;
-	EmitterScope.SetIncludeSystemScripts(false);
-	EmitterScope.SetEmitterHandleIds(TArray<FGuid>{ FirstId });
-	const TArray<FNiagaraGraphParameterReference> First = GetGraphParameterReferences(*System, Parameter, EmitterScope);
-	EmitterScope.SetEmitterHandleIds(TArray<FGuid>{ SecondId });
-	const TArray<FNiagaraGraphParameterReference> Second = GetGraphParameterReferences(*System, Parameter, EmitterScope);
-	if (!TestFalse(TEXT("First emitter has references"), First.IsEmpty()) || !TestFalse(TEXT("Second emitter has references"), Second.IsEmpty()))
+
+	Model->GetSelectionViewModel()->UpdateSelectedEntries({}, {}, true);
+	TestEqual(TEXT("Empty emitter selection retains only system references"), Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::SelectedGraphs), SystemReferences);
+	Model->GetSelectionViewModel()->UpdateSelectedEntries({ Model->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel()->GetRootEntry() }, {}, true);
+	TArray<FNiagaraGraphParameterReference> First = Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::SelectedGraphs);
+	Model->GetSelectionViewModel()->UpdateSelectedEntries({ Model->GetEmitterHandleViewModels()[1]->GetEmitterStackViewModel()->GetRootEntry() }, {}, true);
+	TArray<FNiagaraGraphParameterReference> Second = Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::SelectedGraphs);
+	First.RemoveAll([&SystemReferences](const FNiagaraGraphParameterReference& Reference)
 	{
-		return false;
+		return SystemReferences.Contains(Reference);
+	});
+	Second.RemoveAll([&SystemReferences](const FNiagaraGraphParameterReference& Reference)
+	{
+		return SystemReferences.Contains(Reference);
+	});
+	TestFalse(TEXT("First selected emitter contributes references"), First.IsEmpty());
+	TestFalse(TEXT("Second selected emitter contributes references"), Second.IsEmpty());
+	for (const FNiagaraGraphParameterReference& Reference : First)
+	{
+		TestFalse(TEXT("Selected emitters have distinct references"), Second.Contains(Reference));
 	}
 
-	TestNotEqual(TEXT("Emitter references have distinct owners"), First[0].Value.Get(), Second[0].Value.Get());
-	TArray<FNiagaraGraphParameterReference> Expected = First;
-	Expected.Append(Second);
-	EmitterScope.SetEmitterHandleIds(TArray<FGuid>{ SecondId, FirstId, SecondId });
-	TestEqual(TEXT("GUID order and duplicates do not change asset traversal order"), GetGraphParameterReferences(*System, Parameter, EmitterScope), Expected);
-	EmitterScope.SetEmitterHandleIds({});
-	TestEqual(TEXT("Empty GUID filter includes all emitters"), GetGraphParameterReferences(*System, Parameter, EmitterScope), Expected);
-	TestEqual(TEXT("Default scope includes all emitter references"), GetGraphParameterReferences(*System, Parameter), Expected);
-	EmitterScope.SetEmitterHandleIds(TArray<FGuid>{ FGuid::NewGuid() });
-	TestTrue(TEXT("Unknown GUIDs do not select another emitter"), GetGraphParameterReferences(*System, Parameter, EmitterScope).IsEmpty());
-	FNiagaraScriptScope SystemScope;
-	SystemScope.SetIncludeEmitterScripts(false);
-	TestTrue(TEXT("System-only scope does not traverse into emitters"), GetGraphParameterReferences(*System, Parameter, SystemScope).IsEmpty());
-
-	UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(System->GetSystemSpawnScript()->GetLatestSource());
-	if (!TestNotNull(TEXT("System has a script source"), Source))
-	{
-		return false;
-	}
-
-	UNiagaraNodeAssignment* SystemAssignment = nullptr;
-	UEdGraphPin* SystemReadPin = AddLinkedRead(*this, *Source->NodeGraph, ENiagaraScriptUsage::SystemSpawnScript, FNiagaraVariable(Parameter.GetType(), FName("System.ReferenceResult")), Parameter, SystemAssignment);
-	if (!TestNotNull(TEXT("System has a connected reference"), SystemReadPin))
-	{
-		return false;
-	}
-
-	const TArray<FNiagaraGraphParameterReference> SystemOnly = GetGraphParameterReferences(*System, Parameter, SystemScope);
-	TestTrue(TEXT("System-only scope finds the system read"), SystemOnly.Contains(FNiagaraGraphParameterReference(SystemReadPin->PersistentGuid, SystemReadPin->GetOwningNode())));
-	Expected = SystemOnly;
+	TArray<FNiagaraGraphParameterReference> Expected = SystemReferences;
 	Expected.Append(First);
-	FNiagaraScriptScope SelectedScope;
-	SelectedScope.SetEmitterHandleIds(TArray<FGuid>{ FirstId });
-	TestEqual(TEXT("System references precede selected emitter references"), GetGraphParameterReferences(*System, Parameter, SelectedScope), Expected);
 	Expected.Append(Second);
-	TestEqual(TEXT("Default scope includes system scripts and all emitters"), GetGraphParameterReferences(*System, Parameter), Expected);
-	SelectedScope.SetIncludeSystemScripts(false);
-	TestEqual(TEXT("Emitter-only scope excludes system references"), GetGraphParameterReferences(*System, Parameter, SelectedScope), First);
-	SelectedScope.SetIncludeEmitterScripts(false);
-	TestTrue(TEXT("Disabling both categories excludes all references"), GetGraphParameterReferences(*System, Parameter, SelectedScope).IsEmpty());
-	SystemScope.SetEmitterHandleIds(TArray<FGuid>{ FirstId });
-	TestEqual(TEXT("Emitter GUIDs do not override disabled emitter scripts"), GetGraphParameterReferences(*System, Parameter, SystemScope), SystemOnly);
-	const FGuid LightweightId = FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Fixture.Emitter, Fixture.Emitter->GetExposedVersion().VersionGuid);
-	FNiagaraEmitterHandle& LightweightHandle = System->GetEmitterHandle(System->GetNumEmitters() - 1);
-	TestFalse(TEXT("Lightweight fixture starts with sidecar graph references"), GetGraphParameterReferences(LightweightHandle.GetInstance(), Parameter).IsEmpty());
-	LightweightHandle.SetStatelessEmitter(NewObject<UNiagaraStatelessEmitter>(System.Get()));
-	LightweightHandle.SetEmitterMode(*System, ENiagaraEmitterMode::Stateless);
-	EmitterScope.SetEmitterHandleIds(TArray<FGuid>{ LightweightId });
-	TestTrue(TEXT("Lightweight handles do not expose standard sidecar graphs"), GetGraphParameterReferences(*System, Parameter, EmitterScope).IsEmpty());
+	const TArray<FNiagaraGraphParameterReference> All = Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::AllGraphs);
+	TestEqual(TEXT("All scope includes system references followed by each standard emitter"), All, Expected);
+	TestFalse(TEXT("Lightweight handles do not expose standard sidecar graph references"), All.ContainsByPredicate([SidecarGraph](const FNiagaraGraphParameterReference& Reference)
+	{
+		const UNiagaraNode* Node = Cast<UNiagaraNode>(Reference.Value.Get());
+		return Node && Node->GetNiagaraGraph() == SidecarGraph;
+	}));
 	return !HasAnyErrors();
 }
 
@@ -374,7 +380,6 @@ void FNiagaraMixedParameterBindingsTest::GetTests(TArray<FString>& OutNames, TAr
 bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 {
 	using namespace NiagaraParameterReferenceTests;
-	using UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences;
 	const FNiagaraVariable Scalar(FNiagaraTypeDefinition::GetFloatDef(), FName("User.MixedScalar"));
 	const FNiagaraVariable Texture(FNiagaraTypeDefinition(UTexture::StaticClass()), FName("User.MixedTexture"));
 	const FNiagaraVariable Material(FNiagaraTypeDefinition(UMaterialInterface::StaticClass()), FName("User.MixedMaterial"));
@@ -398,7 +403,6 @@ bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 		}
 	};
 	FNiagaraEditorUtilities::AddEmitterToSystem(*System, *SourceEmitter, SourceEmitter->GetExposedVersion().VersionGuid);
-	TestTrue(TEXT("The initial system has no scalar graph references"), GetGraphParameterReferences(*System, Scalar).IsEmpty());
 	for (const FNiagaraVariable& Parameter : { Scalar, Texture, Material, MaterialAttribute, UnrelatedTexture, UnrelatedMaterial })
 	{
 		System->GetExposedParameters().AddParameter(Parameter);
@@ -431,7 +435,6 @@ bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 			return false;
 		}
 	}
-	TestEqual(TEXT("Adding system stages exposes their read and default-value pins"), GetGraphParameterReferences(*System, Scalar).Num(), SystemReads.Num());
 
 	TArray<UNiagaraSpriteRendererProperties*> Sprites;
 	TArray<UNiagaraMeshRendererProperties*> Meshes;
@@ -465,7 +468,6 @@ bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 				return false;
 			}
 		}
-		TestEqual(TEXT("Each emitter adds its stage read and default-value references"), GetGraphParameterReferences(*System, Scalar).Num(), SystemReads.Num() + EmitterReads.Num() * Reads.Num());
 		UNiagaraSpriteRendererProperties* Sprite = NewObject<UNiagaraSpriteRendererProperties>(Emitter.Emitter, NAME_None, RF_Transactional);
 		Sprite->NormalizedAgeBinding.SetValue(Scalar.GetName(), Emitter.ToBase(), Sprite->GetCurrentSourceMode());
 		Sprite->MaterialUserParamBinding.Parameter = Material;
@@ -496,14 +498,14 @@ bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 
 	if (Parameters == TEXT("Lookup"))
 	{
-		const TArray<FNiagaraGraphParameterReference> All = GetGraphParameterReferences(*System, Scalar);
+		const TArray<FNiagaraGraphParameterReference> All = Model->GetGraphParameterReferences(Scalar, ENiagaraGetGraphParameterReferencesMode::AllGraphs);
 		TArray<FNiagaraGraphParameterReference> Expected = SystemReads;
 		Expected.Append(EmitterReads[0]);
 		Expected.Append(EmitterReads[1]);
 		TestEqual(TEXT("All authored stage read and default-value pins are found exactly once"), All.Num(), Expected.Num());
 		for (const FNiagaraGraphParameterReference& Read : Expected)
 		{
-			TestTrue(TEXT("Native discovery finds each authored stage read"), All.Contains(Read));
+			TestTrue(TEXT("Discovery finds each authored stage read"), All.Contains(Read));
 		}
 		const TArray<FNiagaraGraphParameterReference> Selected = Model->GetGraphParameterReferences(Scalar, ENiagaraGetGraphParameterReferencesMode::SelectedGraphs);
 		TestEqual(TEXT("Selected scope contains one emitter plus both system stages"), Selected.Num(), SystemReads.Num() + EmitterReads[0].Num());
@@ -573,7 +575,7 @@ bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Reference discovery finds every current data interface binding"), FNiagaraEditorUtilities::UserParameters::GetUserParameterBindingsForUserParameter(Model.ToSharedRef(), ExpectedTexture, Scope).Num(), TextureInterfaces.Num());
 		TestEqual(TEXT("Reference discovery finds every current material user binding"), FNiagaraEditorUtilities::UserParameters::GetUserParameterBindingsForUserParameter(Model.ToSharedRef(), ExpectedMaterial, Scope).Num(), Sprites.Num() + Meshes.Num());
 		TestEqual(TEXT("Reference discovery finds every current renderer attribute binding"), FNiagaraEditorUtilities::GetVariableAttributeBindingsForParameter(Model.ToSharedRef(), ExpectedScalar, Scope).Num(), Sprites.Num());
-		const TArray<FNiagaraGraphParameterReference> GraphReferences = UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences(*System, ExpectedScalar);
+		const TArray<FNiagaraGraphParameterReference> GraphReferences = Model->GetGraphParameterReferences(ExpectedScalar, ENiagaraGetGraphParameterReferencesMode::AllGraphs);
 		TestEqual(TEXT("Native graph discovery preserves every stage read and default-value pin"), GraphReferences.Num(), 20);
 		for (const FNiagaraGraphParameterReference& Reference : SystemReads)
 		{
@@ -586,7 +588,7 @@ bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("Discovery preserves each emitter pin identity"), GraphReferences.Contains(Reference));
 			}
 		}
-		TestTrue(TEXT("Graph discovery has no stale references to the absent name"), UE::Niagara::AssetOperations::Parameters::GetGraphParameterReferences(*System, Absent).IsEmpty());
+		TestTrue(TEXT("Graph discovery has no stale references to the absent name"), Model->GetGraphParameterReferences(Absent, ENiagaraGetGraphParameterReferencesMode::AllGraphs).IsEmpty());
 		TestTrue(TEXT("User binding discovery has no stale references to the absent name"), FNiagaraEditorUtilities::UserParameters::GetUserParameterBindingsForUserParameter(Model.ToSharedRef(), Absent, Scope).IsEmpty());
 		TestTrue(TEXT("Attribute binding discovery has no stale references to the absent name"), FNiagaraEditorUtilities::GetVariableAttributeBindingsForParameter(Model.ToSharedRef(), Absent, Scope).IsEmpty());
 		for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterModel : Model->GetEmitterHandleViewModels())
@@ -677,46 +679,6 @@ bool FNiagaraLightweightParameterBindingsTest::RunTest(const FString& Parameters
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraScriptScopePythonTest, "System.Plugins.Niagara.Editor.ParameterReferences.PythonScope", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FNiagaraScriptScopePythonTest::RunTest(const FString& Parameters)
-{
-	IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
-	if (Python == nullptr || !Python->IsPythonAvailable())
-	{
-		AddWarning(TEXT("Python is unavailable; the script scope binding test was skipped."));
-		return true;
-	}
-
-	FPythonCommandEx Command;
-	Command.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
-	Command.FileExecutionScope = EPythonFileExecutionScope::Private;
-	Command.Flags = EPythonCommandFlags::Unattended;
-	Command.Command = TEXT(
-		"import unreal\n"
-		"scope = unreal.NiagaraScriptScope()\n"
-		"assert scope.include_system_scripts and scope.include_emitter_scripts\n"
-		"assert len(scope.emitter_handle_ids) == 0\n"
-		"emitter_id = unreal.GuidLibrary.new_guid()\n"
-		"scope.include_system_scripts = False\n"
-		"scope.emitter_handle_ids = [emitter_id]\n"
-		"assert not scope.include_system_scripts and scope.include_emitter_scripts\n"
-		"assert [value.to_string() for value in scope.emitter_handle_ids] == [emitter_id.to_string()]\n"
-		"scope.emitter_handle_ids = []\n"
-		"scope.include_emitter_scripts = False\n"
-		"assert len(scope.emitter_handle_ids) == 0 and not scope.include_emitter_scripts\n"
-		"configured = unreal.NiagaraScriptScope(include_system_scripts=False, emitter_handle_ids=[emitter_id])\n"
-		"assert not configured.include_system_scripts and configured.include_emitter_scripts\n"
-		"assert [value.to_string() for value in configured.emitter_handle_ids] == [emitter_id.to_string()]\n"
-		"assert unreal.NiagaraScriptScope().include_system_scripts\n");
-	if (!Python->ExecPythonCommandEx(Command))
-	{
-		AddError(FString::Printf(TEXT("Script scope Python binding failed: %s"), *Command.CommandResult));
-		return false;
-	}
-
-	return !HasAnyErrors();
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraActiveScriptParameterReferencesTest, "System.Plugins.Niagara.Editor.ParameterReferences.ActiveScratchpad", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
