@@ -167,9 +167,9 @@ FVertexFactoryInput LoadVertexFactoryInputForDynamicUpdate(uint TriangleIndex, i
 		// For the compute shader case we store the PositionBuffer SRV in the loose uniform buffer.
 		Input.VertexId = TriangleIndex * 3 + VertexIndex;
 		uint VertexOffset = LocalVF.VertexFetch_Parameters[VF_VertexOffset] + Input.VertexId;
-		Input.Position.x = GPUSkinPassThroughVFLooseParameters.PositionBuffer[VertexOffset * 3 + 0];
-		Input.Position.y = GPUSkinPassThroughVFLooseParameters.PositionBuffer[VertexOffset * 3 + 1];
-		Input.Position.z = GPUSkinPassThroughVFLooseParameters.PositionBuffer[VertexOffset * 3 + 2];
+		Input.Position.x = SkinnedGeometryVFLooseParameters.PositionBuffer[VertexOffset * 3 + 0];
+		Input.Position.y = SkinnedGeometryVFLooseParameters.PositionBuffer[VertexOffset * 3 + 1];
+		Input.Position.z = SkinnedGeometryVFLooseParameters.PositionBuffer[VertexOffset * 3 + 2];
 	}
 	else
 	{
@@ -541,7 +541,7 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 #if SUPPORT_GPUSKIN_PASSTHROUGH
 	if (IsGPUSkinPassThrough())
 	{
-		Result.PreSkinnedNormal = GPUSkinPassThroughVFLooseParameters.PreSkinnedTangentBuffer[Input.VertexId * 2 + 1].xyz;
+		Result.PreSkinnedNormal = SkinnedGeometryVFLooseParameters.PreSkinnedTangentBuffer[Input.VertexId * 2 + 1].xyz;
 	}
 	else
 #endif
@@ -1086,13 +1086,13 @@ float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, 
 			}
 			else
 #endif
-			if (ResolvedView.FrameCounter == GPUSkinPassThroughVFLooseParameters.FrameNumber)
+			if (ResolvedView.FrameCounter == SkinnedGeometryVFLooseParameters.FrameNumber)
 			{
 				uint Offset = Input.VertexId * 3;
 				float3 PreviousPos;
-				PreviousPos.x = GPUSkinPassThroughVFLooseParameters.PreviousPositionBuffer[Offset + 0];
-				PreviousPos.y = GPUSkinPassThroughVFLooseParameters.PreviousPositionBuffer[Offset + 1];
-				PreviousPos.z = GPUSkinPassThroughVFLooseParameters.PreviousPositionBuffer[Offset + 2];
+				PreviousPos.x = SkinnedGeometryVFLooseParameters.PreviousPositionBuffer[Offset + 0];
+				PreviousPos.y = SkinnedGeometryVFLooseParameters.PreviousPositionBuffer[Offset + 1];
+				PreviousPos.z = SkinnedGeometryVFLooseParameters.PreviousPositionBuffer[Offset + 2];
 				PrevLocalPosition = float4(PreviousPos, 1);
 			}
 		}

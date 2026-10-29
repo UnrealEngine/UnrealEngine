@@ -9,7 +9,7 @@
 #include "RenderUtils.h"
 #include "PSOPrecache.h"
 
-IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinPassThroughFactoryLooseParameters, "GPUSkinPassThroughVFLooseParameters");
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSkinnedGeometryVertexFactoryLooseParameters, "SkinnedGeometryVFLooseParameters");
 
 FSkinnedGeometryVertexFactory::FSkinnedGeometryVertexFactory(
 	ERHIFeatureLevel::Type InFeatureLevel,
@@ -205,12 +205,12 @@ void FSkinnedGeometryVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 		{
 			VertexAttributesToBind = EVertexAttributeFlags::Position | EVertexAttributeFlags::Tangent | EVertexAttributeFlags::PreviousPosition;
 
-			FGPUSkinPassThroughFactoryLooseParameters LooseParameters;
+			FSkinnedGeometryVertexFactoryLooseParameters LooseParameters;
 			LooseParameters.FrameNumber = -1;
 			LooseParameters.PositionBuffer = GNullVertexBuffer.VertexBufferSRV;
 			LooseParameters.PreviousPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
 			LooseParameters.PreSkinnedTangentBuffer = StreamsPreSkinnedTangentSRV ? StreamsPreSkinnedTangentSRV.GetReference() : GNullVertexBuffer.VertexBufferSRV.GetReference();
-			LooseParametersUniformBuffer = TUniformBufferRef<FGPUSkinPassThroughFactoryLooseParameters>::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
+			LooseParametersUniformBuffer = TUniformBufferRef<FSkinnedGeometryVertexFactoryLooseParameters>::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
 		}
 
 		FLocalVertexFactory::InitRHI(RHICmdList);
@@ -306,12 +306,12 @@ void FSkinnedGeometryVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 		VertexAttributesToBind |= EVertexAttributeFlags::Tangent;
 	}
 
-	FGPUSkinPassThroughFactoryLooseParameters LooseParameters;
+	FSkinnedGeometryVertexFactoryLooseParameters LooseParameters;
 	LooseParameters.FrameNumber = -1;
 	LooseParameters.PositionBuffer = GNullVertexBuffer.VertexBufferSRV;
 	LooseParameters.PreviousPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
 	LooseParameters.PreSkinnedTangentBuffer = GNullVertexBuffer.VertexBufferSRV;
-	LooseParametersUniformBuffer = TUniformBufferRef<FGPUSkinPassThroughFactoryLooseParameters>::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
+	LooseParametersUniformBuffer = TUniformBufferRef<FSkinnedGeometryVertexFactoryLooseParameters>::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
 
 	FLocalVertexFactory::InitRHI(RHICmdList);
 }
@@ -355,7 +355,7 @@ void FSkinnedGeometryVertexFactory::UpdateLooseUniformBuffer(FRHICommandListBase
 	FRHIShaderResourceView* PositionSRV = SRVs[EShaderResource::Position] != nullptr ? SRVs[EShaderResource::Position] : (FRHIShaderResourceView*)InSourceVertexFactory->GetPositionsSRV();
 	FRHIShaderResourceView* PrevPositionSRV = SRVs[EShaderResource::PreviousPosition] != nullptr ? SRVs[EShaderResource::PreviousPosition] : PositionSRV;
 
-	FGPUSkinPassThroughFactoryLooseParameters Parameters;
+	FSkinnedGeometryVertexFactoryLooseParameters Parameters;
 	Parameters.FrameNumber = InFrameNumber;
 	Parameters.PositionBuffer = PositionSRV;
 	Parameters.PreviousPositionBuffer = PrevPositionSRV;

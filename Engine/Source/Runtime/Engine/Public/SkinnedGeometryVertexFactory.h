@@ -10,7 +10,7 @@ class FColorVertexBuffer;
 class FGPUBaseSkinVertexFactory;
 struct FStaticMeshVertexBuffers;
 
-BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSkinPassThroughFactoryLooseParameters, ENGINE_API)
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSkinnedGeometryVertexFactoryLooseParameters, ENGINE_API)
 	SHADER_PARAMETER(uint32, FrameNumber)
 	SHADER_PARAMETER_SRV(Buffer<float>, PositionBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float>, PreviousPositionBuffer)
@@ -140,7 +140,7 @@ public:
 	virtual bool SupportsPositionOnlyStream() const override;
 	virtual bool SupportsPositionAndNormalOnlyStream() const override;
 
-	TUniformBufferRef<FGPUSkinPassThroughFactoryLooseParameters> LooseParametersUniformBuffer;
+	TUniformBufferRef<FSkinnedGeometryVertexFactoryLooseParameters> LooseParametersUniformBuffer;
 
 protected:
 	ENGINE_API FSkinnedGeometryVertexFactory(

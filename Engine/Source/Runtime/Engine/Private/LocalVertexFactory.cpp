@@ -44,13 +44,13 @@ void FSpeedTreeWindNullUniformBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 
 static TGlobalResource< FSpeedTreeWindNullUniformBuffer > GSpeedTreeWindNullUniformBuffer;
 
-class FGPUSkinPassThroughFactoryNullUniformBuffer : public TUniformBuffer<FGPUSkinPassThroughFactoryLooseParameters>
+class FSkinnedGeometryVertexFactoryNullUniformBuffer : public TUniformBuffer<FSkinnedGeometryVertexFactoryLooseParameters>
 {
-	typedef TUniformBuffer<FGPUSkinPassThroughFactoryLooseParameters> Super;
+	typedef TUniformBuffer<FSkinnedGeometryVertexFactoryLooseParameters> Super;
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		FGPUSkinPassThroughFactoryLooseParameters Parameters;
+		FSkinnedGeometryVertexFactoryLooseParameters Parameters;
 		Parameters.FrameNumber = -1;
 		Parameters.PositionBuffer = GNullVertexBuffer.VertexBufferSRV;
 		Parameters.PreviousPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
@@ -60,7 +60,7 @@ public:
 	}
 };
 
-static TGlobalResource<FGPUSkinPassThroughFactoryNullUniformBuffer> GGPUSkinPassThroughFactoryNullUniformBuffer;
+static TGlobalResource<FSkinnedGeometryVertexFactoryNullUniformBuffer> GSkinnedGeometryVertexFactoryNullUniformBuffer;
 
 void FLocalVertexFactoryShaderParametersBase::Bind(const FShaderParameterMap& ParameterMap)
 {
@@ -235,7 +235,7 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 
 		// Bind the vertex factory uniform buffer.
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), LocalVertexFactory->GetUniformBuffer());
-		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGPUSkinPassThroughFactoryLooseParameters>(), SkinnedGeometryVF->LooseParametersUniformBuffer);
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FSkinnedGeometryVertexFactoryLooseParameters>(), SkinnedGeometryVF->LooseParametersUniformBuffer);
 	}
 	else
 	{
@@ -254,7 +254,7 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 			ShaderBindings,
 			VertexStreams);
 
-		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGPUSkinPassThroughFactoryLooseParameters>(), GGPUSkinPassThroughFactoryNullUniformBuffer);
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FSkinnedGeometryVertexFactoryLooseParameters>(), GSkinnedGeometryVertexFactoryNullUniformBuffer);
 	}
 }
 
