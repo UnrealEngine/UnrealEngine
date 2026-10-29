@@ -10,6 +10,7 @@
 #include "UObject/ObjectKey.h" // For FObjectKey
 #include "UObject/Script.h" // For CodeSkipSizeType
 #include "UObject/WeakObjectPtr.h" // For FWeakObjectPtr
+#include "Templates/Function.h" // For TFunctionRef
 #include "VerseInteropTypes.h"
 #include "ISolarisModule.h"
 
@@ -94,7 +95,8 @@ public:
 
 	// Same result as `SerializeFromPackageDebugDataArchive`, for when the package debug data is already in memory
 	// (i.e. when writing the compact payload at cook time) rather than being streamed in from an archive.
-	void SerializeFromPackageDebugData(const FSolarisPackageDebugData& PackageDebugData, const TCHAR* OwnerPath);
+	// Functions rejected by ShouldKeepFunction are left out, with the snippet paths only they use.
+	void SerializeFromPackageDebugData(const FSolarisPackageDebugData& PackageDebugData, const TCHAR* OwnerPath, TFunctionRef<bool(const FString& FunctionPathName)> ShouldKeepFunction);
 
 	friend FArchive& operator<<(FArchive& Ar, FSolarisClientDebugData& DebugData);
 

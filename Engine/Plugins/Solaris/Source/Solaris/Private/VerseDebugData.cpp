@@ -10,9 +10,12 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseFunction.h"
 
 #if WITH_EDITOR
+#include "Containers/Set.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "UObject/UObjectHash.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerseDebugData)
@@ -111,9 +114,26 @@ void UVerseDebugData::Serialize(FArchive& Ar)
 	}
 	else if (Payload == EVerseDebugDataPayload::Compact)
 	{
+#if WITH_EDITOR
+		// Matched by path: a payload loaded from disk has no resolved functions, and FindObject is illegal while saving.
+		TSet<FString> FunctionsWithoutScript;
+		ForEachObjectWithPackage(GetPackage(), [CookTarget, &FunctionsWithoutScript](UObject* Object)
+		{
+			const UVerseFunction* VerseFunction = Cast<UVerseFunction>(Object);
+			if (VerseFunction && !VerseFunction->HasScriptInCook(CookTarget))
+			{
+				FunctionsWithoutScript.Add(VerseFunction->GetPathName());
+			}
+			return true;
+		});
+
 		FSolarisClientDebugData ClientDebugDataToWrite;
-		ClientDebugDataToWrite.SerializeFromPackageDebugData(*DebugData, *GetPathName());
+		ClientDebugDataToWrite.SerializeFromPackageDebugData(*DebugData, *GetPathName(), [&FunctionsWithoutScript](const FString& FunctionPathName)
+		{
+			return !FunctionsWithoutScript.Contains(FunctionPathName);
+		});
 		Ar << ClientDebugDataToWrite;
+#endif	  // WITH_EDITOR
 	}
 }
 

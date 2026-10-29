@@ -17,6 +17,7 @@
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "UObject/UnrealType.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseFunction)
@@ -34,7 +35,7 @@ static int32 GStripServerOnlyBytecodeFromClientCooks = 1;
 static FAutoConsoleVariableRef CVarStripServerOnlyBytecodeFromClientCooks(
 	TEXT("Verse.StripServerOnlyBytecodeFromClientCooks"),
 	GStripServerOnlyBytecodeFromClientCooks,
-	TEXT("Cook Verse functions that cannot run on clients without their bytecode in client cooks. 0: off, 1: clients other than Windows and Linux, 2: all clients (Windows and Linux client cooks are shared with the cooked editor)."));
+	TEXT("Cook Verse functions that cannot run on clients without their bytecode, locals and debug data in client cooks. 0: off, 1: clients other than Windows and Linux, 2: all clients (Windows and Linux client cooks are shared with the cooked editor)."));
 
 namespace
 {
@@ -165,6 +166,15 @@ bool UVerseFunction::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPla
 	return Super::NeedsLoadForTargetPlatform(TargetPlatform);
 }
 
+#if WITH_EDITOR
+bool UVerseFunction::HasScriptInCook(const ITargetPlatform* TargetPlatform) const
+{
+	return NeedsLoadForTargetPlatform(TargetPlatform)
+		&& !(EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::CannotRunOnClient)
+			 && IsStrippedClientCook(TargetPlatform, GStripServerOnlyBytecodeFromClientCooks));
+}
+#endif
+
 void UVerseFunction::Serialize(FArchive& Ar)
 {
 	using namespace UE::CoreUObject::Private;
@@ -203,21 +213,35 @@ void UVerseFunction::Serialize(FArchive& Ar)
 	else
 	{
 #if WITH_EDITOR
-		// Keeps the function and its signature for reflection; only the never executed body is dropped.
-		TArray<uint8> ServerOnlyScript;
+		// Keeps the function and its signature for reflection; only the never executed body and its locals are dropped.
 		const ITargetPlatform* CookingTarget = Ar.CookingTarget();
-		if (CookingTarget
-			&& EnumHasAnyFlags(VerseFunctionFlags, EVerseFunctionFlags::CannotRunOnClient)
-			&& IsStrippedClientCook(CookingTarget, GStripServerOnlyBytecodeFromClientCooks))
+		const bool bStripBody = CookingTarget && !HasScriptInCook(CookingTarget);
+		TArray<uint8> StrippedScript;
+		FField** LocalsLink = &ChildProperties;
+		FField* StrippedLocals = nullptr;
+		if (bStripBody)
 		{
-			ServerOnlyScript = MoveTemp(Script);
+			StrippedScript = MoveTemp(Script);
+			// A UFunction lists its parameters first, then its locals: cutting after the last CPF_Parm keeps the signature and its
+			// offsets, and drops only the locals and temporaries the stripped bytecode used.
+			for (FField* Field = ChildProperties; Field; Field = Field->Next)
+			{
+				const FProperty* Property = CastField<FProperty>(Field);
+				if (!Property || Property->HasAnyPropertyFlags(CPF_Parm))
+				{
+					LocalsLink = &Field->Next;
+				}
+			}
+			StrippedLocals = *LocalsLink;
+			*LocalsLink = nullptr;
 		}
 #endif
 		Super::Serialize(Ar);
 #if WITH_EDITOR
-		if (!ServerOnlyScript.IsEmpty())
+		if (bStripBody)
 		{
-			Script = MoveTemp(ServerOnlyScript);
+			Script = MoveTemp(StrippedScript);
+			*LocalsLink = StrippedLocals;
 		}
 #endif
 	}

@@ -178,7 +178,7 @@ void FSolarisClientDebugData::SerializeFromPackageDebugDataArchive(FArchive& Ar,
 	}
 }
 
-void FSolarisClientDebugData::SerializeFromPackageDebugData(const FSolarisPackageDebugData& PackageDebugData, const TCHAR* OwnerPath)
+void FSolarisClientDebugData::SerializeFromPackageDebugData(const FSolarisPackageDebugData& PackageDebugData, const TCHAR* OwnerPath, TFunctionRef<bool(const FString& FunctionPathName)> ShouldKeepFunction)
 {
 	FunctionLookup.Reset();
 	CollisionLookup.Reset();
@@ -187,21 +187,42 @@ void FSolarisClientDebugData::SerializeFromPackageDebugData(const FSolarisPackag
 	SmallTracepoints.Reset();
 	LargeTracepoints.Reset();
 
-	SnippetPaths.Reserve(PackageDebugData.Snippets.Num());
-	for (const FSolarisPackageDebugData::FSnippet& Snippet : PackageDebugData.Snippets)
+	TArray<const FSolarisPackageDebugData::FFunctionDebugInfo*> KeptFunctions;
+	KeptFunctions.Reserve(PackageDebugData.Functions.Num());
+	TArray<int32> SnippetRemap;
+	SnippetRemap.Init(INDEX_NONE, PackageDebugData.Snippets.Num());
+	for (const FSolarisPackageDebugData::FFunctionDebugInfo& FunctionInfo : PackageDebugData.Functions)
 	{
-		SnippetPaths.Add(Snippet.Path);
+		if (ShouldKeepFunction(FunctionInfo.FunctionPathName))
+		{
+			KeptFunctions.Add(&FunctionInfo);
+			for (const FTracepoint& Tracepoint : FunctionInfo.Tracepoints)
+			{
+				SnippetRemap[Tracepoint.SnippetIndex] = 0;
+			}
+		}
 	}
 
-	const int32 NumFunctions = PackageDebugData.Functions.Num();
-	Functions.Reserve(NumFunctions);
-	FunctionLookup.Reserve(NumFunctions);
-	for (int32 FunctionIndex = 0; FunctionIndex < NumFunctions; ++FunctionIndex)
+	for (int32 SnippetIndex = 0; SnippetIndex < SnippetRemap.Num(); ++SnippetIndex)
 	{
-		const FSolarisPackageDebugData::FFunctionDebugInfo& FunctionInfo = PackageDebugData.Functions[FunctionIndex];
-		const FString& FunctionPathName = FunctionInfo.FunctionPathName;
+		if (SnippetRemap[SnippetIndex] != INDEX_NONE)
+		{
+			SnippetRemap[SnippetIndex] = SnippetPaths.Add(PackageDebugData.Snippets[SnippetIndex].Path);
+		}
+	}
+
+	Functions.Reserve(KeptFunctions.Num());
+	FunctionLookup.Reserve(KeptFunctions.Num());
+	for (const FSolarisPackageDebugData::FFunctionDebugInfo* FunctionInfo : KeptFunctions)
+	{
+		const int32 FunctionIndex = Functions.Num();
+		const FString& FunctionPathName = FunctionInfo->FunctionPathName;
 		const uint64 FunctionPathHash = GetFunctionPathNameHash(FunctionPathName);
-		const TArray<FTracepoint>& FunctionTracepoints = FunctionInfo.Tracepoints;
+		TArray<FTracepoint> FunctionTracepoints = FunctionInfo->Tracepoints;
+		for (FTracepoint& Tracepoint : FunctionTracepoints)
+		{
+			Tracepoint.SnippetIndex = SnippetRemap[Tracepoint.SnippetIndex];
+		}
 
 		bool bLargeTracepoints = false;
 		for (const FTracepoint& Tracepoint : FunctionTracepoints)
@@ -244,7 +265,7 @@ void FSolarisClientDebugData::SerializeFromPackageDebugData(const FSolarisPackag
 
 		// First collision on this hash. Unlike the archive-based path, the previously-seen function's path name is
 		// just an index away, so there is no need to track offsets and seek back for it.
-		CollisionLookup.Add(PackageDebugData.Functions[*ExistingFunctionIndex].FunctionPathName, *ExistingFunctionIndex);
+		CollisionLookup.Add(KeptFunctions[*ExistingFunctionIndex]->FunctionPathName, *ExistingFunctionIndex);
 		CollisionLookup.Add(FunctionPathName, FunctionIndex);
 		*ExistingFunctionIndex = INDEX_NONE;
 	}

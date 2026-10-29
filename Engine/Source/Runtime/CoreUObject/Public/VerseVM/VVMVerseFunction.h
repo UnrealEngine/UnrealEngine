@@ -71,6 +71,11 @@ public:
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual bool NeedsLoadForTargetPlatform(const class ITargetPlatform* TargetPlatform) const override;
 
+#if WITH_EDITOR
+	// False when a cook for TargetPlatform excludes this function or drops its bytecode, so it never runs there.
+	COREUOBJECT_API bool HasScriptInCook(const class ITargetPlatform* TargetPlatform) const;
+#endif
+
 	EVerseFunctionFlags VerseFunctionFlags = EVerseFunctionFlags::None;
 
 	FName CoercedOriginalName = {};
