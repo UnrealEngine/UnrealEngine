@@ -85,9 +85,10 @@ bool FMovementBaseInterfaceData::IsValid() const
 	{
 		if (bHasValidMovementBaseData)
 		{
-			if (const FBodyInstance* MovementBaseBodyInstance = BodyInstanceOwner->GetBodyInstance())
+			const FBodyInstance* MovementBaseBodyInstance = BodyInstanceOwner->GetBodyInstance();
+			if (MovementBaseBodyInstance && MovementBaseBodyInstance->IsValidBodyInstance())
 			{
-				return MovementBaseBodyInstance->IsValidBodyInstance();
+				return true;
 			}
 			
 			if (const Chaos::FPhysicsObject* PhysicsObject = BodyInstanceOwner->GetPhysicsObjectById(0))
