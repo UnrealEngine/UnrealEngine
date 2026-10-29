@@ -7691,7 +7691,8 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 	const int32 ObjectArrayNum = ObjectArray->Num();
 	FNetFieldExportGroup* NetFieldExportGroup = nullptr;
 
-	if (bInternalAck)
+	// Empty and deletion-only deltas need no item fields, so their export group may not exist yet.
+	if (bInternalAck && (bIsWriting || Params.ReadNumChanged != 0))
 	{
 		// Note, PackageMap should hold onto the strong reference for us, so we use raw pointers where
 		// we can.
