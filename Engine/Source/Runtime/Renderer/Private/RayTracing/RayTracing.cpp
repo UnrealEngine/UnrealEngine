@@ -472,6 +472,8 @@ namespace RayTracing
 		TArray<FRelevantPrimitive> StaticPrimitives;
 		TArray<FRelevantCachedPrimitive> CachedStaticPrimitives;
 
+		TArray<const FPrimitiveSceneInfo*> VisibleNaniteRayTracingPrimitives;
+
 		TArray<TSet<RayTracing::FGeometryGroupHandle>> ReferencedGeometryGroups;
 
 		// Array of primitives that need their cached ray tracing instance updated via FPrimitiveSceneInfo::UpdateCachedRaytracingData()
@@ -1676,15 +1678,18 @@ namespace RayTracing
 
 			uint32 NumStaticPrimitives = 0;
 			uint32 NumCachedStaticPrimitives = 0;
+			uint32 NumVisibleNaniteRayTracingPrimitives = 0;
 
 			for (auto& Context : Contexts)
 			{
 				NumStaticPrimitives += Context.StaticPrimitives.Num();
 				NumCachedStaticPrimitives += Context.CachedStaticPrimitives.Num();
+				NumVisibleNaniteRayTracingPrimitives += Context.VisibleNaniteRayTracingPrimitives.Num();
 			}
 
 			TaskData.StaticPrimitives.Reserve(NumStaticPrimitives);
 			TaskData.CachedStaticPrimitives.Reserve(NumCachedStaticPrimitives);
+			TaskData.VisibleNaniteRayTracingPrimitives.Reserve(NumVisibleNaniteRayTracingPrimitives);
 
 			for (int32 ContextIndex = 0; ContextIndex < Contexts.Num(); ++ContextIndex)
 			{
@@ -1697,10 +1702,7 @@ namespace RayTracing
 
 				TaskData.LightingChannelAndMask &= Context.LightingChannelAndMask;
 
-				for (const FPrimitiveSceneInfo* SceneInfo : Context.VisibleNaniteRayTracingPrimitives)
-				{
-					Nanite::GRayTracingManager.AddVisiblePrimitive(SceneInfo);
-				}
+				Context.VisibleNaniteRayTracingPrimitives.CopyToLinearArray(TaskData.VisibleNaniteRayTracingPrimitives);
 
 #if DO_CHECK
 				TaskData.ReferencedGeometryGroupsToCheck.Add(Context.ReferencedGeometryGroupsToCheck);
@@ -2235,6 +2237,9 @@ namespace RayTracing
 					{
 						RayTracingScene.LightingChannelAndMask &= ViewTaskData.LightingChannelAndMask;
 					}
+
+					// GRayTracingManager is shared by all views, so it must only be mutated from this serialized pipe.
+					Nanite::GRayTracingManager.AddVisiblePrimitives(ViewTaskData.View, ViewTaskData.VisibleNaniteRayTracingPrimitives);
 
 					ViewTaskData.View.VisibleRayTracingShaderBindings.Reserve(ViewTaskData.StaticPrimitives.Num() + ViewTaskData.NumCachedStaticVisibleShaderBindings);
 
