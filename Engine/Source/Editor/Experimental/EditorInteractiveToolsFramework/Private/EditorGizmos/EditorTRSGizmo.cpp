@@ -1464,7 +1464,7 @@ void UEditorTRSGizmo::SetupBehaviors()
 		TAttribute<bool>::CreateLambda(
 			[this]()
 			{
-				return CameraFollowsMovement() || IsRotationPrecisionMode();
+				return (bInInteraction && CameraFollowsMovement()) || IsRotationPrecisionMode();
 			}
 		)
 	);
@@ -2080,7 +2080,7 @@ void UEditorTRSGizmo::UpdateCursor(const EGizmoElementInteractionState InState, 
 		}
 		else
 		{
-			if (CameraFollowsMovement() || IsRotationPrecisionMode())
+			if ((bInInteraction && CameraFollowsMovement()) || IsRotationPrecisionMode())
 			{
 				CursorAPI->SetCursorOverride(EMouseCursor::None);
 			}
@@ -3990,7 +3990,7 @@ void UEditorTRSGizmo::ResetDragTranslate(const FInputDeviceRay& DragPos)
 
 bool UEditorTRSGizmo::CameraFollowsMovement() const
 {
-	return bCameraFollowsMovement && bInInteraction && CurrentMode == EGizmoTransformMode::Translate;
+	return bCameraFollowsMovement && CurrentMode == EGizmoTransformMode::Translate;
 }
 
 void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
@@ -5110,7 +5110,7 @@ void UEditorTRSGizmo::OnDragStart(const FInputDeviceRay& InDragPos)
 void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& InReleasePos, bool bInIsDragOperation)
 {
 	// If leaving a drag in which camera used to follow movement, reset mouse cursor position
-	if (CameraFollowsMovement() || IsRotationPrecisionMode())
+	if ((bInInteraction && CameraFollowsMovement()) || IsRotationPrecisionMode())
 	{
 		RestoreCursorPosition();
 	}
