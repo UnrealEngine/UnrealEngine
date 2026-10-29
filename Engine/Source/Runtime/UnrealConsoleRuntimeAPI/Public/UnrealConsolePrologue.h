@@ -145,6 +145,9 @@ namespace UE::UnrealConsole
 		FPlatformOutputDevices::SetupOutputDevices();
 		GLog->SetCurrentThreadAsPrimaryThread();
 		GLog->EnableBacklog(true);
+		// FDebug::ProcessFatalError logs the assertion and its callstack only through GError, so without it a fatal
+		// exits with nothing in the log
+		GError = FPlatformOutputDevices::GetError();
 		// FScopedSlowTask (plugin discovery, module loading, ...) pushes onto the feedback context's scope
 		// stack, so GWarn must point at a real context or the first slow task crashes.
 		GWarn = FPlatformOutputDevices::GetFeedbackContext();
