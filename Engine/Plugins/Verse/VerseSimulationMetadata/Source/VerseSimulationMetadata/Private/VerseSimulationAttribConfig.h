@@ -30,7 +30,7 @@ private:
 #endif // WITH_EDITOR
 
 	UPROPERTY(config)
-	TArray<FName> AllowedEditablePropertyNames = { TEXT("ArrayProperty"), TEXT("BoolProperty"), TEXT("EnumProperty"), TEXT("NumericProperty"), TEXT("ObjectProperty"), TEXT("OptionalProperty"), TEXT("StructProperty"), TEXT("VerseStringProperty"), TEXT("VRestValueProperty")};
+	TArray<FName> AllowedEditablePropertyNames = { TEXT("ArrayProperty"), TEXT("BoolProperty"), TEXT("EnumProperty"), TEXT("MapProperty"), TEXT("NumericProperty"), TEXT("ObjectProperty"), TEXT("OptionalProperty"), TEXT("StructProperty"), TEXT("VerseStringProperty"), TEXT("VRestValueProperty")};
 
 	UPROPERTY(config)
 	TArray<FName> DisallowedEditablePropertyNames;
