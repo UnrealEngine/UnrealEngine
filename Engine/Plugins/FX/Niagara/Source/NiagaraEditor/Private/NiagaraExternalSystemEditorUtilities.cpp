@@ -35,6 +35,7 @@
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeAssignment.h"
 #include "EdGraphSchema_Niagara.h"
+#include "Editor.h"
 
 #include "NiagaraEmitter.h"
 
@@ -628,6 +629,21 @@ namespace
 		Options.bIsForDataProcessingOnly       = bForDataProcessingOnly;
 		Options.MessageLogGuid                 = System.GetAssetGuid();
 		VM->Initialize(System, Options);
+
+		// Callers can hold a context across a force delete; drop the system so later calls fail cleanly.
+		FEditorDelegates::OnPreForceDeleteObjects.Add(
+			FEditorDelegates::FOnPreForceDeleteObjects::FDelegate::CreateSPLambda(
+				VM.ToSharedRef(),
+				[WeakVM = TWeakPtr<FNiagaraSystemViewModel>(VM)](const TArray<UObject*>& DeletedObjects)
+				{
+					TSharedPtr<FNiagaraSystemViewModel> PinnedVM = WeakVM.Pin();
+					if (PinnedVM && PinnedVM->IsValid() && DeletedObjects.Contains(&PinnedVM->GetSystem()))
+					{
+						PinnedVM->Cleanup();
+					}
+				}
+			)
+		);
 		return VM;
 	}
 
@@ -783,6 +799,7 @@ FNiagaraExternalEditContext::FNiagaraExternalEditContext(UNiagaraSystem* System)
 	if (System)
 	{
 		SystemViewModel = CreateSystemViewModel(*System, /*bForDataProcessingOnly=*/true);
+		WeakSystem = System;
 	}
 }
 
@@ -792,6 +809,7 @@ FNiagaraExternalEditContext::FNiagaraExternalEditContext(const FNiagaraExt_Stack
 	if (System)
 	{
 		SystemViewModel = CreateSystemViewModel(*System, /*bForDataProcessingOnly=*/true);
+		WeakSystem = System;
 	}
 }
 
@@ -816,11 +834,35 @@ bool FNiagaraExternalEditContext::CheckScriptAsset(const UNiagaraScript* ScriptA
 }
 
 
-TSharedPtr<FNiagaraSystemViewModel> FNiagaraExternalEditContext::GetSystemViewModel()
+bool FNiagaraExternalEditContext::CheckSystemViewModel()
 {
 	if (SystemViewModel.IsValid() == false)
 	{
 		Errors.Add(NSLOCTEXT("NiagaraExternalEdit", "SystemViewModel_Invalid", "System view model is invalid. The system may have failed to initialize properly."));
+		return false;
+	}
+
+	if (SystemViewModel->IsValid() == false)
+	{
+		// The force-delete hook fires before the delete is confirmed, so rebuild if the system survived it.
+		UNiagaraSystem* System = WeakSystem.Get();
+		if (System == nullptr)
+		{
+			Errors.Add(NSLOCTEXT("NiagaraExternalEdit", "SystemViewModel_SystemDeleted", "The system this edit context was opened on has been deleted. Open a new context on a live system."));
+			return false;
+		}
+
+		SystemViewModel = CreateSystemViewModel(*System, /*bForDataProcessingOnly=*/true);
+		DiagnosticsSystemViewModel.Reset();
+	}
+
+	return true;
+}
+
+TSharedPtr<FNiagaraSystemViewModel> FNiagaraExternalEditContext::GetSystemViewModel()
+{
+	if (!CheckSystemViewModel())
+	{
 		return nullptr;
 	}
 
@@ -829,9 +871,8 @@ TSharedPtr<FNiagaraSystemViewModel> FNiagaraExternalEditContext::GetSystemViewMo
 
 TSharedPtr<FNiagaraSystemViewModel> FNiagaraExternalEditContext::GetDiagnosticsSystemViewModel()
 {
-	if (!SystemViewModel.IsValid())
+	if (!CheckSystemViewModel())
 	{
-		Errors.Add(NSLOCTEXT("NiagaraExternalEdit", "SystemViewModel_Invalid", "System view model is invalid. The system may have failed to initialize properly."));
 		return nullptr;
 	}
 
@@ -845,7 +886,7 @@ TSharedPtr<FNiagaraSystemViewModel> FNiagaraExternalEditContext::GetDiagnosticsS
 
 UNiagaraSystem* FNiagaraExternalEditContext::GetSystem()
 {
-	if (SystemViewModel)
+	if (SystemViewModel && CheckSystemViewModel())
 	{
 		UNiagaraSystem* Ret = &SystemViewModel->GetSystem();
 		CheckSystem(Ret);
@@ -1010,7 +1051,7 @@ UNiagaraStackScriptItemGroup* FNiagaraExt_StackItemReference::GetScript(FNiagara
 		const bool bIsEmitterScript = (EmitterName != NAME_None);
 
 		TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = Context.GetSystemViewModel();
-		if(ensure(SystemViewModel))
+		if(SystemViewModel)
 		{
 			FNiagaraStackScriptItemGroupQuery ScriptGroupQuery = bIsEmitterScript ?
 				FNiagaraStackRootQuery::EmitterStackRootEntry(SystemViewModel.ToSharedRef(), EmitterName).FindScriptGroup(Usage, FGuid()) :
@@ -1082,10 +1123,11 @@ UNiagaraStackModuleItem* FNiagaraExt_StackItemReference::GetModule(FNiagaraExter
 
 UNiagaraStackFunctionInput* FNiagaraExt_StackItemReference::GetInput(FNiagaraExternalEditContext& Context, bool bRequired) const
 {
-	if (CachedInput.IsValid())
+	if (CachedInput.IsValid() && !CachedInput->IsFinalized())
 	{
 		return CachedInput.Get();
 	}
+	CachedInput = nullptr;
 
 	if (InputNameStack.IsEmpty())
 	{
@@ -2532,6 +2574,15 @@ namespace
 			return true;
 		}
 
+		// Types without a pin-default string form still take their editor default from an empty pin, so a value equal to it needs no default.
+		FNiagaraVariable TypeDefault(Entry.Variable.Type, Entry.Variable.Name);
+		FNiagaraEditorUtilities::ResetVariableToDefaultValue(TypeDefault);
+		if (Variant.GetMode() == ENiagaraVariantMode::Bytes && TypeDefault.IsDataAllocated() && TypeDefault.GetSizeInBytes() == Variant.GetNumBytes() && FMemory::Memcmp(TypeDefault.GetData(), Variant.GetBytes(), Variant.GetNumBytes()) == 0)
+		{
+			OutPinDefault.Reset();
+			return true;
+		}
+
 		Context.Error(FText::Format(
 			NSLOCTEXT("NiagaraExternalEdit", "SetParameter_DefaultCoerceFailed",
 				"Could not convert the supplied default value for parameter '{0}' (type '{1}') into a pin-default string."),
@@ -3061,10 +3112,16 @@ void FNiagaraExt_StackInputValue::InitFromStackInput(const FNiagaraExt_StackItem
 	case UNiagaraStackFunctionInput::EValueMode::Dynamic:
 	{
 		FNiagaraExt_StackInputData_DynamicInput& Value = InitializeAs<FNiagaraExt_StackInputData_DynamicInput>();
-		Value.DynamicInputAsset = Input->GetDynamicInputNode()->FunctionScript;
+		const UNiagaraNodeFunctionCall* DynamicInputNode = Input->GetDynamicInputNode();
+		Value.DynamicInputAsset = DynamicInputNode->FunctionScript;
+		Value.ScriptVersion = DynamicInputNode->SelectedScriptVersion;
 		Context.UsedDynamicInputs.Add(Value.DynamicInputAsset);
 	}
 	break;
+	case UNiagaraStackFunctionInput::EValueMode::DefaultFunction:
+	case UNiagaraStackFunctionInput::EValueMode::UnsupportedDefault:
+		InitializeAs<FNiagaraExt_StackInputData_Default>();
+		break;
 	default:
 		InitializeAs<FNiagaraExt_StackInputData_Unsupported>();
 	}
@@ -3182,7 +3239,40 @@ void FNiagaraExt_StackInputValue::InitStackInputFromValue(const FNiagaraExt_Stac
 	}
 	else if (const FNiagaraExt_StackInputData_DynamicInput* DynamicValue = GetPtr<FNiagaraExt_StackInputData_DynamicInput>())
 	{
-		Input->SetDynamicInput(DynamicValue->DynamicInputAsset);
+		UNiagaraScript* DynamicInputAsset = DynamicValue->DynamicInputAsset;
+		const FGuid& ScriptVersion = DynamicValue->ScriptVersion;
+		if (DynamicInputAsset && ScriptVersion.IsValid() && (!DynamicInputAsset->IsVersioningEnabled() || DynamicInputAsset->FindVersionData(ScriptVersion) == nullptr))
+		{
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "StackInput_Set_DynamicInputVersionMissing", "Version '{0}' does not exist on dynamic input '{1}' for input '{2}'. Leave the version unset to use the exposed version. Stack reference: {3}"),
+				FText::FromString(ScriptVersion.ToString()),
+				FText::FromString(DynamicInputAsset->GetPathName()),
+				FText::FromName(Input->GetInputParameterHandle().GetName()),
+				FText::FromString(GetStackItemPath(StackInputRef)))
+			);
+			return;
+		}
+
+		// Re-setting the same dynamic input would rebuild its chain and drop the values already set on its inputs.
+		const UNiagaraNodeFunctionCall* CurrentNode = Input->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic ? Input->GetDynamicInputNode() : nullptr;
+		const bool bVersioned = DynamicInputAsset && DynamicInputAsset->IsVersioningEnabled();
+		const FGuid ExposedVersion = bVersioned ? DynamicInputAsset->GetExposedVersion().VersionGuid : FGuid();
+		const FGuid RequestedVersion = ScriptVersion.IsValid() ? ScriptVersion : ExposedVersion;
+		bool bSameDynamicInput = CurrentNode && CurrentNode->FunctionScript == DynamicInputAsset;
+		if (bSameDynamicInput && bVersioned)
+		{
+			// An unset selected version means the exposed one, as in FNiagaraFunctionCallNodeDetails::IsVersionSelected.
+			const FGuid CurrentVersion = CurrentNode->SelectedScriptVersion.IsValid() ? CurrentNode->SelectedScriptVersion : ExposedVersion;
+			bSameDynamicInput = CurrentVersion == RequestedVersion;
+		}
+		if (!bSameDynamicInput)
+		{
+			Input->SetDynamicInput(DynamicInputAsset, FString(), ScriptVersion);
+		}
+	}
+	else if (GetPtr<FNiagaraExt_StackInputData_Default>())
+	{
+		Input->Reset();
 	}
 	else if(IsValid())
 	{

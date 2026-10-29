@@ -548,7 +548,7 @@ struct FNiagaraExt_RendererData
 /**
  * Current value of a Niagara Stack Input. Instanced - the concrete variant is one of:
  * local literal (typed - float, bool, int32, Vector3f, LinearColor, etc.), linked binding,
- * HLSL expression, dynamic-input reference, data-interface reference, or enum wrapper.
+ * HLSL expression, dynamic-input reference, data-interface reference, enum wrapper, or script default.
  */
 USTRUCT(BlueprintInternalUseOnly,
 meta=(
@@ -629,6 +629,17 @@ struct FNiagaraExt_StackInputData_DynamicInput : public FNiagaraExt_StackInputDa
 	/** The dynamic input asset defining this dynamic input. */
 	UPROPERTY(EditAnywhere, Category="Input")
 	TObjectPtr<UNiagaraScript> DynamicInputAsset;
+
+	/** Version of DynamicInputAsset. Leave unset to use the exposed version. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	FGuid ScriptVersion;
+};
+
+/** The input uses the default from its script's graph. Setting this resets the input like the stack's reset button, so it does nothing where that button is unavailable. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackInputData_Default : public FNiagaraExt_StackInputData
+{
+	GENERATED_BODY()
 };
 
 /** An unsupported input type */
@@ -1244,9 +1255,11 @@ struct FNiagaraExternalEditContext
 	bool CheckScriptAsset(const UNiagaraScript* ScriptAsset);
 
 private:
+	bool CheckSystemViewModel();
 
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel;
 	TSharedPtr<FNiagaraSystemViewModel> DiagnosticsSystemViewModel;
+	TWeakObjectPtr<UNiagaraSystem> WeakSystem;
 };
 
 /**
