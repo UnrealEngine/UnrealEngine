@@ -19,6 +19,7 @@
 #include "ClassViewerModule.h"
 #include "GameFeaturesSubsystem.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "LevelEntity.h"
 #include "Misc/CoreDelegates.h"
 #include "VerseClassTypeRegistryGameFeatureObserver.h"
 
@@ -191,10 +192,12 @@ void FVerseClassTypeRegistry::ForceRefreshVerseClassList()
 			const bool bPassesClassViewerFilter = !GlobalClassFilter.IsValid() || GlobalClassFilter->IsClassAllowed(ClassViewerOptions, Class, ClassFilterFuncs);
 			if (bPassesClassViewerFilter)
 			{
-				// Skip skeleton classes
+				// Skip skeleton classes, and level prefabs: a prefab created from level_entity is not hidden like its
+				// base, yet it only ever replaces a level's level_entity, so no list offers it.
 				if ((!Class->HasAnyClassFlags(CLASS_Abstract) || ShouldAllowAbstractClass(Class)) &&
 					!Class->HasAnyClassFlags(CLASS_HideDropDown | CLASS_Hidden | CLASS_NewerVersionExists) && 
-					!FKismetEditorUtilities::IsClassABlueprintSkeleton(Class))
+					!FKismetEditorUtilities::IsClassABlueprintSkeleton(Class) &&
+					!Class->IsChildOf<verse::level_entity>())
 				{
 					if (Class == GetClassToTrack())
 					{
@@ -242,6 +245,11 @@ void FVerseClassTypeRegistry::ForceRefreshVerseClassList()
 
 		TSet<FTopLevelAssetPath> InMemoryClassesSet = TSet<FTopLevelAssetPath>(InMemoryClasses);
 		TSet<FTopLevelAssetPath> OnDiskClasses = DerivedClassNames.Difference(InMemoryClassesSet);
+
+		// Level prefabs that are not loaded yet are only known to the asset registry.
+		TSet<FTopLevelAssetPath> LevelEntityClassNames;
+		AssetRegistryModule.Get().GetDerivedClassNames({ verse::level_entity::StaticClass()->GetClassPathName() }, TSet<FTopLevelAssetPath>(), LevelEntityClassNames);
+		OnDiskClasses = OnDiskClasses.Difference(LevelEntityClassNames);
 
 		if (OnDiskClasses.Num() > 0)
 		{

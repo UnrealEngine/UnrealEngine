@@ -45,6 +45,7 @@ extern UE_API bool GPreventTemporaryActorCreation;
 namespace UE::LevelEntityStatics
 {
 	extern UE_API bool bShowLevelEntityInOutliner;
+	extern UE_API bool bAllowLevelEntityPrefabs;
 }
 
 namespace verse

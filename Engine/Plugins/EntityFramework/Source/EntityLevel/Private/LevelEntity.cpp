@@ -71,6 +71,13 @@ namespace UE::LevelEntityStatics
 		TEXT("When true, selecting the world root row in the scene outliner selects the level_entity."),
 		ECVF_Default);
 
+	bool bAllowLevelEntityPrefabs = false;
+	static FAutoConsoleVariableRef CVarAllowLevelEntityPrefabs(
+		TEXT("LevelEntity.AllowLevelEntityPrefabs"),
+		bAllowLevelEntityPrefabs,
+		TEXT("When true, prefabs can be created from level_entity."),
+		ECVF_Default);
+
 	bool bUseOwnedObjects = true;
 	static FAutoConsoleVariableRef CVarUseOwnedObjects(
 		TEXT("LevelEntity.UseOwnedObjects"),

@@ -1185,6 +1185,21 @@ static bool CanEntityBecomeParent(TNotNull<const verse::entity*> Parent, FText* 
 	return true;
 }
 	
+// A class derived from level_entity only ever stands in for a level's level_entity; a level prefab is not placeable.
+static bool CanClassBecomeChild(TNotNull<const UClass*> ChildClass, FText* OutError)
+{
+	if (ChildClass->IsChildOf<verse::level_entity>())
+	{
+		if (OutError)
+		{
+			*OutError = LOCTEXT("CanParent_LevelPrefab", "A level prefab can only replace a level's level entity.");
+		}
+		return false;
+	}
+
+	return true;
+}
+
 static bool CanEntityBecomeChild(TNotNull<const verse::entity*> Child, FText* OutError)
 {
 	if (!IsValid(Child))
@@ -1193,6 +1208,11 @@ static bool CanEntityBecomeChild(TNotNull<const verse::entity*> Child, FText* Ou
 		{
 			*OutError = LOCTEXT("CanParent_ChildInvalid", "Child is not valid.");
 		}
+		return false;
+	}
+
+	if (!CanClassBecomeChild(Child->GetClass(), OutError))
+	{
 		return false;
 	}
 
@@ -1314,7 +1334,8 @@ bool UE::SceneGraphUtil::CanParentInstance(TNotNull<const ULevel*> Level, TNotNu
 
 bool UE::SceneGraphUtil::CanParentInstance(TNotNull<const verse::entity*> Parent, TNotNull<TSubclassOf<verse::entity>> ChildClass, FText* OutError)
 {
-	if (!ParentingHelpers::CanEntityBecomeParent(Parent, OutError))
+	if (!ParentingHelpers::CanEntityBecomeParent(Parent, OutError) ||
+		!ParentingHelpers::CanClassBecomeChild(NotNullGet(ChildClass).Get(), OutError))
 	{
 		return false;
 	}
@@ -1336,6 +1357,11 @@ bool UE::SceneGraphUtil::CanParentInstance(TNotNull<TSubclassOf<verse::entity>> 
 
 bool UE::SceneGraphUtil::CanParentInstance(TNotNull<TSubclassOf<verse::entity>> ParentClass, TNotNull<TSubclassOf<verse::entity>> ChildClass, FText* OutError)
 {
+	if (!ParentingHelpers::CanClassBecomeChild(NotNullGet(ChildClass).Get(), OutError))
+	{
+		return false;
+	}
+
 	SceneGraphAPI::EAddEntityResult Result = SceneGraphAPI::CanCreateEntities(ParentClass, ChildClass);
 	return ParentingHelpers::HandleAddEntityResult(Result, OutError);
 }

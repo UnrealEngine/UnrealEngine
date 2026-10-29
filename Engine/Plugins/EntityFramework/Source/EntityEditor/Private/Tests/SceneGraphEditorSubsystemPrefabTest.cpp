@@ -4,6 +4,7 @@
 #include "Containers/UnrealString.h"
 #include "Entity.h"  // verse::entity::StaticClass(), for the CDO cases
 #include "EntityPrefab.h"
+#include "EntityTypeRegistry.h"
 #include "IAssetTools.h"
 #include "LevelEntity.h"      // verse::level_entity: @hide_in_editor, the engine-internal base case
 #include "Math/Transform.h"
@@ -15,8 +16,10 @@
 #include "SceneGraph/SceneGraphInspectionUtil.h"
 #include "SimulationEntity.h" // verse::simulation_entity: hidden, yet an offered prefab base
 #include "SphereLightEntityComponent.h"
+#include "SVerseClassCombo.h"  // FVerseClassComboEntry, the entity type registry's list entries
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
+#include "Templates/UnrealTemplate.h"
 #include "Tests/SceneGraphEditorSubsystemTestUtils.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
@@ -248,11 +251,127 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		{
 			// A prefab class does not inherit its base's hidden flags, so deriving from one would produce
 			// a placeable stand-in for a class the editor does not offer.
+			TGuardValue<bool> DisallowLevelEntityPrefabs(UE::LevelEntityStatics::bAllowLevelEntityPrefabs, false);
 			const FString AssetName = UniqueAssetName();
 			ExpectRaise(TEXT("engine-internal entity class"), [this, &AssetName]()
 			{
 				Subsystem->CreatePrefab(PrefabScratchFolder, AssetName,
 					verse::level_entity::StaticClass());
+			});
+		});
+
+		It(TEXT("Creates a level prefab from the level entity base when level entity prefabs are allowed"), [this]()
+		{
+			// The class lists never offer the resulting level prefab, so the base is safe to accept here.
+			TGuardValue<bool> AllowLevelEntityPrefabs(UE::LevelEntityStatics::bAllowLevelEntityPrefabs, true);
+			FSceneGraphPrefabInfo Info;
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Info.Prefab); };
+			const FString AssetName = UniqueAssetName();
+			RaisedErrors->CaptureErrorsIn([this, &Info, &AssetName]()
+			{
+				Info = Subsystem->CreatePrefab(PrefabScratchFolder, AssetName,
+					verse::level_entity::StaticClass());
+			});
+			ExpectNoException();
+			TestNotNull(TEXT("A level prefab asset was created"), Info.Prefab.Get());
+			TestSamePtr(TEXT("The level entity base is reported"),
+				Info.ParentClass.Get(), verse::level_entity::StaticClass());
+		});
+
+		It(TEXT("Raises on a level prefab class as an entity class"), [this]()
+		{
+			// Level prefabs are created through the base, but an instance of one may only replace a level's level_entity.
+			TGuardValue<bool> AllowLevelEntityPrefabs(UE::LevelEntityStatics::bAllowLevelEntityPrefabs, true);
+			FSceneGraphPrefabInfo Info;
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Info.Prefab); };
+			const FString AssetName = UniqueAssetName();
+			RaisedErrors->CaptureErrorsIn([this, &Info, &AssetName]()
+			{
+				Info = Subsystem->CreatePrefab(PrefabScratchFolder, AssetName,
+					verse::level_entity::StaticClass());
+			});
+			ExpectNoException();
+			if (!TestNotNull(TEXT("A level prefab asset was created"), Info.Prefab.Get()))
+			{
+				return;
+			}
+
+			ExpectRaise(TEXT("is a level prefab class"), [this, &Info]()
+			{
+				Subsystem->CreateEntity(Info.Prefab->GeneratedClass.Get(), FTransform::Identity, FString());
+			});
+		});
+
+		It(TEXT("Keeps a level prefab class out of the entity type registry"), [this]()
+		{
+			// The registry feeds every entity class list in the editor: Add Entity, Replace With Prefab, Place Actors and
+			// the prefab parent picker. A level prefab is not hidden like its base, so the registry excludes it by type.
+			// A plain prefab made the same way proves the list was rebuilt, so the level prefab's absence is not a stale list.
+			TGuardValue<bool> AllowLevelEntityPrefabs(UE::LevelEntityStatics::bAllowLevelEntityPrefabs, true);
+			FSceneGraphPrefabInfo LevelPrefabInfo;
+			FSceneGraphPrefabInfo PlainPrefabInfo;
+			ON_SCOPE_EXIT { DeleteScratchPrefab(LevelPrefabInfo.Prefab); DeleteScratchPrefab(PlainPrefabInfo.Prefab); };
+			const FString LevelPrefabName = UniqueAssetName();
+			const FString PlainPrefabName = UniqueAssetName();
+			RaisedErrors->CaptureErrorsIn([this, &LevelPrefabInfo, &PlainPrefabInfo, &LevelPrefabName, &PlainPrefabName]()
+			{
+				LevelPrefabInfo = Subsystem->CreatePrefab(PrefabScratchFolder, LevelPrefabName,
+					verse::level_entity::StaticClass());
+				PlainPrefabInfo = Subsystem->CreatePrefab(PrefabScratchFolder, PlainPrefabName, nullptr);
+			});
+			ExpectNoException();
+			if (!TestNotNull(TEXT("A level prefab asset was created"), LevelPrefabInfo.Prefab.Get())
+				|| !TestNotNull(TEXT("A plain prefab asset was created"), PlainPrefabInfo.Prefab.Get()))
+			{
+				return;
+			}
+
+			// The registry rebuilds on its next tick after an asset is added; tick it by hand. Its Tick override is private,
+			// so go through the tickable base it implements.
+			FEntityTypeRegistry& Registry = FEntityTypeRegistry::Get();
+			Registry.InvalidateClass(verse::entity::StaticClass());
+			static_cast<FTickableEditorObject&>(Registry).Tick(0.0f);
+			TArray<FVerseClassComboEntryPtr>* VerseClassList = nullptr;
+			Registry.SubscribeToVerseClassList(VerseClassList);
+			if (!TestNotNull(TEXT("The entity type registry has a class list"), VerseClassList))
+			{
+				return;
+			}
+
+			auto ListsClass = [VerseClassList](const UClass* Class)
+			{
+				return VerseClassList->ContainsByPredicate([Class](const FVerseClassComboEntryPtr& Entry)
+				{
+					return Entry->IsClass() && Entry->GetVerseClass() == Class;
+				});
+			};
+			TestTrue(TEXT("The entity type registry lists the plain prefab"), ListsClass(PlainPrefabInfo.Prefab->GeneratedClass.Get()));
+			TestFalse(TEXT("The entity type registry lists the level prefab"), ListsClass(LevelPrefabInfo.Prefab->GeneratedClass.Get()));
+		});
+
+		It(TEXT("Raises on a level prefab's skeleton class as the prefab base"), [this]()
+		{
+			// Accepting level_entity-derived bases must not exempt them from the checks every other base meets.
+			TGuardValue<bool> AllowLevelEntityPrefabs(UE::LevelEntityStatics::bAllowLevelEntityPrefabs, true);
+			FSceneGraphPrefabInfo Info;
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Info.Prefab); };
+			const FString AssetName = UniqueAssetName();
+			RaisedErrors->CaptureErrorsIn([this, &Info, &AssetName]()
+			{
+				Info = Subsystem->CreatePrefab(PrefabScratchFolder, AssetName,
+					verse::level_entity::StaticClass());
+			});
+			ExpectNoException();
+			if (!TestNotNull(TEXT("A level prefab asset was created"), Info.Prefab.Get())
+				|| !TestNotNull(TEXT("The level prefab has a skeleton class"), Info.Prefab->SkeletonGeneratedClass.Get()))
+			{
+				return;
+			}
+
+			const FString DerivedAssetName = UniqueAssetName();
+			ExpectRaise(TEXT("is a Blueprint skeleton"), [this, &Info, &DerivedAssetName]()
+			{
+				Subsystem->CreatePrefab(PrefabScratchFolder, DerivedAssetName, Info.Prefab->SkeletonGeneratedClass.Get());
 			});
 		});
 
