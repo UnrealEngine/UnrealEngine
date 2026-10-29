@@ -138,7 +138,7 @@ namespace UE::UAF
 
 		if (!IsComplete())
 		{
-			TimeRemaining -= Context.GetDeltaTime();
+			TimeRemaining -= GetTransitionDeltaTime(Context);
 
 			if (TimeRemaining <= 0.0f)
 			{
