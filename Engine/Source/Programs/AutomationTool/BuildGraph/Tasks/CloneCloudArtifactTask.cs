@@ -1,22 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using AutomationUtils;
 using EpicGames.Core;
-using EpicGames.Horde.Artifacts;
-using EpicGames.Horde.Storage;
-using EpicGames.Horde.Streams;
-using EpicGames.Horde.Utilities;
-using EpicGames.ProjectStore;
-using EpicGames.Serialization;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 #nullable enable
 
@@ -171,166 +161,26 @@ namespace AutomationTool.Tasks
 				defaultProjectFile = new FileReference(defaultProject);
 			}
 
-			FileReference? projectPath = _parameters.Project != null ? _parameters.Project : defaultProjectFile;
-			string? project = projectPath?.GetFileNameWithoutExtension();
-			if (projectPath == null || !File.Exists(projectPath.FullName))
+			await CloudArtifactCloneUtils.CloneCloudArtifactAsync(new CloudArtifactCloneOptions
 			{
-				// if the project is not an uproject that exists we can not scan for inis
-				projectPath = null;
-				Logger.LogInformation("\'{Project}\' is not a valid file. Not parsing ini files, config needs to be explicitly provided.", project);
-			}
-
-			if (project == null)
-			{
-				Logger.LogError("Project is null and no ProjectFile set for build graph. Unable to determine project for this upload.");
-				return;
-			}
-			string platform = _parameters.Platform;
-
-			ICloudStorage? cloudStorage = CommandUtils.ServiceScope.ServiceProvider.GetService<ICloudStorage>();
-			CloudBuildOptionsOverride optionsOverride = new CloudBuildOptionsOverride();
-
-			if (cloudStorage == null)
-			{
-				// TODO: If this actually happens we could likely initialize cloud storage ourselves
-				throw new NotImplementedException("Failed to retrieve ICloudStorage from service provider, unable to continue");
-			}
-
-			// Figure out the current change and stream id
-			StreamId streamId;
-			if (!String.IsNullOrEmpty(_parameters.StreamId))
-			{
-				streamId = new StreamId(_parameters.StreamId);
-			}
-			else
-			{
-				string? streamIdEnvVar = HordeEnvVars.StreamId;
-				if (!String.IsNullOrEmpty(streamIdEnvVar))
-				{
-					streamId = new StreamId(streamIdEnvVar);
-				}
-				else
-				{
-					throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
-				}
-			}
-
-			string? cloudHostEnvVar = ZenEnvVars.CloudPublishHost;
-			
-			if (!String.IsNullOrEmpty(_parameters.Host))
-			{
-				optionsOverride.OverrideHost = _parameters.Host;
-			}
-			else if (!String.IsNullOrEmpty(cloudHostEnvVar))
-			{
-				optionsOverride.OverrideHost = cloudHostEnvVar;
-			}
-
-			string? cloudDefaultNamespaceEnv = ZenEnvVars.CloudPublishNamespace;
-				
-			if (!String.IsNullOrEmpty(_parameters.Namespace))
-			{
-				optionsOverride.NamespaceId = new NamespaceId(_parameters.Namespace);
-			}
-			else if (!String.IsNullOrEmpty(cloudDefaultNamespaceEnv))
-			{
-				optionsOverride.NamespaceId = new NamespaceId(cloudDefaultNamespaceEnv);
-			}
-
-			string httpVersion = _parameters.HttpVersion;
-			if (String.IsNullOrEmpty(httpVersion) || httpVersion == "None")
-			{
-				string? httpVersionEnvironmentVariable = ZenEnvVars.CloudPublishHttpVersion;
-				if (!String.IsNullOrEmpty(httpVersionEnvironmentVariable))
-				{
-					httpVersion = httpVersionEnvironmentVariable;
-				}
-			}
-
-			if (!String.IsNullOrEmpty(_parameters.AccessToken))
-			{
-				optionsOverride.AccessToken = _parameters.AccessToken;
-			}
-			else
-			{
-				string? cloudAccessTokenEnvVar = ZenEnvVars.CloudDataCacheAccessToken;
-				if (!String.IsNullOrEmpty(cloudAccessTokenEnvVar))
-				{
-					optionsOverride.AccessToken = cloudAccessTokenEnvVar;
-				}
-			}
-
-			await cloudStorage.Reconfigure(options =>
-			{
-				if (projectPath != null && File.Exists(projectPath.FullName))
-				{
-					// initialize from the explicitly defined project name property for backwards compatibility reasons, this is usually read by the -ProjectFile argument to UAT
-					options.ReadFromIni(projectPath);
-				}
-			});
-
-			await cloudStorage.LoginAsync(unattended: true, optionsOverride);
-
-			string? name = null;
-			if (!String.IsNullOrEmpty(_parameters.Name))
-			{
-				name = _parameters.Name;
-			}
-
-			if (String.IsNullOrEmpty(_parameters.NewBuildNamespace) && String.IsNullOrEmpty(_parameters.NewBuildBucket))
-			{
-				throw new AutomationException("You need to specify at least one of NewBuildNamespace or NewBuildBucket to copy a build");
-			}
-
-			ArtifactType type = new ArtifactType(_parameters.Type);
-
-			CloudStorageQueryBuilder queryBuilder = new();
-
-			string branch = ICloudStorage.SanitizeBucketValue(streamId.ToString());
-			queryBuilder.Equals("platform", ICloudStorage.SanitizeBucketValue(platform));
-			
-			if (name != null)
-			{
-				queryBuilder.Equals("name", name);
-			}
-
-			if (!String.IsNullOrEmpty(_parameters.BuildGroup))
-			{
-				queryBuilder.Equals("buildgroup", _parameters.BuildGroup);
-			}
-
-			queryBuilder.Equals("type", type.ToString());
-			
-			FindBuildResponse foundBuild;
-			
-			{
-				CbObject queryObject = queryBuilder.Done();
-				List<FindBuildResponse> matchingBuilds = await cloudStorage.FindBuildsAsync(project.ToLowerInvariant(), type: type.ToString(), branch: branch, queryObject, searchOptions: new CloudBuildSearchOptions {Limit  = 2}, optionsOverride: optionsOverride, cancellationToken: CancellationToken.None).ToListAsync();
-
-				if (matchingBuilds.Count == 0)
-				{
-					throw new AutomationException($"Unable to find any artifact matching given criteria in namespace {cloudStorage.GetCurrentNamespace(optionsOverride)} for project \"{project}\" and type \"{type}\" using criteria: {queryObject.ToJson()}");
-				}
-
-				if (matchingBuilds.Count != 1)
-				{
-					Logger.LogWarning("More then one matching artifact given criteria, using the latest build which is {BuildId}", matchingBuilds.First().BuildId);
-				}
-
-				foundBuild = matchingBuilds.First();
-			}
-			Logger.LogInformation("Copy artifact {BuildId} from bucket {BucketId}", foundBuild.BuildId, foundBuild.BucketId);
-			await cloudStorage.CloneBuildAsync(foundBuild.BucketId, foundBuild.BuildId, new CloudBuildCloneBuildOptions
-			{
+				Project = _parameters.Project != null ? _parameters.Project : defaultProjectFile,
+				Type = _parameters.Type,
+				Platform = _parameters.Platform,
+				Name = _parameters.Name,
+				BuildGroup = _parameters.BuildGroup,
+				StreamId = _parameters.StreamId,
+				Host = _parameters.Host,
+				Namespace = _parameters.Namespace,
+				AccessToken = _parameters.AccessToken,
+				HttpVersion = _parameters.HttpVersion,
 				NewBuildNamespace = _parameters.NewBuildNamespace,
 				NewBuildBucket = _parameters.NewBuildBucket,
 				NewProject = _parameters.NewProject,
 				NewPlatform = _parameters.NewPlatform,
 				NewBranch = _parameters.NewBranch,
-				NewType	= _parameters.NewType,
-				IncludedBuildParts = _parameters.BuildParts != null ? SplitDelimitedList(_parameters.BuildParts) : null,
-				AssumeHttp2 = String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase)
-			}, optionsOverride: optionsOverride);
+				NewType = _parameters.NewType,
+				BuildParts = _parameters.BuildParts != null ? SplitDelimitedList(_parameters.BuildParts) : null,
+			});
 		}
 
 		/// <inheritdoc/>
