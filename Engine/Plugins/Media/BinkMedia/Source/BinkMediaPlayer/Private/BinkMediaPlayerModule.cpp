@@ -183,6 +183,9 @@ void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOu
 	{
 		ENQUEUE_RENDER_COMMAND(BinkClose)([OldBnk, OldTextures](FRHICommandListImmediate& RHICmdList)
 		{
+			// A decode started from any thread holds this lock too, so it can never run on a movie while it is being closed.
+			FScopeLock HLLock(&GBinkHLProcessLock);
+
 			// BinkClose must run BEFORE the texture buffers are freed: the bink async
 			// worker threads decode directly into the CPU buffers registered via
 			// BinkHLRegisterTextureBuffers, and BinkClose is what waits for any
