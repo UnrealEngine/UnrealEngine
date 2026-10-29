@@ -30,6 +30,7 @@
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Hierarchy/RigUnit_SetBoneTransform.h"
@@ -446,6 +447,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 {
 	TArray<URigVMNode*> SpawnerNodes;
 
+	if (!IsValid(InHierarchy))
+	{
+		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot convert hierarchy elements to spawner nodes. InHierarchy is invalid."));
+		return SpawnerNodes;
+	}
+
 	// find the construction event 
 	const URigVMNode* EventNode = nullptr;
 	for(const URigVMGraph* Graph : GetRigVMClient()->GetAllModels(false, false))
@@ -472,7 +479,7 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 	{
 		if(!SupportsEventGraphs())
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Cannot add the construction graph to '%s'. Modular rigs do not support event graphs."), *GetObject()->GetPathName()));
+			UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot add the construction graph to '%s'. Modular rigs do not support event graphs."), *GetObject()->GetPathName()));
 			return SpawnerNodes;
 		}
 
@@ -1910,9 +1917,11 @@ TArray<FString> IControlRigEditorAssetInterface::GeneratePythonCommands()
 	InternalCommands.Append(GetHierarchy()->GetController(true)->GeneratePythonCommands());
 
 #if WITH_EDITORONLY_DATA
-	const FString PreviewMeshPath = GetPreviewMesh()->GetPathName();
-	InternalCommands.Add(FString::Printf(TEXT("asset.set_preview_mesh(unreal.load_object(name='%s', outer=None))"),
-		*PreviewMeshPath));
+	const FSoftObjectPath PreviewMeshPath = GetPreviewSkeletalMesh().ToSoftObjectPath();
+	const FString PreviewMeshExpression = PreviewMeshPath.IsNull() ?
+		FString(TEXT("None")) :
+		FString::Printf(TEXT("unreal.load_object(name='%s', outer=None)"), *PreviewMeshPath.ToString());
+	InternalCommands.Add(FString::Printf(TEXT("asset.set_preview_mesh(%s)"), *PreviewMeshExpression));
 #endif
 
 	InternalCommands.Append(GetRigVMAssetInterface()->IRigVMEditorAssetInterface::GeneratePythonCommands());

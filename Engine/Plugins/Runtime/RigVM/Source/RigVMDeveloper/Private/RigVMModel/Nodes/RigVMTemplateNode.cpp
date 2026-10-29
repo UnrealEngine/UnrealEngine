@@ -5,6 +5,7 @@
 #include "RigVMCore/RigVMTemplate.h"
 #include "RigVMModel/RigVMController.h"
 #include "UObject/ObjectSaveContext.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMTemplateNode)
 
@@ -519,21 +520,23 @@ bool URigVMTemplateNode::IsResolved() const
 
 bool URigVMTemplateNode::IsFullyUnresolved() const
 {
-	check(GetTemplate());
-
-	if (const FRigVMTemplate* Template = GetTemplate())
+	const FRigVMTemplate* Template = GetTemplate();
+	if (!Template)
 	{
-		for (int32 i=0; i<Template->NumArguments(); ++i)
+		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot test '%s'. The node does not have a template."), *GetPathName()));
+		return false;
+	}
+
+	for (int32 i=0; i<Template->NumArguments(); ++i)
+	{
+		const FRigVMTemplateArgument* Argument = Template->GetArgument(i);
+		if (!Argument->IsSingleton())
 		{
-			const FRigVMTemplateArgument* Argument = Template->GetArgument(i);
-			if (!Argument->IsSingleton())
+			if (const URigVMPin* Pin = FindPin(Argument->GetName().ToString()))
 			{
-				if (const URigVMPin* Pin = FindPin(Argument->GetName().ToString()))
+				if (!Pin->IsWildCard())
 				{
-					if (!Pin->IsWildCard())
-					{
-						return false;
-					}
+					return false;
 				}
 			}
 		}

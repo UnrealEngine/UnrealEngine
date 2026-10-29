@@ -20,6 +20,7 @@
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
 #include "RigVMPythonUtilsInternal.h"
@@ -2460,6 +2461,13 @@ URigVMController* IRigVMEditorAssetInterface::GetControllerByName(const FString 
 
 URigVMController* IRigVMEditorAssetInterface::GetOrCreateController(URigVMGraph* InGraph)
 {
+	const bool bIsGraphOfOtherAsset = InGraph && InGraph->GetImplementingOuter<IRigVMEditorAssetInterface>() != this;
+	if (bIsGraphOfOtherAsset)
+	{
+		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot create a controller. InGraph belongs to another asset."));
+		return nullptr;
+	}
+
 	return GetRigVMClient()->GetOrCreateController(InGraph);
 }
 
@@ -5140,6 +5148,11 @@ FName URigVMEditorAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariabl
 FName URigVMEditorAsset::AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
 	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(FGuid::NewGuid(), InName, InCPPType, bIsPublic, bIsReadOnly);
+	if (Variable.GetBaseCPPType().IsNone())
+	{
+		return NAME_None;
+	}
+
 	FName Result = AddHostMemberVariableFromExternal(Variable, InDefaultValue);
 	return Result;
 }

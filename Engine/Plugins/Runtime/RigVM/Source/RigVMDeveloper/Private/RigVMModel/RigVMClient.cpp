@@ -1835,7 +1835,10 @@ URigVMPin* FRigVMClient::FindPin(const FString& InPinPath) const
 UObject* FRigVMClient::GetOuter() const
 {
 	UE::TScopeLock Lock(OuterClientHostLock);
-	UObject* Outer = OuterClientHost.Get();
+
+	// Return the outer client host even while it is flagged as garbage, so a new transactional host reaches it when the transaction serializes it.
+	constexpr bool bEvenIfGarbage = true;
+	UObject* Outer = OuterClientHost.Get(bEvenIfGarbage);
 	check(Outer);
 	return Outer;
 }

@@ -7,6 +7,7 @@
 #include "EulerTransform.h"
 #include "ControlRigObjectVersion.h"
 #include "RigName.h"
+#include "UObject/Stack.h"
 #include "UObject/Class.h"
 #include "RigHierarchyDefines.generated.h"
 
@@ -664,7 +665,14 @@ public:
 			}
 			default:
 			{
-				ensure(false);
+				if (FFrame::GetThreadLocalTopStackFrame())
+				{
+					FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Cannot get the control value as a transform. InControlType %d is invalid."), static_cast<int32>(InControlType)), ELogVerbosity::Error);
+				}
+				else
+				{
+					ensure(false);
+				}
 				break;
 			}
 		}

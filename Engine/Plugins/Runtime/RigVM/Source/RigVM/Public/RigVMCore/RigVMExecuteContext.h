@@ -28,6 +28,7 @@
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/Stack.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
@@ -971,8 +972,13 @@ public:
 
 	void SetRuntimeSettings(FRigVMRuntimeSettings InRuntimeSettings)
 	{
+		if (InRuntimeSettings.MaximumArraySize <= 0)
+		{
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("MaximumArraySize %d is invalid. Clamping it to 1."), InRuntimeSettings.MaximumArraySize), ELogVerbosity::Warning);
+			InRuntimeSettings.Validate();
+		}
+
 		GetPublicData<>().RuntimeSettings = InRuntimeSettings;
-		check(GetPublicData<>().RuntimeSettings.MaximumArraySize > 0);
 	}
 
 	void SetDefaultNameCache()

@@ -267,7 +267,11 @@ void UControlRigRuntimeAsset::PreSave(FObjectPreSaveContext ObjectSaveContext)
 void UControlRigRuntimeAsset::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	URigVMRuntimeAsset::PostTransacted(TransactionEvent);
-	EditorAsset->PostTransacted(TransactionEvent);
+
+	if (IsValid(EditorAsset))
+	{
+		EditorAsset->PostTransacted(TransactionEvent);
+	}	
 }
 
 FName UControlRigRuntimeAsset::GetRigModuleSettingsMemberNameChecked()

@@ -40,6 +40,7 @@
 #include "Rigs/RigHierarchyController.h"
 #include "ModularRig.h"
 #include "UObject/GarbageCollectionSchema.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigAssetActions"
 
@@ -214,6 +215,12 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateNewControlRigAsset(const
 
 UControlRigRuntimeAsset* FControlRigAssetActions::CreateNewControlRigAsset(UControlRigBlueprint* InBlueprint)
 {
+	if (!IsValid(InBlueprint))
+	{
+		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot create a Control Rig asset. InBlueprint is invalid."));
+		return nullptr;
+	}
+
 	FString AssetPath;
 	FString BlueprintName;
 	FString Extension;
@@ -221,6 +228,12 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateNewControlRigAsset(UCont
 	FString DesiredAssetPath = FString::Printf(TEXT("%s/%s_Asset"), *AssetPath, *BlueprintName);
 
 	UControlRigRuntimeAsset* NewAsset =  CreateNewControlRigAsset(DesiredAssetPath, InBlueprint->IsModularRig());
+	if (!NewAsset)
+	{
+		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot create a Control Rig asset at '%s'."), *DesiredAssetPath));
+		return nullptr;
+	}
+
 	UE_LOGF(LogRigVM, Display, "Created asset %ls", *NewAsset->GetPackage()->GetPathName());
 
 	UControlRigBlueprint::CopyBlueprintToAsset(InBlueprint, NewAsset);

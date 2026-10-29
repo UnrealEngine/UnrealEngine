@@ -10,6 +10,7 @@
 #include "Math/Axis.h"
 #include "Misc/ScopeLock.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #if WITH_EDITOR
 #include "Framework/Notifications/NotificationManager.h"
@@ -77,14 +78,14 @@ void URigHierarchyController::SetHierarchy(URigHierarchy* InHierarchy)
 {
 	// since we changed the controller to be a property of the hierarchy,
 	// controlling a different hierarchy is no longer allowed
-	if (ensure(InHierarchy == GetOuter()))
+	if (InHierarchy == GetOuter())
 	{
 		InHierarchy->OnModified().RemoveAll(this);
 		InHierarchy->OnModified().AddUObject(this, &URigHierarchyController::HandleHierarchyModified);
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "Invalid API Usage, Called URigHierarchyController::SetHierarchy(...) with a Hierarchy that is not the outer of the controller");
+		ReportError(TEXT("Invalid API Usage, Called URigHierarchyController::SetHierarchy(...) with a Hierarchy that is not the outer of the controller"));
 	}
 }
 
@@ -1866,6 +1867,12 @@ TArray<FRigElementKey> URigHierarchyController::ImportBonesFromSkeletalMesh(
 TArray<FRigElementKey> URigHierarchyController::ImportSocketsFromSkeletalMesh(USkeletalMesh* InSkeletalMesh, const FName& InNameSpace,
 	bool bReplaceExistingSockets, bool bRemoveObsoleteSockets, bool bSelectSockets, bool bSetupUndo, bool bPrintPythonCommand)
 {
+	if (!::IsValid(InSkeletalMesh))
+	{
+		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot import sockets. InSkeletalMesh is invalid."));
+		return TArray<FRigElementKey>();
+	}
+
 	const TGuardValue<bool> CycleCheckGuard(bSuspendParentCycleCheck, true);
 	
 	TArray<FRigElementKey> SocketKeys;
@@ -1957,6 +1964,12 @@ TArray<FRigElementKey> URigHierarchyController::ImportCurvesFromAsset(FString In
 TArray<FRigElementKey> URigHierarchyController::ImportPreviewSkeletalMesh(USkeletalMesh* InSkeletalMesh, bool bReplaceExistingBones,
 	bool bRemoveObsoleteBones, bool bSelectBones, bool bSetupUndo)
 {
+	if (!::IsValid(InSkeletalMesh))
+	{
+		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot import the preview skeletal mesh. InSkeletalMesh is invalid."));
+		return TArray<FRigElementKey>();
+	}
+
 	URigHierarchy* Hierarchy = GetHierarchy();
 	check(Hierarchy);
 	
@@ -2878,7 +2891,7 @@ TArray<FString> URigHierarchyController::GetAddElementPythonCommands(FRigBaseEle
 	}
 	else if(FRigReferenceElement* ReferenceElement = Cast<FRigReferenceElement>(Element))
 	{
-		ensure(false);
+		UE::RigVM::RaiseScriptErrorOrEnsure(FString::Printf(TEXT("Cannot generate a Python command for the reference '%s'. A reference requires a C++ delegate."), *ReferenceElement->GetKey().ToString()));
 	}
 	else if(FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(Element))
 	{

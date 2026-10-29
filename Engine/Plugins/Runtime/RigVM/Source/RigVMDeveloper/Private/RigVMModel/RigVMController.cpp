@@ -45,6 +45,8 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "ScopedTransaction.h"
 #include "UObject/LinkerLoad.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMController)
 
@@ -226,11 +228,14 @@ void URigVMController::SetGraph(URigVMGraph* InGraph)
 
 URigVMSchema* URigVMController::GetSchema() const
 {
-	if (SchemaClass)
+	// When SchemaClass was never set, warn once and store the base schema, so callers can dereference the result.
+	if (!SchemaClass)
 	{
-		return SchemaClass->GetDefaultObject<URigVMSchema>();
+		FFrame::KismetExecutionMessage(TEXT("The controller's schema class is not set. Using the base schema."), ELogVerbosity::Warning);
+		const_cast<URigVMController*>(this)->SchemaClass = URigVMSchema::StaticClass();
 	}
-	return nullptr;
+
+	return SchemaClass->GetDefaultObject<URigVMSchema>();
 }
 
 bool URigVMController::PushGraph(URigVMGraph* InGraph, bool bSetupUndoRedo)
@@ -1131,13 +1136,25 @@ void URigVMController::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URi
 
 TArray<FString> URigVMController::GeneratePythonCommands() 
 {
+	if (!IsValidGraph())
+	{
+		return TArray<FString>();
+	}
+
 	const TMap<const URigVMGraph*, FString> NoLibraryFunctionNames;
 	return GeneratePythonCommands(GetControllerByNamePythonExpression(), NoLibraryFunctionNames);
 }
 
 FString URigVMController::GetControllerByNamePythonExpression() const
 {
-	const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+	const URigVMGraph* Graph = GetGraph();
+	if (!IsValid(Graph))
+	{
+		ReportError(TEXT("Cannot get the controller expression. The graph is invalid."));
+		return FString();
+	}
+
+	const FString GraphName = GetSchema()->GetSanitizedGraphName(Graph->GetGraphName());
 	return FString::Printf(TEXT("asset.get_controller_by_name('%s')"), *GraphName);
 }
 
@@ -14275,6 +14292,12 @@ FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection
 
 FName URigVMController::AddExposedPin_Internal(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, bool bIsInputVariable, bool bAllowExecutePinManagement)
 {
+	if (InPinName.IsNone())
+	{
+		ReportError(TEXT("Cannot add an exposed pin. InPinName is invalid."));
+		return NAME_None;
+	}
+
 	if (!IsValidGraph())
 	{
 		return NAME_None;
@@ -14313,6 +14336,11 @@ FName URigVMController::AddExposedPin_Internal(const FName& InPinName, ERigVMPin
 		if (CPPTypeObject == nullptr)
 		{
 			CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(InCPPTypeObjectPath.ToString());
+		}
+		if (CPPTypeObject == nullptr)
+		{
+			ReportErrorf(TEXT("Cannot find cpp type object for path '%s'."), *InCPPTypeObjectPath.ToString());
+			return NAME_None;
 		}
 	}
 
@@ -14356,6 +14384,10 @@ FName URigVMController::AddExposedPin_Internal(const FName& InPinName, ERigVMPin
 				{
 					if(ExistingPin->IsExecuteContext())
 					{
+						if (!bAllowExecutePinManagement)
+						{
+							ReportError(TEXT("Cannot add an exposed execute pin. The node already has an execute pin."));
+						}
 						return NAME_None;
 					}
 				}
@@ -14392,7 +14424,7 @@ FName URigVMController::AddExposedPin_Internal(const FName& InPinName, ERigVMPin
 
 	URigVMPin* Pin = NewObject<URigVMPin>(LibraryNode, PinName);
 	Pin->CPPType = CPPType;
-	Pin->CPPTypeObjectPath = InCPPTypeObjectPath;
+	Pin->CPPTypeObjectPath = CPPTypeObject ? FName(*CPPTypeObject->GetPathName()) : NAME_None;
 	Pin->bIsConstant = false;
 	Pin->bIsInputVariable = bIsInputVariable;
 	if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(LibraryNode))
@@ -14491,7 +14523,7 @@ FName URigVMController::AddExposedPin_Internal(const FName& InPinName, ERigVMPin
 				*GetSchema()->GetSanitizedPinName(InPinName.ToString()),
 				*RigVMPythonUtils::EnumValueToPythonString<ERigVMPinDirection>((int64)InDirection),
 				*InCPPType,
-				*InCPPTypeObjectPath.ToString(),
+				*Pin->CPPTypeObjectPath.ToString(),
 				*RigVMPythonUtils::StringToPythonString(InDefaultValue),
 				bSetupUndoRedo ? TEXT("True") : TEXT("False"),
 				bPrintPythonCommand ? TEXT("True") : TEXT("False"),
@@ -17806,6 +17838,17 @@ URigVMRerouteNode* URigVMController::AddFreeRerouteNode(const FString& InCPPType
 		return nullptr;
 	}
 
+	UObject* CPPTypeObject = nullptr;
+	if (!InCPPTypeObjectPath.IsNone())
+	{
+		CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(InCPPTypeObjectPath.ToString());
+		if (CPPTypeObject == nullptr)
+		{
+			ReportErrorf(TEXT("Cannot find cpp type object for path '%s'."), *InCPPTypeObjectPath.ToString());
+			return nullptr;
+		}
+	}
+
 	FRigVMControllerCompileBracketScope CompileScope(this);
 	FRigVMBaseAction Action(this);
 	if (bSetupUndoRedo)
@@ -17820,7 +17863,8 @@ URigVMRerouteNode* URigVMController::AddFreeRerouteNode(const FString& InCPPType
 
 	URigVMPin* ValuePin = NewObject<URigVMPin>(Node, URigVMRerouteNode::ValueName);
 	ValuePin->CPPType = InCPPType;
-	ValuePin->CPPTypeObjectPath = InCPPTypeObjectPath;
+	ValuePin->CPPTypeObject = CPPTypeObject;
+	ValuePin->CPPTypeObjectPath = CPPTypeObject ? FName(*CPPTypeObject->GetPathName()) : NAME_None;
 	ValuePin->bIsConstant = bIsConstant;
 	ValuePin->CustomWidgetName = InCustomWidgetName;
 	ValuePin->Direction = ERigVMPinDirection::IO;
@@ -18202,7 +18246,11 @@ URigVMNode* URigVMController::AddIfNode(const FString& InCPPType, const FName& I
 	URigVMGraph* Graph = GetGraph();
 	check(Graph);
 
-	ensure(!InCPPType.IsEmpty());
+	if (InCPPType.IsEmpty())
+	{
+		ReportError(TEXT("Cannot add an if node. InCPPType is empty."));
+		return nullptr;
+	}
 
 	UObject* CPPTypeObject = nullptr;
 	if(!InCPPTypeObjectPath.IsNone())
@@ -18264,7 +18312,11 @@ URigVMNode* URigVMController::AddSelectNode(const FString& InCPPType, const FNam
 	URigVMGraph* Graph = GetGraph();
 	check(Graph);
 
-	ensure(!InCPPType.IsEmpty());
+	if (InCPPType.IsEmpty())
+	{
+		ReportError(TEXT("Cannot add a select node. InCPPType is empty."));
+		return nullptr;
+	}
 
 	UObject* CPPTypeObject = nullptr;
 	if (!InCPPTypeObjectPath.IsNone())
@@ -18331,7 +18383,11 @@ URigVMTemplateNode* URigVMController::AddTemplateNodeWithTypes(const FName& InNo
 	URigVMGraph* Graph = GetGraph();
 	check(Graph);
 
-	ensure(!InNotation.IsNone());
+	if (InNotation.IsNone())
+	{
+		ReportError(TEXT("Cannot add a template node. InNotation is invalid."));
+		return nullptr;
+	}
 
 	FRigVMTemplate* Template = const_cast<FRigVMTemplate*>(FRigVMRegistry::Get().FindTemplate(InNotation));
 	if (Template == nullptr)
@@ -18565,7 +18621,7 @@ URigVMEnumNode* URigVMController::AddEnumNode(const FName& InCPPTypeObjectPath, 
 	URigVMPin* EnumValuePin = NewObject<URigVMPin>(Node, URigVMEnumNode::EnumValueName);
 	EnumValuePin->CPPType = CPPTypeObject->GetName();
 	EnumValuePin->CPPTypeObject = CPPTypeObject;
-	EnumValuePin->CPPTypeObjectPath = InCPPTypeObjectPath;
+	EnumValuePin->CPPTypeObjectPath = *CPPTypeObject->GetPathName();
 	EnumValuePin->Direction = ERigVMPinDirection::Visible;
 	EnumValuePin->DefaultValue = Enum->GetNameStringByValue(0);
 	AddNodePin(Node, EnumValuePin);
@@ -21982,6 +22038,13 @@ void URigVMController::ReportError(const FString& InMessage) const
 		{
 			Message = FString::Printf(TEXT("%s : %s"), *Package->GetPathName(), *InMessage);
 		}
+	}
+
+	// When a script frame is active, raise a script error, so Blueprint callers get a runtime error too.
+	if (FFrame::GetThreadLocalTopStackFrame())
+	{
+		UKismetSystemLibrary::RaiseScriptError(Message);
+		return;
 	}
 
 	FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, *Message, *FString());
@@ -26732,8 +26795,11 @@ URigVMActionStack* URigVMController::GetActionStack_NoLock() const
 		});
 		return WeakActionStack.Get();
 	}
-	checkNoEntry();
-	return nullptr;
+
+	// When the action stack is unset or destroyed, warn once and store the disabled action stack, so callers can dereference the result.
+	FFrame::KismetExecutionMessage(TEXT("The controller's action stack is not set. Using the disabled action stack."), ELogVerbosity::Warning);
+	const_cast<URigVMController*>(this)->SetActionStack_NoLock(URigVMActionStack::GetDisabledActionStack());
+	return WeakActionStack.Get();
 }
 
 void URigVMController::SetActionStack(URigVMActionStack* InActionStack)
