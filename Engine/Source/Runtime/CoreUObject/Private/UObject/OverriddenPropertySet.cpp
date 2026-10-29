@@ -69,7 +69,7 @@ namespace Private
 			FOverridableSerializationLogicInternalAdapter::SetCapability(FOverridableSerializationLogic::ECapabilities::SubObjectsShadowSerialization, bEnableSubObjectsShadowSerialization);
 		}));
 	
-	int32 UseNewIdentifier = 1;
+	int32 UseNewIdentifier = 2;
 	FAutoConsoleVariableRef CVar_UseNewIdentifier(
 		TEXT("OverridableSerializationLogic.UseNewIdentifier"),
 		UseNewIdentifier,
