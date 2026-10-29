@@ -175,7 +175,15 @@ void FTrajectoryToolsLibrary::TransformTrajectoryToMatchFrameRate(const FGamepla
 			const double TrajectorySampleRate = InFrameRate.AsInterval();
 			const int32 TotalSamples = InFrameRate.AsFrameTime(TrajectoryPlayLength).CeilToFrame().Value;
 
-			checkf(TotalSamples > 0, TEXT("Total output of samples is zero or less."))
+			if (TotalSamples <= 0)
+			{
+				// Degenerate input (near-zero or sub-frame duration): pass the source samples through unchanged
+				// rather than asserting, so opening the export window on such a recording can't crash the editor.
+				OutFrameMatchedTrajectory.Samples = InTrajectory.Samples;
+				OutFrameMatchedTrajectory.Poses = InTrajectory.Poses;
+				OutFrameMatchedTrajectory.TraceInfo = InTrajectory.TraceInfo;
+				return;
+			}
 
 			// Clear buffer before processing
 			OutFrameMatchedTrajectory.Samples.Reset(TotalSamples);
