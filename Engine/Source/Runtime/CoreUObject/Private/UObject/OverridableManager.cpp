@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/OverridableManager.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/ObjectVisibility.h"
@@ -519,6 +521,8 @@ FOverridableManager::FOverridableManager()
 void FOverridableManager::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
 {
 #if WITH_EDITORONLY_DATA
+	// Editor data fix-up only; none of these reads are cook dependencies.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
 	UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_ReadOnly);
 	for (const auto& Pair : GetAnnotationMap())
 	{

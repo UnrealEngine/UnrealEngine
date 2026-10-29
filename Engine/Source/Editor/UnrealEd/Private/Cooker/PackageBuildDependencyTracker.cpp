@@ -209,11 +209,12 @@ static bool ShouldSkipDependency(const UObject* Object)
 void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<const UObject* const>& Objects)
 {
 	const int32 Count = Objects.Num();
-	if (Count == 0 || (Count == 1 && ShouldSkipDependency(Objects[0])))
+	if (Count == 0)
 	{
 		return;
 	}
 
+	// Check the thread-local scope before ShouldSkipDependency, which reads the object header (a likely cache miss).
 	PackageAccessTracking_Private::FTrackedData* AccumulatedScopeData = PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
 	if (!AccumulatedScopeData)
 	{
@@ -226,6 +227,11 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 		| CookResultProjection == UE::Cook::ResultProjection::None // -V792
 		| Referencer.IsNone() // -V792
 		| Referencer == NAME_EngineTransient) // -V792
+	{
+		return;
+	}
+
+	if (Count == 1 && ShouldSkipDependency(Objects[0]))
 	{
 		return;
 	}
