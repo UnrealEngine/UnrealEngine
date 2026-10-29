@@ -105,6 +105,7 @@ namespace Audio
 			DMVW_24 = 0x0042,		// 24 bit delta-width variable word encoding
 			DMVW_N = 0x0043,		// N bit delta-width variable word encoding
 			VORBIS = 0x0060,		// Xiph vorbis encoding
+			OPUS = 0x0064,		// Xiph/Skype opus encoding
 
 			// Endian opts
 			ENDIAN_FILE = 0x00000000,	// default file endian
@@ -154,6 +155,7 @@ namespace Audio
 			case ESoundFileFormat::DMVW_24:			return TEXT("DMVW_24");
 			case ESoundFileFormat::DMVW_N:			return TEXT("DMVW_N");
 			case ESoundFileFormat::VORBIS:			return TEXT("VORBIS");
+			case ESoundFileFormat::OPUS:			return TEXT("OPUS");
 			default:								return TEXT("INVALID");
 			}
 		}

@@ -20,6 +20,65 @@ namespace Audio::SoundFileUtils
 {
 	static void CopyOptionalWavChunks(TSharedPtr<ISoundFileReader>& InSoundDataReader, const int32 InInputFormat, TSharedPtr<ISoundFileWriter>& InSoundFileWriter, const int32 InOutputFormat, const TSet<uint32>& ChunkIdsToSkip = {});
 
+	namespace Private
+	{
+		// Vorbis, and Opus channel mapping family 1, store surround as FL FC FR [SL SR] RL RR LFE. Reorder it into WAV
+		// channel mask order, FL FR FC LFE BL BR [SL SR], which is the order WAV imports already arrive in. Each entry is
+		// the source channel for that WAV channel. libsndfile doesn't report the Opus mapping family, so a family 2 or 255
+		// file with 6 or 8 channels is reordered too. Quad already matches, and 3, 5 and 7 channels aren't importable.
+		struct FVorbisToWavLayout
+		{
+			TConstArrayView<int32> SourceChannelForWavChannel;
+			TConstArrayView<ESoundFileChannelMap::Type> WavChannelMap;
+		};
+
+		static FVorbisToWavLayout GetVorbisToWavLayout(const FSoundFileDescription& InDescription)
+		{
+			using ESpeaker = ESoundFileChannelMap::Type;
+			static constexpr int32 FivePointOneOrder[] = { 0, 2, 1, 5, 3, 4 };
+			static constexpr ESpeaker FivePointOneMap[] = { ESpeaker::LEFT, ESpeaker::RIGHT, ESpeaker::CENTER, ESpeaker::LFE, ESpeaker::SIDE_LEFT, ESpeaker::SIDE_RIGHT };
+			static constexpr int32 SevenPointOneOrder[] = { 0, 2, 1, 7, 5, 6, 3, 4 };
+			static constexpr ESpeaker SevenPointOneMap[] = { ESpeaker::LEFT, ESpeaker::RIGHT, ESpeaker::CENTER, ESpeaker::LFE, ESpeaker::BACK_LEFT, ESpeaker::BACK_RIGHT, ESpeaker::SIDE_LEFT, ESpeaker::SIDE_RIGHT };
+
+			const int32 MajorFormat = InDescription.FormatFlags & ESoundFileFormat::MAJOR_FORMAT_MASK;
+			const int32 MinorFormat = InDescription.FormatFlags & ESoundFileFormat::MINOR_FORMAT_MASK;
+			if (MajorFormat != ESoundFileFormat::OGG || (MinorFormat != ESoundFileFormat::VORBIS && MinorFormat != ESoundFileFormat::OPUS))
+			{
+				return {};
+			}
+
+			switch (InDescription.NumChannels)
+			{
+			case 6:
+				return { FivePointOneOrder, FivePointOneMap };
+			case 8:
+				return { SevenPointOneOrder, SevenPointOneMap };
+			default:
+				return {};
+			}
+		}
+
+		static void ReorderChannels(TArrayView<float> InOutInterleaved, TConstArrayView<int32> InSourceChannelForChannel)
+		{
+			const int32 NumChannels = InSourceChannelForChannel.Num();
+			if (NumChannels == 0)
+			{
+				return;
+			}
+
+			TArray<float, TInlineAllocator<8>> Frame;
+			Frame.SetNumUninitialized(NumChannels);
+			for (int32 FrameStart = 0; FrameStart + NumChannels <= InOutInterleaved.Num(); FrameStart += NumChannels)
+			{
+				FMemory::Memcpy(Frame.GetData(), &InOutInterleaved[FrameStart], NumChannels * sizeof(float));
+				for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+				{
+					InOutInterleaved[FrameStart + Channel] = Frame[InSourceChannelForChannel[Channel]];
+				}
+			}
+		}
+	}
+
 	bool AUDIOMIXER_API InitSoundFileIOManager()
 	{
 		return Audio::SoundFileIOManagerInit();
@@ -67,6 +126,13 @@ namespace Audio::SoundFileUtils
 		
 		FSoundFileDescription InputDescription;
 		InputSoundDataReader->GetDescription(InputDescription, ChannelMap);
+
+		// The reader can't tell a channel map libsndfile reported from its own WAV-order fallback, so the Vorbis spec decides.
+		const Private::FVorbisToWavLayout VorbisToWav = Private::GetVorbisToWavLayout(InputDescription);
+		if (!VorbisToWav.WavChannelMap.IsEmpty())
+		{
+			ChannelMap = VorbisToWav.WavChannelMap;
+		}
 
 		FSoundFileDescription NewSoundFileDescription;
 		NewSoundFileDescription.NumChannels = InputDescription.NumChannels;
@@ -130,6 +196,7 @@ namespace Audio::SoundFileUtils
 		// Read the first block of samples
 		Error = InputSoundDataReader->ReadSamples(ProcessBuffer.GetData(), ProcessBufferSamples, InputSamplesRead);
 		check(Error == ESoundFileError::Type::NONE);
+		Private::ReorderChannels(MakeArrayView(ProcessBuffer.GetData(), static_cast<int32>(InputSamplesRead)), VorbisToWav.SourceChannelForWavChannel);
 
 		// Normalize and clamp the input decoded audio
 		if (bPerformPeakNormalization)
@@ -159,6 +226,7 @@ namespace Audio::SoundFileUtils
 			// read more samples
 			Error = InputSoundDataReader->ReadSamples(ProcessBuffer.GetData(), ProcessBufferSamples, InputSamplesRead);
 			check(Error == ESoundFileError::Type::NONE);
+			Private::ReorderChannels(MakeArrayView(ProcessBuffer.GetData(), static_cast<int32>(InputSamplesRead)), VorbisToWav.SourceChannelForWavChannel);
 
 			// Normalize and clamp the samples
 			if (bPerformPeakNormalization)
