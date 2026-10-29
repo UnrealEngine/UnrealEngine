@@ -178,6 +178,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether to hide this mesh in game, if the mesh is Visible.")
     @category("Epic Internal")
     @experimental
@@ -185,36 +186,42 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Controls whether this mesh should cast a shadow or not.")
     @category("Epic Internal")
     var CastShadow<native><epic_internal>:logic = true
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether this mesh should cast dynamic shadows as if it were a two sided material.")
     @category("Epic Internal")
     var CastShadowAsTwoSided<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("If true, the mesh will cast shadows even if HiddenInGame is true.")
     @category("Epic Internal")
     var CastHiddenShadow<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Controls whether the mesh should influence indirect lighting.")
     @category("Epic Internal")
     var AffectDynamicIndirectLighting<native><epic_internal>:logic = true
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Controls whether the mesh should affect indirect lighting when hidden.")
     @category("Epic Internal")
     var AffectIndirectLightingWhileHidden<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether this mesh should allow decals.")
     @category("Epic Internal")
     @experimental
@@ -234,12 +241,14 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Controls the sort priority of this mesh if it is translucent.")
     @category("Epic Internal")
     var TranslucencySortPriority<native><epic_internal>:int = 0
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("When enabled this mesh will never be culled by distance.")
     @category("Epic Internal")
     @experimental
@@ -247,42 +256,49 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("When enabled, the component will be rendering into the far shadow cascades (only for directional lights).")
     @category("Epic Internal")
     var CastFarShadow<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether this component should create a per-object shadow that gives higher effective shadow resolution.")
     @category("Epic Internal")
     var CastInsetShadow<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether this component should cast contact shadows.")
     @category("Epic Internal")
     var CastContactShadow<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether this component should be affected by lighting in channel 0.")
     @category("Epic Internal")
     var AffectedByLightingChannel0<native><epic_internal>:logic = true
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether this component should be affected by lighting in channel 1.")
     @category("Epic Internal")
     var AffectedByLightingChannel1<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether this component should be affected by lighting in channel 2.")
     @category("Epic Internal")
     var AffectedByLightingChannel2<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("If true, this component will be visible in ray traced reflections. Screen space traces will ignore this flag, as they directly sample SceneColor")
     @category("Epic Internal")
     var VisibleInReflections<native><epic_internal>:logic = true
@@ -295,6 +311,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Minimum scalability `r.DetailMode` tier required to render this mesh. If the current scalability tier is lower than this value, no render scene proxy is created. Re-evaluated automatically when the player's quality settings change.")
     @category("Epic Internal")
     @experimental

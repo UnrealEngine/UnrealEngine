@@ -76,12 +76,14 @@ sphere_light_component<native><public> := class<final>(light_component, bounded)
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether to use physically based inverse squared distance falloff")
     @category("Epic Internal")
     UseInverseSquaredFalloff<native><epic_internal>:logic = false
 
     @editable_slider(float):
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{ 2.0 }
         MaxValue := option{ 16.0 }
     @doc("Controls the radial falloff of the light when UseInverseSquaredFalloff is disabled")

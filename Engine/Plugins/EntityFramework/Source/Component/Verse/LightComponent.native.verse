@@ -144,30 +144,35 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether to enable lighting on the default channel for all primitives and lights")
     @category("Epic Internal")
     EnableLightingChannel0<native><epic_internal>:logic = true
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether to enable lighting on the first custom channel")
     @category("Epic Internal")
     EnableLightingChannel1<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether to enable lighting on the second custom channel")
     @category("Epic Internal")
     EnableLightingChannel2<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether the light affects global illumination, when ray-traced global illumination is enabled")
     @category("Epic Internal")
     AffectGlobalIllumination<native><epic_internal>:logic = true
 
     @editable_slider(float):
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{0.0}
         MaxValue := option{6.0}
     @doc("Scales the indirect lighting contribution from this light")
@@ -176,6 +181,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
 
     @editable_slider(float):
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{0.0}
         MaxValue := option{4.0}
     @doc("Intensity of the volumetric scattering from this light")
@@ -184,6 +190,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether the light shadows volumetric fog")
     @category("Epic Internal")
     CastVolumetricShadow<native><epic_internal>:logic = false
@@ -194,30 +201,35 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Whether to render light shaft bloom from this light")
     @category("Epic Internal")
     EnableLightShaftBloom<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Scales the additive color")
     @category("Epic Internal")
     BloomScale<native><epic_internal>:float = 0.2
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Scene color must be larger than this to create bloom in the light shafts")
     @category("Epic Internal")
     BloomThreshold<native><epic_internal>:float = 0.0
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("After exposure is applied, scene color brightness larger than the max brightness will be rescaled down to the max brightness")
     @category("Epic Internal")
     BloomMaxBrightness<native><epic_internal>:float = 100.0
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Multiplies against scene color to create the bloom color")
     @category("Epic Internal")
     BloomTint<native><epic_internal>:color = NamedColors.White
@@ -228,24 +240,28 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("The light function material to be applied to this light")
     @category("Epic Internal")
     LightFunctionMaterial<native><epic_internal>:?material = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Scales the light function projection. X and Y scale in the directions perpendicular to the light's direction, Z scales along the light direction.")
     @category("Epic Internal")
     LightFunctionScale<native><epic_internal>:vector3 = vector3 { Forward:=1024.0, Left:=1024.0, Up:=1024.0 }
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Distance, in centimeters, at which the light function should be completely faded to the configured disabled brightness")
     @category("Epic Internal")
     LightFunctionFadeDistance<native><epic_internal>:float = 100000.0
 
     @editable_slider(float):
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{0.0}
         MaxValue := option{1.0}
     @doc("Brightness factor applied to the light when the light function is specified but disabled")
@@ -258,6 +274,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @display_name("IES Profile Texture")
     @doc("If true, take light brightness from IES profile texture. If false, use the light brightness. The maximum light in one direction is used to define no masking. Will be disabled if a valid IES profile texture is not supplied.")
     @category("Epic Internal")
@@ -265,6 +282,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @display_name("Use IES Intensity")
     @doc("If true, take light brightness from IES profile texture. If false, use the light brightness. The maximum light in one direction is used to define no masking. Will be disabled if a valid IES profile texture is not supplied.")
     @category("Epic Internal")
@@ -272,6 +290,7 @@ light_component<native><public> := class<abstract><epic_internal><final_super>(c
 
     @editable_slider(float):
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
         MinValue := option{0.0}
         MaxValue := option{10.0}
     @display_name("IES Intensity Scale")
