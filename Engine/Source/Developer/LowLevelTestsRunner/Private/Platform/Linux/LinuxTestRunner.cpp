@@ -6,6 +6,7 @@
 
 #include "Misc/OutputDeviceDebug.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "HAL/PlatformOutputDevices.h"
 #include "CoreGlobals.h"
 
 #include <unistd.h>
@@ -39,8 +40,19 @@ const char* GetCacheDirectory()
 	return "/var/tmp/playground_test_pds_cache";
 }
 
+void InitializeLinuxPlatform()
+{
+#if !WITH_EDITOR
+	// FUnixFeedbackContext (GWarn when compiled against ApplicationCore) never prints, which leaves Linux LLTs
+	// silent and makes Gauntlet's inactivity timeout a whole-run limit. Use the ANSI context Windows and Mac get,
+	// which mirrors Display/Warning/Error to stdout.
+	GWarn = FPlatformOutputDevices::GetFeedbackContext();
+#endif
+}
+
 int main(int argc, const char* argv[])
 {
+	FTestDelegates::GetGlobalPlatformSetup().BindStatic(&InitializeLinuxPlatform);
 	return RunTests(argc, argv);
 }
 #endif
