@@ -39,18 +39,15 @@ SOUND_WAVE_IMPORT_TEST(SoundWaveImportOpus)
 		ImportAndAssertChannelSources(TEXT("Opus"), TEXT("Quad_48k.opus"), { 0, 1, 2, 3 });
 	}
 
-	// The two tests below pin current behavior, not desired behavior. Opus mapping family 1 stores 5.1 as FL FC FR RL RR LFE and 7.1
-	// as FL FC FR SL SR RL RR LFE. libsndfile returns channels in that stored order and USoundFactory assigns speakers in WAV order,
-	// so center, LFE and the surrounds land on the wrong speakers. If the import path starts reordering Opus channels, these should
-	// fail and be updated to { 0, 1, 2, 3, 4, 5 } and { 0, 1, 2, 3, 4, 5, 6, 7 }.
-	TEST_METHOD(Surround5Point1OpusUsesVorbisChannelOrder)
+	// Opus mapping family 1 stores 5.1 and 7.1 in Vorbis channel order; the importer reorders them into WAV order.
+	TEST_METHOD(Surround5Point1OpusMapsChannelsToExpectedSpeakers)
 	{
-		ImportAndAssertChannelSources(TEXT("Opus"), TEXT("Surround5Point1_48k.opus"), { 0, 2, 1, 4, 5, 3 });
+		ImportAndAssertChannelSources(TEXT("Opus"), TEXT("Surround5Point1_48k.opus"), { 0, 1, 2, 3, 4, 5 });
 	}
 
-	TEST_METHOD(Surround7Point1OpusUsesVorbisChannelOrder)
+	TEST_METHOD(Surround7Point1OpusMapsChannelsToExpectedSpeakers)
 	{
-		ImportAndAssertChannelSources(TEXT("Opus"), TEXT("Surround7Point1_48k.opus"), { 0, 2, 1, 6, 7, 4, 5, 3 });
+		ImportAndAssertChannelSources(TEXT("Opus"), TEXT("Surround7Point1_48k.opus"), { 0, 1, 2, 3, 4, 5, 6, 7 });
 	}
 
 	TEST_METHOD(ThreeChannelOpusFailsToImport)

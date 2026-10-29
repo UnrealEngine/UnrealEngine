@@ -42,18 +42,15 @@ SOUND_WAVE_IMPORT_TEST(SoundWaveImportOgg)
 		ImportAndAssertChannelSources(TEXT("Ogg"), TEXT("Quad_48k.ogg"), { 0, 1, 2, 3 });
 	}
 
-	// The two tests below pin current behavior, not desired behavior. Vorbis stores 5.1 as FL FC FR RL RR LFE and 7.1 as
-	// FL FC FR SL SR RL RR LFE. libsndfile returns channels in that stored order and USoundFactory assigns speakers in WAV order,
-	// so center, LFE and the surrounds land on the wrong speakers. If the import path starts reordering Vorbis channels, these
-	// should fail and be updated to { 0, 1, 2, 3, 4, 5 } and { 0, 1, 2, 3, 4, 5, 6, 7 }.
-	TEST_METHOD(Surround5Point1OggUsesVorbisChannelOrder)
+	// Vorbis stores 5.1 and 7.1 in its own channel order; the importer reorders them into WAV order.
+	TEST_METHOD(Surround5Point1OggMapsChannelsToExpectedSpeakers)
 	{
-		ImportAndAssertChannelSources(TEXT("Ogg"), TEXT("Surround5Point1_48k.ogg"), { 0, 2, 1, 4, 5, 3 });
+		ImportAndAssertChannelSources(TEXT("Ogg"), TEXT("Surround5Point1_48k.ogg"), { 0, 1, 2, 3, 4, 5 });
 	}
 
-	TEST_METHOD(Surround7Point1OggUsesVorbisChannelOrder)
+	TEST_METHOD(Surround7Point1OggMapsChannelsToExpectedSpeakers)
 	{
-		ImportAndAssertChannelSources(TEXT("Ogg"), TEXT("Surround7Point1_48k.ogg"), { 0, 2, 1, 6, 7, 4, 5, 3 });
+		ImportAndAssertChannelSources(TEXT("Ogg"), TEXT("Surround7Point1_48k.ogg"), { 0, 1, 2, 3, 4, 5, 6, 7 });
 	}
 
 	TEST_METHOD(ThreeChannelOggFailsToImport)
