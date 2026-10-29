@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define USE_IES_PROFILE 1
-#define USE_LIGHT_FUNCTION_ATLAS 1
-
 #include "../Common.ush"
 #include "../SHCommon.ush"
 #include "../BlueNoise.ush"
