@@ -135,8 +135,7 @@ float3 SampleDirectLighting(
 		uint LightIndex = CullData.GetLightIndex(GridLightIndex, Lit);
 
 		uint LightType = 0;
-		uint LightMissShaderIndex = 0;
-		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType, LightMissShaderIndex);
+		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType);
 
 		float AmbientOcclusion = 1.0;
 		float4 LightAttenuation = 1.0;
@@ -183,8 +182,7 @@ float3 SampleDirectLighting(
 	if (LightSampler.LightIndex < LUMEN_REF_MAX_LIGHT_INDEX)
 	{
 		uint LightType = 0;
-		uint LightMissShaderIndex = 0;
-		const FDeferredLightData LightData = GetRayTracingDeferredLightData(LightSampler.LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType, LightMissShaderIndex);
+		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightSampler.LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType);
 		const FLightShaderParameters LightParameters = ConvertToLightShaderParameters(LightData);
 
 		float2 LightSampleUV = RandSequence.Get2D();

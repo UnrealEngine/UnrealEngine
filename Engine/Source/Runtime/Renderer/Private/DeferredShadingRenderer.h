@@ -1092,9 +1092,6 @@ private:
 	void SetupRayTracingDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View);
 	void SetupPathTracingDefaultMissShader(FRHICommandList& RHICmdList, const FViewInfo& View);
 
-	/** Lighting Evaluation shader setup (used by ray traced reflections and translucency) */
-	void SetupRayTracingLightingMissShader(FRHICommandList& RHICmdList, const FViewInfo& View);
-
 	/** Path tracing functions. */
 	void RenderPathTracing(
 		FRDGBuilder& GraphBuilder,

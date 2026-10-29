@@ -16,12 +16,6 @@
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 #include "ScenePrivate.h"
 
-static TAutoConsoleVariable<int32> CVarRayTracingLightFunction(
-	TEXT("r.RayTracing.LightFunction"),
-	1,
-	TEXT("Whether to support light material functions in ray tracing effects. (default = 1)"),
-	ECVF_RenderThreadSafe);
-
 TAutoConsoleVariable<int32> CVarRayTracingLightGridResolution(
 	TEXT("r.RayTracing.LightGridResolution"),
 	256,
@@ -380,7 +374,6 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 
 		FRDGUploadData<FRTLightingData> LightDataArray(GraphBuilder, LightGridParameters->SceneLightCount);
 
-		const FRayTracingLightFunctionMap* RayTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FRayTracingLightFunctionMap>();
 		for (const FLightSceneInfoCompact& Light : Scene->Lights)
 		{
 			if (!ShouldIncludeRayTracingLight(Light, View.Family->EngineShowFlags))
@@ -432,29 +425,17 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 			LightDataElement.RectLightBarnCosAngle = LightParameters.RectLightBarnCosAngle;
 			LightDataElement.RectLightBarnLength = LightParameters.RectLightBarnLength;
 			LightDataElement.IESAtlasIndex = LightParameters.IESAtlasIndex;
+			LightDataElement.LightFunctionAtlasLightIndex = LightParameters.LightFunctionAtlasLightIndex;
 			LightDataElement.RectLightAtlasUVOffset[0] = LightParameters.RectLightAtlasUVOffset.X;
 			LightDataElement.RectLightAtlasUVOffset[1] = LightParameters.RectLightAtlasUVOffset.Y;
 			LightDataElement.RectLightAtlasUVScale[0] = LightParameters.RectLightAtlasUVScale.X;
 			LightDataElement.RectLightAtlasUVScale[1] = LightParameters.RectLightAtlasUVScale.Y;
 			LightDataElement.RectLightAtlasMaxLevel = LightParameters.RectLightAtlasMaxLevel;
-			LightDataElement.LightMissShaderIndex = RAY_TRACING_MISS_SHADER_SLOT_LIGHTING;
 
 			// Stuff directional light's shadow angle factor into a RectLight parameter
 			if (Light.LightType == LightType_Directional)
 			{
 				LightDataElement.RectLightBarnCosAngle = Light.LightSceneInfo->Proxy->GetShadowSourceAngleFactor();
-			}
-
-			// NOTE: This map will be empty if the light functions are disabled for some reason
-			if (RayTracingLightFunctionMap)
-			{
-				const int32* LightFunctionIndex = RayTracingLightFunctionMap->Find(Light.LightSceneInfo);
-				if (LightFunctionIndex)
-				{
-					check(uint32(*LightFunctionIndex) > RAY_TRACING_MISS_SHADER_SLOT_LIGHTING);
-					check(uint32(*LightFunctionIndex) < Scene->RayTracingSBT.NumMissShaderSlots);
-					LightDataElement.LightMissShaderIndex = *LightFunctionIndex;
-				}
 			}
 		}
 		// last light type should not match the total scene light count
@@ -480,35 +461,6 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 
 	return GraphBuilder.CreateUniformBuffer(LightGridParameters);
 }
-
-class FRayTracingLightingMS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FRayTracingLightingMS);
-	SHADER_USE_ROOT_PARAMETER_STRUCT(FRayTracingLightingMS, FGlobalShader)
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingLightGrid, LightDataPacked)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-		SHADER_PARAMETER_STRUCT_REF(FLumenHardwareRayTracingUniformBufferParameters, LumenHardwareRayTracingUniformBuffer)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
-	}
-
-	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
-	{
-		return ERayTracingPayloadType::RayTracingMaterial;
-	}
-
-	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
-	{
-		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FRayTracingLightingMS, "/Engine/Private/RayTracing/RayTracingLightingMS.usf", "RayTracingLightingMS", SF_RayMiss);
 
 /**
  * FLightFunctionParametersRayTracing
@@ -563,195 +515,6 @@ static TUniformBufferRef<FLightFunctionParametersRayTracing> CreateLightFunction
 	return CreateUniformBufferImmediate(LightFunctionParameters, Usage);
 }
 
-/**
- * Generic light function for ray tracing compilable as miss shader with lighting
- */
-class FLightFunctionRayTracingShader : public FMaterialShader
-{
-	DECLARE_SHADER_TYPE(FLightFunctionRayTracingShader, Material);
-public:
-
-	/**
-	  * Makes sure only shaders for materials that are explicitly flagged
-	  * as 'UsedAsLightFunction' in the Material Editor gets compiled into
-	  * the shader cache.
-	  */
-	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
-	{
-		return Parameters.MaterialParameters.MaterialDomain == MD_LightFunction && ShouldCompileRayTracingShadersForProject(Parameters.Platform);
-	}
-
-	FLightFunctionRayTracingShader() {}
-	FLightFunctionRayTracingShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FMaterialShader(Initializer)
-	{
-		LightMaterialsParameter.Bind(Initializer.ParameterMap, TEXT("RaytracingLightFunctionParameters"));
-		LightDataPacked.Bind(Initializer.ParameterMap, TEXT("RaytracingLightGridData"));
-	}
-
-	void GetShaderBindings(
-		const FScene* Scene,
-		ERHIFeatureLevel::Type FeatureLevel,
-		const FMaterialRenderProxy& MaterialRenderProxy,
-		const FMaterial& Material,
-		const FViewInfo& View,
-		const TUniformBufferRef<FDeferredLightUniformStruct>& DeferredLightBuffer,
-		const TUniformBufferRef<FLightFunctionParametersRayTracing>& LightFunctionParameters,
-		const TUniformBufferRef<FRayTracingLightGrid>& LightGridBuffer,
-		FMeshDrawSingleShaderBindings& ShaderBindings) const
-	{
-		FMaterialShader::GetShaderBindings(Scene, FeatureLevel, MaterialRenderProxy, Material, ShaderBindings);
-
-		// Bind view
-		ShaderBindings.Add(GetUniformBufferParameter<FViewUniformShaderParameters>(), View.ViewUniformBuffer);
-
-		// Bind light parameters
-		ShaderBindings.Add(GetUniformBufferParameter<FDeferredLightUniformStruct>(), DeferredLightBuffer);
-
-		//bind Lightfunction parameters
-		ShaderBindings.Add(LightMaterialsParameter, LightFunctionParameters);
-
-		//bind light data
-		ShaderBindings.Add(LightDataPacked, LightGridBuffer);
-
-		// LightFunctions can use primitive data, set identity so we do not crash on a missing binding
-		ShaderBindings.Add(GetUniformBufferParameter<FPrimitiveUniformShaderParameters>(), GIdentityPrimitiveUniformBuffer);
-
-		// bind Lumen Hardware RT buffer
-		ShaderBindings.Add(GetUniformBufferParameter<FLumenHardwareRayTracingUniformBufferParameters>(), View.LumenHardwareRayTracingUniformBuffer);
-	}
-
-	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		OutEnvironment.SetDefine(TEXT("SUPPORT_LIGHT_FUNCTION"), 1);
-		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-	}
-
-	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
-	{
-		return ERayTracingPayloadType::RayTracingMaterial;
-	}
-
-	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters)
-	{
-		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
-	}
-
-private:
-
-	LAYOUT_FIELD(FShaderUniformBufferParameter, LightMaterialsParameter);
-	LAYOUT_FIELD(FShaderUniformBufferParameter, LightDataPacked);
-};
-
-IMPLEMENT_MATERIAL_SHADER_TYPE(, FLightFunctionRayTracingShader, TEXT("/Engine/Private/RayTracing/RayTracingLightingMS.usf"), TEXT("RayTracingLightingMS"), SF_RayMiss);
-
-FRayTracingLightFunctionMap GatherLightFunctionLights(FScene* Scene, const FEngineShowFlags EngineShowFlags, ERHIFeatureLevel::Type InFeatureLevel)
-{
-	checkf(EngineShowFlags.LightFunctions, TEXT("This function should not be called if light functions are disabled"));
-
-	// gives control over lighting functions in raytraced effects, independently of the show flag (for performance testing / debug)
-	if (CVarRayTracingLightFunction.GetValueOnRenderThread() == 0)
-	{
-		return {};
-	}
-
-	FRayTracingLightFunctionMap RayTracingLightFunctionMap;
-	for (const FLightSceneInfoCompact& Light : Scene->Lights)
-	{
-		FLightSceneInfo* LightSceneInfo = Light.LightSceneInfo;
-		auto MaterialProxy = LightSceneInfo->Proxy->GetLightFunctionMaterial();
-		if (MaterialProxy)
-		{
-			const FMaterialRenderProxy* FallbackMaterialRenderProxyPtr = nullptr;
-			const FMaterial& Material = MaterialProxy->GetMaterialWithFallback(InFeatureLevel, FallbackMaterialRenderProxyPtr);
-			if (Material.IsLightFunction())
-			{
-				const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
-				// Getting the shader here has the side-effect of populating the raytracing miss shader library which is used when building the raytracing pipeline
-				MaterialShaderMap->GetShader<FLightFunctionRayTracingShader>().GetRayTracingShader();
-
-				int32 Index = Scene->RayTracingSBT.NumMissShaderSlots;
-				Scene->RayTracingSBT.NumMissShaderSlots++;
-				RayTracingLightFunctionMap.Add(LightSceneInfo, Index);
-			}
-		}
-	}
-	return RayTracingLightFunctionMap;
-}
-
-static void BindLightFunction(
-	FRHICommandList& RHICmdList,
-	const FScene* Scene,
-	const FViewInfo& View,
-	const FMaterial& Material,
-	const FMaterialRenderProxy& MaterialRenderProxy,
-	const TUniformBufferRef<FDeferredLightUniformStruct>& DeferredLightBuffer,
-	const TUniformBufferRef<FLightFunctionParametersRayTracing>& LightFunctionParameters,
-	int32 Index
-	)
-{
-	FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
-	FRHIShaderBindingTable* SBT = View.MaterialRayTracingData.ShaderBindingTable;
-	const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
-
-	TShaderRef<FLightFunctionRayTracingShader> Shader = MaterialShaderMap->GetShader<FLightFunctionRayTracingShader>();
-
-	FMeshDrawShaderBindings ShaderBindings;
-	ShaderBindings.Initialize(Shader);
-
-	FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings( SF_RayMiss);
-
-	Shader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), MaterialRenderProxy, Material, View, DeferredLightBuffer, LightFunctionParameters, View.RayTracingLightGridUniformBuffer->GetRHIRef(), SingleShaderBindings);
-
-	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, Shader.GetRayTracingShader(), false);
-
-	if (MissShaderPipelineIndex == INDEX_NONE)
-	{
-		MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, GetRayTracingDefaultMissShader(View.ShaderMap), true);
-	}
-
-	ShaderBindings.SetRayTracingShaderBindingsForMissShader(RHICmdList, SBT, Index, Pipeline, MissShaderPipelineIndex);
-}
-
-FRHIRayTracingShader* GetRayTracingLightingMissShader(const FGlobalShaderMap* ShaderMap)
-{
-	return ShaderMap->GetShader<FRayTracingLightingMS>().GetRayTracingShader();
-}
-
-void BindLightFunctionShaders(
-	FRHICommandList& RHICmdList,
-	const FScene* Scene,
-	const FRayTracingLightFunctionMap* RayTracingLightFunctionMap,
-	const class FViewInfo& View)
-{
-	if (RayTracingLightFunctionMap == nullptr)
-	{
-		return;
-	}
-
-	for (const FRayTracingLightFunctionMap::ElementType& LightAndIndex : *RayTracingLightFunctionMap)
-	{
-		const FLightSceneInfo* LightSceneInfo = LightAndIndex.Key;
-
-		const FMaterialRenderProxy* MaterialProxy = LightSceneInfo->Proxy->GetLightFunctionMaterial();
-		check(MaterialProxy != nullptr);
-		// Catch the fallback material case
-		const FMaterialRenderProxy* FallbackMaterialRenderProxyPtr = nullptr;
-		const FMaterial& Material = MaterialProxy->GetMaterialWithFallback(Scene->GetFeatureLevel(), FallbackMaterialRenderProxyPtr);
-
-		check(Material.IsLightFunction());
-
-		const FMaterialRenderProxy& MaterialRenderProxy = FallbackMaterialRenderProxyPtr ? *FallbackMaterialRenderProxyPtr : *MaterialProxy;
-
-		//create the uniform buffers we need
-		TUniformBufferRef<FDeferredLightUniformStruct> DeferredLightBuffer = CreateUniformBufferImmediate(GetDeferredLightParameters(View, *LightSceneInfo), EUniformBufferUsage::UniformBuffer_SingleFrame);
-		TUniformBufferRef<FLightFunctionParametersRayTracing> LightFunctionParameters = CreateLightFunctionParametersBufferRT(LightSceneInfo, View, EUniformBufferUsage::UniformBuffer_SingleFrame);
-
-		int32 MissIndex = LightAndIndex.Value;
-		BindLightFunction(RHICmdList, Scene, View, Material, MaterialRenderProxy, DeferredLightBuffer, LightFunctionParameters, MissIndex);
-	}
-}
-
 template< typename ShaderClass>
 static int32 BindParameters(const TShaderRef<ShaderClass>& Shader, typename ShaderClass::FParameters & Parameters, int32 MaxParams, const FRHIUniformBuffer **OutUniformBuffers)
 {
@@ -800,34 +563,6 @@ void FDeferredShadingSceneRenderer::SetupRayTracingDefaultMissShader(FRHICommand
 		View.MaterialRayTracingData.PipelineState,
 		MissShaderPipelineIndex,
 		0, nullptr, 0);
-}
-
-void FDeferredShadingSceneRenderer::SetupRayTracingLightingMissShader(FRHICommandList& RHICmdList, const FViewInfo& View)
-{
-	FRayTracingLightingMS::FParameters MissParameters;
-	MissParameters.ViewUniformBuffer = View.ViewUniformBuffer;
-	MissParameters.LightDataPacked = View.RayTracingLightGridUniformBuffer;
-	MissParameters.LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
-
-	// Allow FRayTracingShaderBindingsWriter
-	// #yuriy-todo: ResourceBinder here appears to only be used to fill OutUniformBuffers. Add a dedicated helper for this? 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	static constexpr uint32 MaxUniformBuffers = UE_ARRAY_COUNT(FRayTracingShaderBindings::UniformBuffers);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	const FRHIUniformBuffer* MissData[MaxUniformBuffers] = {};
-	auto MissShader = View.ShaderMap->GetShader<FRayTracingLightingMS>();
-
-	int32 ParameterSlots = BindParameters(MissShader, MissParameters, MaxUniformBuffers, MissData);
-
-	int32 MissShaderPipelineIndex = FindRayTracingMissShaderIndex(View.MaterialRayTracingData.PipelineState, MissShader.GetRayTracingShader(), true);
-
-	RHICmdList.SetRayTracingMissShader(
-		View.MaterialRayTracingData.ShaderBindingTable,
-		RAY_TRACING_MISS_SHADER_SLOT_LIGHTING,
-		View.MaterialRayTracingData.PipelineState,
-		MissShaderPipelineIndex,
-		ParameterSlots, (FRHIUniformBuffer**)MissData, 0);
 }
 
 #endif // RHI_RAYTRACING
