@@ -17,6 +17,7 @@
 #include "../Hash.ush"
 #include "../Visualization.ush"
 #include "../ShaderPrint.ush"
+#include "../ShaderPrintNames.ush"
 #include "../Substrate/Substrate.ush"
 #include "../Substrate/SubstrateEvaluation.ush"
 #include "../Substrate/SubstrateVisualizeCommon.ush"
@@ -64,6 +65,7 @@ RaytracingAccelerationStructure TLAS;
 uint VisualizationMode;
 uint PickerDomain;
 uint OpaqueOnly;
+uint PrintPayload;
 float TimingScale;
 
 float TriangleHitCountMaxThreshold;
@@ -89,6 +91,221 @@ float4 AnisoDebugColor(float InAniso)
 float4 RoughnessDebugColor(float InRoughness)
 {
 	return float4(pow(InRoughness, 2.2f).xxx, 0.0f);
+}
+
+#define FontTitle FontEmerald
+#define FontValue FontYellow
+#define FontBackground float4(0, 0, 0, 0.25f)
+
+bool IsDebugCursorPixel(uint2 PixelCoord)
+{
+	const int2 CursorPixelCoord = int2(float2(View.CursorPosition) * View.ViewResolutionFraction);
+	return all(View.CursorPosition >= 0) && all(CursorPixelCoord == int2(PixelCoord));
+}
+
+void PrintPayloadUnderCursor(uint2 PixelCoord, FMaterialClosestHitPayload Payload)
+{
+	if (PrintPayload == 0 || !Payload.IsHit())
+	{
+		return;
+	}
+
+	FShaderPrintContext Ctx = InitShaderPrintContext(IsDebugCursorPixel(PixelCoord), uint2(50, 50));
+	if (!Ctx.bIsActive)
+	{
+		return;
+	}
+
+	// Hit
+	{
+		BeginTextBackground(Ctx);
+		Print(Ctx, TEXT("Hit"), FontTitle);
+		Newline(Ctx);
+
+		Print(Ctx, TEXT("Pixel               : ")); 
+		Print(Ctx, PixelCoord, FontValue, 9, 3);
+		Newline(Ctx);
+
+		Print(Ctx, TEXT("Normal              : "));
+		Print(Ctx, Payload.WorldNormal, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("FrontFace           : "));
+		Print(Ctx, Payload.IsFrontFace(), FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("TwoSided            : "));
+		Print(Ctx, Payload.IsTwoSided(), FontValue, 9, 3);
+		Newline(Ctx);
+
+		AddTextBackground(Ctx, FontBackground);
+		Newline(Ctx);
+	}
+
+#if SUBSTRATE_GBUFFER_FORMAT==1 && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(0, 0, 0);
+	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Payload.SubstrateData, SubstrateAddressing, Payload.SubstrateData);
+	const bool bHasBSDF = SubstratePixelHeader.ClosureCount > 0;
+#endif
+
+	// Material
+	{
+		BeginTextBackground(Ctx);
+		Print(Ctx, TEXT("Material"), FontTitle);
+		Newline(Ctx);
+
+#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+		Print(Ctx, TEXT("BaseColor           : "));
+		Print(Ctx, Payload.BaseColor, FontValue, 9, 3);
+		Newline(Ctx);
+#elif SUBSTRATE_GBUFFER_FORMAT==1
+		Print(Ctx, TEXT("ClosureCount        : "));
+		Print(Ctx, SubstratePixelHeader.ClosureCount, FontValue, 9, 3);
+		Newline(Ctx);
+
+		if (bHasBSDF)
+		{
+			// Properties of the first BSDF
+			const FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Payload.SubstrateData, SubstrateAddressing, SubstratePixelHeader);
+			const float3x3 TangentBasis = SubstrateGetBSDFSharedBasis(SubstratePixelHeader, BSDF, SubstrateAddressing);
+
+			Print(Ctx, TEXT("BaseColor           : "));
+			Print(Ctx, SubstrateGetBSDFBaseColor(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("DiffuseColor        : "));
+			Print(Ctx, SubstrateGetBSDFDiffuseColor(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("SpecularF0          : "));
+			Print(Ctx, SubstrateGetBSDFSpecularF0(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("Metallic            : "));
+			Print(Ctx, SubstrateGetBSDFMetallic(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("Specular            : "));
+			Print(Ctx, SubstrateGetBSDFSpecular(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("Roughness           : "));
+			Print(Ctx, SubstrateGetBSDFRoughness(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("Anisotropy          : "));
+			Print(Ctx, SubstrateGetBSDFAnisotropy(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("BSDF Normal         : "));
+			Print(Ctx, TangentBasis[2], FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("BSDF Tangent        : "));
+			Print(Ctx, TangentBasis[0], FontValue, 9, 3);
+			Newline(Ctx);
+		}
+
+		Print(Ctx, TEXT("IorOverride         : "));
+		Print(Ctx, Payload.IorOverride, FontValue, 9, 3);
+		Newline(Ctx);
+#else
+		Print(Ctx, TEXT("BaseColor           : "));
+		Print(Ctx, Payload.BaseColor, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("DiffuseColor        : "));
+		Print(Ctx, Payload.DiffuseColor, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("SpecularColor       : "));
+		Print(Ctx, Payload.SpecularColor, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Metallic            : "));
+		Print(Ctx, Payload.Metallic, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Specular            : "));
+		Print(Ctx, Payload.Specular, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Roughness           : "));
+		Print(Ctx, Payload.Roughness, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Anisotropy          : "));
+		Print(Ctx, Payload.Anisotropy, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("WorldTangent        : "));
+		Print(Ctx, Payload.WorldTangent, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Ior                 : "));
+		Print(Ctx, Payload.Ior, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("CustomData          : "));
+		Print(Ctx, Payload.CustomData, FontValue, 9, 3);
+		Newline(Ctx);
+#endif
+
+		AddTextBackground(Ctx, FontBackground);
+		Newline(Ctx);
+	}
+
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	// Blending
+	{
+		BeginTextBackground(Ctx);
+		Print(Ctx, TEXT("Blending"), FontTitle);
+		Newline(Ctx);
+
+		Print(Ctx, TEXT("ShadingModelID      : "));
+		PrintShadingModel(Ctx, Payload.ShadingModelID, FontValue);
+		Newline(Ctx);
+		Print(Ctx, TEXT("BlendingMode        : "));
+		Print(Ctx, Payload.BlendingMode, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Opacity             : "));
+		Print(Ctx, Payload.Opacity, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Holdout             : "));
+		Print(Ctx, Payload.IsHoldout(), FontValue, 9, 3);
+		Newline(Ctx);
+	#if SUBSTRATE_GBUFFER_FORMAT==1
+		Print(Ctx, TEXT("TransmittancePreCov : "));
+		Print(Ctx, Payload.TransmittancePreCoverage, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("ThinSurface         : "));
+		Print(Ctx, Payload.bIsThinSurface, FontValue, 9, 3);
+		Newline(Ctx);
+	#endif
+
+		AddTextBackground(Ctx, FontBackground);
+		Newline(Ctx);
+	}
+#endif
+
+	// Lighting
+	{
+		BeginTextBackground(Ctx);
+		Print(Ctx, TEXT("Lighting"), FontTitle);
+		Newline(Ctx);
+
+		Print(Ctx, TEXT("Radiance            : "));
+		Print(Ctx, Payload.Radiance, FontValue, 9, 3);
+		Newline(Ctx);
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+		Print(Ctx, TEXT("IndirectIrradiance  : "));
+		Print(Ctx, Payload.IndirectIrradiance, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("LightingChannelMask : "));
+		Print(Ctx, Payload.PrimitiveLightingChannelMask, FontValue, 9, 3);
+		Newline(Ctx);
+	#if SUBSTRATE_GBUFFER_FORMAT==1
+		Print(Ctx, TEXT("HasIndirectLighting : "));
+		Print(Ctx, Payload.HasIndirectLighting(), FontValue, 9, 3);
+		Newline(Ctx);
+
+		if (bHasBSDF)
+		{
+			Print(Ctx, TEXT("MaterialAO          : "));
+			Print(Ctx, SubstrateGetIrradianceAndAO(SubstratePixelHeader).MaterialAO, FontValue, 9, 3);
+			Newline(Ctx);
+		}
+	#else
+		Print(Ctx, TEXT("GBufferAO           : "));
+		Print(Ctx, Payload.GBufferAO, FontValue, 9, 3);
+		Newline(Ctx);
+	#endif
+#endif
+
+		AddTextBackground(Ctx, FontBackground);
+		Newline(Ctx);
+	}
 }
 
 float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
@@ -147,6 +364,8 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 #endif
 	}
 
+	PrintPayloadUnderCursor(PixelCoord, Payload);
+
 	if (Payload.IsHit())
 	{
 		// 1. Non-material dependent debug view
@@ -183,8 +402,7 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 		BRANCH
 		if (VisualizationMode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA)
 		{
-			uint2 CursorPixelCoord = GetCursorPos() * View.ViewResolutionFraction;
-			FShaderPrintContext Ctx = InitShaderPrintContext(all(CursorPixelCoord == PixelCoord), uint2(50, 50));
+			FShaderPrintContext Ctx = InitShaderPrintContext(IsDebugCursorPixel(PixelCoord), uint2(50, 50));
 			if (Ctx.bIsActive)
 			{
 				//const FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Payload.SubstrateData, SubstrateAddressing, SubstratePixelHeader); // Take the parameter of the first BSDF
