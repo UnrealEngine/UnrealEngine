@@ -31,6 +31,13 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.Add("D3D12RHI");
 			}
 
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
+			{
+				// Only IVulkanDynamicRHI is used, through GDynamicRHI, so the module is not linked.
+				AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
+				PrivateIncludePathModuleNames.Add("VulkanRHI");
+			}
+
 		}
 	}
 }

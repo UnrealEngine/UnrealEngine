@@ -6,6 +6,8 @@
 
 #include "SharedMemoryMediaTypes.h"
 
+class FRHICommandList;
+
 
 /** This is the interface to the platform specific functions needed by shared memory media. 
  *  It is mostly about the platform specific implementation of cross gpu textures.
@@ -29,6 +31,20 @@ public:
 
 	/** Release any platform specific resources related to the indexed texture */
 	virtual void ReleaseSharedTexture(uint32 BufferIdx) {};
+
+	/**
+	 * Takes a shared texture from the other processes before this one copies into or out of it, and gives it back after.
+	 * The texture is in SRVMask access at both calls, and the copy is recorded between them.
+	 * Anything that tells the other processes the copy is done must come after EndSharedAccess.
+	 */
+	virtual void BeginSharedAccess(FRHICommandList& RHICmdList, FRHITexture* SharedTexture) {}
+	virtual void EndSharedAccess(FRHICommandList& RHICmdList, FRHITexture* SharedTexture) {}
+
+	/** Whether BeginSharedAccess and EndSharedAccess do anything, so that callers can skip the passes that call them */
+	virtual bool NeedsSharedAccess() const
+	{
+		return false;
+	}
 };
 
 /** Factory of registered FSharedMemoryMediaPlatform RHI implementations. Use RegisterPlatformForRhi to register them. */

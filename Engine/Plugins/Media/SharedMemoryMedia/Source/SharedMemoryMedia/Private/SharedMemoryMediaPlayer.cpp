@@ -928,7 +928,11 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, SharedMemoryMedia_CopyToSampleCommon, "SharedMemoryMedia_CopyToSampleCommon");
 
+		// Before the frame ack fence below, which lets the sender take the texture back. TransitionAndCopyTexture leaves
+		// the shared texture in SRVMask access again, as EndSharedAccess expects.
+		PlatformData->BeginSharedAccess(RHICmdList, SharedCrossGpuTextures[SharedMemoryIdx]);
 		TransitionAndCopyTexture(RHICmdList, SharedCrossGpuTextures[SharedMemoryIdx], SampleCommonTexture->GetResource()->GetTextureRHI(), CopyInfo);
+		PlatformData->EndSharedAccess(RHICmdList, SharedCrossGpuTextures[SharedMemoryIdx]);
 	}
 	else
 	{

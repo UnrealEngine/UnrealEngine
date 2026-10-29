@@ -23,6 +23,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCopyToSharedGpuTexturePass, )
 	RDG_TEXTURE_ACCESS(DstTexture, ERHIAccess::CopyDest)
 END_SHADER_PARAMETER_STRUCT()
 
+BEGIN_SHADER_PARAMETER_STRUCT(FSharedGpuTextureAccessPass, )
+	RDG_TEXTURE_ACCESS(SharedTexture, ERHIAccess::SRVMask)
+END_SHADER_PARAMETER_STRUCT()
+
 
 namespace UE::SMMCapture
 {
@@ -38,6 +42,35 @@ namespace UE::SMMCapture
 		return Rect.Min.X >= 0         && Rect.Min.Y >= 0          // top-left should be 0+
 			&& Rect.Max.X <= Size.X    && Rect.Max.Y <= Size.Y     // bottom-right should be within the size bounds
 			&& Rect.Min.X < Rect.Max.X && Rect.Min.Y < Rect.Max.Y; // Min should be less than Max.
+	}
+
+	/** Adds a pass that takes the shared texture from the receivers (bBegin) or gives it back, if the platform needs it. */
+	static void AddSharedAccessPass(FRDGBuilder& GraphBuilder, const TSharedPtr<FSharedMemoryMediaPlatform, ESPMode::ThreadSafe>& Platform, FRDGTextureRef SharedTexture, bool bBegin)
+	{
+		if (!Platform->NeedsSharedAccess())
+		{
+			return;
+		}
+
+		FSharedGpuTextureAccessPass* PassParameters = GraphBuilder.AllocParameters<FSharedGpuTextureAccessPass>();
+		PassParameters->SharedTexture = SharedTexture;
+
+		// The SRVMask access is what the platform hands the texture over in. It needs both the Compute and Raster flags.
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("SharedMemoryMedia%sSharedAccess", bBegin ? TEXT("Begin") : TEXT("End")),
+			PassParameters,
+			ERDGPassFlags::Compute | ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverCull,
+			[Platform, SharedTexture, bBegin](FRHICommandList& RHICmdList)
+			{
+				if (bBegin)
+				{
+					Platform->BeginSharedAccess(RHICmdList, SharedTexture->GetRHI());
+				}
+				else
+				{
+					Platform->EndSharedAccess(RHICmdList, SharedTexture->GetRHI());
+				}
+			});
 	}
 }
 
@@ -419,19 +452,23 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 
 	PassParameters->SrcTexture = InSourceTexture;
 
-	PassParameters->DstTexture = GraphBuilder.RegisterExternalTexture(
+	FRDGTextureRef SharedTexture = GraphBuilder.RegisterExternalTexture(
 		CreateRenderTarget(SharedCrossGpuTextures[SharedTextureIdx], *FString::Printf(TEXT("SharedCrossGpuTextures_%d"), SharedTextureIdx)));
+
+	PassParameters->DstTexture = SharedTexture;
 
 	// We increment RunningTasksCount here because the RDG build will run on an RHI related thread,
 	// so for the purposes of waiting for resources to be freed, we must include the AddPass lambda execution,
 	// which contains the async task that will decrement RunningTasksCount.
 	RunningTasksCount++;
 
+	// In its own pass, so that the platform takes the texture from the receivers only once they are done with it. It runs
+	// inline on the render thread (immediate command list), so it finishes before the passes after it are recorded. Passes
+	// without parameters are never culled.
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("Copy%sToSharedGpuTexture", InSourceTexture->Name),
-		PassParameters,
-		ERDGPassFlags::Copy,
-		[InSourceTexture, SharedTextureIdx, CopyInfo, this](FRHICommandList& RHICmdList)
+		RDG_EVENT_NAME("WaitForSharedGpuTexture"),
+		ERDGPassFlags::None,
+		[SharedTextureIdx, this](FRHICommandListImmediate& RHICmdList)
 		{
 			// bTextureReadyFenceBusy will also signal that the resource is safe to reuse
 			if (bTextureReadyFenceBusy[SharedTextureIdx])
@@ -450,10 +487,28 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 
 			// This flag will be cleared by the async task when the receiver is done with the shared cross gpu texture
 			bTextureReadyFenceBusy[SharedTextureIdx] = true;
+		});
 
-			// Do the copy
+	UE::SMMCapture::AddSharedAccessPass(GraphBuilder, PlatformData, SharedTexture, true /* bBegin */);
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("Copy%sToSharedGpuTexture", InSourceTexture->Name),
+		PassParameters,
+		ERDGPassFlags::Copy,
+		[InSourceTexture, SharedTextureIdx, CopyInfo, this](FRHICommandList& RHICmdList)
+		{
 			RHICmdList.CopyTexture(InSourceTexture->GetRHI(), SharedCrossGpuTextures[SharedTextureIdx], CopyInfo);
+		});
 
+	UE::SMMCapture::AddSharedAccessPass(GraphBuilder, PlatformData, SharedTexture, false /* bBegin */);
+
+	// After the platform gave the texture back, since the fence tells the receivers that they can take it. Inline like the
+	// wait, so it never runs before the wait has finished.
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("SignalSharedGpuTexture"),
+		ERDGPassFlags::None,
+		[SharedTextureIdx, this](FRHICommandListImmediate& RHICmdList)
+		{
 			// Write GPU fence
 			RHICmdList.WriteGPUFence(TextureReadyFences[SharedTextureIdx]);
 
