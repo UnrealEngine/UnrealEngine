@@ -2623,6 +2623,7 @@ static bool IsMaterialPaintChannel(EWaterInputPaintChannel Channel)
 // RGBA selector for a channel (1 in its canvas component, 0 elsewhere). Used both to tint the additive
 // paint stamp and to build the channel-isolated modulate erase brush. The two packed canvases share the same
 // R/G/B layout (sim: accel/drag/spline-match; material: normal/foam/custom), so the component mask repeats.
+// Alpha is never a channel: the additive canvas blend is CW_RGB and cannot write it.
 FLinearColor UShallowWaterRiverComponent::WaterInputPaintChannelMask(EWaterInputPaintChannel Channel)
 {
 	switch (Channel)

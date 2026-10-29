@@ -46,12 +46,18 @@ enum EShallowWaterRenderState : int
 UENUM(BlueprintType)
 enum class EWaterInputPaintChannel : uint8
 {
-	Acceleration,	// SimPaintRT.R - scales local flow magnitude
-	Drag,			// SimPaintRT.G - damps fast areas
-	SplineMatch,    // SimPaintRT.B - spline-match weight (B, not A: the canvas additive blend uses CW_RGB and cannot write alpha)
-	NormalMask,		// MaterialPaintRT.R - render-time normal blend mask
-	Foam,			// MaterialPaintRT.G - render-time foam mask
-	Custom,			// MaterialPaintRT.B - render-time custom mask (project-defined)
+	/** SimPaintRT.R - scales local flow magnitude */
+	Acceleration,
+	/** SimPaintRT.G - damps fast areas */
+	Drag,
+	/** SimPaintRT.B - spline-match weight */
+	SplineMatch,
+	/** MaterialPaintRT.R - render-time normal blend mask */
+	NormalMask,
+	/** MaterialPaintRT.G - render-time foam mask */
+	Foam,
+	/** MaterialPaintRT.B - render-time custom mask (project-defined) */
+	Custom,
 };
 
 
