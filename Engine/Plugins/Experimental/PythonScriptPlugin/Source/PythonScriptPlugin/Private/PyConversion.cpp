@@ -19,6 +19,7 @@
 #include "PyWrapperTypeRegistry.h"
 #include "PyWriteScope.h"
 
+#include "Kismet/BlueprintTypeConversions.h"
 #include "Templates/Casts.h"
 #include "UObject/UnrealType.h"
 #include "UObject/EnumProperty.h"
@@ -66,17 +67,33 @@ namespace PyConversion
 namespace Internal
 {
 
-/** Cast to the wrapped type of the struct, also accepting a value of the struct that was created before that type existed or while it was stale (it is not an instance of it) */
+/** Cast to the wrapped type of the struct, also accepting a value of the struct that was created before that type existed or while it was stale (it is not an instance of it), or of a struct Blueprint converts to it implicitly (eg, FVector2D to FDeprecateSlateVector2D) */
 FPyWrapperStruct* CastPyObjectToStruct(PyObject* InPyObj, const UScriptStruct* InStruct, PyTypeObject* InWrappedType, FPyConversionResult& OutResult)
 {
 	FPyWrapperStruct* PyStruct = FPyWrapperStruct::CastPyObject(InPyObj, InWrappedType, &OutResult);
 	if (!PyStruct && !PyErr_Occurred())
 	{
 		FPyWrapperStructPtr AnyStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::CastPyObject(InPyObj, &OutResult));
-		if (AnyStruct && AnyStruct->ScriptStruct && AnyStruct->StructInstance && AnyStruct->ScriptStruct->IsChildOf(InStruct))
+		if (AnyStruct && AnyStruct->ScriptStruct && AnyStruct->StructInstance)
 		{
-			OutResult = FPyConversionResult::SuccessWithCoercion();
-			return AnyStruct.Release();
+			if (AnyStruct->ScriptStruct->IsChildOf(InStruct))
+			{
+				OutResult = FPyConversionResult::SuccessWithCoercion();
+				return AnyStruct.Release();
+			}
+
+			using namespace UE::Kismet::BlueprintTypeConversions;
+			if (TOptional<ConversionFunctionPairT> Conversion = FStructConversionTable::Get().GetConversionFunction(AnyStruct->ScriptStruct, InStruct))
+			{
+				FPyWrapperStructPtr ConvertedStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::New(InWrappedType));
+				if (FPyWrapperStruct::Init(ConvertedStruct) != 0)
+				{
+					return nullptr;
+				}
+				Conversion->Key(AnyStruct->StructInstance, ConvertedStruct->StructInstance);
+				OutResult = FPyConversionResult::SuccessWithCoercion();
+				return ConvertedStruct.Release();
+			}
 		}
 		OutResult = FPyConversionResult::Failure();
 	}
