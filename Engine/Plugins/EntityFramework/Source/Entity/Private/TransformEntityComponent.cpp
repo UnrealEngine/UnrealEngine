@@ -1200,11 +1200,6 @@ void SceneGraph::operator_U_2eGetGlobalTransform_U(TNonNullPtr<entity> Entity, F
 	OutGlobalTransform = VerseSpatialMath::CreateFromFTransform(UE::SceneGraphAPI::GetGlobalFTransform(Entity));
 }
 
-void SceneGraph::operator_U_2eGetGlobalTransformPredicts_U(TNonNullPtr<entity> Entity, FVTransform& OutGlobalTransform)
-{
-	OutGlobalTransform = VerseSpatialMath::CreateFromFTransform(UE::SceneGraphAPI::GetGlobalFTransform(Entity));
-}
-
 void SceneGraph::operator_U_2eGetLocalTransform_U(TNonNullPtr<entity> Entity, FVTransform& OutLocalTransform)
 {
 	OutLocalTransform = VerseSpatialMath::CreateFromFTransform(UE::SceneGraphAPI::GetLocalFTransform(Entity));
@@ -1217,12 +1212,7 @@ TOptional<TInterfaceInstance<origin> > SceneGraph::operator_U_2eGetOrigin_U(TNon
 
 void SceneGraph::operator_U_2eSetGlobalTransform_U(TNonNullPtr<entity> Entity, FVTransform const &NewGlobalTransform)
 {
-	UE::SceneGraphAPI::SetGlobalFTransform(Entity, VerseSpatialMath::GetFTransform(NewGlobalTransform));
-}
-
-void SceneGraph::operator_U_2eSetGlobalTransformPredicts_U(TNonNullPtr<entity> Entity, FVTransform const &NewGlobalTransform)
-{
-	/** An entity the client cannot resolve aborts the prediction instead of moving a stale copy. */
+	/** Inside a client prediction, an entity the client cannot resolve aborts the prediction instead of moving a stale copy. */
 	if (VersePredicts().ClientShouldAbortOnAccessOf(Entity.Get()))
 	{
 		VersePredicts().ClientAbortCurrentPredictsContext();

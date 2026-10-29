@@ -170,9 +170,11 @@ transform_component<native><public> := class<final><final_super>(component):
     OnRep_OriginProxyInternal<private><native>()<transacts>:void
 
 @doc("Returns the global transform of this entity, in the case the entity does not have a transform_component it will return the transform of the first parent that has a transform")
-(InEntity:entity).GetGlobalTransform<native><public>()<transacts>:transform
+(InEntity:entity).GetGlobalTransform<native><public>()<predicts><transacts>:transform
 
-(InEntity:entity).GetGlobalTransformPredicts<native><epic_internal>()<predicts><transacts>:transform
+@deprecated{Message := "Use GetGlobalTransform, which carries <predicts>."}
+(InEntity:entity).GetGlobalTransformPredicts<epic_internal>()<predicts><transacts>:transform =
+    InEntity.GetGlobalTransform()
 
 @doc("Returns the local transform of this entity, in the case the entity does not have a transform_component it will return identity")
 (InEntity:entity).GetLocalTransform<native><public>()<transacts>:transform
@@ -180,11 +182,13 @@ transform_component<native><public> := class<final><final_super>(component):
 @doc("Returns the origin of the entity in any, in the case the entity does not have a transform_component the method will fail")
 (InEntity:entity).GetOrigin<native><public>()<transacts><decides>:origin
 
-@doc("Sets the global transform of this entity, in the case the entity does not have a transform_component it will create one and set its global transform")
-(InEntity:entity).SetGlobalTransform<native><public>(NewGlobalTransform:transform)<transacts>:void
+@doc("Sets the global transform of this entity, in the case the entity does not have a transform_component it will create one and set its global transform. {
+}From <predicts> code on a client it moves the local copy, which the replicated transform later confirms or corrects.")
+(InEntity:entity).SetGlobalTransform<native><public>(NewGlobalTransform:transform)<predicts><transacts>:void
 
-@doc("SetGlobalTransform callable from <predicts> code: on a client it moves the local copy, which the replicated transform later confirms or corrects.")
-(InEntity:entity).SetGlobalTransformPredicts<native><epic_internal>(NewGlobalTransform:transform)<predicts><transacts>:void
+@deprecated{Message := "Use SetGlobalTransform, which carries <predicts>."}
+(InEntity:entity).SetGlobalTransformPredicts<epic_internal>(NewGlobalTransform:transform)<predicts><transacts>:void =
+    InEntity.SetGlobalTransform(NewGlobalTransform)
 
 @doc("Sets the local transform of this entity, in the case the entity does not have a transform_component it will create one and set its local transform")
 (InEntity:entity).SetLocalTransform<native><public>(NewLocalTransform:transform)<transacts>:void
