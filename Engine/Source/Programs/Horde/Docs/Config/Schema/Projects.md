@@ -148,7 +148,7 @@ Name | Description
 ---- | -----------
 `scaleOutFactor` | `number`<br>Factor translating queue size to additional agents to grow the pool with The result is always rounded up to nearest integer. Example: if there are 20 jobs in queue, a factor 0.25 will result in 5 new agents being added (20 * 0.25)
 `scaleInFactor` | `number`<br>Factor by which to shrink the pool size with when queue is empty Applied only to idle agents - busy agents (active lease or status != Ok) are always preserved. Example: with 80 busy and 8 idle agents, a value of 0.9 keeps 80 + (8 * 0.9) = 87 agents.
-`samplePeriodMin` | `integer`<br>How far back in time to look for job batches (that potentially are in the queue)
+`samplePeriodMin` | `integer`<br>Ready batches that have been waiting longer than this are ignored
 `readyTimeThresholdSec` | `integer`<br>Time spent in ready state before considered truly waiting for an agent<br>A job batch can be in ready state before getting picked up and executed. This threshold will help ensure only batches that have been waiting longer than this value will be considered.
 
 ## ComputeQueueAwsMetricSettings

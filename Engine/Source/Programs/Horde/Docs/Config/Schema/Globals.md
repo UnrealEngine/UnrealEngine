@@ -114,9 +114,9 @@ Name | Description
 `exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
 `secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
+`storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
 `symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
-`storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
 
 ## AnalyticsConfig
 
@@ -489,7 +489,7 @@ Name | Description
 ---- | -----------
 `scaleOutFactor` | `number`<br>Factor translating queue size to additional agents to grow the pool with The result is always rounded up to nearest integer. Example: if there are 20 jobs in queue, a factor 0.25 will result in 5 new agents being added (20 * 0.25)
 `scaleInFactor` | `number`<br>Factor by which to shrink the pool size with when queue is empty Applied only to idle agents - busy agents (active lease or status != Ok) are always preserved. Example: with 80 busy and 8 idle agents, a value of 0.9 keeps 80 + (8 * 0.9) = 87 agents.
-`samplePeriodMin` | `integer`<br>How far back in time to look for job batches (that potentially are in the queue)
+`samplePeriodMin` | `integer`<br>Ready batches that have been waiting longer than this are ignored
 `readyTimeThresholdSec` | `integer`<br>Time spent in ready state before considered truly waiting for an agent<br>A job batch can be in ready state before getting picked up and executed. This threshold will help ensure only batches that have been waiting longer than this value will be considered.
 
 ## ComputeQueueAwsMetricSettings
@@ -619,55 +619,6 @@ Name | Description
 ---- | -----------
 `vaultUri` | `string`<br>The Uri to the Azure Key Vault.
 
-## SymbolsConfig
-
-Configuration for the tools system
-
-Name | Description
----- | -----------
-`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>List of symbol stores
-
-## SymbolStoreConfig
-
-Configuration for a symbol store
-
-Name | Description
----- | -----------
-`id` | `string`<br>Identifier for this store
-`namespaceId` | `string`<br>Configuration for the symbol store backend
-`public` | `boolean`<br>Whether to make this store available without auth
-`acl` | [AclConfig](#aclconfig)<br>Access to the symbol store
-
-## ToolsConfig
-
-Configuration for the tools system
-
-Name | Description
----- | -----------
-`tools` | [ToolConfig](#toolconfig)`[]`<br>Tool configurations
-
-## ToolConfig
-
-Options for configuring a tool
-
-Name | Description
----- | -----------
-`id` | `string`<br>Unique identifier for the tool
-`name` | `string`<br>Name of the tool
-`description` | `string`<br>Description for the tool
-`category` | `string`<br>Category for the tool. Will cause the tool to be shown in a different tab in the dashboard.
-`group` | `string`<br>Grouping key for different variations of the same tool. The dashboard will show these together.
-`platforms` | `string[]`<br>Platforms for this tool. Takes the form of a NET RID (https://learn.microsoft.com/en-us/dotnet/core/rid-catalog).
-`public` | `boolean`<br>Whether this tool should be exposed for download on a public endpoint without authentication
-`showInUgs` | `boolean`<br>Whether to show this tool for download in the UGS tools menu
-`showInDashboard` | `boolean`<br>Whether to show this tool for download in the dashboard
-`showInToolbox` | `boolean`<br>Whether to show this tool for download in Unreal Toolbox
-`metadata` | `string` `->` `string`<br>Metadata for this tool
-`namespaceId` | `string`<br>Default namespace for new deployments of this tool
-`maxDeployments` | `integer`<br>Maximum number of ready deployments to retain for this tool. When exceeded, the oldest deployments are removed once they are no longer needed to serve any client.
-`maxStagedDeployments` | `integer`<br>Maximum number of deployments which may be waiting to be prepared (or have failed to be) at once. These are not counted against , so that uploading a new deployment never removes one which clients are still using. Further uploads are rejected until a staged deployment becomes ready or is cancelled.
-`acl` | [AclConfig](#aclconfig)<br>Permissions for the tool
-
 ## StorageConfig
 
 Configuration for storage
@@ -680,7 +631,7 @@ Name | Description
 `gcQueueLimit` | `integer`<br>Maximum number of entries in a namespace's Redis GC queue before the blob scanner pauses. Default 50,000.
 `enablePerNamespaceQueueIsolation` | `boolean`<br>Whether to isolate GC queue limits per-namespace. When false (default), one backed-up namespace pauses the scanner for ALL namespaces. When true, only the backed-up namespace is paused and its blobs are deferred.
 `gcBlobIngestionBatchSize` | `integer`<br>Number of blobs to process per blob-ingestion tick (TickBlobsAsync). Default 500. Raise to increase scan throughput when catching up on a backlog of unscanned blobs.
-`gcBatchSize` | `integer`<br>Number of GC queue entries each worker processes together. Default 1 (per-blob behavior). When greater than 1, a batch costs a fixed number of round trips: one reachability query per collection (repeated for imports until nothing new is found), one metadata read, one batch object delete, one metadata delete, one cascade publish and one queue ack. Only the S3 backend deletes a batch of objects in one request; other backends delete them one at a time, so keep this at 1 for them. Values of 50-200 recommended, with fewer workers than the per-blob path needs.
+`gcBatchSize` | `integer`<br>Number of GC queue entries each worker processes together. Default 1 (per-blob behavior). When greater than 1, a batch costs one refs query, one indexed import lookup per entry not targeted by a ref (run with bounded parallelism), one metadata read, one batch object delete, one metadata delete, one cascade publish and one queue ack. Only the S3 backend deletes a batch of objects in one request; other backends delete them one at a time, so keep this at 1 for them. Values of 50-200 recommended, with fewer workers than the per-blob path needs.
 `enableGcRepair` | `boolean`<br>Enables creation and execution of bounded historical GC repair scans. Existing runs remain visible and may still be stopped while this is disabled.
 `gcRepairDefaults` | [GcRepairTuning](#gcrepairtuning)<br>Initial performance settings for newly-created GC repair runs.
 `gcRepairRetryBaseDelaySecs` | `number`<br>Delay before a GC repair run retries after a transient failure (a database or Redis timeout or connection error). Doubles with each consecutive failure up to , with +/-20% jitter.
@@ -761,3 +712,52 @@ Name | Description
 `gcDelayHrs` | `number`<br>How long to keep newly uploaded orphanned objects before allowing them to be deleted, in hours.
 `enableAliases` | `boolean`<br>Support querying exports by their aliases
 `acl` | [AclConfig](#aclconfig)<br>Access list for this namespace
+
+## SymbolsConfig
+
+Configuration for the tools system
+
+Name | Description
+---- | -----------
+`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>List of symbol stores
+
+## SymbolStoreConfig
+
+Configuration for a symbol store
+
+Name | Description
+---- | -----------
+`id` | `string`<br>Identifier for this store
+`namespaceId` | `string`<br>Configuration for the symbol store backend
+`public` | `boolean`<br>Whether to make this store available without auth
+`acl` | [AclConfig](#aclconfig)<br>Access to the symbol store
+
+## ToolsConfig
+
+Configuration for the tools system
+
+Name | Description
+---- | -----------
+`tools` | [ToolConfig](#toolconfig)`[]`<br>Tool configurations
+
+## ToolConfig
+
+Options for configuring a tool
+
+Name | Description
+---- | -----------
+`id` | `string`<br>Unique identifier for the tool
+`name` | `string`<br>Name of the tool
+`description` | `string`<br>Description for the tool
+`category` | `string`<br>Category for the tool. Will cause the tool to be shown in a different tab in the dashboard.
+`group` | `string`<br>Grouping key for different variations of the same tool. The dashboard will show these together.
+`platforms` | `string[]`<br>Platforms for this tool. Takes the form of a NET RID (https://learn.microsoft.com/en-us/dotnet/core/rid-catalog).
+`public` | `boolean`<br>Whether this tool should be exposed for download on a public endpoint without authentication
+`showInUgs` | `boolean`<br>Whether to show this tool for download in the UGS tools menu
+`showInDashboard` | `boolean`<br>Whether to show this tool for download in the dashboard
+`showInToolbox` | `boolean`<br>Whether to show this tool for download in Unreal Toolbox
+`metadata` | `string` `->` `string`<br>Metadata for this tool
+`namespaceId` | `string`<br>Default namespace for new deployments of this tool
+`maxDeployments` | `integer`<br>Maximum number of ready deployments to retain for this tool. When exceeded, the oldest deployments are removed once they are no longer needed to serve any client.
+`maxStagedDeployments` | `integer`<br>Maximum number of deployments which may be waiting to be prepared (or have failed to be) at once. These are not counted against , so that uploading a new deployment never removes one which clients are still using. Further uploads are rejected until a staged deployment becomes ready or is cancelled.
+`acl` | [AclConfig](#aclconfig)<br>Permissions for the tool
