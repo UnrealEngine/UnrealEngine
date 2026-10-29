@@ -7,9 +7,9 @@
 #include "../RayTracing/RayTracingDeferredShadingCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingPayloadCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
-#include "LumenRef.ush"
-#include "LumenRefWorldCache.ush"
-#include "LumenRefRayTracing.ush"
+#include "LumenPT.ush"
+#include "LumenPTWorldCache.ush"
+#include "LumenPTRayTracing.ush"
 
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
@@ -21,11 +21,11 @@ RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 StructuredBuffer<uint> WorldCacheCompactedEntryCount;
 RWStructuredBuffer<uint> RWWorldCacheSelectedEntry;
 
-float LumenRefMaxTraceDistance;
+float LumenPTMaxTraceDistance;
 uint WorldCacheDebugMode;
 int DebugMode;
 
-LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
+LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTWorldCacheVisualize)
 {
 	// Debug pass tracing a single ray for the pixel under the mouse cursor
 	const int2 DebugScreenCoord = GetDebugScreenCoord();
@@ -45,7 +45,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
 	Ray.Origin = View.TranslatedWorldCameraOrigin;
 	Ray.Direction = CameraVector;
 	Ray.TMin = 0.0f;
-	Ray.TMax = LumenRefMaxTraceDistance;
+	Ray.TMax = LumenPTMaxTraceDistance;
 
 	FRayCone RayCone = (FRayCone)0;
 	FRayTracedLightingContext Context = CreateRayTracedLightingContext(
@@ -53,7 +53,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
 		DebugScreenCoord,
 		/*LinearCoord*/ 0,
 		RAY_FLAG_NONE,
-		LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
+		LUMEN_PT_MAX_TRAVERSAL_ITERATIONS,
 		/*bMeshSectionVisibilityTest*/ true);
 
 	Context.HitGroupData = HitGroupData;
@@ -116,7 +116,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
 				// Visualize ray which marked this entry
 				if (WorldCacheDebugMode == WORLD_CACHE_DEBUG_MODE_SPAWN_RAY)
 				{
-					FWorldCacheDebugData EntryDebugData = UnpackWorldCacheDebugData(LumenRefWorldCacheDebugData[WorldCacheSample.HashTableIndex]);
+					FWorldCacheDebugData EntryDebugData = UnpackWorldCacheDebugData(LumenPTWorldCacheDebugData[WorldCacheSample.HashTableIndex]);
 					if (EntryDebugData.bValid)
 					{
 						AddLineTWS(DebugContext, EntryDebugData.RayTranslatedWorldOrigin, WorldCacheSample.TranslatedWorldPosition, ColorOrange);

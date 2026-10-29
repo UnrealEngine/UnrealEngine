@@ -37,7 +37,7 @@
 #include "Math/Color.h"
 #include "MegaLights/MegaLights.h"
 #include "MegaLights/MegaLightsViewState.h"
-#include "LumenRef/LumenRef.h"
+#include "LumenPT/LumenPT.h"
 #include "Misc/LargeWorldCoordinates.h"
 #include "MultiGPU.h"
 #include "PipelineStateCache.h"
@@ -587,9 +587,9 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 
 		if (ViewFamily.EngineShowFlags.Lighting)
 		{
-			if (LumenRef::IsEnabledForIndirectLighting(ViewFamily))
+			if (LumenPT::IsEnabledForIndirectLighting(ViewFamily))
 			{
-				DiffuseIndirectMethod = EDiffuseIndirectMethod::LumenRef;
+				DiffuseIndirectMethod = EDiffuseIndirectMethod::LumenPT;
 			}
 			else if (ShouldRenderLumenDiffuseGI(Scene, View))
 			{
@@ -636,9 +636,9 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 				}
 			}
 		
-			if (LumenRef::IsEnabledForIndirectLighting(ViewFamily))
+			if (LumenPT::IsEnabledForIndirectLighting(ViewFamily))
 			{
-				ReflectionsMethod = EReflectionsMethod::LumenRef;
+				ReflectionsMethod = EReflectionsMethod::LumenPT;
 			}
 			else if (ShouldRenderLumenReflections(View))
 			{
@@ -649,7 +649,7 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 				ReflectionsMethod = EReflectionsMethod::SSR;
 			}
 
-			if (!LumenRef::IsEnabledForIndirectLighting(ViewFamily) && ShouldRenderLumenReflectionsWater(View))
+			if (!LumenPT::IsEnabledForIndirectLighting(ViewFamily) && ShouldRenderLumenReflectionsWater(View))
 			{
 				ReflectionsMethodWater = EReflectionsMethod::Lumen;
 			}
@@ -890,7 +890,7 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 	FSceneTextures& SceneTextures,
 	FInstanceCullingManager& InstanceCullingManager,
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
-	const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
+	const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 	FDynamicShadowsTaskData* DynamicShadowsTaskData,
 	FRDGTextureRef LightingChannelsTexture,
 	FAsyncLumenIndirectLightingOutputs& Outputs)
@@ -898,9 +898,9 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod);
 	const bool bAsyncComputeReflections = LumenReflections::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod, GetViewPipelineState(Views[0]).ReflectionsMethod);
 
-	if (LumenRef::IsEnabledForIndirectLighting(ViewFamily))
+	if (LumenPT::IsEnabledForIndirectLighting(ViewFamily))
 	{
-		if (!LumenRef::UseAsyncCompute(ViewFamily))
+		if (!LumenPT::UseAsyncCompute(ViewFamily))
 		{
 			return;
 		}
@@ -926,7 +926,7 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 
 			// Write shadow GPU instance data prior to launching async compute tasks to avoid the early join back to graphics.
 			if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen 
-				|| ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenRef)
+				|| ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
 			{
 				FinishDynamicShadowMeshPassSetup(GraphBuilder, DynamicShadowsTaskData);
 				break;
@@ -951,9 +951,9 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
 		FAsyncLumenIndirectLightingOutputs::FViewOutputs& ViewOutputs = Outputs.ViewOutputs[ViewIndex];
 
-		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenRef)
+		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
 		{
-			RenderLumenRef(GraphBuilder, View, ViewIndex, SceneTextures, LumenRefFrameTemporaries, ERDGPassFlags::AsyncCompute);
+			RenderLumenPT(GraphBuilder, View, ViewIndex, SceneTextures, LumenPTFrameTemporaries, ERDGPassFlags::AsyncCompute);
 		}
 		else if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
 		{
@@ -995,7 +995,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 	FRDGBuilder& GraphBuilder,
 	FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
-	const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
+	const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
 	FRDGTextureRef LightingChannelsTexture,
 	bool bCompositeRegularLumenOnly,
 	bool bIsVisualizePass,
@@ -1075,12 +1075,12 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 		FScreenSpaceReflectionTileClassification ScreenSpaceReflectionTileClassification;
 		bool bRunSSRTiledComposite = false;
 
-		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenRef)
+		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
 		{
 			const ELumenIndirectLightingSteps StepsLeft = AsyncLumenIndirectLightingOutputs.StepsLeft;
 			if (EnumHasAnyFlags(StepsLeft, ELumenIndirectLightingSteps::ScreenProbeGather))
 			{
-				RenderLumenRef(GraphBuilder, View, ViewIndex, SceneTextures, LumenRefFrameTemporaries, ERDGPassFlags::Compute);
+				RenderLumenPT(GraphBuilder, View, ViewIndex, SceneTextures, LumenPTFrameTemporaries, ERDGPassFlags::Compute);
 			}
 		}
 		else if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::SSGI)
@@ -1203,9 +1203,9 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 				View.ViewState->Lumen.SafeRelease();
 			}
 
-			if (!LumenRef::IsEnabledForIndirectLighting(ViewFamily))
+			if (!LumenPT::IsEnabledForIndirectLighting(ViewFamily))
 			{
-				View.ViewState->LumenRef.SafeRelease();
+				View.ViewState->LumenPT.SafeRelease();
 			}
 
 			if (!bMegaLights)
@@ -1236,7 +1236,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 		FRDGTextureRef AmbientOcclusionMask = DenoiserInputs.AmbientOcclusionMask;
 
 		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
-			|| ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenRef)
+			|| ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
 		{
 			// NOP
 		}
@@ -1329,7 +1329,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 		const bool bApplyDiffuseIndirect = (DenoiserOutputs.Textures[0] || AmbientOcclusionMask) 
 			&& (!bIsVisualizePass || ViewPipelineState.DiffuseIndirectDenoiser != IScreenSpaceDenoiser::EMode::Disabled || ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
 			&& !(IsMetalPlatform(ShaderPlatform) && !IsMetalSM5Platform(ShaderPlatform) && !IsMetalSM6Platform(ShaderPlatform))
-			&& ViewPipelineState.DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenRef;
+			&& ViewPipelineState.DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenPT;
 
 		// When Lumen visualization is enabled, clear the scene color to ensure sky pixels are cleared correctly.
 		if (Substrate::IsSubstrateEnabled() && bIsVisualizePass)
@@ -2181,7 +2181,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 
 		FRDGTextureRef ReflectionsColor = nullptr;
 		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
-			|| ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenRef)
+			|| ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
 		{
 			// Specular was already composited in FDiffuseIndirectCompositePS
 			continue;

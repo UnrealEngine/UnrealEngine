@@ -32,7 +32,7 @@
 #include "MobileBasePassRendering.h"
 #include "TranslucentLighting.h"
 #include "MegaLights/MegaLights.h"
-#include "LumenRef/LumenRef.h"
+#include "LumenPT/LumenPT.h"
 #include "LightFunctionAtlas.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -758,7 +758,7 @@ FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
 
 static EStochasticLightingMode GetStochasticLightingMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod)
 {
-	if (LumenRef::IsEnabledForDirectLighting(ViewFamily))
+	if (LumenPT::IsEnabledForDirectLighting(ViewFamily))
 	{
 		return EStochasticLightingMode::EnabledRT;
 	}
@@ -1514,7 +1514,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 				// These are not simple lights.
 				SortedLightInfo->SortKey.Fields.bIsNotSimpleLight = 1;
 
-				// Lights handled by stochastic lighting (MegaLights or LumenRef)
+				// Lights handled by stochastic lighting (MegaLights or LumenPT)
 				const bool bStochasticLighting = GetStochasticLightingMode(ViewFamily, LightSceneInfoCompact.LightType, LightSceneInfoCompact.bAllowMegaLights, LightSceneInfoCompact.MegaLightsShadowMethod) != EStochasticLightingMode::Disabled;
 
 				const bool bCastsFirstPersonSelfShadow = LightCastsFirstPersonSelfShadow(*LightSceneInfo);

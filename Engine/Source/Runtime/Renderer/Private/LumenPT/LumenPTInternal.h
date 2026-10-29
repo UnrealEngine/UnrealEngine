@@ -8,10 +8,10 @@
 #include "Substrate/Substrate.h"
 #include "SceneUniformBuffer.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
-#include "LumenRefViewState.h"
+#include "LumenPTViewState.h"
 #include "VolumetricCloudRendering.h"
 
-BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefParameters, )
+BEGIN_SHADER_PARAMETER_STRUCT(FLumenPTParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 	SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
@@ -26,20 +26,20 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefParameters, )
 	SHADER_PARAMETER(int32, bCloudShadowEnabled)
 	SHADER_PARAMETER(int32, bDirectionalLightPerPixelTransmittanceEnabled)
 	SHADER_PARAMETER(int32, SelectedForwardDirectionalLightIndex)
-	SHADER_PARAMETER(uint32, LumenRefScreenTraces)
-	SHADER_PARAMETER(uint32, LumenRefFrameIndex)
-	SHADER_PARAMETER(uint32, LumenRefMaxBounces)
-	SHADER_PARAMETER(float, LumenRefMaxTraceDistance)
+	SHADER_PARAMETER(uint32, LumenPTScreenTraces)
+	SHADER_PARAMETER(uint32, LumenPTFrameIndex)
+	SHADER_PARAMETER(uint32, LumenPTMaxBounces)
+	SHADER_PARAMETER(float, LumenPTMaxTraceDistance)
 	SHADER_PARAMETER(float, MaxRayIntensity)
 	SHADER_PARAMETER(uint32, MaxLocalLightCandidateSamples)
-	SHADER_PARAMETER(float, LumenRefCachedLightingPreExposure)
-	SHADER_PARAMETER(float, LumenRefOneOverCachedLightingPreExposure)
-	SHADER_PARAMETER(FVector3f, LumenRefLightingQuantizationError)
+	SHADER_PARAMETER(float, LumenPTCachedLightingPreExposure)
+	SHADER_PARAMETER(float, LumenPTOneOverCachedLightingPreExposure)
+	SHADER_PARAMETER(FVector3f, LumenPTLightingQuantizationError)
 	SHADER_PARAMETER(int32, DebugMode)
 	SHADER_PARAMETER(FIntPoint, DebugCursorPosition)
 END_SHADER_PARAMETER_STRUCT()
 
-BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefRayTracingParameters, )
+BEGIN_SHADER_PARAMETER_STRUCT(FLumenPTRayTracingParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, FarFieldTLAS)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, RayTracingSceneMetadata)
@@ -53,19 +53,19 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefRayTracingParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 // No resources here in order not to bind SRV and UAV of the same resource
-BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefWorldCacheParameters, )
+BEGIN_SHADER_PARAMETER_STRUCT(FLumenPTWorldCacheParameters, )
 	SHADER_PARAMETER(uint32, WorldCacheMaxEntries)
 	SHADER_PARAMETER(uint32, WorldCacheDebugMaxEntries)
 	SHADER_PARAMETER(FVector3f, WorldCacheDebugOriginOffset)
 	SHADER_PARAMETER(float, OneOverWorldCacheCellSizeScale)
-	SHADER_PARAMETER(uint32, bLumenRefWorldCacheMark)
+	SHADER_PARAMETER(uint32, bLumenPTWorldCacheMark)
 END_SHADER_PARAMETER_STRUCT()
 
-class FLumenRefViewContext
+class FLumenPTViewContext
 {
 public:
-	FLumenRefParameters LumenRefParameters;
-	FLumenRefWorldCacheParameters LumenRefWorldCacheParameters;
+	FLumenPTParameters LumenPTParameters;
+	FLumenPTWorldCacheParameters LumenPTWorldCacheParameters;
 
 	FRDGBufferRef WorldCacheHashTable = nullptr;
 	FRDGBufferRef WorldCacheHeader = nullptr;
@@ -77,17 +77,17 @@ public:
 };
 
 // Temporaries valid only in a single frame
-class FLumenRefFrameTemporaries
+class FLumenPTFrameTemporaries
 {
 public:
-	TArray<FLumenRefViewContext, SceneRenderingAllocator> ViewContexts;
+	TArray<FLumenPTViewContext, SceneRenderingAllocator> ViewContexts;
 };
 
-namespace LumenRef
+namespace LumenPT
 {
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
 	void ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment);
-	void SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenRefRayTracingParameters& RayTracingParameters);
+	void SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenPTRayTracingParameters& RayTracingParameters);
 	bool IsDebugEnabled();
 	EPixelFormat GetLightingDataFormat();
 };

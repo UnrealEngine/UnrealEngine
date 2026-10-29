@@ -7,7 +7,7 @@
 #include "VolumetricFogShared.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "HairStrands/HairStrandsData.h"
-#include "LumenRef/LumenRef.h"
+#include "LumenPT/LumenPT.h"
 #include "StochasticLighting/StochasticLighting.h"
 #include "Froxel/FroxelGridUtils.h"
 #include "FirstPersonSceneExtension.h"
@@ -546,7 +546,7 @@ namespace MegaLights
 
 	bool IsEnabled(const FSceneViewFamily& ViewFamily)
 	{
-		return IsRequested(ViewFamily) && HasRequiredTracingData(ViewFamily) && !LumenRef::IsEnabledForDirectLighting(ViewFamily);
+		return IsRequested(ViewFamily) && HasRequiredTracingData(ViewFamily) && !LumenPT::IsEnabledForDirectLighting(ViewFamily);
 	}
 
 	bool IsEnabledInProject(EShaderPlatform ShaderPlatform)

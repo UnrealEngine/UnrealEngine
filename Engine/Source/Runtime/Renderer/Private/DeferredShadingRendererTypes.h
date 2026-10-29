@@ -7,7 +7,7 @@ enum class EDiffuseIndirectMethod
 	Disabled,
 	SSGI,
 	Lumen,
-	LumenRef,
+	LumenPT,
 	Plugin,
 };
 
@@ -24,5 +24,5 @@ enum class EReflectionsMethod
 	Disabled,
 	SSR,
 	Lumen,
-	LumenRef,
+	LumenPT,
 };

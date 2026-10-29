@@ -2,8 +2,8 @@
 
 #include "../Common.ush"
 #include "../LightAccumulator.ush"
-#include "LumenRef.ush"
-#include "LumenRefWorldCache.ush"
+#include "LumenPT.ush"
+#include "LumenPTWorldCache.ush"
 
 #ifndef THREADGROUP_SIZE
 	#define THREADGROUP_SIZE 1
@@ -18,7 +18,7 @@ RWTexture2D<float4> RWSceneColor;
 float MaxRayIntensity;
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
-void LumenRefPathResolveCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+void LumenPTPathResolveCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	uint2 ScreenCoord = DispatchThreadId.xy + (uint2)View.ViewRectMinAndSize.xy;
 

@@ -9,7 +9,7 @@
 #include "../RayTracing/RayTracingLightSampling.ush"
 #include "../ReflectionEnvironmentShared.ush"
 #include "../LightGridCommon.ush"
-#include "LumenRefRayTracing.ush"
+#include "LumenPTRayTracing.ush"
 #include "../MegaLights/MegaLightsMaterial.ush"
 #include "../MegaLights/MegaLightsShading.ush"
 
@@ -180,7 +180,7 @@ float LightEndBias;
 #if !COMPUTESHADER
 FMegaLightsMaterial GetMegaLightsMaterialFromPayload(in FPackedMaterialClosestHitPayload Payload)
 {
-	// #LUMEN_REF_TODO: support Substrate-Adaptive
+	// #LUMEN_PT_TODO: support Substrate-Adaptive
 	const FGBufferData GBuffer = GetGBufferDataFromPayload(Payload);
 	return LoadMaterialFromGBufferData(GBuffer, ConvertToDeviceZ(GBuffer.Depth));
 }
@@ -190,7 +190,7 @@ FMegaLightsMaterial GetMegaLightsMaterialFromPayload(in FPackedMaterialClosestHi
  * Lighting wrapper, which returns lighting composited into scene color in pre-exposed space
  * RGB: diffuse + specular lighting, A: scatterable lighting luminance for subsurface passes
  */
-float4 LumenRefGetSceneLighting(
+float4 LumenPTGetSceneLighting(
 	float3 TranslatedWorldPosition,
 	float3 CameraVector,
 	FMegaLightsMaterial Material,
@@ -252,7 +252,7 @@ float3 SampleDirectLighting(
 		const uint LightIndex = CullData.GetForwardLightIndex(LocalLightIterator.GetIndex());
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
-		const float4 SceneLighting = LumenRefGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+		const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 		AddLightSample(LightSampler, LightIndex, LocalLightIterator.Probability, SceneLighting);
 
 		LocalLightIterator.Next();
@@ -264,7 +264,7 @@ float3 SampleDirectLighting(
 		const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
-		const float4 SceneLighting = LumenRefGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
+		const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
 		AddLightSample(LightSampler, LightIndex, /*CandidateProbability*/ 1.0, SceneLighting);
 	}
 
@@ -301,7 +301,7 @@ float3 SampleDirectLighting(
 				uint2(0, 0),
 				0,
 				RAY_FLAG_NONE,
-				LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
+				LUMEN_PT_MAX_TRAVERSAL_ITERATIONS,
 				/*bMeshSectionVisibilityTest*/ true);
 
 			RayContext.bAcceptFirstHitAndEndSearch = true;

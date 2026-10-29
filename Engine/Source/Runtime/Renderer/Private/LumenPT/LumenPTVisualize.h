@@ -8,18 +8,18 @@
 
 class FViewInfo;
 class FRHIRayTracingShader;
-class FLumenRefFrameTemporaries;
+class FLumenPTFrameTemporaries;
 
-namespace LumenRefVisualize
+namespace LumenPTVisualize
 {
 	void PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 }
 
-namespace LumenRef
+namespace LumenPT
 {
 	int32 GetVisualizeMode();
 	bool ShouldAddVisualizePass(const FSceneViewFamily& ViewFamily);
-	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FLumenRefFrameTemporaries>& FrameTemporaries, bool bOverview);
+	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FLumenPTFrameTemporaries>& FrameTemporaries, bool bOverview);
 
 	FScreenPassTexture AddVisualizePass(
 		FRDGBuilder& GraphBuilder,
@@ -28,5 +28,5 @@ namespace LumenRef
 		FScreenPassTexture SceneColor,
 		FScreenPassTexture SceneDepth,
 		FScreenPassRenderTarget OverrideOutput,
-		const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries);
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries);
 }

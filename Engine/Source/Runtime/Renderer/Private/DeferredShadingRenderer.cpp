@@ -76,9 +76,9 @@
 #include "Materials/MaterialInterface.h"
 #include "Math/Color.h"
 #include "MegaLights/MegaLights.h"
-#include "LumenRef/LumenRef.h"
-#include "LumenRef/LumenRefVisualize.h"
-#include "LumenRef/LumenRefWorldCache.h"
+#include "LumenPT/LumenPT.h"
+#include "LumenPT/LumenPTVisualize.h"
+#include "LumenPT/LumenPTWorldCache.h"
 #include "MeshBatch.h"
 #include "MeshMaterialShader.h"
 #include "Misc/ScopeExit.h"
@@ -822,9 +822,9 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 					PrepareMegaLightsHardwareRayTracing(View, *Scene, RayGenShaders);
 					PrepareMegaLightsHardwareRayTracingVisualize(View, *Scene, RayGenShaders);
 
-					LumenRef::PrepareHardwareRayTracing(View, RayGenShaders);
-					LumenRefWorldCache::PrepareHardwareRayTracing(View, RayGenShaders);
-					LumenRefVisualize::PrepareHardwareRayTracing(View, RayGenShaders);
+					LumenPT::PrepareHardwareRayTracing(View, RayGenShaders);
+					LumenPTWorldCache::PrepareHardwareRayTracing(View, RayGenShaders);
+					LumenPTVisualize::PrepareHardwareRayTracing(View, RayGenShaders);
 				}
 			}
 		}
@@ -907,8 +907,8 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			for (const FViewInfo& View : Views)
 			{
-				LumenRef::PrepareHardwareRayTracingLumenMaterial(View, LumenHardwareRayTracingRayGenShaders);
-				LumenRefWorldCache::PrepareHardwareRayTracingLumenMaterial(View, LumenHardwareRayTracingRayGenShaders);
+				LumenPT::PrepareHardwareRayTracingLumenMaterial(View, LumenHardwareRayTracingRayGenShaders);
+				LumenPTWorldCache::PrepareHardwareRayTracingLumenMaterial(View, LumenHardwareRayTracingRayGenShaders);
 			}
 		}
 
@@ -1145,7 +1145,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		if (Lumen::AnyLumenHardwareInlineRayTracingPassEnabled(Scene, View)
 			|| MegaLights::UseInlineHardwareRayTracing(ViewFamily)
 			|| RayTracingDebug::UseInlineHardwareRayTracing(ViewFamily)
-			|| LumenRef::IsEnabled(ViewFamily))
+			|| LumenPT::IsEnabled(ViewFamily))
 		{
 			bAnyInlineHardwareRayTracingPassEnabled = true;
 		}
@@ -1338,7 +1338,7 @@ bool FDeferredShadingSceneRenderer::ShouldBuildWorldLightGrid(const FViewInfo& V
 	}
 
 	return Lumen::IsUsingRayTracingLightingGrid(ViewFamily, View, GetViewPipelineState(View).DiffuseIndirectMethod)
-		|| LumenRef::IsUsingRayTracingLightingGrid(View)
+		|| LumenPT::IsUsingRayTracingLightingGrid(View)
 		|| GetRayTracingTranslucencyOptions(View).bEnabled
 		|| ViewFamily.EngineShowFlags.RayTracingDebug;
 #else
@@ -1427,7 +1427,7 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 				|| bLumenNeedsClosestHZB 
 				|| bHasFirstPersonSelfShadow 
 				|| MegaLights::IsUsingClosestHZB(ViewFamily)
-				|| LumenRef::IsUsingClosestHZB(ViewFamily));
+				|| LumenPT::IsUsingClosestHZB(ViewFamily));
 		}
 	}
 
@@ -3232,7 +3232,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		GraphBuilder.FlushSetupQueue();
 
-		TSharedPtr<FLumenRefFrameTemporaries> LumenRefFrameTemporaries = LumenRef::InitFrameTemporaries(GraphBuilder, Views, SceneTextures);
+		TSharedPtr<FLumenPTFrameTemporaries> LumenPTFrameTemporaries = LumenPT::InitFrameTemporaries(GraphBuilder, Views, SceneTextures);
 
 		// Shadows, lumen and fog after base pass
 		if (!bHasRayTracedOverlay)
@@ -3261,7 +3261,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				SceneTextures,
 				InstanceCullingManager,
 				LumenFrameTemporaries,
-				LumenRefFrameTemporaries,
+				LumenPTFrameTemporaries,
 				InitViewTaskDatas.DynamicShadows,
 				LightingChannelsTexture,
 				AsyncLumenIndirectLightingOutputs);
@@ -3462,7 +3462,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				GraphBuilder,
 				SceneTextures,
 				LumenFrameTemporaries,
-				LumenRefFrameTemporaries,
+				LumenPTFrameTemporaries,
 				LightingChannelsTexture,
 				/* bCompositeRegularLumenOnly = */ false,
 				/* bIsVisualizePass = */ false,
@@ -3508,7 +3508,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					LightingChannelsTexture);
 			}
 
-			RenderLumenRefDirectLighting(GraphBuilder, SceneTextures, LumenRefFrameTemporaries);
+			RenderLumenPTDirectLighting(GraphBuilder, SceneTextures, LumenPTFrameTemporaries);
 
 			RenderTranslucencyLightingVolume(GraphBuilder, TranslucencyLightingVolumeTextures, SortedLightSet);
 		}
@@ -3554,7 +3554,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				GraphBuilder,
 				SceneTextures,
 				LumenFrameTemporaries,
-				LumenRefFrameTemporaries,
+				LumenPTFrameTemporaries,
 				LightingChannelsTexture,
 				/* bCompositeRegularLumenOnly = */ true,
 				/* bIsVisualizePass = */ false,
@@ -3580,7 +3580,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			if (ShouldRenderRayTracingSkyLight(Scene->SkyLight, Scene->GetShaderPlatform()) 
 				//@todo - integrate RenderRayTracingSkyLight into RenderDiffuseIndirectAndAmbientOcclusion
 				&& GetViewPipelineState(Views[0]).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen
-				&& GetViewPipelineState(Views[0]).DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenRef
+				&& GetViewPipelineState(Views[0]).DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenPT
 				&& ViewFamily.EngineShowFlags.GlobalIllumination)
 			{
 				FRDGTextureRef SkyLightTexture = nullptr;
@@ -4232,7 +4232,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				GraphBuilder,
 				SceneTextures,
 				LumenFrameTemporaries,
-				LumenRefFrameTemporaries,
+				LumenPTFrameTemporaries,
 				LightingChannelsTexture,
 				/* bCompositeRegularLumenOnly = */ false,
 				/* bIsVisualizePass = */ true,
@@ -4397,7 +4397,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 							&VirtualShadowMapArray,
 							LumenFrameTemporaries,
 							MegaLightsContext,
-							LumenRefFrameTemporaries,
+							LumenPTFrameTemporaries,
 							SceneWithoutWaterTextures,
 							TSRFlickeringInput,
 							InstancedEditorDepthTexture);
@@ -4506,7 +4506,7 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 		|| ShouldRenderPluginRayTracingGlobalIllumination(View)
         || Lumen::AnyLumenHardwareRayTracingPassEnabled(Scene, View)
 		|| MegaLights::UseHardwareRayTracing(*View.Family)
-		|| LumenRef::IsEnabled(*View.Family);
+		|| LumenPT::IsEnabled(*View.Family);
 }
 
 static bool ShouldRenderRayTracingEffectInternal(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, EShaderPlatform ShaderPlatform)

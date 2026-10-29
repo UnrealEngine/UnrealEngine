@@ -123,7 +123,7 @@ FMaterialSample SampleSpecularLobe(float3 ViewDirection, float2 E, float3 WorldN
 	}
 #endif
 
-	// #LUMEN_REF_TODO: Reuse GGXEvalReflection?
+	// #LUMEN_PT_TODO: Reuse GGXEvalReflection?
 	float SpecularWeight = NoL > 0.0 && NoV > 0.0 ? NoL * (k * NoV + LenV) / (NoV * LenL + NoL * LenV) : 0.0;
 	float3 F = F_Schlick(SpecularColor, VoH);
 
@@ -168,7 +168,7 @@ FMaterialSample SampleSpecularLobeAniso(float3 ViewDirection, float2 E, float3 W
 	}
 #endif
 
-	// #LUMEN_REF_TODO: Reuse GGXEvalReflection?
+	// #LUMEN_PT_TODO: Reuse GGXEvalReflection?
 	float SpecularWeight = NoL > 0.0 && NoV > 0.0 ? NoL * (k * NoV + LenV) / (NoV * LenL + NoL * LenV) : 0.0;
 	float3 F = F_Schlick(SpecularColor, VoH);
 

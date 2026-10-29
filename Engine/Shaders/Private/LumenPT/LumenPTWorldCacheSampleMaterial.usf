@@ -7,9 +7,9 @@
 #include "../RayTracing/RayTracingDeferredShadingCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingPayloadCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
-#include "LumenRef.ush"
-#include "LumenRefWorldCache.ush"
-#include "LumenRefRayTracing.ush"
+#include "LumenPT.ush"
+#include "LumenPTWorldCache.ush"
+#include "LumenPTRayTracing.ush"
 
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
@@ -22,7 +22,7 @@ StructuredBuffer<uint> WorldCacheCompactedEntryList;
 StructuredBuffer<uint> WorldCacheCompactedEntryCount;
 StructuredBuffer<uint> WorldCacheSelectedEntry;
 
-LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheSampleMaterial)
+LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTWorldCacheSampleMaterial)
 {
 	// One thread per compacted hash table entry
 	const uint CompactedEntryIndex = DispatchThreadIndex.x;
@@ -33,7 +33,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheSampleMaterial)
 	}
 
 	const uint HashTableIndex = WorldCacheCompactedEntryList[CompactedEntryIndex];
-	const FWorldCacheEntry WorldCacheEntry = UnpackWorldCacheEntry(LumenRefWorldCacheData[HashTableIndex]);
+	const FWorldCacheEntry WorldCacheEntry = UnpackWorldCacheEntry(LumenPTWorldCacheData[HashTableIndex]);
 
 	// Only visualize the ray traced from the cell selected by the world cache visualization
 	FDebugContext DebugContext = InitDebugContext(HashTableIndex == WorldCacheSelectedEntry[0], float2(0.05, 0.5));
@@ -52,7 +52,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheSampleMaterial)
 		uint2(0, 0),
 		0,
 		RAY_FLAG_NONE,
-		LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
+		LUMEN_PT_MAX_TRAVERSAL_ITERATIONS,
 		/*bMeshSectionVisibilityTest*/ true);
 
 	Context.bUseReflectionCaptures = false;
@@ -129,5 +129,5 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheSampleMaterial)
 	}
 	#endif*/
 
-	RWLumenRefWorldCacheMaterial[HashTableIndex] = PackWorldCacheMaterial(Material);
+	RWLumenPTWorldCacheMaterial[HashTableIndex] = PackWorldCacheMaterial(Material);
 }

@@ -35,34 +35,34 @@
 // Small bias in order to avoid issues with flat planes placed exactly at 0
 #define WORLD_CACHE_POSITION_BIAS			0.01
 
-RWStructuredBuffer<uint> RWLumenRefWorldCacheHashTable;
-RWStructuredBuffer<uint> RWLumenRefWorldCacheHeader;
-RWStructuredBuffer<uint4> RWLumenRefWorldCacheData;
-RWStructuredBuffer<uint2> RWLumenRefWorldCacheMaterial;
-RWBuffer<float3> RWLumenRefWorldCacheLighting;
-RWStructuredBuffer<uint4> RWLumenRefWorldCacheDebugData;
+RWStructuredBuffer<uint> RWLumenPTWorldCacheHashTable;
+RWStructuredBuffer<uint> RWLumenPTWorldCacheHeader;
+RWStructuredBuffer<uint4> RWLumenPTWorldCacheData;
+RWStructuredBuffer<uint2> RWLumenPTWorldCacheMaterial;
+RWBuffer<float3> RWLumenPTWorldCacheLighting;
+RWStructuredBuffer<uint4> RWLumenPTWorldCacheDebugData;
 
-StructuredBuffer<uint> LumenRefWorldCacheHashTable;
-StructuredBuffer<uint> LumenRefWorldCacheHeader;
-StructuredBuffer<uint4> LumenRefWorldCacheData;
-StructuredBuffer<uint2> LumenRefWorldCacheMaterial;
-Buffer<float3> LumenRefWorldCacheLighting;
-StructuredBuffer<uint4> LumenRefWorldCacheDebugData;
+StructuredBuffer<uint> LumenPTWorldCacheHashTable;
+StructuredBuffer<uint> LumenPTWorldCacheHeader;
+StructuredBuffer<uint4> LumenPTWorldCacheData;
+StructuredBuffer<uint2> LumenPTWorldCacheMaterial;
+Buffer<float3> LumenPTWorldCacheLighting;
+StructuredBuffer<uint4> LumenPTWorldCacheDebugData;
 
 uint WorldCacheMaxEntries;
 uint WorldCacheDebugMaxEntries;
 float3 WorldCacheDebugOriginOffset; // Offset used for freezing World Cache updates
-uint bLumenRefWorldCacheMark;
+uint bLumenPTWorldCacheMark;
 float OneOverWorldCacheCellSizeScale;
-float LumenRefCachedLightingPreExposure;
-float LumenRefOneOverCachedLightingPreExposure;
-float3 LumenRefLightingQuantizationError;
+float LumenPTCachedLightingPreExposure;
+float LumenPTOneOverCachedLightingPreExposure;
+float3 LumenPTLightingQuantizationError;
 
 uint GetWorldCacheClipmapIndex(float3 TranslatedWorldPosition)
 {
 	TranslatedWorldPosition += WorldCacheDebugOriginOffset;
 
-	// #LUMEN_REF_TODO: clipmap bias instead of clamp in order to use all the bits
+	// #LUMEN_PT_TODO: clipmap bias instead of clamp in order to use all the bits
 	float DistanceSq = dot(TranslatedWorldPosition, TranslatedWorldPosition);
 	return clamp(0.5 * log2(DistanceSq), WORLD_CACHE_KEY_MIN_CLIPMAP, WORLD_CACHE_KEY_MAX_CLIPMAP);
 }
@@ -103,7 +103,7 @@ uint GetHashTableKey(float3 TranslatedWorldPosition, float3 WorldNormal, float3 
 	uint ClipmapIndex = GetWorldCacheClipmapIndex(TranslatedWorldPosition);
 	float CellSize = GetWorldCacheCellSize(ClipmapIndex);
 
-	// #LUMEN_REF_TODO: support LWC
+	// #LUMEN_PT_TODO: support LWC
 	// Snap world space position to clipmap origin in order to make cache stable in world space
 	float3 WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation) + Jitter * CellSize;
 
@@ -151,8 +151,8 @@ FHashTableKey UnpackHashTableKey(uint HashKey)
 
 uint GetHashTableIndex(uint HashTableKey)
 {
-	// #LUMEN_REF_TODO: Optimize divide
-	// #LUMEN_REF_TODO: Guard against 0 key
+	// #LUMEN_PT_TODO: Optimize divide
+	// #LUMEN_PT_TODO: Guard against 0 key
 	return XXHash32(HashTableKey) % WorldCacheMaxEntries;
 }
 
@@ -194,7 +194,7 @@ uint4 PackWorldCacheEntry(FWorldCacheEntry WorldCacheEntry)
 {
 	uint4 PackedEntry = 0;
 
-	// #LUMEN_REF_TODO: support LWC and minimize storage by storing position relative to clipmap position
+	// #LUMEN_PT_TODO: support LWC and minimize storage by storing position relative to clipmap position
 	WorldCacheEntry.TranslatedWorldPosition -= DFHackToFloat(PrimaryView.PreViewTranslation);
 	PackedEntry.x = asuint(WorldCacheEntry.TranslatedWorldPosition.x);
 	PackedEntry.y = asuint(WorldCacheEntry.TranslatedWorldPosition.y);
@@ -211,7 +211,7 @@ FWorldCacheEntry UnpackWorldCacheEntry(uint4 PackedEntry)
 {
 	FWorldCacheEntry WorldCacheEntry;
 
-	// #LUMEN_REF_TODO: support LWC and minimize storage by storing position relative to clipmap position
+	// #LUMEN_PT_TODO: support LWC and minimize storage by storing position relative to clipmap position
 	WorldCacheEntry.TranslatedWorldPosition.x = asfloat(PackedEntry.x);
 	WorldCacheEntry.TranslatedWorldPosition.y = asfloat(PackedEntry.y);
 	WorldCacheEntry.TranslatedWorldPosition.z = asfloat(PackedEntry.z);
@@ -236,7 +236,7 @@ uint2 PackWorldCacheMaterial(FWorldCacheMaterial Material)
 	uint2 PackedMaterial;
 
 	PackedMaterial.x = PackRGBA8(float4(sqrt(Material.BaseColor), 0.0));
-	PackedMaterial.y = PackR11G11B10F(Material.Emissive * LumenRefCachedLightingPreExposure);
+	PackedMaterial.y = PackR11G11B10F(Material.Emissive * LumenPTCachedLightingPreExposure);
 
 	return PackedMaterial;
 }
@@ -245,7 +245,7 @@ FWorldCacheMaterial UnpackWorldCacheMaterial(uint2 PackedMaterial)
 {
 	FWorldCacheMaterial Material;
 	Material.BaseColor = Pow2(UnpackRGBA8(PackedMaterial.x).xyz);
-	Material.Emissive = UnpackR11G11B10F(PackedMaterial.y) * LumenRefOneOverCachedLightingPreExposure;
+	Material.Emissive = UnpackR11G11B10F(PackedMaterial.y) * LumenPTOneOverCachedLightingPreExposure;
 	return Material;
 }
 
@@ -257,7 +257,7 @@ struct FWorldCacheDebugData
 
 uint4 PackWorldCacheDebugData(FWorldCacheDebugData DebugData)
 {
-	// #LUMEN_REF_TODO: support LWC and minimize storage by storing position relative to clipmap position
+	// #LUMEN_PT_TODO: support LWC and minimize storage by storing position relative to clipmap position
 	DebugData.RayTranslatedWorldOrigin -= DFHackToFloat(PrimaryView.PreViewTranslation);
 
 	uint4 PackedDebugData;
@@ -279,12 +279,12 @@ FWorldCacheDebugData UnpackWorldCacheDebugData(uint4 PackedDebugData)
 
 float3 PackWorldCacheLighting(float3 Lighting, float RandomScalar)
 {
-	return QuantizeFloatColor(Lighting * LumenRefCachedLightingPreExposure, LumenRefLightingQuantizationError, RandomScalar);
+	return QuantizeFloatColor(Lighting * LumenPTCachedLightingPreExposure, LumenPTLightingQuantizationError, RandomScalar);
 }
 
 float3 UnpackWorldCacheLighting(float3 PackedLighting)
 {
-	return PackedLighting * LumenRefOneOverCachedLightingPreExposure;
+	return PackedLighting * LumenPTOneOverCachedLightingPreExposure;
 }
 
 struct FWorldCacheSample
@@ -345,7 +345,7 @@ uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 Wor
 		bool bKeyFound = false;
 		for (uint LinearProbingStep = 0; LinearProbingStep < WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 		{
-			if (RWLumenRefWorldCacheHashTable[HashTableIndex] == HashTableKey)
+			if (RWLumenPTWorldCacheHashTable[HashTableIndex] == HashTableKey)
 			{
 				bKeyFound = true;
 				break;
@@ -358,14 +358,14 @@ uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 Wor
 		}
 
 		// Insert if key wasn't found
-		if (!bKeyFound && bLumenRefWorldCacheMark != 0)
+		if (!bKeyFound && bLumenPTWorldCacheMark != 0)
 		{
 			HashTableIndex = GetHashTableIndex(HashTableKey);
 
 			for (uint LinearProbingStep = 0; LinearProbingStep < WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 			{
 				uint PrevHashTableKey = WORLD_CACHE_INVALID_HASH_KEY;
-				InterlockedCompareExchange(RWLumenRefWorldCacheHashTable[HashTableIndex], 0, HashTableKey, PrevHashTableKey);
+				InterlockedCompareExchange(RWLumenPTWorldCacheHashTable[HashTableIndex], 0, HashTableKey, PrevHashTableKey);
 
 				if (PrevHashTableKey == WORLD_CACHE_INVALID_HASH_KEY || PrevHashTableKey == HashTableKey)
 				{
@@ -383,14 +383,14 @@ uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 Wor
 		if (bKeyFound)
 		{
 			uint PrevHeader = 0;
-			InterlockedOr(RWLumenRefWorldCacheHeader[HashTableIndex], WORLD_CACHE_HEADER_MARKED, PrevHeader);
+			InterlockedOr(RWLumenPTWorldCacheHeader[HashTableIndex], WORLD_CACHE_HEADER_MARKED, PrevHeader);
 
 			if ((PrevHeader & WORLD_CACHE_HEADER_MARKED) == 0)
 			{
 				FWorldCacheEntry WorldCacheEntry;
 				WorldCacheEntry.TranslatedWorldPosition = TranslatedWorldPosition;
 				WorldCacheEntry.WorldNormal = WorldNormal;
-				RWLumenRefWorldCacheData[HashTableIndex] = PackWorldCacheEntry(WorldCacheEntry);
+				RWLumenPTWorldCacheData[HashTableIndex] = PackWorldCacheEntry(WorldCacheEntry);
 
 				#if DEBUG_MODE
 				if (WorldCacheDebugMaxEntries > 0)
@@ -398,7 +398,7 @@ uint MarkWorldCache(float3 RayOrigin, float3 TranslatedWorldPosition, float3 Wor
 					FWorldCacheDebugData DebugData;
 					DebugData.bValid = true;
 					DebugData.RayTranslatedWorldOrigin = RayOrigin;
-					RWLumenRefWorldCacheDebugData[HashTableIndex] = PackWorldCacheDebugData(DebugData);
+					RWLumenPTWorldCacheDebugData[HashTableIndex] = PackWorldCacheDebugData(DebugData);
 				}
 				#endif
 			}
@@ -417,9 +417,9 @@ float3 SampleWorldCacheLighting(uint HashTableIndex)
 	if (WorldCacheMaxEntries > 0)
 	{
 	#if WORLD_CACHE_RW_LIGHTING
-		Lighting = UnpackWorldCacheLighting(RWLumenRefWorldCacheLighting[HashTableIndex]);
+		Lighting = UnpackWorldCacheLighting(RWLumenPTWorldCacheLighting[HashTableIndex]);
 	#else
-		Lighting = UnpackWorldCacheLighting(LumenRefWorldCacheLighting[HashTableIndex]);
+		Lighting = UnpackWorldCacheLighting(LumenPTWorldCacheLighting[HashTableIndex]);
 	#endif
 	}
 
@@ -441,7 +441,7 @@ FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldN
 		bool bKeyCollision = true;
 		for (uint LinearProbingStep = 0; LinearProbingStep < WORLD_CACHE_MAX_LINEAR_PROBING_STEPS; ++LinearProbingStep)
 		{
-			const uint KeyLookup = LumenRefWorldCacheHashTable[HashTableIndex];
+			const uint KeyLookup = LumenPTWorldCacheHashTable[HashTableIndex];
 			if (KeyLookup == HashTableKey)
 			{
 				bKeyFound = true;
@@ -467,12 +467,12 @@ FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldN
 		if (bKeyFound)
 		{
 		#if WORLD_CACHE_RW_HEADER
-			FWorldCacheHeader Header = UnpackWorldCacheHeader(RWLumenRefWorldCacheHeader[HashTableIndex]);
+			FWorldCacheHeader Header = UnpackWorldCacheHeader(RWLumenPTWorldCacheHeader[HashTableIndex]);
 		#else
-			FWorldCacheHeader Header = UnpackWorldCacheHeader(LumenRefWorldCacheHeader[HashTableIndex]);
+			FWorldCacheHeader Header = UnpackWorldCacheHeader(LumenPTWorldCacheHeader[HashTableIndex]);
 		#endif
 
-			// #LUMEN_REF_TODO: is this test needed for each query?
+			// #LUMEN_PT_TODO: is this test needed for each query?
 			if (Header.bValidData)
 			{
 				WorldCacheSample.bValid = true;
@@ -480,23 +480,23 @@ FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldN
 				WorldCacheSample.NumFramesAccumulated = Header.NumFramesAccumulated;
 
 			#if WORLD_CACHE_RW_LIGHTING
-				WorldCacheSample.Lighting = UnpackWorldCacheLighting(RWLumenRefWorldCacheLighting[HashTableIndex]);
+				WorldCacheSample.Lighting = UnpackWorldCacheLighting(RWLumenPTWorldCacheLighting[HashTableIndex]);
 			#else
-				WorldCacheSample.Lighting = UnpackWorldCacheLighting(LumenRefWorldCacheLighting[HashTableIndex]);
+				WorldCacheSample.Lighting = UnpackWorldCacheLighting(LumenPTWorldCacheLighting[HashTableIndex]);
 			#endif
 
-				FWorldCacheMaterial WorldCacheMaterial = UnpackWorldCacheMaterial(LumenRefWorldCacheMaterial[HashTableIndex]);
+				FWorldCacheMaterial WorldCacheMaterial = UnpackWorldCacheMaterial(LumenPTWorldCacheMaterial[HashTableIndex]);
 				WorldCacheSample.BaseColor = WorldCacheMaterial.BaseColor;
 				WorldCacheSample.Emissive = WorldCacheMaterial.Emissive;
 
-				FWorldCacheEntry WorldCacheEntry = UnpackWorldCacheEntry(LumenRefWorldCacheData[HashTableIndex]);
+				FWorldCacheEntry WorldCacheEntry = UnpackWorldCacheEntry(LumenPTWorldCacheData[HashTableIndex]);
 				WorldCacheSample.TranslatedWorldPosition = WorldCacheEntry.TranslatedWorldPosition;
 				WorldCacheSample.WorldNormal = WorldCacheEntry.WorldNormal;
 
 				const FHashTableKey UnpackedHashTableKey = UnpackHashTableKey(HashTableKey);
 				float CellSize = GetWorldCacheCellSize(UnpackedHashTableKey.ClipmapIndex);
 
-				// #LUMEN_REF_TODO: support LWC
+				// #LUMEN_PT_TODO: support LWC
 				float3 CameraWorldPosition = -DFHackToFloat(PrimaryView.PreViewTranslation);
 				int3 CameraCellCoord = int3(floor(CameraWorldPosition / CellSize));
 				int3 CellCoord = CameraCellCoord + ((((UnpackedHashTableKey.Coord - CameraCellCoord) & 0xFF) + 128) & 0xFF) - 128;
