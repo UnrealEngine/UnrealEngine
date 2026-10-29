@@ -25,6 +25,7 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMPackageName.h"
 #include "Misc/ScopeExit.h"
 
 int32 CVar_UseAttribConfig = 1;
@@ -1551,6 +1552,20 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 	return false;
 }
 
+// True when the property belongs to a class the manifest generator wrote into a plugin's reflected Assets package.
+static bool IsReflectedAssetProperty(const FProperty* UeProperty)
+{
+	const UStruct* OwnerStruct = UeProperty->GetOwnerStruct();
+	const UPackage* OwnerPackage = OwnerStruct ? OwnerStruct->GetPackage() : nullptr;
+	if (!OwnerPackage)
+	{
+		return false;
+	}
+	EVersePackageType PackageType = EVersePackageType::Content;
+	return !Verse::FPackageName::GetVersePackageNameFromUPackagePath(OwnerPackage->GetFName(), &PackageType).IsNone()
+		&& PackageType == EVersePackageType::Assets;
+}
+
 bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payload, const FDataDefinition& Definition, TArray<FString>& OutErrorMessages)
 {
 	FProperty* UeProperty = Definition.UeProperty;
@@ -1832,9 +1847,11 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 		{
 			// Recorded as property metadata for the Verse property validator; nothing else reads it. The checks keep the attribute
 			// on engine-owned storage that no editor UI exposes; an editable field opts out with EditorIgnoreAccessSpecifiers instead.
-			if (!Definition.bHasNativeRepresentation)
+			// Besides native fields, the generated getter/setter shadow vars of reflected assets qualify: they live in the Assets
+			// package the manifest generator writes, never in authored Verse.
+			if (!Definition.bHasNativeRepresentation && !IsReflectedAssetProperty(UeProperty))
 			{
-				OutErrorMessages.Add(TEXT("validator ignore access specifiers attribute is only supported on verse native field of a verse native class"));
+				OutErrorMessages.Add(TEXT("validator ignore access specifiers attribute is only supported on verse native fields and on generated reflected asset fields"));
 				return false;
 			}
 			const TOptional<EVerseAccessLevel> AccessLevel = Definition.AccessSpecifier.GetAccess();

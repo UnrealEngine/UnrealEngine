@@ -591,9 +591,12 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 	);
 
 
-	// Generate the internal var which holds the actual state
+	// Generate the internal var which holds the actual state. The setter writes it whenever the public proxy is edited, so
+	// an override recorded on it is the author's edit of the proxy, not an access violation: 
+	// @validator_ignore_access_specifiers
 	// @replicated("RepNotify") var ___MyVar_Internal<epic_internal>:float = 0.0
-	ClassStringBuilder.AppendFormat("%s@replicated(\"RepNotify\") var %s<epic_internal>:%s%s%s\n"
+	ClassStringBuilder.AppendFormat("%s@validator_ignore_access_specifiers\n%s@replicated(\"RepNotify\") var %s<epic_internal>:%s%s%s\n"
+		, *Params.Indent
 		, *Params.Indent
 		, *ShadowVarName
 		, *ArrayString
