@@ -1805,6 +1805,9 @@ MIR::FValueRef EmitTextureSampleLevel(MIR::FEmitter& Em, MIR::FValueRef Texture,
 	{
 		return {};
 	}
+
+	MipLevel = Em.CastToFloatKind(MipLevel);
+
 	if (MIR::FValueRef ErrorValue = Em.Check(Texture, TexCoord, MipLevel))
 	{
 		return ErrorValue;
@@ -1837,6 +1840,9 @@ MIR::FValueRef EmitTextureSampleBias(MIR::FEmitter& Em, MIR::FValueRef Texture, 
 	{
 		return {};
 	}
+
+	MipBias = Em.CastToFloatKind(MipBias);
+
 	if (MIR::FValueRef ErrorValue = Em.Check(Texture, TexCoord, MipBias))
 	{
 		return ErrorValue;

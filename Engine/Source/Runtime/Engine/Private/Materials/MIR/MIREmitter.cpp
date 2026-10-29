@@ -5281,6 +5281,9 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	{
 		return {};
 	}
+
+	MipLevel = CastToFloatKind(MipLevel);
+
 	if (FValueRef ErrorValue = Check(CheckIsTexture(Texture), TexCoord, MipLevel))
 	{
 		return ErrorValue;
@@ -5341,6 +5344,9 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	{
 		return {};
 	}
+
+	MipBias = CastToFloatKind(MipBias);
+
 	if (FValueRef ErrorValue = Check(CheckIsTexture(Texture), TexCoord, MipBias))
 	{
 		return ErrorValue;
