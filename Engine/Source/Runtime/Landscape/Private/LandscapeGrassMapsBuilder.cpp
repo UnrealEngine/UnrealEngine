@@ -400,6 +400,16 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 		FComponentState* State = It.Value();
 		State->TickCount += DeltaTicks;
 
+		// Pending components, and NotReady components outside of the amortized check, have nothing to do this frame:
+		// skip the cost of IsComponentValid() (GetLandscapeInfo + GetLandscapeActor).
+		// Unregistered components (null Component) and bCancelAndEvictAllImmediately still go through the regular path to be evicted.
+		const bool bIdle = (State->Stage == EComponentStage::Pending) || ((State->Stage == EComponentStage::NotReady) && !AmortizedUpdate.ShouldUpdate(ComponentStateIndex));
+
+		if (bIdle && !bCancelAndEvictAllImmediately && (State->Component != nullptr))
+		{
+			continue;
+		}
+
 		if (bCancelAndEvictAllImmediately || !State->IsComponentValid())
 		{
 			// fallthrough to CancelAndEvict below
