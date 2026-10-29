@@ -505,7 +505,8 @@ void GetMaterialPayload(
 #if MATERIAL_SHADINGMODEL_TWOSIDED_FOLIAGE
 	if (Payload.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE)
 	{
-		Payload.CustomData = half4(SubsurfaceData.rgb, Opacity);
+		Payload.CustomData.xyz = EncodeSubsurfaceColor(SubsurfaceData.xyz);
+		Payload.CustomData.w = Opacity;
 	}
 #endif
 
@@ -549,7 +550,8 @@ void GetMaterialPayload(
 		Payload.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE ||
 		Payload.ShadingModelID == SHADINGMODELID_EYE)
 	{
-		Payload.CustomData = SubsurfaceData;
+		Payload.CustomData.xyz = EncodeSubsurfaceColor(SubsurfaceData.xyz);
+		Payload.CustomData.w = SubsurfaceData.w;
 	}
 #endif
 #endif
