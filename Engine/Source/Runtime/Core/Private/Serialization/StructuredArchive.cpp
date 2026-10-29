@@ -200,8 +200,9 @@ void FStructuredArchive::SetScope(UE::StructuredArchive::Private::FSlotPosition 
 	}
 	else
 	{
-		// Remove all the top elements from the stack
-		CurrentScope.RemoveAt(Slot.Depth + 1, CurrentScope.Num() - (Slot.Depth + 1));
+		// Remove all the top elements from the stack. This runs for every field and element, and the stack is entered
+		// again right away, so it is not shrunk.
+		CurrentScope.RemoveAt(Slot.Depth + 1, CurrentScope.Num() - (Slot.Depth + 1), EAllowShrinking::No);
 	}
 }
 
