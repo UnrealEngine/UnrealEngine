@@ -1,4 +1,5 @@
 {
+	"icon": "SubmitTool.png",
 	"installCommand": {
 		"fileName": "/bin/bash",
 		"arguments": [
