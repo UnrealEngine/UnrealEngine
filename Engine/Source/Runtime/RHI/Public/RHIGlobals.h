@@ -777,8 +777,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True if RHI supports Linear texture format in 3D/Cube/Array texture */
 	bool SupportLinearTextureVolumeFormat = true;
 
-	/** true if the RHI supports shader execution reordering. */
+	/** true if the RHI supports shader execution reordering HitObject API. ReorderThread may be a no-op. */
 	bool SupportsShaderExecutionReordering = false;
+
+	/** true if shader execution reordering actually reorders threads. */
+	bool SupportsAcceleratedShaderExecutionReordering = false;
 
 	/** True if RHI needs the transitions from the high level for COPYSRC/COPYDEST*/
 	bool NeedsExtraTransitions = false;
@@ -789,7 +792,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True if RHI is unable to service transitioning to ERHIAccess::Discard from all pipes to async compute. */
 	bool NeedsTransientDiscardOnGraphicsWorkaround = false;
 
-	/** True if lossy/fixed-rate compression of render targets is supporterd. */
+	/** True if lossy/fixed-rate compression of render targets is supported. */
 	bool SupportsLossyFramebufferCompression = false;
 
 	/** True if RHI supports supports using any slice or all slices of a texture array as render targets without creating the texture with the TargetArraySlicesIndependently flag. */

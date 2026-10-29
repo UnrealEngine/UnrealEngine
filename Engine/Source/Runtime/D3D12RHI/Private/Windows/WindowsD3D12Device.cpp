@@ -1675,6 +1675,7 @@ void FD3D12DynamicRHI::Init()
 				{
 					bSkipSERSupportCheck = true;
 					GRHIGlobals.SupportsShaderExecutionReordering = false;
+					GRHIGlobals.SupportsAcceleratedShaderExecutionReordering = false;
 					UE_LOGF(LogD3D12RHI, Log, "Skipping NvAPI Shader Execution Reordering support as Pix is attached to the process.");
 				}
 #endif
@@ -1694,16 +1695,17 @@ void FD3D12DynamicRHI::Init()
 								sizeof(ReorderCaps));
 						}
 
-						if (NvStatusSER != NVAPI_OK || ReorderCaps == NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE)
-						{
-							GRHIGlobals.SupportsShaderExecutionReordering = false;
-						}
+						GRHIGlobals.SupportsAcceleratedShaderExecutionReordering = NvStatusSER == NVAPI_OK && ReorderCaps != NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE;
 					}
 				}
 
-				if (GRHIGlobals.SupportsShaderExecutionReordering)
+				if (GRHIGlobals.SupportsAcceleratedShaderExecutionReordering)
 				{
 					UE_LOGF(LogD3D12RHI, Log, "NVIDIA Shader Execution Reordering interface supported!");
+				}
+				else if (GRHIGlobals.SupportsShaderExecutionReordering)
+				{
+					UE_LOGF(LogD3D12RHI, Log, "NVIDIA Shader Execution Reordering interface supported, but reordering is a no-op.");
 				}
 				else
 				{
@@ -1742,6 +1744,7 @@ void FD3D12DynamicRHI::Init()
 			else
 			{
 				GRHIGlobals.SupportsShaderExecutionReordering = false;
+				GRHIGlobals.SupportsAcceleratedShaderExecutionReordering = false;
 				GRHIGlobals.RayTracing.SupportsClusterOps = false;
 				UE_LOGF(LogD3D12RHI, Log, "Skipped NVAPI RT queries since we the feature level is below SM6");
 			}
