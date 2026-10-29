@@ -203,6 +203,15 @@ namespace UE::GameFeatures
 		30.0,
 		TEXT("Max number of seconds to wait for AR active mounts to finish loading."));
 
+	static TAutoConsoleVariable<bool> CVarCoalesceActiveMountsLoads(TEXT("GameFeaturePlugin.CoalesceActiveMountsLoads"),
+		false,
+		TEXT("With the new executor, defer the AR active mounts loads of GFPs heading for Registered and issue them as one load once none still has to mount, ")
+		TEXT("instead of one AssetRegistry read per dependency depth."));
+
+	static TAutoConsoleVariable<float> CVarCoalesceActiveMountsLoadsMaxHoldSeconds(TEXT("GameFeaturePlugin.CoalesceActiveMountsLoads.MaxHoldSeconds"),
+		2.0f,
+		TEXT("Max number of seconds AR active mounts loads stay deferred while waiting for other GFPs to mount."));
+
 #if !UE_BUILD_SHIPPING
 	FString DebugGFPNameMatch = "";
 	static FAutoConsoleVariableRef CVarDebugGFPNameMatch(TEXT("GameFeaturePlugin.DebugGFPName"), DebugGFPNameMatch, TEXT("Set cvar and add breakpoint to \"ShouldDebugGFPNameMatch()\" To debug"));
@@ -2452,6 +2461,13 @@ struct FGameFeaturePluginState_Unmounting : public FGameFeaturePluginState
 
 	void Unmount_AssetRegistry()
 	{
+		UE::GameFeatures::FStateMachineExecutor* Executor = StateProperties.GetExecutor();
+		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(StateProperties.PluginName);
+		if (Executor != nullptr && Plugin.IsValid())
+		{
+			Executor->PopActiveMountsLoad(Plugin->GetMountedAssetPath());
+		}
+
 		if (StateProperties.bRegisteredPluginAssetRegistry && UE::GameFeatures::CVarEnableActiveMountsUnregister.GetValueOnGameThread())
 		{
 			FString PluginAssetRegistry = UE::GameFeatures::GetPluginAssetRegistryFilename(StateProperties);
@@ -3217,6 +3233,27 @@ struct FGameFeaturePluginState_WaitingForDependencies : public FTransitionDepend
 {
 	using Super = FTransitionDependenciesGameFeaturePluginState<FWaitingForDependenciesTransitionPolicy>;
 	using Super::Super;
+
+	virtual void BeginState() override
+	{
+		Super::BeginState();
+
+		// Deferring here rather than in Registering requests the AR data without waiting for dependencies to register.
+		// Startup plugins forced to register synchronously never claim the deferred load, so it would only add a read.
+		UE::GameFeatures::FStateMachineExecutor* Executor = StateProperties.GetExecutor();
+		const bool bRegistersSynchronously = UE::GameFeatures::CVarForceSyncRegisterStartupPlugins.GetValueOnGameThread()
+			&& UGameFeaturesSubsystem::Get().GetPolicy().IsLoadingStartupPlugins();
+		if (Executor && !bRegistersSynchronously
+			&& UE::GameFeatures::CVarCoalesceActiveMountsLoads.GetValueOnGameThread() && UseAsyncLoading()
+			&& UE::GameFeatures::CVarEnableActiveMountsRegister.GetValueOnGameThread() && IAssetRegistry::GetChecked().ActiveMountsIsEnabled())
+		{
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(StateProperties.PluginName);
+			if (Plugin.IsValid() && Plugin->CanContainContent())
+			{
+				Executor->PushActiveMountsLoad(Plugin->GetMountedAssetPath());
+			}
+		}
+	}
 };
 
 struct FGameFeaturePluginState_AssetDependencyStreamOut : public FGameFeaturePluginState
@@ -3834,7 +3871,15 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 					});
 				};
 
-				IAssetRegistry::GetChecked().ActiveMountsLoadAsync({Plugin->GetMountedAssetPath()}, MoveTemp(OnActiveMountRegisterComplete));
+				UE::GameFeatures::FStateMachineExecutor* Executor = StateProperties.GetExecutor();
+				if (Executor != nullptr)
+				{
+					Executor->ActiveMountsLoadAsync(Plugin->GetMountedAssetPath(), MoveTemp(OnActiveMountRegisterComplete));
+				}
+				else
+				{
+					IAssetRegistry::GetChecked().ActiveMountsLoadAsync({Plugin->GetMountedAssetPath()}, MoveTemp(OnActiveMountRegisterComplete));
+				}
 			}
 			else
 			{
@@ -4663,6 +4708,7 @@ bool UE::GameFeatures::FStateMachineExecutor::UpdateStateMachines(float DeltaTim
 	LocalAssetManager.PushBulkScanning();
 	ON_SCOPE_EXIT 
 	{
+		FlushDeferred();
 		LocalAssetManager.PopBulkScanning();
 	};
 
@@ -4761,7 +4807,7 @@ bool UE::GameFeatures::FStateMachineExecutor::UpdateStateMachines(float DeltaTim
 	}
 
 	// Return if this function should be called again next frame
-	return OrderedUpdateQueue.Num() > 0;
+	return !OrderedUpdateQueue.IsEmpty() || !DeferredActiveMountsLoads.IsEmpty();
 }
 
 bool UE::GameFeatures::FStateMachineExecutor::UpdateStateMachinesRealtime(double StartTime, float DeltaTime, TConstArrayView<UGameFeaturePluginStateMachine*> LocalUpdateQueue)
@@ -4822,6 +4868,134 @@ template<EGameFeaturePluginState State>
 bool UE::GameFeatures::FStateMachineExecutor::UpdateStateMachinesGrouped(double StartTime, float DeltaTime, TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines)
 {
 	return UpdateStateMachinesRealtime(StartTime, DeltaTime, StateMachines);
+}
+
+void UE::GameFeatures::FStateMachineExecutor::FlushDeferred()
+{
+	TryFlushDeferredActiveMountsLoads();
+}
+
+void UE::GameFeatures::FStateMachineExecutor::PushActiveMountsLoad(const FString& MountPointLongPackageName)
+{
+	if (DeferredActiveMountsLoads.IsEmpty())
+	{
+		DeferredActiveMountsLoadsStartTime = FPlatformTime::Seconds();
+		// Deferred loads are flushed from UpdateStateMachines, which only runs while the subsystem ticks
+		OwningSubsystem->EnableTick();
+	}
+	DeferredActiveMountsLoads.FindOrAdd(MountPointLongPackageName);
+}
+
+void UE::GameFeatures::FStateMachineExecutor::PopActiveMountsLoad(const FString& MountPointLongPackageName)
+{
+	FActiveMountsLoadComplete OnComplete;
+	if (DeferredActiveMountsLoads.RemoveAndCopyValue(MountPointLongPackageName, OnComplete))
+	{
+		OnComplete.Broadcast(true /*bCanceled*/);
+	}
+	else if (UnclaimedActiveMountsLoads.Remove(MountPointLongPackageName) > 0)
+	{
+		IAssetRegistry::GetChecked().ActiveMountsUnloadAsync({MountPointLongPackageName});
+	}
+}
+
+void UE::GameFeatures::FStateMachineExecutor::ActiveMountsLoadAsync(const FString& MountPointLongPackageName, TFunction<void(bool)>&& OnComplete)
+{
+	UnclaimedActiveMountsLoads.Remove(MountPointLongPackageName);
+	if (DeferredActiveMountsLoads.IsEmpty())
+	{
+		IAssetRegistry::GetChecked().ActiveMountsLoadAsync({MountPointLongPackageName}, MoveTemp(OnComplete));
+		return;
+	}
+
+	DeferredActiveMountsLoads.FindOrAdd(MountPointLongPackageName).AddLambda(MoveTemp(OnComplete));
+}
+
+bool UE::GameFeatures::FStateMachineExecutor::IsAnyStateMachineStillToMountTowardsRegistered() const
+{
+	for (const UGameFeaturePluginStateMachine* StateMachine : OwningSubsystem->RunningStateMachines)
+	{
+		const FGameFeaturePluginStateMachineProperties& Properties = StateMachine->StateProperties;
+		if (Properties.Destination.MinState < EGameFeaturePluginState::Registered)
+		{
+			continue;
+		}
+
+		switch (Properties.CurrentState)
+		{
+		case EGameFeaturePluginState::Uninitialized:
+		case EGameFeaturePluginState::UnknownStatus:
+		case EGameFeaturePluginState::Uninstalled:
+		case EGameFeaturePluginState::CheckingStatus:
+		case EGameFeaturePluginState::StatusKnown:
+		case EGameFeaturePluginState::Installed:
+			return true;
+		case EGameFeaturePluginState::Mounting:
+		{
+			// A mounted GFP can stay in Mounting while a post-mount pauser waits on GFPs that may need this load,
+			// so only a not yet mounted one keeps the load deferred
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(Properties.PluginName);
+			if (!Plugin.IsValid() || !Plugin->IsMounted())
+			{
+				return true;
+			}
+			break;
+		}
+		default:
+			// Downloading is left out on purpose, a download can take far longer than the load
+			break;
+		}
+	}
+	return false;
+}
+
+void UE::GameFeatures::FStateMachineExecutor::TryFlushDeferredActiveMountsLoads()
+{
+	if (DeferredActiveMountsLoads.IsEmpty())
+	{
+		return;
+	}
+
+	const double DeferredSeconds = FPlatformTime::Seconds() - DeferredActiveMountsLoadsStartTime;
+	const bool bHoldExpired = DeferredSeconds >= CVarCoalesceActiveMountsLoadsMaxHoldSeconds.GetValueOnGameThread();
+	if (!bHoldExpired && (!OrderedUpdateQueue.IsEmpty() || IsAnyStateMachineStillToMountTowardsRegistered()))
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(GFP_FlushDeferredActiveMountsLoads);
+	// Completions can run inline and defer new loads, so take these out first
+	TMap<FString, FActiveMountsLoadComplete> Loads;
+	Swap(Loads, DeferredActiveMountsLoads);
+
+	TArray<FStringView> MountPointViews;
+	MountPointViews.Reserve(Loads.Num());
+	for (const TPair<FString, FActiveMountsLoadComplete>& Load : Loads)
+	{
+		MountPointViews.Add(Load.Key);
+	}
+
+	UE_LOGF(LogGameFeatures, Log, "Loading AssetRegistry data for %d mount points in one AR active mounts load, deferred for %.2fs%ls",
+		Loads.Num(), DeferredSeconds, bHoldExpired ? TEXT(" (hold expired)") : TEXT(""));
+
+	// One request for all mount points starts a single read, the per-GFP requests below only subscribe to it,
+	// so a failed mount point fails only its own GFP
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	AssetRegistry.ActiveMountsLoadAsync(MountPointViews);
+	for (TPair<FString, FActiveMountsLoadComplete>& Load : Loads)
+	{
+		if (Load.Value.IsBound())
+		{
+			AssetRegistry.ActiveMountsLoadAsync({Load.Key}, [OnComplete = MoveTemp(Load.Value)](bool bCanceled)
+				{
+					OnComplete.Broadcast(bCanceled);
+				});
+		}
+		else
+		{
+			UnclaimedActiveMountsLoads.Add(Load.Key);
+		}
+	}
 }
 
 void UE::GameFeatures::FStateMachineExecutor::QueueUpdateStateMachine(FGameFeaturePluginStateMachineProperties& InProperties)

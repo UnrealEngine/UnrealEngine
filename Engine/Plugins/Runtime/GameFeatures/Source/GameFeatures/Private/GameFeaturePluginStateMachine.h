@@ -204,6 +204,25 @@ namespace UE::GameFeatures
 		// Helper to update a list of state machines, requeing if we run out of time 
 		bool UpdateStateMachinesRealtime(double StartTime, float DeltaTime, TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines);
 
+		/** Issues work batched across GFP transitions, once per UpdateStateMachines pass. */
+		void FlushDeferred();
+
+		using FActiveMountsLoadComplete = TMulticastDelegate<void(bool /*bCanceled*/)>;
+
+		/**
+		 * Mount points for the next coalesced ActiveMounts load, each with the Registering completions waiting on it.
+		 * Every ActiveMounts load reads the whole AssetRegistry file, so one load serves all GFPs mounted together.
+		 */
+		TMap<FString, FActiveMountsLoadComplete> DeferredActiveMountsLoads;
+		double DeferredActiveMountsLoadsStartTime = 0.0;
+
+		/** Mount points loaded by a flush before their GFP reached Registering, unloaded if that GFP unmounts first. */
+		TSet<FString> UnclaimedActiveMountsLoads;
+
+		/** Issues the deferred loads once no GFP heading for Registered still has to mount, or after MaxHoldSeconds. */
+		void TryFlushDeferredActiveMountsLoads();
+		bool IsAnyStateMachineStillToMountTowardsRegistered() const;
+
 	public:
 		FStateMachineExecutor(UGameFeaturesSubsystem* InOwningSubsystem);
 		~FStateMachineExecutor();
@@ -236,6 +255,15 @@ namespace UE::GameFeatures
 		 */
 		void TryUpdateStateMachineImmediate(FGameFeaturePluginStateMachineProperties& InProperties);
 		void TryUpdateStateMachineImmediate(int64 Id);
+
+		/** Defers the ActiveMounts load of a just-mounted GFP. */
+		void PushActiveMountsLoad(const FString& MountPointLongPackageName);
+
+		/** Drops a deferred load when its GFP unmounts before the flush, or unloads it when the GFP unmounts before Registering. */
+		void PopActiveMountsLoad(const FString& MountPointLongPackageName);
+
+		/** IAssetRegistry::ActiveMountsLoadAsync that waits for the flush while loads are deferred. */
+		void ActiveMountsLoadAsync(const FString& MountPointLongPackageName, TFunction<void(bool /*bCanceled*/)>&& OnComplete);
 	};
 
 	struct FScopedPauseStateMachineExecution
@@ -464,6 +492,12 @@ struct FGameFeaturePluginStateMachineProperties
 	 * Returns false if the executor is not being used 
 	 */
 	bool UpdateStateMachineDeferred(float Delay);
+
+	/** Executor scheduling this state machine, null when UE::GameFeatures::bUseNewExecutor is false */
+	UE::GameFeatures::FStateMachineExecutor* GetExecutor() const
+	{
+		return Executor;
+	}
 
 private:
 	friend class UGameFeaturesSubsystem;
