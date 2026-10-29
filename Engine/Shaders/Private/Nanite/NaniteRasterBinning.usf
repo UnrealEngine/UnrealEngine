@@ -392,7 +392,6 @@ void ExportRasterGroup(uint RasterGroup, uint RasterBin, FNaniteMaterialFlags Ma
 	// TODO: Consider resolving RasterGroup in here
 
 	const bool bExtinctionSplat = (RenderFlags & NANITE_RENDER_FLAG_EXTINCTION_SPLAT) != 0u;
-	const bool bExtinctionForceSW = (RenderFlags & NANITE_RENDER_FLAG_EXTINCTION_FORCE_SW) != 0u;
 
 	const bool bSWPixelProgrammable = MaterialFlags.bPixelProgrammable || (bExtinctionSplat && MaterialFlags.bTranslucent);
 	const bool bSWPixelProgrammableViable = !(MinSupportedWaveSize < 32 && bSWPixelProgrammable);
@@ -416,14 +415,8 @@ void ExportRasterGroup(uint RasterGroup, uint RasterBin, FNaniteMaterialFlags Ma
 			// Translucency is otherwise only supported with hardware raster.
 			bSoftware = false;
 		}
-		else if (bExtinctionForceSW && bSWPixelProgrammableViable)
-		{
-			// Force-SW mode: every translucent cluster runs the SW EXTINCTION_SPLAT permutation, no HW replay.
-			bSoftware = true;
-		}
-		// else (hybrid): keep the size-based split from above - small clusters run the SW EXTINCTION_SPLAT
-		// permutation, large (HW-classified) clusters are HW-replayed from this cull's grid bins. When SW isn't
-		// wave-viable bSoftware was already forced false above, so those clusters fall to the HW replay.
+		// else: keep the cull's split (hybrid: by size; force-SW: only clusters needing clipping stay HW).
+		// HW clusters are replayed from this cull's grid bins.
 	}
 
 #if FORCE_BATCHING

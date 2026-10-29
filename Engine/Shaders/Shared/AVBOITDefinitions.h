@@ -28,6 +28,20 @@
 #define AVBOIT_FLAG_WAVE_MERGE      0x80u
 #define AVBOIT_FLAG_CHROMA_SKEW     0x100u
 #define AVBOIT_FLAG_SAMPLE_POINT_Z  0x200u
+#define AVBOIT_FLAG_SPLAT_COVERAGE  0x400u
+
+// Coverage-weighted extinction splat (r.AVBOIT.SplatCoverage): MSAA SV_Coverage on the HW paths, conservative raster
+// with analytic coverage in the Nanite SW path. 0 (default) compiles it out, leaving the binary splat.
+#ifndef AVBOIT_SPLAT_COVERAGE
+#define AVBOIT_SPLAT_COVERAGE       0
+#endif
+
+// MSAA samples of the HW splat targets.
+#if AVBOIT_SPLAT_COVERAGE
+#define AVBOIT_SPLAT_MSAA_SAMPLES   4
+#else
+#define AVBOIT_SPLAT_MSAA_SAMPLES   1
+#endif
 
 // r.AVBOIT.Visualize modes.
 #define AVBOIT_VIS_STATS            1

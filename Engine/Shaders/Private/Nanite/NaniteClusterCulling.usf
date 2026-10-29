@@ -775,6 +775,12 @@ struct FNaniteTraversalClusterCullCallback
 		// Note: Cull.PageFlagMask may be set in Cull.FrustumHZB()
 		Cull.FrustumHZB( true );
 
+		// AVBOIT force-SW extinction: drop the size heuristic, but keep clusters needing clipping on HW like the standard raster.
+		if ((RenderFlags & NANITE_RENDER_FLAG_EXTINCTION_FORCE_SW) && !(RenderFlags & NANITE_RENDER_FLAG_FORCE_HW_RASTER))
+		{
+			bUseHWRaster = false;
+		}
+
 		bUseHWRaster |= Cull.bNeedsClipping;
 
 		if( CULLING_PASS != CULLING_PASS_OCCLUSION_MAIN )

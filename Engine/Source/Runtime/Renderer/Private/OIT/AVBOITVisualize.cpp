@@ -130,6 +130,24 @@ bool IsRasterModeVisualizeActive()
 	return CVarAVBOITVisualize.GetValueOnRenderThread() == AVBOIT_VIS_RASTERMODE;
 }
 
+bool IsPixelOverlayVisualizeActive()
+{
+	// The stats HUD and the curve / warp graphs go through ShaderPrint, which draws on the final output.
+	switch (CVarAVBOITVisualize.GetValueOnRenderThread())
+	{
+	case AVBOIT_VIS_EXTINCTION:
+	case AVBOIT_VIS_LUT:
+	case AVBOIT_VIS_ZERODEPTH:
+	case AVBOIT_VIS_WEIGHT:
+	case AVBOIT_VIS_ACCUM:
+	case AVBOIT_VIS_RESOLVE:
+	case AVBOIT_VIS_RASTERMODE:
+		return true;
+	default:
+		return false;
+	}
+}
+
 void AddVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMinimalSceneTextures& SceneTextures, FRDGTextureRef SceneColorTexture)
 {
 	const int32 Mode = CVarAVBOITVisualize.GetValueOnRenderThread();

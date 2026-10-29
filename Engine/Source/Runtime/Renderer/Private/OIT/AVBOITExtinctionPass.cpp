@@ -123,10 +123,10 @@ public:
 		const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
 		const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(Material, OverrideSettings);
 
-		// Matches the dummy viewport target in RenderAVBOITExtinctionMeshPass;
+		// Matches the dummy viewport target in RenderAVBOITExtinctionMeshPass (MSAA with AVBOIT_SPLAT_COVERAGE);
 		// all real output goes through UAVs.
 		FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-		RenderTargetsInfo.NumSamples = 1;
+		RenderTargetsInfo.NumSamples = AVBOIT_SPLAT_MSAA_SAMPLES;
 		AddRenderTargetInfo(PF_R8, TexCreate_RenderTargetable | TexCreate_ShaderResource, RenderTargetsInfo);
 
 		AddGraphicsPipelineStateInitializer(
@@ -288,8 +288,9 @@ void RenderAVBOITExtinctionMeshPass(
 	PassParameters->ExtinctionPass = PassUniformBuffer;
 
 	// A small dummy target keeps viewport/raster state well defined on all RHIs even though every output goes through UAVs.
+	// MSAA with AVBOIT_SPLAT_COVERAGE (SV_Coverage).
 	FRDGTextureRef DummyTarget = GraphBuilder.CreateTexture(
-		FRDGTextureDesc::Create2D(GridSizeXY, PF_R8, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource),
+		FRDGTextureDesc::Create2D(GridSizeXY, PF_R8, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource, 1, AVBOIT_SPLAT_MSAA_SAMPLES),
 		TEXT("AVBOIT.ExtinctionDummyTarget"));
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(DummyTarget, ERenderTargetLoadAction::ENoAction);
 

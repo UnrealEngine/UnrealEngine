@@ -49,6 +49,9 @@ enum class EAVBOITFlags : uint32
 	WaveMerge	= AVBOIT_FLAG_WAVE_MERGE,
 	ChromaSkew	= AVBOIT_FLAG_CHROMA_SKEW,
 	SamplePointZ	= AVBOIT_FLAG_SAMPLE_POINT_Z,
+#if AVBOIT_SPLAT_COVERAGE
+	SplatCoverage	= AVBOIT_FLAG_SPLAT_COVERAGE,
+#endif
 };
 ENUM_CLASS_FLAGS(EAVBOITFlags);
 
@@ -194,6 +197,10 @@ namespace AVBOIT
 	// Whether r.AVBOIT.Visualize selects the extinction raster-mode overlay. Read at resource-init time
 	// to allocate the per-froxel SW/HW splat marker (RasterModeMarker) that the overlay reads later.
 	bool IsRasterModeVisualizeActive();
+
+	// Whether r.AVBOIT.Visualize selects a per-pixel overlay. The resolve is then suppressed so separate translucency,
+	// composited later in post processing, cannot cover it.
+	bool IsPixelOverlayVisualizeActive();
 
 	// r.AVBOIT.Visualize overlays (slice viewers, transmittance curve at cursor,
 	// warp LUT, zero-transmittance heatmap, stats HUD).

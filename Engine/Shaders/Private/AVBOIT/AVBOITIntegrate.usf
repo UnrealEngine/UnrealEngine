@@ -186,7 +186,15 @@ void EarlyOutSpawnCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 	const uint WarpShift = (DepthWarpLUT[min(VirtualSlice, uint(GridSize.w) - 1)] >> AVBOIT_WARP_SHIFT_OFFSET) & AVBOIT_WARP_SHIFT_MASK;
-	const float SceneDepth = AVBOITDepthFromVirtualSlice(float(VirtualSlice + (1u << WarpShift)), DepthCurve);
+	const uint FarVirtualSlice = VirtualSlice + (1u << WarpShift);
+
+	// The last slice group also holds every depth clamped past the far plane, so it has no real far boundary: a plane
+	// there would cull the surfaces that made the column opaque. Skip it, as above.
+	if (FarVirtualSlice >= uint(GridSize.w))
+	{
+		return;
+	}
+	const float SceneDepth = AVBOITDepthFromVirtualSlice(float(FarVirtualSlice), DepthCurve);
 	const float DeviceZ = ConvertToDeviceZ(SceneDepth);
 
 	uint QuadIndex = 0;
