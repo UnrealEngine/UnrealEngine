@@ -553,6 +553,9 @@ bool AddAttachTrackInActiveSequence(AActor* InChild, AActor* InParent, UTakeReco
 
 #endif // WITH_EDITOR
 
+// Defined with the auto attach helpers it relies on.
+static void SortByAttachDepth(TArray<TWeakObjectPtr<UActorComponent>>& InOutComponents);
+
 } // namespace UE::TakeRecorderActorSource::Private
 
 UTakeRecorderSource* UTakeRecorderActorSource::AddSourceForActor(AActor* InActor, UTakeRecorderSources* InSources)
@@ -1228,15 +1231,17 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 		UActorComponent* NewlyDuplicatedComponent = nullptr;
 		bool bNewComponentAdded = EnsureObjectTemplateHasComponent(Component, NewlyDuplicatedComponent);
 
-		
+		UActorComponent* ComponentToRecord = bNewComponentAdded ? NewlyDuplicatedComponent : Component;
+
+		// Possessables are named after the template component, which for a duplicate is not the recorded component's name.
 		UMovieScene* MovieScene = TargetLevelSequence->GetMovieScene();
 		Guid = FGuid();
 		for (int32 PossessableCount = 0; PossessableCount < MovieScene->GetPossessableCount(); ++PossessableCount)
 		{
 			const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(PossessableCount);
-			if (Possessable.GetParent() == CachedObjectBindingGuid && Possessable.GetName() == Component->GetName()
+			if (Possessable.GetParent() == CachedObjectBindingGuid && Possessable.GetName() == ComponentToRecord->GetName()
 			#if WITH_EDITOR
-				&& Possessable.GetPossessedObjectClass() == Component->GetClass()
+				&& Possessable.GetPossessedObjectClass() == ComponentToRecord->GetClass()
 			#endif // WITH_EDITOR
 				)
 			{
@@ -1245,7 +1250,6 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 			}
 		}
 
-		UActorComponent* ComponentToRecord = bNewComponentAdded ? NewlyDuplicatedComponent : Component;
 		// cbb: Not sure what this is accomplishing
 		if (!Guid.IsValid())
 		{
@@ -1456,6 +1460,10 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 			NewComponentsRemoved.Add(OldComponent);
 		}
 	}
+
+	// A component and its attach or auto attach parent can appear in the same frame, in either order. Parents go first so that the child
+	// finds both the parent's property map and its duplicate on the Object Template.
+	UE::TakeRecorderActorSource::Private::SortByAttachDepth(NewComponentsAdded);
 
 	TArray<UObject*> TraversedObjects;
 	for (TWeakObjectPtr<UActorComponent> AddedComponent : NewComponentsAdded)
@@ -2106,6 +2114,73 @@ static USceneComponent* GetAutoAttachParent(const USceneComponent& InComponent, 
 }
 
 /**
+ * Get the component's attach parent, or, if it is detached and manages its own attachment, its auto attach parent.
+ * This is the parent whose duplicate the component's duplicate is attached to, so ordering by it matches EnsureObjectTemplateHasComponent.
+ *
+ * @param InComponent	Component to inspect.
+ * @return The parent, or nullptr if the component has none.
+ */
+static const USceneComponent* GetResolvedAttachParent(const USceneComponent& InComponent)
+{
+	if (const USceneComponent* const AttachParent = InComponent.GetAttachParent())
+	{
+		return AttachParent;
+	}
+
+	FName AutoAttachSocketName = NAME_None;
+	return IsAutoManagingAttachment(InComponent) ? GetAutoAttachParent(InComponent, AutoAttachSocketName) : nullptr;
+}
+
+/**
+ * Count the parents above a component, following the same parents its duplicate is attached to, see GetResolvedAttachParent.
+ *
+ * @param InComponent	Component to measure, may be null.
+ * @return The length of the component's parent chain, or zero if it is null or not a scene component.
+ */
+static int32 GetAttachDepth(const UActorComponent* InComponent)
+{
+	// An auto attach parent can be attached under the component that names it, so the chain can loop.
+	TArray<const USceneComponent*, TInlineAllocator<16>> Chain;
+	for (const USceneComponent* Current = Cast<USceneComponent>(InComponent); Current && !Chain.Contains(Current); Current = GetResolvedAttachParent(*Current))
+	{
+		Chain.Add(Current);
+	}
+
+	return FMath::Max(Chain.Num() - 1, 0);
+}
+
+/**
+ * Stable sort components so that each comes after its attach or auto attach parent, see GetAttachDepth.
+ *
+ * @param InOutComponents	Components to sort.
+ */
+static void SortByAttachDepth(TArray<TWeakObjectPtr<UActorComponent>>& InOutComponents)
+{
+	if (InOutComponents.Num() < 2)
+	{
+		return;
+	}
+
+	// Each depth walks a parent chain, so it is computed once per component rather than once per comparison.
+	TArray<TPair<int32, TWeakObjectPtr<UActorComponent>>> ComponentsByDepth;
+	ComponentsByDepth.Reserve(InOutComponents.Num());
+	for (const TWeakObjectPtr<UActorComponent>& Component : InOutComponents)
+	{
+		ComponentsByDepth.Emplace(GetAttachDepth(Component.Get()), Component);
+	}
+
+	ComponentsByDepth.StableSort([](const TPair<int32, TWeakObjectPtr<UActorComponent>>& A, const TPair<int32, TWeakObjectPtr<UActorComponent>>& B)
+		{
+			return A.Key < B.Key;
+		});
+
+	for (int32 Index = 0; Index < ComponentsByDepth.Num(); ++Index)
+	{
+		InOutComponents[Index] = ComponentsByDepth[Index].Value;
+	}
+}
+
+/**
  * Set the parent an auto managed component attaches to on activation.
  *
  * @param InComponent	Component that manages its own attachment.
@@ -2120,15 +2195,32 @@ static void SetAutoAttachParent(USceneComponent& InComponent, USceneComponent* I
 }
 
 /**
- * Find the Object Template's counterpart of a component of the recorded actor by comparing relative paths.
+ * Find the Object Template's counterpart of a component of the recorded actor.
  *
- * @param InTemplate			Object Template to search.
- * @param InRecordedActor		Actor being recorded.
- * @param InRecordedComponent	Component to find the counterpart of.
- * @return The template component with the same relative path, or nullptr if there is none, e.g. when the component belongs to another actor.
+ * A component duplicated onto the Object Template during the take is found through the duplicate map, since its duplicate is given
+ * a different name. Any other component is found by comparing relative paths.
+ *
+ * @param InTemplate				Object Template to search.
+ * @param InRecordedActor			Actor being recorded.
+ * @param InRecordedComponent		Component to find the counterpart of.
+ * @param InDuplicateComponentMap	Components duplicated onto the Object Template, mapped to the recorded components they were duplicated from.
+ * @return The template counterpart, or nullptr if there is none, e.g. when the component belongs to another actor.
  */
-static USceneComponent* FindTemplateComponent(const AActor& InTemplate, const AActor& InRecordedActor, const USceneComponent& InRecordedComponent)
+static USceneComponent* FindTemplateComponent(
+	const AActor& InTemplate,
+	const AActor& InRecordedActor,
+	const USceneComponent& InRecordedComponent,
+	const TMap<TWeakObjectPtr<UActorComponent>, TWeakObjectPtr<UActorComponent>>& InDuplicateComponentMap)
 {
+	for (const TPair<TWeakObjectPtr<UActorComponent>, TWeakObjectPtr<UActorComponent>>& Duplicate : InDuplicateComponentMap)
+	{
+		USceneComponent* const TemplateDuplicate = Cast<USceneComponent>(Duplicate.Key.Get());
+		if (TemplateDuplicate && Duplicate.Value.Get() == &InRecordedComponent)
+		{
+			return TemplateDuplicate;
+		}
+	}
+
 	const FString RecordedRelativePath = InRecordedComponent.GetFullName(&InRecordedActor);
 
 	TInlineComponentArray<USceneComponent*> AllTemplateChildren;
@@ -2230,12 +2322,12 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 			: nullptr;
 		if (AutoAttachParent)
 		{
-			TemplateAutoAttachParent = UE::TakeRecorderActorSource::Private::FindTemplateComponent(*CachedObjectTemplate.Get(), *Target.Get(), *AutoAttachParent);
+			TemplateAutoAttachParent = UE::TakeRecorderActorSource::Private::FindTemplateComponent(*CachedObjectTemplate.Get(), *Target.Get(), *AutoAttachParent, DuplicateComponentMap);
 		}
 
 		if (AttachParent != nullptr)
 		{
-			AttachToComponent = UE::TakeRecorderActorSource::Private::FindTemplateComponent(*CachedObjectTemplate.Get(), *Target.Get(), *AttachParent);
+			AttachToComponent = UE::TakeRecorderActorSource::Private::FindTemplateComponent(*CachedObjectTemplate.Get(), *Target.Get(), *AttachParent, DuplicateComponentMap);
 
 			if (!AttachToComponent)
 			{
@@ -2252,10 +2344,9 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 		}
 	}
 
-	// Ensure the component name is unique within the Object Template. If there's complex spawn/destroy patterns that don't always use unique names this can
-	// cause UniqueComponentName to become a different name than the object it's being copied from which will cause anything attached to this to fail attachment.
-	// Note, we use NAME_None as the base name as opposed to anything the actual component's name because it could conflict with subsequence spawned components.
-	FName UniqueComponentName = MakeUniqueObjectName(CachedObjectTemplate.Get(), InComponent->GetClass(), NAME_None);
+	// Named after the recorded component so its binding reads as that component, with a number that keeps it unique within the Object Template.
+	// Attach parents are resolved through DuplicateComponentMap first, and the duplicate's possessable is found by the duplicate's own name.
+	FName UniqueComponentName = MakeUniqueObjectName(CachedObjectTemplate.Get(), InComponent->GetClass(), InComponent->GetFName());
 	OutComponent = Cast<UActorComponent>(StaticDuplicateObject(InComponent, CachedObjectTemplate.Get(), UniqueComponentName, RF_AllFlags & ~RF_Transient));
 
 	// Restore attachment
