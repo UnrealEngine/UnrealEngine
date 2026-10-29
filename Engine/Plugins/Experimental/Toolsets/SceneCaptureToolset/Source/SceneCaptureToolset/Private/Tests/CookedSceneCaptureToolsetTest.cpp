@@ -275,6 +275,9 @@ void FCookedSceneCaptureToolsetSpec::Define()
 		const double Scale = static_cast<double>(FMath::Max(Scaled.Width, Scaled.Height)) / FMath::Max(Result.Width, Result.Height);
 		TestTrue(TEXT("ScaledViewportKeepsAspectRatio"),
 			FMath::Abs(Scaled.Width - Result.Width * Scale) <= 1.0 && FMath::Abs(Scaled.Height - Result.Height * Scale) <= 1.0);
+
+		const FSceneCaptureResult Resolved = USceneCaptureToolset::CaptureGameViewport();
+		TestEqual(TEXT("UnsetWorldResolvesGameWorld"), Resolved.Metadata.World.World.Get(), World);
 	});
 
 	It(TEXT("KeepsAliasesAndResolutionWarnings"), [this]()

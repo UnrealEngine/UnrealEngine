@@ -35,6 +35,7 @@ public class SceneCaptureToolset : ModuleRules
 				"Renderer",
 				"Slate",
 				"SlateCore",
+				"ToolsetCore",
 			}
 		);
 

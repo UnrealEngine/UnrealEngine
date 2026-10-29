@@ -52,6 +52,7 @@
 #include "Slate/SlateViewportProvider.h"
 #include "SubstrateVisualizationData.h"
 #include "TextureResource.h"
+#include "ToolsetCore/WorldContextResolver.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "UnrealClient.h"
 #include "UObject/Package.h"
@@ -1639,6 +1640,11 @@ FSceneCaptureResult USceneCaptureToolset::Capture(
 FSceneCaptureResult USceneCaptureToolset::CaptureGameViewport(UWorld* World, int32 MaxResolution)
 {
 	FSceneCaptureResult Result;
+
+	if (!World)
+	{
+		World = Cast<UWorld>(UE::Toolset::ResolveWorldContext());
+	}
 
 	const int64 RequestFrame = static_cast<int64>(GFrameCounter);
 	const double WorldTime = World && IsUsableWorld(World) ? World->GetTimeSeconds() : 0.0;
