@@ -65,8 +65,7 @@ namespace UE::CharacterEditPipelineTools::Private
 {
 	/**
 	 * Header bar for a wardrobe section. Mirrors the details-panel category row behaviour:
-	 * hovering shows a highlight and expansion toggles only on double-click (single click is
-	 * consumed so it does not accidentally trigger other interactions).
+	 * hovering shows a highlight and a single left click (on release) toggles expansion.
 	 */
 	class SWardrobeSectionHeader : public SCompoundWidget
 	{
@@ -74,15 +73,15 @@ namespace UE::CharacterEditPipelineTools::Private
 		SLATE_BEGIN_ARGS(SWardrobeSectionHeader) {}
 			/** The content row (label + add button) placed to the right of the arrow. */
 			SLATE_ARGUMENT(TSharedPtr<SWidget>, HeaderContent)
-			/** Fired when the user double-clicks the header. */
-			SLATE_EVENT(FSimpleDelegate, OnDoubleClicked)
+			/** Fired when the user left-clicks the header. */
+			SLATE_EVENT(FSimpleDelegate, OnClicked)
 			/** Live expanded state, drives the arrow direction. */
 			SLATE_ATTRIBUTE(bool, IsExpanded)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs)
 		{
-			OnDoubleClickedDelegate = InArgs._OnDoubleClicked;
+			OnClickedDelegate = InArgs._OnClicked;
 
 			ChildSlot
 			[
@@ -123,19 +122,29 @@ namespace UE::CharacterEditPipelineTools::Private
 		{
 			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 			{
-				// Consume the single click without toggling. Returning Handled also registers this widget
-				// as the click owner, which Slate needs to detect the subsequent double-click.
-				return FReply::Handled();
+				// Capture the mouse so the matching button-up is delivered here; the toggle fires on release.
+				return FReply::Handled().CaptureMouse(AsShared());
 			}
 			return FReply::Unhandled();
 		}
 
 		virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override
 		{
-			if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+			// A rapid second press arrives as a double-click instead of a button-down, and SWidget's default
+			// implementation does not forward it. Treat it as another press so every click toggles.
+			return OnMouseButtonDown(InMyGeometry, InMouseEvent);
+		}
+
+		virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && HasMouseCapture())
 			{
-				OnDoubleClickedDelegate.ExecuteIfBound();
-				return FReply::Handled();
+				// Only toggle if the release is still over the header, so dragging off cancels the click.
+				if (MyGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
+				{
+					OnClickedDelegate.ExecuteIfBound();
+				}
+				return FReply::Handled().ReleaseMouseCapture();
 			}
 			return FReply::Unhandled();
 		}
@@ -148,7 +157,7 @@ namespace UE::CharacterEditPipelineTools::Private
 				: FSlateColor(FLinearColor::Transparent);
 		}
 
-		FSimpleDelegate OnDoubleClickedDelegate;
+		FSimpleDelegate OnClickedDelegate;
 	};
 
 	/** Column identifiers for the Column (table) view. */
@@ -556,13 +565,13 @@ void SCharacterWardrobeSection::Construct(const FArguments& InArgs, const FChara
 		[
 			SNew(SVerticalBox)
 
-			// Header: hover-highlight + double-click-to-toggle, arrow driven by bExpanded.
+			// Header: hover-highlight + click-to-toggle, arrow driven by bExpanded.
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
 				SNew(UE::CharacterEditPipelineTools::Private::SWardrobeSectionHeader)
 				.HeaderContent(HeaderRowContent)
-				.OnDoubleClicked(this, &SCharacterWardrobeSection::HandleExpansionToggled)
+				.OnClicked(this, &SCharacterWardrobeSection::HandleExpansionToggled)
 				.IsExpanded(TAttribute<bool>::CreateSP(this, &SCharacterWardrobeSection::IsExpanded))
 			]
 
