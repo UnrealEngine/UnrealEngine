@@ -233,6 +233,8 @@ public:
 	 * Called from UNiagaraSystem::AppendToClassSchema() to collect the Script specific details for iterative cooking
 	 */
 	NIAGARASHADER_API static void BuildClassSchema(FAppendToClassSchemaContext& Context);
+	/** Appends the frozen layout hashes of the shader map content and the shader for the given layout parameters, as the shader map key does. */
+	NIAGARASHADER_API static void AppendLayoutKeyString(const FPlatformTypeLayoutParameters& LayoutParams, FUtf8StringBuilderBase& KeyString);
 #endif
 
 	LAYOUT_FIELD(bool, bNeedsViewUniformBuffer);

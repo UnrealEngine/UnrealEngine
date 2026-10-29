@@ -258,22 +258,7 @@ void FNiagaraShaderMapId::AppendKeyString(EShaderPlatform Platform, FUtf8StringB
 	KeyString << BaseCompileHash;
 	KeyString << '_';
 
-	{
-		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FNiagaraShaderMapContent>(), LayoutParams);
-		KeyString << '_';
-		UE::String::BytesToHex(LayoutHash.Hash, KeyString);
-		KeyString << '_';
-	}
-
-	{
-		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(StaticGetTypeLayoutDesc<FNiagaraShader>(), LayoutParams);
-		KeyString << '_';
-		UE::String::BytesToHex(LayoutHash.Hash, KeyString);
-		KeyString << '_';
-	}
-
-	// include the LayoutParams to differentiate between the frozen memory layout differences between platforms
-	LayoutParams.AppendKeyString(KeyString);
+	FNiagaraShader::AppendLayoutKeyString(LayoutParams, KeyString);
 
 	FName FeatureLevelName;
 	GetFeatureLevelName(FeatureLevel, FeatureLevelName);
@@ -1181,6 +1166,20 @@ FNiagaraShader::FNiagaraShader(const FNiagaraShaderType::CompiledShaderInitializ
 }
 
 #if WITH_EDITORONLY_DATA
+void FNiagaraShader::AppendLayoutKeyString(const FPlatformTypeLayoutParameters& LayoutParams, FUtf8StringBuilderBase& KeyString)
+{
+	for (const FTypeLayoutDesc* TypeDesc : { &StaticGetTypeLayoutDesc<FNiagaraShaderMapContent>(), &StaticGetTypeLayoutDesc<FNiagaraShader>() })
+	{
+		const FSHAHash LayoutHash = GetShaderTypeLayoutHash(*TypeDesc, LayoutParams);
+		KeyString << '_';
+		UE::String::BytesToHex(LayoutHash.Hash, KeyString);
+		KeyString << '_';
+	}
+
+	// include the LayoutParams to differentiate between the frozen memory layout differences between platforms
+	LayoutParams.AppendKeyString(KeyString);
+}
+
 void FNiagaraShader::BuildClassSchema(FAppendToClassSchemaContext& Context)
 {
 	// Used by iterative cooking.  This will provide additional context for if things have changed such that a cook will

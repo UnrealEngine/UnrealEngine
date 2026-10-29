@@ -32,6 +32,8 @@
 #include "NiagaraScratchPadContainer.h"
 #include "NiagaraScriptSourceBase.h"
 #include "NiagaraSettings.h"
+#include "NiagaraShader.h"
+#include "NiagaraShaderType.h"
 #include "NiagaraShared.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraStats.h"
@@ -55,7 +57,10 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/MemoryLayout.h"
 #include "Serialization/ShaderKeyGenerator.h"
+#include "ShaderCore.h"
+#include "UObject/DevObjectVersion.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/LinkerLoad.h"
@@ -121,13 +126,15 @@ namespace NiagaraSystemPrivate
 #endif
 
 #if WITH_EDITOR
-	constexpr int32 CookDependenciesArgsVersion = 1;
+	constexpr int32 CookDependenciesArgsVersion = 2;
 	void HashDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context);
 	void RegisterCookDependencies(UE::Cook::FCookEventContext& CookContext, bool bIncludeGpuTarget);
 
 	struct FCookDependency
 	{
 		TArray<FName> ShaderFormatNames;
+		FString IniPlatformName;
+		bool bHasEditorOnlyData = false;
 
 		bool TryLoad(FCbFieldViewIterator& ArgField);
 		void Save(FCbWriter& Writer);
@@ -4787,6 +4794,8 @@ bool FCookDependency::TryLoad(FCbFieldViewIterator& ArgField)
 	{
 		ShaderFormatNames.Emplace((ArgField++).AsString());
 	}
+	IniPlatformName = FString((ArgField++).AsString());
+	bHasEditorOnlyData = (ArgField++).AsBool();
 
 	return true;
 }
@@ -4799,6 +4808,8 @@ void FCookDependency::Save(FCbWriter& Writer)
 	{
 		Writer << ShaderFormatNames[i].ToString();
 	}
+	Writer << IniPlatformName;
+	Writer << bHasEditorOnlyData;
 }
 
 void HashDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
@@ -4827,16 +4838,45 @@ void HashDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependenc
 		FShaderKeyGenerator KeyGen([&Context](const void* Data, uint64 Size) { Context.Update(Data, Size); });
 
 		ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
+		FPlatformTypeLayoutParameters LayoutParams;
+		LayoutParams.InitializeForPlatform(CookDependency.IniPlatformName, CookDependency.bHasEditorOnlyData);
+		bool bGpuKeyInputsHashed = false;
 		for (const FName& ShaderFormat : CookDependency.ShaderFormatNames)
 		{
 			const uint32 ShaderFormatVersion = TargetPlatformManager.ShaderFormatVersion(ShaderFormat);
 			Context.Update(&ShaderFormatVersion, sizeof(ShaderFormatVersion));
 
 			const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
-			if (ShaderPlatform != SP_NumPlatforms)
+			if (ShaderPlatform == SP_NumPlatforms)
 			{
-				ShaderMapAppendKey(ShaderPlatform, KeyGen);
+				continue;
 			}
+			ShaderMapAppendKey(ShaderPlatform, KeyGen);
+
+			// The cooked GPU scripts are the shader maps the Niagara shader map key selects, and that key also folds in the derived
+			// data version, the platform's frozen layouts and the Niagara shader types, whose source hashes follow the shader files
+			// they include on that platform; the class schema hashes the Niagara shader files themselves, not their platform includes.
+			if (!bGpuKeyInputsHashed)
+			{
+				bGpuKeyInputsHashed = true;
+				const FGuid DerivedDataVersion = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NIAGARASHADERMAP_DERIVEDDATA_VER);
+				Context.Update(&DerivedDataVersion, sizeof(DerivedDataVersion));
+			}
+
+			TArray<FShaderTypeDependency> ShaderTypeDependencies;
+			for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList()); ShaderTypeIt; ShaderTypeIt.Next())
+			{
+				if (ShaderTypeIt->GetNiagaraShaderType())
+				{
+					ShaderTypeDependencies.Emplace(*ShaderTypeIt, ShaderPlatform);
+				}
+			}
+			ShaderTypeDependencies.Sort([](const FShaderTypeDependency& A, const FShaderTypeDependency& B) { return A.ShaderTypeName.GetHash() < B.ShaderTypeName.GetHash(); });
+
+			TUtf8StringBuilder<1024> KeyString;
+			FNiagaraShader::AppendLayoutKeyString(LayoutParams, KeyString);
+			AppendKeyStringShaderDependencies(ShaderTypeDependencies, LayoutParams, ShaderPlatform, KeyString);
+			Context.Update(KeyString.GetData(), KeyString.Len() * sizeof(UTF8CHAR));
 		}
 	}
 }
@@ -4849,6 +4889,8 @@ void RegisterCookDependencies(UE::Cook::FCookEventContext& CookContext, bool bIn
 	if (bIncludeGpuTarget)
 	{
 		TargetPlatform->GetAllTargetedShaderFormats(CookDependency.ShaderFormatNames);
+		CookDependency.IniPlatformName = TargetPlatform->IniPlatformName();
+		CookDependency.bHasEditorOnlyData = TargetPlatform->HasEditorOnlyData();
 	}
 
 	CookDependency.ShaderFormatNames.Add(TEXT("VVM_1_0"));
