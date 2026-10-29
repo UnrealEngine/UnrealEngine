@@ -1529,11 +1529,6 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			return false;
 		}
 
-		if (PermutationVector.Get<FVisualizeDim>() && !FNaniteVisualizationData::ShouldCompileRasterVisualizeShaders(Parameters))
-		{
-			return false;
-		}
-
 		if (!Parameters.MaterialParameters.bIsDefaultMaterial && PermutationVector.Get<FTwoSidedDim>() != Parameters.MaterialParameters.bIsTwoSided)
 		{
 			return false;
@@ -1632,6 +1627,13 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			{
 				return false;
 			}
+		}
+
+		// Like the platform checks below, checking whether visualization shaders are compiled reads console variables, so
+		// it is done after the checks above that reject most permutations. Everything above is side-effect free.
+		if (PermutationVector.Get<FVisualizeDim>() && !FNaniteVisualizationData::ShouldCompileRasterVisualizeShaders(Parameters))
+		{
+			return false;
 		}
 
 		// The platform checks are much more expensive than the checks above, which reject most of the many permutations of
