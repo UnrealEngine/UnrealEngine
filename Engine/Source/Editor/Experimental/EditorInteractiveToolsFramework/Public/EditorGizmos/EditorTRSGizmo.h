@@ -677,7 +677,6 @@ private:
 
 	void InitializeScreenSpaceTranslate(const FInputDeviceRay& InPressPos);
 	void ResetDragTranslate(const FInputDeviceRay& DragPos);
-	/** Shift-driven camera follow is requested; true before the drag starts too, so press handlers can rely on it. */
 	bool CameraFollowsMovement() const;
 
 	void DuplicateSelection(bool bDroppingDuplicate = false) const;
