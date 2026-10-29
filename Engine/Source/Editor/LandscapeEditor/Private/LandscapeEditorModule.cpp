@@ -43,6 +43,7 @@
 #include "LandscapeEditLayerCustomization.h"
 #include "LandscapeSplineDetails.h"
 #include "LandscapeGrassTypeDetails.h"
+#include "MaterialExpressionLandscapeLayerBlendDetails.h"
 #include "LandscapeProxyUIDetails.h"
 #include "LandscapeSettingsDetailCustomization.h"
 #include "LandscapeModule.h"
@@ -113,8 +114,9 @@ public:
 
 		PropertyModule.RegisterCustomClassLayout("LandscapeProxy", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeProxyUIDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout("LandscapeGrassType", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeGrassTypeDetails::MakeInstance));
-
 		PropertyModule.RegisterCustomClassLayout("LandscapeSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeSettingsDetailCustomization::MakeInstance));
+
+		PropertyModule.RegisterCustomClassLayout("MaterialExpressionLandscapeLayerBlend", FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionLandscapeLayerBlendDetails::MakeInstance));
 
 		// register edit layer customizations (Ex. custom Context Menu)
 		RegisterCustomEditLayerClassLayout("LandscapeEditLayerBase", FOnGetLandscapeEditLayerCustomizationInstance::CreateStatic(&FLandscapeEditLayerContextMenuCustomization_Base::MakeInstance));
@@ -216,6 +218,8 @@ public:
 		PropertyModule.UnregisterCustomClassLayout("LandscapeProxy");
 		PropertyModule.UnregisterCustomClassLayout("LandscapeGrassType");
 		PropertyModule.UnregisterCustomClassLayout("LandscapeSettings");
+
+		PropertyModule.UnregisterCustomClassLayout("MaterialExpressionLandscapeLayerBlend");
 
 		// unregister edit layer customizations (Ex. custom Context Menu)
 		UnregisterCustomEditLayerClassLayout("LandscapeEditLayerBase");
