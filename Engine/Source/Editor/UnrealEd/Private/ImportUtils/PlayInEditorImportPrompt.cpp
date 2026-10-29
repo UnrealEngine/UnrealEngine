@@ -6,6 +6,7 @@
 #include "Dialog/SCustomDialog.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "InterchangeProjectSettings.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Logging/LogMacros.h"
@@ -41,6 +42,11 @@ namespace UE::Editor
 
 		//An import started from inside the play world is a runtime import meant to run in PIE.
 		if (!GEditor || !GEditor->PlayWorld || GIsPlayInEditorWorld)
+		{
+			return true;
+		}
+
+		if (!GetDefault<UInterchangeEditorSettings>()->bPromptForImportDuringPlayInEditor)
 		{
 			return true;
 		}

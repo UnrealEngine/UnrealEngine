@@ -283,6 +283,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, Category = "Reimport")
 	bool bReimportSynchronously = false;
 
+	/** If enabled, starting an import or a reimport while PIE is running asks to stop PIE, proceed anyway, or cancel. This also applies to imports that do not use Interchange. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, Category = "Import", meta = (DisplayName = "Prompt When Importing During PIE"))
+	bool bPromptForImportDuringPlayInEditor = true;
+
 	const FGuid& GetUsedGroupUID() const { return UsedGroupUID; }
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Groups")

@@ -7,7 +7,7 @@
 namespace UE::Editor
 {
 	/**
-	 * If a play session is running, ask the user to proceed anyway, stop PIE and proceed, or cancel the import.
+	 * If a play session is running and UInterchangeEditorSettings::bPromptForImportDuringPlayInEditor is on, ask the user to proceed anyway, stop PIE and proceed, or cancel the import.
 	 * Call this at the start of any user-driven import or re-import, before showing any other import dialog, so the user is not asked to pick a file for nothing.
 	 * The answer is kept for the current frame, so a single import that goes through several entry points asks once.
 	 * The dialog is never shown for imports started from the play world, unattended runs, automation, commandlets, or unattended scripts.
