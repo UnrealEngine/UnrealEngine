@@ -183,13 +183,6 @@ static TAutoConsoleVariable<float> CVarMegaLightsHardwareRayTracingBias(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsHardwareRayTracingEndBias(
-	TEXT("r.MegaLights.HardwareRayTracing.EndBias"),
-	1.0f,
-	TEXT("Bias for the end of a shadow ray. Can be used to fix self-occlusion artifacts between a light and nearby geometry like an enclosure mesh."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<float> CVarMegaLightsHardwareRayTracingNormalBias(
 	TEXT("r.MegaLights.HardwareRayTracing.NormalBias"),
 	0.1f,

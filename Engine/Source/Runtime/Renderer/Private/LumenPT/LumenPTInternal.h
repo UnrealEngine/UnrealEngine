@@ -52,7 +52,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenPTRayTracingParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 	SHADER_PARAMETER(FVector2f, GBufferRayBias)
 	SHADER_PARAMETER(FVector2f, RayHitRayBias)
-	SHADER_PARAMETER(float, LightEndBias)
 END_SHADER_PARAMETER_STRUCT()
 
 // No resources here in order not to bind SRV and UAV of the same resource

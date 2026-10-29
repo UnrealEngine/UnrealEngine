@@ -185,6 +185,13 @@ FAutoConsoleVariableRef CVarLightLinkedListCulling(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarShadowRayEndBias(
+	TEXT("r.Shadow.RayEndBias"),
+	1.0f,
+	TEXT("Default bias for the end of a shadow ray. Can be used to fix self-occlusion artifacts between a light and nearby geometry like an enclosure mesh."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 int32 GLightCullingQuality = 1;
 FAutoConsoleVariableRef CVarLightCullingQuality(
 	TEXT("r.LightCulling.Quality"),
@@ -1330,8 +1337,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 	bool bMultipleDirLightsConflictForForwardShading = false;
 #endif
 
-	static const auto RayEndBiasCVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.MegaLights.HardwareRayTracing.EndBias"));
-	const float GlobalRayEndBias = RayEndBiasCVar ? RayEndBiasCVar->GetValueOnRenderThread() : 0.0f;
+	const float GlobalRayEndBias = FMath::Max(CVarShadowRayEndBias.GetValueOnRenderThread(), 0.0f);
 
 	FLightGridSceneExtension& LightGridExtension = Scene->GetExtension<FLightGridSceneExtension>();
 
