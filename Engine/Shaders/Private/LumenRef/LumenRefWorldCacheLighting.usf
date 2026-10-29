@@ -46,7 +46,7 @@ float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 Transla
 
 	const float3x3 TangentBasis = GetTangentBasis(WorldNormal);
 
-	const uint NumSamples = 4;
+	const uint NumSamples = 1;
 	for (uint SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 	{
 		const float2 E = RandSequence.Get2D();
@@ -148,13 +148,16 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 	LightSampler.WeightSum = 0.0;
 
 	// Local lights
-	for (uint GridLightIndex = 0; GridLightIndex < CullData.NumLights; ++GridLightIndex)
+	FLocalLightIterator LocalLightIterator = InitLocalLightIterator(CullData.NumLights, RandSequence.Get1D());
+	while (LocalLightIterator.HasNext())
 	{
-		const uint LightIndex = CullData.GetForwardLightIndex(GridLightIndex);
+		const uint LightIndex = CullData.GetForwardLightIndex(LocalLightIterator.GetIndex());
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
 		float3 DirectLighting = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition);
-		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ Luminance(DirectLighting));
+		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ Luminance(DirectLighting), LocalLightIterator.Probability);
+
+		LocalLightIterator.Next();
 	}
 
 	// Directional lights
@@ -164,7 +167,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
 		float3 DirectLighting = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition);
-		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ Luminance(DirectLighting));
+		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ Luminance(DirectLighting), /*CandidateProbability*/ 1.0);
 	}
 
 	float3 DirectLighting = 0.0;

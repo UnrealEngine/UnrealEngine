@@ -60,6 +60,13 @@ static TAutoConsoleVariable<int32> CVarLumenRefMaxBounces(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarLumenRefMaxLocalLightCandidateSamples(
+	TEXT("r.LumenRef.MaxLocalLightCandidateSamples"),
+	16,
+	TEXT("Maximum number of local lights from the light grid cell evaluated per sample when selecting a light to sample. Higher values increase quality, but reduce performance."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarLumenRefMaxTraceDistance(
 	TEXT("r.LumenRef.MaxTraceDistance"),
 	1e5f,
@@ -648,6 +655,7 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 					LumenRefParameters.LumenRefMaxBounces = FMath::Clamp(CVarLumenRefMaxBounces.GetValueOnRenderThread(), 0, 16);
 					LumenRefParameters.LumenRefMaxTraceDistance = CVarLumenRefMaxTraceDistance.GetValueOnRenderThread();
 					LumenRefParameters.MaxRayIntensity = CVarLumenRefMaxRayIntensity.GetValueOnRenderThread();
+					LumenRefParameters.MaxLocalLightCandidateSamples = FMath::Max(CVarLumenRefMaxLocalLightCandidateSamples.GetValueOnRenderThread(), 0);
 					LumenRefParameters.LumenRefCachedLightingPreExposure = EyeAdaptation::GetCachedLightingPreExposure();
 					LumenRefParameters.LumenRefOneOverCachedLightingPreExposure = 1.0f / LumenRefParameters.LumenRefCachedLightingPreExposure;
 
