@@ -11,6 +11,7 @@ public class Localization : ModuleRules
 			{
 				"Core",
                 "CoreUObject",
+				"SourceControl",
 			}
 		);
 
@@ -19,7 +20,6 @@ public class Localization : ModuleRules
 			{
 				"DesktopPlatform",
 				"DeveloperToolSettings",
-				"SourceControl",
 				"Json",
 				"JsonUtilities",
 				"Projects",

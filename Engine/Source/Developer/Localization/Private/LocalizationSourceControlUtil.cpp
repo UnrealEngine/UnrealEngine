@@ -374,6 +374,34 @@ bool FLocalizationSCC::IsRevisionNewer(const FString& InRevision, const FString&
 	return true;
 }
 
+bool FLocalizationSCC::GetChangedFiles(const FString& InBaseRevision, const FString& InTargetRevision, const TArray<FString>& InFiles, TArray<FGetChangedFiles::FChangedFile>& OutChangedFiles, FText& OutError) const
+{
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::GetChangedFiles must be called on the game-thread"));
+
+	OutChangedFiles.Reset();
+
+	if (!IsReady(OutError))
+	{
+		return false;
+	}
+
+	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
+	TSharedRef<FGetChangedFiles> GetChangedFilesOperation = ISourceControlOperation::Create<FGetChangedFiles>();
+	GetChangedFilesOperation->SetRevisions(InBaseRevision, InTargetRevision);
+	if (SourceControlProvider.Execute(GetChangedFilesOperation, InFiles) != ECommandResult::Succeeded)
+	{
+		const TArray<FText>& ErrorMessages = GetChangedFilesOperation->GetResultInfo().ErrorMessages;
+		OutError = ErrorMessages.Num() > 0
+			? ErrorMessages.Last()
+			: FText::Format(LOCTEXT("GetChangedFilesFailed", "Failed to list the files changed from revision '{0}' to revision '{1}' with revision control provider '{2}'."), FText::FromString(InBaseRevision), FText::FromString(InTargetRevision), FText::FromName(SourceControlProvider.GetName()));
+		return false;
+	}
+
+	OutChangedFiles = GetChangedFilesOperation->GetChangedFiles();
+	return true;
+}
+
 bool FLocalizationSCC::RevertFile(const FString& InFile, FText& OutError)
 {
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::RevertFile must be called on the game-thread"));

@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "LocTextHelper.h"
+#include "SourceControlOperations.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API LOCALIZATION_API
@@ -50,6 +51,14 @@ public:
 	 * @return True if the comparison succeeded, or false if it failed (eg, a revision isn't valid, or the SCC provider doesn't support comparing revisions).
 	 */
 	UE_API bool IsRevisionNewer(const FString& InRevision, const FString& InOtherRevision, bool& bOutIsNewer, FText& OutError) const;
+
+	/**
+	 * Attempt to list the files that changed from a base revision to a target revision (opaque strings, eg, Perforce changelist numbers).
+	 * Only the given files and directories (ending with a '/') are considered, or the whole workspace if none are given.
+	 * @return True if the files were listed, or false if it failed (eg, a revision isn't valid, the base revision isn't older than the target
+	 *         revision, or the SCC provider doesn't support listing changed files).
+	 */
+	UE_API bool GetChangedFiles(const FString& InBaseRevision, const FString& InTargetRevision, const TArray<FString>& InFiles, TArray<FGetChangedFiles::FChangedFile>& OutChangedFiles, FText& OutError) const;
 
 private:
 	/** Set of files that were checked-out from SCC via CheckOutFile */
