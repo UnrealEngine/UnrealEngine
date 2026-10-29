@@ -917,6 +917,12 @@ private:
 	/** set to true when already delayed packets are reinjected */
 	bool bIsReinjectingDelayedPackets = false;
 
+	/** The time emulation measures delays in: the net driver's elapsed time with PktGameClock, else RealSeconds */
+	double GetPacketEmulationTime(const double RealSeconds) const;
+
+	/** Moves the times of packets already delayed, and of pending buffer bloat, onto the clock PktGameClock now selects */
+	void OnPacketEmulationClockChanged();
+
 	/** Time when the next flush of outgoing delayed packets will occur. */
 	double NextBufferBloatFlushOut = 0.0;
 	/** Time when the next flush of incoming delayed packets will occur. */

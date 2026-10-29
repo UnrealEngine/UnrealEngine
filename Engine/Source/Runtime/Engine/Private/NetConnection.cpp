@@ -2476,7 +2476,7 @@ void UNetConnection::ReinjectDelayedPackets()
 {
 	if (DelayedIncomingPackets.Num() > 0)
 	{
-		const double CurrentTime = FPlatformTime::Seconds();
+		const double CurrentTime = GetPacketEmulationTime(FPlatformTime::Seconds());
 
 		TGuardValue<bool> ReinjectingGuard(bIsReinjectingDelayedPackets, true);
 
@@ -2619,7 +2619,7 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 		// because we won't be around to send it delayed
 		if (GetConnectionState() != USOCK_Closed && !IsGarbageCollecting() && !bIgnoreSimulation && !IsInternalAck())
 		{
-			bWasPacketEmulated = CheckOutgoingPacketEmulation(PacketSentTimeInS, Traits);
+			bWasPacketEmulated = CheckOutgoingPacketEmulation(GetPacketEmulationTime(PacketSentTimeInS), Traits);
 		}
 
 		if (!bWasPacketEmulated)
@@ -3471,7 +3471,7 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 #if DO_ENABLE_NET_TEST
 	if (!IsInternalAck() && !bIsReinjectingDelayedPackets)
 	{
-		const bool bIsPackedEmulated = CheckIncomingPacketEmulation(CurrentReceiveTimeInS, Reader);
+		const bool bIsPackedEmulated = CheckIncomingPacketEmulation(GetPacketEmulationTime(CurrentReceiveTimeInS), Reader);
 
 		if (bIsPackedEmulated)
 		{
@@ -5060,7 +5060,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 
 	// Lag simulation.
 #if DO_ENABLE_NET_TEST
-	UpdateDelayedPackets(CurrentRealtimeSeconds);
+	UpdateDelayedPackets(GetPacketEmulationTime(CurrentRealtimeSeconds));
 #endif
 
 	// if this is 0 it's our first tick since init, so start our real-time tracking from here
@@ -5781,7 +5781,39 @@ void UChildConnection::HandleClientPlayer(APlayerController* PC, UNetConnection*
 void UNetConnection::UpdatePacketSimulationSettings(void)
 {
 	check(Driver);
+	const bool bWasOnGameClock = PacketSimulationSettings.PktGameClock != 0;
 	PacketSimulationSettings = Driver->PacketSimulationSettings;
+	if ((PacketSimulationSettings.PktGameClock != 0) != bWasOnGameClock)
+	{
+		OnPacketEmulationClockChanged();
+	}
+}
+
+void UNetConnection::OnPacketEmulationClockChanged()
+{
+	// Delayed packets and pending buffer bloat keep their remaining delay on the new clock
+	const double GameMinusReal = Driver->GetElapsedTime() - FPlatformTime::Seconds();
+	const double Offset = PacketSimulationSettings.PktGameClock ? GameMinusReal : -GameMinusReal;
+	for (FDelayedPacket& Packet : Delayed)
+	{
+		Packet.SendTime += Offset;
+	}
+	for (FDelayedIncomingPacket& Packet : DelayedIncomingPackets)
+	{
+		Packet.ReinjectionTime += Offset;
+	}
+	for (double* Time : { &NextBufferBloatFlushOut, &NextBufferBloatFlushIn, &NextBufferBloatActiveTimeOut, &NextBufferBloatActiveTimeIn })
+	{
+		if (*Time != 0.0)
+		{
+			*Time += Offset;
+		}
+	}
+}
+
+double UNetConnection::GetPacketEmulationTime(const double RealSeconds) const
+{
+	return (PacketSimulationSettings.PktGameClock && Driver) ? Driver->GetElapsedTime() : RealSeconds;
 }
 #endif
 

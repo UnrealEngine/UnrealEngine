@@ -363,6 +363,7 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 	BUILD_NETEMULATION_CONSOLE_COMMAND(PktJitter, "Simulates outgoing packet jitter");
 	BUILD_NETEMULATION_CONSOLE_COMMAND(PktBufferBloatInMS, "Simulates outgoing buffer bloat");
 	BUILD_NETEMULATION_CONSOLE_COMMAND(PktIncomingBufferBloatInMS, "Simulates incoming buffer bloat");
+	BUILD_NETEMULATION_CONSOLE_COMMAND(PktGameClock, "Measures emulated delays in game time instead of real time");
 
 
 } // end namespace UE::Net::Private::NetEmulationHelper
@@ -409,6 +410,10 @@ void FPacketSimulationSettings::LoadConfig(const TCHAR* OptionalQualifier)
 	
 	ConfigHelperInt(TEXT("PktBufferBloatInMS"), PktBufferBloatInMS, OptionalQualifier);
 	ConfigHelperInt(TEXT("PktIncomingBufferBloatInMS"), PktIncomingBufferBloatInMS, OptionalQualifier);
+
+	bool InPktGameClock = !!PktGameClock;
+	ConfigHelperBool(TEXT("PktGameClock"), InPktGameClock, OptionalQualifier);
+	PktGameClock = int32(InPktGameClock);
 
 	ValidateSettings();
 #endif //DO_ENABLE_NET_TEST
@@ -484,6 +489,8 @@ void FPacketSimulationSettings::ValidateSettings()
 
 	PktBufferBloatInMS = FMath::Max(PktBufferBloatInMS, 0);
 	PktIncomingBufferBloatInMS = FMath::Max(PktIncomingBufferBloatInMS, 0);
+
+	PktGameClock = FMath::Clamp<int32>(PktGameClock, 0, 1);
 #endif
 }
 
@@ -618,6 +625,11 @@ bool FPacketSimulationSettings::ParseSettings(const TCHAR* Cmd, const TCHAR* Opt
 	{
 		bParsed = true;
 		UE_LOGF(LogNet, Log, "PktIncomingBufferBloatInMS set to %d", PktIncomingBufferBloatInMS);
+	}
+	if (ParseHelper(Cmd, TEXT("PktGameClock="), PktGameClock, OptionalQualifier))
+	{
+		bParsed = true;
+		UE_LOGF(LogNet, Log, "PktGameClock set to %d", PktGameClock);
 	}
 
 	ValidateSettings();

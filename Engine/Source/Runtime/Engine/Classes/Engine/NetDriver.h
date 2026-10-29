@@ -551,6 +551,14 @@ struct FPacketSimulationSettings
 	UPROPERTY(EditAnywhere, Category = "Simulation Settings")
 	int32	PktIncomingFrameDelay = 0;
 
+	/**
+	 * When set, delays (lag, jitter, buffer bloat) are measured in the net driver's elapsed time instead of real time,
+	 * so a run that ticks faster than real time gets the same delays in frames.
+	 * Value is treated as a bool (i.e. 0 = False, anything else = True).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Simulation Settings")
+	int32	PktGameClock = 0;
+
 	/** Time in milliseconds during which outgoing packets will get delayed before being sent all at once. */
 	UPROPERTY(EditAnywhere, Category = "Simulation Settings")
 	int32 PktBufferBloatInMS = 0;
