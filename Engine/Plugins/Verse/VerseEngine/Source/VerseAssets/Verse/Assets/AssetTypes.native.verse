@@ -21,6 +21,7 @@ MakeAsset<native><epic_internal>(asset_type:subtype(asset), AssetPath:string)<co
 MakeTextureAsset<native><epic_internal>(AssetPath:string, Width:float, Height:float)<converges>:texture
 
 @import_as("/Script/VerseAssets.UVerseAssetPtr")
+@ignore_constructor_access_specifier
 asset_base<native> := class<computes><epic_internal>{}
 
 asset<native><epic_internal> := class<computes><epic_internal>(asset_base):

@@ -8,6 +8,7 @@ locale<public><native> := struct<epic_internal> {}
 
 @doc("A localizable text message.")
 @cpp_name("verse::message")
+@ignore_constructor_access_specifier
 message<public><native> := class<epic_internal>:
     Key<epic_internal><native> : string = "" # should be 'path', see SOL-3214
     DefaultText<epic_internal><native> : string = ""
