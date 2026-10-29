@@ -18,13 +18,12 @@
 // (IncludeFilesInDirectory, IncludeFilesInDirectoryPerExtension) are not covered.
 namespace ValidatorPathMatchingTestConstants
 {
-	// FortniteGame/Config/SubmitTool.ini:222 [Validator.LowLevelTestsSelectedCoverageTests]. One of the
-	// two depot-root-anchored patterns in the branch (the other is NFL [Validator.JunoPersistedAssets]),
-	// so it fails outright if the match target stops being the depot path.
-	static const FString DepotAnchoredRegex = TEXT("^\\/\\/Fortnite\\/Main\\/Engine\\/.*\\.(cpp|cc|cxx|h|hpp|inl)$");
+	// The depot-root-anchored shape: a pattern tied to a specific stream root. Shipped configs use it,
+	// and it is the shape that fails outright if the match target stops being the depot path.
+	static const FString DepotAnchoredRegex = TEXT("^\\/\\/Depot\\/Main\\/Engine\\/.*\\.(cpp|cc|cxx|h|hpp|inl)$");
 
-	// [Validator.AnalyzeSharedDotNet], in both Engine/Programs/SubmitTool/Config/SubmitTool.ini:145
-	// and NFL :510. A bare '.' stands in for the path separator.
+	// The bare-dot shape: '.' stands in for the path separator, unanchored. The other common form in
+	// shipped configs, and the one that exercises the unanchored and case-insensitive behaviour.
 	static const FString DotSeparatorRegex = TEXT("Engine.Source.Programs.Shared");
 
 	static FSCFileRef MakeFile(const FString& InLocalPath, const FString& InDepotPath, ESCFileState InState = ESCFileState::Edit)
@@ -81,16 +80,16 @@ GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FVa
 	// per-instance FileHashes keyed on a case-insensitive hash of the normalized filename, so two
 	// paths differing only in case, or sharing one path outright, share one cached result.
 	CHECK_EQUALS(TEXT("A depot path under the anchored root applies"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/Fortnite/Engine/Source/Runtime/Core/Private/Foo.cpp"), TEXT("//Fortnite/Main/Engine/Source/Runtime/Core/Private/Foo.cpp"))), true);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/Workspace/Engine/Source/Runtime/Core/Private/Foo.cpp"), TEXT("//Depot/Main/Engine/Source/Runtime/Core/Private/Foo.cpp"))), true);
 
 	CHECK_EQUALS(TEXT("A depot path outside the anchored root does not apply"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/Fortnite/Engine/Source/Runtime/Core/Private/Other.cpp"), TEXT("//Fortnite/Release-44.00/Engine/Source/Runtime/Core/Private/Other.cpp"))), false);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/Workspace/Engine/Source/Runtime/Core/Private/Other.cpp"), TEXT("//Depot/Release-1.0/Engine/Source/Runtime/Core/Private/Other.cpp"))), false);
 
 	// The local path here is itself a depot-shaped string that the pattern would match. It must still
 	// not apply, because the match target is the depot path. If that ever becomes the filename this
 	// returns true and the pin fails.
 	CHECK_EQUALS(TEXT("A depot-shaped local path does not satisfy the pattern"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("//Fortnite/Main/Engine/Source/Faked.cpp"), TEXT("//SomeOtherDepot/Place/Faked.cpp"))), false);
+		Helper.TestAppliesToFile(MakeFile(TEXT("//Depot/Main/Engine/Source/Faked.cpp"), TEXT("//SomeOtherDepot/Place/Faked.cpp"))), false);
 }
 
 GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FValidatorBase::AppliesToFile::RegexIsUnanchoredAndCaseInsensitive", "[SubmitTool][Logic][Validators][FValidatorBase]")
@@ -100,13 +99,13 @@ GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FVa
 
 	// FindNext, not a full match, so the pattern hits mid-path.
 	CHECK_EQUALS(TEXT("A pattern without anchors matches mid-path"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/a/Engine/Source/Programs/Shared/A.cs"), TEXT("//Fortnite/Main/Engine/Source/Programs/Shared/A.cs"))), true);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/a/Engine/Source/Programs/Shared/A.cs"), TEXT("//Depot/Main/Engine/Source/Programs/Shared/A.cs"))), true);
 
 	CHECK_EQUALS(TEXT("Matching is case insensitive"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/b/engine/source/programs/shared/B.cs"), TEXT("//Fortnite/Main/ENGINE/SOURCE/PROGRAMS/SHARED/B.cs"))), true);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/b/engine/source/programs/shared/B.cs"), TEXT("//Depot/Main/ENGINE/SOURCE/PROGRAMS/SHARED/B.cs"))), true);
 
 	CHECK_EQUALS(TEXT("An unrelated path does not apply"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/d/Engine/Source/Runtime/D.cpp"), TEXT("//Fortnite/Main/Engine/Source/Runtime/D.cpp"))), false);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/d/Engine/Source/Runtime/D.cpp"), TEXT("//Depot/Main/Engine/Source/Runtime/D.cpp"))), false);
 }
 
 GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FValidatorBase::AppliesToFile::RegexBranchIgnoresExtensionFilter", "[SubmitTool][Logic][Validators][FValidatorBase]")
@@ -122,43 +121,43 @@ GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FVa
 	REQUIRE(Helper.Definition->IncludeFilesWithExtension[0].Equals(TEXT(".uasset"), ESearchCase::CaseSensitive));
 
 	CHECK_EQUALS(TEXT("A regex match applies even though the extension filter excludes it"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/e/Engine/Source/Programs/Shared/E.cs"), TEXT("//Fortnite/Main/Engine/Source/Programs/Shared/E.cs"))), true);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/e/Engine/Source/Programs/Shared/E.cs"), TEXT("//Depot/Main/Engine/Source/Programs/Shared/E.cs"))), true);
 
 	CHECK_EQUALS(TEXT("A file satisfying only the extension filter does not apply"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/f/Content/F.uasset"), TEXT("//Fortnite/Main/Content/F.uasset"))), false);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/f/Content/F.uasset"), TEXT("//Depot/Main/Content/F.uasset"))), false);
 
 	// The same token does claim the file once the regex is gone, so the assertion above is the regex
 	// branch winning, not a filter that never matched anything.
 	const FPathMatchingTestHelper ExtensionOnly(MakeDefinition(TEXT("IncludeFilesWithExtension=(\".uasset\")")));
 	REQUIRE(ExtensionOnly.Definition->IncludeFilesWithExtension.Num() == 1);
 	CHECK_EQUALS(TEXT("The same file applies when only the extension filter is set"),
-		ExtensionOnly.TestAppliesToFile(MakeFile(TEXT("D:/f/Content/F.uasset"), TEXT("//Fortnite/Main/Content/F.uasset"))), true);
+		ExtensionOnly.TestAppliesToFile(MakeFile(TEXT("D:/f/Content/F.uasset"), TEXT("//Depot/Main/Content/F.uasset"))), true);
 }
 
 GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FValidatorBase::AppliesToFile::ExtensionFilterIsSuffixOfLocalFilename", "[SubmitTool][Logic][Validators][FValidatorBase]")
 {
-	// The config uses whole-filename and partial-path tokens here, not just extensions:
-	// NFL [Validator.CoreRedirects] (:774) uses "Engine.ini", and NFL [Validator.TagMappingConfigLinter]
-	// (:1702) uses "/Config/Tests/Tags.ini". They are matched with EndsWith against the local filename.
+	// Shipped configs put whole-filename and partial-path tokens in this field, not just extensions:
+	// "Engine.ini" and "/Config/Tests/Tags.ini" are both real values. They are matched with EndsWith
+	// against the local filename.
 	const FPathMatchingTestHelper Helper(MakeDefinition(TEXT("IncludeFilesWithExtension=(\"Engine.ini\",\"/Config/Tests/Tags.ini\")")));
 
 	CHECK_EQUALS(TEXT("A whole-filename token matches as a suffix"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/g/FortniteGame/Config/DefaultEngine.ini"), TEXT("//Fortnite/Main/FortniteGame/Config/DefaultEngine.ini"))), true);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/g/MyGame/Config/DefaultEngine.ini"), TEXT("//Depot/Main/MyGame/Config/DefaultEngine.ini"))), true);
 
 	CHECK_EQUALS(TEXT("A partial-path token matches as a suffix"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/h/FortniteGame/Config/Tests/Tags.ini"), TEXT("//Fortnite/Main/FortniteGame/Config/Tests/Tags.ini"))), true);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/h/MyGame/Config/Tests/Tags.ini"), TEXT("//Depot/Main/MyGame/Config/Tests/Tags.ini"))), true);
 
 	CHECK_EQUALS(TEXT("A same-extension file not matching either token does not apply"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/i/FortniteGame/Config/DefaultGame.ini"), TEXT("//Fortnite/Main/FortniteGame/Config/DefaultGame.ini"))), false);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/i/MyGame/Config/DefaultGame.ini"), TEXT("//Depot/Main/MyGame/Config/DefaultGame.ini"))), false);
 
 	// Only the local path is consulted, so a depot path ending in a token does not pull the file in.
 	// This is the assertion that flips if the filter ever moves to the depot path.
 	CHECK_EQUALS(TEXT("A token matching only the depot path does not apply"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/j/Workspace/Renamed.ini"), TEXT("//Fortnite/Main/FortniteGame/Config/DefaultEngine.ini"))), false);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/j/Workspace/Renamed.ini"), TEXT("//Depot/Main/MyGame/Config/DefaultEngine.ini"))), false);
 
 	// The token has to be a suffix, not merely present: this one would apply under a Contains.
 	CHECK_EQUALS(TEXT("A token appearing mid-path does not apply"),
-		Helper.TestAppliesToFile(MakeFile(TEXT("D:/o/FortniteGame/Config/Engine.ini.bak"), TEXT("//Fortnite/Main/FortniteGame/Config/Engine.ini.bak"))), false);
+		Helper.TestAppliesToFile(MakeFile(TEXT("D:/o/MyGame/Config/Engine.ini.bak"), TEXT("//Depot/Main/MyGame/Config/Engine.ini.bak"))), false);
 }
 
 GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FValidatorBase::AppliesToFile::DeletedFilesNeedOptIn", "[SubmitTool][Logic][Validators][FValidatorBase]")
@@ -172,16 +171,16 @@ GROUP_TEST_CASE("ValidatorPathMatchingTest", "SubmitTool::Logic::Validators::FVa
 	// The edit fixture shows the path matches, so the delete fixture below is excluded by its state
 	// rather than by failing the regex.
 	CHECK_EQUALS(TEXT("The same path applies when the file is an edit"),
-		Default.TestAppliesToFile(MakeFile(TEXT("D:/k/Engine/Source/Programs/Shared/K.cs"), TEXT("//Fortnite/Main/Engine/Source/Programs/Shared/K.cs"))), true);
+		Default.TestAppliesToFile(MakeFile(TEXT("D:/k/Engine/Source/Programs/Shared/K.cs"), TEXT("//Depot/Main/Engine/Source/Programs/Shared/K.cs"))), true);
 
 	CHECK_EQUALS(TEXT("A deleted file is excluded by default"),
-		Default.TestAppliesToFile(MakeFile(TEXT("D:/m/Engine/Source/Programs/Shared/M.cs"), TEXT("//Fortnite/Main/Engine/Source/Programs/Shared/M.cs"), ESCFileState::Delete)), false);
+		Default.TestAppliesToFile(MakeFile(TEXT("D:/m/Engine/Source/Programs/Shared/M.cs"), TEXT("//Depot/Main/Engine/Source/Programs/Shared/M.cs"), ESCFileState::Delete)), false);
 
 	const FPathMatchingTestHelper OptedIn(MakeDefinition(Body + TEXT(",bAcceptDeletedFiles=true")));
 	REQUIRE(OptedIn.Definition->AppliesToCLRegex.Equals(DotSeparatorRegex, ESearchCase::CaseSensitive));
 	REQUIRE(OptedIn.Definition->bAcceptDeletedFiles == true);
 	CHECK_EQUALS(TEXT("A deleted file is included once bAcceptDeletedFiles is set"),
-		OptedIn.TestAppliesToFile(MakeFile(TEXT("D:/l/Engine/Source/Programs/Shared/L.cs"), TEXT("//Fortnite/Main/Engine/Source/Programs/Shared/L.cs"), ESCFileState::Delete)), true);
+		OptedIn.TestAppliesToFile(MakeFile(TEXT("D:/l/Engine/Source/Programs/Shared/L.cs"), TEXT("//Depot/Main/Engine/Source/Programs/Shared/L.cs"), ESCFileState::Delete)), true);
 }
 
 #endif
