@@ -490,14 +490,8 @@ float3 UnpackNormalFromUInt32(uint PackedNormal)
 // Pack normal vector into 16 bits using Octahedron encoding (8 bits per axis), about half a degree of worst case error
 uint PackNormalToUInt16(float3 Normal)
 {
-	const float2 NormalAsOctahedron = UnitVectorToOctahedron(Normal);
-	const float2 ScaledOctahedron = saturate(NormalAsOctahedron * 0.5f + 0.5f) * 255.0f + 0.5f;
-#if COMPILER_SUPPORTS_PACK_INTRINSICS
-	return PackFloatToByteOfUInt(ScaledOctahedron.x, 1, PackFloatToByteOfUInt(ScaledOctahedron.y, 0, 0));
-#else
-	const uint2 QuantizedOctahedron = uint2(ScaledOctahedron);
-	return (QuantizedOctahedron.x << 8) | QuantizedOctahedron.y;
-#endif
+	const float2 NormalAsOctahedron = UnitVectorToOctahedron(Normal) * 0.5f + 0.5f;
+	return PackRGBA8(float4(NormalAsOctahedron.y, NormalAsOctahedron.x, 0.0f, 0.0f));
 }
 
 float3 UnpackNormalFromUInt16(uint PackedNormal)
@@ -663,7 +657,7 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	void SetAlbedoAndFlags(float3 Albedo, uint Flags)
 	{
 		PackedAlbedoAndFlags = Flags;
-		BitFieldSetU32(PackedAlbedoAndFlags, PackRGBA8Rounded(float4(sqrt(saturate(Albedo)), 0.0f)), 24, 8);
+		BitFieldSetU32(PackedAlbedoAndFlags, PackRGBA8(float4(sqrt(saturate(Albedo)), 0.0f)), 24, 8);
 	}
 	float3 GetAlbedo()						{ return Pow2(UnpackRGBA8(BitFieldExtractU32(PackedAlbedoAndFlags, 24, 8)).rgb); }
 
@@ -1021,10 +1015,10 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	void SetGeometryNormal(float3 GeometryNormal)	{ PackedNormals = (PackedNormals & 0xFFFF0000) | PackNormalToUInt16(GeometryNormal); }
 	float3 GetGeometryNormal()						{ return UnpackNormalFromUInt16(PackedNormals & 0xFFFF); }
 
-	void SetBaseColorAndOpacity(float3 BaseColor, float Opacity)	{ PackedBaseColorAndOpacity = PackRGBA8Rounded(float4(sqrt(saturate(BaseColor)), Opacity)); }
+	void SetBaseColorAndOpacity(float3 BaseColor, float Opacity)	{ PackedBaseColorAndOpacity = PackRGBA8(float4(sqrt(saturate(BaseColor)), Opacity)); }
 	float3 GetBaseColor()					{ return Pow2(UnpackRGBA8(PackedBaseColorAndOpacity).rgb); }
 	float GetOpacity()						{ return UnpackRGBA8(PackedBaseColorAndOpacity).a; }
-	void SetOpacity(float Opacity)			{ PackedBaseColorAndOpacity = (PackedBaseColorAndOpacity & 0x00FFFFFF) | (PackRGBA8Rounded(float4(0.0f, 0.0f, 0.0f, Opacity)) & 0xFF000000); }
+	void SetOpacity(float Opacity)			{ PackedBaseColorAndOpacity = (PackedBaseColorAndOpacity & 0x00FFFFFF) | (PackRGBA8(float4(0.0f, 0.0f, 0.0f, Opacity)) & 0xFF000000); }
 
 	float GetMetallic()						{ return UnpackRGBA8(PackedMetallicSpecularRoughness).x; }
 	float GetSpecular()						{ return UnpackRGBA8(PackedMetallicSpecularRoughness).y; }
@@ -1070,8 +1064,8 @@ FPackedMaterialClosestHitPayload PackRayTracingPayload(FMaterialClosestHitPayloa
 	Output.SetRadiance(Input.Radiance);
 	Output.SetWorldNormal(Input.WorldNormal);
 	Output.SetBaseColorAndOpacity(Input.BaseColor, Input.Opacity);
-	Output.PackedMetallicSpecularRoughness = PackRGBA8Rounded(float4(Input.Metallic, Input.Specular, Input.Roughness, 0.0f));
-	Output.PackedCustomData = PackRGBA8Rounded(Input.CustomData);
+	Output.PackedMetallicSpecularRoughness = PackRGBA8(float4(Input.Metallic, Input.Specular, Input.Roughness, 0.0f));
+	Output.PackedCustomData = PackRGBA8(Input.CustomData);
 #if ALLOW_STATIC_LIGHTING
 	Output.SetIndirectIrradiance(Input.IndirectIrradiance);
 #endif

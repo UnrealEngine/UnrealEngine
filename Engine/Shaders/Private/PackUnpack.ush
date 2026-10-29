@@ -167,24 +167,19 @@ float UnpackR5(uint In)
 //	float4 <-> u32 as u8.u8.u8.u8
 //
 
-// Truncate variant. Use it when storage method already rounds (RGBA8_UNorm)
+// Rounds to nearest before packing
 uint PackRGBA8(float4 In)
 {
 #if COMPILER_SUPPORTS_PACK_INTRINSICS
 	return PackFloat4ToUInt(saturate(In) * 255.0f);
 #else
-	uint r = (uint(saturate(In.r) * 255.0f) << 0);
-	uint g = (uint(saturate(In.g) * 255.0f) << 8);
-	uint b = (uint(saturate(In.b) * 255.0f) << 16);
-	uint a = (uint(saturate(In.a) * 255.0f) << 24);
+	const float4 Scaled = saturate(In) * 255.0f + 0.5f;
+	uint r = (uint(Scaled.r) << 0);
+	uint g = (uint(Scaled.g) << 8);
+	uint b = (uint(Scaled.b) << 16);
+	uint a = (uint(Scaled.a) << 24);
 	return r | g | b | a;
 #endif
-}
-
-// Round-to-nearest variant. Use it for R32_UInt storage
-uint PackRGBA8Rounded(float4 In)
-{
-	return PackRGBA8(In + 0.5f / 255.0f);
 }
 
 float4 UnpackRGBA8(uint In)
