@@ -3,6 +3,7 @@
 #pragma once
 
 #include "LocalVertexFactory.h"
+#include "RenderUtils.h"
 #include "UniformBuffer.h"
 #include "PSOPrecacheFwd.h"
 
@@ -15,6 +16,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSkinnedGeometryVertexFactoryLooseParameter
 	SHADER_PARAMETER_SRV(Buffer<float>, PositionBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float>, PreviousPositionBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float4>, PreSkinnedTangentBuffer)
+	SHADER_PARAMETER_SRV(Buffer<float4>, TangentBuffer)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 /**
@@ -28,6 +30,17 @@ public:
 	{
 		SkinningCache,
 		Buffers,
+	};
+
+	/** How the vertex shader reads a skinning cache source's skinned vertices. */
+	enum class EVertexFetch : uint8
+	{
+		/** Loads each instance's cache entry through its state word. */
+		ShaderResource,
+		/** The entry is bound as vertex streams. */
+		VertexStream,
+		/** Positions are bound as a vertex stream, the other attributes as per-mesh views of the entry. */
+		MeshViews,
 	};
 
 	/** SRVs a Buffers source can provide. */
@@ -68,6 +81,12 @@ public:
 		TRefCountPtr<FRHIStreamSourceSlot> PreviousPositions;
 		FBufferRHIRef StaticPositions;
 		FBufferRHIRef StaticTangents;
+
+		/** Set where draws read tangents and previous positions through per-mesh views (EVertexFetch::MeshViews). */
+		TUniformBufferRef<FSkinnedGeometryVertexFactoryLooseParameters> LooseParametersUniformBuffer;
+		FShaderResourceViewRHIRef StaticPositionsView;
+		FShaderResourceViewRHIRef StaticTangentsView;
+		uint32 NumVertices = 0;
 	};
 
 	/** The buffers bound by SetVertexAttributes(). Null entries draw the static data. */
@@ -84,13 +103,20 @@ public:
 		TStaticArray<FRHIShaderResourceView*, EShaderResource::NumShaderResources> SRVs;
 	};
 
-	/** An initialized vertex factory for a LOD's static streams, whose draws read each instance's cache entry. */
+	/**
+	 * An initialized vertex factory for a LOD's static streams, whose draws read each instance's cache entry.
+	 * A factory that isn't instanced can have its cache entry bound per mesh (GetStreamSlots).
+	 */
 	static ENGINE_API TUniquePtr<FSkinnedGeometryVertexFactory> CreateForSkinningCache(
 		FRHICommandListBase& RHICmdList,
 		ERHIFeatureLevel::Type FeatureLevel,
 		const char* DebugName,
 		const FStaticMeshVertexBuffers& StaticVertexBuffers,
-		const FColorVertexBuffer* ColorVertexBuffer);
+		const FColorVertexBuffer* ColorVertexBuffer,
+		bool bIsInstanced);
+
+	/** How single meshes drawn from the skinning cache read their vertices on the platform. */
+	static ENGINE_API EVertexFetch GetSkinningCacheVertexFetch(EShaderPlatform ShaderPlatform);
 
 	/** An initialized vertex factory for a LOD's skinned streams, whose requested attributes are overridden by SetVertexAttributes(). */
 	static ENGINE_API TUniquePtr<FSkinnedGeometryVertexFactory> CreateForBuffers(
@@ -114,7 +140,7 @@ public:
 		return Source;
 	}
 
-	/** Empty slots unless a skinning cache source on a vertex stream platform (UE::SkinnedGeometry::GetVertexFetch). */
+	/** Empty slots unless a skinning cache source whose entry is bound per mesh (vertex streams or per-mesh views). */
 	ENGINE_API FStreamSlots GetStreamSlots() const;
 
 	/** Draws the static data again. Doesn't reset the vertex factory itself: SetData() does. */
@@ -158,12 +184,11 @@ protected:
 	}
 
 private:
-	static bool DrawsSkinningCacheStreams(EShaderPlatform ShaderPlatform);
 	static FDataType MakeSkinningCacheData(
 		const FVertexFactory* VertexFactory,
 		const FStaticMeshVertexBuffers& StaticVertexBuffers,
 		const FColorVertexBuffer* ColorVertexBuffer,
-		bool bDrawsStreams);
+		EVertexFetch VertexFetch);
 
 	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList, const FGPUBaseSkinVertexFactory* InSourceVertexFactory);
 	void UpdateLooseUniformBuffer(FRHICommandListBase& RHICmdList, const FGPUBaseSkinVertexFactory* InSourceVertexFactory, uint32 InFrameNumber);
@@ -182,6 +207,7 @@ private:
 	EVertexAttributeFlags VertexAttributesRequested;
 	EVertexAttributeFlags VertexAttributesToBind = EVertexAttributeFlags::None;
 	EPixelFormat TangentFormat = PF_Unknown;
+	EVertexFetch VertexFetch = EVertexFetch::ShaderResource;
 };
 
 ENUM_CLASS_FLAGS(FSkinnedGeometryVertexFactory::EVertexAttributeFlags)

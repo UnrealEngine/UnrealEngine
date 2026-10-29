@@ -391,7 +391,7 @@ public:
 	virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override;
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex,int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
-	virtual FSkinnedGeometryVertexFactory::FStreamSlots GetSkinningCacheStreamSlots(int32 LODIndex) const override;
+	virtual TOptional<FSkinnedGeometryVertexFactory::FStreamSlots> GetSkinningCacheStreamSlots(int32 LODIndex) const override;
 	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const override;
 	virtual const FLocalVertexFactory* GetReferencePoseVertexFactory(int32 LODIndex) const override;
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;

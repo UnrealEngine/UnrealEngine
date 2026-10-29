@@ -11,6 +11,7 @@
 #include "Skinning/SkinningCacheAlgorithms.h"
 #include "Skinning/SkinningDeformationInputs.h"
 #include "Skinning/SkinningTransformProvider.h"
+#include "SkinnedGeometryVertexFactory.h"
 
 /** A plan's data, from LaunchPlan to Dispatch (same graph). */
 struct FSkinningCacheUpdate
@@ -40,7 +41,7 @@ namespace UE::SkinningCacheScheduler::Private
 
 	static TSharedRef<FSkinningCache> CreateCache(EShaderPlatform ShaderPlatform, TSharedRef<FSkinningDynamicMeshBounds> DynamicMeshBounds)
 	{
-		const bool bUsesVertexStreams = UE::SkinnedGeometry::GetVertexFetch(ShaderPlatform) == UE::SkinnedGeometry::EVertexFetch::VertexStream;
+		const bool bUsesVertexStreams = FSkinnedGeometryVertexFactory::GetSkinningCacheVertexFetch(ShaderPlatform) != FSkinnedGeometryVertexFactory::EVertexFetch::ShaderResource;
 		const EBufferUsageFlags StorageUsage = bUsesVertexStreams ? EBufferUsageFlags::VertexBuffer : EBufferUsageFlags::None;
 		TSharedRef<UE::SkinningCache::FStorage> Storage = MakeShared<UE::SkinningCache::FStorage>(UE::SkinningCache::FStorage::DefaultReservedBytes, TEXT("SkinningCache.Vertices"), StorageUsage);
 		return MakeShared<FSkinningCache>(MoveTemp(Storage), MoveTemp(DynamicMeshBounds), bUsesVertexStreams);

@@ -33,18 +33,27 @@ TUniquePtr<FSkinnedGeometryVertexFactory> FSkinnedGeometryVertexFactory::CreateF
 	ERHIFeatureLevel::Type FeatureLevel,
 	const char* DebugName,
 	const FStaticMeshVertexBuffers& StaticVertexBuffers,
-	const FColorVertexBuffer* ColorVertexBuffer)
+	const FColorVertexBuffer* ColorVertexBuffer,
+	bool bIsInstanced)
 {
 	const uint32 NumVertices = StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-	const bool bHasStreamSlots = UE::SkinnedGeometry::GetVertexFetch(ShaderPlatform) == UE::SkinnedGeometry::EVertexFetch::VertexStream;
+	EVertexFetch VertexFetch = GetSkinningCacheVertexFetch(GetFeatureLevelShaderPlatform(FeatureLevel));
+
+	if (VertexFetch == EVertexFetch::MeshViews)
+	{
+		const bool bFitsTypedViews = uint64(NumVertices) * 3 <= UE::SkinningCache::GetMaxTypedViewElements();
+		const bool bHasMeshViews = !bIsInstanced && bFitsTypedViews;
+		VertexFetch = bHasMeshViews ? EVertexFetch::MeshViews : EVertexFetch::ShaderResource;
+	}
+
+	const bool bHasStreamSlots = (VertexFetch != EVertexFetch::ShaderResource);
 	const EVertexAttributeFlags StreamAttributes = EVertexAttributeFlags::Position | EVertexAttributeFlags::Tangent | EVertexAttributeFlags::PreviousPosition;
 	TUniquePtr<FSkinnedGeometryVertexFactory> VertexFactory(new FSkinnedGeometryVertexFactory(FeatureLevel, DebugName, ESource::SkinningCache, bHasStreamSlots ? StreamAttributes : EVertexAttributeFlags::None, NumVertices));
 
-	const bool bDrawsStreams = DrawsSkinningCacheStreams(ShaderPlatform);
-	const FDataType Data = MakeSkinningCacheData(VertexFactory.Get(), StaticVertexBuffers, ColorVertexBuffer, bDrawsStreams);
+	const FDataType Data = MakeSkinningCacheData(VertexFactory.Get(), StaticVertexBuffers, ColorVertexBuffer, VertexFetch);
+	VertexFactory->VertexFetch = VertexFetch;
 
-	if (bDrawsStreams)
+	if (bHasStreamSlots)
 	{
 		VertexFactory->StreamsPreSkinnedTangentSRV = StaticVertexBuffers.StaticMeshVertexBuffer.GetOrCreateTangentsSRV(RHICmdList);
 		VertexFactory->UniformFlags = uint32(ELocalVertexFactoryFlags::GPUSkinPassThrough | ELocalVertexFactoryFlags::SkinningCacheStreams);
@@ -76,16 +85,28 @@ TUniquePtr<FSkinnedGeometryVertexFactory> FSkinnedGeometryVertexFactory::CreateF
 	return VertexFactory;
 }
 
-bool FSkinnedGeometryVertexFactory::DrawsSkinningCacheStreams(EShaderPlatform ShaderPlatform)
+FSkinnedGeometryVertexFactory::EVertexFetch FSkinnedGeometryVertexFactory::GetSkinningCacheVertexFetch(EShaderPlatform ShaderPlatform)
 {
-	return UE::SkinningCache::IsAvailable(ShaderPlatform) && !RHISupportsManualVertexFetch(ShaderPlatform);
+	if (!RHISupportsManualVertexFetch(ShaderPlatform))
+	{
+		return EVertexFetch::VertexStream;
+	}
+
+	bool bHasMeshViews = true;
+	for (const EPixelFormat Format : { PF_R32_FLOAT, PF_R8G8B8A8_SNORM, PF_R16G16B16A16_SNORM })
+	{
+		const uint64 ViewAlignment = RHIGetMinimumAlignmentForBufferBackedSRV(Format);
+		bHasMeshViews &= (SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES % ViewAlignment) == 0;
+	}
+
+	return bHasMeshViews ? EVertexFetch::MeshViews : EVertexFetch::ShaderResource;
 }
 
 FLocalVertexFactory::FDataType FSkinnedGeometryVertexFactory::MakeSkinningCacheData(
 	const FVertexFactory* VertexFactory,
 	const FStaticMeshVertexBuffers& StaticVertexBuffers,
 	const FColorVertexBuffer* ColorVertexBuffer,
-	bool bDrawsStreams)
+	EVertexFetch VertexFetch)
 {
 	FDataType Data;
 	StaticVertexBuffers.PositionVertexBuffer.BindPositionVertexBuffer(VertexFactory, Data);
@@ -98,7 +119,13 @@ FLocalVertexFactory::FDataType FSkinnedGeometryVertexFactory::MakeSkinningCacheD
 		ColorVertexBuffer->BindColorVertexBuffer(VertexFactory, Data);
 	}
 
-	if (bDrawsStreams)
+	if (VertexFetch == EVertexFetch::MeshViews)
+	{
+		Data.PreSkinPositionComponentSRV = Data.PositionComponentSRV;
+		Data.PositionComponent.VertexStreamUsage |= EVertexStreamUsage::Overridden;
+	}
+
+	if (VertexFetch == EVertexFetch::VertexStream)
 	{
 		Data.PreSkinPositionComponent = Data.PositionComponent;
 		Data.PositionComponent.VertexStreamUsage |= EVertexStreamUsage::Overridden;
@@ -117,13 +144,13 @@ void FSkinnedGeometryVertexFactory::AddSkinningCachePSOPrecacheData(
 	FPSOPrecacheVertexFactoryDataList& OutVertexFactoryDataList)
 {
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-	const bool bDrawsStreams = DrawsSkinningCacheStreams(ShaderPlatform);
-	if (!bDrawsStreams)
+	const bool bHasVertexStreams = UE::SkinningCache::IsAvailable(ShaderPlatform) && (GetSkinningCacheVertexFetch(ShaderPlatform) == EVertexFetch::VertexStream);
+	if (!bHasVertexStreams)
 	{
 		return;
 	}
 
-	FDataType Data = MakeSkinningCacheData(nullptr, StaticVertexBuffers, ColorVertexBuffer, bDrawsStreams);
+	FDataType Data = MakeSkinningCacheData(nullptr, StaticVertexBuffers, ColorVertexBuffer, EVertexFetch::VertexStream);
 
 	const bool bSupportsManualVertexFetch = false;
 	FVertexDeclarationElementList VertexElements;
@@ -140,12 +167,12 @@ bool FSkinnedGeometryVertexFactory::IsSkinningCacheDraw(const FVertexFactory* Ve
 
 bool FSkinnedGeometryVertexFactory::SupportsPositionOnlyStream() const
 {
-	return Source == ESource::SkinningCache && SupportsManualVertexFetch(GetFeatureLevel()) && FLocalVertexFactory::SupportsPositionOnlyStream();
+	return Source == ESource::SkinningCache && VertexFetch == EVertexFetch::ShaderResource && SupportsManualVertexFetch(GetFeatureLevel()) && FLocalVertexFactory::SupportsPositionOnlyStream();
 }
 
 bool FSkinnedGeometryVertexFactory::SupportsPositionAndNormalOnlyStream() const
 {
-	return Source == ESource::SkinningCache && SupportsManualVertexFetch(GetFeatureLevel()) && FLocalVertexFactory::SupportsPositionAndNormalOnlyStream();
+	return Source == ESource::SkinningCache && VertexFetch == EVertexFetch::ShaderResource && SupportsManualVertexFetch(GetFeatureLevel()) && FLocalVertexFactory::SupportsPositionAndNormalOnlyStream();
 }
 
 void FSkinnedGeometryVertexFactory::ResetVertexAttributes(FRHICommandListBase& RHICmdList)
@@ -173,21 +200,31 @@ FSkinnedGeometryVertexFactory::FStreamSlots FSkinnedGeometryVertexFactory::GetSt
 		return {};
 	}
 
-	return
+	FStreamSlots Slots;
+	Slots.Positions = StreamSourceSlots[EVertexAttribute::VertexPosition];
+	Slots.Tangents = StreamSourceSlots[EVertexAttribute::VertexTangent];
+	Slots.PreviousPositions = StreamSourceSlots[EVertexAttribute::VertexPreviousPosition];
+	Slots.StaticPositions = SourceStreamBuffers[EVertexAttribute::VertexPosition];
+	Slots.StaticTangents = SourceStreamBuffers[EVertexAttribute::VertexTangent];
+
+	if (VertexFetch == EVertexFetch::MeshViews)
 	{
-		  .Positions = StreamSourceSlots[EVertexAttribute::VertexPosition]
-		, .Tangents = StreamSourceSlots[EVertexAttribute::VertexTangent]
-		, .PreviousPositions = StreamSourceSlots[EVertexAttribute::VertexPreviousPosition]
-		, .StaticPositions = SourceStreamBuffers[EVertexAttribute::VertexPosition]
-		, .StaticTangents = SourceStreamBuffers[EVertexAttribute::VertexTangent]
-	};
+		Slots.LooseParametersUniformBuffer = LooseParametersUniformBuffer;
+		Slots.StaticPositionsView = Data.PositionComponentSRV;
+		Slots.StaticTangentsView = Data.TangentsSRV;
+		Slots.NumVertices = NumVertices;
+	}
+
+	return Slots;
 }
 
 void FSkinnedGeometryVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (Source == ESource::SkinningCache)
 	{
-		const bool bHasStreamSlots = (VertexAttributesRequested != EVertexAttributeFlags::None);
+		const bool bHasVertexStreams = (VertexFetch == EVertexFetch::VertexStream);
+		const bool bHasMeshViews = (VertexFetch == EVertexFetch::MeshViews);
+		const bool bHasStreamSlots = (VertexFetch != EVertexFetch::ShaderResource);
 		if (bHasStreamSlots)
 		{
 			FRHIBuffer* Positions = Data.PositionComponent.VertexBuffer->GetRHI();
@@ -198,24 +235,23 @@ void FSkinnedGeometryVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 			StreamSourceSlots[EVertexAttribute::VertexPosition] = FRHIStreamSourceSlot::Create(Positions);
 			StreamSourceSlots[EVertexAttribute::VertexTangent] = FRHIStreamSourceSlot::Create(Tangents);
 			StreamSourceSlots[EVertexAttribute::VertexPreviousPosition] = FRHIStreamSourceSlot::Create(Positions);
-		}
 
-		const bool bDrawsStreams = IsGPUSkinPassThrough();
-		if (bDrawsStreams)
-		{
-			VertexAttributesToBind = EVertexAttributeFlags::Position | EVertexAttributeFlags::Tangent | EVertexAttributeFlags::PreviousPosition;
+			const EVertexAttributeFlags StreamAttributes = EVertexAttributeFlags::Position | EVertexAttributeFlags::Tangent | EVertexAttributeFlags::PreviousPosition;
+			VertexAttributesToBind = bHasMeshViews ? EVertexAttributeFlags::Position : StreamAttributes;
 
+			FRHIShaderResourceView* StaticPositionsView = bHasMeshViews ? Data.PositionComponentSRV : GNullVertexBuffer.VertexBufferSRV.GetReference();
 			FSkinnedGeometryVertexFactoryLooseParameters LooseParameters;
 			LooseParameters.FrameNumber = -1;
-			LooseParameters.PositionBuffer = GNullVertexBuffer.VertexBufferSRV;
-			LooseParameters.PreviousPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
+			LooseParameters.PositionBuffer = StaticPositionsView;
+			LooseParameters.PreviousPositionBuffer = StaticPositionsView;
 			LooseParameters.PreSkinnedTangentBuffer = StreamsPreSkinnedTangentSRV ? StreamsPreSkinnedTangentSRV.GetReference() : GNullVertexBuffer.VertexBufferSRV.GetReference();
+			LooseParameters.TangentBuffer = bHasMeshViews ? Data.TangentsSRV : GNullVertexBuffer.VertexBufferSRV.GetReference();
 			LooseParametersUniformBuffer = TUniformBufferRef<FSkinnedGeometryVertexFactoryLooseParameters>::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
 		}
 
 		FLocalVertexFactory::InitRHI(RHICmdList);
 
-		if (bDrawsStreams)
+		if (bHasVertexStreams)
 		{
 			const int32 StreamIndex = Streams.IndexOfByPredicate([](const FVertexStream& Stream)
 			{
@@ -311,6 +347,7 @@ void FSkinnedGeometryVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	LooseParameters.PositionBuffer = GNullVertexBuffer.VertexBufferSRV;
 	LooseParameters.PreviousPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
 	LooseParameters.PreSkinnedTangentBuffer = GNullVertexBuffer.VertexBufferSRV;
+	LooseParameters.TangentBuffer = GNullVertexBuffer.VertexBufferSRV;
 	LooseParametersUniformBuffer = TUniformBufferRef<FSkinnedGeometryVertexFactoryLooseParameters>::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
 
 	FLocalVertexFactory::InitRHI(RHICmdList);
@@ -368,6 +405,7 @@ void FSkinnedGeometryVertexFactory::UpdateLooseUniformBuffer(FRHICommandListBase
 		Parameters.PreSkinnedTangentBuffer = GNullVertexBuffer.VertexBufferSRV;
 	}
 
+	Parameters.TangentBuffer = GNullVertexBuffer.VertexBufferSRV;
 	LooseParametersUniformBuffer.UpdateUniformBufferImmediate(RHICmdList, Parameters);
 }
 

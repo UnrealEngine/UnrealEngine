@@ -1064,6 +1064,11 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Emit);
 
+		if (VertexStreams)
+		{
+			Packet.RemovedMeshViewTables = VertexStreams->TakeRemovedMeshViewTables();
+		}
+
 		int32 NumRestartedEntries = 0;
 
 		TArray<Dispatch::FSlotWriteRange, SceneRenderingAllocator> SlotWriteRanges;
@@ -1555,8 +1560,8 @@ int32 FSkinningCache::AddLODTable(FRHICommandListBase& RHICmdList, const FPrimit
 	}
 
 	const bool bHasVertexStreams = HasVertexStreams(Primitive);
-	FSkinnedGeometryVertexFactory::FStreamSlots StreamSlots = bHasVertexStreams ? MeshObject.GetSkinningCacheStreamSlots(LODIndex) : FSkinnedGeometryVertexFactory::FStreamSlots();
-	if (bHasVertexStreams && !StreamSlots.Positions)
+	TOptional<FSkinnedGeometryVertexFactory::FStreamSlots> StreamSlots = bHasVertexStreams ? MeshObject.GetSkinningCacheStreamSlots(LODIndex) : TOptional<FSkinnedGeometryVertexFactory::FStreamSlots>();
+	if (bHasVertexStreams && !StreamSlots.IsSet())
 	{
 		return INDEX_NONE;
 	}
@@ -1590,9 +1595,9 @@ int32 FSkinningCache::AddLODTable(FRHICommandListBase& RHICmdList, const FPrimit
 	const int32 LODTableHandle = LODTables.Add(MoveTemp(NewLODTable));
 	LODTables[LODTableHandle]->Handle = LODTableHandle;
 
-	if (bHasVertexStreams)
+	if (StreamSlots.IsSet() && StreamSlots->Positions)
 	{
-		AddVertexStreams(LODTableHandle, MoveTemp(StreamSlots), LODData);
+		AddVertexStreams(LODTableHandle, MoveTemp(StreamSlots.GetValue()), LODData);
 	}
 
 	return LODTableHandle;

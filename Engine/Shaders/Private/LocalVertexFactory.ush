@@ -635,6 +635,7 @@ half3x3 CalcTangentToLocal(FVertexFactoryInput Input, FVertexFactoryIntermediate
 #if MANUAL_VERTEX_FETCH
 	half3 TangentInputX;
 	half4 TangentInputZ;
+	const uint TangentIndex = 2 * (LocalVF.VertexFetch_Parameters[VF_VertexOffset] + Input.VertexId);
 
 #if RAYHITGROUPSHADER
 	if (IsSkinningCacheHitGroupVertex(LocalVF.Flags))
@@ -650,9 +651,17 @@ half3x3 CalcTangentToLocal(FVertexFactoryInput Input, FVertexFactoryIntermediate
 		bSkinnedTangents = true;
 	}
 	else
+#if SUPPORT_GPUSKIN_PASSTHROUGH
+	if ((LocalVF.Flags & LOCAL_VF_FLAG_SKINNING_CACHE_STREAMS) != 0)
 	{
-		TangentInputX = LocalVF.VertexFetch_PackedTangentsBuffer[2 * (LocalVF.VertexFetch_Parameters[VF_VertexOffset] + Input.VertexId) + 0].xyz;
-		TangentInputZ = LocalVF.VertexFetch_PackedTangentsBuffer[2 * (LocalVF.VertexFetch_Parameters[VF_VertexOffset] + Input.VertexId) + 1].xyzw;
+		TangentInputX = SkinnedGeometryVFLooseParameters.TangentBuffer[TangentIndex + 0].xyz;
+		TangentInputZ = SkinnedGeometryVFLooseParameters.TangentBuffer[TangentIndex + 1].xyzw;
+	}
+	else
+#endif
+	{
+		TangentInputX = LocalVF.VertexFetch_PackedTangentsBuffer[TangentIndex + 0].xyz;
+		TangentInputZ = LocalVF.VertexFetch_PackedTangentsBuffer[TangentIndex + 1].xyzw;
 	}
 #else
 	half3 TangentInputX = Input.TangentX;

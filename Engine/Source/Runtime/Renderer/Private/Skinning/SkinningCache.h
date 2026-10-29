@@ -165,6 +165,7 @@ namespace UE::SkinningCache
 		TArray<RecomputeTangents::FGatherDispatch> GatherDispatches;
 		TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies;
 		TArray<FStreamSlotUpdate, SceneRenderingAllocator> StreamSlotUpdates;
+		TArray<int32> RemovedMeshViewTables;
 		const FSkinningDeformationInputs* DeformationInputs = nullptr;
 		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = nullptr;
 

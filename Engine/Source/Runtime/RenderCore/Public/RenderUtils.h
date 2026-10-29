@@ -635,20 +635,6 @@ namespace UE::SkinningCache
 	RENDERCORE_API uint64 GetMaxTypedViewElements();
 }
 
-namespace UE::SkinnedGeometry
-{
-	enum class EVertexFetch : uint8
-	{
-		/** The vertex shader reads the skinned vertices from shader resource views. */
-		ShaderResource,
-		/** The skinned vertices are bound as vertex streams. */
-		VertexStream,
-	};
-
-	/** How vertex shaders on the platform read the skinned vertices of single skeletal meshes. */
-	RENDERCORE_API EVertexFetch GetVertexFetch(EShaderPlatform Platform);
-}
-
 /**
  * Checks if mesh deformers can be used for a specific platform.
  */

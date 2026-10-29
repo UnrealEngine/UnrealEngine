@@ -195,13 +195,13 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 				continue;
 			}
 
-			FSkinnedGeometryVertexFactory::FStreamSlots StreamSlots = Desc.MeshObject->GetSkinningCacheStreamSlots(LODTable.LODIndex);
-			if (!StreamSlots.Positions)
+			TOptional<FSkinnedGeometryVertexFactory::FStreamSlots> StreamSlots = Desc.MeshObject->GetSkinningCacheStreamSlots(LODTable.LODIndex);
+			if (!StreamSlots.IsSet())
 			{
 				return false;
 			}
 
-			HandOffStreamSlots.Add(MoveTemp(StreamSlots));
+			HandOffStreamSlots.Add(MoveTemp(StreamSlots.GetValue()));
 		}
 
 		return true;
@@ -232,9 +232,17 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 				break;
 			}
 
-			const FSkeletalMeshLODRenderData& LODData = AdoptedPrimitive->RenderData->LODRenderData[LODTable.LODIndex];
-			AddVertexStreams(LODTable.Handle, MoveTemp(HandOffStreamSlots[StreamSlotsIndex]), LODData);
+			FSkinnedGeometryVertexFactory::FStreamSlots& StreamSlots = HandOffStreamSlots[StreamSlotsIndex];
 			++StreamSlotsIndex;
+
+			if (!StreamSlots.Positions)
+			{
+				VertexStreams->RemoveLODTable(LODTable.Handle);
+				continue;
+			}
+
+			const FSkeletalMeshLODRenderData& LODData = AdoptedPrimitive->RenderData->LODRenderData[LODTable.LODIndex];
+			AddVertexStreams(LODTable.Handle, MoveTemp(StreamSlots), LODData);
 		}
 
 		AddPrimitiveRecord(PrimitiveIndex, MoveTemp(AdoptedPrimitive));

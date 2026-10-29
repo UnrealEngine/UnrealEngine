@@ -414,7 +414,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinnedGeometryVertexFetchTest,
 
 bool FSkinnedGeometryVertexFetchTest::RunTest(const FString& Parameters)
 {
-	using UE::SkinnedGeometry::EVertexFetch;
+	using EVertexFetch = FSkinnedGeometryVertexFactory::EVertexFetch;
 
 	if (FPlatformProperties::RequiresCookedData())
 	{
@@ -430,11 +430,11 @@ bool FSkinnedGeometryVertexFetchTest::RunTest(const FString& Parameters)
 
 	const FCase Cases[] =
 	{
-		{ SP_PCD3D_SM5, EVertexFetch::ShaderResource },
-		{ SP_PCD3D_SM6, EVertexFetch::ShaderResource },
-		{ SP_VULKAN_SM5, EVertexFetch::ShaderResource },
-		{ SP_VULKAN_SM6, EVertexFetch::ShaderResource },
-		{ SP_VULKAN_SM5_ANDROID, EVertexFetch::ShaderResource },
+		{ SP_PCD3D_SM5, EVertexFetch::MeshViews },
+		{ SP_PCD3D_SM6, EVertexFetch::MeshViews },
+		{ SP_VULKAN_SM5, EVertexFetch::MeshViews },
+		{ SP_VULKAN_SM6, EVertexFetch::MeshViews },
+		{ SP_VULKAN_SM5_ANDROID, EVertexFetch::MeshViews },
 		{ SP_PCD3D_ES3_1, EVertexFetch::VertexStream },
 		{ SP_VULKAN_PCES3_1, EVertexFetch::VertexStream },
 		{ SP_VULKAN_ES3_1_ANDROID, EVertexFetch::VertexStream },
@@ -442,10 +442,14 @@ bool FSkinnedGeometryVertexFetchTest::RunTest(const FString& Parameters)
 		{ SP_METAL_SM5_IOS, EVertexFetch::VertexStream },
 	};
 
-	const IConsoleVariable* ForceVertexStreams = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Skinning.Cache.Debug.ForceVertexStreams"));
-	const bool bIsStreamsForced = ForceVertexStreams && ForceVertexStreams->GetBool();
+	bool bAreMeshViewsAligned = true;
+	for (const EPixelFormat Format : { PF_R32_FLOAT, PF_R8G8B8A8_SNORM, PF_R16G16B16A16_SNORM })
+	{
+		const uint64 ViewAlignment = RHIGetMinimumAlignmentForBufferBackedSRV(Format);
+		bAreMeshViewsAligned &= (SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES % ViewAlignment) == 0;
+	}
 
-	int32 NumCheckedShaderResourcePlatforms = 0;
+	int32 NumCheckedManualFetchPlatforms = 0;
 	int32 NumCheckedVertexStreamPlatforms = 0;
 	for (const FCase& Case : Cases)
 	{
@@ -454,15 +458,21 @@ bool FSkinnedGeometryVertexFetchTest::RunTest(const FString& Parameters)
 			continue;
 		}
 
-		NumCheckedShaderResourcePlatforms += (Case.Expected == EVertexFetch::ShaderResource) ? 1 : 0;
-		NumCheckedVertexStreamPlatforms += (Case.Expected == EVertexFetch::VertexStream) ? 1 : 0;
+		const bool bIsManualFetchCase = (Case.Expected == EVertexFetch::MeshViews);
+		NumCheckedManualFetchPlatforms += bIsManualFetchCase ? 1 : 0;
+		NumCheckedVertexStreamPlatforms += bIsManualFetchCase ? 0 : 1;
 
-		const EVertexFetch Expected = bIsStreamsForced ? EVertexFetch::VertexStream : Case.Expected;
-		const EVertexFetch Fetch = UE::SkinnedGeometry::GetVertexFetch(Case.Platform);
+		EVertexFetch Expected = Case.Expected;
+		if (bIsManualFetchCase && !bAreMeshViewsAligned)
+		{
+			Expected = EVertexFetch::ShaderResource;
+		}
+
+		const EVertexFetch Fetch = FSkinnedGeometryVertexFactory::GetSkinningCacheVertexFetch(Case.Platform);
 		TestEqual(FString::Printf(TEXT("%s fetch"), *LexToString(Case.Platform)), int32(Fetch), int32(Expected));
 	}
 
-	TestTrue(TEXT("a manual vertex fetch platform is checked"), NumCheckedShaderResourcePlatforms > 0);
+	TestTrue(TEXT("a manual vertex fetch platform is checked"), NumCheckedManualFetchPlatforms > 0);
 	TestTrue(TEXT("a vertex stream platform is checked"), NumCheckedVertexStreamPlatforms > 0);
 	return true;
 }

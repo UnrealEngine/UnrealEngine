@@ -44,6 +44,19 @@ namespace UE::SkinningCache
 		static constexpr uint32 OverrideBytesPerElement = 0;
 	};
 
+	/** 32-bit words read through raw and typed views: byte address usage without the structured flag, which forbids typed views. */
+	struct FRawWordBufferTraits
+	{
+		static FRDGBufferDesc CreateDesc(uint32 BytesPerElement, uint32 NumElements)
+		{
+			FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(BytesPerElement * NumElements);
+			EnumRemoveFlags(Desc.Usage, EBufferUsageFlags::StructuredBuffer);
+			return Desc;
+		}
+
+		static constexpr uint32 OverrideBytesPerElement = 0;
+	};
+
 	/**
 	 * Blocks in one persistent buffer. Where reserved resources are supported it reserves its address space and commits memory as it grows,
 	 * so its RHI buffer never changes and ray tracing geometry can point into it; elsewhere growing reallocates it (block offsets stay valid,
@@ -141,7 +154,7 @@ namespace UE::SkinningCache
 		bool bAllocationFailed = false;
 	};
 
-	using FStorage = TStorage<UE::RendererPrivateUtils::Implementation::FByteAddressBufferTraits>;
+	using FStorage = TStorage<FRawWordBufferTraits>;
 	using FTypedStorage = TStorage<FTypedWordBufferTraits>;
 
 	/**

@@ -1911,27 +1911,6 @@ uint64 UE::SkinningCache::GetMaxTypedViewElements()
 	return MaxElements;
 }
 
-#if !UE_BUILD_SHIPPING
-static bool GSkinnedGeometryDebugForceVertexStreams = false;
-static FAutoConsoleVariableRef CVarSkinnedGeometryDebugForceVertexStreams(
-	TEXT("r.Skinning.Cache.Debug.ForceVertexStreams"),
-	GSkinnedGeometryDebugForceVertexStreams,
-	TEXT("Runs the vertex stream binding (storage usage, per-plan slot updates, external access) on platforms whose vertex shaders load the skinning cache. Draws keep loading: manual vertex fetch is chosen when shaders compile."),
-	ECVF_ReadOnly);
-#endif
-
-UE::SkinnedGeometry::EVertexFetch UE::SkinnedGeometry::GetVertexFetch(EShaderPlatform Platform)
-{
-#if !UE_BUILD_SHIPPING
-	if (GSkinnedGeometryDebugForceVertexStreams)
-	{
-		return EVertexFetch::VertexStream;
-	}
-#endif
-
-	return RHISupportsManualVertexFetch(Platform) ? EVertexFetch::ShaderResource : EVertexFetch::VertexStream;
-}
-
 RENDERCORE_API bool AreMeshDeformersAvailable(EShaderPlatform Platform)
 {
 	// Note that we rely on the IMeshDeformerProvider being loaded before any calls to this function.

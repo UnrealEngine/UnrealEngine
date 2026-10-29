@@ -2148,7 +2148,7 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticSkinVertexFactory(int
 	return VertexFactory;
 }
 
-FSkinnedGeometryVertexFactory::FStreamSlots FSkeletalMeshObjectGPUSkin::GetSkinningCacheStreamSlots(int32 LODIndex) const
+TOptional<FSkinnedGeometryVertexFactory::FStreamSlots> FSkeletalMeshObjectGPUSkin::GetSkinningCacheStreamSlots(int32 LODIndex) const
 {
 	if (!LODs.IsValidIndex(LODIndex))
 	{
@@ -2801,7 +2801,9 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 	if (bSkinningCacheForRaster || bSkinningCacheForRayTracing)
 	{
 		check(!SkinnedGeometryVertexFactory);
-		SkinnedGeometryVertexFactory = FSkinnedGeometryVertexFactory::CreateForSkinningCache(RHICmdList, InFeatureLevel, "FSkeletalMeshObjectGPUSkinLODCached", *VertexBuffers.StaticVertexBuffers, VertexBuffers.ColorVertexBuffer);
+
+		const bool bIsInstanced = false;
+		SkinnedGeometryVertexFactory = FSkinnedGeometryVertexFactory::CreateForSkinningCache(RHICmdList, InFeatureLevel, "FSkeletalMeshObjectGPUSkinLODCached", *VertexBuffers.StaticVertexBuffers, VertexBuffers.ColorVertexBuffer, bIsInstanced);
 	}
 }
 

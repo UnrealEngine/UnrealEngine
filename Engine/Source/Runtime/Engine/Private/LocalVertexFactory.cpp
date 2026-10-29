@@ -55,6 +55,7 @@ public:
 		Parameters.PositionBuffer = GNullVertexBuffer.VertexBufferSRV;
 		Parameters.PreviousPositionBuffer = GNullVertexBuffer.VertexBufferSRV;
 		Parameters.PreSkinnedTangentBuffer = GNullVertexBuffer.VertexBufferSRV;
+		Parameters.TangentBuffer = GNullVertexBuffer.VertexBufferSRV;
 		SetContentsNoUpdate(Parameters);
 		Super::InitRHI(RHICmdList);
 	}

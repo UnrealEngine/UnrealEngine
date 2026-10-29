@@ -771,7 +771,9 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSke
 			[this, &LODData, WeightBuffer = MeshObjectWeightBuffer, ColorVertexBuffer, InFeatureLevel](FRHICommandList& RHICmdList)
 		{
 			MeshObjectWeightBuffer_RenderThread = GetSkinWeightVertexBufferInfo(WeightBuffer);
-			SkinningCacheVertexFactory = FSkinnedGeometryVertexFactory::CreateForSkinningCache(RHICmdList, InFeatureLevel, "FSkeletalMeshObjectNaniteLODCached", LODData.StaticVertexBuffers, ColorVertexBuffer);
+
+			const bool bIsInstanced = false;
+			SkinningCacheVertexFactory = FSkinnedGeometryVertexFactory::CreateForSkinningCache(RHICmdList, InFeatureLevel, "FSkeletalMeshObjectNaniteLODCached", LODData.StaticVertexBuffers, ColorVertexBuffer, bIsInstanced);
 		});
 	}
 	else if (IsRayTracingEnabled())

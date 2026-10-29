@@ -371,7 +371,8 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(
 		// Same streams; the vertex shader replaces positions and tangents with each instance's skinned vertices.
 		if (InType == EType::GPUSkin && SkinningCacheMode != ESkinningCacheMode::Disabled)
 		{
-			SkinningCacheVertexFactory = FSkinnedGeometryVertexFactory::CreateForSkinningCache(RHICmdList, InFeatureLevel, "FInstancedSkeletalMeshObjectLODCached", LODData.StaticVertexBuffers, VertexBuffers.ColorVertexBuffer);
+			const bool bIsInstanced = true;
+			SkinningCacheVertexFactory = FSkinnedGeometryVertexFactory::CreateForSkinningCache(RHICmdList, InFeatureLevel, "FInstancedSkeletalMeshObjectLODCached", LODData.StaticVertexBuffers, VertexBuffers.ColorVertexBuffer, bIsInstanced);
 		}
 	});
 }

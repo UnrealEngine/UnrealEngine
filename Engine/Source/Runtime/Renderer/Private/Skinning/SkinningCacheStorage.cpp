@@ -144,7 +144,7 @@ namespace UE::SkinningCache
 		return PooledBuffer ? PooledBuffer->GetCommittedSize() : 0;
 	}
 
-	template class TStorage<UE::RendererPrivateUtils::Implementation::FByteAddressBufferTraits>;
+	template class TStorage<FRawWordBufferTraits>;
 	template class TStorage<FTypedWordBufferTraits>;
 
 	void FSlotTable::SetNumSlots(uint32 NumSlots, IBlockSource& Source, FReleaseList& OutReleases)

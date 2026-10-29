@@ -43,9 +43,9 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 
 	if (VertexStreams)
 	{
-		GraphBuilder.AddCommandListSetupTask([StorageBuffer = Storage->GetBuffer(), &Updates = Packet.StreamSlotUpdates](FRHICommandList& RHICmdList)
+		GraphBuilder.AddCommandListSetupTask([Binder = VertexStreams.Get(), StorageBuffer = Storage->GetBuffer(), &RemovedTables = Packet.RemovedMeshViewTables, &Updates = Packet.StreamSlotUpdates, FrameNumber = GFrameCounterRenderThread](FRHICommandList& RHICmdList)
 		{
-			UE::SkinningCache::FVertexStreamBinder::UpdateSlots(RHICmdList, StorageBuffer, Updates);
+			Binder->UpdateSlots(RHICmdList, StorageBuffer, RemovedTables, Updates, FrameNumber);
 		}, TArray<UE::Tasks::FTask>{ Packet.PlanTask });
 	}
 
