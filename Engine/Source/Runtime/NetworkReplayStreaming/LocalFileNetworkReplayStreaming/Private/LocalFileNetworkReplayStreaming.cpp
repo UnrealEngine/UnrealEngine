@@ -1982,40 +1982,46 @@ void FLocalFileNetworkReplayStreamer::FlushStream(const uint32 TimeInMS)
 				{
 					const int64 TypeOffset = LocalFileAr->Tell();
 
-					ELocalFileChunkType ChunkType = ELocalFileChunkType::ReplayData;
-					*LocalFileAr << ChunkType;
+					// Build the chunk in memory so it reaches the file as a single write, rather than header, data, and a seek back to patch the size.
+					TArray<uint8> ChunkBuffer;
+					FMemoryWriter ChunkAr(ChunkBuffer);
 
-					const int64 SavedPos = LocalFileAr->Tell();
+					ELocalFileChunkType ChunkType = ELocalFileChunkType::ReplayData;
+					ChunkAr << ChunkType;
+
+					const int64 SizePosInChunk = ChunkAr.Tell();
 
 					int32 PlaceholderSize = 0;
-					*LocalFileAr << PlaceholderSize;
+					ChunkAr << PlaceholderSize;
 
-					const int64 MetadataPos = LocalFileAr->Tell();
+					const int64 MetadataPosInChunk = ChunkAr.Tell();
 
 					uint32 Time1 = StreamChunkStartMS;
-					*LocalFileAr << Time1;
+					ChunkAr << Time1;
 
 					uint32 Time2 = StreamChunkEndMS;
-					*LocalFileAr << Time2;
+					ChunkAr << Time2;
 
 					int32 SizeOnDisk = EncryptedData.Num();
-					*LocalFileAr << SizeOnDisk;
+					ChunkAr << SizeOnDisk;
 
-					*LocalFileAr << SizeInMemory;
+					ChunkAr << SizeInMemory;
 
-					const int64 ReplayDataOffset = LocalFileAr->Tell();
+					const int64 ReplayDataPosInChunk = ChunkAr.Tell();
 
-					LocalFileAr->Serialize((void*)EncryptedData.GetData(), EncryptedData.Num());
+					ChunkAr.Serialize((void*)EncryptedData.GetData(), EncryptedData.Num());
 
-					int32 ChunkSize = IntCastChecked<int32>(LocalFileAr->Tell() - MetadataPos);
+					int32 ChunkSize = IntCastChecked<int32>(ChunkAr.Tell() - MetadataPosInChunk);
 
-					LocalFileAr->Seek(SavedPos);
-					*LocalFileAr << ChunkSize;
+					ChunkAr.Seek(SizePosInChunk);
+					ChunkAr << ChunkSize;
+
+					LocalFileAr->Serialize(ChunkBuffer.GetData(), ChunkBuffer.Num());
 
 					FLocalFileChunkInfo& ChunkInfo = TaskReplayInfo.Chunks.AddDefaulted_GetRef();
 					ChunkInfo.ChunkType = ChunkType;
 					ChunkInfo.TypeOffset = TypeOffset;
-					ChunkInfo.DataOffset = MetadataPos;
+					ChunkInfo.DataOffset = TypeOffset + MetadataPosInChunk;
 					ChunkInfo.SizeInBytes = ChunkSize;
 
 					FLocalFileReplayDataInfo& DataInfo = TaskReplayInfo.DataChunks.AddDefaulted_GetRef();
@@ -2024,7 +2030,7 @@ void FLocalFileNetworkReplayStreamer::FlushStream(const uint32 TimeInMS)
 					DataInfo.Time2 = Time2;
 					DataInfo.SizeInBytes = SizeOnDisk;
 					DataInfo.MemorySizeInBytes = SizeInMemory;
-					DataInfo.ReplayDataOffset = ReplayDataOffset;
+					DataInfo.ReplayDataOffset = TypeOffset + ReplayDataPosInChunk;
 					DataInfo.StreamOffset = TaskReplayInfo.TotalDataSizeInBytes;
 					
 					TaskReplayInfo.TotalDataSizeInBytes += DataInfo.MemorySizeInBytes;
@@ -2143,47 +2149,53 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 				{
 					const int64 TypeOffset = LocalFileAr->Tell();
 
-					ELocalFileChunkType ChunkType = ELocalFileChunkType::Checkpoint;
-					*LocalFileAr << ChunkType;
+					// Build the chunk in memory so it reaches the file as a single write, rather than header, data, and a seek back to patch the size.
+					TArray<uint8> ChunkBuffer;
+					FMemoryWriter ChunkAr(ChunkBuffer);
 
-					const int64 SavedPos = LocalFileAr->Tell();
+					ELocalFileChunkType ChunkType = ELocalFileChunkType::Checkpoint;
+					ChunkAr << ChunkType;
+
+					const int64 SizePosInChunk = ChunkAr.Tell();
 
 					int32 PlaceholderSize = 0;
-					*LocalFileAr << PlaceholderSize;
+					ChunkAr << PlaceholderSize;
 
-					const int64 MetadataPos = LocalFileAr->Tell();
+					const int64 MetadataPosInChunk = ChunkAr.Tell();
 
 					FString Id = FString::Printf(TEXT("checkpoint%ld"), CheckpointIndex);
-					*LocalFileAr << Id;
+					ChunkAr << Id;
 
 					FString Group = "checkpoint";
-					*LocalFileAr << Group;
+					ChunkAr << Group;
 
 					FString Metadata = FString::Printf(TEXT("%ld"), DataChunkIndex);
-					*LocalFileAr << Metadata;
+					ChunkAr << Metadata;
 
 					uint32 Time1 = CheckpointTimeInMS;
-					*LocalFileAr << Time1;
+					ChunkAr << Time1;
 
 					uint32 Time2 = CheckpointTimeInMS;
-					*LocalFileAr << Time2;
+					ChunkAr << Time2;
 
 					int32 CheckpointSize = EncryptedData.Num();
-					*LocalFileAr << CheckpointSize;
+					ChunkAr << CheckpointSize;
 
-					const int64 EventDataOffset = LocalFileAr->Tell();
+					const int64 EventDataPosInChunk = ChunkAr.Tell();
 
-					LocalFileAr->Serialize((void*)EncryptedData.GetData(), EncryptedData.Num());
+					ChunkAr.Serialize((void*)EncryptedData.GetData(), EncryptedData.Num());
 
-					int32 ChunkSize = IntCastChecked<int32>(LocalFileAr->Tell() - MetadataPos);
+					int32 ChunkSize = IntCastChecked<int32>(ChunkAr.Tell() - MetadataPosInChunk);
 
-					LocalFileAr->Seek(SavedPos);
-					*LocalFileAr << ChunkSize;
+					ChunkAr.Seek(SizePosInChunk);
+					ChunkAr << ChunkSize;
+
+					LocalFileAr->Serialize(ChunkBuffer.GetData(), ChunkBuffer.Num());
 
 					FLocalFileChunkInfo& ChunkInfo = TaskReplayInfo.Chunks.AddDefaulted_GetRef();
 					ChunkInfo.ChunkType = ChunkType;
 					ChunkInfo.TypeOffset = TypeOffset;
-					ChunkInfo.DataOffset = MetadataPos;
+					ChunkInfo.DataOffset = TypeOffset + MetadataPosInChunk;
 					ChunkInfo.SizeInBytes = ChunkSize;
 
 					FLocalFileEventInfo& CheckpointInfo = TaskReplayInfo.Checkpoints.AddDefaulted_GetRef();
@@ -2194,7 +2206,7 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 					CheckpointInfo.Time1 = Time1;
 					CheckpointInfo.Time2 = Time2;
 					CheckpointInfo.SizeInBytes = CheckpointSize;
-					CheckpointInfo.EventDataOffset = EventDataOffset;
+					CheckpointInfo.EventDataOffset = TypeOffset + EventDataPosInChunk;
 				}
 
 			}
