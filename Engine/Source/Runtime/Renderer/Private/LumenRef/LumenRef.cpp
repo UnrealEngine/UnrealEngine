@@ -158,10 +158,13 @@ static TAutoConsoleVariable<int32> CVarLumenRefFixedFrameIndex(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarLumenRefDebug(
+static TAutoConsoleVariable<int32> CVarLumenRefDebug(
 	TEXT("r.LumenRef.Debug"),
-	false,
-	TEXT("Whether to enabled debug mode, which prints various extra debug information from shaders"),
+	0,
+	TEXT("Whether to enabled debug mode, which prints various extra debug information from shaders\n")
+	TEXT("0 - Disabled\n")
+	TEXT("1 - Opaque\n")
+	TEXT("2 - WorldCache"),
 	ECVF_RenderThreadSafe
 );
 
@@ -269,6 +272,12 @@ namespace LumenRef
 
 		return UseScreenTraces();
 	}
+
+	bool IsDebugEnabled()
+	{
+		const int32 DebugMode = CVarLumenRefDebug.GetValueOnRenderThread();
+		return DebugMode >= 1 && DebugMode <= 2;
+	}
 }
 
 class FLumenRefPathResolveCS : public FGlobalShader
@@ -289,11 +298,26 @@ class FLumenRefPathResolveCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
 	END_SHADER_PARAMETER_STRUCT()
 
+	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
+	using FPermutationDomain = TShaderPermutationDomain<FDebugMode>;
+
 	static constexpr uint32 ThreadGroupSize = 8;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return LumenRef::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FDebugMode>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -321,6 +345,7 @@ class FLumenRefInitialSampling : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHashTable)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenRefWorldCacheHeader)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenRefWorldCacheData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenRefWorldCacheDebugData)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 		SHADER_PARAMETER(float, ScreenTraceMaxIterations)
 		SHADER_PARAMETER(float, ScreenTraceRelativeDepthThickness)
@@ -382,7 +407,7 @@ void LumenRef::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTr
 	if (LumenRef::IsEnabled(View))
 	{
 		FLumenRefInitialSamplingRGS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenRefInitialSamplingRGS::FDebugMode>(CVarLumenRefDebug.GetValueOnRenderThread());
+		PermutationVector.Set<FLumenRefInitialSamplingRGS::FDebugMode>(LumenRef::IsDebugEnabled());
 		PermutationVector = FLumenRefInitialSamplingRGS::MakePermutationVector(PermutationVector, View);
 		PermutationVector = FLumenRefInitialSamplingRGS::RemapPermutation(PermutationVector);
 
@@ -443,7 +468,7 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 					LumenRefParameters.LumenRefCachedLightingPreExposure = EyeAdaptation::GetCachedLightingPreExposure();
 					LumenRefParameters.LumenRefOneOverCachedLightingPreExposure = 1.0f / LumenRefParameters.LumenRefCachedLightingPreExposure;
 
-					if (CVarLumenRefDebug.GetValueOnRenderThread() || LumenRefWorldCache::IsDebugEnabled(View))
+					if (LumenRef::IsDebugEnabled())
 					{
 						ShaderPrint::SetEnabled(true);
 						ShaderPrint::RequestSpaceForLines(1024u);
@@ -451,6 +476,7 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 						ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, LumenRefParameters.ShaderPrintUniformBuffer);
 					}
 
+					LumenRefParameters.DebugMode = CVarLumenRefDebug.GetValueOnRenderThread();
 					LumenRefParameters.DebugCursorPosition.X = CVarLumenRefDebugCursorX.GetValueOnRenderThread();
 					LumenRefParameters.DebugCursorPosition.Y = CVarLumenRefDebugCursorY.GetValueOnRenderThread();
 
@@ -539,6 +565,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 			PassParameters->RWLumenRefWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.WorldCacheHashTable);
 			PassParameters->RWLumenRefWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.WorldCacheHeader);
 			PassParameters->RWLumenRefWorldCacheData = GraphBuilder.CreateUAV(ViewContext.WorldCacheData);
+			PassParameters->RWLumenRefWorldCacheDebugData = GraphBuilder.CreateUAV(ViewContext.WorldCacheDebugData);
 
 			// Screen tracing
 			const float RelativeDepthThickness = CVarLumenRefScreenTraceRelativeDepthThreshold.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
@@ -550,7 +577,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 			PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
 
 			FLumenRefInitialSampling::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenRefInitialSampling::FDebugMode>(CVarLumenRefDebug.GetValueOnRenderThread());
+			PermutationVector.Set<FLumenRefInitialSampling::FDebugMode>(LumenRef::IsDebugEnabled());
 			PermutationVector = FLumenRefInitialSampling::RemapPermutation(PermutationVector);
 
 			const FIntPoint DispatchResolution = View.ViewRect.Size();
@@ -582,7 +609,10 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 			ResolvePassParameters->PathWorldCacheEntryIndex = PathWorldCacheEntryIndex;
 			ResolvePassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
 
-			TShaderMapRef<FLumenRefPathResolveCS> ComputeShader(View.ShaderMap);
+			FLumenRefPathResolveCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLumenRefPathResolveCS::FDebugMode>(LumenRef::IsDebugEnabled());
+
+			TShaderMapRef<FLumenRefPathResolveCS> ComputeShader(View.ShaderMap, PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

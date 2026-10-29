@@ -8,6 +8,9 @@
 #define LUMEN_REF_MAX_TRAVERSAL_ITERATIONS	8192
 #define LUMEN_REF_MAX_LIGHT_INDEX			0xFFFFFFFF
 
+#define DEBUG_MODE_OPAQUE		1
+#define DEBUG_MODE_WORLD_CACHE	2
+
 #if DEBUG_MODE
 	#include "../ShaderPrint.ush"
 	#define FontValue FontWhite
@@ -35,7 +38,25 @@ FDebugContext InitDebugContext(uint2 ScreenCoord, float2 StartPos)
 	FDebugContext DebugContext;
 
 #if DEBUG_MODE
-	DebugContext = InitShaderPrintContext(all(ScreenCoord == GetDebugScreenCoord()), StartPos);
+	DebugContext = InitShaderPrintContext(
+		all(ScreenCoord == GetDebugScreenCoord()),
+		StartPos);
+
+	if (DebugContext.IsDrawLocked())
+	{
+		DebugContext.bIsActive = false;
+	}
+#endif
+
+	return DebugContext;
+}
+
+FDebugContext InitDebugContext(uint HashTableIndex, StructuredBuffer<uint> WorldCacheSelectedEntry, float2 StartPos)
+{
+	FDebugContext DebugContext;
+
+#if DEBUG_MODE
+	DebugContext = InitShaderPrintContext(HashTableIndex == WorldCacheSelectedEntry[0], StartPos);
 
 	if (DebugContext.IsDrawLocked())
 	{

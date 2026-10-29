@@ -30,13 +30,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheSampleMaterial)
 	const uint HashTableIndex = WorldCacheCompactedEntryList[CompactedEntryIndex];
 	const FWorldCacheEntry WorldCacheEntry = UnpackWorldCacheEntry(LumenRefWorldCacheData[HashTableIndex]);
 
-	FDebugContext DebugContext = InitDebugContext(0, float2(0.05, 0.5));
-	#if DEBUG_MODE
-	{
-		// Only visualize the ray traced from the cell selected by the world cache visualization
-		DebugContext.bIsActive = (HashTableIndex == WorldCacheSelectedEntry[0]);
-	}
-	#endif
+	// Only visualize the ray traced from the cell selected by the world cache visualization
+	FDebugContext DebugContext = InitDebugContext(HashTableIndex, WorldCacheSelectedEntry, float2(0.05, 0.5));
 
 	const float SurfaceBias = 5.0;
 
