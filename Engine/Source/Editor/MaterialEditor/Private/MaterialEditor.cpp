@@ -7777,7 +7777,6 @@ void FMaterialEditor::PostUndo(bool bSuccess)
 		UpdatePreviewMaterial();
 		UpdatePreviewViewportsVisibility();
 		RefreshExpressionPreviews();
-		UpdateOriginalMaterial(/*bShowDialogs*/false);
 
 		// Remove any tabs are that are pending kill or otherwise invalid UObject pointers.
 		bool bNeedOpenGraphEditor = false;
