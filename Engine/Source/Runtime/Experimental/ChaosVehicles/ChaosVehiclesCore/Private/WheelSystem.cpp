@@ -77,8 +77,9 @@ namespace Chaos
 		// The physics system is mostly unit-less i.e. can work in meters or cm, however there are 
 		// a couple of places where the results are wrong if Cm is used. This is one of them, the simulated radius
 		// for torque must be real size to obtain the correct output values.
-		AppliedLinearDriveForce = DriveTorque / Re;
-		AppliedLinearBrakeForce = BrakeTorque / Re;
+		const float SafeRe = FMath::Max(Re, KINDA_SMALL_NUMBER);
+		AppliedLinearDriveForce = DriveTorque / SafeRe;
+		AppliedLinearBrakeForce = BrakeTorque / SafeRe;
 
 		// Longitudinal multiplier now affecting both brake and steering equally
 		AvailableGrip = ForceIntoSurface * SurfaceFriction * FrictionMultiplier;
@@ -114,7 +115,7 @@ namespace Chaos
 			if (FMath::Abs(AppliedLinearDriveForce) > AvailableGrip)
 			{
 				float SignTorque = AppliedLinearDriveForce < 0.0f ? -1.0f : 1.0f;
-				ExcessTorque = (FMath::Abs(AppliedLinearDriveForce) - AvailableGrip) * Re * SignTorque;
+				ExcessTorque = (FMath::Abs(AppliedLinearDriveForce) - AvailableGrip) * SafeRe * SignTorque;
 
 				// Traction control limiting drive force to match force from grip available
 				if (TractionControlEnabled && !Braking)
