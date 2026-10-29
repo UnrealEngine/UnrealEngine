@@ -22733,6 +22733,19 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 				ConfigurePinFromProperty(Property, Pin, MissingPin.GetDirection());
 
 				AddNodePin(InNode, Pin);
+
+				if(!Pin->IsArray())
+				{
+					if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Pin->CPPTypeObject))
+					{
+						FString DefaultValue;
+						CreateDefaultValueForStructIfRequired(ScriptStruct, DefaultValue);
+
+						const TGuardValue<bool> SuspendNotifications(bSuspendNotifications, true);
+						AddPinsForStruct(ScriptStruct, InNode, Pin, Pin->GetDirection(), DefaultValue, false);
+					}
+				}
+
 				Notify(ERigVMGraphNotifType::PinAdded, Pin);
 
 				// we don't need to set the default value here since the pin is hidden
