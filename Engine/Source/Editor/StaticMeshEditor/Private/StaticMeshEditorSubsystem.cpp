@@ -833,10 +833,32 @@ int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationS
 	DestinationMeshSourceModel.SourceImportFilename = SourceStaticMesh->GetSourceModel(BaseSourceLodIndex).SourceImportFilename;
 
 	// Copy the mesh description
-	const FMeshDescription& SourceMeshDescription = *SourceStaticMesh->GetMeshDescription(BaseSourceLodIndex);
-	FMeshDescription& DestinationMeshDescription = *DestinationStaticMesh->GetMeshDescription(DestinationLodIndex);
-	DestinationMeshDescription = SourceMeshDescription;
-	DestinationStaticMesh->CommitMeshDescription(DestinationLodIndex);
+	const FMeshDescription* SourceMeshDescription = SourceStaticMesh->GetMeshDescription(BaseSourceLodIndex);
+	if (SourceMeshDescription == nullptr)
+	{
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodFromStaticMesh: The SourceStaticMesh %ls has no mesh description for LOD %d.",
+			*SourceStaticMesh->GetName(), BaseSourceLodIndex);
+		return -1;
+	}
+
+	// Nothing to copy when the source LOD is the destination LOD; creating the destination's
+	// description below would reset the aliased source before the copy
+	const bool bSourceIsDestinationLod = SourceStaticMesh == DestinationStaticMesh && BaseSourceLodIndex == DestinationLodIndex;
+	if (!bSourceIsDestinationLod)
+	{
+		// Create (or reset) the destination's description rather than fetch it: LODs made by
+		// reduction have none yet, and an existing one is overwritten anyway
+		FMeshDescription* DestinationMeshDescription = DestinationStaticMesh->CreateMeshDescription(DestinationLodIndex);
+		if (!ensureMsgf(DestinationMeshDescription != nullptr, TEXT("SetLodFromStaticMesh: could not create a mesh description for %s LOD %d"),
+			*DestinationStaticMesh->GetName(), DestinationLodIndex))
+		{
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodFromStaticMesh: The DestinationStaticMesh %ls has no mesh description for LOD %d.",
+				*DestinationStaticMesh->GetName(), DestinationLodIndex);
+			return -1;
+		}
+		*DestinationMeshDescription = *SourceMeshDescription;
+		DestinationStaticMesh->CommitMeshDescription(DestinationLodIndex);
+	}
 
 	// Assign materials for the destination LOD
 	{
@@ -862,6 +884,20 @@ int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationS
 		for (int32 SourceLodSectionIndex = 0; SourceLodSectionIndex < SourceLodNumSections; ++SourceLodSectionIndex)
 		{
 			const FMeshSectionInfo& SourceMeshSectionInfo = SourceStaticMesh->GetSectionInfoMap().Get(SourceLodIndex, SourceLodSectionIndex);
+
+			// a section info left behind by a removed material slot names a slot the source no longer has;
+			// drop any previous destination mapping so the section falls back to the destination's own
+			// LOD 0 mapping - except at LOD 0 itself, where that mapping is the fallback
+			if (!SourceStaticMesh->GetStaticMaterials().IsValidIndex(SourceMeshSectionInfo.MaterialIndex))
+			{
+				UE_LOGF(LogStaticMeshEditorSubsystem, Warning, "SetLodFromStaticMesh: The SourceStaticMesh %ls LOD %d section %d uses material slot %d, which the mesh does not have; the section falls back to the destination's own material mapping.",
+					*SourceStaticMesh->GetName(), SourceLodIndex, SourceLodSectionIndex, SourceMeshSectionInfo.MaterialIndex);
+				if (DestinationLodIndex != 0)
+				{
+					DestinationStaticMesh->GetSectionInfoMap().Remove(DestinationLodIndex, SourceLodSectionIndex);
+				}
+				continue;
+			}
 
 			const UMaterialInterface* SourceMaterial = SourceStaticMesh->GetMaterial(SourceMeshSectionInfo.MaterialIndex);
 
