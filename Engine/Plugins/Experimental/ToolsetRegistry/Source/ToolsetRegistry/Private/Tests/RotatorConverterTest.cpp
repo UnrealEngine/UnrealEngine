@@ -8,7 +8,6 @@
 #include "Misc/AutomationTest.h"
 
 #include "ScopedSpatialConverterAxisOverride.h"
-#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/RotatorConverter.h"
 
@@ -32,12 +31,9 @@ void FToolsetRotatorConverterSpec::Define()
 		Json->SetNumberField(TEXT("left"), 2.0);
 		Json->SetNumberField(TEXT("upp"), 3.0);
 		TArray<FJsonImportDiagnostic> Diagnostics;
-		UE::ToolsetRegistry::FToolsetJsonImportContext Context;
-		Context.OutDiagnostics = &Diagnostics;
 
-		UE::ToolsetRegistry::FToolsetRotatorConverter Converter;
 		FRotatorConverterTest Value;
-		TestTrue("Imported", Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, &Value.TestRotator, Context));
+		TestTrue("Imported", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, &Value.TestRotator, nullptr, &Diagnostics));
 		if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 		{
 			TestEqual("Unmatched key", Diagnostics[0].JsonKey, FString(TEXT("upp")));
@@ -54,26 +50,15 @@ void FToolsetRotatorConverterSpec::Define()
 		UE::ToolsetRegistry::FToolsetJsonImportContext Strict;
 		Strict.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
 
-		UE::ToolsetRegistry::FToolsetRotatorConverter Converter;
 		FRotatorConverterTest Value;
 		Value.TestRotator = FRotator(10.0, 20.0, 30.0);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		bool bImported = true;
-		Handler.CaptureErrorsIn([&Converter, &Partial, Property, &Value, &Strict, &bImported]()
-		{
-			bImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.TestRotator, Strict);
-		});
-		TestFalse("Rejected", bImported);
-		TestTrue("Names the missing member", Handler.GetException().Contains(TEXT("Missing JSON value named Pitch")));
+		FText FailReason;
+		TestFalse("Rejected", JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.TestRotator, nullptr, nullptr, Strict.ImportFlags, &FailReason));
+		TestTrue("Names the missing member", FailReason.ToString().Contains(TEXT("Missing JSON value named Pitch")));
 		// An empty object is just as incomplete.
-		UE::ToolsetRegistry::FToolCallExceptionHandler EmptyHandler;
-		bool bEmptyImported = true;
-		EmptyHandler.CaptureErrorsIn([&Converter, Property, &Value, &Strict, &bEmptyImported]()
-		{
-			bEmptyImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.TestRotator, Strict);
-		});
-		TestFalse("Empty rejected", bEmptyImported);
-		TestTrue("Names the missing members", EmptyHandler.GetException().Contains(TEXT("Missing JSON value named Pitch")));
+		FText EmptyFailReason;
+		TestFalse("Empty rejected", JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.TestRotator, nullptr, nullptr, Strict.ImportFlags, &EmptyFailReason));
+		TestTrue("Names the missing members", EmptyFailReason.ToString().Contains(TEXT("Missing JSON value named Pitch")));
 	});
 
 	It("Requires every axis of a provided rotator when asked to, in LeftUpForward display mode", [this]()
@@ -86,25 +71,14 @@ void FToolsetRotatorConverterSpec::Define()
 		UE::ToolsetRegistry::FToolsetJsonImportContext Strict;
 		Strict.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
 
-		UE::ToolsetRegistry::FToolsetRotatorConverter Converter;
 		FRotatorConverterTest Value;
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		bool bImported = true;
-		Handler.CaptureErrorsIn([&Converter, &Partial, Property, &Value, &Strict, &bImported]()
-		{
-			bImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.TestRotator, Strict);
-		});
-		TestFalse("Rejected", bImported);
-		TestTrue("Names the missing axes", Handler.GetException().Contains(TEXT("missing: left, forward")));
+		FText FailReason;
+		TestFalse("Rejected", JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.TestRotator, nullptr, nullptr, Strict.ImportFlags, &FailReason));
+		TestTrue("Names the missing axes", FailReason.ToString().Contains(TEXT("missing: left, forward")));
 		// An empty object is just as incomplete.
-		UE::ToolsetRegistry::FToolCallExceptionHandler EmptyHandler;
-		bool bEmptyImported = true;
-		EmptyHandler.CaptureErrorsIn([&Converter, Property, &Value, &Strict, &bEmptyImported]()
-		{
-			bEmptyImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.TestRotator, Strict);
-		});
-		TestFalse("Empty rejected", bEmptyImported);
-		TestTrue("Names the missing members", EmptyHandler.GetException().Contains(TEXT("missing: left, up, forward")));
+		FText EmptyFailReason;
+		TestFalse("Empty rejected", JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.TestRotator, nullptr, nullptr, Strict.ImportFlags, &EmptyFailReason));
+		TestTrue("Names the missing members", EmptyFailReason.ToString().Contains(TEXT("missing: left, up, forward")));
 	});
 
 	It("Claims every FRotator property, unconditionally", [this]()

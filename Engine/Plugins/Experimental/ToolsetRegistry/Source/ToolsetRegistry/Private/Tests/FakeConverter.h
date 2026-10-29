@@ -56,11 +56,11 @@ public:
 		return nullptr;
 	}
 
-	virtual bool JsonDataToProperty(
+	virtual FToolsetJsonImportResult JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 		void* OutValue, const FToolsetJsonImportContext& Context)  override
 	{
-		return false;
+		return FToolsetJsonImportResult::Rejected(FString());
 	}
 };
 

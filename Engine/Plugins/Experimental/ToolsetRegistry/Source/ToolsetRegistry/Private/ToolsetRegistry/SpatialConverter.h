@@ -44,12 +44,12 @@ namespace UE::ToolsetRegistry
 		// currently set to LUF.
 		static bool IsLUFSpatialConversionActive();
 
-		// Builds and parses the wire format for a spatial FVector. When LUF spatial conversion is
-		// active this is {left, up, forward}; otherwise {x, y, z} (matching FVector's own field names).
-		// Input is accepted in either shape regardless of the current display mode, so a caller that
-		// already knows which space its data is in doesn't need to match the editor's current mode.
-		// bIsScale skips the Left/Right negation, since a scale isn't directional; the field names
-		// still relabel either way.
+		// Builds the wire format for a spatial FVector. When LUF spatial conversion is active this is
+		// {left, up, forward}; otherwise {x, y, z} (matching FVector's own field names). Input is
+		// accepted in either shape regardless of the current display mode (see ImportLeftUpForwardVector),
+		// so a caller that already knows which space its data is in doesn't need to match the editor's
+		// current mode. bIsScale skips the Left/Right negation, since a scale isn't directional; the
+		// field names still relabel either way.
 		//
 		// The Property-taking overload additionally carries over Property's own authored schema
 		// description (e.g. a UPARAM's doc comment), which the shape alone wouldn't have. Use the
@@ -59,20 +59,23 @@ namespace UE::ToolsetRegistry
 		static TSharedPtr<FJsonObject> VectorJsonSchema();
 		static TSharedPtr<FJsonObject> VectorJsonSchema(TNotNull<const FProperty*> Property);
 		static TSharedPtr<FJsonValue> VectorToJson(const FVector& EngineVector, bool bIsScale = false);
-		static bool JsonToVector(
-			const TSharedPtr<FJsonValue>& JsonValue, FVector& InOutVector, bool bIsScale = false,
-			TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr,
-			EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None);
 
 		// Same idea for FRotator: {left, up, forward} degrees when LUF spatial conversion is active
 		// (matching the Details panel's own Forward/Left/Up rotation-widget labels), else {pitch, yaw, roll}.
 		static TSharedPtr<FJsonObject> RotatorJsonSchema();
 		static TSharedPtr<FJsonObject> RotatorJsonSchema(TNotNull<const FProperty*> Property);
 		static TSharedPtr<FJsonValue> RotatorToJson(const FRotator& EngineRotator);
-		static bool JsonToRotator(
-			const TSharedPtr<FJsonValue>& JsonValue, FRotator& InOutRotator,
-			TArray<FJsonImportDiagnostic>* OutDiagnostics,
-			EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None);
+
+		// Imports a {left, up, forward} vector or rotator, a shape accepted in any display mode.
+		// Unhandled when JsonObject names none of those axes, or gives one that is not a number, so the generic
+		// struct import reads it instead; the value is then left untouched. Rejected when ImportFlags require every
+		// axis and one is missing.
+		static FToolsetJsonImportResult ImportLeftUpForwardVector(
+			const TSharedPtr<FJsonObject>& JsonObject, FVector& InOutVector, bool bIsScale,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
+		static FToolsetJsonImportResult ImportLeftUpForwardRotator(
+			const TSharedPtr<FJsonObject>& JsonObject, FRotator& InOutRotator,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
 
 		// Copies Property's own authored schema description onto Schema, if it has one. For use when
 		// Schema was built by hand rather than derived from Property's own reflection (e.g. the
@@ -82,12 +85,6 @@ namespace UE::ToolsetRegistry
 			const TSharedPtr<FJsonObject>& Schema, TNotNull<const FProperty*> Property);
 
 	private:
-		// Imports JsonObject into Out through the generic struct importer. With StrictForImmutableStructs, an
-		// import that fails because a member is missing raises the importer's reason, which names it.
-		static bool ImportSpatialStruct(
-			const TSharedRef<FJsonObject>& JsonObject, const UScriptStruct* Struct, void* Out,
-			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
-
 		friend class UE::ToolsetRegistry::Tests::FScopedSpatialConverterAxisOverride;
 
 		static bool IsLUFAxisDisplay();

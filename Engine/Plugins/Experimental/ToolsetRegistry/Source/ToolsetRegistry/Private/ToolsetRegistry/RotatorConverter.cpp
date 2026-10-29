@@ -5,6 +5,7 @@
 #include "Dom/JsonValue.h"
 #include "JsonObjectConverter.h"
 #include "Math/Rotator.h"
+#include "ToolsetRegistry/JsonConversion.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::ToolsetRegistry
@@ -44,20 +45,25 @@ namespace UE::ToolsetRegistry
 		return RotatorToJson(*static_cast<const FRotator*>(Value));
 	}
 
-	bool FToolsetRotatorConverter::JsonDataToProperty(
+	FToolsetJsonImportResult FToolsetRotatorConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
-		FRotator& InOutRotator = *static_cast<FRotator*>(OutValue);
-		if (JsonToRotator(JsonValue, InOutRotator, Context.OutDiagnostics, Context.ImportFlags))
+		const TSharedPtr<FJsonObject>* ParsedObject = nullptr;
+		if (!JsonValue->TryGetObject(ParsedObject) || !ParsedObject || !ParsedObject->IsValid())
 		{
-			return true;
+			if (Context.OutDiagnostics)
+			{
+				Context.OutDiagnostics->Add(FJsonImportDiagnostic{
+					EJsonImportDiagnosticKind::TypeMismatch, FString(), nullptr, Property, FString(), JsonValue->Type });
+			}
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
+				TEXT("%s is not a JSON object for rotator property '%s'"),
+				*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
 		}
-		if (Context.OutDiagnostics)
-		{
-			Context.OutDiagnostics->Add(FJsonImportDiagnostic{
-				EJsonImportDiagnosticKind::TypeMismatch, FString(), nullptr, Property, FString(), JsonValue->Type });
-		}
-		return false;
+
+		// A rotator in any other shape, such as {pitch, yaw, roll}, is the default struct import's to read.
+		return ImportLeftUpForwardRotator(
+			*ParsedObject, *static_cast<FRotator*>(OutValue), Context.OutDiagnostics, Context.ImportFlags);
 	}
 }

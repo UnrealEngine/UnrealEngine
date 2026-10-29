@@ -5,6 +5,7 @@
 #include "Dom/JsonValue.h"
 #include "JsonObjectConverter.h"
 #include "Math/Vector.h"
+#include "ToolsetRegistry/JsonConversion.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -98,22 +99,27 @@ namespace UE::ToolsetRegistry
 		return VectorToJson(*static_cast<const FVector*>(Value), bIsScale);
 	}
 
-	bool FToolsetVectorConverter::JsonDataToProperty(
+	FToolsetJsonImportResult FToolsetVectorConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
+		const TSharedPtr<FJsonObject>* ParsedObject = nullptr;
+		if (!JsonValue->TryGetObject(ParsedObject) || !ParsedObject || !ParsedObject->IsValid())
+		{
+			if (Context.OutDiagnostics)
+			{
+				Context.OutDiagnostics->Add(FJsonImportDiagnostic{
+					EJsonImportDiagnosticKind::TypeMismatch, FString(), nullptr, Property, FString(), JsonValue->Type });
+			}
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
+				TEXT("%s is not a JSON object for vector property '%s'"),
+				*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
+		}
+
+		// A vector in any other shape, such as {x, y, z}, is the default struct import's to read.
 		bool bIsScale = false;
 		TryGetIsScale(Property, bIsScale);
-		FVector& InOutVector = *static_cast<FVector*>(OutValue);
-		if (JsonToVector(JsonValue, InOutVector, bIsScale, Context.OutDiagnostics, Context.ImportFlags))
-		{
-			return true;
-		}
-		if (Context.OutDiagnostics)
-		{
-			Context.OutDiagnostics->Add(FJsonImportDiagnostic{
-				EJsonImportDiagnosticKind::TypeMismatch, FString(), nullptr, Property, FString(), JsonValue->Type });
-		}
-		return false;
+		return ImportLeftUpForwardVector(
+			*ParsedObject, *static_cast<FVector*>(OutValue), bIsScale, Context.OutDiagnostics, Context.ImportFlags);
 	}
 }

@@ -37,11 +37,15 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param Property The FProperty to apply the data to.
 	 * @param OutValue The object or struct to modify.
 	 * @param OutDiagnostics If non-null, collects import diagnostics (unmatched keys, type mismatches).
+	 * @param ImportFlags Import options, e.g. StrictForImmutableStructs to reject a partial FVector, FQuat, ... for a fresh value.
+	 * @param OutFailReason If non-null, receives why the import failed. If null, a converter's rejection is raised as a
+	 *        script error instead.
 	 * @return True if the data was converted successfully.
 	 */
 	TOOLSETREGISTRY_API bool JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, TNotNull<void*> OutValue,
-		UObject* Outer = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr);
+		UObject* Outer = nullptr, TArray<FJsonImportDiagnostic>* OutDiagnostics = nullptr,
+		EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None, FText* OutFailReason = nullptr);
 
 	// Returns true if the ToolsetJson converter registry would handle this property,
 	// meaning callers must not bypass it by recursing field-by-field.
@@ -83,7 +87,8 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * @param OutDiagnostics If non-null, collects import diagnostics (unmatched keys, type mismatches).
 	 * @param Outer Threaded into nested converters' FToolsetJsonImportContext::Outer.
 	 * @param ImportFlags Import options, e.g. StrictForImmutableStructs to reject a partial FVector, FQuat, ... for a fresh value.
-	 * @param OutFailReason If non-null, receives why the import failed.
+	 * @param OutFailReason If non-null, receives why the import failed. If null, a converter's rejection is raised as a
+	 *        script error instead.
 	 * @return True if the data was applied successfully.
 	 */
 	bool JsonDataToStruct(

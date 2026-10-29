@@ -9,7 +9,6 @@
 #include "Math/Quat.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AxisDisplayInfo.h"
-#include "ToolsetRegistry/RaiseScriptError.h"
 #include "UObject/PropertyOptional.h"
 
 namespace
@@ -249,17 +248,10 @@ namespace UE::ToolsetRegistry
 		return MakeShared<FJsonValueObject>(Object);
 	}
 
-	bool FSpatialConverter::JsonToVector(
-		const TSharedPtr<FJsonValue>& JsonValue, FVector& InOutVector, bool bIsScale,
-		TArray<FJsonImportDiagnostic>* OutDiagnostics,
-		EJsonObjectImportFlags ImportFlags)
+	FToolsetJsonImportResult FSpatialConverter::ImportLeftUpForwardVector(
+		const TSharedPtr<FJsonObject>& JsonObject, FVector& InOutVector, bool bIsScale,
+		TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags)
 	{
-		const TSharedPtr<FJsonObject>* ParsedObject = nullptr;
-		if (!JsonValue->TryGetObject(ParsedObject) || !ParsedObject || !ParsedObject->IsValid())
-		{
-			return false;
-		}
-		const TSharedPtr<FJsonObject>& JsonObject = *ParsedObject;
 		const bool bStrict = EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictForImmutableStructs);
 
 		// Omitted axes keep InOutVector's current value, same as omitted x/y/z do.
@@ -277,7 +269,7 @@ namespace UE::ToolsetRegistry
 			}
 			else if (!JsonObject->TryGetNumberField(Names[Index], *Values[Index]))
 			{
-				return ImportSpatialStruct(JsonObject.ToSharedRef(), TBaseStructure<FVector>::Get(), &InOutVector, OutDiagnostics, ImportFlags);
+				return FToolsetJsonImportResult::Unhandled();
 			}
 		}
 
@@ -286,9 +278,8 @@ namespace UE::ToolsetRegistry
 		const bool bEmptyInLeftUpForward = JsonObject->Values.IsEmpty() && IsLUFSpatialConversionActive();
 		if (bStrict && !Missing.IsEmpty() && (bAnyPresent || bEmptyInLeftUpForward))
 		{
-			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
 				TEXT("A vector needs all of left, up and forward, but is missing: %s."), *FString::Join(Missing, TEXT(", "))));
-			return false;
 		}
 		if (bAnyPresent)
 		{
@@ -306,24 +297,10 @@ namespace UE::ToolsetRegistry
 				}
 			}
 			InOutVector = VectorFromLUFComponents(Left, Up, Forward, bIsScale);
-			return true;
+			return FToolsetJsonImportResult::Imported();
 		}
-		return ImportSpatialStruct(JsonObject.ToSharedRef(), TBaseStructure<FVector>::Get(), &InOutVector, OutDiagnostics, ImportFlags);
+		return FToolsetJsonImportResult::Unhandled();
 	}
-
-	bool FSpatialConverter::ImportSpatialStruct(
-		const TSharedRef<FJsonObject>& JsonObject, const UScriptStruct* Struct, void* Out,
-		TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags)
-	{
-		FText FailReason;
-		const bool bImported = ToolsetJsonDataToStruct(JsonObject, Struct, Out, OutDiagnostics, nullptr, ImportFlags, &FailReason);
-		if (!bImported && EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictForImmutableStructs) && !FailReason.IsEmpty())
-		{
-			UE::ToolsetRegistry::RaiseScriptError(FailReason.ToString());
-		}
-		return bImported;
-	}
-
 
 	TSharedPtr<FJsonObject> FSpatialConverter::RotatorJsonSchema()
 	{
@@ -375,17 +352,10 @@ namespace UE::ToolsetRegistry
 		return MakeShared<FJsonValueObject>(Object);
 	}
 
-	bool FSpatialConverter::JsonToRotator(
-		const TSharedPtr<FJsonValue>& JsonValue, FRotator& InOutRotator,
-		TArray<FJsonImportDiagnostic>* OutDiagnostics,
-		EJsonObjectImportFlags ImportFlags)
+	FToolsetJsonImportResult FSpatialConverter::ImportLeftUpForwardRotator(
+		const TSharedPtr<FJsonObject>& JsonObject, FRotator& InOutRotator,
+		TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags)
 	{
-		const TSharedPtr<FJsonObject>* ParsedObject = nullptr;
-		if (!JsonValue->TryGetObject(ParsedObject) || !ParsedObject || !ParsedObject->IsValid())
-		{
-			return false;
-		}
-		const TSharedPtr<FJsonObject>& JsonObject = *ParsedObject;
 		const bool bStrict = EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictForImmutableStructs);
 
 		// Omitted axes keep the values reported for InOutRotator's current rotation (the same decomposition
@@ -404,7 +374,7 @@ namespace UE::ToolsetRegistry
 			}
 			else if (!JsonObject->TryGetNumberField(Names[Index], *Values[Index]))
 			{
-				return ImportSpatialStruct(JsonObject.ToSharedRef(), TBaseStructure<FRotator>::Get(), &InOutRotator, OutDiagnostics, ImportFlags);
+				return FToolsetJsonImportResult::Unhandled();
 			}
 		}
 
@@ -413,9 +383,8 @@ namespace UE::ToolsetRegistry
 		const bool bEmptyInLeftUpForward = JsonObject->Values.IsEmpty() && IsLUFSpatialConversionActive();
 		if (bStrict && !Missing.IsEmpty() && (bAnyPresent || bEmptyInLeftUpForward))
 		{
-			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
 				TEXT("A rotator needs all of left, up and forward, but is missing: %s."), *FString::Join(Missing, TEXT(", "))));
-			return false;
 		}
 		if (bAnyPresent)
 		{
@@ -433,8 +402,8 @@ namespace UE::ToolsetRegistry
 				}
 			}
 			InOutRotator = RotatorFromLUFDegrees(Left, Up, Forward);
-			return true;
+			return FToolsetJsonImportResult::Imported();
 		}
-		return ImportSpatialStruct(JsonObject.ToSharedRef(), TBaseStructure<FRotator>::Get(), &InOutRotator, OutDiagnostics, ImportFlags);
+		return FToolsetJsonImportResult::Unhandled();
 	}
 }

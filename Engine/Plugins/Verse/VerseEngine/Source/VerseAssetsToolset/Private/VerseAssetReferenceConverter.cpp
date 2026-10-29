@@ -8,7 +8,6 @@
 #include "Dom/JsonValue.h"
 #include "GameFramework/Actor.h"
 #include "PropertyAccessCheck.h"
-#include "ToolsetRegistry/RaiseScriptError.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/OverridableManager.h"
@@ -20,6 +19,8 @@
 
 namespace UE::VerseAssetReferenceConverter::Private
 {
+	using UE::ToolsetRegistry::FToolsetJsonImportResult;
+
 	// The object property behind a Verse asset reference field, looking through a `?asset` option, or null for any other field.
 	const FObjectProperty* AssetReferenceProperty(const FProperty* Property)
 	{
@@ -27,12 +28,6 @@ namespace UE::VerseAssetReferenceConverter::Private
 		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(OptionalProperty ? OptionalProperty->GetValueProperty() : Property);
 		const UClass* PropertyClass = ObjectProperty ? ObjectProperty->PropertyClass.Get() : nullptr;
 		return PropertyClass && PropertyClass->IsChildOf(UVerseAssetPtr::StaticClass()) ? ObjectProperty : nullptr;
-	}
-
-	bool Reject(const FString& Message)
-	{
-		UE::ToolsetRegistry::RaiseScriptError(Message);
-		return false;
 	}
 
 	bool StringMeansClear(const FString& RefPath)
@@ -93,25 +88,25 @@ namespace UE::VerseAssetReferenceConverter::Private
 		return Wrapper;
 	}
 
-	bool ClearPlainReference(UObject* Outer, const FString& FieldName, const FObjectProperty* ObjectProperty, void* Slot, const UVerseAssetPtr* Existing)
+	FToolsetJsonImportResult ClearPlainReference(UObject* Outer, const FString& FieldName, const FObjectProperty* ObjectProperty, void* Slot, const UVerseAssetPtr* Existing)
 	{
 		if (Existing && Existing->AssetForEditor.IsNull() && Existing->IsInOuter(Outer))
 		{
-			return true;
+			return FToolsetJsonImportResult::Imported();
 		}
 		const UClass* UnboundClass = Existing ? Existing->GetClass() : ObjectProperty->PropertyClass.Get();
 		if (UnboundClass->HasAnyClassFlags(CLASS_Abstract))
 		{
-			return Reject(FString::Printf(TEXT("'%s' is declared as the abstract type %s and has no empty wrapper to fall back to."),
+			return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' is declared as the abstract type %s and has no empty wrapper to fall back to."),
 				*FieldName, *UnboundClass->GetName()));
 		}
 		ObjectProperty->SetObjectPropertyValue(Slot, NewUnboundWrapper(Outer, UnboundClass));
-		return true;
+		return FToolsetJsonImportResult::Imported();
 	}
 
 	// Resolves the asset at TargetPath into the wrapper the field should point at. OutNewWrapper stays null when
 	// Existing already holds that asset, so the caller leaves the field alone.
-	bool BindAsset(UObject* Outer, const FString& FieldName, const FObjectProperty* ObjectProperty, const UVerseAssetPtr* Existing,
+	FToolsetJsonImportResult BindAsset(UObject* Outer, const FString& FieldName, const FObjectProperty* ObjectProperty, const UVerseAssetPtr* Existing,
 		const FSoftObjectPath& TargetPath, UVerseAssetPtr*& OutNewWrapper)
 	{
 		OutNewWrapper = nullptr;
@@ -122,25 +117,25 @@ namespace UE::VerseAssetReferenceConverter::Private
 		}
 		if (!Target)
 		{
-			return Reject(FString::Printf(TEXT("Nothing found at '%s' to assign to '%s'."), *TargetPath.ToString(), *FieldName));
+			return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("Nothing found at '%s' to assign to '%s'."), *TargetPath.ToString(), *FieldName));
 		}
 		if (Target->IsA(ObjectProperty->PropertyClass))
 		{
-			return Reject(FString::Printf(TEXT("'%s' is the holder '%s' keeps its reference in, not something it can point at; give the asset path instead."),
+			return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' is the holder '%s' keeps its reference in, not something it can point at; give the asset path instead."),
 				*TargetPath.ToString(), *FieldName));
 		}
 		if (Target->IsA<AActor>())
 		{
-			return Reject(FString::Printf(TEXT("'%s' is a placed actor; '%s' takes an asset."), *TargetPath.ToString(), *FieldName));
+			return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' is a placed actor; '%s' takes an asset."), *TargetPath.ToString(), *FieldName));
 		}
 		if (!Target->IsAsset())
 		{
-			return Reject(FString::Printf(TEXT("'%s' is not an asset; '%s' takes one."), *TargetPath.ToString(), *FieldName));
+			return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' is not an asset; '%s' takes one."), *TargetPath.ToString(), *FieldName));
 		}
 		const UClass* AcceptedClass = ObjectProperty->PropertyClass->GetDefaultObject<UVerseAssetPtr>()->GetAssetStaticClass();
 		if (AcceptedClass && !Target->IsA(AcceptedClass))
 		{
-			return Reject(FString::Printf(TEXT("'%s' is a %s; '%s' takes a %s."),
+			return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' is a %s; '%s' takes a %s."),
 				*TargetPath.ToString(), *Target->GetClass()->GetName(), *FieldName, *AcceptedClass->GetName()));
 		}
 
@@ -175,12 +170,12 @@ namespace UE::VerseAssetReferenceConverter::Private
 			// The existing class may belong to one specific asset, so only reuse it for that same asset.
 			if (!Existing || Existing->AssetForEditor.ToSoftObjectPath() != TargetData.GetSoftObjectPath())
 			{
-				return Reject(FString::Printf(TEXT("'%s' is declared as the abstract type %s, and '%s' has no Verse class of its own to hold it; assign a value for this asset in Verse first."),
+				return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' is declared as the abstract type %s, and '%s' has no Verse class of its own to hold it; assign a value for this asset in Verse first."),
 					*FieldName, *WrapperClass->GetName(), *TargetPath.ToString()));
 			}
 			if (const UClass* ExistingAccepts = Existing->GetAssetStaticClass(); ExistingAccepts && !Target->IsA(ExistingAccepts))
 			{
-				return Reject(FString::Printf(TEXT("'%s' is a %s; '%s' holds a %s, which takes a %s."), *TargetPath.ToString(),
+				return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' is a %s; '%s' holds a %s, which takes a %s."), *TargetPath.ToString(),
 					*Target->GetClass()->GetName(), *FieldName, *Existing->GetClass()->GetName(), *ExistingAccepts->GetName()));
 			}
 			WrapperClass = Existing->GetClass();
@@ -190,12 +185,12 @@ namespace UE::VerseAssetReferenceConverter::Private
 		if (Existing && Existing->GetClass() == WrapperClass && Existing->IsInOuter(Outer) &&
 			Existing->AssetForEditor.ToSoftObjectPath() == TargetData.GetSoftObjectPath())
 		{
-			return true;
+			return FToolsetJsonImportResult::Imported();
 		}
 
 		if (!UE::PropertyEditor::CanReferenceAsset(Outer, TargetData.GetSoftObjectPath()))
 		{
-			return Reject(FString::Printf(TEXT("'%s' can't be referenced from '%s': the project's asset reference rules refuse it."),
+			return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' can't be referenced from '%s': the project's asset reference rules refuse it."),
 				*TargetPath.ToString(), *Outer->GetPathName()));
 		}
 
@@ -208,7 +203,7 @@ namespace UE::VerseAssetReferenceConverter::Private
 		{
 			UE::VerseAssetsEditor::CopyMatchingParams(Existing, OutNewWrapper);
 		}
-		return true;
+		return FToolsetJsonImportResult::Imported();
 	}
 }
 
@@ -268,7 +263,7 @@ TSharedPtr<FJsonValue> FVerseAssetReferenceConverter::PropertyToJsonData(TNotNul
 	return MakeReferenceJson(AssetPath.ToString());
 }
 
-bool FVerseAssetReferenceConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
+UE::ToolsetRegistry::FToolsetJsonImportResult FVerseAssetReferenceConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 	void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
 {
 	using namespace UE::VerseAssetReferenceConverter::Private;
@@ -278,13 +273,13 @@ bool FVerseAssetReferenceConverter::JsonDataToProperty(const TSharedPtr<FJsonVal
 	const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property);
 	if (!Context.Outer)
 	{
-		return Reject(FString::Printf(TEXT("'%s' is an asset reference and needs an owning object to hold it."), *FieldName));
+		return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' is an asset reference and needs an owning object to hold it."), *FieldName));
 	}
 	FString RefPath;
 	bool bClears = false;
 	if (!ReadRefPath(*JsonValue, RefPath, bClears))
 	{
-		return Reject(FString::Printf(TEXT("'%s' takes {\"refPath\": \"<asset path>\"}, or null to clear."), *FieldName));
+		return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("'%s' takes {\"refPath\": \"<asset path>\"}, or null to clear."), *FieldName));
 	}
 
 	const void* ReadSlot = OptionalProperty ? OptionalProperty->GetValuePointerForReadIfSet(OutValue) : OutValue;
@@ -295,15 +290,16 @@ bool FVerseAssetReferenceConverter::JsonDataToProperty(const TSharedPtr<FJsonVal
 		if (OptionalProperty)
 		{
 			OptionalProperty->MarkUnset(OutValue);
-			return true;
+			return FToolsetJsonImportResult::Imported();
 		}
 		return ClearPlainReference(Context.Outer, FieldName, ObjectProperty, OutValue, Existing);
 	}
 
 	UVerseAssetPtr* NewWrapper = nullptr;
-	if (!BindAsset(Context.Outer, FieldName, ObjectProperty, Existing, FSoftObjectPath(RefPath), NewWrapper))
+	const FToolsetJsonImportResult BindResult = BindAsset(Context.Outer, FieldName, ObjectProperty, Existing, FSoftObjectPath(RefPath), NewWrapper);
+	if (BindResult.Outcome != UE::ToolsetRegistry::EToolsetJsonImportOutcome::Imported)
 	{
-		return false;
+		return BindResult;
 	}
 	if (NewWrapper)
 	{
@@ -311,5 +307,5 @@ bool FVerseAssetReferenceConverter::JsonDataToProperty(const TSharedPtr<FJsonVal
 		void* WriteSlot = OptionalProperty ? OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(OutValue) : OutValue;
 		ObjectProperty->SetObjectPropertyValue(WriteSlot, NewWrapper);
 	}
-	return true;
+	return FToolsetJsonImportResult::Imported();
 }

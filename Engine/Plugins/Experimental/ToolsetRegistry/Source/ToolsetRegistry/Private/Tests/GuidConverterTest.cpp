@@ -154,6 +154,10 @@ void FToolsetGuidConverterSpec::Define()
 			TEXT(R"({"testGuid": 42})"));
 
 		TestTrue("Should have error", Result.HasError());
+
+		FProperty* Property = FGuidConverterTest::StaticStruct()->FindPropertyByName("TestGuid");
+		FGuidConverterTest TestOut;
+		TestFalse("Import is rejected", JsonDataToProperty(MakeShared<FJsonValueNumber>(42), Property, &TestOut.TestGuid));
 	});
 
 	It("Rejects malformed string input", [this]()
@@ -164,6 +168,10 @@ void FToolsetGuidConverterSpec::Define()
 			TEXT(R"({"testGuid": "not-a-guid"})"));
 
 		TestTrue("Should have error", Result.HasError());
+
+		FProperty* Property = FGuidConverterTest::StaticStruct()->FindPropertyByName("TestGuid");
+		FGuidConverterTest TestOut;
+		TestFalse("Import is rejected", JsonDataToProperty(MakeShared<FJsonValueString>(TEXT("not-a-guid")), Property, &TestOut.TestGuid));
 	});
 
 	It("Accepts canonical hyphenated GUID via tool call", [this]()

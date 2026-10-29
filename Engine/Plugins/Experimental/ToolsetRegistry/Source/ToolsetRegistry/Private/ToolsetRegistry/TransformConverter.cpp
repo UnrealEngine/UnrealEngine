@@ -6,6 +6,7 @@
 #include "Dom/JsonValue.h"
 #include "JsonObjectConverter.h"
 #include "Math/Transform.h"
+#include "ToolsetRegistry/JsonConversion.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -96,7 +97,7 @@ namespace UE::ToolsetRegistry
 		return MakeShared<FJsonValueObject>(BuildJsonObject(*static_cast<const FTransform*>(Value)));
 	}
 
-	bool FToolsetTransformConverter::JsonDataToProperty(
+	FToolsetJsonImportResult FToolsetTransformConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
@@ -108,18 +109,20 @@ namespace UE::ToolsetRegistry
 				Context.OutDiagnostics->Add(FJsonImportDiagnostic{
 					EJsonImportDiagnosticKind::TypeMismatch, FString(), nullptr, Property, FString(), JsonValue->Type });
 			}
-			return false;
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
+				TEXT("%s is not a JSON object for transform property '%s'"),
+				*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
 		}
 
 		// Parse into a copy so a rejected value leaves the property untouched.
 		FTransform& OutTransform = *static_cast<FTransform*>(OutValue);
 		FTransform Parsed = OutTransform;
-		if (!ParseJsonObject(*ParsedObject, Parsed, Context.OutDiagnostics, Context.ImportFlags))
+		const FToolsetJsonImportResult Result = ParseJsonObject(*ParsedObject, Parsed, Context.OutDiagnostics, Context.ImportFlags);
+		if (Result.Outcome == EToolsetJsonImportOutcome::Imported)
 		{
-			return false;
+			OutTransform = Parsed;
 		}
-		OutTransform = Parsed;
-		return true;
+		return Result;
 	}
 
 	TSharedPtr<FJsonObject> FToolsetTransformConverter::BuildJsonObject(const FTransform& Transform)
@@ -132,36 +135,42 @@ namespace UE::ToolsetRegistry
 		return JsonObject;
 	}
 
-	bool FToolsetTransformConverter::ParseJsonObject(
+	FToolsetJsonImportResult FToolsetTransformConverter::ParseJsonObject(
 		const TSharedPtr<FJsonObject>& JsonObject, FTransform& InOutTransform,
 		TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags)
 	{
-		// JsonToVector/JsonToRotator do the LUF conversion when parsing and leave axes absent from the
-		// JSON as they were passed in, so each is seeded from the transform's current value.
+		// ImportVectorField/ImportRotatorField do the LUF conversion when parsing and leave axes absent
+		// from the JSON as they were passed in, so each is seeded from the transform's current value.
 		if (const TSharedPtr<FJsonValue> TranslationValue = JsonObject->TryGetField(TranslationKey))
 		{
 			FVector Translation = InOutTransform.GetTranslation();
-			if (!JsonToVector(TranslationValue, Translation, /*bIsScale=*/false, OutDiagnostics, ImportFlags))
+			const FToolsetJsonImportResult Result = ImportVectorField(
+				TranslationKey, TranslationValue, Translation, /*bIsScale=*/false, OutDiagnostics, ImportFlags);
+			if (Result.Outcome != EToolsetJsonImportOutcome::Imported)
 			{
-				return false;
+				return Result;
 			}
 			InOutTransform.SetTranslation(Translation);
 		}
 		if (const TSharedPtr<FJsonValue> RotationValue = JsonObject->TryGetField(RotationKey))
 		{
 			FRotator Rotation = InOutTransform.GetRotation().Rotator();
-			if (!JsonToRotator(RotationValue, Rotation, OutDiagnostics, ImportFlags))
+			const FToolsetJsonImportResult Result = ImportRotatorField(
+				RotationKey, RotationValue, Rotation, OutDiagnostics, ImportFlags);
+			if (Result.Outcome != EToolsetJsonImportOutcome::Imported)
 			{
-				return false;
+				return Result;
 			}
 			InOutTransform.SetRotation(Rotation.Quaternion());
 		}
 		if (const TSharedPtr<FJsonValue> ScaleValue = JsonObject->TryGetField(ScaleKey))
 		{
 			FVector Scale = InOutTransform.GetScale3D();
-			if (!JsonToVector(ScaleValue, Scale, /*bIsScale=*/true, OutDiagnostics, ImportFlags))
+			const FToolsetJsonImportResult Result = ImportVectorField(
+				ScaleKey, ScaleValue, Scale, /*bIsScale=*/true, OutDiagnostics, ImportFlags);
+			if (Result.Outcome != EToolsetJsonImportOutcome::Imported)
 			{
-				return false;
+				return Result;
 			}
 			InOutTransform.SetScale3D(Scale);
 		}
@@ -183,6 +192,56 @@ namespace UE::ToolsetRegistry
 			}
 		}
 
-		return true;
+		return FToolsetJsonImportResult::Imported();
+	}
+
+	FToolsetJsonImportResult FToolsetTransformConverter::ImportVectorField(
+		const TCHAR* Field, const TSharedPtr<FJsonValue>& FieldValue, FVector& InOutValue, bool bIsScale,
+		TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags)
+	{
+		const TSharedPtr<FJsonObject>* FieldObject = nullptr;
+		if (!FieldValue->TryGetObject(FieldObject) || !FieldObject || !FieldObject->IsValid())
+		{
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
+				TEXT("The transform's '%s' is not a JSON object"), Field));
+		}
+		const FToolsetJsonImportResult Result = ImportLeftUpForwardVector(*FieldObject, InOutValue, bIsScale, OutDiagnostics, ImportFlags);
+		if (Result.Outcome != EToolsetJsonImportOutcome::Unhandled)
+		{
+			return Result;
+		}
+		return ImportStructField(Field, *FieldObject, TBaseStructure<FVector>::Get(), &InOutValue, OutDiagnostics, ImportFlags);
+	}
+
+	FToolsetJsonImportResult FToolsetTransformConverter::ImportRotatorField(
+		const TCHAR* Field, const TSharedPtr<FJsonValue>& FieldValue, FRotator& InOutValue,
+		TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags)
+	{
+		const TSharedPtr<FJsonObject>* FieldObject = nullptr;
+		if (!FieldValue->TryGetObject(FieldObject) || !FieldObject || !FieldObject->IsValid())
+		{
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
+				TEXT("The transform's '%s' is not a JSON object"), Field));
+		}
+		const FToolsetJsonImportResult Result = ImportLeftUpForwardRotator(*FieldObject, InOutValue, OutDiagnostics, ImportFlags);
+		if (Result.Outcome != EToolsetJsonImportOutcome::Unhandled)
+		{
+			return Result;
+		}
+		return ImportStructField(Field, *FieldObject, TBaseStructure<FRotator>::Get(), &InOutValue, OutDiagnostics, ImportFlags);
+	}
+
+	FToolsetJsonImportResult FToolsetTransformConverter::ImportStructField(
+		const TCHAR* Field, const TSharedPtr<FJsonObject>& FieldObject, const UScriptStruct* Struct, void* OutValue,
+		TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags)
+	{
+		FText FailReason;
+		if (ToolsetJsonDataToStruct(FieldObject.ToSharedRef(), Struct, OutValue, OutDiagnostics, nullptr, ImportFlags, &FailReason))
+		{
+			return FToolsetJsonImportResult::Imported();
+		}
+		return FToolsetJsonImportResult::Rejected(FailReason.IsEmpty()
+			? FString::Printf(TEXT("The transform's '%s' could not be imported"), Field)
+			: FString::Printf(TEXT("The transform's '%s': %s"), Field, *FailReason.ToString()));
 	}
 }

@@ -27,7 +27,7 @@ namespace UE::ToolsetRegistry
 		virtual TSharedPtr<FJsonValue> PropertyToJsonData(
 			TNotNull<FProperty*> Property, const void* Value) override;
 
-		virtual bool JsonDataToProperty(
+		virtual FToolsetJsonImportResult JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 			void* OutValue, const FToolsetJsonImportContext& Context) override;
 
@@ -37,9 +37,26 @@ namespace UE::ToolsetRegistry
 
 		// Applies the fields present in JsonObject onto InOutTransform, leaving the others as they are.
 		// Each vector/rotator is seeded from the transform's current value before parsing, so axes
-		// omitted from a partial field keep that value.
-		static bool ParseJsonObject(
+		// omitted from a partial field keep that value. Never Unhandled: a field that fails to import
+		// rejects the whole transform with its reason.
+		static FToolsetJsonImportResult ParseJsonObject(
 			const TSharedPtr<FJsonObject>& JsonObject, FTransform& InOutTransform,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
+
+		// Imports one translation/rotation/scale3D field into InOutValue: the {left, up, forward} form
+		// when the field uses it, otherwise the generic struct import. Field names the field in a
+		// rejection's reason.
+		static FToolsetJsonImportResult ImportVectorField(
+			const TCHAR* Field, const TSharedPtr<FJsonValue>& FieldValue, FVector& InOutValue, bool bIsScale,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
+		static FToolsetJsonImportResult ImportRotatorField(
+			const TCHAR* Field, const TSharedPtr<FJsonValue>& FieldValue, FRotator& InOutValue,
+			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
+
+		// The generic struct import behind ImportVectorField and ImportRotatorField, for a field that
+		// doesn't use the {left, up, forward} form.
+		static FToolsetJsonImportResult ImportStructField(
+			const TCHAR* Field, const TSharedPtr<FJsonObject>& FieldObject, const UScriptStruct* Struct, void* OutValue,
 			TArray<FJsonImportDiagnostic>* OutDiagnostics, EJsonObjectImportFlags ImportFlags);
 	};
 }

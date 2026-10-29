@@ -74,7 +74,8 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 				FPCGAttributeSelectorTestHolder Sink;
 				const UE::ToolsetRegistry::FToolsetJsonImportContext Context;
 				const bool bParsed = Converter.JsonDataToProperty(
-					Json, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), Context);
+					Json, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), Context).Outcome
+					== UE::ToolsetRegistry::EToolsetJsonImportOutcome::Imported;
 				TestTrue(*FString::Printf(TEXT("JsonDataToProperty parsed '%s'"), *Input), bParsed);
 				TestEqual(*FString::Printf(TEXT("Round-tripped '%s'"), *Input),
 					Sink.Selector.ToString(), SourceCanonical);
@@ -137,7 +138,7 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 
 	Describe(TEXT("JsonDataToProperty rejects malformed input"), [this]()
 	{
-		It(TEXT("returns false on non-string JSON values"), [this]()
+		It(TEXT("rejects non-string JSON values"), [this]()
 		{
 			FStructProperty* SelectorProp = SelectorTestHelpers::GetSelectorProperty();
 			TestNotNull(TEXT("Selector property reflected"), SelectorProp);
@@ -157,9 +158,10 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 			{
 				FPCGAttributeSelectorTestHolder Sink;
 				const UE::ToolsetRegistry::FToolsetJsonImportContext Context;
-				const bool bParsed = Converter.JsonDataToProperty(
-					Case.Value, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), Context);
-				TestFalse(*FString::Printf(TEXT("Rejects %s value"), Case.Label), bParsed);
+				const bool bRejected = Converter.JsonDataToProperty(
+					Case.Value, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), Context).Outcome
+					== UE::ToolsetRegistry::EToolsetJsonImportOutcome::Rejected;
+				TestTrue(*FString::Printf(TEXT("Rejects %s value"), Case.Label), bRejected);
 			}
 		});
 	});

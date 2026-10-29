@@ -108,16 +108,17 @@ namespace UE::PCGEditorScripting
 		return MakeShared<FJsonValueString>(Selector->ToString());
 	}
 
-	bool FPCGAttributePropertySelectorConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
+	UE::ToolsetRegistry::FToolsetJsonImportResult FPCGAttributePropertySelectorConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
 	{
 		FString Str;
 		if (!JsonValue.IsValid() || !JsonValue->TryGetString(Str))
 		{
-			return false;
+			return UE::ToolsetRegistry::FToolsetJsonImportResult::Rejected(FString::Printf(
+				TEXT("Property '%s' takes an attribute selector string, such as $Position or @Last"), *Property->GetName()));
 		}
 
 		FPCGAttributePropertySelector* Selector = AsSelector(OutValue);
 		Selector->Update(FStringView(Str));
-		return true;
+		return UE::ToolsetRegistry::FToolsetJsonImportResult::Imported();
 	}
 }

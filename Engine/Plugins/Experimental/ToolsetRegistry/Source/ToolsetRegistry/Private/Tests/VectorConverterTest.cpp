@@ -8,7 +8,6 @@
 #include "Misc/AutomationTest.h"
 
 #include "ScopedSpatialConverterAxisOverride.h"
-#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/VectorConverter.h"
 
@@ -33,31 +32,20 @@ void FToolsetVectorConverterSpec::Define()
 		UE::ToolsetRegistry::FToolsetJsonImportContext Strict;
 		Strict.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
 
-		UE::ToolsetRegistry::FToolsetVectorConverter Converter;
 		FVectorConverterTest Value;
 		Value.SpatialVector = FVector(7.0, 8.0, 9.0);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		bool bImported = true;
-		Handler.CaptureErrorsIn([&Converter, &Partial, Property, &Value, &Strict, &bImported]()
-		{
-			bImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.SpatialVector, Strict);
-		});
-		TestFalse("Rejected", bImported);
-		TestTrue("Names the missing member", Handler.GetException().Contains(TEXT("Missing JSON value named Y")));
+		FText FailReason;
+		TestFalse("Rejected", JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.SpatialVector, nullptr, nullptr, Strict.ImportFlags, &FailReason));
+		TestTrue("Names the missing member", FailReason.ToString().Contains(TEXT("Missing JSON value named Y")));
 		// An empty object is just as incomplete.
-		UE::ToolsetRegistry::FToolCallExceptionHandler EmptyHandler;
-		bool bEmptyImported = true;
-		EmptyHandler.CaptureErrorsIn([&Converter, Property, &Value, &Strict, &bEmptyImported]()
-		{
-			bEmptyImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.SpatialVector, Strict);
-		});
-		TestFalse("Empty rejected", bEmptyImported);
-		TestTrue("Names the missing members", EmptyHandler.GetException().Contains(TEXT("Missing JSON value named X")));
+		FText EmptyFailReason;
+		TestFalse("Empty rejected", JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.SpatialVector, nullptr, nullptr, Strict.ImportFlags, &EmptyFailReason));
+		TestTrue("Names the missing members", EmptyFailReason.ToString().Contains(TEXT("Missing JSON value named X")));
 
 		// Without the flag the same input still merges into the existing value.
 		Value.SpatialVector = FVector(7.0, 8.0, 9.0);
-		TestTrue("Merged", Converter.JsonDataToProperty(
-			MakeShared<FJsonValueObject>(Partial), Property, &Value.SpatialVector, UE::ToolsetRegistry::FToolsetJsonImportContext()));
+		TestTrue("Merged", JsonDataToProperty(
+			MakeShared<FJsonValueObject>(Partial), Property, &Value.SpatialVector));
 		TestEqual("Only X is overwritten", Value.SpatialVector, FVector(2.0, 8.0, 9.0));
 	});
 
@@ -71,25 +59,14 @@ void FToolsetVectorConverterSpec::Define()
 		UE::ToolsetRegistry::FToolsetJsonImportContext Strict;
 		Strict.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
 
-		UE::ToolsetRegistry::FToolsetVectorConverter Converter;
 		FVectorConverterTest Value;
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		bool bImported = true;
-		Handler.CaptureErrorsIn([&Converter, &Partial, Property, &Value, &Strict, &bImported]()
-		{
-			bImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.SpatialVector, Strict);
-		});
-		TestFalse("Rejected", bImported);
-		TestTrue("Names the missing axes", Handler.GetException().Contains(TEXT("missing: up, forward")));
+		FText FailReason;
+		TestFalse("Rejected", JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &Value.SpatialVector, nullptr, nullptr, Strict.ImportFlags, &FailReason));
+		TestTrue("Names the missing axes", FailReason.ToString().Contains(TEXT("missing: up, forward")));
 		// An empty object is just as incomplete.
-		UE::ToolsetRegistry::FToolCallExceptionHandler EmptyHandler;
-		bool bEmptyImported = true;
-		EmptyHandler.CaptureErrorsIn([&Converter, Property, &Value, &Strict, &bEmptyImported]()
-		{
-			bEmptyImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.SpatialVector, Strict);
-		});
-		TestFalse("Empty rejected", bEmptyImported);
-		TestTrue("Names the missing members", EmptyHandler.GetException().Contains(TEXT("missing: left, up, forward")));
+		FText EmptyFailReason;
+		TestFalse("Empty rejected", JsonDataToProperty(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), Property, &Value.SpatialVector, nullptr, nullptr, Strict.ImportFlags, &EmptyFailReason));
+		TestTrue("Names the missing members", EmptyFailReason.ToString().Contains(TEXT("missing: left, up, forward")));
 	});
 
 	It("Reports an unknown key beside left/up/forward keys instead of dropping it", [this]()
@@ -101,12 +78,9 @@ void FToolsetVectorConverterSpec::Define()
 		Json->SetNumberField(TEXT("left"), 2.0);
 		Json->SetNumberField(TEXT("upp"), 3.0);
 		TArray<FJsonImportDiagnostic> Diagnostics;
-		UE::ToolsetRegistry::FToolsetJsonImportContext Context;
-		Context.OutDiagnostics = &Diagnostics;
 
-		UE::ToolsetRegistry::FToolsetVectorConverter Converter;
 		FVectorConverterTest Value;
-		TestTrue("Imported", Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, &Value.SpatialVector, Context));
+		TestTrue("Imported", JsonDataToProperty(MakeShared<FJsonValueObject>(Json), Property, &Value.SpatialVector, nullptr, &Diagnostics));
 		if (TestEqual("One diagnostic", Diagnostics.Num(), 1))
 		{
 			TestEqual("Unmatched key", Diagnostics[0].JsonKey, FString(TEXT("upp")));

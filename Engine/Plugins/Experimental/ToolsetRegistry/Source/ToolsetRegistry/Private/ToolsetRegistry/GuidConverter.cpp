@@ -7,7 +7,6 @@
 #include "Misc/Guid.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
-#include "ToolsetRegistry/RaiseScriptError.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
@@ -65,13 +64,12 @@ namespace UE::ToolsetRegistry
 		return MakeShared<FJsonValueString>(Guid.ToString(EGuidFormats::DigitsWithHyphens));
 	}
 
-	bool FToolsetGuidConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const FToolsetJsonImportContext& Context)
+	FToolsetJsonImportResult FToolsetGuidConverter::JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const FToolsetJsonImportContext& Context)
 	{
 		if (!JsonValue.IsValid())
 		{
-			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
 				TEXT("null JSON value for property '%s'"), *Property->GetName()));
-			return true;
 		}
 
 		if (JsonValue->Type == EJson::String)
@@ -80,15 +78,12 @@ namespace UE::ToolsetRegistry
 			if (FGuid::ParseExact(JsonValue->AsString(), EGuidFormats::DigitsWithHyphens, ParsedGuid))
 			{
 				*static_cast<FGuid*>(OutValue) = ParsedGuid;
-				return true;
+				return FToolsetJsonImportResult::Imported();
 			}
 		}
 
-		UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+		return FToolsetJsonImportResult::Rejected(FString::Printf(
 			TEXT("'%s' is not a valid 8-4-4-4-12 hyphenated GUID for property '%s'"),
 			*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
-		// We return true to prevent FJsonObjectConverter from falling through to its permissive
-		// native FGuid handler, which would silently overwrite our rejection.
-		return true;
 	}
 }

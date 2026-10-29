@@ -822,14 +822,10 @@ void FVerseAssetReferenceConverterSpec::Define()
 			const TSharedPtr<FJsonValue> Json = ParseJsonValue(RefValue(MaterialPath));
 			UE::ToolsetRegistry::FToolsetJsonImportContext Context;
 
-			bool bConverted = true;
-			AddExpectedMessagePlain(TEXT("owning object"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-			ExceptionHandler->CaptureErrorsIn([&bConverted, &Converter, &Json, Property, Store, &Context]()
-			{
-				bConverted = Converter->JsonDataToProperty(Json, Property, Property->ContainerPtrToValuePtr<void>(Store), Context);
-			});
-			TestFalse(TEXT("Conversion rejected"), bConverted);
-			ExpectExceptionContains(TEXT("owning object"));
+			const UE::ToolsetRegistry::FToolsetJsonImportResult Result =
+				Converter->JsonDataToProperty(Json, Property, Property->ContainerPtrToValuePtr<void>(Store), Context);
+			TestTrue(TEXT("Conversion rejected"), Result.Outcome == UE::ToolsetRegistry::EToolsetJsonImportOutcome::Rejected);
+			TestTrue(TEXT("Reason names the missing owner"), Result.Reason.Contains(TEXT("owning object")));
 			TestNull(TEXT("No wrapper assigned"), Store->AssetRef.Get());
 		});
 	});

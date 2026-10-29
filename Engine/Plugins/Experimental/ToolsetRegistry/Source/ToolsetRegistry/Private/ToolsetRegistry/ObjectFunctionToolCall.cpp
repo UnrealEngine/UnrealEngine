@@ -556,10 +556,10 @@ namespace UE::ToolsetRegistry
 				/*OutDiagnostics=*/nullptr, /*Outer=*/nullptr, EJsonObjectImportFlags::StrictForImmutableStructs,
 				&ConversionFailReason);
 
-		// Prefer the converter-raised script error (specific, e.g. "X is not a valid Y for
-		// property 'Z'") over the generic conversion-failure path below. Param converters
-		// raise via RaiseScriptError before returning false, so the exception handler holds
-		// the actionable message whenever bJsonConversionOk is false.
+		// Prefer a script error raised during the conversion (specific, e.g. "X is not a valid Y for
+		// property 'Z'") over the generic conversion-failure path below. A param converter that
+		// rejects through the bool JsonDataToProperty raises its reason before returning false, so
+		// the exception handler holds the actionable message in that case.
 		if (ExceptionHandler && !ExceptionHandler->GetException().IsEmpty())
 		{
 			FString ErrorMessage = ExceptionHandler->GetException();
@@ -567,22 +567,25 @@ namespace UE::ToolsetRegistry
 					FString::Printf(TEXT("Parameter error: %s."), *ErrorMessage));
 		}
 
+		// Any other rejection with a reason (a converter's, or the default import's, such as a missing
+		// member of a partial immutable struct) is reported the same way.
+		if (!bJsonConversionOk && !ConversionFailReason.IsEmpty())
+		{
+			return FJsonValueOrErrorFuture::MakeError(
+					FString::Printf(TEXT("Parameter error: %s."), *ConversionFailReason.ToString()));
+		}
+
 		if (!bJsonConversionOk)
 		{
 			// Caller error. Ill-formed incoming function input params JSON.
-			const FString Reason = ConversionFailReason.IsEmpty()
-				? FString()
-				: FString::Printf(TEXT("Reason: %s\n"), *ConversionFailReason.ToString());
 			return FJsonValueOrErrorFuture::MakeError(FString::Printf(TEXT(
 				"Function \"%s\", "
 				"could not convert incoming function input params Json to a UStruct. "
 				"Incoming function input params Json may be incorrect or contain unsupported "
 				"types.\n"
-				"%s"
 				"Function input params Json -\n"
 				"%s"),
 				*FunctionName,
-				*Reason,
 				*JsonToString(FunctionInputParamsJsonObject.ToSharedRef())));
 		}
 

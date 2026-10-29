@@ -8,7 +8,6 @@
 #include "Misc/AutomationTest.h"
 
 #include "ScopedSpatialConverterAxisOverride.h"
-#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/TransformConverter.h"
 
@@ -391,14 +390,21 @@ void FToolsetTransformConverterSpec::Define()
 		PartialScale->SetNumberField(TEXT("x"), 2.0);
 		const TSharedRef<FJsonObject> PartialScaleTransform = MakeShared<FJsonObject>();
 		PartialScaleTransform->SetObjectField(TEXT("scale3D"), PartialScale);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		bool bImported = true;
-		Handler.CaptureErrorsIn([&Converter, &PartialScaleTransform, Property, &Value, &Strict, &bImported]()
-		{
-			bImported = Converter.JsonDataToProperty(MakeShared<FJsonValueObject>(PartialScaleTransform), Property, &Value.TestTransform, Strict);
-		});
-		TestFalse("Partial scale rejected", bImported);
-		TestTrue("Names the missing member", Handler.GetException().Contains(TEXT("Missing JSON value named Y")));
+		const UE::ToolsetRegistry::FToolsetJsonImportResult PartialScaleResult = Converter.JsonDataToProperty(
+			MakeShared<FJsonValueObject>(PartialScaleTransform), Property, &Value.TestTransform, Strict);
+		TestTrue("Partial scale rejected",
+			PartialScaleResult.Outcome == UE::ToolsetRegistry::EToolsetJsonImportOutcome::Rejected);
+		TestTrue("Names the missing member", PartialScaleResult.Reason.Contains(TEXT("Missing JSON value named Y")));
+		TestEqual("Scale untouched", Value.TestTransform.GetScale3D(), FVector(1.5, 2.5, 3.5));
+
+		// A field that isn't an object is rejected with a reason naming it.
+		const TSharedRef<FJsonObject> NumberScaleTransform = MakeShared<FJsonObject>();
+		NumberScaleTransform->SetNumberField(TEXT("scale3D"), 2.0);
+		const UE::ToolsetRegistry::FToolsetJsonImportResult NumberScaleResult = Converter.JsonDataToProperty(
+			MakeShared<FJsonValueObject>(NumberScaleTransform), Property, &Value.TestTransform, Strict);
+		TestTrue("Non-object scale rejected",
+			NumberScaleResult.Outcome == UE::ToolsetRegistry::EToolsetJsonImportOutcome::Rejected);
+		TestTrue("Names the field", NumberScaleResult.Reason.Contains(TEXT("'scale3D' is not a JSON object")));
 
 		// But omitting whole fields is fine: they keep the slot's value.
 		Value.TestTransform = FTransform(FRotator(15.0, 45.0, 10.0).Quaternion(), FVector(10.0, 20.0, 30.0), FVector(1.5, 2.5, 3.5));
@@ -409,7 +415,8 @@ void FToolsetTransformConverterSpec::Define()
 		const TSharedRef<FJsonObject> LocationOnly = MakeShared<FJsonObject>();
 		LocationOnly->SetObjectField(TEXT("translation"), Location);
 		TestTrue("Location-only accepted", Converter.JsonDataToProperty(
-			MakeShared<FJsonValueObject>(LocationOnly), Property, &Value.TestTransform, Strict));
+			MakeShared<FJsonValueObject>(LocationOnly), Property, &Value.TestTransform, Strict).Outcome
+			== UE::ToolsetRegistry::EToolsetJsonImportOutcome::Imported);
 		TestEqual("Location set", Value.TestTransform.GetTranslation(), FVector(1.0, 2.0, 3.0));
 		TestEqual("Scale kept", Value.TestTransform.GetScale3D(), FVector(1.5, 2.5, 3.5));
 	});

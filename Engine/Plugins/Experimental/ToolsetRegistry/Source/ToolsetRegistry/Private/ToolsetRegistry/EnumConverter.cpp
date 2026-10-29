@@ -581,7 +581,7 @@ namespace UE::ToolsetRegistry
 		return nullptr;
 	}
 
-	bool FToolsetEnumConverter::JsonDataToProperty(
+	FToolsetJsonImportResult FToolsetEnumConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
@@ -589,9 +589,8 @@ namespace UE::ToolsetRegistry
 		FNumericProperty* Underlying = GetEnumUnderlyingNumeric(Property);
 		if (!Enum || !Underlying || !JsonValue.IsValid())
 		{
-			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
 				TEXT("Could not import an enum value for property '%s'."), *Property->GetName()));
-			return false;
 		}
 
 		int64 EnumValue = 0;
@@ -608,7 +607,7 @@ namespace UE::ToolsetRegistry
 				{
 					check(IsAcceptableEnumValue(Enum, EnumValue));
 					Underlying->SetIntPropertyValue(OutValue, EnumValue);
-					return true;
+					return FToolsetJsonImportResult::Imported();
 				}
 			}
 			else
@@ -641,10 +640,9 @@ namespace UE::ToolsetRegistry
 
 			if (!bResolved)
 			{
-				UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+				return FToolsetJsonImportResult::Rejected(FString::Printf(
 					TEXT("'%s' is not a valid value for enum %s. Valid values: %s"),
 					*StringValue, *Enum->GetName(), *ValidValues(Enum)));
-				return false;
 			}
 		}
 		else if (JsonValue->Type == EJson::Number)
@@ -657,32 +655,29 @@ namespace UE::ToolsetRegistry
 			constexpr double Int64Limit = 9223372036854775808.0;
 			if (Number != FMath::TruncToDouble(Number) || Number >= Int64Limit || Number < -Int64Limit)
 			{
-				UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+				return FToolsetJsonImportResult::Rejected(FString::Printf(
 					TEXT("%s is not a valid value for enum %s. Valid values: %s"),
 					*FString::SanitizeFloat(Number), *Enum->GetName(), *ValidValues(Enum)));
-				return false;
 			}
 			EnumValue = static_cast<int64>(Number);
 		}
 		else
 		{
-			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
 				TEXT("Expected a string or number for enum %s on property '%s'."),
 				*Enum->GetName(), *Property->GetName()));
-			return false;
 		}
 
 		// Range-validate: bitmask semantics for Flags/Bitflags enums, or for a plain enum, accept if
 		// any holder of the value isn't the MAX sentinel or Hidden.
 		if (!IsAcceptableEnumValue(Enum, EnumValue))
 		{
-			UE::ToolsetRegistry::RaiseScriptError(FString::Printf(
+			return FToolsetJsonImportResult::Rejected(FString::Printf(
 				TEXT("%lld is not a valid value for enum %s. Valid values: %s"),
 				EnumValue, *Enum->GetName(), *ValidValues(Enum)));
-			return false;
 		}
 
 		Underlying->SetIntPropertyValue(OutValue, EnumValue);
-		return true;
+		return FToolsetJsonImportResult::Imported();
 	}
 }
