@@ -1058,3 +1058,43 @@ void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, FRDGText
 		GraphBuilder.AddPass(RDG_EVENT_NAME("BarrierPass"), Parameters, ERDGPassFlags::NeverCull | PassFlags, [&Parameters](FRDGAsyncTask, FRHICommandList& RHICmdList) {});
 	}
 }
+
+static constexpr int32 GUAVBarrierPassBatchSize = 16;
+
+BEGIN_SHADER_PARAMETER_STRUCT(FUAVBarrierPassParameters, )
+	SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<float4>, TextureUAVs, [GUAVBarrierPassBatchSize])
+	SHADER_PARAMETER_RDG_BUFFER_UAV_ARRAY(RWByteAddressBuffer, BufferUAVs, [GUAVBarrierPassBatchSize])
+END_SHADER_PARAMETER_STRUCT()
+
+void AddBarrierPass(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, TConstArrayView<FRDGTextureUAVRef> TextureUAVs, TConstArrayView<FRDGBufferUAVRef> BufferUAVs)
+{
+	if (!GRHIGlobals.SupportsSplitBarriers && CVarRDGBarrierPass.GetValueOnRenderThread())
+	{
+		const int32 NumUAVs = FMath::Max(TextureUAVs.Num(), BufferUAVs.Num());
+		const int32 NumBatches = FMath::DivideAndRoundUp(NumUAVs, GUAVBarrierPassBatchSize);
+
+		for (int32 BatchIndex = 0; BatchIndex < NumBatches; ++BatchIndex)
+		{
+			const int32 BatchStart = BatchIndex * GUAVBarrierPassBatchSize;
+			const int32 BatchEnd = FMath::Min(BatchStart + GUAVBarrierPassBatchSize, NumUAVs);
+
+			FUAVBarrierPassParameters* Parameters = GraphBuilder.AllocParameters<FUAVBarrierPassParameters>();
+
+			for (int32 UAVIndex = BatchStart; UAVIndex < BatchEnd; ++UAVIndex)
+			{
+				FRDGTextureUAVRef TextureUAV = UAVIndex < TextureUAVs.Num() ? TextureUAVs[UAVIndex] : nullptr;
+				FRDGBufferUAVRef BufferUAV = UAVIndex < BufferUAVs.Num() ? BufferUAVs[UAVIndex] : nullptr;
+
+				ensureMsgf(!TextureUAV || EnumHasAnyFlags(TextureUAV->Flags, ERDGUnorderedAccessViewFlags::SkipBarrier),
+					TEXT("Texture UAV on %s in AddBarrierPass has no SkipBarrier flag. Next UAV access will incur a barrier."), TextureUAV->GetParent()->Name);
+				ensureMsgf(!BufferUAV || EnumHasAnyFlags(BufferUAV->Flags, ERDGUnorderedAccessViewFlags::SkipBarrier),
+					TEXT("Buffer UAV on %s in AddBarrierPass has no SkipBarrier flag. Next UAV access will incur a barrier."), BufferUAV->GetParent()->Name);
+
+				Parameters->TextureUAVs[UAVIndex - BatchStart] = TextureUAV;
+				Parameters->BufferUAVs[UAVIndex - BatchStart] = BufferUAV;
+			}
+
+			GraphBuilder.AddPass(RDG_EVENT_NAME("UAVBarrierPass"), Parameters, ERDGPassFlags::NeverCull | PassFlags, [](FRDGAsyncTask, FRHICommandList& RHICmdList) {});
+		}
+	}
+}
