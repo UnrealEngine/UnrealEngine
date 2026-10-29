@@ -11,6 +11,7 @@
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "GeometryScript/EditorDynamicMeshProcessor.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "SKMRunMeshProcessorBlueprintTool.generated.h"
 
@@ -23,7 +24,7 @@ class USkeletalMeshEditorContextObjectBase;
 class UWorld;
 
 
-UCLASS()
+UCLASS(config = EditorPerProjectUserSettings)
 class USkeletalMeshRunMeshProcessorBlueprintToolProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
@@ -38,6 +39,9 @@ public:
 		meta = (ShowOnlyInnerProperties, EditConditionHides, HideEditConditionToggle,
 			EditCondition = "ShouldShowProcessorInstance"))
 	TObjectPtr<UDynamicMeshProcessorBlueprint> ProcessorInstance;
+
+	UPROPERTY(Config)
+	FSoftClassPath LastProcessorBlueprintClass;
 
 	// Returns true only when the picked subclass exposes at least one BlueprintVisible editable
 	// property — otherwise the instance section would render as an empty header. Inherited C++
