@@ -19,6 +19,18 @@ static TAutoConsoleVariable<bool> CVarRDGBarrierPass(
 	ECVF_RenderThreadSafe
 );
 
+static bool IsGraphResourceExcluded(FRDGResourceRef Resource, std::initializer_list<FRDGResourceRef> ExcludeList)
+{
+	for (FRDGResourceRef ExcludeResource : ExcludeList)
+	{
+		if (Resource == ExcludeResource)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void ClearUnusedGraphResourcesImpl(
 	const FShaderParameterBindings& ShaderBindings,
 	const FShaderParametersMetadata* ParametersMetadata,
@@ -88,15 +100,10 @@ void ClearUnusedGraphResourcesImpl(
 
 		FRDGResourceRef* ResourcePtr = reinterpret_cast<FRDGResourceRef*>(Base + ByteOffset);
 
-		for (FRDGResourceRef ExcludeResource : ExcludeList)
+		if (!IsGraphResourceExcluded(*ResourcePtr, ExcludeList))
 		{
-			if (*ResourcePtr == ExcludeResource)
-			{
-				continue;
-			}
+			*ResourcePtr = nullptr;
 		}
-
-		*ResourcePtr = nullptr;
 	}
 }
 
@@ -184,15 +191,10 @@ void ClearUnusedGraphResourcesImpl(
 
 		FRDGResourceRef* ResourcePtr = reinterpret_cast<FRDGResourceRef*>(Base + ByteOffset);
 
-		for (FRDGResourceRef ExcludeResource : ExcludeList)
+		if (!IsGraphResourceExcluded(*ResourcePtr, ExcludeList))
 		{
-			if (*ResourcePtr == ExcludeResource)
-			{
-				continue;
-			}
+			*ResourcePtr = nullptr;
 		}
-
-		*ResourcePtr = nullptr;
 	}
 }
 
