@@ -4,7 +4,7 @@
 
 #include "Algo/Find.h"
 
-#include "Wardrobe/CharacterWardrobeItemState.h"
+#include "Tools/Wardrobe/CharacterWardrobeItemState.h"
 #include "Wardrobe/CharacterWardrobeTool.h"
 #include "Wardrobe/Customizations/CharacterWardrobeItemStateDetails.h"
 

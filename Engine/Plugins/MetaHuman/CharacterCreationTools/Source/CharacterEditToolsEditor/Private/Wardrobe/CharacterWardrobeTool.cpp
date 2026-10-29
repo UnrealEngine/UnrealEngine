@@ -4,8 +4,8 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/Copy.h"
-#include "Wardrobe/CharacterWardrobeItemState.h"
-#include "Wardrobe/CharacterWardrobeToolConfig.h"
+#include "Tools/Wardrobe/CharacterWardrobeItemState.h"
+#include "Tools/Wardrobe/CharacterWardrobeToolConfig.h"
 #include "MetaHumanCharacterPaletteItem.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"

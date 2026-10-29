@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Wardrobe/CharacterWardrobeToolConfig.h"
+#include "Tools/Wardrobe/CharacterWardrobeToolConfig.h"
 
 #include "CharacterEditToolsLog.h"
 

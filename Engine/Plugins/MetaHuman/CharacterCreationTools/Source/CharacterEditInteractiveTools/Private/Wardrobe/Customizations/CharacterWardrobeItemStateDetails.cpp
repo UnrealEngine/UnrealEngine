@@ -2,7 +2,7 @@
 
 #include "Wardrobe/Customizations/CharacterWardrobeItemStateDetails.h"
 
-#include "Wardrobe/CharacterWardrobeItemState.h"
+#include "Tools/Wardrobe/CharacterWardrobeItemState.h"
 
 #include "StructUtils/PropertyBag.h"
 
