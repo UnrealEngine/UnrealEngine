@@ -57,9 +57,22 @@ namespace UE
 		TArray<TMap<FPropertyChangeEventContainerKey, int32>> ArrayIndicesPerObject;
 	};
 
+#if UE_EDITOR
+	// Override events only serve authoring, and nothing saves overrides when the editor binary runs as a game or server.
+	// They are expensive on an overridable object, so those modes skip them.
+	static bool ShouldSendOverrideEvents()
+	{
+		return GIsEditor;
+	}
+#endif // UE_EDITOR
+
 	void SendOverrideAllObjectPropertiesEvent(TNotNull<UObject*> Object)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		// an event with no provided property path will override the entire object
 		ProxyChangeEvent ChangeEvent(Object, EPropertyChangeType::Unspecified);
 		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent);
@@ -71,6 +84,10 @@ namespace UE
 	void SendClearOverridesEvent(TNotNull<UObject*> Object)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		// a ResetToDefault event with no provided property path will clear all of the object's overrides
 		ProxyChangeEvent ChangeEvent(Object, EPropertyChangeType::ResetToDefault);
 		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent);
@@ -82,6 +99,10 @@ namespace UE
 	void SendOverridePropertyEvent(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath, EPropertyChangeType::Type ChangeType)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		ProxyChangeEvent ChangeEvent(Object, PropertyPath, ChangeType);
 		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent);
 		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
@@ -92,6 +113,10 @@ namespace UE
 	void SendOverridePropertyEvent(TNotNull<UObject*> Object, const FPropertyChangedEvent& PropertyEvent, const FEditPropertyChain& PropertyChain)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		ProxyChangeEvent ChangeEvent(Object, PropertyEvent, PropertyChain, PropertyEvent.ChangeType);
 		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent);
 		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
@@ -102,6 +127,10 @@ namespace UE
 	void SendClearOverriddenPropertyEvent(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		ProxyChangeEvent ChangeEvent(Object, PropertyPath, EPropertyChangeType::ResetToDefault);
 		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent);
 		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
@@ -112,6 +141,10 @@ namespace UE
 	void SendClearOverriddenPropertyEvent(TNotNull<UObject*> Object, const FPropertyChangedEvent& PropertyEvent, const FEditPropertyChain& PropertyChain)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		ProxyChangeEvent ChangeEvent(Object, PropertyEvent, PropertyChain, EPropertyChangeType::ResetToDefault);
 		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent);
 		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
@@ -122,6 +155,10 @@ namespace UE
 	void SendPreOverridePropertyEvent(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		ProxyChangeEvent ChangeEvent(Object, PropertyPath, EPropertyChangeType::Unspecified);
 		FOverridableManager::Get().PreOverrideProperty(Object, ChangeEvent);
 #endif
@@ -130,6 +167,10 @@ namespace UE
 	void SendPreOverridePropertyEvent(TNotNull<UObject*> Object, const FEditPropertyChain& PropertyChain)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		FOverridableManager::Get().PreOverridePropertyChain(Object, PropertyChain);
 #endif
 	}
@@ -137,6 +178,10 @@ namespace UE
 	void SendPostOverridePropertyEvent(TNotNull<UObject*> Object, const FPropertyVisitorPath& PropertyPath, const EPropertyChangeType::Type ChangeType)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		ProxyChangeEvent ChangeEvent(Object, PropertyPath, ChangeType);
 		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
 		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
@@ -146,6 +191,10 @@ namespace UE
 	void SendPostOverridePropertyEvent(TNotNull<UObject*> Object, const FPropertyChangedEvent& PropertyEvent, const FEditPropertyChain& PropertyChain)
 	{
 #if UE_EDITOR
+		if (!ShouldSendOverrideEvents())
+		{
+			return;
+		}
 		ProxyChangeEvent ChangeEvent(Object, PropertyEvent, PropertyChain, PropertyEvent.ChangeType);
 		FOverridableManager::Get().PostOverrideProperty(Object, ChangeEvent);
 		FPropertyBagRepository::Get().PostEditChangeChainProperty(Object, ChangeEvent);
