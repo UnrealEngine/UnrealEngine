@@ -76,7 +76,7 @@ namespace NiagaraSystemCookStats
 
 namespace NiagaraCompilationTasksImpl
 {
-	static constexpr FGuid UE_NIAGARA_ASYNC_TASK_COMPILER_VER = FGuid(0xA4E29C31, 0x5B1F47DA, 0x9D2C83F0, 0x7E4B612A);
+	static constexpr FGuid UE_NIAGARA_ASYNC_TASK_COMPILER_VER = FGuid(0xBD2CA039, 0x65464C32, 0x86BD6571, 0xD4C4CAB3);
 	
 	// Resolved lazily (function-local static, not at static init) so the sandbox decision reflects
 	// r.Shaders.CacheSandbox, which is applied after module load.
@@ -1153,6 +1153,12 @@ bool FNiagaraSystemCompilationTask::FCompileTaskInfo::RetrieveShaderMap(bool bWa
 	}
 
 	ExeData = ShaderMapCompiler->ReadScriptMetaData();
+
+	// Must match RetrieveTranslateResult: both paths store their results under the same DDC key.
+	if (ExeData.IsValid())
+	{
+		ExeData->BakedRapidIterationParameters = BakedRapidIterationParameters;
+	}
 
 	if (ShaderMapCompiler->ProcessCompileResults(bWait))
 	{
