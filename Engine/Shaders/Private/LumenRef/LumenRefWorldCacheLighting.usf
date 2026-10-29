@@ -266,7 +266,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheLighting)
 	const FWorldCacheMaterial WorldCacheMaterial = UnpackWorldCacheMaterial(LumenRefWorldCacheMaterial[HashTableIndex]);
 
 	// Only visualize the ray traced from the cell selected by the world cache visualization
-	FDebugContext DebugContext = InitDebugContext(HashTableIndex, WorldCacheSelectedEntry, float2(0.05, 0.5));
+	FDebugContext DebugContext = InitDebugContext(HashTableIndex == WorldCacheSelectedEntry[0], float2(0.05, 0.5));
 
 	FRandomSequence RandSequence = RandomSequenceCreate(HashTableIndex, LumenRefFrameIndex);
 
