@@ -157,7 +157,12 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		FInstancedPropertyBag& AssetBag = DataflowInterface->GetDataflowInstance().GetVariableOverrides().GetVariables();
-		TConstArrayView<FPropertyBagPropertyDesc> Descs = AssetBag.GetPropertyBagStruct()->GetPropertyDescs();
+		const UPropertyBag* BagStruct = AssetBag.GetPropertyBagStruct();
+		if (!BagStruct)
+		{
+			return PropArray;
+		}
+		TConstArrayView<FPropertyBagPropertyDesc> Descs = BagStruct->GetPropertyDescs();
 		for (FPropertyBagPropertyDesc desc : Descs)
 		{
 			FDataflowVariable NewPropVar;
@@ -225,7 +230,8 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				const TValueOrError<UObject*, EPropertyBagResult> res = AssetBag.GetValueObject(desc.Name, UObject::StaticClass());
 				if (res.HasValue())
 				{
-					NewPropVar.Value = res.GetValue()->GetOutermost()->GetName();
+					const UObject* ObjectValue = res.GetValue();
+					NewPropVar.Value = ObjectValue ? ObjectValue->GetOutermost()->GetName() : FString();
 					PropArray.Add(NewPropVar);
 				}
 				else
