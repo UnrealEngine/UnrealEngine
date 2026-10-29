@@ -23,10 +23,9 @@ struct FSkinnedGeometry
 	FRDGBufferSRVRef PreviousPositions = nullptr;
 	FRDGBufferSRVRef Tangents = nullptr;
 
-	uint32 PrimitiveId = 0;
+	uint32 InstanceId = 0;
 	uint32 VertexFactoryFlags = 0;
-	uint32 NumStateRanges = 0;
-	uint32 FirstStateWord = 0;
+	uint32 NumInstanceStates = 0;
 	int32 LODIndex = INDEX_NONE;
 
 	ESource Source = ESource::None;

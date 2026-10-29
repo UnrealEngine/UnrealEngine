@@ -8,12 +8,22 @@
 
 #if !UE_BUILD_SHIPPING
 
-/** r.Skinning.InstanceLOD.Validate: reads back the instance state words and logs every word that differs from the words the CPU uploaded. */
+/**
+ * r.Skinning.InstanceLOD.Validate: reads back the instance states and logs every tracked state whose GPU scene instance holds another
+ * state word or state index than the CPU uploaded.
+ */
 class FSkinningCacheStateValidation
 {
 public:
-	/** Compares the readbacks that are ready, then queues one of the state words (from FirstStateWord in StateDataBuffer) against ExpectedWords where bTracked. */
-	void Validate(FRDGBuilder& GraphBuilder, TConstArrayView<uint32> ExpectedWords, const TBitArray<>& Tracked, const TRefCountPtr<FRDGPooledBuffer>& StateDataBuffer, uint32 FirstStateWord);
+	/** The uploaded states: each state's word and the GPU scene instance id that holds it (NoInstanceId for none). */
+	struct FExpectedStates
+	{
+		TConstArrayView<uint32> Words;
+		TConstArrayView<uint32> InstanceIds;
+	};
+
+	/** Compares the readbacks that are ready, then queues a readback of the instance states of the tracked states. */
+	void Validate(FRDGBuilder& GraphBuilder, const FExpectedStates& Expected, const TBitArray<>& Tracked, const TRefCountPtr<FRDGPooledBuffer>& InstanceStateBuffer);
 
 	void Reset(FRHICommandListBase& RHICmdList)
 	{
@@ -31,8 +41,9 @@ private:
 	{
 		FRHIGPUBufferReadback Readback{ TEXT("Skinning.InstanceStatesValidation") };
 		TArray<uint32> ExpectedWords;
+		TArray<uint32> InstanceIds;
 		TBitArray<> Tracked;
-		uint32 FirstStateWord = 0;
+		uint32 NumInstanceIds = 0;
 	};
 
 	static constexpr int32 MaxPendingReadbacks = 4;

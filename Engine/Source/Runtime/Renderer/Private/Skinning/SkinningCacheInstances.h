@@ -32,7 +32,8 @@ namespace UE::SkinningInstanceLOD
 
 /**
  * Per-instance state of the primitives the skinning cache serves: each instance's LOD, visibility and ray tracing priority (CPU), and the
- * state words instance culling and the cache vertex shaders read (GPU). The cache owns the primitive records, each with its FInstanceRange.
+ * state word and state index of each GPU scene instance (interleaved), which instance culling and the cache vertex shaders read (GPU). The cache owns
+ * the primitive records, each with its FInstanceRange.
  *
  * Ranges: the cache's registration sets a range's LOD rules, resizes it and frees it.
  * Frame:  [render thread] ApplyVisibilityFeedback -> [selection task] SelectLODs -> [plan] PublishStates / UnpublishStates
@@ -66,10 +67,18 @@ public:
 
 	struct FStateBuffers
 	{
-		FRDGBufferSRVRef StateData = nullptr;
-		uint32 NumStateRanges = 0;
-		uint32 FirstStateWord = 0;
+		FRDGBufferSRVRef InstanceStates = nullptr;
+		uint32 NumInstanceStates = 0;
 	};
+
+	/** A primitive's instances in GPU scene. */
+	struct FSceneInstances
+	{
+		uint32 FirstInstanceId = 0;
+		uint32 NumInstances = 0;
+	};
+
+	using FGetSceneInstances = TFunctionRef<FSceneInstances(int32 PrimitiveIndex)>;
 
 	FSkinningCacheInstances();
 
@@ -103,7 +112,7 @@ public:
 
 	// 3. Plan
 
-	TArrayView<uint32> PublishStates(int32 PrimitiveIndex, const FInstanceRange& Range);
+	TArrayView<uint32> PublishStates(int32 PrimitiveIndex, const FInstanceRange& Range, const FSceneInstances& SceneInstances);
 
 	void UnpublishStates(int32 PrimitiveIndex);
 
@@ -118,13 +127,18 @@ public:
 
 	struct FStateCapacities
 	{
-		uint32 NumStateRanges = 0;
+		uint32 NumSceneInstances = 0;
 		int32 NumStates = 0;
 	};
 
 	UE::Tasks::FTask Upload(FRDGBuilder& GraphBuilder, const FStateCapacities& Capacities, const UE::Tasks::FTask& FillTask);
 
-	// 5. Every render
+	// 5. Every scene update with views
+
+	/** Grows the instance states to cover NumSceneInstances GPU scene instance ids. */
+	void ReserveInstanceStates(FRDGBuilder& GraphBuilder, uint32 NumSceneInstances);
+
+	// 6. Every render
 
 	FStateBuffers GetStateBuffers(FRDGBuilder& GraphBuilder) const;
 
@@ -141,19 +155,40 @@ public:
 		return MakeArrayView(UploadedStateWords).Left(NumUploadedStates);
 	}
 
-	TRefCountPtr<FRDGPooledBuffer> GetStateDataBuffer() const
+	/** The GPU scene instance id of each uploaded state; NoInstanceId when no instance mirrors the state. */
+	TConstArrayView<uint32> GetUploadedStateInstanceIds() const
 	{
-		return StateDataBuffer.GetPooledBuffer();
+		return MakeArrayView(StateInstanceIds).Left(NumUploadedStates);
 	}
 
-	uint32 GetUploadedFirstStateWord() const
+	/** The GPU scene instance id the latest published states assign to a primitive's instance; NoInstanceId when the instance has no published state. */
+	uint32 FindPublishedInstanceId(int32 PrimitiveIndex, uint32 InstanceIndex) const;
+
+	TRefCountPtr<FRDGPooledBuffer> GetInstanceStateBuffer() const
 	{
-		return 2u * UploadedRangeCapacity;
+		return InstanceStateBuffer.GetPooledBuffer();
 	}
 #endif
 
+	static constexpr uint32 NoInstanceId = MAX_uint32;
+
 private:
-	void SetStateRange(int32 PrimitiveIndex, uint32 FirstState, uint32 NumStates);
+	/** A primitive's first state and the GPU scene instance ids that hold its states (as many as both have). */
+	struct FPublishedRange
+	{
+		uint32 FirstState = 0;
+		uint32 FirstInstanceId = 0;
+		uint32 NumInstanceIds = 0;
+
+		bool operator==(const FPublishedRange& Other) const
+		{
+			return FirstState == Other.FirstState
+				&& FirstInstanceId == Other.FirstInstanceId
+				&& NumInstanceIds == Other.NumInstanceIds;
+		}
+	};
+
+	void SetStateRange(int32 PrimitiveIndex, const FPublishedRange& Range);
 
 	struct FVisibilityFeedbackReadback
 	{
@@ -168,17 +203,18 @@ private:
 	TArray<uint32> StateWords;
 	TArray<uint32> UploadedStateWords;
 	TBitArray<> StatesToUpload;
-	TArray<FUintVector2> StateRanges;
-	TArray<FUintVector2> UploadedStateRanges;
+	TArray<FPublishedRange> StateRanges;
+	TArray<FPublishedRange> UploadedStateRanges;
+	TArray<uint32> StateInstanceIds;
+	TBitArray<> OwnedInstanceIds;
 	uint32 LayoutGeneration = 0;
 	uint32 UploadedLayoutGeneration = 0;
 
 	TArray<UE::SkinningCache::Views::FViewSnapshot> ViewSnapshots;
 	double SceneUpdateSeconds = 0.0;
 
-	TPersistentByteAddressBuffer<uint32> StateDataBuffer;
-	uint32 UploadedRangeCapacity = 0;
-	uint32 NumUploadedStateRanges = 0;
+	TPersistentByteAddressBuffer<uint32> InstanceStateBuffer;
+	uint32 InstanceStateCapacity = 0;
 	int32 NumUploadedStates = 0;
 
 	static constexpr int32 MaxVisibilityFeedbackReadbacks = 8;

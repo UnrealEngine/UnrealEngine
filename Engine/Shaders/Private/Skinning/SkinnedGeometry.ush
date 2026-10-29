@@ -10,16 +10,15 @@ Buffer<float> SkinnedGeometryPositions;
 Buffer<float> SkinnedGeometryPreviousPositions;
 Buffer<SNORM float4> SkinnedGeometryTangents;
 uint SkinnedGeometrySource;
-uint SkinnedGeometryPrimitiveId;
+uint SkinnedGeometryInstanceId;
 uint SkinnedGeometryLODIndex;
 uint SkinnedGeometryVertexFactoryFlags;
-uint SkinnedGeometryNumStateRanges;
-uint SkinnedGeometryFirstStateWord;
+uint SkinnedGeometryNumInstanceStates;
 uint SkinnedGeometryHasTangents;
 
 FSkinnedGeometry GetSkinnedGeometry()
 {
-	return GetSkinnedGeometryFrom(SkinnedGeometryStates, SkinnedGeometryNumStateRanges, SkinnedGeometryFirstStateWord, SkinnedGeometrySource, SkinnedGeometryPrimitiveId, SkinnedGeometryLODIndex);
+	return GetSkinnedGeometryFrom(SkinnedGeometryStates, SkinnedGeometryNumInstanceStates, SkinnedGeometrySource, SkinnedGeometryInstanceId, SkinnedGeometryLODIndex);
 }
 
 FSkinnedVertex LoadSkinnedVertex(FSkinnedGeometry Geometry, uint VertexIndex)

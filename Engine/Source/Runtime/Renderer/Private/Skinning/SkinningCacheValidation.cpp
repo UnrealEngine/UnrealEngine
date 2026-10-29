@@ -17,28 +17,37 @@
 #include "SkinningCacheDefinitions.h"
 #include "SkinningDefinitions.h"
 
-void FSkinningCacheStateValidation::Validate(FRDGBuilder& GraphBuilder, TConstArrayView<uint32> ExpectedWords, const TBitArray<>& Tracked, const TRefCountPtr<FRDGPooledBuffer>& StateDataBuffer, uint32 FirstStateWord)
+void FSkinningCacheStateValidation::Validate(FRDGBuilder& GraphBuilder, const FExpectedStates& Expected, const TBitArray<>& Tracked, const TRefCountPtr<FRDGPooledBuffer>& InstanceStateBuffer)
 {
-	// Earlier readbacks first, each against the words uploaded with it.
+	// Earlier readbacks first, each against the states uploaded with it.
 	while (!PendingReadbacks.IsEmpty() && PendingReadbacks[0]->Readback.IsReady())
 	{
-		const FPendingReadback& Pending = *PendingReadbacks[0];
-		const uint32 NumWords = uint32(Pending.ExpectedWords.Num());
-		const uint32* GPUWords = static_cast<const uint32*>(PendingReadbacks[0]->Readback.Lock((Pending.FirstStateWord + NumWords) * sizeof(uint32))) + Pending.FirstStateWord;
+		FPendingReadback& Pending = *PendingReadbacks[0];
+		const uint32* GPUInstanceStates = static_cast<const uint32*>(Pending.Readback.Lock(Pending.NumInstanceIds * INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES));
 
 		constexpr int32 MaxLoggedMismatches = 8;
 		int32 NumMismatches = 0;
 
 		for (const uint32 StateIndex : UE::SkinningCache::EnumerateSetBits(Pending.Tracked))
 		{
-			if (StateIndex >= NumWords || GPUWords[StateIndex] == Pending.ExpectedWords[StateIndex])
+			const uint32 InstanceId = Pending.InstanceIds[StateIndex];
+			if (InstanceId >= Pending.NumInstanceIds)
+			{
+				continue;
+			}
+
+			const uint32 GPUWord = GPUInstanceStates[2 * InstanceId];
+			const uint32 GPUStateIndex = GPUInstanceStates[2 * InstanceId + 1];
+			const bool bMatches = (GPUWord == Pending.ExpectedWords[StateIndex]) && (GPUStateIndex == StateIndex);
+			if (bMatches)
 			{
 				continue;
 			}
 
 			if (NumMismatches < MaxLoggedMismatches)
 			{
-				UE_LOGF(LogRenderer, Error, "Skinning instance state %u: GPU 0x%08x, CPU 0x%08x (LOD in the top bits, raster entry below)", StateIndex, GPUWords[StateIndex], Pending.ExpectedWords[StateIndex]);
+				UE_LOGF(LogRenderer, Error, "Skinning instance state %u (instance %u): GPU 0x%08x at state %u, CPU 0x%08x (LOD in the top bits, raster entry below)",
+					StateIndex, InstanceId, GPUWord, GPUStateIndex, Pending.ExpectedWords[StateIndex]);
 			}
 			++NumMismatches;
 		}
@@ -48,20 +57,52 @@ void FSkinningCacheStateValidation::Validate(FRDGBuilder& GraphBuilder, TConstAr
 			UE_LOGF(LogRenderer, Error, "Skinning instance states: %d mismatches in this readback (%d logged)", NumMismatches, MaxLoggedMismatches);
 		}
 
-		PendingReadbacks[0]->Readback.Unlock();
+		Pending.Readback.Unlock();
 		PendingReadbacks.RemoveAt(0);
 	}
 
-	if (ExpectedWords.IsEmpty() || !StateDataBuffer || PendingReadbacks.Num() >= MaxPendingReadbacks)
+	if (Expected.Words.IsEmpty() || !InstanceStateBuffer || PendingReadbacks.Num() >= MaxPendingReadbacks)
+	{
+		return;
+	}
+
+	const uint32 InstanceCapacity = uint32(InstanceStateBuffer->Desc.GetSize() / INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES);
+	uint32 NumInstanceIds = 0;
+	int32 NumUncoveredStates = 0;
+
+	for (const uint32 StateIndex : UE::SkinningCache::EnumerateSetBits(Tracked))
+	{
+		const uint32 InstanceId = Expected.InstanceIds[StateIndex];
+		if (InstanceId == FSkinningCacheInstances::NoInstanceId)
+		{
+			continue;
+		}
+
+		if (InstanceId >= InstanceCapacity)
+		{
+			++NumUncoveredStates;
+			continue;
+		}
+
+		NumInstanceIds = FMath::Max(NumInstanceIds, InstanceId + 1);
+	}
+
+	if (NumUncoveredStates > 0)
+	{
+		UE_LOGF(LogRenderer, Error, "Skinning instance states: %d tracked states map to instance ids beyond the state buffer (%u instances)", NumUncoveredStates, InstanceCapacity);
+	}
+
+	if (NumInstanceIds == 0)
 	{
 		return;
 	}
 
 	TUniquePtr<FPendingReadback> Pending = MakeUnique<FPendingReadback>();
-	Pending->ExpectedWords = ExpectedWords;
+	Pending->ExpectedWords = Expected.Words;
+	Pending->InstanceIds = Expected.InstanceIds;
 	Pending->Tracked = Tracked;
-	Pending->FirstStateWord = FirstStateWord;
-	AddEnqueueCopyPass(GraphBuilder, &Pending->Readback, GraphBuilder.RegisterExternalBuffer(StateDataBuffer), (FirstStateWord + ExpectedWords.Num()) * sizeof(uint32));
+	Pending->NumInstanceIds = NumInstanceIds;
+	AddEnqueueCopyPass(GraphBuilder, &Pending->Readback, GraphBuilder.RegisterExternalBuffer(InstanceStateBuffer), NumInstanceIds * INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES);
 	PendingReadbacks.Add(MoveTemp(Pending));
 }
 
@@ -298,8 +339,8 @@ void FSkinningCache::ReadBackPoses(
 
 	FRDGBufferRef StorageBuffer = Storage->Register(GraphBuilder);
 	FRDGBufferRef BoneBuffer = TransformBuffer ? GraphBuilder.RegisterExternalBuffer(TransformBuffer) : nullptr;
-	const FSkinningCacheInstances::FStateBuffers StateBuffers = Instances.GetStateBuffers(GraphBuilder);
-	FRDGBufferRef StateBuffer = StateBuffers.StateData ? StateBuffers.StateData->Desc.Buffer : nullptr;
+	const TRefCountPtr<FRDGPooledBuffer> InstanceStateBuffer = Instances.GetInstanceStateBuffer();
+	FRDGBufferRef StateBuffer = InstanceStateBuffer ? GraphBuilder.RegisterExternalBuffer(InstanceStateBuffer) : nullptr;
 
 	for (FPoseReadbackRequest& Request : PoseReadbackRequests)
 	{
@@ -399,13 +440,13 @@ void FSkinningCache::ReadBackPoses(
 			Pending.BoundsReadback = DynamicMeshBounds->ReadBack(GraphBuilder, Primitive->Raster.DynamicMeshBounds.GetSlot(Location.LODIndex));
 		}
 
-		if (!Request.bRayTracing && StateBuffer)
+		const uint32 InstanceId = Instances.FindPublishedInstanceId(Source.PrimitiveIndex, Request.InstanceIndex);
+		const bool bHasInstanceState = StateBuffer && (InstanceId != FSkinningCacheInstances::NoInstanceId) && (InstanceId < StateBuffer->Desc.GetSize() / INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES);
+		if (!Request.bRayTracing && bHasInstanceState)
 		{
-			Pending.NumStateBytes = StateBuffer->Desc.GetSize();
-			Pending.FirstStateWord = StateBuffers.FirstStateWord;
-			Pending.NumStateRanges = StateBuffers.NumStateRanges;
+			Pending.InstanceId = InstanceId;
 			Pending.StateReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("SkinningCache.StateReadback"));
-			AddEnqueueCopyPass(GraphBuilder, Pending.StateReadback.Get(), StateBuffer, Pending.NumStateBytes);
+			AddEnqueueCopyPass(GraphBuilder, Pending.StateReadback.Get(), StateBuffer, (InstanceId + 1) * INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES);
 		}
 	}
 
@@ -493,17 +534,11 @@ void FSkinningCache::CompletePoseReadbacks()
 
 			if (bHasStateReadback)
 			{
-				const uint32* StateWords = static_cast<const uint32*>(Pending.StateReadback->Lock(Pending.NumStateBytes));
-				const uint32 NumStateWords = Pending.NumStateBytes / sizeof(uint32);
-				const uint32 RangeWord = 2u * uint32(Pending.PrimitiveIndex);
-				const bool bHasRange = uint32(Pending.PrimitiveIndex) < Pending.NumStateRanges && RangeWord + 1 < NumStateWords;
-				const uint32 FirstState = bHasRange ? StateWords[RangeWord] : 0u;
-				const uint32 NumStates = bHasRange ? StateWords[RangeWord + 1] : 0u;
-				const uint32 StateWordIndex = Pending.FirstStateWord + FirstState + Pending.InstanceIndex;
+				const uint32* InstanceStates = static_cast<const uint32*>(Pending.StateReadback->Lock((Pending.InstanceId + 1) * INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES));
+				const uint32 State = InstanceStates[2 * Pending.InstanceId];
 
-				if (Pending.InstanceIndex < NumStates && StateWordIndex < NumStateWords)
+				if (State != INSTANCE_LOD_OVERRIDE_NOT_OVERRIDDEN)
 				{
-					const uint32 State = StateWords[StateWordIndex];
 					const uint32 EntryUnits = State & SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK;
 					const uint32 CurrentPoseHalf = (State & SKINNING_INSTANCE_STATE_CURRENT_POSE_HALF) != 0 ? 1u : 0u;
 

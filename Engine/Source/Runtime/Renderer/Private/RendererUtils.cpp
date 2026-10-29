@@ -355,7 +355,7 @@ FRDGBuffer* FPersistentBuffer::ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, c
 	return ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);
 }
 
-FRDGBuffer* FPersistentBuffer::ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& InBufferDesc)
+FRDGBuffer* FPersistentBuffer::ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& InBufferDesc, uint32 ClearValue)
 {
 	FRDGBufferDesc BufferDesc = InBufferDesc;
 	BufferDesc.Usage |= ExtraUsage;
@@ -364,7 +364,7 @@ FRDGBuffer* FPersistentBuffer::ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBu
 	FRDGBuffer* NewBuffer = ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);
 	if (BufferDesc.NumElements > PrevNumElements)
 	{
-		::MemsetResource(GraphBuilder, NewBuffer, FMemsetResourceParams { 0u, BufferDesc.NumElements - PrevNumElements,  PrevNumElements });
+		::MemsetResource(GraphBuilder, NewBuffer, FMemsetResourceParams { ClearValue, BufferDesc.NumElements - PrevNumElements,  PrevNumElements });
 	}
 	NumRequestedElements = BufferDesc.NumElements;
 	return NewBuffer;

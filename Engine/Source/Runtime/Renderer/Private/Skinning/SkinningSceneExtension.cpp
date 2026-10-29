@@ -2317,15 +2317,14 @@ FInstanceLODOverrideParameters UE::InstanceLODOverrides::GetParameters(FRDGBuild
 
 	const FSkinningCacheScheduler* Scheduler = Private::FindScheduler(Scene);
 	const FSkinningCacheInstances::FStateBuffers States = Scheduler ? Scheduler->GetCache().GetInstances().GetStateBuffers(GraphBuilder) : FSkinningCacheInstances::FStateBuffers();
-	if (!States.StateData)
+	GetDefaultParameters(Parameters, GraphBuilder);
+	if (!States.InstanceStates)
 	{
-		GetDefaultParameters(Parameters, GraphBuilder);
 		return Parameters;
 	}
 
-	Parameters.StateData = States.StateData;
-	Parameters.NumStateRanges = States.NumStateRanges;
-	Parameters.FirstStateWord = States.FirstStateWord;
+	Parameters.InstanceStates = States.InstanceStates;
+	Parameters.NumInstanceStates = States.NumInstanceStates;
 	return Parameters;
 }
 
@@ -2680,6 +2679,7 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& G
 	}
 
 	FSkinningCacheScheduler& Scheduler = *SceneData->SkinningCacheScheduler;
+	Scheduler.ReserveInstanceStates(GraphBuilder);
 
 	SceneUniformBuffer.Set(SceneUB::InstanceLODOverrides, UE::InstanceLODOverrides::GetParameters(GraphBuilder, &SceneData->Scene));
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);

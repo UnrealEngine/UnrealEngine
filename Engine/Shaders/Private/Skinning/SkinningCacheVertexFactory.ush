@@ -15,6 +15,15 @@
 #include "SkinningCacheVertex.ush"
 #include "../InstanceCulling/InstanceLODOverride.ush"
 
+uint LoadSkinningCacheInstanceState(uint InstanceId)
+{
+	uint State = SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK;
+#if INSTANCE_LOD_OVERRIDES
+	State = InstanceLODOverrideInstanceStates.Load(InstanceId * INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES);
+#endif
+	return State;
+}
+
 struct FSkinningCacheInput
 {
 	FSkinningCacheVertex Vertex;
@@ -29,11 +38,21 @@ FSkinningCacheInput LoadSkinningCacheInput(FVertexFactoryIntermediatesCommon Int
 		return SkinningCache;
 	}
 
-	const uint LocalInstanceIndex = Intermediates.SceneData.InstanceId - Intermediates.SceneData.Primitive.InstanceSceneDataOffset;
+	const uint InstanceId = Intermediates.SceneData.InstanceId;
+
 	uint State;
-	if (!TryGetInstanceLODOverrideState(Intermediates.SceneData.PrimitiveId, LocalInstanceIndex, State))
+#if COMPILER_SUPPORTS_TO_SCALAR_MEMORY && COMPILER_SUPPORTS_WAVE_VOTE
+	// An instance usually fills whole waves: its state word then comes through a scalar load.
+	const bool bIsWaveUniformInstance = WaveActiveAllTrue(InstanceId == ToScalarMemory(InstanceId));
+	BRANCH
+	if (bIsWaveUniformInstance)
 	{
-		return SkinningCache;
+		State = LoadSkinningCacheInstanceState(ToScalarMemory(InstanceId));
+	}
+	else
+#endif
+	{
+		State = LoadSkinningCacheInstanceState(InstanceId);
 	}
 
 	SkinningCache.bCached = HasSkinningCacheEntry(State);

@@ -425,7 +425,7 @@ UE::SkinningCache::FPlanCapacities FSkinningCache::SelectInstanceLODs(
 
 	return
 	{
-		  .States = { .NumStateRanges = uint32(PrimitiveHandles.Num()), .NumStates = Instances.GetMaxNumStates() }
+		  .States = { .NumStates = Instances.GetMaxNumStates() }
 		, .RequiredStorageSize = RequiredStorageSize
 		, .NumDynamicMeshBoundsSlots = DynamicMeshBounds->GetNumSlots()
 	};
@@ -449,7 +449,7 @@ void FSkinningCache::SetRequestedActiveSlots(int32 PrimitiveIndex, const TBitArr
 #endif
 }
 
-void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet)
+void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet, FSkinningCacheInstances::FGetSceneInstances GetSceneInstances)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Plan);
 
@@ -554,8 +554,7 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 				continue;
 			}
 
-			const FSkeletalMeshRenderData& RenderData = *Primitive.RenderData;
-			Primitive.ResidentLODs = LODSelection::GetResidentLODRange(RenderData, Primitive.MaxLOD);
+			Primitive.ResidentLODs = LODSelection::GetResidentLODRange(*Primitive.RenderData, Primitive.MaxLOD);
 
 			// LOD tables for every resident LOD (creation is retried by later plans while a LOD is not ready).
 			for (int32 LODIndex = Primitive.ResidentLODs.Min; LODIndex <= Primitive.MaxLOD; ++LODIndex)
@@ -1432,7 +1431,7 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 			}
 
 			const TConstArrayView<FSkinningCacheInstances::FInstance> PrimitiveInstances = Instances.GetInstances(Primitive.Instances);
-			const TArrayView<uint32> StateWords = Instances.PublishStates(Primitive.PrimitiveIndex, Primitive.Instances);
+			const TArrayView<uint32> StateWords = Instances.PublishStates(Primitive.PrimitiveIndex, Primitive.Instances, GetSceneInstances(Primitive.PrimitiveIndex));
 
 			for (int32 InstanceIndex = 0; InstanceIndex < PrimitiveInstances.Num(); ++InstanceIndex)
 			{

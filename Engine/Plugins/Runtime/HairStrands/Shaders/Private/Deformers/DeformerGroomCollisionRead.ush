@@ -21,11 +21,10 @@ Buffer<float> {DataInterfaceName}_SkinnedGeometryPositions;
 Buffer<float> {DataInterfaceName}_SkinnedGeometryPreviousPositions;
 Buffer<SNORM float4> {DataInterfaceName}_SkinnedGeometryTangents;
 uint {DataInterfaceName}_SkinnedGeometrySource;
-uint {DataInterfaceName}_SkinnedGeometryPrimitiveId;
+uint {DataInterfaceName}_SkinnedGeometryInstanceId;
 uint {DataInterfaceName}_SkinnedGeometryLODIndex;
 uint {DataInterfaceName}_SkinnedGeometryVertexFactoryFlags;
-uint {DataInterfaceName}_SkinnedGeometryNumStateRanges;
-uint {DataInterfaceName}_SkinnedGeometryFirstStateWord;
+uint {DataInterfaceName}_SkinnedGeometryNumInstanceStates;
 uint {DataInterfaceName}_SkinnedGeometryHasTangents;
 
 // Interface functions
@@ -44,10 +43,9 @@ FSkinnedGeometry GetSkinnedGeometry_{DataInterfaceName}()
 {
 	return GetSkinnedGeometryFrom(
 		{DataInterfaceName}_SkinnedGeometryStates,
-		{DataInterfaceName}_SkinnedGeometryNumStateRanges,
-		{DataInterfaceName}_SkinnedGeometryFirstStateWord,
+		{DataInterfaceName}_SkinnedGeometryNumInstanceStates,
 		{DataInterfaceName}_SkinnedGeometrySource,
-		{DataInterfaceName}_SkinnedGeometryPrimitiveId,
+		{DataInterfaceName}_SkinnedGeometryInstanceId,
 		{DataInterfaceName}_SkinnedGeometryLODIndex);
 }
 

@@ -14,11 +14,10 @@ namespace UE::SkinnedGeometry
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, SkinnedGeometryPreviousPositions)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, SkinnedGeometryTangents)
 		SHADER_PARAMETER(uint32, SkinnedGeometrySource)
-		SHADER_PARAMETER(uint32, SkinnedGeometryPrimitiveId)
+		SHADER_PARAMETER(uint32, SkinnedGeometryInstanceId)
 		SHADER_PARAMETER(uint32, SkinnedGeometryLODIndex)
 		SHADER_PARAMETER(uint32, SkinnedGeometryVertexFactoryFlags)
-		SHADER_PARAMETER(uint32, SkinnedGeometryNumStateRanges)
-		SHADER_PARAMETER(uint32, SkinnedGeometryFirstStateWord)
+		SHADER_PARAMETER(uint32, SkinnedGeometryNumInstanceStates)
 		SHADER_PARAMETER(uint32, SkinnedGeometryHasTangents)
 	END_SHADER_PARAMETER_STRUCT()
 

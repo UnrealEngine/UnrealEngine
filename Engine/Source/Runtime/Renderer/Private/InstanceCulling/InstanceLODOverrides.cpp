@@ -9,9 +9,8 @@ namespace UE::InstanceLODOverrides
 {
 	void GetDefaultParameters(FInstanceLODOverrideParameters& OutParameters, FRDGBuilder& GraphBuilder)
 	{
-		OutParameters.StateData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
-		OutParameters.NumStateRanges = 0;
-		OutParameters.FirstStateWord = 0;
+		OutParameters.InstanceStates = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
+		OutParameters.NumInstanceStates = 0;
 	}
 }
 

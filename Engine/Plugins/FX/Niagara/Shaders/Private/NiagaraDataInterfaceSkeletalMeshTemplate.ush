@@ -60,11 +60,10 @@ Buffer<float>			{ParameterName}_SkinnedGeometryPositions;
 Buffer<float>			{ParameterName}_SkinnedGeometryPreviousPositions;
 Buffer<SNORM float4>	{ParameterName}_SkinnedGeometryTangents;
 uint					{ParameterName}_SkinnedGeometrySource;
-uint					{ParameterName}_SkinnedGeometryPrimitiveId;
+uint					{ParameterName}_SkinnedGeometryInstanceId;
 uint					{ParameterName}_SkinnedGeometryLODIndex;
 uint					{ParameterName}_SkinnedGeometryVertexFactoryFlags;
-uint					{ParameterName}_SkinnedGeometryNumStateRanges;
-uint					{ParameterName}_SkinnedGeometryFirstStateWord;
+uint					{ParameterName}_SkinnedGeometryNumInstanceStates;
 uint					{ParameterName}_SkinnedGeometryHasTangents;
 #endif
 
@@ -223,10 +222,9 @@ FDISkelMeshSkinnedVertex GetSkinnedVertex_{ParameterName}(uint VertexIndex)
 #if DISKELMESH_ALLOW_DEFORMED
 	const FSkinnedGeometry SkinnedGeometry = GetSkinnedGeometryFrom(
 		{ParameterName}_SkinnedGeometryStates,
-		{ParameterName}_SkinnedGeometryNumStateRanges,
-		{ParameterName}_SkinnedGeometryFirstStateWord,
+		{ParameterName}_SkinnedGeometryNumInstanceStates,
 		{ParameterName}_SkinnedGeometrySource,
-		{ParameterName}_SkinnedGeometryPrimitiveId,
+		{ParameterName}_SkinnedGeometryInstanceId,
 		{ParameterName}_SkinnedGeometryLODIndex);
 
 	const bool bHasSkinnedGeometry = HasSkinnedGeometry(SkinnedGeometry);

@@ -152,7 +152,7 @@ protected:
 
 	RENDERER_API FRDGBuffer* ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc);
 
-	RENDERER_API FRDGBuffer* ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc);
+	RENDERER_API FRDGBuffer* ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc, uint32 ClearValue = 0u);
 
 	/** Commits a reserved buffer to the size the callback returns; the callback runs when the graph compiles, so its inputs must be ready by then. */
 	RENDERER_API FRDGBuffer* ResizeReservedBufferIfNeeded(FRDGBuilder& GraphBuilder, TFunction<FRDGBufferDesc()>&& BufferDescCallback);
@@ -278,9 +278,9 @@ public:
 		return FPersistentBuffer::ResizeBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, GetNumElements(GetNumValuesToAllocate(InNewMinNumElements))));
 	}
 
-	FRDGBuffer* ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, int32 InNewMinNumElements)
+	FRDGBuffer* ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, int32 InNewMinNumElements, uint32 ClearValue = 0u)
 	{
-		return FPersistentBuffer::ResizeAndClearBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, GetNumElements(GetNumValuesToAllocate(InNewMinNumElements))));
+		return FPersistentBuffer::ResizeAndClearBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, GetNumElements(GetNumValuesToAllocate(InNewMinNumElements))), ClearValue);
 	}
 
 	FRDGBuffer* ResizeReservedBufferIfNeeded(FRDGBuilder& GraphBuilder, TFunction<int32()>&& NewMinNumElementsCallback)

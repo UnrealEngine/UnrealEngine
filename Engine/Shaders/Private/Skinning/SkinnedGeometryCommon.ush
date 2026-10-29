@@ -25,23 +25,20 @@ struct FSkinnedVertex
 
 // Source is SKINNED_GEOMETRY_SOURCE_NONE when this frame's geometry is not available,
 // for example a skinning cache entry evicted by budget overflow.
-FSkinnedGeometry GetSkinnedGeometryFrom(ByteAddressBuffer States, uint NumStateRanges, uint FirstStateWord, uint Source, uint PrimitiveId, uint LODIndex)
+FSkinnedGeometry GetSkinnedGeometryFrom(ByteAddressBuffer States, uint NumInstanceStates, uint Source, uint InstanceId, uint LODIndex)
 {
 	FSkinnedGeometry Geometry;
 	Geometry.Source = Source;
-	Geometry.State = 0u;
+	Geometry.State = INSTANCE_LOD_OVERRIDE_NOT_OVERRIDDEN;
 
 	if (Source == SKINNED_GEOMETRY_SOURCE_SKINNING_CACHE)
 	{
-		const uint InstanceIndex = 0u;
-		uint State = 0u;
-		bool bIsServed = false;
-		if (TryGetInstanceLODOverrideStateFrom(States, NumStateRanges, FirstStateWord, PrimitiveId, InstanceIndex, State))
+		if (InstanceId < NumInstanceStates)
 		{
-			bIsServed = HasSkinningCacheEntry(State) && GetInstanceLODOverrideLOD(State) == LODIndex;
+			Geometry.State = States.Load(InstanceId * INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES);
 		}
 
-		Geometry.State = State;
+		const bool bIsServed = HasSkinningCacheEntry(Geometry.State) && GetInstanceLODOverrideLOD(Geometry.State) == LODIndex;
 		Geometry.Source = bIsServed ? SKINNED_GEOMETRY_SOURCE_SKINNING_CACHE : SKINNED_GEOMETRY_SOURCE_NONE;
 	}
 

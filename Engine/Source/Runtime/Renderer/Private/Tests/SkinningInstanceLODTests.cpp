@@ -108,7 +108,8 @@ bool FSkinningCacheInstanceRangesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A later change has a later layout generation"), B.LayoutGeneration > A.LayoutGeneration);
 
 	// History survives a resize; the range's generation moves, the other range's does not.
-	Instances.PublishStates(0, A);
+	const FSkinningCacheInstances::FSceneInstances SceneInstances{ .FirstInstanceId = 0, .NumInstances = A.NumInstances };
+	Instances.PublishStates(0, A, SceneInstances);
 	const_cast<FSkinningCacheInstances::FInstance&>(Instances.GetInstances(A)[1]).LODIndex = 0;
 	const uint32 GenerationB = B.LayoutGeneration;
 	Instances.ResizeRange(A, 6, 3);

@@ -27,8 +27,7 @@ namespace UE::SkinnedGeometry::Private
 	{
 		FRDGBufferSRVRef Vertices = nullptr;
 		FRDGBufferSRVRef States = nullptr;
-		uint32 NumStateRanges = 0;
-		uint32 FirstStateWord = 0;
+		uint32 NumInstanceStates = 0;
 	};
 
 	struct FDefaultViews
@@ -74,7 +73,7 @@ FSkinnedGeometry FSkinningSceneExtension::GetSkinnedGeometry(FRDGBuilder& GraphB
 		const FSkinningCache& Cache = SkinningCacheScheduler->GetCache();
 		FRDGBufferRef Vertices = Cache.RegisterVertexBuffer(GraphBuilder);
 		const FSkinningCacheInstances::FStateBuffers States = Cache.GetInstances().GetStateBuffers(GraphBuilder);
-		if (!Vertices || !States.StateData)
+		if (!Vertices || !States.InstanceStates)
 		{
 			return {};
 		}
@@ -82,9 +81,8 @@ FSkinnedGeometry FSkinningSceneExtension::GetSkinnedGeometry(FRDGBuilder& GraphB
 		CacheViews = &GraphBuilder.Blackboard.Create<FCacheViews>(FCacheViews
 		{
 			  .Vertices = GraphBuilder.CreateSRV(Vertices)
-			, .States = States.StateData
-			, .NumStateRanges = States.NumStateRanges
-			, .FirstStateWord = States.FirstStateWord
+			, .States = States.InstanceStates
+			, .NumInstanceStates = States.NumInstanceStates
 		});
 	}
 
@@ -95,10 +93,9 @@ FSkinnedGeometry FSkinningSceneExtension::GetSkinnedGeometry(FRDGBuilder& GraphB
 	FSkinnedGeometry Geometry;
 	Geometry.Vertices = CacheViews->Vertices;
 	Geometry.States = CacheViews->States;
-	Geometry.PrimitiveId = uint32(HeaderData->PrimitiveSceneInfo->GetPersistentIndex().Index);
+	Geometry.InstanceId = uint32(HeaderData->PrimitiveSceneInfo->GetInstanceSceneDataOffset());
 	Geometry.VertexFactoryFlags = UE::HLSL::PackSkinningCacheVertexFactoryFlags(NumPoseBytes, bHasHighPrecisionTangents);
-	Geometry.NumStateRanges = CacheViews->NumStateRanges;
-	Geometry.FirstStateWord = CacheViews->FirstStateWord;
+	Geometry.NumInstanceStates = CacheViews->NumInstanceStates;
 	Geometry.LODIndex = LODIndex;
 	Geometry.Source = FSkinnedGeometry::ESource::SkinningCache;
 	return Geometry;
@@ -128,11 +125,10 @@ namespace UE::SkinnedGeometry
 		Parameters.SkinnedGeometryPreviousPositions = Geometry.PreviousPositions ? Geometry.PreviousPositions : Defaults->Positions;
 		Parameters.SkinnedGeometryTangents = Geometry.Tangents ? Geometry.Tangents : Defaults->Tangents;
 		Parameters.SkinnedGeometrySource = uint32(Geometry.Source);
-		Parameters.SkinnedGeometryPrimitiveId = Geometry.PrimitiveId;
+		Parameters.SkinnedGeometryInstanceId = Geometry.InstanceId;
 		Parameters.SkinnedGeometryLODIndex = uint32(Geometry.LODIndex);
 		Parameters.SkinnedGeometryVertexFactoryFlags = Geometry.VertexFactoryFlags;
-		Parameters.SkinnedGeometryNumStateRanges = Geometry.NumStateRanges;
-		Parameters.SkinnedGeometryFirstStateWord = Geometry.FirstStateWord;
+		Parameters.SkinnedGeometryNumInstanceStates = Geometry.NumInstanceStates;
 		Parameters.SkinnedGeometryHasTangents = Geometry.HasTangents() ? 1u : 0u;
 		return Parameters;
 	}

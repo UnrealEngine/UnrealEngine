@@ -72,7 +72,13 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 			}
 		}
 
-		StateValidation.Validate(GraphBuilder, UploadedWords, Tracked, Instances.GetStateDataBuffer(), Instances.GetUploadedFirstStateWord());
+		const FSkinningCacheStateValidation::FExpectedStates Expected
+		{
+			.Words = UploadedWords,
+			.InstanceIds = Instances.GetUploadedStateInstanceIds()
+		};
+
+		StateValidation.Validate(GraphBuilder, Expected, Tracked, Instances.GetInstanceStateBuffer());
 	}
 	else
 	{

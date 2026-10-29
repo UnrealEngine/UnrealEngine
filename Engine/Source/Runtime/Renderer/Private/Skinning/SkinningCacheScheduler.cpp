@@ -285,7 +285,24 @@ void FSkinningCacheScheduler::LaunchPlan(FRDGBuilder& GraphBuilder, const FSkinn
 
 	Packet->PlanTask = GraphBuilder.AddCommandListSetupTask([this, Packet](FRHICommandList& RHICmdList)
 	{
-		Cache->Plan(RHICmdList, *Packet);
+		const auto GetSceneInstances = [this](int32 PrimitiveIndex)
+		{
+			const FPrimitiveSceneInfo* SceneInfo = Scene.GetPrimitiveSceneInfo(SceneData::FPrimitiveId{ PrimitiveIndex });
+			if (!SceneInfo || SceneInfo->GetInstanceSceneDataOffset() == INDEX_NONE)
+			{
+				return FSkinningCacheInstances::FSceneInstances();
+			}
+
+			checkf(SceneInfo->Proxy->IsSkinnedMesh(), TEXT("Instance LOD overrides require PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH: culling skips the state load for other primitives."));
+
+			return FSkinningCacheInstances::FSceneInstances
+			{
+				.FirstInstanceId = uint32(SceneInfo->GetInstanceSceneDataOffset()),
+				.NumInstances = uint32(SceneInfo->GetNumInstanceSceneDataEntries())
+			};
+		};
+
+		Cache->Plan(RHICmdList, *Packet, GetSceneInstances);
 
 	}, MakeArrayView({ Packet->SelectTask, FSkinningDeformationInputs::GetGatherTask(GraphBuilder) }));
 }
@@ -313,8 +330,19 @@ bool FSkinningCacheScheduler::CommitPlan(FRDGBuilder& GraphBuilder)
 		Packet->PlanTask.Wait();
 	}
 
+	Packet->Capacities.States.NumSceneInstances = uint32(Scene.GPUScene.GetNumInstances());
 	Cache->CommitPlan(GraphBuilder, *Packet);
 	return true;
+}
+
+void FSkinningCacheScheduler::ReserveInstanceStates(FRDGBuilder& GraphBuilder)
+{
+	if (!UE::SkinningCache::IsAvailable(Scene.GetShaderPlatform()))
+	{
+		return;
+	}
+
+	Cache->GetInstances().ReserveInstanceStates(GraphBuilder, uint32(Scene.GPUScene.GetNumInstances()));
 }
 
 void FSkinningCacheScheduler::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs)

@@ -214,11 +214,11 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 		const bool bHasDynamicMeshBounds = LoadDynamicMeshBounds(DrawCommandDesc.DynamicMeshBoundsIndex, LocalBoundsCenter, LocalBoundsExtent);
 
 		// Instances with an LOD override draw only at that LOD, without the screen size bands.
-		const FInstanceLODOverride LODOverride = GetInstanceLODOverride(InstanceData.PrimitiveId, InstanceId - uint(PrimitiveData.InstanceSceneDataOffset));
+		const FInstanceLODOverride LODOverride = GetInstanceLODOverride(InstanceId, PrimitiveData.Flags);
 		bool bDrawsAtThisLOD = true;
 		if (LODOverride.bOverridden)
 		{
-			bDrawsAtThisLOD = GetInstanceLODOverrideLOD(LoadInstanceLODOverrideState(LODOverride.StateIndex)) == DrawCommandDesc.MeshLODIndex;
+			bDrawsAtThisLOD = GetInstanceLODOverrideLOD(LODOverride.State) == DrawCommandDesc.MeshLODIndex;
 		}
 		const bool bUseScreenSizeBands = !LODOverride.bOverridden;
 

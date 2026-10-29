@@ -75,6 +75,9 @@ public:
 	/** Builds the adjacencies the selection created and skins the entries of this graph's plan, once. */
 	void Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs);
 
+	/** Every render: the instance states cover every GPU scene instance id. */
+	void ReserveInstanceStates(FRDGBuilder& GraphBuilder);
+
 	/** End of a render: reads the render's instance visibility back for later plans. */
 	void CaptureVisibilityFeedback(FRDGBuilder& GraphBuilder);
 

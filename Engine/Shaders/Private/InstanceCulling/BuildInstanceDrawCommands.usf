@@ -37,12 +37,10 @@
 #include "../ComputeShaderUtils.ush"
 
 // Per-instance LODs are pass parameters: some passes (e.g. Lumen card capture) have no scene uniform buffer.
-ByteAddressBuffer InstanceLODOverrides_StateData;
-uint InstanceLODOverrides_NumStateRanges;
-uint InstanceLODOverrides_FirstStateWord;
-#define InstanceLODOverrideStateData InstanceLODOverrides_StateData
-#define InstanceLODOverrideNumStateRanges InstanceLODOverrides_NumStateRanges
-#define InstanceLODOverrideFirstStateWord InstanceLODOverrides_FirstStateWord
+ByteAddressBuffer InstanceLODOverrides_InstanceStates;
+uint InstanceLODOverrides_NumInstanceStates;
+#define InstanceLODOverrideInstanceStates InstanceLODOverrides_InstanceStates
+#define InstanceLODOverrideNumInstanceStates InstanceLODOverrides_NumInstanceStates
 #include "InstanceLODOverride.ush"
 
 RWBuffer<uint> InstancesInView;
@@ -385,11 +383,11 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 #endif
 
 	// Instances with an LOD override draw only at that LOD, without the screen size bands.
-	const FInstanceLODOverride LODOverride = GetInstanceLODOverride(InstanceData.PrimitiveId, InstanceId - uint(PrimitiveData.InstanceSceneDataOffset));
+	const FInstanceLODOverride LODOverride = GetInstanceLODOverride(InstanceId, PrimitiveData.Flags);
 	bool bDrawsAtThisLOD = true;
 	if (LODOverride.bOverridden)
 	{
-		bDrawsAtThisLOD = GetInstanceLODOverrideLOD(LoadInstanceLODOverrideState(LODOverride.StateIndex)) == DrawCommandDesc.MeshLODIndex;
+		bDrawsAtThisLOD = GetInstanceLODOverrideLOD(LODOverride.State) == DrawCommandDesc.MeshLODIndex;
 	}
 	const bool bUseScreenSizeBands = !LODOverride.bOverridden;
 

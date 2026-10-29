@@ -519,7 +519,7 @@ public:
 	 * each primitive's draw mode), Allocate (slot tables match the decision) and Emit (skin work in Packet, BLAS updates, entry tables for
 	 * the instance tracker, draw mode switches, stats).
 	 */
-	void Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet);
+	void Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet, FSkinningCacheInstances::FGetSceneInstances GetSceneInstances);
 
 	/** Before the plan: the storage buffer exists (ray tracing geometry points at it). */
 	void PrepareStorage(FRDGBuilder& GraphBuilder);
@@ -735,9 +735,7 @@ private:
 		uint32 NumBones = 0;
 		uint32 CurrentTransformSlot = 0;
 
-		uint32 NumStateBytes = 0;
-		uint32 FirstStateWord = 0;
-		uint32 NumStateRanges = 0;
+		uint32 InstanceId = 0;
 		int32 PrimitiveIndex = INDEX_NONE;
 		uint32 InstanceIndex = 0;
 

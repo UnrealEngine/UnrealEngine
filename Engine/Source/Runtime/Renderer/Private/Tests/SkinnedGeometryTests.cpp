@@ -38,27 +38,20 @@ namespace UE::SkinnedGeometryTests
 		return FVector3f(float(Half * 100 + Vertex), float(Vertex) + 0.5f, -float(Half + 1));
 	}
 
-	struct FStates
+	// Instance 0 is served at LOD 2 from pose half 1, instance 1 has no entry, instance 2 is at LOD 1, instance 3 is not overridden.
+	// Each instance holds its state word, then its state index.
+	TArray<uint32> MakeInstanceStates()
 	{
-		TArray<uint32> Words;
-		uint32 NumStateRanges = 0;
-		uint32 FirstStateWord = 0;
-	};
-
-	// Primitive 0 is served at LOD 2 from pose half 1, primitive 1 has no entry, primitive 2 is at LOD 1, primitive 3 has no states.
-	FStates MakeStates()
-	{
-		FStates States;
-		States.NumStateRanges = 4;
-		States.FirstStateWord = 2 * States.NumStateRanges;
-		States.Words = { 0, 1, 1, 1, 2, 1, 0, 0 };
-
 		const bool bIsCurrentPoseHalfOne = true;
 		const bool bIsOtherPoseHalfOne = false;
-		States.Words.Add(MakeState(LODIndex, EntryOffset, bIsCurrentPoseHalfOne));
-		States.Words.Add(MakeState(LODIndex, NoEntry, bIsOtherPoseHalfOne));
-		States.Words.Add(MakeState(1, EntryOffset, bIsOtherPoseHalfOne));
-		return States;
+
+		return
+		{
+			MakeState(LODIndex, EntryOffset, bIsCurrentPoseHalfOne), 0,
+			MakeState(LODIndex, NoEntry, bIsOtherPoseHalfOne), 1,
+			MakeState(1, EntryOffset, bIsOtherPoseHalfOne), 2,
+			INSTANCE_LOD_OVERRIDE_NOT_OVERRIDDEN, INSTANCE_LOD_OVERRIDE_NOT_OVERRIDDEN
+		};
 	}
 
 	TArray<uint32> MakeStorage(uint32 NumPoseBytes)
@@ -113,19 +106,19 @@ namespace UE::SkinnedGeometryTests
 		return Result;
 	}
 
-	FSkinnedGeometry MakeCacheGeometry(FRDGBuilder& GraphBuilder, uint32 PrimitiveId)
+	FSkinnedGeometry MakeCacheGeometry(FRDGBuilder& GraphBuilder, uint32 InstanceId)
 	{
 		const bool bHasHighPrecisionTangents = false;
 		const uint32 NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
-		FStates States = MakeStates();
+		TArray<uint32> InstanceStates = MakeInstanceStates();
+		const uint32 NumInstanceStates = uint32(InstanceStates.Num() / 2);
 
 		FSkinnedGeometry Geometry;
 		Geometry.Vertices = GraphBuilder.CreateSRV(CreateByteAddressBuffer(GraphBuilder, TEXT("SkinnedGeometryTests.Vertices"), MakeStorage(NumPoseBytes)));
-		Geometry.States = GraphBuilder.CreateSRV(CreateByteAddressBuffer(GraphBuilder, TEXT("SkinnedGeometryTests.States"), MoveTemp(States.Words)));
-		Geometry.PrimitiveId = PrimitiveId;
+		Geometry.States = GraphBuilder.CreateSRV(CreateByteAddressBuffer(GraphBuilder, TEXT("SkinnedGeometryTests.States"), MoveTemp(InstanceStates)));
+		Geometry.InstanceId = InstanceId;
 		Geometry.VertexFactoryFlags = UE::HLSL::PackSkinningCacheVertexFactoryFlags(NumPoseBytes, bHasHighPrecisionTangents);
-		Geometry.NumStateRanges = States.NumStateRanges;
-		Geometry.FirstStateWord = States.FirstStateWord;
+		Geometry.NumInstanceStates = NumInstanceStates;
 		Geometry.LODIndex = LODIndex;
 		Geometry.Source = FSkinnedGeometry::ESource::SkinningCache;
 		return Geometry;
@@ -199,16 +192,16 @@ bool FSkinnedGeometryReadTest::RunTest(const FString& Parameters)
 	{
 		TEXT("A state without an entry (budget overflow) has no geometry"),
 		TEXT("A state at another LOD has no geometry"),
-		TEXT("A primitive without states has no geometry"),
-		TEXT("A primitive past the state ranges has no geometry"),
+		TEXT("An instance that is not overridden has no geometry"),
+		TEXT("An instance past the instance states has no geometry"),
 	};
 
 	for (uint32 Case = 0; Case < UE_ARRAY_COUNT(UnservedCases); ++Case)
 	{
-		const uint32 PrimitiveId = Case + 1;
-		const TArray<float> Unserved = ReadOnGPU([PrimitiveId](FRDGBuilder& GraphBuilder)
+		const uint32 InstanceId = Case + 1;
+		const TArray<float> Unserved = ReadOnGPU([InstanceId](FRDGBuilder& GraphBuilder)
 		{
-			return MakeCacheGeometry(GraphBuilder, PrimitiveId);
+			return MakeCacheGeometry(GraphBuilder, InstanceId);
 		});
 
 		TestTrue(UnservedCases[Case], HasNoSource(Unserved));

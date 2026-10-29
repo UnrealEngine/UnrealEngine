@@ -3,6 +3,7 @@
 #pragma once
 
 #include "/Engine/Shared/InstanceLODOverrideDefinitions.h"
+#include "/Engine/Shared/SceneDefinitions.h"
 
 // 0 on platforms without the instanced skinning cache, where no primitive has per-instance LODs: the lookups are constant false and the
 // shaders do not reference the state and feedback buffers (no binding slots).
@@ -10,47 +11,41 @@
 #define INSTANCE_LOD_OVERRIDES 1
 #endif
 
-// One buffer: each primitive's first state and number of states (two words, indexed by primitive), then the state words from FirstStateWord.
 // Passes without the scene uniform buffer bind the parameters themselves and define these first.
-#ifndef InstanceLODOverrideStateData
-#define InstanceLODOverrideStateData Scene.InstanceLODOverrides.StateData
-#define InstanceLODOverrideNumStateRanges Scene.InstanceLODOverrides.NumStateRanges
-#define InstanceLODOverrideFirstStateWord Scene.InstanceLODOverrides.FirstStateWord
+#ifndef InstanceLODOverrideInstanceStates
+#define InstanceLODOverrideInstanceStates Scene.InstanceLODOverrides.InstanceStates
+#define InstanceLODOverrideNumInstanceStates Scene.InstanceLODOverrides.NumInstanceStates
 #endif
 
 struct FInstanceLODOverride
 {
+	uint State;
 	uint StateIndex;
 	bool bOverridden;
 };
 
-// An instance past its primitive's states is not overridden until the next selection covers the instance count change.
-FInstanceLODOverride GetInstanceLODOverride(uint PrimitiveId, uint InstanceIndex)
+FInstanceLODOverride GetInstanceLODOverride(uint InstanceId, uint PrimitiveFlags)
 {
 	FInstanceLODOverride LODOverride;
+	LODOverride.State = INSTANCE_LOD_OVERRIDE_NOT_OVERRIDDEN;
 	LODOverride.StateIndex = 0u;
 	LODOverride.bOverridden = false;
 
 #if INSTANCE_LOD_OVERRIDES
-	LODOverride.bOverridden = TryGetInstanceLODOverrideStateIndexFrom(InstanceLODOverrideStateData, InstanceLODOverrideNumStateRanges, PrimitiveId, InstanceIndex, LODOverride.StateIndex);
+	BRANCH
+	if ((PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0u)
+	{
+		if (InstanceId < InstanceLODOverrideNumInstanceStates)
+		{
+			const uint2 InstanceState = InstanceLODOverrideInstanceStates.Load2(InstanceId * INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES);
+			LODOverride.State = InstanceState.x;
+			LODOverride.StateIndex = InstanceState.y;
+		}
+	}
+
+	LODOverride.bOverridden = LODOverride.State != INSTANCE_LOD_OVERRIDE_NOT_OVERRIDDEN;
 #endif
 	return LODOverride;
-}
-
-uint LoadInstanceLODOverrideState(uint StateIndex)
-{
-	return InstanceLODOverrideStateData.Load((InstanceLODOverrideFirstStateWord + StateIndex) * 4u);
-}
-
-// OutState is 0 when the instance is not overridden.
-bool TryGetInstanceLODOverrideState(uint PrimitiveId, uint InstanceIndex, out uint OutState)
-{
-#if INSTANCE_LOD_OVERRIDES
-	return TryGetInstanceLODOverrideStateFrom(InstanceLODOverrideStateData, InstanceLODOverrideNumStateRanges, InstanceLODOverrideFirstStateWord, PrimitiveId, InstanceIndex, OutState);
-#else
-	OutState = 0u;
-	return false;
-#endif
 }
 
 // One bit per state: the instance was drawn in a view or into a shadow page this frame.

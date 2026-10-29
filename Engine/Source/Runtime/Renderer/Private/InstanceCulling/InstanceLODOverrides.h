@@ -10,11 +10,10 @@
 
 class FScene;
 
-/** Scene.InstanceLODOverrides: per-instance state words (InstanceLODOverride.ush). */
+/** Scene.InstanceLODOverrides: a state word and a state index per GPU scene instance, interleaved (InstanceLODOverride.ush). */
 BEGIN_SHADER_PARAMETER_STRUCT(FInstanceLODOverrideParameters, RENDERER_API)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, StateData)
-	SHADER_PARAMETER(uint32, NumStateRanges)
-	SHADER_PARAMETER(uint32, FirstStateWord)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, InstanceStates)
+	SHADER_PARAMETER(uint32, NumInstanceStates)
 END_SHADER_PARAMETER_STRUCT()
 
 DECLARE_SCENE_UB_STRUCT(FInstanceLODOverrideParameters, InstanceLODOverrides, RENDERER_API)
