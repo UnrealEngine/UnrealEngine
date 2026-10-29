@@ -78,15 +78,30 @@ bool FTrajectoryExportAssetInfo::IsExportPathValid() const
 	return bDirectoryExists;
 }
 
+FString FTrajectoryExportAssetInfo::GetTargetObjectPath() const
+{
+	if (AssetName.IsEmpty() || FolderPath.Path.IsEmpty())
+	{
+		return FString();
+	}
+
+	// Object paths require the "Package.Object" form (e.g. /Game/Folder/Name.Name), not just the package path.
+	const FString PackageName = FolderPath.Path / AssetName;
+	return PackageName + TEXT(".") + AssetName;
+}
+
 bool FTrajectoryExportAssetInfo::DoesAssetExistAtPath() const
 {
-	FString ObjectPath = FolderPath.Path / AssetName;
-	
+	const FString ObjectPath = GetTargetObjectPath();
+	if (ObjectPath.IsEmpty())
+	{
+		return false;
+	}
+
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
-	const bool bAssetExists = AssetData.IsValid();
-	
-	return bAssetExists;
+
+	return AssetData.IsValid();
 }
 
 bool FTrajectoryExportAssetInfo::CanCreateAsset() const
@@ -171,31 +186,36 @@ void UTrajectoryExportOperation::GenerateAssets(const FTrajectoryExportContext& 
 {
 	Progress.EnterProgressFrame(1.0f, LOCTEXT("ExportOperationProgress_GenerateAssets", "Generating asset(s)..."));
 	
+	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+
+	// If overwriting is enabled and an asset already exists at the target path, reuse it in place.
+	// This must run before CreateUniqueAssetName() below: that call always resolves to a free name
+	// (e.g. Foo_01) when Foo already exists, so checking against its result would never find a match.
+	if (Context.Settings.bShouldOverwriteExistingFiles)
+	{
+		const FString ExistingObjectPath = Context.AssetInfo.GetTargetObjectPath();
+
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		const FAssetData ExistingAssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ExistingObjectPath));
+
+		// GetAsset() loads the asset if it isn't already in memory (e.g. authored in a previous session).
+		if (UAnimSequence* ExistingObject = Cast<UAnimSequence>(ExistingAssetData.GetAsset()))
+		{
+			// ExportDataToAssets() resets and repopulates this asset in place.
+			AssetToProcess = ExistingObject;
+			return;
+		}
+	}
+
 	FString FinalPackageName;
 	FString FinalAssetName;
 
-	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-	
 	// Get unique names before creating the respective package and asset(s).
 	{
 		FString PackagePath = Context.AssetInfo.FolderPath.Path.IsEmpty() ? TEXT("/Game") : Context.AssetInfo.FolderPath.Path;
 		FString BasePackagePath = Context.AssetInfo.FolderPath.Path + "/"; //Context.AssetInfo.AssetName;
-		
-		AssetToolsModule.Get().CreateUniqueAssetName(BasePackagePath, Context.AssetInfo.AssetName, FinalPackageName,FinalAssetName);		
-	}
 
-	// Attempt to overwrite asset(s) if possible.
-	if (Context.Settings.bShouldOverwriteExistingFiles)
-	{
-		UPackage* ExistingPackage = FindPackage(nullptr, *FinalPackageName);
-		UAnimSequence* ExistingObject = Cast<UAnimSequence>(StaticFindObject(UAnimSequence::StaticClass(), ExistingPackage, *FinalAssetName));
-		
-		if (ExistingObject)
-		{
-			// store in batch operation variable
-			AssetToProcess = ExistingObject;
-			return;
-		}
+		AssetToolsModule.Get().CreateUniqueAssetName(BasePackagePath, Context.AssetInfo.AssetName, FinalPackageName,FinalAssetName);
 	}
 
 	if (FinalPackageName.EndsWith(FinalAssetName))
@@ -527,12 +547,19 @@ void UTrajectoryExportOperation::NotifyUserOfResults(const FTrajectoryExportCont
 		FNotificationInfo Notification(FText::GetEmpty());
 		Notification.ExpireDuration = NotificationDuration;
 		Notification.ExpireDuration = 10.f;
-		Notification.Hyperlink = FSimpleDelegate::CreateLambda([Asset = GeneratedAsset]()
+		
+		// Capture the path (not a weak pointer): the hyperlink fires on click, possibly after a GC has
+		// collected the freshly exported asset, so resolve a fresh FAssetData from the registry then.
+		// AssetToProcess is valid for both newly created and overwritten assets here.
+		const FSoftObjectPath ExportedAssetPath(AssetToProcess.Get());
+		Notification.Hyperlink = FSimpleDelegate::CreateLambda([ExportedAssetPath]()
 		{
-			// Select all new assets and show them in the content browser.
+			// Select the exported asset and show it in the content browser.
+			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+			const TArray<FAssetData> AssetsToSelect = { AssetRegistry.GetAssetByObjectPath(ExportedAssetPath.GetWithoutSubPath()) };
+
 			const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-			TArray<FAssetData> NewAssetsData = { Asset.Get() };
-			ContentBrowserModule.Get().SyncBrowserToAssets(NewAssetsData);
+			ContentBrowserModule.Get().SyncBrowserToAssets(AssetsToSelect);
 		});
 
 		Notification.HyperlinkText = LOCTEXT("OpenGeneratedAssetFromTrajectory", "Browse to asset");

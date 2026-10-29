@@ -74,7 +74,8 @@ struct FTrajectoryExportSettings
 	bool bEnableRootMotion = true;
 
 	/** Will not produce keys on bones that are not animated, reducing size on disk of the resulting files. */
-	UPROPERTY(EditAnywhere, meta=(DisplayName="Export Only Animated Bones", HideInDetailPanel), Category = "Settings")
+	// Hidden for now: not yet implemented (the export always writes all bone tracks).
+	UPROPERTY(EditAnywhere, meta=(DisplayName="Export Only Animated Bones", EditCondition="false", EditConditionHides), Category = "Settings")
 	bool bShouldExportOnlyAnimatedBones = true;
 
 	/** All export settings are valid and trajectory can be generated without issues from them */
@@ -105,6 +106,9 @@ struct FTrajectoryExportAssetInfo
 	/** Path to skeletal mesh to be used and assigned to the exported asset. */
 	UPROPERTY(VisibleAnywhere, Category = "Information")
 	FSoftObjectPath SkeletalMesh;
+
+	/** Full object path of the target asset, e.g. "/Game/Folder/Name.Name". Empty if AssetName or FolderPath is unset. */
+	UE_API FString GetTargetObjectPath() const;
 
 	UE_API bool IsExportPathValid() const;
 	UE_API bool DoesAssetExistAtPath() const;
