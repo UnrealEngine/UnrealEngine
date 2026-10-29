@@ -178,7 +178,7 @@ const TCHAR* LexToString(EPathKind Kind)
 
 const TCHAR* LexToString(EFlags Flags)
 {
-	static_assert((int32)EFlags::Count == 6, "Missing handling of an EFlags value");
+	static_assert((int32)EFlags::Count == 7, "Missing handling of an EFlags value");
 	switch (Flags)
 	{
 		case EFlags::None: return TEXT("None");
@@ -187,6 +187,7 @@ const TCHAR* LexToString(EFlags Flags)
 		case EFlags::Final: return TEXT("Final");
 		case EFlags::EpicInternalScope: return TEXT("EpicInternalScope");
 		case EFlags::EditorIgnoreAccessSpecifiers: return TEXT("EditorIgnoreAccessSpecifiers");
+		case EFlags::IgnoreConstructorAccessSpecifier: return TEXT("IgnoreConstructorAccessSpecifier");
 	}
 	return TEXT("<Invalid>");
 }
@@ -354,6 +355,11 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 		if (TargetData.IsAbstract())
 		{
 			return false;
+		}
+		// A factory-instantiated class waives its constructor access specifier, so construction reads as public.
+		if (TargetData.IsIgnoreConstructorAccessSpecifier())
+		{
+			return true;
 		}
 	}
 	else if (AccessType == EAccessType::Write && !TargetData.IsVar())

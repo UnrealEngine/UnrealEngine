@@ -60,8 +60,14 @@ enum class EFlags : uint8
 	// and the VM always use the declared access; editor access providers and data validation read this flag and decide
 	// whether to waive the field's own specifier, epic_internal included. Kept in cooked payloads, which cooked editors load.
 	EditorIgnoreAccessSpecifiers = 1 << 4,
+	// Set on class paths declared with @ignore_constructor_access_specifier: instances come from an editor factory (e.g., asset,
+	// text and price pickers) rather than from an authored archetype instantiation. The Verse path injector also sets it on every
+	// subclass path, so CanConstruct treats the constructor access specifier of the whole family as public without walking the
+	// class chain, and data validation does not treat the members the factory fills as the author's own edits. Kept in cooked
+	// payloads like EditorIgnoreAccessSpecifiers.
+	IgnoreConstructorAccessSpecifier = 1 << 5,
 
-	Count = 6
+	Count = 7
 };
 ENUM_CLASS_FLAGS(EFlags);
 COREUOBJECT_API const TCHAR* LexToString(EFlags Flags);
@@ -119,6 +125,7 @@ struct FPathData
 	[[nodiscard]] bool IsFinal() const;
 	[[nodiscard]] bool IsEpicInternalScope() const;
 	[[nodiscard]] bool IsEditorIgnoreAccessSpecifiers() const;
+	[[nodiscard]] bool IsIgnoreConstructorAccessSpecifier() const;
 private:
 	friend class FVersePathRegistry;
 	uint32 Generation = 0;
@@ -852,6 +859,11 @@ inline bool FPathData::IsEpicInternalScope() const
 inline bool FPathData::IsEditorIgnoreAccessSpecifiers() const
 {
 	return EnumHasAnyFlags(Flags, EFlags::EditorIgnoreAccessSpecifiers);
+}
+
+inline bool FPathData::IsIgnoreConstructorAccessSpecifier() const
+{
+	return EnumHasAnyFlags(Flags, EFlags::IgnoreConstructorAccessSpecifier);
 }
 
 inline FOnVersePathRegistryUpdated& FVersePathRegistry::OnRegistryUpdated()

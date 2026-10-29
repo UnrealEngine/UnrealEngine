@@ -131,6 +131,25 @@ AUTORTFM_DISABLE static bool IsEditorIgnoreAccessSpecifiers(const uLang::CSemant
 	return false;
 }
 
+// True when the class, or one of its super classes, declares @ignore_constructor_access_specifier. Walking the chain here bakes the
+// inherited answer into every subclass path, so the registry never has to follow ClassSuper at runtime.
+AUTORTFM_DISABLE static bool HasIgnoreConstructorAccessSpecifier(const uLang::CSemanticProgram& SemanticProgram, const uLang::CClass& ClassDefinition)
+{
+	const uLang::CClass* AttributeClass = SemanticProgram.FindDefinitionByVersePath<uLang::CClass>("/Verse.org/Native/ignore_constructor_access_specifier");
+	if (!AttributeClass)
+	{
+		return false;
+	}
+	for (const uLang::CClass* RelatedClass = &ClassDefinition; RelatedClass; RelatedClass = RelatedClass->GetSuperClass())
+	{
+		if (RelatedClass->GetAttributes().HasAttributeClass(AttributeClass, SemanticProgram))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 FVersePathVisitor::FVersePathVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram,
 	TSet<TPair<FString,FString>>& InClassToImportedClassPath, UE::VersePathRegistry::FRegistryBuilder& InRegistryBuilder)
 	: SemanticProgram(InSemanticProgram)
@@ -316,13 +335,20 @@ UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* 
 	PathDesc.ClassSuper = UE::Core::FStrongVersePath(SuperPath);
 	PathDesc.Interfaces = MoveTemp(SuperInterfacePaths);
 	PathDesc.Flags = EFlags::None;
-	if (!bIsInterface && Class->IsAbstract())
+	if (!bIsInterface)
 	{
-		PathDesc.Flags |= EFlags::Abstract;
-	}
-	if (!bIsInterface && Class->GetEffectAttributable().HasAttributeClass(SemanticProgram->_finalClass, *SemanticProgram))
-	{
-		PathDesc.Flags |= EFlags::Final;
+		if (Class->IsAbstract())
+		{
+			PathDesc.Flags |= EFlags::Abstract;
+		}
+		if (Class->GetEffectAttributable().HasAttributeClass(SemanticProgram->_finalClass, *SemanticProgram))
+		{
+			PathDesc.Flags |= EFlags::Final;
+		}
+		if (HasIgnoreConstructorAccessSpecifier(*SemanticProgram, *ClassDefinition))
+		{
+			PathDesc.Flags |= EFlags::IgnoreConstructorAccessSpecifier;
+		}
 	}
 	PathDesc.Parent = UE::Core::FStrongVersePath(GetEnclosingDefinitionPath(ClassDefinition));
 	check(PathDesc.Parent.IsValidHandle());

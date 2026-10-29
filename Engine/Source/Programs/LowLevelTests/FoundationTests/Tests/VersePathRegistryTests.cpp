@@ -40,6 +40,7 @@ public:
 	void RunPathKindChangeOnReRegistrationTests();
 	void RunRegisterUnregisterTests();
 	void RunEditorIgnoreAccessSpecifiersTests();
+	void RunIgnoreConstructorAccessSpecifierTests();
 	void RunSerializedPathIndexTests();
 	void RunSerializedPathStabilityTests();
 	void RunSerializedPathLoadResaveTests();
@@ -2816,6 +2817,93 @@ void FVersePathRegistryTestsBase::RunEditorIgnoreAccessSpecifiersTests()
 	TestTrue(TEXT("EditorIgnoreAccessSpecifiers flag kept when editor-only data is filtered"), LoadedHasEditorIgnoreAccessSpecifiersFlag(RoundTrip(true)));
 }
 
+void FVersePathRegistryTestsBase::RunIgnoreConstructorAccessSpecifierTests()
+{
+	using namespace UE::VersePathRegistry;
+	using namespace UE::Core;
+
+	/*
+		Owner := module:
+			@ignore_constructor_access_specifier
+			FactoryClass<internal> := class<internal> {}
+			FactorySubclass<public> := class<internal>(FactoryClass) {}   # inherits the attribute; the injector bakes the flag onto its path
+			UnbakedSubclass<public> := class<internal>(FactoryClass) {}   # same shape registered WITHOUT the flag: the registry does not walk ClassSuper
+			@ignore_constructor_access_specifier
+			AbstractFactoryClass<public> := class<abstract><internal> {}
+			PlainClass<public> := class<internal> {}
+		Foreign := module {}
+	*/
+	const FStrongVersePath OwnerModulePath("/example.com/Owner");
+	const FStrongVersePath FactoryClassPath("/example.com/Owner/FactoryClass");
+	const FStrongVersePath FactorySubclassPath("/example.com/Owner/FactorySubclass");
+	const FStrongVersePath UnbakedSubclassPath("/example.com/Owner/UnbakedSubclass");
+	const FStrongVersePath AbstractFactoryClassPath("/example.com/Owner/AbstractFactoryClass");
+	const FStrongVersePath PlainClassPath("/example.com/Owner/PlainClass");
+	const FStrongVersePath ForeignModulePath("/example.com/Foreign");
+
+	FRegistryBuilder Builder(TEXT("Owner"));
+	Builder.RegisterPath({ .Path = OwnerModulePath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+	Builder.RegisterPath({ .Path = FactoryClassPath, .Parent = OwnerModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ConstructorAccess = EAccess::Internal, .Flags = EFlags::IgnoreConstructorAccessSpecifier });
+	Builder.RegisterPath({ .Path = FactorySubclassPath, .Parent = OwnerModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ConstructorAccess = EAccess::Internal, .ClassSuper = FactoryClassPath, .Flags = EFlags::IgnoreConstructorAccessSpecifier });
+	Builder.RegisterPath({ .Path = UnbakedSubclassPath, .Parent = OwnerModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ConstructorAccess = EAccess::Internal, .ClassSuper = FactoryClassPath });
+	Builder.RegisterPath({ .Path = AbstractFactoryClassPath, .Parent = OwnerModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ConstructorAccess = EAccess::Internal, .Flags = EFlags::Abstract | EFlags::IgnoreConstructorAccessSpecifier });
+	Builder.RegisterPath({ .Path = PlainClassPath, .Parent = OwnerModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ConstructorAccess = EAccess::Internal });
+	Builder.RegisterPath({ .Path = ForeignModulePath, .Parent {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
+
+	auto HasIgnoreConstructorAccessSpecifierFlag = [](const FVersePathRegistry& Registry, const FWeakVersePath Path)
+		{
+			FPathData PathData;
+			return Registry.TryGetPathData(Path, PathData) && PathData.IsIgnoreConstructorAccessSpecifier();
+		};
+
+	{
+		FVersePathRegistry Registry;
+		Registry.RegisterPackagePaths(Builder);
+
+		TestTrue(TEXT("IgnoreConstructorAccessSpecifier flag survives registration"), HasIgnoreConstructorAccessSpecifierFlag(Registry, FactoryClassPath));
+		TestTrue(TEXT("Subclass carries the IgnoreConstructorAccessSpecifier flag the injector baked onto it"), HasIgnoreConstructorAccessSpecifierFlag(Registry, FactorySubclassPath));
+		TestFalse(TEXT("Subclass registered without the flag does not inherit it through ClassSuper"), HasIgnoreConstructorAccessSpecifierFlag(Registry, UnbakedSubclassPath));
+		TestFalse(TEXT("Untagged sibling has no IgnoreConstructorAccessSpecifier flag"), HasIgnoreConstructorAccessSpecifierFlag(Registry, PlainClassPath));
+
+		TestTrue(TEXT("Untagged internal class constructable from its own module"), Registry.CanConstruct(OwnerModulePath, PlainClassPath));
+		TestFalse(TEXT("Untagged internal class not constructable from a foreign module"), Registry.CanConstruct(ForeignModulePath, PlainClassPath));
+		TestTrue(TEXT("IgnoreConstructorAccessSpecifier internal class constructable from a foreign module"), Registry.CanConstruct(ForeignModulePath, FactoryClassPath));
+		TestTrue(TEXT("Subclass of an IgnoreConstructorAccessSpecifier class constructable from a foreign module"), Registry.CanConstruct(ForeignModulePath, FactorySubclassPath));
+		TestFalse(TEXT("Registry does not walk ClassSuper: unbaked subclass not constructable from a foreign module"), Registry.CanConstruct(ForeignModulePath, UnbakedSubclassPath));
+		TestFalse(TEXT("Abstract IgnoreConstructorAccessSpecifier class still not constructable"), Registry.CanConstruct(ForeignModulePath, AbstractFactoryClassPath));
+		// Only the constructor access specifier is waived
+		TestFalse(TEXT("IgnoreConstructorAccessSpecifier internal class still unreadable from a foreign module"), Registry.CanRead(ForeignModulePath, FactoryClassPath));
+	}
+
+	auto RoundTrip = [&Builder](bool bFilterEditorOnly)
+		{
+			TArray<uint8> Buffer;
+			FCustomVersionContainer WrittenVersions;
+			{
+				FMemoryWriter MemWriter(Buffer);
+				MemWriter.SetFilterEditorOnly(bFilterEditorOnly);
+				MemWriter << Builder;
+				WrittenVersions = MemWriter.GetCustomVersions();
+			}
+
+			FRegistryBuilder Loaded;
+			FMemoryReader MemReader(Buffer);
+			MemReader.SetCustomVersions(WrittenVersions);
+			MemReader << Loaded;
+			return Loaded;
+		};
+
+	auto LoadedHasIgnoreConstructorAccessSpecifierFlag = [&FactoryClassPath](const FRegistryBuilder& Loaded)
+		{
+			FRegistryBuilder::FPathDesc PathDesc;
+			return Loaded.Find(FactoryClassPath, PathDesc) && EnumHasAnyFlags(PathDesc.Flags, EFlags::IgnoreConstructorAccessSpecifier);
+		};
+
+	TestTrue(TEXT("IgnoreConstructorAccessSpecifier flag kept when editor-only data is kept"), LoadedHasIgnoreConstructorAccessSpecifierFlag(RoundTrip(false)));
+	// Cooked editors load payloads saved with editor-only data filtered
+	TestTrue(TEXT("IgnoreConstructorAccessSpecifier flag kept when editor-only data is filtered"), LoadedHasIgnoreConstructorAccessSpecifierFlag(RoundTrip(true)));
+}
+
 // Simulate how a VM object will serialize an index pointing into a registry blob and must be able to 
 // resolve the weak verse path from that index, even after the blob is deserialized+registered+ResetAfterLoad.
 void FVersePathRegistryTestsBase::RunSerializedPathIndexTests()
@@ -3104,6 +3192,12 @@ TEST_CASE("VersePathRegistry::EditorIgnoreAccessSpecifiers", "[VersePathRegistry
 {
 	FVersePathRegistryTestsBase Tests;
 	Tests.RunEditorIgnoreAccessSpecifiersTests();
+}
+
+TEST_CASE("VersePathRegistry::IgnoreConstructorAccessSpecifier", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunIgnoreConstructorAccessSpecifierTests();
 }
 
 TEST_CASE("VersePathRegistry::SerializedPathIndex", "[VersePathRegistry]")
