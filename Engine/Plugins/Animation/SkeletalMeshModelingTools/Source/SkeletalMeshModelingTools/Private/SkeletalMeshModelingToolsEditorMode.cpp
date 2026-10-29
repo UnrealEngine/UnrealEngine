@@ -1396,6 +1396,11 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 					}
 					WeakThis->SelectionManager->SetMeshSelectionTypeAndMode(ElementMode, TopoMode,  TopoMode != UGeometrySelectionManager::EMeshTopologyMode::None);
 					TransactionsAPI->EndUndoTransaction();
+
+					if (TopoMode != UGeometrySelectionManager::EMeshTopologyMode::None)
+					{
+						WeakThis->LastActiveGeometrySelectionTopologyMode = TopoMode;
+					}
 					
 					if (UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>())
 					{
@@ -1752,7 +1757,12 @@ void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolMana
 	// Disable element selection modes while tool is active
 	SetSuspendGeometrySelection(true);
 
-	LastActivatedToolName = InToolManager->GetActiveToolName(InSide);
+	const FString ActiveToolName = InToolManager->GetActiveToolName(InSide);
+	if (ActiveToolName != LastActivatedToolName)
+	{
+		PreviousActivatedToolName = LastActivatedToolName;
+		LastActivatedToolName = ActiveToolName;
+	}
 }
 
 bool USkeletalMeshModelingToolsEditorMode::MouseEnter(FEditorViewportClient* /*ViewportClient*/, FViewport* /*Viewport*/, int32 /*X*/, int32 /*Y*/)
@@ -2811,16 +2821,33 @@ void USkeletalMeshModelingToolsEditorMode::ShowQuickAccessMenu()
 
 		const FModelingToolsManagerCommands& Commands = FModelingToolsManagerCommands::Get();
 
+		UGeometrySelectionManager::EMeshTopologyMode TopologyMode = WeakThis->LastActiveGeometrySelectionTopologyMode;
+		if (WeakThis->SelectionManager && WeakThis->SelectionManager->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None)
+		{
+			TopologyMode = WeakThis->SelectionManager->GetMeshTopologyMode();
+		}
+		const bool bShowPolygroupModes = TopologyMode == UGeometrySelectionManager::EMeshTopologyMode::Polygroup;
+
 		MenuBuilder.BeginSection("SelectionMode", LOCTEXT("QuickAccessSelectionSection", "Selection"));
 		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_NoSelection);
-		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshVertices);
-		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshEdges);
-		MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshTriangles);
+		if (bShowPolygroupModes)
+		{
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_GroupCorners);
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_GroupEdges);
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_GroupFaces);
+		}
+		else
+		{
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshVertices);
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshEdges);
+			MenuBuilder.AddMenuEntry(Commands.MeshSelectionModeAction_MeshTriangles);
+		}
 		MenuBuilder.EndSection();
 
-		if (!bToolActive && !WeakThis->LastActivatedToolName.IsEmpty())
+		const FString& RecentToolName = bToolActive ? WeakThis->PreviousActivatedToolName : WeakThis->LastActivatedToolName;
+		if (!RecentToolName.IsEmpty())
 		{
-			if (const TSharedPtr<FUICommandInfo>* ToolCommand = WeakThis->ToolIdentifierToCommand.Find(WeakThis->LastActivatedToolName))
+			if (const TSharedPtr<FUICommandInfo>* ToolCommand = WeakThis->ToolIdentifierToCommand.Find(RecentToolName))
 			{
 				if (ToolCommand->IsValid())
 				{
