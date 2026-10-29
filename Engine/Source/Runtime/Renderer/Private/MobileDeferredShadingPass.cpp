@@ -138,6 +138,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		SHADER_PARAMETER_STRUCT_REF(FMobileDirectionalLightShaderParameters, MobileDirectionalLight)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileDeferredCommonParameters, MobileDeferredCommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -183,7 +184,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 			PermutationVector.Set<FEnableAmbientLightingVolume>(false);
 		}
 
-		PermutationVector.Set<FAmbientLightingVolumeBilinearUpsample>(PermutationVector.Get<FEnableAmbientLightingVolume>() && MobileUsesAmbientLightingVolumeBilinearUpsample(Platform));
+		PermutationVector.Set<FAmbientLightingVolumeBilinearUpsample>(PermutationVector.Get<FEnableAmbientLightingVolume>() && PlatformUsesAmbientLightingVolumeBilinearUpsample(Platform));
 		
 		return PermutationVector;
 	}
@@ -236,7 +237,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 			PermutationVector.Set<FEnableAmbientLightingVolume>(false);
 		}
 
-		PermutationVector.Set<FAmbientLightingVolumeBilinearUpsample>(PermutationVector.Get<FEnableAmbientLightingVolume>() && MobileUsesAmbientLightingVolumeBilinearUpsample(ShaderPlatform));
+		PermutationVector.Set<FAmbientLightingVolumeBilinearUpsample>(PermutationVector.Get<FEnableAmbientLightingVolume>() && PlatformUsesAmbientLightingVolumeBilinearUpsample(ShaderPlatform));
 
 		return PermutationVector;
 	}
@@ -413,6 +414,7 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDFAOUpsampleParameters, DFAOUpsampleParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyDiffuseLightingParameters, SkyDiffuseLighting)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -444,7 +446,7 @@ public:
 			return false;
 		}
 
-		if (PermutationVector.Get<FAmbientLightingVolumeBilinearUpsample>() != MobileUsesAmbientLightingVolumeBilinearUpsample(Parameters.Platform))
+		if (PermutationVector.Get<FAmbientLightingVolumeBilinearUpsample>() != PlatformUsesAmbientLightingVolumeBilinearUpsample(Parameters.Platform))
 		{
 			return false;
 		}
@@ -662,6 +664,7 @@ void RenderReflectionEnvironmentSkyLighting(
 	PassParameters.View = View.GetShaderParameters();
 	PassParameters.ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
 	PassParameters.AmbientLightingVolumeBakedTints = AmbientLightingVolumeBakedTints;
+	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 
 	// DFAO
 	if (DynamicBentNormalAOTexture != nullptr)
@@ -702,7 +705,7 @@ void RenderReflectionEnvironmentSkyLighting(
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FMobileSSRQuality>(MobileSSRQuality);
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FSkyShadowing>(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FDiffuseFromCapture>(PlatformSupportsDiffuseFromCapture(View.GetShaderPlatform()));
-	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FAmbientLightingVolumeBilinearUpsample>(MobileUsesAmbientLightingVolumeBilinearUpsample(View.GetShaderPlatform()));
+	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FAmbientLightingVolumeBilinearUpsample>(PlatformUsesAmbientLightingVolumeBilinearUpsample(View.GetShaderPlatform()));
 
 	TShaderMapRef<FMobileReflectionEnvironmentSkyLightingPS> PixelShader(View.ShaderMap, PermutationVector);
 		
@@ -782,6 +785,7 @@ static void RenderDirectionalLight(
 	FMobileDirectionalLightFunctionPS::FParameters PassParameters;
 	PassParameters.MobileDirectionalLight = Scene.UniformBuffers.MobileDirectionalLightUniformBuffers[LightingChannel + 1];
 	PassParameters.AmbientLightingVolumeBakedTints = AmbientLightingVolumeBakedTints;
+	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, DirectionalLight);
 	PassParameters.MobileDeferredCommonParameters.LightFeatureFade = 1.0f;
@@ -799,7 +803,9 @@ static void RenderDirectionalLight(
 	const bool bDynamicSkyLight = IsMobileSceneWithDynamicSkyLight(Scene);
 	const bool bEnableSkyLight = bDynamicSkyLight && View.Family->EngineShowFlags.SkyLighting;
 	const bool bDynamicShadows = DirectionalLight.Proxy->CastsDynamicShadow() && View.Family->EngineShowFlags.DynamicShadows;
-	const bool bEnableALVs = AmbientLightingVolumeBakedTints.AmbientLightingVolumeBakedTintsEnabled > 0;
+	// A single volume per voxel is never baked, but the lighting passes still sample it directly unless mobile multi-view is enabled.
+	const bool bEnableALVs = AmbientLightingVolumeBakedTints.AmbientLightingVolumeBakedTintsEnabled > 0
+		|| (PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(View.GetShaderPlatform()) && !View.Aspects.IsMobileMultiViewEnabled() && View.AmbientLightingVolumeViewData.GPUInstanceCount > 0);
 
 	// Add to emissive in SceneColor
 	if (bInlineReflectionAndSky && !bDynamicSkyLight)
@@ -1403,7 +1409,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableCSM>(ShadowQuality > 0);
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FShadowQuality>(FMath::Clamp(ShadowQuality, 1, 3));
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableAmbientLightingVolume>(bEnableALVs);
-			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FAmbientLightingVolumeBilinearUpsample>(bEnableALVs && MobileUsesAmbientLightingVolumeBilinearUpsample(ShaderPlatform));
+			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FAmbientLightingVolumeBilinearUpsample>(bEnableALVs && PlatformUsesAmbientLightingVolumeBilinearUpsample(ShaderPlatform));
 
 			FMaterialShaderTypes ShaderTypesToGet;
 			ShaderTypesToGet.AddShaderType<FMobileDirectionalLightFunctionPS>(PermutationVector.ToDimensionValueId());

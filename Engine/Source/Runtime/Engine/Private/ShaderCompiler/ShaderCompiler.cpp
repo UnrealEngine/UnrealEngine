@@ -4198,6 +4198,11 @@ void GlobalBeginCompileShader(
 		const bool bAmbientLightingVolumeExperimentalEnableForLumen = EnableForLumenIniValue.Get((EShaderPlatform)Target.Platform) > 0;
 		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN, (bSupportAmbientLightingVolumes && bAmbientLightingVolumeExperimentalEnableForLumen ? 1 : 0));
 	}
+	{
+		static FShaderPlatformCachedIniValue<int32> SingleVolumePerVoxelIniValue(TEXT("r.AmbientLightingVolume.SingleVolumePerVoxel"));
+		const bool bAmbientLightingVolumeSingleVolumePerVoxel = SingleVolumePerVoxelIniValue.Get((EShaderPlatform)Target.Platform) > 0;
+		SET_SHADER_DEFINE(Input.Environment, PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL, (bSupportAmbientLightingVolumes && bAmbientLightingVolumeSingleVolumePerVoxel ? 1 : 0));
+	}
 
 	bool bSupportLocalFogVolumes = false;
 	{

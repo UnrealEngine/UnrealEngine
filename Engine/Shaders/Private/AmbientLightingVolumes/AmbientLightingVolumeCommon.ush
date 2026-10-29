@@ -43,6 +43,7 @@ struct FAmbientLightingVolumeGPUInstanceData
 // The world culling 3D texture is made of (1 + ALVWorldCullingMaxVoxelInstanceCount) blocks of ALVWorldCullingDataResolution.z depth slices along Z.
 // The first block stores the culled instance count of each voxel in a depth slice, the second block stores the first instance index of each voxel in a depth slice, and so on.
 // Grouping all the counts (then all the first indices...) together makes sampling the count of neighbouring voxels more cache coherent.
+// With r.AmbientLightingVolume.SingleVolumePerVoxel, only the first block exists, and it stores the voxel's highest priority instance index plus one instead of the count, or 0 when the voxel is empty.
 // Returns the texel coordinate of the ListIndex-th element of the list of the voxel at VoxelCoord.
 uint3 GetALVWorldCullingDataTexel(uint3 VoxelCoord, uint ListIndex)
 {
@@ -318,7 +319,7 @@ void ApplyAmbientLightingVolumeInstance(inout FALVSample ALVSample, uint Instanc
 #define BRUTEFORCE_ALV_SAMPLING 0
 
 // Position-based ALV instances sampling using a spatial acceleration structure. 
-// Used by Lumen when r.AmbientLightingVolume.EnableForLumen=1.
+// Used by Lumen when r.AmbientLightingVolume.EnableForLumen=1, and by the mobile deferred lighting passes with r.AmbientLightingVolume.SingleVolumePerVoxel.
 // DebugALVCount: returns -1 when outside the culling volume, otherwise returns the count of ambient light volumes.
 FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition, inout int DebugALVCount)
 {
@@ -326,6 +327,46 @@ FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition,
 
 	DebugALVCount = -1;
 
+#if PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL
+	// Low-end mobile devices perform best when branching as little as possible here, even if it means doing some
+	// unnecessary calculations for pixels with no ALV coverage. The optimizations below take advantage of the fact that
+	// pixels which are in empty voxels or outside the AABB voxel grid have no ALV coverage by definition, so evaluating
+	// any given ALV in the buffer at those pixels will produce the same result as an early out.
+
+	// Use the ALV in the nearest clamped voxel for pixels outside the AABB grid.
+	const float3 ALVWorldCullingAABBSize = ALVTranslatedWorldCullingAABBMax - ALVTranslatedWorldCullingAABBMin;
+	const float3 UVWs = saturate((TranslatedWorldPosition - ALVTranslatedWorldCullingAABBMin) / ALVWorldCullingAABBSize);
+	const uint3 ALVVoxelPos = min(uint3(UVWs * float3(ALVWorldCullingDataResolution)), ALVWorldCullingDataResolution - 1);
+
+	// World culling keeps at most one volume per voxel in this mode and stores its index plus one in slot 0, so the
+	// voxel's volume is read with a single fetch and zero means the voxel is empty.
+	const uint KeptInstanceIndexPlusOne = ALVWorldCullingDataTex[GetALVWorldCullingDataTexel(ALVVoxelPos, 0)];
+
+	// The voxel clamp above prevents us from distinguishing between pixels inside and outside the AABB grid for
+	// AmbientLightingVolumeVisualisePS, so we calculate that here. This should compile out of the lighting passes,
+	// since they discard DebugALVCount.
+	const bool bInsideCullingVolume = all(TranslatedWorldPosition >= ALVTranslatedWorldCullingAABBMin) && all(TranslatedWorldPosition <= ALVTranslatedWorldCullingAABBMax);
+	DebugALVCount = bInsideCullingVolume ? (KeptInstanceIndexPlusOne > 0 ? 1 : 0) : -1;
+
+	// Use the first ALV in the buffer for pixels in empty voxels.
+	const uint InstanceIndex = max(KeptInstanceIndexPlusOne, 1u) - 1u;
+	const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(InstanceIndex);
+	const float Coverage = GetAmbientLightingVolumeCoverage(ALVData, TranslatedWorldPosition);
+
+	// Read tints directly to skip over the coverage branch in ApplyAmbientLightingVolumeInstance().
+	const uint Offset = InstanceIndex * ALV_UINT4_PER_INSTANCE;
+	const float4 InstanceDiffuseTintAndDistanceFade = asfloat(ALVInsts[Offset + 4]);	// xyz = diffuse tint, w = view distance fade
+	const float3 InstanceDiffuseTint = InstanceDiffuseTintAndDistanceFade.xyz;
+	const float3 InstanceSpecularTint = asfloat(ALVInsts[Offset + 5].xyz);
+	const float FadedCoverage = Coverage * InstanceDiffuseTintAndDistanceFade.w;
+
+	// Lerp tints directly to skip over the blend mode branch in ApplyAmbientLightingVolumeInstance().
+	// Since only one ALV is retained per voxel, ALVs can never blend with one another.
+	ALVSample.DiffuseTint = lerp(1.0f.xxx, InstanceDiffuseTint, FadedCoverage.xxx);
+	ALVSample.SpecularTint = lerp(1.0f.xxx, InstanceSpecularTint, FadedCoverage.xxx);
+
+	return ALVSample;
+#else // PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL
 	if (any(TranslatedWorldPosition < ALVTranslatedWorldCullingAABBMin) || any(TranslatedWorldPosition > ALVTranslatedWorldCullingAABBMax))
 	{
 		return ALVSample;
@@ -357,6 +398,7 @@ FALVSample SampleAmbientLightingVolumesFromWorld(float3 TranslatedWorldPosition,
 			ApplyAmbientLightingVolumeInstance(ALVSample, InstanceIndex, TranslatedWorldPosition);
 		}
 	}
+#endif // PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL
 	return ALVSample;
 }
 

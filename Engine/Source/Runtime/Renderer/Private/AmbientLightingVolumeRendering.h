@@ -125,8 +125,8 @@ struct FAmbientLightingVolumeViewData
 bool ProjectSupportsAmbientLightingVolumes(FStaticShaderPlatform Platform);
 bool PlatformSupportsAmbientLightingVolumesOnLumen(FStaticShaderPlatform Platform);
 bool PlatformSupportsDiffuseFromCapture(FStaticShaderPlatform Platform);
-bool MobileUsesAmbientLightingVolumeBilinearUpsample(FStaticShaderPlatform Platform);
-bool AreRuntimeReflectionCapturesAllowed(FStaticShaderPlatform Platform);
+bool PlatformUsesAmbientLightingVolumeBilinearUpsample(FStaticShaderPlatform Platform);
+bool PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(FStaticShaderPlatform Platform);
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 bool ShouldRenderAmbientLightingVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 

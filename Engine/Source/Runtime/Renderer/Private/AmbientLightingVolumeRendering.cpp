@@ -97,6 +97,14 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeEnableForLumen(
 	TEXT("When enabled, Ambient Lighting Volumes also modulate the global illumination contribution evaluated by Lumen (HW and SW ray tracing). Default disabled."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeSingleVolumePerVoxel(
+	TEXT("r.AmbientLightingVolume.SingleVolumePerVoxel"), 0,
+	TEXT("Reduces ALV cost on low end platforms. The world culling pass keeps a single volume per voxel, which shaders read with one fetch instead of looping over a list.\n")
+	TEXT("Overlapping volumes don't blend, since each voxel only applies its highest priority volume, so partial overlaps can show voxel sized seams.\n")
+	TEXT("Overrides r.AmbientLightingVolume.WorldCullingMaxVoxelInstanceCount to 1, and disables the mobile deferred baked tints pass.\n")
+	TEXT("Set it per platform in Engine.ini. Shaders are recompiled when it changes."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeMobileBakedTintsDownsample(
 	TEXT("r.AmbientLightingVolume.MobileBakedTintsDownsample"), 2,
 	TEXT("Mobile deferred only. Downsample factor of the baked ambient lighting volume tints, upsampled by the lighting passes.\n")
@@ -156,8 +164,13 @@ static uint32 GetAmbientLightingVolumeWorldCullingVerticalSubdivision()
 	return FMath::Clamp((uint32)CVarAmbientLightingVolumeWorldCullingVerticalSubdivision.GetValueOnRenderThread(), 1u, 32u);
 }
 
-static uint32 GetAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount()
+static uint32 GetAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount(FStaticShaderPlatform Platform)
 {
+	if (PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(Platform))
+	{
+		return 1;
+	}
+
 	// This is the per voxel list length, not the submitted instance count (which is bounded by ALV_MAX_INSTANCE_COUNT).
 	// We do not allow more than 255 instances since culled indices might be stored as u8 values.
 	static_assert(ALV_MAX_INSTANCE_COUNT <= 255, "Culled instance indices might be stored as u8 values.");
@@ -197,22 +210,24 @@ bool PlatformSupportsAmbientLightingVolumesOnLumen(FStaticShaderPlatform Platfor
 	return ProjectSupportsAmbientLightingVolumes(Platform) && EnableForLumenIniValue.Get(Platform) > 0;
 }
 
-static bool ShouldAddALVsWorldCullingPass(FViewInfo& View)
-{
-	return View.AmbientLightingVolumeViewData.GPUInstanceCount > 0;
-}
-
-
 bool PlatformSupportsDiffuseFromCapture(FStaticShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<bool> DiffuseFromCaptureIniValue(TEXT("r.ReflectionCapture.DiffuseFromCapture"));
 	return ProjectSupportsAmbientLightingVolumes(Platform) && DiffuseFromCaptureIniValue.Get(Platform);
 }
 
-bool MobileUsesAmbientLightingVolumeBilinearUpsample(FStaticShaderPlatform Platform)
+bool PlatformUsesAmbientLightingVolumeBilinearUpsample(FStaticShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<int32> UpsampleMethodIniValue(TEXT("r.AmbientLightingVolume.MobileBakedTintsUpsampleMethod"));
-	return ProjectSupportsAmbientLightingVolumes(Platform) && UpsampleMethodIniValue.Get(Platform) == 1;
+	return IsMobilePlatform(Platform) && ProjectSupportsAmbientLightingVolumes(Platform) && UpsampleMethodIniValue.Get(Platform) == 1;
+}
+
+// Must match how PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL is set in ShaderCompiler.cpp
+// and how the "ALVSNGV" shader map key is appended in Shader.cpp.
+bool PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> SingleVolumePerVoxelIniValue(TEXT("r.AmbientLightingVolume.SingleVolumePerVoxel"));
+	return ProjectSupportsAmbientLightingVolumes(Platform) && SingleVolumePerVoxelIniValue.Get(Platform) > 0;
 }
 
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
@@ -240,6 +255,11 @@ bool ShouldRenderAmbientLightingVolumeVisualizationPass(const FScene* Scene, con
 	return false;
 }
 
+static bool ShouldAddALVsWorldCullingPass(FViewInfo& View)
+{
+	return View.AmbientLightingVolumeViewData.GPUInstanceCount > 0;
+}
+
 DECLARE_GPU_STAT(AmbientLightingVolumes);
 
 // Not emulated on OpenGL because the instance array is larger than the plain uniform storage GLES guarantees.
@@ -258,6 +278,13 @@ static void SetAmbientLightingVolumeInstanceConstants(FAmbientLightingVolumeUnif
 	if (ValidBytes > 0 && InstanceData!=nullptr)
 	{
 		FMemory::Memcpy(Dest, InstanceData, ValidBytes);
+	}
+	else
+	{
+		// With r.AmbientLightingVolume.SingleVolumePerVoxel, SampleAmbientLightingVolumesFromWorld() reads the first
+		// instance without testing whether the voxel holds one, so it is zeroed when there is nothing to copy. A zeroed
+		// instance has a falloff scale of zero, which makes its coverage zero at every position.
+		FMemory::Memzero(Dest, sizeof(FAmbientLightingVolumeGPUInstanceData));
 	}
 	// Optimisation: remaining bytes are left uninitialized.
 }
@@ -1327,8 +1354,14 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 #endif
 
 	// Create the 3D texture that will contain the world culled result: a block of depth slices with the per voxel instance count, followed by one block of depth slices per culled instance index.
-	const uint32 AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount = GetAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount();
-	const uint32 AmbientLightingVolumeWorldCullingSliceCount = AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount + 1; // +1 because the first block of depth slices is the culled instance count
+	const uint32 AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount = GetAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount(View.GetShaderPlatform());
+	uint32 AmbientLightingVolumeWorldCullingSliceCount = AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount + 1; // +1 because the first block of depth slices is the culled instance count
+	if (PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(View.GetShaderPlatform()))
+	{
+		// The first block of depth slices stores the voxel's instance index plus one instead of the count, so no other block is needed.
+		AmbientLightingVolumeWorldCullingSliceCount = 1;
+	}
+
 	// The texture Z dimension is (VerticalSubdivision * SliceCount): reduce the vertical subdivision only if that would exceed what the platform supports for volume textures.
 	const uint32 MaxWorldCullingVerticalSubdivision = FMath::Max(1u, uint32(GMaxVolumeTextureDimensions) / AmbientLightingVolumeWorldCullingSliceCount);
 	const uint32 AmbientLightingVolumeWorldCullingSize = GetAmbientLightingVolumeWorldCullingSize();
@@ -1451,7 +1484,8 @@ public:
 		return IsMobilePlatform(Parameters.Platform)
 			&& IsMobileDeferredShadingEnabled(Parameters.Platform)
 			&& ProjectSupportsAmbientLightingVolumes(Parameters.Platform)
-			&& PermutationVector.Get<FBilinearUpsample>() == MobileUsesAmbientLightingVolumeBilinearUpsample(Parameters.Platform);
+			&& !PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(Parameters.Platform)	// The lighting passes read the voxel's volume directly, so nothing is baked.
+			&& PermutationVector.Get<FBilinearUpsample>() == PlatformUsesAmbientLightingVolumeBilinearUpsample(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1483,7 +1517,8 @@ void RenderMobileAmbientLightingVolumeBakedTints(
 	{
 		bAnyViewHasVolumes |= View.AmbientLightingVolumeViewData.GPUInstanceCount > 0;
 	}
-	if (!bAnyViewHasVolumes)
+	// With r.AmbientLightingVolume.SingleVolumePerVoxel, the lighting passes sample the volumes directly, so nothing is baked.
+	if (!bAnyViewHasVolumes || PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(Views[0].GetShaderPlatform()))
 	{
 		return;
 	}
@@ -1491,7 +1526,7 @@ void RenderMobileAmbientLightingVolumeBakedTints(
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientLightingVolumes, "AmbientLightingVolumes.MobileBakeTints");
 
 	// One texture per view, like the distance field AO textures, so that views starting on an odd pixel never share a texel with their neighbor.
-	const bool bBilinearUpsample = MobileUsesAmbientLightingVolumeBilinearUpsample(Views[0].GetShaderPlatform());
+	const bool bBilinearUpsample = PlatformUsesAmbientLightingVolumeBilinearUpsample(Views[0].GetShaderPlatform());
 	const uint32 DownsampleFactor = GetMobileAmbientLightingVolumeBakedTintsDownsampleFactor();
 	const FIntPoint DownsampleFactor2D(DownsampleFactor, DownsampleFactor);
 

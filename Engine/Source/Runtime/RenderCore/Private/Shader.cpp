@@ -2457,6 +2457,14 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("ALVLMN"));
 		}
+
+		static FShaderPlatformCachedIniValue<int32> SingleVolumePerVoxelIniValue(TEXT("r.AmbientLightingVolume.SingleVolumePerVoxel"));
+		const bool bAmbientLightingVolumeSingleVolumePerVoxel = SingleVolumePerVoxelIniValue.Get(Platform) > 0;
+		if (bAmbientLightingVolumeSingleVolumePerVoxel)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("ALVSNGV"));
+		}
 	}
 
 	bool bSupportLocalFogVolumes = false;
