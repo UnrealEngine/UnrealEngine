@@ -139,7 +139,7 @@ struct FRayTracedLightingContext
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
 	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
-#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
+#endif
 
 	FRayCone RayCone;
 	uint2 TraceCoord;

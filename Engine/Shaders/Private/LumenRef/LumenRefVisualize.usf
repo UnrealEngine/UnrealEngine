@@ -13,14 +13,19 @@
 #include "LumenRef.ush"
 #include "LumenRefLightSampling.ush"
 #include "LumenRefWorldCache.ush"
+#include "LumenRefRayTracing.ush"
 
-#define LUMEN_REF_VISUALIZE_GEOMETRY_NORMALS			2
+#define LUMEN_REF_VISUALIZE_GEOMETRY_NORMALS		2
 #define LUMEN_REF_VISUALIZE_DIRECT_LIGHTING			3
 #define LUMEN_REF_VISUALIZE_WORLD_CACHE				4
 #define LUMEN_REF_VISUALIZE_WORLD_CACHE_BASE_COLOR	5
 
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
+
+StructuredBuffer<FHitGroupRootConstants> HitGroupData;
+StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 
 RWTexture2D<float3> RWSceneColor;
 
@@ -62,33 +67,29 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefVisualizeHardwareRayTracing)
 			LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
 			/*MeshSectionVisibilityTest*/ true);
 
-		#if LUMEN_HARDWARE_INLINE_RAYTRACING
-		{
-			Context.HitGroupData = HitGroupData;
-			Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
-			Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
-		}
-		#endif
+		Context.HitGroupData = HitGroupData;
+		Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+		Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
 		Context.InstanceMask = RAY_TRACING_MASK_OPAQUE;
 		Context.bUseReflectionCaptures = false;
 		Context.bHitLightingSkylight = false;
 		Context.bHitLightingDirectLighting = false;
 		Context.HitLightingShadowMode = 0;
+		Context.bForceOpaque = true;
 
 		float3 OutputColor = VisualizeTonemap(SampleSky(Ray.Direction) * View.PreExposure);
 
 		if (VisualizeMode == LUMEN_REF_VISUALIZE_DIRECT_LIGHTING)
 		{
-			FLumenRayHitBookmark Bookmark = (FLumenRayHitBookmark) 0;
-
 			FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
 			Payload.SetLumenPayload();
 			Payload.SetIndirectLightingRay();
 			Payload.SetIgnoreTranslucentMaterials();
 			Payload.SetRandom(0.5);
 
-			TraceLumenHitLightingRay(TLAS, Ray, Context, Bookmark, Payload);
+			FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
+			InvokeHitObject(TLAS, RayResult, Payload);
 
 			if (Payload.IsHit())
 			{
@@ -107,7 +108,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefVisualizeHardwareRayTracing)
 
 					OutputColor += SampleDirectLighting(
 						TLAS,
-						FarFieldTLAS,
+						HitGroupData,
+						RayTracingSceneMetadata,
+						RWInstanceHitCountBuffer,
 						/*bGBufferRay*/ false,
 						-Ray.Direction,
 						HitTranslatedWorldPosition,
@@ -121,14 +124,14 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefVisualizeHardwareRayTracing)
 		}
 		else
 		{
-			FLumenMinimalRayResult RayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
+			FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
 
 			if (RayResult.bHit)
 			{
 				OutputColor = float3(0, 0, 0);
 
 				bool bValidRayHit = RayResult.bFrontFace || RayResult.bTwoSided;
-				float3 HitGeometryWorldNormal = RayResult.HitNormal;
+				float3 HitGeometryWorldNormal = RayResult.WorldGeometryNormal;
 				float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * RayResult.HitT;
 
 				if (bValidRayHit)

@@ -476,13 +476,13 @@ FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldN
 				const FHashTableKey UnpackedHashTableKey = UnpackHashTableKey(HashTableKey);
 				float CellSize = GetWorldCacheCellSize(UnpackedHashTableKey.ClipmapIndex);
 
-				// #LUMEN_REF_TODO: share with key computations
-				// Snap world space position to clipmap origin in order to make cache stable in world space
-				float3 WorldPosition = TranslatedWorldPosition + WORLD_CACHE_POSITION_BIAS - DFHackToFloat(PrimaryView.PreViewTranslation);
-				WorldPosition = floor(WorldPosition / CellSize) * CellSize;
-				
+				// #LUMEN_REF_TODO: support LWC
+				float3 CameraWorldPosition = -DFHackToFloat(PrimaryView.PreViewTranslation);
+				int3 CameraCellCoord = int3(floor(CameraWorldPosition / CellSize));
+				int3 CellCoord = CameraCellCoord + ((((UnpackedHashTableKey.Coord - CameraCellCoord) & 0xFF) + 128) & 0xFF) - 128;
+
 				WorldCacheSample.CellSize = CellSize;
-				WorldCacheSample.CellMinTranslatedWorldPosition = WorldPosition + DFHackToFloat(PrimaryView.PreViewTranslation);
+				WorldCacheSample.CellMinTranslatedWorldPosition = CellCoord * CellSize + DFHackToFloat(PrimaryView.PreViewTranslation);
 			}
 		}
 	}

@@ -81,6 +81,7 @@ public:
 namespace LumenRef
 {
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
+	void ModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment);
 	void SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenRefRayTracingParameters& RayTracingParameters);
 	bool IsDebugEnabled();
 };
