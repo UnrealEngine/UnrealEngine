@@ -159,16 +159,6 @@ static TAutoConsoleVariable<bool> CVarOcclusionHistoryIdCache(
 	ECVF_RenderThreadSafe
 );
 
-static int32 GOcclusionFeedbackUntestedAsIndefinite = 0;
-static FAutoConsoleVariableRef CVarOcclusionFeedbackUntestedAsIndefinite(
-	TEXT("r.OcclusionFeedback.UntestedAsIndefinite"),
-	GOcclusionFeedbackUntestedAsIndefinite,
-	TEXT("A primitive without a real verdict in the latest readback (new, returning, or readback not caught up yet)\n")
-	TEXT("reuses its previous visible verdict or stays indefinite, instead of being treated as definitely unoccluded.\n")
-	TEXT("Avoids refreshing components' LastRenderTime (and the game thread ticking keyed on it) before the first real occlusion result.\n"),
-	ECVF_RenderThreadSafe
-);
-
 static int32 GVisualizeOccludedPrimitives = 0;
 static FAutoConsoleVariableRef CVarVisualizeOccludedPrimitives(
 	TEXT("r.VisualizeOccludedPrimitives"),
@@ -3041,30 +3031,24 @@ bool FGPUOcclusionPacket::OcclusionCullPrimitive(VisitorType& Visitor, FOcclusio
 			{
 				if (bUseOcclusionFeedback)
 				{
-					if (FeedbackVisibleTestPeriod > 1 || GOcclusionFeedbackUntestedAsIndefinite)
-					{
-						// Validate if the snapshot holds a real result for this primitive.
-						const uint32 SnapshotFrame = OcclusionFeedback.GetResultsFrameCounter();
-						if (PrimitiveOcclusionHistory->PendingOcclusionQueryFrames[SnapshotFrame % FOcclusionQueryHelpers::MaxBufferedOcclusionFrames] == SnapshotFrame)
-						{
-							bIsOccluded = OcclusionFeedback.IsOccluded(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
-							bOcclusionStateIsDefinite = true;
-						}
-						else if (!PrimitiveOcclusionHistory->WasOccludedLastFrame
-							&& OcclusionFrameCounter - PrimitiveOcclusionHistory->LastTestFrameNumber <= uint32(FeedbackVisibleTestPeriod))
-						{
-							// No result in the snapshot (submission throttled): carry the previous visible verdict forward.
-							// Occluded verdicts are never carried forward, so a missing result can never cull indefinitely.
-							bIsOccluded = PrimitiveOcclusionHistory->WasOccludedLastFrame;
-							bOcclusionStateIsDefinite = PrimitiveOcclusionHistory->OcclusionStateWasDefiniteLastFrame;
-						}
-						// Otherwise treat as visible and indefinite, like a missing query on the classic path.
-					}
-					else
+					// Validate if the snapshot holds a real result for this primitive.
+					const uint32 SnapshotFrame = OcclusionFeedback.GetResultsFrameCounter();
+					if (PrimitiveOcclusionHistory->PendingOcclusionQueryFrames[SnapshotFrame % FOcclusionQueryHelpers::MaxBufferedOcclusionFrames] == SnapshotFrame)
 					{
 						bIsOccluded = OcclusionFeedback.IsOccluded(FPrimitiveOcclusionHistoryKey(PrimitiveId, SubQuery));
 						bOcclusionStateIsDefinite = true;
 					}
+					else if (!PrimitiveOcclusionHistory->WasOccludedLastFrame
+						&& OcclusionFrameCounter - PrimitiveOcclusionHistory->LastTestFrameNumber <= uint32(FeedbackVisibleTestPeriod))
+					{
+						// No result in the snapshot (submission throttled, or readback not caught up yet with a recent test):
+						// carry the previous visible verdict forward. Occluded verdicts are never carried forward,
+						// so a missing result can never cull indefinitely.
+						bIsOccluded = PrimitiveOcclusionHistory->WasOccludedLastFrame;
+						bOcclusionStateIsDefinite = PrimitiveOcclusionHistory->OcclusionStateWasDefiniteLastFrame;
+					}
+					// Otherwise (new, returning, or not tested recently) treat as visible and indefinite, like a missing
+					// query on the classic path, so components' LastRenderTime is not refreshed before a real result.
 
 					// Only stably visible primitives are throttled (re-tested every N frames, staggered by
 					// ComponentId, i.e. the local PrimitiveId); occluded ones are still tested every frame, so the
