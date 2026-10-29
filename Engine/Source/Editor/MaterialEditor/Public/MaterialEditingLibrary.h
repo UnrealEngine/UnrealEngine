@@ -15,6 +15,8 @@
 
 class UMaterialExpressionComment;
 class UMaterialExpressionMaterialFunctionCall;
+class UMaterialExpressionNamedRerouteDeclaration;
+class UMaterialExpressionNamedRerouteUsage;
 class UMaterialFunction;
 class UMaterialInstance;
 class FMaterialUpdateContext;
@@ -845,6 +847,66 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	static UE_API TArray<FMaterialFunctionOutputInfo> GetMaterialFunctionOutputs(UMaterialFunctionInterface* Function);
+
+	/**
+	 * Adds a Named Reroute Declaration node to a Material or MaterialFunction. Wire a value into it with
+	 * ConnectMaterialExpressions, then read that value anywhere in the asset through usages made with
+	 * CreateNamedRerouteUsage. If another declaration in the asset already has Name, the new one gets a numbered name,
+	 * as in the editor; read the final name with get_editor_property("name").
+	 * Raises if the asset is neither a Material nor a MaterialFunction, or if Name is None.
+	 *
+	 * Like AddCommentBox, this edits the asset itself, not the copy an open Material Editor works on. The same applies
+	 * to CreateNamedRerouteUsage and SetNamedRerouteDeclaration.
+	 *
+	 * @param	MaterialOrFunction	Material or MaterialFunction asset to add the node to
+	 * @param	Name				Name shown on the declaration and on its usages
+	 * @param	NodeColor			Color of the declaration and of its usages
+	 * @param	NodePosX			Graph-space X of the new node
+	 * @param	NodePosY			Graph-space Y of the new node
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMaterialExpressionNamedRerouteDeclaration* CreateNamedRerouteDeclaration(UObject* MaterialOrFunction, FName Name, FLinearColor NodeColor, int32 NodePosX = 0, int32 NodePosY = 0);
+
+	/**
+	 * Sets the name and color of a Named Reroute Declaration. Its usages show the new name and color, since they read
+	 * both from the declaration. If another declaration in the asset already has Name, this one gets a numbered name,
+	 * as in the editor. The material is not recompiled, because neither the name nor the color affects its shaders;
+	 * set_editor_property on either one recompiles it.
+	 * Raises if Declaration is null, has been deleted, or is not in a Material or MaterialFunction, or if Name is None.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void UpdateNamedRerouteDeclaration(UMaterialExpressionNamedRerouteDeclaration* Declaration, FName Name, FLinearColor NodeColor);
+
+	/**
+	 * Adds a Named Reroute Usage node that outputs the value wired into Declaration, in the same asset and graph as the
+	 * declaration. A usage made with CreateMaterialExpression has no declaration and fails to compile until it is bound
+	 * with SetNamedRerouteDeclaration.
+	 * Raises if Declaration is null, has been deleted, or is not in a Material or MaterialFunction.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMaterialExpressionNamedRerouteUsage* CreateNamedRerouteUsage(UMaterialExpressionNamedRerouteDeclaration* Declaration, int32 NodePosX = 0, int32 NodePosY = 0);
+
+	/**
+	 * Makes Usage read from Declaration instead of the declaration it had, if any. Other usages are not affected.
+	 * Raises if either node is null, has been deleted, or is not in a Material or MaterialFunction, or if the two are in
+	 * different assets.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void SetNamedRerouteDeclaration(UMaterialExpressionNamedRerouteUsage* Usage, UMaterialExpressionNamedRerouteDeclaration* Declaration);
+
+	/**
+	 * Returns the declaration a Named Reroute Usage reads from, or None if it has none or its declaration has been
+	 * deleted. Raises if Usage is null, has been deleted, or is not in a Material or MaterialFunction.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMaterialExpressionNamedRerouteDeclaration* GetNamedRerouteDeclaration(UMaterialExpressionNamedRerouteUsage* Usage);
+
+	/**
+	 * Returns every Named Reroute Usage that reads from Declaration, in any graph of its asset.
+	 * Raises if Declaration is null, has been deleted, or is not in a Material or MaterialFunction.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API TArray<UMaterialExpressionNamedRerouteUsage*> GetNamedRerouteUsages(UMaterialExpressionNamedRerouteDeclaration* Declaration);
 
 private:
 	static void RecompileMaterialInternal(const TArray<UMaterial*>& Material, const FOnItemComplete* OnItemComplete);

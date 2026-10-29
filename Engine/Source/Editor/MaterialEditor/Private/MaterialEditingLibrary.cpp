@@ -25,6 +25,7 @@
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionNamedReroute.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "MaterialStatsCommon.h"
 #include "EditorSupportDelegates.h"
@@ -575,6 +576,46 @@ namespace MaterialEditingLibraryImpl
 			return false;
 		}
 		return true;
+	}
+
+	// Raises and returns null if the expression is null, is not owned by a Material or MaterialFunction, or has been
+	// deleted from it. A Python handle to a deleted expression still points at the same object, which keeps its outer.
+	// ArgumentName is the parameter name used in the error.
+	FMaterialExpressionCollection* RequireExpressionInCollection(const UMaterialExpression* Expression, const TCHAR* ArgumentName)
+	{
+		if (!Expression)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s must not be null."), ArgumentName));
+			return nullptr;
+		}
+
+		FMaterialExpressionCollection* Collection = GetExpressionCollection(Expression->GetOuter());
+		if (!Collection)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not in a Material or a MaterialFunction."), *Expression->GetPathName()));
+			return nullptr;
+		}
+
+		if (!IsValid(Expression) || !Collection->Expressions.ContainsByPredicate([Expression](const UMaterialExpression* Item) { return Item == Expression; }))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' has been deleted from its Material or MaterialFunction."), *Expression->GetPathName()));
+			return nullptr;
+		}
+		return Collection;
+	}
+
+	// Numbers Name, as the editor does, if another declaration in the same asset already has it.
+	void SetNamedRerouteNameAndColor(UMaterialExpressionNamedRerouteDeclaration* Declaration, FName Name, const FLinearColor& NodeColor)
+	{
+		// SetEditableName finds the other declarations through the Material or Function back-pointer, and
+		// CreateMaterialExpressionEx leaves Function null. The Material Editor links a function's expressions back to it
+		// the same way when it saves the function.
+		if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(Declaration->GetOuter()))
+		{
+			Declaration->Function = MaterialFunction;
+		}
+		Declaration->SetEditableName(Name.ToString());
+		Declaration->NodeColor = NodeColor;
 	}
 }
 
@@ -2831,4 +2872,131 @@ TArray<FMaterialFunctionOutputInfo> UMaterialEditingLibrary::GetMaterialFunction
 		OutputInfo.Description = FunctionOutput.ExpressionOutput->Description;
 	}
 	return OutputInfos;
+}
+
+UMaterialExpressionNamedRerouteDeclaration* UMaterialEditingLibrary::CreateNamedRerouteDeclaration(UObject* MaterialOrFunction, FName Name, FLinearColor NodeColor, int32 NodePosX, int32 NodePosY)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionCollection(MaterialOrFunction))
+	{
+		return nullptr;
+	}
+
+	if (Name.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Name must not be None."));
+		return nullptr;
+	}
+
+	MaterialOrFunction->Modify();
+
+	UMaterial* Material = Cast<UMaterial>(MaterialOrFunction);
+	UMaterialExpressionNamedRerouteDeclaration* Declaration = CastChecked<UMaterialExpressionNamedRerouteDeclaration>(
+		CreateMaterialExpressionEx(Material, Cast<UMaterialFunction>(MaterialOrFunction), UMaterialExpressionNamedRerouteDeclaration::StaticClass(), nullptr, NodePosX, NodePosY));
+	SetNamedRerouteNameAndColor(Declaration, Name, NodeColor);
+	NotifyMaterialEditorOfChange(Material);
+	return Declaration;
+}
+
+void UMaterialEditingLibrary::UpdateNamedRerouteDeclaration(UMaterialExpressionNamedRerouteDeclaration* Declaration, FName Name, FLinearColor NodeColor)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Declaration, TEXT("Declaration")))
+	{
+		return;
+	}
+
+	if (Name.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Name must not be None."));
+		return;
+	}
+
+	Declaration->Modify();
+	SetNamedRerouteNameAndColor(Declaration, Name, NodeColor);
+	Declaration->MarkPackageDirty();
+	NotifyMaterialEditorOfChange(Cast<UMaterial>(Declaration->GetOuter()));
+}
+
+UMaterialExpressionNamedRerouteUsage* UMaterialEditingLibrary::CreateNamedRerouteUsage(UMaterialExpressionNamedRerouteDeclaration* Declaration, int32 NodePosX, int32 NodePosY)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Declaration, TEXT("Declaration")))
+	{
+		return nullptr;
+	}
+
+	UObject* MaterialOrFunction = Declaration->GetOuter();
+	MaterialOrFunction->Modify();
+
+	UMaterial* Material = Cast<UMaterial>(MaterialOrFunction);
+	UMaterialExpressionNamedRerouteUsage* Usage = CastChecked<UMaterialExpressionNamedRerouteUsage>(
+		CreateMaterialExpressionEx(Material, Cast<UMaterialFunction>(MaterialOrFunction), UMaterialExpressionNamedRerouteUsage::StaticClass(), nullptr, NodePosX, NodePosY));
+	Usage->SubgraphExpression = Declaration->SubgraphExpression;
+	Usage->SetDeclaration(Declaration);
+	NotifyMaterialEditorOfChange(Material);
+	return Usage;
+}
+
+void UMaterialEditingLibrary::SetNamedRerouteDeclaration(UMaterialExpressionNamedRerouteUsage* Usage, UMaterialExpressionNamedRerouteDeclaration* Declaration)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Usage, TEXT("Usage")) || !RequireExpressionInCollection(Declaration, TEXT("Declaration")))
+	{
+		return;
+	}
+
+	// Copy and paste only looks for a usage's declaration in the usage's own asset, and a pointer into another asset's
+	// graph would make that asset a hidden dependency of this one.
+	if (Usage->GetOuter() != Declaration->GetOuter())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Usage '%s' and Declaration '%s' are in different assets ('%s' and '%s')."),
+			*Usage->GetName(), *Declaration->GetName(), *Usage->GetOuter()->GetPathName(), *Declaration->GetOuter()->GetPathName()));
+		return;
+	}
+
+	Usage->Modify();
+	Usage->SetDeclaration(Declaration);
+	Usage->MarkPackageDirty();
+	NotifyMaterialEditorOfChange(Cast<UMaterial>(Usage->GetOuter()));
+}
+
+UMaterialExpressionNamedRerouteDeclaration* UMaterialEditingLibrary::GetNamedRerouteDeclaration(UMaterialExpressionNamedRerouteUsage* Usage)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Usage, TEXT("Usage")))
+	{
+		return nullptr;
+	}
+
+	// Deleting a declaration marks it as garbage but leaves its usages pointing at it.
+	return IsValid(Usage->Declaration) ? Usage->Declaration.Get() : nullptr;
+}
+
+TArray<UMaterialExpressionNamedRerouteUsage*> UMaterialEditingLibrary::GetNamedRerouteUsages(UMaterialExpressionNamedRerouteDeclaration* Declaration)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	TArray<UMaterialExpressionNamedRerouteUsage*> Usages;
+
+	FMaterialExpressionCollection* Collection = RequireExpressionInCollection(Declaration, TEXT("Declaration"));
+	if (!Collection)
+	{
+		return Usages;
+	}
+
+	for (UMaterialExpression* Expression : Collection->Expressions)
+	{
+		UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
+		if (Usage && Usage->Declaration == Declaration)
+		{
+			Usages.Add(Usage);
+		}
+	}
+	return Usages;
 }
