@@ -1319,10 +1319,17 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 								if (RayTracingInstanceData.RayTracingGeometry != nullptr)
 								{
 									// Checks to make sure that the primitive gets the necessary update requests when the geometry is evicted or streamed out
-									checkf(!RayTracingInstanceData.RayTracingGeometry->GroupHandle.IsNull(),
-										TEXT("Static ray tracing instances must use a geometry assigned to the same group as returned by GetRayTracingGeometryGroupHandle()."));
-									checkf(RayTracingInstanceData.RayTracingGeometry->GroupHandle == PrimitiveRayTracingData.RayTracingGeometryGroupHandle,
-										TEXT("Static ray tracing instances must use a geometry assigned to the same group as returned by GetRayTracingGeometryGroupHandle()."));
+									checkf(!RayTracingInstanceData.RayTracingGeometry->GroupHandle.IsNull()
+										&& RayTracingInstanceData.RayTracingGeometry->GroupHandle == PrimitiveRayTracingData.RayTracingGeometryGroupHandle,
+										TEXT("Static ray tracing instances must use a geometry assigned to the same group as returned by GetRayTracingGeometryGroupHandle(). GroupHandle is null or mismatched: DebugName=%s, OwnerName=%s, GeometryGroupHandle=%u, PrimitiveGroupHandle=%u, ProxyOwnerName=%s, ProxyResourceName=%s, LOD=%d, Instance=%d."),
+										*RayTracingInstanceData.RayTracingGeometry->GetInitializer().DebugName.ToString(),
+										*RayTracingInstanceData.RayTracingGeometry->GetInitializer().OwnerName.ToString(),
+										GetTypeHash(RayTracingInstanceData.RayTracingGeometry->GroupHandle),
+										GetTypeHash(PrimitiveRayTracingData.RayTracingGeometryGroupHandle),
+										*SceneProxy->GetOwnerName().ToString(),
+										*SceneProxy->GetResourceName().ToString(),
+										LODIndex,
+										InstanceIndex);
 								}
 							}
 						}
