@@ -136,7 +136,8 @@ public:
 	static TArray<TEnumAsByte<EObjectTypeQuery>> GetCollisionChannels();
 
 	/**
-	 * Searches the scene for actors that match specific criteria.
+	 * Searches the scene for actors that match specific criteria. Actors removed from the scene
+	 * are not returned, even before the level is saved.
 	 * @param Filter The search criteria. Defaults to matching every actor in the level.
 	 * @return The actor descriptors that match the criteria.
 	 */

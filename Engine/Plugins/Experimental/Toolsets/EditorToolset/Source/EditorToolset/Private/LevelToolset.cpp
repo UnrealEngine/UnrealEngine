@@ -41,6 +41,7 @@
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Interface.h"
+#include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
@@ -234,6 +235,43 @@ namespace
 		return Actors;
 	}
 
+	// A destroyed actor keeps its descriptor until its emptied package is saved; unloading neither marks
+	// the actor garbage nor dirties its package, which is what separates the two.
+	bool IsDestroyedPendingSave(const AActor* Actor)
+	{
+		if (!Actor || IsValid(Actor))
+		{
+			return false;
+		}
+
+		const UPackage* Package = Actor->GetPackage();
+		return Package && Package->IsDirty();
+	}
+
+	bool IsDestroyedPendingSave(const FString& ActorPath, FName ActorPackage)
+	{
+		if (ActorPath.IsEmpty())
+		{
+			return false;
+		}
+
+		if (IsDestroyedPendingSave(FindObject<AActor>(nullptr, *ActorPath)))
+		{
+			return true;
+		}
+
+		if (ActorPackage.IsNone())
+		{
+			return false;
+		}
+
+		// Once the destroyed actor is collected there is no object left to ask, but its emptied external
+		// package stays loaded and dirty until the removal is saved. IsEmptyPackage would fully load a
+		// partly-loaded package, so a query never reaches it.
+		UPackage* Package = FindPackage(nullptr, *ActorPackage.ToString());
+		return Package && Package->IsDirty() && Package->IsFullyLoaded() && UPackage::IsEmptyPackage(Package);
+	}
+
 	// The instance guid of the level instance that directly holds the actor's level, or an invalid guid
 	// for actors in the world's own levels.
 	FGuid GetOwnerInstanceGuid(AActor* Actor)
@@ -352,7 +390,7 @@ namespace
 		for (const TPair<FGuid, const FWorldPartitionActorDescInstance*>& Entry : Snapshot.Descriptors)
 		{
 			const FName Folder = Entry.Value->GetFolderPath();
-			if (Folder.IsNone())
+			if (Folder.IsNone() || IsDestroyedPendingSave(Entry.Value->GetActorSoftPath().ToString(), Entry.Value->GetActorPackage()))
 			{
 				continue;
 			}
@@ -2032,7 +2070,10 @@ TArray<FActorDesc> ULevelToolset::QueryUnloadedActors(
 		Candidates.Add(GetInstanceGuid(Desc));
 	}
 	const TMap<FGuid, AActor*> LoadedActors = FindLoadedActors(Candidates);
-	Result.RemoveAll([&LoadedActors](const FActorDesc& Desc) { return LoadedActors.Contains(GetInstanceGuid(Desc)); });
+	Result.RemoveAll([&LoadedActors](const FActorDesc& Desc)
+	{
+		return LoadedActors.Contains(GetInstanceGuid(Desc)) || IsDestroyedPendingSave(Desc.ActorPath.ToString(), Desc.ActorPackage);
+	});
 	return Result;
 }
 
