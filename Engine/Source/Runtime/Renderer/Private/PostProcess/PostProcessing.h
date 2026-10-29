@@ -22,6 +22,7 @@ class FViewInfo;
 class FVirtualShadowMapArray;
 struct FLumenSceneFrameTemporaries;
 struct FMegaLightsFrameTemporaries;
+class FLumenRefFrameTemporaries;
 class FSceneUniformBuffer;
 struct FPostProcessingInputs;
 struct FMobilePostProcessingInputs;
@@ -58,6 +59,7 @@ void AddPostProcessingPasses(
 	FVirtualShadowMapArray* VirtualShadowMapArray,
 	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
+	const TSharedPtr<FLumenRefFrameTemporaries>& LumenRefFrameTemporaries,
 	const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 	FScreenPassTexture TSRFlickeringInput,
 	FRDGTextureRef& InstancedEditorDepthTexture);

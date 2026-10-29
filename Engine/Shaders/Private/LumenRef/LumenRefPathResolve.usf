@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#include "LumenRef.ush"
+#include "LumenRefWorldCache.ush"
+
+#ifndef THREADGROUP_SIZE
+	#define THREADGROUP_SIZE 1
+#endif
+
+Texture2D<float3> PathRadiance;
+Texture2D<float3> PathThroughput;
+Texture2D<uint> PathWorldCacheEntryIndex;
+
+RWTexture2D<float4> RWSceneColor;
+
+float MaxRayIntensity;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void LumenRefPathResolveCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint2 ScreenCoord = DispatchThreadId.xy + (uint2)View.ViewRectMinAndSize.xy;
+
+	if (all(DispatchThreadId.xy < (uint2)View.ViewRectMinAndSize.zw))
+	{
+		float3 Radiance = PathRadiance[ScreenCoord];
+
+		uint WorldCacheEntryIndex = PathWorldCacheEntryIndex[ScreenCoord];
+		if (WorldCacheEntryIndex < WorldCacheMaxEntries)
+		{
+			Radiance += PathThroughput[ScreenCoord] * SampleWorldCacheLighting(WorldCacheEntryIndex) * View.PreExposure;
+		}
+
+		float MaxRadianceComponent = max3(Radiance.x, Radiance.y, Radiance.z);
+		if (MaxRadianceComponent > MaxRayIntensity)
+		{
+			Radiance *= MaxRayIntensity / MaxRadianceComponent;
+		}
+
+		RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + float4(Radiance, 0.0);
+	}
+}

@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Change this to force recompilation of all LumenRef shaders
+#pragma message("UESHADERMETADATA_VERSION A3BA4D05-AF25-15E9-9B99-2F8A89EA1425")
+
+#define LUMEN_REF_MAX_TRAVERSAL_ITERATIONS	8192
+#define LUMEN_REF_MAX_LIGHT_INDEX			0xFFFFFFFF
+
+#if DEBUG_MODE
+	#include "../ShaderPrint.ush"
+	#define FontValue FontWhite
+	#define FontSelected FontRed
+	#define FontTitle FontEmerald
+	#define FontBackground float4(0, 0, 0, 0.25f)
+	typedef FShaderPrintContext FDebugContext;
+#else
+	struct FDebugContext
+	{
+	};
+#endif
+
+int2 DebugCursorPosition;
+
+int2 GetDebugScreenCoord()
+{
+	const int2 CursorPosition = all(DebugCursorPosition >= 0) ? DebugCursorPosition : View.CursorPosition * View.ViewResolutionFraction;
+	const int2 DebugScreenCoord = CursorPosition.x >= 0 ? View.ViewRectMin.xy + CursorPosition : -1;	
+	return DebugScreenCoord;
+}
+
+FDebugContext InitDebugContext(uint2 ScreenCoord, float2 StartPos)
+{
+	FDebugContext DebugContext;
+
+#if DEBUG_MODE
+	DebugContext = InitShaderPrintContext(all(ScreenCoord == GetDebugScreenCoord()), StartPos);
+
+	if (DebugContext.IsDrawLocked())
+	{
+		DebugContext.bIsActive = false;
+	}
+#endif
+
+	return DebugContext;
+}

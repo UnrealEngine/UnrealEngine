@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "RendererInterface.h"
+#include "RenderGraphResources.h"
+
+class FLumenRefWorldCacheState
+{
+public:
+	TRefCountPtr<FRDGPooledBuffer> CacheHashTable;
+	TRefCountPtr<FRDGPooledBuffer> CacheHeader;
+	TRefCountPtr<FRDGPooledBuffer> CacheData;
+	TRefCountPtr<FRDGPooledBuffer> CacheMaterial;
+	TRefCountPtr<FRDGPooledBuffer> CacheLighting;
+	uint32 MaxCacheEntries = 0;
+
+	void SafeRelease()
+	{
+		CacheHashTable.SafeRelease();
+		CacheHeader.SafeRelease();
+		CacheData.SafeRelease();
+		CacheMaterial.SafeRelease();
+		CacheLighting.SafeRelease();
+		MaxCacheEntries = 0;
+	}
+
+	uint64 GetGPUSizeBytes(bool bLogSizes) const;
+};
+
+class FLumenRefViewState
+{
+public:
+	FLumenRefWorldCacheState WorldCache;
+
+	void SafeRelease()
+	{
+		WorldCache.SafeRelease();
+	}
+
+	uint64 GetGPUSizeBytes(bool bLogSizes) const;
+};
