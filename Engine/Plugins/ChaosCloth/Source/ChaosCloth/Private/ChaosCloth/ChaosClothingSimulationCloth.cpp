@@ -1111,6 +1111,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			OutMaxVelocityScale = 1.f;
 			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
 			AppliedReferenceSpaceVelocity = FVec3(0.);
+			AppliedRotationBoneVelocity = FVec3(0.);
 			bDisableFictitiousForces = true;
 
 			// Reset to start pose
@@ -1130,6 +1131,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			OutMaxVelocityScale = 1.f;
 			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
 			AppliedReferenceSpaceVelocity = FVec3(0.);
+			AppliedRotationBoneVelocity = FVec3(0.);
 			bDisableFictitiousForces = true;
 			UE_LOGF(LogChaosCloth, Verbose, "Cloth in group Id %d Needs teleport.", GroupId);
 		}
@@ -1164,6 +1166,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			FClothingSimulationSolver::FReferenceSpaceTransforms(OldReferenceSpaceTransform, OldRotationReferenceBoneTransform),
 			FClothingSimulationSolver::FReferenceSpaceTransforms(ReferenceSpaceTransform, RotationReferenceBoneTransform),
 			AppliedReferenceSpaceVelocity,
+			AppliedRotationBoneVelocity,
 			AppliedReferenceSpaceAngularVelocity,
 			VelocityScaleSpace,
 			OutLinearVelocityScale,
@@ -1181,6 +1184,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			// Record this frame's velocity as zero
 			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
 			AppliedReferenceSpaceVelocity = FVec3(0.);
+			AppliedRotationBoneVelocity = FVec3(0.);
 		}
 		if (!Solver->IsLegacySolver())
 		{

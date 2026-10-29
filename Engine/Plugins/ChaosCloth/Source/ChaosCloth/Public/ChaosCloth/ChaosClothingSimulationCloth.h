@@ -240,8 +240,9 @@ namespace Chaos
 		// Reference space transform
 		FRigidTransform3 ReferenceSpaceTransform;  // TODO: Add override in the style of LODIndexOverride
 		FRigidTransform3 RotationReferenceBoneTransform = FRigidTransform3::Identity;  // Same as the reference bone transform without a rotation reference bone
-		FVec3 AppliedReferenceSpaceVelocity; // After scaling/clamping
-		FVec3 AppliedReferenceSpaceAngularVelocity; // After scaling/clamping
+		FVec3 AppliedReferenceSpaceVelocity = FVec3(0.); // After scaling/clamping
+		FVec3 AppliedRotationBoneVelocity = FVec3(0.); // After scaling/clamping
+		FVec3 AppliedReferenceSpaceAngularVelocity = FVec3(0.); // After scaling/clamping
 
 		// LOD data
 		TArray<TUniquePtr<FLODData>> LODData;

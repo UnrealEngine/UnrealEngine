@@ -192,6 +192,7 @@ namespace Chaos
 			const FReferenceSpaceTransforms& OldReferenceSpaceTransforms,
 			const FReferenceSpaceTransforms& ReferenceSpaceTransforms,
 			TVec3<FReal>& InOutAppliedReferenceVelocity, // Old reference velocity is passed in. New reference velocity is returned.
+			TVec3<FReal>& InOutAppliedRotationBoneVelocity, // Old rotation reference bone velocity is passed in. New one is returned.
 			TVec3<FReal>& InOutAppliedReferenceAngularVelocity, // Old reference velocity is passed in. New reference velocity is returned.
 			const EChaosSoftsSimulationSpace VelocityScaleSpace, // the space the following linear velocity properties are in.
 			const TVec3<FRealSingle>& LinearVelocityScale,
@@ -222,11 +223,13 @@ namespace Chaos
 			FRealSingle MaxVelocityScale,
 			EFictitiousForcesModel FictitiousForcesModel)
 		{
+			TVec3<FReal> RotationBoneVelocity = InOutAppliedReferenceVelocity;  // Single bone: same history as the reference velocity
 			SetReferenceVelocityScale(
 				GroupId,
 				FReferenceSpaceTransforms(OldReferenceSpaceTransform),
 				FReferenceSpaceTransforms(ReferenceSpaceTransform),
 				InOutAppliedReferenceVelocity,
+				RotationBoneVelocity,
 				InOutAppliedReferenceAngularVelocity,
 				VelocityScaleSpace,
 				LinearVelocityScale,
@@ -258,11 +261,13 @@ namespace Chaos
 			FRealSingle MaxVelocityScale,
 			bool bDisableFictitiousForces)
 		{
+			TVec3<FReal> RotationBoneVelocity = InOutAppliedReferenceVelocity;  // Single bone: same history as the reference velocity
 			SetReferenceVelocityScale(
 				GroupId,
 				FReferenceSpaceTransforms(OldReferenceSpaceTransform),
 				FReferenceSpaceTransforms(ReferenceSpaceTransform),
 				InOutAppliedReferenceVelocity,
+				RotationBoneVelocity,
 				InOutAppliedReferenceAngularVelocity,
 				VelocityScaleSpace,
 				LinearVelocityScale,
@@ -289,12 +294,14 @@ namespace Chaos
 		{
 			// Acceleration clamps are disabled, so it doesn't matter what the old velocities were.
 			TVec3<FReal> ReferenceVelocity(0.);
+			TVec3<FReal> RotationBoneVelocity(0.);
 			TVec3<FReal> ReferenceAngularVelocity(0.);
 			SetReferenceVelocityScale(
 				GroupId,
 				FReferenceSpaceTransforms(OldReferenceSpaceTransform),
 				FReferenceSpaceTransforms(ReferenceSpaceTransform),
 				ReferenceVelocity,
+				RotationBoneVelocity,
 				ReferenceAngularVelocity,
 				EChaosSoftsSimulationSpace::ReferenceBoneSpace,
 				LinearVelocityScale,

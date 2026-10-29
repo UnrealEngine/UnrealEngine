@@ -1161,6 +1161,7 @@ void FClothingSimulationSolver::SetReferenceVelocityScale(uint32 GroupId,
 	const FReferenceSpaceTransforms& OldReferenceSpaceTransforms,
 	const FReferenceSpaceTransforms& ReferenceSpaceTransforms,
 	TVec3<FReal>& InOutAppliedReferenceVelocity, // Old reference velocity is passed in. New reference velocity is returned.
+	TVec3<FReal>& InOutAppliedRotationBoneVelocity, // Old rotation reference bone velocity is passed in. New one is returned.
 	TVec3<FReal>& InOutAppliedReferenceAngularVelocity, // Old reference velocity is passed in. New reference velocity is returned.
 	const EChaosSoftsSimulationSpace VelocityScaleSpace, // the space the following linear velocity properties are in.
 	const TVec3<FRealSingle>& LinearVelocityScale,
@@ -1241,9 +1242,8 @@ void FClothingSimulationSolver::SetReferenceVelocityScale(uint32 GroupId,
 
 	FVec3 AppliedDeltaTranslation = LinearRatio * VelocityScaleSpaceDeltaTranslation;
 
-	// Change of the reference bone offset from the rotation reference bone, scaled like the reference translation but never clamped
-	const FVec3 WorldReferenceBoneOffsetDelta = WorldDeltaTranslation - FRigidTransform3::SubtractTranslations(ReferenceSpaceTransforms.RotationReferenceBoneTransform, OldReferenceSpaceTransforms.RotationReferenceBoneTransform);
-	const FVec3 AppliedReferenceBoneOffsetDelta = WorldToVelocityScaleSpace.Inverse() * (LinearRatio * (WorldToVelocityScaleSpace * WorldReferenceBoneOffsetDelta));
+	const FVec3 WorldDeltaRotationBoneTranslation = FRigidTransform3::SubtractTranslations(ReferenceSpaceTransforms.RotationReferenceBoneTransform, OldReferenceSpaceTransforms.RotationReferenceBoneTransform);
+	const FVec3 VelocityScaleSpaceDeltaRotationBoneTranslation = WorldToVelocityScaleSpace * WorldDeltaRotationBoneTranslation;
 
 	// Apply angular velocity scale
 	const FReal AngularRatio = CalculateClampedVelocityScale(AngularVelocityScale);
@@ -1252,50 +1252,47 @@ void FClothingSimulationSolver::SetReferenceVelocityScale(uint32 GroupId,
 	// Apply clamps (since we're ultimately just modifying a single transform, remove accelerations from the velocity first, then clamp velocities).
 	if (DeltaTime > 0.f)
 	{	
-		FVec3 AppliedLinearVelocity = AppliedDeltaTranslation / DeltaTime;
 		FVec3 AppliedAngularVelocity = AppliedDeltaRotation / DeltaTime;
 
-		// Apply linear acceleration clamping
-		if (MaxLinearAcceleration != TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()))
+		// Clamp a velocity scale space velocity by the linear acceleration and velocity limits, against its previous world space value
+		auto ClampAppliedLinearVelocity = [this, &MaxLinearAcceleration, &MaxLinearVelocity, &WorldToVelocityScaleSpace](FVec3 AppliedVelocity, const FVec3& OldAppliedWorldVelocity)
 		{
-			FVec3 OldScaledVelocity;
-			switch (VelocityScaleSpace)
+			if (MaxLinearAcceleration != TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()))
 			{
-			case EChaosSoftsSimulationSpace::WorldSpace:
-				OldScaledVelocity = OldAppliedReferenceVelocity;
-				break;
-			case EChaosSoftsSimulationSpace::ComponentSpace:
-				OldScaledVelocity = LocalSpaceRotation.UnrotateVector(OldAppliedReferenceVelocity);
-				break;
-			case EChaosSoftsSimulationSpace::ReferenceBoneSpace:
-			default:
-				OldScaledVelocity = (OldReferenceSpaceRotationInverse * OldAppliedReferenceVelocity);
-				break;
-			}
-			
-			const FVec3 ScaledAccelerationTimesDt = AppliedLinearVelocity - OldScaledVelocity;
-			for (int32 Index = 0; Index < 3; ++Index)
-			{
-				if (MaxLinearAcceleration[Index] != TNumericLimits<FRealSingle>::Max() && MaxLinearAcceleration[Index] >= 0.f
-					&& FMath::Abs(ScaledAccelerationTimesDt[Index]) > (FReal)(MaxLinearAcceleration[Index] * DeltaTime * LocalSpaceScale))
+				const FVec3 OldScaledVelocity = WorldToVelocityScaleSpace * OldAppliedWorldVelocity;
+				const FVec3 ScaledAccelerationTimesDt = AppliedVelocity - OldScaledVelocity;
+				for (int32 Index = 0; Index < 3; ++Index)
 				{
-					AppliedLinearVelocity[Index] = OldScaledVelocity[Index] + FMath::Sign(ScaledAccelerationTimesDt[Index]) * (FReal)(MaxLinearAcceleration[Index] * DeltaTime * LocalSpaceScale);
+					if (MaxLinearAcceleration[Index] != TNumericLimits<FRealSingle>::Max() && MaxLinearAcceleration[Index] >= 0.f
+						&& FMath::Abs(ScaledAccelerationTimesDt[Index]) > (FReal)(MaxLinearAcceleration[Index] * DeltaTime * LocalSpaceScale))
+					{
+						AppliedVelocity[Index] = OldScaledVelocity[Index] + FMath::Sign(ScaledAccelerationTimesDt[Index]) * (FReal)(MaxLinearAcceleration[Index] * DeltaTime * LocalSpaceScale);
+					}
 				}
 			}
-		}
+			if (MaxLinearVelocity != TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()))
+			{
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					if (MaxLinearVelocity[Index] != TNumericLimits<FRealSingle>::Max() && MaxLinearVelocity[Index] >= 0.f &&
+						FMath::Abs(AppliedVelocity[Index]) > (FReal)MaxLinearVelocity[Index] * LocalSpaceScale)
+					{
+						AppliedVelocity[Index] = FMath::Sign(AppliedVelocity[Index]) * (FReal)MaxLinearVelocity[Index] * LocalSpaceScale;
+					}
+				}
+			}
+			return AppliedVelocity;
+		};
 
-		// Apply linear velocity clamping 
-		if (MaxLinearVelocity != TVec3<FRealSingle>(TNumericLimits<FRealSingle>::Max()))
+		FVec3 AppliedLinearVelocity = ClampAppliedLinearVelocity(AppliedDeltaTranslation / DeltaTime, OldAppliedReferenceVelocity);
+
+		// Same scale and clamps as the reference velocity, then never more than the reference velocity on any axis
+		FVec3 ScaledRotationBoneVelocity = ClampAppliedLinearVelocity(LinearRatio * VelocityScaleSpaceDeltaRotationBoneTranslation / DeltaTime, InOutAppliedRotationBoneVelocity);
+		for (int32 Index = 0; Index < 3; ++Index)
 		{
-			for (int32 Index = 0; Index < 3; ++Index)
-			{
-				if (MaxLinearVelocity[Index] != TNumericLimits<FRealSingle>::Max() && MaxLinearVelocity[Index] >= 0.f &&
-					FMath::Abs(AppliedLinearVelocity[Index]) > (FReal)MaxLinearVelocity[Index] * LocalSpaceScale)
-				{
-					AppliedLinearVelocity[Index] = FMath::Sign(AppliedLinearVelocity[Index]) * (FReal)MaxLinearVelocity[Index] * LocalSpaceScale;
-				}
-			}
+			ScaledRotationBoneVelocity[Index] = FMath::Clamp(ScaledRotationBoneVelocity[Index], FMath::Min((FReal)0., AppliedLinearVelocity[Index]), FMath::Max((FReal)0., AppliedLinearVelocity[Index]));
 		}
+		InOutAppliedRotationBoneVelocity = WorldToVelocityScaleSpace.Inverse() * ScaledRotationBoneVelocity;
 
 		// Temporary cvar to return to previous broken behavior where previous reference velocity wasn't stored.
 		if (!bClothSolverBrokenAccelerationClampingToZero)
@@ -1387,7 +1384,7 @@ void FClothingSimulationSolver::SetReferenceVelocityScale(uint32 GroupId,
 	FictitiousAngularVelocities[GroupId] = bHasNonZeroDeltaTime ? Softs::FSolverVec3(FictitiousAngularDisplacement) / DeltaTime : Softs::FSolverVec3(0.f);
 	ReferenceSpaceLocations[GroupId] = LocalSpaceScaleInv * (ReferenceSpaceTransform.GetLocation() - LocalSpaceLocation);
 	AppliedReferenceSpaceVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(LocalSpaceScaleInv * InOutAppliedReferenceVelocity) : Softs::FSolverVec3(0.f);
-	AppliedRotationBoneVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(LocalSpaceScaleInv * (InOutAppliedReferenceVelocity - AppliedReferenceBoneOffsetDelta / DeltaTime)) : Softs::FSolverVec3(0.f);
+	AppliedRotationBoneVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(LocalSpaceScaleInv * InOutAppliedRotationBoneVelocity) : Softs::FSolverVec3(0.f);
 	AppliedReferenceSpaceAngularVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(InOutAppliedReferenceAngularVelocity) : Softs::FSolverVec3(0.f);
 #if CHAOS_DEBUG_DRAW
 	OriginalReferenceSpaceVelocities[GroupId] = bHasNonZeroDeltaTime ? FSolverVec3(LocalSpaceScaleInv * WorldDeltaTranslation / DeltaTime) : Softs::FSolverVec3(0.f);

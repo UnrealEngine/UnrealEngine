@@ -93,6 +93,7 @@ bool FIspcTestChaosClothingSimulationSolverPreSimulation::RunTest(const FString&
 	const FRigidTransform3 OldTransform(Softs::FSolverVec3(1.), NormalizedRotation);
 	const FRigidTransform3 NewTransform(Softs::FSolverVec3(10.), NormalizedRotation);
 	TVec3<FReal> ReferenceVelocity(0.);
+	TVec3<FReal> RotationBoneVelocity(0.);
 	TVec3<FReal> ReferenceAngularVelocity(0.);
 	const TVec3<FRealSingle> LinearVelocity(10.f);
 	const TVec3<FRealSingle> MaxLinearVelocity(TNumericLimits<FRealSingle>::Max());
@@ -138,6 +139,7 @@ bool FIspcTestChaosClothingSimulationSolverPreSimulation::RunTest(const FString&
 			FClothingSimulationSolver::FReferenceSpaceTransforms(OldTransform),
 			FClothingSimulationSolver::FReferenceSpaceTransforms(NewTransform),
 			ReferenceVelocity,
+			RotationBoneVelocity,
 			ReferenceAngularVelocity,
 			EChaosSoftsSimulationSpace::ReferenceBoneSpace,
 			LinearVelocity,
@@ -188,6 +190,7 @@ bool FIspcTestChaosClothingSimulationSolverPreSimulation::RunTest(const FString&
 			FClothingSimulationSolver::FReferenceSpaceTransforms(OldTransform),
 			FClothingSimulationSolver::FReferenceSpaceTransforms(NewTransform),
 			ReferenceVelocity,
+			RotationBoneVelocity,
 			ReferenceAngularVelocity,
 			EChaosSoftsSimulationSpace::ReferenceBoneSpace,
 			LinearVelocity,
