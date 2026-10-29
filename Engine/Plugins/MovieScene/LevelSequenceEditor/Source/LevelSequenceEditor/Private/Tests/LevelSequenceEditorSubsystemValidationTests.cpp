@@ -16,17 +16,21 @@
 #include "GameFramework/Actor.h"
 #include "HAL/UnrealMemory.h"
 #include "ISequencer.h"
+#include "ISequencerModule.h"
 #include "LevelSequence.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Timecode.h"
+#include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingProxy.h"
 #include "MovieSceneBindingReferences.h"
 #include "MovieSceneFolder.h"
 #include "MovieScenePossessable.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "Scripting/SequencerModuleScriptingLayer.h"
 #include "SequencerUtilities.h"
 #include "Templates/SharedPointer.h"
 #include "Sections/MovieSceneFloatSection.h"
@@ -99,6 +103,36 @@ namespace UE::LevelSequenceEditor::SubsystemTests
 		UFunction* Function;
 		uint8* Params = nullptr;
 	};
+
+	/** A Sequencer on a transient level sequence outside the Level Sequence editor, standing in for another host such as Motion Design, closed again on destruction */
+	struct FOtherHostSequencer
+	{
+		FOtherHostSequencer()
+		{
+			Sequence.Reset(NewObject<ULevelSequence>(GetTransientPackage()));
+			Sequence->Initialize();
+
+			FSequencerInitParams InitParams;
+			InitParams.RootSequence = Sequence.Get();
+			InitParams.PlaybackContext = GEditor->GetEditorWorldContext().World();
+			InitParams.ViewParams.UniqueName = TEXT("LevelSequenceEditorSubsystemOtherHost");
+			Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer")).CreateSequencer(InitParams);
+		}
+
+		~FOtherHostSequencer()
+		{
+			Sequencer->Close();
+		}
+
+		TStrongObjectPtr<ULevelSequence> Sequence;
+		TSharedPtr<ISequencer> Sequencer;
+	};
+
+	/** The scripting layer of the Sequencer's view model, which identifies the Sequencer a subsystem lookup resolved to */
+	static USequencerScriptingLayer* GetScriptingLayerOf(const ISequencer& InSequencer)
+	{
+		return InSequencer.GetViewModel()->GetScriptingLayer();
+	}
 
 	/** A level sequence asset with one actor possessable and one root folder. */
 	struct FBindingSequence
@@ -297,6 +331,60 @@ bool FLevelSequenceEditorSubsystemNetworkEmulationTest::RunTest(const FString& P
 		TestTrue(TEXT("None raises"), Call.CallAndCaptureErrors().Contains(TEXT("cannot set the emulation mask to None")));
 	}
 	TestTrue(TEXT("Mask unchanged after None"), Subsystem->GetEmulatedNetworkMask() == EMovieSceneServerClientMask::Server);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorSubsystemActiveSequencerTest,
+	"Sequencer.LevelSequenceEditor.Subsystem.ActiveSequencer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLevelSequenceEditorSubsystemActiveSequencerTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::SubsystemTests;
+
+	ULevelSequenceEditorSubsystem* const Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem))
+	{
+		return false;
+	}
+
+	ULevelSequenceEditorBlueprintLibrary::CloseLevelSequence();
+
+	// CloseLevelSequence closes only the Level Sequence editor. A Sequencer another host already has open on a level sequence, such as
+	// Motion Design's, stays and would win the fallback over the fixture's, so that check runs only from a clean start.
+	const bool bNoOtherSequencer = Subsystem->GetScriptingLayer() == nullptr;
+
+	// A Sequencer another host created on a level sequence before the Level Sequence editor opened
+	const FOtherHostSequencer OtherHost;
+
+	{
+		const FBindingSequence Fixture(TEXT("ActiveSequencer"));
+		if (!TestTrue(TEXT("Sequence opens"), ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(Fixture.Sequence.Get())))
+		{
+			return false;
+		}
+		const FCloseSequenceOnExit CloseOnExit;
+
+		const TSharedPtr<ISequencer> EditorSequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer();
+		if (!TestTrue(TEXT("The Level Sequence editor has a Sequencer"), EditorSequencer.IsValid()))
+		{
+			return false;
+		}
+
+		USequencerScriptingLayer* const EditorLayer = GetScriptingLayerOf(*EditorSequencer);
+		TestTrue(TEXT("Addresses the Level Sequence editor's Sequencer"), EditorLayer && Subsystem->GetScriptingLayer() == EditorLayer);
+	}
+
+	if (bNoOtherSequencer)
+	{
+		USequencerScriptingLayer* const OtherHostLayer = GetScriptingLayerOf(*OtherHost.Sequencer);
+		TestTrue(TEXT("Falls back to the other host's Sequencer once the Level Sequence editor closes"), OtherHostLayer && Subsystem->GetScriptingLayer() == OtherHostLayer);
+	}
+	else
+	{
+		AddInfo(TEXT("Skipped the fallback check, another host's Sequencer was already open"));
+	}
 
 	return true;
 }

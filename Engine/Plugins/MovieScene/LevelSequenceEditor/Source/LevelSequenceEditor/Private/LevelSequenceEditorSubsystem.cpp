@@ -890,6 +890,18 @@ void ULevelSequenceEditorSubsystem::OnTrackRowMetadataMenuBeingDestroyed(const T
 
 TSharedPtr<ISequencer> ULevelSequenceEditorSubsystem::GetActiveSequencer() const
 {
+	// Prefer the Level Sequence editor's Sequencer, which the subsystem's async, outliner and curve editor functions already address.
+	// The Sequencers array is in creation order and also holds Sequencers that other hosts, such as Motion Design, opened on level
+	// sequences, so without this an editor opened earlier would be returned instead of the one in use.
+	if (const TSharedPtr<ISequencer> EditorSequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
+	{
+		UMovieSceneSequence* const Sequence = EditorSequencer->GetFocusedMovieSceneSequence();
+		if (Sequence && Sequence->IsA<ULevelSequence>())
+		{
+			return EditorSequencer;
+		}
+	}
+
 	for (TWeakPtr<ISequencer> Ptr : Sequencers)
 	{
 		if (Ptr.IsValid())
