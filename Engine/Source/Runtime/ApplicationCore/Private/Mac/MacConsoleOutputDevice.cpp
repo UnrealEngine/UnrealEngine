@@ -114,7 +114,9 @@ void FMacConsoleOutputDevice::CreateConsole()
 		[ScrollView setHasHorizontalScroller:NO];
 		[ScrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
 		
-		TextView = [[NSTextView alloc] initWithFrame:NSMakeRect( 0, 0, ContentSize.width, ContentSize.height )];
+		// Use TextKit 1 to work around hangs when trimming logs while scrolled up.
+		TextView = [[NSTextView alloc] initUsingTextLayoutManager:NO];
+		[TextView setFrame:NSMakeRect( 0, 0, ContentSize.width, ContentSize.height )];
 		[TextView setMinSize:NSMakeSize( 0.0, ContentSize.height ) ];
 		[TextView setMaxSize:NSMakeSize( FLT_MAX, FLT_MAX )];
 		[TextView setVerticallyResizable:YES];
@@ -365,7 +367,7 @@ void FMacConsoleOutputDevice::FlushPendingText()
 		return;
 	}
 
-	// TextKit 2 estimates document height; also recognize the position of our last auto-scroll.
+	// Also recognize the position of our last auto-scroll.
 	const NSRect VisibleRect = [[ScrollView contentView] documentVisibleRect];
 	const bool bWasAtEnd = NSEqualPoints( VisibleRect.origin, LastScrolledToEndOrigin ) || NSMaxY( VisibleRect ) >= NSMaxY( [TextView bounds] ) - 1.0;
 
