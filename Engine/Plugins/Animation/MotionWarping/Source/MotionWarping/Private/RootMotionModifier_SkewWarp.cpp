@@ -345,7 +345,12 @@ FTransform URootMotionModifier_SkewWarp::GetDebugWarpPointTransform(USkeletalMes
 		{
 			const FBoneContainer& FullBoneContainer = AnimInstance->GetRequiredBones();
 			const int32 BoneIndex = FullBoneContainer.GetPoseBoneIndexForBoneName(WarpPointAnimBoneName);
-			if (BoneIndex != INDEX_NONE)
+			if (BoneIndex == 0)
+			{
+				// Using the root bone as the warp point is equivalent to EWarpPointAnimProvider::None
+				WarpPointTransform = UE::Anim::ExtractRootMotionFromAnimationAsset(InAnimation, MirrorTable, 0.0, NotifyEndTime);
+			}
+			else if (BoneIndex != INDEX_NONE)
 			{
 				TArray<FBoneIndexType> RequiredBoneIndexArray = { 0, (FBoneIndexType)BoneIndex };
 				FullBoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
@@ -355,7 +360,8 @@ FTransform URootMotionModifier_SkewWarp::GetDebugWarpPointTransform(USkeletalMes
 				FCSPose<FCompactPose> Pose;
 				UMotionWarpingUtilities::ExtractComponentSpacePose(InAnimation, LimitedBoneContainer, NotifyEndTime, false, Pose);
 
-				WarpPointTransform = Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(1));
+				const FCompactPoseBoneIndex WarpPointCompactIndex = LimitedBoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex));
+				WarpPointTransform = Pose.GetComponentSpaceTransform(WarpPointCompactIndex);
 			}
 		}
 	}
