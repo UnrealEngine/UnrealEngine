@@ -159,7 +159,8 @@ public:
 	}
 
 #if DO_CHECK
-	UE_INTERNAL ENGINE_API void VerifyRayTracingClasState(const TMap<uint32, uint32>& RTInstalledNumClusters);
+	// RTInstalledNumClusters is indexed by GPU page index (root pages at MaxStreamingPages + RootPageIndex); MAX_uint32 marks pages not owned by the ray tracing manager.
+	UE_INTERNAL ENGINE_API void VerifyRayTracingClasState(TConstArrayView<uint32> RTInstalledNumClusters, int32 VerificationLevel);
 #endif
 
 #if WITH_EDITOR
@@ -444,6 +445,7 @@ private:
 	void VerifyFixupState();
 #if DO_CHECK
 	void VerifyRayTracingGroupFixups();
+	void VerifyRayTracingRootPageClasState();
 #endif
 
 	bool ArePagesCommitted(const FResources& Resources, FPageRangeKey PageRangeKey, uint32 PageToExclude, uint32 VirtualPageRangeStart, bool bRayTracing);
