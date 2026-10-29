@@ -9,8 +9,6 @@
 	#define THREADGROUP_SIZE 1
 #endif
 
-uint bLumenRefWorldCacheUpdate;
-
 RWStructuredBuffer<uint> RWWorldCacheCompactedEntryList;
 RWStructuredBuffer<uint> RWWorldCacheCompactedEntryCount;
 
@@ -21,8 +19,7 @@ void LumenRefWorldCacheUpdateCS(
 {
 	const uint HashTableIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
 
-	// #LUMEN_REF_TODO: just skip running this shader when !bWorldCacheUpdate?
-	if (HashTableIndex < WorldCacheMaxEntries && bLumenRefWorldCacheUpdate)
+	if (HashTableIndex < WorldCacheMaxEntries)
 	{
 		uint HashKey = RWLumenRefWorldCacheHashTable[HashTableIndex];
 		if (HashKey != WORLD_CACHE_INVALID_HASH_KEY)
@@ -41,7 +38,7 @@ void LumenRefWorldCacheUpdateCS(
 
 			if (EntryHeader.LastUsed > WORLD_CACHE_MAX_USED)
 			{
-				// Despawn entries which weren't used recently
+				// Remove entries which weren't used recently
 				EntryHeader.LastUsed = 0;
 				EntryHeader.NumFramesAccumulated = 0;
 				EntryHeader.bMarked = false;

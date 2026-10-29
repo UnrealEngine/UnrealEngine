@@ -27,6 +27,9 @@
 #define WORLD_CACHE_KEY_MIN_CLIPMAP			8
 #define WORLD_CACHE_KEY_MAX_CLIPMAP			31 // 2^5
 
+// Small bias in order to avoid issues with flat planes placed exactly at 0
+#define WORLD_CACHE_POSITION_BIAS			0.01
+
 RWStructuredBuffer<uint> RWLumenRefWorldCacheHashTable;
 RWStructuredBuffer<uint> RWLumenRefWorldCacheHeader;
 RWStructuredBuffer<uint4> RWLumenRefWorldCacheData;
@@ -40,6 +43,7 @@ StructuredBuffer<uint2> LumenRefWorldCacheMaterial;
 StructuredBuffer<uint> LumenRefWorldCacheLighting;
 
 uint WorldCacheMaxEntries;
+float3 WorldCacheDebugOriginOffset; // Offset used for freezing World Cache updates
 uint bLumenRefWorldCacheMark;
 float OneOverWorldCacheCellSizeScale;
 float LumenRefCachedLightingPreExposure;
@@ -47,6 +51,8 @@ float LumenRefOneOverCachedLightingPreExposure;
 
 uint GetWorldCacheClipmapIndex(float3 TranslatedWorldPosition)
 {
+	TranslatedWorldPosition += WorldCacheDebugOriginOffset;
+
 	// #LUMEN_REF_TODO: clipmap bias instead of clamp in order to use all the bits
 	float DistanceSq = dot(TranslatedWorldPosition, TranslatedWorldPosition);
 	return clamp(0.5 * log2(DistanceSq), WORLD_CACHE_KEY_MIN_CLIPMAP, WORLD_CACHE_KEY_MAX_CLIPMAP);
@@ -82,6 +88,8 @@ uint DirToCubeFaceIndex(float3 Dir)
 
 uint GetHashTableKey(float3 TranslatedWorldPosition, float3 WorldNormal, float3 Jitter)
 {
+	TranslatedWorldPosition += WORLD_CACHE_POSITION_BIAS;
+
 	// Quantize and hash position
 	uint ClipmapIndex = GetWorldCacheClipmapIndex(TranslatedWorldPosition);
 	float CellSize = GetWorldCacheCellSize(ClipmapIndex);
@@ -410,7 +418,7 @@ FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldN
 
 				// #LUMEN_REF_TODO: share with key computations
 				// Snap world space position to clipmap origin in order to make cache stable in world space
-				float3 WorldPosition = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation);
+				float3 WorldPosition = TranslatedWorldPosition + WORLD_CACHE_POSITION_BIAS - DFHackToFloat(PrimaryView.PreViewTranslation);
 				WorldPosition = floor(WorldPosition / CellSize) * CellSize;
 				
 				WorldCacheSample.CellSize = CellSize;
