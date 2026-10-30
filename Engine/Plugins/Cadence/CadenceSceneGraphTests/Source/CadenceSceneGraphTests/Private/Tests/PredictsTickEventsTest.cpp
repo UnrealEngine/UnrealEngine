@@ -43,6 +43,13 @@ BEGIN_DEFINE_SPEC(FPredictsTickEventsTest, "Cadence.SceneGraph.TickEvents", EAut
 	verse::predicts_tick_events_probe* ServerProbe = nullptr;
 	verse::predicts_tick_events_probe* ClientProbe = nullptr;
 
+	// What the owned pure object spec reads back from a client forward frame, written by the hook the probe holds.
+	bool bClientNode = false;
+	bool bContextValid = false;
+	int32 ClientDelivered = -1;
+	int32 ClientResolved = 0;
+	int32 ClientOwned = 0;
+
 	static constexpr int32 MaxSetupTicks = 300;
 	// Frames each side holds its packets back under Cadence, so a correction rewinds several frames.
 	static constexpr uint32 LagFrames = 4;
@@ -400,12 +407,12 @@ void FPredictsTickEventsTest::Define()
 			}
 		});
 		// Asked from inside a client forward frame, where the tick subsystem asks the same of Predicts.
-		bool bClientNode = false;
-		bool bContextValid = false;
-		int32 ClientDelivered = -1;
-		int32 ClientResolved = 0;
-		int32 ClientOwned = 0;
-		ClientProbe->OnForwardPostRun = [&]()
+		bClientNode = false;
+		bContextValid = false;
+		ClientDelivered = -1;
+		ClientResolved = 0;
+		ClientOwned = 0;
+		ClientProbe->OnForwardPostRun = [this, ClientPrePhysics, IsOwned]()
 		{
 			FVersePredictsNode ClientNode;
 			const FVersePredictsID Context = VersePredicts().ObjectIdOf(ClientPrePhysics, &ClientNode);
@@ -414,13 +421,13 @@ void FPredictsTickEventsTest::Define()
 			ClientDelivered = VersePredicts().ClientNumPredictsFuncsInContext(ClientNode, Context);
 			ClientResolved = 0;
 			ClientOwned = 0;
-			VersePredicts().ClientForEachPredictsFuncInContext(ClientNode, Context, [&](FVersePredictsFunction& Function)
+			VersePredicts().ClientForEachPredictsFuncInContext(ClientNode, Context, [this, IsOwned](FVersePredictsFunction& Function)
 			{
 				++ClientResolved;
 				ClientOwned += IsOwned(Function.GetSelfObject()) ? 1 : 0;
 			});
 		};
-		Fixture.TickUntil([&ClientDelivered]() { return ClientDelivered >= 0; }, 30);
+		Fixture.TickUntil([this]() { return ClientDelivered >= 0; }, 30);
 		ClientProbe->OnForwardPostRun = nullptr;
 		TestTrue(FString::Printf(TEXT("a delivered PrePhysics function has the owned object as its Self: server <predicts> subscriptions %d, the owned object's %d (%d registered with Predicts); client node %d, context valid %d, delivered %d, resolvable %d, the owned object's %d"),
 			ServerPredictsSubscriptions, ServerOwnedSubscriptions, ServerOwnedRegistered, bClientNode ? 1 : 0, bContextValid ? 1 : 0, ClientDelivered, ClientResolved, ClientOwned), ClientOwned > 0);
