@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
 				"GameplayInsights",
 				"InputCore",
 				"LevelSequence", // required for hard coded level sequence special case in ObjectTrack
+				"MassCore", // required for the default FMassEntityHandle selector struct type
 				"RewindDebuggerInterface",
 				"RewindDebuggerRuntime",
 				"Slate",
