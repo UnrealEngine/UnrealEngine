@@ -94,7 +94,7 @@ function intTweakable(
 const nonBotLogTagsTweakable: Tweakable = {
 	key: 'nonBotLogTags',
 	label: 'Server log access',
-	description: 'Tags (comma separated) that may read log lines not tied to any bot: startup, configuration reload and other shared services of the bot process (web server and login output is only in the admin raw log). These can mention paths and bots a viewer would not otherwise see, so the default is admin only. "admin" is always allowed; add "fte" to open them to all employees.',
+	description: 'Tags (comma separated) that may read log lines not tied to any bot: startup, configuration reload, the web server and sign-in, and other shared services. These can mention paths, bots and users a viewer would not otherwise see, so the default is admin only. "admin" is always allowed; add "fte" to open them to all employees.',
 	type: 'string',
 	envVar: 'ROBO_NON_BOT_LOG_TAGS',
 	bootValue: () => RoboArgs.args.nonBotLogTags,

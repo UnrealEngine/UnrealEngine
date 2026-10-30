@@ -67,7 +67,9 @@ export function capEntryMessage(message: string): string {
 		return message
 	}
 	const head = Math.floor(MAX_ENTRY_CHARS * 0.75)
-	const tailChars = MAX_ENTRY_CHARS - head
+	// Room for the marker, so a capped message fits and is never cut again (the bot process caps
+	// before forwarding, and the watchdog's store caps what it adds).
+	const tailChars = MAX_ENTRY_CHARS - head - 64
 	// Keep whole lines at the end: a tail that starts mid-path would hide that
 	// it is a path from the redactor.
 	const lineBreak = message.indexOf('\n', message.length - tailChars)
@@ -77,6 +79,13 @@ export function capEntryMessage(message: string): string {
 		(tail || '\n')
 	// Substrings and concatenations keep the whole original string alive; copy into a flat one.
 	return Buffer.from(capped, 'utf8').toString('utf8')
+}
+
+// What the store keeps of a message: stdin hidden, length capped. Safe to apply twice.
+export function cleanEntryMessage(message: string): string {
+	const cleaned = capEntryMessage(scrubStdin(message.startsWith('-> Writing to p4 stdin:') ? '-> Writing to p4 stdin: [hidden]' : message))
+	// a slice can keep the whole original (stdin included) in memory
+	return cleaned !== message ? Buffer.from(cleaned, 'utf8').toString('utf8') : cleaned
 }
 
 class Ring {
@@ -152,11 +161,7 @@ export class LogStore {
 			...raw,
 			seq: ++this.seq,
 			time: raw.time ?? Date.now(),
-			message: capEntryMessage(scrubStdin(raw.message.startsWith('-> Writing to p4 stdin:') ? '-> Writing to p4 stdin: [hidden]' : raw.message)),
-		}
-		if (entry.message !== raw.message) {
-			// a slice can keep the whole original (stdin included) in memory
-			entry.message = Buffer.from(entry.message, 'utf8').toString('utf8')
+			message: cleanEntryMessage(raw.message),
 		}
 
 		if (!entry.bot) {

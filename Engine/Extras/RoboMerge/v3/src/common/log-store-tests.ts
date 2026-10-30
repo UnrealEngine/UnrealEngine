@@ -3,7 +3,7 @@
 // Unit tests for the per-bot log store and for the logger hook that feeds it.
 
 import { ContextualLogger } from './logger'
-import { LogStore, MAX_ENTRY_CHARS, MAX_QUERY_LIMIT, NewLogEntry, capEntryMessage, scrubStdin } from './log-store'
+import { LogStore, MAX_ENTRY_CHARS, MAX_QUERY_LIMIT, NewLogEntry, capEntryMessage, cleanEntryMessage, scrubStdin } from './log-store'
 
 const colors = require('colors')
 colors.enable()
@@ -137,6 +137,12 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(capped.length <= MAX_ENTRY_CHARS + 100, `capped length ${capped.length}`)
 		assert(capped.includes('chars omitted'), 'the cut is marked')
 		assert(capEntryMessage('short') === 'short', 'a short message is untouched')
+		const long = 'y'.repeat(MAX_ENTRY_CHARS * 2) + '\n' + 'z'.repeat(MAX_ENTRY_CHARS)
+		for (const message of [long, 'x'.repeat(MAX_ENTRY_CHARS * 2) + tail, 'a\nSTDIN:\npassword\n' + long]) {
+			const once = cleanEntryMessage(message)
+			assert(once.length <= MAX_ENTRY_CHARS && cleanEntryMessage(once) === once,
+				`a cleaned message fits and is not cut again when the watchdog adds it (${once.length})`)
+		}
 	}
 
 	testName = 'stdin is cut from the first appearance'

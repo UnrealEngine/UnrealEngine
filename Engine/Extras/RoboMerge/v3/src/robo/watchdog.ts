@@ -11,6 +11,7 @@ import { ContextualLogger } from '../common/logger';
 import { initializePerforce } from '../common/perforce';
 import { VersionReader } from '../common/version';
 import { configDirIsDepotPath } from './config-loader';
+import { answerLogQueriesFrom } from './log-access';
 import { branchesRequests, RoboServer } from './roboserver';
 import { Session } from './session';
 import { Vault } from './vault';
@@ -132,7 +133,7 @@ class Watchdog {
 	constructor() {
 		// expose a webserver that can be used to check status
 		this.statusServer = new RoboServer(args.externalUrl,
-			(name: string, args?: any[]) => this.sendMessage(name, args), 
+			answerLogQueriesFrom(ContextualLogger.store, (name: string, args?: any[]) => this.sendMessage(name, args)),
 			() => this.watchdogLogger.getLogTail(), () => this.getLastCrash(), () => this.stopBot(), () => this.startBot(), args.behindLoadBalancer
 		)
 
@@ -349,6 +350,10 @@ class Watchdog {
 			// Capture log events from child process.
 			if (msg.logmsg) {
 				this.watchdogLogger.addToTail(msg.logmsg)
+				return
+			}
+			if (msg.logentry) {
+				ContextualLogger.store.add(msg.logentry)
 				return
 			}
 

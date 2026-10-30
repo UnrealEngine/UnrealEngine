@@ -19,6 +19,7 @@ import { Branch } from './branch-interfaces';
 import { Gate } from './gate';
 import { GraphBot } from './graphbot';
 import { IPC, Message } from './ipc';
+import { answerLogQueriesFrom } from './log-access';
 import { NodeBot } from './nodebot';
 import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
 import { DEFAULT_SOURCE_TAGS } from './source-tags';
@@ -603,6 +604,8 @@ if (!args.noIPC) {
 			logmsg: message
 		})
 	})
+	// The watchdog keeps the log store, so the viewer also has the watchdog's own lines (web, sign-in).
+	ContextualLogger.setStoreSink(entry => process.send!({ logentry: entry }))
 	process.on('message', async (msg: Message) => {
 		let result: any | null = null
 		try {
@@ -641,7 +644,8 @@ if (!args.noIPC) {
 	})
 }
 else {
-	const sendMessage = (name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => roboStartupLogger.error(`IPC error! ${err.toString()}\n${err.stack}`));
+	const sendMessage = answerLogQueriesFrom(ContextualLogger.store,
+		(name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => roboStartupLogger.error(`IPC error! ${err.toString()}\n${err.stack}`)));
 
 	const ws = new RoboServer(args.externalUrl, sendMessage, () => roboStartupLogger.getLogTail(),
 		() => roboStartupLogger.info('Received: getLastCrash'),
