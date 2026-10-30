@@ -121,6 +121,7 @@ void FGraphFormatterCore::Format(const FGraphSnapshot& Snapshot, const FFormatPa
 	OutResult.Notes.Append(S.Notes);
 	OutResult.Infos.Append(S.Infos);
 	OutResult.NumBlocks = S.Blocks.Num();
+	OutResult.Frozen = S.Frozen;
 	for (int32 BlockIndex = 0; BlockIndex < S.Blocks.Num(); ++BlockIndex)
 	{
 		const FFormatBlock& Block = S.Blocks[BlockIndex];

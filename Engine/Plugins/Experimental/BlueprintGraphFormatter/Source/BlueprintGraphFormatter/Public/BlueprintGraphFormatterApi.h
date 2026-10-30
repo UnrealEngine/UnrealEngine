@@ -89,7 +89,7 @@ struct FBlueprintGraphNodeLayout
 	bool bEstimated = false;
 };
 
-/** Runs the Format Graph layout on a graph without a focused editor, a selection, or any input. */
+/** Runs the Format Graph layout on a graph without a focused editor or any input. */
 class FBlueprintGraphFormatterApi
 {
 public:
@@ -99,6 +99,13 @@ public:
 	 * estimated only when Slate cannot render (commandlets), and that is logged.
 	 */
 	BLUEPRINTGRAPHFORMATTER_API static FGraphFormatReport FormatGraph(UEdGraph* Graph);
+
+	/**
+	 * Formats only the execution blocks that contain a node in Selection, the way the Format Graph key does with
+	 * selected nodes; every other block keeps its position. An empty Selection formats the whole graph.
+	 * @return Skipped, with a reason, when no execution block contains any selected node.
+	 */
+	BLUEPRINTGRAPHFORMATTER_API static FGraphFormatReport FormatGraph(UEdGraph* Graph, const TSet<UEdGraphNode*>& Selection);
 
 	/**
 	 * Measures every node the way FormatGraph would, without changing the graph. Same sources: the open graph

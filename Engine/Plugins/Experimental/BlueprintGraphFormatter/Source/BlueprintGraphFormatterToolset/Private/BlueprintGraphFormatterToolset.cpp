@@ -4,6 +4,7 @@
 
 #include "BlueprintGraphFormatterApi.h"
 #include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
 #include "Engine/Blueprint.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Logging/LogMacros.h"
@@ -43,9 +44,9 @@ namespace
 		return Graphs;
 	}
 
-	void FormatInto(UEdGraph* Graph, FBlueprintGraphFormatSummary& InOutSummary)
+	void FormatInto(UEdGraph* Graph, FBlueprintGraphFormatSummary& InOutSummary, const TSet<UEdGraphNode*>& Selection = TSet<UEdGraphNode*>())
 	{
-		const FGraphFormatReport Report = FBlueprintGraphFormatterApi::FormatGraph(Graph);
+		const FGraphFormatReport Report = FBlueprintGraphFormatterApi::FormatGraph(Graph, Selection);
 		switch (Report.Outcome)
 		{
 		case EGraphFormatOutcome::Formatted:
@@ -100,6 +101,39 @@ FBlueprintGraphFormatSummary UBlueprintGraphFormatterToolset::FormatGraph(UBluep
 	{
 		FormatInto(Graph, Summary);
 	}
+	return Summary;
+}
+
+FBlueprintGraphFormatSummary UBlueprintGraphFormatterToolset::FormatNodes(UBlueprint* Blueprint, const FString& GraphName, const TArray<UEdGraphNode*>& Nodes)
+{
+	FBlueprintGraphFormatSummary Summary;
+	UEdGraph* Graph = FindGraphOrRaise(Blueprint, GraphName);
+	if (!Graph)
+	{
+		return Summary;
+	}
+	if (Nodes.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Nodes must not be empty. Pass the nodes to format, or call FormatGraph for the whole graph."));
+		return Summary;
+	}
+
+	// A node from another graph would silently select nothing, so refuse it instead and name it.
+	TSet<UEdGraphNode*> Selection;
+	for (UEdGraphNode* Node : Nodes)
+	{
+		if (!Node || Node->GetGraph() != Graph)
+		{
+			const FString Message = FString::Printf(TEXT("Node %s is not in graph \"%s\" of Blueprint %s."),
+				Node ? *Node->GetName() : TEXT("null"), *GraphName, *Blueprint->GetName());
+			UE_LOGF(LogBlueprintGraphFormatterToolset, Warning, "Graph '%ls' skipped, %ls", *GraphName, *Message);
+			UKismetSystemLibrary::RaiseScriptError(Message);
+			return Summary;
+		}
+		Selection.Add(Node);
+	}
+
+	FormatInto(Graph, Summary, Selection);
 	return Summary;
 }
 

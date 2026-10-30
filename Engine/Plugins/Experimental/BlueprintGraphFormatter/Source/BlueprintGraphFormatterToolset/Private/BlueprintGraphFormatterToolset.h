@@ -65,6 +65,18 @@ public:
 	static FBlueprintGraphFormatSummary FormatAllGraphs(UBlueprint* Blueprint);
 
 	/**
+	 * Formats only the execution blocks that contain the given nodes, the way the Format Graph key does with a
+	 * selection. Every other block keeps its position, so adding to an existing graph leaves the rest of the diff
+	 * untouched. Marks the Blueprint dirty. Does not save.
+	 * @param Blueprint The Blueprint, Widget Blueprint, or function library that owns the graph.
+	 * @param GraphName The graph's name, such as EventGraph or a function name.
+	 * @param Nodes Nodes of that graph, typically the ones just added. One node per block to format is enough.
+	 * @return What happened to the graph. Skipped, with the reason, when no execution block contains any of the nodes.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "BlueprintGraphFormatterToolset")
+	static FBlueprintGraphFormatSummary FormatNodes(UBlueprint* Blueprint, const FString& GraphName, const TArray<UEdGraphNode*>& Nodes);
+
+	/**
 	 * Measures every node of one graph the way the formatter does, without changing anything: drawn size, where
 	 * wires attach to each pin, comment title bars and comment bubbles.
 	 * @param Blueprint The Blueprint, Widget Blueprint, or function library that owns the graph.

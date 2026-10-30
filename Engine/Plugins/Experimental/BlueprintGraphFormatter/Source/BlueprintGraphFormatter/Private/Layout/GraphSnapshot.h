@@ -197,6 +197,8 @@ struct FLayoutResult
 	/** One line per event block discovered: root, node counts, comments. For the diagnostics log. */
 	TArray<FString> BlockSummaries;
 	int32 NumBlocks = 0;
+	/** Per snapshot node: true outside the selected blocks. Any pass that runs after the core must leave those nodes alone. */
+	TArray<bool> Frozen;
 
 	bool IsEmpty() const
 	{

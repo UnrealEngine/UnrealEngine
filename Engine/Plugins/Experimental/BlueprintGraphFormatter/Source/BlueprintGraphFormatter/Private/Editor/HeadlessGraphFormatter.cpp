@@ -37,7 +37,7 @@ namespace
 	}
 
 	/** Puts a reroute just left of its leftmost consumer, on the row where the wire arrives. Reroute consumers are placed first. */
-	void PlaceKnotBeforeConsumers(const FGraphSnapshot& Snapshot, const FFormatParams& Params, int32 Knot, TArray<FVector2f>& Positions, TArray<uint8>& States)
+	void PlaceKnotBeforeConsumers(const FGraphSnapshot& Snapshot, const FFormatParams& Params, const TArray<bool>& Frozen, int32 Knot, TArray<FVector2f>& Positions, TArray<uint8>& States)
 	{
 		if (States[Knot] != 0)
 		{
@@ -59,7 +59,7 @@ namespace
 				const FFormatPin& Linked = Snapshot.Pins[LinkedIndex];
 				if (Snapshot.Nodes[Linked.OwnerNode].Kind == EFormatNodeKind::Knot)
 				{
-					PlaceKnotBeforeConsumers(Snapshot, Params, Linked.OwnerNode, Positions, States);
+					PlaceKnotBeforeConsumers(Snapshot, Params, Frozen, Linked.OwnerNode, Positions, States);
 				}
 				const FVector2f Candidate = Positions[Linked.OwnerNode] + Linked.Offset;
 				if (!bFoundConsumer || Candidate.X < ConsumerPin.X)
@@ -71,7 +71,8 @@ namespace
 		}
 
 		States[Knot] = 2;
-		if (!bFoundConsumer || !Snapshot.Nodes[Knot].bMovable)
+		// A knot in a block outside the selection stays where the user left it, like every other node of that block.
+		if (!bFoundConsumer || !Snapshot.Nodes[Knot].bMovable || Frozen[Knot])
 		{
 			return;
 		}
@@ -169,7 +170,7 @@ namespace
 	}
 
 	/** Pushes pure nodes right of their producers, then pushes their consumers and the exec chain after them to make room. */
-	void PushNodesRightOfProducers(const FGraphSnapshot& Snapshot, const FFormatParams& Params, TArray<FVector2f>& Positions)
+	void PushNodesRightOfProducers(const FGraphSnapshot& Snapshot, const FFormatParams& Params, const TArray<bool>& Frozen, TArray<FVector2f>& Positions)
 	{
 		const TArray<FColumnRule> Rules = BuildColumnRules(Snapshot, Params, Positions);
 		TArray<bool> Moved;
@@ -180,7 +181,7 @@ namespace
 			for (const FColumnRule& Rule : Rules)
 			{
 				const FFormatNode& ToNode = Snapshot.Nodes[Rule.To];
-				if (!ToNode.bMovable || ToNode.Kind == EFormatNodeKind::Other || (Rule.bOnlyWhenFromMoved && !Moved[Rule.From]))
+				if (!ToNode.bMovable || Frozen[Rule.To] || ToNode.Kind == EFormatNodeKind::Other || (Rule.bOnlyWhenFromMoved && !Moved[Rule.From]))
 				{
 					continue;
 				}
@@ -219,12 +220,12 @@ namespace
 	 * Moves each comment box with its own content and keeps the box's original margins around that content.
 	 * Content is whatever sat inside the box before, so a box never grows to take in other nodes.
 	 */
-	void MoveCommentsWithContent(const FGraphSnapshot& Snapshot, const TArray<FVector2f>& Positions, FLayoutResult& InOutResult)
+	void MoveCommentsWithContent(const FGraphSnapshot& Snapshot, const TArray<bool>& Frozen, const TArray<FVector2f>& Positions, FLayoutResult& InOutResult)
 	{
 		TArray<int32> Comments;
 		for (int32 NodeIndex = 0; NodeIndex < Snapshot.Nodes.Num(); ++NodeIndex)
 		{
-			if (Snapshot.Nodes[NodeIndex].Kind == EFormatNodeKind::Comment && Snapshot.Nodes[NodeIndex].bMovable)
+			if (Snapshot.Nodes[NodeIndex].Kind == EFormatNodeKind::Comment && Snapshot.Nodes[NodeIndex].bMovable && !Frozen[NodeIndex])
 			{
 				Comments.Add(NodeIndex);
 			}
@@ -337,6 +338,14 @@ namespace
 		InOutResult.NewReroutes.Reset();
 		InOutResult.KnotsToRemove.Reset();
 
+		// With a selection the core froze every block without a selected node. These passes honour the same set, so a
+		// reroute or comment box in an unselected block never moves. An empty set means the whole graph is in scope.
+		TArray<bool> Frozen = InOutResult.Frozen;
+		if (Frozen.Num() != Snapshot.Nodes.Num())
+		{
+			Frozen.Init(false, Snapshot.Nodes.Num());
+		}
+
 		TArray<FVector2f> Positions;
 		for (int32 NodeIndex = 0; NodeIndex < Snapshot.Nodes.Num(); ++NodeIndex)
 		{
@@ -346,7 +355,7 @@ namespace
 
 		if (bEstimatedGeometry)
 		{
-			PushNodesRightOfProducers(Snapshot, Params, Positions);
+			PushNodesRightOfProducers(Snapshot, Params, Frozen, Positions);
 		}
 
 		TArray<uint8> States;
@@ -355,14 +364,14 @@ namespace
 		{
 			if (Snapshot.Nodes[NodeIndex].Kind == EFormatNodeKind::Knot)
 			{
-				PlaceKnotBeforeConsumers(Snapshot, Params, NodeIndex, Positions, States);
+				PlaceKnotBeforeConsumers(Snapshot, Params, Frozen, NodeIndex, Positions, States);
 			}
 		}
 
 		for (int32 NodeIndex = 0; NodeIndex < Snapshot.Nodes.Num(); ++NodeIndex)
 		{
 			const FFormatNode& Node = Snapshot.Nodes[NodeIndex];
-			if (Node.Kind == EFormatNodeKind::Comment || Node.Kind == EFormatNodeKind::Other || !Node.bMovable)
+			if (Node.Kind == EFormatNodeKind::Comment || Node.Kind == EFormatNodeKind::Other || !Node.bMovable || Frozen[NodeIndex])
 			{
 				continue;
 			}
@@ -377,7 +386,7 @@ namespace
 		}
 		if (bEstimatedGeometry)
 		{
-			MoveCommentsWithContent(Snapshot, Positions, InOutResult);
+			MoveCommentsWithContent(Snapshot, Frozen, Positions, InOutResult);
 		}
 	}
 
@@ -391,6 +400,11 @@ namespace
 }
 
 FGraphFormatReport FBlueprintGraphFormatterApi::FormatGraph(UEdGraph* Graph)
+{
+	return FormatGraph(Graph, TSet<UEdGraphNode*>());
+}
+
+FGraphFormatReport FBlueprintGraphFormatterApi::FormatGraph(UEdGraph* Graph, const TSet<UEdGraphNode*>& Selection)
 {
 	// Every outcome writes one log line, so a run that did nothing still leaves evidence of why.
 	const auto Skip = [Graph](const TCHAR* Reason)
@@ -417,6 +431,7 @@ FGraphFormatReport FBlueprintGraphFormatterApi::FormatGraph(UEdGraph* Graph)
 
 	FActiveGraphContext Context;
 	Context.Graph = Graph;
+	Context.Selection = Selection;
 	if (FSlateApplication::IsInitialized())
 	{
 		Context.GraphEditor = SGraphEditor::FindGraphEditorForGraph(Graph);
@@ -445,6 +460,12 @@ FGraphFormatReport FBlueprintGraphFormatterApi::FormatGraph(UEdGraph* Graph)
 	if (Heuristic > 0)
 	{
 		UE_LOGF(LogBlueprintGraphFormatter, Warning, "Headless format: graph '%ls': %d node(s) used estimated sizes or pin positions, so the layout can differ from the Format Graph key.", *Graph->GetName(), Heuristic);
+	}
+	// With a selection the layout drops every block that has no selected node, so an empty result can mean either
+	// "already formatted" or "the selection sat in no block" (a lone comment box, a node off the execution path).
+	if (Snapshot.bSelectionScope && Result.NumBlocks == 0)
+	{
+		return Skip(TEXT("no execution block contains the selected nodes"));
 	}
 	if (Result.IsEmpty())
 	{

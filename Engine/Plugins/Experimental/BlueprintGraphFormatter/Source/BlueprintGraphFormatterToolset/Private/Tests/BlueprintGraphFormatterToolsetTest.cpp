@@ -4,9 +4,14 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphNode_Comment.h"
+#include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_Knot.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
@@ -104,6 +109,134 @@ void FBlueprintGraphFormatterToolsetSpec::Define()
 		{
 			const FString Error = CaptureError([]() { UBlueprintGraphFormatterToolset::FormatAllGraphs(nullptr); });
 			TestTrue(TEXT("Error mentions the Blueprint"), Error.Contains(TEXT("Blueprint must not be null")));
+		});
+	});
+
+	Describe("FormatNodes", [this]()
+	{
+		It("leaves every node outside the selected node's block where it was", [this]()
+		{
+			UEdGraph* EventGraph = FBlueprintEditorUtils::FindEventGraph(Blueprint.Get());
+			if (!TestNotNull(TEXT("Event graph"), EventGraph) || !TestTrue(TEXT("Graph has nodes"), EventGraph->Nodes.Num() > 0))
+			{
+				return;
+			}
+			// Each default event sits alone, so the other events are in other blocks (or in none) and must not move.
+			UEdGraphNode* Picked = EventGraph->Nodes[0];
+			TMap<UEdGraphNode*, FIntPoint> Before;
+			for (UEdGraphNode* Node : EventGraph->Nodes)
+			{
+				Before.Add(Node, FIntPoint(Node->NodePosX, Node->NodePosY));
+			}
+
+			const FBlueprintGraphFormatSummary Summary = UBlueprintGraphFormatterToolset::FormatNodes(Blueprint.Get(), TEXT("EventGraph"), { Picked });
+			TestEqual(TEXT("One graph considered"), CountOutcomes(Summary), 1);
+			TestEqual(TEXT("Nothing failed"), Summary.Failed, 0);
+			for (const TPair<UEdGraphNode*, FIntPoint>& Entry : Before)
+			{
+				if (Entry.Key != Picked)
+				{
+					TestEqual(TEXT("Unselected node kept its position"), FIntPoint(Entry.Key->NodePosX, Entry.Key->NodePosY), Entry.Value);
+				}
+			}
+		});
+
+		It("leaves a reroute in an unselected block where it was", [this]()
+		{
+			// Block A runs through a reroute parked far from its consumer, so a format of block A pulls the knot next to
+			// its Print String. Formatting block B must leave it alone: the headless knot pass used to walk every knot.
+			UEdGraph* EventGraph = FBlueprintEditorUtils::FindEventGraph(Blueprint.Get());
+			const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+			const auto AddCustomEvent = [EventGraph](const TCHAR* Name, int32 X, int32 Y)
+			{
+				UK2Node_CustomEvent* Event = NewObject<UK2Node_CustomEvent>(EventGraph);
+				Event->CustomFunctionName = Name;
+				Event->CreateNewGuid();
+				Event->NodePosX = X;
+				Event->NodePosY = Y;
+				EventGraph->AddNode(Event, false, false);
+				Event->AllocateDefaultPins();
+				return Event;
+			};
+			const auto AddPrintString = [EventGraph](int32 X, int32 Y)
+			{
+				UK2Node_CallFunction* Call = NewObject<UK2Node_CallFunction>(EventGraph);
+				Call->FunctionReference.SetExternalMember(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, PrintString), UKismetSystemLibrary::StaticClass());
+				Call->CreateNewGuid();
+				Call->NodePosX = X;
+				Call->NodePosY = Y;
+				EventGraph->AddNode(Call, false, false);
+				Call->AllocateDefaultPins();
+				return Call;
+			};
+			UK2Node_CustomEvent* EventA = AddCustomEvent(TEXT("KnotBlock"), 0, 2000);
+			UK2Node_CallFunction* PrintA = AddPrintString(400, 2000);
+			UK2Node_Knot* Knot = NewObject<UK2Node_Knot>(EventGraph);
+			Knot->CreateNewGuid();
+			Knot->NodePosX = 900;
+			Knot->NodePosY = 2400;
+			EventGraph->AddNode(Knot, false, false);
+			Knot->AllocateDefaultPins();
+			UK2Node_CustomEvent* EventB = AddCustomEvent(TEXT("OtherBlock"), 0, 3000);
+			UK2Node_CallFunction* PrintB = AddPrintString(900, 3100);
+			TestTrue(TEXT("Event A feeds the reroute"), Schema->TryCreateConnection(EventA->FindPin(UEdGraphSchema_K2::PN_Then), Knot->GetInputPin()));
+			TestTrue(TEXT("Reroute feeds Print A"), Schema->TryCreateConnection(Knot->GetOutputPin(), PrintA->FindPin(UEdGraphSchema_K2::PN_Execute)));
+			TestTrue(TEXT("Event B feeds Print B"), Schema->TryCreateConnection(EventB->FindPin(UEdGraphSchema_K2::PN_Then), PrintB->FindPin(UEdGraphSchema_K2::PN_Execute)));
+
+			const FIntPoint KnotBefore(Knot->NodePosX, Knot->NodePosY);
+			FBlueprintGraphFormatSummary Summary = UBlueprintGraphFormatterToolset::FormatNodes(Blueprint.Get(), TEXT("EventGraph"), { EventB });
+			TestEqual(TEXT("Block B considered"), CountOutcomes(Summary), 1);
+			TestEqual(TEXT("Block B not skipped or failed"), Summary.Skipped + Summary.Failed, 0);
+			TestEqual(TEXT("Reroute in block A kept its position"), FIntPoint(Knot->NodePosX, Knot->NodePosY), KnotBefore);
+
+			Summary = UBlueprintGraphFormatterToolset::FormatNodes(Blueprint.Get(), TEXT("EventGraph"), { EventA });
+			TestEqual(TEXT("Block A formatted"), Summary.Formatted, 1);
+			TestNotEqual(TEXT("Reroute moved with its own block"), FIntPoint(Knot->NodePosX, Knot->NodePosY), KnotBefore);
+		});
+
+		It("skips with a reason when no execution block contains the nodes", [this]()
+		{
+			// A comment box that encloses nothing belongs to no block, by design of the Format Graph key. Keep it far
+			// from the default events: a box over a node joins that node's block and would be formatted with it.
+			UEdGraph* EventGraph = FBlueprintEditorUtils::FindEventGraph(Blueprint.Get());
+			UEdGraphNode_Comment* Comment = NewObject<UEdGraphNode_Comment>(EventGraph);
+			Comment->CreateNewGuid();
+			Comment->NodeComment = TEXT("Alone");
+			Comment->NodePosX = -4000;
+			Comment->NodePosY = -4000;
+			Comment->NodeWidth = 200;
+			Comment->NodeHeight = 100;
+			EventGraph->AddNode(Comment, false, false);
+
+			const FBlueprintGraphFormatSummary Summary = UBlueprintGraphFormatterToolset::FormatNodes(Blueprint.Get(), TEXT("EventGraph"), { Comment });
+			TestEqual(TEXT("Skipped"), Summary.Skipped, 1);
+			TestEqual(TEXT("Nothing formatted"), Summary.Formatted + Summary.AlreadyFormatted + Summary.Failed, 0);
+			TestTrue(TEXT("Reason names the selection"), Summary.Problems.Num() == 1 && Summary.Problems[0].Contains(TEXT("no execution block contains the selected nodes")));
+		});
+
+		It("raises when Nodes is empty", [this]()
+		{
+			const FString Error = CaptureError([this]() { UBlueprintGraphFormatterToolset::FormatNodes(Blueprint.Get(), TEXT("EventGraph"), {}); });
+			TestTrue(TEXT("Error mentions Nodes"), Error.Contains(TEXT("Nodes must not be empty")));
+		});
+
+		It("raises when a node is not in the named graph", [this]()
+		{
+			UEdGraph* Other = FBlueprintEditorUtils::CreateNewGraph(Blueprint.Get(), TEXT("OtherFunction"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+			FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint.Get(), Other, false, nullptr);
+			if (!TestTrue(TEXT("Other graph has an entry node"), Other->Nodes.Num() > 0))
+			{
+				return;
+			}
+			UEdGraphNode* Foreign = Other->Nodes[0];
+			const FString Error = CaptureError([this, Foreign]() { UBlueprintGraphFormatterToolset::FormatNodes(Blueprint.Get(), TEXT("EventGraph"), { Foreign }); });
+			TestTrue(TEXT("Error names the graph"), Error.Contains(TEXT("is not in graph \"EventGraph\"")));
+		});
+
+		It("raises when no graph has the name", [this]()
+		{
+			const FString Error = CaptureError([this]() { UBlueprintGraphFormatterToolset::FormatNodes(Blueprint.Get(), TEXT("NoSuchGraph"), {}); });
+			TestTrue(TEXT("Error names the missing graph"), Error.Contains(TEXT("NoSuchGraph")));
 		});
 	});
 
