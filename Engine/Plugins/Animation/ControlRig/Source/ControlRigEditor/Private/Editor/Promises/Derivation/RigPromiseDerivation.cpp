@@ -395,17 +395,15 @@ namespace UE::ControlRigEditor::Promises
 				Candidates.Add(TypeToken);
 				return Candidates;
 			}
-			AddQualified(WithTypeSuffix(Tokens[0], TypeToken));
+			const FString& OuterToken = Tokens[0];
+			AddQualified(WithTypeSuffix(OuterToken, TypeToken));
 
 			for (int32 NumInner = 0; NumInner < Tokens.Num(); ++NumInner)
 			{
-				TArray<FString> Parts = { Tokens[0] };
+				TArray<FString> Parts = { OuterToken };
 				for (int32 Index = Tokens.Num() - NumInner; Index < Tokens.Num(); ++Index)
 				{
-					if (Index > 0)
-					{
-						Parts.Add(Tokens[Index]);
-					}
+					Parts.Add(Tokens[Index]);
 				}
 				Candidates.AddUnique(WithTypeSuffix(FString::Join(Parts, TEXT("_")), TypeToken));
 			}
