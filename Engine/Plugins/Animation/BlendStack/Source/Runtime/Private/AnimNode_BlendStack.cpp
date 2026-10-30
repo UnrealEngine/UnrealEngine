@@ -1189,7 +1189,7 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 	else
 	{
 		// returns AnimationAsset EAdditiveAnimationType. AAT_MAX if AnimationAsset is a UBlendSpace with inconsistent EAdditiveAnimationType
-		auto GetAdditiveAnimType = [](UAnimationAsset* AnimationAsset) -> EAdditiveAnimationType
+		auto GetAdditiveAnimType = [](const UAnimationAsset* AnimationAsset) -> EAdditiveAnimationType
 			{
 				EAdditiveAnimationType AdditiveAnimationType = AAT_None;
 				if (const UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(AnimationAsset))
@@ -1221,11 +1221,15 @@ void FAnimNode_BlendStack_Standalone::InternalBlendTo(const FAnimationUpdateCont
 				return AdditiveAnimationType;
 			};
 
-		const EAdditiveAnimationType OldAdditiveAnimationType = GetAdditiveAnimType(AnimPlayers[0].GetAnimationAsset());
-		const EAdditiveAnimationType NewAdditiveAnimationType = GetAdditiveAnimType(AnimationAsset);
-		if (NewAdditiveAnimationType != OldAdditiveAnimationType)
+		const UAnimationAsset* PlayingAnimationAsset = AnimPlayers[0].GetAnimationAsset();
+		if (AnimationAsset && PlayingAnimationAsset)
 		{
-			UE_LOGF(LogBlendStack, Error, "FAnimNode_BlendStack_Standalone::InternalBlendTo AdditiveAnimType mismatch between input animation '%ls' and currently playing animation '%ls'", *GetNameSafe(AnimationAsset), *GetNameSafe(AnimPlayers[0].GetAnimationAsset()));
+			const EAdditiveAnimationType OldAdditiveAnimationType = GetAdditiveAnimType(PlayingAnimationAsset);
+			const EAdditiveAnimationType NewAdditiveAnimationType = GetAdditiveAnimType(AnimationAsset);
+			if (NewAdditiveAnimationType != OldAdditiveAnimationType)
+			{
+				UE_LOGF(LogBlendStack, Error, "FAnimNode_BlendStack_Standalone::InternalBlendTo AdditiveAnimType mismatch between input animation '%ls' and currently playing animation '%ls'", *AnimationAsset->GetName(), *PlayingAnimationAsset->GetName());
+			}
 		}
 	}
 #endif // WITH_EDITOR
