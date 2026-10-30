@@ -7,6 +7,8 @@
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
 #include "PyWriteScope.h"
+#include "Misc/Optional.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyPortFlags.h"
@@ -172,6 +174,7 @@ FPyWrapperArray* FPyWrapperArray::New(PyTypeObject* InType)
 		Self->bOwnsArrayInstance = false;
 		Self->ElementEditorCount = 0;
 		Self->BufferExportCount = 0;
+		Self->ConversionCount = 0;
 	}
 	return Self;
 }
@@ -187,7 +190,7 @@ void FPyWrapperArray::Free(FPyWrapperArray* InSelf)
 
 int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const PyUtil::FPropertyDef& InElementDef)
 {
-	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateNoBufferExports(InSelf))
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -231,7 +234,7 @@ int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const FPyWrapperOwnerContext&
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
 
-	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateNoBufferExports(InSelf))
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -362,8 +365,14 @@ bool FPyWrapperArray::ValidateInternalState(FPyWrapperArray* InSelf)
 	return true;
 }
 
-bool FPyWrapperArray::ValidateNoBufferExports(FPyWrapperArray* InSelf)
+bool FPyWrapperArray::ValidateCanReallocate(FPyWrapperArray* InSelf)
 {
+	if (InSelf->ConversionCount > 0)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, TEXT("Array cannot be resized or re-initialized while a value is being converted for it"));
+		return false;
+	}
+
 	if (InSelf->BufferExportCount > 0)
 	{
 		PyUtil::SetPythonError(PyExc_BufferError, InSelf, *FString::Printf(TEXT("Array cannot be resized or re-initialized while %d buffer views (eg, numpy arrays from numpy.asarray) refer to its memory; delete those views, or use numpy.array(x) to work on a copy"), InSelf->BufferExportCount));
@@ -557,13 +566,36 @@ int FPyWrapperArray::SetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObje
 		return ValidateIndexResult;
 	}
 
-	if (!PyConversion::NativizeProperty(InValue, InSelf->ArrayProp->Inner, SelfScriptArrayHelper.GetRawPtr(ResolvedIndex)))
+	// Convert into a temporary. The conversion's script can resize the array through its owner.
+	TOptional<TScopeCounter<int32>> ConversionScope(InPlace, InSelf->ConversionCount);
+	PyUtil::FArrayElementOnScope NewValue(InSelf->ArrayProp);
+	if (!NewValue.IsValid())
+	{
+		return -1;
+	}
+
+	if (!PyConversion::NativizeProperty(InValue, NewValue.GetProp(), NewValue.GetValue()))
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert element property '%s' (%s) at index %zd"), *InSelf->ArrayProp->Inner->GetName(), *InSelf->ArrayProp->Inner->GetClass()->GetName(), ResolvedIndex));
 		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
+	ConversionScope.Reset();
 
+	if (!ValidateInternalState(InSelf))
+	{
+		return -1;
+	}
+
+	const int32 ConvertedElementCount = SelfScriptArrayHelper.Num();
+	const Py_ssize_t ConvertedIndex = PyUtil::ResolveContainerIndexParam(InIndex, ConvertedElementCount);
+	const int ValidateConvertedIndexResult = PyUtil::ValidateContainerIndexParam(ConvertedIndex, ConvertedElementCount, InSelf->ArrayProp, *PyUtil::GetErrorContext(InSelf));
+	if (ValidateConvertedIndexResult != 0)
+	{
+		return ValidateConvertedIndexResult;
+	}
+
+	InSelf->ArrayProp->Inner->CopyCompleteValue(SelfScriptArrayHelper.GetRawPtr(ConvertedIndex), NewValue.GetValue());
 	return 0;
 }
 
@@ -586,7 +618,7 @@ int FPyWrapperArray::RemoveAt(FPyWrapperArray* InSelf, Py_ssize_t InIndex)
 		return ValidateIndexResult;
 	}
 
-	if (!ValidateNoBufferExports(InSelf))
+	if (!ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -603,6 +635,7 @@ int FPyWrapperArray::Contains(FPyWrapperArray* InSelf, PyObject* InValue)
 		return -1;
 	}
 
+	TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
 	PyUtil::FArrayElementOnScope ContainerEntryValue(InSelf->ArrayProp);
 	if (!ContainerEntryValue.IsValid())
 	{
@@ -654,7 +687,11 @@ int FPyWrapperArray::ConcatInplace(FPyWrapperArray* InSelf, PyObject* InOther)
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
 
 	const PyUtil::FPropertyDef SelfElementDef = InSelf->ArrayProp->Inner;
-	FPyWrapperArrayPtr Other = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::CastPyObject(InOther, &PyWrapperArrayType, SelfElementDef));
+	FPyWrapperArrayPtr Other;
+	{
+		TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
+		Other = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::CastPyObject(InOther, &PyWrapperArrayType, SelfElementDef));
+	}
 	if (!Other)
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot concatenate types '%s' and '%s' together"), *PyUtil::GetFriendlyTypename(InSelf), *PyUtil::GetFriendlyTypename(InOther)));
@@ -675,7 +712,7 @@ int FPyWrapperArray::ConcatInplace(FPyWrapperArray* InSelf, PyObject* InOther)
 	const int32 SelfElementCount = SelfScriptArrayHelper.Num();
 	const int32 OtherElementCount = OtherScriptArrayHelper.Num();
 
-	if (!ValidateNoBufferExports(InSelf))
+	if (!ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -725,7 +762,7 @@ int FPyWrapperArray::RepeatInplace(FPyWrapperArray* InSelf, Py_ssize_t InMultipl
 
 	// The multiplier is clamped so that the multiplication can't overflow, as any larger multiplier is also out-of-range
 	const int64 NewElementCount = (int64)SelfElementCount * FMath::Min((int64)InMultiplier, (int64)MAX_int32 + 1);
-	if (PyUtil::ValidateContainerLen(NewElementCount, *PyUtil::GetErrorContext(InSelf)) != 0 || !ValidateNoBufferExports(InSelf))
+	if (PyUtil::ValidateContainerLen(NewElementCount, *PyUtil::GetErrorContext(InSelf)) != 0 || !ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -749,7 +786,10 @@ int FPyWrapperArray::Append(FPyWrapperArray* InSelf, PyObject* InValue)
 
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
 
-	// Convert into a temporary before touching the array, as converting can run script that resizes it
+	// Block resizes and re-initialization until the value is converted. Constructing the temporary can run script (eg, a Python-defined struct's _post_init).
+	TOptional<TScopeCounter<int32>> ConversionScope(InPlace, InSelf->ConversionCount);
+
+	// Convert into a temporary, so a failed conversion leaves the array untouched
 	PyUtil::FArrayElementOnScope NewValue(InSelf->ArrayProp);
 	if (!NewValue.IsValid())
 	{
@@ -763,7 +803,8 @@ int FPyWrapperArray::Append(FPyWrapperArray* InSelf, PyObject* InValue)
 		return -1;
 	}
 
-	if (!ValidateNoBufferExports(InSelf))
+	ConversionScope.Reset();
+	if (!ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -782,6 +823,7 @@ Py_ssize_t FPyWrapperArray::Count(FPyWrapperArray* InSelf, PyObject* InValue)
 		return -1;
 	}
 
+	TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
 	PyUtil::FArrayElementOnScope ContainerEntryValue(InSelf->ArrayProp);
 	if (!ContainerEntryValue.IsValid())
 	{
@@ -815,6 +857,7 @@ Py_ssize_t FPyWrapperArray::Index(FPyWrapperArray* InSelf, PyObject* InValue, Py
 		return -1;
 	}
 
+	TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
 	PyUtil::FArrayElementOnScope ContainerEntryValue(InSelf->ArrayProp);
 	if (!ContainerEntryValue.IsValid())
 	{
@@ -862,7 +905,10 @@ int FPyWrapperArray::Insert(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObjec
 
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
 
-	// Convert into a temporary before touching the array, as converting can run script that resizes it
+	// Block resizes and re-initialization until the value is converted. Constructing the temporary can run script (eg, a Python-defined struct's _post_init).
+	TOptional<TScopeCounter<int32>> ConversionScope(InPlace, InSelf->ConversionCount);
+
+	// Convert into a temporary, so a failed conversion leaves the array untouched
 	PyUtil::FArrayElementOnScope NewValue(InSelf->ArrayProp);
 	if (!NewValue.IsValid())
 	{
@@ -876,7 +922,8 @@ int FPyWrapperArray::Insert(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObjec
 		return -1;
 	}
 
-	if (!ValidateNoBufferExports(InSelf))
+	ConversionScope.Reset();
+	if (!ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -918,7 +965,7 @@ PyObject* FPyWrapperArray::Pop(FPyWrapperArray* InSelf, Py_ssize_t InIndex)
 		return nullptr;
 	}
 
-	if (!ValidateNoBufferExports(InSelf))
+	if (!ValidateCanReallocate(InSelf))
 	{
 		Py_DECREF(PyReturnValue);
 		return nullptr;
@@ -939,7 +986,7 @@ int FPyWrapperArray::Remove(FPyWrapperArray* InSelf, PyObject* InValue)
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	const int32 ValueIndex = Index(InSelf, InValue);
-	if (ValueIndex == INDEX_NONE || !ValidateNoBufferExports(InSelf))
+	if (ValueIndex == INDEX_NONE || !ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -959,7 +1006,7 @@ int FPyWrapperArray::Clear(FPyWrapperArray* InSelf)
 
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
-	if (!ValidateNoBufferExports(InSelf))
+	if (!ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -1003,6 +1050,24 @@ int FPyWrapperArray::Sort(FPyWrapperArray* InSelf, PyObject* InKey, bool InRever
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 ElementCount = SelfScriptArrayHelper.Num();
 
+	// Element copies and the key function can run script before the sorted values are written back
+	TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
+
+	// The counter can't block a resize through the array's owner. Check the element count after script runs.
+	const auto ValidateElementCount = [InSelf, &SelfScriptArrayHelper, ElementCount]() -> bool
+	{
+		if (!ValidateInternalState(InSelf))
+		{
+			return false;
+		}
+		if (SelfScriptArrayHelper.Num() != ElementCount)
+		{
+			PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, TEXT("Array was resized during sort"));
+			return false;
+		}
+		return true;
+	};
+
 	// This isn't ideal, but we have no sorting algorithms that take untyped data, and it's the simplest way to deal with the key (and cmp) arguments that need processing in Python.
 	FPyObjectPtr PyList = FPyObjectPtr::StealReference(PyList_New(ElementCount));
 	if (!PyList)
@@ -1012,6 +1077,11 @@ int FPyWrapperArray::Sort(FPyWrapperArray* InSelf, PyObject* InKey, bool InRever
 
 	for (int32 ElementIndex = 0; ElementIndex < ElementCount; ++ElementIndex)
 	{
+		if (!ValidateElementCount())
+		{
+			return -1;
+		}
+
 		PyObject* PyItemObj = nullptr;
 		if (!PyConversion::PythonizeProperty(InSelf->ArrayProp->Inner, SelfScriptArrayHelper.GetRawPtr(ElementIndex), PyItemObj))
 		{
@@ -1030,7 +1100,7 @@ int FPyWrapperArray::Sort(FPyWrapperArray* InSelf, PyObject* InKey, bool InRever
 	PyDict_SetItemString(PyListSortKwds, "reverse", InReverse ? Py_True : Py_False);
 
 	FPyObjectPtr PyListSortResult = FPyObjectPtr::StealReference(PyObject_Call(PyListSortFunc, PyListSortArgs, PyListSortKwds));
-	if (!PyListSortResult)
+	if (!PyListSortResult || !ValidateElementCount())
 	{
 		return -1;
 	}
@@ -1053,7 +1123,7 @@ int FPyWrapperArray::Resize(FPyWrapperArray* InSelf, Py_ssize_t InLen)
 
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
-	if (!ValidateNoBufferExports(InSelf))
+	if (!ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -1127,6 +1197,7 @@ PyTypeObject InitializePyWrapperArrayType()
 			}
 
 			const PyUtil::FPropertyDef SelfElementDef = InSelf->ArrayProp->Inner;
+			TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
 			FPyWrapperArrayPtr Other = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::CastPyObject(InOther, &PyWrapperArrayType, SelfElementDef));
 			if (!Other)
 			{
@@ -1280,19 +1351,15 @@ PyTypeObject InitializePyWrapperArrayType()
 			// A null value is a slice delete, which stores nothing
 			PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, (InValue ? PyUtil::FWriteScope::EContainerWrite::Store : PyUtil::FWriteScope::EContainerWrite::Modify), -1)
 
-			FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
-			const int32 SelfElementCount = SelfScriptArrayHelper.Num();
-			const Py_ssize_t ResolvedSliceStart = PyUtil::ResolveContainerIndexParam(InSliceStart, SelfElementCount);
-			const Py_ssize_t ResolvedSliceStop = PyUtil::ResolveContainerIndexParam(InSliceStop, SelfElementCount);
-
-			const Py_ssize_t SliceLen = FMath::Max(ResolvedSliceStop - ResolvedSliceStart, (Py_ssize_t)0);
-
 			// Value will be null when performing a slice delete
 			FPyWrapperArrayPtr Value;
 			if (InValue)
 			{
 				const PyUtil::FPropertyDef SelfElementDef = InSelf->ArrayProp->Inner;
-				Value = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::CastPyObject(InValue, &PyWrapperArrayType, SelfElementDef));
+				{
+					TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
+					Value = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::CastPyObject(InValue, &PyWrapperArrayType, SelfElementDef));
+				}
 				if (!Value)
 				{
 					PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot assign type '%s' to type '%s' during a slice"), *PyUtil::GetFriendlyTypename(InSelf), *PyUtil::GetFriendlyTypename(InValue)));
@@ -1308,10 +1375,18 @@ PyTypeObject InitializePyWrapperArrayType()
 				}
 			}
 
-			if (!FPyWrapperArray::ValidateNoBufferExports(InSelf))
+			if (!FPyWrapperArray::ValidateInternalState(InSelf) || !FPyWrapperArray::ValidateCanReallocate(InSelf))
 			{
 				return -1;
 			}
+
+			// Resolve the slice against the current size. Converting the value can run script that resizes the array through its owner.
+			FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
+			const int32 SelfElementCount = SelfScriptArrayHelper.Num();
+			const Py_ssize_t ResolvedSliceStart = FMath::Clamp(PyUtil::ResolveContainerIndexParam(InSliceStart, SelfElementCount), (Py_ssize_t)0, (Py_ssize_t)SelfElementCount);
+			const Py_ssize_t ResolvedSliceStop = FMath::Clamp(PyUtil::ResolveContainerIndexParam(InSliceStop, SelfElementCount), (Py_ssize_t)0, (Py_ssize_t)SelfElementCount);
+
+			const Py_ssize_t SliceLen = FMath::Max(ResolvedSliceStop - ResolvedSliceStart, (Py_ssize_t)0);
 
 			SelfScriptArrayHelper.RemoveValues((int32)ResolvedSliceStart, (int32)SliceLen);
 

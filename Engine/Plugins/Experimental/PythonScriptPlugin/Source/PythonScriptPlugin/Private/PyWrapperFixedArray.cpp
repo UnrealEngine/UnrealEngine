@@ -7,6 +7,7 @@
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
 #include "PyWriteScope.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyPortFlags.h"
@@ -175,6 +176,7 @@ FPyWrapperFixedArray* FPyWrapperFixedArray::New(PyTypeObject* InType)
 		Self->bOwnsArrayInstance = false;
 		Self->ElementEditorCount = 0;
 		Self->BufferExportCount = 0;
+		Self->ConversionCount = 0;
 	}
 	return Self;
 }
@@ -190,7 +192,7 @@ void FPyWrapperFixedArray::Free(FPyWrapperFixedArray* InSelf)
 
 int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const PyUtil::FPropertyDef& InPropDef, const int32 InLen)
 {
-	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateNoBufferExports(InSelf))
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -225,7 +227,7 @@ int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const FPyWrapperOwn
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
 
-	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateNoBufferExports(InSelf))
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateCanReallocate(InSelf))
 	{
 		return -1;
 	}
@@ -337,8 +339,14 @@ bool FPyWrapperFixedArray::ValidateInternalState(FPyWrapperFixedArray* InSelf)
 	return true;
 }
 
-bool FPyWrapperFixedArray::ValidateNoBufferExports(FPyWrapperFixedArray* InSelf)
+bool FPyWrapperFixedArray::ValidateCanReallocate(FPyWrapperFixedArray* InSelf)
 {
+	if (InSelf->ConversionCount > 0)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, TEXT("Fixed array cannot be re-initialized while a value is being converted for it"));
+		return false;
+	}
+
 	if (InSelf->BufferExportCount > 0)
 	{
 		PyUtil::SetPythonError(PyExc_BufferError, InSelf, *FString::Printf(TEXT("Fixed array cannot be re-initialized while %d buffer views (eg, numpy arrays from numpy.asarray) refer to its memory; delete those views, or use numpy.array(x) to work on a copy"), InSelf->BufferExportCount));
@@ -522,6 +530,8 @@ int FPyWrapperFixedArray::SetItem(FPyWrapperFixedArray* InSelf, Py_ssize_t InInd
 		return ValidateIndexResult;
 	}
 
+	// Keep the conversion's script from freeing the element by re-initializing the fixed array
+	TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
 	if (!PyConversion::NativizeProperty_Direct(InValue, InSelf->ArrayProp, GetItemPtr(InSelf, ResolvedIndex)))
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert property '%s' (%s) at index %zd"), *InSelf->ArrayProp->GetName(), *InSelf->ArrayProp->GetClass()->GetName(), ResolvedIndex));
@@ -539,6 +549,7 @@ int FPyWrapperFixedArray::Contains(FPyWrapperFixedArray* InSelf, PyObject* InVal
 		return -1;
 	}
 
+	TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
 	PyUtil::FFixedArrayElementOnScope ContainerEntryValue(InSelf->ArrayProp);
 	if (!ContainerEntryValue.IsValid())
 	{
@@ -569,6 +580,7 @@ FPyWrapperFixedArray* FPyWrapperFixedArray::Concat(FPyWrapperFixedArray* InSelf,
 	}
 
 	const PyUtil::FPropertyDef SelfPropDef = InSelf->ArrayProp.Get();
+	TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
 	FPyWrapperFixedArrayPtr Other = FPyWrapperFixedArrayPtr::StealReference(FPyWrapperFixedArray::CastPyObject(InOther, &PyWrapperFixedArrayType, SelfPropDef));
 	if (!Other)
 	{
@@ -699,6 +711,7 @@ PyTypeObject InitializePyWrapperFixedArrayType()
 			}
 
 			const PyUtil::FPropertyDef SelfPropDef = InSelf->ArrayProp.Get();
+			TScopeCounter<int32> ConversionScope(InSelf->ConversionCount);
 			FPyWrapperFixedArrayPtr Other = FPyWrapperFixedArrayPtr::StealReference(FPyWrapperFixedArray::CastPyObject(InOther, &PyWrapperFixedArrayType, SelfPropDef));
 			if (!Other)
 			{

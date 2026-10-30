@@ -370,6 +370,10 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 				}
 			}
 		}
+		else
+		{
+			return nullptr;
+		}
 
 		SetOptionalPyConversionResult(FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 		return NewStruct.Release();
@@ -416,6 +420,11 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 			}
 			else
 			{
+				// Allow a missing key. Its struct entry keeps the default value.
+				if (!PyErr_ExceptionMatches(PyExc_KeyError))
+				{
+					return nullptr;
+				}
 				// Clear the look-up error
 				PyErr_Clear();
 			}

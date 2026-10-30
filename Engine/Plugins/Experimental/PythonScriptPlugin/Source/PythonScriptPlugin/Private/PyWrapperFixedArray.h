@@ -35,6 +35,9 @@ struct FPyWrapperFixedArray : public FPyWrapperBase
 	/** Number of buffer views (eg, memoryview or numpy arrays) that currently exist for this instance. They point at its memory, so it can't be re-initialized while any exist. */
 	int32 BufferExportCount;
 
+	/** Number of script values currently being converted for this instance (eg, a value to set). Script run by those conversions can't re-initialize it. */
+	int32 ConversionCount;
+
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperFixedArray* New(PyTypeObject* InType);
 
@@ -56,8 +59,8 @@ struct FPyWrapperFixedArray : public FPyWrapperBase
 	/** Called to validate the internal state of this wrapper instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
 	static bool ValidateInternalState(FPyWrapperFixedArray* InSelf);
 
-	/** Called before re-initializing the wrapped fixed-array instance (will set a BufferError on failure) */
-	static bool ValidateNoBufferExports(FPyWrapperFixedArray* InSelf);
+	/** Called before re-initializing the wrapped fixed-array instance (will set an error state on failure) */
+	static bool ValidateCanReallocate(FPyWrapperFixedArray* InSelf);
 
 	/** Cast the given Python object to this wrapped type (returns a new reference) */
 	static FPyWrapperFixedArray* CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult = nullptr);
