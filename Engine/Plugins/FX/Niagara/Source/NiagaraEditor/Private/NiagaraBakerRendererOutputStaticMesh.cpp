@@ -178,9 +178,9 @@ bool FNiagaraBakerRendererOutputStaticMesh::ConvertReadbackResultsToStaticMesh(c
 		const FVector3f TangentX = ReadbackResult.HasTangentBasis() ? ReadbackResult.GetTangentX(iVertex) : FVector3f::XAxisVector;
 		const FVector3f TangentY = ReadbackResult.HasTangentBasis() ? ReadbackResult.GetTangentY(iVertex) : FVector3f::YAxisVector;
 		const FVector3f TangentZ = ReadbackResult.HasTangentBasis() ? ReadbackResult.GetTangentZ(iVertex) : FVector3f::ZAxisVector;
-		const float TangentSign = FVector3f::DotProduct(FVector3f::CrossProduct(TangentX, TangentZ), TangentY) < 0.0f ? -1.0f : 1.0f;
-		VertexInstanceNormals.Set(VertexInstanceID, TangentX);
-		VertexInstanceTangents.Set(VertexInstanceID, TangentZ);
+		const float TangentSign = FVector3f::DotProduct(FVector3f::CrossProduct(TangentZ, TangentX), TangentY) < 0.0f ? -1.0f : 1.0f;
+		VertexInstanceNormals.Set(VertexInstanceID, TangentZ);
+		VertexInstanceTangents.Set(VertexInstanceID, TangentX);
 		VertexInstanceBinormalSigns.Set(VertexInstanceID, TangentSign);
 
 		VertexInstanceColors.Set(VertexInstanceID, ReadbackResult.HasColor() ? ReadbackResult.GetColor(iVertex) : FLinearColor::White);
