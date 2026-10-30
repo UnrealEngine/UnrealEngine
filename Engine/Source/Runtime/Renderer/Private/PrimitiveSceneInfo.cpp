@@ -321,10 +321,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	bWritesRuntimeVirtualTexture(InAdapter.SceneProxy->WritesVirtualTexture()),
 #if RHI_RAYTRACING
 	bIsCachedRayTracingInstanceValid(false),
-	bCachedRayTracingInstanceMaskAndFlagsDirty(true),
-	bCachedRayTracingInstanceAnySegmentsDecal(false),
-	bCachedRayTracingInstanceAllSegmentsDecal(false),
-	bCachedRayTracingInstanceAllSegmentsTranslucent(false),
 #endif
 	// We want the unsynchronized access here, as the responsibility passes to the primitive scene info.
 	InstanceSceneDataBuffersInternal(InAdapter.SceneProxy->GetInstanceSceneDataBuffers(FPrimitiveSceneProxy::EInstanceBufferAccessFlags::UnsynchronizedAndUnsafe)),

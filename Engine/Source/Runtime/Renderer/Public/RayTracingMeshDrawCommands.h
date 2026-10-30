@@ -244,8 +244,6 @@ public:
 
 using FTempRayTracingMeshCommandStorage = TArray<FRayTracingMeshCommand>;
 
-using FCachedRayTracingMeshCommandStorage UE_DEPRECATED(5.7, "Use FRayTracingMeshCommandStorage instead.") = TSparseArray<FRayTracingMeshCommand>;
-
 using FDynamicRayTracingMeshCommandStorage = TChunkedArray<FRayTracingMeshCommand>;
 
 template<class T>

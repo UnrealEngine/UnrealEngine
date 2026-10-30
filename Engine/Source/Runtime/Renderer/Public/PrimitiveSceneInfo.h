@@ -553,9 +553,6 @@ public:
 	RENDERER_API const FRayTracingGeometry* GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const;
 
 	int32 GetStaticRayTracingGeometryNum() const { return RayTracingLODData.Num(); }
-
-	UE_DEPRECATED(5.7, "Use GetRayTracingLODData() instead.")
-	const FRayTracingGeometry* GetCachedRayTracingGeometry() const { return nullptr; }
 #endif
 
 	/** Return primitive fullname (for debugging only). */
@@ -668,14 +665,6 @@ public:
 	bool bHasRayTracingRepresentation : 1 = false;
 	bool bIsRelevantToPathTracing : 1;
 	bool bIsCachedRayTracingInstanceValid : 1;
-	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
-	bool bCachedRayTracingInstanceMaskAndFlagsDirty : 1;
-	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
-	bool bCachedRayTracingInstanceAnySegmentsDecal : 1;
-	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
-	bool bCachedRayTracingInstanceAllSegmentsDecal : 1;
-	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
-	bool bCachedRayTracingInstanceAllSegmentsTranslucent : 1;
 	bool : 0; // force separate storage unit to avoid race condition modifying bIsCachedRayTracingInstanceValid and bDynamicRayTracingInstanceCachedDataDirty.
 	bool bDynamicRayTracingInstanceCachedDataDirty : 1 = true;
 
@@ -726,12 +715,6 @@ public:
 		return RayTracingLODData[Index];
 	}
 
-	UE_DEPRECATED(5.7, "Cached Ray Tracing Instances are stored directly in FRayTracingScene. Use GetBaseRayTracingInstanceIndex()/GetDecalRayTracingInstanceIndex() instead.")
-	const FRayTracingGeometryInstance GetCachedRayTracingInstance() const
-	{
-		return {};
-	}
-
 	UE_DEPRECATED(5.8, "Get index for specific instances via FRayTracingLODData instead.")
 	const uint32 GetMainRayTracingInstanceIndex() const
 	{
@@ -761,15 +744,6 @@ public:
 	}
 
 	void SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI, uint32 SegmentCount);
-
-	UE_DEPRECATED(5.7, "Please provide SegmentCount.")
-	void SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI)
-	{
-		SetCachedRayTracingInstanceGeometryRHI(GeometryRHI, GeometryRHI->GetInitializer().Segments.Num());
-	}
-
-	UE_DEPRECATED(5.7, "No longer necessary.")
-	void UpdateCachedRayTracingInstanceMaskAndFlags(FRayTracingMaskAndFlags& InstanceMaskAndFlags) {}
 
 private:
 
