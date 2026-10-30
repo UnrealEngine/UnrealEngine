@@ -19,10 +19,8 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DerivedDataCache.h"
 #include "Editor.h"
-#include "Elements/Framework/EngineElements.h"
 #include "Engine/World.h"
 #include "ForeignContentMount.h"
-#include "GameFramework/Actor.h"
 #include "GameplayTagsManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -72,7 +70,6 @@
 #include "Virtualization/VirtualizationSystem.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "UObject/CoreRedirects.h"
-#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/PackageResourceManager.h"
 #include "UObject/UObjectBase.h"
@@ -330,27 +327,6 @@ static bool VirtualizationUsesRevisionControl()
 	return bUsesRevisionControl;
 }
 
-// Saving level content or an actor Blueprint reads the world partition class descriptor registry (UWorld,
-// external actor and actor Blueprint GetAssetRegistryTags build actor descriptors - for a Blueprint, from its
-// actor CDO - which assert IsInitialized()). WorldPartitionEditor owns it: its StartupModule initializes it
-// unconditionally and its ShutdownModule tears it down after the exit purge. So this host loads that module rather
-// than initializing the registry itself - loading a partitioned map loads the module anyway, and a registry
-// already initialized here would trip its Initialize. Loading it costs ~190ms (mostly RegisterClasses), so it is
-// deferred to the first world or actor PreSave, CDOs included, instead of every boot.
-// OnObjectPreSave rather than UPackage::PreSavePackageWithContextEvent: only UEditorEngine::SavePackage
-// broadcasts the latter, and saves here don't all go through it.
-void FUnrealConsole::LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext)
-{
-	if (!InObject->IsA<UWorld>() && !InObject->IsA<AActor>())
-	{
-		return;
-	}
-
-	FCoreUObjectDelegates::OnObjectPreSave.Remove(WorldPartitionEditorPreSaveHandle);
-	WorldPartitionEditorPreSaveHandle.Reset();
-
-	FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("WorldPartitionEditor"));
-}
 
 // Phase names are compile-time literals with no characters JSON would escape, so they are written
 // verbatim. The boot mode is recorded because the editor host skips the standalone prologue, leaving the
@@ -569,13 +545,6 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// They arrive when their module starts instead.
 	FSubsystemCollectionBase::SetRequireLoadedModuleForAllSubsystems(true);
 
-	// FEngineLoop::PreInit fills the scalability CVar cache, and this boot skips it. Saving a loaded level
-	// registers its components (ULevel::PreSaveFromRoot), and primitive registration reads the cache through
-	// GetCachedScalabilityCVars(), which asserts bInitialized. UEngine::PreExit unregisters the sink.
-	extern ENGINE_API void InitializeRenderingCVarsCaching();
-	InitializeRenderingCVarsCaching();
-	LOG_TIME("rendering cvars cache");
-
 	// A project whose virtualized payloads live in revision control needs the Perforce provider available when a pull
 	// first misses the caches. That connection is lazy (LazyInitConnections), but it is made on a pull worker thread,
 	// where modules can't be loaded, and the backend refuses unless the plugin counts as enabled - which the curated
@@ -632,7 +601,6 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// assets fail to load, and imports run with no pipeline ("nothing to import").
 	FModuleManager::Get().LoadModule(TEXT("InterchangePipelines"));
 	FModuleManager::Get().LoadModule(TEXT("TypedElementFramework"));
-	RegisterEngineElements();
 	LOG_TIME("python/elements");
 
 	// Enable automatic newly-loaded-object processing NOW, before the MCP + toolset modules (and any late,
@@ -672,11 +640,8 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	if (FParse::Param(McpStartupCmdLine, TEXT("mcp")) && !FParse::Param(McpStartupCmdLine, TEXT("interactive")))
 	{
 		FModuleManager::Get().LoadModule(TEXT("HTTPServer"));
-		// ToolsetRegistry only (Engine-free core). ToolsetRegistryEngine - the GEngine-backed
-		// WorldContextObject resolver - is skipped because no engine exists at this point: the minimal
-		// engine is created further down, after this block. So WorldContextObject params
-		// on dispatched tools stay unset. That ordering, not an absence of GEngine, is what makes this
-		// skip correct now - creating the engine before this block would let the resolver work.
+		// ToolsetRegistry only, not ToolsetRegistryEngine: its WorldContextObject resolver only returns game and PIE worlds,
+		// which this host never has.
 		FModuleManager::Get().LoadModule(TEXT("ToolsetRegistry"));
 		FModuleManager::Get().LoadModule(TEXT("ModelContextProtocol"));
 		FModuleManager::Get().LoadModule(TEXT("ModelContextProtocolEngine"));
@@ -774,14 +739,6 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	GIsEditor = true;
 	LOG_TIME("editor flags");
 
-	WorldPartitionEditorPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddRaw(this, &FUnrealConsole::LoadWorldPartitionEditorOnFirstLevelSave);
-	// The binding is raw, so it must not outlive this instance. A no-op if a save already removed it.
-	UE::UnrealConsole::AddShutdownCleanup(TEXT("world partition editor pre-save"), [this]()
-	{
-		FCoreUObjectDelegates::OnObjectPreSave.Remove(WorldPartitionEditorPreSaveHandle);
-		WorldPartitionEditorPreSaveHandle.Reset();
-	});
-
 	// Engine object, for the code that dereferences GEngine/GEditor unconditionally, and the place to hang
 	// on-demand initialization off the engine's own entry points. It goes here because both paths that build
 	// an engine - FEngineLoop::Init and HandleCommandletExecution - construct and initialize it before
@@ -807,25 +764,8 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	GEngine->Init(&NullEngineLoop);
 	UE::UnrealConsole::AddShutdownCleanup(TEXT("minimal engine"), []()
 	{
-		// Flush first for the reason FEngineLoop::Exit gives: PreExit shuts systems down, and
-		// in-flight loading afterwards crashes. Shutdown's later flush stays for the rest of shutdown.
-		FlushAsyncLoading();
-
-		// Stock Exit broadcasts this immediately before GEngine->PreExit whenever GIsEditor, which
-		// this host sets - and GEditor is a real UEditorEngine, so editor-side listeners have
-		// teardown to run before the editor subsystems go away.
-		if (GIsEditor)
-		{
-			FEditorDelegates::OnEditorPreExit.Broadcast();
-		}
-
 		GEngine->PreExit();
 	});
-
-	// FEngineLoop::Init sets this once the engine has started, and editor code gates real work on it:
-	// UEditorEngine::Cleanse, which runs the collection a map load depends on, does nothing without it.
-	// Cleared again in Shutdown.
-	GIsRunning = true;
 	LOG_TIME("minimal engine");
 
 	UE::UnrealConsole::ApplyRenderingSettings();

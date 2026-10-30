@@ -3,7 +3,9 @@
 #include "UCMinimalEngine.h"
 
 #include "CoreGlobals.h"
+#include "Editor.h"
 #include "Editor/EditorProviderRegistration.h"
+#include "Elements/Framework/EngineElements.h"
 #include "Engine/AssetManager.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
@@ -11,11 +13,16 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
 #include "EditorSubsystem.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "UnrealConsole.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+
+extern ENGINE_API void InitializeRenderingCVarsCaching();
 
 UUnrealConsoleMinimalEngine::UUnrealConsoleMinimalEngine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -41,7 +48,15 @@ void UUnrealConsoleMinimalEngine::Init(IEngineLoop* InEngineLoop)
 	// buffer and the timer manager.
 	UE::Editor::RegisterEditorProviders();
 
+	// UEngine::Init registers these before FURL::StaticInit
+	RegisterEngineElements();
+
 	FURL::StaticInit();
+
+	// FEngineLoop::PreInit fills the scalability CVar cache, and this boot skips it. Saving a loaded level
+	// registers its components (ULevel::PreSaveFromRoot), and primitive registration reads the cache through
+	// GetCachedScalabilityCVars(), which asserts bInitialized. UEngine::PreExit unregisters the sink.
+	InitializeRenderingCVarsCaching();
 
 	// Rooting precedes the subsystem collection because UEngine::AddReferencedObjects is the
 	// only thing that keeps the collection - and every world context registered later - alive.
@@ -87,7 +102,36 @@ void UUnrealConsoleMinimalEngine::Init(IEngineLoop* InEngineLoop)
 			return true;
 		});
 
+	WorldPartitionEditorPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UUnrealConsoleMinimalEngine::LoadWorldPartitionEditorOnFirstLevelSave);
+
 	bIsInitialized = true;
+
+	// FEngineLoop::Init sets this once the engine has started, and editor code gates real work on it:
+	// UEditorEngine::Cleanse, which runs the collection a map load depends on, does nothing without it.
+	// The host clears it again at shutdown.
+	GIsRunning = true;
+}
+
+// Saving level content or an actor Blueprint reads the world partition class descriptor registry (UWorld,
+// external actor and actor Blueprint GetAssetRegistryTags build actor descriptors - for a Blueprint, from its
+// actor CDO - which assert IsInitialized()). WorldPartitionEditor owns it: its StartupModule initializes it
+// unconditionally and its ShutdownModule tears it down after the exit purge. So this host loads that module rather
+// than initializing the registry itself - loading a partitioned map loads the module anyway, and a registry
+// already initialized here would trip its Initialize. Loading it costs ~190ms (mostly RegisterClasses), so it is
+// deferred to the first world or actor PreSave, CDOs included, instead of every boot.
+// OnObjectPreSave rather than UPackage::PreSavePackageWithContextEvent: only UEditorEngine::SavePackage
+// broadcasts the latter, and saves here don't all go through it.
+void UUnrealConsoleMinimalEngine::LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext)
+{
+	if (!InObject->IsA<UWorld>() && !InObject->IsA<AActor>())
+	{
+		return;
+	}
+
+	FCoreUObjectDelegates::OnObjectPreSave.Remove(WorldPartitionEditorPreSaveHandle);
+	WorldPartitionEditorPreSaveHandle.Reset();
+
+	FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("WorldPartitionEditor"));
 }
 
 void UUnrealConsoleMinimalEngine::TickEditorWorldLevelInstances()
@@ -130,12 +174,26 @@ void UUnrealConsoleMinimalEngine::InitializeObjectReferencesForRendering()
 
 void UUnrealConsoleMinimalEngine::PreExit()
 {
+	// FEngineLoop::Exit flushes before GEngine->PreExit: PreExit shuts systems down, and in-flight loading afterwards
+	// crashes. The host flushes again later for the rest of shutdown.
+	FlushAsyncLoading();
+
+	// FEngineLoop::Exit broadcasts this immediately before GEngine->PreExit whenever GIsEditor, which this host sets, and
+	// editor-side listeners have teardown to run before the editor subsystems go away.
+	if (GIsEditor)
+	{
+		FEditorDelegates::OnEditorPreExit.Broadcast();
+	}
+
 	// Collections report themselves initialized until their Deinitialize finishes, and teardown code may still look
 	// subsystems up; nothing should be created on demand from here on.
 	bSubsystemsShuttingDown = true;
 
 	FTSTicker::GetCoreTicker().RemoveTicker(LevelInstanceTickHandle);
 	LevelInstanceTickHandle.Reset();
+
+	FCoreUObjectDelegates::OnObjectPreSave.Remove(WorldPartitionEditorPreSaveHandle);
+	WorldPartitionEditorPreSaveHandle.Reset();
 
 	// First, exactly as UEngine::PreExit opens: anything registered for engine teardown has to run
 	// before the subsystem collections go away.

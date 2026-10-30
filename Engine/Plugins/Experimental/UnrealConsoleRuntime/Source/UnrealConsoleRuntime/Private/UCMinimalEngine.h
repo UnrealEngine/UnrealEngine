@@ -3,11 +3,13 @@
 #pragma once
 
 #include "Containers/Ticker.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Editor/EditorEngine.h"
 #include "UObject/ObjectMacros.h"
 
 #include "UCMinimalEngine.generated.h"
 
+class FObjectPreSaveContext;
 class IEngineLoop;
 
 /**
@@ -28,8 +30,7 @@ class IEngineLoop;
  * and a local player.
  *
  * Construct it, assign the globals, Init() it, and call PreExit() at shutdown - Init roots the
- * object itself, and PreExit deliberately does not unroot it or the world it made. Opt-in; the
- * host's default remains no engine at all.
+ * object itself, and PreExit deliberately does not unroot it or the world it made.
  */
 UCLASS(transient)
 class UUnrealConsoleMinimalEngine : public UEditorEngine
@@ -53,10 +54,10 @@ public:
 	//~ Begin UEngine Interface
 
 	/**
-	 * Does not call Super. Brings up the UnrealEd editor providers, the engine-loop back pointer, FURL
-	 * statics, the root-set entry, the engine and editor subsystem collections, an EWorldType::Editor
-	 * world context holding a rooted, uninitialized UWorld, and a core ticker that services that world's
-	 * level instances.
+	 * Does not call Super. Brings up the UnrealEd editor providers, the engine-loop back pointer, the engine's typed
+	 * elements, FURL statics, the rendering CVar cache, the root-set entry, the engine and editor subsystem collections,
+	 * an EWorldType::Editor world context holding a rooted, uninitialized UWorld, a core ticker that services that
+	 * world's level instances, and the first-save hook that loads WorldPartitionEditor. Sets GIsRunning.
 	 *
 	 * Note the global side effects: this registers a world context on the engine and overwrites GWorld,
 	 * because the editor scripting path reads both, and registers the editor providers, because
@@ -65,9 +66,9 @@ public:
 	virtual void Init(IEngineLoop* InEngineLoop) override;
 
 	/**
-	 * Does not call Super. Removes the level-instance ticker, broadcasts OnEnginePreExit, cleans up the
-	 * editor world, tears down both subsystem collections, and unregisters the editor providers. Must
-	 * run before the exit purge.
+	 * Does not call Super. Flushes async loading, broadcasts OnEditorPreExit and OnEnginePreExit, removes the
+	 * level-instance ticker and the first-save hook, cleans up the editor world, tears down both subsystem collections,
+	 * and unregisters the editor providers. Must run before the exit purge.
 	 *
 	 * Not a full reversal of Init, by design: the engine object and the editor world stay rooted, the
 	 * world context stays registered and GWorld keeps pointing at it, because the stock engine leaves
@@ -107,6 +108,9 @@ private:
 	/** Services the editor world's level-instance load and unload queue, which UWorld::Tick drives in a normal editor */
 	void TickEditorWorldLevelInstances();
 
+	/** OnObjectPreSave handler that loads WorldPartitionEditor on the first world or actor save, CDOs included */
+	void LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext);
+
 	/**
 	 * Activates SubsystemClass in every collection of its type and returns its instance in Collection, the one being
 	 * looked up in. Returns nullptr if the class doesn't opt in, if this isn't a safe point to create it, or if it
@@ -126,4 +130,7 @@ private:
 
 	/** Core-ticker registration for TickEditorWorldLevelInstances, from Init to PreExit */
 	FTSTicker::FDelegateHandle LevelInstanceTickHandle;
+
+	/** OnObjectPreSave binding for LoadWorldPartitionEditorOnFirstLevelSave, from Init to the first level save or PreExit */
+	FDelegateHandle WorldPartitionEditorPreSaveHandle;
 };
