@@ -10,6 +10,7 @@
 #include "Async/Async.h"
 #include "AudioDecompress.h"
 #include "AudioDevice.h"
+#include "AudioStreamingCache.h"
 #include "DSP/FloatArrayMath.h"
 
 static int32 ForceSyncAudioDecodesCvar = 0;
@@ -26,6 +27,14 @@ FAutoConsoleVariableRef CVarDeterministicSyncDecode(
 	bDeterministicSyncDecodeCVar,
 	TEXT("When true, sources on a Deterministic audio device parse the wave header and decode synchronously, so a sound wave starts on the block it was played in.\n")
 	TEXT("When false, they use async tasks, as on other devices (unless au.ForceSyncAudioDecodes is set)."),
+	ECVF_Default);
+
+static bool bDeterministicBlockForChunkLoadsCVar = true;
+FAutoConsoleVariableRef CVarDeterministicBlockForChunkLoads(
+	TEXT("au.Deterministic.BlockForChunkLoads"),
+	bDeterministicBlockForChunkLoadsCVar,
+	TEXT("When true, sources on a Deterministic audio device wait for stream-cache chunk loads, so a streamed wave doesn't render silence while a chunk loads.\n")
+	TEXT("When false, a cache miss renders silence until the chunk arrives, as on other devices (unless au.streamcaching.ForceBlockForLoad is set)."),
 	ECVF_Default);
 
 namespace Audio
@@ -75,6 +84,8 @@ public:
 			// Per-asset render scope: the scope duration is the actual CPU time spent decoding this source's audio,
 			// visible per-asset in the Unreal Insights timing view.
 			AUDIO_TRACE_CPUPROFILER_EVENT_SCOPE_ASSET(TEXT("Audio::SourceDecode "), DecodeTaskData.WaveName);
+
+			FScopedBlockForChunkLoads BlockForChunkLoads(DecodeTaskData.bBlockForChunkLoads);
 
 			int32 NumChannels = DecodeTaskData.NumChannels;
 			int32 ByteSize = NumChannels * DecodeTaskData.NumFramesToDecode * sizeof(int16);
@@ -256,6 +267,11 @@ IAudioTask* CreateAudioTask(Audio::FDeviceId InDeviceId, const FDecodeAudioTaskD
 bool ShouldForceSyncDecode(const FAudioDevice& InAudioDevice)
 {
 	return bDeterministicSyncDecodeCVar && InAudioDevice.GetRenderMode() == EDeviceRenderMode::Deterministic;
+}
+
+bool ShouldBlockForChunkLoads(const FAudioDevice& InAudioDevice)
+{
+	return bDeterministicBlockForChunkLoadsCVar && InAudioDevice.GetRenderMode() == EDeviceRenderMode::Deterministic;
 }
 
 }

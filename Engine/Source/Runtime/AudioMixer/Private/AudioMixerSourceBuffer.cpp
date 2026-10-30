@@ -4,6 +4,7 @@
 #include "AudioMixerSourceDecode.h"
 #include "AudioTrace.h"
 #include "ContentStreaming.h"
+#include "AudioStreamingCache.h"
 #include "AudioDecompress.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
@@ -141,6 +142,7 @@ namespace Audio
 		, bProcedural(InArgs.SoundWave->bProcedural)
 		, bIsBus(InArgs.SoundWave->bIsSourceBus)
 		, bForceSyncDecode(InArgs.bForceSyncDecode)
+		, bBlockForChunkLoads(InArgs.bBlockForChunkLoads)
 		, bHasError(false)
 		, bHasWarnedProceduralRenderClaim(false)
 	{
@@ -336,6 +338,9 @@ namespace Audio
 		// Per-asset render scope: the scope duration is the actual CPU time spent generating this source's audio,
 		// visible per-asset in the Unreal Insights timing view.
 		AUDIO_TRACE_CPUPROFILER_EVENT_SCOPE_ASSET(TEXT("Audio::SourceGenerate "), WaveName);
+
+		// Generators can stream waves themselves (a MetaSound wave player, for example).
+		FScopedBlockForChunkLoads BlockForChunkLoads(bBlockForChunkLoads);
 
 		if (ProceduralTaskData.SoundGenerator.IsValid())
 		{
@@ -552,6 +557,7 @@ namespace Audio
 		NewTaskData.NumFramesToDecode = MONO_PCM_BUFFER_SAMPLES;
 		NewTaskData.NumPrecacheFrames = NumPrecacheFrames;
 		NewTaskData.bForceSyncDecode = bForceSyncDecode;
+		NewTaskData.bBlockForChunkLoads = bBlockForChunkLoads;
 #if AUDIO_CPUPROFILERTRACE_ENABLED
 		NewTaskData.WaveName = WaveName;
 #endif // AUDIO_CPUPROFILERTRACE_ENABLED

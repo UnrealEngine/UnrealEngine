@@ -61,6 +61,7 @@ namespace Audio
 		float StartTime = 0.0f;
 		bool bIsSeeking = false;
 		bool bForceSyncDecode = false;
+		bool bBlockForChunkLoads = false;
 		bool bIsPreviewSound = false;
 		EDeviceRenderMode RenderMode = EDeviceRenderMode::Realtime;
 	};
@@ -220,6 +221,7 @@ namespace Audio
 		uint32 bProcedural : 1;
 		uint32 bIsBus : 1;
 		uint32 bForceSyncDecode : 1;
+		uint32 bBlockForChunkLoads : 1;
 		uint32 bHasError : 1;
 		uint32 bHasWarnedProceduralRenderClaim : 1;
 
