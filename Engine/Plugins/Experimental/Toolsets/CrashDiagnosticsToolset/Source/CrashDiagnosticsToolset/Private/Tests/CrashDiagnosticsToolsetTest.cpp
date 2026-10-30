@@ -2,15 +2,18 @@
 
 #include "CrashDiagnosticsToolset.h"
 #include "CrashDiagnosticsToolsetTestColumns.h"
+#include "CrashKnownIssuesProvider.h"
 #include "TedsQueryNode.h"
 #include "Columns/TedsCrashColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -123,6 +126,10 @@ namespace UE::Editor::CrashDiagnostics::Toolset::Tests
 		{
 			DataStorage->AddColumn<FEditorCrashUserActivityHintColumn>(Row, { .UserActivityHint = Details.UserActivityHint });
 		}
+		if (!Details.KnownIssues.IsEmpty())
+		{
+			DataStorage->AddColumn<FEditorCrashKnownIssuesColumn>(Row, { .Issues = Details.KnownIssues });
+		}
 		if (bIsEnsure)
 		{
 			DataStorage->AddColumn<FEditorCrashIsEnsureTag>(Row);
@@ -184,6 +191,27 @@ namespace UE::Editor::CrashDiagnostics::Toolset::Tests
 			}
 		}
 	}
+
+	/** Known issues provider which finds no issue and trusts only the URLs on example.com */
+	class FTestKnownIssuesProvider final : public UE::Editor::CrashDiagnostics::ICrashKnownIssuesProvider
+	{
+	public:
+		virtual void QueryKnownIssues(const UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle CrashRow, FOnQueryComplete OnComplete) override
+		{
+			OnComplete(TArray<FEditorCrashKnownIssue>());
+		}
+
+		virtual FName GetProviderName() const override
+		{
+			static const FName ProviderName("TestKnownIssuesProvider");
+			return ProviderName;
+		}
+
+		virtual bool IsTrustedURL(const FString& URL) const override
+		{
+			return URL.StartsWith(TEXT("https://example.com/"));
+		}
+	};
 }
 
 BEGIN_DEFINE_SPEC(
@@ -221,9 +249,9 @@ void FCrashDiagnosticsToolsetSpec::Define()
 		{
 			TestNotNull(TEXT("Data storage available"), GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName));
 
-			AddFakeCrash(/*bIsEnsure=*/true);
-			AddFakeCrash(/*bIsEnsure=*/true);
-			const FString NonEnsureGUID = AddFakeCrash(/*bIsEnsure=*/false);
+			AddFakeCrash(/*bIsEnsure=*/ true);
+			AddFakeCrash(/*bIsEnsure=*/ true);
+			const FString NonEnsureGUID = AddFakeCrash(/*bIsEnsure=*/ false);
 
 			const TArray<FEditorCrashSummary> Crashes = UCrashDiagnosticsToolset::GetRecentCrashes();
 			TestEqual(TEXT("Number of crashes"), Crashes.Num(), 1);
@@ -239,9 +267,9 @@ void FCrashDiagnosticsToolsetSpec::Define()
 
 			const FDateTime Now = FDateTime::UtcNow();
 			// Insert out of order so we exercise the sort, not insertion order.
-			const FString GuidOldest = AddFakeCrash(/*bIsEnsure=*/false, Now - FTimespan::FromHours(2));
-			const FString GuidNewest = AddFakeCrash(/*bIsEnsure=*/false, Now);
-			const FString GuidMiddle = AddFakeCrash(/*bIsEnsure=*/false, Now - FTimespan::FromHours(1));
+			const FString GuidOldest = AddFakeCrash(/*bIsEnsure=*/ false, Now - FTimespan::FromHours(2));
+			const FString GuidNewest = AddFakeCrash(/*bIsEnsure=*/ false, Now);
+			const FString GuidMiddle = AddFakeCrash(/*bIsEnsure=*/ false, Now - FTimespan::FromHours(1));
 
 			const TArray<FEditorCrashSummary> Crashes = UCrashDiagnosticsToolset::GetRecentCrashes();
 			TestEqual(TEXT("Number of crashes"), Crashes.Num(), 3);
@@ -258,12 +286,12 @@ void FCrashDiagnosticsToolsetSpec::Define()
 			TestNotNull(TEXT("Data storage available"), GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName));
 
 			const FDateTime Now = FDateTime::UtcNow();
-			const FString GuidOldest = AddFakeCrash(/*bIsEnsure=*/false, Now - FTimespan::FromHours(2));
-			const FString GuidNewest = AddFakeCrash(/*bIsEnsure=*/false, Now);
-			const FString GuidMiddle = AddFakeCrash(/*bIsEnsure=*/false, Now - FTimespan::FromHours(1));
+			const FString GuidOldest = AddFakeCrash(/*bIsEnsure=*/ false, Now - FTimespan::FromHours(2));
+			const FString GuidNewest = AddFakeCrash(/*bIsEnsure=*/ false, Now);
+			const FString GuidMiddle = AddFakeCrash(/*bIsEnsure=*/ false, Now - FTimespan::FromHours(1));
 
 			// Limit is applied after the sort, so the two newest crashes should be returned.
-			const TArray<FEditorCrashSummary> Crashes = UCrashDiagnosticsToolset::GetRecentCrashes(/*NumberToRetrieve=*/2);
+			const TArray<FEditorCrashSummary> Crashes = UCrashDiagnosticsToolset::GetRecentCrashes(/*NumberToRetrieve=*/ 2);
 			TestEqual(TEXT("Number of crashes"), Crashes.Num(), 2);
 			if (Crashes.Num() == 2)
 			{
@@ -276,14 +304,14 @@ void FCrashDiagnosticsToolsetSpec::Define()
 		{
 			TestNotNull(TEXT("Data storage available"), GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName));
 
-			AddFakeCrash(/*bIsEnsure=*/false);
-			AddFakeCrash(/*bIsEnsure=*/false);
-			AddFakeCrash(/*bIsEnsure=*/false);
+			AddFakeCrash(/*bIsEnsure=*/ false);
+			AddFakeCrash(/*bIsEnsure=*/ false);
+			AddFakeCrash(/*bIsEnsure=*/ false);
 
-			const TArray<FEditorCrashSummary> CrashesZero = UCrashDiagnosticsToolset::GetRecentCrashes(/*NumberToRetrieve=*/0);
+			const TArray<FEditorCrashSummary> CrashesZero = UCrashDiagnosticsToolset::GetRecentCrashes(/*NumberToRetrieve=*/ 0);
 			TestEqual(TEXT("Zero limit returns all"), CrashesZero.Num(), 3);
 
-			const TArray<FEditorCrashSummary> CrashesNegative = UCrashDiagnosticsToolset::GetRecentCrashes(/*NumberToRetrieve=*/-1);
+			const TArray<FEditorCrashSummary> CrashesNegative = UCrashDiagnosticsToolset::GetRecentCrashes(/*NumberToRetrieve=*/ -1);
 			TestEqual(TEXT("Negative limit returns all"), CrashesNegative.Num(), 3);
 		});
 
@@ -299,7 +327,7 @@ void FCrashDiagnosticsToolsetSpec::Define()
 			Input.UserActivityHint = TEXT("Test activity");
 			Input.SourceContext = TEXT("Test source context");
 			Input.CrashLogPath = TEXT("C:/test/log.log");
-			AddFakeCrash(Input, /*bIsEnsure=*/false);
+			AddFakeCrash(Input, /*bIsEnsure=*/ false);
 
 			const TArray<FEditorCrashSummary> Crashes = UCrashDiagnosticsToolset::GetRecentCrashes();
 			TestEqual(TEXT("Number of crashes"), Crashes.Num(), 1);
@@ -355,7 +383,7 @@ void FCrashDiagnosticsToolsetSpec::Define()
 			Input.UserActivityHint = TEXT("Test activity");
 			Input.SourceContext = TEXT("Test source context");
 			Input.CrashLogPath = TEXT("C:/test/log.log");
-			AddFakeCrash(Input, /*bIsEnsure=*/false);
+			AddFakeCrash(Input, /*bIsEnsure=*/ false);
 
 			const TOptional<FEditorCrashDetails> Result = UCrashDiagnosticsToolset::GetCrashDetails(Input.CrashGUID);
 			TestTrue(TEXT("Crash details returned"), Result.IsSet());
@@ -373,11 +401,55 @@ void FCrashDiagnosticsToolsetSpec::Define()
 			}
 		});
 
+		It(TEXT("returns the trusted known issues of the registered providers"), [this]()
+		{
+			using UE::Editor::CrashDiagnostics::ICrashKnownIssuesProvider;
+
+			TestNotNull(TEXT("Data storage available"), GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName));
+
+			FTestKnownIssuesProvider Provider;
+			IModularFeatures::Get().RegisterModularFeature(ICrashKnownIssuesProvider::GetModularFeatureName(), &Provider);
+			ON_SCOPE_EXIT
+			{
+				IModularFeatures::Get().UnregisterModularFeature(ICrashKnownIssuesProvider::GetModularFeatureName(), &Provider);
+			};
+
+			const FName ProviderName = Provider.GetProviderName();
+			const TArray<FEditorCrashKnownIssue> ExpectedIssues = {
+				{ .TypeDisplayName = INVTEXT("Test Issue"), .Title = TEXT("TEST-1"), .URL = TEXT("https://example.com/TEST-1"), .ProviderName = ProviderName },
+				{ .TypeDisplayName = INVTEXT("Test Issue"), .Title = TEXT("TEST-2"), .URL = TEXT("https://example.com/TEST-2"), .ProviderName = ProviderName },
+			};
+
+			FEditorCrashDetails Input;
+			Input.CrashGUID = FGuid::NewGuid().ToString();
+			Input.CrashType = TEXT("Crash");
+			Input.KnownIssues = ExpectedIssues;
+			Input.KnownIssues.Add({ .Title = TEXT("TEST-3"), .URL = TEXT("https://example.org/TEST-3"), .ProviderName = ProviderName }); // Untrusted URL
+			Input.KnownIssues.Add({ .Title = TEXT("TEST-4"), .URL = TEXT("https://example.com/TEST-4"), .ProviderName = TEXT("UnregisteredProvider") });
+			AddFakeCrash(Input, /*bIsEnsure=*/ false);
+
+			const TOptional<FEditorCrashDetails> Result = UCrashDiagnosticsToolset::GetCrashDetails(Input.CrashGUID);
+			TestTrue(TEXT("Crash details returned"), Result.IsSet());
+			if (Result.IsSet())
+			{
+				const TArray<FEditorCrashKnownIssue>& Issues = Result->KnownIssues;
+				if (TestEqual(TEXT("KnownIssues count"), Issues.Num(), ExpectedIssues.Num()))
+				{
+					for (int32 Index = 0; Index < Issues.Num(); ++Index)
+					{
+						TestEqual(TEXT("KnownIssues type"), Issues[Index].TypeDisplayName.ToString(), ExpectedIssues[Index].TypeDisplayName.ToString());
+						TestEqual(TEXT("KnownIssues title"), Issues[Index].Title, ExpectedIssues[Index].Title);
+						TestEqual(TEXT("KnownIssues URL"), Issues[Index].URL, ExpectedIssues[Index].URL);
+					}
+				}
+			}
+		});
+
 		It(TEXT("returns ensure details by GUID"), [this]()
 		{
 			TestNotNull(TEXT("Data storage available"), GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName));
 
-			const FString EnsureGUID = AddFakeCrash(/*bIsEnsure=*/true);
+			const FString EnsureGUID = AddFakeCrash(/*bIsEnsure=*/ true);
 
 			const TOptional<FEditorCrashDetails> Out = UCrashDiagnosticsToolset::GetCrashDetails(EnsureGUID);
 			TestTrue(TEXT("Ensure crash returned"), Out.IsSet());

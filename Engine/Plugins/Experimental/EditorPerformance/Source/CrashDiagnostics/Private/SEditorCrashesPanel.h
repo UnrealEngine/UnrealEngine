@@ -37,6 +37,8 @@ namespace UE::Editor::CrashDiagnostics
 		TSharedPtr<SWidget> CreateRowContextMenuWidget();
 
 		void OnSelectionChanged(UE::Editor::DataStorage::RowHandle RowHandle, ESelectInfo::Type SelectionType);
+		void OnCrashKnownIssuesChanged(UE::Editor::DataStorage::RowHandle RowHandle);
+		void OnKnownIssuesProvidersChanged();
 
 	private:
 		TSharedPtr<UE::Editor::DataStorage::QueryStack::IRowNode> SearchNode;

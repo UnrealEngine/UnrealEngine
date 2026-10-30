@@ -13,8 +13,8 @@ class UCrashDiagnosticsSettings : public UObject
 
 public:
 	/**
-	 * The start time of the last editor session.
-	 * Used to detect crashes that occurred during the previous session.
+	 * The start time of the last interactive editor session.
+	 * Used to detect crashes that occurred since then.
 	 */
 	UPROPERTY(config)
 	FDateTime LastSessionStartTime = FDateTime();

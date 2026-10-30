@@ -110,6 +110,12 @@ struct FEditorCrashIsEnsureTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+USTRUCT(DisplayName="Is Stall")
+struct FEditorCrashIsStallTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 USTRUCT(DisplayName="Is Out Of Memory")
 struct FEditorCrashIsOOMTag : public FEditorDataStorageTag
 {
@@ -124,6 +130,52 @@ struct FEditorCrashIsNewTag : public FEditorDataStorageTag
 
 USTRUCT(DisplayName="Crashed Last Session")
 struct FEditorCrashLastSessionTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FEditorCrashKnownIssue
+{
+	GENERATED_BODY()
+
+	/** Kind of the issue. For example "Public Issue" */
+	UPROPERTY()
+	FText TypeDisplayName;
+
+	/** Name of the issue. For example the issue key */
+	UPROPERTY()
+	FString Title;
+
+	/** Address of the issue page */
+	UPROPERTY()
+	FString URL;
+
+	/** Name of the provider which found the issue */
+	UPROPERTY()
+	FName ProviderName;
+};
+
+USTRUCT(DisplayName="Known Issues")
+struct FEditorCrashKnownIssuesColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	/** Issues found by every provider */
+	UPROPERTY()
+	TArray<FEditorCrashKnownIssue> Issues;
+};
+
+/** Added to a crash row while its FEditorCrashKnownIssuesColumn holds a trusted issue */
+USTRUCT(DisplayName="Known Issues Found")
+struct FEditorCrashKnownIssuesFoundTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/** Added to a crash row while a known issues query runs for it */
+USTRUCT(DisplayName="Known Issues Pending")
+struct FEditorCrashKnownIssuesPendingTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

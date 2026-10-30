@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Columns/TedsCrashColumns.h"
 #include "Misc/Optional.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
@@ -60,6 +61,10 @@ struct FEditorCrashDetails : public FEditorCrashSummary
 	/** Path to the crash log file on disk. Pass it as LogFilePath to the Logs toolset's GetLogEntries to read the log. Can be empty. */
 	UPROPERTY()
 	FString CrashLogPath;
+
+	/** Known issues of this crash found by the registered providers. Empty when none is known yet. */
+	UPROPERTY()
+	TArray<FEditorCrashKnownIssue> KnownIssues;
 };
 
 

@@ -4,6 +4,7 @@
 
 #include "CrashDiagnosticsModule.h"
 #include "TedsCrashColumnWidgets.h"
+#include "TedsCrashKnownIssuesWidgets.h"
 #include "Brushes/SlateNoResource.h"
 #include "Columns/TedsCrashColumns.h"
 #include "DataStorage/Features.h"
@@ -78,6 +79,12 @@ void UTedsEditorCrashDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 		.Where()
 			.Any<FEditorCrashIsNewTag>()
 		.Compile());
+
+	KnownIssuesQueryHandle = DataStorage.RegisterQuery(
+		Select()
+			.ReadOnly<FEditorCrashKnownIssuesColumn>()
+		.Where()
+		.Compile());
 }
 
 void UTedsEditorCrashDataStorageFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
@@ -137,6 +144,11 @@ void UTedsEditorCrashDataStorageFactory::RegisterWidgetConstructors(
 			DataStorageUi.FindPurpose(PurposeID),
 			TColumn<FEditorCrashUserActivityHintColumn>()
 		);
+
+		DataStorageUi.RegisterWidgetFactory<FEditorCrashKnownIssuesWidgetConstructor>(
+			DataStorageUi.FindPurpose(PurposeID),
+			TColumn<FEditorCrashKnownIssuesColumn>() && TColumn<FEditorCrashKnownIssuesFoundTag>()
+		);
 	}
 
 	///////////////////////////////////
@@ -155,6 +167,11 @@ void UTedsEditorCrashDataStorageFactory::RegisterWidgetConstructors(
 			DataStorageUi.FindPurpose(PurposeID),
 			TColumn<FEditorCrashErrorMessageColumn>()
 		);
+
+		DataStorageUi.RegisterWidgetFactory<FEditorCrashKnownIssuesCompactWidgetConstructor>(
+			DataStorageUi.FindPurpose(PurposeID),
+			TColumn<FEditorCrashKnownIssuesColumn>()
+		);
 	}
 
 	///////////////////////////////////
@@ -171,6 +188,10 @@ void UTedsEditorCrashDataStorageFactory::RegisterWidgetConstructors(
 		DataStorageUi.RegisterWidgetFactory<FEditorCrashTypeHeaderWidgetConstructor>(
 			DataStorageUi.FindPurpose(PurposeID),
 			TColumn<FEditorCrashTypeColumn>());
+
+		DataStorageUi.RegisterWidgetFactory<FEditorCrashKnownIssuesHeaderWidgetConstructor>(
+			DataStorageUi.FindPurpose(PurposeID),
+			TColumn<FEditorCrashKnownIssuesColumn>());
 	}
 }
 

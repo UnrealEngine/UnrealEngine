@@ -30,4 +30,7 @@ public:
 
 	/** Whether CrashReportFolder was on disk when the menu opened */
 	bool bCrashReportFolderExists = false;
+
+	/** Whether a known issues query could start for CrashRow when the menu opened */
+	bool bCanQueryKnownIssues = false;
 };

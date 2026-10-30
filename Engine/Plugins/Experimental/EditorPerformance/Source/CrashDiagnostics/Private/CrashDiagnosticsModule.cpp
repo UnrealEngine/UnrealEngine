@@ -3,8 +3,10 @@
 #include "CrashDiagnosticsModule.h"
 
 #include "CrashDescription.h"
+#include "CrashDiagnosticsLog.h"
 #include "CrashDiagnosticsMenus.h"
 #include "CrashDiagnosticsSettings.h"
+#include "CrashKnownIssuesManager.h"
 #include "Editor.h"
 #include "PlatformErrorReport.h"
 #include "SEditorCrashesPanel.h"
@@ -17,12 +19,16 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/FileManager.h"
+#include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "Widgets/Images/SLayeredImage.h"
 
 #define LOCTEXT_NAMESPACE "FCrashDiagnosticsModule"
+
+DEFINE_LOG_CATEGORY(LogCrashDiagnostics);
 
 namespace UE::Editor::CrashDiagnostics::Private
 {
@@ -45,6 +51,17 @@ namespace UE::Editor::CrashDiagnostics::Private
 				}
 			})
 		);
+
+	/** Return true if a user can see the notifications of this editor session */
+	static bool IsInteractiveSession()
+	{
+		return !FApp::IsUnattended()
+			&& FSlateApplication::IsInitialized()
+			&& !GIsRunningUnattendedScript
+			&& !GIsAutomationTesting
+			&& !IsRunningCommandlet()
+			&& !GIsBuildMachine;
+	}
 }
 
 
@@ -54,6 +71,8 @@ namespace UE::Editor::CrashDiagnostics
 void FCrashDiagnosticsModule::StartupModule()
 {
 	using namespace UE::Editor::DataStorage;
+
+	KnownIssuesManager = MakeUnique<FCrashKnownIssuesManager>();
 
 	FEditorDelegates::OnEditorInitialized.AddRaw(this, &FCrashDiagnosticsModule::OnEditorInitialized);
 
@@ -153,6 +172,8 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 	check(CrashTable != InvalidTableHandle);
 
 	bool bHadCrashLastSession = false;
+	RowHandle LatestNewCrashRow = InvalidRowHandle;
+	FDateTime LatestNewCrashTime;
 	for (const TSharedRef<FPrimaryCrashProperties>& Crash : Crashes)
 	{
 		FMapKey Key = FMapKey(Crash->CrashGUID);
@@ -166,6 +187,8 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 			FString Folder = FPaths::GetPath(Crash->GetXmlFilepath());
 			const FPlatformErrorReport ErrorReport(Folder);
 			FEditorCrashFileReportsColumn CrashReports{ .XmlFilePath = Crash->GetXmlFilepath(), .ReportFilePaths = ErrorReport.GetFilesToUpload() };
+			// The known issues file is not a crash report, so the panel must not list it
+			CrashReports.ReportFilePaths.RemoveAll(&FCrashKnownIssuesManager::IsKnownIssuesFile);
 
 			if (FString Filename; ErrorReport.FindFirstReportFileWithExtension(Filename, TEXT(".log")))
 			{
@@ -199,6 +222,10 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 			{
 				DataStorage.AddColumn<FEditorCrashIsEnsureTag>(Row);
 			}
+			if (Crash->CrashType == FGenericCrashContext::CrashTypeStall)
+			{
+				DataStorage.AddColumn<FEditorCrashIsStallTag>(Row);
+			}
 			if (Crash->bIsOOM)
 			{
 				DataStorage.AddColumn<FEditorCrashIsOOMTag>(Row);
@@ -211,10 +238,26 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 				{
 					DataStorage.AddColumn<FEditorCrashIsNewTag>(Row);
 				}
+				// Pick the latest crash which can get a known issues query
+				if (CrashTime > LatestNewCrashTime && KnownIssuesManager->CanQueryKnownIssues(DataStorage, Row))
+				{
+					LatestNewCrashRow = Row;
+					LatestNewCrashTime = CrashTime;
+				}
 			}
 
 			DataStorage.MapRow(MappingDomain, Key, Row);
+
+			KnownIssuesManager->LoadSavedKnownIssues(DataStorage, Row);
 		}
+	}
+
+	// No point looking for information on the latest crash if we cannot tell the user
+	if (LatestNewCrashRow != InvalidRowHandle
+		&& Private::IsInteractiveSession()
+		&& !DataStorage.HasColumns<FEditorCrashKnownIssuesFoundTag>(LatestNewCrashRow))
+	{
+		KnownIssuesManager->QueryKnownIssues(DataStorage, LatestNewCrashRow, ECrashKnownIssuesQueryTrigger::Startup);
 	}
 
 	{
@@ -376,6 +419,8 @@ const FSlateBrush* FCrashDiagnosticsModule::GetUnreadBadgeIcon() const
 void FCrashDiagnosticsModule::OnEditorInitialized(double TimeToInitializeEditor)
 {
 	LoadCrashDiagnosticsSettings();
+	// A crash before an unattended session stays new for the next interactive session
+	if (Private::IsInteractiveSession())
 	{
 		UCrashDiagnosticsSettings* Settings = GetMutableDefault<UCrashDiagnosticsSettings>();
 		Settings->LastSessionStartTime = FDateTime::UtcNow();
@@ -404,6 +449,11 @@ void FCrashDiagnosticsModule::OnEditorInitialized(double TimeToInitializeEditor)
 			});
 		}
 	}
+}
+
+FCrashKnownIssuesManager& FCrashDiagnosticsModule::GetKnownIssuesManager()
+{
+	return *KnownIssuesManager;
 }
 
 }

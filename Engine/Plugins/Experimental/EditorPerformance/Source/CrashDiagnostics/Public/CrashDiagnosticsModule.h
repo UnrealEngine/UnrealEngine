@@ -5,6 +5,7 @@
 #include "Delegates/IDelegateInstance.h"
 #include "Misc/DateTime.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/UniquePtr.h"
 
 #define UE_API CRASHDIAGNOSTICS_API
 
@@ -19,6 +20,8 @@ namespace UE::Editor::DataStorage
 namespace UE::Editor::CrashDiagnostics
 {
 
+class FCrashKnownIssuesManager;
+
 class FCrashDiagnosticsModule : public IModuleInterface
 {
 public:
@@ -30,6 +33,8 @@ public:
 	{
 		return FModuleManager::GetModulePtr<FCrashDiagnosticsModule>("CrashDiagnostics");
 	}
+
+	virtual ~FCrashDiagnosticsModule() = default;
 
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
@@ -65,11 +70,15 @@ public:
 	static TSharedRef<SWidget> DecorateButtonWithUnreadBadge(TSharedRef<SWidget> InWidget);
 	const FSlateBrush* GetUnreadBadgeIcon() const;
 
+	/** Return the manager which queries and saves the known issues of each crash */
+	FCrashKnownIssuesManager& GetKnownIssuesManager();
+
 private:
 	void OnEditorInitialized(double TimeToInitializeEditor);
 
 	FDateTime PreviousSessionStartTime = FDateTime();
 	FDelegateHandle MenuStartupCallbackHandle;
+	TUniquePtr<FCrashKnownIssuesManager> KnownIssuesManager;
 };
 
 }

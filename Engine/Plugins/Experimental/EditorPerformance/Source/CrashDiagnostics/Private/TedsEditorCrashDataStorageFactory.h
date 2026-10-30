@@ -39,7 +39,12 @@ public:
 	{
 		return HasUnreadCrashesQueryHandle;
 	}
+	UE::Editor::DataStorage::QueryHandle GetKnownIssuesQueryHandle() const
+	{
+		return KnownIssuesQueryHandle;
+	}
 private:
 	UE::Editor::DataStorage::QueryHandle HasCrashedLastSessionQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle HasUnreadCrashesQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
+	UE::Editor::DataStorage::QueryHandle KnownIssuesQueryHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 };

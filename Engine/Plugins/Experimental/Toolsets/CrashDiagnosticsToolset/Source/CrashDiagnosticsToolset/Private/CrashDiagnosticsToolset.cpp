@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CrashDiagnosticsToolset.h"
+#include "CrashKnownIssuesProvider.h"
 #include "TedsQueryNode.h"
 #include "Columns/TedsCrashColumns.h"
 #include "DataStorage/Features.h"
@@ -50,7 +51,7 @@ namespace UE::Editor::CrashDiagnostics::Toolset
 
 	/**
 	 * Builds an FEditorCrashDetails by extending the crash's FEditorCrashSummary with the call stack,
-	 * user activity, source context, and log path.
+	 * user activity, source context, log path, and known issues.
 	 */
 	TOptional<FEditorCrashDetails> BuildCrashDetails(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
 	{
@@ -76,6 +77,10 @@ namespace UE::Editor::CrashDiagnostics::Toolset
 		if (const FEditorCrashFileReportsColumn* Col = DataStorage.GetColumn<FEditorCrashFileReportsColumn>(Row))
 		{
 			Details.CrashLogPath = Col->LogFilePath;
+		}
+		if (const FEditorCrashKnownIssuesColumn* Col = DataStorage.GetColumn<FEditorCrashKnownIssuesColumn>(Row))
+		{
+			Details.KnownIssues = Col->Issues.FilterByPredicate(&ICrashKnownIssuesProvider::IsTrustedIssue);
 		}
 		return Details;
 	}

@@ -5,6 +5,8 @@
 #include "CrashDescription.h"
 #include "CrashDiagnosticsAIPrompt.h"
 #include "CrashDiagnosticsMenus.h"
+#include "CrashDiagnosticsModule.h"
+#include "CrashKnownIssuesManager.h"
 #include "EditorCrashesMenuContext.h"
 #include "TedsEditorCrashDataStorageFactory.h"
 #include "TedsQueryNode.h"
@@ -80,6 +82,12 @@ void SEditorCrashesPanel::Construct(const FArguments& InArgs)
 			CreateDetailsWidget()
 		]
 	];
+
+	if (FCrashDiagnosticsModule* Module = FCrashDiagnosticsModule::Get())
+	{
+		Module->GetKnownIssuesManager().OnKnownIssuesChanged().AddSP(this, &SEditorCrashesPanel::OnCrashKnownIssuesChanged);
+		Module->GetKnownIssuesManager().OnKnownIssuesProvidersChanged().AddSP(this, &SEditorCrashesPanel::OnKnownIssuesProvidersChanged);
+	}
 }
 
 TSharedRef<SWidget> SEditorCrashesPanel::CreateTableWidget()
@@ -164,6 +172,7 @@ TSharedRef<SWidget> SEditorCrashesPanel::CreateTableWidget()
 						FEditorCrashTimeColumn::StaticStruct(),
 						FEditorCrashTypeColumn::StaticStruct(),
 						FEditorCrashErrorMessageColumn::StaticStruct(),
+						FEditorCrashKnownIssuesColumn::StaticStruct(),
 					})
 				]
 			]
@@ -181,6 +190,8 @@ TSharedRef<SWidget> SEditorCrashesPanel::CreateDetailsWidget()
 	static const TArray<TWeakObjectPtr<const UScriptStruct>> Rows = {
 		FEditorCrashGUIDColumn::StaticStruct(),
 		FEditorCrashTimeColumn::StaticStruct(),
+		FEditorCrashKnownIssuesColumn::StaticStruct(),
+		FEditorCrashKnownIssuesFoundTag::StaticStruct(),
 		FEditorCrashTypeColumn::StaticStruct(),
 		FEditorCrashFileReportsColumn::StaticStruct(),
 		FEditorCrashErrorMessageColumn::StaticStruct(),
@@ -300,8 +311,30 @@ TSharedPtr<SWidget> SEditorCrashesPanel::CreateRowContextMenuWidget()
 	CrashContext->CrashReportFolder = Private::GetCrashReportFolder(SelectedRowHandle);
 	CrashContext->bCanAnalyzeCrash = AIPrompt::CanAnalyzeCrash(SelectedRowHandle);
 	CrashContext->bCrashReportFolderExists = !CrashContext->CrashReportFolder.IsEmpty() && FPaths::DirectoryExists(CrashContext->CrashReportFolder);
+	if (const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (FCrashDiagnosticsModule* Module = FCrashDiagnosticsModule::Get())
+		{
+			CrashContext->bCanQueryKnownIssues = Module->GetKnownIssuesManager().CanQueryKnownIssues(*Storage, SelectedRowHandle);
+		}
+	}
 
 	return ToolMenus->GenerateWidget(FCrashDiagnosticsMenus::RowContextMenuName, FToolMenuContext(CrashContext));
+}
+
+void SEditorCrashesPanel::OnCrashKnownIssuesChanged(UE::Editor::DataStorage::RowHandle RowHandle)
+{
+	if (RowHandle == SelectedRowHandle)
+	{
+		// SRowDetails reads the columns of the row only in SetRow
+		CrashRowDetails->SetRow(RowHandle);
+	}
+}
+
+void SEditorCrashesPanel::OnKnownIssuesProvidersChanged()
+{
+	// The details show only the links of the registered providers, and SRowDetails builds them only in SetRow
+	CrashRowDetails->SetRow(SelectedRowHandle);
 }
 
 void SEditorCrashesPanel::OnSelectionChanged(UE::Editor::DataStorage::RowHandle RowHandle, ESelectInfo::Type SelectionType)

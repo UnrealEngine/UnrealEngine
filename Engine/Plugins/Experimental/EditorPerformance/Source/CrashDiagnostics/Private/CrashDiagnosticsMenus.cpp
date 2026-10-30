@@ -3,10 +3,14 @@
 #include "CrashDiagnosticsMenus.h"
 
 #include "CrashDiagnosticsAIPrompt.h"
+#include "CrashDiagnosticsModule.h"
+#include "CrashKnownIssuesManager.h"
 #include "EditorCrashesMenuContext.h"
 #include "IEditorAIPromptProvider.h"
 #include "ISettingsModule.h"
 #include "ToolMenus.h"
+#include "DataStorage/Features.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
@@ -112,6 +116,34 @@ void FCrashDiagnosticsMenus::RegisterRowContextMenu()
 		LOCTEXT("OpenContainingFolderToolTip", "Opens this crash report folder."),
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.FolderOpen"),
 		FToolUIActionChoice(OpenContainingFolderAction)));
+
+	FToolMenuSection& KnownIssuesSection = RowMenu->AddSection("KnownIssues");
+	KnownIssuesSection.AddSeparator(NAME_None);
+
+	FToolUIAction QueryKnownIssuesAction;
+	QueryKnownIssuesAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([](const FToolMenuContext& InMenuContext)
+	{
+		const UEditorCrashesMenuContext* CrashContext = InMenuContext.FindContext<UEditorCrashesMenuContext>();
+		return CrashContext && CrashContext->bCanQueryKnownIssues;
+	});
+	QueryKnownIssuesAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext& InMenuContext)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const UEditorCrashesMenuContext* CrashContext = InMenuContext.FindContext<UEditorCrashesMenuContext>();
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		FCrashDiagnosticsModule* Module = FCrashDiagnosticsModule::Get();
+		if (CrashContext && DataStorage && Module && DataStorage->IsRowAvailable(CrashContext->CrashRow))
+		{
+			Module->GetKnownIssuesManager().QueryKnownIssues(*DataStorage, CrashContext->CrashRow, ECrashKnownIssuesQueryTrigger::UserRequest);
+		}
+	});
+	KnownIssuesSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+		"QueryKnownIssues",
+		LOCTEXT("QueryKnownIssuesText", "Search for Known Issues"),
+		LOCTEXT("QueryKnownIssuesToolTip", "Searches for the known issues linked to this crash."),
+		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Search"),
+		FToolUIActionChoice(QueryKnownIssuesAction)));
 }
 
 void FCrashDiagnosticsMenus::AddAIPromptEntries(UToolMenu& InMenu)
