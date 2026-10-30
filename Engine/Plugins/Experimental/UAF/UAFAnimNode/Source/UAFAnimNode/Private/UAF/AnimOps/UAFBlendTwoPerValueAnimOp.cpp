@@ -261,10 +261,9 @@ namespace UE::UAF
 			{
 				const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
 
-				FAttributeSetKey Key = BoneTransforms->FindKey(BoneName); // O(log n)
-				if (Key.IsValid())
+				const FAttributeSetIndex Index = BoneTransforms->FindIndex(BoneName); // O(log n)
+				if (Index.IsValid())
 				{
-					FAttributeSetIndex Index = BoneTransforms->FindIndex(Key); // O(log n)
 					BoneWeightsMap->SetValue(Index, FFloatAnimationAttribute{ CalculateProfileWeightB(ProfileBoneWeights[BoneIndex]) });
 				}
 			}

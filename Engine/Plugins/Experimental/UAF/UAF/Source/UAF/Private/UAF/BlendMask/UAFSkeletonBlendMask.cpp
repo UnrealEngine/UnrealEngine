@@ -211,16 +211,15 @@ void UUAFSkeletonBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 	{
 		const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
 
-		FAttributeSetKey Key = BoneTransforms->FindKey(BoneName); // O(log n)
-		if (Key.IsValid())
+		const FAttributeSetIndex Index = BoneTransforms->FindIndex(BoneName); // O(log n)
+		if (Index.IsValid())
 		{
 			const float MaskValue = MaskBoneWeights[BoneIndex];
 			check(MaskValue >= 0.0f && MaskValue <= 1.0f);
-						
+
 			// We store the linear weight in the weights map and then apply the eased layer weight as a scale factor in the transformer.
 			const float BoneLinearWeightB = MaskValue;
 
-			FAttributeSetIndex Index = BoneTransforms->FindIndex(Key); // O(log n)
 			BoneWeightsMap->SetValue(Index, FFloatAnimationAttribute{ BoneLinearWeightB });
 		}
 	}
