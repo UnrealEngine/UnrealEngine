@@ -54,7 +54,7 @@ public:
 	 *         geometry is captured, Sequencer closes or its playback is interrupted, or the bake is canceled with
 	 *         CancelBake or, for an MCP caller, through the call's cancellation.
 	 */
-	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write", Bindings="()"))
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	UE_API UGeometryCacheBakeAsyncResult* BakeToGeometryCacheAsync(
 		UMovieSceneSequence* Sequence,
 		const FString& PackageName,
