@@ -1320,6 +1320,17 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 	SetupSceneTextureUniformParameters(GraphBuilder, View.GetSceneTexturesChecked(), View.FeatureLevel, SceneTextureSetupMode, BasePassParameters.SceneTextures);
 	Substrate::BindSubstrateForwardPasslUniformParameters(GraphBuilder, View, BasePassParameters.Substrate);
 
+	// Ambient lighting volumes, embedded so that translucent materials can tint their sky light.
+	if (View.AmbientLightingVolumeViewData.UniformParameters)
+	{
+		BasePassParameters.ALV = *View.AmbientLightingVolumeViewData.UniformParameters;
+	}
+	else
+	{
+		// For views rendered outside of the scene renderer (e.g. DrawTileMesh) not initializing ambient lighting volumes.
+		SetDummyAmbientLightingVolumeUniformParameters(GraphBuilder, BasePassParameters.ALV);
+	}
+
 	const FLightSceneProxy* SelectedForwardDirectionalLightProxy = View.ForwardLightingResources.SelectedForwardDirectionalLightProxy;
 	SetupLightCloudTransmittanceParameters(GraphBuilder, Scene, View, SelectedForwardDirectionalLightProxy ? SelectedForwardDirectionalLightProxy->GetLightSceneInfo() : nullptr, BasePassParameters.ForwardDirLightCloudShadow);
 

@@ -237,6 +237,15 @@
 #include "ForwardLightingCommon.ush"
 #endif
 
+// Ambient lighting volumes tint the sky light diffuse and specular of translucent materials.
+// The per view ALV data is embedded in the TranslucentBasePass uniform buffer (ALVStruct in BasePassCommon.ush).
+// We also test SHADING_PATH_DEFERRED because ALV are not applied with r.forwardshading=1 as of today.
+#define BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME (PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && MATERIALBLENDING_ANY_TRANSLUCENT && SHADING_PATH_DEFERRED && !FORWARD_SHADING)
+
+#if BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME
+#include "AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
+#endif
+
 #define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING (MATERIAL_IS_SUBSTRATE && SUBSTRATE_ENABLED && SUBSTRATE_OPAQUE_DEFERRED)
 
 #if SUBSTRATE_TRANSLUCENT_FORWARD || SUBSTRATE_FORWARD_SHADING || MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING || SUBSTRATE_MATERIAL_EXPORT_EXECUTED
@@ -437,8 +446,8 @@ void GetTranslucencyVolumeLighting(
 
 #endif // !FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
 
-/** Computes sky diffuse lighting, including precomputed shadowing. */
-void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResult LightmapVTPageTableResult, bool bEvaluateBackface, float3 WorldNormal, LightmapUVType LightmapUV, uint LightmapDataIndex, float3 SkyOcclusionUV3D, out float3 OutDiffuseLighting, out float3 OutSubsurfaceLighting)
+/** Computes sky diffuse lighting, including precomputed shadowing. ALVDiffuseTint is the ambient lighting volume diffuse tint applied to the sky light. */
+void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResult LightmapVTPageTableResult, bool bEvaluateBackface, float3 WorldNormal, LightmapUVType LightmapUV, uint LightmapDataIndex, float3 SkyOcclusionUV3D, float3 ALVDiffuseTint, out float3 OutDiffuseLighting, out float3 OutSubsurfaceLighting)
 {
 	OutDiffuseLighting = 0;
 	OutSubsurfaceLighting = 0;
@@ -486,11 +495,11 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 		
 		if (FadeAmount < 1.0)
 		{
-			DiffuseLighting = lerp(GetEffectiveSkySHDiffuse(WorldNormal) * ResolvedView.SkyLightColor.rgb, DiffuseLighting, FadeAmount);
+			DiffuseLighting = lerp(GetEffectiveSkySHDiffuse(WorldNormal) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint, DiffuseLighting, FadeAmount);
 			#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 			if (bEvaluateBackface)
 			{
-				SubsurfaceLighting = lerp(GetEffectiveSkySHDiffuse(-WorldNormal) * ResolvedView.SkyLightColor.rgb, SubsurfaceLighting, FadeAmount);
+				SubsurfaceLighting = lerp(GetEffectiveSkySHDiffuse(-WorldNormal) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint, SubsurfaceLighting, FadeAmount);
 			}
 			#endif
 		}
@@ -560,8 +569,8 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 			}
 		#endif
 			
-		// Compute the preconvolved incoming lighting with the bent normal direction
-		float3 DiffuseLookup = GetEffectiveSkySHDiffuse(SkyLightingNormal) * ResolvedView.SkyLightColor.rgb;
+		// Compute the preconvolved incoming lighting with the bent normal direction.
+		float3 DiffuseLookup = GetEffectiveSkySHDiffuse(SkyLightingNormal) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint;
 
 		// Apply AO to the sky diffuse
 		OutDiffuseLighting += DiffuseLookup * (SkyVisibility * GeometryTerm);
@@ -569,7 +578,7 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 		#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 		if (bEvaluateBackface)
 		{
-			float3 BackfaceDiffuseLookup = GetEffectiveSkySHDiffuse(-WorldNormal) * ResolvedView.SkyLightColor.rgb;
+			float3 BackfaceDiffuseLookup = GetEffectiveSkySHDiffuse(-WorldNormal) * ResolvedView.SkyLightColor.rgb * ALVDiffuseTint;
 			OutSubsurfaceLighting += BackfaceDiffuseLookup * SkyVisibility;
 		}
 		#endif
@@ -589,7 +598,7 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 	#define SkyAtmAerialPerspecSharedSampler	View.CameraAerialPerspectiveVolumeSampler
 #endif
 
-/** Calculates indirect lighting contribution on this object from precomputed data. */
+/** Calculates indirect lighting contribution on this object from precomputed data. ALVDiffuseTint only applies to the sky light part. */
 void GetPrecomputedIndirectLightingAndSkyLight(
 	FMaterialPixelParameters MaterialParameters, 
 	FVertexFactoryInterpolantsVSToPS Interpolants,
@@ -598,6 +607,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 	bool bEvaluateBackface,
 	float3 DiffuseDir,
 	float3 VolumetricLightmapBrickTextureUVs,
+	float3 ALVDiffuseTint,
 	out float3 OutDiffuseLighting,
 	out float3 OutSubsurfaceLighting,
 	out float OutIndirectIrradiance)
@@ -777,7 +787,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 
 	float3 SkyDiffuseLighting;
 	float3 SkySubsurfaceLighting;
-	GetSkyLighting(MaterialParameters, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, SkyOcclusionUV, SkyOcclusionDataIndex, VolumetricLightmapBrickTextureUVs, SkyDiffuseLighting, SkySubsurfaceLighting);
+	GetSkyLighting(MaterialParameters, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, SkyOcclusionUV, SkyOcclusionDataIndex, VolumetricLightmapBrickTextureUVs, ALVDiffuseTint, SkyDiffuseLighting, SkySubsurfaceLighting);
 
 	OutSubsurfaceLighting += SkySubsurfaceLighting;
 
@@ -1394,8 +1404,19 @@ void FPixelShaderInOut_MainPS(
 		}
 		#endif
 
+		// Ambient lighting volumes tint of the sky light, sampled once per pixel and applied to the sky diffuse below and the sky specular in GetImageBasedReflectionLighting.
+		float3 ALVDiffuseTint = 1.0f;
+		float3 ALVSpecularTint = 1.0f;
+		#if BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME
+		{
+			const FALVSample ALVSample = SampleAmbientLightingVolumesFromTile(MaterialParameters.SvPosition.xy, ResolvedView.ViewRectMin.xy, MaterialParameters.WorldPosition_CamRelative);
+			ALVDiffuseTint = ALVSample.DiffuseTint;
+			ALVSpecularTint = ALVSample.SpecularTint;
+		}
+		#endif
+
 		const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
-		GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance);
+		GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, ALVDiffuseTint, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance);
 
 		float IndirectOcclusion = 1.0f;
 		float2 NearestResolvedDepthScreenUV = 0;
@@ -1539,7 +1560,7 @@ void FPixelShaderInOut_MainPS(
 				{
 					int SingleCaptureIndex = GetPrimitiveData(MaterialParameters).SingleCaptureIndex;
 
-					half3 ReflectionColor = GetImageBasedReflectionLighting(MaterialParameters, GBuffer.Roughness, GBuffer.SpecularColor, IndirectIrradiance, GridIndex, SingleCaptureIndex)
+					half3 ReflectionColor = GetImageBasedReflectionLighting(MaterialParameters, GBuffer.Roughness, GBuffer.SpecularColor, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint)
 						* IndirectOcclusion
 						* AOMultiBounce(GBuffer.SpecularColor, ShadingOcclusion.SpecOcclusion);
 
@@ -2088,7 +2109,7 @@ void FPixelShaderInOut_MainPS(
 			}
 
 			const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
-			GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance);
+			GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance);
 
 			float IndirectOcclusion = 1.0f;
 			float2 NearestResolvedDepthScreenUV = 0;

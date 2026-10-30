@@ -35,6 +35,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 	bool bEvaluateBackface,
 	float3 DiffuseDir,
 	float3 VolumetricLightmapBrickTextureUVs,
+	float3 ALVDiffuseTint,
 	out float3 OutDiffuseLighting,
 	out float3 OutSubsurfaceLighting,
 	out float OutIndirectIrradiance);
@@ -82,7 +83,7 @@ float3 SubstrateGetBSDFPrecomputedLighting(
 	float  IndirectIrradiance = 0.0f;
 	const bool bEvaluateBackface = any(SubstrateEnvLight.DiffuseBackFaceWeight > 0.0);	// With Substrate we have no other way to know if backface lighting will be needed
 	GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, SubstrateEnvLight.DiffuseNormal, VolumetricLightmapBrickTextureUVs,
-		DiffuseLighting, SubsurfaceLighting, IndirectIrradiance);
+		/*ALVDiffuseTint*/ 1.0f.xxx, DiffuseLighting, SubsurfaceLighting, IndirectIrradiance);
 
 	const float3 DiffMultiBounceAO = AOMultiBounce(SubstrateEnvLight.DiffuseColor, ShadingOcclusion.DiffOcclusion);
 	SpecMultiBounceAO_IndirectIrradiance.x = AOMultiBounce(Luminance(SubstrateEnvLight.SpecularColor), ShadingOcclusion.SpecOcclusion).g;

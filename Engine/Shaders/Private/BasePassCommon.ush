@@ -12,6 +12,7 @@
 	#define PlanarReflectionStruct TranslucentBasePass.Shared.PlanarReflection
 	#define FogStruct TranslucentBasePass.Shared.Fog
 	#define LFVStruct TranslucentBasePass.Shared
+	#define ALVStruct TranslucentBasePass
 #else
 	#define ForwardLightStruct OpaqueBasePass.Shared.Forward
 	#define ForwardDirLightShadowStruct OpaqueBasePass.Shared.ForwardDirLightShadow

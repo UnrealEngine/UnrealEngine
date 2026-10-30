@@ -289,6 +289,29 @@ static void SetAmbientLightingVolumeInstanceConstants(FAmbientLightingVolumeUnif
 	// Optimisation: remaining bytes are left uninitialized.
 }
 
+static void SetDummyAmbientLightingVolumeUniformParameters(FAmbientLightingVolumeUniformParameters& UniformParameters, FRDGTextureSRVRef TileCullingDataTextureArraySRV, FRDGTextureSRVRef WorldCullingDataTextureSRV)
+{
+	UniformParameters.AmbientLightingVolumeTileCullingDataTextureResolution = FUintVector2(1, 1);
+	UniformParameters.AmbientLightingVolumeInstanceCount = 0;
+	UniformParameters.AmbientLightingVolumeTilePixelSize = GetAmbientLightingVolumeTilePixelSize();
+	SetAmbientLightingVolumeInstanceConstants(UniformParameters, nullptr, 0);
+	UniformParameters.AmbientLightingVolumeTileCullingDataTexture = TileCullingDataTextureArraySRV;
+
+	UniformParameters.AmbientLightingVolumeWorldCullingDataTextureResolution = FUintVector3(1, 1, 1);
+	UniformParameters.AmbientLightingVolumeWorldCullingDataTextureResolutionInv = FVector3f(1.0f, 1.0f, 1.0f);
+	UniformParameters.AmbientLightingVolumeTranslatedWorldCullingAABBMin = FVector3f::Zero();
+	UniformParameters.AmbientLightingVolumeTranslatedWorldCullingAABBMax = FVector3f::One();
+	UniformParameters.AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount = 0;
+	UniformParameters.AmbientLightingVolumeWorldCullingDataTexture = WorldCullingDataTextureSRV;
+}
+
+void SetDummyAmbientLightingVolumeUniformParameters(FRDGBuilder& GraphBuilder, FAmbientLightingVolumeUniformParameters& UniformParameters)
+{
+	FRDGTextureSRVRef TileCullingDataTextureArraySRV = GraphBuilder.CreateSRV(GSystemTextures.GetZeroUIntArrayDummy(GraphBuilder));
+	FRDGTextureSRVRef WorldCullingDataTextureSRV = GraphBuilder.CreateSRV(GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder));
+	SetDummyAmbientLightingVolumeUniformParameters(UniformParameters, TileCullingDataTextureArraySRV, WorldCullingDataTextureSRV);
+}
+
 void SetDummyAmbientLightingVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& View)
 {
 	View.AmbientLightingVolumeViewData.GPUInstanceCount = 0;
@@ -302,23 +325,12 @@ void SetDummyAmbientLightingVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& 
 	View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV	= GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.TileCullingDataTextureArray);
 	View.AmbientLightingVolumeViewData.TileCullingDataTextureArrayUAV	= nullptr;
 
-	FAmbientLightingVolumeUniformParameters* UniformParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeUniformParameters>();
-	UniformParameters->AmbientLightingVolumeTileCullingDataTextureResolution = FUintVector2(1, 1);
-	UniformParameters->AmbientLightingVolumeInstanceCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
-	UniformParameters->AmbientLightingVolumeTilePixelSize = GetAmbientLightingVolumeTilePixelSize();
-	SetAmbientLightingVolumeInstanceConstants(*UniformParameters, nullptr, 0);
-	UniformParameters->AmbientLightingVolumeTileCullingDataTexture = View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV;
-
 	View.AmbientLightingVolumeViewData.WorldCullingDataTexture = GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder);
 	View.AmbientLightingVolumeViewData.WorldCullingDataTextureSRV = GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.WorldCullingDataTexture);
 	View.AmbientLightingVolumeViewData.WorldCullingDataTextureUAV = nullptr;
 
-	UniformParameters->AmbientLightingVolumeWorldCullingDataTextureResolution = FUintVector3(1, 1, 1);
-	UniformParameters->AmbientLightingVolumeWorldCullingDataTextureResolutionInv = FVector3f(1.0f, 1.0f, 1.0f);
-	UniformParameters->AmbientLightingVolumeTranslatedWorldCullingAABBMin = FVector3f::Zero();
-	UniformParameters->AmbientLightingVolumeTranslatedWorldCullingAABBMax = FVector3f::One();
-	UniformParameters->AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount = 0;
-	UniformParameters->AmbientLightingVolumeWorldCullingDataTexture = View.AmbientLightingVolumeViewData.WorldCullingDataTextureSRV;
+	FAmbientLightingVolumeUniformParameters* UniformParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeUniformParameters>();
+	SetDummyAmbientLightingVolumeUniformParameters(*UniformParameters, View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV, View.AmbientLightingVolumeViewData.WorldCullingDataTextureSRV);
 
 	View.AmbientLightingVolumeViewData.UniformParameters = UniformParameters;
 	View.AmbientLightingVolumeViewData.UniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);

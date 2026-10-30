@@ -35,6 +35,7 @@
 #include "Nanite/NaniteMaterials.h"
 #include "BlueNoise.h"
 #include "LocalFogVolumeRendering.h"
+#include "AmbientLightingVolumeRendering.h"
 #include "LightFunctionAtlas.h"
 #include "RenderUtils.h"
 #include "SceneTexturesConfig.h"
@@ -153,6 +154,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FTranslucentBasePassUniformParameters,)
 	SHADER_PARAMETER_STRUCT(FNaniteTranslucencyParameters, NaniteTranslucency)
 	SHADER_PARAMETER_STRUCT(FAVBOITParameters, AVBOIT)
 	SHADER_PARAMETER(int, TranslucencyPass)
+	SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FTranslucentBasePassParameters, )

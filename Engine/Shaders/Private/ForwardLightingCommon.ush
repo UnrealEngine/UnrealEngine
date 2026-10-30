@@ -458,7 +458,9 @@ uint MortonCode( uint x )
 #define REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES 1
 #include "ReflectionEnvironmentComposite.ush"
 
-half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameters, float3 RayDirection, half Roughness, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex)
+// ALVSpecularTint is the ambient lighting volume specular tint (1 when not sampled). It applies to the sky light, reflection captures and SSR like the deferred reflection environment pass,
+// but not to the Lumen front layer reflections and radiance cache which are tinted when traced.
+half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameters, float3 RayDirection, half Roughness, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex, float3 ALVSpecularTint)
 {
 	float3 SpecularIBL;
 	bool bUseLumenFrontLayerReflection = false;
@@ -505,6 +507,8 @@ half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameter
 			CulledReflectionCapturesGridHeader.DataStartIndex, 
 			SingleCaptureIndex,
 			bCompositeSkylight);
+
+		SpecularIBL *= ALVSpecularTint; // Affects sky reflections and reflection captures.
 	}
 
 #if MATERIAL_SSR && !FORWARD_SHADING
@@ -544,6 +548,7 @@ half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameter
 			SSR *= Vignette * saturate( 2 - 6.6 * Roughness );
 
 			SSR.rgb *= TranslucentBasePass.PrevSceneColorPreExposureInv;
+			SSR.rgb *= ALVSpecularTint; // Affects SSR.
 			SpecularIBL.rgb = SpecularIBL.rgb * (1 - SSR.a) + SSR.rgb;
 		}
 	}
@@ -567,7 +572,7 @@ half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameter
 	return SpecularLighting;
 }
 
-half3 GetImageBasedReflectionLighting(FMaterialPixelParameters MaterialParameters, half Roughness, half3 SpecularColor, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex)
+half3 GetImageBasedReflectionLighting(FMaterialPixelParameters MaterialParameters, half Roughness, half3 SpecularColor, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex, float3 ALVSpecularTint)
 {
 	float3 N = MaterialParameters.WorldNormal;
 	float3 V = MaterialParameters.CameraVector;
@@ -575,7 +580,7 @@ half3 GetImageBasedReflectionLighting(FMaterialPixelParameters MaterialParameter
 	float3 RayDirection = 2 * dot(V, N) * N - V;
 	half NoV = saturate(dot(N, V));
 
-	const float3 SpecularLighting = GetImageBasedReflectionSpecular(MaterialParameters, RayDirection, Roughness, IndirectIrradiance, GridIndex, SingleCaptureIndex);
+	const float3 SpecularLighting = GetImageBasedReflectionSpecular(MaterialParameters, RayDirection, Roughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint);
 		
 #if MATERIAL_USE_PREINTEGRATED_GF
 	SpecularColor = EnvBRDF(SpecularColor, Roughness, NoV);

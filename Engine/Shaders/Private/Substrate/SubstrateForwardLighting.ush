@@ -38,6 +38,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 	bool bEvaluateBackface,
 	float3 DiffuseDir,
 	float3 VolumetricLightmapBrickTextureUVs,
+	float3 ALVDiffuseTint,
 	out float3 OutDiffuseLighting,
 	out float3 OutSubsurfaceLighting,
 	out float OutIndirectIrradiance);
@@ -158,6 +159,16 @@ float3 SubstrateForwardLighting(
 	GridIndex = ComputeLightGridCellIndex((uint2)((MaterialParameters.SvPosition.xy - ResolvedView.ViewRectMin.xy) * View.LightProbeSizeRatioAndInvSizeRatio.zw), MaterialParameters.SvPosition.w, EyeIndex);
 #endif
 
+	// Ambient lighting volumes tint of the sky light, sampled once per pixel and applied to the sky diffuse and specular of every BSDF below.
+	float3 ALVDiffuseTint = 1.0f;
+	float3 ALVSpecularTint = 1.0f;
+#if BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME
+	{
+		const FALVSample ALVSample = SampleAmbientLightingVolumesFromTile(MaterialParameters.SvPosition.xy, ResolvedView.ViewRectMin.xy, MaterialParameters.WorldPosition_CamRelative);
+		ALVDiffuseTint = ALVSample.DiffuseTint;
+		ALVSpecularTint = ALVSample.SpecularTint;
+	}
+#endif
 
 
 	if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
@@ -259,6 +270,7 @@ float3 SubstrateForwardLighting(
 								bEvaluateBackface,
 								DiffuseNormal,
 								VolumetricLightmapBrickTextureUVs,
+								ALVDiffuseTint,
 								DiffuseIndirectLighting,
 								SubsurfaceIndirectLighting,
 								IndirectIrradiance);
@@ -292,14 +304,14 @@ float3 SubstrateForwardLighting(
 					if (any(SubstrateEnvLight.SpecularWeight > 0.0f))
 					{
 						int SingleCaptureIndex = GetPrimitiveData(MaterialParameters).SingleCaptureIndex;
-						Color += GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularDirection, SubstrateEnvLight.SpecularSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex) *
+						Color += GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularDirection, SubstrateEnvLight.SpecularSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint) *
 								SubstrateEnvLight.SpecularWeight * IndirectOcclusion * LuminanceWeight(SubstrateBSDFContext, CurrentBSDF) * AOMultiBounce(SubstrateEnvLight.SpecularColor, ShadingOcclusion.SpecOcclusion);
 					}
 					// And for the second lobe if needed
 					if (any(SubstrateEnvLight.SpecularHazeWeight > 0.0f))
 					{
 						int SingleCaptureIndex = GetPrimitiveData(MaterialParameters).SingleCaptureIndex;
-						Color += GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularHazeDirection, SubstrateEnvLight.SpecularHazeSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex) *
+						Color += GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularHazeDirection, SubstrateEnvLight.SpecularHazeSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint) *
 							SubstrateEnvLight.SpecularHazeWeight * IndirectOcclusion * LuminanceWeight(SubstrateBSDFContext, CurrentBSDF) * AOMultiBounce(SubstrateEnvLight.SpecularColor, ShadingOcclusion.SpecOcclusion);
 					}
 				}

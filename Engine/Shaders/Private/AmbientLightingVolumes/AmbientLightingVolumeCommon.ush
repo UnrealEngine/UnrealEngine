@@ -27,6 +27,22 @@ struct FAmbientLightingVolumeGPUInstanceData
 
 
 // Access to the per view ALV uniform buffer data.
+// Passes binding the standalone "ALV" uniform buffer use it directly. Passes embedding FAmbientLightingVolumeUniformParameters as a member named ALV
+// of another uniform buffer (e.g. the translucent base pass) define ALVStruct to that uniform buffer before including this file, like LFVStruct for local fog volumes.
+#if defined(ALVStruct)
+#define ALVInsts								ALVStruct.ALV.AmbientLightingVolumeInstances
+#define ALVTileDataTex							ALVStruct.ALV.AmbientLightingVolumeTileCullingDataTexture
+#define ALVWorldCullingDataTex					ALVStruct.ALV.AmbientLightingVolumeWorldCullingDataTexture
+
+#define ALVInstcount							ALVStruct.ALV.AmbientLightingVolumeInstanceCount
+#define ALVTileDataResolution					ALVStruct.ALV.AmbientLightingVolumeTileCullingDataTextureResolution
+#define ALVTilePixelSize						ALVStruct.ALV.AmbientLightingVolumeTilePixelSize
+#define ALVWorldCullingDataResolution			ALVStruct.ALV.AmbientLightingVolumeWorldCullingDataTextureResolution
+#define ALVWorldCullingDataResolutionInv		ALVStruct.ALV.AmbientLightingVolumeWorldCullingDataTextureResolutionInv
+#define ALVTranslatedWorldCullingAABBMin		ALVStruct.ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMin
+#define ALVTranslatedWorldCullingAABBMax		ALVStruct.ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMax
+#define ALVWorldCullingMaxVoxelInstanceCount	ALVStruct.ALV.AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount
+#else
 #define ALVInsts								ALV.AmbientLightingVolumeInstances
 #define ALVTileDataTex							ALV.AmbientLightingVolumeTileCullingDataTexture
 #define ALVWorldCullingDataTex					ALV.AmbientLightingVolumeWorldCullingDataTexture
@@ -39,6 +55,7 @@ struct FAmbientLightingVolumeGPUInstanceData
 #define ALVTranslatedWorldCullingAABBMin		ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMin
 #define ALVTranslatedWorldCullingAABBMax		ALV.AmbientLightingVolumeTranslatedWorldCullingAABBMax
 #define ALVWorldCullingMaxVoxelInstanceCount	ALV.AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount
+#endif
 
 // The world culling 3D texture is made of (1 + ALVWorldCullingMaxVoxelInstanceCount) blocks of ALVWorldCullingDataResolution.z depth slices along Z.
 // The first block stores the culled instance count of each voxel in a depth slice, the second block stores the first instance index of each voxel in a depth slice, and so on.
