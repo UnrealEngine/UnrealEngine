@@ -34,6 +34,7 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/Reload.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Interfaces/IPluginManager.h"
 #include "Serialization/LoadTimeTrace.h"
 
@@ -107,6 +108,24 @@ void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate)
 bool GetPreCreateCompiledInClassDefaultObjects()
 {
 	return GPreCreateCompiledInClassDefaultObjects;
+}
+
+#if UE_WITH_DELAY_REGISTERED_MODULES
+namespace UE::CoreUObject::Private
+{
+	/** Linked module to the linked modules it links against directly; empty when nothing is delayed */
+	static TMap<FName, TArray<FName>> GLinkedModuleDependencies;
+}
+#endif
+
+void SetDelayCompiledInTypesOfUnloadedModules(TMap<FName, TArray<FName>>&& LinkedModuleDependencies)
+{
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	checkf(!UObjectInitialized(), TEXT("Delaying compiled-in types has to be set up before CoreUObject starts"));
+	UE::CoreUObject::Private::GLinkedModuleDependencies = MoveTemp(LinkedModuleDependencies);
+#else
+	checkf(LinkedModuleDependencies.IsEmpty(), TEXT("Delaying compiled-in types is not supported in this build (UE_WITH_DELAY_REGISTERED_MODULES)"));
+#endif
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -894,6 +913,197 @@ void RegisterCompiledInInfo(const TCHAR* PackageName, const FClassRegisterCompil
 	}
 }
 
+#if UE_WITH_DELAY_REGISTERED_MODULES
+void UClassRegisterAllCompiledInClasses();
+
+namespace UE::CoreUObject::Private
+{
+	/** Linked modules whose types are registered, or will be on the next processing pass */
+	static TSet<FName> GModulesWithRegisteredTypes;
+
+	/** Whether ProcessNewlyLoadedUObjects has run a processing pass, which the module manager allows once the engine is ready */
+	static bool GHasProcessedNewlyLoadedUObjects = false;
+
+	bool IsDelayingCompiledInTypes()
+	{
+		return !GLinkedModuleDependencies.IsEmpty();
+	}
+
+	static bool ReleaseDelayedCompiledInTypes(FName ModuleName)
+	{
+		bool bReleased = FClassDeferredRegistry::Get().ReleaseDelayedRegistrations(ModuleName);
+		bReleased |= FStructDeferredRegistry::Get().ReleaseDelayedRegistrations(ModuleName);
+		bReleased |= FEnumDeferredRegistry::Get().ReleaseDelayedRegistrations(ModuleName);
+		return bReleased;
+	}
+
+	/**
+	 * The module whose code defines the compiled-in types of a package: /Script/<Module>, or the Verse native interface
+	 * package /<Mount>/_Verse/VNI/<Module>. NAME_None for any other package.
+	 */
+	static FName GetModuleOfCompiledInPackage(FStringView PackageName)
+	{
+		const FStringView ScriptPrefix = TEXTVIEW("/Script/");
+		if (PackageName.StartsWith(ScriptPrefix))
+		{
+			return FName(PackageName.RightChop(ScriptPrefix.Len()));
+		}
+		const FStringView VerseNativeInterfaceDirectory = TEXTVIEW("/_Verse/VNI/");
+		const int32 VerseNativeInterfaceIndex = PackageName.Find(VerseNativeInterfaceDirectory);
+		if (VerseNativeInterfaceIndex != INDEX_NONE)
+		{
+			return FName(PackageName.RightChop(VerseNativeInterfaceIndex + VerseNativeInterfaceDirectory.Len()));
+		}
+		return NAME_None;
+	}
+
+	bool IsCompiledInPackageOfLinkedModule(FStringView PackageName)
+	{
+		return IsDelayingCompiledInTypes() && GLinkedModuleDependencies.Contains(GetModuleOfCompiledInPackage(PackageName));
+	}
+
+	bool IsAllocatedClassOfDelayedModule(const UClass* Class)
+	{
+		if (!IsDelayingCompiledInTypes() || !Class->HasAnyClassFlags(CLASS_Native) || Class->HasAnyClassFlags(CLASS_Constructed))
+		{
+			return false;
+		}
+		const FName ModuleName = GetModuleOfCompiledInPackage(FNameBuilder(Class->GetOutermost()->GetFName()));
+		return GLinkedModuleDependencies.Contains(ModuleName) && !GModulesWithRegisteredTypes.Contains(ModuleName);
+	}
+
+	/**
+	 * Lets the types of ModuleName and of every linked module it reaches through link dependencies register. Returns
+	 * whether any delayed registration was made pending again.
+	 */
+	static bool RegisterTypesOfModuleAndDependencies(FName ModuleName)
+	{
+		if (!GLinkedModuleDependencies.Contains(ModuleName))
+		{
+			return false;
+		}
+
+		bool bReleased = false;
+		TArray<FName, TInlineAllocator<64>> ModulesToVisit;
+		ModulesToVisit.Add(ModuleName);
+		while (!ModulesToVisit.IsEmpty())
+		{
+			const FName Module = ModulesToVisit.Pop(EAllowShrinking::No);
+			bool bAlreadyRegistered = false;
+			GModulesWithRegisteredTypes.Add(Module, &bAlreadyRegistered);
+			if (bAlreadyRegistered)
+			{
+				continue;
+			}
+			bReleased |= ReleaseDelayedCompiledInTypes(Module);
+			if (const TArray<FName>* Dependencies = GLinkedModuleDependencies.Find(Module))
+			{
+				ModulesToVisit.Append(*Dependencies);
+			}
+		}
+		return bReleased;
+	}
+
+	static void DelayCompiledInTypesOfUnloadedModules()
+	{
+		if (!IsDelayingCompiledInTypes())
+		{
+			return;
+		}
+
+		// Modules that loaded before delaying started never came through ProcessNewlyLoadedUObjects with it on. Every
+		// later load does, so this is only needed once.
+		static bool bRegisteredTypesOfModulesLoadedEarlier = false;
+		if (!bRegisteredTypesOfModulesLoadedEarlier)
+		{
+			bRegisteredTypesOfModulesLoadedEarlier = true;
+			const FModuleManager& ModuleManager = FModuleManager::Get();
+			for (const TPair<FName, TArray<FName>>& Pair : GLinkedModuleDependencies)
+			{
+				if (!GModulesWithRegisteredTypes.Contains(Pair.Key) && ModuleManager.IsModuleLoaded(Pair.Key))
+				{
+					RegisterTypesOfModuleAndDependencies(Pair.Key);
+				}
+			}
+		}
+
+		// Registrations are delayed under their module, so all of a module's packages are registered together. A
+		// package's registrations are added together, so remembering the previous answer skips most lookups.
+		const TCHAR* LastPackageName = nullptr;
+		FName LastDelayedModuleName;
+		auto GetDelayedModuleName = [&LastPackageName, &LastDelayedModuleName](const TCHAR* PackageName) -> FName
+		{
+			if (PackageName != LastPackageName)
+			{
+				LastPackageName = PackageName;
+				LastDelayedModuleName = NAME_None;
+
+				const FName ModuleName = GetModuleOfCompiledInPackage(PackageName);
+				if (!ModuleName.IsNone() && GLinkedModuleDependencies.Contains(ModuleName) && !GModulesWithRegisteredTypes.Contains(ModuleName))
+				{
+					LastDelayedModuleName = ModuleName;
+				}
+			}
+			return LastDelayedModuleName;
+		};
+
+		FClassDeferredRegistry::Get().DelayPendingRegistrations(GetDelayedModuleName);
+		FStructDeferredRegistry::Get().DelayPendingRegistrations(GetDelayedModuleName);
+		FEnumDeferredRegistry::Get().DelayPendingRegistrations(GetDelayedModuleName);
+	}
+
+	/**
+	 * A delayed type can still get built: in a monolithic build, the static initialization of a module that never
+	 * starts still runs, and can reach its own types. Register its whole module so none of it stays half-registered.
+	 * Returns whether any module was released.
+	 */
+	static bool ReleaseDelayedModulesWithConstructedTypes()
+	{
+		if (!IsDelayingCompiledInTypes())
+		{
+			return false;
+		}
+
+		TSet<FName> ModuleNames;
+		FClassDeferredRegistry::Get().GetDelayedKeysWithConstructedTypes(ModuleNames);
+		FStructDeferredRegistry::Get().GetDelayedKeysWithConstructedTypes(ModuleNames);
+		FEnumDeferredRegistry::Get().GetDelayedKeysWithConstructedTypes(ModuleNames);
+		for (FName ModuleName : ModuleNames)
+		{
+			UE_LOGF(LogUObjectBase, Log, "A delayed type of module %ls was constructed; registering the module's types", *ModuleName.ToString());
+			RegisterTypesOfModuleAndDependencies(ModuleName);
+		}
+		return ModuleNames.Num() > 0;
+	}
+
+	bool RegisterDelayedCompiledInTypes(FName PackageName)
+	{
+		const FName ModuleName = GetModuleOfCompiledInPackage(FNameBuilder(PackageName));
+		// The linked modules are fixed before CoreUObject starts, so this lookup is safe from any thread
+		if (!GLinkedModuleDependencies.Contains(ModuleName))
+		{
+			return false;
+		}
+		// Everything else here, and the processing pass, is game thread only. Code that names a type can only reach the types
+		// of modules it links against, which are registered by the time it runs, so this means a type was reached by name
+		// from another thread.
+		checkf(IsInGameThread(), TEXT("Delayed compiled-in types of %s were reached off the game thread"), *ModuleName.ToString());
+		if (GModulesWithRegisteredTypes.Contains(ModuleName) || !RegisterTypesOfModuleAndDependencies(ModuleName))
+		{
+			return false;
+		}
+		if (!GHasProcessedNewlyLoadedUObjects)
+		{
+			// Too early for a processing pass: as for a module loading now, only the inner registration runs
+			UClassRegisterAllCompiledInClasses();
+			return false;
+		}
+		ProcessNewlyLoadedUObjects();
+		return true;
+	}
+}
+#endif // UE_WITH_DELAY_REGISTERED_MODULES
+
 /** Register all loaded classes */
 void UClassRegisterAllCompiledInClasses()
 {
@@ -907,6 +1117,9 @@ void UClassRegisterAllCompiledInClasses()
 	FClassDeferredRegistry& Registry = FClassDeferredRegistry::Get();
 
 	Registry.ProcessChangedObjects();
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	UE::CoreUObject::Private::DelayCompiledInTypesOfUnloadedModules();
+#endif
 
 	for (const FClassDeferredRegistry::FRegistrant& Registrant : Registry.GetRegistrations())
 	{
@@ -1160,11 +1373,21 @@ void RegisterModularObjectsProcessing()
 void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedObjects)
 {
 	SCOPED_BOOT_TIMING("ProcessNewlyLoadedUObjects");
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	if (!InModuleName.IsNone() && UE::CoreUObject::Private::RegisterTypesOfModuleAndDependencies(InModuleName) && !bCanProcessNewlyLoadedObjects)
+	{
+		// Before the first processing pass every class has its inner registration, which the module's startup may rely on
+		UClassRegisterAllCompiledInClasses();
+	}
+#endif
 	if (!bCanProcessNewlyLoadedObjects)
 	{
 		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::Delayed);
 		return;
 	}
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	UE::CoreUObject::Private::GHasProcessedNewlyLoadedUObjects = true;
+#endif
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ProcessNewlyLoadedUObjects"), STAT_ProcessNewlyLoadedUObjects, STATGROUP_ObjectVerbose);
@@ -1179,6 +1402,10 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	StructRegistry.ProcessChangedObjects();
 	EnumRegistry.ProcessChangedObjects();
 
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	// Delayed types can be built between passes too (a module's startup, or a registration broadcast's listeners)
+	UE::CoreUObject::Private::ReleaseDelayedModulesWithConstructedTypes();
+#endif
 	UClassRegisterAllCompiledInClasses();
 
 	bool bNewUObjects = false;
@@ -1187,7 +1414,12 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		ClassRegistry.HasPendingRegistrations() ||
 		StructRegistry.HasPendingRegistrations() ||
 		EnumRegistry.HasPendingRegistrations() ||
-		PartialRegistry.HasPendingRegistrations())
+		PartialRegistry.HasPendingRegistrations()
+#if UE_WITH_DELAY_REGISTERED_MODULES
+		// Checked last: when nothing else is pending, a delayed type built during this pass releases its module
+		|| UE::CoreUObject::Private::ReleaseDelayedModulesWithConstructedTypes()
+#endif
+		)
 	{
 		if (bNewUObjects)
 		{

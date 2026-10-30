@@ -100,6 +100,7 @@
 #include "VerseVM/VBPVMFunctionProperty.h"
 #endif
 #include "UObject/VerseValueProperty.h"
+#include "UObject/UObjectPrivate.h"
 
 DEFINE_LOG_CATEGORY(LogUObjectGlobals);
 
@@ -6745,8 +6746,19 @@ namespace UECodeGen_Private
 			return;
 		}
 
-		UObject* FoundPackage = StaticFindObjectFast(UPackage::StaticClass(), nullptr, FName(UTF8_TO_TCHAR(Params.NameUTF8)), EFindObjectFlags::None);
-		checkf(FoundPackage, TEXT("Code not found for generated code (package %s)."), UTF8_TO_TCHAR(Params.NameUTF8));
+		const FUtf8StringView PackageNameUTF8((const UTF8CHAR*)Params.NameUTF8);
+		const auto PackageNameConversion = StrCast<TCHAR>(PackageNameUTF8.GetData(), PackageNameUTF8.Len());
+		const FStringView PackageName(PackageNameConversion.Get(), PackageNameConversion.Length());
+		UObject* FoundPackage = StaticFindObjectFast(UPackage::StaticClass(), nullptr, FName(PackageName), EFindObjectFlags::None);
+#if UE_WITH_DELAY_REGISTERED_MODULES
+		if (!FoundPackage && UE::CoreUObject::Private::IsCompiledInPackageOfLinkedModule(PackageName))
+		{
+			// A delayed package is created by its registration, which hasn't run when one of its types is built first.
+			// CreatePackage takes a null-terminated name.
+			FoundPackage = CreatePackage(*FString(PackageName));
+		}
+#endif
+		checkf(FoundPackage, TEXT("Code not found for generated code (package %.*s)."), PackageName.Len(), PackageName.GetData());
 
 		UPackage* NewPackage = CastChecked<UPackage>(FoundPackage);
 		OutPackage = NewPackage;

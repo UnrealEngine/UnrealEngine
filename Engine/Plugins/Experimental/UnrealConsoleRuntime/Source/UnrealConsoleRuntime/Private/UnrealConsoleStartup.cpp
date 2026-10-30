@@ -51,6 +51,7 @@
 #include "Misc/Paths.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
+#include "Modules/CompiledInModuleDependencies.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
 #include "Serialization/BulkDataRegistry.h"
@@ -435,6 +436,36 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 				UE::ForeignContent::MaybeRemapGameMountPoint();
 			}
 		};
+#if IS_MONOLITHIC && UE_WITH_DELAY_REGISTERED_MODULES
+		// Most modules linked into this program never start. Register a module's types when it, or a module linking
+		// against it, loads - as a modular build would - instead of all of them at startup. Before CoreUObject starts.
+		// UnrealBuildTool compiles every module's link dependencies into the program (bSupportDelayedCompiledInTypes);
+		// without them nothing is delayed. Nor is it without the native-class manifest, which finds the module behind a
+		// delayed type that's asked for by name.
+		if (!FParse::Param(*InCmdLine, TEXT("NoDelayedTypes")) && !FCompiledInModuleDependencies::GetAll().IsEmpty())
+		{
+			if (UE::UnrealConsole::NativeClassIndex::EnableForDelayedCompiledInTypes())
+			{
+				TMap<FName, TArray<FName>> LinkedModuleDependencies;
+				LinkedModuleDependencies.Reserve(FCompiledInModuleDependencies::GetAll().Num());
+				for (const FCompiledInModuleDependencies& Module : FCompiledInModuleDependencies::GetAll())
+				{
+					TArray<FName>& Dependencies = LinkedModuleDependencies.Add(FName(Module.ModuleName));
+					Dependencies.Reserve(Module.Dependencies.Num());
+					for (const TCHAR* Dependency : Module.Dependencies)
+					{
+						Dependencies.Add(FName(Dependency));
+					}
+				}
+				UE_LOGF(LogUnrealConsole, Log, "Delaying the compiled-in types of %d linked modules until they load", LinkedModuleDependencies.Num());
+				SetDelayCompiledInTypesOfUnloadedModules(MoveTemp(LinkedModuleDependencies));
+			}
+			else
+			{
+				UE_LOGF(LogUnrealConsole, Warning, "Registering every compiled-in type at startup: the executable has no readable native-class manifest (.uclasses) beside it");
+			}
+		}
+#endif
 		UE::UnrealConsole::BringUpUnrealConsole(UE::UnrealConsole::EUnrealConsoleBootMode::Standalone, PrologueParams, LogPhase);
 
 		// Plugin discovery + content-mount registration (runs after AssetRegistry so its
