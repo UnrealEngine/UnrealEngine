@@ -34,6 +34,21 @@ void FCookEventContext::HarvestCookRuntimeDependencies(UObject* HarvestReference
 	UE::SavePackageUtilities::HarvestCookRuntimeDependencies(Data, HarvestReferencesFrom);
 }
 
+bool FCookEventContext::IsCookingServer() const
+{
+	return Data.TargetPlatform && !Data.GetTargetCapabilities().bClientOnly;
+}
+
+bool FCookEventContext::IsCookingClient() const
+{
+	return Data.TargetPlatform && !Data.GetTargetCapabilities().bServerOnly;
+}
+
+bool FCookEventContext::IsCookingEditor() const
+{
+	return Data.TargetPlatform && Data.GetTargetCapabilities().bAllowsEditorObjects;
+}
+
 } // namespace UE::Cook
 
 #endif // WITH_EDITOR

@@ -35,7 +35,7 @@ TArray<ESaveRealm> FSaveContext::GetHarvestedRealmsToSave()
 	return HarvestedContextsToSave;
 }
 
-UE::SavePackageUtilities::FTargetPlatformCapabilities::FTargetPlatformCapabilities(const ITargetPlatform* TargetPlatform)
+UE::Cook::FTargetPlatformCapabilities::FTargetPlatformCapabilities(const ITargetPlatform* TargetPlatform)
 {
 #if WITH_ENGINE
 	if (TargetPlatform)
@@ -736,7 +736,8 @@ bool FSaveContext::RealmIncludesObject_BaseCase(ESaveRealm SaveRealm, UObject* O
 		else
 		{
 			const bool bLogDisallowedObjects = CookProgressDisplayMode != 0; // ECookProgressDisplayMode::Nothing
-			return ComputeNeedsCook_BaseCase(Object, TargetCapabilities, TargetPlatform, bLogDisallowedObjects);
+			return Object && ComputeNeedsCook_BaseCase(Object->GetClass(), Object, TargetCapabilities, TargetPlatform,
+				bLogDisallowedObjects) != UE::Cook::ENeedsCook::No;
 		}
 	}
 	case ESaveRealm::Optional:

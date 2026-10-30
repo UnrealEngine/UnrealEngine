@@ -65,6 +65,25 @@ enum class EObjectSaveContextPhase : uint8
 	PostSave,
 };
 
+namespace UE::Cook
+{
+
+/**
+ * Some data about an ITargetPlatform* that is returned from its virtual functions and that we refer to for every
+ * object. We cache this data to avoid the expense of calling the virtual functions repeatedly.
+ */
+struct FTargetPlatformCapabilities
+{
+	bool bClientOnly = false;
+	bool bServerOnly = false;
+	bool bAllowsEditorObjects = true;
+
+	FTargetPlatformCapabilities() = default;
+	COREUOBJECT_API explicit FTargetPlatformCapabilities(const ITargetPlatform* TargetPlatform);
+};
+
+} // namespace UE::Cook
+
 /** Data used to provide information about the save parameters during PreSave/PostSave. */
 struct FObjectSaveContextData
 {
@@ -164,6 +183,40 @@ struct FObjectSaveContextData
 	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
 	/** Output variable for runtime dependencies reported by AddRuntimeDependency functions. */
 	TArray<FSoftObjectPath> CookRuntimeDependencies;
+
+	/**
+	 * Return the capabilities of TargetPlatform. They are calculated from TargetPlatform on the first call, unless
+	 * already provided by SetTargetCapabilities.
+	 */
+	const UE::Cook::FTargetPlatformCapabilities& GetTargetCapabilities() const
+	{
+		if (!bTargetCapabilitiesInitialized)
+		{
+			TargetCapabilities = UE::Cook::FTargetPlatformCapabilities(TargetPlatform);
+			bTargetCapabilitiesInitialized = true;
+		}
+		return TargetCapabilities;
+	}
+	/** Provide the capabilities of TargetPlatform, to avoid recalculating them when the caller has them cached. */
+	void SetTargetCapabilities(const UE::Cook::FTargetPlatformCapabilities& InTargetCapabilities)
+	{
+		TargetCapabilities = InTargetCapabilities;
+		bTargetCapabilitiesInitialized = true;
+	}
+
+	/** Output variables of ECookEvent::NeedsCook; @see UE::Cook::FCookEventContext::SetNeedsCook. */
+	UE::Cook::ENeedsCook NeedsCook = UE::Cook::ENeedsCook::Unspecified;
+	UE::Cook::ENeedsCook NeedsCookInGame = UE::Cook::ENeedsCook::Unspecified;
+	UE::Cook::ENeedsCook NeedsCookOnServer = UE::Cook::ENeedsCook::Unspecified;
+	UE::Cook::ENeedsCook NeedsCookOnClient = UE::Cook::ENeedsCook::Unspecified;
+
+	/**
+	 * Combine the output variables of ECookEvent::NeedsCook into a decision for the target platform, using
+	 * GetTargetCapabilities. Unspecified values count as needed. Returns NeedsInstanceData only if the decision depends
+	 * on a value that is NeedsInstanceData.
+	 */
+	COREUOBJECT_API UE::Cook::ENeedsCook CalculateNeedsCookFromCurrentValues(
+		bool bCanStripEditorOnlyImportsAndExports) const;
 #endif
 
 	// Per-object Output variables; writable from PreSave functions, readable from PostSave functions
@@ -184,6 +237,12 @@ struct FObjectSaveContextData
 	/** Set to true when the current object being serialized needs to call serialize again in PostSave phase. */
 	bool bRequestPostSaveSerialization = false;
 
+#if WITH_EDITOR
+private:
+	/** Cached by GetTargetCapabilities. */
+	mutable UE::Cook::FTargetPlatformCapabilities TargetCapabilities;
+	mutable bool bTargetCapabilitiesInitialized = false;
+#endif
 };
 
 /** Interface used by CollectSaveOverrides to access the save parameters. */

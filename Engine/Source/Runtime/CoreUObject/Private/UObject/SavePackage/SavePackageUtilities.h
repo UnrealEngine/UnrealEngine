@@ -13,6 +13,7 @@
 #include "Serialization/ArchiveStackTrace.h"
 #include "Serialization/FileRegions.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SavePackage.h"
@@ -30,6 +31,7 @@ class IPackageWriter;
 class ITargetPlatform;
 enum class ESavePackageResult;
 enum class ESaveRealm : uint32;
+namespace UE::Cook { class FCookEventContext; }
 namespace UE::SavePackageUtilities { struct FSoftObjectStatus; }
 struct FIoHash;
 
@@ -178,19 +180,6 @@ void SaveMetaData(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::FR
 void SaveWorldLevelInfo(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::FRecord Record);
 
 /**
-* Some data about an ITargetPlatform* that is returned from its virtual functions and that we refer to for every
-* object. We cache this data to avoid the expense of calling the virtual functions repeatedly.
-*/
-struct FTargetPlatformCapabilities
-{
-	bool bClientOnly = false;
-	bool bServerOnly = false;
-	bool bAllowsEditorObjects = true;
-
-	explicit FTargetPlatformCapabilities(const ITargetPlatform* TargetPlatform);
-};
-
-/**
  * Called during editor saves. Returns whether the given Object, if referenced from a UsedInGame object, should also
  * be marked as a UsedInGame object during editor saves. Returns false if Object is null. Does not consider class,
  * archetype, or outer; caller must handle those.
@@ -198,27 +187,39 @@ struct FTargetPlatformCapabilities
 bool ComputeNeedsMarkAsUsedInGame_BaseCase(const UObject* Object);
 
 /**
- * Called during cook saves. Returns whether the given Object should be present in the cooked packages for the
- * given platform. TargetPlatform is non-null. Returns false if Object is null. Does not consider class,
- * archetype, or outer; caller must handle those. If bLogDisallowedObjects, logs an Object that is excluded only
- * because the TargetPlatform does not allow objects of its class.
+ * Called during cook saves. Returns whether an object of the given Class should be present in the cooked packages for
+ * the given platform. Class and TargetPlatform are non-null. Object is the object if available, or null if only its
+ * class is known; returns NeedsInstanceData only if Object is null. Does not consider archetype or outer; caller must
+ * handle those. If bLogDisallowedObjects, logs a non-null Object that is excluded only because the TargetPlatform does
+ * not allow objects of its class.
  */
-bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapabilities& TargetCapabilities,
-	const ITargetPlatform* TargetPlatform, bool bLogDisallowedObjects);
+UE::Cook::ENeedsCook ComputeNeedsCook_BaseCase(UClass* Class, UObject* Object,
+	const UE::Cook::FTargetPlatformCapabilities& TargetCapabilities, const ITargetPlatform* TargetPlatform,
+	bool bLogDisallowedObjects);
+
+#if WITH_EDITOR
+/**
+ * Called by UObject::OnCookEvent for ECookEvent::NeedsCook, after every class in the hierarchy has had the chance to
+ * report values. Sets the values in Context that no class reported, from the NeedsCook virtual functions on Object.
+ */
+void CompleteSpecificationOfNeedsCookContext(UE::Cook::FCookEventContext& Context, UObject* Object);
+#endif
 
 #if WITH_ENGINE
 /**
- * Returns the class that causes the given non-null Object to be excluded from the cook because the non-null
- * TargetPlatform does not allow objects of that class, or nullptr if there is no such class.
+ * Returns the class that causes an object of the given Class to be excluded from the cook because the TargetPlatform
+ * does not allow objects of that class, or nullptr if there is no such class. Class and TargetPlatform are non-null.
+ * Object is the object if available, or null if only its class is known.
  */
-const UClass* FindClassDisallowedByITargetPlatform(const UObject* Object, const ITargetPlatform* TargetPlatform);
+const UClass* FindClassDisallowedByITargetPlatform(const UClass* Class, const UObject* Object,
+	const ITargetPlatform* TargetPlatform);
 #endif
 
 /**
  * Called during cook saves. Returns whether SoftObjectPaths whose targets do not need to be cooked for the given
  * platform may be nulled out and excluded from the cook, based on enable settings in config.
  */
-bool CanStripUncookableSoftObjectPaths(const FTargetPlatformCapabilities& TargetCapabilities,
+bool CanStripUncookableSoftObjectPaths(const UE::Cook::FTargetPlatformCapabilities& TargetCapabilities,
 	const ITargetPlatform* TargetPlatform);
 
 void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects, FSaveContext& SaveContext,

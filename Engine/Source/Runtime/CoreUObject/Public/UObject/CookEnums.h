@@ -69,5 +69,19 @@ enum class ECookValidationOptions
 };
 ENUM_CLASS_FLAGS(ECookValidationOptions);
 
+/** Whether an object needs to be cooked for a target platform; reported by ECookEvent::NeedsCook. */
+enum class ENeedsCook : uint8
+{
+	Yes,
+	No,
+	/**
+	 * The decision depends on data in the instance, and no instance was provided. Callers treat the object
+	 * conservatively as needed.
+	 */
+	NeedsInstanceData,
+	/** Not yet decided by any class in the hierarchy; later classes or the default decide instead. */
+	Unspecified,
+};
+
 }
 

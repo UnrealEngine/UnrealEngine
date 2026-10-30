@@ -1314,21 +1314,14 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 			}
 			bIncludeInRealm = true;
 		}
-		else if (TargetStatus->ClosestNativeClassOfTarget->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData))
-		{
-			// For a SoftObjectPath to a class that requires instance data to know NeedsCook, even if we have it loaded,
-			// we always mark it conservatively as NeedsCook=true.
-			// We ignore whether we have it loaded to avoid cook indeterminism. 
-			bIncludeInRealm = true;
-		}
 		else
 		{
-			// Call NeedsLoadForTargetPlatform et al on the Class's default object to decide whether
-			// it NeedsCook.
-			bool bNeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(
-				TargetStatus->ClosestNativeClassOfTarget->GetDefaultObject(), SaveContext.GetTargetCapabilities(),
+			// Decide from the class alone, even if the target is loaded, to avoid cook indeterminism. For a class that
+			// requires instance data to know NeedsCook, we conservatively mark it as NeedsCook=true.
+			const UE::Cook::ENeedsCook NeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(
+				TargetStatus->ClosestNativeClassOfTarget, nullptr, SaveContext.GetTargetCapabilities(),
 				SaveContext.GetTargetPlatform(), false /* bLogDisallowedObjects */);
-			bIncludeInRealm = bNeedsCook;
+			bIncludeInRealm = NeedsCook != UE::Cook::ENeedsCook::No;
 
 			if (!bIncludeInRealm)
 			{
@@ -1761,7 +1754,7 @@ ESaveableStatus FPackageHarvester::GetSaveableStatusForRealm(UObject* Obj, ESave
 #if WITH_ENGINE
 			(uint32)(TargetPlatform ? Obj->NeedsLoadForTargetPlatform(TargetPlatform) : true),
 			(uint32)(TargetPlatform
-				? UE::SavePackageUtilities::FindClassDisallowedByITargetPlatform(Obj, TargetPlatform) == nullptr
+				? UE::SavePackageUtilities::FindClassDisallowedByITargetPlatform(Obj->GetClass(), Obj, TargetPlatform) == nullptr
 				: true)
 #else
 			1U,

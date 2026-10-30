@@ -376,34 +376,84 @@ bool ComputeNeedsMarkAsUsedInGame_BaseCase(const UObject* Object)
 }
 
 #if WITH_ENGINE
-const UClass* FindClassDisallowedByITargetPlatform(const UObject* Object, const ITargetPlatform* TargetPlatform)
+const UClass* FindClassDisallowedByITargetPlatform(const UClass* Class, const UObject* Object,
+	const ITargetPlatform* TargetPlatform)
 {
 	// A pointer to a disallowed native class is not filtered out, only instances of the native class are
 	// filtered out. For non-native classes, both the pointer to the non-native class and instances of the class
 	// are filtered out.
-	if (const UClass* ObjectAsClass = Cast<UClass>(Object))
+	if (Class->IsChildOf<UClass>())
 	{
-		if (!ObjectAsClass->IsNative() && !TargetPlatform->AllowObjectsOfClass(ObjectAsClass))
+		const UClass* ObjectAsClass = Cast<UClass>(Object);
+		if (ObjectAsClass && !ObjectAsClass->IsNative() && !TargetPlatform->AllowObjectsOfClass(ObjectAsClass))
 		{
 			return ObjectAsClass;
 		}
 	}
-	else if (!TargetPlatform->AllowObjectsOfClass(Object->GetClass()))
+	else if (!TargetPlatform->AllowObjectsOfClass(Class))
 	{
-		return Object->GetClass();
+		return Class;
 	}
 	return nullptr;
 }
 #endif // WITH_ENGINE
 
-bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapabilities& TargetCapabilities,
-	const ITargetPlatform* TargetPlatform, bool bLogDisallowedObjects)
+#if WITH_EDITOR
+/** ComputeNeedsCook_BaseCase helper: the decision from the class hierarchy's ECookEvent::NeedsCook handlers. */
+static UE::Cook::ENeedsCook ComputeNeedsCookFromCookEvent(UClass* Class, UObject* Object,
+	const UE::Cook::FTargetPlatformCapabilities& TargetCapabilities, const ITargetPlatform* TargetPlatform)
 {
+	using namespace UE::Cook;
+
+	const bool bCanStripEditorOnlyImportsAndExports = UE::SavePackageUtilities::CanStripEditorOnlyImportsAndExports();
+
+	// If this is a package with PKG_EditorOnly, then it is editoronly.
+	const UPackage* Package = Cast<UPackage>(Object);
+	if (!TargetCapabilities.bAllowsEditorObjects && bCanStripEditorOnlyImportsAndExports
+		&& Package && Package->HasAnyPackageFlags(PKG_EditorOnly))
+	{
+		return ENeedsCook::No;
+	}
+
+	UClass* NativeClass = Class;
+	while (!NativeClass->HasAnyClassFlags(CLASS_Native))
+	{
+		NativeClass = NativeClass->GetSuperClass();
+	}
+	FObjectSaveContextData SaveContextData;
+	SaveContextData.TargetPlatform = TargetPlatform;
+	SaveContextData.SetTargetCapabilities(TargetCapabilities);
+	SaveContextData.Object = Object;
+	FCookEventContext CookContext(SaveContextData);
+	NativeClass->GetDefaultObject()->OnCookEvent(ECookEvent::NeedsCook, CookContext);
+
+	return SaveContextData.CalculateNeedsCookFromCurrentValues(bCanStripEditorOnlyImportsAndExports);
+}
+#endif // WITH_EDITOR
+
+UE::Cook::ENeedsCook ComputeNeedsCook_BaseCase(UClass* Class, UObject* Object,
+	const UE::Cook::FTargetPlatformCapabilities& TargetCapabilities, const ITargetPlatform* TargetPlatform,
+	bool bLogDisallowedObjects)
+{
+	using namespace UE::Cook;
+	constexpr bool bUseNewOnCookEvent = false;
+
+	check(Class);
+	check(TargetPlatform);
+
+	if constexpr (!bUseNewOnCookEvent)
+	{
+	// Temporarily submitted with unindented body to prevent whitespace diffs.
+#if WITH_EDITOR
+	if (!Object && Class->GetBoolMetaDataHierarchical(MD_NeedsCookRequiresInstanceData))
+	{
+		return ENeedsCook::NeedsInstanceData;
+	}
+#endif
 	if (!Object)
 	{
-		return false;
+		Object = Class->GetDefaultObject();
 	}
-	check(TargetPlatform);
 
 	// For better performance, avoid calling virtual functions on the Object that we don't need.
 	// If we do need to call them, cache them in local variables.
@@ -416,7 +466,7 @@ bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapab
 		bNeedsLoadForClient = Object->NeedsLoadForClient();
 		if (TargetCapabilities.bClientOnly && !bNeedsLoadForClient)
 		{
-			return false;
+			return ENeedsCook::No;
 		}
 	}
 	// Check Server-Only
@@ -425,7 +475,7 @@ bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapab
 		bNeedsLoadForServer = Object->NeedsLoadForServer();
 		if (TargetCapabilities.bServerOnly && !bNeedsLoadForServer)
 		{
-			return false;
+			return ENeedsCook::No;
 		}
 	}
 
@@ -438,7 +488,7 @@ bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapab
 			// Note that this check, unlike the explicit IsEditorOnly flag, is NOT suppressed by
 			// !bCanStripEditorOnlyImportsAndExports; we strip these types even when
 			// bCanStripEditorOnlyImportsAndExports is false.
-			return false;
+			return ENeedsCook::No;
 		}
 
 #if WITH_EDITORONLY_DATA
@@ -446,14 +496,14 @@ bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapab
 		// Check for explicit IsEditorOnly()
 		if (Object->IsEditorOnly() && bCanStripEditorOnlyImportsAndExports)
 		{
-			return false;
+			return ENeedsCook::No;
 		}
 
 		// If this is a package with PKG_EditorOnly, then it is editoronly.
 		const UPackage* Package = Cast<UPackage>(Object);
 		if (Package && Package->HasAnyPackageFlags(PKG_EditorOnly) && bCanStripEditorOnlyImportsAndExports)
 		{
-			return false;
+			return ENeedsCook::No;
 		}
 #endif
 	}
@@ -462,26 +512,183 @@ bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapab
 	// Check Platform-specific
 	if (!Object->NeedsLoadForTargetPlatform(TargetPlatform))
 	{
-		return false;
+		return ENeedsCook::No;
 	}
 
-	if (const UClass* DisallowedClass = FindClassDisallowedByITargetPlatform(Object, TargetPlatform))
+	if (const UClass* DisallowedClass = FindClassDisallowedByITargetPlatform(Class, Object, TargetPlatform))
 	{
 		if (bLogDisallowedObjects)
 		{
 			UE_LOGF(LogSavePackage, Log, "Object: %ls will not cook due to disallowed class: %ls",
 				*Object->GetFName().ToString(), *DisallowedClass->GetClassPathName().ToString());
 		}
-		return false;
+		return ENeedsCook::No;
 	}
 #endif // WITH_ENGINE
 
 	// Do not check class, archetype, or outer; our caller will check those itself.
 
-	return true;
+	return ENeedsCook::Yes;
+	}
+	else
+	{
+	// Temporarily submitted with unindented body to prevent whitespace diffs.
+#if WITH_EDITOR
+	// Do not check archetype or outer; our caller will check those itself.
+
+#if WITH_ENGINE
+	if (const UClass* DisallowedClass = FindClassDisallowedByITargetPlatform(Class, Object, TargetPlatform))
+	{
+		if (Object && bLogDisallowedObjects
+			&& ComputeNeedsCookFromCookEvent(Class, Object, TargetCapabilities, TargetPlatform) == ENeedsCook::Yes)
+		{
+			UE_LOGF(LogSavePackage, Log, "Object: %ls will not cook due to disallowed class: %ls",
+				*Object->GetFName().ToString(), *DisallowedClass->GetClassPathName().ToString());
+		}
+		return ENeedsCook::No;
+	}
+#endif // WITH_ENGINE
+
+	return ComputeNeedsCookFromCookEvent(Class, Object, TargetCapabilities, TargetPlatform);
+#else
+	// Cooking requires the editor.
+	return ENeedsCook::Yes;
+#endif // WITH_EDITOR
+	}
 }
 
-bool CanStripUncookableSoftObjectPaths(const FTargetPlatformCapabilities& TargetCapabilities,
+#if WITH_EDITOR
+void CompleteSpecificationOfNeedsCookContext(UE::Cook::FCookEventContext& Context, UObject* Object)
+{
+	using namespace UE::Cook;
+
+	// Decide the values that no class reported, from the NeedsCook virtual functions. Functions that cannot affect
+	// the decision for the target platform are not called, and we return as soon as the decision is No.
+	const ITargetPlatform* TargetPlatform = Context.GetTargetPlatform();
+	check(TargetPlatform);
+	const bool bAllowsEditorObjects = Context.IsCookingEditor();
+	const bool bClientOnly = !Context.IsCookingServer();
+	const bool bServerOnly = !Context.IsCookingClient();
+	if (bClientOnly || !bAllowsEditorObjects)
+	{
+		if (Context.GetNeedsCookOnClient() == ENeedsCook::Unspecified)
+		{
+			Context.SetNeedsCookOnClient(Object->NeedsLoadForClient() ? ENeedsCook::Yes : ENeedsCook::No);
+		}
+		if (bClientOnly && Context.GetNeedsCookOnClient() == ENeedsCook::No)
+		{
+			return;
+		}
+	}
+	if (bServerOnly || !bAllowsEditorObjects)
+	{
+		if (Context.GetNeedsCookOnServer() == ENeedsCook::Unspecified)
+		{
+			Context.SetNeedsCookOnServer(Object->NeedsLoadForServer() ? ENeedsCook::Yes : ENeedsCook::No);
+		}
+		if (bServerOnly && Context.GetNeedsCookOnServer() == ENeedsCook::No)
+		{
+			return;
+		}
+	}
+	if (!bAllowsEditorObjects)
+	{
+		if (Context.GetNeedsCookOnClient() == ENeedsCook::No && Context.GetNeedsCookOnServer() == ENeedsCook::No)
+		{
+			return;
+		}
+		if (CanStripEditorOnlyImportsAndExports())
+		{
+			if (Context.GetNeedsCookInGame() == ENeedsCook::Unspecified)
+			{
+				Context.SetNeedsCookInGame(Object->IsEditorOnly() ? ENeedsCook::No : ENeedsCook::Yes);
+			}
+			if (Context.GetNeedsCookInGame() == ENeedsCook::No)
+			{
+				return;
+			}
+		}
+	}
+	if (!Object->NeedsLoadForTargetPlatform(TargetPlatform))
+	{
+		Context.SetNeedsCook(ENeedsCook::No);
+	}
+}
+
+} // namespace UE::SavePackageUtilities
+
+UE::Cook::ENeedsCook FObjectSaveContextData::CalculateNeedsCookFromCurrentValues(
+	bool bCanStripEditorOnlyImportsAndExports) const
+{
+	using namespace UE::Cook;
+
+	if (NeedsCook != ENeedsCook::Unspecified)
+	{
+		return NeedsCook;
+	}
+
+	const bool bClientOnly = GetTargetCapabilities().bClientOnly;
+	const bool bServerOnly = GetTargetCapabilities().bServerOnly;
+	const bool bAllowsEditorObjects = GetTargetCapabilities().bAllowsEditorObjects;
+
+	// We return NeedsInstanceData only if there is a value that is NeedsInstanceData, AND the NeedsCook result depends
+	// on that value.
+	// Detect "the NeedsCook result depends on that value" by comparing two calculations: Calculate the value when
+	// mapping NeedsInstanceData->true, and then again when mapping NeedsInstanceData->false. If the two calculations
+	// are different then the decision depends on instance data.
+	// This empirical approach handles returning No in the case that one of the applicable subexpressions returns No,
+	// even if another subexpression is applicable and uncertain because it NeedsInstanceData.
+	auto ConvertENeedsCookToBool = [](ENeedsCook Value, bool bMapNeedsInstanceDataToTrue)
+	{
+		if (Value == ENeedsCook::NeedsInstanceData)
+		{
+			return bMapNeedsInstanceDataToTrue;
+		}
+		return Value != ENeedsCook::No;
+	};
+	auto IsNeededForPlatform = [this, bClientOnly, bServerOnly, bAllowsEditorObjects,
+		bCanStripEditorOnlyImportsAndExports, &ConvertENeedsCookToBool](bool bMapNeedsInstanceDataToTrue)
+	{
+		const bool bNeededOnClient = ConvertENeedsCookToBool(NeedsCookOnClient, bMapNeedsInstanceDataToTrue);
+		const bool bNeededOnServer = ConvertENeedsCookToBool(NeedsCookOnServer, bMapNeedsInstanceDataToTrue);
+		if (bClientOnly && !bNeededOnClient)
+		{
+			return false;
+		}
+		if (bServerOnly && !bNeededOnServer)
+		{
+			return false;
+		}
+		if (!bAllowsEditorObjects)
+		{
+			// Not needed on clients or servers means editor only, even when editor-only objects can not be stripped.
+			if (!bNeededOnClient && !bNeededOnServer)
+			{
+				return false;
+			}
+			if (bCanStripEditorOnlyImportsAndExports
+				&& !ConvertENeedsCookToBool(NeedsCookInGame, bMapNeedsInstanceDataToTrue))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
+	const bool bNeededIfInstanceDataReturnsTrue = IsNeededForPlatform(true);
+	const bool bNeededIfInstanceDataReturnsFalse = IsNeededForPlatform(false);
+	if (bNeededIfInstanceDataReturnsTrue != bNeededIfInstanceDataReturnsFalse)
+	{
+		return ENeedsCook::NeedsInstanceData;
+	}
+	return bNeededIfInstanceDataReturnsTrue ? ENeedsCook::Yes : ENeedsCook::No;
+}
+
+namespace UE::SavePackageUtilities
+{
+#endif // WITH_EDITOR
+
+bool CanStripUncookableSoftObjectPaths(const UE::Cook::FTargetPlatformCapabilities& TargetCapabilities,
 	const ITargetPlatform* TargetPlatform)
 {
 	if (TargetCapabilities.bAllowsEditorObjects)
@@ -1154,6 +1361,9 @@ void FObjectSaveContextData::Set(UPackage* Package, const ITargetPlatform* InTar
 {
 	TargetFilename = TargetPath.GetLocalFullPath();
 	TargetPlatform = InTargetPlatform;
+#if WITH_EDITOR
+	bTargetCapabilitiesInitialized = false;
+#endif
 	SaveFlags = InSaveFlags;
 	OriginalPackageFlags = Package ? Package->GetPackageFlags() : 0;
 	bProceduralSave = UE::SavePackageUtilities::IsProceduralSave(InTargetPlatform != nullptr, TargetPath, InSaveFlags);
@@ -1474,18 +1684,12 @@ bool DoesNeedsCookVaryForInstance(UClass* Class, UObject* Instance, const ITarge
 	{
 		return false;
 	}
-	UObject* DefaultObject = Class->GetDefaultObject();
-	if (!DefaultObject)
-	{
-		return false;
-	}
-	UE::SavePackageUtilities::FTargetPlatformCapabilities TargetCapabilities(TargetPlatform);
-	// The class's cook-need is instance-specific if computing it on this instance disagrees with computing it on the
-	// class default object.
-	return UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(DefaultObject, TargetCapabilities, TargetPlatform,
-			false /* bLogDisallowedObjects */)
-		!= UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(Instance, TargetCapabilities, TargetPlatform,
-			false /* bLogDisallowedObjects */);
+	FTargetPlatformCapabilities TargetCapabilities(TargetPlatform);
+	const ENeedsCook ClassNeedsCook = UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(Class, nullptr,
+		TargetCapabilities, TargetPlatform, false /* bLogDisallowedObjects */);
+	return ClassNeedsCook != ENeedsCook::NeedsInstanceData
+		&& ClassNeedsCook != UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(Class, Instance, TargetCapabilities,
+			TargetPlatform, false /* bLogDisallowedObjects */);
 }
 
 } // namespace UE::Cook::Private

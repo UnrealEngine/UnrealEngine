@@ -655,7 +655,7 @@ public:
 		return SaveArgs.GetTargetPlatform();
 	}
 
-	const UE::SavePackageUtilities::FTargetPlatformCapabilities& GetTargetCapabilities() const
+	const UE::Cook::FTargetPlatformCapabilities& GetTargetCapabilities() const
 	{
 		return TargetCapabilities;
 	}
@@ -1381,7 +1381,7 @@ private:
 	FObjectSaveContextData ObjectSaveContext;
 	FObjectSavePackageSerializeContext ObjectSavePackageSerializeContext;
 	FArchiveSavePackageData ArchiveSavePackageData;
-	UE::SavePackageUtilities::FTargetPlatformCapabilities TargetCapabilities;
+	UE::Cook::FTargetPlatformCapabilities TargetCapabilities;
 	int32 CookProgressDisplayMode = 0;
 	bool bCanUseUnversionedPropertySerialization = false;
 	bool bTextFormat = false;

@@ -47,6 +47,21 @@ enum class ECookEvent : uint32
 	 * UE::Cook::FCookEventContext passed into UObject::OnCookEvent.
 	 */
 	PlatformCookDependencies,
+
+	/**
+	 * Called during cook saves to decide whether an object of the class needs to be cooked for the target platform.
+	 * Called only on the class default object of native classes; for an object of a non-native class it is called on
+	 * the class default object of its closest native superclass. The object being decided is GetTargetObject(), which
+	 * is null when only the class is known, for example for the target of a SoftObjectPath that is not loaded.
+	 *
+	 * Classes report their decision by calling SetNeedsCook, or SetNeedsCookInGame, SetNeedsCookOnServer, and
+	 * SetNeedsCookOnClient for the separate parts of the decision, and then calling Super if they have not fully
+	 * decided. When GetTargetObject() is null and the decision depends on data in the object, report
+	 * ENeedsCook::NeedsInstanceData. Values that no class reports are decided by UObject::OnCookEvent from
+	 * IsEditorOnly, NeedsLoadForClient, NeedsLoadForServer, and NeedsLoadForTargetPlatform, called on
+	 * GetTargetObject(), or on the class default object if GetTargetObject() is null.
+	 */
+	NeedsCook,
 };
 
 /**
@@ -114,6 +129,39 @@ public:
 	 */
 	COREUOBJECT_API void HarvestCookRuntimeDependencies(UObject* HarvestReferencesFrom);
 
+	/**
+	 * Available during the event ECookEvent::NeedsCook. Returns the object whose NeedsCook is being decided, or null if
+	 * only its class is known.
+	 */
+	UObject* GetTargetObject() const;
+	/** Returns whether the target platform runs a server. Returns false if not cooking. */
+	COREUOBJECT_API bool IsCookingServer() const;
+	/** Returns whether the target platform runs a client. Returns false if not cooking. */
+	COREUOBJECT_API bool IsCookingClient() const;
+	/** Returns whether the target platform loads editor objects. Returns false if not cooking. */
+	COREUOBJECT_API bool IsCookingEditor() const;
+
+	/**
+	 * Available during the event ECookEvent::NeedsCook. Set the decision for the target platform, overriding the
+	 * separate parts of the decision.
+	 */
+	void SetNeedsCook(ENeedsCook InNeedsCook);
+	ENeedsCook GetNeedsCook() const;
+	/**
+	 * Available during the event ECookEvent::NeedsCook. Set whether the object is used in game, the inverse of
+	 * IsEditorOnly. Used only for target platforms that do not load editor objects. Even if this is set to Yes, the
+	 * object might still be excluded from the cook for the game on a given TargetPlatform by the other NeedsCook
+	 * functions that vary between TargetPlatforms.
+	 */
+	void SetNeedsCookInGame(ENeedsCook InNeedsCook);
+	ENeedsCook GetNeedsCookInGame() const;
+	/** Available during the event ECookEvent::NeedsCook. Set whether the object is needed on servers. */
+	void SetNeedsCookOnServer(ENeedsCook InNeedsCook);
+	ENeedsCook GetNeedsCookOnServer() const;
+	/** Available during the event ECookEvent::NeedsCook. Set whether the object is needed on clients. */
+	void SetNeedsCookOnClient(ENeedsCook InNeedsCook);
+	ENeedsCook GetNeedsCookOnClient() const;
+
 private:
 	FObjectSaveContextData& Data;
 };
@@ -168,6 +216,51 @@ inline ICookInfo* FCookEventContext::GetCookInfo() const
 inline const ITargetPlatform* FCookEventContext::GetTargetPlatform() const
 {
 	return Data.TargetPlatform;
+}
+
+inline UObject* FCookEventContext::GetTargetObject() const
+{
+	return Data.Object;
+}
+
+inline void FCookEventContext::SetNeedsCook(ENeedsCook InNeedsCook)
+{
+	Data.NeedsCook = InNeedsCook;
+}
+
+inline ENeedsCook FCookEventContext::GetNeedsCook() const
+{
+	return Data.NeedsCook;
+}
+
+inline void FCookEventContext::SetNeedsCookInGame(ENeedsCook InNeedsCook)
+{
+	Data.NeedsCookInGame = InNeedsCook;
+}
+
+inline ENeedsCook FCookEventContext::GetNeedsCookInGame() const
+{
+	return Data.NeedsCookInGame;
+}
+
+inline void FCookEventContext::SetNeedsCookOnServer(ENeedsCook InNeedsCook)
+{
+	Data.NeedsCookOnServer = InNeedsCook;
+}
+
+inline ENeedsCook FCookEventContext::GetNeedsCookOnServer() const
+{
+	return Data.NeedsCookOnServer;
+}
+
+inline void FCookEventContext::SetNeedsCookOnClient(ENeedsCook InNeedsCook)
+{
+	Data.NeedsCookOnClient = InNeedsCook;
+}
+
+inline ENeedsCook FCookEventContext::GetNeedsCookOnClient() const
+{
+	return Data.NeedsCookOnClient;
 }
 
 } // namespace UE::Cook

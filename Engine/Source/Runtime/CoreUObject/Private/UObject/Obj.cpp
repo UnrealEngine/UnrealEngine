@@ -93,6 +93,10 @@
 #if UE_ENABLE_ASSET_READ_LOGGER
 #include "Misc/AssetReadLogger.h"
 #endif
+#if WITH_EDITOR
+#include "Cooker/CookEvents.h"
+#include "UObject/SavePackage/SavePackageUtilities.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogObj);
 
@@ -2619,8 +2623,24 @@ FPrimaryAssetId UObject::GetPrimaryAssetId() const
 #if WITH_EDITOR
 void UObject::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context)
 {
-	// Lets global systems (e.g. the AssetManager) add cook dependencies for any object.
+	using namespace UE::Cook;
+
+	// Forward to global systems (e.g. the AssetManager) that want to handle some OnCookEvents.
 	FCoreUObjectDelegates::OnCookEvent.Broadcast(this, CookEvent, Context);
+
+	switch (CookEvent)
+	{
+	case ECookEvent::NeedsCook:
+		if (Context.GetNeedsCook() != ENeedsCook::Unspecified)
+		{
+			return;
+		}
+		UE::SavePackageUtilities::CompleteSpecificationOfNeedsCookContext(Context,
+			Context.GetTargetObject() ? Context.GetTargetObject() : this);
+		break;
+	default:
+		break;
+	}
 }
 #endif
 
