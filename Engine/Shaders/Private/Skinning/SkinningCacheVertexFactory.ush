@@ -156,7 +156,11 @@ bool IsSkinningCacheVertex(FSkinningCacheInput SkinningCache)
 #if RAYHITGROUPSHADER
 bool IsSkinningCacheHitGroupVertex(uint VertexFactoryFlags)
 {
+#if LOCAL_VF_SKINNING_CACHE_MATERIAL
 	return UsesSkinningCache(VertexFactoryFlags);
+#else
+	return false;
+#endif
 }
 
 void GetSkinningCacheHitGroupTangents(uint VertexFactoryFlags, uint VertexId, out half3 TangentX, out half4 TangentZ)
