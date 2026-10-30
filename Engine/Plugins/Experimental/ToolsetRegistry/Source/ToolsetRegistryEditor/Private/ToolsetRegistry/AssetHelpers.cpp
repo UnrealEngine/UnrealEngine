@@ -7,17 +7,24 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetScriptingUtils.h"
 #include "AssetToolsModule.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Blueprint/BlueprintSupport.h"
+#include "ContentBrowserDataFilter.h"
+#include "ContentBrowserDataSubsystem.h"
+#include "ContentBrowserItem.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
 #include "Factories/Factory.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
+#include "IContentBrowserDataModule.h"
 #include "InterchangeManager.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -317,6 +324,51 @@ namespace UE::ToolsetRegistry
 			return FSoftObjectPath(InPath + TEXT(".") + AssetName);
 		}
 
+		FAssetData FindAssetData(IAssetRegistry& AssetRegistry, const FString& RequestedPackageName, const FString& PackageName, const FString& AssetName, bool bScanUnregisteredPackage)
+		{
+			const FSoftObjectPath ResolvedPath(FString::Printf(TEXT("%s.%s"), *PackageName, *AssetName));
+			FAssetData Asset = AssetRegistry.GetAssetByObjectPath(AssetRegistry.GetRedirectedObjectPath(ResolvedPath));
+			if (!Asset.IsValid())
+			{
+				// The requested package may be an alias folder, which only the Content Browser item knows about.
+				// An alias item is keyed by its own object path (AliasFolder/Name_Hash.Name_Hash), not by the asset it stands for.
+				if (const UContentBrowserDataSubsystem* ContentBrowserData = IContentBrowserDataModule::Get().GetSubsystem())
+				{
+					const FString RequestedItemPath = FString::Printf(TEXT("%s.%s"), *RequestedPackageName, *AssetName);
+					for (const FString& ItemPath : { RequestedItemPath, AssetScriptingUtils::ConvertToVirtualPath(ResolvedPath.ToString()) })
+					{
+						FSoftObjectPath AliasedPath;
+						if (ContentBrowserData->GetItemAtPath(FName(*ItemPath), EContentBrowserItemTypeFilter::IncludeFiles).GetItemAliasedPath(AliasedPath))
+						{
+							Asset = AssetRegistry.GetAssetByObjectPath(AliasedPath);
+							break;
+						}
+					}
+				}
+			}
+			// The package exists on disk but the registry has not scanned it yet.
+			FString PackageFilename;
+			if (bScanUnregisteredPackage && !Asset.IsValid() && FPackageName::DoesPackageExist(PackageName, &PackageFilename))
+			{
+				AssetRegistry.ScanFilesSynchronous({ PackageFilename });
+				Asset = AssetRegistry.GetAssetByObjectPath(AssetRegistry.GetRedirectedObjectPath(ResolvedPath));
+			}
+			return Asset;
+		}
+
+		/** Whether the creator can see the asset found at PackageName, or the folder PackageName names when no asset is there. */
+		bool IsVisible(IAssetTools& AssetTools, const FAssetData& Asset, const FString& PackageName)
+		{
+			if (Asset.IsValid() && Asset.GetOptionalOuterPathName().IsNone())
+			{
+				return AssetTools.IsAssetVisible(Asset);
+			}
+			// A folder decides for a path with no asset, and for an external object (an OFPA actor, a data layer instance),
+			// which is not an asset type and so fails the class allow list IsAssetVisible checks first when one is set (UEFN).
+			const FString Folder = Asset.IsValid() ? Asset.PackagePath.ToString() : PackageName;
+			return AssetTools.GetFolderPermissionList()->PassesStartsWithFilter(Folder);
+		}
+
 		// Rebuilds Value with every JSON object's keys sorted alphabetically, recursively.
 		TSharedPtr<FJsonValue> SortKeysRecursive(const TSharedPtr<FJsonValue>& Value)
 		{
@@ -377,8 +429,94 @@ namespace UE::ToolsetRegistry
 		// A trailing slash leaves no asset name for DoesAssetExist to check, which makes it log an
 		// engine error rather than just returning false.
 		const bool bHasAssetName = !Path.EndsWith(TEXT("/"));
-		return (Assets->DoesDirectoryExist(Path) || (bHasAssetName && Assets->DoesAssetExist(Path))) &&
-			UToolsetLibrary::IsPathVisible(Path);
+		return (Assets->DoesDirectoryExist(Path) || (bHasAssetName && Assets->DoesAssetExist(Path))) && IsPathVisible(Path);
+	}
+
+	bool IsPathVisible(const FString& Path)
+	{
+		FString NormalizedPath;
+		if (!AssetScriptingUtils::TryConvertToInternalPath(Path, NormalizedPath))
+		{
+			return false;
+		}
+		const FString PackageName = FPackageName::ObjectPathToPackageName(NormalizedPath);
+		if (FPackageName::IsScriptPackage(PackageName))
+		{
+			return true;
+		}
+		// Path may be a package path ("/Game/Foo"), an object path ("/Game/Foo.Foo") or a folder: GetAssetsByPackageName matches
+		// the package in every case, so a Blueprint class path (Foo.Foo_C) finds its Blueprint without special handling.
+		TArray<FAssetData> Assets;
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(FName(*PackageName), Assets);
+		return IsVisible(IAssetTools::Get(), Assets.IsEmpty() ? FAssetData() : Assets[0], PackageName);
+	}
+
+	UObject* LoadAssetIfVisible(const FSoftObjectPath& AssetPath)
+	{
+		if (AssetPath.IsNull())
+		{
+			return nullptr;
+		}
+		const FString RequestedPackageName = AssetPath.GetLongPackageName();
+		FString PackageName;
+		if (!AssetScriptingUtils::TryConvertToInternalPath(RequestedPackageName, PackageName))
+		{
+			return nullptr;
+		}
+		// 1. Script: Always allowed
+		if (FPackageName::IsScriptPackage(PackageName))
+		{
+			return AssetPath.TryLoad();
+		}
+
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		const FString AssetName = AssetPath.GetAssetName().IsEmpty() ? FPackageName::GetShortName(PackageName) : AssetPath.GetAssetName();
+
+		// A Blueprint class (Foo.Foo_C) is judged through its Blueprint, the only one of the two the permission lists know.
+		FAssetData Asset;
+		FSoftObjectPath GeneratedClassPath;
+		const bool bIsClassName = AssetName.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive);
+		auto ResolveBlueprint = [&AssetRegistry, &RequestedPackageName, &PackageName, &AssetName, &Asset, &GeneratedClassPath]()
+		{
+			const FAssetData Blueprint = FindAssetData(AssetRegistry, RequestedPackageName, PackageName, AssetName.LeftChop(2), /*bScanUnregisteredPackage=*/ false);
+			const FSoftObjectPath TaggedClassPath(FPackageName::ExportTextPathToObjectPath(Blueprint.GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath)));
+			if (Blueprint.IsValid() && !TaggedClassPath.IsNull())
+			{
+				Asset = Blueprint;
+				GeneratedClassPath = TaggedClassPath;
+			}
+		};
+		if (bIsClassName)
+		{
+			ResolveBlueprint();
+		}
+		if (!Asset.IsValid())
+		{
+			Asset = FindAssetData(AssetRegistry, RequestedPackageName, PackageName, AssetName, /*bScanUnregisteredPackage=*/ true);
+			// That scan registers a Blueprint package the registry had not seen, which the first probe could not find.
+			if (!Asset.IsValid() && bIsClassName)
+			{
+				ResolveBlueprint();
+			}
+		}
+		// 2. Missing or hidden: Refused, both the same way
+		if (!Asset.IsValid() || !IsVisible(IAssetTools::Get(), Asset, PackageName))
+		{
+			return nullptr;
+		}
+		// 3. Visible Blueprint class: Loaded from the Blueprint that passed
+		if (!GeneratedClassPath.IsNull())
+		{
+			return GeneratedClassPath.TryLoad();
+		}
+		// 4. Visible Asset
+		UObject* Loaded = Asset.GetAsset();
+		if (!Loaded || AssetPath.GetSubPathUtf8String().IsEmpty())
+		{
+			return Loaded;
+		}
+		// 5. Visible sub-object inside the asset
+		return FSoftObjectPath(FSoftObjectPath(Loaded).GetAssetPath(), AssetPath.GetSubPathUtf8String()).ResolveObject();
 	}
 
 	bool AssetIsDirty(const FString& AssetPath)

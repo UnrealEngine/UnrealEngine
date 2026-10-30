@@ -11,6 +11,7 @@
 
 class UEditorAssetSubsystem;
 class UFactory;
+struct FSoftObjectPath;
 
 #define UE_API TOOLSETREGISTRYEDITOR_API
 
@@ -99,6 +100,18 @@ namespace UE::ToolsetRegistry
 
 	/** Returns whether an asset or folder exists at Path and is visible. */
 	UE_API bool AssetExists(const FString& Path);
+
+	/**
+	 * Returns whether the creator can see what Path names (internal or virtual, object, package or folder path):
+	 * an asset by its own visibility, anything else by its folder, a /Script/ package always.
+	 */
+	UE_API bool IsPathVisible(const FString& Path);
+
+	/**
+	 * Loads the asset at AssetPath (internal or virtual, object or package path) only if the creator can see it,
+	 * null when missing or hidden. A /Script/ path loads directly: native classes are code, not content.
+	 */
+	UE_API UObject* LoadAssetIfVisible(const FSoftObjectPath& AssetPath);
 
 	/**
 	 * Returns whether the asset at AssetPath has unsaved changes (in-memory edits, or no on-disk

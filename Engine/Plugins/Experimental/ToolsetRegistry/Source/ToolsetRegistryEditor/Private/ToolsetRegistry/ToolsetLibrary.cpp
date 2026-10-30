@@ -33,6 +33,7 @@
 
 #include "JsonObjectConverter.h"
 
+#include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/NamePatternFilter.h"
@@ -873,26 +874,7 @@ bool UToolsetLibrary::TryValidateAssetPath(const FString& FolderPath, bool bRequ
 
 bool UToolsetLibrary::IsPathVisible(const FString& Path)
 {
-	FString NormalizedPath;
-	if (!TryNormalizeVirtualPath(Path, NormalizedPath))
-	{
-		return false;
-	}
-
-	FAssetRegistryModule& AssetRegistryModule =
-		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-
-	// Path may be a bare package path ("/Game/Foo") or a full object path ("/Game/Foo.Foo");
-	// GetAssetsByPackageName only matches the former.
-	const FString PackageName = FPackageName::ObjectPathToPackageName(NormalizedPath);
-	TArray<FAssetData> AssetDataList;
-	AssetRegistry.GetAssetsByPackageName(FName(*PackageName), AssetDataList);
-	if (AssetDataList.Num() > 0)
-	{
-		return IAssetTools::Get().IsAssetVisible(AssetDataList[0]);
-	}
-	return IAssetTools::Get().GetFolderPermissionList()->PassesStartsWithFilter(PackageName);
+	return UE::ToolsetRegistry::IsPathVisible(Path);
 }
 
 bool UToolsetLibrary::IsPathWritable(const FString& Path)

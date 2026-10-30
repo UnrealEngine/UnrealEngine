@@ -42,6 +42,7 @@
 #include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
@@ -62,6 +63,37 @@ namespace
 	{
 	public:
 		FLevelToolsetTestSandbox() : FTestAssetSandbox(TEXT("LevelToolsetTest")) {}
+
+		/** Creates a folder under the sandbox root that no other test's assets live under. */
+		FString UniqueSubfolder(const TCHAR* Prefix)
+		{
+			const FString Folder = FString::Printf(TEXT("%s/%s"), *this->Folder(), *UniqueName(Prefix));
+			UE::ToolsetRegistry::GetEditorAssetSubsystem()->MakeDirectory(Folder);
+			return Folder;
+		}
+	};
+
+	// Hides Folder from the creator until destruction. The folder is the part of visibility a fixture controls,
+	// and the deny list applies to everything under it, so a hidden fixture needs a folder of its own.
+	class FScopedHiddenFolder
+	{
+	public:
+		explicit FScopedHiddenFolder(const FString& Folder)
+			: Owner(*(TEXT("LevelToolsetSpecHiddenFolder:") + Folder))
+		{
+			IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Owner, Folder);
+		}
+
+		~FScopedHiddenFolder()
+		{
+			IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Owner);
+		}
+
+		FScopedHiddenFolder(const FScopedHiddenFolder&) = delete;
+		FScopedHiddenFolder& operator=(const FScopedHiddenFolder&) = delete;
+
+	private:
+		FName Owner;
 	};
 }
 
@@ -181,10 +213,9 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 		return Actor;
 	}
 
-	// Creates a package containing a single standalone actor, resolvable via LoadAssetAtPath
-	// without ever being saved to disk (TryLoad resolves already-in-memory objects first), for
-	// Diff/GetActorAssetPath-style tests that only need "a loadable single-actor package", not a
-	// real OFPA fixture.
+	// Creates a package containing a single standalone actor that resolves by path without ever being saved to disk,
+	// since the asset registry lookup finds in-memory objects first.
+	// For Diff/GetActorAssetPath-style tests that only need "a loadable single-actor package", not a real OFPA fixture.
 	AActor* CreateStandaloneActorPackage(const FString& PackagePath, UClass* ActorClass = AStaticMeshActor::StaticClass())
 	{
 		UPackage* Package = CreatePackage(*PackagePath);
@@ -774,6 +805,20 @@ void FLevelToolsetSpec::Define()
 			const FString Error = CaptureError([&]() { ULevelToolset::Diff(TEXT("/Game/DoesNotExist_LevelToolsetTest"), TEXT("/Game/DoesNotExist_LevelToolsetTest")); });
 			TestTrue(TEXT("Raises"), !Error.IsEmpty());
 		});
+
+		It(TEXT("raises as missing when a scene asset sits in a hidden folder"), [this]()
+		{
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("HiddenScene"));
+			const FString Path = Folder / TEXT("HiddenScene");
+			if (!TestNotNull(TEXT("Actor created"), CreateStandaloneActorPackage(Path)))
+			{
+				return;
+			}
+			TestEqual(TEXT("Visible before hiding"), ULevelToolset::Diff(Path, Path), FString());
+			FScopedHiddenFolder HiddenFolder(Folder);
+			const FString Error = CaptureError([&Path]() { ULevelToolset::Diff(Path, Path); });
+			TestTrue(TEXT("Raises as missing"), Error.Contains(TEXT("Could not load scene asset")));
+		});
 	});
 
 	Describe(TEXT("AddToSceneFromClass/AddToSceneFromAsset/RemoveFromScene"), [this]()
@@ -956,6 +1001,70 @@ void FLevelToolsetSpec::Define()
 				SpawnedActors.Add(TStrongObjectPtr<AActor>(Second));
 				TestNotEqual(TEXT("Distinct actors"), First->GetPathName(), Second->GetPathName());
 			}
+		});
+
+		It(TEXT("AddToSceneFromAsset accepts the package path, the object path and the virtual path of one asset"), [this]()
+		{
+			const FString PackagePath = TEXT("/Engine/BasicShapes/Cube");
+			for (const FString& Path : { PackagePath, PackagePath + TEXT(".Cube"), UToolsetLibrary::ConvertToVirtualPath(PackagePath) })
+			{
+				AActor* Actor = ULevelToolset::AddToSceneFromAsset(Path, TEXT("CubeByPath"), FTransform());
+				if (TestNotNull(*FString::Printf(TEXT("Placed from %s"), *Path), Actor))
+				{
+					SpawnedActors.Add(TStrongObjectPtr<AActor>(Actor));
+					TestTrue(TEXT("Is a StaticMeshActor"), Actor->IsA<AStaticMeshActor>());
+				}
+			}
+		});
+
+		It(TEXT("AddToSceneFromAsset refuses an asset in a hidden folder the same way as a missing one"), [this]()
+		{
+			// A fixture in its own sandbox folder: IsAssetVisible accepts an asset whose folder is hidden when one of its
+			// Content Browser aliases is not, and UEFN aliases /Engine/BasicShapes/Cube under /All/Fortnite/Meshes/BasicShapes.
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("HiddenAsset"));
+			UBlueprint* Blueprint = UBlueprintToolset::Create(Folder, TEXT("HiddenAsset"), AActor::StaticClass());
+			if (!TestNotNull(TEXT("Blueprint created"), Blueprint))
+			{
+				return;
+			}
+			FActorSearchFilter BlueprintActors;
+			BlueprintActors.ActorType = Blueprint->GeneratedClass.Get();
+			const int32 ActorsBefore = ULevelToolset::FindActors(BlueprintActors).Num();
+
+			FScopedHiddenFolder HiddenFolder(Folder);
+			const FString AssetPath = Blueprint->GetPathName();
+			const FString Error = CaptureError([&AssetPath]()
+			{
+				ULevelToolset::AddToSceneFromAsset(AssetPath, TEXT("HiddenAssetActor"), FTransform());
+			});
+			TestTrue(TEXT("Raises as missing"), Error.Contains(TEXT("Could not load asset at path")));
+			TestEqual(TEXT("Nothing placed"), ULevelToolset::FindActors(BlueprintActors).Num(), ActorsBefore);
+		});
+
+		It(TEXT("AddToSceneFromAsset judges a Blueprint class path through its Blueprint's folder"), [this]()
+		{
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("HiddenBlueprint"));
+			UBlueprint* Blueprint = UBlueprintToolset::Create(Folder, TEXT("HiddenBlueprint"), AActor::StaticClass());
+			if (!TestNotNull(TEXT("Blueprint created"), Blueprint) || !TestNotNull(TEXT("Class generated"), Blueprint->GeneratedClass.Get()))
+			{
+				return;
+			}
+			const FString ClassPath = Blueprint->GeneratedClass->GetPathName();
+			TestTrue(TEXT("Path names the class"), ClassPath.EndsWith(TEXT("_C")));
+
+			AActor* Actor = ULevelToolset::AddToSceneFromAsset(ClassPath, TEXT("VisibleBlueprintActor"), FTransform());
+			if (TestNotNull(TEXT("Placed while visible"), Actor))
+			{
+				SpawnedActors.Add(TStrongObjectPtr<AActor>(Actor));
+				TestEqual(TEXT("Spawned the Blueprint class"), Actor->GetClass(), Blueprint->GeneratedClass.Get());
+			}
+
+			FScopedHiddenFolder HiddenFolder(Folder);
+			const FString Error = CaptureError([&ClassPath]()
+			{
+				ULevelToolset::AddToSceneFromAsset(ClassPath, TEXT("HiddenBlueprintActor"), FTransform());
+			});
+			TestTrue(TEXT("Raises as missing"), Error.Contains(TEXT("Could not load asset at path")));
 		});
 	});
 
@@ -1668,6 +1777,25 @@ void FLevelToolsetSpec::Define()
 				SpawnedActors.Add(TStrongObjectPtr<AActor>(NewActors[0]));
 				TestTrue(TEXT("Is a StaticMeshActor"), NewActors[0]->IsA<AStaticMeshActor>());
 			}
+		});
+
+		It(TEXT("ReplaceActorsWithAsset refuses an asset in a hidden folder and leaves the actor in place"), [this]()
+		{
+			AActor* OldActor = ULevelToolset::AddToSceneFromClass(AActor::StaticClass(), TEXT("ReplaceHiddenTest"), FTransform());
+			if (!TestNotNull(TEXT("Old actor created"), OldActor))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(OldActor));
+			// An asset stays visible through any Content Browser alias whose folder is not hidden
+			FScopedHiddenFolder HiddenFolder(TEXT("/Engine/BasicShapes"));
+			FScopedHiddenFolder HiddenAliasFolder(TEXT("/Fortnite/Meshes/BasicShapes"));
+			const FString Error = CaptureError([&OldActor]()
+			{
+				ULevelToolset::ReplaceActorsWithAsset({OldActor}, TEXT("/Engine/BasicShapes/Cube"));
+			});
+			TestTrue(TEXT("Raises as missing"), Error.Contains(TEXT("Could not load asset at path")));
+			TestTrue(TEXT("Original actor still in the world"), IsValid(OldActor));
 		});
 	});
 
@@ -3095,6 +3223,27 @@ void FLevelToolsetSpec::Define()
 			ULevelToolset::CreateDataLayerAsset(Path);
 			const FString Error = CaptureError([&]() { ULevelToolset::CreateDataLayerAsset(Path); });
 			TestTrue(TEXT("Raises"), Error.Contains(TEXT("already exists")));
+		});
+
+		It(TEXT("AddActorsToDataLayer refuses a data layer asset in a hidden folder the same way as a missing one"), [this]()
+		{
+			MakeWPLevel(TEXT("DLHiddenLevel"));
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("HiddenLayer"));
+			const FString AssetPath = Folder / TEXT("HiddenLayer");
+			if (!TestNotNull(TEXT("Asset created"), ULevelToolset::CreateDataLayerAsset(AssetPath)))
+			{
+				return;
+			}
+			AActor* Actor = ULevelToolset::AddToSceneFromClass(AStaticMeshActor::StaticClass(), TEXT("DLHiddenMember"), FTransform());
+			if (!TestNotNull(TEXT("Actor created"), Actor))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(Actor));
+			FScopedHiddenFolder HiddenFolder(Folder);
+			const FString Error = CaptureError([&Actor, &AssetPath]() { ULevelToolset::AddActorsToDataLayer({Actor}, AssetPath); });
+			TestTrue(TEXT("Raises as missing"), Error.Contains(TEXT("No data layer asset found")));
+			TestEqual(TEXT("No instance created"), ULevelToolset::GetDataLayers().Num(), 0);
 		});
 
 		It(TEXT("AddActorsToDataLayer creates the instance on first add; re-adding is a no-op; FindActors filters by it"), [this]()

@@ -33,7 +33,6 @@
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
-#include "Misc/PackageName.h"
 #include "StaticMeshEditorSubsystem.h"
 #include "StaticMeshEditorSubsystemHelpers.h"
 #include "Subsystems/EditorActorSubsystem.h"
@@ -767,7 +766,7 @@ AActor* ULevelToolset::AddToSceneFromAsset(
 	const FString& AssetPath, const FString& Name, const FTransform& Xform,
 	AActor* Parent, bool bSnapToGround, bool bAllowSingletonDuplicate)
 {
-	UObject* Obj = LoadAssetAtPath(AssetPath);
+	UObject* Obj = UE::ToolsetRegistry::LoadAssetIfVisible(FSoftObjectPath(AssetPath));
 	if (!Obj)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
@@ -822,7 +821,7 @@ TArray<AActor*> ULevelToolset::ReplaceActorsWithAsset(
 			return {};
 		}
 	}
-	UObject* Obj = LoadAssetAtPath(AssetPath);
+	UObject* Obj = UE::ToolsetRegistry::LoadAssetIfVisible(FSoftObjectPath(AssetPath));
 	if (!Obj)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
@@ -1146,7 +1145,7 @@ ULevelInstanceAsyncResult* ULevelToolset::CreateLevelInstance(
 		return MakeErrorResult<ULevelInstanceAsyncResult>(
 			FString::Printf(TEXT("Cannot create level instance: %s does not exist."), *LevelPath));
 	}
-	UObject* WorldObject = LoadAssetAtPath(LevelPath);
+	UObject* WorldObject = UE::ToolsetRegistry::LoadAssetIfVisible(FSoftObjectPath(LevelPath));
 	UWorld* WorldAsset = Cast<UWorld>(WorldObject);
 	if (!WorldAsset)
 	{
@@ -1624,23 +1623,9 @@ UWorld* ULevelToolset::GetActiveWorld()
 	return ResolveActiveWorld();
 }
 
-UObject* ULevelToolset::LoadAssetAtPath(const FString& AssetPath)
-{
-	FSoftObjectPath ObjectPath(AssetPath);
-	if (!ObjectPath.IsNull() && ObjectPath.GetAssetFName().IsNone())
-	{
-		const FString AssetName = FPackageName::GetLongPackageAssetName(AssetPath);
-		if (!AssetName.IsEmpty())
-		{
-			ObjectPath = FSoftObjectPath(AssetPath + TEXT(".") + AssetName);
-		}
-	}
-	return ObjectPath.IsValid() ? ObjectPath.TryLoad() : nullptr;
-}
-
 UDataLayerAsset* ULevelToolset::ResolveDataLayerAsset(const FString& AssetPath)
 {
-	UDataLayerAsset* Asset = Cast<UDataLayerAsset>(LoadAssetAtPath(AssetPath));
+	UDataLayerAsset* Asset = Cast<UDataLayerAsset>(UE::ToolsetRegistry::LoadAssetIfVisible(FSoftObjectPath(AssetPath)));
 	if (!Asset)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
@@ -2107,7 +2092,7 @@ bool ULevelToolset::SnapToGround(AActor* Actor)
 
 AActor* ULevelToolset::LoadSceneActor(const FString& Path)
 {
-	UObject* Asset = LoadAssetAtPath(Path);
+	UObject* Asset = UE::ToolsetRegistry::LoadAssetIfVisible(FSoftObjectPath(Path));
 	if (!Asset)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Could not load scene asset: %s"), *Path));

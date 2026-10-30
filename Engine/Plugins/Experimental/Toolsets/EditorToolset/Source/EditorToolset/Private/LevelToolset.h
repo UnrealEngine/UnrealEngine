@@ -499,9 +499,6 @@ private:
 	/** Returns the active world: the PIE world if PIE is running, otherwise the editor world. */
 	static UWorld* GetActiveWorld();
 
-	/** Loads AssetPath (object or package path) without requiring a specific class. */
-	static UObject* LoadAssetAtPath(const FString& AssetPath);
-
 	/** Loads the data layer asset at the given content path. Raises if it is missing or not a
 	 *  data layer. */
 	static UDataLayerAsset* ResolveDataLayerAsset(const FString& AssetPath);
