@@ -21,7 +21,7 @@ extern bool CompileVectorVMShader(
 	FShaderCompilerOutput& Output);
 
 static FName NAME_VVM_1_0(TEXT("VVM_1_0"));
-static constexpr FGuid UE_SHADER_VECTORVM_VER("1CE37345-2E28-45F3-A6F1-801CD19D9139");
+static constexpr FGuid UE_SHADER_VECTORVM_VER("BEEA037C-AF23-4792-8692-2E5086A578D1");
 
 /** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
 static constexpr FGuid UE_SHADER_VECTORVM_BUILD_VER("87D28E8B-C348-45EA-A97B-533BF8F5A504");

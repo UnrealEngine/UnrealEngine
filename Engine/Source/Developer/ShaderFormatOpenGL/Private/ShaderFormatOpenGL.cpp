@@ -27,7 +27,7 @@ extern void CompileOpenGLShader(
 	GLSLVersion Version);
 
 /** Version for shader format, this becomes part of the DDC key. */
-static constexpr FGuid UE_SHADER_GLSL_VER("16563EF4-3474-4296-8DA3-AEFF2B0547F1");
+static constexpr FGuid UE_SHADER_GLSL_VER("9CC70927-BFC4-4630-809A-333B20DDDEA5");
 
 /** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
 static constexpr FGuid UE_SHADER_GLSL_BUILD_VER("93F37499-0383-4D77-9F8C-4930C9DAF21F");

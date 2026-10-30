@@ -23,9 +23,9 @@ extern void CompileVulkanShader(
 	const FShaderPreprocessOutput& InPreprocessOutput,
 	FShaderCompilerOutput& Output);
 
-static constexpr FGuid UE_SHADER_VULKAN_ES3_1_VER("00CA23E5-FD5D-489C-BD16-8C1BCCC2F740");
-static constexpr FGuid UE_SHADER_VULKAN_SM5_VER("11B201DB-96EC-45F1-A149-5B9F8694F381");
-static constexpr FGuid UE_SHADER_VULKAN_SM6_VER("506C4300-261F-4B9B-97AE-3921B3CFFF34");
+static constexpr FGuid UE_SHADER_VULKAN_ES3_1_VER("582A960D-E1EC-4453-9503-E5C48BEBB9B0");
+static constexpr FGuid UE_SHADER_VULKAN_SM5_VER("25802301-D62C-48B1-A98D-FB5F724327A9");
+static constexpr FGuid UE_SHADER_VULKAN_SM6_VER("EF196478-7AE4-4C88-A934-A5E3E8EA6152");
 
 /** Version for any code in this module that affects build function input/output in a way that is not covered by GetVersion. */
 static constexpr FGuid UE_SHADER_VULKAN_BUILD_VER("5EE7B519-C906-42D8-8954-9C52F5F26CD9");
