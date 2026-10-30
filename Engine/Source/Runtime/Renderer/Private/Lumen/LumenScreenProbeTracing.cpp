@@ -678,7 +678,8 @@ FCompactedTraceParameters LumenScreenProbeGather::CompactTraces(
 void TraceScreenProbes(
 	FRDGBuilder& GraphBuilder, 
 	const FScene* Scene,
-	const FViewInfo& View, 
+	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bTraceMeshObjects,
 	const FSceneTextures& SceneTextures,
@@ -707,7 +708,7 @@ void TraceScreenProbes(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	FLumenIndirectTracingParameters IndirectTracingParameters;
 	SetupLumenDiffuseTracingParameters(View, IndirectTracingParameters);

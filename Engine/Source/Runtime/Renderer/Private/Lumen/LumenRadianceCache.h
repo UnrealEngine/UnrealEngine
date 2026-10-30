@@ -58,6 +58,7 @@ namespace LumenRadianceCache
 		FRadianceCacheInputs RadianceCacheInputs;
 		FRadianceCacheConfiguration Configuration;
 		const FViewInfo& View;
+		int32 ViewIndex;
 		const FScreenProbeParameters* ScreenProbeParameters;
 		FRDGBufferSRVRef BRDFProbabilityDensityFunctionSH;
 		FRDGTextureRef RadianceProbeIndirectionTexture;
@@ -69,6 +70,7 @@ namespace LumenRadianceCache
 			const FRadianceCacheInputs& InRadianceCacheInputs,
 			FRadianceCacheConfiguration InConfiguration,
 			const FViewInfo& InView,
+			int32 InViewIndex,
 			const FScreenProbeParameters* InScreenProbeParameters,
 			FRDGBufferSRVRef InBRDFProbabilityDensityFunctionSH,
 			FMarkUsedRadianceCacheProbes&& InGraphicsMarkUsedRadianceCacheProbes,
@@ -77,6 +79,7 @@ namespace LumenRadianceCache
 			RadianceCacheInputs(InRadianceCacheInputs),
 			Configuration(InConfiguration),
 			View(InView),
+			ViewIndex(InViewIndex),
 			ScreenProbeParameters(InScreenProbeParameters),
 			BRDFProbabilityDensityFunctionSH(InBRDFProbabilityDensityFunctionSH),
 			RadianceProbeIndirectionTexture(InRadianceProbeIndirectionTexture),

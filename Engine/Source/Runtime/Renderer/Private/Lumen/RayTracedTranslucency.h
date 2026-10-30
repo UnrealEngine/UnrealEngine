@@ -20,6 +20,7 @@ extern void TraceTranslucency(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FSceneTextures& SceneTextures,
 	const FLumenReflectionTracingParameters& ReflectionTracingParameters,

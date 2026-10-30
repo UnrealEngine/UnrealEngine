@@ -19,6 +19,7 @@
 #include "LumenTracingUtils.h"
 #include "RayTracing/RayTracingInstanceCulling.h"
 #include "RayTracing/RaytracingOptions.h"
+#include "LumenWorldCache.h"
 #include "GlobalDistanceField.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "HAL/LowLevelMemStats.h"
@@ -2225,14 +2226,16 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 
 	LumenCardRenderer.Reset();
 
+	const bool bUseSurfaceCache = !LumenWorldCache::IsEnabled(ViewFamily);
+
 	// Release Lumen scene resource if it's disabled by scalability
-	if (!LumenDiffuseIndirect::IsAllowed())
+	if (!LumenDiffuseIndirect::IsAllowed() || !bUseSurfaceCache)
 	{
 		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
 		LumenSceneData.ReleaseAtlas();
 	}
 
-	if (!bAnyLumenActive || ViewFamily.EngineShowFlags.HitProxies)
+	if (!bAnyLumenActive || ViewFamily.EngineShowFlags.HitProxies || !bUseSurfaceCache)
 	{
 		return;
 	}
@@ -2700,7 +2703,13 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 		bAnyLumenActive = bAnyLumenActive || bLumenActive;
 	}
 
-	if (bAnyLumenActive)
+	if (bAnyLumenActive && LumenWorldCache::IsEnabled(ViewFamily))
+	{
+		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
+		LumenSceneData.FillFrameTemporaries(GraphBuilder, FrameTemporaries);
+		UpdateLumenCardSceneUniformBuffer(GraphBuilder, Scene, LumenSceneData, FrameTemporaries);
+	}
+	else if (bAnyLumenActive)
 	{
 		FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
 		const TArray<FCardPageRenderData, SceneRenderingAllocator>& CardPagesToRender = LumenCardRenderer.CardPagesToRender;

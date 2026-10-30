@@ -450,6 +450,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	FRDGTextureRef LightingChannelsTexture,
 	FViewInfo& View,
+	int32 ViewIndex,
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 	FLumenUpsampleParameters& UpsampleParameters,
 	LumenRadianceCache::FRadianceCacheInterpolationParameters& TranslucencyVolumeRadianceCacheParameters,
@@ -569,6 +570,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		RadianceCacheInputs,
 		FRadianceCacheConfiguration(),
 		View,
+		ViewIndex,
 		nullptr,
 		nullptr,
 		MoveTemp(GraphicsMarkUsedRadianceCacheProbesCallbacks),
@@ -585,6 +587,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = GetLumenTranslucencyGIVolumeRadianceCacheInputs(
 			GraphBuilder,
 			View,
+			ViewIndex,
 			FrameTemporaries,
 			ComputePassFlags);
 

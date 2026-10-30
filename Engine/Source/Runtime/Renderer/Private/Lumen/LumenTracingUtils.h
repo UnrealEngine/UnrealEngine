@@ -9,6 +9,7 @@
 #include "ReflectionEnvironment.h"
 #include "FogRendering.h"
 #include "HZB.h"
+#include "LumenWorldCache.h"
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
@@ -81,11 +82,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GlobalDistanceFieldPageObjectGridBuffer)
 	SHADER_PARAMETER(uint32, GlobalDistanceFieldPageObjectGridBufferSize)
 	SHADER_PARAMETER(uint32, NumGlobalSDFClipmaps)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheParameters, WorldCache)
 END_SHADER_PARAMETER_STRUCT()
 
 extern void GetLumenCardTracingParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneData& LumenSceneData,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bSurfaceCacheFeedback,

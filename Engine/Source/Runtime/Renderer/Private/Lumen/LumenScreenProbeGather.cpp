@@ -2127,7 +2127,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 			SceneTextures, 
 			FrameTemporaries, 
 			LightingChannelsTexture, 
-			View, 
+			View,
+			ViewIndex,
 			ScreenSpaceBentNormalParameters, 
 			UpsampleParameters,
 			TranslucencyVolumeRadianceCacheParameters, 
@@ -2141,6 +2142,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 			FrameTemporaries,
 			LightingChannelsTexture,
 			View,
+			ViewIndex,
 			PreviousViewInfos,
 			ComputePassFlags,
 			ScreenSpaceBentNormalParameters);
@@ -2162,7 +2164,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 			ComputePassFlags);
 	}
 
-	ComputeLumenTranslucencyGIVolume(GraphBuilder, View, SceneTextures, FrameTemporaries, TranslucencyVolumeRadianceCacheParameters, ComputePassFlags);
+	ComputeLumenTranslucencyGIVolume(GraphBuilder, View, ViewIndex, SceneTextures, FrameTemporaries, TranslucencyVolumeRadianceCacheParameters, ComputePassFlags);
 
 	return Outputs;
 }
@@ -2560,6 +2562,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 				RadianceCacheInputs,
 				RadianceCacheConfiguration,
 				View,
+				ViewIndex,
 				nullptr,
 				nullptr,
 				MoveTemp(GraphicsMarkUsedRadianceCacheProbesCallbacks),
@@ -2576,6 +2579,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 				LumenRadianceCache::FUpdateInputs TranslucencyVolumeRadianceCacheUpdateInputs = GetLumenTranslucencyGIVolumeRadianceCacheInputs(
 					GraphBuilder,
 					View,
+					ViewIndex,
 					FrameTemporaries,
 					ComputePassFlags);
 
@@ -2648,7 +2652,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	TraceScreenProbes(
 		GraphBuilder, 
 		Scene,
-		View, 
+		View,
+		ViewIndex,
 		FrameTemporaries,
 		GLumenGatherCvars.TraceMeshSDFs != 0 && Lumen::UseMeshSDFTracing(ViewFamily.EngineShowFlags),
 		SceneTextures,

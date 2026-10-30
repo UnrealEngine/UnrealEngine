@@ -846,7 +846,7 @@ void LumenRadiosity::AddRadiosityPass(
 	}
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, FirstView, *Scene->GetLumenSceneData(FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, FirstView, /*ViewIndex*/ 0, *Scene->GetLumenSceneData(FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	// Trace rays from surface cache texels
 	if (Lumen::UseHardwareRayTracedRadiosity(*FirstView.Family))

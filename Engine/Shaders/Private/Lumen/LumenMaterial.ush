@@ -249,6 +249,7 @@ struct FLumenMaterialData
 
 	float3 DiffuseAlbedo;
 	float3 DiffuseColor;
+	float3 SpecularColor;
 	float3 WorldNormal;
 	float3 WorldNormalForPositionBias;
 	float  Roughness;
@@ -344,6 +345,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 			
 			Out.DiffuseAlbedo 					= SampledMaterial.DiffuseAlbedo;
 			Out.DiffuseColor					= SampledMaterial.DiffuseAlbedo;
+			Out.SpecularColor					= SampledMaterial.SpecularAlbedo;
 			Out.DeviceZ							= DeviceZ;
 			Out.SceneDepth						= ConvertFromDeviceZ(DeviceZ);
 			Out.WorldNormal						= SampledMaterial.WorldNormal;
@@ -456,6 +458,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 		Out.Anisotropy				= SubstrateGetBSDFAnisotropy(BSDF);
 		Out.DiffuseAlbedo 			= SubstrateGetBSDFDiffuseColor(BSDF);
 		Out.DiffuseColor			= SubstrateGetBSDFDiffuseColor(BSDF);
+		Out.SpecularColor			= SubstrateGetBSDFSpecularF0(BSDF);
 		Out.ClosureIndex 			= ClosureIndex;
 	}
 #endif // SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
@@ -492,6 +495,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 
 			Out.DiffuseAlbedo 					= SubstrateGetBSDFDiffuseColor(BSDF);
 			Out.DiffuseColor					= SubstrateGetBSDFDiffuseColor(BSDF);
+			Out.SpecularColor					= SubstrateGetBSDFSpecularF0(BSDF);
 			Out.DeviceZ							= DeviceZ;
 			Out.SceneDepth						= ConvertFromDeviceZ(DeviceZ);
 			Out.TangentBasis					= SubstrateGetBSDFSharedBasis(SubstratePixelHeader, BSDF, SubstrateAddressing);
@@ -676,6 +680,7 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	}
 	Out.DiffuseAlbedo = GBufferData.BaseColor;
 	Out.DiffuseColor = GBufferData.DiffuseColor;
+	Out.SpecularColor = GBufferData.SpecularColor;
 	Out.Roughness = GBufferData.Roughness;
 	Out.Anisotropy = HasAnisotropy(GBufferData.SelectiveOutputMask) ? GBufferData.Anisotropy : 0.0f; // We must check SelectiveOutputMask because anisotropy from the specific anisotropy GBuffer channel cannot be 0 due to encoding.
 	const bool bHasAnisotropy = abs(Out.Anisotropy) > 0;

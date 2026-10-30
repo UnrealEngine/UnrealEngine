@@ -2623,7 +2623,7 @@ void UpdateRadianceCaches(
 				const FRadianceCacheSetup& Setup = SetupOutputArray[RadianceCacheIndex];
 
 				FLumenCardTracingParameters TracingParameters;
-				GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+				GetLumenCardTracingParameters(GraphBuilder, View, Inputs.ViewIndex, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 				FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
 				FRadianceCacheInterpolationParameters& RadianceCacheParameters = Outputs.RadianceCacheParameters;

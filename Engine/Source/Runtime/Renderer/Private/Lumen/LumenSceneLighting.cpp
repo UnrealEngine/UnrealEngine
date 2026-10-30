@@ -9,6 +9,7 @@
 #include "LumenRadianceCache.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "LumenTracingUtils.h"
+#include "LumenWorldCache.h"
 #include "ShaderPrintParameters.h"
 #include "LumenRadiosity.h"
 #include "TextureFallbacksRDG.h"
@@ -160,7 +161,8 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 		bAnyLumenActive = bAnyLumenActive || ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 	}
 
-	if (bAnyLumenActive)
+	// Surface cache lighting is replaced by the world cache lighting pass
+	if (bAnyLumenActive && !LumenWorldCache::IsEnabled(ViewFamily))
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RenderLumenSceneLighting);
 		QUICK_SCOPE_CYCLE_COUNTER(RenderLumenSceneLighting);

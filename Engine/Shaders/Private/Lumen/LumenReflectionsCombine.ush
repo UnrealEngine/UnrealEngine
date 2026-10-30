@@ -5,6 +5,22 @@
 float MaxRoughnessToTrace;
 float MaxRoughnessToTraceForFoliage;
 float InvRoughnessFadeLength;
+float ReflectionSmoothBias;
+
+// Modify roughness for tracing LumenReflection rays
+float ApplyLumenReflectionsSmoothBias(float Roughness)
+{
+	float NewRoughness = Roughness;
+
+	if (ReflectionSmoothBias > 0)
+	{
+		// SmoothStep-like function up to SmoothBias, original value above
+		float X = saturate(Roughness / ReflectionSmoothBias);
+		NewRoughness = Roughness * X * X * (3.0 - 2.0 * X);
+	}
+
+	return NewRoughness;
+}
 
 // Weight of reflection rays for a current pixel
 // 0 - specular should fallback to some specular approximation
