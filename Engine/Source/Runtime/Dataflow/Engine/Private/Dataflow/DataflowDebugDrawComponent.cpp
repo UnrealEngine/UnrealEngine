@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowDebugDrawComponent.h"
+#include "Containers/Map.h"
 #include "DynamicMeshBuilder.h"
 #include "Engine/Engine.h"
 #include "Materials/Material.h"
@@ -163,6 +164,7 @@ void FDataflowDebugRenderSceneProxy::GetDynamicMeshElementsForView(const FSceneV
 	// Draw Meshes
 	constexpr bool bDisableMeshBackfaceCulling = false;
 	constexpr bool bMeshReceivesDecals = false;
+	TMap<FColor, const FMaterialRenderProxy*> MeshMaterials;
 	for (const FMesh& Mesh : DebugDrawData->Meshes)
 	{
 		if (Mesh.Box.IsValid && !BoxInFrustum(Mesh.Box, AdjustedFrustum))
@@ -174,8 +176,12 @@ void FDataflowDebugRenderSceneProxy::GetDynamicMeshElementsForView(const FSceneV
 		MeshBuilder.AddTriangles(Mesh.Indices);
 
 		// FMaterialCache is not exported, and without a SolidMeshMaterial it falls back to the debug mesh material anyway
-		const FColoredMaterialRenderProxy& MeshMaterial = Collector.AllocateOneFrameResource<FColoredMaterialRenderProxy>(GEngine->DebugMeshMaterial->GetRenderProxy(), Mesh.Color);
-		MeshBuilder.GetMesh(FMatrix::Identity, &MeshMaterial, SDPG_World, bDisableMeshBackfaceCulling, bMeshReceivesDecals, ViewIndex, Collector);
+		const FMaterialRenderProxy*& MeshMaterial = MeshMaterials.FindOrAdd(Mesh.Color);
+		if (!MeshMaterial)
+		{
+			MeshMaterial = &Collector.AllocateOneFrameResource<FColoredMaterialRenderProxy>(GEngine->DebugMeshMaterial->GetRenderProxy(), Mesh.Color);
+		}
+		MeshBuilder.GetMesh(FMatrix::Identity, MeshMaterial, SDPG_World, bDisableMeshBackfaceCulling, bMeshReceivesDecals, ViewIndex, Collector);
 	}
 
 	// Draw Points
