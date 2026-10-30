@@ -229,6 +229,12 @@ namespace HordeServer.Jobs
 				ICommit? lastCodeCommit = await commits.GetLastCodeChangeAsync(commitId, HttpContext.RequestAborted);
 				codeCommitId = lastCodeCommit?.Id;
 			}
+			catch (CommitNotInStreamException e)
+			{
+				// The requested commit exists but is on another branch of the stream's repository, so the
+				// job cannot be placed among the stream's commits. That is the request's fault.
+				return BadRequest("{Message}", e.Message);
+			}
 			catch (CommitCollectionException e)
 			{
 				// Prevent exceptions from bubbling up when VCS operations fail due to misconfigured streams or templates.

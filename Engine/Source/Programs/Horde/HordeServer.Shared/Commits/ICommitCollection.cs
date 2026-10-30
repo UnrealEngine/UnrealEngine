@@ -29,6 +29,13 @@ namespace EpicGames.Horde.Commits
 	public class CommitCollectionException(string? message, Exception? innerException) : Exception(message, innerException);
 
 	/// <summary>
+	/// Thrown by <see cref="ICommitCollection.GetOrderedAsync"/> when a commit exists but has no order in the
+	/// collection's stream. A VCS that numbers commits per branch can only order a commit on the stream's own
+	/// branch; a commit from another branch carries that branch's number, which orders against unrelated commits.
+	/// </summary>
+	public class CommitNotInStreamException(string? message) : CommitCollectionException(message, null);
+
+	/// <summary>
 	/// VCS abstraction. Provides information about commits to a particular stream.
 	/// </summary>
 	public interface ICommitCollection

@@ -1287,22 +1287,41 @@ namespace HordeServer.Issues
 
 				// Get the new list of streams
 				List<NewIssueStream> newStreams = spans.Select(x => x.StreamId).OrderBy(x => x.ToString(), StringComparer.Ordinal).Distinct().Select(x => new NewIssueStream(x)).ToList();
+				HashSet<StreamId> unorderedFixStreams = new HashSet<StreamId>();
 				if (issue.FixCommitId != null)
 				{
 					foreach (NewIssueStream newStream in newStreams)
 					{
+						// A fix with no order in this stream (a Lore revision on another branch) cannot be
+						// compared against its failures; HasFixFailedAsync falls back to time for it.
+						CommitIdWithOrder? commitIdWithOrder = await _commitService.TryGetOrderedAsync(newStream.StreamId, issue.FixCommitId, cancellationToken);
+
+						// ContainsFix is persisted, so a true can predate the fix being found to have no order
+						// here. Work it out again rather than carry it forward.
 						IIssueStream? stream = issue.Streams.FirstOrDefault(x => x.StreamId == newStream.StreamId);
-						if (stream != null)
+						if (stream != null && !(commitIdWithOrder == null && (stream.ContainsFix ?? false)))
 						{
 							newStream.ContainsFix = stream.ContainsFix;
 						}
 
 						newStream.ContainsFix ??= await ContainsFixChangeAsync(buildConfig, newStream.StreamId, issue.FixCommitId, fixChangeCache, cancellationToken);
 
-						CommitIdWithOrder commitIdWithOrder = await _commitService.GetOrderedAsync(newStream.StreamId, issue.FixCommitId, cancellationToken);
-						if (spans.Any(x => x.StreamId == newStream.StreamId && x.NextSuccess == null && x.LastFailure.CommitId > commitIdWithOrder))
+						if (commitIdWithOrder != null)
 						{
-							newStream.FixFailed = true;
+							if (spans.Any(x => x.StreamId == newStream.StreamId && x.NextSuccess == null && x.LastFailure.CommitId > commitIdWithOrder))
+							{
+								newStream.FixFailed = true;
+							}
+						}
+						else
+						{
+							// Judged by time when HasFixFailedAsync reopened the issue (below); keep that verdict
+							// while the stream is still failing, since there is no order to judge it again by.
+							unorderedFixStreams.Add(newStream.StreamId);
+							if ((stream?.FixFailed ?? false) && spans.Any(x => x.StreamId == newStream.StreamId && x.NextSuccess == null))
+							{
+								newStream.FixFailed = true;
+							}
 						}
 					}
 				}
@@ -1325,6 +1344,17 @@ namespace HordeServer.Issues
 					{
 						newStreams.ForEach(x => x.ContainsFix = null);
 						newResolvedAt = null;
+
+						// The order check above could not judge a fix with no order in a stream, so this
+						// decision is the only one there is for it. Record it on those streams that are still
+						// failing, so readers of FixFailed (notifications, the dashboard) see it too.
+						foreach (NewIssueStream newStream in newStreams.Where(x => unorderedFixStreams.Contains(x.StreamId)))
+						{
+							if (spans.Any(x => x.StreamId == newStream.StreamId && x.NextSuccess == null))
+							{
+								newStream.FixFailed = true;
+							}
+						}
 					}
 				}
 
@@ -1357,9 +1387,17 @@ namespace HordeServer.Issues
 			foreach (IGrouping<StreamId, IIssueSpan> group in spans.Where(x => x.NextSuccess == null).GroupBy(x => x.StreamId))
 			{
 				NewIssueStream? stream = streams.FirstOrDefault(x => x.StreamId == group.Key);
+
+				// ContainsFix is persisted on the issue, so it can predate the fix being found to have no
+				// order in this stream; with no order there is nothing to compare, so use time instead.
+				CommitIdWithOrder? commitIdWithOrder = null;
 				if (stream != null && fixCommit != null && (stream.ContainsFix ?? false))
 				{
-					CommitIdWithOrder commitIdWithOrder = await _commitService.GetOrderedAsync(stream.StreamId, fixCommit, cancellationToken);
+					commitIdWithOrder = await _commitService.TryGetOrderedAsync(stream.StreamId, fixCommit, cancellationToken);
+				}
+
+				if (commitIdWithOrder != null)
+				{
 					if (group.Any(x => x.LastFailure.CommitId > commitIdWithOrder))
 					{
 						return true;

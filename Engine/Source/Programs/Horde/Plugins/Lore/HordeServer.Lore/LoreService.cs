@@ -121,6 +121,21 @@ namespace HordeServer.VersionControl.Lore
 	}
 
 	/// <summary>
+	/// Thrown by a subscription that opted in with <c>ThrowOnBranchRewrite</c> when its watermark is no
+	/// longer on the branch: the branch was reset, force-pushed, or deleted and recreated upstream.
+	/// </summary>
+	/// <remarks>
+	/// Deliberately not a <see cref="LoreServiceException"/>: the subscription's poll loop retries
+	/// those, and a rewrite is not something a retry fixes.
+	/// </remarks>
+	public sealed class LoreBranchRewrittenException : Exception
+	{
+		/// <inheritdoc/>
+		public LoreBranchRewrittenException(string message)
+			: base(message) { }
+	}
+
+	/// <summary>
 	/// Lore Service for version control integration with Lore (Universal Revision Control)
 	/// </summary>
 	/// <remarks>
@@ -855,6 +870,27 @@ namespace HordeServer.VersionControl.Lore
 		}
 
 		/// <summary>
+		/// Records the mappings a page anchored at a signature proves for a branch: the anchor and the
+		/// revisions below it.
+		/// </summary>
+		/// <remarks>
+		/// Lore serves a signature-anchored page from its list cache as the whole cached segment of the
+		/// branch the anchor was committed on, which can include that branch's revisions above the
+		/// anchor. Below a fork point those belong to another branch, and recording them under this one
+		/// would make a later lookup by number - including <see cref="IsOnBranchAsync"/> - answer with a
+		/// revision that is not on it. The anchor's first-parent ancestors are on every branch the anchor
+		/// is on, so those are safe to record.
+		/// </remarks>
+		internal void PrimeRevisionNumbersBelowAnchor(string repositoryName, Google.Protobuf.ByteString branchId, IReadOnlyCollection<LoreRPC.Model.V1.RevisionItem> items, Google.Protobuf.ByteString anchorSignature)
+		{
+			LoreRPC.Model.V1.RevisionItem? anchor = items.FirstOrDefault(x => x.Signature.Equals(anchorSignature));
+			if (anchor != null)
+			{
+				PrimeRevisionNumbers(repositoryName, branchId, items.Where(x => x.Number <= anchor.Number));
+			}
+		}
+
+		/// <summary>
 		/// Resolves a per-branch revision number to its signature via a RevisionList page anchored at
 		/// that number.
 		/// </summary>
@@ -905,6 +941,77 @@ namespace HordeServer.VersionControl.Lore
 			// The anchor always appears in its own page, so absence means the number does not exist.
 			throw new LoreRevisionNotFoundException($"Revision '{revisionNumber}' not found");
 		}
+
+		/// <summary>
+		/// Tests whether a revision lies on a branch: the branch's revision at the same number must be
+		/// the same signature.
+		/// </summary>
+		/// <remarks>
+		/// A revision's number is stored in the revision itself - one more than the highest number among
+		/// its parents - so two branches of one repository share numbers up to their fork point and then
+		/// assign the same numbers to different revisions. Reading a signature therefore succeeds on any
+		/// branch and yields that revision's own number, which is an ordering key on its own branch only.
+		/// This is the check that tells the two apart.
+		///
+		/// A match from the number-to-signature mapping is trusted, so a revision near anything recently
+		/// listed costs no round trip; a mismatch is asked again, because a refusal is the costly answer
+		/// to get wrong. The check is as current as Lore's lookup by number, and that lookup can lag a
+		/// force-push: Lore serves it from a per-segment list cache that a push only rewrites when it
+		/// closes the segment again, so for revisions in a segment the rewritten branch has not yet
+		/// refilled it answers with the old history.
+		/// </remarks>
+		internal async ValueTask<bool> IsOnBranchAsync(
+			IPooledLoreConnection connection,
+			string repositoryName,
+			Google.Protobuf.ByteString branchId,
+			Google.Protobuf.ByteString signature,
+			ulong revisionNumber,
+			CancellationToken cancellationToken)
+		{
+			if (revisionNumber == 0)
+			{
+				// Number 0 names the tip in a request; no stored revision carries it.
+				return false;
+			}
+
+			string? numberCacheKey = GetRevisionNumberCacheKey(repositoryName, new LoreRPC.Model.V1.RevisionIdentifier { BranchId = branchId, Number = revisionNumber });
+			if (numberCacheKey != null && _revisionNumberCache.TryGetValue(numberCacheKey, out Google.Protobuf.ByteString? mappedSignature) && mappedSignature!.Equals(signature))
+			{
+				return true;
+			}
+
+			Google.Protobuf.ByteString onBranch;
+			try
+			{
+				onBranch = await ResolveRevisionNumberAsync(connection, repositoryName, branchId, revisionNumber, cancellationToken);
+			}
+			catch (LoreRevisionNotFoundException)
+			{
+				// No revision on the branch has this number - beyond the tip, or a number the branch
+				// skipped at a merge - so the revision cannot be on it.
+				return false;
+			}
+			return onBranch.Equals(signature);
+		}
+
+		/// <summary>
+		/// Tests whether a revision met walking a branch back from its tip shows that a subscription's
+		/// watermark is no longer on the branch.
+		/// </summary>
+		/// <remarks>
+		/// Numbers strictly decrease along a first-parent walk but can skip - a merge takes one more than
+		/// the higher of its parents' numbers - so the walk need not meet the watermark's number at all.
+		/// What holds on an unrewritten branch is that the first revision at or below that number IS the
+		/// watermark. Anything else - a lower number, or a different revision at the same number - means
+		/// the history below the tip was rewritten. A watermark with no signature (a bare number) cannot
+		/// be checked.
+		/// </remarks>
+		/// <param name="number">Number of the first revision met at or below the watermark's number</param>
+		/// <param name="signature">Signature of that revision</param>
+		/// <param name="watermarkNumber">The watermark's number</param>
+		/// <param name="watermarkSignature">The watermark's signature, or null if it is not known</param>
+		internal static bool IsWatermarkDisplaced(ulong number, Google.Protobuf.ByteString signature, ulong watermarkNumber, Google.Protobuf.ByteString? watermarkSignature)
+			=> watermarkSignature != null && number <= watermarkNumber && !(number == watermarkNumber && signature.Equals(watermarkSignature));
 
 		static async Task<LoreRPC.ThinClient.V1.Revision> RevisionInfoAsync(
 			IPooledLoreConnection connection,
@@ -1482,6 +1589,41 @@ namespace HordeServer.VersionControl.Lore
 				Logger = logger;
 			}
 
+			/// <summary>
+			/// Makes <see cref="SubscribeAsync"/> throw <see cref="LoreBranchRewrittenException"/> when its
+			/// watermark leaves the branch, instead of logging and resuming from the tip.
+			/// </summary>
+			/// <remarks>
+			/// For the commit cache's replicator, which has to discard what it stored for the old branch
+			/// history and so needs to know. Other subscribers lose nothing they can act on by resuming.
+			/// </remarks>
+			internal bool ThrowOnBranchRewrite { get; set; }
+
+			/// <summary>
+			/// Tests whether a commit lies on this stream's branch. See
+			/// <see cref="LoreService.IsOnBranchAsync(IPooledLoreConnection, string, Google.Protobuf.ByteString, Google.Protobuf.ByteString, ulong, CancellationToken)"/>.
+			/// </summary>
+			/// <remarks>
+			/// A commit whose name is not a signature is treated as on the branch: a revision number or
+			/// branch name already resolved against the stream's branch, so there is nothing to compare.
+			/// </remarks>
+			internal async ValueTask<bool> IsOnBranchAsync(CommitIdWithOrder commitId, CancellationToken cancellationToken)
+			{
+				if (!IsRevisionHash(commitId.Name))
+				{
+					return true;
+				}
+
+				string repositoryName = GetRepositoryName();
+
+				using IPooledLoreConnection connection = await LoreService.ConnectAsync(cancellationToken);
+				LoreRPC.Model.V1.Repository repository = await LoreService.GetRepositoryAsync(connection, repositoryName, cancellationToken);
+				await connection.EnsureMultiresourceTokenAsync(GetResourceId(repository), cancellationToken);
+				Google.Protobuf.ByteString branchId = await GetBranchIdAsync(connection, repository, cancellationToken);
+
+				return await LoreService.IsOnBranchAsync(connection, repositoryName, branchId, FromHexString(commitId.Name), (ulong)commitId.Order, cancellationToken);
+			}
+
 			string GetRepositoryName()
 				=> StreamConfig.RepositoryName ?? throw new InvalidOperationException($"Stream '{StreamConfig.Id}' does not have a RepositoryName configured for Lore");
 
@@ -1515,9 +1657,9 @@ namespace HordeServer.VersionControl.Lore
 							// Signatures resolve as a direct content-addressed read, on any branch. That
 							// is deliberate - a preflight lives on a personal branch, not the stream's -
 							// but it means the resolved commit's Order is that OTHER branch's number, and
-							// so is not a valid ordering key in this stream. Callers that need an ordering
-							// key for a commit off the stream's branch already treat it as unordered: a
-							// preflight is stored in PreflightCommitName with no order at all.
+							// so is not a valid ordering key in this stream. A preflight is stored in
+							// PreflightCommitName with no order at all; GetOrderedAsync, and FindAsync for a
+							// bare-hash bound, check the revision is on the stream's branch.
 							revision = await LoreService.GetRevisionAsync(connection, repositoryName, FromHexString(commitId.Name), cancellationToken);
 							break;
 
@@ -1569,6 +1711,28 @@ namespace HordeServer.VersionControl.Lore
 				// A bare name has no order yet. Resolve through GetAsync, which accepts either a
 				// revision number or a signature and returns the commit with both populated.
 				ICommit commit = await GetAsync(commitId, cancellationToken);
+
+				// A number was read off this stream's branch, so its order is valid here. A signature
+				// or a branch name can name a revision on another branch, whose number is an ordering
+				// key there only: compared against this stream's commits it orders against unrelated
+				// revisions. Refuse it rather than hand back an order that means nothing in this stream.
+				if (ClassifyCommitId(commitId.Name, out _) != LoreCommitIdKind.RevisionNumber)
+				{
+					bool onBranch;
+					try
+					{
+						onBranch = await IsOnBranchAsync(commit.Id, cancellationToken);
+					}
+					catch (LoreBranchNotFoundException ex)
+					{
+						throw new CommitCollectionException($"Cannot resolve commit '{commitId.Name}' in Lore stream '{StreamConfig.Id}': {ex.Message}", ex);
+					}
+
+					if (!onBranch)
+					{
+						throw new CommitNotInStreamException($"Commit '{commitId.Name}' is not on the branch of Lore stream '{StreamConfig.Id}', so it has no order in that stream");
+					}
+				}
 				return commit.Id;
 			}
 
@@ -1744,9 +1908,10 @@ namespace HordeServer.VersionControl.Lore
 				Google.Protobuf.ByteString branchId = await GetBranchIdAsync(connection, repository, cancellationToken);
 
 				// Resolve each bound to its per-branch number up front. Bounds normally arrive as a
-				// CommitIdWithOrder whose Order is already the number; a bare hash costs one cached
-				// RevisionInfo; a bare number is already the ordering key.
-				async ValueTask<ulong> ResolveOrderAsync(CommitId commitId)
+				// CommitIdWithOrder whose Order is already the number, and that order is trusted; a bare
+				// hash costs one cached RevisionInfo plus the branch check; a bare number is already the
+				// ordering key. Null means the bound names no revision on this stream's branch.
+				async ValueTask<ulong?> ResolveOrderAsync(CommitId commitId)
 				{
 					if (commitId is CommitIdWithOrder withOrder && withOrder.Order > 0)
 					{
@@ -1758,14 +1923,48 @@ namespace HordeServer.VersionControl.Lore
 					}
 					if (IsRevisionHash(commitId.Name))
 					{
-						LoreRPC.ThinClient.V1.Revision revision = await LoreService.GetRevisionAsync(connection, repositoryName, FromHexString(commitId.Name), cancellationToken);
+						// A bare hash reads on any branch and carries its own branch's number, so check
+						// it is on this one; otherwise the range would be cut at an unrelated revision
+						// that happens to share the number. Not found means another repository.
+						LoreRPC.ThinClient.V1.Revision revision;
+						try
+						{
+							revision = await LoreService.GetRevisionAsync(connection, repositoryName, FromHexString(commitId.Name), cancellationToken);
+						}
+						catch (LoreRevisionNotFoundException)
+						{
+							return null;
+						}
+						if (!await LoreService.IsOnBranchAsync(connection, repositoryName, branchId, revision.Signature, revision.Number, cancellationToken))
+						{
+							return null;
+						}
 						return revision.Number;
 					}
 					throw new ArgumentException($"Invalid commit id '{commitId.Name}' for Lore stream '{StreamConfig.Id}': expected a 64-character revision hash or a numeric revision number");
 				}
 
-				ulong? minOrder = minCommitId != null ? await ResolveOrderAsync(minCommitId) : null;
-				ulong? maxOrder = maxCommitId != null ? await ResolveOrderAsync(maxCommitId) : null;
+				ulong? minOrder = null;
+				if (minCommitId != null)
+				{
+					minOrder = await ResolveOrderAsync(minCommitId);
+					if (minOrder == null)
+					{
+						Logger.LogDebug("Lore commit query on stream {StreamId}: lower bound {CommitId} is not on the stream's branch; returning empty", StreamConfig.Id, minCommitId);
+						yield break;
+					}
+				}
+
+				ulong? maxOrder = null;
+				if (maxCommitId != null)
+				{
+					maxOrder = await ResolveOrderAsync(maxCommitId);
+					if (maxOrder == null)
+					{
+						Logger.LogDebug("Lore commit query on stream {StreamId}: upper bound {CommitId} is not on the stream's branch; returning empty", StreamConfig.Id, maxCommitId);
+						yield break;
+					}
+				}
 
 				// Anchor the first page at the max bound when there is one (its signature if we have
 				// it, else its per-branch identifier), otherwise at the branch tip.
@@ -1813,8 +2012,16 @@ namespace HordeServer.VersionControl.Lore
 						cancellationToken: cancellationToken);
 
 					// Seed the number-to-signature mapping from the whole page, not just the in-range
-					// slice: an overlapping later query will resolve its bounds without a round trip.
-					LoreService.PrimeRevisionNumbers(repositoryName, branchId, page.Items);
+					// slice: an overlapping later query will resolve its bounds without a round trip. A
+					// page anchored at a signature only proves the revisions at and below the anchor.
+					if (request.Signature.IsEmpty)
+					{
+						LoreService.PrimeRevisionNumbers(repositoryName, branchId, page.Items);
+					}
+					else
+					{
+						LoreService.PrimeRevisionNumbersBelowAnchor(repositoryName, branchId, page.Items, request.Signature);
+					}
 
 					(List<LoreRPC.Model.V1.RevisionItem> pageItems, bool pastMinBound) = FilterRevisionListPage(page.Items, lastYieldedNumber, minOrder, includeMinCommit, maxOrder, includeMaxCommit);
 					reachedEnd |= pastMinBound;
@@ -1904,11 +2111,39 @@ namespace HordeServer.VersionControl.Lore
 				[EnumeratorCancellation] CancellationToken cancellationToken = default)
 			{
 				// Per-branch order is exactly what a single-branch subscription needs for its
-				// watermark; the branch never changes within one subscription.
+				// watermark; the branch never changes within one subscription. The watermark's
+				// signature rides along because the number alone cannot tell a branch that has not
+				// moved from one that was rewritten upstream - reset, force-pushed, or deleted and
+				// recreated - and now holds different revisions under the same numbers.
 				ulong minNumber = 0;
-				if (minCommitId is CommitIdWithOrder ordered)
+				Google.Protobuf.ByteString? watermarkSignature = null;
+				bool resolveWatermark = false;
+				if (minCommitId is CommitIdWithOrder ordered && ordered.Order > 0)
 				{
 					minNumber = (ulong)ordered.Order;
+					if (IsRevisionHash(ordered.Name))
+					{
+						watermarkSignature = FromHexString(ordered.Name);
+					}
+				}
+				else
+				{
+					switch (ClassifyCommitId(minCommitId.Name, out ulong number))
+					{
+						case LoreCommitIdKind.RevisionNumber:
+							// Number 0 is a watermark below the first revision.
+							minNumber = number;
+							break;
+
+						case LoreCommitIdKind.Signature:
+							// A signature with no order, which is how a commit id persisted through the
+							// Mongo serializer reads back (it stores the name only). Starting from 0 here
+							// would replay up to MaxGapRevisions commits, so resolve its number on the
+							// first poll.
+							watermarkSignature = FromHexString(minCommitId.Name);
+							resolveWatermark = true;
+							break;
+					}
 				}
 
 				string repositoryName = GetRepositoryName();
@@ -1918,6 +2153,8 @@ namespace HordeServer.VersionControl.Lore
 				{
 					List<Commit> pendingCommits = [];
 					bool failed = false;
+					bool rewritten = false;
+					LoreRPC.ThinClient.V1.Revision? rewriteTip = null;
 
 					try
 					{
@@ -1929,6 +2166,21 @@ namespace HordeServer.VersionControl.Lore
 						await connection.EnsureMultiresourceTokenAsync(GetResourceId(repository), cancellationToken);
 						Google.Protobuf.ByteString branchId = await GetBranchIdAsync(connection, repository, cancellationToken);
 
+						if (resolveWatermark)
+						{
+							try
+							{
+								LoreRPC.ThinClient.V1.Revision watermark = await LoreService.GetRevisionAsync(connection, repositoryName, watermarkSignature!, cancellationToken);
+								minNumber = watermark.Number;
+								resolveWatermark = false;
+							}
+							catch (LoreRevisionNotFoundException)
+							{
+								// Gone from the repository, so there is no position to resume from.
+								rewritten = true;
+							}
+						}
+
 						// One call resolves the branch tip in full (number 0 = tip). Compare tips by
 						// signature, not number — numbers can repeat across a force-push.
 						LoreRPC.ThinClient.V1.Revision tip = await LoreService.GetRevisionAsync(
@@ -1937,8 +2189,18 @@ namespace HordeServer.VersionControl.Lore
 							new LoreRPC.Model.V1.RevisionIdentifier { BranchId = branchId, Number = 0 },
 							cancellationToken);
 						string tipHex = ToHexString(tip.Signature);
+						bool tipChanged = !String.Equals(tipHex, lastTipHex, StringComparison.Ordinal);
 
-						if (!String.Equals(tipHex, lastTipHex, StringComparison.Ordinal) && tip.Number > minNumber)
+						// A branch only grows, so a tip at or below the watermark is either the watermark
+						// itself or the sign of a rewrite. Without this the subscription would wait,
+						// silently, for the new history to pass the old number, and skip everything up
+						// to it when it did.
+						if (!rewritten && tipChanged && tip.Number <= minNumber)
+						{
+							rewritten = IsWatermarkDisplaced(tip.Number, tip.Signature, minNumber, watermarkSignature);
+						}
+
+						if (!rewritten && tipChanged && tip.Number > minNumber)
 						{
 							// Collect every revision in (minNumber, tip], newest first, bounded. The
 							// tip's full record is already cached, so its detail fetch below is free.
@@ -1954,12 +2216,18 @@ namespace HordeServer.VersionControl.Lore
 									listRequest,
 									cancellationToken: cancellationToken);
 
-								LoreService.PrimeRevisionNumbers(repositoryName, branchId, page.Items);
+								LoreService.PrimeRevisionNumbersBelowAnchor(repositoryName, branchId, page.Items, listRequest.Signature);
 
 								foreach (LoreRPC.Model.V1.RevisionItem item in page.Items)
 								{
 									if (item.Number <= minNumber)
 									{
+										// The first revision the walk meets at or below the watermark's number
+										// must be the watermark itself; see IsWatermarkDisplaced.
+										if (!reachedWatermark && IsWatermarkDisplaced(item.Number, item.Signature, minNumber, watermarkSignature))
+										{
+											rewritten = true;
+										}
 										reachedWatermark = true;
 									}
 									else if (item.Number <= tip.Number)
@@ -1989,6 +2257,13 @@ namespace HordeServer.VersionControl.Lore
 
 								gapCursor = page.SignatureBackward;
 								listRequest = new LoreRPC.Revision.V1.RevisionListRequest { Signature = page.SignatureBackward };
+							}
+
+							// The gap above a rewrite is measured from a watermark that no longer exists,
+							// so none of it is yielded; the rewrite handling below decides where to resume.
+							if (rewritten)
+							{
+								gapItems.Clear();
 							}
 
 							// Fetch the gap's detail records concurrently. Awaiting them one at a time
@@ -2021,6 +2296,7 @@ namespace HordeServer.VersionControl.Lore
 									LoreRPC.ThinClient.V1.Revision revision = await gapTasks[idx];
 									Commit commit = await LoreService.CreateCommitAsync(StreamConfig, revision, cancellationToken);
 									minNumber = gapNumbers[idx];
+									watermarkSignature = revision.Signature;
 
 									if (tags != null && tags.Count > 0)
 									{
@@ -2050,6 +2326,10 @@ namespace HordeServer.VersionControl.Lore
 							}
 						}
 
+						if (rewritten)
+						{
+							rewriteTip = tip;
+						}
 						lastTipHex = tipHex;
 					}
 					catch (RpcException ex) when (!cancellationToken.IsCancellationRequested)
@@ -2073,6 +2353,25 @@ namespace HordeServer.VersionControl.Lore
 						{
 							InvalidateBranchId();
 						}
+					}
+
+					if (rewriteTip != null)
+					{
+						// The number is unknown when the watermark could not be resolved at all.
+						string watermark = (watermarkSignature == null) ? $"revision {minNumber}" : resolveWatermark ? ToHexString(watermarkSignature) : $"revision {minNumber} ({ToHexString(watermarkSignature)})";
+						if (ThrowOnBranchRewrite)
+						{
+							throw new LoreBranchRewrittenException($"Branch of Lore stream '{StreamConfig.Id}' was rewritten: {watermark} is no longer on it; the tip is now revision {rewriteTip.Number}");
+						}
+
+						// Resume from the tip without replaying. The revisions between the fork point and
+						// the new tip cannot be told apart from ones already delivered without the old
+						// history, and replaying them would re-run everything a subscriber does per commit.
+						Logger.LogWarning("Branch of Lore stream {StreamId} was rewritten: {Watermark} is no longer on it; resuming from the tip at revision {TipNumber} without replaying",
+							StreamConfig.Id, watermark, rewriteTip.Number);
+						minNumber = rewriteTip.Number;
+						watermarkSignature = rewriteTip.Signature;
+						resolveWatermark = false;
 					}
 
 					foreach (Commit commit in pendingCommits)

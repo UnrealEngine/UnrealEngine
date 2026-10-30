@@ -524,7 +524,8 @@ namespace HordeServer.VersionControl.Lore
 			// at the tip rather than at revision 0 is deliberate: backfilling the entire history would
 			// cost one RevisionInfo per commit ever made, and reads below the window fall through to
 			// the live service anyway.
-			ICommitCollection liveCommits = base.GetCommits(streamConfig);
+			CommitSource liveCommits = (CommitSource)base.GetCommits(streamConfig);
+			liveCommits.ThrowOnBranchRewrite = true;
 
 			CommitIdWithOrder watermark;
 			if (streamState != null && streamState.MaxCommitName.Length > 0)
@@ -533,21 +534,65 @@ namespace HordeServer.VersionControl.Lore
 				// no name is not a commit: TryGetOrder rejects it by design, so anything that resolves
 				// through that path would silently restart the subscription from zero.
 				watermark = new CommitIdWithOrder(streamState.MaxCommitName, streamState.MaxCommitOrder);
+
+				// The source key cannot see a branch rewritten upstream under the same name. Checked here
+				// as well as by the subscription because the subscription only looks back as far as its
+				// gap cap, and a branch that has grown that far past the rewrite would hide it.
+				if (!await liveCommits.IsOnBranchAsync(watermark, cancellationToken))
+				{
+					_cacheLogger.LogWarning("Lore stream {StreamId}: newest replicated commit {CommitId} (revision {Order}) is no longer on the branch; discarding replicated commits", streamId, watermark.Name, watermark.Order);
+					await DiscardWindowAsync(streamId, cancellationToken);
+					return;
+				}
 			}
 			else
 			{
 				// Cold cache. Seed at the branch tip rather than backfilling: a full history walk would
 				// cost one RevisionInfo per commit ever made, and reads below the window fall through
 				// to the live service anyway.
+
+				// Start from nothing: drop any window entry and every stored document. A window entry can
+				// reach here without a resumable name (written before the field existed), and keeping its
+				// bounds over deleted documents would make range reads trust a window with nothing in it.
+				// Documents can outlive their window when a discard is cut short between its two steps.
+				await DiscardWindowAsync(streamId, cancellationToken);
+
 				ICommit tip = await liveCommits.GetLatestAsync(cancellationToken);
 				await WriteCommitAsync(streamConfig, source, tip, cancellationToken);
 				watermark = tip.Id;
 			}
 
-			await foreach (ICommit commit in liveCommits.SubscribeAsync(watermark, null, cancellationToken))
+			try
 			{
-				await WriteCommitAsync(streamConfig, source, commit, cancellationToken);
+				await foreach (ICommit commit in liveCommits.SubscribeAsync(watermark, null, cancellationToken))
+				{
+					await WriteCommitAsync(streamConfig, source, commit, cancellationToken);
+				}
 			}
+			catch (LoreBranchRewrittenException ex)
+			{
+				// The window holds the old history under numbers the branch now gives to other revisions,
+				// so range reads would serve commits that are no longer on it. Returning lets the caller's
+				// loop start over from a cold cache, seeded at the new tip.
+				_cacheLogger.LogWarning(ex, "Lore stream {StreamId}: branch was rewritten; discarding replicated commits", streamId);
+				await DiscardWindowAsync(streamId, cancellationToken);
+			}
+		}
+
+		/// <summary>
+		/// Forgets everything replicated for a stream, so the next replication run seeds from the tip.
+		/// </summary>
+		/// <remarks>
+		/// The window entry goes first: with it gone, new reads stop trusting the collection and read
+		/// live. A read that loaded the window just before can still see a partly deleted range, once. If
+		/// this is cut short between the two steps the documents outlive the window; the cold start in
+		/// <see cref="ReplicateStreamOnceAsync"/> clears them. A repoint does not need this - the new
+		/// source key already fails the window check - but a rewrite under the same key does.
+		/// </remarks>
+		async Task DiscardWindowAsync(StreamId streamId, CancellationToken cancellationToken)
+		{
+			await _mongoService.UpdateSingletonAsync<CacheState>(state => state.Streams.Remove(streamId), cancellationToken);
+			await _commits.DeleteManyAsync(Builders<CachedLoreCommitDoc>.Filter.Eq(x => x.StreamId, streamId), cancellationToken);
 		}
 
 		async Task WriteCommitAsync(StreamConfig streamConfig, string source, ICommit commit, CancellationToken cancellationToken)
@@ -559,7 +604,20 @@ namespace HordeServer.VersionControl.Lore
 			CachedLoreCommitDoc doc = await CachedLoreCommitDoc.FromCommitAsync(commit, cancellationToken);
 
 			FilterDefinition<CachedLoreCommitDoc> filter = Builders<CachedLoreCommitDoc>.Filter.Expr(x => x.StreamId == doc.StreamId && x.Signature == doc.Signature);
-			await _commits.ReplaceOneAsync(filter, doc, new ReplaceOptions { IsUpsert = true }, cancellationToken);
+			try
+			{
+				await _commits.ReplaceOneAsync(filter, doc, new ReplaceOptions { IsUpsert = true }, cancellationToken);
+			}
+			catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+			{
+				// Another revision is stored at this number: history the branch no longer has, stored
+				// before a rewrite - by a point lookup answered from Lore's stale list cache, say. The
+				// replicator follows the branch as it is now, so its revision wins. Left in place, the
+				// unique index on (stream, order) would refuse this write on every retry.
+				_cacheLogger.LogWarning("Lore commit {Signature} for stream {StreamId} replaces a different stored revision at {Order}", doc.Signature, doc.StreamId, doc.CommitOrder);
+				await _commits.DeleteManyAsync(x => x.StreamId == doc.StreamId && x.CommitOrder == doc.CommitOrder && x.Signature != doc.Signature, cancellationToken);
+				await _commits.ReplaceOneAsync(filter, doc, new ReplaceOptions { IsUpsert = true }, cancellationToken);
+			}
 
 			await _mongoService.UpdateSingletonAsync<CacheState>(state => ExtendWindow(state, streamConfig.Id, source, doc.CommitOrder, doc.Signature), cancellationToken);
 
@@ -1153,13 +1211,14 @@ namespace HordeServer.VersionControl.Lore
 					return new CommitIdWithOrder(doc.Signature, doc.CommitOrder);
 				}
 
-				// Through THIS GetAsync, not the base one. The base resolves an order by reading the whole
-				// commit, which for a bare number is the branch walk - and reached that way it would run
-				// without the deadline and without storing what it derived, so a deep number on this route
-				// (the jobs list's maxChange, among others) would stall until Lore's own timeout and then
-				// do it all again on the next request. The override supplies both.
-				ICommit commit = await GetAsync(commitId, cancellationToken);
-				return commit.Id;
+				// The base reads the commit through GetAsync, which is virtual, so it lands in THIS
+				// GetAsync rather than the base one. That matters: for a bare number the read is the branch
+				// walk, and the base GetAsync would run it without the deadline and without storing what
+				// it derived, so a deep number on this route (the jobs list's maxChange, among others) would
+				// stall until Lore's own timeout and then do it all again on the next request. The override
+				// supplies both. The base then checks that a signature it was given is on this stream's
+				// branch, which a miss on the replicated window above leaves open.
+				return await base.GetOrderedAsync(commitId, cancellationToken);
 			}
 
 			/// <inheritdoc/>
@@ -1173,8 +1232,23 @@ namespace HordeServer.VersionControl.Lore
 				// producing a commit - and callers here are IssueTagService and the schedule triggers,
 				// which would simply stop working, silently. Fall through to the live subscription until
 				// the replicator has a window.
-				if (await GetStreamStateAsync(cancellationToken) == null)
+				StreamState? initialState = await GetStreamStateAsync(cancellationToken);
+				if (initialState == null)
 				{
+					await foreach (ICommit commit in base.SubscribeAsync(minCommitId, tags, cancellationToken))
+					{
+						yield return commit;
+					}
+					yield break;
+				}
+
+				// A watermark with no order on this branch - rewritten away upstream, or never on it -
+				// would read as order 0 below and replay the whole window. The live subscription knows how
+				// to resume from such a watermark, so hand it over.
+				int? resolvedMinOrder = await TryResolveMinOrderAsync(minCommitId, cancellationToken);
+				if (resolvedMinOrder == null)
+				{
+					Logger.LogInformation("Lore subscription watermark {CommitId} for stream {StreamId} has no order on the stream's branch (rewritten away, from another branch, or unknown); subscribing live", minCommitId, StreamConfig.Id);
 					await foreach (ICommit commit in base.SubscribeAsync(minCommitId, tags, cancellationToken))
 					{
 						yield return commit;
@@ -1184,7 +1258,9 @@ namespace HordeServer.VersionControl.Lore
 
 				// Read replicated commits and wait on the replicator rather than opening a second
 				// subscription against the Lore server: one poll loop per stream is already running.
-				int minOrder = await TryResolveMinOrderAsync(minCommitId, cancellationToken) ?? 0;
+				int minOrder = resolvedMinOrder.Value;
+				CommitId watermark = minCommitId;
+				int windowMaxOrder = initialState.MaxCommitOrder;
 
 				AsyncEvent updateEvent = new AsyncEvent();
 
@@ -1209,7 +1285,33 @@ namespace HordeServer.VersionControl.Lore
 						{
 							yield return commit;
 							minOrder = commit.Id.Order;
+							watermark = commit.Id;
 						}
+
+						// When the branch is rewritten the replicator discards the window and reseeds it at
+						// the new tip, which can sit below everything this subscriber has seen; waiting for
+						// orders above its watermark would then skip the new history without a word. A
+						// window that is gone or has moved backwards is the sign. The live subscription
+						// detects the rewrite itself and resumes from the tip, so hand over to it.
+						StreamState? currentState = await GetStreamStateAsync(cancellationToken);
+						if (currentState == null || currentState.MaxCommitOrder < windowMaxOrder)
+						{
+							Logger.LogInformation("Replicated window for Lore stream {StreamId} was discarded or moved backwards; subscription from {CommitId} continues live", StreamConfig.Id, watermark);
+
+							// Nothing waits on the replicator's notifications from here on.
+							if (subscription != null)
+							{
+								await subscription.DisposeAsync();
+								subscription = null;
+							}
+
+							await foreach (ICommit commit in base.SubscribeAsync(watermark, tags, cancellationToken))
+							{
+								yield return commit;
+							}
+							yield break;
+						}
+						windowMaxOrder = currentState.MaxCommitOrder;
 
 						if (subscription == null)
 						{

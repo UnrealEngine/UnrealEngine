@@ -631,8 +631,11 @@ namespace HordeServer.Tests.Jobs.TestData
 
 			string? userIdString = TestDataController.HttpContext.User.GetUserId()?.ToString();
 
-			// Add one entry for a test id
-			DateTime auditDate = DateTime.UtcNow;
+			// Add one entry for a test id. Truncated to the millisecond, as MongoDB stores dates: the server
+			// stamps UserInputDate after this, but within the same millisecond its stored value would
+			// otherwise read back earlier than an untruncated auditDate.
+			DateTime utcNow = DateTime.UtcNow;
+			DateTime auditDate = new DateTime(utcNow.Ticks - (utcNow.Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
 			string testId1 = streams[0].Tests.FirstOrDefault()!.Id;
 			AddTestAuditRequest testAuditPostRequest = new AddTestAuditRequest()
 			{
@@ -649,7 +652,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(auditDate, testauditPost.LastAuditDate);
 			Assert.AreEqual(true, testauditPost.EnableSchedule);
 			Assert.AreEqual(userIdString, testauditPost.UserId);
-			Assert.IsTrue(testauditPost.UserInputDate > auditDate);
+			Assert.IsTrue(testauditPost.UserInputDate >= auditDate);
 			Assert.IsNull(testauditPost.Intent);
 
 			// Add a second entry for another test id
@@ -684,7 +687,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(true, testauditPost.EnableSchedule);
 			Assert.IsNull(testauditPost.Intent);
 			Assert.AreEqual(userIdString, testauditPost.UserId);
-			Assert.IsTrue(testauditPost.UserInputDate > auditDate);
+			Assert.IsTrue(testauditPost.UserInputDate >= auditDate);
 
 			// Add one more entry for first test id
 			testAuditPostRequest = new AddTestAuditRequest()

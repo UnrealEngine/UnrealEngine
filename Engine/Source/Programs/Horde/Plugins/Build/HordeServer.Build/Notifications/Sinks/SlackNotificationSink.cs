@@ -1001,10 +1001,14 @@ namespace HordeServer.Notifications.Sinks
 					IIssueStream? stream = issue.Streams.FirstOrDefault(x => x.StreamId == group.Key);
 					if (stream != null && (stream.ContainsFix ?? false))
 					{
-						CommitIdWithOrder fixedCommitIdWithOrder = await _commitService.GetOrderedAsync(group.Key, issue.FixCommitId, cancellationToken);
+						// No order means a fix that cannot be compared with this stream's commits (a Lore
+						// revision on another branch). IssueService judged it by time instead and recorded
+						// the verdict in FixFailed, so use that.
+						CommitIdWithOrder? fixedCommitIdWithOrder = await _commitService.TryGetOrderedAsync(group.Key, issue.FixCommitId, cancellationToken);
 						foreach (IIssueSpan span in group)
 						{
-							if (span.NextSuccess == null && span.LastFailure.CommitId >= fixedCommitIdWithOrder)
+							bool fixFailed = (fixedCommitIdWithOrder == null) ? (stream.FixFailed ?? false) : span.LastFailure.CommitId >= fixedCommitIdWithOrder;
+							if (span.NextSuccess == null && fixFailed)
 							{
 								return span.LastFailure;
 							}
@@ -1024,14 +1028,18 @@ namespace HordeServer.Notifications.Sinks
 				{
 					if (originStreams.Contains(group.Key))
 					{
-						CommitIdWithOrder fixedCommitIdWithOrder = await _commitService.GetOrderedAsync(group.Key, issue.FixCommitId, cancellationToken);
+						// See GetFixFailedStepAsync: a fix with no order in this stream uses IssueService's
+						// time-based verdict, recorded in FixFailed.
+						CommitIdWithOrder? fixedCommitIdWithOrder = await _commitService.TryGetOrderedAsync(group.Key, issue.FixCommitId, cancellationToken);
+						bool streamFixFailed = issue.Streams.FirstOrDefault(x => x.StreamId == group.Key)?.FixFailed ?? false;
 						foreach (IIssueSpan span in group)
 						{
 							// A span that has recovered (NextSuccess set) is no longer fix-failed, regardless of where its
 							// historical LastFailure sits relative to the fix CL. Without this guard, a stream that went green
 							// after the fix merged in under a *different* CL stays flagged forever, because LastFailure is frozen
 							// and the fix CL was recorded in another stream
-							if (span.NextSuccess == null && span.LastFailure.CommitId > fixedCommitIdWithOrder)
+							bool fixFailed = (fixedCommitIdWithOrder == null) ? streamFixFailed : span.LastFailure.CommitId > fixedCommitIdWithOrder;
+							if (span.NextSuccess == null && fixFailed)
 							{
 								return span;
 							}

@@ -1,14 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using EpicGames.Horde.Commits;
+using Grpc.Core;
+using HordeServer.Users;
 using HordeServer.VersionControl.Lore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Moq;
+using OpenTelemetry.Trace;
 
 namespace HordeServer.Tests
 {
 	/// <summary>
 	/// Tests for the revision identity helpers in LoreService: hex/ByteString conversion,
 	/// revision-signature shape checks, commit id classification, per-branch number conversion,
-	/// the RevisionList page filter, and changed-path selection from a RevisionDiff record.
+	/// the RevisionList page filter, changed-path selection from a RevisionDiff record, and the
+	/// check that a revision is on a given branch.
 	/// Also covers how LoreServiceCache reads a lower bound of revision number 0.
 	/// </summary>
 	[TestClass]
@@ -319,6 +327,176 @@ namespace HordeServer.Tests
 				Change(LoreRPC.ThinClient.V1.Action.Move, LoreRPC.ThinClient.V1.NodeType.File, "Same.cpp", "Same.cpp")).ToArray();
 
 			CollectionAssert.AreEqual(new[] { "Same.cpp" }, paths);
+		}
+
+		#endregion
+
+		#region Branch membership
+
+		static readonly Google.Protobuf.ByteString s_branchId = Google.Protobuf.ByteString.CopyFrom(new byte[16]);
+
+		static Google.Protobuf.ByteString Signature(byte value)
+			=> Google.Protobuf.ByteString.CopyFrom(Enumerable.Repeat(value, 32).ToArray());
+
+		/// <summary>
+		/// A LoreService and a connection whose RevisionList answers from the given branch history, the
+		/// way the server does for a page anchored at a number: that revision and the ones below it.
+		/// </summary>
+		static (LoreService Service, Mock<LoreRPC.Revision.V1.RevisionService.RevisionServiceClient> RevisionClient, IPooledLoreConnection Connection) CreateBranch(params (ulong Number, Google.Protobuf.ByteString Signature)[] history)
+		{
+			Mock<IOptionsMonitor<LoreConfig>> config = new Mock<IOptionsMonitor<LoreConfig>>();
+			config.Setup(x => x.CurrentValue).Returns(new LoreConfig());
+			Mock<IOptionsMonitor<LoreServerConfig>> serverConfig = new Mock<IOptionsMonitor<LoreServerConfig>>();
+			serverConfig.Setup(x => x.CurrentValue).Returns(new LoreServerConfig());
+
+			LoreService service = new LoreService(Mock.Of<IUserCollection>(), config.Object, serverConfig.Object, Mock.Of<IClock>(), TracerProvider.Default.GetTracer("test"), NullLogger<LoreService>.Instance);
+
+			Mock<LoreRPC.Revision.V1.RevisionService.RevisionServiceClient> revisionClient = new Mock<LoreRPC.Revision.V1.RevisionService.RevisionServiceClient>();
+			revisionClient
+				.Setup(x => x.RevisionListAsync(It.IsAny<LoreRPC.Revision.V1.RevisionListRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+				.Returns<LoreRPC.Revision.V1.RevisionListRequest, Metadata, DateTime?, CancellationToken>((request, _, _, _) =>
+				{
+					// The server answers NotFound for a number past the tip rather than an empty page.
+					if (request.Identifier.Number > history.Max(x => x.Number))
+					{
+						throw new RpcException(new Grpc.Core.Status(Grpc.Core.StatusCode.NotFound, "Revision not found"));
+					}
+
+					LoreRPC.Revision.V1.RevisionListResponse page = new LoreRPC.Revision.V1.RevisionListResponse();
+					page.Items.AddRange(history
+						.Where(x => x.Number <= request.Identifier.Number)
+						.OrderByDescending(x => x.Number)
+						.Select(x => new LoreRPC.Model.V1.RevisionItem { Number = x.Number, Signature = x.Signature }));
+					return new AsyncUnaryCall<LoreRPC.Revision.V1.RevisionListResponse>(Task.FromResult(page), Task.FromResult(new Metadata()), () => Grpc.Core.Status.DefaultSuccess, () => new Metadata(), () => { });
+				});
+
+			Mock<IPooledLoreConnection> connection = new Mock<IPooledLoreConnection>();
+			connection.Setup(x => x.RevisionClient).Returns(revisionClient.Object);
+
+			return (service, revisionClient, connection.Object);
+		}
+
+		[TestMethod]
+		public async Task IsOnBranchAsync_SameRevisionAtItsNumber_IsOnBranchAsync()
+		{
+			(LoreService service, _, IPooledLoreConnection connection) = CreateBranch((5, Signature(0xA5)), (6, Signature(0xA6)));
+			await using (service)
+			{
+				Assert.IsTrue(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xA6), 6, CancellationToken.None));
+			}
+		}
+
+		[TestMethod]
+		public async Task IsOnBranchAsync_OtherRevisionAtItsNumber_IsNotOnBranchAsync()
+		{
+			// Revision 6 of a sibling branch: same number, different revision. Reading it by signature
+			// succeeds and yields 6, which is exactly why the number alone cannot be trusted.
+			(LoreService service, _, IPooledLoreConnection connection) = CreateBranch((5, Signature(0xA5)), (6, Signature(0xA6)));
+			await using (service)
+			{
+				Assert.IsFalse(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xB6), 6, CancellationToken.None));
+			}
+		}
+
+		[TestMethod]
+		public async Task IsOnBranchAsync_NumberBeyondTheTip_IsNotOnBranchAsync()
+		{
+			(LoreService service, _, IPooledLoreConnection connection) = CreateBranch((5, Signature(0xA5)));
+			await using (service)
+			{
+				Assert.IsFalse(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xB9), 9, CancellationToken.None));
+			}
+		}
+
+		[TestMethod]
+		public async Task IsOnBranchAsync_NumberZero_IsNotOnBranchAndAsksNothingAsync()
+		{
+			// 0 names the tip in a request; no stored revision carries it.
+			(LoreService service, Mock<LoreRPC.Revision.V1.RevisionService.RevisionServiceClient> revisionClient, IPooledLoreConnection connection) = CreateBranch((5, Signature(0xA5)));
+			await using (service)
+			{
+				Assert.IsFalse(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xA5), 0, CancellationToken.None));
+				revisionClient.Verify(x => x.RevisionListAsync(It.IsAny<LoreRPC.Revision.V1.RevisionListRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+			}
+		}
+
+		[TestMethod]
+		public async Task IsOnBranchAsync_RepeatNearby_ReusesTheNumberMappingAsync()
+		{
+			// The first page primes its neighbours, so checking the revision below costs no round trip.
+			(LoreService service, Mock<LoreRPC.Revision.V1.RevisionService.RevisionServiceClient> revisionClient, IPooledLoreConnection connection) = CreateBranch((5, Signature(0xA5)), (6, Signature(0xA6)));
+			await using (service)
+			{
+				Assert.IsTrue(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xA6), 6, CancellationToken.None));
+				Assert.IsTrue(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xA5), 5, CancellationToken.None));
+				revisionClient.Verify(x => x.RevisionListAsync(It.IsAny<LoreRPC.Revision.V1.RevisionListRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+			}
+		}
+
+		[TestMethod]
+		public async Task IsOnBranchAsync_MismatchWithTheMapping_AsksAgainAsync()
+		{
+			// A refusal is the costly answer to get wrong, and the mapping can hold another branch's
+			// revision, so a mismatch is never answered from it.
+			(LoreService service, Mock<LoreRPC.Revision.V1.RevisionService.RevisionServiceClient> revisionClient, IPooledLoreConnection connection) = CreateBranch((5, Signature(0xA5)), (6, Signature(0xA6)));
+			await using (service)
+			{
+				Assert.IsTrue(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xA6), 6, CancellationToken.None));
+				Assert.IsFalse(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xB5), 5, CancellationToken.None));
+				revisionClient.Verify(x => x.RevisionListAsync(It.IsAny<LoreRPC.Revision.V1.RevisionListRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+			}
+		}
+
+		[TestMethod]
+		public async Task PrimeRevisionNumbersBelowAnchor_SkipsRevisionsAboveTheAnchorAsync()
+		{
+			// A signature-anchored page served from Lore's list cache is the anchor's own branch's whole
+			// segment. Above the anchor those can be another branch's revisions: here revision 7 is 0xB7 on
+			// the page but 0xC7 on this branch, so it must not be recorded.
+			(LoreService service, Mock<LoreRPC.Revision.V1.RevisionService.RevisionServiceClient> revisionClient, IPooledLoreConnection connection) = CreateBranch((5, Signature(0xA5)), (6, Signature(0xA6)), (7, Signature(0xC7)));
+			await using (service)
+			{
+				LoreRPC.Model.V1.RevisionItem[] page =
+				[
+					new LoreRPC.Model.V1.RevisionItem { Number = 7, Signature = Signature(0xB7) },
+					new LoreRPC.Model.V1.RevisionItem { Number = 6, Signature = Signature(0xA6) },
+					new LoreRPC.Model.V1.RevisionItem { Number = 5, Signature = Signature(0xA5) },
+				];
+				service.PrimeRevisionNumbersBelowAnchor("repo", s_branchId, page, Signature(0xA6));
+
+				Assert.IsTrue(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xA5), 5, CancellationToken.None));
+				revisionClient.Verify(x => x.RevisionListAsync(It.IsAny<LoreRPC.Revision.V1.RevisionListRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
+
+				Assert.IsTrue(await service.IsOnBranchAsync(connection, "repo", s_branchId, Signature(0xC7), 7, CancellationToken.None));
+				revisionClient.Verify(x => x.RevisionListAsync(It.IsAny<LoreRPC.Revision.V1.RevisionListRequest>(), It.IsAny<Metadata>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
+			}
+		}
+
+		[TestMethod]
+		public void IsWatermarkDisplaced_TheWatermarkItself_IsNotARewrite()
+		{
+			Assert.IsFalse(LoreService.IsWatermarkDisplaced(250, Signature(0xA0), 250, Signature(0xA0)));
+		}
+
+		[TestMethod]
+		public void IsWatermarkDisplaced_OtherRevisionAtTheWatermarksNumber_IsARewrite()
+		{
+			Assert.IsTrue(LoreService.IsWatermarkDisplaced(250, Signature(0xB0), 250, Signature(0xA0)));
+		}
+
+		[TestMethod]
+		public void IsWatermarkDisplaced_LowerNumberFirst_IsARewrite()
+		{
+			// Numbers can skip at a merge, so a rewritten history may never meet 250 at all: a reset to 245
+			// followed by a merge landing as 260 walks 260, 245. Meeting 245 first means 250 is gone.
+			Assert.IsTrue(LoreService.IsWatermarkDisplaced(245, Signature(0xB5), 250, Signature(0xA0)));
+		}
+
+		[TestMethod]
+		public void IsWatermarkDisplaced_NoWatermarkSignature_CannotTell()
+		{
+			// A watermark given as a bare number (including 0, before the first revision) has nothing to compare.
+			Assert.IsFalse(LoreService.IsWatermarkDisplaced(245, Signature(0xB5), 250, null));
 		}
 
 		#endregion

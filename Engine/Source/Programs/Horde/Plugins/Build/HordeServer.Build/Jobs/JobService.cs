@@ -18,6 +18,7 @@ using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Agents;
 using HordeServer.Auditing;
+using HordeServer.Commits;
 using HordeServer.Jobs.Bisect;
 using HordeServer.Jobs.Graphs;
 using HordeServer.Jobs.Templates;
@@ -83,6 +84,7 @@ namespace HordeServer.Jobs
 		readonly JobTaskSource _jobTaskSource;
 		readonly ITemplateCollectionInternal _templateCollection;
 		readonly IPerforceService _perforceService;
+		readonly ICommitService _commitService;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
@@ -129,7 +131,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobService(IJobCollection jobs, IGraphCollection graphs, IAgentCollection agents, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IJobTimingCollection jobTimings, IUserCollection userCollection, INotificationTriggerCollection triggerCollection, JobTaskSource jobTaskSource, ITemplateCollectionInternal templateCollection, IPerforceService perforceService, Tracer tracer, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobService> logger, IAuditLog<JobId> auditLog, ITelemetryWriter telemetryWriter)
+		public JobService(IJobCollection jobs, IGraphCollection graphs, IAgentCollection agents, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IJobTimingCollection jobTimings, IUserCollection userCollection, INotificationTriggerCollection triggerCollection, JobTaskSource jobTaskSource, ITemplateCollectionInternal templateCollection, IPerforceService perforceService, ICommitService commitService, Tracer tracer, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobService> logger, IAuditLog<JobId> auditLog, ITelemetryWriter telemetryWriter)
 		{
 			_jobs = jobs;
 			_graphs = graphs;
@@ -142,6 +144,7 @@ namespace HordeServer.Jobs
 			_jobTaskSource = jobTaskSource;
 			_templateCollection = templateCollection;
 			_perforceService = perforceService;
+			_commitService = commitService;
 			_buildConfig = buildConfig;
 			_tracer = tracer;
 			_logger = logger;
@@ -1316,7 +1319,8 @@ namespace HordeServer.Jobs
 					CommitIdWithOrder? codeCommitId;
 					if (jobTrigger.UseDefaultChangeForTemplate)
 					{
-						ICommitCollection commits = _perforceService.GetCommits(streamConfig);
+						// Routed by the stream's VCS: the Perforce service would answer for a Lore stream too.
+						ICommitCollection commits = _commitService.GetCollection(streamConfig);
 
 						if (templateRefConfig.DefaultChange != null)
 						{
