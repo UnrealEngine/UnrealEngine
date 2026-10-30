@@ -26,6 +26,7 @@
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialSharedPrivate.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialDomain.h"
@@ -121,9 +122,9 @@ struct MIR::Internal::FModuleBuilder
 	// Target module being constructed.
 	MIR::FModule* Module;
 
-	FModuleBuilder(const FBuildModuleParams& InParams, FModule& InModule)
+	explicit FModuleBuilder(const FBuildModuleParams& InParams)
 		: Params(InParams)
-		, Module(&InModule)
+		, Module(InParams.Emitter->Module)
 		, Emitter(*InParams.Emitter)
 		, ContextAllocator(InParams.UserData->Allocator)
 	{
@@ -251,7 +252,7 @@ struct MIR::Internal::FModuleBuilder
 		return Module->IsValid();
 	}
 
-	// Initialize the module to a blank slate, initialize the builder auxiliary data
+	// Set up the module the emitter was constructed on, initialize the builder auxiliary data
 	// and the emitter for IR values emission.
 	//
 	// Sets up everything needed before expression graph traversal can begin.
@@ -259,8 +260,7 @@ struct MIR::Internal::FModuleBuilder
 	{
 		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
 
-		// Empty the module and set it up
-		Module->Empty();
+		// Set up the module
 		Module->ShaderPlatform = Params.ShaderPlatform;
 		Module->TargetPlatform = Params.TargetPlatform;
 		Module->FeatureLevel = Params.FeatureLevel;
@@ -276,14 +276,13 @@ struct MIR::Internal::FModuleBuilder
 		Module->AddEntryPoint(TEXTVIEW("PixelStage"), MIR::Stage_Pixel, Num);
 		Module->AddEntryPoint(TEXTVIEW("ComputeStage"), MIR::Stage_Compute, Num);
 
-		// Setup the emitter and initialize it
+		// Setup the emitter
 		Emitter.ModuleBuilder = this;
 		Emitter.bIsPreviewMaterial = Params.bIsPreviewMaterial;
 		Emitter.bValidationMode = Params.bValidationMode;
 		Emitter.Profile = Params.Profile;
 		Emitter.MaterialInterface = Params.MaterialInterface;
 		Emitter.BaseMaterial = Params.MaterialInterface->GetBaseMaterial();
-		Emitter.Module = Module;
 		Emitter.BuildUserDataPtr = Params.UserData;
 		Emitter.StaticParameterSet = Params.StaticParameters;
 		Emitter.ShaderMapId = Params.ShaderMapId;
@@ -297,10 +296,8 @@ struct MIR::Internal::FModuleBuilder
 		Params.MetadataBuilder->OnSubgraphContextCreated(RootContext, nullptr, nullptr);
 		Params.MetadataBuilder->OnEnteredExpression(nullptr, RootContext);
 
-		Emitter.Initialize();
-
 		// Create an IR value to hold the material attributes aggregate default
-		DefaultMaterialAggregate = Emitter.Aggregate(MaterialAttributesAggregate::Get());
+		DefaultMaterialAggregate = MaterialToMIR::EmitDefaultMaterialAttributes(Emitter);
 
 		// Set the preview input expression pin
 		if (Params.PreviewExpression)
@@ -1062,6 +1059,8 @@ struct MIR::Internal::FModuleBuilder
 	// handling details such as default values, preview material expression, etc.
 	//
 	// Bridges the expression graph to the shader, assigns built values to material output properties.
+	//
+	// MIR_TODO: move to MaterialTranslator.cpp, material outputs are a frontend concept.
 	bool Step_EmitSetMaterialPropertyInstructions()
 	{
 		Substrate::FSubstrateTranslatorData& SubstrateTranslatorData = *Params.SubstrateTranslatorData;
@@ -1091,7 +1090,7 @@ struct MIR::Internal::FModuleBuilder
 			// misleading type-mismatch diagnostic on top of it.
 			check(!MaterialAttributesValue->IsInvalid());
 
-			if (!MaterialAttributesValue->Type.IsPoison() && MaterialAttributesValue->Type.AsAggregate() != MaterialAttributesAggregate::Get())
+			if (!MaterialAttributesValue->Type.IsPoison() && !MaterialToMIR::IsMaterialAttributes(Emitter, MaterialAttributesValue->Type))
 			{
 				Module->AddError(nullptr, FString::Printf(TEXT("Expression connected to the MaterialAttributes material output is not a MaterialAttributes value (it is a '%s' instead)."), *MaterialAttributesValue->Type.GetSpelling()));
 			}
@@ -1153,7 +1152,7 @@ struct MIR::Internal::FModuleBuilder
 					PropertyValue = RequestInputValue(InputDesc.Input).Get(nullptr);
 
 					// Compatibility profile: the legacy translator compiles a MaterialAttributes value wired into a property pin as that property's attribute.
-					if (Emitter.IsCompatibilityProfile() && PropertyValue && PropertyValue->Type.AsAggregate() == MaterialAttributesAggregate::Get())
+					if (Emitter.IsCompatibilityProfile() && PropertyValue && MaterialToMIR::IsMaterialAttributes(Emitter, PropertyValue->Type))
 					{
 						PropertyValue = Emitter.Subscript(PropertyValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
 					}
@@ -1313,19 +1312,24 @@ struct MIR::Internal::FModuleBuilder
 	// Groups already registered by dedicated UMaterialExpression*CustomOutput nodes take precedence.
 	// Sibling slots in a touched group are guaranteed non-null by UMaterialExpressionSetMaterialAttributes::Build,
 	// which backfills registered defaults for any siblings the user did not explicitly assign.
+	//
+	// MIR_TODO: move to MaterialTranslator.cpp, custom outputs are a frontend concept.
 	void EmitMaterialAttributesCustomOutputs(MIR::FValue* MaterialAttributesValue)
 	{
-		// No custom output was assigned anywhere in this build — nothing to emit.
-		if (Emitter.CustomAttributesBitmask == 0)
+		TArray<FMaterialCustomOutputAttributeDefinition> CustomAttribs;
+		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttribs);
+		const MIR::FAggregate* MaterialAttributes = MaterialToMIR::GetMaterialAttributesAggregate(Emitter);
+
+		// Custom-output slots are the tail of the aggregate, in CustomAttribs order.
+		const int32 FirstCustomSlot = MaterialAttributes->Attributes.Num() - CustomAttribs.Num();
+
+		// Custom-output slots are Optional attributes, left unset unless assigned. If none was assigned anywhere in this
+		// build, there is nothing to emit.
+		const uint64 NonNullAttributesMask = Emitter.NonNullAttributesMasks.FindRef(MaterialAttributes);
+		if (CustomAttribs.IsEmpty() || (NonNullAttributesMask >> FirstCustomSlot) == 0)
 		{
 			return;
 		}
-
-		TArray<FMaterialCustomOutputAttributeDefinition> CustomAttribs;
-		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttribs);
-
-		// Custom-output slots are the tail of the aggregate, in CustomAttribs order.
-		const int32 FirstCustomSlot = MaterialAttributesAggregate::Get()->Attributes.Num() - CustomAttribs.Num();
 
 		// On a composite we can inspect components directly, otherwise fall back to the emitter bitmask.
 		MIR::FComposite* Composite = MIR::As<MIR::FComposite>(MaterialAttributesValue);
@@ -1333,7 +1337,7 @@ struct MIR::Internal::FModuleBuilder
 		{
 			return Composite
 				? Composite->GetComponents()[SlotIndex] != nullptr
-				: (Emitter.CustomAttributesBitmask & (1ull << SlotIndex)) != 0;
+				: (NonNullAttributesMask & (1ull << SlotIndex)) != 0;
 		};
 
 		// Each unique ExpressionClass is one custom-output group. Visit each class at most once.
@@ -1399,7 +1403,7 @@ struct MIR::Internal::FModuleBuilder
 				FMaterialCustomOutputAttributeDefinition const& Attr = CustomAttribs[i];
 				Args[Attr.OutputIndex] = Emitter.Cast(
 					Emitter.Subscript(MaterialAttributesValue, FirstCustomSlot + i),
-					MIR::FType::FromMaterialValueType(Attr.ValueType));
+					MaterialToMIR::TypeFromMaterialValue(Emitter, Attr.ValueType)); // MIR_TODO dependency on MaterialToMIR temporary, soon to be removed.
 				Frequency = Attr.ShaderFrequency;
 			}
 
@@ -1847,10 +1851,10 @@ namespace Internal {
 
 } // namespace Internal
 
-bool BuildModuleGraph(const FBuildModuleParams& Params, FModule& Module)
+bool BuildModuleGraph(const FBuildModuleParams& Params)
 {
 	FMemMark MemMark { FMemStack::Get() };
-	return Internal::FModuleBuilder{ Params, Module }.Run();
+	return Internal::FModuleBuilder{ Params }.Run();
 }
 
 } // namespace MIR

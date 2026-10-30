@@ -17,6 +17,8 @@
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
+#include "Materials/MaterialExpressionUtils.h"
+#include "UObject/Package.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
 #include "MaterialShared.h"
@@ -93,187 +95,187 @@ MIR::FValueRef CompileWithDefaultBool(MIR::FEmitter& Em, const FExpressionInput*
 MIR::FValueRef EmitViewportUV(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ViewportUV"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitCameraVector(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("CameraVector"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitReflectionVector(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ReflectionVector"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitPixelDepth(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("PixelDepth"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitObjectLocalBoundsMin(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ObjectLocalBoundsMin"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitObjectLocalBoundsMax(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ObjectLocalBoundsMax"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitPreSkinnedLocalBoundsHalf(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("PreSkinnedLocalBoundsHalf"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitPreSkinnedLocalBoundsFull(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("PreSkinnedLocalBoundsFull"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitPreSkinnedLocalBoundsMin(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("PreSkinnedLocalBoundsMin"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitPreSkinnedLocalBoundsMax(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("PreSkinnedLocalBoundsMax"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitParticleSubUVCoords0(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ParticleSubUVCoords0"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitParticleSubUVCoords0(MIR::FEmitter& Em, MIR::FValueRef Dependency)
 {
 	static const FName Name(TEXT("ParticleSubUVCoords0"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name, Dependency);
+	return EmitExternFromMaterialDecl(Em, Name, { Dependency });
 }
 
 MIR::FValueRef EmitParticleSubUVCoords1(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ParticleSubUVCoords1"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitParticleSubUVLerp(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ParticleSubUVLerp"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitTangentToWorld(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("TangentToWorld"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetPreViewTranslation(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetPreViewTranslation"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetLocalToWorldDF(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetLocalToWorldDF"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetWorldToLocalDF(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetWorldToLocalDF"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetWorldToLocal(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetWorldToLocal"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitTranslatedWorldToCameraView(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("TranslatedWorldToCameraView"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitTranslatedWorldToView(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("TranslatedWorldToView"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitCameraViewToTranslatedWorld(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("CameraViewToTranslatedWorld"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitViewToTranslatedWorld(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ViewToTranslatedWorld"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitWorldToParticle(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("WorldToParticle"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetWorldToParticle(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetWorldToParticle"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitParticleToWorld(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("ParticleToWorld"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetParticleToWorld(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetParticleToWorld"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetWorldToInstance(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetWorldToInstance"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetWorldToInstanceDF(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetWorldToInstanceDF"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetInstanceToWorldDF(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetInstanceToWorldDF"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 MIR::FValueRef EmitGetInstanceToWorld(MIR::FEmitter& Em)
 {
 	static const FName Name(TEXT("GetInstanceToWorld"));
-	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+	return EmitExternFromMaterialDecl(Em, Name);
 }
 
 EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage)
@@ -288,26 +290,305 @@ EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage)
 	return static_cast<EShaderFrequencyMask>(0);
 }
 
-MIR::FType MIRTypeFromMaterialValueType(EMaterialValueType Type)
+MIR::FType TypeFromMaterialValue(MIR::FEmitter& Em, EMaterialValueType Type)
 {
 	switch (Type)
 	{
 		case MCT_TextureVirtual: return VirtualTexture::GetType();
 		case MCT_TextureMeshPaint: return VirtualTexture::GetMeshPaintType();
 		case MCT_MaterialCacheField: return VirtualTexture::GetMaterialCacheFieldType();
-		default: return MIR::FType::FromMaterialValueType(Type);
+		case MCT_MaterialAttributes: return GetMaterialAttributesType(Em);
+		case MCT_VoidStatement: return MIR::FType::MakeVoid();
+		case MCT_Float: return MIR::FType::MakeFloatScalar(); // MCT_Float represents any scalar or vector, but GetMaterialTypeFromInputType() maps FunctionInput_Scalar to MCT_Float instead of MCT_Float1, so interpret it as a scalar here
+		case MCT_Float1: return MIR::FType::MakeFloatScalar();
+		case MCT_Float2: return MIR::FType::MakeFloatVector(2);
+		case MCT_Float3: return MIR::FType::MakeFloatVector(3);
+		case MCT_Float4: return MIR::FType::MakeFloatVector(4);
+		case MCT_Texture2D: return MIR::FType::MakeTexture2D();
+		case MCT_TextureCube: return MIR::FType::MakeTextureCube();
+		case MCT_Texture2DArray: return MIR::FType::MakeTexture2DArray();
+		case MCT_TextureCubeArray: return MIR::FType::MakeTextureCubeArray();
+		case MCT_VolumeTexture: return MIR::FType::MakeTexture3D();
+		case MCT_TextureExternal: return MIR::FType::MakeTextureExternal();
+		case MCT_SparseVolumeTexture: return MIR::FType::MakeSparseVolumeTexture();
+		case MCT_TextureCollection: return MIR::FType::MakeTextureCollection();
+		case MCT_ToonProfileId: return MIR::FType::MakeSubstrateToonProfileId();
+		case MCT_ShadingModel: return MIR::FType::MakeIntScalar();
+		case MCT_StaticBool: return MIR::FType::MakeBoolScalar();
+		case MCT_UInt1: return MIR::FType::MakeIntScalar();
+		case MCT_UInt2: return MIR::FType::MakeIntVector(2);
+		case MCT_UInt3: return MIR::FType::MakeIntVector(3);
+		case MCT_UInt4: return MIR::FType::MakeIntVector(4);
+		case MCT_Bool: return MIR::FType::MakeBoolScalar();
+		case MCT_LWCScalar: return MIR::FType::MakeDoubleScalar();
+		case MCT_LWCVector2: return MIR::FType::MakeDoubleVector(2);
+		case MCT_LWCVector3: return MIR::FType::MakeDoubleVector(3);
+		case MCT_LWCVector4: return MIR::FType::MakeDoubleVector(4);
+		case MCT_Float3x3: return MIR::FType::MakeFloat(3, 3);
+		case MCT_Float4x4: return MIR::FType::MakeFloat(4, 4);
+		case MCT_LWCMatrix: return MIR::FType::MakeDouble(4, 4);
+		case MCT_Substrate: return MIR::FType::MakeSubstrateData();
+		default: UE_MIR_UNREACHABLE();
 	}
 }
 
-MIR::FExternFromMaterialDecl MakeExternFromMaterialDecl(FName Name)
+// Module user data mapping each material aggregate to the MIR aggregate declared for it.
+struct FMaterialAggregateDeclarations
 {
-	const FMaterialExternalCodeDeclaration* Declaration = MaterialExternalCodeRegistry::Get().FindExternalCode(Name);
-	return Declaration
-		? MIR::FExternFromMaterialDecl(Declaration, MIRTypeFromMaterialValueType(Declaration->GetReturnTypeValue()))
-		: MIR::FExternFromMaterialDecl(Name);
+	TMap<const UMaterialAggregate*, const MIR::FAggregate*> Aggregates;
+
+	// Aggregates whose declaration is in progress, used to detect cycles through nested aggregates.
+	TSet<const UMaterialAggregate*> InProgress;
+
+	// The MaterialAttributes aggregate, also in Aggregates, kept apart for fast access.
+	const MIR::FAggregate* MaterialAttributes = nullptr;
+};
+
+static MIR::EAggregateAttributeFlags GetAggregateAttributePrecisionFlags(EMaterialAttributePrecision Precision)
+{
+	switch (Precision)
+	{
+		case EMaterialAttributePrecision::Half: return MIR::EAggregateAttributeFlags::HalfPrecision;
+		case EMaterialAttributePrecision::Full: return MIR::EAggregateAttributeFlags::FullPrecision;
+		default: return MIR::EAggregateAttributeFlags::None;
+	}
 }
 
-MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(MIR::FEmitter& Em, FName Name)
+// Returns the MIR flags of the attribute at AttributeIndex of the given material aggregate.
+static MIR::EAggregateAttributeFlags GetAggregateAttributeFlags(const UMaterialAggregate* Aggregate, int32 AttributeIndex)
+{
+	MIR::EAggregateAttributeFlags Flags = GetAggregateAttributePrecisionFlags(Aggregate->Attributes[AttributeIndex].Precision);
+	if (Aggregate == MaterialAttributesAggregate::Get())
+	{
+		switch (MaterialAttributesAggregate::AttributeIndexToMaterialProperty(AttributeIndex))
+		{
+			// The material template performs side effects between evaluating Normal and the other outputs (the
+			// Parameters.WorldNormal write and the Substrate tree reset) that later attributes read back through externs
+			// such as PixelNormalWS. Branching Normal on its own lets it be evaluated first.
+			case MP_Normal:
+				Flags |= MIR::EAggregateAttributeFlags::BranchSeparately;
+				break;
+
+			// Custom outputs are only emitted when assigned, so they have no default.
+			case MP_CustomOutput:
+				Flags |= MIR::EAggregateAttributeFlags::Optional;
+				break;
+
+			default:
+				break;
+		}
+	}
+	return Flags;
+}
+
+// Returns the MIR type of an attribute of the given material aggregate. Returns poison and sets OutError if the
+// attribute references a missing or cyclic nested aggregate.
+static MIR::FType GetAggregateAttributeType(MIR::FEmitter& Em, const UMaterialAggregate* Aggregate, const FMaterialAggregateAttribute& Attribute, MIR::FValueRef& OutError)
+{
+	switch (Attribute.Type)
+	{
+		case EMaterialAggregateAttributeType::Bool1: return MIR::FType::MakeBoolScalar();
+		case EMaterialAggregateAttributeType::Bool2: return MIR::FType::MakeBoolVector(2);
+		case EMaterialAggregateAttributeType::Bool3: return MIR::FType::MakeBoolVector(3);
+		case EMaterialAggregateAttributeType::Bool4: return MIR::FType::MakeBoolVector(4);
+		case EMaterialAggregateAttributeType::UInt1: return MIR::FType::MakeIntScalar();
+		case EMaterialAggregateAttributeType::UInt2: return MIR::FType::MakeIntVector(2);
+		case EMaterialAggregateAttributeType::UInt3: return MIR::FType::MakeIntVector(3);
+		case EMaterialAggregateAttributeType::UInt4: return MIR::FType::MakeIntVector(4);
+		case EMaterialAggregateAttributeType::Float1: return MIR::FType::MakeFloatScalar();
+		case EMaterialAggregateAttributeType::Float2: return MIR::FType::MakeFloatVector(2);
+		case EMaterialAggregateAttributeType::Float3: return MIR::FType::MakeFloatVector(3);
+		case EMaterialAggregateAttributeType::Float4: return MIR::FType::MakeFloatVector(4);
+		case EMaterialAggregateAttributeType::MaterialAttributes: return GetMaterialAttributesType(Em);
+		case EMaterialAggregateAttributeType::SubstrateData: return MIR::FType::MakeSubstrateData();
+		case EMaterialAggregateAttributeType::Aggregate:
+		{
+			if (!Attribute.Aggregate)
+			{
+				OutError = Em.Errorf(TEXT("Material aggregate '%s' attribute '%s' references a missing aggregate."), *Aggregate->GetName(), *Attribute.Name.ToString());
+				return MIR::FType::MakePoison();
+			}
+
+			const MIR::FAggregate* Nested = DeclareMaterialAggregate(Em, Attribute.Aggregate, OutError);
+			return Nested ? MIR::FType::MakeAggregate(Nested) : MIR::FType::MakePoison();
+		}
+		default: UE_MIR_UNREACHABLE();
+	}
+}
+
+// Creates the MIR aggregate of a material aggregate and its attributes in the module user data, declaring the nested
+// aggregates its attributes reference. Returns null and sets OutError if an attribute references a missing or cyclic
+// nested aggregate.
+static const MIR::FAggregate* CreateMaterialAggregateDeclaration(MIR::FEmitter& Em, const UMaterialAggregate* Aggregate, MIR::FAggregateConstructor Constructor, MIR::FValueRef& OutError)
+{
+	TArrayView<MIR::FAggregateAttribute> Attributes = Em.ModuleUserData().NewArray<MIR::FAggregateAttribute>(Aggregate->Attributes.Num());
+	for (int32 i = 0; i < Attributes.Num(); ++i)
+	{
+		const FMaterialAggregateAttribute& Attribute = Aggregate->Attributes[i];
+		const MIR::FType Type = GetAggregateAttributeType(Em, Aggregate, Attribute, OutError);
+		if (Type.IsPoison())
+		{
+			return nullptr;
+		}
+
+		Attributes[i] = {
+			.Name = Attribute.Name,
+			.Type = Type,
+			.DefaultValue = Attribute.DefaultValue,
+			.Flags = GetAggregateAttributeFlags(Aggregate, i),
+		};
+	}
+
+	return Em.ModuleUserData().New<MIR::FAggregate>(MIR::FAggregate{
+		.Name = Aggregate->GetFName(),
+		.Attributes = Attributes,
+		.Constructor = Constructor,
+	});
+}
+
+// Records Declared as the MIR equivalent of the given material aggregate in the module user data.
+static const MIR::FAggregate* RecordMaterialAggregate(MIR::FEmitter& Em, const UMaterialAggregate* Aggregate, const MIR::FAggregate& Declared)
+{
+	Declared.Validate();
+	Em.ModuleUserData().GetOrSetNew<FMaterialAggregateDeclarations>().Aggregates.Add(Aggregate, &Declared);
+	return &Declared;
+}
+
+// Returns the MIR aggregate previously declared for the given material aggregate, or null.
+static const MIR::FAggregate* FindDeclaredMaterialAggregate(MIR::FEmitter& Em, const UMaterialAggregate* Aggregate)
+{
+	return Em.ModuleUserData().GetOrSetNew<FMaterialAggregateDeclarations>().Aggregates.FindRef(Aggregate);
+}
+
+const MIR::FAggregate* DeclareMaterialAggregate(MIR::FEmitter& Em, const UMaterialAggregate* Aggregate, MIR::FValueRef& OutError, MIR::FAggregateConstructor Constructor)
+{
+	check(Aggregate);
+	if (const MIR::FAggregate* Declared = FindDeclaredMaterialAggregate(Em, Aggregate))
+	{
+		return Declared;
+	}
+
+	checkf(Aggregate != MaterialAttributesAggregate::Get(), TEXT("The MaterialAttributes aggregate must be declared with DeclareMaterialAttributesAggregate() before it is used."));
+
+	// Loaded aggregates have their cycles cleared, but aggregates edited without PostEditChangeProperty (e.g. from
+	// scripts) may still be cyclic. Fail rather than recurse forever.
+	bool bAlreadyInProgress = false;
+	Em.ModuleUserData().GetOrSetNew<FMaterialAggregateDeclarations>().InProgress.Add(Aggregate, &bAlreadyInProgress);
+	if (bAlreadyInProgress)
+	{
+		OutError = Em.Errorf(TEXT("Material aggregate '%s' references itself through its nested aggregates."), *Aggregate->GetName());
+		return nullptr;
+	}
+
+	const MIR::FAggregate* Declared = CreateMaterialAggregateDeclaration(Em, Aggregate, Constructor, OutError);
+	Em.ModuleUserData().GetOrSetNew<FMaterialAggregateDeclarations>().InProgress.Remove(Aggregate);
+	return Declared ? RecordMaterialAggregate(Em, Aggregate, *Declared) : nullptr;
+}
+
+// Emits the value of a MaterialAttributes attribute left unassigned. A few properties have legacy defaults that don't
+// follow from the attribute type.
+static MIR::FValueRef ConstructMaterialAttribute(MIR::FEmitter& Em, const MIR::FAggregate& Aggregate, int32 AttributeIndex)
+{
+	const UMaterial* Material = Em.GetBaseMaterial();
+	const bool bIsTangentSpaceNormal = Em.GetMaterialDomain() == MD_DeferredDecal || Material->bTangentSpaceNormal;
+
+	static const FName NAME_VertexNormal = TEXT("VertexNormal");
+	static const FName NAME_VertexTangent = TEXT("VertexTangent");
+	const EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(AttributeIndex);
+
+	// Texture coordinates default to a pass-through of the vertex texture coordinates, not to a zero value (see FMaterialAttributeDefinition::CompileDefaultValue)
+	if ((Property >= MP_CustomizedUVs0) && (Property <= MP_LastCustomizedUVs))
+	{
+		return EmitTexCoord(Em, Property - MP_CustomizedUVs0);
+	}
+
+	switch (Property)
+	{
+		case MP_Normal:
+			return bIsTangentSpaceNormal
+				? Em.ConstantFloat3({ 0.0f, 0.f, 1.f })
+				: EmitExternFromMaterialDecl(Em, NAME_VertexNormal);
+
+		case MP_Tangent:
+			return bIsTangentSpaceNormal
+				? Em.ConstantFloat3({ 1.0f, 0.f, 0.f })
+				: EmitExternFromMaterialDecl(Em, NAME_VertexTangent);
+
+		case MP_ShadingModel:
+			return Em.ConstantInt((MIR::TInteger)Em.GetMaterialInterface()->GetShadingModels().GetFirstShadingModel());
+
+		case MP_Displacement:
+			// Initialize with an out-of-range sentinel (-1) rather than the registered pin default (0.5), so an unconnected
+			// pin is distinguishable from a legitimately authored value in [0,1] during usage detection.
+			return Em.ConstantFloat(-1.0f);
+
+		case MP_SubsurfaceColor:
+			return Em.SubsurfaceColorDefault();
+
+		default:
+			return {};
+	}
+}
+
+const MIR::FAggregate* DeclareMaterialAttributesAggregate(MIR::FEmitter& Em)
+{
+	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
+	checkf(!FindDeclaredMaterialAggregate(Em, MaterialAttributes), TEXT("The MaterialAttributes aggregate is already declared."));
+
+	MIR::FValueRef Error;
+	const MIR::FAggregate* Created = CreateMaterialAggregateDeclaration(Em, MaterialAttributes, &ConstructMaterialAttribute, Error);
+	check(Created);
+
+	const MIR::FAggregate* Declared = RecordMaterialAggregate(Em, MaterialAttributes, *Created);
+	Em.ModuleUserData().GetOrSetNew<FMaterialAggregateDeclarations>().MaterialAttributes = Declared;
+	return Declared;
+}
+
+static const MIR::FAggregate* GetMaterialAttributesAggregate(const MIR::FUserData& ModuleUserData)
+{
+	const FMaterialAggregateDeclarations* Declarations = ModuleUserData.Get<FMaterialAggregateDeclarations>();
+	checkf(Declarations && Declarations->MaterialAttributes, TEXT("The MaterialAttributes aggregate must be declared with DeclareMaterialAttributesAggregate() before it is used."));
+	return Declarations->MaterialAttributes;
+}
+
+const MIR::FAggregate* GetMaterialAttributesAggregate(MIR::FEmitter& Em)
+{
+	return GetMaterialAttributesAggregate(Em.ModuleUserData());
+}
+
+const MIR::FAggregate* GetMaterialAttributesAggregate(const MIR::FModule& Module)
+{
+	return GetMaterialAttributesAggregate(Module.UserData());
+}
+
+MIR::FType GetMaterialAttributesType(MIR::FEmitter& Em)
+{
+	return MIR::FType::MakeAggregate(GetMaterialAttributesAggregate(Em));
+}
+
+bool IsMaterialAttributes(MIR::FEmitter& Em, MIR::FType Type)
+{
+	return Type.AsAggregate() == GetMaterialAttributesAggregate(Em);
+}
+
+MIR::FValueRef EmitDefaultMaterialAttributes(MIR::FEmitter& Em)
+{
+	return Em.Aggregate(GetMaterialAttributesAggregate(Em));
+}
+
+static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage Stage)
+{
+	switch (Stage)
+	{
+		case MIR::Stage_Vertex: 	return EMaterialShaderFrequency::Vertex;
+		case MIR::Stage_Pixel: 		return EMaterialShaderFrequency::Pixel;
+		case MIR::Stage_Compute: 	return EMaterialShaderFrequency::Compute;
+	}
+	return EMaterialShaderFrequency::Any;
+}
+
+// Emits a zero-argument material declaration implemented by a feature module, or returns null when unhandled.
+static MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(MIR::FEmitter& Em, FName Name)
 {
 	const FMaterialExternalCodeDeclaration* Declaration = MaterialExternalCodeRegistry::Get().FindExternalCode(Name);
 	if (Declaration && Declaration->GetReturnTypeValue() == MCT_TextureMeshPaint)
@@ -315,6 +596,185 @@ MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(MIR::FEmitter& Em, FNam
 		return VirtualTexture::EmitMeshPaintTexture(Em);
 	}
 	return {};
+}
+
+MIR::FValueRef EmitExternFromMaterialDecl(MIR::FEmitter& Em, FName ExternName, TConstArrayView<MIR::FValueRef> Arguments)
+{
+	if (Arguments.IsEmpty())
+	{
+		if (MIR::FValueRef Value = TryEmitFeatureOwnedExternFromMaterialDecl(Em, ExternName))
+		{
+			return Value;
+		}
+	}
+
+	// Extern definition that uses an FMaterialExternalCodeDeclaration declaration as defined in the file
+	// BaseMaterialExpressions.ini.
+	struct FExternFromMaterialDecl
+	{
+		// Name of the referenced external code declaration.
+		FName Name;
+
+		// Pointer to the resolved declaration with the given name, if any.
+		// Note: If the given name does not map to any existing declaration, this will be null.
+		const FMaterialExternalCodeDeclaration* Declaration;
+
+		// The MIR type of the declaration return value.
+		MIR::FType ReturnType{};
+
+		// Resolves the declaration with the given name. A name that does not map to any declaration is reported as an
+		// error when the extern is analyzed.
+		FExternFromMaterialDecl(MIR::FEmitter& InEm, FName InName)
+			: Name{ InName }
+			, Declaration{ MaterialExternalCodeRegistry::Get().FindExternalCode(InName) }
+		{
+			if (Declaration)
+			{
+				ReturnType = TypeFromMaterialValue(InEm, Declaration->GetReturnTypeValue());
+			}
+		}
+
+		// Implementation of the MIR::CExternDefinition concept.
+		MIR::FExternInfo GetInfo() const
+		{
+			MIR::FExternInfo Info = { .Name = TEXTVIEW("ExternFromMaterialDecl") };
+			if (Declaration)
+			{
+				Info.Type             = ReturnType;
+				Info.DifferentialType = Info.Type;
+				// Use ForceInline because the ReturnType does not describe these declarations precisely enough to assume that we can declare a local of the type.
+				Info.Flags            = Declaration->bIsInlined ? MIR::EExternFlags::ForceInline : MIR::EExternFlags::None;
+				Info.EstimatedTextureSamples = Declaration->EstimatedTextureSamples;
+
+				switch (Declaration->Derivative)
+				{
+					case EDerivativeStatus::NotAware:
+					case EDerivativeStatus::NotValid:
+						Info.Flags |= MIR::EExternFlags::NoDifferentials;
+						break;
+					case EDerivativeStatus::Zero:
+						Info.Flags |= MIR::EExternFlags::ZeroDifferentials;
+						break;
+					case EDerivativeStatus::Valid:
+						break;
+				}
+			}
+			return Info;
+		}
+
+		void Analyze(MIR::FExternAnalysisContext& Context)
+		{
+			if (!Declaration)
+			{
+				Context.Errorf(TEXT("Internal error: Could not find external code declaration '%s'."), *Name.ToString());
+				return;
+			}
+
+			if (Context.Extern_Internal)
+			{
+				switch (Declaration->Precision)
+				{
+					case EMaterialAttributePrecision::Half:
+						Context.Extern_Internal->PrecisionFlags |= MIR::EPrecisionFlags::HalfRequested;
+						break;
+					case EMaterialAttributePrecision::Full:
+						Context.Extern_Internal->PrecisionFlags |= MIR::EPrecisionFlags::FullRequested;
+						break;
+					default:
+						break;
+				}
+			}
+
+			// Validate this external code can be used for the current material domain. Empty list implies no  restriction on material domains.
+			if (!Declaration->Domains.IsEmpty() && Declaration->Domains.Find(Context.Module->GetMaterialDomain()) == INDEX_NONE)
+			{
+				FString ErrorMessage;
+				ErrorMessage.Appendf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: "), *Declaration->Name.ToString(), *Context.MaterialInterface->GetOutermost()->GetFName().ToString());
+				for (int32 i = 0; i < Declaration->Domains.Num(); ++i)
+				{
+					if (i > 0)
+					{
+						ErrorMessage.Append(TEXT(", "));
+					}
+					ErrorMessage.Append(MaterialDomainString(Declaration->Domains[i]));
+				}
+				Context.Error(ErrorMessage);
+			}
+
+			// Cast from material feature level enum to RHI feature level enum
+			ERHIFeatureLevel::Type MinimumFeatureLevel = (ERHIFeatureLevel::Type)Declaration->MinimumFeatureLevel;
+			if (Context.Module->GetFeatureLevel() < MinimumFeatureLevel)
+			{
+				FString FeatureLevelName;
+				FString MinimumFeatureLevelName;
+				GetFeatureLevelName(Context.Module->GetFeatureLevel(), FeatureLevelName);
+				GetFeatureLevelName(MinimumFeatureLevel, MinimumFeatureLevelName);
+
+				Context.Errorf(TEXT("Node %s requires feature level %s.  Current feature level is %s."), *Name.ToString(), *MinimumFeatureLevelName, *FeatureLevelName);
+			}
+		}
+
+		void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
+		{
+			if (!Declaration)
+			{
+				return;
+			}
+
+			const EMaterialShaderFrequency ShaderFrequency = MapToMaterialShaderFrequencyOrAny(Stage);
+			if ((Declaration->ShaderFrequency & ShaderFrequency) == EMaterialShaderFrequency::None)
+			{
+				Context.Errorf(TEXT("External code declaration '%s' is not valid in the %s stage."), *Name.ToString(), MIR::LexToString(Stage));
+				return;
+			}
+
+			for (const FMaterialExternalCodeEnvironmentDefine& EnvironmentDefine : Declaration->EnvironmentDefines)
+			{
+				if ((int32)(EnvironmentDefine.ShaderFrequency & ShaderFrequency) != 0 && EnvironmentDefine.Name.IsValid())
+				{
+					Context.Module->AddEnvironmentDefine(EnvironmentDefine.Name);
+				}
+			}
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			check(Declaration); // This should have been catched by Analyze()
+			switch (Printer.Differential)
+			{
+				case MIR::EExternDifferential::None:        Printer << *Declaration->Definition; break;
+				case MIR::EExternDifferential::ScreenSpaceX: Printer << *Declaration->DefinitionDDX; break;
+				case MIR::EExternDifferential::ScreenSpaceY: Printer << *Declaration->DefinitionDDY; break;
+			}
+		}
+
+		void EmitDebugInfo(FString& Out) const
+		{
+			Out.Appendf(TEXT("Name=\"%s\""), *Name.ToString());
+		}
+
+		void CopyTo(FExternFromMaterialDecl& Other) const
+		{
+			Other.Name = Name;
+			Other.Declaration = Declaration;
+			Other.ReturnType = ReturnType;
+		}
+	};
+
+	// Extern() takes its arguments as a parameter pack.
+	static_assert(MaxExternFromMaterialDeclArguments == 4);
+	const FExternFromMaterialDecl Definition(Em, ExternName);
+	switch (Arguments.Num())
+	{
+		case 0: return Em.Extern(Definition);
+		case 1: return Em.Extern(Definition, Arguments[0]);
+		case 2: return Em.Extern(Definition, Arguments[0], Arguments[1]);
+		case 3: return Em.Extern(Definition, Arguments[0], Arguments[1], Arguments[2]);
+		case 4: return Em.Extern(Definition, Arguments[0], Arguments[1], Arguments[2], Arguments[3]);
+		default:
+			checkf(false, TEXT("Extern '%s' passed %d arguments, at most %d are supported."), *ExternName.ToString(), Arguments.Num(), MaxExternFromMaterialDeclArguments);
+			return {};
+	}
 }
 
 EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type)
@@ -431,7 +891,7 @@ MIR::FValueRef EmitTextureUniform(MIR::FEmitter& Em, FName Name, UTexture* Textu
 	{
 		return VirtualTexture::EmitTextureUniform(Em, Name, Texture, SamplerType);
 	}
-	return Em.TextureUniform(Name, Texture, MIR::FType::FromMaterialValueType(MaterialType), SamplerType);
+	return Em.TextureUniform(Name, Texture, TypeFromMaterialValue(Em, MaterialType), SamplerType);
 }
 
 static EMaterialSamplerType DemoteRegularTextureSamplerType(EMaterialSamplerType SamplerType)
@@ -757,7 +1217,7 @@ MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOr
 	// ELocalPositionOrigin::InstancePreSkinning uses a plain material-decl extern with no offset variants.
 	if (LocalOrigin == ELocalPositionOrigin::InstancePreSkinning)
 	{
-		return Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedPosition") });
+		return EmitExternFromMaterialDecl(Em, TEXT("PreSkinnedPosition"));
 	}
 
 	if ((int32)LocalOrigin >= 3)
@@ -951,12 +1411,13 @@ MIR::FValueRef EmitViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty 
 	{
 		const FMaterialExposedViewPropertyMeta* PropertyMeta;
 		bool bInvProperty;
+		MIR::FType Type;
 
 		MIR::FExternInfo GetInfo() const
 		{
 			return {
 				.Name = TEXT("ViewProperty"),
-				.Type = MIR::FType::FromMaterialValueType(PropertyMeta->Type),
+				.Type = Type,
 				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
 			};
 		}
@@ -970,16 +1431,18 @@ MIR::FValueRef EmitViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty 
 		{
 			Other.PropertyMeta = PropertyMeta;
 			Other.bInvProperty = bInvProperty;
+			Other.Type = Type;
 		}
 	};
 
 	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(Property);
 	const bool bHasCustomInverseCode = PropertyMeta.InvPropertyCode != nullptr;
 
-	MIR::FValueRef Result = Em.Extern<FViewPropertyExtern>({ &PropertyMeta, bInvProperty && bHasCustomInverseCode });
+	const MIR::FType PropertyType = TypeFromMaterialValue(Em, PropertyMeta.Type);
+	MIR::FValueRef Result = Em.Extern<FViewPropertyExtern>({ &PropertyMeta, bInvProperty && bHasCustomInverseCode, PropertyType });
 
 	// CastToNonLWCIfDisabled
-	TOptional<MIR::FPrimitive> PrimitiveType = MIR::FType::FromMaterialValueType(PropertyMeta.Type).AsPrimitive();
+	TOptional<MIR::FPrimitive> PrimitiveType = PropertyType.AsPrimitive();
 	if (PrimitiveType && PrimitiveType->IsDouble() && !UE::MaterialTranslatorUtils::IsLWCEnabled())
 	{
 		Result = Em.CastToFloatKind(Result);
@@ -1070,13 +1533,13 @@ MIR::FValueRef EmitFresnel(MIR::FEmitter& Em, MIR::FValueRef Normal, MIR::FValue
 MIR::FValueRef EmitVertexNormal(MIR::FEmitter& Em)
 {
 	static const FName NAME_VertexNormal("VertexNormal");
-	return Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
+	return EmitExternFromMaterialDecl(Em, NAME_VertexNormal);
 }
 
 MIR::FValueRef EmitVertexTangent(MIR::FEmitter& Em)
 {
 	static const FName NAME_VertexTangent("VertexTangent");
-	return Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexTangent);
+	return EmitExternFromMaterialDecl(Em, NAME_VertexTangent);
 }
 
 MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index, const UMaterialExpression* SourceExpression)

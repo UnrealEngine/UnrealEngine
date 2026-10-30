@@ -6,25 +6,12 @@
 #include "Materials/MIR/MIRInternal.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
-#include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MIR/MIRValues.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionUtils.h"
-#include "UObject/Package.h"
 
 namespace MIR
 {
-
-static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage Stage)
-{
-	switch (Stage)
-	{
-		case MIR::Stage_Vertex: 	return EMaterialShaderFrequency::Vertex;
-		case MIR::Stage_Pixel: 		return EMaterialShaderFrequency::Pixel;
-		case MIR::Stage_Compute: 	return EMaterialShaderFrequency::Compute;
-	}
-	return EMaterialShaderFrequency::Any;
-}
 
 //------------------------------------------------------------------------
 //                        FExternAnalysisContext
@@ -67,154 +54,6 @@ void FExternAnalysisContext::Error(FString Message)
 {
 	const FMetadataBuilder::FValueSource Source = MetadataBuilder->FindValueSource(Extern_Internal);
 	Internal::ReportError(Module, Source.Expression, Source.Subgraph, MoveTemp(Message));
-}
-
-//------------------------------------------------------------------------
-//                        FExternFromMaterialDecl
-//------------------------------------------------------------------------
-
-FExternFromMaterialDecl::FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration)
-	: Name{ Declaration->Name }
-	, Declaration{ Declaration }
-{
-}
-
-FExternFromMaterialDecl::FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration, MIR::FType ReturnType)
-	: Name{ Declaration->Name }
-	, Declaration{ Declaration }
-	, ReturnTypeOverride{ ReturnType }
-{
-}
-
-FExternFromMaterialDecl::FExternFromMaterialDecl(FName InName) 
-	: Name { InName }
-{
-	Declaration = MaterialExternalCodeRegistry::Get().FindExternalCode(Name);
-}
-
-MIR::FExternInfo FExternFromMaterialDecl::GetInfo() const
-{
-	MIR::FExternInfo Info = { .Name = TEXTVIEW("ExternFromMaterialDecl") };
-	if (Declaration)
-	{
-		Info.Type             = ReturnTypeOverride.IsPoison() ? FType::FromMaterialValueType(Declaration->GetReturnTypeValue()) : ReturnTypeOverride;
-		Info.DifferentialType = Info.Type;
-		// Use ForceInline because the ReturnType does not describe these declarations precisely enough to assume that we can declare a local of the type.
-		Info.Flags            = Declaration->bIsInlined ? MIR::EExternFlags::ForceInline : MIR::EExternFlags::None;
-		Info.EstimatedTextureSamples = Declaration->EstimatedTextureSamples;
-
-		switch (Declaration->Derivative)
-		{
-			case EDerivativeStatus::NotAware:
-			case EDerivativeStatus::NotValid:
-				Info.Flags |= MIR::EExternFlags::NoDifferentials;
-				break;
-			case EDerivativeStatus::Zero:
-				Info.Flags |= MIR::EExternFlags::ZeroDifferentials;
-				break;
-			case EDerivativeStatus::Valid:
-				break;
-		}
-	}
-	return Info;
-}
-
-void FExternFromMaterialDecl::Analyze(FExternAnalysisContext& Context)
-{
-	if (!Declaration)
-	{
-		Context.Errorf(TEXT("Internal error: Could not find external code declaration '%s'."), *Name.ToString());
-		return;
-	}
-
-	if (Context.Extern_Internal)
-	{
-		switch (Declaration->Precision)
-		{
-			case EMaterialAttributePrecision::Half:
-				Context.Extern_Internal->PrecisionFlags |= MIR::EPrecisionFlags::HalfRequested;
-				break;
-			case EMaterialAttributePrecision::Full:
-				Context.Extern_Internal->PrecisionFlags |= MIR::EPrecisionFlags::FullRequested;
-				break;
-			default:
-				break;
-		}
-	}
-
-	// Validate this external code can be used for the current material domain. Empty list implies no  restriction on material domains.
-	if (!Declaration->Domains.IsEmpty() && Declaration->Domains.Find(Context.Module->GetMaterialDomain()) == INDEX_NONE)
-	{
-		FString ErrorMessage;
-		ErrorMessage.Appendf(TEXT("External code '%s' (asset: %s) is only available in the following material domains: "), *Declaration->Name.ToString(), *Context.MaterialInterface->GetOutermost()->GetFName().ToString());
-		for (int32 i = 0; i < Declaration->Domains.Num(); ++i)
-		{
-			if (i > 0)
-			{
-				ErrorMessage.Append(TEXT(", "));
-			}
-			ErrorMessage.Append(MaterialDomainString(Declaration->Domains[i]));
-		}
-		Context.Error(ErrorMessage);
-	}
-
-	// Cast from material feature level enum to RHI feature level enum
-	ERHIFeatureLevel::Type MinimumFeatureLevel = (ERHIFeatureLevel::Type)Declaration->MinimumFeatureLevel;
-	if (Context.Module->GetFeatureLevel() < MinimumFeatureLevel)
-	{
-		FString FeatureLevelName;
-		FString MinimumFeatureLevelName;
-		GetFeatureLevelName(Context.Module->GetFeatureLevel(), FeatureLevelName);
-		GetFeatureLevelName(MinimumFeatureLevel, MinimumFeatureLevelName);
-
-		Context.Errorf(TEXT("Node %s requires feature level %s.  Current feature level is %s."), *Name.ToString(), *MinimumFeatureLevelName, *FeatureLevelName);
-	}
-}
-
-void FExternFromMaterialDecl::AnalyzeInStage(FExternAnalysisContext& Context, EStage Stage)
-{
-	if (!Declaration)
-	{
-		return;
-	}
-
-	const EMaterialShaderFrequency ShaderFrequency = MapToMaterialShaderFrequencyOrAny(Stage);
-	if ((Declaration->ShaderFrequency & ShaderFrequency) == EMaterialShaderFrequency::None)
-	{
-		Context.Errorf(TEXT("External code declaration '%s' is not valid in the %s stage."), *Name.ToString(), LexToString(Stage));
-		return;
-	}
-
-	for (const FMaterialExternalCodeEnvironmentDefine& EnvironmentDefine : Declaration->EnvironmentDefines)
-	{
-		if ((int32)(EnvironmentDefine.ShaderFrequency & ShaderFrequency) != 0 && EnvironmentDefine.Name.IsValid())
-		{
-			Context.Module->AddEnvironmentDefine(EnvironmentDefine.Name);
-		}
-	}
-}
-
-void FExternFromMaterialDecl::ToHLSL(FExternPrinterHLSL& Printer) const
-{
-	check(Declaration); // This should have been catched by Analyze()
-	switch (Printer.Differential)
-	{
-		case EExternDifferential::None:        Printer << *Declaration->Definition; break;
-		case EExternDifferential::ScreenSpaceX: Printer << *Declaration->DefinitionDDX; break;
-		case EExternDifferential::ScreenSpaceY: Printer << *Declaration->DefinitionDDY; break;
-	}
-}
-
-void FExternFromMaterialDecl::EmitDebugInfo(FString& Out) const
-{
-	Out.Appendf(TEXT("Name=\"%s\""), *Name.ToString());
-}
-
-void FExternFromMaterialDecl::CopyTo(FExternFromMaterialDecl& Other) const
-{
-	Other.Name = Name;
-	Other.Declaration = Declaration;
-	Other.ReturnTypeOverride = ReturnTypeOverride;
 }
 
 //------------------------------------------------------------------------

@@ -4,7 +4,6 @@
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRValues.h"
 #include "Materials/MIR/MIRTypes.h"
-#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
@@ -135,7 +134,7 @@ static FString BuildValueName(const FValue* Value)
 	{
 		if (Sub->Arg)
 		{
-			if (const UMaterialAggregate* Agg = Sub->Arg->Type.AsAggregate();
+			if (const FAggregate* Agg = Sub->Arg->Type.AsAggregate();
 				Agg && Sub->Index >= 0 && Sub->Index < Agg->Attributes.Num())
 			{
 				Result = FString::Printf(TEXT(".%s"), *Agg->Attributes[Sub->Index].Name.ToString());
@@ -277,7 +276,7 @@ static FString BuildUseLabel(const FValue* Value, int32 UseIndex)
 {
 	if (const FComposite* C = Value->As<FComposite>())
 	{
-		if (const UMaterialAggregate* Agg = C->Type.AsAggregate();
+		if (const FAggregate* Agg = C->Type.AsAggregate();
 			Agg && UseIndex >= 0 && UseIndex < Agg->Attributes.Num())
 		{
 			return Agg->Attributes[UseIndex].Name.ToString();

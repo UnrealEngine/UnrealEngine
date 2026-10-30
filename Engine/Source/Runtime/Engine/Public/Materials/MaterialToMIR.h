@@ -9,6 +9,7 @@
 #include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 
+class UMaterialAggregate;
 class UMaterialExpressionStaticBoolParameter;
 class UObject;
 class UTexture;
@@ -19,10 +20,36 @@ class UTextureCollection;
 namespace MaterialToMIR
 {
 
-// Maps a material value type to MIR, including feature-owned user types.
-UE_API MIR::FType MIRTypeFromMaterialValueType(EMaterialValueType Type);
+// Maps a material value type to MIR, including feature-owned user types and the MaterialAttributes aggregate.
+UE_API MIR::FType TypeFromMaterialValue(MIR::FEmitter& Em, EMaterialValueType Type);
 
-// Inverse of MIR::FType::FromMaterialValueType. Returns the EMaterialValueType that best matches the given MIR type,
+// Returns the MIR aggregate equivalent to the given material aggregate, declaring it in the module the first time it
+// is requested along with the aggregates nested in it. Constructor is only used by that first declaration. If the
+// material aggregate references a missing or cyclic nested aggregate, reports the error, sets OutError to the error
+// value and returns null. Callers must forward OutError (e.g. through UE_MIR_CHECK), since the compatibility profile
+// only reports errors that reach an output.
+UE_API const MIR::FAggregate* DeclareMaterialAggregate(MIR::FEmitter& Em, const UMaterialAggregate* Aggregate, MIR::FValueRef& OutError, MIR::FAggregateConstructor Constructor = nullptr);
+
+// Declares the MaterialAttributes aggregate, the MIR equivalent of MaterialAttributesAggregate::Get(). Call this once
+// right after initializing the emitter, before building the material.
+UE_API const MIR::FAggregate* DeclareMaterialAttributesAggregate(MIR::FEmitter& Em);
+
+// Returns the MaterialAttributes aggregate declared by DeclareMaterialAttributesAggregate().
+UE_API const MIR::FAggregate* GetMaterialAttributesAggregate(MIR::FEmitter& Em);
+
+// Returns the MaterialAttributes aggregate declared in Module by DeclareMaterialAttributesAggregate().
+UE_API const MIR::FAggregate* GetMaterialAttributesAggregate(const MIR::FModule& Module);
+
+// Returns the MIR type of the MaterialAttributes aggregate.
+UE_API MIR::FType GetMaterialAttributesType(MIR::FEmitter& Em);
+
+// Returns whether Type is the MaterialAttributes aggregate type.
+UE_API bool IsMaterialAttributes(MIR::FEmitter& Em, MIR::FType Type);
+
+// Emits a MaterialAttributes value with every attribute set to its default.
+UE_API MIR::FValueRef EmitDefaultMaterialAttributes(MIR::FEmitter& Em);
+
+// Inverse of TypeFromMaterialValue. Returns the EMaterialValueType that best matches the given MIR type,
 // or MCT_Unknown when no exact mapping exists. Useful when an MIR value has no backing UObject (e.g. textures produced
 // by an FExtern) and the legacy material API still needs an EMaterialValueType.
 UE_API EMaterialValueType MaterialValueTypeFromMIRType(MIR::FType Type);
@@ -72,30 +99,19 @@ UE_API MIR::FValueRef EmitTextureFromCollection(MIR::FEmitter& Em, MIR::FValueRe
 // Returns the runtime element count of a texture collection.
 UE_API MIR::FValueRef EmitTextureCollectionCount(MIR::FEmitter& Em, MIR::FValueRef Collection);
 
-// Resolves a material declaration extern with its frontend-owned MIR return type.
-UE_API MIR::FExternFromMaterialDecl MakeExternFromMaterialDecl(FName Name);
-
-// Emits a zero-argument material declaration implemented by a feature module, or returns null when unhandled.
-UE_API MIR::FValueRef TryEmitFeatureOwnedExternFromMaterialDecl(MIR::FEmitter& Em, FName Name);
+// The maximum number of arguments EmitExternFromMaterialDecl() can pass to an extern.
+inline constexpr int32 MaxExternFromMaterialDeclArguments = 4;
 
 // Returns true if a static bool parameter is emitted as a dynamic branch: its expression is dynamic, or the static
 // parameter set holds it and it is forced dynamic. Forced means absent from the shader map id's static switches when
 // translating for an id, otherwise forced by the static switch branch override registry on the emitter's shader platform.
 UE_API bool IsStaticSwitchBranchDynamic(MIR::FEmitter& Em, const UMaterialExpressionStaticBoolParameter* Expression);
 
-template <typename... TArguments>
-requires (std::same_as<TArguments, MIR::FValueRef> && ...)
-MIR::FValueRef EmitExternFromMaterialDecl(MIR::FEmitter& Em, FName Name, TArguments... Arguments)
-{
-	if constexpr (sizeof...(Arguments) == 0)
-	{
-		if (MIR::FValueRef Value = TryEmitFeatureOwnedExternFromMaterialDecl(Em, Name))
-		{
-			return Value;
-		}
-	}
-	return Em.Extern(MakeExternFromMaterialDecl(Name), Arguments...);
-}
+// Emits the extern implementing the FMaterialExternalCodeDeclaration with given name, as defined in the file
+// BaseMaterialExpressions.ini, passing it at most MaxExternFromMaterialDeclArguments arguments. A name that does not
+// map to any declaration is reported as an error when the extern is analyzed.
+UE_API MIR::FValueRef EmitExternFromMaterialDecl(MIR::FEmitter& Em, FName Name, TConstArrayView<MIR::FValueRef> Arguments = {});
+
 
 // Maps a MIR analysis stage to its EShaderFrequency mask bit, for recording which shader stages reference a uniform.
 UE_API EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage);

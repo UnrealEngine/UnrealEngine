@@ -23,7 +23,6 @@ class FMaterialShaderMapId;
 class FMemStackBase;
 class ITargetPlatform;
 class UMaterial;
-class UMaterialAggregate;
 class UMaterialExpression;
 class UMaterialExpressionCustomOutput;
 class UMaterialExpressionMaterialFunctionCall;
@@ -34,7 +33,6 @@ class UTextureCollection;
 
 struct FExpressionInput;
 struct FExpressionOutput;
-struct FMaterialAggregateAttribute;
 struct FMaterialExternalCodeDeclaration;
 struct FMaterialInputDescription;
 struct FMaterialInsights;
@@ -49,6 +47,7 @@ namespace MIR
 {
 	class FEmitter;
 	class FModule;
+	struct FAggregate;
 	struct FBlock;
 	struct FExtern;
 	struct FExternImpl;
@@ -60,6 +59,7 @@ namespace MIR
 	struct FSubgraphContext;
 	struct FType;
 	struct FValue;
+	struct FValueRef;
 	struct FUserData;
 	struct FPreshaderEmitter;
 

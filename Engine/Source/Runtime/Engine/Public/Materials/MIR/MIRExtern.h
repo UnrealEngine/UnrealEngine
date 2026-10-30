@@ -318,32 +318,6 @@ concept CExternHasEmitDebugInfo = requires(const T& Self, FString& Out)
 	{ Self.EmitDebugInfo(Out) } -> std::same_as<void>;
 };
 
-// Built-in extern definition that uses an FMaterialExternalCodeDeclaration declaration as defined in
-// the file BaseMaterialExpressions.ini.
-struct FExternFromMaterialDecl
-{
-	// Name of the referenced external code declaration.
-	FName Name;
-
-	// Pointer to the resolved declaration with the given name, if any.
-	// Note: If the given name does not map to any existing declaration, this will be null.
-	const FMaterialExternalCodeDeclaration* Declaration;
-
-	// Optional caller-supplied return type for declarations whose type is defined outside MIR.
-	MIR::FType ReturnTypeOverride{};
-
-	// Implementation of the CExternDefinition concept.
-	UE_API FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration);
-	UE_API FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration, MIR::FType ReturnType);
-	UE_API FExternFromMaterialDecl(FName Name);
-	UE_API MIR::FExternInfo GetInfo() const;
-	UE_API void Analyze(FExternAnalysisContext& Context);
-	UE_API void AnalyzeInStage(FExternAnalysisContext& Context, EStage Stage);
-	UE_API void ToHLSL(FExternPrinterHLSL& Printer) const;
-	UE_API void EmitDebugInfo(FString& Out) const;
-	UE_API void CopyTo(FExternFromMaterialDecl& Other) const;
-};
-
 // Helper function to create a material domain mask from a static list.
 // Use when initializing `FExternInline::MaterialDomainMask`, example:
 //     MakeDomainMask(MD_Opaque, MD_DeferredDecal);

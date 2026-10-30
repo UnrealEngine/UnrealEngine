@@ -21,7 +21,7 @@ enum class ETypeKind : uint8
 	Poison, 	// An invalid or error type.
 	Void,  		// The void type, representing no value.
 	Primitive, 	// A numeric, vector, or matrix type (e.g. float, float4, float4x4).
-	Aggregate,	// A material aggregate.
+	Aggregate,	// An aggregate declared in the module (see FAggregate).
 	UserType,	// A user-defined type.
 
 	// Opaque Objects
@@ -196,9 +196,6 @@ struct FType
 	// Returns the FType corresponding to a given UE::Shader::FType.
 	UE_API static FType FromShaderType(const UE::Shader::FType& InShaderType);
 	
-	// Returns the FType corresponding to a given EMaterialValueType.
-	UE_API static FType FromMaterialValueType(EMaterialValueType Type);
-
 	// Returns the FType corresponding to a given EMaterialParameterType.
 	UE_API static FType FromMaterialParameterType(EMaterialParameterType Type);
 	
@@ -251,8 +248,8 @@ struct FType
 	// Double inverse matrix flag is only supported for EScalarKind::Double and 4x4 dimensions.
 	UE_API static FType MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns, bool bIsDoubleInverseMatrix = false);
 
-	// Returns the aggregate type associated with the given material aggregate definition.
-	UE_API static FType MakeAggregate(const UMaterialAggregate* Aggregate);
+	// Returns the aggregate type associated with the given aggregate declaration.
+	UE_API static FType MakeAggregate(const FAggregate* Aggregate);
 
 	// Returns the user-defined type associated with the given descriptor.
 	UE_API static FType MakeUserType(const FUserType* UserType);
@@ -386,8 +383,8 @@ struct FType
 	// If this is a matrix type, returns its primitive info. Otherwise, returns None.
 	TOptional<FPrimitive> AsMatrix() const { return IsMatrix() ? Primitive : TOptional<FPrimitive>{}; }
 
-	// If this is an aggregate type, returns a pointer to the UMaterialAggregate definition. Otherwise, returns nullptr.
-	const UMaterialAggregate* AsAggregate() const { return Is(ETypeKind::Aggregate) ? Aggregate : nullptr; }
+	// If this is an aggregate type, returns its declaration. Otherwise, returns nullptr.
+	const FAggregate* AsAggregate() const { return Is(ETypeKind::Aggregate) ? Aggregate : nullptr; }
 
 	// If this is a user type, returns its descriptor. Otherwise, returns nullptr.
 	const FUserType* AsUserType() const
@@ -417,8 +414,8 @@ private:
 		// The primitive type information.
 		FPrimitive Primitive;
 
-		// Pointer to the material aggregate.
-		const UMaterialAggregate* Aggregate;
+		// Pointer to the aggregate declaration (see FAggregate).
+		const FAggregate* Aggregate;
 
 		// Pointer to the user-owned type descriptor.
 		const FUserType* UserType;
@@ -432,6 +429,74 @@ private:
 static_assert(sizeof(MIR::FType) % alignof(void*) == 0);
 static_assert(sizeof(MIR::FType) == 16);
 static_assert(std::is_trivially_destructible_v<MIR::FType>);
+
+enum class EAggregateAttributeFlags : uint8
+{
+	None = 0,
+
+	// Branches over the aggregate select this attribute in a branch of its own rather than fusing it with the other
+	// attributes, so that it can be evaluated without pulling in the rest of the arms.
+	BranchSeparately = 1 << 0,
+
+	// Prefer half precision. Reads of the attribute resolve to half and its field is declared at material float precision.
+	// Without HalfPrecision or FullPrecision, the analyzer's default precision rules apply.
+	HalfPrecision = 1 << 1,
+
+	// Force full precision. Mutually exclusive with HalfPrecision.
+	FullPrecision = 1 << 2,
+
+	// The attribute is unset (null) unless explicitly assigned: constructing the aggregate does not default it.
+	Optional = 1 << 3,
+};
+
+ENUM_CLASS_FLAGS(EAggregateAttributeFlags);
+
+// Describes an attribute of an aggregate.
+struct FAggregateAttribute
+{
+	// The attribute name. Must be unique within the aggregate.
+	FName Name;
+
+	// The attribute type.
+	FType Type;
+
+	// The value of a scalar or vector attribute when the aggregate is constructed without assigning it. Components are
+	// cast to the attribute type and those in excess are ignored. Matrix attributes default to zero.
+	FVector4f DefaultValue = FVector4f::Zero();
+
+	// Additional attribute flags.
+	EAggregateAttributeFlags Flags = EAggregateAttributeFlags::None;
+};
+
+// Emits the value of the non-optional attribute at AttributeIndex when an aggregate is constructed without assigning it.
+// Returning null gives the attribute its default: its DefaultValue for primitives, a default constructed value for
+// nested aggregates and a default slab for SubstrateData.
+using FAggregateConstructor = FValueRef (*)(FEmitter& Emitter, const FAggregate& Aggregate, int32 AttributeIndex);
+
+// An aggregate (a struct of named attributes). Its address identifies the type. The user owns it and must keep it, and
+// the attributes it views, alive as long as any module referencing it.
+struct FAggregate
+{
+	// The aggregate name, used in diagnostics and as its type name in generated code.
+	FName Name;
+
+	// The aggregate attributes in declaration order.
+	TConstArrayView<FAggregateAttribute> Attributes;
+
+	// Optional. Emits the value of attributes left unassigned when constructing the aggregate. When null, attributes
+	// get their default (see FAggregateConstructor).
+	FAggregateConstructor Constructor = nullptr;
+
+	// Asserts that the aggregate is well formed: attribute types are primitive, SubstrateData or aggregate, and no
+	// attribute is both half and full precision. Attribute names are not checked, as they come from user content.
+	UE_API void Validate() const;
+
+	// Returns the index of the attribute with given name, or INDEX_NONE if not found.
+	UE_API int32 FindAttributeIndex(FName AttributeName) const;
+
+	// Returns whether all specified flags are set on the attribute at AttributeIndex.
+	bool HasAttributeFlags(int32 AttributeIndex, EAggregateAttributeFlags InFlags) const { return EnumHasAllFlags(Attributes[AttributeIndex].Flags, InFlags); }
+};
 
 } // namespace MIR
 

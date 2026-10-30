@@ -723,6 +723,9 @@ void FMaterialAttributeDefinitionMap::AddCustomAttributeInner(
 	// Make sure that we init CustomAttributes before DDCString is initialized (before first shader load)
 	check(AttributeDDCString.Len() == 0);
 
+	// Custom outputs become slots of MaterialAttributes, so they can't be MaterialAttributes themselves.
+	checkf(ValueType != MCT_MaterialAttributes, TEXT("Custom output attribute (%s) can't be of type MaterialAttributes."), *AttributeName);
+
 #if WITH_EDITOR
 	// Custom-output slots in the MaterialAttributes aggregate are baked at first access. Late registration would be dropped.
 	checkf(!MaterialAttributesAggregate::IsBuilt(),

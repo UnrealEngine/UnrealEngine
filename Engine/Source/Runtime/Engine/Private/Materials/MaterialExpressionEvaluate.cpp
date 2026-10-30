@@ -6,7 +6,6 @@
 #include "Materials/MaterialToMIRVirtualTexture.h"
 #include "Materials/MIR/MIRUtils.h"
 #include "Materials/MIR/MIREmitter.h"
-#include "Materials/MaterialAggregate.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialToMIR.h"
@@ -556,7 +555,7 @@ private:
 					{
 						Value = ParsePrimitiveConstructor(Type);
 					}
-					else if (const UMaterialAggregate* Aggregate = Type.AsAggregate())
+					else if (const MIR::FAggregate* Aggregate = Type.AsAggregate())
 					{
 						Value = ParseAggregateConstructor(Aggregate);
 					}
@@ -633,7 +632,7 @@ private:
 			{
 				EE_CHECK();
 
-				if (const UMaterialAggregate* Aggregate = Type.AsAggregate())
+				if (const MIR::FAggregate* Aggregate = Type.AsAggregate())
 				{
 					Initializer = ParseAggregateConstructor(Aggregate);
 				}
@@ -866,7 +865,7 @@ private:
 				return;
 			}
 
-			const UMaterialAggregate* AggDef = Target->Type.AsAggregate();
+			const MIR::FAggregate* AggDef = Target->Type.AsAggregate();
 			FName AttribName = AggDef->Attributes[AttribIndex].Name;
 			MIR::FAttributeAssignment Assignment{ AttribName, Rhs };
 			Target = Em.Aggregate(AggDef, Target, TConstArrayView<MIR::FAttributeAssignment>{ &Assignment, 1 });
@@ -1124,17 +1123,12 @@ private:
 				Consume(')');
 				EE_CHECK();
 
-				// Dispatch by argument count (Em.Extern is variadic template).
-				switch (Args.Num())
+				if (Args.Num() > MaterialToMIR::MaxExternFromMaterialDeclArguments)
 				{
-					case 1: return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args[0]);
-					case 2: return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args[0], Args[1]);
-					case 3: return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args[0], Args[1], Args[2]);
-					case 4: return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args[0], Args[1], Args[2], Args[3]);
-					default:
-						Errorf(TEXT("Too many arguments for extern '%.*s' (max supported is 4)."), IdentName.Len(), IdentName.GetData());
-						return {};
+					Errorf(TEXT("Too many arguments for extern '%.*s' (max supported is %d)."), IdentName.Len(), IdentName.GetData(), MaterialToMIR::MaxExternFromMaterialDeclArguments);
+					return {};
 				}
+				return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternName, Args);
 			}
 
 			// Zero-argument extern declaration.
@@ -1180,7 +1174,7 @@ private:
 				// Texture pin types are opaque objects; the input already carries its concrete type, so don't cast.
 				if (!(ValueType & MCT_Texture))
 				{
-					Value = Em.Cast(Value, MIR::FType::FromMaterialValueType(ValueType));
+					Value = Em.Cast(Value, MaterialToMIR::TypeFromMaterialValue(Em, ValueType));
 					EE_CHECK();
 				}
 			}
@@ -1192,7 +1186,7 @@ private:
 		// Supports either positional or named attribute initialization, but not both.
 		// Positional: { float3(1,0,0), ... }
 		// Named:      { .BaseColor = float3(1,0,0), ... }
-		FValueRef ParseAggregateConstructor(const UMaterialAggregate* Aggregate)
+		FValueRef ParseAggregateConstructor(const MIR::FAggregate* Aggregate)
 		{
 			const int32 NumAttributes = Aggregate->Attributes.Num();
 			MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ NumAttributes };
@@ -1229,7 +1223,7 @@ private:
 						AttributeName = FName(LookaheadStr);
 
 						// Validate the attribute name exists in the aggregate.
-						if (Aggregate->FindAttributeIndexByName(AttributeName) == INDEX_NONE)
+						if (Aggregate->FindAttributeIndex(AttributeName) == INDEX_NONE)
 						{
 							Errorf(TEXT("'%.*s' is not an attribute of this aggregate type."), LookaheadStr.Len(), LookaheadStr.GetData());
 							return {};
@@ -1385,7 +1379,7 @@ private:
 						// Texture pin types are opaque objects; the input already carries its concrete type, so don't cast.
 						if (!(ValueType & MCT_Texture))
 						{
-							Expr.Value = Em.Cast(Expr.Value, MIR::FType::FromMaterialValueType(ValueType));
+							Expr.Value = Em.Cast(Expr.Value, MaterialToMIR::TypeFromMaterialValue(Em, ValueType));
 							EE_CHECK();
 						}
 					}
@@ -1494,7 +1488,7 @@ private:
 					Scan();
 					EE_CHECK();
 
-					Expr.Value = ParseAggregateConstructor(MaterialAttributesAggregate::Get());
+					Expr.Value = ParseAggregateConstructor(MaterialToMIR::GetMaterialAttributesAggregate(Em));
 					break;
 				}
 
@@ -1537,9 +1531,9 @@ private:
 					}
 					Expr.Mask = Composed;
 				}
-				else if (const UMaterialAggregate* Aggregate = Expr.Value->Type.AsAggregate())
+				else if (const MIR::FAggregate* Aggregate = Expr.Value->Type.AsAggregate())
 				{
-					int32 AttrIndex = Aggregate->FindAttributeIndexByName(FName(LookaheadStr));
+					int32 AttrIndex = Aggregate->FindAttributeIndex(FName(LookaheadStr));
 					if (AttrIndex == INDEX_NONE)
 					{
 						Errorf(TEXT("Aggregate does not have attribute '%.*s'."), LookaheadStr.Len(), LookaheadStr.GetData());
@@ -1645,7 +1639,7 @@ private:
 				case TK_bool:               Type = MIR::FType::MakeBoolVector(LookaheadArity); break;
 				case TK_int:                Type = MIR::FType::MakeIntVector(LookaheadArity); break;
 				case TK_float:              Type = MIR::FType::MakeFloatVector(LookaheadArity); break;
-				case TK_FMaterialAttributes: Type = MIR::FType::MakeAggregate(MaterialAttributesAggregate::Get()); break;
+				case TK_FMaterialAttributes: Type = MaterialToMIR::GetMaterialAttributesType(Em); break;
 				case TK_ObjectType:         Type = LookaheadType; break;
 				default:
 					SyntaxError();

@@ -270,21 +270,6 @@ public:
 	// Returns the internal memory allocator backing all module-owned allocations.
 	FMemStackBase& GetAllocator() { return Allocator; }
 
-	// Allocates a chunk of memory using the module's internal memory block, to be used
-	// by the user as they see fit.
-	// Note: The returned array has the same lifetime as this module.
-	void* Allocate(size_t Size, size_t Alignment) { return Allocator.Alloc(Size, Alignment); }
-
-	// Allocates an array of elements using the module's internal memory block, to be used
-	// by the user as they see fit.
-	// Note: The returned array has the same lifetime as this module.
-	template <typename T>
-	TArrayView<T> AllocateArray(int32 Count)
-	{
-		static_assert(TIsTriviallyCopyAssignable<T>::Value);
-		return { (T*)Allocate(sizeof(T) * Count, alignof(T)), Count };
-	}
-
 	const FSubstrateData& GetSubstrateData() const
 	{
 		return SubstrateData;

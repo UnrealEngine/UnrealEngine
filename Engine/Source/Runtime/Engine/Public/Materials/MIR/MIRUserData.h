@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Materials/MIR/MIRCommon.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Misc/MemStack.h"
 #include "Templates/UnrealTemplate.h"
@@ -24,6 +25,7 @@ namespace MIR {
 // along two axes, ownership-only vs. registered, and store-value vs. construct-in-place:
 //
 //   New<T>(Args...)              Construct, owned, NOT registered. Returns the new pointer.
+//   NewArray<T>(Count)           Default construct Count elements, owned, NOT registered. Returns the new array.
 //   Set<T>(Name, Value)          Register Value under (Name, T).
 //   SetNew<T>(Name, Args...)     Construct in-place AND register under (Name, T). Returns the new pointer.
 //   GetOrSet<T>(Name, Value)     Return the existing entry, or Set Value. Returns a reference.
@@ -43,6 +45,11 @@ struct FUserData
 	// locate it. Use this when you need an arena-allocated object whose lookup is handled elsewhere.
 	template <typename T, typename... TArgs>
 	T* New(TArgs&&... Args);
+
+	// Constructs Count default initialized T in container-owned memory and returns the array. Like New<T>(), the
+	// elements are owned but NOT registered.
+	template <typename T>
+	TArrayView<T> NewArray(int32 Count);
 
 	// Registers Value under (Name, T). Latest call wins for that key.
 	template <typename T>
@@ -133,6 +140,22 @@ T* FUserData::New(TArgs&&... Args)
 		DeferDestruct(Ptr, +[] (void* P) { static_cast<T*>(P)->~T(); });
 	}
 	return Ptr;
+}
+
+template <typename T>
+TArrayView<T> FUserData::NewArray(int32 Count)
+{
+	check(Count >= 0);
+	T* Ptr = static_cast<T*>(Allocator.Alloc(sizeof(T) * Count, alignof(T)));
+	for (int32 i = 0; i < Count; ++i)
+	{
+		new (&Ptr[i]) T{};
+		if constexpr (!std::is_trivially_destructible_v<T>)
+		{
+			DeferDestruct(&Ptr[i], +[] (void* P) { static_cast<T*>(P)->~T(); });
+		}
+	}
+	return { Ptr, Count };
 }
 
 template <typename T, typename... TArgs>

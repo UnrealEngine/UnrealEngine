@@ -2,6 +2,7 @@
 
 #include "Materials/MIR/MIREmitter.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Count.h"
 #include "Algo/Unique.h"
 #include "Engine/Texture.h"
@@ -20,7 +21,6 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionUtils.h"
-#include "Materials/MaterialToMIR.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialSharedPrivate.h"
@@ -667,37 +667,6 @@ FValueRef FEmitter::GetCommonType(TConstArrayView<FValueRef> Values, FType& OutC
 	return Error(ErrorMsg);
 }
 
-FValueRef FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex, FType& OutType)
-{
-	check(AttributeIndex >= 0);
-
-	if (AttributeIndex >= Aggregate->Attributes.Num())
-	{
-		return Errorf(TEXT("Invalid attribute index %d for material aggregate '%s'. Index is out of range (Num = %d)."),
-			AttributeIndex, *Aggregate->GetName(), Aggregate->Attributes.Num());
-	}
-
-	switch (Aggregate->Attributes[AttributeIndex].Type)
-	{
-		case EMaterialAggregateAttributeType::Bool1: OutType = FType::MakeVector(EScalarKind::Boolean, 1); return {};
-		case EMaterialAggregateAttributeType::Bool2: OutType = FType::MakeVector(EScalarKind::Boolean, 2); return {};
-		case EMaterialAggregateAttributeType::Bool3: OutType = FType::MakeVector(EScalarKind::Boolean, 3); return {};
-		case EMaterialAggregateAttributeType::Bool4: OutType = FType::MakeVector(EScalarKind::Boolean, 4); return {};
-		case EMaterialAggregateAttributeType::UInt1: OutType = FType::MakeVector(EScalarKind::Integer, 1); return {};
-		case EMaterialAggregateAttributeType::UInt2: OutType = FType::MakeVector(EScalarKind::Integer, 2); return {};
-		case EMaterialAggregateAttributeType::UInt3: OutType = FType::MakeVector(EScalarKind::Integer, 3); return {};
-		case EMaterialAggregateAttributeType::UInt4: OutType = FType::MakeVector(EScalarKind::Integer, 4); return {};
-		case EMaterialAggregateAttributeType::Float1: OutType = FType::MakeVector(EScalarKind::Float, 1); return {};
-		case EMaterialAggregateAttributeType::Float2: OutType = FType::MakeVector(EScalarKind::Float, 2); return {};
-		case EMaterialAggregateAttributeType::Float3: OutType = FType::MakeVector(EScalarKind::Float, 3); return {};
-		case EMaterialAggregateAttributeType::Float4: OutType = FType::MakeVector(EScalarKind::Float, 4); return {};
-		case EMaterialAggregateAttributeType::MaterialAttributes: OutType = FType::MakeAggregate(MaterialAttributesAggregate::Get()); return {};
-		case EMaterialAggregateAttributeType::SubstrateData: OutType = FType::MakeSubstrateData(); return {};
-		case EMaterialAggregateAttributeType::Aggregate: OutType = FType::MakeAggregate(Aggregate->Attributes[AttributeIndex].Aggregate.Get()); return {};
-		default: UE_MIR_UNREACHABLE();
-	}
-}
-
 /*-------------------------------- Input management --------------------------------*/
 
 FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
@@ -934,18 +903,18 @@ FValueRef FEmitter::CheckIsTexture(FValueRef Value)
 	return Value;
 }
 
-FValueRef FEmitter::CheckIsAggregate(FValueRef Value, const UMaterialAggregate* Aggregate)
+FValueRef FEmitter::CheckIsAggregate(FValueRef Value, const FAggregate* Aggregate)
 {
 	if (Value.IsNotPoison())
 	{
-		const UMaterialAggregate* ValueAggregate = Value->Type.AsAggregate();
+		const FAggregate* ValueAggregate = Value->Type.AsAggregate();
 		if (!ValueAggregate)
 		{
 			return Errorf(Value, TEXT("Expected an aggregate value, got a '%s' instead."), *Value->Type.GetSpelling());
 		}
 		if (Aggregate && ValueAggregate != Aggregate)
 		{
-			return Errorf(Value, TEXT("Expected a value of aggregate type '%s', got a value of aggregate type '%s' instead."), *Aggregate->GetName(), *Value->Type.AsAggregate()->GetName());
+			return Errorf(Value, TEXT("Expected a value of aggregate type '%s', got a value of aggregate type '%s' instead."), *Aggregate->Name.ToString(), *ValueAggregate->Name.ToString());
 		}
 	}
 	return Value;
@@ -1313,7 +1282,7 @@ FValueRef FEmitter::ConstantDefault(FType Type)
 			return EmitPrototype(*this, *Composite);
 		}
 	}
-	else if (const UMaterialAggregate* TypeAggregate = Type.AsAggregate())
+	else if (const FAggregate* TypeAggregate = Type.AsAggregate())
 	{
 		return Aggregate(TypeAggregate);
 	}
@@ -2254,32 +2223,38 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 	return ResultRef;
 }
 
-FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate)
+FValueRef FEmitter::Aggregate(const FAggregate* InAggregate)
 {
 	return Aggregate(InAggregate, {}, TConstArrayView<FValueRef>{});
 }
 
-FValueRef FEmitter::ConstantAttributeDefault(const FMaterialAggregateAttribute& Attribute)
+// Emits the default value of an aggregate attribute, see FAggregateConstructor.
+static FValueRef EmitAttributeDefault(FEmitter& Em, const FAggregate& InAggregate, int32 AttributeIndex)
 {
-	switch (Attribute.Type)
+	const FAggregateAttribute& Attribute = InAggregate.Attributes[AttributeIndex];
+	if (TOptional<FPrimitive> PrimitiveType = Attribute.Type.AsPrimitive())
 	{
-		case EMaterialAggregateAttributeType::Bool1: return ConstantBool((bool)Attribute.DefaultValue.X);
-		case EMaterialAggregateAttributeType::Bool2: return ConstantBool2((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y);
-		case EMaterialAggregateAttributeType::Bool3: return ConstantBool3((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z);
-		case EMaterialAggregateAttributeType::Bool4: return ConstantBool4((bool)Attribute.DefaultValue.X, (bool)Attribute.DefaultValue.Y, (bool)Attribute.DefaultValue.Z, (bool)Attribute.DefaultValue.W);
-		case EMaterialAggregateAttributeType::UInt1: return ConstantInt((TInteger)Attribute.DefaultValue.X);
-		case EMaterialAggregateAttributeType::UInt2: return ConstantInt2({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y });
-		case EMaterialAggregateAttributeType::UInt3: return ConstantInt3({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z });
-		case EMaterialAggregateAttributeType::UInt4: return ConstantInt4({ (TInteger)Attribute.DefaultValue.X, (TInteger)Attribute.DefaultValue.Y, (TInteger)Attribute.DefaultValue.Z, (TInteger)Attribute.DefaultValue.W });
-		case EMaterialAggregateAttributeType::Float1: return ConstantFloat((TFloat)Attribute.DefaultValue.X);
-		case EMaterialAggregateAttributeType::Float2: return ConstantFloat2({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y });
-		case EMaterialAggregateAttributeType::Float3: return ConstantFloat3({ (TFloat)Attribute.DefaultValue.X, (TFloat)Attribute.DefaultValue.Y, (TFloat)Attribute.DefaultValue.Z });
-		case EMaterialAggregateAttributeType::Float4: return ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
-		case EMaterialAggregateAttributeType::MaterialAttributes: return Aggregate(MaterialAttributesAggregate::Get());
-		case EMaterialAggregateAttributeType::SubstrateData: return SubstrateDefaultSlab();
-		case EMaterialAggregateAttributeType::Aggregate: return Aggregate(Attribute.Aggregate);
-		default: UE_MIR_UNREACHABLE();
+		if (PrimitiveType->IsMatrix())
+		{
+			return Em.ConstantDefault(Attribute.Type);
+		}
+
+		FValueRef Components[4];
+		for (int32 i = 0; i < PrimitiveType->NumComponents(); ++i)
+		{
+			Components[i] = Em.ConstantScalar(PrimitiveType->ScalarKind, Attribute.DefaultValue[i]);
+		}
+		return PrimitiveType->IsScalar() ? Components[0] : Em.Vector(Components[0], Components[1], Components[2], Components[3]);
 	}
+	else if (const FAggregate* NestedAggregate = Attribute.Type.AsAggregate())
+	{
+		return Em.Aggregate(NestedAggregate);
+	}
+	else if (Attribute.Type.IsSubstrateData())
+	{
+		return Em.SubstrateDefaultSlab();
+	}
+	UE_MIR_UNREACHABLE();
 }
 
 
@@ -2333,58 +2308,12 @@ FValueRef FEmitter::SubsurfaceColorDefault()
 	}
 }
 
-// Same as FEmitter::ConstantAttributeDefault but for the MaterialAttributes aggregate, where a few
-// properties have legacy defaults that don't fall out of the attribute's type. Anything not
-// special-cased here falls through to the generic per-type default.
-// MIR_TODO: move this function together with handling of MaterialAttributes aggregate out of the Emitter and make the Emitter
-// provide an API detached from UMaterialAggregates to declare aggregate-layouts.
-static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterialAggregateAttribute& Attribute, EMaterialProperty Property)
-{
-    const UMaterial* Material = Em.GetBaseMaterial();
-    const bool bIsTangentSpaceNormal = Em.GetMaterialDomain() == MD_DeferredDecal || Material->bTangentSpaceNormal;
-
-	static const FName NAME_VertexNormal = TEXT("VertexNormal");
-	static const FName NAME_VertexTangent = TEXT("VertexTangent");
-	switch (Property)
-	{
-		case MP_Normal:
-			return bIsTangentSpaceNormal
-				? Em.ConstantFloat3({ 0.0f, 0.f, 1.f })
-				: Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
-
-		case MP_Tangent:
-			return bIsTangentSpaceNormal
-				? Em.ConstantFloat3({ 1.0f, 0.f, 0.f })
-				: Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexTangent);
-
-		case MP_ShadingModel:
-			return Em.ConstantInt((TInteger)Em.GetMaterialInterface()->GetShadingModels().GetFirstShadingModel());
-
-		case MP_Displacement:
-			// Initialize with an out-of-range sentinel (-1) rather than the registered pin default (0.5), so an unconnected
-			// pin is distinguishable from a legitimately authored value in [0,1] during usage detection.
-			return Em.ConstantFloat(-1.0f);
-
-		case MP_SubsurfaceColor:
-			return Em.SubsurfaceColorDefault();
-	}
-
-	// Texture coordinates default to a pass-through of the vertex texture coordinates, not to a zero value (see FMaterialAttributeDefinition::CompileDefaultValue)
-	if ((Property >= MP_CustomizedUVs0) && (Property <= MP_LastCustomizedUVs))
-	{
-		return MaterialToMIR::EmitTexCoord(Em, Property - MP_CustomizedUVs0);
-	}
-
-	// Default to generic default values by type.
-	return Em.ConstantAttributeDefault(Attribute);
-}
-
-FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
+FValueRef FEmitter::Aggregate(const FAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues)
 {
 	// ComponentMask dictates the maximum number of attributes an aggregate can have.
 	if (InAggregate->Attributes.Num() > sizeof(MIR::FComponentMask) * 8)
 	{
-		return Errorf({}, TEXT("Aggregate '%s' number of attributes (%d) exceeds maximum allowed (%d)."), *InAggregate->GetName(), InAggregate->Attributes.Num(), (int32)(sizeof(MIR::FComponentMask) * 8));
+		return Errorf({}, TEXT("Aggregate '%s' number of attributes (%d) exceeds maximum allowed (%d)."), *InAggregate->Name.ToString(), InAggregate->Attributes.Num(), (int32)(sizeof(MIR::FComponentMask) * 8));
 	}
 
 	// Check that the specified prototype (if any) aggregate matches the one provided.
@@ -2396,57 +2325,39 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 		return InPrototype;
 	}
 
-	const bool bIsMaterialAttributes = InAggregate == MaterialAttributesAggregate::Get();
 	FComposite* AggregateValue = MakeCompositePrototype(*this, FType::MakeAggregate(InAggregate), InAggregate->Attributes.Num());
+	uint64 NonNullAttributesMask = 0;
 
 	TArrayView<FValue*> Components = AggregateValue->GetMutableComponents();
 	for (int32 i = 0; i < Components.Num(); ++i)
 	{
 		FValueRef Value = AttributeValues.IsValidIndex(i) ? AttributeValues[i] : FValueRef{};
-		
-		// Whether this attribute is a custom output.
-		const bool bIsCustomOutputSlot = bIsMaterialAttributes && MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
-
 		if (Value)
 		{
-			FType AttributeType;
-			if (FValueRef ErrorValue = GetMaterialAggregateAttributeType(InAggregate, i, AttributeType))
-			{
-				Components[i] = ErrorValue;
-			}
-			else
-			{
-				Components[i] = Cast(Value, AttributeType);
-			}
+			Components[i] = Cast(Value, InAggregate->Attributes[i].Type);
 		}
 		else if (InPrototype)
 		{
 			Components[i] = Subscript(InPrototype, i);
 		}
-		else if (bIsCustomOutputSlot)
+		else if (!InAggregate->HasAttributeFlags(i, EAggregateAttributeFlags::Optional))
 		{
-			// Leave unassigned custom-output slots null. Do not synthesize defaults.
-			Components[i] = nullptr;
-		}
-		else if (bIsMaterialAttributes)
-		{
-			Components[i] = EmitMaterialAttributeDefaultValue(*this, InAggregate->Attributes[i], MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i));
-		}
-		else
-		{
-			Components[i] = ConstantAttributeDefault(InAggregate->Attributes[i]);
+			const FValueRef Constructed = InAggregate->Constructor ? InAggregate->Constructor(*this, *InAggregate, i) : FValueRef{};
+			Components[i] = Constructed ? Constructed : EmitAttributeDefault(*this, *InAggregate, i);
 		}
 
-		if (bIsCustomOutputSlot && Components[i])
+		if (Components[i])
 		{
-			CustomAttributesBitmask |= (1ull << i);
+			NonNullAttributesMask |= 1ull << i;
 		}
 	}
+
+	NonNullAttributesMasks.FindOrAdd(InAggregate) |= NonNullAttributesMask;
 
 	return EmitPrototype(*this, *AggregateValue);
 }
 
-FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments)
+FValueRef FEmitter::Aggregate(const FAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments)
 {
 	// Check that the specified prototype (if any) aggregate matches the one provided.
 	InPrototype = CheckIsAggregate(InPrototype, InAggregate);
@@ -2465,7 +2376,7 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 	for (const FAttributeAssignment& Assignment : AttributeAssignments)
 	{
 		// Find the attribute index by name
-		int32 AttrIndex = InAggregate->FindAttributeIndexByName(Assignment.Name);
+		int32 AttrIndex = InAggregate->FindAttributeIndex(Assignment.Name);
 		if (AttrIndex != INDEX_NONE)
 		{
 			// If found, set the slot to the assignment value.
@@ -3946,35 +3857,39 @@ static FValueRef TryFoldOperator(FEmitter& Emitter, EOperator Op, FValueRef A, F
 	return {};
 }
 
-// UI prevents connecting a full FMaterialAttributes value to an operator input, but legacy content has that pattern.
+// UI prevents connecting an aggregate value (e.g. FMaterialAttributes) to an operator input, but legacy content has that pattern.
 // The legacy translator compiles such a value as the slot of whichever material attribute is being compiled, so the operator
-// result differs per attribute. Mirror that by applying the operator to every slot and returning a MaterialAttributes value.
-// The consumer then selects the slot for its attribute, e.g. ExtractAttributeIfMaterialAttributes on a Set/MakeMaterialAttributes pin.
-// Slots whose type the operator rejects hold a deferred error, reported only if a consumer reads that slot.
-static TOptional<FValueRef> TryLiftOperatorOverMaterialAttributes(FEmitter& Emitter, EOperator Op, FValueRef A, FValueRef B, FValueRef C)
+// result differs per attribute. Mirror that by applying the operator to each attribute of the first aggregate argument and
+// returning a value of that aggregate. The consumer then selects the attribute it needs. Other arguments are broadcast to every
+// attribute. Attributes whose type the operator rejects hold a deferred error, reported only if a consumer reads them.
+// Null attributes stay null.
+static TOptional<FValueRef> TryLiftOperatorOverAggregate(FEmitter& Emitter, EOperator Op, FValueRef A, FValueRef B, FValueRef C)
 {
-	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
-	auto IsMaterialAttributes = [MaterialAttributes](FValueRef Value)
+	const FAggregate* LiftedAggregate = nullptr;
+	for (FValueRef Argument : { A, B, C })
 	{
-		return Value && Value->Type.AsAggregate() == MaterialAttributes;
-	};
-	if (!IsMaterialAttributes(A) && !IsMaterialAttributes(B) && !IsMaterialAttributes(C))
+		LiftedAggregate = Argument ? Argument->Type.AsAggregate() : nullptr;
+		if (LiftedAggregate)
+		{
+			break;
+		}
+	}
+	if (!LiftedAggregate)
 	{
 		return {};
 	}
 
-	auto GetSlot = [&Emitter, &IsMaterialAttributes](FValueRef Value, int32 Index)
+	auto GetAttribute = [&Emitter, LiftedAggregate](FValueRef Value, int32 Index)
 	{
-		return IsMaterialAttributes(Value) ? Emitter.Subscript(Value, Index) : Value;
+		return (Value && Value->Type.AsAggregate() == LiftedAggregate) ? Emitter.Subscript(Value, Index) : Value;
 	};
 
-	TTemporaryArray<FValueRef> SlotValues{ MaterialAttributes->Attributes.Num() };
-	for (int32 Index = 0; Index < SlotValues.Num(); ++Index)
+	TTemporaryArray<FValueRef> AttributeValues{ LiftedAggregate->Attributes.Num() };
+	for (int32 Index = 0; Index < AttributeValues.Num(); ++Index)
 	{
-		// Operator returns null for a null slot, so an unassigned custom output stays unassigned.
-		SlotValues[Index] = Emitter.Operator(Op, GetSlot(A, Index), GetSlot(B, Index), GetSlot(C, Index));
+		AttributeValues[Index] = Emitter.Operator(Op, GetAttribute(A, Index), GetAttribute(B, Index), GetAttribute(C, Index));
 	}
-	return Emitter.Aggregate(MaterialAttributes, {}, SlotValues);
+	return Emitter.Aggregate(LiftedAggregate, {}, AttributeValues);
 }
 
 static FValueRef PatchOperatorArgumentsForCompatibilityProfile(FEmitter& Emitter, EOperator Op, FValueRef& A, FValueRef& B, FValueRef& C)
@@ -4119,7 +4034,7 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 
 	if (IsCompatibilityProfile())
 	{
-		if (TOptional<FValueRef> Lifted = TryLiftOperatorOverMaterialAttributes(*this, Op, A, B, C))
+		if (TOptional<FValueRef> Lifted = TryLiftOperatorOverAggregate(*this, Op, A, B, C))
 		{
 			return *Lifted;
 		}
@@ -4200,13 +4115,13 @@ static FComposite const* DecomposeAggregateValue(FEmitter& Em, FValueRef Value, 
 
 // Branches over aggregates are emitted per component rather than over the whole struct.
 // Components that are identical across arms (pointer-equal due to deduplication) are extracted directly and skip the branch entirely.
-// Components of an evaluated first material propertyget a branch of their own.
+// Components of attributes flagged EAggregateAttributeFlags::BranchSeparately get a branch of their own.
 // Everything else is fused into a single branch so the arms keep sharing their blocks. 
 // Since branch instruction emission is deferred, it is skipped when nothing differs.
 static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
 {
 	const FType Type = True->Type;
-	const UMaterialAggregate* Aggregate = Type.AsAggregate();
+	const FAggregate* Aggregate = Type.AsAggregate();
 
 	// Only aggregates have per-attribute components worth collapsing across arms.
 	if (!Aggregate)
@@ -4214,16 +4129,23 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 		return {};
 	}
 
-	const bool bIsMaterialAttributes = Aggregate == MaterialAttributesAggregate::Get();
 	const int32 NumComponents = Aggregate->Attributes.Num();
+	auto IsBranchedSeparately = [Aggregate](int32 Index)
+	{
+		return Aggregate->HasAttributeFlags(Index, EAggregateAttributeFlags::BranchSeparately);
+	};
+	const bool bHasSeparatelyBranchedAttributes = Algo::AnyOf(Aggregate->Attributes, [](const FAggregateAttribute& Attribute)
+	{
+		return EnumHasAnyFlags(Attribute.Flags, EAggregateAttributeFlags::BranchSeparately);
+	});
 
-	// The per-component comparison needs both arms as composites. MaterialAttributes arms that are not (e.g. an
-	// aggregate-typed extern) are decomposed anyway, since the evaluated-first peel must apply to every such branch.
+	// The per-component comparison needs both arms as composites. Arms that are not (e.g. an aggregate-typed extern)
+	// are decomposed anyway when some attribute branches separately, since that peel must apply to every such branch.
 	const MIR::FComposite* TrueAsComposite = True->As<MIR::FComposite>();
 	const MIR::FComposite* FalseAsComposite = False->As<MIR::FComposite>();
 	if (!TrueAsComposite || !FalseAsComposite)
 	{
-		if (!bIsMaterialAttributes)
+		if (!bHasSeparatelyBranchedAttributes)
 		{
 			return {};
 		}
@@ -4235,17 +4157,13 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 	TConstArrayView<FValue*> FalseComponents = FalseAsComposite->GetComponents();
 	check(TrueComponents.Num() == NumComponents && FalseComponents.Num() == NumComponents);
 
-	// Unlike built-in attributes, custom output attributes (those registered via AddCustomAttribute) are deliberately left null when unassigned.
-	// Generate an error if one branch writes a slot while the other leaves it null, to prevent uninitialized data from being read.
-	if (bIsMaterialAttributes)
+	// Unassigned Optional attributes stay null. Generate an error if one branch writes such an
+	// attribute while the other leaves it null, to prevent uninitialized data from being read.
+	for (int32 i = 0; i < NumComponents; ++i)
 	{
-		for (int32 i = 0; i < NumComponents; ++i)
+		if ((TrueComponents[i] == nullptr) != (FalseComponents[i] == nullptr))
 		{
-			const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
-			if (bIsCustomOutputSlot && ((TrueComponents[i] == nullptr) != (FalseComponents[i] == nullptr)))
-			{
-				return Em.Errorf({}, TEXT("Custom output '%s' is set on only one branch of an If -- must be set on both or neither."), *Aggregate->Attributes[i].Name.ToString());
-			}
+			return Em.Errorf({}, TEXT("Attribute '%s' is set on only one branch of an If -- must be set on both or neither."), *Aggregate->Attributes[i].Name.ToString());
 		}
 	}
 
@@ -4259,7 +4177,7 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 		{
 			bHasCollapsed = true;
 		}
-		else if (bIsMaterialAttributes && IsMaterialPropertyEvaluatedFirst(MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i)))
+		else if (IsBranchedSeparately(i))
 		{
 			bHasPeeled = true;
 		}
@@ -4291,7 +4209,7 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 		{
 			ResultComponents[i] = TrueComponents[i];
 		}
-		else if (bIsMaterialAttributes && IsMaterialPropertyEvaluatedFirst(MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i)))
+		else if (IsBranchedSeparately(i))
 		{
 			ResultComponents[i] = Em.Branch(Condition, TrueComponents[i], FalseComponents[i]);
 		}
@@ -4411,18 +4329,6 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 		return ErrorValue;
 	}
 
-	// MaterialAttributes is always per-stage, split the branch into one per stage and wrap them
-	// in a StageSwitch so each stage only pulls in its relevant subgraph.
-	if (CommonType.AsAggregate() == MaterialAttributesAggregate::Get())
-	{
-		FValueRef StageBranches[MIR::NumStages];
-		for (int Stage = 0; Stage < MIR::NumStages; ++Stage)
-		{
-			StageBranches[Stage] = EmitBranchImpl(*this, Condition, True->GetStageValue((MIR::EStage)Stage), False->GetStageValue((MIR::EStage)Stage));
-		}
-		return StageSwitch(CommonType, StageBranches);
-	}
-
 	return EmitBranchImpl(*this, Condition, True, False);
 }
 
@@ -4455,19 +4361,15 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 	// The final value of the subscript instruction should it be emitted 
 	FType SubscriptType;
 
-	if (const UMaterialAggregate* Aggregate = Value->Type.AsAggregate())
+	if (const FAggregate* Aggregate = Value->Type.AsAggregate())
 	{
 		// Make sure the attribute index is valid
 		if (!Aggregate->Attributes.IsValidIndex(Index))
 		{
-			return Errorf(Value, TEXT("Attribute index %d is out of range for material aggregate '%s'."), Index, *Aggregate->GetName());
+			return Errorf(Value, TEXT("Attribute index %d is out of range for aggregate '%s'."), Index, *Aggregate->Name.ToString());
 		}
 
-		// Get the type of the material attribute; the index was validated above so this cannot fail.
-		if (FValueRef ErrorValue = GetMaterialAggregateAttributeType(Aggregate, Index, SubscriptType))
-		{
-			return ErrorValue;
-		}
+		SubscriptType = Aggregate->Attributes[Index].Type;
 	}
 	else if (TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive())
 	{
@@ -6593,7 +6495,8 @@ FSubstrateOperator& FEmitter::GetSubstrateOperator()
 	return SubstrateTranslatorData->GetOperatorOnError();
 }
 
-void FEmitter::Initialize()
+FEmitter::FEmitter(FModule& InModule)
+	: Module{ &InModule }
 {
 	// Create and reference the true/false constants.
 	FConstant Temp = MakePrototype<FConstant>(FType::MakeBoolScalar());

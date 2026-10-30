@@ -16,6 +16,7 @@
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIRInternal.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/MaterialToMIRVirtualTexture.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
@@ -32,14 +33,27 @@
 
 using namespace MIR::PrintTokens;
 
+// The aggregates whose type was printed, which need a struct declaration (see GenerateMaterialAggregatesDeclarations).
+struct FAggregatesRequiringDeclaration
+{
+	// Each aggregate in the order it was first printed, mapped to the suffix that makes its HLSL type name unique among
+	// aggregates sharing its identifier, or INDEX_NONE if it needs none.
+	TMap<const MIR::FAggregate*, int32> Suffixes;
+
+	// The number of aggregates added with each identifier.
+	TMap<FString, int32> IdentifierCounts;
+
+	void Add(const MIR::FAggregate* Aggregate);
+};
+
 struct FPrinter
 {
 	FString Buffer;
 	bool bFirstListItem = false;
 	int32 Tabs = 0;
-	TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration;
+	FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration;
 
-	FPrinter(TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, int32 Tabs = 0)
+	FPrinter(FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, int32 Tabs = 0)
 		: Tabs{ Tabs }
 		, MaterialAggregatesRequiringDeclaration { MaterialAggregatesRequiringDeclaration }
 	{
@@ -259,6 +273,34 @@ static void PrintUserIdentifier(FPrinter& Printer, FStringView Identifier)
 	}
 }
 
+void FAggregatesRequiringDeclaration::Add(const MIR::FAggregate* Aggregate)
+{
+	if (!Suffixes.Contains(Aggregate))
+	{
+		// Count identifiers rather than names, since replacing invalid characters can make different names equal.
+		FPrinter Identifier{ *this };
+		PrintUserIdentifier(Identifier, Aggregate->Name.ToString());
+		int32& Count = IdentifierCounts.FindOrAdd(MoveTemp(Identifier.Buffer));
+		Suffixes.Add(Aggregate, Count > 0 ? Count : INDEX_NONE);
+		++Count;
+	}
+}
+
+// Prints the HLSL type name of an aggregate added to the printer aggregates requiring declaration.
+static void PrintAggregateTypeName(FPrinter& Printer, const MIR::FAggregate* Aggregate)
+{
+	Printer << TEXT('F');
+
+	// The suffix goes first: identifiers never start with a digit, so a suffixed name can't match another aggregate's.
+	const int32 Suffix = Printer.MaterialAggregatesRequiringDeclaration.Suffixes.FindChecked(Aggregate);
+	if (Suffix != INDEX_NONE)
+	{
+		Printer << Suffix << TEXT('_');
+	}
+
+	PrintUserIdentifier(Printer, Aggregate->Name.ToString());
+}
+
 // Prints the MIR type HLSL declaration to the specified printer.
 static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 {
@@ -302,11 +344,10 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 			}
 		}
 	}
-	else if (const UMaterialAggregate* Aggregate = Type.AsAggregate())
+	else if (const MIR::FAggregate* Aggregate = Type.AsAggregate())
 	{
-		Printer << TEXT('F');
-		PrintUserIdentifier(Printer, Aggregate->GetName());
-		Printer.MaterialAggregatesRequiringDeclaration.AddUnique(Aggregate);
+		Printer.MaterialAggregatesRequiringDeclaration.Add(Aggregate);
+		PrintAggregateTypeName(Printer, Aggregate);
 	}
 	else if (const MIR::FUserType* UserType = Type.AsUserType())
 	{
@@ -422,7 +463,7 @@ struct FEntryPointCodeGen
 	// The variable custom outputs are written to, e.g. "Parameters.TangentOutput0".
 	FStringView CustomOutputTarget = TEXTVIEW("Parameters");
 
-	FEntryPointCodeGen(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput = nullptr)
+	FEntryPointCodeGen(const MIR::FModule* Module, FAggregatesRequiringDeclaration& MaterialAggregateRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput = nullptr)
 	: Module { Module }
 	, Printer{ MaterialAggregateRequiringDeclaration, 1 }
 	, LWCUsageOutput { LWCUsageOutput }
@@ -1301,7 +1342,7 @@ struct FEntryPointCodeGen
 		{
 			LowerPrimitiveComposite(Composite, *PrimitiveType);
 		}
-		else if (const UMaterialAggregate* Aggregate = Composite->Type.AsAggregate())
+		else if (const MIR::FAggregate* Aggregate = Composite->Type.AsAggregate())
 		{
 			LowerAggregateComposite(Composite, Aggregate, InstrToLocalIndex[Composite]);
 		}
@@ -1447,7 +1488,7 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	void LowerAggregateComposite(const MIR::FComposite* Composite, const UMaterialAggregate* Aggregate, int32 TargetLocal)
+	void LowerAggregateComposite(const MIR::FComposite* Composite, const MIR::FAggregate* Aggregate, int32 TargetLocal)
 	{
 		auto Components = Composite->GetComponents();
 		for (int i = 0; i < Components.Num(); ++i)
@@ -1857,7 +1898,7 @@ struct FEntryPointCodeGen
 			check(Subscript->Index < MatrixType->NumComponents());
 			Printer << TEXTVIEW("._m") << (Subscript->Index % MatrixType->NumRows) << (Subscript->Index / MatrixType->NumRows);
 		}
-		else if (const UMaterialAggregate* Aggregate = Subscript->Arg->Type.AsAggregate())
+		else if (const MIR::FAggregate* Aggregate = Subscript->Arg->Type.AsAggregate())
 		{
 			LowerValue(Subscript->Arg);
 			Printer << TEXT('.');
@@ -2657,7 +2698,7 @@ struct FEntryPointCodeGen
 	}
 
 	// Matches legacy by keeping WPO out of the shared vertex attribute evaluation.
-	static FString GenerateWorldPositionOffsetGetterBody(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, MIR::FValue const* WorldPositionOffset, bool bPreviousFrame, FMaterialCompilationOutput* LWCUsageOutput)
+	static FString GenerateWorldPositionOffsetGetterBody(const MIR::FModule* Module, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, MIR::FValue const* WorldPositionOffset, bool bPreviousFrame, FMaterialCompilationOutput* LWCUsageOutput)
 	{
 		if (!WorldPositionOffset)
 		{
@@ -2806,7 +2847,7 @@ struct FEntryPointCodeGen
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
+static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
 {
 	FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration, LWCUsageOutput };
 	FEntryPointCodeGen::FResult Result;
@@ -2861,7 +2902,7 @@ static void GenerateStageEntryPoints(const MIR::FModule* Module, TMap<FString, F
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), MoveTemp(Result.NonNormalHLSL));
 }
 
-static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
+static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration, FMaterialCompilationOutput* LWCUsageOutput)
 {
 	// The custom output getters below emit WS* helpers outside FEntryPointCodeGen, so they're tallied here instead.
 	// A getter runs in the stage its output frequency names, so attribute per-vertex outputs to VS and the rest to PS.
@@ -3027,7 +3068,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 
 // Generates the definitions of all the custom HLSL functions in the module and puts the resulting string
 // into the "custom_functions" source template parameter.
-static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString, FString>& OutParameters, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration)
 {
 	FPrinter Printer = { MaterialAggregatesRequiringDeclaration };
 
@@ -3139,9 +3180,9 @@ static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString
 // Full precision attributes need an explicit float<N>, since MaterialFloat<N> resolves to the platform half type
 // when half-math is enabled in the shader.  Half and Default both keep MaterialFloat<N>, matching what the generic
 // FType printer emits.  Shared by the FPixelMaterialInputs and aggregate struct declarations so the two can't drift.
-static void PrintAttributeFloatTypeName(FPrinter& Printer, EMaterialAttributePrecision Precision, int32 NumRows, int32 NumColumns)
+static void PrintAttributeFloatTypeName(FPrinter& Printer, bool bFullPrecision, int32 NumRows, int32 NumColumns)
 {
-	Printer << (Precision == EMaterialAttributePrecision::Full ? TEXTVIEW("float") : TEXTVIEW("MaterialFloat"));
+	Printer << (bFullPrecision ? TEXTVIEW("float") : TEXTVIEW("MaterialFloat"));
 
 	if (NumRows > 1)
 	{
@@ -3153,7 +3194,7 @@ static void PrintAttributeFloatTypeName(FPrinter& Printer, EMaterialAttributePre
 	}
 }
 
-static void GenerateOtherTemplateStringParameters(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+static void GenerateOtherTemplateStringParameters(const FMaterial* Material, const MIR::FModule* Module, TMap<FString, FString>& OutParameters, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration)
 {
 	const MIR::FModule::FStatistics ModuleStatistics = Module->GetStatistics();
 	const MIR::FModule::FSubstrateData& SubstrateData = Module->GetSubstrateData();
@@ -3161,21 +3202,24 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 	// pixel_material_inputs (field declarations of the FPixelMaterialInputs struct)
 	{
 		FPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
+		const MIR::FAggregate* MaterialAttributes = MaterialToMIR::GetMaterialAttributesAggregate(*Module);
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
 			if (Property == MP_WorldPositionOffset || (Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs)) // todo: fixme
 			{
 				continue;
 			}
-			if (const FMaterialAggregateAttribute* PropertyAggregate = MaterialAttributesAggregate::GetAttribute(Property))
+			const int32 AttributeIndex = MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property);
+			if (AttributeIndex != INDEX_NONE)
 			{
 				// Float fields are printed at the attribute's declared precision; everything else (LWC, bool, uint,
 				// nested aggregates) falls through to the generic FType printer.
-				const MIR::FType FieldType = MIR::FType::FromMaterialValueType(PropertyAggregate->ToMaterialValueType());
+				const MIR::FAggregateAttribute& Attribute = MaterialAttributes->Attributes[AttributeIndex];
+				const MIR::FType FieldType = Attribute.Type;
 				const TOptional<MIR::FPrimitive> FieldPrimitive = FieldType.AsPrimitive();
 				if (FieldPrimitive.IsSet() && FieldPrimitive->ScalarKind == MIR::EScalarKind::Float)
 				{
-					PrintAttributeFloatTypeName(Printer, PropertyAggregate->Precision, FieldPrimitive->NumRows, FieldPrimitive->NumColumns);
+					PrintAttributeFloatTypeName(Printer, EnumHasAnyFlags(Attribute.Flags, MIR::EAggregateAttributeFlags::FullPrecision), FieldPrimitive->NumRows, FieldPrimitive->NumColumns);
 					Printer << TEXT(' ');
 				}
 				else
@@ -3316,68 +3360,73 @@ static const TCHAR* GetShadingModelParameterName(EMaterialShadingModel InModel)
 	}
 }
 
-static void GenerateMaterialAggregatesDeclarations(TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+// Prints the struct declaration of an aggregate after those of the aggregates nested in it, since HLSL requires a type
+// to be declared before it is used. Skips aggregates already in Declared.
+static void PrintAggregateDeclaration(FPrinter& Printer, const MIR::FAggregate* Aggregate, TSet<const MIR::FAggregate*>& Declared)
 {
-	FPrinter Printer { MaterialAggregatesRequiringDeclaration };
-
-	// Recursively push material aggregates referenced by attributes of existing aggregates
-	for (int32 i = 0; i < MaterialAggregatesRequiringDeclaration.Num(); ++i)
+	bool bAlreadyDeclared = false;
+	Declared.Add(Aggregate, &bAlreadyDeclared);
+	if (bAlreadyDeclared)
 	{
-		for (const FMaterialAggregateAttribute& Attribute : MaterialAggregatesRequiringDeclaration[i]->Attributes)
+		return;
+	}
+
+	for (const MIR::FAggregateAttribute& Attribute : Aggregate->Attributes)
+	{
+		if (const MIR::FAggregate* NestedAggregate = Attribute.Type.AsAggregate())
 		{
-			if (Attribute.Type == EMaterialAggregateAttributeType::Aggregate)
-			{
-				MaterialAggregatesRequiringDeclaration.AddUnique(Attribute.Aggregate.Get());
-			}
+			Printer.MaterialAggregatesRequiringDeclaration.Add(NestedAggregate);
+			PrintAggregateDeclaration(Printer, NestedAggregate, Declared);
 		}
 	}
 
-	// Generate the aggregates "struct XXX {};" declarations
-	for (int32 i = MaterialAggregatesRequiringDeclaration.Num() - 1; i >= 0; --i)
+	Printer << TEXTVIEW("\nstruct ");
+	PrintAggregateTypeName(Printer, Aggregate);
+	Printer << OpenBlock;
+
+	for (const MIR::FAggregateAttribute& Attribute : Aggregate->Attributes)
 	{
-		Printer << TEXTVIEW("\nstruct F");
-		PrintUserIdentifier(Printer, MaterialAggregatesRequiringDeclaration[i]->GetName());
-		Printer << OpenBlock;
-
-		for (const FMaterialAggregateAttribute& Attribute : MaterialAggregatesRequiringDeclaration[i]->Attributes)
+		// Float fields are declared at the attribute's preferred precision and integer fields as unsigned.
+		const TOptional<MIR::FPrimitive> Primitive = Attribute.Type.AsPrimitive();
+		if (Primitive && Primitive->IsFloat())
 		{
-			switch (Attribute.Type)
+			PrintAttributeFloatTypeName(Printer, EnumHasAnyFlags(Attribute.Flags, MIR::EAggregateAttributeFlags::FullPrecision), Primitive->NumRows, Primitive->NumColumns);
+		}
+		else if (Primitive && Primitive->IsInteger() && !Primitive->IsMatrix())
+		{
+			Printer << TEXTVIEW("uint");
+			if (Primitive->NumColumns > 1)
 			{
-				case EMaterialAggregateAttributeType::Bool1: Printer << TEXTVIEW("bool"); break;
-				case EMaterialAggregateAttributeType::Bool2: Printer << TEXTVIEW("bool2"); break;
-				case EMaterialAggregateAttributeType::Bool3: Printer << TEXTVIEW("bool3"); break;
-				case EMaterialAggregateAttributeType::Bool4: Printer << TEXTVIEW("bool4"); break;
-
-				case EMaterialAggregateAttributeType::UInt1: Printer << TEXTVIEW("uint"); break;
-				case EMaterialAggregateAttributeType::UInt2: Printer << TEXTVIEW("uint2"); break;
-				case EMaterialAggregateAttributeType::UInt3: Printer << TEXTVIEW("uint3"); break;
-				case EMaterialAggregateAttributeType::UInt4: Printer << TEXTVIEW("uint4"); break;
-
-				case EMaterialAggregateAttributeType::Float1: PrintAttributeFloatTypeName(Printer, Attribute.Precision, 1, 1); break;
-				case EMaterialAggregateAttributeType::Float2: PrintAttributeFloatTypeName(Printer, Attribute.Precision, 1, 2); break;
-				case EMaterialAggregateAttributeType::Float3: PrintAttributeFloatTypeName(Printer, Attribute.Precision, 1, 3); break;
-				case EMaterialAggregateAttributeType::Float4: PrintAttributeFloatTypeName(Printer, Attribute.Precision, 1, 4); break;
-
-				case EMaterialAggregateAttributeType::MaterialAttributes: Printer << TEXTVIEW("FMaterialAttributes"); break;
-				case EMaterialAggregateAttributeType::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;
-				
-				case EMaterialAggregateAttributeType::Aggregate:
-					Printer << TEXT('F');
-					PrintUserIdentifier(Printer, Attribute.Aggregate->GetName());
-					break;
-
-				default:
-					UE_MIR_UNREACHABLE();
+				Printer << Primitive->NumColumns;
 			}
-
-			Printer << TEXT(' ');
-			
-			PrintUserIdentifier(Printer, Attribute.Name.ToString());
-
-			Printer << EndOfStatement;
+		}
+		else
+		{
+			Printer << Attribute.Type;
 		}
 
-		Printer << CloseBlock << TEXT(";\n");
+		Printer << TEXT(' ');
+
+		PrintUserIdentifier(Printer, Attribute.Name.ToString());
+
+		Printer << EndOfStatement;
+	}
+
+	Printer << CloseBlock << TEXT(";\n");
+}
+
+static void GenerateMaterialAggregatesDeclarations(TMap<FString, FString>& OutParameters, FAggregatesRequiringDeclaration& MaterialAggregatesRequiringDeclaration)
+{
+	FPrinter Printer { MaterialAggregatesRequiringDeclaration };
+
+	// Copy the keys, since declaring adds the nested aggregates to the map.
+	TArray<const MIR::FAggregate*> Aggregates;
+	MaterialAggregatesRequiringDeclaration.Suffixes.GenerateKeyArray(Aggregates);
+
+	TSet<const MIR::FAggregate*> Declared;
+	for (const MIR::FAggregate* Aggregate : Aggregates)
+	{
+		PrintAggregateDeclaration(Printer, Aggregate, Declared);
 	}
 
 	OutParameters.Add(TEXT("material_aggregates_declarations"), MoveTemp(Printer.Buffer));
@@ -3609,8 +3658,9 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutShaderParamete
 {
 	OutShaderParameters.Empty();
 
-	TArray<const UMaterialAggregate*> MaterialAggregatesRequiringDeclaration;
-	MaterialAggregatesRequiringDeclaration.Add(MaterialAttributesAggregate::Get());
+	// Added first so that it keeps the FMaterialAttributes name the material template expects.
+	FAggregatesRequiringDeclaration MaterialAggregatesRequiringDeclaration;
+	MaterialAggregatesRequiringDeclaration.Add(MaterialToMIR::GetMaterialAttributesAggregate(*Module));
 
 	GenerateStageEntryPoints(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);
 	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration, LWCUsageOutput);

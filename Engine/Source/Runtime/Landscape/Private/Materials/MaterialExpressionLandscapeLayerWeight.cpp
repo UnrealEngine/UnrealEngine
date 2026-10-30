@@ -7,7 +7,7 @@
 #include "EngineGlobals.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "LandscapeUtilsPrivate.h"
@@ -133,14 +133,14 @@ MIR::FValueRef MulAdd(MIR::FEmitter& Em, const MIR::FType& InCommonType, const M
 	else if (InCommonType.AsAggregate())
 	{
 		// Arguments are aggregates, so recursively blend each attribute pair.
-		const UMaterialAggregate* MaterialAggregate = InCommonType.AsAggregate();
+		const MIR::FAggregate* MaterialAggregate = InCommonType.AsAggregate();
 		MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
 
 		for (int32 MaterialAggegateIndex = 0; MaterialAggegateIndex < MaterialAggregate->Attributes.Num(); ++MaterialAggegateIndex)
 		{
 			AttributeValues[MaterialAggegateIndex] = MulAdd(
 				Em, 
-				MIR::FType::FromMaterialValueType(MaterialAggregate->Attributes[MaterialAggegateIndex].ToMaterialValueType()),
+				MaterialAggregate->Attributes[MaterialAggegateIndex].Type,
 				/*InBaseRef = */Em.Subscript(InBaseRef, MaterialAggegateIndex), 
 				/*InLayerRef = */Em.Subscript(InLayerRef, MaterialAggegateIndex), 
 				InWeightRef);
@@ -170,7 +170,7 @@ void UMaterialExpressionLandscapeLayerWeight::Build(MIR::FEmitter& Em)
 	MIR::FValueRef BaseRef;
 	if ((!Base.Expression && IsResultMaterialAttributes(0, {})))
 	{
-		BaseRef = Em.Aggregate(MaterialAttributesAggregate::Get());
+		BaseRef = MaterialToMIR::EmitDefaultMaterialAttributes(Em);
 	}
 	else
 	{

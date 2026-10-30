@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MIR/MIRTypes.h"
-#include "Materials/MaterialAggregate.h"
 
 #if WITH_EDITOR
 
@@ -97,45 +96,6 @@ FType FType::FromShaderType(const UE::Shader::FType& InShaderType)
 	}
 }
 
-FType FType::FromMaterialValueType(EMaterialValueType Type)
-{
-	switch (Type)
-	{
-		case MCT_VoidStatement: return FType::MakeVoid();
-		case MCT_Float: return FType::MakeFloatScalar(); // MCT_Float represents any scalar or vector, but GetMaterialTypeFromInputType() maps FunctionInput_Scalar to MCT_Float instead of MCT_Float1, so interpret it as a scalar here
-		case MCT_Float1: return FType::MakeFloatScalar();
-		case MCT_Float2: return FType::MakeFloatVector(2);
-		case MCT_Float3: return FType::MakeFloatVector(3);
-		case MCT_Float4: return FType::MakeFloatVector(4);
-		case MCT_Texture2D: return FType::MakeTexture2D();
-		case MCT_TextureCube: return FType::MakeTextureCube();
-		case MCT_Texture2DArray: return FType::MakeTexture2DArray();
-		case MCT_TextureCubeArray: return FType::MakeTextureCubeArray();
-		case MCT_VolumeTexture: return FType::MakeTexture3D();
-		case MCT_TextureExternal: return FType::MakeTextureExternal();
-		case MCT_SparseVolumeTexture: return FType::MakeSparseVolumeTexture();
-		case MCT_TextureCollection: return FType::MakeTextureCollection();
-		case MCT_ToonProfileId: return FType::MakeSubstrateToonProfileId();
-		case MCT_ShadingModel: return FType::MakeIntScalar();
-		case MCT_StaticBool: return FType::MakeBoolScalar();
-		case MCT_UInt1: return FType::MakeIntScalar();
-		case MCT_UInt2: return FType::MakeIntVector(2);
-		case MCT_UInt3: return FType::MakeIntVector(3);
-		case MCT_UInt4: return FType::MakeIntVector(4);
-		case MCT_Bool: return FType::MakeBoolScalar();
-		case MCT_LWCScalar: return FType::MakeDoubleScalar();
-		case MCT_LWCVector2: return FType::MakeDoubleVector(2);
-		case MCT_LWCVector3: return FType::MakeDoubleVector(3);
-		case MCT_LWCVector4: return FType::MakeDoubleVector(4);
-		case MCT_Float3x3: return FType::MakeFloat(3, 3);
-		case MCT_Float4x4: return FType::MakeFloat(4, 4);
-		case MCT_LWCMatrix: return FType::MakeDouble(4, 4);
-		case MCT_MaterialAttributes: return FType::MakeAggregate(MaterialAttributesAggregate::Get());
-		case MCT_Substrate: return FType::MakeSubstrateData();
-		default: UE_MIR_UNREACHABLE();
-	}
-}
-
 FType FType::FromMaterialParameterType(EMaterialParameterType Type)
 {
 	switch (Type)
@@ -182,7 +142,7 @@ FType FType::MakePrimitive(EScalarKind InScalarKind, int NumRows, int NumColumns
 	return Type;
 }
 
-FType FType::MakeAggregate(const UMaterialAggregate* InAggregate)
+FType FType::MakeAggregate(const FAggregate* InAggregate)
 {
 	FType Type{};
 	Type.Kind = ETypeKind::Aggregate;
@@ -324,9 +284,9 @@ FString FType::GetSpelling() const
 		}
 		return Spelling;
 	}
-	else if (const UMaterialAggregate* MatAggregate = AsAggregate())
+	else if (const FAggregate* TypeAggregate = AsAggregate())
 	{
-		return MatAggregate->GetName();
+		return TypeAggregate->Name.ToString();
 	}
 	else if (const FUserType* UserTypeDescriptor = AsUserType())
 	{
@@ -441,6 +401,25 @@ uint32 GetTypeHash(const FType& T)
 		Hash = HashCombine(Hash, ::GetTypeHash(T.UserType));
 	}
 	return Hash;
+}
+
+void FAggregate::Validate() const
+{
+	for (const FAggregateAttribute& Attribute : Attributes)
+	{
+		checkf(Attribute.Type.IsPrimitive() || Attribute.Type.IsSubstrateData() || Attribute.Type.AsAggregate(),
+			TEXT("Attribute '%s' of aggregate '%s' has unsupported type '%s'."), *Attribute.Name.ToString(), *Name.ToString(), *Attribute.Type.GetSpelling());
+		checkf(!EnumHasAllFlags(Attribute.Flags, EAggregateAttributeFlags::HalfPrecision | EAggregateAttributeFlags::FullPrecision),
+			TEXT("Attribute '%s' of aggregate '%s' cannot be both half and full precision."), *Attribute.Name.ToString(), *Name.ToString());
+	}
+}
+
+int32 FAggregate::FindAttributeIndex(FName AttributeName) const
+{
+	return Attributes.IndexOfByPredicate([AttributeName](const FAggregateAttribute& Attribute)
+	{
+		return Attribute.Name.IsEqual(AttributeName, ENameCase::CaseSensitive);
+	});
 }
 
 } // namespace MIR

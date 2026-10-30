@@ -36,7 +36,8 @@ struct FMaterialSettings
 // Inputs to a single BuildModuleGraph() run.
 struct FBuildModuleParams
 {
-	// Emitter used to build the module. Owned by the caller.
+	// Emitter used to build the module. Owned by the caller, which initializes it on the module beforehand (see
+	// FEmitter::FEmitter) and can use it to make declarations the build relies on, such as aggregates.
 	FEmitter* Emitter{};
 
 	// Material interface providing the source expressions and parameter values.
@@ -151,14 +152,14 @@ struct FAnalyzeModuleParams
 	int32 MaxNumVertexInterpolatorPages{};
 };
 
-// Builds the IR graph implementing the material into Module. On return the graph is complete but
-// unanalyzed; pass Module to AnalyzeModule() to finish generating it. Returns whether the module is
-// still valid, that is, whether no errors were raised.
+// Builds the IR graph implementing the material into the module Params.Emitter was initialized on. On return the graph
+// is complete but unanalyzed; pass the module to AnalyzeModule() to finish generating it. Returns whether the module
+// is still valid, that is, whether no errors were raised.
 //
 // @massimo.tristano Decompose this function and expose each individual stage
 // so that we can move more some material specific logic still living in the
 // builder outside of MIR to the frontend (the translator driver, currently FMaterial::Translate_New).
-bool BuildModuleGraph(const FBuildModuleParams& Params, FModule& Module);
+bool BuildModuleGraph(const FBuildModuleParams& Params);
 
 // Analyzes the IR graph previously built into Module, crawling it backwards from the output instructions
 // of each entry point so that every live value can analyze itself, then completing the module with what

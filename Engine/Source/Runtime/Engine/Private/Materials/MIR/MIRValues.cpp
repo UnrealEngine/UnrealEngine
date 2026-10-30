@@ -5,7 +5,6 @@
 #include "Engine/Texture.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MIR/MIRTypes.h"
-#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Misc/MemStack.h"
 #include "Misc/LargeWorldRenderPosition.h"
@@ -913,7 +912,7 @@ TConstArrayView<FValue*> FComposite::GetComponents() const
 	{
 		NumComponents = Primitive->NumComponents();
 	}
-	else if (const UMaterialAggregate* Aggregate = Type.AsAggregate())
+	else if (const FAggregate* Aggregate = Type.AsAggregate())
 	{
 		NumComponents = Aggregate->Attributes.Num();
 	}

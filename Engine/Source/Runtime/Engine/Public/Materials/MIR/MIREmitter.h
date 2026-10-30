@@ -41,7 +41,6 @@
 		return; \
 	} while (false)
 
-struct FMaterialAggregateAttribute;
 struct FSubstrateOperator;
 
 namespace MIR {
@@ -172,7 +171,7 @@ struct FValueRef
 	bool bPassthrough = false;
 };
 
-// An assignment to a material aggregate attribute, used when constructing an aggregate instance.
+// An assignment to an aggregate attribute, used when constructing an aggregate instance.
 struct FAttributeAssignment
 {
 	// Then name of the assigned aggregate attribute.
@@ -341,7 +340,7 @@ enum class ECustomOutputEvaluation : uint8
 // During the emission process, the emitter automatically performs various
 // simplifications and constant folding optimizations where possible.
 //
-// The caller passes an emitter to MIR::BuildModuleGraph(). The builder initializes it and
+// The caller constructs an emitter on a module and passes it to MIR::BuildModuleGraph(), which
 // passes it to UMaterialExpression::Build() functions.
 //
 // IMPORTANT: Users should *not* assume the exact MIR::FType of the FValue* returned
@@ -357,7 +356,8 @@ enum class ECustomOutputEvaluation : uint8
 class FEmitter
 {
 public:
-	FEmitter() = default;
+	// Constructs an emitter emitting values into the given empty module.
+	UE_API explicit FEmitter(FModule& InModule);
 
 	UE_NONCOPYABLE(FEmitter);
 
@@ -438,10 +438,6 @@ public:
 	// in this array are allowed to be null/poison.
 	// See GetCommonType(FType A, FType B, FType& OutCommonType)
 	[[nodiscard]] UE_API FValueRef GetCommonType(TConstArrayView<FValueRef> Values, FType& OutCommonType);
-
-	// Gets the type of the i-th attribute in the given material aggregate into OutType.
-	// Returns null on success, otherwise the error value if the index is out of range.
-	[[nodiscard]] UE_API FValueRef GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggregate, int32 AttributeIndex, FType& OutType);
 
 	/*-------------------------------- Input management --------------------------------*/
 
@@ -560,7 +556,7 @@ public:
 	[[nodiscard]] UE_API FValueRef CheckIsTexture(FValueRef Value);
 
 	// Validates that the value is of an aggregate type. If not, returns the error value (see Error).
-	[[nodiscard]] UE_API FValueRef CheckIsAggregate(FValueRef Value, const UMaterialAggregate* Aggregate = nullptr);
+	[[nodiscard]] UE_API FValueRef CheckIsAggregate(FValueRef Value, const FAggregate* Aggregate = nullptr);
 
 	// Checks that the base material domain is any of the ones specified. Like the legacy expression validation, it ignores
 	// the domain derived translations override (see GetMaterialDomain).
@@ -744,9 +740,6 @@ public:
 	// Emits a constant double 4D column vector and returns it.
 	[[nodiscard]] UE_API FValueRef ConstantDouble4(UE::Math::TVector4<TDouble> InValue);
 
-	// Returns a constant value matching the registered default of an aggregate attribute.
-	[[nodiscard]] UE_API FValueRef ConstantAttributeDefault(const FMaterialAggregateAttribute& Attribute);
-
 	/*--------------------- Other non-instruction values emission ---------------------*/
 
 	// Emits FInvalid (of type Poison).
@@ -807,7 +800,7 @@ public:
 	// Returns a representative output Arg after StageSwitch peeling was applied (pixel or vertex specific output).
 	// This is the value that actually gets analyzed/lowered in the entry point output graph, so callers recording
 	// connection insights should use it rather than the original StageSwitch.
-	// Note: This API is used by the builder and you should not use it manually.
+	// MIR_TODO: remove this API and replace with a generic "GlobalOutput" API to include both MA outputs and custom outputs. These distinctions should be handled in the frontend.
 	MIR::FValue* Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg);
 	
 	// Emits a group of custom outputs.
@@ -816,6 +809,7 @@ public:
 	// the output index (e.g. "TangentOutput0" for a group named "TangentOutput").
 	// The type of each custom output is inferred by the type of the argument value it is set to, therefore make sure
 	// you cast each output argument to the desired type before calling this function.
+	// MIR_TODO: see Private_SetMaterialOutput
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency);
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TFunctionRef<void(MIR::FModule&)> Func);
 	UE_API void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency, TConstArrayView<bool> InlineGetterFlags);
@@ -839,18 +833,18 @@ public:
 
 	// Constructs an aggregate value using the provided aggregate definition.
 	// The resulting value has default-initialized attributes.
-	[[nodiscard]] UE_API FValueRef Aggregate(const UMaterialAggregate* InAggregate);
+	[[nodiscard]] UE_API FValueRef Aggregate(const FAggregate* InAggregate);
 
 	// Constructs an aggregate value using the given type and prototype, and initializes it with
 	// the provided list of attribute values. Each value corresponds to an attribute in declaration order.
 	// AttributeValues can be smaller than the number attributes in the aggregate. For excess attributes,
 	// the value in the prototype (if provided) or default initialized otherwise.
-	[[nodiscard]] UE_API FValueRef Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues);
+	[[nodiscard]] UE_API FValueRef Aggregate(const FAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FValueRef> AttributeValues);
 
 	// Constructs an aggregate value using the given type and prototype, initializing its attributes using the provided assignments.
 	// Each assignment specifies the target attribute and its initial value.
 	// Unassigned attributes use the value in the prototype (if provided) or default initialized otherwise.
-	[[nodiscard]] UE_API FValueRef Aggregate(const UMaterialAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments);
+	[[nodiscard]] UE_API FValueRef Aggregate(const FAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments);
 
 	// Emits a mathematical operation instruction with given operator and arguments.
 	// Note: This function will try to simplify the operation at translation time if possible.
@@ -1218,9 +1212,6 @@ private:
 	};
 
 private:
-	// Initializes the emitter, called by the friend builder.
-	void Initialize();
-
 	// For internal use. Exposed to UE_API because directly called from inline Extern template below.
 	[[nodiscard]] UE_API FValueRef EmitPrototype_Internal(FValue& Value);
 
@@ -1322,8 +1313,10 @@ private:
 	uint64 Variant = 0;
 	int32 RequestedOutput = INDEX_NONE;
 
-	// Bit set per MaterialAttributes aggregate slot that received a non-null custom-output assignment in any Aggregate() call.
-	uint64 CustomAttributesBitmask = 0;
+	// Per aggregate, the bit set of attributes that held a non-null value in any value built by Aggregate().
+	// MIR_TODO: only MaterialAttributes custom outputs use this. Replace with an optional FAggregate callback
+	// notifying the frontend of each attribute set by Aggregate(), so MaterialToMIR can track the mask itself.
+	TMap<const FAggregate*, uint64> NonNullAttributesMasks;
 
 	friend MIR::Internal::FModuleBuilder;
 };

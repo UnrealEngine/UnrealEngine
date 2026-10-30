@@ -12,7 +12,6 @@
 #include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
-#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialExpressionDBufferTexture.h"
 #include "Materials/MaterialSharedPrivate.h"
@@ -440,7 +439,7 @@ static bool IsPrecisionIrrelevantOperand(const MIR::FValue* Value, int32 Operand
 // Aggregates are non-primitive types, so ResolveAnalysisPrecision exits early on them and they never carry Analysis_Half.
 // That leaves reads out of an aggregate struct with no operand precision to inherit, so they need to fall back to the
 // attribute's declared precision instead.
-static const FMaterialAggregateAttribute* GetAggregateSubscriptWithPrecisionMarkup(const MIR::FValue* Value)
+static const MIR::FAggregateAttribute* GetAggregateSubscriptWithPrecisionMarkup(const MIR::FValue* Value)
 {
 	const MIR::FSubscript* Subscript = Value->As<MIR::FSubscript>();
 	if (!Subscript || !Subscript->Arg)
@@ -448,11 +447,11 @@ static const FMaterialAggregateAttribute* GetAggregateSubscriptWithPrecisionMark
 		return nullptr;
 	}
 
-	const UMaterialAggregate* Aggregate = Subscript->Arg->Type.AsAggregate();
+	const MIR::FAggregate* Aggregate = Subscript->Arg->Type.AsAggregate();
 	return
 		(Aggregate &&
 		 Aggregate->Attributes.IsValidIndex(Subscript->Index) &&
-		 Aggregate->Attributes[Subscript->Index].Precision != EMaterialAttributePrecision::Default) ? &Aggregate->Attributes[Subscript->Index] : nullptr;
+		 EnumHasAnyFlags(Aggregate->Attributes[Subscript->Index].Flags, MIR::EAggregateAttributeFlags::HalfPrecision | MIR::EAggregateAttributeFlags::FullPrecision)) ? &Aggregate->Attributes[Subscript->Index] : nullptr;
 }
 
 // Resolve EValueFlags::Analysis_Half for a single value, given that all of its inputs have already been resolved
@@ -672,10 +671,10 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 			bResolvedHalf = !IsHDRTexture(TextureRead->TextureUniform->GetTextureObject());
 		}
 	}
-	else if (const FMaterialAggregateAttribute* SubscriptedAttribute = GetAggregateSubscriptWithPrecisionMarkup(Value))
+	else if (const MIR::FAggregateAttribute* SubscriptedAttribute = GetAggregateSubscriptWithPrecisionMarkup(Value))
 	{
 		// Reads out of an aggregate adopt the attribute's declared precision.
-		bResolvedHalf = (SubscriptedAttribute->Precision == EMaterialAttributePrecision::Half);
+		bResolvedHalf = EnumHasAnyFlags(SubscriptedAttribute->Flags, MIR::EAggregateAttributeFlags::HalfPrecision);
 	}
 	else
 	{

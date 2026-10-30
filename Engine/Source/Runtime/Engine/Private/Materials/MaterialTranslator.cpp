@@ -24,6 +24,7 @@
 #include "Materials/MIR/MIRModuleGeneration.h"
 #include "Materials/MIR/MIRUserData.h"
 #include "Materials/MIR/MIREmitter.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/MaterialToMIRVirtualTexture.h"
 #include "Materials/SubstrateTranslatorCommon.h"
 #include "Misc/Optional.h"
@@ -142,8 +143,11 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 	FMemStackBase SharedAllocator;
 	MIR::FUserData UserData { SharedAllocator };
 	MIR::FMetadataBuilder MetadataBuilder;
-	MIR::FEmitter Emitter;
+	OutModule.Empty();
+	MIR::FEmitter Emitter{ OutModule };
 	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
+
+	MaterialToMIR::DeclareMaterialAttributesAggregate(Emitter);
 
 	// Executed immediately after the material expression is built into the MIR graph.
 	auto PostBuildCallback = [&OutModule](MIR::FEmitter& PostBuildEmitter)
@@ -199,7 +203,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 	};
 
 	// Build the IR graph implementing the material.
-	if (!MIR::BuildModuleGraph(BuildParams, OutModule))
+	if (!MIR::BuildModuleGraph(BuildParams))
 	{
 		ForwardModuleErrors();
 		return false;

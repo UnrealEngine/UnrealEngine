@@ -316,7 +316,7 @@ static FValueRef MaterialExpressionExternalCodeBase_EmitExtern(MIR::FEmitter& Em
 
 	// Read of leaf extern value -- mark as passthrough to allow scoping of precision markup via FPrecisionCast, to avoid affecting all instances of the value.
 	const FName ExternalCodeIdentifier = InExpression.ExternalCodeIdentifiers[InExternalCodeIdentifierIndex];
-	return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternalCodeIdentifier, InArguments...).AsPassthrough();
+	return MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternalCodeIdentifier, { InArguments... }).AsPassthrough();
 }
 
 template <typename... TArguments>
@@ -372,7 +372,8 @@ void UMaterialExpression::Build(MIR::FEmitter& Em)
 	UE_MIR_ERROR(Em, TEXT("Unsupported material expression."));
 }
 
-static MIR::FType GetMaterialExpressionErrorType(EMaterialExpressionErrorType Type)
+// Em is only needed to resolve MaterialAttributes, whose aggregate is declared in the module being built.
+static MIR::FType GetMaterialExpressionErrorType(MIR::FEmitter* Em, EMaterialExpressionErrorType Type)
 {
 	switch (Type)
 	{
@@ -393,14 +394,16 @@ static MIR::FType GetMaterialExpressionErrorType(EMaterialExpressionErrorType Ty
 		case EMaterialExpressionErrorType::LWC2: return MIR::FType::MakeDoubleVector(2);
 		case EMaterialExpressionErrorType::LWC3: return MIR::FType::MakeDoubleVector(3);
 		case EMaterialExpressionErrorType::LWC4: return MIR::FType::MakeDoubleVector(4);
-		case EMaterialExpressionErrorType::MaterialAttributes: return MIR::FType::MakeAggregate(MaterialAttributesAggregate::Get());
+		case EMaterialExpressionErrorType::MaterialAttributes:
+			check(Em);
+			return MaterialToMIR::GetMaterialAttributesType(*Em);
 		default: return MIR::FType::MakePoison();
 	}
 }
 
 void UMaterialExpressionError::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.AnalysisError(GetMaterialExpressionErrorType(Type), Message));
+	Em.Output(0, Em.AnalysisError(GetMaterialExpressionErrorType(&Em, Type), Message));
 }
 
 void UMaterialExpressionError::GetCaption(TArray<FString>& OutCaptions) const
@@ -410,7 +413,9 @@ void UMaterialExpressionError::GetCaption(TArray<FString>& OutCaptions) const
 
 EMaterialValueType UMaterialExpressionError::GetOutputValueType(int32 OutputIndex)
 {
-	return MaterialToMIR::MaterialValueTypeFromMIRType(GetMaterialExpressionErrorType(Type));
+	return Type == EMaterialExpressionErrorType::MaterialAttributes
+		? MCT_MaterialAttributes
+		: MaterialToMIR::MaterialValueTypeFromMIRType(GetMaterialExpressionErrorType(nullptr, Type));
 }
 
 bool UMaterialExpressionError::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
@@ -581,7 +586,7 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		// No active layers: pass through the Input pin.
 		FValueRef InputValue = Em.TryInput(&Self.Input);
 		UE_MIR_CHECK(Em, InputValue);
-		Em.Output(0, InputValue ? InputValue : Em.Aggregate(MaterialAttributesAggregate::Get()));
+		Em.Output(0, InputValue ? InputValue : MaterialToMIR::EmitDefaultMaterialAttributes(Em));
 		return;
 	}
 
@@ -659,13 +664,13 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 	// If a Value is available (either from the call or the preview input) cast it to our type.
 	if (OutputValue)
 	{
-		MIR::FType Type = MIR::FType::FromMaterialValueType(GetInputValueType(0));
+		MIR::FType Type = MaterialToMIR::TypeFromMaterialValue(Em, GetInputValueType(0));
 
 		// Compatibility profile: UI prevents connecting an aggregate to a primitive input. But there is legacy content that has that pattern.
 		// The legacy translator "handles" this by selecting the chunk for the compiler's current MaterialAttribute stack entry.
 		// The eager nature of MIR can't fully simulate that, but in compatibility mode we avoid an error by selecting the EmissiveColor slot.
 		// We choose that because that is what legacy translation does when there is no current material attribute on the compiler stack.
-		if (Em.IsCompatibilityProfile() && Type.AsPrimitive() && OutputValue->Type.AsAggregate() == MaterialAttributesAggregate::Get())
+		if (Em.IsCompatibilityProfile() && Type.AsPrimitive() && MaterialToMIR::IsMaterialAttributes(Em, OutputValue->Type))
 		{
 			const int32 EmissiveColorIndex = MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(MP_EmissiveColor);
 			OutputValue = Em.Subscript(OutputValue, EmissiveColorIndex);
@@ -686,7 +691,7 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 
 		// Compatibility profile: legacy ValidCast permits any source type to flow into a MaterialAttributes socket as a pass-through.
 		// In strict provile we error and require explicit type matching for function inputs. 
-		const bool bSkipMaterialAttributesCast = Em.IsCompatibilityProfile() && Type.AsAggregate() == MaterialAttributesAggregate::Get() && OutputValue->Type.AsAggregate() != MaterialAttributesAggregate::Get();
+		const bool bSkipMaterialAttributesCast = Em.IsCompatibilityProfile() && MaterialToMIR::IsMaterialAttributes(Em, Type) && !MaterialToMIR::IsMaterialAttributes(Em, OutputValue->Type);
 		const bool bSkipVirtualTextureCast = MaterialToMIR::VirtualTexture::IsType(OutputValue->Type) && Type == MIR::FType::MakeTexture2D();
 
 		if (!bSkipMaterialAttributesCast && !bSkipPolymorphicScalarCast && !bSkipVirtualTextureCast)
@@ -723,7 +728,7 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 			{
 				// Like legacy, the preview value goes to EmissiveColor and the other attributes take their defaults.
 				const MIR::FAttributeAssignment EmissiveColorAssignment = { *FMaterialAttributeDefinitionMap::GetAttributeName(MP_EmissiveColor), Em.ConstantFloat3({ PreviewValue.X, PreviewValue.Y, PreviewValue.Z }) };
-				OutputValue = Em.Aggregate(MaterialAttributesAggregate::Get(), {}, MakeArrayView(&EmissiveColorAssignment, 1));
+				OutputValue = Em.Aggregate(MaterialToMIR::GetMaterialAttributesAggregate(Em), {}, MakeArrayView(&EmissiveColorAssignment, 1));
 				break;
 			}
 
@@ -1424,7 +1429,7 @@ static void EmitExternalCodeConditionalReplace(MIR::FEmitter& Em, FName External
 	DefaultValue = Em.Cast(DefaultValue, CommonType);
 	ReplaceValue = Em.Cast(ReplaceValue, CommonType);
 
-	Em.Output(0, Em.Branch(Em.Extern<MIR::FExternFromMaterialDecl>(ExternalCodeIdentifier), ReplaceValue, DefaultValue));
+	Em.Output(0, Em.Branch(MaterialToMIR::EmitExternFromMaterialDecl(Em, ExternalCodeIdentifier), ReplaceValue, DefaultValue));
 }
 
 static void EmitFalseConditionalReplace(MIR::FEmitter& Em, FExpressionInput& Default, FExpressionInput& Replace)
@@ -1736,7 +1741,7 @@ void UMaterialExpressionPrimitiveData::Build(MIR::FEmitter& Em)
 	{
 		UE_MIR_ERROR(Em, TEXT("PrimitiveData: identifier '%s' not found in BaseMaterialExpressions.ini"), *SelectedPrimitiveProperty.ToString());
 	}
-	Em.OutputsWithComponentMask(Em.Extern<MIR::FExternFromMaterialDecl>({ SelectedPrimitiveProperty }));
+	Em.OutputsWithComponentMask(MaterialToMIR::EmitExternFromMaterialDecl(Em, SelectedPrimitiveProperty));
 }
 
 /* Binary Operators */
@@ -3080,7 +3085,7 @@ void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
 	const EMaterialValueType PropertyType = UE::MaterialTranslatorUtils::GetTexturePropertyValueType(TextureType);
 
 	Em.Output(0, Em.PreshaderParameter(
-		MIR::FType::FromMaterialValueType(PropertyType),
+		MaterialToMIR::TypeFromMaterialValue(Em, PropertyType),
 		PreshaderOpcode,
 		MaterialToMIR::GetTextureUniformValue(Em, TextureValue)));
 }
@@ -5814,7 +5819,7 @@ static int32 GetMaterialAttributeIndex(const FGuid& AttributeID)
 // We will error on this setup in strict mode.
 static FValueRef ExtractAttributeIfMaterialAttributes(MIR::FEmitter& Em, FValueRef Value, FString const& AttributeName)
 {
-	if (Em.IsCompatibilityProfile() && Value.IsValid() && Value->Type.AsAggregate() == MaterialAttributesAggregate::Get())
+	if (Em.IsCompatibilityProfile() && Value.IsValid() && MaterialToMIR::IsMaterialAttributes(Em, Value->Type))
 	{
 		int32 const SlotIndex = MaterialAttributesAggregate::Get()->FindAttributeIndexByName(*AttributeName);
 		if (SlotIndex != INDEX_NONE)
@@ -5880,7 +5885,7 @@ void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
 	}
 	UE_MIR_CHECK(Em);
 
-	Em.Output(0, Em.Aggregate(MaterialAttributesAggregate::Get(), {}, Assignments.Left(NumAssignments)));
+	Em.Output(0, Em.Aggregate(MaterialToMIR::GetMaterialAttributesAggregate(Em), {}, Assignments.Left(NumAssignments)));
 }
 
 void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
@@ -5927,17 +5932,17 @@ void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 	UE_MIR_CHECK(Em, Input);
 	if (!Input)
 	{
-		Input = Input.To(Em.Aggregate(MaterialAttributesAggregate::Get()));
+		Input = Input.To(Em.Aggregate(MaterialToMIR::GetMaterialAttributesAggregate(Em)));
 	}
 
 	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
 	// Allow on compatibility profile, though this is likely never an intentional setup. Error on strict profile.
-	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && Input->Type.AsAggregate() != MaterialAttributesAggregate::Get();
+	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && !MaterialToMIR::IsMaterialAttributes(Em, Input->Type);
 
 	FValueRef Prototype;
 	if (!bBroadcastNonAggregate)
 	{
-		Prototype = Em.CheckIsAggregate(Input, MaterialAttributesAggregate::Get());
+		Prototype = Em.CheckIsAggregate(Input, MaterialToMIR::GetMaterialAttributesAggregate(Em));
 		UE_MIR_CHECK(Em, Prototype);
 	}
 
@@ -5989,7 +5994,7 @@ static FValueRef CheckMaterialAttributesExpression(MIR::FEmitter& Em, TConstArra
 // Deprecated attributes still live in FMaterialAttributeDefinitionMap.
 static FValueRef ConstantDeprecatedAttributeDefault(MIR::FEmitter& Em, FGuid const& AttributeID)
 {
-	const MIR::FType Type = MIR::FType::FromMaterialValueType(FMaterialAttributeDefinitionMap::GetValueType(AttributeID));
+	const MIR::FType Type = MaterialToMIR::TypeFromMaterialValue(Em, FMaterialAttributeDefinitionMap::GetValueType(AttributeID));
 	TOptional<MIR::FPrimitive> const Primitive = Type.AsPrimitive();
 	if (!Primitive || Primitive->IsMatrix())
 	{
@@ -6007,6 +6012,30 @@ static FValueRef ConstantDeprecatedAttributeDefault(MIR::FEmitter& Em, FGuid con
 		case 3: return Em.ConstantFloat3({ Default.X, Default.Y, Default.Z });
 		default: return Em.ConstantFloat4(UE::Math::TVector4<MIR::TFloat>{ Default.X, Default.Y, Default.Z, Default.W });
 	}
+}
+
+// Emits the type default of the MaterialAttributes attribute at AttributeIndex, ignoring the legacy special defaults
+// applied when constructing a MaterialAttributes value. Custom outputs are left unset by construction, so use this
+// where a value is needed.
+static FValueRef EmitMaterialAttributeTypeDefault(MIR::FEmitter& Em, int32 AttributeIndex)
+{
+	const MIR::FAggregateAttribute& Attribute = MaterialToMIR::GetMaterialAttributesAggregate(Em)->Attributes[AttributeIndex];
+	if (Attribute.Type.IsSubstrateData())
+	{
+		return Em.SubstrateDefaultSlab();
+	}
+	if (const MIR::FAggregate* NestedAggregate = Attribute.Type.AsAggregate())
+	{
+		return Em.Aggregate(NestedAggregate);
+	}
+
+	const MIR::FPrimitive PrimitiveType = Attribute.Type.GetPrimitive();
+	FValueRef Components[4];
+	for (int32 i = 0; i < PrimitiveType.NumComponents(); ++i)
+	{
+		Components[i] = Em.ConstantScalar(PrimitiveType.ScalarKind, Attribute.DefaultValue[i]);
+	}
+	return PrimitiveType.IsScalar() ? Components[0] : Em.Vector(Components[0], Components[1], Components[2], Components[3]);
 }
 
 void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
@@ -6034,18 +6063,19 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 
 	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
 	// Allow on compatibility profile, though this is likely never an intentional setup. Error on strict profile.
-	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && Input->Type.AsAggregate() != MaterialAttributesAggregate::Get();
+	const MIR::FAggregate* MIRMaterialAttributes = MaterialToMIR::GetMaterialAttributesAggregate(Em);
+	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && !MaterialToMIR::IsMaterialAttributes(Em, Input->Type);
 
 	FValueRef Prototype;
 	if (!bBroadcastNonAggregate)
 	{
-		Prototype = Em.CheckIsAggregate(Input, MaterialAttributesAggregate::Get());
+		Prototype = Em.CheckIsAggregate(Input, MIRMaterialAttributes);
 		UE_MIR_CHECK(Em, Prototype);
 
 		// When the MaterialAttributes input is disconnected, fall back to a default aggregate.
 		if (!Prototype)
 		{
-			Prototype = Em.Aggregate(MaterialAttributesAggregate::Get());
+			Prototype = MaterialToMIR::EmitDefaultMaterialAttributes(Em);
 		}
 	}
 
@@ -6055,7 +6085,6 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 	}
 
 	// Lookup by AttributeID-derived name covers both standard and custom-output slots uniformly.
-	const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
 	for (int32 i = 0; i < AttributeGetTypes.Num(); ++i)
 	{
 		if (RequestedOutput != INDEX_NONE && i + 1 != RequestedOutput)
@@ -6064,7 +6093,7 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 		}
 
 		FString const& AttributeName = FMaterialAttributeDefinitionMap::GetAttributeName(AttributeGetTypes[i]);
-		int32 const AttributeIndex = Aggregate->FindAttributeIndexByName(*AttributeName);
+		int32 const AttributeIndex = MIRMaterialAttributes->FindAttributeIndex(*AttributeName);
 		if (AttributeIndex == INDEX_NONE)
 		{
 			// Deprecated attributes (e.g. WorldDisplacement, TessellationMultiplier) are still registered in FMaterialAttributeDefinitionMap.
@@ -6082,13 +6111,13 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 		{
 			SlotValue = Em.Subscript(Prototype, AttributeIndex);
 
-			// Custom output slots are intentionally left null by FEmitter::Aggregate so CustomAttributesBitmask
-			// tracks which slots were explicitly assigned. That null leaks through Subscript here as an invalid
+			// Custom output slots are Optional attributes, intentionally left null unless assigned so the builder
+			// knows which slots were explicitly assigned. That null leaks through Subscript here as an invalid
 			// FValueRef, which would cause Em.Output to skip binding, and any downstream reader to error.
 			// Mirror the legacy behavior and fall back to the attribute default.
 			if (!SlotValue.IsValid() && Prototype.IsValid())
 			{
-				SlotValue = Em.ConstantAttributeDefault(Aggregate->Attributes[AttributeIndex]);
+				SlotValue = EmitMaterialAttributeTypeDefault(Em, AttributeIndex);
 			}
 		}
 
@@ -6131,19 +6160,21 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 	FValueRef Prototype = bSlicePinHasValue ? FValueRef{} : Em.TryInput(&Inputs[0]);
 	UE_MIR_CHECK(Em, Prototype);
 
+	const MIR::FAggregate* MIRMaterialAttributes = MaterialToMIR::GetMaterialAttributesAggregate(Em);
+
 	// Compatibility profile: a non-MaterialAttributes value on the MA base pin is routed to BaseColor only (the rest default), matching legacy CompileStaticSwitchBranch. Strict profile errors via CheckIsAggregate.
 	if (Em.IsCompatibilityProfile())
 	{
-		if (Prototype.IsValid() && Prototype->Type.AsAggregate() != MaterialAttributesAggregate::Get())
+		if (Prototype.IsValid() && !MaterialToMIR::IsMaterialAttributes(Em, Prototype->Type))
 		{
 			// Seed a prototype carrying only BaseColor; the attribute pins below layer over it, so an explicit BaseColor pin takes precedence.
 			const MIR::FAttributeAssignment BaseColorAssignment = { *FMaterialAttributeDefinitionMap::GetAttributeName(MP_BaseColor), Prototype };
-			Prototype = Em.Aggregate(MaterialAttributesAggregate::Get(), {}, MakeArrayView(&BaseColorAssignment, 1));
+			Prototype = Em.Aggregate(MIRMaterialAttributes, {}, MakeArrayView(&BaseColorAssignment, 1));
 		}
 	}
 	else
 	{
-		Prototype = Em.CheckIsAggregate(Prototype, MaterialAttributesAggregate::Get());
+		Prototype = Em.CheckIsAggregate(Prototype, MIRMaterialAttributes);
 	}
 
 	// Som custom output attributes are grouped as siblings under the same custom output expression class.
@@ -6170,7 +6201,7 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 		if (!Value && IsConnectedPinWithoutValueDefaulted(Em, Inputs[i + 1], AttributeSetTypes[i]))
 		{
 			const int32 SlotIndex = GetMaterialAttributeIndex(AttributeSetTypes[i]);
-			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetTypes[i]), Em.ConstantAttributeDefault(MaterialAttributesAggregate::Get()->Attributes[SlotIndex]) };
+			Assignments[NumAssignments++] = { *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeSetTypes[i]), EmitMaterialAttributeTypeDefault(Em, SlotIndex) };
 		}
 		else if (Value)
 		{
@@ -6198,8 +6229,7 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 
 	if (!TouchedClasses.IsEmpty())
 	{
-		const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
-		const int32 FirstCustomSlot = Aggregate->Attributes.Num() - AllCustomAttribs.Num();
+		const int32 FirstCustomSlot = MIRMaterialAttributes->Attributes.Num() - AllCustomAttribs.Num();
 
 		for (int32 i = 0; i < AllCustomAttribs.Num(); ++i)
 		{
@@ -6218,27 +6248,13 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 			{
 				continue;
 			}
-			Assignments[NumAssignments++] = { *Sibling.AttributeName, Em.ConstantAttributeDefault(Aggregate->Attributes[SiblingSlotIndex]) };
+			Assignments[NumAssignments++] = { *Sibling.AttributeName, EmitMaterialAttributeTypeDefault(Em, SiblingSlotIndex) };
 		}
 	}
 
-	Prototype = Em.Aggregate(MaterialAttributesAggregate::Get(), Prototype, Assignments.Left(NumAssignments));
+	Prototype = Em.Aggregate(MIRMaterialAttributes, Prototype, Assignments.Left(NumAssignments));
 
 	Em.Output(0, Prototype);
-}
-
-static bool IsFloatMaterialAttributesSlot(int32 SlotIndex)
-{
-	switch (MaterialAttributesAggregate::Get()->Attributes[SlotIndex].Type)
-	{
-		case EMaterialAggregateAttributeType::Float1:
-		case EMaterialAggregateAttributeType::Float2:
-		case EMaterialAggregateAttributeType::Float3:
-		case EMaterialAggregateAttributeType::Float4:
-			return true;
-		default:
-			return false;
-	}
 }
 
 // Broadcasts a primitive value to the float slots of a MaterialAttributes value, leaving non-float slots (e.g. ShadingModel, FrontMaterial)
@@ -6246,12 +6262,12 @@ static bool IsFloatMaterialAttributesSlot(int32 SlotIndex)
 // value flowing where MaterialAttributes are expected stands in for every attribute.
 static FValueRef BroadcastPrimitiveToMaterialAttributes(MIR::FEmitter& Em, FValueRef Value)
 {
-	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
+	const MIR::FAggregate* MaterialAttributes = MaterialToMIR::GetMaterialAttributesAggregate(Em);
 	MIR::TTemporaryArray<FValueRef> SlotValues{ MaterialAttributes->Attributes.Num() };
 	for (int32 i = 0; i < MaterialAttributes->Attributes.Num(); ++i)
 	{
 		const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
-		SlotValues[i] = (IsFloatMaterialAttributesSlot(i) && !bIsCustomOutputSlot) ? Value : FValueRef{};
+		SlotValues[i] = (MaterialAttributes->Attributes[i].Type.IsFloat() && !bIsCustomOutputSlot) ? Value : FValueRef{};
 	}
 	return Em.Aggregate(MaterialAttributes, {}, SlotValues);
 }
@@ -6259,7 +6275,7 @@ static FValueRef BroadcastPrimitiveToMaterialAttributes(MIR::FEmitter& Em, FValu
 // Utility to input a MaterialAttributes value, or return the default instance (with each attribute set to zero).
 static FValueRef InputDefaultMaterialAttributes(MIR::FEmitter& Em, FExpressionInput* Input)
 {
-	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
+	const MIR::FAggregate* MaterialAttributes = MaterialToMIR::GetMaterialAttributesAggregate(Em);
 	FValueRef Value = Em.TryInput(Input);
 
 	// Compatibility profile: legacy content can pass a non-MaterialAttributes value through a MaterialAttributes function input.
@@ -6289,7 +6305,7 @@ static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttr
 
 // Resolves the shader frequency of a single MaterialAttributes slot, including custom-output slots
 // (which all map to the synthetic MP_CustomOutput property and must be resolved by attribute name).
-static EShaderFrequency GetSlotShaderFrequency(const UMaterialAggregate* Aggregate, int32 SlotIndex)
+static EShaderFrequency GetSlotShaderFrequency(const MIR::FAggregate* Aggregate, int32 SlotIndex)
 {
 	const EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(SlotIndex);
 	if (Property != MP_CustomOutput)
@@ -6304,13 +6320,13 @@ static EShaderFrequency GetSlotShaderFrequency(const UMaterialAggregate* Aggrega
 // Blends two argument aggregate values based on [0-1] alpha value. See Blend() below for more info.
 static FValueRef BlendAggregate(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributesBlendMode, EMaterialExpressionBlendMode VertexAttributesBlendMode, FValueRef A, FValueRef B, FValueRef Alpha)
 {
-	const UMaterialAggregate* MaterialAggregate = A->Type.AsAggregate();
+	const MIR::FAggregate* MaterialAggregate = A->Type.AsAggregate();
 	MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
 
 	for (int32 i = 0; i < MaterialAggregate->Attributes.Num(); ++i)
 	{
 		EMaterialExpressionBlendMode BlendMode = PixelAttributesBlendMode;
-		if (MaterialAggregate == MaterialAttributesAggregate::Get())
+		if (MaterialToMIR::IsMaterialAttributes(Em, A->Type))
 		{
 			BlendMode = (GetSlotShaderFrequency(MaterialAggregate, i) == SF_Vertex) ? VertexAttributesBlendMode : PixelAttributesBlendMode;
 		}
@@ -6337,11 +6353,11 @@ static FValueRef BlendAggregate(MIR::FEmitter& Em, EMaterialExpressionBlendMode 
 				// For custom output slots, exactly one side may be null. Set a default for the unassigned side so that Blend produces a true lerp against the default.
 				if (!AVal)
 				{
-					AVal = Em.ConstantAttributeDefault(MaterialAggregate->Attributes[i]);
+					AVal = EmitMaterialAttributeTypeDefault(Em, i);
 				}
 				if (!BVal)
 				{
-					BVal = Em.ConstantAttributeDefault(MaterialAggregate->Attributes[i]);
+					BVal = EmitMaterialAttributeTypeDefault(Em, i);
 				}
 				AttributeValues[i] = Blend(Em, PixelAttributesBlendMode, VertexAttributesBlendMode, AVal, BVal, Alpha);
 			}
@@ -6405,7 +6421,7 @@ static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttr
 
 void UMaterialExpressionBlendMaterialAttributes::Build(MIR::FEmitter& Em)
 {
-	const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
+	const MIR::FAggregate* MaterialAttributes = MaterialToMIR::GetMaterialAttributesAggregate(Em);
 
 	// Built for a single attribute, only the sides its blend mode keeps are read.
 	bool bReadA = true;
@@ -6444,8 +6460,12 @@ void UMaterialExpressionAggregate::Build(MIR::FEmitter& Em)
 		UE_MIR_ERROR(Em, TEXT("Unspecified material aggregate."));
 	}
 
+	FValueRef Error;
+	const MIR::FAggregate* MIRAggregate = MaterialToMIR::DeclareMaterialAggregate(Em, Aggregate, Error);
+	UE_MIR_CHECK(Em, Error);
+
 	// Read the aggregate prototype value, if present, and make sure it is of the right type.
-	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&PrototypeInput), Aggregate);
+	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&PrototypeInput), MIRAggregate);
 	UE_MIR_CHECK(Em, Prototype);
 
 	// Collect the attribute assignments from the input pins.
@@ -6462,7 +6482,7 @@ void UMaterialExpressionAggregate::Build(MIR::FEmitter& Em)
 	}
 	
 	// Make the aggregate value using the optional prototype and assignments.
-	Prototype = Em.Aggregate(Aggregate, Prototype, Assignments.Left(NumAssignments));
+	Prototype = Em.Aggregate(MIRAggregate, Prototype, Assignments.Left(NumAssignments));
 
 	// Output the aggregate value
 	Em.Output(0, Prototype);
@@ -6808,14 +6828,14 @@ static void EmitDistanceFieldExpression(MIR::FEmitter& Em, FExpressionInput& Pos
 {
 	struct FDistanceFieldHelper
 	{
-		EMaterialValueType Type;
+		MIR::FType Type;
 		const TCHAR* FunctionName;
 
 		MIR::FExternInfo GetInfo() const
 		{
 			return {
 				.Name = TEXTVIEW("DistanceFieldHelper"),
-				.Type = MIR::FType::FromMaterialValueType(Type),
+				.Type = Type,
 				.Flags = MIR::EExternFlags::Inline,
 			};
 		}
@@ -6836,6 +6856,12 @@ static void EmitDistanceFieldExpression(MIR::FEmitter& Em, FExpressionInput& Pos
 		{
 			Printer << FunctionName << TEXT('(') << Printer.Arg(0) << TEXT(')');
 		}
+
+		void CopyTo(FDistanceFieldHelper& Other) const
+		{
+			Other.Type = Type;
+			Other.FunctionName = FunctionName;
+		}
 	};
 
 	FValueRef PositionInputValue = Em.TryInput(&Position);
@@ -6847,7 +6873,7 @@ static void EmitDistanceFieldExpression(MIR::FEmitter& Em, FExpressionInput& Pos
 	}
 
 	FValueRef PositionValue = MaterialToMIR::EmitWorldPositionOrDefault(Em, PositionInputValue, WorldPositionOriginType);
-	FValueRef Extern = Em.Extern<FDistanceFieldHelper>({ Type, FunctionName }, PositionValue);
+	FValueRef Extern = Em.Extern<FDistanceFieldHelper>({ MaterialToMIR::TypeFromMaterialValue(Em, Type), FunctionName }, PositionValue);
 	Em.Output(0, Extern);
 }
 
@@ -7184,7 +7210,7 @@ static FString DescriptionToIdentifier(FStringView Source)
 }
 
 // Custom material output to MIR type conversion.
-static MIR::FType CustomMaterialOutputTypeToMIR(ECustomMaterialOutputType Type)
+static MIR::FType CustomMaterialOutputTypeToMIR(MIR::FEmitter& Em, ECustomMaterialOutputType Type)
 {
 	switch (Type) 
 	{
@@ -7192,7 +7218,7 @@ static MIR::FType CustomMaterialOutputTypeToMIR(ECustomMaterialOutputType Type)
 		case CMOT_Float2: return MIR::FType::MakeFloatVector(2);
 		case CMOT_Float3: return MIR::FType::MakeFloatVector(3);
 		case CMOT_Float4: return MIR::FType::MakeFloatVector(4);
-		case CMOT_MaterialAttributes: return MIR::FType::MakeAggregate(MaterialAttributesAggregate::Get());
+		case CMOT_MaterialAttributes: return MaterialToMIR::GetMaterialAttributesType(Em);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -7217,7 +7243,7 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	// Prepare a description of the user-defined HLSL function for the emitter.
 	MIR::FFunctionHLSLDesc FuncDesc;
 	FuncDesc.Name = Name;
-	FuncDesc.ReturnType = CustomMaterialOutputTypeToMIR(OutputType);
+	FuncDesc.ReturnType = CustomMaterialOutputTypeToMIR(Em, OutputType);
 	FuncDesc.Code = FixedCode;
 	if (FuncDesc.Code.IsEmpty())
 	{
@@ -7300,7 +7326,7 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 			continue;
 		}
 
-		const MIR::FType OutputParamType = CustomMaterialOutputTypeToMIR(AdditionalOutput.OutputType);
+		const MIR::FType OutputParamType = CustomMaterialOutputTypeToMIR(Em, AdditionalOutput.OutputType);
 
 		// The argument slot for this input-output parameter (the input-only parameters precede it).
 		const uint32 ArgIndex = FuncDesc.NumInputOnlyParams + FuncDesc.NumInputOutputParams;
@@ -7756,11 +7782,10 @@ void UMaterialExpressionSwitch::Build(MIR::FEmitter& Em)
 	// MaterialAttributes inputs a primitive input stands in for every attribute.
 	if (Em.IsCompatibilityProfile())
 	{
-		const UMaterialAggregate* MaterialAttributes = MaterialAttributesAggregate::Get();
-		bool bHasMaterialAttributesInput = CompiledDefault->Type.AsAggregate() == MaterialAttributes;
+		bool bHasMaterialAttributesInput = MaterialToMIR::IsMaterialAttributes(Em, CompiledDefault->Type);
 		for (const FValueRef& CompiledInput : CompiledInputs)
 		{
-			bHasMaterialAttributesInput |= CompiledInput->Type.AsAggregate() == MaterialAttributes;
+			bHasMaterialAttributesInput |= MaterialToMIR::IsMaterialAttributes(Em, CompiledInput->Type);
 		}
 
 		if (bHasMaterialAttributesInput)
@@ -7913,9 +7938,9 @@ void UMaterialExpressionOutlineLerp::Build(MIR::FEmitter& Em)
 	const FValueRef TexCoords = SceneTextureExpressionTexCoords(Em, Em.ConstantInt(0), NoCoordinates);
 	const FValueRef ScreenTexture = Em.Extern<FScreenTextureExtern>({ EScreenTexture::SceneDepth });
 	const FValueRef Depth = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("CalcSceneDepth($0)") }, TexCoords, ScreenTexture);
-	const FValueRef CocRadius = Em.Extern<MIR::FExternFromMaterialDecl>(
-		{ GetDefault<UMaterialExpressionDepthOfFieldFunction>()->ExternalCodeIdentifiers[0] },
-		Depth, Em.ConstantInt((MIR::TInteger)TDOF_CircleOfConfusionRadius));
+	const FValueRef CocRadius = MaterialToMIR::EmitExternFromMaterialDecl(Em,
+		GetDefault<UMaterialExpressionDepthOfFieldFunction>()->ExternalCodeIdentifiers[0],
+		{ Depth, Em.ConstantInt((MIR::TInteger)TDOF_CircleOfConfusionRadius) });
 	const FValueRef Unfocused = Em.Saturate(Em.Divide(Em.Abs(CocRadius), Em.Max(FocusFadeRadiusParameter, Epsilon)));
 	const FValueRef Sharp = Em.Select(Em.GreaterThan(FocusFadeRadiusParameter, Zero), Em.Subtract(One, Unfocused), One);
 
@@ -8768,7 +8793,7 @@ static FValueRef TransformNormalFromRequestedBasisToWorld(MIR::FEmitter& Em, FVa
 // attribute of that pin's property, like the legacy translator which compiles the pin with that property as the current attribute.
 static FValueRef SelectRootPinMaterialAttribute(MIR::FEmitter& Em, FValueRef Value, const FExpressionInput& Input)
 {
-	if (!Em.IsCompatibilityProfile() || !Value.IsValid() || Value->Type.AsAggregate() != MaterialAttributesAggregate::Get())
+	if (!Em.IsCompatibilityProfile() || !Value.IsValid() || !MaterialToMIR::IsMaterialAttributes(Em, Value->Type))
 	{
 		return Value;
 	}
@@ -9353,10 +9378,10 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::Build(MIR::FEmitter&
 	// gives the default attributes.
 	if (!AttrValue && Em.IsCompatibilityProfile())
 	{
-		AttrValue = Em.Aggregate(MaterialAttributesAggregate::Get());
+		AttrValue = MaterialToMIR::EmitDefaultMaterialAttributes(Em);
 	}
 
-	AttrValue = Em.CheckIsAggregate(AttrValue, MaterialAttributesAggregate::Get());
+	AttrValue = Em.CheckIsAggregate(AttrValue, MaterialToMIR::GetMaterialAttributesAggregate(Em));
 	UE_MIR_CHECK(Em, AttrValue);
 
 	BuildCommon(Em, Material.Get(), AttrValue, ShadingModelOverride,

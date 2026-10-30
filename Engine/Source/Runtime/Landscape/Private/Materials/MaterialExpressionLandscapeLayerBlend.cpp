@@ -7,12 +7,12 @@
 #include "MaterialCompiler.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LandscapeUtilsPrivate.h"
-#include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialToMIR.h"
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRTypes.h"
-#include "Materials/MaterialToMIR.h"
 #include "UObject/ObjectSaveContext.h"
 
 #if WITH_EDITOR
@@ -650,10 +650,10 @@ MIR::FValueRef BlendMany(
 
 		return OutputRef;
 	}
-	else if (const UMaterialAggregate* MaterialAggregate = InCommonType.AsAggregate())
+	else if (const MIR::FAggregate* MaterialAggregate = InCommonType.AsAggregate())
 	{
 		// In the legacy behavior, material attributes were blended against a zero base instead of against each attribute's default value
-		const bool bIsMaterialAttributes = (MaterialAggregate == MaterialAttributesAggregate::Get());
+		const bool bIsMaterialAttributes = (MaterialAggregate == MaterialToMIR::GetMaterialAttributesAggregate(Em));
 		const MIR::FValueRef DefaultAggregate = Em.Aggregate(MaterialAggregate);
 
 		// Arguments are aggregates, so recursively blend each attribute pair.
@@ -676,7 +676,7 @@ MIR::FValueRef BlendMany(
 			AttributeValues[MaterialAggregateIndex] = BlendMany(
 				Em, 
 				bInUseLegacyBehavior,
-				MIR::FType::FromMaterialValueType(MaterialAggregate->Attributes[MaterialAggregateIndex].ToMaterialValueType()),
+				MaterialAggregate->Attributes[MaterialAggregateIndex].Type,
 				InLayerWeightRefs, 
 				InLayerInputRefs, 
 				InIsWeightBlendedLayer,
@@ -843,7 +843,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 		{
 			// Every layer input may have been skipped for having no value, so take the type from the graph like legacy.
 			DefaultValueRef = IsResultMaterialAttributes(0, {})
-				? Em.Aggregate(MaterialAttributesAggregate::Get())
+				? MaterialToMIR::EmitDefaultMaterialAttributes(Em)
 				: Em.ConstantZero(MIR::EScalarKind::Float);
 		}
 		else if (CommonType.IsAnyFloat())
@@ -857,7 +857,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 			// TODO [jonathan.bard]: remove once massimo.tristano has implemented a proper ShadingModel type with default value.
 			DefaultValueRef = DefaultInputRef.IsValid() ? DefaultInputRef : Em.ConstantInt(static_cast<int32>(EMaterialShadingModel::MSM_DefaultLit));
 		}
-		else if (const UMaterialAggregate* MaterialAggregate = CommonType.AsAggregate())
+		else if (const MIR::FAggregate* MaterialAggregate = CommonType.AsAggregate())
 		{
 			if (DefaultInputRef.IsValid())
 			{
@@ -868,11 +868,11 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 				// In the legacy behavior, zero out the attributes that have a meaningful zero, leaving the others (shading model, substrate) to their default value.
 				if (bUseLegacyBehavior)
 				{
-					const bool bIsMaterialAttributes = (MaterialAggregate == MaterialAttributesAggregate::Get());
+					const bool bIsMaterialAttributes = (MaterialAggregate == MaterialToMIR::GetMaterialAttributesAggregate(Em));
 					MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
 					for (int32 MaterialAggregateIndex = 0; MaterialAggregateIndex < MaterialAggregate->Attributes.Num(); ++MaterialAggregateIndex)
 					{
-						const MIR::FType AttributeType = MIR::FType::FromMaterialValueType(MaterialAggregate->Attributes[MaterialAggregateIndex].ToMaterialValueType());
+						const MIR::FType AttributeType = MaterialAggregate->Attributes[MaterialAggregateIndex].Type;
 						const EMaterialProperty AttributeProperty = bIsMaterialAttributes ? MaterialAttributesAggregate::AttributeIndexToMaterialProperty(MaterialAggregateIndex) : MP_MAX;
 						// Leave the custom outputs unassigned : giving them a value would mark them as being authored. Texture coordinates are left unassigned as well, so that they resolve to their
 						//  default value, which is a pass-through of the vertex texture coordinates : zeroing them would invalidate all UVs
