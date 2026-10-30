@@ -16,6 +16,7 @@ import { runTests as nodeRename_runTests } from './node-rename-tests';
 import { runTests as sharedArgs_runTests } from './shared-args-tests';
 import { runTests as shelfSubmit_runTests } from './shelf-submit-tests';
 import { runTests as notifications_runTests } from './notifications';
+import { runTests as pauseState_runTests } from './pause-state-tests';
 import { runTests as macro_runTests } from './macro-tests';
 import { runTests as sourceTags_runTests } from './source-tags-tests';
 import { runTests as targets_runTests } from './targets';
@@ -41,6 +42,7 @@ const tests = [
 	backout_restore_runTests,
 	backout_runTests,
 	blockage_ops_runTests,
+	pauseState_runTests,
 	conflicts_runTests,
 	shelfSubmit_runTests,
 	mcp_runTests,

@@ -30,12 +30,14 @@ export function isAvailableInfo(info: AnyStateInfo | undefined | null): info is 
 }
 
 // Retry backoff cap scales with the block's initial-pause floor (which edgebot
-// sets to max(15 min, 2× integration duration)). Short integrations top out at
-// ~1 h between retries; long ones eventually top out at 8 h. The 6× multiplier
+// sets to max(5 min, 2x integration duration)). Short integrations top out at
+// 1 h between retries; long ones eventually top out at 8 h. The 6x multiplier
 // hits the upper bound exactly at an 80-min floor (40-min integration).
 const RETRY_CAP_SCALE = 6
 const RETRY_CAP_MIN_MINUTES = 60   // 1 hour
 const RETRY_CAP_MAX_MINUTES = 480  // 8 hours
+// The soonest RoboMerge retries a blockage after someone acknowledges it
+const ACKNOWLEDGED_RETRY_LEEWAY_MINUTES = 10
 export class PauseState {
 	private _manualPauseInfo: ManualPauseInfo | null = null
 	private _blockagePauseInfo: BlockagePauseInfo | null = null
@@ -108,10 +110,10 @@ export class PauseState {
 			// Exponential doubling: retry_N = floor * 2^N. Since the total time
 			// paused so far equals floor * (2^N - 1), the next wait is simply
 			// pausedSoFar + floor. e.g. with floor = 80 min:
-			//   intervals:	80, 160, 320, 360, ...  (cap at 6h for 40-min integration)
-			//   total:		80, 240, 560, 920, ...
+			//   intervals:	80, 160, 320, 480, 480, ...  (cap at 8h for 40-min integration)
+			//   total:		80, 240, 560, 1040, 1520, ...
 			// Cap scales with the floor: short integrations top out at 1 h, long
-			// ones at 6 h. This prevents retry-stacking on slow ops while keeping
+			// ones at 8 h. This prevents retry-stacking on slow ops while keeping
 			// short ops responsive.
 			const minDurationMinutes = pauseDurationSeconds / 60
 			const pausedSoFarMinutes = (now.getTime() - blockageInfo.startedAt.getTime()) / (60*1000)
@@ -174,7 +176,7 @@ export class PauseState {
 	}
 
 	acknowledge(acknowledger : string) : void {
-		if (!this.isBlocked) {
+		if (!this.isBlocked()) {
 			return
 		}
 
@@ -183,11 +185,19 @@ export class PauseState {
 		newInfo.acknowledger = acknowledger
 		newInfo.acknowledgedAt = new Date
 
-		this.blockagePauseInfo = newInfo
+		// Give the acknowledger time to merge before RoboMerge retries: a retry that lands meanwhile
+		// can find the change's exclusive files open in their workspace and relabel the blockage.
+		// Only pushes a sooner retry back; their own requests (submit_shelf, Retry) still run at once.
+		const leewayEnds = newInfo.acknowledgedAt.getTime() + ACKNOWLEDGED_RETRY_LEEWAY_MINUTES * 60 * 1000
+		if (this.blockagePauseTimeout && newInfo.endsAt && new Date(newInfo.endsAt).getTime() < leewayEnds) {
+			clearTimeout(this.blockagePauseTimeout)
+			this.blockagePauseTimeout = setTimeout(() => {
+				this.parentUnblock('timeout')
+			}, leewayEnds - Date.now())
+			newInfo.endsAt = new Date(leewayEnds)
+		}
 
-		// Remove the timeout once acknowledged -- 
-		// we do not need to retry ourselves once they take volunteer to care of it
-		//this.cancelAutoUnpause()
+		this.blockagePauseInfo = newInfo
 	}
 
 	unacknowledge() : void {
