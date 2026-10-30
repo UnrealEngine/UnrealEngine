@@ -535,7 +535,8 @@ namespace verse
 		}
 
 		// Subscriptions is sorted, highest priority first. Iterate a copy: an OnReceive may cancel
-		// subscriptions while we dispatch. The first OnReceive that returns true consumes the event.
+		// subscriptions while we dispatch, and a cancelled entry gets nothing more, not even this
+		// event. The first OnReceive that returns true consumes the event.
 		// Entries whose entity is gone are removed afterwards. An entity that is alive but out of
 		// the scene is skipped and keeps its subscription, since it may be added back.
 		bool bConsumed = false;
@@ -543,6 +544,11 @@ namespace verse
 		const TArray<TNonNullPtr<verse::input_subscription_entry>> Snapshot = Subscriptions.Get();
 		for (const TNonNullPtr<verse::input_subscription_entry>& Entry : Snapshot)
 		{
+			if (!Subscriptions.Get().Contains(Entry))
+			{
+				continue;
+			}
+
 			verse::entity* Subscriber = Entry->Subscriber.Get();
 			if (!Subscriber)
 			{
