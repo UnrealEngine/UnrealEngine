@@ -9,6 +9,7 @@
 #include "Engine/AssetManager.h"
 #include "HAL/PlatformTime.h"
 #include "Interfaces/IPluginManager.h"
+#include "IPythonScriptPlugin.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
@@ -125,6 +126,17 @@ namespace UE::UnrealConsole::OnDemandModules
 		GModulesStarting.Push({ Module, bLibraryLoading });
 	}
 
+	// Python reports the native make/break functions it hasn't found once boot's last loading phase completes, which this
+	// host doesn't run, and a module started later can bring structs that name more
+	static void ReportUnresolvedMakeBreakFunctions()
+	{
+		IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
+		if (Python && Python->IsPythonInitialized())
+		{
+			Python->ReportUnresolvedMakeBreakFunctions();
+		}
+	}
+
 	static bool LoadModuleOnce(FName Module)
 	{
 		if (FModuleManager::Get().IsModuleLoaded(Module))
@@ -233,6 +245,7 @@ namespace UE::UnrealConsole::OnDemandModules
 			if (--GStartModuleDepth == 0)
 			{
 				RunPendingPostEngineInit();
+				ReportUnresolvedMakeBreakFunctions();
 			}
 		};
 
@@ -381,6 +394,10 @@ namespace UE::UnrealConsole::OnDemandModules
 		{
 			GBootPostEngineInitDone = true;
 		});
+		if (IPythonScriptPlugin* Python = IPythonScriptPlugin::Get())
+		{
+			Python->RegisterOnPythonInitialized(FSimpleDelegate::CreateStatic(&ReportUnresolvedMakeBreakFunctions));
+		}
 		// The boot's broadcast left OnPostEngineInit empty, so what it holds after that was bound since. Each module's load
 		// is bracketed by these notifications (any load, StartModule's or not, nested or not): what is bound when one starts
 		// belongs to the module whose startup is loading it, and what is bound when it has started is its own. A module
