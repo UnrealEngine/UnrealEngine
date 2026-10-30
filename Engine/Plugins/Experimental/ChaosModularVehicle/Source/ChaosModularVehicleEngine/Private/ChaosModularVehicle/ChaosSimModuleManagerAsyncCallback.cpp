@@ -17,6 +17,8 @@
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
+#include "Physics/NetworkPhysicsSnapshotCodec.h"
+#include "UObject/CoreNet.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosSimModuleManagerAsyncCallback)
 
@@ -42,6 +44,145 @@ namespace ChaosModularVehicleCVars
 	FAutoConsoleVariableRef CVarResimOutputMode(TEXT("p.ModularVehicle.ResimOutputMode"), ResimOutputMode, TEXT("Processing mode for sim outputs during resim. 0 = none (default), 1 = last resim frame only, 2 = all frames."));
 };
 
+namespace ChaosModularVehicleSnapshotCodec
+{
+	/** Limits for the inline layouts, which reject a corrupt count before allocating. The writer and the reader must agree. */
+	constexpr uint32 MaxSnapshotModules = 256;
+	constexpr uint32 MaxSnapshotInputs = 256;
+
+	/** The full serialization of a module, from the cache when it has the module */
+	static const UE::NetworkPhysics::FSnapshotBits& GetModuleBits(Chaos::FModuleNetData& Module, UE::NetworkPhysics::FSnapshotBitCache* Cache, UE::NetworkPhysics::FSnapshotBits& Scratch)
+	{
+		if (Cache)
+		{
+			if (const UE::NetworkPhysics::FSnapshotBits* Found = Cache->Find(&Module))
+			{
+				return *Found;
+			}
+		}
+		// Saving does not change the module. Module Serialize may cast the archive to FNetBitWriter.
+		FNetBitWriter Writer(0);
+		// FBitWriter copies whole source bytes into an empty writer, and a later 1-bit write ORs into those bits.
+		// The leading bit keeps the module's first write off that path, as in the snapshot stream.
+		bool bLeadingBit = false;
+		Writer.SerializeBits(&bLeadingBit, 1);
+		Module.Serialize(Writer);
+		UE::NetworkPhysics::FSnapshotBits& Bits = Cache ? Cache->Add(&Module) : Scratch;
+		Bits.NumBits = Writer.GetNumBits();
+		Bits.Bytes = TArray<uint8>(Writer.GetData(), static_cast<int32>(Writer.GetNumBytes()));
+		// Compare only the written bits
+		if (const int64 UsedBitsInLastByte = Bits.NumBits & 7)
+		{
+			Bits.Bytes.Last() &= static_cast<uint8>((1 << UsedBitsInLastByte) - 1);
+		}
+		return Bits;
+	}
+
+	/** Whether two modules write the same bits, which is the test for the snapshot's unchanged bit */
+	static bool IsModuleDataEqual(Chaos::FModuleNetData& Data, Chaos::FModuleNetData& Base)
+	{
+		if (&Data == &Base)
+		{
+			return true;
+		}
+		// The reader copies the base with CopyFrom, which requires the same type and SimArrayIndex
+		if (Data.GetSimType() != Base.GetSimType() || Data.SimArrayIndex != Base.SimArrayIndex)
+		{
+			return false;
+		}
+		const UE::NetworkPhysics::FSnapshotCodecContext& Context = UE::NetworkPhysics::GetSnapshotCodecContext();
+		UE::NetworkPhysics::FSnapshotBits DataScratch;
+		UE::NetworkPhysics::FSnapshotBits BaseScratch;
+		const UE::NetworkPhysics::FSnapshotBits& DataBits = GetModuleBits(Data, Context.RecordBitCache, DataScratch);
+		const UE::NetworkPhysics::FSnapshotBits& BaseBits = GetModuleBits(Base, Context.BaseBitCache, BaseScratch);
+		return DataBits.NumBits == BaseBits.NumBits && FMemory::Memcmp(DataBits.Bytes.GetData(), BaseBits.Bytes.GetData(), DataBits.Bytes.Num()) == 0;
+	}
+
+	/**
+	 * The state layout without a NetToken: one bit when the module types and indexes equal the delta source's, else the
+	 * layout inline; then one bit per module for whether it is sent.
+	 */
+	static bool SerializeStateLayout(FArchive& Ar, FNetworkModularVehicleStateNetTokenData& Layout, const Chaos::FModuleNetDataArray& DeltaModules)
+	{
+		FNetworkModularVehicleStateNetTokenData DeltaLayout;
+		DeltaLayout.Init(DeltaModules);
+
+		bool bSameLayout = Ar.IsSaving() && Layout.Hashes == DeltaLayout.Hashes && Layout.Indexes == DeltaLayout.Indexes;
+		Ar.SerializeBits(&bSameLayout, 1);
+		uint32 NumModules = Layout.Hashes.Num();
+		if (bSameLayout)
+		{
+			Layout.Hashes = DeltaLayout.Hashes;
+			Layout.Indexes = DeltaLayout.Indexes;
+			NumModules = Layout.Hashes.Num();
+		}
+		else
+		{
+			Ar.SerializeIntPacked(NumModules);
+			if (NumModules > MaxSnapshotModules)
+			{
+				Ar.SetError();
+				return false;
+			}
+			if (Ar.IsLoading())
+			{
+				Layout.Hashes.SetNum(NumModules);
+				Layout.Indexes.SetNum(NumModules);
+			}
+			for (uint32 Index = 0; Index < NumModules; ++Index)
+			{
+				Ar << Layout.Hashes[Index];
+				uint32 IndexPlusOne = static_cast<uint32>(Layout.Indexes[Index] + 1);
+				Ar.SerializeIntPacked(IndexPlusOne);
+				if (IndexPlusOne > static_cast<uint32>(MAX_int32))
+				{
+					Ar.SetError();
+					return false;
+				}
+				Layout.Indexes[Index] = static_cast<int32>(IndexPlusOne) - 1;
+			}
+		}
+		Layout.ModuleShouldSerialize.SetNum(NumModules);
+		for (uint32 Index = 0; Index < NumModules; ++Index)
+		{
+			bool bShouldSerialize = Layout.ModuleShouldSerialize[Index];
+			Ar.SerializeBits(&bShouldSerialize, 1);
+			Layout.ModuleShouldSerialize[Index] = bShouldSerialize;
+		}
+		return !Ar.IsError();
+	}
+
+	/** The input layout without a NetToken */
+	static bool SerializeInputLayout(FArchive& Ar, FModuleInputNetTokenData& Layout)
+	{
+		uint32 NumInputs = Layout.Types.Num();
+		Ar.SerializeIntPacked(NumInputs);
+		if (NumInputs > MaxSnapshotInputs)
+		{
+			Ar.SetError();
+			return false;
+		}
+		if (Ar.IsLoading())
+		{
+			Layout.Types.SetNum(NumInputs);
+			Layout.DecayValues.SetNum(NumInputs);
+		}
+		for (uint32 Index = 0; Index < NumInputs; ++Index)
+		{
+			Ar << Layout.Types[Index];
+			if (Layout.Types[Index] > static_cast<uint8>(EModuleInputValueType::MInteger))
+			{
+				Ar.SetError();
+				return false;
+			}
+			bool bDecay = Layout.DecayValues[Index];
+			Ar.SerializeBits(&bDecay, 1);
+			Layout.DecayValues[Index] = bDecay;
+		}
+		return !Ar.IsError();
+	}
+}
+
 namespace ChaosModularVehicleBatchDelta
 {
 	/** Compares the fields that the layout token carries */
@@ -55,6 +196,26 @@ namespace ChaosModularVehicleBatchDelta
 		{
 			if (InputValues[Index].GetValueType() != PreviousInputValues[Index].GetValueType()
 				|| InputValues[Index].ShouldApplyInputDecay() != PreviousInputValues[Index].ShouldApplyInputDecay())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** The flags that the per value unchanged test of DeltaNetSerialize does not compare */
+	static bool HasSameFlags(const FModuleInputValue& Value, const FModuleInputValue& PreviousValue)
+	{
+		return Value.ShouldApplyInputDecay() == PreviousValue.ShouldApplyInputDecay()
+			&& Value.ShouldInverseInputDecay() == PreviousValue.ShouldInverseInputDecay()
+			&& Value.ShouldClearAfterConsumed() == PreviousValue.ShouldClearAfterConsumed();
+	}
+
+	static bool HasSameFlags(const TArray<FModuleInputValue>& InputValues, const TArray<FModuleInputValue>& PreviousInputValues)
+	{
+		for (int32 Index = 0; Index < InputValues.Num(); ++Index)
+		{
+			if (!HasSameFlags(InputValues[Index], PreviousInputValues[Index]))
 			{
 				return false;
 			}
@@ -557,7 +718,13 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 	EModuleInputQuantizationType InputQuantizationType = EModuleInputQuantizationType::Default_16Bits;
 	if (const UModularVehicleBaseComponent* ModularVehicleBaseComponent = Cast<UModularVehicleBaseComponent>(ImplementationComponent.Get()))
 	{
-		InputQuantizationType = ModularVehicleBaseComponent->InputQuantizationType;	
+		InputQuantizationType = ModularVehicleBaseComponent->InputQuantizationType;
+	}
+	const UE::NetworkPhysics::FSnapshotCodecContext& SnapshotCodec = UE::NetworkPhysics::GetSnapshotCodecContext();
+	if (SnapshotCodec.bActive)
+	{
+		// The snapshot reader may not have the vehicle's component yet, so the stream carries the quantization type
+		InputQuantizationType = static_cast<EModuleInputQuantizationType>(SnapshotCodec.QuantizationType);
 	}
 
 	// If we should use delta source but the source is null, use a default source so that we at least consume the replicated bits correctly and doesn't cause a crash.
@@ -569,9 +736,16 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 	FNetworkPhysicsData::SerializeFrames(Ar);
 
 	FNetworkModularVehicleInputs* DeltaSource = static_cast<FNetworkModularVehicleInputs*>(DeltaSourceData);
-	const bool bUseDeltaSerialization = ChaosModularVehicleCVars::bEnableInputReducedBandwidth && bIsUsingDeltaSerialization && DeltaSource;
+	// The per channel delta needs a source with the same channels; a snapshot full write deltas against the empty default
+	bool bSnapshotFullValues = false;
+	if (SnapshotCodec.bActive)
+	{
+		bSnapshotFullValues = Ar.IsSaving() && (!DeltaSource || DeltaSource->VehicleInputs.Container.AccessInputValues().Num() != VehicleInputs.Container.AccessInputValues().Num());
+		Ar.SerializeBits(&bSnapshotFullValues, 1);
+	}
+	const bool bUseDeltaSerialization = !bSnapshotFullValues && (ChaosModularVehicleCVars::bEnableInputReducedBandwidth || SnapshotCodec.bActive) && bIsUsingDeltaSerialization && DeltaSource;
 
-	bool bBatchDelta = bUseDeltaSerialization && ChaosModularVehicleCVars::bEnableInputBatchDelta;
+	bool bBatchDelta = bUseDeltaSerialization && (ChaosModularVehicleCVars::bEnableInputBatchDelta || SnapshotCodec.bActive);
 	if (bUseDeltaSerialization)
 	{
 		Ar.SerializeBits(&bBatchDelta, 1);
@@ -581,7 +755,9 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 	const bool bSameLayout = bBatchDelta && Ar.IsSaving() && ChaosModularVehicleBatchDelta::HasSameLayout(InputValues, DeltaSource->VehicleInputs.Container.AccessInputValues());
 	if (bBatchDelta)
 	{
-		bool bIsRepeat = bSameLayout && ChaosModularVehicleBatchDelta::HasSameValues(VehicleInputs, DeltaSource->VehicleInputs);
+		// The reader copies a repeat whole, so the snapshot also requires the same flags
+		bool bIsRepeat = bSameLayout && ChaosModularVehicleBatchDelta::HasSameValues(VehicleInputs, DeltaSource->VehicleInputs)
+			&& (!SnapshotCodec.bActive || ChaosModularVehicleBatchDelta::HasSameFlags(InputValues, DeltaSource->VehicleInputs.Container.AccessInputValues()));
 		Ar.SerializeBits(&bIsRepeat, 1);
 		if (bIsRepeat)
 		{
@@ -620,11 +796,22 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 		else
 		{
 			InputStateData.Init(InputValues);
-			const bool bNetTokenSuccess = TStructNetTokenDataStoreHelper<FModuleInputNetTokenData>::NetSerializeAndExportToken(Ar,Map,InputStateData);
-			if (!bNetTokenSuccess)
+			if (SnapshotCodec.bActive)
 			{
-				bOutSuccess = false;
-				return bOutSuccess;
+				if (!ChaosModularVehicleSnapshotCodec::SerializeInputLayout(Ar, InputStateData))
+				{
+					bOutSuccess = false;
+					return bOutSuccess;
+				}
+			}
+			else
+			{
+				const bool bNetTokenSuccess = TStructNetTokenDataStoreHelper<FModuleInputNetTokenData>::NetSerializeAndExportToken(Ar,Map,InputStateData);
+				if (!bNetTokenSuccess)
+				{
+					bOutSuccess = false;
+					return bOutSuccess;
+				}
 			}
 		}
 		
@@ -638,7 +825,16 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 		{
 			InputValues[I].ConvertToType(static_cast<EModuleInputValueType>(InputStateData.Types[I]));
 			InputValues[I].SetApplyInputDecay(InputStateData.DecayValues[I]);
-			if (PreviousInputValues.Num() == InputValues.Num())
+			if (SnapshotCodec.bActive && Ar.IsSaving() && PreviousInputValues.Num() == InputValues.Num()
+				&& !ChaosModularVehicleBatchDelta::HasSameFlags(InputValues[I], PreviousInputValues[I]))
+			{
+				// DeltaNetSerialize compares only the value, and its reader copies the previous flags for an unchanged value.
+				// The changed path carries the flags, and DeltaNetSerialize reads it.
+				bool bIsSameAsPrevious = false;
+				Ar.SerializeBits(&bIsSameAsPrevious, 1);
+				InputValues[I].NetSerialize(Ar, Map, bOutSuccess, InputQuantizationType);
+			}
+			else if (PreviousInputValues.Num() == InputValues.Num())
 			{
 				InputValues[I].DeltaNetSerialize(Ar, Map, bOutSuccess, PreviousInputValues[I], InputQuantizationType);
 			}
@@ -648,7 +844,12 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 				//Fail case.
 				InputValues[I].DeltaNetSerialize(Ar, Map, bOutSuccess, InputValues[I], InputQuantizationType);
 			}
-		
+			if (SnapshotCodec.bActive && Ar.IsLoading())
+			{
+				// The unchanged branch of DeltaNetSerialize copies the previous decay flag, and the layout carries the current one
+				InputValues[I].SetApplyInputDecay(InputStateData.DecayValues[I]);
+			}
+
 		}
 	}
 	else
@@ -768,7 +969,7 @@ FNetworkModularVehicleStates& FNetworkModularVehicleStates::operator=(const FNet
 
 bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	if (ChaosModularVehicleCVars::bEnableStateReducedBandwidth && bIsUsingDeltaSerialization)
+	if ((ChaosModularVehicleCVars::bEnableStateReducedBandwidth || UE::NetworkPhysics::GetSnapshotCodecContext().bActive) && bIsUsingDeltaSerialization)
 	{
 		return DeltaNetSerialize(Ar, Map, bOutSuccess);
 	}
@@ -877,13 +1078,25 @@ bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* 
 	FNetworkModularVehicleStates* DeltaSource = static_cast<FNetworkModularVehicleStates*>(DeltaSourceData);
 	UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "====DeltaNetSerialize Saving: %d. ServerFrame: %d. DeltaSource_ServerFrame: %d Starting Bit: %lld", Ar.IsSaving(), ServerFrame, DeltaSource->ServerFrame, Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits());
 	
+	const bool bSnapshotCodec = UE::NetworkPhysics::GetSnapshotCodecContext().bActive;
 	FNetworkModularVehicleStateNetTokenData VehicleStateData;
 	VehicleStateData.Init(ModuleData);
-	const bool bNetTokenSuccess = TStructNetTokenDataStoreHelper<FNetworkModularVehicleStateNetTokenData>::NetSerializeAndExportToken(Ar,Map,VehicleStateData);
-	if (!bNetTokenSuccess)
+	if (bSnapshotCodec)
 	{
-		bOutSuccess = false;
-		return bOutSuccess;
+		if (!ChaosModularVehicleSnapshotCodec::SerializeStateLayout(Ar, VehicleStateData, DeltaSource->ModuleData))
+		{
+			bOutSuccess = false;
+			return bOutSuccess;
+		}
+	}
+	else
+	{
+		const bool bNetTokenSuccess = TStructNetTokenDataStoreHelper<FNetworkModularVehicleStateNetTokenData>::NetSerializeAndExportToken(Ar,Map,VehicleStateData);
+		if (!bNetTokenSuccess)
+		{
+			bOutSuccess = false;
+			return bOutSuccess;
+		}
 	}
 
 	auto GetDeltaDataHelper = [&](int32 InIdx, uint32 InModuleTypeHash, int32 InSimArrayIndex)
@@ -947,7 +1160,26 @@ bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* 
 				if (VehicleStateData.ModuleShouldSerialize[I])
 				{
 					TSharedPtr<Chaos::FModuleNetData> DeltaData = GetDeltaDataHelper(I, ModuleTypeHash, SimArrayIndex);
-					ModuleData[I]->DeltaSerializeWithStash(Ar, DeltaData.Get(),SerializationStash);
+					bool bIsUnchanged = false;
+					if (bSnapshotCodec && ModuleData[I]->SupportsReuse())
+					{
+						Ar.SerializeBits(&bIsUnchanged, 1);
+					}
+					if (bIsUnchanged)
+					{
+						if (!DeltaData)
+						{
+							Ar.SetError();
+							bOutSuccess = false;
+							return bOutSuccess;
+						}
+						// Copy instead of sharing the delta source's object, so that no later write to this entry reaches the delta source
+						ModuleData[I]->CopyFrom(*DeltaData);
+					}
+					else
+					{
+						ModuleData[I]->DeltaSerializeWithStash(Ar, DeltaData.Get(),SerializationStash);
+					}
 				}
 				else
 				{
@@ -978,7 +1210,17 @@ bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* 
 				const int32 SimArrayIndex = VehicleStateData.Indexes[I];
 				const uint32 ModuleTypeHash = VehicleStateData.Hashes[I];
 				TSharedPtr<Chaos::FModuleNetData> DeltaData = GetDeltaDataHelper(I, ModuleTypeHash, SimArrayIndex);
-				ModuleData[I]->DeltaSerializeWithStash(Ar, DeltaData.Get(), SerializationStash);
+				// The reader copies an unchanged module with CopyFrom, which only types that support reuse implement
+				const bool bCanBeUnchanged = bSnapshotCodec && ModuleData[I]->SupportsReuse();
+				bool bIsUnchanged = bCanBeUnchanged && DeltaData && ChaosModularVehicleSnapshotCodec::IsModuleDataEqual(*ModuleData[I], *DeltaData);
+				if (bCanBeUnchanged)
+				{
+					Ar.SerializeBits(&bIsUnchanged, 1);
+				}
+				if (!bIsUnchanged)
+				{
+					ModuleData[I]->DeltaSerializeWithStash(Ar, DeltaData.Get(), SerializationStash);
+				}
 			}
 			int32 EndBit = Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits();
 			UE_CLOGF(bPrintDebugInfo,LogModularVehicleSim, Warning, "==DeltaNetSerialize SAVING. ModuleData: %d END. Bit: %lld Size: %d - %ls",I, Ar.IsSaving()?BitWriter->GetNumBits():BitReader->GetPosBits(), EndBit-StartBit, *ModuleData[I]->GetSimType().ToString());
