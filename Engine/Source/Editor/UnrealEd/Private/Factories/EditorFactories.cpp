@@ -361,7 +361,7 @@ class FAssetClassParentFilter : public IClassViewerFilter
 {
 public:
 	FAssetClassParentFilter()
-		: DisallowedClassFlags(CLASS_None), bDisallowBlueprintBase(false)
+		: DisallowedClassFlags(CLASS_None), bDisallowBlueprintBase(false), bDisallowUnsupportedAssetClasses(false)
 	{}
 
 	/** All children of these classes will be included unless filtered out by another setting. */
@@ -373,6 +373,9 @@ public:
 	/** Disallow blueprint base classes. */
 	bool bDisallowBlueprintBase;
 
+	/** Disallow classes that the project does not allow creating assets of. */
+	bool bDisallowUnsupportedAssetClasses;
+
 	virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override
 	{
 		bool bAllowed= !InClass->HasAnyClassFlags(DisallowedClassFlags)
@@ -382,6 +385,14 @@ public:
 		if (bAllowed && bDisallowBlueprintBase)
 		{
 			if (GetBlueprintGraphBridge().CanCreateBlueprintOfClass(InClass))
+			{
+				return false;
+			}
+		}
+
+		if (bAllowed && bDisallowUnsupportedAssetClasses)
+		{
+			if (!FAssetToolsModule::GetModule().Get().IsAssetClassSupported(InClass))
 			{
 				return false;
 			}
@@ -6954,6 +6965,7 @@ bool UCurveFactory::ConfigureProperties()
 
 	Filter->DisallowedClassFlags = CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists;
 	Filter->AllowedChildrenOfClasses.Add(UCurveBase::StaticClass());
+	Filter->bDisallowUnsupportedAssetClasses = true;
 
 	const FText TitleText = LOCTEXT("CreateCurveOptions", "Pick Curve Class");
 	UClass* ChosenClass = nullptr;
