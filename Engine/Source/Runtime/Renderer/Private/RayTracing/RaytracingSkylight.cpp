@@ -15,8 +15,17 @@ static int32 GRayTracingSkyLight = 0;
 static FAutoConsoleVariableRef CVarRayTracingSkyLight(
 	TEXT("r.RayTracing.SkyLight"),
 	GRayTracingSkyLight,
-	TEXT("Enables ray tracing SkyLight (default = 0)"),
+	TEXT("Enables ray tracing SkyLight (default = 0)\n")
+	TEXT("Deprecated: Requires setting r.RayTracing.SkyLight.Supported=1."),
 	ECVF_RenderThreadSafe | ECVF_Scalability
+);
+
+static bool GRayTracingSkyLightSupported = false;
+static FAutoConsoleVariableRef CVarRayTracingSkyLightSupported(
+	TEXT("r.RayTracing.SkyLight.Supported"),
+	GRayTracingSkyLightSupported,
+	TEXT("Enables ray tracing SkyLight for the project (Deprecated) (default = 0)"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
 #if RHI_RAYTRACING
@@ -133,7 +142,7 @@ int32 GetSkyLightSamplesPerPixel(const FSkyLightSceneProxy* SkyLightSceneProxy)
 
 bool ShouldRenderRayTracingSkyLight(const FSkyLightSceneProxy* SkyLightSceneProxy, EShaderPlatform ShaderPlatform)
 {
-	if (SkyLightSceneProxy == nullptr || !IsRayTracingEnabled(ShaderPlatform))
+	if (SkyLightSceneProxy == nullptr || !IsRayTracingEnabled(ShaderPlatform) || !GRayTracingSkyLightSupported)
 	{
 		return false;
 	}
@@ -238,7 +247,7 @@ class FRayTracingSkyLightRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && GRayTracingSkyLightSupported;
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -311,7 +320,7 @@ class FGenerateSkyLightVisibilityRaysCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && GRayTracingSkyLightSupported;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -636,7 +645,7 @@ class FCompositeSkyLightPS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && GRayTracingSkyLightSupported;
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )

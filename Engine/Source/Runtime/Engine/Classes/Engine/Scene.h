@@ -122,7 +122,7 @@ UENUM()
 enum class ETranslucencyType : uint8
 {
 	Raster = 0		 UMETA(DisplayName = "Raster"),
-	RayTraced_Deprecated UE_DEPRECATED(5.6, "Use RayTraced instead") = 1 UMETA(DisplayName = "Legacy Ray Tracing (Deprecated)", ToolTip = "The legacy Ray Tracing Translucency Method is deprecated, use Ray Traced instead"),
+	RayTraced_Deprecated UE_DEPRECATED(5.6, "Use RayTraced instead") = 1 UMETA(DisplayName = "Legacy Ray Tracing (Deprecated)", ToolTip = "The legacy Ray Tracing Translucency Method is deprecated, use Ray Traced instead. Requires r.RayTracing.Translucency.Supported=1 cvar."),
 	RayTracing UE_DEPRECATED(5.6, "Use RayTraced instead") = 1 UMETA(Hidden),
 	RayTraced = 2 UMETA(DisplayName = "Ray Traced")
 };
@@ -2285,7 +2285,7 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Rendering Features|Ambient Occlusion", AdvancedDisplay, meta = (ClampMin = "0.0", UIMax = "0.5", editcondition = "bOverride_AmbientOcclusionTemporalBlendWeight", DisplayName = "Temporal Blend Weight"))
 	float AmbientOcclusionTemporalBlendWeight;
 
-	/** Enables ray tracing ambient occlusion. */
+	/** Enables ray tracing ambient occlusion (Deprecated, requires r.RayTracing.AmbientOcclusion.Supported=1 to enable). */
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Ray Tracing Ambient Occlusion", meta = (editcondition = "bOverride_RayTracingAO", DisplayName = "Enabled"))
 	uint32 RayTracingAO : 1;
 

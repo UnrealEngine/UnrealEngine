@@ -19,6 +19,8 @@
 
 DECLARE_GPU_STAT(RayTracingPrimaryRays);
 
+extern bool GRayTracingTranslucencySupported;
+
 class FRayTracingPrimaryRaysRGS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FRayTracingPrimaryRaysRGS)
@@ -67,7 +69,7 @@ class FRayTracingPrimaryRaysRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && GRayTracingTranslucencySupported;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -93,6 +95,10 @@ IMPLEMENT_GLOBAL_SHADER(FRayTracingPrimaryRaysRGS, "/Engine/Private/RayTracing/R
 
 void FDeferredShadingSceneRenderer::PrepareRayTracingTranslucency(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
+	if (!GRayTracingTranslucencySupported)
+	{
+		return;
+	}
 	// Translucency and primary ray tracing requires the full ray tracing pipeline with material bindings.
 	if (!ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::FullPipeline, View))
 	{
@@ -148,6 +154,12 @@ void RenderRayTracingPrimaryRaysView(
 		{
 			*InOutRayHitDistanceTexture = GraphBuilder.CreateTexture(Desc, TEXT("RayTracingPrimaryRaysHitDistance"));
 		}
+	}
+
+	if (!GRayTracingTranslucencySupported)
+	{
+		AddClearRenderTargetPass(GraphBuilder, *InOutColorTexture);
+		return;
 	}
 
 	const FRayTracingPrimaryRaysOptions TranslucencyOptions = GetRayTracingTranslucencyOptions(View);
