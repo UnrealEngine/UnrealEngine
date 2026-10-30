@@ -45,14 +45,14 @@ struct FRemapPoseData
 	 * Check if we need to re-initialize the mapping. This will return true in case of first time usage of the data,
 	 * or in the case that either the source or target pose changed.
 	 */
-	bool ShouldReinit(const UE::UAF::FReferencePose& InSourceRefPose,
+	UAF_API bool ShouldReinit(const UE::UAF::FReferencePose& InSourceRefPose,
 		const UE::UAF::FReferencePose& InTargetRefPose) const;
 
 	/**
 	 * Re-initializes the mapping for each LOD. Call ShouldReinit() before to avoid unnecessary compute.
 	 * Compare the bones from the source and target pose and find the subset of the target that is also present in the source.
 	 */
-	void Reinit(const UE::UAF::FReferencePose& InSourceRefPose,
+	UAF_API void Reinit(const UE::UAF::FReferencePose& InSourceRefPose,
 		const UE::UAF::FReferencePose& InTargetRefPose);
 
 	/**
@@ -88,6 +88,12 @@ struct FRemapPoseData
 
 	const UE::UAF::FReferencePose* SourceRefPose = nullptr;
 	const UE::UAF::FReferencePose* TargetRefPose = nullptr;
+
+	// The skeletal meshes of the reference poses when Reinit built the mapping.
+	// GenerateReferencePose can write a pose for another mesh into the same FReferencePose object.
+	// The pose address does not change, so ShouldReinit compares the new meshes with these meshes.
+	TWeakObjectPtr<const USkeletalMesh> CachedSourceSkeletalMesh;
+	TWeakObjectPtr<const USkeletalMesh> CachedTargetSkeletalMesh;
 
 	/**
 	 * Bone mapping from the source to the target skeletal mesh per LOD level combination.

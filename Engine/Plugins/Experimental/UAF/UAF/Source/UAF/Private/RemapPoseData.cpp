@@ -18,13 +18,14 @@ bool FRemapPoseData::ShouldReinit(const UE::UAF::FReferencePose& InSourceRefPose
 		return true;
 	}
 
-	if (InSourceRefPose.SkeletalMesh != SourceRefPose->SkeletalMesh)
+	// Compare with the meshes stored at Reinit. The pose pointers point to the input poses here, so they cannot detect a change.
+	if (InSourceRefPose.SkeletalMesh != CachedSourceSkeletalMesh)
 	{
 		// Source mesh changed.
 		return true;
 	}
 
-	if (InTargetRefPose.SkeletalMesh != TargetRefPose->SkeletalMesh)
+	if (InTargetRefPose.SkeletalMesh != CachedTargetSkeletalMesh)
 	{
 		// Target mesh changed.
 		return true;
@@ -38,6 +39,8 @@ void FRemapPoseData::Reinit(const UE::UAF::FReferencePose& InSourceRefPose,
 {
 	SourceRefPose = &InSourceRefPose;
 	TargetRefPose = &InTargetRefPose;
+	CachedSourceSkeletalMesh = InSourceRefPose.SkeletalMesh;
+	CachedTargetSkeletalMesh = InTargetRefPose.SkeletalMesh;
 	SourceToTargetBoneIndexMapPerLOD.Empty();
 
 	const USkeletalMesh* SourceSkeletalMesh = InSourceRefPose.SkeletalMesh.Get();
