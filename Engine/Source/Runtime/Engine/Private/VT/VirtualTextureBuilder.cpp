@@ -11,8 +11,10 @@
 #include "VT/VirtualTexture.h"
 
 #if WITH_EDITOR
+#include "ComponentRecreateRenderStateContext.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/ConfigCacheIni.h"
+#include "RenderingThread.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VirtualTextureBuilder)
@@ -151,33 +153,34 @@ void UVirtualTextureBuilder::BuildTexture(EShadingPath ShadingPath, FVirtualText
 		TextureMobile = nullptr;
 	}
 	
-	if (ShadingPath == EShadingPath::Mobile)
+	if (ShadingPath == EShadingPath::Mobile && !bSeparateTextureForMobile)
 	{
-		if (!bSeparateTextureForMobile)
+		return;
+	}
+
+	// Release the associated runtime virtual textures' streaming producers before the old texture (and its VT data) is replaced. They are reinitialized when the contexts go out of scope.
+	TArray<FComponentRecreateRenderStateContext> RecreateRenderStateContexts;
+	for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		if (It->GetStreamingTexture() == this)
 		{
-			return;
+			RecreateRenderStateContexts.Emplace(*It);
 		}
+	}
+	FlushRenderingCommands();
 		
 		BuildHash = BuildDesc.BuildHash;
+	if (ShadingPath == EShadingPath::Mobile)
+	{
 		TextureMobile = NewObject<UVirtualTexture2D>(this, TEXT("TextureMobile"));
 		BuildVirtualTexture2D(TextureMobile, BuildDesc, bWaitForCompilation);
 	}
 	else
 	{
-		BuildHash = BuildDesc.BuildHash;
 		Texture = NewObject<UVirtualTexture2D>(this, TEXT("Texture"));
 		BuildVirtualTexture2D(Texture, BuildDesc, bWaitForCompilation);
 	}
-
-	// Reinit associated runtime virtual textures.
-	for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
-	{
-		if (It->GetStreamingTexture() == this)
-		{
-			It->MarkRenderStateDirty();
-		}
-	}
 }
 
-#endif
+#endif // WITH_EDITOR
 
