@@ -6,6 +6,7 @@
 #include "Algo/Transform.h"
 #include "UObject/Package.h"
 #include "RigVMCore/RigVMScriptErrors.h"
+#include "RigVMDeveloperModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMControllerActions)
 
@@ -137,7 +138,7 @@ bool URigVMActionStack::Undo(URigVMController* InController)
 			InController->ReportWarning(TEXT("Nothing to undo."));
 		}
 
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot undo. The undo stack is empty."));
+		UE::RigVM::RaiseScriptErrorOrLog(TEXT("Cannot undo. The undo stack is empty."), LogRigVMDeveloper);
 		return false;
 	}
 
@@ -173,7 +174,7 @@ bool URigVMActionStack::Redo(URigVMController* InController)
 			InController->ReportWarning(TEXT("Nothing to redo."));
 		}
 
-		UE::RigVM::RaiseScriptErrorOrEnsure(TEXT("Cannot redo. The redo stack is empty."));
+		UE::RigVM::RaiseScriptErrorOrLog(TEXT("Cannot redo. The redo stack is empty."), LogRigVMDeveloper);
 		return false;
 	}
 
