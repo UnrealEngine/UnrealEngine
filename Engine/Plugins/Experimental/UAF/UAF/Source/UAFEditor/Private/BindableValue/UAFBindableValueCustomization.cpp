@@ -1118,11 +1118,12 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 
 		// Align StructClass + constant to the effective type; SetStructClass reports no change when already matching,
 		// so ApplyBindableViaFormattedString only writes (and notifies) when something actually changes.
+		// The write is not transacted: undoing it would rebuild this row and write it again, which blocks undo.
 		ApplyBindableViaFormattedString<FBindableStruct>([StructBasedMetadataBindableType](FBindableStruct* CopyData) -> bool
 		{
 			UScriptStruct* EffectiveClass = CopyData->GetStructClass() ? CopyData->GetStructClass() : StructBasedMetadataBindableType;
 			return CopyData->SetStructClass(EffectiveClass);
-		});
+		}, EPropertyValueSetFlags::NotTransactable);
 	}
 	else if (IsBindableA<FBindableObject>())
 	{
@@ -1134,7 +1135,7 @@ void FBindableValueCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> In
 			{
 				UClass* EffectiveClass = CopyData->GetObjectClass() ? CopyData->GetObjectClass() : ClassBasedMetadataBindableType;
 				return CopyData->SetObjectClass(EffectiveClass);
-			});
+			}, EPropertyValueSetFlags::NotTransactable);
 		}
 	}
 
