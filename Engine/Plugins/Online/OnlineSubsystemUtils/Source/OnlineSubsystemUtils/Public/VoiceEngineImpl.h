@@ -96,6 +96,10 @@ public:
 	Audio::FPatchSplitter RemoteVoiceOutput;
 	/** Loudness of the incoming audio, computed on the remote machine using the microphonei input audio and serialized into the packet. */
 	float MicrophoneAmplitude;
+
+private:
+	/** Stop and unregister the synth component and its audio component, notifying the talker */
+	void ReleaseSynthComponent();
 };
 
 /**
@@ -371,6 +375,11 @@ private:
 	 * Delegate that fixes up remote audio components when the level changes
 	 */
 	UE_API void OnPostLoadMap(UWorld*);
+
+	/**
+	 * Delegate that releases remote audio components before their world is cleaned up
+	 */
+	UE_API void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 
 protected:
 	UE_API virtual IOnlineSubsystem*				 GetOnlineSubSystem();

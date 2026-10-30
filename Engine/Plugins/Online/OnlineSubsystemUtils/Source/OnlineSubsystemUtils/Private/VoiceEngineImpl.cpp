@@ -8,6 +8,7 @@
 #include "OnlineSubsystemBPCallHelper.h"
 #include "VoicePacketBuffer.h"
 #include "VoipListenerSynthComponent.h"
+#include "Engine/World.h"
 
 /** Largest size allowed to carry over into next buffer */
 #define MAX_VOICE_REMAINDER_SIZE 4 * 1024
@@ -119,33 +120,6 @@ void FRemoteTalkerDataImpl::Reset()
 	// Set to large number so TickTalkers doesn't come in here
 	LastSeen = MAX_FLT;
 	NumFramesStarved = 0;
-
-	if (UObjectInitialized() && VoipSynthComponent.IsValid())
-	{
-		VoipSynthComponent->Stop();
-
-		UAudioComponent* AudioComponent = VoipSynthComponent->GetAudioComponent();
-		if (AudioComponent && AudioComponent->IsRegistered())
-		{
-			AudioComponent->UnregisterComponent();
-		}
-
-		//If the UVOIPTalker associated with this is still alive, notify it that this player is done talking.
-		if (UVOIPStatics::IsVOIPTalkerStillAlive(CachedTalkerPtr))
-		{
-			CachedTalkerPtr->OnTalkingEnd();
-		}
-
-		bIsActive = false;
-		
-		if (VoipSynthComponent->IsRegistered())
-		{
-			VoipSynthComponent->UnregisterComponent();
-		}
-
-		VoipSynthComponent = nullptr;
-	}
-
 	CurrentUncompressedDataQueueSize = 0;
 	MicrophoneAmplitude = 0.0f;
 
@@ -153,17 +127,46 @@ void FRemoteTalkerDataImpl::Reset()
 		FScopeLock ScopeLock(&QueueLock);
 		UncompressedDataQueue.Empty();
 	}
+
+	ReleaseSynthComponent();
 }
 
 void FRemoteTalkerDataImpl::Cleanup()
 {
-	if (VoipSynthComponent.IsValid())
+	ReleaseSynthComponent();
+}
+
+void FRemoteTalkerDataImpl::ReleaseSynthComponent()
+{
+	if (!UObjectInitialized() || !VoipSynthComponent.IsValid())
 	{
-		VoipSynthComponent->Stop();
-		bIsActive = false;
+		return;
 	}
 
+	// Detach from this entry before notifying the talker: OnTalkingEnd runs Blueprint code that may register or unregister talkers and invalidate this entry.
+	TWeakObjectPtr<UVoipListenerSynthComponent> SynthComponent = VoipSynthComponent;
+	UVOIPTalker* Talker = CachedTalkerPtr;
 	VoipSynthComponent = nullptr;
+	bIsActive = false;
+
+	SynthComponent->Stop();
+
+	UAudioComponent* AudioComponent = SynthComponent->GetAudioComponent();
+	if (AudioComponent && AudioComponent->IsRegistered())
+	{
+		AudioComponent->UnregisterComponent();
+	}
+
+	//If the UVOIPTalker associated with this is still alive, notify it that this player is done talking.
+	if (UVOIPStatics::IsVOIPTalkerStillAlive(Talker))
+	{
+		Talker->OnTalkingEnd();
+	}
+
+	if (SynthComponent.IsValid() && SynthComponent->IsRegistered())
+	{
+		SynthComponent->UnregisterComponent();
+	}
 }
 
 FVoiceEngineImpl ::FVoiceEngineImpl()
@@ -193,6 +196,7 @@ FVoiceEngineImpl::FVoiceEngineImpl(IOnlineSubsystem* InSubsystem) :
 	SerializeHelper(nullptr)
 {
 	FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FVoiceEngineImpl::OnPostLoadMap);
+	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FVoiceEngineImpl::OnWorldCleanup);
 
 	if (InSubsystem)
 	{
@@ -208,6 +212,7 @@ FVoiceEngineImpl::~FVoiceEngineImpl()
 	}
 
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 
 	VoiceCapture = nullptr;
 	VoiceEncoder = nullptr;
@@ -713,6 +718,28 @@ void FVoiceEngineImpl::OnPostLoadMap(UWorld*)
 	{
 		FRemoteTalkerDataImpl& RemoteData = It.Value();
 		RemoteData.Reset();
+	}
+}
+
+void FVoiceEngineImpl::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	// Collect first: Reset notifies the UVOIPTalker, which may add or remove talkers while we iterate.
+	TArray<FUniqueNetIdWrapper> TalkersToReset;
+	for (const TPair<FUniqueNetIdWrapper, FRemoteTalkerDataImpl>& RemoteTalker : RemoteTalkerBuffers)
+	{
+		const TWeakObjectPtr<UVoipListenerSynthComponent>& SynthComponent = RemoteTalker.Value.VoipSynthComponent;
+		if (SynthComponent.IsValid() && SynthComponent->GetWorld() == World)
+		{
+			TalkersToReset.Add(RemoteTalker.Key);
+		}
+	}
+
+	for (const FUniqueNetIdWrapper& TalkerId : TalkersToReset)
+	{
+		if (FRemoteTalkerDataImpl* RemoteData = RemoteTalkerBuffers.Find(TalkerId))
+		{
+			RemoteData->Reset();
+		}
 	}
 }
 
