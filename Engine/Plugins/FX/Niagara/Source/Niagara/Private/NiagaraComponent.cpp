@@ -151,6 +151,25 @@ namespace NiagaraComponentPrivate
 		ECVF_Default
 	);
 
+	static bool GbSkipScalabilityRegisterWhileDeactivating = true;
+	static FAutoConsoleVariableRef CVarSkipScalabilityRegisterWhileDeactivating(
+		TEXT("fx.Niagara.Rollback.SkipScalabilityRegisterWhileDeactivating"),
+		GbSkipScalabilityRegisterWhileDeactivating,
+		TEXT("Don't re-register a deactivating component with the scalability manager, so a cull and resume can't reactivate it."),
+		ECVF_Default
+	);
+
+	/**
+	 * Whether an IsActive() component must stay off the scalability manager. A deactivating system is still IsActive()
+	 * until it completes, and a cull then resume would reactivate it and discard the deactivation.
+	 */
+	static bool ShouldSkipScalabilityRegister(const FNiagaraSystemInstanceControllerPtr& Controller)
+	{
+		return GbSkipScalabilityRegisterWhileDeactivating
+			&& Controller.IsValid()
+			&& Controller->GetRequestedExecutionState() != ENiagaraExecutionState::Active;
+	}
+
 	static bool GBoostPSOPrecacheHighest = false;
 	static FAutoConsoleVariableRef CVarNiagaraComponentBoostPSOPrecacheHighest(
 		TEXT("r.PSOPrecache.NiagaraComponentPSOPrecachePriority"),
@@ -2495,7 +2514,7 @@ bool UNiagaraComponent::ResolveOwnerAllowsScalability(bool bRegister)
 	{
 		if (bOwnerAllowsScalabiltiy)
 		{
-			if ( IsActive() )
+			if (IsActive() && !NiagaraComponentPrivate::ShouldSkipScalabilityRegister(SystemInstanceController))
 			{
 				RegisterWithScalabilityManager();
 			}
@@ -4728,10 +4747,10 @@ INiagaraSceneComponentUtils* UNiagaraComponent::CreateSceneComponentUtils()
 
 void UNiagaraComponent::SetAllowScalability(bool bAllow)
 {
-	bAllowScalability = bAllow; 
+	bAllowScalability = bAllow;
 	if (bAllow)
 	{
-		if ( IsActive() )
+		if (IsActive() && !NiagaraComponentPrivate::ShouldSkipScalabilityRegister(SystemInstanceController))
 		{
 			RegisterWithScalabilityManager();
 		}
