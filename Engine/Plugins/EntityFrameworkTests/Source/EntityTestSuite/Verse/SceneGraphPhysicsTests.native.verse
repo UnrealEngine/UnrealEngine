@@ -321,7 +321,7 @@ TestPhysicsHook<epic_internal> := module:
     @experimental
     @available{MinUploadedAtFNVersion := 4100}
     left_right_cube_mesh_component<epic_internal> := class<final_super><epic_internal>(mesh_component):
-        Mesh<override>:mesh = MakeAsset(mesh, "/Game/PhysicsAPI/LeftRightCube.LeftRightCube")
+        Mesh<override>:mesh = MakeAsset(mesh, "/EntityFrameworkTests/PhysicsTest/LeftRightCube.LeftRightCube")
         @experimental
         Left<epic_internal>:left_cube_mesh_part = left_cube_mesh_part{}
         @experimental
@@ -339,7 +339,7 @@ TestPhysicsHook<epic_internal> := module:
     @experimental
     @available{MinUploadedAtFNVersion := 4100}
     association_noop_cube_mesh_component<epic_internal> := class<final_super><epic_internal>(mesh_component):
-        Mesh<override>:mesh = MakeAsset(mesh, "/Game/PhysicsAPI/AssociationNOOPCube.AssociationNOOPCube")
+        Mesh<override>:mesh = MakeAsset(mesh, "/EntityFrameworkTests/PhysicsTest/AssociationNOOPCube.AssociationNOOPCube")
         @experimental
         Bodies<epic_internal>:association_noop_cube_bodies_mesh_part = association_noop_cube_bodies_mesh_part{}
         @experimental
