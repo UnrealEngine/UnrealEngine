@@ -70,12 +70,13 @@ export const MCP_TOOLS: MCPTool[] = [
 	},
 	{
 		name: 'get_branch',
-		description: 'Get detailed status for a specific branch including conflicts, edges, queue, and pause state.',
+		description: 'Get detailed status for a specific branch including conflicts, edges, queue, and pause state. Pass edge to get only that edge and its conflicts, without the branch definition: a much smaller answer for a caller watching one edge.',
 		inputSchema: {
 			type: 'object',
 			properties: {
 				bot: botArg,
-				branch: {type: 'string', description: "Branch/node name within the bot (e.g. 'Main')."}
+				branch: {type: 'string', description: "Branch/node name within the bot (e.g. 'Main')."},
+				edge: {type: 'string', description: "Optional target branch name (e.g. 'Dev-AI-Experiments'): return only this edge and the conflicts that target it."}
 			},
 			required: ['bot', 'branch'],
 			additionalProperties: false
