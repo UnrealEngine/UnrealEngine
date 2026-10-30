@@ -233,6 +233,12 @@ protected:
 	/** DetermineNextSourceFrame implementration for Freerun Mode */
 	bool DetermineNextSourceFrameFreerunMode(uint64 FrameNumber, uint32& OutExpectedFrameNumber, uint32& OutSharedMemoryIdx);
 
+	/**
+	 * Game thread. Where a stopped sender's regions lose their names (not Windows), maps the regions of a sender that
+	 * started again under the same unique name in place of the old ones.
+	 */
+	void ReopenSharedMemoryOfRestartedSender();
+
 
 protected:
 
@@ -254,6 +260,9 @@ protected:
 
 	/** Shared memory allocated by the Media Capture for IPC purposes with the Media Player */
 	FPlatformMemory::FSharedMemoryRegion* SharedMemory[NUMSHAREDMEM] = { 0 };
+
+	/** When ReopenSharedMemoryOfRestartedSender last looked for new regions */
+	double LastReopenSharedMemorySeconds = 0.0;
 
 	/** Indicates that we're done reading the SharedCrossGpuTexture and we can ack the frame to the Media Capture for re-use */
 	FGPUFenceRHIRef FrameAckFences[NUMSHAREDMEM];

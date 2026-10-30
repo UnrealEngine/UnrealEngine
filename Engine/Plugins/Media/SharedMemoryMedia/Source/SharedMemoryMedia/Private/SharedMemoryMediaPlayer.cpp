@@ -61,6 +61,16 @@ namespace UE::SharedMemoryMediaPlayer::Private
 	/** Pixel format of the float copy made for shared formats that no media sample format describes. */
 	constexpr EPixelFormat ConvertedSampleFormat = PF_FloatRGBA;
 
+	/**
+	 * Whether a named shared memory region lives on while another process maps it. Only Windows keeps it. Elsewhere the
+	 * sender that created a region removes its name when it stops, so when it starts again it creates new regions under
+	 * the same names, which a player still mapping the old ones never sees.
+	 */
+	constexpr bool bSharedMemoryOutlivesSender = PLATFORM_WINDOWS;
+
+	/** How often a player whose sender stopped looks for the regions of a sender that started again */
+	constexpr double ReopenSharedMemoryIntervalSeconds = 0.5;
+
 	/** Whether a texture of this pixel format can be drawn into that float copy as color. Single channel formats,
 	 *  depth included, come out red. */
 	bool CanConvertToFloatSample(EPixelFormat Format)
@@ -262,6 +272,8 @@ void FSharedMemoryMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode
 		return;
 	}
 
+	ReopenSharedMemoryOfRestartedSender();
+
 	// Make sure the sender's shared memory metadata is available. If not, don't bother creating a media sample.
 	//
 	for (int32 MemIdx = 0; MemIdx < NUMSHAREDMEM; ++MemIdx)
@@ -269,7 +281,7 @@ void FSharedMemoryMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode
 		if (!SharedMemory[MemIdx])
 		{
 			const FGuid SharedMemoryGuid = UE::SharedMemoryMedia::GenerateSharedMemoryGuid(UniqueName, MemIdx);
-			const FString SharedMemoryRegionName = SharedMemoryGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces);
+			const FString SharedMemoryRegionName = UE::SharedMemoryMedia::GetSharedMemoryRegionName(SharedMemoryGuid);
 
 			const SIZE_T SharedMemorySize = sizeof(FSharedMemoryMediaFrameMetadata);
 
@@ -549,6 +561,76 @@ void FSharedMemoryMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode
 		// Ticks are "frames" in our player. W/o constraining the sample timing, it would be possible for the
 		// render thread to purge the sample of the next frame, in particular when the game thread stalls.
 		Samples->CurrentSample->Time = FTimespan(GFrameCounter);
+	}
+}
+
+void FSharedMemoryMediaPlayer::ReopenSharedMemoryOfRestartedSender()
+{
+	using namespace UE::SharedMemoryMediaPlayer::Private;
+
+	if constexpr (!bSharedMemoryOutlivesSender)
+	{
+		const double NowSeconds = FPlatformTime::Seconds();
+
+		if (NowSeconds - LastReopenSharedMemorySeconds < ReopenSharedMemoryIntervalSeconds)
+		{
+			return;
+		}
+
+		LastReopenSharedMemorySeconds = NowSeconds;
+
+		for (int32 MemIdx = 0; MemIdx < NUMSHAREDMEM; ++MemIdx)
+		{
+			// A sender that stops clears the magic of the regions it leaves.
+			if (!SharedMemory[MemIdx]
+				|| static_cast<const FSharedMemoryMediaFrameMetadata*>(SharedMemory[MemIdx]->GetAddress())->Sender.Magic == FSharedMemoryMediaFrameMetadata::MAGIC)
+			{
+				continue;
+			}
+
+			const FString SharedMemoryRegionName = GetSharedMemoryRegionName(GenerateSharedMemoryGuid(UniqueName, MemIdx));
+
+#if !NO_LOGGING
+			// No region under the name is the expected outcome while the sender is away.
+			const ELogVerbosity::Type LogHALVerbosity = LogHAL.GetVerbosity();
+			LogHAL.SetVerbosity(ELogVerbosity::Error);
+#endif // !NO_LOGGING
+
+			FPlatformMemory::FSharedMemoryRegion* NewRegion = FPlatformMemory::MapNamedSharedMemoryRegion(SharedMemoryRegionName, false /* bCreate */,
+				FPlatformMemory::ESharedMemoryAccess::Read | FPlatformMemory::ESharedMemoryAccess::Write, sizeof(FSharedMemoryMediaFrameMetadata));
+
+#if !NO_LOGGING
+			LogHAL.SetVerbosity(LogHALVerbosity);
+#endif // !NO_LOGGING
+
+			if (!NewRegion)
+			{
+				continue;
+			}
+
+			// Without the magic, it is the region already mapped, or one the sender has not written to yet.
+			if (static_cast<const FSharedMemoryMediaFrameMetadata*>(NewRegion->GetAddress())->Sender.Magic != FSharedMemoryMediaFrameMetadata::MAGIC)
+			{
+				FPlatformMemory::UnmapNamedSharedMemoryRegion(NewRegion);
+				continue;
+			}
+
+			// The render thread and the frame ack tasks read the old region.
+			FlushRenderingCommands();
+
+			while (RunningTasksCount > 0)
+			{
+				FPlatformProcess::SleepNoStats(SpinWaitTimeSeconds);
+			}
+
+			static_cast<FSharedMemoryMediaFrameMetadata*>(SharedMemory[MemIdx]->GetAddress())->DisconnectReceiverFromSlot(ReceiverId, ReceiverIndex[MemIdx]);
+			FPlatformMemory::UnmapNamedSharedMemoryRegion(SharedMemory[MemIdx]);
+
+			SharedMemory[MemIdx] = NewRegion;
+			ReceiverIndex[MemIdx] = INDEX_NONE;
+
+			UE_LOGF(LogSharedMemoryMedia, Verbose, "Reopened SharedMemory named '%ls' of a sender that started again", *SharedMemoryRegionName);
+		}
 	}
 }
 

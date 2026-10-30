@@ -2,6 +2,9 @@
 
 #include "SharedMemoryMediaPlatformVulkan.h"
 
+// Only where the Build.cs makes the Vulkan headers available
+#if WITH_SHARED_MEMORY_MEDIA_VULKAN
+
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "DynamicRHI.h"
@@ -1191,3 +1194,5 @@ void FSharedMemoryMediaPlatformVulkan::LogOpenFailure(const FGuid& Guid, const F
 
 	UE_CLOGF(!bAlreadyReported, LogSharedMemoryMedia, Error, "Could not open shared texture %ls: %ls", *Guid.ToString(), *Reason);
 }
+
+#endif // WITH_SHARED_MEMORY_MEDIA_VULKAN

@@ -31,6 +31,19 @@ namespace UE::SharedMemoryMedia
 		return FGuid(0xDA90FCAF, 0x7034A2AA, UniqueNameHash, 0xEB12036B + BufferIdx);
 	};
 
+	/**
+	 * Name of the named shared memory region identified by a Guid. macOS limits these names to 31 characters, so Apple
+	 * platforms use a shorter encoding of the same Guid.
+	 */
+	inline FString GetSharedMemoryRegionName(const FGuid& Guid)
+	{
+#if PLATFORM_APPLE
+		return Guid.ToString(EGuidFormats::Base36Encoded);
+#else
+		return Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces);
+#endif
+	}
+
 	// Convenience ZeroGuid value.
 	static constexpr FGuid ZeroGuid = FGuid(0, 0, 0, 0);
 }

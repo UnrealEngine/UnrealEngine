@@ -112,7 +112,7 @@ bool USharedMemoryMediaCapture::InitializeCapture()
 		// Generate the shared memory Guid from the MediaOutput user set unique name.
 		const FGuid Guid = UE::SharedMemoryMedia::GenerateSharedMemoryGuid(SharedMemoryMediaOutput->UniqueName, BufferIdx);
 
-		const FString SharedMemoryRegionName = Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces);
+		const FString SharedMemoryRegionName = UE::SharedMemoryMedia::GetSharedMemoryRegionName(Guid);
 
 		// Open existing shared memory region, in case it exists:
 

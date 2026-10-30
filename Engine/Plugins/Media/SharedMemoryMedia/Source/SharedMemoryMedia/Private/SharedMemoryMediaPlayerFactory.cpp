@@ -12,6 +12,8 @@ FSharedMemoryMediaPlayerFactory::FSharedMemoryMediaPlayerFactory()
 {
 	// supported platforms
 	SupportedPlatforms.Add(TEXT("Windows"));
+	SupportedPlatforms.Add(TEXT("Linux"));
+	SupportedPlatforms.Add(TEXT("Mac"));
 
 	// supported schemes
 	SupportedUriSchemes.Add(TEXT("dcsm"));
