@@ -174,6 +174,11 @@ class FMegaLightsVisualizeHardwareRayTracing : public FLumenHardwareRayTracingSh
 		SHADER_PARAMETER(float, ShadowCasterQualityPoorQualityDistanceThreshold)
 	END_SHADER_PARAMETER_STRUCT()
 
+	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	{
+		return Lumen::EThreadGroupShape::Tile2D;
+	}
+
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
 		return PermutationVector;
@@ -211,11 +216,6 @@ class FMegaLightsVisualizeHardwareRayTracing : public FLumenHardwareRayTracingSh
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
 		return ERayTracingPayloadType::RayTracingMaterial;
-	}
-
-	static uint32 GetGroupSize()
-	{
-		return 64;
 	}
 };
 
@@ -290,10 +290,7 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 		PermutationVector.Set<FMegaLightsVisualizeHardwareRayTracing::FHairVoxelTraces>(bHairVoxelTraces);
 		PermutationVector = FMegaLightsVisualizeHardwareRayTracing::RemapPermutation(PermutationVector);
 
-		const FIntPoint NumTiles = FIntPoint::DivideAndRoundUp(VisualizeOutputParameters.OutputViewSize, 8);
-		const FIntPoint DispatchResolution = FIntPoint(
-			NumTiles.X * NumTiles.Y,
-			FMegaLightsVisualizeHardwareRayTracing::GetGroupSize());
+		const FIntPoint DispatchResolution = VisualizeOutputParameters.OutputViewSize;
 
 		if (!PermutationVector.Get<FMegaLightsVisualizeHardwareRayTracing::FEvaluateMaterials>())
 		{

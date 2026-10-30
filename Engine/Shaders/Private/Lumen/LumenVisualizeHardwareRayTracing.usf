@@ -15,6 +15,7 @@
 #include "../SceneTextureParameters.ush"
 #include "../VelocityCommon.ush"
 #include "../BlueNoise.ush"
+#include "../RayTracing/RayGenUtils.ush"
 
 // Additional rewiring to make DeferredShadingCommon happy
 #define PreIntegratedGF				ReflectionStruct.PreIntegratedGF
@@ -476,9 +477,8 @@ uint MaxRefractionBounces;
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 {
-	uint GroupIndex = DispatchThreadIndex.x;
-	uint ThreadIndex = DispatchThreadIndex.y;
-	uint RayIndex = GroupIndex * THREADGROUP_SIZE_1D + ThreadIndex;
+	// Must match FLumenVisualizeHardwareRayTracing::GetDispatchThreadCount()
+	uint RayIndex = GetUnWrappedRayTracingDispatchThreadId(DispatchThreadIndex, THREADGROUP_SIZE_1D);
 
 	if (RayIndex < RayAllocator[0])
 	{

@@ -73,6 +73,16 @@ namespace Lumen
 		RayGen = 0,
 		Inline = 1
 	};
+
+	// Describes how ray tracing shaders map their thread groups to waves
+	enum class EThreadGroupShape : uint8
+	{
+		// 32x1 or 64x1 groups for passes dispatched over linear lists of traces
+		Linear,
+
+		// 8x4 or 8x8 groups for passes dispatches over screen pixels
+		Tile2D
+	};
 }
 
 class FLumenHardwareRayTracingShaderBase : public FGlobalShader
@@ -124,7 +134,9 @@ public:
 
 	static void ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, FShaderCompilerEnvironment& OutEnvironment);
 
-	static FIntPoint GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64);
+	static FIntPoint GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, Lumen::EThreadGroupShape InThreadGroupShape = Lumen::EThreadGroupShape::Linear);
+
+	static Lumen::EThreadGroupShape GetThreadGroupShape() { return Lumen::EThreadGroupShape::Linear; }
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType);
 
@@ -166,7 +178,7 @@ public:
 		{ \
 			FPermutationDomain PermutationVector(Parameters.PermutationId); \
 			const bool UseThreadGroupSize64 = PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FUseThreadGroupSize64>() ; \
-			FIntPoint Size = GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::Inline, UseThreadGroupSize64); \
+			FIntPoint Size = GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::Inline, UseThreadGroupSize64, ShaderClass::GetThreadGroupShape()); \
 			OutEnvironment.SetDefine(TEXT("INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X"), Size.X); \
 			OutEnvironment.SetDefine(TEXT("INLINE_RAY_TRACING_THREAD_GROUP_SIZE_Y"), Size.Y); \
 			const bool bUseTracingFeedback = PermutationVector.Get<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>().Get<FUseTracingFeedback>(); \
@@ -183,7 +195,7 @@ public:
 			PermutationVector.Set<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain>(Base); \
 			return PermutationVector; \
 		} \
-		static FIntPoint GetThreadGroupSize(EShaderPlatform ShaderPlatform) { return GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::Inline, UseThreadGroupSize64(ShaderPlatform)); } \
+		static FIntPoint GetThreadGroupSize(EShaderPlatform ShaderPlatform) { return GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType::Inline, UseThreadGroupSize64(ShaderPlatform), ShaderClass::GetThreadGroupShape()); } \
 		static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId) { return static_cast<ERayTracingPayloadType>(0); }
 
 #define IMPLEMENT_LUMEN_COMPUTE_RAYTRACING_SHADER(ShaderClass) \
@@ -329,6 +341,10 @@ static void AddStochasticLightingRayTraceDispatchIndirectPass(
 		{ \
 			ShaderClass::ModifyCompilationEnvironment(Parameters, Lumen::ERayTracingShaderDispatchType::RayGen, OutEnvironment); \
 			ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType::RayGen, /*UseThreadGroupSize64*/ false, OutEnvironment); \
+			if (ShaderClass::GetThreadGroupShape() == Lumen::EThreadGroupShape::Tile2D) \
+			{ \
+				OutEnvironment.SetDefine(TEXT("RAY_TRACING_RAYGEN_THREAD_GROUP_TILE_2D"), 1); \
+			} \
 		} \
 		static FPermutationDomain MakePermutationVector(ShaderClass::FPermutationDomain PermutationVector, const FViewInfo& View) \
 		{ \

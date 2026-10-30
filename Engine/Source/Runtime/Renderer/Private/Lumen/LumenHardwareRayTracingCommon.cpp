@@ -362,12 +362,17 @@ void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironmentInternal(Lu
 	}
 }
 
-FIntPoint FLumenHardwareRayTracingShaderBase::GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64)
+FIntPoint FLumenHardwareRayTracingShaderBase::GetThreadGroupSizeInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, Lumen::EThreadGroupShape InThreadGroupShape)
 {
 	// Current inline ray tracing implementation requires 1:1 mapping between thread groups and waves.
 	const bool bInlineRayTracing = ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline;
 	if (bInlineRayTracing)
 	{
+		if (InThreadGroupShape == Lumen::EThreadGroupShape::Tile2D)
+		{
+			return UseThreadGroupSize64 ? FIntPoint(8, 8) : FIntPoint(8, 4);
+		}
+
 		return UseThreadGroupSize64 ? FIntPoint(64, 1) : FIntPoint(32, 1);
 	}
 
