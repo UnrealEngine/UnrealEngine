@@ -181,6 +181,18 @@ bool TestCloudDownload(const FString& DownloadPath, bool bPartial)
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Testing Cloud Download ===");
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Download Path: %ls", *DownloadPath);
 
+	// Metadata only, whatever the caller asked for. This test covers build discovery and the cloud
+	// round trip; the full-payload path is TestBaselineUcasReading's job. Picking a real build over
+	// a payload-free preflight means the payload is a whole cooked build -- one run pulled 213 GB,
+	// filled the scratch drive and died with zen exit 17 (out of disk space).
+	if (!bPartial)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Display,
+			"Downloading metadata only; a full build is >150 GB. Use -TestBaselineUcasReading for "
+			"the payload path.");
+		bPartial = true;
+	}
+
 	// Get zen.exe and OidcToken.exe paths
 	FString ZenExePath;
 	FString OidcExePath;
@@ -277,6 +289,7 @@ bool TestCloudDownload(const FString& DownloadPath, bool bPartial)
 	TSharedRef<TJsonReader<>> NamespacesReader = TJsonReaderFactory<>::Create(NamespacesJsonString);
 
 	TArray<FString> Namespaces;
+	TMap<FString, TArray<FString>> NamespaceBuckets;
 	if (FJsonSerializer::Deserialize(NamespacesReader, NamespacesJsonObject) && NamespacesJsonObject.IsValid())
 	{
 		const TArray<TSharedPtr<FJsonValue>>* NamespaceResults;
@@ -291,6 +304,23 @@ bool TestCloudDownload(const FString& DownloadPath, bool bPartial)
 					if ((*ResultObj)->TryGetStringField(TEXT("name"), NamespaceName))
 					{
 						Namespaces.Add(NamespaceName);
+
+						// --recursive makes this response carry each namespace's buckets, so the
+						// namespace can be chosen by what it holds without a second round trip.
+						// The field is "items", matching IoStoreZenQuery::QueryNamespaces.
+						const TArray<TSharedPtr<FJsonValue>>* BucketValues = nullptr;
+						if ((*ResultObj)->TryGetArrayField(TEXT("items"), BucketValues))
+						{
+							TArray<FString>& Buckets = NamespaceBuckets.FindOrAdd(NamespaceName);
+							for (const TSharedPtr<FJsonValue>& BucketValue : *BucketValues)
+							{
+								FString BucketName;
+								if (BucketValue->TryGetString(BucketName))
+								{
+									Buckets.Add(BucketName);
+								}
+							}
+						}
 					}
 				}
 			}
@@ -308,9 +338,67 @@ bool TestCloudDownload(const FString& DownloadPath, bool bPartial)
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d namespaces", Namespaces.Num());
 
-	// Use first namespace
-	FString Namespace = Namespaces[0];
-	FString BuildType = TEXT("staged-build");
+	const FString BuildType = TEXT("staged-build");
+	const FString BucketPrefix = FString::Printf(TEXT("fortnitegame.%s."), *BuildType.ToLower());
+
+	// Not Namespaces[0]: that lands on a namespace holding no Fortnite content at all, and the
+	// test then reports "no builds found" for a query that was never going to match. Choose the
+	// namespace that actually carries matching buckets, or honour -namespace= when one is named.
+	// Ranked, not first-match: several namespaces carry a few buckets under this prefix (a side
+	// namespace had 7), while the one actually holding this content had 198. Taking the first
+	// match picks a near-empty namespace and the run then reports "no builds" from the wrong place.
+	TArray<TPair<FString, int32>> Candidates;
+	for (const FString& Candidate : Namespaces)
+	{
+		const TArray<FString>* Buckets = NamespaceBuckets.Find(Candidate);
+		if (Buckets == nullptr)
+		{
+			continue;
+		}
+
+		int32 MatchCount = 0;
+		for (const FString& Bucket : *Buckets)
+		{
+			MatchCount += Bucket.StartsWith(BucketPrefix) ? 1 : 0;
+		}
+		if (MatchCount > 0)
+		{
+			Candidates.Emplace(Candidate, MatchCount);
+		}
+	}
+	Candidates.Sort([](const TPair<FString, int32>& A, const TPair<FString, int32>& B)
+	{
+		return A.Value > B.Value;
+	});
+
+	FString Namespace;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("namespace="), Namespace) && Candidates.Num() > 0)
+	{
+		Namespace = Candidates[0].Key;
+		if (Candidates.Num() > 1)
+		{
+			FString Others;
+			for (int32 Index = 1; Index < Candidates.Num(); ++Index)
+			{
+				Others += FString::Printf(TEXT("%s%s (%d)"),
+					Others.IsEmpty() ? TEXT("") : TEXT(", "), *Candidates[Index].Key, Candidates[Index].Value);
+			}
+			UE_LOGF(LogIoStoreDependencyViewer, Display,
+				"Chose %ls (%d matching buckets). Others: %ls. Use -namespace=<ns> to override.",
+				*Namespace, Candidates[0].Value, *Others);
+		}
+	}
+
+	// Says which assumption broke. The old failure was a bare "No builds found", which reads as
+	// "the cloud has nothing" rather than "we looked in the wrong place".
+	if (Namespace.IsEmpty())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"No namespace holds buckets matching '%ls*'. Searched %d: %ls. "
+			"Pass -namespace=<ns> to choose one explicitly.",
+			*BucketPrefix, Namespaces.Num(), *FString::Join(Namespaces, TEXT(", ")));
+		return false;
+	}
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Using namespace: %ls, build type: %ls", *Namespace, *BuildType);
 
@@ -318,7 +406,8 @@ bool TestCloudDownload(const FString& DownloadPath, bool bPartial)
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Querying available builds...");
 
 	// Create query JSON
-	FString BucketRegex = FString::Printf(TEXT("fortnitegame.%s.*"), *BuildType.ToLower());
+	// Derived from the prefix the namespace was chosen by, so the two cannot drift apart.
+	FString BucketRegex = BucketPrefix + TEXT("*");
 
 	TSharedPtr<FJsonObject> QueryObject = MakeShared<FJsonObject>();
 	TSharedPtr<FJsonObject> CreatedAtQuery = MakeShared<FJsonObject>();
@@ -397,6 +486,7 @@ bool TestCloudDownload(const FString& DownloadPath, bool bPartial)
 	// Find latest build
 	FString LatestBuildId, LatestBucketId, LatestBuildName;
 	FDateTime LatestDate = FDateTime::MinValue();
+	bool bHaveNonPreflight = false;
 
 	TMap<FString, TArray<FString>> BuildGroups; // BuildGroup -> list of bucket IDs
 
@@ -425,12 +515,20 @@ bool TestCloudDownload(const FString& DownloadPath, bool bPartial)
 					FDateTime CreatedAt;
 					FDateTime::ParseIso8601(*CreatedAtStr, CreatedAt);
 
-					if (!BuildGroup.IsEmpty() && CreatedAt > LatestDate)
+					// Preflights carry a -PF-<job> suffix and are often payload-free, so the
+					// newest build overall can download zero bytes and still succeed. Prefer a
+					// real build; fall back to a preflight only if that is all there is.
+					const bool bIsPreflight = BuildGroup.Contains(TEXT("-PF-"));
+					const bool bBetterThanHeld =
+						(bHaveNonPreflight == bIsPreflight) ? !bIsPreflight : CreatedAt > LatestDate;
+
+					if (!BuildGroup.IsEmpty() && (LatestBuildId.IsEmpty() || bBetterThanHeld))
 					{
 						LatestDate = CreatedAt;
 						LatestBuildId = BuildId;
 						LatestBucketId = BucketId;
 						LatestBuildName = BuildGroup;
+						bHaveNonPreflight = !bIsPreflight;
 					}
 				}
 			}
@@ -483,6 +581,23 @@ bool TestCloudDownload(const FString& DownloadPath, bool bPartial)
 		return false;
 	}
 
+	// zen exits 0 for a download that transferred nothing, so its exit code alone cannot tell a
+	// working cloud path from an empty one. Require the containers the rest of the tool reads.
+	TArray<FString> DownloadedTocs;
+	IFileManager::Get().FindFilesRecursive(DownloadedTocs, *DownloadPath, TEXT("*.utoc"), true, false);
+
+	if (DownloadedTocs.Num() == 0)
+	{
+		TArray<FString> AnyFiles;
+		IFileManager::Get().FindFilesRecursive(AnyFiles, *DownloadPath, TEXT("*"), true, false);
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"Download reported success but produced no .utoc under %ls (%d file(s) total). "
+			"Build '%ls' may carry no payload -- a preflight often does not.",
+			*DownloadPath, AnyFiles.Num(), *LatestBuildName);
+		return false;
+	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Downloaded %d container(s)", DownloadedTocs.Num());
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Cloud Download Test Completed Successfully ===");
 	return true;
 }
