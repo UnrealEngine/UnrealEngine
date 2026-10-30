@@ -21,6 +21,7 @@ bool FClassImplementsInterfaceRecordsNothingTest::RunTest(const FString& Paramet
 
 	int32 Reads = 0;
 	int32 RecordedReads = 0;
+	bool bImplements = true;
 	{
 		FPackageAccessRefScope SaveScope(FName("/Temp/ClassImplementsInterfaceTest_Saving"), PackageAccessTrackingOps::NAME_Save);
 		const UE::CoreUObject::FObjectHandleTrackingCallbackId CallbackId = UE::CoreUObject::AddObjectHandleReadCallback(
@@ -33,10 +34,12 @@ bool FClassImplementsInterfaceRecordsNothingTest::RunTest(const FString& Paramet
 					RecordedReads += (Accumulated && !Accumulated->BuildOpName.IsNone()) ? 1 : 0;
 				}
 			});
-		UClass::StaticClass()->ImplementsInterface(UEditorPathObjectInterface::StaticClass());
+		bImplements = UClass::StaticClass()->ImplementsInterface(UEditorPathObjectInterface::StaticClass());
 		UE::CoreUObject::RemoveObjectHandleReadCallback(CallbackId);
 	}
 
+	// A negative result walks the entire super chain, so every link's read goes through the callback.
+	TestFalse(TEXT("UClass does not implement UEditorPathObjectInterface"), bImplements);
 	// The tracker only records reads made under a BuildOpName; Reads guards against passing because nothing was read.
 	TestTrue(TEXT("ImplementsInterface reads the super chain"), Reads > 0);
 	TestEqual(TEXT("None of the super chain reads is recordable on the package being saved"), RecordedReads, 0);
