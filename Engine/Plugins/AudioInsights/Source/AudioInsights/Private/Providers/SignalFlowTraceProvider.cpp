@@ -8,7 +8,11 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "IAudioInsightsModule.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Providers/AudioBusTraceProvider.h"
+#include "Queries/AudioInsightsQueryUtils.h"
+#include "Queries/AudioInsightsSignalFlowQueryUtils.h"
+#include "UObject/SoftObjectPath.h"
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
@@ -54,6 +58,115 @@ namespace UE::Audio::Insights
 					Itr.RemoveCurrent();
 				}
 			}
+		}
+
+		EAudioInsightsSignalFlowNodeType ToNodeType(const ESignalFlowEntryType InEntryType)
+		{
+			switch (InEntryType)
+			{
+				case ESignalFlowEntryType::OwnerObject:
+					return EAudioInsightsSignalFlowNodeType::OwnerObject;
+				case ESignalFlowEntryType::SoundSource:
+					return EAudioInsightsSignalFlowNodeType::SoundSource;
+				case ESignalFlowEntryType::AudioBus:
+					return EAudioInsightsSignalFlowNodeType::AudioBus;
+				case ESignalFlowEntryType::Submix:
+					return EAudioInsightsSignalFlowNodeType::Submix;
+				case ESignalFlowEntryType::AudioDevice:
+				default:
+					return EAudioInsightsSignalFlowNodeType::AudioDevice;
+			}
+		}
+
+		int64 MakeNodeId(const FSignalFlowEntryKey& InEntryKey)
+		{
+			return Queries::MakeSignalFlowNodeId(ToNodeType(InEntryKey.EntryType), InEntryKey.EntryID);
+		}
+
+		bool HasValidEntry(const FSignalFlowTraceProvider::FDeviceData& InDeviceData, const FSignalFlowEntryKey& InEntryKey)
+		{
+			const TSharedPtr<FSignalFlowDashboardEntry>* const Entry = InDeviceData.Find(InEntryKey);
+
+			return Entry && Entry->IsValid();
+		}
+
+		// Names follow FSignalFlowDashboardEntry::GetDisplayName; owner objects (actor labels), devices and code-generated buses are not named by object path.
+		FAudioInsightsSignalFlowNode MakeSignalFlowNode(const FSignalFlowEntryKey& InEntryKey, const FSignalFlowDashboardEntry& InEntry)
+		{
+			const FSoftObjectPath ObjectPath(InEntry.Name);
+			const FString AssetName = ObjectPath.GetAssetName();
+
+			return FAudioInsightsSignalFlowNode{
+				.NodeId      = MakeNodeId(InEntryKey),
+				.EntryId     = static_cast<int64>(InEntryKey.EntryID),
+				.DeviceId    = static_cast<int64>(InEntryKey.DeviceID),
+				.NodeType    = ToNodeType(InEntryKey.EntryType),
+				.AssetPath   = ObjectPath.IsValid() ? InEntry.Name : FString(),
+				.DisplayName = AssetName.IsEmpty() ? InEntry.Name : AssetName };
+		}
+
+		TArray<FAudioInsightsSignalFlowNode> MakeSignalFlowNodes(const FSignalFlowTraceProvider::FDeviceData& InDeviceData)
+		{
+			TArray<FAudioInsightsSignalFlowNode> Nodes;
+			for (const auto& [EntryKey, Entry] : InDeviceData)
+			{
+				if (Entry.IsValid())
+				{
+					Nodes.Add(MakeSignalFlowNode(EntryKey, *Entry));
+				}
+			}
+
+			return Nodes;
+		}
+
+		// Every link is stored on both of its nodes; only one side is read so that each link is reported once.
+		TArray<FAudioInsightsSignalFlowConnection> MakeSignalFlowConnections(const FSignalFlowTraceProvider::FDeviceData& InDeviceData)
+		{
+			TArray<FAudioInsightsSignalFlowConnection> Connections;
+
+			// Outputs keep the keys of nodes that stopped and links can name nodes that have not started yet, so only links between existing nodes count
+			auto AddConnection = [&InDeviceData, &Connections](const FSignalFlowEntryKey& InFromKey, const FSignalFlowEntryKey& InToKey, const EAudioInsightsSignalFlowConnectionType InConnectionType, const TOptional<float>& InSendLevel)
+			{
+				if (HasValidEntry(InDeviceData, InFromKey) && HasValidEntry(InDeviceData, InToKey))
+				{
+					Connections.Add(FAudioInsightsSignalFlowConnection{
+						.FromNodeId     = MakeNodeId(InFromKey),
+						.ToNodeId       = MakeNodeId(InToKey),
+						.ConnectionType = InConnectionType,
+						.bHasSendLevel  = InSendLevel.IsSet(),
+						.SendLevel      = InSendLevel.Get(0.0f) });
+				}
+			};
+
+			for (const auto& [EntryKey, Entry] : InDeviceData)
+			{
+				if (!Entry.IsValid())
+				{
+					continue;
+				}
+
+				for (const auto& [OutputKey, OutputData] : Entry->Outputs)
+				{
+					AddConnection(EntryKey, OutputKey, EAudioInsightsSignalFlowConnectionType::Output, OutputData.SendLevel);
+				}
+
+				if (Entry->LinkedSourceBus.IsSet())
+				{
+					AddConnection(Entry->LinkedSourceBus.GetValue(), EntryKey, EAudioInsightsSignalFlowConnectionType::SourceBus, NullOpt);
+				}
+
+				for (const FSignalFlowEntryKey& BusPatchOutputKey : Entry->LinkedBusPatchOutputs)
+				{
+					AddConnection(EntryKey, BusPatchOutputKey, EAudioInsightsSignalFlowConnectionType::BusPatch, NullOpt);
+				}
+
+				for (const FSignalFlowEntryKey& ReceiverKey : Entry->LinkedSubmixToBusReceivers)
+				{
+					AddConnection(EntryKey, ReceiverKey, EAudioInsightsSignalFlowConnectionType::SubmixToBus, NullOpt);
+				}
+			}
+
+			return Connections;
 		}
 	} // FSignalFlowTraceProviderPrivate
 
@@ -361,6 +474,22 @@ namespace UE::Audio::Insights
 			AudioBusProvider->OnAudioBusNameResolved.AddSP(this, &FSignalFlowTraceProvider::HandleOnAudioBusNameResolved);
 		}
 #endif // WITH_EDITOR
+	}
+
+	FAudioInsightsSignalFlowGraph FSignalFlowTraceProvider::FindSignalFlow(const FAudioInsightsSignalFlowFilter& InFilter) const
+	{
+		using namespace FSignalFlowTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSignalFlowTraceProvider::FindSignalFlow);
+
+		const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId);
+		if (DeviceData == nullptr)
+		{
+			return {};
+		}
+
+		return SelectSignalFlow(InFilter, MakeSignalFlowNodes(*DeviceData), MakeSignalFlowConnections(*DeviceData));
 	}
 
 	bool FSignalFlowTraceProvider::ProcessMessages()

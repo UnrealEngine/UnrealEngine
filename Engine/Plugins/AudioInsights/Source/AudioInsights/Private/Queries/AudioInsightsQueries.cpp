@@ -8,21 +8,24 @@
 #include "CoreGlobals.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Providers/AudioBusTraceProvider.h"
+#include "Providers/AudioEventLogTraceProvider.h"
 #include "Providers/BookmarkTraceProvider.h"
 #include "Providers/OutputMeterTraceProvider.h"
+#include "Providers/SignalFlowTraceProvider.h"
 #include "Providers/SoundTraceProvider.h"
 #include "Providers/SubmixTraceProvider.h"
+#include "Providers/VirtualLoopTraceProvider.h"
 #include "Queries/AudioInsightsQueryUtils.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::Audio::Insights::QueriesPrivate
 {
-	// Null until the module and its trace providers exist.
+	// Null until the module and its trace providers exist, and always in commandlets, where the module creates no trace module.
 	template <typename ProviderType>
 	TSharedPtr<const ProviderType> FindProvider()
 	{
 		FAudioInsightsModule* const AudioInsightsModule = FAudioInsightsModule::GetModulePtr();
-		if (AudioInsightsModule == nullptr)
+		if (AudioInsightsModule == nullptr || IsRunningCommandlet())
 		{
 			return nullptr;
 		}
@@ -42,7 +45,8 @@ namespace UE::Audio::Insights::Queries
 
 		FAudioInsightsModule* const AudioInsightsModule = FAudioInsightsModule::GetModulePtr();
 		
-		if (AudioInsightsModule == nullptr)
+		// The module creates no cache in commandlets
+		if (AudioInsightsModule == nullptr || IsRunningCommandlet())
 		{
 			return {};
 		}
@@ -109,6 +113,43 @@ namespace UE::Audio::Insights::Queries
 		}
 
 		return SoundProvider->GetHistory(InFilter, InParameters, InStartTime, InEndTime);
+	}
+
+	TArray<FAudioInsightsVirtualLoop> FindVirtualLoops(const FAudioInsightsVirtualLoopFilter& InFilter)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::FindVirtualLoops);
+
+		const TSharedPtr<const FVirtualLoopTraceProvider> VirtualLoopProvider = FindProvider<FVirtualLoopTraceProvider>();
+		if (!VirtualLoopProvider.IsValid())
+		{
+			return {};
+		}
+
+		return VirtualLoopProvider->Find(InFilter);
+	}
+
+	TArray<FAudioInsightsHistorySeries> GetVirtualLoopHistory(const FAudioInsightsVirtualLoopFilter& InFilter, TConstArrayView<EAudioInsightsVirtualLoopParameter> InParameters, const double InStartTime, const double InEndTime)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::GetVirtualLoopHistory);
+
+		if (!IsAudioDeviceIdInRange(InFilter.DeviceId))
+		{
+			return {};
+		}
+
+		const TSharedPtr<const FVirtualLoopTraceProvider> VirtualLoopProvider = FindProvider<FVirtualLoopTraceProvider>();
+		if (!VirtualLoopProvider.IsValid())
+		{
+			return {};
+		}
+
+		return VirtualLoopProvider->GetHistory(InFilter, InParameters, InStartTime, InEndTime);
 	}
 
 	TArray<FAudioInsightsSubmix> FindSubmixes(const FAudioInsightsSubmixFilter& InFilter)
@@ -220,5 +261,42 @@ namespace UE::Audio::Insights::Queries
 		}
 
 		return OutputMeterProvider->GetHistory(InFilter, InParameters, InStartTime, InEndTime);
+	}
+
+	TArray<FAudioInsightsAudioEvent> FindAudioEvents(const FAudioInsightsAudioEventFilter& InFilter, const double InStartTime, const double InEndTime)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::FindAudioEvents);
+
+		if (!IsAudioDeviceIdInRange(InFilter.DeviceId))
+		{
+			return {};
+		}
+
+		const TSharedPtr<const FAudioEventLogTraceProvider> AudioEventLogProvider = FindProvider<FAudioEventLogTraceProvider>();
+		if (!AudioEventLogProvider.IsValid())
+		{
+			return {};
+		}
+
+		return AudioEventLogProvider->FindAudioEvents(InFilter, InStartTime, InEndTime);
+	}
+
+	FAudioInsightsSignalFlowGraph FindSignalFlow(const FAudioInsightsSignalFlowFilter& InFilter)
+	{
+		using namespace QueriesPrivate;
+
+		check(IsInGameThread());
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Audio::Insights::Queries::FindSignalFlow);
+
+		const TSharedPtr<const FSignalFlowTraceProvider> SignalFlowProvider = FindProvider<FSignalFlowTraceProvider>();
+		if (!SignalFlowProvider.IsValid())
+		{
+			return {};
+		}
+
+		return SignalFlowProvider->FindSignalFlow(InFilter);
 	}
 } // namespace UE::Audio::Insights::Queries

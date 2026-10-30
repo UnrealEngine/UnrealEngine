@@ -25,7 +25,7 @@ namespace UE::Audio::Insights::Queries
 	// Applies the audio bus filter on top of MatchesFilter: AudioBusIds is an exact match.
 	UE_API bool MatchesAudioBusFilter(const FAudioInsightsAudioBusFilter& InFilter, const FString& InAssetPath, const FString& InDisplayName, const int64 InAudioBusId);
 
-	// Assembles history series of submixes, audio buses and output meters from cached messages. The provider adds the entries it matched,
+	// Assembles history series of virtual loops, submixes, audio buses and output meters from cached messages. The provider adds the entries it matched,
 	// then the values of each parameter message; values of entries that were not added are dropped.
 	class FMixHistoryBuilder
 	{

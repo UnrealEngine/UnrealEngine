@@ -3,6 +3,8 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Math/Rotator.h"
+#include "Math/Vector.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 
@@ -228,6 +230,63 @@ struct FAudioInsightsSound
 	float RelativeRenderCost = 0.0f;
 };
 
+// Traced values of a virtualized looping sound, in seconds.
+UENUM(BlueprintType)
+enum class EAudioInsightsVirtualLoopParameter : uint8
+{
+	TimeVirtualized,
+	// Playback time of the active sound, which keeps advancing while it is virtualized.
+	PlaybackTime,
+	// Time between checks whether the sound can be realized again, longer the farther it is from the listener.
+	UpdateInterval
+};
+
+// Selects virtualized looping sounds. Every non-empty field must match.
+USTRUCT(BlueprintType)
+struct FAudioInsightsVirtualLoopFilter : public FAudioInsightsQueryFilter
+{
+	GENERATED_BODY()
+
+	// Active sound play order ids, as returned in FAudioInsightsVirtualLoop::PlayOrderId, FAudioInsightsSound::PlayOrderId and FAudioInsightsHistorySeries::Id.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<int64> PlayOrderIds;
+};
+
+// Latest values of one virtualized looping sound. Times are in seconds and stay 0 until the first update after virtualization.
+USTRUCT(BlueprintType)
+struct FAudioInsightsVirtualLoop
+{
+	GENERATED_BODY()
+
+	// Active sound play order id, kept when the sound is realized again.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 PlayOrderId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 DeviceId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString AssetPath;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString DisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float TimeVirtualized = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float PlaybackTime = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float UpdateInterval = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FVector Location = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FRotator Rotation = FRotator::ZeroRotator;
+};
+
 // Traced values of a submix. Activity values are 1 while the signal is not silent and 0 otherwise. Envelope is the linear output envelope
 // scaled by the submix output volume, with one series per channel.
 UENUM(BlueprintType)
@@ -403,4 +462,166 @@ struct FAudioInsightsOutputLoudness
 
 	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
 	float LoudnessRangeUpperBound = 0.0f;
+};
+
+// Selects Event Log events. Every non-empty field must match; NameContains applies to the asset name.
+USTRUCT(BlueprintType)
+struct FAudioInsightsAudioEventFilter : public FAudioInsightsQueryFilter
+{
+	GENERATED_BODY()
+
+	// Exact event names as the Event Log shows them, e.g. Playing or Stopped.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<FString> EventNames;
+
+	// Exact labels of the actors the sounds play on.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<FString> ActorLabels;
+
+	// Active sound play order ids, as returned in FAudioInsightsAudioEvent::PlayOrderId and FAudioInsightsSound::PlayOrderId.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<int64> PlayOrderIds;
+};
+
+// One Event Log event.
+USTRUCT(BlueprintType)
+struct FAudioInsightsAudioEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	double Time = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString EventName;
+
+	// Play order id of the active sound the event belongs to, INDEX_NONE for events not tied to a sound.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 PlayOrderId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 DeviceId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString AssetPath;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString DisplayName;
+
+	// Taken from an earlier event of the same sound when the event itself carries none; empty when no such event is still in the cache.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString ActorLabel;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString AudioComponentName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	EAudioInsightsSoundCategory Category = EAudioInsightsSoundCategory::Other;
+};
+
+// Render stage of a signal flow node, in signal order from the playing object to the audio device.
+UENUM(BlueprintType)
+enum class EAudioInsightsSignalFlowNodeType : uint8
+{
+	// Object an active sound plays on, one node per active sound.
+	OwnerObject,
+	// One wave instance of an active sound.
+	SoundSource,
+	AudioBus,
+	Submix,
+	AudioDevice
+};
+
+UENUM(BlueprintType)
+enum class EAudioInsightsSignalFlowConnectionType : uint8
+{
+	// Owner object to its sound sources, and main outputs and sends: sound sources to submixes and buses, submixes to their parent, main submix to the device.
+	Output,
+	// Audio bus feeding the sound source that plays it as a source bus.
+	SourceBus,
+	// Sound source writing into an audio bus through a bus patch, or audio bus read by a sound source through one.
+	BusPatch,
+	// Submix sending its output into an audio bus.
+	SubmixToBus
+};
+
+// Selects signal flow nodes. Every non-empty field must match. Results also hold the nodes directly connected to a matched node.
+USTRUCT(BlueprintType)
+struct FAudioInsightsSignalFlowFilter : public FAudioInsightsQueryFilter
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<EAudioInsightsSignalFlowNodeType> NodeTypes;
+
+	// Ids as returned in FAudioInsightsSignalFlowNode::EntryId. Ids of different node types can coincide; NodeTypes tells them apart.
+	UPROPERTY(BlueprintReadWrite, Category = "Audio Insights|Queries")
+	TArray<int64> EntryIds;
+};
+
+// One node of the signal flow graph of a device.
+USTRUCT(BlueprintType)
+struct FAudioInsightsSignalFlowNode
+{
+	GENERATED_BODY()
+
+	// Unique within the device; connections refer to nodes by it.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 NodeId = INDEX_NONE;
+
+	// Id of the node in its own kind of query: FAudioInsightsSound::PlayOrderId for owner objects, the wave instance play order for sound sources,
+	// FAudioInsightsAudioBus::AudioBusId, FAudioInsightsSubmix::SubmixId, or the device id.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 EntryId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 DeviceId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	EAudioInsightsSignalFlowNodeType NodeType = EAudioInsightsSignalFlowNodeType::OwnerObject;
+
+	// Empty for nodes not named after an asset: owner objects, devices and code-generated buses.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString AssetPath;
+
+	// Asset name for nodes with an asset path, the actor label for owner objects, the traced name otherwise.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	FString DisplayName;
+};
+
+// Directed connection between two signal flow nodes, in the direction the audio travels.
+USTRUCT(BlueprintType)
+struct FAudioInsightsSignalFlowConnection
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 FromNodeId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	int64 ToNodeId = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	EAudioInsightsSignalFlowConnectionType ConnectionType = EAudioInsightsSignalFlowConnectionType::Output;
+
+	// True for sends, the only connections with a traced level.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	bool bHasSendLevel = false;
+
+	// Linear send level.
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	float SendLevel = 0.0f;
+};
+
+// Signal flow nodes and the connections between them.
+USTRUCT(BlueprintType)
+struct FAudioInsightsSignalFlowGraph
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	TArray<FAudioInsightsSignalFlowNode> Nodes;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Audio Insights|Queries")
+	TArray<FAudioInsightsSignalFlowConnection> Connections;
 };

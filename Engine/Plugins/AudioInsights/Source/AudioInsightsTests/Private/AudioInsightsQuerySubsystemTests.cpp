@@ -103,12 +103,16 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSounds),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindVirtualLoops),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetVirtualLoopHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSubmixes),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSubmixHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioBuses),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioBusHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindOutputLoudness),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetOutputLoudnessHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioEvents),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSignalFlow),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, StopAnalysis),
 			};
 
@@ -134,9 +138,11 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 			{
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindBookmarks),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetVirtualLoopHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSubmixHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioBusHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetOutputLoudnessHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioEvents),
 			};
 
 			for (const FName Query : Queries)
@@ -161,12 +167,16 @@ void FAudioInsightsQuerySubsystemSpec::Define()
 			{
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSounds),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSoundHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindVirtualLoops),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetVirtualLoopHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSubmixes),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetSubmixHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioBuses),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetAudioBusHistory),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindOutputLoudness),
 				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, GetOutputLoudnessHistory),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindAudioEvents),
+				GET_FUNCTION_NAME_CHECKED(UAudioInsightsQuerySubsystem, FindSignalFlow),
 			};
 
 			for (const FName Query : Queries)

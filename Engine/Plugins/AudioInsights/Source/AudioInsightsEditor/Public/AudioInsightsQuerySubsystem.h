@@ -65,6 +65,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
 	UE_API TArray<FAudioInsightsHistorySeries> GetSoundHistory(const FAudioInsightsSoundFilter& Filter, const TArray<EAudioInsightsSoundParameter>& Parameters, double StartTime, double EndTime) const;
 
+	// Latest values of the virtualized looping sounds the filter matches. An empty filter returns every virtualized loop.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsVirtualLoop> FindVirtualLoops(const FAudioInsightsVirtualLoopFilter& Filter) const;
+
+	// One series per matched virtualized loop and parameter between StartTime and EndTime, read from the cache. Covers loops realized or stopped within the window.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsHistorySeries> GetVirtualLoopHistory(const FAudioInsightsVirtualLoopFilter& Filter, const TArray<EAudioInsightsVirtualLoopParameter>& Parameters, double StartTime, double EndTime) const;
+
 	// Latest values of the submixes the filter matches. In the editor an empty filter returns every submix asset, loaded or not.
 	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
 	UE_API TArray<FAudioInsightsSubmix> FindSubmixes(const FAudioInsightsSubmixFilter& Filter) const;
@@ -88,6 +96,15 @@ public:
 	// One series per measured main submix and parameter between StartTime and EndTime, read from the cache.
 	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
 	UE_API TArray<FAudioInsightsHistorySeries> GetOutputLoudnessHistory(const FAudioInsightsOutputLoudnessFilter& Filter, const TArray<EAudioInsightsOutputLoudnessParameter>& Parameters, double StartTime, double EndTime) const;
+
+	// Event Log events the filter matches between StartTime and EndTime, read from the cache, oldest first.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API TArray<FAudioInsightsAudioEvent> FindAudioEvents(const FAudioInsightsAudioEventFilter& Filter, double StartTime, double EndTime) const;
+
+	// Signal flow nodes the filter matches plus the nodes directly connected to them, with the connections that touch a matched node.
+	// An empty filter returns the whole graph of the device.
+	UFUNCTION(BlueprintCallable, Category = "Audio Insights|Queries")
+	UE_API FAudioInsightsSignalFlowGraph FindSignalFlow(const FAudioInsightsSignalFlowFilter& Filter) const;
 
 	// Checks shared by every hub method and by plugin ScriptMethod libraries. Each raises a script error and returns false when it fails.
 	UE_API bool RequireAnalysisActive() const;

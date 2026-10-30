@@ -241,6 +241,26 @@ TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetSoundHistor
 	return UE::Audio::Insights::Queries::GetSoundHistory(Filter, Parameters, StartTime, EndTime);
 }
 
+TArray<FAudioInsightsVirtualLoop> UAudioInsightsQuerySubsystem::FindVirtualLoops(const FAudioInsightsVirtualLoopFilter& Filter) const
+{
+	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::FindVirtualLoops(Filter);
+}
+
+TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetVirtualLoopHistory(const FAudioInsightsVirtualLoopFilter& Filter, const TArray<EAudioInsightsVirtualLoopParameter>& Parameters, double StartTime, double EndTime) const
+{
+	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::GetVirtualLoopHistory(Filter, Parameters, StartTime, EndTime);
+}
+
 TArray<FAudioInsightsSubmix> UAudioInsightsQuerySubsystem::FindSubmixes(const FAudioInsightsSubmixFilter& Filter) const
 {
 	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
@@ -299,6 +319,26 @@ TArray<FAudioInsightsHistorySeries> UAudioInsightsQuerySubsystem::GetOutputLoudn
 	}
 
 	return UE::Audio::Insights::Queries::GetOutputLoudnessHistory(Filter, Parameters, StartTime, EndTime);
+}
+
+TArray<FAudioInsightsAudioEvent> UAudioInsightsQuerySubsystem::FindAudioEvents(const FAudioInsightsAudioEventFilter& Filter, double StartTime, double EndTime) const
+{
+	if (!RequireTimeRange(StartTime, EndTime) || !RequireDeviceIdInRange(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::FindAudioEvents(Filter, StartTime, EndTime);
+}
+
+FAudioInsightsSignalFlowGraph UAudioInsightsQuerySubsystem::FindSignalFlow(const FAudioInsightsSignalFlowFilter& Filter) const
+{
+	if (!RequireKnownDevice(Filter.DeviceId) || !RequireAnalysisActive())
+	{
+		return {};
+	}
+
+	return UE::Audio::Insights::Queries::FindSignalFlow(Filter);
 }
 
 bool UAudioInsightsQuerySubsystem::RequireAnalysisActive() const

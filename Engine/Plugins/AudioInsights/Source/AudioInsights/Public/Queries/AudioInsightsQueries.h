@@ -22,6 +22,12 @@ namespace UE::Audio::Insights::Queries
 	// One series per matched sound and parameter between InStartTime and InEndTime, including sounds that stopped within the window.
 	UE_API TArray<FAudioInsightsHistorySeries> GetSoundHistory(const FAudioInsightsSoundFilter& InFilter, TConstArrayView<EAudioInsightsSoundParameter> InParameters, const double InStartTime, const double InEndTime);
 
+	// Latest values of the virtualized loops InFilter matches.
+	UE_API TArray<FAudioInsightsVirtualLoop> FindVirtualLoops(const FAudioInsightsVirtualLoopFilter& InFilter);
+
+	// One series per matched virtualized loop and parameter between InStartTime and InEndTime, including loops realized or stopped within the window.
+	UE_API TArray<FAudioInsightsHistorySeries> GetVirtualLoopHistory(const FAudioInsightsVirtualLoopFilter& InFilter, TConstArrayView<EAudioInsightsVirtualLoopParameter> InParameters, const double InStartTime, const double InEndTime);
+
 	// Latest values of the submixes InFilter matches.
 	UE_API TArray<FAudioInsightsSubmix> FindSubmixes(const FAudioInsightsSubmixFilter& InFilter);
 
@@ -39,6 +45,13 @@ namespace UE::Audio::Insights::Queries
 
 	// One series per measured main submix and parameter between InStartTime and InEndTime.
 	UE_API TArray<FAudioInsightsHistorySeries> GetOutputLoudnessHistory(const FAudioInsightsOutputLoudnessFilter& InFilter, TConstArrayView<EAudioInsightsOutputLoudnessParameter> InParameters, const double InStartTime, const double InEndTime);
+
+	// Event Log events InFilter matches with InStartTime <= Time <= InEndTime, oldest first.
+	UE_API TArray<FAudioInsightsAudioEvent> FindAudioEvents(const FAudioInsightsAudioEventFilter& InFilter, const double InStartTime, const double InEndTime);
+
+	// Signal flow nodes InFilter matches plus the nodes directly connected to them, with the connections that touch a matched node. An empty
+	// filter returns the whole graph of the device.
+	UE_API FAudioInsightsSignalFlowGraph FindSignalFlow(const FAudioInsightsSignalFlowFilter& InFilter);
 } // namespace UE::Audio::Insights::Queries
 
 #undef UE_API
