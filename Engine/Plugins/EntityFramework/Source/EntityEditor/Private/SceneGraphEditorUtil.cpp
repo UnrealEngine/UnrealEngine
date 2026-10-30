@@ -1416,7 +1416,49 @@ namespace UE::SceneGraphEditorUtilLocals
 		const UClass* Class = Entity->GetClass();
 		return Entity->HasAnyFlags(RF_ClassDefaultObject) && Class->ClassGeneratedBy && Class->ClassGeneratedBy->IsA<UEntityPrefab>();
 	}
+
+	// Unlike UE::SceneGraphUtil::IsPrefabInstance, requires a prefab class default in the archetype chain: a plain
+	// subclass default (level root, native entity types) does not make an instance.
+	bool IsPrefabInstanceMember(TNotNull<const verse::entity*> Entity)
+	{
+		for (const UObject* Archetype = Entity->GetArchetype(); Archetype; Archetype = Archetype->GetOuter())
+		{
+			if (Archetype->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				return UE::SceneGraphUtil::GetPrefabType(Archetype->GetClass()) != UE::SceneGraphUtil::EPrefabType::NotPrefab;
+			}
+		}
+		return false;
+	}
 } // namespace UE::SceneGraphEditorUtilLocals
+
+bool UE::SceneGraphEditorUtil::ShouldShowUserFacingOverrides(TNotNull<const UObject*> Object)
+{
+	using namespace UE::SceneGraphEditorUtilLocals;
+
+	for (const UObject* Current = Object; Current; Current = Current->GetOuter())
+	{
+		if (const verse::component* Component = Cast<const verse::component>(Current))
+		{
+			// An added plain entity's components show nothing; an added prefab instance is an instance in its own right.
+			const verse::entity* Entity = Component->GetEntity();
+			return Entity && !Entity->HasAnyFlags(RF_Transient) && IsPrefabInstanceMember(Entity);
+		}
+		if (const verse::entity* Entity = Cast<const verse::entity>(Current))
+		{
+			// Transient entities are editor scaffolding, e.g. the edit-in-place temp parent.
+			if (Entity->HasAnyFlags(RF_Transient))
+			{
+				return false;
+			}
+			// An added entity is not instanced from the prefab; its add is an override of its parent.
+			const verse::entity* Parent = Entity->GetParentNative();
+			return IsPrefabInstanceMember(Entity) || (Parent && IsPrefabInstanceMember(Parent));
+		}
+	}
+	// Not scene graph data: leave whatever the engine shows for it alone.
+	return true;
+}
 
 EOverriddenState UE::SceneGraphEditorUtil::GetDisplayedOverriddenState(TNotNull<const UObject*> EntityOrComponent)
 {
@@ -1435,6 +1477,11 @@ EOverriddenState UE::SceneGraphEditorUtil::GetDisplayedOverriddenState(TNotNull<
 
 EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull<verse::component*> Component)
 {
+	if (!ShouldShowUserFacingOverrides(Component))
+	{
+		return EOverriddenState::NoOverrides;
+	}
+
 	return FOverridableManager::Get().GetOverriddenState(Component, [](TNotNull<const FProperty*> Property)
 		{
 			return Property->HasAllPropertyFlags(CPF_Edit);
@@ -1473,25 +1520,35 @@ bool UE::SceneGraphEditorUtil::HasUserFacingChildStructuralChange(TNotNull<verse
 
 EOverriddenState UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(TNotNull<verse::entity*> Entity)
 {
+	if (!ShouldShowUserFacingOverrides(Entity))
+	{
+		return EOverriddenState::NoOverrides;
+	}
 	// OwnedEntities is not CPF_Edit and not named here, so child entities do not count; see FUserFacingOverrideColumn.
 	auto PropertyPredicate = [](TNotNull<const FProperty*> Property)
 		{
 			return Property->HasAllPropertyFlags(CPF_Edit) ||
 				Property->GetFName() == verse::entity::GetComponentsPropertyFName();
 		};
-	// Rooted: skip the "this object was added" state so placing a fresh prefab isn't an override, and exclude this
-	// entity's OWN transform component so placement movement isn't either.
-	const bool bIsRoot = UE::SceneGraphEditorUtilLocals::IsUserFacingRoot(Entity);
-	const UObject* RootTransform = bIsRoot ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
+	// Rooted: exclude this entity's OWN transform component so placement movement isn't an override.
+	const UObject* RootTransform = UE::SceneGraphEditorUtilLocals::IsUserFacingRoot(Entity) ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
 	auto SubObjectPredicate = [RootTransform](TNotNull<const UObject*> SubObject)
 		{
 			return SubObject != RootTransform && !SubObject->IsA<verse::entity>();
 		};
-	return FOverridableManager::Get().GetOverriddenState(Entity, PropertyPredicate, {}, nullptr, /*bSkipAddedState*/ bIsRoot, SubObjectPredicate);
+	// An add is recorded on the parent, so it is an override only when the parent is itself an instance member.
+	const verse::entity* Parent = Entity->GetParentNative();
+	const bool bSkipAddedState = !Parent || !UE::SceneGraphEditorUtilLocals::IsPrefabInstanceMember(Parent);
+	return FOverridableManager::Get().GetOverriddenState(Entity, PropertyPredicate, {}, nullptr, bSkipAddedState, SubObjectPredicate);
 }
 
 void UE::SceneGraphEditorUtil::GetUserFacingOverrideDescriptors(TNotNull<verse::entity*> Entity, TArray<FOverrideDesc>& OutDescs, int32 MaxCount)
 {
+	if (!ShouldShowUserFacingOverrides(Entity))
+	{
+		return;
+	}
+
 	TArray<FOverrideDesc> RawDescs;
 	GetOverrideDescriptorsForObject(Entity, EOverrideDescsOptions::IncludeOwnedSubObjects | EOverrideDescsOptions::MostDerivedOnly, RawDescs);
 

@@ -373,7 +373,15 @@ namespace UE::SceneGraphEditorUtil
 	 */
 	ENTITYEDITOR_API bool ForEachSelectedComponentInTEDS(TFunctionRef<void(TNotNull<verse::component*> Component, UE::Editor::DataStorage::RowHandle RowHandle)> Callback, const FName& SelectionSet = FName());
 
-	/** Returns the Overridden State of the given Component, adjusted in a user-presentable way, e.g. by only including public properties. */
+	/**
+	 * Whether override UI (outliner badge, details status column and its override menu) applies to an entity or component:
+	 * members of a placed prefab instance, a prefab deriving from another prefab in the prefab editor, and entities added
+	 * to either. Components of an added plain entity never qualify, those of an added prefab instance do. Other objects
+	 * resolve through their outer chain; anything that is not scene graph data returns true.
+	 */
+	ENTITYEDITOR_API bool ShouldShowUserFacingOverrides(TNotNull<const UObject*> Object);
+
+	/** The component's overridden state as presented: public properties only, NoOverrides unless ShouldShowUserFacingOverrides. */
 	ENTITYEDITOR_API EOverriddenState GetUserFacingOverriddenState(TNotNull<verse::component*> Component);
 	/**
 	 * The entity's own overridden state as presented: public properties and components, child entities excluded.

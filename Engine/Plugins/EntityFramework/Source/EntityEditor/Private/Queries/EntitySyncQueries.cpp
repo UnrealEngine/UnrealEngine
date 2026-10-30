@@ -307,10 +307,13 @@ namespace EntitySyncQueriesLocals
 			return InvalidRowHandle;
 		}
 
+		// Rows without override UI do not roll up their descendants either; a plain entity above an instance stays bare.
 		const EOverriddenState SelfState = bRecomputeSelf
 			? UE::SceneGraphEditorUtil::GetUserFacingOverriddenState(Entity)
 			: GetSelfState(GetStoredState(Storage.GetColumn<FUserFacingOverrideColumn>(Row)));
-		const EOverriddenState State = ComposeEntityOverriddenState(Storage, Compatibility, Entity, SelfState);
+		const EOverriddenState State = UE::SceneGraphEditorUtil::ShouldShowUserFacingOverrides(Entity)
+			? ComposeEntityOverriddenState(Storage, Compatibility, Entity, SelfState)
+			: EOverriddenState::NoOverrides;
 		if (!WriteUserFacingOverride(Storage, Row, State))
 		{
 			return InvalidRowHandle;

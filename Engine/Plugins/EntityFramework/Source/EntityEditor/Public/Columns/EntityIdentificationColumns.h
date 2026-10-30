@@ -69,8 +69,8 @@ struct FPrefabColumn final : public FEditorDataStorageColumn
 	ECorePrefabType Type;
 };
 
-// Override state of entity and component rows as presented: the engine state minus placement noise. An absent
-// column means NoOverrides.
+// Override state of entity and component rows as presented: the engine state minus placement and non-instance
+// noise. An absent column means NoOverrides.
 USTRUCT(meta = (DisplayName = "User Facing Override"))
 struct FUserFacingOverrideColumn final : public FEditorDataStorageColumn
 {
