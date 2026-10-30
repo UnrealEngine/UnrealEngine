@@ -270,7 +270,7 @@ namespace EpicGames.Perforce
 					else
 					{
 						// Find the end of this name
-						int startOffset = ++offset;
+						int startOffset = offset;
 						while (offset < name.Length && name.Span[offset] != (byte)' ')
 						{
 							offset++;

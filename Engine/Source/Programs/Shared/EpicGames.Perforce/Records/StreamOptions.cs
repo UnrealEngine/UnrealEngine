@@ -60,7 +60,7 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Specifies whether integrations to the stream from its parent are expected.
 		/// </summary>
-		[PerforceEnum("notoparent")]
+		[PerforceEnum("nofromparent")]
 		NoFromParent = 128,
 
 		/// <summary>

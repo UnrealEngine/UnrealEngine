@@ -682,6 +682,17 @@ namespace EpicGames.Perforce
 			return new PerforceResponse<T>(await SingleResponseCommandAsync(connection, command, arguments, inputData, typeof(T), cancellationToken));
 		}
 
+		/// <summary>
+		/// Gets the file arguments for a command whose file arguments are optional
+		/// </summary>
+		/// <param name="fileSpecs">File specifications for the command</param>
+		/// <returns>The file specifications, or null if there are none</returns>
+		static IReadOnlyList<string>? GetOptionalFileArguments(FileSpecList fileSpecs)
+		{
+			// p4.exe does not run the command at all when given an empty -x file
+			return (fileSpecs.List.Count > 0) ? fileSpecs.List : null;
+		}
+
 		#endregion
 
 		#region p4 add
@@ -2450,6 +2461,445 @@ namespace EpicGames.Perforce
 
 		#endregion
 
+		#region p4 interchanges
+
+		/// <summary>
+		/// Lists changes that have not been integrated from a set of source files to a set of target files
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="userName">List only changes submitted by this user. Specify null for all users.</param>
+		/// <param name="fromFileSpec">The source files, with an optional revision range</param>
+		/// <param name="toFileSpec">The target files</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>List of changes that have not been integrated</returns>
+		public static async Task<List<InterchangesRecord>> GetInterchangesAsync(this IPerforceConnection connection, InterchangesOptions options, string? userName, string fromFileSpec, string toFileSpec, CancellationToken cancellationToken = default)
+		{
+			return (await TryGetInterchangesAsync(connection, options, userName, fromFileSpec, toFileSpec, cancellationToken)).Data;
+		}
+
+		/// <summary>
+		/// Lists changes that have not been integrated from a set of source files to a set of target files
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="userName">List only changes submitted by this user. Specify null for all users.</param>
+		/// <param name="fromFileSpec">The source files, with an optional revision range</param>
+		/// <param name="toFileSpec">The target files</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		public static Task<PerforceResponseList<InterchangesRecord>> TryGetInterchangesAsync(this IPerforceConnection connection, InterchangesOptions options, string? userName, string fromFileSpec, string toFileSpec, CancellationToken cancellationToken = default)
+		{
+			return TryGetInterchangesInternalAsync(connection, options, userName, [fromFileSpec, toFileSpec], FileSpecList.Empty, cancellationToken);
+		}
+
+		/// <summary>
+		/// Lists changes that have not been integrated from a stream to its parent, or from the parent to the stream with InterchangesOptions.Reverse
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="userName">List only changes submitted by this user. Specify null for all users.</param>
+		/// <param name="streamName">Name of the stream</param>
+		/// <param name="parentStreamName">Stream to use in place of the stream's parent. Specify null for the actual parent.</param>
+		/// <param name="fileSpecs">Files to compare, with optional revision ranges. Specify FileSpecList.Empty for the whole stream.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>List of changes that have not been integrated</returns>
+		public static async Task<List<InterchangesRecord>> GetStreamInterchangesAsync(this IPerforceConnection connection, InterchangesOptions options, string? userName, string streamName, string? parentStreamName, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
+		{
+			return (await TryGetStreamInterchangesAsync(connection, options, userName, streamName, parentStreamName, fileSpecs, cancellationToken)).Data;
+		}
+
+		/// <summary>
+		/// Lists changes that have not been integrated from a stream to its parent, or from the parent to the stream with InterchangesOptions.Reverse
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="userName">List only changes submitted by this user. Specify null for all users.</param>
+		/// <param name="streamName">Name of the stream</param>
+		/// <param name="parentStreamName">Stream to use in place of the stream's parent. Specify null for the actual parent.</param>
+		/// <param name="fileSpecs">Files to compare, with optional revision ranges. Specify FileSpecList.Empty for the whole stream.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		public static Task<PerforceResponseList<InterchangesRecord>> TryGetStreamInterchangesAsync(this IPerforceConnection connection, InterchangesOptions options, string? userName, string streamName, string? parentStreamName, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
+		{
+			List<string> streamArguments = [$"-S{streamName}"];
+			if (parentStreamName != null)
+			{
+				streamArguments.Add($"-P{parentStreamName}");
+			}
+			return TryGetInterchangesInternalAsync(connection, options, userName, streamArguments, fileSpecs, cancellationToken);
+		}
+
+		/// <summary>
+		/// Execute the 'interchanges' command
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="userName">List only changes submitted by this user. Specify null for all users.</param>
+		/// <param name="mappingArguments">Arguments selecting the source and target files</param>
+		/// <param name="fileSpecs">Files to compare</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		static async Task<PerforceResponseList<InterchangesRecord>> TryGetInterchangesInternalAsync(IPerforceConnection connection, InterchangesOptions options, string? userName, List<string> mappingArguments, FileSpecList fileSpecs, CancellationToken cancellationToken)
+		{
+			List<string> arguments = [];
+			if ((options & InterchangesOptions.ListFiles) != 0)
+			{
+				arguments.Add("-f");
+			}
+			if ((options & InterchangesOptions.LongDescriptions) != 0)
+			{
+				arguments.Add("-l");
+			}
+			if ((options & InterchangesOptions.Reverse) != 0)
+			{
+				arguments.Add("-r");
+			}
+			if ((options & InterchangesOptions.WithTimes) != 0)
+			{
+				arguments.Add("-t");
+			}
+			if ((options & InterchangesOptions.IgnoreStreamFlow) != 0)
+			{
+				arguments.Add("-F");
+			}
+			if (userName != null)
+			{
+				arguments.Add("-u");
+				arguments.Add(userName);
+			}
+			arguments.AddRange(mappingArguments);
+
+			PerforceResponseList<InterchangesRecord> records = await CommandAsync<InterchangesRecord>(connection, "interchanges", arguments, GetOptionalFileArguments(fileSpecs), null, cancellationToken);
+			records.RemoveAll(x => x.Error != null && x.Error.Generic == PerforceGenericCode.Empty);
+			return records;
+		}
+
+		#endregion
+
+		#region p4 label
+
+		/// <summary>
+		/// Creates a label
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="record">The label record</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Async task</returns>
+		public static async Task CreateLabelAsync(this IPerforceConnection connection, UpdateLabelOptions options, LabelRecord record, CancellationToken cancellationToken = default)
+		{
+			(await TryCreateLabelAsync(connection, options, record, cancellationToken)).EnsureSuccess();
+		}
+
+		/// <summary>
+		/// Creates a label
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="record">The label record</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		public static Task<PerforceResponse> TryCreateLabelAsync(this IPerforceConnection connection, UpdateLabelOptions options, LabelRecord record, CancellationToken cancellationToken = default)
+		{
+			return TryUpdateLabelAsync(connection, options, record, cancellationToken);
+		}
+
+		/// <summary>
+		/// Updates a label
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="record">The label record</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Async task</returns>
+		public static async Task UpdateLabelAsync(this IPerforceConnection connection, UpdateLabelOptions options, LabelRecord record, CancellationToken cancellationToken = default)
+		{
+			(await TryUpdateLabelAsync(connection, options, record, cancellationToken)).EnsureSuccess();
+		}
+
+		/// <summary>
+		/// Updates a label
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="record">The label record</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		public static Task<PerforceResponse> TryUpdateLabelAsync(this IPerforceConnection connection, UpdateLabelOptions options, LabelRecord record, CancellationToken cancellationToken = default)
+		{
+			List<string> arguments = ["-i"];
+			if ((options & UpdateLabelOptions.Global) != 0)
+			{
+				arguments.Add("-g");
+			}
+
+			return SingleResponseCommandAsync(connection, "label", arguments, connection.SerializeRecord(record), null, cancellationToken);
+		}
+
+		/// <summary>
+		/// Deletes a label
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="labelName">Name of the label</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Async task</returns>
+		public static async Task DeleteLabelAsync(this IPerforceConnection connection, DeleteLabelOptions options, string labelName, CancellationToken cancellationToken = default)
+		{
+			(await TryDeleteLabelAsync(connection, options, labelName, cancellationToken)).EnsureSuccess();
+		}
+
+		/// <summary>
+		/// Deletes a label
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="labelName">Name of the label</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		public static Task<PerforceResponse> TryDeleteLabelAsync(this IPerforceConnection connection, DeleteLabelOptions options, string labelName, CancellationToken cancellationToken = default)
+		{
+			List<string> arguments = ["-d"];
+			if ((options & DeleteLabelOptions.Force) != 0)
+			{
+				arguments.Add("-f");
+			}
+			if ((options & DeleteLabelOptions.Global) != 0)
+			{
+				arguments.Add("-g");
+			}
+			arguments.Add(labelName);
+
+			return SingleResponseCommandAsync(connection, "label", arguments, null, null, cancellationToken);
+		}
+
+		/// <summary>
+		/// Queries a label definition. Returns a default specification if the label does not exist.
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="labelName">Name of the label</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>The label record</returns>
+		public static async Task<LabelRecord> GetLabelAsync(this IPerforceConnection connection, string labelName, CancellationToken cancellationToken = default)
+		{
+			return (await TryGetLabelAsync(connection, labelName, cancellationToken)).Data;
+		}
+
+		/// <summary>
+		/// Queries a label definition. Returns a default specification if the label does not exist.
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="labelName">Name of the label</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server; either a label record or error code</returns>
+		public static Task<PerforceResponse<LabelRecord>> TryGetLabelAsync(this IPerforceConnection connection, string labelName, CancellationToken cancellationToken = default)
+		{
+			return SingleResponseCommandAsync<LabelRecord>(connection, "label", ["-o", labelName], null, cancellationToken);
+		}
+
+		/// <summary>
+		/// Serializes a label record to a byte array
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="input">The input record</param>
+		/// <returns>Serialized record data</returns>
+		static byte[] SerializeRecord(this IPerforceConnection connection, LabelRecord input)
+		{
+			List<KeyValuePair<string, object>> nameToValue = [];
+
+			void Add(string fieldName, string? value)
+			{
+				if (value != null)
+				{
+					nameToValue.Add(new KeyValuePair<string, object>(fieldName, value));
+				}
+			}
+
+			Add("Label", input.Name);
+			Add("Owner", input.Owner);
+			Add("Description", input.Description);
+			Add("ServerID", input.ServerId);
+
+			// An unquoted '#' starts a comment in the label form, which drops the rest of the revision
+			if (input.Revision != null)
+			{
+				nameToValue.Add(new KeyValuePair<string, object>("Revision", input.Revision.Contains('#', StringComparison.Ordinal) ? $"\"{input.Revision}\"" : input.Revision));
+			}
+
+			if (input.Options != LabelOptions.None)
+			{
+				nameToValue.Add(new KeyValuePair<string, object>("Options", PerforceReflection.GetEnumText(typeof(LabelOptions), input.Options)));
+			}
+
+			if (input.View.Count > 0)
+			{
+				nameToValue.Add(new KeyValuePair<string, object>("View", input.View));
+			}
+
+			return connection.CreateRecord(nameToValue).Serialize();
+		}
+
+		#endregion
+
+		#region p4 labels
+
+		/// <summary>
+		/// Lists labels
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="filter">List only labels with names matching this filter. Treated as case sensitive if LabelsOptions.CaseSensitiveFilter is set.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>List of labels</returns>
+		public static async Task<List<LabelsRecord>> GetLabelsAsync(this IPerforceConnection connection, LabelsOptions options, string? filter, CancellationToken cancellationToken = default)
+		{
+			return (await TryGetLabelsAsync(connection, options, filter, cancellationToken)).Data;
+		}
+
+		/// <summary>
+		/// Lists labels
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="filter">List only labels with names matching this filter. Treated as case sensitive if LabelsOptions.CaseSensitiveFilter is set.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		public static Task<PerforceResponseList<LabelsRecord>> TryGetLabelsAsync(this IPerforceConnection connection, LabelsOptions options, string? filter, CancellationToken cancellationToken = default)
+		{
+			return TryGetLabelsAsync(connection, options, filter, -1, null, null, cancellationToken);
+		}
+
+		/// <summary>
+		/// Lists labels
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="filter">List only labels with names matching this filter. Treated as case sensitive if LabelsOptions.CaseSensitiveFilter is set.</param>
+		/// <param name="maxResults">Limit the number of results to return. -1 for all.</param>
+		/// <param name="userName">List only labels owned by this user.</param>
+		/// <param name="fileSpec">List only labels containing this file, with an optional revision range. Specify null for all labels. Cannot be combined with LabelsOptions.All.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>List of labels</returns>
+		public static async Task<List<LabelsRecord>> GetLabelsAsync(this IPerforceConnection connection, LabelsOptions options, string? filter, int maxResults, string? userName, string? fileSpec, CancellationToken cancellationToken = default)
+		{
+			return (await TryGetLabelsAsync(connection, options, filter, maxResults, userName, fileSpec, cancellationToken)).Data;
+		}
+
+		/// <summary>
+		/// Lists labels
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="filter">List only labels with names matching this filter. Treated as case sensitive if LabelsOptions.CaseSensitiveFilter is set.</param>
+		/// <param name="maxResults">Limit the number of results to return. -1 for all.</param>
+		/// <param name="userName">List only labels owned by this user.</param>
+		/// <param name="fileSpec">List only labels containing this file, with an optional revision range. Specify null for all labels. Cannot be combined with LabelsOptions.All.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		public static async Task<PerforceResponseList<LabelsRecord>> TryGetLabelsAsync(this IPerforceConnection connection, LabelsOptions options, string? filter, int maxResults, string? userName, string? fileSpec, CancellationToken cancellationToken = default)
+		{
+			List<string> arguments = [];
+			if ((options & LabelsOptions.Unloaded) != 0)
+			{
+				arguments.Add("-U");
+			}
+			if ((options & LabelsOptions.AutoReloadOnly) != 0)
+			{
+				arguments.Add("-R");
+			}
+			if ((options & LabelsOptions.WithTimes) != 0)
+			{
+				arguments.Add("-t");
+			}
+			if (userName != null)
+			{
+				arguments.Add("-u");
+				arguments.Add(userName);
+			}
+			if (filter != null)
+			{
+				arguments.Add(((options & LabelsOptions.CaseSensitiveFilter) != 0) ? "-e" : "-E");
+				arguments.Add(filter);
+			}
+			if (maxResults != -1)
+			{
+				arguments.Add($"-m{maxResults}");
+			}
+			if ((options & LabelsOptions.All) != 0)
+			{
+				arguments.Add("-a");
+			}
+			if (fileSpec != null)
+			{
+				arguments.Add(fileSpec);
+			}
+
+			PerforceResponseList<LabelsRecord> records = await CommandAsync<LabelsRecord>(connection, "labels", arguments, null, cancellationToken);
+			records.RemoveAll(x => x.Error != null && x.Error.Generic == PerforceGenericCode.Empty);
+			return records;
+		}
+
+		#endregion
+
+		#region p4 labelsync
+
+		/// <summary>
+		/// Makes a label refer to the revisions synced to the current workspace
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="labelName">Name of the label</param>
+		/// <param name="fileSpecs">Files to update in the label, with optional revisions. Specify FileSpecList.Empty to match the whole workspace.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Changes made to the label</returns>
+		public static IAsyncEnumerable<LabelSyncRecord> LabelSyncAsync(this IPerforceConnection connection, LabelSyncOptions options, string labelName, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
+		{
+			return TryLabelSyncAsync(connection, options, labelName, fileSpecs, cancellationToken).Select(x => x.Data);
+		}
+
+		/// <summary>
+		/// Makes a label refer to the revisions synced to the current workspace
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="labelName">Name of the label</param>
+		/// <param name="fileSpecs">Files to update in the label, with optional revisions. Specify FileSpecList.Empty to match the whole workspace.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		public static IAsyncEnumerable<PerforceResponse<LabelSyncRecord>> TryLabelSyncAsync(this IPerforceConnection connection, LabelSyncOptions options, string labelName, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
+		{
+			List<string> arguments = [];
+			if ((options & LabelSyncOptions.Add) != 0)
+			{
+				arguments.Add("-a");
+			}
+			if ((options & LabelSyncOptions.Delete) != 0)
+			{
+				arguments.Add("-d");
+			}
+			if ((options & LabelSyncOptions.Global) != 0)
+			{
+				arguments.Add("-g");
+			}
+			if ((options & LabelSyncOptions.PreviewOnly) != 0)
+			{
+				arguments.Add("-n");
+			}
+			if ((options & LabelSyncOptions.Quiet) != 0)
+			{
+				arguments.Add("-q");
+			}
+			arguments.Add("-l");
+			arguments.Add(labelName);
+
+			// 'label in sync', 'file(s) not in label' and 'no such file(s)' are warnings with the Empty generic code. Ignore them.
+			IAsyncEnumerable<PerforceResponse<LabelSyncRecord>> records = StreamCommandAsync<LabelSyncRecord>(connection, "labelsync", arguments, GetOptionalFileArguments(fileSpecs), null, cancellationToken);
+			return records.Where(x => x.Error == null || x.Error.Generic != PerforceGenericCode.Empty);
+		}
+
+		#endregion
+
 		#region p4 login
 
 		/// <summary>
@@ -4124,6 +4574,65 @@ namespace EpicGames.Perforce
 				arguments.Add(argument.ToString());
 			}
 			return StreamCommandAsync<T>(connection, "sync", arguments, fileSpecs.List, null, cancellationToken);
+		}
+
+		#endregion
+
+		#region p4 tag
+
+		/// <summary>
+		/// Tags file revisions with a label, creating the label if it does not exist
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="labelName">Name of the label</param>
+		/// <param name="fileSpecs">Files to tag, with optional revisions. Head revisions are tagged if no revision is given. At least one is required.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Changes made to the label</returns>
+		public static IAsyncEnumerable<LabelSyncRecord> TagAsync(this IPerforceConnection connection, TagOptions options, string labelName, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
+		{
+			return TryTagAsync(connection, options, labelName, fileSpecs, cancellationToken).Select(x => x.Data);
+		}
+
+		/// <summary>
+		/// Tags file revisions with a label, creating the label if it does not exist
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="options">Options for this command</param>
+		/// <param name="labelName">Name of the label</param>
+		/// <param name="fileSpecs">Files to tag, with optional revisions. Head revisions are tagged if no revision is given. At least one is required.</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>Response from the server</returns>
+		public static IAsyncEnumerable<PerforceResponse<LabelSyncRecord>> TryTagAsync(this IPerforceConnection connection, TagOptions options, string labelName, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
+		{
+			if (fileSpecs.List.Count == 0)
+			{
+				throw new ArgumentException("At least one file must be specified.", nameof(fileSpecs));
+			}
+
+			List<string> arguments = [];
+			if ((options & TagOptions.Delete) != 0)
+			{
+				arguments.Add("-d");
+			}
+			if ((options & TagOptions.Global) != 0)
+			{
+				arguments.Add("-g");
+			}
+			if ((options & TagOptions.PreviewOnly) != 0)
+			{
+				arguments.Add("-n");
+			}
+			if ((options & TagOptions.AutoReload) != 0)
+			{
+				arguments.Add("-U");
+			}
+			arguments.Add("-l");
+			arguments.Add(labelName);
+
+			// 'label in sync', 'file(s) not in label' and 'no such file(s)' are warnings with the Empty generic code. Ignore them.
+			IAsyncEnumerable<PerforceResponse<LabelSyncRecord>> records = StreamCommandAsync<LabelSyncRecord>(connection, "tag", arguments, fileSpecs.List, null, cancellationToken);
+			return records.Where(x => x.Error == null || x.Error.Generic != PerforceGenericCode.Empty);
 		}
 
 		#endregion

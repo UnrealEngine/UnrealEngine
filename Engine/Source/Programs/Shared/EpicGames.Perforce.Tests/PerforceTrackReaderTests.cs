@@ -1,13 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static EpicGames.Perforce.Tests.PerforceTestRecords;
 
 namespace EpicGames.Perforce.Tests;
 
@@ -19,25 +18,6 @@ namespace EpicGames.Perforce.Tests;
 public class PerforceTrackReaderTests
 {
 	const string TrackBlock = "--- lapse .045s\n--- usage 27+2us 0+32io 0+0net 15032k 0pf \n--- rpc msgs/size in+out 2+4/0mb+0mb himarks 64835/64836 snd/rcv .000s/.002s\n";
-
-	/// <summary>
-	/// Encodes one record the way p4 -G marshals it: '{', then string key and string value fields, then '0'
-	/// </summary>
-	static byte[] Record(params string[] keyValues)
-	{
-		List<byte> bytes = [(byte)'{'];
-		foreach (string text in keyValues)
-		{
-			byte[] data = Encoding.UTF8.GetBytes(text);
-			bytes.Add((byte)'s');
-			byte[] length = new byte[4];
-			BinaryPrimitives.WriteInt32LittleEndian(length, data.Length);
-			bytes.AddRange(length);
-			bytes.AddRange(data);
-		}
-		bytes.Add((byte)'0');
-		return [.. bytes];
-	}
 
 	static byte[] Join(params byte[][] records)
 	{
@@ -54,34 +34,9 @@ public class PerforceTrackReaderTests
 	static byte[] InfoRecord(string text) => Record("code", "info", "data", text);
 
 	/// <summary>
-	/// In-memory output that knows nothing about tracking: it does not implement the sink interface, so it behaves like an output from
-	/// before tracking existed. <see cref="TrackingTestOutput"/> adds the sink interface, like the real connections do.
+	/// Adds the sink interface to <see cref="TestPerforceOutput"/>, like the real connections do.
 	/// </summary>
-	class TestOutput : IPerforceOutput
-	{
-		public ReadOnlyMemory<byte> Data { get; private set; }
-
-		public TestOutput(byte[] data)
-		{
-			Data = data;
-		}
-
-		bool _served;
-
-		// All the data is there from the start, so it is "read" once. Reporting more data whenever any is left would make a reader
-		// that cannot parse the remainder spin forever instead of failing.
-		public Task<bool> ReadAsync(CancellationToken token)
-		{
-			bool hasData = !_served && Data.Length > 0;
-			_served = true;
-			return Task.FromResult(hasData);
-		}
-
-		public void Discard(int numBytes) => Data = Data.Slice(numBytes);
-		public ValueTask DisposeAsync() => new();
-	}
-
-	class TrackingTestOutput : TestOutput, IPerforceTrackSink
+	class TrackingTestOutput : TestPerforceOutput, IPerforceTrackSink
 	{
 		readonly IPerforceTrackSink? _sink;
 
@@ -152,7 +107,7 @@ public class PerforceTrackReaderTests
 	public async Task TextRecordIsStillAnErrorWhenTrackingWasNotRequestedAsync()
 	{
 		// An output that knows nothing about tracking: behaviour is exactly what it was before this feature
-		await using TestOutput plain = new(SampleStream());
+		await using TestPerforceOutput plain = new(SampleStream());
 		await Assert.ThrowsExactlyAsync<PerforceException>(async () => await plain.ReadResponsesAsync(null, CancellationToken.None));
 
 		// An output that supports tracking but was not asked to track
