@@ -528,17 +528,19 @@ namespace uba
 		//view.AddRequestedMemory(allocatorHandle, reader, SharedMemoryMapType_ReadOnly);
 	}
 
-	void Rpc_UpdateSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64 capacity)
+	void Rpc_UpdateSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64& capacity)
 	{
 		RPC_MESSAGE(GetSharedMemory, getSharedMemory)
 		writer.WriteU64(handle.ToU64());
 		writer.WriteU64(0);
 		writer.WriteU64(0);
 		BinaryReader reader = writer.Flush();
-		u64 committed = reader.Read7BitEncoded(); (void)committed;
-		UBA_ASSERT(committed <= capacity);
-		view.Init(allocatorHandle, capacity);
-		view.AddRequestedMemory(allocatorHandle, reader);
+		u64 committed = reader.Read7BitEncoded();
+		capacity = Max(capacity, committed); // Committed is rounded up to the writer's commit step so it can be bigger than both the file size and the reader's rules max size
+		if (!view.Init(allocatorHandle, capacity))
+			FatalError(1361, TC("Failed to reserve %llu bytes for shared memory handle 0x%llx"), capacity, handle.ToU64());
+		if (!view.AddRequestedMemory(allocatorHandle, reader))
+			FatalError(1362, TC("Failed to map %llu committed bytes of shared memory handle 0x%llx into %llu reserved bytes"), committed, handle.ToU64(), capacity);
 	}
 
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths)
