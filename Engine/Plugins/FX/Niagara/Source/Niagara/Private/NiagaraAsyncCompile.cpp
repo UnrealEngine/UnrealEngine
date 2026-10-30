@@ -4,6 +4,7 @@
 #include "NiagaraAsyncCompile.h"
 
 #include "Algo/Copy.h"
+#include "Misc/CoreMisc.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraConstants.h"
 #include "NiagaraEmitter.h"
@@ -924,6 +925,12 @@ void FNiagaraActiveCompilationDefault::Apply(const FNiagaraQueryCompilationOptio
 
 			auto AddUniqueExposedVariables = [&ExposedParameters](TConstArrayView<FNiagaraVariable> InVariables) -> void
 			{
+				// Cooks keep the saved store so that the cooked output does not depend on whether the compile came from the cache.
+				if (IsRunningCookCommandlet())
+				{
+					return;
+				}
+
 				for (const FNiagaraVariable& InVariable : InVariables)
 				{
 					if (!ExposedParameters.ReadParameterVariables().Contains(InVariable))

@@ -4,6 +4,7 @@
 
 #include "Algo/RemoveIf.h"
 #include "Internationalization/Regex.h"
+#include "Misc/CoreMisc.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraAsyncCompile.h"
 #include "NiagaraModule.h"
@@ -372,6 +373,8 @@ public:
 		}
 
 		// Synchronize the variables that we actually encountered during precompile so that we can expose them to the end user.
+		// Cooks keep the saved store so that the cooked output does not depend on whether the compile came from the cache.
+		if (!IsRunningCookCommandlet())
 		{
 			FNiagaraUserRedirectionParameterStore& ExposedParameters = Options.System->GetExposedParameters();
 
