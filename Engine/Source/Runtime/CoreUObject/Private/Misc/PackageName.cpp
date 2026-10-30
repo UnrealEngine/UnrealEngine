@@ -1497,6 +1497,11 @@ bool FPackageName::TryConvertToMountedPath(FStringView InFilePathOrPackageName, 
 }
 FString FPackageName::GetLongPackagePath(const FString& InLongPackageName)
 {
+	return FString(GetLongPackagePathView(InLongPackageName));
+}
+
+FStringView FPackageName::GetLongPackagePathView(FStringView InLongPackageName)
+{
 	int32 IndexOfLastSlash = INDEX_NONE;
 	if (InLongPackageName.FindLastChar(TEXT('/'), IndexOfLastSlash))
 	{

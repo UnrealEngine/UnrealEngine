@@ -174,6 +174,8 @@ public:
 	 * @return The path containing the specified package.
 	 */
 	static COREUOBJECT_API FString GetLongPackagePath(const FString& InLongPackageName);
+	/** Same as GetLongPackagePath, returning a view into InLongPackageName */
+	static COREUOBJECT_API FStringView GetLongPackagePathView(FStringView InLongPackageName);
 
 	/** 
 	 * Returns the clean asset name for the specified package, same as GetShortName

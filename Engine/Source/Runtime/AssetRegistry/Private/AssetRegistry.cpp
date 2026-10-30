@@ -2720,8 +2720,8 @@ void EnumerateMemoryAssetsHelper(const FARCompiledFilter& InFilter, TSet<FName>&
 		PackageName.ToString(FilterData.PackageNameStr);
 		if (InFilter.PackagePaths.Num() > 0)
 		{
-			const FName PackagePath = FName(*FPackageName::GetLongPackagePath(FilterData.PackageNameStr));
-			if (!InFilter.PackagePaths.Contains(PackagePath))
+			const FName PackagePath(FPackageName::GetLongPackagePathView(FilterData.PackageNameStr), FNAME_Find);
+			if (PackagePath.IsNone() || !InFilter.PackagePaths.Contains(PackagePath))
 			{
 				return false;
 			}
@@ -2751,7 +2751,7 @@ void EnumerateMemoryAssetsHelper(const FARCompiledFilter& InFilter, TSet<FName>&
 	};
 
 	// Iterate over all in-memory assets to find the ones that pass the filter components
-	if (InFilter.ClassPaths.Num() > 0 || InFilter.PackageNames.Num() > 0)
+	if (InFilter.ClassPaths.Num() > 0 || InFilter.PackageNames.Num() > 0 || InFilter.PackagePaths.Num() > 0)
 	{
 		TArray<UObject*, TInlineAllocator<10>> InMemoryObjects;
 		if (InFilter.ClassPaths.Num())
@@ -2768,7 +2768,7 @@ void EnumerateMemoryAssetsHelper(const FARCompiledFilter& InFilter, TSet<FName>&
 				}
 			}
 		}
-		else
+		else if (InFilter.PackageNames.Num())
 		{
 			for (FName PackageName : InFilter.PackageNames)
 			{
@@ -2789,6 +2789,35 @@ void EnumerateMemoryAssetsHelper(const FARCompiledFilter& InFilter, TSet<FName>&
 							return true;
 						});
 				}
+			}
+		}
+		else
+		{
+			// Only the packages under the filter's paths can contain matching assets
+			TArray<UPackage*> Packages;
+			ForEachObjectOfClass(UPackage::StaticClass(), [&InFilter, &Packages](UObject* Object)
+				{
+					TStringBuilder<FName::StringBufferSize> PackageName;
+					Object->GetFName().ToString(PackageName);
+					const FName PackagePath(FPackageName::GetLongPackagePathView(PackageName), FNAME_Find);
+					if (!PackagePath.IsNone() && InFilter.PackagePaths.Contains(PackagePath))
+					{
+						Packages.Add(static_cast<UPackage*>(Object));
+					}
+				}, true /* bIncludeDerivedClasses */, RF_NoFlags);
+
+			// ForEachObjectWithPackage visits exactly the objects whose GetPackage() is the given package; exclude what the object iterator excludes
+			const EInternalObjectFlags InternalExclusionFlags = GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags::None);
+			for (UPackage* Package : Packages)
+			{
+				ForEachObjectWithPackage(Package, [&InMemoryObjects](UObject* Object)
+					{
+						if (Object->IsAsset())
+						{
+							InMemoryObjects.Add(Object);
+						}
+						return true;
+					}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, InternalExclusionFlags);
 			}
 		}
 
