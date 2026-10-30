@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Commits;
 using HordeServer.VersionControl.Lore;
 
 namespace HordeServer.Tests
@@ -8,6 +9,7 @@ namespace HordeServer.Tests
 	/// Tests for the revision identity helpers in LoreService: hex/ByteString conversion,
 	/// revision-signature shape checks, commit id classification, per-branch number conversion,
 	/// the RevisionList page filter, and changed-path selection from a RevisionDiff record.
+	/// Also covers how LoreServiceCache reads a lower bound of revision number 0.
 	/// </summary>
 	[TestClass]
 	public class LoreRevisionIdentityTests
@@ -104,6 +106,28 @@ namespace HordeServer.Tests
 			Assert.AreEqual(LoreService.LoreCommitIdKind.BranchName, Classify("2fix-crash"), "a number-led name is not a revision number");
 			Assert.AreEqual(LoreService.LoreCommitIdKind.BranchName, Classify(Hash[..63]), "63 hex chars is a name, not a signature");
 			Assert.AreEqual(LoreService.LoreCommitIdKind.BranchName, Classify("-1"), "a negative number is not a revision number");
+		}
+
+		#endregion
+
+		#region Lower bounds
+
+		[TestMethod]
+		public void IsBeforeFirstRevision_AcceptsRevisionNumberZero()
+		{
+			// A schedule that has never triggered stores this as its last trigger commit. Resolved
+			// live, number 0 is the branch tip, and a schedule bounded below by the tip never starts.
+			Assert.IsTrue(LoreServiceCache.IsBeforeFirstRevision(CommitIdWithOrder.FromPerforceChange(0)));
+			Assert.IsTrue(LoreServiceCache.IsBeforeFirstRevision(new CommitId("0")));
+		}
+
+		[TestMethod]
+		public void IsBeforeFirstRevision_RejectsOtherIds()
+		{
+			Assert.IsFalse(LoreServiceCache.IsBeforeFirstRevision(new CommitId("141")));
+			Assert.IsFalse(LoreServiceCache.IsBeforeFirstRevision(new CommitId(Hash)));
+			Assert.IsFalse(LoreServiceCache.IsBeforeFirstRevision(new CommitIdWithOrder(Hash, 141)));
+			Assert.IsFalse(LoreServiceCache.IsBeforeFirstRevision(new CommitId("main")));
 		}
 
 		#endregion

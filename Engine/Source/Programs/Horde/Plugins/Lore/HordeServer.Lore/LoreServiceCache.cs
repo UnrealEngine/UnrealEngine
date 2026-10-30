@@ -631,6 +631,15 @@ namespace HordeServer.VersionControl.Lore
 			=> ex is OperationCanceledException
 				|| (ex is Grpc.Core.RpcException rpcException && rpcException.StatusCode == Grpc.Core.StatusCode.Cancelled);
 
+		/// <summary>
+		/// Whether a lower bound is revision number 0, which names no commit. As a lower bound it means
+		/// "before the first revision" - a schedule that has never triggered stores it - and the live
+		/// walk reads it that way. Resolved as a commit id it is the branch tip instead, because a
+		/// request for number 0 asks Lore for the tip.
+		/// </summary>
+		internal static bool IsBeforeFirstRevision(CommitId commitId)
+			=> ClassifyCommitId(commitId.Name, out ulong revisionNumber) == LoreCommitIdKind.RevisionNumber && revisionNumber == 0;
+
 		static bool ExtendWindow(CacheState state, StreamId streamId, string source, int commitOrder, string commitName)
 		{
 			if (!state.Streams.TryGetValue(streamId, out StreamState? streamState) || !String.Equals(streamState.Source, source, StringComparison.Ordinal))
@@ -883,7 +892,7 @@ namespace HordeServer.VersionControl.Lore
 
 				StreamState? streamState = await GetStreamStateAsync(cancellationToken);
 
-				int? minOrder = await TryResolveOrderAsync(minCommitId, cancellationToken);
+				int? minOrder = await TryResolveMinOrderAsync(minCommitId, cancellationToken);
 				int? maxOrder = await TryResolveOrderAsync(maxCommitId, cancellationToken);
 
 				// Everything below reasons in orders, so anything that cannot be expressed that way leaves
@@ -1111,6 +1120,20 @@ namespace HordeServer.VersionControl.Lore
 				}
 			}
 
+			/// <summary>
+			/// Resolves a lower bound to an order. Revision number 0 is order 0 here, not the tip that
+			/// <see cref="TryResolveOrderAsync"/> resolves it to: a range bounded below by the tip is
+			/// empty, so a schedule that has never triggered would never find a change to start.
+			/// </summary>
+			async ValueTask<int?> TryResolveMinOrderAsync(CommitId? minCommitId, CancellationToken cancellationToken)
+			{
+				if (minCommitId != null && IsBeforeFirstRevision(minCommitId))
+				{
+					return 0;
+				}
+				return await TryResolveOrderAsync(minCommitId, cancellationToken);
+			}
+
 			/// <inheritdoc/>
 			public override async ValueTask<CommitIdWithOrder> GetOrderedAsync(CommitId commitId, CancellationToken cancellationToken = default)
 			{
@@ -1161,7 +1184,7 @@ namespace HordeServer.VersionControl.Lore
 
 				// Read replicated commits and wait on the replicator rather than opening a second
 				// subscription against the Lore server: one poll loop per stream is already running.
-				int minOrder = await TryResolveOrderAsync(minCommitId, cancellationToken) ?? 0;
+				int minOrder = await TryResolveMinOrderAsync(minCommitId, cancellationToken) ?? 0;
 
 				AsyncEvent updateEvent = new AsyncEvent();
 
