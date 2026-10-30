@@ -2,11 +2,53 @@
 #include "AudioModulationDestinationTraceProvider.h"
 
 #include "AudioInsightsUtils.h"
+#include "AudioModulationInsightsQueryUtils.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "IAudioInsightsModule.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/AudioInsightsMixQueryUtils.h"
+#include "Queries/AudioInsightsQueryUtils.h"
 
 namespace AudioModulationInsights
 {
+	namespace FAudioModulationDestinationTraceProviderPrivate
+	{
+		EAudioModulationInsightsDestinationType ToDestinationType(const EModulationDestinationTraceType InDestinationType)
+		{
+			switch (InDestinationType)
+			{
+				case EModulationDestinationTraceType::MixerSource:
+					return EAudioModulationInsightsDestinationType::MixerSource;
+				case EModulationDestinationTraceType::Submix:
+					return EAudioModulationInsightsDestinationType::Submix;
+				case EModulationDestinationTraceType::VirtualLoop:
+					return EAudioModulationInsightsDestinationType::VirtualLoop;
+				case EModulationDestinationTraceType::SourceEffect:
+					return EAudioModulationInsightsDestinationType::SourceEffect;
+				case EModulationDestinationTraceType::MetaSoundNode:
+					return EAudioModulationInsightsDestinationType::MetaSoundNode;
+				case EModulationDestinationTraceType::BlueprintDestination:
+				default:
+					return EAudioModulationInsightsDestinationType::BlueprintDestination;
+			}
+		}
+
+		FAudioModulationInsightsDestination MakeDestination(const FAudioModulationDestinationDashboardEntry& InEntry, const uint32 InDestinationId)
+		{
+			return FAudioModulationInsightsDestination{
+				.DestinationId      = InDestinationId,
+				.DeviceId           = InEntry.DeviceId,
+				.DestinationType    = ToDestinationType(InEntry.ModulationDestinationType),
+				.OwnerPath          = InEntry.Name,
+				.OwnerDisplayName   = InEntry.DisplayName,
+				.DestinationName    = InEntry.DestinationName,
+				.Value              = InEntry.Value,
+				.bIsValueNormalized = InEntry.bIsValueNormalized,
+				.Unit               = InEntry.Units.ToString(),
+				.ModulatorIds       = TArray<int64>(InEntry.ModulatorIds) };
+		}
+	} // namespace FAudioModulationDestinationTraceProviderPrivate
+
 	const FAudioModulationDestinationDashboardEntry& FAudioModulationDestinationDashboardEntry::CastEntry(const UE::Audio::Insights::IDashboardDataViewEntry& InDataViewEntry)
 	{
 		return static_cast<const FAudioModulationDestinationDashboardEntry&>(InDataViewEntry);
@@ -255,6 +297,84 @@ namespace AudioModulationInsights
 	void FAudioModulationDestinationTraceProvider::OnTimeControlMethodReset()
 	{
 		Reset();
+	}
+
+	TArray<FAudioModulationInsightsDestination> FAudioModulationDestinationTraceProvider::Find(const FAudioModulationInsightsDestinationFilter& InFilter) const
+	{
+		using namespace FAudioModulationDestinationTraceProviderPrivate;
+		using namespace Queries;
+		using namespace UE::Audio::Insights::Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioModulationDestinationTraceProvider::Find);
+
+		TArray<FAudioModulationInsightsDestination> Destinations;
+
+		const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId);
+		if (DeviceData == nullptr)
+		{
+			return Destinations;
+		}
+
+		for (const auto& [DestinationId, DestinationEntry] : *DeviceData)
+		{
+			if (!DestinationEntry.IsValid())
+			{
+				continue;
+			}
+
+			if (MatchesDestinationFilter(InFilter, DestinationEntry->Name, DestinationEntry->DisplayName, DestinationEntry->DestinationName, static_cast<int64>(DestinationId)))
+			{
+				Destinations.Add(MakeDestination(*DestinationEntry, DestinationId));
+			}
+		}
+
+		return Destinations;
+	}
+
+	TArray<FAudioInsightsHistorySeries> FAudioModulationDestinationTraceProvider::GetHistory(const FAudioModulationInsightsDestinationFilter& InFilter, TConstArrayView<EAudioModulationInsightsDestinationParameter> InParameters, const double InStartTime, const double InEndTime) const
+	{
+		using namespace Queries;
+		using namespace UE::Audio::Insights::Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioModulationDestinationTraceProvider::GetHistory);
+
+		const UE::Audio::Insights::FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+		FMixHistoryBuilder Builder(IsHistoryTruncated(CacheManager, InStartTime));
+
+		// Same lookback as OnTimingViewTimeMarkerChanged: virtual loop destinations ping at the loop's throttled update interval, up to about 3 seconds
+		constexpr double AlivePingLookbackSeconds = 4.0;
+		const double ResolveStartTime = InStartTime - AlivePingLookbackSeconds;
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		CacheManager.IterateOverRange<FModulationDestinationIsAlivePingMessage>(ModulationDestinationTraceMessageNames::ModulationDestinationIsAlivePing, ResolveStartTime, InEndTime, [DeviceId, &InFilter, &Builder](const FModulationDestinationIsAlivePingMessage& InMessage)
+		{
+			if (InMessage.DeviceId != DeviceId || !Builder.MarkSeen(InMessage.DestinationId))
+			{
+				return;
+			}
+
+			const FString OwnerDisplayName = UE::Audio::Insights::AudioInsightsUtils::ResolveObjectDisplayName(InMessage.OwnerName);
+
+			if (MatchesDestinationFilter(InFilter, InMessage.OwnerName, OwnerDisplayName, InMessage.DestinationName, static_cast<int64>(InMessage.DestinationId)))
+			{
+				Builder.AddEntry(InMessage.DestinationId, InMessage.OwnerName, MakeDestinationSeriesDisplayName(OwnerDisplayName, InMessage.DestinationName));
+			}
+		});
+
+		for (const EAudioModulationInsightsDestinationParameter Parameter : GetUniqueParameters(InParameters))
+		{
+			const FName ParameterName = GetParameterName(Parameter);
+
+			switch (Parameter)
+			{
+				case EAudioModulationInsightsDestinationParameter::Value:
+					AddDeviceHistoryValues<FUpdateModulationDestinationMessage>(CacheManager, ModulationDestinationTraceMessageNames::UpdateModulationDestination, DeviceId, ParameterName, InStartTime, InEndTime, [](const FUpdateModulationDestinationMessage& InMessage) { return InMessage.Value; }, Builder);
+					break;
+			}
+		}
+
+		return Builder.Build();
 	}
 
 } // namespace AudioModulationInsights

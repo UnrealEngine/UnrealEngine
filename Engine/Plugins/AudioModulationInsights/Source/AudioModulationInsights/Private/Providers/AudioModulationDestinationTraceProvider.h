@@ -3,8 +3,11 @@
 
 #include "AudioInsightsTraceProviderBase.h"
 #include "AudioModulationDataTypes.h"
+#include "AudioModulationInsightsQueryTypes.h"
+#include "Containers/ArrayView.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Messages/AudioModulationDestinationTraceMessages.h"
+#include "Queries/AudioInsightsQueryTypes.h"
 #include "Views/TableDashboardViewFactory.h"
 
 namespace AudioModulationInsights
@@ -42,6 +45,13 @@ namespace AudioModulationInsights
 		{}
 
 		static FName GetName_Static() { return "AudioModulationDestinationTraceProvider"; };
+
+		// Latest values of the active destinations InFilter matches on the device it selects.
+		TArray<FAudioModulationInsightsDestination> Find(const FAudioModulationInsightsDestinationFilter& InFilter) const;
+
+		// One series per matched destination and requested parameter, read from the cache. Destinations are matched from the is-alive pings
+		// around the window, so destinations deactivated within it are covered.
+		TArray<FAudioInsightsHistorySeries> GetHistory(const FAudioModulationInsightsDestinationFilter& InFilter, TConstArrayView<EAudioModulationInsightsDestinationParameter> InParameters, const double InStartTime, const double InEndTime) const;
 
 	private:
 		// from UE::Audio::Insights::FTraceProviderBase via UE::Audio::Insights::TDeviceDataMapTraceProvider

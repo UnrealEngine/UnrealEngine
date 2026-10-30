@@ -3,8 +3,11 @@
 
 #include "AudioInsightsTraceProviderBase.h"
 #include "AudioModulationDataTypes.h"
+#include "AudioModulationInsightsQueryTypes.h"
+#include "Containers/ArrayView.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Messages/AudioModulationTraceMessages.h"
+#include "Queries/AudioInsightsQueryTypes.h"
 #include "Views/TableDashboardViewFactory.h"
 
 namespace AudioModulationInsights
@@ -46,6 +49,13 @@ namespace AudioModulationInsights
 
 		static FName GetName_Static() { return "AudioModulationTraceProvider"; };
 		TSharedPtr<FAudioModulationDashboardEntry> FindEntry(const FModulatorId InModulatorId) const;
+
+		// Latest values of the active modulators InFilter matches on the device it selects.
+		TArray<FAudioModulationInsightsModulator> Find(const FAudioModulationInsightsModulatorFilter& InFilter) const;
+
+		// One series per matched modulator and requested parameter, read from the cache. Modulators are matched from the activate messages around
+		// the window, which repeat once a second while a modulator is active, so modulators deactivated within it are covered.
+		TArray<FAudioInsightsHistorySeries> GetHistory(const FAudioModulationInsightsModulatorFilter& InFilter, TConstArrayView<EAudioModulationInsightsModulatorParameter> InParameters, const double InStartTime, const double InEndTime) const;
 
 	private:
 		// from UE::Audio::Insights::FTraceProviderBase via UE::Audio::Insights::TDeviceDataMapTraceProvider
