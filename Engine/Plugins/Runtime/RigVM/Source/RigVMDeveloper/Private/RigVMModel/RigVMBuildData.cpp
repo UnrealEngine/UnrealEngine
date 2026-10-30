@@ -36,12 +36,28 @@ static bool IsTransientFunctionReference(const TSoftObjectPtr<URigVMFunctionRefe
 	return ReferenceString.StartsWith(TransientPackagePrefix) || ReferenceString.StartsWith(TempPrefix);
 }
 
+// Set when the folder permission list changes. The build data resets and rescans the next time it is used,
+// so a burst of changes (AssetTools adds a deny-list item for every content mount) costs one rescan, not one each.
+static bool GRigVMBuildDataResetPending = false;
+
+static void OnRigVMAssetAdded(const FAssetData& InAssetData)
+{
+	// The pending rescan will find this asset in the asset registry
+	if (GRigVMBuildDataResetPending)
+	{
+		return;
+	}
+	URigVMBuildData::RegisterReferencesFromAsset(InAssetData);
+	URigVMBuildData::RegisterPublicFunctionsFromAsset(InAssetData);
+}
+
 // When the object system has been completely loaded, collect all the references between RigVM graphs 
 static FDelayedAutoRegisterHelper GRigVMBuildDataSingletonHelper(EDelayedRegisterRunPhase::EndOfEngineInit, []() -> void
 {
 	URigVMBuildData::Get()->InitializeIfNeeded();
 	FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools");
-	AssetToolsModule->Get().GetFolderPermissionList()->OnFilterChanged().AddLambda([](){ URigVMBuildData::Get()->Reset(); });
+	// Don't call Get() here, it would rebuild the data just to reset it
+	AssetToolsModule->Get().GetFolderPermissionList()->OnFilterChanged().AddLambda([](){ GRigVMBuildDataResetPending = true; });
 });
 
 bool URigVMBuildData::bInitialized = false; 
@@ -237,6 +253,12 @@ URigVMBuildData* URigVMBuildData::Get()
 
 void URigVMBuildData::InitializeIfNeeded()
 {
+	if (GRigVMBuildDataResetPending)
+	{
+		GRigVMBuildDataResetPending = false;
+		Reset();
+	}
+
 	if (bInitialized)
 	{
 		return;
@@ -271,8 +293,13 @@ void URigVMBuildData::InitializeIfNeeded()
 		}
 	}
 	
-	AssetRegistryModule.Get().OnAssetAdded().AddStatic(&URigVMBuildData::RegisterReferencesFromAsset);
-	AssetRegistryModule.Get().OnAssetAdded().AddStatic(&URigVMBuildData::RegisterPublicFunctionsFromAsset);
+	// Reset() lets this run again, so only add the handler the first time
+	static bool bAssetAddedHandlerRegistered = false;
+	if (!bAssetAddedHandlerRegistered)
+	{
+		bAssetAddedHandlerRegistered = true;
+		AssetRegistryModule.Get().OnAssetAdded().AddStatic(&OnRigVMAssetAdded);
+	}
 }
 
 void URigVMBuildData::RegisterReferencesFromAsset(const FAssetData& InAssetData)
