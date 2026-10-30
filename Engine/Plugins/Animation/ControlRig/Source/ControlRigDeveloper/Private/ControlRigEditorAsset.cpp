@@ -1813,13 +1813,13 @@ static TArray<FString> GenerateModularRigModelPythonCommands(
 		RigVMPythonUtils::ScriptVariableNames::Asset,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(InAssetClass, IControlRigEditorAssetInterface, GetModularRigController)));
 
-	// Remove the modules the factory adds, so the model holds only the stored modules
+	// Remove the modules the factory adds in one expression line, so the model holds only the stored modules and the line runs as a single statement
 	Commands.Add(FString::Printf(
-		TEXT("for module_name in %s.%s(): %s.%s(module_name)"),
+		TEXT("[%s.%s(module_name) for module_name in %s.%s()]"),
 		ControllerVariableName,
-		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, GetAllModules),
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, DeleteModule),
 		ControllerVariableName,
-		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, DeleteModule)));
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, GetAllModules)));
 
 	for (const FRigModuleReference& Module : InModel.Modules)
 	{
@@ -3172,6 +3172,9 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 						FRigConnectorElement* ExistingConnector = GetHierarchy()->FindChecked<FRigConnectorElement>(CombinedConnectorKey);
 						ExistingConnector->Settings = Connector.Settings;
 
+						// Write the module metadata, so a connector added before its module holds it as a connector added by the module does
+						GetHierarchy()->SetNameMetadata(CombinedConnectorKey, URigHierarchy::ModuleMetadataName, InModule->Name);
+
 						// The connector may have stopped being an array, in which case the targets stored
 						// before the change outnumber what it can hold now. Keep the first one - that is
 						// already the only target FindTargetFromConnector reports to the rig - and drop the
@@ -3655,6 +3658,12 @@ void IControlRigEditorAssetInterface::HandleRigModulesModified(EModularRigNotifi
 		{
 			break;
 		}
+	}
+
+	// Derive the module reference data on every model change, so it matches the model before the asset is saved
+	if (IsModularRig())
+	{
+		GetModuleReferenceData() = GetModuleReferenceDataImpl();
 	}
 
 	if (bRecompile && ModulesRecompilationBracket == 0)
