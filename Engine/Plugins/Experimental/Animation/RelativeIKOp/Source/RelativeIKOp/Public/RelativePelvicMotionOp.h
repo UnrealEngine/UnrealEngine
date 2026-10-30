@@ -61,7 +61,7 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif //WITH_EDITOR
 	
-	// Source physics asset for retargeting relative body pair vertices
+	// Alpha blend for op pelvic adjustments
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta=(ClampMin = "0", ClampMax = "1"))
 	double OpBlendAlpha = 1.0;
 

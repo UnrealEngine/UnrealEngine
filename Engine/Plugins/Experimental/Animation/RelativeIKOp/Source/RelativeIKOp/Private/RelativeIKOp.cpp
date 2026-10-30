@@ -168,9 +168,20 @@ void FIKRetargetRelativeIKOp::Run(
 		return;
 	}
 	
+	// Initialize pose overlay per-frame
+	TargetPoseOverlay.Reset(OutTargetGlobalPose);
+	// Clear target container
+	NodeTargetContainer.Reset(0);
+	
 	// HACK to force reset whenever move to "emote-playing" override
 	bForceReset = bForceReset || (!bResetAnimEdge && Settings.bResetAnimStart);
 	bResetAnimEdge = Settings.bResetAnimStart;
+	
+	// Skip most everything while hopefully keeping a reset hit until we turn op blend up
+	if (FMath::IsNearlyZero(Settings.OpBlendAlpha))
+	{
+		return;
+	}
 	
 	// TODO: Move these to root representation instead of using deltas
 	const bool bValidRoot = (SourceRootBoneIndex != INDEX_NONE);
@@ -182,14 +193,9 @@ void FIKRetargetRelativeIKOp::Run(
 		PrevSourceRootRot = SourceRootRot;
 	}
 	const FQuat SourceRootDelta = SourceRootRot * PrevSourceRootRot.Inverse();
-	const FQuat SourceRootRefDelta = SourceRootRot * SourceRootRef.Inverse();
+	SourceRootRefDelta = SourceRootRot * SourceRootRef.Inverse();
 	PrevSourceRootRot = SourceRootRot;
 	// const FQuat TargetRootDelta = TargetRootRot * PrevTargetRootRot.Inverse();
-	
-	// Initialize pose overlay per-frame
-	TargetPoseOverlay.Reset(OutTargetGlobalPose);
-	// Clear target container
-	NodeTargetContainer.Reset(0);
 	
 	if (Settings.bUseNotifyAnnotations)
 	{
@@ -430,7 +436,7 @@ void FIKRetargetRelativeIKOp::Run(
 	if (!Settings.bDryRun || !Settings.bDebugDraw)
 	{
 		// Set IK Goals from pose overlay
-		UpdateIKGoalTargets(IKGoals, TargetPoseOverlay);
+		UpdateIKGoalTargets(IKGoals, TargetPoseOverlay, TargetLocs);
 		
 		// Update delta accumulators for next frame
 		// TODO: Handle invsourcescell better since it's used in so many places now
@@ -477,7 +483,8 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 	const bool bDryRun = Settings.bDryRun && Settings.bDebugDraw;
 
 	// Runs before pinning so pins see the final chain pose (the chain end bone and its children aren't moved)
-	if (Settings.bEnablePoleVectorPush && !bDryRun)
+	const bool bEnabledPoleVector = (Settings.bEnablePoleVectorPush && !bDryRun);
+	if (bEnabledPoleVector && !FMath::IsNearlyZero(Settings.OpBlendAlpha))
 	{
 		PoleVectorPushOut(InProcessor, OutTargetGlobalPose);
 	}
@@ -498,17 +505,29 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 
 		const int32 NodeIdx = (PinNodeFrameIndex.IsValidIndex(PinIdx)) ? PinNodeFrameIndex[PinIdx] : INDEX_NONE;
 		int32 TargetIdx = NodeTargetContainer.FindTargetIndex(NodeIdx);
-		FTransform PinTfm = TargetPoseOverlay[TargetBoneIdx];
-		if (!bDryRun && TargetIdx != INDEX_NONE)
+		
+		const FTransform OverlayTfm = TargetPoseOverlay[TargetBoneIdx];
+		
+		const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
+		FTransform PinTfm = ComputePinBoneTransform(PinData, SourcePinScale, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
+		
+		const bool bPinTarget = (TargetIdx != INDEX_NONE);
+		
+		// TODO: Do we want to use forced-fixed this way?
+		if ((!bDryRun && bPinTarget) || (PinData.bIsForceFixed && NodeIdx != INDEX_NONE))
 		{
-			double AttachScale = NodeFrameData[NodeIdx].BaseAttachScale + NodeDeltaData[NodeIdx].AccumDeltaScale;
-			PinTfm.SetScale3D(FVector(AttachScale));
+			// Solve result (offset, accumulators, scale) is in the overlay
+			const FVector BlendPos = FMath::Lerp(PinTfm.GetLocation(), OverlayTfm.GetLocation(), Settings.OpBlendAlpha);
+			const double BlendScale = FMath::Lerp(PinTfm.GetScale3D().X, OverlayTfm.GetScale3D().X, Settings.OpBlendAlpha);
+			PinTfm.SetLocation(BlendPos);
+			PinTfm.SetScale3D(FVector(BlendScale));
 		}
-		else if (!PinData.bIsForceFixed)
-		{
-			const FVector SourcePinScale = FVector(SourcePinScales[PinIdx]);
-			PinTfm = ComputePinBoneTransform(PinData, SourcePinScale, InProcessor, InSourceGlobalPose, OutTargetGlobalPose);
-		}
+		// else if (!bDryRun && !bUseBakedData)
+		// {
+		// 	const FVector PinOffset = SourceRootRefDelta.RotateVector(PinData.RuntimeOffsetAdjust);
+		// 	const FVector BlendOffsetPos = FMath::Lerp(PinTfm.GetLocation(), PinTfm.GetLocation() + PinOffset, Settings.OpBlendAlpha);
+		// 	PinTfm.SetLocation(BlendOffsetPos)
+		// }
 		OutTargetGlobalPose[TargetBoneIdx] = PinTfm;
 	}
 }
@@ -577,7 +596,8 @@ void FIKRetargetRelativeIKOp::PoleVectorPushOut(const FIKRetargetProcessor& Proc
 
 	for (const UE::PoleVectorIntersect::FPoleVectorChainCache& ChainCache : PoleVectorChainCaches)
 	{
-		ChainCache.ApplyIntersectRotation(Settings.PoleVectorBlend, Settings.PoleVectorSettings, TargetSkel, IntersectBodySkelIdx, TargetIntersectVolumes, OutTargetGlobalPose, DebugPoleTfms);
+		const double BlendAlpha = Settings.OpBlendAlpha * Settings.PoleVectorBlend;
+		ChainCache.ApplyIntersectRotation(BlendAlpha, Settings.PoleVectorSettings, TargetSkel, IntersectBodySkelIdx, TargetIntersectVolumes, OutTargetGlobalPose, DebugPoleTfms);
 	}
 
 #if WITH_EDITOR
@@ -1074,13 +1094,15 @@ void FIKRetargetRelativeIKOp::PreupdatePins(
 			if (PropTargetIdx != INDEX_NONE)
 			{
 				const double AttachScale = NodeFrameData[NodeIdx].BaseAttachScale + NodeDeltaData[NodeIdx].AccumDeltaScale;
-				PinTransform.AddToTranslation(NodeDeltaData[NodeIdx].AccumDeltaPos);
+				const FVector AttachDeltaOffset = NodeDeltaData[NodeIdx].AccumDeltaPos;
+				PinTransform.AddToTranslation(AttachDeltaOffset);
 				PinTransform.SetScale3D(FVector(AttachScale));
 			}
 			
 			if (!bUseBakedData)
 			{
-				PinTransform.AddToTranslation(RootRefDelta.RotateVector(PinData.RuntimeOffsetAdjust));
+				const FVector Offset = PinData.RuntimeOffsetAdjust;
+				PinTransform.AddToTranslation(RootRefDelta.RotateVector(Offset));
 			}
 		}
 		OutPoseOverlay.OverlayTransform(TargetBoneIdx) = PinTransform;
@@ -2150,7 +2172,7 @@ TConstArrayView<FRelativeBodyVolumeShape> FIKRetargetRelativeIKOp::GetTargetRunt
 }
 
 // Update IK goal targets from pose overlay
-void FIKRetargetRelativeIKOp::UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay)
+void FIKRetargetRelativeIKOp::UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay, const TArray<FVector>& TargetOriginLocs)
 {
 	int32 NumTargets = NodeTargetContainer.NumTargets();
 	
@@ -2167,8 +2189,9 @@ void FIKRetargetRelativeIKOp::UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals
 		int32 TargetSkelIdx = NodeFrameData[TargetNodeIdx].TargetSkelIndex;
 		
 		// TODO: Make sure we don't make targets (for non-enabled nodes, but probably leave them in pair list?)
+		const FVector OutBlendLoc = FMath::Lerp(TargetOriginLocs[TargetIdx], PoseOverlay[TargetSkelIdx].GetLocation(), Settings.OpBlendAlpha);
 		FIKRigGoal& IKGoal = OutIKGoals[GoalIdx];
-		IKGoal.Position = PoseOverlay[TargetSkelIdx].GetLocation();
+		IKGoal.Position = OutBlendLoc;
 		IKGoal.PositionAlpha = 1.0;
 		IKGoal.PositionSpace = EIKRigGoalSpace::Component;
 	}

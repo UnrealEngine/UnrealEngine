@@ -66,6 +66,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 #if WITH_EDITOR
 	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif //WITH_EDITOR
+	
+	// Alpha blend for op relative ik goal adjustments
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings", meta=(ClampMin = "0", ClampMax = "1"))
+	double OpBlendAlpha = 1.0;
 
 	// Source physics asset for retargeting relative body pair vertices
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Volumes", meta=(ReinitializeOnEdit))
@@ -511,7 +515,7 @@ private:
 	const double* GetNodeSettingsWeight(int32 NodeIdx);
 
 	// Update IK goal targets from pose overlay
-	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay);
+	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay, const TArray<FVector>& TargetOriginLocs);
 	
 	// Setup pin bounds/volume data from attached components (currently runtime-only)
 	void UpdateAttachPinData(const USkeletalMeshComponent& SourceMeshComponent, const USkeletalMeshComponent& TargetMeshComponent);
@@ -645,6 +649,8 @@ private:
 	int32 SourceRootBoneIndex = INDEX_NONE;
 	// TODO: Should we handle root translation as well?
 	FQuat PrevSourceRootRot = FQuat::Identity;
+	// Need this in runafterparent (for now)
+	FQuat SourceRootRefDelta = FQuat::Identity;
 	
 	// Static pin bone data (contains data from initialize for applying pin modes)
 	TArray<FRelativePinBoneData> PinBoneData;
