@@ -1707,7 +1707,8 @@ UNiagaraDataInterfaceStaticMesh::UNiagaraDataInterfaceStaticMesh(FObjectInitiali
 {
 	Proxy.Reset(new NDIStaticMeshLocal::FRenderProxy());
 
-	LODIndexUserParameter.Parameter.SetType(FNiagaraTypeDefinition::GetIntDef());
+	// Note: Can not use GetIntDef as it might not be setup yet
+	LODIndexUserParameter.Parameter.SetType(FNiagaraTypeDefinition(FNiagaraInt32::StaticStruct()));
 	MeshParameterBinding.Parameter.SetType(FNiagaraTypeDefinition(UObject::StaticClass()));
 }
 
