@@ -1813,9 +1813,9 @@ namespace uba
 		// TODO: Should this traverse down? This is used for when child processes are terminated through job being closed. used by node.exe (building chrome)
 		u32 nativeProcessId = reader.ReadU32();
 		u32 exitCode = reader.ReadU32();
-		for (auto& child : m_childProcesses)
+		for (auto it = m_childProcesses.rbegin(); it != m_childProcesses.rend(); ++it) // Newest first, exited children stay in the list and their process ids can be reused
 		{
-			auto& process = *(ProcessImpl*)child.m_process;
+			auto& process = *(ProcessImpl*)it->m_process;
 			if (process.m_nativeProcessId != nativeProcessId)
 				continue;
 			//m_session.m_logger.Info(TC("CHILD TERMINATED. Exit code %u"), exitCode);

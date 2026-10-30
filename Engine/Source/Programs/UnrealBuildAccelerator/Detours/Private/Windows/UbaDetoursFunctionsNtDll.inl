@@ -977,15 +977,33 @@ NTSTATUS Detoured_NtRemoveIoCompletionEx(HANDLE IoCompletionHandle, FILE_IO_COMP
 	return res;
 }
 
-struct JobInfo { Vector<HANDLE> processes; bool shouldKill = false; };
+struct JobInfo { HANDLE queryHandle; }; // Our own handle, the caller's handles can be closed in any order
 auto& g_jobsLock = *new ReaderWriterLock();
-auto& g_jobs = *new UnorderedMap<FileObject*, JobInfo>();
+auto& g_jobs = *new UnorderedMap<FileObject*, JobInfo>(); // Only jobs with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 
-void TerminateProcessesInJob(JobInfo&& info, u32 exitCode)
+void TerminateProcessesInJob(HANDLE job, u32 exitCode)
 {
-	for (auto& process : info.processes)
+	// Ask the job which processes are still in it. Assigned process handles can be closed by the caller and
+	// process ids of exited processes can be reused. This also includes processes that inherited the job
+	Vector<ULONG_PTR> buffer(64);
+	auto list = (JOBOBJECT_BASIC_PROCESS_ID_LIST*)buffer.data();
+	while (!QueryInformationJobObject(job, JobObjectBasicProcessIdList, list, DWORD(buffer.size()*sizeof(ULONG_PTR)), NULL))
 	{
-		DWORD pid = GetProcessId(process);
+		if (GetLastError() != ERROR_MORE_DATA)
+		{
+			DEBUG_LOG(L"Failed to query processes in job (%u)", GetLastError());
+			return;
+		}
+		buffer.resize(sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST)/sizeof(ULONG_PTR) + list->NumberOfAssignedProcesses + 16); // Some extra in case more processes are assigned
+		list = (JOBOBJECT_BASIC_PROCESS_ID_LIST*)buffer.data();
+	}
+
+	DWORD currentPid = GetCurrentProcessId();
+	for (DWORD i=0; i!=list->NumberOfProcessIdsInList; ++i)
+	{
+		DWORD pid = DWORD(list->ProcessIdList[i]);
+		if (pid == currentPid)
+			continue;
 		DEBUG_LOG(L"PROCESS %lu WILL BE TERMINATED by job", pid);
 		RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
 			writer.WriteU32(pid);
@@ -999,8 +1017,7 @@ void CloseProcess(u32 exitStatus)
 	{
 		SCOPED_WRITE_LOCK(g_jobsLock, lock);
 		for (auto& kv : g_jobs)
-			if (kv.second.shouldKill)
-				TerminateProcessesInJob(std::move(kv.second), exitStatus);
+			TerminateProcessesInJob(kv.second.queryHandle, exitStatus);
 	}
 	CloseCaches();
 	SendExitMessage(exitStatus, GetTime());
@@ -1079,17 +1096,35 @@ NTSTATUS Detoured_NtSetInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS in
 		auto info2 = *(JOBOBJECT_BASIC_LIMIT_INFORMATION*)info;
 		killOnJobClose = (info2.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) != 0;
 	}
-	if (infoClass == JobObjectExtendedLimitInformation)
+	else if (infoClass == JobObjectExtendedLimitInformation)
 	{
 		auto info2 = *(JOBOBJECT_EXTENDED_LIMIT_INFORMATION*)info;
 		killOnJobClose = (info2.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) != 0;
 	}
-	if (!killOnJobClose)
+	else
 		return res;
 
 	SCOPED_WRITE_LOCK(g_jobsLock, lock);
-	JobInfo& jobInfo = g_jobs[dh.fileObject];
-	jobInfo.shouldKill = true;
+	auto findIt = g_jobs.find(dh.fileObject);
+	if (!killOnJobClose)
+	{
+		if (findIt != g_jobs.end()) // Limits replaced without kill-on-close
+		{
+			True_NtClose(findIt->second.queryHandle);
+			g_jobs.erase(findIt);
+		}
+		return res;
+	}
+	if (findIt != g_jobs.end())
+		return res;
+
+	HANDLE queryHandle;
+	if (!True_DuplicateHandle(GetCurrentProcess(), trueHandle, GetCurrentProcess(), &queryHandle, JOB_OBJECT_QUERY, FALSE, 0))
+	{
+		DEBUG_LOG(L"Failed to duplicate kill-on-close job handle (%u)", GetLastError());
+		return res;
+	}
+	g_jobs[dh.fileObject].queryHandle = queryHandle;
 	#if UBA_DEBUG_LOG_ENABLED
 	prefix = TC("(KillOnClose) ");
 	#endif
@@ -1098,9 +1133,9 @@ NTSTATUS Detoured_NtSetInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS in
 
 NTSTATUS Detoured_NtAssignProcessToJobObject(HANDLE job, HANDLE process)
 {
-	UBA_ASSERT(isDetouredHandle(job));
-	DetouredHandle& dh = asDetouredHandle(job);
-	HANDLE trueJobHandle = dh.trueHandle;
+	HANDLE trueJobHandle = job;
+	if (isDetouredHandle(job)) // Not detoured if opened with NtOpenJobObject
+		trueJobHandle = asDetouredHandle(job).trueHandle;
 
 	HANDLE processHandle = process;
 	if (isDetouredHandle(process))
@@ -1108,12 +1143,6 @@ NTSTATUS Detoured_NtAssignProcessToJobObject(HANDLE job, HANDLE process)
 
 	NTSTATUS res = True_NtAssignProcessToJobObject(trueJobHandle, processHandle);
 	DEBUG_LOG_DETOURED(L"NtAssignProcessToJobObject", L"Process %llu assigned to %llu -> %s", u64(process), u64(job), ToString(res).data);
-	if (res != STATUS_SUCCESS)
-		return res;
-
-	SCOPED_WRITE_LOCK(g_jobsLock, lock);
-	JobInfo& jobInfo = g_jobs[dh.fileObject];
-	jobInfo.processes.push_back(process);
 	return res;
 }
 
@@ -2740,10 +2769,11 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		auto findIt = g_jobs.find(dh.fileObject);
 		if (findIt != g_jobs.end())
 		{
-			JobInfo jobInfo = std::move(findIt->second);
+			HANDLE queryHandle = findIt->second.queryHandle;
 			g_jobs.erase(findIt);
 			lock.Leave();
-			TerminateProcessesInJob(std::move(jobInfo), 0xC000010A);
+			TerminateProcessesInJob(queryHandle, 0xC000010A);
+			True_NtClose(queryHandle); // Before the true handle so the last close of the job is still the caller's
 		}
 		DEBUG_LOG_TRUE(L"NtClose", L"%llu (Job) (%ls)", uintptr_t(handle), HandleToName(handle));
 		return closeTrueHandle(false);
