@@ -5,6 +5,7 @@
 #include "IPythonScriptPlugin.h"
 #include "PyCore.h"
 #include "PyConversion.h"
+#include "PyGenUtil.h"
 #include "PyGIL.h"
 #include "PythonAdditionalPaths.h"
 #include "PythonScriptPlugin.h"
@@ -355,6 +356,137 @@ bool RebaseStaticPythonType(PyTypeObject* InPyType, PyTypeObject* InNewBasePyTyp
 		OutError = FetchRebaseError(TEXT("the base was changed by another rebase during the call"));
 	}
 	return bSuccess;
+}
+
+/** Buffer layout of a container element. The element is ItemsPerElement consecutive items of one numeric type. */
+struct FBufferElementLayout
+{
+	const char* Format = nullptr;
+	Py_ssize_t ItemSize = 0;
+	Py_ssize_t ItemsPerElement = 0;
+};
+
+/** @return the Python buffer format character for a numeric property, or null if it isn't numeric */
+const char* GetNumericBufferFormat(const FProperty* InProp)
+{
+	if (InProp->IsA<FDoubleProperty>())
+	{
+		return "d";
+	}
+	if (InProp->IsA<FFloatProperty>())
+	{
+		return "f";
+	}
+	if (InProp->IsA<FInt8Property>())
+	{
+		return "b";
+	}
+	if (const FByteProperty* ByteProp = CastField<FByteProperty>(InProp))
+	{
+		// Writes through a view bypass the range check that conversion applies to enum values
+		return ByteProp->Enum ? nullptr : "B";
+	}
+	if (InProp->IsA<FInt16Property>())
+	{
+		return "h";
+	}
+	if (InProp->IsA<FUInt16Property>())
+	{
+		return "H";
+	}
+	if (InProp->IsA<FIntProperty>())
+	{
+		return "i";
+	}
+	if (InProp->IsA<FUInt32Property>())
+	{
+		return "I";
+	}
+	if (InProp->IsA<FInt64Property>())
+	{
+		return "q";
+	}
+	if (InProp->IsA<FUInt64Property>())
+	{
+		return "Q";
+	}
+	return nullptr;
+}
+
+/**
+ * Gets the buffer layout of an element that is a number, or a struct made only of numbers of one type (eg, FVector, FIntPoint, FLinearColor).
+ * @return false for any other element
+ */
+bool GetBufferElementLayout(const FProperty* InElementProp, FBufferElementLayout& OutLayout)
+{
+	if (const char* NumericFormat = GetNumericBufferFormat(InElementProp))
+	{
+		OutLayout = { NumericFormat, InElementProp->GetElementSize(), 1 };
+		return true;
+	}
+
+	const FStructProperty* StructProp = CastField<FStructProperty>(InElementProp);
+	// Non-native structs can be purged and reinstanced while a view of their memory exists
+	if (!StructProp || !(StructProp->Struct->StructFlags & STRUCT_Native))
+	{
+		return false;
+	}
+
+	// A view reads and writes the struct as raw memory, bypassing its copy and assignment
+	if (!(StructProp->Struct->StructFlags & STRUCT_IsPlainOldData))
+	{
+		return false;
+	}
+
+	constexpr int32 MaxItemsPerElement = 32;
+	uint64 CoveredItems = 0;
+	const char* Format = nullptr;
+	int32 ItemSize = 0;
+	int32 ItemCount = 0;
+	for (TFieldIterator<FProperty> PropIt(StructProp->Struct); PropIt; ++PropIt)
+	{
+		const FProperty* Prop = *PropIt;
+		const char* PropFormat = GetNumericBufferFormat(Prop);
+		if (!PropFormat || (Format && *PropFormat != *Format))
+		{
+			return false;
+		}
+
+		// Only expose items that script can already set through struct initialization parameters
+		if (!PyGenUtil::ShouldExportProperty(Prop) || PyGenUtil::IsDeprecatedProperty(Prop))
+		{
+			return false;
+		}
+		Format = PropFormat;
+		ItemSize = Prop->GetElementSize();
+
+		const int32 Offset = Prop->GetOffset_ForInternal();
+		if (Offset % ItemSize != 0)
+		{
+			return false;
+		}
+
+		const int32 FirstItemIndex = Offset / ItemSize;
+		const int32 PropItemCount = Prop->GetSize() / ItemSize;
+		for (int32 ItemIndex = FirstItemIndex; ItemIndex < FirstItemIndex + PropItemCount; ++ItemIndex)
+		{
+			if (ItemIndex >= MaxItemsPerElement || (CoveredItems & (1ull << ItemIndex)))
+			{
+				return false;
+			}
+			CoveredItems |= 1ull << ItemIndex;
+			++ItemCount;
+		}
+	}
+
+	// Reject structs with memory that isn't exposed as a property
+	if (!Format || CoveredItems != (1ull << ItemCount) - 1 || StructProp->Struct->GetStructureSize() != ItemCount * ItemSize)
+	{
+		return false;
+	}
+
+	OutLayout = { Format, ItemSize, ItemCount };
+	return true;
 }
 
 }
@@ -1172,6 +1304,61 @@ int ValidateContainerIndexParam(const Py_ssize_t InIndex, const Py_ssize_t InLen
 Py_ssize_t ResolveContainerIndexParam(const Py_ssize_t InIndex, const Py_ssize_t InLen)
 {
 	return InIndex < 0 ? InIndex + InLen : InIndex;
+}
+
+int FillContainerBufferView(PyObject* InExporter, const FProperty* InElementProp, void* InData, const int32 InElementCount, const bool bInReadOnly, Py_buffer* OutView, const int InFlags)
+{
+	OutView->obj = nullptr;
+
+	UE::Python::Private::FBufferElementLayout Layout;
+	if (!UE::Python::Private::GetBufferElementLayout(InElementProp, Layout))
+	{
+		SetPythonError(PyExc_BufferError, InExporter, *FString::Printf(TEXT("Element property '%s' (%s) is not numeric, or a struct of numeric items, so cannot provide a buffer view"), *InElementProp->GetName(), *InElementProp->GetClass()->GetName()));
+		return -1;
+	}
+
+	const int32 NumDims = Layout.ItemsPerElement > 1 ? 2 : 1;
+
+	// Rows of struct items are only Fortran-contiguous when there are fewer than two of them
+	if ((InFlags & PyBUF_F_CONTIGUOUS) == PyBUF_F_CONTIGUOUS && Layout.ItemsPerElement > 1 && InElementCount > 1)
+	{
+		SetPythonError(PyExc_BufferError, InExporter, TEXT("Can only provide a C-contiguous buffer view"));
+		return -1;
+	}
+
+	// Shape followed by strides, freed by ReleaseContainerBufferView
+	Py_ssize_t* ShapeAndStrides = (Py_ssize_t*)FMemory::Malloc(2 * NumDims * sizeof(Py_ssize_t));
+	Py_ssize_t* Shape = ShapeAndStrides;
+	Py_ssize_t* Strides = ShapeAndStrides + NumDims;
+	Shape[0] = InElementCount;
+	Strides[NumDims - 1] = Layout.ItemSize;
+	if (NumDims == 2)
+	{
+		Shape[1] = Layout.ItemsPerElement;
+		Strides[0] = Layout.ItemsPerElement * Layout.ItemSize;
+	}
+
+	// Point empty views at valid memory, as an empty container may have no allocation
+	static uint64 EmptyBufferData = 0;
+
+	Py_INCREF(InExporter);
+	OutView->obj = InExporter;
+	OutView->buf = InElementCount > 0 ? InData : (void*)&EmptyBufferData;
+	OutView->len = InElementCount * Layout.ItemsPerElement * Layout.ItemSize;
+	OutView->readonly = bInReadOnly ? 1 : 0;
+	OutView->itemsize = Layout.ItemSize;
+	OutView->format = (InFlags & PyBUF_FORMAT) ? const_cast<char*>(Layout.Format) : nullptr;
+	OutView->ndim = (InFlags & PyBUF_ND) ? NumDims : 1;
+	OutView->shape = (InFlags & PyBUF_ND) ? Shape : nullptr;
+	OutView->strides = ((InFlags & PyBUF_STRIDES) == PyBUF_STRIDES) ? Strides : nullptr;
+	OutView->suboffsets = nullptr;
+	OutView->internal = ShapeAndStrides;
+	return 0;
+}
+
+void ReleaseContainerBufferView(Py_buffer* InView)
+{
+	FMemory::Free(InView->internal);
 }
 
 UObject* NewObject(UClass* InObjClass, UObject* InObjectOuter, const FName InObjectName, UClass* InBaseClass, const TCHAR* InErrorCtxt)

@@ -530,6 +530,16 @@ namespace PyUtil
 	Py_ssize_t ResolveContainerIndexParam(const Py_ssize_t InIndex, const Py_ssize_t InLen);
 
 	/**
+	 * Fill a C-contiguous buffer view (eg, for memoryview or numpy) of InElementCount consecutive elements of InElementProp starting at InData, for a container's bf_getbuffer.
+	 * Only numeric elements and native plain-old-data structs of numeric items can be viewed. The view holds a reference to InExporter. Release it with ReleaseContainerBufferView.
+	 * @return 0 on success, or -1 with a BufferError set if the elements can't be viewed or the requested view can't be provided
+	 */
+	int FillContainerBufferView(PyObject* InExporter, const FProperty* InElementProp, void* InData, const int32 InElementCount, const bool bInReadOnly, Py_buffer* OutView, const int InFlags);
+
+	/** Release a buffer view filled by FillContainerBufferView (for a container's bf_releasebuffer) */
+	void ReleaseContainerBufferView(Py_buffer* InView);
+
+	/**
 	 * A NewObject wrapper for Python which catches some internal check conditions and raises them as Python exceptions instead.
 	 *
 	 * @param InObjClass The class type to create an instance of.

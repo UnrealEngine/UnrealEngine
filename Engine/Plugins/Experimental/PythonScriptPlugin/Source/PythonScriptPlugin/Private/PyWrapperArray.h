@@ -32,6 +32,9 @@ struct FPyWrapperArray : public FPyWrapperBase
 	/** Number of element editors that currently exist for this instance, which prevent it being re-initialized as they rely on its current property and instance */
 	int32 ElementEditorCount;
 
+	/** Number of buffer views (eg, memoryview or numpy arrays) that currently exist for this instance. They point at its current allocation, so it can't be resized or re-initialized while any exist. */
+	int32 BufferExportCount;
+
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperArray* New(PyTypeObject* InType);
 
@@ -52,6 +55,9 @@ struct FPyWrapperArray : public FPyWrapperBase
 
 	/** Called to validate the internal state of this wrapper instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
 	static bool ValidateInternalState(FPyWrapperArray* InSelf);
+
+	/** Called right before any operation that may reallocate or re-initialize the wrapped array instance (will set a BufferError on failure). Call it after any conversion, as converting can run script that creates a view. */
+	static bool ValidateNoBufferExports(FPyWrapperArray* InSelf);
 
 	/** Cast the given Python object to this wrapped type (returns a new reference) */
 	static FPyWrapperArray* CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult = nullptr);

@@ -174,6 +174,7 @@ FPyWrapperFixedArray* FPyWrapperFixedArray::New(PyTypeObject* InType)
 		Self->ArrayInstance = nullptr;
 		Self->bOwnsArrayInstance = false;
 		Self->ElementEditorCount = 0;
+		Self->BufferExportCount = 0;
 	}
 	return Self;
 }
@@ -189,7 +190,7 @@ void FPyWrapperFixedArray::Free(FPyWrapperFixedArray* InSelf)
 
 int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const PyUtil::FPropertyDef& InPropDef, const int32 InLen)
 {
-	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateNoBufferExports(InSelf))
 	{
 		return -1;
 	}
@@ -224,7 +225,7 @@ int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const FPyWrapperOwn
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
 
-	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateNoBufferExports(InSelf))
 	{
 		return -1;
 	}
@@ -297,11 +298,16 @@ void FPyWrapperFixedArray::InvalidateOwnedInstance(FPyWrapperFixedArray* InSelf)
 
 	if (InSelf->bOwnsArrayInstance && InSelf->ArrayInstance)
 	{
-		if (InSelf->ArrayProp)
+		// Note: If the wrapper is invalidated while buffer views exist, we intentionally leak the elements to avoid crashing on later view accesses.
+		// This can only happen if the element struct is purged or replaced while views exist.
+		if (ensureMsgf(InSelf->BufferExportCount == 0, TEXT("Leaking the elements of a fixed array invalidated while %d buffer views exist"), InSelf->BufferExportCount))
 		{
-			InSelf->ArrayProp->DestroyValue(InSelf->ArrayInstance);
+			if (InSelf->ArrayProp)
+			{
+				InSelf->ArrayProp->DestroyValue(InSelf->ArrayInstance);
+			}
+			FMemory::Free(InSelf->ArrayInstance);
 		}
-		FMemory::Free(InSelf->ArrayInstance);
 	}
 	InSelf->ArrayProp.Reset();
 	InSelf->ArrayInstance = nullptr;
@@ -325,6 +331,17 @@ bool FPyWrapperFixedArray::ValidateInternalState(FPyWrapperFixedArray* InSelf)
 	if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
 	{
 		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Fixed array is no longer valid as the object that owns it has been destroyed"));
+		return false;
+	}
+
+	return true;
+}
+
+bool FPyWrapperFixedArray::ValidateNoBufferExports(FPyWrapperFixedArray* InSelf)
+{
+	if (InSelf->BufferExportCount > 0)
+	{
+		PyUtil::SetPythonError(PyExc_BufferError, InSelf, *FString::Printf(TEXT("Fixed array cannot be re-initialized while %d buffer views (eg, numpy arrays from numpy.asarray) refer to its memory; delete those views, or use numpy.array(x) to work on a copy"), InSelf->BufferExportCount));
 		return false;
 	}
 
@@ -860,6 +877,48 @@ PyTypeObject InitializePyWrapperFixedArrayType()
 		}
 	};
 
+	struct FBufferFuncs
+	{
+		static int GetBuffer(FPyWrapperFixedArray* InSelf, Py_buffer* OutView, int InFlags)
+		{
+			OutView->obj = nullptr;
+
+			if (!FPyWrapperFixedArray::ValidateInternalState(InSelf))
+			{
+				return -1;
+			}
+
+			// The owner can be destroyed while a view of its memory exists
+			if (!InSelf->bOwnsArrayInstance)
+			{
+				PyUtil::SetPythonError(PyExc_BufferError, InSelf, TEXT("Fixed array references memory owned by another object, so cannot provide a buffer view (use copy() first)"));
+				return -1;
+			}
+
+			// Writes through a view bypass the edit checks made against the owner
+			const bool bReadOnly = InSelf->OwnerContext.HasOwner();
+			if (bReadOnly && (InFlags & PyBUF_WRITABLE))
+			{
+				PyUtil::SetPythonError(PyExc_BufferError, InSelf, TEXT("Fixed array has an owner that validates edits, so can only provide a read-only buffer view"));
+				return -1;
+			}
+
+			if (PyUtil::FillContainerBufferView((PyObject*)InSelf, InSelf->ArrayProp, InSelf->ArrayInstance, InSelf->ArrayProp->ArrayDim, bReadOnly, OutView, InFlags) != 0)
+			{
+				return -1;
+			}
+
+			++InSelf->BufferExportCount;
+			return 0;
+		}
+
+		static void ReleaseBuffer(FPyWrapperFixedArray* InSelf, Py_buffer* InView)
+		{
+			PyUtil::ReleaseContainerBufferView(InView);
+			--InSelf->BufferExportCount;
+		}
+	};
+
 	struct FMethods
 	{
 		// This is for type hinting, to make the class appears as a generic (https://peps.python.org/pep-0560/) and support hinting like 'a: unreal.FixedArray[int] = unreal.FixedArray(int)'
@@ -935,7 +994,8 @@ PyTypeObject InitializePyWrapperFixedArrayType()
 	PyType.tp_methods = PyMethods;
 
 	PyType.tp_flags = Py_TPFLAGS_DEFAULT;
-	PyType.tp_doc = "Type for all Unreal exposed fixed-array instances";
+	PyType.tp_doc = "Type for all Unreal exposed fixed-array instances. memoryview(x) and numpy.asarray(x) give zero-copy views of fixed-arrays of numbers or numeric structs (eg, Vector). "
+		"A fixed-array obtained from a property must be copied (x.copy()) before it can be viewed.";
 
 	static PySequenceMethods PySequence;
 	PySequence.sq_length = (lenfunc)&FSequenceFuncs::Len;
@@ -948,8 +1008,13 @@ PyTypeObject InitializePyWrapperFixedArrayType()
 	static PyMappingMethods PyMapping;
 	PyMapping.mp_subscript = (binaryfunc)&FMappingFuncs::GetItem;
 
+	static PyBufferProcs PyBuffer;
+	PyBuffer.bf_getbuffer = (getbufferproc)&FBufferFuncs::GetBuffer;
+	PyBuffer.bf_releasebuffer = (releasebufferproc)&FBufferFuncs::ReleaseBuffer;
+
 	PyType.tp_as_sequence = &PySequence;
 	PyType.tp_as_mapping = &PyMapping;
+	PyType.tp_as_buffer = &PyBuffer;
 
 	return PyType;
 }

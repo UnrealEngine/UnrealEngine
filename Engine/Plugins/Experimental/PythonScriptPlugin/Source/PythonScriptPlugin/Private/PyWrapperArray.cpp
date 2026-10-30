@@ -171,6 +171,7 @@ FPyWrapperArray* FPyWrapperArray::New(PyTypeObject* InType)
 		Self->ArrayInstance = nullptr;
 		Self->bOwnsArrayInstance = false;
 		Self->ElementEditorCount = 0;
+		Self->BufferExportCount = 0;
 	}
 	return Self;
 }
@@ -186,7 +187,7 @@ void FPyWrapperArray::Free(FPyWrapperArray* InSelf)
 
 int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const PyUtil::FPropertyDef& InElementDef)
 {
-	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateNoBufferExports(InSelf))
 	{
 		return -1;
 	}
@@ -230,7 +231,7 @@ int FPyWrapperArray::Init(FPyWrapperArray* InSelf, const FPyWrapperOwnerContext&
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
 
-	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount) || !ValidateNoBufferExports(InSelf))
 	{
 		return -1;
 	}
@@ -322,11 +323,16 @@ void FPyWrapperArray::InvalidateOwnedInstance(FPyWrapperArray* InSelf)
 
 	if (InSelf->bOwnsArrayInstance && InSelf->ArrayInstance)
 	{
-		if (InSelf->ArrayProp)
+		// Note: If the wrapper is invalidated while buffer views exist, we intentionally leak the elements to avoid crashing on later view accesses.
+		// This can only happen if the element struct is purged or replaced while views exist.
+		if (ensureMsgf(InSelf->BufferExportCount == 0, TEXT("Leaking the elements of an array invalidated while %d buffer views exist"), InSelf->BufferExportCount))
 		{
-			InSelf->ArrayProp->DestroyValue(InSelf->ArrayInstance);
+			if (InSelf->ArrayProp)
+			{
+				InSelf->ArrayProp->DestroyValue(InSelf->ArrayInstance);
+			}
+			FMemory::Free(InSelf->ArrayInstance);
 		}
-		FMemory::Free(InSelf->ArrayInstance);
 	}
 	InSelf->ArrayProp.Reset();
 	InSelf->ArrayInstance = nullptr;
@@ -350,6 +356,17 @@ bool FPyWrapperArray::ValidateInternalState(FPyWrapperArray* InSelf)
 	if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
 	{
 		PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Array is no longer valid as the object that owns it has been destroyed"));
+		return false;
+	}
+
+	return true;
+}
+
+bool FPyWrapperArray::ValidateNoBufferExports(FPyWrapperArray* InSelf)
+{
+	if (InSelf->BufferExportCount > 0)
+	{
+		PyUtil::SetPythonError(PyExc_BufferError, InSelf, *FString::Printf(TEXT("Array cannot be resized or re-initialized while %d buffer views (eg, numpy arrays from numpy.asarray) refer to its memory; delete those views, or use numpy.array(x) to work on a copy"), InSelf->BufferExportCount));
 		return false;
 	}
 
@@ -569,6 +586,11 @@ int FPyWrapperArray::RemoveAt(FPyWrapperArray* InSelf, Py_ssize_t InIndex)
 		return ValidateIndexResult;
 	}
 
+	if (!ValidateNoBufferExports(InSelf))
+	{
+		return -1;
+	}
+
 	SelfScriptArrayHelper.RemoveValues(ResolvedIndex);
 
 	return 0;
@@ -653,6 +675,11 @@ int FPyWrapperArray::ConcatInplace(FPyWrapperArray* InSelf, PyObject* InOther)
 	const int32 SelfElementCount = SelfScriptArrayHelper.Num();
 	const int32 OtherElementCount = OtherScriptArrayHelper.Num();
 
+	if (!ValidateNoBufferExports(InSelf))
+	{
+		return -1;
+	}
+
 	SelfScriptArrayHelper.AddValues(OtherElementCount);
 	for (int32 ElementIndex = 0; ElementIndex < OtherElementCount; ++ElementIndex)
 	{
@@ -698,7 +725,7 @@ int FPyWrapperArray::RepeatInplace(FPyWrapperArray* InSelf, Py_ssize_t InMultipl
 
 	// The multiplier is clamped so that the multiplication can't overflow, as any larger multiplier is also out-of-range
 	const int64 NewElementCount = (int64)SelfElementCount * FMath::Min((int64)InMultiplier, (int64)MAX_int32 + 1);
-	if (PyUtil::ValidateContainerLen(NewElementCount, *PyUtil::GetErrorContext(InSelf)) != 0)
+	if (PyUtil::ValidateContainerLen(NewElementCount, *PyUtil::GetErrorContext(InSelf)) != 0 || !ValidateNoBufferExports(InSelf))
 	{
 		return -1;
 	}
@@ -722,16 +749,28 @@ int FPyWrapperArray::Append(FPyWrapperArray* InSelf, PyObject* InValue)
 
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
 
-	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
-	const int32 NewValueIndex = SelfScriptArrayHelper.AddValue();
-
-	if (!PyConversion::NativizeProperty(InValue, InSelf->ArrayProp->Inner, SelfScriptArrayHelper.GetRawPtr(NewValueIndex)))
+	// Convert into a temporary before touching the array, as converting can run script that resizes it
+	PyUtil::FArrayElementOnScope NewValue(InSelf->ArrayProp);
+	if (!NewValue.IsValid())
 	{
-		SelfScriptArrayHelper.RemoveValues(NewValueIndex);
+		return -1;
+	}
+
+	if (!PyConversion::NativizeProperty(InValue, NewValue.GetProp(), NewValue.GetValue()))
+	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert '%s' to an element of '%s' for insertion"), *PyUtil::GetFriendlyTypename(InValue), *PyUtil::GetFriendlyTypename(InSelf)));
 		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
+
+	if (!ValidateNoBufferExports(InSelf))
+	{
+		return -1;
+	}
+
+	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
+	const int32 NewValueIndex = SelfScriptArrayHelper.AddValue();
+	InSelf->ArrayProp->Inner->CopyCompleteValue(SelfScriptArrayHelper.GetRawPtr(NewValueIndex), NewValue.GetValue());
 
 	return 0;
 }
@@ -823,6 +862,25 @@ int FPyWrapperArray::Insert(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObjec
 
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
 
+	// Convert into a temporary before touching the array, as converting can run script that resizes it
+	PyUtil::FArrayElementOnScope NewValue(InSelf->ArrayProp);
+	if (!NewValue.IsValid())
+	{
+		return -1;
+	}
+
+	if (!PyConversion::NativizeProperty(InValue, NewValue.GetProp(), NewValue.GetValue()))
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert '%s' to an element of '%s' for insertion"), *PyUtil::GetFriendlyTypename(InValue), *PyUtil::GetFriendlyTypename(InSelf)));
+		WriteScope.RaiseIfDenied(InSelf);
+		return -1;
+	}
+
+	if (!ValidateNoBufferExports(InSelf))
+	{
+		return -1;
+	}
+
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 ElementCount = SelfScriptArrayHelper.Num();
 	const Py_ssize_t ResolvedIndex = PyUtil::ResolveContainerIndexParam(InIndex, ElementCount);
@@ -830,14 +888,7 @@ int FPyWrapperArray::Insert(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObjec
 	// Clamped to the bounds of the array, as for list.insert
 	const int32 InsertIndex = (int32)FMath::Clamp(ResolvedIndex, (Py_ssize_t)0, (Py_ssize_t)ElementCount);
 	SelfScriptArrayHelper.InsertValues(InsertIndex);
-
-	if (!PyConversion::NativizeProperty(InValue, InSelf->ArrayProp->Inner, SelfScriptArrayHelper.GetRawPtr(InsertIndex)))
-	{
-		SelfScriptArrayHelper.RemoveValues(InsertIndex);
-		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert '%s' to an element of '%s' for insertion"), *PyUtil::GetFriendlyTypename(InValue), *PyUtil::GetFriendlyTypename(InSelf)));
-		WriteScope.RaiseIfDenied(InSelf);
-		return -1;
-	}
+	InSelf->ArrayProp->Inner->CopyCompleteValue(SelfScriptArrayHelper.GetRawPtr(InsertIndex), NewValue.GetValue());
 
 	return 0;
 }
@@ -867,6 +918,12 @@ PyObject* FPyWrapperArray::Pop(FPyWrapperArray* InSelf, Py_ssize_t InIndex)
 		return nullptr;
 	}
 
+	if (!ValidateNoBufferExports(InSelf))
+	{
+		Py_DECREF(PyReturnValue);
+		return nullptr;
+	}
+
 	SelfScriptArrayHelper.RemoveValues(ResolvedIndex);
 
 	return PyReturnValue;
@@ -882,7 +939,7 @@ int FPyWrapperArray::Remove(FPyWrapperArray* InSelf, PyObject* InValue)
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	const int32 ValueIndex = Index(InSelf, InValue);
-	if (ValueIndex == INDEX_NONE)
+	if (ValueIndex == INDEX_NONE || !ValidateNoBufferExports(InSelf))
 	{
 		return -1;
 	}
@@ -901,6 +958,11 @@ int FPyWrapperArray::Clear(FPyWrapperArray* InSelf)
 	}
 
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
+
+	if (!ValidateNoBufferExports(InSelf))
+	{
+		return -1;
+	}
 
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	SelfScriptArrayHelper.EmptyValues();
@@ -990,6 +1052,11 @@ int FPyWrapperArray::Resize(FPyWrapperArray* InSelf, Py_ssize_t InLen)
 	}
 
 	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
+
+	if (!ValidateNoBufferExports(InSelf))
+	{
+		return -1;
+	}
 
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	SelfScriptArrayHelper.Resize(FMath::Max(0, (int32)InLen));
@@ -1241,6 +1308,11 @@ PyTypeObject InitializePyWrapperArrayType()
 				}
 			}
 
+			if (!FPyWrapperArray::ValidateNoBufferExports(InSelf))
+			{
+				return -1;
+			}
+
 			SelfScriptArrayHelper.RemoveValues((int32)ResolvedSliceStart, (int32)SliceLen);
 
 			if (Value)
@@ -1349,6 +1421,50 @@ PyTypeObject InitializePyWrapperArrayType()
 
 			PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Indexer '%s' was invalid for '%s' (%s)"), *PyUtil::GetFriendlyTypename(InIndexer), *InSelf->ArrayProp->GetName(), *InSelf->ArrayProp->GetClass()->GetName()));
 			return -1;
+		}
+	};
+
+	struct FBufferFuncs
+	{
+		static int GetBuffer(FPyWrapperArray* InSelf, Py_buffer* OutView, int InFlags)
+		{
+			OutView->obj = nullptr;
+
+			if (!FPyWrapperArray::ValidateInternalState(InSelf))
+			{
+				return -1;
+			}
+
+			// The owner can reallocate memory it owns, and the export count can't prevent that
+			if (!InSelf->bOwnsArrayInstance)
+			{
+				PyUtil::SetPythonError(PyExc_BufferError, InSelf, TEXT("Array references memory owned by another object, so cannot provide a buffer view (use copy() first)"));
+				return -1;
+			}
+
+			// Writes through a view bypass the edit checks made against the owner
+			const bool bReadOnly = InSelf->OwnerContext.HasOwner();
+			if (bReadOnly && (InFlags & PyBUF_WRITABLE))
+			{
+				PyUtil::SetPythonError(PyExc_BufferError, InSelf, TEXT("Array has an owner that validates edits, so can only provide a read-only buffer view"));
+				return -1;
+			}
+
+			FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
+			const int32 ElementCount = SelfScriptArrayHelper.Num();
+			if (PyUtil::FillContainerBufferView((PyObject*)InSelf, InSelf->ArrayProp->Inner, ElementCount > 0 ? SelfScriptArrayHelper.GetRawPtr(0) : nullptr, ElementCount, bReadOnly, OutView, InFlags) != 0)
+			{
+				return -1;
+			}
+
+			++InSelf->BufferExportCount;
+			return 0;
+		}
+
+		static void ReleaseBuffer(FPyWrapperArray* InSelf, Py_buffer* InView)
+		{
+			PyUtil::ReleaseContainerBufferView(InView);
+			--InSelf->BufferExportCount;
 		}
 	};
 
@@ -1657,7 +1773,8 @@ PyTypeObject InitializePyWrapperArrayType()
 	PyType.tp_methods = PyMethods;
 
 	PyType.tp_flags = Py_TPFLAGS_DEFAULT;
-	PyType.tp_doc = "Type for all Unreal exposed array instances";
+	PyType.tp_doc = "Type for all Unreal exposed array instances. memoryview(x) and numpy.asarray(x) give zero-copy views of arrays of numbers or numeric structs (eg, Vector). "
+		"The array cannot be resized while such views exist. An array obtained from a property must be copied (x.copy()) before it can be viewed.";
 
 	static PySequenceMethods PySequence;
 	PySequence.sq_length = (lenfunc)&FSequenceFuncs::Len;
@@ -1673,8 +1790,13 @@ PyTypeObject InitializePyWrapperArrayType()
 	PyMapping.mp_subscript = (binaryfunc)&FMappingFuncs::GetItem;
 	PyMapping.mp_ass_subscript = (objobjargproc)&FMappingFuncs::SetItem;
 
+	static PyBufferProcs PyBuffer;
+	PyBuffer.bf_getbuffer = (getbufferproc)&FBufferFuncs::GetBuffer;
+	PyBuffer.bf_releasebuffer = (releasebufferproc)&FBufferFuncs::ReleaseBuffer;
+
 	PyType.tp_as_sequence = &PySequence;
 	PyType.tp_as_mapping = &PyMapping;
+	PyType.tp_as_buffer = &PyBuffer;
 
 	return PyType;
 }
