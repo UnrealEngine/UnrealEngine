@@ -4338,10 +4338,7 @@ int32 FEngineLoop::HandleCommandletExecution(FScopeCycleCounter& CycleCount_Afte
 			// Call init callbacks
 			{
 				SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnPostEngineInit", CoreDelegatesColor);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				FCoreDelegates::OnPostEngineInit.Broadcast();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				FCoreDelegates::GetOnPostEngineInit().Broadcast();
+				FCoreDelegates::BroadcastPostEngineInit();
 				FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PostEngineInit);
 			}
 
@@ -5113,10 +5110,7 @@ int32 FEngineLoop::Init()
 	// Call init callbacks
 	{
 		SCOPED_BOOT_TIMING("FCoreDelegates::OnPostEngineInit");
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FCoreDelegates::OnPostEngineInit.Broadcast();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		FCoreDelegates::GetOnPostEngineInit().Broadcast();
+		FCoreDelegates::BroadcastPostEngineInit();
 		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PostEngineInit);
 	}
 

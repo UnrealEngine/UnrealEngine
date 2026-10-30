@@ -224,9 +224,40 @@ TBaseSubsystem* UUnrealConsoleMinimalEngine::CreateSubsystemOnDemand(UClass* Sub
 	// ActivateExternalSubsystem adds to every collection of the class's base type; the engine's own collection is the
 	// only one of each type in this host, so the checks above cover everything it changes. A class whose
 	// ShouldCreateSubsystem declines is asked again on its next lookup.
+	// Once the post-init broadcast has started, an OnPostEngineInit binding the subsystem's Initialize adds would run only
+	// after the caller has used the subsystem, if at all, so run it now. Bindings already waiting aren't this creation's to run.
+	FSimpleMulticastDelegate BoundBefore;
+	if (bPostEngineInitBroadcastStarted)
+	{
+		BoundBefore = MoveTemp(FCoreDelegates::GetOnPostEngineInit());
+	}
 	ClassesBeingCreatedOnDemand.Push(SubsystemClass);
 	FSubsystemCollectionBase::ActivateExternalSubsystem(SubsystemClass);
 	ClassesBeingCreatedOnDemand.Pop();
+	if (bPostEngineInitBroadcastStarted)
+	{
+		// Including what those bindings bind, as the broadcast would, and bounded the same way
+		constexpr int32 MaxRounds = 64;
+		int32 Round = 0;
+		FSimpleMulticastDelegate BoundByCreation = MoveTemp(FCoreDelegates::GetOnPostEngineInit());
+		for (; BoundByCreation.IsBound(); BoundByCreation = MoveTemp(FCoreDelegates::GetOnPostEngineInit()))
+		{
+			if (!ensureMsgf(Round++ < MaxRounds, TEXT("OnPostEngineInit bindings made by %s's creation kept binding more; leaving the rest for the next broadcast"), *SubsystemClass->GetName()))
+			{
+				break;
+			}
+			BoundByCreation.Broadcast();
+		}
+		FCoreDelegates::GetOnPostEngineInit() = MoveTemp(BoundBefore);
+		// Past the bound, what is still pending runs with the bindings that were waiting, rather than not at all
+		if (BoundByCreation.IsBound())
+		{
+			FCoreDelegates::GetOnPostEngineInit().AddLambda([Pending = MakeShared<FSimpleMulticastDelegate>(MoveTemp(BoundByCreation))]()
+			{
+				Pending->Broadcast();
+			});
+		}
+	}
 	TBaseSubsystem* Subsystem = Collection.template GetSubsystem<TBaseSubsystem>(SubsystemClass);
 	if (Subsystem)
 	{

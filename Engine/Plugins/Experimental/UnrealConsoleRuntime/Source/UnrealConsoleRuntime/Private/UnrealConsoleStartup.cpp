@@ -759,14 +759,6 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// to it for as long as the engine lives.
 	static FUCNullEngineLoop NullEngineLoop;
 
-	// EditorFramework owns UPlacementSubsystem, which is what turns an asset into an actor -
-	// spawning a class does not need it, but placing an asset resolves its factory through that
-	// subsystem and quietly produces nothing when it is missing. Loaded here to land inside both
-	// ordering constraints: before the editor subsystem collection is built below, so the collection
-	// picks the subsystem up, and before the OnPostEngineInit broadcast the subsystem hooks to register
-	// its factories.
-	FModuleManager::Get().LoadModule(TEXT("EditorFramework"));
-
 	// Close the DisregardForGC window before the engine exists, as FEngineLoop does - it closes it in
 	// PreInitPostStartupScreen, well before GEngine->Init. Everything created while the window is open
 	// is rooted when it closes, and the editor world must not be: loading a map destroys the current
@@ -809,7 +801,8 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	UE::UnrealConsole::ApplyRenderingSettings();
 	LOG_TIME("rendering settings");
 
-	FCoreDelegates::GetOnPostEngineInit().Broadcast();
+	MinimalEngine->BeginPostEngineInitBroadcast();
+	FCoreDelegates::BroadcastPostEngineInit();
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PostEngineInit);
 	LOG_TIME("post-init");
 

@@ -40,6 +40,16 @@ public:
 
 	UUnrealConsoleMinimalEngine(const FObjectInitializer& ObjectInitializer);
 
+	/**
+	 * Call right before broadcasting OnPostEngineInit. From then on, a subsystem created on demand has the OnPostEngineInit
+	 * bindings its Initialize adds run before the lookup returns, since the broadcast would only reach them after the
+	 * listener that asked for the subsystem has used it.
+	 */
+	void BeginPostEngineInitBroadcast()
+	{
+		bPostEngineInitBroadcastStarted = true;
+	}
+
 	//~ Begin UEngine Interface
 
 	/**
@@ -110,6 +120,9 @@ private:
 
 	/** Set as PreExit starts; no subsystem is created on demand after that */
 	bool bSubsystemsShuttingDown = false;
+
+	/** Set by BeginPostEngineInitBroadcast */
+	bool bPostEngineInitBroadcastStarted = false;
 
 	/** Core-ticker registration for TickEditorWorldLevelInstances, from Init to PreExit */
 	FTSTicker::FDelegateHandle LevelInstanceTickHandle;

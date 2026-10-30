@@ -157,6 +157,8 @@ public:
 	// USubsystem Interface
 	UE_API void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API void Deinitialize() override;
+	/** Initialize needs neither the module's startup (it has none) nor editor UI */
+	virtual bool SupportsCreationOnDemand() const override { return true; }
 	// End USubsystem Interface
 
 	/**

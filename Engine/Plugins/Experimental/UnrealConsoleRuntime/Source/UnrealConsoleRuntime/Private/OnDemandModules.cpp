@@ -34,8 +34,18 @@ namespace UE::UnrealConsole::OnDemandModules
 	static TArray<TPair<FName, FSimpleMulticastDelegate>> GPendingPostEngineInit;
 	static int32 GStartModuleDepth = 0;
 
-	// Handlers waiting for the engine's object references.
-	static TArray<FSimpleMulticastDelegate> GDeferredPostEngineInit;
+	struct FModuleStarting
+	{
+		FName Module;
+		// Its library is loading and its objects aren't processed yet: it isn't loaded, but hasn't failed either
+		bool bLibraryLoading = false;
+	};
+
+	// Modules being loaded, innermost last, from the module manager's notifications either side of it.
+	static TArray<FModuleStarting> GModulesStarting;
+
+	// Handlers waiting for the engine's object references, by the module they were queued for.
+	static TArray<TPair<FName, FSimpleMulticastDelegate>> GDeferredPostEngineInit;
 
 	// Console creates the engine's object references at rendering bring-up, and handlers such as MetaSound's check for
 	// the asset manager, so until then they wait.
@@ -52,9 +62,67 @@ namespace UE::UnrealConsole::OnDemandModules
 			else
 			{
 				UE_LOGF(LogUnrealConsole, Log, "OnPostEngineInit for module '%ls' deferred to rendering bring-up", *Entry.Key.ToString());
-				GDeferredPostEngineInit.Add(MoveTemp(Entry.Value));
+				GDeferredPostEngineInit.Add(MoveTemp(Entry));
 			}
 		}
+	}
+
+	// Bindings of a module whose DLL is gone: never called, and never destroyed either, since their destructors are that
+	// module's code. Moving a delegate only moves its invocation list, which runs none of it.
+	static void AbandonPostEngineInitBindings(FSimpleMulticastDelegate&& Bindings)
+	{
+		static TArray<FSimpleMulticastDelegate>* Abandoned = new TArray<FSimpleMulticastDelegate>();
+		Abandoned->Add(MoveTemp(Bindings));
+	}
+
+	// The queues hold bindings moved off the delegate, where an unloading module's ShutdownModule can no longer remove them.
+	// The module manager reports the unload after freeing the DLL.
+	static void DropQueuedPostEngineInitBindings(FName UnloadedModule)
+	{
+		int32 NumDropped = 0;
+		auto Drop = [UnloadedModule, &NumDropped](TPair<FName, FSimpleMulticastDelegate>& Entry)
+		{
+			if (Entry.Key != UnloadedModule)
+			{
+				return false;
+			}
+			AbandonPostEngineInitBindings(MoveTemp(Entry.Value));
+			++NumDropped;
+			return true;
+		};
+		GPendingPostEngineInit.RemoveAll(Drop);
+		GDeferredPostEngineInit.RemoveAll(Drop);
+		if (NumDropped > 0)
+		{
+			UE_LOGF(LogUnrealConsole, Log, "Dropped %d queued OnPostEngineInit batches as module '%ls' unloaded", NumDropped, *UnloadedModule.ToString());
+		}
+	}
+
+	static void QueuePostEngineInitBindings(FName Owner)
+	{
+		FSimpleMulticastDelegate Bindings = MoveTemp(FCoreDelegates::GetOnPostEngineInit());
+		if (Bindings.IsBound())
+		{
+			GPendingPostEngineInit.Emplace(Owner, MoveTemp(Bindings));
+		}
+	}
+
+	// A load that fails after the first notification never sends the second, and leaves its module unloaded with its
+	// library freed, so what was queued for it is that library's code.
+	static void ForgetFailedModuleStarts()
+	{
+		while (!GModulesStarting.IsEmpty() && !GModulesStarting.Last().bLibraryLoading && !FModuleManager::Get().IsModuleLoaded(GModulesStarting.Last().Module))
+		{
+			DropQueuedPostEngineInitBindings(GModulesStarting.Pop().Module);
+		}
+	}
+
+	// What is bound when a module's load starts belongs to the module whose startup is loading it
+	static void BeginModuleStart(FName Module, bool bLibraryLoading)
+	{
+		ForgetFailedModuleStarts();
+		QueuePostEngineInitBindings(GModulesStarting.IsEmpty() ? NAME_None : GModulesStarting.Last().Module);
+		GModulesStarting.Push({ Module, bLibraryLoading });
 	}
 
 	static bool LoadModuleOnce(FName Module)
@@ -68,21 +136,16 @@ namespace UE::UnrealConsole::OnDemandModules
 			return false;
 		}
 
-		const bool bAfterBoot = GBootPostEngineInitDone;
-		FSimpleMulticastDelegate BootBindings;
-		if (bAfterBoot)
-		{
-			BootBindings = MoveTemp(FCoreDelegates::GetOnPostEngineInit());
-		}
+		// The bindings its startup adds are queued for it by the module manager notifications (StartModulesForPackageLoads)
 		const bool bLoaded = FModuleManager::Get().LoadModule(Module) != nullptr;
-		if (bAfterBoot)
+		if (!bLoaded && GBootPostEngineInitDone)
 		{
-			FSimpleMulticastDelegate NewBindings = MoveTemp(FCoreDelegates::GetOnPostEngineInit());
-			FCoreDelegates::GetOnPostEngineInit() = MoveTemp(BootBindings);
-			if (bLoaded && NewBindings.IsBound())
+			// If it got as far as starting, what is bound since was bound by its code, whose library is now freed
+			if (!GModulesStarting.IsEmpty() && GModulesStarting.Last().Module == Module)
 			{
-				GPendingPostEngineInit.Emplace(Module, MoveTemp(NewBindings));
+				AbandonPostEngineInitBindings(MoveTemp(FCoreDelegates::GetOnPostEngineInit()));
 			}
+			ForgetFailedModuleStarts();
 		}
 
 		if (!bLoaded)
@@ -318,8 +381,64 @@ namespace UE::UnrealConsole::OnDemandModules
 		{
 			GBootPostEngineInitDone = true;
 		});
-		AddShutdownCleanup(TEXT("package load module start"), [SyncHandle, AsyncHandle, ImportHandle, PostEngineInitHandle]()
+		// The boot's broadcast left OnPostEngineInit empty, so what it holds after that was bound since. Each module's load
+		// is bracketed by these notifications (any load, StartModule's or not, nested or not): what is bound when one starts
+		// belongs to the module whose startup is loading it, and what is bound when it has started is its own. A module
+		// library's load starts before its static initializers run; a statically linked module's, just before its startup.
+		const FDelegateHandle LibraryLoadStartingHandle = FCoreDelegates::GetOnModuleLibraryLoadStarting().AddLambda([](FName Module)
 		{
+			if (GBootPostEngineInitDone)
+			{
+				BeginModuleStart(Module, true);
+			}
+		});
+		// Sent after the library's static initializers, whether or not it loaded. Queuing what they bound now keeps it
+		// apart from what the loading module binds after a failure.
+		const FDelegateHandle LibraryObjectsProcessedHandle = FCoreDelegates::GetOnModuleLibraryObjectsProcessed().AddLambda([](FName Module)
+		{
+			ForgetFailedModuleStarts();
+			if (!GModulesStarting.IsEmpty() && GModulesStarting.Last().bLibraryLoading && GModulesStarting.Last().Module == Module)
+			{
+				QueuePostEngineInitBindings(Module);
+				GModulesStarting.Last().bLibraryLoading = false;
+			}
+		});
+		const FDelegateHandle ModuleStartingHandle = FModuleManager::Get().OnProcessLoadedObjectsCallback().AddLambda([](FName Module, bool)
+		{
+			const bool bLibraryStarted = !GModulesStarting.IsEmpty() && GModulesStarting.Last().Module == Module;
+			if (GBootPostEngineInitDone && !Module.IsNone() && !bLibraryStarted)
+			{
+				BeginModuleStart(Module, false);
+			}
+		});
+		const FDelegateHandle ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddLambda([](FName Module, EModuleChangeReason Reason)
+		{
+			if (Reason == EModuleChangeReason::ModuleUnloaded)
+			{
+				DropQueuedPostEngineInitBindings(Module);
+			}
+			else if (Reason == EModuleChangeReason::ModuleLoaded && !GModulesStarting.IsEmpty())
+			{
+				ForgetFailedModuleStarts();
+				if (GModulesStarting.IsEmpty() || GModulesStarting.Last().Module != Module)
+				{
+					return;
+				}
+				QueuePostEngineInitBindings(Module);
+				GModulesStarting.Pop();
+				// A module loaded outside StartModule (Python's load_module, a direct LoadModule) has its handlers run now, as boot would
+				if (GModulesStarting.IsEmpty() && GStartModuleDepth == 0)
+				{
+					RunPendingPostEngineInit();
+				}
+			}
+		});
+		AddShutdownCleanup(TEXT("package load module start"), [SyncHandle, AsyncHandle, ImportHandle, PostEngineInitHandle, LibraryLoadStartingHandle, LibraryObjectsProcessedHandle, ModuleStartingHandle, ModulesChangedHandle]()
+		{
+			FCoreDelegates::GetOnModuleLibraryLoadStarting().Remove(LibraryLoadStartingHandle);
+			FCoreDelegates::GetOnModuleLibraryObjectsProcessed().Remove(LibraryObjectsProcessedHandle);
+			FModuleManager::Get().OnProcessLoadedObjectsCallback().Remove(ModuleStartingHandle);
+			FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
 			FCoreDelegates::OnSyncLoadPackage.Remove(SyncHandle);
 			FCoreDelegates::GetOnAsyncLoadPackage().Remove(AsyncHandle);
 			FCoreUObjectDelegates::OnImportScriptPackage.Remove(ImportHandle);
@@ -333,10 +452,10 @@ namespace UE::UnrealConsole::OnDemandModules
 	void BroadcastDeferredPostEngineInit()
 	{
 		// A handler can start a module, which would add to the array
-		TArray<FSimpleMulticastDelegate> Deferred = MoveTemp(GDeferredPostEngineInit);
-		for (FSimpleMulticastDelegate& Bindings : Deferred)
+		TArray<TPair<FName, FSimpleMulticastDelegate>> Deferred = MoveTemp(GDeferredPostEngineInit);
+		for (TPair<FName, FSimpleMulticastDelegate>& Entry : Deferred)
 		{
-			Bindings.Broadcast();
+			Entry.Value.Broadcast();
 		}
 	}
 }

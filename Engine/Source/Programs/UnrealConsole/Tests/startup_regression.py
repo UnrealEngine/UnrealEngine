@@ -454,6 +454,15 @@ def _():
     return sorted(a.get_actor_label() for a in actors if a.get_actor_label().startswith("Regression"))
 
 
+@check("level.place_asset", requires=("level.reload_saved_map",))
+def _():
+    # The asset route goes through UPlacementSubsystem's factories, unlike spawning from a class; it returns None
+    # rather than failing when the subsystem or its factories are missing
+    actor = editor_subsystem(unreal.EditorActorSubsystem).spawn_actor_from_object(load("/Engine/BasicShapes/Cube"), unreal.Vector(0, 300, 0))
+    require(actor is not None, "spawn_actor_from_object returned None")
+    return {"class": actor.get_class().get_name(), "mesh": actor.static_mesh_component.static_mesh.get_path_name()}
+
+
 RESULTS["complete"] = True
 write_results()
 failed = [c["name"] for c in RESULTS["checks"] if c["status"] == "fail"]

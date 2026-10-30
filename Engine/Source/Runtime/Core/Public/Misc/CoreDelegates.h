@@ -238,6 +238,13 @@ public:
 	// Called at the end of UEngine::Init, right before loading PostEngineInit modules for both normal execution and commandlets
 	static CORE_API FSimpleMulticastDelegate& GetOnPostEngineInit();
 
+	// Broadcasts OnPostEngineInit, deprecated delegate included, and leaves both empty, so a host that starts modules
+	// later finds only the bindings added since. Bindings added by the calls are called too, for up to 64 rounds; past
+	// that it ensures and leaves what is still bound in place. The bindings are moved out before they are called, so a
+	// listener that removes another listener's binding by handle during the broadcast doesn't stop it being called.
+	// FEngineLoop calls it just before the PostEngineInit delayed-register phase; game thread only.
+	static CORE_API void BroadcastPostEngineInit();
+
 	// Called by the module manager on the game thread before it loads a module's library, and after it has processed the
 	// UObjects that library's static initialization registered. Code running in between, such as that static
 	// initialization, runs before the library's classes exist. The pairs nest when loading a library loads another.
