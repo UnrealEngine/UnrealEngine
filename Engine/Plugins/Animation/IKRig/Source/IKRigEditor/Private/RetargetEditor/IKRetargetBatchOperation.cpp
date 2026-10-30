@@ -19,6 +19,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetProcessor.h"
+#include "RetargetEditor/IKRetargetFrameEvaluator.h"
 #include "RetargetEditor/IKRetargetScopedEditorInstances.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Animation/AnimMontage.h"
@@ -518,43 +519,8 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	TArray<FRawAnimSequenceTrack> BoneTracks;
 	BoneTracks.SetNumZeroed(NumTargetBones);
 
-	// source skeleton data
-	const FRetargetSkeleton& SourceSkeleton = OutProcessor.GetSkeleton(ERetargetSourceOrTarget::Source);
-	const TArray<FName>& SourceBoneNames = SourceSkeleton.BoneNames;
-	const int32 NumSourceBones = SourceBoneNames.Num();
-
-	TArray<FTransform> SourceComponentPose;
-	SourceComponentPose.SetNum(NumSourceBones);
-	
-	// get list of all speed curves referenced by the speed planting ops (if there are any)
-	TArray<FName> SpeedCurveNames;
-	const TArray<FIKRetargetSpeedPlantingOp*> SpeedPlantingOps = Context.IKRetargetAsset->GetAllRetargetOpsOfType<FIKRetargetSpeedPlantingOp>();
-	for (FIKRetargetSpeedPlantingOp* SpeedPlantingOp : SpeedPlantingOps)
-	{
-		SpeedCurveNames.Append(SpeedPlantingOp->GetRequiredSpeedCurves());
-	}
-
-	// build a list of all curve names that are bound to override set properties
-	// this mirrors FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues() for the offline batch path
-	TArray<FName> BoundCurveNames;
-	TMap<FName, float> BoundCurveValues;
-	for (const TTuple<FName, FRetargetOverrideSet>& OverrideSet : Context.IKRetargetAsset->GetOverrideSets())
-	{
-		for (const FRetargetOpOverrides& OpOverrides : OverrideSet.Value.OpOverrides)
-		{
-			for (const FRetargetOpPropertyOverride& PropertyOverride : OpOverrides.PropertyOverrides)
-			{
-				const FName BoundCurveName = PropertyOverride.GetBoundCurveName();
-				if (!BoundCurveName.IsNone())
-				{
-					BoundCurveNames.AddUnique(BoundCurveName);
-				}
-			}
-		}
-	}
-
-	// while retargeting, record a map of (sequence name, curve name) for any curve missing in a sequence
-	TMap<FString, TSet<FName>> MissingSpeedCurves;
+	// retargets each frame the same way as the scripting evaluation does (speed curves, bound curves, profile and override sets)
+	UE::IKRigEditor::Private::FRetargetFrameEvaluator Evaluator(OutProcessor, *Context.IKRetargetAsset, Context.OverrideSetNames);
 	
 	// for each pair of source / target animation sequences
 	for (TPair<UAnimationAsset*, UAnimationAsset*>& Pair : DuplicatedAnimAssets)
@@ -596,15 +562,8 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			BoneTracks[TargetBoneIndex].ScaleKeys.SetNum(NumFrames);
 		}
 
-		// ensure we evaluate the source animation using the skeletal mesh proportions that were evaluated in the viewport
-		FAnimPoseEvaluationOptions EvaluationOptions = FAnimPoseEvaluationOptions();
-		EvaluationOptions.OptionalSkeletalMesh = const_cast<USkeletalMesh*>(SourceSkeleton.SkeletalMesh);
-		// ensure WYSIWYG with editor by ensuring the same root motion is applied to the pose, not to the component
-		EvaluationOptions.bExtractRootMotion = false;
-		EvaluationOptions.bIncorporateRootMotionIntoPose = true;
-
-		// reset playback of ops
-		OutProcessor.OnPlaybackReset();
+		// evaluate the source with the source mesh and reset playback of ops
+		Evaluator.BeginSequence(*SourceSequence);
 		
 		// retarget each frame's pose from source to target
 		for (int32 FrameIndex=0; FrameIndex<NumFrames; ++FrameIndex)
@@ -615,77 +574,8 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 				return;
 			}
 			
-			// get the source global pose
-			FAnimPose SourcePoseAtFrame;
-			UAnimPoseExtensions::GetAnimPoseAtFrame(SourceSequence, FrameIndex, EvaluationOptions, SourcePoseAtFrame);
-
-			// we don't use UAnimPoseExtensions::GetBoneNames as the sequence can store bones that only exist on the
-			// skeleton, but not on the current mesh. This results in indices discrepancy
-			for (int32 BoneIndex = 0; BoneIndex < NumSourceBones; BoneIndex++)
-			{
-				const FName& BoneName = SourceBoneNames[BoneIndex];
-				SourceComponentPose[BoneIndex] = UAnimPoseExtensions::GetBonePose(SourcePoseAtFrame, BoneName, EAnimPoseSpaces::World);
-			}
-			
-			// strip all scale out of the pose values, the translation of a component-space pose has incorporated scale values
-			for (FTransform& Transform : SourceComponentPose)
-			{
-				Transform.SetScale3D(FVector::OneVector);
-			}
-			
-			// calculate the delta time
-			const float TimeAtCurrentFrame = SourceSequence->GetTimeAtFrame(FrameIndex);
-			float DeltaTime = TimeAtCurrentFrame;
-			if (FrameIndex > 0)
-			{
-				const float TimeAtPrevFrame = SourceSequence->GetTimeAtFrame(FrameIndex-1);
-				DeltaTime = TimeAtCurrentFrame - TimeAtPrevFrame;
-			}
-			
-			// get the curve values from the source sequence (for speed-based IK planting)
-			TMap<FName, float> SpeedCurveValues;
-			constexpr bool bForceUseRawData = false;
-			for (const FName& SpeedCurveName : SpeedCurveNames)
-			{
-				if (!SourceSequence->HasCurveData(SpeedCurveName, bForceUseRawData))
-				{
-					TSet<FName>& MissingCurves = MissingSpeedCurves.FindOrAdd(SourceSequence->GetName());
-					MissingCurves.Add(SpeedCurveName);
-					continue;
-				}
-
-				SpeedCurveValues.Add(SpeedCurveName, SourceSequence->EvaluateCurveData(SpeedCurveName, FAnimExtractContext(static_cast<double>(TimeAtCurrentFrame))));
-			}
-
-			// get the settings profile
-			FRetargetProfile SettingsProfile;
-			SettingsProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
-			
-			// let the retargeter scale the input pose
-			OutProcessor.ApplySourceScaleToPose(SourceComponentPose);
-			
-			// Let ops sample data directly from anim sequence
-			OutProcessor.UpdateOpsFromAnimSequence(SourceSequence, TimeAtCurrentFrame);
-
-			// sample curve-bound override values from the source sequence at the current frame time
-			// curves missing from the sequence are left out so the override applies its default value instead
-			BoundCurveValues.Reset();
-			for (const FName& BoundCurveName : BoundCurveNames)
-			{
-				if (SourceSequence->HasCurveData(BoundCurveName, bForceUseRawData))
-				{
-					BoundCurveValues.Add(BoundCurveName, SourceSequence->EvaluateCurveData(BoundCurveName, FAnimExtractContext(static_cast<double>(TimeAtCurrentFrame))));
-				}
-			}
-
-			// run the retargeter
-			FRetargetRunParameters Params;
-			Params.SourceGlobalPose = &SourceComponentPose;
-			Params.Profile = &SettingsProfile;
-			Params.OverrideSetsToApply = Context.OverrideSetNames;
-			Params.BoundCurveValues = BoundCurveNames.IsEmpty() ? nullptr : &BoundCurveValues;
-			Params.DeltaTime = DeltaTime;
-			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(Params);
+			// retarget this frame's pose from source to target
+			const TArray<FTransform>& TargetComponentPose = Evaluator.EvaluateFrame(FrameIndex);
 
 			// convert to a local-space pose
 			TArray<FTransform> TargetLocalPose = TargetComponentPose;
@@ -719,7 +609,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	}
 
 	// warn about any missing curves
-	for (const TPair<FString, TSet<FName>>& Pair : MissingSpeedCurves)
+	for (const TPair<FString, TSet<FName>>& Pair : Evaluator.GetMissingSpeedCurves())
 	{
 		for (const FName& MissingCurve : Pair.Value)
 		{
