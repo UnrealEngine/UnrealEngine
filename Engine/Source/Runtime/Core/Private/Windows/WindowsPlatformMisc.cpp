@@ -48,6 +48,7 @@
 #include "HAL/ThreadHeartBeat.h"
 #include "ProfilingDebugging/ExternalProfiler.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "HAL/Thread.h"
 
 // Resource includes.
 #include "Runtime/Launch/Resources/Windows/resource.h"
@@ -4848,10 +4849,17 @@ const TMap<FString, FString>& FWindowsPlatformMisc::GetConfigRuleVars()
 }
 
 static INetworkListManager* GNetworkListManager = nullptr;
-static bool GNetworkMonitoringInitializedCOM = false;
 
-/** Cached network connection type, updated by NLM events and initial query.
-  * Under the current STA apartment model, both the ConnectivityChanged callback and all reads are serialized on the game thread via window message marshaling. */
+// Keeps the process multithreaded apartment alive without a resident thread, so the NLM object created on the transient
+// setup thread stays valid and COM can deliver events on its own RPC threads. Released in StopNetworkConnectionMonitoring.
+static CO_MTA_USAGE_COOKIE GNetworkMonitoringMTACookie = nullptr;
+
+// Transient thread that creates + subscribes NLM off the boot thread. Joined and deleted in StopNetworkConnectionMonitoring.
+// Deliberately a raw pointer because many callers of PlatformInit never broadcast OnEnginePreExit. This must have no static destructor.
+static FThread* GNetworkMonitoringSetupThread = nullptr;
+
+// Cached network connection type. Written only on the game thread (via ApplyNetworkConnectionType);
+// GetNetworkConnectionType returns it directly and may be called from any thread.
 static ENetworkConnectionType GCachedNetworkConnectionType = ENetworkConnectionType::Unknown;
 
 /**
@@ -4934,23 +4942,22 @@ static ENetworkConnectionType DetermineConnectionTypeFromNLM(INetworkListManager
 /**
  * Queries NLM for the current network connection type. Expensive as it involves COM calls and interface enumeration.
  * Should only be called during init and from NLM event callbacks, not per-frame.
- * The result is stored in GCachedNetworkConnectionType.
  */
-static ENetworkConnectionType QueryNetworkConnectionTypeFromNLM()
+static ENetworkConnectionType QueryNetworkConnectionTypeFromNLM(INetworkListManager* NetworkListManager)
 {
-	if (GNetworkListManager == nullptr)
+	if (NetworkListManager == nullptr)
 	{
 		return ENetworkConnectionType::Unknown;
 	}
 
 	NLM_CONNECTIVITY Connectivity;
-	HRESULT GetConnectivityResult = GNetworkListManager->GetConnectivity(&Connectivity);
+	HRESULT GetConnectivityResult = NetworkListManager->GetConnectivity(&Connectivity);
 	if (SUCCEEDED(GetConnectivityResult))
 	{
 		if (Connectivity & (NLM_CONNECTIVITY_IPV4_INTERNET | NLM_CONNECTIVITY_IPV6_INTERNET |
 			NLM_CONNECTIVITY_IPV4_LOCALNETWORK | NLM_CONNECTIVITY_IPV6_LOCALNETWORK))
 		{
-			return DetermineConnectionTypeFromNLM(GNetworkListManager);
+			return DetermineConnectionTypeFromNLM(NetworkListManager);
 		}
 		else
 		{
@@ -4961,6 +4968,51 @@ static ENetworkConnectionType QueryNetworkConnectionTypeFromNLM()
 	return ENetworkConnectionType::Unknown;
 }
 
+// Applies a resolved connection type. Game thread only. For bInitial, sets the baseline cache + status without a change
+// broadcast (the initial state is a baseline, not a transition). For changes, broadcasts and suppresses redundant no-ops.
+static void ApplyNetworkConnectionType(ENetworkConnectionType ConnectionType, bool bInitial)
+{
+	check(IsInGameThread());
+
+	if (!bInitial && ConnectionType == GCachedNetworkConnectionType)
+	{
+		// NLM can fire ConnectivityChanged for events that don't affect the resolved type (e.g. a VPN connecting while Ethernet stays primary).
+		return;
+	}
+
+	GCachedNetworkConnectionType = ConnectionType;
+
+	if (!bInitial)
+	{
+		UE_LOGF(LogInit, Verbose, "Network connectivity changed (ConnectionType=%d)", static_cast<int32>(ConnectionType));
+		FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
+	}
+
+	FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
+}
+
+// Routes ApplyNetworkConnectionType onto the game thread: inline if already there, else via the task graph, else dropped.
+static void ApplyNetworkConnectionTypeOnGameThread(ENetworkConnectionType ConnectionType, bool bInitial)
+{
+	if (GIsGameThreadIdInitialized && IsInGameThread())
+	{
+		ApplyNetworkConnectionType(ConnectionType, bInitial);
+	}
+	else if (FTaskGraphInterface::IsRunning())
+	{
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [ConnectionType, bInitial]
+		{
+			ApplyNetworkConnectionType(ConnectionType, bInitial);
+		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+	}
+	else
+	{
+		// Off the game thread with no task graph to marshal through (e.g. a minimal program/tool that doesn't consume
+		// network status). Dropping is safe here; Verbose keeps it diagnosable without crying wolf on healthy startups.
+		UE_LOGF(LogInit, Verbose, "Skipped network connection status update (ConnectionType=%d): off game thread, task graph not running.", static_cast<int32>(ConnectionType));
+	}
+}
+
 /**
  * COM event listener that receives network connectivity change notifications from NLM.
  * Registered in StartNetworkConnectionMonitoring, unregistered in StopNetworkConnectionMonitoring.
@@ -4968,8 +5020,17 @@ static ENetworkConnectionType QueryNetworkConnectionTypeFromNLM()
 class FNLMEventListener : public INetworkListManagerEvents
 {
 public:
-	FNLMEventListener() : RefCount(1), Cookie(0), ConnectionPoint(nullptr) {}
-	virtual ~FNLMEventListener() = default;
+	FNLMEventListener() : RefCount(1), Cookie(0), ConnectionPoint(nullptr), OwnedNetworkListManager(nullptr) {}
+	virtual ~FNLMEventListener()
+	{
+		// Released here (not in Unadvise) so an in-flight ConnectivityChanged on a COM RPC thread, which keeps this
+		// listener alive via the connection point's reference, always sees a valid manager. Runs only at refcount 0.
+		if (OwnedNetworkListManager != nullptr)
+		{
+			OwnedNetworkListManager->Release();
+			OwnedNetworkListManager = nullptr;
+		}
+	}
 
 	// IUnknown interface
 
@@ -5008,32 +5069,10 @@ public:
 
 	HRESULT STDMETHODCALLTYPE ConnectivityChanged(NLM_CONNECTIVITY /*NewConnectivity*/) override
 	{
-		// We ignore the raw NLM_CONNECTIVITY bitmask and re-query NLM to also resolve adapter types.
-		const ENetworkConnectionType ConnectionType = QueryNetworkConnectionTypeFromNLM();
-		const ENetworkConnectionType PreviousType = GCachedNetworkConnectionType;
-		GCachedNetworkConnectionType = ConnectionType;
-
-		// NLM can fire ConnectivityChanged for events that don't affect the resolved type (e.g. a VPN connecting while Ethernet stays primary). Skip redundant broadcasts.
-		if (ConnectionType == PreviousType)
-		{
-			return S_OK;
-		}
-
-		UE_LOGF(LogInit, Verbose, "Network connectivity changed (ConnectionType=%d)", static_cast<int32>(ConnectionType));
-
-		if (FTaskGraphInterface::IsRunning())
-		{
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, [ConnectionType]()
-			{
-				FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
-				FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
-			}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
-		}
-		else
-		{
-			// Task graph not running yet (early startup). Set the status synchronously.
-			FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
-		}
+		// Runs on a COM RPC worker thread (MTA). Re-query here, where the call is apartment-correct; marshal only the
+		// resolved type to the game thread, where the cache write, broadcast, and status set happen.
+		const ENetworkConnectionType ConnectionType = QueryNetworkConnectionTypeFromNLM(OwnedNetworkListManager);
+		ApplyNetworkConnectionTypeOnGameThread(ConnectionType, /*bInitial*/ false);
 		return S_OK;
 	}
 
@@ -5064,6 +5103,10 @@ public:
 			return false;
 		}
 
+		// Hold our own reference to the manager so ConnectivityChanged can re-query without touching globals that teardown clears.
+		NetworkListManager->AddRef();
+		OwnedNetworkListManager = NetworkListManager;
+
 		return true;
 	}
 
@@ -5091,6 +5134,9 @@ private:
 
 	// Intermediary between the event source (INetworkListManager) and this listener
 	IConnectionPoint* ConnectionPoint;
+
+	// AddRef'd in Advise; the manager re-queried inside ConnectivityChanged. Owned independently of the global so callbacks never touch teardown-cleared state.
+	INetworkListManager* OwnedNetworkListManager;
 };
 
 static FNLMEventListener* GNLMEventListener = nullptr;
@@ -5100,31 +5146,26 @@ ENetworkConnectionType FWindowsPlatformMisc::GetNetworkConnectionType()
 	return GCachedNetworkConnectionType;
 }
 
-void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
+// Creates + subscribes NLM and seeds the initial connection type. Runs on GNetworkMonitoringSetupThread.
+static void SetupNetworkConnectionMonitoring()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsPlatformMisc::StartNetworkConnectionMonitoring);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsPlatformMisc::NetworkConnectionMonitoringSetup);
 
-	check(GNetworkListManager == nullptr && GNLMEventListener == nullptr);
-
-	// COM must be initialized on this thread before we can create COM objects.
-	// This defaults to a single-threaded apartment (COINIT_APARTMENTTHREADED), which means NLM callbacks are marshaled to this thread via window messages.
-	// Callbacks will only fire when the game thread pumps messages (FWindowsPlatformApplicationMisc::PumpMessages), so there may be latency under heavy game-thread load.
-	// This also guarantees that callbacks and teardown are serialized on the same thread, avoiding races.
-	if (!FWindowsPlatformMisc::CoInitialize())
+	// Join the MTA so this thread can make COM calls while creating the object. The object outlives this thread via the usage cookie.
+	HRESULT CoInitResult = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	const bool bCoInitialized = (CoInitResult == S_OK || CoInitResult == S_FALSE);
+	if (!bCoInitialized)
 	{
-		UE_LOGF(LogInit, Log, "Failed to initialize COM for network monitoring");
+		UE_LOGF(LogInit, Log, "Failed to initialize COM (MTA) for network monitoring (HRESULT=0x%08X)", CoInitResult);
 		return;
 	}
-	
-	GNetworkMonitoringInitializedCOM = true;
 
 	HRESULT CoCreateInstanceResult = CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL, IID_INetworkListManager, (void**)&GNetworkListManager);
 	if (FAILED(CoCreateInstanceResult) || GNetworkListManager == nullptr)
 	{
 		UE_LOGF(LogInit, Log, "Failed to create INetworkListManager for network monitoring (HRESULT=0x%08X)", CoCreateInstanceResult);
 		GNetworkListManager = nullptr;
-		FWindowsPlatformMisc::CoUninitialize();
-		GNetworkMonitoringInitializedCOM = false;
+		::CoUninitialize();
 		return;
 	}
 
@@ -5136,15 +5177,45 @@ void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
 		GNLMEventListener = nullptr;
 		GNetworkListManager->Release();
 		GNetworkListManager = nullptr;
-		FWindowsPlatformMisc::CoUninitialize();
-		GNetworkMonitoringInitializedCOM = false;
+		::CoUninitialize();
 		return;
 	}
 
-	// Set the initial network connection status.
-	const ENetworkConnectionType InitialConnectionType = QueryNetworkConnectionTypeFromNLM();
-	GCachedNetworkConnectionType = InitialConnectionType;
-	SetNetworkConnectionStatus(NetworkConnectionTypeToStatus(InitialConnectionType));
+	// Establish the initial status on the game thread (no change broadcast), matching the original init behavior.
+	const ENetworkConnectionType InitialConnectionType = QueryNetworkConnectionTypeFromNLM(GNetworkListManager);
+	ApplyNetworkConnectionTypeOnGameThread(InitialConnectionType, /*bInitial*/ true);
+
+	// Leave the MTA on this thread; the usage cookie keeps the apartment (and the object/subscription) alive.
+	::CoUninitialize();
+}
+
+void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsPlatformMisc::StartNetworkConnectionMonitoring);
+
+	check(GNetworkListManager == nullptr && GNLMEventListener == nullptr);
+
+	// Keep an MTA alive for the whole monitoring lifetime without a dedicated thread. The NLM object is created in the MTA
+	// on the transient setup thread below; this cookie ensures it (and its event subscription) survive after that thread exits,
+	// and COM delivers ConnectivityChanged on its own RPC threads. Released in StopNetworkConnectionMonitoring.
+	HRESULT IncrementResult = CoIncrementMTAUsage(&GNetworkMonitoringMTACookie);
+	if (FAILED(IncrementResult))
+	{
+		UE_LOGF(LogInit, Log, "Failed to keep COM MTA alive for network monitoring (HRESULT=0x%08X)", IncrementResult);
+		GNetworkMonitoringMTACookie = nullptr;
+		return;
+	}
+
+	// Do the expensive NLM creation + subscription + initial query off the boot thread. This is what used to cost ~34ms
+	// on the game thread during PlatformInit. The thread exits once setup is done; the MTA usage cookie keeps the object alive.
+	if (FPlatformProcess::SupportsMultithreading())
+	{
+		GNetworkMonitoringSetupThread = new FThread(TEXT("NetworkConnectionMonitoringSetup"), &SetupNetworkConnectionMonitoring);
+	}
+	else
+	{
+		SetupNetworkConnectionMonitoring();
+	}
 
 	// Register cleanup on OnEnginePreExit - this fires before OnPreExit and OnExit.
 	// We must clean it up earlier than PlatformTearDown because its callbacks can crash at that point
@@ -5153,8 +5224,16 @@ void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
 
 void FWindowsPlatformMisc::StopNetworkConnectionMonitoring()
 {
-	// Safe to access GNetworkListManager without a lock here: under the single-threaded COM apartment (COINIT_APARTMENTTHREADED), both the ConnectivityChanged callback and this teardown run on the same thread (the game thread), so they are serialized.
-	// If the apartment model is ever changed to multithreaded (COINIT_MULTITHREADED), a mutex or ref-counting guard would be needed.
+	// Ensure the background setup thread has finished before we tear anything down, so create/advise can't still be in flight.
+	if (GNetworkMonitoringSetupThread != nullptr)
+	{
+		GNetworkMonitoringSetupThread->Join();
+		delete GNetworkMonitoringSetupThread;
+		GNetworkMonitoringSetupThread = nullptr;
+	}
+
+	// Stop new callbacks. An in-flight ConnectivityChanged on an RPC thread keeps the listener (and, via its owned reference,
+	// the manager) alive until it returns, so releasing our references here cannot free anything mid-callback.
 	if (GNLMEventListener != nullptr)
 	{
 		GNLMEventListener->Unadvise();
@@ -5168,10 +5247,11 @@ void FWindowsPlatformMisc::StopNetworkConnectionMonitoring()
 		GNetworkListManager = nullptr;
 	}
 
-	if (GNetworkMonitoringInitializedCOM)
+	// Release the MTA we pinned in StartNetworkConnectionMonitoring.
+	if (GNetworkMonitoringMTACookie != nullptr)
 	{
-		FWindowsPlatformMisc::CoUninitialize();
-		GNetworkMonitoringInitializedCOM = false;
+		CoDecrementMTAUsage(GNetworkMonitoringMTACookie);
+		GNetworkMonitoringMTACookie = nullptr;
 	}
 }
 

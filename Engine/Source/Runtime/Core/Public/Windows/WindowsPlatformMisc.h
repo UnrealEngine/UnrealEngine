@@ -355,13 +355,13 @@ struct FWindowsPlatformMisc
 
 	/**
 	 * Starts event-driven network connection monitoring via INetworkListManagerEvents.
-	 * Called from PlatformInit(). Updates network connection status on connectivity changes.
+	 * Called from PlatformInit(). The NLM/COM setup runs on a background thread (multithreaded apartment).
 	 */
 	static CORE_API void StartNetworkConnectionMonitoring();
 
 	/**
 	 * Stops network connection monitoring and releases NLM COM resources.
-	 * Called from PlatformTearDown().
+	 * Called via FCoreDelegates::OnEnginePreExit.
 	 */
 	static CORE_API void StopNetworkConnectionMonitoring();
 
