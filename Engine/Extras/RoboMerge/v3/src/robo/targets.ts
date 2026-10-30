@@ -846,7 +846,6 @@ Algorithm:
 type OtherBotInfo = {
 	firstHopBranches: Set<Branch>
 	commands: string[]
-	aliasOrName: string
 }
 
 /** Whether `name` is a macro anywhere in the bot: bot-wide or on any of its nodes. */
@@ -897,8 +896,7 @@ export function processOtherBotTargets(
 		if (!info) {
 			info = {
 				firstHopBranches: new Set<Branch>(),
-				commands: [],
-				aliasOrName: bg.config.aliases.length > 0 ? bg.config.aliases[0] : bg.botname
+				commands: []
 			}
 			otherBotInfo.set(key, info)
 		}
@@ -1020,15 +1018,12 @@ export function processOtherBotTargets(
 	// no more errors after this point: add or do not add.
 	// (we allow some non-viable routes for simplicity: if we want to catch them, do so above)
 
-	// always use bot aliases here if available, on the assumption that they are the more obfuscated/less
-	// likely to trip up commit hooks
-
-	for (const info of otherBotInfo.values()) {
+	for (const [botName, info] of otherBotInfo) {
 		for (const firstHop of info.firstHopBranches) {
 			for (const action of actions) {
 				if (action.branch === firstHop) {
 					// slight hack here: mergemode is always normal and branchName is all the original commands/flags unaltered
-					action.furtherMerges.push({branchName: info.commands.join(' '), mergeMode: 'normal', otherBot: info.aliasOrName})
+					action.furtherMerges.push({branchName: info.commands.join(' '), mergeMode: 'normal', otherBot: botName})
 				}
 			}
 		}
