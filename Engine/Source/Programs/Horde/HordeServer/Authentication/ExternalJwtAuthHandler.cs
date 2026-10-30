@@ -182,7 +182,7 @@ namespace HordeServer.Authentication
 			});
 		}
 
-		private class StrictTokenHandler : JwtSecurityTokenHandler
+		internal class StrictTokenHandler : JwtSecurityTokenHandler
 		{
 			public override ClaimsPrincipal ValidateToken(string token, TokenValidationParameters validationParameters, out SecurityToken validatedToken)
 			{

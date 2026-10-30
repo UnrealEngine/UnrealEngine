@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using EpicGames.Horde.Server;
 using EpicGames.Horde.Utilities;
+using HordeServer.Authentication;
 using HordeServer.Configuration;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Logging;
@@ -415,6 +416,13 @@ namespace HordeServer
 		public string? AdminClaimValue { get; set; }
 
 		/// <summary>
+		/// External OIDC issuers whose bearer tokens are accepted, for example for service accounts managed outside Horde.
+		/// Principals from these issuers receive an external subject claim, and any external roles listed for them in the
+		/// global config. The global config does not load if a role would give them the admin claim.
+		/// </summary>
+		public List<ExternalIssuerConfig> ExternalIssuers { get; set; } = new List<ExternalIssuerConfig>();
+
+		/// <summary>
 		/// Whether to enable Cors, generally for development purposes
 		/// </summary>
 		public bool CorsEnabled { get; set; } = false;
@@ -572,6 +580,46 @@ namespace HordeServer
 			if (AuthMethod != AuthMethod.Anonymous && IsDefaultServerUrlUsed() && logger != null)
 			{
 				logger.LogError("Configure {Setting} in server settings when non-anonymous auth method is used", nameof(ServerUrl));
+			}
+
+			HashSet<string> externalIssuerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> externalSubjectPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (ExternalIssuerConfig externalIssuer in ExternalIssuers)
+			{
+				externalIssuer.Validate();
+
+				// Without debug mode the discovery document has to come over HTTPS. Left to the authentication handler, an issuer that does
+				// not would fail requests for every scheme, when the handler is first used, instead of failing here.
+				foreach (string address in new[] { externalIssuer.Issuer, externalIssuer.MetadataAddress ?? String.Empty }.Where(x => x.Length > 0))
+				{
+					if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? addressUri) || (addressUri.Scheme != Uri.UriSchemeHttps && !(OidcDebugMode && addressUri.Scheme == Uri.UriSchemeHttp)))
+					{
+						throw new ArgumentException($"Settings key '{nameof(ExternalIssuers)}': issuer '{externalIssuer.Name}' needs an absolute HTTPS URL for its Issuer and MetadataAddress (HTTP is allowed only with {nameof(OidcDebugMode)})");
+					}
+				}
+
+				if (!externalIssuerNames.Add(externalIssuer.Name))
+				{
+					throw new ArgumentException($"Settings key '{nameof(ExternalIssuers)}' contains more than one issuer named '{externalIssuer.Name}'");
+				}
+
+				// Two issuers with the same prefix would produce the same external subject, and so the same Horde user and roles
+				if (!externalSubjectPrefixes.Add(externalIssuer.EffectiveSubjectPrefix))
+				{
+					throw new ArgumentException($"Settings key '{nameof(ExternalIssuers)}' contains more than one issuer with the subject prefix '{externalIssuer.EffectiveSubjectPrefix}'");
+				}
+
+				// Tokens that Horde issues itself are handled by another scheme, and must not be claimed by this one
+				if (String.Equals(externalIssuer.Issuer.TrimEnd('/'), (JwtIssuer ?? String.Empty).TrimEnd('/'), StringComparison.Ordinal))
+				{
+					throw new ArgumentException($"Settings key '{nameof(ExternalIssuers)}': issuer '{externalIssuer.Name}' has the same Issuer as this server's own tokens");
+				}
+
+				// Tokens from the issuer that users sign in with are handled as users, and would be handled a second time here
+				if (!String.IsNullOrEmpty(OidcAuthority) && String.Equals(externalIssuer.Issuer.TrimEnd('/'), OidcAuthority.TrimEnd('/'), StringComparison.Ordinal))
+				{
+					throw new ArgumentException($"Settings key '{nameof(ExternalIssuers)}': issuer '{externalIssuer.Name}' has the same Issuer as '{nameof(OidcAuthority)}', which users sign in with");
+				}
 			}
 		}
 	}

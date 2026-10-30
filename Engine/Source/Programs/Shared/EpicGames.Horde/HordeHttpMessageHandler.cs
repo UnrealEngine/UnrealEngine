@@ -20,9 +20,16 @@ namespace EpicGames.Horde
 	class HordeHttpMessageHandler : IHordeHttpMessageHandler, IDisposable
 	{
 		readonly HttpMessageHandler _instance;
+		readonly Lazy<HttpMessageHandler> _tokenExchangeInstance = new(() => HttpMessageHandlers.CreateNoRedirectHandler());
 
 		/// <inheritdoc/>
 		public HttpMessageHandler Instance => _instance;
+
+		// A request that carries a credential, such as a token exchange, never follows a redirect. It has no timeout or retries here,
+		// because its caller decides when to give up and when to try again. Created when first used, since most clients never exchange.
+
+		/// <inheritdoc/>
+		public HttpMessageHandler TokenExchangeInstance => _tokenExchangeInstance.Value;
 
 		/// <summary>
 		/// Constructor
@@ -37,7 +44,19 @@ namespace EpicGames.Horde
 
 		/// <inheritdoc/>
 		public void Dispose()
-			=> _instance.Dispose();
+		{
+			try
+			{
+				_instance.Dispose();
+			}
+			finally
+			{
+				if (_tokenExchangeInstance.IsValueCreated)
+				{
+					_tokenExchangeInstance.Value.Dispose();
+				}
+			}
+		}
 
 		/// <summary>
 		/// Create a default timeout retry policy

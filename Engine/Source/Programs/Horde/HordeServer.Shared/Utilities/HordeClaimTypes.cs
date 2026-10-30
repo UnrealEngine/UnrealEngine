@@ -85,6 +85,21 @@ namespace HordeServer.Utilities
 		public const string ExternalIssueUser = Prefix + "external-issue-user";
 
 		/// <summary>
+		/// Claim for a principal authenticated by an external token issuer, in the form "{prefix}:{subject}"
+		/// </summary>
+		public const string ExternalSubject = Prefix + "external-subject";
+
+		/// <summary>
+		/// Claim that ACL entries match to grant access to a service account. Set from the claims of the account.
+		/// </summary>
+		public const string ServiceAccount = Prefix + "service-account";
+
+		/// <summary>
+		/// Claim for an external role granted through the global config. Values are role ids.
+		/// </summary>
+		public const string ExternalRole = Prefix + "external-role";
+
+		/// <summary>
 		/// Claim identifying an agent as executing a particular lease
 		/// </summary>
 		public const string Lease = Prefix + "lease";
@@ -113,6 +128,13 @@ namespace HordeServer.Utilities
 		/// Claim allowing a certain namespace and/or path to be written to. Value may be a namespace name, or a subpath (eg. ns:a/b will only allow blobs and refs with an a/b prefix to be written).
 		/// </summary>
 		public const string WriteNamespace = Prefix + "write-namespace";
+
+		/// <summary>
+		/// Tests whether a claim type is one of Horde's own, as opposed to a standard or third-party type
+		/// </summary>
+		/// <param name="claimType">Type of the claim</param>
+		public static bool IsHordeClaimType(string claimType)
+			=> claimType.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);
 	}
 
 	/// <summary>

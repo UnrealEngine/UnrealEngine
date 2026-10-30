@@ -340,7 +340,7 @@ namespace EpicGames.Horde
 		private const string AllowInteractiveLoginHeaderKey = "Horde-AllowInteractiveLogin";
 		private static readonly HttpRequestOptionsKey<bool> s_allowInteractiveLogin = new(AllowInteractiveLoginHeaderKey);
 
-		readonly OidcAuthState _authHandlerState;
+		readonly IOidcAuthState _authHandlerState;
 		readonly IHordeHttpMessageHandler _baseHttpMessageHandler;
 		private readonly ITokenStore _tokenStore;
 		private readonly HordeAuthConfigProvider _hordeAuthConfigProvider;
@@ -356,14 +356,26 @@ namespace EpicGames.Horde
 		{
 			_baseHttpMessageHandler = baseHttpMessageHandler;
 
+			IStaticAccessTokenProvider staticAccessTokenProvider = new HordeStaticAccessTokenProvider(hordeOptions);
+			IClock clock = new DefaultClock();
+
+			// An explicit access token always wins. Otherwise, a configured credential is exchanged for tokens, which are renewed as
+			// they age. Otherwise, the user logs in interactively. This is decided here, once, and first: a setting that cannot be used
+			// throws before anything that needs disposing has been created.
+			TokenExchangeAuthState? tokenExchangeState = null;
+			TokenExchangeAuthStateConfig? tokenExchangeConfig = (staticAccessTokenProvider.AccessToken == null) ? hordeOptions.Value.TokenExchange.TryCreateConfig(serverUrl) : null;
+			if (tokenExchangeConfig != null)
+			{
+				tokenExchangeState = new TokenExchangeAuthState(_baseHttpMessageHandler.TokenExchangeInstance, tokenExchangeConfig, clock, loggerFactory.CreateLogger<TokenExchangeAuthState>());
+			}
+
 			_tokenStore = TokenStoreFactory.CreateTokenStore(loggerFactory);
 			_hordeAuthConfigProvider =
 				new HordeAuthConfigProvider(_baseHttpMessageHandler.Instance, serverUrl, loggerFactory.CreateLogger<HordeAuthConfigProvider>());
 			IOidcTokenManager oidcTokenManager = new HordeOidcTokenManager(_hordeAuthConfigProvider, _tokenStore, loggerFactory.CreateLogger<HordeOidcTokenManager>(), loggerFactory);
-			IStaticAccessTokenProvider staticAccessTokenProvider = new HordeStaticAccessTokenProvider(hordeOptions);
 			HttpOidcAuthHandlerConfig httpOidcAuthHandlerConfig = HordeOptionsToIHttpOidcAuthHandlerConfig(hordeOptions.Value);
-			IClock clock = new DefaultClock();
-			_authHandlerState = new OidcAuthState(oidcTokenManager, staticAccessTokenProvider, clock, _hordeAuthConfigProvider, loggerFactory.CreateLogger<OidcAuthState>());
+
+			_authHandlerState = (IOidcAuthState?)tokenExchangeState ?? new OidcAuthState(oidcTokenManager, staticAccessTokenProvider, clock, _hordeAuthConfigProvider, loggerFactory.CreateLogger<OidcAuthState>());
 			_authHttpMessageHandler = new HttpOidcAuthHandler(_baseHttpMessageHandler.Instance, _authHandlerState, httpOidcAuthHandlerConfig, loggerFactory.CreateLogger<HttpOidcAuthHandler>());
 
 			_authHandlerState.OnStateChanged += NotifyAuthStateChanged;
@@ -374,7 +386,10 @@ namespace EpicGames.Horde
 		{
 			_authHandlerState.OnStateChanged -= NotifyAuthStateChanged;
 
-			await _authHandlerState.DisposeAsync();
+			if (_authHandlerState is IAsyncDisposable disposableAuthState)
+			{
+				await disposableAuthState.DisposeAsync();
+			}
 			_hordeAuthConfigProvider.Dispose();
 			_tokenStore.Dispose();
 			await base.DisposeAsync();

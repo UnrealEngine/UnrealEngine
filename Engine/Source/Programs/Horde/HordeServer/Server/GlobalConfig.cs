@@ -10,6 +10,7 @@ using EpicGames.Core;
 using EpicGames.Horde.Acls;
 using HordeServer.Accounts;
 using HordeServer.Acls;
+using HordeServer.Authentication;
 using HordeServer.Configuration;
 using HordeServer.Dashboard;
 using HordeServer.Plugins;
@@ -101,12 +102,28 @@ namespace HordeServer.Server
 		public AclConfig Acl { get; set; } = new AclConfig();
 
 		/// <summary>
+		/// Roles granted to principals from external issuers (see the ExternalIssuers server setting). ACL entries match a
+		/// role through the http://epicgames.com/ue/horde/external-role claim.
+		/// </summary>
+		public List<ExternalRoleConfig> ExternalRoles { get; set; } = new List<ExternalRoleConfig>();
+
+		/// <summary>
 		/// Accessor for the ACL scope lookup
 		/// </summary>
 		[JsonIgnore]
 		public IReadOnlyDictionary<AclScopeName, AclConfig> AclScopes => _aclLookup;
 
 		private readonly Dictionary<AclScopeName, AclConfig> _aclLookup = new Dictionary<AclScopeName, AclConfig>();
+
+		// Subjects are matched exactly, as the issuer wrote them
+		private readonly Dictionary<string, List<ExternalRoleConfig>> _externalRolesBySubject = new Dictionary<string, List<ExternalRoleConfig>>(StringComparer.Ordinal);
+
+		/// <summary>
+		/// Gets the external roles held by an external subject
+		/// </summary>
+		/// <param name="externalSubject">External subject, in the form "{prefix}:{subject}"</param>
+		public IReadOnlyList<ExternalRoleConfig> FindExternalRolesForSubject(string externalSubject)
+			=> _externalRolesBySubject.TryGetValue(externalSubject, out List<ExternalRoleConfig>? roles) ? roles : [];
 
 		/// <inheritdoc cref="AclConfig.Authorize(AclAction, ClaimsPrincipal)"/>
 		public bool Authorize(AclAction action, ClaimsPrincipal user)
@@ -178,9 +195,158 @@ namespace HordeServer.Server
 
 			Dashboard.PostLoad();
 			Timeouts.PostLoad();
+			PostLoadExternalRoles(serverSettings, logger);
 
 			_aclLookup.Clear();
 			BuildAclScopeLookup(Acl, _aclLookup);
+		}
+
+		void PostLoadExternalRoles(ServerSettings serverSettings, ILogger? logger)
+		{
+			_externalRolesBySubject.Clear();
+
+			if (serverSettings.ExternalIssuers.Count > 0 || ExternalRoles.Count > 0)
+			{
+				// Entries that match any external subject, or every principal, rather than one that is listed as a member. An external
+				// subject that no role lists is still authenticated, and it carries these claims: its user and name claims are its
+				// subject, which starts with the prefix of the issuer. An entry for a role id that no config defines grants nothing, and is
+				// checked if a role of that id is added. The user id claim is assigned at first sign-in, so an entry for one cannot be
+				// matched here.
+				CheckNoReservedActions("External principals", claim => IsClaimOfType(claim, HordeClaimTypes.ExternalSubject) || IsClaimOfType(claim, HordeClaimTypes.Version) || IsExternalSubjectIdentityClaim(claim, serverSettings));
+			}
+
+			HashSet<string> roleIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			for (int idx = 0; idx < ExternalRoles.Count; idx++)
+			{
+				ExternalRoleConfig role = ExternalRoles[idx];
+				if (String.IsNullOrWhiteSpace(role.Id))
+				{
+					throw new InvalidOperationException($"External role at index {idx} has no Id");
+				}
+				if (!roleIds.Add(role.Id))
+				{
+					throw new InvalidOperationException($"External role '{role.Id}' is defined more than once");
+				}
+				if (String.IsNullOrWhiteSpace(role.Owner))
+				{
+					throw new InvalidOperationException($"External role '{role.Id}' has no Owner");
+				}
+
+				// A list written as null in the config file replaces the empty default
+				role.Claims ??= new List<AclClaimConfig>();
+				role.Members ??= new List<string>();
+				if (role.Claims.Any(x => x == null || String.IsNullOrEmpty(x.Type) || x.Value == null))
+				{
+					throw new InvalidOperationException($"External role '{role.Id}' has a claim with no type or no value");
+				}
+				if (role.Members.Any(x => String.IsNullOrWhiteSpace(x)))
+				{
+					throw new InvalidOperationException($"External role '{role.Id}' has an empty member");
+				}
+
+				foreach (AclClaimConfig claim in role.Claims)
+				{
+					if (IsReservedExternalRoleClaim(claim, serverSettings))
+					{
+						throw new InvalidOperationException($"External role '{role.Id}' cannot grant the claim {claim.Type}={claim.Value}");
+					}
+				}
+
+				// The ACL has been loaded for every scope by now (plugins register their scopes in their PostLoad), so this
+				// covers entries in projects and streams as well as the root.
+				CheckNoReservedActions($"External role '{role.Id}'", claim => IsClaimOfType(claim, HordeClaimTypes.ExternalRole) && String.Equals(claim.Value, role.Id, StringComparison.Ordinal));
+				foreach (AclClaimConfig conferred in role.Claims)
+				{
+					CheckNoReservedActions($"External role '{role.Id}', through the claim {conferred.Type}={conferred.Value},", claim => IsSameClaim(claim, conferred));
+				}
+
+				foreach (string member in role.Members)
+				{
+					// The identity claims every principal of this subject carries are matchable by ACL entries too
+					CheckNoReservedActions($"External subject '{member}'", claim => (IsClaimOfType(claim, HordeClaimTypes.User) || IsClaimOfType(claim, HordeClaimTypes.ExternalSubject) || IsClaimOfType(claim, ClaimTypes.Name)) && String.Equals(claim.Value, member, StringComparison.Ordinal));
+
+					if (!serverSettings.ExternalIssuers.Any(x => member.StartsWith(x.EffectiveSubjectPrefix + ":", StringComparison.Ordinal)))
+					{
+						// Not an error, so a mistake in a role cannot stop the whole config from loading. It would otherwise be silent.
+						logger?.LogWarning("External role '{RoleId}' lists member '{Member}', which does not start with the subject prefix of any configured external issuer", role.Id, member);
+					}
+
+					if (!_externalRolesBySubject.TryGetValue(member, out List<ExternalRoleConfig>? memberRoles))
+					{
+						memberRoles = new List<ExternalRoleConfig>();
+						_externalRolesBySubject.Add(member, memberRoles);
+					}
+					memberRoles.Add(role);
+				}
+			}
+		}
+
+		// External roles may not make anyone an administrator, or impersonate another identity. Claim types are compared
+		// case-insensitively, matching ClaimsIdentity.HasClaim.
+		static bool IsReservedExternalRoleClaim(AclClaimConfig claim, ServerSettings serverSettings)
+		{
+			if (IsClaim(claim, HordeClaims.AdminClaim.Type, HordeClaims.AdminClaim.Value))
+			{
+				return true;
+			}
+			if (!String.IsNullOrEmpty(serverSettings.AdminClaimType) && IsClaim(claim, serverSettings.AdminClaimType, serverSettings.AdminClaimValue))
+			{
+				return true;
+			}
+
+			// Horde reads most of its own claim types directly, outside the ACL (agent and session identity, leases, storage
+			// namespaces, the account id, the user that external issues are filed as), so a role may confer only the few that ACL entries
+			// match. Anything else that is Horde's is refused, including claim types added later. Claim types that Horde does not define
+			// are the config's own, but code can read some of them directly too, such as a role name that a service checks.
+			string[] allowedHordeClaimTypes = [HordeClaimTypes.Role, HordeClaimTypes.Group, HordeClaimTypes.PerforceUser, HordeClaimTypes.ServiceAccount];
+			return HordeClaimTypes.IsHordeClaimType(claim.Type) && !allowedHordeClaimTypes.Contains(claim.Type, StringComparer.OrdinalIgnoreCase);
+		}
+
+		// An ACL claim that names a subject of a configured issuer, through the user, name or external-subject claim that every principal
+		// of that subject carries
+		static bool IsExternalSubjectIdentityClaim(AclClaimConfig claim, ServerSettings serverSettings)
+		{
+			if (!IsClaimOfType(claim, HordeClaimTypes.User) && !IsClaimOfType(claim, HordeClaimTypes.ExternalSubject) && !IsClaimOfType(claim, ClaimTypes.Name))
+			{
+				return false;
+			}
+			return claim.Value != null && serverSettings.ExternalIssuers.Any(x => claim.Value.StartsWith(x.EffectiveSubjectPrefix + ":", StringComparison.Ordinal));
+		}
+
+		static bool IsClaim(AclClaimConfig claim, string type, string? value)
+			=> String.Equals(claim.Type, type, StringComparison.OrdinalIgnoreCase) && String.Equals(claim.Value, value, StringComparison.Ordinal);
+
+		static bool IsClaimOfType(AclClaimConfig claim, string type)
+			=> String.Equals(claim.Type, type, StringComparison.OrdinalIgnoreCase);
+
+		static bool IsSameClaim(AclClaimConfig claim, AclClaimConfig other)
+			=> IsClaim(claim, other.Type, other.Value);
+
+		// An external principal must not be granted any reserved action, in any scope. Horde ACLs have no deny entries, so the
+		// only place to enforce this is when the config is loaded.
+		void CheckNoReservedActions(string who, Predicate<AclClaimConfig> matchesClaim)
+		{
+			// The built-in roles of the default ACL (agent registration, configure-projects and so on) are the parent of the root scope,
+			// and a claim that matches one of them grants its actions in every scope, so they are checked as well
+			List<AclConfig> roots = [Acl];
+			if (Acl.Parent != null)
+			{
+				roots.Add(Acl.Parent);
+			}
+
+			foreach (AclConfig root in roots)
+			{
+				foreach ((AclScopeName scope, HashSet<AclAction> actions) in root.FindEntitlements(matchesClaim))
+				{
+					foreach (AclAction reserved in ExternalRoleConfig.ReservedActions)
+					{
+						if (actions.Contains(reserved))
+						{
+							throw new InvalidOperationException($"{who} would be granted the reserved action {reserved.Name} in scope {scope}. External principals cannot hold actions that mint credentials or change configuration.");
+						}
+					}
+				}
+			}
 		}
 
 		/// <summary>

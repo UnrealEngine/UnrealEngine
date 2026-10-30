@@ -573,6 +573,13 @@ namespace HordeServer
 				schemes.Add(ExternalJwtAuthHandler.AuthenticationScheme);
 			}
 
+			foreach (ExternalIssuerConfig externalIssuer in settings.ExternalIssuers)
+			{
+				ExternalIssuerAuthHandler externalIssuerHandler = new(externalIssuer, !settings.OidcDebugMode);
+				externalIssuerHandler.AddConfiguration(authBuilder);
+				schemes.Add(externalIssuer.AuthenticationScheme);
+			}
+
 			services.AddAuthorization(options =>
 				{
 					options.DefaultPolicy = new AuthorizationPolicyBuilder(schemes.ToArray())

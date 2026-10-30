@@ -156,19 +156,36 @@ namespace EpicGames.Core
 			}
 		}
 
-		private static SocketsHttpHandler InternalCreateDefaultHandler()
+		/// <summary>
+		/// Creates a handler like <see cref="CreateDefaultHandler"/> that does not follow redirects. For a request whose body must
+		/// not be sent anywhere but the address it was built for, such as one that carries a credential.
+		/// </summary>
+		public static HttpMessageHandler CreateNoRedirectHandler()
+		{
+			if (UseIpv6DnsResolving)
+			{
+				return new NonOwningHandler(s_noRedirectHandler.Value);
+			}
+			else
+			{
+				return new NonOwningHandler(s_noRedirectIpv4OnlyHandler.Value);
+			}
+		}
+
+		private static SocketsHttpHandler InternalCreateDefaultHandler(bool allowAutoRedirect = true)
 		{
 			return new SocketsHttpHandler
 			{
+				AllowAutoRedirect = allowAutoRedirect,
 				ConnectTimeout = TimeSpan.FromSeconds(25),
 				PooledConnectionLifetime = TimeSpan.FromMinutes(15),
 				PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5),
 			};
 		}
 
-		private static SocketsHttpHandler InternalCreateIpv4OnlyHandler()
+		private static SocketsHttpHandler InternalCreateIpv4OnlyHandler(bool allowAutoRedirect = true)
 		{
-			SocketsHttpHandler socketHandler = InternalCreateDefaultHandler();
+			SocketsHttpHandler socketHandler = InternalCreateDefaultHandler(allowAutoRedirect);
 			socketHandler.ConnectCallback = async (ctx, ct) =>
 			{
 				string host = ctx.DnsEndPoint.Host;
@@ -222,7 +239,9 @@ namespace EpicGames.Core
 #pragma warning restore CA2215 // Dispose objects before losing scope
 		}
 
-		private static readonly Lazy<SocketsHttpHandler> s_defaultHandler = new(InternalCreateDefaultHandler);
-		private static readonly Lazy<SocketsHttpHandler> s_ipv4OnlyHandler = new(InternalCreateIpv4OnlyHandler);
+		private static readonly Lazy<SocketsHttpHandler> s_defaultHandler = new(() => InternalCreateDefaultHandler());
+		private static readonly Lazy<SocketsHttpHandler> s_ipv4OnlyHandler = new(() => InternalCreateIpv4OnlyHandler());
+		private static readonly Lazy<SocketsHttpHandler> s_noRedirectHandler = new(() => InternalCreateDefaultHandler(false));
+		private static readonly Lazy<SocketsHttpHandler> s_noRedirectIpv4OnlyHandler = new(() => InternalCreateIpv4OnlyHandler(false));
 	}
 }

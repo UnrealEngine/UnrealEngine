@@ -8,6 +8,7 @@ using System.Runtime.Versioning;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EpicGames.Core;
+using EpicGames.Horde.Auth;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Utilities;
 using Microsoft.Win32;
@@ -35,6 +36,12 @@ namespace EpicGames.Horde
 		/// Whether to allow opening a browser window to prompt for authentication
 		/// </summary>
 		public bool AllowAuthPrompt { get; set; } = true;
+
+		/// <summary>
+		/// Options for getting access tokens by exchanging a long-lived credential, for services and scripts that cannot log in
+		/// interactively. Used only when no <see cref="AccessToken"/> is set when the client is created.
+		/// </summary>
+		public HordeTokenExchangeOptions TokenExchange { get; } = new HordeTokenExchangeOptions();
 
 		/// <summary>
 		/// Options for creating new bundles
