@@ -33,7 +33,10 @@ DECLARE_DELEGATE_OneParam(FOnInteractiveProcessOutput, const FString&);
 /** Options for process I/O and lifetime. */
 struct FInteractiveProcessSettings
 {
-	/** Directory to start the process in. Empty inherits the current working directory. */
+	/**
+	 * Directory to start the process in. Empty inherits the current working directory.
+	 * Linux ignores it, because FUnixPlatformProcess::CreateProc does not apply a working directory.
+	 */
 	FString WorkingDirectory;
 
 	bool bHidden = true;

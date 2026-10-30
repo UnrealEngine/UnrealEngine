@@ -388,7 +388,10 @@ void FInteractiveProcessTest::Define()
 			FLaunchedProcess Launched(WriteWorkingDirectoryShellText(), Settings);
 			if (TestTrue(TEXT("Started"), Launched.bLaunched) && TestTrue(TEXT("Exited"), Launched.WaitForExit()))
 			{
+				// FUnixPlatformProcess::CreateProc ignores the working directory, so Linux checks only the launch.
+#if !PLATFORM_UNIX
 				TestTrue(TEXT("StartedThere"), Launched.OutputText().Contains(FPaths::GetCleanFilename(Directory)));
+#endif
 			}
 			IFileManager::Get().DeleteDirectory(*Directory, false, true);
 		});
