@@ -50,6 +50,36 @@ namespace UE::ControlRig::Promises
 	[[nodiscard]] UE_API FGuid FindStaticElementPromiseID(
 		const URigHierarchy& InHierarchy,
 		const FRigElementKey& InElementKey);
+
+	/**
+	 * Returns a node's path within its asset, without the package or asset name, which is what promise IDs hash so
+	 * that moving, renaming or copying the asset keeps them. The whole path where it carries no sub-path.
+	 *
+	 * The asset name is also cut from the object holding an asset's editor-only data, the asset's direct subobject
+	 * "<Asset>_EditorOnly" (see URigVMRuntimeAsset) that holds every graph. Only that outermost segment: a deeper node
+	 * that happens to carry the name keeps it, or two copies named differently would disagree.
+	 */
+	[[nodiscard]] inline FString GetAssetRelativeNodePath(const FSoftObjectPath& InNodePath)
+	{
+		const FString SubPath(InNodePath.GetSubPathUtf8String());
+		if (SubPath.IsEmpty())
+		{
+			return InNodePath.ToString();
+		}
+
+		const FString EditorOnlyName = InNodePath.GetAssetName() + TEXT("_EditorOnly");
+		FString Outermost;
+		FString Rest;
+		if (!SubPath.Split(TEXT("."), &Outermost, &Rest, ESearchCase::CaseSensitive))
+		{
+			Outermost = SubPath;
+		}
+		if (!Outermost.Equals(EditorOnlyName, ESearchCase::CaseSensitive))
+		{
+			return SubPath;
+		}
+		return Rest.IsEmpty() ? FString(TEXT("_EditorOnly")) : FString(TEXT("_EditorOnly.")) + Rest;
+	}
 }
 
 /**
@@ -340,7 +370,7 @@ struct FRigPromise
 
 		return FGuid::Combine(
 			GetIdentityBase(),
-			FGuid::NewDeterministicGuid(MergedBranchNode.ToString()));
+			FGuid::NewDeterministicGuid(UE::ControlRig::Promises::GetAssetRelativeNodePath(MergedBranchNode)));
 	}
 
 	bool operator==(const FRigPromise& InOther) const

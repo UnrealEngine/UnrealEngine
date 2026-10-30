@@ -45,12 +45,7 @@ namespace UE::ControlRigEditor::Promises
 		FRigPromiseDerivationResult ComputeAfterConstruction();
 
 	private:
-		/** Matches the anchor of the derived promise, since an instruction index only holds for the compile it came from. */
-		[[nodiscard]] const FRigPromise* FindStoredPromise(
-			const FRigPromise& InDerived,
-			const TSet<FRigPromiseKey>& InTakenPromiseKeys) const;
-
-		/** Sets an ID to a promise for spawned elements. Sets a new one only if it wasn't set. */
+		/** Sets each spawned promise's stable ID, derived from what it is and the nodes reaching it within the asset. */
 		void AssignSpawnedPromiseIdentities(TArrayView<FRigPromise> InOutPromises) const;
 
 		/** 
