@@ -20,6 +20,7 @@
 #include "UObject/VerseStringProperty.h"
 #include "uLang/Common/Misc/Arithmetic.h"
 #include "VerseInteropTypes.h"
+#include "VerseRuntimeType.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMRuntimeError.h"
 
@@ -152,6 +153,32 @@
             : TOptional<OperandType>{}); \
 	}
 
+#define DEFINE_EQUALITY_INTRINSIC(LibraryClass, OperandType, PropertyType, RuntimeType, Condition, Name) \
+	DEFINE_FUNCTION(LibraryClass::exec##Name) \
+	{ \
+		PARAM_PASSED_BY_VAL_INITED(Lhs, PropertyType, OperandType); \
+		PARAM_PASSED_BY_VAL_INITED(Rhs, PropertyType, OperandType); \
+		P_FINISH; \
+		if (!RESULT_PARAM) \
+		{ \
+			return; \
+		} \
+		/* The result destination is an FOptionalProperty of FVerseDynamicProperty, written here as a TOptional. */ \
+		static_assert(!HasIntrusiveUnsetOptionalState<UE::FDynamicallyTypedValue>()); \
+		static_assert(sizeof(TOptional<UE::FDynamicallyTypedValue>) == Align(sizeof(UE::FDynamicallyTypedValue) + 1, alignof(UE::FDynamicallyTypedValue))); \
+		TOptional<UE::FDynamicallyTypedValue>& Result = *static_cast<TOptional<UE::FDynamicallyTypedValue>*>(RESULT_PARAM); \
+		if (Condition) \
+		{ \
+			UE::FDynamicallyTypedValue& Value = Result.Emplace(); \
+			Value.InitializeAsType(RuntimeType::Get()); \
+			*static_cast<OperandType*>(Value.GetDataPointer()) = Lhs; \
+		} \
+		else \
+		{ \
+			Result.Reset(); \
+		} \
+	}
+
 DEFINE_OVERFLOW_UNARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, int64_t, FInt64Property, uLang::CheckedI64Negate, Negate, "integer negate overflow")
 DEFINE_OVERFLOW_UNARY_INTRINSIC(USolarisMathLibrary_Int, int64_t, int64_t, FInt64Property, uLang::CheckedI64Abs, Abs, "integer abs overflow")
 
@@ -231,6 +258,8 @@ DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, Lhs 
 DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, Lhs >= Rhs, GreaterEqual)
 DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, Lhs <  Rhs, Less)
 DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, Lhs <= Rhs, LessEqual)
+DEFINE_EQUALITY_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, UE::Verse::FRuntimeTypeInt64, Lhs == Rhs, Equal)
+DEFINE_EQUALITY_INTRINSIC(USolarisMathLibrary_Int, int64, FInt64Property, UE::Verse::FRuntimeTypeInt64, Lhs != Rhs, NotEqual)
 
 DEFINE_FUNCTION(USolarisMathLibrary_Int::execCheckConstrainedInt)
 {
@@ -282,6 +311,8 @@ DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, 
 DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatGreaterEqual(Lhs, Rhs), GreaterEqual)
 DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatLess(Lhs, Rhs), Less)
 DEFINE_COMPARISON_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatLessEqual(Lhs, Rhs), LessEqual)
+DEFINE_EQUALITY_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, UE::Verse::FRuntimeTypeFloat, uLang::CMath::FloatEqual(Lhs, Rhs), Equal)
+DEFINE_EQUALITY_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, UE::Verse::FRuntimeTypeFloat, !uLang::CMath::FloatEqual(Lhs, Rhs), NotEqual)
 
 DEFINE_BINARYEQUALS_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatAdd, AddEquals)
 DEFINE_BINARYEQUALS_INTRINSIC(USolarisMathLibrary_Float, double, FDoubleProperty, uLang::CMath::FloatSubtract, SubtractEquals)

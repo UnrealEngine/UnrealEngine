@@ -2835,6 +2835,57 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitPersistentVarWeakMapRefCall(
 	return EEmitResult::HasNoReturn;
 }
 
+AUTORTFM_DISABLE static UFunction* FindTypedEqualityFunction(
+	const uLang::CSemanticProgram& Program,
+	const uLang::CExprInvocation& Expr,
+	const uLang::CFunction& FunctionToInvoke)
+{
+	using namespace uLang;
+	const bool bEqual = &FunctionToInvoke == Program._ComparableEqualOp;
+	if (!bEqual && &FunctionToInvoke != Program._ComparableNotEqualOp)
+	{
+		return nullptr;
+	}
+
+	const TSPtr<CExpressionBase>& Argument = Expr.GetArgument();
+	if (Argument->GetNodeType() != EAstNodeType::Invoke_MakeTuple)
+	{
+		return nullptr;
+	}
+	const CExprMakeTuple& Arguments = static_cast<const CExprMakeTuple&>(*Argument);
+	if (Arguments.SubExprNum() != 2)
+	{
+		return nullptr;
+	}
+	const CExpressionBase& Left = *Arguments.GetSubExprs()[0];
+	const CExpressionBase& Right = *Arguments.GetSubExprs()[1];
+	if (Left.GetNodeType() != EAstNodeType::Ir_ConvertToDynamic || Right.GetNodeType() != EAstNodeType::Ir_ConvertToDynamic)
+	{
+		return nullptr;
+	}
+
+	auto&& GetUnwrappedKind = [&Program](const CExpressionBase& Operand)
+	{
+		const CTypeBase* Type = static_cast<const CIrConvertToDynamic&>(Operand).Operand()->GetResultType(Program);
+		return SemanticTypeUtils::Canonicalize(*Type).GetNormalType().GetKind();
+	};
+	const ETypeKind Kind = GetUnwrappedKind(Left);
+	if (Kind != GetUnwrappedKind(Right))
+	{
+		return nullptr;
+	}
+
+	if (Kind == ETypeKind::Float)
+	{
+		return USolarisMathLibrary_Float::StaticClass()->FindFunctionByName(bEqual ? GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Float, Equal) : GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Float, NotEqual));
+	}
+	if (Kind == ETypeKind::Int)
+	{
+		return USolarisMathLibrary_Int::StaticClass()->FindFunctionByName(bEqual ? GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Int, Equal) : GET_FUNCTION_NAME_CHECKED(USolarisMathLibrary_Int, NotEqual));
+	}
+	return nullptr;
+}
+
 FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 	const uLang::CExprInvocation* Expr,
 	const uLang::CExpressionBase* ContextExpr,
@@ -2872,7 +2923,12 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 		return EmitPersistentVarWeakMapRefCall(Expr, FunctionToInvoke);
 	}
 	UFunction* FunctionToCall;
-	if (IsPersistentVarWeakMapCall(FunctionToInvoke, Expr))
+	UFunction* TypedEqualityFunction = FindTypedEqualityFunction(*Program, *Expr, *FunctionToInvoke);
+	if (TypedEqualityFunction)
+	{
+		FunctionToCall = TypedEqualityFunction;
+	}
+	else if (IsPersistentVarWeakMapCall(FunctionToInvoke, Expr))
 	{
 		FunctionToCall = USolarisWeakMapLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisWeakMapLibrary, PersistentVarCall));
 		check(FunctionToCall);
@@ -2937,6 +2993,18 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 			if (EmitExpression_Internal(Expr->GetArgument(), ArgumentProperty) == EEmitResult::HasError)
 			{
 				return EEmitResult::HasError;
+			}
+		}
+		else if (TypedEqualityFunction)
+		{
+			const uLang::CExprMakeTuple& Arguments = static_cast<const uLang::CExprMakeTuple&>(*Expr->GetArgument());
+			for (const uLang::TSRef<uLang::CExpressionBase>& ArgumentExpr : Arguments.GetSubExprs())
+			{
+				const uLang::CIrConvertToDynamic& ConvertToDynamic = static_cast<const uLang::CIrConvertToDynamic&>(*ArgumentExpr);
+				if (EmitExpression_Internal(ConvertToDynamic.Operand(), (FProperty*)EResultDestination::Stack) == EEmitResult::HasError)
+				{
+					return EEmitResult::HasError;
+				}
 			}
 		}
 		else if (FunctionToInvoke == Program->_PredictsGetDataRef

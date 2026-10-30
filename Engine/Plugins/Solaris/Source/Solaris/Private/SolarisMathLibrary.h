@@ -69,10 +69,14 @@ public:
 	UFUNCTION(CustomThunk) static /*TOptional<int64>*/void GreaterEqual(int64 LHS, int64 RHS);
 	UFUNCTION(CustomThunk) static /*TOptional<int64>*/void Less(int64 LHS, int64 RHS);
 	UFUNCTION(CustomThunk) static /*TOptional<int64>*/void LessEqual(int64 LHS, int64 RHS);
+	UFUNCTION(CustomThunk) static /*TOptional<UE::FDynamicallyTypedValue>*/void Equal(int64 LHS, int64 RHS);
+	UFUNCTION(CustomThunk) static /*TOptional<UE::FDynamicallyTypedValue>*/void NotEqual(int64 LHS, int64 RHS);
 	DECLARE_FUNCTION(execGreater);
 	DECLARE_FUNCTION(execGreaterEqual);
 	DECLARE_FUNCTION(execLess);
 	DECLARE_FUNCTION(execLessEqual);
+	DECLARE_FUNCTION(execEqual);
+	DECLARE_FUNCTION(execNotEqual);
 
 	UFUNCTION() static int32 UncheckedConvertI32I64(int64 RHS) { return static_cast<int32>(RHS); }
 
@@ -122,10 +126,14 @@ public:
 	UFUNCTION(CustomThunk) static /*TOptional<double>*/void GreaterEqual(double LHS, double RHS);
 	UFUNCTION(CustomThunk) static /*TOptional<double>*/void Less(double LHS, double RHS);
 	UFUNCTION(CustomThunk) static /*TOptional<double>*/void LessEqual(double LHS, double RHS);
+	UFUNCTION(CustomThunk) static /*TOptional<UE::FDynamicallyTypedValue>*/void Equal(double LHS, double RHS);
+	UFUNCTION(CustomThunk) static /*TOptional<UE::FDynamicallyTypedValue>*/void NotEqual(double LHS, double RHS);
 	DECLARE_FUNCTION(execGreater);
 	DECLARE_FUNCTION(execGreaterEqual);
 	DECLARE_FUNCTION(execLess);
 	DECLARE_FUNCTION(execLessEqual);
+	DECLARE_FUNCTION(execEqual);
+	DECLARE_FUNCTION(execNotEqual);
 
 	UFUNCTION(CustomThunk) static /*TOptional<double>*/void CheckConstrainedFloat(double Min, double Max, double Value);
 	DECLARE_FUNCTION(execCheckConstrainedFloat);
