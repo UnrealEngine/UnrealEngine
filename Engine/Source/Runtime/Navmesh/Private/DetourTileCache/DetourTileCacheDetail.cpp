@@ -685,9 +685,43 @@ inline dtReal getJitterValueY(const int i)
 	return (((i * 0xd8163841) & 0xffff) / dtReal(65535.) * 2.0f) - 1.0f;
 }
 
+//@UE BEGIN
+// Hands out the height patch of one polygon and runs getLayerHeightData at most once, on the first get() call.
+// inPatch must already carry the polygon's bounds and a data allocation of at least width*height cells.
+class dtLayerHeightSource
+{
+public:
+	dtLayerHeightSource(dtTileCacheLayer& inLayer, const unsigned short* inPoly, const unsigned short* inVerts, const int inNpoly
+		, dtHeightPatch& inPatch, dtIntArray& inStack)
+		: layer(inLayer), poly(inPoly), verts(inVerts), npoly(inNpoly), patch(inPatch), stack(inStack), filled(false)
+	{
+	}
+
+	const dtHeightPatch& get()
+	{
+		if (!filled)
+		{
+			getLayerHeightData(layer, poly, verts, npoly, patch, stack);
+			filled = true;
+		}
+
+		return patch;
+	}
+
+private:
+	dtTileCacheLayer& layer;
+	const unsigned short* const poly;
+	const unsigned short* const verts;
+	const int npoly;
+	dtHeightPatch& patch;
+	dtIntArray& stack;
+	bool filled;
+};
+//@UE END
+
 static bool buildLayerPolyDetail(const dtReal* in, const int nin, const dtReal cs, const dtReal ch,
 	const dtReal sampleDist, const dtReal sampleMaxError,
-	const dtHeightPatch& hp, dtReal* verts, int& nverts, dtIntArray& tris,
+	dtLayerHeightSource& heightSource, dtReal* verts, int& nverts, dtIntArray& tris, //@UE
 	dtIntArray& edges, dtIntArray& samples)
 {
 	static const int MAX_VERTS = 127;
@@ -742,6 +776,16 @@ static bool buildLayerPolyDetail(const dtReal* in, const int nin, const dtReal c
 			if (nn >= MAX_VERTS_PER_EDGE) nn = MAX_VERTS_PER_EDGE-1;
 			if (nverts+nn >= MAX_VERTS)
 				nn = MAX_VERTS-1-nverts;
+			//@UE BEGIN
+			// An edge with no interior sample keeps its two end vertices as they are, so the height patch is not read for it.
+			if (nn <= 1)
+			{
+				hull[nhull++] = j;
+				continue;
+			}
+
+			const dtHeightPatch& hp = heightSource.get();
+			//@UE END
 
 			for (int k = 0; k <= nn; ++k)
 			{
@@ -857,6 +901,7 @@ static bool buildLayerPolyDetail(const dtReal* in, const int nin, const dtReal c
 				pt[2] = z*sampleDist;
 				// Make sure the samples are not too close to the edges.
 				if (TileCacheFunc::distToPoly(nin, in, pt) > -sampleDist / 2) continue;
+				const dtHeightPatch& hp = heightSource.get(); //@UE
 				samples.push(x);
 				samples.push(getHeight(pt[0], pt[1], pt[2], cs, ics, ch, hp));
 				samples.push(z);
@@ -1040,12 +1085,12 @@ dtStatus dtBuildTileCachePolyMeshDetail(dtTileCacheAlloc* alloc,
 		hp.ymin = bounds[i*4+2];
 		hp.width = bounds[i*4+1]-bounds[i*4+0];
 		hp.height = bounds[i*4+3]-bounds[i*4+2];
-		getLayerHeightData(layer, p, lmesh.verts, npoly, hp, stack);
+		dtLayerHeightSource heightSource(layer, p, lmesh.verts, npoly, hp, stack); //@UE
 
 		// Build detail mesh.
 		int nverts = 0;
 		if (!buildLayerPolyDetail(poly, npoly, cs, ch,
-			sampleDist, sampleMaxError, hp,
+			sampleDist, sampleMaxError, heightSource, //@UE
 			verts, nverts, tris, edges, samples))
 		{
 			return DT_FAILURE;
