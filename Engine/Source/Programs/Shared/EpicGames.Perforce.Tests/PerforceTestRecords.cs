@@ -21,14 +21,52 @@ static class PerforceTestRecords
 		List<byte> bytes = [(byte)'{'];
 		foreach (string text in keyValues)
 		{
-			byte[] data = Encoding.UTF8.GetBytes(text);
-			bytes.Add((byte)'s');
-			byte[] length = new byte[4];
-			BinaryPrimitives.WriteInt32LittleEndian(length, data.Length);
-			bytes.AddRange(length);
-			bytes.AddRange(data);
+			AddString(bytes, text);
 		}
 		bytes.Add((byte)'0');
 		return [.. bytes];
+	}
+
+	/// <summary>
+	/// Encodes an error record the way p4 -G marshals it, with the severity and generic codes as integers rather than strings
+	/// </summary>
+	/// <param name="severity">Severity of the error</param>
+	/// <param name="generic">Generic error code</param>
+	/// <param name="data">Error message</param>
+	/// <returns>The marshalled record</returns>
+	public static byte[] ErrorRecord(PerforceSeverityCode severity, PerforceGenericCode generic, string data)
+	{
+		List<byte> bytes = [(byte)'{'];
+		AddString(bytes, "code");
+		AddString(bytes, "error");
+		AddString(bytes, "data");
+		AddString(bytes, data);
+		AddString(bytes, "severity");
+		AddInteger(bytes, (int)severity);
+		AddString(bytes, "generic");
+		AddInteger(bytes, (int)generic);
+		bytes.Add((byte)'0');
+		return [.. bytes];
+	}
+
+	private static void AddString(List<byte> bytes, string text)
+	{
+		byte[] data = Encoding.UTF8.GetBytes(text);
+		bytes.Add((byte)'s');
+		AddInt32(bytes, data.Length);
+		bytes.AddRange(data);
+	}
+
+	private static void AddInteger(List<byte> bytes, int value)
+	{
+		bytes.Add((byte)'i');
+		AddInt32(bytes, value);
+	}
+
+	private static void AddInt32(List<byte> bytes, int value)
+	{
+		byte[] encoded = new byte[4];
+		BinaryPrimitives.WriteInt32LittleEndian(encoded, value);
+		bytes.AddRange(encoded);
 	}
 }

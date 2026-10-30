@@ -1,14 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using OpenTelemetry.Trace;
 using static EpicGames.Perforce.Tests.PerforceTestRecords;
 
 namespace EpicGames.Perforce.Tests;
@@ -19,49 +15,12 @@ namespace EpicGames.Perforce.Tests;
 [TestClass]
 public class PerforceLabelCommandTests
 {
-	/// <summary>
-	/// Connection that records the last command it was asked to run and replays a fixed response
-	/// </summary>
-	class RecordingConnection : IPerforceConnection
-	{
-		readonly byte[] _response;
-
-		public RecordingConnection(byte[] response)
-		{
-			_response = response;
-		}
-
-		public IPerforceSettings Settings { get; } = new PerforceSettings("localhost:1666", "someone");
-		public ILogger Logger => NullLogger.Instance;
-		public Tracer Tracer => PerforceConnection.DefaultTracer;
-
-		public string LastCommand { get; private set; } = String.Empty;
-		public List<string> Arguments { get; private set; } = [];
-		public IReadOnlyList<string>? FileArguments { get; private set; }
-		public byte[]? InputData { get; private set; }
-
-		IPerforceOutput IPerforceConnection.Command(string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments, byte[]? inputData, string? promptResponse, bool interceptIo)
-		{
-			LastCommand = command;
-			Arguments = [.. arguments];
-			FileArguments = fileArguments;
-			InputData = inputData;
-			return new TestPerforceOutput(_response);
-		}
-
-		public PerforceRecord CreateRecord(List<KeyValuePair<string, object>> fields) => PerforceRecord.FromFields(fields, true);
-
-		public void Dispose()
-		{
-		}
-	}
-
 	static byte[] SavedResponse() => Record("code", "info", "data", "Label lbl saved.");
 
 	[TestMethod]
 	public async Task UpdateLabelQuotesHashRevisionAsync()
 	{
-		using RecordingConnection connection = new(SavedResponse());
+		using TestPerforceConnection connection = new(SavedResponse());
 		await connection.UpdateLabelAsync(UpdateLabelOptions.Global, new LabelRecord("lbl", "someone") { Revision = "#head" });
 
 		Assert.AreEqual("label", connection.LastCommand);
@@ -77,7 +36,7 @@ public class PerforceLabelCommandTests
 	[TestMethod]
 	public async Task RevisionWithoutHashIsNotQuotedAsync()
 	{
-		using RecordingConnection connection = new(SavedResponse());
+		using TestPerforceConnection connection = new(SavedResponse());
 		await connection.CreateLabelAsync(UpdateLabelOptions.None, new LabelRecord("lbl", "someone") { Revision = "@5" });
 
 		Assert.IsTrue(connection.Arguments.SequenceEqual(["-i"]));
@@ -92,7 +51,7 @@ public class PerforceLabelCommandTests
 	[TestMethod]
 	public async Task LabelsArgumentsAsync()
 	{
-		using RecordingConnection connection = new([]);
+		using TestPerforceConnection connection = new([]);
 
 		await connection.TryGetLabelsAsync(LabelsOptions.CaseSensitiveFilter | LabelsOptions.WithTimes, "lbl*", 5, "someone", "//depot/a.txt");
 		Assert.AreEqual("labels", connection.LastCommand);
@@ -106,7 +65,7 @@ public class PerforceLabelCommandTests
 	[TestMethod]
 	public async Task LabelSyncPassesFileArgumentsOnlyWhenGivenAsync()
 	{
-		using RecordingConnection connection = new([]);
+		using TestPerforceConnection connection = new([]);
 
 		await connection.TryLabelSyncAsync(LabelSyncOptions.Add | LabelSyncOptions.PreviewOnly, "lbl", FileSpecList.Empty).ToListAsync();
 		Assert.AreEqual("labelsync", connection.LastCommand);
@@ -121,7 +80,7 @@ public class PerforceLabelCommandTests
 	[TestMethod]
 	public async Task TagArgumentsAsync()
 	{
-		using RecordingConnection connection = new([]);
+		using TestPerforceConnection connection = new([]);
 
 		await connection.TryTagAsync(TagOptions.Delete | TagOptions.AutoReload, "lbl", "//depot/...").ToListAsync();
 		Assert.AreEqual("tag", connection.LastCommand);
@@ -133,7 +92,7 @@ public class PerforceLabelCommandTests
 	[TestMethod]
 	public void TagRequiresAFile()
 	{
-		using RecordingConnection connection = new([]);
+		using TestPerforceConnection connection = new([]);
 
 		Assert.ThrowsExactly<ArgumentException>(() => connection.TryTagAsync(TagOptions.None, "lbl", FileSpecList.Empty));
 	}
@@ -141,7 +100,7 @@ public class PerforceLabelCommandTests
 	[TestMethod]
 	public async Task InterchangesArgumentsAsync()
 	{
-		using RecordingConnection connection = new([]);
+		using TestPerforceConnection connection = new([]);
 
 		await connection.TryGetInterchangesAsync(InterchangesOptions.ListFiles, null, "//depot/main/...", "//depot/rel/...");
 		Assert.AreEqual("interchanges", connection.LastCommand);

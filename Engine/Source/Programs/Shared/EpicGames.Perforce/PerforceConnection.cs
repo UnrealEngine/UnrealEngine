@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 
@@ -2393,6 +2394,34 @@ namespace EpicGames.Perforce
 				records = records.Where(x => !x.Succeeded || x.Data.Description == null);
 			}
 			return records;
+		}
+
+		/// <summary>
+		/// Finds which of the given local files exist in the depot, with a head revision that isn't a delete
+		/// </summary>
+		/// <param name="connection">Connection to the Perforce server</param>
+		/// <param name="localFiles">Files to look up</param>
+		/// <param name="cancellationToken">Token used to cancel the operation</param>
+		/// <returns>The entries of <paramref name="localFiles"/> that exist in the depot</returns>
+		public static async Task<HashSet<FileReference>> GetFilesInDepotAsync(this IPerforceConnection connection, IReadOnlyCollection<FileReference> localFiles, CancellationToken cancellationToken = default)
+		{
+			HashSet<FileReference> filesInDepot = [];
+			if (localFiles.Count == 0)
+			{
+				return filesInDepot;
+			}
+
+			// fstat returns nothing for files the depot doesn't have, so records are matched to the inputs by client path rather than by position
+			HashSet<FileReference> localFileSet = [.. localFiles];
+			List<string> fileSpecs = [.. localFiles.Select(x => x.FullName)];
+			await foreach (FStatRecord record in FStatAsync(connection, -1, -1, null, "clientFile,headRev,headAction", -1, FStatOptions.None, fileSpecs, cancellationToken))
+			{
+				if (record.ClientFile != null && record.HeadRevision > 0 && record.HeadAction != FileAction.Delete && record.HeadAction != FileAction.MoveDelete && localFileSet.TryGetValue(new FileReference(record.ClientFile), out FileReference? localFile))
+				{
+					filesInDepot.Add(localFile);
+				}
+			}
+			return filesInDepot;
 		}
 
 		#endregion

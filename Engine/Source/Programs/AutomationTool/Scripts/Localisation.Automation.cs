@@ -9,6 +9,7 @@ using AutomationTool;
 using UnrealBuildTool;
 using EpicGames.Localization;
 using EpicGames.Core;
+using EpicGames.Perforce;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
@@ -1006,12 +1007,15 @@ class Localize : BuildCommand
 
 			var CurrentPOFileHashes = GetPOFileHashes(LocalizationBatches, UEProjectRoot);
 
-			// Resolved in one batched fstat rather than the previous one-per-file
-			var POFilesInDepot = P4.FilesExistInDepot(CurrentPOFileHashes.Keys);
+			HashSet<FileReference> POFilesInDepot;
+			using (IPerforceConnection Perforce = PerforceConnection.CreateAsync(P4Settings, Logger).Result)
+			{
+				POFilesInDepot = Perforce.GetFilesInDepotAsync(CurrentPOFileHashes.Keys.Select(x => new FileReference(x)).ToList()).Result;
+			}
 
 			foreach (var CurrentPOFileHashPair in CurrentPOFileHashes)
 			{
-				if (POFilesInDepot[CurrentPOFileHashPair.Key])
+				if (POFilesInDepot.Contains(new FileReference(CurrentPOFileHashPair.Key)))
 				{
 					byte[] InitialPOFileHash;
 					if (InitalPOFileHashes.TryGetValue(CurrentPOFileHashPair.Key, out InitialPOFileHash) && InitialPOFileHash.SequenceEqual(CurrentPOFileHashPair.Value))
