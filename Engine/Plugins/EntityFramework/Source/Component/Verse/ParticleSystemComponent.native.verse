@@ -64,6 +64,7 @@ particle_system_component<native><public> := class<final_super><epic_internal>(c
     @doc("Should the niagara component tick pre (default) or post physics?")
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @category("Epic Internal")    
     TickPostPhysicsInternal<epic_internal><native>:logic = false
 
