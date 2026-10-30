@@ -39,6 +39,7 @@
 
 #if LUMEN_HARDWARE_RAYTRACING
 
+#define LUMEN_WORLD_CACHE_ALLOW_FILTERING 1
 #include "LumenHardwareRayTracingCommon.ush"
 
 RaytracingAccelerationStructure TLAS;
@@ -676,6 +677,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(RayTracedTranslucencyHardwareRayTracing)
 		Context.HitLightingShadowMode = HitLightingShadowMode;
 		Context.HitLightingShadowTranslucencyMode = HitLightingShadowTranslucencyMode;
 		Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
+
+	#if LUMEN_WORLD_CACHE
+		Context.Random2D = BlueNoiseVec2(ReflectionTracingCoord.Coord, ReflectionsStateFrameIndex + BlueNoise.Dimensions.z / 2);
+	#endif
 
 		// TODO: Investigate improved stratification in image space by retrieving the actual pixel coordinate and sample index
 		FRandomSequence RandSequence = RandomSequenceCreate(Context.LinearCoord, ReflectionsStateFrameIndex);

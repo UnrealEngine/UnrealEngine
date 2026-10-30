@@ -15,7 +15,7 @@ enum EShaderPlatform : uint16;
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenWorldCacheHashTable)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LumenWorldCacheHeader)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, LumenWorldCacheHeader)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, LumenWorldCacheLighting)
 	SHADER_PARAMETER(uint32, LumenWorldCacheMaxEntries)
 	SHADER_PARAMETER(uint32, LumenWorldCacheHashToIndexShift)
