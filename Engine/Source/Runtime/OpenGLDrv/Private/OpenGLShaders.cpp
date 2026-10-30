@@ -21,6 +21,9 @@
 #include "OpenGLProgramBinaryFileCache.h"
 #include "OpenGLBinaryProgramUtils.h"
 #include "HAL/PlatformFramePacer.h"
+#include "HAL/PlatformTLS.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "String/BytesToHex.h"
 
 #if PLATFORM_WINDOWS && PLATFORM_CPU_X86_FAMILY
 #include <mmintrin.h>
@@ -112,6 +115,22 @@ static FAutoConsoleVariableRef CVarGCacheAllProgramBinaries(
 	ECVF_RenderThreadSafe
 );
 
+static bool GEnableGfxProgramCrashContext = true;
+static FAutoConsoleVariableRef CVarEnableGfxProgramCrashContext(
+	TEXT("r.OpenGL.EnableGfxProgramCrashContext"),
+	GEnableGfxProgramCrashContext,
+	TEXT("Whether to include additional crash context information on crashes coming from GFX program creation. (default: enabled)"),
+	ECVF_Default | ECVF_RenderThreadSafe
+);
+
+static bool GEnableComputeProgramCrashContext = true;
+static FAutoConsoleVariableRef CVarEnableComputeProgramCrashContext(
+	TEXT("r.OpenGL.EnableComputeProgramCrashContext"),
+	GEnableComputeProgramCrashContext,
+	TEXT("Whether to include additional crash context information on crashes coming from compute program creation. (default: enabled)"),
+	ECVF_Default | ECVF_RenderThreadSafe
+);
+
 #if PLATFORM_ANDROID
 
 static bool GbInjectFragmentControlFlowHint = false;
@@ -136,6 +155,83 @@ static FAutoConsoleVariableRef CVarInjectFragmentMaterialBufferFix(
 
 bool GOpenGLShaderHackLastCompileSuccess = false;
 #endif
+
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+// Drivers can fault inside glLinkProgram before any failure is logged, so record the program's shader hashes in the crash report.
+static void OnCreateProgramCrash(FCrashContextExtendedWriter& Writer, const FOpenGLProgramKey& ProgramKey, uint32 ThreadId, TStringView<TCHAR> ExtraInfo)
+{
+	static const TCHAR* const StageNames[] = { TEXT("Vertex"), TEXT("Pixel"), TEXT("Geometry"), TEXT("Mesh"), TEXT("Amplification"), TEXT("Compute") };
+	static_assert(UE_ARRAY_COUNT(StageNames) == CrossCompiler::NUM_SHADER_STAGES);
+
+	constexpr int32 SizeOfHashString = (sizeof(uint64) * 2) + 1;
+
+	bool bFirstShader = true;
+	int32 StrLength = 0;
+	TCHAR CrashString[256] = { 0 };
+	for (int32 Stage = 0; Stage < CrossCompiler::NUM_SHADER_STAGES; ++Stage)
+	{
+		const FShaderHash& ShaderHash = ProgramKey.ShaderHashes[Stage];
+		if (ShaderHash != FShaderHash())
+		{
+			uint8 Bytes[sizeof(uint64)];
+			ShaderHash.ToByteArray(Bytes);
+			TCHAR HashString[SizeOfHashString] = { 0 };
+			UE::String::BytesToHexLower(MakeArrayView(Bytes), HashString);
+
+			const int32 Ret = FCString::Snprintf(
+				&CrashString[StrLength], UE_ARRAY_COUNT(CrashString) - StrLength,
+				TEXT("%s%s=%s"),
+				bFirstShader ? TEXT("") : TEXT(", "),
+				StageNames[Stage],
+				HashString
+			);
+
+			// Only move forward if call succeeded
+			if (Ret > 0)
+			{
+				StrLength += Ret;
+			}
+
+			bFirstShader = false;
+		}
+	}
+
+	if (!ExtraInfo.IsEmpty())
+	{
+		const int32 Ret = FCString::Snprintf(
+			&CrashString[StrLength], UE_ARRAY_COUNT(CrashString) - StrLength,
+			TEXT(" %.*s"),
+			ExtraInfo.Len(), ExtraInfo.GetData());
+
+		if (Ret > 0)
+		{
+			StrLength += Ret;
+		}
+	}
+
+	TCHAR KeyString[32] = { 0 };
+	FCString::Snprintf(KeyString, UE_ARRAY_COUNT(KeyString), TEXT("GLhashes_%u"), ThreadId);
+	Writer.AddString(KeyString, CrashString);
+	UE_LOGF(LogRHI, Log, "CreateProgram: %ls", CrashString);
+}
+
+static TUniqueFunction<void(FCrashContextExtendedWriter&)> MakeProgramCrashContext(const FOpenGLProgramKey& ProgramKey)
+{
+	const bool bIsCompute = ProgramKey.ShaderHashes[CrossCompiler::SHADER_STAGE_COMPUTE] != FShaderHash();
+	if (!(bIsCompute ? GEnableComputeProgramCrashContext : GEnableGfxProgramCrashContext))
+	{
+		return [](FCrashContextExtendedWriter&) {};
+	}
+
+	const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+	return [ProgramKey, ThreadId](FCrashContextExtendedWriter& Writer)
+	{
+		TCHAR ExtraString[64] = { 0 };
+		FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u)"), ThreadId);
+		OnCreateProgramCrash(Writer, ProgramKey, ThreadId, ExtraString);
+	};
+}
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS
 
 #define VERIFY_GL_SHADER_LINK 1
 #define VERIFY_GL_SHADER_COMPILE 1
@@ -2580,7 +2676,12 @@ FOpenGLLinkedProgram::FOpenGLLinkedProgram(FOpenGLVertexShader* VertexShader, FO
 	}
 
 	// Link.
-	glLinkProgram(Program);
+	{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+		UE_ADD_CRASH_CONTEXT_SCOPE(MakeProgramCrashContext(ProgramKey));
+#endif
+		glLinkProgram(Program);
+	}
 
 	if (!VerifyLinkedProgram(Program))
 	{
@@ -2646,7 +2747,12 @@ FOpenGLLinkedProgram::FOpenGLLinkedProgram(FOpenGLComputeShader* ComputeShader)
 	}
 
 	// Link.
-	glLinkProgram(Program);
+	{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+		UE_ADD_CRASH_CONTEXT_SCOPE(MakeProgramCrashContext(ProgramKey));
+#endif
+		glLinkProgram(Program);
+	}
 
 	if (!VerifyLinkedProgram(Program))
 	{

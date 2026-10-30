@@ -270,7 +270,7 @@ public:
 	static uint64 CalibratedTimestampToCycles64(uint64 Timestamp) { return Timestamp / 1000ULL; }
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
-	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);
+	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, uint32 ThreadId, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);
 #endif
 
 #if USE_ANDROID_VULKAN_SWAPPY

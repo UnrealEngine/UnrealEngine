@@ -175,6 +175,6 @@ public:
 	static uint64 CalibratedTimestampToCycles64(uint64 Timestamp) { return FPlatformTime::Cycles64(); }
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
-	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);
+	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, uint32 ThreadId, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);
 #endif
 };

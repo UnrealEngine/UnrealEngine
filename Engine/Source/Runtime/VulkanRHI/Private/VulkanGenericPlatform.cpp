@@ -167,7 +167,7 @@ FString FVulkanGenericPlatform::GetVulkanProfileNameForFeatureLevel(ERHIFeatureL
 }
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
-void FVulkanGenericPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache)
+void FVulkanGenericPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, uint32 ThreadId, TStringView<TCHAR> ExtraInfo, bool bIsPrecache)
 {
 	auto GetHash = [](const FVulkanShader* Shader)
 	{
@@ -244,7 +244,10 @@ void FVulkanGenericPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& 
 		}
 	}
 
-	Writer.AddString(TEXT("VKhashes"), CrashString);
+	// Several threads can be creating pipelines when a crash happens, so key the entry by the creating thread.
+	TCHAR KeyString[32] = { 0 };
+	FCString::Snprintf(KeyString, UE_ARRAY_COUNT(KeyString), TEXT("VKhashes_%u"), ThreadId);
+	Writer.AddString(KeyString, CrashString);
 	UE_LOGF(LogVulkanRHI, Log, "CreatePipeline: %ls", CrashString);
 	for (const FVulkanShader* Shader : Shaders)
 	{

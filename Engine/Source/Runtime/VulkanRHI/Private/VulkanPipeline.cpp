@@ -109,19 +109,19 @@ static FAutoConsoleVariableRef GEnablePipelineCacheCompressionCvar(
 	ECVF_Default | ECVF_RenderThreadSafe
 );
 
-bool GEnableGfxPipelineCrashContext = !PLATFORM_ANDROID;
+bool GEnableGfxPipelineCrashContext = true;
 static FAutoConsoleVariableRef GEnableGfxPipelineCrashContextCvar(
 	TEXT("r.Vulkan.EnableGfxPipelineCrashContext"),
 	GEnableGfxPipelineCrashContext,
-	TEXT("Whether to include additional crash context information on crashes coming from GFX pipeline creation. (default: mobile=disabled desktop=enabled)"),
+	TEXT("Whether to include additional crash context information on crashes coming from GFX pipeline creation. (default: enabled)"),
 	ECVF_Default | ECVF_RenderThreadSafe
 );
 
-bool GEnableComputePipelineCrashContext = !PLATFORM_ANDROID;
+bool GEnableComputePipelineCrashContext = true;
 static FAutoConsoleVariableRef GEnableComputePipelineCrashContextCvar(
 	TEXT("r.Vulkan.EnableComputePipelineCrashContext"),
 	GEnableComputePipelineCrashContext,
-	TEXT("Whether to include additional crash context information on crashes coming from GFX pipeline creation. (default: mobile=disabled desktop=enabled)"),
+	TEXT("Whether to include additional crash context information on crashes coming from compute pipeline creation. (default: enabled)"),
 	ECVF_Default | ECVF_RenderThreadSafe
 );
 
@@ -1850,7 +1850,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 			TCHAR ExtraString[64] = { 0 };
 			FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u, pt %d)"), ThreadId, (int32)PSOCompileType);
 
-			FVulkanPlatform::OnCreatePipelineCrash(Writer, ShaderView, ExtraString, bIsPrecompileJob);
+			FVulkanPlatform::OnCreatePipelineCrash(Writer, ShaderView, ThreadId, ExtraString, bIsPrecompileJob);
 		};
 
 	UE_ADD_CRASH_CONTEXT_SCOPE((GEnableGfxPipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));
@@ -2863,7 +2863,7 @@ FVulkanComputePipelineState* FVulkanPipelineStateCacheManager::CreateComputePipe
 					TCHAR ExtraString[64] = { 0 };
 					FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u)"), ThreadId);
 
-					FVulkanPlatform::OnCreatePipelineCrash(Writer, ShaderView, ExtraString, bIsPrecompileJob);
+					FVulkanPlatform::OnCreatePipelineCrash(Writer, ShaderView, ThreadId, ExtraString, bIsPrecompileJob);
 				};
 
 			UE_ADD_CRASH_CONTEXT_SCOPE((GEnableComputePipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));

@@ -1603,7 +1603,7 @@ VkPipeline FVulkanPipelineBinaryCacheManager::WrappedCreateGraphicsPipelines(VkG
 	{
 		TCHAR ExtraString[64] = { 0 };
 		FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u)"), ThreadId);
-		FVulkanPlatform::OnCreatePipelineCrash(Writer, Shaders, ExtraString, false);
+		FVulkanPlatform::OnCreatePipelineCrash(Writer, Shaders, ThreadId, ExtraString, false);
 	};
 
 	UE_ADD_CRASH_CONTEXT_SCOPE((GEnableGfxPipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));
@@ -1624,7 +1624,7 @@ VkPipeline FVulkanPipelineBinaryCacheManager::WrappedCreateComputePipelines(VkCo
 	{
 		TCHAR ExtraString[64] = { 0 };
 		FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u)"), ThreadId);
-		FVulkanPlatform::OnCreatePipelineCrash(Writer, Shaders, ExtraString, false);
+		FVulkanPlatform::OnCreatePipelineCrash(Writer, Shaders, ThreadId, ExtraString, false);
 	};
 
 	UE_ADD_CRASH_CONTEXT_SCOPE((GEnableComputePipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));

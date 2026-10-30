@@ -1476,7 +1476,7 @@ namespace AndroidVulkan
 }                                                                                                                                                                                                                                                                                                                                              
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
-void FVulkanAndroidPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache)
+void FVulkanAndroidPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, uint32 ThreadId, TStringView<TCHAR> ExtraInfo, bool bIsPrecache)
 {
 	if(bIsPrecache)
 	{
@@ -1490,7 +1490,7 @@ void FVulkanAndroidPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& 
 	}
 
 	// Call generic version to write out shader hashes
-	FVulkanGenericPlatform::OnCreatePipelineCrash(Writer, Shaders, ExtraInfo, bIsPrecache);
+	FVulkanGenericPlatform::OnCreatePipelineCrash(Writer, Shaders, ThreadId, ExtraInfo, bIsPrecache);
 }
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
