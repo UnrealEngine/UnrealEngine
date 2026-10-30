@@ -27,7 +27,8 @@ void modifier_stack::SetupNewModifiersForEditor(UClass* InClass)
 			if (!Entry->Modifier.Get().GetObject().IsInitialized())
 			{
 				Entry->Modify();
-				UObject* NewModifier = NewObject<UObject>(this, InClass, NAME_None, RF_Transactional | RF_Public);
+				// Inherit RF_Public/RF_ArchetypeObject like entities and components do. RF_Public propagates to instanced subobjects, and entities must not be public unless they're archetypes.
+				UObject* NewModifier = NewObject<UObject>(this, InClass, NAME_None, RF_Transactional | GetMaskedFlags(RF_Public | RF_ArchetypeObject));
 				Entry->Modifier.Init(TInterfaceInstance<modifier>(NewModifier), Entry);
 				Entry->Stack.Init(this, Entry);
 				if (FOverridableManager::Get().IsEnabled(NewModifier))
@@ -50,7 +51,7 @@ void modifier_stack::EditModifierForEditor(TNonNullPtr<modifier_stack_entry> InE
 			if (Entry == InEntry)
 			{
 				Entry->Modify();
-				UObject* NewModifier = NewObject<UObject>(this, InClass, NAME_None, RF_Transactional | RF_Public);
+				UObject* NewModifier = NewObject<UObject>(this, InClass, NAME_None, RF_Transactional | GetMaskedFlags(RF_Public | RF_ArchetypeObject));
 				Entry->Modifier.Init(TInterfaceInstance<modifier>(NewModifier), Entry);
 				if (FOverridableManager::Get().IsEnabled(NewModifier))
 				{
