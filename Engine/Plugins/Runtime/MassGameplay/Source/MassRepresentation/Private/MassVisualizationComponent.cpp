@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassVisualizationComponent.h"
+#include "AutoRTFM.h"
 #include "CoreGlobals.h"
 #include "Logging/LogMacros.h"
 #include "MassRepresentationSubsystem.h"
@@ -225,6 +226,14 @@ namespace UE::Mass::Representation
 		TEXT("A kept track still references its last sequence, so call UMassVisualizationComponent::ReleaseKeptTracksOnSequence before releasing a runtime sequence. ")
 		TEXT("0 releases the track immediately."));
 
+	static bool bConstructISKMComponentsOnRegistration = true;
+	static FAutoConsoleVariableRef CVarISKMConstructComponentsOnRegistration(
+		TEXT("mass.representation.ISKM.ConstructComponentsOnRegistration"),
+		bConstructISKMComponentsOnRegistration,
+		TEXT("When a skinned mesh desc is registered where UMassVisualizationComponent::CanConstructSkinnedMeshComponentsNow allows it, ")
+		TEXT("build its components and LOD ranges right away instead of at the next UMassVisualizationComponent::BeginVisualChanges, ")
+		TEXT("so an entity switched to it renders the same frame."));
+
 #if !UE_BUILD_SHIPPING
 	static int32 GISKMForceMinimumAllowedLOD = INDEX_NONE;
 
@@ -265,7 +274,7 @@ namespace UE::Mass::Representation
 
 		// Recomputed from the class default and the desc rather than accumulated, so Mass is the sole
 		// writer of these two fields on the components it constructs (the only ones reaching here, since
-		// ConstructSkinnedMeshComponents is the only path populating the shared data map). Nothing on
+		// ConstructSkinnedMeshComponentsForDesc is the only path populating the shared data map). Nothing on
 		// UInstancedSkinnedMeshComponent enforces that. Maxing against the class default keeps the floor
 		// raise-only, and an effective 0 restores it.
 		const UInstancedSkinnedMeshComponent& Defaults = *GetDefault<UInstancedSkinnedMeshComponent>(Component.GetClass());
@@ -1354,8 +1363,8 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrA
 					// if we've already encountered MeshDesc in the past MeshDescToInstancedSkinnedMeshComponentMap already contains information
 					// about actual Instanced Mesh Component used to represent it, and at the same time indicates the SharedData data
 					// tied to it. Regardless we need to process all MeshDesc instances here so that we have all the 
-					// data ready when InstancedSkinnedMeshComponentsRequiringConstructing gets processed next time
-					// UMassVisualizationComponent::ConstructSkinnedMeshComponents gets called.
+					// data ready when ConstructSkinnedMeshComponentsForDesc builds the desc, immediately where
+					// CanConstructSkinnedMeshComponentsNow allows it, otherwise at the next BeginVisualChanges.
 					// @todo: MeshDescToInstancedSkinnedMeshComponentMap is keyed on raw uint32 hash, so hash collisions
 					// will silently merge two different descs under one key regardless of operator==. Rekey on the
 					// MeshDesc itself (or a handle) in a follow-up CL to eliminate this risk.
@@ -1366,13 +1375,31 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrA
 			VisualDescHandle = AddInstancedSkinnedMeshInfo(Desc);
 			check(VisualDescHandle.IsValid());
 
-			// VisualDescHandle is a valid handle now, but there's initialization pending, performed in ConstructSkinnedMeshComponents
-			InstancedSkinnedMeshComponentsRequiringConstructing.Add(VisualDescHandle);
+			if (CanConstructSkinnedMeshComponentsNow())
+			{
+				TArray<UInstancedSkinnedMeshComponent*> TransientInstancedSkinnedMeshComponents;
+				ConstructSkinnedMeshComponentsForDesc(VisualDescHandle, TransientInstancedSkinnedMeshComponents);
+			}
+			else
+			{
+				// VisualDescHandle is a valid handle now, but there's initialization pending, performed in ConstructSkinnedMeshComponents
+				InstancedSkinnedMeshComponentsRequiringConstructing.Add(VisualDescHandle);
+			}
 		}
 		else
 		{
 			UE_LOGF(LogMassRepresentation, Warning, "%s: invalid FSkinnedMeshInstanceVisualizationDesc passed in. Check the contained meshes.", __FUNCTION__);
 		}
+	}
+	// A desc registered while CanConstructSkinnedMeshComponentsNow did not allow it stays unbuilt until BeginVisualChanges,
+	// so it is built on this lookup.
+	// An invalid Desc equals every freed slot, hence the IsValid check.
+	else if (InstancedSkinnedMeshInfos[VisualDescHandle.ToIndex()].InstancedSkinnedMeshComponents.IsEmpty()
+		&& Desc.IsValid()
+		&& CanConstructSkinnedMeshComponentsNow())
+	{
+		TArray<UInstancedSkinnedMeshComponent*> TransientInstancedSkinnedMeshComponents;
+		ConstructSkinnedMeshComponentsForDesc(VisualDescHandle, TransientInstancedSkinnedMeshComponents);
 	}
 
 	return VisualDescHandle;
@@ -1555,7 +1582,7 @@ void UMassVisualizationComponent::ResolveBoneAttachments()
 			}
 
 			// InstancedSkinnedMeshComponents[i] corresponds 1:1 with Desc.Meshes[i].
-			// This invariant is established in ConstructSkinnedMeshComponents.
+			// This invariant is established in ConstructSkinnedMeshComponentsForDesc.
 			UInstancedSkinnedMeshComponent* ChildComp = MeshInfo.InstancedSkinnedMeshComponents[MeshIdx].Get();
 			UInstancedSkinnedMeshComponent* ParentComp = MeshInfo.InstancedSkinnedMeshComponents[MeshDesc.AttachParentMeshIndex].Get();
 			if (!ChildComp || !ParentComp)
@@ -1718,122 +1745,142 @@ void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMe
 
 void UMassVisualizationComponent::ConstructSkinnedMeshComponents()
 {
-	AActor* ActorOwner = GetOwner();
-	check(ActorOwner);
-
 	TArray<UInstancedSkinnedMeshComponent*> TransientInstancedSkinnedMeshComponents;
 
 	UE_MT_SCOPED_WRITE_ACCESS(InstancedSkinnedMeshInfosDetector);
 	for (const FSkinnedMeshInstanceVisualizationDescHandle VisualDescHandle : InstancedSkinnedMeshComponentsRequiringConstructing)
 	{
-		if (!ensureMsgf(InstancedSkinnedMeshInfos.IsValidIndex(VisualDescHandle.ToIndex())
-			, TEXT("InstancedSkinnedMeshInfos (size: %d) is never expected to shrink, so VisualDescHandle (value: %u) being invalid indicates it was wrong from the start.")
-			, InstancedSkinnedMeshInfos.Num(), VisualDescHandle.ToIndex()))
+		ConstructSkinnedMeshComponentsForDesc(VisualDescHandle, TransientInstancedSkinnedMeshComponents);
+	}
+}
+
+bool UMassVisualizationComponent::CanConstructSkinnedMeshComponentsNow() const
+{
+	// RegisterComponent must run on the game thread, and the new components attach to the owner's root.
+	// Component lifetime work stays out of closed AutoRTFM transactions.
+	const AActor* ActorOwner = GetOwner();
+	const UWorld* World = GetWorld();
+	return UE::Mass::Representation::bConstructISKMComponentsOnRegistration
+		&& IsInGameThread()
+		&& !AutoRTFM::IsClosed()
+		&& IsRegistered()
+		&& ActorOwner != nullptr && ActorOwner->GetRootComponent() != nullptr
+		&& World != nullptr && !World->bIsTearingDown;
+}
+
+void UMassVisualizationComponent::ConstructSkinnedMeshComponentsForDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualDescHandle
+	, TArray<UInstancedSkinnedMeshComponent*>& TransientInstancedSkinnedMeshComponents)
+{
+	AActor* ActorOwner = GetOwner();
+	check(ActorOwner);
+
+	if (!ensureMsgf(InstancedSkinnedMeshInfos.IsValidIndex(VisualDescHandle.ToIndex())
+		, TEXT("InstancedSkinnedMeshInfos (size: %d) is never expected to shrink, so VisualDescHandle (value: %u) being invalid indicates it was wrong from the start.")
+		, InstancedSkinnedMeshInfos.Num(), VisualDescHandle.ToIndex()))
+	{
+		return;
+	}
+
+	FMassInstancedSkinnedMeshInfo& Info = InstancedSkinnedMeshInfos[VisualDescHandle.ToIndex()];
+
+	// Check if it is already created
+	if (!Info.InstancedSkinnedMeshComponents.IsEmpty())
+	{
+		return;
+	}
+
+	// Check if there are any specified meshes for this visual type
+	if (Info.Desc.Meshes.Num() == 0)
+	{
+		UE_LOGF(LogMassRepresentation, Error, "No associated meshes for this instanced static mesh type");
+		return;
+	}
+
+	TransientInstancedSkinnedMeshComponents.Reset();
+	for (const FMassSkinnedMeshInstanceVisualizationMeshDesc& InstancedSkinnedMeshDesc : Info.Desc.Meshes)
+	{
+		// MeshDescToInstancedSkinnedMeshComponentMap here lets us figure out whether for the given InstancedSkinnedMeshDesc we need to create a new Instanced Mesh component
+		// or a one has already been created in the past. Note that we only need this intermediate map for 
+		// FMassSkinnedMeshInstanceVisualizationMeshDesc that has been added to the system without specifying an
+		// ISM component to handle the instances (i.e. added via FindOrAddVisualDesc rather than AddVisualDescWithISMComponents).
+		// This is the only kind of FMassSkinnedMeshInstanceVisualizationMeshDesc were processing here. 
+		FInstancedSkinnedMeshComponentSharedDataKey& InstancedSkinnedMeshComponentKey = MeshDescToInstancedSkinnedMeshComponentMap.FindChecked(GetTypeHash(InstancedSkinnedMeshDesc));
+		FMassInstancedSkinnedMeshComponentSharedData* SharedData = InstancedSkinnedMeshComponentSharedData.Find(InstancedSkinnedMeshComponentKey);
+		UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = SharedData ? SharedData->GetMutableInstancedSkinnedMeshComponent() : nullptr;
+
+		if (InstancedSkinnedMeshComponent == nullptr)
 		{
-			continue;
-		}
+			InstancedSkinnedMeshComponent = NewObject<UInstancedSkinnedMeshComponent>(ActorOwner, InstancedSkinnedMeshDesc.InstancedSkinnedMeshComponentClass);
+			CA_ASSUME(InstancedSkinnedMeshComponent);
+			REDIRECT_OBJECT_TO_VLOG(InstancedSkinnedMeshComponent, this);
 
-		FMassInstancedSkinnedMeshInfo& Info = InstancedSkinnedMeshInfos[VisualDescHandle.ToIndex()];
+			// note that InstancedSkinnedMeshComponentKey is a reference, so the assignment below actually sets a value in MeshDescToInstancedSkinnedMeshComponentMap
+			// and all subsequent handling of a given InstancedSkinnedMeshDesc configuration (i.e. containing same values) will 
+			// result in referring to the InstancedSkinnedMeshComponent we just created.
+			InstancedSkinnedMeshComponentKey = InstancedSkinnedMeshComponent;
 
-		// Check if it is already created
-		if (!Info.InstancedSkinnedMeshComponents.IsEmpty())
-		{
-			continue;
-		}
-
-		// Check if there are any specified meshes for this visual type
-		if (Info.Desc.Meshes.Num() == 0)
-		{
-			UE_LOGF(LogMassRepresentation, Error, "No associated meshes for this instanced static mesh type");
-			continue;
-		}
-
-		TransientInstancedSkinnedMeshComponents.Reset();
-		for (const FMassSkinnedMeshInstanceVisualizationMeshDesc& InstancedSkinnedMeshDesc : Info.Desc.Meshes)
-		{
-			// MeshDescToInstancedSkinnedMeshComponentMap here lets us figure out whether for the given InstancedSkinnedMeshDesc we need to create a new Instanced Mesh component
-			// or a one has already been created in the past. Note that we only need this intermediate map for 
-			// FMassSkinnedMeshInstanceVisualizationMeshDesc that has been added to the system without specifying an
-			// ISM component to handle the instances (i.e. added via FindOrAddVisualDesc rather than AddVisualDescWithISMComponents).
-			// This is the only kind of FMassSkinnedMeshInstanceVisualizationMeshDesc were processing here. 
-			FInstancedSkinnedMeshComponentSharedDataKey& InstancedSkinnedMeshComponentKey = MeshDescToInstancedSkinnedMeshComponentMap.FindChecked(GetTypeHash(InstancedSkinnedMeshDesc));
-			FMassInstancedSkinnedMeshComponentSharedData* SharedData = InstancedSkinnedMeshComponentSharedData.Find(InstancedSkinnedMeshComponentKey);
-			UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = SharedData ? SharedData->GetMutableInstancedSkinnedMeshComponent() : nullptr;
-
-			if (InstancedSkinnedMeshComponent == nullptr)
+			InstancedSkinnedMeshComponent->SetSkinnedAssetAndUpdate(InstancedSkinnedMeshDesc.Asset);
+			for (int32 ElementIndex = 0; ElementIndex < InstancedSkinnedMeshDesc.MaterialOverrides.Num(); ++ElementIndex)
 			{
-				InstancedSkinnedMeshComponent = NewObject<UInstancedSkinnedMeshComponent>(ActorOwner, InstancedSkinnedMeshDesc.InstancedSkinnedMeshComponentClass);
-				CA_ASSUME(InstancedSkinnedMeshComponent);
-				REDIRECT_OBJECT_TO_VLOG(InstancedSkinnedMeshComponent, this);
-
-				// note that InstancedSkinnedMeshComponentKey is a reference, so the assignment below actually sets a value in MeshDescToInstancedSkinnedMeshComponentMap
-				// and all subsequent handling of a given InstancedSkinnedMeshDesc configuration (i.e. containing same values) will 
-				// result in referring to the InstancedSkinnedMeshComponent we just created.
-				InstancedSkinnedMeshComponentKey = InstancedSkinnedMeshComponent;
-
-				InstancedSkinnedMeshComponent->SetSkinnedAssetAndUpdate(InstancedSkinnedMeshDesc.Asset);
-				for (int32 ElementIndex = 0; ElementIndex < InstancedSkinnedMeshDesc.MaterialOverrides.Num(); ++ElementIndex)
+				if (UMaterialInterface* MaterialOverride = InstancedSkinnedMeshDesc.MaterialOverrides[ElementIndex])
 				{
-					if (UMaterialInterface* MaterialOverride = InstancedSkinnedMeshDesc.MaterialOverrides[ElementIndex])
-					{
-						InstancedSkinnedMeshComponent->SetMaterial(ElementIndex, MaterialOverride);
-					}
+					InstancedSkinnedMeshComponent->SetMaterial(ElementIndex, MaterialOverride);
 				}
-
-				if (UAnimSequenceTransformProviderData* ASTPD = Cast<UAnimSequenceTransformProviderData>(InstancedSkinnedMeshDesc.TransformProvider))
-				{
-					InstancedSkinnedMeshComponent->SetTransformProvider(UAnimSequenceTransformProviderDataInstance::CreateAnimSequenceTransformProviderDataInstance(ASTPD, InstancedSkinnedMeshComponent));
-				}
-				else
-				{
-					InstancedSkinnedMeshComponent->SetTransformProvider(InstancedSkinnedMeshDesc.TransformProvider);
-				}
-
-				InstancedSkinnedMeshComponent->SetCullDistances(0, 1000000); // @todo: Need to figure out what to do here, either LOD or cull distances.
-				InstancedSkinnedMeshComponent->SetAnimationMinScreenSize(InstancedSkinnedMeshDesc.AnimationMinScreenSize);
-
-				// Before RegisterComponent, so the first render state creation already has the floor.
-				UE::Mass::Representation::ApplyISKMMinimumAllowedLOD(
-					*InstancedSkinnedMeshComponent, InstancedSkinnedMeshDesc.GetAppliedMinimumAllowedLOD());
-
-				InstancedSkinnedMeshComponent->SetupAttachment(ActorOwner->GetRootComponent());
-				InstancedSkinnedMeshComponent->SetCanEverAffectNavigation(false);
-				InstancedSkinnedMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-				InstancedSkinnedMeshComponent->SetCastShadow(InstancedSkinnedMeshDesc.bCastShadows);
-				InstancedSkinnedMeshComponent->Mobility = InstancedSkinnedMeshDesc.Mobility;
-				InstancedSkinnedMeshComponent->SetReceivesDecals(false);
-				InstancedSkinnedMeshComponent->SetHasPerInstancePrevTransforms(true);
-				InstancedSkinnedMeshComponent->RegisterComponent();
-
-				if (SharedData == nullptr)
-				{
-					SharedData = &InstancedSkinnedMeshComponentSharedData.Add(InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData(InstancedSkinnedMeshComponent, InstancedSkinnedMeshDesc.LocalTransform));
-				}
-				else
-				{
-					SharedData->SetInstancedSkinnedMeshComponent(*InstancedSkinnedMeshComponent);
-				}
-
-				ensureMsgf(InstancedSkinnedMeshComponentMap.Find(InstancedSkinnedMeshComponent) == nullptr, TEXT("We've just created the ISMC that's being used here, so this check failing indicates hash-clash."));
-				InstancedSkinnedMeshComponentMap.Add(InstancedSkinnedMeshComponent, VisualDescHandle);
 			}
 
-			TransientInstancedSkinnedMeshComponents.Add(InstancedSkinnedMeshComponent);
-
-			check(SharedData);
-			if (InstancedSkinnedMeshDesc.AttachParentMeshIndex != INDEX_NONE)
+			if (UAnimSequenceTransformProviderData* ASTPD = Cast<UAnimSequenceTransformProviderData>(InstancedSkinnedMeshDesc.TransformProvider))
 			{
-				SharedData->bIsAttachmentChild = true;
+				InstancedSkinnedMeshComponent->SetTransformProvider(UAnimSequenceTransformProviderDataInstance::CreateAnimSequenceTransformProviderDataInstance(ASTPD, InstancedSkinnedMeshComponent));
 			}
-			Info.AddInstancedSkinnedMeshComponent(*SharedData);
+			else
+			{
+				InstancedSkinnedMeshComponent->SetTransformProvider(InstancedSkinnedMeshDesc.TransformProvider);
+			}
+
+			InstancedSkinnedMeshComponent->SetCullDistances(0, 1000000); // @todo: Need to figure out what to do here, either LOD or cull distances.
+			InstancedSkinnedMeshComponent->SetAnimationMinScreenSize(InstancedSkinnedMeshDesc.AnimationMinScreenSize);
+
+			// Before RegisterComponent, so the first render state creation already has the floor.
+			UE::Mass::Representation::ApplyISKMMinimumAllowedLOD(
+				*InstancedSkinnedMeshComponent, InstancedSkinnedMeshDesc.GetAppliedMinimumAllowedLOD());
+
+			InstancedSkinnedMeshComponent->SetupAttachment(ActorOwner->GetRootComponent());
+			InstancedSkinnedMeshComponent->SetCanEverAffectNavigation(false);
+			InstancedSkinnedMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			InstancedSkinnedMeshComponent->SetCastShadow(InstancedSkinnedMeshDesc.bCastShadows);
+			InstancedSkinnedMeshComponent->Mobility = InstancedSkinnedMeshDesc.Mobility;
+			InstancedSkinnedMeshComponent->SetReceivesDecals(false);
+			InstancedSkinnedMeshComponent->SetHasPerInstancePrevTransforms(true);
+			InstancedSkinnedMeshComponent->RegisterComponent();
+
+			if (SharedData == nullptr)
+			{
+				SharedData = &InstancedSkinnedMeshComponentSharedData.Add(InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData(InstancedSkinnedMeshComponent, InstancedSkinnedMeshDesc.LocalTransform));
+			}
+			else
+			{
+				SharedData->SetInstancedSkinnedMeshComponent(*InstancedSkinnedMeshComponent);
+			}
+
+			ensureMsgf(InstancedSkinnedMeshComponentMap.Find(InstancedSkinnedMeshComponent) == nullptr, TEXT("We've just created the ISMC that's being used here, so this check failing indicates hash-clash."));
+			InstancedSkinnedMeshComponentMap.Add(InstancedSkinnedMeshComponent, VisualDescHandle);
 		}
 
-		// Build the LOD significance ranges
-		if (TransientInstancedSkinnedMeshComponents.Num())
+		TransientInstancedSkinnedMeshComponents.Add(InstancedSkinnedMeshComponent);
+
+		check(SharedData);
+		if (InstancedSkinnedMeshDesc.AttachParentMeshIndex != INDEX_NONE)
 		{
-			check(Info.LODSignificanceRanges.Num() == 0);
-			BuildLODSignificanceForInstancedSkinnedMeshInfo(Info, TransientInstancedSkinnedMeshComponents);
+			SharedData->bIsAttachmentChild = true;
 		}
+		Info.AddInstancedSkinnedMeshComponent(*SharedData);
+	}
+
+	// Build the LOD significance ranges
+	if (TransientInstancedSkinnedMeshComponents.Num())
+	{
+		check(Info.LODSignificanceRanges.Num() == 0);
+		BuildLODSignificanceForInstancedSkinnedMeshInfo(Info, TransientInstancedSkinnedMeshComponents);
 	}
 }
 
@@ -1845,7 +1892,7 @@ void UMassVisualizationComponent::RefreshInstancedSkinnedMeshMinimumAllowedLOD()
 	int32 ChangedComponentNum = 0;
 	int32 ChangedInstanceNum = 0;
 
-	// Resolved from the descs the same way ConstructSkinnedMeshComponents does, so no floor has to be
+	// Resolved from the descs the same way ConstructSkinnedMeshComponentsForDesc does, so no floor has to be
 	// cached per component just to serve this. One component can back several descs, hence the visited set.
 	TSet<UInstancedSkinnedMeshComponent*> VisitedComponents;
 	for (const FMassInstancedSkinnedMeshInfo& Info : InstancedSkinnedMeshInfos)

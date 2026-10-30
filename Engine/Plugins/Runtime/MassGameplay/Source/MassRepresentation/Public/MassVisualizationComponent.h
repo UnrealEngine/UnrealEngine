@@ -130,7 +130,10 @@ protected:
 
 public:
 	/**
-	 * Get the index of the visual type, will add a new one if does not exist
+	 * Get the index of the visual type, will add a new one if does not exist.
+	 * A new desc's instanced skinned mesh components and LOD significance ranges are created and registered before this returns
+	 * when CanConstructSkinnedMeshComponentsNow() holds, otherwise at the next BeginVisualChanges.
+	 * Until then the desc's FMassInstancedSkinnedMeshInfo is not IsValid().
 	 * @param Desc is the information for the visual that will be instantiated later via AddVisualInstance()
 	 * @return The index of the visual type
 	 */
@@ -200,6 +203,22 @@ protected:
 
 	/** Recreate all the instanced skinned mesh components from the InstancedSkinnedMeshInfos */
 	MASSREPRESENTATION_API void ConstructSkinnedMeshComponents();
+
+	/**
+	 * True when a newly registered skinned mesh desc can have its components built immediately rather than at the next BeginVisualChanges:
+	 * mass.representation.ISKM.ConstructComponentsOnRegistration is on, the caller is on the game thread and not in a closed AutoRTFM transaction,
+	 * this component is registered, its owner has a root component, and the world is not tearing down.
+	 */
+	MASSREPRESENTATION_API bool CanConstructSkinnedMeshComponentsNow() const;
+
+	/**
+	 * Builds the components and LOD significance ranges for one desc, unless it already has components.
+	 * The caller holds write access on InstancedSkinnedMeshInfosDetector.
+	 * @param VisualDescHandle desc to build, valid in InstancedSkinnedMeshInfos
+	 * @param TransientInstancedSkinnedMeshComponents scratch array, reset per desc, passed in so a batch reuses one allocation
+	 */
+	MASSREPRESENTATION_API void ConstructSkinnedMeshComponentsForDesc(FSkinnedMeshInstanceVisualizationDescHandle VisualDescHandle
+		, TArray<UInstancedSkinnedMeshComponent*>& TransientInstancedSkinnedMeshComponents);
 
 	/**
 	 * Creates LODSignificance ranges for all the meshes indicated by Info
