@@ -363,6 +363,12 @@ bool UMusicClockComponent::ConnectToMusicSource()
 
 	bUsingMusicSourceBackend = true;
 	BindMusicSourceEvents();
+
+	// Reconnecting while active replaces a started source, so start the new one.
+	if (IsActive())
+	{
+		MusicSource->Start();
+	}
 	return true;
 }
 
