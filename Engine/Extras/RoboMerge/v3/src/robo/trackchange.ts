@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ContextualLogger } from '../common/logger';
+import { ContextualLogger, sanitizeError } from '../common/logger';
 import { DescribeEntry, DescribeResult, IntegratedRecord, isExecP4Error, PerforceContext } from '../common/perforce';
 import { Graph, Node } from './graph';
 import { NodeBotInterface } from './bot-interfaces';
@@ -367,28 +367,42 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         return true
     }
 
-    if (!(await gatherCLInfo(initialCL, {initialSubmit: true}))) {
-        return {success: false, message: `Unable to lookup CL# ${initialCL.cl}`}
+    // The raw p4 error names the server and service user, so only the log gets it
+    const perforceFailure = (err: [Error, string]) => {
+        logger.warn(sanitizeError(`trackChange for CL# ${initialCL.cl} failed: ${err[0].message}`))
+        return {success: false, message: `Tracking CL# ${initialCL.cl} failed on a Perforce error. Please try again later.`}
     }
 
     let lastCL = initialCL
     let originCL = initialCL
-    for (let i=0; i < sourceChain.length; i++) {
-        const sourceCL = sourceChain[i]
-        const parentCL = sourceChain[i+1]
-        if (await gatherCLInfo(sourceCL, {parentCL, lastCL, inSourceChain: true})) {
-            // Fix up the initial changes merge method and source now that we know it is not
-            // the initial submit. gatherCLInfo only records a change with a node, in the
-            // source chain, or robomerge-authored, so an unattributed manual merge is absent
-            // and has nothing to fix up.
-            const initialChange = i == 0 ? changes.get(initialCL) : undefined
-            if (initialChange) {
-                initialChange.mergeMethod = getMergeMethod(initialChange.desc.description, initialCL, {parentCL: sourceCL})
-                initialChange.sourceCL = sourceCL
-            }
-            originCL = sourceCL
+    try {
+        if (!(await gatherCLInfo(initialCL, {initialSubmit: true}))) {
+            return {success: false, message: `Unable to lookup CL# ${initialCL.cl}`}
         }
-        lastCL = sourceCL
+
+        for (let i=0; i < sourceChain.length; i++) {
+            const sourceCL = sourceChain[i]
+            const parentCL = sourceChain[i+1]
+            if (await gatherCLInfo(sourceCL, {parentCL, lastCL, inSourceChain: true})) {
+                // Fix up the initial changes merge method and source now that we know it is not
+                // the initial submit. gatherCLInfo only records a change with a node, in the
+                // source chain, or robomerge-authored, so an unattributed manual merge is absent
+                // and has nothing to fix up.
+                const initialChange = i == 0 ? changes.get(initialCL) : undefined
+                if (initialChange) {
+                    initialChange.mergeMethod = getMergeMethod(initialChange.desc.description, initialCL, {parentCL: sourceCL})
+                    initialChange.sourceCL = sourceCL
+                }
+                originCL = sourceCL
+            }
+            lastCL = sourceCL
+        }
+    }
+    catch (reason) {
+        if (isExecP4Error(reason)) {
+            return perforceFailure(reason)
+        }
+        throw reason
     }
     // We've now determined the earliest CL we are going to start tracking from
     data.originalCL = originCL
@@ -665,9 +679,11 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
     }
 
     if (traceError !== undefined) {
-        const err = isExecP4Error(traceError) ? traceError[0] : traceError
-        logger.printException(err, `trackChange for CL# ${initialCL.cl} failed`)
-        return {success: false, message: `Tracking CL# ${initialCL.cl} failed on a Perforce error. Please try again later.`}
+        if (isExecP4Error(traceError)) {
+            return perforceFailure(traceError)
+        }
+        logger.printException(traceError, `trackChange for CL# ${initialCL.cl} failed`)
+        throw traceError
     }
 
     if (timedOut) {
