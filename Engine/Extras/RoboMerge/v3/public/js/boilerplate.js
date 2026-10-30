@@ -1272,7 +1272,8 @@ function renderNameCell_Common(data, botname) {
 				appendLine(`Acknowledged by ${data.blockage.acknowledger}, please contact for more information.`)
 			} else {
 				owner = data.blockage.owner
-				ownerMatch = owner?.match(/<!.*\|(.*)>/)
+				// a labelled Slack user group (<!subteam^ID|label>) or user (<@ID|label>)
+				ownerMatch = owner?.match(/<[!@][^|>]*\|([^>]+)>/)
 				if (ownerMatch) {
 					owner = `@${ownerMatch[1]}`
 				}
@@ -1586,9 +1587,10 @@ function renderStatusCell_Common(statusCell, data) {
 			let blockedSince = new Date(data.blockage.startedAt)
 			let [blockedDurationStr, blockedDurationColor] = printDurationInfo("Blocked", Date.now() - blockedSince.getTime())
 			let pauseCulprit = data.blockage.owner || data.blockage.author || "unknown culprit";
-			const subteamMatch = pauseCulprit.match(/<!subteam\^\w+\|([^>]+)>/)
-			if (subteamMatch) {
-				pauseCulprit = '@' + subteamMatch[1]
+			// a labelled Slack user group (<!subteam^ID|label>) or user (<@ID|label>)
+			const slackLabelMatch = pauseCulprit.match(/<[!@][^|>]*\|([^>]+)>/)
+			if (slackLabelMatch) {
+				pauseCulprit = '@' + slackLabelMatch[1]
 			}
 
 			const blockageDetailsDiv = $('<div class="blockage-details">').insertAfter(blockageinfoDiv)
