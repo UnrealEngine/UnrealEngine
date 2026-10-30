@@ -3,6 +3,7 @@
 #include "DirectMeshControlUtilities.h"
 
 #include "Animation/Skeleton.h"
+#include "Async/ParallelFor.h"
 #include "DMCMeshGenerationSubsystem.h"
 #include "DynamicMesh/NonManifoldMappingSupport.h"
 #include "DynamicMeshToMeshDescription.h"
@@ -319,76 +320,97 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 	Parameters.bRecomputeTangents = false;
 	Parameters.bCacheOptimize = true;
 	Parameters.VertexAttributesForRender = AttributesToEnableForRender;
+	Parameters.bBuildImportedModel = false;
 	
 	// no need for useless logs
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSkeletalMesh, ELogVerbosity::Warning);
 	
-	for (const auto& [GroudID, Triangles]: PolyGroupToTri)
+	TArray<int32> GroupIDs;
+	PolyGroupToTri.GetKeys(GroupIDs);
+	const int32 NumGroups = GroupIDs.Num();
+
+	// one frame for the sub-mesh descriptions, one per skeletal mesh and one for the build
+	FScopedSlowTask SlowTask(static_cast<float>(NumGroups + 2),
+		NSLOCTEXT("DirectMeshControl", "DirectMeshControl_Rebuild", "Generating Direct Mesh Controls..."));
+	SlowTask.MakeDialogDelayed(1.f);
+
+	// the sub-mesh descriptions only read the source mesh so they can be generated in parallel, unlike the skeletal meshes
+	SlowTask.EnterProgressFrame();
+	TArray<FMeshDescription> SubMeshDescriptions;
+	SubMeshDescriptions.SetNum(NumGroups);
+	const FName SubToSourceAttrName = GetSubToSourceAttrName();
+	ParallelFor(NumGroups, [Mesh, &PolyGroupToTri, &GroupIDs, &SubMeshDescriptions, &SourceVertexMapping, &ImportedToRenderMap, SubToSourceAttrName](const int32 GroupIndex)
 	{
-		FMeshDescription MeshDescription;
+		const int32 GroupID = GroupIDs[GroupIndex];
+		FMeshDescription& MeshDescription = SubMeshDescriptions[GroupIndex];
+
+		FDynamicSubmesh3 SubMesh(Mesh, PolyGroupToTri.FindChecked(GroupID));
+		if (FDynamicMeshAttributeSet* SubAttributes = SubMesh.GetSubmesh().Attributes())
 		{
-			FDynamicSubmesh3 SubMesh(Mesh, Triangles);
-			if (FDynamicMeshAttributeSet* SubAttributes = SubMesh.GetSubmesh().Attributes())
-			{
-				SubAttributes->DisableMaterialID();
-				SubAttributes->DisableBones();
-				SubAttributes->RemoveAllSkinWeightsAttributes();
-				SubAttributes->RemoveAllMorphTargetAttributes();
-			}
-					
-			// Full binding to the root bone.
-			FSkeletalMeshAttributes Attributes(MeshDescription);
-			Attributes.Register();
-			FConversionToMeshDescriptionOptions ConverterOptions;
-			ConverterOptions.bSetPolyGroups = false;
-			ConverterOptions.MaxValidMaterialID = 0;
-			FDynamicMeshToMeshDescription Converter(ConverterOptions);
-			Converter.Convert(&SubMesh.GetSubmesh(), MeshDescription);
+			SubAttributes->DisableMaterialID();
+			SubAttributes->DisableBones();
+			SubAttributes->RemoveAllSkinWeightsAttributes();
+			SubAttributes->RemoveAllMorphTargetAttributes();
+		}
 
-			// Full binding to the root bone.
-			Attributes.Bones().Reset();
-			const FBoneID BoneID = Attributes.CreateBone();
-			Attributes.GetBoneNames().Set(BoneID, TEXT("Root"));
-			Attributes.GetBoneParentIndices().Set(BoneID, INDEX_NONE);
-			Attributes.GetBonePoses().Set(BoneID, FTransform::Identity);
-			
-			constexpr int32 RootBoneIndex = 0;
-			FSkinWeightsVertexAttributesRef SkinWeights = Attributes.GetVertexSkinWeights();
-			UE::AnimationCore::FBoneWeight RootInfluence(RootBoneIndex, 1.0f);
-			UE::AnimationCore::FBoneWeights RootBinding = UE::AnimationCore::FBoneWeights::Create({ RootInfluence });
-			for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
-			{
-				SkinWeights.Set(VertexID, RootBinding);
-			}
+		// Full binding to the root bone.
+		FSkeletalMeshAttributes Attributes(MeshDescription);
+		Attributes.Register();
+		FConversionToMeshDescriptionOptions ConverterOptions;
+		ConverterOptions.bSetPolyGroups = false;
+		ConverterOptions.MaxValidMaterialID = 0;
+		FDynamicMeshToMeshDescription Converter(ConverterOptions);
+		Converter.Convert(&SubMesh.GetSubmesh(), MeshDescription);
 
-			// vertex mapping attributes
-			MeshDescription.VertexAttributes().RegisterAttribute<float>(GetSubToSourceAttrName(), 1, 0.5f, EMeshAttributeFlags::None);
-			TVertexAttributesRef<float> VtxMappingAttr = MeshDescription.VertexAttributes().GetAttributesRef<float>(GetSubToSourceAttrName());
+		// Full binding to the root bone.
+		Attributes.Bones().Reset();
+		const FBoneID BoneID = Attributes.CreateBone();
+		Attributes.GetBoneNames().Set(BoneID, TEXT("Root"));
+		Attributes.GetBoneParentIndices().Set(BoneID, INDEX_NONE);
+		Attributes.GetBonePoses().Set(BoneID, FTransform::Identity);
 
-			for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+		constexpr int32 RootBoneIndex = 0;
+		FSkinWeightsVertexAttributesRef SkinWeights = Attributes.GetVertexSkinWeights();
+		UE::AnimationCore::FBoneWeight RootInfluence(RootBoneIndex, 1.0f);
+		UE::AnimationCore::FBoneWeights RootBinding = UE::AnimationCore::FBoneWeights::Create({ RootInfluence });
+		for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+		{
+			SkinWeights.Set(VertexID, RootBinding);
+		}
+
+		// vertex mapping attributes
+		MeshDescription.VertexAttributes().RegisterAttribute<float>(SubToSourceAttrName, 1, 0.5f, EMeshAttributeFlags::None);
+		TVertexAttributesRef<float> VtxMappingAttr = MeshDescription.VertexAttributes().GetAttributesRef<float>(SubToSourceAttrName);
+
+		for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+		{
+			const int32 BaseVertexIndex = SubMesh.MapVertexToBaseMesh(VertexID);
+			if (Mesh->IsVertex(BaseVertexIndex))
 			{
-				const int32 BaseVertexIndex = SubMesh.MapVertexToBaseMesh(VertexID);
-				if (Mesh->IsVertex(BaseVertexIndex))
+				const int32 SourceVertexIndex = SourceVertexMapping.GetOriginalNonManifoldVertexID(BaseVertexIndex);
+				const int32 RenderIndex = ImportedToRenderMap.IsValidIndex(SourceVertexIndex) ? ImportedToRenderMap[SourceVertexIndex] : INDEX_NONE;
+				if (ensure(RenderIndex != INDEX_NONE))
 				{
-					const int32 SourceVertexIndex = SourceVertexMapping.GetOriginalNonManifoldVertexID(BaseVertexIndex);
-					const int32 RenderIndex = ImportedToRenderMap.IsValidIndex(SourceVertexIndex) ? ImportedToRenderMap[SourceVertexIndex] : INDEX_NONE;
-					if (ensure(RenderIndex != INDEX_NONE))
-					{
-						VtxMappingAttr.Set(VertexID, static_cast<float>(RenderIndex) + 0.5f);
-					}
+					VtxMappingAttr.Set(VertexID, static_cast<float>(RenderIndex) + 0.5f);
 				}
-			}
-
-			// vertex colors
-			const FVector4f Color(LinearColors::SelectFColor(GroudID));
-			TVertexInstanceAttributesRef<FVector4f> VertexColor = Attributes.GetVertexInstanceColors();
-			for (int32 ColorIndex = 0; ColorIndex < VertexColor.GetNumElements(); ColorIndex++)
-			{
-				VertexColor.Set(ColorIndex, Color);
 			}
 		}
 
-		const FString Name = FString::Printf(TEXT("%s_%s_%d"), *InSkeletalMesh->GetName(), *LayerName.ToString(), GroudID);
+		// vertex colors
+		const FVector4f Color(LinearColors::SelectFColor(GroupID));
+		TVertexInstanceAttributesRef<FVector4f> VertexColor = Attributes.GetVertexInstanceColors();
+		for (int32 ColorIndex = 0; ColorIndex < VertexColor.GetNumElements(); ColorIndex++)
+		{
+			VertexColor.Set(ColorIndex, Color);
+		}
+	});
+
+	for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+	{
+		SlowTask.EnterProgressFrame();
+		const int32 GroupID = GroupIDs[GroupIndex];
+
+		const FString Name = FString::Printf(TEXT("%s_%s_%d"), *InSkeletalMesh->GetName(), *LayerName.ToString(), GroupID);
 		const bool bFound = StaticFindObjectFastInternal(USkeletalMesh::StaticClass(), Subsystem->GenerationManager, *Name) != nullptr;
 		const FName UniqueName = bFound ? MakeUniqueObjectName(Subsystem->GenerationManager, USkeletalMesh::StaticClass(), *Name) : *Name;
 		
@@ -399,7 +421,7 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 			FScopedSkeletalMeshPostEditChange Dummy(SubSkeletalMesh, bNoPostEditChange, bNoReregister);
 			
 			TArray<FMeshDescription> MeshDescriptions;
-			MeshDescriptions.Add(MoveTemp(MeshDescription));
+			MeshDescriptions.Add(MoveTemp(SubMeshDescriptions[GroupIndex]));
 			FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 				SubSkeletalMesh,
 				MoveTemp(MeshDescriptions),
@@ -408,12 +430,13 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 		}
 		SubSkeletalMesh->SetSkeleton(Skeleton);
 		
-		GroupsLabels.Add(PolyGroupToName[GroudID]);
+		GroupsLabels.Add(PolyGroupToName[GroupID]);
 		const int32 Index = SubSkeletalMeshes.Add(SubSkeletalMesh);
-		GroupIdToSubMesh.Emplace(GroudID, Index);
+		GroupIdToSubMesh.Emplace(GroupID, Index);
 	}
-	
+
 	// batch-build the render data
+	SlowTask.EnterProgressFrame();
 	if (!SubSkeletalMeshes.IsEmpty())
 	{
 		TArray<USkinnedAsset*> MeshesToFinalize;
@@ -430,8 +453,6 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 		
 		if (!MeshesToFinalize.IsEmpty())
 		{
-			FScopedSlowTask SlowTask(0.f, NSLOCTEXT("DirectMeshControl", "DirectMeshControl_Rebuild", "Finalizing Direct Mesh Controls..."));
-			SlowTask.MakeDialog();
 			FSkinnedAssetCompilingManager::Get().FinishCompilation(MeshesToFinalize);
 		}
 	}
