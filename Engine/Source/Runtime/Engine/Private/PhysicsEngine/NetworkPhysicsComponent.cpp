@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Physics/NetworkPhysicsComponent.h"
+#include "Physics/NetworkPhysicsSnapshot.h"
 #include "Components/PrimitiveComponent.h"
 #include "EngineLogs.h"
 #include "EngineUtils.h"
@@ -1094,11 +1095,24 @@ void UNetworkPhysicsComponent::PreReplication(IRepChangedPropertyTracker& Change
 
 	// Legacy - only active when input/state is registered AND using legacy
 	const bool bLegacyActive = bIsUsingLegacyData && bHasRegisteredInputState;
+	// The network physics snapshot carries the states and the remote inputs. The owner's inputs and the important
+	// states keep the legacy path, which needs the delta sources.
+	const bool bLegacyRemoteActive = bLegacyActive && !bIsInNetworkPhysicsSnapshot;
 	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceInput, bLegacyActive);
 	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceState, bLegacyActive);
 	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedOwnerInputs, bLegacyActive);
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputs, bLegacyActive);
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedStates, bLegacyActive);
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputs, bLegacyRemoteActive);
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedStates, bLegacyRemoteActive);
+
+	// The owner's PreReplication runs before this and activates ReplicatedMovement, which the snapshot then carries instead.
+	// bReplicateMovement stays true, because the client's OnRep_ReplicatedMovement checks it when the snapshot applies the movement.
+	if (bIsInNetworkPhysicsSnapshot && UE::NetworkPhysics::IsSnapshotReplicatingMovement(SnapshotTypeId))
+	{
+		if (const AActor* Owner = GetOwner())
+		{
+			UE::Net::Private::FNetPropertyConditionManager::Get().SetPropertyActiveOverride(Owner, (int32)AActor::ENetFields_Private::ReplicatedMovement, false);
+		}
+	}
 
 	// Iris - only active when input/state is registered AND not using legacy
 	const bool bIrisActive = !bIsUsingLegacyData && bHasRegisteredInputState;
@@ -1128,6 +1142,56 @@ void UNetworkPhysicsComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	}
 
 	NetworkMarshaledData();
+
+	if (HasServerWorld())
+	{
+		const bool bWantsSnapshot = UE::NetworkPhysics::IsSnapshotEnabled() && bIsUsingLegacyData && bHasRegisteredInputState
+			&& UE::NetworkPhysics::IsSnapshotDataTypeRegistered(SnapshotTypeId);
+		if (bWantsSnapshot && (!bIsInNetworkPhysicsSnapshot || !SnapshotReplicator.IsValid()))
+		{
+			ANetworkPhysicsSnapshotReplicator* Replicator = ANetworkPhysicsSnapshotReplicator::FindOrSpawn(GetWorld());
+			bIsInNetworkPhysicsSnapshot = Replicator && Replicator->AddComponent(this);
+			SnapshotReplicator = bIsInNetworkPhysicsSnapshot ? Replicator : nullptr;
+		}
+		else if (!bWantsSnapshot)
+		{
+			bIsInNetworkPhysicsSnapshot = false;
+			SnapshotReplicator = nullptr;
+		}
+	}
+}
+
+void UNetworkPhysicsComponent::ApplySnapshotRecord(Chaos::FBaseRewindHistory* State, Chaos::FBaseRewindHistory* Inputs)
+{
+	if (HasServerWorld() || !NetworkPhysicsComponent_Internal || !bIsUsingLegacyData)
+	{
+		return;
+	}
+	FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External();
+	if (!AsyncInput)
+	{
+		return;
+	}
+
+	// The same steps as OnRep_SetReplicatedStates. CopyAllDataGrowingOrdered only reads the record, which the snapshot baselines share.
+	if (State && StateHelper && State->HasDataInHistory())
+	{
+		if (!AsyncInput->StateData)
+		{
+			AsyncInput->StateData = StateHelper->CreateUniqueRewindHistory(State->GetHistorySize());
+		}
+		State->CopyAllDataGrowingOrdered(*AsyncInput->StateData.Get());
+	}
+
+	// The same steps as OnRep_SetReplicatedRemoteInputs
+	if (Inputs && InputHelper && Inputs->HasDataInHistory() && !IsLocallyControlled())
+	{
+		if (!AsyncInput->InputData)
+		{
+			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(Inputs->GetHistorySize());
+		}
+		Inputs->CopyAllDataGrowingOrdered(*AsyncInput->InputData.Get());
+	}
 }
 
 void UNetworkPhysicsComponent::NetworkMarshaledData()

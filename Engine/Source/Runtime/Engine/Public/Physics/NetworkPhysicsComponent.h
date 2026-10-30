@@ -16,6 +16,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Iris/ReplicationState/PropertyReplicationState.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
+#include "Misc/Crc.h"
 
 #include "Physics/NetworkPhysicsActionPayload.h"
 #include <type_traits>
@@ -28,6 +29,13 @@
 
 class FAsyncNetworkPhysicsComponent;
 struct FAsyncNetworkPhysicsComponentInput;
+class ANetworkPhysicsSnapshotReplicator;
+
+namespace UE::NetworkPhysics
+{
+	/** Declared in NetworkPhysicsSnapshot.h */
+	ENGINE_API uint32 GetSnapshotTypeId(const FString& StatesTypeName, const FString& InputsTypeName);
+}
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreProcessInputsInternal, const int32);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostProcessInputsInternal, const int32);
@@ -2533,6 +2541,22 @@ protected:
 	/** Server only: the newest frame that ReplicatedRemoteInputs serialized */
 	int32 RemoteInputsLastSerializedFrame = INDEX_NONE;
 
+public:
+	/** Client: applies the state and the remote inputs that the network physics snapshot delivered for this component */
+	ENGINE_API void ApplySnapshotRecord(Chaos::FBaseRewindHistory* State, Chaos::FBaseRewindHistory* Inputs);
+
+	/** Server: whether the network physics snapshot replicates this component in place of the per component properties */
+	bool IsInNetworkPhysicsSnapshot() const { return bIsInNetworkPhysicsSnapshot; }
+
+protected:
+	bool bIsInNetworkPhysicsSnapshot = false;
+
+	/** The replicator that holds this component, so the component joins again when the replicator is replaced */
+	TWeakObjectPtr<ANetworkPhysicsSnapshotReplicator> SnapshotReplicator;
+
+	/** Identifies the legacy data type for the snapshot type registry, see UE::NetworkPhysics::RegisterSnapshotDataType */
+	uint32 SnapshotTypeId = 0;
+
 	/** Iris Replication */
 	// Server RPC to receive inputs from client
 	UFUNCTION(Server, unreliable)
@@ -2694,6 +2718,7 @@ private:
 	friend struct FNetworkPhysicsRewindDataInputProxy;
 	friend struct FNetworkPhysicsRewindDataOwnerInputProxy;
 	friend struct FNetworkPhysicsRewindDataRemoteInputProxy;
+	friend class ANetworkPhysicsSnapshotReplicator;
 	friend struct FNetworkPhysicsRewindDataStateProxy;
 	friend struct FNetworkPhysicsRewindDataImportantInputProxy;
 	friend struct FNetworkPhysicsRewindDataImportantStateProxy;
@@ -2808,7 +2833,8 @@ inline void UNetworkPhysicsComponent::CreateDataHistory(UActorComponent* History
 
 	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::InputsType, /*bLegacyData*/ true>>();
 	StateHelper = MakeUnique<TNetworkPhysicsDataHelper<typename PhysicsTraits::StatesType, /*bLegacyData*/ true>>();
-	
+	SnapshotTypeId = UE::NetworkPhysics::GetSnapshotTypeId(PhysicsTraits::StatesType::StaticStruct()->GetName(), PhysicsTraits::InputsType::StaticStruct()->GetName());
+
 	InputDataDefault_Legacy = MakeUnique<typename PhysicsTraits::InputsType>();
 	StateDataDefault_Legacy = MakeUnique<typename PhysicsTraits::StatesType>();
 
@@ -2855,7 +2881,8 @@ inline void UNetworkPhysicsComponent::CreateInputHistory(UActorComponent* Histor
 	bHasRegisteredInputState = true;
 
 	InputHelper = MakeUnique<TNetworkPhysicsDataHelper<InputsType, /*bLegacyData*/ true>>();
-	
+	SnapshotTypeId = UE::NetworkPhysics::GetSnapshotTypeId(FString(), InputsType::StaticStruct()->GetName());
+
 	InputDataDefault_Legacy = MakeUnique<InputsType>();
 
 	// Initialize delta source array
