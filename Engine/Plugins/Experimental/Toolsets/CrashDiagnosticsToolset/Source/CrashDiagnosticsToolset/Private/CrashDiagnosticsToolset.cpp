@@ -164,8 +164,3 @@ TOptional<FEditorCrashDetails> UCrashDiagnosticsToolset::GetCrashDetails(const F
 
 	return Toolset::BuildCrashDetails(*DataStorage, Row);
 }
-
-bool UCrashDiagnosticsToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
-{
-	return Provider->IsRestricted();
-}

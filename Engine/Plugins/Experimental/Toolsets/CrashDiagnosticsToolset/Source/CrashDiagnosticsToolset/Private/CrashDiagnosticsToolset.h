@@ -94,8 +94,4 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Crash Diagnostics")
 	static TOptional<FEditorCrashDetails> GetCrashDetails(const FString& CrashGUID);
-
-	//~ Begin UToolsetDefinition Interface
-	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
-	//~ End UToolsetDefinition Interface
 };
