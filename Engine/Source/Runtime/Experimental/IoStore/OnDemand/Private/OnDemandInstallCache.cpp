@@ -2921,6 +2921,29 @@ FResult FCas::ApplyJournalEntry(const FCasJournal::FEntry& JournalEntry)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+// Defrag, purge and prune compaction can move a chunk to another block and delete the one it was in between looking the
+// chunk up and opening the block. A read whose open fails looks the chunk up again and retries, at most this many times.
+static constexpr int32 MaxChunkMovesPerRead = 2;
+
+/**
+ * After opening the block at InOutLoc failed, whether the chunk has moved to another block since it was looked up.
+ * @param InOutLoc	The chunk's location, updated to the one it moved to.
+ */
+static bool FindMovedChunk(const FCas& Cas, const FCasAddr& ChunkAddr, FCasLocation& InOutLoc)
+{
+	const FCasLocation MovedLoc = Cas.FindChunk(ChunkAddr);
+	if (MovedLoc.IsValid() == false || MovedLoc == InOutLoc)
+	{
+		return false;
+	}
+
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "CAS %ls chunk moved from block %u to block %u before it was read",
+		LexToString(Cas.GetType()), InOutLoc.BlockId.Id, MovedLoc.BlockId.Id);
+	InOutLoc = MovedLoc;
+	return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////
 FInstallCacheHandle::~FInstallCacheHandle() = default;
 
 class FInstallCacheHandleImpl : public FInstallCacheHandle
@@ -3310,6 +3333,9 @@ private:
 	FResult										CommitBuildVersion(FCacheState& CacheState);
 	bool										Resolve(FIoRequestImpl* Request);
 	bool										ResolveFromCas(FCacheState& CacheState, FIoRequestImpl* Request);
+#if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+	void										ResolveFromBlockBeingWritten(FCacheState& CacheState, FIoRequestImpl* Request, const FCasLocation& CasLoc);
+#endif
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
 	FResult										FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks);
 	FResult										ForceFlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks);
@@ -3324,6 +3350,8 @@ private:
 	FResult										EagerDefragInternal(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses);
 	FResult										PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr, int64 ChunkCreationTime);
 	static void									ApplyDiskQuota(FCacheState& CacheState, uint64 DiskQuota);
+	// Report the cache size to the stats, which only a purge for an install otherwise updates
+	static void									ReportCacheSize(const FCacheState& CacheState);
 	void										UpdateStorageCategoryQuotas() const;
 	UE::IoStore::OnDemand::FInstallCacheErrorState MakeInstallCacheErrorState(FCacheState& CacheState, uint64 TotalCachedBytes = 0, uint64 RequestedBytes = 0, uint32 LineNo = __builtin_LINE());
 	void										HandleSignatureError(FCacheState& CacheState, FIoRequestImpl& DispatcherRequest, uint32 BlockId);
@@ -3640,6 +3668,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 			UE_CLOGF(CacheState.IsPrunePending(), LogIoStoreOnDemand, Log, "Install cache CAS %ls has not been pruned for this build", LexToString(CacheState.Cas.GetType()));
 			UE_LOGF(LogIoStoreOnDemand, Log, "Install cache CAS %ls DiskQuota=%.2lf MiB, MaxCacheSize=%.2lf MiB without defragmentation space",
 				LexToString(CacheState.Cas.GetType()), ToMiB(CacheState.GetDiskQuota()), ToMiB(CacheState.GetMaxCacheSize()));
+			ReportCacheSize(CacheState);
 		}
 		UpdateStorageCategoryQuotas();
 	}
@@ -4056,6 +4085,76 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	return true;
 }
 
+#if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+/**
+ * Read a chunk from a block that may be being written. Open writes can make async reads fail on some platforms, so the
+ * read happens on a background task that waits for the open writes to complete and holds off further writes.
+ */
+void FOnDemandInstallCache::ResolveFromBlockBeingWritten(FCacheState& CacheState, FIoRequestImpl* Request, const FCasLocation& CasLoc)
+{
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &CacheState, Request, CasLoc]
+	{
+		FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
+		EIoErrorCode Status = EIoErrorCode::FileOpenFailed;
+
+		// wait for FlushPendingChunksImpl to write this block
+		TUniqueLock<FMutex> Lock(CacheState.CurrentBlockWriteMutex);
+
+		// The write lock is held, so the chunk can be read from whichever block it moved to
+		FCasLocation ChunkLoc = CasLoc;
+		TResult<FSharedFileHandle> FileOpenResult = CacheState.Cas.OpenRead(ChunkLoc.BlockId);
+		for (int32 ChunkMoves = 0;
+			FileOpenResult.HasError() && ChunkMoves < MaxChunkMovesPerRead && FindMovedChunk(CacheState.Cas, ChunkRequest.ChunkInfo.Hash(), ChunkLoc);
+			++ChunkMoves)
+		{
+			FileOpenResult = CacheState.Cas.OpenRead(ChunkLoc.BlockId);
+		}
+		const FString Filename = CacheState.Cas.GetBlockFilename(ChunkLoc.BlockId);
+		if (FileOpenResult.HasValue())
+		{
+			Status = EIoErrorCode::ReadError;
+
+			TSharedPtr<IFileHandle> FileHandle = FileOpenResult.StealValue();
+			const int64 CasBlockOffset = ChunkLoc.BlockOffset + ChunkRequest.ChunkRange.GetOffset();
+			if (Request->IsCancelled())
+			{
+				UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelled request - skipped seek to offset %" INT64_FMT " in CAS block '%ls' in CAS %ls", 
+					CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
+			}
+			else if (FileHandle->Seek(CasBlockOffset))
+			{
+				FMutableMemoryView Dst = ChunkRequest.AllocBuffer(ChunkRequest.ChunkRange.GetLength());
+				const bool bOk = FileHandle->Read(reinterpret_cast<uint8*>(Dst.GetData()), Dst.GetSize());
+				if (bOk)
+				{
+					Status = EIoErrorCode::Ok;
+				}
+				else
+				{
+					UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read %" UINT64_FMT " bytes at offset %" INT64_FMT " in CAS block '%ls' in CAS %ls",
+						Dst.GetSize(), CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
+				}
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to seek to offset %" INT64_FMT " in CAS block '%ls' in CAS %ls", 
+					CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
+			}
+		}
+		else
+		{
+			UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to open CAS block '{Filename}' in CAS {CasType} for reading ({Error})", 
+				*Filename, LexToString(CacheState.Cas.GetType()), FileOpenResult.GetError().GetErrorMessage(true).ToString());
+		}
+
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request, Status]
+		{
+			CompleteRequest(Request, Status);
+		});
+	}, UE::Tasks::ETaskPriority::BackgroundHigh);
+}
+#endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+
 bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestImpl* Request)
 {
 	FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
@@ -4096,7 +4195,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 		}
 	}
 
-	const FCasLocation CasLoc = CacheState.Cas.FindChunk(ChunkRequest.ChunkInfo.Hash());
+	FCasLocation CasLoc = CacheState.Cas.FindChunk(ChunkRequest.ChunkInfo.Hash());
 	if (CasLoc.IsValid() == false)
 	{
 		return false;
@@ -4114,85 +4213,56 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 
 	TRACE_IOSTORE_BACKEND_REQUEST_STARTED(Request, this);
 
+	// If the open fails because the chunk moved, resolve it again from where it is now, which can be a block being written
+	const bool bPlatformIo = CVars::IsPlatformIoEnabled();
+	FIoFileHandle PlatformFileHandle;
+	FSharedAsyncFileHandle AsyncFileHandle;
+	for (int32 ChunkMoves = 0;; ++ChunkMoves)
+	{
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
-	const bool bIsLocationInCurrentBlock = CacheState.IsBlockBeingWritten(CasLoc.BlockId);
-	if (bIsLocationInCurrentBlock)
-	{
-		// The current block may have open writes which may cause async reads to fail
-		// on some platforms. Schedule the reads to happen on a background task that will
-		// wait for the open writes to complete and prevent future writes
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &CacheState, Request, CasLoc]
+		if (CacheState.IsBlockBeingWritten(CasLoc.BlockId))
 		{
-			FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
-			EIoErrorCode Status = EIoErrorCode::FileOpenFailed;
-
-			const FString Filename = CacheState.Cas.GetBlockFilename(CasLoc.BlockId);
-
-			// wait for FlushPendingChunksImpl to write this block
-			TUniqueLock<FMutex> Lock(CacheState.CurrentBlockWriteMutex);
-
-			TResult<FSharedFileHandle> FileOpenResult = CacheState.Cas.OpenRead(CasLoc.BlockId);
-			if (FileOpenResult.HasValue())
-			{
-				Status = EIoErrorCode::ReadError;
-
-				TSharedPtr<IFileHandle> FileHandle = FileOpenResult.StealValue();
-				const int64 CasBlockOffset = CasLoc.BlockOffset + ChunkRequest.ChunkRange.GetOffset();
-				if (Request->IsCancelled())
-				{
-					UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelled request - skipped seek to offset %" INT64_FMT " in CAS block '%ls' in CAS %ls", 
-						CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
-				}
-				else if (FileHandle->Seek(CasBlockOffset))
-				{
-					FMutableMemoryView Dst = ChunkRequest.AllocBuffer(ChunkRequest.ChunkRange.GetLength());
-					const bool bOk = FileHandle->Read(reinterpret_cast<uint8*>(Dst.GetData()), Dst.GetSize());
-					if (bOk)
-					{
-						Status = EIoErrorCode::Ok;
-					}
-					else
-					{
-						UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read %" UINT64_FMT " bytes at offset %" INT64_FMT " in CAS block '%ls' in CAS %ls",
-							Dst.GetSize(), CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
-					}
-				}
-				else
-				{
-					UE_LOGF(LogIoStoreOnDemand, Error, "Failed to seek to offset %" INT64_FMT " in CAS block '%ls' in CAS %ls", 
-						CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
-				}
-			}
-			else
-			{
-				UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to open CAS block '{Filename}' in CAS {CasType} for reading ({Error})", 
-					*Filename, LexToString(CacheState.Cas.GetType()), FileOpenResult.GetError().GetErrorMessage(true).ToString());
-			}
-
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request, Status]
-			{
-				CompleteRequest(Request, Status);
-			});
-		}, UE::Tasks::ETaskPriority::BackgroundHigh);
-
-		return true;
-	}
-#endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
-
-	if (CVars::IsPlatformIoEnabled())
-	{
-		const bool bAllowWrite					= CacheState.IsBlockBeingWritten(CasLoc.BlockId);
-		TResult<FIoFileHandle> FileOpenResult	= CacheState.Cas.BeginRead(CasLoc.BlockId, bAllowWrite);
-
-		if (FileOpenResult.HasError())
-		{
-			const FString Filename = CacheState.Cas.GetBlockFilename(CasLoc.BlockId);
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open CAS block '%ls' in CAS %ls for async reading, reason '%ls'",
-				*Filename, LexToString(CacheState.Cas.GetType()), *FileOpenResult.GetError().GetErrorMessage(true).ToString());
-			CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
+			ResolveFromBlockBeingWritten(CacheState, Request, CasLoc);
 			return true;
 		}
+#endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 
+		FResult OpenResult = MakeValue();
+		if (bPlatformIo)
+		{
+			TResult<FIoFileHandle> FileOpenResult = CacheState.Cas.BeginRead(CasLoc.BlockId, CacheState.IsBlockBeingWritten(CasLoc.BlockId));
+			if (FileOpenResult.HasValue())
+			{
+				PlatformFileHandle = FileOpenResult.StealValue();
+				break;
+			}
+			OpenResult = MakeError(FileOpenResult.StealError());
+		}
+		else
+		{
+			TResult<FSharedAsyncFileHandle> FileOpenResult = CacheState.Cas.OpenAsyncRead(CasLoc.BlockId);
+			if (FileOpenResult.HasValue())
+			{
+				AsyncFileHandle = FileOpenResult.StealValue();
+				break;
+			}
+			OpenResult = MakeError(FileOpenResult.StealError());
+		}
+
+		if (ChunkMoves < MaxChunkMovesPerRead && FindMovedChunk(CacheState.Cas, ChunkRequest.ChunkInfo.Hash(), CasLoc))
+		{
+			continue;
+		}
+
+		const FString Filename = CacheState.Cas.GetBlockFilename(CasLoc.BlockId);
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open CAS block '%ls' in CAS %ls for async reading, reason '%ls'",
+			*Filename, LexToString(CacheState.Cas.GetType()), *OpenResult.GetError().GetErrorMessage(true).ToString());
+		CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
+		return true;
+	}
+
+	if (bPlatformIo)
+	{
 		ChunkRequest.BlockId = CasLoc.BlockId;
 
 		if (Request->Options.GetTargetVa() != nullptr)
@@ -4210,7 +4280,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 		const TConstArrayView<uint32>& BlockSizes	= ChunkInfo.Blocks();
 		const TConstArrayView<uint32>& BlockHashes	= ChunkInfo.BlockHashes();
 
-		FIoScatterGatherRequestParams ScatterGather(FileOpenResult.GetValue(), Request->GetBuffer(), ChunkRequest.RawSize, Request, Request->Priority);
+		FIoScatterGatherRequestParams ScatterGather(PlatformFileHandle, Request->GetBuffer(), ChunkRequest.RawSize, Request, Request->Priority);
 
 		const uint32 BlockCount				= ChunkInfo.Blocks().Num();
 		const uint32 BlockSize				= ChunkInfo.BlockSize();
@@ -4316,17 +4386,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 		return true;
 	}
 
-	TResult<FSharedAsyncFileHandle> FileOpenResult = CacheState.Cas.OpenAsyncRead(CasLoc.BlockId);
-	if (FileOpenResult.HasError())
-	{
-		const FString Filename = CacheState.Cas.GetBlockFilename(CasLoc.BlockId);
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open CAS block '%ls' in CAS %ls for async reading, reason '%ls'",
-			*Filename, LexToString(CacheState.Cas.GetType()), *FileOpenResult.GetError().GetErrorMessage(true).ToString());
-		CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
-		return true;
-	}
-	
-	ChunkRequest.SharedFileHandle = FileOpenResult.StealValue();
+	ChunkRequest.SharedFileHandle = MoveTemp(AsyncFileHandle);
 
 	// CompleteReadTrigger keeps CompleteRequest from being called while ChunkRequest is on the stack
 	UE::Tasks::FTaskEvent& CompleteReadTrigger = ChunkRequest.GetCompleteReadRequestTrigger();
@@ -4735,6 +4795,11 @@ FResult FOnDemandInstallCache::DefragAll(EOnDemandInstallCasType CasType, const 
 	return Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo, BytesToFree);
 }
 
+void FOnDemandInstallCache::ReportCacheSize(const FCacheState& CacheState)
+{
+	FOnDemandInstallCacheStats::OnCacheSize(CacheState.Cas.GetType(), CacheState.GetMaxCacheSize(), CacheState.Cas.GetTotalBlockSize());
+}
+
 void FOnDemandInstallCache::ApplyDiskQuota(FCacheState& CacheState, uint64 DiskQuota)
 {
 	CacheState.StoreDiskQuota(FMath::Clamp(DiskQuota, CacheState.MinDiskQuota, MaxRuntimeDiskQuota));
@@ -4846,6 +4911,7 @@ FResult FOnDemandInstallCache::SetDiskQuota(EOnDemandInstallCasType CasType, TOp
 
 	ApplyDiskQuota(*CacheState, NewDiskQuota);
 	UpdateStorageCategoryQuotas();
+	ReportCacheSize(*CacheState);
 	OutNewDiskQuota = NewDiskQuota;
 
 	UE_LOGF(LogIoStoreOnDemand, Log, "Set disk quota for CAS %ls from %.2lf MiB to %.2lf MiB, MaxCacheSize=%.2lf MiB",
@@ -5917,6 +5983,13 @@ FResult FOnDemandInstallCache::PurgeInternal(
 	});
 
 	OutTotalPurgedBytes = 0;
+	ON_SCOPE_EXIT
+	{
+		if (OutTotalPurgedBytes > 0)
+		{
+			ReportCacheSize(CacheState);
+		}
+	};
 
 	for (auto It = BlockInfo.CreateIterator(); It; ++It)
 	{
@@ -6162,7 +6235,9 @@ FResult FOnDemandInstallCache::RewriteDefragBlock(
 
 	Transaction.BlockDeleted(DefragBlock.BlockId, FDateTime::UtcNow().GetTicks());
 
-	return FCasJournal::Commit(MoveTemp(Transaction));
+	FResult Result = FCasJournal::Commit(MoveTemp(Transaction));
+	ReportCacheSize(CacheState);
+	return Result;
 }
 
 FResult FOnDemandInstallCache::Defrag(
@@ -7203,6 +7278,8 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 	ON_SCOPE_EXIT 
 	{ 
 		Governor.OnInstallCacheFlushed(TotalCasBytes + TotalJournalBytes, TotalOpCount);
+		// A failed write still records the bytes it left in the block
+		ReportCacheSize(CacheState);
 	};
 
 	FLargeMemoryWriter Ar(FMath::Min(Chunks.TotalSize, static_cast<uint64>(CacheState.Cas.GetMaxBlockSize())));
@@ -9718,6 +9795,34 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Compact", "[IoStoreOnDemand][Install
 		const TSharedRef<FAccess::FTestContainer> OnlyPending = FAccess::MakeContainer(TEXT("Later"), Addrs({ 0 }), ChunkSize, FAccess::EContainerState::Pending);
 		CHECK(FAccess::Prune(*Cache, CasType, { OnlyPending }, { FString(TEXT("Later")) }, PrunedSize, RewrittenSize).HasValue());
 		CheckKeptChunks(*Cache, MakeArrayView<const uint32>({ 0u }));
+	}
+
+	SECTION("ReadsFindChunksThatMovedAfterTheLookup")
+	{
+		FScopedInstallCache Cache = OpenCache();
+		FCas& Cas = FAccess::GetCacheState(*Cache, CasType).Cas;
+
+		// Chunk 5 is kept and moves out of block 1, which is deleted. Chunk 6 is dropped with it.
+		const FCasLocation MovedFrom = FAccess::FindChunk(*Cache, CasType, ChunkAddrs[5]);
+		const FCasLocation DroppedFrom = FAccess::FindChunk(*Cache, CasType, ChunkAddrs[6]);
+		const FCasAddr KeptAddrs[] = { ChunkAddrs[5] };
+		uint64 FreedBytes = 0, RewrittenBytes = 0;
+		REQUIRE(FAccess::Compact(*Cache, CasType, KeptAddrs, FreedBytes, RewrittenBytes).HasValue());
+		REQUIRE(Cas.ContainsBlock(MovedFrom.BlockId) == false);
+
+		// The kept chunk is found where it moved to, and its new block opens
+		FCasLocation Loc = MovedFrom;
+		CHECK(Cas.OpenRead(Loc.BlockId).HasError());
+		CHECK(FindMovedChunk(Cas, ChunkAddrs[5], Loc));
+		CHECK(Loc == FAccess::FindChunk(*Cache, CasType, ChunkAddrs[5]));
+		CHECK(Cas.OpenRead(Loc.BlockId).HasValue());
+		// It doesn't move again
+		CHECK_FALSE(FindMovedChunk(Cas, ChunkAddrs[5], Loc));
+
+		// The dropped chunk is gone
+		Loc = DroppedFrom;
+		CHECK_FALSE(FindMovedChunk(Cas, ChunkAddrs[6], Loc));
+		CHECK(Loc == DroppedFrom);
 	}
 
 	SECTION("NothingToDropChangesNothing")

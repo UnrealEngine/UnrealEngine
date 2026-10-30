@@ -104,9 +104,9 @@ static FAutoConsoleVariableRef CVar_IaxRetryInstallCacheStorageCreationForever(
 
 static std::atomic<bool> GReportInstallCacheStorageCreationFailed{ false };
 
-// Utility function to complete a request if installer does not exist. 
+// Utility function to complete a request that can't run with Error, on the game thread
 template <typename FResultType, typename FCompletedType>
-static void CompleteDisabledOnGameThread(FCompletedType&& OnCompleted)
+static void CompleteOnGameThread(FCompletedType&& OnCompleted, UE::UnifiedError::FError&& Error)
 {
 	if (!OnCompleted)
 	{
@@ -114,7 +114,7 @@ static void CompleteDisabledOnGameThread(FCompletedType&& OnCompleted)
 	}
 
 	FResultType Result;
-	Result.Error = UE::IoStore::Disabled();
+	Result.Error = MoveTemp(Error);
 	ExecuteOnGameThread(
 		UE_SOURCE_LOCATION,
 		[OnCompleted = MoveTemp(OnCompleted), Result = MoveTemp(Result)]() mutable
@@ -749,12 +749,13 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 
-	// Installer is null before OnPostFork on forking servers, or if the cache failed init
-	if (!Installer.IsValid())
+	// The installer is null if the cache failed to initialize. On forking servers the child creates its install cache
+	// after it forks, so until then there is an installer but no cache to install to.
+	if (!Installer.IsValid() || (IsInstallCacheEnabled() && HasInstallCacheForWrite() == false))
 	{
 		UE_LOGF(LogIoStoreOnDemand, Warning,
-			"FOnDemandIoStore::Install called before Installer was initialized; returning invalid request. "
-			"This commonly happens on forking servers before OnPostFork, or when the install cache failed to initialize.");
+			"FOnDemandIoStore::Install called before the install cache was initialized; returning invalid request. "
+			"This may happens on forking servers before the child process creates its install cache, or when the install cache failed to initialize.");
 		return FOnDemandInstallRequest();
 	}
 
@@ -766,24 +767,31 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 	return FOnDemandInstallRequest(InstallRequest);
 }
 
-void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
+template <typename FResultType, typename FCompletedType>
+bool FOnDemandIoStore::CompleteIfInstallCacheUnavailable(const TCHAR* RequestName, FCompletedType& OnCompleted)
 {
-	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	if (!Installer.IsValid())
+	// On forking servers the child creates its install cache after it forks, so there is an installer but no cache yet
+	if (!Installer.IsValid() || (IsInstallCacheEnabled() && HasInstallCacheForWrite() == false))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Purge called before Installer was initialized; ignoring.");
-		if (OnCompleted)
-		{
-			FOnDemandPurgeResult Result;
-			Result.Error = OnDemand::InstallCacheNotInitializedError();
-			OnCompleted(MoveTemp(Result));
-		}
-		return;
+		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::%ls called before the install cache was initialized; ignoring.", RequestName);
+		CompleteOnGameThread<FResultType>(MoveTemp(OnCompleted), OnDemand::InstallCacheNotInitializedError());
+		return true;
 	}
 
 	if (IsInstallCacheEnabled() == false)
 	{
-		CompleteDisabledOnGameThread<FOnDemandPurgeResult>(MoveTemp(OnCompleted));
+		CompleteOnGameThread<FResultType>(MoveTemp(OnCompleted), UE::IoStore::Disabled());
+		return true;
+	}
+
+	return false;
+}
+
+void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
+{
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	if (CompleteIfInstallCacheUnavailable<FOnDemandPurgeResult>(TEXT("Purge"), OnCompleted))
+	{
 		return;
 	}
 
@@ -793,21 +801,8 @@ void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&
 void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	if (!Installer.IsValid())
+	if (CompleteIfInstallCacheUnavailable<FOnDemandDefragResult>(TEXT("Defrag"), OnCompleted))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Defrag called before Installer was initialized; ignoring.");
-		if (OnCompleted)
-		{
-			FOnDemandDefragResult Result;
-			Result.Error = OnDemand::InstallCacheNotInitializedError();
-			OnCompleted(MoveTemp(Result));
-		}
-		return;
-	}
-
-	if (IsInstallCacheEnabled() == false)
-	{
-		CompleteDisabledOnGameThread<FOnDemandDefragResult>(MoveTemp(OnCompleted));
 		return;
 	}
 
@@ -817,21 +812,8 @@ void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragComplet
 void FOnDemandIoStore::Resize(FOnDemandResizeArgs&& Args, FOnDemandResizeCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	if (!Installer.IsValid())
+	if (CompleteIfInstallCacheUnavailable<FOnDemandResizeResult>(TEXT("Resize"), OnCompleted))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Resize called before Installer was initialized; ignoring.");
-		if (OnCompleted)
-		{
-			FOnDemandResizeResult Result;
-			Result.Error = OnDemand::InstallCacheNotInitializedError();
-			OnCompleted(MoveTemp(Result));
-		}
-		return;
-	}
-
-	if (IsInstallCacheEnabled() == false)
-	{
-		CompleteDisabledOnGameThread<FOnDemandResizeResult>(MoveTemp(OnCompleted));
 		return;
 	}
 
@@ -841,21 +823,8 @@ void FOnDemandIoStore::Resize(FOnDemandResizeArgs&& Args, FOnDemandResizeComplet
 void FOnDemandIoStore::Prune(FOnDemandPruneArgs&& Args, FOnDemandPruneCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	if (!Installer.IsValid())
+	if (CompleteIfInstallCacheUnavailable<FOnDemandPruneResult>(TEXT("Prune"), OnCompleted))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Prune called before Installer was initialized; ignoring.");
-		if (OnCompleted)
-		{
-			FOnDemandPruneResult Result;
-			Result.Error = OnDemand::InstallCacheNotInitializedError();
-			OnCompleted(MoveTemp(Result));
-		}
-		return;
-	}
-
-	if (IsInstallCacheEnabled() == false)
-	{
-		CompleteDisabledOnGameThread<FOnDemandPruneResult>(MoveTemp(OnCompleted));
 		return;
 	}
 
@@ -864,30 +833,21 @@ void FOnDemandIoStore::Prune(FOnDemandPruneArgs&& Args, FOnDemandPruneCompleted&
 
 bool FOnDemandIoStore::IsInstallCachePrunePending(EOnDemandInstallCasType CasType) const
 {
-	const FSharedInstallCache& Cache = GetInstallCacheForWrite();
-	return Cache.IsValid() && Cache->IsPrunePending(CasType);
+	return HasInstallCacheForWrite() && GetInstallCacheForWrite()->IsPrunePending(CasType);
 }
 
 void FOnDemandIoStore::DryRunInstall(FOnDemandInstallArgs&& Args, FOnDemandDryRunCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	// The result is all a dry run produces, so there is nothing to do without a callback
 	if (!OnCompleted)
 	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "FOnDemandIoStore::DryRunInstall called without a completion callback; ignoring.");
 		return;
 	}
 
-	if (!Installer.IsValid())
+	if (CompleteIfInstallCacheUnavailable<FOnDemandDryRunResult>(TEXT("DryRunInstall"), OnCompleted))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::DryRunInstall called before Installer was initialized; ignoring.");
-		FOnDemandDryRunResult Result;
-		Result.Error = OnDemand::InstallCacheNotInitializedError();
-		OnCompleted(MoveTemp(Result));
-		return;
-	}
-
-	if (IsInstallCacheEnabled() == false)
-	{
-		CompleteDisabledOnGameThread<FOnDemandDryRunResult>(MoveTemp(OnCompleted));
 		return;
 	}
 
@@ -903,21 +863,8 @@ void FOnDemandIoStore::DryRunInstall(FOnDemandInstallArgs&& Args, FOnDemandDryRu
 void FOnDemandIoStore::Verify(FOnDemandVerifyCacheCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	if (!Installer.IsValid())
+	if (CompleteIfInstallCacheUnavailable<FOnDemandVerifyCacheResult>(TEXT("Verify"), OnCompleted))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Verify called before Installer was initialized; ignoring.");
-		if (OnCompleted)
-		{
-			FOnDemandVerifyCacheResult Result;
-			Result.Error = OnDemand::InstallCacheNotInitializedError();
-			OnCompleted(MoveTemp(Result));
-		}
-		return;
-	}
-
-	if (IsInstallCacheEnabled() == false)
-	{
-		CompleteDisabledOnGameThread<FOnDemandVerifyCacheResult>(MoveTemp(OnCompleted));
 		return;
 	}
 
@@ -2102,6 +2049,26 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 	}
 
 	return FIoStatus(EIoErrorCode::PendingHostGroup); 
+}
+
+bool FOnDemandIoStore::HasInstallCacheForWrite() const
+{
+#if UE_SERVER
+	// A forked child has no install cache until it creates its own after the fork
+	if (InstallCaches[1])
+	{
+		return true;
+	}
+
+	if (FForkProcessHelper::IsForkRequested() && FForkProcessHelper::IsForkedChildProcess())
+	{
+		return false;
+	}
+
+	return InstallCaches[0].IsValid();
+#else
+	return InstallCache.IsValid();
+#endif
 }
 
 const FSharedInstallCache& FOnDemandIoStore::GetInstallCacheForWrite() const

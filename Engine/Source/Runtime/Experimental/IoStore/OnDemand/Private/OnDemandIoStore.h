@@ -823,6 +823,14 @@ private:
 	friend class FOnDemandContentInstaller;
 
 	const FSharedInstallCache&			GetInstallCacheForWrite() const;
+	/** Whether this process has an install cache to write to, which GetInstallCacheForWrite then returns */
+	bool								HasInstallCacheForWrite() const;
+	/**
+	 * Complete a cache request on the game thread if it can't run, before the installer and this process's install cache
+	 * exist or with the install cache disabled. Returns whether it did.
+	 */
+	template <typename FResultType, typename FCompletedType>
+	bool								CompleteIfInstallCacheUnavailable(const TCHAR* RequestName, FCompletedType& OnCompleted);
 	bool								IsCasConfigured(EOnDemandInstallCasType CasType) const { return ConfiguredCasTypes[CasType]; }
 
 	FIoStatus							GetContainersForInstall(

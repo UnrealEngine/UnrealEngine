@@ -324,6 +324,8 @@ public:
 		uint64 ReferencedBlockSize,
 		uint64 ReferencedSize,
 		uint64 FragmentedSize) IAS_STATISTICS_IMPL()
+	/** Cache size alone, which is cheap to get whenever blocks are written or deleted */
+	static void OnCacheSize(EOnDemandInstallCasType CasType, uint64 MaxCacheSize, uint64 CacheSize) IAS_STATISTICS_IMPL()
 	static void OnReadCompleted(EOnDemandInstallCasType CasType, EIoErrorCode ErrorCode, uint64 EncodedSize) IAS_STATISTICS_IMPL()
 };
 

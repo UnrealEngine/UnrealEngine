@@ -3211,6 +3211,27 @@ void FOnDemandInstallCacheStats::OnCacheUsage(
 	InstallCacheAnalytics->MaxFragmentedSize			= FMath::Max(InstallCacheAnalytics->MaxFragmentedSize, FragmentedSize);
 }
 
+void FOnDemandInstallCacheStats::OnCacheSize(EOnDemandInstallCasType CasType, uint64 MaxCacheSize, uint64 CacheSize)
+{
+	FInstallCacheCounters* InstallCacheCounters = FInstallCacheCounters::Get(CasType);
+	if (InstallCacheCounters == nullptr)
+	{
+		return;
+	}
+	InstallCacheCounters->MaxCacheSize.Set(MaxCacheSize);
+	InstallCacheCounters->CacheSize.Set(CacheSize);
+
+	UE::TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+	FInstallCacheAnalytics* InstallCacheAnalytics = FInstallCacheAnalytics::Get(CasType);
+	if (InstallCacheAnalytics == nullptr)
+	{
+		return;
+	}
+
+	InstallCacheAnalytics->MaxCacheSize			= MaxCacheSize;
+	InstallCacheAnalytics->MaxCacheUsageSize	= FMath::Max(InstallCacheAnalytics->MaxCacheUsageSize, CacheSize);
+}
+
 void FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType CasType, EIoErrorCode ErrorCode, uint64 EncodedSize)
 {
 	if (ErrorCode == EIoErrorCode::Cancelled)
