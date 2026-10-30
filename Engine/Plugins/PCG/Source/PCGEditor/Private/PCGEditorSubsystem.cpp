@@ -12,6 +12,7 @@
 #include "PCGData.h"
 #include "PCGDefaultActorExecutionSource.h"
 #include "PCGEditorScriptingLibrary.h"
+#include "PCGEditorUtils.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionRegistry.h"
@@ -60,6 +61,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Math/IntRect.h"
 #include "Misc/App.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
@@ -73,6 +75,7 @@
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -170,6 +173,30 @@ UPCGGraph* UPCGEditorSubsystem::CreateGraph(const FString& Name, const FString& 
 
 	[[maybe_unused]] bool bDummy = Graph->MarkPackageDirty();
 	return Graph;
+}
+
+UPCGGraph* UPCGEditorSubsystem::CollapseNodesToSubgraph(UPCGGraph* Graph, const TArray<UPCGNode*>& Nodes, const FString& Name, const FString& AssetPath)
+{
+	if (!IsValid(Graph) || Name.TrimStartAndEnd().IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Supply a valid graph and a nonempty subgraph name."));
+		return nullptr;
+	}
+
+	if (!AssetPath.IsEmpty() && !UToolsetLibrary::ValidateAssetPath(AssetPath))
+	{
+		return nullptr;
+	}
+
+	const FString ObjectPath = AssetPath.IsEmpty() ? FString() : (AssetPath / Name) + TEXT(".") + Name;
+	FText FailReason;
+	UPCGGraph* NewGraph = PCGEditorUtils::CollapseNodesToSubgraph(Graph, Nodes, {}, FailReason, ObjectPath, FText::AsCultureInvariant(Name));
+	if (!NewGraph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FailReason.ToString());
+	}
+
+	return NewGraph;
 }
 
 void UPCGEditorSubsystem::SetGraphAutomaticRegenerationPaused(UPCGGraph* Graph, bool bPaused)

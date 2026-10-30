@@ -12,7 +12,6 @@
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionStateInterface.h"
-#include "PCGGraphFactory.h"
 #include "PCGNodeFiltering.h"
 #include "PCGNodeRestrictions.h"
 #include "PCGPin.h"
@@ -20,7 +19,6 @@
 #include "PCGSubsystem.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGReroute.h"
-#include "Helpers/PCGSubgraphHelpers.h"
 #include "Rendering/SlateRenderer.h"
 #include "Subsystems/PCGEngineSubsystem.h"
 #include "Tests/Determinism/PCGDeterminismNativeTests.h"
@@ -65,12 +63,14 @@
 #include "AssetDefinition.h"
 #include "AssetEditorModeManager.h"
 #include "AssetToolsModule.h"
+#include "ContentBrowserModule.h"
 #include "ContextObjectStore.h"
 #include "EdGraphUtilities.h"
 #include "EditorAssetLibrary.h"
 #include "EditorModeManager.h"
 #include "GraphEditorActions.h"
 #include "IAssetTools.h"
+#include "IContentBrowserSingleton.h"
 #include "LevelEditor.h"
 #include "ScopedTransaction.h"
 #include "SGraphEditorActionMenu.h"
@@ -2202,84 +2202,40 @@ void FPCGEditor::OnCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph)
 		return;
 	}
 
-	// Create a new subgraph, by creating a new PCGGraph asset.
-	TObjectPtr<UPCGGraph> NewPCGGraph = nullptr;
-
-	if(!bCollapseToEmbeddedSubgraph)
+	FString AssetPath;
+	if (!bCollapseToEmbeddedSubgraph)
 	{
-		IAssetTools& AssetTools = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		FSaveAssetDialogConfig DialogConfig;
+		DialogConfig.DialogTitleOverride = LOCTEXT("SaveSubgraphAsset", "Save Subgraph As");
+		DialogConfig.AssetClassNames.Add(PCGGraph->GetClass()->GetClassPathName());
+		DialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::Disallow;
 
-		TObjectPtr<UPCGGraphFactory> Factory = NewObject<UPCGGraphFactory>();
-		Factory->bSkipTemplateSelection = true;
+		PCGEditorUtils::GetParentPackagePathAndUniqueName(PCGGraph, LOCTEXT("NewPCGSubgraphAsset", "NewPCGSubgraph").ToString(), DialogConfig.DefaultPath, DialogConfig.DefaultAssetName);
+		FContentBrowserModule& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+		AssetPath = ContentBrowser.Get().CreateModalSaveAssetDialog(DialogConfig);
 
-		FString NewPackageName;
-		FString NewAssetName;
-		PCGEditorUtils::GetParentPackagePathAndUniqueName(PCGGraph, LOCTEXT("NewPCGSubgraphAsset", "NewPCGSubgraph").ToString(), NewPackageName, NewAssetName);
-
-		NewPCGGraph = Cast<UPCGGraph>(AssetTools.CreateAssetWithDialog(NewAssetName, NewPackageName, PCGGraph->GetClass(), Factory, "PCGEditor_CollapseInSubgraph"));
-
-		if (NewPCGGraph == nullptr)
+		if (AssetPath.IsEmpty())
 		{
-			UE_LOGF(LogPCGEditor, Warning, "Subgraph asset creation was aborted or failed, abort.");
 			return;
 		}
 	}
 
+	FText OutFailReason;
+	UPCGGraph* NewPCGGraph = PCGEditorUtils::CollapseNodesToSubgraph(PCGGraph, NodesToCollapse, MoveTemp(ExtraNodesToCollapse), OutFailReason, AssetPath);
+	if (!NewPCGGraph)
 	{
-		FScopedTransaction Transaction(LOCTEXT("PCGCollapseInSubgraphMessage", "[PCG] Collapse into Subgraph"));
-
-		UPCGGraph* RootGraph = nullptr;
-
-		if (bCollapseToEmbeddedSubgraph)
-		{
-			RootGraph = PCGGraph;
-			if (PCGGraph->IsEmbeddedSubgraph())
-			{
-				RootGraph = PCGGraph->GetEmbeddedParentGraph();
-			}
-
-			RootGraph->DisableNotificationsForEditor();
-		}
-
-		ON_SCOPE_EXIT
-		{
-			if (RootGraph)
-			{
-				RootGraph->EnableNotificationsForEditor();
-			}
-		};
-
-		if (bCollapseToEmbeddedSubgraph)
-		{
-			NewPCGGraph = RootGraph->AddNewEmbeddedSubgraph();
-		}
-
-		FText OutFailReason;
-		const UPCGEditorGraphSchema* PCGSchema = CastChecked<UPCGEditorGraphSchema>(PCGGraph->GetEditorGraph()->GetSchema());
-		NewPCGGraph = FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(PCGGraph, NodesToCollapse, ExtraNodesToCollapse, OutFailReason, NewPCGGraph, PCGSchema->GetSubgraphSettingsClass());
-
-		if (NewPCGGraph == nullptr)
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, OutFailReason, LOCTEXT("PCGCollapseInSubgraphFailed", "PCG Subgraph Collapse Failed"));
-			Transaction.Cancel();
-			return;
-		}
-
-		// Force a refresh
-		PCGGraph->GetEditorGraph()->ReconstructGraph();
+		FMessageDialog::Open(EAppMsgType::Ok, OutFailReason, LOCTEXT("PCGCollapseInSubgraphFailed", "PCG Subgraph Collapse Failed"));
+		return;
 	}
 
-	if (NewPCGGraph)
+	if (!NewPCGGraph->IsEmbeddedSubgraph())
 	{
-		if (!NewPCGGraph->IsEmbeddedSubgraph())
-		{
-			// Save the new asset
-			UEditorAssetLibrary::SaveLoadedAsset(NewPCGGraph);
-		}
-
-		// Notify the widget
-		FocusedGraphWidget->NotifyGraphChanged();
+		// Save the new asset
+		UEditorAssetLibrary::SaveLoadedAsset(NewPCGGraph);
 	}
+
+	// Notify the widget
+	FocusedGraphWidget->NotifyGraphChanged();
 }
 
 bool FPCGEditor::CanExportNodes() const

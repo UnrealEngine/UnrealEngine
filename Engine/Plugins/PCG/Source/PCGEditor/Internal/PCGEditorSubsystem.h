@@ -53,6 +53,14 @@ public:
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|Graph")
 	PCGEDITOR_API UPCGGraph* CreateGraph(const FString& Name, const FString& Path = TEXT("/Game/PCG"));
 
+	/** Collapses at least two nodes into a subgraph.
+	 * Empty AssetPath creates an embedded graph; otherwise creates a new unsaved asset named Name in the folder specified by AssetPath.
+	 * Nodes must belong directly to Graph; input/output nodes are rejected.
+	 * Comment boxes containing selected node positions and no unselected node positions move to the subgraph too.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|Subgraphs")
+	PCGEDITOR_API UPCGGraph* CollapseNodesToSubgraph(UPCGGraph* Graph, const TArray<UPCGNode*>& Nodes, const FString& Name, const FString& AssetPath = FString());
+
 	/**
 	 * Controls automatic graph regeneration without requiring an open graph editor. Shares the toolbar's transient pause state.
 	 * Ordinary change notifications are deferred until resume; forced notifications and explicit execution can bypass the pause.

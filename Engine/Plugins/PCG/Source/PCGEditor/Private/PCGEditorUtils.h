@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Internationalization/Text.h"
 #include "Widgets/SNullWidget.h"
 
@@ -11,6 +12,8 @@ struct FAssetData;
 struct FARFilter;
 class FString;
 class UObject;
+class UPCGGraph;
+class UPCGNode;
 class SWidget;
 
 namespace PCGEditorUtils
@@ -23,6 +26,11 @@ namespace PCGEditorUtils
 	* and a unique name for the new asset.
 	*/
 	void GetParentPackagePathAndUniqueName(const UObject* OriginalObject, const FString& NewAssetTentativeName, FString& OutPackagePath, FString& OutUniqueName);
+
+	/** Collapses nodes and editor extras into an embedded graph, or a new unsaved asset at AssetPath (a full object path).
+	 * Returns nullptr and sets OutFailReason on failure. Handles the transaction and editor refresh; the caller decides whether to save.
+	 */
+	UPCGGraph* CollapseNodesToSubgraph(UPCGGraph* Graph, const TArray<UPCGNode*>& Nodes, TArray<UObject*> ExtraNodesToCollapse, FText& OutFailReason, const FString& AssetPath = FString(), const FText& NewGraphTitle = FText());
 
 	/** Methods related to visiting asset data. Ends early if InFunc returns false */
 	void ForEachAssetData(const FARFilter& Filter, TFunctionRef<bool(const FAssetData&)> InFunc);

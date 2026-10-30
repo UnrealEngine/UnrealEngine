@@ -2396,11 +2396,28 @@ void UPCGGraph::ToggleUserPausedNotificationsForEditor()
 
 void UPCGGraph::SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes)
 {
+	SetExtraEditorNodes(InNodes, /*OutNodeMapping=*/nullptr);
+}
+
+void UPCGGraph::SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes, TMap<const UObject*, UObject*>* OutNodeMapping)
+{
 	ExtraEditorNodes.Empty();
+
+	if (OutNodeMapping)
+	{
+		OutNodeMapping->Reset();
+	}
 
 	for (const UObject* Node : InNodes)
 	{
-		ExtraEditorNodes.Add(DuplicateObject(Node, this));
+		UObject* StoredNode = DuplicateObject(Node, this);
+
+		ExtraEditorNodes.Add(StoredNode);
+
+		if (OutNodeMapping)
+		{
+			OutNodeMapping->Add(Node, StoredNode);
+		}
 	}
 }
 
