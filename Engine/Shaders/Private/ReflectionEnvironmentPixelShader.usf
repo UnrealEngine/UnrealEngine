@@ -639,6 +639,7 @@ void ReflectionEnvironmentSkyLighting(
 						SubstrateEnvLight.ToonProfileGISettings,
 						SubstrateEnvLight.ToonProfileID,
 						SpecularLighting,
+						BSDFThroughput * SubstrateEnvLight.ToonSpecularEnvBRDF,
 						V,
 						SubstrateBSDFContext.N);
 				}

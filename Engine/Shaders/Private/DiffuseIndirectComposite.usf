@@ -571,6 +571,7 @@ void MainPS(
 						ToonProfileGISettings,
 						ToonProfileId,
 						IndirectLighting.Specular,
+						EnvBRDFValue,
 						V,
 						N);
 				#endif // SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION

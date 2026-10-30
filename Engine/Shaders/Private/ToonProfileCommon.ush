@@ -233,6 +233,7 @@ float3 SubstrateToonReflectionIndirect(
 	in FToonProfileGISettings ToonProfileGISettings,
 	in float ToonProfileId,
 	in float3 InSpecularLighting,
+	in float3 EnvBRDFValue,			// Specular/metalness response of the material. InSpecularLighting is expected to already account for it.
 	in float3 V,
 	in float3 N)
 {
@@ -296,7 +297,8 @@ float3 SubstrateToonReflectionIndirect(
 				
 		const float3 ToonSpecInd = View.ToonProfileTexture.SampleLevel(SharedToonProfileSampler, ToonProfileCoord, 0).rgb;
 				
-		return lerp(InSpecularLighting * ToonSpecInd, InSpecularLighting + ToonSpecInd, ToonProfileGISettings.SpecularIndirectReflectionAdditive);
+		// The multiplicative term inherits EnvBRDFValue from InSpecularLighting, the additive term needs it to account for the material specular/metalness.
+		return lerp(InSpecularLighting * ToonSpecInd, InSpecularLighting + ToonSpecInd * EnvBRDFValue, ToonProfileGISettings.SpecularIndirectReflectionAdditive);
 	}
 
 	return InSpecularLighting;

@@ -1815,6 +1815,7 @@ struct FSubstrateEnvLightResult
 #if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 	float ToonProfileID;
 	FToonProfileGISettings ToonProfileGISettings;
+	float3 ToonSpecularEnvBRDF; // SpecularWeight without the toon profile SpecularIndirectScale
 #endif
 
 	bool   bPostProcessSubsurface; // True if we need to separate the subsurface light contribution for the screen space diffusion process.
@@ -2281,6 +2282,7 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 		#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 			SubstrateEnvLightResult.ToonProfileID			= TOON_PROFILEID(BSDFContext.BSDF);
 			SubstrateEnvLightResult.ToonProfileGISettings	= ToonProfileGISettings;
+			SubstrateEnvLightResult.ToonSpecularEnvBRDF		= SpecEnvBRDF;
 		#endif
 
 			SubstrateEnvLightResult.DiffuseNormal			= BSDFContext.N;
