@@ -6,22 +6,24 @@
 #include "DebugRenderSceneProxy.h"
 #include "Engine/EngineTypes.h"
 #include "Math/Color.h"
-#include "GeometryCollection/Facades/CollectionBoundsFacade.h"
-#include "GeometryCollection/GeometryCollection.h"
-#include "Dataflow/DataflowNode.h"
 #include "UObject/EnumProperty.h"
 
 #include "DataflowDebugDraw.generated.h"
 
+class UDataflowDebugDrawComponent;
 struct FDataflowBaseElement;
+struct FDataflowDebugDrawData;
 
 class FDataflowDebugDraw : public IDataflowDebugDrawInterface
 {
 public:
 
-	DATAFLOWENGINE_API FDataflowDebugDraw(class FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy, IDataflowDebugDrawInterface::FDataflowElementsType& DataflowElements);
+	DATAFLOWENGINE_API FDataflowDebugDraw(UDataflowDebugDrawComponent& DebugDrawComponent, FDataflowElementsType& DataflowElements);
 
 	virtual ~FDataflowDebugDraw() = default;
+
+	/** Send the drawn primitives to the component and start empty */
+	DATAFLOWENGINE_API void SubmitToComponent();
 
 private:
 
@@ -55,8 +57,11 @@ private:
 	/** Dataflow elements const accessor */
 	virtual const IDataflowDebugDrawInterface::FDataflowElementsType& GetDataflowElements() const { return DataflowElements; }
 
-	/** Scene proxy coming from the dataflow debug draw component */
-	class FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy = nullptr;
+	/** Component displaying the primitives once submitted */
+	TWeakObjectPtr<UDataflowDebugDrawComponent> DebugDrawComponent;
+
+	/** Primitives drawn so far, only accessed by the GT until submitted */
+	TSharedRef<FDataflowDebugDrawData> DebugDrawData;
 
 	/** List of dataflow elements to filled by the debug draw */ 
 	IDataflowDebugDrawInterface::FDataflowElementsType& DataflowElements;

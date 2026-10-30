@@ -131,7 +131,7 @@ namespace UE::Dataflow::Private
 	static const float DataflowLayoutTimelineMaxHeight = 75.f;
 
 	/** Create a debug draw component to visualize per node informations */
-	TUniquePtr<IDataflowDebugDrawInterface> CreateDebugDrawComponent(
+	TUniquePtr<FDataflowDebugDraw> CreateDebugDrawComponent(
 		TSharedPtr<FDataflowPreviewSceneBase>& DataflowScene,
 		TObjectPtr<class UDataflowDebugDrawComponent>& DebugDrawComponent)
 	{
@@ -153,14 +153,7 @@ namespace UE::Dataflow::Private
 
 		checkf(DebugDrawComponent, TEXT("Could not create or find a DebugDrawComponentComponent"));
 
-		// The scene proxy is not created while the component (or its owning actor) is hidden
-		FDataflowDebugRenderSceneProxy* SceneProxy = static_cast<FDataflowDebugRenderSceneProxy*>(DebugDrawComponent->GetSceneProxy());
-		if (!SceneProxy)
-		{
-			return nullptr;
-		}
-
-		return MakeUnique<FDataflowDebugDraw>(SceneProxy, DataflowScene->ModifySceneElements());
+		return MakeUnique<FDataflowDebugDraw>(*DebugDrawComponent, DataflowScene->ModifySceneElements());
 	}
 
 	enum class EDebugDrawType
@@ -229,8 +222,8 @@ namespace UE::Dataflow::Private
 		DataflowScene->ModifySceneElements().Reset();
 		
 		TObjectPtr<UDataflowDebugDrawComponent>& DebugDrawComponent = DataflowScene->ModifyDebugDrawComponent();
-		const TUniquePtr<IDataflowDebugDrawInterface> DebugDrawObject =
-				CreateDebugDrawComponent(DataflowScene, DebugDrawComponent);
+		const TUniquePtr<FDataflowDebugDraw> DebugDraw = CreateDebugDrawComponent(DataflowScene, DebugDrawComponent);
+		IDataflowDebugDrawInterface& DebugDrawObject = *DebugDraw;
 
 		TSharedPtr<FDataflowBaseElement> RootSceneElement = MakeShared<FDataflowBaseElement>(RootName, nullptr, FBox(ForceInitToZero), bIsConstruction);
 		DataflowScene->ModifySceneElements().Add(RootSceneElement);
@@ -245,7 +238,7 @@ namespace UE::Dataflow::Private
 		}
 	
 		const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext();
-		if (DebugDrawObject && DataflowContext)
+		if (DataflowContext)
 		{
 			if (const UDataflowEdNode* const SelectedNode = EditorContent->GetSelectedNode())
 			{
@@ -255,7 +248,7 @@ namespace UE::Dataflow::Private
 					{
 						constexpr bool bNodeIsSelected = true;
 						constexpr bool bNodeIsPinned = false;
-						DrawNodeDebug(*DataflowContext, *SelectedDataflowNode, CurrentViewMode, bNodeIsSelected, bNodeIsPinned, *DebugDrawObject);
+						DrawNodeDebug(*DataflowContext, *SelectedDataflowNode, CurrentViewMode, bNodeIsSelected, bNodeIsPinned, DebugDrawObject);
 					}
 				}
 			}
@@ -270,7 +263,7 @@ namespace UE::Dataflow::Private
 						{
 							constexpr bool bNodeIsSelected = false;
 							constexpr bool bNodeIsPinned = true;
-							DrawNodeDebug(*DataflowContext, *PinnedDataflowNode, CurrentViewMode, bNodeIsSelected, bNodeIsPinned, *DebugDrawObject);
+							DrawNodeDebug(*DataflowContext, *PinnedDataflowNode, CurrentViewMode, bNodeIsSelected, bNodeIsPinned, DebugDrawObject);
 						}
 					}
 				}
@@ -279,10 +272,9 @@ namespace UE::Dataflow::Private
 
 		DataflowScene->RegisterSceneElements(bIsConstruction);
 
-		DebugDrawComponent->UpdateBounds();
-		DebugDrawComponent->MarkRenderTransformDirty();
+		DebugDraw->SubmitToComponent();
 
-		DebugDrawOverlay = DebugDrawObject ? DebugDrawObject->GetOverlayText() : FString();
+		DebugDrawOverlay = DebugDrawObject.GetOverlayText();
 	}
 
 	static TSharedPtr<FDataflowEditorToolkit> GetAssetEditorToolkitFromMenuContext(UAssetEditorToolkitMenuContext* Context)
