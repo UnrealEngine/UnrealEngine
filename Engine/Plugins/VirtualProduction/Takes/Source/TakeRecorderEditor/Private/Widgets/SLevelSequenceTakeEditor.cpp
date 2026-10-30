@@ -91,7 +91,7 @@ TArray<UClass*> FindRecordingSourceClasses()
 
 	for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
 	{
-		if (ClassIterator->IsChildOf(UTakeRecorderSource::StaticClass()) && !ClassIterator->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+		if (ClassIterator->IsChildOf(UTakeRecorderSource::StaticClass()) && !ClassIterator->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Hidden))
 		{
 			Classes.Add(*ClassIterator);
 		}
