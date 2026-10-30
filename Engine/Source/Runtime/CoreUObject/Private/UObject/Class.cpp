@@ -13,6 +13,9 @@
 #include "Misc/EnumRange.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/OutputDeviceConsole.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/Optional.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/EnumClassFlags.h"
@@ -6464,6 +6467,17 @@ void UClass::Serialize( FArchive& Ar )
 
 bool UClass::ImplementsInterface( const class UClass* SomeInterface ) const
 {
+#if WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
+	// Reading the super chain is not a cook input of the package in scope; the cook declares the class chain of saved
+	// exports and of compiled blueprints explicitly. Only opened inside an active scope, since this is called often.
+	TOptional<PackageAccessTracking_Private::FPackageAccessRefScope> DisableAccessTracking;
+	if (PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadScope())
+	{
+		DisableAccessTracking.Emplace(PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType,
+			UE::Cook::ResultProjection::None);
+	}
+#endif
+
 	if (SomeInterface != NULL && SomeInterface->HasAnyClassFlags(CLASS_Interface) && SomeInterface != UInterface::StaticClass())
 	{
 		for (const UClass* CurrentClass = this; CurrentClass; CurrentClass = CurrentClass->GetSuperClass())
