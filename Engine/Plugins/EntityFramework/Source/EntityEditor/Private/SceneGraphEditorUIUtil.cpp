@@ -26,7 +26,6 @@
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IVerseAccessSpecifierProvider.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
 #include "LevelEntity.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
@@ -254,16 +253,15 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
 	RowHandle ScopeVerseRow = InvalidRowHandle;
+	// Verse access path of the current editing scope, shown in the disabled tooltip
+	FString ScopeVersePath;
 
-	// Store the construct access and its reason for each entry to be displayed later when building the menu
+	// Store the construct-access for each entry to be displayed later when building the menu
 	struct FAddEntityEntry
 	{
 		FVerseClassComboEntryPtr ComboEntry;
 		bool bCanConstruct = true;
 		bool bPriority = false;
-
-		/** Why the entry can't be constructed, when it can't. */
-		FText ConstructRefusal;
 	};
 
 	TArray<FAddEntityEntry> FilteredVerseClassList;
@@ -281,6 +279,7 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 			// Query the scope based on the selected entity. This returns elevated scopes based on the entities relationship to the scope's root row
 			const RowHandle OwningEntityRow = Compatibility->FindRowWithCompatibleObject(OwningEntity);
 			ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, EditingScopeRow, OwningEntityRow);
+			ScopeVersePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(*Storage, EditingScopeRow, OwningEntityRow);
 		}
 
 		FilteredVerseClassList.Reserve(VerseClassList->Num());
@@ -320,19 +319,13 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 
 			// Read access hides the type; construct access only disables it
 			bool bCanConstruct = true;
-			FText ConstructRefusal;
 			if (Storage != nullptr && ScopeVerseRow != InvalidRowHandle && VerseClass != nullptr)
 			{
-				if (!UE::EntityEditor::AccessSpecifier::CanReadClassFromScope(*Storage, ScopeVerseRow, VerseClass).bAllowed)
+				if (!UE::SceneGraphEditorUtil::CanReadClassFromScope(*Storage, ScopeVerseRow, VerseClass, EAccessResult::Partial))
 				{
 					continue;
 				}
-				const FVerseAccessDecision ConstructAccess = UE::EntityEditor::AccessSpecifier::CanConstructClassFromScope(*Storage, ScopeVerseRow, VerseClass);
-				bCanConstruct = ConstructAccess.bAllowed;
-				if (!bCanConstruct)
-				{
-					ConstructRefusal = UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(*Storage, ConstructAccess);
-				}
+				bCanConstruct = UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVerseRow, VerseClass, EAccessResult::Full);
 			}
 
 			if (VerseClassComboEntry->IsIncludedInFilter() && AssetReferenceFilter.IsValid())
@@ -365,7 +358,7 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 					continue;
 				}
 			}
-			FilteredVerseClassList.Add(FAddEntityEntry{VerseClassComboEntry, bCanConstruct, bPriority, ConstructRefusal});
+			FilteredVerseClassList.Add(FAddEntityEntry{VerseClassComboEntry, bCanConstruct, bPriority});
 		}
 	}
 
@@ -469,7 +462,7 @@ static void FillEntityClassMenu(UToolMenu* InMenu, verse::entity* OwningEntity, 
 				bHasCircularDependencies
 					? FText::Format(LOCTEXT("Add_EntityTooltipDisabled", "An instance of {0} can't be added as it would create a circular dependency."), DisplayName)
 					: !FilteredEntry.bCanConstruct
-						? FText::Format(LOCTEXT("Add_EntityTooltipNoConstructAccess", "An instance of {0} can't be added: {1}"), DisplayName, FilteredEntry.ConstructRefusal)
+						? FText::Format(LOCTEXT("Add_EntityTooltipNoConstructAccess", "An instance of {0} can't be constructed within the current Verse access path '{1}'."), DisplayName, FText::FromString(ScopeVersePath))
 						: FText::Format(Params.EntryTooltipFormat, DisplayName),
 				Icon,
 				bHasCircularDependencies || !FilteredEntry.bCanConstruct

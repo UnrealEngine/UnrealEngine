@@ -25,12 +25,10 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTedsVerseAccess, Log, All);
 
-#define LOCTEXT_NAMESPACE "TedsVerseAccessProvider"
-
 namespace
 {
 	// Verbose logging of access checks. Off by default; flip to 1 to trace every
-	// CanRead/CanConstruct/CanInherit call with the verse paths being compared.
+	// CanRead/CanWrite/CanConstruct call with the verse paths being compared.
 	int32 GTedsVprAccessLogVerbose = 0;
 	FAutoConsoleVariableRef CVarTedsVprAccessLogVerbose(
 		TEXT("TVPR.AccessSpecifier.LogVerbose"),
@@ -101,13 +99,17 @@ namespace
 		return FString(Builder);
 	}
 
-	const TCHAR* ResultToString(const UE::Editor::DataStorage::FVerseAccessResult& Result)
+	const TCHAR* ResultToString(UE::Editor::DataStorage::EAccessResult Result)
 	{
-		if (Result.HasError())
+		using namespace UE::Editor::DataStorage;
+
+		switch (Result)
 		{
-			return TEXT("Error");
+		case EAccessResult::Full: return TEXT("Full");
+		case EAccessResult::Partial: return TEXT("Partial");
+		case EAccessResult::Hidden: return TEXT("Hidden");
 		}
-		return Result.GetValue().bAllowed ? TEXT("Allowed") : TEXT("Denied");
+		return TEXT("?");
 	}
 
 	UE::EntityEditor::VerseFields::EVerseFieldAccessVerb ToFieldAccessVerb(UE::Editor::DataStorage::EVerseAccessVerb Verb)
@@ -169,15 +171,16 @@ namespace
 
 namespace
 {
-	// An allowed decision that presents the target as the TypeInfo row's type. VisibleClass mirrors the row's
+	// Build a result that presents a TypeInfo row as VisibleTypeRow. VisibleClass mirrors the row's
 	// FTypedElementClassTypeInfoColumn and stays null when the row names no UClass.
-	UE::Editor::DataStorage::FVerseAccessDecision MakeAllowedAsType(
+	UE::Editor::DataStorage::FVerseAccessResult MakeTypedResult(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::EAccessResult AccessResult,
 		UE::Editor::DataStorage::RowHandle TypeInfoRow)
 	{
 		using namespace UE::Editor::DataStorage;
-		FVerseAccessDecision Out;
-		Out.bAllowed = true;
+		FVerseAccessResult Out;
+		Out.Result = AccessResult;
 		Out.VisibleTypeRow = TypeInfoRow;
 		if (const FTypedElementClassTypeInfoColumn* Column = Storage.GetColumn<FTypedElementClassTypeInfoColumn>(TypeInfoRow))
 		{
@@ -185,61 +188,6 @@ namespace
 		}
 		return Out;
 	}
-
-	// The name a denial uses for Row: its Verse path, or a placeholder for rows that have none.
-	FText GetRowLabel(
-		UE::Editor::DataStorage::ICoreProvider& Storage,
-		UE::Editor::DataStorage::RowHandle Row,
-		UE::Editor::DataStorage::RelationTypeHandle ChildOfRelation)
-	{
-		const FString VersePath = UE::Editor::DataStorage::GetVersePathStringForRow(Storage, Row);
-		return FText::FromString(VersePath.IsEmpty() ? DebugGetVersePathForRow(Storage, Row, ChildOfRelation) : VersePath);
-	}
-
-	// The name a denial or error uses for Row: the field's name for a Field row, otherwise the row's label.
-	FText GetSubjectLabel(
-		UE::Editor::DataStorage::ICoreProvider& Storage,
-		UE::Editor::DataStorage::RowHandle Row,
-		UE::Editor::DataStorage::RelationTypeHandle ChildOfRelation)
-	{
-		if (UE::EntityEditor::VerseFields::IsFieldRow(Storage, Row))
-		{
-			const TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> ValueRow = UE::EntityEditor::VerseFields::GetFieldValueRow(Storage, Row);
-			const FTypedElementUObjectColumn* ValueColumn = ValueRow.HasValue() && ValueRow.GetValue() != UE::Editor::DataStorage::InvalidRowHandle
-				? Storage.GetColumn<FTypedElementUObjectColumn>(ValueRow.GetValue())
-				: nullptr;
-			const UObject* Value = ValueColumn != nullptr ? ValueColumn->Object.Get() : nullptr;
-			return Value != nullptr ? FText::FromName(Value->GetFName()) : LOCTEXT("UnnamedField", "<unnamed field>");
-		}
-		return GetRowLabel(Storage, Row, ChildOfRelation);
-	}
-
-	// "'Target' <can only be verbed> <Scope>.", with Scope in the Verse compiler's wording. Falls back to a plain refusal when
-	// Scope is empty, which is when who may access the target cannot be described.
-	FText FormatVerbDenial(UE::Editor::DataStorage::EVerseAccessVerb Verb, const FText& Target, const FText& Scope)
-	{
-		using namespace UE::Editor::DataStorage;
-
-		if (Scope.IsEmpty())
-		{
-			switch (Verb)
-			{
-			case EVerseAccessVerb::Read: return FText::Format(LOCTEXT("ReadDeniedHere", "'{0}' is not accessible from here."), Target);
-			case EVerseAccessVerb::Write: return FText::Format(LOCTEXT("WriteDeniedHere", "'{0}' cannot be assigned from here."), Target);
-			case EVerseAccessVerb::Construct: return FText::Format(LOCTEXT("ConstructDeniedHere", "'{0}' cannot be constructed from here."), Target);
-			}
-			return FText::GetEmpty();
-		}
-
-		switch (Verb)
-		{
-		case EVerseAccessVerb::Read: return FText::Format(LOCTEXT("ReadDenied", "'{0}' is only accessible {1}."), Target, Scope);
-		case EVerseAccessVerb::Write: return FText::Format(LOCTEXT("WriteDenied", "'{0}' can only be assigned {1}."), Target, Scope);
-		case EVerseAccessVerb::Construct: return FText::Format(LOCTEXT("ConstructDenied", "'{0}' can only be constructed {1}."), Target, Scope);
-		}
-		return FText::GetEmpty();
-	}
-
 } // namespace
 
 UTedsVersePathRegistryFactory::FAccessProviderImpl::FAccessProviderImpl(const FInit& Init)
@@ -282,7 +230,7 @@ UE::Editor::DataStorage::RelationTypeHandle UTedsVersePathRegistryFactory::FAcce
 	return InvalidRelationTypeHandle;
 }
 
-TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveScopedAccess(
+bool UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveScopedAccess(
 	ICoreProvider& Storage,
 	RowHandle ScopeVersePathRow,
 	RowHandle SubjectRow,
@@ -326,13 +274,55 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 			case EVerseAccessLevel::Scoped:
 				{
 					// Scoped is Internal plus its grants, matching uLang CScope::CanAccess.
-					const RowHandle ContextModule = FindEnclosingModule(Storage, ScopeVersePathRow);
+					RowHandle ContextModule = FindEnclosingModule(Storage, ScopeVersePathRow);
 					// Start above the subject so it is checked against its enclosing module (subject could be any of a class, module, etc)
-					const RowHandle TargetModule = FindEnclosingModule(Storage, Storage.GetRelationObject(VersePathChildOfRelation, SubjectRow));
-					const TArray<RowHandle> GrantedModules = Level == EVerseAccessLevel::Scoped
-						? CollectGrantedModules(Storage, SubjectRow, Verb)
-						: TArray<RowHandle>();
-					return IsModuleAccessible(Storage, ContextModule, TargetModule, GrantedModules);
+					RowHandle TargetModule = FindEnclosingModule(Storage, Storage.GetRelationObject(VersePathChildOfRelation, SubjectRow));
+
+					if (ContextModule == TargetModule && ContextModule != InvalidRowHandle)
+					{
+						return true;
+					}
+					if (Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, TargetModule))
+					{
+						return true;
+					}
+					if (Level == EVerseAccessLevel::Internal)
+					{
+						return false;
+					}
+
+					const RelationTypeHandle GrantsRelation = SelectGrantsRelation(Verb);
+					TArray<RowHandle> SubjectAncestors;
+					SubjectAncestors.Add(SubjectRow);
+					for (RowHandle Current = Storage.GetRelationObject(VersePathChildOfRelation, SubjectRow);
+						Current != InvalidRowHandle;
+						Current = Storage.GetRelationObject(VersePathChildOfRelation, Current))
+					{
+						SubjectAncestors.Add(Current);
+					}
+
+					bool bGrantedScoped = false;
+					for (RowHandle Ancestor : SubjectAncestors)
+					{
+						Storage.ForEachRelationObject(GrantsRelation, Ancestor, [this, ContextModule, &Storage, &bGrantedScoped](RowHandle GrantedModule)
+						{
+							if (ContextModule == GrantedModule)
+							{
+								bGrantedScoped = true;
+							}
+							if (Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, GrantedModule))
+							{
+								bGrantedScoped = true;
+							}
+							// TODO: ForEachRelationObject has no mechanism to early out
+							// Fortunately it isn't expected that there are a lot of granted modules typically
+						});
+						if (bGrantedScoped)
+						{
+							break;
+						}
+					}
+					return bGrantedScoped;
 				}
 
 			case EVerseAccessLevel::Protected:
@@ -394,191 +384,10 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 			bGranted ? "true" : "false");
 	}
 
-	if (bGranted)
-	{
-		return {};
-	}
-	return FVerseAccessDenial{ .Reason = EVerseAccessDenial::AccessLevel, .SubjectRow = SubjectRow, .Verb = Verb, .AccessLevel = Level };
+	return bGranted;
 }
 
-bool UTedsVersePathRegistryFactory::FAccessProviderImpl::IsModuleAccessible(
-	ICoreProvider& Storage,
-	RowHandle ContextModule,
-	RowHandle TargetModule,
-	TConstArrayView<RowHandle> GrantedModules) const
-{
-	using namespace UE::Editor::DataStorage;
-
-	if (ContextModule == InvalidRowHandle)
-	{
-		return false;
-	}
-
-	if (ContextModule == TargetModule || Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, TargetModule))
-	{
-		return true;
-	}
-
-	for (RowHandle GrantedModule : GrantedModules)
-	{
-		if (ContextModule == GrantedModule || Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, GrantedModule))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-TArray<UE::Editor::DataStorage::RowHandle> UTedsVersePathRegistryFactory::FAccessProviderImpl::CollectGrantedModules(
-	ICoreProvider& Storage,
-	RowHandle Row,
-	EAccessVerb Verb) const
-{
-	using namespace UE::Editor::DataStorage;
-
-	TArray<RowHandle> GrantedModules;
-	const RelationTypeHandle GrantsRelation = SelectGrantsRelation(Verb);
-	if (!Storage.IsValidRelationType(GrantsRelation))
-	{
-		return GrantedModules;
-	}
-
-	RowHandle Current = Row;
-	for (int32 Depth = 0; Current != InvalidRowHandle && Depth < VersePathMaxAncestorDepth; ++Depth)
-	{
-		Storage.ForEachRelationObject(GrantsRelation, Current, [&GrantedModules](RowHandle GrantedModule)
-			{
-				GrantedModules.AddUnique(GrantedModule);
-			});
-		Current = Storage.GetRelationObject(VersePathChildOfRelation, Current);
-	}
-	return GrantedModules;
-}
-
-FText UTedsVersePathRegistryFactory::FAccessProviderImpl::DescribeAccessibleScope(
-	ICoreProvider& Storage,
-	EVerseAccessLevel Level,
-	RowHandle ModuleRow,
-	RowHandle ClassRow,
-	TConstArrayView<RowHandle> GrantedModules) const
-{
-	using namespace UE::Editor::DataStorage;
-
-	switch (Level)
-	{
-	case EVerseAccessLevel::EpicInternal:
-		return LOCTEXT("EpicInternalScope", "from Epic-internal paths");
-
-	case EVerseAccessLevel::Internal:
-	case EVerseAccessLevel::Scoped:
-		{
-			if (ModuleRow == InvalidRowHandle)
-			{
-				return FText::GetEmpty();
-			}
-			TArray<FText> Paths;
-			Paths.Add(GetRowLabel(Storage, ModuleRow, VersePathChildOfRelation));
-			for (RowHandle GrantedModule : GrantedModules)
-			{
-				if (GrantedModule != ModuleRow)
-				{
-					Paths.Add(GetRowLabel(Storage, GrantedModule, VersePathChildOfRelation));
-				}
-			}
-			return FText::Format(LOCTEXT("SubpathsScope", "from subpaths of {0}"), FText::Join(LOCTEXT("ScopeSeparator", ", "), Paths));
-		}
-
-	case EVerseAccessLevel::Private:
-		return ClassRow != InvalidRowHandle
-			? FText::Format(LOCTEXT("PrivateScope", "from subpaths of {0}"), GetRowLabel(Storage, ClassRow, VersePathChildOfRelation))
-			: FText::GetEmpty();
-
-	case EVerseAccessLevel::Protected:
-		return ClassRow != InvalidRowHandle
-			? FText::Format(LOCTEXT("ProtectedScope", "from subtypes of {0}"), GetRowLabel(Storage, ClassRow, VersePathChildOfRelation))
-			: FText::GetEmpty();
-
-	default:
-		return FText::GetEmpty();
-	}
-}
-
-FText UTedsVersePathRegistryFactory::FAccessProviderImpl::DescribeDenial(ICoreProvider& Storage, const FVerseAccessDenial& Denial) const
-{
-	using namespace UE::Editor::DataStorage;
-
-	const FText Subject = GetSubjectLabel(Storage, Denial.SubjectRow, VersePathChildOfRelation);
-
-	switch (Denial.Reason)
-	{
-	case EVerseAccessDenial::NotAClass:
-		return FText::Format(LOCTEXT("NotAClass", "'{0}' is not a class, so it cannot be constructed."), Subject);
-
-	case EVerseAccessDenial::NotAClassOrInterface:
-		return FText::Format(LOCTEXT("NotAClassOrInterface", "'{0}' is not a class or interface, so it cannot be inherited from."), Subject);
-
-	case EVerseAccessDenial::Interface:
-		return FText::Format(LOCTEXT("InterfaceNotConstructible", "'{0}' is an interface, which cannot be constructed."), Subject);
-
-	case EVerseAccessDenial::Abstract:
-		return FText::Format(LOCTEXT("AbstractNotConstructible", "'{0}' is abstract, so it cannot be constructed."), Subject);
-
-	case EVerseAccessDenial::Final:
-		return FText::Format(LOCTEXT("FinalNotInheritable", "'{0}' is final, so it cannot be inherited from."), Subject);
-
-	case EVerseAccessDenial::AccessLevel:
-	case EVerseAccessDenial::SupertypeConstructorAccess:
-		{
-			// A field's level is relative to its declaring class; any other subject's is relative to where it sits in the Verse path tree.
-			const bool bDeclaredByClass = Denial.DeclaringClassRow != InvalidRowHandle;
-			const RowHandle ModuleRow = FindEnclosingModule(Storage, bDeclaredByClass
-				? Denial.DeclaringClassRow
-				: Storage.GetRelationObject(VersePathChildOfRelation, Denial.SubjectRow));
-			const RowHandle ClassRow = bDeclaredByClass ? Denial.DeclaringClassRow : FindEnclosingScopeClass(Storage, Denial.SubjectRow);
-			const TArray<RowHandle> GrantedModules = Denial.AccessLevel == EVerseAccessLevel::Scoped
-				? CollectGrantedModules(Storage, Denial.SubjectRow, Denial.Verb)
-				: TArray<RowHandle>();
-			const FText Scope = DescribeAccessibleScope(Storage, Denial.AccessLevel, ModuleRow, ClassRow, GrantedModules);
-			if (Denial.Reason == EVerseAccessDenial::SupertypeConstructorAccess)
-			{
-				return Scope.IsEmpty()
-					? FText::Format(LOCTEXT("InheritDeniedHere", "'{0}' cannot be inherited from here."), Subject)
-					: FText::Format(LOCTEXT("InheritDenied", "'{0}' can only be inherited {1}."), Subject, Scope);
-			}
-			return FormatVerbDenial(Denial.Verb, Subject, Scope);
-		}
-
-	case EVerseAccessDenial::Unspecified:
-		return FormatVerbDenial(Denial.Verb, Subject, FText::GetEmpty());
-
-	default:
-		ensureMsgf(false, TEXT("DescribeDenial: unhandled EVerseAccessDenial %d."), static_cast<int32>(Denial.Reason));
-		return FormatVerbDenial(Denial.Verb, Subject, FText::GetEmpty());
-	}
-}
-
-FText UTedsVersePathRegistryFactory::FAccessProviderImpl::DescribeError(ICoreProvider& Storage, const FVerseAccessError& Error) const
-{
-	using namespace UE::Editor::DataStorage;
-
-	switch (Error.Reason)
-	{
-	case EVerseAccessError::ScopeUnresolved:
-		return LOCTEXT("ScopeUnresolved", "There is no editing scope in the Verse path registry to check access from.");
-
-	case EVerseAccessError::TargetUnresolved:
-		return Error.SubjectRow != InvalidRowHandle
-			? FText::Format(LOCTEXT("TargetUnresolved", "'{0}' is not a definition the Verse access rules apply to."),
-				GetSubjectLabel(Storage, Error.SubjectRow, VersePathChildOfRelation))
-			: LOCTEXT("NoTargetUnresolved", "The target is not in the Verse path registry.");
-
-	default:
-		ensureMsgf(false, TEXT("DescribeError: unhandled EVerseAccessError %d."), static_cast<int32>(Error.Reason));
-		return FText::GetEmpty();
-	}
-}
-
-TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
+bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
 	ICoreProvider& Storage,
 	RowHandle ScopeVersePathRow,
 	RowHandle TargetRow,
@@ -588,20 +397,20 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 
 	if (ScopeVersePathRow == InvalidRowHandle || TargetRow == InvalidRowHandle)
 	{
-		return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = TargetRow, .Verb = Verb };
+		return false;
 	}
 
 	if (Verb == EAccessVerb::Read)
 	{
-		if (TOptional<FVerseAccessDenial> EnclosingDenial = AreEnclosingDefinitionsReadable(Storage, ScopeVersePathRow, TargetRow))
+		if (!AreEnclosingDefinitionsReadable(Storage, ScopeVersePathRow, TargetRow))
 		{
-			return EnclosingDenial;
+			return false;
 		}
 	}
 	// Read visibility caps every verb
-	else if (TOptional<FVerseAccessDenial> ReadDenial = CheckVprRowAccess(Storage, ScopeVersePathRow, TargetRow, EAccessVerb::Read))
+	else if (!CheckVprRowAccess(Storage, ScopeVersePathRow, TargetRow, EAccessVerb::Read))
 	{
-		return ReadDenial;
+		return false;
 	}
 
 	EVerseAccessLevel Level;
@@ -621,46 +430,42 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 		{
 			if (!Storage.HasColumns<FVersePathIsVarTag>(TargetRow))
 			{
-				return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = TargetRow, .Verb = Verb };
+				return false;
 			}
 			const FVersePathWriteAccessColumn* Access = Storage.GetColumn<FVersePathWriteAccessColumn>(TargetRow);
 			if (!Access)
 			{
-				return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = TargetRow, .Verb = Verb };
+				return false;
 			}
 			Level = Access->WriteAccess;
 			break;
 		}
 	case EAccessVerb::Construct:
 		{
-			// Dispatch denies anything that is neither a class nor an interface as NotAClass before getting here.
 			if (!Storage.HasColumns<FVersePathKindClassTag>(TargetRow))
 			{
-				const EVerseAccessDenial Rule = Storage.HasColumns<FVersePathKindInterfaceTag>(TargetRow)
-					? EVerseAccessDenial::Interface
-					: EVerseAccessDenial::Unspecified;
-				return FVerseAccessDenial{ .Reason = Rule, .SubjectRow = TargetRow, .Verb = Verb };
+				return false;
 			}
 			if (Storage.HasColumns<FVersePathIsAbstractTag>(TargetRow))
 			{
-				return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Abstract, .SubjectRow = TargetRow, .Verb = Verb };
+				return false;
 			}
 			const FVersePathConstructorAccessColumn* Access = Storage.GetColumn<FVersePathConstructorAccessColumn>(TargetRow);
 			if (!Access)
 			{
-				return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = TargetRow, .Verb = Verb };
+				return false;
 			}
 			Level = Access->ConstructorAccess;
 			break;
 		}
 	default:
-		return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = TargetRow, .Verb = Verb };
+		return false;
 	}
 
 	return ResolveScopedAccess(Storage, ScopeVersePathRow, TargetRow, Level, Verb);
 }
 
-TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFactory::FAccessProviderImpl::AreEnclosingDefinitionsReadable(
+bool UTedsVersePathRegistryFactory::FAccessProviderImpl::AreEnclosingDefinitionsReadable(
 	ICoreProvider& Storage,
 	RowHandle ScopeVersePathRow,
 	RowHandle Row) const
@@ -672,20 +477,20 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 	{
 		if (!ensureMsgf(Depth < VersePathMaxAncestorDepth, TEXT("AreEnclosingDefinitionsReadable: VersePathChildOf chain exceeded %d rows, possible cycle."), VersePathMaxAncestorDepth))
 		{
-			return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = Enclosing, .Verb = EAccessVerb::Read };
+			return false;
 		}
 
 		const EVerseAccessLevel Level = GetReadAccessLevel(Storage, VersePathChildOfRelation, Enclosing);
-		if (TOptional<FVerseAccessDenial> Denial = ResolveScopedAccess(Storage, ScopeVersePathRow, Enclosing, Level, EAccessVerb::Read))
+		if (!ResolveScopedAccess(Storage, ScopeVersePathRow, Enclosing, Level, EAccessVerb::Read))
 		{
-			return Denial;
+			return false;
 		}
 		Enclosing = Storage.GetRelationObject(VersePathChildOfRelation, Enclosing);
 	}
-	return {};
+	return true;
 }
 
-UE::Editor::DataStorage::FVerseAccessDecision UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckField(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckField(
 	ICoreProvider& Storage,
 	RowHandle ScopeVersePathRow,
 	RowHandle FieldRow,
@@ -697,19 +502,23 @@ UE::Editor::DataStorage::FVerseAccessDecision UTedsVersePathRegistryFactory::FAc
 	//   Phase 1 -- access to the field itself (per-field specifier on the Field row),
 	//   Phase 2 -- access to the field's declared type,
 	//   Phase 3 -- access to the type of the value the field currently points to.
-	// Phases 1 and 2 only allow or deny. Phase 3 may also limit the type the value is shown as to a readable
-	// supertype, which is what the field's decision reports. Any denial denies the whole field.
-	if (const TOptional<FVerseAccessDenial> Denial = CheckFieldAccess(Storage, ScopeVersePathRow, FieldRow, Verb))
+	// Phase 1 is binary; if it denies the field is unconditionally hidden. Phases 2 and 3 are
+	// tri-state (Hidden / Partial / Full) and merge under Combine() -- i.e. min() under the
+	// ordering Hidden < Partial < Full. Any Hidden anywhere short-circuits the whole result.
+	const EAccessResult Phase1Field = CheckFieldAccess(Storage, ScopeVersePathRow, FieldRow, Verb);
+	if (Phase1Field == EAccessResult::Hidden)
 	{
-		return FVerseAccessDecision{ .Denial = *Denial };
+		return FVerseAccessResult{};
 	}
 
-	if (const TOptional<FVerseAccessDenial> Denial = CheckDeclaredType(Storage, ScopeVersePathRow, FieldRow, Verb))
+	const EAccessResult Phase2Declared = CheckDeclaredType(Storage, ScopeVersePathRow, FieldRow, Verb);
+	if (Phase2Declared == EAccessResult::Hidden)
 	{
-		return FVerseAccessDecision{ .Denial = *Denial };
+		return FVerseAccessResult{};
 	}
 
-	return CheckValueType(Storage, ScopeVersePathRow, FieldRow, Verb);
+	const FVerseAccessResult Phase3Value = CheckValueType(Storage, ScopeVersePathRow, FieldRow, Verb);
+	return Combine(Phase2Declared, Phase3Value);
 }
 
 TOptional<EVerseAccessLevel> UTedsVersePathRegistryFactory::FAccessProviderImpl::GetFieldAccessLevel(
@@ -731,7 +540,7 @@ TOptional<EVerseAccessLevel> UTedsVersePathRegistryFactory::FAccessProviderImpl:
 	return UE::EntityEditor::VerseFields::FindFieldDeclaration(Storage, FieldRow, ToFieldAccessVerb(Verb)).AuthoredAccess;
 }
 
-TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckFieldAccess(
+UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckFieldAccess(
 	ICoreProvider& Storage,
 	RowHandle ScopeVersePathRow,
 	RowHandle FieldRow,
@@ -744,16 +553,13 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 	// so a let-bound field costs no archetype resolution.
 	if (Verb == EAccessVerb::Write && !UE::EntityEditor::VerseFields::IsFieldVar(Storage, FieldRow))
 	{
-		return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = FieldRow, .Verb = Verb };
+		return EAccessResult::Hidden;
 	}
 
 	// Read visibility caps every verb
-	if (Verb != EAccessVerb::Read)
+	if (Verb != EAccessVerb::Read && CheckFieldAccess(Storage, ScopeVersePathRow, FieldRow, EAccessVerb::Read) == EAccessResult::Hidden)
 	{
-		if (TOptional<FVerseAccessDenial> ReadDenial = CheckFieldAccess(Storage, ScopeVersePathRow, FieldRow, EAccessVerb::Read))
-		{
-			return ReadDenial;
-		}
+		return EAccessResult::Hidden;
 	}
 
 	const UE::EntityEditor::VerseFields::FFieldDeclaration Source =
@@ -777,26 +583,15 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 	const RowHandle DeclaringClassVersePathRow = DeclaringRoot != nullptr
 		? ResolveObjectDeclaringClassVersePathRow(Storage, *DeclaringRoot) : InvalidRowHandle;
 
-	if (Verb == EAccessVerb::Read && DeclaringClassVersePathRow != InvalidRowHandle)
+	if (Verb == EAccessVerb::Read && DeclaringClassVersePathRow != InvalidRowHandle
+		&& !CheckVprRowAccess(Storage, ScopeVersePathRow, DeclaringClassVersePathRow, EAccessVerb::Read))
 	{
-		if (TOptional<FVerseAccessDenial> DeclaringClassDenial =
-			CheckVprRowAccess(Storage, ScopeVersePathRow, DeclaringClassVersePathRow, EAccessVerb::Read))
-		{
-			return DeclaringClassDenial;
-		}
+		return EAccessResult::Hidden;
 	}
-
-	const TOptional<FVerseAccessDenial> NoDenial;
-	const TOptional<FVerseAccessDenial> AccessLevelDenial = FVerseAccessDenial{
-		.Reason = EVerseAccessDenial::AccessLevel,
-		.SubjectRow = FieldRow,
-		.Verb = Verb,
-		.AccessLevel = FieldVerseAccessLevel,
-		.DeclaringClassRow = DeclaringClassVersePathRow };
 
 	if (FieldVerseAccessLevel == EVerseAccessLevel::Public)
 	{
-		return NoDenial;
+		return EAccessResult::Full;
 	}
 
 	if (GTedsVprAccessLogVerbose != 0 && Source.Row != FieldRow)
@@ -821,7 +616,7 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 	
 	if (Verb == EAccessVerb::Read && DeclaringClassVersePathRow != InvalidRowHandle && ContextClass == DeclaringClassVersePathRow)
 	{
-		return NoDenial;
+		return EAccessResult::Full;
 	}
 	// A level is not a Verse class, so fields declared in it are readable from anywhere in the level's module regardless of specifier.
 	// The level's module is the parent of its Verse path, matching what the level editor publishes as its editing scope.
@@ -833,7 +628,7 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 		if (ContextModule != InvalidRowHandle && DeclaringModule != InvalidRowHandle &&
 			(ContextModule == DeclaringModule || Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, DeclaringModule)))
 		{
-			return NoDenial;
+			return EAccessResult::Full;
 		}
 	}
 
@@ -848,14 +643,14 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 			const RowHandle DeclaringModule = FindEnclosingModule(Storage, DeclaringClassVersePathRow);
 			return ContextModule != InvalidRowHandle && DeclaringModule != InvalidRowHandle &&
 				(ContextModule == DeclaringModule || Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, DeclaringModule))
-				? NoDenial
-				: AccessLevelDenial;
+				? EAccessResult::Full
+				: EAccessResult::Hidden;
 		}
 
 	case EVerseAccessLevel::Private:
 		return ContextClass != InvalidRowHandle && ContextClass == DeclaringClassVersePathRow
-			? NoDenial
-			: AccessLevelDenial;
+			? EAccessResult::Full
+			: EAccessResult::Hidden;
 
 	case EVerseAccessLevel::EpicInternal:
 		return FindEnclosingRow(Storage, VersePathChildOfRelation, ScopeVersePathRow,
@@ -863,33 +658,32 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 			{
 				return Storage.HasColumns<FVersePathEpicInternalTag>(Candidate);
 			}) != InvalidRowHandle
-			? NoDenial
-			: AccessLevelDenial;
+			? EAccessResult::Full
+			: EAccessResult::Hidden;
 
 	default:
-		// Protected isn't supported for fields yet, so there is no scope to name.
-		return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = FieldRow, .Verb = Verb };
+		return EAccessResult::Hidden;
 	}
 }
 
-TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckDeclaredType(
+UE::Editor::DataStorage::EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckDeclaredType(
 	ICoreProvider& Storage,
 	RowHandle ScopeVersePathRow,
 	RowHandle FieldRow,
 	EAccessVerb Verb) const
 {
-	// Phase 2: access to the field's declared type. Allowed or denied only; it never limits the type the value
-	// is shown as. NOT IMPLEMENTED; stub allows.
+	// Phase 2: access to the field's declared type. Contractually binary: Full or Hidden, NEVER
+	// Partial, and it never sets VisibleTypeRow or VisibleClass. NOT IMPLEMENTED; stub returns Full.
 	// Field rows in VerseEntityFields don't currently hold the declared type. The FieldTable archetype
 	// is only the kind tag and the value-memento (see VerseFieldsFactory.cpp); the per-field access
 	// columns are added per row, since their presence is what marks the verb's declaration site.
 	// The UClass* is plumbed into FindOrCreate{Entity,Component}FieldRow (EntityClass / KeyClass
 	// parameters in VerseFieldsAPI.cpp) but discarded inside FindOrCreateFieldRowInternal.
 	(void)Storage; (void)ScopeVersePathRow; (void)FieldRow; (void)Verb;
-	return {};
+	return EAccessResult::Full;
 }
 
-UE::Editor::DataStorage::FVerseAccessDecision UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckValueType(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckValueType(
 	ICoreProvider& Storage,
 	RowHandle ScopeVersePathRow,
 	RowHandle FieldRow,
@@ -902,19 +696,19 @@ UE::Editor::DataStorage::FVerseAccessDecision UTedsVersePathRegistryFactory::FAc
 	if (ValueRelation == InvalidRelationTypeHandle)
 	{
 		// No relation, so no value to gate against on this phase.
-		return FVerseAccessDecision{ .bAllowed = true };
+		return FVerseAccessResult{ .Result = EAccessResult::Full };
 	}
 	const RowHandle ValueRow = Storage.GetRelationSubject(ValueRelation, FieldRow);
 	if (ValueRow == InvalidRowHandle)
 	{
 		// No value yet -- nothing to gate against on this phase.
-		return FVerseAccessDecision{ .bAllowed = true };
+		return FVerseAccessResult{ .Result = EAccessResult::Full };
 	}
 
 	const FTypedElementClassTypeInfoColumn* ValueClass = Storage.GetColumn<FTypedElementClassTypeInfoColumn>(ValueRow);
 	if (!ValueClass || !ValueClass->TypeInfo.IsValid())
 	{
-		return FVerseAccessDecision{ .Denial = FVerseAccessDenial{ .SubjectRow = FieldRow, .Verb = Verb } };
+		return FVerseAccessResult{ .Result = EAccessResult::Hidden };
 	}
 
 	const RowHandle ValueTypeRow = Storage.LookupMappedRow(
@@ -958,7 +752,16 @@ UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FAccessProvide
 	return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePathStr));
 }
 
-TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFactory::FAccessProviderImpl::TypeAccessibleAtRow(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Combine(
+	EAccessResult Phase2Declared, const FVerseAccessResult& Phase3Value)
+{
+	// Underlying enum order is Hidden(0) < Partial(1) < Full(2); pick the more restrictive.
+	FVerseAccessResult Out = Phase3Value;
+	Out.Result = static_cast<uint8>(Phase2Declared) <= static_cast<uint8>(Phase3Value.Result) ? Phase2Declared : Phase3Value.Result;
+	return Out;
+}
+
+bool UTedsVersePathRegistryFactory::FAccessProviderImpl::TypeAccessibleAtRow(
 	ICoreProvider& Storage,
 	RowHandle ScopeVersePathRow,
 	RowHandle TypeRow,
@@ -990,40 +793,37 @@ TOptional<UE::Editor::DataStorage::FVerseAccessDenial> UTedsVersePathRegistryFac
 		break;
 	default:
 		// Asking this with the "Write" verb has no meaning
-		return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Unspecified, .SubjectRow = TypeRow, .Verb = Verb };
+		return false;
 	}
 
 	// Read visibility caps Construct
 	if (Verb == EAccessVerb::Read)
 	{
-		if (TOptional<FVerseAccessDenial> EnclosingDenial = AreEnclosingDefinitionsReadable(Storage, ScopeVersePathRow, TypeRow))
+		if (!AreEnclosingDefinitionsReadable(Storage, ScopeVersePathRow, TypeRow))
 		{
-			return EnclosingDenial;
+			return false;
 		}
 	}
-	else if (TOptional<FVerseAccessDenial> ReadDenial = TypeAccessibleAtRow(Storage, ScopeVersePathRow, TypeRow, EAccessVerb::Read))
+	else if (!TypeAccessibleAtRow(Storage, ScopeVersePathRow, TypeRow, EAccessVerb::Read))
 	{
-		return ReadDenial;
+		return false;
 	}
 
-	if (Verb == EAccessVerb::Construct && Storage.HasColumns<FVersePathKindInterfaceTag>(TypeRow))
+	if (Verb == EAccessVerb::Construct
+		&& (Storage.HasColumns<FVersePathIsAbstractTag>(TypeRow) || Storage.HasColumns<FVersePathKindInterfaceTag>(TypeRow)))
 	{
-		return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Interface, .SubjectRow = TypeRow, .Verb = Verb };
-	}
-	if (Verb == EAccessVerb::Construct && Storage.HasColumns<FVersePathIsAbstractTag>(TypeRow))
-	{
-		return FVerseAccessDenial{ .Reason = EVerseAccessDenial::Abstract, .SubjectRow = TypeRow, .Verb = Verb };
+		return false;
 	}
 
 	if (!bHasAnyColumn)
 	{
-		return {};
+		return true;
 	}
 
 	return ResolveScopedAccess(Storage, ScopeVersePathRow, TypeRow, Level, Verb);
 }
 
-UE::Editor::DataStorage::FVerseAccessDecision UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckTypeComposed(
+UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckTypeComposed(
 	ICoreProvider& Storage,
 	RowHandle ScopeVersePathRow,
 	RowHandle TypeInfoRow,
@@ -1076,33 +876,28 @@ UE::Editor::DataStorage::FVerseAccessDecision UTedsVersePathRegistryFactory::FAc
 		}
 	};
 
-	// Step 1: direct access check against the supplied VersePath row. If no ancestor passes either, the denial is the target's own,
-	// or a plain one about the TypeInfo row when it has no VersePath row to check.
-	FVerseAccessDecision Denied{ .Denial = FVerseAccessDenial{ .SubjectRow = TypeInfoRow, .Verb = Verb } };
+	// Step 1: direct access check against the supplied VersePath row.
 	if (VersePathRow != InvalidRowHandle)
 	{
 		LogMissingExpectedColumn(VersePathRow, TEXT("supplied VersePath"));
-		const TOptional<FVerseAccessDenial> DirectDenial = TypeAccessibleAtRow(Storage, ScopeVersePathRow, VersePathRow, Verb);
-		if (!DirectDenial)
+		if (TypeAccessibleAtRow(Storage, ScopeVersePathRow, VersePathRow, Verb))
 		{
-			return MakeAllowedAsType(Storage, TypeInfoRow);
+			return MakeTypedResult(Storage, EAccessResult::Full, TypeInfoRow);
 		}
-		Denied.Denial = *DirectDenial;
 	}
 
 	// Step 2: walk the TypeInfo class hierarchy for ancestors we might be able to clamp to. For
 	// each ancestor, resolve its corresponding VersePath row via FTypeInfoVersePathColumn and run
-	// the access check against THAT row. Only a read can be satisfied by a supertype; constructing
-	// a supertype isn't constructing the target.
-	if (TypeInfoRow == InvalidRowHandle || Verb != EAccessVerb::Read)
+	// the access check against THAT row.
+	if (TypeInfoRow == InvalidRowHandle)
 	{
-		return Denied;
+		return FVerseAccessResult{};
 	}
 
 	const RelationTypeHandle TypeRelation = Storage.FindRelationType(TypeInfo::TypeInheritsFromRelationName);
 	if (!Storage.IsValidRelationType(TypeRelation))
 	{
-		return Denied;
+		return FVerseAccessResult{};
 	}
 
 	// Only the superclass is a clamp candidate; interface bases share the relation and are recognized by their tag.
@@ -1143,14 +938,14 @@ UE::Editor::DataStorage::FVerseAccessDecision UTedsVersePathRegistryFactory::FAc
 		}
 
 		LogMissingExpectedColumn(AncestorVersePathRow, TEXT("ancestor VersePath"));
-		if (!TypeAccessibleAtRow(Storage, ScopeVersePathRow, AncestorVersePathRow, Verb))
+		if (TypeAccessibleAtRow(Storage, ScopeVersePathRow, AncestorVersePathRow, Verb))
 		{
-			return MakeAllowedAsType(Storage, Ancestor);
+			return MakeTypedResult(Storage, EAccessResult::Partial, Ancestor);
 		}
 	}
 	ensureMsgf(Depth < MaxAncestorWalkDepth, TEXT("CheckTypeComposed: superclass chain depth exceeded limit, possible cycle in the TypeInheritsFrom relation."));
 
-	return Denied;
+	return FVerseAccessResult{};
 }
 
 UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
@@ -1179,28 +974,7 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 			*DebugGetVersePathForRow(Storage, TargetRow, VersePathChildOfRelation),
 			TargetRow.AsNumber());
 	}
-
-	auto LogResult = [bLog](FVerseAccessResult Result) -> FVerseAccessResult
-	{
-		if (bLog)
-		{
-			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch result=%ls", ResultToString(Result));
-		}
-		return Result;
-	};
-
-	if (TargetRow == InvalidRowHandle)
-	{
-		return LogResult(MakeError(FVerseAccessError{ .Reason = EVerseAccessError::TargetUnresolved, .SubjectRow = TargetRow }));
-	}
-
-	if (ScopeVersePathRow == InvalidRowHandle)
-	{
-		return LogResult(MakeError(FVerseAccessError{ .Reason = EVerseAccessError::ScopeUnresolved, .SubjectRow = TargetRow }));
-	}
-
-	FVerseAccessDecision Decision;
-
+	
 	// Branch 1: entity/component field rows.
 	if (UE::EntityEditor::VerseFields::IsFieldRow(Storage, TargetRow))
 	{
@@ -1208,50 +982,65 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 		{
 			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch branch=Field");
 		}
-		Decision = CheckField(Storage, ScopeVersePathRow, TargetRow, Verb);
+		const FVerseAccessResult Result = CheckField(Storage, ScopeVersePathRow, TargetRow, Verb);
+		if (bLog)
+		{
+			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch result=%ls", ResultToString(Result.Result));
+		}
+		return Result;
 	}
 
 	// Branch 2: type-info rows.
-	else if (Storage.HasColumns<FTypeInfoTag>(TargetRow))
+	if (Storage.HasColumns<FTypeInfoTag>(TargetRow))
 	{
 		if (bLog)
 		{
 			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch branch=TypeComposed");
 		}
+
 		const RowHandle VersePathRow = ResolveVersePathForTypeInfo(Storage, TargetRow, TEXT("Dispatch"));
-		Decision = CheckTypeComposed(Storage, ScopeVersePathRow, TargetRow, VersePathRow, Verb);
+		const FVerseAccessResult Result = CheckTypeComposed(Storage, ScopeVersePathRow, TargetRow, VersePathRow, Verb);
+		if (bLog)
+		{
+			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch result=%ls", ResultToString(Result.Result));
+		}
+		return Result;
 	}
 
-	// Branch 3: VPR-mirrored rows. Every VPR row has read access; the verb-specific column is checked as part of the verb.
-	else if (Storage.HasColumns<FVersePathReadAccessColumn>(TargetRow)
-		|| (Verb == EAccessVerb::Write && Storage.HasColumns<FVersePathWriteAccessColumn>(TargetRow))
-		|| (Verb == EAccessVerb::Construct && Storage.HasColumns<FVersePathConstructorAccessColumn>(TargetRow)))
+	// Branch 3: VPR-mirrored rows. Discriminate by the verb-specific access column.
+	bool bIsVprRow = false;
+	switch (Verb)
+	{
+	case EAccessVerb::Read: bIsVprRow = Storage.HasColumns<FVersePathReadAccessColumn>(TargetRow);
+		break;
+	case EAccessVerb::Write: bIsVprRow = Storage.HasColumns<FVersePathWriteAccessColumn>(TargetRow);
+		break;
+	case EAccessVerb::Construct: bIsVprRow = Storage.HasColumns<FVersePathConstructorAccessColumn>(TargetRow);
+		break;
+	}
+
+	if (bIsVprRow)
 	{
 		if (bLog)
 		{
 			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch branch=VprRow");
 		}
-		// Only a class can be constructed. An interface is denied by its own rule further in.
-		if (Verb == EAccessVerb::Construct
-			&& !Storage.HasColumns<FVersePathKindClassTag>(TargetRow) && !Storage.HasColumns<FVersePathKindInterfaceTag>(TargetRow))
-		{
-			return LogResult(MakeValue(FVerseAccessDecision{
-				.Denial = FVerseAccessDenial{ .Reason = EVerseAccessDenial::NotAClass, .SubjectRow = TargetRow, .Verb = Verb } }));
-		}
-		// TargetRow is a VersePath row, not a TypeInfo row, so VisibleTypeRow and VisibleClass are deliberately left unset.
-		const TOptional<FVerseAccessDenial> Denial = CheckVprRowAccess(Storage, ScopeVersePathRow, TargetRow, Verb);
-		Decision = Denial ? FVerseAccessDecision{ .Denial = *Denial } : FVerseAccessDecision{ .bAllowed = true };
-	}
-	else
-	{
+		// TargetRow is a VersePath row, not a TypeInfo row 
+		// FVerseAccessResult::VisibleTypeRow + VisibleClass are deliberately default here.
+		const FVerseAccessResult Result{ CheckVprRowAccess(Storage, ScopeVersePathRow, TargetRow, Verb)
+			? EAccessResult::Full : EAccessResult::Hidden };
 		if (bLog)
 		{
-			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch no-matching-branch");
+			UE_LOGF(LogTedsVerseAccess, Log, "Dispatch result=%ls", ResultToString(Result.Result));
 		}
-		return LogResult(MakeError(FVerseAccessError{ .Reason = EVerseAccessError::TargetUnresolved, .SubjectRow = TargetRow }));
+		return Result;
 	}
 
-	return LogResult(MakeValue(Decision));
+	if (bLog)
+	{
+		UE_LOGF(LogTedsVerseAccess, Log, "Dispatch no-matching-branch -> Hidden");
+	}
+	return FVerseAccessResult{};
 }
 
 UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanRead(
@@ -1265,63 +1054,3 @@ UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAcce
 {
 	return Dispatch(Storage, ScopeVersePathRow, TargetRow, EAccessVerb::Construct);
 }
-
-UE::Editor::DataStorage::FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanInherit(
-	ICoreProvider& Storage, RowHandle ScopeVersePathRow, RowHandle TargetRow) const
-{
-	using namespace UE::Editor::DataStorage;
-
-	const RowHandle ClassRow = TargetRow != InvalidRowHandle && Storage.HasColumns<FTypeInfoTag>(TargetRow)
-		? ResolveVersePathForTypeInfo(Storage, TargetRow, TEXT("CanInherit"))
-		: TargetRow;
-	if (ClassRow == InvalidRowHandle)
-	{
-		return MakeError(FVerseAccessError{ .Reason = EVerseAccessError::TargetUnresolved, .SubjectRow = TargetRow });
-	}
-
-	// Only VersePath rows describe a definition that could be inherited, as Dispatch's VersePath branch requires.
-	if (!Storage.HasColumns<FVersePathReadAccessColumn>(ClassRow))
-	{
-		return MakeError(FVerseAccessError{ .Reason = EVerseAccessError::TargetUnresolved, .SubjectRow = TargetRow });
-	}
-
-	if (ScopeVersePathRow == InvalidRowHandle)
-	{
-		return MakeError(FVerseAccessError{ .Reason = EVerseAccessError::ScopeUnresolved, .SubjectRow = TargetRow });
-	}
-
-	if (!Storage.HasColumns<FVersePathKindClassTag>(ClassRow) && !Storage.HasColumns<FVersePathKindInterfaceTag>(ClassRow))
-	{
-		return MakeValue(FVerseAccessDecision{ .Denial = FVerseAccessDenial{
-			.Reason = EVerseAccessDenial::NotAClassOrInterface, .SubjectRow = ClassRow, .Verb = EAccessVerb::Construct } });
-	}
-
-	if (Storage.HasColumns<FVersePathIsFinalTag>(ClassRow))
-	{
-		return MakeValue(FVerseAccessDecision{
-			.Denial = FVerseAccessDenial{ .Reason = EVerseAccessDenial::Final, .SubjectRow = ClassRow, .Verb = EAccessVerb::Construct } });
-	}
-
-	if (const TOptional<FVerseAccessDenial> ReadDenial = CheckVprRowAccess(Storage, ScopeVersePathRow, ClassRow, EAccessVerb::Read))
-	{
-		return MakeValue(FVerseAccessDecision{ .Denial = *ReadDenial });
-	}
-
-	// The compiler requires every supertype's constructor to be accessible from the class that names it.
-	const FVersePathConstructorAccessColumn* Access = Storage.GetColumn<FVersePathConstructorAccessColumn>(ClassRow);
-	if (Access == nullptr)
-	{
-		return MakeValue(FVerseAccessDecision{ .Denial = FVerseAccessDenial{
-			.Reason = EVerseAccessDenial::SupertypeConstructorAccess, .SubjectRow = ClassRow, .Verb = EAccessVerb::Construct } });
-	}
-	if (TOptional<FVerseAccessDenial> ConstructDenial =
-		ResolveScopedAccess(Storage, ScopeVersePathRow, ClassRow, Access->ConstructorAccess, EAccessVerb::Construct))
-	{
-		ConstructDenial->Reason = EVerseAccessDenial::SupertypeConstructorAccess;
-		return MakeValue(FVerseAccessDecision{ .Denial = *ConstructDenial });
-	}
-
-	return MakeValue(FVerseAccessDecision{ .bAllowed = true });
-}
-
-#undef LOCTEXT_NAMESPACE

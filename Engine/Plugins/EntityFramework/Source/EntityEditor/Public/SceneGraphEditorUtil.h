@@ -33,6 +33,8 @@ namespace verse
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
+	enum class EAccessResult : uint8;
+	struct FVerseAccessResult;
 } // namespace UE::Editor::DataStorage
 
 // TODO: This is a place to put scene graph and entity helper functions that require editor module dependencies.
@@ -275,11 +277,111 @@ namespace UE::SceneGraphEditorUtil
 	TSharedPtr<IAssetReferenceFilter> MakeEntityAssetReferenceFilter(TNotNull<const verse::entity*> Entity);
 
 	/**
+	 * Returns true if Class is readable from the scope identified by ScopeVersePathRow (a Verse-path
+	 * mapping-domain row; obtain it via ResolveEditingScopeVerseRow) via IVerseAccessSpecifierProvider::CanRead.
+	 *
+	 * Class-level check: collapses all instances of the class to a single decision based on the class's Verse path.
+	 * Prefer CanReadValueFieldFromScope when a value row is available so the per-field access specifier authored on
+	 * the parent entity class is honored.
+	 *
+	 * Returns true (allow) when: access specifiers aren't enforced, Class is null or
+	 * has no Verse path, ScopeVersePathRow is invalid, no access provider exists, or the class path is absent from the
+	 * Verse path mapping domain.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API bool CanReadClassFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		const UClass* Class,
+		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
+
+	/**
+	 * Returns true if ClassToConstruct can be constructed from the scope identified by ScopeVersePathRow (a Verse-path
+	 * mapping-domain row; obtain it via ResolveEditingScopeVerseRow) via IVerseAccessSpecifierProvider::CanConstruct.
+	 *
+	 * Returns true (allow) when: access specifiers aren't enforced, ClassToConstruct is null or
+	 * has no Verse path, ScopeVersePathRow is invalid, no access provider exists, or the class path is absent from the
+	 * Verse path mapping domain.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API bool CanConstructClassFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		const UClass* ClassToConstruct,
+		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
+
+	/**
+	 * Returns false if Class is <final> in Verse, which forbids deriving a class (e.g. new prefab subtype) from it.
+	 * Combine with CanConstructClassFromScope when construct access also matters.
+	 *
+	 * Returns true when: Class is null or has no Verse path, or the class path is absent from the Verse path mapping domain.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API bool CanSubclassVerseClass(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		const UClass* Class);
+
+	/**
 	 * Returns true if an instance of Class can be created in the editor without supplying values up front. That's the case for
 	 * non-abstract classes that are <concrete>, or whose fields without a default value can all be edited after creation.
 	 * Classes that aren't Verse classes have no fields without a default, so only abstract and interface classes are rejected for them.
 	 */
 	UE_INTERNAL ENTITYEDITOR_API bool IsVerseClassConstructible(const UClass* Class);
+
+	/**
+	 * Returns true if the field that ValueRow is the value of can be read from the scope identified by ScopeVersePathRow
+	 * (a Verse-path mapping-domain row; obtain it via ResolveEditingScopeVerseRow). Walks VerseFieldValueOf
+	 * (Subject = ValueRow, Object = Field row) and asks IVerseAccessSpecifierProvider::CanRead with the Field row as
+	 * target, honoring the per-field access specifier authored on the parent entity class.
+	 *
+	 * Returns true (allow) when: access specifiers aren't enforced, the Verse entity fields
+	 * feature is disabled, ScopeVersePathRow or ValueRow is invalid, no access provider exists, the VerseFieldValueOf
+	 * relation is unregistered, or no Field row owns ValueRow (legacy / non-verse components).
+	 */
+	UE_INTERNAL bool CanReadValueFieldFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		UE::Editor::DataStorage::RowHandle ValueRow,
+		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
+
+	/**
+	 * Returns true if ValueRow is readable at every level between it and the editing scope context.
+	 * Effectively used for outliners where intermediate rows that are inaccessible would block the visibility of leafier rows
+	 */
+	UE_INTERNAL ENTITYEDITOR_API bool CanReachValueFieldFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle EditingContextRow,
+		UE::Editor::DataStorage::RowHandle ValueRow,
+		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
+
+	/**
+	 * Reports whether Verse access specifiers are being enforced in editor workflows. On when the current Verse project
+	 * (ISolarisEditorModule::GetCurrentProject) has a Verse version that enforces them, unless the
+	 * Verse.EnforceAccessSpecifierVisibility CVar forces it on (1) or off (0). Reads FVerseAccessSpecifierEnforcementColumn from
+	 * ScopeRow's scope hierarchy, or from the root scope when ScopeRow isn't available. The column is only published on the root
+	 * scope, so the answer is the same from every scope; watch the column's scope data version to know when it changes.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API bool AreAccessSpecifiersEnforced(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		FTedsRowHandle ScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope());
+
+	/**
+	 * Recomputes enforcement from the CVar and the current Verse project and publishes it on the TEDS root scope as
+	 * FVerseAccessSpecifierEnforcementColumn. Only writes when the value changes. Call whenever either input changes.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API void PublishAccessSpecifierEnforcement(UE::Editor::DataStorage::ICoreProvider& Storage);
+
+	namespace Private
+	{
+		UE_INTERNAL UE::Editor::DataStorage::FVerseAccessResult DegradeUnpresentableToHidden(
+			const UE::Editor::DataStorage::FVerseAccessResult& In);
+	}
+
+	/**
+	 * Resolves both whether the field that "ValueRow" is the value of is visible from the scope identified
+	 * by ScopeVersePathRow, and what type it should be presented as.
+	 */
+	UE_INTERNAL UE::Editor::DataStorage::FVerseAccessResult ResolveVisibleTypeFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		UE::Editor::DataStorage::RowHandle ValueRow);
 
 	/**
 	 * Resolves the editing scope containing QueryRow to its Verse-path mapping-domain row.

@@ -391,21 +391,11 @@ namespace
 					VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(Args[0])));
 				const RowHandle TargetRow = Storage->LookupMappedRow(
 					VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(Args[1])));
-				const FVerseAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow);
-				if (Result.HasError())
-				{
-					UE_LOGF(LogTedsVerseAccessProvider, Log, "TVPR.CanRead('%ls', '%ls') = Error %ls",
-						*Args[0], *Args[1], *Provider->DescribeError(*Storage, Result.GetError()).ToString());
-				}
-				else if (Result.GetValue().bAllowed)
-				{
-					UE_LOGF(LogTedsVerseAccessProvider, Log, "TVPR.CanRead('%ls', '%ls') = Allowed", *Args[0], *Args[1]);
-				}
-				else
-				{
-					UE_LOGF(LogTedsVerseAccessProvider, Log, "TVPR.CanRead('%ls', '%ls') = Denied %ls",
-						*Args[0], *Args[1], *Provider->DescribeDenial(*Storage, Result.GetValue().Denial).ToString());
-				}
+				const EAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow).Result;
+				const TCHAR* ResultStr =
+					Result == EAccessResult::Full ? TEXT("Full") : Result == EAccessResult::Partial ? TEXT("Partial") : TEXT("Hidden");
+				UE_LOGF(LogTedsVerseAccessProvider, Log, "TVPR.CanRead('%ls', '%ls') = %ls",
+					*Args[0], *Args[1], ResultStr);
 			})
 	);
 } // namespace

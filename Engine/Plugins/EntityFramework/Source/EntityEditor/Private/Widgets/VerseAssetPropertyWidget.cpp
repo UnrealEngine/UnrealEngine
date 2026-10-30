@@ -3,7 +3,6 @@
 #include "VerseAssetPropertyWidget.h"
 
 #include "AccessSpecifier/ClassAccessUtil.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h"
 #include "AssetThumbnail.h"
@@ -118,13 +117,12 @@ namespace UE::Editor::DataStorage::Private
 				// A module-level instance is named rather than constructed, so the access specifier of its definition decides.
 				if (Storage->HasColumns<FTypeInstanceTag>(VerseAssetRow))
 				{
-					return UE::EntityEditor::AccessSpecifier::CanReadValueFieldFromScope(
-						*Storage, ScopeVerseRow, VerseAssetRow, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed;
+					return UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(*Storage, ScopeVerseRow, VerseAssetRow, EAccessResult::Full);
 				}
 
 				const FTypedElementClassTypeInfoColumn* ClassColumn = Storage->GetColumn<FTypedElementClassTypeInfoColumn>(VerseAssetRow);
 				const UClass* Class = ClassColumn ? ClassColumn->TypeInfo.Get() : nullptr;
-				return Class == nullptr || UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*Storage, ScopeVerseRow, Class, EVerseAccessVerb::Construct);
+				return Class == nullptr || UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*Storage, ScopeVerseRow, Class, EVerseAccessVerb::Construct, EAccessResult::Full);
 			};
 	}
 
@@ -1356,7 +1354,7 @@ namespace UE::Editor::DataStorage::Private
 		}
 
 		const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*DataStorage, GetScopeRow(), GetScopeQueryRow());
-		return UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*DataStorage, ScopeVerseRow, EnablingClass, EVerseAccessVerb::Construct)
+		return UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*DataStorage, ScopeVerseRow, EnablingClass, EVerseAccessVerb::Construct, EAccessResult::Full)
 			? EParamsState::CanEnable
 			: EParamsState::Unavailable;
 	}

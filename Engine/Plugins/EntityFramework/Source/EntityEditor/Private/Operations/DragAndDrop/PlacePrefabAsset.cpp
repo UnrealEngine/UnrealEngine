@@ -12,7 +12,6 @@
 #include "EntityTypedElementSupport.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "Operations/DragAndDrop/EntityUtilities.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsOperationInput.h"
 #include "EntityNameHelpers.h"
@@ -75,13 +74,12 @@ static TOptional<FResult> PlacePrefabAsset(ICoreProvider& Storage, RowHandle Inp
 	const RowHandle TargetEntityRow = Storage.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(TargetEntity));
 	const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingScopeRow, TargetEntityRow);
 
-	const FVerseAccessDecision ConstructAccess = UE::EntityEditor::AccessSpecifier::CanConstructClassFromScope(Storage, ScopeVerseRow, EntityClass.Get());
-	if (!ConstructAccess.bAllowed)
+	if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(Storage, ScopeVerseRow, EntityClass.Get(), EAccessResult::Full))
 	{
 		if (OutDescription)
 		{
-			*OutDescription = FText::Format(LOCTEXT("ConstructAccessDenied", "Cannot place '{0}' here: {1}"),
-				EntityClass->GetDisplayNameText(), UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(Storage, ConstructAccess));
+			const FString ScopePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(Storage, EditingScopeRow, TargetEntityRow);
+			*OutDescription = FText::Format(LOCTEXT("ConstructAccessDenied", "Cannot place '{0}' here: its Verse construct access does not allow it in scope '{1}'."), EntityClass->GetDisplayNameText(), FText::FromString(ScopePath));
 		}
 		return {};
 	}

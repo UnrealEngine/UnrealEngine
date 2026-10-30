@@ -10,7 +10,6 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityProxyActor.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "UObject/Class.h"
@@ -81,11 +80,11 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects(con
 		using namespace UE::Editor::DataStorage;
 		ICoreProvider* CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		const RowHandle EditingScopeRow = Scope::GetCurrentScope();
-		if (CoreProvider && UE::EntityEditor::AccessSpecifier::AreAccessSpecifiersEnforced(*CoreProvider, EditingScopeRow))
+		if (CoreProvider && UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(*CoreProvider, EditingScopeRow))
 		{
 			const UClass* CommonVisibleClass = nullptr;
 			bool bAllResolved = true;
-			bool bAnyAsSupertype = false;
+			bool bAnyPartial = false;
 
 			for (UObject* Object : Root.Objects)
 			{
@@ -105,21 +104,20 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects(con
 
 				const RowHandle ValueRow = CoreProvider->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(KeyObject));
 				const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ValueRow);
-				const FVerseAccessDecision Visible = UE::EntityEditor::AccessSpecifier::CanReadValueFieldFromScope(
-					*CoreProvider, ScopeVerseRow, ValueRow, UE::EntityEditor::AccessSpecifier::EVisibleAs::Supertype);
+				const FVerseAccessResult Visible = UE::SceneGraphEditorUtil::ResolveVisibleTypeFromScope(*CoreProvider, ScopeVerseRow, ValueRow);
 
 				if (Visible.VisibleClass == nullptr)
 				{
 					bAllResolved = false;
 					break;
 				}
-				bAnyAsSupertype |= Visible.VisibleClass != KeyObject->GetClass();
+				bAnyPartial |= (Visible.Result == EAccessResult::Partial);
 				CommonVisibleClass = CommonVisibleClass
 					? UClass::FindCommonBase(const_cast<UClass*>(CommonVisibleClass), const_cast<UClass*>(Visible.VisibleClass))
 					: Visible.VisibleClass;
 			}
 
-			if (bAllResolved && bAnyAsSupertype && CommonVisibleClass != nullptr)
+			if (bAllResolved && bAnyPartial && CommonVisibleClass != nullptr)
 			{
 				Root.DisplayClassOverride = CommonVisibleClass;
 			}
@@ -151,8 +149,7 @@ TArray<FDetailsViewObjectRoot> FEntityDetailsViewObjectFilter::FilterObjects(con
 								ICompatibilityProvider::ObjectMappingDomain,
 								UE::Editor::DataStorage::FMapKey(static_cast<verse::component*>(Component)));
 							const UE::Editor::DataStorage::RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ComponentRow);
-							bIsVerseAccessible = UE::EntityEditor::AccessSpecifier::CanReadValueFieldFromScope(
-								*CoreProvider, ScopeVerseRow, ComponentRow, UE::EntityEditor::AccessSpecifier::EVisibleAs::Supertype).bAllowed;
+							bIsVerseAccessible = UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(*CoreProvider, ScopeVerseRow, ComponentRow, UE::Editor::DataStorage::EAccessResult::Partial);
 						}
 
 						if (!bIsHidden && bPassesClassViewerFilter && bIsVerseAccessible)

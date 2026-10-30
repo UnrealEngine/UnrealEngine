@@ -41,7 +41,6 @@
 #include "LevelEntity.h"
 #include "SceneGraphEditorSettings.h"
 #include "SceneGraphEditorUIUtil.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
 #include "SceneGraphUtil.h"
@@ -466,8 +465,7 @@ namespace EntityPrefabToolkitLocals
 			Rows.Empty();
 			for (UE::Editor::DataStorage::RowHandle Row : Parent->GetRows())
 			{
-				if (UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
-					*Storage, EditingContextRow, Row, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed)
+				if (UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(*Storage, EditingContextRow, Row, UE::Editor::DataStorage::EAccessResult::Full))
 				{
 					Rows.Add(Row);
 				}
@@ -3227,7 +3225,7 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 		{
 			LastAccessEnforcementVersion = AccessEnforcementVersion;
 			// The version moves on any scope data write to the row that holds the column, so only refresh when the value flips
-			const bool bAccessEnforced = UE::EntityEditor::AccessSpecifier::AreAccessSpecifiersEnforced(*DataStorage, PrefabEditorScopeRow);
+			const bool bAccessEnforced = UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(*DataStorage, PrefabEditorScopeRow);
 			if (!LastAccessEnforced.IsSet() || LastAccessEnforced.GetValue() != bAccessEnforced)
 			{
 				LastAccessEnforced = bAccessEnforced;

@@ -37,7 +37,6 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SToolTip.h"
 #include "PropertyPath.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
@@ -228,12 +227,13 @@ namespace EntityDetailsLocals
 			const RowHandle EntityRow = Storage->LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(Entity));
 			const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InEditingScopeRow, EntityRow);
 
-			const FVerseAccessDecision ConstructAccess = UE::EntityEditor::AccessSpecifier::CanConstructClassFromScope(*Storage, ScopeVerseRow, InClass);
-			if (!ConstructAccess.bAllowed)
+			if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVerseRow, InClass, EAccessResult::Full))
 			{
 				if (OutOptionalFailureReason != nullptr)
 				{
-					*OutOptionalFailureReason = UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(*Storage, ConstructAccess);
+					const FString ScopeVersePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(*Storage, InEditingScopeRow, EntityRow);
+					*OutOptionalFailureReason = FText::Format(LOCTEXT("ConvertedClassNoConstructAccess", "{0} can't be constructed within the current Verse access path '{1}'."),
+						UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(InClass), FText::FromString(ScopeVersePath));
 				}
 
 				return false;

@@ -10,7 +10,6 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
-#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsQueryNode.h"
 #include "TedsRowArrayNode.h"
@@ -57,12 +56,14 @@ namespace UE::Editor::DataStorage::Picker
 
 		// Filter the rows by any access specifiers applicable for the scope. 
 		// This resolves the VerseFieldValueOf relation on the value row to reach its declaration row, which is where the access specifier is stored.
+		const EAccessResult MinAccessLevel = InArgs._MinAccessLevel;
+		
 		TSharedPtr<QueryStack::FRowFilterNode> AccessSpecifierFilterNode =
 			MakeShared<QueryStack::FRowFilterNode>(Storage, BaseNode,
-				[Storage, ScopeVerseRow](TConstQueryContext<CurrentRowInfo> Context)
+				[Storage, ScopeVerseRow, MinAccessLevel](TConstQueryContext<CurrentRowInfo> Context)
 				{
-					return UE::EntityEditor::AccessSpecifier::CanReadValueFieldFromScope(
-						*Storage, ScopeVerseRow, Context.GetCurrentRow(), UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed;
+					return UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(
+						*Storage, ScopeVerseRow, Context.GetCurrentRow(), MinAccessLevel);
 				});
 
 		ChildSlot
@@ -96,6 +97,7 @@ namespace UE::Editor::DataStorage::Picker
 		
 		RowHandle ScopeVerseRow = SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, InArgs._ScopeRow, InArgs._ScopeQueryRow);
 
+		const EAccessResult MinAccessLevel = InArgs._MinAccessLevel;
 		const EVerseAccessVerb AccessVerb = InArgs._AccessVerb;
 		ensureMsgf(AccessVerb != EVerseAccessVerb::Write,
 			TEXT("Write is not a meaningful access verb for a type; SVerseTypeListContextView is treating it as Construct"));
@@ -104,9 +106,9 @@ namespace UE::Editor::DataStorage::Picker
 			[
 				SNew(STypeListContextView)
 					.RowFilter(BuildConstQueryFunction<bool>(
-						[Storage, ScopeVerseRow, AccessVerb](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn)
+						[Storage, ScopeVerseRow, MinAccessLevel, AccessVerb](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementClassTypeInfoColumn& ClassTypeInfoColumn)
 						{
-							return UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*Storage, ScopeVerseRow, ClassTypeInfoColumn.TypeInfo.Get(), AccessVerb);
+							return UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*Storage, ScopeVerseRow, ClassTypeInfoColumn.TypeInfo.Get(), AccessVerb, MinAccessLevel);
 						}))
 					.Query(InArgs._Query)
 					.QueryStack(InArgs._QueryStack)

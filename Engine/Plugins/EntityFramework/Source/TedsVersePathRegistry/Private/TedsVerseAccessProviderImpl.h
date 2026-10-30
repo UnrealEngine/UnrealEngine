@@ -11,13 +11,10 @@
 // rows. Holds no ICoreProvider reference; storage is supplied per call.
 class UTedsVersePathRegistryFactory::FAccessProviderImpl final : public UE::Editor::DataStorage::IVerseAccessSpecifierProvider
 {
+	using EAccessResult = UE::Editor::DataStorage::EAccessResult;
 	using FVerseAccessResult = UE::Editor::DataStorage::FVerseAccessResult;
-	using FVerseAccessDecision = UE::Editor::DataStorage::FVerseAccessDecision;
 	using RowHandle = UE::Editor::DataStorage::RowHandle;
 	using EVerseAccessVerb = UE::Editor::DataStorage::EVerseAccessVerb;
-	using EVerseAccessDenial = UE::Editor::DataStorage::EVerseAccessDenial;
-	using FVerseAccessDenial = UE::Editor::DataStorage::FVerseAccessDenial;
-	using FVerseAccessError = UE::Editor::DataStorage::FVerseAccessError;
 
 public:
 	struct FInit
@@ -37,11 +34,8 @@ public:
 	//~ Begin IVerseAccessSpecifierProvider
 	virtual FVerseAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeVersePathRow, RowHandle TargetRow) const override;
 	virtual FVerseAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeVersePathRow, RowHandle TargetRow) const override;
-	virtual FVerseAccessResult CanInherit(ICoreProvider& Storage, RowHandle ScopeVersePathRow, RowHandle TargetRow) const override;
 	virtual TOptional<EVerseAccessLevel> GetFieldAccessLevel(
 		ICoreProvider& Storage, RowHandle FieldRow, EVerseAccessVerb Verb) const override;
-	virtual FText DescribeDenial(ICoreProvider& Storage, const FVerseAccessDenial& Denial) const override;
-	virtual FText DescribeError(ICoreProvider& Storage, const FVerseAccessError& Error) const override;
 	//~ End IVerseAccessSpecifierProvider
 
 private:
@@ -57,8 +51,9 @@ private:
 
 	// Branch 1: entity/component field rows (IsFieldRow).
 	// Three-phase access model -- runs the per-field check, the declared-type check, and the
-	// value-type check (in that order). See CheckField impl for how they combine.
-	FVerseAccessDecision CheckField(
+	// value-type check (in that order) and combines the results. See CheckField impl for the
+	// merge rule.
+	FVerseAccessResult CheckField(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle FieldRow,
@@ -68,16 +63,16 @@ private:
 	// Unset access uses Public; a known restriction with missing required scope remains denied.
 	// A resolved declaring class must itself be readable from the scope, and Read caps every other verb.
 	// Only Read grants implicit permission to the declaring class, and to any scope inside the module of a level
-	// that declared the field, since a level is not a class and has no scope of its own. Write also requires the field to be var (IsFieldVar).
-	TOptional<FVerseAccessDenial> CheckFieldAccess(
+	// that declared the field, since a level is not a class and has no scope of its own. Write also requires FVerseIsVarTag.
+	EAccessResult CheckFieldAccess(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
 
-	// Phase 2: access to the field's declared type. Allowed or denied only; it never limits the type the value
-	// is shown as. NOT IMPLEMENTED; stub allows.
-	TOptional<FVerseAccessDenial> CheckDeclaredType(
+	// Phase 2: access to the field's declared type. Contractually binary: Full or Hidden, NEVER
+	// Partial, and it never sets VisibleTypeRow or VisibleClass. NOT IMPLEMENTED; stub returns Full.
+	EAccessResult CheckDeclaredType(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle FieldRow,
@@ -87,7 +82,7 @@ private:
 	// VerseFieldValueOf to the value row, reads its FTypedElementClassTypeInfoColumn, resolves
 	// both the TypeInfo row and the corresponding VPR-mirrored VersePath row, then delegates
 	// to CheckTypeComposed for the direct-and-ancestor walk.
-	FVerseAccessDecision CheckValueType(
+	FVerseAccessResult CheckValueType(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle FieldRow,
@@ -98,7 +93,7 @@ private:
 	// corresponding VersePath row (which carries the FVerse{Read,Write,Constructor}AccessColumn
 	// data). Either may be InvalidRowHandle -- direct check is skipped when VersePathRow is
 	// invalid, ancestor walk is skipped when TypeInfoRow is invalid.
-	FVerseAccessDecision CheckTypeComposed(
+	FVerseAccessResult CheckTypeComposed(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle TypeInfoRow,
@@ -106,7 +101,7 @@ private:
 		EAccessVerb Verb) const;
 
 	// Helper: is a single type row accessible from ScopeVersePathRow for the given verb?
-	TOptional<FVerseAccessDenial> TypeAccessibleAtRow(
+	bool TypeAccessibleAtRow(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle TypeRow,
@@ -122,52 +117,37 @@ private:
 		RowHandle TypeInfoRow,
 		const TCHAR* DebugContext) const;
 
+	// Combine two phase results under the ordering Hidden < Partial < Full -- equivalent to
+	// min() over the underlying uint8. Used by CheckField to merge the declared-type and
+	// value-type results; any Hidden in either component yields Hidden.
+	static FVerseAccessResult Combine(EAccessResult Phase2, const FVerseAccessResult& Phase3);
+
 	// Branch 3: VPR-mirrored rows. Resolves CanRead/CanConstruct via TEDS relation
 	// walking on the VersePathChildOf hierarchy for all access levels. Read requires every
 	// enclosing definition to be readable too, and caps every other verb.
-	TOptional<FVerseAccessDenial> CheckVprRowAccess(
+	bool CheckVprRowAccess(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle TargetRow,
 		EAccessVerb Verb) const;
 
-	// Passes when every VersePathChildOf ancestor of Row is readable from the scope, mirroring the recursive
+	// True when every VersePathChildOf ancestor of Row is readable from the scope, mirroring the recursive
 	// enclosing-definition check in uLang CScope::CanAccess. Row's own access is not checked. An ancestor
 	// with no read access column takes uLang's default for a definition with no access specifier.
-	TOptional<FVerseAccessDenial> AreEnclosingDefinitionsReadable(
+	bool AreEnclosingDefinitionsReadable(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle Row) const;
 
-	// Passes when Level on SubjectRow includes the scope; otherwise an AccessLevel denial about SubjectRow.
-	TOptional<FVerseAccessDenial> ResolveScopedAccess(
+	bool ResolveScopedAccess(
 		ICoreProvider& Storage,
 		RowHandle ScopeVersePathRow,
 		RowHandle SubjectRow,
 		EVerseAccessLevel Level,
 		EAccessVerb Verb) const;
 
-	// Whether ContextModule is TargetModule, nested in it, or nested in one of GrantedModules
-	bool IsModuleAccessible(
-		ICoreProvider& Storage,
-		RowHandle ContextModule,
-		RowHandle TargetModule,
-		TConstArrayView<RowHandle> GrantedModules) const;
-
-	// Modules granted Verb access on Row or on any of its VersePathChildOf ancestors, all of which ResolveScopedAccess honors.
-	TArray<RowHandle> CollectGrantedModules(ICoreProvider& Storage, RowHandle Row, EAccessVerb Verb) const;
-
 	// Returns the VersePathGrants*AccessRelation handle for the given verb.
 	RelationTypeHandle SelectGrantsRelation(EAccessVerb Verb) const;
-
-	// Who may access a definition at Level, following uLang's SAccessibilityScope::Describe, such as "from subpaths of /a/b".
-	// ModuleRow and ClassRow are the module and class Level is relative to. Empty when Level is Public or the rows needed are missing.
-	FText DescribeAccessibleScope(
-		ICoreProvider& Storage,
-		EVerseAccessLevel Level,
-		RowHandle ModuleRow,
-		RowHandle ClassRow,
-		TConstArrayView<RowHandle> GrantedModules) const;
 
 	// Walk VersePathChildOf ancestors until a FVersePathKindModuleTag row is found.
 	RowHandle FindEnclosingModule(ICoreProvider& Storage, RowHandle Row) const;
