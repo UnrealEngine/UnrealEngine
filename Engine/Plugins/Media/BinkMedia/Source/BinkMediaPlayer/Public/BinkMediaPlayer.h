@@ -323,7 +323,7 @@ public:
 	 * @see IsLooping
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool SetLooping( bool InLooping );
+	BINKMEDIAPLAYER_API bool SetLooping( bool InLooping );
 
 	/**
 	 * Changes the media's playback rate.
@@ -470,7 +470,7 @@ public:
 	UPROPERTY(EditAnywhere, Category=Playback)
 	uint32 PrimeFirstFrame:1;
 
-	/** Opt-in per player: when a movie with the same file name is already open, share it instead of opening it again, so every user sees the same pictures at the same time. */
+	/** Opt-in per player: when a movie with the same file name is already open, share it instead of opening it again, so every user sees the same pictures at the same time. A shared movie has one playback: opening this player leaves it as it is (this player's Looping and Start Immediately are not applied), and the latest Play, Pause, Seek or SetLooping from any of its players sets it. */
 	UPROPERTY(EditAnywhere, Category=Playback)
 	uint32 DuplicateIfLoaded:1;
 
