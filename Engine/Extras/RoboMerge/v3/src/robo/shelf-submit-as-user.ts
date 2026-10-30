@@ -116,10 +116,6 @@ async function checkAndSubmit(p4: PerforceContext, graphBots: GraphBot[], shelfC
 		return { success: false, message: `Could not look up Perforce user ${user}` }
 	}
 
-	// the submitted CL is public, so a restricted shelf's description would become readable by all
-	if ((shelf as any).changeType === 'restricted') {
-		return { success: false, message: `Shelf CL ${shelfCl} is restricted` }
-	}
 	// A RoboMerge merge would lose its source and flow as a new change, leaving its edge blocked
 	if (/^\s*#ROBOMERGE-SOURCE\b/im.test(shelf!.description)) {
 		return { success: false, message: `Shelf CL ${shelfCl} is a RoboMerge merge; use submit_shelf to resolve a blocked merge` }
@@ -170,7 +166,9 @@ async function unshelveAndSubmit(p4: PerforceContext, botname: string, branch: B
 	try {
 		workspace = await acquireCommitWorkspace(p4, stream, botname, logger, 'SHELF')
 		await revertLeftovers(p4, workspace)
-		newCl = await p4.new_cl(workspace, description)
+		// the shelf's own type: a restricted shelf's description stays restricted once submitted
+		// (and on servers that force restricted changes every shelf is restricted)
+		newCl = await p4.new_cl(workspace, description, undefined, undefined, shelf.changeType === 'restricted' ? 'restricted' : 'public')
 	}
 	catch (err) {
 		logger.warn(sanitizeError(`submit_shelf_as could not prepare a changelist in ${stream}: ${err}`))
