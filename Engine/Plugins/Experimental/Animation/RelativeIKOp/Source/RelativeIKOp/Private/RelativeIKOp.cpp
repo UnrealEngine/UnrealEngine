@@ -7,6 +7,7 @@
 #include "RelativeBodyTransform.h"
 #include "RelativeBodyVolumeHelpers.h"
 #include "RelativeConstraintSolver.h"
+#include "RelativeIKCVars.h"
 #include "RelativePinHelpers.h"
 #include "Animation/Skeleton.h"
 #include "Components/SceneComponent.h"
@@ -177,8 +178,9 @@ void FIKRetargetRelativeIKOp::Run(
 	bForceReset = bForceReset || (!bResetAnimEdge && Settings.bResetAnimStart);
 	bResetAnimEdge = Settings.bResetAnimStart;
 	
+	const double OpBlendAlpha = Settings.OpBlendAlpha * UE::RelativeIK::GetEditorBlendScale();
 	// Skip most everything while hopefully keeping a reset hit until we turn op blend up
-	if (FMath::IsNearlyZero(Settings.OpBlendAlpha))
+	if (FMath::IsNearlyZero(OpBlendAlpha))
 	{
 		return;
 	}
@@ -481,10 +483,11 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 	}
 
 	const bool bDryRun = Settings.bDryRun && Settings.bDebugDraw;
+	const double OpBlendAlpha = Settings.OpBlendAlpha * UE::RelativeIK::GetEditorBlendScale();
 
 	// Runs before pinning so pins see the final chain pose (the chain end bone and its children aren't moved)
 	const bool bEnabledPoleVector = (Settings.bEnablePoleVectorPush && !bDryRun);
-	if (bEnabledPoleVector && !FMath::IsNearlyZero(Settings.OpBlendAlpha))
+	if (bEnabledPoleVector && !FMath::IsNearlyZero(OpBlendAlpha))
 	{
 		PoleVectorPushOut(InProcessor, OutTargetGlobalPose);
 	}
@@ -517,8 +520,8 @@ void FIKRetargetRelativeIKOp::RunAfterParent(
 		if ((!bDryRun && bPinTarget) || (PinData.bIsForceFixed && NodeIdx != INDEX_NONE))
 		{
 			// Solve result (offset, accumulators, scale) is in the overlay
-			const FVector BlendPos = FMath::Lerp(PinTfm.GetLocation(), OverlayTfm.GetLocation(), Settings.OpBlendAlpha);
-			const double BlendScale = FMath::Lerp(PinTfm.GetScale3D().X, OverlayTfm.GetScale3D().X, Settings.OpBlendAlpha);
+			const FVector BlendPos = FMath::Lerp(PinTfm.GetLocation(), OverlayTfm.GetLocation(), OpBlendAlpha);
+			const double BlendScale = FMath::Lerp(PinTfm.GetScale3D().X, OverlayTfm.GetScale3D().X, OpBlendAlpha);
 			PinTfm.SetLocation(BlendPos);
 			PinTfm.SetScale3D(FVector(BlendScale));
 		}
@@ -596,7 +599,7 @@ void FIKRetargetRelativeIKOp::PoleVectorPushOut(const FIKRetargetProcessor& Proc
 
 	for (const UE::PoleVectorIntersect::FPoleVectorChainCache& ChainCache : PoleVectorChainCaches)
 	{
-		const double BlendAlpha = Settings.OpBlendAlpha * Settings.PoleVectorBlend;
+		const double BlendAlpha = Settings.OpBlendAlpha * UE::RelativeIK::GetEditorBlendScale() * Settings.PoleVectorBlend;
 		ChainCache.ApplyIntersectRotation(BlendAlpha, Settings.PoleVectorSettings, TargetSkel, IntersectBodySkelIdx, TargetIntersectVolumes, OutTargetGlobalPose, DebugPoleTfms);
 	}
 
@@ -2175,7 +2178,8 @@ TConstArrayView<FRelativeBodyVolumeShape> FIKRetargetRelativeIKOp::GetTargetRunt
 void FIKRetargetRelativeIKOp::UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay, const TArray<FVector>& TargetOriginLocs)
 {
 	int32 NumTargets = NodeTargetContainer.NumTargets();
-	
+	const double OpBlendAlpha = Settings.OpBlendAlpha * UE::RelativeIK::GetEditorBlendScale();
+
 	// Update Goals for targets w/ valid goal ref
 	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
 	{
@@ -2189,7 +2193,7 @@ void FIKRetargetRelativeIKOp::UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals
 		int32 TargetSkelIdx = NodeFrameData[TargetNodeIdx].TargetSkelIndex;
 		
 		// TODO: Make sure we don't make targets (for non-enabled nodes, but probably leave them in pair list?)
-		const FVector OutBlendLoc = FMath::Lerp(TargetOriginLocs[TargetIdx], PoseOverlay[TargetSkelIdx].GetLocation(), Settings.OpBlendAlpha);
+		const FVector OutBlendLoc = FMath::Lerp(TargetOriginLocs[TargetIdx], PoseOverlay[TargetSkelIdx].GetLocation(), OpBlendAlpha);
 		FIKRigGoal& IKGoal = OutIKGoals[GoalIdx];
 		IKGoal.Position = OutBlendLoc;
 		IKGoal.PositionAlpha = 1.0;

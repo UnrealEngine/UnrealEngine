@@ -7,6 +7,7 @@
 #include "RelativeBodyTransform.h"
 #include "RelativeBodyVolumeHelpers.h"
 #include "RelativeConstraintSolver.h"
+#include "RelativeIKCVars.h"
 #include "RelativePinHelpers.h"
 #include "IKRigDebugRendering.h"
 #include "Animation/Skeleton.h"
@@ -679,7 +680,7 @@ void FIKRetargetRelativePelvicMotionOp::UpdatePelvisTarget(TArray<FTransform>& O
 	const FVector PelvisBaseLoc = PoseOverlay.GetBasePose()[TargetPelvisIdx].GetLocation();
 	const FVector PelvisUpdateLoc = PoseOverlay[TargetPelvisIdx].GetLocation();
 	
-	const FVector ApplyDelta = Settings.OpBlendAlpha*(PelvisUpdateLoc - PelvisBaseLoc);
+	const FVector ApplyDelta = Settings.OpBlendAlpha*UE::RelativeIK::GetEditorBlendScale()*(PelvisUpdateLoc - PelvisBaseLoc);
 	
 	// Apply to pelvis
 	OutTargetPose[TargetPelvisIdx].AddToTranslation(ApplyDelta);
