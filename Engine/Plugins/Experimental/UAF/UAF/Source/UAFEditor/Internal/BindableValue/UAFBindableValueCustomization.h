@@ -160,8 +160,9 @@ private:
 	// This gives one undo step and one notification, and each selected object keeps its own values.
 	// Nothing is written when a selected object has no data, because SetPerObjectValues stops at that object.
 	// Nothing is written either when a selected function argument holds a different bindable type than the first one.
+	// Pass EPropertyValueSetFlags::NotTransactable for writes that the user did not make, so they add no undo step.
 	template <typename BindableType>
-	void ApplyBindableViaFormattedString(TFunctionRef<bool(BindableType*)> Mutate)
+	void ApplyBindableViaFormattedString(TFunctionRef<bool(BindableType*)> Mutate, EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags)
 	{
 		const UScriptStruct* StructType = GetBindableValueScriptStruct();
 		if (!PropertyHandle.IsValid() || StructType == nullptr)
@@ -192,7 +193,7 @@ private:
 
 		if (bApply && !bHasMissingData)
 		{
-			PropertyHandle->SetPerObjectValues(PerObjectValues);
+			PropertyHandle->SetPerObjectValues(PerObjectValues, Flags);
 		}
 	};
 
