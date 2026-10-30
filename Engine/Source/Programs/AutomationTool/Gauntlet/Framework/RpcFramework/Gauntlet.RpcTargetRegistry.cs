@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -18,6 +19,65 @@ using static Gauntlet.RpcExecutor;
 
 namespace Gauntlet
 {
+	internal enum RpcListRefreshTrigger
+	{
+		Forced,
+		TargetPush,
+		Polled
+	}
+
+	/// <summary>
+	/// /listrpcs traffic counters, logged as one line when the registry is disposed.
+	/// </summary>
+	internal static class RpcListTrafficStats
+	{
+		private static readonly object Lock = new();
+		private static readonly Dictionary<RpcListRefreshTrigger, int> FetchCounts = new();
+		private static int FailureCount;
+		private static TimeSpan TotalFetchTime;
+		private static TimeSpan MaxFetchTime;
+
+		public static void RecordFetch(RpcListRefreshTrigger Trigger, TimeSpan FetchTime)
+		{
+			lock (Lock)
+			{
+				FetchCounts[Trigger] = FetchCounts.GetValueOrDefault(Trigger) + 1;
+				TotalFetchTime += FetchTime;
+				if (FetchTime > MaxFetchTime)
+				{
+					MaxFetchTime = FetchTime;
+				}
+			}
+		}
+
+		public static void RecordFailure()
+		{
+			lock (Lock)
+			{
+				FailureCount++;
+			}
+		}
+
+		public static void LogAndReset()
+		{
+			lock (Lock)
+			{
+				int TotalFetches = FetchCounts.Values.Sum();
+				if (TotalFetches > 0)
+				{
+					Log.Info("RPC list traffic: {TotalFetches} /listrpcs fetches (forced {Forced}, push {Push}, polled {Polled}), {Failures} failed, avg {AverageMs}ms, max {MaxMs}ms",
+						TotalFetches, FetchCounts.GetValueOrDefault(RpcListRefreshTrigger.Forced), FetchCounts.GetValueOrDefault(RpcListRefreshTrigger.TargetPush), FetchCounts.GetValueOrDefault(RpcListRefreshTrigger.Polled),
+						FailureCount, (long)(TotalFetchTime / TotalFetches).TotalMilliseconds, (long)MaxFetchTime.TotalMilliseconds);
+				}
+
+				FetchCounts.Clear();
+				FailureCount = 0;
+				TotalFetchTime = TimeSpan.Zero;
+				MaxFetchTime = TimeSpan.Zero;
+			}
+		}
+	}
+
 	/// <summary>
 	///  Contains all information relevant to RPC Targets (Unreal Processes) 
 	/// </summary>
@@ -43,6 +103,12 @@ namespace Gauntlet
 		public bool IsDeferStart = false;
 		protected bool bIsInvalidated = false;
 		public ConcurrentQueue<GauntletIncomingRpcMessage> IncomingMessageQueue = new ();
+
+		public bool HasRpcList => AvailableRPCs?.Count > 0;
+
+		private long LastFetchAttemptTicks = DateTime.MinValue.Ticks;
+		private static readonly TimeSpan UncachedRetryInterval = TimeSpan.FromSeconds(5.0);
+		private static readonly TimeSpan CachedRefreshInterval = TimeSpan.FromSeconds(30.0);
 
 		public RpcTarget(string InIpAddress, int InPort, string InName, UnrealTargetRole InType = UnrealTargetRole.Client)
 		{
@@ -75,7 +141,43 @@ namespace Gauntlet
 			return string.Format("http://{0}:{1}{2}", IpAddress, Port, TargetRPC.Route);
 		}
 
+		/// <summary>
+		/// Pulls the target's RPC list synchronously, unthrottled.
+		/// </summary>
 		public bool UpdateAvailableRpcs()
+		{
+			return UpdateAvailableRpcs(RpcListRefreshTrigger.Forced);
+		}
+
+		internal bool UpdateAvailableRpcs(RpcListRefreshTrigger Trigger)
+		{
+			Interlocked.Exchange(ref LastFetchAttemptTicks, DateTime.UtcNow.Ticks);
+			Stopwatch FetchTimer = Stopwatch.StartNew();
+			bool bHasRpcList = SendListRpcsRequest();
+			RpcListTrafficStats.RecordFetch(Trigger, FetchTimer.Elapsed);
+			return bHasRpcList;
+		}
+
+		/// <summary>
+		/// Non-blocking refresh for callers polling for a specific RPC. Targets push RpcListUpdated whenever their
+		/// routes change, so the cached list is normally current and this only queues a pull when nothing is cached
+		/// (at most every 5s) or no pull of any kind has happened for 30s. Never queues behind a background pull already in flight.
+		/// </summary>
+		public void RefreshAvailableRpcsIfStale()
+		{
+			if (Volatile.Read(ref RpcRefreshInFlight) != 0)
+			{
+				return;
+			}
+
+			TimeSpan Interval = HasRpcList ? CachedRefreshInterval : UncachedRetryInterval;
+			if (DateTime.UtcNow.Ticks - Interlocked.Read(ref LastFetchAttemptTicks) >= Interval.Ticks)
+			{
+				QueueAvailableRpcsRefresh(RpcListRefreshTrigger.Polled);
+			}
+		}
+
+		private bool SendListRpcsRequest()
 		{
 			string StatusUrl = string.Format("http://{0}:{1}/listrpcs", IpAddress, Port);
 			HttpRequestMessage ListRpcRequest = new HttpRequestMessage(HttpMethod.Get, StatusUrl);
@@ -107,17 +209,19 @@ namespace Gauntlet
 						{
 							Log.Error($"Failed to call {StatusUrl} (\"{TargetName}\") - Reason unknown. Please check the following Response String and update the error handler: {ResponseString}");
 						}
+						RpcListTrafficStats.RecordFailure();
 						return false;
 					}
-					AvailableRPCs = JsonConvert.DeserializeObject<List<RpcDefinition>>(ResponseString);
+					AvailableRPCs = JsonConvert.DeserializeObject<List<RpcDefinition>>(ResponseString) ?? new List<RpcDefinition>();
 				}
 				
 				Log.Verbose($"{TargetName} received new list of {AvailableRPCs.Count} available RPCs.");
 			}
 			catch (Exception e)
 			{
-				Log.Info(e.Message);
 				// Not sure what to put here as RpcRegistry could quite possibly not be initialized by design.
+				RpcListTrafficStats.RecordFailure();
+				Log.Info("Failed to fetch {StatusUrl} (\"{TargetName}\") - {ExceptionMessage}", StatusUrl, TargetName, e.Message);
 				return false;
 			}
 			return AvailableRPCs.Count > 0;
@@ -125,20 +229,30 @@ namespace Gauntlet
 
 		private int RpcRefreshInFlight = 0;
 		private volatile bool RpcRefreshRequested = false;
+		private int PushRefreshPending = 0;
 		private volatile bool bShuttingDown = false;
 
 		/// <summary>
-		/// Schedules a /listrpcs pull on a background thread and returns immediately. Repeated push-triggered
+		/// Schedules a /listrpcs pull on a background thread and returns immediately. Push-triggered and polled
 		/// refreshes coalesce to one in-flight pull plus one pending retry. Direct UpdateAvailableRpcs callers
 		/// are not coordinated with this worker and may pull the same target concurrently (last write wins).
 		/// </summary>
 		public void QueueAvailableRpcsRefresh()
+		{
+			QueueAvailableRpcsRefresh(RpcListRefreshTrigger.TargetPush);
+		}
+
+		private void QueueAvailableRpcsRefresh(RpcListRefreshTrigger Trigger)
 		{
 			if (bShuttingDown)
 			{
 				return;
 			}
 
+			if (Trigger == RpcListRefreshTrigger.TargetPush)
+			{
+				Interlocked.Exchange(ref PushRefreshPending, 1);
+			}
 			RpcRefreshRequested = true;
 			if (Interlocked.CompareExchange(ref RpcRefreshInFlight, 1, 0) != 0)
 			{
@@ -152,7 +266,12 @@ namespace Gauntlet
 					while (RpcRefreshRequested && !bShuttingDown)
 					{
 						RpcRefreshRequested = false;
-						HasSentMessage = UpdateAvailableRpcs();
+						bool bIsPush = Interlocked.Exchange(ref PushRefreshPending, 0) == 1;
+						bool bHasRpcList = UpdateAvailableRpcs(bIsPush ? RpcListRefreshTrigger.TargetPush : RpcListRefreshTrigger.Polled);
+						if (bIsPush)
+						{
+							HasSentMessage = bHasRpcList;
+						}
 					}
 				}
 				catch (Exception Ex)
@@ -164,7 +283,7 @@ namespace Gauntlet
 					Interlocked.Exchange(ref RpcRefreshInFlight, 0);
 					if (RpcRefreshRequested && !bShuttingDown)
 					{
-						QueueAvailableRpcsRefresh();
+						QueueAvailableRpcsRefresh(RpcListRefreshTrigger.Polled);
 					}
 				}
 			});
@@ -794,6 +913,7 @@ namespace Gauntlet
 		public void Dispose()
 		{
 			ReleaseUnmanagedResources();
+			RpcListTrafficStats.LogAndReset();
 			// Without this, the finalizer re-runs the release at an arbitrary GC point during the NEXT
 			// test node, shutting down the shared RpcExecutor listener and clearing the new registry's
 			// message delegates -- the new client's single RpcListUpdated push is then lost for good.
