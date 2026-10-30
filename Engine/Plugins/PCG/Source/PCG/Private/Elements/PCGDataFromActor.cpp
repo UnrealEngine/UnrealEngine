@@ -172,7 +172,7 @@ namespace PCGDataFromActorHelpers
 			if (Settings->bWarnOnUnmatchedPins)
 			{
 				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("UnmatchedPinRouted", "Actor '{0}' has data from output pin '{1}', which matches no expected pin. It was routed to the default output pin."),
-					FText::FromString(Actor->GetActorNameOrLabel()),
+					FText::FromString(Actor ? Actor->GetActorNameOrLabel() : FString()),
 					FText::FromName(InOutTaggedData.Pin)), Context);
 			}
 
@@ -194,7 +194,7 @@ namespace PCGDataFromActorHelpers
 		if (Settings->bWarnOnUnmatchedPins)
 		{
 			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("UnmatchedPinDiscarded", "Actor '{0}' has data from output pin '{1}', which matches no expected pin. It was discarded: add it to the expected pins, or enable 'Route Unmatched Pins To Default Pin'."),
-				FText::FromString(Actor->GetActorNameOrLabel()),
+				FText::FromString(Actor ? Actor->GetActorNameOrLabel() : FString()),
 				FText::FromName(InOutTaggedData.Pin)), Context);
 		}
 
