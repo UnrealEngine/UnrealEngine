@@ -126,6 +126,7 @@ private:
 	void ProcessCompletedStreamingRequests(FRHICommandList& RHICmdList);
 
 	void UpdateReferenceBasedResidencyState();
+	void ApplyPendingGeometryChanges();
 	void ProcessReferenceBasedResidency(FRHICommandList& RHICmdList);
 
 	FCriticalSection RequestCS;
