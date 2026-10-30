@@ -41,6 +41,7 @@
 #include "LevelEntity.h"
 #include "SceneGraphEditorSettings.h"
 #include "SceneGraphEditorUIUtil.h"
+#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
 #include "SceneGraphUtil.h"
@@ -465,7 +466,8 @@ namespace EntityPrefabToolkitLocals
 			Rows.Empty();
 			for (UE::Editor::DataStorage::RowHandle Row : Parent->GetRows())
 			{
-				if (UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(*Storage, EditingContextRow, Row, UE::Editor::DataStorage::EAccessResult::Full))
+				if (UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
+					*Storage, EditingContextRow, Row, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed)
 				{
 					Rows.Add(Row);
 				}
@@ -961,7 +963,8 @@ void FEntityPrefabToolkit::SelectDescendants(bool bImmediateChildrenOnly, bool b
 			TArray<FTypedElementHandle> Handles;
 			auto GetHandleForRow = [this, &Handles, bSelectComponents](const ICoreProvider& Storage, RowHandle Row)
 			{
-				if (UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(*DataStorage, PrefabEditorScopeRow, Row, EAccessResult::Full))
+				if (UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
+					*DataStorage, PrefabEditorScopeRow, Row, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed)
 				{
 					if (Storage.IsDerivedFromTable(Row, ALevelEntity::GetEntityDataStorageTableName()) ||
 						(bSelectComponents && Storage.IsDerivedFromTable(Row, "EntityComponentTable")))
@@ -3225,7 +3228,7 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 		{
 			LastAccessEnforcementVersion = AccessEnforcementVersion;
 			// The version moves on any scope data write to the row that holds the column, so only refresh when the value flips
-			const bool bAccessEnforced = UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(*DataStorage, PrefabEditorScopeRow);
+			const bool bAccessEnforced = UE::EntityEditor::AccessSpecifier::AreAccessSpecifiersEnforced(*DataStorage, PrefabEditorScopeRow);
 			if (!LastAccessEnforced.IsSet() || LastAccessEnforced.GetValue() != bAccessEnforced)
 			{
 				LastAccessEnforced = bAccessEnforced;

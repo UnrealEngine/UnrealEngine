@@ -76,6 +76,33 @@ namespace FVerseAccessProviderTests
 
 	using FPathRowSnapshot = TArray<FPathRowSnapshotEntry>;
 
+	/** What an Expect helper expects a query to answer. NotAllowed covers both a denial and a query that couldn't be answered. */
+	enum class EExpectedAccess : uint8
+	{
+		Allowed,
+		NotAllowed
+	};
+
+	bool IsAllowed(const FVerseAccessResult& Result)
+	{
+		return Result.HasValue() && Result.GetValue().bAllowed;
+	}
+
+	bool IsDenied(const FVerseAccessResult& Result, EVerseAccessDenial Reason)
+	{
+		return Result.HasValue() && !Result.GetValue().bAllowed && Result.GetValue().Denial.Reason == Reason;
+	}
+
+	bool IsError(const FVerseAccessResult& Result, EVerseAccessError Reason)
+	{
+		return Result.HasError() && Result.GetError().Reason == Reason;
+	}
+
+	EExpectedAccess ToExpectedAccess(const FVerseAccessResult& Result)
+	{
+		return IsAllowed(Result) ? EExpectedAccess::Allowed : EExpectedAccess::NotAllowed;
+	}
+
 	struct FRegisteredClass
 	{
 		UEntityPrefab* Prefab = nullptr;
@@ -767,32 +794,39 @@ namespace FVerseAccessProviderTests
 			return Result.HasValue() ? RowHandle(Result.GetValue()) : InvalidRowHandle;
 		}
 
-		void ExpectRead(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EAccessResult Expected)
+		void ExpectRead(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EExpectedAccess Expected)
 		{
-			const FVerseAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow);
-			TestEqual(Label, Result.Result, Expected);
+			TestEqual(Label, ToExpectedAccess(Provider->CanRead(*Storage, ScopeRow, TargetRow)), Expected);
 		}
 
-		void ExpectConstruct(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EAccessResult Expected)
+		void ExpectConstruct(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EExpectedAccess Expected)
 		{
-			const FVerseAccessResult Result = Provider->CanConstruct(*Storage, ScopeRow, TargetRow);
-			TestEqual(Label, Result.Result, Expected);
+			TestEqual(Label, ToExpectedAccess(Provider->CanConstruct(*Storage, ScopeRow, TargetRow)), Expected);
 		}
 
-		void ExpectReadNoVisibleType(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EAccessResult Expected)
+		void ExpectInherit(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EExpectedAccess Expected)
 		{
-			const FVerseAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow);
-			TestEqual(Label, Result.Result, Expected);
-			TestEqual(TEXT("Expected VPR access result to have no visible TypeInfo row."), Result.VisibleTypeRow, InvalidRowHandle);
-			TestTrue(TEXT("Expected VPR access result to have no visible class."), Result.VisibleClass == nullptr);
+			TestEqual(Label, ToExpectedAccess(Provider->CanInherit(*Storage, ScopeRow, TargetRow)), Expected);
 		}
 
-		void ExpectConstructNoVisibleType(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EAccessResult Expected)
+		void ExpectNoVisibleType(const TCHAR* Label, const FVerseAccessResult& Result, EExpectedAccess Expected)
 		{
-			const FVerseAccessResult Result = Provider->CanConstruct(*Storage, ScopeRow, TargetRow);
-			TestEqual(Label, Result.Result, Expected);
-			TestEqual(TEXT("Expected VPR construction result to have no visible TypeInfo row."), Result.VisibleTypeRow, InvalidRowHandle);
-			TestTrue(TEXT("Expected VPR construction result to have no visible class."), Result.VisibleClass == nullptr);
+			TestEqual(Label, ToExpectedAccess(Result), Expected);
+			if (const FVerseAccessDecision* Decision = Result.TryGetValue())
+			{
+				TestEqual(TEXT("Expected VPR access result to have no visible TypeInfo row."), Decision->VisibleTypeRow, InvalidRowHandle);
+				TestTrue(TEXT("Expected VPR access result to have no visible class."), Decision->VisibleClass == nullptr);
+			}
+		}
+
+		void ExpectReadNoVisibleType(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EExpectedAccess Expected)
+		{
+			ExpectNoVisibleType(Label, Provider->CanRead(*Storage, ScopeRow, TargetRow), Expected);
+		}
+
+		void ExpectConstructNoVisibleType(const TCHAR* Label, RowHandle ScopeRow, RowHandle TargetRow, EExpectedAccess Expected)
+		{
+			ExpectNoVisibleType(Label, Provider->CanConstruct(*Storage, ScopeRow, TargetRow), Expected);
 		}
 
 		bool BuildCommonPathRows()
@@ -1228,7 +1262,7 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 			const RowHandle FieldRow = AddFieldRow(InvalidRowHandle);
-			ExpectRead(TEXT("Public fallback for unresolved field declaration"), ModuleARow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Public fallback for unresolved field declaration"), ModuleARow, FieldRow, EExpectedAccess::Allowed);
 		});
 
 		It("AllowsExplicitPublicFieldWhenOwnerCannotBeResolved", [this]()
@@ -1240,7 +1274,7 @@ namespace FVerseAccessProviderTests
 			const RowHandle FieldRow = AddFieldRow(InvalidRowHandle);
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Public);
 
-			ExpectRead(TEXT("Explicit public field with unresolved owner remains visible"), ModuleARow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Explicit public field with unresolved owner remains visible"), ModuleARow, FieldRow, EExpectedAccess::Allowed);
 		});
 
 		It("ReturnsExplicitFieldLevelWithoutResolvingOwner", [this]()
@@ -1258,7 +1292,7 @@ namespace FVerseAccessProviderTests
 			{
 				TestEqual(TEXT("Expected field level to come from the explicit column."), Level.GetValue(), EVerseAccessLevel::Internal);
 			}
-			ExpectRead(TEXT("Restricted explicit field without owner is hidden"), ModuleARow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Restricted explicit field without owner is hidden"), ModuleARow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("ResolvesInternalFieldFromRegisteredDeclaringOwner", [this]()
@@ -1281,9 +1315,9 @@ namespace FVerseAccessProviderTests
 			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("RegisteredInternal"));
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Internal);
 
-			ExpectRead(TEXT("Internal field allows declaring module"), Base.VerseRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Internal field allows child module"), ModuleAChildRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Internal field denies sibling module"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Internal field allows declaring module"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Internal field allows child module"), ModuleAChildRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Internal field denies sibling module"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("ResolvesScopedFieldAsInternalFromRegisteredDeclaringOwner", [this]()
@@ -1307,9 +1341,9 @@ namespace FVerseAccessProviderTests
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Scoped);
 
 			// ValueType shares Base's module but is not the declaring class, so the declaring-class early-out can't hide the result.
-			ExpectRead(TEXT("Scoped field allows another class in the declaring module"), ValueType.VerseRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Scoped field allows child module"), ModuleAChildRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Scoped field denies sibling module"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Scoped field allows another class in the declaring module"), ValueType.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Scoped field allows child module"), ModuleAChildRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Scoped field denies sibling module"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("ResolvesComponentFieldWithRestrictedOwnerAndNoValue", [this]()
@@ -1331,8 +1365,8 @@ namespace FVerseAccessProviderTests
 			const RowHandle FieldRow = AddComponentFieldRowWithoutValue(BaseOwnerRow);
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Internal);
 
-			ExpectRead(TEXT("Component field without value allows declaring module"), Base.VerseRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Component field without value denies sibling module"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Component field without value allows declaring module"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Component field without value denies sibling module"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("ResolvesPrivateFieldFromRegisteredDeclaringOwner", [this]()
@@ -1355,9 +1389,9 @@ namespace FVerseAccessProviderTests
 			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("RegisteredPrivate"));
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
 
-			ExpectRead(TEXT("Private field allows declaring class"), Base.VerseRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Private field denies subclass"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
-			ExpectRead(TEXT("Private field denies unrelated class"), Unrelated.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Private field allows declaring class"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Private field denies subclass"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Private field denies unrelated class"), Unrelated.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("UsesRegisteredArchetypeDeclarationForInheritedField", [this]()
@@ -1380,8 +1414,8 @@ namespace FVerseAccessProviderTests
 			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("InheritedRegistered"));
 			TestNotNull(TEXT("Expected registered declaration value."), DeclaredValue);
 
-			ExpectRead(TEXT("Inherited registered field allows declaring module"), Base.VerseRow, InstanceFieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Inherited registered field denies instance module"), Derived.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Inherited registered field allows declaring module"), Base.VerseRow, InstanceFieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Inherited registered field denies instance module"), Derived.VerseRow, InstanceFieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("UsesSerializedDeclaringScopeForNestedRegisteredField", [this]()
@@ -1425,10 +1459,10 @@ namespace FVerseAccessProviderTests
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
 
 			TestEqual(TEXT("Field retains its direct declaring owner."), GetFieldOwnerRow(FieldRow), NestedOwnerRow);
-			ExpectRead(TEXT("Declaring class reads a private field on its nested object"), Base.VerseRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Nested object's class is not the declaring class"), NestedOwnerType.VerseRow, FieldRow, EAccessResult::Hidden);
-			ExpectRead(TEXT("Subclass does not declare an inherited private field"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
-			ExpectRead(TEXT("Same-module class does not declare the field"), ValueType.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Declaring class reads a private field on its nested object"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Nested object's class is not the declaring class"), NestedOwnerType.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Subclass does not declare an inherited private field"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Same-module class does not declare the field"), ValueType.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 
 		});
 
@@ -1456,12 +1490,12 @@ namespace FVerseAccessProviderTests
 			const RowHandle FieldRow = AddFieldRow(OwnerRow);
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Internal);
 
-			ExpectRead(TEXT("Detached owner does not establish its object's class as declaring class"), Base.VerseRow, FieldRow, EAccessResult::Hidden);
-			ExpectRead(TEXT("Internal field denies sibling module"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Detached owner does not establish its object's class as declaring class"), Base.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Internal field denies sibling module"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
-			ExpectRead(TEXT("Private field requires a validated declaring definition"), Base.VerseRow, FieldRow, EAccessResult::Hidden);
-			ExpectRead(TEXT("Private field denies subclass"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Private field requires a validated declaring definition"), Base.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Private field denies subclass"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 
@@ -1491,11 +1525,11 @@ namespace FVerseAccessProviderTests
 			}
 
 			const RowHandle InstanceFieldRow = AddInheritedFieldInstance(Derived, Base, ValueType, FName("RegisteredMissingDeclaringPath"));
-			ExpectRead(TEXT("Registered inherited field allows declaration module before unmapping"), Base.VerseRow, InstanceFieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Registered inherited field allows declaration module before unmapping"), Base.VerseRow, InstanceFieldRow, EExpectedAccess::Allowed);
 			Storage->RemoveRowMapping(VersePathMappingDomain, FMapKeyView(Base.Path));
 
-			ExpectRead(TEXT("Registered inherited field requires its declaring class path mapping"), Base.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
-			ExpectRead(TEXT("Registered inherited field does not fall back to queried owner mapping"), Derived.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Registered inherited field requires its declaring class path mapping"), Base.VerseRow, InstanceFieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Registered inherited field does not fall back to queried owner mapping"), Derived.VerseRow, InstanceFieldRow, EExpectedAccess::NotAllowed);
 		});
 
 
@@ -1519,10 +1553,10 @@ namespace FVerseAccessProviderTests
 			const RowHandle FieldRow = AddFieldWithValue(BaseOwnerRow, *BaseCDO, ValueType, FName("EpicInternal"));
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::EpicInternal);
 
-			ExpectRead(TEXT("Epic internal caller can read EpicInternal field"), EpicModuleRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Non-Epic declaring class reads its EpicInternal field"), Base.VerseRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Other non-Epic class in the module is denied"), ValueType.VerseRow, FieldRow, EAccessResult::Hidden);
-			ExpectRead(TEXT("Non-Epic subclass is not the declaring class"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Epic internal caller can read EpicInternal field"), EpicModuleRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Non-Epic declaring class reads its EpicInternal field"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Other non-Epic class in the module is denied"), ValueType.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Non-Epic subclass is not the declaring class"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		const bool ComponentFieldCases[] = { false, true };
@@ -1565,22 +1599,22 @@ namespace FVerseAccessProviderTests
 					SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
 
 					TestEqual(TEXT("Nested field's declaring owner is its direct owner."), GetFieldOwnerRow(FieldRow), OwnerRow);
-					ExpectRead(TEXT("Declaring class reads private local declaration"), Base.VerseRow, FieldRow, EAccessResult::Full);
-					ExpectRead(TEXT("Nested object's class is not the declaring class"), Unrelated.VerseRow, FieldRow, EAccessResult::Hidden);
-					ExpectRead(TEXT("Subclass does not declare a private declaration"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
-					ExpectRead(TEXT("Same-module class does not declare a private declaration"), ValueType.VerseRow, FieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Declaring class reads private local declaration"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+					ExpectRead(TEXT("Nested object's class is not the declaring class"), Unrelated.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+					ExpectRead(TEXT("Subclass does not declare a private declaration"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+					ExpectRead(TEXT("Same-module class does not declare a private declaration"), ValueType.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 
 					SetOwningAccess(*DeclaredValue, EVerseAccessLevel::Public);
 					SetFieldReadAccess(FieldRow, EVerseAccessLevel::Public);
-					ExpectRead(TEXT("Declaring class can make its field public"), Base.VerseRow, FieldRow, EAccessResult::Full);
-					ExpectRead(TEXT("Public declaration permits another class"), Unrelated.VerseRow, FieldRow, EAccessResult::Full);
+					ExpectRead(TEXT("Declaring class can make its field public"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+					ExpectRead(TEXT("Public declaration permits another class"), Unrelated.VerseRow, FieldRow, EExpectedAccess::Allowed);
 
 					SetOwningAccess(*DeclaredValue, EVerseAccessLevel::EpicInternal);
 					SetFieldReadAccess(FieldRow, EVerseAccessLevel::EpicInternal);
-					ExpectRead(TEXT("Non-Epic declaring class reads its EpicInternal declaration"), Base.VerseRow, FieldRow, EAccessResult::Full);
-					ExpectRead(TEXT("Epic scope reads EpicInternal declaration"), EpicModuleRow, FieldRow, EAccessResult::Full);
-					ExpectRead(TEXT("Non-Epic peer is not granted declaring-class permission"), ValueType.VerseRow, FieldRow, EAccessResult::Hidden);
-					ExpectRead(TEXT("Non-Epic subclass is not granted declaring-class permission"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Non-Epic declaring class reads its EpicInternal declaration"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+					ExpectRead(TEXT("Epic scope reads EpicInternal declaration"), EpicModuleRow, FieldRow, EExpectedAccess::Allowed);
+					ExpectRead(TEXT("Non-Epic peer is not granted declaring-class permission"), ValueType.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
+					ExpectRead(TEXT("Non-Epic subclass is not granted declaring-class permission"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 				});
 
 			It(bComponentField ? "PreservesNestedComponentDeclarationAcrossPrefabs" : "PreservesNestedEntityDeclarationAcrossPrefabs",
@@ -1620,12 +1654,12 @@ namespace FVerseAccessProviderTests
 					{
 						TestNotNull(TEXT("Expected an inherited component value."), Cast<verse::transform_component>(InheritedValue));
 					}
-					ExpectRead(TEXT("Original prefab reads its inherited private declaration"), Unrelated.VerseRow, InheritedFieldRow, EAccessResult::Full);
-					ExpectRead(TEXT("Containing prefab does not declare the original private field"), Base.VerseRow, InheritedFieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Original prefab reads its inherited private declaration"), Unrelated.VerseRow, InheritedFieldRow, EExpectedAccess::Allowed);
+					ExpectRead(TEXT("Containing prefab does not declare the original private field"), Base.VerseRow, InheritedFieldRow, EExpectedAccess::NotAllowed);
 					const RowHandle OriginalOwnerRow = GetFieldOwnerRow(OriginalFieldRow);
 					AddFieldRow(AddCdoObjectRow(Base), OriginalOwnerRow);
-					ExpectRead(TEXT("Enclosing field ownership does not change the original declaring class"), Unrelated.VerseRow, InheritedFieldRow, EAccessResult::Full);
-					ExpectRead(TEXT("Enclosing field owner cannot read the original private declaration"), Base.VerseRow, InheritedFieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Enclosing field ownership does not change the original declaring class"), Unrelated.VerseRow, InheritedFieldRow, EExpectedAccess::Allowed);
+					ExpectRead(TEXT("Enclosing field owner cannot read the original private declaration"), Base.VerseRow, InheritedFieldRow, EExpectedAccess::NotAllowed);
 
 					UBaseVerseSubobject* ExtensionValue = NewVerseSubobject(*PlacedOwner, FieldValueType, FName("LocalExtension"));
 					if (!ExtensionValue)
@@ -1636,8 +1670,8 @@ namespace FVerseAccessProviderTests
 					SetOwningAccess(*ExtensionValue, EVerseAccessLevel::Private);
 					const RowHandle ExtensionFieldRow = AddFieldRow(PlacedOwnerRow, AddMappedObjectRow(*ExtensionValue));
 					SetFieldReadAccess(ExtensionFieldRow, EVerseAccessLevel::Private);
-					ExpectRead(TEXT("Containing prefab declares the local extension"), Base.VerseRow, ExtensionFieldRow, EAccessResult::Full);
-					ExpectRead(TEXT("Object class does not declare another prefab's extension"), Unrelated.VerseRow, ExtensionFieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Containing prefab declares the local extension"), Base.VerseRow, ExtensionFieldRow, EExpectedAccess::Allowed);
+					ExpectRead(TEXT("Object class does not declare another prefab's extension"), Unrelated.VerseRow, ExtensionFieldRow, EExpectedAccess::NotAllowed);
 
 					UBaseVerseSubobject* DerivedOwner = NewVerseSubobject(*GetClassDefaultObject(Derived), Unrelated, FName("PlacedOwner"));
 					if (!DerivedOwner)
@@ -1652,9 +1686,9 @@ namespace FVerseAccessProviderTests
 					CacheArchetype(*DerivedExtension, *ExtensionValue);
 					SetWasAdded(*DerivedExtension, false);
 					const RowHandle DerivedFieldRow = AddFieldRow(AddObjectRow(*DerivedOwner), AddObjectRow(*DerivedExtension));
-					ExpectRead(TEXT("Inherited extension retains its original declaring class"), Base.VerseRow, DerivedFieldRow, EAccessResult::Full);
-					ExpectRead(TEXT("Derived prefab does not declare the inherited extension"), Derived.VerseRow, DerivedFieldRow, EAccessResult::Hidden);
-					ExpectRead(TEXT("Shared object type does not grant inherited extension access"), Unrelated.VerseRow, DerivedFieldRow, EAccessResult::Hidden);
+					ExpectRead(TEXT("Inherited extension retains its original declaring class"), Base.VerseRow, DerivedFieldRow, EExpectedAccess::Allowed);
+					ExpectRead(TEXT("Derived prefab does not declare the inherited extension"), Derived.VerseRow, DerivedFieldRow, EExpectedAccess::NotAllowed);
+					ExpectRead(TEXT("Shared object type does not grant inherited extension access"), Unrelated.VerseRow, DerivedFieldRow, EExpectedAccess::NotAllowed);
 				});
 		}
 
@@ -1702,8 +1736,8 @@ namespace FVerseAccessProviderTests
 			}
 			const RowHandle FieldRow = AddFieldRow(AddObjectRow(*NativeCDO, true));
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
-			ExpectRead(TEXT("Native class reads its own private field"), NativeVerseRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Another prefab cannot read the native class's private field"), Base.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Native class reads its own private field"), NativeVerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Another prefab cannot read the native class's private field"), Base.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("PreservesNestedDeclaringClassWithExternalPackage", [this]()
@@ -1753,12 +1787,12 @@ namespace FVerseAccessProviderTests
 				TestEqual(TEXT("Value uses the external package."), DeclaredValue->GetPackage(), ExternalPackage);
 				TestEqual(TEXT("Owner retains its physical serialized root."), Owner->GetOutermostObject(), BaseCDO);
 				TestEqual(TEXT("Value retains its physical serialized root."), DeclaredValue->GetOutermostObject(), BaseCDO);
-				ExpectRead(TEXT("External package does not change the declaring prefab"), Base.VerseRow, FieldRow, EAccessResult::Full);
-				ExpectRead(TEXT("External owner's object class is not the declaring prefab"), Unrelated.VerseRow, FieldRow, EAccessResult::Hidden);
+				ExpectRead(TEXT("External package does not change the declaring prefab"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+				ExpectRead(TEXT("External owner's object class is not the declaring prefab"), Unrelated.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 			}
 			TestEqual(TEXT("Owner's original external package is restored."), Owner->GetExternalPackage(), OriginalOwnerPackage);
 			TestEqual(TEXT("Value's original external package is restored."), DeclaredValue->GetExternalPackage(), OriginalValuePackage);
-			ExpectRead(TEXT("Restoring external packages preserves declaring-class access"), Base.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Restoring external packages preserves declaring-class access"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
 		});
 
 		It("StopsAtLocalDeclarationWithoutAuthoredAccess", [this]()
@@ -1789,8 +1823,8 @@ namespace FVerseAccessProviderTests
 
 			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
 			TestFalse(TEXT("A local unset declaration does not inherit its archetype's Private setting."), Level.IsSet());
-			ExpectRead(TEXT("Unset declaration uses the Public default for its declaring class"), Derived.VerseRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Unset declaration uses the Public default for another class"), Unrelated.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Unset declaration uses the Public default for its declaring class"), Derived.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Unset declaration uses the Public default for another class"), Unrelated.VerseRow, FieldRow, EExpectedAccess::Allowed);
 		});
 
 		It("SkipsRegisteredInheritedSpecifierWhenArchetypeWasNotAddedHere", [this]()
@@ -1823,8 +1857,8 @@ namespace FVerseAccessProviderTests
 
 			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, InstanceFieldRow, EVerseAccessVerb::Read);
 			TestTrue(TEXT("Registered mirror preserves the original Internal setting."), Level.IsSet() && Level.GetValue() == EVerseAccessLevel::Internal);
-			ExpectRead(TEXT("Registered mirror resolves the original declaration scope"), Base.VerseRow, InstanceFieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Registered mirror's object class is not the declaring class"), Derived.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Registered mirror resolves the original declaration scope"), Base.VerseRow, InstanceFieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Registered mirror's object class is not the declaring class"), Derived.VerseRow, InstanceFieldRow, EExpectedAccess::NotAllowed);
 		});
 
 
@@ -1856,8 +1890,8 @@ namespace FVerseAccessProviderTests
 
 			const TOptional<EVerseAccessLevel> Effective = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
 			TestTrue(TEXT("The provider resolves the authored level."), Effective.IsSet() && Effective.GetValue() == EVerseAccessLevel::Private);
-			ExpectRead(TEXT("Authored Private allows the declaring class"), Base.VerseRow, FieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("Authored Private denies a subclass"), Derived.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("Authored Private allows the declaring class"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Authored Private denies a subclass"), Derived.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("RefusesToAuthorAccessOnInheritedFieldRow", [this]()
@@ -1884,8 +1918,8 @@ namespace FVerseAccessProviderTests
 			TestTrue(TEXT("An inherited field row refuses an authored level as FieldNotDeclaredHere."),
 				SetResult.HasError() && SetResult.GetError() == UE::EntityEditor::VerseFields::FieldNotDeclaredHere);
 			TestFalse(TEXT("Nothing was written to the inherited row."), HasAuthoredFieldReadAccess(InstanceFieldRow));
-			ExpectRead(TEXT("The declaring module still reads the inherited field"), Base.VerseRow, InstanceFieldRow, EAccessResult::Full);
-			ExpectRead(TEXT("The instance module still cannot read it"), Derived.VerseRow, InstanceFieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("The declaring module still reads the inherited field"), Base.VerseRow, InstanceFieldRow, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("The instance module still cannot read it"), Derived.VerseRow, InstanceFieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("RefusesToAuthorAccessOnRowsThatCannotDeclare", [this]()
@@ -2268,9 +2302,9 @@ namespace FVerseAccessProviderTests
 			}
 			SetOwningAccess(*DeclaredValue, EVerseAccessLevel::Private);
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
-			ExpectRead(TEXT("Declaring class reads the field while its value type is public"), Base.VerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Declaring class reads the field while its value type is public"), Base.VerseRow, FieldRow, EExpectedAccess::Allowed);
 			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Private);
-			ExpectReadNoVisibleType(TEXT("Declaring-class permission cannot expose an inaccessible value type"), Base.VerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("Declaring-class permission cannot expose an inaccessible value type"), Base.VerseRow, FieldRow, EExpectedAccess::NotAllowed);
 			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
 			TestTrue(TEXT("Hidden value type leaves the authored Private setting intact."), Level.IsSet() && Level.GetValue() == EVerseAccessLevel::Private);
 		});
@@ -2305,10 +2339,13 @@ namespace FVerseAccessProviderTests
 			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
 
 			const FVerseAccessResult Result = Provider->CanRead(*Storage, Base.VerseRow, FieldRow);
-			TestEqual(TEXT("Field with hidden value type is partially visible through readable ancestor."), Result.Result, EAccessResult::Partial);
-			TestEqual(TEXT("Partial result reports the readable ancestor TypeInfo row."), Result.VisibleTypeRow, ValueType.TypeRow);
-			const UClass* ExpectedVisibleClass = ValueType.Class;
-			TestEqual(TEXT("Partial result reports the readable ancestor class."), Result.VisibleClass, ExpectedVisibleClass);
+			TestTrue(TEXT("Field with hidden value type is visible through readable ancestor."), IsAllowed(Result));
+			if (IsAllowed(Result))
+			{
+				TestEqual(TEXT("The result presents the value as the readable ancestor TypeInfo row."), Result.GetValue().VisibleTypeRow, ValueType.TypeRow);
+				const UClass* ExpectedVisibleClass = ValueType.Class;
+				TestEqual(TEXT("The result presents the value as the readable ancestor class."), Result.GetValue().VisibleClass, ExpectedVisibleClass);
+			}
 			const TOptional<EVerseAccessLevel> Level = Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read);
 			TestTrue(TEXT("Private declaration remains authored after partial type visibility."), Level.IsSet() && Level.GetValue() == EVerseAccessLevel::Private);
 		});
@@ -2337,16 +2374,28 @@ namespace FVerseAccessProviderTests
 			ValueChild.TypeRow = RegisterTypeForClass(ValueChild);
 			SetSuperClassRow(ValueChild.TypeRow, ValueType.TypeRow);
 
-			const FVerseAccessResult FullResult = Provider->CanRead(*Storage, Base.VerseRow, ValueType.TypeRow);
-			TestEqual(TEXT("Direct TypeInfo read returns Full."), FullResult.Result, EAccessResult::Full);
-			TestEqual(TEXT("Full TypeInfo read reports the target TypeInfo row."), FullResult.VisibleTypeRow, ValueType.TypeRow);
-			const UClass* ExpectedFullClass = ValueType.Class;
-			TestEqual(TEXT("Full TypeInfo read reports the target class."), FullResult.VisibleClass, ExpectedFullClass);
+			const UClass* ExpectedVisibleClass = ValueType.Class;
+			const FVerseAccessResult OwnTypeResult = Provider->CanRead(*Storage, Base.VerseRow, ValueType.TypeRow);
+			TestTrue(TEXT("Direct TypeInfo read is allowed."), IsAllowed(OwnTypeResult));
+			if (IsAllowed(OwnTypeResult))
+			{
+				TestEqual(TEXT("A readable TypeInfo read reports the target TypeInfo row."), OwnTypeResult.GetValue().VisibleTypeRow, ValueType.TypeRow);
+				TestEqual(TEXT("A readable TypeInfo read reports the target class."), OwnTypeResult.GetValue().VisibleClass, ExpectedVisibleClass);
+			}
 
-			const FVerseAccessResult PartialResult = Provider->CanRead(*Storage, Base.VerseRow, ValueChild.TypeRow);
-			TestEqual(TEXT("Direct TypeInfo read returns Partial through readable ancestor."), PartialResult.Result, EAccessResult::Partial);
-			TestEqual(TEXT("Partial TypeInfo read reports the readable ancestor TypeInfo row."), PartialResult.VisibleTypeRow, ValueType.TypeRow);
-			TestEqual(TEXT("Partial TypeInfo read reports the readable ancestor class."), PartialResult.VisibleClass, ExpectedFullClass);
+			const FVerseAccessResult AncestorResult = Provider->CanRead(*Storage, Base.VerseRow, ValueChild.TypeRow);
+			TestTrue(TEXT("Direct TypeInfo read of an unreadable type is allowed through a readable ancestor."), IsAllowed(AncestorResult));
+			if (IsAllowed(AncestorResult))
+			{
+				TestEqual(TEXT("The read reports the readable ancestor TypeInfo row."), AncestorResult.GetValue().VisibleTypeRow, ValueType.TypeRow);
+				TestEqual(TEXT("The read reports the readable ancestor class."), AncestorResult.GetValue().VisibleClass, ExpectedVisibleClass);
+			}
+
+			TestFalse(TEXT("Constructing an unreadable type is not allowed through a constructible supertype."),
+				IsAllowed(Provider->CanConstruct(*Storage, Base.VerseRow, ValueChild.TypeRow)));
+			TestEqual(TEXT("A TypeInfo row inherits like its Verse path row."),
+				ToExpectedAccess(Provider->CanInherit(*Storage, Base.VerseRow, ValueType.TypeRow)),
+				ToExpectedAccess(Provider->CanInherit(*Storage, Base.VerseRow, ValueType.VerseRow)));
 		});
 
 		It("ShowsUnsetFieldsAddedUnderLevelGroups", [this]()
@@ -2387,24 +2436,24 @@ namespace FVerseAccessProviderTests
 				TestTrue(TEXT("The level field is a local declaration."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
 				TestFalse(TEXT("New level fields have no authored read policy."), Provider->GetFieldAccessLevel(*Storage, FieldRow, EVerseAccessVerb::Read).IsSet());
 				TestEqual(TEXT("A level object has no declaring class scope."), ResolveFieldDeclaringClassVersePathRow(*Storage, FieldRow), InvalidRowHandle);
-				ExpectRead(TEXT("Unset level field is visible from its module"), ModuleARow, FieldRow, EAccessResult::Full);
-				ExpectRead(TEXT("Public default also allows another module"), ModuleBRow, FieldRow, EAccessResult::Full);
+				ExpectRead(TEXT("Unset level field is visible from its module"), ModuleARow, FieldRow, EExpectedAccess::Allowed);
+				ExpectRead(TEXT("Public default also allows another module"), ModuleBRow, FieldRow, EExpectedAccess::Allowed);
 			}
 
 			const FScopedExternalPackage RestoreEntityPackage(*AddedEntity, AddedEntity->GetExternalPackage());
 			Parent->SetSaveOwnedEntitiesAsExternalFiles(true);
 			UE::EntityOverrideHelpers::CreateExternalObjectPackage(Parent, AddedEntity, false);
 			TestTrue(TEXT("The production OFPE helper externalized the local entity."), AddedEntity->IsPackageExternal());
-			ExpectRead(TEXT("Production externalization preserves local entity visibility"), ModuleARow, EntityField, EAccessResult::Full);
-			ExpectRead(TEXT("Production externalization preserves component visibility"), ModuleARow, ComponentField, EAccessResult::Full);
+			ExpectRead(TEXT("Production externalization preserves local entity visibility"), ModuleARow, EntityField, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Production externalization preserves component visibility"), ModuleARow, ComponentField, EExpectedAccess::Allowed);
 
 			UPackage* SharedPackage = CreatePackage(*FString::Printf(TEXT("/SceneGraphTests/LevelShared%s"), *RunId));
 			UPackage* ChildPackage = CreatePackage(*FString::Printf(TEXT("/SceneGraphTests/LevelChild%s"), *RunId));
 			const FScopedExternalPackage ParentExternal(*Parent, SharedPackage);
 			const FScopedExternalPackage EntityExternal(*AddedEntity, ChildPackage);
 			const FScopedExternalPackage ComponentExternal(*AddedComponent, ChildPackage);
-			ExpectRead(TEXT("Separately packaged local entity remains visible"), ModuleARow, EntityField, EAccessResult::Full);
-			ExpectRead(TEXT("Component sharing its owner's package remains visible"), ModuleARow, ComponentField, EAccessResult::Full);
+			ExpectRead(TEXT("Separately packaged local entity remains visible"), ModuleARow, EntityField, EExpectedAccess::Allowed);
+			ExpectRead(TEXT("Component sharing its owner's package remains visible"), ModuleARow, ComponentField, EExpectedAccess::Allowed);
 		});
 
 		It("ReadsPrivateLevelFieldsFromDeclaringModule", [this]()
@@ -2478,13 +2527,13 @@ namespace FVerseAccessProviderTests
 				TestTrue(TEXT("The private field is declared in the level."), UE::EntityEditor::VerseFields::IsFieldDeclaredHere(*Storage, FieldRow));
 				const RowHandle LevelVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, ValueRow);
 				TestEqual(TEXT("A level value resolves to the level's module with a prefab scope pushed."), LevelVerseRow, WorldModuleRow);
-				ExpectRead(TEXT("The declaring level reads its private field"), LevelVerseRow, FieldRow, EAccessResult::Full);
+				ExpectRead(TEXT("The declaring level reads its private field"), LevelVerseRow, FieldRow, EExpectedAccess::Allowed);
 				ExpectRead(TEXT("Another level in the same module reads the private field"),
-					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, OtherLevelScopeRow, ValueRow), FieldRow, EAccessResult::Full);
+					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, OtherLevelScopeRow, ValueRow), FieldRow, EExpectedAccess::Allowed);
 				ExpectRead(TEXT("A prefab in the same module reads the private level field"),
-					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, PrefabScopeRow, ValueRow), FieldRow, EAccessResult::Full);
+					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, PrefabScopeRow, ValueRow), FieldRow, EExpectedAccess::Allowed);
 				ExpectRead(TEXT("A scope in another module cannot read the private level field"),
-					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, OtherModuleScopeRow, ValueRow), FieldRow, EAccessResult::Hidden);
+					UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, OtherModuleScopeRow, ValueRow), FieldRow, EExpectedAccess::NotAllowed);
 			}
 
 			UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(AddedEntity, FVerseAccessSpecifier(EVerseAccessLevel::Public));
@@ -2493,8 +2542,7 @@ namespace FVerseAccessProviderTests
 			SetSuperClassRow(ValueType.TypeRow, InvalidRowHandle);
 			const FVerseAccessResult HiddenTypeResult = Provider->CanRead(*Storage,
 				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, EntityValueRow), EntityField);
-			TestEqual(TEXT("The level cannot expose an inaccessible type through a Public field."), HiddenTypeResult.Result, EAccessResult::Hidden);
-			TestEqual(TEXT("An inaccessible field type has no visible type row."), HiddenTypeResult.VisibleTypeRow, InvalidRowHandle);
+			ExpectNoVisibleType(TEXT("The level cannot expose an inaccessible type through a Public field."), HiddenTypeResult, EExpectedAccess::NotAllowed);
 		});
 
 		It("ReadsPushedPrefabPrivateFieldWhileEditingInPlace", [this]()
@@ -2546,12 +2594,12 @@ namespace FVerseAccessProviderTests
 
 			const RowHandle PrefabVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, ValueRow);
 			TestEqual(TEXT("A value under the pushed prefab resolves to the prefab's class."), PrefabVerseRow, Base.VerseRow);
-			ExpectRead(TEXT("The pushed prefab reads its private field while edited in place"), PrefabVerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("The pushed prefab reads its private field while edited in place"), PrefabVerseRow, FieldRow, EExpectedAccess::Allowed);
 			TestEqual(TEXT("No query row selects the innermost scope."),
 				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, InvalidRowHandle), Base.VerseRow);
 			const RowHandle LevelVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, LevelValueRow);
 			TestEqual(TEXT("A level value resolves to the level's module with a prefab scope pushed."), LevelVerseRow, ModuleBRow);
-			ExpectRead(TEXT("The enclosing level cannot read the pushed prefab's private field"), LevelVerseRow, FieldRow, EAccessResult::Hidden);
+			ExpectRead(TEXT("The enclosing level cannot read the pushed prefab's private field"), LevelVerseRow, FieldRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("ReadsInternalFieldFromDeclaringLevel", [this]()
@@ -2587,20 +2635,20 @@ namespace FVerseAccessProviderTests
 			const RowHandle LevelScopeRow = AddEditingScope(WorldModulePath, LevelRootRow);
 			const RowHandle LevelVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, ValueRow);
 			TestEqual(TEXT("The level scope resolves to the world's module row."), LevelVerseRow, WorldModuleRow);
-			ExpectRead(TEXT("The declaring level reads its Internal field"), LevelVerseRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("The declaring level reads its Internal field"), LevelVerseRow, FieldRow, EExpectedAccess::Allowed);
 		});
 
 		struct FLevelFieldAccessCase
 		{
 			const TCHAR* Name;
 			EVerseAccessLevel Access;
-			EAccessResult ModuleAResult;
-			EAccessResult ModuleBResult;
+			EExpectedAccess ModuleAResult;
+			EExpectedAccess ModuleBResult;
 		};
 		const FLevelFieldAccessCase LevelAccessCases[] =
 		{
-			{ TEXT("DeniesPrivatePrefabFieldsInLevel"), EVerseAccessLevel::Private, EAccessResult::Hidden, EAccessResult::Hidden },
-			{ TEXT("AllowsInternalPrefabFieldsFromLevelModule"), EVerseAccessLevel::Internal, EAccessResult::Full, EAccessResult::Hidden },
+			{ TEXT("DeniesPrivatePrefabFieldsInLevel"), EVerseAccessLevel::Private, EExpectedAccess::NotAllowed, EExpectedAccess::NotAllowed },
+			{ TEXT("AllowsInternalPrefabFieldsFromLevelModule"), EVerseAccessLevel::Internal, EExpectedAccess::Allowed, EExpectedAccess::NotAllowed },
 		};
 		for (const FLevelFieldAccessCase& AccessCase : LevelAccessCases)
 		{
@@ -2734,7 +2782,7 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 			const RowHandle SourceField = RegisterWorldField(*Instance, *SourceEntity);
-			ExpectRead(TEXT("The source field is readable before copying"), ModuleARow, SourceField, EAccessResult::Full);
+			ExpectRead(TEXT("The source field is readable before copying"), ModuleARow, SourceField, EExpectedAccess::Allowed);
 
 			UEntityElementWorldInterface* WorldInterface = GetMutableDefault<UEntityElementWorldInterface>();
 			const FTypedElementHandle SourceHandle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(SourceEntity, true);
@@ -2777,9 +2825,9 @@ namespace FVerseAccessProviderTests
 			const FVerseAccessResult Result = Provider->CanRead(*Storage,
 				UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, LevelScopeRow, ValueRow), FieldRow);
 			const RowHandle DeclaringClassRow = ResolveFieldDeclaringClassVersePathRow(*Storage, FieldRow);
-			AddInfo(FString::Printf(TEXT("Pasted field access result: %d (Hidden=0, Partial=1, Full=2); declaring class row: %llu (invalid=%llu)."),
-				static_cast<int32>(Result.Result), static_cast<uint64>(DeclaringClassRow), static_cast<uint64>(InvalidRowHandle)));
-			TestEqual(TEXT("The level can still read the field after pasting"), Result.Result, EAccessResult::Full);
+			AddInfo(FString::Printf(TEXT("Pasted field access allowed: %d; declaring class row: %llu (invalid=%llu)."),
+				IsAllowed(Result) ? 1 : 0, static_cast<uint64>(DeclaringClassRow), static_cast<uint64>(InvalidRowHandle)));
+			TestTrue(TEXT("The level can still read the field after pasting"), IsAllowed(Result));
 		});
 
 		It("PreservesVprMemberAccessWithoutVisibleType", [this]()
@@ -2808,8 +2856,8 @@ namespace FVerseAccessProviderTests
 				Storage->AddColumn(MemberRow, FVersePathReadAccessColumn{ .ReadAccess = EVerseAccessLevel::Internal });
 			}
 
-			ExpectReadNoVisibleType(TEXT("VPR member allows declaring module"), Base.VerseRow, MemberRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("VPR member denies sibling module"), Derived.VerseRow, MemberRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("VPR member allows declaring module"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("VPR member denies sibling module"), Derived.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("PreservesVprClassReadAndConstructionAccess", [this]()
@@ -2828,18 +2876,18 @@ namespace FVerseAccessProviderTests
 			}
 
 			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Public, EVerseAccessLevel::Internal);
-			ExpectReadNoVisibleType(TEXT("VPR class read remains public"), Derived.VerseRow, ValueType.VerseRow, EAccessResult::Full);
-			ExpectConstructNoVisibleType(TEXT("VPR class construction allows declaring module"), Base.VerseRow, ValueType.VerseRow, EAccessResult::Full);
-			ExpectConstructNoVisibleType(TEXT("VPR class construction denies sibling module"), Derived.VerseRow, ValueType.VerseRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("VPR class read remains public"), Derived.VerseRow, ValueType.VerseRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("VPR class construction allows declaring module"), Base.VerseRow, ValueType.VerseRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("VPR class construction denies sibling module"), Derived.VerseRow, ValueType.VerseRow, EExpectedAccess::NotAllowed);
 			const RowHandle BaseScopeRow = AddEditingScope(Base.Path, AddCdoObjectRow(Base));
 			const RowHandle DerivedScopeRow = AddEditingScope(Derived.Path, AddCdoObjectRow(Derived));
 			const RowHandle BaseScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, BaseScopeRow);
 			const RowHandle DerivedScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*Storage, DerivedScopeRow);
 			TestEqual(TEXT("The base editing scope resolves to its class row."), BaseScopeVerseRow, Base.VerseRow);
 			TestEqual(TEXT("The derived editing scope resolves to its class row."), DerivedScopeVerseRow, Derived.VerseRow);
-			ExpectReadNoVisibleType(TEXT("Editing scope preserves public VPR class read"), DerivedScopeVerseRow, ValueType.VerseRow, EAccessResult::Full);
-			ExpectConstructNoVisibleType(TEXT("Editing scope permits construction from the declaring module"), BaseScopeVerseRow, ValueType.VerseRow, EAccessResult::Full);
-			ExpectConstructNoVisibleType(TEXT("Editing scope denies construction from a sibling module"), DerivedScopeVerseRow, ValueType.VerseRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("Editing scope preserves public VPR class read"), DerivedScopeVerseRow, ValueType.VerseRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("Editing scope permits construction from the declaring module"), BaseScopeVerseRow, ValueType.VerseRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("Editing scope denies construction from a sibling module"), DerivedScopeVerseRow, ValueType.VerseRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("ScopedVprMemberAllowsDeclaringModuleAndGrantees", [this]()
@@ -2875,10 +2923,10 @@ namespace FVerseAccessProviderTests
 			}
 			Storage->CreateRelation(GrantsRead, MemberRow, ModuleBRow);
 
-			ExpectReadNoVisibleType(TEXT("Scoped member allows declaring module"), Base.VerseRow, MemberRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("Scoped member allows child of declaring module"), ModuleAChildRow, MemberRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("Scoped member allows granted module"), Derived.VerseRow, MemberRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("Scoped member denies ungranted module"), ModuleCRow, MemberRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("Scoped member allows declaring module"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Scoped member allows child of declaring module"), ModuleAChildRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Scoped member allows granted module"), Derived.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Scoped member denies ungranted module"), ModuleCRow, MemberRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("ScopedVprMemberWithNoGrantsActsAsInternal", [this]()
@@ -2906,8 +2954,8 @@ namespace FVerseAccessProviderTests
 				Storage->AddColumn(MemberRow, FVersePathReadAccessColumn{ .ReadAccess = EVerseAccessLevel::Scoped });
 			}
 
-			ExpectReadNoVisibleType(TEXT("Ungranted scoped member allows declaring module"), Base.VerseRow, MemberRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("Ungranted scoped member denies sibling module"), Derived.VerseRow, MemberRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("Ungranted scoped member allows declaring module"), Base.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Ungranted scoped member denies sibling module"), Derived.VerseRow, MemberRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("EditorIgnoreAccessSpecifiersVprMemberIsReadableFromEveryScope", [this]()
@@ -2931,10 +2979,10 @@ namespace FVerseAccessProviderTests
 			SetPathReadAccess(PrivateRow, EVerseAccessLevel::Private);
 			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(EditorIgnoreAccessSpecifiersRow);
 
-			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from its declaring module"), Base.VerseRow, EditorIgnoreAccessSpecifiersRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from a sibling module"), Derived.VerseRow, EditorIgnoreAccessSpecifiersRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("Untagged private member stays hidden from a sibling module"), Derived.VerseRow, PrivateRow, EAccessResult::Hidden);
-			ExpectReadNoVisibleType(TEXT("Untagged private member stays hidden from its declaring module"), Base.VerseRow, PrivateRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from its declaring module"), Base.VerseRow, EditorIgnoreAccessSpecifiersRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers private member is readable from a sibling module"), Derived.VerseRow, EditorIgnoreAccessSpecifiersRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Untagged private member stays hidden from a sibling module"), Derived.VerseRow, PrivateRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("Untagged private member stays hidden from its declaring module"), Base.VerseRow, PrivateRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("EditorIgnoreAccessSpecifiersVprMemberStillRequiresReadableEnclosingDefinitions", [this]()
@@ -2952,8 +3000,8 @@ namespace FVerseAccessProviderTests
 			SetPathReadAccess(MemberRow, EVerseAccessLevel::Private);
 			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(MemberRow);
 
-			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is hidden from outside it"), ModuleBRow, MemberRow, EAccessResult::Hidden);
-			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is readable where the module is"), ModuleARow, MemberRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is hidden from outside it"), ModuleBRow, MemberRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers member behind an internal module is readable where the module is"), ModuleARow, MemberRow, EExpectedAccess::Allowed);
 		});
 
 		It("EditorIgnoreAccessSpecifiersVprMemberWaivesEpicInternal", [this]()
@@ -2977,9 +3025,9 @@ namespace FVerseAccessProviderTests
 			SetPathReadAccess(EpicInternalRow, EVerseAccessLevel::EpicInternal);
 			Storage->AddColumn<FVersePathEditorIgnoreAccessSpecifiersTag>(MemberRow);
 
-			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable outside Epic domains"), Derived.VerseRow, MemberRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable from an Epic domain"), EpicModuleRow, MemberRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("Untagged epic_internal member stays hidden outside Epic domains"), Derived.VerseRow, EpicInternalRow, EAccessResult::Hidden);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable outside Epic domains"), Derived.VerseRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("EditorIgnoreAccessSpecifiers epic_internal member is readable from an Epic domain"), EpicModuleRow, MemberRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("Untagged epic_internal member stays hidden outside Epic domains"), Derived.VerseRow, EpicInternalRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("ScopedVprClassConstructionAllowsDeclaringModule", [this]()
@@ -3007,9 +3055,9 @@ namespace FVerseAccessProviderTests
 			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Public, EVerseAccessLevel::Scoped);
 			Storage->CreateRelation(GrantsConstruct, ValueType.VerseRow, ModuleCRow);
 
-			ExpectConstructNoVisibleType(TEXT("Scoped construction allows declaring module"), Base.VerseRow, ValueType.VerseRow, EAccessResult::Full);
-			ExpectConstructNoVisibleType(TEXT("Scoped construction allows granted module"), ModuleCRow, ValueType.VerseRow, EAccessResult::Full);
-			ExpectConstructNoVisibleType(TEXT("Scoped construction denies ungranted sibling"), Derived.VerseRow, ValueType.VerseRow, EAccessResult::Hidden);
+			ExpectConstructNoVisibleType(TEXT("Scoped construction allows declaring module"), Base.VerseRow, ValueType.VerseRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("Scoped construction allows granted module"), ModuleCRow, ValueType.VerseRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("Scoped construction denies ungranted sibling"), Derived.VerseRow, ValueType.VerseRow, EExpectedAccess::NotAllowed);
 		});
 
 		It("RequiresEveryEnclosingModuleToBeReadable", [this]()
@@ -3027,20 +3075,20 @@ namespace FVerseAccessProviderTests
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
 			SetPathReadAccess(BlocksRow, EVerseAccessLevel::Internal);
 
-			ExpectReadNoVisibleType(TEXT("Internal enclosing module hides a public class from an unrelated module"), ModuleBRow, ClassRow, EAccessResult::Hidden);
-			ExpectReadNoVisibleType(TEXT("Internal enclosing module hides a public class from the module two levels up"), ModuleARow, ClassRow, EAccessResult::Hidden);
-			ExpectConstructNoVisibleType(TEXT("Construction is capped by the hidden enclosing module"), ModuleARow, ClassRow, EAccessResult::Hidden);
-			ExpectReadNoVisibleType(TEXT("A module inside the internal module's parent can read through it"), PrefabsSiblingRow, ClassRow, EAccessResult::Full);
-			ExpectConstructNoVisibleType(TEXT("A module inside the internal module's parent can construct through it"), PrefabsSiblingRow, ClassRow, EAccessResult::Full);
-			ExpectReadNoVisibleType(TEXT("The internal module itself can read its class"), BlocksRow, ClassRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("Internal enclosing module hides a public class from an unrelated module"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("Internal enclosing module hides a public class from the module two levels up"), ModuleARow, ClassRow, EExpectedAccess::NotAllowed);
+			ExpectConstructNoVisibleType(TEXT("Construction is capped by the hidden enclosing module"), ModuleARow, ClassRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("A module inside the internal module's parent can read through it"), PrefabsSiblingRow, ClassRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("A module inside the internal module's parent can construct through it"), PrefabsSiblingRow, ClassRow, EExpectedAccess::Allowed);
+			ExpectReadNoVisibleType(TEXT("The internal module itself can read its class"), BlocksRow, ClassRow, EExpectedAccess::Allowed);
 
 			SetPathReadAccess(BlocksRow, EVerseAccessLevel::Public);
-			ExpectReadNoVisibleType(TEXT("Making every enclosing module public exposes the class"), ModuleBRow, ClassRow, EAccessResult::Full);
-			ExpectConstructNoVisibleType(TEXT("Making every enclosing module public allows construction"), ModuleBRow, ClassRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("Making every enclosing module public exposes the class"), ModuleBRow, ClassRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("Making every enclosing module public allows construction"), ModuleBRow, ClassRow, EExpectedAccess::Allowed);
 
 			SetPathReadAccess(PrefabsRow, EVerseAccessLevel::Internal);
-			ExpectReadNoVisibleType(TEXT("An internal module further up still hides the class from outside"), ModuleBRow, ClassRow, EAccessResult::Hidden);
-			ExpectReadNoVisibleType(TEXT("An internal module further up still allows its parent module"), ModuleARow, ClassRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("An internal module further up still hides the class from outside"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("An internal module further up still allows its parent module"), ModuleARow, ClassRow, EExpectedAccess::Allowed);
 		});
 
 		It("TreatsEnclosingRowWithoutReadAccessAsInternal", [this]()
@@ -3056,14 +3104,14 @@ namespace FVerseAccessProviderTests
 			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
 			TestFalse(TEXT("The stub row has no read access column."), Storage->HasColumns<FVersePathReadAccessColumn>(StubRow));
 
-			ExpectReadNoVisibleType(TEXT("A stub enclosing row hides its class from outside its parent module"), ModuleBRow, ClassRow, EAccessResult::Hidden);
-			ExpectReadNoVisibleType(TEXT("A stub enclosing row allows its parent module"), ModuleARow, ClassRow, EAccessResult::Full);
-			ExpectConstructNoVisibleType(TEXT("A stub enclosing row allows construction from its parent module"), ModuleARow, ClassRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("A stub enclosing row hides its class from outside its parent module"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
+			ExpectReadNoVisibleType(TEXT("A stub enclosing row allows its parent module"), ModuleARow, ClassRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("A stub enclosing row allows construction from its parent module"), ModuleARow, ClassRow, EExpectedAccess::Allowed);
 
 			// DomainRow is a top-level stub too, and like a VersePath-implied module it must not hide anything
 			const RowHandle TopLevelClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_b/TopLevelClass")), ModuleBRow);
 			SetClassAccess(TopLevelClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
-			ExpectReadNoVisibleType(TEXT("A top-level stub without read access is public"), ModuleARow, TopLevelClassRow, EAccessResult::Full);
+			ExpectReadNoVisibleType(TEXT("A top-level stub without read access is public"), ModuleARow, TopLevelClassRow, EExpectedAccess::Allowed);
 		});
 
 		It("HidesPublicFieldWhenDeclaringClassIsUnreadable", [this]()
@@ -3091,8 +3139,8 @@ namespace FVerseAccessProviderTests
 				return;
 			}
 
-			ExpectRead(TEXT("Public field is hidden behind a declaring class in a hidden module"), ModuleARow, FieldRow, EAccessResult::Hidden);
-			ExpectRead(TEXT("Public field is visible where its declaring class is readable"), ModuleBRow, FieldRow, EAccessResult::Full);
+			ExpectRead(TEXT("Public field is hidden behind a declaring class in a hidden module"), ModuleARow, FieldRow, EExpectedAccess::NotAllowed);
+			ExpectRead(TEXT("Public field is visible where its declaring class is readable"), ModuleBRow, FieldRow, EExpectedAccess::Allowed);
 		});
 
 		It("CapsTypeConstructionByReadAccessAndAbstractness", [this]()
@@ -3111,16 +3159,239 @@ namespace FVerseAccessProviderTests
 			}
 
 			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Internal, EVerseAccessLevel::Public);
-			ExpectConstruct(TEXT("Public constructor on an internal type allows the declaring module"), ModuleARow, ValueType.TypeRow, EAccessResult::Full);
-			TestNotEqual(TEXT("Public constructor on an internal type does not grant construction outside the module"),
-				Provider->CanConstruct(*Storage, ModuleBRow, ValueType.TypeRow).Result, EAccessResult::Full);
+			ExpectConstruct(TEXT("Public constructor on an internal type allows the declaring module"), ModuleARow, ValueType.TypeRow, EExpectedAccess::Allowed);
+			TestFalse(TEXT("Public constructor on an internal type does not grant construction outside the module"),
+				IsAllowed(Provider->CanConstruct(*Storage, ModuleBRow, ValueType.TypeRow)));
 
 			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
 			Storage->AddColumn<FVersePathIsAbstractTag>(ValueType.VerseRow);
-			TestNotEqual(TEXT("An abstract type is not constructible as itself"),
-				Provider->CanConstruct(*Storage, ModuleARow, ValueType.TypeRow).Result, EAccessResult::Full);
+			TestTrue(TEXT("Constructing an abstract type through its TypeInfo row is an Abstract denial"),
+				IsDenied(Provider->CanConstruct(*Storage, ModuleARow, ValueType.TypeRow), EVerseAccessDenial::Abstract));
 			Storage->RemoveColumn<FVersePathIsAbstractTag>(ValueType.VerseRow);
 		});
+
+		It("InheritsByReadAccessConstructorAccessAndFinality", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+
+			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/InheritedClass")), ModuleARow);
+			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Internal);
+			ExpectInherit(TEXT("An internal constructor allows inheriting from the declaring module"), ModuleARow, ClassRow, EExpectedAccess::Allowed);
+			ExpectInherit(TEXT("An internal constructor refuses inheriting from another module"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
+
+			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			Storage->AddColumn<FVersePathIsAbstractTag>(ClassRow);
+			ExpectInherit(TEXT("An abstract class can be inherited from"), ModuleBRow, ClassRow, EExpectedAccess::Allowed);
+			ExpectConstructNoVisibleType(TEXT("An abstract class still cannot be constructed"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
+			Storage->RemoveColumn<FVersePathIsAbstractTag>(ClassRow);
+
+			Storage->AddColumn<FVersePathIsFinalTag>(ClassRow);
+			ExpectInherit(TEXT("A final class cannot be inherited from"), ModuleARow, ClassRow, EExpectedAccess::NotAllowed);
+			TestTrue(TEXT("Inheriting from a final class is a Final denial."), IsDenied(Provider->CanInherit(*Storage, ModuleARow, ClassRow), EVerseAccessDenial::Final));
+			TestTrue(TEXT("Inheriting with no scope is a ScopeUnresolved error."),
+				IsError(Provider->CanInherit(*Storage, InvalidRowHandle, ClassRow), EVerseAccessError::ScopeUnresolved));
+			Storage->RemoveColumn<FVersePathIsFinalTag>(ClassRow);
+
+			TestTrue(TEXT("Inheriting a non-final class with no scope is a ScopeUnresolved error."),
+				IsError(Provider->CanInherit(*Storage, InvalidRowHandle, ClassRow), EVerseAccessError::ScopeUnresolved));
+
+			SetClassAccess(ClassRow, EVerseAccessLevel::Internal, EVerseAccessLevel::Public);
+			ExpectInherit(TEXT("An unreadable class cannot be inherited from"), ModuleBRow, ClassRow, EExpectedAccess::NotAllowed);
+		});
+
+		It("ReportsWhyAccessIsRefused", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+
+			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/ReasonClass")), ModuleARow);
+			SetClassAccess(ClassRow, EVerseAccessLevel::Internal, EVerseAccessLevel::Public);
+
+			TestTrue(TEXT("An allowed read is allowed."), IsAllowed(Provider->CanRead(*Storage, ModuleARow, ClassRow)));
+
+			const FVerseAccessResult Denied = Provider->CanRead(*Storage, ModuleBRow, ClassRow);
+			TestTrue(TEXT("A denied internal read is an access level denial."), IsDenied(Denied, EVerseAccessDenial::AccessLevel));
+			if (Denied.HasValue())
+			{
+				TestEqual(TEXT("A denied internal read is about the class."), Denied.GetValue().Denial.SubjectRow, ClassRow);
+				const FString DeniedText = Provider->DescribeDenial(*Storage, Denied.GetValue().Denial).ToString();
+				TestTrue(TEXT("A denied internal read names who may read it."), DeniedText.Contains(TEXT("from subpaths of")));
+				TestTrue(TEXT("A denied internal read names the declaring module."), DeniedText.Contains(TEXT("module_a")));
+			}
+
+			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			Storage->AddColumn<FVersePathIsAbstractTag>(ClassRow);
+			const FVerseAccessResult Abstract = Provider->CanConstruct(*Storage, ModuleARow, ClassRow);
+			TestTrue(TEXT("Constructing an abstract class is an Abstract denial."), IsDenied(Abstract, EVerseAccessDenial::Abstract));
+			if (Abstract.HasValue())
+			{
+				TestTrue(TEXT("Constructing an abstract class says it is abstract."),
+					Provider->DescribeDenial(*Storage, Abstract.GetValue().Denial).ToString().Contains(TEXT("abstract")));
+			}
+			TestTrue(TEXT("Constructing with no scope is a ScopeUnresolved error."),
+				IsError(Provider->CanConstruct(*Storage, InvalidRowHandle, ClassRow), EVerseAccessError::ScopeUnresolved));
+			Storage->RemoveColumn<FVersePathIsAbstractTag>(ClassRow);
+			TestTrue(TEXT("Reading with no scope is a ScopeUnresolved error."),
+				IsError(Provider->CanRead(*Storage, InvalidRowHandle, ClassRow), EVerseAccessError::ScopeUnresolved));
+
+			SetClassAccess(ClassRow, EVerseAccessLevel::Internal, EVerseAccessLevel::Public);
+			const FVerseAccessResult NoScope = Provider->CanRead(*Storage, InvalidRowHandle, ClassRow);
+			TestTrue(TEXT("A read denied only for want of a scope is a ScopeUnresolved error."), IsError(NoScope, EVerseAccessError::ScopeUnresolved));
+			if (NoScope.HasError())
+			{
+				TestTrue(TEXT("A ScopeUnresolved error says there is no scope."),
+					Provider->DescribeError(*Storage, NoScope.GetError()).ToString().Contains(TEXT("no editing scope")));
+			}
+
+			const FVerseAccessResult NoTarget = Provider->CanRead(*Storage, ModuleARow, InvalidRowHandle);
+			TestTrue(TEXT("A read of no target is a TargetUnresolved error."), IsError(NoTarget, EVerseAccessError::TargetUnresolved));
+			if (NoTarget.HasError())
+			{
+				TestFalse(TEXT("A TargetUnresolved error describes itself."), Provider->DescribeError(*Storage, NoTarget.GetError()).IsEmpty());
+			}
+		});
+
+		It("ExplainsRefusalByEnclosingModule", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+
+			const RowHandle ReasonsRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/reasons")), ModuleARow);
+			const RowHandle HiddenModuleRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/reasons/hidden")), ReasonsRow);
+			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/reasons/hidden/PublicClass")), HiddenModuleRow);
+			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			SetPathReadAccess(HiddenModuleRow, EVerseAccessLevel::Internal);
+
+			const FVerseAccessResult Result = Provider->CanRead(*Storage, ModuleBRow, ClassRow);
+			TestTrue(TEXT("A public class in an internal module is hidden from outside it by an access level denial."),
+				IsDenied(Result, EVerseAccessDenial::AccessLevel));
+			if (!Result.HasValue())
+			{
+				return;
+			}
+			TestEqual(TEXT("The denial is about the enclosing module, not the class."), Result.GetValue().Denial.SubjectRow, HiddenModuleRow);
+
+			const FString Reason = Provider->DescribeDenial(*Storage, Result.GetValue().Denial).ToString();
+			const FString HiddenModulePath = GetVersePathStringForRow(*Storage, HiddenModuleRow);
+			TestTrue(TEXT("The reason names the enclosing module that hides the class."), Reason.Contains(FString::Printf(TEXT("'%s'"), *HiddenModulePath)));
+			TestFalse(TEXT("The reason does not blame the public class itself."), Reason.Contains(TEXT("PublicClass")));
+		});
+
+		It("NamesFieldInFieldRefusal", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+
+			const RowHandle FieldRow = AddFieldWithValue(AddCdoObjectRow(Base), *GetClassDefaultObject(Base), ValueType, FName("ReasonPrivateField"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Private);
+
+			const FVerseAccessResult Result = Provider->CanRead(*Storage, Derived.VerseRow, FieldRow);
+			TestTrue(TEXT("A private field is hidden from a subclass by an access level denial."), IsDenied(Result, EVerseAccessDenial::AccessLevel));
+			if (!Result.HasValue())
+			{
+				return;
+			}
+			TestEqual(TEXT("The denial is about the field."), Result.GetValue().Denial.SubjectRow, FieldRow);
+
+			const FString Reason = Provider->DescribeDenial(*Storage, Result.GetValue().Denial).ToString();
+			TestTrue(TEXT("The reason names the field."), Reason.Contains(TEXT("'ReasonPrivateField'")));
+			TestTrue(TEXT("The reason names the declaring class as the only place it is accessible from."),
+				Reason.Contains(FString::Printf(TEXT("from subpaths of %s"), *GetVersePathStringForRow(*Storage, Base.VerseRow))));
+
+			TestTrue(TEXT("A private field read with no scope is a ScopeUnresolved error."),
+				IsError(Provider->CanRead(*Storage, InvalidRowHandle, FieldRow), EVerseAccessError::ScopeUnresolved));
+
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Protected);
+			TestTrue(TEXT("A protected field, which fields don't support yet, is an Unspecified denial."),
+				IsDenied(Provider->CanRead(*Storage, Derived.VerseRow, FieldRow), EVerseAccessDenial::Unspecified));
+		});
+
+		It("ExplainsFieldRefusalByValueType", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+			FRegisteredClass Base;
+			FRegisteredClass Derived;
+			FRegisteredClass Unrelated;
+			FRegisteredClass ValueType;
+			if (!RegisterCoreClasses(Base, Derived, Unrelated, ValueType))
+			{
+				return;
+			}
+			SetSuperClassRow(ValueType.TypeRow, InvalidRowHandle);
+
+			const RowHandle FieldRow = AddFieldWithValue(AddCdoObjectRow(Base), *GetClassDefaultObject(Base), ValueType, FName("ReasonHiddenValueType"));
+			SetFieldReadAccess(FieldRow, EVerseAccessLevel::Public);
+			SetClassAccess(ValueType.VerseRow, EVerseAccessLevel::Private);
+
+			const FVerseAccessResult Result = Provider->CanRead(*Storage, Derived.VerseRow, FieldRow);
+			TestTrue(TEXT("A public field holding an unreadable type with no readable ancestor is hidden by an access level denial."),
+				IsDenied(Result, EVerseAccessDenial::AccessLevel));
+			if (!Result.HasValue())
+			{
+				return;
+			}
+			TestNotEqual(TEXT("The denial is about the value's type, not the field."), Result.GetValue().Denial.SubjectRow, FieldRow);
+
+			const FString Reason = Provider->DescribeDenial(*Storage, Result.GetValue().Denial).ToString();
+			TestFalse(TEXT("The reason does not blame the public field."), Reason.Contains(TEXT("SyntheticFieldValue")));
+			TestTrue(TEXT("The reason says who may access the value's type."), Reason.Contains(TEXT("from subpaths of")));
+		});
+
+		It("ReportsConstructionAndInheritanceDenials", [this]()
+		{
+			if (!RequireReady())
+			{
+				return;
+			}
+
+			const RowHandle ModuleRow = AddModuleRow(MakeSyntheticPath(TEXT("module_a/errors")), ModuleARow);
+			SetPathReadAccess(ModuleRow, EVerseAccessLevel::Public);
+			const RowHandle InterfaceRow = AddPathRow(VersePathInterfaceTableName, MakeSyntheticPath(TEXT("module_a/ErrorInterface")), ModuleARow);
+			SetClassAccess(InterfaceRow, EVerseAccessLevel::Public, EVerseAccessLevel::Public);
+			const RowHandle ClassRow = AddPathRow(VersePathClassTableName, MakeSyntheticPath(TEXT("module_a/ErrorClass")), ModuleARow);
+			SetClassAccess(ClassRow, EVerseAccessLevel::Public, EVerseAccessLevel::Internal);
+
+			TestTrue(TEXT("Constructing an interface is an Interface denial."),
+				IsDenied(Provider->CanConstruct(*Storage, ModuleARow, InterfaceRow), EVerseAccessDenial::Interface));
+			TestTrue(TEXT("Inheriting from an interface is allowed."), IsAllowed(Provider->CanInherit(*Storage, ModuleARow, InterfaceRow)));
+			TestTrue(TEXT("Constructing a module is a NotAClass denial."),
+				IsDenied(Provider->CanConstruct(*Storage, ModuleARow, ModuleRow), EVerseAccessDenial::NotAClass));
+			TestTrue(TEXT("Inheriting from a module is a NotAClassOrInterface denial."),
+				IsDenied(Provider->CanInherit(*Storage, ModuleARow, ModuleRow), EVerseAccessDenial::NotAClassOrInterface));
+			TestTrue(TEXT("Constructing a module with no scope is a ScopeUnresolved error."),
+				IsError(Provider->CanConstruct(*Storage, InvalidRowHandle, ModuleRow), EVerseAccessError::ScopeUnresolved));
+			TestTrue(TEXT("An internal constructor denies construction from another module as an AccessLevel denial."),
+				IsDenied(Provider->CanConstruct(*Storage, ModuleBRow, ClassRow), EVerseAccessDenial::AccessLevel));
+			TestTrue(TEXT("An internal constructor denies inheritance from another module as a SupertypeConstructorAccess denial."),
+				IsDenied(Provider->CanInherit(*Storage, ModuleBRow, ClassRow), EVerseAccessDenial::SupertypeConstructorAccess));
+
+			Storage->RemoveColumn<FVersePathConstructorAccessColumn>(ClassRow);
+			TestTrue(TEXT("A class with no constructor access to check is an Unspecified denial."),
+				IsDenied(Provider->CanConstruct(*Storage, ModuleARow, ClassRow), EVerseAccessDenial::Unspecified));
+			TestTrue(TEXT("A class with no constructor access to check cannot be inherited from either."),
+				IsDenied(Provider->CanInherit(*Storage, ModuleARow, ClassRow), EVerseAccessDenial::SupertypeConstructorAccess));
+		});
+
 	}
 }
 

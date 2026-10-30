@@ -16,6 +16,7 @@
 #include "EntityTypeRegistry.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "Misc/PackageName.h"
+#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "Styling/AppStyle.h"
@@ -316,16 +317,19 @@ void SEntityPrefabPickerDialog::RebuildClassTree()
 				}
 			}
 
-			// Hide classes the destination can't construct per their Verse access specifiers, and <final> classes since a prefab subclasses the class it is created from
+			// Hide classes the destination can't construct per their Verse access specifiers, and classes it can't inherit from, such as <final>
+			// ones, since a prefab subclasses the class it is created from
 			if (EntryClass && Storage != nullptr)
 			{
+				using namespace UE::EntityEditor::AccessSpecifier;
+
 				if (DestinationScopeVersePathRow != UE::Editor::DataStorage::InvalidRowHandle
-					&& !UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, DestinationScopeVersePathRow, EntryClass, UE::Editor::DataStorage::EAccessResult::Full))
+					&& !CanConstructClassFromScope(*Storage, DestinationScopeVersePathRow, EntryClass).bAllowed)
 				{
 					continue;
 				}
 
-				if (!UE::SceneGraphEditorUtil::CanSubclassVerseClass(*Storage, EntryClass))
+				if (!CanInheritClassFromScope(*Storage, DestinationScopeVersePathRow, EntryClass).bAllowed)
 				{
 					continue;
 				}

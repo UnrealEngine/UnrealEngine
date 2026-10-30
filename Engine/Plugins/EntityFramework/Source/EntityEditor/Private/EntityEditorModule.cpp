@@ -89,6 +89,7 @@
 #include "Providers/IAdvancedRenamerProvider.h"
 #include "SceneGraphEditorUIUtil.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
+#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SubobjectDataSubsystem.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -1639,7 +1640,7 @@ void FEntityEditorModule::PublishAccessSpecifierEnforcement()
 
 	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
-		UE::SceneGraphEditorUtil::PublishAccessSpecifierEnforcement(*Storage);
+		UE::EntityEditor::AccessSpecifier::PublishAccessSpecifierEnforcement(*Storage);
 	}
 }
 

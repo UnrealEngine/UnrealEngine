@@ -1,0 +1,97 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DataStorage/Handles.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "IVerseAccessSpecifierProvider.h"
+
+class UClass;
+
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+}
+
+/**
+ * Editor access checks over IVerseAccessSpecifierProvider. These resolve editor objects (classes, value rows) to the rows the provider takes,
+ * allow everything while access specifiers aren't enforced, and allow queries the provider can't answer, so callers always get a decision.
+ *
+ * ScopeVersePathRow is always a Verse-path mapping-domain row; obtain it via UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow.
+ */
+namespace UE::EntityEditor::AccessSpecifier
+{
+	/** Why Decision was denied, naming who may access the target as the Verse compiler does; empty when it is allowed. */
+	UE_INTERNAL FText DescribeAccessDenial(UE::Editor::DataStorage::ICoreProvider& Storage, const UE::Editor::DataStorage::FVerseAccessDecision& Decision);
+
+	/**
+	 * Whether Class is readable from the scope. Class-level check: collapses all instances of the class to a single decision based on the
+	 * class's Verse path. Prefer CanReadValueFieldFromScope when a value row is available so the per-field access specifier authored on
+	 * the parent entity class is honored.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API UE::Editor::DataStorage::FVerseAccessDecision CanReadClassFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		const UClass* Class);
+
+	/** Whether ClassToConstruct can be constructed from the scope: readable, its constructor access allows it, and it is neither abstract nor an interface. */
+	UE_INTERNAL ENTITYEDITOR_API UE::Editor::DataStorage::FVerseAccessDecision CanConstructClassFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		const UClass* ClassToConstruct);
+
+	/**
+	 * Whether a class in the scope, such as a new prefab subtype, can derive from SuperClass: readable, its constructor access allows it, and
+	 * it is not <final>. Abstract classes are allowed.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API UE::Editor::DataStorage::FVerseAccessDecision CanInheritClassFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		const UClass* SuperClass);
+
+	/** What a value has to be readable as to be allowed. */
+	enum class EVisibleAs : uint8
+	{
+		OwnClass, /** Only its own class will do. */
+		Supertype /** A readable supertype will do; VisibleClass names it. */
+	};
+
+	/**
+	 * Whether the field that ValueRow is the value of can be read from the scope, honoring the per-field access specifier authored on the
+	 * parent entity class. VisibleClass names the class to present the value as. Values with no Field row (legacy / non-verse components),
+	 * read with no scope, or read while the Verse entity fields feature is disabled, are allowed as their own class.
+	 */
+	UE_INTERNAL UE::Editor::DataStorage::FVerseAccessDecision CanReadValueFieldFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
+		UE::Editor::DataStorage::RowHandle ValueRow,
+		EVisibleAs VisibleAs);
+
+	/**
+	 * Whether ValueRow is readable from the editing scope containing it, and every row between it and the scope root is visible at all.
+	 * Used by outliners, where an inaccessible row hides the rows under it. VisibleAs applies to ValueRow; the rows above it only have to be
+	 * visible. Returns ValueRow's own decision, or the decision of the first row above it that is hidden.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API UE::Editor::DataStorage::FVerseAccessDecision CanReachValueFieldFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle EditingContextRow,
+		UE::Editor::DataStorage::RowHandle ValueRow,
+		EVisibleAs VisibleAs);
+
+	/**
+	 * Reports whether Verse access specifiers are being enforced in editor workflows. On when the current Verse project
+	 * (ISolarisEditorModule::GetCurrentProject) has a Verse version that enforces them, unless the
+	 * Verse.EnforceAccessSpecifierVisibility CVar forces it on (1) or off (0). Reads FVerseAccessSpecifierEnforcementColumn from
+	 * ScopeRow's scope hierarchy, or from the root scope when ScopeRow isn't available. The column is only published on the root
+	 * scope, so the answer is the same from every scope; watch the column's scope data version to know when it changes.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API bool AreAccessSpecifiersEnforced(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		FTedsRowHandle ScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope());
+
+	/**
+	 * Recomputes enforcement from the CVar and the current Verse project and publishes it on the TEDS root scope as
+	 * FVerseAccessSpecifierEnforcementColumn. Only writes when the value changes. Call whenever either input changes.
+	 */
+	UE_INTERNAL ENTITYEDITOR_API void PublishAccessSpecifierEnforcement(UE::Editor::DataStorage::ICoreProvider& Storage);
+}

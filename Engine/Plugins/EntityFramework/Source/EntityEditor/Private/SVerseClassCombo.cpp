@@ -17,6 +17,7 @@
 #include "Modules/ModuleManager.h"
 #include "SListViewSelectorDropdownMenu.h"
 #include "SPositiveActionButton.h"
+#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StyleColors.h"
@@ -67,21 +68,23 @@ static EVerseClassEntryVisibility GetVerseScopeVisibility(const UClass* InClass,
 	}
 
 	// Read access decides whether the class is listed at all
-	if (!UE::SceneGraphEditorUtil::CanReadClassFromScope(*Storage, ScopeVersePathRow, InClass, EAccessResult::Partial))
+	if (!UE::EntityEditor::AccessSpecifier::CanReadClassFromScope(*Storage, ScopeVersePathRow, InClass).bAllowed)
 	{
 		return EVerseClassEntryVisibility::Hidden;
 	}
 
 	// Readable but not constructible, so keep it listed and say why it's disabled
-	if (bRequireConstructAccess && !UE::SceneGraphEditorUtil::CanConstructClassFromScope(*Storage, ScopeVersePathRow, InClass, EAccessResult::Full))
+	if (bRequireConstructAccess)
 	{
-		if (OutOptionalFailureReason != nullptr)
+		const FVerseAccessDecision ConstructAccess = UE::EntityEditor::AccessSpecifier::CanConstructClassFromScope(*Storage, ScopeVersePathRow, InClass);
+		if (!ConstructAccess.bAllowed)
 		{
-			const FString ScopeVersePath = UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(*Storage, CurrentScope, InvalidRowHandle);
-			*OutOptionalFailureReason = FText::Format(LOCTEXT("NoConstructAccess", "{0} can't be constructed within the current Verse access path '{1}'."),
-				UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(InClass), FText::FromString(ScopeVersePath));
+			if (OutOptionalFailureReason != nullptr)
+			{
+				*OutOptionalFailureReason = UE::EntityEditor::AccessSpecifier::DescribeAccessDenial(*Storage, ConstructAccess);
+			}
+			return EVerseClassEntryVisibility::VisibleDisabled;
 		}
-		return EVerseClassEntryVisibility::VisibleDisabled;
 	}
 
 	return EVerseClassEntryVisibility::Visible;

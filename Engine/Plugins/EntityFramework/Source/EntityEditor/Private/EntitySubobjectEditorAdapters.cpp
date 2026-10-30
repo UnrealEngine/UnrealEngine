@@ -20,6 +20,7 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
 #include "SceneGraphUtil.h"
@@ -443,7 +444,8 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 				BucketComponentRows.Add(ComponentRow);
 
 				const UE::Editor::DataStorage::RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, EditingScopeRow, ComponentRow);
-				if (!UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(*CoreProvider, ScopeVerseRow, ComponentRow, UE::Editor::DataStorage::EAccessResult::Partial))
+				if (!UE::EntityEditor::AccessSpecifier::CanReadValueFieldFromScope(
+					*CoreProvider, ScopeVerseRow, ComponentRow, UE::EntityEditor::AccessSpecifier::EVisibleAs::Supertype).bAllowed)
 				{
 					bAllAccessible = false;
 					break;
@@ -521,7 +523,7 @@ void FEntitySubobjectDataSubsystemAdapter::GatherSubobjectData(const UE::Editor:
 				// Resolve against one of the owning entity rows so a prefab being edited in place resolves to its own scope, not the level's
 				const RowHandle QueryRow = Pair.Value.IsEmpty() ? InvalidRowHandle : *Pair.Value.CreateConstIterator();
 				const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*CoreProvider, Scope::GetCurrentScope(), QueryRow);
-				if (!UE::SceneGraphEditorUtil::CanReadClassFromScope(*CoreProvider, ScopeVerseRow, Pair.Key, EAccessResult::Partial))
+				if (!UE::EntityEditor::AccessSpecifier::CanReadClassFromScope(*CoreProvider, ScopeVerseRow, Pair.Key).bAllowed)
 				{
 					continue;
 				}
