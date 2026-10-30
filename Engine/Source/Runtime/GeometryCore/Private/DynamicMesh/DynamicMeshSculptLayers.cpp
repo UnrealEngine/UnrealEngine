@@ -194,6 +194,10 @@ void FDynamicMeshSculptLayers::EnableMatching(FDynamicMeshAttributeSet* Attribut
 		if (bDiscardExtraAttributes && NumLayers() > ToMatch.NumLayers())
 		{
 			int32 RemoveStart = ToMatch.NumLayers(), RemoveCount = NumLayers() - ToMatch.NumLayers();
+			for (int32 LayerIdx = RemoveStart; LayerIdx < NumLayers(); ++LayerIdx)
+			{
+				AttributeSet->UnregisterExternalAttribute(&Layers[LayerIdx]);
+			}
 			Layers.RemoveAt(RemoveStart, RemoveCount);
 			LayerWeights.RemoveAt(RemoveStart, RemoveCount);
 		}

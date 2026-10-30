@@ -580,38 +580,24 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 	}
 	else
 	{
-		// get rid of any attributes in current SkinWeights and Generic sets that are not in ToMatch
+		// get rid of any named attributes that are not in ToMatch, unregistering only those
 		if (bDiscardExtraAttributes)
 		{
-			TriangleLabelAttributeMap ExistingTriangleLabels = MoveTemp(TriangleLabelAttributes);
-			SkinWeightAttributesMap ExistingSkinWeights = MoveTemp(SkinWeightAttributes);
-			GenericAttributesMap ExistingGenericAttributes = MoveTemp(GenericAttributes);
-			TriangleLabelAttributes.Reset();
-			SkinWeightAttributes.Reset();
-			GenericAttributes.Reset();
-			
-			ResetRegisteredAttributes();
-			for (TPair<FName, TUniquePtr<FDynamicMeshTriangleLabelAttribute>>& AttribPair : ExistingTriangleLabels)
+			auto RemoveExtraAttributes = [this]<typename AttributeMapType>(AttributeMapType& Attributes, const AttributeMapType& ToMatchAttributes)
 			{
-				if ( ToMatch.TriangleLabelAttributes.Contains(AttribPair.Key) )
+				for (auto It = Attributes.CreateIterator(); It; ++It)
 				{
-					AttachTriangleLabelAttribute(AttribPair.Key, AttribPair.Value.Release());
+					if (!ToMatchAttributes.Contains(It.Key()))
+					{
+						UnregisterExternalAttribute(It.Value().Get());
+						It.RemoveCurrent();
+					}
 				}
-			}
-			for (TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : ExistingSkinWeights)
-			{
-				if ( ToMatch.SkinWeightAttributes.Contains(AttribPair.Key) )
-				{
-					AttachSkinWeightsAttribute(AttribPair.Key, AttribPair.Value.Release());
-				}
-			}
-			for (TPair<FDynamicMeshAttachedAttributeKey, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : ExistingGenericAttributes)
-			{
-				if ( ToMatch.GenericAttributes.Contains(AttribPair.Key) )
-				{
-					AttachAttribute(AttribPair.Key, AttribPair.Value.Release());
-				}
-			}
+			};
+			RemoveExtraAttributes(TriangleLabelAttributes, ToMatch.TriangleLabelAttributes);
+			RemoveExtraAttributes(SkinWeightAttributes, ToMatch.SkinWeightAttributes);
+			RemoveExtraAttributes(MorphTargetAttributes, ToMatch.MorphTargetAttributes);
+			RemoveExtraAttributes(GenericAttributes, ToMatch.GenericAttributes);
 		}
 
 		// add any new triangle label attribute that did not previously exist
@@ -632,6 +618,16 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 			{
 				AttachSkinWeightsAttribute(AttribPair.Key,
 					static_cast<FDynamicMeshVertexSkinWeightsAttribute *>(AttribPair.Value->MakeNew(ParentMesh)));	
+			}
+		}
+
+		// add any new MorphTarget attributes that did not previously exist
+		for (const TPair<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttribPair : ToMatch.MorphTargetAttributes)
+		{
+			if (!MorphTargetAttributes.Contains(AttribPair.Key))
+			{
+				AttachMorphTargetAttribute(AttribPair.Key,
+					static_cast<FDynamicMeshMorphTargetAttribute *>(AttribPair.Value->MakeNew(ParentMesh)));
 			}
 		}
 
