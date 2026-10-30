@@ -2,52 +2,131 @@
 
 #include "Tests/TestAssetSandbox.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
+#include "ObjectTools.h"
 #include "Subsystems/EditorAssetSubsystem.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 
-FTestAssetSandbox::FTestAssetSandbox(const TCHAR* MountPointName)
-	: MountPoint(FString::Printf(TEXT("/%s/"), MountPointName))
+namespace UE::TestAssetSandbox::Private
 {
-	MountDir = FPaths::AutomationTransientDir() / MountPointName;
-	IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
-	FPackageName::RegisterMountPoint(MountPoint, MountDir);
+	// A single-segment root: a sandbox mounting its own root matches no asset referencing domain, and
+	// a nested root such as /Automation/Name/ makes the asset registry drop the assets it discovers.
+	constexpr const TCHAR* AutomationRoot = TEXT("/Automation/");
+
+	// FolderPath, plus the folders world partition puts external actor and object packages in for
+	// levels inside it. Those sit under the mount root (/Automation/__ExternalActors__/Name/...),
+	// not under FolderPath. They come first because deleting an unloaded actor loads it, which
+	// fails once its level has been deleted.
+	TArray<FString> GetOwnedPaths(const FString& FolderPath)
+	{
+		const FString RelativeFolder = FolderPath.RightChop(FCString::Strlen(AutomationRoot));
+		return {
+			FString::Printf(TEXT("%s%s/%s"), AutomationRoot, FPackagePath::GetExternalActorsFolderName(), *RelativeFolder),
+			FString::Printf(TEXT("%s%s/%s"), AutomationRoot, FPackagePath::GetExternalObjectsFolderName(), *RelativeFolder),
+			FolderPath,
+		};
+	}
+
+	// What UEditorAssetSubsystem::DeleteDirectory does, minus removing the folder from the asset
+	// registry: for external package folders that fails, and logs a warning, even once every package
+	// in them has been deleted.
+	void DeleteExternalPackages(const FString& FolderPath)
+	{
+		TArray<FAssetData> Assets;
+		IAssetRegistry::GetChecked().GetAssetsByPath(FName(FolderPath.LeftChop(1)), Assets, /*bRecursive=*/true);
+		TArray<UObject*> Objects;
+		for (const FAssetData& Asset : Assets)
+		{
+			if (UObject* Object = Asset.GetAsset())
+			{
+				Objects.Add(Object);
+			}
+		}
+		if (!Objects.IsEmpty())
+		{
+			ObjectTools::ForceDeleteObjects(Objects, /*ShowConfirmation=*/false);
+		}
+
+		FString FolderDir;
+		if (FPackageName::TryConvertLongPackageNameToFilename(FolderPath, FolderDir))
+		{
+			IFileManager::Get().DeleteDirectory(*FolderDir, /*RequireExists=*/false, /*Tree=*/true);
+		}
+	}
+}
+
+FTestAssetSandbox::FTestAssetSandbox(const TCHAR* FolderName)
+	: SandboxFolderPath(FString::Printf(TEXT("%s%s/"), UE::TestAssetSandbox::Private::AutomationRoot, FolderName))
+{
+	using namespace UE::TestAssetSandbox::Private;
+
+	// Never unmounted: unmounting with packages still live under the root makes later name
+	// resolution fail for the rest of the run, and other tests mount and use it too.
+	if (!FPackageName::MountPointExists(AutomationRoot))
+	{
+		FPackageName::RegisterMountPoint(AutomationRoot, FPaths::AutomationTransientDir());
+	}
+
+	FString FolderDir;
+	if (FPackageName::TryConvertLongPackageNameToFilename(SandboxFolderPath, FolderDir))
+	{
+		IFileManager::Get().MakeDirectory(*FolderDir, /*Tree=*/true);
+	}
 }
 
 FTestAssetSandbox::~FTestAssetSandbox()
 {
-	// Re-resolves the mounted folder's contents at call time (via IAssetRegistry::GetAssetsByPath
+	using namespace UE::TestAssetSandbox::Private;
+
+	// Re-resolves each folder's contents at call time (via IAssetRegistry::GetAssetsByPath
 	// + LoadAssetFromData for each result, including in-memory/unsaved assets) rather than
 	// deleting a long-held raw object list that GC could have invalidated out from under us.
 	if (UEditorAssetSubsystem* Eas = GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr)
 	{
-		Eas->DeleteDirectory(MountPoint);
+		// Keeps ForceDeleteObjects from prompting, as DeleteDirectory does.
+		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+		for (const FString& Path : GetOwnedPaths(SandboxFolderPath))
+		{
+			if (Path == SandboxFolderPath)
+			{
+				Eas->DeleteDirectory(Path);
+			}
+			else
+			{
+				DeleteExternalPackages(Path);
+			}
+		}
 	}
-	// Collect the deleted packages before the root goes away; unmounting with packages
-	// still live under it makes later name resolution fail for the rest of the run.
+	// Collect the deleted packages now rather than leaving them loaded for whichever test runs next.
 	GEngine->ForceGarbageCollection(true);
-	FPackageName::UnRegisterMountPoint(MountPoint, MountDir);
 }
 
 FString FTestAssetSandbox::Folder() const
 {
-	return MountPoint.LeftChop(1);
+	return SandboxFolderPath.LeftChop(1);
 }
 
 bool FTestAssetSandbox::SaveDirtyPackages() const
 {
+	const TArray<FString> OwnedPaths = UE::TestAssetSandbox::Private::GetOwnedPaths(SandboxFolderPath);
 	TArray<UPackage*> Dirty;
 	FEditorFileUtils::GetDirtyWorldPackages(Dirty);
 	FEditorFileUtils::GetDirtyContentPackages(Dirty);
-	Dirty.RemoveAll([this](const UPackage* Package)
+	Dirty.RemoveAll([&OwnedPaths](const UPackage* Package)
 	{
-		return !Package->GetName().StartsWith(MountPoint);
+		const FString PackageName = Package->GetName();
+		return !OwnedPaths.ContainsByPredicate([&PackageName](const FString& Path) { return PackageName.StartsWith(Path); });
 	});
 	return UEditorLoadingAndSavingUtils::SavePackages(Dirty, /*bOnlyDirty=*/true);
 }

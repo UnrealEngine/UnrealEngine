@@ -20,7 +20,7 @@ namespace WidgetStaticAnalysisSchemaTest
 		EAutomationTestFlags::ProductFilter |
 		EAutomationTestFlags::CriticalPriority;
 
-	/** Name of the sandbox mount root that specs using FTestAssetSandbox register. */
+	/** Name of the folder that specs using FTestAssetSandbox create, and of the TestMountPoint root. */
 	constexpr const TCHAR* SandboxName = TEXT("WidgetStaticAnalysisSchemaTest");
 
 	/** Shared mount point for transient test assets. Must be a single-segment root: a nested path
@@ -44,12 +44,13 @@ namespace WidgetStaticAnalysisSchemaTest
 		}
 	}
 
-	/** Creates an empty, unregistered widget blueprint under TestMountPoint named NamePrefix +
-	 *  InOutCounter (incremented). */
-	inline UWidgetBlueprint* MakeEmptyWidgetBlueprintForTest(const TCHAR* NamePrefix, int32& InOutCounter)
+	/** Creates an empty, unregistered widget blueprint under Folder (TestMountPoint by default; specs
+	 *  using FTestAssetSandbox pass its Folder()) named NamePrefix + InOutCounter (incremented). */
+	inline UWidgetBlueprint* MakeEmptyWidgetBlueprintForTest(
+		const TCHAR* NamePrefix, int32& InOutCounter, const FString& Folder = TestMountPoint)
 	{
 		const FString Name = FString::Printf(TEXT("%s%d"), NamePrefix, InOutCounter++);
-		const FString PackagePath = TestMountPoint / Name;
+		const FString PackagePath = Folder / Name;
 		UPackage* Package = CreatePackage(*PackagePath);
 
 		return UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(

@@ -4,12 +4,16 @@
 
 #include "CoreMinimal.h"
 
-/* RAII base for tests needing a writable, mounted content root for fixture assets they create.
- * Mounts /MountPointName/ on the project's automation-transient dir so a toolset's
- * ValidateAssetPath/CreateAsset checks resolve to a writable location, and deletes the whole
- * mounted folder (via UEditorAssetSubsystem::DeleteDirectory, which re-resolves the directory's
- * contents at call time rather than holding a long-lived object list) on destruction. Nothing is
- * saved unless a test calls SaveDirtyPackages.
+/* RAII base for tests needing a writable, mounted content folder for fixture assets they create.
+ * Fixtures live in /Automation/FolderName/, on the project's automation-transient dir, so a
+ * toolset's ValidateAssetPath/CreateAsset checks resolve to a writable location. The folder is
+ * deleted (via UEditorAssetSubsystem::DeleteDirectory, which re-resolves the directory's contents at
+ * call time rather than holding a long-lived object list) on destruction. Nothing is saved unless a
+ * test calls SaveDirtyPackages.
+ *
+ * /Automation/ is mounted on first use and never unmounted, since other tests share it. Content
+ * under it belongs to the asset referencing AutomationDomain, which can reference and be referenced
+ * by any other content, so fixtures pass asset pickers such as the Blueprint parent class picker.
  *
  * Subclasses add their own domain-specific creation/import helpers; every fixture asset they
  * create must live under Folder() so this base's directory delete on destruction actually reaches
@@ -18,17 +22,17 @@
 class UNREALED_API FTestAssetSandbox
 {
 public:
-	explicit FTestAssetSandbox(const TCHAR* MountPointName);
+	explicit FTestAssetSandbox(const TCHAR* FolderName);
 	virtual ~FTestAssetSandbox();
 
 	FTestAssetSandbox(const FTestAssetSandbox&) = delete;
 	FTestAssetSandbox& operator=(const FTestAssetSandbox&) = delete;
 
-	/** Folder, under the mounted root, that fixture assets live in. */
+	/** Folder, under /Automation/, that fixture assets live in. */
 	FString Folder() const;
 
 	/**
-	 * Saves the dirty packages under the mounted root, including external actor and folder packages,
+	 * Saves the dirty packages under Folder(), including external actor and folder packages,
 	 * and no others. For fixtures that must exist on disk, e.g. a level another level instances.
 	 * Validate-on-save is disabled for the duration, since no asset reference domain covers the mount.
 	 */
@@ -38,6 +42,6 @@ public:
 	static FString UniqueName(const TCHAR* Prefix);
 
 private:
-	FString MountPoint;
-	FString MountDir;
+	/** Folder() with a trailing slash. */
+	FString SandboxFolderPath;
 };

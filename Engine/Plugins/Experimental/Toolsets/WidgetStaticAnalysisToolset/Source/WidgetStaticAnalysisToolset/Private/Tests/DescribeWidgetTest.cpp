@@ -44,7 +44,7 @@ END_DEFINE_SPEC(FDescribeWidgetTest)
 
 void FDescribeWidgetTest::BuildFixture()
 {
-	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_DescribeWidget_"), TestCounter);
+	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_DescribeWidget_"), TestCounter, Sandbox->Folder());
 
 	UBorder* Root = TestBP->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Root"));
 	UVerticalBox* Stack = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Stack"));
@@ -60,7 +60,7 @@ void FDescribeWidgetTest::BuildFixture()
 
 void FDescribeWidgetTest::BuildNamedSlotFixture()
 {
-	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_NamedSlot_"), TestCounter);
+	TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_NamedSlot_"), TestCounter, Sandbox->Folder());
 
 	UVerticalBox* Root = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Root"));
 	UDescribeWidgetTestSlotHostWidget* Host = TestBP->WidgetTree->ConstructWidget<UDescribeWidgetTestSlotHostWidget>(
@@ -78,7 +78,7 @@ void FDescribeWidgetTest::BuildNamedSlotFixture()
 UWidgetBlueprint* FDescribeWidgetTest::MakeWidgetBlueprintWithTestParentClass(const TCHAR* NamePrefix, int32& InOutCounter)
 {
 	const FString Name = FString::Printf(TEXT("%s%d"), NamePrefix, InOutCounter++);
-	const FString PackagePath = WidgetStaticAnalysisSchemaTest::TestMountPoint / Name;
+	const FString PackagePath = Sandbox->Folder() / Name;
 	UPackage* Package = CreatePackage(*PackagePath);
 
 	return UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(
@@ -108,7 +108,7 @@ void FDescribeWidgetTest::Define()
 
 		It("returns every widget in a large tree and reports the whole-result count", [this]()
 		{
-			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_LargeTree_"), TestCounter);
+			TestBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_LargeTree_"), TestCounter, Sandbox->Folder());
 
 			UVerticalBox* Stack = TestBP->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Stack"));
 			TestBP->WidgetTree->RootWidget = Stack;
@@ -376,7 +376,7 @@ void FDescribeWidgetTest::Define()
 
 		It("StartWidget not in the given WidgetBlueprint's tree raises a script error and returns a default-constructed result", [this]()
 		{
-			UWidgetBlueprint* OtherBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_Foreign_"), TestCounter);
+			UWidgetBlueprint* OtherBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_Foreign_"), TestCounter, Sandbox->Folder());
 			UTextBlock* Foreign = OtherBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Foreign"));
 			OtherBP->WidgetTree->RootWidget = Foreign;
 
@@ -421,11 +421,11 @@ void FDescribeWidgetTest::Define()
 
 		It("returns 0 for a lone root and -1 for a tree with no root", [this]()
 		{
-			UWidgetBlueprint* LoneRootBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_LoneRoot_"), TestCounter);
+			UWidgetBlueprint* LoneRootBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_LoneRoot_"), TestCounter, Sandbox->Folder());
 			LoneRootBP->WidgetTree->RootWidget = LoneRootBP->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Only"));
 			TestEqual(TEXT("lone root depth"), UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(LoneRootBP), 0);
 
-			UWidgetBlueprint* EmptyBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_EmptyTree_"), TestCounter);
+			UWidgetBlueprint* EmptyBP = WidgetStaticAnalysisSchemaTest::MakeEmptyWidgetBlueprintForTest(TEXT("WBP_EmptyTree_"), TestCounter, Sandbox->Folder());
 			TestEqual(TEXT("empty tree depth"), UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(EmptyBP), -1);
 		});
 
