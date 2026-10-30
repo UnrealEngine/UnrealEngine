@@ -235,7 +235,12 @@ FChaosVDParticleMetadata FChaosVDEngineEditorBridge::GenerateParticleMetadata(co
 		}
 		else
 		{
-			Metadata.OwnerName = ProxyOwner->GetFName();
+			// Non-primitive owners (e.g. entity components) are owned by their outer
+			const UObject* OwningObject = ProxyOwner->GetOuter() ? ProxyOwner->GetOuter() : ProxyOwner;
+			Metadata.ComponentName = ProxyOwner->GetFName();
+			Metadata.MapAssetPath = FTopLevelAssetPath(ProxyOwner->GetWorld());
+			Metadata.OwnerName = OwningObject->GetFName();
+			Metadata.OwnerAssetPath = FSoftObjectPath(OwningObject->GetClass()).GetAssetPath();
 		}
 
 		if (!Metadata.OwnerAssetPath.IsValid())

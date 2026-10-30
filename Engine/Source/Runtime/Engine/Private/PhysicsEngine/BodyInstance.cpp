@@ -1324,7 +1324,9 @@ void TInitBodiesHelperBase<InAllocatorType>::CreateActor_AssumesLocked(FBodyInst
 	ActorParams.bStatic = IsStatic();
 
 	FPhysicsActorHandle ActorHandle = nullptr;
-	FPhysicsInterface::CreateActor(ActorParams, ActorHandle, PrimitiveComp);
+	// Bodies without a component (e.g. entity bodies) are owned by their source object
+	UObject* ProxyOwner = PrimitiveComp ? static_cast<UObject*>(PrimitiveComp) : SourceObject;
+	FPhysicsInterface::CreateActor(ActorParams, ActorHandle, ProxyOwner);
 	Instance->SetPhysicsActor(ActorHandle);
 
 	if (!IsStatic())
