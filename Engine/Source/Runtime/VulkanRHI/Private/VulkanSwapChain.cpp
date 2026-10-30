@@ -238,6 +238,12 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 		DestroyRecreateInfo();
 	};
 
+	// Android: the window is being destroyed, so there is nothing to present to until the next one arrives.
+	if (Surface == VK_NULL_HANDLE)
+	{
+		return nullptr;
+	}
+
 #if !UE_BUILD_SHIPPING
 	if (GSimulateLostSurfaceInNextSwapChain)
 	{

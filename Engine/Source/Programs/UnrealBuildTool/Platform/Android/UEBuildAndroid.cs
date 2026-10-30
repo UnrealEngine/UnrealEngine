@@ -453,6 +453,9 @@ namespace UnrealBuildTool
 			linkEnvironment.SystemLibraryPaths.Add(DirectoryReference.Combine(ndkDir, "sources/cxx-stl/llvm-libc++/libs/arm64-v8a"));
 			linkEnvironment.SystemLibraryPaths.Add(DirectoryReference.Combine(ndkDir, "sources/cxx-stl/llvm-libc++/libs/x86_64"));
 
+			// Engine glue header first so every #include <android_native_app_glue.h> (engine, plugins, licensee code) gets the
+			// engine extensions; it #include_next's the NDK header, so the NDK directory must stay on the path after it.
+			compileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineSourceDirectory, "Runtime", "Launch", "Public", "Android", "NativeAppGlue"));
 			compileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(ndkDir, "sources/android/native_app_glue"));
 			compileEnvironment.SystemIncludePaths.Add(DirectoryReference.Combine(ndkDir, "sources/android/cpufeatures"));
 

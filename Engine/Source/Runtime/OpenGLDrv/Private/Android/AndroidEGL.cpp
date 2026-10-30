@@ -72,7 +72,7 @@ FPlatformOpenGLSurfaceContext::FPlatformOpenGLSurfaceContext(void* InWindowHandl
 
 struct AndroidESPImpl
 {
-	bool Initalized = false;
+	bool Initialized = false;
 
 	// A single GL context is used for all surfaces.
 	FPlatformOpenGLContext RenderingContext;
@@ -235,7 +235,7 @@ void AndroidEGL::TerminateEGL()
 		PImplData->EGLDisplay.eglDisplay = EGL_NO_DISPLAY;
 	}
 
-	PImplData->Initalized = false;
+	PImplData->Initialized = false;
 }
 
 /* Can be called from any thread */
@@ -313,6 +313,14 @@ void AndroidEGL::CreateEGLRenderSurface(FPlatformOpenGLSurfaceContext* Surface, 
 		return;
 	}
 
+	// Its BufferQueue may already be abandoned (the UI thread stopped waiting for TERM_WINDOW); render to the pbuffer
+	// fallback until the next window arrives.
+	if (bCreateWndSurface && FAndroidWindow::IsWindowGoingAway(Surface->Window))
+	{
+		UE_LOGF(LogAndroid, Warning, "AndroidEGL::CreateEGLRenderSurface() window %p is being destroyed; using a pbuffer surface", Surface->Window);
+		bCreateWndSurface = false;
+	}
+
 	Surface->bIsWndSurface = bCreateWndSurface;
 
 	if (bCreateWndSurface)
@@ -336,6 +344,13 @@ void AndroidEGL::CreateEGLRenderSurface(FPlatformOpenGLSurfaceContext* Surface, 
 
 		STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEGL::CreateEGLRenderSurface() window=%p %p" ), Surface->Window, Surface->eglSurface);
 
+		if (Surface->eglSurface == EGL_NO_SURFACE && FAndroidWindow::IsWindowGoingAway(Surface->Window))
+		{
+			// Abandoned between the check above and the create.
+			UE_LOGF(LogAndroid, Warning, "AndroidEGL::CreateEGLRenderSurface() eglCreateWindowSurface failed on window %p being destroyed; using a pbuffer surface", Surface->Window);
+			CreateEGLRenderSurface(Surface, false);
+			return;
+		}
 		if (Surface->eglSurface == EGL_NO_SURFACE)
 		{
 			checkf(Surface->eglSurface != EGL_NO_SURFACE, TEXT("eglCreateWindowSurface error : 0x%x"), eglGetError());
@@ -403,7 +418,7 @@ void AndroidEGL::InitEGL(APIVariant API)
 	VERIFY_EGL_SCOPE();
 	// make sure we only do this once (it's optionally done early for cooker communication)
 //	static bool bAlreadyInitialized = false;
-	if (PImplData->Initalized)
+	if (PImplData->Initialized)
 	{
 		return;
 	}
@@ -741,7 +756,7 @@ void AndroidEGL::Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion)
 		bWantsRobustGLContext = RobustArg.Contains(TEXT("1"));
 	}
 	
-	if (PImplData->Initalized)
+	if (PImplData->Initialized)
 	{
 		ensure(bDebug == PImplData->RenderingContext.bIsDebug); // if this fires you would need to tear down the previous context and recreate to honour the debug change.
 		return;
@@ -820,7 +835,7 @@ void AndroidEGL::Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion)
 		}
 	}
 
-	PImplData->Initalized   = true;
+	PImplData->Initialized   = true;
 }
 
 AndroidEGL::~AndroidEGL()
@@ -851,7 +866,7 @@ int32 AndroidEGL::GetError()
 
 bool AndroidEGL::IsInitialized()
 {
-	return PImplData->Initalized;
+	return PImplData->Initialized;
 }
 
 EGLContext AndroidEGL::GetCurrentContext()

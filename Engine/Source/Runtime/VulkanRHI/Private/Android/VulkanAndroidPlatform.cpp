@@ -589,10 +589,28 @@ void FVulkanAndroidPlatform::CreateSurface(FVulkanPlatformWindowContext& WindowC
 	ANativeWindow* Handle = FAndroidMisc::UseNewWindowBehavior() ? WindowContext.GetANativeWindow() : (ANativeWindow*)GetHardwareWindowHandle();
 	check(Handle);
 
+	// A null surface makes FVulkanSwapChain::Create bail out for a retry when the next window arrives.
+	*OutSurface = VK_NULL_HANDLE;
+	if (FAndroidWindow::IsWindowGoingAway(Handle))
+	{
+		UE_LOGF(LogVulkanRHI, Warning, "Not creating a surface on window %p: it is being destroyed.", Handle);
+		return;
+	}
+
 	VkAndroidSurfaceCreateInfoKHR SurfaceCreateInfo;
 	ZeroVulkanStruct(SurfaceCreateInfo, VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR);
 	SurfaceCreateInfo.window = Handle;
-	VERIFYVULKANRESULT(VulkanDynamicAPI::vkCreateAndroidSurfaceKHR(Instance, &SurfaceCreateInfo, VULKAN_CPU_ALLOCATOR, OutSurface));
+	const VkResult Result = VulkanDynamicAPI::vkCreateAndroidSurfaceKHR(Instance, &SurfaceCreateInfo, VULKAN_CPU_ALLOCATOR, OutSurface);
+	// The loader connects to the window's BufferQueue here; once the framework has abandoned it (the UI thread
+	// stopped waiting for TERM_WINDOW) this fails with one of these. Only deferred for a window that is going away:
+	// on a live window they mean something else holds it, and nothing would retry, so that stays fatal.
+	if ((Result == VK_ERROR_SURFACE_LOST_KHR || Result == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) && FAndroidWindow::IsWindowGoingAway(Handle))
+	{
+		UE_LOGF(LogVulkanRHI, Warning, "vkCreateAndroidSurfaceKHR on window %p failed (%ls); retrying with the next window.", Handle, VK_TYPE_TO_STRING(VkResult, Result));
+		*OutSurface = VK_NULL_HANDLE;
+		return;
+	}
+	VERIFYVULKANRESULT(Result);
 }
 
 

@@ -336,6 +336,37 @@ void FAndroidWindow::AcquireWindowRef(ANativeWindow* InWindow)
 #endif
 }
 
+// More than one only if the user flips windows faster than a wedged event thread processes TERM_WINDOW.
+static UE::FMutex GWindowsGoingAwayLock;
+static TArray<const ANativeWindow*, TInlineAllocator<4>> GWindowsGoingAway;
+
+void FAndroidWindow::SetWindowGoingAway(ANativeWindow* InWindow, bool bGoingAway)
+{
+	if (InWindow == nullptr)
+	{
+		return;
+	}
+	UE::TUniqueLock Lock(GWindowsGoingAwayLock);
+	if (bGoingAway)
+	{
+		GWindowsGoingAway.AddUnique(InWindow);
+	}
+	else
+	{
+		GWindowsGoingAway.RemoveSingleSwap(InWindow);
+	}
+}
+
+bool FAndroidWindow::IsWindowGoingAway(const ANativeWindow* InWindow)
+{
+	if (InWindow == nullptr)
+	{
+		return false;
+	}
+	UE::TUniqueLock Lock(GWindowsGoingAwayLock);
+	return GWindowsGoingAway.Contains(InWindow);
+}
+
 void FAndroidWindow::ReleaseWindowRef(ANativeWindow* InWindow)
 {
 #if USE_ANDROID_JNI

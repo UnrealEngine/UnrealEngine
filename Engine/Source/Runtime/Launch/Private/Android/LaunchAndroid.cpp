@@ -17,7 +17,10 @@
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
 #include <cpu-features.h>
-#include <android_native_app_glue.h>
+#include <android_native_app_glue.h>	// engine glue header: Launch/Public/Android/NativeAppGlue, wraps the NDK one
+#include <atomic>
+#include <new>
+#include <type_traits>
 #include <cstdio>
 #include <sys/resource.h>
 #include <sys/system_properties.h>
@@ -158,6 +161,24 @@ static FAutoConsoleVariableRef CVarEnableResizeNativeEvent(
 	TEXT(" 1: enabled (default)"),
 	ECVF_ReadOnly);
 
+int32 GAndroidAppGlueLegacy = 0;
+static FAutoConsoleVariableRef CVarAndroidAppGlueLegacy(
+	TEXT("Android.AppGlue.Legacy"),
+	GAndroidAppGlueLegacy,
+	TEXT("Use NDK glue semantics: unbounded UI-thread waits for lifecycle and window commands.\n")
+	TEXT("The InputWorker is fixed at activity creation (debug.ue.appglue.legacy=1 in non-Shipping).\n")
+	TEXT(" 0: engine behaviour (default)\n")
+	TEXT(" 1: legacy"),
+	ECVF_ReadOnly);
+
+int32 GAndroidAppGlueWindowDestroyedWaitMs = 2000;
+static FAutoConsoleVariableRef CVarAndroidAppGlueWindowDestroyedWaitMs(
+	TEXT("Android.AppGlue.WindowDestroyedWaitMs"),
+	GAndroidAppGlueWindowDestroyedWaitMs,
+	TEXT("How long surfaceDestroyed waits for the engine to release the window before returning (UI thread).\n")
+	TEXT("Input ANRs fire at 5 s (AOSP) / 10 s (Samsung). -1: unbounded (NDK behaviour). Default 2000."),
+	ECVF_ReadOnly);
+
 int32 GAndroidEnableMouse = 0;
 static FAutoConsoleVariableRef CVarEnableMouse(
 	TEXT("Android.EnableMouse"),
@@ -231,9 +252,15 @@ static constexpr char UECommandLineSetprop[] = "debug.ue.commandline";
 static int32_t HandleInputCB(struct android_app* app, AInputEvent* event); //Touch and key input events
 static void OnAppCommandCB(struct android_app* app, int32_t cmd); //Lifetime events
 
-static bool TryIgnoreClick(AInputEvent* event, size_t actionPointer);
+struct FAndroidInputEventCopy;
+static bool TryIgnoreClick(const FAndroidInputEventCopy& Event, size_t actionPointer);
 
-bool GAllowJavaBackButtonEvent = false;
+// Set once AndroidMain has filled the key tables and resolved GetAxes; the InputWorker reads them after this.
+static std::atomic<bool> GInputTablesReady{false};
+// Event-thread mirror of FAndroidWindow::GetHardwareWindow_EventThread() != nullptr, for DecideInputHandled.
+static std::atomic<bool> GInputHasHardwareWindow{false};
+
+std::atomic<bool> GAllowJavaBackButtonEvent{false};
 bool GHasInterruptionRequest = false;
 bool GIsInterrupted = false;
 
@@ -501,12 +528,34 @@ static void InitCommandLine()
 
 extern void AndroidThunkCpp_DismissSplashScreen();
 
-//Called in main thread for native window resizing
-static void OnNativeWindowResized(ANativeActivity* activity, ANativeWindow* window)
+static bool GAppGlueLegacyAtCreate = false;
+
+// Runs after PreInit, once device profiles and config rules have set the CVars.
+static void ApplyAndroidAppGlueConfig(struct android_app* state)
 {
-	static int8_t cmd = APP_CMD_WINDOW_RESIZED;
-	struct android_app* app = (struct android_app *)activity->instance;
-	write(app->msgwrite, &cmd, sizeof(cmd));
+	// ASIS (USE_ANDROID_STANDALONE) drives AndroidMain with its own dummy_state (activity == nullptr), which is not a
+	// glue app: the UE_AndroidAppGlue_* calls would misread it. A standalone build can still launch GameActivity as a
+	// real NativeActivity, which is, so this is a runtime check rather than an #if.
+	if (state->activity == nullptr)
+	{
+		return;
+	}
+
+	const bool bLegacy = GAndroidAppGlueLegacy || GAppGlueLegacyAtCreate;
+	UE_AndroidAppGlueConfig Config;
+	if (bLegacy)
+	{
+		UE_AndroidAppGlue_GetLegacyConfig(&Config);
+	}
+	else
+	{
+		UE_AndroidAppGlue_GetDefaultConfig(&Config);
+		Config.windowDestroyedWaitMs = GAndroidAppGlueWindowDestroyedWaitMs;
+	}
+	// Replaces patching activity->callbacks->onNativeWindowResized from the game thread after PreInit.
+	Config.bForwardWindowResized = GAndroidEnableNativeResizeEvent != 0;
+	UE_AndroidAppGlue_SetConfig(state, &Config);
+	UE_LOGF(LogAndroid, Log, "AppGlue config: legacy=%d windowDestroyedWaitMs=%d", bLegacy ? 1 : 0, Config.windowDestroyedWaitMs);
 }
 
 static void ApplyAndroidCompatConfigRules()
@@ -652,6 +701,9 @@ int32 AndroidMain(struct android_app* state)
 		ValidGamepadKeyCodes.Add(ValidGamepadKeyCodesList[i]);
 	}
 
+	// Publishes GetAxes and the key tables to the InputWorker thread (DecideInputHandled).
+	GInputTablesReady.store(true, std::memory_order_release);
+
 	FAndroidPlatformStackWalk::InitStackWalking();
 	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT(" wait for java activity onCreate to finish, GResumeMainInit=%d"), GResumeMainInit);
 
@@ -725,11 +777,7 @@ int32 AndroidMain(struct android_app* state)
 		return PreInitResult;
 	}
 
-	// register callback for native window resize
-	if (GAndroidEnableNativeResizeEvent)
-	{
-		state->activity->callbacks->onNativeWindowResized = OnNativeWindowResized;
-	}
+	ApplyAndroidAppGlueConfig(state);
 
 	// initialize HMDs
 	{
@@ -971,10 +1019,9 @@ static void* AndroidEventThreadWorker( void* param )
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("Entering event processing thread engine entry point"));
 	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEventThreadWorker(started), EventThreadID=%d"), EventThreadID);
 
-	ALooper* looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
-	ALooper_addFd(looper, state->msgread, LOOPER_ID_MAIN, ALOOPER_EVENT_INPUT, NULL,
-		&state->cmdPollSource);
-	state->looper = looper;
+	// Command source plus, with the InputWorker, the forwarded-input source. The glue no longer prepares a
+	// looper on the android_main thread for this to replace.
+	UE_AndroidAppGlue_AttachEventLooper(state);
 
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("Prepared looper for event thread"));
 
@@ -1067,11 +1114,217 @@ void* android_main(void* param)
 
 extern bool GAndroidGPUInfoReady;
 
-static bool TryIgnoreClick(AInputEvent* event, size_t actionPointer)
+// Android's MAX_POINTERS.
+constexpr int32 AndroidInputMaxPointers = 16;
+
+// Everything HandleInputCB used to read from the AInputEvent. Lets the InputWorker finish the event immediately
+// (DecideInputHandled) while processing happens later on the event thread (ProcessInput_EventThread), where the
+// window state lives. Sent through a pipe, so it must stay POD and <= UE_ANDROID_GLUE_MAX_INPUT_COPY.
+struct FAndroidInputEventCopy
 {
-	int pointerId = AMotionEvent_getPointerId(event, actionPointer);
-	int32 x = AMotionEvent_getX(event, actionPointer);
-	int32 y = AMotionEvent_getY(event, actionPointer);
+	int32 Type;
+	int32 Source;
+	int32 DeviceId;
+	int32 Action;
+	int32 Flags;
+	int32 KeyCode;
+	int32 MetaState;
+	int32 ButtonState;
+	int32 RawPointerCount;	// as reported, for range checks
+	bool bVirtualKeyboardShown;	// read once, so decide and process agree on where a key goes
+	int32 PointerCount;		// clamped to AndroidInputMaxPointers
+	int32 PointerId[AndroidInputMaxPointers];
+	float X[AndroidInputMaxPointers];
+	float Y[AndroidInputMaxPointers];
+
+	// Pointer-0 axis values; only meaningful when bHasAxes (GetAxes resolved from libandroid).
+	bool bHasAxes;
+	float AxisValues[UE_ARRAY_COUNT(AxisList)];
+	float AxisX;
+	float AxisY;
+	float RelativeX;
+	float RelativeY;
+	float VScroll;
+	float LTrigger;
+	float RTrigger;
+	float Brake;
+	float Gas;
+};
+static_assert(std::is_trivially_copyable_v<FAndroidInputEventCopy>);
+static_assert(sizeof(FAndroidInputEventCopy) <= UE_ANDROID_GLUE_MAX_INPUT_COPY);
+
+// InputWorker or event thread. No JNI, no event-thread state.
+static void CopyInputEvent(const AInputEvent* event, FAndroidInputEventCopy& Out)
+{
+	Out = FAndroidInputEventCopy();
+	Out.Type = AInputEvent_getType(event);
+	Out.Source = AInputEvent_getSource(event);
+	Out.DeviceId = AInputEvent_getDeviceId(event);
+	Out.bVirtualKeyboardShown = AndroidThunkCpp_IsVirtualKeyboardShown();
+
+	// GetAxes is published together with the key tables; before that, behave as if it were unavailable. Set for keys
+	// too: GetGamepadDeviceId classifies joystick key events by it, as the old code did with GetAxes != NULL.
+	const GetAxesType Axes = GInputTablesReady.load(std::memory_order_acquire) ? GetAxes : nullptr;
+	Out.bHasAxes = Axes != nullptr;
+
+	if (Out.Type == AINPUT_EVENT_TYPE_KEY)
+	{
+		Out.Action = AKeyEvent_getAction(event);
+		Out.Flags = AKeyEvent_getFlags(event);
+		Out.KeyCode = AKeyEvent_getKeyCode(event);
+		Out.MetaState = AKeyEvent_getMetaState(event);
+		return;
+	}
+
+	if (Out.Type != AINPUT_EVENT_TYPE_MOTION)
+	{
+		return;
+	}
+
+	Out.Action = AMotionEvent_getAction(event);
+	Out.Flags = AMotionEvent_getFlags(event);
+	Out.MetaState = AMotionEvent_getMetaState(event);
+	Out.ButtonState = AMotionEvent_getButtonState(event);
+	Out.RawPointerCount = (int32)AMotionEvent_getPointerCount(event);
+	Out.PointerCount = FMath::Min(Out.RawPointerCount, AndroidInputMaxPointers);
+	for (int32 Index = 0; Index < Out.PointerCount; ++Index)
+	{
+		Out.PointerId[Index] = AMotionEvent_getPointerId(event, Index);
+		Out.X[Index] = AMotionEvent_getX(event, Index);
+		Out.Y[Index] = AMotionEvent_getY(event, Index);
+	}
+
+	if (Out.bHasAxes && Out.RawPointerCount > 0)
+	{
+		for (int32 Axis = 0; Axis < UE_ARRAY_COUNT(AxisList); ++Axis)
+		{
+			Out.AxisValues[Axis] = Axes(event, AxisList[Axis], 0);
+		}
+		Out.AxisX = Axes(event, AMOTION_EVENT_AXIS_X, 0);
+		Out.AxisY = Axes(event, AMOTION_EVENT_AXIS_Y, 0);
+		Out.RelativeX = Axes(event, AMOTION_EVENT_AXIS_RELATIVE_X, 0);
+		Out.RelativeY = Axes(event, AMOTION_EVENT_AXIS_RELATIVE_Y, 0);
+		Out.VScroll = Axes(event, AMOTION_EVENT_AXIS_VSCROLL, 0);
+		Out.LTrigger = Axes(event, AMOTION_EVENT_AXIS_LTRIGGER, 0);
+		Out.RTrigger = Axes(event, AMOTION_EVENT_AXIS_RTRIGGER, 0);
+		Out.Brake = Axes(event, AMOTION_EVENT_AXIS_BRAKE, 0);
+		Out.Gas = Axes(event, AMOTION_EVENT_AXIS_GAS, 0);
+	}
+}
+
+static int32 GetGamepadDeviceId(const FAndroidInputEventCopy& Event)
+{
+	//Only pass on the device id if really a gamepad, joystick or dpad (allows menu and back to be treated as gamepad events)
+	if ((((Event.Source & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK) && Event.bHasAxes) ||
+		((Event.Source & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD) ||
+		((Event.Source & AINPUT_SOURCE_DPAD) == AINPUT_SOURCE_DPAD))
+	{
+		return Event.DeviceId;
+	}
+	return -1;
+}
+
+// The return value of the old HandleInputCB, computed without the event thread so the InputWorker can finish the
+// event at once. 1 = handled, 0 = let the framework continue dispatch (to Java). Must not use JNI or EventThread state.
+// Known differences from the old code, both unreachable in practice:
+// - a targeted pointer index that is out of range now returns 1 even if the touch would also have hit the virtual
+//   keyboard / web view ignore check (which returned 0); that check needs JNI and stays on the event thread.
+// - the targeted range check is >= (was <, which let an index equal to the count read past the pointers).
+static int32 DecideInputHandled(const FAndroidInputEventCopy& Event)
+{
+	if ((Event.Source & AINPUT_SOURCE_MOUSE) == AINPUT_SOURCE_MOUSE)
+	{
+		return 1;
+	}
+
+	if (Event.Type == AINPUT_EVENT_TYPE_MOTION)
+	{
+		const int32 actionType = Event.Action & AMOTION_EVENT_ACTION_MASK;
+		const size_t actionPointer = (size_t)((Event.Action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
+		const bool isActionTargeted = (actionType == AMOTION_EVENT_ACTION_POINTER_DOWN || actionType == AMOTION_EVENT_ACTION_POINTER_UP);
+
+		if (((Event.Source & AINPUT_SOURCE_CLASS_JOYSTICK) == AINPUT_SOURCE_CLASS_JOYSTICK) && Event.bHasAxes && actionType == AMOTION_EVENT_ACTION_MOVE)
+		{
+			return 1;
+		}
+
+		switch (actionType)
+		{
+		case AMOTION_EVENT_ACTION_DOWN:
+		case AMOTION_EVENT_ACTION_POINTER_DOWN:
+		case AMOTION_EVENT_ACTION_MOVE:
+		case AMOTION_EVENT_ACTION_UP:
+		case AMOTION_EVENT_ACTION_POINTER_UP:
+		case AMOTION_EVENT_ACTION_CANCEL:
+		case AMOTION_EVENT_ACTION_OUTSIDE:
+			break;
+		default:
+			return 0;
+		}
+
+		if (Event.RawPointerCount == 0)
+		{
+			return 1;
+		}
+		if (!GInputHasHardwareWindow.load(std::memory_order_acquire))
+		{
+			return 0;
+		}
+		// Plain bool owned by OpenGLDrv, read here off the event thread; NDK r27 libc++ has no std::atomic_ref.
+		if (!__atomic_load_n(&GAndroidGPUInfoReady, __ATOMIC_RELAXED))
+		{
+			return 1;
+		}
+		if (isActionTargeted && actionPointer >= (size_t)Event.PointerCount)
+		{
+			return 1;
+		}
+		// Touches are always passed on to Java as well.
+		return 0;
+	}
+
+	if (Event.Type == AINPUT_EVENT_TYPE_KEY)
+	{
+		// Before AndroidMain fills the tables they are empty, which made the old code return 0 for every key.
+		if (!GInputTablesReady.load(std::memory_order_acquire))
+		{
+			return 0;
+		}
+
+		const int32 keyCode = Event.KeyCode;
+		if (GetGamepadDeviceId(Event) >= 0 && ValidGamepadKeyCodes.Contains(keyCode))
+		{
+			return 1;
+		}
+		if (!MappedKeyCodes.Contains(keyCode))
+		{
+			return 0;
+		}
+		// forward key presses to UI if needed
+		if (Event.bVirtualKeyboardShown)
+		{
+			return 0;
+		}
+		// allow event to be generated for volume up and down, but conditionally allow system to handle it, too
+		if ((keyCode == AKEYCODE_VOLUME_UP || keyCode == AKEYCODE_VOLUME_DOWN) && FPlatformMisc::GetVolumeButtonsHandledBySystem())
+		{
+			return 0;
+		}
+		// optionally forward back button
+		if (keyCode == AKEYCODE_BACK && GAllowJavaBackButtonEvent.load(std::memory_order_relaxed))
+		{
+			return 0;
+		}
+		return 1;
+	}
+
+	return 0;
+}
+
+static bool TryIgnoreClick(const FAndroidInputEventCopy& Event, size_t actionPointer)
+{
+	int32 x = Event.X[actionPointer];
+	int32 y = Event.Y[actionPointer];
 
 	//ignore key down events click was within bounds
 	if (AndroidThunkCpp_VirtualInputIgnoreClick(x, y))
@@ -1081,24 +1334,25 @@ static bool TryIgnoreClick(AInputEvent* event, size_t actionPointer)
 	return false;
 }
 
-//Called from the event process thread
-static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
+// The body of the old HandleInputCB, reading the copy instead of the AInputEvent. Its return value now comes from
+// DecideInputHandled, so early-outs that only chose the return value are gone; the rest is unchanged.
+static void ProcessInput_EventThread(const FAndroidInputEventCopy& Event)
 {
-//	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("INPUT - type: %x, action: %x, source: %x, keycode: %x, buttons: %x"), AInputEvent_getType(event), 
-//		AMotionEvent_getAction(event), AInputEvent_getSource(event), AKeyEvent_getKeyCode(event), AMotionEvent_getButtonState(event));
+//	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("INPUT - type: %x, action: %x, source: %x, keycode: %x, buttons: %x"), Event.Type, 
+//		Event.Action, Event.Source, Event.KeyCode, Event.ButtonState);
 	check(IsInAndroidEventThread());
 
-	int32 EventType = AInputEvent_getType(event);
-	int32 EventSource = AInputEvent_getSource(event);
+	int32 EventType = Event.Type;
+	int32 EventSource = Event.Source;
 
 	if ((EventSource & AINPUT_SOURCE_MOUSE) == AINPUT_SOURCE_MOUSE)
 	{
 		static int32 previousButtonState = 0;
 
-		const int32 device = AInputEvent_getDeviceId(event);
-		const int32 action = AMotionEvent_getAction(event);
+		const int32 device = Event.DeviceId;
+		const int32 action = Event.Action;
 		const int32 actionType = action & AMOTION_EVENT_ACTION_MASK;
-		int32 buttonState = AMotionEvent_getButtonState(event);
+		int32 buttonState = Event.ButtonState;
 
 		if (!GAndroidEnableMouse)
 		{
@@ -1135,7 +1389,7 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 				}
 				previousButtonState = buttonState;
 			}
-			return 1;
+			return;
 		}
 
 //		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("-- EVENT: %d, device: %d, action: %x, actionType: %x, buttonState: %x"), EventType, device, action, actionType, buttonState);
@@ -1163,27 +1417,27 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 				FAndroidInputInterface::MouseButtonEvent(device, 2, bDown);
 			}
 			previousButtonState = buttonState;
-			return 1;
+			return;
 		}
 
 		if (actionType == AMOTION_EVENT_ACTION_SCROLL)
 		{
-			if (GetAxes)
+			if (Event.bHasAxes)
 			{
-				float WheelDelta = GetAxes(event, AMOTION_EVENT_AXIS_VSCROLL, 0);
+				float WheelDelta = Event.VScroll;
 
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Mouse scroll: %f"), WheelDelta);
 				FAndroidInputInterface::MouseWheelEvent(device, WheelDelta);
 			}
-			return 1;
+			return;
 		}
 
-		if (GetAxes && (actionType == AMOTION_EVENT_ACTION_MOVE || actionType == AMOTION_EVENT_ACTION_HOVER_MOVE))
+		if (Event.bHasAxes && (actionType == AMOTION_EVENT_ACTION_MOVE || actionType == AMOTION_EVENT_ACTION_HOVER_MOVE))
 		{
-			float XAbsolute = GetAxes(event, AMOTION_EVENT_AXIS_X, 0);
-			float YAbsolute = GetAxes(event, AMOTION_EVENT_AXIS_Y, 0);
-			float XRelative = GetAxes(event, AMOTION_EVENT_AXIS_RELATIVE_X, 0);
-			float YRelative = GetAxes(event, AMOTION_EVENT_AXIS_RELATIVE_Y, 0);
+			float XAbsolute = Event.AxisX;
+			float YAbsolute = Event.AxisY;
+			float XRelative = Event.RelativeX;
+			float YRelative = Event.RelativeY;
 
 			if (XRelative != 0.0f || YRelative != 0.0f)
 			{
@@ -1192,20 +1446,20 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 			}
 		}
 
-		return 1;
+		return;
 	}
 
 	if (EventType == AINPUT_EVENT_TYPE_MOTION)
 	{
-		int action = AMotionEvent_getAction(event);
+		int action = Event.Action;
 		int actionType = action & AMOTION_EVENT_ACTION_MASK;
 		size_t actionPointer = (size_t)((action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
 		bool isActionTargeted = (actionType == AMOTION_EVENT_ACTION_POINTER_DOWN || actionType == AMOTION_EVENT_ACTION_POINTER_UP);
-		int32 device = AInputEvent_getDeviceId(event);
+		int32 device = Event.DeviceId;
 
 		// trap Joystick events first, with fallthrough if there is no joystick support
 		if (((EventSource & AINPUT_SOURCE_CLASS_JOYSTICK) == AINPUT_SOURCE_CLASS_JOYSTICK) &&
-			(GetAxes != NULL) &&
+			Event.bHasAxes &&
 			(actionType == AMOTION_EVENT_ACTION_MOVE))
 		{
 			const int axisCount = sizeof(AxisList)/sizeof(int32_t);
@@ -1213,26 +1467,21 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 			// poll all the axes and forward to update controller state
 			for (int axis = 0; axis < axisCount; axis++)
 			{
-				float val = GetAxes( event, AxisList[axis], 0);
-				FAndroidInputInterface::JoystickAxisEvent(device, AxisList[axis], val);
+				FAndroidInputInterface::JoystickAxisEvent(device, AxisList[axis], Event.AxisValues[axis]);
 			}
 
 			// handle L/R trigger and Brake/Gas special (all in 0..1 range)
 			// LTRIGGER will either be LTRIGGER or BRAKE, whichever is larger
 			// RTRIGGER will either be RTRIGGER or GAS, whichever is larger
-			float ltrigger = GetAxes(event, AMOTION_EVENT_AXIS_LTRIGGER, 0);
-			float rtrigger = GetAxes(event, AMOTION_EVENT_AXIS_RTRIGGER, 0);
-			float brake = GetAxes(event, AMOTION_EVENT_AXIS_BRAKE, 0);
-			float gas = GetAxes(event, AMOTION_EVENT_AXIS_GAS, 0);
-			FAndroidInputInterface::JoystickAxisEvent(device, AMOTION_EVENT_AXIS_LTRIGGER, ltrigger > brake ? ltrigger : brake);
-			FAndroidInputInterface::JoystickAxisEvent(device, AMOTION_EVENT_AXIS_RTRIGGER, rtrigger > gas ? rtrigger : gas);
+			FAndroidInputInterface::JoystickAxisEvent(device, AMOTION_EVENT_AXIS_LTRIGGER, Event.LTrigger > Event.Brake ? Event.LTrigger : Event.Brake);
+			FAndroidInputInterface::JoystickAxisEvent(device, AMOTION_EVENT_AXIS_RTRIGGER, Event.RTrigger > Event.Gas ? Event.RTrigger : Event.Gas);
 
-			return 1;
+			return;
 		}
 		else
 		{
 			TArray<TouchInput> TouchesArray;
-			
+
 			TouchType type = TouchEnded;
 
 			switch (actionType)
@@ -1254,23 +1503,23 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 			case AMOTION_EVENT_ACTION_HOVER_ENTER:
 			case AMOTION_EVENT_ACTION_HOVER_MOVE:
 			case AMOTION_EVENT_ACTION_HOVER_EXIT:
-				return 0;
+				return;
 			default:
 				UE_LOGF(LogAndroid, Verbose, "Unknown AMOTION_EVENT %d ignored", actionType);
-				return 0;
+				return;
 			}
 
-			size_t pointerCount = AMotionEvent_getPointerCount(event);
+			size_t pointerCount = (size_t)Event.PointerCount;
 
 			if (pointerCount == 0)
 			{
-				return 1;
+				return;
 			}
 
 			ANativeWindow* Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
 			if (!Window)
 			{
-				return 0;
+				return;
 			}
 
 			int32_t Width = 0;
@@ -1285,39 +1534,39 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 			// make sure OpenGL context created before accepting touch events.. FAndroidWindow::GetScreenRect() may try to create it early from wrong thread if this is the first call
 			if (!GAndroidGPUInfoReady)
 			{
-				return 1;
+				return;
 			}
 			FPlatformRect ScreenRect = FAndroidWindow::GetScreenRect(true);
 
-			if (AndroidThunkCpp_IsVirtualKeyboardShown() && (type == TouchBegan || type == TouchMoved))
+			if (isActionTargeted && actionPointer >= pointerCount)
+			{
+				return;
+			}
+
+			if (Event.bVirtualKeyboardShown && (type == TouchBegan || type == TouchMoved))
 			{
 				//ignore key down events when the native input was clicked or when the keyboard animation is playing
-				if (TryIgnoreClick(event, actionPointer))
+				if (TryIgnoreClick(Event, actionPointer))
 				{
-					return 0;
+					return;
 				}
 			}
 			else if ((AndroidThunkCpp_IsWebViewShown() || AndroidThunkCpp_HasExtraIgnoreView()) && (type == TouchBegan || type == TouchMoved || type == TouchEnded))
 			{
 				//ignore key down events when the the a web view is visible
-				if (TryIgnoreClick(event, actionPointer) && ((EventSource & 0x80) != 0x80))
+				if (TryIgnoreClick(Event, actionPointer) && ((EventSource & 0x80) != 0x80))
 				{
 					UE_LOGF(LogAndroid, Verbose, "Received touch event %d - Ignored", type);
-					return 0;
+					return;
 				}
 				UE_LOGF(LogAndroid, Verbose, "Received touch event %d", type);
 			}
 			if (isActionTargeted)
 			{
-				if (actionPointer < 0 || pointerCount < (int)actionPointer)
-				{
-					return 1;
-				}
-
-				int pointerId = AMotionEvent_getPointerId(event, actionPointer);
-				float x = FMath::Min<float>(AMotionEvent_getX(event, actionPointer) / Width, 1.f);
+				int pointerId = Event.PointerId[actionPointer];
+				float x = FMath::Min<float>(Event.X[actionPointer] / Width, 1.f);
 				x *= (ScreenRect.Right - 1);
-				float y = FMath::Min<float>(AMotionEvent_getY(event, actionPointer) / Height, 1.f);
+				float y = FMath::Min<float>(Event.Y[actionPointer] / Height, 1.f);
 				y *= (ScreenRect.Bottom - 1);
 
 				UE_LOGF(LogAndroid, Verbose, "Received targeted motion event from pointer %zu (id %d) action %d: (%.2f, %.2f)", actionPointer, pointerId, action, x, y);
@@ -1334,11 +1583,11 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 			{
 				for (size_t i = 0; i < pointerCount; ++i)
 				{
-					int pointerId = AMotionEvent_getPointerId(event, i);
+					int pointerId = Event.PointerId[i];
 
-					float x = FMath::Min<float>(AMotionEvent_getX(event, i) / Width, 1.f);
+					float x = FMath::Min<float>(Event.X[i] / Width, 1.f);
 					x *= (ScreenRect.Right - 1);
-					float y = FMath::Min<float>(AMotionEvent_getY(event, i) / Height, 1.f);
+					float y = FMath::Min<float>(Event.Y[i] / Height, 1.f);
 					y *= (ScreenRect.Bottom - 1);
 
 					UE_LOGF(LogAndroid, Verbose, "Received motion event from index %zu (id %d) action %d: (%.2f, %.2f)", i, pointerId, action, x, y);
@@ -1370,30 +1619,23 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 #endif
 		}
 
-		return 0;
+		return;
 	}
 
 	if (EventType == AINPUT_EVENT_TYPE_KEY)
 	{
-		int keyCode = AKeyEvent_getKeyCode(event);
-		int keyFlags = AKeyEvent_getFlags(event);
+		int keyCode = Event.KeyCode;
+		int keyFlags = Event.Flags;
 		bool bSoftKey = (keyFlags & AKEY_EVENT_FLAG_SOFT_KEYBOARD) != 0;
 
 		STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("Received keycode: %d, softkey: %d"), keyCode, bSoftKey ? 1 : 0);
 
-		//Only pass on the device id if really a gamepad, joystick or dpad (allows menu and back to be treated as gamepad events)
-		int32 device = -1;
-		if ((((EventSource & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK) && (GetAxes != NULL)) ||
-			((EventSource & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD) ||
-			((EventSource & AINPUT_SOURCE_DPAD) == AINPUT_SOURCE_DPAD))
-		{
-			device = AInputEvent_getDeviceId(event);
-		}
+		int32 device = GetGamepadDeviceId(Event);
 
 		//Trap codes handled as possible gamepad events
 		if (device >= 0 && ValidGamepadKeyCodes.Contains(keyCode))
 		{
-			bool down = AKeyEvent_getAction(event) != AKEY_EVENT_ACTION_UP;
+			bool down = Event.Action != AKEY_EVENT_ACTION_UP;
 			FAndroidInputInterface::JoystickButtonEvent(device, keyCode, down);
 			STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("Received gamepad button: %d"), keyCode);
 		}
@@ -1401,52 +1643,131 @@ static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
 		{
 			STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("Received key event: %d"), keyCode);
 
-			// only handle mapped key codes
-			if (!MappedKeyCodes.Contains(keyCode))
+			// only handle mapped key codes; forward key presses to UI if needed
+			if (!MappedKeyCodes.Contains(keyCode) || Event.bVirtualKeyboardShown)
 			{
-				return 0;
-			}
-
-			// forward key presses to UI if needed 
-			if (AndroidThunkCpp_IsVirtualKeyboardShown())
-			{
-				return 0;
+				return;
 			}
 
 			if (bSoftKey ||
-				(GAndroidEnableHardwareKeyboard && !AndroidThunkCpp_IsVirtualKeyboardShown()) ||
+				(GAndroidEnableHardwareKeyboard && !Event.bVirtualKeyboardShown) ||
 				AlwaysAllowedKeyCodes.Contains(keyCode))
 			{
 				FDeferredAndroidMessage Message;
 
-				Message.messageType = AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_UP ? MessageType_KeyUp : MessageType_KeyDown;
+				Message.messageType = Event.Action == AKEY_EVENT_ACTION_UP ? MessageType_KeyUp : MessageType_KeyDown;
 				Message.KeyEventData.unichar = keyCode;
 				Message.KeyEventData.keyId = keyCode;
-				Message.KeyEventData.modifier = AKeyEvent_getMetaState(event);
-				Message.KeyEventData.isRepeat = AKeyEvent_getAction(event) == AKEY_EVENT_ACTION_MULTIPLE;
+				Message.KeyEventData.modifier = Event.MetaState;
+				Message.KeyEventData.isRepeat = Event.Action == AKEY_EVENT_ACTION_MULTIPLE;
 				FAndroidInputInterface::DeferMessage(Message);
 			}
-
-			// allow event to be generated for volume up and down, but conditionally allow system to handle it, too
-			if (keyCode == AKEYCODE_VOLUME_UP || keyCode == AKEYCODE_VOLUME_DOWN)
-			{
-				if (FPlatformMisc::GetVolumeButtonsHandledBySystem())
-				{
-					return 0;
-				}
-			}
-
-			// optionally forward back button
-			if (keyCode == AKEYCODE_BACK && GAllowJavaBackButtonEvent)
-			{
-				return 0;
-			}
 		}
+	}
+}
 
-		return 1;
+// Set while the InputWorker runs an onInputEvent chain that something else installed in front of HandleInputCB.
+struct FInputDecideContext
+{
+	FAndroidInputEventCopy* Copy;
+	bool bReachedEngine;
+};
+static thread_local FInputDecideContext* GInputDecideContext = nullptr;
+
+// NDK-compatible path (InputWorker disabled): same three steps, on the event thread. At the end of an interceptor
+// chain run by AppGlueInputDecideCB it only copies and decides; the copy is processed on the event thread as usual.
+static int32_t HandleInputCB(struct android_app* app, AInputEvent* event)
+{
+	if (FInputDecideContext* Context = GInputDecideContext)
+	{
+		CopyInputEvent(event, *Context->Copy);
+		Context->bReachedEngine = true;
+		return DecideInputHandled(*Context->Copy);
 	}
 
-	return 0;
+	check(IsInAndroidEventThread());
+
+	FAndroidInputEventCopy Copy;
+	CopyInputEvent(event, Copy);
+	const int32 Handled = DecideInputHandled(Copy);
+	ProcessInput_EventThread(Copy);
+	return Handled;
+}
+
+// InputWorker thread: the event is finished with this result as soon as we return.
+static int32_t AppGlueInputDecideCB(struct android_app* app, const AInputEvent* event, void* OutCopy, int32_t* bOutPost)
+{
+	FAndroidInputEventCopy* Copy = new (OutCopy) FAndroidInputEventCopy();
+
+	// The glue never calls onInputEvent on this path, so code that wraps it (UAC's raw input interceptor) would stop
+	// seeing input. Run the wrapper here instead: it still gets the live event before it is finished.
+	using FInputEventHandler = int32_t (*)(struct android_app*, AInputEvent*);
+	const FInputEventHandler Handler = __atomic_load_n(&app->onInputEvent, __ATOMIC_ACQUIRE);
+	if (Handler != nullptr && Handler != &HandleInputCB)
+	{
+		FInputDecideContext Context{Copy, false};
+		GInputDecideContext = &Context;
+		const int32_t Handled = Handler(app, const_cast<AInputEvent*>(event));
+		GInputDecideContext = nullptr;
+		// A wrapper that consumed the event without chaining leaves nothing for the engine to process.
+		*bOutPost = Context.bReachedEngine ? 1 : 0;
+		return Handled;
+	}
+
+	CopyInputEvent(event, *Copy);
+	*bOutPost = 1;
+	return DecideInputHandled(*Copy);
+}
+
+static void AppGlueInputProcessCB(struct android_app* app, const void* Copy)
+{
+	ProcessInput_EventThread(*static_cast<const FAndroidInputEventCopy*>(Copy));
+}
+
+// UI thread, before surfaceDestroyed waits. Presenting to a lost surface already just drops frames
+// (CanCreateSwapchainOnDemand/RecreateSwapchainOnFail are false); this stops the RHIs creating new surfaces on a
+// window whose BufferQueue the framework may abandon once the wait times out. Cleared when TERM_WINDOW is processed.
+static void AppGlueWindowGoingAwayCB(struct android_app* app, ANativeWindow* Window)
+{
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AppGlue: window %p going away"), Window);
+	FAndroidWindow::SetWindowGoingAway(Window, true);
+}
+
+// UI thread: the event thread is too stuck to reach APP_CMD_DESTROY, so exit the way that handler would have.
+static void AppGlueDestroyTimedOutCB(struct android_app* app)
+{
+	extern void AndroidThunkCpp_ForceQuit();
+	AndroidThunkCpp_ForceQuit();
+}
+
+// UI thread; may run before the engine is initialised, so low-level logging only.
+static void AppGlueWaitFinishedCB(struct android_app* app, int8_t Cmd, int32_t WaitedMs, int32_t bTimedOut)
+{
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AppGlue: UI thread waited %d ms for cmd %d%s"), WaitedMs, Cmd,
+		bTimedOut ? TEXT(" (deadline hit, continuing)") : TEXT(""));
+	// TODO: breadcrumb + EventWorker/RT/GT callstack capture through the crash reporter on bTimedOut.
+}
+
+// Called by the glue on the UI thread inside ANativeActivity_onCreate, before any callback: no engine config yet.
+extern "C" void UE_AndroidAppGlue_GetInitialSettings(UE_AndroidAppGlueConfig* OutConfig, UE_AndroidAppGlueHooks* OutHooks)
+{
+	UE_AndroidAppGlue_GetDefaultConfig(OutConfig);
+#if !UE_BUILD_SHIPPING
+	char Value[PROP_VALUE_MAX];
+	if (__system_property_get("debug.ue.appglue.legacy", Value) > 0 && Value[0] == '1')
+	{
+		UE_AndroidAppGlue_GetLegacyConfig(OutConfig);
+		GAppGlueLegacyAtCreate = true;
+	}
+#endif
+
+	FMemory::Memzero(*OutHooks);
+	OutHooks->onWindowGoingAway = AppGlueWindowGoingAwayCB;
+	OutHooks->onWaitFinished = AppGlueWaitFinishedCB;
+	OutHooks->onDestroyTimedOut = AppGlueDestroyTimedOutCB;
+	OutHooks->inputDecide = AppGlueInputDecideCB;
+	OutHooks->inputProcess = AppGlueInputProcessCB;
+	OutHooks->inputCopySize = sizeof(FAndroidInputEventCopy);
 }
 
 static bool IsStartupMoviePlaying()
@@ -1685,7 +2006,9 @@ static void OnAppCommandCB(struct android_app* app, int32_t cmd)
 	// Set event thread's view of the window dimensions:
 	{
 		ANativeWindow* DimensionWindow = app->pendingWindow ? app->pendingWindow : app->window;
-		if (DimensionWindow)
+		// After a bounded surfaceDestroyed gave up, this can be the abandoned window: still a valid pointer (refs held),
+		// but Android 10 reports -ENODEV (-19) for its size, which must not reach the cached dimensions.
+		if (DimensionWindow && ANativeWindow_getWidth(DimensionWindow) >= 0 && ANativeWindow_getHeight(DimensionWindow) >= 0)
 		{
 			FAndroidWindow::SetWindowDimensions_EventThread(DimensionWindow);
 		}
@@ -1769,6 +2092,7 @@ static void OnAppCommandCB(struct android_app* app, int32_t cmd)
 		}
 
 		FAppEventManager::GetInstance()->HandleWindowClosed_EventThread();
+		FAndroidWindow::SetWindowGoingAway(app->window, false);
 		bHasWindow = false;
 		break;
 	case APP_CMD_LOST_FOCUS:
@@ -1991,6 +2315,8 @@ static void OnAppCommandCB(struct android_app* app, int32_t cmd)
 		break;
 	}
 
+	GInputHasHardwareWindow.store(FAndroidWindow::GetHardwareWindow_EventThread() != nullptr, std::memory_order_release);
+
 	if (EventHandlerEvent)
 	{
 		EventHandlerEvent->Trigger();
@@ -2147,7 +2473,7 @@ void JNICALL UE::Jni::FNativeCalls::HandleCustomTouchEvent(JNIEnv* jenv, jclass 
 
 void JNICALL UE::Jni::FNativeCalls::AllowJavaBackButtonEvent(JNIEnv* jenv, jclass clazz, jboolean allow)
 {
-	GAllowJavaBackButtonEvent = (allow == JNI_TRUE);
+	GAllowJavaBackButtonEvent.store(allow == JNI_TRUE, std::memory_order_relaxed);
 }
 
 bool WaitForAndroidLoseFocusEvent(double TimeoutSeconds)

@@ -118549,6 +118549,7 @@
     <File Name="Engine/Source/ThirdParty/Licenses/Academy Color Encoding System Core Transforms_v2.0.license" Hash="a3294a8c862b07e4327a3feac9657261ecfcb035" />
     <File Name="Engine/Source/ThirdParty/Licenses/AdvancedSharpAdbClient_v3.4.14.license" Hash="0f1c80e67abcefae6bcb67dad8c5ba392d5f6089" />
     <File Name="Engine/Source/ThirdParty/Licenses/AgilitySDK_v1.619.5.license" Hash="e154a0bda55039426b6cfcb3fd74630ce4dafe60" />
+    <File Name="Engine/Source/ThirdParty/Licenses/Android NDK native_app_glue (The Android Open Source Project)_vr27c (NDK 27.2.12479018).license" Hash="8d9a66231d8228b9f1a8fce4e6f764137d7346b3" />
     <File Name="Engine/Source/ThirdParty/Licenses/Animation Compression Library Plugin_v2.1.0.LICENSE" Hash="b47d3ce9d19dc71ee150c234b1c23dfc72dddf76" />
     <File Name="Engine/Source/ThirdParty/Licenses/Animation Compression Library_V2.1.0.LICENSE" Hash="a6c1965d39fbd22fa51f9e647cf48d80dcef1a3a" />
     <File Name="Engine/Source/ThirdParty/Licenses/Asio C++ Library v1.30.2.license" Hash="22f0ee40f4d04156e1bb6c7c9766dbfc8f2593af" />
@@ -185116,6 +185117,7 @@
     <Blob Hash="8d96e4531731bd7f37d976a6182a50b018771d90" Size="1594" PackHash="d188fe7037d657b86968b226ddc9fda4c1bb63c9" PackOffset="2094356" />
     <Blob Hash="8d9915b60340719ecc2e0790397f954d2f33e2ea" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="444489" />
     <Blob Hash="8d99bf32419cf155a969cabe4299bf05c3f6e2f6" Size="98750" PackHash="20d3537b9686380bce9e8e248f40d933da64ba79" PackOffset="35622" />
+    <Blob Hash="8d9a66231d8228b9f1a8fce4e6f764137d7346b3" Size="11669" PackHash="54eaf343a09a80eda8102aeca1247219672f5b6e" PackOffset="8" />
     <Blob Hash="8d9b65471fa61f4496817dde70b6d877330cb31f" Size="6980" PackHash="fac1bb7fd59f40bf15c28123d8d3bc17f63eb28a" PackOffset="725240" />
     <Blob Hash="8d9c04fada0253cbef4db3882499892549637fb2" Size="4568" PackHash="5a775aff97d7d79fbf08570e774bae3bfb2d45c3" PackOffset="1302108" />
     <Blob Hash="8d9d9de92586d7827a4055156a57655a86497bf6" Size="8864" PackHash="5a775aff97d7d79fbf08570e774bae3bfb2d45c3" PackOffset="1935824" />
@@ -229229,6 +229231,7 @@
     <Pack Hash="54d400be6250b6c650f6e0e9a6a5d6e20b67bf71" Size="2095240" CompressedSize="956652" RemotePath="UnrealEngine-53565776" />
     <Pack Hash="54d40e30d593440e9901a9b8057931cb4056f016" Size="2096056" CompressedSize="872192" RemotePath="UnrealEngine-53566873" />
     <Pack Hash="54d5dd80e5ef5a7f886395139370ae3a982df06f" Size="4594" CompressedSize="1414" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="54eaf343a09a80eda8102aeca1247219672f5b6e" Size="11677" CompressedSize="4087" RemotePath="UnrealEngine-59910538" />
     <Pack Hash="54ef0e342e36a07628067af60d8dafb921904d69" Size="2093878" CompressedSize="558519" RemotePath="UnrealEngine-51469752" />
     <Pack Hash="54f7ba557d7db2d6b1f4d271cb6753d85e8de20c" Size="856510" CompressedSize="163350" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="54f8bbe05a5c4ed1f68731972c91a0c0710d0c98" Size="1011" CompressedSize="595" RemotePath="UnrealEngine-56993705" />

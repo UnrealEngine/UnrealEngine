@@ -71,6 +71,12 @@ public:
 	static APPLICATIONCORE_API void AcquireWindowRef(ANativeWindow* InWindow);
 	static APPLICATIONCORE_API void ReleaseWindowRef(ANativeWindow* InWindow);
 
+	// The framework is destroying this window (surfaceDestroyed). Once the UI thread stops waiting for TERM_WINDOW its
+	// BufferQueue can be abandoned while the engine still holds the window, so RHIs must not create new surfaces on it.
+	// Set on the UI thread before the wait, cleared once TERM_WINDOW for it has been processed.
+	static APPLICATIONCORE_API void SetWindowGoingAway(ANativeWindow* InWindow, bool bGoingAway);
+	static APPLICATIONCORE_API bool IsWindowGoingAway(const ANativeWindow* InWindow);
+
 	// This returns the current hardware window as set from the event thread.
 	static APPLICATIONCORE_API void* GetHardwareWindow_EventThread();
 	static APPLICATIONCORE_API void SetHardwareWindow_EventThread(void* InWindow);

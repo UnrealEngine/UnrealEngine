@@ -681,11 +681,8 @@ namespace UnrealBuildTool
 			string extension = Path.GetExtension(sourceFile.AbsolutePath).ToUpperInvariant();
 			if (extension == ".C")
 			{
-				if (sourceFile.AbsolutePath.Equals(GetNativeGluePath(), StringComparison.Ordinal))
-				{
-					// Remove visibility settings for android native glue. Since it doesn't decorate with visibility attributes.
-					arguments.RemoveAll(x => x.StartsWith("-fvisibility", StringComparison.Ordinal));
-				}
+				// The NDK native glue is no longer force-added (engine copy in Launch exports with JNIEXPORT), so its
+				// -fvisibility exception is gone.
 				// remove any PCH includes - mostly for the force-added .c files in Launch as those will attempt to have the PCH used that was made with .cpp language
 				arguments.RemoveAll(x => x.StartsWith("-include-pch", StringComparison.Ordinal));
 			}
@@ -989,11 +986,6 @@ namespace UnrealBuildTool
 			return false;
 		}
 
-		private static string GetNativeGluePath()
-		{
-			return Environment.GetEnvironmentVariable("NDKROOT") + "/sources/android/native_app_glue/android_native_app_glue.c";
-		}
-
 		private static string GetCpuFeaturesPath()
 		{
 			return Environment.GetEnvironmentVariable("NDKROOT") + "/sources/android/cpufeatures/cpu-features.c";
@@ -1088,8 +1080,8 @@ namespace UnrealBuildTool
 			// Deal with Launch module special if first time seen
 			if (!_hasHandledLaunchModule.Contains(compileEnvironment.Architecture) && (moduleName.Equals("Launch", StringComparison.Ordinal) || moduleName.Equals("AndroidLauncher", StringComparison.Ordinal)))
 			{
-				// Directly added NDK files for NDK extensions
-				modifiedInputFiles.Add(FileItem.GetItemByPath(GetNativeGluePath()));
+				// The native activity glue is engine source now (Launch/Private/Android/AndroidNativeAppGlue.cpp);
+				// adding the NDK android_native_app_glue.c as well would define ANativeActivity_onCreate twice.
 				// Deal with dynamic modules removed by architecture
 				GenerateEmptyLinkFunctionsForRemovedModules(modifiedInputFiles, compileEnvironment.Architecture, moduleName, outputDir, graph);
 
