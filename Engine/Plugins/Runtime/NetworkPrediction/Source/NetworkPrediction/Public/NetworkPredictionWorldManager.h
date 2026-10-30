@@ -5,6 +5,7 @@
 
 #include "Services/NetworkPredictionServiceRegistry.h"
 #include "NetworkPredictionSerialization.h"
+#include "NetworkPredictionSettings.h"
 #include "NetworkPredictionTickFunctions.h"
 
 #include "NetworkPredictionWorldManager.generated.h"
@@ -95,12 +96,17 @@ public:
 
 	const FNetworkPredictionSettings& GetSettings() const { return Settings; }
 
+	/** The settings this world copied from UNetworkPredictionSettingsObject when it started. */
+	UFUNCTION(meta = (PythonCallable), Category = "Network Prediction")
+	FNetworkPredictionSettings GetLatchedSettings() const { return Settings; }
+
 	const FFixedTickState& GetFixedTickState() const { return FixedTickState; }
 	const FVariableTickState& GetVariableTickState() const { return VariableTickState; }
 
 	// How this world's phases are actually being scheduled. Resolved once during startup rather than read from
 	// Settings, because settings can be edited while the world runs and switching schedulers mid frame would
 	// leave a partially advanced frame stranded between the two paths.
+	UFUNCTION(meta = (PythonCallable), Category = "Network Prediction")
 	ENetworkPredictionTickPhaseMode GetTickPhaseMode() const { return ResolvedTickPhaseMode; }
 
 	// Phase tick functions, for systems that want to order themselves against a specific phase.

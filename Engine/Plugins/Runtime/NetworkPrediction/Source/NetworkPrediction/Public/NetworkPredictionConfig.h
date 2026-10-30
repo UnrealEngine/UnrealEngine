@@ -5,7 +5,7 @@
 #include "NetworkPredictionConfig.generated.h"
 
 // Must be kept in sync with ENP_TickingPolicy
-UENUM()
+UENUM(meta=(PythonType))
 enum class ENetworkPredictionTickingPolicy : uint8
 {
 	// Client ticks at local frame rate. Server ticks clients independently at client input cmd rate.
@@ -18,7 +18,7 @@ enum class ENetworkPredictionTickingPolicy : uint8
 ENUM_CLASS_FLAGS(ENetworkPredictionTickingPolicy);
 
 // How the NetworkPrediction phases (input production, simulation ticking, frame finalization) are scheduled within the game frame.
-UENUM()
+UENUM(meta=(PythonType))
 enum class ENetworkPredictionTickPhaseMode : uint8
 {
 	// All phases run back to back from FWorldDelegates::OnWorldPreActorTick, before any world tick group begins.
@@ -39,7 +39,7 @@ enum class ENetworkPredictionLocalInputPolicy : uint8
 };
 
 // Must be kept in sync with ENP_NetworkLOD. Note: SimExtrapolate Not currently implemented so it is hidden
-UENUM()
+UENUM(meta=(PythonType))
 enum class ENetworkLOD : uint8
 {
 	Interpolated	= 1 << 0,
