@@ -3,6 +3,7 @@
 import { CommandBar, CommandBarButton, DefaultButton, FontIcon, HoverCard, HoverCardType, ICommandBarItemProps, IconButton, IContextualMenuItem, IPlainCardProps, Label, Link, MessageBar, MessageBarType, mergeStyles, Modal, PrimaryButton, Spinner, SpinnerSize, Stack, Text, TextField, DirectionalHint } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { MetadataRef, TestPhaseRef, TestPhaseStatus } from "./testData";
 import { TestIssue, TestIssueProxy, TestIssueType, testIssueHandler } from "./testIssue";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
@@ -15,6 +16,7 @@ import { JobContext } from "./phaseCompare";
 import { ChangeButton } from "horde/components/ChangeButton";
 import { getHordeTheme } from "horde/styles/theme";
 import { TestIssueContext, issueStyles, getCustomClasses, sectionTitleBackground, sectionTitleEdge } from "./testAutomationIssueContext";
+import { getPhaseViewUrl, handleLinkClick } from "./testAutomationLinks";
 import { ConfirmChangeIssueModal, AssociateExternalIssueModal, NavigateToIssueFn, TestIssueStatus, TestIssueDisplayName, TestIssueDisplayNameSimple, TestIssueSummary, TestIssueRelatedHint } from "./testAutomationIssueList";
 
 const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onIssueChange?: (issue?: TestIssueType) => void }> = observer(({ issue, statusContext, onIssueChange }) => {
@@ -790,7 +792,8 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                                         className={customClasses.actionBar}
                                         styles={{ root: { padding: "2px 6px 2px 6px" } }}
                                         iconProps={{ iconName: "Timeline" }}
-                                        onClick={() => { onClick(selectedMeta) }}
+                                        href={selectedMeta.testDataId ? getPhaseViewUrl(selectedMeta.testDataId, selectedMeta.key) : undefined}
+                                        onClick={(ev) => handleLinkClick(ev, () => onClick(selectedMeta))}
                                         text="History"
                                     />
                                 }
@@ -963,6 +966,7 @@ export type PhaseInfo = {
 
 // compact TestIssueDetails without a TestIssueContext, for pages with no single stream/test to scope one to
 export const TestIssueDetailsCompact: React.FC<{ issue: TestIssueProxy, testNames: Map<string, string>, phases: Map<string, PhaseInfo>, streamsResolved: boolean }> = observer(({ issue, testNames, phases, streamsResolved }) => {
+    const navigate = useNavigate();
 
     const [saveError, setSaveError] = useState<string | undefined>();
     const [externalAssociationShown, setExternalAssociationShown] = useState(false);
@@ -1118,10 +1122,11 @@ export const TestIssueDetailsCompact: React.FC<{ issue: TestIssueProxy, testName
                                                     return map;
                                                 }, new Map<string, string[]>());
                                                 const metaValues = Array.from(new Set(Array.from(info.metas).map(m => m.getValue('Platform') || m.getValues().at(0))));
+                                                const phaseHref = info.sessionId && info.ref.key ? getPhaseViewUrl(info.sessionId, info.ref.key) : undefined;
                                                 return <Stack key={phaseId} horizontal wrap verticalAlign="center" tokens={{ childrenGap: 5 }}>
                                                     {outcomeIcon}
-                                                    {info.sessionId && info.ref.key
-                                                        ? <Link style={nameStyle} href={`/test-automation?session=${info.sessionId}&phase=${info.ref.key}`} target="_blank" title="Open phase details">
+                                                    {phaseHref
+                                                        ? <Link style={nameStyle} href={phaseHref} onClick={(ev) => handleLinkClick(ev, () => navigate(phaseHref))} title="Open phase details">
                                                             {phaseName}
                                                         </Link>
                                                         : <Text style={nameStyle} title={phaseName}>{phaseName}</Text>

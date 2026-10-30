@@ -20,6 +20,7 @@ import { TestIssuesSplitPanel } from "./testAutomationIssue";
 import { testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
 import { testTeamHandler } from "./testTeam";
+import { getSessionHref } from "./testAutomationLinks";
 import { teamColorBorder, TeamPicker, teamPickValue } from "./testAutomationTeam";
 
 /// Colors
@@ -762,8 +763,9 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
         if (session.testDataId) {
             handler.setSearchParam('session', session.testDataId);
         }
-        else if (session.jobId && session.stepId) {
-            window.open(`/job/${session.jobId}?step=${session.stepId}`, '_blank');
+        else {
+            const href = getSessionHref(session);
+            if (href) window.open(href, '_blank');
         }
     }, []);
 

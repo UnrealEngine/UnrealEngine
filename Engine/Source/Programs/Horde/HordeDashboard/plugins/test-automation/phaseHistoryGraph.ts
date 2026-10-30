@@ -7,6 +7,7 @@ import { getShortNiceTime } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
 import { getPhaseSessionStatusColor,  SessionListSelector } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server";
+import { findSessionById, getSessionHref, isPlainLeftClick } from "./testAutomationLinks";
 import { timelineHandler, Margin, constructTimeline, calculateAverageSessionFrequencyHours, getSessionsNearTimeFactory, sliceAround } from "./timelineGraph";
 
 // Handle bad "@types/d3" types, fix if addressed upstream
@@ -376,9 +377,14 @@ export class PhaseHistoryGraph {
                 this.updateTooltip(absTx, absTy, desc);
             }
 
+            this.updateLinkAnchor(mouseX, mouseY);
+
         }
 
         const handleMouseLeave = (event: any) => {
+
+            this.linkAnchor?.style("display", "none");
+            this.linkAnchorItemId = undefined;
 
             if (this.tooltipItem) {
                 tooltip.style("display", "none");
@@ -395,6 +401,13 @@ export class PhaseHistoryGraph {
         }
 
         const handleMouseClick = (event: any) => {
+
+            if (!isPlainLeftClick(event)) return;
+            if (this.linkAnchorIsFallback && (this.linkAnchor?.node() as Element | null)?.contains(event.target as Node)) {
+                // browser opens the job page in a new tab through the anchor
+                return;
+            }
+            event.preventDefault();
 
             const mouseX = _d3.pointer(event)[0];
             const mouseY = _d3.pointer(event)[1];
@@ -426,16 +439,46 @@ export class PhaseHistoryGraph {
                     setCircleStatus(this.tooltipItem.circleSelection, this.tooltipItem.items, this.tooltipItem.index);
                     const desc = getInfoSession(this.tooltipItem.items, this.tooltipItem.index);
                     this.updateTooltip(undefined, undefined, desc);
+                    this.updateLinkAnchor(_d3.pointer(event)[0], _d3.pointer(event)[1]);
                 }
                 event.preventDefault();
             }
             
         }
 
+        // Last child so it sits above every other element
+        this.linkAnchor = svg.append("a").attr("class", "session-link").style("display", "none");
+        this.linkAnchorItemId = undefined;
+        this.linkAnchor.append("rect").attr("width", 16).attr("height", 16).attr("fill", "transparent").style("cursor", "pointer");
+
         svg.on("mousemove", (event) => handleMouseMove(event));
         svg.on("mouseleave", (event) => handleMouseLeave(event));
         svg.on("click", (event) => handleMouseClick(event));
         svg.on("wheel", (event) => handleMouseWheel(event));
+    }
+
+    private updateLinkAnchor(mouseX: number, mouseY: number) {
+        const item = this.tooltipItem?.items[this.tooltipItem.index];
+        if (!item || !this.linkAnchor) {
+            this.linkAnchor?.style("display", "none");
+            this.linkAnchorItemId = undefined;
+            this.linkAnchorIsFallback = false;
+            return;
+        }
+        if (this.linkAnchorItemId !== item.id) {
+            const testSession = findSessionById(this.status.sessions.get(this.meta)?.history, item.sessionId);
+            this.linkAnchorHref = getSessionHref(testSession ?? item, this.phase);
+            this.linkAnchorIsFallback = !!this.linkAnchorHref && !testSession?.testDataId;
+            this.linkAnchorItemId = item.id;
+            if (!this.linkAnchorHref) {
+                this.linkAnchor.style("display", "none");
+            } else {
+                this.linkAnchor.attr("href", this.linkAnchorHref).attr("target", () => (this.linkAnchorIsFallback ? "_blank" : null)).style("display", null).raise();
+            }
+        }
+        if (this.linkAnchorHref) {
+            this.linkAnchor.select("rect").attr("x", mouseX - 8).attr("y", mouseY - 8);
+        }
     }
 
     updateTooltip(x?: number, y?: number, html?: string) {
@@ -513,6 +556,10 @@ export class PhaseHistoryGraph {
     sessions: PhaseSessionResult[] = [];
 
     tooltip?: DivSelectionType;
+    linkAnchor?: SelectionBaseType;
+    private linkAnchorItemId?: string;
+    private linkAnchorHref?: string;
+    private linkAnchorIsFallback = false;
     tooltipItem?: {index: number, items: PhaseSessionResult[], sessionId: string, delta: number, circleSelection: SelectionBaseType};
 
     private _averageSessionFrequencyHours?: number;

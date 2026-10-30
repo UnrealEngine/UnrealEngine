@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useRef, memo, useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestSessionDetails, TestPhaseStatus, MetadataRef, TestNameRef } from "./testData";
 import { TestPhaseOutcome } from './api';
+import { getSessionHref } from "./testAutomationLinks";
 import dashboard from "horde/backend/Dashboard";
 import { ChangeButton } from "horde/components/ChangeButton";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
@@ -47,7 +48,12 @@ const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseK
                     reverse={isFromGridView}
                     onClick={(session) => {
                         const testSession = metaStatus?.history.find(s => s.id === session.sessionId);
-                        !!testSession?.testDataId && handler.setSearchParam('session', testSession.testDataId);
+                        if (testSession?.testDataId) {
+                            handler.setSearchParam('session', testSession.testDataId);
+                        } else {
+                            const href = getSessionHref(testSession ?? session);
+                            if (href) window.open(href, '_blank');
+                        }
                     }}
                 />}
                 <Stack grow horizontalAlign="end" style={{ marginBottom: 16, marginRight: 16}}>
@@ -296,7 +302,7 @@ const PhaseFilter: React.FC<{phases: TestPhaseStatus[], selected?: string[], onC
             />
 }
 
-export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHandler, onDismiss: () => void }> = observer(({ testDataId, handler, onDismiss }) => {
+export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHandler }> = observer(({ testDataId, handler }) => {
     const [sessionDetails, setSessionDetails] = useState<TestSessionDetails | undefined>(undefined);
     const [filteredPhases, setFilteredPhases] = useState<TestPhaseStatus[]>([]);
     const [focusPhase, setFocusPhase] = useState<string>();
@@ -433,16 +439,6 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                 }
                 {!sessionDetails && !handler.testDataQueryLoading &&
                     <Stack grow tokens={{childrenGap: 3}} style={{height: '100%'}}>
-                        <Stack horizontal verticalAlign="start" tokens={{childrenGap: 10}}>
-                            <Stack grow />
-                            <Stack style={{ paddingBottom: 4 }}>
-                                <IconButton
-                                    iconProps={{ iconName: 'Cancel' }}
-                                    ariaLabel="Close phase view"
-                                    onClick={onDismiss}
-                                />
-                            </Stack>
-                        </Stack>
                         <Stack horizontalAlign='center' style={{ padding: 12 }}>
                             <Text style={styles.textLarge}>No Data</Text>
                         </Stack>
@@ -579,14 +575,6 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                             updateFilter(phaseFiltersContext.filterTestPhases(testId, sessionDetails.phases, true) as TestPhaseStatus[]);
                                         })}/>
                                 </TooltipHost>
-                            </Stack>
-
-                            <Stack style={{ paddingBottom: 4 }}>
-                                <IconButton
-                                    iconProps={{ iconName: 'Cancel' }}
-                                    ariaLabel="Close phase view"
-                                    onClick={onDismiss}
-                                />
                             </Stack>
                         </Stack>
                         <Stack style={{ paddingTop: 3, paddingLeft: 16, paddingBottom: 3, paddingRight: 3, overflow: !selectedPhase.current? 'auto' : 'hidden', height: '100%'}} grow>

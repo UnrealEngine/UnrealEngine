@@ -12,6 +12,7 @@ import { MetaSelectorContext, PhaseStatusGroup, MetadataItem } from "./phaseGrid
 import { TestIssuesModal } from "./testAutomationIssue";
 import { KnownTestIssueHoverCard, testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
+import { getSessionHref } from "./testAutomationLinks";
 
 const metaWidth = 20;
 const phaseRowHeight = 44;
@@ -107,11 +108,15 @@ const PhaseHistoryWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelec
         const testStatus = MetaSelectorContext.getTestStatus(handler, context.test);
         if (!context.selectedMeta || !testStatus) return;
         const metaStatus = testStatus.sessions.get(context.selectedMeta.meta);
-        const testDataId = metaStatus?.history.find(s => s.id === session.sessionId)?.testDataId;
+        const historySession = metaStatus?.history.find(s => s.id === session.sessionId);
+        const testDataId = historySession?.testDataId;
         if (!!testDataId) {
             handler.setSearchParam('session', testDataId);
             handler.setSearchParam('phase', group.phase.key);
             context.setSelectedPhase(group.phase.key);
+        } else {
+            const href = getSessionHref(historySession ?? session);
+            if (href) window.open(href, '_blank');
         }
     }, [group, handler, context]);
 

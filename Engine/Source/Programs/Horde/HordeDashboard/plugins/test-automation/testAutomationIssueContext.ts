@@ -114,6 +114,12 @@ export const getCustomClasses = () => {
             '.ms-Button--commandBar': {
                backgroundColor: background
             },
+            'a&.ms-Button': {
+               color: theme.palette.neutralPrimary
+            },
+            'a&.ms-Button:hover': {
+               color: theme.palette.neutralDark
+            },
          }
       },
       actionBarAlt: {

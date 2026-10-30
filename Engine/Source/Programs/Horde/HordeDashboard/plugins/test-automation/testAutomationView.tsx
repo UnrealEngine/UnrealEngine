@@ -11,7 +11,8 @@ import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { NoMetaValue, TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
-import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, SessionStatusBar, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
+import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, PhaseViewLink, SessionStatusBar, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
+import { getPhaseViewUrl } from "./testAutomationLinks";
 import { TestPhasesView } from "./testAutomationPhaseView";
 import { JobStepTestDataItem } from "./api";
 
@@ -703,10 +704,10 @@ const JobStepTestsSelectionModal: React.FC<{ jobId: string, stepId: string }> = 
                             <Spinner size={SpinnerSize.large} />
                         </Stack>
                     }
-                    {!!tests && tests.length &&
-                        tests.map((test, i) =>  <Stack key={`${test.testKey}-${i}`} tokens={{childrenGap: 15}} horizontal verticalAlign="end"
-                                                styles={{root: {borderBottom: `1px solid ${color}`, padding: '8px 2px', cursor: 'pointer', selectors: {':hover': {backgroundColor: color}}}}}
-                                                onClick={() => navigate(`?session=${test.testDataId}`)}>
+                    {!!tests && tests.length > 0 &&
+                        tests.map((test, i) =>  <PhaseViewLink key={`${test.testKey}-${i}`} href={getPhaseViewUrl(test.testDataId)} onNavigate={() => navigate(`?session=${test.testDataId}`)} style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
+                            <Stack tokens={{childrenGap: 15}} horizontal verticalAlign="end"
+                                                styles={{root: {borderBottom: `1px solid ${color}`, padding: '8px 2px', cursor: 'pointer', selectors: {':hover': {backgroundColor: color}}}}}>
                                                 <Stack horizontal verticalAlign="center">
                                                     {!!test.details &&
                                                         <Stack style={{ paddingLeft: 0, paddingTop: 1, paddingRight: 4 }}>
@@ -718,7 +719,8 @@ const JobStepTestsSelectionModal: React.FC<{ jobId: string, stepId: string }> = 
                                                     </Stack>
                                                 </Stack>
                                                 <Stack>{!!test.details && SessionStatusBar(test.details, 200, 10)}</Stack>
-                                            </Stack>)
+                                            </Stack>
+                        </PhaseViewLink>)
                     }
                     {!!tests && tests.length === 0 &&
                         <Text>No report found</Text>
@@ -769,11 +771,7 @@ export const TestAutomationView: React.FC = () => {
                         <JobStepTestsSelectionModal jobId={jobId} stepId={stepId} />
                     }
                     {initialized && !!testDataId &&
-                        <TestPhasesView testDataId={testDataId} handler={handler}
-                            onDismiss={() => {
-                                handler.removeSearchParam('session');
-                                handler.removeSearchParam('phase');
-                            }} />
+                        <TestPhasesView testDataId={testDataId} handler={handler} />
                     }
                     {initialized && !!handler.stream && !!testId && !testDataId &&
                         <TestPhasesGridView testId={testId} handler={handler}

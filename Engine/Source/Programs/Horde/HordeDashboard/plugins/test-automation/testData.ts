@@ -11,6 +11,7 @@ import { IPhaseFilter } from './testAutomationCommon';
 import { ITestIssueData, TestIssue, TestIssueProxy, TestPhaseOutcomeChain } from './testIssue';
 import type { ITestTeamData, TestTeam, TestTeamProxy } from './testTeam';
 import { StoreKey, userStorage } from './testAutomationUserStorage';
+import { hasSessionDeepLink } from './testAutomationLinks';
 
 export const defaultQueryWeeks = 2;
 // volume safety net for the Test Health list's whole-stream fetch, not a statistical sample size
@@ -1317,6 +1318,7 @@ export class TestDataHandler {
         this.pendingTestSessions = new Map();
         this.pendingCommitBackfills = new Map();
         this.loaded = false;
+        this.streamQueryDeferred = false;
     }
 
     syncSearchParam(search: string) {
@@ -1327,6 +1329,9 @@ export class TestDataHandler {
                 this.setFilterUpdated();
             }
             this.setSearchUpdated();
+        }
+        if (this.streamQueryDeferred && !hasSessionDeepLink(this.search)) {
+            this.queryStreamUnlessDeferred(this.filterState.stream);
         }
     }
 
@@ -1770,6 +1775,15 @@ export class TestDataHandler {
                     .map(([streamId, ]) => streamId).toArray();
     }
 
+    private queryStreamUnlessDeferred(streamId?: StreamId) {
+        if (hasSessionDeepLink(this.search)) {
+            this.streamQueryDeferred = true;
+            return;
+        }
+        this.streamQueryDeferred = false;
+        this.query(streamId);
+    }
+
     private queueHistoryReplace() {
         this.nextHistoryReplace = true;
     }
@@ -1868,7 +1882,7 @@ export class TestDataHandler {
         });
 
         if (needUpdate) {
-            this.query(state.stream);
+            this.queryStreamUnlessDeferred(state.stream);
             return true;
         }
 
@@ -2375,7 +2389,7 @@ export class TestDataHandler {
                     this.setFilterUpdated();
                 }
             }
-            this.query(this.filterState.stream);
+            this.queryStreamUnlessDeferred(this.filterState.stream);
         }
     }
 
@@ -2616,6 +2630,9 @@ export class TestDataHandler {
     private filterRestored = false;
     private search: TestDataFilterSearchParams = new TestDataFilterSearchParams();
     filterState: TestDataState = {};
+
+    // whole-stream pass skipped while a session deep link is open, run once it closes
+    private streamQueryDeferred = false;
 
     private nextHistoryReplace?: boolean;
 

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { Callout, DefaultButton, FontIcon, IconButton, mergeStyles, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption, Link } from "@fluentui/react";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, Fragment } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
 import { TestOutcome } from './api';
@@ -9,7 +9,8 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, SameNameMetaMask, StreamSelector, styles, TestViewType, testViewIcons } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, SameNameMetaMask, StreamSelector, styles, TestViewType, testViewIcons, PhaseViewLink } from "./testAutomationCommon";
+import { getSessionHref, handleLinkClick } from "./testAutomationLinks";
 import { TestHistoryGraph } from "./testHistoryGraph";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { issueStyles } from "./testAutomationIssueContext";
@@ -216,10 +217,17 @@ const getHoverClass = (): string =>
 
 type ChipTagProps = {
     text: string, borderColor: string, title?: string, onClick?: (viaKeyboard: boolean) => void, style?: React.CSSProperties,
-    chipRef?: (el: HTMLElement | null) => void, onMouseEnter?: () => void, onMouseLeave?: () => void
+    chipRef?: (el: HTMLElement | null) => void, onMouseEnter?: () => void, onMouseLeave?: () => void, href?: string
 };
 
-const ChipTag: React.FC<ChipTagProps> = observer(({ text, borderColor, title, onClick, style, chipRef, onMouseEnter, onMouseLeave }) => {
+const ChipTag: React.FC<ChipTagProps> = observer(({ text, borderColor, title, onClick, style, chipRef, onMouseEnter, onMouseLeave, href }) => {
+    if (href) {
+        return <a ref={chipRef} className={onClick ? mergeStyles(issueStyles.linkTagSmall, getHoverClass()) : mergeStyles(issueStyles.linkTagSmall)} title={title}
+            style={{ borderColor: borderColor, fontSize: 11, padding: "1px 5px", cursor: "pointer", whiteSpace: 'nowrap', userSelect: 'none', ...style, color: 'inherit', textDecoration: 'none' }}
+            onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave} href={href}
+            onClick={onClick ? (ev) => handleLinkClick(ev, () => onClick(false)) : (ev) => ev.stopPropagation()}
+            onKeyDown={onClick ? (ev) => { if (ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); onClick(true); } } : undefined}><span className="text">{text}</span></a>;
+    }
     return <span ref={chipRef} className={onClick ? mergeStyles(issueStyles.linkTagSmall, getHoverClass()) : mergeStyles(issueStyles.linkTagSmall)} title={title}
         role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined}
         style={{ borderColor: borderColor, fontSize: 11, padding: "1px 5px", cursor: onClick ? "pointer" : "default", whiteSpace: 'nowrap', userSelect: 'none', ...style }}
@@ -234,7 +242,7 @@ const ChipTag: React.FC<ChipTagProps> = observer(({ text, borderColor, title, on
         } : undefined}><span className="text">{text}</span></span>;
 });
 
-type OverflowItem = { key: string, label: string, detail: string, color: string, onClick: () => void };
+type OverflowItem = { key: string, label: string, detail: string, color: string, onClick: () => void, href?: string };
 
 // "+N" chip expanding on hover (or Enter) into a list of chips
 const OverflowChip: React.FC<{ text: string, borderColor: string, items: OverflowItem[] }> = ({ text, borderColor, items }) => {
@@ -259,7 +267,7 @@ const OverflowChip: React.FC<{ text: string, borderColor: string, items: Overflo
                 <Stack style={{ padding: 8, maxWidth: 400, maxHeight: 300, overflowY: 'auto' }} tokens={{ childrenGap: 4 }}>
                     {items.map((item, index) =>
                         <ChipTag key={`${index}_${item.key}`} text={item.label} borderColor={item.color} title={item.detail} style={{ alignSelf: 'flex-start' }}
-                            onClick={() => { close(); item.onClick(); }} />
+                            onClick={() => { close(); item.onClick(); }} href={item.href} />
                     )}
                 </Stack>
             </Callout>
@@ -379,12 +387,11 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
             calloutProps: { isBeakVisible: true }
         }
     
-        metaElements.push(
-            <Stack key={`test_summary_button_${session.id}`} className={`horde-no-darktheme ${styles.metaitem}`} style={{ cursor: "pointer", backgroundColor: metaElements.length % 2 ? colorA : colorB, paddingTop: 2, paddingBottom: 2 }}
-                onClick={(ev) => {
-                    ev.stopPropagation();
-                    onDetailsClick(session);
-                }}>
+        const rowKey = `test_summary_button_${session.id}`;
+        const href = getSessionHref(session);
+        const row = (
+            <Stack className={`horde-no-darktheme ${styles.metaitem}`} style={{ cursor: "pointer", backgroundColor: metaElements.length % 2 ? colorA : colorB, paddingTop: 2, paddingBottom: 2 }}
+                onClick={href ? undefined : (ev) => ev.stopPropagation()}>
                 <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false}>
                     <Stack horizontal verticalAlign="center">
                         <Stack horizontal verticalAlign="center" style={{ minWidth: SUMMARY_ROW_INFO_WIDTH, flexShrink: 0 }}>
@@ -410,6 +417,9 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                 </HoverCard>
             </Stack>
         );
+        metaElements.push(href
+            ? <PhaseViewLink key={rowKey} href={href} onNavigate={() => onDetailsClick(session)} style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>{row}</PhaseViewLink>
+            : <Fragment key={rowKey}>{row}</Fragment>);
     });
  
     const testFailedFactor = Math.ceil(testFailed / (testTotal || 1) * 50) / 50;
@@ -465,8 +475,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
         session.phasesFailedCount > 0 ? `${session.phasesFailedCount} ${statusTexts.get(TestOutcome.Failure)}` : undefined
     ].filter(s => !!s).join(", ");
 
-    const renderChip = (key: string, text: string, borderColor: string, title: string, onClick?: () => void): JSX.Element => {
-        return <ChipTag key={key} text={text} borderColor={borderColor} title={title} onClick={onClick ? () => onClick() : undefined} />;
+    const renderChip = (key: string, text: string, borderColor: string, title: string, onClick?: () => void, href?: string): JSX.Element => {
+        return <ChipTag key={key} text={text} borderColor={borderColor} title={title} onClick={onClick ? () => onClick() : undefined} href={href} />;
     }
 
     const maxDaysBehind = outOfSyncMetas.reduce((max, m) => Math.max(max, m.daysBehind), 0);
@@ -517,10 +527,10 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                 }
 
                 <Stack grow horizontal wrap verticalAlign="center" tokens={{ childrenGap: 4 }}>
-                    {failingChips.map(m => renderChip(`fail_${m.session.id}`, getChipLabel(m), worstColor([m]), describeFailure(m.session), () => onDetailsClick(m.session)))}
+                    {failingChips.map(m => renderChip(`fail_${m.session.id}`, getChipLabel(m), worstColor([m]), describeFailure(m.session), () => onDetailsClick(m.session), getSessionHref(m.session)))}
                     {failingOverflow.length > 0 &&
                         <OverflowChip text={`+${failingOverflow.length}`} borderColor={worstColor(failingOverflow)}
-                            items={failingOverflow.map(m => ({ key: m.session.id, label: getChipLabel(m), detail: describeFailure(m.session), color: worstColor([m]), onClick: () => onDetailsClick(m.session) }))} />
+                            items={failingOverflow.map(m => ({ key: m.session.id, label: getChipLabel(m), detail: describeFailure(m.session), color: worstColor([m]), onClick: () => onDetailsClick(m.session), href: getSessionHref(m.session) }))} />
                     }
                     {maxDaysBehind >= MIN_DAYS_BEHIND_CALLOUT &&
                         <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 3 }} title={outOfSyncTitle}>
@@ -614,8 +624,9 @@ export const TestSummary: React.FC<{ handler: TestDataHandler }> = ({ handler })
         if (session.testDataId) {
             handler.setSearchParam('session', session.testDataId);
         }
-        else if (session.jobId && session.stepId) {
-            window.open(`/job/${session.jobId}?step=${session.stepId}`, '_blank');
+        else {
+            const href = getSessionHref(session);
+            if (href) window.open(href, '_blank');
         }
     }, []);
 

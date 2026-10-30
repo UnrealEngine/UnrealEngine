@@ -12,6 +12,8 @@ import { getHordeStyling } from "horde/styles/Styles";
 import { GetUserResponse } from "horde/backend/Api";
 import { UserSelect } from "horde/components/UserSelect";
 import { Markdown } from "horde/base/components/Markdown";
+import { useNavigate } from "react-router-dom";
+import { handleLinkClick } from "./testAutomationLinks";
 
 import * as d3 from "d3";
 
@@ -484,6 +486,12 @@ export const PhaseHistoryGraphWidget: React.FC<{test: TestNameRef, phaseKey: str
 
     return <div id={graph_container_id} className="phase-history" style={{ userSelect: "none", position: "relative" }} ref={(ref: HTMLDivElement) => setContainer(ref)}/>
 });
+
+export const PhaseViewLink: React.FC<{ href: string, onNavigate?: () => void, title?: string, style?: React.CSSProperties, className?: string, children?: React.ReactNode }> = ({ href, onNavigate, title, style, className, children }) => {
+    const navigate = useNavigate();
+    return <a href={href} title={title} style={style} className={className}
+        onClick={(ev) => handleLinkClick(ev, () => onNavigate ? onNavigate() : navigate(href))}>{children}</a>;
+};
 
 export const getStreamOptions = (streams: string[], onClick: (stream: string) => void, selected?: string): IContextualMenuProps => {
     const projectItems: Map<string, Map<string, IContextualMenuItem[]>> = new Map();
