@@ -24,9 +24,10 @@ namespace UE
 //   - Take the lock like before. Simple!
 //   - Free the lock like before too.
 // - In the closed (transactional):
-//   - Unlock() decrements `TransactionalLockCount` and registers the on-commit handler (if not 
-//     already registered) to perform the deferred unlock to the underlying mutex, if not rebalanced
-//     in the transaction with a lock.
+//   - Unlock() decrements `TransactionalLockCount`.
+//     If the nest has no handlers yet, this thread held the mutex before the transaction.
+//     Unlock() then registers an on-commit handler for the deferred unlock, unless a lock rebalances it.
+//     It also registers an on-abort handler that clears ownership.
 //   - During locking we query `TransactionalLockCount`:
 //     * -1 means the transaction performed an Unlock() before the lock, so the underlying mutex 
 //       must have been locked prior to the start of the transaction. `TransactionalLockCount` is
@@ -299,19 +300,40 @@ private:
 	{
 		check(AutoRTFM::IsClosed() || AutoRTFM::IsCommittingOrAborting());
 
+#if DO_GUARD_SLOW
+		// Diagnostic only: reading the owner costs a nest ID lookup on every Unlock().
 		if (State->IsOwnedByAnotherThread())
 		{
 			ensureMsgf(false, TEXT("Unlock() within a transaction of a mutex that another thread's transaction holds"));
 			return true;
 		}
+#endif
 
 		ensure(State->TransactionalLockCount >= 0 && State->TransactionalLockCount <= 1);
 
 		State->TransactionalLockCount--;
-		// Use an on-commit handler to unlock the underlying mutex if not balanced with a lock
-		// before the transaction commits.
-		MaybeRegisterCommitHandler();
+
+		// No handlers yet means this nest has not locked the mutex, so this thread held it before the transaction.
+		if (!State->bRegisteredCommitHandler)
+		{
+			RegisterHeldBeforeTransactionHandlers();
+		}
 		return true;
+	}
+
+	// Registers handlers when Unlock() is the nest's first use of a mutex this thread held before the transaction.
+	// The on-commit handler performs the deferred unlock unless a lock rebalances it.
+	// The on-abort handler clears ownership, and the thread keeps the mutex.
+	void RegisterHeldBeforeTransactionHandlers()
+	{
+		RegisterCommitHandler();
+
+		// We use a helper class to ensure that the state is still alive when OnAbort runs.
+		// An earlier abort handler may have unlocked the mutex, letting another nest take ownership.
+		UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
+		{
+			State->ClearOwnershipIfOwned();
+		};
 	}
 
 	// Called when the underlying mutex is locked for the first time within a transaction nest.
@@ -333,36 +355,35 @@ private:
 		};
 	}
 	
-	// Registers an on-commit handler (if it hasn't been already registered for this transaction
-	// nest) to unlock the underlying mutex if the transaction unlocked more times than locked.
+	// Registers the on-commit handler unless this transaction nest has already registered it.
 	void MaybeRegisterCommitHandler()
 	{
 		if (!State->bRegisteredCommitHandler)
 		{
-			State->bRegisteredCommitHandler = true;
-			State->TakeOwnership();
-
-			// We use a helper class to ensure that the state is still alive when OnCommit runs.
-			UE_AUTORTFM_ONCOMMIT(State = FCaptureWithReference(this->State))
-			{
-				// Unlock if there are excess unlocks or a transactional lock was balanced.
-				// Clear transaction state before releasing the mutex.
-				const bool bUnlock = State->TransactionalLockCount < 0 ||
-					(State->bTransactionallyLocked && State->TransactionalLockCount == 0);
-				State->ResetTransactionState();
-				if (bUnlock)
-				{
-					State->MutexUnlock();
-				}
-			};
-
-			// Clear ownership on abort even if this nest never acquired the underlying mutex.
-			// A later owner must be preserved if an earlier handler already unlocked it.
-			UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
-			{
-				State->ClearOwnership();
-			};
+			RegisterCommitHandler();
 		}
+	}
+
+	// Takes ownership and registers an on-commit handler that unlocks the underlying mutex if the transaction unlocked more times than locked.
+	// Callers register the on-abort handler that clears ownership.
+	void RegisterCommitHandler()
+	{
+		State->bRegisteredCommitHandler = true;
+		State->TakeOwnership();
+
+		// We use a helper class to ensure that the state is still alive when OnCommit runs.
+		UE_AUTORTFM_ONCOMMIT(State = FCaptureWithReference(this->State))
+		{
+			// Unlock if there are excess unlocks or a transactional lock was balanced.
+			// Clear transaction state before releasing the mutex.
+			const bool bUnlock = State->TransactionalLockCount < 0 ||
+				(State->bTransactionallyLocked && State->TransactionalLockCount == 0);
+			State->ResetTransactionState();
+			if (bUnlock)
+			{
+				State->MutexUnlock();
+			}
+		};
 	}
 
 	struct FState final
@@ -405,9 +426,17 @@ private:
 			OwnerNestId.store(AutoRTFM::ForTheRuntime::GetCurrentThreadNestId(), std::memory_order_relaxed);
 		}
 
-		// Clear only this nest's ownership. An earlier abort handler may have unlocked the mutex,
-		// allowing another nest to acquire it. Compare-exchange failure is valid; do not assert.
+		// Clears ownership in handlers that run while this thread still holds the underlying mutex.
+		// No other nest can own the mutex, though an earlier handler may already have cleared ownership.
 		AUTORTFM_OPEN void ClearOwnership()
+		{
+			checkSlow(!IsOwnedByAnotherThread());
+			OwnerNestId.store(0, std::memory_order_relaxed);
+		}
+
+		// Clears ownership only if this nest still owns the mutex.
+		// Compare-exchange failure is valid: another nest may have taken ownership after an earlier handler unlocked the mutex.
+		AUTORTFM_OPEN void ClearOwnershipIfOwned()
 		{
 			uint32 Expected = AutoRTFM::ForTheRuntime::GetCurrentThreadNestId();
 			OwnerNestId.compare_exchange_strong(Expected, 0, std::memory_order_relaxed);

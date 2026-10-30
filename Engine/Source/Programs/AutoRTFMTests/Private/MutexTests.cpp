@@ -728,6 +728,82 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	if constexpr (bSupportsUnbalancedLockingInTransaction)
 	{
+		// The child's abort rolls back its handler registration, so the parent must register again.
+		SECTION("Lock Outside, Commit(Abort(Unlock), Unlock)")
+		{
+			MutexType Mutex;
+			Mutex.Lock();
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::Testing::Abort([&]
+				{
+					Mutex.Unlock();
+					AutoRTFM::AbortTransaction();
+				});
+
+				RequireLocked(Mutex);
+				Mutex.Unlock();
+			});
+
+			RequireNotLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	if constexpr (bSupportsUnbalancedLockingInTransaction)
+	{
+		// The child's handlers move to the parent, which clears ownership when it aborts.
+		SECTION("Lock Outside, Abort(Commit(Unlock))")
+		{
+			MutexType Mutex;
+			Mutex.Lock();
+
+			AutoRTFM::Testing::Abort([&]
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					Mutex.Unlock();
+				});
+
+				RequireLocked(Mutex);
+				AutoRTFM::AbortTransaction();
+			});
+
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+		}
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	if constexpr (bSupportsUnbalancedLockingInTransaction)
+	{
+		SECTION("Lock Outside, Commit(Commit(Unlock), Lock)")
+		{
+			MutexType Mutex;
+			Mutex.Lock();
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::Testing::Commit([&]
+				{
+					Mutex.Unlock();
+				});
+
+				Mutex.Lock();
+			});
+
+			RequireLocked(Mutex);
+			Mutex.Unlock();
+		}
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	if constexpr (bSupportsUnbalancedLockingInTransaction)
+	{
 		SECTION("Contended Lock")
 		{
 			// These subtests do not support transactional retries.
@@ -1055,6 +1131,59 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 				});
 
 				RequireLocked(Mutex);
+			}
+		}
+
+		if constexpr (bSupportsUnbalancedLockingInTransaction)
+		{
+			// The abort handler releases the mutex before the mutex's own handler clears ownership.
+			SECTION("Lock, Transact(Unlock, Unlock-On-Abort, Abort)")
+			{
+				// The abort handler's Unlock() is not idempotent, so run the body once.
+				AutoRTFMTestUtils::FScopedRetry NoRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+				MutexType Mutex;
+				Mutex.Lock();
+
+				AutoRTFM::Testing::Abort([&]
+				{
+					Mutex.Unlock();
+
+					AutoRTFM::OnAbort([&]
+					{
+						Mutex.Unlock();
+					});
+
+					AutoRTFM::AbortTransaction();
+				});
+
+				RequireNotLocked(Mutex);
+			}
+		}
+
+		if constexpr (bSupportsUnbalancedLockingInTransaction)
+		{
+			SECTION("Lock, Transact(Unlock-On-Abort, Unlock, Abort)")
+			{
+				// The abort handler's Unlock() is not idempotent, so run the body once.
+				AutoRTFMTestUtils::FScopedRetry NoRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+				MutexType Mutex;
+				Mutex.Lock();
+
+				AutoRTFM::Testing::Abort([&]
+				{
+					AutoRTFM::OnAbort([&]
+					{
+						Mutex.Unlock();
+					});
+
+					Mutex.Unlock();
+
+					AutoRTFM::AbortTransaction();
+				});
+
+				RequireNotLocked(Mutex);
 			}
 		}
 	}
@@ -2470,8 +2599,8 @@ TEMPLATE_TEST_CASE("MutexTests.ContentionBetweenTransactionsOnDifferentThreads",
 }
 
 // Test contention between aborting nests and nests that commit and relock.
-// This does not verify ClearOwnership's compare-exchange: an unconditional store also passes
-// because closed Lock() retries after losing ownership. A test that detects this bug is still needed.
+// Closed Lock() retries after losing ownership, so this cannot detect a nest wiping another nest's ownership.
+// MutexTests.AbortHandlerUnlockPreservesAnotherNestsOwnership covers that.
 TEMPLATE_TEST_CASE("MutexTests.AbortAndReacquireContention", "",
 	UE::FTransactionallySafeMutex,
 	UE::FTransactionallySafeRecursiveMutex,
@@ -2515,7 +2644,7 @@ TEMPLATE_TEST_CASE("MutexTests.AbortAndReacquireContention", "",
 					Counter += 1;
 					if (bAborts)
 					{
-						// Releases the mutex in one handler and clears ownership in a later one.
+						// The abort handler clears ownership, then releases the mutex.
 						AutoRTFM::AbortTransaction();
 					}
 					Mutex.Unlock();
@@ -2550,6 +2679,81 @@ TEMPLATE_TEST_CASE("MutexTests.AbortAndReacquireContention", "",
 	// Ownership is clear afterwards, so an ordinary lock still works.
 	Mutex.Lock();
 	Mutex.Unlock();
+}
+
+// An abort handler that unlocks a mutex held from before the transaction lets another nest take it.
+// The aborting nest's own abort handler runs later and must not clear the other nest's ownership.
+// Without ownership, the other nest's relock fails its spin on a mutex it holds and retries.
+TEST_CASE("MutexTests.AbortHandlerUnlockPreservesAnotherNestsOwnership")
+{
+	// Both transactions must run once so that the other nest's body count shows a retry.
+	AutoRTFMTestUtils::FScopedRetry NoRetry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+	// Suppress retry logs if the other nest does retry.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogCore, ELogVerbosity::Warning);
+
+	enum EState
+	{
+		Initial,
+		OtherNestOwns,
+		AbortFinished,
+	};
+
+	UE::FTransactionallySafeMutex Mutex;
+	AutoRTFMTestUtils::TThreadEvent<EState> Event{Initial};
+	std::atomic<int> OtherBodyRuns{0};
+	std::thread Other;
+
+	Mutex.Lock();
+
+	AutoRTFM::Testing::Abort([&]
+	{
+		Mutex.Unlock();
+
+		// Runs before the mutex's own abort handler, which was registered by the Unlock() above.
+		AutoRTFM::OnAbort([&]
+		{
+			Mutex.Unlock();
+
+			Other = std::thread([&] AUTORTFM_OPEN
+			{
+				AutoRTFM::Transact([&]
+				{
+					int BodyRun = 0;
+					UE_AUTORTFM_OPEN
+					{
+						BodyRun = OtherBodyRuns.fetch_add(1, std::memory_order_relaxed) + 1;
+					};
+
+					Mutex.Lock();
+
+					// Hand over only once: a retried body must not reset the event.
+					if (BodyRun == 1)
+					{
+						UE_AUTORTFM_OPEN
+						{
+							Event.Signal(OtherNestOwns);
+							Event.Wait(AbortFinished);
+						};
+					}
+
+					Mutex.Unlock();
+					Mutex.Lock();
+					Mutex.Unlock();
+				});
+			});
+
+			Event.Wait(OtherNestOwns);
+		});
+
+		AutoRTFM::AbortTransaction();
+	});
+
+	Event.Signal(AbortFinished);
+	Other.join();
+
+	REQUIRE(!Event.HasTimedOut());
+	REQUIRE(OtherBodyRuns.load() == 1);
+	REQUIRE(!Mutex.IsLocked());
 }
 
 // TryLock() fails while another nest owns the mutex and succeeds after it commits.
