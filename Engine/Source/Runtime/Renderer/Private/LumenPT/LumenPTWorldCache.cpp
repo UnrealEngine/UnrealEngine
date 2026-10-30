@@ -174,7 +174,7 @@ class FLumenPTWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(uint32, bWorldCacheDirectLighting)
 		SHADER_PARAMETER(uint32, bWorldCacheIndirectLighting)
 		SHADER_PARAMETER(uint32, WorldCacheDebugMode)
-		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs)
+		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
@@ -242,7 +242,7 @@ class FLumenPTWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderBa
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryList)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheSelectedEntry)
-		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs)
+		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
