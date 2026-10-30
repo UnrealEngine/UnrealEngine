@@ -221,6 +221,12 @@ bool FTmvMediaFrameMipStructuredBuffer::TryUpdateMipInfo(const FTmvMediaFrameMip
 		return false;
 	}
 
+	// A virtualized mip goes to the shared tile pool when it's enabled, and only RequestAllocation binds a buffer to it.
+	if (InMipInfo.IsVirtualized() && UE::TmvMedia::IsSharedTilePoolEnabled())
+	{
+		return false;
+	}
+
 	// For the tiled layout, it is just a big memory buffer, we only care for a compatible size.
 	// Use budgeted size: virtualized buffers are smaller than worst-case, so a
 	// pool-keyed lookup by AllocSize will already match same-budget mips of the
@@ -776,7 +782,6 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 
 	FBufferRHIRef  OldUploadRef       = UploadBufferRef;
 	void*          OldUploadMapped    = UploadBufferMapped;
-	FBufferRHIRef  OldShaderAccessRef = ShaderAccessBufferRef;
 
 	// Synchronization: this method runs on the media decode thread (not the
 	// game thread), so FRenderCommandFence is unavailable (it asserts
@@ -786,7 +791,7 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 	FEvent* const GrowDoneEventPtr = GrowDoneEvent.Get();
 
 	ENQUEUE_RENDER_COMMAND(GrowMipBuffer)(
-		[OldUploadRef, OldUploadMapped, OldShaderAccessRef, OldAllocSize, NewAllocSize, &Result, GrowDoneEventPtr]
+		[OldUploadRef, OldUploadMapped, OldAllocSize, NewAllocSize, &Result, GrowDoneEventPtr]
 		(FRHICommandListImmediate& RHICmdList)
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TmvConverter_AllocateBuffer, "TmvConverter.MipRender.Grow");
@@ -814,14 +819,16 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 				Result.NewShaderAccess = RHICmdList.CreateBuffer(DestDesc);
 				Result.NewSRV = RHICmdList.CreateShaderResourceView(Result.NewShaderAccess, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Result.NewShaderAccess));
 
-				// Copy the previously-decoded slot bytes from the old shader-access
-				// buffer to the new one. Only the first OldAllocSize bytes hold
-				// valid data; the remainder is uninitialized and will be filled
-				// by future per-tile decodes.
-				if (OldShaderAccessRef.IsValid() && OldAllocSize > 0)
+				// Copy the previously-decoded slot bytes to the new shader-access
+				// buffer. Only the first OldAllocSize bytes hold valid data; the
+				// remainder is uninitialized and will be filled by future per-tile
+				// decodes. The old upload buffer holds the same bytes as the old
+				// shader-access buffer, and unlike it can't share an ID3D12Resource
+				// with the new one, which CopyBufferRegion doesn't allow.
+				if (OldUploadRef.IsValid() && OldAllocSize > 0)
 				{
 					RHICmdList.Transition(FRHITransitionInfo(Result.NewShaderAccess, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
-					RHICmdList.CopyBufferRegion(Result.NewShaderAccess, 0, OldShaderAccessRef, 0, OldAllocSize);
+					RHICmdList.CopyBufferRegion(Result.NewShaderAccess, 0, OldUploadRef, 0, OldAllocSize);
 					RHICmdList.Transition(FRHITransitionInfo(Result.NewShaderAccess, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
 				}
 			}
