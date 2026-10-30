@@ -185,6 +185,13 @@ function addNotice(text) {
 	++logState.displayed;
 }
 
+// one line per row, as shown, named after the selection
+function saveDisplayed() {
+	const text = Array.from(document.getElementById('logPane').children).map(row => row.textContent).join('\n');
+	const parts = isServerSource() ? ['server'] : [currentSource() || 'all', $('#logNode').val(), $('#logEdge').val()];
+	saveTextFile(text + '\n', ['robomerge'].concat(parts.filter(p => p), [saveFileTimestamp()]).join('-') + '.log');
+}
+
 function failureText(xhr) {
 	// a login redirect comes back as a page, not JSON
 	const text = xhr.status === 200 ? 'Your session may have expired. Reload the page.' : (xhr.responseText || xhr.statusText || '');
@@ -450,5 +457,6 @@ function loadSources() {
 }
 
 $(function () {
+	$('#logSave').on('click', saveDisplayed);
 	loadSources();
 });
