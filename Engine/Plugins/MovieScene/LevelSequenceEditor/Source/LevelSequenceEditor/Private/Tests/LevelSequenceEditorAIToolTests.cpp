@@ -90,7 +90,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"AddActorsByName", "AddSpawnableFromInstance", "AddSpawnableFromClass", "BakeTransformWithSettings",
 		"FixActorReferences", "AddActorsToBinding", "ReplaceBindingWithActors",
 		"RemoveActorsFromBinding", "RemoveAllBindings", "RemoveInvalidBindings", "RebindComponent",
-		"OpenCurveEditor", "CloseCurveEditor", "SelectCurveEditorKeys", "EmptyCurveEditorSelection", "ShowCurve",
+		"OpenCurveEditor", "CloseCurveEditor", "SelectCurveEditorKeys", "EmptyCurveEditorSelection", "ShowCurve", "SetPreviewLanguage",
 		"AddActors", "CreateCameraBinding", "ConvertToSpawnable", "ConvertToPossessable",
 		"ConvertToCustomBinding", "ChangeActorTemplateClass", "SaveDefaultSpawnableState",
 		"CopyBindingsToText", "CopyTracksToText", "CopySectionsToText", "CopyFoldersToText",
@@ -103,7 +103,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"SetEmulatedNetworkMask", "SetEmulatedNetworkMaskAsync"
 	};
 	const TSet<FName> ReadNames = {
-		"GetBoundObjectsForBinding", "IsCurveEditorOpen", "GetCurveEditorChannelsWithSelectedKeys", "GetCurveEditorSelectedKeys", "IsCurveShown",
+		"GetBoundObjectsForBinding", "IsCurveEditorOpen", "GetCurveEditorChannelsWithSelectedKeys", "GetCurveEditorSelectedKeys", "IsCurveShown", "GetPreviewLanguage",
 		"GetCustomBindingObjects", "GetCustomBindingsOfType", "GetCustomBindingType",
 		"GetOutlinerNodes", "GetOutlinerPaths", "IsNodeExpandedByPath", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "GetNodeLabel", "IsNodeExpanded", "GetMutedNodes", "GetSoloedNodes", "GetDeactivatedNodes", "GetLockedNodes", "GetPinnedNodes",
 		"GetPlaybackContextOptions", "GetPlaybackContext",
@@ -146,6 +146,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		if (OutlinerNames.Contains(Name) || FilmOverlayNames.Contains(Name) || Name == "AddActorsByName" || Name == "GetBoundObjectsForBinding" || Name.ToString().EndsWith(TEXT("Async")) || Name == "OpenCurveEditor" || Name == "CloseCurveEditor" || Name == "IsCurveEditorOpen"
 			|| Name == "GetCurveEditorChannelsWithSelectedKeys" || Name == "GetCurveEditorSelectedKeys" || Name == "SelectCurveEditorKeys"
 			|| Name == "EmptyCurveEditorSelection" || Name == "ShowCurve" || Name == "IsCurveShown"
+			|| Name == "SetPreviewLanguage" || Name == "GetPreviewLanguage"
 			|| Name == "CreateCameraBinding"
 			|| Name == "CopyBindingsToText" || Name == "CopyTracksToText"
 			|| Name == "CopySectionsToText" || Name == "CopyFoldersToText"

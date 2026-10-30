@@ -8,6 +8,7 @@
 #include "MovieSceneFwd.h"
 #include "MovieSceneTimeUnit.h"
 #include "Containers/SortedMap.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
@@ -85,6 +86,12 @@ class UMovieSceneCustomBinding;
 class IMenu;
 class UMovieSceneTrackRowMetadataHelper;
 class SWidget;
+class FObjectPreSaveContext;
+class FObjectPostSaveContext;
+class FEditorUndoClient;
+class UMovieSceneLanguagePreviewDecoration;
+class UMovieScene;
+class UPackage;
 
 /** A Cinematic Viewport open in the level editor, by the config key of its slot in the viewport layout */
 USTRUCT(meta = (PythonType))
@@ -453,6 +460,18 @@ public:
 	/** Frame the keys selected in the active Sequencer's open Curve Editor. */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	UE_API void FrameCurveEditorSelection();
+
+	/**
+	 * Set the culture, such as "fr", whose localized sounds and animations this sequence's own sections preview in the
+	 * editor. Only each section's own asset is swapped, not the waves a cue or MetaSound references. Sub-sequences keep their
+	 * own setting. An empty culture clears it. The setting is not saved with the sequence and is not part of undo.
+	 */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void SetPreviewLanguage(UMovieSceneSequence* Sequence, const FString& Culture);
+
+	/** The culture this sequence previews localized assets in, or empty when its sections preview their unlocalized assets. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API FString GetPreviewLanguage(UMovieSceneSequence* Sequence);
 
 	/** Called when the global time changes in the active sequencer */
 	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
@@ -869,6 +888,35 @@ private:
 	TMap<TWeakPtr<ISequencer>, FSequencerPlaybackDelegateHandles> SequencerPlaybackDelegateHandles;
 
 	FDelegateHandle OnSequencerCreatedHandle;
+
+	UMovieSceneLanguagePreviewDecoration* ApplyPreviewLanguage(UMovieScene& MovieScene, const FString& CultureName);
+	void TrackPreviewLanguage(UMovieScene& MovieScene, UMovieSceneLanguagePreviewDecoration& Decoration, bool bCleared);
+	void RemovePreviewLanguageBeforeSave(UObject* Object, FObjectPreSaveContext SaveContext);
+	void RestorePreviewLanguagesAfterSave(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext SaveContext);
+
+	/** Puts back preview decorations that a save took off and didn't restore, or that an undo or redo added or removed. */
+	void RestorePreviewLanguages();
+
+	/** Preview decorations taken off movie scenes for a save. Held here, since nothing else references them until restored. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMovieSceneLanguagePreviewDecoration>> PreviewLanguagesBeingSaved;
+
+	struct FTrackedPreviewLanguage
+	{
+		TWeakObjectPtr<UMovieSceneLanguagePreviewDecoration> Decoration;
+		bool bCleared = false;
+	};
+
+	/**
+	 * The preview decoration script last set or cleared on each movie scene. An undo can restore a decoration list from
+	 * before either happened, so the decoration itself is kept, along with any language the menu has since chosen.
+	 */
+	TMap<TWeakObjectPtr<UMovieScene>, FTrackedPreviewLanguage> TrackedPreviewLanguages;
+
+	TSharedPtr<FEditorUndoClient> PreviewLanguageUndoClient;
+	FTSTicker::FDelegateHandle PreviewLanguageRestoreTicker;
+	FDelegateHandle OnObjectPreSaveHandle;
+	FDelegateHandle OnPackageSavedHandle;
 
 	/* List of sequencers that have been created */
 	TArray<TWeakPtr<ISequencer>> Sequencers;

@@ -8,6 +8,7 @@
 #include "Misc/LevelSequencePlaybackContext.h"
 #include "IMovieScenePlaybackClient.h"
 #include "Editor.h"
+#include "EditorUndoClient.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
@@ -24,6 +25,7 @@
 #include "MovieScenePossessable.h"
 #include "SequenceBindingTree.h"
 #include "MovieScene.h"
+#include "MovieSceneSignedObject.h"
 #include "MovieSceneFolder.h"
 #include "MovieSceneBindingReferences.h"
 #include "MovieSceneSpawnable.h"
@@ -43,11 +45,20 @@
 #include "Components/ActorComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Containers/ArrayBuilder.h"
+#include "Decorations/MovieSceneLanguagePreviewDecoration.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
+#include "Misc/ITransaction.h"
 #include "Misc/LevelSequenceEditorSettings.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
+#include "CoreGlobals.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SWidget.h"
@@ -109,6 +120,32 @@ using UE::LevelSequenceEditor::Private::GetScriptableMovieScene;
 using UE::LevelSequenceEditor::Private::RaiseScriptingError;
 
 DEFINE_LOG_CATEGORY(LogLevelSequenceEditor);
+
+namespace UE::LevelSequenceEditor::Private
+{
+	class FPreviewLanguageUndoClient : public FEditorUndoClient
+	{
+	public:
+		explicit FPreviewLanguageUndoClient(TFunction<void()> InOnUndoRedo)
+			: OnUndoRedo(MoveTemp(InOnUndoRedo))
+		{
+			GEditor->RegisterForUndo(this);
+		}
+
+		virtual void PostUndo(bool bSuccess) override
+		{
+			OnUndoRedo();
+		}
+
+		virtual void PostRedo(bool bSuccess) override
+		{
+			OnUndoRedo();
+		}
+
+	private:
+		TFunction<void()> OnUndoRedo;
+	};
+}
 
 #define LOCTEXT_NAMESPACE "LevelSequenceEditor"
 
@@ -737,6 +774,9 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 			}));
 
 	SequencerModule.GetSidebarExtensibilityManager()->AddExtender(SidebarMenuExtender);
+
+	OnObjectPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &ULevelSequenceEditorSubsystem::RemovePreviewLanguageBeforeSave);
+	OnPackageSavedHandle = UPackage::PackageSavedWithContextEvent.AddUObject(this, &ULevelSequenceEditorSubsystem::RestorePreviewLanguagesAfterSave);
 }
 
 void ULevelSequenceEditorSubsystem::Deinitialize()
@@ -748,6 +788,11 @@ void ULevelSequenceEditorSubsystem::Deinitialize()
 	{
 		SequencerModulePtr->UnregisterOnSequencerCreated(OnSequencerCreatedHandle);
 	}
+	FCoreUObjectDelegates::OnObjectPreSave.Remove(OnObjectPreSaveHandle);
+	UPackage::PackageSavedWithContextEvent.Remove(OnPackageSavedHandle);
+	FTSTicker::GetCoreTicker().RemoveTicker(PreviewLanguageRestoreTicker);
+	PreviewLanguageRestoreTicker.Reset();
+	PreviewLanguageUndoClient.Reset();
 
 	BindingPropertyInfoLists.Empty();
 	TrackRowMetadataHelperList.Empty();
@@ -1226,6 +1271,156 @@ void ULevelSequenceEditorSubsystem::FrameCurveEditorSelection()
 	}
 
 	CurveEditor->FrameSelection();
+}
+
+void ULevelSequenceEditorSubsystem::SetPreviewLanguage(UMovieSceneSequence* Sequence, const FString& Culture)
+{
+	// Previewing changes nothing that is saved, so read-only sequences can be auditioned too.
+	UMovieScene* MovieScene = GetScriptableMovieScene(Sequence, false, TEXT("level sequence"));
+	if (!MovieScene)
+	{
+		return;
+	}
+	if (Culture.IsEmpty())
+	{
+		if (UMovieSceneLanguagePreviewDecoration* Decoration = MovieScene->FindDecoration<UMovieSceneLanguagePreviewDecoration>())
+		{
+			TrackPreviewLanguage(*MovieScene, *Decoration, true /* bCleared */);
+			const TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
+			MovieScene->RemoveDecoration<UMovieSceneLanguagePreviewDecoration>();
+		}
+		return;
+	}
+	// GetCulture canonicalizes aliases such as "zh-CN", but can also turn an unrecognized name into an unrelated culture.
+	FString Language = Culture.Replace(TEXT("_"), TEXT("-"));
+	Language.Split(TEXT("-"), &Language, nullptr);
+	const FCulturePtr FoundCulture = FInternationalization::Get().GetCulture(Culture);
+	if (!FoundCulture || !FoundCulture->GetTwoLetterISOLanguageName().Equals(Language, ESearchCase::IgnoreCase))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("SetPreviewLanguage failed: '%s' is not a known culture"), *Culture));
+		return;
+	}
+	TrackPreviewLanguage(*MovieScene, *ApplyPreviewLanguage(*MovieScene, FoundCulture->GetName()), false /* bCleared */);
+}
+
+UMovieSceneLanguagePreviewDecoration* ULevelSequenceEditorSubsystem::ApplyPreviewLanguage(UMovieScene& MovieScene, const FString& CultureName)
+{
+	// A preview is never part of undo, which would otherwise kill the decoration the movie scene still holds.
+	const TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
+	// Transient like the audio track's language menu, so the preview never reaches the saved asset.
+	UMovieSceneLanguagePreviewDecoration* Decoration = MovieScene.GetOrCreateDecoration<UMovieSceneLanguagePreviewDecoration>();
+	Decoration->SetFlags(RF_Transient);
+	Decoration->PreviewLanguage = CultureName;
+	MovieScene.MarkAsChanged();
+	return Decoration;
+}
+
+void ULevelSequenceEditorSubsystem::TrackPreviewLanguage(UMovieScene& MovieScene, UMovieSceneLanguagePreviewDecoration& Decoration, bool bCleared)
+{
+	TrackedPreviewLanguages.Add(&MovieScene, FTrackedPreviewLanguage{ &Decoration, bCleared });
+	if (!PreviewLanguageUndoClient)
+	{
+		PreviewLanguageUndoClient = MakeShared<UE::LevelSequenceEditor::Private::FPreviewLanguageUndoClient>(
+			[WeakThis = TWeakObjectPtr<ULevelSequenceEditorSubsystem>(this)]()
+			{
+				if (ULevelSequenceEditorSubsystem* This = WeakThis.Get())
+				{
+					This->RestorePreviewLanguages();
+				}
+			});
+	}
+}
+
+void ULevelSequenceEditorSubsystem::RemovePreviewLanguageBeforeSave(UObject* Object, FObjectPreSaveContext SaveContext)
+{
+	// The decoration is transient, but its slot in the movie scene's decoration list would still be saved as an empty entry.
+	UMovieScene* MovieScene = Cast<UMovieScene>(Object);
+	UMovieSceneLanguagePreviewDecoration* Decoration = MovieScene ? MovieScene->FindDecoration<UMovieSceneLanguagePreviewDecoration>() : nullptr;
+	if (Decoration && Decoration->HasAnyFlags(RF_Transient))
+	{
+		PreviewLanguagesBeingSaved.Add(Decoration);
+		{
+			// Keep the saved signature what it would be without a preview.
+			const UE::MovieScene::FScopedSignedObjectModifySuppress KeepSignature;
+			const TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
+			MovieScene->RemoveDecoration<UMovieSceneLanguagePreviewDecoration>();
+		}
+
+		// A failed or canceled save never sends the saved event, so also restore once the save has returned.
+		if (!PreviewLanguageRestoreTicker.IsValid())
+		{
+			PreviewLanguageRestoreTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+			{
+				PreviewLanguageRestoreTicker.Reset();
+				RestorePreviewLanguages();
+				return false;
+			}));
+		}
+	}
+}
+
+void ULevelSequenceEditorSubsystem::RestorePreviewLanguages()
+{
+	// The movie scene ends up as it was before the save or undo, so it doesn't need to re-evaluate or change its signature.
+	const UE::MovieScene::FScopedSignedObjectModifySuppress KeepSignature;
+	const TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
+
+	for (UMovieSceneLanguagePreviewDecoration* Decoration : PreviewLanguagesBeingSaved)
+	{
+		UMovieScene* MovieScene = Decoration ? Decoration->GetTypedOuter<UMovieScene>() : nullptr;
+		if (MovieScene && !MovieScene->FindDecoration<UMovieSceneLanguagePreviewDecoration>())
+		{
+			MovieScene->AddDecoration(Decoration);
+		}
+	}
+	PreviewLanguagesBeingSaved.Reset();
+
+	for (auto It = TrackedPreviewLanguages.CreateIterator(); It; ++It)
+	{
+		UMovieScene* MovieScene = It->Key.Get();
+		UMovieSceneLanguagePreviewDecoration* Decoration = It->Value.Decoration.Get();
+		if (!MovieScene || !Decoration)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+
+		const UMovieSceneLanguagePreviewDecoration* Current = MovieScene->FindDecoration<UMovieSceneLanguagePreviewDecoration>();
+		if (!It->Value.bCleared && !Current)
+		{
+			MovieScene->AddDecoration(Decoration);
+		}
+		else if (It->Value.bCleared && Current == Decoration)
+		{
+			MovieScene->RemoveDecoration<UMovieSceneLanguagePreviewDecoration>();
+		}
+	}
+}
+
+void ULevelSequenceEditorSubsystem::RestorePreviewLanguagesAfterSave(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext SaveContext)
+{
+	const UE::MovieScene::FScopedSignedObjectModifySuppress KeepSignature;
+	const TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
+	for (int32 Index = PreviewLanguagesBeingSaved.Num() - 1; Index >= 0; --Index)
+	{
+		UMovieSceneLanguagePreviewDecoration* Decoration = PreviewLanguagesBeingSaved[Index];
+		UMovieScene* MovieScene = Decoration ? Decoration->GetTypedOuter<UMovieScene>() : nullptr;
+		if (!MovieScene || MovieScene->GetPackage() == Package)
+		{
+			if (MovieScene && !MovieScene->FindDecoration<UMovieSceneLanguagePreviewDecoration>())
+			{
+				MovieScene->AddDecoration(Decoration);
+			}
+			PreviewLanguagesBeingSaved.RemoveAtSwap(Index);
+		}
+	}
+}
+
+FString ULevelSequenceEditorSubsystem::GetPreviewLanguage(UMovieSceneSequence* Sequence)
+{
+	const UMovieScene* MovieScene = GetScriptableMovieScene(Sequence, false, TEXT("level sequence"));
+	const UMovieSceneLanguagePreviewDecoration* Decoration = MovieScene ? MovieScene->FindDecoration<UMovieSceneLanguagePreviewDecoration>() : nullptr;
+	return Decoration ? Decoration->PreviewLanguage : FString();
 }
 
 void ULevelSequenceEditorSubsystem::AddDefaultTracksForActor(TSharedRef<ISequencer> InSequencer, AActor& Actor, const FGuid Binding)
