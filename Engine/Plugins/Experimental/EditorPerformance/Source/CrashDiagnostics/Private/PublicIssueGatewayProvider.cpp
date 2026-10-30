@@ -103,7 +103,7 @@ void FPublicIssueGatewayProvider::QueryKnownIssues(const UE::Editor::DataStorage
 		{
 			PendingRequests.Remove(FinishedRequest.ToSharedRef());
 
-			const int32 ResponseCode = bProcessedSuccessfully && Response.IsValid() ? Response->GetResponseCode() : 0;
+			const int32 ResponseCode = (bProcessedSuccessfully && Response.IsValid()) ? Response->GetResponseCode() : 0;
 			TOptional<TArray<FEditorCrashKnownIssue>> Issues;
 			switch (ResponseCode)
 			{

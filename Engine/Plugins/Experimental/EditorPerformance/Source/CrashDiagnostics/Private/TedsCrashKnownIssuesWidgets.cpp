@@ -156,7 +156,7 @@ TSharedPtr<SWidget> FEditorCrashKnownIssuesCompactWidgetConstructor::CreateWidge
 			.VAlign(VAlign_Center)
 			.Visibility_Lambda([IsPending, FirstTrustedIssue]()
 			{
-				return IsPending.Get() || !FirstTrustedIssue.Get().IsSet() ? EVisibility::Collapsed : EVisibility::Visible;
+				return (IsPending.Get() || !FirstTrustedIssue.Get().IsSet()) ? EVisibility::Collapsed : EVisibility::Visible;
 			})
 			.ToolTipText(MoveTemp(ToolTipText))
 			.OnClicked_Lambda([FirstTrustedIssue]()
