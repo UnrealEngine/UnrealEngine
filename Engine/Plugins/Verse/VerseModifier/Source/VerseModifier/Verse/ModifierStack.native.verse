@@ -31,7 +31,10 @@ modifier_stack<public><native>(t:type) := class(modifier(t)):
 
     # Recursive evaluation as we dont have a Reduce() function yet
     EvaluateRecursiveInternal<private>(InValue:t, Index:int)<reads>:t =
-        EvaluateRecursiveInternal(Entries[Index].GetModifier(InValue).Evaluate(InValue), Index + 1) or InValue
+        if (Entry := Entries[Index]):
+            EvaluateRecursiveInternal(Entry.GetModifier(InValue).Evaluate(InValue), Index + 1)
+        else:
+            InValue
         
     # Callback from cancellable entry that will remove the entry from the stack
     RemoveEntryInternal<internal><native>(EntryToRemove:modifier_stack_entry)<transacts>:void
