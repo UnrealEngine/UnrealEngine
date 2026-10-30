@@ -82,6 +82,10 @@ private:
 
 	uint32 AgentBrokerPid = 0;
 	lpp::LppSynchronizedAgent* Agent = nullptr;
+	/** Set after a failed Agent creation restarted the Broker, so that a second failure is reported instead of retried. Activate() clears it. */
+	bool bRetriedAgentCreation = false;
+	/** Set when the last Broker activation showed the Broker window, so that the Broker restarted for the retry is shown too. */
+	bool bLastActivationShowedBroker = false;
 
 	void* ListenKeyPressThread = nullptr;
 	void* ListenerShutdownEvent = nullptr;

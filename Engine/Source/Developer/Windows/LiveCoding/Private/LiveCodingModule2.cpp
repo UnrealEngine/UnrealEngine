@@ -60,6 +60,7 @@ namespace
 	// The generation active at the moment Agent->ScheduleReload() was called for this request.
 	TAtomic<int32> GScheduledReloadGeneration = -1;
 
+	constexpr const TCHAR* BrokerExecutableName = TEXT("LPP_Broker.exe");
 	constexpr DWORD BrokerStartupTimeoutMs = 15000;
 	constexpr DWORD ListenerShutdownTimeoutMs = 20000;
 	constexpr uint32 LiveCodingActivateMessage = WM_APP + 0x31a;
@@ -623,40 +624,73 @@ FLiveCodingModule::~FLiveCodingModule()
 {
 }
 
+enum class EBrokerWaitResult : uint8
+{
+	Ready,
+	Exited,
+	Failed,
+};
+
 uint32 StartBroker(HANDLE ShutdownEvent)
 {
-	auto WaitForBrokerReady = [ShutdownEvent]() -> bool
+	// BrokerProcess may be null if the process could not be opened; the wait then only covers readiness.
+	auto WaitForBrokerReady = [ShutdownEvent](HANDLE BrokerProcess) -> EBrokerWaitResult
 	{
 		HANDLE BrokerReadyEvent = CreateEventW(nullptr, 1, 0, L"LPP_BrokerReadyForConnections");
 		if (!BrokerReadyEvent)
 		{
 			UE_LOGF(LogLiveCoding, Error, "CreateEventW failed while waiting for the LiveCoding Broker (error %u).", GetLastError());
-			return false;
+			return EBrokerWaitResult::Failed;
 		}
 
-		const HANDLE WaitHandles[] = { ShutdownEvent, BrokerReadyEvent };
-		const DWORD WaitResult = WaitForMultipleObjects(UE_ARRAY_COUNT(WaitHandles), WaitHandles, false, BrokerStartupTimeoutMs);
+		const HANDLE WaitHandles[] = { ShutdownEvent, BrokerReadyEvent, BrokerProcess };
+		const DWORD WaitHandleCount = BrokerProcess ? 3 : 2;
+		const DWORD WaitResult = WaitForMultipleObjects(WaitHandleCount, WaitHandles, false, BrokerStartupTimeoutMs);
 		CloseHandle(BrokerReadyEvent);
 		if (WaitResult == WAIT_OBJECT_0)
 		{
-			return false;
+			return EBrokerWaitResult::Failed;
+		}
+		if (WaitResult == WAIT_OBJECT_0 + 2)
+		{
+			return EBrokerWaitResult::Exited;
 		}
 		if (WaitResult != WAIT_OBJECT_0 + 1)
 		{
 			UE_LOGF(LogLiveCoding, Error, "Timed out waiting for the LiveCoding Broker to accept connections (result %u).", WaitResult);
-			return false;
+			return EBrokerWaitResult::Failed;
 		}
-		return true;
+		return EBrokerWaitResult::Ready;
 	};
 
 	// Check whether a Broker is already running before starting another process.
+	// The Broker shuts down after an idle delay while holding the startup mutex, and resets its ready event first.
+	// The mutex is released when its process exits, so a Broker found here can still be exiting: start a new one after it.
 	FPlatformProcess::FProcEnumerator ProcessEnumerator;
 	while (ProcessEnumerator.MoveNext())
 	{
 		const FString ProcessName = ProcessEnumerator.GetCurrent().GetName();
-		if (ProcessName == TEXT("LPP_Broker.exe"))
+		if (ProcessName == BrokerExecutableName)
 		{
-			return WaitForBrokerReady() ? ProcessEnumerator.GetCurrent().GetPID() : 0;
+			const uint32 ExistingProcessId = ProcessEnumerator.GetCurrent().GetPID();
+			HANDLE ExistingProcess = OpenProcess(SYNCHRONIZE, false, ExistingProcessId);
+			// ERROR_INVALID_PARAMETER means the process exited after the enumeration. Other errors, such as access denied,
+			// leave a running Broker, so only its ready event can be waited on.
+			const EBrokerWaitResult WaitResult = (!ExistingProcess && GetLastError() == ERROR_INVALID_PARAMETER)
+				? EBrokerWaitResult::Exited
+				: WaitForBrokerReady(ExistingProcess);
+			if (ExistingProcess)
+			{
+				CloseHandle(ExistingProcess);
+			}
+
+			if (WaitResult != EBrokerWaitResult::Exited)
+			{
+				return WaitResult == EBrokerWaitResult::Ready ? ExistingProcessId : 0;
+			}
+
+			UE_LOGF(LogLiveCoding, Display, "The running LiveCoding Broker exited after being idle.");
+			break;
 		}
 	}
 
@@ -664,14 +698,33 @@ uint32 StartBroker(HANDLE ShutdownEvent)
 
 	UE_LOGF(LogLiveCoding, Display, "Starting LiveCoding Broker.");
 
-	FString BrokerExe = LivePlusPlusPath / TEXT("LPP_Broker.exe");
+	FString BrokerExe = LivePlusPlusPath / BrokerExecutableName;
 	uint32 ProcessId;
-	if (FPlatformProcess::CreateProc(*BrokerExe, TEXT(""), true, true, true, &ProcessId, 0, NULL, NULL, NULL).IsValid())
+	FProcHandle BrokerProcess = FPlatformProcess::CreateProc(*BrokerExe, TEXT(""), true, true, true, &ProcessId, 0, NULL, NULL, NULL);
+	if (!BrokerProcess.IsValid())
 	{
-		return WaitForBrokerReady() ? ProcessId : 0;
+		UE_LOGF(LogLiveCoding, Error, "Failed to start broker '%ls'.", *BrokerExe);
+		return 0;
 	}
-	UE_LOGF(LogLiveCoding, Error, "Failed to start broker '%ls'.", *BrokerExe);
-	return 0;
+	FPlatformProcess::CloseProc(BrokerProcess);
+
+	// The started process copies the Broker to %TEMP%\LPP, starts the copy and exits, so wait for readiness only and
+	// return the PID of the copy. If no copy could be made, the started process is the Broker.
+	if (WaitForBrokerReady(nullptr) != EBrokerWaitResult::Ready)
+	{
+		return 0;
+	}
+
+	FPlatformProcess::FProcEnumerator BrokerEnumerator;
+	while (BrokerEnumerator.MoveNext())
+	{
+		const uint32 BrokerProcessId = BrokerEnumerator.GetCurrent().GetPID();
+		if (BrokerProcessId != ProcessId && BrokerEnumerator.GetCurrent().GetName() == BrokerExecutableName)
+		{
+			return BrokerProcessId;
+		}
+	}
+	return ProcessId;
 }
 
 static uint32 StartBrokerSerialized(HANDLE ShutdownEvent)
@@ -1032,6 +1085,7 @@ bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 	}
 
 	bEnableRequested = true;
+	bRetriedAgentCreation = false;
 
 	if (bRequestReload)
 	{
@@ -1080,6 +1134,11 @@ void FLiveCodingModule::ProcessBrokerActivationResults()
 	{
 		if (Result.BrokerPid == 0)
 		{
+			// Agent creation failed and the Broker restarted for the retry did not start either
+			if (bRetriedAgentCreation)
+			{
+				bEnabledForSession = false;
+			}
 			if (Result.bRequestReload)
 			{
 				FailCompileRequest(TEXT("The Live Coding Broker could not be started or did not become ready."));
@@ -1088,6 +1147,7 @@ void FLiveCodingModule::ProcessBrokerActivationResults()
 		}
 
 		LastSeenBrokerPid = Result.BrokerPid;
+		bLastActivationShowedBroker = Result.bShowBroker;
 		bEnabledForSession = bEnableRequested;
 		if (Result.bRequestReload && GCompileActive.Load())
 		{
@@ -1130,12 +1190,34 @@ void FLiveCodingModule::Tick()
 
 	if (!CreateAgent())
 	{
+		// The Broker shuts down after an idle delay. It can do so between StartBroker() and the Agent handshake,
+		// in which case starting it again lets the handshake succeed.
+		if (!bRetriedAgentCreation && bListenerReady.Load())
+		{
+			bRetriedAgentCreation = true;
+			UE_LOGF(LogLiveCoding, Display, "Could not connect to the LiveCoding Broker, starting it again.");
+			LastSeenBrokerPid = 0;
+			bPendingReloadRequest = GCompileActive.Load();
+			if (bLastActivationShowedBroker)
+			{
+				bPendingShowBroker = true;
+			}
+			bPendingBrokerActivation = true;
+			if (PostThreadMessage(GetThreadId(static_cast<HANDLE>(ListenKeyPressThread)), LiveCodingActivateMessage, 0, 0))
+			{
+				return;
+			}
+			bPendingBrokerActivation = false;
+		}
+
+		bRetriedAgentCreation = false;
 		bEnabledForSession = false;
 		FailCompileRequest(TEXT("Failed to create the Live Coding agent."));
 		FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
 		EndFrameDelegateHandle = {};
 		return;
 	}
+	bRetriedAgentCreation = false;
 
 	if (HotReloadRequested && Agent->IsReady())
 	{
