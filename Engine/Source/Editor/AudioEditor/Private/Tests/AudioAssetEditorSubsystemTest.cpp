@@ -26,6 +26,7 @@
 #include "Misc/SourceLocation.h"
 #include "ObjectTools.h"
 #include "Sound/AudioSettings.h"
+#include "Sound/SoundClass.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
 #include "UObject/UnrealType.h"
@@ -203,6 +204,50 @@ BEGIN_DEFINE_SPEC(
 	{
 		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		const FString Raised = CallReimport(Wave, SourceFile);
+		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+	}
+
+	void DeleteCreatedWavesAndFiles()
+	{
+		TArray<UObject*> ToDelete;
+		for (const TWeakObjectPtr<USoundWave>& Wave : CreatedWaves)
+		{
+			if (Wave.IsValid())
+			{
+				ToDelete.Add(Wave.Get());
+			}
+		}
+		ObjectTools::ForceDeleteObjects(ToDelete, false /* bShowConfirmation */);
+		CreatedWaves.Reset();
+
+		for (const FString& File : TempFiles)
+		{
+			IFileManager::Get().Delete(*File);
+		}
+		TempFiles.Reset();
+	}
+
+	static FString NewWaveName()
+	{
+		return FString::Printf(TEXT("SW_Spec_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+	}
+
+	USoundWave* CallImport(const FString& File, const FString& AssetName, USoundWave* Template, FString& OutRaised)
+	{
+		USoundWave* Wave = nullptr;
+		OutRaised = CaptureErrors([this, &File, &AssetName, Template, &Wave]()
+		{
+			Wave = Subsystem->ImportSoundWave(File, TEXT("/Game/AudioAssetEditorSubsystemSpec"), AssetName, Template);
+		});
+		CreatedWaves.Add(Wave);
+		return Wave;
+	}
+
+	void ExpectImportRaise(const FString& File, const FString& AssetName, USoundWave* Template, const FString& Expected)
+	{
+		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		FString Raised;
+		TestNull(TEXT("Imported wave"), CallImport(File, AssetName, Template, Raised));
 		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
 	}
 
@@ -497,22 +542,7 @@ void FAudioAssetEditorSubsystemSpec::Define()
 	{
 		AfterEach([this]()
 		{
-			TArray<UObject*> ToDelete;
-			for (const TWeakObjectPtr<USoundWave>& Wave : CreatedWaves)
-			{
-				if (Wave.IsValid())
-				{
-					ToDelete.Add(Wave.Get());
-				}
-			}
-			ObjectTools::ForceDeleteObjects(ToDelete, false /* bShowConfirmation */);
-			CreatedWaves.Reset();
-
-			for (const FString& File : TempFiles)
-			{
-				IFileManager::Get().Delete(*File);
-			}
-			TempFiles.Reset();
+			DeleteCreatedWavesAndFiles();
 		});
 
 		// A reimport asks every reimport handler, and Datasmith's loads TechSoft with RTLD_DEEPBIND, which ASan aborts on.
@@ -587,6 +617,123 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			}
 			ExpectReimportRaise(Wave, WriteWaveFile(OriginalFrames, TEXT(".txt")), TEXT("failed to reimport"));
 			TestEqual(TEXT("Source file"), Wave->AssetImportData->GetFirstFilename(), File);
+		});
+	});
+
+	Describe(TEXT("ImportSoundWave"), [this]()
+	{
+		AfterEach([this]()
+		{
+			DeleteCreatedWavesAndFiles();
+		});
+
+		It(TEXT("imports a new wave"), [this]()
+		{
+			const FString File = WriteWaveFile(OriginalFrames);
+			const FString AssetName = NewWaveName();
+			FString Raised;
+			USoundWave* Wave = CallImport(File, AssetName, nullptr, Raised);
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			if (!TestNotNull(TEXT("Imported wave"), Wave))
+			{
+				return;
+			}
+			TestEqual(TEXT("Path"), Wave->GetPathName(), FString::Printf(TEXT("/Game/AudioAssetEditorSubsystemSpec/%s.%s"), *AssetName, *AssetName));
+			TestEqual(TEXT("Duration"), Wave->Duration, static_cast<float>(OriginalFrames) / WaveSampleRate, UE_KINDA_SMALL_NUMBER);
+			TestEqual(TEXT("Source file"), Wave->AssetImportData->GetFirstFilename(), File);
+		});
+
+		It(TEXT("copies the template's settings"), [this]()
+		{
+			USoundWave* Template = ImportWave(WriteWaveFile(OriginalFrames));
+			if (!Template)
+			{
+				return;
+			}
+			Template->Volume = EditedVolume;
+			Template->bLooping = true;
+			Template->SoundClassObject = NewObject<USoundClass>();
+
+			const FString File = WriteWaveFile(ReplacementFrames);
+			FString Raised;
+			USoundWave* Wave = CallImport(File, NewWaveName(), Template, Raised);
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			if (!TestNotNull(TEXT("Imported wave"), Wave))
+			{
+				return;
+			}
+			ExpectReplacementKeepingVolume(*Wave);
+			TestTrue(TEXT("Looping"), Wave->bLooping);
+			TestEqual(TEXT("Sound class"), Wave->SoundClassObject.Get(), Template->SoundClassObject.Get());
+			TestEqual(TEXT("Source file"), Wave->AssetImportData->GetFirstFilename(), File);
+		});
+
+		It(TEXT("rejects an existing asset"), [this]()
+		{
+			USoundWave* Existing = ImportWave(WriteWaveFile(OriginalFrames));
+			if (!Existing)
+			{
+				return;
+			}
+			ExpectImportRaise(WriteWaveFile(ReplacementFrames), Existing->GetName(), nullptr, TEXT("an asset already exists"));
+			TestEqual(TEXT("Existing duration"), Existing->Duration, static_cast<float>(OriginalFrames) / WaveSampleRate, UE_KINDA_SMALL_NUMBER);
+		});
+
+		It(TEXT("rejects an empty or missing source file"), [this]()
+		{
+			ExpectImportRaise(FString(), NewWaveName(), nullptr, TEXT("SourceFile must not be empty"));
+			ExpectImportRaise(FPaths::AutomationTransientDir() / TEXT("DoesNotExist.wav"), NewWaveName(), nullptr, TEXT("does not exist"));
+		});
+
+		It(TEXT("can retry a name after a failed import"), [this]()
+		{
+			const FString BadFile = WriteWaveFile(OriginalFrames);
+			TestTrue(TEXT("Corrupt the wave file"), FFileHelper::SaveStringToFile(TEXT("not a wave file"), *BadFile));
+			const FString AssetName = NewWaveName();
+			AddExpectedError(TEXT("Invalid WAVE file"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedError(TEXT("Failed to import sound wave"), EAutomationExpectedErrorFlags::Contains, 1);
+			ExpectImportRaise(BadFile, AssetName, nullptr, TEXT("; the output log has details"));
+
+			FString Raised;
+			TestNotNull(TEXT("Imported wave"), CallImport(WriteWaveFile(OriginalFrames), AssetName, nullptr, Raised));
+			TestEqual(TEXT("Raised error"), Raised, FString());
+		});
+
+		It(TEXT("rejects a file it can't import"), [this]()
+		{
+			AddExpectedMessagePlain(TEXT("Unknown extension"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			ExpectImportRaise(WriteWaveFile(OriginalFrames, TEXT(".txt")), NewWaveName(), nullptr, TEXT("; the output log has details"));
+		});
+
+		It(TEXT("rejects a folder it can't write to"), [this]()
+		{
+			const FName Owner(*FGuid::NewGuid().ToString());
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+			TSharedRef<FPathPermissionList>& WritableFolders = AssetTools.GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(Owner, TEXT("/Game/AudioAssetEditorSubsystemSpec"));
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(Owner);
+			};
+			ExpectImportRaise(WriteWaveFile(OriginalFrames), NewWaveName(), nullptr, TEXT("cannot create assets in"));
+		});
+
+		It(TEXT("rejects a template the user can't see"), [this]()
+		{
+			USoundWave* Template = ImportWave(WriteWaveFile(OriginalFrames));
+			if (!Template)
+			{
+				return;
+			}
+			const FName Owner(*FGuid::NewGuid().ToString());
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+			const TSharedRef<FPathPermissionList> Folders = AssetTools.GetFolderPermissionList();
+			Folders->AddDenyListItem(Owner, TEXT("/Game/AudioAssetEditorSubsystemSpec"));
+			ON_SCOPE_EXIT
+			{
+				Folders->UnregisterOwner(Owner);
+			};
+			ExpectImportRaise(WriteWaveFile(ReplacementFrames), NewWaveName(), Template, TEXT("is not accessible"));
 		});
 	});
 

@@ -2,16 +2,21 @@
 
 #include "AudioAssetEditorSubsystem.h"
 
+#include "AssetImportTask.h"
+#include "AssetToolsModule.h"
 #include "AudioEditorScriptingUtils.h"
 #include "EditorReimportHandler.h"
 #include "EditorFramework/AssetImportData.h"
+#include "Factories/SoundFactory.h"
 #include "HAL/FileManager.h"
 #include "IAudioEndpoint.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "Sound/AudioSettings.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioAssetEditorSubsystem)
@@ -204,6 +209,61 @@ void UAudioAssetEditorSubsystem::ReimportSoundWave(USoundWave* SoundWave, const 
 		}
 		RaiseError(FunctionName, FString::Printf(TEXT("failed to reimport '%s' from '%s'; the output log has details"), *ToDisplayPath(SoundWave), *Filename));
 	}
+}
+
+USoundWave* UAudioAssetEditorSubsystem::ImportSoundWave(
+	const FString& SourceFile,
+	const FString& PackagePath,
+	const FString& AssetName,
+	USoundWave* TemplateSoundWave)
+{
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("ImportSoundWave");
+	FString InternalPackagePath;
+	if (!CheckCanCreateAssetClass(FunctionName, USoundWave::StaticClass())
+		|| !CheckCanCreateAsset(FunctionName, PackagePath, AssetName, InternalPackagePath)
+		|| (TemplateSoundWave && !CheckCanReadAsset(FunctionName, TemplateSoundWave)))
+	{
+		return nullptr;
+	}
+
+	if (SourceFile.IsEmpty())
+	{
+		RaiseError(FunctionName, TEXT("SourceFile must not be empty"));
+		return nullptr;
+	}
+
+	const FString Filename = FPaths::ConvertRelativePathToFull(SourceFile);
+	if (!IFileManager::Get().FileExists(*Filename))
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("source file '%s' does not exist"), *Filename));
+		return nullptr;
+	}
+
+	// An automated import skips the factory's own template lookup, which reads the Content Browser selection.
+	USoundFactory* Factory = NewObject<USoundFactory>();
+	Factory->SuppressImportDialogs();
+	Factory->SetTemplateSoundWave(TemplateSoundWave);
+
+	const TStrongObjectPtr<UAssetImportTask> Task(NewObject<UAssetImportTask>());
+	Task->Filename = Filename;
+	Task->DestinationPath = InternalPackagePath;
+	Task->DestinationName = AssetName;
+	Task->Factory = Factory;
+	Task->bAutomated = true;
+	Task->bSave = false;
+	FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().ImportAssetTasks({ Task.Get() });
+
+	for (UObject* Imported : Task->GetObjects())
+	{
+		if (USoundWave* SoundWave = Cast<USoundWave>(Imported))
+		{
+			return SoundWave;
+		}
+	}
+	RaiseError(FunctionName, FString::Printf(TEXT("failed to import '%s'; the output log has details"), *Filename));
+	return nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

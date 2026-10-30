@@ -58,6 +58,18 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
 	UE_API void ReimportSoundWave(USoundWave* SoundWave, const FString& SourceFile = TEXT(""));
+
+	/**
+	 * Imports SourceFile as a new, unsaved Sound Wave named AssetName in PackagePath. Pass TemplateSoundWave to copy its
+	 * properties, as importing with a Sound Wave selected as the template does; without one, the Content Browser selection
+	 * is ignored. Raises if an asset already exists there, the folder isn't writable, the file is missing, or the import fails.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API USoundWave* ImportSoundWave(
+		const FString& SourceFile,
+		const FString& PackagePath,
+		const FString& AssetName,
+		USoundWave* TemplateSoundWave = nullptr);
 };
 
 #undef UE_API

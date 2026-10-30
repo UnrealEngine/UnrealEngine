@@ -169,7 +169,9 @@ namespace UE::Audio::EditorScripting
 			return false;
 		}
 
-		if (FPackageName::DoesPackageExist(PackageName) || FindPackage(nullptr, *PackageName))
+		// A failed import leaves an empty package in memory, which shouldn't block a retry under the same name.
+		const UPackage* LoadedPackage = FindPackage(nullptr, *PackageName);
+		if (FPackageName::DoesPackageExist(PackageName) || (LoadedPackage && LoadedPackage->FindAssetInPackage()))
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("an asset already exists at '%s'"), *ToDisplayPath(PackageName)));
 			return false;

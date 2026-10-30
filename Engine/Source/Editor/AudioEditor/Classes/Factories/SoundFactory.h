@@ -61,6 +61,9 @@ public:
 	/** Suppresses all dialogs pertaining to importing using factory */
 	AUDIOEDITOR_API void SuppressImportDialogs();
 
+	/** New sounds copy their settings from InTemplateSoundWave, as when a selected Sound Wave is used as the template. */
+	AUDIOEDITOR_API void SetTemplateSoundWave(USoundWave* InTemplateSoundWave);
+
 	virtual void CleanUp() override;
 
 protected:

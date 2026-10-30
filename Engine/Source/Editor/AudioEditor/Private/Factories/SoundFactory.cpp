@@ -907,6 +907,11 @@ void USoundFactory::SuppressImportDialogs()
 	SuppressImportDialogOptions = ESuppressImportDialog::Overwrite | ESuppressImportDialog::UseTemplate;
 }
 
+void USoundFactory::SetTemplateSoundWave(USoundWave* InTemplateSoundWave)
+{
+	TemplateSoundWave = InTemplateSoundWave;
+}
+
 void USoundFactory::UpdateTemplate()
 {
 	EUseTemplateSoundWaveDuringAssetImport& UseTemplateSoundWaveEditorSetting = GetMutableDefault<UAudioEditorPerProjectUserSettings>()->UseTemplateSoundWaveDuringAssetImport;
