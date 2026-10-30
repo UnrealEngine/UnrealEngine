@@ -4,7 +4,7 @@
 #include "AutoRTFM/Defines.h"
 #include "Containers/VersePath.h"
 #include "Misc/Optional.h"
-#include "Templates/SharedPointer.h"
+#include "Templates/Function.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/SoftObjectPath.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
@@ -19,22 +19,12 @@ class UVerseClass;
 class UVerseDebugData;
 class UVerseDigest;
 struct FSolMethodDiagnosticLocus;
-typedef TMap<uLang::CUTF8String, TSet<FName>> FVersePathAssetPathMap;
-typedef TMap<FString, TSet<FPrimaryAssetId>> FVersePathPreloadPathMap;
-// Verse path -> object paths of the assets it requests for preload, before AssetRegistry resolution
-typedef TMap<FString, TSet<FSoftObjectPath>> FVersePathPreloadObjectPathMap;
+struct FSoftObjectPath;
 
-// One Verse definition's DIRECT (single-hop) dependencies
-struct FVersePathDeps
+namespace UE::VersePackage
 {
-	TSet<FName> DirectAssets;
-	// (VersePackageName, VerseScopePath) of each directly-referenced definition.
-	TArray<TPair<FName, uLang::CUTF8String>> DefinitionEdges;
-	// Assets inherited from a circular definition this node participates in.
-	TSet<FName> CircularAssets;
-};
-// scopePath -> its direct deps. Parallel to FVersePathAssetPathMap
-typedef TMap<uLang::CUTF8String, FVersePathDeps> FVersePathDepsMap;
+	class FPackageSet;
+}
 
 namespace Verse
 {
@@ -131,23 +121,34 @@ public:
 	virtual void EnqueueReinstancingTask(UClass* OldClass, UVerseClass* NewClass) = 0;
 	virtual void ProcessReinstancingQueue() = 0;
 
-	virtual bool GetAssetPackageExports(const FName VersePackageName, FVersePathAssetPathMap& OutAssetExports) = 0;
-	virtual bool SetAssetPackageExports(const FName VersePackageName, const FVersePathAssetPathMap& AssetExports) = 0;
-	virtual bool GetPackageAssetDependencies(const FName VersePackageName, TArray<FName>& OutAssetDependencies) = 0;
-	virtual bool SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& UsedAssets) = 0;	
-	virtual bool SetAssetGraph(const FName VersePackageName, const FVersePathDepsMap& AssetGraph) = 0;
-	virtual bool GetVersePathDirectDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges) = 0;	
-	virtual bool GetVersePathAssetDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages) = 0;
-	virtual bool GetVersePathsReferencingAsset(const FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths) = 0;
+	/** Whether the roots' Verse code reaches any soft object path in the given UPackage. */
+	virtual bool IsAssetPackageReachableFrom(const UE::VersePackage::FPackageSet& Roots, const FName AssetPackageName) = 0;
+
+	/**
+	 * Visits every soft object path the roots' Verse code reaches.  Each distinct path is visited once, in lexical
+	 * order (if many paths come from the same UPackage they arrive consecutively).
+	 */
+	virtual void ForEachSoftObjectPathReachableFrom(const UE::VersePackage::FPackageSet& Roots, TFunctionRef<void(const FSoftObjectPath&)> Visitor) = 0;
+
+	/** The `@preload` primary assets reachable from the package's code. Returns `false` if the package is unknown. */
+	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) = 0;
+
+	/**
+	 * The asset packages a generated Verse class and all of its members (transitively) depend on.
+	 * Returns `false` if the class has no usage node.
+	 */
+	virtual bool GetVerseClassAssetDependencies(const UClass* VerseClass, TSet<FName>& OutAssetPackages) = 0;
+
+	/**
+	 * Every verse class that, by itself or through any of its members, (transitively) reaches the given UPackage, as
+	 * (Verse package name, class verse path) pairs: the reverse of GetVerseClassAssetDependencies.  Returns `true` if
+	 * any were found.
+	 */
+	virtual bool GetVerseClassesReferencingAsset(const FName AssetPackageName, TArray<TPair<FName, uLang::CUTF8String>>& OutVerseClasses) = 0;
+
 	virtual void GetAllCompiledPackageNames(TArray<FName>& OutPackageNames) = 0;
-	virtual bool GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages) = 0;
 	virtual bool GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies) = 0;
 	virtual bool SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies) = 0;
-	virtual bool GetPackagePreloadExports(const FName VersePackageName, FVersePathPreloadPathMap& OutAssetExports) = 0;
-	virtual bool SetPackagePreloadExports(const FName VersePackageName, const FVersePathPreloadPathMap& AssetExports) = 0;
-	virtual bool SetPackagePreloadExportObjectPaths(const FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths) = 0;
-	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) = 0;
-	virtual bool SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies) = 0;
 
 	virtual bool GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries) = 0;
 

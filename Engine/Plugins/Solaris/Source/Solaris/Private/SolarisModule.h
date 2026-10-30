@@ -149,6 +149,12 @@ public:
 	AUTORTFM_DISABLE void SetLastBuildFingerprintsForProject(const uLang::TSRef<uLang::CSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams);
 #endif // WITH_VERSE_COMPILER
 
+	/** The concrete runtime, for code inside the Solaris module that needs more than ISolarisRuntime offers. */
+	TSharedRef<FSolarisRuntime> GetSolarisRuntime() const
+	{
+		return SolRuntime.ToSharedRef();
+	}
+
 private:
 	//~ Begin IModuleInterface API
 	AUTORTFM_DISABLE virtual void StartupModule() override;
