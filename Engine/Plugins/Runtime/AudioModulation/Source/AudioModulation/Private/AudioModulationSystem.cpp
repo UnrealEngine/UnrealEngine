@@ -31,6 +31,7 @@
 #include "SoundModulationGeneratorProxy.h"
 #include "SoundModulationPatchProxy.h"
 #include "SoundModulationProxy.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -334,7 +335,7 @@ namespace AudioModulation
 		}
 		else
 		{
-			const FName MixName(*FString::Printf(TEXT("%s_GlobalMix"), *InBus.GetName()));
+			const FName MixName = MakeUniqueObjectName(GetTransientPackage(), USoundControlBusMix::StaticClass(), FName(*FString::Printf(TEXT("%s_GlobalMix"), *InBus.GetName())));
 			if (TObjectPtr<USoundControlBusMix> NewGlobalMix = CreateBusMixFromValue(MixName, { &InBus }, InValue, InFadeTime))
 			{
 				ActiveGlobalBusValueMixes.Add(InBus.GetUniqueID(), NewGlobalMix);
