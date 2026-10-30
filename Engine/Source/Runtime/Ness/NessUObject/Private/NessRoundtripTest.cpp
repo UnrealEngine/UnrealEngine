@@ -945,36 +945,6 @@ static FDiffDebug GNessDiff, GTpsDiff, GUpsDiff;
 
 #if UE_WITH_NESS
 
-static UPackage* PinPackage(UPackage* Package)
-{
-	if (Package)
-	{
-		Package->AddRef();
-		ForEachObjectWithPackage(Package, [](UObject* Obj)
-		{
-			Obj->AddRef();
-			return true;
-		});
-	}
-	return Package;
-}
-
-static UPackage* UnpinPackage(UPackage* Package)
-{
-	if (Package)
-	{
-		Package->ReleaseRef();
-		ForEachObjectWithPackage(Package, [](UObject* Obj)
-		{
-			Obj->ReleaseRef();
-			return true;
-		});
-	}
-	return Package;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
 static void PrintPackage(FLinkerLoad& Linker, EPrint PrintFlags);
 
 struct FScopedLoadHooks;
@@ -1004,6 +974,9 @@ private:
 	TArray<UPackage*> LoadPackages(const TCHAR* Kind);
 	void ClearLoadedNessPackages();
 
+	void PinPackage(UPackage* Package);
+	void UnpinPackage(UPackage* Package);
+
 	FLoadingHooks* EnsureBegin(UObject* Object);
 
 	FString SandboxDir;
@@ -1012,6 +985,7 @@ private:
 	uint32 NumExcludedPackages = 0;
 	TArray<FName> SavedPackageNames;
 	TArray<UPackage*> SavedPackages;
+	TMap<UPackage*, TArray<UObject*>> PinnedObjects;
 	TMap<FName, TUniquePtr<FLoadingHooks>> LoadingNessPackages;
 	TSet<const UObject*> SkippedObjects;
 	FUObjectPacketReport ObjectPacketReport;
@@ -1753,9 +1727,39 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 }
 
 #if UE_WITH_NESS
+void FLinkerSandbox::PinPackage(UPackage* Package)
+{
+	if (Package)
+	{
+		TArray<UObject*>& Pinned = PinnedObjects.Add(Package);
+		ForEachObjectWithPackage(Package, [&Pinned](UObject* Object)
+		{
+			Object->AddRef();
+			Pinned.Add(Object);
+			return true;
+		});
+		Package->AddRef();
+		Pinned.Add(Package);
+	}
+}
+
+void FLinkerSandbox::UnpinPackage(UPackage* Package)
+{
+	if (Package)
+	{
+		TArray<UObject*> Pinned;
+		verify(PinnedObjects.RemoveAndCopyValue(Package, Pinned));
+		for (UObject* Object : Pinned)
+		{
+			Object->ReleaseRef();
+		}
+	}
+}
+
 FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint InPrintFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_Save);
+	checkf(SavedPackages.IsEmpty(), TEXT("FLinkerSandbox::Save can only be called once per instance"));
 	PrintFlags = InPrintFlags;
 
 	const TSet<FName> SkipPackageSet(SkipPackages);
