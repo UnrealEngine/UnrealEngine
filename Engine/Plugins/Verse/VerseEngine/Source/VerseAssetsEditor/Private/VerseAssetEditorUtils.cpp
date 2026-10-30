@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/ScopeExit.h"
+#include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
@@ -307,6 +308,53 @@ namespace UE::VerseAssetsEditor
 		return Asset;
 	}
 
+	void SetPropertyToNewVerseAsset(
+		const TSharedRef<IPropertyHandle>& InPropertyHandle,
+		const UClass* VerseAssetClass,
+		const FAssetData& AssetData,
+		bool bCopyMatchingParams)
+	{
+		TArray<UObject*> Outers;
+		InPropertyHandle->GetOuterObjects(Outers);
+
+		// The wrappers being replaced, index-aligned with Outers because both are per-selected-object.
+		TArray<void*> PreviousRawData;
+		if (bCopyMatchingParams)
+		{
+			InPropertyHandle->AccessRawData(PreviousRawData);
+		}
+		const bool bHasPrevious = bCopyMatchingParams && PreviousRawData.Num() == Outers.Num();
+
+		TArray<FString> PerObjectValues;
+		PerObjectValues.Reserve(Outers.Num());
+
+		for (int32 OuterIndex = 0; OuterIndex < Outers.Num(); ++OuterIndex)
+		{
+			UObject* OuterObject = Outers[OuterIndex];
+
+			// If we are operating on an IDO, fetch the actual instance to use as outer for the verse asset.
+			UObject* Outer = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(OuterObject));
+			Outer = Outer ? Outer : OuterObject;
+
+			UVerseAssetPtr* Asset = NewVerseAsset(Outer, VerseAssetClass, AssetData);
+
+			if (bHasPrevious)
+			{
+				verse::asset** PreviousAssetPtr = static_cast<verse::asset**>(PreviousRawData[OuterIndex]);
+				const verse::asset* PreviousAsset = PreviousAssetPtr ? *PreviousAssetPtr : nullptr;
+				if (PreviousAsset)
+				{
+					CopyMatchingParams(PreviousAsset, Asset);
+				}
+			}
+
+			// The value is committed as text. Entity names may contain spaces, and the importer only keeps a path with spaces when it is quoted.
+			PerObjectValues.Push(FObjectPropertyBase::GetExportPath(Asset));
+		}
+
+		InPropertyHandle->SetPerObjectValues(PerObjectValues);
+	}
+
 	UClass* FindParamPreservingClass(
 		const UClass* CurrentClass,
 		TConstArrayView<TObjectKey<UClass>> BaseClasses,
@@ -464,7 +512,7 @@ namespace UE::VerseAssetsEditor
 
 		/**
 		 * Replaces the slot's wrapper with a new one of WrapperClass, optionally carrying parameters over from the current one.
-		 * Same as FVerseAssetCustomizationBase::SetValueAsNewVerseAsset, but through the owner's change notifications
+		 * Same as SetPropertyToNewVerseAsset, but through the owner's change notifications
 		 * rather than a property handle.
 		 */
 		static bool CommitNewWrapper(const FVerseAssetSlot& Slot, const UClass* WrapperClass, const FAssetData& AssetData,

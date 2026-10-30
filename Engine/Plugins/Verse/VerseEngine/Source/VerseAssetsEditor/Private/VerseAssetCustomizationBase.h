@@ -47,8 +47,6 @@ private:
 
 	void OnAssetPicked(const FAssetData& AssetData) const;
 	bool TryApplyAsset(const FAssetData& AssetData, const FText& TransactionText, EParameterCarryOver CarryOver) const;
-	void SetValueAsNewVerseAsset(const TSharedRef<IPropertyHandle>& InPropertyHandle,
-		const UClass* VerseAssetPtrClass, const FAssetData& AssetData, bool bCopyMatchingParams) const;
 
 	/**
 	 * Reads the wrapper class and asset path shared by the whole selection.  Fails on a mixed selection, on a null wrapper

@@ -27,7 +27,6 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
-#include "UObject/PropertyBagRepository.h"
 #include "UObject/SoftObjectPath.h"
 
 #define LOCTEXT_NAMESPACE "VerseAssetCustomizationBase"
@@ -481,54 +480,8 @@ bool FVerseAssetCustomizationBase::TryApplyAsset(const FAssetData& AssetData, co
 	}
 
 	FScopedTransaction Transaction(TransactionText);
-	SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), VerseAssetPtrClass, AssetData, bCopyMatchingParams);
+	UE::VerseAssetsEditor::SetPropertyToNewVerseAsset(PropertyHandle.ToSharedRef(), VerseAssetPtrClass, AssetData, bCopyMatchingParams);
 	return true;
-}
-
-void FVerseAssetCustomizationBase::SetValueAsNewVerseAsset(
-	const TSharedRef<IPropertyHandle>& InPropertyHandle,
-	const UClass* VerseAssetPtrClass,
-	const FAssetData& AssetData,
-	bool bCopyMatchingParams) const
-{
-	TArray<UObject*> Outers;
-	InPropertyHandle->GetOuterObjects(Outers);
-
-	// The wrappers being replaced, index-aligned with Outers because both are per-selected-object.
-	TArray<void*> PreviousRawData;
-	if (bCopyMatchingParams)
-	{
-		InPropertyHandle->AccessRawData(PreviousRawData);
-	}
-	const bool bHasPrevious = bCopyMatchingParams && PreviousRawData.Num() == Outers.Num();
-
-	TArray<FString> PerObjectValues;
-	PerObjectValues.Reserve(Outers.Num());
-
-	for (int32 OuterIndex = 0; OuterIndex < Outers.Num(); ++OuterIndex)
-	{
-		UObject* OuterObject = Outers[OuterIndex];
-
-		// If we are operating on an IDO, fetch the actual instance to use as outer for the verse asset.
-		UObject* Outer = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(OuterObject));
-		Outer = Outer ? Outer : OuterObject;
-
-		UVerseAssetPtr* Asset = UE::VerseAssetsEditor::NewVerseAsset(Outer, VerseAssetPtrClass, AssetData);
-
-		if (bHasPrevious)
-		{
-			verse::asset** PreviousAssetPtr = static_cast<verse::asset**>(PreviousRawData[OuterIndex]);
-			const verse::asset* PreviousAsset = PreviousAssetPtr ? *PreviousAssetPtr : nullptr;
-			if (PreviousAsset)
-			{
-				UE::VerseAssetsEditor::CopyMatchingParams(PreviousAsset, Asset);
-			}
-		}
-
-		PerObjectValues.Push(Asset->GetPathName());
-	}
-
-	InPropertyHandle->SetPerObjectValues(PerObjectValues);
 }
 
 void FVerseAssetCustomizationBase::OnCopy() const
@@ -863,11 +816,11 @@ FReply FVerseAssetCustomizationBase::OnUpgradeWrapperClicked(FAssetData AssetDat
 	}
 
 	// This is the one place that deliberately builds a wrapper of the reflected class rather than the base type, so it
-	// goes straight to SetValueAsNewVerseAsset instead of through FindUnreflectedVerseAssetClass.  Copying matching params
+	// goes straight to SetPropertyToNewVerseAsset instead of through FindUnreflectedVerseAssetClass.  Copying matching params
 	// keeps the values on slots in a mixed selection that already had parameters enabled; base wrappers have none to copy.
 	{
 		FScopedTransaction Transaction(LOCTEXT("UpgradeWrapperTransaction", "Enable material parameters"));
-		SetValueAsNewVerseAsset(PropertyHandle.ToSharedRef(), ResolvedClass, AssetData, /*bCopyMatchingParams*/ true);
+		UE::VerseAssetsEditor::SetPropertyToNewVerseAsset(PropertyHandle.ToSharedRef(), ResolvedClass, AssetData, /*bCopyMatchingParams*/ true);
 	}
 
 	if (const TSharedPtr<IPropertyUtilities> Utils = PropertyUtils.Pin())

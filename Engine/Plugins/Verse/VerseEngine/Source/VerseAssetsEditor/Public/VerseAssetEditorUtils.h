@@ -6,11 +6,13 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectKey.h"
 
 class FObjectProperty;
 class FProperty;
+class IPropertyHandle;
 class UClass;
 class UObject;
 class UVerseAssetPtr;
@@ -96,6 +98,17 @@ namespace UE::VerseAssetsEditor
 	 * The caller is responsible for assigning the wrapper to the property.
 	 */
 	VERSEASSETSEDITOR_API UVerseAssetPtr* NewVerseAsset(UObject* Outer, const UClass* VerseAssetClass, const FAssetData& AssetData);
+
+	/**
+	 * Assigns a new wrapper of VerseAssetClass to the property on every object edited through InPropertyHandle, optionally
+	 * carrying matching parameter values over from the wrapper each one replaces (see CopyMatchingParams).
+	 * Each wrapper is owned by the edited instance itself rather than its instance data object, so it stays a local subobject.
+	 */
+	VERSEASSETSEDITOR_API void SetPropertyToNewVerseAsset(
+		const TSharedRef<IPropertyHandle>& InPropertyHandle,
+		const UClass* VerseAssetClass,
+		const FAssetData& AssetData,
+		bool bCopyMatchingParams);
 
 	/**
 	 * The class to build the new wrapper from when replacing a wrapper of CurrentClass that has parameters enabled: the
