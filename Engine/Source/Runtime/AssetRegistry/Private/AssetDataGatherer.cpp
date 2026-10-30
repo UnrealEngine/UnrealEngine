@@ -5442,6 +5442,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 	const int32 NumLocalResults = LocalAssetResults.Num() + LocalAssetResultsForGameThread.Num() + LocalDependencyResults.Num() + LocalDependencyResultsForGameThread.Num();
 	// Gather the results into the thread-shared, directory-partitioned tree
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataGatherer::PartitionResultsByDirectory);
 		TMap<FString, int32> DirectoryToIndex;
 		TStringBuilder<256> KeyBuilder;
 		FString CachedDirectory;
@@ -5529,6 +5530,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 	bool bShouldRequestAsyncCacheSave = false;
 	{
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataGatherer::PublishResults);
 		for (TPair<FString, UE::AssetDataGather::FDirectoryResults>& Pair : LocalResultsByDirectory)
 		{
 			UE::AssetDataGather::FDirectoryResults& DirectoryResults = PackageResultsByDirectory.FindOrAdd(Pair.Key);
@@ -5797,6 +5799,12 @@ int32 FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOut
 
 	FGathererScopeLock ResultsScopeLock(&ResultsLock);
 
+	if (!NumResultsByDirectory)
+	{
+		return 0;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetDataGatherer::GetPackageResults);
 	TArray<FName, TInlineAllocator<64>> DirectoryPackageNames;
 	auto AddDirectoryPackageName = [&DirectoryPackageNames](FName PackageName)
 	{

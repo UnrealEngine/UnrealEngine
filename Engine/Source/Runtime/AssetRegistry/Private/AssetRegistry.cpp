@@ -893,6 +893,7 @@ void FAssetRegistryImpl::RebuildAssetDependencyGathererMapIfNeeded()
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(RebuildAssetDependencyGathererMap);
 	FWriteScopeLock ScopeLock(RegisteredDependencyGathererClassesLock);
 
 	RegisteredDependencyGathererClasses.Reset();
@@ -4960,6 +4961,8 @@ void UAssetRegistryImpl::Tick(float DeltaTime)
 		TickStartTime = FPlatformTime::Seconds();
 	}
 
+	// Set once this Tick has started flushing GameThread-only results
+	bool bFlushingGameThreadOnlyResults = false;
 	bool bInterruptedOrShouldProcessDeferredEvents = false;
 	float LocalMaxSecondsPerFrame = UE::AssetRegistry::Impl::MaxSecondsPerFrame;
 
@@ -5037,11 +5040,24 @@ void UAssetRegistryImpl::Tick(float DeltaTime)
 			{
 				// Tick the Gatherer
 				UE::AssetRegistry::Impl::FTickContext TickContext(GuardedData, EventContext, InheritanceContext);
-				LocalMaxSecondsPerFrame = GuardedData.MaxSecondsPerFrame;
+				if (!bFlushingGameThreadOnlyResults)
+				{
+					LocalMaxSecondsPerFrame = GuardedData.MaxSecondsPerFrame;
+					if (TickStartTime >= 0 && GuardedData.ShouldFlushGameThreadOnlyResults())
+					{
+						// Flush GameThread-only results with a fresh budget as we typically don't have many GameThread-only assets, and flushing them all
+						// with a configurable budget can prevent us from time-slicing the remaining work too aggressively. Time-slicing too aggressively postpones search completion.
+						// Time already spent in this Tick (e.g. broadcasting the events of what the background thread processed) should not count against
+						// the flush budget. The rest of this Tick continues under the flush budget, so that the events from the flush are broadcast and the
+						// initial search completes in this Tick rather than waiting for another (possibly long) frame.
+						bFlushingGameThreadOnlyResults = true;
+						TickStartTime = FPlatformTime::Seconds();
+						LocalMaxSecondsPerFrame = UE::AssetRegistry::Impl::FlushGameThreadOnlyResultsSeconds;
+					}
+				}
 				TickContext.InterruptionContext.SetLimitedTickTime(TickStartTime, LocalMaxSecondsPerFrame);
 				TickContext.bHandleCompletion = true;
 				TickContext.bHandleDeferred = true;
-				TickContext.bAllowFlushGameThreadOnlyResults = true;
 				Status = GuardedData.TickGatherer(TickContext);
 				bInterruptedOrShouldProcessDeferredEvents = TickContext.InterruptionContext.WasInterrupted();
 			}
@@ -5320,16 +5336,6 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		UnscopedGatherRemainingResults = TickContext.ResultContext.NumResultsToProcess;
 	}
 
-	if (TickContext.bAllowFlushGameThreadOnlyResults && TickContext.InterruptionContext.IsTimeSlicingEnabled() && ShouldFlushGameThreadOnlyResults())
-	{
-		// Flush GameThread-only results with a fresh budget as we typically don't have many GameThread-only assets, and flushing them all
-		// with a configurable budget can prevent us from time-slicing the remaining work too aggressively. Time-slicing too aggressively postpones search completion.
-		// Time already spent in the caller's Tick (e.g. broadcasting the events of what the background thread processed) should not count against
-		// the flush budget. A flush that runs out of time leaves the caller's Tick over its own budget, so Tick ends rather than starting another flush.
-		TickContext.InterruptionContext.SetLimitedTickTime(FPlatformTime::Seconds(),
-			UE::AssetRegistry::Impl::FlushGameThreadOnlyResultsSeconds);
-	}
-
 	TickContext.SetNumGatherFromDiskPendingDirty(); // Invalidate cache if used in an earlier TickGatherer call
 	if (!IsGathering() && !TickContext.ResultContext.bIsSearching && !TickContext.GatherScope && TickContext.GetNumPending() == 0)
 	{
@@ -5446,12 +5452,12 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 				ConditionalClearGameThreadRequestedClasses(TickContext);
 			}
 
-			TSet<FName>* PackagesNeedingDependencyCalculationPointer = nullptr;
+			TSet<FName>* CandidatePackagesForDependencyCalculationPointer = nullptr;
 #if WITH_EDITOR
-			PackagesNeedingDependencyCalculationPointer = &PackagesNeedingDependencyCalculation;
+			CandidatePackagesForDependencyCalculationPointer = &CandidatePackagesForDependencyCalculation;
 #endif
 			TickContext.RunDependencyDataGathered(ResultToProcess->Dependencies, DeferredDependencies,
-				PackagesNeedingDependencyCalculationPointer);
+				CandidatePackagesForDependencyCalculationPointer);
 			if (InOutInterruptionContext.ShouldExitEarly())
 			{
 				return TickContext.UpdateIntermediateStatus();
@@ -5459,11 +5465,9 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 
 			if (TickContext.bIsInGameThread)
 			{
-#if WITH_EDITOR
-				PackagesNeedingDependencyCalculationPointer = &PackagesNeedingDependencyCalculationOnGameThread;
-#endif
+				// Only ingesting these dependencies requires the game thread, so their packages are pruned with the others
 				TickContext.RunDependencyDataGathered(ResultToProcess->DependenciesForGameThread,
-					DeferredDependenciesForGameThread, PackagesNeedingDependencyCalculationPointer);
+					DeferredDependenciesForGameThread, CandidatePackagesForDependencyCalculationPointer);
 				if (InOutInterruptionContext.ShouldExitEarly())
 				{
 					return TickContext.UpdateIntermediateStatus();
@@ -5561,6 +5565,23 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		TickContext.SetNumGatherFromDiskPendingDirty();
 	}
 
+#if WITH_EDITOR
+	// While not on the GameThread, prune packages as their dependencies are gathered instead of waiting for gathering to complete. 
+	// Completion can require the GameThread so we attempt to avoid a GameThread stall by doing this work on the gatherer thread now. 
+	// Pruning waits for startup to complete because modules may register dependency gatherer classes as they load.
+	if (!TickContext.bIsInGameThread && !CandidatePackagesForDependencyCalculation.IsEmpty()
+		&& IsEngineStartupModuleLoadingComplete() && bPreloadingComplete && !InOutInterruptionContext.ShouldExitEarly())
+	{
+		TickContext.LazyStartTimer();
+		PrunePackagesRequiringDependencyCalculation(CandidatePackagesForDependencyCalculation,
+			PackagesRequiringDependencyCalculation, InOutInterruptionContext);
+		if (InOutInterruptionContext.ShouldExitEarly())
+		{
+			return TickContext.UpdateIntermediateStatus();
+		}
+	}
+#endif
+
 	bool bDiskGatherComplete = !TickContext.ResultContext.bIsSearching
 		&& TickContext.GetNumGatherFromDiskPending() == 0;
 	if (!bDiskGatherComplete)
@@ -5588,30 +5609,30 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 
 #if WITH_EDITOR
 	// Load Calculated Dependencies for types that register for them via REGISTER_ASSETDEPENDENCY_GATHERER
-	if (PackagesNeedingDependencyCalculation.Num() || PackagesNeedingDependencyCalculationOnGameThread.Num())
+	if (CandidatePackagesForDependencyCalculation.Num() || PackagesRequiringDependencyCalculation.Num())
 	{
 		TickContext.LazyStartTimer();
 		// Only assets whose classes have a RegisteredDependencyGathererClasses entry need to run through
 		// LoadCalculatedDependencies. Furthermore, we must always perform their gather on the game thread.
-		// PruneAndCoalesce does the non-game thread calculations we can, including removing assets that don't need
+		// Prune does the non-game thread calculations we can, including removing assets that don't need
 		// any calculations, and moves the remaining issues to the container that needs action from the game thread.
-		PruneAndCoalescePackagesRequiringDependencyCalculation(PackagesNeedingDependencyCalculation,
-			PackagesNeedingDependencyCalculationOnGameThread, InOutInterruptionContext);
+		PrunePackagesRequiringDependencyCalculation(CandidatePackagesForDependencyCalculation,
+			PackagesRequiringDependencyCalculation, InOutInterruptionContext);
 		if (InOutInterruptionContext.ShouldExitEarly())
 		{
 			return TickContext.UpdateIntermediateStatus();
 		}
-		// All remaining assets should now be in PackagesNeedingDependencyCalculationOnGameThread.
-		ensure(PackagesNeedingDependencyCalculation.Num() == 0);
+		// All remaining assets should now be in PackagesRequiringDependencyCalculation.
+		ensure(CandidatePackagesForDependencyCalculation.Num() == 0);
 
-		if (PackagesNeedingDependencyCalculationOnGameThread.Num() && !TickContext.bIsInGameThread)
+		if (PackagesRequiringDependencyCalculation.Num() && !TickContext.bIsInGameThread)
 		{
 			// Since we can not progress, return now.
 			return TickContext.UpdateIntermediateStatus();
 		}
 
 		LoadCalculatedDependencies(nullptr, TickContext.InheritanceContext,
-			&PackagesNeedingDependencyCalculationOnGameThread, InOutInterruptionContext);
+			&PackagesRequiringDependencyCalculation, InOutInterruptionContext);
 		if (InOutInterruptionContext.ShouldExitEarly())
 		{
 			return TickContext.UpdateIntermediateStatus();
@@ -5858,8 +5879,8 @@ int32 FTickContext::GetNumPending()
 {
 	int32 NumPending = GetNumGatherFromDiskPending();
 #if WITH_EDITOR
-	int32 NumNeedingCalculation = GuardedData.PackagesNeedingDependencyCalculation.Num()
-		+ GuardedData.PackagesNeedingDependencyCalculationOnGameThread.Num();
+	int32 NumNeedingCalculation = GuardedData.CandidatePackagesForDependencyCalculation.Num()
+		+ GuardedData.PackagesRequiringDependencyCalculation.Num();
 	NumPending += NumNeedingCalculation > 0 ? 1 : 0;
 #endif
 	return NumPending;
@@ -5949,7 +5970,7 @@ EGatherStatus FTickContext::UpdateIntermediateStatus()
 		UE::AssetDataGather::FResults& B = GuardedData.BackgroundResults;
 		if (GuardedData.DeferredAssets.Num() == 0
 #if WITH_EDITOR
-			&& GuardedData.PackagesNeedingDependencyCalculation.Num() == 0
+			&& GuardedData.CandidatePackagesForDependencyCalculation.Num() == 0
 #endif
 			&& GuardedData.DeferredDependencies.Num() == 0
 			&& B.Assets.Num() == 0
@@ -5999,7 +6020,7 @@ void FTickContext::RunAssetSearchDataGathered(TMultiMap<FName, TUniquePtr<FAsset
 
 void FTickContext::RunDependencyDataGathered(TMultiMap<FName, FPackageDependencyData>& DependenciesToProcess,
 	TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencies,
-	TSet<FName>* OutPackagesNeedingDependencyCalculation)
+	TSet<FName>* OutCandidatePackagesForDependencyCalculation)
 {
 	// Add dependencies
 	if (DependenciesToProcess.Num())
@@ -6007,7 +6028,7 @@ void FTickContext::RunDependencyDataGathered(TMultiMap<FName, FPackageDependency
 		LazyStartTimer();
 
 		GuardedData.DependencyDataGathered(DependenciesToProcess, OutDeferredDependencies,
-			OutPackagesNeedingDependencyCalculation, InterruptionContext, MountPointsForVerifyAfterGather);
+			OutCandidatePackagesForDependencyCalculation, InterruptionContext, MountPointsForVerifyAfterGather);
 	}
 }
 
@@ -6016,6 +6037,7 @@ void FTickContext::RunDependencyDataGathered(TMultiMap<FName, FPackageDependency
 #if WITH_EDITOR
 void FAssetRegistryImpl::ApplyObjectRedirectsToGatheredAssetDatas()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ApplyObjectRedirectsToGatheredAssetDatas);
 	bGatherNeedsApplyObjectRedirects = false;
 
 	State.EnumerateAllMutableAssets([](FAssetData& AssetData)
@@ -6117,8 +6139,8 @@ void FAssetRegistryImpl::Shrink()
 	DeferredDependencies.Shrink();
 	DeferredDependenciesForGameThread.Shrink();
 #if WITH_EDITOR
-	PackagesNeedingDependencyCalculation.Shrink();
-	PackagesNeedingDependencyCalculationOnGameThread.Shrink();
+	CandidatePackagesForDependencyCalculation.Shrink();
+	PackagesRequiringDependencyCalculation.Shrink();
 #endif
 	State.Shrink();
 
@@ -6318,21 +6340,22 @@ Could not execute PostLoadAssetRegistryTags. We will try again later. Until then
 		{
 			PackageDependencyDatasMap.Add(PackageFName, MoveTemp(DependencyData));
 		}
-		TSet<FName>* OutPackagesNeedingDependencyCalculation = nullptr;
+		TSet<FName>* OutCandidatePackagesForDependencyCalculation = nullptr;
 #if WITH_EDITOR
-		OutPackagesNeedingDependencyCalculation = &PackagesNeedingDependencyCalculation;
+		OutCandidatePackagesForDependencyCalculation = &CandidatePackagesForDependencyCalculation;
 #endif
 		UE::AssetRegistry::Impl::FInterruptionContext InterruptionContext;
 		DependencyDataGathered(PackageDependencyDatasMap, DeferredDependenciesForGameThread,
-			OutPackagesNeedingDependencyCalculation, InterruptionContext, MountPointsForVerifyAfterGather);
+			OutCandidatePackagesForDependencyCalculation, InterruptionContext, MountPointsForVerifyAfterGather);
 	}
 }
 
 #if WITH_EDITOR
 void FAssetRegistryImpl::LoadCalculatedDependencies(TArray<FName>* AssetPackageNamesToCalculate, 
-	Impl::FClassInheritanceContext& InheritanceContext, TSet<FName>* InPackagesNeedingDependencyCalculation,
+	Impl::FClassInheritanceContext& InheritanceContext, TSet<FName>* InCandidatePackagesForDependencyCalculation,
 	Impl::FInterruptionContext& InOutInterruptionContext)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(LoadCalculatedDependencies);
 	auto CheckForTimeUp = [&InOutInterruptionContext](bool bHadActivity)
 	{
 		// Only Check TimeUp when we found something to do, otherwise we waste time calling FPlatformTime::Seconds
@@ -6349,10 +6372,10 @@ void FAssetRegistryImpl::LoadCalculatedDependencies(TArray<FName>* AssetPackageN
 	{
 		for (FName PackageName : *AssetPackageNamesToCalculate)
 		{
-			// We do not remove the package from InPackagesNeedingDependencyCalculation, because
+			// We do not remove the package from InCandidatePackagesForDependencyCalculation, because
 			// we are only calculating an interim result when AssetsToCalculate is non-null
 			// We will run again on each of these PackageNames when TickGatherer finishes gathering all dependencies
-			if (InPackagesNeedingDependencyCalculation->Contains(PackageName))
+			if (InCandidatePackagesForDependencyCalculation->Contains(PackageName))
 			{
 				bool bHadActivity;
 				LoadCalculatedDependencies(PackageName, InheritanceContext, bHadActivity);
@@ -6365,7 +6388,7 @@ void FAssetRegistryImpl::LoadCalculatedDependencies(TArray<FName>* AssetPackageN
 	}
 	else
 	{
-		for (TSet<FName>::TIterator It = InPackagesNeedingDependencyCalculation->CreateIterator(); It; ++It)
+		for (TSet<FName>::TIterator It = InCandidatePackagesForDependencyCalculation->CreateIterator(); It; ++It)
 		{
 			bool bHadActivity;
 			LoadCalculatedDependencies(*It, InheritanceContext, bHadActivity);
@@ -6375,7 +6398,7 @@ void FAssetRegistryImpl::LoadCalculatedDependencies(TArray<FName>* AssetPackageN
 				return;
 			}
 		}
-		check(InPackagesNeedingDependencyCalculation->IsEmpty());
+		check(InCandidatePackagesForDependencyCalculation->IsEmpty());
 	}
 }
 
@@ -7502,9 +7525,9 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 
 #if WITH_EDITOR
 	LoadCalculatedDependencies(&FoundAssetPackageNames, Context.InheritanceContext,
-		&PackagesNeedingDependencyCalculation, TickContext.InterruptionContext);
+		&CandidatePackagesForDependencyCalculation, TickContext.InterruptionContext);
 	LoadCalculatedDependencies(&FoundAssetPackageNames, Context.InheritanceContext,
-		&PackagesNeedingDependencyCalculationOnGameThread, TickContext.InterruptionContext);
+		&PackagesRequiringDependencyCalculation, TickContext.InterruptionContext);
 #endif
 
 	TSet<FSoftObjectPath> OldAssetsToRemove = ExistingAssets.Difference(GatheredAssets);
@@ -8203,7 +8226,7 @@ void FAssetRegistryImpl::PathDataGathered(Impl::FEventContext& EventContext, TRi
 
 void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDependencyData>& DependsResults,
 	TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencyResults,
-	TSet<FName>* OutPackagesNeedingDependencyCalculation, Impl::FInterruptionContext& InOutInterruptionContext,
+	TSet<FName>* OutCandidatePackagesForDependencyCalculation, Impl::FInterruptionContext& InOutInterruptionContext,
 	TOptional<TSet<FString>>& MountPointsForVerifyAfterGather)
 {
 	using namespace UE::AssetRegistry;
@@ -8341,7 +8364,7 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 
 			if (ConstructData)
 			{
-				OutPackagesNeedingDependencyCalculation->Add(SourceNodePackageName);
+				OutCandidatePackagesForDependencyCalculation->Add(SourceNodePackageName);
 
 				FPackageDependencyMap& PackageDependencies = ConstructData->PackageDependencies;
 				PackageDependencies.Reserve(Result.PackageDependencies.Num());
@@ -11241,9 +11264,15 @@ bool FAssetRegistryImpl::ShouldSkipAsset(const UObject* InAsset) const
 }
 
 #if WITH_EDITOR
-void FAssetRegistryImpl::PruneAndCoalescePackagesRequiringDependencyCalculation(TSet<FName>& BackgroundPackages,
-	TSet<FName>& GameThreadPackages, Impl::FInterruptionContext& InOutInterruptionContext)
+void FAssetRegistryImpl::PrunePackagesRequiringDependencyCalculation(TSet<FName>& PackagesToPrune,
+	TSet<FName>& RequiringPackages, Impl::FInterruptionContext& InOutInterruptionContext)
 {
+	if (PackagesToPrune.IsEmpty())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(PrunePackagesRequiringDependencyCalculation);
 	RebuildAssetDependencyGathererMapIfNeeded();
 
 	FReadScopeLock GathererClassScopeLock(RegisteredDependencyGathererClassesLock);
@@ -11251,51 +11280,35 @@ void FAssetRegistryImpl::PruneAndCoalescePackagesRequiringDependencyCalculation(
 	// In many cases, this loop will be tight. If so, we don't want to spend a bunch of time checking whether we've
 	// run out of processing time. So only check every N iterations.
 	uint64 IterationCounter = 0;
-	auto ProcessSet = [&InOutInterruptionContext, &IterationCounter, this](TSet<FName>& SourceSet,
-		TSet<FName>* OptDestinationSet)->void
-		{
-			for (auto Iter = SourceSet.CreateIterator(); Iter; ++Iter)
-			{
-				bool HasAnyRegisteredDependencyGatherers = false;
-				State.EnumerateAssetsByPackageName(*Iter,
-					[this, &HasAnyRegisteredDependencyGatherers](const FAssetData* AssetData)
-					{
-						if (RegisteredDependencyGathererClasses.Contains(AssetData->AssetClassPath))
-						{
-							HasAnyRegisteredDependencyGatherers = true;
-							return false; // stop iterating
-						}
-						return true; // Keep iterating
-					});
-
-				// If we need to process this asset and we have a destination set, move it there
-				if ((OptDestinationSet != nullptr) && HasAnyRegisteredDependencyGatherers)
-				{
-					OptDestinationSet->Add(*Iter);
-					Iter.RemoveCurrent();
-				}
-				else if (!HasAnyRegisteredDependencyGatherers)
-				{
-					// If we don't have to process this asset, remove it from whichever list it is in
-					Iter.RemoveCurrent();
-				}
-
-				if ((++IterationCounter % 50) == 0)
-				{
-					if (InOutInterruptionContext.ShouldExitEarly())
-					{
-						return;
-					}
-				}
-			}
-		};
-
-	ProcessSet(GameThreadPackages, nullptr);
-	if (InOutInterruptionContext.ShouldExitEarly())
+	for (auto Iter = PackagesToPrune.CreateIterator(); Iter; ++Iter)
 	{
-		return;
+		bool HasAnyRegisteredDependencyGatherers = false;
+		State.EnumerateAssetsByPackageName(*Iter,
+			[this, &HasAnyRegisteredDependencyGatherers](const FAssetData* AssetData)
+			{
+				if (RegisteredDependencyGathererClasses.Contains(AssetData->AssetClassPath))
+				{
+					HasAnyRegisteredDependencyGatherers = true;
+					return false; // stop iterating
+				}
+				return true; // Keep iterating
+			});
+
+		// Move packages we need to process to RequiringPackages; drop the rest
+		if (HasAnyRegisteredDependencyGatherers)
+		{
+			RequiringPackages.Add(*Iter);
+		}
+		Iter.RemoveCurrent();
+
+		if ((++IterationCounter % 50) == 0)
+		{
+			if (InOutInterruptionContext.ShouldExitEarly())
+			{
+				return;
+			}
+		}
 	}
-	ProcessSet(BackgroundPackages, &GameThreadPackages);
 }
 #endif 
 

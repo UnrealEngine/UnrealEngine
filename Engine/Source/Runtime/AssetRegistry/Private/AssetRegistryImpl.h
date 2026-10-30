@@ -343,13 +343,12 @@ public:
 	/** Call LoadCalculatedDependencies on each Package updated after the last LoadCalculatedDependencies. */
 	void LoadCalculatedDependencies(TArray<FName>* AssetPackageNamessToCalculate, Impl::FClassInheritanceContext& InheritanceContext, 
 		TSet<FName>* InPackagesNeedingDependencyCalculation, Impl::FInterruptionContext& InOutInterruptionContext);
-	/** For each package in BackgroundPackages, if there is a registered gatherer for its asset class, this function will 
-	 *  move the package to GameThreadPackages otherwise it will be removed from the set. Any entries in GameThreadPackages that
-	 *  do not have a corresponding registered gatherer will likewise be removed. The end condition for this function is that 
-	 *  BackgroundPackages is empty and GameThreadPackages contains only those packages which require LoadCalculatedDependencies to
-	 *  be called on them
+	/** For each package in PackagesToPrune, if there is a registered gatherer for its asset class, this function will
+	 *  move the package to RequiringPackages otherwise it will be removed from the set. The end condition for this function
+	 *  is that PackagesToPrune is empty. RequiringPackages only ever receives packages that require LoadCalculatedDependencies
+	 *  to be called on them, so its existing entries are not re-checked.
 	 */
-	void PruneAndCoalescePackagesRequiringDependencyCalculation(TSet<FName>& BackgroundPackages, TSet<FName>& GameThreadPackages,
+	void PrunePackagesRequiringDependencyCalculation(TSet<FName>& PackagesToPrune, TSet<FName>& RequiringPackages,
 		Impl::FInterruptionContext& InOutInterruptionContext);
 
 	/** Look for a CalculatedDependencies function registered for the asset(s) in the given package
@@ -757,9 +756,15 @@ private:
 	/**
 	 * The set of object paths that have had their dependencies gathered since the last idle,
 	 * and that need to check for calculated dependencies at the next idle.
+	 * PrunePackagesRequiringDependencyCalculation moves the packages that actually need calculated dependencies into
+	 * PackagesRequiringDependencyCalculation and removes the rest. Empty when there is no pruning left to do.
 	 */
-	TSet<FName> PackagesNeedingDependencyCalculation;
-	TSet<FName> PackagesNeedingDependencyCalculationOnGameThread;
+	TSet<FName> CandidatePackagesForDependencyCalculation;
+	/**
+	 * Packages with a registered dependency gatherer for one of their assets, waiting for LoadCalculatedDependencies,
+	 * which runs on the game thread.
+	 */
+	TSet<FName> PackagesRequiringDependencyCalculation;
 
 	/** The set of object paths that have had their disk cache updated from the in memory version */
 	TSet<FSoftObjectPath> AssetDataObjectPathsUpdatedOnLoad;
@@ -961,11 +966,6 @@ public:
 	bool bHadAssetsToProcess = false;
 	bool bIsInGameThread = false;
 	bool bWaitingForCompletion = false;
-	/**
-	 * Set by the game thread Tick. When ShouldFlushGameThreadOnlyResults, TickGatherer replaces its time-sliced budget
-	 * with AssetRegistry.FlushGameThreadOnlyResultsSeconds.
-	 */
-	bool bAllowFlushGameThreadOnlyResults = false;
 };
 
 } // namespace Impl within namespace UE::AssetRegistry
