@@ -194,7 +194,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 			version: 'test',
 			botStates: [['PUBLIC', {}], ['RESTRICTED', {}], ['HIDDEN', {}]],
 			allBranches: [
-				{bot: 'PUBLIC', name: 'Main', def: {visibility: 'all'}},
+				{bot: 'PUBLIC', name: 'Main', def: {visibility: 'all'},
+					edges: {'DEV-A': {is_blocked: true}, 'DEV-B': {is_blocked: false}},
+					conflicts: [{cl: 1, target: 'DEV-A'}, {cl: 2, target: 'DEV-B'}]} as any,
 				{bot: 'RESTRICTED', name: 'Main', def: {visibility: ['fte']}},
 				{bot: 'HIDDEN', name: 'Main', def: {visibility: 'none'}}
 			]
@@ -275,6 +277,18 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const visible = await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main'}, ctxFor([]))
 	assert(visible.statusCode === 200 && visible.data.branch.bot === 'PUBLIC',
 		'a visible branch is still returned')
+
+	testName = 'get_branch with an edge returns only that edge and its conflicts'
+	const oneEdge = await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main', edge: 'Dev-A'}, ctxFor([]))
+	assert(oneEdge.statusCode === 200, `one-edge status ${oneEdge.statusCode}`)
+	assert(Object.keys(oneEdge.data.branch.edges).join(',') === 'DEV-A', 'only the asked edge is returned')
+	assert(oneEdge.data.branch.conflicts.map((c: any) => c.cl).join(',') === '1', 'only conflicts targeting the edge are returned')
+	assert(!('def' in oneEdge.data.branch), 'the branch definition is left out')
+	assert(oneEdge.data.branch.bot === 'PUBLIC' && oneEdge.data.branch.name === 'Main', 'the branch identity stays')
+	const noEdge = await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main', edge: 'Nowhere'}, ctxFor([]))
+	assert(noEdge.statusCode === 400 && !noEdge.data, 'an edge the branch does not have is a 400')
+	const allEdges = await dispatch('get_branch', {bot: 'PUBLIC', branch: 'Main'}, ctxFor([]))
+	assert(Object.keys(allEdges.data.branch.edges).length === 2 && 'def' in allEdges.data.branch, 'without edge the whole branch is returned')
 
 	testName = 'unfilterable branch status fails closed'
 	const brokenCtx: MCPContext = {

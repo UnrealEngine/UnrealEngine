@@ -178,12 +178,22 @@ export async function dispatchTool(
 			if (!filtered || !filtered.data || filtered.data.branches.length === 0) {
 				return badRequest(`No branch found for bot "${args.bot}" and branch "${args.branch}"`)
 			}
+			let branch = filtered.data.branches[0]
+			if (args.edge) {
+				// Edges and conflict targets are keyed by upper-cased target name.
+				const key = String(args.edge).toUpperCase()
+				if (!branch.edges || !branch.edges[key]) {
+					return badRequest(`No edge "${args.edge}" from branch "${args.branch}" of bot "${args.bot}"`)
+				}
+				branch = {...branch, edges: {[key]: branch.edges[key]}, conflicts: (branch.conflicts || []).filter((c: any) => c.target === key)}
+				delete branch.def
+			}
 			return {
 				statusCode: 200,
 				message: 'OK',
 				data: {
 					user: filtered.data.user,
-					branch: filtered.data.branches[0]
+					branch
 				}
 			}
 		}
