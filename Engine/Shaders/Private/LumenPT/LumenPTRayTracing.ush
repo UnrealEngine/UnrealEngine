@@ -11,11 +11,44 @@ struct FHitObjectRayResult
 	uint SceneInstanceIndex;
 	float3 WorldGeometryNormal;
 
+#if !COMPUTESHADER
 	NvHitObject HitObject;
+#endif
 };
 
+#if COMPUTESHADER
+
+// Compute shaders don't support hit objects and instead trace inline
+FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDesc Ray, FRayTracedLightingContext Context)
+{
+	Context.bMeshSectionVisibilityTest = Context.bMeshSectionVisibilityTest && !Context.bForceOpaque;
+
+	const FLumenMinimalRayResult MinimalRayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
+
+	FHitObjectRayResult RayResult;
+	RayResult.bHit = MinimalRayResult.bHit;
+	RayResult.bFrontFace = true;
+	RayResult.bTwoSided = false;
+	RayResult.HitT = Ray.TMax;
+	RayResult.SceneInstanceIndex = LUMEN_INVALID_SCENE_INSTANCE_INDEX;
+	RayResult.WorldGeometryNormal = float3(0, 0, 1);
+
+	if (MinimalRayResult.bHit)
+	{
+		RayResult.bFrontFace = MinimalRayResult.bFrontFace;
+		RayResult.bTwoSided = MinimalRayResult.bTwoSided;
+		RayResult.HitT = MinimalRayResult.HitT;
+		RayResult.SceneInstanceIndex = MinimalRayResult.SceneInstanceIndex;
+		RayResult.WorldGeometryNormal = MinimalRayResult.HitNormal;
+	}
+
+	return RayResult;
+}
+
+#else // !COMPUTESHADER
+
 // #LUMEN_PT_TODO: Replace with dxr::HitObject when GetClusterID will be available (6.10 shader model)
-FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDesc Ray, inout FRayTracedLightingContext Context)
+FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDesc Ray, FRayTracedLightingContext Context)
 {
 	uint RayFlags = 0;
 	RayFlags |= Context.bAcceptFirstHitAndEndSearch ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0;
@@ -81,3 +114,5 @@ void InvokeHitObject(RaytracingAccelerationStructure TLAS, FHitObjectRayResult R
 	NvReorderThread(RayResult.HitObject);
 	NvInvokeHitObject(TLAS, RayResult.HitObject, Payload);
 }
+
+#endif // COMPUTESHADER

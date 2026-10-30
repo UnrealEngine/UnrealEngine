@@ -2014,7 +2014,6 @@ public:
 
 		FTrackedSBT MaterialSBT;
 		FTrackedSBT PathTracingSBT;
-		FTrackedSBT LumenSBT;
 		FTrackedSBT InlineSBT;
 	};
 

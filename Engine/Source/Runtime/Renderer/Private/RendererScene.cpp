@@ -4354,7 +4354,6 @@ void FScene::ReleaseUnusedPersistentSBTs()
 	{
 		RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = false;
 		RayTracingPersistentSBTState.PathTracingSBT.bUsedThisFrame = false;
-		RayTracingPersistentSBTState.LumenSBT.bUsedThisFrame = false;
 		RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = false;
 
 		return;
@@ -4376,13 +4375,11 @@ void FScene::ReleaseUnusedPersistentSBTs()
 	// Check and release each SBT type
 	ReleaseSBTIfUnused(RayTracingPersistentSBTState.MaterialSBT);
 	ReleaseSBTIfUnused(RayTracingPersistentSBTState.PathTracingSBT);
-	ReleaseSBTIfUnused(RayTracingPersistentSBTState.LumenSBT);
 	ReleaseSBTIfUnused(RayTracingPersistentSBTState.InlineSBT);
 
 	// Reset our frame usage flags since this function is meant to be called once per scene at the end of the frame.
 	RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = false;
 	RayTracingPersistentSBTState.PathTracingSBT.bUsedThisFrame = false;
-	RayTracingPersistentSBTState.LumenSBT.bUsedThisFrame = false;
 	RayTracingPersistentSBTState.InlineSBT.bUsedThisFrame = false;
 }
 

@@ -12,6 +12,7 @@
 #include "LumenRadianceCache.h"
 #include "LumenVisualize.h"
 #include "RayTracing/RayTracing.h"
+#include "RayTracing/RaytracingOptions.h"
 #include "Nanite/NaniteRayTracing.h"
 #include "RenderUtils.h"
 
@@ -109,13 +110,6 @@ static TAutoConsoleVariable<bool> CVarLumenHardwareRayTracingShaderExecutionReor
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
-static TAutoConsoleVariable<int32> CVarLumenUseHardwareRayTracingInline(
-	TEXT("r.Lumen.HardwareRayTracing.Inline"),
-	1,
-	TEXT("Uses Hardware Inline Ray Tracing for selected Lumen passes, when available.\n"),
-	ECVF_RenderThreadSafe | ECVF_Scalability
-);
-
 static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingPullbackBias(
 	TEXT("r.Lumen.HardwareRayTracing.PullbackBias"),
 	8.0,
@@ -178,7 +172,7 @@ bool Lumen::UseHardwareRayTracing(const FSceneViewFamily& ViewFamily)
 {
 #if RHI_RAYTRACING
 	return IsRayTracingEnabled(ViewFamily.GetShaderPlatform())
-		&& (LumenHardwareRayTracing::IsInlineSupported(ViewFamily.GetShaderPlatform()) || LumenHardwareRayTracing::IsRayGenSupported(ViewFamily.GetShaderPlatform()))
+		&& LumenHardwareRayTracing::IsInlineSupported(ViewFamily.GetShaderPlatform())
 		&& CVarLumenUseHardwareRayTracing.GetValueOnAnyThread() != 0
 		&& ViewFamily.Views[0]->IsRayTracingAllowedForView();
 #else
@@ -316,21 +310,6 @@ bool LumenHardwareRayTracing::UseReflectionCapturesForHitLighting()
 	return UseReflectionCaptures != 0;
 }
 
-bool Lumen::UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily)
-{
-#if RHI_RAYTRACING
-	if (Lumen::UseHardwareRayTracing(ViewFamily)
-		&& LumenHardwareRayTracing::IsInlineSupported(ViewFamily.GetShaderPlatform())
-		// Can't disable inline tracing if RayGen isn't supported
-		&& (CVarLumenUseHardwareRayTracingInline.GetValueOnRenderThread() != 0 || !LumenHardwareRayTracing::IsRayGenSupported(ViewFamily.GetShaderPlatform())))
-	{
-		return true;
-	}
-#endif
-
-	return false;
-}
-
 bool Lumen::IsHardwareRayTracedHitLightingSupported(EShaderPlatform ShaderPlatform)
 {
 	return LumenHardwareRayTracing::IsRayGenSupported(ShaderPlatform) && CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() != 0;
@@ -406,6 +385,26 @@ bool FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(const FGlobalS
 	{
 		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
 	}
+}
+
+bool FLumenHardwareRayTracingShaderBase::ShouldPrecacheBasePermutation(const FBasePermutationDomain& BasePermutationVector, EShaderPlatform ShaderPlatform)
+{
+	if (BasePermutationVector.Get<FUseThreadGroupSize64>() != UseThreadGroupSize64(ShaderPlatform))
+	{
+		return false;
+	}
+
+	if (BasePermutationVector.Get<FUseTracingFeedback>() != CanUseRayTracingFeedback(ShaderPlatform))
+	{
+		return false;
+	}
+
+	if (BasePermutationVector.Get<FNaniteRayTracing>() != (Nanite::GetRayTracingMode() != Nanite::ERayTracingMode::Fallback))
+	{
+		return false;
+	}
+
+	return true;
 }
 
 bool FLumenHardwareRayTracingShaderBase::UseThreadGroupSize64(EShaderPlatform ShaderPlatform)

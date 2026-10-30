@@ -215,16 +215,11 @@ class FLumenPTWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
 		LumenPT::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
-
-	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
-	{
-		return ERayTracingPayloadType::LumenMinimal;
-	}
 };
 
-IMPLEMENT_LUMEN_PT_RAYGEN_RAYTRACING_SHADER(FLumenPTWorldCacheLighting)
+IMPLEMENT_LUMEN_PT_COMPUTE_RAYTRACING_SHADER(FLumenPTWorldCacheLighting)
 
-IMPLEMENT_GLOBAL_SHADER(FLumenPTWorldCacheLightingRGS, "/Engine/Private/LumenPT/LumenPTWorldCacheLighting.usf", "LumenPTWorldCacheLightingRGS", SF_RayGen);
+IMPLEMENT_GLOBAL_SHADER(FLumenPTWorldCacheLightingCS, "/Engine/Private/LumenPT/LumenPTWorldCacheLighting.usf", "LumenPTWorldCacheLightingCS", SF_Compute);
 
 class FLumenPTWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderBase
 {
@@ -339,16 +334,11 @@ class FLumenPTWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 		// Enable ShaderPrint for debug drawing
 		OutEnvironment.SetDefine(TEXT("DEBUG_MODE"), 1);
 	}
-
-	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
-	{
-		return ERayTracingPayloadType::LumenMinimal;
-	}
 };
 
-IMPLEMENT_LUMEN_PT_RAYGEN_RAYTRACING_SHADER(FLumenPTWorldCacheVisualize)
+IMPLEMENT_LUMEN_PT_COMPUTE_RAYTRACING_SHADER(FLumenPTWorldCacheVisualize)
 
-IMPLEMENT_GLOBAL_SHADER(FLumenPTWorldCacheVisualizeRGS, "/Engine/Private/LumenPT/LumenPTWorldCacheVisualize.usf", "LumenPTWorldCacheVisualizeRGS", SF_RayGen);
+IMPLEMENT_GLOBAL_SHADER(FLumenPTWorldCacheVisualizeCS, "/Engine/Private/LumenPT/LumenPTWorldCacheVisualize.usf", "LumenPTWorldCacheVisualizeCS", SF_Compute);
 
 void LumenPTWorldCache::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
@@ -361,32 +351,6 @@ void LumenPTWorldCache::PrepareHardwareRayTracing(const FViewInfo& View, TArray<
 
 		TShaderRef<FLumenPTWorldCacheSampleMaterialRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenPTWorldCacheSampleMaterialRGS>(PermutationVector);
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-	}
-}
-
-void LumenPTWorldCache::PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
-{
-	if (LumenPTWorldCache::IsEnabled(*View.Family))
-	{
-		{
-			FLumenPTWorldCacheLightingRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenPTWorldCacheLightingRGS::FDebugMode>(LumenPT::IsDebugEnabled());
-			PermutationVector = FLumenPTWorldCacheLightingRGS::MakePermutationVector(PermutationVector, View);
-			PermutationVector = FLumenPTWorldCacheLightingRGS::RemapPermutation(PermutationVector);
-
-			TShaderRef<FLumenPTWorldCacheLightingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenPTWorldCacheLightingRGS>(PermutationVector);
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-		}
-
-		if (LumenPT::IsDebugEnabled())
-		{
-			FLumenPTWorldCacheVisualizeRGS::FPermutationDomain PermutationVector;
-			PermutationVector = FLumenPTWorldCacheVisualizeRGS::MakePermutationVector(PermutationVector, View);
-			PermutationVector = FLumenPTWorldCacheVisualizeRGS::RemapPermutation(PermutationVector);
-
-			TShaderRef<FLumenPTWorldCacheVisualizeRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenPTWorldCacheVisualizeRGS>(PermutationVector);
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-		}
 	}
 }
 
@@ -561,6 +525,7 @@ void LumenPTWorldCache::Update(
 	FLumenPTViewContext& ViewContext,
 	ERDGPassFlags ComputePassFlags)
 {
+#if RHI_RAYTRACING
 	if (!LumenPTWorldCache::IsEnabled(*View.Family))
 	{
 		return;
@@ -608,7 +573,7 @@ void LumenPTWorldCache::Update(
 		FLumenPTWorldCacheInitIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheInitIndirectArgsCS::FParameters>();
 		PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
 		PassParameters->RWWorldCacheCompactedEntryIndirectArgs = GraphBuilder.CreateUAV(WorldCacheCompactedEntryIndirectArgs, PF_R32_UINT);
-		PassParameters->OutputThreadGroupSize = 1;
+		PassParameters->OutputThreadGroupSize = FLumenPTWorldCacheLightingCS::GetThreadGroupSize(View.GetShaderPlatform()).X;
 
 		TShaderMapRef<FLumenPTWorldCacheInitIndirectArgsCS> ComputeShader(View.ShaderMap);
 
@@ -628,7 +593,6 @@ void LumenPTWorldCache::Update(
 	FRDGBufferRef WorldCacheSelectedEntry = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("LumenPT.WorldCacheSelectedEntry"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(WorldCacheSelectedEntry), 0xFFFFFFFFu);
 
-	#if RHI_RAYTRACING
 	if (LumenPT::IsDebugEnabled())
 	{
 		FLumenPTWorldCacheVisualize::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheVisualize::FParameters>();
@@ -651,17 +615,15 @@ void LumenPTWorldCache::Update(
 		PermutationVector = FLumenPTWorldCacheVisualize::RemapPermutation(PermutationVector);
 
 		// Visualize world cache cell under the mouse cursor
-		FLumenPTWorldCacheVisualizeRGS::AddLumenPTRayTracingDispatch(
+		FLumenPTWorldCacheVisualizeCS::AddLumenPTRayTracingDispatch(
 			GraphBuilder,
 			RDG_EVENT_NAME("WorldCacheVisualize"),
 			View,
 			PermutationVector,
 			PassParameters,
-			FIntPoint(1, 1),
-			/*bUseMinimalPayload*/ true,
+			FIntVector(1, 1, 1),
 			ERDGPassFlags::Compute);
 	}
-	#endif
 
 	{
 		// #LUMEN_PT_TODO: one indirect arg setup shader
@@ -684,7 +646,6 @@ void LumenPTWorldCache::Update(
 				FIntVector(1, 1, 1));
 		}
 
-		#if RHI_RAYTRACING
 		{
 			FLumenPTWorldCacheSampleMaterial::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheSampleMaterial::FParameters>();
 			PassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
@@ -715,13 +676,10 @@ void LumenPTWorldCache::Update(
 				PassParameters,
 				PassParameters->HardwareRayTracingIndirectArgs,
 				0,
-				/*bUseMinimalPayload*/ false,
 				ComputePassFlags);
 		}
-		#endif
 	}
 
-	#if RHI_RAYTRACING
 	{
 		FLumenPTWorldCacheLighting::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheLighting::FParameters>();
 		PassParameters->LumenPTParameters = ViewContext.LumenPTParameters;
@@ -748,7 +706,7 @@ void LumenPTWorldCache::Update(
 		PermutationVector.Set<FLumenPTWorldCacheLighting::FDebugMode>(LumenPT::IsDebugEnabled());
 		PermutationVector = FLumenPTWorldCacheLighting::RemapPermutation(PermutationVector);
 
-		FLumenPTWorldCacheLightingRGS::AddLumenPTRayTracingDispatchIndirect(
+		FLumenPTWorldCacheLightingCS::AddLumenPTRayTracingDispatchIndirect(
 			GraphBuilder,
 			RDG_EVENT_NAME("WorldCacheLighting"),
 			View,
@@ -756,8 +714,7 @@ void LumenPTWorldCache::Update(
 			PassParameters,
 			PassParameters->HardwareRayTracingIndirectArgs,
 			0,
-			/*bUseMinimalPayload*/ true,
 			ComputePassFlags);
 	}
-	#endif
+#endif // RHI_RAYTRACING
 }

@@ -15,7 +15,6 @@ namespace LumenPTWorldCache
 	bool IsEnabled(const FSceneViewFamily& ViewFamily);
 
 	void PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	void PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 
 	void InitFrameTemporaries(
 		FRDGBuilder& GraphBuilder,

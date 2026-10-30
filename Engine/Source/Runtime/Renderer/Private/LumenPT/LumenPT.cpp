@@ -586,16 +586,11 @@ class FLumenPTDirectLighting : public FLumenHardwareRayTracingShaderBase
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
 		LumenPT::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
-
-	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
-	{
-		return ERayTracingPayloadType::LumenMinimal;
-	}
 };
 
-IMPLEMENT_LUMEN_PT_RAYGEN_RAYTRACING_SHADER(FLumenPTDirectLighting);
+IMPLEMENT_LUMEN_PT_COMPUTE_RAYTRACING_SHADER(FLumenPTDirectLighting);
 
-IMPLEMENT_GLOBAL_SHADER(FLumenPTDirectLightingRGS, "/Engine/Private/LumenPT/LumenPTDirectLighting.usf", "LumenPTDirectLightingRGS", SF_RayGen);
+IMPLEMENT_GLOBAL_SHADER(FLumenPTDirectLightingCS, "/Engine/Private/LumenPT/LumenPTDirectLighting.usf", "LumenPTDirectLightingCS", SF_Compute);
 
 void LumenPT::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
@@ -607,21 +602,6 @@ void LumenPT::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTra
 		PermutationVector = FLumenPTInitialSamplingRGS::RemapPermutation(PermutationVector);
 
 		TShaderRef<FLumenPTInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenPTInitialSamplingRGS>(PermutationVector);
-
-		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-	}
-}
-
-void LumenPT::PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
-{
-	if (LumenPT::IsEnabledForDirectLighting(*View.Family))
-	{
-		FLumenPTDirectLightingRGS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenPTDirectLightingRGS::FDebugMode>(LumenPT::IsDebugEnabled());
-		PermutationVector = FLumenPTDirectLightingRGS::MakePermutationVector(PermutationVector, View);
-		PermutationVector = FLumenPTDirectLightingRGS::RemapPermutation(PermutationVector);
-
-		TShaderRef<FLumenPTDirectLightingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenPTDirectLightingRGS>(PermutationVector);
 
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 	}
@@ -787,16 +767,19 @@ void FDeferredShadingSceneRenderer::RenderLumenPTDirectLighting(
 		PermutationVector.Set<FLumenPTDirectLighting::FDebugMode>(LumenPT::IsDebugEnabled());
 		PermutationVector = FLumenPTDirectLighting::RemapPermutation(PermutationVector);
 
-		const FIntPoint DispatchResolution = View.ViewRect.Size();
+		const FIntPoint ThreadGroupSize = FLumenPTDirectLightingCS::GetThreadGroupSize(View.GetShaderPlatform());
+		const FIntVector GroupCount(
+			FMath::DivideAndRoundUp(View.ViewRect.Width(), ThreadGroupSize.X),
+			FMath::DivideAndRoundUp(View.ViewRect.Height(), ThreadGroupSize.Y),
+			1);
 
-		FLumenPTDirectLightingRGS::AddLumenPTRayTracingDispatch(
+		FLumenPTDirectLightingCS::AddLumenPTRayTracingDispatch(
 			GraphBuilder,
 			RDG_EVENT_NAME("DirectLighting"),
 			View,
 			PermutationVector,
 			PassParameters,
-			DispatchResolution,
-			/*bUseMinimalPayload*/ true,
+			GroupCount,
 			ERDGPassFlags::Compute);
 	}
 	#endif
@@ -874,7 +857,6 @@ void FDeferredShadingSceneRenderer::RenderLumenPT(
 				PermutationVector,
 				PassParameters,
 				DispatchResolution,
-				/*bUseMinimalPayload*/ false,
 				ComputePassFlags);
 		}
 

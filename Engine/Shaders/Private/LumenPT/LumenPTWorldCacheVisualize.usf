@@ -4,7 +4,9 @@
 #include "../Common.ush"
 #include "../SceneTextureParameters.ush"
 #include "../RayTracing/RayTracingCommon.ush"
-#include "../RayTracing/RayTracingDeferredShadingCommon.ush"
+#if !COMPUTESHADER
+	#include "../RayTracing/RayTracingDeferredShadingCommon.ush"
+#endif
 #include "../Lumen/LumenHardwareRayTracingPayloadCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
 #include "LumenPT.ush"

@@ -69,12 +69,6 @@ bool Lumen::UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
 {
 	bool bUseAsync = GSupportsEfficientAsyncCompute
 		&& CVarLumenAsyncCompute.GetValueOnRenderThread() != 0;
-		
-	if (Lumen::UseHardwareRayTracing(ViewFamily))
-	{
-		// Async for Lumen HWRT path can only be used by inline ray tracing or if RHI support async indirect DispatchRays
-		bUseAsync &= CVarLumenAsyncCompute.GetValueOnRenderThread() != 0 && (GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect || Lumen::UseHardwareInlineRayTracing(ViewFamily));
-	}
 
 	return bUseAsync;
 }
@@ -155,16 +149,6 @@ namespace Lumen
 		}
 #endif
 		return false;
-	}
-
-	bool AnyLumenHardwareInlineRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View)
-	{
-		if (!AnyLumenHardwareRayTracingPassEnabled(Scene, View))
-		{
-			return false;
-		}
-
-		return Lumen::UseHardwareInlineRayTracing(*View.Family);
 	}
 
 	bool SupportsMultipleClosureEvaluation(EShaderPlatform ShaderPlatform)

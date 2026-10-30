@@ -152,13 +152,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsHardwareRayTracing(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsHardwareRayTracingInline(
-	TEXT("r.MegaLights.HardwareRayTracing.Inline"),
-	1,
-	TEXT("Uses hardware inline ray tracing for ray traced lighting, when available."),
-	ECVF_RenderThreadSafe | ECVF_Scalability
-);
-
 static TAutoConsoleVariable<int32> CVarMegaLightsHardwareRayTracingEvaluateMaterialMode(
 	TEXT("r.MegaLights.HardwareRayTracing.EvaluateMaterialMode"),
 	0,
@@ -356,13 +349,11 @@ namespace MegaLights
 #if RHI_RAYTRACING
 		{
 			const EShaderPlatform ShaderPlatform = ViewFamily.GetShaderPlatform();
-			const bool bRayTracingShadersEnabled = CanUseRayTracingShaders(ShaderPlatform);
-			const bool bRayTracingInlineEnabled = CanUseInlineRayTracing(ShaderPlatform);
 
 			// Update WriteHardwareRayTracingWarnings(...) when conditions below are changed
 			if (IsRayTracingEnabled(ShaderPlatform)
 				&& CVarMegaLightsHardwareRayTracing.GetValueOnRenderThread() != 0
-				&& (bRayTracingShadersEnabled || (bRayTracingInlineEnabled && CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() != 0))
+				&& CanUseInlineRayTracing(ShaderPlatform)
 				&& ViewFamily.Views[0]->IsRayTracingAllowedForView())
 			{
 				return true;
@@ -377,8 +368,6 @@ namespace MegaLights
 	{
 #if RHI_RAYTRACING
 		const EShaderPlatform ShaderPlatform = ViewFamily.GetShaderPlatform();
-		const bool bRayTracingShadersEnabled = CanUseRayTracingShaders(ShaderPlatform);
-		const bool bRayTracingInlineEnabled = CanUseInlineRayTracing(ShaderPlatform);
 
 		// Report only the first failing condition, as later ones are often a consequence of earlier ones
 		if (!IsRayTracingAllowed())
@@ -401,16 +390,6 @@ namespace MegaLights
 			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToCvar", "- Enable 'r.MegaLights.HardwareRayTracing'.");
 			Writer.DrawLine(Message);
 		}
-		else if (!bRayTracingShadersEnabled && bRayTracingInlineEnabled && CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() == 0)
-		{
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToPlatformSettings", "- Enable Full Ray Tracing in platform settings or 'r.MegaLights.HardwareRayTracing.Inline'.");
-			Writer.DrawLine(Message);
-		}
-		else if (!bRayTracingShadersEnabled && !bRayTracingInlineEnabled)
-		{
-			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToRHI", "- RHI supports neither Full nor Inline Ray Tracing.");
-			Writer.DrawLine(Message);
-		}
 		else if (!ViewFamily.Views[0]->IsRayTracingAllowedForView())
 		{
 			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToView", "- Ray Tracing not allowed on the View.");
@@ -425,22 +404,6 @@ namespace MegaLights
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily)
 	{
 		return MegaLights::IsEnabled(ViewFamily) && IsHardwareRayTracingSupported(ViewFamily);
-	}
-
-	bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily)
-	{
-		#if RHI_RAYTRACING
-		{
-			if (UseHardwareRayTracing(ViewFamily)
-				&& CanUseInlineRayTracing(ViewFamily.GetShaderPlatform())
-				&& CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() != 0)
-			{
-				return true;
-			}
-		}
-		#endif
-
-		return false;
 	}
 
 	bool UseWorldSpaceTraces(const FEngineShowFlags& EngineShowFlags)
@@ -613,24 +576,14 @@ namespace MegaLights
 		const FMegaLightsVolumeParameters& MegaLightsVolumeParameters,
 		ERDGPassFlags ComputePassFlags);
 
-	EMaterialMode GetMaterialMode(const FSceneViewFamily& ViewFamily)
+	EMaterialMode GetMaterialMode(EShaderPlatform ShaderPlatform)
 	{
-		EMaterialMode MaterialMode = (EMaterialMode)FMath::Clamp(CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnAnyThread(), 0, 2);
-
-		if (!CanUseRayTracingShaders(ViewFamily.GetShaderPlatform()))
+		if (!CanUseRayTracingShaders(ShaderPlatform))
 		{
-			static bool bWarnOnce = true;
-
-			if (bWarnOnce && MaterialMode != EMaterialMode::Disabled)
-			{
-				UE_LOGF(LogRenderer, Warning, "Ignoring r.MegaLights.HardwareRayTracing.EvaluateMaterialMode because ray tracing shaders are not enabled for this platform (RHI support or Ray Tracing Mode in platform settings).");
-				bWarnOnce = false;
-			}
-
 			return EMaterialMode::Disabled;
 		}
 
-		return MaterialMode;
+		return (EMaterialMode)FMath::Clamp(CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnAnyThread(), 0, 2);
 	}
 
 	bool CanTraceOnAsyncCompute(const FSceneViewFamily& ViewFamily, bool bIsVolumePass)
@@ -641,7 +594,7 @@ namespace MegaLights
 		}
 
 		// Ray generation shaders are used when material evaluation is enabled (except for volumes which never evaluates materials)
-		return UseInlineHardwareRayTracing(ViewFamily) && (bIsVolumePass || GetMaterialMode(ViewFamily) == EMaterialMode::Disabled);
+		return UseHardwareRayTracing(ViewFamily) && (bIsVolumePass || GetMaterialMode(ViewFamily.GetShaderPlatform()) == EMaterialMode::Disabled);
 	}
 
 	bool ShouldUseMeshSectionVisibilityTest()
@@ -922,7 +875,7 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 			return false;
 		}
 
-		if (ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline && PermutationVector.Get<FEvaluateMaterials>())
+		if ((ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline) == PermutationVector.Get<FEvaluateMaterials>())
 		{
 			return false;
 		}
@@ -954,7 +907,8 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 		// inline code path (no materials)
 		if (!PermutationVector.Get<FEvaluateMaterials>())
 		{
-			if (PermutationVector.Get<FSupportContinuation>())
+			const bool bRetraceAHS = MegaLights::GetMaterialMode(Parameters.Platform) == MegaLights::EMaterialMode::RetraceAHS;
+			if (PermutationVector.Get<FSupportContinuation>() != bRetraceAHS)
 			{
 				return EShaderPermutationPrecacheRequest::NotPrecached;
 			}
@@ -978,15 +932,7 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
-		FPermutationDomain PermutationVector(PermutationId);
-		if (PermutationVector.Get<FEvaluateMaterials>())
-		{
-			return ERayTracingPayloadType::RayTracingMaterial;
-		}
-		else
-		{
-			return ERayTracingPayloadType::LumenMinimal;
-		}
+		return ERayTracingPayloadType::RayTracingMaterial;
 	}
 };
 
@@ -1060,17 +1006,11 @@ class FVolumeHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShade
 
 		return CVarMegaLightsVolumeWorldSpaceTraces.GetValueOnAnyThread() != 0 ? FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters) : EShaderPermutationPrecacheRequest::NotPrecached;;
 	}
-
-	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
-	{
-		return ERayTracingPayloadType::LumenMinimal;
-	}
 };
 
-IMPLEMENT_MEGALIGHT_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FVolumeHardwareRayTraceLightSamples)
+IMPLEMENT_MEGALIGHT_COMPUTE_RAYTRACING_SHADER(FVolumeHardwareRayTraceLightSamples)
 
 IMPLEMENT_GLOBAL_SHADER(FVolumeHardwareRayTraceLightSamplesCS, "/Engine/Private/MegaLights/MegaLightsVolumeHardwareRayTracing.usf", "VolumeHardwareRayTraceLightSamplesCS", SF_Compute);
-IMPLEMENT_GLOBAL_SHADER(FVolumeHardwareRayTraceLightSamplesRGS, "/Engine/Private/MegaLights/MegaLightsVolumeHardwareRayTracing.usf", "VolumeHardwareRayTraceLightSamplesRGS", SF_RayGen);
 
 #endif // RHI_RAYTRACING
 
@@ -1297,7 +1237,7 @@ namespace MegaLights
 #if RHI_RAYTRACING
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
+	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(View.GetShaderPlatform());
 	const bool bUseFarField = MegaLights::UseFarField(*View.Family);
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
@@ -1324,76 +1264,6 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FV
 
 				OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 			}
-		}
-	}
-}
-
-void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingMaterial(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
-{
-	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
-	const bool bUseFarField = MegaLights::UseFarField(*View.Family);
-
-	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::AHS)
-	{
-		// GBuffer
-		{
-			// Check if we need additional debug permutation
-			const bool bPrepareDebugMode = MegaLights::ShouldPrepareDebugModeForRayTracing();
-
-			for (int32 DebugModeIt = 0; DebugModeIt < (bPrepareDebugMode ? 2 : 1); ++DebugModeIt)
-			{
-				for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
-				{
-					FHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEvaluateMaterials>(false);
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FLightingChannels>(MegaLights::IsUsingLightingChannels(View, Scene.RayTracingScene));
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FSupportContinuation>(MaterialMode == MegaLights::EMaterialMode::RetraceAHS);
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FHairVoxelTraces>(HairVoxelTraces != 0);
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDistantScreenTraces>(MegaLights::UseDistantScreenTraces(View, bUseFarField));
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDebugMode>(DebugModeIt != 0);
-					PermutationVector = FHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
-
-					TShaderRef<FHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FHardwareRayTraceLightSamplesRGS>(PermutationVector);
-
-					OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-				}
-			}
-		}
-
-		// Volume
-		{
-			const bool bVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::Volume);
-
-			FVolumeHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FTranslucencyLightingVolume>(false);
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FLightingChannels>(MegaLights::IsUsingLightingChannels(View, Scene.RayTracingScene));
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FDebugMode>(bVolumeDebug);
-			PermutationVector = FVolumeHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
-
-			TShaderRef<FVolumeHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FVolumeHardwareRayTraceLightSamplesRGS>(PermutationVector);
-
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-		}
-
-		// Translucency Volume
-		{
-			const bool bTranslucencyVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::TranslucencyVolume);
-
-			FVolumeHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FTranslucencyLightingVolume>(true);
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FLightingChannels>(MegaLights::IsUsingLightingChannels(View, Scene.RayTracingScene));
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
-			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FDebugMode>(bTranslucencyVolumeDebug);
-			PermutationVector = FVolumeHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
-
-			TShaderRef<FVolumeHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FVolumeHardwareRayTraceLightSamplesRGS>(PermutationVector);
-
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 		}
 	}
 }
@@ -1719,31 +1589,15 @@ MegaLights::FTraceStats MegaLights::RayTraceVolumeLightSamples(
 			PermutationVector.Set<FVolumeHardwareRayTraceLightSamples::FDebugMode>(bVolumeDebug);
 			PermutationVector = FVolumeHardwareRayTraceLightSamples::RemapPermutation(PermutationVector);
 
-			if (MegaLights::UseInlineHardwareRayTracing(ViewFamily))
-			{
-				FVolumeHardwareRayTraceLightSamplesCS::AddMegaLightRayTracingDispatchIndirect(
-					GraphBuilder,
-					RDG_EVENT_NAME("VolumeHardwareRayTraceLightSamples Inline"),
-					View,
-					PermutationVector,
-					PassParameters,
-					CompactedTraceParameters->Volume.IndirectArgs,
-					(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv32,
-					ComputePassFlags);
-			}
-			else
-			{
-				FVolumeHardwareRayTraceLightSamplesRGS::AddMegaLightRayTracingDispatchIndirect(
-					GraphBuilder,
-					RDG_EVENT_NAME("VolumeHardwareRayTraceLightSamples RayGen"),
-					View,
-					PermutationVector,
-					PassParameters,
-					PassParameters->CompactedTraceParameters.IndirectArgs,
-					(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
-					/*bUseMinimalPayload*/ true,
-					ComputePassFlags);
-			}
+			FVolumeHardwareRayTraceLightSamplesCS::AddMegaLightRayTracingDispatchIndirect(
+				GraphBuilder,
+				RDG_EVENT_NAME("VolumeHardwareRayTraceLightSamples Inline"),
+				View,
+				PermutationVector,
+				PassParameters,
+				CompactedTraceParameters->Volume.IndirectArgs,
+				(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv32,
+				ComputePassFlags);
 		}
 
 		// Translucency Volume
@@ -1769,31 +1623,15 @@ MegaLights::FTraceStats MegaLights::RayTraceVolumeLightSamples(
 				PermutationVector.Set<FVolumeHardwareRayTraceLightSamples::FDebugMode>(bTranslucencyVolumeDebug);
 				PermutationVector = FVolumeHardwareRayTraceLightSamples::RemapPermutation(PermutationVector);
 
-				if (MegaLights::UseInlineHardwareRayTracing(ViewFamily))
-				{
-					FVolumeHardwareRayTraceLightSamplesCS::AddMegaLightRayTracingDispatchIndirect(
-						GraphBuilder,
-						RDG_EVENT_NAME("TranslucencyVolumeHardwareRayTraceLightSamples Inline"),
-						View,
-						PermutationVector,
-						PassParameters,
-						CompactedTraceParameters->TranslucencyVolume[CascadeIndex].IndirectArgs,
-						(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv32,
-						ComputePassFlags);
-				}
-				else
-				{
-					FVolumeHardwareRayTraceLightSamplesRGS::AddMegaLightRayTracingDispatchIndirect(
-						GraphBuilder,
-						RDG_EVENT_NAME("TranslucencyVolumeHardwareRayTraceLightSamples RayGen"),
-						View,
-						PermutationVector,
-						PassParameters,
-						PassParameters->CompactedTraceParameters.IndirectArgs,
-						(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
-						/*bUseMinimalPayload*/ true,
-						ComputePassFlags);
-				}
+				FVolumeHardwareRayTraceLightSamplesCS::AddMegaLightRayTracingDispatchIndirect(
+					GraphBuilder,
+					RDG_EVENT_NAME("TranslucencyVolumeHardwareRayTraceLightSamples Inline"),
+					View,
+					PermutationVector,
+					PassParameters,
+					CompactedTraceParameters->TranslucencyVolume[CascadeIndex].IndirectArgs,
+					(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv32,
+					ComputePassFlags);
 			}
 		}
 #endif // RHI_RAYTRACING
@@ -2049,8 +1887,18 @@ void MegaLights::RayTraceLightSamples(
 		AddBarrierPass(GraphBuilder, ComputePassFlags, BatchBarrierBuffers);
 
 #if RHI_RAYTRACING
-		const EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
+		const EMaterialMode MaterialMode = MegaLights::GetMaterialMode(View.GetShaderPlatform());
 		const bool bUseFarField = MegaLights::UseFarField(*View.Family);
+
+		if (!CanUseRayTracingShaders(View.GetShaderPlatform()) && CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread() != (int32)EMaterialMode::Disabled)
+		{
+			static bool bWarnOnce = true;
+			if (bWarnOnce)
+			{
+				UE_LOGF(LogRenderer, Warning, "Ignoring r.MegaLights.HardwareRayTracing.EvaluateMaterialMode because ray tracing shaders are not enabled for this platform (RHI support or Ray Tracing Mode in platform settings).");
+				bWarnOnce = false;
+			}
+		}
 
 		const bool bDistantScreenTraces = MegaLights::UseDistantScreenTraces(View, bUseFarField);
 
@@ -2074,7 +1922,7 @@ void MegaLights::RayTraceLightSamples(
 			PermutationVector.Set<FHardwareRayTraceLightSamples::FDebugMode>(bDebug);
 			PermutationVector = FHardwareRayTraceLightSamples::RemapPermutation(PermutationVector);
 
-			if (MegaLights::UseInlineHardwareRayTracing(ViewFamily) && !PermutationVector.Get<FHardwareRayTraceLightSamples::FEvaluateMaterials>())
+			if (!PermutationVector.Get<FHardwareRayTraceLightSamples::FEvaluateMaterials>())
 			{
 				FHardwareRayTraceLightSamplesCS::AddMegaLightRayTracingDispatchIndirect(
 					GraphBuilder,
@@ -2096,7 +1944,6 @@ void MegaLights::RayTraceLightSamples(
 					PassParameters,
 					PassParameters->CompactedTraceParameters.IndirectArgs,
 					(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
-					/*bUseMinimalPayload*/ MaterialMode != EMaterialMode::AHS,
 					ComputePassFlags);
 			}
 		}
@@ -2156,7 +2003,6 @@ void MegaLights::RayTraceLightSamples(
 				PassParameters,
 				PassParameters->CompactedTraceParameters.IndirectArgs,
 				(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
-				/*bUseMinimalPayload*/ false,
 				ComputePassFlags);
 		}
 #endif // RHI_RAYTRACING

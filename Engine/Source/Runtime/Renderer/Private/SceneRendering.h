@@ -1713,7 +1713,6 @@ public:
 	};
 
 	FRayTracingData MaterialRayTracingData;
-	FRayTracingData LumenRayTracingData;
 	bool bOwnsShaderBindingTables = true;
 	bool bTransientShaderBindingTables = false;
 
