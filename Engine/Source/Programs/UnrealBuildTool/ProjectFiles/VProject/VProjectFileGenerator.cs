@@ -263,14 +263,27 @@ namespace UnrealBuildTool
 
 		private static VersePackageInfo AddProject(ProjectFile project, Dictionary<string, VersePackageInfo> allVersePackages)
 		{
-			string projectPackageName = project.ProjectFilePath.GetFileNameWithoutExtension();
+			// The project's Content folder is a Verse package when it holds .verse files, the way a plugin's is. The editor names
+			// that package after the project's content root, Game, and gives it the .uproject's name as Verse path and public
+			// name; here that name keys it, so that several projects can share one workspace and the project files of one
+			// project (its targets) share one entry. A project file without a .uproject, the engine's or a program's, has no content.
+			FileReference? uproject = project.BaseDir != null ? DirectoryReference.EnumerateFiles(project.BaseDir, "*.uproject", SearchOption.TopDirectoryOnly).FirstOrDefault() : null;
+			string projectPackageName = uproject?.GetFileNameWithoutExtension() ?? project.ProjectFilePath.GetFileNameWithoutExtension();
 			if (!allVersePackages.TryGetValue(projectPackageName, out VersePackageInfo? info))
 			{
-				// UE projects must not contain verse code per current convention, so just create a dummy entry for the project for now
-				info = new VersePackageInfo(projectPackageName, null, VerseScope.PublicUser, null, null, null);
-				info.InProjects.Add(project);
+				DirectoryReference? verseDirectory = null;
+				if (uproject != null)
+				{
+					DirectoryReference contentDirectory = DirectoryReference.Combine(uproject.Directory, "Content");
+					if (UEBuildModuleCPP.IsValidVerseDirectory(contentDirectory))
+					{
+						verseDirectory = contentDirectory;
+					}
+				}
+				info = new VersePackageInfo(projectPackageName, verseDirectory != null ? $"/{projectPackageName}" : null, VerseScope.InternalUser, null, verseDirectory, null);
 				allVersePackages.Add(info.Name, info);
 			}
+			info.InProjects.Add(project);
 
 			return info;
 		}

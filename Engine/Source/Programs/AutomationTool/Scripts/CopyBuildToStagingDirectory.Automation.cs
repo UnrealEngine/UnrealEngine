@@ -2155,6 +2155,17 @@ namespace AutomationScripts
 						}
 					}
 
+					// Stage the project's own Verse source files? The .verse files under its Content folder are compiled as the Game package, the way a plugin's are.
+					if (bStageVerseSourceFiles)
+					{
+						DirectoryReference ProjectContentDirectory = DirectoryReference.Combine(SC.ProjectRoot, "Content");
+						if (DirectoryReference.Exists(ProjectContentDirectory))
+						{
+							SC.StageFiles(StagedFileType.NonUFS, SC.FindFilesToStage(ProjectContentDirectory, "*.verse", StageFilesSearch.AllDirectories));
+							SC.StageFiles(StagedFileType.NonUFS, SC.FindFilesToStage(ProjectContentDirectory, "*.vmodule", StageFilesSearch.AllDirectories));
+						}
+					}
+
 					// Stage all project localization targets
 					StageLocalizationDataForTargetsInDirectory(SC, PlatformGameConfig, CulturesToStage, DirectoryReference.Combine(SC.ProjectRoot, "Content", "Localization"));
 

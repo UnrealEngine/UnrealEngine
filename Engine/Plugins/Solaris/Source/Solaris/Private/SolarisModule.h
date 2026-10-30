@@ -359,6 +359,8 @@ private:
 private:
 	FVersePluginContentInfo* FindOrAddMountedPlugin(const TSharedRef<IPlugin>& Plugin);
 	bool FindCookedVerseContent(const TSharedRef<IPlugin>& Plugin);
+	/// Loads a mount point's cooked Verse packages, if it has any, into the compiled package registry. True if it has.
+	bool FindCookedVerseContent(FStringView MountPointName);
 	void RemoveMountedPlugin(const TSharedRef<IPlugin>& Plugin);
 	// Sets the Verse/TotalContentPackageMB and Verse/TotalAssetsPackageMB CSV stats to the summed uncompressed size of every mounted
 	// module's `_Verse` and `_Verse/Assets` packages, and logs ChangedPlugins' packages with the per-category and combined totals.
@@ -447,6 +449,13 @@ private:
 
 	bool bAllModuleLoadingPhasesComplete = false;
 	bool bShouldGatherCookedVersePackagesForHotReload = false;
+
+	/// With the UObject binding on, the project's Content folder is a Verse package named after its content root, `Game`
+	/// (see GatherAllVersePackages). It is mounted from the start and never unmounts, so its cooked Verse packages are
+	/// looked for once, with the first plugins'.
+	static constexpr const TCHAR* ProjectContentMountPointName = TEXT("Game");
+	bool bProjectContentChecked = false;
+	bool bProjectContentHasCookedVerse = false;
 
 	/// This caches if a build was explicitly requested, whether from scheduling a build to run or whether a plugin was mounted.
 	bool bShouldScheduleBuild = false;

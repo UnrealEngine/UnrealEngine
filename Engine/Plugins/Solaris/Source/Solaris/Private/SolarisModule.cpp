@@ -51,6 +51,7 @@
 #include "VersePackagePaths.h"
 #include "VerseProjectTypes.h"
 #include "VerseScope.h"
+#include "Verse/VerseUObjectBinding.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "VerseVMEngineEnvironment.h"
 #include "VerseVM/VVMPackageName.h"
@@ -1994,6 +1995,15 @@ void FSolarisModule::TryHandlingDeferredPlugins(const TSharedPtr<IPlugin>& Maybe
 		UpdateTotalPackageSizeCsvStats(DeferredPluginsToHandle, /*bMounted*/ true);
 		DeferredPluginsToHandle.Empty();
 	}
+
+	// With the UObject binding on, the project's Content folder is looked at once, with the first plugins: it is mounted
+	// from the start and never unmounts.
+	if (!bProjectContentChecked && UE::Private::GIsVerseUObjectBindingActive && FApp::HasProjectName())
+	{
+		bProjectContentChecked = true;
+		InvalidateCachedAllVersePackages();
+		bProjectContentHasCookedVerse = FindCookedVerseContent(FStringView(ProjectContentMountPointName));
+	}
 #if WITH_VERSE_COMPILER
 	if (bShouldScheduleBuild)
 	{
@@ -2050,22 +2060,30 @@ FSolarisModule::FVersePluginContentInfo* FSolarisModule::FindOrAddMountedPlugin(
 bool FSolarisModule::FindCookedVerseContent(const TSharedRef<IPlugin>& Plugin)
 {
 	FVersePluginContentInfo* PluginContentInfo = FindOrAddMountedPlugin(Plugin);
+	PluginContentInfo->bHasCookedVerseContent = FindCookedVerseContent(FStringView(Plugin->GetName()));
+	return PluginContentInfo->bHasCookedVerseContent;
+}
+
+bool FSolarisModule::FindCookedVerseContent(FStringView MountPointName)
+{
+	const FString MountPointNameString(MountPointName);
 
 	// Scan for cooked content or asset classes. Cooked VNI classes are processed separately.
 
-	TStringBuilder<Verse::Names::DefaultNameLength> PackageName = Verse::Names::GetUPackagePathForContent(FStringView(Plugin->GetName()));
-	TStringBuilder<Verse::Names::DefaultNameLength> AssetPackageName = Verse::Names::GetUPackagePathForAssets(FStringView(Plugin->GetName()));
+	TStringBuilder<Verse::Names::DefaultNameLength> PackageName = Verse::Names::GetUPackagePathForContent(MountPointName);
+	TStringBuilder<Verse::Names::DefaultNameLength> AssetPackageName = Verse::Names::GetUPackagePathForAssets(MountPointName);
 
 	TArray<FString, TFixedAllocator<2>> PackageNames;
 	PackageNames.Add(FString(PackageName));
 	PackageNames.Add(FString(AssetPackageName));
 
+	bool bHasCookedVerseContent = false;
 	TArray<FString, TFixedAllocator<2>> CookedPackageNames;
 	for (const FString& Package : PackageNames)
 	{
 		if (FPackageName::DoesPackageExist(Package))
 		{
-			PluginContentInfo->bHasCookedVerseContent = true;
+			bHasCookedVerseContent = true;
 			CookedPackageNames.Add(Package);
 		}
 	}
@@ -2076,9 +2094,9 @@ bool FSolarisModule::FindCookedVerseContent(const TSharedRef<IPlugin>& Plugin)
 	// Ensure this possibly-empty package is registered.
 	//
 	// TODO(SOL-7873): Enable asset reflection without this extra empty package.
-	if (PluginContentInfo->bHasCookedVerseContent)
+	if (bHasCookedVerseContent)
 	{
-		TStringBuilder<Verse::Names::DefaultNameLength> VersePackageName = Verse::Names::GetVersePackageNameForContent(FStringView(Plugin->GetName()));
+		TStringBuilder<Verse::Names::DefaultNameLength> VersePackageName = Verse::Names::GetVersePackageNameForContent(MountPointName);
 		SolRuntime->AddEmptyPackage(FName(VersePackageName));
 	}
 
@@ -2097,17 +2115,17 @@ bool FSolarisModule::FindCookedVerseContent(const TSharedRef<IPlugin>& Plugin)
 			FString PluginsString = Verse::CVarPopulateCompiledPackageRegistryPlugins.GetValueOnAnyThread();
 			TArray<FString> PluginsArray;
 			PluginsString.ParseIntoArray(PluginsArray, TEXT(","));
-			bPopulate = PluginsArray.Contains(Plugin->GetName());
+			bPopulate = PluginsArray.Contains(MountPointNameString);
 		}
 
 		if (bPopulate)
 		{
-			UE_LOGF(LogSolaris, Display, "Populating compiled package registry for plugin %ls", *Plugin->GetName());
+			UE_LOGF(LogSolaris, Display, "Populating compiled package registry for %ls", *MountPointNameString);
 		}
 		else
 		{
-			UE_LOGF(LogSolaris, Display, "Population of compiled package registry skipped for plugin %ls", *Plugin->GetName());
-			return PluginContentInfo->bHasCookedVerseContent;
+			UE_LOGF(LogSolaris, Display, "Population of compiled package registry skipped for %ls", *MountPointNameString);
+			return bHasCookedVerseContent;
 		}
 	}
 	for (const FString& CookedPackageName : CookedPackageNames)
@@ -2127,7 +2145,7 @@ bool FSolarisModule::FindCookedVerseContent(const TSharedRef<IPlugin>& Plugin)
 		}
 	}
 
-	return PluginContentInfo->bHasCookedVerseContent;
+	return bHasCookedVerseContent;
 }
 
 void FSolarisModule::RemoveMountedPlugin(const TSharedRef<IPlugin>& Plugin)
@@ -2256,6 +2274,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 	struct FMountPointRecord
 	{
 		FString VersePath;
+		FString PublicName; // What Verse authors see where the package name is shown, when it is not the name itself
 		FString VerseDirectory;
 		FString PublishedContentDirectory;
 		FString PublishedAssetsDirectory;
@@ -2356,19 +2375,31 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 		return MountedAssetPath;
 	};
 
+	// With the UObject binding on (verse.UObjectBinding), the project's Content folder is a Verse package too, found the
+	// way a plugin's is: by the .verse files under it. UE spells the project's content root `Game`, so that is the package
+	// name, as UBT names the Verse mount point of a project module (UHTExecution.GetVerseMountPointForModule). The
+	// project's own name is the Verse path and the public name, which is what Verse authors see.
+	const bool bHasProjectContent = UE::Private::GIsVerseUObjectBindingActive && FApp::HasProjectName();
+	const FString ProjectContentAssetPath = FString::Printf(TEXT("/%s"), ProjectContentMountPointName);
+	const bool bNeedsProjectVerseFilesQuery = bHasProjectContent && !bProjectContentHasCookedVerse;
+
 	if (bShouldAssetRegistryScanPaths)
 	{
 		// Make sure the assets for all content packages have been completely scanned before we proceed.
 		// ScanPathsSynchronous will not rescan directories that have already been scanned, but each call has a fixed
 		// cost, so scan them all in a single call rather than one call per package.
 		TArray<FString> PathsToScan;
-		PathsToScan.Reserve(VerseMountedPlugins.Num());
+		PathsToScan.Reserve(VerseMountedPlugins.Num() + 1);
 		for (const FVersePluginContentInfo& MountedPlugin : VerseMountedPlugins)
 		{
 			if (NeedsVerseFilesQuery(MountedPlugin))
 			{
 				PathsToScan.Add(GetVerseFilesQueryPath(*MountedPlugin.Plugin));
 			}
+		}
+		if (bNeedsProjectVerseFilesQuery)
+		{
+			PathsToScan.Add(ProjectContentAssetPath);
 		}
 		if (!PathsToScan.IsEmpty())
 		{
@@ -2580,6 +2611,62 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 		}
 	}
 
+	// Then the project's Content folder; see ProjectContentAssetPath above.
+	if (bHasProjectContent)
+	{
+		const FString ProjectName = FApp::GetProjectName();
+
+		// Scanned above, since bNeedsProjectVerseFilesQuery was true for it
+		const bool bHasVerseContent = bProjectContentHasCookedVerse || AssetRegistry.HasVerseFiles(FName(*ProjectContentAssetPath), true);
+		FString PackageVerseDirectory;
+		if (bHasVerseContent)
+		{
+			PackageVerseDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
+			PackageVerseDirectory.RemoveFromEnd(TEXT("/"), ESearchCase::CaseSensitive);
+		}
+
+		// The project may use anything it has enabled: every mounted Verse plugin is a dependency, and as an InternalUser
+		// package so is every VNI package, which is the rule the plugin loop applies to that scope.
+		TSet<TSharedRef<IPlugin>> ProjectPluginDependencies;
+		ProjectPluginDependencies.Reserve(VerseMountedPlugins.Num());
+		for (const FVersePluginContentInfo& MountedPlugin : VerseMountedPlugins)
+		{
+			if (!PluginDenyList.Contains(MountedPlugin.Plugin->GetName()))
+			{
+				ProjectPluginDependencies.Add(MountedPlugin.Plugin);
+			}
+		}
+		TSet<uLang::CUTF8String> VniDependencyPackages;
+		if (bHasVerseContent)
+		{
+			VniDependencyPackages.Reserve(Packages.Num());
+			for (const FVersePackageDesc& VniPackage : Packages)
+			{
+				VniDependencyPackages.Add(VniPackage._Name);
+				for (const uLang::CUTF8String& VniDependency : VniPackage._Settings._DependencyPackages)
+				{
+					VniDependencyPackages.Add(VniDependency);
+				}
+			}
+		}
+
+		MountPointRecords.Add(
+			FString(ProjectContentMountPointName),
+			{
+				.VersePath = FString::Printf(TEXT("/%s"), *ProjectName),
+				.PublicName = ProjectName,
+				.VerseDirectory = PackageVerseDirectory,
+				.DependencyPackages = MoveTemp(VniDependencyPackages),
+				.PluginDependencies = MoveTemp(ProjectPluginDependencies),
+				.VerseScope = EVerseScope::InternalUser,
+				.bHasVerseContent = bHasVerseContent,
+				.bIsExperimentalVersion = false,
+				.bIsLoaded = true,
+				.bDefsInClassesInAssetManifests = true,
+				.bHasCookedVerseContent = bProjectContentHasCookedVerse
+			});
+	}
+
 	// Recursively compute the transitive closure of the dependencies of a given mount point
 	auto ComputeAllDependenciesForMountPointFn = [&MountPointRecords, &ApiMountPoints, &InternalAPIPackageNames](FMountPointRecord& MountPoint, auto&& ComputeAllDependenciesForMountPointFn2) -> TSet<uLang::CUTF8String>
 	{
@@ -2682,6 +2769,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 
 		Packages.Add({
 			._Name = FULangConversionUtils::FStringToULangStr(MountPointRecord.Key),
+			._PublicName = FULangConversionUtils::FStringToULangStr(MountPointRecord.Value.PublicName),
 			._DirPath = FULangConversionUtils::FStringToULangStr(MountPointRecord.Value.VerseDirectory),
 			._Settings = {
 				._VersePath = FULangConversionUtils::FStringToULangStr(MountPointRecord.Value.VersePath),
@@ -3008,6 +3096,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 					ConvertedPackageDesc._FilePaths->Add(uLang::CUTF8String("%s/%s", ConvertedPackageDesc._DirPath.AsCString(), FULangConversionUtils::FStringToULangStr(FString(RelPath)).AsCString()));
 				}
 			}
+			UE_LOGF(LogSolaris, Verbose, "Verse package %ls: %d source files under %ls in %ls", *FULangConversionUtils::ULangStrToFString(PackageDesc._Name), ConvertedPackageDesc._FilePaths->Num(), *MaybeAssetPath, *FULangConversionUtils::ULangStrToFString(ConvertedPackageDesc._DirPath));
 		}
 
 		ConvertedPackages.Add(Move(ConvertedPackageDesc));
