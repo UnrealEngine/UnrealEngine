@@ -56,6 +56,8 @@ namespace UnrealToolbox
 
 		Thread? _settingsThread;
 		ManualResetEvent? _settingsThreadStop;
+		InstanceSignalReceiver? _instanceSignals;
+		IActivatableLifetime? _activatableLifetime;
 		int _appClosedTelemetryRecorded;
 		int _desktopLifetimeCompleted;
 
@@ -294,6 +296,13 @@ namespace UnrealToolbox
 				_settingsThreadStop.Dispose();
 				_settingsThreadStop = null;
 			}
+			if (_activatableLifetime != null)
+			{
+				_activatableLifetime.Activated -= OnActivated;
+				_activatableLifetime = null;
+			}
+			_instanceSignals?.Dispose();
+			_instanceSignals = null;
 			await _serviceProvider.DisposeAsync();
 		}
 
@@ -314,6 +323,22 @@ namespace UnrealToolbox
 			_pausedIcon = (WindowIcon)Resources["StatusPaused"]!;
 			_errorIcon = (WindowIcon)Resources["StatusError"]!;
 			TrayIcon.GetIcons(this)![0].ToolTipText = _preReleaseViewModel.WindowTitle;
+
+			// Receive signals before starting services, so ones sent while they start wait for the event loop. On Linux a
+			// signal sent before the socket exists is lost, unlike a named event on Windows.
+			_instanceSignals = CreateInstanceSignalReceiver();
+			if (OperatingSystem.IsMacOS())
+			{
+				_activatableLifetime = TryGetFeature(typeof(IActivatableLifetime)) as IActivatableLifetime;
+				if (_activatableLifetime != null)
+				{
+					_activatableLifetime.Activated += OnActivated;
+				}
+				else
+				{
+					_logger.LogWarning("macOS app activation is unavailable, so links will not open in Unreal Toolbox.");
+				}
+			}
 
 			try
 			{
@@ -508,6 +533,13 @@ namespace UnrealToolbox
 			{
 				RegisterProtocolHandlers(protocols, RegisterProtocol, _logger);
 			}
+			else if (OperatingSystem.IsLinux())
+			{
+				IReadOnlyList<string> launchCommand = XdgUrlSchemes.GetLaunchCommand(Assembly.GetExecutingAssembly().Location, Environment.ProcessPath, Environment.GetEnvironmentVariable("DOTNET_ROOT"), Program.DataDirOverride?.FullName);
+				// Registration waits for xdg-mime processes, so keep it off the startup path.
+				_ = Task.Run(() => RegisterProtocolHandlers(protocols, protocol => XdgUrlSchemes.Register(protocol, launchCommand, _logger), _logger));
+			}
+			// macOS registers the schemes from the app bundle's Info.plist when the bundle is installed.
 		}
 
 		[SupportedOSPlatform("windows")]
@@ -567,19 +599,63 @@ namespace UnrealToolbox
 		// syntax). Excludes empty/whitespace and path separators that would escape the intended subkey.
 		internal static bool IsValidUrlScheme(string scheme) => Uri.CheckSchemeName(scheme);
 
-		private void WaitForEvents()
+		InstanceSignalReceiver CreateInstanceSignalReceiver()
 		{
-			if (!OperatingSystem.IsWindows())
+			List<string> names = new List<string> { Program.CloseEventName, Program.RefreshEventName, Program.SettingsEventName, Program.CommandEventName, Program.ToolsEventName };
+			if (_ugsMarketplaceEnabled)
 			{
-				return; // Named global events are not currently supported on other platforms
+				names.Add(Program.ToolsUgsEventName);
 			}
 
-			using EventWaitHandle closeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.CloseEventName);
-			using EventWaitHandle refreshEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.RefreshEventName);
-			using EventWaitHandle settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.SettingsEventName);
-			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.CommandEventName);
-			using EventWaitHandle toolsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ToolsEventName);
-			using EventWaitHandle? toolsUgsEvent = _ugsMarketplaceEnabled ? new EventWaitHandle(false, EventResetMode.AutoReset, Program.ToolsUgsEventName) : null;
+			InstanceSignalReceiver signals = new InstanceSignalReceiver(names, OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), Program.SignalSocketFile, _logger);
+			if (!OperatingSystem.IsWindows())
+			{
+				// Named events stay set until this instance opens them, including the ones this process set while it started, such as
+				// opening Tools. Local events start clear, so replay those, and run any commands queued before this instance was listening.
+				signals.Set(InstanceSignal.TakeUndelivered().Append(Program.CommandEventName));
+			}
+			return signals;
+		}
+
+		// macOS sends links for the schemes in Build/Mac/Info.plist.template to the running app as Apple Events
+		// rather than starting another process with the URL as an argument.
+		void OnActivated(object? sender, ActivatedEventArgs e)
+		{
+			Command? command = GetActivationCommand(e);
+			if (command != null)
+			{
+				// This runs on the UI thread, where an exception would end the app.
+				try
+				{
+					CommandHelper.Enqueue(command);
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					_logger.LogError(ex, "Unable to queue link {Url}", command.Argument);
+					return;
+				}
+				_instanceSignals?[Program.CommandEventName].Set();
+			}
+		}
+
+		internal static Command? GetActivationCommand(ActivatedEventArgs e)
+		{
+			if (e.Kind == ActivationKind.OpenUri && e is ProtocolActivatedEventArgs protocolActivation)
+			{
+				return new Command { Type = CommandType.OpenUrl, Argument = protocolActivation.Uri.OriginalString };
+			}
+			return null;
+		}
+
+		private void WaitForEvents()
+		{
+			InstanceSignalReceiver signals = _instanceSignals!;
+			EventWaitHandle closeEvent = signals[Program.CloseEventName];
+			EventWaitHandle refreshEvent = signals[Program.RefreshEventName];
+			EventWaitHandle settingsEvent = signals[Program.SettingsEventName];
+			EventWaitHandle commandEvent = signals[Program.CommandEventName];
+			EventWaitHandle toolsEvent = signals[Program.ToolsEventName];
+			EventWaitHandle? toolsUgsEvent = _ugsMarketplaceEnabled ? signals[Program.ToolsUgsEventName] : null;
 
 			List<WaitHandle> waitHandles = new List<WaitHandle>();
 			waitHandles.Add(closeEvent);

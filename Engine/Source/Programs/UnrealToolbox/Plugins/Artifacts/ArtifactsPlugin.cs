@@ -13,6 +13,8 @@ namespace UnrealToolbox.Plugins.Artifacts
 {
 	class ArtifactsPlugin : ToolboxPluginBase
 	{
+		public const string UrlScheme = "horde-artifact";
+
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly JsonConfig<DownloadSettings> _settings;
 		readonly ILogger _logger;
@@ -24,7 +26,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 			=> new FASymbolIconSource() { Symbol = FASymbol.Download };
 
 		public override IReadOnlyList<string> UrlProtocols
-			=> new[] { "horde-artifact" };
+			=> new[] { UrlScheme };
 
 		public ArtifactsPlugin(IHordeClientProvider hordeClientProvider, ILogger<ArtifactsPlugin> logger)
 		{
@@ -36,7 +38,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 		public override bool HandleUrl(Uri url)
 		{
-			if (!url.Scheme.Equals("horde-artifact", StringComparison.OrdinalIgnoreCase))
+			if (!url.Scheme.Equals(UrlScheme, StringComparison.OrdinalIgnoreCase))
 			{
 				return false;
 			}

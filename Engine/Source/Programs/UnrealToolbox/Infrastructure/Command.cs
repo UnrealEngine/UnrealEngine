@@ -61,7 +61,7 @@ namespace UnrealToolbox
 
 		static void RunUnderMutex(Action action)
 		{
-			using Mutex mutex = new Mutex(false, MutexName);
+			using Mutex mutex = SingleInstanceMutex.OpenUserMutex(MutexName);
 			try
 			{
 				mutex.WaitOne();

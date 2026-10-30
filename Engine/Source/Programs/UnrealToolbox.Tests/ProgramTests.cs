@@ -1598,6 +1598,37 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void CloseResendsItsSignalUntilTheRunningInstanceExits()
+		{
+			string mutexName = $"UnrealToolbox-Test-{Guid.NewGuid()}";
+			using SingleInstanceMutex runningInstance = new SingleInstanceMutex(mutexName);
+			Assert.True(runningInstance.Wait(TimeSpan.Zero));
+			using SemaphoreSlim resent = new SemaphoreSlim(0);
+
+			Task<bool> closeTask = Task.Run(() => Program.WaitForCurrentInstanceToExit(mutexName, TimeSpan.FromSeconds(30), resendClose: () => resent.Release()));
+			try
+			{
+				Assert.True(resent.Wait(TimeSpan.FromSeconds(10)));
+
+				runningInstance.Release();
+				Assert.True(closeTask.Result);
+			}
+			finally
+			{
+				runningInstance.Release();
+			}
+		}
+
+		[Theory]
+		[InlineData("dotnet", true)]
+		[InlineData("DOTNET", true)]
+		[InlineData("UnrealToolbox", false)]
+		public void CloseOnlyMatchesRunningInstancesByNameOutsideTheSharedDotNetHost(string processName, bool shared)
+		{
+			Assert.Equal(shared, Program.IsSharedDotNetHost(processName));
+		}
+
+		[Fact]
 		public void CloseDoesNotCompleteWhileTheRunningProcessIsStillAlive()
 		{
 			using Process runningProcess = Process.GetCurrentProcess();

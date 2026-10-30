@@ -3,6 +3,8 @@
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using EpicGames.Core;
@@ -15,6 +17,8 @@ namespace UnrealToolbox
 		const string MutexName = "UnrealToolbox-Mutex";
 		// Allow bounded tool verification to finish and leave time for shutdown cleanup.
 		static readonly TimeSpan s_closeWaitTimeout = TimeSpan.FromSeconds(90);
+		static readonly TimeSpan s_closeResendInterval = TimeSpan.FromSeconds(1);
+		static readonly TimeSpan s_undeliveredSignalTimeout = TimeSpan.FromSeconds(10);
 		public const string CloseEventName = "UnrealToolbox-Close";
 		public const string RefreshEventName = "UnrealToolbox-Refresh"; // Note: this event is set by InstallerCustomActions when agent is installed.
 		public const string SettingsEventName = "UnrealToolbox-Settings";
@@ -32,7 +36,29 @@ namespace UnrealToolbox
 
 		public static DirectoryReference DataDir => s_dataDir ??= s_dataDirOverride ?? GetDataDir();
 
+		/// <summary>
+		/// The data directory passed with -DataDir, if any.
+		/// </summary>
+		public static DirectoryReference? DataDirOverride => s_dataDirOverride;
+
 		public static FileReference LogFile => FileReference.Combine(DataDir, "Log.txt");
+
+		public static FileReference SignalSocketFile => GetSignalSocketFile(DataDir, Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"));
+
+		const int MaxSignalSocketPathLength = 100;
+
+		// A Unix domain socket path holds about 100 bytes. When the data directory is too deep for that, the socket goes in the user's
+		// runtime directory instead, named for the data directory whose command queue it signals.
+		internal static FileReference GetSignalSocketFile(DirectoryReference dataDir, string? runtimeDir)
+		{
+			FileReference socketFile = FileReference.Combine(dataDir, "Signals.sock");
+			if (Encoding.UTF8.GetByteCount(socketFile.FullName) <= MaxSignalSocketPathLength || String.IsNullOrEmpty(runtimeDir) || !Path.IsPathFullyQualified(runtimeDir))
+			{
+				return socketFile;
+			}
+			string dataDirHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dataDir.FullName)), 0, 8);
+			return FileReference.Combine(new DirectoryReference(runtimeDir), $"UnrealToolbox-{dataDirHash}.sock");
+		}
 
 		[STAThread]
 		public static int Main(string[] args)
@@ -179,14 +205,16 @@ namespace UnrealToolbox
 		static int RealMain(string[] args, string[] options, string? launchUrl, JsonConfig<DeploySettings> deployConfig, ToolboxSentry diagnostics, ref string phase)
 		{
 			phase = "single-instance command handling";
-			using EventWaitHandle? closeEvent = CreateNamedEvent(CloseEventName);
+			using InstanceSignal? closeEvent = CreateInstanceSignal(CloseEventName);
 			if (options.Any(x => x.Equals("-Close", StringComparison.OrdinalIgnoreCase)))
 			{
 				Process[] runningInstances = GetOtherProcessesWithSameName();
 				try
 				{
 					closeEvent?.Set();
-					return WaitForCurrentInstanceToExit(MutexName, s_closeWaitTimeout, runningInstances) ? 0 : 1;
+					// An instance that is still starting on Linux is not listening yet, so its signal is lost where a named event would wait.
+					Action? resendClose = closeEvent != null && OperatingSystem.IsLinux() ? closeEvent.Set : null;
+					return WaitForCurrentInstanceToExit(MutexName, s_closeWaitTimeout, runningInstances, resendClose) ? 0 : 1;
 				}
 				finally
 				{
@@ -197,20 +225,21 @@ namespace UnrealToolbox
 				}
 			}
 
-			using EventWaitHandle? refreshEvent = CreateNamedEvent(RefreshEventName);
+			using InstanceSignal? refreshEvent = CreateInstanceSignal(RefreshEventName);
 			if (options.Any(x => x.Equals("-Refresh", StringComparison.OrdinalIgnoreCase)))
 			{
 				refreshEvent?.Set();
+				RetryUndeliveredIfAnotherInstanceRuns(MutexName, SignalSocketFile, s_undeliveredSignalTimeout);
 				return 0;
 			}
 
-			using EventWaitHandle? toolsEvent = CreateNamedEvent(ToolsEventName);
+			using InstanceSignal? toolsEvent = CreateInstanceSignal(ToolsEventName);
 			if (!options.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase)))
 			{
 				toolsEvent?.Set();
 			}
 
-			using EventWaitHandle? commandEvent = CreateNamedEvent(CommandEventName);
+			using InstanceSignal? commandEvent = CreateInstanceSignal(CommandEventName);
 			if (launchUrl != null)
 			{
 				CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = launchUrl });
@@ -235,6 +264,8 @@ namespace UnrealToolbox
 			using SingleInstanceMutex mutex = new SingleInstanceMutex(MutexName);
 			if (!mutex.Wait(TimeSpan.Zero))
 			{
+				// Another instance is running, and may still be starting.
+				InstanceSignal.RetryUndelivered(SignalSocketFile, s_undeliveredSignalTimeout);
 				return 1;
 			}
 
@@ -315,27 +346,37 @@ namespace UnrealToolbox
 			}
 		}
 
-		static EventWaitHandle? CreateNamedEvent(string name)
+		static InstanceSignal? CreateInstanceSignal(string name)
 		{
-			return CreateNamedEvent(name, OperatingSystem.IsWindows());
+			return InstanceSignal.Create(name, OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), SignalSocketFile);
 		}
 
-		internal static EventWaitHandle? CreateNamedEvent(string name, bool isWindows)
+		/// <summary>
+		/// Keeps sending undelivered signals while another instance holds the single-instance mutex. On Linux that instance may still
+		/// be starting and not listening yet, where a named event would wait for it. Returns whether another instance was running.
+		/// </summary>
+		internal static bool RetryUndeliveredIfAnotherInstanceRuns(string mutexName, FileReference socketFile, TimeSpan timeout)
 		{
-			if (isWindows)
+			using SingleInstanceMutex mutex = new SingleInstanceMutex(mutexName);
+			if (mutex.Wait(TimeSpan.Zero))
 			{
-				return new EventWaitHandle(false, EventResetMode.AutoReset, name);
+				return false;
 			}
-			else
-			{
-				return null; // Need to figure out a way of replicating this functionality on MacOS/Linux.
-			}
+			InstanceSignal.RetryUndelivered(socketFile, timeout);
+			return true;
 		}
+
+		// A build run as "dotnet UnrealToolbox.dll" shares its process name with every other .NET program, so only the mutex identifies it.
+		internal static bool IsSharedDotNetHost(string processName) => processName.Equals("dotnet", StringComparison.OrdinalIgnoreCase);
 
 		static Process[] GetOtherProcessesWithSameName()
 		{
 			using Process currentProcess = Process.GetCurrentProcess();
 			List<Process> runningInstances = new List<Process>();
+			if (IsSharedDotNetHost(currentProcess.ProcessName))
+			{
+				return runningInstances.ToArray();
+			}
 			foreach (Process process in Process.GetProcessesByName(currentProcess.ProcessName))
 			{
 				if (process.Id == currentProcess.Id)
@@ -350,29 +391,40 @@ namespace UnrealToolbox
 			return runningInstances.ToArray();
 		}
 
-		internal static bool WaitForCurrentInstanceToExit(string mutexName, TimeSpan timeout, IReadOnlyList<Process>? runningInstances = null)
+		internal static bool WaitForCurrentInstanceToExit(string mutexName, TimeSpan timeout, IReadOnlyList<Process>? runningInstances = null, Action? resendClose = null)
 		{
 			// Wait for the primary process to release its mutex and terminate before MSI checks installed files.
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			using SingleInstanceMutex mutex = new SingleInstanceMutex(mutexName);
-			if (!mutex.Wait(timeout))
+			TimeSpan waitInterval = resendClose == null ? timeout : s_closeResendInterval;
+			for (; ; )
 			{
-				return false;
+				TimeSpan remainingTimeout = GetRemainingTimeout(timeout, stopwatch);
+				if (mutex.Wait(waitInterval < remainingTimeout ? waitInterval : remainingTimeout))
+				{
+					break;
+				}
+				if (resendClose == null || stopwatch.Elapsed >= timeout)
+				{
+					return false;
+				}
+				resendClose();
 			}
 
 			foreach (Process runningInstance in runningInstances ?? Array.Empty<Process>())
 			{
-				TimeSpan remainingTimeout = timeout - stopwatch.Elapsed;
-				if (remainingTimeout < TimeSpan.Zero)
-				{
-					remainingTimeout = TimeSpan.Zero;
-				}
-				if (!runningInstance.WaitForExit(remainingTimeout))
+				if (!runningInstance.WaitForExit(GetRemainingTimeout(timeout, stopwatch)))
 				{
 					return false;
 				}
 			}
 			return true;
+		}
+
+		static TimeSpan GetRemainingTimeout(TimeSpan timeout, Stopwatch stopwatch)
+		{
+			TimeSpan remainingTimeout = timeout - stopwatch.Elapsed;
+			return remainingTimeout < TimeSpan.Zero ? TimeSpan.Zero : remainingTimeout;
 		}
 
 		[DllImport("user32.dll")]
@@ -407,7 +459,20 @@ namespace UnrealToolbox
 
 		public SingleInstanceMutex(string name)
 		{
-			_mutex = new Mutex(false, name);
+			_mutex = OpenUserMutex(name);
+		}
+
+		/// <summary>
+		/// Opens a named mutex shared by every Toolbox process the current user runs. On Unix, .NET scopes a named mutex to the
+		/// process's session by default, and a browser or desktop launcher starts the URL handler in a session of its own.
+		/// </summary>
+		internal static Mutex OpenUserMutex(string name)
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				return new Mutex(false, name);
+			}
+			return new Mutex(name, new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false });
 		}
 
 		public void Release()

@@ -432,9 +432,15 @@ validate()
 	require_plist_value LSMinimumSystemVersion 14.0 "$plist_path"
 	require_plist_value LSUIElement true "$plist_path"
 
-	if /usr/bin/plutil -extract CFBundleURLTypes raw -o - "$plist_path" >/dev/null 2>&1
+	# LaunchServices opens these schemes in Toolbox. They must match the UrlProtocols the plugins handle.
+	require_plist_value CFBundleURLTypes.0.CFBundleURLName com.epicgames.UnrealToolbox "$plist_path"
+	require_plist_value CFBundleURLTypes.0.CFBundleURLSchemes.0 unreal-toolbox "$plist_path"
+	require_plist_value CFBundleURLTypes.0.CFBundleURLSchemes.1 unreal-onboard "$plist_path"
+	require_plist_value CFBundleURLTypes.0.CFBundleURLSchemes.2 horde-artifact "$plist_path"
+	if /usr/bin/plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.3 raw -o - "$plist_path" >/dev/null 2>&1 \
+		|| /usr/bin/plutil -extract CFBundleURLTypes.1 raw -o - "$plist_path" >/dev/null 2>&1
 	then
-		fail "CFBundleURLTypes must not be present"
+		fail "CFBundleURLTypes must declare only unreal-toolbox, unreal-onboard and horde-artifact"
 	fi
 
 	[[ -x "$macos_dir/UnrealToolbox" ]] || fail "application host is not executable"

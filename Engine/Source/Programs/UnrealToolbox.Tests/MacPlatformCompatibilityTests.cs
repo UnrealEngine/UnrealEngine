@@ -2,17 +2,23 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless.XUnit;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using UnrealToolbox.Plugins.Artifacts;
+using UnrealToolbox.Plugins.Tools;
+using UnrealToolbox.Plugins.UnrealOnboard;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -20,9 +26,40 @@ namespace UnrealToolbox.Tests
 	public class MacPlatformCompatibilityTests
 	{
 		[Fact]
-		public void MacStartupDoesNotCreateNamedCommandEvent()
+		public void MacStartupDoesNotCreateInstanceSignal()
 		{
-			Assert.Null(Program.CreateNamedEvent("UnrealToolbox-Test-Command", isWindows: false));
+			FileReference socketFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), "UnrealToolbox-Test.sock");
+			Assert.Null(InstanceSignal.Create("UnrealToolbox-Test-Command", isWindows: false, isLinux: false, socketFile));
+		}
+
+		[Fact]
+		public void MacBundleDeclaresTheUrlSchemesPluginsHandle()
+		{
+			FileInfo template = FindRepositoryFile("Engine", "Source", "Programs", "UnrealToolbox", "Build", "Mac", "Info.plist.template");
+			XElement urlSchemesKey = XDocument.Load(template.FullName).Descendants("key").Single(x => x.Value == "CFBundleURLSchemes");
+			XElement urlSchemes = Assert.IsType<XElement>(urlSchemesKey.ElementsAfterSelf().First());
+
+			Assert.Equal(new[] { ToolDeepLink.UrlScheme, UnrealOnboardPlugin.UrlScheme, ArtifactsPlugin.UrlScheme }, urlSchemes.Elements("string").Select(x => x.Value));
+		}
+
+		[Fact]
+		public void MacUrlActivationQueuesTheUrlUnchanged()
+		{
+			Uri url = new Uri("unreal-toolbox://tool/example?source=Horde");
+
+			Command? command = App.GetActivationCommand(new ProtocolActivatedEventArgs(url));
+
+			Assert.NotNull(command);
+			Assert.Equal(CommandType.OpenUrl, command.Type);
+			Assert.Equal(url.OriginalString, command.Argument);
+		}
+
+		[Theory]
+		[InlineData(ActivationKind.Reopen)]
+		[InlineData(ActivationKind.Background)]
+		public void MacActivationWithoutUrlQueuesNothing(ActivationKind kind)
+		{
+			Assert.Null(App.GetActivationCommand(new ActivatedEventArgs(kind)));
 		}
 
 		[Fact]
