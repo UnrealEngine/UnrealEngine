@@ -1815,7 +1815,7 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 			if (ops.submitShelf) {
 				submitShelfOption = createActionOption('Submit Shelf resolving ' + conflict.cl + toTargetText, function() {
 					promptForAsync({ shelfCl: { prompt: 'Shelf CL' } },
-						`Submits your shelf resolving the conflicts in CL ${conflict.cl} into ${conflict.target}. Submitted as the orignal author, with you recorded as #ROBOMERGE-OWNER.`,
+						`Submits your shelf resolving the conflicts in CL ${conflict.cl} into ${conflict.target}. Submitted as the original author, with you recorded as #ROBOMERGE-OWNER.`,
 						'', 'Submit Shelf', `Submit a shelf resolving ${conflict.cl}`
 					).then(data => {
 						if (!data) {
