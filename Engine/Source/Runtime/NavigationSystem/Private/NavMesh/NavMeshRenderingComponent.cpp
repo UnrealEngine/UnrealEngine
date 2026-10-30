@@ -1949,6 +1949,17 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 					const FColor ColA = (SegInfo.ValidEnds & FRecastDebugGeometry::OMLE_Left) ? FColor::White : FColor::Black;
 					const FColor ColB = (SegInfo.ValidEnds & FRecastDebugGeometry::OMLE_Right) ? FColor::White : FColor::Black;
 
+					// one-way segment links always go from the left (A) side to the right (B) side
+					const FVector VOffset0(0, 0, Len0 * 1.333f);
+					const FVector VOffset1(0, 0, Len1 * 1.333f);
+					FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, B0, A0 + VOffset0, 30.f, SegColor, LinkLines_LineThickness);
+					FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, B1, A1 + VOffset1, 30.f, SegColor, LinkLines_LineThickness);
+					if (SegInfo.Direction)
+					{
+						FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, A0, B0 + VOffset0, 30.f, SegColor, LinkLines_LineThickness);
+						FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, A1, B1 + VOffset1, 30.f, SegColor, LinkLines_LineThickness);
+					}
+
 					constexpr int32 NumArcPoints = 8;
 					constexpr FVector::FReal ArcPtsScale = 1. / NumArcPoints;
 
