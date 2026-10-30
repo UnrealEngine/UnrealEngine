@@ -20,14 +20,6 @@
 #include "RayTracing/RayTracingLighting.h"
 #endif // RHI_RAYTRACING
 
-static TAutoConsoleVariable<int32> CVarLumenScreenProbeGatherHardwareRayTracing(
-	TEXT("r.Lumen.ScreenProbeGather.HardwareRayTracing"),
-	1,
-	TEXT("0. Software raytracing of diffuse indirect from Lumen cubemap tree.")
-	TEXT("1. Enable hardware ray tracing of diffuse indirect. (Default)\n"),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingBias(
 	TEXT("r.Lumen.ScreenProbeGather.HardwareRayTracing.Bias"),
 	0.1f,
@@ -55,20 +47,6 @@ static TAutoConsoleVariable<int32> CVarLumenScreenProbeGatherHardwareRayTracingF
 	TEXT("Determines whether a second trace will be fired for far-field contribution"),
 	ECVF_RenderThreadSafe
 );
-
-namespace Lumen
-{
-	bool UseHardwareRayTracedScreenProbeGather(const FSceneViewFamily& ViewFamily)
-	{
-#if RHI_RAYTRACING
-		return IsRayTracingEnabled()
-			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& (CVarLumenScreenProbeGatherHardwareRayTracing.GetValueOnAnyThread() != 0);
-#else
-		return false;
-#endif
-	}
-}
 
 namespace LumenScreenProbeGather
 {
@@ -287,7 +265,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingScreenProbeGat
 {
 	const bool bUseHitLighting = LumenScreenProbeGather::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
 
-	if (Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family) && bUseHitLighting)
+	if (Lumen::UseHardwareRayTracing(*View.Family) && bUseHitLighting)
 	{
 		FLumenScreenProbeGatherHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenScreenProbeGatherHardwareRayTracingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
@@ -309,7 +287,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingScreenProbeGat
 	const bool bUseHitLighting = LumenScreenProbeGather::UseHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod);
 	const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family) && !bUseHitLighting;
 
-	if (Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family) && !bInlineRayTracing)
+	if (Lumen::UseHardwareRayTracing(*View.Family) && !bInlineRayTracing)
 	{
 		const bool bUseRadianceCache = LumenScreenProbeGather::UseRadianceCache();
 		const bool bUseFarField = LumenScreenProbeGather::UseFarField(*View.Family);

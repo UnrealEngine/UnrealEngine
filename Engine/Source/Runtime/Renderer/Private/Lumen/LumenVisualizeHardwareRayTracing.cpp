@@ -23,13 +23,6 @@
 #include "RayTracing/RayTracingLighting.h"
 #endif // RHI_RAYTRACING
 
-static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracing(
-	TEXT("r.Lumen.Visualize.HardwareRayTracing"),
-	1,
-	TEXT("Enables visualization of hardware ray tracing (Default = 1)"),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingDeferredMaterial(
 	TEXT("r.Lumen.Visualize.HardwareRayTracing.DeferredMaterial"),
 	1,
@@ -71,25 +64,6 @@ static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingBucketMat
 	TEXT("Determines whether a secondary traces will be bucketed for coherent material access (default = 1"),
 	ECVF_RenderThreadSafe
 );
-
-namespace Lumen
-{
-	bool UseHardwareRayTracedVisualize(const FSceneViewFamily& ViewFamily)
-	{
-		bool bVisualize = false;
-#if RHI_RAYTRACING
-		bVisualize = IsRayTracingEnabled()
-			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& CVarLumenVisualizeHardwareRayTracing.GetValueOnRenderThread() != 0;
-#endif
-		return bVisualize;
-	}
-
-	bool ShouldVisualizeHardwareRayTracing(const FSceneViewFamily& ViewFamily)
-	{
-		return UseHardwareRayTracedVisualize(ViewFamily) && Lumen::ShouldVisualizeScene(ViewFamily.EngineShowFlags);
-	}
-} // namespace Lumen
 
 namespace LumenVisualize
 {
@@ -474,7 +448,8 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingVisualize(cons
 {
 	const EDiffuseIndirectMethod DiffuseIndirectMethod = GetViewPipelineState(View).DiffuseIndirectMethod;
 
-	if (Lumen::ShouldVisualizeHardwareRayTracing(*View.Family)
+	if (Lumen::UseHardwareRayTracing(*View.Family)
+		&& Lumen::ShouldVisualizeScene(View.Family->EngineShowFlags)
 		&& (LumenVisualize::UseHitLighting(View, DiffuseIndirectMethod) || LumenVisualize::UseFarField(*View.Family) || LumenReflections::UseHitLighting(View, DiffuseIndirectMethod) || LumenReflections::UseFarField(*View.Family)))
 	{
 		for (int32 HairOcclusion = 0; HairOcclusion < 2; HairOcclusion++)
@@ -498,7 +473,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingVisualize(cons
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingVisualizeLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::ShouldVisualizeHardwareRayTracing(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
+	if (Lumen::UseHardwareRayTracing(*View.Family) && Lumen::ShouldVisualizeScene(View.Family->EngineShowFlags) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
 	{
 		for (int32 FarField = 0; FarField < 2; FarField++)
 		{

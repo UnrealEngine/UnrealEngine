@@ -87,7 +87,6 @@ END_SHADER_PARAMETER_STRUCT()
 
 namespace Lumen
 {
-	extern bool UseHardwareRayTracedTranslucencyVolume(const FSceneViewFamily& ViewFamily);
 	extern bool UseLumenTranslucencyRadianceCacheReflections(const FSceneViewFamily& ViewFamily);
 }
 

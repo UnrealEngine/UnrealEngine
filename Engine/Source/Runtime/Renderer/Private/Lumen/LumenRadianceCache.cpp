@@ -2594,7 +2594,7 @@ void UpdateRadianceCaches(
 			}
 		}
 
-		const bool bHWRT = Lumen::UseHardwareRayTracedRadianceCache(ViewFamily);
+		const bool bHWRT = Lumen::UseHardwareRayTracing(ViewFamily);
 
 		if (bHWRT)
 		{

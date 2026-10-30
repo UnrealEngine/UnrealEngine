@@ -128,13 +128,6 @@ static TAutoConsoleVariable<float> CVarLumenRadiosityHardwareRayTracingNormalBia
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenRadiosityHardwareRayTracing(
-	TEXT("r.LumenScene.Radiosity.HardwareRayTracing"),
-	1,
-	TEXT("Enables hardware ray tracing for radiosity (default = 1)."),
-	ECVF_RenderThreadSafe
-);
-
 int32 GLumenRadiosityTemporalAccumulation = 1;
 FAutoConsoleVariableRef CVarLumenRadiosityTemporalAccumulation(
 	TEXT("r.LumenScene.Radiosity.Temporal"),
@@ -241,22 +234,6 @@ bool LumenRadiosity::IsEnabled(const FSceneViewFamily& ViewFamily)
 {
 	return GLumenRadiosity != 0
 		&& ViewFamily.EngineShowFlags.LumenSecondaryBounces;
-}
-
-bool Lumen::UseHardwareRayTracedRadiosity(const FSceneViewFamily& ViewFamily)
-{
-#if RHI_RAYTRACING
-	return IsRayTracingEnabled()
-		&& Lumen::UseHardwareRayTracing(ViewFamily)
-		&& (CVarLumenRadiosityHardwareRayTracing.GetValueOnRenderThread() != 0);
-#else
-	return false;
-#endif
-}
-
-bool Lumen::ShouldRenderRadiosityHardwareRayTracing(const FSceneViewFamily& ViewFamily)
-{
-	return UseHardwareRayTracedRadiosity(ViewFamily) && LumenRadiosity::IsEnabled(ViewFamily);
 }
 
 void LumenRadiosity::ClearSurfaceCacheAtlas(FRDGBuilder& GraphBuilder, const FLumenSceneFrameTemporaries& FrameTemporaries, const FGlobalShaderMap* GlobalShaderMap)
@@ -485,7 +462,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenRadiosityHardwareRayTracingCS, "/Engine/Private/Lu
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadiosityLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::ShouldRenderRadiosityHardwareRayTracing(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
+	if (Lumen::UseHardwareRayTracing(*View.Family) && LumenRadiosity::IsEnabled(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
 	{
 		FLumenRadiosityHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenRadiosityHardwareRayTracingRGS::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode());
@@ -660,7 +637,7 @@ void LumenRadiosity::InitFrameTemporaries(FRDGBuilder& GraphBuilder, const FLume
 
 		RadiosityFrameTemporaries.bUseProbeOcclusion = LumenRadiosity::UseProbeOcclusion()
 			// Self intersection from grazing angle traces causes noise that breaks probe occlusion
-			&& Lumen::UseHardwareRayTracedRadiosity(*FirstView.Family);
+			&& Lumen::UseHardwareRayTracing(*FirstView.Family);
 
 		if (RadiosityFrameTemporaries.bUseProbeOcclusion)
 		{
@@ -849,7 +826,7 @@ void LumenRadiosity::AddRadiosityPass(
 	GetLumenCardTracingParameters(GraphBuilder, FirstView, /*ViewIndex*/ 0, *Scene->GetLumenSceneData(FirstView), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
 
 	// Trace rays from surface cache texels
-	if (Lumen::UseHardwareRayTracedRadiosity(*FirstView.Family))
+	if (Lumen::UseHardwareRayTracing(*FirstView.Family))
 	{
 		const bool bUseMinimalPayload = true;
 		const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*FirstView.Family);

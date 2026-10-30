@@ -143,27 +143,8 @@ namespace Lumen
 
 		const bool bLumenReflections = ShouldRenderLumenReflections(View);
 
-		if (bLumenGI
-			&& (UseHardwareRayTracedScreenProbeGather(*View.Family) 
-				|| UseHardwareRayTracedRadianceCache(*View.Family) 
-				|| UseHardwareRayTracedDirectLighting(*View.Family)
-				|| UseHardwareRayTracedTranslucencyVolume(*View.Family)))
-		{
-			return true;
-		}
-
-		if (bLumenReflections
-			&& UseHardwareRayTracedReflections(*View.Family))
-		{
-			return true;
-		}
-
-		if ((bLumenGI || bLumenReflections) && Lumen::ShouldVisualizeHardwareRayTracing(*View.Family))
-		{
-			return true;
-		}
-
-		if ((bLumenGI || bLumenReflections) && Lumen::ShouldRenderRadiosityHardwareRayTracing(*View.Family))
+		if ((bLumenGI || bLumenReflections)
+			&& Lumen::UseHardwareRayTracing(*View.Family))
 		{
 			return true;
 		}
@@ -222,7 +203,7 @@ bool Lumen::IsUsingDistanceFieldRepresentationBit(const FViewInfo& View)
 {
 	// TODO: When HWRT is enabled, we mark pixels based on whether instance is represented in ray tracing scene.
 	// So this could be extended to also work with Lumen HWRT.
-	return !Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family) && !IsRayTracingEnabled();
+	return !Lumen::UseHardwareRayTracing(*View.Family) && !IsRayTracingEnabled();
 }
 
 bool Lumen::ShouldHandleSkyLight(const FScene* Scene, const FSceneViewFamily& ViewFamily)
@@ -266,13 +247,7 @@ bool Lumen::UseGlobalSDFObjectGrid(const FSceneViewFamily& ViewFamily)
 		return false;
 	}
 
-	// All features use Hardware RayTracing, no need to update voxel lighting
-	if (Lumen::UseHardwareRayTracedSceneLighting(ViewFamily)
-		&& Lumen::UseHardwareRayTracedScreenProbeGather(ViewFamily)
-		&& Lumen::UseHardwareRayTracedReflections(ViewFamily)
-		&& Lumen::UseHardwareRayTracedRadianceCache(ViewFamily)
-		&& Lumen::UseHardwareRayTracedTranslucencyVolume(ViewFamily)
-		&& Lumen::UseHardwareRayTracedVisualize(ViewFamily))
+	if (Lumen::UseHardwareRayTracing(ViewFamily))
 	{
 		return false;
 	}

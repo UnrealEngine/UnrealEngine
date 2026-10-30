@@ -17,13 +17,6 @@
 #include "LumenHardwareRayTracingCommon.h"
 #endif // RHI_RAYTRACING
 
-static TAutoConsoleVariable<int32> CVarLumenSceneDirectLightingHardwareRayTracing(
-	TEXT("r.LumenScene.DirectLighting.HardwareRayTracing"),
-	1,
-	TEXT("Enables hardware ray tracing for Lumen direct lighting (Default = 1)"),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarLumenSceneDirectLightingHardwareRayTracingAsyncCompute(
 	TEXT("r.LumenScene.DirectLighting.HardwareRayTracing.AsyncCompute"),
 	1,
@@ -65,20 +58,6 @@ static TAutoConsoleVariable<float> CVarLumenSceneDirectLightingHardwareRayTracin
 	TEXT("Determines the search radius for heightfield projection bias. Larger search radius corresponds to increased traversal cost (default = 256).\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
-
-namespace Lumen
-{
-	bool UseHardwareRayTracedDirectLighting(const FSceneViewFamily& ViewFamily)
-	{
-#if RHI_RAYTRACING
-		return IsRayTracingEnabled()
-			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& (CVarLumenSceneDirectLightingHardwareRayTracing.GetValueOnRenderThread() != 0);
-#else
-		return false;
-#endif
-	}
-} // namespace Lumen
 
 namespace LumenSceneDirectLighting
 {
@@ -274,7 +253,7 @@ float GetHeightfieldProjectionBiasSearchRadius()
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingDirectLightingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (Lumen::UseHardwareRayTracedDirectLighting(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
+	if (Lumen::UseHardwareRayTracing(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
 	{
 		{
 			FLumenDirectLightingHardwareRayTracingRGS::FPermutationDomain PermutationVector;
@@ -467,7 +446,7 @@ FRDGBufferSRVRef TraceLumenHardwareRayTracedDebug(
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	ERDGPassFlags ComputePassFlags)
 {
-	const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracedDirectLighting(*View.Family);
+	const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracing(*View.Family);
 	if (!bUseHardwareRayTracing)
 	{
 		return nullptr;
