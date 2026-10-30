@@ -404,6 +404,17 @@ void FMaterialInstanceRenderProxy::GameThread_Destroy()
 		});
 }
 
+const FMaterialRenderProxy* FMaterialInstanceRenderProxy::GetParentRenderProxy() const
+{
+	// Garbage collection runs BeginDestroy incrementally, so a parent can release its proxy before this child's own BeginDestroy command drops our
+	// uniform buffer. Resolving past the parent would switch to another static permutation, whose layout no longer matches that buffer.
+	if (const UMaterialInstance* ParentInstance = Cast<const UMaterialInstance>(Parent))
+	{
+		return ParentInstance->ResolveRenderProxy(/*bIncludeReleasedRenderThreadProxies*/ true);
+	}
+	return Parent->GetRenderProxy();
+}
+
 #if 0
 const FMaterial& FMaterialInstanceResource::GetMaterialWithFallback(ERHIFeatureLevel::Type InFeatureLevel, const FMaterialRenderProxy*& OutFallbackMaterialRenderProxy) const
 {
@@ -468,7 +479,7 @@ const FMaterialRenderProxy* FMaterialInstanceRenderProxy::GetFallback(ERHIFeatur
 		else
 		{
 			//use the parent's material resource
-			return Parent->GetRenderProxy()->GetFallback(InFeatureLevel);
+			return GetParentRenderProxy()->GetFallback(InFeatureLevel);
 		}
 	}
 
@@ -494,7 +505,7 @@ const FMaterial* FMaterialInstanceRenderProxy::GetMaterialNoFallback(ERHIFeature
 		}
 		else
 		{
-			const FMaterialRenderProxy* ParentProxy = Parent->GetRenderProxy();
+			const FMaterialRenderProxy* ParentProxy = GetParentRenderProxy();
 			if (ParentProxy)
 			{
 				return ParentProxy->GetMaterialNoFallback(InFeatureLevel);
@@ -517,7 +528,7 @@ bool FMaterialInstanceRenderProxy::IsAwaitingRenderingThreadShaderMap(ERHIFeatur
 			return StaticPermutationResource && !StaticPermutationResource->IsRenderingThreadShaderMapAssigned();
 		}
 
-		const FMaterialRenderProxy* ParentProxy = Parent->GetRenderProxy();
+		const FMaterialRenderProxy* ParentProxy = GetParentRenderProxy();
 		return ParentProxy && ParentProxy->IsAwaitingRenderingThreadShaderMap(InFeatureLevel);
 	}
 	return false;
@@ -626,7 +637,7 @@ bool FMaterialInstanceRenderProxy::GetParameterValue(EMaterialParameterType Type
 		FHashedMaterialParameterInfo ParentParameterInfo;
 		if (ParameterInfo.RemapLayerIndex(ParentLayerIndexRemap, ParentParameterInfo))
 		{
-			bResult = Parent->GetRenderProxy()->GetParameterValue(Type, ParentParameterInfo, OutValue, Context);
+			bResult = GetParentRenderProxy()->GetParameterValue(Type, ParentParameterInfo, OutValue, Context);
 		}
 	}
 
@@ -651,7 +662,7 @@ bool FMaterialInstanceRenderProxy::GetUserSceneTextureOverride(FName& InOutName)
 
 	if (Parent)
 	{
-		return Parent->GetRenderProxy()->GetUserSceneTextureOverride(InOutName);
+		return GetParentRenderProxy()->GetUserSceneTextureOverride(InOutName);
 	}
 	else
 	{
@@ -677,7 +688,7 @@ EBlendableLocation FMaterialInstanceRenderProxy::GetBlendableLocation(const FMat
 	}
 	else if (Parent)
 	{
-		return Parent->GetRenderProxy()->GetBlendableLocation(Base);
+		return GetParentRenderProxy()->GetBlendableLocation(Base);
 	}
 	else
 	{
@@ -696,7 +707,7 @@ int32 FMaterialInstanceRenderProxy::GetBlendablePriority(const FMaterial* Base) 
 	}
 	else if (Parent)
 	{
-		return Parent->GetRenderProxy()->GetBlendablePriority(Base);
+		return GetParentRenderProxy()->GetBlendablePriority(Base);
 	}
 	else
 	{
@@ -1760,7 +1771,7 @@ bool UMaterialInstance::InitializeRenderProxy(ERenderProxyInitMode InitMode)
 	LLM_SCOPE(ELLMTag::MaterialInstance);
 	TRACE_CPUPROFILER_EVENT_SCOPE(MaterialInstance_InitializeRenderProxy);
 
-	// Post-BeginDestroy, setting bResourceCreated would wedge IsReadyForFinishDestroy (no clearing render command left to run).
+	// Post-BeginDestroy, a published proxy would miss BeginDestroy's release.
 	if (GetInstanceRenderProxy()
 		|| HasAnyFlags(RF_ClassDefaultObject | RF_BeginDestroyed)
 		|| !FApp::CanEverRenderOrProduceRenderData())
@@ -1981,8 +1992,8 @@ void UMaterialInstance::InitResources()
 	CacheMaterialInstanceUniformExpressions(this);
 
 	// Scene rendering flushes pending uniform-expression cache requests before any fetch, and the request above is queued first, so untracked
-	// fetches never bind an unevaluated proxy. Skipped once BeginDestroy ran: its own command releases IsReadyForFinishDestroy, so nothing may
-	// write into the instance behind it.
+	// fetches never bind an unevaluated proxy. Skipped once BeginDestroy ran: the clear IsReadyForFinishDestroy queues must stay the last write into
+	// the instance.
 	if (LocalRenderProxy && !HasAnyFlags(RF_BeginDestroyed))
 	{
 		ENQUEUE_RENDER_COMMAND(MarkMaterialInstanceProxyReady)([this, LocalRenderProxy](FRHICommandListImmediate&)
@@ -3076,6 +3087,19 @@ const FMaterialResource* UMaterialInstance::GetMaterialResource(EShaderPlatform 
 
 FMaterialRenderProxy* UMaterialInstance::GetRenderProxy() const
 {
+	return ResolveRenderProxy(/*bIncludeReleasedRenderThreadProxies*/ false);
+}
+
+FMaterialRenderProxy* UMaterialInstance::ResolveRenderProxy(bool bIncludeReleasedRenderThreadProxies) const
+{
+	// BeginDestroy's render command marks the proxy for garbage collection as it releases it; untracked fetches fall back to the parent chain from
+	// there instead of binding the released proxy.
+	auto GetBindableRenderThreadRenderProxy = [bIncludeReleasedRenderThreadProxies](const UMaterialInstance* Instance) -> FMaterialInstanceRenderProxy*
+	{
+		FMaterialInstanceRenderProxy* Proxy = Instance->RenderThreadRenderProxy;
+		return Proxy && (bIncludeReleasedRenderThreadProxies || !Proxy->IsMarkedForGarbageCollection()) ? Proxy : nullptr;
+	};
+
 	const UE::MaterialInstance::FRenderProxyDependencyContext& DependencyContext = UE::MaterialInstance::GetRenderProxyDependencyContext();
 	const bool bScoped = DependencyContext.ConstructingComponent || DependencyContext.BakingScene || DependencyContext.bForceMaterialize;
 	const bool bGameSide = bScoped || IsInGameThread() || IsInParallelGameThread() || IsInAsyncLoadingThread();
@@ -3090,7 +3114,7 @@ FMaterialRenderProxy* UMaterialInstance::GetRenderProxy() const
 	{
 		// Untracked render-side fetches (skeletal meshes, ray tracing, Slate) bind without evaluating uniform expressions, so they read only the
 		// render-thread-owned copy and never take the mutex a game-thread transaction may hold.
-		if (FMaterialInstanceRenderProxy* Proxy = RenderThreadRenderProxy)
+		if (FMaterialInstanceRenderProxy* Proxy = GetBindableRenderThreadRenderProxy(this))
 		{
 			return Proxy;
 		}
@@ -3165,7 +3189,7 @@ FMaterialRenderProxy* UMaterialInstance::GetRenderProxy() const
 			return Ancestor->GetRenderProxy();
 		}
 		// Untracked render-side callers stay on the render-thread-owned copies for the same reason as above.
-		if (FMaterialRenderProxy* AncestorProxy = bGameSide ? AncestorInstance->GetInstanceRenderProxy() : AncestorInstance->RenderThreadRenderProxy)
+		if (FMaterialRenderProxy* AncestorProxy = bGameSide ? AncestorInstance->GetInstanceRenderProxy() : GetBindableRenderThreadRenderProxy(AncestorInstance))
 		{
 			return AncestorProxy;
 		}
@@ -5184,8 +5208,6 @@ void UMaterialInstance::BeginDestroy()
 		ENQUEUE_RENDER_COMMAND(BeginDestroyCommand)(
 		[ResourcesToDestroy = MoveTemp(ResourcesToDestroy), LocalRenderProxy, this](FRHICommandListImmediate& RHICmdList) mutable
 		{
-			// Untracked render-side fetches fall back to the parent chain from here on instead of binding the released proxy.
-			RenderThreadRenderProxy = nullptr;
 			if (LocalRenderProxy)
 			{
 				LocalRenderProxy->MarkForGarbageCollection();
@@ -5209,9 +5231,6 @@ void UMaterialInstance::BeginDestroy()
 				}
 				bCachingUniformExpressions = false;
 			}
-
-			// Clear flag set when Resource was created
-			bResourceCreated = false;
 		});
 	}
 }
@@ -5219,6 +5238,18 @@ void UMaterialInstance::BeginDestroy()
 bool UMaterialInstance::IsReadyForFinishDestroy()
 {
 	bool bIsReady = Super::IsReadyForFinishDestroy();
+
+	// Garbage collection polls this only after every unreachable object ran BeginDestroy, so the clear lands behind the BeginDestroy commands of the
+	// child instances whose proxies may still resolve their parent chain through RenderThreadRenderProxy.
+	if (bResourceCreated && !bRenderThreadRenderProxyReleaseQueued)
+	{
+		bRenderThreadRenderProxyReleaseQueued = true;
+		ENQUEUE_RENDER_COMMAND(ReleaseMaterialInstanceRenderThreadProxy)([this](FRHICommandListImmediate&)
+		{
+			RenderThreadRenderProxy = nullptr;
+			bResourceCreated = false;
+		});
+	}
 
 	return bIsReady && !bResourceCreated;
 }

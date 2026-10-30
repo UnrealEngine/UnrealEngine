@@ -835,6 +835,8 @@ private:
 	mutable bool bResourceCreated = false;
 	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
 	mutable bool bCachingUniformExpressions = false;
+	/** Game thread. Set once IsReadyForFinishDestroy queued the render command that clears RenderThreadRenderProxy and bResourceCreated. */
+	bool bRenderThreadRenderProxyReleaseQueued = false;
 
 public:
 	//Cached copies of the base property overrides or the value from the parent to avoid traversing the parent chain for each access.
@@ -998,7 +1000,11 @@ protected:
 	/** Represents this instance to the renderer; for MIDs null until the first non-redundant parameter set. Guarded by RenderProxyMutex; per-frame render-side fetches use RenderThreadRenderProxy. */
 	class FMaterialInstanceRenderProxy* RenderProxy = nullptr;
 
-	/** Render-thread-owned copy of RenderProxy, set by InitResources' last render command and cleared by BeginDestroy's; untracked render-side fetches (and the Slate loading thread) read it lock-free. */
+	/**
+	 * Render-thread-owned copy of RenderProxy, set by InitResources' last render command and cleared by the one IsReadyForFinishDestroy queues; untracked
+	 * render-side fetches (and the Slate loading thread) read it lock-free. Between BeginDestroy's release and that clear, untracked fetches skip it while
+	 * instance proxies still resolve their parent chain through it (see ResolveRenderProxy).
+	 */
 	class FMaterialInstanceRenderProxy* RenderThreadRenderProxy = nullptr;
 
 	/** Guards RenderProxy, the bResourceCreated set and the fallback flags. Transactionally safe: Verse drives MIDs from closed AutoRTFM transactions, where atomics and plain locks are hazards. */
@@ -1019,6 +1025,13 @@ protected:
 	void InitResourcesAfterOverrideCopy();
 
 private:
+	/**
+	 * GetRenderProxy() body. Render-side resolution skips a proxy BeginDestroy released, unless bIncludeReleasedRenderThreadProxies: instance proxies set it
+	 * to resolve their parent chain until FinishDestroy, so a child that garbage collection has not destroyed yet keeps the material its uniform buffer
+	 * layout was built for.
+	 */
+	FMaterialRenderProxy* ResolveRenderProxy(bool bIncludeReleasedRenderThreadProxies) const;
+
 	/** Inline material resources serialized from disk. To be processed on game thread in PostLoad. */
 	TArray<FMaterialResource> LoadedMaterialResources;
 

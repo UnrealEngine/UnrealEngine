@@ -360,6 +360,9 @@ private:
 	virtual void StartCacheUniformExpressions() const override;
 	virtual void FinishCacheUniformExpressions() const override;
 
+	/** Parent->GetRenderProxy() for a non-null Parent, except that ancestor instances keep resolving to the proxy BeginDestroy released until their FinishDestroy. */
+	const FMaterialRenderProxy* GetParentRenderProxy() const;
+
 	// Validation logic that exhaustively searches the array, to compare with what the hash table logic finds
 	#define HASHED_MATERIAL_PARAMETER_MAP_VALIDATE 0
 
