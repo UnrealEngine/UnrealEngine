@@ -1,10 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleEditorSaveShareTarget.h"
+#include "AssetToolsModule.h"
+#include "ContentBrowserItemPath.h"
+#include "ContentBrowserModule.h"
 #include "DoodleEditorSettings.h"
 #include "DoodleEditorStyle.h"
+#include "EditorDirectories.h"
 #include "Engine/Texture2D.h"
+#include "HAL/PlatformProcess.h"
+#include "IAssetTools.h"
+#include "IContentBrowserSingleton.h"
+#include "Misc/DateTime.h"
 #include "Misc/DoodleEditorCaptureFunctions.h"
+#include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
 #include "Share/DoodleEditorShareRequest.h"
 #include "Share/DoodleEditorShareTarget.h"
 #include "Share/DoodleEditorShareTargetRegistry.h"
@@ -29,6 +39,11 @@ FShareTargetMetadata FShareTargetSaveAsTexture2D::GetMetadata() const
 
 bool FShareTargetSaveAsTexture2D::IsCompatible(const FShareRequest& InRequest) const
 {
+	if (!FAssetToolsModule::GetModule().Get().IsAssetClassSupported(UTexture2D::StaticClass()))
+	{
+		return false;
+	}
+
 	const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>();
 	return Settings && CanCaptureScene(InRequest.GetContext(), Settings->GetCaptureSceneOptions());
 }
@@ -41,10 +56,27 @@ bool FShareTargetSaveAsTexture2D::Share(const FShareRequest& InRequest)
 		return false;
 	}
 
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+
+	FSaveAssetDialogConfig SaveAssetDialogConfig;
+	SaveAssetDialogConfig.DefaultPath = ContentBrowser.GetInitialPathToSaveAsset(FContentBrowserItemPath(Settings->GetCaptureAssetOutputPath(), EContentBrowserPathType::Internal)).GetInternalPathString();
+	SaveAssetDialogConfig.DefaultAssetName = TEXT("T_") + FDateTime::UtcNow().ToString(TEXT("%Y%m%d%H%M%S_")) + FPlatformProcess::UserName();
+	SaveAssetDialogConfig.AssetClassNames.Add(UTexture2D::StaticClass()->GetClassPathName());
+
+	const FString ObjectPath = ContentBrowser.CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+	if (ObjectPath.IsEmpty())
+	{
+		return false;
+	}
+
+	const FString PackageName = FPackageName::ObjectPathToPackageName(ObjectPath);
+	const FString PackagePath = FPackageName::GetLongPackagePath(PackageName);
+	FEditorDirectories::Get().SetLastDirectory(ELastDirectory::NEW_ASSET, PackagePath);
+
 	return UE::Doodle::CaptureScene(InRequest.GetContext(),
-		[OutputPath=Settings->GetCaptureAssetOutputPath()](FImageView InImageView)->bool
+		[&PackagePath, AssetName=FPackageName::GetShortName(PackageName)](FImageView InImageView)->bool
 		{
-			return SaveImageAsTexture(InImageView, OutputPath, {});
+			return SaveImageAsTexture(InImageView, PackagePath, AssetName);
 		}, Settings->GetCaptureSceneOptions());
 }
 

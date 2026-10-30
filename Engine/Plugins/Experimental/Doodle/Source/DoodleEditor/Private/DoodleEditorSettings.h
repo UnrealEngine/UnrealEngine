@@ -59,7 +59,7 @@ private:
 	/** Ensures that color array always has at most MaxColorNum entries */
 	void ClampColorCount();
 
-	/** Relative directory to output Texture2D assets to. If left empty, will default to /Game/Developers/[User]/Doodles */
+	/** Directory the save dialog for Texture2D assets starts in. If left empty, starts in the last directory an asset was created in */
 	UPROPERTY(Config, EditAnywhere, Category="Capture Settings", meta=(ContentDir, DisplayPriority=2))
 	FDirectoryPath CaptureAssetOutputPath;
 

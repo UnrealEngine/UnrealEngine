@@ -32,6 +32,11 @@ FShareTargetMetadata FShareTargetWorldBookmark::GetMetadata() const
 
 bool FShareTargetWorldBookmark::IsCompatible(const FShareRequest& InRequest) const
 {
+	if (!FAssetToolsModule::GetModule().Get().IsAssetClassSupported(UWorldBookmark::StaticClass()))
+	{
+		return false;
+	}
+
 	// World Bookmarks save the drawing of the default mode
 	if (!InRequest.CastActiveMode<FDefaultMode>().IsValid())
 	{

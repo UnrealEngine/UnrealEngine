@@ -19,9 +19,14 @@
 namespace UE::Doodle
 {
 
+bool IsDoodleBindingAllowed()
+{
+	return UMovieScene::IsCustomBindingClassAllowed(UMovieSceneDoodleBinding::StaticClass());
+}
+
 bool CreateDoodleBinding(TSharedPtr<ISequencer> InSequencer, UMovieSceneDoodleBinding** OutBinding, FGuid* OutBindingId)
 {
-	if (!InSequencer.IsValid())
+	if (!InSequencer.IsValid() || !IsDoodleBindingAllowed())
 	{
 		return false;
 	}

@@ -25,7 +25,7 @@ FText FSequencerBinding::GetDisplayName() const
 void FSequencerBinding::BuildSequencerAddMenu(FMenuBuilder& MenuBuilder)
 {
 	const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin();
-	if (!Sequencer.IsValid())
+	if (!Sequencer.IsValid() || !IsDoodleBindingAllowed())
 	{
 		return;
 	}

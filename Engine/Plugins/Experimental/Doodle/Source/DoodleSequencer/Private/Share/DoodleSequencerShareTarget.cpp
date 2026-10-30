@@ -23,7 +23,7 @@ FShareTargetMetadata FShareTargetSequencer::GetMetadata() const
 
 bool FShareTargetSequencer::IsCompatible(const FShareRequest& InRequest) const
 {
-	if (!FSequencerModule::FindActiveLevelSequencer().IsValid())
+	if (!IsDoodleBindingAllowed() || !FSequencerModule::FindActiveLevelSequencer().IsValid())
 	{
 		return false;
 	}
