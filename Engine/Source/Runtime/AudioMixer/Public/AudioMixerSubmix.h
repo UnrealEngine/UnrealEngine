@@ -252,6 +252,10 @@ namespace Audio
 		// Returns the submix effect at the given effect chain index
 		AUDIOMIXER_API FSoundEffectSubmixPtr GetSubmixEffect(const int32 InIndex);
 
+		// Returns the presets of the chain that is playing or fading in, skipping removed effects. bOutIsOverride is true when
+		// that chain came from SetSubmixEffectChainOverride. Call from the game thread: presets are resolved from weak pointers.
+		AUDIOMIXER_API TArray<USoundEffectSubmixPreset*> GetCurrentEffectChainPresets(bool& bOutIsOverride);
+
 		// This must be called on the entire submix graph before calling SetupSoundfieldStreams.
 		AUDIOMIXER_API void SetSoundfieldFactory(ISoundfieldFactory* InSoundfieldFactory);
 
@@ -436,6 +440,10 @@ namespace Audio
 
 			// If this effect fade info is the base effect
 			bool bIsBaseEffect = false;
+
+			// Set by SetSubmixEffectChainOverride. A chain started by adding an effect to a submix with no base chain is
+			// neither base nor override.
+			bool bIsOverride = false;
 		};
 
 		// The array of submix effect overrides. There may be more than one if multiple are fading out. There should be only one fading in (the current override).

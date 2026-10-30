@@ -4,10 +4,14 @@
 
 #include "AudioDevice.h"
 #include "AudioEditorScriptingUtils.h"
+#include "AudioMixerDevice.h"
+#include "AudioMixerSubmix.h"
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Sound/SoundEffectSubmix.h"
 #include "Sound/SoundMix.h"
+#include "Sound/SoundSubmix.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioRuntimeStateSubsystem)
 
@@ -116,4 +120,47 @@ FSoundClassProperties UAudioRuntimeStateSubsystem::GetSoundClassCurrentPropertie
 	}
 
 	return *CurrentProperties;
+}
+
+FAudioSubmixEffectChain UAudioRuntimeStateSubsystem::GetSubmixEffectChain(const UObject* WorldContextObject, USoundSubmix* Submix) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioSubmixEffectChain SubmixEffectChain;
+
+	const TCHAR* FunctionName = TEXT("GetSubmixEffectChain");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return SubmixEffectChain;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Submix))
+	{
+		return SubmixEffectChain;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return SubmixEffectChain;
+	}
+
+	Audio::FMixerSubmixPtr MixerSubmix = static_cast<Audio::FMixerDevice*>(AudioDevice)->GetSubmixInstance(Submix).Pin();
+	if (!MixerSubmix.IsValid())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(Submix)));
+		return SubmixEffectChain;
+	}
+
+	SubmixEffectChain.EffectChain.Append(MixerSubmix->GetCurrentEffectChainPresets(SubmixEffectChain.bIsOverrideActive));
+
+	// UEFN hides engine and game content, so don't name presets the user couldn't open.
+	SubmixEffectChain.EffectChain.RemoveAll([](const TObjectPtr<USoundEffectSubmixPreset>& Preset)
+	{
+		return !CanReadAsset(Preset);
+	});
+
+	return SubmixEffectChain;
 }

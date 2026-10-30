@@ -793,6 +793,7 @@ namespace Audio
 
 	void FMixerSubmix::RemoveSoundEffectSubmixAtIndex(int32 InIndex)
 	{
+		FScopeLock ScopeLock(&EffectChainMutationCriticalSection);
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
 
 		for (FSubmixEffectFadeInfo& FadeInfo : EffectChains)
@@ -866,6 +867,7 @@ namespace Audio
 
 		FSubmixEffectFadeInfo& NewSubmixEffectChain = EffectChains.Add_GetRef(FSubmixEffectFadeInfo());
 		NewSubmixEffectChain.bIsCurrentChain = true;
+		NewSubmixEffectChain.bIsOverride = true;
 		NewSubmixEffectChain.FadeVolume = FDynamicParameter(0.0f);
 		NewSubmixEffectChain.FadeVolume.Set(1.0f, InFadeTimeSec);
 		NewSubmixEffectChain.EffectChain = InSubmixEffectPresetChain; 
@@ -2200,6 +2202,35 @@ namespace Audio
 			}
 		}
 		return nullptr;
+	}
+
+	TArray<USoundEffectSubmixPreset*> FMixerSubmix::GetCurrentEffectChainPresets(bool& bOutIsOverride)
+	{
+		check(IsInGameThread());
+
+		TArray<USoundEffectSubmixPreset*> Presets;
+		bOutIsOverride = false;
+
+		FScopeLock ScopeLock(&EffectChainMutationCriticalSection);
+		for (const FSubmixEffectFadeInfo& FadeInfo : EffectChains)
+		{
+			if (FadeInfo.bIsCurrentChain)
+			{
+				bOutIsOverride = FadeInfo.bIsOverride;
+				for (const FSoundEffectSubmixPtr& Effect : FadeInfo.EffectChain)
+				{
+					if (Effect.IsValid())
+					{
+						if (USoundEffectSubmixPreset* Preset = Cast<USoundEffectSubmixPreset>(Effect->GetPreset()))
+						{
+							Presets.Add(Preset);
+						}
+					}
+				}
+				break;
+			}
+		}
+		return Presets;
 	}
 
 	void FMixerSubmix::SetSoundfieldFactory(ISoundfieldFactory* InSoundfieldFactory)

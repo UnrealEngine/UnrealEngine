@@ -11,7 +11,9 @@
 
 #define UE_API AUDIOEDITOR_API
 
+class USoundEffectSubmixPreset;
 class USoundMix;
+class USoundSubmix;
 
 USTRUCT(meta = (PythonType))
 struct FAudioActiveSoundMix
@@ -36,6 +38,21 @@ struct FAudioActiveSoundMix
 	float FadeAmount = 0.0f;
 };
 
+USTRUCT(meta = (PythonType))
+struct FAudioSubmixEffectChain
+{
+	GENERATED_BODY()
+
+	// The chain playing on the submix, or fading in after a change. Removed effects and presets the user can't open are
+	// left out, so indices here don't match the indices AudioMixerLibrary's effect functions take.
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<TObjectPtr<USoundEffectSubmixPreset>> EffectChain;
+
+	// True while a chain from AudioMixerLibrary.set_submix_effect_chain_override replaces the submix's own.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsOverrideActive = false;
+};
+
 // Read-back of what the running audio engine is doing, for scripts to verify their own changes.
 UCLASS(MinimalAPI)
 class UAudioRuntimeStateSubsystem : public UEditorSubsystem
@@ -54,6 +71,13 @@ public:
 	// SoundClass hasn't been loaded or edited since it was created, so the audio device doesn't know it.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Class")
 	UE_API FSoundClassProperties GetSoundClassCurrentProperties(const UObject* WorldContextObject, USoundClass* SoundClass) const;
+
+	// Submix's effect chain as the audio device of WorldContextObject's world runs it. Changes to the chain apply when the
+	// device next renders: a few milliseconds later on a realtime device, but only as the editor ticks on a non-realtime or
+	// deterministic one, so read back a change in a later tick rather than in the script that made it. Raises like
+	// GetActiveSoundMixes, and if the audio device hasn't registered Submix.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Effects")
+	UE_API FAudioSubmixEffectChain GetSubmixEffectChain(const UObject* WorldContextObject, USoundSubmix* Submix) const;
 };
 
 #undef UE_API

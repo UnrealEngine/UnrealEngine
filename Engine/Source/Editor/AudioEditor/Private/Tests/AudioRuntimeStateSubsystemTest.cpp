@@ -6,14 +6,19 @@
 
 #include "AssetToolsModule.h"
 #include "AudioDevice.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "AudioRuntimeStateSubsystem.h"
 #include "AudioThread.h"
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Factories/SoundClassFactory.h"
 #include "Factories/SoundMixFactory.h"
+#include "Factories/SoundSubmixEffectFactory.h"
+#include "Factories/SoundSubmixFactory.h"
+#include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
@@ -21,6 +26,8 @@
 #include "ObjectTools.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
+#include "Sound/SoundSubmix.h"
+#include "SubmixEffects/AudioMixerSubmixEffectReverb.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
@@ -36,6 +43,9 @@ BEGIN_DEFINE_SPEC(
 	FAudioDevice* AudioDevice = nullptr;
 	TArray<TStrongObjectPtr<USoundMix>> PushedMixes;
 	TArray<TStrongObjectPtr<USoundClass>> TransientClasses;
+	TArray<TStrongObjectPtr<USoundSubmix>> RegisteredSubmixes;
+	// Effect instances only hold weak pointers to their presets, and GC can run while a latent test waits.
+	TArray<TStrongObjectPtr<USoundEffectSubmixPreset>> TransientPresets;
 	TArray<TWeakObjectPtr<UObject>> CreatedAssets;
 
 	// Registers the class with the audio device, as any edit does.
@@ -128,6 +138,85 @@ BEGIN_DEFINE_SPEC(
 		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
 	}
 
+	USoundEffectSubmixPreset* NewSubmixPreset()
+	{
+		USoundEffectSubmixPreset* Preset = NewObject<USubmixEffectReverbPreset>();
+		TransientPresets.Emplace(Preset);
+		return Preset;
+	}
+
+	USoundSubmix* RegisterSubmix(USoundSubmix* Submix)
+	{
+		RegisteredSubmixes.Emplace(Submix);
+		AudioDevice->RegisterSoundSubmix(Submix, true /* bInit */);
+		return Submix;
+	}
+
+	USoundSubmix* NewRegisteredSubmix(const TArray<USoundEffectSubmixPreset*>& EffectChain)
+	{
+		USoundSubmix* Submix = NewObject<USoundSubmix>();
+		Submix->SubmixEffectChain = EffectChain;
+		return RegisterSubmix(Submix);
+	}
+
+	FAudioSubmixEffectChain GetSubmixEffectChain(USoundSubmix* Submix)
+	{
+		FAudioSubmixEffectChain SubmixEffectChain;
+		const FString Raised = CaptureErrors([this, Submix, &SubmixEffectChain]()
+		{
+			SubmixEffectChain = Subsystem->GetSubmixEffectChain(World, Submix);
+		});
+		TestEqual(TEXT("Raised error"), Raised, FString());
+		return SubmixEffectChain;
+	}
+
+	bool IsEffectChain(USoundSubmix* Submix, const TArray<TObjectPtr<USoundEffectSubmixPreset>>& Expected, bool bExpectOverride)
+	{
+		const FAudioSubmixEffectChain SubmixEffectChain = GetSubmixEffectChain(Submix);
+		return SubmixEffectChain.EffectChain == Expected && SubmixEffectChain.bIsOverrideActive == bExpectOverride;
+	}
+
+	// Override changes are queued for the audio render thread, so poll until it has run them. Then, if given, runs instead of
+	// Done once Condition holds; a timeout always finishes the test, so nothing is left ticking after it ends.
+	void WaitUntil(const FString& What, TFunction<bool()>&& Condition, const FDoneDelegate& Done, TFunction<void()>&& Then = nullptr)
+	{
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, What, Condition = MoveTemp(Condition), Deadline, Done, Then = MoveTemp(Then)](float)
+		{
+			if (Condition())
+			{
+				if (Then)
+				{
+					Then();
+				}
+				else
+				{
+					Done.Execute();
+				}
+				return false;
+			}
+			if (FPlatformTime::Seconds() > Deadline)
+			{
+				AddError(FString::Printf(TEXT("Timed out waiting until %s"), *What));
+				Done.Execute();
+				return false;
+			}
+			return true;
+		}));
+	}
+
+	void DenyAssetFolder(TFunction<void()>&& WhileDenied)
+	{
+		const FName Owner("AudioRuntimeStateSubsystemSpec");
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		AssetTools.GetFolderPermissionList()->AddDenyListItem(Owner, AssetFolder);
+		ON_SCOPE_EXIT
+		{
+			AssetTools.GetFolderPermissionList()->UnregisterOwner(Owner);
+		};
+		WhileDenied();
+	}
+
 END_DEFINE_SPEC(FAudioRuntimeStateSubsystemSpec)
 
 void FAudioRuntimeStateSubsystemSpec::Define()
@@ -150,12 +239,18 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			{
 				AudioDevice->ClearSoundMixModifier(SoundMix.Get());
 			}
+			for (const TStrongObjectPtr<USoundSubmix>& Submix : RegisteredSubmixes)
+			{
+				AudioDevice->UnregisterSoundSubmix(Submix.Get(), false /* bReparentChildren */);
+			}
 			FAudioCommandFence Fence;
 			Fence.BeginFence();
 			Fence.Wait();
 		}
 		PushedMixes.Reset();
 		TransientClasses.Reset();
+		RegisteredSubmixes.Reset();
+		TransientPresets.Reset();
 
 		TArray<UObject*> ToDelete;
 		for (const TWeakObjectPtr<UObject>& Asset : CreatedAssets)
@@ -223,15 +318,10 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			USoundMix* SoundMix = NewAsset<USoundMix, USoundMixFactory>(TEXT("Mix"));
 			PushMix(SoundMix);
 
-			const FName Owner(TEXT("AudioRuntimeStateSubsystemSpec"));
-			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-			AssetTools.GetFolderPermissionList()->AddDenyListItem(Owner, AssetFolder);
-			ON_SCOPE_EXIT
+			DenyAssetFolder([this, SoundMix]()
 			{
-				AssetTools.GetFolderPermissionList()->UnregisterOwner(Owner);
-			};
-
-			TestNull(TEXT("Hidden mix is listed"), FindActiveMix(GetActiveSoundMixes(), SoundMix));
+				TestNull(TEXT("Hidden mix is listed"), FindActiveMix(GetActiveSoundMixes(), SoundMix));
+			});
 		});
 
 		It(TEXT("rejects a null world context"), [this]()
@@ -292,15 +382,10 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 		{
 			USoundClass* SoundClass = NewAsset<USoundClass, USoundClassFactory>(TEXT("SC"));
 
-			const FName Owner(TEXT("AudioRuntimeStateSubsystemSpec"));
-			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-			AssetTools.GetFolderPermissionList()->AddDenyListItem(Owner, AssetFolder);
-			ON_SCOPE_EXIT
+			DenyAssetFolder([this, SoundClass]()
 			{
-				AssetTools.GetFolderPermissionList()->UnregisterOwner(Owner);
-			};
-
-			ExpectRaise([this, SoundClass]() { Subsystem->GetSoundClassCurrentProperties(World, SoundClass); }, TEXT("is not accessible"));
+				ExpectRaise([this, SoundClass]() { Subsystem->GetSoundClassCurrentProperties(World, SoundClass); }, TEXT("is not accessible"));
+			});
 		});
 
 		It(TEXT("rejects a world that does not play audio"), [this]()
@@ -314,6 +399,136 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			};
 
 			ExpectRaise([this, SoundClass]() { Subsystem->GetSoundClassCurrentProperties(World, SoundClass); }, TEXT("does not play audio"));
+		});
+	});
+
+	Describe(TEXT("GetSubmixEffectChain"), [this]()
+	{
+		It(TEXT("reports the submix's own chain with no override"), [this]()
+		{
+			USoundEffectSubmixPreset* Preset = NewSubmixPreset();
+			USoundSubmix* Submix = NewRegisteredSubmix({ Preset });
+
+			const FAudioSubmixEffectChain SubmixEffectChain = GetSubmixEffectChain(Submix);
+			TestTrue(TEXT("Own chain"), SubmixEffectChain.EffectChain == TArray<TObjectPtr<USoundEffectSubmixPreset>>({ Preset }));
+			TestFalse(TEXT("Override active"), SubmixEffectChain.bIsOverrideActive);
+		});
+
+		It(TEXT("reports an empty chain for a submix without effects"), [this]()
+		{
+			const FAudioSubmixEffectChain SubmixEffectChain = GetSubmixEffectChain(NewRegisteredSubmix({}));
+			TestEqual(TEXT("Chain length"), SubmixEffectChain.EffectChain.Num(), 0);
+			TestFalse(TEXT("Override active"), SubmixEffectChain.bIsOverrideActive);
+		});
+
+		LatentIt(TEXT("reports an override once audio has applied it"), FTimespan::FromSeconds(10.0), [this](const FDoneDelegate& Done)
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({ NewSubmixPreset() });
+			USoundEffectSubmixPreset* OverridePreset = NewSubmixPreset();
+			UAudioMixerBlueprintLibrary::SetSubmixEffectChainOverride(World, Submix, { OverridePreset }, 0.0f);
+
+			WaitUntil(TEXT("the override is reported"), [this, Submix, OverridePreset]()
+			{
+				return IsEffectChain(Submix, { OverridePreset }, true /* bExpectOverride */);
+			}, Done);
+		});
+
+		// Two waits in a row, so the timeout covers both.
+		LatentIt(TEXT("reports the submix's own chain again once the override is cleared"), FTimespan::FromSeconds(15.0), [this](const FDoneDelegate& Done)
+		{
+			USoundEffectSubmixPreset* OwnPreset = NewSubmixPreset();
+			USoundSubmix* Submix = NewRegisteredSubmix({ OwnPreset });
+			USoundEffectSubmixPreset* OverridePreset = NewSubmixPreset();
+			UAudioMixerBlueprintLibrary::SetSubmixEffectChainOverride(World, Submix, { OverridePreset }, 0.0f);
+
+			// The submix reports its own chain before the override applies too, so wait for the override first.
+			WaitUntil(TEXT("the override is reported"), [this, Submix, OverridePreset]()
+			{
+				return IsEffectChain(Submix, { OverridePreset }, true /* bExpectOverride */);
+			}, Done, [this, Submix, OwnPreset, Done]()
+			{
+				UAudioMixerBlueprintLibrary::ClearSubmixEffectChainOverride(World, Submix, 0.0f);
+				WaitUntil(TEXT("the submix's own chain is reported"), [this, Submix, OwnPreset]()
+				{
+					return IsEffectChain(Submix, { OwnPreset }, false /* bExpectOverride */);
+				}, Done);
+			});
+		});
+
+		// Adding an effect to a submix with no chain starts a chain that is neither the submix's own nor an override.
+		LatentIt(TEXT("doesn't count an effect added at runtime as an override"), FTimespan::FromSeconds(10.0), [this](const FDoneDelegate& Done)
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			USoundEffectSubmixPreset* AddedPreset = NewSubmixPreset();
+			UAudioMixerBlueprintLibrary::AddSubmixEffect(World, Submix, AddedPreset);
+
+			WaitUntil(TEXT("the added effect is reported"), [this, Submix, AddedPreset]()
+			{
+				return IsEffectChain(Submix, { AddedPreset }, false /* bExpectOverride */);
+			}, Done);
+		});
+
+		It(TEXT("leaves out presets the user cannot see"), [this]()
+		{
+			USoundSubmixEffectFactory* Factory = NewObject<USoundSubmixEffectFactory>();
+			Factory->SoundEffectSubmixPresetClass = USubmixEffectReverbPreset::StaticClass();
+			const FString Name = FString::Printf(TEXT("SubmixPreset_Spec_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+			USoundEffectSubmixPreset* HiddenPreset = Cast<USoundEffectSubmixPreset>(AssetTools.CreateAsset(Name, AssetFolder, USubmixEffectReverbPreset::StaticClass(), Factory));
+			CreatedAssets.Add(HiddenPreset);
+			if (!TestNotNull(TEXT("Preset asset"), HiddenPreset))
+			{
+				return;
+			}
+
+			USoundEffectSubmixPreset* VisiblePreset = NewSubmixPreset();
+			USoundSubmix* Submix = NewRegisteredSubmix({ HiddenPreset, VisiblePreset });
+
+			DenyAssetFolder([this, Submix, VisiblePreset]()
+			{
+				const FAudioSubmixEffectChain SubmixEffectChain = GetSubmixEffectChain(Submix);
+				TestTrue(TEXT("Only the visible preset"), SubmixEffectChain.EffectChain == TArray<TObjectPtr<USoundEffectSubmixPreset>>({ VisiblePreset }));
+			});
+		});
+
+		It(TEXT("rejects a null submix"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetSubmixEffectChain(World, nullptr); }, TEXT("GetSubmixEffectChain: Submix must not be None"));
+		});
+
+		It(TEXT("rejects a submix the audio device has not registered"), [this]()
+		{
+			USoundSubmix* Submix = NewObject<USoundSubmix>();
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixEffectChain(World, Submix); }, TEXT("the audio device doesn't know"));
+		});
+
+		It(TEXT("rejects a submix the user cannot see"), [this]()
+		{
+			USoundSubmix* Submix = RegisterSubmix(NewAsset<USoundSubmix, USoundSubmixFactory>(TEXT("Submix")));
+
+			DenyAssetFolder([this, Submix]()
+			{
+				ExpectRaise([this, Submix]() { Subsystem->GetSubmixEffectChain(World, Submix); }, TEXT("is not accessible"));
+			});
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixEffectChain(nullptr, Submix); }, TEXT("GetSubmixEffectChain: WorldContextObject must not be None"));
+		});
+
+		It(TEXT("rejects a world that does not play audio"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixEffectChain(World, Submix); }, TEXT("does not play audio"));
 		});
 	});
 }
