@@ -42,7 +42,8 @@ FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDes
 	{
 		RayResult.HitT = HitObject.GetRayDesc().TMax;
 		RayResult.bFrontFace = HitObject.GetHitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
-		RayResult.SceneInstanceIndex = HitObject.GetInstanceID();
+		const FDecodedRayTracingInstanceId DecodedInstanceId = DecodeRayTracingInstanceId(HitObject.GetInstanceID());
+		RayResult.SceneInstanceIndex = DecodedInstanceId.GPUSceneInstanceId;
 
 		const uint GeometryIndex = HitObject.GetGeometryIndex();
 		const uint InstanceContributionToHitGroupIndex = HitObject.GetShaderTableIndex() - RAY_TRACING_SHADER_SLOT_MATERIAL - GeometryIndex * RAY_TRACING_NUM_SHADER_SLOTS;
