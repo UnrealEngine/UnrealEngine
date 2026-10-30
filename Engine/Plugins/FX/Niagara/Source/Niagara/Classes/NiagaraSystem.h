@@ -245,6 +245,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSystemCompiled, UNiagaraSystem*);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSystemPostEditChange, UNiagaraSystem*);
 	DECLARE_MULTICAST_DELEGATE(FOnScalabilityChanged)
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRuntimeRequirementsChanged, UNiagaraSystem*);
 #endif
 	//TestChange
 
@@ -474,6 +475,9 @@ public:
 
 	/** Delegate called on effect type or effect type value change */
 	NIAGARA_API FOnScalabilityChanged& OnScalabilityChanged();
+
+	/** Delegate called when GetRuntimeRequirements changes. Can fire while an update context is still open. */
+	NIAGARA_API FOnRuntimeRequirementsChanged& OnRuntimeRequirementsChanged();
 
 	/** Gets editor specific data stored with this system. */
 	NIAGARA_API UNiagaraEditorDataBase* GetEditorData();
@@ -1072,8 +1076,17 @@ protected:
 	/** A multicast delegate that is called whenever the effect type or the effect type values are changed */
 	FOnScalabilityChanged OnScalabilityChangedDelegate;
 
+	/** A multicast delegate that is called whenever CachedRuntimeSystemRequirements changes. */
+	FOnRuntimeRequirementsChanged OnRuntimeRequirementsChangedDelegate;
+
 	// If true then we need to manually update the asset registry after the system is fully loaded
 	mutable bool bUpdateTagsAfterLoad = false;
+#endif
+
+#if WITH_EDITOR
+	/** Recomputes the runtime requirements when something they are read from changes without a compile. */
+	class FRuntimeRequirementsWatcher;
+	TUniquePtr<FRuntimeRequirementsWatcher> RuntimeRequirementsWatcher;
 #endif
 
 	/** The fixed bounding box value for the whole system. When placed in the level and the bounding box is not visible to the camera, the effect is culled from rendering. */

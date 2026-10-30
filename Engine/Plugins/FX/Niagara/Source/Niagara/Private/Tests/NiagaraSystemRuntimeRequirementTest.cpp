@@ -4,7 +4,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "NiagaraComponentRendererProperties.h"
 #include "NiagaraEffectType.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
 #include "NiagaraPlatformSet.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemRuntimeRequirement.h"
@@ -105,6 +108,51 @@ static bool RequiresCullProxy(const UNiagaraSystem& System)
 {
 	return EnumHasAnyFlags(System.GetRuntimeRequirements(), ENiagaraSystemRuntimeRequirement::CullProxy);
 }
+
+static bool RequiresAttachComponent(const UNiagaraSystem& System)
+{
+	return EnumHasAnyFlags(System.GetRuntimeRequirements(), ENiagaraSystemRuntimeRequirement::AttachComponent);
+}
+
+/**
+ * An empty standard emitter on the system. Added directly rather than through AddEmitterHandle, which duplicates a
+ * parent asset. PostEditChange stands in for the compile that would follow, which is what starts the system watching it.
+ */
+static UNiagaraEmitter* AddEmptyEmitter(FTestObjects& TestObjects, UNiagaraSystem& System)
+{
+	UNiagaraEmitter* Emitter = TestObjects.Add(NewObject<UNiagaraEmitter>(&System, NAME_None, RF_Transient));
+	FNiagaraEmitterHandle EmitterHandle(*Emitter, Emitter->GetExposedVersion().VersionGuid);
+	System.AddEmitterHandleDirect(EmitterHandle);
+	System.PostEditChange();
+	return Emitter;
+}
+
+/** A renderer that asks its owner for an attach component, the requirement a renderer edit can change. */
+static UNiagaraComponentRendererProperties* AddComponentRenderer(FTestObjects& TestObjects, UNiagaraEmitter& Emitter)
+{
+	UNiagaraComponentRendererProperties* Renderer = TestObjects.Add(NewObject<UNiagaraComponentRendererProperties>(&Emitter, NAME_None, RF_Transient));
+	Emitter.AddRenderer(Renderer, Emitter.GetExposedVersion().VersionGuid);
+	return Renderer;
+}
+
+/** Counts OnRuntimeRequirementsChanged broadcasts for as long as it lives. */
+struct FRequirementsChangedCounter
+{
+	explicit FRequirementsChangedCounter(UNiagaraSystem& InSystem)
+		: System(InSystem)
+	{
+		Handle = System.OnRuntimeRequirementsChanged().AddLambda([this](UNiagaraSystem*) { ++Count; });
+	}
+
+	~FRequirementsChangedCounter()
+	{
+		System.OnRuntimeRequirementsChanged().Remove(Handle);
+	}
+
+	UNiagaraSystem& System;
+	FDelegateHandle Handle;
+	int32 Count = 0;
+};
 
 // SetEffectType, which is what recomputes the requirements here, is editor only.
 constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
@@ -226,6 +274,93 @@ bool FNiagaraRequirementsLexToStringTest::RunTest(const FString& Parameters)
 		AllRequirementsString.Contains(LexToString(ENiagaraSystemRuntimeRequirement::AttachComponent))
 		&& AllRequirementsString.Contains(LexToString(ENiagaraSystemRuntimeRequirement::ComponentTick))
 		&& AllRequirementsString.Contains(LexToString(ENiagaraSystemRuntimeRequirement::CullProxy)));
+
+	return true;
+}
+
+/**
+ * Renderer edits need no compile, so nothing used to recompute the requirements after one: an owner choosing its host
+ * from them (particle_system_component) kept the answer from the last compile. The system now watches its emitters and
+ * renderers and says when the requirements change.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraRequirementsRendererAddRemoveTest, RUNTIME_REQUIREMENT_TEST_ROOT ".RendererAddRemove", NiagaraSystemRuntimeRequirementTests::TestFlags)
+bool FNiagaraRequirementsRendererAddRemoveTest::RunTest(const FString& Parameters)
+{
+	using namespace NiagaraSystemRuntimeRequirementTests;
+
+	FTestObjects TestObjects;
+	UNiagaraSystem* System = CreateEmptyLoadedSystem(TestObjects);
+	UNiagaraEmitter* Emitter = AddEmptyEmitter(TestObjects, *System);
+	if (!TestFalse(TEXT("An emitter with no renderers asks for no attach component"), RequiresAttachComponent(*System)))
+	{
+		return false;
+	}
+
+	FRequirementsChangedCounter Counter(*System);
+
+	UNiagaraComponentRendererProperties* Renderer = AddComponentRenderer(TestObjects, *Emitter);
+	TestTrue(TEXT("Adding a component renderer requires an attach component"), RequiresAttachComponent(*System));
+	TestEqual(TEXT("Adding it is announced once"), Counter.Count, 1);
+
+	Emitter->RemoveRenderer(Renderer, Emitter->GetExposedVersion().VersionGuid);
+	TestFalse(TEXT("Removing it drops the requirement"), RequiresAttachComponent(*System));
+	TestEqual(TEXT("Removing it is announced once"), Counter.Count, 2);
+
+	// No longer the system's, so its edits are not either.
+	Renderer->SetIsEnabled(false);
+	Renderer->SetIsEnabled(true);
+	TestFalse(TEXT("A removed renderer's edits do not bring the requirement back"), RequiresAttachComponent(*System));
+	TestEqual(TEXT("A removed renderer's edits are not announced"), Counter.Count, 2);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraRequirementsRendererEnableTest, RUNTIME_REQUIREMENT_TEST_ROOT ".RendererEnableToggle", NiagaraSystemRuntimeRequirementTests::TestFlags)
+bool FNiagaraRequirementsRendererEnableTest::RunTest(const FString& Parameters)
+{
+	using namespace NiagaraSystemRuntimeRequirementTests;
+
+	// The stack's enable checkbox calls SetIsEnabled, with no PostEditChange behind it; only enabled renderers count.
+	FTestObjects TestObjects;
+	UNiagaraSystem* System = CreateEmptyLoadedSystem(TestObjects);
+	UNiagaraEmitter* Emitter = AddEmptyEmitter(TestObjects, *System);
+	UNiagaraComponentRendererProperties* Renderer = AddComponentRenderer(TestObjects, *Emitter);
+	if (!TestTrue(TEXT("An enabled component renderer requires an attach component"), RequiresAttachComponent(*System)))
+	{
+		return false;
+	}
+
+	FRequirementsChangedCounter Counter(*System);
+
+	Renderer->SetIsEnabled(false);
+	TestFalse(TEXT("Disabling it drops the requirement"), RequiresAttachComponent(*System));
+	TestEqual(TEXT("Disabling it is announced once"), Counter.Count, 1);
+
+	// Disabled renderers are watched too, or enabling one would go unseen.
+	Renderer->SetIsEnabled(true);
+	TestTrue(TEXT("Enabling it again brings the requirement back"), RequiresAttachComponent(*System));
+	TestEqual(TEXT("Enabling it is announced once"), Counter.Count, 2);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraRequirementsUnchangedEditTest, RUNTIME_REQUIREMENT_TEST_ROOT ".UnchangedEditIsNotAnnounced", NiagaraSystemRuntimeRequirementTests::TestFlags)
+bool FNiagaraRequirementsUnchangedEditTest::RunTest(const FString& Parameters)
+{
+	using namespace NiagaraSystemRuntimeRequirementTests;
+
+	// Listeners may rebuild what they host on a broadcast, and renderer property edits arrive on every slider tick.
+	FTestObjects TestObjects;
+	UNiagaraSystem* System = CreateEmptyLoadedSystem(TestObjects);
+	UNiagaraEmitter* Emitter = AddEmptyEmitter(TestObjects, *System);
+	UNiagaraComponentRendererProperties* Renderer = AddComponentRenderer(TestObjects, *Emitter);
+
+	FRequirementsChangedCounter Counter(*System);
+
+	Renderer->PostEditChange();
+	System->PostEditChange();
+	TestTrue(TEXT("The requirement is unchanged"), RequiresAttachComponent(*System));
+	TestEqual(TEXT("Edits that leave the requirements alone are not announced"), Counter.Count, 0);
 
 	return true;
 }

@@ -1413,6 +1413,10 @@ void UNiagaraRendererProperties::SetIsEnabled(bool bInIsEnabled)
 	#endif
 
 		bIsEnabled = bInIsEnabled;
+
+	#if WITH_EDITOR
+		OnChanged().Broadcast();
+	#endif
 	}
 }
 

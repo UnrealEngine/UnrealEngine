@@ -273,6 +273,127 @@ FNiagaraSystemScalabilityOverrides::~FNiagaraSystemScalabilityOverrides() = defa
 
 //////////////////////////////////////////////////////////////////////////
 
+#if WITH_EDITOR
+/**
+ * Recomputes the owner's runtime requirements when something they are read from changes without a compile: its
+ * emitters' renderer lists and its renderers' properties, disabled ones included, as enabling one is a change.
+ * Refreshed by every recompute, so it follows compiles and handle changes.
+ */
+class UNiagaraSystem::FRuntimeRequirementsWatcher
+{
+public:
+	explicit FRuntimeRequirementsWatcher(UNiagaraSystem& InOwner)
+		: Owner(InOwner)
+	{
+	}
+
+	~FRuntimeRequirementsWatcher()
+	{
+		for (const TWeakObjectPtr<UNiagaraEmitterBase>& WatchedEmitter : WatchedEmitters)
+		{
+			if (UNiagaraEmitterBase* Emitter = WatchedEmitter.Get(/*bEvenIfGarbage*/ true))
+			{
+				Emitter->OnRenderersChanged().RemoveAll(this);
+			}
+		}
+		for (const TWeakObjectPtr<UNiagaraRendererProperties>& WatchedRenderer : WatchedRenderers)
+		{
+			if (UNiagaraRendererProperties* Renderer = WatchedRenderer.Get(/*bEvenIfGarbage*/ true))
+			{
+				Renderer->OnChanged().RemoveAll(this);
+			}
+		}
+	}
+
+	UE_NONCOPYABLE(FRuntimeRequirementsWatcher);
+
+	void Update()
+	{
+		TArray<TWeakObjectPtr<UNiagaraEmitterBase>> Emitters;
+		TArray<TWeakObjectPtr<UNiagaraRendererProperties>> Renderers;
+		for (const FNiagaraEmitterHandle& EmitterHandle : Owner.GetEmitterHandles())
+		{
+			if (UNiagaraEmitterBase* Emitter = EmitterHandle.GetEmitterBase())
+			{
+				Emitters.AddUnique(Emitter);
+			}
+
+			if (EmitterHandle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
+			{
+				if (const UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle.GetStatelessEmitter())
+				{
+					for (UNiagaraRendererProperties* Renderer : StatelessEmitter->GetRenderers())
+					{
+						if (Renderer)
+						{
+							Renderers.AddUnique(Renderer);
+						}
+					}
+				}
+			}
+			else if (const FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+			{
+				EmitterData->ForEachRenderer([&Renderers](UNiagaraRendererProperties* Renderer) { Renderers.AddUnique(Renderer); });
+			}
+		}
+
+		// Only the differences are bound or unbound: this runs from inside the broadcasts it subscribes to, and an object
+		// still watched keeps its binding untouched. Garbage objects are unbound too: undo marks the renderers it takes
+		// away as garbage, and redo brings them back with their bindings.
+		for (const TWeakObjectPtr<UNiagaraEmitterBase>& WatchedEmitter : WatchedEmitters)
+		{
+			UNiagaraEmitterBase* Emitter = WatchedEmitter.Get(/*bEvenIfGarbage*/ true);
+			if (Emitter && !Emitters.Contains(WatchedEmitter))
+			{
+				Emitter->OnRenderersChanged().RemoveAll(this);
+			}
+		}
+		for (const TWeakObjectPtr<UNiagaraEmitterBase>& Emitter : Emitters)
+		{
+			if (!WatchedEmitters.Contains(Emitter))
+			{
+				Emitter->OnRenderersChanged().AddRaw(this, &FRuntimeRequirementsWatcher::OnWatchedObjectChanged);
+			}
+		}
+
+		for (const TWeakObjectPtr<UNiagaraRendererProperties>& WatchedRenderer : WatchedRenderers)
+		{
+			UNiagaraRendererProperties* Renderer = WatchedRenderer.Get(/*bEvenIfGarbage*/ true);
+			if (Renderer && !Renderers.Contains(WatchedRenderer))
+			{
+				Renderer->OnChanged().RemoveAll(this);
+			}
+		}
+		for (const TWeakObjectPtr<UNiagaraRendererProperties>& Renderer : Renderers)
+		{
+			if (!WatchedRenderers.Contains(Renderer))
+			{
+				Renderer->OnChanged().AddRaw(this, &FRuntimeRequirementsWatcher::OnWatchedObjectChanged);
+			}
+		}
+
+		WatchedEmitters = MoveTemp(Emitters);
+		WatchedRenderers = MoveTemp(Renderers);
+	}
+
+private:
+	void OnWatchedObjectChanged()
+	{
+		// Renderer add and remove broadcast with their update context still open, so the instances it resets see the new
+		// requirements.
+		Owner.ComputeRuntimeRequirements();
+	}
+
+	/** Owns this watcher, which it releases in BeginDestroy. */
+	UNiagaraSystem& Owner;
+
+	TArray<TWeakObjectPtr<UNiagaraEmitterBase>> WatchedEmitters;
+	TArray<TWeakObjectPtr<UNiagaraRendererProperties>> WatchedRenderers;
+};
+#endif // WITH_EDITOR
+
+//////////////////////////////////////////////////////////////////////////
+
 UNiagaraSystem::UNiagaraSystem(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)
 #if WITH_EDITORONLY_DATA
@@ -355,6 +476,10 @@ void UNiagaraSystem::BeginDestroy()
 #endif
 
 	FNiagaraWorldManager::DestroyAllSystemSimulations(this);
+
+#if WITH_EDITOR
+	RuntimeRequirementsWatcher.Reset();
+#endif
 
 	// Ensure we wait for any potential render commands to finish executing before we GC the NiagaraSystem
 	WaitRenderCommandsFence.BeginFence();
@@ -1969,7 +2094,25 @@ void UNiagaraSystem::ComputeRuntimeRequirements()
 		}
 	}
 
+#if WITH_EDITORONLY_DATA
+	const bool bChanged = CachedRuntimeSystemRequirements != Required;
+#endif
 	CachedRuntimeSystemRequirements = Required;
+
+#if WITH_EDITOR
+	if (!RuntimeRequirementsWatcher)
+	{
+		RuntimeRequirementsWatcher = MakeUnique<FRuntimeRequirementsWatcher>(*this);
+	}
+	RuntimeRequirementsWatcher->Update();
+#endif
+
+#if WITH_EDITORONLY_DATA
+	if (bChanged)
+	{
+		OnRuntimeRequirementsChangedDelegate.Broadcast(this);
+	}
+#endif
 }
 
 ENiagaraSystemRuntimeRequirement UNiagaraSystem::GetRuntimeRequirements() const
@@ -3317,6 +3460,11 @@ UNiagaraSystem::FOnSystemPostEditChange& UNiagaraSystem::OnSystemPostEditChange(
 UNiagaraSystem::FOnScalabilityChanged& UNiagaraSystem::OnScalabilityChanged()
 {
 	return OnScalabilityChangedDelegate;
+}
+
+UNiagaraSystem::FOnRuntimeRequirementsChanged& UNiagaraSystem::OnRuntimeRequirementsChanged()
+{
+	return OnRuntimeRequirementsChangedDelegate;
 }
 
 void UNiagaraSystem::ForceGraphToRecompileOnNextCheck()
