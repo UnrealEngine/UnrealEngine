@@ -269,6 +269,7 @@ public:
 	virtual FRigVMGraphModifiedEvent& OnModified() override { return IRigVMEditorAssetInterface::OnModified(); }
 	virtual bool IsFunctionPublic(const FName& InFunctionName) const override { return IRigVMEditorAssetInterface::IsFunctionPublic(InFunctionName); }
 	virtual void MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic = true) override { return IRigVMEditorAssetInterface::MarkFunctionPublic(InFunctionName, bIsPublic); }
+	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	virtual void RenameGraph(const FString& InNodePath, const FName& InNewName) override { return IRigVMEditorAssetInterface::RenameGraph(InNodePath, InNewName); }
 	//  --- IRigVMClientHost interface End---
 	

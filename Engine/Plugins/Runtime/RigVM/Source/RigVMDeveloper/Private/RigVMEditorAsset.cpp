@@ -2834,6 +2834,19 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 						RigVMPythonUtils::ScriptVariableNames::Asset,
 						*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, AddModel),
 						*RigVMPythonUtils::StringToPythonString(ModelName)));
+
+				// When add_model gives the model a name other than the stored name, rename the model to the stored name
+				const FString AddedModelName = FString::Printf(TEXT("%s %s"), FRigVMClient::RigVMModelPrefix, *ModelName);
+				const bool bStoredNameDiffersFromAddedName = !Graph->GetName().Equals(AddedModelName, ESearchCase::CaseSensitive);
+				if (bStoredNameDiffersFromAddedName)
+				{
+					InternalCommands.Add(FString::Printf(TEXT("%s.%s(%s.%s(), %s)"),
+							RigVMPythonUtils::ScriptVariableNames::Asset,
+							*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, RenameGraph),
+							*ModelVariableName,
+							*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMGraph, GetNodePath),
+							*RigVMPythonUtils::StringToPythonString(Graph->GetName())));
+				}
 			}
 			
 			InternalCommands.Append(Controller->GeneratePythonCommands(ControllerExpression, LibraryFunctionNames));
@@ -4771,8 +4784,14 @@ void IRigVMEditorAssetInterface::RenameGraph(const FString& InNodePath, const FN
 	if(EdGraph)
 	{
 		OldName = EdGraph->GetFName();
+
+		// When the model's own editor graph holds the new name, give the editor graph a generated name, so the model can take the new name
+		if(OldName == InNewName)
+		{
+			EdGraph->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+		}
 	}
-	
+
 	GetRigVMClient()->RenameModel(InNodePath, InNewName, true);
 
 	if(EdGraph)
