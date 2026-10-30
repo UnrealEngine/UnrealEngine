@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CoreMinimal.h"
+#include "EventLoop/BSDSocket/EventLoopNotifier.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -1111,6 +1112,107 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Can use event loop notify with good pe
 		FPlatformProcess::Sleep(0.005f);
 	}
 }
+
+// TODO: Move these event loop notifier tests to the EventLoopTests LLT project when it's running on all platforms.
+#if HAS_EVENTLOOP_NOTIFIER_EVENTFD
+class FEventLoopNotifyFailureCounter : public FOutputDevice
+{
+public:
+	FEventLoopNotifyFailureCounter()
+	{
+		GLog->AddOutputDevice(this);
+	}
+
+	~FEventLoopNotifyFailureCounter()
+	{
+		GLog->RemoveOutputDevice(this);
+	}
+
+	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+	{
+		if (Verbosity == ELogVerbosity::Warning && Category == TEXT("LogEventLoop") && FCString::Strifind(Message, TEXT("Failed to notify")) != nullptr)
+		{
+			++Count;
+		}
+	}
+
+	virtual bool CanBeUsedOnAnyThread() const override
+	{
+		return true;
+	}
+
+	virtual bool CanBeUsedOnMultipleThreads() const override
+	{
+		return true;
+	}
+
+	std::atomic<int32> Count = 0;
+};
+
+class FEventLoopNotifyingRunnable : public FRunnable
+{
+public:
+	explicit FEventLoopNotifyingRunnable(UE::EventLoop::FEventLoopNotifier& InNotifier)
+		: Notifier(InNotifier)
+	{
+	}
+
+	virtual uint32 Run() override
+	{
+		while (!bStopRequested)
+		{
+			Notifier.Notify();
+			// Nintendo counts eventfd writes against its socket API call rate, and warns above 10000 calls per second.
+			FPlatformProcess::Sleep(0.0002f);
+		}
+		return 0;
+	}
+
+	virtual void Stop() override
+	{
+		bStopRequested = true;
+	}
+
+private:
+	UE::EventLoop::FEventLoopNotifier& Notifier;
+	std::atomic<bool> bStopRequested = false;
+};
+
+// The event loop notifies from any thread while the event loop thread shuts the notifier down, so a
+// notify racing or following the shutdown must not write to the closed fd.
+static void NotifyEventLoopNotifierWhileAndAfterShutdown()
+{
+	FEventLoopNotifyFailureCounter NotifyFailureCounter;
+
+	for (int32 Iteration = 0; Iteration < 50; ++Iteration)
+	{
+		UE::EventLoop::FEventLoopNotifier Notifier;
+		REQUIRE(Notifier.Init());
+
+		FEventLoopNotifyingRunnable NotifyingRunnable(Notifier);
+		TUniquePtr<FRunnableThread> NotifyingThread(FRunnableThread::Create(&NotifyingRunnable, TEXT("Test Event Loop Notify Thread")));
+		REQUIRE(NotifyingThread.IsValid());
+
+		FPlatformProcess::Sleep(0.001f);
+		Notifier.Shutdown();
+		Notifier.Notify();
+
+		NotifyingThread->Kill(/*bShouldWait=*/ true);
+	}
+
+	CHECK(NotifyFailureCounter.Count == 0);
+}
+
+TEST_CASE("Event loop notifier can be notified while and after it shuts down", HTTP_TAG)
+{
+	NotifyEventLoopNotifierWhileAndAfterShutdown();
+}
+
+TEST_CASE_METHOD(FPerfAsyncEventLoopNotifierHttpFixture, "Event loop notifier can be notified while and after it shuts down with async notify", HTTP_TAG)
+{
+	NotifyEventLoopNotifierWhileAndAfterShutdown();
+}
+#endif // HAS_EVENTLOOP_NOTIFIER_EVENTFD
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download requests with good performance", HTTP_TAG)
 {
