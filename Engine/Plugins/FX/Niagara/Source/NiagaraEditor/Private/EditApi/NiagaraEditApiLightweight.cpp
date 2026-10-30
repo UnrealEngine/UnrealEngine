@@ -2,9 +2,9 @@
 
 #include "NiagaraEditApiLightweight.h"
 
+#include "AssetOperations/NiagaraStatelessAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "NiagaraCommon.h"
-#include "NiagaraEditorModule.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
@@ -12,7 +12,6 @@
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessModule.h"
 #include "Stateless/NiagaraStatelessSpawnInfo.h"
-#include "ViewModels/NiagaraSystemViewModel.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraEditApiLightweight"
 
@@ -52,6 +51,16 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 		}
 	}
 
+	/** A module reads as its stack name; anything else, such as an emitter holding state distributions, as its class. */
+	FString GetOwnerDisplayName(const UObject& Object)
+	{
+		if (const UNiagaraStatelessModule* Module = Cast<UNiagaraStatelessModule>(&Object))
+		{
+			return GetModuleKey(*Module).ToString();
+		}
+		return Object.GetClass()->GetName();
+	}
+
 	UNiagaraStatelessModule* FindModule(UNiagaraStatelessEmitter& Emitter, FName ModuleName)
 	{
 		for (const TObjectPtr<UNiagaraStatelessModule>& Module : Emitter.GetModules())
@@ -62,24 +71,6 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 			}
 		}
 		return nullptr;
-	}
-
-	/**
-	* Resizing SpawnInfos reallocates it, and the spawn rows hold non-owning views into its elements. No property
-	* notification reaches the spawn group, so the refresh the System Overview's own add performs has to be driven here.
-	*/
-	void RefreshOpenSystemEditor(const UObject* Object)
-	{
-		UNiagaraSystem* System = Object ? Object->GetTypedOuter<UNiagaraSystem>() : nullptr;
-		if (System == nullptr)
-		{
-			return;
-		}
-		TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = FNiagaraEditorModule::Get().GetExistingViewModelForSystem(System);
-		if (SystemViewModel.IsValid())
-		{
-			SystemViewModel->RefreshAll();
-		}
 	}
 
 	/**
@@ -196,19 +187,6 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 		SetRangeInt(Target.LoopCountLimit, Source.LoopCountLimit, Source.LoopCountLimit);
 	}
 
-	/**
-	* The refresh has to come first. A resize reallocates SpawnInfos, the spawn rows hold non-owning views into its
-	* elements, and PostEditChangeProperty is what makes the details panel read them.
-	* Dispatched through UObject so the call cannot bind directly to the emitter's unexported override.
-	*/
-	void NotifySpawnInfosChanged(UNiagaraStatelessEmitter& Emitter)
-	{
-		RefreshOpenSystemEditor(&Emitter);
-		FPropertyChangedEvent ChangeEvent(FindFProperty<FProperty>(UNiagaraStatelessEmitter::StaticClass(), TEXT("SpawnInfos")), EPropertyChangeType::ValueSet);
-		static_cast<UObject&>(Emitter).PostEditChangeProperty(ChangeEvent);
-		RequestCompileFor(&Emitter);
-	}
-
 	const UEnum* GetLookupEnum(const FStructProperty& Property)
 	{
 		return FNiagaraDistributionBase::GetLookupValueModeEnum(&Property);
@@ -249,15 +227,16 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 
 	struct FResolvedDistribution
 	{
-		UNiagaraStatelessModule* Module = nullptr;
+		/** A module for its own distributions, or the emitter for the ones on its state. */
+		UObject* Owner = nullptr;
 		FStructProperty* Property = nullptr;
 		/**
-		* The outermost member on the module, which is Property itself unless the path was nested. A change event must
-		* name this one: the notification resolves the property against the module object, and a struct-owned property
+		* The outermost member on the owner, which is Property itself unless the path was nested. A change event must
+		* name this one: the notification resolves the property against the owning object, and a struct-owned property
 		* fails the "does not belong to a class" assert in ContainerUObjectPtrToValuePtrInternal.
 		*/
 		FStructProperty* RootProperty = nullptr;
-		/** The struct the property lives in, which is the module itself unless the path was nested. */
+		/** The struct the property lives in, which is the owner itself unless the path was nested. */
 		void* Container = nullptr;
 		FNiagaraDistributionBase* Distribution = nullptr;
 		/** Set instead of Distribution for FNiagaraDistributionRangeInt, which has no common base. */
@@ -297,15 +276,15 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 		}
 	}
 
-	bool TryResolveDistribution(UNiagaraStatelessModule* Module, FName PropertyPath, FResolvedDistribution& OutResolved, FString& OutError)
+	bool TryResolveDistribution(UObject* Object, FName PropertyPath, FResolvedDistribution& OutResolved, FString& OutError)
 	{
-		if (!Module)
+		if (!Object)
 		{
-			OutError = TEXT("Module is null.");
+			OutError = TEXT("Object is null.");
 			return false;
 		}
-		OutResolved.Module = Module;
-		const FString ModuleName = GetModuleKey(*Module).ToString();
+		OutResolved.Owner = Object;
+		const FString OwnerName = GetOwnerDisplayName(*Object);
 		const FName PropertyName = PropertyPath;
 		TArray<FString> Segments;
 		PropertyPath.ToString().ParseIntoArray(Segments, TEXT("."));
@@ -313,21 +292,21 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 		if (Segments.IsEmpty())
 		{
 			TArray<FName> Available;
-			GatherDistributionPaths(OutResolved.Module->GetClass(), FString(), 0, Available);
-			OutError = FString::Printf(TEXT("Module '%s' has no distribution '%s'. It has: %s."), *ModuleName, *PropertyName.ToString(),
+			GatherDistributionPaths(OutResolved.Owner->GetClass(), FString(), 0, Available);
+			OutError = FString::Printf(TEXT("'%s' has no distribution '%s'. It has: %s."), *OwnerName, *PropertyName.ToString(),
 				*FString::JoinBy(Available, TEXT(", "), [](const FName& Name) { return Name.ToString(); }));
 			return false;
 		}
-		const UStruct* Owner = OutResolved.Module->GetClass();
-		OutResolved.Container = OutResolved.Module;
+		const UStruct* OwnerStruct = OutResolved.Owner->GetClass();
+		OutResolved.Container = OutResolved.Owner;
 		for (int32 Index = 0; Index < Segments.Num(); ++Index)
 		{
-			FStructProperty* Property = FindFProperty<FStructProperty>(Owner, *Segments[Index]);
+			FStructProperty* Property = FindFProperty<FStructProperty>(OwnerStruct, *Segments[Index]);
 			if (!Property || !Property->Struct)
 			{
 				TArray<FName> Available;
-				GatherDistributionPaths(OutResolved.Module->GetClass(), FString(), 0, Available);
-				OutError = FString::Printf(TEXT("Module '%s' has no distribution '%s'. It has: %s."), *ModuleName, *PropertyName.ToString(),
+				GatherDistributionPaths(OutResolved.Owner->GetClass(), FString(), 0, Available);
+				OutError = FString::Printf(TEXT("'%s' has no distribution '%s'. It has: %s."), *OwnerName, *PropertyName.ToString(),
 					*FString::JoinBy(Available, TEXT(", "), [](const FName& Name) { return Name.ToString(); }));
 				return false;
 			}
@@ -341,11 +320,11 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 				break;
 			}
 			OutResolved.Container = Property->ContainerPtrToValuePtr<void>(OutResolved.Container);
-			Owner = Property->Struct;
+			OwnerStruct = Property->Struct;
 		}
 		if (!IsDistributionStruct(OutResolved.Property->Struct))
 		{
-			OutError = FString::Printf(TEXT("'%s' on module '%s' is a %s, not a distribution."), *PropertyName.ToString(), *ModuleName, *OutResolved.Property->Struct->GetName());
+			OutError = FString::Printf(TEXT("'%s' on '%s' is a %s, not a distribution."), *PropertyName.ToString(), *OwnerName, *OutResolved.Property->Struct->GetName());
 			return false;
 		}
 		if (OutResolved.Property->Struct == FNiagaraDistributionRangeInt::StaticStruct())
@@ -436,7 +415,7 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 	/** No channel array on an integer distribution, so Min and Max are the authored values rather than a derived copy. */
 	void CommitIntValues(const FResolvedDistribution& Resolved, ENiagaraDistributionMode Mode, int32 Min, int32 Max)
 	{
-		Resolved.Module->Modify();
+		Resolved.Owner->Modify();
 		if (Mode == ENiagaraDistributionMode::UniformConstant)
 		{
 			Resolved.IntDistribution->InitConstant(Min);
@@ -448,18 +427,18 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 			Resolved.IntDistribution->Max = Max;
 		}
 		FPropertyChangedEvent ChangeEvent(Resolved.RootProperty, EPropertyChangeType::ValueSet);
-		Resolved.Module->PostEditChangeProperty(ChangeEvent);
+		Resolved.Owner->PostEditChangeProperty(ChangeEvent);
 	}
 
 	void CommitAuthoredValues(const FResolvedDistribution& Resolved, ENiagaraDistributionMode Mode, TArray<float>&& AuthoredChannels)
 	{
-		Resolved.Module->Modify();
+		Resolved.Owner->Modify();
 		Resolved.Distribution->Mode = Mode;
 		Resolved.Distribution->ChannelConstantsAndRanges = MoveTemp(AuthoredChannels);
 		Resolved.Distribution->ChannelCurves.Reset();
 		Resolved.Distribution->UpdateValuesFromDistribution();
 		FPropertyChangedEvent ChangeEvent(Resolved.RootProperty, EPropertyChangeType::ValueSet);
-		Resolved.Module->PostEditChangeProperty(ChangeEvent);
+		Resolved.Owner->PostEditChangeProperty(ChangeEvent);
 	}
 }
 
@@ -511,13 +490,13 @@ bool UNiagaraEditApiLightweight::CanDisableModule(const UNiagaraStatelessModule*
 	return Module != nullptr && Module->CanDisableModule();
 }
 
-TArray<FName> UNiagaraEditApiLightweight::GetDistributionPaths(const UNiagaraStatelessModule* Module)
+TArray<FName> UNiagaraEditApiLightweight::GetDistributionPaths(const UObject* Object)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	TArray<FName> Paths;
-	if (Module)
+	if (Object)
 	{
-		GatherDistributionPaths(Module->GetClass(), FString(), 0, Paths);
+		GatherDistributionPaths(Object->GetClass(), FString(), 0, Paths);
 	}
 	return Paths;
 }
@@ -537,12 +516,7 @@ FString UNiagaraEditApiLightweight::SetModuleEnabled(UNiagaraStatelessModule* Mo
 	{
 		return FString::Printf(TEXT("Module '%s' is mandatory for this template and cannot be toggled."), *GetModuleKey(*Module).ToString());
 	}
-	const FScopedTransaction Transaction(LOCTEXT("SetModuleEnabled", "Set lightweight module enabled"));
-	Module->Modify();
-	Module->SetIsModuleEnabled(bEnabled);
-	FPropertyChangedEvent ChangeEvent(FindFProperty<FProperty>(UNiagaraStatelessModule::StaticClass(), UNiagaraStatelessModule::PrivateMemberNames::bModuleEnabled), EPropertyChangeType::ValueSet);
-	Module->PostEditChangeProperty(ChangeEvent);
-	RequestCompileFor(Module);
+	UE::Niagara::AssetOperations::SetModuleEnabled(*Module, bEnabled);
 	return FString();
 }
 
@@ -599,8 +573,6 @@ FString UNiagaraEditApiLightweight::SetEmitterLoop(UNiagaraStatelessEmitter* Emi
 	{
 		return TEXT("Loop count must be at least 1.");
 	}
-	const FScopedTransaction Transaction(LOCTEXT("SetEmitterLoop", "Set lightweight emitter loop"));
-	StatelessEmitter->Modify();
 	FNiagaraEmitterStateData State = StatelessEmitter->GetEmitterState();
 	State.LoopBehavior = Loop.Behavior;
 	State.LoopCount = Loop.Count;
@@ -610,8 +582,7 @@ FString UNiagaraEditApiLightweight::SetEmitterLoop(UNiagaraStatelessEmitter* Emi
 	State.bDelayFirstLoopOnly = Loop.bDelayFirstLoopOnly ? 1 : 0;
 	SetRangeFloat(State.LoopDuration, Loop.DurationMin, Loop.DurationMax);
 	SetRangeFloat(State.LoopDelay, Loop.DelayMin, Loop.DelayMax);
-	StatelessEmitter->SetEmitterState(State);
-	RequestCompileFor(StatelessEmitter);
+	UE::Niagara::AssetOperations::SetEmitterState(*StatelessEmitter, State);
 	return FString();
 }
 
@@ -644,12 +615,7 @@ FNiagaraEditApiSpawnInfo UNiagaraEditApiLightweight::AddSpawnInfo(UNiagaraStatel
 		OutError = TEXT("Emitter is null.");
 		return FNiagaraEditApiSpawnInfo();
 	}
-	const FScopedTransaction Transaction(LOCTEXT("AddSpawnInfo", "Add lightweight spawn info"));
-	StatelessEmitter->Modify();
-	FNiagaraStatelessSpawnInfo& SpawnInfo = StatelessEmitter->AddSpawnInfo();
-	SpawnInfo.Type = Type;
-	const FGuid NewSourceId = SpawnInfo.SourceId;
-	NotifySpawnInfosChanged(*StatelessEmitter);
+	const FGuid NewSourceId = UE::Niagara::AssetOperations::AddSpawnInfo(*StatelessEmitter, Type);
 	const int32 NewIndex = StatelessEmitter->IndexOfSpawnInfoBySourceId(NewSourceId);
 	const FNiagaraStatelessSpawnInfo* Added = StatelessEmitter->GetSpawnInfoByIndex(NewIndex);
 	return Added ? MakeSpawnInfo(*Added, NewIndex) : FNiagaraEditApiSpawnInfo();
@@ -695,14 +661,10 @@ FString UNiagaraEditApiLightweight::SetSpawnInfo(UNiagaraStatelessEmitter* Emitt
 	{
 		return TEXT("Loop count limit must be at least 1.");
 	}
-	const FScopedTransaction Transaction(LOCTEXT("SetSpawnInfo", "Set lightweight spawn info"));
-	StatelessEmitter->Modify();
-	if (!Target->SourceId.IsValid())
-	{
-		Target->SourceId = FGuid::NewGuid();
-	}
-	ApplySpawnInfo(*Target, SpawnInfo);
-	NotifySpawnInfosChanged(*StatelessEmitter);
+	// Copied from the entry first, so the members this API does not carry keep the values they already had.
+	FNiagaraStatelessSpawnInfo NewValue = *Target;
+	ApplySpawnInfo(NewValue, SpawnInfo);
+	UE::Niagara::AssetOperations::SetSpawnInfo(*StatelessEmitter, *Target, NewValue);
 	return FString();
 }
 
@@ -725,20 +687,17 @@ FString UNiagaraEditApiLightweight::RemoveSpawnInfo(UNiagaraStatelessEmitter* Em
 	{
 		return TEXT("That spawn entry has no SourceId, so the engine cannot remove it. Write it once through SetSpawnInfo, which assigns one.");
 	}
-	const FScopedTransaction Transaction(LOCTEXT("RemoveSpawnInfo", "Remove lightweight spawn info"));
-	StatelessEmitter->Modify();
-	StatelessEmitter->RemoveSpawnInfoBySourceId(SourceIdToRemove);
-	NotifySpawnInfosChanged(*StatelessEmitter);
+	UE::Niagara::AssetOperations::RemoveSpawnInfo(*StatelessEmitter, SourceIdToRemove);
 	return FString();
 }
 
-FNiagaraEditApiDistributionInfo UNiagaraEditApiLightweight::GetDistribution(const UNiagaraStatelessModule* Module, FName PropertyPath)
+FNiagaraEditApiDistributionInfo UNiagaraEditApiLightweight::GetDistribution(const UObject* Object, FName PropertyPath)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	FNiagaraEditApiDistributionInfo Info;
 	FResolvedDistribution Resolved;
 	FString Error;
-	if (!TryResolveDistribution(const_cast<UNiagaraStatelessModule*>(Module), PropertyPath, Resolved, Error))
+	if (!TryResolveDistribution(const_cast<UObject*>(Object), PropertyPath, Resolved, Error))
 	{
 		Info.Error = Error;
 		return Info;
@@ -806,12 +765,12 @@ FNiagaraEditApiDistributionInfo UNiagaraEditApiLightweight::GetDistribution(cons
 	return Info;
 }
 
-FString UNiagaraEditApiLightweight::SetDistributionConstant(UNiagaraStatelessModule* Module, FName PropertyPath, const TArray<float>& Value)
+FString UNiagaraEditApiLightweight::SetDistributionConstant(UObject* Object, FName PropertyPath, const TArray<float>& Value)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	FString Error;
 	FResolvedDistribution Resolved;
-	if (!TryResolveDistribution(const_cast<UNiagaraStatelessModule*>(Module), PropertyPath, Resolved, Error))
+	if (!TryResolveDistribution(const_cast<UObject*>(Object), PropertyPath, Resolved, Error))
 	{
 		return Error;
 	}
@@ -833,16 +792,16 @@ FString UNiagaraEditApiLightweight::SetDistributionConstant(UNiagaraStatelessMod
 	}
 	const FScopedTransaction Transaction(LOCTEXT("SetDistributionConstant", "Set lightweight distribution constant"));
 	CommitAuthoredValues(Resolved, Mode, MoveTemp(Authored));
-	RequestCompileFor(Module);
+	RequestCompileFor(Object);
 	return FString();
 }
 
-FString UNiagaraEditApiLightweight::SetDistributionRange(UNiagaraStatelessModule* Module, FName PropertyPath, const TArray<float>& Min, const TArray<float>& Max)
+FString UNiagaraEditApiLightweight::SetDistributionRange(UObject* Object, FName PropertyPath, const TArray<float>& Min, const TArray<float>& Max)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	FString Error;
 	FResolvedDistribution Resolved;
-	if (!TryResolveDistribution(const_cast<UNiagaraStatelessModule*>(Module), PropertyPath, Resolved, Error))
+	if (!TryResolveDistribution(const_cast<UObject*>(Object), PropertyPath, Resolved, Error))
 	{
 		return Error;
 	}
@@ -880,7 +839,7 @@ FString UNiagaraEditApiLightweight::SetDistributionRange(UNiagaraStatelessModule
 	}
 	const FScopedTransaction Transaction(LOCTEXT("SetDistributionRange", "Set lightweight distribution range"));
 	CommitAuthoredValues(Resolved, Mode, MoveTemp(Authored));
-	RequestCompileFor(Module);
+	RequestCompileFor(Object);
 	return FString();
 }
 
@@ -917,17 +876,17 @@ TArray<FName> UNiagaraEditApiLightweight::GetUnresolvedBindings(const UNiagaraSt
 	return Unresolved;
 }
 
-FString UNiagaraEditApiLightweight::SetIntDistributionConstant(UNiagaraStatelessModule* Module, FName PropertyPath, int32 Value)
+FString UNiagaraEditApiLightweight::SetIntDistributionConstant(UObject* Object, FName PropertyPath, int32 Value)
 {
-	return UNiagaraEditApiLightweight::SetIntDistributionRange(Module, PropertyPath, Value, Value);
+	return UNiagaraEditApiLightweight::SetIntDistributionRange(Object, PropertyPath, Value, Value);
 }
 
-FString UNiagaraEditApiLightweight::SetIntDistributionRange(UNiagaraStatelessModule* Module, FName PropertyPath, int32 Min, int32 Max)
+FString UNiagaraEditApiLightweight::SetIntDistributionRange(UObject* Object, FName PropertyPath, int32 Min, int32 Max)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	FString Error;
 	FResolvedDistribution Resolved;
-	if (!TryResolveDistribution(const_cast<UNiagaraStatelessModule*>(Module), PropertyPath, Resolved, Error))
+	if (!TryResolveDistribution(const_cast<UObject*>(Object), PropertyPath, Resolved, Error))
 	{
 		return Error;
 	}
@@ -946,16 +905,16 @@ FString UNiagaraEditApiLightweight::SetIntDistributionRange(UNiagaraStatelessMod
 	}
 	const FScopedTransaction Transaction(LOCTEXT("SetIntDistribution", "Set lightweight integer distribution"));
 	CommitIntValues(Resolved, Mode, Min, Max);
-	RequestCompileFor(Module);
+	RequestCompileFor(Object);
 	return FString();
 }
 
-FString UNiagaraEditApiLightweight::SetDistributionArray(UNiagaraStatelessModule* Module, FName PropertyPath, const TArray<float>& Values, FName LookupValue, ENiagaraDistributionAddressMode AddressMode, ENiagaraDistributionInterpolationMode InterpolationMode)
+FString UNiagaraEditApiLightweight::SetDistributionArray(UObject* Object, FName PropertyPath, const TArray<float>& Values, FName LookupValue, ENiagaraDistributionAddressMode AddressMode, ENiagaraDistributionInterpolationMode InterpolationMode)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	FString Error;
 	FResolvedDistribution Resolved;
-	if (!TryResolveDistribution(const_cast<UNiagaraStatelessModule*>(Module), PropertyPath, Resolved, Error))
+	if (!TryResolveDistribution(const_cast<UObject*>(Object), PropertyPath, Resolved, Error))
 	{
 		return Error;
 	}
@@ -973,21 +932,21 @@ FString UNiagaraEditApiLightweight::SetDistributionArray(UNiagaraStatelessModule
 		return Error;
 	}
 	const FScopedTransaction Transaction(LOCTEXT("SetDistributionArray", "Set lightweight distribution array"));
-	Resolved.Module->Modify();
+	Resolved.Owner->Modify();
 	Resolved.Distribution->SetAddressMode(AddressMode);
 	Resolved.Distribution->SetInterpolationMode(InterpolationMode);
 	Resolved.Distribution->SetLookupValueMode(ResolvedLookup);
 	CommitAuthoredValues(Resolved, ENiagaraDistributionMode::Array, TArray<float>(Values));
-	RequestCompileFor(Module);
+	RequestCompileFor(Object);
 	return FString();
 }
 
-FString UNiagaraEditApiLightweight::SetDistributionCurve(UNiagaraStatelessModule* Module, FName PropertyPath, const TArray<float>& Times, const TArray<float>& Values, FName LookupValue)
+FString UNiagaraEditApiLightweight::SetDistributionCurve(UObject* Object, FName PropertyPath, const TArray<float>& Times, const TArray<float>& Values, FName LookupValue)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	FString Error;
 	FResolvedDistribution Resolved;
-	if (!TryResolveDistribution(const_cast<UNiagaraStatelessModule*>(Module), PropertyPath, Resolved, Error))
+	if (!TryResolveDistribution(const_cast<UObject*>(Object), PropertyPath, Resolved, Error))
 	{
 		return Error;
 	}
@@ -1035,24 +994,24 @@ FString UNiagaraEditApiLightweight::SetDistributionCurve(UNiagaraStatelessModule
 		}
 	}
 	const FScopedTransaction Transaction(LOCTEXT("SetDistributionCurve", "Set lightweight distribution curve"));
-	Resolved.Module->Modify();
+	Resolved.Owner->Modify();
 	Resolved.Distribution->SetLookupValueMode(ResolvedLookup);
 	Resolved.Distribution->Mode = Mode;
 	Resolved.Distribution->ChannelConstantsAndRanges.Reset();
 	Resolved.Distribution->ChannelCurves = MoveTemp(Curves);
 	Resolved.Distribution->UpdateValuesFromDistribution();
 	FPropertyChangedEvent ChangeEvent(Resolved.RootProperty, EPropertyChangeType::ValueSet);
-	Resolved.Module->PostEditChangeProperty(ChangeEvent);
-	RequestCompileFor(Module);
+	Resolved.Owner->PostEditChangeProperty(ChangeEvent);
+	RequestCompileFor(Object);
 	return FString();
 }
 
-FString UNiagaraEditApiLightweight::CanBindDistribution(const UNiagaraStatelessModule* Module, FName PropertyPath, FName Binding)
+FString UNiagaraEditApiLightweight::CanBindDistribution(const UObject* Object, FName PropertyPath, FName Binding)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	FString Error;
 	FResolvedDistribution Resolved;
-	if (!TryResolveDistribution(const_cast<UNiagaraStatelessModule*>(Module), PropertyPath, Resolved, Error))
+	if (!TryResolveDistribution(const_cast<UObject*>(Object), PropertyPath, Resolved, Error))
 	{
 		return Error;
 	}
@@ -1065,37 +1024,37 @@ FString UNiagaraEditApiLightweight::CanBindDistribution(const UNiagaraStatelessM
 	{
 		return FString::Printf(TEXT("'%s' has no bindable type."), *PropertyPath.ToString());
 	}
-	const UNiagaraSystem* OwningSystem = Module->GetTypedOuter<UNiagaraSystem>();
+	const UNiagaraSystem* OwningSystem = Object->GetTypedOuter<UNiagaraSystem>();
 	if (!OwningSystem)
 	{
-		return TEXT("The module does not belong to a system, so a binding cannot be resolved.");
+		return TEXT("That object does not belong to a system, so a binding cannot be resolved.");
 	}
 	TryValidateBinding(*OwningSystem, BindingType, Binding, Error);
 	return Error;
 }
 
-FString UNiagaraEditApiLightweight::SetDistributionBinding(UNiagaraStatelessModule* Module, FName PropertyPath, FName Binding)
+FString UNiagaraEditApiLightweight::SetDistributionBinding(UObject* Object, FName PropertyPath, FName Binding)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	// Asking the same question the check does, so a caller that preflighted cannot get a different answer here.
-	FString Error = UNiagaraEditApiLightweight::CanBindDistribution(Module, PropertyPath, Binding);
+	FString Error = UNiagaraEditApiLightweight::CanBindDistribution(Object, PropertyPath, Binding);
 	if (!Error.IsEmpty())
 	{
 		return Error;
 	}
 	FResolvedDistribution Resolved;
-	if (!TryResolveDistribution(Module, PropertyPath, Resolved, Error))
+	if (!TryResolveDistribution(Object, PropertyPath, Resolved, Error))
 	{
 		return Error;
 	}
 	const FNiagaraTypeDefinition BindingType = Resolved.Distribution->GetBindingTypeDef();
 	const FScopedTransaction Transaction(LOCTEXT("SetDistributionBinding", "Set lightweight distribution binding"));
-	Resolved.Module->Modify();
+	Resolved.Owner->Modify();
 	Resolved.Distribution->Mode = ENiagaraDistributionMode::Binding;
 	Resolved.Distribution->ParameterBinding = FNiagaraVariableBase(BindingType, Binding);
 	FPropertyChangedEvent ChangeEvent(Resolved.RootProperty, EPropertyChangeType::ValueSet);
-	Resolved.Module->PostEditChangeProperty(ChangeEvent);
-	RequestCompileFor(Module);
+	Resolved.Owner->PostEditChangeProperty(ChangeEvent);
+	RequestCompileFor(Object);
 	return FString();
 }
 

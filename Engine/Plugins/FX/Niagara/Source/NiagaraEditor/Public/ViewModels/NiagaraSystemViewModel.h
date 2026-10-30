@@ -49,6 +49,7 @@ class UNiagaraScratchPadViewModel;
 class UNiagaraSequence;
 class UNiagaraStackEntry;
 class UNiagaraStackViewModel;
+class UNiagaraStatelessEmitter;
 class UNiagaraSystem;
 class UNiagaraSystemEditorData;
 class UNiagaraSystemEditorDocumentsViewModel;
@@ -668,6 +669,9 @@ private:
 
 	/** Called when the system's emitter handles are added to or removed from outside this view model. */
 	void EmitterListChanged(UNiagaraSystem& ChangedSystem);
+
+	/** Called when a stateless emitter owned by this system is edited from outside this view model. */
+	void StatelessEmitterChanged(UNiagaraStatelessEmitter& ChangedEmitter);
 
 	/** Catches edits to the system's bounds properties (which skip the system reset) so the preview can refresh. */
 	void OnSystemPropertyChanged(UObject* ChangedObject, FPropertyChangedEvent& PropertyChangedEvent);

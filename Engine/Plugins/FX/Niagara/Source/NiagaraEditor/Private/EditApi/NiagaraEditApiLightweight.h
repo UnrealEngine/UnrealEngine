@@ -53,7 +53,7 @@ public:
 
 	/** Distribution property paths on this module. Dotted where a module nests them, e.g. Parameter0.XChannelDistribution. */
 	UFUNCTION(meta = (PythonCallable))
-	static TArray<FName> GetDistributionPaths(const UNiagaraStatelessModule* Module);
+	static TArray<FName> GetDistributionPaths(const UObject* Object);
 
 	UFUNCTION(meta = (PythonCallable))
 	static FNiagaraEditApiEmitterLoop GetEmitterLoop(const UNiagaraStatelessEmitter* Emitter);
@@ -77,15 +77,15 @@ public:
 	static FString RemoveSpawnInfo(UNiagaraStatelessEmitter* Emitter, FGuid SourceId, int32 Index);
 
 	UFUNCTION(meta = (PythonCallable))
-	static FNiagaraEditApiDistributionInfo GetDistribution(const UNiagaraStatelessModule* Module, FName PropertyPath);
+	static FNiagaraEditApiDistributionInfo GetDistribution(const UObject* Object, FName PropertyPath);
 
 	/** Value holds one entry of NumChannels, or a single float to broadcast to every channel. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionConstant(UNiagaraStatelessModule* Module, FName PropertyPath, const TArray<float>& Value);
+	static FString SetDistributionConstant(UObject* Object, FName PropertyPath, const TArray<float>& Value);
 
 	/** Min and Max each hold one entry of NumChannels, or a single float to broadcast to every channel. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionRange(UNiagaraStatelessModule* Module, FName PropertyPath, const TArray<float>& Min, const TArray<float>& Max);
+	static FString SetDistributionRange(UObject* Object, FName PropertyPath, const TArray<float>& Min, const TArray<float>& Max);
 
 	/**
 	* The only way to write a distribution flagged bIsInteger; the float setters reject those.
@@ -94,11 +94,11 @@ public:
 	* rounded by the time any setter sees it. These take int32 and so cover the full range.
 	*/
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetIntDistributionConstant(UNiagaraStatelessModule* Module, FName PropertyPath, int32 Value);
+	static FString SetIntDistributionConstant(UObject* Object, FName PropertyPath, int32 Value);
 
 	/** Equal bounds give a constant. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetIntDistributionRange(UNiagaraStatelessModule* Module, FName PropertyPath, int32 Min, int32 Max);
+	static FString SetIntDistributionRange(UObject* Object, FName PropertyPath, int32 Min, int32 Max);
 
 	/**
 	* User parameters this emitter's distributions bind but its owning system does not have, which is what a copy
@@ -115,7 +115,7 @@ public:
 	* for a ramp. Pass NAME_None to keep the current lookup. Array mode owns the time range, so there is nothing to set.
 	*/
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionArray(UNiagaraStatelessModule* Module, FName PropertyPath, const TArray<float>& Values, FName LookupValue, ENiagaraDistributionAddressMode AddressMode, ENiagaraDistributionInterpolationMode InterpolationMode);
+	static FString SetDistributionArray(UObject* Object, FName PropertyPath, const TArray<float>& Values, FName LookupValue, ENiagaraDistributionAddressMode AddressMode, ENiagaraDistributionInterpolationMode InterpolationMode);
 
 	/**
 	* A curve over the particle's life, from Times paired with Values.
@@ -125,7 +125,7 @@ public:
 	* given rather than overshooting them as an auto tangent would.
 	*/
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionCurve(UNiagaraStatelessModule* Module, FName PropertyPath, const TArray<float>& Times, const TArray<float>& Values, FName LookupValue);
+	static FString SetDistributionCurve(UObject* Object, FName PropertyPath, const TArray<float>& Times, const TArray<float>& Values, FName LookupValue);
 
 	/**
 	* Why SetDistributionBinding would refuse this binding, empty if it would take it. Changes nothing.
@@ -134,9 +134,9 @@ public:
 	* same answer here that it will get on commit.
 	*/
 	UFUNCTION(meta = (PythonCallable))
-	static FString CanBindDistribution(const UNiagaraStatelessModule* Module, FName PropertyPath, FName Binding);
+	static FString CanBindDistribution(const UObject* Object, FName PropertyPath, FName Binding);
 
 	/** Binding must name a User parameter that exists on the owning system and matches the distribution's type. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetDistributionBinding(UNiagaraStatelessModule* Module, FName PropertyPath, FName Binding);
+	static FString SetDistributionBinding(UObject* Object, FName PropertyPath, FName Binding);
 };

@@ -3,6 +3,7 @@
 #include "ViewModels/NiagaraSystemViewModel.h"
 
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
+#include "AssetOperations/NiagaraStatelessAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 
 #include "NiagaraTrace.h"
@@ -186,6 +187,8 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	// just added, so the rebuild this drives is load bearing rather than only a redraw.
 	UE::Niagara::AssetOperations::OnEmitterListChanged().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnEmitterListChanged().AddSP(this, &FNiagaraSystemViewModel::EmitterListChanged);
+	UE::Niagara::AssetOperations::OnStatelessEmitterChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnStatelessEmitterChanged().AddSP(this, &FNiagaraSystemViewModel::StatelessEmitterChanged);
 
 	OnSystemPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FNiagaraSystemViewModel::OnSystemPropertyChanged);
 
@@ -355,6 +358,7 @@ void FNiagaraSystemViewModel::Cleanup()
 		}
 		System->OnSystemPostEditChange().Remove(SystemChangedDelegateHandle);
 		UE::Niagara::AssetOperations::OnEmitterListChanged().RemoveAll(this);
+		UE::Niagara::AssetOperations::OnStatelessEmitterChanged().RemoveAll(this);
 	}
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnSystemPropertyChangedHandle);
@@ -3759,6 +3763,15 @@ void FNiagaraSystemViewModel::EmitterListChanged(UNiagaraSystem& ChangedSystem)
 	// Each emitter view model holds a raw handle pointer and an index into the handle array, so growing that array
 	// leaves them addressing the wrong entry or none at all. They have to be rebuilt, not just redrawn.
 	ResetEmitterHandleViewModelsAndTracks();
+	RefreshAll();
+}
+
+void FNiagaraSystemViewModel::StatelessEmitterChanged(UNiagaraStatelessEmitter& ChangedEmitter)
+{
+	if (System == nullptr || GIsTransacting || ChangedEmitter.GetTypedOuter<UNiagaraSystem>() != System)
+	{
+		return;
+	}
 	RefreshAll();
 }
 
