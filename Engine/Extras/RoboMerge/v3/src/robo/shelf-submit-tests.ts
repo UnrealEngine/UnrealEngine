@@ -67,12 +67,12 @@ export async function runTests(parentLogger: ContextualLogger) {
 	testName = 'blockage checks'
 	const blockage = (overrides: object) => checkShelfSubmitBlockage({
 		cl: 100, target: 'Target', blocked: true, blockageCl: 100, conflictKind: 'Merge conflict', ...overrides })
-	for (const kind of ['Merge conflict', 'Exclusive check-out', 'Commit failure', 'Stomp backout restore needed'] as const) {
+	for (const kind of ['Merge conflict', 'Exclusive check-out', 'Commit failure', 'Stomp backout restore needed', 'Integration error'] as const) {
 		assert(blockage({ conflictKind: kind }) === null, `a '${kind}' on the CL is accepted`)
 	}
 	assert(/not blocked/.test(blockage({ blocked: false, blockageCl: undefined, conflictKind: undefined })!), 'an unblocked edge is refused')
 	assert(/does not match blockage change CL "99"/.test(blockage({ blockageCl: 99 })!), 'a different blocked CL is refused')
-	for (const kind of ['Approval required', 'Syntax error', 'Blocked', 'Disallowed files', 'Integration error', 'Unit Test error', 'Transfer error'] as const) {
+	for (const kind of ['Approval required', 'Syntax error', 'Blocked', 'Disallowed files', 'Unit Test error', 'Transfer error'] as const) {
 		assert(/a shelf can only resolve 'Merge conflict'/.test(blockage({ conflictKind: kind }) || ''), `a '${kind}' blockage is refused`)
 	}
 	assert(/an unrecorded failure/.test(blockage({ conflictKind: undefined })!), 'a blockage with no conflict record is refused')

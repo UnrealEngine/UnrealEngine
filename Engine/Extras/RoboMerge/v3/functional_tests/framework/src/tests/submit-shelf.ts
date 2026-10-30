@@ -420,3 +420,56 @@ export class SubmitShelfAsRefused extends SubmitShelfAsTestBase {
 export class SubmitShelfAsFromEdge extends SubmitShelfAs {
 	getEdgePinnedStreams() { return ['Main'] }
 }
+
+// An integration error: the Release change only moves test.txt into a path Release isolates, so p4
+// won't integrate the move/delete without its move/add, for RoboMerge or the resolver. The
+// resolver deletes test.txt from Main by hand and shelves that. A later move of other.txt still blocks.
+export class SubmitShelfIntegrationError extends SubmitShelfTestBase {
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces([streams[0], { ...streams[1], paths: ['isolate Isolated/...'] }], undefined, ['testuser1', 'testuser2'])
+		const main = this.getClient('Main')
+		await P4Util.addFileAndSubmit(main, 'test.txt', 'Initial content\n')
+		await P4Util.addFileAndSubmit(main, 'other.txt', 'Other content\n')
+		await this.initialPopulate()
+	}
+
+	async run() {
+		const release = this.getClient('Release')
+		await release.sync()
+		await P4Util.moveFileAndSubmit(release, 'test.txt', 'Isolated/test.txt', 'Moved test.txt out of the merge')
+	}
+
+	async verify() {
+		const cl = await this.blockedCl()
+		const kind = (await this.getEdgeState('Release', 'Main')).getBlockageKind()
+		if (kind !== 'Integration error') {
+			throw new Error(`Release -> Main should be blocked by an integration error, not ${kind}`)
+		}
+		await this.checkSubmitShelfOffered(true)
+
+		const resolver = this.getClient('Main', 'testuser2')
+		await resolver.sync()
+		const shelfCl = await resolver.newChange(`Resolve merge of CL ${cl}`)
+		await resolver.delete('test.txt', ['-c', shelfCl.toString()])
+		await resolver.shelve(shelfCl)
+		await resolver.revert(shelfCl)
+
+		const submittedCl = await this.expectSubmitted(cl, shelfCl)
+		await this.checkDescription(submittedCl, ['#ROBOMERGE-CONFLICT resolved by testuser1'])
+		await this.checkHeadRevision('Main', 'test.txt', 2)
+		if ((await this.p4.shelvedFiles(shelfCl)).length !== 0) {
+			throw new Error(`Shelf ${shelfCl} should be deleted after the submit`)
+		}
+
+		// Skipping the merged CL is only for that CL: the next move blocks as before
+		await P4Util.moveFileAndSubmit(this.getClient('Release'), 'other.txt', 'Isolated/other.txt', 'Moved other.txt out of the merge')
+		const next = await retryWithBackoff('Release -> Main not blocked on the later move', async () => {
+			const edgeState = await this.getEdgeState('Release', 'Main')
+			return edgeState.isBlocked() && edgeState.conflict && edgeState.conflict.change > cl ? edgeState : null
+		})
+		if (next.getBlockageKind() !== 'Integration error') {
+			throw new Error(`Release -> Main should be blocked on the later move by an integration error, not ${next.getBlockageKind()}`)
+		}
+	}
+}

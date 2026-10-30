@@ -55,12 +55,15 @@ const SHELF_KINDS: ReadonlySet<FailureKind> = new Set<FailureKind>([
 // Kinds a resolver's shelf can clear through submit_shelf: the same-server kinds RoboMerge would
 // shelve for someone to finish, plus 'Exclusive check-out', a merge whose retry found its
 // exclusive files open (often in the resolver's own workspace while it merged), whose shelf still
-// holds the whole resolve. Not 'Transfer error': submit_shelf doesn't support cross-server edges.
+// holds the whole resolve, and 'Integration error', where the resolver's integrate gets through
+// what RoboMerge's didn't, or the resolver makes by hand what p4 won't integrate (such as a move
+// out of the target's view). Not 'Transfer error': submit_shelf doesn't support cross-server edges.
 export const SHELF_SUBMIT_KINDS: ReadonlySet<FailureKind> = new Set<FailureKind>([
 	'Merge conflict',
 	'Stomp backout restore needed',
 	'Commit failure',
 	'Exclusive check-out',
+	'Integration error',
 ])
 
 export function computeBlockageOps(args: {
