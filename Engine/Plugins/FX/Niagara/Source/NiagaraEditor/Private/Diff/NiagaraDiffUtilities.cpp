@@ -105,6 +105,8 @@ namespace NiagaraDiffUtilitiesPrivate
 		Collapsed,
 		/** Attribute bindings cache per-emitter resolution state, so only the authored name and source mode are compared. */
 		AttributeBinding,
+		/** Compared by name and type; an unnamed variable is unset, and its leftover type doesn't survive saving. */
+		Variable,
 	};
 
 	ESummaryMode GetSummaryMode(const UScriptStruct* Struct)
@@ -112,6 +114,11 @@ namespace NiagaraDiffUtilitiesPrivate
 		if (Struct->IsChildOf(FNiagaraVariableAttributeBinding::StaticStruct()))
 		{
 			return ESummaryMode::AttributeBinding;
+		}
+		// Not derived types: FNiagaraVariable also carries a value.
+		if (Struct == FNiagaraVariableBase::StaticStruct())
+		{
+			return ESummaryMode::Variable;
 		}
 		const bool bIsCollapsed = Struct->IsChildOf(FNiagaraDistributionBase::StaticStruct())
 			|| Struct->IsChildOf(FRichCurve::StaticStruct())
@@ -408,6 +415,42 @@ namespace NiagaraDiffUtilitiesPrivate
 		}
 		return RootNameProperty->Identical_InContainer(OldBinding, NewBinding) && bSameSourceMode;
 	}
+
+	FText GetVariableText(const FNiagaraVariableBase& Variable)
+	{
+		if (Variable.GetName().IsNone())
+		{
+			return LOCTEXT("NoValue", "<none>");
+		}
+		return FText::Format(LOCTEXT("VariableFormat", "{0} ({1})"), FText::FromName(Variable.GetName()), Variable.GetType().GetNameText());
+	}
+
+	bool AreVariablesEquivalent(const FResolvedProperty& Old, const FResolvedProperty& New, FText& OutOldText, FText& OutNewText)
+	{
+		const FNiagaraVariableBase* OldVariable = Old.Property && Old.Object ? Old.Property->ContainerPtrToValuePtr<FNiagaraVariableBase>(Old.Object) : nullptr;
+		const FNiagaraVariableBase* NewVariable = New.Property && New.Object ? New.Property->ContainerPtrToValuePtr<FNiagaraVariableBase>(New.Object) : nullptr;
+		OutOldText = OldVariable ? GetVariableText(*OldVariable) : LOCTEXT("NoValue", "<none>");
+		OutNewText = NewVariable ? GetVariableText(*NewVariable) : LOCTEXT("NoValue", "<none>");
+		if (OldVariable == nullptr || NewVariable == nullptr)
+		{
+			return false;
+		}
+		if (OldVariable->GetName().IsNone() && NewVariable->GetName().IsNone())
+		{
+			return true;
+		}
+		if (OldVariable->GetName() == NewVariable->GetName() && OldVariable->GetType() == NewVariable->GetType())
+		{
+			return true;
+		}
+		// Distinct types can share a display name, e.g. float and double.
+		if (OutOldText.EqualTo(OutNewText))
+		{
+			OutOldText = FText::FromString(PropertyValueToString(Old));
+			OutNewText = FText::FromString(PropertyValueToString(New));
+		}
+		return false;
+	}
 }
 
 namespace UE::Niagara::Diff
@@ -604,6 +647,13 @@ namespace UE::Niagara::Diff
 						NewString = ExportAuthoredText(NewResolved);
 					}
 					MakeValueTextPair(OldString, NewString, OldText, NewText);
+				}
+				else if (SummaryMode == ESummaryMode::Variable)
+				{
+					if (AreVariablesEquivalent(OldResolved, NewResolved, OldText, NewText))
+					{
+						continue;
+					}
 				}
 				else if (AreBindingsEquivalent(OldResolved, NewResolved, OldText, NewText))
 				{

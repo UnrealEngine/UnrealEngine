@@ -44,6 +44,7 @@
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraNodeReroute.h"
+#include "NiagaraParameterBinding.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraRibbonRendererProperties.h"
@@ -1478,6 +1479,28 @@ namespace NiagaraDiffTestsPrivate
 		return false;
 	}
 
+	/** An unbound parameter binding loses its type when saved, which isn't a change; binding it is. */
+	void CheckUnboundBindingNoise(const FUnitTestReporter& Check)
+	{
+		const UClass* DataInterfaceClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraDataInterfaceMaterialInstanceDynamic"));
+		const FStructProperty* BindingProperty = DataInterfaceClass ? FindFProperty<FStructProperty>(DataInterfaceClass, FName("InstancedMaterialParamBinding")) : nullptr;
+		if (BindingProperty == nullptr || BindingProperty->Struct != FNiagaraParameterBinding::StaticStruct())
+		{
+			Check(TEXT("UnboundBindingSetup"), false, TEXT("could not find the material instance dynamic data interface's binding"));
+			return;
+		}
+		UObject* Fresh = NewObject<UObject>(GetTransientPackage(), DataInterfaceClass, NAME_None, RF_Transient);
+		UObject* Saved = DuplicateObject<UObject>(Fresh, GetTransientPackage());
+		TSharedRef<FNiagaraDiffEntry> Root = MakeShared<FNiagaraDiffEntry>(ENiagaraDiffKind::Container, ENiagaraDiffCategory::Root, FText::GetEmpty());
+		DiffObjects(Fresh, Saved, {}, *Root);
+		Check(TEXT("UnboundBindingNoNoise"), Root->CountDifferences(false) == 0, BuildTextReport(*Root, TEXT("data interface"), TEXT("fresh"), TEXT("duplicate"), false));
+
+		BindingProperty->ContainerPtrToValuePtr<FNiagaraParameterBinding>(Saved)->ResolvedParameter.SetName(FName("User.DiffTestBinding"));
+		Root = MakeShared<FNiagaraDiffEntry>(ENiagaraDiffKind::Container, ENiagaraDiffCategory::Root, FText::GetEmpty());
+		DiffObjects(Fresh, Saved, {}, *Root);
+		Check(TEXT("BoundBindingReported"), Root->CountDifferences(false) == 1, BuildTextReport(*Root, TEXT("data interface"), TEXT("fresh"), TEXT("bound"), false));
+	}
+
 	FString DescribeChangeColor(const TOptional<FLinearColor>& Color)
 	{
 		return Color.IsSet() ? Color->ToString() : FString(TEXT("none"));
@@ -2728,6 +2751,7 @@ namespace UE::Niagara::Diff::Tests
 		CheckEmitterDiffWindow(Check);
 		CheckScratchPadDiffWindow(Check);
 		CheckScriptDiffParameterPins(Check);
+		CheckUnboundBindingNoise(Check);
 
 		UE_LOGF(LogNiagaraEditor, Display, "Unit tests: %d failed", NumFailed);
 		return NumFailed;
