@@ -15,7 +15,7 @@ namespace CSVTools
 
 	public class CsvToSvgLibVersion
 	{
-		private static string VersionString = "3.72";
+		private static string VersionString = "3.73";
 
 		public static string Get() { return VersionString; }
 	};
@@ -325,7 +325,7 @@ namespace CSVTools
 				GraphColoursInt = new uint[16]
 				{//0x11bbbb
                     0x0080FF, 0x66cdFF, 0xFF6600, 0xFFFF8C,
-					0x60f060, 0xFFFF00, 0x99CC00, 0xCC6600,
+					0x60f060, 0x9068D8, 0xB89868, 0xCC6600,
 					0xCC3300, 0xCCFF66, 0x60008C, 0x3250FF,
 					0x008000, 0x11bbbb, 0xFF5050, 0x606060,
 				};
