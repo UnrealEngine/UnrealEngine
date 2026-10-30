@@ -2610,10 +2610,25 @@ bool FPImplRecastNavMesh::GetPolyEdges(NavNodeRef PolyID, TArray<FNavigationPort
 				{
 					FNavigationPortalEdge NeiData;
 					dtReal VLeft[3], VRight[3];
-					Tile->verts[Poly->verts[LinkInfo.edge]].toWorld(Tile->header->bmin, VLeft);
-					Tile->verts[Poly->verts[(LinkInfo.edge + 1) % Poly->vertCount]].toWorld(Tile->header->bmin, VRight);
-					NeiData.Left = Recast2UnrealPoint(VLeft);
-					NeiData.Right = bIsNavLink ? NeiData.Left : Recast2UnrealPoint(VRight);
+#if WITH_NAVMESH_SEGMENT_LINKS
+					if (Poly->getType() == DT_POLYTYPE_OFFMESH_SEGMENT)
+					{
+						// Segment link part vertices are stored in contour order (A0, A1, B1, B0): edge 0 is A0-A1 and edge 1 is B0-B1, as in dtNavMeshQuery::getPortalPoints.
+						const int32 LeftIndex = LinkInfo.edge == 0 ? 0 : 3;
+						const int32 RightIndex = LinkInfo.edge == 0 ? 1 : 2;
+						Tile->verts[Poly->verts[LeftIndex]].toWorld(Tile->header->bmin, VLeft);
+						Tile->verts[Poly->verts[RightIndex]].toWorld(Tile->header->bmin, VRight);
+						NeiData.Left = Recast2UnrealPoint(VLeft);
+						NeiData.Right = Recast2UnrealPoint(VRight);
+					}
+					else
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+					{
+						Tile->verts[Poly->verts[LinkInfo.edge]].toWorld(Tile->header->bmin, VLeft);
+						Tile->verts[Poly->verts[(LinkInfo.edge + 1) % Poly->vertCount]].toWorld(Tile->header->bmin, VRight);
+						NeiData.Left = Recast2UnrealPoint(VLeft);
+						NeiData.Right = bIsNavLink ? NeiData.Left : Recast2UnrealPoint(VRight);
+					}
 					NeiData.ToRef = LinkInfo.ref;
 					Edges.Add(NeiData);
 				}
