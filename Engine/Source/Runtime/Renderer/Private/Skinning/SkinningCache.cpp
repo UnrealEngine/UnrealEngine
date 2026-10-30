@@ -484,7 +484,6 @@ void FSkinningCache::SetGatheredPrimitives(TConstArrayView<SceneData::FPrimitive
 void FSkinningCache::GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::GetRequests);
-
 	RayTracingUpdates.GetRequests(LODs, OutBuilds, OutRefits);
 }
 
@@ -497,7 +496,6 @@ void FSkinningCache::AddDispatchPasses(
 	TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::AddDispatchPasses);
-
 	RayTracingUpdates.AddDispatchPasses(GraphBuilder, *Storage, LODs, BuildRequests, GrantedRefitRequests, OutBuildInputs);
 }
 

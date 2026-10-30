@@ -40,6 +40,8 @@ public:
 		return *Cache;
 	}
 
+	void AddPrimitive(int32 ScenePrimitiveId);
+
 	void RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds);
 
 	/** The raster mode switches the last plan decided, for primitives still registered with the same mesh object. */
@@ -92,14 +94,13 @@ private:
 	FDescribePrimitive DescribePrimitive;
 	FGetSingleMeshPose GetSingleMeshPose;
 	TSharedRef<FSkinningDynamicMeshBounds> DynamicMeshBounds;
-	// Shared so the ray tracing dynamic geometry manager can hold a weak reference.
 	TSharedRef<FSkinningCache> Cache;
 	UE::SkinningCache::RecomputeTangents::FAdjacencyRegistry Adjacencies;
-	/** Described again by the next plan. */
 	TBitArray<> InvalidatedPrimitives;
 	TBitArray<> KnownPrimitives;
+	TBitArray<> SkinnedPrimitives;
+	int32 NumSkinnedPrimitives = 0;
 	FScenePrimitiveData::TDataArrayDirect<UE::InstanceLODOverrides::FRange> InstanceLODRanges;
-	/** The primitives with a range in InstanceLODRanges. */
 	TArray<int32> InstanceLODRangePrimitives;
 	uint64 LastPlanFrame = 0;
 	uint32 LastProviderSerial = 0;

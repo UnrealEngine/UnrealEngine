@@ -82,6 +82,15 @@ FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimi
 
 FSkinningCacheScheduler::~FSkinningCacheScheduler() = default;
 
+void FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId)
+{
+	SkinnedPrimitives.PadToNum(ScenePrimitiveId + 1, false);
+	check(!SkinnedPrimitives[ScenePrimitiveId]);
+
+	SkinnedPrimitives[ScenePrimitiveId] = true;
+	++NumSkinnedPrimitives;
+}
+
 void FSkinningCacheScheduler::RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds)
 {
 	// Without a plan in the previous frame (or this one) the older candidates expire before this update's removals join them. The last
@@ -104,6 +113,12 @@ void FSkinningCacheScheduler::RemovePrimitives(TConstArrayView<SceneData::FPrimi
 		if (InvalidatedPrimitives.IsValidIndex(ScenePrimitiveId.Index))
 		{
 			InvalidatedPrimitives[ScenePrimitiveId.Index] = false;
+		}
+
+		if (SkinnedPrimitives.IsValidIndex(ScenePrimitiveId.Index) && SkinnedPrimitives[ScenePrimitiveId.Index])
+		{
+			SkinnedPrimitives[ScenePrimitiveId.Index] = false;
+			--NumSkinnedPrimitives;
 		}
 	}
 }
@@ -148,9 +163,9 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 		LastProviderSerial = ProviderSerial;
 	}
 
-	// Without registered primitives or primitives to describe the cache has no work: no plan, storage, uploads or skin pass.
-	const bool bHasPrimitivesToDescribe = bAreAllPrimitivesInvalidated || InvalidatedPrimitives.Contains(true);
-	if (!Cache->HasPrimitives() && !bHasPrimitivesToDescribe)
+	// Without registered or skinned primitives the cache has no work: no plan, storage, uploads or skin pass.
+	// Invalidations can't gate this: the header allocation task may still be writing them.
+	if (!Cache->HasPrimitives() && (NumSkinnedPrimitives == 0))
 	{
 		return;
 	}

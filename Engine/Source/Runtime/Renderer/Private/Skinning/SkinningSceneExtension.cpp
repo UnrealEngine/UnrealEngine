@@ -1310,22 +1310,32 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			SceneData->SkinningCacheScheduler->InvalidateInstances(PrimitiveIndex);
 		});
 
-	if (!SceneData->DeformationInputs && UE::SkinningCache::IsAvailable(SceneData->Scene.GetShaderPlatform()))
-	{
-		for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
-		{
-			if (!PrimitiveSceneInfo->Proxy->IsSkinnedMesh())
-			{
-				continue;
-			}
+	const bool bIsSkinningCacheAvailable = UE::SkinningCache::IsAvailable(SceneData->Scene.GetShaderPlatform());
 
-			const FSkinningSceneExtensionProxy* Proxy = PrimitiveSceneInfo->Proxy->GetSkinningSceneExtensionProxy();
-			const FSkeletalMeshObject* MeshObject = Proxy ? Proxy->GetMeshObject() : nullptr;
-			if (MeshObject && MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
-			{
-				SceneData->DeformationInputs = MakeUnique<FSkinningDeformationInputs>();
-				break;
-			}
+	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
+	{
+		if (!PrimitiveSceneInfo->Proxy->IsSkinnedMesh())
+		{
+			continue;
+		}
+
+		const FSkinningSceneExtensionProxy* Proxy = PrimitiveSceneInfo->Proxy->GetSkinningSceneExtensionProxy();
+		if (!Proxy)
+		{
+			continue;
+		}
+
+		SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index);
+
+		if (SceneData->DeformationInputs || !bIsSkinningCacheAvailable)
+		{
+			continue;
+		}
+
+		const FSkeletalMeshObject* MeshObject = Proxy->GetMeshObject();
+		if (MeshObject && MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
+		{
+			SceneData->DeformationInputs = MakeUnique<FSkinningDeformationInputs>();
 		}
 	}
 
