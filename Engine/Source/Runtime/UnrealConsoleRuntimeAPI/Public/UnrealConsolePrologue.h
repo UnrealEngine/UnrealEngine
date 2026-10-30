@@ -230,10 +230,12 @@ namespace UE::UnrealConsole
 		FStarshipCoreStyle::ResetToDefault(false);
 		LogPhase(TEXT("io/resources"));
 
-		// Populates the localized-package cache, which walks package directories via IPackageResourceManager
-		// — so it must run after that manager is initialized, above.
-		FPackageLocalizationManager::Get().InitializeFromDefaultCache();
-		LogPhase(TEXT("localization cache"));
+		// Built on first lookup, as in FEngineLoop. Package loads don't localize once GIsEditor is set, so nothing walks
+		// the package directories at boot.
+		FPackageLocalizationManager::Get().InitializeFromLazyCallback([](FPackageLocalizationManager& Manager)
+		{
+			Manager.InitializeFromDefaultCache();
+		});
 
 		// CDOs are created lazily on first GetDefault<T>(). Must precede the first LoadModule. Load-bearing:
 		// eager CDO creation faults in the curated headless editor, so keep it lazy.
