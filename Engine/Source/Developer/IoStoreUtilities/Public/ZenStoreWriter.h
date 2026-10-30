@@ -135,7 +135,13 @@ public:
 	IOSTOREUTILITIES_API virtual void RegisterDeterminismHelper(UObject* SourceObject,
 		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override;
 
-	IOSTOREUTILITIES_API void InitializeConnection();
+	/**
+	 * Write ue.projectstore and, for a sharded cook, establish the shard as a clone of the group base, so that the cook
+	 * artifact reader, which connects to the oplog named in ue.projectstore right after this, finds the previous cook's
+	 * output before Initialize decides between a full and an incremental build. Only the cook director creates the
+	 * shard; a cook worker on the shared sandbox opens the one the director established.
+	 */
+	IOSTOREUTILITIES_API void InitializeConnection(bool bIsCookDirector = true);
 	IOSTOREUTILITIES_API virtual void Initialize(const FCookInfo& Info) override;
 	IOSTOREUTILITIES_API virtual void BeginCook(const FCookInfo& Info) override;
 	IOSTOREUTILITIES_API virtual void EndCook(const FCookInfo& Info) override;

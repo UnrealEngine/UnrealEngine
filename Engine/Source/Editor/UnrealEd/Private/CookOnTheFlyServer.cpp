@@ -11585,8 +11585,9 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 			{
 				OnOplogCommitComplete(EventArgs);
 			});
-		// Reader InitializeConnection must come after writer InitializeConnection, it uses data written by that function.
-		ZenWriter->InitializeConnection();
+		// Reader InitializeConnection must come after writer InitializeConnection: it uses data written by that function,
+		// and for a sharded cook it connects to the shard the director establishes there.
+		ZenWriter->InitializeConnection(/*bIsCookDirector*/ !IsCookWorkerMode());
 		ZenReader->InitializeConnection();
 		PackageWriter = ZenWriter;
 		WriterDebugName = TEXT("ZenStore");

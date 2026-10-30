@@ -599,7 +599,7 @@ FString FZenStoreWriter::GetProjectStorePath() const
 	return OutputPath / TEXT("ue.projectstore");
 }
 
-void FZenStoreWriter::InitializeConnection()
+void FZenStoreWriter::InitializeConnection(bool bIsCookDirector)
 {
 	if (bInitializedConnection)
 	{
@@ -607,6 +607,24 @@ void FZenStoreWriter::InitializeConnection()
 	}
 	WriteProjectStoreFile();
 	bInitializedConnection = true;
+
+	// TryDeleteOplog/TryCreateOplog return false without issuing a request when there is no connection.
+	UE_CLOGF(!HttpClient->IsConnected(), LogZenStoreWriter, Fatal,
+		"Failed to connect to the ZenServer project '%ls' required by oplog '%ls'; no oplog request was attempted",
+		*ProjectId, *OplogId);
+
+	if (!OplogShardId.IsEmpty())
+	{
+		// ue.projectstore names the shard and the cook artifact reader connects to it right after this, before the
+		// cooker decides between a full and an incremental build from the previous cook's output it finds there. The
+		// shard therefore exists from here on as a clone of the group base; a group without a base first gets its
+		// legacy oplog created empty, with the project store file written above as its gc marker. A clean build
+		// replaces the clone with an empty shard in Initialize. Workers only open the shard the director established.
+		bOwnsCookShard = bIsCookDirector;
+		const bool bShardEstablished = HttpClient->TryCreateOplogShard(ProjectId, BaseOplogId, OplogId, GetProjectStorePath(),
+			/*bCloneFromBase*/ true, /*bAllowCreate*/ bOwnsCookShard, &bCookShardSelected);
+		UE_CLOGF(!bShardEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
+	}
 }
 
 void FZenStoreWriter::WriteProjectStoreFile()
@@ -634,29 +652,20 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 
 	if (!bInitialized)
 	{
-		InitializeConnection();
-
-		// TryDeleteOplog/TryCreateOplog return false without issuing a request when there is no connection.
-		UE_CLOGF(!HttpClient->IsConnected(), LogZenStoreWriter, Fatal,
-			"Failed to connect to the ZenServer project '%ls' required by oplog '%ls'; no oplog request was attempted",
-			*ProjectId, *OplogId);
+		InitializeConnection(!Info.bWorkerOnSharedSandbox);
+		UE_CLOGF(!OplogShardId.IsEmpty() && bOwnsCookShard == Info.bWorkerOnSharedSandbox, LogZenStoreWriter, Fatal,
+			"Oplog shard '%ls/%ls' was established for the cook %ls, but this cook runs as the %ls",
+			*ProjectId, *OplogId, bOwnsCookShard ? TEXT("director") : TEXT("worker"), Info.bWorkerOnSharedSandbox ? TEXT("worker") : TEXT("director"));
 
 		bool CleanBuild = Info.bFullBuild && !Info.bWorkerOnSharedSandbox;
-		if (!OplogShardId.IsEmpty())
+		if (!OplogShardId.IsEmpty() && CleanBuild)
 		{
-			// An incremental cook may create the base below, which takes the project store file as its gc marker, so
-			// the file must exist first. A clean cook creates nothing that needs it and deletes the output directory next.
-			if (!Info.bFullBuild && !IFileManager::Get().FileExists(*GetProjectStorePath()))
-			{
-				WriteProjectStoreFile();
-			}
-
-			// Established before any local output is destroyed: previous shard dropped, then empty (clean) or a clone
-			// of the group base (incremental). Workers only open the shard the director established. The cook never
-			// drops a shard afterwards; the caller abandons it once every consumer of the cooked output has finished.
-			bOwnsCookShard = !Info.bWorkerOnSharedSandbox;
+			// An incremental cook uses the clone made in InitializeConnection as is; a clean build needs an empty shard, so
+			// the clone is dropped and the shard created again empty. Done before the local output is deleted so that a
+			// Fatal here leaves the previous output intact, like the unsharded clean build deleting its oplog first. The
+			// cook never drops a shard afterwards; the caller abandons it once every consumer of the output has finished.
 			const bool bShardEstablished = HttpClient->TryCreateOplogShard(ProjectId, BaseOplogId, OplogId, GetProjectStorePath(),
-				/*bCloneFromBase*/ !Info.bFullBuild, /*bAllowCreate*/ bOwnsCookShard, &bCookShardSelected);
+				/*bCloneFromBase*/ false, /*bAllowCreate*/ true, &bCookShardSelected);
 			UE_CLOGF(!bShardEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
 		}
 
