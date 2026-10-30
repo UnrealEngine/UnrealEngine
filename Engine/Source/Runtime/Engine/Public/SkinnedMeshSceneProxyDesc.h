@@ -14,6 +14,9 @@
 #endif
 
 #include "Components/ExternalMorphSet.h"
+#include "Templates/Requires.h"
+
+#include <type_traits>
 
 class IMaterial;
 class USkinnedAsset;
@@ -98,6 +101,17 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	TArray<IMaterial*> OverrideMaterials;
 
 	ENGINE_API void SetOverrideMaterials(TConstArrayView<TObjectPtr<UMaterialInterface>> InMaterials);
+
+	/** Stores any IMaterial-implementing element type; templated because implementers can live in modules this desc cannot name. */
+	template <typename MaterialType UE_REQUIRES(std::is_convertible_v<MaterialType*, IMaterial*>)>
+	void SetOverrideMaterials(const TArray<TObjectPtr<MaterialType>>& InMaterials)
+	{
+		OverrideMaterials.Reset(InMaterials.Num());
+		for (const TObjectPtr<MaterialType>& Material : InMaterials)
+		{
+			OverrideMaterials.Add(Material);
+		}
+	}
 
 	TArrayView<const ESkinCacheUsage> SkinCacheUsage{};
 	int32 PredictedLODLevel = 0;

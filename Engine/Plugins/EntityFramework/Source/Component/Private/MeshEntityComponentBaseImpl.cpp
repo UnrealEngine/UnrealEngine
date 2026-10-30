@@ -25,6 +25,15 @@ TNotNull<verse::mesh_component*> FMeshEntityComponentBaseImpl::GetMeshComponentC
 	return MeshComponent;
 }
 
+void FMeshEntityComponentBaseImpl::GetMaterialsFromComponent(TArray<TObjectPtr<verse::material>>& OutMaterials) const
+{
+	OutMaterials.Reset();
+	if (verse::mesh_component* MeshComponent = GetMeshComponent())
+	{
+		OutMaterials = MeshComponent->GetSlotMaterials();
+	}
+}
+
 void FMeshEntityComponentBaseImpl::GetMaterialsFromComponent(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const
 {
 	if (verse::mesh_component* MeshComponent = GetMeshComponent())

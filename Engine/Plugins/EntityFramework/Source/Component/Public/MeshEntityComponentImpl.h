@@ -18,12 +18,14 @@ enum EShaderPlatform : uint16;
 namespace verse
 {
 class entity;
+class material;
 class mesh_component;
 }
 
 template<class C, typename... I>
 class TMeshEntityComponentInterface;
 class IInterface_AsyncCompilation;
+class IMaterial;
 class UBodySetup;
 class URuntimeVirtualTexture;
 class FSceneInterface;
@@ -42,7 +44,11 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 	UE_API virtual void ResetSceneProxyDescUnsupportedProperties();
 	UE_API virtual void InitializeSceneProxyDescDynamicProperties();
 
-	virtual UMaterialInterface* GetMaterial(int32 InIndex) const PURE_VIRTUAL(FMeshEntityComponentImpl::GetMaterial, return nullptr; );
+	virtual IMaterial* GetMaterial(int32 InIndex) const PURE_VIRTUAL(FMeshEntityComponentImpl::GetMaterial, return nullptr; );
+
+	// The IMaterial queries never load or mutate, so the render-state build resolves each
+	// snapshotted material's asset and initializes its internal MID here.
+	UE_API void EnsureOverrideMaterialsReady();
 	virtual FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const PURE_VIRTUAL(FMeshEntityComponentImpl::ComputeBounds, return FBoxSphereBounds(); );
 	virtual FBoxSphereBounds ComputeLocalBounds() const { return ComputeBounds(FTransform::Identity); }
 	UE_API virtual void UpdateRenderProxy(float DeltaTime);
@@ -73,7 +79,11 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 
 	UE_API virtual void OnVisualPropertyChanged() override;
 
-	TConstArrayView<TObjectPtr<UMaterialInterface>> GetOverrideMaterials() const;
+	// FStaticMeshComponentHelper resolves overrides through this getter: the protected member fails its member-access concept.
+	TConstArrayView<TObjectPtr<verse::material>> GetOverrideMaterials() const
+	{
+		return OverrideMaterials;
+	}
 
 #if MESH_DRAW_COMMAND_STATS
 	UE_API void SetMeshDrawCommandStatsCategory(FName InCategory);
@@ -177,7 +187,10 @@ protected:
 	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
 #endif
 
-	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
+	// Slot-aligned copy of mesh_component::Materials, refilled each render-state build. The scene proxy
+	// desc holds non-rooting raw pointers into this set, so this copy, rooted via AddReferencedObjects,
+	// is what keeps those objects alive between refills.
+	TArray<TObjectPtr<verse::material>> OverrideMaterials;
 
 	enum class  ProxyCreationState : uint8
 	{

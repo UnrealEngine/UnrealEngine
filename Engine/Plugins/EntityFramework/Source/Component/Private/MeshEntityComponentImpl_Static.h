@@ -63,7 +63,7 @@ struct FMeshEntityComponentImpl_Static : public FMeshEntityComponentImpl, public
 	virtual FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const override;
 	virtual void SetParameterFromProperty(const FProperty* InProperty) override;
 	virtual int32 GetNumMaterials() const override;
-	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
+	virtual IMaterial* GetMaterial(int32 MaterialIndex) const override;
 	virtual UBodySetup* GetBodySetup() const override;
 	virtual bool GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const override;
 	virtual bool HasSocket(FName InSocketName) const override;
@@ -94,7 +94,7 @@ struct FMeshEntityComponentImpl_Static : public FMeshEntityComponentImpl, public
 	bool UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const;
 	bool ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials) const;
 	UMaterialInterface* GetNaniteAuditMaterial(int32 MaterialIndex) const;
-	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
+	IMaterial* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
 	bool IsDisallowNanite() const;
 	bool IsForceDisableNanite() const;
 	bool IsForceNaniteForMasked() const;

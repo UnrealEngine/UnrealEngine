@@ -48,14 +48,16 @@ void FMeshEntityComponentImpl_Static::GetUsedMaterials(TArray<UMaterialInterface
 {
 	if (UStaticMesh* StaticMesh = GetStaticMesh())
 	{
-		StaticMesh->GetUsedMaterials(OutMaterials, [this, StaticMesh](int32 Index) 
-		{ 
-			UMaterialInterface* Material = GetMaterial(Index);
-			if (Material == nullptr)
+		StaticMesh->GetUsedMaterials(OutMaterials, [this, StaticMesh](int32 Index)
+		{
+			// The used-materials list feeds asset-keyed systems, so report the source asset.
+			IMaterial* Material = GetMaterial(Index);
+			UMaterialInterface* MaterialAsset = Material ? Material->GetSourceAsset() : nullptr;
+			if (MaterialAsset == nullptr)
 			{
-				Material = StaticMesh->GetMaterial(Index);
+				MaterialAsset = StaticMesh->GetMaterial(Index);
 			}
-			return Material;
+			return MaterialAsset;
 		});
 	}
 }
@@ -103,6 +105,7 @@ void FMeshEntityComponentImpl_Static::InitializeSceneProxyDescDynamicProperties(
 		}
 
 		GetMaterialsFromComponent(OverrideMaterials);
+		EnsureOverrideMaterialsReady();
 		SceneProxyDesc.SetOverrideMaterials(OverrideMaterials);
 	}
 }
@@ -291,14 +294,16 @@ int32 FMeshEntityComponentImpl_Static::GetNumMaterials() const
 	return 0;
 }
 
-UMaterialInterface* FMeshEntityComponentImpl_Static::GetMaterial(int32 MaterialIndex) const
+IMaterial* FMeshEntityComponentImpl_Static::GetMaterial(int32 MaterialIndex) const
 {
 	return GetMaterial(MaterialIndex, false);
 }
 
 UMaterialInterface* FMeshEntityComponentImpl_Static::GetNaniteAuditMaterial(int32 MaterialIndex) const
 {
-	return GetMaterial(MaterialIndex, true);
+	// The audit inspects asset state (blend modes, usage flags, shading models).
+	IMaterial* Material = GetMaterial(MaterialIndex, true);
+	return Material ? Material->GetSourceAsset() : nullptr;
 }
 
 bool FMeshEntityComponentImpl_Static::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
@@ -311,12 +316,9 @@ bool FMeshEntityComponentImpl_Static::ShouldCreateNaniteProxy(Nanite::FMaterialA
 	return Nanite::FNaniteResourcesHelper::ShouldCreateNaniteProxy(SceneProxyDesc, OutNaniteMaterials);
 }
 
-UMaterialInterface* FMeshEntityComponentImpl_Static::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
+IMaterial* FMeshEntityComponentImpl_Static::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
 {
-	// Hand out the source asset: materials sharing an asset are indistinguishable to a
-	// UMaterialInterface-typed caller, and a UMaterialInterface is its own source asset.
-	IMaterial* Material = FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
-	return Material ? Material->GetSourceAsset() : nullptr;
+	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
 }
 
 const Nanite::FResources* FMeshEntityComponentImpl_Static::GetNaniteResources() const

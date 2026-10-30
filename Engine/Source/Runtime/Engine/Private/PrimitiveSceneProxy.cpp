@@ -17,6 +17,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
@@ -1783,6 +1784,18 @@ bool FPrimitiveSceneProxy::VerifyUsedMaterial(const FMaterialRenderProxy* Materi
 						}
 
 						UsedInstance = Cast<UMaterialInstance>(UsedInstance->Parent);
+					}
+
+					// Also accept a UMaterialInstanceDynamic whose direct parent is listed. A MID is not an
+					// editable asset, only its runtime parameter values change, so every editor edit that can
+					// affect it targets its parent or higher. Only the direct parent counts: a listed entry
+					// matches edits at or above itself, so a listed direct parent covers every edit that can
+					// affect the MID. Accepting a listed deeper ancestor would not: edits to unlisted instances
+					// between it and the MID would match nothing, and this proxy would never be refreshed for them.
+					const UMaterialInstanceDynamic* RenderProxyMID = Cast<UMaterialInstanceDynamic>(RenderProxyMaterial);
+					if (RenderProxyMID && RenderProxyMID->Parent == UsedMaterial)
+					{
+						return true;
 					}
 
 					return false;

@@ -16,6 +16,7 @@
 namespace verse
 {
 class entity;
+class material;
 class mesh_component;
 }
 
@@ -108,6 +109,12 @@ struct FMeshEntityComponentBaseImpl
 
 	UE_API verse::mesh_component* GetMeshComponent() const;
 	UE_API TNotNull<verse::mesh_component*> GetMeshComponentChecked() const;
+
+	/** The slot-aligned runtime materials. */
+	UE_API void GetMaterialsFromComponent(TArray<TObjectPtr<verse::material>>& OutMaterials) const;
+
+	/** The slot materials as UMaterialInterface (the internal MID when one exists), for sinks
+	    that cannot hold a runtime material (reflected Mass fragments, engine component setters). */
 	UE_API void GetMaterialsFromComponent(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const;
 
 	/** Return the transform of a named socket or bone. Return true if found, false otherwise. */

@@ -2,6 +2,7 @@
 
 #include "MeshEntityComponentImpl.h"
 
+#include "Assets/AssetTypes.h"
 #include "AutoRTFM.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
@@ -74,6 +75,19 @@ void FMeshEntityComponentImpl::OnOwnerFinishDestroy()
 void FMeshEntityComponentImpl::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(OverrideMaterials);
+}
+
+void FMeshEntityComponentImpl::EnsureOverrideMaterialsReady()
+{
+	for (verse::material* Material : OverrideMaterials)
+	{
+		if (Material)
+		{
+			// A material without an internal MID still needs its asset resolved; InitializeMID alone would early-out.
+			Material->Get();
+			Material->InitializeMID();
+		}
+	}
 }
 
 void FMeshEntityComponentImpl::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
@@ -376,11 +390,6 @@ void FMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 void FMeshEntityComponentImpl::OnVisualPropertyChanged()
 {
 	MarkRenderStateDirty();
-}
-
-TConstArrayView<TObjectPtr<UMaterialInterface>> FMeshEntityComponentImpl::GetOverrideMaterials() const
-{
-	return OverrideMaterials;
 }
 
 #if MESH_DRAW_COMMAND_STATS

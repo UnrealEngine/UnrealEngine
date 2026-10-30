@@ -334,6 +334,7 @@ void FMeshEntityComponentImpl_Skinned::InitializeSceneProxyDescDynamicProperties
 	DestroyMeshObject();
 
 	GetMaterialsFromComponent(OverrideMaterials);
+	EnsureOverrideMaterialsReady();
 	SceneProxyDesc.SetOverrideMaterials(OverrideMaterials);
 	SceneProxyDesc.SkinCacheUsage = {};
 	SceneProxyDesc.MaterialRelevance = GetMaterialRelevance(GetScene()->GetShaderPlatform());
@@ -530,12 +531,9 @@ void FMeshEntityComponentImpl_Skinned::UpdateRenderProxy(float DeltaTime)
 	Super::UpdateRenderProxy(DeltaTime);
 }
 
-UMaterialInterface* FMeshEntityComponentImpl_Skinned::GetMaterial(int32 MaterialIndex) const
+IMaterial* FMeshEntityComponentImpl_Skinned::GetMaterial(int32 MaterialIndex) const
 {
-	// Hand out the source asset: materials sharing an asset are indistinguishable to a
-	// UMaterialInterface-typed caller, and a UMaterialInterface is its own source asset.
-	IMaterial* Material = FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
-	return Material ? Material->GetSourceAsset() : nullptr;
+	return FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
 }
 
 int32 FMeshEntityComponentImpl_Skinned::GetNumMaterials() const

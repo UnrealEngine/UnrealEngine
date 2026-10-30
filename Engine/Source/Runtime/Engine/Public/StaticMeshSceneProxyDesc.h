@@ -4,6 +4,9 @@
 
 #include "PrimitiveSceneProxyDesc.h"
 #include "Components/StaticMeshComponent.h" // STATICMESH_ENABLE_DEBUG_RENDERING
+#include "Templates/Requires.h"
+
+#include <type_traits>
 
 class IMaterial;
 class UBodySetup;
@@ -22,6 +25,17 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	TArray<IMaterial*> OverrideMaterials;
 
 	ENGINE_API void SetOverrideMaterials(TConstArrayView<TObjectPtr<UMaterialInterface>> InMaterials);
+
+	/** Stores any IMaterial-implementing element type; templated because implementers can live in modules this desc cannot name. */
+	template <typename MaterialType UE_REQUIRES(std::is_convertible_v<MaterialType*, IMaterial*>)>
+	void SetOverrideMaterials(const TArray<TObjectPtr<MaterialType>>& InMaterials)
+	{
+		OverrideMaterials.Reset(InMaterials.Num());
+		for (const TObjectPtr<MaterialType>& Material : InMaterials)
+		{
+			OverrideMaterials.Add(Material);
+		}
+	}
 
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 	TArray<UMaterialCacheVirtualTexture*> MaterialCacheTextures;

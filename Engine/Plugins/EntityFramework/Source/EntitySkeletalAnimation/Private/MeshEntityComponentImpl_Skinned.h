@@ -118,7 +118,7 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	virtual void InitializeSceneProxyDescDynamicProperties() override;
 	virtual UBodySetup* GetBodySetup() const override;
 	virtual int32 GetNumMaterials() const override;
-	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
+	virtual IMaterial* GetMaterial(int32 MaterialIndex) const override;
 	virtual void SetParameterFromProperty(const FProperty* InProperty) override;
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override { return SceneProxyDesc; }
 	virtual void UpdateRenderProxy(float DeltaTime) override;

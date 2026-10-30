@@ -120,6 +120,14 @@ namespace verse {
 		UE_API UMaterialInterface* GetUEMaterial(int32 Index = 0) const;
 		UE_API void GetUEMaterials(TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const;
 
+		/** The slot-aligned materials. An entry is null only when the slot has no generated Verse field
+		    (the class doesn't model it) and no SetMaterial call targeted it; such a slot renders the mesh's
+		    own material. Modeled slots are never null: Verse initializes their fields with class defaults. */
+		const TArray<TObjectPtr<verse::material>>& GetSlotMaterials() const
+		{
+			return Materials;
+		}
+
 #if WITH_EDITOR
 		/**
 		Internal only setter used to force a Verse mesh component's materials array to match a UE mesh component's array
