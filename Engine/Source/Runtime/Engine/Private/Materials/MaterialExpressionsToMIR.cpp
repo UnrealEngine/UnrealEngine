@@ -283,7 +283,6 @@
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRExtern.h"
-#include "Materials/MIR/MIRInternal.h"
 #include "Materials/MIRToHLSLTranslator.h"
 #include "MaterialCacheDefinitions.h"
 #include "Misc/MemStackUtility.h"
@@ -426,28 +425,17 @@ bool UMaterialExpressionError::IsResultMaterialAttributes(int32 OutputIndex, TMa
 
 void UMaterialExpressionMaterialFunctionCall::Build(MIR::FEmitter& Em)
 {
-	if (!MaterialFunction)
-	{
-		FString Message = TEXT("Missing Material Function");
-		MIR::Internal::AppendMissingPackageDependencies(this, Message);
-		FValueRef MissingFunctionError = Em.Error(Message);
-		for (int32 OutputIndex = 0; OutputIndex < GetOutputs().Num(); ++OutputIndex)
-		{
-			Em.Output(OutputIndex, MissingFunctionError);
-		}
-		return;
-	}
-
 	MIR::TTemporaryArray<MIR::FSubgraphOutputMapping> OutputMappings{ FunctionOutputs.Num() };
 	for (int i = 0; i < FunctionOutputs.Num(); ++i)
 	{
 		OutputMappings[i].Expression  = FunctionOutputs[i].ExpressionOutput.Get();
 		OutputMappings[i].OutputIndex = 0; // Note: UMaterialExpressionFunctionOutput have a single bypass expression output
 	}
+	const FName ScopeName = MaterialFunction ? MaterialFunction->GetFName() : NAME_None;
 	// Use the deprecated API to pass FunctionParameterInfo
 	// Then material parameters inside layer/blend functions are correctly scoped with {Name, LayerParameter/BlendParameter, Index}.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Em.Subgraph(MaterialFunction->GetFName(), FunctionInputs.Num(), OutputMappings, FunctionParameterInfo);
+	Em.Subgraph(ScopeName, FunctionInputs.Num(), OutputMappings, FunctionParameterInfo);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 

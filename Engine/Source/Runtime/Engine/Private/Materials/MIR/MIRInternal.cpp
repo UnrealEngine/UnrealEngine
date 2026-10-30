@@ -1,12 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MIR/MIRInternal.h"
-
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MaterialExpression.h"
-#include "Misc/PackageName.h"
-#include "UObject/Package.h"
 
 #if WITH_EDITOR
 
@@ -79,35 +75,6 @@ void ReportError(FModule* Module, UMaterialExpression* Expression, const FSubgra
 	AppendSubgraphCallstack(Subgraph, Message);
 
 	Module->AddError(Expression, MoveTemp(Message), ReportIndex);
-}
-
-void AppendMissingPackageDependencies(const UObject* Object, FString& InOutMessage)
-{
-	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
-	if (!Object || !AssetRegistry)
-	{
-		return;
-	}
-
-	// The asset registry keeps the import table's dependencies even when the import failed to load.
-	const FName PackageName = Object->GetPackage()->GetFName();
-	TArray<FName> Dependencies;
-	AssetRegistry->GetDependencies(PackageName, Dependencies, UE::AssetRegistry::EDependencyCategory::Package);
-
-	FString Missing;
-	for (FName Dependency : Dependencies)
-	{
-		const FString DependencyName = Dependency.ToString();
-		if (!FPackageName::IsScriptPackage(DependencyName) && !FPackageName::IsVersePackage(DependencyName) && !FPackageName::DoesPackageExist(DependencyName))
-		{
-			Missing += Missing.IsEmpty() ? DependencyName : (TEXT(", ") + DependencyName);
-		}
-	}
-
-	if (!Missing.IsEmpty())
-	{
-		InOutMessage += FString::Printf(TEXT("\nMissing package dependencies are: %s"), *Missing);
-	}
 }
 
 } // namespace MIR::Internal

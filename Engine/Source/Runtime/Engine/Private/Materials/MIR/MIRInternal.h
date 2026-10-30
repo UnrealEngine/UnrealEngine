@@ -103,10 +103,6 @@ void ApplySubgraphParameterOverride(FModuleBuilder* Builder, FName ParameterName
 // Unified error reporter helper. Pushes the formatted error to the given Module.
 void ReportError(FModule* Module, UMaterialExpression* Expression, const FSubgraphContext* Subgraph, FString Message, uint32 ReportIndex = MAX_uint32);
 
-// Appends the packages that Object's package depends on but that do not exist on disk, e.g. a material function that failed to load.
-// Appends nothing if there are none. Slow, only call when reporting an error.
-void AppendMissingPackageDependencies(const UObject* Object, FString& InOutMessage);
-
 } // namespace MIR::Internal
 
 #endif // #if WITH_EDITOR
