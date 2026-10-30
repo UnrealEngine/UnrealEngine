@@ -373,8 +373,10 @@ namespace uba
 
 		if (messageSize == MessageKeepAliveSize) // Keep alive message
 		{
+			// Must not block here: this recv thread would stop reading while a worker's send on this connection waits for the server to read,
+			// and the server can be waiting for us to read before it does
 			u8 data[6] = { SystemMessageType_KeepAlive, 0, 1, 0, 0, 0 };
-			NetworkBackend::SendContext sendContext;
+			NetworkBackend::SendContext sendContext(NetworkBackend::SendFlags_NoWait);
 			return connection.backend->Send(client.m_logger, connection.backendConnection, data, sizeof(data), sendContext, TC("KeepAliveNoResponse"));
 		}
 
@@ -408,10 +410,8 @@ namespace uba
 
 		if (messageSize > msg->m_responseCapacity)
 		{
-			u8 serviceIdAndMessageType = msg->m_sendWriter->GetData()[0];
-			u8 serviceId = serviceIdAndMessageType >> 6;
-			u8 messageType = serviceIdAndMessageType & 0b111111;
-			client.m_logger.Error(TC("Message size is %u but reader capacity is only %u (serviceId %u, messageType %u)"), messageSize, msg->m_responseCapacity, u32(serviceId), u32(messageType));
+			const tchar* name = msg->m_sendWriter ? MessageToString(msg->GetServiceId(), msg->GetMessageType()).data : TC("BatchResponse"); // InitReceive slots have no send writer
+			client.m_logger.Error(TC("Message size is %u but reader capacity is only %u (%s)"), messageSize, msg->m_responseCapacity, name);
 			msg->m_error = 1;
 			msg->Done();
 			return false;
@@ -653,7 +653,7 @@ namespace uba
 			lss.Leave();
 			logger.Info(TC("  Active messages"));
 			u64 now = GetTime();
-			struct ActiveMessageSummary { u8 serviceId; u8 messageType; u64 longestWait; };
+			struct ActiveMessageSummary { u8 serviceId; u8 messageType; bool receiveOnly; u32 count; u64 longestWait; };
 			Vector<ActiveMessageSummary> summaries;
 			for (auto m : m_activeMessages)
 				if (m)
@@ -662,24 +662,30 @@ namespace uba
 					#if UBA_TRACK_NETWORK_TIMES
 					sendTime = m->m_sendTime;
 					#endif
+					bool receiveOnly = !m->m_sendWriter; // InitReceive slots of a batch have no request of their own, so no service/type to decode
 					auto serviceId = m->GetServiceId();
 					auto messageType = m->GetMessageType();
 					ActiveMessageSummary* summary = nullptr;
 					for (auto& candidate : summaries)
-						if (candidate.serviceId == serviceId && candidate.messageType == messageType)
+						if (candidate.serviceId == serviceId && candidate.messageType == messageType && candidate.receiveOnly == receiveOnly)
 						{
 							summary = &candidate;
 							break;
 						}
 					if (!summary)
 					{
-						summaries.push_back({serviceId, messageType, 0});
+						summaries.push_back({serviceId, messageType, receiveOnly, 0, 0});
 						summary = &summaries.back();
 					}
-					summary->longestWait = Max(summary->longestWait, now - sendTime);
+					++summary->count;
+					if (sendTime) // Zero when not sent yet or not tracked
+						summary->longestWait = Max(summary->longestWait, now - sendTime);
 				}
 			for (const auto& summary : summaries)
-				logger.Info(TC("     %s: %s"), MessageToString(summary.serviceId, summary.messageType).data, TimeToText(summary.longestWait).str);
+			{
+				const tchar* name = summary.receiveOnly ? TC("BatchResponse") : MessageToString(summary.serviceId, summary.messageType).data;
+				logger.Info(TC("     %s x%u: %s"), name, summary.count, summary.longestWait ? TimeToText(summary.longestWait).str : TC("unknown"));
+			}
 		}
 
 		for (auto& kv : backends)
@@ -1012,6 +1018,9 @@ namespace uba
 				rm.m_connection = &connection;
 				rm.m_cryptoIV = connection.cryptoIV;
 				rm.m_sendContext.flags = NetworkBackend::SendFlags_ExternalWait;
+				#if UBA_TRACK_NETWORK_TIMES
+				rm.m_sendTime = GetTime(); // Waits from here like the batch request itself, so Validate can show its age
+				#endif
 				if (i)
 					writer.WriteU16(id);
 				++i;

@@ -98,7 +98,7 @@ namespace uba
 		void ThreadRecv(Connection& connection);
 		void ThreadSend(Connection& connection);
 		bool HandleSendError(Connection& connection, Logger& logger, const tchar* hint);
-		bool SendSocket(Connection& connection, Logger& logger, const void* b, u64 bufferLen, const tchar* hint);
+		bool SendSocket(Connection& connection, Logger& logger, const void* b, u64 bufferLen, const tchar* hint, bool noWait);
 		bool RecvSocket(Connection& connection, RecvCache& recvCache, void* b, u32& bufferLen, const tchar* hint, bool isFirstCall, bool allowLess);
 
 		#if UBA_FIND_MEM_LEAK

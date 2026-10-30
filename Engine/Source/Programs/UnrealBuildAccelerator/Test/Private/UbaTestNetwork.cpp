@@ -564,5 +564,108 @@ namespace uba
 		CHECK_TRUE(disconnectCalled);
 		return true;
 	}
+
+	static bool RunNoWaitSendWhileBlocked(LoggerWithWriter& logger, u16 port, bool blockingSockets, bool threadedSend)
+	{
+		// A recv thread answering a keepalive must not wait behind another send that is stuck on a peer that stops
+		// reading; the peer can be waiting for that recv thread to read before it reads again
+		WSADATA wsaData;
+		CHECK_TRUE(WSAStartup(MAKEWORD(2, 2), &wsaData) == 0);
+		auto wsaCleanup = MakeGuard([]() { WSACleanup(); });
+		SOCKET listenSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		CHECK_TRUE(listenSocket != INVALID_SOCKET);
+		auto closeListen = MakeGuard([&]() { closesocket(listenSocket); });
+		sockaddr_in addr = {};
+		addr.sin_family = AF_INET;
+		addr.sin_port = htons(port);
+		addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		CHECK_TRUE(bind(listenSocket, (sockaddr*)&addr, sizeof(addr)) == 0);
+		CHECK_TRUE(listen(listenSocket, 1) == 0);
+
+		NetworkBackendTcpCreateInfo info(logger.m_writer);
+		info.forceBlockingSockets = blockingSockets;
+		info.useOverlappedSend = false;
+		Event disconnected(EventResetType_Manual); // Outlives client, whose destructor can still run the disconnect callback
+		void* connection = nullptr;
+		NetworkBackendTcp client(info);
+
+		CHECK_TRUE(client.Connect(logger, TC("127.0.0.1"), [&](void* c, const sockaddr&, bool*)
+			{
+				client.SetDisconnectCallback(c, &disconnected, [](void* context, const Guid&, void*) { ((Event*)context)->Set(); });
+				client.SetRecvCallbacks(c, nullptr, 1, [](void*, const Guid&, u8*, void*&, u8*&, u32&) { return true; }, nullptr, TC("NoWaitSend"));
+				if (threadedSend)
+					client.SetThreadedSend(c);
+				connection = c;
+				return true;
+			}, port));
+
+		SOCKET peer = accept(listenSocket, nullptr, nullptr);
+		CHECK_TRUE(peer != INVALID_SOCKET);
+		auto closePeer = MakeGuard([&]() { closesocket(peer); });
+		int recvBufferSize = 64 * 1024;
+		setsockopt(peer, SOL_SOCKET, SO_RCVBUF, (const char*)&recvBufferSize, sizeof(recvBufferSize));
+
+		Event sendReturned(EventResetType_Manual);
+		Atomic<u64> sendCount = 0;
+		Thread sender([&]()
+			{
+				Vector<u8> data(32 * 1024 * 1024);
+				while (true)
+				{
+					NetworkBackend::SendContext sendContext;
+					if (!client.Send(logger, connection, data.data(), u32(data.size()), sendContext, TC("BlockedSend")))
+						break;
+					++sendCount;
+				}
+				sendReturned.Set();
+				return 0;
+			});
+
+		u64 lastCount = ~0ull;
+		u32 unchangedMs = 0;
+		for (u32 waitedMs = 0; waitedMs < 5000 && unchangedMs < 300 && !sendReturned.IsSet(0); waitedMs += 50)
+		{
+			Sleep(50);
+			u64 count = sendCount;
+			unchangedMs = count == lastCount ? unchangedMs + 50 : 0;
+			lastCount = count;
+		}
+		bool sendBlocked = unchangedMs >= 300 && !sendReturned.IsSet(0);
+
+		Event noWaitReturned(EventResetType_Manual);
+		Atomic<bool> noWaitResult = false;
+		Thread noWaitSender([&]()
+			{
+				u8 data[6] = { SystemMessageType_KeepAlive, 0, 1, 0, 0, 0 };
+				NetworkBackend::SendContext sendContext(NetworkBackend::SendFlags_NoWait);
+				noWaitResult = client.Send(logger, connection, data, sizeof(data), sendContext, TC("NoWaitSend"));
+				noWaitReturned.Set();
+				return 0;
+			});
+		bool noWaitReturnedInTime = noWaitReturned.IsSet(2000);
+
+		client.Shutdown(connection);
+		bool sendReleased = sendReturned.IsSet(10000);
+		bool disconnectCalled = disconnected.IsSet(10000);
+
+		closePeer.Execute(); // A send that shutdown failed to release fails here instead of hanging the join
+		sender.Wait();
+		noWaitSender.Wait();
+
+		CHECK_TRUEF(sendBlocked, TC("Send never blocked, so a blocked send was not exercised"));
+		CHECK_TRUEF(noWaitReturnedInTime, TC("NoWait send waited behind the blocked send"));
+		CHECK_TRUE(noWaitResult);
+		CHECK_TRUEF(sendReleased, TC("Shutdown did not release the blocked send"));
+		CHECK_TRUE(disconnectCalled);
+		return true;
+	}
+
+	UBA_TEST(Network, NoWaitSendWhileBlocked)
+	{
+		CHECK_TRUEF(RunNoWaitSendWhileBlocked(logger, 1246, true, false), TC("Blocking sockets"));
+		CHECK_TRUEF(RunNoWaitSendWhileBlocked(logger, 1247, false, false), TC("Non-blocking sockets"));
+		CHECK_TRUEF(RunNoWaitSendWhileBlocked(logger, 1248, false, true), TC("Threaded send"));
+		return true;
+	}
 	#endif
 }

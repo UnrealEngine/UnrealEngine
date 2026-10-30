@@ -445,7 +445,7 @@ namespace uba
 		auto& conn = *(Connection*)connection;
 		sendContext.isUsed = true;
 
-		bool res = SendSocket(conn, logger, data, dataSize, sendHint);
+		bool res = SendSocket(conn, logger, data, dataSize, sendHint, (sendContext.flags & SendFlags_NoWait) != 0);
 
 		sendContext.isFinished = true;
 
@@ -1533,7 +1533,7 @@ namespace uba
 		return true;
 	}
 
-	bool NetworkBackendTcp::SendSocket(Connection& connection, Logger& logger, const void* b, u64 bufferLen, const tchar* hint)
+	bool NetworkBackendTcp::SendSocket(Connection& connection, Logger& logger, const void* b, u64 bufferLen, const tchar* hint, bool noWait)
 	{
 		#if UBA_EMULATE_BAD_INTERNET
 		if ((rand() % 10000) == 0)
@@ -1545,7 +1545,8 @@ namespace uba
 
 		if (auto context = connection.threadedSendContext)
 		{
-			if (u64 maxQueued = context->handoffMaxQueuedBytes)
+			u64 maxQueued = context->handoffMaxQueuedBytes;
+			if (maxQueued || noWait) // noWait copies and returns at enqueue even without handoff, and never waits for budget
 			{
 				u8* mem = new u8[sizeof(SendBlock) + bufferLen];
 				auto block = new (mem) SendBlock { mem + sizeof(SendBlock), u32(bufferLen), nullptr, {}, u32(bufferLen) };
@@ -1567,7 +1568,7 @@ namespace uba
 						return false;
 					}
 					u64 queued = context->handoffQueuedBytes;
-					if (queued && queued + bufferLen > maxQueued) // an empty queue always accepts, so a block larger than the budget still goes through
+					if (!noWait && queued && queued + bufferLen > maxQueued) // an empty queue always accepts, so a block larger than the budget still goes through
 					{
 						context->handoffDrainEvent.Reset();
 						queueLock.Leave();
@@ -1576,7 +1577,7 @@ namespace uba
 							context->handoffDrainEvent.IsSet();
 						continue;
 					}
-					if (u64 maxTotal = m_maxTotalHandoffBytes; maxTotal && m_totalHandoffBytes && m_totalHandoffBytes + bufferLen > maxTotal)
+					if (u64 maxTotal = m_maxTotalHandoffBytes; !noWait && maxTotal && m_totalHandoffBytes && m_totalHandoffBytes + bufferLen > maxTotal)
 					{
 						m_totalHandoffDrainEvent.Reset();
 						queueLock.Leave();
@@ -1745,7 +1746,15 @@ namespace uba
 		}
 #endif
 
-		SCOPED_FUTEX(connection.sendLock, lock);
+		if (noWait)
+		{
+			if (!connection.sendLock.TryEnter()) // Another send holds the socket; its bytes reach the peer and prove the same liveness
+				return true;
+		}
+		else
+			connection.sendLock.Enter();
+		auto lockGuard = MakeGuard([&]() { connection.sendLock.Leave(); });
+
 		Socket socket = connection.socket;
 		if (socket == InvalidSocket)
 			return false;
@@ -1762,6 +1771,10 @@ namespace uba
 				left -= sent;
 				continue;
 			}
+
+			bool retry;
+			if (noWait && left == bufferLen && SocketShouldPoll(&retry)) // Socket buffer is full; the bytes in it reach the peer first. A partial send must finish to keep the framing
+				return true;
 
 			if (!HandleSendError(connection, logger, hint))
 				return false;

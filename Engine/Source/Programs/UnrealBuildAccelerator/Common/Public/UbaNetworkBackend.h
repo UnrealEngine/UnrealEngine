@@ -34,6 +34,7 @@ namespace uba
 		{
 			SendFlags_Async = 1 << 0, 	// Data is sent async and call is returned before data has been transmitted. (can be used inside recv callbacks). Will make copy of data
 			SendFlags_ExternalWait = 1 << 1,	// Same as async but will not do any copies of context or data. Assumes something outside is handling the waiting
+			SendFlags_NoWait = 1 << 2,	// Never blocks: the data is copied into the send thread's queue, or dropped (returning true) when another send holds the socket or the socket buffer is full. Only for liveness messages sent from recv callbacks, where bytes already going out prove the same thing. Overlapped (windows) sends still wait for completion
 		};
 		struct SendContext;
 
