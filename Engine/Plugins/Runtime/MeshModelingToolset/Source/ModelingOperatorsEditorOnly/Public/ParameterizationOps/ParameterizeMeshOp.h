@@ -78,6 +78,10 @@ public:
 
 	EParamOpBackend Method = EParamOpBackend::UVAtlas;
 
+	// Whether the UVAtlas backend is compiled in (it is currently Win64-only). When it is not,
+	// requesting EParamOpBackend::UVAtlas falls back to XAtlas.
+	static UE_API bool IsUVAtlasAvailable();
+
 	// set ability on protected transform.
 	void SetTransform(const FTransformSRT3d& XForm)
 	{

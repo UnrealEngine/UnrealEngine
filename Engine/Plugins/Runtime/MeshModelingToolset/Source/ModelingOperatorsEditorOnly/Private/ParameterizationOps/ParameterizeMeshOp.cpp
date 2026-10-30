@@ -245,14 +245,31 @@ void FParameterizeMeshOp::LayoutToUDIMByPolygroup(FDynamicMesh3& InOutMesh, UE::
 	TArray<int32> Tiles;
 	TidsPerTile.GetKeys(Tiles);
 	Tiles.Sort();
+	int32 NumFailedTiles = 0;
 	for (int32 FlatGroupID = 0; FlatGroupID < Tiles.Num(); ++FlatGroupID)
 	{
 		FVector2i TilePos;
 		TilePos.X = FlatGroupID % 10;
 		TilePos.Y = FlatGroupID / 10;
 
-		ensure(UVEditor.UDIMPack(Width, StandardPackGutter, TilePos, TidsPerTile.Find(Tiles[FlatGroupID])));
+		if (UVEditor.UDIMPack(Width, StandardPackGutter, TilePos, TidsPerTile.Find(Tiles[FlatGroupID])) == false)
+		{
+			NumFailedTiles++;
+		}
 	}
+
+	// Pack failure is data-dependent and non-fatal: the failed tiles' islands keep their input layout
+	if (NumFailedTiles > 0)
+	{
+		NewResultInfo.AddWarning(FGeometryWarning(0, FText::Format(
+			LOCTEXT("UDIMPackFailed", "UDIM layout failed to pack islands for {0} tile(s)"), NumFailedTiles)));
+	}
+}
+
+
+bool FParameterizeMeshOp::IsUVAtlasAvailable()
+{
+	return !NO_UVATLAS;
 }
 
 
