@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TickEvents.h"
+#include "Engine/World.h"
 #include "ExecutionEngine.h"
+#include "ExecutionManager.h"
 #include "VerseExecution.h"
 #include "SceneGraph.tick_events.gen.ipp"
 
@@ -11,11 +13,35 @@ TICK_EVENTS_IMPL();
 
 void tick_events::Init(TNotNull<const UWorldExecutionSubsystem*> ForWorld) const
 {
-	PrePhysics->SetPhase(ForWorld->PrePhysics.ExecutionPhase);
-	StartPhysics->SetPhase(ForWorld->StartPhysics.ExecutionPhase);
-	DuringPhysics->SetPhase(ForWorld->DuringPhysics.ExecutionPhase);
-	EndPhysics->SetPhase(ForWorld->EndPhysics.ExecutionPhase);
-	PostPhysics->SetPhase(ForWorld->PostPhysics.ExecutionPhase);
+	const UWorld* World = ForWorld->GetWorld();
+	PrePhysics->SetTickEventsPhase(ForWorld->PrePhysics.ExecutionPhase, World, TG_PrePhysics);
+	StartPhysics->SetTickEventsPhase(ForWorld->StartPhysics.ExecutionPhase, World, TG_StartPhysics);
+	DuringPhysics->SetTickEventsPhase(ForWorld->DuringPhysics.ExecutionPhase, World, TG_DuringPhysics);
+	EndPhysics->SetTickEventsPhase(ForWorld->EndPhysics.ExecutionPhase, World, TG_EndPhysics);
+	PostPhysics->SetTickEventsPhase(ForWorld->PostPhysics.ExecutionPhase, World, TG_PostPhysics);
+	// Deliberately unbound from the world's EndFrame window, as before: its handlers run from the global execution manager
+	EndFrame->SetTickEventsPhase(nullptr, World, TG_EndFrame);
+}
+
+tick_events* tick_events::FindForWorld(const UWorld* World)
+{
+	// The member, not GetTickEvents: this must answer null before Initialize and after Deinitialize
+	const UWorldExecutionSubsystem* Execution = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr;
+	return Execution ? Execution->TickEvents.Get() : nullptr;
+}
+
+execution_listenable* tick_events::GetPhaseListenable(ETickingGroup Group) const
+{
+	switch (Group)
+	{
+	case TG_PrePhysics: return PrePhysics.Get().Get();
+	case TG_StartPhysics: return StartPhysics.Get().Get();
+	case TG_DuringPhysics: return DuringPhysics.Get().Get();
+	case TG_EndPhysics: return EndPhysics.Get().Get();
+	case TG_PostPhysics: return PostPhysics.Get().Get();
+	case TG_EndFrame: return EndFrame.Get().Get();
+	default: return nullptr;
+	}
 }
 
 void tick_events::DeInit()
@@ -25,5 +51,6 @@ void tick_events::DeInit()
 	DuringPhysics->ClearSubscriptions();
 	EndPhysics->ClearSubscriptions();
 	PostPhysics->ClearSubscriptions();
+	EndFrame->ClearSubscriptions();
 }
 }

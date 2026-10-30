@@ -9,7 +9,6 @@
 #include "Cadence/CadenceReports.h"
 #include "Cadence/CadenceInputSubsystem.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
-#include "Cadence/CadencePawnTrackingProvider.h"
 /** Cadence supplies frame numbers, bounds buffer, and drives replay. */
 #include "CadencePlayerInput.h"
 #include "Components/PrimitiveComponent.h"
@@ -764,7 +763,7 @@ uint64 UCadenceSubsystem::GetLocalInputFrameKey(const UWorld* World)
 	return ResolveRecorderFrameKey(World);
 }
 
-void UCadenceSubsystem::ExecutePredictedStep(UWorld* World, float DeltaTime)
+void UCadenceSubsystem::ExecutePredictedStep(UWorld* World, float DeltaTime, const FCadenceActiveReplay* Replay)
 {
 	{
 		/** ON_SCOPE_EXIT for bInTick (bitfield, no ref binding); an early return must not leave the world marked mid-tick. */
@@ -775,7 +774,13 @@ void UCadenceSubsystem::ExecutePredictedStep(UWorld* World, float DeltaTime)
 		/** TickGroup affects kinematic deferral; TG_PrePhysics keeps the step's updates immediate. */
 		TGuardValue<TEnumAsByte<ETickingGroup>> TickGroupGuard(World->TickGroup, TG_PrePhysics);
 
-		RunPredictedTicks(DeltaTime);
+		/** A replayed frame's input re-fires first, where the forward frame's input preceded everything. */
+		if (Replay != nullptr)
+		{
+			RefireReplayInput(*Replay);
+		}
+
+		PredictedStep.Broadcast(DeltaTime);
 	}
 
 	/** Grouped component moves land in this step, not a later one. */
@@ -886,7 +891,7 @@ void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCach
 	}
 	World->DeltaTimeSeconds = static_cast<float>(PartialDt);
 
-	ExecutePredictedStep(World, static_cast<float>(PartialDt));
+	ExecutePredictedStep(World, static_cast<float>(PartialDt), nullptr);
 
 	World->TimeSeconds = HeadTimeSeconds;
 	World->UnpausedTimeSeconds = HeadUnpausedTimeSeconds;
@@ -999,9 +1004,7 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 		InputBuffer->CaptureAndSendLocalInput(CadenceFrameNumber);
 	}
 
-	/** After the tick, so the frame's input, local or raised by the server inside it, precedes the step it feeds. */
 	const float FrameDt = World->DeltaTimeSeconds;
-	ExecutePredictedStep(World, FrameDt);
 	LastVariableFrameDt = FrameDt;
 
 	/** Client-only cache: the server never compares. */
@@ -1060,8 +1063,7 @@ void UCadenceSubsystem::DumpState() const
 		(unsigned long long)S.TotalGameThreadResims, (unsigned long long)S.TotalGTReplayFrames);
 	UE_LOGF(LogCadence, Display, "  clamp: %llu frame(s), %.1f ms of simulated time discarded",
 		(unsigned long long)S.TotalClampedFrames, S.TotalDiscardedSeconds * 1000.0);
-	UE_LOGF(LogCadence, Display, "  predictedTicks=%d  declaredFullResimBodies=%d",
-		PredictedTicks.Num(), DeclaredFullResimObjects.Num());
+	UE_LOGF(LogCadence, Display, "  declaredFullResimBodies=%d", DeclaredFullResimObjects.Num());
 
 	/** Log SpawnedManagers to surface spawn/reconcile failures behind tick-offset issues. */
 	UE_LOGF(LogCadence, Display, "  SpawnedManagers (server, per parent connection): %d", SpawnedManagers.Num());
@@ -2014,124 +2016,6 @@ void UCadenceSubsystem::ServerPushOwnerStates(UWorld* World, UCadenceStateCacheS
 	}
 }
 
-void FCadencePredictedTickBucket::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-{
-	/** The variable frame runs the predicted step after World->Tick, once every input raised inside it has landed. */
-	if (Owner != nullptr && Owner->EngagedFrameModel != ECadenceFrameModel::VariableFrame)
-	{
-		Owner->RunPredictedTicks(DeltaTime);
-	}
-}
-
-void FCadencePredictedTickBucket::ForEachNestedTick(TFunctionRef<void(FTickFunction&)> InFunc) const
-{
-	if (Owner == nullptr)
-	{
-		return;
-	}
-	for (FTickFunction* TickFunction : Owner->PredictedTicks)
-	{
-		if (TickFunction != nullptr)
-		{
-			InFunc(*TickFunction);
-		}
-	}
-}
-
-FString FCadencePredictedTickBucket::DiagnosticMessage()
-{
-	return TEXT("FCadencePredictedTickBucket");
-}
-
-FName FCadencePredictedTickBucket::DiagnosticContext(bool bDetailed)
-{
-	return FName("CadencePredictedTicks");
-}
-
-void UCadenceSubsystem::RunPredictedTicks(float DeltaTime)
-{
-	check(IsInGameThread());
-
-	/** Predicted ticks are replayed, so a force they apply from input consumed here is input-driven too; the capture stands down itself on a replayed frame. */
-	BeginInputDispatchCapture();
-	ON_SCOPE_EXIT{ EndInputDispatchCapture(CadenceFrameNumber); };
-
-	/** LEVELTICK_All on both forward and replay; replay runs same work. The walk position is a member so registry edits from inside a tick keep it on the same entries. */
-	const int32 PrevWalkIndex = PredictedTickWalkIndex;
-	const int32 PrevWalkEnd = PredictedTickWalkEnd;
-	ON_SCOPE_EXIT{ PredictedTickWalkIndex = PrevWalkIndex; PredictedTickWalkEnd = PrevWalkEnd; };
-	PredictedTickWalkEnd = PredictedTicks.Num();
-	for (PredictedTickWalkIndex = 0; PredictedTickWalkIndex < PredictedTickWalkEnd && PredictedTickWalkIndex < PredictedTicks.Num(); ++PredictedTickWalkIndex)
-	{
-		FTickFunction* TickFunction = PredictedTicks[PredictedTickWalkIndex];
-		if (TickFunction == nullptr)
-		{
-			continue;
-		}
-
-		/** Enrolled tick MUST be disabled (hard crash from double-queue): disable AFTER OnRegister (Activate enables there), not from OnRegister. */
-		if (TickFunction->IsTickFunctionEnabled())
-		{
-			UE_CADENCE_LOG(Warning, "Predicted tick '%ls' is enrolled in the Cadence registry but is still ENABLED, so the tick manager is dispatching it too. Skipping it here - it must be disabled AFTER UActorComponent::RegisterComponentTickFunctions (which enables it), not from OnRegister.",
-				*TickFunction->DiagnosticMessage());
-			continue;
-		}
-
-		/** A tick registered during the walk lies past PredictedTickWalkEnd, so it first runs next frame, keeping forward and replay identical. */
-		TickFunction->ExecuteNestedTick(DeltaTime, LEVELTICK_All, ENamedThreads::GameThread, FGraphEventRef());
-	}
-}
-
-void UCadenceSubsystem::RegisterPredictedTick(FTickFunction* TickFunction)
-{
-	check(IsInGameThread());
-	if (TickFunction == nullptr)
-	{
-		return;
-	}
-
-	/** Assert here not in ExecuteNestedTick: names the wrong caller (would be intermittent otherwise). */
-	if (!ensureMsgf(!TickFunction->IsTickFunctionEnabled(),
-		TEXT("A predicted tick must be registered-but-DISABLED (SetTickFunctionEnable(false)) before RegisterPredictedTick: '%s'. Left enabled, the tick manager queues it in its tick group AND this registry nested-ticks it, which asserts inside ExecuteNestedTick and double-ticks in Shipping."),
-		*TickFunction->DiagnosticMessage()))
-	{
-		return;
-	}
-
-	PredictedTicks.AddUnique(TickFunction);
-
-	if (UWorld* World = GetWorld())
-	{
-		EnsurePredictedTickBucketRegistered(World);
-	}
-}
-
-void UCadenceSubsystem::UnregisterPredictedTick(FTickFunction* TickFunction)
-{
-	check(IsInGameThread());
-
-	/** RemoveAt preserves order (contract); a swap removal would silently reorder. */
-	const int32 RemovedIndex = PredictedTicks.Find(TickFunction);
-	if (RemovedIndex == INDEX_NONE)
-	{
-		return;
-	}
-	PredictedTicks.RemoveAt(RemovedIndex);
-
-	/** During a walk, keep the walk on the entries it has not reached, so removing a tick never skips the one after it. */
-	if (PredictedTickWalkIndex != INDEX_NONE)
-	{
-		if (RemovedIndex <= PredictedTickWalkIndex)
-		{
-			--PredictedTickWalkIndex;
-		}
-		if (RemovedIndex < PredictedTickWalkEnd)
-		{
-			--PredictedTickWalkEnd;
-		}
-	}
-}
-
 void UCadenceSubsystem::InstallMovementHandler(UWorld* World)
 {
 	check(IsInGameThread());
@@ -2157,12 +2041,6 @@ void UCadenceSubsystem::ReleaseMovementHandler(UWorld* World)
 	ReplicatedMovementHandler.Reset();
 }
 
-bool UCadenceSubsystem::IsPredictedTickRegistered(const FTickFunction* TickFunction) const
-{
-	/** Linear search (plain Contains, not TSet): registry's ORDER is its contract; array is authoritative. */
-	return TickFunction != nullptr && PredictedTicks.Contains(TickFunction);
-}
-
 bool UCadenceSubsystem::IsResimulatingFrame(const UWorld* World)
 {
 	if (World == nullptr)
@@ -2171,51 +2049,6 @@ bool UCadenceSubsystem::IsResimulatingFrame(const UWorld* World)
 	}
 	const UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>();
 	return Cadence != nullptr && Cadence->bResimulatingFrame;
-}
-
-void UCadenceSubsystem::EnsurePredictedTickBucketRegistered(UWorld* World)
-{
-	check(IsInGameThread());
-
-	ULevel* PersistentLevel = World ? World->PersistentLevel.Get() : nullptr;
-	if (PersistentLevel == nullptr)
-	{
-		return;
-	}
-
-	if (!bPredictedTickBucketRegistered)
-	{
-		PredictedTickBucket.Owner = this;
-
-		/** TG_PrePhysics: predicted work runs in the stock group; membership is the registration, not a bespoke group. */
-		PredictedTickBucket.TickGroup = TG_PrePhysics;
-		PredictedTickBucket.EndTickGroup = TG_PrePhysics;
-		PredictedTickBucket.bCanEverTick = true;
-		PredictedTickBucket.bStartWithTickEnabled = true;
-		PredictedTickBucket.bTickEvenWhenPaused = false;
-		PredictedTickBucket.bAllowTickOnDedicatedServer = true;
-		PredictedTickBucket.bHighPriority = false;
-		PredictedTickBucket.RegisterTickFunction(PersistentLevel);
-
-		bPredictedTickBucketRegistered = true;
-
-		/** Input must be consumed before movement reads it, for every local player (split-screen included). */
-		OrderAfterLocalInput(PredictedTickBucket);
-	}
-}
-
-void UCadenceSubsystem::ReleasePredictedTickBucket()
-{
-	if (bPredictedTickBucketRegistered)
-	{
-		RemoveInputOrdering(PredictedTickBucket);
-		PredictedTickBucket.UnRegisterTickFunction();
-		PredictedTickBucket.Owner = nullptr;
-		bPredictedTickBucketRegistered = false;
-	}
-
-	/** Drop registrations: stale pointers would outlive torn-down components. */
-	PredictedTicks.Reset();
 }
 
 void UCadenceSubsystem::OrderAfterLocalInput(FTickFunction& TickFunction)
@@ -2242,25 +2075,6 @@ void UCadenceSubsystem::RemoveInputOrdering(FTickFunction& TickFunction)
 		SyncInputOrdering(InputOrderedTicks[Index], TConstArrayView<APlayerController*>());
 		InputOrderedTicks.RemoveAt(Index);
 	}
-}
-
-void UCadenceSubsystem::OrderAfterPredictedTicks(FTickFunction& TickFunction)
-{
-	check(IsInGameThread());
-
-	/** The bucket is registered on demand, and a prerequisite on an unregistered tick would order nothing. */
-	if (UWorld* World = GetWorld())
-	{
-		EnsurePredictedTickBucketRegistered(World);
-	}
-	TickFunction.AddPrerequisite(this, PredictedTickBucket);
-}
-
-void UCadenceSubsystem::RemovePredictedTicksOrdering(FTickFunction& TickFunction)
-{
-	check(IsInGameThread());
-
-	TickFunction.RemovePrerequisite(this, PredictedTickBucket);
 }
 
 void UCadenceSubsystem::RefreshInputTickOrdering()
@@ -2630,6 +2444,23 @@ void UCadenceSubsystem::GatherReplayPlayers(UWorld* World, UCadenceStateCacheSub
 	}
 }
 
+UCadenceSubsystem::FInputDispatchCaptureScope::FInputDispatchCaptureScope(const UWorld* World)
+	: Cadence(UCadenceSubsystem::GetActiveFor(World))
+{
+	if (Cadence != nullptr)
+	{
+		Cadence->BeginInputDispatchCapture();
+	}
+}
+
+UCadenceSubsystem::FInputDispatchCaptureScope::~FInputDispatchCaptureScope()
+{
+	if (Cadence != nullptr)
+	{
+		Cadence->EndInputDispatchCapture(Cadence->CadenceFrameNumber);
+	}
+}
+
 void UCadenceSubsystem::BeginInputDispatchCapture()
 {
 	check(IsInGameThread());
@@ -2779,6 +2610,45 @@ void UCadenceSubsystem::MarkObservedInputBodiesDirtyForMarshalling(Chaos::FPhysi
 	}
 }
 
+void UCadenceSubsystem::RefireReplayInput(const FCadenceActiveReplay& Replay)
+{
+	const FCadenceGameThreadReplayContext& ReplayContext = *Replay.Context;
+	UWorld* World = ReplayContext.World;
+	const uint64 ReplayFrame = Replay.ReplayFrame;
+
+	/** Re-fire the frame's input so the replay consumes what the forward pass did. */
+	if (ReplayContext.bVariableFrame)
+	{
+		RefireRecordedInput(World, ReplayFrame, ReplayContext.ReplayObjects);
+
+		/** Other players' input re-fires from the ring on the first replayed frame of each physics step, as forward did. */
+		/** A held level decays with its age there. */
+		const FCadenceFrameMeta* Meta = ReplayContext.StateCache != nullptr ? ReplayContext.StateCache->FindFrameMeta(ReplayFrame) : nullptr;
+		if (UCadenceInputSubsystem* RemoteInput = ReplayContext.InputBuffer; RemoteInput != nullptr && Meta != nullptr && Meta->ServerStamp != INDEX_NONE && ReplayFrame > 0)
+		{
+			const FCadenceFrameMeta* PreviousMeta = ReplayContext.StateCache ? ReplayContext.StateCache->FindFrameMeta(ReplayFrame - 1) : nullptr;
+			if (PreviousMeta == nullptr || PreviousMeta->ServerStamp != Meta->ServerStamp)
+			{
+				for (const FCadenceReplayPlayer& ReplayPlayer : Replay.ReplayPlayers)
+				{
+					if (ReplayPlayer.Mode == ECadenceReplayInput::RemoteSinks)
+					{
+						RemoteInput->FireResimInputForPlayer(ReplayPlayer, ReplayFrame, ReplayContext.ReplayObjects);
+					}
+				}
+			}
+		}
+	}
+	else if (UCadenceInputSubsystem* InputBuffer = ReplayContext.InputBuffer)
+	{
+		/** One entry per player, so no player's input fires twice in one frame. */
+		for (const FCadenceReplayPlayer& ReplayPlayer : Replay.ReplayPlayers)
+		{
+			InputBuffer->FireResimInputForPlayer(ReplayPlayer, ReplayFrame, ReplayContext.ReplayObjects);
+		}
+	}
+}
+
 void UCadenceSubsystem::ReplayGameThreadFrame(const FCadenceGameThreadReplayContext& ReplayContext, uint64 ReplayFrame, TConstArrayView<FCadenceReplayPlayer> ReplayPlayers)
 {
 	/** TRACE scope shows resim depth as wall-clock in Insights (per replayed frame, not per resim): depth determines if hitch. */
@@ -2800,8 +2670,6 @@ void UCadenceSubsystem::ReplayGameThreadFrame(const FCadenceGameThreadReplayCont
 
 	/** Guard scope ensures bResimulatingFrame cannot remain set if a resimulated tick throws or early-returns. */
 	TGuardValue<bool> ResimulatingGuard(bResimulatingFrame, true);
-
-	/** GFrameCounter NOT advanced (deliberate deletion): ExecuteNestedTick bypasses the tick-task-manager bookkeeping that required it. */
 
 	/** Restore world time for this frame so predicted ticks see correct time (not head frame's time); components cannot fix this themselves. */
 	const double HeadTimeSeconds = World->TimeSeconds;
@@ -2827,38 +2695,12 @@ void UCadenceSubsystem::ReplayGameThreadFrame(const FCadenceGameThreadReplayCont
 	}
 	World->DeltaTimeSeconds = static_cast<float>(FixedDeltaTime);
 
-	/** Re-fire the frame's input so the replay consumes what the forward pass did. */
-	if (ReplayContext.bVariableFrame)
-	{
-		RefireRecordedInput(World, ReplayFrame, ReplayContext.ReplayObjects);
+	FCadenceActiveReplay Replay;
+	Replay.Context = &ReplayContext;
+	Replay.ReplayFrame = ReplayFrame;
+	Replay.ReplayPlayers = ReplayPlayers;
 
-		/** Other players' input re-fires from the ring on the first replayed frame of each physics step, as the forward pass fired it; a held level decays with its age there. */
-		if (UCadenceInputSubsystem* RemoteInput = ReplayContext.InputBuffer; RemoteInput != nullptr && Meta != nullptr && Meta->ServerStamp != INDEX_NONE && ReplayFrame > 0)
-		{
-			const FCadenceFrameMeta* PreviousMeta = ReplayContext.StateCache ? ReplayContext.StateCache->FindFrameMeta(ReplayFrame - 1) : nullptr;
-			if (PreviousMeta == nullptr || PreviousMeta->ServerStamp != Meta->ServerStamp)
-			{
-				for (const FCadenceReplayPlayer& ReplayPlayer : ReplayPlayers)
-				{
-					if (ReplayPlayer.Mode == ECadenceReplayInput::RemoteSinks)
-					{
-						RemoteInput->FireResimInputForPlayer(ReplayPlayer, ReplayFrame, ReplayContext.ReplayObjects);
-					}
-				}
-			}
-		}
-	}
-	else if (UCadenceInputSubsystem* InputBuffer = ReplayContext.InputBuffer)
-	{
-		/** One entry per player, so no player's input fires twice in one frame. */
-		for (const FCadenceReplayPlayer& ReplayPlayer : ReplayPlayers)
-		{
-			InputBuffer->FireResimInputForPlayer(ReplayPlayer, ReplayFrame, ReplayContext.ReplayObjects);
-		}
-	}
-
-	/** Frame's simulation: same ordered registry walk as forward pass (one implementation). */
-	ExecutePredictedStep(World, static_cast<float>(FixedDeltaTime));
+	ExecutePredictedStep(World, static_cast<float>(FixedDeltaTime), &Replay);
 
 	World->TimeSeconds = HeadTimeSeconds;
 	World->UnpausedTimeSeconds = HeadUnpausedTimeSeconds;
@@ -3055,14 +2897,6 @@ void UCadenceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		World->SetWorldTickDriver(WorldTickDriver.Get());
 	}
 
-	/** Registered whether or not Cadence runs: the cache only diffs its providers while it does. */
-	if (UCadenceStateCacheSubsystem* StateCache = Collection.InitializeDependency<UCadenceStateCacheSubsystem>())
-	{
-		PawnTrackingProvider = MakeUnique<FCadencePawnTrackingProvider>();
-		StateCache->AddTrackingProvider(PawnTrackingProvider.Get());
-		PawnTrackingCache = StateCache;
-	}
-
 	/** Every world's recorder fires these; the handlers keep only this world's. */
 	RecorderBeginDispatchHandle = UCadencePlayerInput::OnBeginInputDispatch().AddUObject(this, &UCadenceSubsystem::HandleRecorderBeginDispatch);
 	RecorderEndDispatchHandle = UCadencePlayerInput::OnEndInputDispatch().AddUObject(this, &UCadenceSubsystem::HandleRecorderEndDispatch);
@@ -3128,13 +2962,6 @@ void UCadenceSubsystem::Deinitialize()
 	}
 	WorldTickDriver.Reset();
 
-	if (UCadenceStateCacheSubsystem* StateCache = PawnTrackingCache.Get())
-	{
-		StateCache->RemoveTrackingProvider(PawnTrackingProvider.Get());
-	}
-	PawnTrackingCache.Reset();
-	PawnTrackingProvider.Reset();
-
 	FCoreDelegates::OnBeginFrame.Remove(BeginFrameHandle);
 	BeginFrameHandle.Reset();
 
@@ -3164,9 +2991,6 @@ void UCadenceSubsystem::Deinitialize()
 	bFrameModelCheckArmed = false;
 	FrameModelPreArmFrames = 0;
 	bFrameModelEnsureFired = false;
-
-	/** Before Disengage: tick manager must stop before world destruction (ticks are component members). */
-	ReleasePredictedTickBucket();
 
 	/** Hand solver back and restore CVar overrides, so teardown cannot leave the solver owned. */
 	Disengage();

@@ -972,61 +972,6 @@ void UCadenceStateCacheSubsystem::RewindAllToFrame(uint64 RewindFrame, TArray<UO
 		Source->OnRewound_GameThread();
 		OutRestored.Add(Object);
 	}
-
-	/** OutRestored inherits declared order; replay, re-capture, and re-assert walk same order. */
-	WarnOnUntrackedPredictedChildren(OutRestored);
-}
-
-void UCadenceStateCacheSubsystem::WarnOnUntrackedPredictedChildren(const TArray<UObject*>& TrackedObjects)
-{
-	/** Untracked children tick in predicted group but replay without rewind: silent wrong answer. Actor attachment only; entity children rewind through their own sources. */
-	TArray<AActor*> AttachedChildren;
-	for (UObject* TrackedObject : TrackedObjects)
-	{
-		AActor* Tracked = Cast<AActor>(TrackedObject);
-		if (Tracked == nullptr)
-		{
-			continue;
-		}
-
-		AttachedChildren.Reset();
-		Tracked->GetAttachedActors(AttachedChildren, /*bResetArray*/ true, /*bRecursivelyIncludeAttachedActors*/ true);
-
-		for (AActor* Child : AttachedChildren)
-		{
-			if (Child == nullptr || FindSourceIdForObject(Child) != INDEX_NONE)
-			{
-				continue;
-			}
-
-			/** "In predicted set" = registered with predicted-tick registry (the set replay walks). */
-			const UCadenceSubsystem* Cadence = Child->GetWorld() ? Child->GetWorld()->GetSubsystem<UCadenceSubsystem>() : nullptr;
-			if (Cadence == nullptr)
-			{
-				continue;
-			}
-
-			bool bTicksInPredictedSet = Cadence->IsPredictedTickRegistered(&Child->PrimaryActorTick);
-			if (!bTicksInPredictedSet)
-			{
-				for (const UActorComponent* Component : Child->GetComponents())
-				{
-					if (Component != nullptr && Cadence->IsPredictedTickRegistered(&Component->PrimaryComponentTick))
-					{
-						bTicksInPredictedSet = true;
-						break;
-					}
-				}
-			}
-
-			if (bTicksInPredictedSet && !WarnedUntrackedPredictedChildren.Contains(Child))
-			{
-				WarnedUntrackedPredictedChildren.Add(Child);
-				UE_CADENCE_LOG(Warning, "[statecache] '%ls' is attached under tracked actor '%ls' and ticks in the predicted group, but is NOT registered with the state cache. A resim will re-run its tick without rewinding it, so it will integrate forward over frames it already simulated. Register it, or move it out of the predicted tick group.",
-					*GetNameSafe(Child), *GetNameSafe(Tracked));
-			}
-		}
-	}
 }
 
 bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObject* Object, uint64 LocalFrame, TConstArrayView<uint8> Bytes)

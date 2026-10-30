@@ -14,6 +14,8 @@
 #include "VerseInputEventsBase.h"
 #include "VersePredictsTypes.h"
 
+#include "CadenceSceneGraph.gen.ipp"
+
 namespace UE::CadenceSceneGraph::Private
 {
 	static UObjectReplicationBridge* FindReplicationBridge(UWorld* World)

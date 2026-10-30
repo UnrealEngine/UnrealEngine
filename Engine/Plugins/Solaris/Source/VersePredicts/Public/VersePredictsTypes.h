@@ -271,6 +271,9 @@ public:
 
 	VERSEPREDICTS_API void Invoke(const FVerseValue& Argument);
 
+	/// The Verse object the function is bound to.
+	UObject* GetSelfObject() const { return Func.GetUObject(); }
+
 private:
 	FVersePredictsNode Node;
 	FVerseFunction Func{EDefaultConstructVerseFunction::UnsafeDoNotUse};

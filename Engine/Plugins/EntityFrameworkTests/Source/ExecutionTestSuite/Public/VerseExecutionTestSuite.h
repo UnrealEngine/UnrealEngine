@@ -23,8 +23,10 @@ namespace verse
 		TPtr<int64> EventCounter;
 		TPtr<double> EventTime;
 		TPtr<int64> Counter2;
+		TPtr<int64> PredictsExecuteCounter;
 		void CountNextExecute();
 		void CountNextEvent();
+		void CountNextPredictsExecute();
 		static void ResetCounter();
 	};
 

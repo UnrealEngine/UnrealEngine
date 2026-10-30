@@ -14,15 +14,18 @@ public class Execution: ModuleRules
 			new string[]
 			{
 				"Core",
+				// ETickingGroup: ExecutionManager.h keys the EndFrame phase one past the engine's tick groups.
+				"Engine",
 				"VerseNative",
 				"VerseEngine",
+				// FVersePredictsFunction and FVersePredictsID in VerseExecution.h.
+				"VersePredicts",
 			});
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"CoreUObject",
 				"uLangCore",
-				"Engine",
 				"Verse",
 			});
 	}

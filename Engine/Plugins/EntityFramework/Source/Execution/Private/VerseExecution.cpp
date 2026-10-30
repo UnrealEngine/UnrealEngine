@@ -5,6 +5,8 @@
 #include "VerseRuntimeType.h"
 #include "VerseContentScope.h"
 #include "Cancelable.h"
+#include "Engine/World.h"
+#include "IVersePredictsModule.h"
 #include "VerseValue.h"
 #include "AutoRTFM.h"
 #include "SceneGraph.execution_subscription.gen.ipp"
@@ -56,12 +58,18 @@ namespace verse {
 
 	void execution_subscription::Cancel()
 	{
+		// Only a registration Predicts accepted is redone on rollback
+		const bool bWasRegisteredWithPredicts = PredictsFuncID.IsValid();
 		if (UnregisterFunction())
 		{
-			// Rollback needs to re-subscribe to the update
-			::Verse::Stm::OnRollback([this]()
+			// Rollback re-subscribes to the update and, for a <predicts> callback the server registered, registers it again
+			::Verse::Stm::OnRollback([this, bWasRegisteredWithPredicts]()
 			{
 				RegisterFunction();
+				if (execution_listenable* Listenable = Cast<execution_listenable>(Owner.Get()); Listenable != nullptr && bWasRegisteredWithPredicts && !PredictsFuncID.IsValid())
+				{
+					Listenable->RegisterWithPredicts(*this);
+				}
 			});
 
 			::Verse::Stm::OnCommit(
@@ -73,6 +81,29 @@ namespace verse {
 					}
 				});
 		}
+
+		// Here and not in UnregisterFunction: a GC-time unregister must not reach into Predicts
+		UnregisterFromPredicts();
+	}
+
+	void execution_subscription::Discard()
+	{
+		UnregisterFunction();
+		UnregisterFromPredicts();
+	}
+
+	void execution_subscription::UnregisterFromPredicts()
+	{
+		if (PredictsFuncID.IsValid())
+		{
+			VersePredicts().ServerUnregisterPredictsFunc(PredictsFuncID);
+			PredictsFuncID = FVersePredictsID();
+		}
+	}
+
+	UObject* execution_subscription::GetPredictsSelf() const
+	{
+		return bPredictsCallback ? VerseCallback.GetUObject() : nullptr;
 	}
 
 	void execution_subscription::RunAfter(TNonNullPtr<execution_subscription> InRunAfter)
@@ -235,7 +266,79 @@ namespace verse {
 			InCallback(FExecutionContext::GetActiveContext(), FVerseValue((double)DT));
 		}, FUpdateDependencies(), Phase, InCallback);
 		Subscription->RegisterFunction();
+
+		// A <predicts> callback can run on clients: the server registers it with Predicts,
+		// which delivers it to each client's listenable, for whoever runs the client's phases (ForEachPredictsHandler).
+		// Subscribe itself is not <predicts>, so a client world that subscribes one keeps a plain node, registered nowhere.
+		// Either way a <predicts> subscription goes with its transaction, as an event subscription does.
+		// EndFrame is never predicted: it pushes data to rendering, so its handler stays a plain node
+		const TOptional<ETickingGroup> Group = GetTickEventsGroup();
+		const bool bEndFrame = Group.IsSet() && Group.GetValue() == TG_EndFrame;
+		if (InCallback.CanBeCalledFromPredicts() && !bEndFrame)
+		{
+			Subscription->bPredictsCallback = true;
+			const UWorld* World = GetOwningWorld();
+			if (World == nullptr || World->GetNetMode() != NM_Client)
+			{
+				RegisterWithPredicts(*Subscription);
+			}
+			// A rolled-back subscription takes its cleanup delegate with it
+			::Verse::Stm::OnRollback([Subscription, SubscriberContentScope]()
+			{
+				SubscriberContentScope->OnContentScopeCleanup.Remove(Subscription->CleanupHandle);
+				Subscription->Discard();
+			});
+		}
 		return Subscription;
+	}
+
+	void execution_listenable::RegisterWithPredicts(execution_subscription& Subscription)
+	{
+		IVersePredictsModule& Predicts = VersePredicts();
+
+		// Registered through the event-triggers path, which checks the running world.
+		// The plain registration checks the object's package, and a world's tick events live in no world package.
+		// Idempotent, a registered object keeps its id
+		if (!Predicts.IsObjectRegistered(this))
+		{
+			Predicts.ServerAddEventTriggers(this, { this });
+		}
+		Subscription.PredictsFuncID = Predicts.ServerRegisterPredictsFunc(Predicts.ObjectIdOf(this), Subscription.VerseCallback);
+	}
+
+	void execution_listenable::ForEachPredictsHandler(TFunctionRef<void(UObject*, FVersePredictsFunction*)> Visitor) const
+	{
+		IVersePredictsModule& Predicts = VersePredicts();
+		FVersePredictsNode Node;
+		const FVersePredictsID Context = Predicts.ObjectIdOf(this, &Node);
+		if (Node.IsClient() && Context.IsValid())
+		{
+			Predicts.ClientForEachPredictsFuncInContext(Node, Context, [&Visitor](FVersePredictsFunction& Function)
+			{
+				Visitor(Function.GetSelfObject(), &Function);
+			});
+			return;
+		}
+
+		// A callback Predicts turned down (its runtime off) has no id and reaches no client
+		for (const TObjectPtr<execution_subscription>& Subscription : RegisteredSubscriptions)
+		{
+			if (Subscription != nullptr && Subscription->GetPredictsFuncID().IsValid())
+			{
+				Visitor(Subscription->GetPredictsSelf(), nullptr);
+			}
+		}
+	}
+
+	void execution_listenable::ForEachPredictsSubscription(TFunctionRef<void(const execution_subscription&)> Visitor) const
+	{
+		for (const TObjectPtr<execution_subscription>& Subscription : RegisteredSubscriptions)
+		{
+			if (Subscription != nullptr && Subscription->IsPredictsSubscription())
+			{
+				Visitor(*Subscription);
+			}
+		}
 	}
 
 	// ----------------------------------------------------------------

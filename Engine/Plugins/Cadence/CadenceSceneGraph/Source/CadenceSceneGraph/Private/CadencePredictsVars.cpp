@@ -1,13 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Cadence/CadenceSubsystem.h"
 #include "CadenceSceneGraph.gen.h"
+#include "Component.h"
+#include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
+#include "UObject/Package.h"
 #include "VerseString.h"
 #include "VerseValue.h"
 #include "VerseVM/VVMVerseClass.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCadencePredictsVars, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogCadencePredicts, Log, All);
 
 namespace UE::CadenceSceneGraph::Private
 {
@@ -15,6 +20,23 @@ namespace UE::CadenceSceneGraph::Private
 		TEXT("cadence.SceneGraph.LogPredictsDirty"),
 		false,
 		TEXT("Log every MarkPredictsVarDirty / MarkPredictsVarsDirty call."));
+
+	static TAutoConsoleVariable<bool> CVarLogPredicts(
+		TEXT("cadence.SceneGraph.LogPredicts"),
+		false,
+		TEXT("Print the messages Verse passes to LogPredicts."));
+
+	static const TCHAR* GetNetModeName(const UWorld* World)
+	{
+		switch (World ? World->GetNetMode() : NM_MAX)
+		{
+		case NM_Standalone: return TEXT("Standalone");
+		case NM_DedicatedServer: return TEXT("DedicatedServer");
+		case NM_ListenServer: return TEXT("ListenServer");
+		case NM_Client: return TEXT("Client");
+		default: return TEXT("NoWorld");
+		}
+	}
 
 	/** The object if it is a Verse class instance, the only kind with <predicts> vars, else null. */
 	static UObject* ToVerseObject(const FVerseValue& Object)
@@ -61,6 +83,27 @@ namespace verse
 		UE_CLOGF(CVarLogPredictsDirty.GetValueOnGameThread(), LogCadencePredictsVars, Log, "MarkPredictsVarDirty %ls.%ls",
 			*VerseObject->GetName(), *VerseStringToFString(VarName));
 		VersePredicts().ServerMarkObjectFieldDirty(VerseObject, VarName);
+	}
+
+	void Cadence::LogPredicts(TNonNullPtr<verse::component> Source, verse::string const& Message)
+	{
+		using namespace UE::CadenceSceneGraph::Private;
+
+		if (!CVarLogPredicts.GetValueOnGameThread())
+		{
+			return;
+		}
+
+		/** The PIE instance tells single-process PIE worlds apart: they all carry the map's name. */
+		const UWorld* World = Source->GetWorld();
+		UE_LOGF(LogCadencePredicts, Log, "[%ls PIE%d %ls] Frame=%llu ServerFrame=%llu Resim=%d: %ls",
+			World ? *World->GetName() : TEXT("None"),
+			World ? World->GetOutermost()->GetPIEInstanceID() : INDEX_NONE,
+			GetNetModeName(World),
+			UCadenceSubsystem::GetCadenceFrameNumber(World),
+			UCadenceSubsystem::GetCadenceServerFrameNumber(World),
+			UCadenceSubsystem::IsResimulatingFrame(World) ? 1 : 0,
+			*VerseStringToFString(Message));
 	}
 
 	void Cadence::MarkPredictsVarsDirty(FVerseValue const& Object)

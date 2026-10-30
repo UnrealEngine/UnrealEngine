@@ -46,19 +46,13 @@ struct FCadenceNetInputBatch;
 struct FCadenceInputHeartbeat;
 namespace Chaos { enum class EThreadingModeTemp : uint8; enum class EPhysicsSolverStepMode : uint8; }
 
-/** Batches registered predicted ticks in order on forward pass and replayed frames; ticks MUST be registered-but-disabled (FTickFunction::ExecuteNestedTick requires HasTask==nullptr). */
-struct FCadencePredictedTickBucket : public FTickFunction
-{
-	CADENCE_API virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
-	CADENCE_API virtual FString DiagnosticMessage() override;
-	CADENCE_API virtual FName DiagnosticContext(bool bDetailed) override;
-
-	/** Keeps the batched ticks visible to dumpticks, LogTickFunction and prerequisite-cycle validation. */
-	CADENCE_API virtual void ForEachNestedTick(TFunctionRef<void(FTickFunction&)> InFunc) const override;
-
-	/** The subsystem owning the registry this bucket walks. Set at registration; never null while registered. */
-	UCadenceSubsystem* Owner = nullptr;
-};
+/**
+ * The predicted step of a replayed frame or a partial step: fired once per step after the input re-fire,
+ * with the world marked in-tick at PrePhysics.
+ * Whoever owns predicted work runs it from here, in its own order.
+ * A forward frame has no step of its own, the engine tick is it.
+ */
+DECLARE_MULTICAST_DELEGATE_OneParam(FCadencePredictedStep, float /*DeltaTime*/);
 
 /** A world's Cadence driver engaged (true) or disengaged (false). */
 DECLARE_MULTICAST_DELEGATE_OneParam(FCadenceEngagementChanged, bool);
@@ -187,7 +181,7 @@ public:
 		return DriverStats;
 	}
 
-	/** Log engagement, frame numbers, tick offset, accumulator state, resim rate, clamp toll, predicted-tick and FullResim declaration counts, SpawnedManagers registry. */
+	/** Log engagement, frame numbers, tick offset, accumulator state, resim rate, clamp toll, FullResim declaration count, SpawnedManagers registry. */
 	CADENCE_API void DumpState() const;
 
 	/** Called by ACadenceClientManager::BeginPlay / EndPlay to (de)register with this subsystem. */
@@ -227,29 +221,35 @@ public:
 	/** Would game-thread half accept a joint resim replaying from FirstReplayFrame? (Physics cannot un-rewind, so physics pre-check must use same logic.) */
 	bool CanReplayGameThread(UWorld* World, uint64 FirstReplayFrame) const;
 
-	/** Enrol tick in resimulation (re-ticked in registration order on replayed frames); caller must SetTickFunctionEnable(false) first; registration order IS execution order. Its owner must be tracked by the state cache, or it re-runs on every replayed frame without being rewound. */
-	CADENCE_API void RegisterPredictedTick(FTickFunction* TickFunction);
+	/** The subscribers of the predicted step FCadencePredictedStep describes. */
+	FCadencePredictedStep& OnPredictedStep()
+	{
+		return PredictedStep;
+	}
 
-	/** Remove a tick function from the predicted set; must be called before the tick function is destroyed. Safe to call for one that was never registered. */
-	CADENCE_API void UnregisterPredictedTick(FTickFunction* TickFunction);
+	/**
+	 * Brackets forward predicted work that may apply forces from input: every body it gives a force is recorded
+	 * as input-driven at the current frame, as the input dispatch's own are, so a correction detaches the forward write
+	 * and re-marshals the replayed one.
+	 * Nothing on a server, during a resim or without an engaged Cadence.
+	 */
+	struct FInputDispatchCaptureScope
+	{
+		CADENCE_API explicit FInputDispatchCaptureScope(const UWorld* World);
+		CADENCE_API ~FInputDispatchCaptureScope();
+
+	private:
+		UCadenceSubsystem* Cadence = nullptr;
+	};
 
 	/** True while resimulating a frame (replaces ELevelTick visibility to specific ticks); pair with GetCadenceFrameNumber for the current resim frame. */
 	static CADENCE_API bool IsResimulatingFrame(const UWorld* World);
-
-	/** Is tick function enrolled in resimulation? (Registry is declaration; replaces testing tick group.) */
-	CADENCE_API bool IsPredictedTickRegistered(const FTickFunction* TickFunction) const;
 
 	/** Order TickFunction after every local PlayerController's tick, where Enhanced Input dispatches, while Cadence runs; refreshed once per outer frame so local players joining or leaving are followed. */
 	CADENCE_API void OrderAfterLocalInput(FTickFunction& TickFunction);
 
 	/** Stop ordering TickFunction after local input and remove the prerequisites it was given; must be called before the tick function is destroyed. Safe for one never ordered. */
 	CADENCE_API void RemoveInputOrdering(FTickFunction& TickFunction);
-
-	/** Order TickFunction after the predicted ticks, so it sees what they wrote this frame, for example a phase that pushes entity moves onto physics bodies. */
-	CADENCE_API void OrderAfterPredictedTicks(FTickFunction& TickFunction);
-
-	/** Undo OrderAfterPredictedTicks. Must be called before the tick function is destroyed. Safe for one never ordered. */
-	CADENCE_API void RemovePredictedTicksOrdering(FTickFunction& TickFunction);
 
 private:
 	/** A tick ordered after local input, and the controllers it currently waits for. */
@@ -267,15 +267,6 @@ private:
 
 	TArray<FCadenceInputOrderedTick> InputOrderedTicks;
 
-	/** Run every registered predicted tick in order; single shared walk ensures "identical work, identical order" on forward pass and replayed frames. */
-	void RunPredictedTicks(float DeltaTime);
-
-	/** Register bucket on persistent level and order it after local input (every local PlayerController's tick). */
-	void EnsurePredictedTickBucketRegistered(UWorld* World);
-
-	/** Tear the bucket out of the tick manager. Paired with Deinitialize / Disengage. */
-	void ReleasePredictedTickBucket();
-
 	/** Install the world's replicated-movement handler (frame stamping and receive routing for tracked objects). */
 	void InstallMovementHandler(UWorld* World);
 
@@ -291,8 +282,13 @@ private:
 	/** Settle who owns the fixed step this frame and return it: Cadence pushes cadence.FixedDeltaTime, but follows the solver if anything else moved it. */
 	double ReconcileSolverFixedDeltaTime(Chaos::FPhysicsSolver* Solver);
 
-	/** Run the predicted ticks as one simulation step outside the tick manager: the replayed frame's body, shared with the variable frame's forward step and the partial step. */
-	void ExecutePredictedStep(UWorld* World, float DeltaTime);
+	struct FCadenceActiveReplay;
+
+	/**
+	 * Run the predicted step of a replayed frame or a partial step outside the tick manager:
+	 * re-fire Replay's input, none from a partial step, then broadcast OnPredictedStep.
+	 */
+	void ExecutePredictedStep(UWorld* World, float DeltaTime, const FCadenceActiveReplay* Replay);
 
 	/** Variable frame: integrate the objects restored to server state at RewindFrame from the server's instant to the slot's own, so the recorded frames continue from aligned time. */
 	void RunPartialPredictedStep(UWorld* World, UCadenceStateCacheSubsystem& StateCache, uint64 RewindFrame);
@@ -351,12 +347,6 @@ private:
 
 	/** Tick driver for WHOLE life of gameplay world (not just while engaged): cadence.Enable is runtime toggle, installed driver falls through to stock when not driving. */
 	TUniquePtr<class FCadenceWorldTickDriver> WorldTickDriver;
-
-	/** Player pawns for the state cache's tracking diff, registered for the subsystem's whole life. */
-	TUniquePtr<class FCadencePawnTrackingProvider> PawnTrackingProvider;
-
-	/** The cache PawnTrackingProvider is registered with. */
-	TWeakObjectPtr<UCadenceStateCacheSubsystem> PawnTrackingCache;
 
 	/** Hand solver back to stock resim path and retract FullResim declaration (its own increment); cadence.Enable false->true at runtime requires release to avoid dead physics resim. */
 	void ReleaseSolverOwnership();
@@ -511,6 +501,17 @@ private:
 	/** Close a game-thread replay at head: refresh the overlaps the restores and recaptures suppressed. */
 	void EndGameThreadReplay(const FCadenceGameThreadReplayContext& ReplayContext);
 
+	/** The replay a frame belongs to, which the input re-fire at the head of the predicted step needs. */
+	struct FCadenceActiveReplay
+	{
+		const FCadenceGameThreadReplayContext* Context = nullptr;
+		uint64 ReplayFrame = 0;
+		TConstArrayView<FCadenceReplayPlayer> ReplayPlayers;
+	};
+
+	/** Replayed frame: re-fire the frame's input at the head of its PrePhysics slice, where the forward frame had it. */
+	void RefireReplayInput(const FCadenceActiveReplay& Replay);
+
 	/** Tell solver which bodies Cadence re-derives on game thread during replay (FullResim, not ResimAsFollower from object state); MUST call before body records history (once per outer frame, not at rewind time). */
 	void DeclareGameThreadDrivenBodies(UWorld* World, Chaos::FPhysicsSolver* Solver);
 
@@ -541,7 +542,7 @@ private:
 	/** Visit the proxy of every observed input-driven body in [FirstFrame, LastFrame] that still exists. */
 	void ForEachLiveObservedInputBody(Chaos::FPhysicsSolver* Solver, uint64 FirstFrame, uint64 LastFrame, TFunctionRef<void(IPhysicsProxyBase&)> Visit) const;
 
-	/** Replay ONE frame on game thread: point CadenceFrameNumber at it, re-fire buffered input, run predicted tick group, re-capture corrected state; shared by standalone GT resim and physics-interleaved path. */
+	/** Replay ONE frame on game thread: point CadenceFrameNumber at it, re-fire buffered input, run the predicted step, re-capture corrected state; shared by standalone GT resim and physics-interleaved path. */
 	void ReplayGameThreadFrame(const FCadenceGameThreadReplayContext& ReplayContext, uint64 ReplayFrame, TConstArrayView<FCadenceReplayPlayer> ReplayPlayers);
 
 	/** Server, per sub-tick: push each tracked object's state to the connection its source names (an owner excluded from its replicated state), and every cadence.StateCache.EntityKeyframeFrames frames each tracked non-actor object's state to every client. */
@@ -579,17 +580,8 @@ private:
 	/** Per-world simulation-frame counter: mirrored from the solver before the sub-ticks, incremented once per sub-tick after the first (every sub-tick with no solver), left at the last simulated frame after the loop. */
 	uint64 CadenceFrameNumber = 0;
 
-	/** The predicted ticks in registration order, and the bucket that runs them; plain array of raw FTickFunction* (not weak/reflected) because order IS the contract. */
-	TArray<FTickFunction*> PredictedTicks;
-
-	/** Position and end of the RunPredictedTicks walk (INDEX_NONE outside it), adjusted by UnregisterPredictedTick so the walk never skips or repeats an entry. */
-	int32 PredictedTickWalkIndex = INDEX_NONE;
-	int32 PredictedTickWalkEnd = 0;
-	FCadencePredictedTickBucket PredictedTickBucket;
-	bool bPredictedTickBucketRegistered = false;
-
-	/** Friendship keeps bucket off the API (not a public member nor method). */
-	friend struct FCadencePredictedTickBucket;
+	/** The subscribers OnPredictedStep hands out. */
+	FCadencePredictedStep PredictedStep;
 
 	/** True for the duration of one resimulated frame; what IsResimulatingFrame reports. */
 	bool bResimulatingFrame = false;

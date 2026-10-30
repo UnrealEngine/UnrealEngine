@@ -58,3 +58,21 @@ test_phase_user<native> := class():
             DT:float = Phase.Await();
             CountNextEvent();
             set EventTime = EventTime + DT
+
+    # <predicts> subscriber: an execution node like any other, which the listenable also registers with Predicts.
+    var PredictsExecuteCounter<public><native>:int = 0
+    var PredictsConnection:?cancelable = false
+
+    InitPredicts<native_callable><public>(Phase:execution_listenable):void=
+        CancelPredicts()
+        set PredictsConnection = option { Phase.Subscribe(OnExecutePredicts) }
+
+    CancelPredicts<native_callable><public>():void=
+        if (Connected := PredictsConnection?):
+            Connected.Cancel()
+        set PredictsConnection = false
+
+    CountNextPredictsExecute<native>()<predicts><transacts>:void
+
+    OnExecutePredicts(DT:float)<predicts>:void=
+        CountNextPredictsExecute()

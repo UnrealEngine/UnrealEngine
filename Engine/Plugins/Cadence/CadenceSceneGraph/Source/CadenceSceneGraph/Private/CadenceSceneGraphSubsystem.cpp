@@ -3,7 +3,7 @@
 #include "CadenceSceneGraphSubsystem.h"
 
 #include "CadenceEntityStateSource.h"
-#include "CadencePredictsTickEventsComponent.h"
+#include "CadencePredictsTickSubsystem.h"
 #include "Cadence/CadenceInputSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "Engine/World.h"
@@ -17,9 +17,52 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceSceneGraphSubsystem)
 
+namespace UE::CadenceSceneGraph::Private
+{
+	/**
+	 * The entity Object is or belongs to: itself, or the nearest entity up its outer chain,
+	 * which every component and inner object of an entity is outered to.
+	 */
+	verse::entity* EntityOwning(UObject* Object)
+	{
+		if (verse::entity* Entity = Cast<verse::entity>(Object))
+		{
+			return Entity;
+		}
+		return Object != nullptr ? Object->GetTypedOuter<verse::entity>() : nullptr;
+	}
+}
+
 const APlayerState* UE::CadenceSceneGraph::ResolvePossessingPlayer(const verse::possessable_component* Possessable)
 {
 	return Possessable ? Possessable->ResolvePossessingPlayerState() : nullptr;
+}
+
+void UE::CadenceSceneGraph::AddPredictedStateCandidate(UWorld& World, UObject* Owner, TSet<verse::transform_component*>& Offered, TArray<FCadenceTrackedCandidate>& OutCandidates)
+{
+	verse::entity* Entity = UE::CadenceSceneGraph::Private::EntityOwning(Owner);
+	verse::transform_component* Transform = Entity ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
+	if (Transform == nullptr || Transform->GetWorld() != &World || Entity->GetComponentByType<verse::physics_replication_component>() != nullptr || Offered.Contains(Transform))
+	{
+		return;
+	}
+	Offered.Add(Transform);
+
+	/** The possessable names the player whose input a resim re-fires, null when no player drives the entity. */
+	verse::possessable_component* Possessable = Entity->GetComponentByType<verse::possessable_component>();
+	FCadenceTrackedCandidate& Candidate = OutCandidates.AddDefaulted_GetRef();
+	Candidate.CorrelationObject = Transform;
+	Candidate.MakeSource = [Transform, Possessable]() -> TSharedRef<ICadenceStateSource>
+	{
+		return MakeShared<FCadenceEntityTransformStateSource>(Transform, Possessable);
+	};
+}
+
+UObject* UE::CadenceSceneGraph::ResolvePredictedStateOwner(UObject* Object)
+{
+	verse::entity* Entity = UE::CadenceSceneGraph::Private::EntityOwning(Object);
+	verse::transform_component* Transform = Entity ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
+	return Transform != nullptr ? Transform : Object;
 }
 
 namespace UE::CadenceSceneGraph
@@ -136,6 +179,13 @@ void UCadenceSceneGraphSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	/** Process-wide VerseInput hooks; each handler keeps to this world's components. */
 	ServerInputRaisedHandle = UVerseReplicatedInputDataComponent::OnServerInputRaised().AddUObject(this, &UCadenceSceneGraphSubsystem::RecordServerVerseInput);
 	ClientInputExecutedHandle = UVerseReplicatedInputDataComponent::OnClientInputExecuted().AddUObject(this, &UCadenceSceneGraphSubsystem::RecordClientVerseInput);
+
+	/** The tick subsystem knows objects only. */
+	/** This subsystem tells it which object the state cache tracks a handler's object by. */
+	if (UCadencePredictsTickSubsystem* PredictsTick = Collection.InitializeDependency<UCadencePredictsTickSubsystem>())
+	{
+		PredictsTick->SetPredictedStateOwnerResolver(FCadencePredictedStateOwner::CreateStatic(&UE::CadenceSceneGraph::ResolvePredictedStateOwner));
+	}
 }
 
 void UCadenceSceneGraphSubsystem::Deinitialize()
@@ -315,29 +365,8 @@ void UCadenceSceneGraphSubsystem::Tick(float DeltaTime)
 
 void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates)
 {
-	/** One candidate per transform: an entity that is both possessed and ticking is tracked once. */
-	TSet<verse::transform_component*> Tracked;
-	auto AddCandidate = [&World, &OutCandidates, &Tracked](verse::entity* Entity, verse::possessable_component* Possessable)
-	{
-		verse::transform_component* Transform = Entity ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
-
-		/** A body Chaos simulates is rewound by the physics resim; restoring it on the game thread would fight the solver. */
-		if (Transform == nullptr || Transform->GetWorld() != &World || Entity->GetComponentByType<verse::physics_replication_component>() != nullptr || Tracked.Contains(Transform))
-		{
-			return;
-		}
-		Tracked.Add(Transform);
-
-		/** The transform component is the correlation object: it is what stamps and receives the replicated transform. */
-		FCadenceTrackedCandidate& Candidate = OutCandidates.AddDefaulted_GetRef();
-		Candidate.CorrelationObject = Transform;
-		Candidate.MakeSource = [Transform, Possessable]() -> TSharedRef<ICadenceStateSource>
-		{
-			return MakeShared<FCadenceEntityTransformStateSource>(Transform, Possessable);
-		};
-	};
-
 	/** Possessed entities: moved by their player's predicted input, which the source names so a resim re-fires it. */
+	TSet<verse::transform_component*> Offered;
 	TArray<UObject*> Possessables;
 	GetObjectsOfClass(verse::possessable_component::StaticClass(), Possessables);
 	for (UObject* Object : Possessables)
@@ -345,20 +374,18 @@ void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray
 		verse::possessable_component* Possessable = Cast<verse::possessable_component>(Object);
 		if (Possessable != nullptr && Possessable->GetWorld() == &World && UE::CadenceSceneGraph::ResolvePossessingPlayer(Possessable) != nullptr)
 		{
-			AddCandidate(Possessable->GetEntity(), Possessable);
+			UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Possessable, Offered, OutCandidates);
 		}
 	}
 
-	/** Entities a TickPredicts moves without a driver, such as a kinematic platform: untracked, the stock replication apply would stomp each predicted pose with the server's older one between two predicted ticks. */
-	TArray<UObject*> TickEventsComponents;
-	GetObjectsOfClass(verse::predicts_tick_events_component::StaticClass(), TickEventsComponents);
-	for (UObject* Object : TickEventsComponents)
+	/** Objects whose <predicts> handlers a replay re-runs: the entity state they predict is rewound with them. */
+	if (const UCadencePredictsTickSubsystem* PredictsTick = World.GetSubsystem<UCadencePredictsTickSubsystem>())
 	{
-		verse::predicts_tick_events_component* TickEvents = Cast<verse::predicts_tick_events_component>(Object);
-		if (TickEvents != nullptr && TickEvents->GetWorld() == &World)
+		TArray<UObject*> Objects;
+		PredictsTick->GetReplayedHandlerObjects(Objects);
+		for (UObject* Object : Objects)
 		{
-			verse::entity* Entity = TickEvents->GetEntity();
-			AddCandidate(Entity, Entity ? Entity->GetComponentByType<verse::possessable_component>() : nullptr);
+			UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Object, Offered, OutCandidates);
 		}
 	}
 }

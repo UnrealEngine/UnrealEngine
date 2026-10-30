@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"Component",
 					"Entity",
 					"EntitySimulation",
+					"Execution",
 					"NetCore",
 					"PhysicsCore",
 					"Verse",

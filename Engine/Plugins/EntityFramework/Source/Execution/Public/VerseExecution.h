@@ -4,7 +4,11 @@
 
 #include "ExecutionPhase.h"
 #include "Cancelable.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Misc/Optional.h"
+#include "UObject/WeakObjectPtr.h"
 #include "VerseEvent.h"
+#include "VersePredictsTypes.h"
 
 #include "SceneGraph.execution_subscription.gen.h"
 #include "SceneGraph.execution_listenable.gen.h"
@@ -13,6 +17,8 @@
 #include "VerseExecution.generated.h"
 
 #define UE_API EXECUTION_API
+
+class UWorld;
 
 namespace verse
 {
@@ -31,6 +37,27 @@ public:
 	void SetPhase(IExecutionPhase* InPhase)
 	{
 		Phase = InPhase;
+	}
+	// The phase the subscriptions register in, null for the global manager
+	IExecutionPhase* GetPhase() const
+	{
+		return Phase;
+	}
+	// What this execution is as a tick events phase: its execution phase, null for EndFrame which stays on the global manager,
+	// the world its tick events belong to and its key, set by tick_events::Init and unset for one created elsewhere
+	void SetTickEventsPhase(IExecutionPhase* InPhase, const UWorld* InWorld, ETickingGroup InGroup)
+	{
+		Phase = InPhase;
+		OwningWorld = InWorld;
+		TickEventsGroup = InGroup;
+	}
+	const UWorld* GetOwningWorld() const
+	{
+		return OwningWorld.Get();
+	}
+	TOptional<ETickingGroup> GetTickEventsGroup() const
+	{
+		return TickEventsGroup;
 	}
 	void RegisterSubscription(verse::execution_subscription* Subscription)
 	{
@@ -52,6 +79,8 @@ public:
 
 protected:
 	IExecutionPhase* Phase = nullptr;
+	TWeakObjectPtr<const UWorld> OwningWorld;
+	TOptional<ETickingGroup> TickEventsGroup;
 	TArray<TObjectPtr<verse::execution_subscription>> RegisteredSubscriptions;
 
 	TObjectPtr<verse::execution_subscription> AwaitSubscription;
@@ -78,10 +107,31 @@ namespace verse
 		EXECUTION_API bool RegisterFunction();
 		EXECUTION_API bool UnregisterFunction();
 
+		// Unregisters the node and its Predicts registration, arming no rollback: for a rollback itself
+		EXECUTION_API void Discard();
+
+		// A <predicts> callback, one Predicts can deliver to clients once the server registers it
+		bool IsPredictsSubscription() const
+		{
+			return bPredictsCallback;
+		}
+
+		// The registration Predicts gave this subscription, the id its clients know it by, invalid while unregistered
+		FVersePredictsID GetPredictsFuncID() const
+		{
+			return PredictsFuncID;
+		}
+
+		// The Verse object a <predicts> callback is bound to
+		EXECUTION_API UObject* GetPredictsSelf() const;
+
 	public:
 		FDelegateHandle CleanupHandle;
 
 	private:
+		friend class execution_listenable;
+
+		void UnregisterFromPredicts();
 
 		TObjectPtr<UBaseExecution> Owner;
 		IExecutionPhase* Phase = nullptr;
@@ -90,6 +140,11 @@ namespace verse
 		TVerseFunction<void(FVerseValue const&)> VerseCallback = { EDefaultConstructVerseFunction::UnsafeDoNotUse };
 
 		FUpdateConnector Connector;
+
+		// A <predicts> callback, set by the listenable that subscribed it
+		bool bPredictsCallback = false;
+		// The registration with Predicts, invalid while unregistered
+		FVersePredictsID PredictsFuncID;
 	};
 
 	class execution_listenable : public UBaseExecution
@@ -100,7 +155,21 @@ namespace verse
 		UE_API FVerseResult Await(TVerseCall<FVerseValue> Call);
 		UE_API TInterfaceInstance<cancelable> Subscribe(TVerseFunction<void(FVerseValue const&)> Callback);
 
+	public:
+		// Visits the <predicts> callbacks subscribed here: the server's nodes
+		UE_API void ForEachPredictsSubscription(TFunctionRef<void(const execution_subscription&)> Visitor) const;
+
+		// Visits every <predicts> handler of this phase with its Verse object and, on a client,
+		// the function Predicts delivered: on the server the registered nodes, on a client the delivered functions
+		UE_API void ForEachPredictsHandler(TFunctionRef<void(UObject* Self, FVersePredictsFunction* ClientFunction)> Visitor) const;
+
 	private:
+		// A cancelled subscription registers again on rollback
+		friend class execution_subscription;
+
+		// Server: registers a <predicts> callback's node with Predicts, this listenable as its context
+		void RegisterWithPredicts(execution_subscription& Subscription);
+
 		TVal<TNonNullPtr<verse::subscribable_event_intrnl>> InternalEvent = EDefaultConstructNonNullPtr::UnsafeDoNotUse;
 	};
 

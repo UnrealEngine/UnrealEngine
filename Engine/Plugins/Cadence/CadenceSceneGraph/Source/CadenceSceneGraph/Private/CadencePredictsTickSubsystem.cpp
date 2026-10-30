@@ -3,29 +3,43 @@
 #include "CadencePredictsTickSubsystem.h"
 
 #include "Cadence/CadenceSubsystem.h"
-#include "Engine/Level.h"
 #include "Engine/World.h"
-#include "Entity.h"
 #include "ExecutionEngine.h"
+#include "ExecutionManager.h"
+#include "ExecutionPhase.h"
+#include "ExecutionSubsystem.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/Optional.h"
+#include "TickEvents.h"
+#include "VerseExecution.h"
+#include "VersePredictsTypes.h"
+#include "VerseValue.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadencePredictsTickSubsystem)
 
-void FCadencePredictsTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+namespace UE::CadenceSceneGraph::Private
 {
-	if (Owner != nullptr)
+	/**
+	 * The phases Cadence replays: the ones a tick group runs.
+	 * EndFrame is never predicted.
+	 */
+	TConstArrayView<ETickingGroup> ReplayedPhaseGroups()
 	{
-		Owner->StepComponents(DeltaTime);
+		static const ETickingGroup Groups[] = { TG_PrePhysics, TG_StartPhysics, TG_DuringPhysics, TG_EndPhysics, TG_PostPhysics };
+		return Groups;
 	}
-}
 
-FString FCadencePredictsTickFunction::DiagnosticMessage()
-{
-	return TEXT("FCadencePredictsTickFunction");
-}
+	static TAutoConsoleVariable<bool> CVarPredictsTick(
+		TEXT("cadence.PredictsTick"),
+		true,
+		TEXT("Clients run the <predicts> TickEvents handlers Predicts delivered, and Cadence replays them.\n")
+		TEXT("0 = a client runs none of them and tracks nothing for them. Needs cadence.Enable."));
 
-FName FCadencePredictsTickFunction::DiagnosticContext(bool bDetailed)
-{
-	return FName(TEXT("CadencePredictsTick"));
+	/** Predicted ticking runs for World: the cvar is on and Cadence is enabled there. */
+	bool IsPredictsTickEnabled(const UWorld* World)
+	{
+		return CVarPredictsTick.GetValueOnGameThread() && UCadenceSubsystem::GetActiveFor(World) != nullptr;
+	}
 }
 
 bool UCadencePredictsTickSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -33,151 +47,152 @@ bool UCadencePredictsTickSubsystem::DoesSupportWorldType(const EWorldType::Type 
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
 }
 
+void UCadencePredictsTickSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	UCadenceSubsystem* Cadence = Collection.InitializeDependency<UCadenceSubsystem>();
+	UWorldExecutionSubsystem* Execution = Collection.InitializeDependency<UWorldExecutionSubsystem>();
+	const verse::tick_events* TickEvents = verse::tick_events::FindForWorld(GetWorld());
+	if (Cadence == nullptr || Execution == nullptr || TickEvents == nullptr)
+	{
+		return;
+	}
+
+	/** Replayed frames and partial steps come from Cadence's predicted step. */
+	Cadence->OnPredictedStep().AddUObject(this, &UCadencePredictsTickSubsystem::StepPhases);
+
+	/** A forward frame: one node per phase, in the phase's own window, where the server runs its subscriptions. */
+	const FString WorldName = GetWorld()->GetName();
+	for (ETickingGroup Group : UE::CadenceSceneGraph::Private::ReplayedPhaseGroups())
+	{
+		const verse::execution_listenable* Listenable = TickEvents->GetPhaseListenable(Group);
+		IExecutionPhase* Phase = Listenable != nullptr ? Listenable->GetPhase() : nullptr;
+		if (Phase == nullptr)
+		{
+			continue;
+		}
+		const FName Name(*FString::Printf(TEXT("PredictsTick_%d_%s"), static_cast<int32>(Group), *WorldName));
+		TExecuteFn Run = [this, Group](float DeltaTime) { RunDeliveredFunctions(DeltaTime, Group); };
+		IExecutionRegistrar& Registrar = *Phase;
+		PhaseNodes[Group] = Registrar.RegisterFunction(Name, MoveTemp(Run));
+	}
+}
+
 void UCadencePredictsTickSubsystem::Deinitialize()
 {
-	Withdraw();
-	if (TickFunction.IsTickFunctionRegistered())
+	if (UCadenceSubsystem* Cadence = GetWorld() ? GetWorld()->GetSubsystem<UCadenceSubsystem>() : nullptr)
 	{
-		TickFunction.UnRegisterTickFunction();
+		Cadence->OnPredictedStep().RemoveAll(this);
 	}
-	Components.Reset();
+
+	/** The execution subsystem may be gone already with its phase windows. */
+	/** The nodes registered through them are this subsystem's to drop. */
+	if (UExecutionSubsystem* ExecutionSystem = UExecutionSubsystem::Get())
+	{
+		UnregisterPhaseNodes(ExecutionSystem->GetManager());
+	}
 
 	Super::Deinitialize();
 }
 
-void UCadencePredictsTickSubsystem::Tick(float DeltaTime)
+void UCadencePredictsTickSubsystem::BeginDestroy()
 {
-	SyncEnrolment();
-}
-
-TStatId UCadencePredictsTickSubsystem::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(UCadencePredictsTickSubsystem, STATGROUP_Tickables);
-}
-
-void UCadencePredictsTickSubsystem::AddComponent(verse::predicts_tick_events_component& Component)
-{
-	Components.AddUnique(&Component);
-	SyncEnrolment();
-}
-
-void UCadencePredictsTickSubsystem::RemoveComponent(verse::predicts_tick_events_component& Component)
-{
-	/** RemoveSingle keeps the order, which forward and replayed frames must share. */
-	Components.RemoveSingle(&Component);
-}
-
-void UCadencePredictsTickSubsystem::StepComponents(float DeltaTime)
-{
-	/** A partial step integrates only the entities whose state was restored from the server; the rest already sit at the slot's instant. */
-	const UWorld* World = GetWorld();
-	const UCadenceSubsystem* Cadence = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr;
-	const bool bPartialStep = Cadence != nullptr && Cadence->IsPartialStepActive();
-	TSet<const verse::entity*> PartialStepEntities;
-	if (bPartialStep)
+	/** A world purged without CleanupWorld skips Deinitialize: the nodes go while the manager is still reachable, a no-op after Deinitialize. */
+	if (FExecutionManager* Manager = FExecutionManager::TryGet())
 	{
-		for (UObject* Object : Cadence->GetPartialStepObjects())
-		{
-			if (const verse::component* OwnedComponent = Cast<verse::component>(Object))
-			{
-				PartialStepEntities.Add(OwnedComponent->GetEntity());
-			}
-			else if (const verse::entity* Entity = Cast<verse::entity>(Object))
-			{
-				PartialStepEntities.Add(Entity);
-			}
-		}
+		UnregisterPhaseNodes(*Manager);
 	}
 
-	/** A copy, since a handler may add or remove tick event components. */
-	const TArray<TWeakObjectPtr<verse::predicts_tick_events_component>> ToSignal = Components;
-	for (const TWeakObjectPtr<verse::predicts_tick_events_component>& Component : ToSignal)
+	Super::BeginDestroy();
+}
+
+void UCadencePredictsTickSubsystem::UnregisterPhaseNodes(FExecutionManager& Manager)
+{
+	for (FUpdateConnector& Node : PhaseNodes)
 	{
-		if (verse::predicts_tick_events_component* Live = Component.Get())
+		if (Node.IsConnected())
 		{
-			verse::entity* Entity = Live->GetEntity();
-			if (bPartialStep && !PartialStepEntities.Contains(Entity))
-			{
-				continue;
-			}
-			Live->SignalTickPredicts(DeltaTime);
+			Manager.Unregister(Node);
 		}
 	}
 }
 
-void UCadencePredictsTickSubsystem::SyncEnrolment()
+UObject* UCadencePredictsTickSubsystem::PredictedStateOwnerOf(UObject* Object) const
 {
+	return PredictedStateOwnerResolver.IsBound() ? PredictedStateOwnerResolver.Execute(Object) : Object;
+}
+
+void UCadencePredictsTickSubsystem::SetPredictedStateOwnerResolver(FCadencePredictedStateOwner Resolver)
+{
+	PredictedStateOwnerResolver = MoveTemp(Resolver);
+}
+
+void UCadencePredictsTickSubsystem::StepPhases(float DeltaTime)
+{
+	for (ETickingGroup Group : UE::CadenceSceneGraph::Private::ReplayedPhaseGroups())
+	{
+		RunDeliveredFunctions(DeltaTime, Group);
+	}
+}
+
+void UCadencePredictsTickSubsystem::RunDeliveredFunctions(float DeltaTime, ETickingGroup Group)
+{
+	/** Nothing on the server, whose handlers are subscriptions the phase runs itself, and nothing while predicted ticking is off. */
 	UWorld* World = GetWorld();
-	UCadenceSubsystem* Cadence = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr;
-	const bool bWantEnrolled = Cadence != nullptr && UCadenceSubsystem::IsRunning(World) && !Components.IsEmpty();
-	/** Asks Cadence rather than trusting EnrolledWith, so a registry Cadence cleared gets the tick again. */
-	const bool bEnrolled = Cadence != nullptr && EnrolledWith.Get() == Cadence && Cadence->IsPredictedTickRegistered(&TickFunction);
-	if (bWantEnrolled == bEnrolled)
+	if (World == nullptr || World->GetNetMode() != NM_Client || !UE::CadenceSceneGraph::Private::IsPredictsTickEnabled(World))
 	{
-		/** The execution subsystem can appear after the enrolment, so a missed ordering is taken as soon as it exists. */
-		if (bEnrolled && OrderedPrePhysicsTick == nullptr)
+		return;
+	}
+	const verse::tick_events* TickEvents = verse::tick_events::FindForWorld(World);
+	const verse::execution_listenable* Listenable = TickEvents != nullptr ? TickEvents->GetPhaseListenable(Group) : nullptr;
+	if (Listenable == nullptr)
+	{
+		return;
+	}
+
+	/** A partial step integrates only the objects the server's state restored. */
+	const UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(World);
+	const bool bPartialStep = Cadence->IsPartialStepActive();
+
+	/** Without a Predicts context the visit yields the listenable's own nodes, with no function to invoke. */
+	/** Forward predicted work: the forces it applies count as input-driven, as the old predicted ticks' did. */
+	/** The capture opens at the first function that runs, so an empty phase costs none. */
+	const FVerseValue Argument(static_cast<double>(DeltaTime));
+	TOptional<UCadenceSubsystem::FInputDispatchCaptureScope> Capture;
+	Listenable->ForEachPredictsHandler([this, World, &Argument, bPartialStep, Cadence, &Capture](UObject* Self, FVersePredictsFunction* ClientFunction)
+	{
+		if (ClientFunction == nullptr || (bPartialStep && !Cadence->GetPartialStepObjects().Contains(PredictedStateOwnerOf(Self))))
 		{
-			OrderPrePhysicsAfterPredictedTicks(World, Cadence);
+			return;
 		}
-		return;
-	}
-
-	Withdraw();
-	if (!bWantEnrolled)
-	{
-		return;
-	}
-
-	ULevel* PersistentLevel = World->PersistentLevel.Get();
-	if (PersistentLevel == nullptr)
-	{
-		return;
-	}
-
-	if (!TickFunction.IsTickFunctionRegistered())
-	{
-		TickFunction.Owner = this;
-		TickFunction.TickGroup = TG_PrePhysics;
-		TickFunction.EndTickGroup = TG_PrePhysics;
-		TickFunction.bCanEverTick = true;
-		TickFunction.bStartWithTickEnabled = false;
-		TickFunction.bAllowTickOnDedicatedServer = true;
-		TickFunction.RegisterTickFunction(PersistentLevel);
-	}
-
-	/** Registered but disabled: Cadence runs it from its predicted-tick bucket, never the tick manager. */
-	TickFunction.SetTickFunctionEnable(false);
-	Cadence->RegisterPredictedTick(&TickFunction);
-	EnrolledWith = Cadence;
-
-	OrderPrePhysicsAfterPredictedTicks(World, Cadence);
+		if (!Capture.IsSet())
+		{
+			Capture.Emplace(World);
+		}
+		ClientFunction->Invoke(Argument);
+	});
 }
 
-/** Entity moves reach their physics bodies in the PrePhysics phase, so it runs after the predicted ticks: otherwise a move made there lands in the next physics step, while a replay pushes it in the same step. */
-void UCadencePredictsTickSubsystem::OrderPrePhysicsAfterPredictedTicks(UWorld* World, UCadenceSubsystem* Cadence)
+void UCadencePredictsTickSubsystem::GetReplayedHandlerObjects(TArray<UObject*>& OutObjects) const
 {
-	UWorldExecutionSubsystem* Execution = World->GetSubsystem<UWorldExecutionSubsystem>();
-	if (FTickFunction* PrePhysicsTick = Execution ? Execution->GetPrePhysicsTickFunction() : nullptr)
+	/** Nothing to track while predicted ticking is off. */
+	const verse::tick_events* TickEvents = UE::CadenceSceneGraph::Private::IsPredictsTickEnabled(GetWorld()) ? verse::tick_events::FindForWorld(GetWorld()) : nullptr;
+	if (TickEvents == nullptr)
 	{
-		Cadence->OrderAfterPredictedTicks(*PrePhysicsTick);
-		OrderedPrePhysicsTick = PrePhysicsTick;
-		OrderedPrePhysicsOwner = Execution;
+		return;
 	}
-}
-
-void UCadencePredictsTickSubsystem::Withdraw()
-{
-	if (UCadenceSubsystem* Cadence = EnrolledWith.Get())
+	for (ETickingGroup Group : UE::CadenceSceneGraph::Private::ReplayedPhaseGroups())
 	{
-		Cadence->UnregisterPredictedTick(&TickFunction);
-		/** Only through a live owner that still has that tick, since world subsystems deinitialize in no fixed order. */
-		UWorldExecutionSubsystem* Execution = OrderedPrePhysicsOwner.Get();
-		if (OrderedPrePhysicsTick != nullptr && Execution != nullptr && Execution->GetPrePhysicsTickFunction() == OrderedPrePhysicsTick)
+		if (const verse::execution_listenable* Listenable = TickEvents->GetPhaseListenable(Group))
 		{
-			Cadence->RemovePredictedTicksOrdering(*OrderedPrePhysicsTick);
+			Listenable->ForEachPredictsHandler([&OutObjects](UObject* Self, FVersePredictsFunction*)
+			{
+				if (Self != nullptr)
+				{
+					OutObjects.AddUnique(Self);
+				}
+			});
 		}
 	}
-	OrderedPrePhysicsTick = nullptr;
-	OrderedPrePhysicsOwner.Reset();
-	EnrolledWith.Reset();
 }

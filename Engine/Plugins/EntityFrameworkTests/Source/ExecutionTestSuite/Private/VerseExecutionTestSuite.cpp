@@ -24,6 +24,11 @@ namespace verse
 		EventCounter = ++CurrentEventCounter;
 	}
 
+	void test_phase_user::CountNextPredictsExecute()
+	{
+		PredictsExecuteCounter = PredictsExecuteCounter.Get() + 1;
+	}
+
 	void test_phase_user::ResetCounter()
 	{
 		CurrentExecuteCounter = 0;

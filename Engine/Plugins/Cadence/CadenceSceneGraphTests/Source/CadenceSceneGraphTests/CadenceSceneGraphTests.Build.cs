@@ -1,0 +1,35 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	public class CadenceSceneGraphTests : ModuleRules
+	{
+		public CadenceSceneGraphTests(ReadOnlyTargetRules Target) : base(Target)
+		{
+			SetupVerse("/UnrealEngine.com/Cadence/Tests", VerseScope.InternalAPI);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Core",
+					"CoreUObject",
+					"Engine",
+					/** UCadenceSubsystem queries, and the Cadence client/server fixture the specs tick with. */
+					"Cadence",
+					"CadenceTests",
+					"Component",
+					"Entity",
+					/** FSetupEntityNetTests and FEntityAutomationAccess. */
+					"EntityTestSuite",
+					/** verse::execution_listenable, the phase object a spec hands to Predicts. */
+					"Execution",
+					"Verse",
+					"VerseEngine",
+					"VerseNative",
+					/** IVersePredictsModule: the predicts per-client state is reset between specs. */
+					"VersePredicts",
+				}
+			);
+		}
+	}
+}

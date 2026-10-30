@@ -327,7 +327,8 @@ public:
 	/** Every tracked object, for the FullResim body declaration (names the whole tracked set because a body is declared for what the driver WILL re-derive); not the replay set (that is RewindAllToFrame's OutRestored). */
 	CADENCE_API void GetTrackedObjects(TArray<UObject*>& OutObjects) const;
 
-	/** Rewind ALL tracked objects to their ring slot at RewindFrame (server state where it landed, else the object's own prediction), so replay resumes from one globally consistent instant; an object with no cached entry is left alone and reported in OutSkipped; OutRestored is the set that travelled back, which the caller must replay, NOT the full tracked set. */
+	/** Rewind ALL tracked objects to their ring slot at RewindFrame (server state where it landed, else the object's own prediction), so replay resumes from one globally consistent instant; an object with no cached entry is left alone and reported in OutSkipped; OutRestored is the set that travelled back, which the caller must replay, NOT the full tracked set.
+	 * OutRestored keeps the tracked order, parents before children, the order replay, re-capture and re-assert walk. */
 	CADENCE_API void RewindAllToFrame(uint64 RewindFrame, TArray<UObject*>& OutRestored, TArray<UObject*>& OutSkipped);
 
 	/** An input misprediction: queue a GT resim from LocalFrame for every source Driver drives that has a cached slot there, so the replay re-derives what followed from the corrected input; returns the count queued. */
@@ -423,15 +424,11 @@ private:
 	/** Queue a GT resim from LocalFrame, coalesced per object onto its earliest frame. */
 	void QueueGTResim(UObject* Object, uint64 LocalFrame);
 
-	void WarnOnUntrackedPredictedChildren(const TArray<UObject*>& TrackedObjects);
-
 	/** SourceId -> provider + ring. */
 	TMap<int32, FRegisteredSource> Sources;
 	TMap<TObjectKey<const UObject>, int32> ObjectToSourceId;
 	/** SourceId -> tracked object. */
 	TMap<int32, TWeakObjectPtr<UObject>> TrackedObjectsById;
-
-	TSet<TWeakObjectPtr<AActor>> WarnedUntrackedPredictedChildren;
 
 	TArray<FCadenceGTResimTarget> PendingGTResims;
 	int32 NextSourceId = 1;

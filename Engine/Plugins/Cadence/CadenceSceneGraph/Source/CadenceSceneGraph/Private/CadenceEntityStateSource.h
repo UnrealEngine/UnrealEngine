@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Cadence/CadenceStateCacheSubsystem.h"
+#include "Containers/Set.h"
 #include "Entity.h"
 #include "MeshEntityComponent.h"
 #include "PhysicsEngine/BodyInstance.h"
@@ -17,6 +18,21 @@ namespace UE::CadenceSceneGraph
 {
 	/** The APlayerState of the player possessing Possessable's entity on this machine, or null when no player possesses it (or its player state has not replicated yet). */
 	const APlayerState* ResolvePossessingPlayer(const verse::possessable_component* Possessable);
+
+	/**
+	 * Offers the state cache the predicted state Owner stands for:
+	 * for an entity, or any object outered to one, the entity's transform.
+	 * The transform component is the correlation object, and one transform is offered once per gather (Offered).
+	 * A body Chaos simulates is left to the physics resim.
+	 * An object of neither kind yields nothing.
+	 */
+	void AddPredictedStateCandidate(UWorld& World, UObject* Owner, TSet<verse::transform_component*>& Offered, TArray<FCadenceTrackedCandidate>& OutCandidates);
+
+	/**
+	 * The object the state cache tracks Object by:
+	 * the entity's transform component for an entity or any object outered to one, Object itself otherwise.
+	 */
+	UObject* ResolvePredictedStateOwner(UObject* Object);
 }
 
 /** ICadenceStateSource over a SceneGraph entity's transform_component. Caches the LOCAL transform, the space transform_component replicates in, so neither the compare nor a restore needs parent maths; transform only, velocity is not part of an entity's state. */

@@ -3,10 +3,14 @@
 #include "Modules/ModuleManager.h"
 
 #include "Engine/NetConnection.h"
+#include "Engine/World.h"
 #include "Entity.h"
 #include "EntityFrameworkAssetTypes.h"
 #include "EntityReplicationUtil.h"
 #include "EntityStats.h"
+#include "ExecutionEngine.h"
+#include "TickEvents.h"
+#include "VerseExecution.h"
 
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
@@ -312,6 +316,46 @@ void FEntityModule::RegisterPredictsTypes()
 			//       object valid *and* can have <predicts> functions called on it". for this
 			//       specific module, the "can call <predicts> function" predicate requires the
 			//       entity to have a parent + IsSimulating().
+		};
+	});
+
+	// A world's <predicts> TickEvents subscribers reach clients as Predicts functions in the context of their phase listenable,
+	// an object no replication carries, so a client resolves the server's listenable to the same phase of its own tick events.
+	// The identity is the phase's tick group, the same six keys on every world, TG_EndFrame for the phase past every group.
+	VersePredicts().WithManagedObjectHandler(TEXT("SceneGraph:tick_events_predicts"), [](FVersePredictsManagedObjectHandler& Handler)
+	{
+		Handler.ServerClaimObject = [](UObject* Obj) -> bool
+		{
+			const verse::execution_listenable* Listenable = Cast<verse::execution_listenable>(Obj);
+			return Listenable != nullptr && Listenable->GetTickEventsGroup().IsSet();
+		};
+
+		Handler.ServerGetObjectID = [](UObject* Obj, FVersePredictsManagedObjectServer& Info)
+		{
+			// Claimed above, so the key is set
+			uint8 Key = static_cast<uint8>(CastChecked<verse::execution_listenable>(Obj)->GetTickEventsGroup().GetValue());
+			Info.ManagedID << Key;
+		};
+
+		// Every client world has the phases, whatever Iris replicates to it
+		Handler.ServerGetIrisRelevancyInfo = [](UObject*) -> FIrisRelevancyInfo
+		{
+			return {FIrisRelevancyInfo::EStatus::AlwaysRelevant};
+		};
+
+		Handler.ClientFindObjectWithID = [](FVersePredictsManagedObjectClient& Info) -> UObject*
+		{
+			uint8 Group = 0;
+			Info.ManagedID << Group;
+
+			const verse::tick_events* TickEvents = verse::tick_events::FindForWorld(Info.WorldContext ? Info.WorldContext->GetWorld() : nullptr);
+			verse::execution_listenable* Listenable = TickEvents ? TickEvents->GetPhaseListenable(static_cast<ETickingGroup>(Group)) : nullptr;
+			return Listenable;
+		};
+
+		Handler.ClientIsObjectValid = [](const UObject* Obj, FVersePredictsManagedObjectClient&) -> bool
+		{
+			return IsValid(Obj);
 		};
 	});
 }

@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/ChunkedArray.h"
 #include "Delegates/Delegate.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Templates/UniquePtr.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "UObject/Object.h"
@@ -16,6 +17,11 @@
 #define UE_API EXECUTION_API
 
 EXECUTION_API DECLARE_LOG_CATEGORY_EXTERN(LogExecutionManager, Log, All);
+
+// The EndFrame execution phase runs past every tick group, at the end of the world tick.
+// This is its key for whoever keys the phases by ETickingGroup:
+// one past the engine's groups, a value no tick function can be registered in
+constexpr ETickingGroup TG_EndFrame = TG_MAX;
 
 #define UE_ENABLE_EXECUTIONMANAGER_CAPTURE (!UE_BUILD_SHIPPING)
 #define UE_EXECUTION_NODES_NAMES	1

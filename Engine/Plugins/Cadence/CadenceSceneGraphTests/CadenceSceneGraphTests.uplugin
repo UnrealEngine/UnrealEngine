@@ -1,0 +1,68 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Cadence SceneGraph Tests",
+	"Description": "Automation specs and Verse probes for Scene Graph under Cadence: <predicts> TickEvents handlers run on clients and replayed by resimulation, on the Cadence client/server fixture.",
+	"Category": "Physics",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"CanContainContent": false,
+	"CanContainVerse": true,
+	"VersePath": "/UnrealEngine.com/Cadence/Tests",
+	"VerseScope": "InternalAPI",
+	"EnableSceneGraph": true,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
+	"Installed": false,
+	"EnabledByDefault": false,
+	"Modules": [
+		{
+			"Name": "CadenceSceneGraphTests",
+			"Type": "UncookedOnly"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "Cadence",
+			"Enabled": true
+		},
+		{
+			"Name": "CadenceInput",
+			"Enabled": true
+		},
+		{
+			"Name": "CadenceSceneGraph",
+			"Enabled": true
+		},
+		{
+			"Name": "CadenceTests",
+			"Enabled": true,
+			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
+		},
+		{
+			"Name": "EntityFramework",
+			"Enabled": true
+		},
+		{
+			"Name": "EntityFrameworkTests",
+			"Enabled": true,
+			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
+		},
+		{
+			"Name": "Solaris",
+			"Enabled": true
+		},
+		{
+			"Name": "Verse",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseEngine",
+			"Enabled": true
+		}
+	]
+}

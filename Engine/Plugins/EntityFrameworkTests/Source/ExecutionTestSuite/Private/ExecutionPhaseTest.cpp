@@ -5,8 +5,10 @@
 #include "ExecutionManagerTestUtils.h"
 #include "EntityTestUtils.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopedCVar.h"
 #include "Templates/NonNullPointer.h"
+#include "TickEvents.h"
 #include "VerseExecutionTestSuite.h"
 #include "Utils/ContentScopeRepository.h"
 
@@ -233,6 +235,129 @@ namespace FExecutionPhaseTest
 
 					User->Cancel(verse::FExecutionContext::GetActiveContext());
 					User2->Cancel(verse::FExecutionContext::GetActiveContext());
+				});
+
+				// A <predicts> subscriber is an execution node like any other, runs from it once per phase run,
+				// and the listenable knows it as a <predicts> subscription, what Predicts registers for clients.
+				// Cancelling removes it from both
+				It("VersePhasePredictsSubscriberIsANode", [this]()
+				{
+					// No server world here for Predicts to register a <predicts> subscription against, so its runtime stays off
+					FScopedCVar<int32> PredictsOff(TEXT("Verse.Predicts.Enabled"), 0);
+					const IConsoleVariable* PredictsEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.Predicts.Enabled"));
+					ENTITY_TEST_TRUE("Verse.Predicts.Enabled reads 0 for the test", PredictsEnabled == nullptr || PredictsEnabled->GetInt() == 0);
+
+					verse::test_phase_user* User = NewObject<verse::test_phase_user>();
+					verse::test_phase_user* User2 = NewObject<verse::test_phase_user>();
+					verse::execution_listenable* Phase = NewObject<verse::execution_listenable>();
+					// Nothing may stay registered in this test's manager once it is gone, whatever fails below
+					ON_SCOPE_EXIT{ Phase->ClearSubscriptions(); };
+
+					auto CountPredictsSubscriptions = [Phase]()
+					{
+						int32 Count = 0;
+						Phase->ForEachPredictsSubscription([&Count](const verse::execution_subscription&) { ++Count; });
+						return Count;
+					};
+
+					UContentScopeRepository::FScopeGuard ScopeGuard(ContentScopeRepository.Get(), User);
+
+					Phase->SetPhase(EngineGameplay);
+					const int32 NodesBefore = Phase->GetNumSubscriptions();
+					User->InitPredicts(verse::FExecutionContext::GetActiveContext(), Phase);
+					User2->InitPredicts(verse::FExecutionContext::GetActiveContext(), Phase);
+					ENTITY_TEST_EQUAL("Each <predicts> subscriber is an execution node, as any subscriber", Phase->GetNumSubscriptions() - NodesBefore, 2);
+					ENTITY_TEST_EQUAL("Both are the listenable's <predicts> subscriptions", CountPredictsSubscriptions(), 2);
+
+					ExecutionManager->Execute();
+					ENTITY_TEST_EQUAL("User ran once", User->PredictsExecuteCounter.Get(), 1LL);
+					ENTITY_TEST_EQUAL("User2 ran once", User2->PredictsExecuteCounter.Get(), 1LL);
+
+					ExecutionManager->Execute(1.0f);
+					ENTITY_TEST_EQUAL("User ran once more", User->PredictsExecuteCounter.Get(), 2LL);
+					ENTITY_TEST_EQUAL("User2 ran once more", User2->PredictsExecuteCounter.Get(), 2LL);
+
+					User->CancelPredicts(verse::FExecutionContext::GetActiveContext());
+					ENTITY_TEST_EQUAL("A cancelled subscriber is no <predicts> subscription any more", CountPredictsSubscriptions(), 1);
+					ExecutionManager->Execute();
+					ENTITY_TEST_EQUAL("A cancelled <predicts> subscriber stops running", User->PredictsExecuteCounter.Get(), 2LL);
+					ENTITY_TEST_EQUAL("The other <predicts> subscriber keeps running", User2->PredictsExecuteCounter.Get(), 3LL);
+
+					User2->CancelPredicts(verse::FExecutionContext::GetActiveContext());
+					ENTITY_TEST_EQUAL("None is left once both are cancelled", CountPredictsSubscriptions(), 0);
+				});
+
+				// DeInit leaves nothing registered past the world: the five phases and EndFrame alike
+				It("TickEventsDeInitClearsEveryPhase", [this]()
+				{
+					verse::test_phase_user* User = NewObject<verse::test_phase_user>();
+					verse::test_phase_user* User2 = NewObject<verse::test_phase_user>();
+					verse::tick_events* TickEvents = NewObject<verse::tick_events>();
+					verse::execution_listenable* PrePhysics = TickEvents->GetPhaseListenable(TG_PrePhysics);
+					verse::execution_listenable* EndFrame = TickEvents->GetPhaseListenable(TG_EndFrame);
+					// Nothing may stay registered in this test's manager once it is gone, whatever fails below
+					ON_SCOPE_EXIT
+					{
+						PrePhysics->ClearSubscriptions();
+						EndFrame->ClearSubscriptions();
+					};
+
+					UContentScopeRepository::FScopeGuard ScopeGuard(ContentScopeRepository.Get(), User);
+
+					PrePhysics->SetPhase(EngineGameplay);
+					EndFrame->SetPhase(EngineGameplay);
+					User->Init(verse::FExecutionContext::GetActiveContext(), PrePhysics);
+					User2->Init(verse::FExecutionContext::GetActiveContext(), EndFrame);
+					ENTITY_TEST_TRUE("PrePhysics holds its subscription", PrePhysics->GetNumSubscriptions() > 0);
+					ENTITY_TEST_TRUE("EndFrame holds its subscription", EndFrame->GetNumSubscriptions() > 0);
+
+					TickEvents->DeInit();
+					ENTITY_TEST_EQUAL("DeInit cleared PrePhysics", PrePhysics->GetNumSubscriptions(), 0);
+					ENTITY_TEST_EQUAL("DeInit cleared EndFrame", EndFrame->GetNumSubscriptions(), 0);
+				});
+
+				// EndFrame is never predicted: a <predicts> handler there is a plain node, which still runs
+				It("TickEventsEndFramePredictsStaysPlain", [this]()
+				{
+					// No server world here for Predicts to register a <predicts> subscription against, so its runtime stays off
+					FScopedCVar<int32> PredictsOff(TEXT("Verse.Predicts.Enabled"), 0);
+					const IConsoleVariable* PredictsEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.Predicts.Enabled"));
+					ENTITY_TEST_TRUE("Verse.Predicts.Enabled reads 0 for the test", PredictsEnabled == nullptr || PredictsEnabled->GetInt() == 0);
+
+					verse::test_phase_user* User = NewObject<verse::test_phase_user>();
+					verse::test_phase_user* User2 = NewObject<verse::test_phase_user>();
+					verse::tick_events* TickEvents = NewObject<verse::tick_events>();
+					verse::execution_listenable* PrePhysics = TickEvents->GetPhaseListenable(TG_PrePhysics);
+					verse::execution_listenable* EndFrame = TickEvents->GetPhaseListenable(TG_EndFrame);
+					// Nothing may stay registered in this test's manager once it is gone, whatever fails below
+					ON_SCOPE_EXIT
+					{
+						PrePhysics->ClearSubscriptions();
+						EndFrame->ClearSubscriptions();
+					};
+					auto CountPredictsSubscriptions = [](const verse::execution_listenable* Listenable)
+					{
+						int32 Count = 0;
+						Listenable->ForEachPredictsSubscription([&Count](const verse::execution_subscription&) { ++Count; });
+						return Count;
+					};
+
+					UContentScopeRepository::FScopeGuard ScopeGuard(ContentScopeRepository.Get(), User);
+
+					// Keyed as a world's tick events are, on this test's phase
+					PrePhysics->SetTickEventsPhase(EngineGameplay, nullptr, TG_PrePhysics);
+					EndFrame->SetTickEventsPhase(EngineGameplay, nullptr, TG_EndFrame);
+					User->InitPredicts(verse::FExecutionContext::GetActiveContext(), PrePhysics);
+					User2->InitPredicts(verse::FExecutionContext::GetActiveContext(), EndFrame);
+					ENTITY_TEST_EQUAL("PrePhysics holds the <predicts> subscription", CountPredictsSubscriptions(PrePhysics), 1);
+					ENTITY_TEST_EQUAL("EndFrame holds none: its handler is a plain node", CountPredictsSubscriptions(EndFrame), 0);
+
+					ExecutionManager->Execute();
+					ENTITY_TEST_EQUAL("the PrePhysics handler ran", User->PredictsExecuteCounter.Get(), 1LL);
+					ENTITY_TEST_EQUAL("the EndFrame handler ran as a plain node", User2->PredictsExecuteCounter.Get(), 1LL);
+
+					User->CancelPredicts(verse::FExecutionContext::GetActiveContext());
+					User2->CancelPredicts(verse::FExecutionContext::GetActiveContext());
 				});
 
 				It("VersePhaseUninitializedSubscription", [this]()
