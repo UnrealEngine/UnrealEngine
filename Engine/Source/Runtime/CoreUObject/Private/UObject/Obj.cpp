@@ -2625,22 +2625,6 @@ void UObject::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventCo
 {
 	using namespace UE::Cook;
 
-	switch (CookEvent)
-	{
-	case ECookEvent::NeedsCook:
-		if (Context.GetNeedsCook() != ENeedsCook::Unspecified)
-		{
-			return;
-		}
-		UE::SavePackageUtilities::CompleteSpecificationOfNeedsCookContext(Context,
-			Context.GetTargetObject() ? Context.GetTargetObject() : this);
-		break;
-	default:
-		break;
-	}
-}
-#endif
-
 	// Forward to global systems (e.g. the AssetManager) that want to handle some OnCookEvents.
 	FCoreUObjectDelegates::OnCookEvent.Broadcast(this, CookEvent, Context);
 
