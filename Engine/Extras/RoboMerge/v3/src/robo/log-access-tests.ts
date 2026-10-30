@@ -4,7 +4,7 @@
 
 import { ContextualLogger, isNpmLogLevel } from '../common/logger'
 import { LogStore } from '../common/log-store'
-import { LogBot, listLogSources, listP4Tasks, queryLogs } from './log-access'
+import { answerLogQueriesFrom, LogBot, listLogSources, listP4Tasks, planLogQuery, queryLogs } from './log-access'
 import { Redactor } from './log-redact'
 import { RoboArgs } from './roboargs'
 import { applyTweakable } from './tweakables'
@@ -363,6 +363,76 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const masked = await listP4Tasks(commands, bots, tags('admin', 'fte'), masking)
 		assert(masked.length === 3 && masked.every(v => v.cmd === 'masked') && seen.join() === 'PUBLIC,Restricted,',
 			`every command goes through the redactor under its own bot, a server command under none (${seen.join()})`)
+	}
+
+	testName = 'getLogs is answered from the web process store'
+	{
+		const ws = new LogStore()
+		ws.add({level: 'warn', levelRank: 1, context: 'WebApp', message: 'bearer refused'})
+		ws.add({level: 'info', levelRank: 2, context: 'Test', message: 'pl //depot/x', bot: 'PUBLIC', time: 5})
+		// Stands in for the bot process; each reply goes through JSON as it would over IPC. It masks
+		// for every caller, admin included, so the masking is visible.
+		const sent: string[] = []
+		let botProcess = true
+		let redactReply: any = undefined
+		const send = async (name: string, args?: any[]) => {
+			sent.push(name)
+			if (!botProcess) {
+				return null
+			}
+			const query = args![0]
+			const t = new Set<string>(query.tags.split(',').filter(Boolean))
+			if (name === 'planLogQuery') {
+				const planned = planLogQuery(bots, t, query)
+				return JSON.parse(JSON.stringify(planned.ok ? {statusCode: 200, message: 'OK', data: planned.plan} : planned))
+			}
+			if (name === 'redactLogLines') {
+				const lines: any[] = JSON.parse(JSON.stringify(args![1]))
+				return redactReply !== undefined ? redactReply
+					: {statusCode: 200, message: 'OK', data: lines.map(l => ({...l, message: l.message.replace('//depot/x', '[hidden]')}))}
+			}
+			return {statusCode: 200, message: 'OK', data: name}
+		}
+		const answer = answerLogQueriesFrom(ws, send)
+		const messages = (r: any) => r && r.statusCode === 200 ? r.data.entries.map((e: any) => e.message).join() : `${r && r.statusCode}`
+
+		assert(messages(await answer('getLogs', [{tags: 'admin', server: 'true'}])) === 'bearer refused',
+			'a line logged only in the web process is in the server log')
+		assert(messages(await answer('getLogs', [{tags: 'admin'}])) === 'bearer refused,pl [hidden]',
+			'the all-bots view has both, masked by the bot process')
+		assert(sent.join() === 'planLogQuery,redactLogLines,planLogQuery,redactLogLines', `the bot process plans and masks (${sent.join()})`)
+		const levels = await answer('getLogs', [{tags: '', levels: 'warn'}])
+		assert(messages(levels) === '' && levels.data.epoch === ws.epoch, 'the plan survives IPC, and the epoch is the web store\'s')
+		const view = (await answer('getLogs', [{tags: '', bot: 'PUBLIC'}])).data.entries[0]
+		assert(view.time === 5 && view.message === 'pl [hidden]', 'a line keeps the time it was logged, not the time it was stored')
+		assert(messages(await answer('getLogs', [{tags: '', bot: 'HIDDEN'}])) === '400', 'a refused plan is passed on')
+		assert((await answer('getBranches', [{tags: ''}])).data === 'getBranches', 'other messages go straight through')
+		sent.length = 0
+		await answer('getLogs', [{tags: '', bot: 'PUBLIC', since: String(ws.lastSeq), epoch: String(ws.epoch)}])
+		assert(sent.join() === 'planLogQuery', 'a poll with no new lines asks for no masking')
+
+		redactReply = {statusCode: 400, message: 'Missing caller identity'}
+		assert(messages(await answer('getLogs', [{tags: 'admin'}])) === '400', 'a refused redaction is passed on, with no lines')
+		redactReply = null
+		assert(await answer('getLogs', [{tags: 'admin'}]) === null, 'a bot process gone during masking gives no lines')
+		redactReply = undefined
+		const failedInProcess = answerLogQueriesFrom(ws, async (name, args) => name === 'redactLogLines' ? undefined : send(name, args))
+		assert(await failedInProcess('getLogs', [{tags: 'admin'}]) === null,
+			'a redaction that failed in a single-process server (no reply at all) gives no lines, not an empty page')
+		botProcess = false
+		assert(await answer('getLogs', [{tags: 'fte'}]) === null, 'no bot process gives null, which the web app turns into a 503')
+		assert(messages(await answer('getLogs', [{tags: 'fte,admin'}])) === 'bearer refused,pl //depot/x',
+			'with no bot process an admin reads every ring in the store, unmasked')
+		assert(messages(await answer('getLogs', [{tags: 'admin', server: 'true'}])) === 'bearer refused', 'and the server log alone')
+		assert(messages(await answer('getLogs', [{tags: 'admin', bot: 'public', node: 'Main'}])) === '',
+			'a node is matched as written, with no branch graph to check it against')
+		assert(messages(await answer('getLogs', [{tags: 'admin', bot: 'Gone'}])) === '400', 'a bot with no lines is unknown')
+		assert(messages(await answer('getLogs', [{tags: 'admin', minLevel: 'loud'}])) === '400', 'the filters are still checked')
+		botProcess = true
+		const starting = answerLogQueriesFrom(ws, async (name, args) =>
+			name === 'planLogQuery' ? {statusCode: 503, message: 'Robomerge still starting up'} : send(name, args))
+		assert(messages(await starting('getLogs', [{tags: 'admin', server: '1'}])) === 'bearer refused', 'nor while it is starting up')
+		assert(messages(await starting('getLogs', [{tags: 'fte'}])) === '503', 'when anyone else gets the startup reply')
 	}
 
 	if (fails === 0) {

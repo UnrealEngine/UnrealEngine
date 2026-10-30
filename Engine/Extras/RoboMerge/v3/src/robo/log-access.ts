@@ -48,7 +48,7 @@ export interface LogSourceBot {
 export interface LogSources {
 	// True when the caller may read lines not tied to a bot.
 	server: boolean
-	// The level the server is logging at; nothing less severe is ever recorded, so a viewer need not offer it.
+	// The level the bot process is logging at; it records nothing less severe, so a viewer need not offer it.
 	logLevel: string
 	bots: LogSourceBot[]
 }
@@ -204,12 +204,36 @@ export function viewerRedactor(bots: Iterable<LogBot>, tags: Set<string>, branch
 	return makeRedactor(allowedRoots(bots, tags, branchmapRoot), gate && gate())
 }
 
-// `redact` is required: no line leaves this function without passing through it.
+// What a caller may read, worked out by the bot process (which knows the bots) and applied to the
+// store by the web process (which holds every line). Plain data, so it can cross IPC.
+export interface LogPlan {
+	rings: (string | null)[]
+	node?: string
+	edge?: string
+	maxLevelRank?: number
+	levelRanks?: number[]
+	since?: number
+	epoch?: number
+	limit?: number
+}
+
+export type LogPlanOutcome =
+	{ ok: true, plan: LogPlan } |
+	{ ok: false, statusCode: number, message: string }
+
 export async function queryLogs(
 	store: LogStore, bots: Iterable<LogBot>, tags: Set<string>, params: LogParams,
 	redact: Redactor): Promise<LogOutcome> {
 
-	const fail = (statusCode: number, message: string): LogOutcome => ({ ok: false, statusCode, message })
+	const planned = planLogQuery(bots, tags, params)
+	return planned.ok ? readLogs(store, planned.plan, redact) : planned
+}
+
+const planFail = (statusCode: number, message: string): LogPlanOutcome => ({ ok: false, statusCode, message })
+
+// The level and paging part of a plan, which needs no bots.
+function planFilters(params: LogParams, rings: (string | null)[]): LogPlanOutcome {
+	const fail = planFail
 
 	let maxLevelRank: number | undefined
 	if (params.minLevel) {
@@ -218,17 +242,17 @@ export async function queryLogs(
 		}
 		maxLevelRank = NpmLogLevelValues[params.minLevel]
 	}
-	let levelRanks: Set<number> | undefined
+	let levelRanks: number[] | undefined
 	if (params.levels) {
 		if (params.minLevel) {
 			return fail(400, 'Use either minLevel or levels, not both')
 		}
-		levelRanks = new Set()
+		levelRanks = []
 		for (const level of params.levels.split(',')) {
 			if (!isNpmLogLevel(level)) {
 				return fail(400, `Unknown level '${level}'. Try one of: ${Object.keys(NpmLogLevelValues).join(', ')}`)
 			}
-			levelRanks.add(NpmLogLevelValues[level])
+			levelRanks.push(NpmLogLevelValues[level])
 		}
 	}
 
@@ -238,13 +262,26 @@ export async function queryLogs(
 	if (since === null || epoch === null || limit === null) {
 		return fail(400, 'since, epoch and limit must be non-negative integers')
 	}
-	let sinceSeq = since
-	let reset = false
-	// A cursor ahead of the newest line can only come from an earlier run, epoch or not.
-	if (sinceSeq !== undefined && ((epoch !== undefined && epoch !== store.epoch) || sinceSeq > store.lastSeq)) {
-		sinceSeq = undefined
-		reset = true
+
+	const plan: LogPlan = { rings }
+	if (maxLevelRank !== undefined) plan.maxLevelRank = maxLevelRank
+	if (levelRanks !== undefined) plan.levelRanks = levelRanks
+	if (since !== undefined) plan.since = since
+	if (epoch !== undefined) plan.epoch = epoch
+	if (limit !== undefined) plan.limit = limit
+	return { ok: true, plan }
+}
+
+function withNodeAndEdge(planned: LogPlanOutcome, node?: string, edge?: string): LogPlanOutcome {
+	if (planned.ok) {
+		if (node !== undefined) planned.plan.node = node
+		if (edge !== undefined) planned.plan.edge = edge
 	}
+	return planned
+}
+
+export function planLogQuery(bots: Iterable<LogBot>, tags: Set<string>, params: LogParams): LogPlanOutcome {
+	const fail = planFail
 
 	let rings: (string | null)[]
 	let node: string | undefined
@@ -305,12 +342,94 @@ export async function queryLogs(
 		}
 	}
 
-	const r = store.queryMany(rings, { node, edge, maxLevelRank, levelRanks, sinceSeq, limit })
+	return withNodeAndEdge(planFilters(params, rings), node, edge)
+}
+
+// For an admin while the bot process is down, so there are no bots to check names against: every
+// ring in the store is readable, and a node or edge is matched as written.
+function planFromStore(store: LogStore, params: LogParams): LogPlanOutcome {
+	if (params.server === 'true' || params.server === '1') {
+		if (params.bot || params.node || params.edge) {
+			return planFail(400, 'Server logs cannot be narrowed by bot, node or edge')
+		}
+		return planFilters(params, [null])
+	}
+	if (!params.bot) {
+		if (params.node || params.edge) {
+			return planFail(400, 'A node needs its bot')
+		}
+		return planFilters(params, [...store.botKeys(), null])
+	}
+	if (params.edge && !params.node) {
+		return planFail(400, 'An edge needs its node')
+	}
+	if (!store.botKeys().includes(params.bot.toLowerCase())) {
+		return planFail(400, `Unknown bot '${params.bot}'`)
+	}
+	return withNodeAndEdge(planFilters(params, [params.bot]), params.node || undefined, params.edge || undefined)
+}
+
+// `redact` is required: no line leaves this function without passing through it.
+export async function readLogs(store: LogStore, plan: LogPlan, redact: Redactor): Promise<{ ok: true, result: LogResult }> {
+	let sinceSeq = plan.since
+	let reset = false
+	// A cursor ahead of the newest line can only come from an earlier run, epoch or not.
+	if (sinceSeq !== undefined && ((plan.epoch !== undefined && plan.epoch !== store.epoch) || sinceSeq > store.lastSeq)) {
+		sinceSeq = undefined
+		reset = true
+	}
+	const r = store.queryMany(plan.rings, {
+		node: plan.node, edge: plan.edge, maxLevelRank: plan.maxLevelRank,
+		levelRanks: plan.levelRanks && new Set(plan.levelRanks), sinceSeq, limit: plan.limit })
 	const entries = (await redact(r.entries)).map(toView)
 	return {
 		ok: true,
 		result: { entries, nextSince: r.nextSince, more: r.more, gap: r.gap, epoch: store.epoch, reset }
 	}
+}
+
+type SendMessage = (name: string, args?: any[]) => any
+
+// The web process holds every log line: its own, plus the bot process's, which that process
+// forwards (see ContextualLogger.setStoreSink). So getLogs is answered here, from `store`; the bot
+// process still decides what the caller may read and masks the paths. While it is down or starting,
+// only an admin, who is never masked, can read; anyone else gets its reply (null when absent).
+export function answerLogQueriesFrom(store: LogStore, send: SendMessage): SendMessage {
+	return (name, args) => name === 'getLogs' ? readLogsVia(store, send, args![0]) : send(name, args)
+}
+
+async function readLogsVia(store: LogStore, send: SendMessage, query: any) {
+	const planned = await send('planLogQuery', [query])
+	if ((!planned || planned.statusCode === 503) && query && (query.tags || '').split(',').includes(ADMIN_TAG)) {
+		const fromStore = planFromStore(store, query)
+		if (!fromStore.ok) {
+			return { statusCode: fromStore.statusCode, message: fromStore.message }
+		}
+		const outcome = await readLogs(store, fromStore.plan, async lines => lines)
+		return { statusCode: 200, message: 'OK', data: outcome.result }
+	}
+	if (!planned || planned.statusCode !== 200) {
+		return planned
+	}
+	let refused = false
+	let refusal: any = null
+	const redact: Redactor = async lines => {
+		if (lines.length === 0) {
+			return lines
+		}
+		const redacted = await send('redactLogLines', [query, lines])
+		if (!redacted || redacted.statusCode !== 200) {
+			refused = true
+			refusal = redacted || null
+			return []
+		}
+		return redacted.data
+	}
+	const outcome = await readLogs(store, planned.data, redact)
+	if (refused) {
+		return refusal
+	}
+	return { statusCode: 200, message: 'OK', data: outcome.result }
 }
 
 // Just what the task list needs of a running Perforce command.

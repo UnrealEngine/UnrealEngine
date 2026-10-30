@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import winston = require('winston')
-import { LogFields, LogStore } from './log-store'
+import { cleanEntryMessage, LogFields, LogStore, NewLogEntry } from './log-store'
 const { createLogger, format, transports } = winston
 
 const LOG_BUFFER_LINES = 4000
@@ -50,15 +50,25 @@ abstract class RoboLogger {
         // the failure would come straight back here. It goes first so a throwing callback
         // cannot keep a line out of the viewer.
         try {
-            if (!log.unstored) RoboLogger.store.add({
-                level: log.level,
-                levelRank: NpmLogLevelValues[log.level as NpmLogLevel] ?? NpmLogLevelValues.info,
-                context: typeof log.prefix === 'string' ? log.prefix.replace(/^\[|\]$/g, '') : '',
-                message: String(log.message),
-                bot: log.bot,
-                node: log.node,
-                edge: log.edge,
-            })
+            if (!log.unstored) {
+                const entry: NewLogEntry = {
+                    level: log.level,
+                    levelRank: NpmLogLevelValues[log.level as NpmLogLevel] ?? NpmLogLevelValues.info,
+                    context: typeof log.prefix === 'string' ? log.prefix.replace(/^\[|\]$/g, '') : '',
+                    message: String(log.message),
+                    bot: log.bot,
+                    node: log.node,
+                    edge: log.edge,
+                    time: Date.now(),
+                }
+                if (RoboLogger.storeSink) {
+                    // capped here so an oversized message does not cross IPC whole
+                    RoboLogger.storeSink({ ...entry, message: cleanEntryMessage(entry.message) })
+                }
+                else {
+                    RoboLogger.store.add(entry)
+                }
+            }
         }
         catch {
             // dropped from the viewer only
@@ -86,8 +96,11 @@ abstract class RoboLogger {
     })
     protected abstract childLogger : winston.Logger
 
-    // Structured history of everything the console transport emitted, by bot.
+    // Structured history of everything the console transport emitted, by bot. Empty in a bot
+    // process run by the watchdog, which forwards its entries instead (see setStoreSink).
     static readonly store = new LogStore()
+    // When set, entries go here instead of to `store`: the bot process sends them to the watchdog's.
+    private static storeSink: ((entry: NewLogEntry) => void) | null = null
 
     private static callback : RoboLoggerCallback
     private static logTail : string[] = []
@@ -143,6 +156,10 @@ abstract class RoboLogger {
 
     static setCallback(cb: RoboLoggerCallback) {
         RoboLogger.callback = cb
+    }
+
+    static setStoreSink(sink: (entry: NewLogEntry) => void) {
+        RoboLogger.storeSink = sink
     }
 
     /*

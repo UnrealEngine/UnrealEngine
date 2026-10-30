@@ -24,7 +24,8 @@ import * as p4util from '../common/p4util';
 import { applyTweakable, getTweakableView } from './tweakables';
 import { getBackoutRestoreLog } from './backout-restore-log';
 import { getIntegrationCollisionLog } from './integration-collision-log';
-import { listLogSources, listP4Tasks, queryLogs, viewerRedactor } from './log-access';
+import { listLogSources, listP4Tasks, planLogQuery, viewerRedactor } from './log-access';
+import { LogEntry } from '../common/log-store';
 import { createPathGate, perforceProtectionSource } from './log-protects';
 import { postMessageToChannel } from './notifications';
 import { canSubmitShelfAs } from './shelf-submit';
@@ -100,7 +101,8 @@ export class IPC {
 				msg.args![1],
 				msg.args![2] as string)
 			case 'getLogSources': return this.getLogSources(msg.args![0] as (Query | undefined))
-			case 'getLogs': return this.getLogs(msg.args![0] as (Query | undefined))
+			case 'planLogQuery': return this.planLogQuery(msg.args![0] as (Query | undefined))
+			case 'redactLogLines': return this.redactLogLines(msg.args![0] as (Query | undefined), msg.args![1] as LogEntry[])
 			case 'getBackoutRestoreLog': return { ...OPERATION_SUCCESS, data: getBackoutRestoreLog() }
 			case 'getIntegrationCollisionLog': return { ...OPERATION_SUCCESS, data: getIntegrationCollisionLog() }
 
@@ -622,17 +624,26 @@ export class IPC {
 			data: listLogSources(this.robo.graphBots.values(), IPC.tagsFromQuery(query!)) }
 	}
 
-	private async getLogs(query?: Query): Promise<OperationReturnType> {
+	// The log lines are in the web process (see answerLogQueriesFrom); this decides which it may show.
+	private planLogQuery(query?: Query): OperationReturnType {
+		const noIdentity = IPC.requireIdentity(query)
+		if (noIdentity) {
+			return noIdentity
+		}
+		const planned = planLogQuery(this.robo.graphBots.values(), IPC.tagsFromQuery(query!), query!)
+		return planned.ok
+			? { ...OPERATION_SUCCESS, data: planned.plan }
+			: { statusCode: planned.statusCode, message: planned.message }
+	}
+
+	private async redactLogLines(query: Query | undefined, lines: LogEntry[]): Promise<OperationReturnType> {
 		const noIdentity = IPC.requireIdentity(query)
 		if (noIdentity) {
 			return noIdentity
 		}
 		const tags = IPC.tagsFromQuery(query!)
 		const bots = [...this.robo.graphBots.values()]
-		const outcome = await queryLogs(ContextualLogger.store, bots, tags, query!, this.logRedactor(bots, tags, query!))
-		return outcome.ok
-			? { ...OPERATION_SUCCESS, data: outcome.result }
-			: { statusCode: outcome.statusCode, message: outcome.message }
+		return { ...OPERATION_SUCCESS, data: await this.logRedactor(bots, tags, query!)(lines) }
 	}
 
 	private async getP4Tasks(query?: Query): Promise<OperationReturnType> {
