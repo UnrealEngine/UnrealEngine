@@ -188,7 +188,7 @@ namespace NiagaraStackFunctionInputTests
 }
 
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraStackLocalValueTest,
-	"System.Plugins.Niagara.Editor.StackFunctionInput.LocalValue",
+	"Niagara.Editor.StackFunctionInput.LocalValue",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FNiagaraStackLocalValueTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const

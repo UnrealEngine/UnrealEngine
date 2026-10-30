@@ -11,7 +11,7 @@
 
 extern bool GNiagaraVectorFieldUseIspc;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestNiagaraDataInterfaceVectorField, "Ispc.Graphics.NiagaraDataInterfaceVectorField", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestNiagaraDataInterfaceVectorField, "Niagara.Runtime.DataInterfaces.VectorField.ISPC", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters)
 {
 	bool InitialState = GNiagaraVectorFieldUseIspc;
@@ -162,7 +162,7 @@ bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters
 }
 
 #if 0
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestNiagaraDataInterfaceVectorField, "Ispc.Graphics.NiagaraDataInterfaceVectorField", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestNiagaraDataInterfaceVectorField, "Niagara.Runtime.DataInterfaces.VectorField.ISPC", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters)
 {
 	bool InitialState = GNiagaraVectorFieldUseIspc;

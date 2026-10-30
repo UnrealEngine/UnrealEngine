@@ -53,7 +53,7 @@ UNiagaraNodeInput* AddCurveInput(UNiagaraNodeFunctionCall& Module, FName Name)
 
 }
 
-BEGIN_DEFINE_SPEC(FNiagaraModuleAssetOperationsSpec, "System.Plugins.Niagara.Editor.AssetOperations.Modules",
+BEGIN_DEFINE_SPEC(FNiagaraModuleAssetOperationsSpec, "Niagara.Editor.AssetOperations.Modules",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	TStrongObjectPtr<UNiagaraEmitter> BaseEmitter;
 	TStrongObjectPtr<UNiagaraSystem> System;

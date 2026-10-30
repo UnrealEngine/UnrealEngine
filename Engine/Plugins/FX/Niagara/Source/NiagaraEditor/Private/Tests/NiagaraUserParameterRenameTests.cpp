@@ -24,7 +24,7 @@
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraUserParameterRenameTest, "System.Plugins.Niagara.Editor.UserParameterRename", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraUserParameterRenameTest, "Niagara.Editor.UserParameterRename", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FNiagaraUserParameterRenameTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutCommands) const
 {

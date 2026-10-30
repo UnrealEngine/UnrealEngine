@@ -53,7 +53,7 @@ namespace NiagaraParameterEditorTests
 }
 
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraParameterEditorStructViewTest,
-	"System.Plugins.Niagara.Editor.ParameterEditor.StructViews",
+	"Niagara.Editor.ParameterEditor.StructViews",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FNiagaraParameterEditorStructViewTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const

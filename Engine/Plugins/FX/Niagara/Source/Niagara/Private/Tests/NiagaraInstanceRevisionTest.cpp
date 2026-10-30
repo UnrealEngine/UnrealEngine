@@ -8,7 +8,7 @@
 #include "NiagaraSystem.h"
 #include "UObject/Package.h"
 
-#define INSTANCE_REVISION_TEST_ROOT "System.Plugins.Niagara.InstanceRevision"
+#define INSTANCE_REVISION_TEST_ROOT "Niagara.Runtime.InstanceRevision"
 
 /**
  * Coverage for UNiagaraSystem's instance revision, which lets a stopped componentless host detect that the instance it

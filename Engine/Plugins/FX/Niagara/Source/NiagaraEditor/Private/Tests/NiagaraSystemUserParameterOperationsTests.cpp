@@ -22,7 +22,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 
-BEGIN_DEFINE_SPEC(FNiagaraSystemUserParameterOperationsSpec, "System.Plugins.Niagara.Editor.AssetOperations.UserParameters",
+BEGIN_DEFINE_SPEC(FNiagaraSystemUserParameterOperationsSpec, "Niagara.Editor.AssetOperations.UserParameters",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	TStrongObjectPtr<UNiagaraEmitter> Emitter;
 	TStrongObjectPtr<UNiagaraSystem> System;

@@ -140,7 +140,7 @@ namespace NiagaraParameterReferenceTests
 	};
 }
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraViewModelParameterReferencesTest, "System.Plugins.Niagara.Editor.ParameterReferences.ViewModelQueries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraViewModelParameterReferencesTest, "Niagara.Editor.ParameterReferences.ViewModelQueries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FNiagaraViewModelParameterReferencesTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutCommands) const
 {
@@ -188,7 +188,7 @@ bool FNiagaraViewModelParameterReferencesTest::RunTest(const FString& Parameters
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraParameterReferenceEditorTest, "System.Plugins.Niagara.Editor.ParameterReferences.Editor", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraParameterReferenceEditorTest, "Niagara.Editor.ParameterReferences.Editor", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FNiagaraParameterReferenceEditorTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutCommands) const
 {
@@ -292,7 +292,7 @@ bool FNiagaraParameterReferenceEditorTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraSystemParameterReferenceScopeTest, "System.Plugins.Niagara.Editor.ParameterReferences.SystemScope", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraSystemParameterReferenceScopeTest, "Niagara.Editor.ParameterReferences.SystemScope", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FNiagaraSystemParameterReferenceScopeTest::RunTest(const FString& Parameters)
 {
@@ -366,7 +366,7 @@ bool FNiagaraSystemParameterReferenceScopeTest::RunTest(const FString& Parameter
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraMixedParameterBindingsTest, "System.Plugins.Niagara.Editor.ParameterReferences.MixedBindings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraMixedParameterBindingsTest, "Niagara.Editor.ParameterReferences.MixedBindings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FNiagaraMixedParameterBindingsTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutCommands) const
 {
@@ -617,7 +617,7 @@ bool FNiagaraMixedParameterBindingsTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraLightweightParameterBindingsTest, "System.Plugins.Niagara.Editor.ParameterReferences.LightweightBindings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraLightweightParameterBindingsTest, "Niagara.Editor.ParameterReferences.LightweightBindings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FNiagaraLightweightParameterBindingsTest::RunTest(const FString& Parameters)
 {
@@ -680,7 +680,7 @@ bool FNiagaraLightweightParameterBindingsTest::RunTest(const FString& Parameters
 }
 
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraActiveScriptParameterReferencesTest, "System.Plugins.Niagara.Editor.ParameterReferences.ActiveScratchpad", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraActiveScriptParameterReferencesTest, "Niagara.Editor.ParameterReferences.ActiveScratchpad", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FNiagaraActiveScriptParameterReferencesTest::RunTest(const FString& Parameters)
 {

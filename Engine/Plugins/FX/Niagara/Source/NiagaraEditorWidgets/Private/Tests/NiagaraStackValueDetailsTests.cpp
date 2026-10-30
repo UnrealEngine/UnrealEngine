@@ -12,7 +12,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraStackValueDetailsLifetimeTest,
-	"System.Plugins.Niagara.EditorWidgets.StackFunctionInput.DetailsSnapshotLifetime",
+	"Niagara.Editor.Widgets.StackFunctionInput.DetailsSnapshotLifetime",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FNiagaraStackValueDetailsLifetimeTest::RunTest(const FString& Parameters)

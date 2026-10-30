@@ -13,7 +13,7 @@
 #include "NiagaraSystemRuntimeRequirement.h"
 #include "UObject/Package.h"
 
-#define RUNTIME_REQUIREMENT_TEST_ROOT "System.Plugins.Niagara.SystemRuntimeRequirements"
+#define RUNTIME_REQUIREMENT_TEST_ROOT "Niagara.Runtime.SystemRequirements"
 
 /**
  * Coverage for the cull proxy runtime requirement.

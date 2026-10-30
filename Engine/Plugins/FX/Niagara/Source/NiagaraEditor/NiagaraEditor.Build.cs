@@ -54,6 +54,7 @@ public class NiagaraEditor : ModuleRules
 				"ContentBrowser",
 				"ContentBrowserData",
 				"AssetTools",
+				"CQTest",
 				"LevelSequence",
 				"SparseVolumeTexture",
 				"PlacementMode",

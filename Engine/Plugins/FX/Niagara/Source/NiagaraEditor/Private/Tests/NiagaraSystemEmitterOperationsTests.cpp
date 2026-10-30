@@ -48,7 +48,7 @@ TSharedRef<FNotifications> Observe(const TSharedRef<FNiagaraEmitterHandleViewMod
 }
 }
 
-BEGIN_DEFINE_SPEC(FNiagaraSystemEmitterOperationsSpec, "System.Plugins.Niagara.Editor.AssetOperations.EmitterOperations",
+BEGIN_DEFINE_SPEC(FNiagaraSystemEmitterOperationsSpec, "Niagara.Editor.AssetOperations.EmitterOperations",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	TStrongObjectPtr<UNiagaraEmitter> Emitter;
 	TStrongObjectPtr<UNiagaraSystem> System;
