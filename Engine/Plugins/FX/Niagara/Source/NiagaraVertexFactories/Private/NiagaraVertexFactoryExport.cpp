@@ -3,6 +3,10 @@
 #include "NiagaraVertexFactoryExport.h"
 #include "SceneTexturesConfig.h"
 
+#if WITH_NIAGARA_RENDERER_READBACK
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FNiagaraVertexFactoryExportParameters, "NiagaraVertexFactoryExportVF");
+#endif
+
 static TAutoConsoleVariable<int32> CVarNiagarVertexFactoryExportEnabledMode(
 	TEXT("fx.Niagara.VertexFactoryExport.EnabledMode"),
 	1,
@@ -24,6 +28,7 @@ FNiagaraVertexFactoryExportCS::FNiagaraVertexFactoryExportCS(const FMeshMaterial
 	bApplyWPO.Bind(Initializer.ParameterMap, TEXT("bApplyWPO"));
 	bWorldSpace.Bind(Initializer.ParameterMap, TEXT("bWorldSpace"));
 	SectionInfoOutputOffset.Bind(Initializer.ParameterMap, TEXT("SectionInfoOutputOffset"));
+	PrimitiveId.Bind(Initializer.ParameterMap, TEXT("NiagaraVertexFactoryExport_PrimitiveId"));
 
 	VertexStride.Bind(Initializer.ParameterMap, TEXT("VertexStride"));
 	VertexPositionOffset.Bind(Initializer.ParameterMap, TEXT("VertexPositionOffset"));
@@ -36,28 +41,49 @@ FNiagaraVertexFactoryExportCS::FNiagaraVertexFactoryExportCS(const FMeshMaterial
 	RWVertexData.Bind(Initializer.ParameterMap, TEXT("RWVertexData"));
 }
 
+bool FNiagaraVertexFactoryExportCS::IsMeshVertexFactoryType(const FVertexFactoryType* VertexFactoryType)
+{
+	return VertexFactoryType == FindVertexFactoryType(TEXT("FNiagaraMeshVertexFactory"));
+}
+
 bool FNiagaraVertexFactoryExportCS::SupportsVertexFactoryType(const FVertexFactoryType* VertexFactoryType)
 {
 	return
-		//VertexFactoryType == FindVertexFactoryType(TEXT("FNiagaraMeshVertexFactory")) ||
+		IsMeshVertexFactoryType(VertexFactoryType) ||
 		VertexFactoryType == FindVertexFactoryType(TEXT("FNiagaraRibbonVertexFactory")) ||
 		VertexFactoryType == FindVertexFactoryType(TEXT("FNiagaraSpriteVertexFactory"));
 }
 
 bool FNiagaraVertexFactoryExportCS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
+#if !WITH_NIAGARA_RENDERER_READBACK
+	return false;
+#else
 	const int32 EnabledMode = CVarNiagarVertexFactoryExportEnabledMode.GetValueOnAnyThread();
 	const bool bEnabled =
 		(EnabledMode == 2) ||
 		(EnabledMode == 1 && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData));
 
-	return bEnabled && SupportsVertexFactoryType(Parameters.VertexFactoryType);
+	if (!bEnabled || !SupportsVertexFactoryType(Parameters.VertexFactoryType))
+	{
+		return false;
+	}
+
+	// The mesh factory reads positions / tangents / uvs from the mesh buffers, which a compute shader can only reach through manual fetch
+	return !IsMeshVertexFactoryType(Parameters.VertexFactoryType) || RHISupportsManualVertexFetch(Parameters.Platform);
+#endif
 }
 
-void FNiagaraVertexFactoryExportCS::ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+void FNiagaraVertexFactoryExportCS::ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
 	OutEnvironment.SetDefine(TEXT("WITH_NIAGARA_VERTEX_FACTORY_EXPORT"), 1);
+
+	if (IsMeshVertexFactoryType(Parameters.VertexFactoryType))
+	{
+		// A compute shader has no vertex streams, so manual fetch is mandatory rather than merely preferred
+		OutEnvironment.SetDefine(TEXT("MANUAL_VERTEX_FETCH"), 1);
+	}
 }
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FNiagaraVertexFactoryExportCS, TEXT("/Plugin/FX/Niagara/Private/NiagaraVertexFactoryExport.usf"), TEXT("VertexFactoryExportCS"), SF_Compute);

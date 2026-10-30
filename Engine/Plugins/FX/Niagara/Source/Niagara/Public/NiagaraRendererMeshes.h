@@ -5,6 +5,7 @@ NiagaraRenderer.h: Base class for Niagara render modules
 ==============================================================================*/
 #pragma once
 
+#include "NiagaraDefines.h"
 #include "NiagaraRenderer.h"
 #include "NiagaraRenderableMeshInterface.h"
 #include "NiagaraMeshRendererProperties.h"
@@ -127,6 +128,10 @@ protected:
 		FNiagaraGPUSceneUtils::FUpdateMeshParticleInstancesParams GPUWriteParams;
 		FEmitterSourceInstanceData EmitterSourceData;
 
+	#if WITH_NIAGARA_RENDERER_READBACK
+		uint32 ReadbackPrimitiveId = MAX_uint32;	// Written by the GPU Scene write delegate during scene update, read by the readback export pass at post render.
+	#endif
+
 		FGPUSceneUpdateResource(ERHIFeatureLevel::Type InFeatureLevel, bool bInPreciseMotionVectors) : FeatureLevel(InFeatureLevel), bPreciseMotionVectors(bInPreciseMotionVectors) {}
 		virtual ~FGPUSceneUpdateResource() = default;
 	};
@@ -142,7 +147,7 @@ protected:
 
 	static FVector4f GetShaderLODScreenSize(const FSceneView& View, const FMeshData& MeshData);
 
-	NIAGARA_API void SetupElementForGPUScene(
+	NIAGARA_API const uint32* SetupElementForGPUScene(
 		const FParticleMeshRenderData& ParticleMeshRenderData,
 		const FNiagaraMeshCommonParameters& CommonParameters,
 		const FNiagaraSceneProxy& SceneProxy,
@@ -170,7 +175,8 @@ protected:
 		uint32 GPUCountBufferOffset,
 		bool bIsWireframe,
 		bool bIsInstancedStereo,
-		bool bNeedsPrevTransform
+		bool bNeedsPrevTransform,
+		const uint32** OutReadbackPrimitiveId = nullptr
 	) const;
 
 private:

@@ -15,3 +15,9 @@
 	#define WITH_NIAGARA_DEBUGGER 0
 	#endif
 #endif
+
+#ifndef WITH_NIAGARA_RENDERER_READBACK
+	// Console variable fx.Niagara.VertexFactoryExport.EnabledMode controls whether the shader permutations are generated for the taget platform,
+	// you will need to modify both that and this define in order to run on none editor targets
+	#define WITH_NIAGARA_RENDERER_READBACK WITH_EDITOR
+#endif

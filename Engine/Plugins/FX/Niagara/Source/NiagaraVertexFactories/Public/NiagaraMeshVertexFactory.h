@@ -173,6 +173,11 @@ public:
 		return MeshParticleUniformBuffer;
 	}
 
+	inline FRHIShaderResourceView* GetPositionsSRV() const
+	{
+		return Data.PositionComponentSRV;
+	}
+
 	inline FRHIShaderResourceView* GetTangentsSRV() const
 	{
 		return Data.TangentsSRV;

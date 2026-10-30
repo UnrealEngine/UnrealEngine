@@ -17,6 +17,7 @@ uint NumVerticesPerInstance;
 uint bApplyWPO;
 uint bWorldSpace;
 uint SectionInfoOutputOffset;
+uint NiagaraVertexFactoryExport_PrimitiveId;
 
 uint VertexStride;
 uint VertexPositionOffset;
@@ -97,11 +98,10 @@ void VertexFactoryExportCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV
 	// Genreate the vertex data
 	ResolvedView = ResolveView();
 
-	const uint	PrimitiveId = 0;
 	const int	InstanceId = VertexIndex / NumVerticesPerInstance;
 	const uint	InstanceVertexIndex = VertexIndex % NumVerticesPerInstance;
 	
-	FVertexFactoryInput Input = NiagaraVertexFactoryExport_InitVertexFactoryInput(InstanceVertexIndex / 3, InstanceVertexIndex % 3, PrimitiveId, InstanceId);
+	FVertexFactoryInput Input = NiagaraVertexFactoryExport_InitVertexFactoryInput(InstanceVertexIndex / 3, InstanceVertexIndex % 3, NiagaraVertexFactoryExport_PrimitiveId, InstanceId);
 
 	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
 
@@ -125,7 +125,7 @@ void VertexFactoryExportCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV
 	}
 	else
 	{
-		const FLWCInverseMatrix WorldToLocal = DFToTileOffset(GetPrimitiveDataFromUniformBuffer().WorldToLocal);
+		const FLWCInverseMatrix WorldToLocal = DFToTileOffset(VertexParameters.SceneData.Primitive.WorldToLocal);
 		OutputPosition(VertexIndex, LWCMultiply(VertexPosition, WorldToLocal) + MaterialWPO);
 		OutputTangentBasis(VertexIndex, mul(VertexTangentBasis, (float3x3)WorldToLocal.M));
 	}

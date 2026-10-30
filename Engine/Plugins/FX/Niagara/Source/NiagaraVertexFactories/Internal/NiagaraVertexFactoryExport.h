@@ -4,9 +4,19 @@
 
 #include "Serialization/MemoryLayout.h"
 #include "MeshMaterialShader.h"
+#include "NiagaraDefines.h"
 #include "RHIStaticStates.h"
 
 class FVertexFactoryType;
+
+#if WITH_NIAGARA_RENDERER_READBACK
+// Mesh draw bindings only carry uniform buffers and loose scalars, so the index buffer cannot be bound as a loose SRV
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNiagaraVertexFactoryExportParameters, NIAGARAVERTEXFACTORIES_API)
+	SHADER_PARAMETER_SRV(Buffer<uint>, IndexBuffer)
+	SHADER_PARAMETER_SRV(Buffer<float>, PositionBuffer)
+	SHADER_PARAMETER(uint32, FirstIndex)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+#endif
 
 class FNiagaraVertexFactoryExportCS : public FMeshMaterialShader
 {
@@ -20,9 +30,10 @@ public:
 
 	NIAGARAVERTEXFACTORIES_API static bool IsEnabled();
 	NIAGARAVERTEXFACTORIES_API static bool SupportsVertexFactoryType(const FVertexFactoryType* VertexFactory);
+	NIAGARAVERTEXFACTORIES_API static bool IsMeshVertexFactoryType(const FVertexFactoryType* VertexFactory);
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters);
-	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+	static void ModifyCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 
 	void GetShaderBindings(
 		const FScene* Scene,
@@ -59,6 +70,7 @@ public:
 	LAYOUT_FIELD(FShaderParameter,			bApplyWPO);
 	LAYOUT_FIELD(FShaderParameter,			bWorldSpace);
 	LAYOUT_FIELD(FShaderParameter,			SectionInfoOutputOffset);
+	LAYOUT_FIELD(FShaderParameter,			PrimitiveId);
 
 	LAYOUT_FIELD(FShaderParameter,			VertexStride);
 	LAYOUT_FIELD(FShaderParameter,			VertexPositionOffset);

@@ -20,7 +20,9 @@
 #include "MeshPassProcessor.h"
 #include "RenderGraphUtils.h"
 #include "SceneInterface.h"
+#include "SceneRendererInterface.h"
 #include "SceneTexturesConfig.h"
+#include "SceneUniformBuffer.h"
 #include "SceneView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraRendererReadback)
@@ -33,7 +35,7 @@ namespace NiagaraRendererReadback
 	BEGIN_SHADER_PARAMETER_STRUCT(FReadbackPassParams, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer,				RWVertexBuffer)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters,			View)
-		//SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters,	Scene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters,		Scene)
 	END_SHADER_PARAMETER_STRUCT()
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -47,6 +49,7 @@ namespace NiagaraRendererReadback
 		FMeshBatch					MeshBatch;					// We might be able to use a pointer here since it's all within the same frame
 		uint32						NumInstances = 0;
 		uint32						NumVerticesPerInstance = 0;
+		FMeshExportData				MeshExportData;
 	};
 
 	struct FRendererReadbackRequest
@@ -58,7 +61,7 @@ namespace NiagaraRendererReadback
 		TOptional<int>											ViewIndexToCapture;
 		FNiagaraRendererReadbackResult							Result;
 
-		UE::FMutex												MeshBatchesMutex;
+		UE::FMutex												RequestMutex;
 		TArray<FReadbackMeshBatch>								MeshBatches;
 
 		FNiagaraRendererReadbackComplete						CompleteCallback;
@@ -73,6 +76,12 @@ namespace NiagaraRendererReadback
 			ENamedThreads::GameThread,
 			[Request]()
 			{
+				for (const FString& Error : Request->Result.Errors)
+				{
+					UE_LOGF(LogNiagara, Log, "NiagaraRendererReadback: %ls", *Error);
+				}
+				UE_LOGF(LogNiagara, Verbose, "NiagaraRendererReadback: captured %u vertices across %d section(s)", Request->Result.NumVertices, Request->Result.Sections.Num());
+
 				Request->CompleteCallback(Request->Result);
 			}
 		);
@@ -80,7 +89,24 @@ namespace NiagaraRendererReadback
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	void ExportMeshBatch(FRHICommandList& RHICmdList, FScene* Scene, ERHIFeatureLevel::Type FeatureLevel, const FReadbackMeshBatch& ReadbackMeshBatch, bool bApplyWPO, bool bWorldSpace, const FNiagaraRendererReadbackResult& VertexLayout, FRDGBufferUAV* VertexBufferUAV)
+	FShaderResourceViewRHIRef CreateMeshIndexBufferSRV(FRHICommandList& RHICmdList, const FIndexBuffer* IndexBuffer)
+	{
+		FRHIBuffer* IndexBufferRHI = IndexBuffer ? IndexBuffer->IndexBufferRHI.GetReference() : nullptr;
+		if (IndexBufferRHI == nullptr || !EnumHasAnyFlags(IndexBufferRHI->GetUsage(), EBufferUsageFlags::ShaderResource))
+		{
+			return nullptr;
+		}
+
+		const EPixelFormat Format = IndexBufferRHI->GetStride() == sizeof(uint16) ? PF_R16_UINT : PF_R32_UINT;
+		return RHICmdList.CreateShaderResourceView(
+			IndexBufferRHI,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(Format)
+		);
+	}
+
+	void ExportMeshBatch(FRHICommandList& RHICmdList, FScene* Scene, ERHIFeatureLevel::Type FeatureLevel, const FReadbackMeshBatch& ReadbackMeshBatch, bool bApplyWPO, bool bWorldSpace, FNiagaraRendererReadbackResult& Result, const FReadbackPassParams& PassParameters)
 	{
 		const FMeshBatch& MeshBatch = ReadbackMeshBatch.MeshBatch;
 
@@ -106,7 +132,41 @@ namespace NiagaraRendererReadback
 
 			TShaderRef<FNiagaraVertexFactoryExportCS> Shader;
 			MaterialShaders.TryGetShader(SF_Compute, Shader);
-							
+
+			const FMeshExportData& MeshExportData = ReadbackMeshBatch.MeshExportData;
+			const FShaderUniformBufferParameter& ExportParameter = Shader->GetUniformBufferParameter<FNiagaraVertexFactoryExportParameters>();
+			const bool bIsMeshFactory = ExportParameter.IsBound();
+
+			FShaderResourceViewRHIRef MeshIndexBufferSRV;
+			TUniformBufferRef<FNiagaraVertexFactoryExportParameters> ExportUniformBuffer;
+			if (bIsMeshFactory)
+			{
+				MeshIndexBufferSRV = CreateMeshIndexBufferSRV(RHICmdList, MeshExportData.IndexBuffer);
+				if (!MeshIndexBufferSRV.IsValid())
+				{
+					Result.Errors.AddUnique(TEXT("Skipped mesh batch as the mesh index buffer was not created as a shader resource."));
+					return;
+				}
+
+				if (MeshExportData.PrimitiveIdPtr && *MeshExportData.PrimitiveIdPtr == MAX_uint32)
+				{
+					Result.Errors.AddUnique(TEXT("Skipped mesh batch as GPU Scene did not write instance data for the primitive this frame."));
+					return;
+				}
+
+				if (PassParameters.Scene.GetUniformBuffer() == nullptr)
+				{
+					Result.Errors.AddUnique(TEXT("Skipped mesh batch as the scene uniform buffer was unavailable, the mesh factory reads GPU Scene through it."));
+					return;
+				}
+
+				FNiagaraVertexFactoryExportParameters ExportParameters;
+				ExportParameters.IndexBuffer	= MeshIndexBufferSRV;
+				ExportParameters.PositionBuffer	= MeshExportData.PositionBuffer;
+				ExportParameters.FirstIndex		= MeshExportData.FirstIndex;
+				ExportUniformBuffer = TUniformBufferRef<FNiagaraVertexFactoryExportParameters>::CreateUniformBufferImmediate(ExportParameters, UniformBuffer_SingleFrame);
+			}
+
 			FMeshProcessorShaders MeshProcessorShaders;
 			MeshProcessorShaders.ComputeShader = Shader;
 
@@ -124,34 +184,45 @@ namespace NiagaraRendererReadback
 			FVertexInputStreamArray DummyArray;
 			FMeshMaterialShader::GetElementShaderBindings(Shader, Scene, View, MeshBatch.VertexFactory, EVertexInputStreamType::Default, FeatureLevel, SceneProxy, MeshBatch, MeshBatchElement, ShaderElementData, SingleShaderBindings, DummyArray);
 
-			const uint32 SectionInfoOffset = (VertexLayout.NumVertices * VertexLayout.VertexStride) + (ReadbackMeshBatch.SectionIndex * 4);
+			const uint32 SectionInfoOffset = (Result.NumVertices * Result.VertexStride) + (ReadbackMeshBatch.SectionIndex * 4);
 
-			SingleShaderBindings.Add(Shader->IsIndirectDraw,			MeshBatchElement.IndirectArgsBuffer == nullptr ? 0 : 1);
+			// NiagaraVertexFactoryExport_GetIndirectVertexCount() returns 0 for the mesh factory, so it must never be told to read an indirect count
+			const bool bIsIndirectDraw = !bIsMeshFactory && MeshBatchElement.IndirectArgsBuffer != nullptr;
+
+			SingleShaderBindings.Add(Shader->IsIndirectDraw,			bIsIndirectDraw ? 1 : 0);
 			SingleShaderBindings.Add(Shader->NumInstances,				ReadbackMeshBatch.NumInstances);
 			SingleShaderBindings.Add(Shader->NumVerticesPerInstance,	ReadbackMeshBatch.NumVerticesPerInstance);
 			SingleShaderBindings.Add(Shader->bApplyWPO,					bApplyWPO ? 1 : 0);
 			SingleShaderBindings.Add(Shader->bWorldSpace,				bWorldSpace ? 1 : 0);
 
-			SingleShaderBindings.Add(Shader->VertexStride,				VertexLayout.VertexStride);
-			SingleShaderBindings.Add(Shader->VertexPositionOffset,		VertexLayout.VertexPositionOffset);
-			SingleShaderBindings.Add(Shader->VertexColorOffset,			VertexLayout.VertexColorOffset);
-			SingleShaderBindings.Add(Shader->VertexTangentBasisOffset,	VertexLayout.VertexTangentBasisOffset);
-			SingleShaderBindings.Add(Shader->VertexTexCoordOffset,		VertexLayout.VertexTexCoordOffset);
-			SingleShaderBindings.Add(Shader->VertexTexCoordNum,			VertexLayout.VertexTexCoordNum);
-			SingleShaderBindings.Add(Shader->VertexTexCoordBindings,	VertexLayout.VertexTexCoordBindings);
+			SingleShaderBindings.Add(Shader->VertexStride,				Result.VertexStride);
+			SingleShaderBindings.Add(Shader->VertexPositionOffset,		Result.VertexPositionOffset);
+			SingleShaderBindings.Add(Shader->VertexColorOffset,			Result.VertexColorOffset);
+			SingleShaderBindings.Add(Shader->VertexTangentBasisOffset,	Result.VertexTangentBasisOffset);
+			SingleShaderBindings.Add(Shader->VertexTexCoordOffset,		Result.VertexTexCoordOffset);
+			SingleShaderBindings.Add(Shader->VertexTexCoordNum,			Result.VertexTexCoordNum);
+			SingleShaderBindings.Add(Shader->VertexTexCoordBindings,	Result.VertexTexCoordBindings);
 			SingleShaderBindings.Add(Shader->VertexOutputOffset,		ReadbackMeshBatch.OutputVertexOffset);
 			SingleShaderBindings.Add(Shader->SectionInfoOutputOffset,	SectionInfoOffset);
+			SingleShaderBindings.Add(Shader->PrimitiveId,				MeshExportData.PrimitiveIdPtr ? *MeshExportData.PrimitiveIdPtr : 0);
+
+			if (bIsMeshFactory)
+			{
+				// The mesh factory reads instance transforms out of GPU Scene rather than from a primitive uniform buffer
+				SingleShaderBindings.Add(Shader->GetUniformBufferParameter<FSceneUniformParameters>(), PassParameters.Scene->GetRHI());
+				SingleShaderBindings.Add(ExportParameter, ExportUniformBuffer.GetReference());
+			}
 
 		#if MESH_DRAW_COMMAND_DEBUG_DATA
 			ShaderBindings.Finalize(&MeshProcessorShaders);
 		#endif
-								
+
 			FRHIComputeShader* ComputeShader = Shader.GetComputeShader();
 			SetComputePipelineState(RHICmdList, ComputeShader);
 
 			FShaderBindingState ShaderBindingState;
 			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
-			SetUAVParameter(BatchedParameters, Shader->RWVertexData, VertexBufferUAV->GetRHI());
+			SetUAVParameter(BatchedParameters, Shader->RWVertexData, PassParameters.RWVertexBuffer->GetRHI());
 			ShaderBindings.SetParameters(BatchedParameters, &ShaderBindingState);
 			RHICmdList.SetBatchedShaderParameters(ComputeShader, BatchedParameters);
 
@@ -254,6 +325,7 @@ namespace NiagaraRendererReadback
 					FReadbackPassParams* PassParameters = GraphBuilder.AllocParameters<FReadbackPassParams>();
 					PassParameters->RWVertexBuffer	= VertexBufferUAV;
 					PassParameters->View			= SceneView->ViewUniformBuffer;
+					PassParameters->Scene			= GetSceneUniformBufferRef(GraphBuilder, *SceneView);
 
 					GraphBuilder.AddPass(
 						RDG_EVENT_NAME("NiagaraRendererReadback"),
@@ -265,7 +337,7 @@ namespace NiagaraRendererReadback
 
 							for (const FReadbackMeshBatch& ReadbackMeshBatch : Request->MeshBatches)
 							{
-								ExportMeshBatch(RHICmdList, Scene, FeatureLevel, ReadbackMeshBatch, Request->bApplyWPO, Request->bWorldSpace, Request->Result, PassParameters->RWVertexBuffer);
+								ExportMeshBatch(RHICmdList, Scene, FeatureLevel, ReadbackMeshBatch, Request->bApplyWPO, Request->bWorldSpace, Request->Result, *PassParameters);
 							}
 						}
 					);
@@ -340,7 +412,7 @@ namespace NiagaraRendererReadback
 		#endif
 		}
 
-		void AddMeshBatch(const FSceneView* View, const FPrimitiveSceneProxy* SceneProxy, const FMeshBatch& MeshBatch, uint32 NumInstances, uint32 NumVerticesPerInstance)
+		void AddMeshBatch(const FSceneView* View, const FPrimitiveSceneProxy* SceneProxy, const FMeshBatch& MeshBatch, uint32 NumInstances, uint32 NumVerticesPerInstance, const FMeshExportData* MeshExportData)
 		{
 			for (const FRendererReadbackRequestPtr& Request : ReadbackRequests)
 			{
@@ -348,6 +420,9 @@ namespace NiagaraRendererReadback
 				{
 					continue;
 				}
+
+				// Dynamic mesh elements are gathered concurrently, so both the error list and the batch list need the lock
+				UE::TScopeLock ScopeLock(Request->RequestMutex);
 
 				if (MeshBatch.Elements.Num() != 1)
 				{
@@ -372,6 +447,22 @@ namespace NiagaraRendererReadback
 					return;
 				}
 
+				if (FNiagaraVertexFactoryExportCS::IsMeshVertexFactoryType(MeshBatch.VertexFactory->GetType()))
+				{
+					if (MeshExportData == nullptr || MeshExportData->IndexBuffer == nullptr || MeshExportData->PositionBuffer == nullptr)
+					{
+						Request->Result.Errors.AddUnique(TEXT("Skipped mesh batch as the mesh renderer did not provide an index and position buffer."));
+						return;
+					}
+
+					// Transforms are read from GPU Scene instance data, which only the GPU writer path tags with a primitive id
+					if (MeshExportData->PrimitiveIdPtr == nullptr && MeshBatch.VertexFactory->SupportsGPUScene(View ? View->GetFeatureLevel() : GMaxRHIFeatureLevel))
+					{
+						Request->Result.Errors.AddUnique(TEXT("Skipped mesh batch, exporting an emitter source mode mesh renderer is only supported with a non default facing mode or a locked axis."));
+						return;
+					}
+				}
+
 				if (Request->ViewIndexToCapture.IsSet())
 				{
 					const int32 CaptureViewIndex = Request->ViewIndexToCapture.GetValue();
@@ -382,13 +473,16 @@ namespace NiagaraRendererReadback
 					}
 				}
 
-				UE::TScopeLock ScopeLock(Request->MeshBatchesMutex);
 				FReadbackMeshBatch& ReadbackMeshBatch = Request->MeshBatches.AddDefaulted_GetRef();
 				ReadbackMeshBatch.View						= View;
 				ReadbackMeshBatch.SceneProxy				= SceneProxy;
 				ReadbackMeshBatch.MeshBatch					= MeshBatch;
 				ReadbackMeshBatch.NumInstances				= NumInstances;
 				ReadbackMeshBatch.NumVerticesPerInstance	= NumVerticesPerInstance;
+				if (MeshExportData)
+				{
+					ReadbackMeshBatch.MeshExportData		= *MeshExportData;
+				}
 			}
 		}
 
@@ -578,7 +672,7 @@ void NiagaraRendererReadback::EnqueueReadback(UWorld* World, FNiagaraRendererRea
 	EnqueueReadbackForWorld(World, MoveTemp(Callback), Parameters);
 }
 
-void NiagaraRendererReadback::CaptureMeshBatch(const FSceneView* View, const FNiagaraSceneProxy* SceneProxy, const FMeshBatch& MeshBatch, uint32 NumInstances, uint32 NumVerticesPerInstance)
+void NiagaraRendererReadback::CaptureMeshBatch(const FSceneView* View, const FNiagaraSceneProxy* SceneProxy, const FMeshBatch& MeshBatch, uint32 NumInstances, uint32 NumVerticesPerInstance, const FMeshExportData* MeshExportData)
 {
 	using namespace NiagaraRendererReadback;
 
@@ -589,6 +683,6 @@ void NiagaraRendererReadback::CaptureMeshBatch(const FSceneView* View, const FNi
 	}
 
 	FRendererReadbackComputeManager& ReadbackManager = ComputeDispatchInterface->GetOrCreateDataManager<FRendererReadbackComputeManager>();
-	ReadbackManager.AddMeshBatch(View, SceneProxy, MeshBatch, NumInstances, NumVerticesPerInstance);
+	ReadbackManager.AddMeshBatch(View, SceneProxy, MeshBatch, NumInstances, NumVerticesPerInstance, MeshExportData);
 }
 #endif //WITH_NIAGARA_RENDERER_READBACK

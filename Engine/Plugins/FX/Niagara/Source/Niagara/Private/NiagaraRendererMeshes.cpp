@@ -17,6 +17,7 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraRenderableMeshArrayInterface.h"
 #include "NiagaraRenderableMeshInterface.h"
+#include "NiagaraRendererReadback.h"
 #include "NiagaraSceneProxy.h"
 #include "NiagaraSortingGPU.h"
 #include "NiagaraStats.h"
@@ -1113,7 +1114,7 @@ FVector4f FNiagaraRendererMeshes::GetShaderLODScreenSize(const FSceneView& View,
 	);
 }
 
-void FNiagaraRendererMeshes::SetupElementForGPUScene(
+const uint32* FNiagaraRendererMeshes::SetupElementForGPUScene(
 	const FParticleMeshRenderData& ParticleMeshRenderData,
 	const FNiagaraMeshCommonParameters& CommonParameters,
 	const FNiagaraSceneProxy& SceneProxy,
@@ -1184,7 +1185,10 @@ void FNiagaraRendererMeshes::SetupElementForGPUScene(
 				GPUSceneRes.GPUWriteParams.View						= Params.View->ViewUniformBuffer; // NOTE: Set here, not outside lambda
 				GPUSceneRes.GPUWriteParams.Scene					= GetSceneUniformBufferRef(GraphBuilder, *Params.View);
 				GPUSceneRes.GPUWriteParams.PrimitiveId 				= Params.PersistentPrimitiveId;
-		
+			#if WITH_NIAGARA_RENDERER_READBACK
+				GPUSceneRes.ReadbackPrimitiveId						= Params.PersistentPrimitiveId;
+			#endif
+
 				FNiagaraGPUSceneUtils::AddUpdateMeshParticleInstancesPass(
 					GraphBuilder,
 					GPUSceneRes.GPUWriteParams,
@@ -1263,6 +1267,12 @@ void FNiagaraRendererMeshes::SetupElementForGPUScene(
 	}
 
 	OutMeshBatchElement.DynamicPrimitiveData = &GPUSceneRes.DynamicPrimitiveData;
+
+#if WITH_NIAGARA_RENDERER_READBACK
+	return bWriteOnGpu ? &GPUSceneRes.ReadbackPrimitiveId : nullptr;
+#else
+	return nullptr;
+#endif
 }
 
 void FNiagaraRendererMeshes::CreateMeshBatchForSection(
@@ -1282,7 +1292,8 @@ void FNiagaraRendererMeshes::CreateMeshBatchForSection(
 	uint32 GPUCountBufferOffset,
 	bool bIsWireframe,
 	bool bIsInstancedStereo,
-	bool bNeedsPrevTransform
+	bool bNeedsPrevTransform,
+	const uint32** OutReadbackPrimitiveId
 ) const
 {
 	MeshBatch.VertexFactory = &VertexFactory;
@@ -1316,9 +1327,10 @@ void FNiagaraRendererMeshes::CreateMeshBatchForSection(
 	BatchElement.MaxVertexIndex = 0;
 	BatchElement.NumInstances = NumInstances;
 
+	const uint32* ReadbackPrimitiveId = nullptr;
 	if (ParticleMeshRenderData.bUseGPUScene)
 	{
-		SetupElementForGPUScene(
+		ReadbackPrimitiveId = SetupElementForGPUScene(
 			ParticleMeshRenderData,
 			CommonParameters,
 			SceneProxy,
@@ -1327,7 +1339,12 @@ void FNiagaraRendererMeshes::CreateMeshBatchForSection(
 			NumInstances,
 			bNeedsPrevTransform,
 			BatchElement
-		);		
+		);
+	}
+
+	if (OutReadbackPrimitiveId)
+	{
+		*OutReadbackPrimitiveId = ReadbackPrimitiveId;
 	}
 
 	if (bIsWireframe)
@@ -1586,6 +1603,8 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 							GPUCountBufferOffset = SortInfo.CulledGPUParticleCountOffset != INDEX_NONE ? SortInfo.CulledGPUParticleCountOffset : ParticleMeshRenderData.SourceParticleData->GetGPUInstanceCountBufferOffset();
 						}
 
+						const uint32* ReadbackPrimitiveId = nullptr;
+
 						FMeshBatch& MeshBatch = Collector.AllocateMesh();
 						CreateMeshBatchForSection(
 							RHICmdList,
@@ -1604,10 +1623,23 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 							GPUCountBufferOffset,
 							bIsWireframe,
 							bIsInstancedStereo,
-							bNeedsPrevTransform
+							bNeedsPrevTransform,
+							&ReadbackPrimitiveId
 						);
 
 						Collector.AddMesh(ViewIndex, MeshBatch);
+
+					#if WITH_NIAGARA_RENDERER_READBACK
+						if (NiagaraRendererReadback::IsCapturing() && !bIsWireframe)
+						{
+							NiagaraRendererReadback::FMeshExportData ExportData;
+							ExportData.IndexBuffer = LODModel.IndexBuffer;
+							ExportData.PositionBuffer = VertexFactory.GetPositionsSRV();
+							ExportData.FirstIndex = Section.FirstIndex;
+							ExportData.PrimitiveIdPtr = ReadbackPrimitiveId;
+							NiagaraRendererReadback::CaptureMeshBatch(View, SceneProxy, MeshBatch, NumInstances, Section.NumTriangles * 3, &ExportData);
+						}
+					#endif //WITH_NIAGARA_RENDERER_READBACK
 					}
 				}
 			}

@@ -1031,6 +1031,111 @@ float4 VertexFactoryGetTranslatedPrimitiveVolumeBounds(FVertexFactoryInterpolant
 	}
 #endif // #if NEEDS_VERTEX_FACTORY_INTERPOLATION
 
+#if WITH_NIAGARA_VERTEX_FACTORY_EXPORT
+FVertexFactoryInput NiagaraVertexFactoryExport_InitVertexFactoryInput(uint TriangleIndex, int VertexIndex, uint PrimitiveId, uint DrawInstanceId)
+{
+	FVertexFactoryInput Input = (FVertexFactoryInput)0;
+
+	const uint VertexId = NiagaraVertexFactoryExportVF.IndexBuffer[NiagaraVertexFactoryExportVF.FirstIndex + (TriangleIndex * 3) + VertexIndex];
+	const uint PositionOffset = VertexId * 3;
+	Input.Position = float4(
+		NiagaraVertexFactoryExportVF.PositionBuffer[PositionOffset + 0],
+		NiagaraVertexFactoryExportVF.PositionBuffer[PositionOffset + 1],
+		NiagaraVertexFactoryExportVF.PositionBuffer[PositionOffset + 2],
+		1.0f);
+	Input.VertexId = VertexId;
+
+#if (VF_USE_PRIMITIVE_SCENE_DATA == 1)
+	// There is no instance culling output to index, so resolve the instance from the primitive's instance range instead
+	VF_GPUSCENE_SET_INPUT_FOR_HAIR(Input, PrimitiveId, DrawInstanceId);
+#else
+	Input.InstanceId = DrawInstanceId;
+#endif
+
+	return Input;
+}
+
+uint NiagaraVertexFactoryExport_GetIndirectVertexCount()
+{
+	// No indirect args are bound for the mesh factory, ExportMeshBatch never sets IsIndirectDraw for it
+	return 0;
+}
+
+FLWCVector3 NiagaraVertexFactoryExport_GetPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	return LWCMultiply(Input.Position.xyz, Intermediates.ParticleToWorld);
+}
+
+float4 NiagaraVertexFactoryExport_GetColor(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	return Intermediates.ParticleColor * Intermediates.VertexColor;
+}
+
+float3x3 NiagaraVertexFactoryExport_GetTangentBasis(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+	float3x3 TangentToWorld = mul(Intermediates.TangentToLocal, GetParticleTangentRotation(Intermediates));
+	if ( NiagaraMeshVF.bUseScaleWithTangentBasis )
+	{
+		// Scale is folded into the basis, CalcTangentToWorld renormalizes these two so the export has to match
+		TangentToWorld[0] = NiagaraSafeNormalize(TangentToWorld[0]);
+		TangentToWorld[2] = NiagaraSafeNormalize(TangentToWorld[2]);
+	}
+	// CalcTangentToWorld folds the instance determinant into the binormal sign, carrying it here keeps mirrored instances the right handedness
+	TangentToWorld[1] *= Intermediates.SceneData.InstanceData.DeterminantSign;
+	return TangentToWorld;
+}
+
+float2 NiagaraVertexFactoryExport_GetTexCoord(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, uint CoordIndex)
+{
+	const uint NumFetchTexCoords = NiagaraMeshVF.VertexFetch_Parameters[VF_NumTexcoords_Index];
+	if (NumFetchTexCoords == 0)
+	{
+		return 0.0f;
+	}
+
+	const uint ClampedCoordIndex = min(CoordIndex, NumFetchTexCoords - 1);
+	return NiagaraMeshVF.VertexFetch_TexCoordBuffer[(NumFetchTexCoords * Input.VertexId) + ClampedCoordIndex];
+}
+
+float4 NiagaraVertexFactoryExport_GetDynamicParameter(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, uint ParameterIndex)
+{
+	float4 Value = 1.0f;
+#if (DYNAMIC_PARAMETERS_MASK & 1)
+	if ( ParameterIndex == 0 )
+	{
+		Value = Intermediates.DynamicParameter;
+	}
+#endif
+#if (DYNAMIC_PARAMETERS_MASK & 2)
+	if ( ParameterIndex == 1 )
+	{
+		Value = Intermediates.DynamicParameter1;
+	}
+#endif
+#if (DYNAMIC_PARAMETERS_MASK & 4)
+	if ( ParameterIndex == 2 )
+	{
+		Value = Intermediates.DynamicParameter2;
+	}
+#endif
+#if (DYNAMIC_PARAMETERS_MASK & 8)
+	if ( ParameterIndex == 3 )
+	{
+		Value = Intermediates.DynamicParameter3;
+	}
+#endif
+
+	uint MaskBit = ParameterIndex * 4u;
+	UNROLL
+	for ( int i=0; i < 4; ++i )
+	{
+		Value[i] = ((NiagaraMeshVF.MaterialParamValidMask & (1u << MaskBit)) != 0u) ? Value[i] : 1.0f;
+		++MaskBit;
+	}
+	return Value;
+}
+#endif //WITH_NIAGARA_VERTEX_FACTORY_EXPORT
+
 // RHI_RAYTRACING
 #if RAYHITGROUPSHADER
 	FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexIndex)

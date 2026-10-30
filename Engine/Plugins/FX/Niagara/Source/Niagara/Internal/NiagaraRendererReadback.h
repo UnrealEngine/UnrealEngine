@@ -4,19 +4,15 @@
 
 #include "PrimitiveComponentId.h"
 #include "MeshBatch.h"
+#include "NiagaraDefines.h"
 
 #include "NiagaraRendererReadback.generated.h"
 
 class UNiagaraComponent;
+class FIndexBuffer;
 class FNiagaraSceneProxy;
 class FPrimitiveSceneProxy;
 class FSceneView;
-
-#ifndef WITH_NIAGARA_RENDERER_READBACK
-	// Console variable CVarNiagarVertexFactoryExportEnabledMode is used to control if the permutations are generated for the taget platform
-	// You will need to modify both that and this define in order to run on none editor targets
-	#define WITH_NIAGARA_RENDERER_READBACK WITH_EDITOR
-#endif
 
 UENUM()
 enum class ENiagaraRendererReadbackCoordinateSpace : uint8
@@ -180,6 +176,14 @@ namespace NiagaraRendererReadback
 {
 	extern uint32 GIsCapturing;
 
+	struct FMeshExportData
+	{
+		const FIndexBuffer*			IndexBuffer = nullptr;
+		FRHIShaderResourceView*		PositionBuffer = nullptr;
+		uint32						FirstIndex = 0;
+		const uint32*				PrimitiveIdPtr = nullptr;	// Points at the GPU Scene primitive id the renderer resolves during scene update, which is only readable once the export pass runs
+	};
+
 	// Capture the next frame's renderer data for the provided components
 	// These functions are expected to be called on the Game Thread
 	// The Callback will also be invoked on the GameThread once complete
@@ -190,7 +194,7 @@ namespace NiagaraRendererReadback
 
 	inline void BeginCapture() { ++GIsCapturing; }
 	inline bool IsCapturing() { return GIsCapturing != 0; }
-	void CaptureMeshBatch(const FSceneView* View, const FNiagaraSceneProxy* SceneProxy, const FMeshBatch& MeshBatch, uint32 NumInstances, uint32 NumVerticesPerInstance);
+	void CaptureMeshBatch(const FSceneView* View, const FNiagaraSceneProxy* SceneProxy, const FMeshBatch& MeshBatch, uint32 NumInstances, uint32 NumVerticesPerInstance, const FMeshExportData* MeshExportData = nullptr);
 	inline void EndCapture() { --GIsCapturing; }
 }
 #endif //WITH_NIAGARA_RENDERER_READBACK
