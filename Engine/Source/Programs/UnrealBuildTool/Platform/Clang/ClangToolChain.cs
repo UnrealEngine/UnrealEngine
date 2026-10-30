@@ -1041,6 +1041,8 @@ namespace UnrealBuildTool
 
 			if (compileEnvironment.CreateDebugInfo)
 			{
+				arguments.Add("-gdwarf-5");
+
 				if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
 				{
 					arguments.Add("-gz=zlib");
@@ -1055,6 +1057,14 @@ namespace UnrealBuildTool
 				{
 					arguments.Add("-gsimple-template-names");
 				}
+
+				if (Options.HasFlag(ClangToolChainOptions.TuneDebugInfoForLLDB))
+				{
+					arguments.Add("-glldb");
+				}
+
+				// Must come after the other -g options, clang takes the debug info kind from the last one
+				arguments.Add(compileEnvironment.DebugLineTablesOnly ? "-gline-tables-only" : "-g");
 			}
 		}
 

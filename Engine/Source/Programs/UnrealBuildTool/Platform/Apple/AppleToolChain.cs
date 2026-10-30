@@ -526,23 +526,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		protected override void GetCompileArguments_Debugging(CppCompileEnvironment compileEnvironment, List<string> arguments)
-		{
-			base.GetCompileArguments_Debugging(compileEnvironment, arguments);
-
-			// Create DWARF format debug info if wanted,
-			if (compileEnvironment.CreateDebugInfo)
-			{
-				arguments.Add("-gdwarf-4");
-
-				if (compileEnvironment.DebugLineTablesOnly)
-				{
-					arguments.Add("-gline-tables-only");
-				}
-			}
-		}
-
-		/// <inheritdoc/>
 		protected override void GetCompileArguments_Analyze(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			base.GetCompileArguments_Analyze(compileEnvironment, arguments);

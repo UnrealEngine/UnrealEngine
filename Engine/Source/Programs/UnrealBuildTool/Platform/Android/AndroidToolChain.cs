@@ -577,18 +577,6 @@ namespace UnrealBuildTool
 		{
 			base.GetCompileArguments_Debugging(compileEnvironment, arguments);
 
-			// debug info
-			if (compileEnvironment.CreateDebugInfo)
-			{
-				arguments.Add("-g2");
-				arguments.Add("-gdwarf-4");
-
-				if (compileEnvironment.DebugLineTablesOnly)
-				{
-					arguments.Add("-gline-tables-only");
-				}
-			}
-
 			if (!DisableStackProtector())
 			{
 				arguments.Add("-fstack-protector-strong");  // Emits extra code to check for buffer overflows
