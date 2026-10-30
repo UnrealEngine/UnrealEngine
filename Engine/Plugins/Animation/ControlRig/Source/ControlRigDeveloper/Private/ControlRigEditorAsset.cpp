@@ -3487,7 +3487,9 @@ void IControlRigEditorAssetInterface::HandleRigModulesModified(EModularRigNotifi
 		{
 			if (InModule)
 			{
-				RefreshModuleConnectors(InModule);
+				// Inside a bracket the recompile at its close propagates the hierarchy for every module at once; doing it
+				// per module here made adding nine modules cost nine propagations.
+				RefreshModuleConnectors(InModule, ModulesRecompilationBracket == 0);
 				UpdateModularDependencyDelegates();
 			}
 			break;
@@ -3602,7 +3604,7 @@ void IControlRigEditorAssetInterface::HandleRigModulesModified(EModularRigNotifi
 		{
 			if (InModule)
 			{
-				RefreshModuleConnectors(InModule);
+				RefreshModuleConnectors(InModule, ModulesRecompilationBracket == 0);
 				UpdateConnectionMapFromModel();
 				UpdateModularDependencyDelegates();
 			}
@@ -3620,7 +3622,7 @@ void IControlRigEditorAssetInterface::HandleRigModulesModified(EModularRigNotifi
 		{
 			if (InModule)
 			{
-				RefreshModuleConnectors(InModule);
+				RefreshModuleConnectors(InModule, ModulesRecompilationBracket == 0);
 				UpdateConnectionMapFromModel();
 			}
 			break;

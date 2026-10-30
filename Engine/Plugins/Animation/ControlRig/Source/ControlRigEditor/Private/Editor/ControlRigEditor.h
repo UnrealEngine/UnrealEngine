@@ -265,6 +265,9 @@ protected:
 	virtual void SetDetailViewForRigElements() override;
 	virtual void SetDetailViewForRigElements(const TArray<FRigHierarchyKey>& InKeys) override;
 	bool DetailViewShowsAnyRigElement() const;
+	/** A rig variable picked in the graph explorer, which the inspector shows without passing through SetDetailObjects. */
+	bool DetailViewShowsAnyRigVariable() const;
+	void SetDetailViewForRigVariables();
 	bool DetailViewShowsRigElement(FRigHierarchyKey InKey) const;
 	TArray<FRigHierarchyKey> GetSelectedRigElementsFromDetailView() const;
 	TArray< TWeakObjectPtr<UObject> > GetSelectedObjectsFromDetailView() const;

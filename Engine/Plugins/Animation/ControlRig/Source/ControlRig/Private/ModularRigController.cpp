@@ -90,7 +90,7 @@ FName UModularRigController::AddModuleFromAssetReference(const FName& InModuleNa
     	TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("ModularRigController", "AddModuleTransaction", "Add Module"), !GIsTransacting);
     	GetOuter()->Modify();
     }
-#endif 
+#endif
 
     const FName SanitizedName = GetSafeNewName(InModuleName);
     Model->Modules.Add(FRigModuleReference(SanitizedName, InHandle, InParentModuleName, Model));
@@ -1296,6 +1296,14 @@ bool UModularRigController::CanBindModuleVariable(const FName& InModuleName, con
 	if (!SourceProperty)
 	{
 		OutErrorMessage = FText::FromString(FString::Printf(TEXT("Could not find source variable %s"), *InSourcePath));
+		return false;
+	}
+
+	// The runtime binds through GetPublicVariableByName and RefreshModuleVariables drops the rest, so a private
+	// variable of another module is refused here rather than accepted and lost.
+	if (SourceModule && SourceProperty->HasAnyPropertyFlags(CPF_DisableEditOnInstance))
+	{
+		OutErrorMessage = FText::FromString(FString::Printf(TEXT("The source variable %s in module %s is not public"), *SourceVariableName, *SourceModuleName));
 		return false;
 	}
 

@@ -2,6 +2,7 @@
 
 #include "Editor/ControlRigEditor.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/PropertyWrapper.h"
 #include "ControlRigEditorModule.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "Editor/ControlRigViewportToolbarExtensionControlRig.h"
@@ -1396,7 +1397,13 @@ void FControlRigBaseEditor::RefreshDetailViewImpl()
 		SetDetailViewForRigElements();
 		return;
 	}
-	else if(!ModulesSelected.IsEmpty())
+	if(DetailViewShowsAnyRigVariable())
+	{
+		SetDetailViewForRigVariables();
+		return;
+	}
+	// Right after a compile the panel shows nothing yet; the selection is what brings the modules back.
+	if(DetailViewShowsAnyRigModule() || !ModulesSelected.IsEmpty())
 	{
 		SetDetailViewForRigModules();
 		return;
@@ -1782,6 +1789,20 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 	{
 		ModulesSelected = InModuleNames;
 	}
+}
+
+bool FControlRigBaseEditor::DetailViewShowsAnyRigVariable() const
+{
+	return GetSelectedObjectsFromDetailView().ContainsByPredicate([](const TWeakObjectPtr<UObject>& InObject)
+	{
+		return Cast<UPropertyWrapper>(InObject.Get()) != nullptr;
+	});
+}
+
+void FControlRigBaseEditor::SetDetailViewForRigVariables()
+{
+	// The RigVM editor owns the variables: its refresh binds the shown one to the property of the recompiled class.
+	RefreshDetailViewSuper();
 }
 
 bool FControlRigBaseEditor::DetailViewShowsAnyRigModule() const

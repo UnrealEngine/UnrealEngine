@@ -923,6 +923,31 @@ bool URigVMBlueprint::SetVariablePublic(const FName& InName, const bool bIsPubli
 	return true;
 }
 
+bool URigVMBlueprint::SetVariableDefaultValue(const FName& InName, const FString& InDefaultValue)
+{
+	const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(this, InName);
+	if (VarIndex == INDEX_NONE)
+	{
+		return false;
+	}
+	// The description's text reaches the class default object on compile; written now as well, since the rig reads its
+	// variables there, and first, since a text the property cannot import is refused before anything is stored.
+	UObject* DefaultObject = GeneratedClass ? GeneratedClass->GetDefaultObject(/*bCreateIfNeeded=*/ false) : nullptr;
+	const FProperty* Property = GeneratedClass ? FindFProperty<FProperty>(GeneratedClass, InName) : nullptr;
+	if (DefaultObject && Property)
+	{
+		DefaultObject->Modify();
+		if (!FBlueprintEditorUtils::PropertyValueFromString(Property, InDefaultValue, reinterpret_cast<uint8*>(DefaultObject), DefaultObject))
+		{
+			return false;
+		}
+	}
+	Modify();
+	NewVariables[VarIndex].DefaultValue = InDefaultValue;
+	FBlueprintEditorUtils::MarkBlueprintAsModified(this);
+	return true;
+}
+
 FString URigVMBlueprint::OnCopyVariable(const FName& InName) const
 {
 	FString OutputString;

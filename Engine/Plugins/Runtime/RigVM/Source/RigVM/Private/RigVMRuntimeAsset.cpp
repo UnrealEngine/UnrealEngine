@@ -808,6 +808,17 @@ bool URigVMRuntimeAsset::SetVariablePublic(const FName& InName, const bool bIsPu
 	return false;
 }
 
+bool URigVMRuntimeAsset::SetVariableDefaultValue(const FName& InName, const FString& InDefaultValue)
+{
+	const FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
+	if (Variable.Name.IsNone())
+	{
+		return false;
+	}
+	Modify();
+	return Variables.SetDataFromStringByName(Variable.Name, InDefaultValue);
+}
+
 FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue)
 {
 	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InVariableToCreate.GetName());

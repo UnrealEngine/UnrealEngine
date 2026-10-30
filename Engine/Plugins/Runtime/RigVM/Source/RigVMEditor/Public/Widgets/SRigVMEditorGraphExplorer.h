@@ -13,6 +13,8 @@
 #include "RigVMModel/RigVMGraph.h"
 #include "SRigVMEditorGraphExplorerTreeView.h"
 
+#define UE_API RIGVMEDITOR_API
+
 class IRigVMEditor;
 class SRigVMEditorGraphExplorerTreeView;
 namespace UE::RigVMEditor { class FRigVMEdGraphNodeRegistry; }
@@ -100,7 +102,7 @@ public:
 	void Construct(const FArguments& InArgs, TWeakPtr<IRigVMEditor> InRigVMEditor);
 
 	// Refresh the graph action menu.
-	void Refresh();
+	UE_API void Refresh();
 
 	// SWidget overrides
 	void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -109,12 +111,12 @@ public:
 	void SetLastPinTypeUsed(const FEdGraphPinType& InType) { LastPinType = InType; }
 	FEdGraphPinType GetLastPinTypeUsed() const { return LastPinType; }
 
-	FName GetSelectedVariableName() const;
+	UE_API FName GetSelectedVariableName() const;
 	ERigVMExplorerElementType::Type GetSelectedType() const;
 
 	void ClearSelection();
 
-	void SelectElementAfterRefresh(const FRigVMExplorerElementKey& InKey);
+	UE_API void SelectElementAfterRefresh(const FRigVMExplorerElementKey& InKey);
 
 	/** Returns a registry for Ed Graph Nodes that hold RigVMFunctionReferenceNodes */
 	const TSharedPtr<FRigVMEdGraphNodeRegistry>& GetEdGraphNodeFunctionRegistry() const { return EdGraphNodeFunctionRegistry; }
@@ -256,4 +258,6 @@ private:
 
 	bool bShowEmptySections = true;
 };
+
+#undef UE_API
 

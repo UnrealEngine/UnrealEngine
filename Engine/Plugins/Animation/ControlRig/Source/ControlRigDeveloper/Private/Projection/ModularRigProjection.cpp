@@ -3,8 +3,13 @@
 #include "Projection/ModularRigProjection.h"
 
 #include "ControlRigEditorAsset.h"
+#include "ControlRigAssetReference.h"
 #include "ControlRigRuntimeAsset.h"
+#include "Misc/PackageName.h"
+#include "ModularRig.h"
 #include "ModularRigController.h"
+#include "Promises/RigPromiseResolution.h"
+#include "Promises/RigPromiseStore.h"
 #include "RigVMEditorAsset.h"
 #include "RigVMRuntimeAsset.h"
 #include "RigVMCore/RigVMExternalVariable.h"
@@ -13,7 +18,9 @@
 #include "Rigs/RigModuleDefines.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/Casts.h"
+#include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "UObject/Object.h"
+#include "UObject/Package.h"
 #include "UObject/ScriptInterface.h"
 #include "UObject/UnrealType.h"
 
@@ -21,6 +28,12 @@ namespace UE::ControlRigDeveloper::ModularRigProjection
 {
 	using EChangeKind = FModularRigProjectionChange::EKind;
 	using EChangeSubject = FModularRigProjectionChange::ESubject;
+
+	// The asset as the user names it: its package. The editor-side object may be a sub-object carrying a suffix.
+	FName AssetRigName(const UObject& InAssetObject)
+	{
+		return FName(*FPackageName::GetShortName(InAssetObject.GetOutermost()->GetName()));
+	}
 
 	FModularRigProjectionChange VariableChange(EChangeKind InKind, const FGuid& InGuid)
 	{
@@ -85,11 +98,28 @@ namespace UE::ControlRigDeveloper::ModularRigProjection
 		return InDescA.CachedProperty->Identical(InDescA.CachedProperty->ContainerPtrToValuePtr<void>(MemoryA), InDescB.CachedProperty->ContainerPtrToValuePtr<void>(MemoryB));
 	}
 
-	// Overrides, bindings and connections are not compared yet; they come with the module stage.
-	bool SameModule(const FRigModuleReference& InA, const FRigModuleReference& InB)
+	// A module's connections by connector: the model lists them in creation order, which a reconnect changes.
+	TMap<FRigElementKey, TArray<FRigElementKey>> ConnectionsOf(const FModularRigModel& InModel, const FRigModuleReference& InModule)
+	{
+		TMap<FRigElementKey, TArray<FRigElementKey>> Connections;
+		const FString Prefix = InModule.GetElementPrefix();
+		for (const FModularRigSingleConnection& Connection : InModel.Connections)
+		{
+			if (Connection.Connector.Name.ToString().StartsWith(Prefix, ESearchCase::CaseSensitive))
+			{
+				Connections.Add(Connection.Connector, Connection.Targets);
+			}
+		}
+		return Connections;
+	}
+
+	// Overrides and bindings are not compared yet; they come with the bindings stage.
+	bool SameModule(const FModularRigModel& InModelA, const FRigModuleReference& InA, const FModularRigModel& InModelB, const FRigModuleReference& InB)
 	{
 		return InA.ParentModuleName == InB.ParentModuleName
-			&& InA.GetModuleAssetPath() == InB.GetModuleAssetPath();
+			&& InA.GetModuleAssetPath() == InB.GetModuleAssetPath()
+			&& InA.Bindings.OrderIndependentCompareEqual(InB.Bindings)
+			&& ConnectionsOf(InModelA, InA).OrderIndependentCompareEqual(ConnectionsOf(InModelB, InB));
 	}
 
 	bool SameOrder(const FModularRigModel& InA, const FModularRigModel& InB)
@@ -192,6 +222,71 @@ TArray<FModularRigProjectionChange> FModularRigProjection::Sync(const IControlRi
 	const TArray<FModularRigProjectionChange> Changes = Diff(*this, Fresh);
 	CopyDataFrom(Fresh);
 	return Changes;
+}
+
+TMap<FRigElementKey, FModularRigProjectionPromise> FModularRigProjection::ResolvePromisedElements() const
+{
+	using namespace UE::ControlRig::Promises;
+
+	TMap<FRigElementKey, FModularRigProjectionPromise> PromisedElements;
+	IControlRigEditorAssetInterface* Asset = GetLiveAsset();
+	const FRigVMEditorAssetInterfacePtr RigVMAsset = Asset ? Asset->GetRigVMAssetInterface() : nullptr;
+	UModularRig* ConstructedRig = RigVMAsset ? Cast<UModularRig>(RigVMAsset->GetObjectBeingDebugged()) : nullptr;
+	if (ConstructedRig == nullptr)
+	{
+		return PromisedElements;
+	}
+	// A recompiled instance has not constructed yet, and the resolution reads constructed elements: it constructs
+	// here, as the rule manager does before it resolves a connector.
+	if (ConstructedRig->IsConstructionRequired())
+	{
+		ConstructedRig->Execute(FRigUnit_PrepareForExecution::EventName);
+	}
+
+	// The composition's promises are the module assets' promises with the instance's name on each key, which is what
+	// an open editor derives after construction. Gathering them from the assets here asks nothing of an editor, so a
+	// rig assembled this very moment resolves too; tenability is not deduced, the ranges in the text are the assets'.
+	TArray<FRigPromise> Tenable;
+	TArray<FRigPromise> Untenable;
+	ConstructedRig->ForEachModule([&Tenable, &Untenable](const FRigModuleInstance* InInstance) -> bool
+	{
+		IControlRigRuntimeAssetInterface* ModuleAsset = InInstance ? Cast<IControlRigRuntimeAssetInterface>(InInstance->RigAssetReference.Get()) : nullptr;
+		if (ModuleAsset == nullptr)
+		{
+			return true;
+		}
+		const FRigPromiseStore& Promises = ModuleAsset->GetHierarchySettings().PromiseStore;
+		const auto Stamp = [InInstance](const TArray<FRigPromise>& InPromises, TArray<FRigPromise>& OutPromises)
+		{
+			for (FRigPromise Promise : InPromises)
+			{
+				Promise.Key.ModuleName = InInstance->Name;
+				OutPromises.Add(MoveTemp(Promise));
+			}
+		};
+		Stamp(Promises.GetTenablePromises(), Tenable);
+		Stamp(Promises.GetUntenablePromises(), Untenable);
+		return true;
+	});
+	FRigPromiseStore Composition;
+	Composition.SetPromises(Tenable, Untenable);
+
+	const FRigPromiseResolution Resolution(*ConstructedRig, Composition);
+	for (const TPair<FRigPromiseKey, FRigResolvedPromise>& Resolved : Resolution.GetPromiseKeyToResolutionMap())
+	{
+		const auto HasKey = [&Resolved](const FRigPromise& InPromise) { return InPromise.Key == Resolved.Key; };
+		const FRigPromise* Promise = Composition.GetTenablePromises().FindByPredicate(HasKey);
+		Promise = Promise ? Promise : Composition.GetUntenablePromises().FindByPredicate(HasKey);
+		if (Promise == nullptr)
+		{
+			continue;
+		}
+		for (const FRigElementKey& Element : Resolved.Value.Elements)
+		{
+			PromisedElements.Add(Element, FModularRigProjectionPromise{Resolved.Key, Promise->Label, Resolved.Value.Elements.Num()});
+		}
+	}
+	return PromisedElements;
 }
 
 void FModularRigProjection::FillVariables(FRigVMPropertyBag& OutVariables, const TArray<FRigVMExternalVariable>& InVariables)
@@ -298,7 +393,7 @@ TArray<FModularRigProjectionChange> FModularRigProjection::DiffModules(const FMo
 	{
 		if (const FRigModuleReference* From = InFrom.FindModule(To.Name))
 		{
-			if (!SameModule(*From, To))
+			if (!SameModule(InFrom, *From, InTo, To))
 			{
 				Changes.Add(ModuleChange(EChangeKind::Changed, To.Name));
 			}
@@ -329,7 +424,7 @@ void FModularRigProjection::Activate(IControlRigEditorAssetInterface& InAsset)
 		return;
 	}
 
-	Sync(InAsset.GetRuntimeAssetInterface().GetInterface(), AssetObject->GetFName());
+	Sync(InAsset.GetRuntimeAssetInterface().GetInterface(), UE::ControlRigDeveloper::ModularRigProjection::AssetRigName(*AssetObject));
 	LiveAssetObject = AssetObject;
 
 	// Weak on the asset: the projection is its member, so their lifetimes coincide.
@@ -418,7 +513,7 @@ TArray<FModularRigProjectionChange> FModularRigProjection::SyncModule(const FNam
 		*KnownModule = *AssetModule;
 		Changes.Add(ModuleChange(EChangeKind::Renamed, InModuleName, KnownName));
 	}
-	else if (!SameModule(*KnownModule, *AssetModule))
+	else if (!SameModule(Model, *KnownModule, AssetModel, *AssetModule))
 	{
 		*KnownModule = *AssetModule;
 		Changes.Add(ModuleChange(EChangeKind::Changed, InModuleName));
@@ -452,7 +547,7 @@ void FModularRigProjection::HandleModularRigModified(EModularRigNotification InN
 		case EModularRigNotification::ModuleRenamed:
 			if (InModule)
 			{
-				Deliver(SyncModule(InModule->Name, InModule->PreviousName));
+				ReportChanges(SyncModule(InModule->Name, InModule->PreviousName));
 			}
 			return;
 		case EModularRigNotification::ModuleReordered:
@@ -463,16 +558,17 @@ void FModularRigProjection::HandleModularRigModified(EModularRigNotification InN
 				if (Changes.IsEmpty() && !UE::ControlRigDeveloper::ModularRigProjection::SameOrder(Model, AssetModel))
 				{
 					// A pure reorder keeps every module the same, so the diff is empty; the order is the rig's own change.
+					// TODO: report it as its own kind so the Verse text can move the declarations instead of regenerating.
 					Changes.Add(FModularRigProjectionChange());
 				}
 				Model = AssetModel;
-				Deliver(MoveTemp(Changes));
+				ReportChanges(MoveTemp(Changes));
 			}
 			return;
 		default:
 			if (InModule)
 			{
-				Deliver(SyncModule(InModule->Name));
+				ReportChanges(SyncModule(InModule->Name));
 			}
 			return;
 	}
@@ -487,18 +583,18 @@ void FModularRigProjection::HandleExternalVariablesChanged(const TArray<FRigVMEx
 	{
 		return;
 	}
-	Deliver(SyncVariables(InVariables));
+	ReportChanges(SyncVariables(InVariables));
 }
 
 void FModularRigProjection::HandleCompiled()
 {
 	if (IControlRigEditorAssetInterface* Asset = GetLiveAsset())
 	{
-		Deliver(Sync(Asset->GetRuntimeAssetInterface().GetInterface(), LiveAssetObject->GetFName()));
+		ReportChanges(Sync(Asset->GetRuntimeAssetInterface().GetInterface(), UE::ControlRigDeveloper::ModularRigProjection::AssetRigName(*LiveAssetObject)));
 	}
 }
 
-void FModularRigProjection::Deliver(TArray<FModularRigProjectionChange>&& InChanges)
+void FModularRigProjection::ReportChanges(TArray<FModularRigProjectionChange>&& InChanges)
 {
 	if (InChanges.IsEmpty())
 	{
@@ -528,7 +624,7 @@ void FModularRigProjection::CloseBracket(bool bCanceled)
 		// The asset may have undone part of Pending: the resync folds in, so an added-then-undone module cancels out.
 		if (IControlRigEditorAssetInterface* Asset = GetLiveAsset())
 		{
-			Merge(Pending, Sync(Asset->GetRuntimeAssetInterface().GetInterface(), LiveAssetObject->GetFName()));
+			Merge(Pending, Sync(Asset->GetRuntimeAssetInterface().GetInterface(), UE::ControlRigDeveloper::ModularRigProjection::AssetRigName(*LiveAssetObject)));
 		}
 	}
 	if (!Pending.IsEmpty())

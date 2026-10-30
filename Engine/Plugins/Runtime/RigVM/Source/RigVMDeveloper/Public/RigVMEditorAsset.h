@@ -222,7 +222,9 @@ public:
 	virtual bool SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn) = 0; 
 	virtual bool SetVariableExposeToCinematics(const FName& InName, const bool bInExposeToCinematics) = 0; 
 	virtual bool SetVariablePrivate(const FName& InName, const bool bInPrivate) = 0; 
-	virtual bool SetVariablePublic(const FName& InName, const bool bIsPublic) = 0; 
+	virtual bool SetVariablePublic(const FName& InName, const bool bIsPublic) = 0;
+	/** Sets a variable's default from its exported text, in place: the variable keeps its identity, index and metadata. */
+	virtual bool SetVariableDefaultValue(const FName& InName, const FString& InDefaultValue) = 0; 
 	virtual FString OnCopyVariable(const FName& InName) const = 0;
 	virtual bool OnPasteVariable(const FString& InText) = 0;
 	virtual const UStruct* GetVariablesStruct() = 0;
@@ -923,6 +925,7 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	UE_API virtual bool SetVariableExposeToCinematics(const FName& InName, const bool bInExposeToCinematics) override;
 	UE_API virtual bool SetVariablePrivate(const FName& InName, const bool bInPrivate) override;
 	UE_API virtual bool SetVariablePublic(const FName& InName, const bool bIsPublic) override;
+	UE_API virtual bool SetVariableDefaultValue(const FName& InName, const FString& InDefaultValue) override;
 	UE_API virtual FString OnCopyVariable(const FName& InName) const override;
 	UE_API virtual bool OnPasteVariable(const FString& InText) override;
 	UE_API virtual UObject* GetObjectBeingDebugged(bool bEvenIfPendingKill = false) override;

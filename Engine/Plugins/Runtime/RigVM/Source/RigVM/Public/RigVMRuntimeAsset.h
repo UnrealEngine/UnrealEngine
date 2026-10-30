@@ -166,6 +166,8 @@ protected:
 	UE_API virtual bool SetVariableExposeToCinematics(const FName& InName, const bool bInExposeToCinematics);
 	UE_API virtual bool SetVariablePrivate(const FName& InName, const bool bInPrivate);
 	UE_API virtual bool SetVariablePublic(const FName& InName, const bool bIsPublic);
+	/** Sets a variable's value from its exported text, in place: no variables-changed notification, the property stays. */
+	UE_API virtual bool SetVariableDefaultValue(const FName& InName, const FString& InDefaultValue);
 	UE_API virtual FName AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue = FString());
 	virtual FString GetVariableDefaultValue(const FName& InName) const { return FindAssetVariable(InName).DefaultValue; }
 #endif

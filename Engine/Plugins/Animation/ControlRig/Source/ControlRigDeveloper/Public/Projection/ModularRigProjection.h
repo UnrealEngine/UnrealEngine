@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ModularRigModel.h"
+#include "Promises/RigPromise.h"
 #include "RigVMCore/RigVMPropertyBag.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -42,6 +43,16 @@ struct FModularRigProjectionChange
 	/** Set for a module: its current name, and for a rename the name it had. */
 	FName ModuleName;
 	FName PreviousModuleName;
+};
+
+/** The promise that produced a constructed element, as the asset's rig last resolved it; the key carries the module instance's name. */
+struct FModularRigProjectionPromise
+{
+	FRigPromiseKey Key;
+	FName Label;
+
+	/** How many elements the promise covers in that construction; one means the element is the promise's only one. */
+	int32 NumElements = 0;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnModularRigProjectionChanged, const TArray<FModularRigProjectionChange>&);
@@ -98,6 +109,12 @@ public:
 	UE_API const FPropertyBagPropertyDesc* FindVariable(const FGuid& InGuid) const;
 	const FRigModuleReference* FindModule(const FName& InName) const { return Model.FindModule(InName); }
 
+	/**
+	 * The promise behind each element the asset's debugged rig has constructed, from the asset's store. Resolved on
+	 * call, since construction happens outside the notifications the projection follows; empty before it has.
+	 */
+	UE_API TMap<FRigElementKey, FModularRigProjectionPromise> ResolvePromisedElements() const;
+
 private:
 
 	/** The data, not the live state: a copy follows nothing. */
@@ -115,8 +132,8 @@ private:
 	void HandleExternalVariablesChanged(const TArray<FRigVMExternalVariable>& InVariables);
 	void HandleCompiled();
 
-	/** Broadcasts now, or holds the changes until the open bracket closes. */
-	void Deliver(TArray<FModularRigProjectionChange>&& InChanges);
+	/** Broadcasts the changes now, or holds them until the open bracket closes. */
+	void ReportChanges(TArray<FModularRigProjectionChange>&& InChanges);
 	void CloseBracket(bool bCanceled);
 
 	/** Folds InNew into InOutPending so one key carries one change: a remove then an add is a change. */

@@ -5279,6 +5279,15 @@ bool URigVMEditorAsset::ChangeMemberVariableType(const FName& InName, const FStr
 	return false;
 }
 
+bool URigVMEditorAsset::SetVariableDefaultValue(const FName& InName, const FString& InDefaultValue)
+{
+	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
+	{
+		return RuntimeAsset->SetVariableDefaultValue(InName, InDefaultValue);
+	}
+	return false;
+}
+
 bool URigVMEditorAsset::SetVariableIndex(const FName& InName, int32 NewIndex)
 {
 	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())

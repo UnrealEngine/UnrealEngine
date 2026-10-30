@@ -522,6 +522,7 @@ protected:
 	UE_API virtual bool SetVariableExposeToCinematics(const FName& InName, const bool bInExposeToCinematics) override;
 	UE_API virtual bool SetVariablePrivate(const FName& InName, const bool bInPrivate) override;
 	UE_API virtual bool SetVariablePublic(const FName& InName, const bool bIsPublic) override;
+	UE_API virtual bool SetVariableDefaultValue(const FName& InName, const FString& InDefaultValue) override;
 	//virtual bool ChangeAssetVariableType(const FName& InName, const FEdGraphPinType& InType) override;
 	UE_API virtual FString OnCopyVariable(const FName& InName) const override;
 	UE_API virtual bool OnPasteVariable(const FString& InText) override;
