@@ -35,13 +35,13 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "LayeredGraphLayout.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
+#include "Templates/UniquePtr.h"
+#include "Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
-#include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -58,20 +58,20 @@ BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.BlueprintToolsets
 		return ExceptionHandler.GetException();
 	}
 
-	TArray<TStrongObjectPtr<UBlueprint>> Blueprints;
+	// Where Blueprint fixtures are created. Some fixtures deliberately fail to compile, so they must be
+	// deleted when the spec ends: a later PIE session recompiles every loaded Blueprint and its errors
+	// would be attributed to whichever test is running then.
+	TUniquePtr<FTestAssetSandbox> Sandbox;
 
-	// Creates a transient Blueprint asset fixture (mirrors FActorToolsetSpec::CreateTestBlueprint).
+	// Creates a Blueprint asset fixture in the sandbox (mirrors FActorToolsetSpec::CreateTestBlueprint).
 	UBlueprint* CreateTestBlueprint(const FString& NamePrefix, UClass* ParentClass)
 	{
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-		const FString Name = FString::Printf(
-			TEXT("BP_BlueprintToolsetTest_%s_%s"), *NamePrefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		const FString Name = FTestAssetSandbox::UniqueName(*FString::Printf(TEXT("BP_BlueprintToolsetTest_%s"), *NamePrefix));
 		UBlueprintFactory* Factory = NewObject<UBlueprintFactory>();
 		Factory->ParentClass = ParentClass;
-		UBlueprint* Blueprint = Cast<UBlueprint>(
-			AssetTools.CreateAsset(Name, TEXT("/Engine/Transient"), UBlueprint::StaticClass(), Factory));
-		Blueprints.Add(TStrongObjectPtr<UBlueprint>(Blueprint));
-		return Blueprint;
+		return Cast<UBlueprint>(
+			AssetTools.CreateAsset(Name, Sandbox->Folder(), UBlueprint::StaticClass(), Factory));
 	}
 
 	UBlueprint* CreateActorBlueprint(const FString& NamePrefix = TEXT("BP"))
@@ -91,11 +91,9 @@ BEGIN_DEFINE_SPEC(FBlueprintToolsetSpec, "AIAssistant.Toolsets.BlueprintToolsets
 	UBlueprint* CreateInterfaceBlueprint(const FString& NamePrefix)
 	{
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-		const FString Name = FString::Printf(
-			TEXT("BPI_BlueprintToolsetTest_%s_%s"), *NamePrefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		const FString Name = FTestAssetSandbox::UniqueName(*FString::Printf(TEXT("BPI_BlueprintToolsetTest_%s"), *NamePrefix));
 		UBlueprint* Blueprint = Cast<UBlueprint>(AssetTools.CreateAsset(
-			Name, TEXT("/Engine/Transient"), UBlueprint::StaticClass(), NewObject<UBlueprintInterfaceFactory>()));
-		Blueprints.Add(TStrongObjectPtr<UBlueprint>(Blueprint));
+			Name, Sandbox->Folder(), UBlueprint::StaticClass(), NewObject<UBlueprintInterfaceFactory>()));
 		UBlueprintToolset::CompileBlueprint(Blueprint, false);
 		return Blueprint;
 	}
@@ -156,9 +154,14 @@ END_DEFINE_SPEC(FBlueprintToolsetSpec)
 
 void FBlueprintToolsetSpec::Define()
 {
-	AfterEach([this]()
+	BeforeAll([this]()
 	{
-		Blueprints.Reset();
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("BlueprintToolsetSpecTemp"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
 	});
 
 	// -------------------------------------------------------------------------
