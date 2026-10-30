@@ -169,7 +169,7 @@ namespace Metasound::Frontend
 	{
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(metasound::FSearchEngineEditorOnly::FindClassesWithName);
 
-		TArray<FMetaSoundClassInfo> ClassInfos = FindClassesWithName(InName, bInSortByVersion ? ESortByVersion::No : ESortByVersion::Yes);
+		TArray<FMetaSoundClassInfo> ClassInfos = FindClassesWithName(InName, bInSortByVersion ? ESortByVersion::Yes : ESortByVersion::No);
 		TArray<FMetasoundFrontendClass> Classes;
 		Algo::Transform(ClassInfos, Classes, [](const FMetaSoundClassInfo& ClassInfo)
 		{
