@@ -89,11 +89,12 @@ public:
 	}
 
 	/**
-	 * Set the media frame rate to use to compute the frame indices.
+	 * Set the media frame rate to use to compute the frame indices, and the frame rate the frames are output at.
 	 */
-	void SetMediaFrameRate_RenderThread(const FFrameRate& InFrameRate)
+	void SetMediaFrameRate_RenderThread(const FFrameRate& InFrameRate, const FFrameRate& InOutputFrameRate)
 	{
 		MediaFrameRate_RenderThread = InFrameRate;
+		OutputFrameRate_RenderThread = InOutputFrameRate;
 	}
 
 	/**
@@ -162,6 +163,9 @@ private:
 	
 	/** Media Frame rate from the player. Used to compute frame index. */
 	FFrameRate MediaFrameRate_RenderThread;
+
+	/** Frame rate the frames are output at (the job's override, else the media frame rate). */
+	FFrameRate OutputFrameRate_RenderThread;
 
 	/** Keep track of the first rendered sample time to compute the frame index. */
 	FTimespan FirstRenderedSampleTime;

@@ -5,6 +5,7 @@
 #include "CQTest.h"
 
 #include "Containers/StringConv.h"
+#include "Dom/JsonObject.h"
 #include "Encoder/TmvMediaEncoderOptions.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -102,6 +103,31 @@ namespace UE::TmvMedia::Tests
 		OutOutputBaseName = LoadedSettings.OutputBaseName;
 		return true;
 	}
+
+	/** Returns true if job settings saved as given, without the bOverrideFrameRate field if bInRemoveOverrideField, load with the override on. */
+	static bool LoadsWithFrameRateOverride(ETmvMediaTranscodeInputSource InInputSource, bool bInUseMediaPlayer, const FFrameRate& InFrameRate, bool bInRemoveOverrideField)
+	{
+		using namespace UE::TmvMedia::SerializationUtils;
+
+		FTmvMediaTranscodeJobSettings Settings;
+		Settings.InputSource = InInputSource;
+		Settings.bUseMediaPlayer = bInUseMediaPlayer;
+		Settings.FrameRate = InFrameRate;
+		const TSharedPtr<FJsonObject> Json = SerializeToJson(FTmvMediaTranscodeJobSettings::StaticStruct(), &Settings);
+		if (!Json.IsValid())
+		{
+			return false;
+		}
+		if (bInRemoveOverrideField)
+		{
+			Json->RemoveField(TEXT("bOverrideFrameRate"));
+		}
+
+		FTmvMediaTranscodeJobSettings LoadedSettings;
+		FText ErrorMessage;
+		return DeserializeFromJson(Json.ToSharedRef(), FTmvMediaTranscodeJobSettings::StaticStruct(), &LoadedSettings, ErrorMessage)
+			&& LoadedSettings.bOverrideFrameRate;
+	}
 }
 
 TEST_CLASS(FTmvMediaTranscodeSerializationTests, "System.Plugins.TmvMedia.TranscodeSerialization")
@@ -185,6 +211,54 @@ TEST_CLASS(FTmvMediaTranscodeSerializationTests, "System.Plugins.TmvMedia.Transc
 		ASSERT_THAT(IsTrue(DeserializeTranscodeListItemsFromJson(Reader, LoadedItems)));
 		ASSERT_THAT(AreEqual(1, LoadedItems.Num()));
 		ASSERT_THAT(AreEqual(FString(NonAsciiName), LoadedItems[0].Name));
+	}
+
+	TEST_METHOD(JobSettingsSavedBeforeTheFrameRateOverrideKeepTheirFrameRate)
+	{
+		using namespace UE::TmvMedia::Tests;
+		using namespace UE::TmvMedia::SerializationUtils;
+
+		const FFrameRate DefaultFrameRate = FTmvMediaTranscodeJobSettings().FrameRate;
+		ASSERT_THAT(IsTrue(LoadsWithFrameRateOverride(ETmvMediaTranscodeInputSource::File, false, FFrameRate(30, 1), true), TEXT("File input at 30 fps")));
+		ASSERT_THAT(IsFalse(LoadsWithFrameRateOverride(ETmvMediaTranscodeInputSource::File, true, FFrameRate(30, 1), true), TEXT("File input read with a media player, which ignored it")));
+		ASSERT_THAT(IsFalse(LoadsWithFrameRateOverride(ETmvMediaTranscodeInputSource::File, false, DefaultFrameRate, true), TEXT("File input at the default frame rate")));
+		ASSERT_THAT(IsFalse(LoadsWithFrameRateOverride(ETmvMediaTranscodeInputSource::MediaSource, false, FFrameRate(30, 1), true), TEXT("Media source input")));
+		ASSERT_THAT(IsFalse(LoadsWithFrameRateOverride(ETmvMediaTranscodeInputSource::File, false, FFrameRate(30, 1), false), TEXT("Saved with the override off")));
+
+		// Job settings in a list item.
+		FTmvMediaTranscodeListItem Item;
+		Item.Settings.bUseMediaPlayer = false;
+		Item.Settings.FrameRate = FFrameRate(30, 1);
+		Item.EncoderOptions.InitializeAsScriptStruct(FTmvMediaEncoderOptions::StaticStruct());
+		const TSharedPtr<FJsonObject> Json = SerializeToJson(FTmvMediaTranscodeListItem::StaticStruct(), &Item);
+		ASSERT_THAT(IsTrue(Json.IsValid()));
+		const TSharedPtr<FJsonObject>* JsonSettings = nullptr;
+		ASSERT_THAT(IsTrue(Json->TryGetObjectField(TEXT("Settings"), JsonSettings)));
+		(*JsonSettings)->RemoveField(TEXT("bOverrideFrameRate"));
+		FTmvMediaTranscodeListItem LoadedItem;
+		FText ErrorMessage;
+		ASSERT_THAT(IsTrue(DeserializeFromJson(Json.ToSharedRef(), FTmvMediaTranscodeListItem::StaticStruct(), &LoadedItem, ErrorMessage)));
+		ASSERT_THAT(IsTrue(LoadedItem.Settings.bOverrideFrameRate, TEXT("List item")));
+		ASSERT_THAT(AreEqual(30, LoadedItem.Settings.FrameRate.Numerator, TEXT("List item")));
+	}
+
+	TEST_METHOD(ListItemWithInvalidJobSettingsFails)
+	{
+		using namespace UE::TmvMedia::SerializationUtils;
+
+		TestRunner->AddExpectedErrorPlain(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+
+		FTmvMediaTranscodeListItem Item;
+		Item.EncoderOptions.InitializeAsScriptStruct(FTmvMediaEncoderOptions::StaticStruct());
+		const TSharedPtr<FJsonObject> Json = SerializeToJson(FTmvMediaTranscodeListItem::StaticStruct(), &Item);
+		ASSERT_THAT(IsTrue(Json.IsValid()));
+		const TSharedPtr<FJsonObject>* JsonSettings = nullptr;
+		ASSERT_THAT(IsTrue(Json->TryGetObjectField(TEXT("Settings"), JsonSettings)));
+		(*JsonSettings)->SetStringField(TEXT("NumProducerThreads"), TEXT("not a number"));
+
+		FTmvMediaTranscodeListItem LoadedItem;
+		FText ErrorMessage;
+		ASSERT_THAT(IsFalse(DeserializeFromJson(Json.ToSharedRef(), FTmvMediaTranscodeListItem::StaticStruct(), &LoadedItem, ErrorMessage)));
 	}
 
 	TEST_METHOD(TextThatIsNotJsonFails)

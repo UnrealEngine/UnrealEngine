@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Math/Range.h"
+#include "Misc/Optional.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
 
 #include "TmvMediaPlayerFrameProducer.generated.h"
@@ -152,6 +153,9 @@ protected:
 
 	/** Media Frame Rate */
 	FFrameRate MediaFrameRate;
+
+	/** The job's frame rate override, which the frames are output at instead of MediaFrameRate. */
+	TOptional<FFrameRate> FrameRateOverride;
 
 	/** Playback range of the media. */
 	TRange<FTimespan> MediaPlaybackRange;

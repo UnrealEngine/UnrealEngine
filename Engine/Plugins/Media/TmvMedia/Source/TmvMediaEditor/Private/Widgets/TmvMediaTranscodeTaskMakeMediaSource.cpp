@@ -10,7 +10,6 @@
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
 #include "TmvMediaEditorLog.h"
-#include "Transcoder/TmvMediaFileSequenceFrameProducer.h"
 #include "Transcoder/TmvMediaFrameEncoder.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
@@ -246,26 +245,11 @@ namespace UE::TmvMediaEditor::TranscodeTask
 
 		if (bJobSucceeded && InTranscodeJob->Settings.bMakeOutputAsset && !InTranscodeJob->Settings.OutputAssetDirectory.Path.IsEmpty())
 		{
-			// This is the fallback setting, but should be overriden by the media file's frame rate.
-			FFrameRate FrameRate = InTranscodeJob->Settings.GetInputFramerate();
-
-			// Fetch the frame rate from the frame producer, which is going to be what the media file was.
-			const UTmvMediaFrameProducer* FrameProducer = InTranscodeJob->GetStage<UTmvMediaFrameProducer>();
-			if (FrameProducer)
+			// The output asset plays at the frame rate the producer output the frames at.
+			FFrameRate FrameRate = InTranscodeJob->Settings.FrameRate;
+			if (const UTmvMediaFrameProducer* FrameProducer = InTranscodeJob->GetStage<UTmvMediaFrameProducer>())
 			{
-				const FTmvMediaFrameProducerTrackInfo VideoTrackInfo = FrameProducer->GetVideoTrackInfo();
-				FrameRate = VideoTrackInfo.FrameRate;
-			}
-
-			// Image files read from a media source without a frame rate override play at the image media player's rate
-			// for their format: EXR files at the rate in the file (kept by the encoder) or its default, so the output
-			// asset doesn't override it either; other image files at the project's default rate, which the asset keeps.
-			const UTmvMediaFileSequenceFrameProducer* FileSequenceProducer = Cast<UTmvMediaFileSequenceFrameProducer>(FrameProducer);
-			if (FileSequenceProducer
-				&& InTranscodeJob->Settings.InputSource == ETmvMediaTranscodeInputSource::MediaSource
-				&& !InTranscodeJob->Settings.GetMediaSourceFrameRateOverride().IsSet())
-			{
-				FrameRate = FileSequenceProducer->GetSourceFrameRate();
+				FrameRate = FrameProducer->GetVideoTrackInfo().FrameRate;
 			}
 
 			// Using the job name as the media source name.

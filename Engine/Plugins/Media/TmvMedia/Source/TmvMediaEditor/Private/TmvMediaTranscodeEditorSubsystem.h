@@ -5,9 +5,11 @@
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
 #include "EditorSubsystem.h"
+#include "Misc/FrameRate.h"
 #include "Misc/Guid.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
 #include "UObject/ObjectMacros.h"
@@ -16,6 +18,7 @@
 #include "TmvMediaTranscodeEditorSubsystem.generated.h"
 
 class UMediaSource;
+class UTmvMediaSourceProbe;
 class UTmvMediaTranscodeJob;
 
 /** Where a transcode job is in its life. */
@@ -86,6 +89,27 @@ public:
 	}
 };
 
+/** Completes with the frame rate a media player plays a media source's video at. Completes with an error if it can't tell. */
+UCLASS(NotBlueprintType, meta = (PythonType))
+class UTmvMediaFrameRateProbeResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** Name of the media player that opened the source. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName PlayerName;
+
+	/** Frame rate the media player plays the video at. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FFrameRate Value;
+
+	bool SetValue(const FFrameRate& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FFrameRate(InValue), Value);
+	}
+};
+
 /**
  * Runs TMV transcode jobs in the editor process. Jobs run one at a time, in submission order, on the same queue as the
  * TMV Transcoder panel's jobs.
@@ -135,12 +159,33 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Media|TMV")
 	FTmvMediaTranscodeListItem LoadTranscodeJob(const FString& FilePath) const;
 
+	/**
+	 * Read the frame rate a media player plays a media source's video at: the rate a transcode job outputs without a frame
+	 * rate override. PlayerName selects the media player (e.g. "ElectraPlayer", "ImgMedia", "WmfMedia"); without it, the
+	 * media framework picks one. Completes with an error if the player can't open the source or reports no frame rate.
+	 * Raises if MediaSource is not set.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media|TMV")
+	UTmvMediaFrameRateProbeResult* ProbeFrameRate(UMediaSource* MediaSource, FName PlayerName = NAME_None);
+
 private:
 	void HandleRunnerJobFinished(UTmvMediaTranscodeJob* InJob);
+
+	/** Polls the probes started from script and completes the finished ones. Returns false once none is left. */
+	bool TickProbes(float InDeltaTime);
+
+	/** Fails the results of the probes that have not finished, and stops them. */
+	void CancelProbes();
 
 	/** Results of the jobs submitted from script that have not finished, by job id. */
 	UPROPERTY(Transient)
 	TMap<FGuid, TObjectPtr<UTmvMediaTranscodeJobResult>> PendingResults;
 
 	FDelegateHandle RunnerJobFinishedHandle;
+
+	/** Probes started from script that have not finished, with their results. */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UTmvMediaSourceProbe>, TObjectPtr<UTmvMediaFrameRateProbeResult>> PendingProbes;
+
+	FTSTicker::FDelegateHandle ProbeTickerHandle;
 };

@@ -86,22 +86,11 @@ FFrameRate FTmvMediaTranscodeJobSettings::GetInputFramerate() const
 	return FrameRate;
 }
 
-TOptional<FFrameRate> FTmvMediaTranscodeJobSettings::GetMediaSourceFrameRateOverride() const
+TOptional<FFrameRate> FTmvMediaTranscodeJobSettings::GetFrameRateOverride() const
 {
-	if (InputSource == ETmvMediaTranscodeInputSource::MediaSource)
+	if (bOverrideFrameRate && FrameRate.Numerator > 0 && FrameRate.Denominator > 0)
 	{
-		if (const UMediaSource* MediaSource = InputMediaSource.LoadSynchronous())
-		{
-			const FStructProperty* FrameRateProperty = FindFProperty<FStructProperty>(MediaSource->GetClass(), TEXT("FrameRateOverride"));
-			if (FrameRateProperty && FrameRateProperty->Struct == TBaseStructure<FFrameRate>::Get())
-			{
-				const FFrameRate& FrameRateOverride = *FrameRateProperty->ContainerPtrToValuePtr<FFrameRate>(MediaSource);
-				if (FrameRateOverride.Numerator > 0 && FrameRateOverride.Denominator > 0)
-				{
-					return FrameRateOverride;
-				}
-			}
-		}
+		return FrameRate;
 	}
 	return {};
 }

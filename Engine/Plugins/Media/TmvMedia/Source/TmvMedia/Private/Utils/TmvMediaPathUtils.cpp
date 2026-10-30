@@ -296,16 +296,4 @@ namespace UE::TmvMedia::PathUtils
 		static const TSet<FString> FrameExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
 		return FrameExtensions.Contains(FPaths::GetExtension(InFilename).ToLower());
 	}
-
-	FFrameRate GetImageSequenceDefaultFrameRate()
-	{
-		const UClass* SettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/ImgMediaFactory.ImgMediaSettings"));
-		const UObject* Settings = SettingsClass ? SettingsClass->GetDefaultObject() : nullptr;
-		const FStructProperty* FrameRateProperty = Settings ? FindFProperty<FStructProperty>(SettingsClass, TEXT("DefaultFrameRate")) : nullptr;
-		if (FrameRateProperty && FrameRateProperty->Struct == TBaseStructure<FFrameRate>::Get())
-		{
-			return *FrameRateProperty->ContainerPtrToValuePtr<FFrameRate>(Settings);
-		}
-		return FFrameRate(0, 0);
-	}
 }

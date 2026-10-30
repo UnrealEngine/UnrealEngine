@@ -87,14 +87,15 @@ struct FTmvMediaTranscodeJobSettings
 	/** Returns true if the input path is set. */
 	UE_API bool IsInputPathSet() const;
 
-	/** 
-	 * Returns the input frame rate setting. 
+	/**
+	 * Returns the input frame rate setting.
 	 * @remark will return the frame rate from the media source if specified.
 	 */
+	UE_DEPRECATED(6.0, "The output frame rate is the frame producer's video track frame rate: the rate a media player plays the input at, or the Frame Rate setting with Override Frame Rate on.")
 	UE_API FFrameRate GetInputFramerate() const;
 
-	/** Returns the input media source's frame rate override, if the input is a media source that has a valid one. */
-	UE_API TOptional<FFrameRate> GetMediaSourceFrameRateOverride() const;
+	/** Returns the Frame Rate setting if Override Frame Rate is on and it is valid. */
+	UE_API TOptional<FFrameRate> GetFrameRateOverride() const;
 
 	/**
 	 * Returns the input media source's Fill Gaps In Sequence setting (image sequence media sources), else true, as the
@@ -119,13 +120,6 @@ struct FTmvMediaTranscodeJobSettings
 	FFilePath InputPath;
 
 	/**
-	 * Allow to specify a frame rate if the media sources don't provide it.
-	 * Remark: Overriding the source frame rate is not possible with the current implementation.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::File", EditConditionHides))
-	FFrameRate FrameRate = FFrameRate(24, 1);
-
-	/**
 	 * Specify an existing media source as the input.
 	 *
 	 * @remark Restricted to UFileMediaSource and UImgMediaSource: these are the only source types the
@@ -133,6 +127,16 @@ struct FTmvMediaTranscodeJobSettings
 	 */
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::MediaSource", EditConditionHides, AllowedClasses = "/Script/MediaAssets.FileMediaSource,/Script/ImgMedia.ImgMediaSource"))
 	TSoftObjectPtr<UMediaSource> InputMediaSource;
+
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (InlineEditConditionToggle))
+	bool bOverrideFrameRate = false;
+
+	/**
+	 * Frame rate of the output. Without the override, the output has the frame rate a media player plays the input at.
+	 * With it, the input's frames are output one for one at this rate (e.g. an image sequence that states no frame rate).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "bOverrideFrameRate", DisplayName = "Override Frame Rate"))
+	FFrameRate FrameRate = FFrameRate(24, 1);
 
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", AdvancedDisplay, meta = (InlineEditConditionToggle))
 	bool bEnableStartTimecodeOverride = false;

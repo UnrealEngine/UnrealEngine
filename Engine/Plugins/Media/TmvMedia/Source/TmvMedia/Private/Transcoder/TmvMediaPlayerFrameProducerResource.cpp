@@ -299,6 +299,7 @@ FTmvMediaPlayerFrameProducerResource::FTmvMediaPlayerFrameProducerResource(UTmvM
 	: ParentJob_RenderThread(InParentJob)
 	, MediaTexture_RenderThread(InMediaTexture)
 	, MediaFrameRate_RenderThread(0, 0) // invalid
+	, OutputFrameRate_RenderThread(0, 0) // invalid
 {
 	LastRenderedSampleTime = FirstRenderedSampleTime = FTimespan::MinValue();	// Indicates nothing is rendered yet.
 }
@@ -459,6 +460,12 @@ void FTmvMediaPlayerFrameProducerResource::CaptureMediaTexture_RenderThread(cons
 		const FTimespan RelativeFrameTime = TimeInfo.FrameTime - FirstRenderedSampleTime;
 		TimeInfo.FrameIndex = UE::TmvMedia::TimeUtils::RoundToFrameIndex(FrameRate, RelativeFrameTime.GetTotalSeconds());
 		TimeInfo.FrameIndexNoOffset = TimeInfo.FrameIndex;	// This should already be zero based.
+
+		if (OutputFrameRate_RenderThread.IsValid() && OutputFrameRate_RenderThread != FrameRate)
+		{
+			TimeInfo.FrameRate = OutputFrameRate_RenderThread;
+			TimeInfo.FrameDuration = FTimespan::FromSeconds(OutputFrameRate_RenderThread.AsInterval());
+		}
 	}
 
 	FRHICommandListImmediate& RhiCmdList = FRHICommandListImmediate::Get();

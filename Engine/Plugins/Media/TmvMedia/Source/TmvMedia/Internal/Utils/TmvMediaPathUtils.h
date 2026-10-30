@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
-#include "Misc/FrameRate.h"
 
 class UMediaSource;
 
@@ -74,12 +73,6 @@ namespace UE::TmvMedia::PathUtils
 	 * png, bmp, dds). TMV frame files, which it also plays, are not included: they can only be read through a media player.
 	 */
 	UE_API bool IsImageSequenceFrameFile(const FString& InFilename);
-
-	/**
-	 * Returns the frame rate the image media player gives an image sequence of non-EXR files that states none: the
-	 * project's default (Img Media settings). Invalid if the settings are not available. Call on the game thread.
-	 */
-	UE_API FFrameRate GetImageSequenceDefaultFrameRate();
 }
 
 #undef UE_API

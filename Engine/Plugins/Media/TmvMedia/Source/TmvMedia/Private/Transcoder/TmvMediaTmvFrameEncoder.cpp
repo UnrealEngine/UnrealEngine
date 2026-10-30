@@ -293,9 +293,9 @@ bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJo
 		TrackConfig.DisplayHeight = static_cast<uint32>(InSourceMipInfo.Height);
 		TrackConfig.bIsAllKeyframes = true;
 
-		// Set timescale and constant duration from frame rate.
-		FFrameRate FrameRate = InParentJob->Settings.GetInputFramerate();
-		// Fetch the frame rate from the frame producer, which is going to be what the media file was.
+		// Set timescale and constant duration from the frame rate the producer outputs the frames at. The producer sets it
+		// before it produces the first frame.
+		FFrameRate FrameRate(0, 0);
 		if (UTmvMediaFrameProducer* FrameProducer = InParentJob->GetStage<UTmvMediaFrameProducer>())
 		{
 			const FTmvMediaFrameProducerTrackInfo VideoTrackInfo = FrameProducer->GetVideoTrackInfo();

@@ -9,11 +9,14 @@
 #include "HAL/PlatformFileManager.h"
 #include "IImageWrapperModule.h"
 #include "ImageUtils.h"
+#include "MediaSource.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/Function.h"
 #include "TmvMediaLog.h"
 #include "Transcoder/TmvMediaFrameConverter.h"
 #include "Transcoder/TmvMediaFrameMips.h"
+#include "Transcoder/TmvMediaSourceProbe.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeMemoryBudget.h"
 #include "Utils/TmvMediaPathUtils.h"
@@ -124,6 +127,19 @@ namespace UE::TmvMedia
 		}
 		return bFoundNumber;
 	}
+
+	/** Returns the names of the files in a folder that match InWildcard and are frames, in name order, without hidden files. */
+	static TArray<FString> FindFrameFiles(const FString& InDirectory, const TCHAR* InWildcard, TFunctionRef<bool(const FString&)> InIsFrameFile)
+	{
+		TArray<FString> FileNames;
+		IFileManager::Get().FindFiles(FileNames, *InDirectory, InWildcard);
+		FileNames.RemoveAll([&InIsFrameFile](const FString& InFileName)
+		{
+			return InFileName.StartsWith(TEXT(".")) || !InIsFrameFile(InFileName);
+		});
+		FileNames.Sort();
+		return FileNames;
+	}
 }
 
 UTmvMediaFileSequenceFrameProducer::UTmvMediaFileSequenceFrameProducer()
@@ -137,21 +153,64 @@ bool UTmvMediaFileSequenceFrameProducer::Start(UTmvMediaTranscodeJob* InParentJo
 	
 	// This could be either the first image of the sequence, or a directory.
 	// Note: must be resolved on the main thread because Zenloader can't flush async load on async thread.
-	FString SequencePath = InParentJob->Settings.GetAbsoluteInputPath();
-
-	// The media source's frame rate override if it has one (same main thread constraint), else the job's frame rate.
-	const TOptional<FFrameRate> FrameRateOverride = InParentJob->Settings.GetMediaSourceFrameRateOverride();
-	SourceFrameRate = FrameRateOverride.Get(FFrameRate(0, 0));
-	InputFrameRate = FrameRateOverride.Get(InParentJob->Settings.FrameRate);
-	ImageSequenceDefaultFrameRate = UE::TmvMedia::PathUtils::GetImageSequenceDefaultFrameRate();
+	InputMediaPath = InParentJob->Settings.GetAbsoluteInputPath();
 	bFillGapsInSequence = InParentJob->Settings.GetMediaSourceFillGapsInSequence();
 
 	ImageWrapperModule = &FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
 
+	// Without an override, the frames are output at the rate a media player plays the input at.
+	FrameRate = InParentJob->Settings.GetFrameRateOverride().Get(FFrameRate(0, 0));
+	if (!FrameRate.IsValid())
+	{
+		// A media source is made from a file: for a folder, its first frame file, from which the player plays the folder.
+		FString ProbePath = InputMediaPath;
+		if (FPaths::DirectoryExists(ProbePath))
+		{
+			const TArray<FString> FileNames = UE::TmvMedia::FindFrameFiles(ProbePath, TEXT("*"), &UE::TmvMedia::PathUtils::IsImageSequenceFrameFile);
+			ProbePath = FileNames.IsEmpty() ? ProbePath : FPaths::Combine(ProbePath, FileNames[0]);
+		}
+		UMediaSource* MediaSource = InParentJob->Settings.InputSource == ETmvMediaTranscodeInputSource::File
+			? UMediaSource::SpawnMediaSourceForString(ProbePath, this)
+			: InParentJob->Settings.InputMediaSource.LoadSynchronous();
+		SourceProbe = NewObject<UTmvMediaSourceProbe>(this);
+		if (!SourceProbe->Open(MediaSource))
+		{
+			SourceProbe = nullptr;
+		}
+	}
+
+	if (!SourceProbe)
+	{
+		StartReading(InParentJob);
+	}
+	return true;
+}
+
+void UTmvMediaFileSequenceFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaTranscodeJobTime& InTime)
+{
+	Super::Tick(InParentJob, InTime);
+
+	if (SourceProbe && SourceProbe->Tick(InTime.DeltaTime))
+	{
+		FrameRate = SourceProbe->GetFrameRate().Get(FFrameRate(0, 0));
+		SourceProbe = nullptr;
+		StartReading(InParentJob);
+	}
+}
+
+void UTmvMediaFileSequenceFrameProducer::StartReading(UTmvMediaTranscodeJob* InParentJob)
+{
+	if (!FrameRate.IsValid())
+	{
+		FrameRate = InParentJob->Settings.FrameRate;
+		UE_LOGF(LogTmvMedia, Warning, "FileSequenceFrameProducer: no media player could tell the frame rate of \"%ls\", using the Frame Rate setting (%ls).",
+			*InputMediaPath, *FrameRate.ToPrettyText().ToString());
+	}
+
 	TWeakObjectPtr<UTmvMediaTranscodeJob> ParentJobWeak = InParentJob;
 	TWeakObjectPtr<UTmvMediaFileSequenceFrameProducer> SelfWeak(this);
 
-	Async(EAsyncExecution::Thread, [SelfWeak, ParentJobWeak, SequencePath]()
+	Async(EAsyncExecution::Thread, [SelfWeak, ParentJobWeak, SequencePath = InputMediaPath]()
 	{
 		TStrongObjectPtr<UTmvMediaTranscodeJob> ParentJob = ParentJobWeak.Pin();
 		TStrongObjectPtr<UTmvMediaFileSequenceFrameProducer> Self = SelfWeak.Pin();
@@ -161,11 +220,16 @@ bool UTmvMediaFileSequenceFrameProducer::Start(UTmvMediaTranscodeJob* InParentJo
 			Self->SetStageStatus(ETmvMediaTranscodeStageStatus::Stopped, ParentJob.Get());
 		}
 	});
-	return true;
 }
 
 void UTmvMediaFileSequenceFrameProducer::RequestStop(UTmvMediaTranscodeJob* InParentJob)
 {
+	if (SourceProbe)
+	{
+		SourceProbe->Close();
+		SourceProbe = nullptr;
+	}
+
 	if (NumActiveFrames > 0)
 	{
 		// Stopping is not immediate, need to wait for the processing thread to return.
@@ -200,22 +264,14 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 		return;
 	}
 
-	// Get source files.
-	TArray<FString> FoundFiles;
-	IFileManager::Get().FindFiles(FoundFiles, *SequencePath, *FileExtension);
-	// Only image files are frames (a folder can also hold sidecar files). From a media source, the frames are the files
-	// the image media player plays; from a file input, any image file the decoder reads.
+	// Get source files. Only image files are frames (a folder can also hold sidecar files). From a media source, the frames
+	// are the files the image media player plays; from a file input, any image file the decoder reads.
 	const bool bIsMediaSourceInput = InParentJob->Settings.InputSource == ETmvMediaTranscodeInputSource::MediaSource;
-	FoundFiles.RemoveAll([this, bIsMediaSourceInput](const FString& FileName)
+	TArray<FString> FoundFiles = UE::TmvMedia::FindFrameFiles(SequencePath, *FileExtension, [this, bIsMediaSourceInput](const FString& FileName)
 	{
-		if (FileName.StartsWith(TEXT(".")))
-		{
-			return true;
-		}
-		return bIsMediaSourceInput ? !UE::TmvMedia::PathUtils::IsImageSequenceFrameFile(FileName)
-			: ImageWrapperModule->GetImageFormatFromExtension(*FileName) == EImageFormat::Invalid;
+		return bIsMediaSourceInput ? UE::TmvMedia::PathUtils::IsImageSequenceFrameFile(FileName)
+			: ImageWrapperModule->GetImageFormatFromExtension(*FileName) != EImageFormat::Invalid;
 	});
-	FoundFiles.Sort();
 
 	if (FoundFiles.Num() == 0)
 	{
@@ -271,15 +327,6 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 		}
 	}
 
-	// Without an override, the image media player plays a sequence at the rate its first frame gives: the one in the file
-	// for EXR (which the encoder keeps, if any), its default otherwise, which the frames then carry.
-	if (bIsMediaSourceInput && SourceFrameRate.Numerator <= 0 && !FPaths::GetExtension(Frames[0].Value).Equals(TEXT("exr"), ESearchCase::IgnoreCase)
-		&& ImageSequenceDefaultFrameRate.Numerator > 0 && ImageSequenceDefaultFrameRate.Denominator > 0)
-	{
-		SourceFrameRate = ImageSequenceDefaultFrameRate;
-		InputFrameRate = ImageSequenceDefaultFrameRate;
-	}
-
 	// A container holds its frames back to back and ends at the first missing one. For a container, a gap plays as the
 	// image media player plays it: filled with the file before it, or closed (Fill Gaps In Sequence off, or a gap larger
 	// than the player fills). An unreadable file repeats the previous readable one. The frames are then numbered in order.
@@ -314,10 +361,10 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 	const int32 FirstFrameIndex = Frames[0].Key;
 
 	// Update the video track info
-	if (InputFrameRate.Numerator > 0 && InputFrameRate.Denominator > 0)
+	if (FrameRate.Numerator > 0 && FrameRate.Denominator > 0)
 	{
 		FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
-		LocalVideoTrackInfo.FrameRate = InputFrameRate;
+		LocalVideoTrackInfo.FrameRate = FrameRate;
 		LocalVideoTrackInfo.Duration = FTimespan::FromSeconds(LocalVideoTrackInfo.FrameRate.AsInterval() * static_cast<double>(TotalNum));
 		SetVideoTrackInfo(LocalVideoTrackInfo);
 	}
@@ -523,8 +570,8 @@ bool UTmvMediaFileSequenceFrameProducer::ProcessImage(UTmvMediaTranscodeJob* InP
 		TUniquePtr<FTmvMediaFrameMips> FrameMips = MakeUnique<FTmvMediaFrameMips>();
 		FrameMips->TimeInfo.FrameIndex = InFrameNumber;
 		FrameMips->TimeInfo.FrameIndexNoOffset = FrameMips->TimeInfo.FrameIndex - InFirstFrameIndex;
-		FrameMips->TimeInfo.FrameDuration = FTimespan::FromSeconds(InputFrameRate.AsInterval());
-		FrameMips->TimeInfo.FrameRate = SourceFrameRate;
+		FrameMips->TimeInfo.FrameDuration = FTimespan::FromSeconds(FrameRate.AsInterval());
+		FrameMips->TimeInfo.FrameRate = FrameRate;
 		FrameMips->TimeInfo.FrameTime = FrameMips->TimeInfo.FrameDuration * FrameMips->TimeInfo.FrameIndex;
 		FrameMips->SourceInfo.Filename = InImagePath;
 		FrameMips->Init(Image, InParentJob->Settings.bEnableMipMapping);

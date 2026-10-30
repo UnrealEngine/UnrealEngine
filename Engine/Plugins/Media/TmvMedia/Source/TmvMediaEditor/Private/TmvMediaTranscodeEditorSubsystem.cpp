@@ -19,12 +19,14 @@
 #include "Templates/UniquePtr.h"
 #include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/ITmvMediaTranscodeJobRunner.h"
+#include "Transcoder/TmvMediaSourceProbe.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "Transcoder/TmvMediaTranscodeSerialization.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Utils/TmvMediaMessageContext.h"
 #include "Widgets/TmvMediaEditorTranscodeUtils.h"
 #include "Widgets/TmvMediaTranscodeNotification.h"
@@ -200,6 +202,8 @@ void UTmvMediaTranscodeEditorSubsystem::Deinitialize()
 		Runner->GetOnJobFinished().Remove(RunnerJobFinishedHandle);
 	}
 	RunnerJobFinishedHandle.Reset();
+
+	CancelProbes();
 
 	// Moved out first: completing a result runs script callbacks, which may submit again.
 	const TMap<FGuid, TObjectPtr<UTmvMediaTranscodeJobResult>> UnfinishedResults = MoveTemp(PendingResults);
@@ -401,6 +405,113 @@ FTmvMediaTranscodeListItem UTmvMediaTranscodeEditorSubsystem::LoadTranscodeJob(c
 
 	Job.Name = FPaths::GetBaseFilename(FilePath);
 	return Job;
+}
+
+UTmvMediaFrameRateProbeResult* UTmvMediaTranscodeEditorSubsystem::ProbeFrameRate(UMediaSource* MediaSource, FName PlayerName)
+{
+	if (!MediaSource)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("MediaSource is not set."));
+		return nullptr;
+	}
+	// Cancelling the probes at shutdown completes results and runs script callbacks, which must not start new ones.
+	if (IsEngineExitRequested() || !RunnerJobFinishedHandle.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The transcode subsystem is shutting down."));
+		return nullptr;
+	}
+
+	UTmvMediaFrameRateProbeResult* Result = NewObject<UTmvMediaFrameRateProbeResult>(this);
+	UTmvMediaSourceProbe* Probe = NewObject<UTmvMediaSourceProbe>(this);
+	if (!Probe->Open(MediaSource, PlayerName))
+	{
+		Result->SetError(PlayerName.IsNone()
+			? FString::Printf(TEXT("No media player could open '%s'."), *MediaSource->GetUrl())
+			: FString::Printf(TEXT("The %s player could not open '%s'."), *PlayerName.ToString(), *MediaSource->GetUrl()));
+		return Result;
+	}
+
+	PendingProbes.Add(Probe, Result);
+	if (!ProbeTickerHandle.IsValid())
+	{
+		ProbeTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UTmvMediaTranscodeEditorSubsystem::TickProbes));
+	}
+	return Result;
+}
+
+bool UTmvMediaTranscodeEditorSubsystem::TickProbes(float InDeltaTime)
+{
+	// Completing a result runs script callbacks, which may start other probes or collect garbage: the finished probes
+	// are read and taken out first, and their results kept alive until they are completed.
+	struct FFinishedProbe
+	{
+		TStrongObjectPtr<UTmvMediaFrameRateProbeResult> Result;
+		TOptional<FFrameRate> FrameRate;
+		FName PlayerName;
+	};
+	TArray<FFinishedProbe> FinishedProbes;
+	for (auto It = PendingProbes.CreateIterator(); It; ++It)
+	{
+		if (!It->Key || It->Key->Tick(InDeltaTime))
+		{
+			if (It->Value)
+			{
+				FinishedProbes.Add({ TStrongObjectPtr<UTmvMediaFrameRateProbeResult>(It->Value.Get()),
+					It->Key ? It->Key->GetFrameRate() : TOptional<FFrameRate>(), It->Key ? It->Key->GetPlayerName() : NAME_None });
+			}
+			It.RemoveCurrent();
+		}
+	}
+
+	for (const FFinishedProbe& Finished : FinishedProbes)
+	{
+		Finished.Result->PlayerName = Finished.PlayerName;
+		if (Finished.FrameRate.IsSet())
+		{
+			Finished.Result->SetValue(Finished.FrameRate.GetValue());
+		}
+		else
+		{
+			Finished.Result->SetError(Finished.PlayerName.IsNone()
+				? FString(TEXT("No media player opened the media source (the LogMediaUtils log says why)."))
+				: FString::Printf(TEXT("The %s player reported no frame rate for the media source."), *Finished.PlayerName.ToString()));
+		}
+	}
+
+	if (PendingProbes.IsEmpty())
+	{
+		ProbeTickerHandle.Reset();
+		return false;
+	}
+	return true;
+}
+
+void UTmvMediaTranscodeEditorSubsystem::CancelProbes()
+{
+	if (ProbeTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ProbeTickerHandle);
+		ProbeTickerHandle.Reset();
+	}
+
+	// The probes are closed and their results kept alive first: completing a result runs script callbacks.
+	TArray<TStrongObjectPtr<UTmvMediaFrameRateProbeResult>> UnfinishedResults;
+	for (const TPair<TObjectPtr<UTmvMediaSourceProbe>, TObjectPtr<UTmvMediaFrameRateProbeResult>>& Unfinished : PendingProbes)
+	{
+		if (Unfinished.Key)
+		{
+			Unfinished.Key->Close();
+		}
+		if (Unfinished.Value)
+		{
+			UnfinishedResults.Emplace(Unfinished.Value.Get());
+		}
+	}
+	PendingProbes.Reset();
+	for (const TStrongObjectPtr<UTmvMediaFrameRateProbeResult>& Result : UnfinishedResults)
+	{
+		Result->SetError(TEXT("The transcode subsystem was shut down before the frame rate was known."));
+	}
 }
 
 void UTmvMediaTranscodeEditorSubsystem::HandleRunnerJobFinished(UTmvMediaTranscodeJob* InJob)

@@ -12,6 +12,7 @@
 #include "TmvMediaFileSequenceFrameProducer.generated.h"
 
 class IImageWrapperModule;
+class UTmvMediaSourceProbe;
 
 /**
  * Transcoding Frame Producer Stage implementation for image file sequence using ImageCore.
@@ -26,15 +27,13 @@ public:
 	//~ Begin UTmvMediaTranscodeStage
 	virtual bool Start(UTmvMediaTranscodeJob* InParentJob) override;
 	virtual void RequestStop(UTmvMediaTranscodeJob* InParentJob) override;
+	virtual void Tick(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaTranscodeJobTime& InTime) override;
 	//~ End UTmvMediaTranscodeStage
 
-	/** Frame rate the source states for the last run (frame rate override, or the image media player's default for non-EXR files); invalid if none. */
-	FFrameRate GetSourceFrameRate() const
-	{
-		return SourceFrameRate;
-	}
-
 private:
+	/** Starts reading the files, once the frame rate is resolved. */
+	void StartReading(UTmvMediaTranscodeJob* InParentJob);
+
 	/** Main loop of the frame producer. */
 	void ProcessAllImages(UTmvMediaTranscodeJob* InParentJob, const FString& InSequencePath);
 
@@ -61,14 +60,15 @@ private:
 	 */
 	std::atomic<uint64> MeasuredMip0Bytes = 0;
 
-	/** Frame rate of the input, resolved when the run starts. */
-	FFrameRate InputFrameRate;
+	/** Reads the frame rate a media player plays the input at, before the files are read. */
+	UPROPERTY()
+	TObjectPtr<UTmvMediaSourceProbe> SourceProbe;
 
-	/** Frame rate the source states (its frame rate override), resolved when the run starts; invalid if none. */
-	FFrameRate SourceFrameRate;
+	/** The input path, resolved when the run starts (on the main thread). */
+	FString InputMediaPath;
 
-	/** The image media player's default frame rate for image sequences, resolved when the run starts. */
-	FFrameRate ImageSequenceDefaultFrameRate;
+	/** Frame rate the frames are output at, resolved before the files are read. */
+	FFrameRate FrameRate;
 
 	/** The media source's Fill Gaps In Sequence setting (true without one), resolved when the run starts. */
 	bool bFillGapsInSequence = true;

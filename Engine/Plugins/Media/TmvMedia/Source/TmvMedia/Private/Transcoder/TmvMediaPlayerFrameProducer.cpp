@@ -209,11 +209,14 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	ProducerResource = MakeShared<FTmvMediaPlayerFrameProducerResource>(InParentJob, MediaTexture);
 
 	// Note: using a weak ptr to the resource in case it gets cancelled before the render command runs.
-	ENQUEUE_RENDER_COMMAND(InitProducerResource)([ProducerResourceWeak = ProducerResource.ToWeakPtr()](FRHICommandListImmediate& InRHICmdList)
+	// The frame rate override is known now: frames rendered before the player reports its rate are output at it too.
+	ENQUEUE_RENDER_COMMAND(InitProducerResource)([ProducerResourceWeak = ProducerResource.ToWeakPtr(),
+		OutputFrameRate = InParentJob->Settings.GetFrameRateOverride().Get(FFrameRate(0, 0))](FRHICommandListImmediate& InRHICmdList)
 	{
 		if (TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
 		{
 			ProducerResource->InitRHI(InRHICmdList);
+			ProducerResource->SetMediaFrameRate_RenderThread(FFrameRate(0, 0), OutputFrameRate);
 		}
 	});
 
@@ -221,6 +224,7 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	MediaStartTime = CurrentTime = MediaFrameDuration = FTimespan::Zero();
 	MediaPlaybackRange = TRange<FTimespan>::Empty();
 	MediaFrameRate = FFrameRate(0, 0);
+	FrameRateOverride = InParentJob->Settings.GetFrameRateOverride();
 	PreviousRenderedSampleTime = FTimespan::MinValue();
 	HeldFrameSampleTime = FTimespan::MinValue();
 
@@ -912,19 +916,22 @@ void UTmvMediaPlayerFrameProducer::TryUpdateFrameDuration()
 		MediaFrameDuration = FTimespan::FromSeconds(1.0f / FrameRate);
         MediaFrameRate = UE::TmvMedia::TimeUtils::GetFrameRate(FrameRate);
 
+		// The frames are indexed at the rate the player plays them at, and output one for one at the override, if any.
+		const FFrameRate OutputFrameRate = FrameRateOverride.Get(MediaFrameRate);
+
 		// Propagate to the render thread resource to compute frame indices accurately.
-		ENQUEUE_RENDER_COMMAND(SetMediaFrameRate)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), FrameRate = MediaFrameRate](FRHICommandListImmediate& InRHICmdList)
+		ENQUEUE_RENDER_COMMAND(SetMediaFrameRate)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), FrameRate = MediaFrameRate, OutputFrameRate](FRHICommandListImmediate& InRHICmdList)
 		{
 			if (const TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
 			{
-				ProducerResource->SetMediaFrameRate_RenderThread(FrameRate);
+				ProducerResource->SetMediaFrameRate_RenderThread(FrameRate, OutputFrameRate);
 			}
 		});
 		
 		// Update the track info
 		{
 			FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
-			LocalVideoTrackInfo.FrameRate = MediaFrameRate;
+			LocalVideoTrackInfo.FrameRate = OutputFrameRate;
 			SetVideoTrackInfo(LocalVideoTrackInfo);
 		}
 	}
