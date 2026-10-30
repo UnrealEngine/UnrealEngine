@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Wardrobe/Widgets/SCharacterWardrobeDetailsView.h"
+#include "Tools/Wardrobe/Widgets/SCharacterWardrobeDetailsView.h"
 
 #include "Algo/Find.h"
 
 #include "Tools/Wardrobe/CharacterWardrobeItemState.h"
 #include "Wardrobe/CharacterWardrobeTool.h"
-#include "Wardrobe/Customizations/CharacterWardrobeItemStateDetails.h"
+#include "Tools/Wardrobe/Customizations/CharacterWardrobeItemStateDetails.h"
 
 // MetaHumanCharacterPalette
 #include "MetaHumanPaletteItemKey.h"

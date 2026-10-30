@@ -24,7 +24,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-#include "Wardrobe/Widgets/CharacterWardrobeToolTypes.h"
+#include "Tools/Wardrobe/Widgets/CharacterWardrobeToolTypes.h"
 
 #define UE_API CHARACTEREDITINTERACTIVETOOLS_API
 
@@ -235,4 +235,4 @@ private:
 	bool bSuppressStructuralRefresh = false;
 };
 
-#undef UE_API
+#undef UE_API

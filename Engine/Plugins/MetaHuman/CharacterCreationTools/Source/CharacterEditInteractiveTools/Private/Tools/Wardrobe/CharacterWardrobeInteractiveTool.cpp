@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Wardrobe/CharacterWardrobeInteractiveTool.h"
+#include "Tools/Wardrobe/CharacterWardrobeInteractiveTool.h"
 
 // InteractiveToolsFramework
 #include "ContextObjectStore.h"

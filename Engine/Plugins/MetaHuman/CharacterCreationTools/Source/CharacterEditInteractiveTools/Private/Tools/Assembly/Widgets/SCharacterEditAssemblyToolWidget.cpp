@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Assembly/Widgets/SCharacterEditAssemblyToolWidget.h"
+#include "Tools/Assembly/Widgets/SCharacterEditAssemblyToolWidget.h"
 #include "Assembly/CharacterEditAssemblyTool.h"
-#include "Assembly/CharacterEditAssemblyInteractiveTool.h"
+#include "Tools/Assembly/CharacterEditAssemblyInteractiveTool.h"
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
 #include "Input/Reply.h"

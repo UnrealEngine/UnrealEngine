@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Wardrobe/Widgets/SCharacterWardrobeSection.h"
+#include "Tools/Wardrobe/Widgets/SCharacterWardrobeSection.h"
 
 // Core
 #include "Internationalization/Text.h"

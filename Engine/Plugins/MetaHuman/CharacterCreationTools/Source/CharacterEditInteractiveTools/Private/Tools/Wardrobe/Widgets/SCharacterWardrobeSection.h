@@ -13,7 +13,7 @@
 // AssetRegistry
 #include "AssetRegistry/AssetData.h"
 
-#include "Wardrobe/Widgets/CharacterWardrobeToolTypes.h"
+#include "Tools/Wardrobe/Widgets/CharacterWardrobeToolTypes.h"
 
 // MetaHumanCharacterPalette
 #include "MetaHumanCharacterPaletteItem.h"

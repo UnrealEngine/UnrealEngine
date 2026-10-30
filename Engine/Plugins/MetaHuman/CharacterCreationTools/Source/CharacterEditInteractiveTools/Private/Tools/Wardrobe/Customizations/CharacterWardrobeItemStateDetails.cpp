@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Wardrobe/Customizations/CharacterWardrobeItemStateDetails.h"
+#include "Tools/Wardrobe/Customizations/CharacterWardrobeItemStateDetails.h"
 
 #include "Tools/Wardrobe/CharacterWardrobeItemState.h"
 

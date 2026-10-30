@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Wardrobe/Widgets/SCharacterWardrobeToolWidget.h"
-#include "Wardrobe/Widgets/SCharacterWardrobeSection.h"
+#include "Tools/Wardrobe/Widgets/SCharacterWardrobeToolWidget.h"
+#include "Tools/Wardrobe/Widgets/SCharacterWardrobeSection.h"
 
 // Core
 #include "Algo/AnyOf.h"
@@ -50,7 +50,7 @@
 #include "CharacterEditToolsLog.h"
 #include "Wardrobe/CharacterWardrobeTool.h"
 
-#include "Wardrobe/Widgets/SCharacterWardrobeSection.h"
+#include "Tools/Wardrobe/Widgets/SCharacterWardrobeSection.h"
 
 #define LOCTEXT_NAMESPACE "SCharacterWardrobeToolWidget"
 

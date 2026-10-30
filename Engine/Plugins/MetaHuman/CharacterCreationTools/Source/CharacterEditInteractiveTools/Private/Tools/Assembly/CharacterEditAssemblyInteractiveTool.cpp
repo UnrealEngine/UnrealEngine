@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Assembly/CharacterEditAssemblyInteractiveTool.h"
+#include "Tools/Assembly/CharacterEditAssemblyInteractiveTool.h"
 
-#include "Assembly/CharacterEditAssemblyBuildInputAPI.h"
+#include "Tools/Assembly/CharacterEditAssemblyBuildInputAPI.h"
 
 #include "Algo/Transform.h"
 #include "Algo/Contains.h"
