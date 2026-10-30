@@ -25,8 +25,9 @@ static FAutoConsoleVariableRef CVarSkinningCacheVisualize(
 	TEXT("Yellow: held (not visible, keeps its last pose). Red: no entry (reference pose). Purple: morphed vertex, white: simulated cloth vertex,\n")
 	TEXT("teal: recomputed tangents (these tints override green and yellow).\n")
 	TEXT("2: the same instances colored by the LOD they draw (LOD coloration colors).\n")
-	TEXT("3: the same instances colored by their ray tracing use. Gray: not ray traced from the cache. Blue: ray traced from the raster entry.\n")
-	TEXT("Orange: ray traced from another LOD's entry. Red: no entry (reference pose)."),
+	TEXT("3: the instances ray traced from the skinning cache, drawn from the entries they trace, and the other instances drawing from the cache.\n")
+	TEXT("Gray: not ray traced from the cache. Blue: ray traced from the raster entry. Orange: ray traced from another entry (other LOD or ray tracing only).\n")
+	TEXT("Red: no entry (reference pose)."),
 	ECVF_RenderThreadSafe);
 
 namespace UE::SkinningCache
@@ -124,7 +125,13 @@ int32 FSkinningCache::GatherVisualization(
 	for (const TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
 	{
 		const FPrimitive& Primitive = *PrimitivePtr;
-		const int32 InstanceSceneDataOffset = Primitive.IsRasterFromCache() ? GetInstanceSceneDataOffset(Primitive.PrimitiveIndex) : INDEX_NONE;
+#if RHI_RAYTRACING
+		const bool bDrawsRayTracedPose = (Mode == EVisualizeMode::RayTracingUse) && Primitive.IsSkinnedForRayTracing();
+#else
+		const bool bDrawsRayTracedPose = false;
+#endif
+		const bool bIsVisualized = Primitive.IsRasterFromCache() || bDrawsRayTracedPose;
+		const int32 InstanceSceneDataOffset = bIsVisualized ? GetInstanceSceneDataOffset(Primitive.PrimitiveIndex) : INDEX_NONE;
 		const TConstArrayView<FSkinningCacheInstances::FInstance> PrimitiveInstances = Instances.GetInstances(Primitive.Instances);
 
 		if (InstanceSceneDataOffset == INDEX_NONE || PrimitiveInstances.IsEmpty() || Primitive.NumSlots == 0)
@@ -133,9 +140,6 @@ int32 FSkinningCache::GatherVisualization(
 		}
 
 		const FSkeletalMeshRenderData& RenderData = Primitive.MeshObject->GetSkeletalMeshRenderData();
-#if RHI_RAYTRACING
-		const bool bIsRayTraced = Primitive.IsSkinnedForRayTracing();
-#endif
 
 		for (int32 LODIndex = 0; LODIndex <= Primitive.MaxLOD; ++LODIndex)
 		{
@@ -160,40 +164,48 @@ int32 FSkinningCache::GatherVisualization(
 
 			for (int32 InstanceIndex = 0; InstanceIndex < PrimitiveInstances.Num(); ++InstanceIndex)
 			{
-				if (PrimitiveInstances[InstanceIndex].LODIndex != LODIndex)
+				const FSkinningCacheInstances::FInstance& Instance = PrimitiveInstances[InstanceIndex];
+				const uint32 Slot = Instance.Slot;
+				int32 RayTracedLOD = INDEX_NONE;
+#if RHI_RAYTRACING
+				if (bDrawsRayTracedPose && Primitive.RayTracing.RayTracedSlots.IsValidIndex(int32(Slot)))
+				{
+					RayTracedLOD = Primitive.RayTracing.RayTracedSlots[Slot].LODIndex;
+				}
+#endif
+				const int32 DrawnLOD = (RayTracedLOD != INDEX_NONE) ? RayTracedLOD : int32(Instance.LODIndex);
+
+				if (DrawnLOD != LODIndex)
 				{
 					continue;
 				}
 
-				const uint32 Slot = PrimitiveInstances[InstanceIndex].Slot;
 				uint32 EntryByteOffset = ~0u;
 				uint32 Color = ReferencePoseColor;
 				uint32 Flags = 0;
 
-				if (LOD && Slot < Primitive.NumSlots && LOD->Entries[Slot].HasPreviousPose())
+				if (bDrawsRayTracedPose)
+				{
+#if RHI_RAYTRACING
+					if (LOD && RayTracedLOD != INDEX_NONE)
+					{
+						const UE::SkinningCache::FSlotEntries::FEntry& Entry = LOD->Entries[Slot];
+						const bool bIsFromRasterEntry = Primitive.IsRasterFromCache() && (int32(Instance.LODIndex) == RayTracedLOD) && Entry.HasPreviousPose();
+						EntryByteOffset = UE::SkinningCache::Layout::GetCurrentPoseOffset(Entry, LOD->NumPoseBytes);
+						Color = bIsFromRasterEntry ? RayTracedFromEntryColor : RayTracedElsewhereColor;
+						NumEntries += ReadSlots[Slot] ? 0 : 1;
+						ReadSlots[Slot] = true;
+					}
+#endif
+				}
+				else if (LOD && Slot < Primitive.NumSlots && LOD->Entries[Slot].HasPreviousPose())
 				{
 					const UE::SkinningCache::FSlotEntries::FEntry& Entry = LOD->Entries[Slot];
+					const uint32 EntryStateColor = Entry.bWasSkinnedLastPlan ? SkinnedColor : HeldColor;
 					EntryByteOffset = UE::SkinningCache::Layout::GetCurrentPoseOffset(Entry, LOD->NumPoseBytes);
-					Color = Entry.bWasSkinnedLastPlan ? SkinnedColor : HeldColor;
+					Color = (Mode == EVisualizeMode::RayTracingUse) ? NotRayTracedColor : EntryStateColor;
 					Flags |= bTintsDeformation ? SKINNING_CACHE_VISUALIZE_DEFORMATION : 0;
 					Flags |= bTintsRecompute ? SKINNING_CACHE_VISUALIZE_RECOMPUTE : 0;
-
-					if (Mode == EVisualizeMode::RayTracingUse)
-					{
-						Color = NotRayTracedColor;
-#if RHI_RAYTRACING
-						const bool bIsRayTracedFromEntry = LOD->RayTracing && LOD->RayTracing->Slots[Slot].GeometryHandle != INDEX_NONE;
-
-						if (bIsRayTracedFromEntry)
-						{
-							Color = RayTracedFromEntryColor;
-						}
-						else if (bIsRayTraced)
-						{
-							Color = RayTracedElsewhereColor;
-						}
-#endif
-					}
 					NumEntries += ReadSlots[Slot] ? 0 : 1;
 					ReadSlots[Slot] = true;
 				}
@@ -281,7 +293,7 @@ void UE::SkinningCache::AddVisualizationPass(
 		Legend.Add({ .Text = TEXT("Not ray traced from the cache"), .Swatch = VisualizeNotRayTracedColor.ReinterpretAsLinear() });
 #if RHI_RAYTRACING
 		Legend.Add({ .Text = TEXT("Ray traced from the raster entry"), .Swatch = VisualizeRayTracedFromEntryColor.ReinterpretAsLinear() });
-		Legend.Add({ .Text = TEXT("Ray traced from another LOD's entry"), .Swatch = VisualizeRayTracedElsewhereColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("Ray traced from another entry (other LOD or ray tracing only)"), .Swatch = VisualizeRayTracedElsewhereColor.ReinterpretAsLinear() });
 #endif
 		Legend.Add({ .Text = TEXT("No entry: reference pose (over budget or LOD pending)"), .Swatch = VisualizeReferencePoseColor.ReinterpretAsLinear() });
 	}

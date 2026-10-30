@@ -187,8 +187,10 @@ namespace UE::SkinningCache
 	bool IsVisualizationEnabled();
 
 	/**
-	 * Replaces the view in Output with the instances drawing from the cache, drawn from their entries: colored by entry state (mode 1) or by
-	 * the LOD they draw (mode 2), with a legend of the colors. In mode 1, morphed and cloth vertices of skinned entries get their own colors.
+	 * Replaces the view in Output with the instances drawing from the cache, drawn from their entries: colored by entry state (mode 1),
+	 * by the LOD they draw (mode 2) or by their ray tracing use (mode 3), with a legend of the colors.
+	 * Mode 3 also shows the instances ray traced from the cache, drawn from the entries they trace.
+	 * In mode 1, morphed and cloth vertices of skinned entries get their own colors.
 	 */
 	void AddVisualizationPass(
 		FRDGBuilder& GraphBuilder,
