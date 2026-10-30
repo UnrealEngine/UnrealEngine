@@ -5,6 +5,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetIdentifier.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Blueprint/BlueprintSupport.h"
+#include "ClassIconFinder.h"
 #include "Columns/EntityIdentificationColumns.h" // FLevelEntityTag
 #include "Context/TedsPickerContextUtil.h" // SObjectReferenceContextView
 #include "DataStorage/Features.h"
@@ -16,6 +18,7 @@
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Engine/Blueprint.h"
 #include "Entity.h"
 #include "EntityEditorModule.h"
 #include "EntityTypedElementSupport.h"
@@ -23,6 +26,7 @@
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IVerseAccessSpecifierProvider.h"
+#include "LevelEntity.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
@@ -32,6 +36,7 @@
 #include "TedsRowFilterNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TransformEntityComponent.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "Algo/AllOf.h"
 #include "VersePickerContextUtil.h"
@@ -975,6 +980,179 @@ void UE::SceneGraphEditorUIUtil::AddReplaceEntitySubMenu(FToolMenuSection& InSec
 		FSlateIcon(),
 		true, // bShouldCloseWindowAfterMenuSelection
 		TEXT("EntityContextMenu_ReplaceEntity"));
+}
+
+namespace UE::ReplaceLevelEntityMenuLocals
+{
+	struct FLevelPrefabEntry
+	{	
+		FText DisplayName;
+		FSlateIcon Icon;
+		FTopLevelAssetPath ClassPath;
+		FSoftObjectPath AssetPath;
+	};
+
+	/**
+	 * Lists the prefabs created from level_entity that the level entity can be replaced with. The entity type registry keeps
+	 * them out of its list because they are not placeable, so they come from the asset registry.
+	 */
+	static TArray<FLevelPrefabEntry> GatherLevelPrefabs(TNotNull<const verse::level_entity*> LevelEntity)
+	{
+		TArray<FLevelPrefabEntry> Entries;
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::SceneGraphEditorUtil::MakeEntityAssetReferenceFilter(LevelEntity);
+
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		TSet<FTopLevelAssetPath> DerivedClassPaths;
+		AssetRegistry.GetDerivedClassNames({ verse::level_entity::StaticClass()->GetClassPathName() }, TSet<FTopLevelAssetPath>(), DerivedClassPaths);
+		DerivedClassPaths.Remove(verse::level_entity::StaticClass()->GetClassPathName());
+
+		for (const FTopLevelAssetPath& ClassPath : DerivedClassPaths)
+		{
+			// The asset registry names the generated class, which is the prefab asset's name followed by "_C". Skeleton and
+			// reinstanced classes have no asset of their own and drop out here.
+			FString AssetName = ClassPath.GetAssetName().ToString();
+			AssetName.RemoveFromEnd(TEXT("_C"));
+			const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(FTopLevelAssetPath(ClassPath.GetPackageName(), FName(*AssetName))));
+			if (!AssetData.IsValid()
+				|| (AssetData.GetTagValueRef<uint32>(FBlueprintTags::ClassFlags) & (CLASS_Abstract | CLASS_Deprecated))
+				|| (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData)))
+			{
+				continue;
+			}
+
+			FLevelPrefabEntry& Entry = Entries.AddDefaulted_GetRef();
+			Entry.ClassPath = ClassPath;
+			Entry.DisplayName = UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(FName(*AssetName));
+			Entry.Icon = FSlateIconFinder::FindIconForClass(FClassIconFinder::GetIconClassForAssetData(AssetData));
+			Entry.AssetPath = AssetData.ToSoftObjectPath();
+		}
+
+		Entries.Sort([](const FLevelPrefabEntry& A, const FLevelPrefabEntry& B)
+		{
+			return A.DisplayName.CompareTo(B.DisplayName) < 0;
+		});
+		return Entries;
+	}
+
+	static TSubclassOf<verse::level_entity> LoadLevelPrefabClass(const FLevelPrefabEntry& Entry)
+	{
+		const UBlueprint* Blueprint = Cast<UBlueprint>(Entry.AssetPath.TryLoad());
+		return Blueprint ? TSubclassOf<verse::level_entity>(Blueprint->GeneratedClass.Get()) : nullptr;
+	}
+
+	/** Fills the level entity's Replace With Prefab submenu. */
+	static void FillReplaceLevelEntityMenu(UToolMenu* InMenu, TWeakObjectPtr<verse::level_entity> WeakLevelEntity)
+	{
+		verse::level_entity* LevelEntity = WeakLevelEntity.Get();
+		if (!LevelEntity)
+		{
+			return;
+		}
+
+		FToolMenuSection& Section = InMenu->AddSection(NAME_None);
+
+		const TArray<FLevelPrefabEntry> Entries = GatherLevelPrefabs(LevelEntity);
+		if (Entries.IsEmpty())
+		{
+			Section.AddMenuEntry(
+				NAME_None,
+				LOCTEXT("ReplaceLevelEntity_Empty", "No level prefabs available"),
+				LOCTEXT("ReplaceLevelEntity_EmptyTooltip", "Create a Level Prefab asset to replace the level entity with."),
+				FSlateIcon(),
+				FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]() { return false; })));
+			return;
+		}
+
+		const FTopLevelAssetPath CurrentClassPath = LevelEntity->GetClass()->GetClassPathName();
+		for (const FLevelPrefabEntry& Entry : Entries)
+		{
+			const bool bIsCurrentClass = Entry.ClassPath == CurrentClassPath;
+			// Named by the full class path: a section keeps one entry per name, and prefabs in different folders can share a name.
+			Section.AddMenuEntry(
+				FName(*Entry.ClassPath.ToString()),
+				Entry.DisplayName,
+				bIsCurrentClass
+					? FText::Format(LOCTEXT("ReplaceLevelEntity_EntryTooltipCurrent", "The level entity is already an instance of {0}."), Entry.DisplayName)
+					: FText::Format(LOCTEXT("ReplaceLevelEntity_EntryTooltip", "Replace the level entity with a new instance of {0}, keeping the entities added to the level."), Entry.DisplayName),
+				Entry.Icon,
+				FUIAction(
+					FExecuteAction::CreateLambda([WeakLevelEntity, Entry]()
+					{
+						verse::level_entity* LevelEntityToReplace = WeakLevelEntity.Get();
+						ULevel* Level = LevelEntityToReplace ? LevelEntityToReplace->GetLevel() : nullptr;
+						const TSubclassOf<verse::level_entity> NewClass = LoadLevelPrefabClass(Entry);
+						if (Level && NewClass)
+						{
+							UE::SceneGraphEditorUtil::ReplaceLevelEntity(Level, NewClass);
+						}
+					}),
+					FCanExecuteAction::CreateLambda([bIsCurrentClass]() { return !bIsCurrentClass; }),
+					FIsActionChecked::CreateLambda([bIsCurrentClass]() { return bIsCurrentClass; })),
+				EUserInterfaceActionType::RadioButton,
+				*FString::Printf(TEXT("EntityContextMenu_ReplaceLevelEntity:%s"), *Entry.ClassPath.ToString()));
+		}
+	}
+}
+
+void UE::SceneGraphEditorUIUtil::AddReplaceLevelEntityMenuEntries(FToolMenuSection& InSection, TNotNull<verse::level_entity*> LevelEntity)
+{
+	using namespace UE::ReplaceLevelEntityMenuLocals;
+
+	if (!UE::LevelEntityStatics::bAllowLevelEntityPrefabs)
+	{
+		return;
+	}
+
+	ULevel* Level = LevelEntity->GetLevel();
+	if (!Level)
+	{
+		return;
+	}
+
+	FText Reason;
+	if (!UE::SceneGraphEditorUtil::CanReplaceLevelEntity(Level, &Reason))
+	{
+		InSection.AddMenuEntry(
+			"ReplaceLevelEntityMenu",
+			LOCTEXT("ReplaceLevelEntityMenu_Title", "Replace With Prefab"),
+			Reason,
+			FSlateIcon(),
+			FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]() { return false; })),
+			EUserInterfaceActionType::Button,
+			TEXT("EntityContextMenu_ReplaceLevelEntity"));
+		return;
+	}
+
+	const TWeakObjectPtr<verse::level_entity> WeakLevelEntity(LevelEntity);
+
+	InSection.AddSubMenu(
+		"ReplaceLevelEntityMenu",
+		LOCTEXT("ReplaceLevelEntityMenu_Title", "Replace With Prefab"),
+		LOCTEXT("ReplaceLevelEntityMenu_Tooltip", "Replace the level entity with a new instance of a level prefab, keeping the entities added to the level."),
+		FNewToolMenuDelegate::CreateStatic(&FillReplaceLevelEntityMenu, WeakLevelEntity),
+		false, // bInOpenSubMenuOnClick
+		FSlateIcon(),
+		true, // bShouldCloseWindowAfterMenuSelection
+		TEXT("EntityContextMenu_ReplaceLevelEntity"));
+
+	if (LevelEntity->GetClass() != verse::level_entity::StaticClass())
+	{
+		InSection.AddMenuEntry(
+			"ResetLevelEntity",
+			LOCTEXT("ResetLevelEntity_Title", "Reset to Default Level Entity"),
+			LOCTEXT("ResetLevelEntity_Tooltip", "Replace the level entity with a plain one, keeping the entities added to the level."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([WeakLevelEntity]()
+			{
+				verse::level_entity* LevelEntityToReset = WeakLevelEntity.Get();
+				if (ULevel* Level = LevelEntityToReset ? LevelEntityToReset->GetLevel() : nullptr)
+				{
+					UE::SceneGraphEditorUtil::ReplaceLevelEntity(Level, verse::level_entity::StaticClass());
+				}
+			})),
+			EUserInterfaceActionType::Button,
+			TEXT("EntityContextMenu_ResetLevelEntity"));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

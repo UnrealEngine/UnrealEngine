@@ -81,6 +81,10 @@ public:
 	ENTITYEDITOR_API void RemovePickerExemptBaseClass(FPickerExemptHandle& Handle);
 	ENTITYEDITOR_API bool IsClassExemptFromInternalFilters(const UClass* InClass) const;
 
+	// Publishes the level's entry as the base of the FEditingVerseScopeStack on the level editor's root scope row.
+	// Called on map change, and again after the level entity is replaced, since the root is its row.
+	void RefreshLevelEditorScopeRoot(UWorld* World);
+
 private:
 
 	~FEntityEditorModule() override;
@@ -117,8 +121,6 @@ private:
 	void OnEnforceAccessSpecifierCVarChanged(IConsoleVariable* CVar);
 	void OnCurrentVerseProjectChanged(const FVerseEditorProjectInfo& ProjectInfo);
 
-	// Publishes the level's entry as the base of the FEditingVerseScopeStack on the level editor's root scope row. Refreshed on map change.
-	void RefreshLevelEditorScopeRoot(UWorld* World);
 	void ClearLevelEditorScopeRoot();
 	void SetLevelEditorScopeRoot(UE::Editor::DataStorage::RowHandle RootEntityRow);
 	void OnLevelEditorMapChanged(UWorld* World, EMapChangeType ChangeType);

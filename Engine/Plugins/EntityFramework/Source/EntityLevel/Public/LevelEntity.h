@@ -213,6 +213,19 @@ public:
 	UE_API void DestroyAllEntities();
 
 	UE_API void SyncEntityProxies();
+
+	/**
+	 * Whether ReplaceLevelEntity may run. Refused while the level entity saves its entities as external files: re-parenting
+	 * the children under the new level entity would take them out of their packages.
+	 */
+	UE_API bool CanReplaceLevelEntity(FText* OutReason = nullptr) const;
+
+	/**
+	 * Replaces the level_entity with a new instance of NewClass, keeping its name and the entities added under it.
+	 * Its components and the entities that belong to its prefab's template are not carried over.
+	 * Not undoable: do not call it from within a transaction.
+	 */
+	UE_API TNotNull<verse::level_entity*> ReplaceLevelEntity(TNotNull<TSubclassOf<verse::level_entity>> NewClass);
 protected:
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PreEditChange(FEditPropertyChain& PropertyChainAboutToChange) override;

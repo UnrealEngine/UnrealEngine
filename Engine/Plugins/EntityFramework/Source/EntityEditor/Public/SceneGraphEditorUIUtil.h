@@ -9,6 +9,7 @@
 namespace verse
 {
 	class entity;
+	class level_entity;
 	class mesh_component;
 }
 
@@ -94,5 +95,17 @@ namespace UE::SceneGraphEditorUIUtil
 	 * @param SelectedEntities Selected entities to replace.
 	 */
 	ENTITYEDITOR_API void AddReplaceEntitySubMenu(FToolMenuSection& InSection, TConstArrayView<TNotNull<verse::entity*>> SelectedEntities);
+
+	/**
+	 * Adds the level entity's prefab operations to InSection: a "Replace With Prefab" submenu listing the prefabs created from
+	 * level_entity that the level may reference, and "Reset to Default Level Entity" when the level entity is
+	 * a prefab instance. Both keep the child entities added to the level but not its components or the previous prefab's
+	 * children (see UE::SceneGraphEditorUtil::ReplaceLevelEntity). When the level entity cannot be replaced, a single disabled
+	 * entry gives the reason instead (see UE::SceneGraphEditorUtil::CanReplaceLevelEntity).
+	 *
+	 * @param InSection Menu section to add the entries to.
+	 * @param LevelEntity The level entity to replace.
+	 */
+	ENTITYEDITOR_API void AddReplaceLevelEntityMenuEntries(FToolMenuSection& InSection, TNotNull<verse::level_entity*> LevelEntity);
 
 }//end UE::SceneGraphEditorUIUtil

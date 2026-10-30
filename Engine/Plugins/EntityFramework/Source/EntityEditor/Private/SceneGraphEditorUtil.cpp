@@ -11,6 +11,7 @@
 #include "DataStorage/MapKey.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
+#include "EntityEditorModule.h"
 #include "EntityReferenceCleanup.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "IVerseAccessSpecifierProvider.h"
@@ -1987,6 +1988,14 @@ verse::entity* UE::SceneGraphEditorUtil::BreakPrefab(TNotNull<verse::entity*> Ol
 		UE_LOGF(LogSceneGraph, Error, "Failed to break prefab '%ls': Root entity is not a prefab!", *OldInstance->GetName());
 		return nullptr;
 	}
+
+	// A level entity is swapped through its actor and cannot be undone (see ReplaceLevelEntity); the generic path below would
+	// demote it to a plain entity, recreate every entity in the level and only fix references inside the level package.
+	if (OldClass->IsChildOf<verse::level_entity>())
+	{
+		UE_LOGF(LogSceneGraph, Error, "Failed to break prefab '%ls': A level entity can only be reset through Reset to Default Level Entity.", *OldInstance->GetName());
+		return nullptr;
+	}
 	
 	OverrideOperations::FReplaceObjectWithNewClassParams Params;
 	if (!OverrideOperations::CanReplaceObjectWithNewClass(OldInstance, NewClass, Params))
@@ -2137,6 +2146,53 @@ TValueOrError<TNotNull<verse::entity*>, FText> UE::SceneGraphEditorUtil::Replace
 
 	RefreshEditor(NewEntity);
 	return MakeValue(NewEntity);
+}
+
+bool UE::SceneGraphEditorUtil::CanReplaceLevelEntity(TNotNull<const ULevel*> Level, FText* OutReason)
+{
+	const ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(Level);
+	return !LevelEntityActor || LevelEntityActor->CanReplaceLevelEntity(OutReason);
+}
+
+TNotNull<verse::level_entity*> UE::SceneGraphEditorUtil::ReplaceLevelEntity(TNotNull<ULevel*> Level, TNotNull<TSubclassOf<verse::level_entity>> NewClass)
+{
+	using namespace UE::SceneGraphEditorUtilLocals;
+
+	TNotNull<ALevelEntity*> LevelEntityActor = ALevelEntity::GetOrCreateLevelEntityActor(Level);
+	TNotNull<verse::entity*> OldLevelEntity = LevelEntityActor->GetLevelEntity();
+	if (OldLevelEntity->GetClass() == NotNullGet(NewClass).Get())
+	{
+		return CastChecked<verse::level_entity>(OldLevelEntity);
+	}
+
+	// Deselect the whole tree: the level entity's handle dies with it and the children leave the scene during the swap.
+	TSet<TNotNull<UObject*>> SelectedObjects;
+	UTypedElementSelectionSet* SelectionSet = FindSelectionSetForEntityTree(SelectedObjects, OldLevelEntity);
+	if (SelectionSet && !SelectedObjects.IsEmpty())
+	{
+		constexpr bool bAllowCreate = false;
+		TArray<FTypedElementHandle> SelectedHandles;
+		GetTypedElementHandles(SelectedHandles, SelectedObjects, bAllowCreate);
+		SelectionSet->DeselectElements(SelectedHandles, FTypedElementSelectionOptions());
+	}
+
+	TNotNull<verse::level_entity*> NewLevelEntity = LevelEntityActor->ReplaceLevelEntity(NewClass);
+
+	// The old level entity was renamed aside and the new one took its name, so an undo would restore the old name onto a
+	// clash and leave an entity that is no longer in the scene. The history is cleared instead, as a prefab compile does.
+	if (GEditor && !GEditor->IsTransactionActive())
+	{
+		GEditor->ResetTransaction(LOCTEXT("ReplaceLevelEntityResetTransaction", "Replace Level Entity"));
+	}
+
+	// The level editor's Verse editing scope is rooted on the level entity's row, which went away with the old one.
+	if (GEditor && Level->OwningWorld == GEditor->GetEditorWorldContext().World())
+	{
+		FModuleManager::GetModuleChecked<FEntityEditorModule>(TEXT("EntityEditor")).RefreshLevelEditorScopeRoot(Level->OwningWorld);
+	}
+
+	RefreshEditor(NewLevelEntity);
+	return NewLevelEntity;
 }
 
 TNotNull<verse::entity*> UE::SceneGraphEditorUtil::CreateChildEntityOfClass(TNotNull<verse::entity*> Parent, TNotNull<TSubclassOf<verse::entity>> EntityClass)

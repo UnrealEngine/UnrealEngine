@@ -75,7 +75,7 @@ namespace UE::LevelEntityStatics
 	static FAutoConsoleVariableRef CVarAllowLevelEntityPrefabs(
 		TEXT("LevelEntity.AllowLevelEntityPrefabs"),
 		bAllowLevelEntityPrefabs,
-		TEXT("When true, prefabs can be created from level_entity."),
+		TEXT("When true, prefabs can be created from level_entity and a level's level_entity can be replaced with an instance of one."),
 		ECVF_Default);
 
 	bool bUseOwnedObjects = true;
@@ -589,7 +589,8 @@ void ALevelEntity::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	// When cooking, we need to keep the level entity actor present even if it has no owned entities (they might have been removed for streaming)
 	if (!ObjectSaveContext.IsCooking())
 	{
-		bool bShouldSave = false;
+		// A level prefab instance has to be saved even without content of its own, or its class is lost on reload.
+		bool bShouldSave = GetLevelEntity()->GetClass() != verse::level_entity::StaticClass();
 
 		FForEachEntityComponentHelper::ForEachComponent(GetLevelEntity(), 
 			[&bShouldSave](TNotNull<verse::component*> Component)
@@ -2375,6 +2376,90 @@ verse::entity* ALevelEntity::CreatePrefabFromEntity(TNotNull<verse::entity*> Sou
 	return nullptr;
 #endif // WITH_EDITOR
 }
+
+#if WITH_EDITOR
+bool ALevelEntity::CanReplaceLevelEntity(FText* OutReason) const
+{
+	if (GetLevelEntity()->GetSaveOwnedEntitiesAsExternalFiles())
+	{
+		if (OutReason)
+		{
+			*OutReason = LOCTEXT("CanReplaceLevelEntity_ExternalFiles", "The level entity cannot be replaced while its entities are saved as external files.");
+		}
+		return false;
+	}
+	return true;
+}
+
+TNotNull<verse::level_entity*> ALevelEntity::ReplaceLevelEntity(TNotNull<TSubclassOf<verse::level_entity>> NewClass)
+{
+	TNotNull<verse::entity*> OldLevelEntity = GetLevelEntity();
+	TNotNull<UClass*> NewLevelEntityClass = NotNullGet(NewClass).Get();
+	if (OldLevelEntity->GetClass() == NewLevelEntityClass)
+	{
+		return CastChecked<verse::level_entity>(OldLevelEntity);
+	}
+
+	if (!ensureMsgf(CanReplaceLevelEntity(), TEXT("ReplaceLevelEntity on '%s' refused: check CanReplaceLevelEntity first"), *GetPathName()))
+	{
+		return CastChecked<verse::level_entity>(OldLevelEntity);
+	}
+
+	UE::SceneGraphAPI::FBatchOperationScope BatchOperationScope(GetWorld());
+	Modify();
+
+	const bool bWasInScene = bEntitiesAddedToScene;
+	if (bWasInScene)
+	{
+		RemoveEntitiesFromScene();
+	}
+
+	// Only the children added to the level move over. The old level entity's components and the
+	// children that belong to its prefab's template get cleared.
+	TArray<TNotNull<verse::entity*>> ChildEntities;
+	FForEachEntityHelper::ForEachEntity(OldLevelEntity, [&ChildEntities](TNotNull<verse::entity*> ChildEntity)
+	{
+		if (!UE::SceneGraphUtil::IsPrefabInstanceDescendant(ChildEntity))
+		{
+			ChildEntities.Add(ChildEntity);
+		}
+		return true;
+	});
+	for (TNotNull<verse::entity*> ChildEntity : ChildEntities)
+	{
+		UE::SceneGraphAPI::RemoveOwnedEntity(OldLevelEntity, ChildEntity);
+	}
+
+	// The new level entity takes the old one's name, so the old one moves aside until it is destroyed.
+	const FName LevelEntityName = OldLevelEntity->GetFName();
+	OldLevelEntity->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+	TNotNull<verse::level_entity*> NewLevelEntity = NewObject<verse::level_entity>(this, NewLevelEntityClass, LevelEntityName);
+	LevelEntity = NewLevelEntity;
+
+	// Re-add before the old level entity is destroyed: the children are still outered to it until they are parented again.
+	for (TNotNull<verse::entity*> ChildEntity : ChildEntities)
+	{
+		UE::SceneGraphAPI::AddEntity(NewLevelEntity, ChildEntity);
+	}
+	DestroyEntity(OldLevelEntity);
+
+	// The actor stays transient until it has something to save, which a level prefab instance is even without content.
+	if (NewLevelEntityClass != verse::level_entity::StaticClass() || NewLevelEntity->HasEntities())
+	{
+		ClearFlags(RF_Transient);
+		RootComponent->ClearFlags(RF_Transient);
+	}
+
+	SyncLevelTransform();
+	if (bWasInScene)
+	{
+		AddEntitiesToScene();
+	}
+	SyncEntityProxies();
+
+	return NewLevelEntity;
+}
+#endif // WITH_EDITOR
 
 bool ALevelEntity::IsValidWorldForSimulation(TNotNull<const UWorld*> InWorld)
 {

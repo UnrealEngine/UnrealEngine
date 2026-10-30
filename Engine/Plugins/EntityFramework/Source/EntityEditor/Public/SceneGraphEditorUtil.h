@@ -17,6 +17,7 @@
 class AEntityProxyActor;
 struct FTypedElementSelectionOptions;
 class IAssetReferenceFilter;
+class ULevel;
 class UStaticMesh;
 class UTypedElementSelectionSet;
 class ULevelEditorContextMenuContext;
@@ -543,6 +544,24 @@ namespace UE::SceneGraphEditorUtil
 	 * @returns The new entity, or the reason the entity cannot be replaced.
 	 */
 	ENTITYEDITOR_API TValueOrError<TNotNull<verse::entity*>, FText> ReplaceEntity(TNotNull<verse::entity*> Entity, TNotNull<TSubclassOf<verse::entity>> NewClass);
+
+	/**
+	 * Whether ReplaceLevelEntity may run on the level (see ALevelEntity::CanReplaceLevelEntity).
+	 * @param Level The level whose level entity would be replaced.
+	 * @param OutReason Optional. Receives the user-facing reason for a refusal.
+	 */
+	ENTITYEDITOR_API bool CanReplaceLevelEntity(TNotNull<const ULevel*> Level, FText* OutReason = nullptr);
+
+	/**
+	 * Replaces the level's level_entity with a new instance of NewClass (level_entity or a prefab created from it), keeping
+	 * its name and the child entities added to it. Its components and the children of its previous prefab are not kept.
+	 * Creates the level entity actor if the level has none yet.
+	 * Not undoable: the swap clears the undo history. Do not call it from within a transaction.
+	 * @param Level The level whose level entity to replace.
+	 * @param NewClass The level_entity class to instantiate in its place.
+	 * @returns The new level entity, or the existing one if its class already matches.
+	 */
+	ENTITYEDITOR_API TNotNull<verse::level_entity*> ReplaceLevelEntity(TNotNull<ULevel*> Level, TNotNull<TSubclassOf<verse::level_entity>> NewClass);
 
 	/**
 	 * Creates a child entity of the given class under Parent, named after the class (without the blueprint "_C" suffix)

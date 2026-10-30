@@ -351,11 +351,16 @@ void FEntityContextMenu::FillMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	// The level entity gets its own menu from the world row; none of the entity or prefab operations apply to it for now
+	// None of the entity operations apply to the level entity, and the only prefab operation is replacing it with a level prefab
 	for (TNotNull<verse::entity*> Entity : SelectedEntities)
 	{
-		if (Entity->IsA<verse::level_entity>())
+		if (verse::level_entity* LevelEntity = Cast<verse::level_entity>(Entity))
 		{
+			if (SelectedEntities.Num() == 1 && UE::LevelEntityStatics::bAllowLevelEntityPrefabs)
+			{
+				FToolMenuSection& LevelEntityPrefabSection = InMenu->AddSection("PrefabSection", LOCTEXT("PrefabSectionName", "Prefab"));
+				UE::SceneGraphEditorUIUtil::AddReplaceLevelEntityMenuEntries(LevelEntityPrefabSection, LevelEntity);
+			}
 			return;
 		}
 	}
