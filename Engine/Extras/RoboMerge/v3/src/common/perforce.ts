@@ -101,6 +101,7 @@ export interface DescribeResult {
 	path: string
 	entries: DescribeEntry[]
 	date: Date | null
+	changeType?: string // 'public' or 'restricted', as p4 describe reports it
 }
 
 export interface EdgeServer {
@@ -1161,10 +1162,10 @@ export class PerforceContext {
 
 	// create a new CL with a specific description
 	// output format is just CL number
-	async new_cl(roboWorkspace: RoboWorkspace, description: string, files?: string[], edgeServerAddress?: string) {
+	async new_cl(roboWorkspace: RoboWorkspace, description: string, files?: string[], edgeServerAddress?: string, changeType: 'public' | 'restricted' = 'public') {
 		const workspace = coercePerforceWorkspace(roboWorkspace);
 		// build the minimal form
-		let form = 'Change:\tnew\nStatus:\tnew\nType:\tpublic\n';
+		let form = `Change:\tnew\nStatus:\tnew\nType:\t${changeType}\n`;
 		if (workspace)
 			form += `Client:\t${workspace.name}\n`;
 
