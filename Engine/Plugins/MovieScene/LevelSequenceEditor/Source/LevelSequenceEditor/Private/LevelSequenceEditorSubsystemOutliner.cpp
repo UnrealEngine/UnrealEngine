@@ -15,10 +15,12 @@
 #include "MVVM/Extensions/IGroupableExtension.h"
 #include "MVVM/Extensions/ILockableExtension.h"
 #include "MVVM/Extensions/IMutableExtension.h"
+#include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Extensions/IPinnableExtension.h"
 #include "MVVM/Extensions/ISelectableExtension.h"
 #include "MVVM/Extensions/ISoloableExtension.h"
+#include "MVVM/Extensions/ISortableExtension.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
 #include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/ViewModels/SectionModel.h"
@@ -31,6 +33,7 @@
 #include "Scripting/OutlinerScriptingObject.h"
 #include "Scripting/SequencerModuleScriptingLayer.h"
 #include "Scripting/ViewModelScriptingStruct.h"
+#include "SequencerCommonHelpers.h"
 #include "Templates/Invoke.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -53,6 +56,7 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 		Lockable,
 		Pinnable,
 		Groupable,
+		Sortable,
 	};
 
 	struct FContext
@@ -218,6 +222,8 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 		case ENodeCapability::Groupable:
 			// What the Add to Group menu offers: folders, object bindings and tracks, plus the rows of a multi-row track
 			return HasExtension<IGroupableExtension>(Node) || HasExtension<ITrackRowExtension>(Node);
+		case ENodeCapability::Sortable:
+			return HasExtension<ISortableExtension>(Node);
 		}
 		return false;
 	}
@@ -497,6 +503,46 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 				InGroup->RemoveNode(Path);
 			}
 		}
+	}
+
+	/** Resolves InHandles to outliner rows and sorts them through the Sequencer.
+	 * Raises and sorts nothing when the sequence is not writable, a handle fails to resolve or names a node that cannot be sorted, or a node is under a binding. */
+	static void SortRows(const TArray<FHandle>& InHandles, const bool bInSortByItemOrder, const bool bInDescending)
+	{
+		constexpr bool bRequireWritable = true;
+		FContext Context;
+		if (!GetContext(Context, bRequireWritable))
+		{
+			return;
+		}
+
+		TArray<FNode> Nodes;
+		if (!ResolveNodes(Context, InHandles, ENodeCapability::Sortable, Nodes))
+		{
+			return;
+		}
+
+		TArray<FOutlinerRow> Rows;
+		Rows.Reserve(Nodes.Num());
+		for (const FNode& Node : Nodes)
+		{
+			const FOutlinerRow Row = Node.WeakViewModel.ImplicitPin();
+			if (!Row.IsValid())
+			{
+				continue;
+			}
+
+			// A binding orders its children by type and label before their sorting order, so a sort there would change nothing
+			if (Row.AsModel()->FindAncestorOfType<UE::Sequencer::IObjectBindingExtension>().IsValid())
+			{
+				RaiseScriptingError(FString::Printf(TEXT("Outliner node '%s' is under a binding, whose children keep their type and label order."), *USequencerViewModelStructExtensions::GetPath(Node)));
+				return;
+			}
+
+			Rows.Add(Row);
+		}
+
+		SequencerHelpers::SortOutlinerItems(*Context.Sequencer, Rows, bInSortByItemOrder, bInDescending);
 	}
 
 } // namespace UE::LevelSequenceEditor::OutlinerTools::Private
@@ -1150,6 +1196,37 @@ bool ULevelSequenceEditorSubsystem::IsNodeGroupFilterEnabled(UMovieSceneNodeGrou
 	return GetContext(Context)
 		&& GetMovieSceneOfNodeGroup(Context, Group)
 		&& Group->GetEnableFilter();
+}
+
+void ULevelSequenceEditorSubsystem::SortAllNodes()
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	constexpr bool bRequireWritable = true;
+	FContext Context;
+	if (!GetContext(Context, bRequireWritable))
+	{
+		return;
+	}
+
+	Context.Sequencer->SortAllNodesAndDescendants();
+}
+
+void ULevelSequenceEditorSubsystem::SortNodesByStartTime(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, const bool bDescending)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	constexpr bool bSortByItemOrder = false;
+	SortRows(Nodes, bSortByItemOrder, bDescending);
+}
+
+void ULevelSequenceEditorSubsystem::ReorderNodes(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	constexpr bool bSortByItemOrder = true;
+	constexpr bool bDescending = false;
+	SortRows(Nodes, bSortByItemOrder, bDescending);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -523,8 +523,10 @@ FSortingKey FFolderModel::GetSortingKey() const
 
 void FFolderModel::SetCustomOrder(int32 InCustomOrder)
 {
-	if (UMovieSceneFolder* Folder = GetFolder())
+	UMovieSceneFolder* const Folder = GetFolder();
+	if (Folder && Folder->GetSortingOrder() != InCustomOrder)
 	{
+		Folder->Modify();
 		Folder->SetSortingOrder(InCustomOrder);
 	}
 }

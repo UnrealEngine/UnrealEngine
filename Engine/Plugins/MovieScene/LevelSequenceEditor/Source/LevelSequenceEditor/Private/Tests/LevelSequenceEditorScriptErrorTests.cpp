@@ -336,6 +336,8 @@ bool FLevelSequenceEditorNoSequencerErrorTests::RunTest(const FString& Parameter
 		CallWithoutArguments(Subsystem, TEXT("OpenCurveEditor")).Contains(TEXT("requires an active Sequencer")));
 	TestTrue(TEXT("Outliner tools reject a closed Sequencer"),
 		CallWithoutArguments(Subsystem, TEXT("GetOutlinerNodes")).Contains(TEXT("No Level Sequence is open in Sequencer")));
+	TestTrue(TEXT("SortAllNodes rejects a closed Sequencer"),
+		CallWithoutArguments(Subsystem, TEXT("SortAllNodes")).Contains(TEXT("No Level Sequence is open in Sequencer")));
 
 	auto TestFailsWithoutSequencer = [this](const TCHAR* Name, UAsyncFunctionResultVoid* InResult)
 	{
@@ -776,6 +778,12 @@ bool FLevelSequenceEditorReadOnlySequenceTests::RunTest(const FString& Parameter
 	AddSpawnable.Param<UMovieSceneSequence*>(TEXT("Sequence")) = Fixture.Sequence.Get();
 	AddSpawnable.Param<UClass*>(TEXT("ClassToSpawn")) = ACameraActor::StaticClass();
 	const FString SpawnableError = AddSpawnable.CallAndCaptureErrors();
+	FScriptCall SortAll(Subsystem, TEXT("SortAllNodes"));
+	const FString SortAllError = SortAll.CallAndCaptureErrors();
+	FScriptCall SortByStartTime(Subsystem, TEXT("SortNodesByStartTime"));
+	const FString SortByStartTimeError = SortByStartTime.CallAndCaptureErrors();
+	FScriptCall Reorder(Subsystem, TEXT("ReorderNodes"));
+	const FString ReorderError = Reorder.CallAndCaptureErrors();
 	MovieScene->SetReadOnly(false);
 	TestTrue(TEXT("AddSpawnableFromClass refuses a read-only sequence"), SpawnableError.Contains(TEXT("read-only")));
 	TestFalse(TEXT("A refused AddSpawnableFromClass returns no binding"), AddSpawnable.Param<FMovieSceneBindingProxy>(TEXT("ReturnValue")).BindingID.IsValid());
@@ -785,6 +793,11 @@ bool FLevelSequenceEditorReadOnlySequenceTests::RunTest(const FString& Parameter
 	TestTrue(TEXT("CreateCameraBinding refuses a read-only sequence"), CameraError.Contains(TEXT("read-only")));
 	TestFalse(TEXT("A refused CreateCameraBinding returns no binding"), CreateCamera.Param<FMovieSceneBindingProxy>(TEXT("ReturnValue")).BindingID.IsValid());
 	TestEqual(TEXT("Refused binding writes add no binding"), static_cast<const UMovieScene*>(MovieScene)->GetBindings().Num(), BindingCount);
+
+	TestTrue(TEXT("SortAllNodes refuses a read-only sequence"), SortAllError.Contains(TEXT("read-only")));
+	TestTrue(TEXT("SortNodesByStartTime refuses a read-only sequence"), SortByStartTimeError.Contains(TEXT("read-only")));
+	TestTrue(TEXT("ReorderNodes refuses a read-only sequence"), ReorderError.Contains(TEXT("read-only")));
+
 	return true;
 }
 

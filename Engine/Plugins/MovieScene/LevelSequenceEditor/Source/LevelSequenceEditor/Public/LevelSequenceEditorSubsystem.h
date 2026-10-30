@@ -343,6 +343,28 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
 	UE_API bool IsNodeGroupFilterEnabled(UMovieSceneNodeGroup* const Group) const;
 
+	/** Sort every node by type and then by label, discarding stored sorting orders, as Sequencer's Sort All Nodes command does */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SortAllNodes();
+
+	/**
+	 * Sort nodes among their siblings by the start of their earliest section, as the outliner's Sort by Start Time does, storing the
+	 * result in their sorting orders. A folder in Nodes has its children sorted too. A node in Nodes with a descendant also in Nodes
+	 * keeps its place, an unbounded section starts at its first key, and a node with no start, such as one with no sections or keys,
+	 * counts as frame 0. Raises for a node that cannot be sorted, such as a channel row, and for a node under a binding, whose children
+	 * keep their type and label order.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SortNodesByStartTime(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes, const bool bDescending = false);
+
+	/**
+	 * Place nodes among their siblings in the order given, as the outliner's Sort by Selection Order does, storing the result in their
+	 * sorting orders. A node in Nodes with a descendant also in Nodes keeps its place. Raises for a node that cannot be sorted, such as
+	 * a channel row, and for a node under a binding, whose children keep their type and label order.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void ReorderNodes(const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes);
+
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
 	virtual bool UsesInstanceDispatch() const override { return true; }

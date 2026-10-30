@@ -1111,8 +1111,9 @@ void FObjectBindingModel::SetCustomOrder(int32 InCustomOrder)
 	{
 		UMovieScene* MovieScene = OwnerModel->GetMovieScene();
 		FMovieSceneBinding* MovieSceneBinding = MovieScene->FindBinding(ObjectBindingID);
-		if (MovieSceneBinding)
+		if (MovieSceneBinding && MovieSceneBinding->GetSortingOrder() != InCustomOrder)
 		{
+			MovieScene->Modify();
 			MovieSceneBinding->SetSortingOrder(InCustomOrder);
 		}
 	}

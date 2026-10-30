@@ -100,6 +100,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"SetCurveEditorViewMode", "FrameAllCurves", "FrameCurveEditorSelection",
 		"SetNodeHidden", "SetNodeIsolated", "ShowAllNodes",
 		"CreateNodeGroup", "DeleteNodeGroup", "SetNodeGroupName", "AddNodesToNodeGroup", "RemoveNodesFromNodeGroup", "RemoveNodePathsFromNodeGroup", "SetNodeGroupFilterEnabled",
+		"SortAllNodes", "SortNodesByStartTime", "ReorderNodes",
 		"OpenCinematicViewport", "CloseCinematicViewport", "SetFilmOverlay", "SetFilmOverlayFrameEnabled", "SetFilmOverlayTint", "SetFilmOverlayFrameTint", "SetSafeFrameSize", "SetLetterboxAspectRatio",
 		"SetEmulatedNetworkMask", "SetEmulatedNetworkMaskAsync"
 	};
@@ -129,7 +130,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"GetIsolatedNodes", "IsNodeIsolated", "SetNodeIsolated",
 		"CreateNodeGroup", "DeleteNodeGroup", "GetNodeGroups", "GetNodeGroupNodes", "GetNodeGroupPaths", "AddNodesToNodeGroup", "RemoveNodesFromNodeGroup", "RemoveNodePathsFromNodeGroup",
 		"GetNodeGroupName", "SetNodeGroupName",
-		"IsNodeGroupFilterEnabled", "SetNodeGroupFilterEnabled" };
+		"IsNodeGroupFilterEnabled", "SetNodeGroupFilterEnabled",
+		"SortAllNodes", "SortNodesByStartTime", "ReorderNodes" };
 	const TSet<FName> FilmOverlayNames = {
 		"IsCinematicViewportOpen", "OpenCinematicViewport", "CloseCinematicViewport", "GetOpenCinematicViewports", "GetActiveCinematicViewport",
 		"GetFilmOverlayNames", "GetFilmOverlayFrameNames",

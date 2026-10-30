@@ -416,8 +416,10 @@ FSortingKey FTrackModel::GetSortingKey() const
 
 void FTrackModel::SetCustomOrder(int32 InCustomOrder)
 {
-	if (UMovieSceneTrack* Track = GetTrack())
+	UMovieSceneTrack* const Track = GetTrack();
+	if (Track && Track->GetSortingOrder() != InCustomOrder)
 	{
+		Track->Modify();
 		Track->SetSortingOrder(InCustomOrder);
 	}
 }

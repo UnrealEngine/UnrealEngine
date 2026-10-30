@@ -914,6 +914,7 @@ protected:
 public:
 	virtual void NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChangeType ) override;
 	virtual void RefreshTree() override;
+	virtual void SortAllNodesAndDescendants() override;
 	virtual void UpdatePlaybackRange() override;
 	virtual void SetPlaybackSpeed(float InPlaybackSpeed) override;
 	virtual float GetPlaybackSpeed() const override { return PlaybackSpeed; }
@@ -1219,9 +1220,6 @@ public:
 	void CollapseAllNodes();
 
 protected:
-
-	/** Sort all nodes and their descendants by category then alphabetically */
-	void SortAllNodesAndDescendants();
 
 	/** Add selected actors to sequencer */
 	void AddSelectedActors();

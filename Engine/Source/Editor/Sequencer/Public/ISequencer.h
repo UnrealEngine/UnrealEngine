@@ -676,6 +676,10 @@ public:
 
 	/** Refresh the sequencer tree view */
 	virtual void RefreshTree() = 0;
+
+	/** Sorts every outliner node and its descendants by type and then by label, discarding custom orders, as the Sort All Nodes command does */
+	virtual void SortAllNodesAndDescendants() {}
+
 protected:
 	virtual void NotifyMovieSceneDataChangedInternal() = 0;
 
