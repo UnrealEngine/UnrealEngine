@@ -3,6 +3,9 @@
 #include "Retargeter/IKRetargetOps.h"
 
 #include "IKRig.h"
+#include "IKRigLogger.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetOverrides.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetOps)
@@ -12,6 +15,44 @@
 const UClass* FIKRetargetOpSettingsBase::GetControllerType() const
 {
 	return UIKRetargetOpControllerBase::StaticClass();
+}
+
+void UIKRetargetOpControllerBase::ModifyOwningRetargeter() const
+{
+	if (UIKRetargeter* Retargeter = OwningRetargeter.Get())
+	{
+		Retargeter->Modify();
+		Retargeter->IncrementVersion();
+	}
+}
+
+FIKRetargetOpSettingsBase::~FIKRetargetOpSettingsBase()
+{
+	// during the exit purge objects are destroyed in any order, so the controller may already be gone (the strong pointer skips its release then too)
+	if (GExitPurge)
+	{
+		return;
+	}
+
+	// the controller is never copied with the settings, so it points here; checked anyway
+	if (UIKRetargetOpControllerBase* OpController = Controller.Get())
+	{
+		if (OpController->OpSettingsToControl == this)
+		{
+			OpController->bOpSettingsDestroyed = true;
+		}
+	}
+}
+
+bool UIKRetargetOpControllerBase::HasOpSettings(const TCHAR* InFunctionName) const
+{
+	if (OpSettingsToControl && !bOpSettingsDestroyed)
+	{
+		return true;
+	}
+	UE_LOGF(LogIKRig, Warning, "%ls: The op this controller edited is gone (an undo or redo restored the retargeter, the op was removed, or the asset was reloaded).", InFunctionName);
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: The op this controller edited is gone (an undo or redo restored the retargeter, the op was removed, or the asset was reloaded). Get the controller again with GetOpController()."), InFunctionName));
+	return false;
 }
 
 UIKRetargetOpControllerBase* FIKRetargetOpSettingsBase::GetController(UObject* Outer)

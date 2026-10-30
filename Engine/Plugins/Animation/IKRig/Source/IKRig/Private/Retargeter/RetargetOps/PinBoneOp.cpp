@@ -3,6 +3,7 @@
 #include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Engine/SkeletalMesh.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include "IKRigObjectVersion.h"
 
@@ -432,22 +433,41 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FIKRetargetPinBoneOpSettings UIKRetargetPinBoneController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetPinBoneController::SetSettings(FIKRetargetPinBoneOpSettings InSettings)
 {
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 void UIKRetargetPinBoneController::ClearAllBonePairs()
 {
+	if (!HasOpSettings(TEXT("ClearAllBonePairs")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	FIKRetargetPinBoneOpSettings* Settings = reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpSettingsToControl);
 	Settings->BonesToPin.Reset();
 }
 
 void UIKRetargetPinBoneController::SetBonePair(const FName InBoneToCopyFrom, const FName InBoneToCopyTo)
 {
+	if (!HasOpSettings(TEXT("SetBonePair")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	FIKRetargetPinBoneOpSettings* Settings = reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpSettingsToControl);
 
 	// update existing pair with new bone to copy from (if there is one)
@@ -467,8 +487,29 @@ void UIKRetargetPinBoneController::SetBonePair(const FName InBoneToCopyFrom, con
 	Settings->BonesToPin.Add(NewBonePair);
 }
 
+void UIKRetargetPinBoneController::RemoveBonePair(const FName InBoneToCopyTo)
+{
+	if (!HasOpSettings(TEXT("RemoveBonePair")))
+	{
+		return;
+	}
+	FIKRetargetPinBoneOpSettings* Settings = reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpSettingsToControl);
+	const int32 PairIndex = Settings->BonesToPin.IndexOfByPredicate([&InBoneToCopyTo](const FPinBoneData& BonePair) { return BonePair.BoneToCopyTo.BoneName == InBoneToCopyTo; });
+	if (PairIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveBonePair: No bone pair copies to bone: %s."), *InBoneToCopyTo.ToString()));
+		return;
+	}
+	ModifyOwningRetargeter();
+	Settings->BonesToPin.RemoveAt(PairIndex);
+}
+
 TMap<FName, FName> UIKRetargetPinBoneController::GetAllBonePairs()
 {
+	if (!HasOpSettings(TEXT("GetAllBonePairs")))
+	{
+		return {};
+	}
 	TMap<FName, FName> AllBonePairs;
 	
 	FIKRetargetPinBoneOpSettings* Settings = reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpSettingsToControl);

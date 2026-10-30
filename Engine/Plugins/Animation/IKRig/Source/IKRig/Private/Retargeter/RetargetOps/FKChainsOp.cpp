@@ -1221,11 +1221,20 @@ void FIKRetargetFKChainsOp::ApplyIKRigs(const UIKRigDefinition* InSourceIKRig, c
 
 FIKRetargetFKChainsOpSettings UIKRetargetFKChainsController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetFKChainsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetFKChainsController::SetSettings(FIKRetargetFKChainsOpSettings InSettings)
 {
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 

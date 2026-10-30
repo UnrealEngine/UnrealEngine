@@ -432,11 +432,20 @@ void FIKRetargetAlignPoleVectorOp::ApplyIKRigs(const UIKRigDefinition* InSourceI
 
 FIKRetargetAlignPoleVectorOpSettings UIKRetargetAlignPoleVectorController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetAlignPoleVectorOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetAlignPoleVectorController::SetSettings(FIKRetargetAlignPoleVectorOpSettings InSettings)
 {
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 

@@ -115,6 +115,15 @@ void UIKRetargeter::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FIKRigObjectVersion::GUID);
 };
 
+#if WITH_EDITOR
+void UIKRetargeter::PostEditUndo()
+{
+	Super::PostEditUndo();
+	// the undo or redo restored the asset, so processors using it must re-initialize; the version is not transacted, so it only moves forward
+	IncrementVersion();
+}
+#endif
+
 void UIKRetargeter::PostLoad()
 {
 	Super::PostLoad();

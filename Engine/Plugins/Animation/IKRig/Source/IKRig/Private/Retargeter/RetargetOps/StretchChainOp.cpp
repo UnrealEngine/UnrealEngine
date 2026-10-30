@@ -320,11 +320,20 @@ void FIKRetargetStretchChainOp::ApplyIKRigs(const UIKRigDefinition* InSourceIKRi
 
 FIKRetargetStretchChainOpSettings UIKRetargetStretchChainController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetStretchChainOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetStretchChainController::SetSettings(FIKRetargetStretchChainOpSettings InSettings)
 {
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 

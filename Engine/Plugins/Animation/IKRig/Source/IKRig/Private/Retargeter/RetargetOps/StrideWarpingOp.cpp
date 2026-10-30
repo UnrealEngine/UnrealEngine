@@ -503,11 +503,20 @@ void FIKRetargetStrideWarpingOp::RegenerateChainSettings(const FIKRetargetOpBase
 
 FIKRetargetStrideWarpingOpSettings UIKRetargetStrideWarpingController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetStrideWarpingOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetStrideWarpingController::SetSettings(FIKRetargetStrideWarpingOpSettings InSettings)
 {
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 

@@ -114,6 +114,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = BonePairs)
 	UE_API void AddBoneToFilter(const FName InTargetBone);
 
+	/* Remove a target bone so it is no longer filtered (the first entry for it, if the list has more than one).
+	 * Raises a script error, and changes nothing, if the bone is not being filtered.
+	 * @param InTargetBone the name of the bone to stop filtering */
+	UFUNCTION(meta = (PythonCallable), Category = BonePairs)
+	UE_API void RemoveBoneToFilter(const FName InTargetBone);
+
 	/* Get all the bones currently stored in the op.
 	 * @return an array of target bone names*/
 	UFUNCTION(BlueprintCallable, Category = BonePairs)

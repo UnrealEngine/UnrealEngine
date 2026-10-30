@@ -770,11 +770,20 @@ void FIKRetargetFloorConstraintOp::DebugDraw(
 
 FIKRetargetFloorConstraintOpSettings UIKRetargetFloorConstraintController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetFloorConstraintOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetFloorConstraintController::SetSettings(FIKRetargetFloorConstraintOpSettings InSettings)
 {
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 

@@ -101,7 +101,7 @@ struct FIKRetargetWeaponGoalsOpSettings : public FIKRetargetOpSettingsBase
 };
 
 
-UENUM()
+UENUM(BlueprintType)
 enum class ERetargetWeaponBone : uint8
 {
 	LeftWeapon      UMETA(DisplayName = "Left Weapon"), // labels here used for warnings only, not exposed to UI
@@ -167,6 +167,23 @@ public:
 	 * @param InSettings a FIKRetargetWeaponGoalsOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetSettings(FIKRetargetWeaponGoalsOpSettings InSettings);
+
+	/* Get the bone the op uses for one of its weapon bones.
+	 * Raises a script error, and returns None, if InWeaponBone is not one of the bones (Count).
+	 * @param InWeaponBone which of the op's bones to read
+	 * @return the name of the bone the op uses for it */
+	UFUNCTION(meta = (PythonCallable), Category = Bones)
+	UE_API FName GetBone(const ERetargetWeaponBone InWeaponBone);
+
+	/* Set the bone the op uses for one of its weapon bones.
+	 * The bones are setup data and stay constant once the op is running: SetSettings() and retarget profiles applied at runtime leave them alone,
+	 * so set them here on the op in the retargeter asset. (A retarget profile applied before the retargeter initializes copies every setting, bones included.)
+	 * The bone is not checked here; the op warns about missing bones when it initializes.
+	 * Raises a script error, and changes nothing, if InWeaponBone is not one of the bones (Count).
+	 * @param InWeaponBone which of the op's bones to set
+	 * @param InBoneName the name of the bone to use for it */
+	UFUNCTION(meta = (PythonCallable), Category = Bones)
+	UE_API void SetBone(const ERetargetWeaponBone InWeaponBone, const FName InBoneName);
 };
 
 #undef UE_API

@@ -219,6 +219,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = BonePairs)
 	UE_API void SetBonePair(const FName InBoneToCopyFrom, const FName InBoneToCopyTo);
 
+	/* Remove the bone pair that copies animation to a bone (the first one, if the list has more than one for that bone).
+	 * Raises a script error, and changes nothing, if no pair copies animation to that bone.
+	 * @param InBoneToCopyTo the bone the pair applies animation to (the key in GetAllBonePairs()) */
+	UFUNCTION(meta = (PythonCallable), Category = BonePairs)
+	UE_API void RemoveBonePair(const FName InBoneToCopyTo);
+
 	/* Get all the bone pairs currently stored in the op.
 	 * @return a map with target bones as keys and source bones as values. */
 	UFUNCTION(BlueprintCallable, Category = BonePairs)

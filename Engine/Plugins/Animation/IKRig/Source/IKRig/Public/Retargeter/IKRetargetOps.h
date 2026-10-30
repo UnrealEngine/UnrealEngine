@@ -90,7 +90,8 @@ struct FIKRetargetOpSettingsBase : public FIKRetargetOpSkeletonProvider
 {
 	GENERATED_BODY()
 	
-	virtual ~FIKRetargetOpSettingsBase() = default;
+	// tells the controller that edits these settings they are gone, so a controller kept past them refuses instead of reading freed memory
+	UE_API virtual ~FIKRetargetOpSettingsBase();
 
 	/** Enable/disable the entire operation. Disabled ops are skipped entirely and do not run at all.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enable Op")
@@ -180,8 +181,20 @@ private:
 	// helper function for settings structs to instantiate their own controller
 	UE_API UIKRetargetOpControllerBase* CreateControllerIfNeeded(UObject* Outer);
 	
+	// A strong pointer to the controller that is not copied or moved with the settings: a copy of op settings gets its own controller when
+	// it is asked for one, so a controller only ever edits the settings that created it.
+	struct FControllerPtr : public TStrongObjectPtr<UIKRetargetOpControllerBase>
+	{
+		FControllerPtr() = default;
+		FControllerPtr(const FControllerPtr&) {}
+		FControllerPtr(FControllerPtr&&) {}
+		FControllerPtr& operator=(const FControllerPtr&) { return *this; }
+		FControllerPtr& operator=(FControllerPtr&&) { return *this; }
+		using TStrongObjectPtr<UIKRetargetOpControllerBase>::operator=;
+	};
+
 	// the controller used to edit this op by script/blueprint (lazy instantiated when needed)
-	TStrongObjectPtr<UIKRetargetOpControllerBase> Controller = nullptr;
+	FControllerPtr Controller;
 
 #if WITH_EDITORONLY_DATA
 public:
@@ -503,17 +516,41 @@ protected:
  * 2. Cast the returned UIKRetargetOpControllerBase* to the type of controller used by the op you want to modify.
  * 3. Call the public getter/setters to modify the op as desired
  *
+ * Setters call ModifyOwningRetargeter() before they change anything, so an edit marks the retargeter as modified (it is saved, and recorded
+ * in the caller's transaction) and the retargeter's processors re-initialize.
+ *
+ * A controller edits the settings of one op in memory. When those settings are replaced (an undo or redo that restores the retargeter, removing
+ * the op, reloading the asset), the controller's functions raise a script error and change nothing: get the controller again from
+ * UIKRetargeterController::GetOpController().
+ *
  * NOTE: these controllers are necessary because the op UStructs do not support UFunctions
-*/ 
+*/
 UCLASS(MinimalAPI, BlueprintType)
 class UIKRetargetOpControllerBase : public UObject
 {
 	GENERATED_BODY()
-	
+
 public:
-	
+
 	// the op settings this controller controls
 	FIKRetargetOpSettingsBase* OpSettingsToControl = nullptr;
+
+	// set when the settings this controller edits are destroyed; HasOpSettings() then refuses. The pointer above is left as it was, so controllers
+	// in other plugins that do not call HasOpSettings() yet behave exactly as before
+	bool bOpSettingsDestroyed = false;
+
+	// the retargeter that owns the op, set by UIKRetargeterController::GetOpController()
+	// (unset for a controller on a retarget profile's settings, which are a copy that belongs to no asset)
+	TWeakObjectPtr<UIKRetargeter> OwningRetargeter = nullptr;
+
+protected:
+
+	// call from a setter before it changes the op settings: marks the owning retargeter as modified, so the edit is saved and recorded in the
+	// caller's transaction, and bumps its version so processors using it re-initialize. Does nothing when there is no owning retargeter.
+	UE_API void ModifyOwningRetargeter() const;
+
+	// call first in every function: false, after raising a script error that names the function, when the settings this controller edited are gone
+	UE_API bool HasOpSettings(const TCHAR* InFunctionName) const;
 };
 
 

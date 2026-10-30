@@ -59,11 +59,20 @@ const UScriptStruct* FIKRetargetPoseOp::GetType() const
 
 FIKRetargetPoseOpSettings UIKRetargetPoseController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetPoseOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetPoseController::SetSettings(FIKRetargetPoseOpSettings InSettings)
 {
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	reinterpret_cast<FIKRetargetPoseOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
 }
 

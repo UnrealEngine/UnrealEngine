@@ -556,11 +556,20 @@ void FIKRetargetIKChainsOp::RegenerateChainSettings(const FIKRetargetOpBase* InP
 
 FIKRetargetIKChainsOpSettings UIKRetargetIKChainsController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetIKChainsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetIKChainsController::SetSettings(FIKRetargetIKChainsOpSettings InSettings)
 {
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
