@@ -75,6 +75,7 @@ extern PFNGLISVERTEXARRAYPROC 				glIsVertexArray;
 	EnumMacro(PFNGLGETERRORPROC,glGetError) \
 	EnumMacro(PFNGLPIXELSTOREIPROC,glPixelStorei) \
 	EnumMacro(PFNGLPOLYGONMODEPROC,glPolygonMode) \
+	EnumMacro(PFNGLREADPIXELSPROC,glReadPixels) \
 	EnumMacro(PFNGLSTENCILFUNCPROC,glStencilFunc) \
 	EnumMacro(PFNGLSTENCILMASKPROC,glStencilMask) \
 	EnumMacro(PFNGLSTENCILOPPROC,glStencilOp) \

@@ -75,6 +75,7 @@ public:
 	virtual int32 GetCurrentSceneIndex() const override;
 	virtual void SetCurrentSceneIndex(int32 InIndex) override;
 	virtual void ClearScenes() override;
+	virtual void PrepareToTakeScreenshot(const FIntRect& Rect, TArray<FColor>* OutColorData, SWindow* InScreenshotWindow) override;
 
 protected:
 	virtual void RegisterCurrentScene_Impl(FSceneInterface* Scene) override;
@@ -93,6 +94,13 @@ private:
 
 private:
 
+	struct FScreenshotRequest
+	{
+		const SWindow* Window = nullptr;
+		FIntRect Rect;
+		TArray<FColor>* ColorData = nullptr;
+	};
+
 	bool bHasAttemptedInitialization;
 
 	FMatrix ViewMatrix;
@@ -103,4 +111,5 @@ private:
 	TSharedPtr<FSlateD3D11RenderingPolicy> RenderingPolicy;
 	TArray<TSharedPtr<FSlateDynamicImageBrush>> DynamicBrushesToRemove;
 	FCriticalSection ResourceCriticalSection;
+	FScreenshotRequest ScreenshotRequest;
 };

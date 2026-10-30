@@ -10,6 +10,7 @@
 #include "OpenGL/SlateOpenGLTextureManager.h"
 #include "OpenGL/SlateOpenGLRenderingPolicy.h"
 #include "Rendering/ElementBatcher.h"
+#include "StandaloneRendererLog.h"
 
 #if PLATFORM_LINUX
 	#include "HAL/PlatformApplicationMisc.h"
@@ -69,6 +70,45 @@ TSharedRef<FSlateFontServices> CreateOpenGLFontServices()
 	const TSharedRef<FSlateFontCache> FontCache = MakeShareable(new FSlateFontCache(MakeShareable(new FSlateOpenGLFontAtlasFactory), ESlateTextureAtlasThreadId::Game));
 
 	return MakeShareable(new FSlateFontServices(FontCache, FontCache));
+}
+
+static void ReadBackBuffer(const FIntRect& InRect, const FIntPoint& InViewportSize, TArray<FColor>& OutColorData)
+{
+	FIntRect Rect;
+	Rect.Min = InRect.Min;
+	Rect.Max = InRect.Max.ComponentMin(InViewportSize);
+	Rect.Max = InRect.Min.ComponentMax(Rect.Max);
+	if (Rect != InRect)
+	{
+		UE_LOGF(LogStandaloneRenderer, Warning, "Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]", InRect.Max.X, InRect.Max.Y, Rect.Max.X, Rect.Max.Y);
+	}
+	if (Rect.IsEmpty() || Rect.Min.X < 0 || Rect.Min.Y < 0)
+	{
+		return;
+	}
+
+	const int32 Width = Rect.Width();
+	const int32 Height = Rect.Height();
+	OutColorData.SetNumUninitialized(Width * Height);
+
+	// GL_RGBA with GL_UNSIGNED_BYTE is the only glReadPixels format that every GL and GLES version must support
+	glReadPixels(Rect.Min.X, InViewportSize.Y - Rect.Max.Y, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, OutColorData.GetData());
+	const GLenum Error = glGetError();
+	if (Error != GL_NO_ERROR)
+	{
+		UE_LOGF(LogStandaloneRenderer, Warning, "Screenshot glReadPixels failed with GL error 0x%x", Error);
+		OutColorData.Reset();
+		return;
+	}
+
+	for (int32 Row = 0; Row < Height / 2; ++Row)
+	{
+		FMemory::Memswap(OutColorData.GetData() + Row * Width, OutColorData.GetData() + (Height - 1 - Row) * Width, Width * sizeof(FColor));
+	}
+	for (FColor& Pixel : OutColorData)
+	{
+		Swap(Pixel.R, Pixel.B);
+	}
 }
 
 FSlateOpenGLRenderer::FSlateOpenGLRenderer( const ISlateStyle& InStyle )
@@ -138,6 +178,9 @@ bool FSlateOpenGLRenderer::Initialize()
  */
 void FSlateOpenGLRenderer::DrawWindows( FSlateDrawBuffer& InWindowDrawBuffer )
 {
+	const FScreenshotRequest Screenshot = ScreenshotRequest;
+	ScreenshotRequest = FScreenshotRequest();
+
 	const TSharedRef<FSlateFontCache> FontCache = SlateFontServices->GetFontCache();
 
 	// Draw each window.  For performance.  All elements are batched before anything is rendered
@@ -194,6 +237,12 @@ void FSlateOpenGLRenderer::DrawWindows( FSlateDrawBuffer& InWindowDrawBuffer )
 				{
 					// Draw all elements
 					RenderingPolicy->DrawElements( ViewMatrix*Viewport->ProjectionMatrix, WindowSize, BatchData.GetRenderBatches() );
+				}
+
+				if (WindowToDraw == Screenshot.Window)
+				{
+					const FIntPoint ViewportSize(FMath::TruncToInt32(Viewport->ViewportRect.Right), FMath::TruncToInt32(Viewport->ViewportRect.Bottom));
+					ReadBackBuffer(Screenshot.Rect, ViewportSize, *Screenshot.ColorData);
 				}
 
 				Viewport->SwapBuffers();
@@ -356,6 +405,16 @@ int32 FSlateOpenGLRenderer::GetCurrentSceneIndex() const
 void FSlateOpenGLRenderer::SetCurrentSceneIndex(int32 InIndex)
 {
 	// This is a no-op
+}
+
+void FSlateOpenGLRenderer::PrepareToTakeScreenshot(const FIntRect& Rect, TArray<FColor>* OutColorData, SWindow* InScreenshotWindow)
+{
+	check(OutColorData);
+
+	OutColorData->Reset();
+	ScreenshotRequest.Window = InScreenshotWindow;
+	ScreenshotRequest.Rect = Rect;
+	ScreenshotRequest.ColorData = OutColorData;
 }
 
 void FSlateOpenGLRenderer::ClearScenes() 

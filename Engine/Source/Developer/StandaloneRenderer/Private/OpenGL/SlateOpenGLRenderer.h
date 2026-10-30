@@ -175,6 +175,7 @@ public:
 	virtual int32 GetCurrentSceneIndex() const override;
 	virtual void SetCurrentSceneIndex(int32 InIndex) override;
 	virtual void ClearScenes() override;
+	virtual void PrepareToTakeScreenshot(const FIntRect& Rect, TArray<FColor>* OutColorData, SWindow* InScreenshotWindow) override;
 
 protected:
 	virtual void RegisterCurrentScene_Impl(FSceneInterface* Scene) override;
@@ -188,6 +189,13 @@ private:
 	 */
 	void Private_ResizeViewport( FVector2f WindowSize, FSlateOpenGLViewport& InViewport, bool bFullscreen );
 private:
+	struct FScreenshotRequest
+	{
+		const SWindow* Window = nullptr;
+		FIntRect Rect;
+		TArray<FColor>* ColorData = nullptr;
+	};
+
 	/** View matrix to use when rendering */
 	FMatrix ViewMatrix;
 	/** A mapping of slate windows to OpenGL viewports */
@@ -207,4 +215,5 @@ private:
 	/** Dynamic image brushes to remove when safe */
 	TArray<TSharedPtr<FSlateDynamicImageBrush>> DynamicBrushesToRemove;
 	FCriticalSection ResourceCriticalSection;
+	FScreenshotRequest ScreenshotRequest;
 };

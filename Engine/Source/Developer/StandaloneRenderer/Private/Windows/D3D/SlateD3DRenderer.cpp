@@ -127,6 +127,75 @@ TSharedRef<FSlateFontServices> CreateD3DFontServices()
 	return MakeShareable(new FSlateFontServices(FontCache, FontCache));
 }
 
+static void ReadBackBuffer(ID3D11Texture2D* InBackBuffer, const FIntRect& InRect, TArray<FColor>& OutColorData)
+{
+	D3D11_TEXTURE2D_DESC BackBufferDesc;
+	InBackBuffer->GetDesc(&BackBufferDesc);
+	if (!ensureMsgf(BackBufferDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM && BackBufferDesc.SampleDesc.Count == 1, TEXT("Screenshots need a single sample B8G8R8A8 back buffer")))
+	{
+		return;
+	}
+
+	const FIntPoint BackBufferSize(static_cast<int32>(BackBufferDesc.Width), static_cast<int32>(BackBufferDesc.Height));
+	FIntRect Rect;
+	Rect.Min = InRect.Min;
+	Rect.Max = InRect.Max.ComponentMin(BackBufferSize);
+	Rect.Max = InRect.Min.ComponentMax(Rect.Max);
+	if (Rect != InRect)
+	{
+		UE_LOGF(LogStandaloneRenderer, Warning, "Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]", InRect.Max.X, InRect.Max.Y, Rect.Max.X, Rect.Max.Y);
+	}
+	if (Rect.IsEmpty() || Rect.Min.X < 0 || Rect.Min.Y < 0)
+	{
+		return;
+	}
+
+	D3D11_TEXTURE2D_DESC StagingDesc;
+	FMemory::Memzero(&StagingDesc, sizeof(StagingDesc));
+	StagingDesc.Width = static_cast<UINT>(Rect.Width());
+	StagingDesc.Height = static_cast<UINT>(Rect.Height());
+	StagingDesc.MipLevels = 1;
+	StagingDesc.ArraySize = 1;
+	StagingDesc.Format = BackBufferDesc.Format;
+	StagingDesc.SampleDesc.Count = 1;
+	StagingDesc.Usage = D3D11_USAGE_STAGING;
+	StagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+
+	TRefCountPtr<ID3D11Texture2D> StagingTexture;
+	HRESULT Hr = GD3DDevice->CreateTexture2D(&StagingDesc, nullptr, StagingTexture.GetInitReference());
+	if (FAILED(Hr))
+	{
+		LogSlateD3DRendererFailure(TEXT("ReadBackBuffer() - ID3D11Device::CreateTexture2D"), Hr);
+		return;
+	}
+
+	D3D11_BOX SourceBox;
+	SourceBox.left = static_cast<UINT>(Rect.Min.X);
+	SourceBox.top = static_cast<UINT>(Rect.Min.Y);
+	SourceBox.front = 0;
+	SourceBox.right = static_cast<UINT>(Rect.Max.X);
+	SourceBox.bottom = static_cast<UINT>(Rect.Max.Y);
+	SourceBox.back = 1;
+	GD3DDeviceContext->CopySubresourceRegion(StagingTexture, 0, 0, 0, 0, InBackBuffer, 0, &SourceBox);
+
+	D3D11_MAPPED_SUBRESOURCE Mapped;
+	Hr = GD3DDeviceContext->Map(StagingTexture, 0, D3D11_MAP_READ, 0, &Mapped);
+	if (FAILED(Hr))
+	{
+		LogSlateD3DRendererFailure(TEXT("ReadBackBuffer() - ID3D11DeviceContext::Map"), Hr);
+		return;
+	}
+
+	const int32 Width = Rect.Width();
+	OutColorData.SetNumUninitialized(Width * Rect.Height());
+	for (int32 Row = 0; Row < Rect.Height(); ++Row)
+	{
+		FMemory::Memcpy(OutColorData.GetData() + Row * Width, static_cast<const uint8*>(Mapped.pData) + Row * Mapped.RowPitch, Width * sizeof(FColor));
+	}
+
+	GD3DDeviceContext->Unmap(StagingTexture, 0);
+}
+
 
 FSlateD3DRenderer::FSlateD3DRenderer( const ISlateStyle& InStyle )
 	: FSlateRenderer( CreateD3DFontServices() )
@@ -291,6 +360,15 @@ void FSlateD3DRenderer::ClearScenes()
 	// This is a no-op
 }
 
+void FSlateD3DRenderer::PrepareToTakeScreenshot(const FIntRect& Rect, TArray<FColor>* OutColorData, SWindow* InScreenshotWindow)
+{
+	check(OutColorData);
+
+	OutColorData->Reset();
+	ScreenshotRequest.Window = InScreenshotWindow;
+	ScreenshotRequest.Rect = Rect;
+	ScreenshotRequest.ColorData = OutColorData;
+}
 
 void FSlateD3DRenderer::Private_CreateViewport( TSharedRef<SWindow> InWindow, const FVector2D &WindowSize )
 {
@@ -566,6 +644,9 @@ bool FSlateD3DRenderer::HasLostDevice() const
 
 void FSlateD3DRenderer::DrawWindows(FSlateDrawBuffer& InWindowDrawBuffer)
 {
+	const FScreenshotRequest Screenshot = ScreenshotRequest;
+	ScreenshotRequest = FScreenshotRequest();
+
 	if (HasLostDevice())
 	{
 		return;
@@ -632,6 +713,11 @@ void FSlateD3DRenderer::DrawWindows(FSlateDrawBuffer& InWindowDrawBuffer)
 			}
 
 			GD3DDeviceContext->OMSetRenderTargets(0, NULL, NULL);
+
+			if (WindowToDraw == Screenshot.Window)
+			{
+				ReadBackBuffer(Viewport->BackBufferTexture, Screenshot.Rect, *Screenshot.ColorData);
+			}
 
 			const bool bUseVSync = false;
 			HRESULT Hr = Viewport->D3DSwapChain->Present( bUseVSync ? 1 : 0, 0);
