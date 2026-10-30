@@ -26,6 +26,7 @@
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Features/IModularFeatures.h"
 #include "GameplayTagsManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
@@ -134,6 +135,17 @@ struct FScopedEnsureSilencer
 	float PreviousPercent = 100.0f;
 	bool bHadValue = false;
 };
+
+// Lets every ensure fire again. Goes through the console command because the ResetEnsureState function is not
+// available in every stream that this file is merged to.
+static void ResetEnsureStateForTest()
+{
+	IConsoleObject* ConsoleObject = IConsoleManager::Get().FindConsoleObject(TEXT("core.ResetEnsureState"));
+	if (IConsoleCommand* ResetCommand = ConsoleObject ? ConsoleObject->AsCommand() : nullptr)
+	{
+		ResetCommand->Execute(TArray<FString>(), nullptr, *GLog);
+	}
+}
 
 // CQTest suite for the UAF Notify Handler feature. Index of tests and why each exists.
 //
@@ -5128,7 +5140,7 @@ TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionS
 		FEnsuringUpdate UpdateExpectingEnsure()
 		{
 			FEnsuringUpdate Result;
-			ResetEnsureState();
+			ResetEnsureStateForTest();
 			FEnsureScope EnsureScope;
 			Result.AnimOps = Update();
 			Result.NumEnsures = EnsureScope.GetCount();
