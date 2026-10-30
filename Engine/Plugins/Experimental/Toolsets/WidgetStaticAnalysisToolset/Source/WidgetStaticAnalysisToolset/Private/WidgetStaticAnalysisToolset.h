@@ -330,17 +330,28 @@ public:
 	 * Blueprint graph changing a slot through SlotAsCanvasSlot, or style state that is not a
 	 * UPROPERTY) does not appear; use TraceWidgetPropertyOverrides for graph writes.
 	 *
+	 * ComposedColors reports the composed pre-display **linear** tint only -- never a display-space
+	 * value, and never for URichTextBlock/CommonRichTextBlock (a fundamentally different
+	 * per-inline-tag-run model, excluded from v1 coverage). It does not model the contrast setting,
+	 * DisplayGamma, retainer boxes, Button's DisabledEffect, or widget animations.
+	 *
 	 * @param WidgetBlueprint          The WBP asset.
 	 * @param StartWidget              Root of the description; nullptr describes the whole tree.
 	 * @param MaxDepth                 -1 = no limit; 0 = StartWidget only; N = N levels.
+	 * @param PropertyNameFilter       Substring match against property name; TEXT("") matches every property.
+	 * @param bSkipDefaultValues       When true (default), a property whose value matches the class default is excluded.
 	 * @param bIncludeFullDescription  When true, populates Description (verbose per-property text); defaults to false.
+	 * @param bIncludeComposedColors   When true, populates each entry's ComposedColors; defaults to false.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetStaticAnalysis|Description")
 	static FWidgetDescriptionResult DescribeWidget(
 		const UWidgetBlueprint* WidgetBlueprint,
 		const UWidget* StartWidget = nullptr,
 		int32 MaxDepth = -1,
-		bool bIncludeFullDescription = false);
+		const FString& PropertyNameFilter = TEXT(""),
+		bool bSkipDefaultValues = true,
+		bool bIncludeFullDescription = false,
+		bool bIncludeComposedColors = false);
 
 	/**
 	 * Returns the maximum depth of the widget tree. Depth: root with no children = 0; root + children = 1; etc.

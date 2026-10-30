@@ -95,6 +95,15 @@ namespace
 		return NAME_None;
 	}
 
+	/**
+	 * UWidget::Slot's own property name -- excluded from default output: the object path it would
+	 * export is redundant (parent/slot-type are already recoverable from tree position and the
+	 * adjacent slot:(...) entry) and noisy. FWidgetPropertyReflectionUtils is a generic,
+	 * per-plugin-consumer-agnostic reflector, so this exclusion belongs here, at DescribeWidget's
+	 * own call sites, not inside the shared reflector.
+	 */
+	const FName SlotPropertyName(TEXT("Slot"));
+
 	/** Read-only export: ExportText_InContainer wants a non-const Parent but never mutates it. */
 	FString ExportValue(const FProperty* Property, const UObject* Container)
 	{
@@ -102,7 +111,8 @@ namespace
 	}
 
 	/** Appends every ShouldEmitProperty-passing property on Container as a {Name, ExportedValue} entry. */
-	void PopulateProperties(TArray<FWidgetPropertyEntry>& OutProperties, const UObject* Container)
+	void PopulateProperties(TArray<FWidgetPropertyEntry>& OutProperties, const UObject* Container,
+		const FString& PropertyNameFilter, bool bSkipDefaultValues)
 	{
 		if (!IsValid(Container))
 		{
@@ -113,7 +123,12 @@ namespace
 		{
 			const FProperty* Property = *It;
 
-			if (!FWidgetPropertyReflectionUtils::ShouldEmitProperty(Property, Container))
+			if (Property->GetFName() == SlotPropertyName)
+			{
+				continue;
+			}
+
+			if (!FWidgetPropertyReflectionUtils::ShouldEmitProperty(Property, Container, PropertyNameFilter, bSkipDefaultValues))
 			{
 				continue;
 			}
@@ -141,7 +156,10 @@ namespace
 		return Value.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\r"), TEXT("\\r")).Replace(TEXT("\n"), TEXT("\\n"));
 	}
 
-	/** Renders one already-populated entry (class, name, properties, slot) into the verbose Description text. */
+	/**
+	 * Renders one already-populated entry (class, name, properties, slot) into the verbose Description
+	 * text, so the text applies the same PropertyNameFilter/bSkipDefaultValues as the structured fields.
+	 */
 	void RenderWidgetLine(FStringBuilderBase& OutString, const FWidgetDescriptionEntry& Entry, FName SlotName, int32 Index)
 	{
 		if (!Entry.Widget)
@@ -187,7 +205,8 @@ namespace
 }
 
 FWidgetDescriptionResult FWidgetDescriptionRenderer::RenderDescription(const UWidgetBlueprint* WidgetBlueprint,
-	const UWidget* StartWidget, int32 MaxDepth, bool bIncludeFullDescription)
+	const UWidget* StartWidget, int32 MaxDepth, const FString& PropertyNameFilter, bool bSkipDefaultValues,
+	bool bIncludeFullDescription)
 {
 	FWidgetDescriptionResult Result;
 	TStringBuilder<4096> Out;
@@ -203,7 +222,8 @@ FWidgetDescriptionResult FWidgetDescriptionRenderer::RenderDescription(const UWi
 
 	UWidgetBlueprintEditorSubsystem::WalkWidgetTree(
 		WidgetBlueprint, StartWidget, MaxDepth,
-		[&Result, &Out, WidgetBlueprint, bIncludeFullDescription, &AncestorAtDepth, StartWidgetNamedSlotHost, UIComponentExtension]
+		[&Result, &Out, WidgetBlueprint, &PropertyNameFilter, bSkipDefaultValues, bIncludeFullDescription, &AncestorAtDepth,
+			StartWidgetNamedSlotHost, UIComponentExtension]
 		(const UWidget* Widget, int32 Depth, FName SlotName)
 		{
 			if (AncestorAtDepth.Num() <= Depth)
@@ -238,11 +258,11 @@ FWidgetDescriptionResult FWidgetDescriptionRenderer::RenderDescription(const UWi
 			}
 			Entry.bInherited = ComputeIsInherited(WidgetBlueprint, Widget);
 
-			PopulateProperties(Entry.Properties, Widget);
+			PopulateProperties(Entry.Properties, Widget, PropertyNameFilter, bSkipDefaultValues);
 
 			if (IsValid(Widget->Slot))
 			{
-				PopulateProperties(Entry.SlotProperties, Widget->Slot);
+				PopulateProperties(Entry.SlotProperties, Widget->Slot, PropertyNameFilter, bSkipDefaultValues);
 			}
 
 			if (UIComponentExtension)

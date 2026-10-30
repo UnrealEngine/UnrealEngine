@@ -5,6 +5,7 @@
 #include "WidgetStaticAnalysisToolset.h"
 #include "DescribeWidgetTestFixtures.h"
 #include "WidgetDescriptionRenderer.h"
+#include "WidgetPropertyReflectionUtils.h"
 #include "WidgetStaticAnalysisSchemaTestFlags.h"
 
 #include "Blueprint/UserWidget.h"
@@ -14,7 +15,9 @@
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Misc/AutomationTest.h"
+#include "Styling/SlateColor.h"
 #include "Templates/UniquePtr.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "UObject/Package.h"
@@ -141,6 +144,99 @@ void FDescribeWidgetTest::Define()
 		});
 	});
 
+	Describe("PropertyNameFilter narrowing", [this]()
+	{
+		BeforeEach([this]()
+		{
+			BuildFixture();
+		});
+		AfterEach([this]()
+		{
+			TestBP = nullptr;
+		});
+
+		It("narrows Properties and SlotProperties to the filter, even when other fields differ from default", [this]()
+		{
+			UTextBlock* First = Cast<UTextBlock>(TestBP->WidgetTree->FindWidget(FName(TEXT("First"))));
+			TestNotNull(TEXT("First found"), First);
+			if (!First) return;
+
+			First->SetColorAndOpacity(FSlateColor(FLinearColor::Red)); // non-default, matches filter
+			// Non-default, but does NOT match "ColorAndOpacity" -- must not appear in SlotProperties.
+			UVerticalBoxSlot* Slot = Cast<UVerticalBoxSlot>(First->Slot);
+			TestNotNull(TEXT("VBox slot"), Slot);
+			if (Slot) Slot->SetPadding(FMargin(4, 0, 0, 0));
+
+			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
+				TestBP, First, /*MaxDepth=*/0, /*PropertyNameFilter=*/TEXT("ColorAndOpacity"),
+				/*bSkipDefaultValues=*/true, /*bIncludeFullDescription=*/false);
+
+			TestEqual(TEXT("only First in scope (MaxDepth=0)"), Result.Widgets.Num(), 1);
+			if (Result.Widgets.Num() != 1) return;
+
+			const FWidgetDescriptionEntry& Entry = Result.Widgets[0];
+			TestEqual(TEXT("Properties narrowed to exactly the matching property"), Entry.Properties.Num(), 1);
+			if (Entry.Properties.Num() == 1)
+			{
+				TestEqual(TEXT("matching property is ColorAndOpacity"), Entry.Properties[0].PropertyName, FString(TEXT("ColorAndOpacity")));
+			}
+			TestEqual(TEXT("SlotProperties excludes Padding (does not match filter)"), Entry.SlotProperties.Num(), 0);
+		});
+
+		It("includes a still-default-valued property with a correct, non-empty ExportedValue when bSkipDefaultValues=false", [this]()
+		{
+			UTextBlock* First = Cast<UTextBlock>(TestBP->WidgetTree->FindWidget(FName(TEXT("First"))));
+			TestNotNull(TEXT("First found"), First);
+			if (!First) return;
+
+			// First's ColorAndOpacity is left untouched at its class default -- the regression case:
+			// bSkipDefaultValues=false is documented as including default-matching properties, which
+			// requires ExportPropertyValue to actually format them instead of returning "".
+			const FProperty* ColorProperty = First->GetClass()->FindPropertyByName(FName(TEXT("ColorAndOpacity")));
+			TestNotNull(TEXT("ColorAndOpacity property found"), ColorProperty);
+			if (!ColorProperty) return;
+			const FString ExpectedValue = FWidgetPropertyReflectionUtils::ExportPropertyValue(ColorProperty, First);
+			TestFalse(TEXT("sanity: the value this test compares against is itself non-empty"), ExpectedValue.IsEmpty());
+
+			// No filter: ColorAndOpacity is looked up by name below, so the other properties emitted
+			// alongside it do not matter.
+			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
+				TestBP, First, /*MaxDepth=*/0, /*PropertyNameFilter=*/TEXT(""),
+				/*bSkipDefaultValues=*/false, /*bIncludeFullDescription=*/false);
+
+			TestEqual(TEXT("only First in scope (MaxDepth=0)"), Result.Widgets.Num(), 1);
+			if (Result.Widgets.Num() != 1) return;
+
+			const FWidgetDescriptionEntry& Entry = Result.Widgets[0];
+			const FWidgetPropertyEntry* ColorEntry = Entry.Properties.FindByPredicate(
+				[](const FWidgetPropertyEntry& PropertyEntry) { return PropertyEntry.PropertyName == TEXT("ColorAndOpacity"); });
+
+			TestNotNull(TEXT("default-matching ColorAndOpacity still appears"), ColorEntry);
+			if (!ColorEntry) return;
+
+			TestFalse(TEXT("ExportedValue is not empty for a default-valued property"), ColorEntry->ExportedValue.IsEmpty());
+			TestEqual(TEXT("ExportedValue matches ExportPropertyValue's own output"), ColorEntry->ExportedValue, ExpectedValue);
+		});
+
+		It("omits the Slot object path from default output", [this]()
+		{
+			UTextBlock* First = Cast<UTextBlock>(TestBP->WidgetTree->FindWidget(FName(TEXT("First"))));
+			TestNotNull(TEXT("First found"), First);
+			if (!First) return;
+
+			// Default params: PropertyNameFilter=TEXT(""), bSkipDefaultValues=true.
+			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(TestBP, First);
+
+			TestTrue(TEXT("First is in scope"), Result.Widgets.Num() > 0);
+			for (const FWidgetDescriptionEntry& Entry : Result.Widgets)
+			{
+				const bool bHasSlotProperty = Entry.Properties.ContainsByPredicate(
+					[](const FWidgetPropertyEntry& PropertyEntry) { return PropertyEntry.PropertyName == TEXT("Slot"); });
+				TestFalse(TEXT("Slot object path absent from Properties by default"), bHasSlotProperty);
+			}
+		});
+	});
+
 	Describe("bIncludeFullDescription toggle", [this]()
 	{
 		BeforeEach([this]()
@@ -155,7 +251,7 @@ void FDescribeWidgetTest::Define()
 		It("false leaves Description empty while Widgets stays fully populated", [this]()
 		{
 			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
-				TestBP, nullptr, -1, /*bIncludeFullDescription=*/false);
+				TestBP, nullptr, -1, TEXT(""), true, /*bIncludeFullDescription=*/false);
 
 			TestTrue(TEXT("Description empty"), Result.Description.IsEmpty());
 			TestEqual(TEXT("Widgets still fully populated"), Result.Widgets.Num(), 4);
@@ -164,7 +260,7 @@ void FDescribeWidgetTest::Define()
 		It("true populates Description with Widgets[N] <-> line[N] correlation", [this]()
 		{
 			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
-				TestBP, nullptr, -1, /*bIncludeFullDescription=*/true);
+				TestBP, nullptr, -1, TEXT(""), true, /*bIncludeFullDescription=*/true);
 
 			TestFalse(TEXT("Description non-empty"), Result.Description.IsEmpty());
 			TestEqual(TEXT("Widgets still fully populated"), Result.Widgets.Num(), 4);
@@ -199,7 +295,7 @@ void FDescribeWidgetTest::Define()
 			SelectedOptionProperty->SetPropertyValue_InContainer(Combo, TEXT("FirstLine\nSecondLine\\nThird"));
 
 			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
-				TestBP, nullptr, -1, /*bIncludeFullDescription=*/true);
+				TestBP, nullptr, -1, TEXT(""), true, /*bIncludeFullDescription=*/true);
 
 			TArray<FString> Lines;
 			Result.Description.ParseIntoArrayLines(Lines, /*bCullEmpty=*/true);
@@ -266,7 +362,7 @@ void FDescribeWidgetTest::Define()
 			TestEqual(TEXT("StartWidget host is found"), Result.Widgets[0].NamedSlotHost.Get(), Host);
 
 			const FWidgetDescriptionResult FullResult = UWidgetStaticAnalysisToolset::DescribeWidget(
-				TestBP, Slotted, -1, /*bIncludeFullDescription=*/true);
+				TestBP, Slotted, -1, TEXT(""), true, /*bIncludeFullDescription=*/true);
 			TArray<FString> Lines;
 			FullResult.Description.ParseIntoArrayLines(Lines, /*bCullEmpty=*/true);
 			TestFalse(TEXT("Description lines are produced"), Lines.IsEmpty());
@@ -289,7 +385,7 @@ void FDescribeWidgetTest::Define()
 		It("tags named-slot content in the Description text", [this]()
 		{
 			const FWidgetDescriptionResult Result = UWidgetStaticAnalysisToolset::DescribeWidget(
-				TestBP, nullptr, -1, /*bIncludeFullDescription=*/true);
+				TestBP, nullptr, -1, TEXT(""), true, /*bIncludeFullDescription=*/true);
 
 			TArray<FString> Lines;
 			Result.Description.ParseIntoArrayLines(Lines, /*bCullEmpty=*/true);

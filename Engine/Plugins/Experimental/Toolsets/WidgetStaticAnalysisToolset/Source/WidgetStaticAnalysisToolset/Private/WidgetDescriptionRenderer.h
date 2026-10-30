@@ -24,6 +24,8 @@ public:
 	 *
 	 * @param StartWidget              Root of the description; nullptr describes the whole tree.
 	 * @param MaxDepth                 Levels below StartWidget to include; -1 for no limit.
+	 * @param PropertyNameFilter       Substring match against property name; TEXT("") matches every property.
+	 * @param bSkipDefaultValues       When true (default), a property whose value matches the class default is excluded.
 	 * @param bIncludeFullDescription  When true, populates Description (verbose per-property text,
 	 *                                 one line per entry in Widgets, 1:1 correlated by index); when
 	 *                                 false, Description stays empty and Widgets is still fully populated.
@@ -32,5 +34,7 @@ public:
 		const UWidgetBlueprint* WidgetBlueprint,
 		const UWidget* StartWidget = nullptr,
 		int32 MaxDepth = -1,
+		const FString& PropertyNameFilter = TEXT(""),
+		bool bSkipDefaultValues = true,
 		bool bIncludeFullDescription = false);
 };

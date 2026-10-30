@@ -8,6 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Extensions/UIComponent.h"
+#include "Math/Color.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
@@ -39,6 +40,90 @@ struct FWidgetPropertyEntry
 
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
 	FString ExportedValue;
+};
+
+/**
+ * Which interactable state an FWidgetComposedColorEntry describes. Non-interactable widget kinds
+ * (Border, Image, Text) always report a single Normal entry -- their own OnPaint never branches on
+ * interaction state (only SButton, and SCheckBox's ToggleButton mode, do).
+ */
+UENUM(BlueprintType)
+enum class EWidgetComposedColorState : uint8
+{
+	Normal,
+	Hovered,
+	Pressed,
+	Disabled,
+};
+
+/** Why one composition factor could not be resolved to a concrete linear colour. */
+UENUM(BlueprintType)
+enum class EColorResolutionGapKind : uint8
+{
+	/** An FSlateColor factor whose ColorUseRule is Foreground/Foreground_Subdued/UseStyle -- it
+	 *  resolves from the runtime widget style, not a stored value. */
+	NonSpecifiedColorMode,
+	/** An FSlateColor factor whose ColorUseRule is ColorTable -- ColorTableId is a private,
+	 *  non-UPROPERTY field, so it is never serialized and cannot be trusted. */
+	UnserializedColorTable,
+	/** A brush factor carries a texture or material ResourceObject, or a whole FSlateBrush/colour is
+	 *  supplied by a bound Blueprint function rather than a static value. */
+	MaterialOrTextureResource,
+	/** An ancestor's own contribution to the compounded tint could not be resolved: the ancestor's
+	 *  ColorAndOpacity/ContentColorAndOpacity/RenderOpacity is bound, or the widget sits in a named slot
+	 *  whose host's own tree around the slot is not walked. */
+	UnresolvedAncestorChain,
+	/** The widget's OWN colour/brush/opacity factor is driven at runtime by a legacy property binding or
+	 *  an enabled MVVM binding -- not an ancestor-chain problem, the widget's own value is dynamic. */
+	OwnColorDelegateBound,
+	/** The Widget Blueprint's own UserWidget ColorAndOpacity or RenderOpacity is not neutral. It tints
+	 *  every widget in the tree, and a placed instance can override it, so it is not folded in. */
+	OwnerWidgetTint,
+	/** The brush's DrawAs is NoDrawType, so Slate draws nothing for this factor. */
+	BrushNotDrawn,
+	/** The widget is a native subclass of the formula's widget class (for example a CommonUI text or
+	 *  button), which may apply colour from its own style at runtime. */
+	StyleDrivenSubclass,
+};
+
+/** One unresolved factor in an FWidgetComposedColorEntry's composition chain. */
+USTRUCT(BlueprintType)
+struct FWidgetColorResolutionGap
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
+	EColorResolutionGapKind Kind = EColorResolutionGapKind::NonSpecifiedColorMode;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
+	FString Detail;
+};
+
+/** One interactable-state row of a widget's composed rendered colour (FWidgetComposedColorResolver). */
+USTRUCT(BlueprintType)
+struct FWidgetComposedColorEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
+	EWidgetComposedColorState State = EWidgetComposedColorState::Normal;
+
+	/** True only when every factor resolved. When false, ComposedLinearColor is opaque black and means nothing. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
+	bool bResolved = false;
+
+	/** Product of CompositionFactors, in evaluation order. Only meaningful when bResolved. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
+	FLinearColor ComposedLinearColor = FLinearColor::Black;
+
+	/** Ordered, e.g. ["Brush.TintColor", "AncestorColorAndOpacityTint", "BackgroundColor"]; always populated,
+	 *  even when Gaps is not empty. AncestorColorAndOpacityTint includes the RenderOpacity of the widget and its ancestors. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
+	TArray<FString> CompositionFactors;
+
+	/** One entry per factor that could not be resolved; empty when bResolved. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
+	TArray<FWidgetColorResolutionGap> Gaps;
 };
 
 /**
@@ -100,6 +185,11 @@ struct FWidgetDescriptionEntry
 	/** The widget's Slot object's reflected properties (padding, alignment, anchors, ...). */
 	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
 	TArray<FWidgetPropertyEntry> SlotProperties;
+
+	/** Composed rendered colour per interactable state; empty when no known formula for this widget kind,
+	 *  or when DescribeWidget's bIncludeComposedColors is false. */
+	UPROPERTY(BlueprintReadOnly, Category = "WidgetStaticAnalysis")
+	TArray<FWidgetComposedColorEntry> ComposedColors;
 };
 
 /** Return value of DescribeWidget. */

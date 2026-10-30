@@ -7,6 +7,7 @@
 #include "MVVMViewModelBase.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorSubsystem.h"
+#include "WidgetComposedColorResolver.h"
 #include "WidgetConnectionMapper.h"
 #include "WidgetDescriptionRenderer.h"
 #include "WidgetPropertyOriginScanner.h"
@@ -15,7 +16,8 @@
 DEFINE_LOG_CATEGORY_STATIC(LogWidgetStaticAnalysisToolset, Log, All);
 
 FWidgetDescriptionResult UWidgetStaticAnalysisToolset::DescribeWidget(const UWidgetBlueprint* WidgetBlueprint,
-	const UWidget* StartWidget, int32 MaxDepth, bool bIncludeFullDescription)
+	const UWidget* StartWidget, int32 MaxDepth, const FString& PropertyNameFilter, bool bSkipDefaultValues,
+	bool bIncludeFullDescription, bool bIncludeComposedColors)
 {
 	if (!WidgetBlueprint)
 	{
@@ -41,7 +43,19 @@ FWidgetDescriptionResult UWidgetStaticAnalysisToolset::DescribeWidget(const UWid
 		MaxDepth = -1;
 	}
 
-	return FWidgetDescriptionRenderer::RenderDescription(WidgetBlueprint, StartWidget, MaxDepth, bIncludeFullDescription);
+	FWidgetDescriptionResult Result = FWidgetDescriptionRenderer::RenderDescription(WidgetBlueprint, StartWidget, MaxDepth,
+		PropertyNameFilter, bSkipDefaultValues, bIncludeFullDescription);
+
+	if (bIncludeComposedColors)
+	{
+		const FWidgetComposedColorResolverContext ColorContext = FWidgetComposedColorResolver::MakeContext(WidgetBlueprint);
+		for (FWidgetDescriptionEntry& Entry : Result.Widgets)
+		{
+			Entry.ComposedColors = FWidgetComposedColorResolver::Resolve(Entry.Widget, ColorContext);
+		}
+	}
+
+	return Result;
 }
 
 int32 UWidgetStaticAnalysisToolset::GetWidgetTreeDepth(const UWidgetBlueprint* WidgetBlueprint, const UWidget* StartWidget)
