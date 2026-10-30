@@ -30,7 +30,7 @@
 static TArray<uint8> LZ4Compress(const TArray<uint8>& InData);
 static bool LZ4Decompress(const TArray<uint8>& CompressedData, int32 UncompressedSize, TArray<uint8>& OutData);
 
-static float GPredictsReplicationDelaySeconds = 0.1f;
+static float GPredictsReplicationDelaySeconds = 0;
 static FAutoConsoleVariableRef CVarPredictsReplicationDelaySeconds(
 	TEXT("Verse.Predicts.ReplicationDelaySeconds"),
 	GPredictsReplicationDelaySeconds,
