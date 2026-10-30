@@ -1170,6 +1170,8 @@ void FMeshTerrainModeToolkit::LoadPresetFromCollection(const int32 PresetIndex, 
 
 		Preset.PerToolPresets[Tool.GetClass()->GetName()].NamedPresets[PresetIndex].LoadStoredPropertyData(PropertySets);
 
+		// Preset values bypass the details panel, so refresh its cached per-property state
+		InvalidateCachedDetailPanelState(nullptr);
 	});
 }
 
@@ -1194,7 +1196,15 @@ void FMeshTerrainModeToolkit::CreateNewPresetInCollection(const FString& PresetL
 		FInteractiveToolPresetDefinition PresetValuesToCreate;
 		if (PresetLabel.IsEmpty())
 		{
-			PresetValuesToCreate.Label = FString::Printf(TEXT("Unnamed_Preset-%d"), Preset.PerToolPresets.FindOrAdd(Tool.GetClass()->GetName()).NamedPresets.Num()+1);
+			// First "Unnamed_Preset-N" that none of this tool's presets in the collection uses
+			const TArray<FInteractiveToolPresetDefinition>& ExistingPresets = Preset.PerToolPresets.FindOrAdd(Tool.GetClass()->GetName()).NamedPresets;
+			int32 Suffix = 1;
+			FString Candidate = FString::Printf(TEXT("Unnamed_Preset-%d"), Suffix);
+			while (ExistingPresets.ContainsByPredicate([&Candidate](const FInteractiveToolPresetDefinition& Def) { return Def.Label == Candidate; }))
+			{
+				Candidate = FString::Printf(TEXT("Unnamed_Preset-%d"), ++Suffix);
+			}
+			PresetValuesToCreate.Label = Candidate;
 		}
 		else
 		{
@@ -1335,6 +1345,10 @@ void FMeshTerrainModeToolkit::UpdateActiveToolProperties()
 void FMeshTerrainModeToolkit::InvalidateCachedDetailPanelState(UObject* ChangedObject)
 {
 	ModeDetailsView->InvalidateCachedState();
+	if (SectionedDetailsView.IsValid())
+	{
+		SectionedDetailsView->InvalidateCachedState();
+	}
 }
 
 

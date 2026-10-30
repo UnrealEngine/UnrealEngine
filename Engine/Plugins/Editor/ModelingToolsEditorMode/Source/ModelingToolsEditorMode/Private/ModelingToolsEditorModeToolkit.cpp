@@ -1519,6 +1519,8 @@ void FModelingToolsEditorModeToolkit::LoadPresetFromCollection(const int32 Prese
 
 		Preset.PerToolPresets[Tool.GetClass()->GetName()].NamedPresets[PresetIndex].LoadStoredPropertyData(PropertySets);
 
+		// Preset values bypass the details panel, so refresh its cached per-property state
+		InvalidateCachedDetailPanelState(nullptr);
 	});
 }
 
@@ -1543,7 +1545,15 @@ void FModelingToolsEditorModeToolkit::CreateNewPresetInCollection(const FString&
 		FInteractiveToolPresetDefinition PresetValuesToCreate;
 		if (PresetLabel.IsEmpty())
 		{
-			PresetValuesToCreate.Label = FString::Printf(TEXT("Unnamed_Preset-%d"), Preset.PerToolPresets.FindOrAdd(Tool.GetClass()->GetName()).NamedPresets.Num()+1);
+			// First "Unnamed_Preset-N" that none of this tool's presets in the collection uses
+			const TArray<FInteractiveToolPresetDefinition>& ExistingPresets = Preset.PerToolPresets.FindOrAdd(Tool.GetClass()->GetName()).NamedPresets;
+			int32 Suffix = 1;
+			FString Candidate = FString::Printf(TEXT("Unnamed_Preset-%d"), Suffix);
+			while (ExistingPresets.ContainsByPredicate([&Candidate](const FInteractiveToolPresetDefinition& Def) { return Def.Label == Candidate; }))
+			{
+				Candidate = FString::Printf(TEXT("Unnamed_Preset-%d"), ++Suffix);
+			}
+			PresetValuesToCreate.Label = Candidate;
 		}
 		else
 		{
