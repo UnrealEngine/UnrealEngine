@@ -9,6 +9,7 @@
 #include "Misc/Base64.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
+#include "Misc/Paths.h"
 #include "Templates/Casts.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -30,6 +31,12 @@ using namespace UE::AIAssistant;
 namespace
 {
 	const FString ConfiguredCommand(TEXT("run-agent"));
+
+	// One field makes JSON text comparisons independent of object field order.
+	const FString ConfiguredMcpServers(TEXT("[{\"name\":\"unreal\"}]"));
+
+	// A distinct server name distinguishes editor discovery from explicit configuration.
+	const FString EditorMcpServersRawJson(TEXT("[{\"name\":\"unreal-mcp\"}]"));
 
 	// The euro sign takes three UTF-8 bytes and one TCHAR.
 	const uint32 MultiByteCharacter = 0x20AC;
@@ -63,16 +70,33 @@ BEGIN_DEFINE_SPEC(FAIAssistantAgentProcessHostTest,
 	class FHarness
 	{
 	public:
-		// To omit the configured agent, pass false.
-		explicit FHarness(bool bConfigureAgent = true)
+		// To omit the configured agent, pass false. InEditorMcpServers stands in for the editor's
+		// MCP server. When it is unset, the host gets no finder, as in a host without an editor.
+		explicit FHarness(
+			const FString& McpServersRawJson = FString(),
+			bool bConfigureAgent = true,
+			TOptional<FString> InEditorMcpServers = {}) :
+			EditorMcpServers(MoveTemp(InEditorMcpServers))
 		{
 			FConfig Config;
 			if (bConfigureAgent)
 			{
 				Config.Agent.Emplace().Command = ConfiguredCommand;
 			}
+			Config.McpServersRawJson = McpServersRawJson;
+
+			FEditorMcpServersFinder FindEditorMcpServers;
+			if (EditorMcpServers.IsSet())
+			{
+				FindEditorMcpServers = [this]() -> TOptional<FString>
+				{
+					++NumFindEditorMcpServersCalls;
+					return EditorMcpServers;
+				};
+			}
 			Host = MakeUnique<FAgentProcessHost>(
-				Executor, Binder, MoveTemp(Config), ProcessFactory.Get(), UnbindDelegate);
+				Executor, Binder, MoveTemp(Config), ProcessFactory.Get(), UnbindDelegate,
+				MoveTemp(FindEditorMcpServers));
 
 			if (const FFakeWebJavaScriptDelegateBinder::BoundObject* Bound =
 					Binder.BoundObjects.Find(UAIAssistantAgentProcessDelegate::Name))
@@ -82,6 +106,11 @@ BEGIN_DEFINE_SPEC(FAIAssistantAgentProcessHostTest,
 		}
 
 		// Check PageObject before invoking the page's delegate methods.
+		void Environment(const FString& RequestId)
+		{
+			FAgentProcessDelegateAccessor::CallEnvironment(*PageObject, RequestId);
+		}
+
 		void Open(const FString& RequestId)
 		{
 			FAgentProcessDelegateAccessor::CallOpen(*PageObject, RequestId);
@@ -134,6 +163,8 @@ BEGIN_DEFINE_SPEC(FAIAssistantAgentProcessHostTest,
 		FFakeWebJavaScriptDelegateBinder Binder;
 		FSimpleMulticastDelegate UnbindDelegate;
 		FFakeAgentProcessFactory ProcessFactory;
+		TOptional<FString> EditorMcpServers;
+		int32 NumFindEditorMcpServersCalls = 0;
 		TUniquePtr<FAgentProcessHost> Host;
 
 		// Null if the host did not bind the delegate.
@@ -177,10 +208,130 @@ void FAIAssistantAgentProcessHostTest::Define()
 			// A page call that arrives after shutdown must not reach the host.
 			Harness.Open(TEXT("8"));
 			TestEqual(TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), 1);
+			Harness.Environment(TEXT("9"));
+			TestEqual(
+				TEXT("NumEnvironmentEvents"), Harness.EventsOfKind(TEXT("environment")).Num(), 0);
 
 			// Exercise destruction after the explicit shutdown callback has released the binding.
 			Harness.Host.Reset();
 			TestEqual(TEXT("NumCloseCallsAfterDestruction"), Agent.NumCloseCalls, 1);
+		});
+	});
+
+	Describe(TEXT("Environment"), [this]() -> void
+	{
+		It(TEXT("Answers with the project directory and the configured MCP servers"),
+			[this]() -> void
+		{
+			FHarness Harness{ConfiguredMcpServers, /*bConfigureAgent=*/true, EditorMcpServersRawJson};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Environment(TEXT("7"));
+
+			const TArray<FAgentProcessEvent> Events = Harness.EventsOfKind(TEXT("environment"));
+			if (!TestEqual(TEXT("NumEvents"), Events.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("requestId"), OrEmpty(Events[0].RequestId), TEXT("7"));
+			TestEqual(
+				TEXT("workingDirectory"),
+				OrEmpty(Events[0].WorkingDirectory),
+				FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+			// The page reads this key, and reading it back through the same struct would hide a rename.
+			TestTrue(
+				TEXT("NamesWorkingDirectory"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(TEXT("\"workingDirectory\":")));
+
+			// The serializer does not read mcpServers back from its raw array, so inspect the text.
+			TestTrue(
+				TEXT("CarriesOnlyConfiguredMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(
+					TEXT("\"mcpServers\":") + ConfiguredMcpServers));
+			// The editor branch logs its descriptor, so configured servers must never reach it.
+			TestEqual(TEXT("NumFinderCalls"), Harness.NumFindEditorMcpServersCalls, 0);
+		});
+
+		It(TEXT("Answers with no MCP server when configuration lists none on purpose"),
+			[this]() -> void
+		{
+			FHarness Harness{TEXT("[]"), /*bConfigureAgent=*/true, EditorMcpServersRawJson};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Environment(TEXT("7"));
+
+			if (!TestEqual(
+					TEXT("NumEvents"), Harness.Executor.ExecutedJavaScriptText.Num(), 1))
+			{
+				return;
+			}
+			TestTrue(
+				TEXT("CarriesEmptyMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(TEXT("\"mcpServers\":[]")));
+			TestEqual(TEXT("NumFinderCalls"), Harness.NumFindEditorMcpServersCalls, 0);
+		});
+
+		It(TEXT("Answers with the editor's MCP server when configuration names none"),
+			[this]() -> void
+		{
+			FHarness Harness{FString(), /*bConfigureAgent=*/true, EditorMcpServersRawJson};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("given the editor's MCP server"),
+				ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+
+			Harness.Environment(TEXT("7"));
+			Harness.Environment(TEXT("8"));
+
+			if (!TestEqual(
+					TEXT("NumEvents"), Harness.Executor.ExecutedJavaScriptText.Num(), 2))
+			{
+				return;
+			}
+			const FString ExpectedMcpServers = TEXT("\"mcpServers\":") + EditorMcpServersRawJson;
+			TestTrue(
+				TEXT("FirstCarriesEditorMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(ExpectedMcpServers));
+			TestTrue(
+				TEXT("SecondCarriesEditorMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[1].Contains(ExpectedMcpServers));
+		});
+
+		It(TEXT("Answers with an empty list and warns once when the host has no MCP server"),
+			[this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("has no editor tools"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+
+			Harness.Environment(TEXT("7"));
+			Harness.Environment(TEXT("8"));
+
+			if (!TestEqual(
+					TEXT("NumEvents"), Harness.Executor.ExecutedJavaScriptText.Num(), 2))
+			{
+				return;
+			}
+			TestTrue(
+				TEXT("FirstCarriesEmptyMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(TEXT("\"mcpServers\":[]")));
+			TestTrue(
+				TEXT("SecondCarriesEmptyMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[1].Contains(TEXT("\"mcpServers\":[]")));
 		});
 	});
 
@@ -234,7 +385,7 @@ void FAIAssistantAgentProcessHostTest::Define()
 
 		It(TEXT("Rejects an open request when no agent is configured"), [this]() -> void
 		{
-			FHarness Harness{/*bConfigureAgent=*/false};
+			FHarness Harness{FString(), /*bConfigureAgent=*/false};
 			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
 			{
 				return;

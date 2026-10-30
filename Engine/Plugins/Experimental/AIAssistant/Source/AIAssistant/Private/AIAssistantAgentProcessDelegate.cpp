@@ -16,9 +16,18 @@ void UAIAssistantAgentProcessDelegate::Unbind()
 	ScopedWebJavaScriptDelegateBinder.Reset();
 	// The UObject can outlive the host until garbage collection.
 	// Clear callbacks that capture the host.
+	OnEnvironment = nullptr;
 	OnOpen = nullptr;
 	OnWrite = nullptr;
 	OnClose = nullptr;
+}
+
+void UAIAssistantAgentProcessDelegate::Environment(const FString& RequestId)
+{
+	if (OnEnvironment)
+	{
+		OnEnvironment(RequestId);
+	}
 }
 
 void UAIAssistantAgentProcessDelegate::Open(const FString& RequestId)

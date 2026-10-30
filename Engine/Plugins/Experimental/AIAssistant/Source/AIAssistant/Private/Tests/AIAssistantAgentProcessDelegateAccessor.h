@@ -11,6 +11,12 @@ namespace UE::AIAssistant
 	class FAgentProcessDelegateAccessor
 	{
 	public:
+		static void CallEnvironment(
+			UAIAssistantAgentProcessDelegate& Delegate, const FString& RequestId)
+		{
+			Delegate.Environment(RequestId);
+		}
+
 		static void CallOpen(
 			UAIAssistantAgentProcessDelegate& Delegate, const FString& RequestId)
 		{

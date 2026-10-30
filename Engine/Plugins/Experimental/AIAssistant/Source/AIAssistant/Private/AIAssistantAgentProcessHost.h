@@ -8,6 +8,7 @@
 #include "Misc/Optional.h"
 #include "Serialization/JsonSerializable.h"
 #include "Serialization/JsonSerializerMacros.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 #include "UObject/StrongObjectPtr.h"
@@ -24,9 +25,10 @@ namespace UE::AIAssistant
 	// Agent event serialized for the web page. Unset optional fields are omitted from JSON.
 	struct FAgentProcessEvent : public FJsonSerializable
 	{
-		// "opened", "output", "exited", or "error".
+		// "environment", "opened", "output", "exited", or "error".
 		FString Kind;
-		// Matches "opened" and "error" replies to the page's pending request promise.
+		// Matches "environment", "opened" and "error" replies to the page's pending request
+		// promise.
 		TOptional<FString> RequestId;
 		// The channel this concerns. Absent on an "error" raised before a channel existed.
 		TOptional<FString> ChannelId;
@@ -37,6 +39,12 @@ namespace UE::AIAssistant
 		TOptional<int32> Code;
 		// What went wrong, on "error".
 		TOptional<FString> Message;
+		// Absolute project directory for resolving relative paths in the agent session, on
+		// "environment".
+		TOptional<FString> WorkingDirectory;
+		// JSON array of configured MCP descriptors or the editor MCP default, on "environment".
+		// Omitted from JSON when empty.
+		FString McpServersRawJson;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("kind", Kind);
@@ -45,8 +53,15 @@ namespace UE::AIAssistant
 			JSON_SERIALIZE_OPTIONAL("base64", Base64)
 			JSON_SERIALIZE_OPTIONAL("code", Code)
 			JSON_SERIALIZE_OPTIONAL("message", Message)
+			JSON_SERIALIZE_OPTIONAL("workingDirectory", WorkingDirectory)
+			JSON_SERIALIZE_RAW_JSON_STRING("mcpServers", McpServersRawJson)
 		END_JSON_SERIALIZER
 	};
+
+	// Describes the editor's MCP server as an ACP server array, or returns unset when there is none.
+	// The host logs the array and sends it to the page unchecked, so it must be valid JSON and hold
+	// no credentials.
+	using FEditorMcpServersFinder = TFunction<TOptional<FString>()>;
 
 	// Starts the configured agent and forwards its output to the web page.
 	class FAgentProcessHost
@@ -57,7 +72,8 @@ namespace UE::AIAssistant
 			IWebJavaScriptDelegateBinder& InWebJavaScriptDelegateBinder,
 			FConfig InConfig,
 			FAgentProcessFactory InProcessFactory,
-			FSimpleMulticastDelegate& UnbindDelegate = FCoreDelegates::OnPreExit);
+			FSimpleMulticastDelegate& UnbindDelegate = FCoreDelegates::OnPreExit,
+			FEditorMcpServersFinder InFindEditorMcpServers = {});
 
 		FAgentProcessHost(const FAgentProcessHost&) = delete;
 		FAgentProcessHost& operator=(const FAgentProcessHost&) = delete;
@@ -85,6 +101,7 @@ namespace UE::AIAssistant
 		static const FString OnAgentProcessEventFunctionName;
 
 	private:
+		void HandleEnvironment(const FString& RequestId);
 		void HandleOpen(const FString& RequestId);
 		void HandleWrite(const FString& ChannelId, const FString& Payload);
 		void HandleClose(const FString& ChannelId);
@@ -99,9 +116,14 @@ namespace UE::AIAssistant
 
 		void PushEvent(const FAgentProcessEvent& Event);
 
+		FString GetMcpServersRawJson();
+
 		IWebJavaScriptExecutor& WebJavaScriptExecutor;
 		FConfig Config;
 		FAgentProcessFactory ProcessFactory;
+		FEditorMcpServersFinder FindEditorMcpServers;
+		// Log MCP discovery once per host, although each session requests settings again.
+		bool bLoggedMcpServers = false;
 		TStrongObjectPtr<UAIAssistantAgentProcessDelegate> AgentProcessDelegate;
 		TMap<FString, TSharedRef<IAgentProcess>> ChannelsById;
 		FTSTicker::FDelegateHandle FlushTickerHandle;

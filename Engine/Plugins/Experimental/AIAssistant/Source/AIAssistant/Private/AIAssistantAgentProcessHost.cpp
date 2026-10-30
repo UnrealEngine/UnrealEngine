@@ -5,6 +5,7 @@
 #include "Containers/StringConv.h"
 #include "Misc/Base64.h"
 #include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 
@@ -20,6 +21,8 @@ namespace UE::AIAssistant
 		const FString OutputKind(TEXT("output"));
 		const FString ExitedKind(TEXT("exited"));
 		const FString ErrorKind(TEXT("error"));
+		const FString EnvironmentKind(TEXT("environment"));
+		const FString NoMcpServers(TEXT("[]"));
 		// Batch output on the game-thread ticker to reduce calls across the browser bridge.
 		const float FlushIntervalInSeconds = 0.016f;
 	}
@@ -34,12 +37,19 @@ namespace UE::AIAssistant
 		IWebJavaScriptDelegateBinder& InWebJavaScriptDelegateBinder,
 		FConfig InConfig,
 		FAgentProcessFactory InProcessFactory,
-		FSimpleMulticastDelegate& UnbindDelegate) :
+		FSimpleMulticastDelegate& UnbindDelegate,
+		FEditorMcpServersFinder InFindEditorMcpServers) :
 		WebJavaScriptExecutor(InWebJavaScriptExecutor),
 		Config(MoveTemp(InConfig)),
 		ProcessFactory(MoveTemp(InProcessFactory)),
+		FindEditorMcpServers(MoveTemp(InFindEditorMcpServers)),
 		AgentProcessDelegate(NewObject<UAIAssistantAgentProcessDelegate>())
 	{
+		AgentProcessDelegate->OnEnvironment =
+			[this](const FString& RequestId) -> void
+			{
+				HandleEnvironment(RequestId);
+			};
 		AgentProcessDelegate->OnOpen =
 			[this](const FString& RequestId) -> void
 			{
@@ -94,6 +104,47 @@ namespace UE::AIAssistant
 			Channel.Value->Close();
 		}
 		ChannelsById.Empty();
+	}
+
+	void FAgentProcessHost::HandleEnvironment(const FString& RequestId)
+	{
+		FAgentProcessEvent Event;
+		Event.Kind = EnvironmentKind;
+		Event.RequestId = RequestId;
+		// The agent can start in a different working directory, so send an absolute project path.
+		Event.WorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+		Event.McpServersRawJson = GetMcpServersRawJson();
+		PushEvent(Event);
+	}
+
+	FString FAgentProcessHost::GetMcpServersRawJson()
+	{
+		// An empty list in configuration is a choice, so only a missing one falls back.
+		if (!Config.McpServersRawJson.IsEmpty())
+		{
+			return Config.McpServersRawJson;
+		}
+		const TOptional<FString> EditorMcpServers =
+			FindEditorMcpServers ? FindEditorMcpServers() : TOptional<FString>();
+		if (!bLoggedMcpServers)
+		{
+			bLoggedMcpServers = true;
+			if (EditorMcpServers.IsSet())
+			{
+				UE_LOGF(
+					LogAIAssistant, Display,
+					"The agent is given the editor's MCP server: %ls",
+					*EditorMcpServers.GetValue());
+			}
+			else
+			{
+				UE_LOGF(
+					LogAIAssistant, Warning,
+					"The agent has no editor tools, because this host has no MCP server. List MCP "
+					"servers under \"mcp_servers\" in the assistant configuration.");
+			}
+		}
+		return EditorMcpServers.Get(NoMcpServers);
 	}
 
 	void FAgentProcessHost::HandleOpen(const FString& RequestId)
