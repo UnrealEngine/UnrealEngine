@@ -1429,7 +1429,7 @@ void FModelContextProtocolRequestTests::Define()
 
 	It("InitializationSelection", [this]()
 	{
-		for (const FString HeaderVersion : {TEXT("2024-11-05"), TEXT("2025-06-18")})
+		for (const FString HeaderVersion : {TEXT("2024-11-05"), TEXT("2025-06-18"), TEXT("2025-11-25"), TEXT("2026-07-28")})
 		{
 			Tests::RunTestCase(*this, FString::Printf(TEXT("negotiates from the body when the header version is '%s'"), *HeaderVersion), [this, HeaderVersion]()
 			{
@@ -1453,6 +1453,7 @@ void FModelContextProtocolRequestTests::Define()
 		{
 			Tests::RunTestCase(*this, FString::Printf(TEXT("rejects invalid initialization header '%s'"), *HeaderVersion), [this, HeaderVersion]()
 			{
+				GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion = EProtocolVersion::Version2025_11_25;
 				FModelContextProtocolServer Server;
 				FHttpServerRequest Request = MakeRequest(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"client\",\"version\":\"1\"}}}"));
 				Request.Headers.Add(TEXT("Mcp-Protocol-Version"), {HeaderVersion});
