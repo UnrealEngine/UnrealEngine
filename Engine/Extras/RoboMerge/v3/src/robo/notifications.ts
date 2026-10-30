@@ -78,11 +78,17 @@ export async function postMessageToChannel(message: string, channel: string, sty
 // make a Slack notification link for a user
 function atifyUser(user: string) {
 	// don't @ names of bots (currently making them tt style for Slack)
-	return isUserAKnownBot(user) ? `\`${user}\`` : isUserSlackGroup(user) ? user : '@' + user
+	return isUserAKnownBot(user) ? `\`${user}\`` : isUserSlackGroup(user) ? slackMention(user) : '@' + user
 }
 
 export function isUserSlackGroup(user: string) {
 	return user.startsWith('@') || user.startsWith('<')
+}
+
+/** Slack no longer parses a labelled user mention (<@ID|label>), so drop the label; the web page still shows it */
+export function slackMention(user: string) {
+	// callers can pass a null owner/triager despite the type
+	return user && user.replace(/<@(\w+)\|[^>]*>/g, '<@$1>')
 }
 
 function formatDuration(durationSeconds: number) {
@@ -133,7 +139,7 @@ function formatResolution(info: PersistentConflict) {
 	if (resolver === info.author) {
 		bits.push(info.resolvingAuthor!, info.resolution!, 'own change')
 		if (overriddenOwner) {
-			bits.push('on behalf of', info.owner)
+			bits.push('on behalf of', slackMention(info.owner))
 		}
 	}
 	else {
@@ -141,7 +147,7 @@ function formatResolution(info: PersistentConflict) {
 		if (!resolver) {
 			// don't know who skipped (shouldn't happen) - notify owner
 			if (overriddenOwner) {
-				bits.push(`(owner: ${info.owner})`)
+				bits.push(`(owner: ${slackMention(info.owner)})`)
 			}
 		}
 		else if (info.owner === resolver) {
@@ -506,7 +512,7 @@ export class SlackMessages {
 		return slackUser 
 		? `<@${slackUser}>` 
 		: isUserSlackGroup(owner)
-			? owner 
+			? slackMention(owner)
 			: isUserAKnownBot(owner)
 				? ""
 				: `@${owner}`
@@ -648,7 +654,7 @@ export class BotNotifications implements BotEventHandler {
 				this.botNotificationsLogger.error(`Unable to look up email address for triager ${triager}`)
 			}
 		}
-		return triager
+		return slackMention(triager)
 	}
 
 	/** Conflict */
@@ -1037,7 +1043,7 @@ export class BotNotifications implements BotEventHandler {
 					if (!exclusiveLockSlackUser) {
 						exclusiveLockSlackUser = `@${exclusiveLockUser.user} `
 					}
-					file.initial_comment = `${exclusiveLockSlackUser} please unlock the files blocking robomerge or work with ${blockage.owner} to resolve the conflict. Hit retry on the blocked stream once the files are unlocked.`
+					file.initial_comment = `${exclusiveLockSlackUser} please unlock the files blocking robomerge or work with ${slackMention(blockage.owner)} to resolve the conflict. Hit retry on the blocked stream once the files are unlocked.`
 				} else {
 					file.initial_comment = 'The following locked files did not have their owner determined and as such those owners may not have been notified'
 				}
@@ -1760,6 +1766,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 		["@x's change was pickled by y.",					'x', 'y'],
 		["x's change was pickled by owner (y).",			'y', 'y'],
 		["x's change was pickled by y on behalf of @z.",	'z', 'y'],
+		["x's change was pickled (owner: <@U1>).",			'<@U1|Some Bot>'],
+		["x's change was pickled by y on behalf of <@U1>.",	'<@U1|Some Bot>', 'y'],
 	]
 
 	let passed = 0
