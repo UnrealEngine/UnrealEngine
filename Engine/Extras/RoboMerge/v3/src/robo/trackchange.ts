@@ -141,9 +141,13 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
     const graph = robo.graph.graph
     let data: TrackChangeResults = {originalCL: initialCL, swarmURL: PerforceContext.getServerContext(robo.roboMergeLogger).swarmURL, changes: {}}
 
+    // First error from a parallel considerCL; once set, no new lookups start.
+    let traceError: unknown = undefined
+
     const deadlineStart = Date.now()
     let timedOut = false
     const deadlineReached = () => {
+        if (traceError !== undefined) return true
         if (timedOut) return true
         if (Date.now() - deadlineStart > TRACKCHANGE_DEADLINE_MS) {
             timedOut = true
@@ -195,7 +199,13 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             let fpIndex = 0
             let dirSliceBegin = 0
             while (true) {
-                filesPromises.push(...dirs.slice(dirSliceBegin, dirSliceBegin+DIRS_PER_SLICE).map(dir => p4.files(`${dir}/...@=${clToConsider.cl}`, FILES_PER_DIR)))
+                filesPromises.push(...dirs.slice(dirSliceBegin, dirSliceBegin+DIRS_PER_SLICE).map(dir => {
+                    const files = p4.files(`${dir}/...@=${clToConsider.cl}`, FILES_PER_DIR)
+                    // The await below still throws the first failure. This only quiets the
+                    // ones behind it, which nothing awaits once that throw has left the loop.
+                    files.catch(() => {})
+                    return files
+                }))
                 while (fpIndex < filesPromises.length) {
                     desc.entries.push(...(await filesPromises[fpIndex]))
                     fpIndex++
@@ -624,7 +634,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         for (const destCL of changeToConsider.destCLs) {
             if (!clsToConsider.find(cl => compareTrackedCL(cl, destCL))) {
                 clsToConsider.push(destCL)
-                changePromises.push(considerCL(destCL))
+                startConsiderCL(destCL)
             }
         }
 
@@ -638,9 +648,26 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         }
     }
 
-    changePromises.push(considerCL(clsToConsider[0]))
+    // considerCL calls run in parallel and add more as they find destinations, so
+    // each catches its own error here: one awaited behind another would otherwise
+    // be an unhandled rejection and take down the whole process.
+    const startConsiderCL = (cl: TrackedCL) => {
+        changePromises.push(considerCL(cl).catch(err => {
+            if (traceError === undefined) {
+                traceError = err
+            }
+        }))
+    }
+
+    startConsiderCL(clsToConsider[0])
     for (const cp of changePromises) {
         await cp
+    }
+
+    if (traceError !== undefined) {
+        const err = isExecP4Error(traceError) ? traceError[0] : traceError
+        logger.printException(err, `trackChange for CL# ${initialCL.cl} failed`)
+        return {success: false, message: `Tracking CL# ${initialCL.cl} failed on a Perforce error. Please try again later.`}
     }
 
     if (timedOut) {
