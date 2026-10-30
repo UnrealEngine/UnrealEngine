@@ -99,6 +99,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"SetPlaybackContext", "ResetPlaybackContext",
 		"SetCurveEditorViewMode", "FrameAllCurves", "FrameCurveEditorSelection",
 		"SetNodeHidden", "SetNodeIsolated", "ShowAllNodes",
+		"CreateNodeGroup", "DeleteNodeGroup", "SetNodeGroupName", "AddNodesToNodeGroup", "RemoveNodesFromNodeGroup", "RemoveNodePathsFromNodeGroup", "SetNodeGroupFilterEnabled",
 		"OpenCinematicViewport", "CloseCinematicViewport", "SetFilmOverlay", "SetFilmOverlayFrameEnabled", "SetFilmOverlayTint", "SetFilmOverlayFrameTint", "SetSafeFrameSize", "SetLetterboxAspectRatio",
 		"SetEmulatedNetworkMask", "SetEmulatedNetworkMaskAsync"
 	};
@@ -109,10 +110,26 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"GetPlaybackContextOptions", "GetPlaybackContext",
 		"GetCurveEditorViewMode",
 		"GetHiddenNodes", "IsNodeHidden", "GetIsolatedNodes", "IsNodeIsolated",
+		"GetNodeGroups", "GetNodeGroupName", "GetNodeGroupNodes", "GetNodeGroupPaths", "IsNodeGroupFilterEnabled",
 		"IsCinematicViewportOpen", "GetOpenCinematicViewports", "GetActiveCinematicViewport", "GetFilmOverlayNames", "GetFilmOverlay", "GetFilmOverlayFrameNames", "IsFilmOverlayFrameEnabled", "GetEnabledFilmOverlayFrames", "GetFilmOverlayTint", "GetFilmOverlayFrameTint", "GetSafeFrameSize", "GetLetterboxAspectRatio",
 		"GetEmulatedNetworkMask"
 	};
-	const TSet<FName> OutlinerNames = { "GetOutlinerNodes", "GetOutlinerPaths", "SetNodesExpandedByPath", "IsNodeExpandedByPath", "ExpandAllOutlinerNodes", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "SetOutlinerSelection", "GetNodeLabel", "SetNodeExpanded", "IsNodeExpanded", "SetNodeMuted", "SetNodeSolo", "GetMutedNodes", "GetSoloedNodes", "SetNodeDeactivated", "GetDeactivatedNodes", "SetNodeLocked", "GetLockedNodes", "SetNodePinned", "GetPinnedNodes", "SetNodeHidden", "GetHiddenNodes", "IsNodeHidden", "SetNodeIsolated", "GetIsolatedNodes", "IsNodeIsolated", "ShowAllNodes" };
+	const TSet<FName> OutlinerNames = {
+		"GetOutlinerTree", "GetOutlinerChildren", "GetOutlinerNodes", "GetOutlinerPaths",
+		"GetOutlinerSelection", "SetOutlinerSelection",
+		"GetSectionsForNodes",
+		"GetNodeLabel",
+		"IsNodeExpanded", "SetNodeExpanded", "IsNodeExpandedByPath", "SetNodesExpandedByPath", "ExpandAllOutlinerNodes",
+		"GetLockedNodes", "SetNodeLocked",
+		"GetPinnedNodes", "SetNodePinned",
+		"GetMutedNodes", "SetNodeMuted",
+		"GetSoloedNodes", "SetNodeSolo",
+		"GetDeactivatedNodes", "SetNodeDeactivated",
+		"GetHiddenNodes", "IsNodeHidden", "SetNodeHidden", "ShowAllNodes",
+		"GetIsolatedNodes", "IsNodeIsolated", "SetNodeIsolated",
+		"CreateNodeGroup", "DeleteNodeGroup", "GetNodeGroups", "GetNodeGroupNodes", "GetNodeGroupPaths", "AddNodesToNodeGroup", "RemoveNodesFromNodeGroup", "RemoveNodePathsFromNodeGroup",
+		"GetNodeGroupName", "SetNodeGroupName",
+		"IsNodeGroupFilterEnabled", "SetNodeGroupFilterEnabled" };
 	const TSet<FName> FilmOverlayNames = {
 		"IsCinematicViewportOpen", "OpenCinematicViewport", "CloseCinematicViewport", "GetOpenCinematicViewports", "GetActiveCinematicViewport",
 		"GetFilmOverlayNames", "GetFilmOverlayFrameNames",

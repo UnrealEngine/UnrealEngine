@@ -12,6 +12,7 @@
 #include "LevelSequenceEditorScriptingAccess.h"
 #include "Misc/Guid.h"
 #include "MVVM/Extensions/IDeactivatableExtension.h"
+#include "MVVM/Extensions/IGroupableExtension.h"
 #include "MVVM/Extensions/ILockableExtension.h"
 #include "MVVM/Extensions/IMutableExtension.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
@@ -19,18 +20,21 @@
 #include "MVVM/Extensions/ISelectableExtension.h"
 #include "MVVM/Extensions/ISoloableExtension.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneSequenceID.h"
+#include "ScopedTransaction.h"
 #include "Scripting/OutlinerScriptingObject.h"
 #include "Scripting/SequencerModuleScriptingLayer.h"
 #include "Scripting/ViewModelScriptingStruct.h"
 #include "Templates/Invoke.h"
 #include "UObject/UObjectGlobals.h"
 
+#define LOCTEXT_NAMESPACE "LevelSequenceEditor"
 
 namespace UE::LevelSequenceEditor::OutlinerTools::Private
 {
@@ -48,6 +52,7 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 		Deactivatable,
 		Lockable,
 		Pinnable,
+		Groupable,
 	};
 
 	struct FContext
@@ -210,6 +215,9 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 			return HasExtension<ILockableExtension>(Node);
 		case ENodeCapability::Pinnable:
 			return HasExtension<IPinnableExtension>(Node);
+		case ENodeCapability::Groupable:
+			// What the Add to Group menu offers: folders, object bindings and tracks, plus the rows of a multi-row track
+			return HasExtension<IGroupableExtension>(Node) || HasExtension<ITrackRowExtension>(Node);
 		}
 		return false;
 	}
@@ -408,6 +416,87 @@ namespace UE::LevelSequenceEditor::OutlinerTools::Private
 		}
 
 		return Handles;
+	}
+
+	/** The focused movie scene when InGroup is one of its Sequencer Groups, otherwise null after raising */
+	static UMovieScene* GetMovieSceneOfNodeGroup(const FContext& InContext, UMovieSceneNodeGroup* const InGroup)
+	{
+		if (!InGroup)
+		{
+			RaiseScriptingError(TEXT("A Sequencer Group is required."));
+			return nullptr;
+		}
+
+		UMovieScene* const MovieScene = InContext.Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
+		if (!MovieScene->GetNodeGroups().Contains(InGroup))
+		{
+			RaiseScriptingError(TEXT("The group is not a Sequencer Group of the focused sequence."));
+			return nullptr;
+		}
+
+		return MovieScene;
+	}
+
+	/** Trims InName as the Group Manager trims a committed name, raising when nothing is left */
+	static bool TrimNodeGroupName(const FName InName, FName& OutName)
+	{
+		const FString Trimmed = InName.ToString().TrimStartAndEnd();
+		if (InName.IsNone() || Trimmed.IsEmpty())
+		{
+			RaiseScriptingError(TEXT("A Sequencer Group name must not be empty or blank."));
+			return false;
+		}
+
+		OutName = FName(*Trimmed);
+
+		return true;
+	}
+
+	/** Adds the nodes InHandles resolve to in InGroup, or removes them from it, in one transaction recorded only when a membership changes. Raises and changes nothing when any handle fails to resolve. */
+	static void EditNodeGroupMembers(UMovieSceneNodeGroup* const InGroup, const TArray<FHandle>& InHandles, const bool bInAdd)
+	{
+		FContext Context;
+		if (!GetContext(Context, true) || !GetMovieSceneOfNodeGroup(Context, InGroup))
+		{
+			return;
+		}
+
+		TArray<FNode> Nodes;
+		if (!ResolveNodes(Context, InHandles, bInAdd ? ENodeCapability::Groupable : ENodeCapability::Outliner, Nodes))
+		{
+			return;
+		}
+
+		TArray<FString> Paths;
+		for (const FHandle& Handle : InHandles)
+		{
+			if (InGroup->ContainsNode(Handle.NodePath) != bInAdd)
+			{
+				Paths.AddUnique(Handle.NodePath);
+			}
+		}
+
+		if (Paths.IsEmpty())
+		{
+			return;
+		}
+
+		const FText TransactionText = bInAdd
+			? LOCTEXT("AddNodesToNodeGroup", "Add Nodes to Group")
+			: LOCTEXT("RemoveNodesFromNodeGroup", "Remove Items From Group");
+		const FScopedTransaction Transaction(TransactionText);
+
+		for (const FString& Path : Paths)
+		{
+			if (bInAdd)
+			{
+				InGroup->AddNode(Path);
+			}
+			else
+			{
+				InGroup->RemoveNode(Path);
+			}
+		}
 	}
 
 } // namespace UE::LevelSequenceEditor::OutlinerTools::Private
@@ -861,3 +950,206 @@ bool ULevelSequenceEditorSubsystem::ShowAllNodes()
 
 	return true;
 }
+
+TArray<UMovieSceneNodeGroup*> ULevelSequenceEditorSubsystem::GetNodeGroups() const
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context))
+	{
+		return {};
+	}
+
+	TArray<UMovieSceneNodeGroup*> Groups;
+	for (UMovieSceneNodeGroup* const Group : Context.Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetNodeGroups())
+	{
+		Groups.Add(Group);
+	}
+
+	return Groups;
+}
+
+UMovieSceneNodeGroup* ULevelSequenceEditorSubsystem::CreateNodeGroup(const FName Name, const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	FName TrimmedName;
+	if (!GetContext(Context, true) || !TrimNodeGroupName(Name, TrimmedName))
+	{
+		return nullptr;
+	}
+
+	TArray<FNode> Resolved;
+	if (!ResolveNodes(Context, Nodes, ENodeCapability::Groupable, Resolved))
+	{
+		return nullptr;
+	}
+
+	UMovieSceneNodeGroupCollection& NodeGroups = Context.Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetNodeGroups();
+
+	const FScopedTransaction Transaction(LOCTEXT("CreateNodeGroup", "Create New Group"));
+
+	UMovieSceneNodeGroup* const Group = NewObject<UMovieSceneNodeGroup>(&NodeGroups, NAME_None, RF_Transactional);
+	Group->SetName(TrimmedName);
+	for (const FLevelSequenceOutlinerNodeHandle& Node : Nodes)
+	{
+		Group->AddNode(Node.NodePath);
+	}
+	NodeGroups.AddNodeGroup(Group);
+
+	return Group;
+}
+
+void ULevelSequenceEditorSubsystem::DeleteNodeGroup(UMovieSceneNodeGroup* const Group)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context, true))
+	{
+		return;
+	}
+
+	if (UMovieScene* const MovieScene = GetMovieSceneOfNodeGroup(Context, Group))
+	{
+		const FScopedTransaction Transaction(LOCTEXT("DeleteNodeGroup", "Delete Group"));
+
+		MovieScene->GetNodeGroups().RemoveNodeGroup(Group);
+	}
+}
+
+FName ULevelSequenceEditorSubsystem::GetNodeGroupName(UMovieSceneNodeGroup* const Group) const
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	return GetContext(Context) && GetMovieSceneOfNodeGroup(Context, Group) ? Group->GetName() : NAME_None;
+}
+
+void ULevelSequenceEditorSubsystem::SetNodeGroupName(UMovieSceneNodeGroup* const Group, const FName Name)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	FName TrimmedName;
+	if (!GetContext(Context, true) || !GetMovieSceneOfNodeGroup(Context, Group) || !TrimNodeGroupName(Name, TrimmedName) || Group->GetName() == TrimmedName)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RenameNodeGroup", "Rename Group"));
+
+	Group->SetName(TrimmedName);
+}
+
+TArray<FLevelSequenceOutlinerNodeHandle> ULevelSequenceEditorSubsystem::GetNodeGroupNodes(UMovieSceneNodeGroup* const Group) const
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context) || !GetMovieSceneOfNodeGroup(Context, Group))
+	{
+		return {};
+	}
+
+	TArray<FHandle> Handles;
+
+	const FNodeTree Tree = BuildTree(Context);
+	for (const FNodeEntry& Entry : Tree.Entries)
+	{
+		if (Tree.IsAddressable(Entry) && Group->ContainsNode(Entry.Path))
+		{
+			Handles.Add(MakeHandle(Context, Entry));
+		}
+	}
+
+	return Handles;
+}
+
+TArray<FString> ULevelSequenceEditorSubsystem::GetNodeGroupPaths(UMovieSceneNodeGroup* const Group) const
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context) || !GetMovieSceneOfNodeGroup(Context, Group))
+	{
+		return {};
+	}
+
+	const TArrayView<FString> Nodes = Group->GetNodes();
+	return TArray<FString>(Nodes.GetData(), Nodes.Num());
+}
+
+void ULevelSequenceEditorSubsystem::AddNodesToNodeGroup(UMovieSceneNodeGroup* const Group, const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	EditNodeGroupMembers(Group, Nodes, true);
+}
+
+void ULevelSequenceEditorSubsystem::RemoveNodesFromNodeGroup(UMovieSceneNodeGroup* const Group, const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	EditNodeGroupMembers(Group, Nodes, false);
+}
+
+void ULevelSequenceEditorSubsystem::RemoveNodePathsFromNodeGroup(UMovieSceneNodeGroup* const Group, const TArray<FString>& Paths)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context, true) || !GetMovieSceneOfNodeGroup(Context, Group))
+	{
+		return;
+	}
+
+	TArray<FString> PathsToRemove;
+
+	for (const FString& Path : Paths)
+	{
+		if (Group->ContainsNode(Path))
+		{
+			PathsToRemove.AddUnique(Path);
+		}
+	}
+
+	if (PathsToRemove.IsEmpty())
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveNodesFromNodeGroup", "Remove Items From Group"));
+
+	for (const FString& Path : PathsToRemove)
+	{
+		Group->RemoveNode(Path);
+	}
+}
+
+void ULevelSequenceEditorSubsystem::SetNodeGroupFilterEnabled(UMovieSceneNodeGroup* const Group, const bool bEnabled)
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	if (!GetContext(Context) || !GetMovieSceneOfNodeGroup(Context, Group))
+	{
+		return;
+	}
+
+	Group->SetEnableFilter(bEnabled);
+}
+
+bool ULevelSequenceEditorSubsystem::IsNodeGroupFilterEnabled(UMovieSceneNodeGroup* const Group) const
+{
+	using namespace UE::LevelSequenceEditor::OutlinerTools::Private;
+
+	FContext Context;
+	return GetContext(Context)
+		&& GetMovieSceneOfNodeGroup(Context, Group)
+		&& Group->GetEnableFilter();
+}
+
+#undef LOCTEXT_NAMESPACE

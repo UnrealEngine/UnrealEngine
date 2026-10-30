@@ -77,6 +77,7 @@ class FExtender;
 class FMenuBuilder;
 class UMovieSceneCompiledDataManager;
 class UMovieSceneFolder;
+class UMovieSceneNodeGroup;
 class UMovieSceneSection;
 class UMovieSceneSequence;
 class USequencerModuleScriptingLayer;
@@ -294,6 +295,53 @@ public:
 	/** Show every hidden and isolated node again, as the filter bar's Show All Tracks does */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API bool ShowAllNodes();
+
+	/** The Sequencer Groups of the focused sequence, as the Group Manager lists them */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<UMovieSceneNodeGroup*> GetNodeGroups() const;
+
+	/** Create a Sequencer Group in the focused sequence holding Nodes, which may be empty. Nodes must be folders, object bindings, tracks or track rows, as the Group Manager offers. Name is stored without surrounding whitespace and must not be blank. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API UMovieSceneNodeGroup* CreateNodeGroup(const FName Name, const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes);
+
+	/** Delete a Sequencer Group of the focused sequence */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void DeleteNodeGroup(UMovieSceneNodeGroup* const Group);
+
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API FName GetNodeGroupName(UMovieSceneNodeGroup* const Group) const;
+
+	/** Rename a Sequencer Group of the focused sequence. Name is stored without surrounding whitespace and must not be blank. Renaming to the current name changes nothing. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SetNodeGroupName(UMovieSceneNodeGroup* const Group, const FName Name);
+
+	/** The members of a Sequencer Group that the outliner currently shows with a unique path, in tree order */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FLevelSequenceOutlinerNodeHandle> GetNodeGroupNodes(UMovieSceneNodeGroup* const Group) const;
+
+	/** Every node path stored in a Sequencer Group, in stored order, including paths of nodes the outliner no longer shows */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API TArray<FString> GetNodeGroupPaths(UMovieSceneNodeGroup* const Group) const;
+
+	/** Add folders, object bindings, tracks or track rows to a Sequencer Group of the focused sequence, as the Group Manager offers. A node already in the group stays in it once. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void AddNodesToNodeGroup(UMovieSceneNodeGroup* const Group, const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes);
+
+	/** Remove nodes from a Sequencer Group of the focused sequence. A node that is not in the group is left alone. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void RemoveNodesFromNodeGroup(UMovieSceneNodeGroup* const Group, const TArray<FLevelSequenceOutlinerNodeHandle>& Nodes);
+
+	/** Remove stored node paths from a Sequencer Group of the focused sequence without resolving them, so paths of deleted nodes can be cleared. A path that is not in the group is left alone. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void RemoveNodePathsFromNodeGroup(UMovieSceneNodeGroup* const Group, const TArray<FString>& Paths);
+
+	/** Filter the outliner to the members of a Sequencer Group, as the Group Manager's filter toggle does, or stop filtering on it. The filter is editor state and is not saved with the sequence. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void SetNodeGroupFilterEnabled(UMovieSceneNodeGroup* const Group, const bool bEnabled);
+
+	/** Whether the outliner is filtered to the members of a Sequencer Group */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	UE_API bool IsNodeGroupFilterEnabled(UMovieSceneNodeGroup* const Group) const;
 
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
