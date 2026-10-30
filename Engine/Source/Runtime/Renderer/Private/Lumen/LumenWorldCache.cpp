@@ -197,8 +197,8 @@ namespace LumenWorldCache
 		return ShouldCompileShaders(ViewFamily.GetShaderPlatform())
 			&& CVarLumenWorldCacheAllowed.GetValueOnRenderThread()
 			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& LumenHardwareRayTracing::IsRayGenSupported()
-			&& LumenHardwareRayTracing::IsInlineSupported();
+			&& LumenHardwareRayTracing::IsRayGenSupported(ViewFamily.GetShaderPlatform())
+			&& LumenHardwareRayTracing::IsInlineSupported(ViewFamily.GetShaderPlatform());
 	}
 
 	static bool IsDebugEnabled(const FViewInfo& View)

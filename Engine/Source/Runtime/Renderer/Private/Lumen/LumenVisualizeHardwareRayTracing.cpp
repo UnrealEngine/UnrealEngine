@@ -79,7 +79,7 @@ namespace LumenVisualize
 
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 	{
-		if (LumenHardwareRayTracing::IsRayGenSupported())
+		if (LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform()))
 		{
 			return LumenVisualize::IsHitLightingForceEnabled(View, DiffuseIndirectMethod)
 				|| CVarLumenVisualizeHardwareRayTracingHitLighting.GetValueOnRenderThread() != 0;
@@ -531,7 +531,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 	}
 
 	// Disable modes that use hit-lighting when it's not available
-	if (!LumenHardwareRayTracing::IsRayGenSupported())
+	if (!LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform()))
 	{
 		bRetraceForHitLighting = false;
 		bForceHitLighting = false;

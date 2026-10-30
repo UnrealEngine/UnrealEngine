@@ -349,7 +349,7 @@ namespace MegaLights
 		MAX
 	};
 
-	EMaterialMode GetMaterialMode();
+	EMaterialMode GetMaterialMode(const FSceneViewFamily& ViewFamily);
 
 	/** Whether ray tracing can run on async compute, i.e. no raygen shader is dispatched or the RHI supports async ray trace dispatch. */
 	bool CanTraceOnAsyncCompute(const FSceneViewFamily& ViewFamily, bool bIsVolumePass);

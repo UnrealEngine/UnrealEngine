@@ -355,10 +355,14 @@ namespace MegaLights
 	{
 #if RHI_RAYTRACING
 		{
+			const EShaderPlatform ShaderPlatform = ViewFamily.GetShaderPlatform();
+			const bool bRayTracingShadersEnabled = CanUseRayTracingShaders(ShaderPlatform);
+			const bool bRayTracingInlineEnabled = CanUseInlineRayTracing(ShaderPlatform);
+
 			// Update WriteHardwareRayTracingWarnings(...) when conditions below are changed
-			if (IsRayTracingEnabled()
+			if (IsRayTracingEnabled(ShaderPlatform)
 				&& CVarMegaLightsHardwareRayTracing.GetValueOnRenderThread() != 0
-				&& (GRHISupportsRayTracingShaders || (GRHISupportsInlineRayTracing && CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() != 0))
+				&& (bRayTracingShadersEnabled || (bRayTracingInlineEnabled && CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() != 0))
 				&& ViewFamily.Views[0]->IsRayTracingAllowedForView())
 			{
 				return true;
@@ -372,10 +376,19 @@ namespace MegaLights
 	void WriteHardwareRayTracingWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer)
 	{
 #if RHI_RAYTRACING
+		const EShaderPlatform ShaderPlatform = ViewFamily.GetShaderPlatform();
+		const bool bRayTracingShadersEnabled = CanUseRayTracingShaders(ShaderPlatform);
+		const bool bRayTracingInlineEnabled = CanUseInlineRayTracing(ShaderPlatform);
+
 		// Report only the first failing condition, as later ones are often a consequence of earlier ones
 		if (!IsRayTracingAllowed())
 		{
 			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToHWRTNotAllowed", "- Hardware Ray Tracing is not allowed. Check log for more info.");
+			Writer.DrawLine(Message);
+		}
+		else if (!IsRayTracingEnabledForProject(ShaderPlatform))
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToProjectSettings", "- Hardware Ray Tracing is disabled for this platform in project settings.");
 			Writer.DrawLine(Message);
 		}
 		else if (!IsRayTracingEnabled())
@@ -388,12 +401,12 @@ namespace MegaLights
 			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToCvar", "- Enable 'r.MegaLights.HardwareRayTracing'.");
 			Writer.DrawLine(Message);
 		}
-		else if (!GRHISupportsRayTracingShaders && GRHISupportsInlineRayTracing && CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() == 0)
+		else if (!bRayTracingShadersEnabled && bRayTracingInlineEnabled && CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() == 0)
 		{
 			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToPlatformSettings", "- Enable Full Ray Tracing in platform settings or 'r.MegaLights.HardwareRayTracing.Inline'.");
 			Writer.DrawLine(Message);
 		}
-		else if (!GRHISupportsRayTracingShaders && !GRHISupportsInlineRayTracing)
+		else if (!bRayTracingShadersEnabled && !bRayTracingInlineEnabled)
 		{
 			static const FText Message = NSLOCTEXT("Renderer", "MegaLightsCantDisplayDueToRHI", "- RHI supports neither Full nor Inline Ray Tracing.");
 			Writer.DrawLine(Message);
@@ -419,7 +432,7 @@ namespace MegaLights
 		#if RHI_RAYTRACING
 		{
 			if (UseHardwareRayTracing(ViewFamily)
-				&& GRHISupportsInlineRayTracing
+				&& CanUseInlineRayTracing(ViewFamily.GetShaderPlatform())
 				&& CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() != 0)
 			{
 				return true;
@@ -600,17 +613,17 @@ namespace MegaLights
 		const FMegaLightsVolumeParameters& MegaLightsVolumeParameters,
 		ERDGPassFlags ComputePassFlags);
 
-	EMaterialMode GetMaterialMode()
+	EMaterialMode GetMaterialMode(const FSceneViewFamily& ViewFamily)
 	{
 		EMaterialMode MaterialMode = (EMaterialMode)FMath::Clamp(CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnAnyThread(), 0, 2);
 
-		if (!GRHISupportsRayTracingShaders)
+		if (!CanUseRayTracingShaders(ViewFamily.GetShaderPlatform()))
 		{
 			static bool bWarnOnce = true;
 
 			if (bWarnOnce && MaterialMode != EMaterialMode::Disabled)
 			{
-				UE_LOGF(LogRenderer, Warning, "Ignoring r.MegaLights.HardwareRayTracing.EvaluateMaterialMode because RHI doesn't support ray tracing shaders. Check platform settings.");
+				UE_LOGF(LogRenderer, Warning, "Ignoring r.MegaLights.HardwareRayTracing.EvaluateMaterialMode because ray tracing shaders are not enabled for this platform (RHI support or Ray Tracing Mode in platform settings).");
 				bWarnOnce = false;
 			}
 
@@ -628,7 +641,7 @@ namespace MegaLights
 		}
 
 		// Ray generation shaders are used when material evaluation is enabled (except for volumes which never evaluates materials)
-		return UseInlineHardwareRayTracing(ViewFamily) && (bIsVolumePass || GetMaterialMode() == EMaterialMode::Disabled);
+		return UseInlineHardwareRayTracing(ViewFamily) && (bIsVolumePass || GetMaterialMode(ViewFamily) == EMaterialMode::Disabled);
 	}
 
 	bool ShouldUseMeshSectionVisibilityTest()
@@ -1284,7 +1297,7 @@ namespace MegaLights
 #if RHI_RAYTRACING
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode();
+	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
 	const bool bUseFarField = MegaLights::UseFarField(*View.Family);
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
@@ -1317,7 +1330,7 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FV
 
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingMaterial(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode();
+	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
 	const bool bUseFarField = MegaLights::UseFarField(*View.Family);
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::AHS)
@@ -2036,7 +2049,7 @@ void MegaLights::RayTraceLightSamples(
 		AddBarrierPass(GraphBuilder, ComputePassFlags, BatchBarrierBuffers);
 
 #if RHI_RAYTRACING
-		const EMaterialMode MaterialMode = MegaLights::GetMaterialMode();
+		const EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
 		const bool bUseFarField = MegaLights::UseFarField(*View.Family);
 
 		const bool bDistantScreenTraces = MegaLights::UseDistantScreenTraces(View, bUseFarField);

@@ -117,7 +117,7 @@ namespace Lumen
 	bool ShouldPrecachePSOs(EShaderPlatform Platform);
 	
 	bool UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily);
-	bool IsHardwareRayTracedHitLightingSupported();
+	bool IsHardwareRayTracedHitLightingSupported(EShaderPlatform ShaderPlatform);
 
 	enum class ESurfaceCacheSampling
 	{

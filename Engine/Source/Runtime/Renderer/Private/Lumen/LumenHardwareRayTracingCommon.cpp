@@ -13,6 +13,7 @@
 #include "LumenVisualize.h"
 #include "RayTracing/RayTracing.h"
 #include "Nanite/NaniteRayTracing.h"
+#include "RenderUtils.h"
 
 static TAutoConsoleVariable<int32> CVarLumenUseHardwareRayTracing(
 	TEXT("r.Lumen.HardwareRayTracing"),
@@ -172,11 +173,12 @@ static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingSurfaceCacheSampli
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+// Keep FPrimitiveSceneProxy::UpdateVisibleInLumenScene() in sync with the conditions here
 bool Lumen::UseHardwareRayTracing(const FSceneViewFamily& ViewFamily)
 {
 #if RHI_RAYTRACING
 	return IsRayTracingEnabled(ViewFamily.GetShaderPlatform())
-		&& (LumenHardwareRayTracing::IsInlineSupported() || LumenHardwareRayTracing::IsRayGenSupported())
+		&& (LumenHardwareRayTracing::IsInlineSupported(ViewFamily.GetShaderPlatform()) || LumenHardwareRayTracing::IsRayGenSupported(ViewFamily.GetShaderPlatform()))
 		&& CVarLumenUseHardwareRayTracing.GetValueOnAnyThread() != 0
 		&& ViewFamily.Views[0]->IsRayTracingAllowedForView();
 #else
@@ -184,15 +186,15 @@ bool Lumen::UseHardwareRayTracing(const FSceneViewFamily& ViewFamily)
 #endif
 }
 
-bool LumenHardwareRayTracing::IsInlineSupported()
+bool LumenHardwareRayTracing::IsInlineSupported(EShaderPlatform ShaderPlatform)
 {
-	return GRHISupportsInlineRayTracing;
+	return CanUseInlineRayTracing(ShaderPlatform);
 }
 
-bool LumenHardwareRayTracing::IsRayGenSupported()
+bool LumenHardwareRayTracing::IsRayGenSupported(EShaderPlatform ShaderPlatform)
 {
 	// Indirect RayGen dispatch is required for Lumen RayGen shaders
-	return GRHISupportsRayTracingShaders && GRHISupportsRayTracingDispatchIndirect;
+	return CanUseRayTracingShaders(ShaderPlatform) && GRHISupportsRayTracingDispatchIndirect;
 }
 
 LumenHardwareRayTracing::EAvoidSelfIntersectionsMode LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode()
@@ -242,7 +244,7 @@ void LumenHardwareRayTracing::SetRayTracingSceneOptions(const FViewInfo& View, E
 LumenHardwareRayTracing::EHitLightingMode LumenHardwareRayTracing::GetHitLightingMode(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
 #if RHI_RAYTRACING
-	if (!LumenHardwareRayTracing::IsRayGenSupported())
+	if (!LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform()))
 	{
 		return LumenHardwareRayTracing::EHitLightingMode::SurfaceCache;
 	}
@@ -257,7 +259,7 @@ LumenHardwareRayTracing::EHitLightingMode LumenHardwareRayTracing::GetHitLightin
 
 	// Without ray tracing shaders (RayGen) support we can only use Surface Cache mode.
 	if (View.FinalPostProcessSettings.LumenRayLightingMode == ELumenRayLightingModeOverride::SurfaceCache 
-		|| !Lumen::IsHardwareRayTracedHitLightingSupported())
+		|| !Lumen::IsHardwareRayTracedHitLightingSupported(View.GetShaderPlatform()))
 	{
 		LightingModeInt = static_cast<int32>(LumenHardwareRayTracing::EHitLightingMode::SurfaceCache);
 	}
@@ -318,9 +320,9 @@ bool Lumen::UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily)
 {
 #if RHI_RAYTRACING
 	if (Lumen::UseHardwareRayTracing(ViewFamily)
-		&& LumenHardwareRayTracing::IsInlineSupported()
+		&& LumenHardwareRayTracing::IsInlineSupported(ViewFamily.GetShaderPlatform())
 		// Can't disable inline tracing if RayGen isn't supported
-		&& (CVarLumenUseHardwareRayTracingInline.GetValueOnRenderThread() != 0 || !LumenHardwareRayTracing::IsRayGenSupported()))
+		&& (CVarLumenUseHardwareRayTracingInline.GetValueOnRenderThread() != 0 || !LumenHardwareRayTracing::IsRayGenSupported(ViewFamily.GetShaderPlatform())))
 	{
 		return true;
 	}
@@ -329,9 +331,9 @@ bool Lumen::UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily)
 	return false;
 }
 
-bool Lumen::IsHardwareRayTracedHitLightingSupported()
+bool Lumen::IsHardwareRayTracedHitLightingSupported(EShaderPlatform ShaderPlatform)
 {
-	return LumenHardwareRayTracing::IsRayGenSupported() && CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() != 0;
+	return LumenHardwareRayTracing::IsRayGenSupported(ShaderPlatform) && CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() != 0;
 }
 
 bool LumenHardwareRayTracing::UseShaderExecutionReordering(EShaderPlatform InPlatform)
