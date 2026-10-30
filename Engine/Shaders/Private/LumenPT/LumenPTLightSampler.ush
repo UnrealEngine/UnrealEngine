@@ -82,13 +82,13 @@ FLightSampler InitLightSampler(float Random)
 }
 
 // Weighted reservoir sampling
-void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float CandidateProbability, float4 Lighting)
+void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float InvCandidateProbability, float4 Lighting)
 {
 	float SampleWeight = Luminance(Lighting.xyz);
 
 	if (SampleWeight > MIN_SAMPLE_WEIGHT)
 	{
-		const float ReservoirWeight = SampleWeight / CandidateProbability;
+		const float ReservoirWeight = SampleWeight * InvCandidateProbability;
 		float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + ReservoirWeight);
 		LightSampler.WeightSum += ReservoirWeight;
 
@@ -120,7 +120,6 @@ struct FLocalLightIterator
 	float Index;
 	float Stride;
 	float NumLights;
-	float Probability;
 
 	bool HasNext()
 	{
@@ -136,6 +135,11 @@ struct FLocalLightIterator
 	{
 		Index += Stride;
 	}
+
+	float GetInvProbability()
+	{
+		return Stride;
+	}
 };
 
 FLocalLightIterator InitLocalLightIterator(uint NumLights, float Random)
@@ -148,6 +152,5 @@ FLocalLightIterator InitLocalLightIterator(uint NumLights, float Random)
 	Iterator.Index = (CandidateOffset + 0.5) * InvNumCandidateSamples;
 	Iterator.Stride = NumLights * InvNumCandidateSamples;
 	Iterator.NumLights = NumCandidateSamples > 0 ? NumLights : 0;
-	Iterator.Probability = NumCandidateSamples / (float)max(NumLights, 1);
 	return Iterator;
 }

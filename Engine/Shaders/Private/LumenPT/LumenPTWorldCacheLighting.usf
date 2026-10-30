@@ -158,7 +158,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 
 		// Pre-expose for float16 packing inside FLightSampler
 		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * LumenPTCachedLightingPreExposure;
-		AddLightSample(LightSampler, LightIndex, LocalLightIterator.Probability, float4(Irradiance, 0.0));
+		AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), float4(Irradiance, 0.0));
 
 		LocalLightIterator.Next();
 	}
@@ -171,7 +171,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 
 		// Pre-expose for float16 packing inside FLightSampler
 		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * LumenPTCachedLightingPreExposure;
-		AddLightSample(LightSampler, LightIndex, /*CandidateProbability*/ 1.0, float4(Irradiance, 0.0));
+		AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, float4(Irradiance, 0.0));
 	}
 
 	float3 DirectLighting = 0.0;

@@ -149,7 +149,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTDirectLighting)
 				const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
 				const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-				AddLightSample(LightSampler, LightIndex, LocalLightIterator.Probability, SceneLighting);
+				AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), SceneLighting);
 				PrintLightSample(DebugContext, LightIndex, LightData, SceneLighting);
 
 				LocalLightIterator.Next();
@@ -162,7 +162,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTDirectLighting)
 				const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ false);
 
 				const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-				AddLightSample(LightSampler, LightIndex, /*CandidateProbability*/ 1.0, SceneLighting);
+				AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, SceneLighting);
 				PrintLightSample(DebugContext, LightIndex, LightData, SceneLighting);
 			}
 

@@ -106,7 +106,7 @@ float3 SampleDirectLighting(
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
 		const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-		AddLightSample(LightSampler, LightIndex, LocalLightIterator.Probability, SceneLighting);
+		AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), SceneLighting);
 
 		LocalLightIterator.Next();
 	}
@@ -118,7 +118,7 @@ float3 SampleDirectLighting(
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ !bGBufferRay);
 
 		const float4 SceneLighting = LumenPTGetSceneLighting(TranslatedWorldPosition, CameraVector, Material, LightData, LightIndex);
-		AddLightSample(LightSampler, LightIndex, /*CandidateProbability*/ 1.0, SceneLighting);
+		AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, SceneLighting);
 	}
 
 	float3 DirectLighting = 0.0;
