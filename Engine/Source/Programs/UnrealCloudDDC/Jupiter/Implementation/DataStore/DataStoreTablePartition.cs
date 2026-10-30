@@ -2387,7 +2387,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 			}
 			return true;
 		}
-		catch (PartitionAdmissionException)
+		catch (PartitionAdmissionException exception)
 		{
 			lock (_swapLock)
 			{
@@ -2398,7 +2398,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 					_admissionRetrySegment = newSegment;
 				}
 			}
-			_blockMaintenance?.Schedule(this, RetryAdmissionReplayAsync, _type.ToString(), "replay", _keyspaceId.ToString(), _prefix);
+			exception.ReplayRetryScheduled = _blockMaintenance?.Schedule(this, RetryAdmissionReplayAsync, _type.ToString(), "replay", _keyspaceId.ToString(), _prefix) == true;
 			throw;
 		}
 	}

@@ -108,15 +108,17 @@ internal sealed class BlockMaintenanceService : BackgroundService
 		}
 	}
 
-	internal void Schedule(object owner, Func<CancellationToken, Task<BlockRetryOutcome>> run, string table, string reason, string? keyspace = null, string? prefix = null)
+	internal bool Schedule(object owner, Func<CancellationToken, Task<BlockRetryOutcome>> run, string table, string reason, string? keyspace = null, string? prefix = null)
 	{
 		lock (_gate)
 		{
-			if (!_stopping)
+			if (!_enabled || _stopping)
 			{
-				_work.TryGetValue(owner, out Work? previous);
-				_work[owner] = new(run, ++_version, table, reason, keyspace, prefix, previous?.ReadyAt ?? 0);
+				return false;
 			}
+			_work.TryGetValue(owner, out Work? previous);
+			_work[owner] = new(run, ++_version, table, reason, keyspace, prefix, previous?.ReadyAt ?? 0);
+			return true;
 		}
 	}
 

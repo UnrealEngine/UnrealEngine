@@ -117,7 +117,15 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		{
 			IDataStoreTableLog log = GetLogFor(message.KeyspaceId, message.Type, message.Prefix);
 			await log.DownloadLogSegmentAsync(message.SegmentId, CancellationToken.None);
-			await IncrementallyHydratePrefixAsync(message.Type, message.KeyspaceId, message.Prefix, message.SegmentId, CancellationToken.None);
+			try
+			{
+				await IncrementallyHydratePrefixAsync(message.Type, message.KeyspaceId, message.Prefix, message.SegmentId, CancellationToken.None);
+			}
+			catch (PartitionAdmissionException e) when (e.ReplayRetryScheduled)
+			{
+				_logger.LogInformation("Segment replay deferred for {Type} {Keyspace} {Prefix} at {SegmentId}; background retry queued: {Reason}",
+					message.Type, message.KeyspaceId, message.Prefix, message.SegmentId, e.Message);
+			}
 		}
 		catch (Exception e)
 		{

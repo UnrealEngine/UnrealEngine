@@ -4,6 +4,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics.Metrics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -11,8 +12,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Jupiter.DataStore;
+using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -35,6 +38,158 @@ public class BlockAdmissionTests
 
 	private static DataStoreBlobRecord Record(int value) => new(new IoHash(new byte[20]), (ulong)value, (ulong)value);
 	private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	[TestMethod]
+	[DataRow("queued")]
+	[DataRow("missing")]
+	[DataRow("disabled")]
+	[DataRow("stopped")]
+	[DataRow("cold")]
+	public async Task SegmentAdmissionLoggingRequiresQueuedReplayAsync(string state)
+	{
+		await using Fixture fixture = new(pendingEntries: 1, coordinated: state != "missing", maintenanceEnabled: state != "disabled");
+		DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+		DataStoreNewSegmentMessage message = new(new("admission"), TableType.Blob, "00", segment);
+		if (state == "cold")
+		{
+			fixture.BeforeReplay = () => Task.FromException(new PartitionAdmissionException("cold load pressure"));
+		}
+		else
+		{
+			await fixture.Partition.EnsureHydrationAsync(default);
+			fixture.AddRemote(segment, Key(1), DataStoreBlobRecord.Serialize(Record(1)));
+			fixture.AddRemote(segment, Key(2), DataStoreBlobRecord.Serialize(Record(2)));
+		}
+		if (state == "stopped")
+		{
+			await fixture.Coordinator.StopAsync(default);
+		}
+		LoggedSegment logged;
+		using (BlockMaintenanceBudget.Lease held = fixture.Coordinator.Budget.TryReserve(1)!)
+		{
+			logged = await LogSegmentEventAsync(message, () => fixture.Partition.IncrementallyHydrateAsync(segment, default));
+		}
+		if (state == "queued")
+		{
+			Assert.AreEqual(LogLevel.Information, logged.Level);
+			Assert.IsNull(logged.Exception);
+			StringAssert.Contains(logged.Message, "background retry queued", StringComparison.Ordinal);
+			StringAssert.Contains(logged.Message, "Blob admission 00", StringComparison.Ordinal);
+			StringAssert.Contains(logged.Message, segment.ToString(), StringComparison.Ordinal);
+			StringAssert.Contains(logged.Message, "pending entry limit", StringComparison.Ordinal);
+			Assert.IsTrue(fixture.Partition.IsDegraded);
+			await Assert.ThrowsExactlyAsync<PartitionStateIncompleteException>(() => fixture.Partition.FindAsync(Key(99), false, true, default));
+			await fixture.Coordinator.StartAsync(default);
+			await EventuallyAsync(() => fixture.Store.Count == 2 && fixture.Coordinator.PendingWork == 0);
+			Assert.IsFalse(fixture.Partition.IsDegraded);
+		}
+		else
+		{
+			Assert.AreEqual(LogLevel.Error, logged.Level);
+			Assert.IsInstanceOfType<PartitionAdmissionException>(logged.Exception);
+			Assert.IsFalse(((PartitionAdmissionException)logged.Exception).ReplayRetryScheduled);
+			Assert.AreEqual(0, fixture.Coordinator.PendingWork);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(false, false)]
+	[DataRow(false, true)]
+	[DataRow(true, false)]
+	[DataRow(true, true)]
+	public async Task SegmentPermanentAndUnexpectedFailuresRemainErrorsAsync(bool download, bool capacity)
+	{
+		Exception failure = capacity ? new PartitionCapacityException("record capacity") : new IOException("segment I/O failure");
+		DataStoreNewSegmentMessage message = new(new("admission"), TableType.Blob, "00", DataStoreSegmentId.NewId());
+		bool replayed = false;
+		LoggedSegment logged = await LogSegmentEventAsync(message, () =>
+		{
+			replayed = true;
+			return Task.FromException(failure);
+		}, download ? failure : null);
+		Assert.AreEqual(LogLevel.Error, logged.Level);
+		Assert.AreSame(failure, logged.Exception);
+		Assert.AreEqual(!download, replayed);
+	}
+
+	[TestMethod]
+	public async Task DownloadFailureDoesNotUseReplayRetryMarkerAsync()
+	{
+		PartitionAdmissionException failure = new("download pressure") { ReplayRetryScheduled = true };
+		DataStoreNewSegmentMessage message = new(new("admission"), TableType.Blob, "00", DataStoreSegmentId.NewId());
+		LoggedSegment logged = await LogSegmentEventAsync(message, () => throw new AssertFailedException("Replay must not start after download failure."), failure);
+		Assert.AreEqual(LogLevel.Error, logged.Level);
+		Assert.AreSame(failure, logged.Exception);
+	}
+
+	private readonly record struct LoggedSegment(LogLevel Level, string Message, Exception? Exception);
+
+	private sealed class SegmentLogger : ILogger<DataStoreTableLogService>
+	{
+		public TaskCompletionSource<LoggedSegment> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+		public bool IsEnabled(LogLevel logLevel) => true;
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		{
+			Completion.TrySetResult(new(logLevel, formatter(state, exception), exception));
+		}
+	}
+
+	private static async Task<LoggedSegment> LogSegmentEventAsync(DataStoreNewSegmentMessage message, Func<Task> replay, Exception? downloadFailure = null)
+	{
+		DirectoryInfo directory = Directory.CreateTempSubdirectory("segment-admission-logging-");
+		try
+		{
+			DataStoreSettings settings = new() { RootDir = directory.FullName };
+			UnrealCloudDDCSettings global = new() { DataStoreImplementation = UnrealCloudDDCSettings.DataStoreImplementations.Filesystem };
+			Mock<ICloudEventSource> events = new();
+			Action<DataStoreNewSegmentMessage>? segmentHandler = null;
+			events.SetupAdd(x => x.OnNewDataStoreSegment += It.IsAny<Action<DataStoreNewSegmentMessage>>())
+				.Callback<Action<DataStoreNewSegmentMessage>>(handler => segmentHandler += handler);
+			Mock<IDataStoreObjectStore> objects = new();
+			objects.Setup(x => x.GetFileAsync(It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<FileInfo>(), It.IsAny<CancellationToken>()))
+				.Returns(async () =>
+				{
+					await Task.Yield();
+					if (downloadFailure != null)
+					{
+						throw downloadFailure;
+					}
+					return true;
+				});
+			Mock<IDataStoreTableService> tables = new();
+			tables.Setup(x => x.IncrementallyHydratePrefixAsync(message.Type, message.KeyspaceId, message.Prefix, message.SegmentId, It.IsAny<CancellationToken>()))
+				.Returns(replay);
+			ServiceCollection services = new();
+			services.AddLogging();
+			services.AddSingleton(Mock.Of<IOptionsMonitor<DataStoreSettings>>(m => m.CurrentValue == settings));
+			services.AddSingleton(Mock.Of<IOptionsMonitor<GCSettings>>(m => m.CurrentValue == new GCSettings()));
+			services.AddSingleton(objects.Object);
+			services.AddSingleton(tables.Object);
+			await using ServiceProvider provider = services.BuildServiceProvider();
+			SegmentLogger logger = new();
+			await using DataStoreTableLogService service = new(provider, objects.Object, events.Object,
+				provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>(), Mock.Of<IOptionsMonitor<UnrealCloudDDCSettings>>(m => m.CurrentValue == global),
+				logger, TracerProvider.Default.GetTracer("segment-admission-logging-tests"));
+			try
+			{
+				Assert.IsNotNull(segmentHandler);
+				segmentHandler(message);
+				return await logger.Completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			finally
+			{
+				foreach (IDisposable log in service.GetAllLogs().OfType<IDisposable>())
+				{
+					log.Dispose();
+				}
+			}
+		}
+		finally
+		{
+			directory.Delete(recursive: true);
+		}
+	}
 
 	[TestMethod]
 	public async Task CopiedReservationCannotReleaseOrPublishAReusedStateAsync()
@@ -1406,8 +1561,9 @@ public class BlockAdmissionTests
 		public Func<Task>? OnWritten { get; set; }
 		public int AppendAttempts { get; private set; }
 
-		public Fixture(int maxRecords = 100, int pendingEntries = 100, TimeSpan? turnDuration = null, bool coordinated = true)
+		public Fixture(int maxRecords = 100, int pendingEntries = 100, TimeSpan? turnDuration = null, bool coordinated = true, bool maintenanceEnabled = true)
 		{
+			Settings.BlockPartitions.Enabled = maintenanceEnabled;
 			Options = Mock.Of<IOptionsMonitor<DataStoreSettings>>(m => m.CurrentValue == Settings);
 			Coordinator = new(Options, NullLogger<BlockMaintenanceService>.Instance) { RetryInterval = TimeSpan.FromMilliseconds(10), TurnDuration = turnDuration ?? TimeSpan.FromMilliseconds(100) };
 			Mock<IDataStoreTableLog> log = new();
