@@ -22,6 +22,7 @@
 #include "SceneTextures.h"
 #include "SceneViewState.h"
 #include "ShaderPrintParameters.h"
+#include "StochasticLighting/StochasticLighting.h"
 
 static TAutoConsoleVariable<bool> CVarLumenWorldCacheSupported(
 	TEXT("r.Lumen.WorldCache.Supported"),
@@ -716,7 +717,6 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 			continue;
 		}
 
-		const uint32 FrameIndex = View.ViewState ? View.ViewState->GetFrameIndex() : 0;
 		const bool bDebug = LumenWorldCache::IsDebugEnabled(View);
 
 		FLumenCardTracingParameters TracingParameters;
@@ -743,7 +743,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		UpdateParameters.RWPathStateRay = GraphBuilder.CreateUAV(PathStateRay);
 		UpdateParameters.RWPathStateVertex = GraphBuilder.CreateUAV(PathStateVertex);
 		UpdateParameters.RWPathStateThroughput = GraphBuilder.CreateUAV(PathStateThroughput);
-		UpdateParameters.LumenWorldCacheFrameIndex = FrameIndex;
+		UpdateParameters.LumenWorldCacheFrameIndex = StochasticLighting::GetStateFrameIndex(View.ViewState);
 		UpdateParameters.LumenWorldCacheMaxRayIntensity = FMath::Max(CVarLumenWorldCacheMaxRayIntensity.GetValueOnRenderThread(), 0.0f);
 		UpdateParameters.PathDownsampleFactor = PathDownsampleFactor;
 		UpdateParameters.NumPathTiles = NumPathTiles;
