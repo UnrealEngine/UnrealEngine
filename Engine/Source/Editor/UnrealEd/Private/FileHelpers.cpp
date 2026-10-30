@@ -3272,6 +3272,13 @@ bool FEditorFileUtils::LoadMap(const FString& InFilename, bool LoadAsTemplate, b
 	UE_SCOPED_ENGINE_ACTIVITY(TEXT("Loading Map %s"), *InFilename);
 	UE_SCOPED_TIMER(*FString::Printf(TEXT("Loading Map %s"), *InFilename), LogFileHelpers, Log);
 
+	// If the level to load is already in memory with unsaved changes, it can't be reloaded from disk. Check before notifying listeners or ending PIE.
+	FString PackageNameToLoad;
+	if (FPackageName::TryConvertToMountedPath(InFilename, nullptr, &PackageNameToLoad, nullptr, nullptr, nullptr) && GEditor->ShouldAbortBecauseOfUnsavedWorldToLoad(PackageNameToLoad))
+	{
+		return false;
+	}
+
 	OnLoadMapStart.Broadcast();
 		
 	// Fire delegate when a map is about to be loaded in, with an out-value to report failures from external dependencies which can prevent the map from loading

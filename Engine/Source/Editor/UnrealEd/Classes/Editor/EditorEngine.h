@@ -2769,6 +2769,13 @@ public:
 	UNREALED_API bool ShouldAbortBecauseOfUnsavedWorld();
 
 	/**
+	 * If the world to load is already in memory as an initialized asset with unsaved changes, it can't be reloaded from disk without losing them.
+	 *
+	 * @return				true if the map load must be aborted, false otherwise.
+	 */
+	UNREALED_API bool ShouldAbortBecauseOfUnsavedWorldToLoad(const FString& LongPackageName);
+
+	/**
 	 * Gets the user-friendly, localized (if exists) name of a property
 	 *
 	 * @param	Property	the property we want to try to et the friendly name of	
