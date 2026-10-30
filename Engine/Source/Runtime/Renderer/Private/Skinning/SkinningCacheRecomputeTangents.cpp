@@ -222,7 +222,7 @@ UE::SkinningCache::RecomputeTangents::FSource UE::SkinningCache::RecomputeTangen
 void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 	FRDGBuilder& GraphBuilder,
 	ERDGPassFlags PassFlags,
-	const TArray<FGatherDispatch>& GatherDispatches,
+	const TArray<FGatherDispatch, SceneRenderingAllocator>& GatherDispatches,
 	TConstArrayView<FRDGBufferRef> BuiltAdjacencies,
 	FRDGBufferRef SlotWrites,
 	FRDGBufferRef Output)

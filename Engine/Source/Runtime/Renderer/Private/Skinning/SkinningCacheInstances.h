@@ -12,7 +12,7 @@
 class FInstanceSceneDataBuffers;
 class FRDGBuilder;
 
-namespace UE::SkinningCache::Private
+namespace UE::SkinningCache
 {
 	/** A primitive's instances in FSkinningCacheInstances, and their LOD selection rules. */
 	struct FInstanceRange
@@ -43,7 +43,7 @@ namespace UE::SkinningInstanceLOD
 class FSkinningCacheInstances
 {
 public:
-	using FInstanceRange = UE::SkinningCache::Private::FInstanceRange;
+	using FInstanceRange = UE::SkinningCache::FInstanceRange;
 	using FViewSnapshot = UE::SkinningCache::Views::FViewSnapshot;
 	using FGetInstanceData = TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)>;
 

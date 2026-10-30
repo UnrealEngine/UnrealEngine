@@ -29,7 +29,7 @@ static FAutoConsoleVariableRef CVarSkinningCacheVisualize(
 	TEXT("Orange: ray traced from another LOD's entry. Red: no entry (reference pose)."),
 	ECVF_RenderThreadSafe);
 
-namespace UE::SkinningCache::Private
+namespace UE::SkinningCache
 {
 	const FColor VisualizeSkinnedColor(40, 220, 60);
 	const FColor VisualizeMorphColor(200, 60, 230);
@@ -108,8 +108,7 @@ int32 FSkinningCache::GatherVisualization(
 	TArray<FUintVector4>& OutInstances) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::GatherVisualization);
-	using namespace UE::SkinningCache::Private;
-	using UE::SkinningCache::EVisualizeMode;
+	using namespace UE::SkinningCache;
 
 	const TArray<FLinearColor>& LODColors = GEngine->LODColorationColors;
 	const uint32 SkinnedColor = VisualizeSkinnedColor.DWColor();
@@ -278,7 +277,6 @@ void UE::SkinningCache::AddVisualizationPass(
 	}
 	else if (Mode == EVisualizeMode::RayTracingUse)
 	{
-		using namespace Private;
 		Legend.Add({ .Text = FString::Printf(TEXT("Skinning cache (r.Skinning.Cache.Visualize 3): ray tracing use of each instance, %d entries"), NumEntries) });
 		Legend.Add({ .Text = TEXT("Not ray traced from the cache"), .Swatch = VisualizeNotRayTracedColor.ReinterpretAsLinear() });
 #if RHI_RAYTRACING
@@ -289,7 +287,6 @@ void UE::SkinningCache::AddVisualizationPass(
 	}
 	else
 	{
-		using namespace Private;
 		Legend.Add({ .Text = FString::Printf(TEXT("Skinning cache (r.Skinning.Cache.Visualize 1): entry state of each instance, %d entries"), NumEntries) });
 		Legend.Add({ .Text = TEXT("Skinned this frame"), .Swatch = VisualizeSkinnedColor.ReinterpretAsLinear() });
 		Legend.Add({ .Text = TEXT("Morphed vertex (non-zero morph delta)"), .Swatch = VisualizeMorphColor.ReinterpretAsLinear() });
@@ -320,9 +317,9 @@ void UE::SkinningCache::AddVisualizationPass(
 		}
 
 		PassParameters->VSParameters.MorphDeltas = GraphBuilder.CreateSRV(DeformationInputBuffer, PF_R32_FLOAT);
-		PassParameters->VSParameters.MorphColor = FVector3f(Private::VisualizeMorphColor.ReinterpretAsLinear());
-		PassParameters->VSParameters.ClothColor = FVector3f(Private::VisualizeClothColor.ReinterpretAsLinear());
-		PassParameters->VSParameters.RecomputeColor = FVector3f(Private::VisualizeRecomputeColor.ReinterpretAsLinear());
+		PassParameters->VSParameters.MorphColor = FVector3f(VisualizeMorphColor.ReinterpretAsLinear());
+		PassParameters->VSParameters.ClothColor = FVector3f(VisualizeClothColor.ReinterpretAsLinear());
+		PassParameters->VSParameters.RecomputeColor = FVector3f(VisualizeRecomputeColor.ReinterpretAsLinear());
 		PassParameters->PSParameters.RenderTargets[0] = FRenderTargetBinding(Output, ERenderTargetLoadAction::ELoad);
 		PassParameters->PSParameters.RenderTargets.DepthStencil = FDepthStencilBinding(Depth, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilNop);
 

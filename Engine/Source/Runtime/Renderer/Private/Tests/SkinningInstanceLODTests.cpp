@@ -96,7 +96,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheInstanceRangesTest,
 
 bool FSkinningCacheInstanceRangesTest::RunTest(const FString& Parameters)
 {
-	using FInstanceRange = UE::SkinningCache::Private::FInstanceRange;
+	using FInstanceRange = UE::SkinningCache::FInstanceRange;
 
 	FSkinningCacheInstances Instances;
 	FInstanceRange A;

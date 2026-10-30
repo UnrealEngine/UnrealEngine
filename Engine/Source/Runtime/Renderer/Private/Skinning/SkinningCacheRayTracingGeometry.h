@@ -8,7 +8,7 @@
 #if RHI_RAYTRACING
 #include "RayTracingGeometry.h"
 
-namespace UE::SkinningCache::Private
+namespace UE::SkinningCache
 {
 	class FSkinnedRayTracingGeometry final : public FRayTracingGeometry
 	{

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "RenderGraphDefinitions.h"
 #include "RHIResources.h"
+#include "SceneRenderingAllocator.h"
 #include "SkinningCacheDefinitions.h"
 #include "SkinningDefinitions.h"
 
@@ -71,11 +72,11 @@ namespace UE::SkinningCache
 		FRDGBuilder& GraphBuilder,
 		ERDGPassFlags PassFlags,
 		const FSceneInputs& SceneInputs,
-		const TArray<FSlotWriteDispatch>& SlotWriteDispatches,
-		const TArray<FSkinSpan>& SkinSpans,
-		const TArray<uint32>& SlotWrites,
-		const TArray<UE::HLSL::FClothSectionHeader>& ClothSections,
-		const TArray<FCompressedBoneTransform>& GatheredBoneTransforms,
+		const TArray<FSlotWriteDispatch, SceneRenderingAllocator>& SlotWriteDispatches,
+		const TArray<FSkinSpan, SceneRenderingAllocator>& SkinSpans,
+		const TArray<uint32, SceneRenderingAllocator>& SlotWrites,
+		const TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator>& ClothSections,
+		const TArray<FCompressedBoneTransform, SceneRenderingAllocator>& GatheredBoneTransforms,
 		FRDGBufferRef DeformationInputs,
 		FRDGBufferRef Output,
 		FRDGBufferRef DynamicMeshBounds);

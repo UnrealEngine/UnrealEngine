@@ -120,7 +120,7 @@ namespace UE::SkinningCache
 		return Transforms.RayTracingTransforms.IsEmpty() ? Transforms.CurrentTransforms : Transforms.RayTracingTransforms;
 	}
 
-	uint32 GatherBoneTransforms(TArray<FCompressedBoneTransform>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms)
+	uint32 GatherBoneTransforms(TArray<FCompressedBoneTransform, SceneRenderingAllocator>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms)
 	{
 		const int32 FirstTransform = OutTransforms.AddUninitialized(BoneMap.Num());
 		FCompressedBoneTransform* Transform = OutTransforms.GetData() + FirstTransform;
@@ -493,7 +493,7 @@ namespace UE::SkinningCache::Dispatch
 {
 	void GroupSlotWriteRanges(
 		TConstArrayView<FSlotWriteRange> Ranges,
-		TArray<uint32>& SlotWrites,
+		TArray<uint32, SceneRenderingAllocator>& SlotWrites,
 		uint32 SlotWriteWords,
 		TArray<FSlotWriteRange, SceneRenderingAllocator>& OutGroups)
 	{
@@ -559,7 +559,7 @@ namespace UE::SkinningCache::Dispatch
 			return SortedRanges[A.FirstSorted] < SortedRanges[B.FirstSorted];
 		});
 
-		TArray<uint32> GroupedSlotWrites;
+		TArray<uint32, SceneRenderingAllocator> GroupedSlotWrites;
 		GroupedSlotWrites.Reserve(SlotWrites.Num());
 
 		for (const FGroupRange& GroupRange : GroupRanges)

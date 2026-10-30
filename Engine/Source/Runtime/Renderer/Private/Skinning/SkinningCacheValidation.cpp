@@ -259,7 +259,7 @@ bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse 
 	if (Use == EUse::Raster)
 	{
 		const bool bReadsEntry = Primitive->IsRasterFromCache() && Primitive->Raster.IsRasterCacheLOD(Instance.LODIndex);
-		LOD = bReadsEntry ? FindLOD(*Primitive, Instance.LODIndex) : nullptr;
+		LOD = bReadsEntry ? FindLOD(*Primitive, LODs, Instance.LODIndex) : nullptr;
 		const bool bHasRasterEntry = LOD && LOD->Entries[Slot].HasPreviousPose();
 		Entry = bHasRasterEntry ? &LOD->Entries[Slot] : nullptr;
 	}
@@ -268,7 +268,7 @@ bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse 
 	{
 		const int32 RayTracedLOD = Primitive->RayTracing.RayTracedSlots[Slot].LODIndex;
 		const bool bIsRayTraced = (RayTracedLOD != INDEX_NONE) && IsRayTraceable(UE::SkinningCache::RayTracing::GetBLASState(*Primitive, LODs, RayTracedLOD, Slot));
-		LOD = bIsRayTraced ? FindLOD(*Primitive, RayTracedLOD) : nullptr;
+		LOD = bIsRayTraced ? FindLOD(*Primitive, LODs, RayTracedLOD) : nullptr;
 		Entry = LOD ? &LOD->Entries[Slot] : nullptr;
 	}
 #endif

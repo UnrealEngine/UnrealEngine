@@ -141,7 +141,7 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 			, .BoneTransformOffset = 96
 		};
 
-		TArray<uint32> SlotWrites;
+		TArray<uint32, SceneRenderingAllocator> SlotWrites;
 		Layout::AppendSlotWrite(SlotWrites, Layout::FSlotWrite{});
 		Layout::AppendSlotWrite(SlotWrites, Written);
 		const Layout::FSlotWrite Read = Layout::GetSlotWrite(SlotWrites, 1);
@@ -576,7 +576,7 @@ bool FSkinningCacheSlotWriteGroupingTest::RunTest(const FString& Parameters)
 
 	// Three primitives: two read source A as raster (two poses), one reads source B; a fourth range reads A as ray tracing (one pose),
 	// a fifth reads A as ray tracing with uploaded ray tracing transforms.
-	TArray<uint32> SlotWrites = { 10, 0, 1,  11, 0, 1,  20, 0, 2,  30, 0, 3,  31, 0, 3,  40, 0, 4,  50, 0, 5 };
+	TArray<uint32, SceneRenderingAllocator> SlotWrites = { 10, 0, 1,  11, 0, 1,  20, 0, 2,  30, 0, 3,  31, 0, 3,  40, 0, 4,  50, 0, 5 };
 	const TArray<FSlotWriteRange> Ranges =
 	{
 		{ .SourceHandle = SourceA, .FirstSlotWrite = 0, .NumSlotWrites = 2, .EntryKind = EEntryKind::Raster },
@@ -595,10 +595,10 @@ bool FSkinningCacheSlotWriteGroupingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Ray tracing records of the same source keep their own group"), Groups.Num() == 4 && Groups[2].SourceHandle == SourceA && Groups[2].EntryKind == EEntryKind::RayTracing && Groups[2].BoneTransformBuffer == EBoneTransformBuffer::Scene && Groups[2].FirstSlotWrite == 5 && Groups[2].NumSlotWrites == 1);
 	TestTrue(TEXT("Ray tracing records reading gathered transforms keep their own group"), Groups.Num() == 4 && Groups[3].SourceHandle == SourceA && Groups[3].EntryKind == EEntryKind::RayTracing && Groups[3].BoneTransformBuffer == EBoneTransformBuffer::Gathered && Groups[3].FirstSlotWrite == 6 && Groups[3].NumSlotWrites == 1);
 
-	const TArray<uint32> ExpectedSlotWrites = { 10, 0, 1,  11, 0, 1,  30, 0, 3,  31, 0, 3,  20, 0, 2,  40, 0, 4,  50, 0, 5 };
+	const TArray<uint32, SceneRenderingAllocator> ExpectedSlotWrites = { 10, 0, 1,  11, 0, 1,  30, 0, 3,  31, 0, 3,  20, 0, 2,  40, 0, 4,  50, 0, 5 };
 	TestTrue(TEXT("SlotWrites move with their runs, each kept once"), SlotWrites == ExpectedSlotWrites);
 
-	TArray<uint32> NoSlotWrites;
+	TArray<uint32, SceneRenderingAllocator> NoSlotWrites;
 	TArray<FSlotWriteRange, SceneRenderingAllocator> NoGroups;
 	GroupSlotWriteRanges({}, NoSlotWrites, SlotWriteWords, NoGroups);
 	TestTrue(TEXT("No runs, no groups"), NoGroups.IsEmpty() && NoSlotWrites.IsEmpty());

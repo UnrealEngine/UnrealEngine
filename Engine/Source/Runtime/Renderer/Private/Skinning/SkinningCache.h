@@ -127,7 +127,7 @@ namespace UE::SkinningCache
 		uint32 FirstInstance = 0;
 		uint32 NumInstances = 0;
 		RecomputeTangents::EMode RecomputeMode = RecomputeTangents::EMode::Off;
-		TArray<UE::HLSL::FClothSectionHeader> ClothSections;
+		TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator> ClothSections;
 	};
 
 	struct FPlanCapacities
@@ -164,14 +164,14 @@ namespace UE::SkinningCache
 		TArray<FLODRange, SceneRenderingAllocator> SelectableLODs;
 		TArray<FSelectedLODs, SceneRenderingAllocator> SelectedLODs;
 
-		TArray<uint32> SlotWrites;
-		TArray<FSlotWriteDispatch> SlotWriteDispatches;
-		TArray<FSkinSpan> SkinSpans;
-		TArray<UE::HLSL::FClothSectionHeader> ClothSections;
-		TArray<FCompressedBoneTransform> BoneTransforms;
+		TArray<uint32, SceneRenderingAllocator> SlotWrites;
+		TArray<FSlotWriteDispatch, SceneRenderingAllocator> SlotWriteDispatches;
+		TArray<FSkinSpan, SceneRenderingAllocator> SkinSpans;
+		TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator> ClothSections;
+		TArray<FCompressedBoneTransform, SceneRenderingAllocator> BoneTransforms;
 		FSkinningDynamicMeshBounds::FAllocator DynamicMeshBoundsAllocator;
 
-		TArray<RecomputeTangents::FGatherDispatch> TangentGatherDispatches;
+		TArray<RecomputeTangents::FGatherDispatch, SceneRenderingAllocator> TangentGatherDispatches;
 		TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies;
 
 		TArray<FVertexStreamUpdate, SceneRenderingAllocator> VertexStreamUpdates;
@@ -197,11 +197,7 @@ namespace UE::SkinningCache
 		const FSkinningCache& Cache,
 		const FSkinningDeformationInputs* DeformationInputs,
 		const FScene& Scene);
-}
 
-/** The cache's registry records (persistent across frames). */
-namespace UE::SkinningCache::Private
-{
 	void AddCacheOnScreenMessage();
 	void RemoveCacheOnScreenMessage();
 
@@ -371,6 +367,27 @@ namespace UE::SkinningCache::Private
 	private:
 		TConstArrayView<int32> LODHandles;
 		TSparseArray<TUniquePtr<FPrimitiveLOD>>& LODs;
+	};
+
+	const FPrimitiveLOD* FindLOD(const FPrimitive& Primitive, const TSparseArray<TUniquePtr<FPrimitiveLOD>>& LODs, int32 LODIndex);
+
+	struct FRasterStats
+	{
+		uint64 BudgetBytes = 0;
+		uint64 EntryBytes = 0;
+		uint64 AdjacencyBytes = 0;
+		int64 CachedPrimitives = 0;
+		int64 TrimmedPrimitives = 0;
+		int64 RejectedPrimitives = 0;
+		int64 IneligiblePrimitives = 0;
+		int64 CachedInstances = 0;
+		int64 ReferencePoseSlots = 0;
+		int64 Entries = 0;
+		int64 SkinnedEntries = 0;
+		int64 HeldEntries = 0;
+		int64 RestartedEntries = 0;
+		int64 MissingAdjacencies = 0;
+		int64 RepeatedSkins = 0;
 	};
 }
 
@@ -550,33 +567,15 @@ public:
 #endif
 
 private:
-	using FPrimitiveLOD = UE::SkinningCache::Private::FPrimitiveLOD;
-	using FPrimitive = UE::SkinningCache::Private::FPrimitive;
+	using FPrimitiveLOD = UE::SkinningCache::FPrimitiveLOD;
+	using FPrimitive = UE::SkinningCache::FPrimitive;
 	using FSlotEntries = UE::SkinningCache::FSlotEntries;
-
-	struct FRasterStats
-	{
-		uint64 BudgetBytes = 0;
-		uint64 EntryBytes = 0;
-		uint64 AdjacencyBytes = 0;
-		int64 CachedPrimitives = 0;
-		int64 TrimmedPrimitives = 0;
-		int64 RejectedPrimitives = 0;
-		int64 IneligiblePrimitives = 0;
-		int64 CachedInstances = 0;
-		int64 ReferencePoseSlots = 0;
-		int64 Entries = 0;
-		int64 SkinnedEntries = 0;
-		int64 HeldEntries = 0;
-		int64 RestartedEntries = 0;
-		int64 MissingAdjacencies = 0;
-		int64 RepeatedSkins = 0;
-	};
+	using FRasterStats = UE::SkinningCache::FRasterStats;
 
 	struct FStats
 	{
 		FRasterStats Raster;
-		UE::SkinningCache::Private::FRayTracingStats RayTracing;
+		UE::SkinningCache::FRayTracingStats RayTracing;
 		uint64 StorageUsedBytes = 0;
 		uint64 StorageCommittedBytes = 0;
 	};
@@ -591,10 +590,9 @@ private:
 	bool HasVertexStreams(const FPrimitive& Primitive) const;
 	void AddVertexStreams(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& StreamSlots, const FSkeletalMeshLODRenderData& LODData);
 
-	UE::SkinningCache::Private::FPrimitiveLODs EnumerateLODs(const FPrimitive& Primitive);
-	const FPrimitiveLOD* FindLOD(const FPrimitive& Primitive, int32 LODIndex) const;
+	UE::SkinningCache::FPrimitiveLODs EnumerateLODs(const FPrimitive& Primitive);
 	void AddToRequiredStorage(TOptional<FStorage::FRequiredSize>& RequiredStorageSize, const FPrimitive& Primitive, const UE::SkinningCache::FLODRange& LODRange) const;
-	void AdmitRasterPrimitives(TConstArrayView<FPrimitive*> BudgetOrder, UE::SkinningCache::Private::FPlanDemand& Demand, FRasterStats& Stats);
+	void AdmitRasterPrimitives(TConstArrayView<FPrimitive*> BudgetOrder, UE::SkinningCache::FPlanDemand& Demand, FRasterStats& Stats);
 	uint32 GatherLODBoneTransforms(FUpdatePacket& Packet, const FPrimitive& Primitive, const FPrimitiveLOD& LOD) const;
 	void PublishInstanceStates(const FPrimitive& Primitive, FSkinningCacheInstances::FGetSceneInstances GetSceneInstances);
 	void ReportFrameStats(const FStats& Stats);

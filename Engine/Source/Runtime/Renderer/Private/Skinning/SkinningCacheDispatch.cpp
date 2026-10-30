@@ -65,7 +65,7 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 
 		for (const TUniquePtr<FPrimitive>& Primitive : Primitives)
 		{
-			const UE::SkinningCache::Private::FInstanceRange& Range = Primitive->Instances;
+			const UE::SkinningCache::FInstanceRange& Range = Primitive->Instances;
 			if (Range.NumInstances > 0)
 			{
 				Tracked.SetRange(int32(Range.FirstInstance), int32(Range.NumInstances), bIsTracked);

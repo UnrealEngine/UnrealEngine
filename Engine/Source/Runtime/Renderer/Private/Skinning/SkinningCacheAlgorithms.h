@@ -172,7 +172,7 @@ namespace UE::SkinningCache
 	TConstArrayView<FMatrix44f> GetSkeletonBoneTransforms(const FSkeletalMeshObject& MeshObject);
 
 	/** Appends Transforms (by skeleton bone) in BoneMap order, identity for bones Transforms lacks. Returns the index of the first appended transform. */
-	uint32 GatherBoneTransforms(TArray<FCompressedBoneTransform>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms);
+	uint32 GatherBoneTransforms(TArray<FCompressedBoneTransform, SceneRenderingAllocator>& OutTransforms, TConstArrayView<FBoneIndexType> BoneMap, TConstArrayView<FMatrix44f> Transforms);
 
 	enum class EBLASState : uint8
 	{
@@ -269,7 +269,7 @@ namespace UE::SkinningCache::Layout
 		uint32 DynamicMeshBoundsSlot = SKINNING_NO_DYNAMIC_MESH_BOUNDS;
 	};
 
-	inline void AppendSlotWrite(TArray<uint32>& SlotWrites, const FSlotWrite& SlotWrite)
+	inline void AppendSlotWrite(TArray<uint32, SceneRenderingAllocator>& SlotWrites, const FSlotWrite& SlotWrite)
 	{
 		SlotWrites.Add(SlotWrite.Slot | SlotWrite.Flags);
 		SlotWrites.Add(SlotWrite.EntryOffset / sizeof(uint32));
@@ -532,7 +532,7 @@ namespace UE::SkinningCache::Dispatch
 	 */
 	void GroupSlotWriteRanges(
 		TConstArrayView<FSlotWriteRange> Ranges,
-		TArray<uint32>& SlotWrites,
+		TArray<uint32, SceneRenderingAllocator>& SlotWrites,
 		uint32 SlotWriteWords,
 		TArray<FSlotWriteRange, SceneRenderingAllocator>& OutGroups);
 }

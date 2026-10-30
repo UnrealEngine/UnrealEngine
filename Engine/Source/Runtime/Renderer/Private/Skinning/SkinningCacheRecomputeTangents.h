@@ -6,6 +6,7 @@
 #include "RenderGraphDefinitions.h"
 #include "RenderGraphResources.h"
 #include "RHIResources.h"
+#include "SceneRenderingAllocator.h"
 
 class FSkeletalMeshLODRenderData;
 
@@ -101,7 +102,7 @@ namespace UE::SkinningCache::RecomputeTangents
 	void AddGatherPass(
 		FRDGBuilder& GraphBuilder,
 		ERDGPassFlags PassFlags,
-		const TArray<FGatherDispatch>& GatherDispatches,
+		const TArray<FGatherDispatch, SceneRenderingAllocator>& GatherDispatches,
 		TConstArrayView<FRDGBufferRef> BuiltAdjacencies,
 		FRDGBufferRef SlotWrites,
 		FRDGBufferRef Output);

@@ -4,7 +4,7 @@
 
 #include "Skinning/SkinningCache.h"
 
-namespace UE::SkinningCache::Private
+namespace UE::SkinningCache
 {
 	struct FLODDemand
 	{
@@ -19,6 +19,7 @@ namespace UE::SkinningCache::Private
 
 	struct FPrimitiveDemand
 	{
+		uint64 RequestedRasterBytes = 0;
 		uint32 FirstRayTracingSlot = 0;
 		Budget::ERasterAdmission Admission = Budget::ERasterAdmission::None;
 		bool bHasInstances = false;

@@ -50,7 +50,7 @@ void FSkinningCache::AddToRequiredStorage(TOptional<FStorage::FRequiredSize>& Re
 			continue;
 		}
 
-		if (const FPrimitiveLOD* LOD = FindLOD(Primitive, LODIndex))
+		if (const FPrimitiveLOD* LOD = FindLOD(Primitive, LODs, LODIndex))
 		{
 			const uint32 NumNewEntries = LOD->Entries.GetMaxNumNewEntries(Primitive.NumSlots, Primitive.Instances.NumInstances);
 			RequiredStorageSize->AddBlocks(NumNewEntries, UE::SkinningCache::Layout::GetNumEntryBytes(LOD->NumPoseBytes, UE::SkinningCache::Layout::NumRasterPoseHalves));
@@ -180,22 +180,15 @@ void FSkinningCache::SelectInstanceLODs(
 	};
 }
 
-namespace UE::SkinningCache::Private
+namespace UE::SkinningCache
 {
 	/** One plan's slot writes: appends each entry kind of each LOD and groups them into skin and tangent gather dispatches. */
 	class FSlotWriteBuilder
 	{
 	public:
-		struct FCounts
-		{
-			int32 Entries = 0;
-			int32 SkinnedEntries = 0;
-			int32 RestartedEntries = 0;
-			int32 RepeatedSkins = 0;
-		};
-
-		FSlotWriteBuilder(FUpdatePacket& InPacket, int32 MaxSourceHandle)
+		FSlotWriteBuilder(FUpdatePacket& InPacket, FRasterStats& InRasterStats, int32 MaxSourceHandle)
 			: Packet(InPacket)
+			, RasterStats(InRasterStats)
 		{
 			if (Packet.Adjacencies)
 			{
@@ -220,16 +213,11 @@ namespace UE::SkinningCache::Private
 
 		void AddDispatches(const FLODSources& LODSources);
 
-		const FCounts& GetCounts() const
-		{
-			return Counts;
-		}
-
 	private:
 		FUpdatePacket& Packet;
+		FRasterStats& RasterStats;
 		TArray<Dispatch::FSlotWriteRange, SceneRenderingAllocator> Ranges;
 		TArray<const RecomputeTangents::FAdjacency*, SceneRenderingAllocator> SourceAdjacencies;
-		FCounts Counts;
 	};
 
 	void FSlotWriteBuilder::AppendSlotWrites(
@@ -267,17 +255,18 @@ namespace UE::SkinningCache::Private
 				.PoseUpdate = PoseUpdate
 			});
 			const bool bSkins = (Decision.Action == Layout::ESlotWriteAction::Skin);
-			Counts.RepeatedSkins += Decision.bIsRepeatedSkin ? 1 : 0;
+			RasterStats.RepeatedSkins += Decision.bIsRepeatedSkin ? 1 : 0;
 
 			if (RasterStatsSlots && (*RasterStatsSlots)[Slot])
 			{
-				++Counts.Entries;
-				Counts.SkinnedEntries += bSkins ? 1 : 0;
+				++RasterStats.Entries;
+				RasterStats.SkinnedEntries += bSkins ? 1 : 0;
+				RasterStats.HeldEntries += bSkins ? 0 : 1;
 			}
 
 			if (Decision.Action != Layout::ESlotWriteAction::None)
 			{
-				Counts.RestartedEntries += (Decision.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS) != 0 ? 1 : 0;
+				RasterStats.RestartedEntries += (Decision.SlotWriteFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS) != 0 ? 1 : 0;
 
 				Layout::FSlotWrite SlotWrite = TableSlotWrite;
 				SlotWrite.Slot = Slot;
@@ -387,7 +376,6 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Plan);
 
 	using namespace UE::SkinningCache;
-	using namespace UE::SkinningCache::Private;
 
 	CSV_CUSTOM_STAT(SkinningRasterCache, Plans, 1, ECsvCustomStatOp::Accumulate);
 
@@ -535,13 +523,19 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 				const int32 InstanceLOD = int32(Instance.LODIndex);
 
 				const bool bRequestsRasterEntry = bRequestsRaster && Primitive.Raster.IsRasterCacheLOD(InstanceLOD);
-				const FPrimitiveLOD* LOD = bRequestsRasterEntry ? FindLOD(Primitive, InstanceLOD) : nullptr;
+				const FPrimitiveLOD* LOD = bRequestsRasterEntry ? FindLOD(Primitive, LODs, InstanceLOD) : nullptr;
 				PrimitiveDemand.bHasAllLODs &= (!bRequestsRasterEntry || LOD != nullptr);
 
 				if (LOD)
 				{
 					FLODDemand& LODDemand = Demand.FindOrAddLOD(*LOD);
-					LODDemand.RasterSlots[Slot] = true;
+
+					if (!LODDemand.RasterSlots[Slot])
+					{
+						LODDemand.RasterSlots[Slot] = true;
+						PrimitiveDemand.RequestedRasterBytes += Layout::GetNumEntryBytes(LOD->NumPoseBytes, Layout::NumRasterPoseHalves);
+					}
+
 					LODDemand.Priorities[Slot] = FMath::Max(LODDemand.Priorities[Slot], Instance.ScreenRadiusSquared);
 
 					if (bIsSingleMesh && bHasPoseUpdate)
@@ -594,7 +588,7 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 #endif
 	}
 
-	FSlotWriteBuilder SlotWrites(Packet, LODSources.GetMaxIndex());
+	FSlotWriteBuilder SlotWrites(Packet, RasterStats, LODSources.GetMaxIndex());
 
 #if RHI_RAYTRACING
 	TArray<Budget::FRayTracingBuildCandidate, SceneRenderingAllocator> BuildCandidates;
@@ -773,13 +767,6 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 			Packet.RemovedMeshViewLODs = VertexStreams->TakeRemovedMeshViewLODs();
 		}
 
-		const FSlotWriteBuilder::FCounts& SlotWriteCounts = SlotWrites.GetCounts();
-		RasterStats.Entries = SlotWriteCounts.Entries;
-		RasterStats.SkinnedEntries = SlotWriteCounts.SkinnedEntries;
-		RasterStats.HeldEntries = SlotWriteCounts.Entries - SlotWriteCounts.SkinnedEntries;
-		RasterStats.RestartedEntries = SlotWriteCounts.RestartedEntries;
-		RasterStats.RepeatedSkins = SlotWriteCounts.RepeatedSkins;
-
 		// The committed size is the last resolved commit (the previous frame's): this frame's commit resolves when the graph compiles.
 		RasterStats.AdjacencyBytes = Packet.Adjacencies ? Packet.Adjacencies->GetAllocatedBytes() : 0;
 		Stats.StorageUsedBytes = Storage->GetUsedBytes();
@@ -795,10 +782,9 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 #endif
 }
 
-void FSkinningCache::AdmitRasterPrimitives(TConstArrayView<FPrimitive*> BudgetOrder, UE::SkinningCache::Private::FPlanDemand& Demand, FRasterStats& Stats)
+void FSkinningCache::AdmitRasterPrimitives(TConstArrayView<FPrimitive*> BudgetOrder, UE::SkinningCache::FPlanDemand& Demand, FRasterStats& Stats)
 {
 	using namespace UE::SkinningCache;
-	using namespace UE::SkinningCache::Private;
 
 	const bool bIsInstancedRasterEnabled = UE::SkinningCache::IsRasterCacheActive();
 	Budget::FRasterBudget RasterBudget(Budget::GetBudgetBytes(GSkinningCacheRasterBudgetMB));
@@ -812,18 +798,10 @@ void FSkinningCache::AdmitRasterPrimitives(TConstArrayView<FPrimitive*> BudgetOr
 
 		if (Primitive.IsSkinnedForRaster() && PrimitiveDemand.bHasInstances)
 		{
-			uint64 RequestedBytes = 0;
-			for (FPrimitiveLOD& LOD : EnumerateLODs(Primitive))
-			{
-				const FLODDemand* LODDemand = Demand.FindLOD(LOD.Handle);
-				const uint64 NumRequestedSlots = LODDemand ? uint64(LODDemand->RasterSlots.CountSetBits()) : 0;
-				RequestedBytes += NumRequestedSlots * Layout::GetNumEntryBytes(LOD.NumPoseBytes, Layout::NumRasterPoseHalves);
-			}
-
 			// Single meshes opt in through their own eligibility, not the instanced switches.
 			const bool bIsCacheEnabled = (Primitive.MeshKind == EMeshKind::Single) || bIsInstancedRasterEnabled;
 			const bool bIsEligible = bIsCacheEnabled && PrimitiveDemand.bHasValidSlots && PrimitiveDemand.bHasAllLODs;
-			PrimitiveDemand.Admission = RasterBudget.AdmitPrimitive(Primitive.bIsRequired, bIsEligible, RequestedBytes);
+			PrimitiveDemand.Admission = RasterBudget.AdmitPrimitive(Primitive.bIsRequired, bIsEligible, PrimitiveDemand.RequestedRasterBytes);
 		}
 
 		const Budget::ERasterAdmission Admission = PrimitiveDemand.Admission;
@@ -910,7 +888,7 @@ void FSkinningCache::PublishInstanceStates(const FPrimitive& Primitive, FSkinnin
 		const FSkinningCacheInstances::FInstance& Instance = PrimitiveInstances[InstanceIndex];
 		const int32 InstanceLOD = int32(Instance.LODIndex);
 		const bool bReadsEntry = bIsRasterFromCache && (Instance.Slot < Primitive.NumSlots) && Primitive.Raster.IsRasterCacheLOD(InstanceLOD);
-		const FPrimitiveLOD* LOD = bReadsEntry ? FindLOD(Primitive, InstanceLOD) : nullptr;
+		const FPrimitiveLOD* LOD = bReadsEntry ? FindLOD(Primitive, LODs, InstanceLOD) : nullptr;
 
 		uint32 EntryBits = SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK;
 		if (LOD)
@@ -977,7 +955,7 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 
 #if RHI_RAYTRACING
 	const bool bIsRayTraceable = IsRayTracingEnabled() && RenderData.bSupportRayTracing;
-	NewLOD->RayTracingSetup = bIsRayTraceable ? UE::SkinningCache::Private::ERayTracingSetup::Pending : UE::SkinningCache::Private::ERayTracingSetup::Unsupported;
+	NewLOD->RayTracingSetup = bIsRayTraceable ? UE::SkinningCache::ERayTracingSetup::Pending : UE::SkinningCache::ERayTracingSetup::Unsupported;
 #endif
 
 	const int32 LODHandle = LODs.Add(MoveTemp(NewLOD));
@@ -1008,7 +986,6 @@ void FSkinningCache::Audit() const
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Audit);
 
 	using namespace UE::SkinningCache;
-	using namespace UE::SkinningCache::Private;
 
 	TArray<FString> Errors;
 	uint64 UsedBytes = 0;

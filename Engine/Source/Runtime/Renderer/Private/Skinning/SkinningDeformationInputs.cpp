@@ -825,7 +825,7 @@ UE::DeformationInputs::FMorphDeltaOffsets FSkinningDeformationInputs::FindMorphD
 	return {};
 }
 
-uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader>& OutSections) const
+uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator>& OutSections) const
 {
 	using namespace UE::DeformationInputs;
 

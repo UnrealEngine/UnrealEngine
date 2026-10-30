@@ -93,7 +93,7 @@ public:
 	UE::DeformationInputs::FMorphDeltaOffsets FindMorphDeltaOffsets(int32 PrimitiveIndex, int32 LODIndex) const;
 
 	/** Appends the cloth sections of the primitive's LOD; returns them as a slot write word (first << 8 | count), 0 without cloth. */
-	uint32 AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader>& OutSections) const;
+	uint32 AppendClothSections(int32 PrimitiveIndex, int32 LODIndex, TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator>& OutSections) const;
 
 	/** Null until the first AddPasses. */
 	FRDGBufferRef RegisterStorage(FRDGBuilder& GraphBuilder) const

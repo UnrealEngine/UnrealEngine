@@ -30,7 +30,7 @@ UE::SkinningCache::FLODSourceKey UE::SkinningCache::MakeLODSourceKey(const FSkel
 	};
 }
 
-bool UE::SkinningCache::Private::FPrimitive::IsBoneMapGatherRequired(int32 LODIndex) const
+bool UE::SkinningCache::FPrimitive::IsBoneMapGatherRequired(int32 LODIndex) const
 {
 	return UE::SkinningCache::IsBoneMapGatherRequired(MeshKind, MeshObject->GetBoneTransformStorageMode(), LODIndex, PoseLODIndex);
 }
@@ -83,19 +83,18 @@ FSkinningCache::FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinn
 	, DynamicMeshBounds(MoveTemp(InDynamicMeshBounds))
 	, VertexStreams(bUsesVertexStreams ? MakeUnique<UE::SkinningCache::FVertexStreamBinder>() : nullptr)
 {
-	UE::SkinningCache::Private::AddCacheOnScreenMessage();
+	UE::SkinningCache::AddCacheOnScreenMessage();
 }
 
 FSkinningCache::~FSkinningCache()
 {
 	ReportStats(FStats());
-	UE::SkinningCache::Private::RemoveCacheOnScreenMessage();
+	UE::SkinningCache::RemoveCacheOnScreenMessage();
 }
 
 void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc, FSkinningDynamicMeshBounds::FAllocator& DynamicMeshBoundsAllocator)
 {
 	using namespace UE::SkinningCache;
-	using namespace UE::SkinningCache::Private;
 
 	const bool bHasSkinning = (Desc.NumSlots > 0) && (Desc.MeshObject != nullptr);
 	const EUse Use = bHasSkinning ? Desc.Use : EUse::None;
@@ -412,7 +411,7 @@ void FSkinningCache::RemoveLOD(int32 LODHandle)
 	}
 
 #if RHI_RAYTRACING
-	if (UE::SkinningCache::Private::FLODRayTracingState* RayTracing = LOD.RayTracing.Get())
+	if (UE::SkinningCache::FLODRayTracingState* RayTracing = LOD.RayTracing.Get())
 	{
 		RayTracingUpdates.ReleaseGeometries(*RayTracing);
 	}
@@ -433,7 +432,7 @@ void FSkinningCache::MarkInstancesDirty(int32 PrimitiveIndex)
 
 void FSkinningCache::ApplyVisibilityFeedback()
 {
-	TArray<const UE::SkinningCache::Private::FInstanceRange*, SceneRenderingAllocator> Ranges;
+	TArray<const UE::SkinningCache::FInstanceRange*, SceneRenderingAllocator> Ranges;
 	Ranges.Reserve(Primitives.Num());
 
 	for (const TUniquePtr<FPrimitive>& Primitive : Primitives)
@@ -444,12 +443,12 @@ void FSkinningCache::ApplyVisibilityFeedback()
 	Instances.ApplyVisibilityFeedback(Ranges);
 }
 
-UE::SkinningCache::Private::FPrimitiveLODs FSkinningCache::EnumerateLODs(const FPrimitive& Primitive)
+UE::SkinningCache::FPrimitiveLODs FSkinningCache::EnumerateLODs(const FPrimitive& Primitive)
 {
-	return UE::SkinningCache::Private::FPrimitiveLODs(Primitive.LODHandles, LODs);
+	return UE::SkinningCache::FPrimitiveLODs(Primitive.LODHandles, LODs);
 }
 
-const FSkinningCache::FPrimitiveLOD* FSkinningCache::FindLOD(const FPrimitive& Primitive, int32 LODIndex) const
+const UE::SkinningCache::FPrimitiveLOD* UE::SkinningCache::FindLOD(const FPrimitive& Primitive, const TSparseArray<TUniquePtr<FPrimitiveLOD>>& LODs, int32 LODIndex)
 {
 	const int32 LODHandle = UE::SkinningCache::LODSelection::FindLODHandle(Primitive.LODHandles, LODIndex);
 	return (LODHandle != INDEX_NONE) ? LODs[LODHandle].Get() : nullptr;
@@ -508,7 +507,7 @@ FSkinningRayTracingView FSkinningCache::GetRayTracingView(int32 PrimitiveIndex, 
 	}
 
 	// The slot grouping exists once the primitive's instances were grouped (SelectInstanceLODs).
-	const UE::SkinningCache::Private::FRayTracingState& RayTracing = Primitive->RayTracing;
+	const UE::SkinningCache::FRayTracingState& RayTracing = Primitive->RayTracing;
 	if (!RayTracing.HasSlotGroups(Primitive->NumSlots))
 	{
 		return {};

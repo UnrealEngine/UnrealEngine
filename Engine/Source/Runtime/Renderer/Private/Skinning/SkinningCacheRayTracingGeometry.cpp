@@ -4,7 +4,7 @@
 
 #if RHI_RAYTRACING
 
-namespace UE::SkinningCache::Private
+namespace UE::SkinningCache
 {
 	void FSkinnedRayTracingGeometry::InitResource(FRHICommandListBase& RHICmdList)
 	{

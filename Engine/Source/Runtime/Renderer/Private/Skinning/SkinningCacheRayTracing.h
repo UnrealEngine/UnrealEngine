@@ -18,10 +18,7 @@
 namespace UE::SkinningCache
 {
 	class FLODSources;
-}
 
-namespace UE::SkinningCache::Private
-{
 	struct FRayTracingStats
 	{
 		uint64 EntryBytes = 0;
@@ -96,13 +93,6 @@ namespace UE::SkinningCache::Private
 /** Ray traced slots within the ray tracing budget, their BLASes over the cache's entries, initial builds and refits. */
 namespace UE::SkinningCache::RayTracing
 {
-	using Private::FLODRayTracingState;
-	using Private::FPlanDemand;
-	using Private::FPrimitive;
-	using Private::FPrimitiveLOD;
-	using Private::FPrimitiveLODs;
-	using Private::FRayTracingGeometryPool;
-	using Private::FRayTracingStats;
 	using FLODs = TSparseArray<TUniquePtr<FPrimitiveLOD>>;
 	using FPrimitives = TSparseArray<TUniquePtr<FPrimitive>>;
 

@@ -42,7 +42,7 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Ray Tracing: Unbuilt Within Budget (static 
 CSV_DEFINE_CATEGORY(SkinningRasterCache, true);
 CSV_DEFINE_CATEGORY(SkinningCache, true);
 
-namespace UE::SkinningCache::Private
+namespace UE::SkinningCache
 {
 	// Slots drawing the reference pose over all scenes, shown on screen like other out-of-budget warnings.
 	static std::atomic<int64> GReferencePoseSlots = 0;
@@ -162,8 +162,6 @@ void FSkinningCache::ReportFrameStats(const FStats& Stats)
 
 void FSkinningCache::ReportStats(const FStats& Stats)
 {
-	using namespace UE::SkinningCache::Private;
-
 	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCacheRaster_Budget, Raster.BudgetBytes);
 	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCacheRaster_EntryMemory, Raster.EntryBytes);
 	SKINNING_CACHE_REPORT_MEMORY(STAT_SkinningCacheRaster_AdjacencyMemory, Raster.AdjacencyBytes);
@@ -195,7 +193,7 @@ void FSkinningCache::ReportStats(const FStats& Stats)
 	SKINNING_CACHE_REPORT_DWORD(STAT_SkinningCacheRayTracing_UnbuiltWithinBudget, RayTracing.UnbuiltWithinBudget);
 #endif
 
-	GReferencePoseSlots.fetch_add(Stats.Raster.ReferencePoseSlots - ReportedStats.Raster.ReferencePoseSlots, std::memory_order_relaxed);
+	UE::SkinningCache::GReferencePoseSlots.fetch_add(Stats.Raster.ReferencePoseSlots - ReportedStats.Raster.ReferencePoseSlots, std::memory_order_relaxed);
 
 	ReportedStats = Stats;
 }

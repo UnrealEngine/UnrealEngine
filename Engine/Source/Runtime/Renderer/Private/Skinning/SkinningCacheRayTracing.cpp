@@ -50,8 +50,6 @@ static FAutoConsoleVariableRef CVarSkinningCacheRayTracingDebugForceOverBudget(
 
 namespace UE::SkinningCache::RayTracing
 {
-	using namespace UE::SkinningCache::Private;
-
 	/** A primitive stays relevant to ray tracing for this many plans after it was last near a ray traced view. */
 	constexpr uint32 NumRelevancePlans = 60;
 
@@ -59,12 +57,6 @@ namespace UE::SkinningCache::RayTracing
 	{
 		static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.SkeletalMeshes.LODBias"));
 		return CVar ? CVar->GetValueOnAnyThread() : 0;
-	}
-
-	static const FPrimitiveLOD* FindLOD(const FPrimitive& Primitive, const FLODs& LODs, int32 LODIndex)
-	{
-		const int32 LODHandle = LODSelection::FindLODHandle(Primitive.LODHandles, LODIndex);
-		return (LODHandle != INDEX_NONE) ? LODs[LODHandle].Get() : nullptr;
 	}
 
 	static ERayTracingSetup SetupRayTracing(FPrimitiveLOD& LOD, const FSkeletalMeshObject& MeshObject, bool bHasHighPrecisionTangents)
