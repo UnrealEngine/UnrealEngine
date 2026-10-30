@@ -7,4 +7,8 @@
 namespace UE::AIAssistant
 {
 	FWebHostServices CreateEditorWebApplicationHostServices();
+
+	// Describe the editor's MCP server as a one-element ACP server array. Return unset when the
+	// MCP module is not loaded. This does not start the server.
+	TOptional<FString> FindEditorMcpServersRawJson();
 }

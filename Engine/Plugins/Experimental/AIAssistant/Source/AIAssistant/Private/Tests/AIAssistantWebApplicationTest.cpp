@@ -24,6 +24,8 @@
 #include "Editor/TransBuffer.h"
 #endif
 
+#include "AIAssistantAgentProcessDelegate.h"
+#include "AIAssistantAgentProcessHost.h"
 #include "AIAssistantConfig.h"
 #include "AIAssistantMessageUtils.h"
 #include "AIAssistantMessages.h"
@@ -32,6 +34,8 @@
 #include "AIAssistantWebApplication.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
 #include "ToolsetRegistry/Private/Tests/ToolsetRegistryTestFactory.h"
+#include "Tests/AIAssistantAgentProcessDelegateAccessor.h"
+#include "Tests/AIAssistantFakeAgentProcess.h"
 #include "Tests/AIAssistantFakeHostSignIn.h"
 #include "Tests/AIAssistantFakeToolset.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
@@ -260,6 +264,11 @@ namespace UE::AIAssistant
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactoryForTest(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, FSimpleMulticastDelegate& UnbindDelegate)
 		{
 			return CreateWebApiFactory(JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
+		}
+
+		static TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHostFactoryForTest(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, const FConfig& Config, FSimpleMulticastDelegate& UnbindDelegate, TFunction<TOptional<FString>()> FindEditorMcpServers)
+		{
+			return CreateAgentProcessHostFactory(JavaScriptExecutor, JavaScriptDelegateBinder, Config, UnbindDelegate, MoveTemp(FindEditorMcpServers));
 		}
 
 		void SetRegistry(TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> InRegistry)
@@ -931,6 +940,154 @@ namespace UE::AIAssistant
 			TEXT("StillLoading"), WebApplication->GetLoadState(),
 			FWebApplication::ELoadState::NotLoaded);
 		return true;
+	}
+
+	// Declare the harness before the web application so its fakes outlive the application's host.
+	struct FFakeAgentProcessHostEnvironment
+	{
+		FWebHostServices CreateHostServices()
+		{
+			FWebHostServices HostServices;
+			HostServices.CreateAgentProcessHost = [this]() -> TUniquePtr<FAgentProcessHost>
+				{
+					FConfig Config;
+					Config.Agent.Emplace().Command = TEXT("run-agent");
+					return MakeUnique<FAgentProcessHost>(
+						JavaScriptExecutor, JavaScriptDelegateBinder, MoveTemp(Config),
+						ProcessFactory.Get(), UnbindDelegate);
+				};
+			return HostServices;
+		}
+
+		// Return null when the application did not create a host or the host did not start an agent.
+		FFakeAgentProcess* Open()
+		{
+			const FFakeWebJavaScriptDelegateBinder::BoundObject* Bound =
+				JavaScriptDelegateBinder.BoundObjects.Find(UAIAssistantAgentProcessDelegate::Name);
+			UAIAssistantAgentProcessDelegate* PageObject =
+				Bound ? Cast<UAIAssistantAgentProcessDelegate>(Bound->Object.Get()) : nullptr;
+			if (PageObject == nullptr)
+			{
+				return nullptr;
+			}
+			const int32 NumLaunchedBefore = ProcessFactory.LaunchedProcesses.Num();
+			FAgentProcessDelegateAccessor::CallOpen(*PageObject, TEXT("1"));
+			return ProcessFactory.LaunchedProcesses.Num() > NumLaunchedBefore
+				? &ProcessFactory.LastLaunched()
+				: nullptr;
+		}
+
+		FFakeWebJavaScriptExecutor JavaScriptExecutor;
+		FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
+		FSimpleMulticastDelegate UnbindDelegate;
+		FFakeAgentProcessFactory ProcessFactory;
+	};
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestOnBeforeNavigationEndsAgents,
+		"AIAssistant.Assistant.WebApplication.OnBeforeNavigationEndsAgents",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestOnBeforeNavigationEndsAgents::RunTest(
+		const FString& UnusedParameters)
+	{
+		FFakeAgentProcessHostEnvironment AgentProcessHostEnvironment;
+		FWebApplicationWithTracker WebApplicationWithTracker(
+			*this, FString(), AgentProcessHostEnvironment.CreateHostServices());
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		if (!WebApplicationWithTracker.EnsureInitialized())
+		{
+			return false;
+		}
+		FFakeAgentProcess* Agent = AgentProcessHostEnvironment.Open();
+		if (!TestNotNull(TEXT("Agent"), Agent))
+		{
+			return false;
+		}
+
+		WebApplication->OnBeforeNavigation(
+			WebApplicationWithTracker.Config.MainUrl, CreateWebNavigationRequestForLink());
+		TestEqual(TEXT("NumCloseCalls"), Agent->NumCloseCalls, 1);
+
+		if (!WebApplicationWithTracker.EnsureInitialized())
+		{
+			return false;
+		}
+		FFakeAgentProcess* NextAgent = AgentProcessHostEnvironment.Open();
+		if (!TestNotNull(TEXT("NextAgent"), NextAgent))
+		{
+			return false;
+		}
+		return TestEqual(TEXT("NextAgentNumCloseCalls"), NextAgent->NumCloseCalls, 0);
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestSubFrameNavigationKeepsAgents,
+		"AIAssistant.Assistant.WebApplication.SubFrameNavigationKeepsAgents",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestSubFrameNavigationKeepsAgents::RunTest(
+		const FString& UnusedParameters)
+	{
+		FFakeAgentProcessHostEnvironment AgentProcessHostEnvironment;
+		FWebApplicationWithTracker WebApplicationWithTracker(
+			*this, FString(), AgentProcessHostEnvironment.CreateHostServices());
+		auto WebApplication = WebApplicationWithTracker.WebApplication;
+		if (!WebApplicationWithTracker.EnsureInitialized())
+		{
+			return false;
+		}
+		FFakeAgentProcess* Agent = AgentProcessHostEnvironment.Open();
+		if (!TestNotNull(TEXT("Agent"), Agent))
+		{
+			return false;
+		}
+
+		FWebNavigationRequest Request = CreateWebNavigationRequestForLink();
+		Request.bIsMainFrame = false;
+		WebApplication->OnBeforeNavigation(TEXT("https://embedded.frame"), Request);
+		return TestEqual(TEXT("NumCloseCalls"), Agent->NumCloseCalls, 0);
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestAgentProcessHostFactoryPassesMcpServers,
+		"AIAssistant.Assistant.WebApplication.AgentProcessHostFactoryPassesMcpServers",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestAgentProcessHostFactoryPassesMcpServers::RunTest(
+		const FString& UnusedParameters)
+	{
+		const FString EditorMcpServers(TEXT("[{\"name\":\"unreal-mcp\"}]"));
+		FFakeWebJavaScriptExecutor JavaScriptExecutor;
+		FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
+		FSimpleMulticastDelegate UnbindDelegate;
+		FConfig Config;
+		Config.Agent.Emplace().Command = TEXT("run-agent");
+		const TUniquePtr<FAgentProcessHost> Host = FSpyWebApplication::CreateAgentProcessHostFactoryForTest(
+			JavaScriptExecutor, JavaScriptDelegateBinder, Config, UnbindDelegate,
+			[&EditorMcpServers]() -> TOptional<FString> { return EditorMcpServers; })();
+		const FFakeWebJavaScriptDelegateBinder::BoundObject* Bound =
+			JavaScriptDelegateBinder.BoundObjects.Find(UAIAssistantAgentProcessDelegate::Name);
+		UAIAssistantAgentProcessDelegate* PageObject =
+			Bound ? Cast<UAIAssistantAgentProcessDelegate>(Bound->Object.Get()) : nullptr;
+		if (!TestNotNull(TEXT("PageObject"), PageObject))
+		{
+			return false;
+		}
+		AddExpectedMessage(
+			TEXT("given the editor's MCP server"),
+			ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains,
+			/*Occurrences=*/1, /*IsRegex=*/false);
+
+		FAgentProcessDelegateAccessor::CallEnvironment(*PageObject, TEXT("1"));
+
+		if (!TestEqual(TEXT("NumEvents"), JavaScriptExecutor.ExecutedJavaScriptText.Num(), 1))
+		{
+			return false;
+		}
+		return TestTrue(
+			TEXT("CarriesEditorMcpServers"),
+			JavaScriptExecutor.ExecutedJavaScriptText[0].Contains(TEXT("\"mcpServers\":") + EditorMcpServers));
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(

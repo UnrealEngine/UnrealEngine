@@ -31,6 +31,8 @@ class SAIAssistantWebBrowser;
 
 namespace UE::AIAssistant
 {
+	class FAgentProcessHost;
+	struct FConfig;
 	class FConversationReadyExecutor;
 	class FSpyWebApplication;
 	class FToolCallToolset;
@@ -220,6 +222,8 @@ namespace UE::AIAssistant
 		TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
 		void ScheduleAgentEnvironmentUpdate();
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactory(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, FSimpleMulticastDelegate& UnbindDelegate);
+		// Create a factory for agent process hosts, starting real child processes.
+		static TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHostFactory(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, const FConfig& Config, FSimpleMulticastDelegate& UnbindDelegate, TFunction<TOptional<FString>()> FindEditorMcpServers);
 		friend class ::SAIAssistantWebBrowser;
 		friend class FSpyWebApplication;
 
@@ -496,5 +500,10 @@ namespace UE::AIAssistant
 		// control) is chosen in EnsureInitialized() from the dev options.
 		TSharedPtr<IAgentStagingBackend> StagingBackend;
 
+		// Retain the host across page loads because its binding is permanent. OnBeforeNavigation()
+		// closes the previous page's channels. Null when no agent host factory was supplied.
+		// The browser calls OnPageLoadComplete() and OnBeforeNavigation() on the game thread, where
+		// the host runs, so neither mutex guards this member.
+		TUniquePtr<FAgentProcessHost> AgentProcessHost;
 	};
 }

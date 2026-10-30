@@ -8,6 +8,7 @@
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/ValueOrError.h"
 
 #include "ToolsetRegistry/ToolCallContext.h"
@@ -25,6 +26,7 @@ namespace UE::ToolsetRegistry
 
 namespace UE::AIAssistant
 {
+	class FAgentProcessHost;
 	class IHostSignIn;
 
 	struct FWebHostServices
@@ -34,6 +36,10 @@ namespace UE::AIAssistant
 		TFunction<void()> PrepareSuccessfulToolCompletion;
 		TFunction<TOptional<TArray<FAssistantAssetRef>>(const FDragDropEvent&)> GetDroppedAssets;
 		TFunction<void(const FString&)> RevealAsset;
+		// Optional factory for the page's agent process host. An unset factory disables the binding.
+		TFunction<TUniquePtr<FAgentProcessHost>()> CreateAgentProcessHost;
+		// Describes the host's MCP server for agents, or returns unset when there is none.
+		TFunction<TOptional<FString>()> FindEditorMcpServers;
 		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&, UE::ToolsetRegistry::FToolCallContext)> ExecuteTool;
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
 		// Agent environment name to report to the backend. When empty, the name follows the

@@ -11,6 +11,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
 
+#include "AIAssistantAgentProcess.h"
+#include "AIAssistantAgentProcessHost.h"
 #include "AIAssistantBackgroundableToolCall.h"
 #include "AIAssistantConfig.h"
 #include "AIAssistantConsole.h"
@@ -474,7 +476,12 @@ namespace UE::AIAssistant
 		const FString& Url, const FWebNavigationRequest& Request)
 	{
 		(void)Url;
-		(void)Request;
+		// End agents only for main-frame navigation. ResetPageState() also runs while the same
+		// page remains loaded and can still use its channels.
+		if (Request.bIsMainFrame && AgentProcessHost.IsValid())
+		{
+			AgentProcessHost->CloseAllChannels();
+		}
 		UE::TUniqueLock StateLock(StateMutex);
 		ResetPageState();
 		LoadState = ELoadState::NotLoaded;
@@ -1373,6 +1380,13 @@ namespace UE::AIAssistant
 			}
 		}
 
+		// Defer binding until initialization because construction can occur during browser
+		// destruction. A permanent binding also becomes available to an already-loaded page.
+		if (!AgentProcessHost.IsValid() && HostServices.CreateAgentProcessHost)
+		{
+			AgentProcessHost = HostServices.CreateAgentProcessHost();
+		}
+
 		// Register for toolset changes.
 		if (!OnToolsetRegisteredCallbackHandle.IsValid())
 		{
@@ -1804,6 +1818,22 @@ namespace UE::AIAssistant
 			{
 				return MakeShared<FWebApi>(
 					JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
+			};
+	}
+
+	TFunction<TUniquePtr<FAgentProcessHost>()> FWebApplication::CreateAgentProcessHostFactory(
+		IWebJavaScriptExecutor& JavaScriptExecutor,
+		IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder,
+		const FConfig& Config,
+		FSimpleMulticastDelegate& UnbindDelegate,
+		TFunction<TOptional<FString>()> FindEditorMcpServers)
+	{
+		return [&JavaScriptExecutor, &JavaScriptDelegateBinder, Config, &UnbindDelegate,
+				FindEditorMcpServers = MoveTemp(FindEditorMcpServers)]() -> TUniquePtr<FAgentProcessHost>
+			{
+				return MakeUnique<FAgentProcessHost>(
+					JavaScriptExecutor, JavaScriptDelegateBinder, Config,
+					&LaunchAgentProcess, UnbindDelegate, FindEditorMcpServers);
 			};
 	}
 

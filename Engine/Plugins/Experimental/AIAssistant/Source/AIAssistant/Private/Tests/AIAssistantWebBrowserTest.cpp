@@ -21,8 +21,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// A member of SAIAssistantWebBrowser, so it has the browser's access to FCurrentConfig::GetOrLoad and
-// FWebApplication::Create. It repeats what the browser's CreateWebApplication passes, with another web API factory.
+// Build a test application with a supplied web API factory and no agent process bridge.
 TSharedPtr<UE::AIAssistant::FWebApplication> SAIAssistantWebBrowser::CreateWebApplicationForTesting(TFunction<TSharedPtr<UE::AIAssistant::FWebApi>()>&& WebApiFactory)
 {
 	const TSharedPtr<const UE::AIAssistant::FConfig> Config = CurrentConfig->GetOrLoad();

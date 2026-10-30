@@ -14,10 +14,16 @@
 #include "FileHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "IContentBrowserSingleton.h"
+#include "IModelContextProtocolModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "ModelContextProtocol.h"
+#include "ModelContextProtocolServer.h"
+#include "ModelContextProtocolSettings.h"
 #include "PlatformHttp.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/SoftObjectPath.h"
@@ -155,6 +161,41 @@ namespace UE::AIAssistant
 		HostServices.GetDroppedAssets = GetDroppedAssets;
 		HostServices.RevealAsset = RevealAsset;
 		HostServices.HostSignIn = MakeShared<FEditorHostSignIn>();
+		HostServices.FindEditorMcpServers = FindEditorMcpServersRawJson;
 		return HostServices;
+	}
+
+	TOptional<FString> FindEditorMcpServersRawJson()
+	{
+		IModelContextProtocolModule* const Module = IModelContextProtocolModule::Get();
+		if (Module == nullptr)
+		{
+			return {};
+		}
+		// A running server can listen on a port other than the configured one. When it is
+		// stopped, use the configured endpoint, as the plugin's Generate Client Config does.
+		const FModelContextProtocolServer* const Server = Module->GetServer();
+		FString Url = Server != nullptr ? Server->GetUrl() : FString();
+		if (Url.IsEmpty())
+		{
+			Url = UE::ModelContextProtocol::FormatServerUrl(
+				UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
+		}
+
+		FString RawJson;
+		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+			TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&RawJson);
+		Writer->WriteArrayStart();
+		Writer->WriteObjectStart();
+		Writer->WriteValue(TEXT("name"), UE::ModelContextProtocol::DefaultServerName);
+		Writer->WriteValue(TEXT("type"), TEXT("http"));
+		Writer->WriteValue(TEXT("url"), Url);
+		// ACP requires the headers array for an HTTP server, including when the array is empty.
+		Writer->WriteArrayStart(TEXT("headers"));
+		Writer->WriteArrayEnd();
+		Writer->WriteObjectEnd();
+		Writer->WriteArrayEnd();
+		Writer->Close();
+		return RawJson;
 	}
 }

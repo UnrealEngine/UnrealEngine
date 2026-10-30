@@ -1,0 +1,259 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Containers/UnrealString.h"
+#include "Misc/AutomationTest.h"
+
+#include "AIAssistantConfig.h"
+#include "AIAssistantExternalAgentMode.h"
+#include "Tests/AIAssistantTestFlags.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+using namespace UE::AIAssistant;
+
+BEGIN_DEFINE_SPEC(FAIAssistantExternalAgentModeTest,
+	"AIAssistant.Assistant.ExternalAgentMode",
+	AIAssistantTest::Flags)
+
+	static void SetAgent(FConfig& Config, const FString& Command)
+	{
+		Config.Agent.Emplace().Command = Command;
+	}
+END_DEFINE_SPEC(FAIAssistantExternalAgentModeTest)
+
+void FAIAssistantExternalAgentModeTest::Define()
+{
+	Describe(TEXT("IsExternalAgentModeRequested"), [this]() -> void
+	{
+		It(TEXT("Returns false for the default URL"), [this]() -> void
+		{
+			const FConfig Config = FConfig::Load(FString());
+			TestEqual(TEXT("main_url"), Config.MainUrl, FConfig::DefaultMainUrl);
+			TestFalse(
+				TEXT("IsExternalAgentModeRequested"), IsExternalAgentModeRequested(Config.MainUrl));
+		});
+
+		It(TEXT("Returns true for the parameter with no value"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant?externalAgent");
+			TestTrue(
+				TEXT("IsExternalAgentModeRequested"), IsExternalAgentModeRequested(Config.MainUrl));
+		});
+
+		It(TEXT("Returns true for the parameter set to one"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant?externalAgent=1");
+			TestTrue(
+				TEXT("IsExternalAgentModeRequested"), IsExternalAgentModeRequested(Config.MainUrl));
+		});
+
+		It(TEXT("Returns false for the parameter set to zero"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant?externalAgent=0");
+			TestFalse(
+				TEXT("IsExternalAgentModeRequested"), IsExternalAgentModeRequested(Config.MainUrl));
+		});
+
+		It(TEXT("Returns false for the parameter set to false in any case"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant?externalAgent=false");
+			TestFalse(
+				TEXT("LowerCase"), IsExternalAgentModeRequested(Config.MainUrl));
+			Config.MainUrl = TEXT("https://localhost/assistant?externalAgent=FALSE");
+			TestFalse(
+				TEXT("UpperCase"), IsExternalAgentModeRequested(Config.MainUrl));
+		});
+
+		It(TEXT("Returns true when the parameter follows another"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant?force_v2=1&externalAgent=1");
+			TestTrue(
+				TEXT("IsExternalAgentModeRequested"), IsExternalAgentModeRequested(Config.MainUrl));
+		});
+
+		It(TEXT("Returns true when a fragment follows the parameter"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant?externalAgent=1#conversation");
+			TestTrue(
+				TEXT("IsExternalAgentModeRequested"), IsExternalAgentModeRequested(Config.MainUrl));
+		});
+
+		It(TEXT("Returns false for a URL with no query string"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant");
+			TestFalse(
+				TEXT("IsExternalAgentModeRequested"), IsExternalAgentModeRequested(Config.MainUrl));
+		});
+
+		It(TEXT("Reads the parameter name the way the web page does"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant?externalagent=1");
+			TestFalse(
+				TEXT("OtherCase"), IsExternalAgentModeRequested(Config.MainUrl));
+			Config.MainUrl = TEXT("https://localhost/assistant#/route?externalAgent=1");
+			TestFalse(
+				TEXT("InFragment"), IsExternalAgentModeRequested(Config.MainUrl));
+			Config.MainUrl = TEXT("https://localhost/assistant?external%41gent=1");
+			TestTrue(
+				TEXT("Encoded"), IsExternalAgentModeRequested(Config.MainUrl));
+			Config.MainUrl = TEXT("https://localhost/assistant?%u0065xternalAgent=1");
+			TestFalse(
+				TEXT("UnicodeEscape"), IsExternalAgentModeRequested(Config.MainUrl));
+		});
+	});
+
+	Describe(TEXT("IsAgentProcessHostEnabled"), [this]() -> void
+	{
+		It(TEXT("Returns true for the mode with an agent"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant?externalAgent=1");
+			SetAgent(Config, TEXT("run-agent"));
+			TestTrue(
+				TEXT("IsAgentProcessHostEnabled"), IsAgentProcessHostEnabled(Config));
+		});
+
+		It(TEXT("Returns false for the mode with no agent"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant?externalAgent=1");
+			TestFalse(
+				TEXT("IsAgentProcessHostEnabled"), IsAgentProcessHostEnabled(Config));
+		});
+
+		It(TEXT("Returns false for an agent without the mode"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://localhost/assistant");
+			SetAgent(Config, TEXT("run-agent"));
+			TestFalse(
+				TEXT("IsAgentProcessHostEnabled"), IsAgentProcessHostEnabled(Config));
+		});
+
+		It(TEXT("Returns false for the default configuration"), [this]() -> void
+		{
+			const FConfig Config = FConfig::Load(FString());
+			TestFalse(
+				TEXT("IsAgentProcessHostEnabled"), IsAgentProcessHostEnabled(Config));
+		});
+	});
+
+	Describe(TEXT("GetMainFrameNavigation"), [this]() -> void
+	{
+		const auto MakeBridgedConfig = []() -> FConfig
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://assistant.example/embed?externalAgent=1");
+			SetAgent(Config, TEXT("run-agent"));
+			return Config;
+		};
+
+		It(TEXT("Allows anything in a panel without the bridge"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://assistant.example/embed");
+			SetAgent(Config, TEXT("run-agent"));
+			TestEqual(
+				TEXT("OtherSite"),
+				static_cast<int32>(
+					GetMainFrameNavigation(Config, TEXT("https://elsewhere.example/"))),
+				static_cast<int32>(EMainFrameNavigation::Allow));
+		});
+
+		It(TEXT("Allows the assistant's own site"), [this, MakeBridgedConfig]() -> void
+		{
+			const FConfig Config = MakeBridgedConfig();
+			TestEqual(
+				TEXT("OtherPath"),
+				static_cast<int32>(
+					GetMainFrameNavigation(Config, TEXT("https://assistant.example/other?x=1#y"))),
+				static_cast<int32>(EMainFrameNavigation::Allow));
+			TestEqual(
+				TEXT("OtherCase"),
+				static_cast<int32>(
+					GetMainFrameNavigation(Config, TEXT("HTTPS://Assistant.Example/embed"))),
+				static_cast<int32>(EMainFrameNavigation::Allow));
+			TestEqual(
+				TEXT("Blank"),
+				static_cast<int32>(GetMainFrameNavigation(Config, TEXT("about:blank"))),
+				static_cast<int32>(EMainFrameNavigation::Allow));
+		});
+
+		It(TEXT("Sends a web link to another site to the user's browser"),
+			[this, MakeBridgedConfig]() -> void
+		{
+			const FConfig Config = MakeBridgedConfig();
+			for (const TCHAR* Url : {
+					TEXT("https://elsewhere.example/"),
+					TEXT("http://assistant.example/embed"),
+					TEXT("https://assistant.example:8443/embed"),
+					TEXT("https://assistant.example@elsewhere.example/"),
+					TEXT("https://assistant.example.elsewhere.example/"),
+					TEXT("mailto:someone@example.com")})
+			{
+				TestEqual(
+					Url, static_cast<int32>(GetMainFrameNavigation(Config, Url)),
+					static_cast<int32>(EMainFrameNavigation::OpenInSystemBrowser));
+			}
+		});
+
+		It(TEXT("Allows only the main page when it is a local file"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("file:///C:/assistant/embed.html?externalAgent=1");
+			SetAgent(Config, TEXT("run-agent"));
+			TestEqual(
+				TEXT("MainPage"),
+				static_cast<int32>(
+					GetMainFrameNavigation(Config, TEXT("file:///C:/assistant/embed.html#chat"))),
+				static_cast<int32>(EMainFrameNavigation::Allow));
+			TestEqual(
+				TEXT("OtherFile"),
+				static_cast<int32>(
+					GetMainFrameNavigation(Config, TEXT("file:///C:/Downloads/page.html"))),
+				static_cast<int32>(EMainFrameNavigation::Refuse));
+		});
+
+		It(TEXT("Allows only the main page when it is a local file with a host"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("file://localhost/C:/assistant/embed.html?externalAgent=1");
+			SetAgent(Config, TEXT("run-agent"));
+			TestEqual(
+				TEXT("MainPage"),
+				static_cast<int32>(GetMainFrameNavigation(
+					Config, TEXT("file://localhost/C:/assistant/embed.html#chat"))),
+				static_cast<int32>(EMainFrameNavigation::Allow));
+			TestEqual(
+				TEXT("OtherFile"),
+				static_cast<int32>(GetMainFrameNavigation(
+					Config, TEXT("file://localhost/C:/Downloads/page.html"))),
+				static_cast<int32>(EMainFrameNavigation::Refuse));
+		});
+
+		It(TEXT("Refuses any other scheme"), [this, MakeBridgedConfig]() -> void
+		{
+			const FConfig Config = MakeBridgedConfig();
+			for (const TCHAR* Url : {
+					TEXT("file:///C:/page.html"),
+					TEXT("javascript:alert(1)"),
+					TEXT("data:text/html,page"),
+					TEXT("ms-settings:privacy")})
+			{
+				TestEqual(
+					Url, static_cast<int32>(GetMainFrameNavigation(Config, Url)),
+					static_cast<int32>(EMainFrameNavigation::Refuse));
+			}
+		});
+	});
+}
+
+#endif  // WITH_DEV_AUTOMATION_TESTS

@@ -35,6 +35,7 @@ namespace UE::AIAssistant
 {
 	class FConversationNotifications;
 	class FCurrentConfig;
+	struct FConfig;
 #if WITH_DEV_AUTOMATION_TESTS
 	class FWebApi;
 #endif
@@ -207,6 +208,8 @@ protected:
 
 private:
 	TSharedPtr<UE::AIAssistant::FWebApplication> CreateWebApplication();
+	// The configuration the agent process bridge was built from, or null when there is no bridge.
+	TSharedPtr<const UE::AIAssistant::FConfig> GetAgentProcessBridgeConfig() const;
 #if WITH_DEV_AUTOMATION_TESTS
 	// Tests only, defined in AIAssistantWebBrowserTest.cpp: makes a web application as CreateWebApplication does, with
 	// this browser's development options and host services, but on the web API that WebApiFactory makes.
@@ -288,6 +291,9 @@ private:
 	mutable UE::FRecursiveMutex WebApplicationMutex;
 	// Web application used by the widget.
 	TSharedPtr<UE::AIAssistant::FWebApplication> MaybeWebApplication;
+	// Navigation uses the bridge's configuration snapshot so later config reloads cannot remove
+	// restrictions from a page with an active binding.
+	TSharedPtr<const UE::AIAssistant::FConfig> AgentProcessBridgeConfig;
 	FDelegateHandle ConversationUpdatedDelegateHandle;
 	FDelegateHandle NotificationCountsDelegateHandle;
 	FDelegateHandle ApplicationActivationChangedHandle;

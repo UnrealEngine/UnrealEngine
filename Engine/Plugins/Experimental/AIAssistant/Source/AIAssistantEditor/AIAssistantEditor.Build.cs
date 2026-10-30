@@ -47,6 +47,7 @@ public class AIAssistantEditor : ModuleRules
 				"Kismet",
 				"LevelEditor",
 				"MaterialEditor",
+				"ModelContextProtocol",
 				"Projects",
 				"PropertyEditor",
 				"PythonScriptPlugin",

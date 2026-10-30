@@ -64,6 +64,8 @@ namespace UE::AIAssistant
 	using FEditorMcpServersFinder = TFunction<TOptional<FString>()>;
 
 	// Starts the configured agent and forwards its output to the web page.
+	// Use only on the game thread. Page callbacks and the flush ticker run there, so the channel
+	// map takes no lock.
 	class FAgentProcessHost
 	{
 	public:
