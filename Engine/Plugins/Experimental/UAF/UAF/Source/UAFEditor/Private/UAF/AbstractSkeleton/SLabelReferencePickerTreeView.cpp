@@ -2,10 +2,21 @@
 
 #include "SLabelReferencePickerTreeView.h"
 
+#include "AttributeTypeUtil.h"
+#include "UAFStyle.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
+#include "Styling/AppStyle.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/STableRow.h"
+
+#define LOCTEXT_NAMESPACE "SLabelReferencePickerTreeView"
 
 namespace UE::UAF::Editor
 {
@@ -13,6 +24,9 @@ namespace UE::UAF::Editor
 	{
 		OnLabelSelectionChanged = InArgs._OnLabelSelectionChanged;
 		LabelRequiredType = InArgs._LabelRequiredType;
+		TextFilter = MakeShared<FTextFilterExpressionEvaluator>(ETextFilterExpressionEvaluatorMode::Complex);
+
+		RootItems.Add(MakeShared<FTreeItem>(TInPlaceType<FTreeItem_None>()));
 
 		// TODO: A lot of room for optimisating/caching here to avoid loading/scanning assets each time this widget is mounted.
 		// Just implementing the simple solution to get something stood up.
@@ -46,70 +60,163 @@ namespace UE::UAF::Editor
 
 		ChildSlot
 		[
-			SAssignNew(TreeView, STreeView<FTreeItemPtr>)
-			.TreeItemsSource(&RootItems)
-			.OnGenerateRow(this, &SLabelReferencePickerTreeView::OnGenerateRow)
-			.OnGetChildren(this, &SLabelReferencePickerTreeView::OnGetChildren)
-			.OnSelectionChanged(this, &SLabelReferencePickerTreeView::OnSelectionChanged)
-			.SelectionMode(ESelectionMode::Single)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SAssignNew(SearchBox, SSearchBox)
+				.OnTextChanged(this, &SLabelReferencePickerTreeView::OnFilterTextChanged)
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SAssignNew(TreeView, STreeView<FTreeItemPtr>)
+				.TreeItemsSource(&FilteredRootItems)
+				.OnGenerateRow(this, &SLabelReferencePickerTreeView::OnGenerateRow)
+				.OnGetChildren(this, &SLabelReferencePickerTreeView::OnGetChildren)
+				.OnSelectionChanged(this, &SLabelReferencePickerTreeView::OnSelectionChanged)
+				.SelectionMode(ESelectionMode::Single)
+			]
 		];
-		
+
 		for (const FTreeItemPtr& RootItem : RootItems)
 		{
 			TreeView->SetItemExpansion(RootItem, true);
 		}
+
+		RefreshFilteredItems();
 	}
 	
 	TSharedRef<ITableRow> SLabelReferencePickerTreeView::OnGenerateRow(FTreeItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable)
-    {
-    	if (FTreeItem_LabelCollection* LabelCollectionItem = InItem->TryGet<FTreeItem_LabelCollection>())
-    	{
-    		return SNew(STableRow<FTreeItemPtr>, OwnerTable)
-    		.ShowWires(true)
-    		.IsEnabled(false)
-    		.Padding(2.0f)
-    		.Style(&FAppStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
-			.Content()
+	{
+		const FSlateBrush* Icon = nullptr;
+		FSlateColor IconColor = FLinearColor::White;
+		FText IconToolTip;
+		FText Name;
+		FText ToolTip;
+
+		if (InItem->IsType<FTreeItem_None>())
+		{
+			Icon = FAppStyle::GetBrush("Icons.XCircle");
+			Name = LOCTEXT("NoneLabel", "None");
+			ToolTip = LOCTEXT("NoneTooltip", "Clear the currently selected label");
+		}
+		else if (const FTreeItem_LabelCollection* LabelCollectionItem = InItem->TryGet<FTreeItem_LabelCollection>())
+		{
+			Name = FText::FromString(LabelCollectionItem->Asset->GetName());
+			ToolTip = FText::FromString(LabelCollectionItem->Asset->GetPathName());
+		}
+		else
+		{
+			const FTreeItem_Label& LabelItem = InItem->Get<FTreeItem_Label>();
+			const UScriptStruct* LabelType = LabelItem.FindType();
+			Icon = FUAFStyle::Get().GetBrush("AbstractSkeleton.Label");
+			IconColor = GetAttributeDisplayColor(LabelType);
+			IconToolTip = GetAttributeDisplayText(LabelType);
+			Name = FText::FromName(LabelItem.FindName());
+			ToolTip = FText::Format(LOCTEXT("LabelTooltip", "{0}\nCollection: {1}"), Name, FText::FromString(LabelItem.LabelCollection->GetPathName()));
+		}
+
+		return SNew(STableRow<FTreeItemPtr>, OwnerTable)
+		.ToolTipText(ToolTip)
+		.Content()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SImage)
+				.Image(Icon)
+				.ColorAndOpacity(IconColor)
+				.ToolTipText(IconToolTip)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4.0f, 2.0f)
+			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(LabelCollectionItem->Asset.GetName()))
-			];
-    	}
-    	else
-    	{
-    		FTreeItem_Label LabelItem = InItem->Get<FTreeItem_Label>();
-    		
-    		return SNew(STableRow<FTreeItemPtr>, OwnerTable)
-    		.ShowWires(true)
-    		.Padding(2.0f)
-    		.Style(&FAppStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
-			.Content()
-			[
-				SNew(STextBlock)
-				.Text(FText::FromName(LabelItem.FindName()))
-			];
-    	}
-    }
+				.Text(Name)
+				.HighlightText_Lambda([this]()
+				{
+					return FilterText;
+				})
+			]
+		];
+	}
     
     void SLabelReferencePickerTreeView::OnGetChildren(FTreeItemPtr InItem, TArray<FTreeItemPtr>& OutChildren)
     {
     	if (FTreeItem_LabelCollection* LabelCollectionItem = InItem->TryGet<FTreeItem_LabelCollection>())
     	{
-    		OutChildren.Append(LabelCollectionItem->Children);
+    		OutChildren.Append(LabelCollectionItem->FilteredChildren);
     	}
     }
     
-    void SLabelReferencePickerTreeView::OnSelectionChanged(FTreeItemPtr InItem, ESelectInfo::Type SelectInfo)
-    {
-    	if (InItem)
-    	{
-    		// Only label items are selectable so we can safely use Get instead of TryGet.
-    		FTreeItem_Label LabelItem = InItem->Get<FTreeItem_Label>();
-    		OnLabelSelectionChanged.ExecuteIfBound(LabelItem);
-    	}
-	    else
-	    {
-		    OnLabelSelectionChanged.ExecuteIfBound(FUAFLabelReference());
-	    }
-    }
+	void SLabelReferencePickerTreeView::OnSelectionChanged(FTreeItemPtr InItem, ESelectInfo::Type SelectInfo)
+	{
+		// A null item means the filter hid the selected row, which should not clear the label.
+		if (!InItem || InItem->IsType<FTreeItem_LabelCollection>())
+		{
+			return;
+		}
+
+		FSlateApplication::Get().DismissAllMenus();
+
+		const FTreeItem_Label* LabelItem = InItem->TryGet<FTreeItem_Label>();
+		OnLabelSelectionChanged.ExecuteIfBound(LabelItem ? *LabelItem : FUAFLabelReference());
+	}
+
+	void SLabelReferencePickerTreeView::OnFilterTextChanged(const FText& InFilterText)
+	{
+		FilterText = InFilterText;
+		RefreshFilteredItems();
+	}
+
+	void SLabelReferencePickerTreeView::RefreshFilteredItems()
+	{
+		TextFilter->SetFilterText(FilterText);
+		FilteredRootItems.Reset();
+
+		for (const FTreeItemPtr& RootItem : RootItems)
+		{
+			FTreeItem_LabelCollection* LabelCollectionItem = RootItem->TryGet<FTreeItem_LabelCollection>();
+			if (!LabelCollectionItem)
+			{
+				FilteredRootItems.Add(RootItem);
+				continue;
+			}
+
+			if (TextFilter->TestTextFilter(FBasicStringFilterExpressionContext(LabelCollectionItem->Asset->GetName())))
+			{
+				LabelCollectionItem->FilteredChildren = LabelCollectionItem->Children;
+			}
+			else
+			{
+				LabelCollectionItem->FilteredChildren.Reset();
+				for (const FTreeItemPtr& LabelTreeItem : LabelCollectionItem->Children)
+				{
+					if (TextFilter->TestTextFilter(FBasicStringFilterExpressionContext(LabelTreeItem->Get<FTreeItem_Label>().FindName().ToString())))
+					{
+						LabelCollectionItem->FilteredChildren.Add(LabelTreeItem);
+					}
+				}
+			}
+
+			if (!LabelCollectionItem->FilteredChildren.IsEmpty())
+			{
+				FilteredRootItems.Add(RootItem);
+			}
+		}
+
+		TreeView->RequestTreeRefresh();
+	}
+
+	TSharedPtr<SSearchBox> SLabelReferencePickerTreeView::GetWidgetToFocusOnOpen() const
+	{
+		return SearchBox;
+	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -10,6 +10,9 @@
 #include "Modules/ModuleManager.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 
 namespace UE::UAF::Editor
 {
@@ -82,12 +85,24 @@ namespace UE::UAF::Editor
 	
 	TSharedRef<SWidget> SLabelReferencePicker::CreateMenu()
 	{
-		return SNew(SLabelReferencePickerTreeView)
-		.LabelRequiredType(LabelRequiredType)
-		.OnLabelSelectionChanged_Lambda([this](const FUAFLabelReference& InLabelReference)
-		{
-			// Forward the event outbound
-			OnLabelSelectionChanged.ExecuteIfBound(InLabelReference);
-		});
+		TSharedRef<SLabelReferencePickerTreeView> TreeView = SNew(SLabelReferencePickerTreeView)
+			.LabelRequiredType(LabelRequiredType)
+			.OnLabelSelectionChanged_Lambda([this](const FUAFLabelReference& InLabelReference)
+			{
+				// Forward the event outbound
+				OnLabelSelectionChanged.ExecuteIfBound(InLabelReference);
+			});
+
+		ComboButton->SetMenuContentWidgetToFocus(TreeView->GetWidgetToFocusOnOpen());
+
+		return SNew(SBox)
+		.WidthOverride(300.0f)
+		.HeightOverride(400.0f)
+		[
+			SNew(SBorder)
+			[
+				TreeView
+			]
+		];
 	}
 }
