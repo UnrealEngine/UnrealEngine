@@ -318,6 +318,19 @@ namespace
 		return OutString;
 	}
 
+	/// True when the payload parses as a JSON object.
+	///
+	/// Callers check this before queueing a reinitialization, because a payload that cannot parse writes
+	/// nothing at all. One that does parse is a different case: the import is per-field and not
+	/// transactional, so siblings that resolve are applied even when others fail, and those writes do need
+	/// running instances rebuilt.
+	static bool IsParseableJsonObject(const FString& PropertiesJson)
+	{
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(PropertiesJson);
+		TSharedPtr<FJsonObject> JsonObject;
+		return FJsonSerializer::Deserialize(Reader, JsonObject) && JsonObject.IsValid();
+	}
+
 	/// Sets combined EmitterHandle and EmitterData properties from JSON
 	/// Handles both EmitterHandle properties (Name, bIsEnabled) and EmitterData struct properties
 	static bool SetEmitterHandleAndDataProperties(UNiagaraSystem* System, int32 EmitterIndex, const FString& PropertiesJson, TArray<FText>& OutErrors)
@@ -339,6 +352,19 @@ namespace
 				FText::FromName(Handle.GetName())));
 			return false;
 		}
+
+		// Nothing above here has mutated anything, so a payload that fails to parse leaves running instances alone.
+		// From this point a write is going to be attempted, so queue the reinit.
+		const FScopedTransaction Transaction(LOCTEXT("ExternalSetEmitterData", "External System Set Emitter Data"));
+		System->Modify();
+		if (UNiagaraEmitter* EmitterObject = Handle.GetInstance().Emitter)
+		{
+			EmitterObject->Modify();
+		}
+
+		FNiagaraSystemUpdateContext UpdateContext;
+		UpdateContext.Add(System, /*bReInit*/ true);
+
 		bool bSuccess = true;
 
 		if (JsonObject->HasField(TEXT("Name")))
@@ -2864,11 +2890,19 @@ void UNiagaraExternalEditUtilities::SetSystemData(UNiagaraSystem* System, const 
 {
 	if (!Context.CheckSystem(System)) return;
 
-	// An empty payload writes nothing, so reinitializing running instances for it is a pointless restart.
+	// An empty or unparseable payload writes nothing, so reinitializing running instances for it is a pointless restart.
 	if (InData.PropertyValues.IsEmpty())
 	{
 		return;
 	}
+	if (!IsParseableJsonObject(InData.PropertyValues))
+	{
+		Context.Error(NSLOCTEXT("NiagaraExternalEdit", "System_Property_InvalidJson", "Failed to parse JSON for system properties. Check JSON syntax."));
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("ExternalSetSystemData", "External System Set System Data"));
+	System->Modify();
 
 	FNiagaraSystemUpdateContext UpdateContext;
 	UpdateContext.Add(System, /*bReInit*/ true);
@@ -2896,9 +2930,7 @@ void UNiagaraExternalEditUtilities::SetEmitterData(const FNiagaraExt_StackItemRe
 
 		if (EmitterIndex != INDEX_NONE)
 		{
-			FNiagaraSystemUpdateContext UpdateContext;
-			UpdateContext.Add(System, /*bReInit*/ true);
-
+			// Transaction and reinit live in the helper, which only starts them once the payload has parsed.
 			SetEmitterHandleAndDataProperties(System, EmitterIndex, InData.PropertyValues, Context.Errors);
 		}
 		else
@@ -2928,11 +2960,20 @@ void UNiagaraExternalEditUtilities::SetRendererData(const FNiagaraExt_StackItemR
 			return;
 		}
 
-		// An empty payload writes nothing, so reinitializing running instances for it is a pointless restart.
+		// An empty or unparseable payload writes nothing, so reinitializing running instances for it is a pointless restart.
 		if (InData.PropertyValues.IsEmpty())
 		{
 			return;
 		}
+		if (!IsParseableJsonObject(InData.PropertyValues))
+		{
+			Context.Error(NSLOCTEXT("NiagaraExternalEdit", "Renderer_Property_InvalidJson", "Failed to parse JSON for renderer properties. Check JSON syntax."));
+			return;
+		}
+
+		const FScopedTransaction Transaction(LOCTEXT("ExternalSetRendererData", "External System Set Renderer Data"));
+		System->Modify();
+		RendererProps->Modify();
 
 		FNiagaraSystemUpdateContext UpdateContext;
 		UpdateContext.Add(System, /*bReInit*/ true);
