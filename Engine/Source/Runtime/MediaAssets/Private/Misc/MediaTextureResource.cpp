@@ -810,8 +810,10 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 
 					FRDGBuilder GraphBuilder(RHICmdList);
 					FRDGTextureRef MipOutputTexture = GraphBuilder.RegisterExternalTexture(MipGenerationCache);
-					// Some RHIs cannot filter certain formats (e.g. PF_R32_FLOAT on Metal before Apple GPU family 9).
-					const ESamplerFilter MipFilter = UE::PixelFormat::HasCapabilities(OutputTarget->GetFormat(), EPixelFormatCapabilities::TextureFilterable) ? SF_Bilinear : SF_Point;
+					// Scalar data (e.g. depth) must not be averaged into values that don't exist; some RHIs also cannot filter certain formats.
+					const bool bPointSampleMips = MediaTextureSampleFormat::IsScalarFloatFormat(Sample->GetFormat())
+						|| !UE::PixelFormat::HasCapabilities(OutputTarget->GetFormat(), EPixelFormatCapabilities::TextureFilterable);
+					const ESamplerFilter MipFilter = bPointSampleMips ? SF_Point : SF_Bilinear;
 					FGenerateMips::Execute(GraphBuilder, GetShaderPlatform(), MipOutputTexture, FGenerateMipsParams{ MipFilter, AM_Clamp, AM_Clamp, AM_Clamp });
 					GraphBuilder.Execute();
 				}
