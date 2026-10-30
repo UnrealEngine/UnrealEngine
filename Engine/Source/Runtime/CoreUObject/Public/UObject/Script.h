@@ -549,15 +549,35 @@ private:
 #endif // DO_BLUEPRINT_GUARD
 
 
-// Scoped struct to allow execution of script in editor, while resetting the runaway loop counts
+/** How UObject::GetFunctionCallspace overrides treat functions called while an FEditorScriptExecutionGuard is active. */
+enum class EEditorScriptExecutionGuardCallspacePolicy : uint8
+{
+	/** Guarded functions execute locally (legacy behavior). */
+	ForceLocal,
+	/**
+	 * Guarded FUNC_Net functions may use the object's normal callspace instead of being forced local.
+	 * Each GetFunctionCallspace override decides which objects this applies to; others stay local.
+	 */
+	AllowNetCallspace,
+};
+
+/**
+ * Scoped struct to allow execution of script in editor, while resetting the runaway loop counts.
+ * Optionally selects a callspace policy, which applies until the guard is destroyed or a nested guard selects another.
+ */
 struct FEditorScriptExecutionGuard
 {
 public:
 	COREUOBJECT_API FEditorScriptExecutionGuard();
+	COREUOBJECT_API explicit FEditorScriptExecutionGuard(EEditorScriptExecutionGuardCallspacePolicy InPolicy);
 	COREUOBJECT_API ~FEditorScriptExecutionGuard();
+
+	/** Returns the policy selected by the innermost active guard, or ForceLocal if no guard is active. */
+	COREUOBJECT_API static EEditorScriptExecutionGuardCallspacePolicy GetCurrentPolicy();
 
 private:
 	bool bOldGAllowScriptExecutionInEditor;
+	EEditorScriptExecutionGuardCallspacePolicy OldPolicy;
 };
 
 #if TOTAL_OVERHEAD_SCRIPT_STATS

@@ -1147,7 +1147,7 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 		ScriptExceptionScope.Emplace(UE::Python::Private::FScriptExceptionScope::EMode::Capture);
 	}
 
-	FEditorScriptExecutionGuard ScriptGuard;
+	FEditorScriptExecutionGuard ScriptGuard(EEditorScriptExecutionGuardCallspacePolicy::AllowNetCallspace);
 	Py_BEGIN_ALLOW_THREADS
 	InObj->ProcessEvent((UFunction*)InFunc, InBaseParamsAddr);
 	Py_END_ALLOW_THREADS

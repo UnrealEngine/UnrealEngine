@@ -485,12 +485,21 @@ extern CORE_API void (*GPrintScriptCallStackFn)();
 
 //////////////////////////////////////////////////////////////////////////
 // FEditorScriptExecutionGuard
+static EEditorScriptExecutionGuardCallspacePolicy GEditorScriptExecutionGuardCallspacePolicy = EEditorScriptExecutionGuardCallspacePolicy::ForceLocal;
+
 FEditorScriptExecutionGuard::FEditorScriptExecutionGuard()
+	: FEditorScriptExecutionGuard(EEditorScriptExecutionGuardCallspacePolicy::ForceLocal)
+{
+}
+
+FEditorScriptExecutionGuard::FEditorScriptExecutionGuard(EEditorScriptExecutionGuardCallspacePolicy InPolicy)
 	: bOldGAllowScriptExecutionInEditor(GAllowActorScriptExecutionInEditor)
+	, OldPolicy(GEditorScriptExecutionGuardCallspacePolicy)
 {
 	check(IsInGameThread());
 
 	GAllowActorScriptExecutionInEditor = true;
+	GEditorScriptExecutionGuardCallspacePolicy = InPolicy;
 
 	if( GIsEditor && !FApp::IsGame() )
 	{
@@ -501,6 +510,12 @@ FEditorScriptExecutionGuard::FEditorScriptExecutionGuard()
 FEditorScriptExecutionGuard::~FEditorScriptExecutionGuard()
 {
 	GAllowActorScriptExecutionInEditor = bOldGAllowScriptExecutionInEditor;
+	GEditorScriptExecutionGuardCallspacePolicy = OldPolicy;
+}
+
+EEditorScriptExecutionGuardCallspacePolicy FEditorScriptExecutionGuard::GetCurrentPolicy()
+{
+	return GEditorScriptExecutionGuardCallspacePolicy;
 }
 
 bool IsValidCPPIdentifierChar(TCHAR Char)
