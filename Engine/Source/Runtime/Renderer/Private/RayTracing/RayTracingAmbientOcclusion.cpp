@@ -28,10 +28,19 @@ static int32 GRayTracingAmbientOcclusion = -1;
 static FAutoConsoleVariableRef CVarRayTracingAmbientOcclusion(
 	TEXT("r.RayTracing.AmbientOcclusion"),
 	GRayTracingAmbientOcclusion,
+	TEXT("Deprecated: Requires setting r.RayTracing.AmbientOcclusion.Supported=1.\n")
 	TEXT("-1: Value driven by postprocess volume (default) \n")
 	TEXT(" 0: ray tracing ambient occlusion off \n")
 	TEXT(" 1: ray tracing ambient occlusion enabled"),
 	ECVF_RenderThreadSafe | ECVF_Scalability
+);
+
+static bool GRayTracingAmbientOcclusionSupported = false;
+static FAutoConsoleVariableRef CVarRayTracingAmbientOcclusionSupported(
+	TEXT("r.RayTracing.AmbientOcclusion.Supported"),
+	GRayTracingAmbientOcclusionSupported,
+	TEXT("Enables support for RayTracing Ambient Occlusion in the project (Deprecated)"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarUseAODenoiser(
@@ -66,6 +75,10 @@ static TAutoConsoleVariable<int32> CVarRayTracingAmbientOcclusionEnableMaterials
 
 bool ShouldRenderRayTracingAmbientOcclusion(const FViewInfo& View)
 {
+	if (!GRayTracingAmbientOcclusionSupported)
+	{
+		return false;
+	}
 	bool bEnabled = GRayTracingAmbientOcclusion < 0
 		? View.FinalPostProcessSettings.RayTracingAO > 0
 		: GRayTracingAmbientOcclusion != 0;
@@ -89,7 +102,7 @@ class FRayTracingAmbientOcclusionRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && GRayTracingAmbientOcclusionSupported;
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
