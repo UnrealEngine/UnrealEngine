@@ -101,7 +101,7 @@ static FProcHandle CreateWorkerProc(const TCHAR* WorkerPath, const TCHAR* Params
 			// CreateProcessW may modify the command line.
 			FString CommandLine = FString::Printf(TEXT("\"%s\" %s"), WorkerPath, Params);
 			if (::CreateProcessW(nullptr, CommandLine.GetCharArray().GetData(), nullptr, nullptr, /*bInheritHandles*/ false,
-				NORMAL_PRIORITY_CLASS | CREATE_UNICODE_ENVIRONMENT, EnvironmentBlock.GetData(), WorkingDirectory, &StartupInfo, &ProcessInfo))
+				NORMAL_PRIORITY_CLASS | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, EnvironmentBlock.GetData(), WorkingDirectory, &StartupInfo, &ProcessInfo))
 			{
 				break;
 			}
