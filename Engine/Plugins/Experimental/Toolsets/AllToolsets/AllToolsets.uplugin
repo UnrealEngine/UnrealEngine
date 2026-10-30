@@ -121,10 +121,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "NavigationLoggerToolSet",
-			"Enabled": true
-		},
-		{
 			"Name": "NavMeshToolset",
 			"Enabled": true
 		},
@@ -150,6 +146,10 @@
 		},
 		{
 			"Name": "RewindDebuggerToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "SlateDebugger",
 			"Enabled": true
 		},
 		{
