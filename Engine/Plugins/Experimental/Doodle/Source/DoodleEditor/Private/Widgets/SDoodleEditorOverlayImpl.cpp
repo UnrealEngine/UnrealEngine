@@ -137,6 +137,7 @@ void SEditorOverlayImpl::Construct(const FArguments& InArgs)
 		+ SConstraintCanvas::Slot()
 		.Anchors(FAnchors(0.f, 0.f, 1.f, 1.f)) // Anchor to full screen
 		.Offset(FMargin(0.f))
+		.ZOrder(0)
 		[
 			SAssignNew(ContentBox, SBox)
 		]
@@ -145,6 +146,7 @@ void SEditorOverlayImpl::Construct(const FArguments& InArgs)
 		.Alignment(FVector2D(0.5, 1.0)) // Pivot at the bottom center
 		.Offset(FMargin(0.f, -16.f, 0.f, 0.f)) // Pad toolbox from bottom edge
 		.AutoSize(true)
+		.ZOrder(1)
 		[
 			SAssignNew(ToolboxBox, SBox)
 			.VAlign(VAlign_Center)
