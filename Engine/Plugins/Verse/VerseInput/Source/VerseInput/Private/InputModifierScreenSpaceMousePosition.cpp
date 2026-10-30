@@ -8,33 +8,12 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "EnhancedPlayerInput.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
-#include "Input/CommonAnalogCursor.h"
-#include "Input/CommonUIActionRouterBase.h"
 #include "Slate/SceneViewport.h"
 #include "SpatialMath/VerseScreenCoords.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
-
-namespace
-{
-	TSharedPtr<FCommonAnalogCursor> GetAnalogCursor(const ULocalPlayer* LocalPlayer)
-	{
-		const UCommonUIActionRouterBase* ActionRouter = LocalPlayer ? LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>() : nullptr;
-		return ActionRouter ? ActionRouter->GetCommonAnalogCursor() : nullptr;
-	}
-
-	// True while the CommonUI virtual pointer is shown. This deliberately does not use IsUsingVirtualPointer(), which also
-	// requires the active input type to be Gamepad or Touch: the stick moves the pointer regardless of input type, and
-	// the input type is not reliable here (in Shipping builds Touch is not treated as a supported input on desktop, and
-	// real mouse or trackpad events switch it to MouseAndKeyboard). The Slate cursor tracks a real mouse as well, so
-	// preferring it while the pointer is shown is safe.
-	bool IsVirtualPointerShown(const ULocalPlayer* LocalPlayer)
-	{
-		const TSharedPtr<FCommonAnalogCursor> AnalogCursor = GetAnalogCursor(LocalPlayer);
-		return AnalogCursor.IsValid() && AnalogCursor->IsVirtualPointerEnabled();
-	}
-}
 
 FInputActionValue UInputModifierScreenSpaceMousePosition::ModifyRaw_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime)
 {
@@ -71,7 +50,9 @@ FInputActionValue UInputModifierScreenSpaceMousePosition::ModifyRaw_Implementati
 				return TOptional<FIntPoint>();
 			}
 
-			const FGeometry ViewportGeometry = ViewportWidget->GetPaintSpaceGeometry();
+			// Tick-space geometry is in desktop space like the cursor. Paint-space is window-local, so it only matches
+			// the cursor when the window sits at the desktop origin and rejects it everywhere else.
+			const FGeometry ViewportGeometry = ViewportWidget->GetTickSpaceGeometry();
 			const FVector2D LocalSize = ViewportGeometry.GetLocalSize();
 			if (LocalSize.X <= 0.0 || LocalSize.Y <= 0.0)
 			{
@@ -92,10 +73,12 @@ FInputActionValue UInputModifierScreenSpaceMousePosition::ModifyRaw_Implementati
 				FMath::Clamp(FMath::RoundToInt32(LocalPos.Y * ViewportSize.Y / LocalSize.Y), 0, ViewportSize.Y - 1));
 		};
 
-		// While the CommonUI virtual pointer is shown the Slate cursor is the pointer, and the viewport's cached mouse
-		// position is only refreshed by pointer events, so it goes stale (e.g. after alt-tab or when the pointer first
-		// appears). Plain gamepad play, where CommonUI is not showing a pointer, stays on the original path.
-		const bool bPreferSlateCursor = IsVirtualPointerShown(LocalPlayer);
+		// The viewport's cached mouse position is only refreshed by pointer events, so it goes stale while the Slate
+		// cursor moves without one: when CommonUI's virtual pointer is driven by the stick (it marks that by setting the
+		// cursor to Custom, which is why a controller defaulting to Custom is excluded), and in fake-touch mode (Mobile
+		// Preview), which drops every buttonless mouse move. Plain gamepad play stays on the original path.
+		const bool bPreferSlateCursor = (FSlateApplication::IsInitialized() && FSlateApplication::Get().IsFakingTouchEvents())
+			|| (PC->CurrentMouseCursor == EMouseCursor::Custom && PC->DefaultMouseCursor != EMouseCursor::Custom);
 		if (bPreferSlateCursor)
 		{
 			ResolvedPixelPos = TryGetSlateCursorPixelPos();

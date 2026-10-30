@@ -30,7 +30,6 @@ public class VerseInput : ModuleRules
 			{
 				"ApplicationCore",
 				"CommonInput",
-				"CommonUI",
 				"CoreUObject",
 				"DeveloperSettings",
 				"Engine",
@@ -41,6 +40,7 @@ public class VerseInput : ModuleRules
 				"InputCore",
 				"LocalizableMessage",
 				"NetCore",
+				"Slate",
 				"SlateCore",
 				"Solaris",
 				"uLangCore",
