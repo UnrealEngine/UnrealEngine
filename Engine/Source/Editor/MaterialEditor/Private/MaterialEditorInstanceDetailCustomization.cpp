@@ -200,6 +200,10 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 
 		DetailLayout.HideProperty("PostProcessOverrides");
 		DetailLayout.HideProperty("PhysMaterial");
+		DetailLayout.HideProperty("bOverridePhysMaterial");
+		DetailLayout.HideProperty("NaniteOverrideMaterial");
+		DetailLayout.HideProperty("bNaniteOverride");
+		DetailLayout.HideProperty("EnumerationObjects");
 		DetailLayout.HideProperty("LightmassSettings");
 		DetailLayout.HideProperty("bUseOldStyleMICEditorGroups");
 		DetailLayout.HideProperty("ParameterGroups");
