@@ -139,6 +139,12 @@ void LumenWorldCacheUpdateCS(
 			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES, NumSamples);
 		}
 		#endif
+
+		// Accumulation buffer is persistent in order to avoid a per frame clear. Instead we clear only entries used this frame.
+		if (bUsedThisFrame)
+		{
+			RWLumenWorldCacheAccumulation[HashTableIndex] = 0;
+		}
 	}
 }
 
