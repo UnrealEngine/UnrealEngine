@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowObjectInterface.h"
 #include "GeometryCollection/Facades/CollectionCurveFacade.h"
 #include "GeometryCollection/Facades/PointsFacade.h"
+#include "Math/RandomStream.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GenerateCurvesFromPointsNode)
 
@@ -17,6 +18,11 @@ FGenerateCurvesFromPointsDataflowNode::FGenerateCurvesFromPointsDataflowNode(con
 	RegisterInputConnection(&Points);
 	RegisterInputConnection(&NormalSampler);
 	RegisterInputConnection(&NormalAttribute);
+	RegisterInputConnection(&FlowSampler);
+	RegisterInputConnection(&RootBias);
+	RegisterInputConnection(&SteerStrength);
+	RegisterInputConnection(&SteerStrengthVariation);
+	RegisterInputConnection(&RandomSeed);
 	RegisterInputConnection(&Length);
 	RegisterInputConnection(&LengthMaskAttribute);
 	RegisterInputConnection(&NumPoints);
@@ -118,23 +124,124 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 	TArray<FVector3f> PointRestPositions;
 	TArray<int32> CurvePointOffsets;
 	TArray<int32> CurveSourceIndices;
-	PointRestPositions.Reserve(NumInputPoints * PointsPerCurve);
+	PointRestPositions.SetNumUninitialized(NumInputPoints * PointsPerCurve);
 	CurvePointOffsets.Reserve(NumInputPoints);
 	CurveSourceIndices.Reserve(NumInputPoints);
 
 	const float Step = CurveLength / static_cast<float>(PointsPerCurve - 1);
 
+	// Leaning the root and turning along the strand both read the flow, and either is usable without the other:
+	// a bias with no steer sets the strands off along the flow and runs them straight from there.
+	const bool bHasFlow = IsConnected(&FlowSampler);
+	const float RootBiasAmount = bHasFlow ? FMath::Clamp(GetValue(Context, &RootBias), 0.f, 1.f) : 0.f;
+	const bool bSteer = bHasFlow && GetValue(Context, &SteerStrength) > 0.f;
+
+	// How far toward the flow each strand has turned by its tip.
+	// Applied along the strand in proportion to how far up it the point is, so the strand curves at a constant rate rather than swinging round near the root and running straight after it.
+	TArray<float> SteerAmounts;
+	if (bSteer)
+	{
+		const float Strength = FMath::Clamp(GetValue(Context, &SteerStrength), 0.f, 1.f);
+		const float Variation = FMath::Clamp(GetValue(Context, &SteerStrengthVariation), 0.f, 1.f);
+		const int32 Seed = GetValue(Context, &RandomSeed);
+
+		SteerAmounts.Init(Strength, NumInputPoints);
+
+		if (Variation > 0.f)
+		{
+			for (int32 Index = 0; Index < NumInputPoints; ++Index)
+			{
+				// Drawn against the point's position rather than its index, so adding a point does not reshuffle every other strand in the groom.
+				const FVector3f& Base = BasePositions[Index];
+				const uint32 PointHash = HashCombine(GetTypeHash(Base.X), HashCombine(GetTypeHash(Base.Y), GetTypeHash(Base.Z)));
+				FRandomStream Stream(static_cast<int32>(HashCombine(static_cast<uint32>(Seed), PointHash)));
+
+				SteerAmounts[Index] = FMath::Clamp(Strength * (1.f + Variation * Stream.FRandRange(-1.f, 1.f)), 0.f, 1.f);
+			}
+		}
+	}
+
+	TArray<FVector3f> CurrentPositions = BasePositions;
+
+	TArray<FVector3f> FlowDirections;
+	const FDataflowVectorSampler& Flow = GetValue(Context, &FlowSampler);
+	if (bSteer || RootBiasAmount > 0.f)
+	{
+		// Sampled at the roots up front: the root bias needs it, and the first step is at the roots too, so taking it here saves sampling the same positions twice.
+		FlowDirections.SetNumUninitialized(NumInputPoints);
+		Flow.Sample(CurrentPositions, FlowDirections);
+	}
+
+	// Where each strand sets off, which is the root direction leaned toward the flow. 
+	// Everything the steer does afterwards is measured from here, so leaning the root and turning along the strand compose rather than fight:
+	// a bias of b followed by a steer of s lands the tip at b + (1-b)s.
+	TArray<FVector3f> RootDirections = Normals;
+	if (RootBiasAmount > 0.f)
+	{
+		for (int32 Index = 0; Index < NumInputPoints; ++Index)
+		{
+			const FVector3f FlowDirection = FlowDirections[Index].GetSafeNormal();
+			if (!FlowDirection.IsNearlyZero())
+			{
+				const FQuat ToFlow = FQuat::FindBetweenNormals(FVector(Normals[Index]), FVector(FlowDirection));
+				const FQuat Lean = FQuat::Slerp(FQuat::Identity, ToFlow, RootBiasAmount);
+
+				RootDirections[Index] = FVector3f(Lean.RotateVector(FVector(Normals[Index]))).GetSafeNormal();
+			}
+		}
+	}
+
+	TArray<FVector3f> CurrentDirections = RootDirections;
+
+	for (int32 Index = 0; Index < NumInputPoints; ++Index)
+	{
+		PointRestPositions[Index * PointsPerCurve] = BasePositions[Index];
+	}
+
+	// Walked a step at a time across every strand at once, rather than strand by strand, 
+	// because the samplers take a batch of positions and one call per step beats one per point.
+	for (int32 Sample = 1; Sample < PointsPerCurve; ++Sample)
+	{
+		// The first step is still at the roots, where the flow was already sampled before the loop.
+		if (bSteer && Sample > 1)
+		{
+			Flow.Sample(CurrentPositions, FlowDirections);
+		}
+
+		// How far up the strand this step lands, which is what the turn is proportioned against.
+		const float AlongCurve = static_cast<float>(Sample) / static_cast<float>(PointsPerCurve - 1);
+
+		for (int32 Index = 0; Index < NumInputPoints; ++Index)
+		{
+			const float StepLength = LengthMask[Index] * Step;
+
+			if (bSteer)
+			{
+				const FVector3f FlowDirection = FlowDirections[Index].GetSafeNormal();
+				if (!FlowDirection.IsNearlyZero())
+				{
+					// Measured from the direction the strand set off in every step rather than from the last one, 
+					// so the turn cannot accumulate and the shape is the same at any Points Count.
+					const FVector3f& RootDirection = RootDirections[Index];
+					const float Alpha = AlongCurve * SteerAmounts[Index];
+
+					// Rotating toward the flow rather than blending to it keeps the direction a unit vector, 
+					// and FindBetweenNormals picks an axis when the two are exactly opposed.
+					const FQuat ToFlow = FQuat::FindBetweenNormals(FVector(RootDirection), FVector(FlowDirection));
+					const FQuat Turn = FQuat::Slerp(FQuat::Identity, ToFlow, Alpha);
+
+					CurrentDirections[Index] = FVector3f(Turn.RotateVector(FVector(RootDirection))).GetSafeNormal();
+				}
+			}
+
+			CurrentPositions[Index] += CurrentDirections[Index] * StepLength;
+			PointRestPositions[Index * PointsPerCurve + Sample] = CurrentPositions[Index];
+		}
+	}
+
 	int32 PointOffset = 0;
 	for (int32 Index = 0; Index < NumInputPoints; ++Index)
 	{
-		const FVector3f Base = BasePositions[Index];
-		const FVector3f Direction = Normals[Index];
-		const float LengthMultiplier = LengthMask[Index];
-
-		for (int32 Sample = 0; Sample < PointsPerCurve; ++Sample)
-		{
-			PointRestPositions.Add(Base + Direction * (LengthMultiplier * Step * static_cast<float>(Sample)));
-		}
 		PointOffset += PointsPerCurve;
 		CurvePointOffsets.Add(PointOffset);
 		CurveSourceIndices.Add(Index);
