@@ -24,6 +24,7 @@
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "Modules/ModuleManager.h"
 #include "SceneGraphEditorSettings.h"
+#include "AccessSpecifier/VerseAccessUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneOutlinerModule.h"
 #include "SSceneOutliner.h"
@@ -95,7 +96,7 @@ namespace UE::EntityEditor::Private
 
 		bool IsAccessEnforced() const
 		{
-			return UE::SceneGraphEditorUtil::AreAccessSpecifiersEnforced(Storage, Storage.GetRootScope());
+			return UE::EntityEditor::AccessSpecifier::AreAccessSpecifiersEnforced(Storage, Storage.GetRootScope());
 		}
 
 		void StartWatchingAccessEnforcement()
@@ -384,8 +385,8 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::Dat
 
 			// A removed entity placeholder has not field representation today, use the ancestor path to decide for now
 			// This will change in the future with more explicit verse representation of entity + component fields
-			return UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(
-				*DataStorage, Scope::GetCurrentScope(), Row, EAccessResult::Full);
+			return UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
+				*DataStorage, Scope::GetCurrentScope(), Row, UE::EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed;
 		});
 	Filters.Add(MakeShared<UE::EntityEditor::Private::FHideVerseInaccessibleRowsFilter>(*DataStorage, MoveTemp(HideVerseInaccessibleFilter)));
 }
