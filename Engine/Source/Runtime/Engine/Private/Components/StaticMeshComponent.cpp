@@ -1397,7 +1397,8 @@ bool UStaticMeshComponent::DoesSocketExist(FName InSocketName) const
 
 bool UStaticMeshComponent::IsCompiling() const
 {
-	return GetStaticMesh() && GetStaticMesh()->IsCompiling();
+	// Not GetStaticMesh(): FReferencerFinder calls this off the game thread, including on loaded components that have not synced KnownStaticMesh yet.
+	return StaticMesh && StaticMesh->IsCompiling();
 }
 
 bool UStaticMeshComponent::ShouldRenderSelected() const
