@@ -262,12 +262,22 @@ bool FNavigationInvoker_HugeRadiusIsCapped::RunTest(const FString& Parameters)
 	Environment.NavMesh->TileNumberHardLimit = SmallTileNumberHardLimit;
 	AddExpectedError(TEXT("more tiles than TileNumberHardLimit"), EAutomationExpectedErrorFlags::Contains, 1);
 
+	// The invoker only supports the agent of the test navmesh: the other navigation data of the world (e.g. from the project settings) keep
+	// their own limit, so they would log their own clamp and could take long to update.
+	const int32 AgentIndex = Environment.NavSys->GetSupportedAgentIndex(Environment.NavMesh);
+	if (!TestTrue(TEXT("The test navmesh has a supported agent"), AgentIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	FNavAgentSelector TestNavMeshAgent(0);
+	TestNavMeshAgent.Set(AgentIndex);
+
 	// Without the cap this radius spans millions of tiles per axis and the tile working sets assert while growing (FORT-1179638).
 	constexpr float HugeRadius = 1.e9f;
 	const TStrongObjectPtr<UObject> Owner = MakeOwner();
 	const TArray<FNavigationInvokerRaw> RawInvokers =
 	{
-		FNavigationInvokerRaw(Environment.NavMeshOrigin, HugeRadius, HugeRadius, FNavAgentSelector(), ENavigationInvokerPriority::Default)
+		FNavigationInvokerRaw(Environment.NavMeshOrigin, HugeRadius, HugeRadius, TestNavMeshAgent, ENavigationInvokerPriority::Default)
 	};
 
 	Environment.NavSys->SetRawInvokers(Owner.Get(), RawInvokers);
