@@ -396,9 +396,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			description += '[NULL MERGE]\n'
 		}
 
+		// a resolver's shelf brings its own text for the merge (its description), in place of the source change's
+		const sourceDescription = info.resolverShelf && info.resolverShelf.description || info.description
+
 		// sanitise description for incognito mode
 		if (this.incognitoMode) {
-			for (const line of info.description.split('\n')) {
+			for (const line of sourceDescription.split('\n')) {
 
 				// strip non UE- Jira tags
 				const jiraTagMatch = line.match(JIRA_REGEX)
@@ -416,7 +419,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 		}
 		else {
-			description += info.description
+			description += sourceDescription
 		}
 		description += '\n\n' // description has been trimmed
 

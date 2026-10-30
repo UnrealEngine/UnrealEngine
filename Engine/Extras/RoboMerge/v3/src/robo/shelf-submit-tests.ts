@@ -5,7 +5,7 @@ import { DescribeResult } from '../common/perforce'
 import { ShelfSubmitResult } from './branch-interfaces'
 import { IPC } from './ipc'
 import { canSubmitShelfAs, checkShelfDescription, checkShelfOwnerName, checkShelfSubmitBlockage, checkUnshelvedShelf, SHELF_SUBMIT_AS_TAG,
-	shelfAsUserDescription, shelfSubmitUnavailable } from './shelf-submit'
+	shelfAsMergeDescription, shelfAsUserDescription, shelfSubmitUnavailable } from './shelf-submit'
 import { nodesHolding, nodesParsing } from './shelf-submit-as-user'
 import { parseDescription } from './targets'
 
@@ -63,17 +63,19 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(/across servers/.test(unavailable({ crossServer: true }) || ''), 'a cross-server edge is refused')
 	assert(/approval gate/.test(unavailable({ approval: true }) || ''), 'an approval-gated edge is refused')
 
-	// ---- R2: only a merge conflict blockage on this CL ----
+	// ---- R2: a blockage a shelf can clear (SHELF_SUBMIT_KINDS), on this CL ----
 	testName = 'blockage checks'
 	const blockage = (overrides: object) => checkShelfSubmitBlockage({
 		cl: 100, target: 'Target', blocked: true, blockageCl: 100, conflictKind: 'Merge conflict', ...overrides })
-	assert(blockage({}) === null, 'a merge conflict on the CL is accepted')
+	for (const kind of ['Merge conflict', 'Exclusive check-out', 'Commit failure', 'Stomp backout restore needed'] as const) {
+		assert(blockage({ conflictKind: kind }) === null, `a '${kind}' on the CL is accepted`)
+	}
 	assert(/not blocked/.test(blockage({ blocked: false, blockageCl: undefined, conflictKind: undefined })!), 'an unblocked edge is refused')
 	assert(/does not match blockage change CL "99"/.test(blockage({ blockageCl: 99 })!), 'a different blocked CL is refused')
-	for (const kind of ['Approval required', 'Syntax error', 'Exclusive check-out', 'Commit failure'] as const) {
-		assert(/only merge conflicts/.test(blockage({ conflictKind: kind }) || ''), `a '${kind}' blockage is refused`)
+	for (const kind of ['Approval required', 'Syntax error', 'Blocked', 'Disallowed files', 'Integration error', 'Unit Test error', 'Transfer error'] as const) {
+		assert(/a shelf can only resolve 'Merge conflict'/.test(blockage({ conflictKind: kind }) || ''), `a '${kind}' blockage is refused`)
 	}
-	assert(/only merge conflicts/.test(blockage({ conflictKind: undefined })!), 'a blockage with no conflict record is refused')
+	assert(/an unrecorded failure/.test(blockage({ conflictKind: undefined })!), 'a blockage with no conflict record is refused')
 
 	// ---- R3: the shelf itself ----
 	testName = 'shelf description checks'
@@ -186,6 +188,13 @@ export async function runTests(parentLogger: ContextualLogger) {
 		isDefaultBot: true, graphBotName: 'BOT', cl: 301, aliasesUpper: [], macros: {}, logger })
 	assert(asUserParsed.errors.length === 0, `the submitted-by tag must not be a syntax error: ${asUserParsed.errors.join('; ')}`)
 	assert(!asUserParsed.descFinal.some(line => /ROBOMERGE-SUBMITTED-BY/.test(line)), 'and it is not carried into further merges')
+
+	testName = 'the merge takes the shelf\'s description'
+	const fromShelf = shelfAsMergeDescription('\r\nFix the build\r\n#ROBOMERGE-SOURCE: CL 1 in //Test/Other/...\r\n#ROBOMERGE-AUTHOR: other\r\n' +
+		'#ROBOMERGE[BOT]: -Other\r\n#rb someone\r\n\r\n')
+	assert(fromShelf === 'Fix the build\n#rb someone', `every #ROBOMERGE line and the line ends go, the rest is kept: ${JSON.stringify(fromShelf)}`)
+	assert(shelfAsMergeDescription('#ROBOMERGE-AUTHOR: other\n') === null, 'a shelf with only robomerge lines falls back to the source text')
+	assert(shelfAsMergeDescription('') === null, 'so does one with no description')
 
 	testName = 'submit_shelf_as refusals'
 	const asUserOp = (query: { [key: string]: string }) => ipc.handle({ name: 'submitShelfAs',

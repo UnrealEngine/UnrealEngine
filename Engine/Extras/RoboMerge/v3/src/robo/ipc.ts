@@ -1255,7 +1255,7 @@ export class IPC {
 			return { statusCode: operationResult.code === 'forbidden' ? 403 : 400, message: operationResult.message }
 
 		// Requires: cl, target, shelfCl; optional resolvedBy (an automated resolver's name). Queues
-		// a shelf resolving the merge conflict on cl; the outcome is the conflict's shelfSubmit status.
+		// a shelf resolving the blockage on cl; the outcome is the conflict's shelfSubmit status.
 		case 'submit_shelf': {
 			// whole numbers only: a typo like "12 34" must not submit (and delete) shelf 12
 			const wholeNumber = (value: string | undefined) => /^\s*\d+\s*$/.test(value || '') ? parseInt(value!) : NaN

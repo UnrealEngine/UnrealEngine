@@ -71,7 +71,8 @@ export interface ShelfSubmitResult extends OperationResult {
 }
 
 // submit_shelf: the resolver's shelf to submit as this merge, and who to credit for the resolve
-export type ResolverShelf = { cl: number, resolvedBy: string }
+// description: the shelf's own text, used for the merge in place of the source change's
+export type ResolverShelf = { cl: number, resolvedBy: string, description?: string }
 
 export interface StompedRevision {
 	changelist: string

@@ -107,6 +107,7 @@ export type ReconsiderArgs = {
 	commandOverride: string
 	shelfCl: number // submit_shelf: the resolver's shelf
 	resolvedBy: string // submit_shelf: an automated resolver's name for the description
+	resolverDescription: string // submit_shelf: the shelf's description when queued, the merge's text in place of the source change's
 }
 
 export type QueuedChange = Partial<ReconsiderArgs> & {
