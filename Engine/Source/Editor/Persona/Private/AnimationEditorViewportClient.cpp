@@ -61,6 +61,7 @@
 #include "Animation/AnimSequenceHelpers.h"
 #include "AnimationBlueprintLibrary.h"
 #include "ClothingSimulationInstance.h"
+#include "AssetCompilingManager.h"
 
 TAutoConsoleVariable<bool> CVarShowEngineDebugMessageOnAnimViewport(TEXT("Persona.AnimationEditorViewportClient.ShowEngineDebugMessageOnAnimViewport"), true, TEXT("When true show engine onscreen debug messages on animation editor viewport clients."));
 
@@ -112,6 +113,16 @@ namespace UE::Private
 		PDI->DrawTranslucentLine(Location, Location + AxisX, FColor::Red.WithAlpha(Alpha), SDPG_World, 1.0f, DepthBias, bScreenSpace);
 		PDI->DrawTranslucentLine(Location, Location + AxisY, FColor::Green.WithAlpha(Alpha), SDPG_World, 1.0f, DepthBias, bScreenSpace);
 		PDI->DrawTranslucentLine(Location, Location + AxisZ, FColor::Blue.WithAlpha(Alpha), SDPG_World, 1.0f, DepthBias, bScreenSpace);
+	}
+
+	bool CanAffectRootMotionTrajectory(const UObject* Object)
+	{
+		// Animation assets (including subobjects such as their data model), mirror tables, and skeletons (root reference pose) feed into the extracted root motion
+		return Object
+			&& (Object->IsA<UAnimationAsset>()
+			|| Object->GetTypedOuter<UAnimationAsset>()
+			|| Object->IsA<UMirrorDataTable>()
+			|| Object->IsA<USkeleton>());
 	}
 
 	FColor GetColorForAxis(EAxis::Type InAxis)
@@ -266,10 +277,45 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 	}
 
 	SetAudioFocus();
+
+	// Edits to any animation asset (e.g. a sequence referenced by a montage) may affect the root motion, so conservatively rebuild the cached trajectory.
+	// Edits mark the package dirty, including Modify() and non-transactional animation data edits. Maps are skipped, as some of their objects
+	// (e.g. instanced mesh components in the level editor) are modified every frame.
+	OnPackageMarkedDirtyHandle = UPackage::PackageMarkedDirtyEvent.AddLambda([this](UPackage* Package, bool)
+	{
+		if (Package && !Package->ContainsMap() && UE::Private::CanAffectRootMotionTrajectory(Package->FindAssetInPackage()))
+		{
+			bRootMotionTrajectoryDirty = true;
+		}
+	});
+	// Undo/redo does not mark packages dirty, and interactive edits change data after their initial Modify()
+	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddLambda([this](UObject* Object, FPropertyChangedEvent&)
+	{
+		if (UE::Private::CanAffectRootMotionTrajectory(Object))
+		{
+			bRootMotionTrajectoryDirty = true;
+		}
+	});
+	// Finishing compression changes the data root motion is extracted from (e.g. for a sequence referenced by a montage) without modifying the asset
+	OnAssetPostCompileHandle = FAssetCompilingManager::Get().OnAssetPostCompileEvent().AddLambda([this](const TArray<FAssetCompileData>& CompiledAssets)
+	{
+		for (const FAssetCompileData& CompiledAsset : CompiledAssets)
+		{
+			if (UE::Private::CanAffectRootMotionTrajectory(CompiledAsset.Asset.Get()))
+			{
+				bRootMotionTrajectoryDirty = true;
+				break;
+			}
+		}
+	});
 }
 
 FAnimationViewportClient::~FAnimationViewportClient()
 {
+	UPackage::PackageMarkedDirtyEvent.Remove(OnPackageMarkedDirtyHandle);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
+	FAssetCompilingManager::Get().OnAssetPostCompileEvent().Remove(OnAssetPostCompileHandle);
+
 	// Stop following editor activation, then make sure closing this editor never leaves the global
 	// attenuation flag stuck on its value.
 	if (TabForegroundedHandle.IsValid())
@@ -2435,9 +2481,8 @@ void FAnimationViewportClient::DrawCanvasAssetUserData(FCanvas& Canvas, FSceneVi
 	}
 }
 
-void FAnimationViewportClient::DrawRootMotionTrajectory(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const
-{
-	constexpr float DepthBias = 2.0f;
+void FAnimationViewportClient::DrawRootMotionTrajectory(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI)
+{	constexpr float DepthBias = 2.0f;
 	constexpr bool bScreenSpace = true;
 
 	if (MeshComponent
@@ -2462,37 +2507,61 @@ void FAnimationViewportClient::DrawRootMotionTrajectory(UDebugSkelMeshComponent*
 
 			const FColor TrajectoryColor = FColor::Black.WithAlpha(64);
 
+			// Extracting root motion is expensive, so only rebuild the trajectory when the asset, mirror table, or underlying data changes
+			if (bRootMotionTrajectoryDirty
+				|| CachedRootMotionTrajectoryAsset.Get() != AnimSequenceBase
+				|| CachedRootMotionTrajectoryMirrorTable.Get() != MirrorTable
+				|| CachedRootMotionTrajectory.Num() != NumFrames + 1)
+			{
+				const float PlayLength = AnimSequenceBase->GetPlayLength();
+				CachedRootMotionTrajectory.SetNumUninitialized(NumFrames + 1);
+				for (int32 Frame = 0; Frame <= NumFrames; Frame++)
+				{
+					const double Time = FMath::Clamp(FrameRate.AsSeconds(Frame), 0., (double)PlayLength);
+					CachedRootMotionTrajectory[Frame] = UE::Anim::ExtractRootMotionFromAnimationAsset(AnimSequenceBase, MirrorTable, 0.0, Time);
+				}
+
+				CachedRootMotionTrajectoryAsset = AnimSequenceBase;
+				CachedRootMotionTrajectoryMirrorTable = MirrorTable;
+				bRootMotionTrajectoryDirty = false;
+			}
+
+			// Thick lines are only batched together while their depth bias matches, so draw all trajectory segments
+			// before any orientation arrows, otherwise every arrow splits the trajectory into a separate draw call
+			PDI->AddReserveLines(SDPG_World, NumFrames, true, true);
+
 			FVector PrevLocation;
-			float PlayLength = AnimSequenceBase->GetPlayLength();
-			PlayLength = AnimSequenceBase->GetPlayLength();
 			for (int32 Frame = 0; Frame <= NumFrames; Frame++)
 			{
-				const double Time = FMath::Clamp(FrameRate.AsSeconds(Frame), 0., (double)PlayLength);
-				const FTransform Transform = UE::Anim::ExtractRootMotionFromAnimationAsset(AnimSequenceBase, MirrorTable, 0.0, Time) * ReferenceTransform;
-				const FVector Location = Transform.GetLocation();
+				const FVector Location = ReferenceTransform.TransformPosition(CachedRootMotionTrajectory[Frame].GetLocation());
 
 				const bool bFirstOrLastPoint = Frame == 0 || Frame == NumFrames;
 
 				PDI->DrawPoint(Location, TrajectoryColor, bFirstOrLastPoint ? 2.5f : 1.25f, SDPG_World);
-
-				if (VisMode == EVisualizeRootMotionMode::TrajectoryAndOrientation)
-				{
-					if (bFirstOrLastPoint || (Frame % 3 == 0))
-					{
-						const FVector XAxis = Transform.GetUnitAxis(SkeletonForwardAxis);
-						const FColor AxisColor = UE::Private::GetColorForAxis(SkeletonForwardAxis);
-
-						FVector YAxis, ZAxis;
-						XAxis.FindBestAxisVectors(YAxis,ZAxis);
-						UE::Private::DrawFlatArrow(PDI, Transform.GetLocation(), XAxis, ZAxis, AxisColor.WithAlpha(64), 15.0f, 8, nullptr, SDPG_World, 1.0f);
-					}
-				}
 
 				if (Frame > 0)
 				{
 					PDI->DrawTranslucentLine(PrevLocation, Location, TrajectoryColor, SDPG_World, 1.0f, DepthBias, bScreenSpace);
 				}
 				PrevLocation = Location;
+			}
+
+			if (VisMode == EVisualizeRootMotionMode::TrajectoryAndOrientation)
+			{
+				const FColor AxisColor = UE::Private::GetColorForAxis(SkeletonForwardAxis);
+
+				for (int32 Frame = 0; Frame <= NumFrames; Frame++)
+				{
+					if (Frame == 0 || Frame == NumFrames || (Frame % 3 == 0))
+					{
+						const FTransform Transform = CachedRootMotionTrajectory[Frame] * ReferenceTransform;
+						const FVector XAxis = Transform.GetUnitAxis(SkeletonForwardAxis);
+
+						FVector YAxis, ZAxis;
+						XAxis.FindBestAxisVectors(YAxis,ZAxis);
+						UE::Private::DrawFlatArrow(PDI, Transform.GetLocation(), XAxis, ZAxis, AxisColor.WithAlpha(64), 15.0f, 8, nullptr, SDPG_World, 1.0f);
+					}
+				}
 			}
 
 			// Draw current location on the root motion.
@@ -2510,7 +2579,7 @@ void FAnimationViewportClient::DrawRootMotionTrajectory(UDebugSkelMeshComponent*
 					UE::Private::DrawFlatArrow(PDI, Transform.GetLocation(), XAxis, ZAxis, AxisColor, 30.0f, 15, GEngine->ArrowMaterialYellow->GetRenderProxy(), SDPG_Foreground, 1.0f);
 				}
 				UE::Private::DrawCoordinateSystem(PDI, Transform, 10.0f, 20.0f, DepthBias, bScreenSpace, 200);
-			}			
+			}
 		}
 	}
 }

@@ -462,6 +462,17 @@ private:
 
 	FDelegateHandle OnSelectedBonesChangedHandle;
 
+	/** Root motion trajectory (relative to the start of the animation) cached at each sampled key, as it is expensive to extract every draw */
+	TArray<FTransform> CachedRootMotionTrajectory;
+	TWeakObjectPtr<const class UAnimSequenceBase> CachedRootMotionTrajectoryAsset;
+	TWeakObjectPtr<const class UMirrorDataTable> CachedRootMotionTrajectoryMirrorTable;
+	bool bRootMotionTrajectoryDirty = true;
+
+	/** Members used to unregister the callbacks that flag the cached root motion trajectory for rebuild when an animation asset is edited or compiled */
+	FDelegateHandle OnPackageMarkedDirtyHandle;
+	FDelegateHandle OnObjectPropertyChangedHandle;
+	FDelegateHandle OnAssetPostCompileHandle;
+
 private:
 
 	UE_API void SetCameraTargetLocation(const FSphere &BoundSphere, float DeltaSeconds);
@@ -513,7 +524,7 @@ private:
 	UE_API void DrawCanvasAssetUserData(FCanvas& Canvas, FSceneView& View) const;
 
 	/** Draws root motion trajectory */
-	UE_API void DrawRootMotionTrajectory(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const;
+	UE_API void DrawRootMotionTrajectory(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI);
 
 	/** Draws bones from watched poses*/
 	UE_API void DrawWatchedPoses(UDebugSkelMeshComponent * MeshComponent, FPrimitiveDrawInterface* PDI);
