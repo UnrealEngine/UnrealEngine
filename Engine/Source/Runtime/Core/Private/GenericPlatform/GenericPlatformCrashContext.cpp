@@ -1976,7 +1976,8 @@ void FAdditionalCrashContextStack::ExecuteProviders(FCrashContextExtendedWriter&
 		FAdditionalCrashContextStack* Provider = GProviderHead;
 		while (Provider)
 		{
-			for (uint32 i = 0; i < Provider->StackIndex; i++)
+			const uint32 NumProviders = FMath::Min<uint32>(Provider->StackIndex, MaxStackDepth);
+			for (uint32 i = 0; i < NumProviders; i++)
 			{
 				const FScopedAdditionalCrashContextProvider* Callback = Provider->Stack[i];
 				Callback->Execute(Writer);

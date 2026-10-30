@@ -1026,13 +1026,21 @@ private:
 	inline void PushProviderInternal(const FScopedAdditionalCrashContextProvider* Provider) 
 	{
 		check(StackIndex < MaxStackDepth);
-		Stack[StackIndex++] = Provider;
+		// Providers beyond the max depth are dropped; StackIndex still counts them so pops stay balanced.
+		if (StackIndex < MaxStackDepth)
+		{
+			Stack[StackIndex] = Provider;
+		}
+		++StackIndex;
 	}
 
 	inline void PopProviderInternal()
 	{
 		check(StackIndex > 0);
-		Stack[--StackIndex] = nullptr;
+		if (--StackIndex < MaxStackDepth)
+		{
+			Stack[StackIndex] = nullptr;
+		}
 	}
 };
 
