@@ -245,7 +245,7 @@ FString UToolsetLibrary::ListStructProperties(
 }
 
 FString UToolsetLibrary::ListObjectPropertyNames(
-	const UObject* Object, bool bUserVisiblePropertiesOnly, const FString& RootPath, int32 MaxDepth)
+	const UObject* Object, bool bUserVisiblePropertiesOnly, const FString& RootPath, int32 MaxDepth, const FString& NameFilter)
 {
 	using namespace UE::ToolsetRegistry::Internal;
 
@@ -270,7 +270,7 @@ FString UToolsetLibrary::ListObjectPropertyNames(
 	}
 
 	TValueOrError<FString, FString> Listing = PropertyListing::RenderInstanceNames(
-		Struct, Container, bUserVisiblePropertiesOnly, RootPath, MaxDepth);
+		Struct, Container, bUserVisiblePropertiesOnly, RootPath, NameFilter, MaxDepth);
 	if (Listing.HasError())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(

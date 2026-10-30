@@ -46,7 +46,7 @@ UClass* UObjectToolset::GetClass(UObject* Instance)
 	return Instance->GetClass();
 }
 
-FString UObjectToolset::ListProperties(UObject* Instance, const FString& Root, int32 MaxDepth, bool bGenerateSchema)
+FString UObjectToolset::ListProperties(UObject* Instance, const FString& Root, const FString& NameFilter, int32 MaxDepth, bool bGenerateSchema)
 {
 	if (!Instance)
 	{
@@ -56,6 +56,11 @@ FString UObjectToolset::ListProperties(UObject* Instance, const FString& Root, i
 
 	if (bGenerateSchema)
 	{
+		if (!NameFilter.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("NameFilter is not supported with bGenerateSchema. Find the property with NameFilter and bGenerateSchema=false, then pass it as Root to get its schema."));
+			return FString();
+		}
 		const UStruct* Struct = Cast<UStruct>(Instance);
 		if (!Struct)
 		{
@@ -65,7 +70,7 @@ FString UObjectToolset::ListProperties(UObject* Instance, const FString& Root, i
 	}
 
 	UObject* Target = Cast<UStruct>(Instance) ? Instance : GetInstanceObject(Instance);
-	return UToolsetLibrary::ListObjectPropertyNames(Target, true, Root, MaxDepth);
+	return UToolsetLibrary::ListObjectPropertyNames(Target, true, Root, MaxDepth, NameFilter);
 }
 
 FString UObjectToolset::GetProperties(UObject* Instance, const TArray<FName>& Properties)

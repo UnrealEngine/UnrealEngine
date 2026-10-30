@@ -73,14 +73,17 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 	 *        segment may carry a subscript selecting one element, whose occupancy is then reported
 	 *        from that element's memory; without one it crosses to the element type carrying no
 	 *        memory, so everything below is described by type alone.
+	 * @param NameFilter Regular expression matched, ignoring case, against each property's wire key and Keywords metadata, empty
+	 *        for no filter. A passing property renders whole. A failing one is kept only for descendants that pass within
+	 *        MaxDepth, and then shows just the branches leading to them.
 	 * @param MaxDepth Levels below RootPath to expand. Zero or less expands every level, bounded by
 	 *        cycle detection rather than depth when the type graph revisits a struct already being
 	 *        expanded on the current path.
-	 * @return The listing on success, or a message describing why RootPath could not be resolved.
+	 * @return The listing on success, a message describing the error.
 	 */
 	TValueOrError<FString, FString> RenderInstanceNames(
 		const UStruct* Struct, const void* Container, bool bUserVisiblePropertiesOnly,
-		const FString& RootPath, int32 MaxDepth);
+		const FString& RootPath, const FString& NameFilter, int32 MaxDepth);
 
 	/**
 	 * Narrows a generated schema's "properties" object to RootPath and prunes below MaxDepth.

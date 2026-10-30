@@ -51,23 +51,28 @@ public:
 	 * container reports "[?]" rather than one element's counts standing in for the rest.
 	 * Subscript that container in Root to get real occupancy under it.
 	 *
+	 * An object reference is a leaf: to list the object it points at, such as a component, pass that object as Instance.
+	 *
 	 * @param Instance The object to query.
 	 * @param Root Dotted path to list from. Empty lists the object itself. A container segment
 	 *        may carry a subscript to select one element, which requires an instance to address
 	 *        it in; without one it lists the element type, describing everything below it by
 	 *        type alone.
+	 * @param NameFilter Regular expression searched, ignoring case, in a property's name and its Keywords metadata. A match
+	 *        lists whole, with non-matching ancestors kept only as its path. Only properties MaxDepth reaches are searched,
+	 *        so pass MaxDepth 0 to search every level. Names listing only. Empty applies no filter.
 	 * @param MaxDepth Levels below Root to expand. Zero or less expands every level. Defaults to
 	 *        one here so an agent cannot dump a whole object tree by accident.
 	 * @param bGenerateSchema Return a JSON Schema with each property's type and description
 	 *        instead of names. Much larger, so prefer the names listing to find a property and
 	 *        set this only when the types are needed. A schema describes types rather than an
 	 *        instance, so Root cannot carry a subscript in this mode.
-	 * @return The property names, one line per direct child of the root; or a JSON Schema string
-	 *         when bGenerateSchema is set.
+	 * @return The property names, one line per direct child of the root, empty when nothing matches NameFilter; or a
+	 *         JSON Schema string when bGenerateSchema is set.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ObjectToolset")
-	static FString ListProperties(UObject* Instance, const FString& Root = TEXT(""), int32 MaxDepth = 1,
-		bool bGenerateSchema = false);
+	static FString ListProperties(UObject* Instance, const FString& Root = TEXT(""), const FString& NameFilter = TEXT(""),
+		int32 MaxDepth = 1, bool bGenerateSchema = false);
 
 	/**
 	 * Returns the values of one or more properties on an object.

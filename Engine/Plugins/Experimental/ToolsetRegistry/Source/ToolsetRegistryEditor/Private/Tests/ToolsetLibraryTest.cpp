@@ -905,6 +905,90 @@ void FToolsetLibrarySpec::Define()
 		});
 	});
 
+	Describe(TEXT("ListObjectPropertyNames name filter"), [this]()
+	{
+		auto FilteredListing = [](const TCHAR* Pattern, int32 MaxDepth = 1)
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			return UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), MaxDepth, Pattern);
+		};
+
+		It(TEXT("keeps the properties whose name contains the expression, ignoring case"), [this, FilteredListing]()
+		{
+			const FString Listing = FilteredListing(TEXT("intarr"));
+			TestTrue(TEXT("matching line kept"), Listing.Contains(TEXT("intArray[]")));
+			TestFalse(TEXT("other line dropped"), Listing.Contains(TEXT("structProp")));
+		});
+
+		It(TEXT("keeps a non-matching struct only for the branch that leads to a match"), [this, FilteredListing]()
+		{
+			TestTrue(TEXT("ancestor kept with the matching field alone"), FilteredListing(TEXT("name"), 2).Contains(TEXT("structProp { name }")));
+		});
+
+		It(TEXT("lists a matching struct's fields unfiltered"), [this, FilteredListing]()
+		{
+			TestTrue(TEXT("struct rendered whole"), FilteredListing(TEXT("structprop"), 2).Contains(TEXT("structProp { name, items[] }")));
+		});
+
+		It(TEXT("filters below RootPath"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("StructProp"), 1, TEXT("name"));
+			TestTrue(TEXT("matching field kept"), Listing.Contains(TEXT("name")));
+			TestFalse(TEXT("sibling dropped"), Listing.Contains(TEXT("items")));
+		});
+
+		It(TEXT("applies anchors and alternation to each name on its own"), [this, FilteredListing]()
+		{
+			const FString Listing = FilteredListing(TEXT("^(intArray|structProp)$"));
+			TestTrue(TEXT("first alternative kept"), Listing.Contains(TEXT("intArray")));
+			TestTrue(TEXT("second alternative kept"), Listing.Contains(TEXT("structProp")));
+			TestFalse(TEXT("other line dropped"), Listing.Contains(TEXT("nestedStruct")));
+			TestTrue(TEXT("no property matches"), FilteredListing(TEXT("zzz")).IsEmpty());
+		});
+
+		It(TEXT("sees only what MaxDepth expands"), [this, FilteredListing]()
+		{
+			TestTrue(TEXT("a field below the depth limit is not found"), FilteredListing(TEXT("innerItems"), 1).IsEmpty());
+			TestTrue(TEXT("unbounded depth reaches it through its container"),
+				FilteredListing(TEXT("innerItems"), 0).Contains(TEXT("outerArray[] { innerItems[?] }")));
+		});
+
+		It(TEXT("matches the Keywords metadata as well as the name"), [this, FilteredListing]()
+		{
+			const FString Listing = FilteredListing(TEXT("magnitude"));
+			TestTrue(TEXT("keyword owner kept"), Listing.Contains(TEXT("floatField")));
+			TestFalse(TEXT("other line dropped"), Listing.Contains(TEXT("intField")));
+		});
+
+		It(TEXT("never matches across the name and the Keywords"), [this, FilteredListing]()
+		{
+			// floatField carries Keywords "Magnitude": an expression spanning the two names belongs to neither.
+			TestTrue(TEXT("expression across the two names misses"), FilteredListing(TEXT("field.*magnitude")).IsEmpty());
+			TestTrue(TEXT("expression inside one name hits"),
+				FilteredListing(TEXT("^floatfield$")).Contains(TEXT("floatField")));
+		});
+
+		It(TEXT("applies no filter for an empty expression"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			TestEqual(TEXT("same as the unfiltered call"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), 1, TEXT("")),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), 1));
+		});
+
+		It(TEXT("raises on an expression that does not compile"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Object]()
+			{
+				TestTrue(TEXT("No names"), UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), 1, TEXT("intArray (")).IsEmpty());
+			});
+			TestTrue(TEXT("Reports the filter"), ExceptionHandler.GetException().Contains(TEXT("NameFilter 'intArray (' is not a valid regular expression")));
+		});
+	});
+
 	Describe(TEXT("StructToJsonSchema skip set"), [this]()
 	{
 		It(TEXT("omits skipped authored names from the schema properties"), [this]()

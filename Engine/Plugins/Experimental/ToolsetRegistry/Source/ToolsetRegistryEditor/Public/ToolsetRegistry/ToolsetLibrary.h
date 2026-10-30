@@ -77,12 +77,14 @@ public:
 	 *        Defaults to unbounded here, matching ListStructProperties; the Python tool surface
 	 *        defaults to 1 instead, so an agent cannot dump a whole object tree by accident. The
 	 *        two are intentionally different - do not "fix" them into agreement.
-	 * @return The listing, one line per direct child of the root.
+	 * @param NameFilter Regular expression searched, ignoring case, in a property's name and its Keywords metadata. A match
+	 *        is listed whole, a non-match only for the matching descendants MaxDepth reaches. Empty applies no filter.
+	 * @return The listing, one line per direct child of the root, empty when NameFilter matched nothing MaxDepth reaches.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API FString ListObjectPropertyNames(
 		const UObject* Object, bool bUserVisiblePropertiesOnly = true,
-		const FString& RootPath = TEXT(""), int32 MaxDepth = 0);
+		const FString& RootPath = TEXT(""), int32 MaxDepth = 0, const FString& NameFilter = TEXT(""));
 
 	/*
 	 * Returns the values of the requested properties.

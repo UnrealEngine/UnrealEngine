@@ -230,7 +230,8 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	int32 IntField = 0;
 
-	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	// Keywords give the listing name filter a second name to match that the wire key does not carry.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest", meta=(Keywords="Magnitude"))
 	float FloatField = 0.f;
 
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")

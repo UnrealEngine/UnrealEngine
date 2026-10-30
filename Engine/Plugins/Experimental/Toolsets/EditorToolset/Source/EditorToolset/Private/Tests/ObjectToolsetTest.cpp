@@ -95,7 +95,7 @@ void FObjectToolsetSpec::Define()
 		It(TEXT("schema lists an object's properties"), [this]()
 		{
 			TStrongObjectPtr<UObjectToolsetTestObject> Object(NewObject<UObjectToolsetTestObject>());
-			const FString Schema = UObjectToolset::ListProperties(Object.Get(), TEXT(""), 1, true);
+			const FString Schema = UObjectToolset::ListProperties(Object.Get(), TEXT(""), TEXT(""), 1, true);
 			TestTrue(TEXT("Has aNumber"), Schema.Contains(TEXT("aNumber")));
 			TestTrue(TEXT("Has aString"), Schema.Contains(TEXT("aString")));
 		});
@@ -103,7 +103,7 @@ void FObjectToolsetSpec::Define()
 		It(TEXT("schema lists a class's properties"), [this]()
 		{
 			const FString Schema =
-				UObjectToolset::ListProperties(UObjectToolsetTestObject::StaticClass(), TEXT(""), 1, true);
+				UObjectToolset::ListProperties(UObjectToolsetTestObject::StaticClass(), TEXT(""), TEXT(""), 1, true);
 			TestTrue(TEXT("Has aNumber"), Schema.Contains(TEXT("aNumber")));
 			TestTrue(TEXT("Has aString"), Schema.Contains(TEXT("aString")));
 		});
@@ -124,7 +124,7 @@ void FObjectToolsetSpec::Define()
 			TestTrue(TEXT("Collapsed by default"),
 				UObjectToolset::ListProperties(Container.Get()).Contains(TEXT("structProp {...}")));
 			TestTrue(TEXT("Expands at depth two"),
-				UObjectToolset::ListProperties(Container.Get(), TEXT(""), 2).Contains(TEXT("structProp { name")));
+				UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT(""), 2).Contains(TEXT("structProp { name")));
 		});
 
 		It(TEXT("root narrows the listing to a subtree"), [this]()
@@ -141,7 +141,7 @@ void FObjectToolsetSpec::Define()
 			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
 				NewObject<UObjectToolsetTestContainerObject>());
 			const TSharedPtr<FJsonObject> Schema =
-				ParseJson(UObjectToolset::ListProperties(Container.Get(), TEXT(""), 1, true));
+				ParseJson(UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT(""), 1, true));
 			if (TestTrue(TEXT("Schema parses"), Schema.IsValid()))
 			{
 				const TSharedPtr<FJsonObject>* StructPropField = nullptr;
@@ -157,7 +157,7 @@ void FObjectToolsetSpec::Define()
 			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
 				NewObject<UObjectToolsetTestContainerObject>());
 			const FString Schema =
-				UObjectToolset::ListProperties(Container.Get(), TEXT("StructProp"), 1, true);
+				UObjectToolset::ListProperties(Container.Get(), TEXT("StructProp"), TEXT(""), 1, true);
 			TestTrue(TEXT("Has name"), Schema.Contains(TEXT("name")));
 			TestFalse(TEXT("No intArray"), Schema.Contains(TEXT("intArray")));
 		});
@@ -168,12 +168,30 @@ void FObjectToolsetSpec::Define()
 				NewObject<UObjectToolsetTestContainerObject>());
 			const FString Error = CaptureError([&]()
 			{
-				UObjectToolset::ListProperties(Container.Get(), TEXT("OuterArray[0]"), 0, true);
+				UObjectToolset::ListProperties(Container.Get(), TEXT("OuterArray[0]"), TEXT(""), 0, true);
 			});
 			TestTrue(TEXT("Subscript raises"), Error.Contains(TEXT("omit the subscript")));
 
-			const FString Schema = UObjectToolset::ListProperties(Container.Get(), TEXT("OuterArray"), 0, true);
+			const FString Schema = UObjectToolset::ListProperties(Container.Get(), TEXT("OuterArray"), TEXT(""), 0, true);
 			TestTrue(TEXT("Still works without the bracket"), Schema.Contains(TEXT("innerItems")));
+		});
+
+		It(TEXT("name filter narrows the names listing"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(NewObject<UObjectToolsetTestContainerObject>());
+			const FString Listing = UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT("intarr"));
+			TestTrue(TEXT("Has intArray"), Listing.Contains(TEXT("intArray")));
+			TestFalse(TEXT("No structProp"), Listing.Contains(TEXT("structProp")));
+		});
+
+		It(TEXT("name filter is refused in schema mode"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(NewObject<UObjectToolsetTestContainerObject>());
+			const FString Error = CaptureError([&]()
+			{
+				UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT("intarr"), 1, true);
+			});
+			TestTrue(TEXT("Points at the names listing"), Error.Contains(TEXT("bGenerateSchema=false")));
 		});
 
 		It(TEXT("a Blueprint lists its CDO's defaults"), [this]()

@@ -4,8 +4,10 @@
 
 #include "Containers/Set.h"
 #include "Editor.h"
+#include "Internationalization/Regex.h"
 #include "JsonObjectConverter.h"
 #include "Math/NumericLimits.h"
+#include "Misc/Optional.h"
 #include "PropertyAccessCheck.h"
 #include "ToolsetRegistry/ToolsetErrorReporting.h"
 #include "ToolsetRegistry/ToolsetJson.h"
@@ -127,6 +129,17 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 				ToolsetJson::HasCustomImporter(Property);
 		}
 
+		/** Matches the filter against a property's wire key and its Keywords metadata separately, so no match can span the two. */
+		bool PassesNameFilter(const FString& WireKey, const FProperty* Property, const FRegexPattern* NameFilter)
+		{
+			if (!NameFilter || FRegexMatcher(*NameFilter, WireKey).FindNext())
+			{
+				return true;
+			}
+			const FString& Keywords = Property->GetMetaData(TEXT("Keywords"));
+			return !Keywords.IsEmpty() && FRegexMatcher(*NameFilter, Keywords).FindNext();
+		}
+
 		/** Renders "[0..2]" style occupancy for N elements, or "[]" when empty. */
 		FString RenderCountBracket(int32 Num)
 		{
@@ -213,27 +226,27 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 			return RenderCountBracket(FScriptArrayHelper(ArrayProperty, ValuePtr).Num());
 		}
 
+		FString RenderProperty(const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
+			const FRegexPattern* NameFilter, int32 RemainingDepth, TSet<const UStruct*>& StructsOnStack);
+
 		/**
-		 * Renders one property and, when depth allows, its children in braces.
-		 *
-		 * @param StructsOnStack Struct types being expanded by an enclosing call on this same path. A
-		 *        struct that revisits one stops rather than recursing without bound. Sibling
-		 *        occurrences elsewhere are unaffected: each call sees only its own ancestors.
+		 * Renders the children of one property, when depth allows: unset when a cycle or the depth
+		 * limit stopped the expansion, empty for a leaf or a struct with nothing listed under it.
 		 */
-		FString RenderProperty(
+		TOptional<TArray<FString>> RenderChildren(
 			const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
-			int32 RemainingDepth, TSet<const UStruct*>& StructsOnStack)
+			const FRegexPattern* NameFilter, int32 RemainingDepth, TSet<const UStruct*>& StructsOnStack)
 		{
-			const FString Line = ToWireKey(Property) + RenderBracket(Property, ValuePtr);
+			TArray<FString> Children;
 			if (IsLeaf(Property))
 			{
-				return Line;
+				return Children;
 			}
 			// A set's element type never expands: index access into a set is rejected, so there is
 			// no path that could ever address one element to show its fields.
 			if (Property->IsA<FSetProperty>())
 			{
-				return Line;
+				return Children;
 			}
 
 			// A container's own children come from its element type, not from its own fields: an
@@ -264,19 +277,18 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 			const FStructProperty* StructProperty = CastField<FStructProperty>(InnerProperty);
 			if (!StructProperty || IsLeaf(StructProperty))
 			{
-				return Line;
+				return Children;
 			}
 			if (StructsOnStack.Contains(StructProperty->Struct))
 			{
-				return Line + TEXT(" {...}");
+				return NullOpt;
 			}
 			if (--RemainingDepth <= 0)
 			{
-				return Line + TEXT(" {...}");
+				return NullOpt;
 			}
 
 			StructsOnStack.Add(StructProperty->Struct);
-			TArray<FString> Children;
 			for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
 			{
 				if (!IsPropertyListable(StructProperty->Struct, *It, bUserVisiblePropertiesOnly))
@@ -284,12 +296,48 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 					continue;
 				}
 				const void* ChildValuePtr = InnerValuePtr ? It->ContainerPtrToValuePtr<void>(InnerValuePtr) : nullptr;
-				Children.Add(RenderProperty(
-					*It, ChildValuePtr, bUserVisiblePropertiesOnly, RemainingDepth, StructsOnStack));
+				FString Child = RenderProperty(*It, ChildValuePtr, bUserVisiblePropertiesOnly, NameFilter, RemainingDepth, StructsOnStack);
+				if (!Child.IsEmpty())
+				{
+					Children.Add(MoveTemp(Child));
+				}
 			}
 			StructsOnStack.Remove(StructProperty->Struct);
+			return Children;
+		}
 
-			return Children.IsEmpty() ? Line : Line + FString::Printf(TEXT(" { %s }"), *FString::Join(Children, TEXT(", ")));
+		/**
+		 * Renders one property and, when depth allows, its children in braces. Empty when NameFilter
+		 * rejects the property and no rendered descendant passes it.
+		 *
+		 * @param NameFilter Null for no filter. A child it rejects is left out.
+		 * @param StructsOnStack Struct types being expanded by an enclosing call on this same path. A
+		 *        struct that revisits one stops rather than recursing without bound. Sibling
+		 *        occurrences elsewhere are unaffected: each call sees only its own ancestors.
+		 */
+		FString RenderProperty(
+			const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
+			const FRegexPattern* NameFilter, int32 RemainingDepth,
+			TSet<const UStruct*>& StructsOnStack)
+		{
+			const FString WireKey = ToWireKey(Property);
+			const bool bPassesFilter = PassesNameFilter(WireKey, Property, NameFilter);
+			// A pass stops filtering below it, so a matched struct lists its fields as an unfiltered call would,
+			// rather than as a bare name that reads as a leaf.
+			const TOptional<TArray<FString>> Children = RenderChildren(Property, ValuePtr, bUserVisiblePropertiesOnly,
+				bPassesFilter ? nullptr : NameFilter, RemainingDepth, StructsOnStack);
+			const bool bHasChildren = Children.IsSet() && !Children->IsEmpty();
+			if (!bPassesFilter && !bHasChildren)
+			{
+				return FString();
+			}
+
+			const FString Line = WireKey + RenderBracket(Property, ValuePtr);
+			if (!Children.IsSet())
+			{
+				return Line + TEXT(" {...}");
+			}
+			return bHasChildren ? Line + FString::Printf(TEXT(" { %s }"), *FString::Join(*Children, TEXT(", "))) : Line;
 		}
 
 		/** Where a resolved RootPath segment landed: the property named, and its live memory. */
@@ -368,8 +416,18 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 
 	TValueOrError<FString, FString> RenderInstanceNames(
 		const UStruct* Struct, const void* Container, bool bUserVisiblePropertiesOnly,
-		const FString& RootPath, int32 MaxDepth)
+		const FString& RootPath, const FString& NameFilter, int32 MaxDepth)
 	{
+		TOptional<FRegexPattern> NameFilterPattern;
+		if (!NameFilter.IsEmpty())
+		{
+			NameFilterPattern.Emplace(NameFilter, ERegexPatternFlags::CaseInsensitive);
+			if (!NameFilterPattern->IsValid())
+			{
+				return MakeError(FString::Printf(TEXT("NameFilter '%s' is not a valid regular expression"), *NameFilter));
+			}
+		}
+
 		const UStruct* CurrentStruct = Struct;
 		const void* CurrentContainer = Container;
 
@@ -452,7 +510,11 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 				continue;
 			}
 			const void* ValuePtr = CurrentContainer ? It->ContainerPtrToValuePtr<void>(CurrentContainer) : nullptr;
-			Lines.Add(RenderProperty(*It, ValuePtr, bUserVisiblePropertiesOnly, RemainingDepth, StructsOnStack));
+			FString Line = RenderProperty(*It, ValuePtr, bUserVisiblePropertiesOnly, NameFilterPattern.GetPtrOrNull(), RemainingDepth, StructsOnStack);
+			if (!Line.IsEmpty())
+			{
+				Lines.Add(MoveTemp(Line));
+			}
 		}
 		return MakeValue(FString::Join(Lines, TEXT("\n")));
 	}
