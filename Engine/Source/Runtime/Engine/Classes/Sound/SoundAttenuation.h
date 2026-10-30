@@ -420,6 +420,8 @@ struct FSoundAttenuationSettings : public FBaseAttenuationSettings
 	ENGINE_API ~FSoundAttenuationSettings();
 	ENGINE_API FSoundAttenuationSettings(const FSoundAttenuationSettings&);
 
+	/** Compares every saved property; deprecated and transient ones are ignored. */
+	ENGINE_API bool Identical(const FSoundAttenuationSettings* Other, uint32 PortFlags) const;
 	ENGINE_API bool operator==(const FSoundAttenuationSettings& Other) const;
 #if WITH_EDITORONLY_DATA
 	ENGINE_API void PostSerialize(const FArchive& Ar);
@@ -441,7 +443,8 @@ struct TStructOpsTypeTraits<FSoundAttenuationSettings> : public TStructOpsTypeTr
 #if WITH_EDITORONLY_DATA
 		WithPostSerialize = true,
 #endif
-		WithAddStructReferencedObjects = true
+		WithAddStructReferencedObjects = true,
+		WithIdentical = true
 	};
 };
 
