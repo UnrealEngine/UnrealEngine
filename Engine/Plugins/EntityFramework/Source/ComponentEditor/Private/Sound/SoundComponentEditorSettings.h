@@ -10,7 +10,7 @@
 #include "SoundComponentEditorSettings.generated.h"
 
 /** A folder offering its MetaSound Sources as preset bases when sound waves are dropped onto an entity. */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FPresetBaseFolder
 {
 	GENERATED_BODY()
@@ -25,7 +25,7 @@ struct FPresetBaseFolder
 };
 
 /** Project settings for authoring sound components in the editor. */
-UCLASS(config = Editor, defaultconfig, meta = (DisplayName = "Sound Component Editor"))
+UCLASS(config = Editor, defaultconfig, meta = (DisplayName = "Sound Component Editor", PythonType))
 class USoundComponentEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
