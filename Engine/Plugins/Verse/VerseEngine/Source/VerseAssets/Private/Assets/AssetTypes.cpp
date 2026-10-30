@@ -1777,8 +1777,15 @@ bool verse::Assets::PreloadAssets(const TArray<TObjectPtr<UVerseAssetPtr>>& Asse
 				{
 					if (Asset) // Make sure the asset was loaded (In the case of an error)
 					{
-						const TArray<TWeakObjectPtr<UVerseAssetPtr>>& WeakVerseAssets = WeakAssetsToGet.FindChecked(FSoftObjectPath{ Asset });
-						for (const TWeakObjectPtr<UVerseAssetPtr>& WeakAsset : WeakVerseAssets)
+						// The loaded object's path is not guaranteed to match a requested path, so don't assume it does (FORT-1182466)
+						const TArray<TWeakObjectPtr<UVerseAssetPtr>>* WeakVerseAssets = WeakAssetsToGet.Find(FSoftObjectPath{ Asset });
+						if (WeakVerseAssets == nullptr)
+						{
+							UE_LOGF(LogVerseAssets, Warning, "PreloadAssets loaded asset '%ls' that did not match any requested path, skipping", *GetPathNameSafe(Asset));
+							continue;
+						}
+
+						for (const TWeakObjectPtr<UVerseAssetPtr>& WeakAsset : *WeakVerseAssets)
 						{
 							if (WeakAsset.IsValid())
 							{
