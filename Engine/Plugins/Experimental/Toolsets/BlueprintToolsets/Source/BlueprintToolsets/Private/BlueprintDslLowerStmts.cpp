@@ -292,6 +292,11 @@ namespace UE::GraphDsl::BlueprintDsl
 						TEXT("(break) takes no arguments; the struct verb (break `Struct` value) is an expression and belongs in a bind or argument position: %s"),
 						*DescribeForm(Stmt)));
 				}
+				else if (Ctx.bInWhile)
+				{
+					Fail(ErrorCodes::BreakInWhile, EGraphDslErrorKind::BadArgs,
+						TEXT("(break) cannot exit a (while) loop - the While Loop macro has no Break input. To stop the loop, clear a flag variable its condition reads."));
+				}
 				else if (!Ctx.BreakPin.IsSet())
 				{
 					Fail(ErrorCodes::BreakOutsideLoop, EGraphDslErrorKind::BadArgs, TEXT("(break) used outside a breakable loop"));
@@ -787,11 +792,35 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	void FBlueprintDslLower::ProcessReturn(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx)
 	{
+		const int32 ValueCount = Form.Items.Num() - 1;
 		if (!FindReturnNode())
 		{
+			if (ValueCount > 0)
+			{
+				bool bFunctionGraph = false;
+				for (UEdGraphNode* Node : OpGetNodes())
+				{
+					bFunctionGraph |= IsFunctionEntryInfo(OpNodeInfo(Node));
+				}
+				Fail(ErrorCodes::ReturnCountMismatch, EGraphDslErrorKind::BadArgs, bFunctionGraph
+					? FString::Printf(TEXT("(return) has %d value(s) but the function has no return values. Add an output to the function, or use a bare (return)."), ValueCount)
+					: FString::Printf(TEXT("(return) has %d value(s) but an event graph cannot return values. Use a bare (return), or move the logic into a function with outputs."), ValueCount));
+				return;
+			}
 			// EventGraph and other non-returning graphs: a no-op exec terminator.
 			Ctx.PendingExec.Reset();
 			return;
+		}
+		// Values evaluate first so an impure one chains onto the pending exec ahead of the result node.
+		TArray<TOptional<FBlueprintDslPinRef>> PreValues;
+		for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
+		{
+			const FDslForm& Value = Form.Items[ValueIndex + 1];
+			PreValues.Add(IsExprForm(Value) ? EvalExpr(Value, Bindings, Ctx) : TOptional<FBlueprintDslPinRef>());
+			if (bFailed)
+			{
+				return;
+			}
 		}
 		UEdGraphNode* RetNode = Create(ReturnNodeType());
 		if (bFailed || !RetNode)
@@ -802,7 +831,6 @@ namespace UE::GraphDsl::BlueprintDsl
 		WireExec(Info, Ctx);
 		Ctx.PendingExec.Reset();
 		const TArray<const FBlueprintDslPinInfo*> Ins = DataIns(Info);
-		const int32 ValueCount = Form.Items.Num() - 1;
 		if (ValueCount > Ins.Num())
 		{
 			TArray<FString> Names;
@@ -817,7 +845,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
 		{
-			WireArg(Form.Items[ValueIndex + 1], *Ins[ValueIndex], Bindings, Ctx);
+			WireWithPre(Form.Items[ValueIndex + 1], *Ins[ValueIndex], PreValues[ValueIndex], Bindings, Ctx);
 			if (bFailed)
 			{
 				return;
@@ -897,6 +925,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			ThenCtx.Emplace();
 			ThenCtx->PendingExec.Add(ThenOut.GetValue());
 			ThenCtx->BreakPin = Ctx.BreakPin;
+			ThenCtx->bInWhile = Ctx.bInWhile;
 			// Branch arms share bindings; loop bodies use a child scope.
 			ProcessStmts(ThenStmts, Bindings, ThenCtx.GetValue());
 			if (bFailed)
@@ -911,6 +940,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			FLowerCtx ElseCtx;
 			ElseCtx.PendingExec.Add(ElseOut.GetValue());
 			ElseCtx.BreakPin = Ctx.BreakPin;
+			ElseCtx.bInWhile = Ctx.bInWhile;
 			FDslForm NestedIf = FDslForm::MakeList({});
 			NestedIf.Items.Add(FDslForm::MakeSymbol(TEXT("if")));
 			for (int32 ElifIndex = 1; ElifIndex < ElifForm->Items.Num(); ++ElifIndex)
@@ -929,6 +959,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			FLowerCtx ElseCtx;
 			ElseCtx.PendingExec.Add(ElseOut.GetValue());
 			ElseCtx.BreakPin = Ctx.BreakPin;
+			ElseCtx.bInWhile = Ctx.bInWhile;
 			ProcessStmts(ElseStmts, Bindings, ElseCtx);
 			if (bFailed)
 			{
@@ -1018,6 +1049,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		if (BodyOut.IsSet())
 		{
 			TOptional<FBlueprintDslPinRef> BodyBreakPin = Ctx.BreakPin;
+			bool bBodyInWhile = Ctx.bInWhile;
 			if (bHasBreak)
 			{
 				for (const FBlueprintDslPinInfo& Pin : Info.InputPins)
@@ -1025,6 +1057,7 @@ namespace UE::GraphDsl::BlueprintDsl
 					if (IsExecPin(Pin) && Pin.Name.Equals(TEXT("Break"), ESearchCase::CaseSensitive))
 					{
 						BodyBreakPin = Pin.PinId;
+						bBodyInWhile = false;
 						break;
 					}
 				}
@@ -1032,6 +1065,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			FLowerCtx BodyCtx;
 			BodyCtx.PendingExec.Add(BodyOut.GetValue());
 			BodyCtx.BreakPin = BodyBreakPin;
+			BodyCtx.bInWhile = bBodyInWhile;
 			ProcessStmts(BodyStmts, Inner, BodyCtx);
 			if (bFailed)
 			{
@@ -1233,9 +1267,10 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		if (BodyOut.IsSet())
 		{
+			// An enclosing loop's Break is out of reach: wiring it would exit that loop, not this one.
 			FLowerCtx BodyCtx;
 			BodyCtx.PendingExec.Add(BodyOut.GetValue());
-			BodyCtx.BreakPin = Ctx.BreakPin;
+			BodyCtx.bInWhile = true;
 			FBindings BodyBindings = Bindings;
 			ProcessStmts(BodyStmts, BodyBindings, BodyCtx);
 			if (bFailed)
@@ -1480,6 +1515,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				FLowerCtx ContCtx;
 				ContCtx.PendingExec.Add(ExecPin.GetValue());
 				ContCtx.BreakPin = Ctx.BreakPin;
+				ContCtx.bInWhile = Ctx.bInWhile;
 				// Sibling cases share the accumulating binding scope.
 				ProcessStmts(CaseStmts, CasesBindings, ContCtx);
 				if (bFailed)

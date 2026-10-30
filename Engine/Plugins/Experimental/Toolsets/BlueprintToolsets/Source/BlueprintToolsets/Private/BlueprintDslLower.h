@@ -6,6 +6,7 @@
 #include "BlueprintDslOps.h"
 #include "GraphDsl/DslCommentHeader.h"
 #include "GraphDsl/DslForm.h"
+#include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
 #include "GraphDsl/GraphDslLowerKit.h"
 
@@ -58,6 +59,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			TArray<FBlueprintDslPinRef> PendingExec;
 			TOptional<FBlueprintDslPinRef> BreakPin;
+			// The innermost loop is a while, whose macro has no Break input.
+			bool bInWhile = false;
 		};
 
 		struct FStmtItem
@@ -301,16 +304,22 @@ namespace UE::GraphDsl::BlueprintDsl
 		void WireByRefStruct(const FDslForm& Src, const FBlueprintDslPinInfo& Pin, FLowerCtx& Ctx);
 		// A literal on a by-ref pin: a MakeLiteral node supplies the wire K2 requires.
 		void WireByRefLiteral(const FDslForm& Src, const FBlueprintDslPinInfo& Pin, FLowerCtx& Ctx);
-		/** SelectedOutput names the one output a (.Name ...) selector will read; a cast whose impure
-		 *  form lacks it becomes pure before its exec pins would be wired. */
-		FBlueprintDslNodeInfo CreateCallNode(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const TArray<FString>* BindNames = nullptr, const FString* StmtNote = nullptr, EBpMemberOpKind MemberKind = EBpMemberOpKind::CallOrGet, const FString* SelectedOutput = nullptr);
+		/** SelectedOutput names the one output a (.Name ...) selector will read. A cast takes the
+		 *  form :!pure states before its exec pins would be wired. bAsValue refuses a node with
+		 *  execution outputs and no value before it joins the enclosing flow. */
+		FBlueprintDslNodeInfo CreateCallNode(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const TArray<FString>* BindNames = nullptr, const FString* StmtNote = nullptr, EBpMemberOpKind MemberKind = EBpMemberOpKind::CallOrGet, const FString* SelectedOutput = nullptr, bool bAsValue = false);
 		TOptional<FBlueprintDslPinRef> EvalExpr(const FDslForm& Expr, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
-		TOptional<FBlueprintDslPinRef> EvalNodeCall(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
+		// bAsValue: the call sits where a value is read, not as a statement.
+		TOptional<FBlueprintDslPinRef> EvalNodeCall(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr, bool bAsValue = false);
 		static void SplitMetaArgs(const FDslForm& Form, FDslForm& OutClean, TMap<FDslName, FDslForm>& OutMeta);
 		/** Takes the annotations wiring consumes off the call's metadata (:!via and the container
 		 *  terminal types), so they never reach ApplyMetaArgs. False on a malformed or repeated value. */
 		bool TakeWiringMeta(TMap<FDslName, FDslForm>& MetaArgs, const FString& TypeId, TOptional<FString>& OutVia,
 			TOptional<FString>& OutElementType, TOptional<FString>& OutValueType);
+		/** Removes one metadata keyword from MetaArgs and coerces its value. OutValue.Keyword stays
+		 *  null when the call does not carry it. False on a malformed or repeated value. */
+		bool TakeMeta(TMap<FDslName, FDslForm>& MetaArgs, const FString& TypeId, const TCHAR* MetaName,
+			UE::GraphDsl::Meta::FDslMetaValue& OutValue);
 		/** Types a wildcard terminal half from its operands when they are all literals of one
 		 *  kind, the type a literal spells. True when the node was retyped. */
 		bool RetypeFromLiterals(UEdGraphNode* Node, const TArray<const FDslForm*>& Forms, bool bValueHalf);

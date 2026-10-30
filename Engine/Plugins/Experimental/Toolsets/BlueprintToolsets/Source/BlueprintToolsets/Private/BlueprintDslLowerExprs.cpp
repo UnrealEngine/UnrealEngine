@@ -8,11 +8,15 @@
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
 #include "GraphDsl/DslNames.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/GraphDslPropertyCodec.h"
 #include "GraphDsl/DslOperatorTokens.h"
 #include "GraphDsl/DslValueForms.h"
+#include "K2Node_CastByteToEnum.h"
+#include "K2Node_ClassDynamicCast.h"
+#include "K2Node_DynamicCast.h"
 #include "Misc/DefaultValueHelper.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -93,6 +97,17 @@ namespace UE::GraphDsl::BlueprintDsl
 			const FBlueprintDslPinRef* Src = IsSymbolForm(Arg)
 				? Bindings.Find(FDslName(Arg.StringValue)) : nullptr;
 			return Src != nullptr ? *Src : FBlueprintDslPinRef();
+		}
+
+		// The pin a node yields as a value. DataOuts excludes OutputDelegate, but Create Event uses it as its value.
+		const FBlueprintDslPinInfo* ValueOutPin(const FBlueprintDslNodeInfo& Info)
+		{
+			const TArray<const FBlueprintDslPinInfo*> Outs = DataOuts(Info);
+			if (!Outs.IsEmpty())
+			{
+				return Outs[0];
+			}
+			return PinNamed(Info.OutputPins, OutputDelegatePin);
 		}
 	}
 
@@ -766,7 +781,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		return nullptr;
 	}
 
-	FBlueprintDslNodeInfo FBlueprintDslLower::CreateCallNode(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const TArray<FString>* BindNames, const FString* StmtNote, EBpMemberOpKind MemberKind, const FString* SelectedOutput)
+	FBlueprintDslNodeInfo FBlueprintDslLower::CreateCallNode(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const TArray<FString>* BindNames, const FString* StmtNote, EBpMemberOpKind MemberKind, const FString* SelectedOutput, bool bAsValue)
 	{
 		/** (set `X` ...), the delegate verbs (add/remove/clear `X` ...), (message `X` ...), the
 		 *  struct verbs (make/break/setmembers `Struct` ...), and the casts (cast/castclass
@@ -814,7 +829,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 				FDslForm Inner = Form;
 				Inner.Items.RemoveAt(0);
-				return CreateCallNode(Inner, Bindings, Ctx, BindNames, StmtNote, *VerbKind, SelectedOutput);
+				return CreateCallNode(Inner, Bindings, Ctx, BindNames, StmtNote, *VerbKind, SelectedOutput, bAsValue);
 			}
 		}
 		// Reject stale references that reached node creation instead of a consuming pin.
@@ -914,7 +929,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		TOptional<FString> ViaMeta;
 		TOptional<FString> ElementTypeMeta;
 		TOptional<FString> ValueTypeMeta;
-		if (!TakeWiringMeta(MetaArgs, TypeId, ViaMeta, ElementTypeMeta, ValueTypeMeta))
+		Meta::FDslMetaValue PureMeta;
+		if (!TakeWiringMeta(MetaArgs, TypeId, ViaMeta, ElementTypeMeta, ValueTypeMeta)
+			|| !TakeMeta(MetaArgs, TypeId, TEXT("pure"), PureMeta))
 		{
 			return FBlueprintDslNodeInfo();
 		}
@@ -972,16 +989,54 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 		}
 
-		/** A cast exposes success as data only when pure. Bind arity, or a selector naming an
-		 * output the impure form lacks, picks that form before any execution pins are wired. */
-		const bool bWantsPureForm = ExecConts.IsEmpty()
-			&& ((BindNames && BindNames->Num() > DataOuts(Info).Num())
-				|| (SelectedOutput && !PinNamed(Info.OutputPins, *SelectedOutput)));
-		if (bWantsPureForm && OpSetPurity(Node, /*bPure*/ true))
+		/** A cast's form is stated, never inferred from a bind or a selector: guessing would turn
+		 *  an exec cast with an unwired failure into a pure one. It is set even when :!pure is
+		 *  absent, because a fresh cast's purity follows an editor preference. */
+		const bool bObjectCast = NodeClassIs(Info.NodeClass, *UK2Node_DynamicCast::StaticClass())
+			|| NodeClassIs(Info.NodeClass, *UK2Node_ClassDynamicCast::StaticClass());
+		const bool bPure = PureMeta.Keyword && PureMeta.bFlag;
+		if (PureMeta.Keyword && !bObjectCast)
 		{
+			// A byte-to-enum cast has only the pure form, so stating it is redundant but true.
+			const bool bByteToEnum = NodeClassIs(Info.NodeClass, *UK2Node_CastByteToEnum::StaticClass());
+			if (!bByteToEnum || !bPure)
+			{
+				Fail(ErrorCodes::PureMetaNotApplicable, EGraphDslErrorKind::BadArgs, bByteToEnum
+					? FString::Printf(TEXT("The cast to `%s` is a byte-to-enum cast, which is always pure; drop %s false"), *TypeId, Meta::PureToken)
+					: FString::Printf(TEXT("%s cannot carry %s - only an object or class cast takes %s. Drop %s from this call"), *TypeId, Meta::PureToken, Meta::PureToken, Meta::PureToken));
+				return FBlueprintDslNodeInfo();
+			}
+		}
+		if (bObjectCast)
+		{
+			if (bPure && !ExecConts.IsEmpty())
+			{
+				Fail(ErrorCodes::CastPurityMismatch, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("The cast to `%s` with %s true cannot take (:`%s` ...): a pure cast has no exec pins. Drop %s true to handle failure with (:`CastFailed` ...)."),
+					*TypeId, Meta::PureToken, *ExecConts[0].Key, Meta::PureToken));
+				return FBlueprintDslNodeInfo();
+			}
+			OpSetPurity(Node, bPure);
 			Info = OpNodeInfo(Node);
 			if (bFailed)
 			{
+				return FBlueprintDslNodeInfo();
+			}
+			const TCHAR* PurityHint = TEXT("an exec cast has no success output; add :!pure true for value and success, or handle failure with (:`CastFailed` ...)");
+			if (!bPure && BindNames && BindNames->Num() > DataOuts(Info).Num())
+			{
+				Fail(ErrorCodes::CastPurityMismatch, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(bind ...) names %d values for the cast to `%s`, but %s"), BindNames->Num(), *TypeId, PurityHint));
+				return FBlueprintDslNodeInfo();
+			}
+			// The success pin exists hidden on an exec cast; any other missing name is an ordinary unknown output.
+			const UK2Node_DynamicCast* CastNode = Cast<UK2Node_DynamicCast>(Node);
+			const UEdGraphPin* SuccessPin = CastNode ? CastNode->GetBoolSuccessPin() : nullptr;
+			if (!bPure && SelectedOutput && SuccessPin && !PinNamed(Info.OutputPins, *SelectedOutput)
+				&& SelectedOutput->Equals(SuccessPin->PinName.ToString(), ESearchCase::CaseSensitive))
+			{
+				Fail(ErrorCodes::CastPurityMismatch, EGraphDslErrorKind::BadArgs, FString::Printf(
+					TEXT("(`.%s` ...) selects the success output of the cast to `%s`, but %s"), **SelectedOutput, *TypeId, PurityHint));
 				return FBlueprintDslNodeInfo();
 			}
 		}
@@ -1000,6 +1055,25 @@ namespace UE::GraphDsl::BlueprintDsl
 			}
 			if (bFailed)
 			{
+				return FBlueprintDslNodeInfo();
+			}
+		}
+
+		if (bAsValue && !ValueOutPin(Info))
+		{
+			TArray<FString> ExecOutNames;
+			for (const FBlueprintDslPinInfo& Pin : Info.OutputPins)
+			{
+				if (IsExecPin(Pin))
+				{
+					ExecOutNames.Add(Pin.Name);
+				}
+			}
+			if (!ExecOutNames.IsEmpty())
+			{
+				FailSchema(ErrorCodes::ExecNodeAsValue, FString::Printf(
+					TEXT("%s has execution outputs %s but no value, so it cannot be used as one. Call it as a statement with a continuation per output, like (:`%s` ...), or use a pure node that returns the value."),
+					*TypeId, *NameListText(ExecOutNames), *ExecOutNames[0]), Info);
 				return FBlueprintDslNodeInfo();
 			}
 		}
@@ -1405,6 +1479,7 @@ namespace UE::GraphDsl::BlueprintDsl
 					FLowerCtx ContCtx;
 					ContCtx.PendingExec.Add(ExecPinId.GetValue());
 					ContCtx.BreakPin = Ctx.BreakPin;
+					ContCtx.bInWhile = Ctx.bInWhile;
 					ProcessStmts(Cont.Value, ContBindings, ContCtx);
 					if (bFailed)
 					{
@@ -1535,31 +1610,22 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				return EvalBinop(Expr, Bindings, Ctx, StmtNote);
 			}
-			return EvalNodeCall(Expr, Bindings, Ctx, StmtNote);
+			return EvalNodeCall(Expr, Bindings, Ctx, StmtNote, /*bAsValue*/ true);
 		}
 		}
 		return {};
 	}
 
-	TOptional<FBlueprintDslPinRef> FBlueprintDslLower::EvalNodeCall(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote)
+	TOptional<FBlueprintDslPinRef> FBlueprintDslLower::EvalNodeCall(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote, bool bAsValue)
 	{
-		const FBlueprintDslNodeInfo Info = CreateCallNode(Form, Bindings, Ctx, nullptr, StmtNote);
+		const FBlueprintDslNodeInfo Info = CreateCallNode(Form, Bindings, Ctx, nullptr, StmtNote, EBpMemberOpKind::CallOrGet, nullptr, bAsValue);
 		if (bFailed)
 		{
 			return {};
 		}
-		const TArray<const FBlueprintDslPinInfo*> Outs = DataOuts(Info);
-		if (!Outs.IsEmpty())
+		if (const FBlueprintDslPinInfo* Out = ValueOutPin(Info))
 		{
-			return Outs[0]->PinId;
-		}
-		// DataOuts excludes OutputDelegate, but Create Event uses it as its value.
-		for (const FBlueprintDslPinInfo& Pin : Info.OutputPins)
-		{
-			if (Pin.Name.Equals(OutputDelegatePin, ESearchCase::CaseSensitive))
-			{
-				return Pin.PinId;
-			}
+			return Out->PinId;
 		}
 		return {};
 	}
@@ -1607,39 +1673,52 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 		auto Take = [this, &MetaArgs, &TypeId](const TCHAR* MetaName, TOptional<FString>& OutText)
 		{
-			// Metadata names match without case, so every case variant spells the same keyword.
-			TArray<FDslName> Keys;
-			for (const TPair<FDslName, FDslForm>& Pair : MetaArgs)
-			{
-				if (Pair.Key.Value.Equals(MetaName, ESearchCase::IgnoreCase))
-				{
-					Keys.Add(Pair.Key);
-				}
-			}
-			if (Keys.IsEmpty())
-			{
-				return true;
-			}
-			if (Keys.Num() > 1)
-			{
-				Fail(ErrorCodes::DuplicateKeyword, EGraphDslErrorKind::BadArgs, FString::Printf(
-					TEXT("Duplicate metadata :!%s in (%s ...)"), MetaName, *TypeId));
-				return false;
-			}
 			Meta::FDslMetaValue Value;
-			FString Issue;
-			const Meta::EDslMetaExtract Outcome = Meta::ExtractPair(
-				Keys[0].Value, MetaArgs.FindChecked(Keys[0]), Meta::Keywords(), { MetaName }, Value, Issue);
-			MetaArgs.Remove(Keys[0]);
-			if (Outcome != Meta::EDslMetaExtract::Applied)
+			if (!TakeMeta(MetaArgs, TypeId, MetaName, Value))
 			{
-				Fail(ErrorCodes::MalformedMeta, EGraphDslErrorKind::BadArgs, Issue);
 				return false;
 			}
-			OutText = Value.Name;
+			if (Value.Keyword)
+			{
+				OutText = Value.Name;
+			}
 			return true;
 		};
 		return Take(TEXT("via"), OutVia) && Take(TEXT("type"), OutElementType) && Take(TEXT("valuetype"), OutValueType);
+	}
+
+	bool FBlueprintDslLower::TakeMeta(TMap<FDslName, FDslForm>& MetaArgs, const FString& TypeId, const TCHAR* MetaName,
+		Meta::FDslMetaValue& OutValue)
+	{
+		// Metadata names match without case, so every case variant spells the same keyword.
+		TArray<FDslName> Keys;
+		for (const TPair<FDslName, FDslForm>& Pair : MetaArgs)
+		{
+			if (Pair.Key.Value.Equals(MetaName, ESearchCase::IgnoreCase))
+			{
+				Keys.Add(Pair.Key);
+			}
+		}
+		if (Keys.IsEmpty())
+		{
+			return true;
+		}
+		if (Keys.Num() > 1)
+		{
+			Fail(ErrorCodes::DuplicateKeyword, EGraphDslErrorKind::BadArgs, FString::Printf(
+				TEXT("Duplicate metadata :!%s in (%s ...)"), MetaName, *TypeId));
+			return false;
+		}
+		FString Issue;
+		const Meta::EDslMetaExtract Outcome = Meta::ExtractPair(
+			Keys[0].Value, MetaArgs.FindChecked(Keys[0]), Meta::Keywords(), { MetaName }, OutValue, Issue);
+		MetaArgs.Remove(Keys[0]);
+		if (Outcome != Meta::EDslMetaExtract::Applied)
+		{
+			Fail(ErrorCodes::MalformedMeta, EGraphDslErrorKind::BadArgs, Issue);
+			return false;
+		}
+		return true;
 	}
 
 	void FBlueprintDslLower::ApplyMetaArgs(UEdGraphNode* Node, const TMap<FDslName, FDslForm>& MetaArgs, const FString& ContextTypeId, bool bAllowEvent)

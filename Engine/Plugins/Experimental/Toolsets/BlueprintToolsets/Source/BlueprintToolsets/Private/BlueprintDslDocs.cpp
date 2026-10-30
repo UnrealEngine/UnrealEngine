@@ -229,10 +229,15 @@ Struct operations use a native struct name or struct asset path:
     (bind (_min _max) (break `Box` box))
     (setmembers `Margin` :`StructRef` target :`Top` 2.0)
 
-Class casts use the target class; a two-name bind selects a pure object cast and returns value plus
-success. Casting an enum reference is the pure byte-to-enum cast.
+Class casts use the target class. Without `:!pure`, a cast is the exec cast: a bind takes the typed
+value, statements after it run only on success, and a failed cast ends the flow unless a
+``(:`CastFailed` ...)`` continuation handles it. `:!pure true` selects the pure cast, which has no
+exec pins: a two-name bind takes value and success, and `bSuccess` may be selected. Casting an enum
+reference is the byte-to-enum cast, which is always pure.
 
-    (bind (_pawn _ok) (cast `Pawn` object))
+    (bind _pawn (cast `Pawn` object))
+    (cast `Pawn` object (:`CastFailed` ...))
+    (bind (_pawn _ok) (cast `Pawn` object :!pure true))
     (bind _reason (cast `EEndPlayReason` byte))
 
 Enum operations are ``(enumliteral `Enum` "Entry")``, ``(enumcount `Enum`)``, and
@@ -265,6 +270,7 @@ In addition to common metadata, Blueprint supports:
     :!valuetype "Pin Type"     value type for `|MakeMap`
     :!label name               mark a statement as a goto target
     :!via `Pin`                enter a statement through an exec input other than its first
+    :!pure true                select the pure form of a cast: no exec pins, value plus success
     :!signature `Owner.Member` select the parameter source of an event entry
 
 Preserve emitted container type metadata; values alone may not replay to the same type. Type

@@ -1168,6 +1168,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				{ TEXT("valuetype"), ValueTypeToken, EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("a pin type like \"Actor Object Reference\": the second terminal type of a two-terminal container, such as a map's value type") },
 				{ TEXT("signature"), SignatureToken, EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("a function reference like `Owner.Member` whose parameters the entry borrows") },
 				{ TEXT("via"),       ViaToken,       EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("the exec input pin the flow enters, when it is not the node's first one") },
+				{ TEXT("pure"),      PureToken,      EDslMetaValueShape::Bool, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("true for the pure form of a node that has both, such as a cast: no exec pins, and the value plus a success output") },
 			};
 			return Table;
 		}
@@ -1208,15 +1209,21 @@ namespace UE::GraphDsl::BlueprintDsl
 			Items.Add(FDslForm::MakeSymbol(SignatureToken));
 			Items.Add(FDslForm::MakeExternalName(Spelling));
 		}
+
+		void AppendPure(TArray<FDslForm>& Items)
+		{
+			Items.Add(FDslForm::MakeSymbol(PureToken));
+			Items.Add(FDslForm::MakeBool(true));
+		}
 	}
 
 	const TArray<FString>& SupportedMetaKeywords()
 	{
-		/** CreateCallNode consumes :!type and :!valuetype before the rest is applied. "signature"
+		/** CreateCallNode consumes :!type, :!valuetype, and :!pure before the rest is applied. "signature"
 		 *  is deliberately absent: this list doubles as the call-position capability list in
 		 *  ApplyMetaArgs, and the key belongs to entry heads only (EntryMetaKeywords). */
 		static const TArray<FString> Keywords = { TEXT("pos"), TEXT("pinned"), TEXT("event"),
-			TEXT("label"), TEXT("via"), TEXT("type"), TEXT("valuetype") };
+			TEXT("label"), TEXT("via"), TEXT("type"), TEXT("valuetype"), TEXT("pure") };
 		return Keywords;
 	}
 
@@ -1242,7 +1249,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 		// Real node calls without the create-delegate op accept everything but :!event.
 		static const TArray<FString> Keywords = { TEXT("pos"), TEXT("pinned"), TEXT("label"),
-			TEXT("via"), TEXT("type"), TEXT("valuetype") };
+			TEXT("via"), TEXT("type"), TEXT("valuetype"), TEXT("pure") };
 		return Keywords;
 	}
 

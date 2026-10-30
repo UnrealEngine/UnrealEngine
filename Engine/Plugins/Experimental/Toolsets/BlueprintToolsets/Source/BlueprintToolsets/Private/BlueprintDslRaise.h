@@ -189,6 +189,8 @@ namespace UE::GraphDsl::BlueprintDsl
 		/** Add :!type (and :!valuetype for a map) when a Make container node's element type does
 		 *  not follow from replaying its connections in text order. */
 		void AppendTerminalTypeMeta(const FBlueprintDslNodeInfo& Info, FDslForm& CallForm, const FBindings& Bindings);
+		// Add :!pure true for a pure object or class cast; the write builds the exec cast without it.
+		void AppendPureMeta(const FBlueprintDslNodeInfo& Info, FDslForm& CallForm);
 		/** Whether reading this output prints a stale read: an unbound output of an impure node,
 		 *  which the write wires only once its producer has run. */
 		bool ReadsStale(const FOutKey& Key, const FBindings& Bindings);

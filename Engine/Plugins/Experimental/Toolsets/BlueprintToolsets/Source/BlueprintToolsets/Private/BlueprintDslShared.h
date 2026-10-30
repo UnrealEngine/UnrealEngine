@@ -26,6 +26,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		inline constexpr const TCHAR* ValueTypeToken = TEXT(":!valuetype");
 		inline constexpr const TCHAR* SignatureToken = TEXT(":!signature");
 		inline constexpr const TCHAR* ViaToken = TEXT(":!via");
+		inline constexpr const TCHAR* PureToken = TEXT(":!pure");
 
 		TConstArrayView<FDslMetaKeywordDesc> Keywords();
 
@@ -45,6 +46,9 @@ namespace UE::GraphDsl::BlueprintDsl
 		/** Appends the reference to the function whose parameters an entry borrows, for an entry that
 		 *  carries its own name (a handler named after the event it answers). */
 		void AppendSignature(TArray<FDslForm>& Items, const FString& Spelling);
+
+		// Appends :!pure true, marking the pure form of a node that also has an exec form.
+		void AppendPure(TArray<FDslForm>& Items);
 	}
 
 	inline constexpr const TCHAR* ExecType = TEXT("Exec");

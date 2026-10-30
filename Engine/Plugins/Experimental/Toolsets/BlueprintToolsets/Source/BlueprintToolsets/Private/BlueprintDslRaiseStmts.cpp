@@ -602,6 +602,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		Form.Items.Append(MoveTemp(Args));
 		AppendCreateDelegateMeta(Info, Form);
 		AppendTerminalTypeMeta(Info, Form, Bindings);
+		AppendPureMeta(Info, Form);
 		// The call stores pinned state; its enclosing statement stores the note text.
 		if (Info.Node && !Info.Note.IsEmpty() && Info.bNotePinned)
 		{

@@ -30,10 +30,13 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	inline constexpr FLazyName NodeRefTakesKeywordsOnly(TEXT("node-ref-takes-keywords-only"));
 	inline constexpr FLazyName AnchorRestated(TEXT("anchor-restated"));
 	inline constexpr FLazyName TypeMetaNotApplicable(TEXT("type-meta-not-applicable"));
+	inline constexpr FLazyName PureMetaNotApplicable(TEXT("pure-meta-not-applicable"));
+	inline constexpr FLazyName CastPurityMismatch(TEXT("cast-purity-mismatch"));
 	inline constexpr FLazyName WildcardPinValue(TEXT("wildcard-pin-value"));
 	inline constexpr FLazyName ValueFormMisplaced(TEXT("value-form-misplaced"));
 	inline constexpr FLazyName EmptyExpression(TEXT("empty-expression"));
 	inline constexpr FLazyName AddComponentExhausted(TEXT("add-component-exhausted"));
+	inline constexpr FLazyName ExecNodeAsValue(TEXT("exec-node-as-value"));
 
 	// --- Entry signatures ---
 	inline constexpr FLazyName EntryConfigInvalid(TEXT("entry-config-invalid"));
@@ -44,6 +47,7 @@ namespace UE::GraphDsl::BlueprintDsl::ErrorCodes
 	inline constexpr FLazyName StatementNotList(TEXT("statement-not-list"));
 	inline constexpr FLazyName UnreachableCode(TEXT("unreachable-code"));
 	inline constexpr FLazyName BreakOutsideLoop(TEXT("break-outside-loop"));
+	inline constexpr FLazyName BreakInWhile(TEXT("break-in-while"));
 	inline constexpr FLazyName ElseNotLast(TEXT("else-not-last"));
 	inline constexpr FLazyName MissingCondition(TEXT("missing-condition"));
 	inline constexpr FLazyName MalformedFor(TEXT("malformed-for"));

@@ -10,6 +10,7 @@
 #include "GraphDsl/GraphDslPropertyCodec.h"
 #include "GraphDsl/DslMetaKeywords.h"
 #include "GraphDsl/DslNames.h"
+#include "K2Node_DynamicCast.h"
 #include "K2Node_GetClassDefaults.h"
 #include "K2Node_Select.h"
 #include "K2Node_Self.h"
@@ -313,6 +314,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		AppendCreateDelegateMeta(SrcInfo, Form);
 		AppendTerminalTypeMeta(SrcInfo, Form, Bindings);
+		AppendPureMeta(SrcInfo, Form);
 		/** Select non-first outputs explicitly. Do the same for nodes with hidden optional members,
 		 *  because a fresh node may expose a different member as its first output. */
 		const TArray<const FBlueprintDslPinInfo*> Outs = DataOuts(SrcInfo);
@@ -356,6 +358,16 @@ namespace UE::GraphDsl::BlueprintDsl
 		}
 		const FString* Label = EntryLabelByFunc.Find(FDslName(Result.Value));
 		Meta::AppendEvent(CallForm.Items, Label ? *Label : Result.Value);
+	}
+
+	void FBlueprintDslRaise::AppendPureMeta(const FBlueprintDslNodeInfo& Info, FDslForm& CallForm)
+	{
+		// The class cast derives from the object cast; the byte-to-enum cast has no exec form to tell apart.
+		const UK2Node_DynamicCast* CastNode = Cast<UK2Node_DynamicCast>(Info.Node);
+		if (CastNode && CastNode->IsNodePure())
+		{
+			Meta::AppendPure(CallForm.Items);
+		}
 	}
 
 	bool FBlueprintDslRaise::ReadsStale(const FOutKey& Key, const FBindings& Bindings)

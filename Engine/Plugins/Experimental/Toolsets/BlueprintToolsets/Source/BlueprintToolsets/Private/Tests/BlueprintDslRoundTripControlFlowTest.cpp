@@ -12,6 +12,7 @@
 #include "K2Node_ExecutionSequence.h"
 #include "K2Node_ForEachElementInEnum.h"
 #include "K2Node_GetNumEnumEntries.h"
+#include "K2Node_IfThenElse.h"
 #include "K2Node_MacroInstance.h"
 #include "K2Node_Switch.h"
 #include "K2Node_SwitchEnum.h"
@@ -30,6 +31,40 @@ namespace BlueprintDslTest
 
 	// A macro whose non-default exec inputs (Open, Close, Toggle) give :!via a real target.
 	constexpr const TCHAR* GateType = TEXT("/Engine/EditorBlueprintResources/StandardMacros.Gate");
+
+	// Whether From's then pin links straight to To's exec input.
+	bool ExecLinksTo(const UEdGraphNode* From, const UEdGraphNode* To)
+	{
+		const UEdGraphPin* OutPin = From ? From->FindPin(UEdGraphSchema_K2::PN_Then, EGPD_Output) : nullptr;
+		const UEdGraphPin* InPin = To ? To->FindPin(UEdGraphSchema_K2::PN_Execute, EGPD_Input) : nullptr;
+		return OutPin && InPin && OutPin->LinkedTo.Contains(InPin);
+	}
+
+	// The nodes of TNode in the named function graph.
+	template <typename TNode>
+	TArray<TNode*> FunctionNodesOf(UBlueprint& Blueprint, const TCHAR* FunctionName)
+	{
+		TArray<TNode*> Found;
+		if (UEdGraph* Graph = FindFunctionGraph(Blueprint, FunctionName))
+		{
+			for (UEdGraphNode* Node : Graph->Nodes)
+			{
+				if (TNode* Typed = Cast<TNode>(Node))
+				{
+					Found.Add(Typed);
+				}
+			}
+		}
+		return Found;
+	}
+
+	// The one call to FunctionName in the named function graph, or null.
+	UK2Node_CallFunction* SoleCallIn(UBlueprint& Blueprint, const TCHAR* GraphName, const TCHAR* FunctionName)
+	{
+		const TArray<UK2Node_CallFunction*> Calls = FunctionNodesOf<UK2Node_CallFunction>(Blueprint, GraphName).FilterByPredicate(
+			[FunctionName](const UK2Node_CallFunction* Call) { return Call->FunctionReference.GetMemberName() == FName(FunctionName); });
+		return Calls.Num() == 1 ? Calls[0] : nullptr;
+	}
 }
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
@@ -59,6 +94,18 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 		{
 			AddOwnFunction(Blueprint, TEXT("DslPick"), TEXT("Test"), {}, { { TEXT("Out"), IntType() } });
 		};
+		// Own Blueprint functions are impure, so a return reading DslImpureInt has a call to chain first.
+		const auto WithImpureInt = [](UBlueprint& Blueprint)
+		{
+			AddVariable(Blueprint, TEXT("DslFlag"), BoolType());
+			AddOwnFunction(Blueprint, TEXT("DslImpureInt"), TEXT("Test"), {}, { { TEXT("Out"), IntType() } });
+			AddOwnFunction(Blueprint, TEXT("DslPick"), TEXT("Test"), {}, { { TEXT("Out"), IntType() } });
+		};
+		const auto WithNoOutputFunction = [](UBlueprint& Blueprint) { AddOwnFunction(Blueprint, TEXT("DslNoOut"), TEXT("Test")); };
+		const auto WithFlag = [](UBlueprint& Blueprint) { AddVariable(Blueprint, TEXT("DslFlag"), BoolType()); };
+		const auto WithTarget = [](UBlueprint& Blueprint) { AddVariable(Blueprint, TEXT("DslTarget"), ObjectType(AActor::StaticClass())); };
+		// Is Valid / Is Not Valid exec outputs and no data output.
+		const FString IsValidMacro = FString(UE::BlueprintGraph::StandardMacrosLibraryPath) + UE::BlueprintReferences::MemberSeparator + TEXT("IsValid");
 
 		RoundTrip.RoundTripCases = {
 			// Branches.
@@ -192,6 +239,32 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				"      (:`2`\n"
 				"        (`KismetSystemLibrary.PrintString` \"b\")))\n"
 				"    (`KismetSystemLibrary.PrintString` \"j\")))\n"), true, {}, {}, EntryScope(TEXT("DslSwitchBreak")) },
+
+			// The while has no Break input, so the inner break belongs to the for.
+			{ TEXT("a break in a for nested in a while"), TEXT(
+				"(event `DslWhileFor`\n"
+				"  (while (`self.DslFlag`)\n"
+				"    (for _ (range 3)\n"
+				"      (`KismetSystemLibrary.PrintString` \"once\")\n"
+				"      (break))))\n"), true, WithFlag,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					const UK2Node_MacroInstance* ForLoop = nullptr;
+					for (UEdGraphNode* Node : PageNodes(*Result.Asset))
+					{
+						const UK2Node_MacroInstance* Loop = Cast<UK2Node_MacroInstance>(Node);
+						if (Loop && Loop->GetMacroGraph() && Loop->GetMacroGraph()->GetFName() == FName(TEXT("ForLoopWithBreak")))
+						{
+							ForLoop = Loop;
+						}
+					}
+					const UEdGraphPin* BreakPin = ForLoop ? ForLoop->FindPin(TEXT("Break"), EGPD_Input) : nullptr;
+					if (Test.TestNotNull(TEXT("the for takes the break-capable macro"), BreakPin))
+					{
+						Test.TestEqual(TEXT("the for's Break is wired"), BreakPin->LinkedTo.Num(), 1);
+					}
+				},
+				EntryScope(TEXT("DslWhileFor")) },
 
 			// Switches. Cases print in pin order, and the Default pin comes first on every switch node.
 			{ TEXT("an int switch with grown case and default"), TEXT(
@@ -333,6 +406,41 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				},
 				EntryScope(TEXT("DslCast")) },
 
+			/** Without :!pure a bound cast stays the exec cast, as most assets have it: the bind
+			 *  takes the typed value, the next statement runs on success, and failure is unwired. */
+			{ TEXT("an exec cast with no failure branch"), TEXT(
+				"(event `DslCast`\n"
+				"  (bind _aspawn (cast `Pawn` (`self.DslTarget`)))\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetSystemLibrary.GetDisplayName` _aspawn)))\n"), true, WithTarget,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					UK2Node_DynamicCast* CastNode = SoleNode<UK2Node_DynamicCast>(Test, *Result.Asset);
+					if (!CastNode)
+					{
+						return;
+					}
+					Test.TestFalse(TEXT("the cast is the exec form"), CastNode->IsNodePure());
+					const UEdGraphPin* Failed = CastNode->FindPin(FName(TEXT("CastFailed")), EGPD_Output);
+					Test.TestTrue(TEXT("CastFailed exists and stays unwired"), Failed && Failed->LinkedTo.IsEmpty());
+					const UEdGraphPin* Then = CastNode->FindPin(UEdGraphSchema_K2::PN_Then, EGPD_Output);
+					Test.TestTrue(TEXT("the print runs on success"), Then && Then->LinkedTo.Num() == 1);
+				},
+				EntryScope(TEXT("DslCast")) },
+
+			{ TEXT("an exec cast with a failure branch"), TEXT(
+				"(event `DslCast`\n"
+				"  (cast `Pawn` (`self.DslTarget`)\n"
+				"    (:`CastFailed`\n"
+				"      (`KismetSystemLibrary.PrintString` \"not a pawn\"))))\n"), true, WithTarget,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					UK2Node_DynamicCast* CastNode = SoleNode<UK2Node_DynamicCast>(Test, *Result.Asset);
+					const UEdGraphPin* Failed = CastNode ? CastNode->FindPin(FName(TEXT("CastFailed")), EGPD_Output) : nullptr;
+					Test.TestTrue(TEXT("the exec cast wires its failure branch"),
+						CastNode && !CastNode->IsNodePure() && Failed && Failed->LinkedTo.Num() == 1);
+				},
+				EntryScope(TEXT("DslCast")) },
+
 			/** Continuation output locals reserve their `_<pin>` names. The inner cast must
 			 *  therefore retain its explicit bind instead of colliding with `_aspawn`. Both casts
 			 *  read one self node, which stays spelled self. */
@@ -390,6 +498,14 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				"    (:`Is Valid`\n"
 				"      (`KismetSystemLibrary.PrintString` \"valid\"))))\n"), true, {}, {}, EntryScope(TEXT("DslSpacedCont")) },
 
+			{ TEXT("a multi-exec macro as a statement with continuations"), FString::Printf(TEXT(
+				"(event `DslMultiExec`\n"
+				"  (`%s` self\n"
+				"    (:`Is Valid`\n"
+				"      (`KismetSystemLibrary.PrintString` \"valid\"))\n"
+				"    (:`Is Not Valid`\n"
+				"      (`KismetSystemLibrary.PrintString` \"not valid\"))))\n"), *IsValidMacro), true, {}, {}, EntryScope(TEXT("DslMultiExec")) },
+
 			// Execution continuations turn a pure variable getter into a validated getter.
 			{ TEXT("a validated get with then and else continuations"), TEXT(
 				"(event `DslValidatedGet`\n"
@@ -426,6 +542,65 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				"    (:`then_1`\n"
 				"      _))\n"
 				"  (return 0))\n"), true, WithIntFunction, {}, TEXT("DslPick") },
+
+			// An impure value reads back bound by its own statement.
+			{ TEXT("an impure call as a return value"), TEXT(
+				"(fn `DslPick`\n"
+				"  (return (`self.DslImpureInt`)))\n"), true, WithImpureInt,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					UK2Node_CallFunction* Call = SoleCallIn(*Result.Asset, TEXT("DslPick"), TEXT("DslImpureInt"));
+					const TArray<UK2Node_FunctionEntry*> Entries = FunctionNodesOf<UK2Node_FunctionEntry>(*Result.Asset, TEXT("DslPick"));
+					const TArray<UK2Node_FunctionResult*> Results = FunctionNodesOf<UK2Node_FunctionResult>(*Result.Asset, TEXT("DslPick"));
+					if (!Test.TestNotNull(TEXT("the impure call exists"), Call)
+						|| !Test.TestEqual(TEXT("one entry"), Entries.Num(), 1)
+						|| !Test.TestEqual(TEXT("one result"), Results.Num(), 1))
+					{
+						return;
+					}
+					Test.TestFalse(TEXT("the call is impure"), Call->IsNodePure());
+					Test.TestTrue(TEXT("the entry runs the call"), ExecLinksTo(Entries[0], Call));
+					Test.TestTrue(TEXT("the call runs the result"), ExecLinksTo(Call, Results[0]));
+				},
+				TEXT("DslPick"), TEXT(
+				"(fn `DslPick`\n"
+				"  (bind _out (`self.DslImpureInt`))\n"
+				"  (return _out))\n") },
+
+			// The exiting then arm reads back with the fall-through return as its else.
+			{ TEXT("an impure call inside a return inside an if"), TEXT(
+				"(fn `DslPick`\n"
+				"  (if (`self.DslFlag`)\n"
+				"    (return (`self.DslImpureInt`)))\n"
+				"  (return 0))\n"), true, WithImpureInt,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					UK2Node_CallFunction* Call = SoleCallIn(*Result.Asset, TEXT("DslPick"), TEXT("DslImpureInt"));
+					const TArray<UK2Node_IfThenElse*> Branches = FunctionNodesOf<UK2Node_IfThenElse>(*Result.Asset, TEXT("DslPick"));
+					const TArray<UK2Node_FunctionResult*> Results = FunctionNodesOf<UK2Node_FunctionResult>(*Result.Asset, TEXT("DslPick"));
+					if (!Test.TestNotNull(TEXT("the impure call exists"), Call)
+						|| !Test.TestEqual(TEXT("one branch"), Branches.Num(), 1)
+						|| !Test.TestEqual(TEXT("two results"), Results.Num(), 2))
+					{
+						return;
+					}
+					Test.TestTrue(TEXT("the then arm runs the call"), ExecLinksTo(Branches[0], Call));
+					Test.TestTrue(TEXT("the call runs a result"),
+						ExecLinksTo(Call, Results[0]) || ExecLinksTo(Call, Results[1]));
+				},
+				TEXT("DslPick"), TEXT(
+				"(fn `DslPick`\n"
+				"  (if (`self.DslFlag`)\n"
+				"    (bind _out (`self.DslImpureInt`))\n"
+				"    (return _out)\n"
+				"    (else\n"
+				"      (return 0))))\n") },
+
+			// With no result node a bare return is only an exec terminator, so it reads back as nothing.
+			{ TEXT("a bare return in a function with no outputs"), TEXT(
+				"(fn `DslNoOut`\n"
+				"  (return))\n"), true, WithNoOutputFunction, {}, TEXT("DslNoOut"), TEXT(
+				"(fn `DslNoOut`)\n") },
 
 			// Gotos and labels. K2 refuses a node wired to itself, so the smallest cycle has two statements.
 			{ TEXT("a goto cycle back to a labeled statement"), TEXT(
@@ -770,6 +945,31 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				"(event `DslBad`\n"
 				"  (break))\n"), BlueprintDsl::ErrorCodes::BreakOutsideLoop, FString(), {}, EntryScope(TEXT("DslBad")) },
 
+			{ TEXT("a break inside a while"), TEXT(
+				"(event `DslBad`\n"
+				"  (while (`self.DslFlag`)\n"
+				"    (break)))\n"), BlueprintDsl::ErrorCodes::BreakInWhile, TEXT("flag"), WithFlag, EntryScope(TEXT("DslBad")) },
+
+			{ TEXT("a break inside a while nested in a for"), TEXT(
+				"(event `DslBad`\n"
+				"  (for _ (range 3)\n"
+				"    (while (`self.DslFlag`)\n"
+				"      (break))))\n"), BlueprintDsl::ErrorCodes::BreakInWhile, FString(), WithFlag, EntryScope(TEXT("DslBad")) },
+
+			// The for's own break gives it a Break input the while body could otherwise reach.
+			{ TEXT("a break inside a while nested in a breaking for"), TEXT(
+				"(event `DslBad`\n"
+				"  (for _ (range 3)\n"
+				"    (while (`self.DslFlag`)\n"
+				"      (break))\n"
+				"    (break)))\n"), BlueprintDsl::ErrorCodes::BreakInWhile, FString(), WithFlag, EntryScope(TEXT("DslBad")) },
+
+			{ TEXT("an exec-only macro used as a value"), FString::Printf(TEXT(
+				"(event `DslBad`\n"
+				"  (if (not (`%s` self))\n"
+				"    (`KismetSystemLibrary.PrintString` \"x\")))\n"), *IsValidMacro),
+				BlueprintDsl::ErrorCodes::ExecNodeAsValue, TEXT("no value"), {}, EntryScope(TEXT("DslBad")) },
+
 			{ TEXT("an else that is not the last arm"), TEXT(
 				"(event `DslBad`\n"
 				"  (`KismetSystemLibrary.PrintString` \"x\")\n"
@@ -779,6 +979,20 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 				"(event `DslBad`\n"
 				"  (cast `Pawn` (:`then`\n"
 				"      (`KismetSystemLibrary.PrintString` \"w\")) self))\n"), BlueprintDsl::ErrorCodes::PositionalAfterKeyword, FString(), {}, EntryScope(TEXT("DslBad")) },
+
+			{ TEXT("a pure cast with a failure branch"), TEXT(
+				"(event `DslBad`\n"
+				"  (cast `Pawn` (`self.DslTarget`) :!pure true\n"
+				"    (:`CastFailed`\n"
+				"      (`KismetSystemLibrary.PrintString` \"x\"))))\n"), BlueprintDsl::ErrorCodes::CastPurityMismatch, TEXT("no exec pins"), WithTarget, EntryScope(TEXT("DslBad")) },
+
+			{ TEXT("a return with values in a function that has no outputs"), TEXT(
+				"(fn `DslNoOut`\n"
+				"  (return 1))\n"), BlueprintDsl::ErrorCodes::ReturnCountMismatch, TEXT("has no return values"), WithNoOutputFunction, TEXT("DslNoOut") },
+
+			{ TEXT("a return with values in an event graph"), TEXT(
+				"(event `DslBad`\n"
+				"  (return 1))\n"), BlueprintDsl::ErrorCodes::ReturnCountMismatch, TEXT("an event graph cannot return values"), {}, EntryScope(TEXT("DslBad")) },
 
 			{ TEXT("a return with more values than the function has"), TEXT(
 				"(fn `DslPick`\n"

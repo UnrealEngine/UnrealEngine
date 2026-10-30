@@ -80,6 +80,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			AddOwnFunction(Blueprint, TEXT("DslShape"), TEXT("Test"), {},
 				{ { TEXT("Ok"), BoolType() }, { TEXT("Xform"), StructType(TBaseStructure<FTransform>::Get()) } });
 		};
+		const auto WithTarget = [](UBlueprint& Blueprint) { AddVariable(Blueprint, TEXT("DslTarget"), ObjectType(AActor::StaticClass())); };
 
 		RoundTrip.RoundTripCases = {
 			// Binds and hoisting.
@@ -567,10 +568,10 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				EntryScope(TEXT("DslBreakStruct")) },
 
 			// Casts and class references.
-			// A two-name bind makes the cast pure, removing exec pins and exposing bSuccess as data.
+			// :!pure true makes the cast pure, removing exec pins and exposing bSuccess as data.
 			{ TEXT("a cast made pure so its success pin is data"), TEXT(
 				"(event `DslPureCast`\n"
-				"  (bind (_pawn _ok) (cast `Pawn` self))\n"
+				"  (bind (_pawn _ok) (cast `Pawn` self :!pure true))\n"
 				"  (if _ok\n"
 				"    (`KismetSystemLibrary.PrintString` \"pawn\")))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
@@ -586,15 +587,14 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				},
 				EntryScope(TEXT("DslPureCast")), TEXT(
 				"(event `DslPureCast`\n"
-				"  (bind (_aspawn _bsuccess) (cast `Pawn` self))\n"
+				"  (bind (_aspawn _bsuccess) (cast `Pawn` self :!pure true))\n"
 				"  (if _bsuccess\n"
 				"    (`KismetSystemLibrary.PrintString` \"pawn\")))\n") },
 
-			/** The impure cast has no bSuccess output, so a selector on that output alone must
-			 *  make the cast pure. The read spells a non-first output as a grouped bind. */
+			// Only the pure cast has a bSuccess output. The read spells a non-first output as a grouped bind.
 			{ TEXT("a pure cast read only for its success flag"), TEXT(
 				"(event `DslCastFlag`\n"
-				"  (if (`.bSuccess` (cast `Pawn` self))\n"
+				"  (if (`.bSuccess` (cast `Pawn` self :!pure true))\n"
 				"    (`KismetSystemLibrary.PrintString` \"pawn\")))\n"), true, {},
 				[](FAutomationTestBase& Test, const FCaseResult& Result)
 				{
@@ -603,9 +603,22 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				},
 				EntryScope(TEXT("DslCastFlag")), TEXT(
 				"(event `DslCastFlag`\n"
-				"  (bind (_aspawn _bsuccess) (cast `Pawn` self))\n"
+				"  (bind (_aspawn _bsuccess) (cast `Pawn` self :!pure true))\n"
 				"  (if _bsuccess\n"
 				"    (`KismetSystemLibrary.PrintString` \"pawn\")))\n") },
+
+			// A pure cast already in an asset reads back with :!pure true and writes back as the same node.
+			{ TEXT("a pure cast with value and success"), TEXT(
+				"(event `DslCast`\n"
+				"  (bind (_aspawn _bsuccess) (cast `Pawn` (`self.DslTarget`) :!pure true))\n"
+				"  (if _bsuccess\n"
+				"    (`KismetSystemLibrary.PrintString` \"pawn\")))\n"), true, WithTarget,
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					UK2Node_DynamicCast* CastNode = SoleNode<UK2Node_DynamicCast>(Test, *Result.Asset);
+					Test.TestTrue(TEXT("the cast is pure"), CastNode && CastNode->IsNodePure());
+				},
+				EntryScope(TEXT("DslCast")) },
 
 			{ TEXT("a class cast spelled with the castclass verb"), TEXT(
 				"(event `DslClassCast`\n"
@@ -642,6 +655,14 @@ void FBlueprintDslRoundTripDataSpec::Define()
 					}
 				},
 				EntryScope(TEXT("DslEnumCast")) },
+
+			// A byte-to-enum cast is always pure, so :!pure true is redundant and read drops it.
+			{ TEXT("a byte-to-enum cast accepts a redundant :!pure true"), TEXT(
+				"(event `DslEnumCast`\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_ByteToString` (cast `EEndPlayReason` 1 :!pure true))))\n"), true, {}, {},
+				EntryScope(TEXT("DslEnumCast")), TEXT(
+				"(event `DslEnumCast`\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_ByteToString` (cast `EEndPlayReason` 1))))\n") },
 
 			/** Class defaults read through the defaults verb; the head names the class, the Class
 			 *  pin stays argument-free, and a selector reveals the output it names. */
@@ -1007,6 +1028,27 @@ void FBlueprintDslRoundTripDataSpec::Define()
 		};
 
 		RoundTrip.RefusedCases = {
+			// Cast purity is stated with :!pure, never inferred from a bind or a selector.
+			{ TEXT("a two-name bind on an exec cast"), TEXT(
+				"(event `DslBad`\n"
+				"  (bind (_pawn _ok) (cast `Pawn` (`self.DslTarget`))))\n"), BlueprintDsl::ErrorCodes::CastPurityMismatch, TEXT("add :!pure true"), WithTarget, EntryScope(TEXT("DslBad")) },
+			{ TEXT("the success output selected on an exec cast"), TEXT(
+				"(event `DslBad`\n"
+				"  (if (`.bSuccess` (cast `Pawn` (`self.DslTarget`)))\n"
+				"    (`KismetSystemLibrary.PrintString` \"pawn\")))\n"), BlueprintDsl::ErrorCodes::CastPurityMismatch, TEXT("no success output"), WithTarget, EntryScope(TEXT("DslBad")) },
+			{ TEXT("a mistyped output selected on an exec cast"), TEXT(
+				"(event `DslBad`\n"
+				"  (if (`.bSuccesss` (cast `Pawn` (`self.DslTarget`)))\n"
+				"    (`KismetSystemLibrary.PrintString` \"pawn\")))\n"), BlueprintDsl::ErrorCodes::UnsupportedComponent, TEXT("\".bSuccesss\""), WithTarget, EntryScope(TEXT("DslBad")) },
+			{ TEXT(":!pure on a call with no pure form"), TEXT(
+				"(event `DslBad`\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\" :!pure true))\n"), BlueprintDsl::ErrorCodes::PureMetaNotApplicable, TEXT("only an object or class cast takes :!pure"), {}, EntryScope(TEXT("DslBad")) },
+			{ TEXT(":!pure false on a byte-to-enum cast"), TEXT(
+				"(event `DslBad`\n"
+				"  (`KismetSystemLibrary.PrintString` (`KismetStringLibrary.Conv_ByteToString` (cast `EEndPlayReason` 1 :!pure false))))\n"), BlueprintDsl::ErrorCodes::PureMetaNotApplicable, TEXT("always pure"), {}, EntryScope(TEXT("DslBad")) },
+			{ TEXT(":!pure on operator shorthand"), TEXT(
+				"(event `DslBad`\n"
+				"  (`self.SetActorTickInterval` (+ 1.0 2.0 :!pure true)))\n"), BlueprintDsl::ErrorCodes::MalformedMeta, TEXT(":!pure"), {}, EntryScope(TEXT("DslBad")) },
 			// Wildcard terminal metadata: :!type on containers and selects; :!valuetype only on maps.
 			{ TEXT(":!type on a call with no wildcard terminal"), TEXT(
 				"(event `DslBadTypeMeta`\n"
