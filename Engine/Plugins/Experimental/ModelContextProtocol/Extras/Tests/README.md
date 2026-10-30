@@ -8,25 +8,26 @@ The Go SDK update to `v1.8.0` needs TPS approval before integration.
 
 ## Checks
 
-Run all Go tests from `Extras/Proxy`:
+Run protocol tests from `Extras/Tests`:
 
 ```powershell
 gofmt -l .
 go vet ./...
-go test ./...
+go test ./... -count=1
 ```
 
 The unit tests include live SDK client and server tests for every supported protocol version.
 They do not start Unreal Editor.
 They run through the standard Go test command.
 They are not Unreal AutomationTests.
+Proxy unit tests remain in `Extras/Proxy` and run separately with `go test ./... -count=1` from that directory.
 
 ## Reference server
 
 Start a stateful reference server for the legacy protocol versions:
 
 ```powershell
-go run ./cmd/mcp_protocol_tests serve --port 18058 --maximum-version 2025-11-25
+go run . serve --port 18058 --maximum-version 2025-11-25
 ```
 
 Add `--sse` to return `text/event-stream` responses.
@@ -34,7 +35,7 @@ Add `--sse` to return `text/event-stream` responses.
 Start a stateless reference server for `2026-07-28`:
 
 ```powershell
-go run ./cmd/mcp_protocol_tests serve --port 18058 --maximum-version 2026-07-28
+go run . serve --port 18058 --maximum-version 2026-07-28
 ```
 
 The official Go SDK uses a stateless handler for `2026-07-28`.
@@ -51,13 +52,13 @@ Confirm that its endpoint is `http://127.0.0.1:18057/mcp`.
 Run a self-comparison first:
 
 ```powershell
-go run ./cmd/mcp_protocol_tests compare --reference http://127.0.0.1:18058/mcp --candidate http://127.0.0.1:18058/mcp --output ../../../../../../.sandbox/mcp-parity/self
+go run . compare --reference http://127.0.0.1:18058/mcp --candidate http://127.0.0.1:18058/mcp --output ../../../../../../.sandbox/mcp-parity/self
 ```
 
 Then compare the reference server with Unreal:
 
 ```powershell
-go run ./cmd/mcp_protocol_tests compare --reference http://127.0.0.1:18058/mcp --candidate http://127.0.0.1:18057/mcp --output ../../../../../../.sandbox/mcp-parity/unreal
+go run . compare --reference http://127.0.0.1:18058/mcp --candidate http://127.0.0.1:18057/mcp --output ../../../../../../.sandbox/mcp-parity/unreal
 ```
 
 `--version` selects a legacy protocol version.
@@ -80,8 +81,8 @@ Set the plugin's `Maximum Protocol Version` preference before each run.
 Then run the SDK client against the actual plugin:
 
 ```powershell
-go run ./cmd/mcp_protocol_tests interoperate --endpoint http://127.0.0.1:18057/mcp --maximum-version 2025-11-25
-go run ./cmd/mcp_protocol_tests interoperate --endpoint http://127.0.0.1:18057/mcp --maximum-version 2026-07-28
+go run . interoperate --endpoint http://127.0.0.1:18057/mcp --maximum-version 2025-11-25
+go run . interoperate --endpoint http://127.0.0.1:18057/mcp --maximum-version 2026-07-28
 ```
 
 The command tests every available legacy version.

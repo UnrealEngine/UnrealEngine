@@ -70,4 +70,4 @@ Empty output from `gofmt` / `goimports` / `vet` / `staticcheck` is the pass sign
 
 Tests live alongside the implementation under `cmd/unreal_mcp_proxy/`. `config_test.go` covers `.mcp.json` discovery and atomic writes. `catalog_cache_test.go` covers cache scope, persistence, and paginated capture. `proxy_test.go` covers proxy state and forwarding through a fake `mcp.Connection`.
 
-External protocol tests live under `cmd/mcp_protocol_tests/`. See its [README](cmd/mcp_protocol_tests/README.md) for reference-server, comparison, and SDK interoperability commands.
+External protocol tests live in the separate Go module under `../Tests/`. See its [README](../Tests/README.md) for reference-server, comparison, and SDK interoperability commands.

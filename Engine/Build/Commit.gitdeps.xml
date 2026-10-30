@@ -91028,13 +91028,6 @@
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/Bin/Mac/unreal_mcp_proxy" Hash="635a79bbbbf8e37bc781476ed6edf6d24920fed3" IsExecutable="true" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/Bin/Win64/unreal_mcp_proxy.exe" Hash="811f425c59a98fa94c0dea5071685e6ccd55f6f0" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/build_all/main.go" Hash="0304a89d3fe83c8db06b17aa037efff64bd7ab47" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/mcp_protocol_tests/compare.go" Hash="2f9aff63d9a63ca6e4fa3d5f185f9db86c2baf9d" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/mcp_protocol_tests/compare_test.go" Hash="79dbed85587f379c343bee4eb465160c33292bfc" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/mcp_protocol_tests/interoperate.go" Hash="f6782553876e1775eafe3192fc7046fee744a519" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/mcp_protocol_tests/interoperate_test.go" Hash="fc2f79936d47267bffd0b5b3282d6a7ac943d03c" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/mcp_protocol_tests/main.go" Hash="c4ed84524e1e0a61a7d6fbecb8304df71550a6c7" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/mcp_protocol_tests/protocol.go" Hash="2f14efd825da5d94cd38ad284c5bf223f9f0226e" />
-    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/mcp_protocol_tests/reference.go" Hash="2db3e555c15f5fa379451f94b296c1182bfd0dd8" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/unreal_mcp_proxy/catalog_cache.go" Hash="0b2c823fe76b6670d7e4b41af902f376fedc1f00" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/unreal_mcp_proxy/catalog_cache_test.go" Hash="e66eb489152c56c0ff485b6095a045c56ae6cab2" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/unreal_mcp_proxy/config.go" Hash="f8db4dc76ea2e21f5c6f2fb6ef2e93167a1216c1" />
@@ -91047,6 +91040,15 @@
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/cmd/unreal_mcp_proxy/watch_config_test.go" Hash="e0154514e9fa1b52819bf82a1514a98b9bcc74b4" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/go.mod" Hash="89c0897e2fc25be508a4e4a5329da779a446c1ce" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy/go.sum" Hash="d1e134ad9cb723f9e97441c28963045a1ddfa665" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/compare.go" Hash="2f9aff63d9a63ca6e4fa3d5f185f9db86c2baf9d" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/compare_test.go" Hash="79dbed85587f379c343bee4eb465160c33292bfc" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/go.mod" Hash="e664523d7d81fdce68d085e5180d743e89142553" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/go.sum" Hash="d1e134ad9cb723f9e97441c28963045a1ddfa665" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/interoperate.go" Hash="f6782553876e1775eafe3192fc7046fee744a519" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/interoperate_test.go" Hash="fc2f79936d47267bffd0b5b3282d6a7ac943d03c" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/main.go" Hash="c4ed84524e1e0a61a7d6fbecb8304df71550a6c7" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/protocol.go" Hash="2f14efd825da5d94cd38ad284c5bf223f9f0226e" />
+    <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests/reference.go" Hash="2db3e555c15f5fa379451f94b296c1182bfd0dd8" />
     <File Name="Engine/Plugins/Experimental/ModelContextProtocol/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/MotoSynth/Resources/Icon128.png" Hash="5b819ef687acf0afe7a80ba4e8f8420e45cedcfa" />
     <File Name="Engine/Plugins/Experimental/Mover/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
@@ -216236,6 +216238,7 @@
     <Blob Hash="e662d3b3a82a844d5e11b2273458a579f50a1b36" Size="2360" PackHash="f5c5c6db99e55f7abca03fc964d59cfe4eb56361" PackOffset="2092317" />
     <Blob Hash="e663844e48c02fe300b9767d54f3bd23caf36408" Size="799" PackHash="e48d2cbcdc86432ef16277ce88a3e14455c9357e" PackOffset="577086" />
     <Blob Hash="e66436d0f1fabd2559ec4455d350cefc13fc77c4" Size="87274" PackHash="b47f56e6ef64298ca9e300621eb09e1b06a64f59" PackOffset="2009118" />
+    <Blob Hash="e664523d7d81fdce68d085e5180d743e89142553" Size="464" PackHash="b90611a7e4cd50000b9ae1f22994fa7c25c21a37" PackOffset="8" />
     <Blob Hash="e664ed2e8fa8e57ce7979d2a19619d1d53bdb2db" Size="47370" PackHash="225f679e38238a539c5bee706c0561c60886d6e7" PackOffset="873796" />
     <Blob Hash="e6655cfb380c2f70f5035451ddee2f805ebc9d06" Size="2479198" PackHash="c34237a60a17ddba0a771e6cd0b7b890da2cab80" PackOffset="8" />
     <Blob Hash="e665677a2068669ad13b352361e250e25871c065" Size="17270" PackHash="093a858944ac496c29cfe8c3a209402fc991829d" PackOffset="1392084" />
@@ -233968,6 +233971,7 @@
     <Pack Hash="b8ea959b1f2d47a1cd426ddbf712b6d12b3489ef" Size="2097094" CompressedSize="820034" RemotePath="UnrealEngine-24819931" />
     <Pack Hash="b8f4d2d78e9de6d3619fc992e020b221ca5ea155" Size="2034168" CompressedSize="1872465" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="b8f6a4f7fafc6e737458515cfb3924e74ffb2eb6" Size="2069604" CompressedSize="628218" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="b90611a7e4cd50000b9ae1f22994fa7c25c21a37" Size="472" CompressedSize="248" RemotePath="UnrealEngine-59907888" />
     <Pack Hash="b9076d2bd52002e19f0701ae92600f6e7177cd6c" Size="7669839" CompressedSize="7664978" RemotePath="UnrealEngine-53907349" />
     <Pack Hash="b907b8b8dd8817662e8a35cd3b487a4897db16eb" Size="1073301" CompressedSize="183254" RemotePath="UnrealEngine-49071070" />
     <Pack Hash="b90816487e22928141f70828c5bbf1adc025698d" Size="2084992" CompressedSize="610988" RemotePath="UnrealEngine-47454999" />
