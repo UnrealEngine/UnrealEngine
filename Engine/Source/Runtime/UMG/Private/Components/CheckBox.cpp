@@ -194,7 +194,6 @@ void UCheckBox::SetIsChecked(bool InIsChecked)
 	{
 		bValueChanged = true;
 		CheckedState = NewState;
-		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::CheckedState);
 	}
 
 	if ( MyCheckbox.IsValid() )
@@ -204,6 +203,7 @@ void UCheckBox::SetIsChecked(bool InIsChecked)
 
 	if (bValueChanged)
 	{
+		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::CheckedState);
 		BroadcastEnumPostStateChange(InIsChecked ? UWidgetCheckedStateRegistration::Checked : UWidgetCheckedStateRegistration::Unchecked);
 	}
 }
@@ -216,7 +216,6 @@ void UCheckBox::SetCheckedState(ECheckBoxState InCheckedState)
 	{
 		bValueChanged = true;
 		CheckedState = InCheckedState;
-		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::CheckedState);
 	}
 
 	if ( MyCheckbox.IsValid() )
@@ -226,6 +225,7 @@ void UCheckBox::SetCheckedState(ECheckBoxState InCheckedState)
 
 	if (bValueChanged)
 	{
+		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::CheckedState);
 		BroadcastEnumPostStateChange(UWidgetCheckedStateRegistration::GetBitfieldFromValue((uint8)CheckedState));
 	}
 }
