@@ -188,7 +188,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const world = await buildUbergraph(logger, [relBot(), devBot(), extBot(), farBot()])
 		const fromRelease = (description: string) =>
 			hop(logger, world, 'REL', 'Release', description, ['Dev', 'Hotfix', 'Side'])
-		const featureAllLine = ['#ROBOMERGE[devalias]: FeatureAll']
+		const featureAllLine = ['#ROBOMERGE[DEV]: FeatureAll']
 
 		// ---------------- a macro for another bot ----------------
 
@@ -276,7 +276,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 		await check('a nested macro sent from another bot is expanded all the way on arrival', async () => {
 			const r = fromRelease('#robomerge[DEV] NestedAlias')
-			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[devalias]: NestedAlias'], 'passed on as written')
+			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[DEV]: NestedAlias'], 'passed on as written')
 			assertEq(parse(logger, world, 'DEV', forwardedLines(r, 'Dev').join('\n')).arguments,
 				['__FeatureAll__'], 'DEV expands every level')
 		})
@@ -510,13 +510,13 @@ export async function runTests(parentLogger: ContextualLogger) {
 		await check('what the macro contains is not checked by the bot passing it on', async () => {
 			const r = fromRelease('#robomerge[DEV] Stale')
 			assertEq(r.errors, [], 'no errors here; DEV reports its own broken macro')
-			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[devalias]: Stale'], 'passed on')
+			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[DEV]: Stale'], 'passed on')
 		})
 
 		await check('a macro defined only on one of the target bot\'s nodes is passed on', async () => {
 			const r = fromRelease('#robomerge[DEV] NodeOnly')
 			assertEq(r.errors, [], 'no errors here')
-			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[devalias]: NodeOnly'], 'passed on')
+			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[DEV]: NodeOnly'], 'passed on')
 
 			const lines = forwardedLines(r, 'Dev').join('\n')
 			assertEq(parse(logger, world, 'DEV', lines, 'Main').arguments, ['__FeatureAll__'],
@@ -542,7 +542,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		await check('a macro whose name starts with a prefix is passed on to another bot', async () => {
 			const r = fromRelease('#robomerge[DEV] -FeatureAll')
 			assertEq(r.errors, [], 'no errors')
-			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[devalias]: -FeatureAll'], 'passed on')
+			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[DEV]: -FeatureAll'], 'passed on')
 			assertEq(parse(logger, world, 'DEV', forwardedLines(r, 'Dev').join('\n')).arguments,
 				['-__FeatureAll__', '-Feature'], 'DEV expands it')
 		})
@@ -556,7 +556,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		await check('macro lookup ignores case and accepts the bot\'s alias', async () => {
 			const r = fromRelease('#robomerge[DEVALIAS] featureall')
 			assertEq(r.errors, [], 'no errors')
-			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[devalias]: featureall'], 'passed on as written')
+			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[DEV]: featureall'], 'passed on as written')
 			assertEq(parse(logger, world, 'DEV', forwardedLines(r, 'Dev').join('\n')).arguments,
 				['__FeatureAll__', '-Feature'], 'DEV expands it')
 		})
@@ -564,7 +564,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		await check('a macro and a node name for the same bot go on one line', async () => {
 			const r = fromRelease('#robomerge[DEV] FeatureAll\n#robomerge[DEV] Feat')
 			assertEq(r.errors, [], 'no errors')
-			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[devalias]: FeatureAll Feat'], 'one line')
+			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[DEV]: FeatureAll Feat'], 'one line')
 		})
 
 		// ---------------- routing ----------------
@@ -594,7 +594,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 		await check('node names and aliases are passed on unchanged', async () => {
 			const r = fromRelease('#robomerge[DEV] __FeatureAll__ -Feature Feat')
 			assertEq(r.errors, [], 'no errors')
-			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[devalias]: __FeatureAll__ -Feature Feat'], 'passed on')
+			assertEq(forwardedLines(r, 'Dev'), ['#ROBOMERGE[DEV]: __FeatureAll__ -Feature Feat'], 'passed on')
 		})
 
 		await check('an unknown name is still an error', async () => {
