@@ -323,6 +323,22 @@ public:
 	/** Allocate a new element with the given value */
 	int AppendElement(const RealType* Value);
 
+	/** Allocate a new element holding the barycentric blend of three existing elements. Blended normals aren't renormalized. */
+	int AppendElementFromBary(int ElementA, int ElementB, int ElementC, const FVector3d& BaryCoords)
+	{
+		RealType Blended[ElementSize];
+		BlendElementsBary(Blended, ElementA, ElementB, ElementC, BaryCoords);
+		return AppendElement(Blended);
+	}
+
+	/** Allocate a new element holding the linear blend of two existing elements, at Alpha from ElementA to ElementB */
+	int AppendElementFromLerp(int ElementA, int ElementB, double Alpha)
+	{
+		RealType Blended[ElementSize];
+		BlendElementsLerp(Blended, ElementA, ElementB, Alpha);
+		return AppendElement(Blended);
+	}
+
 	void SetParentVertex(int ElementIndex, int ParentVertexIndex)
 	{
 		ParentVertices[ElementIndex] = ParentVertexIndex;
@@ -341,6 +357,14 @@ public:
 	 */
 	EMeshResult SetTriangle(int TriangleID, const FIndex3i& TriElements, bool bAllowElementFreeing = true);
 
+	/** SetTriangle without validation. The triangle and three distinct elements must exist. */
+	void SetTriangleUnchecked(int TriangleID, const FIndex3i& TriElements, bool bAllowElementFreeing = true)
+	{
+		checkSlow(IsElement(TriElements.A) && IsElement(TriElements.B) && IsElement(TriElements.C) && ParentMesh->IsTriangle(TriangleID));
+		checkSlow(TriElements.A != TriElements.B && TriElements.A != TriElements.C && TriElements.B != TriElements.C);
+		InternalSetTriangle(TriangleID, TriElements, true, bAllowElementFreeing);
+	}
+
 	/**
 	 * Goes through elements and frees any whose reference counts indicate that they are not being used. This
 	 * is usually not necessary since most operations that remove references will go ahead and do this, but
@@ -349,6 +373,15 @@ public:
 	 * @param ElementsToCheck If provided, only these element ID's will be checked.
 	 */
 	void FreeUnusedElements(const TSet<int>* ElementsToCheck = nullptr);
+
+	/** Free each listed element that no triangle references. Repeats are fine. */
+	void FreeUnusedElements(TConstArrayView<int32> ElementsToCheck)
+	{
+		for (int32 ElementID : ElementsToCheck)
+		{
+			FreeElementIfUnused(ElementID);
+		}
+	}
 
 	/**
 	 * Set the triangle to have InvalidID element IDs, decrementing element reference counts if needed.
@@ -716,6 +749,41 @@ protected:
 	void SetElementFromLerp(int SetElement, int ElementA, int ElementB, double Alpha);
 	/** Set the value at an Element to be a barycentric interpolation of three other Elements */
 	void SetElementFromBary(int SetElement, int ElementA, int ElementB, int ElementC, const FVector3d& BaryCoords);
+
+	/** Write the linear interpolation of two Elements to Out, at Alpha from ElementA to ElementB */
+	void BlendElementsLerp(RealType* Out, int ElementA, int ElementB, double Alpha) const
+	{
+		const int IndexA = ElementSize * ElementA;
+		const int IndexB = ElementSize * ElementB;
+		const double Beta = (double)1 - Alpha;
+		for (int i = 0; i < ElementSize; ++i)
+		{
+			Out[i] = (RealType)(Beta * (double)Elements[IndexA + i] + Alpha * (double)Elements[IndexB + i]);
+		}
+	}
+
+	/** Write the barycentric interpolation of three Elements to Out */
+	void BlendElementsBary(RealType* Out, int ElementA, int ElementB, int ElementC, const FVector3d& BaryCoords) const
+	{
+		const int IndexA = ElementSize * ElementA;
+		const int IndexB = ElementSize * ElementB;
+		const int IndexC = ElementSize * ElementC;
+		for (int i = 0; i < ElementSize; ++i)
+		{
+			Out[i] = (RealType)(BaryCoords.X * (double)Elements[IndexA + i] + BaryCoords.Y * (double)Elements[IndexB + i]
+				+ BaryCoords.Z * (double)Elements[IndexC + i]);
+		}
+	}
+
+	/** Free ElementID if it is allocated and no triangle references it any more */
+	void FreeElementIfUnused(int ElementID)
+	{
+		if (ElementsRefCounts.IsValid(ElementID) && ElementsRefCounts.GetRefCount(ElementID) == 1)
+		{
+			ElementsRefCounts.Decrement(ElementID);
+			ParentVertices[ElementID] = FDynamicMesh3::InvalidID;
+		}
+	}
 
 	/** updates the triangles array and optionally the element reference counts */
 	void InternalSetTriangle(int TriangleID, const FIndex3i& TriElements, bool bUpdateRefCounts, bool bAllowElementFreeing = true);

@@ -1478,6 +1478,43 @@ void FDynamicMeshAttributeSet::OnPokeTriangle(const FDynamicMesh3::FPokeTriangle
 	}
 }
 
+// Keep SetVertexAttributesFromBary and CopyTriangleAttributes covering the same non-overlay layers as OnPokeTriangle.
+
+// Triangle-domain registered attributes ignore this
+void FDynamicMeshAttributeSet::SetVertexAttributesFromBary(int32 TargetVertexID, const FIndex3i& SourceVertices, const FVector3d& BaryCoords)
+{
+	for (int32 Index = 0; Index < NumRegisteredAttributes(); ++Index)
+	{
+		GetRegisteredAttribute(Index)->SetVertexFromBary(TargetVertexID, SourceVertices, BaryCoords);
+	}
+
+	// weight layers aren't registered so must be handled separately from the above loop
+	for (FDynamicMeshWeightAttribute& WeightLayer : WeightLayers)
+	{
+		WeightLayer.SetVertexFromBary(TargetVertexID, SourceVertices, BaryCoords);
+	}
+}
+
+// Vertex-domain registered attributes ignore this
+void FDynamicMeshAttributeSet::CopyTriangleAttributes(int32 FromTriangleID, int32 ToTriangleID)
+{
+	for (int32 Index = 0; Index < NumRegisteredAttributes(); ++Index)
+	{
+		GetRegisteredAttribute(Index)->CopyTriangleValue(FromTriangleID, ToTriangleID);
+	}
+
+	// material IDs and polygroups aren't registered so must be handled separately from the above loop
+	if (MaterialIDAttrib)
+	{
+		MaterialIDAttrib->CopyValue(FromTriangleID, ToTriangleID);
+	}
+
+	for (FDynamicMeshPolygroupAttribute& PolygroupLayer : PolygroupLayers)
+	{
+		PolygroupLayer.CopyValue(FromTriangleID, ToTriangleID);
+	}
+}
+
 void FDynamicMeshAttributeSet::OnMergeEdges(const FDynamicMesh3::FMergeEdgesInfo & mergeInfo)
 {
 	FDynamicMeshAttributeSetBase::OnMergeEdges(mergeInfo);

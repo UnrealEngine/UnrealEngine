@@ -556,27 +556,18 @@ EMeshResult TDynamicMeshOverlay<RealType, ElementSize>::SetTriangle(int tid, con
 template<typename RealType, int ElementSize>
 void UE::Geometry::TDynamicMeshOverlay<RealType, ElementSize>::FreeUnusedElements(const TSet<int>* ElementsToCheck)
 {
-	auto FreeIfUnused = [this](int ElementID)
-	{
-		if (ElementsRefCounts.IsValid(ElementID) && ElementsRefCounts.GetRefCount(ElementID) == 1)
-		{
-			ElementsRefCounts.Decrement(ElementID);
-			ParentVertices[ElementID] = FDynamicMesh3::InvalidID;
-		}
-	};
-
 	if (ElementsToCheck)
 	{
 		for (int ElementID : *ElementsToCheck)
 		{
-			FreeIfUnused(ElementID);
+			FreeElementIfUnused(ElementID);
 		}
 	}
 	else
 	{
 		for (int ElementID : ElementsRefCounts.Indices())
 		{
-			FreeIfUnused(ElementID);
+			FreeElementIfUnused(ElementID);
 		}
 	}
 }
@@ -1741,28 +1732,24 @@ void TDynamicMeshOverlay<RealType, ElementSize>::OnSplitVertex(const DynamicMesh
 template<typename RealType, int ElementSize>
 void TDynamicMeshOverlay<RealType, ElementSize>::SetElementFromLerp(int SetElement, int ElementA, int ElementB, double Alpha)
 {
+	RealType Blended[ElementSize];
+	BlendElementsLerp(Blended, ElementA, ElementB, Alpha);
 	int IndexSet = ElementSize * SetElement;
-	int IndexA = ElementSize * ElementA;
-	int IndexB = ElementSize * ElementB;
-	double Beta = ((double)1 - Alpha);
 	for (int i = 0; i < ElementSize; ++i)
 	{
-		double LerpValue =  Beta*(double)Elements[IndexA+i] + Alpha*(double)Elements[IndexB+i];
-		Elements[IndexSet+i] = (RealType)LerpValue;
+		Elements[IndexSet+i] = Blended[i];
 	}
 }
 
 template<typename RealType, int ElementSize>
 void TDynamicMeshOverlay<RealType, ElementSize>::SetElementFromBary(int SetElement, int ElementA, int ElementB, int ElementC, const FVector3d& BaryCoords)
 {
+	RealType Blended[ElementSize];
+	BlendElementsBary(Blended, ElementA, ElementB, ElementC, BaryCoords);
 	int IndexSet = ElementSize * SetElement;
-	int IndexA = ElementSize * ElementA;
-	int IndexB = ElementSize * ElementB;
-	int IndexC = ElementSize * ElementC;
 	for (int i = 0; i < ElementSize; ++i)
 	{
-		double BaryValue = BaryCoords.X*(double)Elements[IndexA+i] + BaryCoords.Y*(double)Elements[IndexB+i] + BaryCoords.Z*(double)Elements[IndexC+i];
-		Elements[IndexSet + i] = (RealType)BaryValue;			
+		Elements[IndexSet + i] = Blended[i];
 	}
 }
 

@@ -371,6 +371,12 @@ public:
 		SetAttributeFromBary(PokeInfo.NewVertex, Tri.A, Tri.B, Tri.C, PokeInfo.BaryCoords);
 	}
 
+	void SetVertexFromBary(int TargetVertexID, const FIndex3i& SourceVertices, const FVector3d& BaryCoords) override
+	{
+		ResizeAttribStoreIfNeeded(TargetVertexID);
+		SetAttributeFromBary(TargetVertexID, SourceVertices.A, SourceVertices.B, SourceVertices.C, BaryCoords);
+	}
+
 	/** Update the overlay to reflect an edge merge in the parent */
 	void OnMergeEdges(const FDynamicMesh3::FMergeEdgesInfo& MergeInfo) override
 	{

@@ -395,6 +395,11 @@ public:
 		CopyValue(PokeInfo.OriginalTriangle, PokeInfo.NewTriangles.B);
 	}
 
+	void CopyTriangleValue(int FromTriangleID, int ToTriangleID) override
+	{
+		CopyValue(FromTriangleID, ToTriangleID);
+	}
+
 	/** Update the overlay to reflect an edge merge in the parent mesh */
 	void OnMergeEdges(const DynamicMeshInfo::FMergeEdgesInfo& MergeInfo) override
 	{

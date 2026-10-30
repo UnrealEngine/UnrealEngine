@@ -313,6 +313,22 @@ public:
 	{
 	}
 
+	/**
+	 * Set the value at TargetVertexID to the barycentric blend of the values at SourceVertices, which must exist but
+	 * needn't form a triangle. Does nothing by default; vertex-domain attributes override it.
+	 */
+	virtual void SetVertexFromBary(int TargetVertexID, const FIndex3i& SourceVertices, const FVector3d& BaryCoords)
+	{
+	}
+
+	/**
+	 * Copy the value from FromTriangleID to ToTriangleID; both must exist, but ToTriangleID need not have had OnNewTriangle.
+	 * Does nothing by default; triangle-domain attributes override it.
+	 */
+	virtual void CopyTriangleValue(int FromTriangleID, int ToTriangleID)
+	{
+	}
+
 	/** Update to reflect an edge merge in the parent mesh */
 	virtual void OnMergeEdges(const DynamicMeshInfo::FMergeEdgesInfo& MergeInfo)
 	{

@@ -342,6 +342,49 @@ public:
 	
 	GEOMETRYCORE_API void DisablePrimaryColors();
 
+	/**
+	 * Call Func(Overlay) on every UV, normal and color overlay. Overlay types differ, so Func must be a generic lambda.
+	 */
+	template<typename FuncType>
+	void EnumerateOverlays(FuncType Func)
+	{
+		for (FDynamicMeshUVOverlay& UVLayer : UVLayers)
+		{
+			Func(&UVLayer);
+		}
+		for (FDynamicMeshNormalOverlay& NormalLayer : NormalLayers)
+		{
+			Func(&NormalLayer);
+		}
+		if (ColorLayer)
+		{
+			Func(ColorLayer.Get());
+		}
+	}
+
+	template<typename FuncType>
+	void EnumerateOverlays(FuncType Func) const
+	{
+		for (const FDynamicMeshUVOverlay& UVLayer : UVLayers)
+		{
+			Func(&UVLayer);
+		}
+		for (const FDynamicMeshNormalOverlay& NormalLayer : NormalLayers)
+		{
+			Func(&NormalLayer);
+		}
+		if (ColorLayer)
+		{
+			Func(static_cast<const FDynamicMeshColorOverlay*>(ColorLayer.Get()));
+		}
+	}
+
+	/** @return the number of element overlays EnumerateOverlays visits */
+	int32 NumOverlays() const
+	{
+		return NumUVLayers() + NumNormalLayers() + (HasPrimaryColors() ? 1 : 0);
+	}
+
 	//
 	// Polygroup layers
 	//
@@ -753,6 +796,18 @@ public:
 	GEOMETRYCORE_API bool RenameUserAttribute(FName OldUserName, FName NewUserName);
 
 	GEOMETRYCORE_API void GetUserAttributeNames(TArray<FName>& OutUserNames) const;
+
+	//
+	// Attribute updates for code that edits topology without the On* callbacks. Overlays are not updated; set them
+	// per triangle with TDynamicMeshOverlay::AppendElementFromBary and SetTriangle. The mesh's own vertex normals,
+	// colors, UVs and triangle groups are not part of the attribute set, so they are not updated either.
+	//
+
+	/** Set every vertex-domain attribute at TargetVertexID to the barycentric blend of those at SourceVertices */
+	GEOMETRYCORE_API void SetVertexAttributesFromBary(int32 TargetVertexID, const FIndex3i& SourceVertices, const FVector3d& BaryCoords);
+
+	/** Copy every triangle-domain attribute, attached generic ones included, from FromTriangleID to ToTriangleID; both must exist */
+	GEOMETRYCORE_API void CopyTriangleAttributes(int32 FromTriangleID, int32 ToTriangleID);
 
 	/**
 	 * Returns true if this AttributeSet is the same as Other.

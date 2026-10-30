@@ -235,6 +235,11 @@ public:
 		bValid = false;
 	}
 
+	virtual void SetVertexFromBary(int TargetVertexID, const FIndex3i& SourceVertices, const FVector3d& BaryCoords) override
+	{
+		bValid = false;
+	}
+
 	virtual SIZE_T GetByteCount() const override
 	{
 		return SourceVertexIds.GetByteCount();
