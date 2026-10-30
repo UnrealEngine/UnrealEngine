@@ -7,9 +7,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.Styling;
 using EpicGames.Core;
+using EpicGames.Horde;
 using FluentAvalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -217,6 +219,7 @@ namespace UnrealToolbox
 
 			_serviceProvider = serviceCollection.BuildServiceProvider();
 			_logger = _serviceProvider.GetRequiredService<ILogger<App>>();
+			ApplyDefaultHordeServer(deployConfig.Current.Horde, _logger);
 			_preReleaseViewModel = _serviceProvider.GetRequiredService<PreReleaseViewModel>();
 			ToolboxStartupDiagnostics.LogStartup(_logger, deployConfig.Current, runtimeFeatures);
 			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
@@ -226,6 +229,40 @@ namespace UnrealToolbox
 
 			_logger.LogInformation("Telemetry session id: {TelemetrySessionId}", telemetry.SessionId);
 			RecordAppProcessStarted();
+		}
+
+		// The Windows installer records the Horde server it was given. Other installs take the deployment profile's server, unless
+		// the environment, ~/.horde.json or the Settings page already chose one. This runs before any Horde client is created.
+		static void ApplyDefaultHordeServer(HordeDeploySettings settings, ILogger logger)
+			=> ApplyDefaultHordeServer(settings.DefaultServerUrl, HordeServerSetting.IsSet, HordeOptions.SetDefaultServerUrl, logger);
+
+		internal static Uri? ApplyDefaultHordeServer(string defaultServerUrl, Func<bool> isServerSet, Action<Uri> setDefaultServerUrl, ILogger logger)
+		{
+			// Only read the user's configuration when there is a server to record.
+			if (!Uri.TryCreate(defaultServerUrl, UriKind.Absolute, out Uri? serverUrl)
+				|| (serverUrl.Scheme != Uri.UriSchemeHttps && serverUrl.Scheme != Uri.UriSchemeHttp))
+			{
+				return null;
+			}
+
+			try
+			{
+				// A setting HordeOptions cannot use, such as an invalid URL, is the user's to fix, so it is left as it is.
+				if (isServerSet())
+				{
+					return null;
+				}
+				setDefaultServerUrl(serverUrl);
+			}
+			// Failing to read or write the setting must not stop startup.
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or JsonException)
+			{
+				logger.LogWarning(ex, "Unable to record the deployment's Horde server");
+				return null;
+			}
+
+			logger.LogInformation("Using the deployment's Horde server {ServerUrl}", serverUrl);
+			return serverUrl;
 		}
 
 		internal static void RegisterToolboxToolMarketplace(IServiceCollection services, DeploySettings settings)
@@ -537,7 +574,15 @@ namespace UnrealToolbox
 			{
 				IReadOnlyList<string> launchCommand = XdgUrlSchemes.GetLaunchCommand(Assembly.GetExecutingAssembly().Location, Environment.ProcessPath, Environment.GetEnvironmentVariable("DOTNET_ROOT"), Program.DataDirOverride?.FullName);
 				// Registration waits for xdg-mime processes, so keep it off the startup path.
-				_ = Task.Run(() => RegisterProtocolHandlers(protocols, protocol => XdgUrlSchemes.Register(protocol, launchCommand, _logger), _logger));
+				_ = Task.Run(() =>
+				{
+					RegisterProtocolHandlers(protocols, protocol => XdgUrlSchemes.Register(protocol, launchCommand, _logger), _logger);
+					// A copy with its own data directory is a test or side-by-side install, so it leaves the menu and login entries to the main one.
+					if (Program.DataDirOverride == null)
+					{
+						XdgAppEntries.Register(launchCommand, Program.DataDir, () => AssetLoader.Open(new Uri("avares://UnrealToolbox/Resources/Toolbox.png")), _logger);
+					}
+				});
 			}
 			// macOS registers the schemes from the app bundle's Info.plist when the bundle is installed.
 		}

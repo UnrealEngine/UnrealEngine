@@ -29,6 +29,7 @@ namespace UnrealToolbox.Tests
 			Assert.True(settings.HordeMarketplace.Enabled);
 			Assert.True(settings.GitHubMarketplace.Enabled);
 			Assert.Equal(String.Empty, settings.GitHubMarketplace.DefaultServerUrl);
+			Assert.Equal(String.Empty, settings.Horde.DefaultServerUrl);
 			Assert.False(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
 			Assert.False(settings.Telemetry.Enabled);
@@ -94,6 +95,7 @@ namespace UnrealToolbox.Tests
 			Assert.True(settings.HordeMarketplace.Enabled);
 			Assert.True(settings.GitHubMarketplace.Enabled);
 			Assert.StartsWith("https://", settings.GitHubMarketplace.DefaultServerUrl, StringComparison.OrdinalIgnoreCase);
+			Assert.StartsWith("https://", settings.Horde.DefaultServerUrl, StringComparison.OrdinalIgnoreCase);
 			Assert.False(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
 			Assert.True(settings.Telemetry.Enabled);

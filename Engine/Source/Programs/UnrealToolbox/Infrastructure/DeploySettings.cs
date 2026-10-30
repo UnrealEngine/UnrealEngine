@@ -4,6 +4,14 @@ using System.Text.Json;
 
 namespace UnrealToolbox
 {
+	class HordeDeploySettings
+	{
+		/// <summary>
+		/// Horde server to use when the user has not configured one. The Windows installer records its server itself.
+		/// </summary>
+		public string DefaultServerUrl { get; set; } = String.Empty;
+	}
+
 	class HordeMarketplaceDeploySettings
 	{
 		public bool Enabled { get; set; } = false;
@@ -159,6 +167,7 @@ namespace UnrealToolbox
 		// Parse descriptors individually so one invalid entry cannot reject the deployment settings.
 		public JsonElement? ToolOwnedTools { get; set; }
 
+		public HordeDeploySettings Horde { get; set; } = new HordeDeploySettings();
 		public HordeAgentDeploySettings HordeAgent { get; set; } = new HordeAgentDeploySettings();
 		public HordeProxyDeploySettings HordeProxy { get; set; } = new HordeProxyDeploySettings();
 		public HordeMarketplaceDeploySettings HordeMarketplace { get; set; } = new HordeMarketplaceDeploySettings();
