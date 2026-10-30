@@ -14,6 +14,7 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/Notify/UAFNotifyInjectedModifierDesc.h"
 #include "UAF/Notify/UAFSpawnModifierNotifyState.h"
 #include "UAF/PoseAttribute/IUAFPoseAttributeProvider.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequest.h"
@@ -296,6 +297,7 @@ namespace UE::UAF
 
 		FUAFTestNotifySpawnedModifierNodeDesc(const FUAFTestNotifySpawnedModifierNodeDesc& Other)
 			: FUAFModifierAnimNodeDesc(Other)
+			, Tag(Other.Tag)
 		{
 			GetLiveDescs().Add(this);
 		}
@@ -315,27 +317,55 @@ namespace UE::UAF
 			static TSet<const FUAFTestNotifySpawnedModifierNodeDesc*>* LiveDescs = new TSet<const FUAFTestNotifySpawnedModifierNodeDesc*>();
 			return *LiveDescs;
 		}
+
+		// Names the node in a chain, for the injection site tests.
+		UPROPERTY()
+		int32 Tag = 0;
+	};
+
+	// Lets UUAFTestSpawnModifierNotifyState inject the test modifier below at a notify injection site.
+	USTRUCT()
+	struct FUAFTestNotifySpawnedInjectedModifierDesc : public FUAFNotifyInjectedModifierDesc
+	{
+		GENERATED_BODY()
+
+		// The desc of the injected node, which the node checks for as long as it lives.
+		UPROPERTY()
+		FUAFTestNotifySpawnedModifierNodeDesc Desc;
+
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const override;
 	};
 
 	// Modifier spawned by UUAFTestSpawnModifierNotifyState. Records lifetime / update counts via
 	// inline statics so tests can assert spawn, per-frame updates, and prune.
 	struct FUAFTestNotifySpawnedModifierNode : FUAFModifierAnimNode
 	{
-		FUAFTestNotifySpawnedModifierNode(FUAFAnimGraphUpdateContext& Context, const FUAFTestNotifySpawnedModifierNodeDesc& InData)
+		// The injection site passes the chain below it as Child.
+		FUAFTestNotifySpawnedModifierNode(FUAFAnimGraphUpdateContext& Context, const FUAFTestNotifySpawnedModifierNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr)
 			: FUAFModifierAnimNode(Context)
 			, Desc(InData)
 		{
 			InitializeAs<FUAFTestNotifySpawnedModifierNode>(Context);
-			InitializeModifier(Context, InData);
+			InitializeModifier(Context, InData, Child);
 			PassthroughOp.SetDebugOwner(this);
 			SetPostAnimOp(&PassthroughOp);
 			++AliveCount;
+			GetLiveNodes().Add(this, InData.Tag);
 		}
 
 		virtual ~FUAFTestNotifySpawnedModifierNode() override
 		{
 			CheckDescIsAlive();
 			--AliveCount;
+			GetLiveNodes().Remove(this);
+		}
+
+		// The tag of each live node, so that a test can name the modifiers in a chain.
+		// Never destroyed, because a node can be destroyed after the static objects at shutdown.
+		static TMap<const FUAFAnimNode*, int32>& GetLiveNodes()
+		{
+			static TMap<const FUAFAnimNode*, int32>* LiveNodes = new TMap<const FUAFAnimNode*, int32>();
+			return *LiveNodes;
 		}
 
 		virtual void PostUpdate(FUAFAnimGraphUpdateContext& /*Context*/) override
@@ -376,6 +406,173 @@ namespace UE::UAF
 	{
 		return MakeAnimNode<FUAFTestNotifySpawnedModifierNode>(Context, *this);
 	}
+
+	inline FUAFAnimNodePtr FUAFTestNotifySpawnedInjectedModifierDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const
+	{
+		return MakeAnimNode<FUAFTestNotifySpawnedModifierNode>(Context, Desc, Child);
+	}
+
+	// Types for the notify injection site tests (Animation.UAF.NotifyHandler.InjectionSite).
+	// Those tests drive the site node directly, and only update the graph: no op below is ever evaluated.
+
+	// (0 in, 1 out) op of the base below the site, so that a test can tell the base from the modifiers.
+	USTRUCT()
+	struct FUAFTestInjectionSiteBaseAnimOp : public FUAFAnimOp
+	{
+		GENERATED_BODY()
+		UAF_DECLARE_ANIMOP(FUAFTestInjectionSiteBaseAnimOp)
+
+		FUAFTestInjectionSiteBaseAnimOp()
+			: FUAFAnimOp(0, 1)
+		{
+			InitializeAs<FUAFTestInjectionSiteBaseAnimOp>();
+		}
+	};
+
+	// The base pose below the site.
+	class FUAFTestInjectionSiteBaseNode : public FUAFAnimNode
+	{
+	public:
+		explicit FUAFTestInjectionSiteBaseNode(FUAFAnimGraphUpdateContext& Context)
+			: FUAFAnimNode(Context)
+		{
+			InitializeAs<FUAFTestInjectionSiteBaseNode>(Context);
+			SetPostAnimOp(&BaseOp);
+		}
+
+		FUAFTestInjectionSiteBaseAnimOp BaseOp;
+	};
+
+	// Holds one child and is not a modifier, so the site cannot reach its child through the modifier API.
+	class FUAFTestInjectionSiteHolderNode : public FUAFAnimNode
+	{
+	public:
+		FUAFTestInjectionSiteHolderNode(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child)
+			: FUAFAnimNode(Context)
+		{
+			InitializeAs<FUAFTestInjectionSiteHolderNode>(Context);
+			AddChild(Child);
+			SetPostAnimOp(&PassthroughOp);
+			++NumAlive;
+		}
+
+		virtual ~FUAFTestInjectionSiteHolderNode() override
+		{
+			--NumAlive;
+		}
+
+		FUAFTestPassthroughAnimOp PassthroughOp;
+
+		inline static int32 NumAlive = 0;
+	};
+
+	// The base desc of the site.
+	USTRUCT()
+	struct FUAFTestInjectionSiteBaseDesc : public FUAFAnimNodeDesc
+	{
+		GENERATED_BODY()
+
+		// FUAFAnimNodeDesc impl
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	};
+
+	// A base desc that makes no node, which breaks the contract of FUAFAnimNodeDesc::CreateInstance.
+	USTRUCT()
+	struct FUAFTestInjectionSiteNoNodeDesc : public FUAFAnimNodeDesc
+	{
+		GENERATED_BODY()
+
+		// FUAFAnimNodeDesc impl
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	};
+
+	// Breaks the contract of FUAFNotifyInjectedModifierDesc: makes a modifier tree, Outer over Inner over the child.
+	USTRUCT()
+	struct FUAFTestTreeInjectedModifierDesc : public FUAFNotifyInjectedModifierDesc
+	{
+		GENERATED_BODY()
+
+		// The desc of the modifier that the function returns.
+		UPROPERTY()
+		FUAFTestNotifySpawnedModifierNodeDesc Outer;
+
+		// The desc of the modifier between Outer and the child.
+		UPROPERTY()
+		FUAFTestNotifySpawnedModifierNodeDesc Inner;
+
+		// FUAFNotifyInjectedModifierDesc impl
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const override;
+	};
+
+	// Breaks the contract of FUAFNotifyInjectedModifierDesc: puts the child under a node that is not a modifier, below
+	// the modifier that it returns.
+	USTRUCT()
+	struct FUAFTestHolderInjectedModifierDesc : public FUAFNotifyInjectedModifierDesc
+	{
+		GENERATED_BODY()
+
+		// The desc of the modifier that the function returns.
+		UPROPERTY()
+		FUAFTestNotifySpawnedModifierNodeDesc Desc;
+
+		// FUAFNotifyInjectedModifierDesc impl
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const override;
+	};
+
+	// Breaks the contract of FUAFNotifyInjectedModifierDesc: returns a node that is not a modifier, and that holds the child.
+	USTRUCT()
+	struct FUAFTestNonModifierInjectedModifierDesc : public FUAFNotifyInjectedModifierDesc
+	{
+		GENERATED_BODY()
+
+		// FUAFNotifyInjectedModifierDesc impl
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const override;
+	};
+
+	// Breaks the contract of FUAFNotifyInjectedModifierDesc: returns a modifier that does not take the child.
+	USTRUCT()
+	struct FUAFTestIgnoresChildInjectedModifierDesc : public FUAFNotifyInjectedModifierDesc
+	{
+		GENERATED_BODY()
+
+		// The desc of the modifier that the function returns.
+		UPROPERTY()
+		FUAFTestNotifySpawnedModifierNodeDesc Desc;
+
+		// FUAFNotifyInjectedModifierDesc impl
+		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const override;
+	};
+
+	inline FUAFAnimNodePtr FUAFTestInjectionSiteBaseDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	{
+		return MakeAnimNode<FUAFTestInjectionSiteBaseNode>(Context);
+	}
+
+	inline FUAFAnimNodePtr FUAFTestInjectionSiteNoNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	{
+		return nullptr;
+	}
+
+	inline FUAFAnimNodePtr FUAFTestTreeInjectedModifierDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const
+	{
+		const FUAFAnimNodePtr InnerNode = MakeAnimNode<FUAFTestNotifySpawnedModifierNode>(Context, Inner, Child);
+		return MakeAnimNode<FUAFTestNotifySpawnedModifierNode>(Context, Outer, InnerNode);
+	}
+
+	inline FUAFAnimNodePtr FUAFTestHolderInjectedModifierDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const
+	{
+		return MakeAnimNode<FUAFTestNotifySpawnedModifierNode>(Context, Desc, MakeAnimNode<FUAFTestInjectionSiteHolderNode>(Context, Child));
+	}
+
+	inline FUAFAnimNodePtr FUAFTestNonModifierInjectedModifierDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const
+	{
+		return MakeAnimNode<FUAFTestInjectionSiteHolderNode>(Context, Child);
+	}
+
+	inline FUAFAnimNodePtr FUAFTestIgnoresChildInjectedModifierDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const
+	{
+		return MakeAnimNode<FUAFTestNotifySpawnedModifierNode>(Context, Desc);
+	}
 }
 
 // Immediate spawn-modifier notify that spawns the test modifier above for its span duration.
@@ -385,10 +582,10 @@ class UUAFTestSpawnModifierNotifyState : public UUAFSpawnModifierNotifyState
 	GENERATED_BODY()
 
 public:
-	virtual TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeModifierNodeDesc(const FUAFNotifyPayload& /*InPayload*/) const override
+	virtual TInstancedStruct<UE::UAF::FUAFNotifyInjectedModifierDesc> MakeModifierNodeDesc(const FUAFNotifyPayload& /*InPayload*/) const override
 	{
-		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
-		Desc.InitializeAs<UE::UAF::FUAFTestNotifySpawnedModifierNodeDesc>();
+		TInstancedStruct<UE::UAF::FUAFNotifyInjectedModifierDesc> Desc;
+		Desc.InitializeAs<UE::UAF::FUAFTestNotifySpawnedInjectedModifierDesc>();
 		return Desc;
 	}
 };

@@ -277,16 +277,21 @@ FUAFAnimNodePtr FUAFAlignWarpAnimNodeDesc::CreateInstance(FUAFAnimGraphUpdateCon
 	return MakeAnimNode<FUAFAlignWarpAnimNode>(Context, *this);
 }
 
+FUAFAnimNodePtr FUAFAlignWarpInjectedModifierDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const
+{
+	return MakeAnimNode<FUAFAlignWarpAnimNode>(Context, Desc, Child);
+}
+
 UUAFAlignWarpNotifyState::UUAFAlignWarpNotifyState(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 }
 
-TInstancedStruct<FUAFAnimNodeDesc> UUAFAlignWarpNotifyState::MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const
+TInstancedStruct<FUAFNotifyInjectedModifierDesc> UUAFAlignWarpNotifyState::MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const
 {
-	TInstancedStruct<FUAFAnimNodeDesc> Desc;
-	Desc.InitializeAs<FUAFAlignWarpAnimNodeDesc>();
-	FUAFAlignWarpAnimNodeDesc& AlignDesc = Desc.GetMutable<FUAFAlignWarpAnimNodeDesc>();
+	TInstancedStruct<FUAFNotifyInjectedModifierDesc> Desc;
+	Desc.InitializeAs<FUAFAlignWarpInjectedModifierDesc>();
+	FUAFAlignWarpAnimNodeDesc& AlignDesc = Desc.GetMutable<FUAFAlignWarpInjectedModifierDesc>().Desc;
 	AlignDesc.SpanStartTime = InPayload.GetNotifyStartTime();
 	AlignDesc.SpanEndTime = InPayload.GetNotifyStartTime() + InPayload.GetNotifyTotalDuration();
 	AlignDesc.AlignBoneLabel = AlignBoneLabel;

@@ -9,6 +9,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
+#include "UAF/AnimOps/UAFNullAnimOp.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -74,7 +75,7 @@ TEST_CASE("FUAFAnimNodeDescContainer.HoldsTheNodeMadeFromTheDesc", "[UAF][UAFAni
 	FInstancedStruct Desc = MakeTestDesc(7);
 	const FUAFDescContainerTestDesc* DescMemory = Desc.GetPtr<FUAFDescContainerTestDesc>();
 
-	const FUAFAnimNodePtr Container = MakeAnimNodeWithDesc(Context, MoveTemp(Desc));
+	const FUAFAnimNodePtr Container = MakeAnimNode<FUAFAnimNodeDescContainer>(Context, MoveTemp(Desc));
 	REQUIRE(Container.IsValid());
 	REQUIRE(FDescContainerTestNode::NumConstructed == 1);
 
@@ -107,7 +108,7 @@ TEST_CASE("FUAFAnimNodeDescContainer.KeepsTheDescUntilTheNodeIsDestroyed", "[UAF
 		FInstancedStruct Desc = MakeTestDesc(3);
 		DescMemory = Desc.GetPtr<FUAFDescContainerTestDesc>();
 
-		FUAFAnimNodePtr Container = MakeAnimNodeWithDesc(Context, MoveTemp(Desc));
+		FUAFAnimNodePtr Container = MakeAnimNode<FUAFAnimNodeDescContainer>(Context, MoveTemp(Desc));
 		REQUIRE(FDescContainerTestNode::NumConstructed == 1);
 		CHECK(FUAFDescContainerTestDesc::GetLiveDescs().Contains(DescMemory));
 
@@ -120,4 +121,73 @@ TEST_CASE("FUAFAnimNodeDescContainer.KeepsTheDescUntilTheNodeIsDestroyed", "[UAF
 	CHECK(FDescContainerTestNode::NumDestroyed == 1);
 	CHECK(FDescContainerTestNode::bWasDescAliveAtDestruction);
 	CHECK_FALSE(FUAFDescContainerTestDesc::GetLiveDescs().Contains(DescMemory));
+}
+
+TEST_CASE("FUAFAnimNodeDescContainer.MakeNodeCallbackReceivesTheContextAndItsOwnDesc", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::AnimNodeDescContainerTests;
+
+	FDescContainerTestNode::ResetCounters();
+	FUAFAnimNodeReferenceCollector GCReferences;
+	const FUAFDescContainerTestDesc* DescMemory = nullptr;
+
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+
+		FInstancedStruct Desc = MakeTestDesc(9);
+		DescMemory = Desc.GetPtr<FUAFDescContainerTestDesc>();
+
+		// A caller that makes the node itself, as the notify injection site does to hand the node its child.
+		const FInstancedStruct* DescSeenByCaller = nullptr;
+		const FUAFAnimGraphUpdateContext* ContextSeenByCaller = nullptr;
+		FUAFAnimNodePtr Container = MakeAnimNode<FUAFAnimNodeDescContainer>(Context, MoveTemp(Desc),
+			[&DescSeenByCaller, &ContextSeenByCaller](FUAFAnimGraphUpdateContext& UpdateContext, const FInstancedStruct& OwnedDesc)
+			{
+				DescSeenByCaller = &OwnedDesc;
+				ContextSeenByCaller = &UpdateContext;
+				return MakeAnimNode<FDescContainerTestNode>(UpdateContext, OwnedDesc.Get<FUAFDescContainerTestDesc>());
+			});
+		REQUIRE(FDescContainerTestNode::NumConstructed == 1);
+
+		// The caller received the context of the container and the desc that the container owns, and the node reads
+		// that desc without a copy.
+		CHECK(ContextSeenByCaller == &Context);
+		REQUIRE(DescSeenByCaller != nullptr);
+		CHECK(DescSeenByCaller->GetPtr<FUAFDescContainerTestDesc>() == DescMemory);
+		const FUAFAnimNodePtr& Child = static_cast<const FUAFModifierAnimNode*>(Container.GetReference())->GetChild();
+		REQUIRE(Child.IsValid());
+		const FDescContainerTestNode* Node = static_cast<const FDescContainerTestNode*>(Child.GetReference());
+		CHECK(&Node->Desc == DescMemory);
+		CHECK(Node->Desc.Tag == 9);
+
+		Container = nullptr;
+	}
+
+	// The node was destroyed before the container, so its desc was still alive.
+	CHECK(FDescContainerTestNode::NumDestroyed == 1);
+	CHECK(FDescContainerTestNode::bWasDescAliveAtDestruction);
+	CHECK_FALSE(FUAFDescContainerTestDesc::GetLiveDescs().Contains(DescMemory));
+}
+
+TEST_CASE("FUAFAnimNodeDescContainer.NullNodeFromMakeNodeCallbackLeavesTheNullPose", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::AnimNodeDescContainerTests;
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+
+	FUAFAnimNodePtr Container = MakeAnimNode<FUAFAnimNodeDescContainer>(Context, MakeTestDesc(1),
+		[](FUAFAnimGraphUpdateContext& UpdateContext, const FInstancedStruct& OwnedDesc)
+		{
+			return FUAFAnimNodePtr();
+		});
+
+	// The container still holds a pose for its parent, as any modifier without a child does.
+	const FUAFAnimNodePtr& Child = static_cast<const FUAFModifierAnimNode*>(Container.GetReference())->GetChild();
+	REQUIRE(Child.IsValid());
+	CHECK(Child->GetPostAnimOp() == FUAFNullAnimOp::Get());
+
+	Container = nullptr;
 }

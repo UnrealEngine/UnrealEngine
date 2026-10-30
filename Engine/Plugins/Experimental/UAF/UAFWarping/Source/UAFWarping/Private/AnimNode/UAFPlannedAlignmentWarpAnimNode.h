@@ -10,6 +10,7 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/Notify/UAFNotifyInjectedModifierDesc.h"
 #include "UAF/Notify/UAFSpawnModifierNotifyState.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequestComponent.h"
 
@@ -207,6 +208,20 @@ struct FUAFPlannedAlignmentWarpAnimNodeDesc : public FUAFModifierAnimNodeDesc
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
+/** Lets UUAFPlannedAlignmentWarpNotifyState inject FUAFPlannedAlignmentWarpAnimNode at a notify injection site. */
+USTRUCT(Experimental, meta = (Hidden))
+struct FUAFPlannedAlignmentWarpInjectedModifierDesc : public FUAFNotifyInjectedModifierDesc
+{
+	GENERATED_BODY()
+
+	// The desc of the injected node, which the node reads for as long as it lives.
+	UPROPERTY()
+	FUAFPlannedAlignmentWarpAnimNodeDesc Desc;
+
+	// FUAFNotifyInjectedModifierDesc impl
+	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const override;
+};
+
 /**
  * Planned alignment modifier node. Requests the source's root-motion trajectory to the window end through the
  * pose-attribute request system, then hands the results to its op, which plans and plays back a warped path.
@@ -247,7 +262,7 @@ public:
 	UUAFPlannedAlignmentWarpNotifyState(const FObjectInitializer& ObjectInitializer);
 
 	// UUAFSpawnModifierNotifyState impl
-	virtual TInstancedStruct<FUAFAnimNodeDesc> MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const override;
+	virtual TInstancedStruct<FUAFNotifyInjectedModifierDesc> MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const override;
 
 	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnlyInnerProperties))
 	FUAFPlannedAlignmentWarpSettings Settings;

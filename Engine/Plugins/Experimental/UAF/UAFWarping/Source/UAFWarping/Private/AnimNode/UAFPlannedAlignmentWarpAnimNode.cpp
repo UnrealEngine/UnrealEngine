@@ -7,7 +7,6 @@
 #include "AnimNextWarpingLog.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Notify/UAFNotifyPayload.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimNodes/UAFRootTransform.h"
@@ -627,7 +626,12 @@ UStruct* FUAFPlannedAlignmentWarpAnimNode::GetDebugStruct() const
 
 FUAFAnimNodePtr FUAFPlannedAlignmentWarpAnimNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	return MakeAnimNodeWithDesc<FUAFPlannedAlignmentWarpAnimNode>(Context, *this);
+	return MakeAnimNode<FUAFPlannedAlignmentWarpAnimNode>(Context, *this);
+}
+
+FUAFAnimNodePtr FUAFPlannedAlignmentWarpInjectedModifierDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const
+{
+	return MakeAnimNode<FUAFPlannedAlignmentWarpAnimNode>(Context, Desc, Child);
 }
 
 UUAFPlannedAlignmentWarpNotifyState::UUAFPlannedAlignmentWarpNotifyState(const FObjectInitializer& ObjectInitializer)
@@ -635,11 +639,11 @@ UUAFPlannedAlignmentWarpNotifyState::UUAFPlannedAlignmentWarpNotifyState(const F
 {
 }
 
-TInstancedStruct<FUAFAnimNodeDesc> UUAFPlannedAlignmentWarpNotifyState::MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const
+TInstancedStruct<FUAFNotifyInjectedModifierDesc> UUAFPlannedAlignmentWarpNotifyState::MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const
 {
-	TInstancedStruct<FUAFAnimNodeDesc> Desc;
-	Desc.InitializeAs<FUAFPlannedAlignmentWarpAnimNodeDesc>();
-	FUAFPlannedAlignmentWarpAnimNodeDesc& AlignmentDesc = Desc.GetMutable<FUAFPlannedAlignmentWarpAnimNodeDesc>();
+	TInstancedStruct<FUAFNotifyInjectedModifierDesc> Desc;
+	Desc.InitializeAs<FUAFPlannedAlignmentWarpInjectedModifierDesc>();
+	FUAFPlannedAlignmentWarpAnimNodeDesc& AlignmentDesc = Desc.GetMutable<FUAFPlannedAlignmentWarpInjectedModifierDesc>().Desc;
 	AlignmentDesc.SpanStartTime = InPayload.GetNotifyStartTime();
 	AlignmentDesc.SpanEndTime = InPayload.GetNotifyStartTime() + InPayload.GetNotifyTotalDuration();
 	AlignmentDesc.Settings = Settings;

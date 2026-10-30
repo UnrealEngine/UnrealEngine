@@ -53,7 +53,7 @@ void UUAFSpawnModifierNotifyHandler::HandleNotifyBegin(UAnimNotifyState* NotifyS
 	}
 
 	// Payload is valid only for this dispatch - MakeModifierNodeDesc bakes what the node needs.
-	TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> NodeDesc = SpawnNotify->MakeModifierNodeDesc(Payload);
+	TInstancedStruct<UE::UAF::FUAFNotifyInjectedModifierDesc> NodeDesc = SpawnNotify->MakeModifierNodeDesc(Payload);
 	if (!ensureMsgf(NodeDesc.IsValid(), TEXT("UAF Spawn Modifier Notify '%s' produced no node desc."), *GetNameSafe(SpawnNotify)))
 	{
 		return;

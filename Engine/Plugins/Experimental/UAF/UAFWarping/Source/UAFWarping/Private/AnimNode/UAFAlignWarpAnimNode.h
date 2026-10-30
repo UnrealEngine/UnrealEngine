@@ -13,6 +13,7 @@
 #include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequest.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequestComponent.h"
+#include "UAF/Notify/UAFNotifyInjectedModifierDesc.h"
 #include "UAF/Notify/UAFSpawnModifierNotifyState.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 
@@ -98,6 +99,20 @@ struct FUAFAlignWarpAnimNodeDesc : public FUAFModifierAnimNodeDesc
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
+/** Lets UUAFAlignWarpNotifyState inject FUAFAlignWarpAnimNode at a notify injection site. */
+USTRUCT(Experimental, meta = (Hidden))
+struct FUAFAlignWarpInjectedModifierDesc : public FUAFNotifyInjectedModifierDesc
+{
+	GENERATED_BODY()
+
+	// The desc of the injected node, which the node reads for as long as it lives.
+	UPROPERTY()
+	FUAFAlignWarpAnimNodeDesc Desc;
+
+	// FUAFNotifyInjectedModifierDesc impl
+	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const override;
+};
+
 /** Warp-alignment modifier node. Requests the window-end target pose (and remaining root
  *  motion) from whatever source produces the pose - sequence player, blend, or generator -
  *  via the pose-attribute request system; its op consumes the published results. */
@@ -137,7 +152,7 @@ public:
 
 	// UUAFSpawnModifierNotifyState impl. Bakes this notify's params and the span's timings into the
 	// spawned desc - the payload is only valid during this call.
-	virtual TInstancedStruct<FUAFAnimNodeDesc> MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const override;
+	virtual TInstancedStruct<FUAFNotifyInjectedModifierDesc> MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const override;
 
 	// Abstract-skeleton label of the bone to land on the align transform. Unset = align the root.
 	UPROPERTY(EditAnywhere, Category = TargetTransform)

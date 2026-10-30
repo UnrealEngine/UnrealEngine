@@ -10,7 +10,6 @@
 #include "PoseSearch/PoseSearchInteractionSubsystem.h"
 #include "PoseSearch/PoseSearchInteractionUtils.h"
 #include "PoseSearch/PoseSearchResult.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDescContainer.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
@@ -109,12 +108,12 @@ void FUAFPoseSearchInteractionAlignPostAnimOp::EvaluateValues(FUAFAnimOpValueEva
 
 ///////////////////////////////////////////////////////////
 // FUAFPoseSearchInteractionAlignNode
-FUAFPoseSearchInteractionAlignNode::FUAFPoseSearchInteractionAlignNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseSearchInteractionAlignNodeDesc& InData)
+FUAFPoseSearchInteractionAlignNode::FUAFPoseSearchInteractionAlignNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseSearchInteractionAlignNodeDesc& InData, const FUAFAnimNodePtr& Child)
 	: FUAFModifierAnimNode(Context)
 	, Data(InData)
 {
 	InitializeAs<FUAFPoseSearchInteractionAlignNode>(Context);
-	InitializeModifier(Context, InData);
+	InitializeModifier(Context, InData, Child);
 
 	PostAnimOp.SetDebugOwner(this);
 	SetPostAnimOp(&PostAnimOp);
@@ -228,7 +227,12 @@ UStruct* FUAFPoseSearchInteractionAlignNode::GetDebugStruct() const
 
 FUAFAnimNodePtr FUAFPoseSearchInteractionAlignNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	return MakeAnimNodeWithDesc<FUAFPoseSearchInteractionAlignNode>(Context, *this);
+	return MakeAnimNode<FUAFPoseSearchInteractionAlignNode>(Context, *this);
+}
+
+FUAFAnimNodePtr FUAFPoseSearchInteractionAlignInjectedModifierDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const
+{
+	return MakeAnimNode<FUAFPoseSearchInteractionAlignNode>(Context, Desc, Child);
 }
 
 UUAFPoseSearchInteractionAlignNotifyState::UUAFPoseSearchInteractionAlignNotifyState(const FObjectInitializer& ObjectInitializer)
@@ -236,11 +240,11 @@ UUAFPoseSearchInteractionAlignNotifyState::UUAFPoseSearchInteractionAlignNotifyS
 {
 }
 
-TInstancedStruct<FUAFAnimNodeDesc> UUAFPoseSearchInteractionAlignNotifyState::MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const
+TInstancedStruct<FUAFNotifyInjectedModifierDesc> UUAFPoseSearchInteractionAlignNotifyState::MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const
 {
-	TInstancedStruct<FUAFAnimNodeDesc> Desc;
-	Desc.InitializeAs<FUAFPoseSearchInteractionAlignNodeDesc>();
-	FUAFPoseSearchInteractionAlignNodeDesc& AlignDesc = Desc.GetMutable<FUAFPoseSearchInteractionAlignNodeDesc>();
+	TInstancedStruct<FUAFNotifyInjectedModifierDesc> Desc;
+	Desc.InitializeAs<FUAFPoseSearchInteractionAlignInjectedModifierDesc>();
+	FUAFPoseSearchInteractionAlignNodeDesc& AlignDesc = Desc.GetMutable<FUAFPoseSearchInteractionAlignInjectedModifierDesc>().Desc;
 	AlignDesc.SpanStartTime = InPayload.GetNotifyStartTime();
 	AlignDesc.SpanEndTime = InPayload.GetNotifyStartTime() + InPayload.GetNotifyTotalDuration();
 	AlignDesc.bWarpRotation = bWarpRotation;
