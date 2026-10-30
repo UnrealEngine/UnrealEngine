@@ -161,10 +161,9 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 		{
 			for (const TTuple<FName, float>& CurveWeight : CurveWeights)
 			{
-				const FAttributeSetKey Key = CurveSet->FindKey(CurveWeight.Key);
-				if (Key.IsValid())
+				const FAttributeSetIndex Index = CurveSet->FindIndex(CurveWeight.Key);
+				if (Index.IsValid())
 				{
-					const FAttributeSetIndex Index = CurveSet->FindIndex(Key);
 					CurveWeightsMap->SetValue(
 						Index, FFloatAnimationAttribute{ FMath::Clamp(CurveWeight.Value, 0.0f, 1.0f) });
 				}
@@ -186,10 +185,9 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 		{
 			for (const TTuple<FName, float>& AttributeWeight : AttributeWeights)
 			{
-				const FAttributeSetKey Key = AttributeSet->FindKey(AttributeWeight.Key);
-				if (Key.IsValid())
+				const FAttributeSetIndex Index = AttributeSet->FindIndex(AttributeWeight.Key);
+				if (Index.IsValid())
 				{
-					const FAttributeSetIndex Index = AttributeSet->FindIndex(Key);
 					AttributeWeightsMap->SetValue(
 						Index, FFloatAnimationAttribute{ FMath::Clamp(AttributeWeight.Value, 0.0f, 1.0f) });
 				}
@@ -206,10 +204,9 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 		const int32 NumWeights = FMath::Min(BoneWeights.Num(), RefSkeleton.GetNum());
 		for (int32 BoneIndex = 0; BoneIndex < NumWeights; ++BoneIndex)
 		{
-			const FAttributeSetKey Key = BoneTransforms->FindKey(RefSkeleton.GetBoneName(BoneIndex));
-			if (Key.IsValid())
+			const FAttributeSetIndex Index = BoneTransforms->FindIndex(RefSkeleton.GetBoneName(BoneIndex));
+			if (Index.IsValid())
 			{
-				const FAttributeSetIndex Index = BoneTransforms->FindIndex(Key);
 				BoneWeightsMap->SetValue(Index, FFloatAnimationAttribute{ FMath::Clamp(BoneWeights[BoneIndex], 0.0f, 1.0f) });
 				MaskedBones[Index.GetInt()] = true;
 			}
