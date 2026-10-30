@@ -33,7 +33,7 @@ namespace UE::StylusInput::RealTimeStylus
 		{
 			LogError(LOG_PREAMBLE, "Could not create RealTimeStylus COM object instance!");
 		}
-		RealTimeStylus = static_cast<IRealTimeStylus*>(OutInstance);
+		RealTimeStylus.Attach(static_cast<IRealTimeStylus*>(OutInstance));
 
 		if (RealTimeStylus.IsValid())
 		{
@@ -75,6 +75,11 @@ namespace UE::StylusInput::RealTimeStylus
 	{
 		if (RealTimeStylus.IsValid())
 		{
+			if (Failed(RealTimeStylus->put_Enabled(::Windows::FALSE), LOG_PREAMBLE))
+			{
+				LogWarning(LOG_PREAMBLE, "Could not disable RealTimeStylus interface before releasing it.");
+			}
+
 			RealTimeStylus->RemoveAllStylusAsyncPlugins();
 			RealTimeStylus->RemoveAllStylusSyncPlugins();
 		}
