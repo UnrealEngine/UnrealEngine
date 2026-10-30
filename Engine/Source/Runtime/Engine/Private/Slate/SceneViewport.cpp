@@ -31,6 +31,7 @@
 #include "StereoRenderTargetManager.h"
 #include "HDRHelper.h"
 #include "RenderUtils.h"
+#include "RHIGlobals.h"
 #include "StereoRendering.h"
 #include "Slate/SlateViewportProvider.h"
 
@@ -2381,7 +2382,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Target = ViewportProvider->GetBackBufferResource();
 		}
 
-		check(Target);
+		// The null RHI has no back buffer, but headless clients that force widget drawing still paint and size the viewport.
+		check(Target || GUsingNullRHI);
 		SetRenderTargetTextureRenderThread(Target);
 	});
 }
