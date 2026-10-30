@@ -26,6 +26,7 @@ void FGaussianSplatEditorViewModel::Initialize(FGaussianSplatEditorToolkit* Edit
 	SetupPreviewComponent();
 	PreviewSettings = NewObject<UGaussianSplatEditorPreviewSettings>(GetTransientPackage(), NAME_None, RF_Transient);
 	PreviewSettings->OnChanged.BindRaw(this, &FGaussianSplatEditorViewModel::OnPreviewSettingsChanged);
+	PreviewMaxSHDegree = PreviewSettings->MaxSHDegree;
 	OnDataChangedHandle = UGaussianSplat::GetOnDataChanged().AddRaw(this, &FGaussianSplatEditorViewModel::OnSplatDataChanged);
 }
 
@@ -50,20 +51,23 @@ void FGaussianSplatEditorViewModel::UpdatePreviewAsset(bool bAssetChanged)
 	}
 
 	PreviewSettings->MinLOD = FMath::Clamp(PreviewSettings->MinLOD, 0, FMath::Max(Asset->GetNumLODLevels() - 1, 0));
-	if (!bAssetChanged && PreviewSettings->MinLOD == PreviewMinLOD)
+	PreviewSettings->MaxSHDegree = FMath::Clamp(PreviewSettings->MaxSHDegree, 0, GaussianSplatCommon::MaxSupportedSHDegree);
+	if (!bAssetChanged && PreviewSettings->MinLOD == PreviewMinLOD && PreviewSettings->MaxSHDegree == PreviewMaxSHDegree)
 	{
 		return;
 	}
 
 	PreviewMinLOD = PreviewSettings->MinLOD;
-	PreviewAsset = (PreviewMinLOD > 0) ? Asset->CreatePreview(PreviewMinLOD) : nullptr;
+	PreviewMaxSHDegree = PreviewSettings->MaxSHDegree;
+	const int32 PreviewSHDegree = GetPreviewSHDegree();
+	PreviewAsset = (PreviewMinLOD > 0 || PreviewSHDegree < Asset->GetSHDegree()) ? Asset->CreatePreview(PreviewMinLOD, PreviewSHDegree) : nullptr;
 	GaussianSplatComponent->Asset = PreviewAsset ? PreviewAsset.Get() : Asset;
 	GaussianSplatComponent->ReregisterComponent();
 }
 
 void FGaussianSplatEditorViewModel::OnSplatDataChanged(UGaussianSplat* ChangedAsset)
 {
-	if (ChangedAsset == WeakAsset.Get() && PreviewAsset)
+	if (ChangedAsset == WeakAsset.Get() && (PreviewAsset || GetPreviewSHDegree() < ChangedAsset->GetSHDegree()))
 	{
 		UpdatePreviewAsset(true);
 	}
@@ -96,6 +100,11 @@ int32 FGaussianSplatEditorViewModel::GetSHDegree() const
 {
 	UGaussianSplat* Asset = WeakAsset.Get();
 	return Asset ? Asset->GetSHDegree() : 0;
+}
+
+int32 FGaussianSplatEditorViewModel::GetPreviewSHDegree() const
+{
+	return FMath::Min(PreviewMaxSHDegree, GetSHDegree());
 }
 
 FBox3f FGaussianSplatEditorViewModel::GetBounds() const

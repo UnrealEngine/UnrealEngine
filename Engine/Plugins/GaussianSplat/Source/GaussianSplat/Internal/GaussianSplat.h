@@ -88,7 +88,7 @@ public:
 	UE_API int32 GetNumLODLevels() const;
 
 	// Creates a transient copy for preview
-	UE_API UGaussianSplat* CreatePreview(int32 InMinLOD) const;
+	UE_API UGaussianSplat* CreatePreview(int32 InMinLOD, int32 InSHDegree) const;
 
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Exposes the source-data cache key without exporting the private key builder. */
@@ -136,6 +136,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (DisplayName = "Min LOD"))
 	FPerPlatformInt MinLOD = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Splat Data", meta = (DisplayName = "Max SH Degree", ClampMin = "0", ClampMax = "3"))
+	FPerPlatformInt MaxSHDegree = 3;
 
 #if WITH_EDITORONLY_DATA
 	// Compress the runtime data. PostEditChangeProperty rebuilds the derived data when this changes.

@@ -44,6 +44,7 @@ public:
 	FBox GetPreviewBounds() const;
 
 	int32 GetPreviewMinLOD() const { return PreviewMinLOD; }
+	int32 GetPreviewSHDegree() const;
 
 	const UGaussianSplat* GetRenderedAsset() const { return PreviewAsset ? PreviewAsset.Get() : WeakAsset.Get(); }
 
@@ -61,6 +62,7 @@ private:
 	TObjectPtr<UGaussianSplatEditorPreviewSettings> PreviewSettings;
 	TObjectPtr<UGaussianSplat> PreviewAsset;
 	int32 PreviewMinLOD = 0;
+	int32 PreviewMaxSHDegree = 0;
 
 	FDelegateHandle OnDataChangedHandle;
 };

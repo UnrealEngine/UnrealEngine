@@ -247,6 +247,11 @@ FText SGaussianSplatEditorViewport::GetStatsText() const
 		Text.AppendLine(FText::Format(LOCTEXT("StatsPreviewMinLOD", "Previewing Min LOD {0} (not saved)"), PreviewMinLOD));
 	}
 
+	if (const int32 PreviewSHDegree = ViewModel->GetPreviewSHDegree(); PreviewSHDegree < ViewModel->GetSHDegree())
+	{
+		Text.AppendLine(FText::Format(LOCTEXT("StatsPreviewSHDegree", "Previewing Max SH Degree {0} (not saved)"), PreviewSHDegree));
+	}
+
 	return Text.ToText();
 }
 

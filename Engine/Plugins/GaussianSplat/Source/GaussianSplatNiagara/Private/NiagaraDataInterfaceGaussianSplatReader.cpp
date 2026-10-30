@@ -675,8 +675,9 @@ UGaussianSplat* UNiagaraDataInterfaceGaussianSplatReader::GetGaussianSplat() con
 int32 UNiagaraDataInterfaceGaussianSplatReader::GetSHDegree() const
 {
 	const int32 MaxSupportedSHDegree = GaussianSplatCommon::MaxSupportedSHDegree;
-	const int32 AssetSHDegree = GaussianSplat ? GaussianSplat->GetSHDegree() : 0;
-	return FMath::Clamp(FMath::Min(AssetSHDegree, MaxSHDegree.Get(MaxSupportedSHDegree)), 0, MaxSupportedSHDegree);
+	const FGaussianSplatFormat* RuntimeFormat = GaussianSplat ? GaussianSplat->GetRuntimeData<FGaussianSplatFormat>() : nullptr;
+	const int32 RuntimeSHDegree = RuntimeFormat ? RuntimeFormat->GetSHDegree() : 0;
+	return FMath::Clamp(FMath::Min(RuntimeSHDegree, MaxSHDegree.Get(MaxSupportedSHDegree)), 0, MaxSupportedSHDegree);
 }
 
 void UNiagaraDataInterfaceGaussianSplatReader::SetGaussianSplat(UNiagaraComponent* Component, const FName& ParameterName, UGaussianSplat* GaussianSplat)

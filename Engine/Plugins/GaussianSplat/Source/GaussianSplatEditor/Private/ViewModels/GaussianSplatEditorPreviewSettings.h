@@ -23,6 +23,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Gaussian Splat", meta = (DisplayName = "Min LOD", ClampMin = 0))
 	int32 MinLOD = 0;
 
+	// Renders the splat as cooked for a platform with this Max SH Degree
+	UPROPERTY(EditAnywhere, Category = "Gaussian Splat", meta = (DisplayName = "Max SH Degree", ClampMin = 0, ClampMax = 3))
+	int32 MaxSHDegree = 3;
+
 	// Draws the statistics overlay in the viewport
 	UPROPERTY(EditAnywhere, Category = "Gaussian Splat")
 	bool bShowStats = true;
