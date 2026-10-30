@@ -37,11 +37,13 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		assert(!ops.submitShelf, 'merge conflict on an edge that takes no shelf -> no submit shelf')
 	}
 
-	// Submit Shelf: only a merge conflict, only where the edge takes a shelf, only with a target.
+	// Submit Shelf: the same-server kinds RoboMerge would shelve, plus an exclusive check-out; only where the edge
+	// takes a shelf, only with a target.
 	{
-		assert(computeBlockageOps({ kind: 'Merge conflict', hasAction: true, shelfSubmitConfigured: true }).submitShelf,
-			'merge conflict + shelfSubmitConfigured -> submit shelf')
-		for (const kind of ['Approval required', 'Exclusive check-out', 'Syntax error', 'Commit failure'] as FailureKind[]) {
+		for (const kind of ['Merge conflict', 'Exclusive check-out', 'Commit failure', 'Stomp backout restore needed'] as FailureKind[]) {
+			assert(computeBlockageOps({ kind, hasAction: true, shelfSubmitConfigured: true }).submitShelf, `${kind} + shelfSubmitConfigured -> submit shelf`)
+		}
+		for (const kind of ['Approval required', 'Syntax error', 'Blocked', 'Disallowed files', 'Integration error', 'Transfer error'] as FailureKind[]) {
 			assert(!computeBlockageOps({ kind, hasAction: true, shelfSubmitConfigured: true }).submitShelf, `${kind} -> no submit shelf`)
 		}
 		assert(!computeBlockageOps({ kind: 'Merge conflict', hasAction: false, shelfSubmitConfigured: true }).submitShelf,

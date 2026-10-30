@@ -52,6 +52,17 @@ const SHELF_KINDS: ReadonlySet<FailureKind> = new Set<FailureKind>([
 	'Transfer error',
 ])
 
+// Kinds a resolver's shelf can clear through submit_shelf: the same-server kinds RoboMerge would
+// shelve for someone to finish, plus 'Exclusive check-out', a merge whose retry found its
+// exclusive files open (often in the resolver's own workspace while it merged), whose shelf still
+// holds the whole resolve. Not 'Transfer error': submit_shelf doesn't support cross-server edges.
+export const SHELF_SUBMIT_KINDS: ReadonlySet<FailureKind> = new Set<FailureKind>([
+	'Merge conflict',
+	'Stomp backout restore needed',
+	'Commit failure',
+	'Exclusive check-out',
+])
+
 export function computeBlockageOps(args: {
 	kind: FailureKind,
 	hasAction: boolean,       // is there an integration target (a MergeAction)?
@@ -67,7 +78,7 @@ export function computeBlockageOps(args: {
 		skip: hasAction && !args.disallowSkip,
 		unlock: hasAction && kind === 'Exclusive check-out',
 		approve: hasAction && kind === 'Approval required' && !!args.approverConfigured,
-		submitShelf: hasAction && kind === 'Merge conflict' && !!args.shelfSubmitConfigured,
+		submitShelf: hasAction && SHELF_SUBMIT_KINDS.has(kind) && !!args.shelfSubmitConfigured,
 	}
 }
 

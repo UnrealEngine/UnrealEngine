@@ -2,7 +2,7 @@
 
 import { DescribeResult } from '../common/perforce'
 import { isSourceTagLine } from './source-tags'
-import { FailureKind } from './status-types'
+import { FailureKind, SHELF_SUBMIT_KINDS } from './status-types'
 
 // submit_shelf: a person or an automated resolver integrates a blocked change, resolves it and
 // shelves the result; RoboMerge checks the shelf against the blockage and submits it as the
@@ -10,7 +10,7 @@ import { FailureKind } from './status-types'
 
 // Every edge takes a submitted shelf unless it has disallowShelfSubmit. Also refused across servers,
 // and on an approval-gated edge, where the resolved merge would be shelved for an approval nobody
-// can act on (the edge stays blocked on the merge conflict).
+// can act on (the edge stays blocked).
 export function shelfSubmitUnavailable(args: { target: string, disallowed: boolean, approval: boolean, crossServer: boolean }): string | null {
 	if (args.disallowed) {
 		return `Shelf submit is not allowed on ${args.target}`
@@ -24,8 +24,10 @@ export function shelfSubmitUnavailable(args: { target: string, disallowed: boole
 	return null
 }
 
-// Only a merge conflict can be resolved by a shelf: approvals, syntax errors and exclusive
-// check-outs have nothing for a resolver to merge.
+// Which blockages a shelf can clear: SHELF_SUBMIT_KINDS (status-types.ts). Whatever the kind, the
+// shelf must still be the whole merge (checkUnshelvedShelf), and a submit that fails (files still
+// locked, a trigger) leaves the edge blocked. Approvals, filters, disallowed files and syntax
+// errors have nothing for a resolver to merge, or are gates a shelf mustn't bypass.
 export function checkShelfSubmitBlockage(args: {
 	cl: number, target: string, blocked: boolean, blockageCl?: number, conflictKind?: FailureKind
 }): string | null {
@@ -35,8 +37,8 @@ export function checkShelfSubmitBlockage(args: {
 	if (args.blockageCl !== args.cl) {
 		return `Requested change CL "${args.cl}" does not match blockage change CL "${args.blockageCl}"`
 	}
-	if (args.conflictKind !== 'Merge conflict') {
-		return `CL ${args.cl} to ${args.target} is blocked by ${args.conflictKind ? `a '${args.conflictKind}'` : 'something other than a merge conflict'}; only merge conflicts can be resolved with a shelf`
+	if (!args.conflictKind || !SHELF_SUBMIT_KINDS.has(args.conflictKind)) {
+		return `CL ${args.cl} to ${args.target} is blocked by ${args.conflictKind ? `a '${args.conflictKind}'` : 'an unrecorded failure'}; a shelf can only resolve ${[...SHELF_SUBMIT_KINDS].map(k => `'${k}'`).join(', ')}`
 	}
 	return null
 }
@@ -147,9 +149,24 @@ export function checkShelfOwnerName(user: string): string | null {
 // misattribute the change or make it look like a merge, plus who it is for and who asked.
 // #ROBOMERGE: commands are kept, so the change merges on as its description says.
 export function shelfAsUserDescription(shelfDescription: string, user: string, requester: string) {
-	const kept = (shelfDescription || '').split('\n')
+	return `${withoutRoboMergeTags(shelfDescription)}\n#ROBOMERGE-AUTHOR: ${user}\n#ROBOMERGE-SUBMITTED-BY: ${requester}\n`
+}
+
+function withoutRoboMergeTags(text: string) {
+	return (text || '').split('\n')
 		.filter(line => !/^\s*#ROBOMERGE-/i.test(line) && !isSourceTagLine(line))
 		.join('\n')
 		.trimEnd()
-	return `${kept}\n#ROBOMERGE-AUTHOR: ${user}\n#ROBOMERGE-SUBMITTED-BY: ${requester}\n`
+}
+
+// submit_shelf: the shelf's description is the merge's text, in place of the source change's (so a
+// resolver can fix text a submit trigger rejected), and RoboMerge adds its tags on top as for any
+// merge. Every #ROBOMERGE line goes, commands included: RoboMerge adds them again from the source
+// change. Null if nothing is left, and the source change's text is used.
+export function shelfAsMergeDescription(shelfDescription: string): string | null {
+	const text = (shelfDescription || '').replace(/\r\n/g, '\n').split('\n')
+		.filter(line => !/^\s*#ROBOMERGE/i.test(line) && !isSourceTagLine(line))
+		.join('\n')
+		.trim()
+	return text || null
 }

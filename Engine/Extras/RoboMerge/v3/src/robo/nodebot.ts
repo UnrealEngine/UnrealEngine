@@ -26,7 +26,7 @@ import { SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
 import { changelistFilters, combineMacros, computeTargets, descriptionParsers, filterMembership, FilterContext, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
-import { checkShelfDescription, checkShelfSubmitBlockage, shelfSubmitUnavailable } from './shelf-submit';
+import { checkShelfDescription, checkShelfSubmitBlockage, shelfAsMergeDescription, shelfSubmitUnavailable } from './shelf-submit';
 import { Status } from './status';
 import { GraphAPI } from './graph';
 
@@ -684,7 +684,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 		// submit_shelf: the resolver's shelf is the merge
 		if (additionalFlags.indexOf('submitshelf') !== -1 && fromQueue.shelfCl) {
-			change.resolverShelf = { cl: fromQueue.shelfCl, resolvedBy: fromQueue.resolvedBy || fromQueue.who }
+			change.resolverShelf = { cl: fromQueue.shelfCl, resolvedBy: fromQueue.resolvedBy || fromQueue.who,
+				...(fromQueue.resolverDescription ? { description: fromQueue.resolverDescription } : {}) }
 		}
 		change.additionalDescriptionText = fromQueue.description
 		if (fromQueue.commandOverride) {
@@ -1762,6 +1763,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (shelfError) {
 			return { success: false, message: shelfError }
 		}
+		// the merge's text, read now: a later edit to the shelf's description isn't seen by this request
+		const shelfText = shelfAsMergeDescription(shelf!.description)
 
 		// again after the awaits above: another request may have merged the CL meanwhile
 		const mergedMeanwhile = this.blockageAlreadyMerged(edge, changeCl, targetBranch)
@@ -1769,7 +1772,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return { success: false, message: mergedMeanwhile }
 		}
 
-		const queued = this.queueRequest(resolver, changeCl, { additionalFlags: ['submitshelf'], targetBranchName, shelfCl, resolvedBy }, true)
+		const queued = this.queueRequest(resolver, changeCl, { additionalFlags: ['submitshelf'], targetBranchName, shelfCl, resolvedBy,
+			...(shelfText ? { resolverDescription: shelfText } : {}) }, true)
 		if (typeof queued === 'string') {
 			return sameUser(queued, resolver)
 				? { success: true, message: `Your submit of shelf ${shelfCl} for CL ${changeCl} to ${targetBranch.name} is already queued` }
@@ -1803,7 +1807,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return !!userTags && Status.includeBranch(this.branch.visibility, new Set(userTags), this.nodeBotLogger)
 	}
 
-	// For get_branch: whether this caller may submit a shelf for a merge conflict to targetBranchName
+	// For get_branch: whether this caller may submit a shelf for a blockage to targetBranchName
 	canSubmitShelf(targetBranchName: string, userTags?: string[]): boolean {
 		const targetBranch = this._getBranch(targetBranchName)
 		return !!targetBranch && !this.shelfSubmitUnavailable(targetBranch) && this.maySubmitShelf(userTags)
