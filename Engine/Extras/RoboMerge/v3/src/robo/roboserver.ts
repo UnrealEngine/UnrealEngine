@@ -483,7 +483,8 @@ class RoboWebApp implements AppInterface {
 		return typeof acceptStr === 'string' && acceptStr.indexOf('text/html') !== -1
 	}
 
-	private wrapApiHtml(rawContent: any, title: string): any {
+	// saveName adds a Save button that downloads the shown text as <saveName>-<time>.log.
+	private wrapApiHtml(rawContent: any, title: string, saveName?: string): any {
 		// Accept strings, plain objects, anything. Strings render as-is;
 		// everything else is pretty-printed JSON so "[object Object]" never
 		// leaks through (the last_crash endpoint, for example, returns an
@@ -504,8 +505,10 @@ class RoboWebApp implements AppInterface {
 <link rel="stylesheet" href="/css/main.css">
 <link rel="stylesheet" href="/css/darkmode.css">
 <script src="/js/dark-mode.js"></script>
+${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 <style>
 	body { margin: 0; padding: 0 0 2em 0; font-family: sans-serif; }
+	.api-header .api-save { margin-left: auto; padding: 0.2em 0.9em; font-size: 0.85rem; cursor: pointer; color: inherit; background: transparent; border: 1px solid var(--rm-table-border, #ccc); border-radius: 4px; }
 	.api-header { display: flex; align-items: center; padding: 0.5em 1em; border-bottom: 1px solid var(--rm-table-border, #ddd); }
 	.api-header img { height: 2em; margin-right: 0.75em; }
 	.api-header h1 { margin: 0; font-size: 1rem; font-weight: 600; opacity: 0.8; }
@@ -516,8 +519,9 @@ class RoboWebApp implements AppInterface {
 <div class="api-header">
 	<a href="/"><img id="logoimg" src="/img/logo.png" alt="Robomerge"></a>
 	<h1>${title}</h1>
+	${saveName ? `<button type="button" class="api-save" data-save-from="apiOutput" data-save-name="${saveName}">Save</button>` : ''}
 </div>
-<pre class="api-output">${escaped}</pre>
+<pre id="apiOutput" class="api-output">${escaped}</pre>
 </body>
 </html>`
 		return {
@@ -608,7 +612,7 @@ class RoboWebApp implements AppInterface {
 	getRawLogs() {
 		// logs are only available in IPC mode
 		const raw = this.functions.getLogTail ? this.functions.getLogTail() : '<logs not available>'
-		return this.wantsHtml() ? this.wrapApiHtml(raw, 'Logs') : raw
+		return this.wantsHtml() ? this.wrapApiHtml(raw, 'Logs', 'robomerge-raw') : raw
 	}
 
 	@SecureHandler('GET', '/api/last_crash', {requiredTags: ['admin']})
