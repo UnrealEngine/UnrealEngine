@@ -2,9 +2,11 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Base64.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
 #include "Templates/Casts.h"
@@ -40,6 +42,17 @@ namespace
 		return Value.Get(FString());
 	}
 
+	// Decode an output event's base64 and read the bytes as UTF-8 text.
+	FString DecodedOutput(const FAgentProcessEvent& Event)
+	{
+		TArray<uint8> Bytes;
+		if (!Event.Base64.IsSet() || !FBase64::Decode(Event.Base64.GetValue(), Bytes))
+		{
+			return FString();
+		}
+		return FString::ConstructFromPtrSize(
+			reinterpret_cast<const UTF8CHAR*>(Bytes.GetData()), Bytes.Num());
+	}
 }
 
 BEGIN_DEFINE_SPEC(FAIAssistantAgentProcessHostTest,
@@ -385,6 +398,220 @@ void FAIAssistantAgentProcessHostTest::Define()
 		});
 	});
 
+	Describe(TEXT("FlushOutput"), [this]() -> void
+	{
+		It(TEXT("Delivers bytes that are not text unchanged"), [this]() -> void
+		{
+			// Cover NUL, invalid UTF-8, and an incomplete multi-byte character.
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			const TArray<uint8> Produced{
+				'a', 0x00, 0xFF, MultiByteCharacterFirstByte, MultiByteCharacterSecondByte};
+			Harness.ProcessFactory.LastLaunched().PushOutput(Produced);
+
+			Harness.Host->FlushOutput();
+
+			const TArray<FAgentProcessEvent> OutputEvents = Harness.EventsOfKind(TEXT("output"));
+			if (!TestEqual(TEXT("NumOutputEvents"), OutputEvents.Num(), 1))
+			{
+				return;
+			}
+			TArray<uint8> Delivered;
+			TestTrue(
+				TEXT("Decoded"), FBase64::Decode(OrEmpty(OutputEvents[0].Base64), Delivered));
+			TestTrue(TEXT("Unchanged"), Delivered == Produced);
+		});
+
+		It(TEXT("Delivers output produced several times as one event"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Agent.PushOutputText(TEXT("one"));
+			Agent.PushOutputText(TEXT("two"));
+			Agent.PushOutputText(TEXT("three"));
+			Harness.Host->FlushOutput();
+
+			TestEqual(
+				TEXT("NumExecuteJavaScriptCalls"), Harness.Executor.ExecutedJavaScriptText.Num(), 2);
+			const TArray<FAgentProcessEvent> OutputEvents = Harness.EventsOfKind(TEXT("output"));
+			if (!TestEqual(TEXT("NumOutputEvents"), OutputEvents.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("base64"), DecodedOutput(OutputEvents[0]), TEXT("onetwothree"));
+
+			Harness.Host->FlushOutput();
+			TestEqual(
+				TEXT("NumExecuteJavaScriptCallsAfterIdleFlush"),
+				Harness.Executor.ExecutedJavaScriptText.Num(), 2);
+		});
+
+		It(TEXT("Delivers no more than the per-flush cap at once, and the rest in order"),
+			[this]() -> void
+		{
+			// Distinct bytes per block make reordering across flushes observable.
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			const int32 NumBlocks = 3;
+			FString Produced;
+			for (int32 Block = 0; Block < NumBlocks; ++Block)
+			{
+				Produced += FString::ChrN(
+					FAgentProcessHost::MaxOutputBytesPerFlush,
+					static_cast<TCHAR>(TEXT('a') + Block));
+			}
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Agent.PushOutputText(Produced);
+			Agent.PushExit(3);
+
+			Harness.Host->FlushOutput();
+			TestEqual(
+				TEXT("NumOutputEventsAfterOneFlush"),
+				Harness.EventsOfKind(TEXT("output")).Num(),
+				1);
+			TestEqual(
+				TEXT("NumExitedEventsAfterOneFlush"),
+				Harness.EventsOfKind(TEXT("exited")).Num(),
+				0);
+			for (int32 Flush = 1; Flush < NumBlocks; ++Flush)
+			{
+				Harness.Host->FlushOutput();
+			}
+
+			FString Delivered;
+			for (const FAgentProcessEvent& Event : Harness.EventsOfKind(TEXT("output")))
+			{
+				const FString Text = DecodedOutput(Event);
+				TestEqual(
+					TEXT("NumBytesInEvent"), Text.Len(), FAgentProcessHost::MaxOutputBytesPerFlush);
+				Delivered += Text;
+			}
+			TestTrue(TEXT("InOrder"), Delivered == Produced);
+			const TArray<FAgentProcessEvent> Events = Harness.Events();
+			TestEqual(TEXT("LastKind"), Events.Last().Kind, TEXT("exited"));
+		});
+
+		It(TEXT("Pushes exited with the return code and drops the channel"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.Events();
+			if (!TestEqual(TEXT("NumOpenEvents"), OpenEvents.Num(), 1))
+			{
+				return;
+			}
+			const FString ChannelId = OrEmpty(OpenEvents[0].ChannelId);
+
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Agent.PushOutputText(TEXT("last words"));
+			Agent.PushExit(3);
+			Harness.Host->FlushOutput();
+
+			// Compare JSON text because the page reads these field names.
+			const TArray<FString> EventJsons = Harness.EventJsons();
+			if (!TestEqual(TEXT("NumEvents"), EventJsons.Num(), 3))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("Output"),
+				EventJsons[1],
+				FString::Printf(
+					TEXT("{\"kind\":\"output\",\"channelId\":\"%s\",\"base64\":\"bGFzdCB3b3Jkcw==\"}"),
+					*ChannelId));
+			TestEqual(
+				TEXT("Exited"),
+				EventJsons[2],
+				FString::Printf(
+					TEXT("{\"kind\":\"exited\",\"channelId\":\"%s\",\"code\":3}"), *ChannelId));
+
+			Harness.Write(ChannelId, TEXT("too late"));
+			TestTrue(TEXT("WrittenAfterExit"), Agent.WrittenBytes.IsEmpty());
+
+			Agent.PushOutputText(TEXT("ignored"));
+			Harness.Host->FlushOutput();
+			TestEqual(TEXT("NumEventsAfterExit"), Harness.Events().Num(), 3);
+		});
+
+		It(TEXT("Delivers every open agent's output in one flush"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			Harness.Open(TEXT("8"));
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.Events();
+			if (!TestEqual(TEXT("NumOpenEvents"), OpenEvents.Num(), 2))
+			{
+				return;
+			}
+			Harness.ProcessFactory.LaunchedProcesses[0]->PushOutputText(TEXT("first"));
+			Harness.ProcessFactory.LaunchedProcesses[1]->PushOutputText(TEXT("second"));
+
+			Harness.Host->FlushOutput();
+
+			TMap<FString, FString> OutputByChannel;
+			for (const FAgentProcessEvent& Event : Harness.EventsOfKind(TEXT("output")))
+			{
+				OutputByChannel.Add(OrEmpty(Event.ChannelId), DecodedOutput(Event));
+			}
+			TestEqual(TEXT("NumChannelsWithOutput"), OutputByChannel.Num(), 2);
+			TestEqual(
+				TEXT("First"),
+				OutputByChannel.FindRef(OrEmpty(OpenEvents[0].ChannelId)),
+				TEXT("first"));
+			TestEqual(
+				TEXT("Second"),
+				OutputByChannel.FindRef(OrEmpty(OpenEvents[1].ChannelId)),
+				TEXT("second"));
+		});
+
+		It(TEXT("Flushes on the core ticker until the host is destroyed"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			for (const TCHAR* Text : {TEXT("one"), TEXT("two")})
+			{
+				Agent.PushOutputText(Text);
+				FTSTicker::GetCoreTicker().Tick(1.0f);
+			}
+			TestEqual(TEXT("NumOutputEvents"), Harness.EventsOfKind(TEXT("output")).Num(), 2);
+
+			Harness.Host.Reset();
+			Agent.PushOutputText(TEXT("after destruction"));
+			FTSTicker::GetCoreTicker().Tick(1.0f);
+			TestEqual(
+				TEXT("NumOutputEventsAfterDestruction"),
+				Harness.EventsOfKind(TEXT("output")).Num(),
+				2);
+		});
+	});
+
 	Describe(TEXT("Close"), [this]() -> void
 	{
 		It(TEXT("Ends the agent and delivers nothing further"), [this]() -> void
@@ -405,6 +632,9 @@ void FAIAssistantAgentProcessHostTest::Define()
 			Harness.Close(OrEmpty(OpenEvents[0].ChannelId));
 			TestEqual(TEXT("NumCloseCalls"), Agent.NumCloseCalls, 1);
 
+			Agent.PushOutputText(TEXT("ignored"));
+			Agent.PushExit(0);
+			Harness.Host->FlushOutput();
 			TestEqual(TEXT("NumEventsAfterClose"), Harness.Events().Num(), 1);
 		});
 	});
@@ -433,6 +663,9 @@ void FAIAssistantAgentProcessHostTest::Define()
 			TestEqual(TEXT("NumCloseCalls[0]"), First.NumCloseCalls, 1);
 			TestEqual(TEXT("NumCloseCalls[1]"), Second.NumCloseCalls, 1);
 
+			First.PushOutputText(TEXT("ignored"));
+			First.PushExit(0);
+			Harness.Host->FlushOutput();
 			TestEqual(TEXT("NumEventsAfterCloseAll"), Harness.Events().Num(), 2);
 
 			Harness.Open(TEXT("9"));

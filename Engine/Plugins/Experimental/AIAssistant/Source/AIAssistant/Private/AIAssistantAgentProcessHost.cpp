@@ -3,6 +3,7 @@
 #include "AIAssistantAgentProcessHost.h"
 
 #include "Containers/StringConv.h"
+#include "Misc/Base64.h"
 #include "Misc/Guid.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
@@ -16,9 +17,14 @@ namespace UE::AIAssistant
 	namespace
 	{
 		const FString OpenedKind(TEXT("opened"));
+		const FString OutputKind(TEXT("output"));
+		const FString ExitedKind(TEXT("exited"));
 		const FString ErrorKind(TEXT("error"));
+		// Batch output on the game-thread ticker to reduce calls across the browser bridge.
+		const float FlushIntervalInSeconds = 0.016f;
 	}
 
+	const int32 FAgentProcessHost::MaxOutputBytesPerFlush = 256 * 1024;
 	const int32 FAgentProcessHost::MaxOpenChannels = 16;
 	const FString FAgentProcessHost::OnAgentProcessEventFunctionName(
 		TEXT("onAgentProcessEvent"));
@@ -53,6 +59,14 @@ namespace UE::AIAssistant
 		UnbindDelegateHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 			UnbindDelegate, UnbindDelegate.AddRaw(this, &FAgentProcessHost::Shutdown));
 
+		FlushTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			TEXT("AI assistant agent output"),
+			FlushIntervalInSeconds,
+			[this](float UnusedDeltaTime) -> bool
+			{
+				FlushOutput();
+				return true;
+			});
 	}
 
 	FAgentProcessHost::~FAgentProcessHost()
@@ -62,6 +76,8 @@ namespace UE::AIAssistant
 
 	void FAgentProcessHost::Shutdown()
 	{
+		FTSTicker::GetCoreTicker().RemoveTicker(FlushTickerHandle);
+		FlushTickerHandle.Reset();
 		// Clear page callbacks before closing channels so they cannot call this host during shutdown.
 		if (AgentProcessDelegate.IsValid())
 		{
@@ -170,6 +186,45 @@ namespace UE::AIAssistant
 		(*Process)->Close();
 		// Explicit closure discards pending output and suppresses further events for this channel.
 		ChannelsById.Remove(ChannelId);
+	}
+
+	void FAgentProcessHost::FlushOutput()
+	{
+		for (auto ChannelIterator = ChannelsById.CreateIterator();
+			ChannelIterator;
+			++ChannelIterator)
+		{
+			if (FlushChannel(ChannelIterator.Key(), *ChannelIterator.Value()))
+			{
+				ChannelIterator.RemoveCurrent();
+			}
+		}
+	}
+
+	bool FAgentProcessHost::FlushChannel(
+		const FString& ChannelId, IAgentProcess& Process)
+	{
+		TArray<uint8> Bytes;
+		const TOptional<int32> ExitCode = Process.ReadOutput(MaxOutputBytesPerFlush, Bytes);
+		if (!Bytes.IsEmpty())
+		{
+			FAgentProcessEvent Event;
+			Event.Kind = OutputKind;
+			Event.ChannelId = ChannelId;
+			Event.Base64 = FBase64::Encode(Bytes);
+			PushEvent(Event);
+		}
+		if (!ExitCode.IsSet())
+		{
+			return false;
+		}
+
+		FAgentProcessEvent Event;
+		Event.Kind = ExitedKind;
+		Event.ChannelId = ChannelId;
+		Event.Code = ExitCode.GetValue();
+		PushEvent(Event);
+		return true;
 	}
 
 	void FAgentProcessHost::PushEvent(const FAgentProcessEvent& Event)
