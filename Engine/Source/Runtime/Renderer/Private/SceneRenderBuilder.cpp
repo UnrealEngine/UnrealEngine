@@ -17,7 +17,6 @@
 #include "SceneViewState.h"
 #include "SceneView.h"
 #include "StateStream/StateStreamGameInterface.h"
-#include "ViewFamilyRenderInputs.h"
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -343,14 +342,14 @@ class FSceneRenderProcessor
 
 	struct FRenderNode : public TIntrusiveDoubleLinkedListNode<FRenderNode>
 	{
-		FRenderNode(FViewFamilyRenderInputs* InInputs, FString&& InName, FSceneRenderFunction&& InFunction, FGroupNode* InGroup)
-			: Inputs(InInputs)
+		FRenderNode(FSceneRenderer* InRenderer, FString&& InName, FSceneRenderFunction&& InFunction, FGroupNode* InGroup)
+			: Renderer(InRenderer)
 			, Name(MoveTemp(InName))
 			, Function(MoveTemp(InFunction))
 			, Group(InGroup)
 		{}
 
-		FViewFamilyRenderInputs* Inputs;
+		FSceneRenderer* Renderer;
 		FString Name;
 		FSceneRenderFunction Function;
 		FGroupNode* Group;
@@ -471,10 +470,10 @@ public:
 		: Scene(InScene)
 	{}
 
-	TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> CreateRenderInputs(
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateSceneRenderers(
 		TConstArrayView<FSceneViewFamily*> ViewFamilies,
 		FHitProxyConsumer* HitProxyConsumer,
-		bool bAllowSplitScreenDebug)
+		bool bAllowSplitScreenDebug) const
 	{
 		if (!ViewFamilies.Num())
 		{
@@ -495,8 +494,10 @@ public:
 		check(SceneInterface);
 		check(SceneInterface->GetRenderScene() == Scene);
 
-		TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> OutInputs;
-		OutInputs.Reserve(ViewFamilies.Num());
+		const EShadingPath ShadingPath = GetFeatureLevelShadingPath(SceneInterface->GetFeatureLevel());
+
+		TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> OutRenderers;
+		OutRenderers.Reserve(ViewFamilies.Num());
 
 		for (FSceneViewFamily* ViewFamily : ViewFamilies)
 		{
@@ -508,19 +509,40 @@ public:
 				ViewExtension->BeginRenderViewFamily(*ViewFamily);
 			}
 
-			FViewFamilyRenderInputs* Inputs = &OwnedInputs.Add_GetRef(MakeShared<FViewFamilyRenderInputs>(*Scene, *ViewFamily, HitProxyConsumer)).Get();
-			OutInputs.Add(Inputs);
-
-			for (auto& ViewExtension : Inputs->ViewFamily.ViewExtensions)
+			if (ShadingPath == EShadingPath::Deferred)
 			{
-				ViewExtension->PostCaptureViewFamily(Inputs->ViewFamily);
+				OutRenderers.Add(new FDeferredShadingSceneRenderer(ViewFamily, HitProxyConsumer));
+			}
+			else
+			{
+				check(ShadingPath == EShadingPath::Mobile);
+				OutRenderers.Add(new FMobileSceneRenderer(ViewFamily, HitProxyConsumer));
+			}
+
+			for (auto& ViewExtension : ViewFamily->ViewExtensions)
+			{
+				ViewExtension->PostCreateSceneRenderer(*ViewFamily, OutRenderers.Last());
 			}
 		}
 
-		for (int32 Index = 0; Index < OutInputs.Num(); ++Index)
+		// Cache the FXSystem for the duration of the scene render
+		// UWorld::CleanupWorldInternal() will mark the system as pending kill on the GameThread and then enqueue a delete command
+		//-TODO: The call to IsPendingKill should no longer be required as we are caching & using within a single render command
+		FFXSystemInterface* FXSystem = nullptr;
+		if (Scene && Scene->FXSystem && !Scene->FXSystem->IsPendingKill())
 		{
-			OutInputs[Index]->LinkHead = OutInputs[0];
-			OutInputs[Index]->LinkNext = Index + 1 < OutInputs.Num() ? OutInputs[Index + 1] : nullptr;
+			FXSystem = Scene->FXSystem;
+		}
+
+		for (FSceneRenderer* Renderer : OutRenderers)
+		{
+			Renderer->Link.Head = OutRenderers[0];
+			Renderer->FXSystem  = FXSystem;
+		}
+
+		for (int32 Index = 1; Index < OutRenderers.Num(); ++Index)
+		{
+			OutRenderers[Index - 1]->Link.Next = OutRenderers[Index];
 		}
 
 	#if UE_ALLOW_SPLITSCREEN_DEBUG
@@ -530,39 +552,7 @@ public:
 		}
 	#endif
 
-		return OutInputs;
-	}
-
-	/** Releases ownership of the inputs this processor created that were never added, so they can outlive its execution. */
-	TArray<TSharedRef<FViewFamilyRenderInputs>> TakeUnaddedInputs()
-	{
-		TArray<TSharedRef<FViewFamilyRenderInputs>> UnaddedInputs;
-		for (int32 Index = OwnedInputs.Num() - 1; Index >= 0; --Index)
-		{
-			if (!RenderInputs.Contains(&OwnedInputs[Index].Get()))
-			{
-				UnaddedInputs.Add(OwnedInputs[Index]);
-				OwnedInputs.RemoveAtSwap(Index, EAllowShrinking::No);
-			}
-		}
-
-	#if DO_CHECK
-		for (const TSharedRef<FViewFamilyRenderInputs>& Inputs : UnaddedInputs)
-		{
-			const bool bIsLinkHeadUnadded = UnaddedInputs.ContainsByPredicate([&Inputs](const TSharedRef<FViewFamilyRenderInputs>& Unadded)
-			{
-				return &Unadded.Get() == Inputs->LinkHead;
-			});
-			checkf(bIsLinkHeadUnadded, TEXT("A flush cannot split linked render inputs: add all of them or none before flushing."));
-		}
-	#endif
-
-		return UnaddedInputs;
-	}
-
-	void AdoptInputs(TArray<TSharedRef<FViewFamilyRenderInputs>>&& Inputs)
-	{
-		OwnedInputs.Append(MoveTemp(Inputs));
+		return OutRenderers;
 	}
 
 	void AddCommand(TUniqueFunction<void()>&& Function)
@@ -570,28 +560,26 @@ public:
 		Ops.Emplace(FOp::FunctionCall(Allocator.Create<TUniqueFunction<void()>>(MoveTemp(Function))));
 	}
 
-	void AddRenderer(FViewFamilyRenderInputs* Inputs, FString&& Name, FSceneRenderFunction&& Function)
+	void AddRenderer(FSceneRenderer* Renderer, FString&& Name, FSceneRenderFunction&& Function)
 	{
-		check(Inputs);
-		check(&Inputs->Scene == Scene);
-		checkf(OwnedInputs.ContainsByPredicate([Inputs](const TSharedRef<FViewFamilyRenderInputs>& Owned) { return &Owned.Get() == Inputs; }),
-			TEXT("Render inputs must be owned by the processor that renders them."));
-		check(Inputs->ViewFamily.Views.Num() > 0);
-		check(Inputs->ViewFamily.Views[0]);
-		checkf(IsCompatible(Inputs->ViewFamily.EngineShowFlags),
+		check(Renderer);
+		check(Renderer->Scene == Scene);
+		check(Renderer->ViewFamily.Views.Num() > 0);
+		check(Renderer->ViewFamily.Views[0]);
+		checkf(IsCompatible(Renderer->ViewFamily.EngineShowFlags),
 			TEXT("Renderer contains show flags that are not compatible with other renderers that were previously added. ")
 			TEXT("Use IsCompatible(...) to check if the show flags are compatible"));
 
-		if (RenderInputs.IsEmpty())
+		if (Renderers.IsEmpty())
 		{
-			CommonShowFlags |= Inputs->ViewFamily.EngineShowFlags.HitProxies ? ESceneRenderCommonShowFlags::HitProxies : ESceneRenderCommonShowFlags::None;
-			CommonShowFlags |= Inputs->ViewFamily.EngineShowFlags.PathTracing ? ESceneRenderCommonShowFlags::PathTracing : ESceneRenderCommonShowFlags::None;
+			CommonShowFlags |= Renderer->ViewFamily.EngineShowFlags.HitProxies ? ESceneRenderCommonShowFlags::HitProxies : ESceneRenderCommonShowFlags::None;
+			CommonShowFlags |= Renderer->ViewFamily.EngineShowFlags.PathTracing ? ESceneRenderCommonShowFlags::PathTracing : ESceneRenderCommonShowFlags::None;
 		}
 
 		FGroupNode* TailGroup = GroupNodes.GetTail();
 
 		FRenderNode* RenderNode = Allocator.Create<FRenderNode>(
-			Inputs,
+			Renderer,
 			MoveTemp(Name),
 			MoveTemp(Function),
 			TailGroup);
@@ -602,7 +590,18 @@ public:
 		}
 
 		Ops.Emplace(FOp::Render(RenderNode));
-		RenderInputs.Emplace(Inputs);
+		Renderers.Emplace(Renderer);
+
+		if (Renderer->ViewFamily.EngineShowFlags.Rendering)
+		{
+			ActiveRenderers.Emplace(Renderer);
+			ActiveViewFamilies.Emplace(&Renderer->ViewFamily);
+			ActiveViews.Reserve(ActiveViews.Num() + Renderer->Views.Num());
+			for (FViewInfo& View : Renderer->Views)
+			{
+				ActiveViews.Emplace(&View);
+			}
+		}
 	}
 
 	void BeginGroup(FString&& Name, ESceneRenderGroupFlags Flags)
@@ -630,7 +629,7 @@ public:
 
 	bool IsCompatible(const FEngineShowFlags& EngineShowFlags)
 	{
-		if (RenderInputs.IsEmpty())
+		if (Renderers.IsEmpty())
 		{
 			return true;
 		}
@@ -675,15 +674,7 @@ private:
 
 	void Cleanup(FRHICommandListImmediate& RHICmdList, FSceneRenderer* SceneRenderer);
 
-	void CreateRenderers_RenderThread();
-
 	FScene* Scene;
-
-	// Every set of inputs this processor created.
-	TArray<TSharedRef<FViewFamilyRenderInputs>, FConcurrentLinearArrayAllocator> OwnedInputs;
-	TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> RenderInputs;
-
-	// Render thread only, filled when the renderers are constructed from the inputs.
 	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> Renderers;
 	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> ActiveRenderers;
 	TArray<FViewFamilyInfo*, FConcurrentLinearArrayAllocator> ActiveViewFamilies;
@@ -706,60 +697,6 @@ private:
 };
 
 FSceneRenderProcessor::FAsyncTasks FSceneRenderProcessor::AsyncTasks;
-
-void FSceneRenderProcessor::CreateRenderers_RenderThread()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSceneRenderProcessor::CreateRenderers);
-	check(IsInRenderingThread());
-
-	Renderers.Reserve(RenderInputs.Num());
-
-	for (FViewFamilyRenderInputs* Inputs : RenderInputs)
-	{
-		FSceneRenderer* Renderer = FSceneRenderer::CreateSceneRenderer_RenderThread(*Inputs);
-		Inputs->Renderer = Renderer;
-		Renderers.Emplace(Renderer);
-	}
-
-	for (FViewFamilyRenderInputs* Inputs : RenderInputs)
-	{
-		checkf(Inputs->LinkHead->Renderer, TEXT("Linked render inputs must be added to the same scene render builder."));
-		Inputs->Renderer->Link.Head = Inputs->LinkHead->Renderer;
-		Inputs->Renderer->Link.Next = Inputs->LinkNext ? Inputs->LinkNext->Renderer : nullptr;
-	}
-
-	for (FViewFamilyRenderInputs* Inputs : RenderInputs)
-	{
-		if (Inputs->LinkHead == Inputs && Inputs->LinkNext)
-		{
-			TArray<const FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> LinkedInputs;
-			for (const FViewFamilyRenderInputs* Linked = Inputs; Linked; Linked = Linked->LinkNext)
-			{
-				LinkedInputs.Emplace(Linked);
-			}
-			FSceneRenderer::PreallocateCrossGPUFences(LinkedInputs);
-		}
-	}
-
-	for (FSceneRenderer* Renderer : Renderers)
-	{
-		for (const FSceneViewExtensionRef& ViewExtension : Renderer->ViewFamily.ViewExtensions)
-		{
-			ViewExtension->PostCreateSceneRenderer_RenderThread(Renderer->ViewFamily, Renderer);
-		}
-
-		if (Renderer->ViewFamily.EngineShowFlags.Rendering)
-		{
-			ActiveRenderers.Emplace(Renderer);
-			ActiveViewFamilies.Emplace(&Renderer->ViewFamily);
-			ActiveViews.Reserve(ActiveViews.Num() + Renderer->Views.Num());
-			for (FViewInfo& View : Renderer->Views)
-			{
-				ActiveViews.Emplace(&View);
-			}
-		}
-	}
-}
 
 static void CleanupSceneRenderer(FSceneRenderer* Renderer)
 {
@@ -840,19 +777,6 @@ void FSceneRenderProcessor::Execute()
 	TOptional<UE::RenderCore::DumpGPU::FDumpScope> GpuDumpScope;
 	TOptional<RenderCaptureInterface::FScopedCapture> GpuCaptureScope;
 
-	for (FViewFamilyRenderInputs* Inputs : RenderInputs)
-	{
-		Inputs->FinalizeCapture();
-	}
-
-	if (!RenderInputs.IsEmpty())
-	{
-		ENQUEUE_RENDER_COMMAND(SceneRenderBuilder_CreateRenderers)([this](FRHICommandListImmediate&)
-		{
-			CreateRenderers_RenderThread();
-		});
-	}
-
 	for (FOp Op : Ops)
 	{
 		switch (Op.Type)
@@ -914,7 +838,7 @@ void FSceneRenderProcessor::Execute()
 				RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, !RenderNode.Name.IsEmpty(), "SceneRender", "SceneRender - %s", RenderNode.Name);
 				RHI_BREADCRUMB_EVENT_CONDITIONAL(RHICmdList, RenderNode.Name.IsEmpty(), "SceneRender");
 
-				FSceneRenderer& Renderer = *RenderNode.Inputs->Renderer;
+				FSceneRenderer& Renderer = *RenderNode.Renderer;
 
 				// Bounds every SceneData task of this render, including resource updates ahead of the scene update; closed before Cleanup releases the renderer's data.
 				TOptional<SceneData::FSyncScope> SceneDataSyncScope;
@@ -928,8 +852,8 @@ void FSceneRenderProcessor::Execute()
 					RenderState.FullPath += RenderNode.Name;
 				}
 
-				const bool bFirstRenderer = !ActiveRenderers.IsEmpty() && &Renderer == ActiveRenderers[0];
-				const bool bLastRenderer  = !ActiveRenderers.IsEmpty() && &Renderer == ActiveRenderers.Last();
+				const bool bFirstRenderer = !ActiveRenderers.IsEmpty() && RenderNode.Renderer == ActiveRenderers[0];
+				const bool bLastRenderer  = !ActiveRenderers.IsEmpty() && RenderNode.Renderer == ActiveRenderers.Last();
 
 				TOptional<FSceneRenderUpdateInputs> SceneUpdateInputs;
 
@@ -978,7 +902,7 @@ void FSceneRenderProcessor::Execute()
 				}
 
 				// The final graph builder is responsible for flushing resources.
-				if (&Renderer == Renderers.Last())
+				if (RenderNode.Renderer == Renderers.Last())
 				{
 					GraphBuilder.SetFlushResourcesRHI();
 				}
@@ -1028,37 +952,37 @@ void FSceneRenderProcessor::Execute()
 struct FSceneRenderBuilder::FPersistentState
 {
 #if DO_CHECK
-	TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> InputsToAdd;
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> RenderersToAdd;
 #endif
 };
 
-TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::CreateRenderInputs(
+TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::CreateSceneRenderers(
 	TConstArrayView<FSceneViewFamily*> ViewFamilies,
 	FHitProxyConsumer* HitProxyConsumer,
 	bool bAllowSplitScreenDebug)
 {
 	LazyInit();
-	TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> RenderInputs = Processor->CreateRenderInputs(ViewFamilies, HitProxyConsumer, bAllowSplitScreenDebug);
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> Renderers = Processor->CreateSceneRenderers(ViewFamilies, HitProxyConsumer, bAllowSplitScreenDebug);
 
 #if DO_CHECK
-	PersistentState->InputsToAdd.Append(RenderInputs);
+	PersistentState->RenderersToAdd.Append(Renderers);
 #endif
 
-	return RenderInputs;
+	return Renderers;
 }
 
-FViewFamilyRenderInputs* FSceneRenderBuilder::CreateRenderInputs(FSceneViewFamily* ViewFamily)
+FSceneRenderer* FSceneRenderBuilder::CreateSceneRenderer(FSceneViewFamily* ViewFamily)
 {
 	const bool bAllowSplitScreenDebug = false;
-	return CreateRenderInputs(MakeArrayView({ ViewFamily }), nullptr, bAllowSplitScreenDebug)[0];
+	return CreateSceneRenderers(MakeArrayView({ ViewFamily }), nullptr, bAllowSplitScreenDebug)[0];
 }
 
-TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::CreateLinkedRenderInputs(
+TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> FSceneRenderBuilder::CreateLinkedSceneRenderers(
 	TConstArrayView<FSceneViewFamily*> ViewFamilies,
 	FHitProxyConsumer* HitProxyConsumer)
 {
 	const bool bAllowSplitScreenDebug = true;
-	return CreateRenderInputs(ViewFamilies, HitProxyConsumer, bAllowSplitScreenDebug);
+	return CreateSceneRenderers(ViewFamilies, HitProxyConsumer, bAllowSplitScreenDebug);
 }
 
 FSceneRenderBuilder::FSceneRenderBuilder(FSceneInterface* InScene)
@@ -1071,7 +995,7 @@ FSceneRenderBuilder::~FSceneRenderBuilder()
 	if (PersistentState)
 	{
 #if DO_CHECK
-		checkf(PersistentState->InputsToAdd.IsEmpty(), TEXT("FSceneRenderBuilder::Execute called but %d render inputs were not added."), PersistentState->InputsToAdd.Num());
+		checkf(PersistentState->RenderersToAdd.IsEmpty(), TEXT("FSceneRenderBuilder::Execute called but %d renderers were not added."), PersistentState->RenderersToAdd.Num());
 #endif
 		delete PersistentState;
 		PersistentState = nullptr;
@@ -1104,26 +1028,26 @@ void FSceneRenderBuilder::AddCommand(TUniqueFunction<void()>&& Function)
 #endif
 }
 
-void FSceneRenderBuilder::AddRenderer(FViewFamilyRenderInputs* Inputs, FString&& Name, FSceneRenderFunction&& Function)
+void FSceneRenderBuilder::AddRenderer(FSceneRenderer* Renderer, FString&& Name, FSceneRenderFunction&& Function)
 {
 #if !USE_NULL_RHI
 	LazyInit();
 
 #if DO_CHECK
-	bool bFoundInputs = false;
-	for (int32 Index = 0; Index < PersistentState->InputsToAdd.Num(); ++Index)
+	bool bFoundRenderer = false;
+	for (int32 Index = 0; Index < PersistentState->RenderersToAdd.Num(); ++Index)
 	{
-		if (PersistentState->InputsToAdd[Index] == Inputs)
+		if (PersistentState->RenderersToAdd[Index] == Renderer)
 		{
-			PersistentState->InputsToAdd.RemoveAtSwap(Index, EAllowShrinking::No);
-			bFoundInputs = true;
+			PersistentState->RenderersToAdd.RemoveAtSwap(Index, EAllowShrinking::No);
+			bFoundRenderer = true;
 			break;
 		}
 	}
-	checkf(bFoundInputs, TEXT("Render inputs being added were not created with this scene render builder or are being added twice."));
+	checkf(bFoundRenderer, TEXT("Renderer being added was not created with this scene render builder or is being added twice."));
 #endif
 
-	Processor->AddRenderer(Inputs, MoveTemp(Name), MoveTemp(Function));
+	Processor->AddRenderer(Renderer, MoveTemp(Name), MoveTemp(Function));
 #endif
 }
 
@@ -1147,23 +1071,6 @@ void FSceneRenderBuilder::EndGroup()
 	checkf(Processor, TEXT("EndGroup called on an empty scene render builder."));
 	Processor->EndGroup();
 #endif
-}
-
-void FSceneRenderBuilder::FlushIfIncompatible(const FEngineShowFlags& EngineShowFlags)
-{
-	if (!IsCompatible(EngineShowFlags))
-	{
-		// Inputs created but not added yet render with the next processor.
-		TArray<TSharedRef<FViewFamilyRenderInputs>> UnaddedInputs = Processor->TakeUnaddedInputs();
-
-		Execute();
-
-		if (!UnaddedInputs.IsEmpty())
-		{
-			LazyInit();
-			Processor->AdoptInputs(MoveTemp(UnaddedInputs));
-		}
-	}
 }
 
 void FSceneRenderBuilder::Execute()

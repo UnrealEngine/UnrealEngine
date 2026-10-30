@@ -34,7 +34,6 @@
 #include "ScreenPass.h"
 #include "PostProcess/TemporalAA.h"
 #include "SceneRenderBuilder.h"
-#include "ViewFamilyRenderInputs.h"
 
 class FComposeMeshEdgesPS : public FGlobalShader
 {
@@ -271,9 +270,9 @@ public:
 			});
 	}
 
-	virtual void PostCaptureViewFamily(FSceneViewFamily& InViewFamily) override
+	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* Renderer) override
 	{
-		RenderMeshEdges(InViewFamily);
+		RenderMeshEdges(static_cast<FSceneRenderer*>(Renderer)->ViewFamily);
 	}
 
 	inline static TSharedPtr<FMeshEdgesExtension,ESPMode::ThreadSafe> Instance = nullptr;
@@ -321,33 +320,33 @@ static void SetupCaptureViewFamily(const FSceneViewFamily& ViewFamily, const FMe
 	Settings.OnBeforeWireframeRender(Context);
 }
 
-static FViewFamilyRenderInputs* CreateRenderInputs(FSceneRenderBuilder& SceneRenderBuilder, FSceneViewFamilyContext& CaptureViewFamily,	bool bReverseCulling)
+static FSceneRenderer* CreateSceneRenderer(FSceneRenderBuilder& SceneRenderBuilder, FSceneViewFamilyContext& CaptureViewFamily,	bool bReverseCulling)
 {
-	FViewFamilyRenderInputs* RenderInputs = SceneRenderBuilder.CreateRenderInputs(&CaptureViewFamily);
+	FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&CaptureViewFamily);
 
 	for (const FSceneViewExtensionRef& Extension : CaptureViewFamily.ViewExtensions)
 	{
 		Extension->SetupViewFamily(CaptureViewFamily);
 	}
 
-	for (FViewRenderInputs& ViewInputs : RenderInputs->Views)
+	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer->Views.Num(); ++ViewIndex)
 	{
-		FSceneView& View = *ViewInputs.View;
-		View.bAllowTemporalJitter = false;
-		View.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::RawOutput;
+		FViewInfo& ViewInfo = SceneRenderer->Views[ViewIndex];
+		ViewInfo.bAllowTemporalJitter = false;
+		ViewInfo.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::RawOutput;
 
 		if (bReverseCulling)
 		{
-			View.bReverseCulling = !View.bReverseCulling;
+			ViewInfo.bReverseCulling = !ViewInfo.bReverseCulling;
 		}
 
 		for (const FSceneViewExtensionRef& Extension : CaptureViewFamily.ViewExtensions)
 		{
-			Extension->SetupView(CaptureViewFamily, View);
+			Extension->SetupView(CaptureViewFamily, ViewInfo);
 		}
 	}
 
-	return RenderInputs;
+	return SceneRenderer;
 }
 
 static FSceneRenderFunction MakeSceneRenderFunction(FMeshEdgesViewFamilyData* ViewFamilyData, 
@@ -468,14 +467,14 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 	if (bShowBackfaceEdges)
 	{
 		SetupCaptureViewFamily(ViewFamily, Settings, *BackfaceCaptureViewFamily);
-		FViewFamilyRenderInputs* BackfaceRenderInputs = CreateRenderInputs(SceneRenderBuilder, *BackfaceCaptureViewFamily, /*bReverseCulling=*/true);
-		SceneRenderBuilder.AddRenderer(BackfaceRenderInputs, TEXT("RenderMeshEdgesBackface"),
+		FSceneRenderer* BackfaceRenderer = CreateSceneRenderer(SceneRenderBuilder, *BackfaceCaptureViewFamily, /*bReverseCulling=*/true);
+		SceneRenderBuilder.AddRenderer(BackfaceRenderer, TEXT("RenderMeshEdgesBackface"),
 			MakeSceneRenderFunction(ViewFamilyData, ViewFamilyData->WireframeColor.Get(), ViewFamilyData->WireframeBackfaceDepth.Get()));
 	}
 
 	SetupCaptureViewFamily(ViewFamily, Settings, CaptureViewFamily);
-	FViewFamilyRenderInputs* FrontRenderInputs = CreateRenderInputs(SceneRenderBuilder, CaptureViewFamily, /*bReverseCulling=*/false);
-	SceneRenderBuilder.AddRenderer(FrontRenderInputs, TEXT("RenderMeshEdges"),
+	FSceneRenderer* FrontRenderer = CreateSceneRenderer(SceneRenderBuilder, CaptureViewFamily, /*bReverseCulling=*/false);
+	SceneRenderBuilder.AddRenderer(FrontRenderer, TEXT("RenderMeshEdges"),
 		MakeSceneRenderFunction(ViewFamilyData, ViewFamilyData->WireframeColor.Get(), ViewFamilyData->WireframeDepth.Get()));
 }
 

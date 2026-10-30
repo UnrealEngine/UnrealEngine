@@ -37,12 +37,12 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// ISceneRenderBuilder Overrides
 
-	RENDERER_API FViewFamilyRenderInputs* CreateRenderInputs(FSceneViewFamily* ViewFamily) override;
-	RENDERER_API TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> CreateLinkedRenderInputs(
+	RENDERER_API FSceneRenderer* CreateSceneRenderer(FSceneViewFamily* ViewFamily) override;
+	RENDERER_API TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateLinkedSceneRenderers(
 		TConstArrayView<FSceneViewFamily*> ViewFamilies,
 		FHitProxyConsumer* HitProxyConsumer) override;
 	RENDERER_API void AddCommand(TUniqueFunction<void()>&& Function) override;
-	RENDERER_API void AddRenderer(FViewFamilyRenderInputs* Inputs, FString&& Name, FSceneRenderFunction&& Function) override;
+	RENDERER_API void AddRenderer(FSceneRenderer* Renderer, FString&& Name, FSceneRenderFunction&& Function) override;
 	using ISceneRenderBuilder::AddRenderer;
 	RENDERER_API bool IsCompatible(const FEngineShowFlags& EngineShowFlags) const override;
 	RENDERER_API void Execute() override;
@@ -50,8 +50,13 @@ public:
 
 	//////////////////////////////////////////////////////////////////////////
 
-	/** Executes the renderers added so far if the show flags are incompatible with them. Inputs created but not added yet stay valid. */
-	RENDERER_API void FlushIfIncompatible(const FEngineShowFlags& EngineShowFlags);
+	void FlushIfIncompatible(const FEngineShowFlags& EngineShowFlags)
+	{
+		if (!IsCompatible(EngineShowFlags))
+		{
+			Execute();
+		}
+	}
 
 	static void WaitForAsyncCleanupTask();
 	static void WaitForAsyncDeleteTask();
@@ -63,7 +68,7 @@ private:
 	void BeginGroup(FString&& Name, ESceneRenderGroupFlags Flags) override;
 	void EndGroup() override;
 
-	TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> CreateRenderInputs(
+	TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateSceneRenderers(
 		TConstArrayView<FSceneViewFamily*> ViewFamilies,
 		FHitProxyConsumer* HitProxyConsumer,
 		bool bAllowSplitScreenDebug);

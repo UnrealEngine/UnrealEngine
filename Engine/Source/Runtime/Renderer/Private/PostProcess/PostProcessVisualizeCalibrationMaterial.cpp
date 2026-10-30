@@ -3,7 +3,6 @@
 #include "PostProcess/PostProcessVisualizeCalibrationMaterial.h"
 #include "EngineGlobals.h"
 #include "SceneView.h"
-#include "SceneRendering.h"
 
 static bool IsPostProcessVisualizeCalibrationColorMaterialEnabled(const FSceneView& View)
 {
@@ -26,20 +25,20 @@ bool IsPostProcessVisualizeCalibrationMaterialEnabled(const FSceneView& View)
 }
 
 // Returns whether the Calibration custom material pass needs to render on screen.
-const FMaterialRenderProxy* GetPostProcessVisualizeCalibrationMaterialProxy(const FViewInfo& View)
+const UMaterialInterface* GetPostProcessVisualizeCalibrationMaterialInterface(const FSceneView& View)
 {
 	if (IsPostProcessVisualizeCalibrationColorMaterialEnabled(View))
 	{
-		return View.GetPostProcessRenderInputs().VisualizeCalibrationColorMaterial.MaterialProxy;
+		return View.FinalPostProcessSettings.VisualizeCalibrationColorMaterial;
 	}
 	else if (IsPostProcessVisualizeCalibrationGrayscaleMaterialEnabled(View))
 	{
-		return View.GetPostProcessRenderInputs().VisualizeCalibrationGrayscaleMaterial.MaterialProxy;
+		return View.FinalPostProcessSettings.VisualizeCalibrationGrayscaleMaterial;
 	}
 	else if (IsPostProcessVisualizeCalibrationCustomMaterialEnabled(View))
 	{
-		return View.GetPostProcessRenderInputs().VisualizeCalibrationCustomMaterial.MaterialProxy;
+		return View.FinalPostProcessSettings.VisualizeCalibrationCustomMaterial;
 	}
 
-	return nullptr;
+	return NULL;
 }

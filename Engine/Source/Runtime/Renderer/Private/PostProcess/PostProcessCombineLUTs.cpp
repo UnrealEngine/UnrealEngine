@@ -6,7 +6,6 @@
 #include "Engine/VolumeTexture.h"
 #include "Engine/Texture.h"
 #include "PostProcess/PostProcessTonemap.h"
-#include "PostProcess/PostProcessRenderInputs.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "VolumeRendering.h"
 #include "GlobalRenderResources.h"
@@ -377,6 +376,13 @@ float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETo
 	return LUTMax;
 }
 
+uint32 GenerateFinalLookTransformTable(
+	const FFinalPostProcessSettings& Settings,
+	TArrayView<const FTexture*> OutTextures,
+	TArrayView<float> OutGridSizes,
+	TArrayView<float> OutWeights,
+	float& OutNeutralWeight);
+
 struct FCachedLUTSettings
 {
 	EShaderPlatform ShaderPlatform = GMaxRHIShaderPlatform;
@@ -452,15 +458,9 @@ struct FCachedLUTSettings
 			uint32 LookTransformCount = 0;
 			if (bColorGradingEnabled)
 			{
-				const FPostProcessRenderInputs& RenderInputs = View.GetPostProcessRenderInputs();
-				LookTransformCount = FMath::Min<uint32>(RenderInputs.LookTransformLUTs.Num(), GMaxLookTransformBlendCount);
-				for (uint32 Index = 0; Index < LookTransformCount; ++Index)
-				{
-					LookTransformTextures[Index] = RenderInputs.LookTransformLUTs[Index].Texture;
-					LookTransformGridSizes[Index] = RenderInputs.LookTransformLUTs[Index].GridSize;
-					LookTransformWeights[Index] = RenderInputs.LookTransformLUTs[Index].Weight;
-				}
-				LookTransformNeutralWeight = RenderInputs.LookTransformNeutralWeight;
+				LookTransformCount = GenerateFinalLookTransformTable(
+					View.FinalPostProcessSettings, LookTransformTextures, LookTransformGridSizes, LookTransformWeights,
+					LookTransformNeutralWeight);
 			}
 
 			for (uint32 Index = 0; Index < GMaxLookTransformBlendCount; ++Index)
@@ -779,7 +779,7 @@ void FSceneViewState::ClearInnerTonemappingLUT()
 	InnerLUTRenderTarget.SafeRelease();
 }
 
-static uint32 GenerateFinalTable(const FFinalPostProcessSettings& Settings, const FTexture* OutTextures[], float OutWeights[], uint32 MaxCount)
+uint32 GenerateFinalTable(const FFinalPostProcessSettings& Settings, const FTexture* OutTextures[], float OutWeights[], uint32 MaxCount)
 {
 	// Find the n strongest contributors, drop small contributors.
 	uint32 LocalCount = 1;
@@ -882,7 +882,7 @@ static uint32 GenerateFinalTable(const FFinalPostProcessSettings& Settings, cons
  * Keeps the strongest valid Look Transforms with weights of at least 1/512, up to the output capacity.
  * Excluded contributions become neutral. Normalizes retained and neutral weights to sum to 1.
  */
-static uint32 GenerateFinalLookTransformTable(
+uint32 GenerateFinalLookTransformTable(
 	const FFinalPostProcessSettings& Settings,
 	TArrayView<const FTexture*> OutTextures,
 	TArrayView<float> OutGridSizes,
@@ -970,38 +970,6 @@ static uint32 GenerateFinalLookTransformTable(
 	return LocalCount;
 }
 
-void CaptureColorGradingLUTs(const FFinalPostProcessSettings& Settings, FPostProcessRenderInputs& OutInputs)
-{
-	check(IsInGameThread());
-
-	const FTexture* Textures[GMaxLUTBlendCount];
-	float Weights[GMaxLUTBlendCount];
-	const uint32 BlendCount = GenerateFinalTable(Settings, Textures, Weights, GMaxLUTBlendCount);
-
-	OutInputs.ColorGradingLUTs.Reset(BlendCount);
-	for (uint32 Index = 0; Index < BlendCount; ++Index)
-	{
-		FPostProcessLUTRenderInput& LUT = OutInputs.ColorGradingLUTs.AddDefaulted_GetRef();
-		LUT.Texture = Textures[Index];
-		LUT.Weight = Weights[Index];
-	}
-
-	const FTexture* LookTransformTextures[GMaxLookTransformBlendCount] = {};
-	float LookTransformGridSizes[GMaxLookTransformBlendCount] = {};
-	float LookTransformWeights[GMaxLookTransformBlendCount] = {};
-	const uint32 LookTransformCount = GenerateFinalLookTransformTable(
-		Settings, LookTransformTextures, LookTransformGridSizes, LookTransformWeights, OutInputs.LookTransformNeutralWeight);
-
-	OutInputs.LookTransformLUTs.Reset(LookTransformCount);
-	for (uint32 Index = 0; Index < LookTransformCount; ++Index)
-	{
-		FPostProcessLUTRenderInput& LUT = OutInputs.LookTransformLUTs.AddDefaulted_GetRef();
-		LUT.Texture = LookTransformTextures[Index];
-		LUT.Weight = LookTransformWeights[Index];
-		LUT.GridSize = LookTransformGridSizes[Index];
-	}
-}
-
 FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
 	// The LUT textures belong to the eye adaptation view state, which every view sharing its exposure also uses, so the
@@ -1030,13 +998,7 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 	// Standard ACES bypasses legacy color grading texture LUTs, so keep the neutral table to avoid unnecessary cache invalidation.
 	if (ViewFamily.EngineShowFlags.ColorGrading && GetTonemappingMethod(View.FinalPostProcessSettings) != ETonemappingMethod::StandardACES)
 	{
-		const TArray<FPostProcessLUTRenderInput, TInlineAllocator<5>>& ColorGradingLUTs = View.GetPostProcessRenderInputs().ColorGradingLUTs;
-		ColorGradingBlendCount = FMath::Min<uint32>(ColorGradingLUTs.Num(), GMaxLUTBlendCount);
-		for (uint32 Index = 0; Index < ColorGradingBlendCount; ++Index)
-		{
-			LocalTextures[Index] = ColorGradingLUTs[Index].Texture;
-			LocalWeights[Index] = ColorGradingLUTs[Index].Weight;
-		}
+		ColorGradingBlendCount = GenerateFinalTable(View.FinalPostProcessSettings, LocalTextures, LocalWeights, GMaxLUTBlendCount);
 	}
 
 	const EDisplayOutputFormat OutputDevice = ViewFamily.RenderTarget->GetDisplayOutputFormat();

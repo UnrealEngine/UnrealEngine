@@ -52,7 +52,6 @@
 #include "RenderCaptureInterface.h"
 #include "CustomRenderPassSceneCapture.h"
 #include "SceneRenderBuilder.h"
-#include "ViewFamilyRenderInputs.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Engine/PostProcessUtils.h"
@@ -897,7 +896,7 @@ void SetupSceneViewExtensionsForSceneCapture(
 	}
 }
 
-static FViewFamilyRenderInputs* CreateRenderInputsForSceneCapture(
+static FSceneRenderer* CreateSceneRendererForSceneCapture(
 	ISceneRenderBuilder& SceneRenderBuilder,
 	FScene* Scene,
 	USceneCaptureComponent* SceneCaptureComponent,
@@ -1097,7 +1096,7 @@ static FViewFamilyRenderInputs* CreateRenderInputsForSceneCapture(
 	// Call SetupViewFamily & SetupView on scene view extensions before renderer creation
 	SetupSceneViewExtensionsForSceneCapture(ViewFamily, Views);
 
-	return SceneRenderBuilder.CreateRenderInputs(&ViewFamily);
+	return SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
 }
 
 } // namespace UE::Renderer::SceneCapture::Private
@@ -1499,7 +1498,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			SceneRendererCreationFlags |= ESceneRendererCreationFlags::OverrideVirtualTextureThrottle;
 		}
 
-		FViewFamilyRenderInputs* RenderInputs = CreateRenderInputsForSceneCapture(
+		FSceneRenderer* SceneRenderer = CreateSceneRendererForSceneCapture(
 			SceneRenderBuilder,
 			this, 
 			CaptureComponent, 
@@ -1515,25 +1514,23 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			CaptureComponent->PostProcessBlendWeight,
 			CaptureComponent->GetViewOwner());
 
-		check(RenderInputs != nullptr);
+		check(SceneRenderer != nullptr);
 
-		RenderInputs->Views[0].bSceneCaptureMainViewJitter = EnumHasAnyFlags(SceneRendererCreationFlags, ESceneRendererCreationFlags::CopyMainViewTemporalSettings2D);
-		RenderInputs->Views[0].bFogOnlyOnRenderedOpaque = CaptureComponent->bConsiderUnrenderedOpaquePixelAsFullyTranslucent;
+		SceneRenderer->Views[0].bSceneCaptureMainViewJitter = EnumHasAnyFlags(SceneRendererCreationFlags, ESceneRendererCreationFlags::CopyMainViewTemporalSettings2D);
+		SceneRenderer->Views[0].bFogOnlyOnRenderedOpaque = CaptureComponent->bConsiderUnrenderedOpaquePixelAsFullyTranslucent;
 
-		RenderInputs->ViewFamily.SceneCaptureCompositeMode = CaptureComponent->CompositeMode;
-
-		const FFinalPostProcessSettings& FinalPostProcessSettings = RenderInputs->Views[0].View->FinalPostProcessSettings;
+		SceneRenderer->ViewFamily.SceneCaptureCompositeMode = CaptureComponent->CompositeMode;
 
 		// Need view state to be allocated for Lumen, as it requires persistent data.  This means
 		// "bCaptureEveryFrame" or "bAlwaysPersistRenderingState" must be enabled.
 		FSceneViewState* ViewState = GetSceneViewState(CaptureComponent->GetViewState(0));
 
 		if (ViewState &&
-			(FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen ||
-			 FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen))
+			(SceneRenderer->Views[0].FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen ||
+			 SceneRenderer->Views[0].FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen))
 		{
 			// It's OK to call these every frame -- they are no-ops if the correct data is already there
-			ViewState->AddLumenSceneData(this, FinalPostProcessSettings.LumenSurfaceCacheResolution);
+			ViewState->AddLumenSceneData(this, SceneRenderer->Views[0].FinalPostProcessSettings.LumenSurfaceCacheResolution);
 		}
 		else if (ViewState)
 		{
@@ -1612,7 +1609,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 		SCENE_RENDER_GROUP_SCOPE(SceneRenderBuilder, MoveTemp(EventName), SceneRenderGroupFlags);
 
 		SceneRenderBuilder.AddRenderer(
-			RenderInputs,
+			SceneRenderer,
 			[
 				  TextureRenderTargetResource
 				, TextureRenderTarget
@@ -1873,7 +1870,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 			FMatrix ProjectionMatrix;
 			ComputeProjectionMatrix(TargetFace, ViewRotationMatrix, ProjectionMatrix);
 
-			FViewFamilyRenderInputs* RenderInputs = CreateRenderInputsForSceneCapture(
+			FSceneRenderer* SceneRenderer = CreateSceneRendererForSceneCapture(
 				SceneRenderBuilder,
 				this,
 				CaptureComponent,
@@ -1890,7 +1887,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				CaptureComponent->GetViewOwner(),
 				FaceIndex);
 
-			SceneRenderBuilder.AddRenderer(RenderInputs, FString::Printf(TEXT("CubeFace[%d]"), FaceIndex),
+			SceneRenderBuilder.AddRenderer(SceneRenderer, FString::Printf(TEXT("CubeFace[%d]"), FaceIndex),
 				[
 					TextureRenderTarget
 					, TargetFace
@@ -2049,7 +2046,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		FReflectionEnvironmentSceneData& ReflectionSceneData = GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
 		TUniquePtr<FCubeFaceRenderTarget> CubeFaceTarget = MakeUnique<FCubeFaceRenderTarget>(TextureRenderTarget, bIsAmbientLightingVolumeRuntimeCapture ? &ReflectionSceneData.RuntimeCaptureTarget : nullptr, CaptureSize);
 
-		// Copied from CreateRenderInputsForSceneCapture
+		// Copied from CreateSceneRendererForSceneCapture
 		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
 			CubeFaceTarget.Get(),
 			this,
@@ -2095,26 +2092,25 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 		// Call SetupViewFamily & SetupView on scene view extensions before renderer creation
 		SetupSceneViewExtensionsForSceneCapture(ViewFamily, Views);
 
-		FViewFamilyRenderInputs* RenderInputs = SceneRenderBuilder.CreateRenderInputs(&ViewFamily);
-		const FFinalPostProcessSettings& FinalPostProcessSettings = RenderInputs->Views[0].View->FinalPostProcessSettings;
+		FSceneRenderer* SceneRenderer = SceneRenderBuilder.CreateSceneRenderer(&ViewFamily);
 
 		// Need view state to be allocated for Lumen, as it requires persistent data.  This means
 		// "bCaptureEveryFrame" or "bAlwaysPersistRenderingState" must be enabled.
 		FSceneViewState* ViewState = GetSceneViewState(CaptureComponent->GetViewState(0));
 
 		if (ViewState &&
-			(FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen ||
-				FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen))
+			(SceneRenderer->Views[0].FinalPostProcessSettings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen ||
+				SceneRenderer->Views[0].FinalPostProcessSettings.ReflectionMethod == EReflectionMethod::Lumen))
 		{
 			// It's OK to call these every frame -- they are no-ops if the correct data is already there
-			ViewState->AddLumenSceneData(this, FinalPostProcessSettings.LumenSurfaceCacheResolution);
+			ViewState->AddLumenSceneData(this, SceneRenderer->Views[0].FinalPostProcessSettings.LumenSurfaceCacheResolution);
 		}
 		else if (ViewState)
 		{
 			ViewState->RemoveLumenSceneData(this);
 		}
 
-		SceneRenderBuilder.AddRenderer(RenderInputs,
+		SceneRenderBuilder.AddRenderer(SceneRenderer,
 			[
 				CubeFaceTarget = MoveTemp(CubeFaceTarget)
 				, TextureRenderTarget

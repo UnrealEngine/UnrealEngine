@@ -9,7 +9,7 @@
 #include "MaterialCachedData.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialExpressionOutlineLerp.h"
-#include "PostProcess/PostProcessRenderInputs.h"
+#include "Materials/MaterialInterface.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
 
@@ -137,23 +137,23 @@ static FOutlineMaterialConstants GetTSROutlineMaterialConstants(const FViewInfo&
 	return Constants;
 }
 
-const FPostProcessMaterialRenderInput* FindOutlineMaterial(const FViewInfo& View, bool bManualStencilTest, TArrayView<const FPostProcessMaterialRenderInput* const> BeforeDOF, TArrayView<const FPostProcessMaterialRenderInput* const> AfterDOF, FOutlineMaterialConstants& OutConstants, bool& bOutStencilTest)
+const UMaterialInterface* FindOutlineMaterial(const FViewInfo& View, bool bManualStencilTest, TArrayView<const UMaterialInterface* const> BeforeDOF, TArrayView<const UMaterialInterface* const> AfterDOF, FOutlineMaterialConstants& OutConstants, bool& bOutStencilTest)
 {
 	bOutStencilTest = false;
-	for (TArrayView<const FPostProcessMaterialRenderInput* const> Chain : { BeforeDOF, AfterDOF })
+	for (TArrayView<const UMaterialInterface* const> Chain : { BeforeDOF, AfterDOF })
 	{
-		for (const FPostProcessMaterialRenderInput* MaterialInput : Chain)
+		for (const UMaterialInterface* MaterialInterface : Chain)
 		{
-			if (!MaterialInput || !MaterialInput->bIsPostProcessMaterial)
+			if (!MaterialInterface || !MaterialInterface->IsPostProcessMaterial())
 			{
 				continue;
 			}
 			// The material the post process pass will draw.
-			const FMaterial* Material = GetPostProcessMaterialToRender(View, bManualStencilTest, MaterialInput->MaterialProxy);
+			const FMaterial* Material = GetPostProcessMaterialToRender(View, bManualStencilTest, MaterialInterface);
 			if (Material && HasOutlineMaterialNode(*Material) && !Material->GetBlendableOutputAlpha())
 			{
 				// Only materials that write the scene color; a UserSceneTexture writer's lines never reach it.
-				const FMaterialRenderProxy* MaterialRenderProxy = MaterialInput->MaterialProxy;
+				const FMaterialRenderProxy* MaterialRenderProxy = MaterialInterface->GetRenderProxy();
 				const FName UserSceneTextureOutput = MaterialRenderProxy->GetUserSceneTextureOutput(Material);
 				if (!(UserSceneTextureOutput.IsNone() || UserSceneTextureOutput == FName(TEXT("SceneColor"))))
 				{
@@ -161,7 +161,7 @@ const FPostProcessMaterialRenderInput* FindOutlineMaterial(const FViewInfo& View
 				}
 				OutConstants = GetTSROutlineMaterialConstants(View, MaterialRenderProxy, *Material);
 				bOutStencilTest = Material->IsStencilTestEnabled();
-				return MaterialInput;
+				return MaterialInterface;
 			}
 		}
 	}

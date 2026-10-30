@@ -10,8 +10,6 @@
 #include "FinalPostProcessSettings.h"
 #include "ShaderParameterMacros.h"
 
-class FTexture;
-
 /** Shader parameters needed for deferred passes sampling the ambient cube map. */
 BEGIN_SHADER_PARAMETER_STRUCT(FAmbientCubemapParameters, )
 	SHADER_PARAMETER(FLinearColor, AmbientCubemapColor)
@@ -20,5 +18,4 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAmbientCubemapParameters, )
 	SHADER_PARAMETER_SAMPLER(SamplerState, AmbientCubemapSampler)
 END_SHADER_PARAMETER_STRUCT()
 
-/** AmbientCubemapResource is the entry's cubemap resource captured on the game thread (FPostProcessRenderInputs::AmbientCubemaps). */
-void SetupAmbientCubemapParameters(const FFinalPostProcessSettings::FCubemapEntry& Entry, const FTexture* AmbientCubemapResource, FAmbientCubemapParameters* OutParameters);
+void SetupAmbientCubemapParameters(const FFinalPostProcessSettings::FCubemapEntry& Entry, FAmbientCubemapParameters* OutParameters);

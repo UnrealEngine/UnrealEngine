@@ -211,24 +211,29 @@ static FMobileCustomDepthStencilUsage GetCustomDepthStencilUsage(const FViewInfo
 		if (!CustomDepthStencilUsage.bSamplesCustomStencil)
 		{
 			// Find out whether post-process materials use CustomDepth/Stencil lookups
-			for (const FPostProcessMaterialRenderInput& PostProcessMaterial : View.GetPostProcessRenderInputs().Materials)
+			const FBlendableManager& BlendableManager = View.FinalPostProcessSettings.BlendableManager;
+			FBlendableEntry* BlendableIt = nullptr;
+			while (FPostProcessMaterialNode* DataPtr = BlendableManager.IterateBlendables<FPostProcessMaterialNode>(BlendableIt))
 			{
-				const FMaterialRenderProxy* Proxy = PostProcessMaterial.MaterialProxy;
-				check(Proxy);
-
-				const FMaterial& Material = Proxy->GetIncompleteMaterialWithFallback(View.GetFeatureLevel());
-				const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
-				bool bUsesCustomDepth = MaterialShaderMap->UsesSceneTexture(PPI_CustomDepth);
-				bool bUsesCustomStencil = MaterialShaderMap->UsesSceneTexture(PPI_CustomStencil);
-				if (Material.IsStencilTestEnabled() || bUsesCustomDepth || bUsesCustomStencil)
+				if (DataPtr->IsValid())
 				{
-					CustomDepthStencilUsage.bUsesCustomDepthStencil |= true;
-				}
+					FMaterialRenderProxy* Proxy = DataPtr->GetMaterialInterface()->GetRenderProxy();
+					check(Proxy);
 
-				if (bUsesCustomStencil)
-				{
-					CustomDepthStencilUsage.bSamplesCustomStencil |= true;
-					break;
+					const FMaterial& Material = Proxy->GetIncompleteMaterialWithFallback(View.GetFeatureLevel());
+					const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
+					bool bUsesCustomDepth = MaterialShaderMap->UsesSceneTexture(PPI_CustomDepth);
+					bool bUsesCustomStencil = MaterialShaderMap->UsesSceneTexture(PPI_CustomStencil);
+					if (Material.IsStencilTestEnabled() || bUsesCustomDepth || bUsesCustomStencil)
+					{
+						CustomDepthStencilUsage.bUsesCustomDepthStencil |= true;
+					}
+
+					if (bUsesCustomStencil)
+					{
+						CustomDepthStencilUsage.bSamplesCustomStencil |= true;
+						break;
+					}
 				}
 			}
 		}
@@ -430,16 +435,22 @@ static bool PostProcessUsesSceneDepth(const FViewInfo& View)
 	}
 	
 	// Find out whether post-process materials use CustomDepth/Stencil lookups
-	for (const FPostProcessMaterialRenderInput& PostProcessMaterial : View.GetPostProcessRenderInputs().Materials)
-	{
-		const FMaterialRenderProxy* Proxy = PostProcessMaterial.MaterialProxy;
-		check(Proxy);
+	const FBlendableManager& BlendableManager = View.FinalPostProcessSettings.BlendableManager;
+	FBlendableEntry* BlendableIt = nullptr;
 
-		const FMaterial& Material = Proxy->GetIncompleteMaterialWithFallback(View.GetFeatureLevel());
-		const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
-		if (MaterialShaderMap->UsesSceneTexture(PPI_SceneDepth))
+	while (FPostProcessMaterialNode* DataPtr = BlendableManager.IterateBlendables<FPostProcessMaterialNode>(BlendableIt))
+	{
+		if (DataPtr->IsValid())
 		{
-			return true;
+			FMaterialRenderProxy* Proxy = DataPtr->GetMaterialInterface()->GetRenderProxy();
+			check(Proxy);
+
+			const FMaterial& Material = Proxy->GetIncompleteMaterialWithFallback(View.GetFeatureLevel());
+			const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
+			if (MaterialShaderMap->UsesSceneTexture(PPI_SceneDepth))
+			{
+				return true;
+			}
 		}
 	}
 	
@@ -489,6 +500,16 @@ static void GetRenderViews(TArrayView<FViewInfo> InViews, int32 DecalViewOffset,
 	}
 }
 
+static bool IsShadowOnlyTimeslice_GT(const FSceneViewFamily* InViewFamily, FScene* Scene)
+{
+	check(IsInGameThread());
+	if (!InViewFamily->Views.Num())
+	{
+		return false;
+	}
+	return InViewFamily->Views[0]->IsRuntimeReflectionCapture() && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT == 0;
+}
+
 static bool IsShadowOnlyTimeslice_RT(const FSceneViewFamily* InViewFamily, FScene* Scene)
 {
 	check(IsInParallelRenderingThread());
@@ -499,12 +520,12 @@ static bool IsShadowOnlyTimeslice_RT(const FSceneViewFamily* InViewFamily, FScen
 	return InViewFamily->Views[0]->IsRuntimeReflectionCapture() && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0;
 }
 
-FMobileSceneRenderer::FMobileSceneRenderer(const FViewFamilyRenderInputs& Inputs)
-	: FSceneRenderer(Inputs)
+FMobileSceneRenderer::FMobileSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
+	: FSceneRenderer(InViewFamily, HitProxyConsumer)
 	, bGammaSpace(!IsMobileHDR())
 	, bDeferredShading(IsMobileDeferredShadingEnabled(ShaderPlatform))
 	, bRequiresDBufferDecals(IsUsingDBuffers(ShaderPlatform))
-	, bUseVirtualTexturing(UseVirtualTexturing(ShaderPlatform) && GetRendererOutput() != FSceneRenderer::ERendererOutput::DepthPrepassOnly && !IsShadowOnlyTimeslice_RT(&ViewFamily, Scene))
+	, bUseVirtualTexturing(UseVirtualTexturing(ShaderPlatform) && GetRendererOutput() != FSceneRenderer::ERendererOutput::DepthPrepassOnly && !IsShadowOnlyTimeslice_GT(InViewFamily, Scene))
 	, bSupportsSimpleLights(bDeferredShading || MobileForwardEnableParticleLights(ShaderPlatform))
 {
 	bRenderToSceneColor = false;
@@ -1755,7 +1776,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 						bool bFirstRender;
 						FRDGTextureRef BaseColorSceneTexture = SceneTextures.FindOrAddUserSceneTexture(GraphBuilder, 0, SceneCaptureUserData.UserSceneTextureBaseColor, SceneCaptureUserData.SceneTextureDivisor, bFirstRender, nullptr, CustomRenderPassViews[0].ViewRect);
 #if !(UE_BUILD_SHIPPING)
-						SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::BaseColor, 0, nullptr, FIntPoint::ZeroValue, CustomRenderPass });
+						SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::BaseColor, 0, (const UMaterialInterface*)CustomRenderPass });
 #endif
 
 						CustomRenderPass->OverrideRenderOutput(FCustomRenderPassBase::ERenderOutput::BaseColor);
@@ -1767,7 +1788,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 						bool bFirstRender;
 						FRDGTextureRef NormalSceneTexture = SceneTextures.FindOrAddUserSceneTexture(GraphBuilder, 0, SceneCaptureUserData.UserSceneTextureNormal, SceneCaptureUserData.SceneTextureDivisor, bFirstRender, nullptr, CustomRenderPassViews[0].ViewRect);
 #if !(UE_BUILD_SHIPPING)
-						SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::Normal, 0, nullptr, FIntPoint::ZeroValue, CustomRenderPass });
+						SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::Normal, 0, (const UMaterialInterface*)CustomRenderPass });
 #endif
 
 						CustomRenderPass->OverrideRenderOutput(FCustomRenderPassBase::ERenderOutput::Normal);
@@ -1780,7 +1801,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 					bool bFirstRender;
 					FRDGTextureRef SceneColorSceneTexture = SceneTextures.FindOrAddUserSceneTexture(GraphBuilder, 0, SceneCaptureUserData.UserSceneTextureSceneColor, SceneCaptureUserData.SceneTextureDivisor, bFirstRender, nullptr, CustomRenderPassViews[0].ViewRect);
 #if !(UE_BUILD_SHIPPING)
-					SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::SceneColorAndAlpha, 0, nullptr, FIntPoint::ZeroValue, CustomRenderPass });
+					SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::SceneColorAndAlpha, 0, (const UMaterialInterface*)CustomRenderPass });
 #endif
 
 					CustomRenderPass->OverrideRenderOutput(FCustomRenderPassBase::ERenderOutput::SceneColorAndAlpha);

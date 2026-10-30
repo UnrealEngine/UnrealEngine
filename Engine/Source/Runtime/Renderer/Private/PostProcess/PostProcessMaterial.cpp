@@ -396,7 +396,7 @@ static bool GetMaterialShaders(
 }
 
 static void GetMaterialInfo(
-	const FMaterialRenderProxy* InMaterialProxy,
+	const UMaterialInterface* InMaterialInterface,
 	const ERHIFeatureLevel::Type InFeatureLevel,
 	const EShaderPlatform ShaderPlatform,
 	const bool bPathTracingEnabled,
@@ -408,7 +408,7 @@ static void GetMaterialInfo(
 	TShaderRef<FPostProcessMaterialPS>& OutPixelShader,
 	bool bNeuralPostProcessPrepass = false)
 {
-	const FMaterialRenderProxy* MaterialProxy = InMaterialProxy;
+	const FMaterialRenderProxy* MaterialProxy = InMaterialInterface->GetRenderProxy();
 	check(MaterialProxy);
 
 	const FMaterial* Material = nullptr;
@@ -470,7 +470,7 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 	FScreenPassRenderTarget& Output, 
 	FRDGTextureRef DepthStencilTexture, 
 	const uint32 MaterialStencilRef, 
-	const FMaterialRenderProxy* InMaterialProxy,
+	const UMaterialInterface* MaterialInterface,
 	const FMaterial* Material, 
 	const FMaterialShaderMap* MaterialShaderMap)
 {
@@ -584,7 +584,7 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 	PostProcessMaterialParameters->UserSceneTextureSceneColorInput = Inputs.bUserSceneTextureOutput ? INDEX_NONE : Inputs.UserSceneTextureSceneColorInput;
 
 	{
-		const bool bOutlineLerpSideOutput = Inputs.OutlineLerpSideOutput != nullptr && InMaterialProxy == Inputs.OutlineLerpMaterialProxy && !Inputs.bUserSceneTextureOutput && !IsMaterialBlendEnabled(Material);
+		const bool bOutlineLerpSideOutput = Inputs.OutlineLerpSideOutput != nullptr && MaterialInterface == Inputs.OutlineLerpMaterialInterface && !Inputs.bUserSceneTextureOutput && !IsMaterialBlendEnabled(Material);
 		FRDGTextureRef OutlineLerpTexture = bOutlineLerpSideOutput ? Inputs.OutlineLerpSideOutput : nullptr;
 		if (!OutlineLerpTexture && HasOutlineMaterialNode(*Material) && IsOutlineSupported(View.GetShaderPlatform()))
 		{
@@ -602,7 +602,7 @@ void AddNeuralPostProcessPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FPostProcessMaterialInputs& Inputs,
-	const FMaterialRenderProxy* InMaterialProxy,
+	const UMaterialInterface* MaterialInterface,
 	FNeuralPostProcessResource& NeuralPostProcessResource)
 {
 	Inputs.Validate();
@@ -617,7 +617,7 @@ void AddNeuralPostProcessPass(
 	const FMaterialShaderMap* MaterialShaderMap = nullptr;
 	TShaderRef<FPostProcessMaterialVS> NeuralPostProcessPassVertexShader;
 	TShaderRef<FPostProcessMaterialPS> NeuralPostProcessPassPixelShader;
-	GetMaterialInfo(InMaterialProxy, FeatureLevel, View.GetShaderPlatform(), bPathTracingEnabled, Inputs, Material, MaterialRenderProxy, MaterialShaderMap, NeuralPostProcessPassVertexShader, NeuralPostProcessPassPixelShader, true);
+	GetMaterialInfo(MaterialInterface, FeatureLevel, View.GetShaderPlatform(), bPathTracingEnabled, Inputs, Material, MaterialRenderProxy, MaterialShaderMap, NeuralPostProcessPassVertexShader, NeuralPostProcessPassPixelShader, true);
 	
 	check(NeuralPostProcessPassVertexShader.IsValid());
 	check(NeuralPostProcessPassPixelShader.IsValid());
@@ -713,7 +713,7 @@ void AddNeuralPostProcessPass(
 		{ 
 			// Prepass to extract the input to the NNE Engine
 			FPostProcessMaterialParameters* PostProcessMaterialParameters =
-				GetPostProcessMaterialParameters(GraphBuilder, Inputs, View, OutputViewport, Output, DepthStencilTexture, MaterialStencilRef, InMaterialProxy, Material, MaterialShaderMap);
+				GetPostProcessMaterialParameters(GraphBuilder, Inputs, View, OutputViewport, Output, DepthStencilTexture, MaterialStencilRef, MaterialInterface, Material, MaterialShaderMap);
 
 			SetupNeuralPostProcessShaderParametersForWrite(PostProcessMaterialParameters->NeuralPostProcessParameters, GraphBuilder, NeuralPostProcessResource);
 
@@ -748,11 +748,11 @@ void AddNeuralPostProcessPass(
 	}
 }
 
-const FMaterial* GetPostProcessMaterialToRender(const FViewInfo& View, bool bManualStencilTest, const FMaterialRenderProxy* InMaterialProxy)
+const FMaterial* GetPostProcessMaterialToRender(const FViewInfo& View, bool bManualStencilTest, const UMaterialInterface* MaterialInterface)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = View.GetFeatureLevel();
 	const bool bPathTracingEnabled = View.Family->EngineShowFlags.PathTracing;
-	for (const FMaterialRenderProxy* MaterialProxy = InMaterialProxy; MaterialProxy; MaterialProxy = MaterialProxy->GetFallback(FeatureLevel))
+	for (const FMaterialRenderProxy* MaterialProxy = MaterialInterface->GetRenderProxy(); MaterialProxy; MaterialProxy = MaterialProxy->GetFallback(FeatureLevel))
 	{
 		const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(FeatureLevel);
 		if (Material && Material->GetMaterialDomain() == MD_PostProcess)
@@ -772,7 +772,7 @@ FScreenPassTexture AddPostProcessMaterialPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FPostProcessMaterialInputs& Inputs,
-	const FMaterialRenderProxy* InMaterialProxy)
+	const UMaterialInterface* MaterialInterface)
 {
 	Inputs.Validate();
 
@@ -784,7 +784,7 @@ FScreenPassTexture AddPostProcessMaterialPass(
 	const FMaterialShaderMap* MaterialShaderMap = nullptr;
 	TShaderRef<FPostProcessMaterialVS> VertexShader;
 	TShaderRef<FPostProcessMaterialPS> PixelShader;
-	GetMaterialInfo(InMaterialProxy, FeatureLevel, View.GetShaderPlatform(), bPathTracingEnabled, Inputs, Material, MaterialRenderProxy, MaterialShaderMap, VertexShader, PixelShader);
+	GetMaterialInfo(MaterialInterface, FeatureLevel, View.GetShaderPlatform(), bPathTracingEnabled, Inputs, Material, MaterialRenderProxy, MaterialShaderMap, VertexShader, PixelShader);
 
 	EBlendableLocation BlendableLocation = MaterialRenderProxy->GetBlendableLocation(Material);
 	const FScreenPassTextureSlice SceneColorOutput = Inputs.GetSceneColorOutput(BlendableLocation);
@@ -955,12 +955,12 @@ FScreenPassTexture AddPostProcessMaterialPass(
 
 		if (bShouldApplyNeuralPostProcessing)
 		{
-			AddNeuralPostProcessPass(GraphBuilder, View, Inputs, InMaterialProxy, NeuralPostProcessResource);
+			AddNeuralPostProcessPass(GraphBuilder, View, Inputs, MaterialInterface, NeuralPostProcessResource);
 		}
 
 		{
 			FPostProcessMaterialParameters* PostProcessMaterialParameters =
-				GetPostProcessMaterialParameters(GraphBuilder, Inputs, View, OutputViewport, Output, DepthStencilTexture, MaterialStencilRef, InMaterialProxy, Material, MaterialShaderMap);
+				GetPostProcessMaterialParameters(GraphBuilder, Inputs, View, OutputViewport, Output, DepthStencilTexture, MaterialStencilRef, MaterialInterface, Material, MaterialShaderMap);
 
 			if (bShouldApplyNeuralPostProcessing)
 			{
@@ -1029,7 +1029,7 @@ FScreenPassTexture AddPostProcessMaterialPass(
 		return FScreenPassTexture::CopyFromSlice(GraphBuilder, Inputs.GetInput(EPostProcessMaterialInput::SceneColor));
 	}
 
-	return AddPostProcessMaterialPass(GraphBuilder, static_cast<const FViewInfo&>(View), Inputs, MaterialInterface->GetRenderProxy());
+	return AddPostProcessMaterialPass(GraphBuilder, static_cast<const FViewInfo&>(View), Inputs, MaterialInterface);
 }
 
 static bool IsPostProcessMaterialsEnabledForView(const FViewInfo& View)
@@ -1052,6 +1052,19 @@ static bool IsPostProcessMaterialsEnabledForView(const FViewInfo& View)
 	return true;
 }
 
+static FPostProcessMaterialNode* IteratePostProcessMaterialNodes(const FFinalPostProcessSettings& Dest, EBlendableLocation Location, FBlendableEntry*& Iterator)
+{
+	for (;;)
+	{
+		FPostProcessMaterialNode* DataPtr = Dest.BlendableManager.IterateBlendables<FPostProcessMaterialNode>(Iterator);
+
+		if (!DataPtr || DataPtr->GetLocation() == Location || Location == EBlendableLocation::BL_MAX)
+		{
+			return DataPtr;
+		}
+	}
+}
+
 FPostProcessMaterialChain GetPostProcessMaterialChain(const FViewInfo& View, EBlendableLocation Location)
 {
 	if (!IsPostProcessMaterialsEnabledForView(View))
@@ -1059,14 +1072,31 @@ FPostProcessMaterialChain GetPostProcessMaterialChain(const FViewInfo& View, EBl
 		return {};
 	}
 
-	// Captured stably sorted by location and priority, so materials explicitly ordered in the post process volume stay in that order.
-	FPostProcessMaterialChain OutputChain;
-	for (const FPostProcessMaterialRenderInput& Material : View.GetPostProcessRenderInputs().Materials)
+	const FSceneViewFamily& ViewFamily = *View.Family;
+
+	TArray<FPostProcessMaterialNode, TInlineAllocator<10>> Nodes;
+	FBlendableEntry* Iterator = nullptr;
+
+	while (FPostProcessMaterialNode* Data = IteratePostProcessMaterialNodes(View.FinalPostProcessSettings, Location, Iterator))
 	{
-		if (Material.Location == Location || Location == EBlendableLocation::BL_MAX)
-		{
-			OutputChain.Add(&Material);
-		}
+		check(Data->GetMaterialInterface());
+		Nodes.Add(*Data);
+	}
+
+	if (!Nodes.Num())
+	{
+		return {};
+	}
+
+	// Use stable sort, so if nodes with the same priority are explicitly ordered in the post process volume, they stay in that order
+	Algo::StableSort(Nodes, FPostProcessMaterialNode::FCompare());
+
+	FPostProcessMaterialChain OutputChain;
+	OutputChain.Reserve(Nodes.Num());
+
+	for (const FPostProcessMaterialNode& Node : Nodes)
+	{
+		OutputChain.Add(Node.GetMaterialInterface());
 	}
 
 	return OutputChain;
@@ -1136,17 +1166,17 @@ FScreenPassTexture AddPostProcessMaterialChain(
 	FScreenPassTexture Outputs {};
 
 	// Get last material that writes to the output (ignoring materials that write to UserSceneTextures)
-	const FPostProcessMaterialRenderInput* LastOutputWrite = nullptr;
+	const UMaterialInterface* LastOutputWrite = nullptr;
 	for (int32 MaterialIndex = Materials.Num() - 1; MaterialIndex >= 0; MaterialIndex--)
 	{
-		if (!Materials[MaterialIndex]->bIsPostProcessMaterial)
+		if (!Materials[MaterialIndex]->IsPostProcessMaterial())
 		{
-			FString NameString = Materials[MaterialIndex]->Name.ToString();
+			FString NameString = Materials[MaterialIndex]->GetName();
 			UE_LOGF(LogRenderer, Warning, "Material '%ls' is not a postprocess material and cannot be used as such.", *NameString);
 			continue;
 		}
 
-		const FMaterialRenderProxy* MaterialRenderProxy = Materials[MaterialIndex]->MaterialProxy;
+		const FMaterialRenderProxy* MaterialRenderProxy = Materials[MaterialIndex]->GetRenderProxy();
 		const FMaterial* Material = MaterialRenderProxy->GetMaterialNoFallback(View.FeatureLevel);
 
 		FName UserSceneTextureOutput = NAME_None;
@@ -1164,9 +1194,9 @@ FScreenPassTexture AddPostProcessMaterialChain(
 	}
 
 	bool bFirstMaterialInChain = true;
-	for (const FPostProcessMaterialRenderInput* ChainMaterial : Materials)
+	for (const UMaterialInterface* MaterialInterface : Materials)
 	{
-		if (!ChainMaterial->bIsPostProcessMaterial)
+		if (!MaterialInterface->IsPostProcessMaterial())
 		{
 			continue;
 		}
@@ -1175,8 +1205,7 @@ FScreenPassTexture AddPostProcessMaterialChain(
 		Inputs.SetInput(MaterialInput, CurrentInput);
 
 		// Get UserSceneTexture inputs and output from material if present
-		const FMaterialRenderProxy* MaterialProxy = ChainMaterial->MaterialProxy;
-		const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(View.FeatureLevel);
+		const FMaterial* Material = MaterialInterface->GetRenderProxy()->GetMaterialNoFallback(View.FeatureLevel);
 		FName UserSceneTextureOutput(NAME_None);
 		FIntPoint UserTextureDivisor(0, 0);
 		int32 UserSceneTextureInputNum = 0;
@@ -1209,7 +1238,7 @@ FScreenPassTexture AddPostProcessMaterialChain(
 						FName UserSceneTextureInput(UserSceneTextureInputs[UserIndex]);
 						bool bIsResolutionSource = ResolutionRelativeToInput == UserSceneTextureInputs[UserIndex];
 
-						MaterialProxy->GetUserSceneTextureOverride(UserSceneTextureInput);
+						MaterialInterface->GetRenderProxy()->GetUserSceneTextureOverride(UserSceneTextureInput);
 
 						if (bIsResolutionSource)
 						{
@@ -1234,7 +1263,7 @@ FScreenPassTexture AddPostProcessMaterialChain(
 						}
 						else
 						{
-							Inputs.SetUserSceneTextureInput((EPostProcessMaterialInput)PostProcessIndex, SceneTextures.GetUserSceneTexture(GraphBuilder, View, ViewIndex, UserSceneTextureInput, ChainMaterial));
+							Inputs.SetUserSceneTextureInput((EPostProcessMaterialInput)PostProcessIndex, SceneTextures.GetUserSceneTexture(GraphBuilder, View, ViewIndex, UserSceneTextureInput, MaterialInterface));
 						}
 						UserIndex++;
 					}
@@ -1244,11 +1273,30 @@ FScreenPassTexture AddPostProcessMaterialChain(
 
 #if WITH_EDITOR
 			// If this blendable is being previewed, don't write to the UserSceneTexture -- instead it will write to SceneColor
-			const bool bIsPreviewBlendable = ChainMaterial->bIsPreviewBlendable;
+			bool bIsPreviewBlendable = false;
+			if (View.FinalPostProcessSettings.PreviewBlendable)
+			{
+				if (Material->GetMaterialInterface() == View.FinalPostProcessSettings.PreviewBlendable)
+				{
+					// Material matches
+					bIsPreviewBlendable = true;
+				}
+				else
+				{
+					FMaterialInheritanceChain MaterialInheritance;
+					MaterialInterface->GetMaterialInheritanceChain(MaterialInheritance);
+					if (MaterialInheritance.MaterialInstances.Contains(View.FinalPostProcessSettings.PreviewBlendable))
+					{
+						// Material instance matches
+						bIsPreviewBlendable = true;
+					}
+				}
+			}
+
 			if (!bIsPreviewBlendable)
 #endif
 			{
-				UserSceneTextureOutput = MaterialProxy->GetUserSceneTextureOutput(Material);
+				UserSceneTextureOutput = MaterialInterface->GetRenderProxy()->GetUserSceneTextureOutput(Material);
 
 				// If output is set to the name "SceneColor", that means actually write to "SceneColor" as opposed to a transient UserSceneTexture.
 				// The purpose of this is to give a general purpose Material asset operating on UserSceneTexture inputs and outputs the option to
@@ -1302,26 +1350,26 @@ FScreenPassTexture AddPostProcessMaterialChain(
 		{
 			// Writing to UserSceneTexture, don't set Outputs or CurrentInput, as this is writing to a disjoint texture that's not part of the chain
 			FIntRect OutputRect = GetUserSceneTextureTileRect(View, UserTextureDivisor);
-			FRDGTextureRef UserOutput = ((FViewFamilyInfo*)View.Family)->GetSceneTextures().FindOrAddUserSceneTexture(GraphBuilder, ViewIndex, UserSceneTextureOutput, UserTextureDivisor, Inputs.bUserSceneTextureFirstRender, ChainMaterial, OutputRect);
+			FRDGTextureRef UserOutput = ((FViewFamilyInfo*)View.Family)->GetSceneTextures().FindOrAddUserSceneTexture(GraphBuilder, ViewIndex, UserSceneTextureOutput, UserTextureDivisor, Inputs.bUserSceneTextureFirstRender, MaterialInterface, OutputRect);
 			Inputs.OverrideOutput = FScreenPassRenderTarget(UserOutput, OutputRect, ERenderTargetLoadAction::ELoad);
 			Inputs.bUserSceneTextureOutput = true;
 
 			RemoveCollidingUserSceneTextureInputs(Inputs, View.GetSceneTextures());
 
-			AddPostProcessMaterialPass(GraphBuilder, View, Inputs, MaterialProxy);
+			AddPostProcessMaterialPass(GraphBuilder, View, Inputs, MaterialInterface);
 		}
 		else
 		{
 			// Certain inputs are only respected by the final post process material in the chain, that writes to the Output
-			if (ChainMaterial != LastOutputWrite)
+			if (MaterialInterface != LastOutputWrite)
 			{
 				Inputs.OverrideOutput = FScreenPassRenderTarget();
 			}
 
-			Outputs = AddPostProcessMaterialPass(GraphBuilder, View, Inputs, MaterialProxy);
+			Outputs = AddPostProcessMaterialPass(GraphBuilder, View, Inputs, MaterialInterface);
 
 			// Don't create the CurrentInput out of Outputs of the last material as this could possibly be the back buffer for AfterTonemap post process material
-			if (ChainMaterial != LastOutputWrite)
+			if (MaterialInterface != LastOutputWrite)
 			{
 				CurrentInput = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Outputs);
 			}
@@ -1330,7 +1378,7 @@ FScreenPassTexture AddPostProcessMaterialChain(
 #if !UE_BUILD_SHIPPING
 		if (UserSceneTextureInputNum || !UserSceneTextureOutput.IsNone())
 		{
-			View.GetSceneTextures().UserSceneTextureEvents.Add({ EUserSceneTextureEvent::Pass, NAME_None, 0, (uint16)ViewIndex, ChainMaterial });
+			View.GetSceneTextures().UserSceneTextureEvents.Add({ EUserSceneTextureEvent::Pass, NAME_None, 0, (uint16)ViewIndex, MaterialInterface });
 		}
 #endif
 	}
@@ -1357,7 +1405,7 @@ extern void AddDumpToColorArrayPass(FRDGBuilder& GraphBuilder, FScreenPassTextur
 
 bool IsHighResolutionScreenshotMaskEnabled(const FViewInfo& View)
 {
-	return View.Family->EngineShowFlags.HighResScreenshotMask || View.GetPostProcessRenderInputs().HighResScreenshotCaptureRegionMaterial.IsSet();
+	return View.Family->EngineShowFlags.HighResScreenshotMask || View.FinalPostProcessSettings.HighResScreenshotCaptureRegionMaterial;
 }
 
 bool IsPathTracingVarianceTextureRequiredInPostProcessMaterial(const FViewInfo& View)
@@ -1365,22 +1413,27 @@ bool IsPathTracingVarianceTextureRequiredInPostProcessMaterial(const FViewInfo& 
 	// query the post process material to check if any variance texture has been used
 	bool bIsPathTracingVarianceTextureRequired = false;
 
-	auto CheckIfPathTracingVarianceTextureIsRequried = [&](const FPostProcessMaterialRenderInput& MaterialInput)
-	{
+	auto CheckIfPathTracingVarianceTextureIsRequried = [&](const UMaterialInterface* MaterialInterface) {
 		
-		if (const FMaterialRenderProxy* MaterialProxy = MaterialInput.MaterialProxy)
+		if (MaterialInterface)
 		{
+			// Get the RenderProxy of the material.
+			const FMaterialRenderProxy* MaterialProxy = MaterialInterface->GetRenderProxy();
 
-			// Get the Shadermap for the view's feature level
-			const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(View.FeatureLevel);
-			if (Material && Material->GetMaterialDomain() == MD_PostProcess)
+			if (MaterialProxy)
 			{
-				const FMaterialShaderMap* MaterialShaderMap = Material->GetRenderingThreadShaderMap();
 
-				if (MaterialShaderMap &&
-					MaterialShaderMap->UsesPathTracingBufferTexture(static_cast<uint32>(EPathTracingPostProcessMaterialInput::Variance)))
+				// Get the Shadermap for the view's feature level
+				const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(View.FeatureLevel);
+				if (Material && Material->GetMaterialDomain() == MD_PostProcess)
 				{
-					return true;
+					const FMaterialShaderMap* MaterialShaderMap = Material->GetRenderingThreadShaderMap();
+
+					if (MaterialShaderMap &&
+						MaterialShaderMap->UsesPathTracingBufferTexture(static_cast<uint32>(EPathTracingPostProcessMaterialInput::Variance)))
+					{
+						return true;
+					}
 				}
 			}
 		}
@@ -1389,9 +1442,9 @@ bool IsPathTracingVarianceTextureRequiredInPostProcessMaterial(const FViewInfo& 
 	};
 
 	FPostProcessMaterialChain PostProcessMaterialChain = GetPostProcessMaterialChain(View, EBlendableLocation::BL_MAX);
-	for (const FPostProcessMaterialRenderInput* MaterialInput : PostProcessMaterialChain)
+	for (const UMaterialInterface* MaterialInterface : PostProcessMaterialChain)
 	{
-		if (CheckIfPathTracingVarianceTextureIsRequried(*MaterialInput))
+		if (CheckIfPathTracingVarianceTextureIsRequried(MaterialInterface))
 		{
 			bIsPathTracingVarianceTextureRequired = true;
 			break;
@@ -1399,9 +1452,10 @@ bool IsPathTracingVarianceTextureRequiredInPostProcessMaterial(const FViewInfo& 
 	}
 
 	// Check buffer visualization pipes
-	for (const FBufferVisualizationOverviewRenderInput& OverviewMaterial : View.GetPostProcessRenderInputs().BufferVisualizationOverviewMaterials)
+	const FFinalPostProcessSettings& PostProcessSettings = View.FinalPostProcessSettings;
+	for (const UMaterialInterface* MaterialInterface : PostProcessSettings.BufferVisualizationOverviewMaterials)
 	{
-		if (CheckIfPathTracingVarianceTextureIsRequried(OverviewMaterial.Material))
+		if (CheckIfPathTracingVarianceTextureIsRequried(MaterialInterface))
 		{
 			bIsPathTracingVarianceTextureRequired = true;
 			break;
@@ -1416,7 +1470,7 @@ FScreenPassTexture AddHighResolutionScreenshotMaskPass(
 	const FViewInfo& View,
 	const FHighResolutionScreenshotMaskInputs& Inputs)
 {
-	check(Inputs.Material.IsSet() || Inputs.MaskMaterial.IsSet() || Inputs.CaptureRegionMaterial.IsSet());
+	check(Inputs.Material || Inputs.MaskMaterial || Inputs.CaptureRegionMaterial);
 
 	enum class EPass
 	{
@@ -1437,12 +1491,12 @@ FScreenPassTexture AddHighResolutionScreenshotMaskPass(
 
 	const bool bHighResScreenshotMask = View.Family->EngineShowFlags.HighResScreenshotMask != 0;
 
-	auto ValidatePostProcessMaterial = [](const FPostProcessMaterialRenderInput& Material) -> bool
+	auto ValidatePostProcessMaterial = [](const UMaterialInterface* Material) -> bool
 	{
-		bool bIsValidPPMaterial = Material.IsSet() && Material.bIsPostProcessMaterial;
-		if (Material.IsSet() && !bIsValidPPMaterial)
+		bool bIsValidPPMaterial = Material != nullptr && Material->IsPostProcessMaterial();
+		if (Material != nullptr && !bIsValidPPMaterial)
 		{
-			FString NameString = Material.Name.ToString();
+			FString NameString = Material->GetName();
 			UE_LOGF(LogRenderer, Warning, "Material '%ls' is not a postprocess material and cannot be used as such.", *NameString);
 		}
 		return bIsValidPPMaterial;
@@ -1467,7 +1521,7 @@ FScreenPassTexture AddHighResolutionScreenshotMaskPass(
 		PassInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, Output);
 		PassInputs.SceneTextures = Inputs.SceneTextures;
 
-		Output = AddPostProcessMaterialPass(GraphBuilder, View, PassInputs, Inputs.Material.MaterialProxy);
+		Output = AddPostProcessMaterialPass(GraphBuilder, View, PassInputs, Inputs.Material);
 	}
 
 	if (PassSequence.IsEnabled(EPass::MaskMaterial))
@@ -1491,7 +1545,7 @@ FScreenPassTexture AddHighResolutionScreenshotMaskPass(
 		// Disallow the scene color input as output optimization since we need to not pollute the scene texture.
 		PassInputs.bAllowSceneColorInputAsOutput = false;
 
-		FScreenPassTexture MaskOutput = AddPostProcessMaterialPass(GraphBuilder, View, PassInputs, Inputs.MaskMaterial.MaterialProxy);
+		FScreenPassTexture MaskOutput = AddPostProcessMaterialPass(GraphBuilder, View, PassInputs, Inputs.MaskMaterial);
 		AddDumpToColorArrayPass(GraphBuilder, MaskOutput, FScreenshotRequest::GetHighresScreenshotMaskColorArray(), &FScreenshotRequest::GetHighresScreenshotMaskExtents());
 
 		// The mask material pass is actually outputting to system memory. If we're the last pass in the chain
@@ -1512,7 +1566,7 @@ FScreenPassTexture AddHighResolutionScreenshotMaskPass(
 		PassInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, Output);
 		PassInputs.SceneTextures = Inputs.SceneTextures;
 
-		Output = AddPostProcessMaterialPass(GraphBuilder, View, PassInputs, Inputs.CaptureRegionMaterial.MaterialProxy);
+		Output = AddPostProcessMaterialPass(GraphBuilder, View, PassInputs, Inputs.CaptureRegionMaterial);
 	}
 
 	return Output;

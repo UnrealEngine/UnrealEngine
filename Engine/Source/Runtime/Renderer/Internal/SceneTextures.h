@@ -12,8 +12,6 @@
 struct FDBufferTextures;
 struct FSceneTextures;
 struct FSubstrateSceneData;
-struct FPostProcessMaterialRenderInput;
-class FCustomRenderPassBase;
 class FViewInfo;
 class FViewFamilyInfo;
 
@@ -37,7 +35,7 @@ enum class EUserSceneTextureEvent
 	FoundInput,
 	Output,
 	Pass,				// Marker for the end of events for a given material pass with UserSceneTexture inputs or outputs
-	CustomRenderPass	// Marker for a custom render pass that writes to a UserSceneTexture -- AllocationOrder contains ERenderOutput enum
+	CustomRenderPass	// Marker for a custom render pass that writes to a UserSceneTexture -- AllocationOrder contains ERenderOutput enum, MaterialInterface contains CustomRenderPassBase pointer
 };
 
 struct FUserSceneTextureEventData
@@ -46,9 +44,8 @@ struct FUserSceneTextureEventData
 	FName Name;
 	uint16 AllocationOrder;							// ERenderOutput stored here for EUserSceneTextureEvent::CustomRenderPass
 	uint16 ViewIndex;								// Necessary to differentiate events from multiple views in split screen
-	const FPostProcessMaterialRenderInput* Material;	// Null for events from a custom render pass
+	const UMaterialInterface* MaterialInterface;	// FCustomRenderPassBase stored here for EUserSceneTextureEvent::CustomRenderPass
 	FIntPoint RectSize;								// Only filled in for EUserSceneTextureEvent::Output
-	const FCustomRenderPassBase* CustomRenderPass = nullptr;	// Only filled in for EUserSceneTextureEvent::CustomRenderPass
 };
 #endif
 
@@ -99,8 +96,8 @@ struct FMinimalSceneTextures
 
 	RENDERER_API FSceneTextureShaderParameters GetSceneTextureShaderParameters(ERHIFeatureLevel::Type FeatureLevel) const;
 
-	FRDGTextureRef FindOrAddUserSceneTexture(FRDGBuilder& GraphBuilder, int32 ViewIndex, FName Name, FIntPoint ResolutionDivisor, bool& bOutFirstRender, const FPostProcessMaterialRenderInput* Material, const FIntRect& OutputRect) const;
-	FScreenPassTextureSlice GetUserSceneTexture(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FName Name, const FPostProcessMaterialRenderInput* Material) const;
+	FRDGTextureRef FindOrAddUserSceneTexture(FRDGBuilder& GraphBuilder, int32 ViewIndex, FName Name, FIntPoint ResolutionDivisor, bool& bOutFirstRender, const UMaterialInterface* MaterialInterface, const FIntRect& OutputRect) const;
+	FScreenPassTextureSlice GetUserSceneTexture(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FName Name, const UMaterialInterface* MaterialInterface) const;
 	FIntPoint GetUserSceneTextureDivisor(FName Name) const;
 
 #if !(UE_BUILD_SHIPPING)

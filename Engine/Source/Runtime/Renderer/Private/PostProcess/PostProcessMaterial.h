@@ -6,14 +6,13 @@
 #include "OverridePassSequence.h"
 #include "Substrate/Substrate.h"
 #include "NeuralPostProcess.h"
-#include "PostProcess/PostProcessRenderInputs.h"
 
+class UMaterialInterface;
 class FMaterial;
-class FMaterialRenderProxy;
 struct FPostProcessMaterialInputs;
 class FViewInfo;
 
-using FPostProcessMaterialChain = TArray<const FPostProcessMaterialRenderInput*, TInlineAllocator<10>>;
+using FPostProcessMaterialChain = TArray<const UMaterialInterface*, TInlineAllocator<10>>;
 
 FPostProcessMaterialChain GetPostProcessMaterialChain(const FViewInfo& View, EBlendableLocation Location);
 
@@ -49,7 +48,7 @@ FScreenPassTexture AddPostProcessMaterialPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FPostProcessMaterialInputs& Inputs,
-	const FMaterialRenderProxy* MaterialProxy);
+	const UMaterialInterface* MaterialInterface);
 
 FScreenPassTexture AddPostProcessMaterialChain(
 	FRDGBuilder& GraphBuilder,
@@ -68,13 +67,13 @@ struct FHighResolutionScreenshotMaskInputs
 
 	FSceneTextureShaderParameters SceneTextures;
 
-	FPostProcessMaterialRenderInput Material;
-	FPostProcessMaterialRenderInput MaskMaterial;
-	FPostProcessMaterialRenderInput CaptureRegionMaterial;
+	UMaterialInterface* Material = nullptr;
+	UMaterialInterface* MaskMaterial = nullptr;
+	UMaterialInterface* CaptureRegionMaterial = nullptr;
 };
 
 /** The material the post process material pass draws for this interface, or nullptr. */
-const FMaterial* GetPostProcessMaterialToRender(const FViewInfo& View, bool bManualStencilTest, const FMaterialRenderProxy* MaterialProxy);
+const FMaterial* GetPostProcessMaterialToRender(const FViewInfo& View, bool bManualStencilTest, const UMaterialInterface* MaterialInterface);
 
 bool IsHighResolutionScreenshotMaskEnabled(const FViewInfo& View);
 bool IsPathTracingVarianceTextureRequiredInPostProcessMaterial(const FViewInfo& View);

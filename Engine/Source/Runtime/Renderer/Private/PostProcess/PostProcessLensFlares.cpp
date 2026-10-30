@@ -411,14 +411,24 @@ FScreenPassTexture AddLensFlaresPass(
 
 	FRHITexture* BokehTextureRHI = GWhiteTexture->TextureRHI;
 
-	if (const FTexture* BokehTextureResource = View.GetPostProcessRenderInputs().DefaultLensFlareBokehShape; BokehTextureResource && BokehTextureResource->TextureRHI)
+	if (GEngine->DefaultBokehTexture)
 	{
-		BokehTextureRHI = BokehTextureResource->TextureRHI;
+		FTextureResource* BokehTextureResource = GEngine->DefaultBokehTexture->GetResource();
+
+		if (BokehTextureResource && BokehTextureResource->TextureRHI)
+		{
+			BokehTextureRHI = BokehTextureResource->TextureRHI;
+		}
 	}
 
-	if (const FTexture* BokehTextureResource = View.GetPostProcessRenderInputs().LensFlareBokehShape; BokehTextureResource && BokehTextureResource->TextureRHI)
+	if (Settings.LensFlareBokehShape)
 	{
-		BokehTextureRHI = BokehTextureResource->TextureRHI;
+		FTextureResource* BokehTextureResource = Settings.LensFlareBokehShape->GetResource();
+
+		if (BokehTextureResource && BokehTextureResource->TextureRHI)
+		{
+			BokehTextureRHI = BokehTextureResource->TextureRHI;
+		}
 	}
 
 	FLensFlareInputs LensFlareInputs;

@@ -12,7 +12,6 @@ class FSceneRenderer;
 class FSceneInterface;
 class FSceneViewFamily;
 class FHitProxyConsumer;
-class FViewFamilyRenderInputs;
 
 struct FEngineShowFlags;
 struct FSceneRenderUpdateInputs;
@@ -58,15 +57,11 @@ public:
 	// valid and all scene renderers must reference the same scene instance.
 	static ENGINE_API TUniquePtr<ISceneRenderBuilder> Create(FSceneInterface* SceneInterface);
 
-	/** Captures everything needed to render a view family. The scene renderer is constructed from the inputs on the render
-	 *  thread when the builder executes; edit the captured views through the inputs, not the source family.
-	 *  The builder owns the returned inputs. They stay valid until the builder's render commands have finished, so render
-	 *  commands enqueued before the builder executes may hold the pointer.
-	 */
-	virtual FViewFamilyRenderInputs* CreateRenderInputs(FSceneViewFamily* ViewFamily) = 0;
+	/** Creates a scene renderer based on the current feature level. */
+	virtual FSceneRenderer* CreateSceneRenderer(FSceneViewFamily* ViewFamily) = 0;
 
-	/** Captures a linked set of view families whose scene renderers are constructed and rendered together. */
-	virtual TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> CreateLinkedRenderInputs(
+	/** Creates a linked set of scene renderers with related view families based on the current feature level. */
+	virtual TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> CreateLinkedSceneRenderers(
 		TConstArrayView<FSceneViewFamily*> ViewFamilies,
 		FHitProxyConsumer* HitProxyConsumer) = 0;
 
@@ -85,12 +80,12 @@ public:
 		});
 	}
 
-	// Adds a command to render the scene renderer constructed from the inputs on the render thread using RDG.
-	virtual void AddRenderer(FViewFamilyRenderInputs* Inputs, FString&& Name, FSceneRenderFunction&& Function) = 0;
+	// Adds a command to render a scene renderer on the render thread using RDG.
+	virtual void AddRenderer(FSceneRenderer* Renderer, FString&& Name, FSceneRenderFunction&& Function) = 0;
 
-	void AddRenderer(FViewFamilyRenderInputs* Inputs, FSceneRenderFunction&& Function)
+	void AddRenderer(FSceneRenderer* Renderer, FSceneRenderFunction&& Function)
 	{
-		AddRenderer(Inputs, {}, MoveTemp(Function));
+		AddRenderer(Renderer, {}, MoveTemp(Function));
 	}
 
 	/** Whether a renderer with the provided show flags can be added to the builder. If not compatible, you must call Execute()

@@ -30,7 +30,6 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
 #include "DecalRenderingShared.h"
-#include "DeferredShadingRenderer.h"
 #include "DepthRendering.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
@@ -199,7 +198,6 @@
 #include "SceneUtils.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
-#include "ViewFamilyRenderInputs.h"
 #include "SceneVisibility.h"
 #include "ScreenPass.h"
 #include "Shader.h"
@@ -549,7 +547,7 @@ static TAutoConsoleVariable<int32> CVarTestScreenPercentageInterface(
 	TEXT("Override the screen percentage interface for all view family with dynamic resolution hell.\n")
 	TEXT(" 0: off (default);\n")
 	TEXT(" 1: Dynamic resolution hell."),
-	ECVF_RenderThreadSafe);
+	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarTestPrimaryScreenPercentageMethodOverride(
 	TEXT("r.Test.PrimaryScreenPercentageMethodOverride"),
@@ -564,8 +562,7 @@ static TAutoConsoleVariable<int32> CVarTestSecondaryUpscaleOverride(
 	0,
 	TEXT("Override the secondary upscale.\n")
 	TEXT(" 0: disabled; (default)\n")
-	TEXT(" 1: use secondary view fraction = 0.5 with nearest secondary upscale."),
-	ECVF_RenderThreadSafe);
+	TEXT(" 1: use secondary view fraction = 0.5 with nearest secondary upscale."));
 
 #endif
 
@@ -585,7 +582,7 @@ static TAutoConsoleVariable<int32> CVarNaniteShowUnsupportedError(
 static TAutoConsoleVariable<float> CVarTranslucencyAutoBeforeDOF(
 	TEXT("r.Translucency.AutoBeforeDOF"), 0.5f,
 	TEXT("Automatically bin After DOF translucency before DOF if behind focus distance (Experimental)"),
-	ECVF_RenderThreadSafe);
+	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarCrossGPUTransferOption(
 	TEXT("r.MultiGPU.Transfer"),
@@ -1112,6 +1109,11 @@ FViewInfo::~FViewInfo()
 	{
 		DynamicResources[ResourceIndex]->ReleasePrimitiveResource();
 	}
+	if (CustomVisibilityQuery)
+	{
+		CustomVisibilityQuery->Release();
+	}
+
 	//this uses memstack allocation for strongrefs, so we need to manually empty to get the destructor called to not leak the uniformbuffers stored here.
 	TranslucentSelfShadowUniformBufferMap.Empty();
 }
@@ -2624,7 +2626,7 @@ void FSortedShadowMaps::Release()
 	PreshadowCache.RenderTargets.Release();
 }
 
-static bool PreparePostProcessSettingTextureForRenderer(const FSceneView& View, UTexture2D* Texture2D, const TCHAR* TextureUsageName)
+static bool PreparePostProcessSettingTextureForRenderer(const FViewInfo& View, UTexture2D* Texture2D, const TCHAR* TextureUsageName)
 {
 	check(IsInGameThread());
 
@@ -2683,384 +2685,6 @@ inline T* CheckPointer(T* Ptr)
 	return Ptr;
 }
 
-/** Game thread work for one captured view: test overrides, the drawer's elements and the engine textures the renderer reads. */
-static void PrepareViewRenderInputs(FScene& Scene, FViewRenderInputs& ViewInputs, FHitProxyConsumer* HitProxyConsumer)
-{
-	FSceneView& View = *ViewInputs.View;
-	const FSceneViewFamily& ViewFamily = *View.Family;
-
-#if !UE_BUILD_SHIPPING
-	if (float ViewRollAngle = CVarTestViewRollAngle.GetValueOnGameThread())
-	{
-		FViewMatrices& CurrentMatrices = View.ViewMatrices;
-
-		FRotator Rotate(/* InPitch = */ 0.0, /* InYaw = */ ViewRollAngle, /* Roll = */ 0.0);
-		FMatrix Rotation = FRotationMatrix::Make(Rotate);
-
-		FViewMatrices::FMinimalInitializer NewMatrices;
-		NewMatrices.ViewRotationMatrix  = CurrentMatrices.GetWorldToView().RemoveTranslation() * Rotation;
-		NewMatrices.ProjectionMatrix    = CurrentMatrices.GetViewToClip();
-		NewMatrices.ViewOrigin          = CurrentMatrices.GetViewOrigin();
-		NewMatrices.ConstrainedViewRect = View.CameraConstrainedViewRect;
-		NewMatrices.CameraToViewTarget  = CurrentMatrices.GetCameraToViewTarget();
-
-		CurrentMatrices = FViewMatrices(NewMatrices);
-	}
-#endif
-
-#if WITH_EDITOR
-	// Should we allow the user to select translucent primitives?
-	View.bAllowTranslucentPrimitivesInHitProxy =
-		GEngine->AllowSelectTranslucent() ||		// User preference enabled?
-		!View.IsPerspectiveProjection();			// Is orthographic view?
-#endif
-
-	// Record the view's elements; they are batched for rendering when the scene renderer is constructed.
-	if (View.Drawer)
-	{
-		FViewElementPDI ViewElementPDI(&View, ViewInputs.Elements, HitProxyConsumer);
-		View.Drawer->Draw(&View, &ViewElementPDI);
-		View.Drawer = nullptr;
-	}
-
-#if !UE_BUILD_SHIPPING
-	if (CVarTestCameraCut.GetValueOnGameThread())
-	{
-		View.bCameraCut = true;
-	}
-#endif
-
-#if WITH_DUMPGPU
-	if (UE::RenderCore::DumpGPU::ShouldCameraCut())
-	{
-		View.bCameraCut = true;
-	}
-#endif
-
-	const bool LoadVector2BlueNoiseTexture =
-		ShouldRenderLumenDiffuseGI(&Scene, View) ||
-		ShouldRenderLumenReflections(View) ||
-		ShouldRenderVolumetricCloudWithBlueNoise_GameThread(&Scene, View) ||
-		UseVirtualShadowMaps(Scene.GetShaderPlatform(), Scene.GetFeatureLevel()) ||
-		Substrate::IsGlintEnabled(View.GetShaderPlatform()) ||
-		IsHairStrandsSupported(EHairStrandsShaderType::Strands, View.GetShaderPlatform()) ||
-		IsTranslucencyLightingVolumeUsingBlueNoise() ||
-		GetSubstrateEnabledUseRoughRefraction();
-	GEngine->LoadBlueNoiseTexture(LoadVector2BlueNoiseTexture);
-	GEngine->LoadHairLUTTextures();
-
-	if (Substrate::IsGlintEnabled(View.GetShaderPlatform()))
-	{
-		GEngine->LoadGlintTextures();
-	}
-
-	if (Substrate::IsSubstrateEnabled())
-	{
-		GEngine->LoadSimpleVolumeTextures();
-	}
-
-	if (View.AntiAliasingMethod == AAM_SMAA)
-	{
-		GEngine->LoadSMAATextures();
-	}
-
-	// Handle the FFT bloom kernel texture
-	if (View.FinalPostProcessSettings.BloomMethod == EBloomMethod::BM_FFT && View.State != nullptr)
-	{
-		UTexture2D* BloomConvolutionTexture = View.FinalPostProcessSettings.BloomConvolutionTexture;
-		if (BloomConvolutionTexture == nullptr)
-		{
-			GEngine->LoadDefaultBloomTexture();
-
-			BloomConvolutionTexture = GEngine->DefaultBloomKernelTexture;
-		}
-
-		if (PreparePostProcessSettingTextureForRenderer(View, BloomConvolutionTexture, TEXT("convolution bloom")))
-		{
-			ViewInputs.BloomConvolutionTexture = BloomConvolutionTexture;
-		}
-	}
-
-	// Handle the film grain texture
-	if (View.FinalPostProcessSettings.FilmGrainIntensity > 0.0f &&
-		ViewFamily.EngineShowFlags.Grain &&
-		CVarFilmGrain.GetValueOnGameThread() != 0 &&
-		SupportsFilmGrain(ViewFamily.GetShaderPlatform()))
-	{
-		UTexture2D* FilmGrainTexture = View.FinalPostProcessSettings.FilmGrainTexture;
-		if (FilmGrainTexture == nullptr)
-		{
-			GEngine->LoadDefaultFilmGrainTexture();
-			FilmGrainTexture = GEngine->DefaultFilmGrainTexture;
-		}
-
-		if (PreparePostProcessSettingTextureForRenderer(View, FilmGrainTexture, TEXT("film grain")))
-		{
-			ViewInputs.FilmGrainSourceTexture = FilmGrainTexture;
-		}
-	}
-}
-
-static bool IsSceneCaptureDepthPrepassOnly(const FSceneViewFamily& ViewFamily, const FSceneView& FirstView)
-{
-	return FirstView.bIsSceneCapture
-		&& (ViewFamily.SceneCaptureSource == ESceneCaptureSource::SCS_SceneDepth || ViewFamily.SceneCaptureSource == ESceneCaptureSource::SCS_DeviceDepth)
-		&& GSceneCaptureDepthPrepassOptimization != 0;
-}
-
-FViewFamilyRenderInputs::FViewFamilyRenderInputs(FScene& InScene, const FSceneViewFamily& SourceViewFamily, FHitProxyConsumer* HitProxyConsumer)
-	: Scene(InScene)
-	, ViewFamily(SourceViewFamily)
-	, bHitTesting(HitProxyConsumer != nullptr)
-{
-	check(IsInGameThread());
-
-	FSceneRenderer::ForkViewFamilyInterfaces(ViewFamily, SourceViewFamily);
-
-	ViewFamily.Views.Reset();
-	ViewFamily.AllViews.Reset();
-	Views.Reserve(SourceViewFamily.Views.Num());
-
-	for (const FSceneView* SourceView : SourceViewFamily.Views)
-	{
-		FViewRenderInputs& ViewInputs = Views.AddDefaulted_GetRef();
-		ViewInputs.View = MakeUnique<FSceneView>(*SourceView);
-		ViewInputs.View->Family = &ViewFamily;
-
-		// AllViews lets game thread users of the family (planar reflections, mesh edges) size buffers from it before the renderer exists.
-		ViewFamily.Views.Add(ViewInputs.View.Get());
-		ViewFamily.AllViews.Add(ViewInputs.View.Get());
-	}
-
-	for (FViewRenderInputs& ViewInputs : Views)
-	{
-		PrepareViewRenderInputs(Scene, ViewInputs, HitProxyConsumer);
-
-		if (GCustomCullingImpl)
-		{
-			// CreateQuery returns an owned reference.
-			ViewInputs.CustomVisibilityQuery = TRefCountPtr<ICustomVisibilityQuery>(GCustomCullingImpl->CreateQuery(*ViewInputs.View), false);
-		}
-	}
-
-	// Disable occlusion queries for scene capture depth optimization mode
-	if (!Views.IsEmpty() && IsSceneCaptureDepthPrepassOnly(ViewFamily, *Views[0].View))
-	{
-		ViewFamily.EngineShowFlags.SetDisableOcclusionQueries(true);
-	}
-
-	// If any viewpoint has been locked, set time to zero to avoid time-based
-	// rendering differences in materials.
-	if (Views.ContainsByPredicate([](const FViewRenderInputs& ViewInputs) { return ViewInputs.View->bIsLocked; }))
-	{
-		ViewFamily.Time = FGameTime::CreateDilated(0.0, ViewFamily.Time.GetDeltaRealTimeSeconds(), 0.0, ViewFamily.Time.GetDeltaWorldTimeSeconds());
-	}
-
-	if (ensure(SourceViewFamily.RenderTarget))
-	{
-		// (I apologize for the const_cast, but didn't seem worth refactoring just for the freezerendering command)
-		bHasRequestedToggleFreeze = const_cast<FRenderTarget*>(SourceViewFamily.RenderTarget)->HasToggleFreezeCommand();
-		RenderTargetSize = SourceViewFamily.RenderTarget->GetSizeXY();
-	}
-
-	const UTextureLODSettings* TextureLODSettings = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings();
-	WorldTextureGroupSamplerFilter = (ESamplerFilter)TextureLODSettings->GetSamplerFilter(TEXTUREGROUP_World);
-	TerrainWeightmapTextureGroupSamplerFilter = (ESamplerFilter)TextureLODSettings->GetSamplerFilter(TEXTUREGROUP_Terrain_Weightmap);
-	WorldTextureGroupMaxAnisotropy = TextureLODSettings->GetTextureLODGroup(TEXTUREGROUP_World).MaxAniso;
-
-	// Take the custom render passes this view family renders from the scene.
-	for (int32 Index = 0; Index < Scene.CustomRenderPassRendererInputs.Num();)
-	{
-		FScene::FCustomRenderPassRendererInput& PassInput = Scene.CustomRenderPassRendererInputs[Index];
-		check(PassInput.CustomRenderPass);
-
-		if (FSceneCaptureCustomRenderPassUserData::Get(PassInput.CustomRenderPass).bMainViewFamily && !ViewFamily.bIsMainViewFamily)
-		{
-			// If the custom render pass is flagged as rendering with the main view family, and this isn't the main view family, skip it.
-			++Index;
-			continue;
-		}
-
-		AddCustomRenderPass(PassInput);
-		Scene.CustomRenderPassRendererInputs.RemoveAt(Index, EAllowShrinking::No);
-	}
-}
-
-void FViewFamilyRenderInputs::AddCustomRenderPass(const FSceneInterface::FCustomRenderPassRendererInput& PassInput)
-{
-	FCustomRenderPassBase* CustomRenderPass = PassInput.CustomRenderPass;
-	const FSceneCaptureCustomRenderPassUserData& SceneCaptureUserData = FSceneCaptureCustomRenderPassUserData::Get(CustomRenderPass);
-
-	// We construct from scratch, rather than copying, as we don't want to copy interfaces attached to the view family
-	// (ScreenPercentageInterface, TemporalUpscalerInterface, etc), which can assert or double free if copied.  Those aren't
-	// relevant for custom render passes anyway.
-	FSceneViewFamily::ConstructionValues FamilyCVS(ViewFamily.RenderTarget, &Scene, PassInput.bUseMainViewFamilyShowFlags ? ViewFamily.EngineShowFlags : PassInput.EngineShowFlags);
-
-	if (PassInput.bUseMainViewFamilyShowFlags)
-	{
-		// PassInput.EngineShowFlags will already have had this called at construction, but show flags copied from the ViewFamily will not
-		FamilyCVS.EngineShowFlags.DisableFeaturesForUnlit();
-	}
-
-	// Conditionally enable translucency.  Custom render passes have their own translucency flag, with the assumption that by default
-	// they shouldn't have translucency.  Also, depending on the output of the CRP, the translucent pass may be writing to the scene
-	// color where it isn't used, and translucency should be disabled as an unnecessary perf cost.
-	FamilyCVS.EngineShowFlags.SetTranslucency(CustomRenderPass->IsTranslucentIncluded());
-
-	FCustomRenderPassRenderInputs& PassInputs = CustomRenderPasses.AddDefaulted_GetRef();
-	PassInputs.CustomRenderPass = CustomRenderPass;
-	PassInputs.ViewFamily = MakeUnique<FSceneViewFamily>(FamilyCVS);
-	PassInputs.ViewFamily->Time = ViewFamily.Time;
-	PassInputs.ViewFamily->FrameNumber = ViewFamily.FrameNumber;
-	PassInputs.ViewFamily->FrameCounter = ViewFamily.FrameCounter;
-
-	FSceneViewInitOptions ViewInitOptions;
-	ViewInitOptions.SceneViewStateInterface = PassInput.ViewStateInterface;
-	ViewInitOptions.SetViewRectangle(FIntRect(0, 0, CustomRenderPass->GetRenderTargetSize().X, CustomRenderPass->GetRenderTargetSize().Y));
-	ViewInitOptions.ViewOrigin = PassInput.ViewLocation;
-	ViewInitOptions.ViewRotationMatrix = PassInput.ViewRotationMatrix;
-	ViewInitOptions.ProjectionMatrix = PassInput.ProjectionMatrix;
-	ViewInitOptions.bIsSceneCapture = PassInput.bIsSceneCapture;
-	ViewInitOptions.ViewFamily = PassInputs.ViewFamily.Get();
-	ViewInitOptions.ViewActor = PassInput.ViewActor;
-	ViewInitOptions.ShowOnlyPrimitives = PassInput.ShowOnlyPrimitives;
-	ViewInitOptions.HiddenPrimitives = PassInput.HiddenPrimitives;
-	ViewInitOptions.bExcludeFromSceneTextureExtents = SceneCaptureUserData.bExcludeFromSceneTextureExtents;
-
-	PassInputs.View = MakeUnique<FSceneView>(ViewInitOptions);
-
-	if (PassInput.bOverridesPostVolumeUserFlags)
-	{
-		PassInputs.View->FinalPostProcessSettings.UserFlags = PassInput.PostVolumeUserFlags;
-	}
-
-	else
-	{
-		// Arbitrarily use the post process UserFlags from the first view.
-		PassInputs.View->FinalPostProcessSettings.UserFlags = Views[0].View->FinalPostProcessSettings.UserFlags;
-	}
-}
-
-FViewFamilyRenderInputs::~FViewFamilyRenderInputs()
-{
-	for (FViewRenderInputs& ViewInputs : Views)
-	{
-		for (FDynamicPrimitiveResource* DynamicResource : ViewInputs.Elements.DynamicResources)
-		{
-			DynamicResource->ReleasePrimitiveResource();
-		}
-	}
-}
-
-void FViewFamilyRenderInputs::InitRenderResources_RenderThread()
-{
-	check(IsInRenderingThread());
-
-	if (bRenderResourcesInitialized)
-	{
-		return;
-	}
-	bRenderResourcesInitialized = true;
-
-	for (FViewRenderInputs& ViewInputs : Views)
-	{
-		for (FDynamicPrimitiveResource* DynamicResource : ViewInputs.Elements.DynamicResources)
-		{
-			DynamicResource->InitPrimitiveResource(FRHICommandListImmediate::Get());
-		}
-	}
-}
-
-static const FTexture2DResource* GetTexture2DResource(const TWeakObjectPtr<UTexture2D>& Texture)
-{
-	const FTextureResource* Resource = Texture.IsValid() ? Texture->GetResource() : nullptr;
-	return Resource ? Resource->GetTexture2DResource() : nullptr;
-}
-
-void FViewFamilyRenderInputs::FinalizeCapture()
-{
-	check(IsInGameThread());
-
-	// UWorld::CleanupWorldInternal() marks the system as pending kill on the game thread and then enqueues its deletion.
-	FXSystem = Scene.FXSystem && !Scene.FXSystem->IsPendingKill() ? Scene.FXSystem : nullptr;
-
-	for (FViewRenderInputs& ViewInputs : Views)
-	{
-		if (ViewInputs.BloomConvolutionTexture.IsExplicitlyNull())
-		{
-			ViewInputs.FFTBloomKernelTexture = nullptr;
-		}
-		else
-		{
-			ViewInputs.FFTBloomKernelTexture = GetTexture2DResource(ViewInputs.BloomConvolutionTexture);
-			ViewInputs.View->FinalPostProcessSettings.BloomConvolutionTexture = ViewInputs.FFTBloomKernelTexture ? ViewInputs.BloomConvolutionTexture.Get() : nullptr;
-		}
-
-		ViewInputs.FilmGrainTexture = GetTexture2DResource(ViewInputs.FilmGrainSourceTexture);
-
-		CapturePostProcessRenderInputs(*ViewInputs.View, ViewInputs.PostProcess);
-	}
-
-	for (FCustomRenderPassRenderInputs& PassInputs : CustomRenderPasses)
-	{
-		CapturePostProcessRenderInputs(*PassInputs.View, PassInputs.PostProcess);
-	}
-}
-
-void FSceneRenderer::ForkViewFamilyInterfaces(FSceneViewFamily& ViewFamily, const FSceneViewFamily& SourceViewFamily)
-{
-	check(SourceViewFamily.ScreenPercentageInterface);
-	ViewFamily.ScreenPercentageInterface = nullptr;
-	ViewFamily.SetScreenPercentageInterface(SourceViewFamily.ScreenPercentageInterface->Fork_AnyThread(ViewFamily));
-
-	if (ViewFamily.TemporalUpscalerInterface)
-	{
-		ViewFamily.TemporalUpscalerInterface = nullptr;
-		ViewFamily.SetTemporalUpscalerInterface(SourceViewFamily.TemporalUpscalerInterface->Fork_AnyThread(ViewFamily));
-	}
-
-	if (ViewFamily.MegaFiltersInterface)
-	{
-		ViewFamily.MegaFiltersInterface = nullptr;
-		ViewFamily.SetMegaFiltersInterface(SourceViewFamily.MegaFiltersInterface->Fork_AnyThread(ViewFamily));
-	}
-
-	if (ViewFamily.PrimarySpatialUpscalerInterface)
-	{
-		ViewFamily.PrimarySpatialUpscalerInterface = nullptr;
-		ViewFamily.SetPrimarySpatialUpscalerInterface(SourceViewFamily.PrimarySpatialUpscalerInterface->Fork_AnyThread(ViewFamily));
-	}
-
-	if (ViewFamily.SecondarySpatialUpscalerInterface)
-	{
-		ViewFamily.SecondarySpatialUpscalerInterface = nullptr;
-		ViewFamily.SetSecondarySpatialUpscalerInterface(SourceViewFamily.SecondarySpatialUpscalerInterface->Fork_AnyThread(ViewFamily));
-	}
-}
-
-/** Copies a view's recorded elements into its FViewInfo and collects their dynamic primitive data. The inputs keep the dynamic resources. */
-static void AddRecordedViewElements(FViewInfo& View, const FRecordedViewElements& Elements)
-{
-	// Append consumes its argument.
-	FBatchedElements BatchedViewElements = Elements.BatchedViewElements;
-	FBatchedElements TopBatchedViewElements = Elements.TopBatchedViewElements;
-	View.BatchedViewElements.Append(BatchedViewElements);
-	View.TopBatchedViewElements.Append(TopBatchedViewElements);
-	View.bHasTranslucentViewMeshElements |= Elements.bHasTranslucentViewMeshElements;
-
-	View.ViewMeshElements = Elements.ViewMeshElements;
-	View.TopViewMeshElements = Elements.TopViewMeshElements;
-
-	for (FMeshBatch& Mesh : View.ViewMeshElements)
-	{
-		AddViewMeshElementPrimitiveData(Mesh, View.DynamicPrimitiveCollector, View.GetFeatureLevel());
-	}
-	for (FMeshBatch& Mesh : View.TopViewMeshElements)
-	{
-		AddViewMeshElementPrimitiveData(Mesh, View.DynamicPrimitiveCollector, View.GetFeatureLevel());
-	}
-}
-
 FViewFamilyInfo::FViewFamilyInfo(const FSceneViewFamily& InViewFamily)
 :	FSceneViewFamily(InViewFamily)
 {
@@ -3072,8 +2696,8 @@ FViewFamilyInfo::FViewFamilyInfo(const FSceneViewFamily& InViewFamily)
 
 // Constructor that shares scene textures with a MainViewFamily.  Used to create a separate FViewFamilyInfo for custom render passes, so
 // they can have distinct EngineShowFlags from the view family they are rendering with.
-FViewFamilyInfo::FViewFamilyInfo(const FSceneViewFamily& InViewFamily, const FViewFamilyInfo& MainViewFamily)
-:	FSceneViewFamily(InViewFamily)
+FViewFamilyInfo::FViewFamilyInfo(const FSceneViewFamily::ConstructionValues& CVS, const FViewFamilyInfo& MainViewFamily)
+:	FSceneViewFamily(CVS)
 {
 	bIsViewFamilyInfo = true;
 
@@ -3088,13 +2712,13 @@ FViewFamilyInfo::~FViewFamilyInfo()
 	}
 }
 
-FSceneRenderer::FCustomRenderPassInfo::FCustomRenderPassInfo(const FSceneViewFamily& InViewFamily)
-	: ViewFamily(InViewFamily)
+FSceneRenderer::FCustomRenderPassInfo::FCustomRenderPassInfo(const FSceneViewFamily::ConstructionValues& CVS)
+	: ViewFamily(CVS)
 {
 }
 
-FSceneRenderer::FCustomRenderPassInfo::FCustomRenderPassInfo(const FSceneViewFamily& InViewFamily, const FViewFamilyInfo& MainViewFamily)
-	: ViewFamily(InViewFamily, MainViewFamily)
+FSceneRenderer::FCustomRenderPassInfo::FCustomRenderPassInfo(const FSceneViewFamily::ConstructionValues& CVS, const FViewFamilyInfo& MainViewFamily)
+	: ViewFamily(CVS, MainViewFamily)
 {
 }
 
@@ -3132,34 +2756,10 @@ FIntRect FSceneRendererBase::GetHZBViewRect(const FViewInfo& View)
 	return CVarHZBUseUpperBoundViewRect.GetValueOnRenderThread() != 0 ? View.UpperBoundViewRect : View.ViewRect;
 }
 
-static void SetTextureGroupSamplerFilters(FViewInfo& View, const FViewFamilyRenderInputs& Inputs)
-{
-	View.SetTextureGroupSamplerFilters(Inputs.WorldTextureGroupSamplerFilter, Inputs.TerrainWeightmapTextureGroupSamplerFilter, Inputs.WorldTextureGroupMaxAnisotropy);
-}
-
-FSceneRenderer* FSceneRenderer::CreateSceneRenderer_RenderThread(FViewFamilyRenderInputs& Inputs)
-{
-	Inputs.InitRenderResources_RenderThread();
-
-	FSceneRenderer* Renderer = nullptr;
-	if (GetFeatureLevelShadingPath(Inputs.Scene.GetFeatureLevel()) == EShadingPath::Deferred)
-	{
-		Renderer = new FDeferredShadingSceneRenderer(Inputs);
-	}
-	else
-	{
-		check(GetFeatureLevelShadingPath(Inputs.Scene.GetFeatureLevel()) == EShadingPath::Mobile);
-		Renderer = new FMobileSceneRenderer(Inputs);
-	}
-
-	Renderer->FXSystem = Inputs.FXSystem;
-	return Renderer;
-}
-
-FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
-:	FSceneRendererBase(Inputs.Scene)
+FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
+:	FSceneRendererBase(*CheckPointer(CheckPointer(CheckPointer(InViewFamily)->Scene)->GetRenderScene()))
 ,	DepthPass(GetDepthPassInfo(Scene))
-,	ViewFamily(Inputs.ViewFamily)
+,	ViewFamily(*InViewFamily)
 ,	VirtualShadowMapArray(*Scene)
 ,	bHasRequestedToggleFreeze(false)
 ,	bUsedPrecomputedVisibility(false)
@@ -3170,83 +2770,228 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 {
 	check(Scene != nullptr);
 
-	check(IsInRenderingThread());
+	check(IsInGameThread());
 
 	ViewFamily.SetSceneRenderer(this);
-	ViewFamily.AllViews.Reset();
 
 	// Copy the individual views.
-	Views.Empty(Inputs.Views.Num());
-	ViewOwnedData.Empty(Inputs.Views.Num());
-	for (int32 ViewIndex = 0;ViewIndex < Inputs.Views.Num();ViewIndex++)
+	bool bAnyViewIsLocked = false;
+	Views.Empty(InViewFamily->Views.Num());
+	for (int32 ViewIndex = 0;ViewIndex < InViewFamily->Views.Num();ViewIndex++)
 	{
-		const FViewRenderInputs& ViewInputs = Inputs.Views[ViewIndex];
-
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		for (int32 ViewIndex2 = 0;ViewIndex2 < Inputs.Views.Num();ViewIndex2++)
+		for (int32 ViewIndex2 = 0;ViewIndex2 < InViewFamily->Views.Num();ViewIndex2++)
 		{
-			if (ViewIndex != ViewIndex2 && ViewInputs.View->State != nullptr)
+			if (ViewIndex != ViewIndex2 && InViewFamily->Views[ViewIndex]->State != nullptr)
 			{
 				// Verify that each view has a unique view state, as the occlusion query mechanism depends on it.
-				check(ViewInputs.View->State != Inputs.Views[ViewIndex2].View->State);
+				check(InViewFamily->Views[ViewIndex]->State != InViewFamily->Views[ViewIndex2]->State);
 			}
 		}
 #endif
 
 		// Construct a FViewInfo with the FSceneView properties.
-		FViewInfo* ViewInfo = &Views.Emplace_GetRef(ViewInputs.View.Get());
-		FViewOwnedData& OwnedData = ViewOwnedData.AddDefaulted_GetRef();
+		FViewInfo* ViewInfo = &Views.Emplace_GetRef(InViewFamily->Views[ViewIndex]);
 		ViewFamily.Views[ViewIndex] = ViewInfo;
 		ViewInfo->Family = &ViewFamily;
+		bAnyViewIsLocked |= ViewInfo->bIsLocked;
 
 		// Must initialize to have a GPUScene connected to be able to collect dynamic primitives.
 		ViewInfo->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(&GPUSceneDynamicContext);
 		ViewInfo->RayTracingDynamicPrimitiveCollector = FGPUScenePrimitiveCollector(&GPUSceneDynamicContext);
 
+#if !UE_BUILD_SHIPPING
+		if (float ViewRollAngle = CVarTestViewRollAngle.GetValueOnGameThread())
+		{
+			FViewMatrices& CurrentMatrices = ViewInfo->ViewMatrices;
+
+			FRotator Rotate(/* InPitch = */ 0.0, /* InYaw = */ ViewRollAngle, /* Roll = */ 0.0);
+			FMatrix Rotation = FRotationMatrix::Make(Rotate);
+
+			FViewMatrices::FMinimalInitializer NewMatrices;
+			NewMatrices.ViewRotationMatrix  = CurrentMatrices.GetWorldToView().RemoveTranslation() * Rotation;
+			NewMatrices.ProjectionMatrix    = CurrentMatrices.GetViewToClip();
+			NewMatrices.ViewOrigin          = CurrentMatrices.GetViewOrigin();
+			NewMatrices.ConstrainedViewRect = ViewInfo->CameraConstrainedViewRect;
+			NewMatrices.CameraToViewTarget  = CurrentMatrices.GetCameraToViewTarget();
+
+			CurrentMatrices = FViewMatrices(NewMatrices);
+		}
+#endif
+
 		check(ViewInfo->ViewRect.Area() == 0);
 
-		ViewInfo->FFTBloomKernelTexture = ViewInputs.FFTBloomKernelTexture;
-		ViewInfo->FilmGrainTexture = ViewInputs.FilmGrainTexture;
-		ViewInfo->SetPostProcessRenderInputs(ViewInputs.PostProcess);
-		OwnedData.CustomVisibilityQuery = ViewInputs.CustomVisibilityQuery;
-		ViewInfo->CustomVisibilityQuery = OwnedData.CustomVisibilityQuery.GetReference();
-		ViewInfo->bSceneCaptureMainViewJitter = ViewInputs.bSceneCaptureMainViewJitter;
-		ViewInfo->bFogOnlyOnRenderedOpaque = ViewInputs.bFogOnlyOnRenderedOpaque;
-		SetTextureGroupSamplerFilters(*ViewInfo, Inputs);
+#if WITH_EDITOR
+		// Should we allow the user to select translucent primitives?
+		ViewInfo->bAllowTranslucentPrimitivesInHitProxy =
+			GEngine->AllowSelectTranslucent() ||		// User preference enabled?
+			!ViewInfo->IsPerspectiveProjection();		// Is orthographic view?
+#endif
 
-		AddRecordedViewElements(*ViewInfo, ViewInputs.Elements);
-
-		if (CVarTranslucencyAutoBeforeDOF.GetValueOnRenderThread() >= 0.0f && DiaphragmDOF::IsEnabled(*ViewInfo))
+		// Batch the view's elements for later rendering.
+		if (ViewInfo->Drawer)
 		{
-			ViewInfo->AutoBeforeDOFTranslucencyBoundary = ViewInfo->FinalPostProcessSettings.DepthOfFieldFocalDistance / FMath::Clamp(1.0f - CVarTranslucencyAutoBeforeDOF.GetValueOnRenderThread(), 0.01f, 1.0f);
+			FViewElementPDI ViewElementPDI(ViewInfo, HitProxyConsumer, &ViewInfo->DynamicPrimitiveCollector);
+			ViewInfo->Drawer->Draw(ViewInfo, &ViewElementPDI);
+		}
+
+#if !UE_BUILD_SHIPPING
+		if (CVarTestCameraCut.GetValueOnGameThread())
+		{
+			ViewInfo->bCameraCut = true;
+		}
+#endif
+
+#if WITH_DUMPGPU
+		if (UE::RenderCore::DumpGPU::ShouldCameraCut())
+		{
+			ViewInfo->bCameraCut = true;
+		}
+#endif
+
+		const bool LoadVector2BlueNoiseTexture =
+			ShouldRenderLumenDiffuseGI(Scene, *ViewInfo) ||
+			ShouldRenderLumenReflections(*ViewInfo) ||
+			ShouldRenderVolumetricCloudWithBlueNoise_GameThread(Scene, *ViewInfo) ||
+			UseVirtualShadowMaps(Scene->GetShaderPlatform(), Scene->GetFeatureLevel()) ||
+			Substrate::IsGlintEnabled(ViewInfo->GetShaderPlatform()) ||
+			IsHairStrandsSupported(EHairStrandsShaderType::Strands, ViewInfo->GetShaderPlatform()) ||
+			IsTranslucencyLightingVolumeUsingBlueNoise() ||
+			GetSubstrateEnabledUseRoughRefraction();
+		GEngine->LoadBlueNoiseTexture(LoadVector2BlueNoiseTexture);
+		GEngine->LoadHairLUTTextures();
+
+		if (Substrate::IsGlintEnabled(ViewInfo->GetShaderPlatform()))
+		{
+			GEngine->LoadGlintTextures();
+		}
+
+		if (Substrate::IsSubstrateEnabled())
+		{
+			GEngine->LoadSimpleVolumeTextures();
+		}
+
+		if (InViewFamily->Views[ViewIndex]->AntiAliasingMethod == AAM_SMAA)
+		{
+			GEngine->LoadSMAATextures();
+		}
+
+		// Handle the FFT bloom kernel texture
+		if (ViewInfo->FinalPostProcessSettings.BloomMethod == EBloomMethod::BM_FFT && ViewInfo->ViewState != nullptr)
+		{
+			UTexture2D* BloomConvolutionTexture = ViewInfo->FinalPostProcessSettings.BloomConvolutionTexture;
+			if (BloomConvolutionTexture == nullptr)
+			{
+				GEngine->LoadDefaultBloomTexture();
+
+				BloomConvolutionTexture = GEngine->DefaultBloomKernelTexture;
+			}
+
+			bool bIsValid = PreparePostProcessSettingTextureForRenderer(*ViewInfo, BloomConvolutionTexture, TEXT("convolution bloom"));
+
+			if (bIsValid)
+			{
+				const FTextureResource* TextureResource = BloomConvolutionTexture->GetResource();
+				if (TextureResource)
+				{
+					ViewInfo->FFTBloomKernelTexture = TextureResource->GetTexture2DResource();
+					ViewInfo->FinalPostProcessSettings.BloomConvolutionTexture = BloomConvolutionTexture;
+				}
+				else
+				{
+					ViewInfo->FinalPostProcessSettings.BloomConvolutionTexture = nullptr;
+				}
+			}
+		}
+
+		// Handle the film grain texture
+		if (ViewInfo->FinalPostProcessSettings.FilmGrainIntensity > 0.0f &&
+			ViewFamily.EngineShowFlags.Grain &&
+			CVarFilmGrain.GetValueOnGameThread() != 0 &&
+			SupportsFilmGrain(ViewFamily.GetShaderPlatform()))
+		{
+			UTexture2D* FilmGrainTexture = ViewInfo->FinalPostProcessSettings.FilmGrainTexture;
+			if (FilmGrainTexture == nullptr)
+			{
+				GEngine->LoadDefaultFilmGrainTexture();
+				FilmGrainTexture = GEngine->DefaultFilmGrainTexture;
+			}
+
+			bool bIsValid = PreparePostProcessSettingTextureForRenderer(*ViewInfo, FilmGrainTexture, TEXT("film grain"));
+
+			if (bIsValid)
+			{
+				const FTextureResource* TextureResource = FilmGrainTexture->GetResource();
+				if (TextureResource)
+				{
+					ViewInfo->FilmGrainTexture = TextureResource->GetTexture2DResource();
+				}
+			}
+		}
+
+		if (CVarTranslucencyAutoBeforeDOF.GetValueOnGameThread() >= 0.0f && DiaphragmDOF::IsEnabled(*ViewInfo))
+		{
+			ViewInfo->AutoBeforeDOFTranslucencyBoundary = ViewInfo->FinalPostProcessSettings.DepthOfFieldFocalDistance / FMath::Clamp(1.0f - CVarTranslucencyAutoBeforeDOF.GetValueOnGameThread(), 0.01f, 1.0f);
 		}
 	}
 
 	// Catches inconsistency one engine show flags for screen percentage and whether it is supported or not.
 	checkf(!(ViewFamily.EngineShowFlags.ScreenPercentage && !ViewFamily.SupportsScreenPercentage()), TEXT("Screen percentage is not supported, but show flag was incorectly set to true."));
 
-	ForkViewFamilyInterfaces(ViewFamily, Inputs.ViewFamily);
-
-	if (ViewFamily.TemporalUpscalerInterface && ViewFamily.EngineShowFlags.TemporalAA)
+	// Disable occlusion queries for scene capture depth optimization mode
+	if (GetRendererOutput() == ERendererOutput::DepthPrepassOnly)
 	{
-		for (FViewInfo& View : Views)
-		{
-			View.AntiAliasingMethod = AAM_TemporalAA;
+		ViewFamily.EngineShowFlags.SetDisableOcclusionQueries(true);
+	}
 
-			// A view that asked for raw output (mesh edges, HMD-side scaling) keeps it.
-			if (View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::RawOutput)
+	// Fork the plugin interfaces of the view family.
+	{
+		{
+			check(InViewFamily->ScreenPercentageInterface);
+			ViewFamily.ScreenPercentageInterface = nullptr;
+			ViewFamily.SetScreenPercentageInterface(InViewFamily->ScreenPercentageInterface->Fork_AnyThread(ViewFamily));
+		}
+
+		if (ViewFamily.TemporalUpscalerInterface)
+		{
+			ViewFamily.TemporalUpscalerInterface = nullptr;
+			ViewFamily.SetTemporalUpscalerInterface(InViewFamily->TemporalUpscalerInterface->Fork_AnyThread(ViewFamily));
+
+			if (ViewFamily.EngineShowFlags.TemporalAA)
 			{
-				View.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::TemporalUpscale;
-			}
+				for (FViewInfo& View : Views)
+				{
+					View.AntiAliasingMethod = AAM_TemporalAA;
+					View.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::TemporalUpscale;
 #if DO_CHECK || USING_CODE_ANALYSIS
-			check(View.VerifyMembersChecks());
+					check(View.VerifyMembersChecks());
 #endif
+				}
+			}
+		}
+
+		if (ViewFamily.MegaFiltersInterface)
+		{
+			ViewFamily.MegaFiltersInterface = nullptr;
+			ViewFamily.SetMegaFiltersInterface(InViewFamily->MegaFiltersInterface->Fork_AnyThread(ViewFamily));
+		}
+
+		if (ViewFamily.PrimarySpatialUpscalerInterface)
+		{
+			ViewFamily.PrimarySpatialUpscalerInterface = nullptr;
+			ViewFamily.SetPrimarySpatialUpscalerInterface(InViewFamily->PrimarySpatialUpscalerInterface->Fork_AnyThread(ViewFamily));
+		}
+
+		if (ViewFamily.SecondarySpatialUpscalerInterface)
+		{
+			ViewFamily.SecondarySpatialUpscalerInterface = nullptr;
+			ViewFamily.SetSecondarySpatialUpscalerInterface(InViewFamily->SecondarySpatialUpscalerInterface->Fork_AnyThread(ViewFamily));
 		}
 	}
 
 #if !UE_BUILD_SHIPPING
 	// Override screen percentage interface.
-	if (int32 OverrideId = CVarTestScreenPercentageInterface.GetValueOnRenderThread())
+	if (int32 OverrideId = CVarTestScreenPercentageInterface.GetValueOnGameThread())
 	{
 		check(ViewFamily.ScreenPercentageInterface);
 
@@ -3261,27 +3006,82 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 	}
 
 	// Override secondary screen percentage for testing purpose.
-	if (CVarTestSecondaryUpscaleOverride.GetValueOnRenderThread() > 0 && !ViewFamily.Views[0]->bIsReflectionCapture)
+	if (CVarTestSecondaryUpscaleOverride.GetValueOnGameThread() > 0 && !ViewFamily.Views[0]->bIsReflectionCapture)
 	{
-		ViewFamily.SecondaryViewFraction = 1.0 / float(CVarTestSecondaryUpscaleOverride.GetValueOnRenderThread());
+		ViewFamily.SecondaryViewFraction = 1.0 / float(CVarTestSecondaryUpscaleOverride.GetValueOnGameThread());
 		ViewFamily.SecondaryScreenPercentageMethod = ESecondaryScreenPercentageMethod::NearestSpatialUpscale;
 	}
 #endif
 
-	bHasRequestedToggleFreeze = Inputs.bHasRequestedToggleFreeze;
+	// If any viewpoint has been locked, set time to zero to avoid time-based
+	// rendering differences in materials.
+	if (bAnyViewIsLocked)
+	{
+		ViewFamily.Time = FGameTime::CreateDilated(0.0, ViewFamily.Time.GetDeltaRealTimeSeconds(), 0.0, ViewFamily.Time.GetDeltaWorldTimeSeconds());
+	}
+
+	// copy off the requests
+	if (ensure(InViewFamily->RenderTarget))
+	{
+		// (I apologize for the const_cast, but didn't seem worth refactoring just for the freezerendering command)
+		if (const_cast<FRenderTarget*>(InViewFamily->RenderTarget)->HasToggleFreezeCommand())
+		{
+			bHasRequestedToggleFreeze = true;
+		}
+	}
+
+	// launch custom visibility queries for views
+	if (GCustomCullingImpl)
+	{
+		for(int32 ViewIndex = 0;ViewIndex < Views.Num();ViewIndex++)
+		{
+			FViewInfo& ViewInfo = Views[ViewIndex];
+			ViewInfo.CustomVisibilityQuery = GCustomCullingImpl->CreateQuery(ViewInfo);
+		}
+	}
 
 	// Prepare custom render passes and their views:
-	CustomRenderPassInfos.Empty(Inputs.CustomRenderPasses.Num());
+	CustomRenderPassInfos.Empty(Scene->CustomRenderPassRendererInputs.Num());
 
 	// If multiple CRPs are in use with MSAA active, we share the non-MSAA version of scene textures across them.
 	FCustomRenderPassInfo* CustomRenderPassInfoNoMSAA = nullptr;
 
 	int32 NumAdditionalViews = 0;
-	for (const FCustomRenderPassRenderInputs& PassInputs : Inputs.CustomRenderPasses)
+	int32 IncrementIfNotRemoved = 1;
+	for (int32 i = 0; i < Scene->CustomRenderPassRendererInputs.Num(); i+=IncrementIfNotRemoved)
 	{
-		FCustomRenderPassBase* CustomRenderPass = PassInputs.CustomRenderPass;
-		const FSceneViewFamily& PassViewFamily = *PassInputs.ViewFamily;
+		const FScene::FCustomRenderPassRendererInput& PassInput = Scene->CustomRenderPassRendererInputs[i];
+		FCustomRenderPassBase* CustomRenderPass = PassInput.CustomRenderPass;
+		check(CustomRenderPass);
+
 		const FSceneCaptureCustomRenderPassUserData& SceneCaptureUserData = FSceneCaptureCustomRenderPassUserData::Get(CustomRenderPass);
+
+		if (SceneCaptureUserData.bMainViewFamily && !ViewFamily.bIsMainViewFamily)
+		{
+			// If the custom render pass is flagged as rendering with the main view family, and this isn't the main view family, skip it.
+			IncrementIfNotRemoved = 1;
+			continue;
+		}
+		else
+		{
+			IncrementIfNotRemoved = 0;
+		}
+
+		// We construct from scratch, rather than copying, as we don't want to copy interfaces attached to the view family
+		// (ScreenPercentageInterface, TemporalUpscalerInterface, etc), which can assert or double free if copied.  Those aren't
+		// relevant for custom render passes anyway.
+		FSceneViewFamily::ConstructionValues FamilyCVS(ViewFamily.RenderTarget, Scene, PassInput.bUseMainViewFamilyShowFlags ? ViewFamily.EngineShowFlags : PassInput.EngineShowFlags);
+
+		if (PassInput.bUseMainViewFamilyShowFlags)
+		{
+			// PassInput.EngineShowFlags will already have had this called at construction, but show flags copied from the ViewFamily will not
+			FamilyCVS.EngineShowFlags.DisableFeaturesForUnlit();
+		}
+
+		// Conditionally enable translucency.  Custom render passes have their own translucency flag, with the assumption that by default
+		// they shouldn't have translucency.  Also, depending on the output of the CRP, the translucent pass may be writing to the scene
+		// color where it isn't used, and translucency should be disabled as an unnecessary perf cost.
+		FamilyCVS.EngineShowFlags.SetTranslucency(CustomRenderPass->IsTranslucentIncluded());
 
 		// The GetDefaultMSAACount call below must match the logic that initializes NumSamples in FSceneTexturesConfig::Init.  Downstream
 		// code uses NumSamples to detect MSAA, after the config has been initialized.
@@ -3289,7 +3089,7 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 		if (SceneCaptureUserData.bExcludeFromSceneTextureExtents)
 		{
 			// If excluded from scene texture extents, generate its own scene textures struct, by not passing a source view family.
-			CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(PassViewFamily);
+			CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS);
 		}
 		else if (GetDefaultMSAACount(Scene->GetFeatureLevel(), GDynamicRHI->RHIGetPlatformTextureMaxSampleCount()) > 1)
 		{
@@ -3299,29 +3099,53 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 			// with the first custom render pass.
 			if (!CustomRenderPassInfoNoMSAA)
 			{
-				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(PassViewFamily);
+				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS);
 				CustomRenderPassInfoNoMSAA = CustomRenderPassInfo;
 			}
 			else
 			{
-				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(PassViewFamily, CustomRenderPassInfoNoMSAA->ViewFamily);
+				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, CustomRenderPassInfoNoMSAA->ViewFamily);
 			}
 		}
 		else
 		{
 			// Passing a View Family to the constructor shares its FSceneTextures struct.
-			CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(PassViewFamily, ViewFamily);
+			CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, ViewFamily);
 		}
 
 		CustomRenderPassInfo->CustomRenderPass = CustomRenderPass;
+		CustomRenderPassInfo->ViewFamily.Time = ViewFamily.Time;
+		CustomRenderPassInfo->ViewFamily.FrameNumber = ViewFamily.FrameNumber;
+		CustomRenderPassInfo->ViewFamily.FrameCounter = ViewFamily.FrameCounter;
 		CustomRenderPassInfo->ViewFamily.SetSceneRenderer(this);
 		CustomRenderPassInfo->ViewFamily.bIsSceneTextureSizedCapture = SceneCaptureUserData.bMainViewResolution;
 
-		FViewInfo* ViewInfo = &CustomRenderPassInfo->Views.Emplace_GetRef(PassInputs.View.Get());
-		ViewInfo->Family = &CustomRenderPassInfo->ViewFamily;
-		ViewInfo->SetPostProcessRenderInputs(PassInputs.PostProcess);
-		SetTextureGroupSamplerFilters(*ViewInfo, Inputs);
+		FSceneViewInitOptions ViewInitOptions;
+		ViewInitOptions.SceneViewStateInterface = PassInput.ViewStateInterface;
+		ViewInitOptions.SetViewRectangle(FIntRect(0, 0, CustomRenderPass->GetRenderTargetSize().X, CustomRenderPass->GetRenderTargetSize().Y));
+		ViewInitOptions.ViewOrigin = PassInput.ViewLocation;
+		ViewInitOptions.ViewRotationMatrix = PassInput.ViewRotationMatrix;
+		ViewInitOptions.ProjectionMatrix = PassInput.ProjectionMatrix;
+		ViewInitOptions.bIsSceneCapture = PassInput.bIsSceneCapture;
+		ViewInitOptions.ViewFamily = &CustomRenderPassInfo->ViewFamily;
+		ViewInitOptions.ViewActor = PassInput.ViewActor;
+		ViewInitOptions.ShowOnlyPrimitives = PassInput.ShowOnlyPrimitives;
+		ViewInitOptions.HiddenPrimitives = PassInput.HiddenPrimitives;
+		ViewInitOptions.bExcludeFromSceneTextureExtents = SceneCaptureUserData.bExcludeFromSceneTextureExtents;
+
+		FSceneView NewView(ViewInitOptions);
+		FViewInfo* ViewInfo = &CustomRenderPassInfo->Views.Emplace_GetRef(&NewView);
 		CustomRenderPassInfo->ViewFamily.Views.Add(ViewInfo);
+
+		if (PassInput.bOverridesPostVolumeUserFlags)
+		{
+			ViewInfo->FinalPostProcessSettings.UserFlags = PassInput.PostVolumeUserFlags;
+		}
+		else
+		{
+			// Arbitrarily use the post process UserFlags from the first view.
+			ViewInfo->FinalPostProcessSettings.UserFlags = Views[0].FinalPostProcessSettings.UserFlags;
+		}
 
 		// Must initialize to have a GPUScene connected to be able to collect dynamic primitives.
 		ViewInfo->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(&GPUSceneDynamicContext);
@@ -3333,6 +3157,8 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 		CustomRenderPass->Views.Add(ViewInfo);
 
 		NumAdditionalViews++;
+
+		Scene->CustomRenderPassRendererInputs.RemoveAt(i, EAllowShrinking::No);
 	}
 
 	AllViews.Empty(Views.Num() + NumAdditionalViews);
@@ -3563,7 +3389,18 @@ FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& V
 
 FSceneRenderer::ERendererOutput FSceneRenderer::GetRendererOutput() const
 {
-	return IsSceneCaptureDepthPrepassOnly(ViewFamily, Views[0]) ? ERendererOutput::DepthPrepassOnly : ERendererOutput::FinalSceneColor;
+	if (!Views[0].bIsSceneCapture)
+	{
+		return ERendererOutput::FinalSceneColor;
+	}
+	if (ViewFamily.SceneCaptureSource == ESceneCaptureSource::SCS_SceneDepth || ViewFamily.SceneCaptureSource == ESceneCaptureSource::SCS_DeviceDepth)
+	{
+		if (GSceneCaptureDepthPrepassOptimization)
+		{
+			return ERendererOutput::DepthPrepassOnly;
+		}
+	}
+	return ERendererOutput::FinalSceneColor;
 }
 
 void FSceneRenderer::PrepareViewRectsForRendering()
@@ -3999,23 +3836,23 @@ static void GetCrossGPUTransfers(FSceneRenderer* SceneRenderer, TArray<FCrossGPU
 }
 #endif // WITH_MGPU
 
-void FSceneRenderer::PreallocateCrossGPUFences(TConstArrayView<const FViewFamilyRenderInputs*> LinkedInputs)
+void FSceneRenderer::PreallocateCrossGPUFences(TConstArrayView<FSceneRenderer*> SceneRenderers)
 {
 #if WITH_MGPU
-	if (LinkedInputs.Num() > 1 && GNumExplicitGPUsForRendering > 1)
+	if (SceneRenderers.Num() > 1 && GNumExplicitGPUsForRendering > 1)
 	{
 		int32 CrossGPUOption = CVarCrossGPUTransferOption.GetValueOnAnyThread();
 		if (CrossGPUOption == 1)
 		{
 			// Allocated fences to wait on are placed in the last scene renderer
-			TArray<FCrossGPUTransferFence*>& LastRendererFencesWait = LinkedInputs.Last()->Renderer->CrossGPUTransferFencesWait;
+			TArray<FCrossGPUTransferFence*>& LastRendererFencesWait = SceneRenderers.Last()->CrossGPUTransferFencesWait;
 
 			check(LastRendererFencesWait.IsEmpty());
 
 			// Each prior renderer allocates fences and also adds them to last renderer
-			for (int32 RendererIndex = 0; RendererIndex < LinkedInputs.Num() - 1; RendererIndex++)
+			for (int32 RendererIndex = 0; RendererIndex < SceneRenderers.Num() - 1; RendererIndex++)
 			{
-				FSceneRenderer* SceneRenderer = LinkedInputs[RendererIndex]->Renderer;
+				FSceneRenderer* SceneRenderer = SceneRenderers[RendererIndex];
 
 				check(SceneRenderer->CrossGPUTransferFencesDefer.IsEmpty());
 
@@ -4027,7 +3864,7 @@ void FSceneRenderer::PreallocateCrossGPUFences(TConstArrayView<const FViewFamily
 					if (SceneRenderer->AllViewsGPUMask.HasSingleIndex())
 					{
 						TArray<FCrossGPUTransfer> Transfers;
-						GetCrossGPUTransfers(SceneRenderer, Transfers, SceneRenderer->Views, LinkedInputs[RendererIndex]->RenderTargetSize, SceneRenderer->RenderTargetGPUMask);
+						GetCrossGPUTransfers(SceneRenderer, Transfers, SceneRenderer->Views, SceneRenderer->ViewFamily.RenderTarget->GetSizeXY(), SceneRenderer->RenderTargetGPUMask);
 
 						SceneRenderer->CrossGPUTransferFencesDefer.SetNumUninitialized(Transfers.Num());
 
@@ -4045,10 +3882,8 @@ void FSceneRenderer::PreallocateCrossGPUFences(TConstArrayView<const FViewFamily
 		else if (CrossGPUOption == 2)
 		{
 			TRefCountPtr<FCrossGPUTransfersDeferred> TransfersDeferred = new FCrossGPUTransfersDeferred;
-			for (const FViewFamilyRenderInputs* Inputs : LinkedInputs)
+			for (FSceneRenderer* SceneRenderer : SceneRenderers)
 			{
-				FSceneRenderer* SceneRenderer = Inputs->Renderer;
-
 				// Each scene renderer will add transfers to the shared structure, then the last will emit the transfers
 				SceneRenderer->CrossGPUTransferDeferred = TransfersDeferred;
 			}
@@ -4495,28 +4330,28 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 	return VisibilityTaskData;
 }
 
-static void SetupDebugViewModes(TConstArrayView<FViewFamilyRenderInputs*> RenderInputs)
+static void SetupDebugViewModes(TConstArrayView<FSceneRenderer*> Renderers)
 {
 #if WITH_DEBUG_VIEW_MODES
-	check(!RenderInputs.IsEmpty());
-	FScene& Scene = RenderInputs[0]->Scene;
+	check(!Renderers.IsEmpty());
+	FScene* Scene = Renderers[0]->Scene;
 
-	if (AllowDebugViewShaderMode(DVSM_VisualizeGPUSkinCache, Scene.GetShaderPlatform(), Scene.GetFeatureLevel()))
+	if (AllowDebugViewShaderMode(DVSM_VisualizeGPUSkinCache, Scene->GetShaderPlatform(), Scene->GetFeatureLevel()))
 	{
 		bool UpdatedGPUSkinCacheVisualization = false;
 
-		for (FViewFamilyRenderInputs* Inputs : RenderInputs)
+		for (FSceneRenderer* Renderer : Renderers)
 		{
-			const FSceneView& View = *Inputs->Views[0].View;
+			FViewInfo& View = Renderer->Views[0];
 			FGPUSkinCacheVisualizationData& VisualizationData = GetGPUSkinCacheVisualizationData();
 
 			// Only run visualization update once, but set debug flags for all view families if the mode is active
 			// Note VisualizationData.Update needs to be called per frame, as || lazy evaluation is used, so need to do it before evaluating VisualizeGPUSkinCache flag
-			if (UpdatedGPUSkinCacheVisualization || VisualizationData.Update(View.CurrentGPUSkinCacheVisualizationMode) || Inputs->ViewFamily.EngineShowFlags.VisualizeGPUSkinCache)
+			if (UpdatedGPUSkinCacheVisualization || VisualizationData.Update(View.CurrentGPUSkinCacheVisualizationMode) || Renderer->ViewFamily.EngineShowFlags.VisualizeGPUSkinCache)
 			{
 				// When activating visualization from the command line, enable VisualizeGPUSkinCache.
-				Inputs->ViewFamily.EngineShowFlags.SetVisualizeGPUSkinCache(true);
-				Inputs->ViewFamily.SetDebugViewShaderMode(DVSM_VisualizeGPUSkinCache);
+				Renderer->ViewFamily.EngineShowFlags.SetVisualizeGPUSkinCache(true);
+				Renderer->ViewFamily.SetDebugViewShaderMode(DVSM_VisualizeGPUSkinCache);
 				UpdatedGPUSkinCacheVisualization = true;
 			}
 		}
@@ -4602,8 +4437,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 			if (IsPostProcessingEnabled(View)
 				&& (!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureHighlightContrastScale, 1.0f)
 					|| !FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureShadowContrastScale, 1.0f)
-					|| View.GetPostProcessRenderInputs().LocalExposureShadowContrastCurve.IsSet()
-					|| View.GetPostProcessRenderInputs().LocalExposureHighlightContrastCurve.IsSet()
+					|| View.FinalPostProcessSettings.LocalExposureShadowContrastCurve
+					|| View.FinalPostProcessSettings.LocalExposureHighlightContrastCurve
 					|| !FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureDetailStrength, 1.0f)))
 			{
 				bLocalExposureEnabledOnAnyView = true;
@@ -4702,7 +4537,21 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 				const bool bEyeAdaptationHasWarning = EyeAdaptation::WriteWarnings(Scene, View, /*Writer*/ nullptr);
 
 				// display a warning if an ambient cubemap uses non-angular mipmap filtering
-				const bool bShowAmbientCubemapMipGenSettingsWarning = View.GetPostProcessRenderInputs().bAmbientCubemapMipGenSettingsWarning;
+				bool bShowAmbientCubemapMipGenSettingsWarning = false;
+
+#if WITH_EDITORONLY_DATA
+				for (FFinalPostProcessSettings::FCubemapEntry ContributingCubemap : View.FinalPostProcessSettings.ContributingCubemaps)
+				{
+					// platform configuration can't be loaded from the rendering thread, therefore the warning wont be displayed for TMGS_FromTextureGroup settings
+					if (ContributingCubemap.AmbientCubemap &&
+						ContributingCubemap.AmbientCubemap->MipGenSettings != TMGS_FromTextureGroup &&
+						ContributingCubemap.AmbientCubemap->MipGenSettings != TMGS_Angular)
+					{
+						bShowAmbientCubemapMipGenSettingsWarning = true;
+						break;
+					}
+				}
+#endif
 				const bool bViewHasWarnings = bAnyWarning
 					|| bIsFrozen
 					|| bLocked
@@ -5616,34 +5465,35 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 			SceneCaptureUpdateDeferredCapturesInternal(Scene, ViewFamilies, SceneRenderBuilder);
 		}
 
-		TArray<FViewFamilyRenderInputs*, FConcurrentLinearArrayAllocator> RenderInputs = SceneRenderBuilder.CreateLinkedRenderInputs(ViewFamilies, Canvas->GetHitProxyConsumer());
-		SetupDebugViewModes(RenderInputs);
-
-		// Flush if the current show flags can't be merged with the current set renderers already added.
-		// Planar reflections render with their parent's renderer, so they must be added to the same builder as the main view families.
-		SceneRenderBuilder.FlushIfIncompatible(ViewFamilies[0]->EngineShowFlags);
+		TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> SceneRenderers = SceneRenderBuilder.CreateLinkedSceneRenderers(ViewFamilies, Canvas->GetHitProxyConsumer());
+		SetupDebugViewModes(SceneRenderers);
 
 		if (!bShowHitProxies)
 		{
 			for (int32 ReflectionIndex = 0; ReflectionIndex < Scene->PlanarReflections_GameThread.Num(); ReflectionIndex++)
 			{
 				UPlanarReflectionComponent* ReflectionComponent = Scene->PlanarReflections_GameThread[ReflectionIndex];
-				for (const FViewFamilyRenderInputs* Inputs : RenderInputs)
+				for (FSceneRenderer* SceneRenderer : SceneRenderers)
 				{
-					if (HasRayTracedOverlay(Inputs->ViewFamily))
+					if (HasRayTracedOverlay(SceneRenderer->ViewFamily))
 					{
 						continue;
 					}
-					Scene->UpdatePlanarReflectionContents(ReflectionComponent, *Inputs, SceneRenderBuilder);
+					Scene->UpdatePlanarReflectionContents(ReflectionComponent, *SceneRenderer, SceneRenderBuilder);
 				}
 			}
 		}
 
-		for (FViewFamilyRenderInputs* Inputs : RenderInputs)
-		{
-			Inputs->ViewFamily.DisplayInternalsData.Setup(World);
+		FSceneRenderer::PreallocateCrossGPUFences(SceneRenderers);
 
-			SceneRenderBuilder.AddRenderer(Inputs, bShowHitProxies ? TEXT("HitProxies") : TEXT("ViewFamilies"),
+		// Flush if the current show flags can't be merged with the current set renderers already added.
+		SceneRenderBuilder.FlushIfIncompatible(ViewFamilies[0]->EngineShowFlags);
+
+		for (FSceneRenderer* SceneRenderer : SceneRenderers)
+		{
+			SceneRenderer->ViewFamily.DisplayInternalsData.Setup(World);
+
+			SceneRenderBuilder.AddRenderer(SceneRenderer, bShowHitProxies ? TEXT("HitProxies") : TEXT("ViewFamilies"),
 				[] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 			{
 				RenderViewFamily_RenderThread(GraphBuilder, Inputs.Renderer, Inputs.SceneUpdateInputs);
@@ -5651,13 +5501,8 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 			});
 		}
 
-		SceneRenderBuilder.AddRenderCommand([RenderInputs = MoveTemp(RenderInputs)](FRHICommandListImmediate& RHICmdList)
+		SceneRenderBuilder.AddRenderCommand([SceneRenderers = MoveTemp(SceneRenderers)](FRHICommandListImmediate& RHICmdList)
 		{
-			TArray<FSceneRenderer*, FConcurrentLinearArrayAllocator> SceneRenderers;
-			for (const FViewFamilyRenderInputs* Inputs : RenderInputs)
-			{
-				SceneRenderers.Add(Inputs->Renderer);
-			}
 			CleanupViewFamilies_RenderThread(RHICmdList, SceneRenderers);
 		});
 

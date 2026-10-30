@@ -165,18 +165,9 @@ public:
 	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) {};
 
 	/**
-	 * Called on game thread once the view family has been captured for rendering, with the captured family the scene renderer
-	 * will be constructed from. Render commands enqueued here run before the scene renderer is constructed.
-	 */
-	virtual void PostCaptureViewFamily(FSceneViewFamily& InViewFamily) {}
-
-	UE_DEPRECATED(6.0, "The scene renderer is now constructed on the render thread. Use PostCaptureViewFamily (game thread) or PostCreateSceneRenderer_RenderThread instead.")
-	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* Renderer) final {}
-
-	/**
-	 * Called on render thread after the scene renderer has been constructed.
-	 */
-	virtual void PostCreateSceneRenderer_RenderThread(FSceneViewFamily& InViewFamily, ISceneRenderer* Renderer) {}
+	* Called on game thread after the scene renderers have been created
+	*/
+	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* Renderer) {}
 
     /**
      * Called on render thread at the start of rendering.

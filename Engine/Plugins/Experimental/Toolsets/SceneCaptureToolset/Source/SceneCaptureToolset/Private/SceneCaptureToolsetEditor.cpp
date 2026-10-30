@@ -169,7 +169,7 @@ namespace
 		{
 		}
 
-		virtual void PostCaptureViewFamily(FSceneViewFamily& Family) override
+		virtual void PostCreateSceneRenderer(const FSceneViewFamily& Family, ISceneRenderer* Renderer) override
 		{
 			if (bArmed && Family.RenderTarget == TargetViewport && !Family.EngineShowFlags.HitProxies && Family.Views.Num() == 1)
 			{

@@ -29,7 +29,7 @@ public:
 	void SetMarqueePreview(FDynamicMeshSelectableBitMaskGPUPtr InSelectableInRegionMask, EGeometrySelectionChangeType InChangeType);
 	void SetVisibilityBufferCache(FDynamicMeshSelectionVisibilityBufferCachePtr InVisibilityBufferCache);
 
-	virtual void PostCaptureViewFamily(FSceneViewFamily& InViewFamily) override;
+	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* InRenderer) override;
 
 	virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& InOutGraphBuilder, FSceneViewFamily& InOutViewFamily) override;
 

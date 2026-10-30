@@ -1476,11 +1476,10 @@ void InjectTranslucencyLightingVolumeAmbientCubemap(
 		{
 			FRDGTextureRef VolumeAmbientTexture = Textures.GetAmbientTexture(View, VolumeCascadeIndex);
 
-			for (int32 CubemapIndex = 0; CubemapIndex < View.FinalPostProcessSettings.ContributingCubemaps.Num(); ++CubemapIndex)
+			for (const FFinalPostProcessSettings::FCubemapEntry& CubemapEntry : View.FinalPostProcessSettings.ContributingCubemaps)
 			{
-				const FFinalPostProcessSettings::FCubemapEntry& CubemapEntry = View.FinalPostProcessSettings.ContributingCubemaps[CubemapIndex];
 				auto* PassParameters = GraphBuilder.AllocParameters<FInjectAmbientCubemapPS::FParameters>();
-				SetupAmbientCubemapParameters(CubemapEntry, View.GetPostProcessRenderInputs().AmbientCubemaps[CubemapIndex], &PassParameters->AmbientCubemap);
+				SetupAmbientCubemapParameters(CubemapEntry, &PassParameters->AmbientCubemap);
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(VolumeAmbientTexture, ERenderTargetLoadAction::ELoad);
 				PassParameters->View = View.ViewUniformBuffer;
 

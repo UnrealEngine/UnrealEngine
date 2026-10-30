@@ -153,7 +153,6 @@
 #include "SceneTextureReductions.h"
 #include "SceneTextures.h"
 #include "SceneTexturesConfig.h"
-#include "ViewFamilyRenderInputs.h"
 #include "SceneUniformBuffer.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
@@ -541,12 +540,12 @@ const TCHAR* GetDepthPassReason(bool bDitheredLODTransitionsUseStencil, EShaderP
 	FDeferredShadingSceneRenderer
 -----------------------------------------------------------------------------*/
 
-FDeferredShadingSceneRenderer::FDeferredShadingSceneRenderer(const FViewFamilyRenderInputs& Inputs)
-	: FSceneRenderer(Inputs)
+FDeferredShadingSceneRenderer::FDeferredShadingSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
+	: FSceneRenderer(InViewFamily, HitProxyConsumer)
 	, bAreLightsInLightGrid(false)
 {
 	// When activating the view modes from the command line, automatically enable the RayTracingDebug show flag for convenience.
-	if (!Inputs.bHitTesting && ViewFamily.bIsMainViewFamily && GetRayTracingVisualizationData().HasOverrides())
+	if (HitProxyConsumer == nullptr && ViewFamily.bIsMainViewFamily && GetRayTracingVisualizationData().HasOverrides())
 	{
 		ViewFamily.EngineShowFlags.SetRayTracingDebug(true);
 	}
@@ -2485,7 +2484,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					bool bFirstRender;
 					FRDGTextureRef BaseColorSceneTexture = SceneTextures.FindOrAddUserSceneTexture(GraphBuilder, 0, SceneCaptureUserData.UserSceneTextureBaseColor, SceneCaptureUserData.SceneTextureDivisor, bFirstRender, nullptr, CustomRenderPassViews[0].ViewRect);
 #if !(UE_BUILD_SHIPPING)
-					SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::BaseColor, 0, nullptr, FIntPoint::ZeroValue, CustomRenderPass });
+					SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::BaseColor, 0, (const UMaterialInterface*)CustomRenderPass });
 #endif
 
 					CustomRenderPass->OverrideRenderOutput(FCustomRenderPassBase::ERenderOutput::BaseColor);
@@ -2497,7 +2496,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					bool bFirstRender;
 					FRDGTextureRef NormalSceneTexture = SceneTextures.FindOrAddUserSceneTexture(GraphBuilder, 0, SceneCaptureUserData.UserSceneTextureNormal, SceneCaptureUserData.SceneTextureDivisor, bFirstRender, nullptr, CustomRenderPassViews[0].ViewRect);
 #if !(UE_BUILD_SHIPPING)
-					SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::Normal, 0, nullptr, FIntPoint::ZeroValue, CustomRenderPass });
+					SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::Normal, 0, (const UMaterialInterface*)CustomRenderPass });
 #endif
 
 					CustomRenderPass->OverrideRenderOutput(FCustomRenderPassBase::ERenderOutput::Normal);
@@ -2509,7 +2508,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					bool bFirstRender;
 					FRDGTextureRef SceneColorSceneTexture = SceneTextures.FindOrAddUserSceneTexture(GraphBuilder, 0, SceneCaptureUserData.UserSceneTextureSceneColor, SceneCaptureUserData.SceneTextureDivisor, bFirstRender, nullptr, CustomRenderPassViews[0].ViewRect);
 #if !(UE_BUILD_SHIPPING)
-					SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::SceneColorAndAlpha, 0, nullptr, FIntPoint::ZeroValue, CustomRenderPass });
+					SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::SceneColorAndAlpha, 0, (const UMaterialInterface*)CustomRenderPass });
 #endif
 
 					CustomRenderPass->OverrideRenderOutput(FCustomRenderPassBase::ERenderOutput::SceneColorAndAlpha);
@@ -4263,10 +4262,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 					if (IsPostProcessVisualizeCalibrationMaterialEnabled(View))
 					{
-						const FMaterialRenderProxy* DebugMaterialProxy = GetPostProcessVisualizeCalibrationMaterialProxy(View);
-						check(DebugMaterialProxy);
+						const UMaterialInterface* DebugMaterialInterface = GetPostProcessVisualizeCalibrationMaterialInterface(View);
+						check(DebugMaterialInterface);
 
-						AddVisualizeCalibrationMaterialPostProcessingPasses(GraphBuilder, View, PostProcessingInputs, DebugMaterialProxy);
+						AddVisualizeCalibrationMaterialPostProcessingPasses(GraphBuilder, View, PostProcessingInputs, DebugMaterialInterface);
 					}
 					else
 					{

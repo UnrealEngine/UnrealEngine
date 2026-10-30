@@ -264,7 +264,7 @@ public:
 
 	FLumenCardRenderer LumenCardRenderer;
 
-	FDeferredShadingSceneRenderer(const FViewFamilyRenderInputs& Inputs);
+	FDeferredShadingSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer);
 
 	/** Determine and commit the final state of the pipeline for the view family and views. */
 	void CommitFinalPipelineState();
