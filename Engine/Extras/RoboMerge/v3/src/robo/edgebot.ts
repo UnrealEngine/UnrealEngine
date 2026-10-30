@@ -112,7 +112,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	private activeCount = 0 // ideally we'd only do one thing at a time, but verifyStomp runs in parallel
 	get isActive() { return this.activeCount > 0 }
 
-	// a request merged this blockage CL; only meaningful while still blocked on that CL
+	// a request merged this blockage CL; kept after the unblock so integrating the CL again can't block on it
 	blockageMerged?: {cl: number, by: string}
 
 	block(blockageInfo: BlockagePauseInfoMinimal, pauseDurationSeconds?: number) {
@@ -889,6 +889,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					`integrate CL ${to_integrate} -> ${this.targetBranch.name} hit 'already integrated in pending changelist'`)
 			}
 
+			// A request already merged this CL, e.g. a resolver's shelf for a move p4 won't integrate
+			if (this.blockageMerged && this.blockageMerged.cl === info.cl) {
+				return await this.SkipIntegration(pending, edgeServerAddress,
+					`CL ${info.cl} was already merged to ${this.targetBranch.name} by ${this.blockageMerged.by}`, 'already_integrated')
+			}
+
 			const errors = results as string[]
 			const exclusiveFiles = await this.analyzeIntegrationError(errors)
 
@@ -1190,10 +1196,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 	}
 
-	// Unshelves the resolver's shelf into the edge's changelist and checks it is the whole merge:
-	// every file of the CL integrated (a preview integrate opens nothing more), nothing left to
-	// resolve, and nothing shelved against an older revision than the target's head. Returns why
-	// not, or null. Never throws: a throw here would stop the whole bot.
+	// Unshelves the resolver's shelf into the edge's changelist and checks it integrates everything
+	// p4 would (a preview integrate opens nothing more), has nothing left to resolve, and has nothing
+	// shelved against an older revision than the target's head. Returns why not, or null. Never
+	// throws: a throw here would stop the whole bot.
 	private async unshelveResolverShelf(pending: PendingChange): Promise<string | null> {
 		const cl = pending.change.cl
 		const shelfCl = pending.change.resolverShelf!.cl
@@ -1220,15 +1226,27 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				path_to: this.targetBranch.rootPath,
 				stream: this.targetBranch.stream
 			}
+			// Every file open under the target root, not just the merge's: the preview below counts files open in
+			// any changelist as integrated, so one left open by an earlier failure would pass for part of the shelf
+			const opened = await this.p4.fstat(workspace, ['-Ro', this.targetBranch.rootPath]) as any[]
+			const otherCls = new Set(opened.map(file => file.change).filter(change => Number(change) !== pending.newCl))
+			if (otherCls.size > 0) {
+				this.edgeBotLogger.warn(sanitizeError(`Could not check shelf ${shelfCl} against CL ${cl}: ${workspace} has files open in CL(s) ${[...otherCls].join(', ')}`))
+				return `Could not check shelf ${shelfCl} against CL ${cl}: RoboMerge's workspace has files open in another changelist (see the RoboMerge log)`
+			}
+			const files = opened.map(file => ({ depotFile: file.depotFile, action: file.action,
+				haveRev: file.haveRev, headRev: file.headRev, headAction: file.headAction }))
+
 			const [mode, preview] = await this.p4.integrate(workspace, source, integTarget, { preview: true, pendingExpected: true })
-			if (mode !== 'integrated' && mode !== 'integration_already_in_progress' && mode !== 'already_integrated' && mode !== 'no_files') {
+			// 'split_move': p4 won't integrate a move/delete whose move/add is outside the target's view, and
+			// only says so when nothing else in the CL is left to integrate. As when it drops one from a
+			// CL with other files to merge, the shelf is taken as made.
+			if (mode !== 'integrated' && mode !== 'integration_already_in_progress' && mode !== 'already_integrated' && mode !== 'no_files'
+				&& mode !== 'split_move') {
 				this.edgeBotLogger.warn(sanitizeError(`Could not check shelf ${shelfCl} against CL ${cl} (${mode}): ${listPaths(preview as string[])}`))
 				return `Could not check shelf ${shelfCl} against CL ${cl} (see the RoboMerge log)`
 			}
 			const notIntegrated = mode === 'integrated' ? (preview as unknown as { depotFile: string }[]).map(file => file.depotFile) : []
-
-			const files = (await this.openedFstat(workspace, pending.newCl)).map(file => ({ depotFile: file.depotFile, action: file.action,
-				haveRev: file.haveRev, headRev: file.headRev, headAction: file.headAction }))
 
 			return checkUnshelvedShelf({ cl, shelfCl, notIntegrated, unresolved: await this.unresolvedFiles(workspace, pending.newCl), files,
 				shelvedCount: shelf.entries.length })

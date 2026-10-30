@@ -25,9 +25,9 @@ export function shelfSubmitUnavailable(args: { target: string, disallowed: boole
 }
 
 // Which blockages a shelf can clear: SHELF_SUBMIT_KINDS (status-types.ts). Whatever the kind, the
-// shelf must still be the whole merge (checkUnshelvedShelf), and a submit that fails (files still
-// locked, a trigger) leaves the edge blocked. Approvals, filters, disallowed files and syntax
-// errors have nothing for a resolver to merge, or are gates a shelf mustn't bypass.
+// shelf must still integrate everything p4 would (checkUnshelvedShelf), and a submit that fails
+// (files still locked, a trigger) leaves the edge blocked. Approvals, filters, disallowed files and
+// syntax errors have nothing for a resolver to merge, or are gates a shelf mustn't bypass.
 export function checkShelfSubmitBlockage(args: {
 	cl: number, target: string, blocked: boolean, blockageCl?: number, conflictKind?: FailureKind
 }): string | null {

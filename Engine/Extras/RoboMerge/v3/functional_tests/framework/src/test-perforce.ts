@@ -95,7 +95,9 @@ export class Perforce {
 	edit(user: string, workspace: string, path: string, opts?: string[]) { 
 		return this.exec(['-u', user, '-c', workspace, 'edit', ...(opts || []), path]) 
 	}
-	delete(user: string, workspace: string, path: string) { return this.exec(['-u', user, '-c', workspace, 'delete', path]) }
+	delete(user: string, workspace: string, path: string, opts?: string[]) {
+		return this.exec(['-u', user, '-c', workspace, 'delete', ...(opts || []), path])
+	}
 	move(user: string, workspace: string, fromPath: string, toPath: string) {
 		return this.exec(['-u', user, '-c', workspace, 'move', fromPath, toPath])
 	}

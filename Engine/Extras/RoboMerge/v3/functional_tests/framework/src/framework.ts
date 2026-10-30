@@ -79,8 +79,8 @@ export class P4Client {
 		return this.p4.edit(this.user, this.workspace, Path.join(this.root, file), opts)
 	}
 
-	delete(file: string) {
-		return this.p4.delete(this.user, this.workspace, Path.join(this.root, file))
+	delete(file: string, opts?: string[]) {
+		return this.p4.delete(this.user, this.workspace, Path.join(this.root, file), opts)
 	}
 
 	move(fromFile: string, toFile: string) {
