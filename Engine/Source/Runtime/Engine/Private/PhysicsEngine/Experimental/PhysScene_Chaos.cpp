@@ -86,6 +86,9 @@ FAutoConsoleVariableRef CVar_GClusterUnionSyncBodiesCheckDirtyFlag(TEXT("p.Clust
 bool bLockSceneOnlyToUpdateAcc = false;
 FAutoConsoleVariableRef CVar_LockSceneOnlyToUpdateAcc(TEXT("p.LockSceneOnlyToUpdateAcc"), bLockSceneOnlyToUpdateAcc, TEXT("Lock scene only to update the external acceleration structure. The scene won't be lock the entire Synch Body time."));
 
+bool bGSyncBodiesUpdateAccWithoutComponent = true;
+FAutoConsoleVariableRef CVar_SyncBodiesUpdateAccWithoutComponent(TEXT("p.Chaos.SyncBodiesUpdateAccelerationStructureWithoutComponent"), bGSyncBodiesUpdateAccWithoutComponent, TEXT("If true, simulated bodies without a primitive component (such as scene graph rigid bodies) update the external acceleration structure when syncing physics results."));
+
 
 DECLARE_CYCLE_STAT(TEXT("Update Kinematics On Deferred SkelMeshes"), STAT_UpdateKinematicsOnDeferredSkelMeshesChaos, STATGROUP_Physics);
 
@@ -2517,6 +2520,19 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 					return;
 				}
 
+				auto UpdateAccelerationStructure = [this, BodyInstance]()
+				{
+					if (bLockSceneOnlyToUpdateAcc)
+					{
+						FScopedSceneLock_Chaos SceneLock(PhysScene, EPhysicsInterfaceScopedLockType::Write);
+						PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActor());
+					}
+					else
+					{
+						PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActor());
+					}
+				};
+
 				if (UPrimitiveComponent* OwnerComponent = BodyInstance->OwnerComponent.Get())
 				{
 					bool bPendingMove = false;
@@ -2534,16 +2550,7 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 
 						}
 
-						if (bLockSceneOnlyToUpdateAcc)
-						{
-							FScopedSceneLock_Chaos SceneLock(PhysScene, EPhysicsInterfaceScopedLockType::Write);
-							PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActor());
-						}
-						else
-						{
-							PhysScene->UpdateActorInAccelerationStructure(BodyInstance->GetPhysicsActor());
-						}
-						
+						UpdateAccelerationStructure();
 					}
 
 					if (Proxy->GetWakeEvent() != Chaos::EWakeEventEntry::None && !bPendingMove)
@@ -2551,6 +2558,12 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 						PendingTransforms.Add(FPhysScenePendingComponentTransform_Chaos(OwnerComponent, Proxy->GetWakeEvent()));
 					}
 					Proxy->ClearEvents();
+				}
+				else if (bGSyncBodiesUpdateAccWithoutComponent)
+				{
+					// Bodies without a component, such as scene graph rigid bodies, have no component move to sync, but game thread queries still need
+					// their new position. Without this a full sync of the scene query structure is the only mechanism that will update the acceleration structure.
+					UpdateAccelerationStructure();
 				}
 			}
 		}
