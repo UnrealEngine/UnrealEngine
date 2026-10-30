@@ -342,7 +342,7 @@ bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHI
 
 			const FRHITextureCreateDesc CreateAlphaDesc = FRHITextureCreateDesc::Create2D(TEXT("NDIMediaReceiverInterlacedAlphaSourceAlphaTexture"))
 				.SetExtent(FieldSize.X, FieldSize.Y)
-				.SetFormat(PF_A8)
+				.SetFormat(PF_G8)
 				.SetNumMips(1)
 				.SetFlags(ETextureCreateFlags::RenderTargetable);
 			SourceAlphaTexture = InRHICmdList.CreateTexture(CreateAlphaDesc);
