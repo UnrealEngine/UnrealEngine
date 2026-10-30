@@ -13,15 +13,15 @@ InternalTolerance<internal>:float= 0.00000001
 vector3<native><public> := struct<concrete><computes><persistable><uht_comparable><predicts>:
     @editable
     @doc("The Left (was -Y) component of this vector.")
-    Left<native><public>:float = 0.0
+    Left<native><public><predicts>:float = 0.0
 
     @editable
     @doc("The Up (was Z) component of this vector.")
-    Up<native><public>:float = 0.0
+    Up<native><public><predicts>:float = 0.0
 
     @editable
     @doc("The Forward (was X) component of this vector.")
-    Forward<native><public>:float = 0.0
+    Forward<native><public><predicts>:float = 0.0
  
 #TODO: Hide until verse supports type based extension functions and verse users can write: vector3.ForwardAxis
 @doc("Makes a unit `vector3` pointing in the positive Forward axis")

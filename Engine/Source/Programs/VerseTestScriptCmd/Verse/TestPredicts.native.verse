@@ -67,6 +67,14 @@ TestPredictsPredictedBool<public> := module:
 
     ServerMakePredictedBoolTestObject<public><native>()<transacts>:predicted_bool_test_class
 
+TestPredictsNativeStruct<public> := module:
+    native_predicts_struct<public><native> := struct<computes>:
+        Marked<public><native><predicts>:int = 0
+        Unmarked<public><native>:int = 0
+
+    native_predicts_struct_holder<public><native> := class:
+        var S<public><predicts><native>:native_predicts_struct = native_predicts_struct{}
+
 TestPredictsClientErrorReport<public> := module:
     ResetClientErrorReport<public><native>()<transacts>:void
 

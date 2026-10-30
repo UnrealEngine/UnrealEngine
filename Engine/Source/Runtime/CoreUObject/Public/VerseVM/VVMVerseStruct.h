@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/AnsiString.h"
 #include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
@@ -61,6 +62,7 @@ public:
 		, QualifiedName(ConstEval)
 		, Guid(InVerseParams.GuidA, InVerseParams.GuidB, InVerseParams.GuidC, InVerseParams.GuidD)
 		, PropertyMetadata(ConstEval)
+		, PredictsVars(ConstEval)
 		, NativeTypeDesc(InVerseParams.NativeTypeDesc)
 	{
 	}
@@ -119,6 +121,9 @@ public:
 
 	UPROPERTY()
 	TMap<TFieldPath<FProperty>, FVersePropertyMetadata> PropertyMetadata;
+
+	UPROPERTY()
+	TMap<FAnsiString, FName> PredictsVars;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	UPROPERTY()

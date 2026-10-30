@@ -12,15 +12,15 @@ color<public><native> := struct<concrete><computes><persistable><uht_comparable>
 
     @doc("Red component of this `color`.")
     @editable
-    R<public><native>:float = 0.0
+    R<public><native><predicts>:float = 0.0
 
     @doc("Green component of this `color`.")
     @editable
-    G<public><native>:float = 0.0
+    G<public><native><predicts>:float = 0.0
 
     @doc("Blue component of this `color`.")
     @editable
-    B<public><native>:float = 0.0
+    B<public><native><predicts>:float = 0.0
 
 # TODO: When ShipVerse supports this, allow specifying a named color wherever an ACES color is required.
 #color<public>(NamedColors:named_color)<constructor>:=color {..}
@@ -253,11 +253,11 @@ NamedColors<public> := module:
 color_alpha<native><public> := struct<concrete><computes><persistable><uht_comparable>:
     @doc("`Color` component of this `color_alpha`.")
     @editable
-    Color<native><public>:color = color{}
+    Color<native><public><predicts>:color = color{}
     
     @doc("Alpha component of this `color_alpha`.")
     @editable
-    A<native><public>:float = 1.0
+    A<native><public><predicts>:float = 1.0
         
 @available{MinUploadedAtFNVersion := 3800} # color_alpha API
 @doc("Makes a new `color_alpha` from individual `R`, `G`, `B`, `A` component values.")
@@ -289,7 +289,7 @@ Over<public>(CA1:color_alpha, CA2:color_alpha)<reads><decides>:color_alpha =
 
 @available{MinUploadedAtFNVersion := 3800} # color_alpha API
 @doc("Makes a new `tuple(float, float, float, float)` from a `color_alpha`.")
-ToFloat4<epic_internal>(CA:color_alpha)<computes>:tuple(float, float, float, float) =
+ToFloat4<epic_internal>(CA:color_alpha)<computes><predicts>:tuple(float, float, float, float) =
     (CA.Color.R, CA.Color.G, CA.Color.B, CA.A)
 
 @available{MinUploadedAtFNVersion := 3800} # color_alpha API

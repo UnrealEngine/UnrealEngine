@@ -1115,7 +1115,7 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	VShape* Shape = nullptr;
 	{
 		FField::FLinkedListBuilder PropertyListBuilder(&NativeStruct->ChildProperties);
-		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &PropertyAttributes, &PropertyListBuilder, VerseClass](VClass& Class, VArchetype& ChainArchetype, int32 EntryIndex) {
+		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &PropertyAttributes, &PropertyListBuilder, VerseClass, VerseStruct](VClass& Class, VArchetype& ChainArchetype, int32 EntryIndex) {
 			VArchetype::VEntry& Entry = ChainArchetype.Entries[EntryIndex];
 
 			FUtf8StringView PropName = Verse::Names::RemoveQualifier(Entry.Name.Get()->AsStringView());
@@ -1179,10 +1179,17 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 
 			if (Entry.IsPredicts())
 			{
-				FPredictsVarInfo VarInfo;
-				VarInfo.PropertyName = FieldProperty->GetFName();
-				VarInfo.bExtern = Entry.IsPredictsExtern();
-				VerseClass->PredictsVars.Add(FAnsiString{PropName}, VarInfo);
+				if (VerseClass != nullptr)
+				{
+					FPredictsVarInfo VarInfo;
+					VarInfo.PropertyName = FieldProperty->GetFName();
+					VarInfo.bExtern = Entry.IsPredictsExtern();
+					VerseClass->PredictsVars.Add(FAnsiString{PropName}, VarInfo);
+				}
+				else if (VerseStruct != nullptr)
+				{
+					VerseStruct->PredictsVars.Add(FAnsiString{PropName}, FieldProperty->GetFName());
+				}
 			}
 
 			return FieldProperty;

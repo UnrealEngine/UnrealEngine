@@ -10,13 +10,13 @@ SpatialMath<public> := module:
     vector3<native><public> := struct<concrete><computes><persistable>:
 
         @editable
-        X<native><public>:float = 0.0
+        X<native><public><predicts>:float = 0.0
 
         @editable
-        Y<native><public>:float = 0.0
+        Y<native><public><predicts>:float = 0.0
 
         @editable
-        Z<native><public>:float = 0.0
+        Z<native><public><predicts>:float = 0.0
 
     #TODO: Hide until verse supports type based extension functions and verse users can write: vector3.XAxis
     @doc("Makes a unit `vector3` pointing in the positive X axis (forward)")
@@ -97,7 +97,7 @@ SpatialMath<public> := module:
         Sqrt(V.LengthSquared())
 
     @doc("Returns the squared length of `V`.")
-    (V:vector3).LengthSquared<public>()<computes>:float=
+    (V:vector3).LengthSquared<public>()<computes><predicts>:float=
         (V.X*V.X + V.Y*V.Y + V.Z*V.Z)
 
     @doc("Returns the length of `V` as if `V.Z = 0.0`.")

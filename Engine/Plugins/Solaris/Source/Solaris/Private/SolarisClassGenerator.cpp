@@ -1788,6 +1788,10 @@ bool FSolClassGenerator::PopulateDataMemberInitializer(FSolarisScopeBindingData*
 			VarInfo.bExtern = DataMember->HasPredictsExternAttribute();
 			Class->PredictsVars.Add(DataMember->AsNameCString(), VarInfo);
 		}
+		else if (UVerseStruct* Struct = Cast<UVerseStruct>(ScopeBindingData->UEObject))
+		{
+			Struct->PredictsVars.Add(DataMember->AsNameCString(), DataProperty->GetFName());
+		}
 		else
 		{
 			Diagnostics->AppendGlitch(

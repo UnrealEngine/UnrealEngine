@@ -2,6 +2,7 @@
 
 #include "VersePredictsSerialization.h"
 #include "Misc/ScopeExit.h"
+#include "VerseVM/VVMVerseStruct.h"
 
 #include "VerseNativeCVars.h"
 #include "VersePredictsLogging.h"
@@ -21,6 +22,7 @@ static void PredictsSerializePrimitiveValue(FValueRef&, FRepContext&);
 static void PredictsSerializeOption(FValueRef&, FRepContext&);
 static void PredictsSerializeArray(FValueRef&, FRepContext&);
 static void PredictsSerializeEnum(FValueRef& Value, FRepContext& RepContext);
+static void PredictsSerializeStruct(FValueRef&, FRepContext&);
 static void PredictsSerializeMap(FValueRef&, FRepContext&);
 
 static void PredictsSerializeObjectRefSave(UObject*, FRepContext&);
@@ -405,6 +407,10 @@ static void PredictsSerializeValue(FValueRef& Value, FRepContext& RepContext)
 	{
 		PredictsSerializeEnum(Value, RepContext);
 	}
+	else if (CastField<FStructProperty>(Value.Prop))
+	{
+		PredictsSerializeStruct(Value, RepContext);
+	}
 	else if (CastField<FMapProperty>(Value.Prop))
 	{
 		PredictsSerializeMap(Value, RepContext);
@@ -496,6 +502,51 @@ static void PredictsSerializeArray(FValueRef& Value, FRepContext& RepContext)
 	{
 		FValueRef ElementValue{ArrayProp->Inner, ArrayHelper.GetRawPtr(Index)};
 		PredictsSerializeValue(ElementValue, RepContext);
+	}
+}
+
+static void PredictsSerializeStruct(FValueRef& Value, FRepContext& RepContext)
+{
+	FStructProperty* StructProp = CastField<FStructProperty>(Value.Prop);
+	check(StructProp);
+	UVerseStruct* VerseStruct = CastChecked<UVerseStruct>(StructProp->Struct);
+
+	FArchive& Ar = *RepContext.Ar;
+	if (Ar.IsSaving())
+	{
+		uint32 NumFields = VerseStruct->PredictsVars.Num();
+		Ar << NumFields;
+
+		PREDICTS_LOG(VeryVerbose, RepContext.CallerNode, "serializing struct %ls with %u fields",
+					 *DebugStr(VerseStruct), NumFields);
+
+		for (auto& [VarKey, PropertyName] : VerseStruct->PredictsVars)
+		{
+			Ar << VarKey;
+
+			FProperty* FieldProp = VerseStruct->FindPropertyByName(PropertyName);
+			check(FieldProp);
+			FValueRef FieldValue{FieldProp, FieldProp->ContainerPtrToValuePtr<void>(Value.Data)};
+			PredictsSerializeValue(FieldValue, RepContext);
+		}
+	}
+	else
+	{
+		uint32 NumFields = 0;
+		Ar << NumFields;
+
+		for (uint32 FieldIndex = 0; FieldIndex < NumFields; ++FieldIndex)
+		{
+			FAnsiString VarKey;
+			Ar << VarKey;
+
+			FName* PropertyName = VerseStruct->PredictsVars.Find(VarKey);
+			check(PropertyName);
+			FProperty* FieldProp = VerseStruct->FindPropertyByName(*PropertyName);
+			check(FieldProp);
+			FValueRef FieldValue{FieldProp, FieldProp->ContainerPtrToValuePtr<void>(Value.Data)};
+			PredictsSerializeValue(FieldValue, RepContext);
+		}
 	}
 }
 

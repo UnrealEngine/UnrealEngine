@@ -8,6 +8,8 @@
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_setobjectid.gen.h"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.some_managed_class.gen.h"
 #include "VerseTestScriptCmd.TestPredictsNativeEvent.some_class.gen.h"
+#include "VerseTestScriptCmd.TestPredictsNativeStruct.native_predicts_struct.gen.h"
+#include "VerseTestScriptCmd.TestPredictsNativeStruct.native_predicts_struct_holder.gen.h"
 #include "VerseTestScriptCmd.TestPredictsPredictedBool.gen.h"
 #include "VerseTestScriptCmd.TestPredictsPredictedBool.predicted_bool_test_class.gen.h"
 
@@ -132,6 +134,21 @@ public:
     };
     TArray<FObservedFire> Fires;
     FDelegateHandle ListenerHandle;
+};
+
+struct native_predicts_struct
+{
+    NATIVE_PREDICTS_STRUCT_BODY()
+    int64 Marked = 0;
+    int64 Unmarked = 0;
+};
+
+class native_predicts_struct_holder : public UObject
+{
+    NATIVE_PREDICTS_STRUCT_HOLDER_BODY()
+
+public:
+    TPtr<native_predicts_struct> S;
 };
 
 }

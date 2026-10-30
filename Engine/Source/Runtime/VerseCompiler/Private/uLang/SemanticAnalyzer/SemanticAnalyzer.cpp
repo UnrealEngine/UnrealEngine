@@ -13538,6 +13538,16 @@ private:
                         AppendGlitch(*Result, EDiagnostic::ErrSemantic_Unimplemented, "Can't access a data definition's value from a preceding expression.");
                     }
                 });
+
+                if (!DataDefinition->HasPredictsAttribute()
+                    && DataDefinition->_EnclosingScope.GetKind() == CScope::EKind::Class)
+                {
+                    const CClass& EnclosingClass = static_cast<const CClass&>(DataDefinition->_EnclosingScope);
+                    if (EnclosingClass.IsStruct())
+                    {
+                        RequireEffects(*Result, EEffect::dictates, ExprCtx.AllowedEffects, "struct member read");
+                    }
+                }
             }
 
             // Explicit `Move` required because conversion constructor is required.
@@ -21182,19 +21192,8 @@ private:
                     AppendGlitch(*DataDefAst,
                                  EDiagnostic::ErrSemantic_AttributeNotAllowed,
                                  CUTF8String("The <predicts> attribute cannot be used with this data field; it can only be used "
-                                             "with data fields that are class members."));
+                                             "with data fields that are class or struct members."));
                     return;
-                }
-                else
-                {
-                    auto* Class = DataDefAst->_DataMember->_EnclosingScope.AsClass();
-                    if (Class->IsStruct())
-                    {
-                        AppendGlitch(*DataDefAst,
-                                     EDiagnostic::ErrSemantic_AttributeNotAllowed,
-                                     CUTF8String("Structs cannot have <predicts> data members."));
-                        return;
-                    }
                 }
             }
 
@@ -21204,6 +21203,17 @@ private:
                 AppendGlitch(*DataDefAst,
                     EDiagnostic::ErrSemantic_AttributeNotAllowed,
                     CUTF8String("@predicts_extern requires <predicts> on the same data member."));
+            }
+
+            if (DataDefAst->_DataMember->HasPredictsExternAttribute())
+            {
+                const CClass* EnclosingClass = DataDefAst->_DataMember->_EnclosingScope.AsClass();
+                if (EnclosingClass && EnclosingClass->IsStruct())
+                {
+                    AppendGlitch(*DataDefAst,
+                        EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                        CUTF8String("@predicts_extern cannot be used with struct members."));
+                }
             }
 
             // Fetch @editable class, if it's available

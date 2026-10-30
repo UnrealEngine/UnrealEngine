@@ -9,12 +9,12 @@ UI<public> := module:
 
     @doc("2-dimensional vector with `float` components.")
     @replicatable
-    vector2<native><public>  := struct<concrete><computes><persistable>:
+    vector2<native><public>  := struct<concrete><computes><persistable><predicts>:
         @editable
-        X<native><public>:float = 0.0
+        X<native><public><predicts>:float = 0.0
 
         @editable
-        Y<native><public>:float = 0.0
+        Y<native><public><predicts>:float = 0.0
 
     @doc("Makes a `vector2` by inverting the `SurfaceNormal` component of `Direction`.\n{
          }Fails if `not SurfaceNormal.MakeUnitVector[]`.")
@@ -75,37 +75,37 @@ UI<public> := module:
 
     @doc("Makes a `vector2` by inverting the signs of `Operand`.")
     @available{MinUploadedAtFNVersion := 4400}
-    prefix'-'<public>(Operand:vector2)<computes>:vector2=
+    prefix'-'<public>(Operand:vector2)<computes><predicts>:vector2=
         vector2{X := -Operand.X, Y := -Operand.Y}
 
     @doc("Makes a `vector2` by component-wise addition of `Left` and `Right`.")
     @available{MinUploadedAtFNVersion := 4400}
-    operator'+'<public>(Left:vector2, Right:vector2)<computes>:vector2=
+    operator'+'<public>(Left:vector2, Right:vector2)<computes><predicts>:vector2=
         vector2{X := Left.X + Right.X, Y := Left.Y + Right.Y}
 
     @doc("Makes a `vector2` by component-wise subtraction of `Right` from `Left`.")
     @available{MinUploadedAtFNVersion := 4400}
-    operator'-'<public>(Left:vector2, Right:vector2)<computes>:vector2=
+    operator'-'<public>(Left:vector2, Right:vector2)<computes><predicts>:vector2=
         vector2{X := Left.X - Right.X, Y := Left.Y - Right.Y}
 
     @doc("Makes a `vector2` by component-wise multiplication of `Left` and `Right`.")
     @available{MinUploadedAtFNVersion := 4400}
-    operator'*'<public>(Left:vector2, Right:float)<computes>:vector2=
+    operator'*'<public>(Left:vector2, Right:float)<computes><predicts>:vector2=
         vector2{X := Left.X * Right, Y := Left.Y * Right}
 
     @doc("Makes a `vector2` by multiplying the components of `Right` by `Left`.")
     @available{MinUploadedAtFNVersion := 4400}
-    operator'*'<public>(Left:float, Right:vector2)<computes>:vector2=
+    operator'*'<public>(Left:float, Right:vector2)<computes><predicts>:vector2=
         vector2{X := Left * Right.X, Y := Left * Right.Y}
 
     @doc("Makes a `vector2` by dividing the components of `Left` by `Right`.")
     @available{MinUploadedAtFNVersion := 4400}
-    operator'/'<public>(Left:vector2, Right:float)<computes>:vector2=
+    operator'/'<public>(Left:vector2, Right:float)<computes><predicts>:vector2=
         vector2{X := Left.X / Right, Y := Left.Y / Right}
 
     @doc("Makes a `vector2` by component-wise division of `Left` by `Right`.")
     @available{MinUploadedAtFNVersion := 4400}
-    operator'/'<public>(Left:vector2, Right:vector2)<computes>:vector2=
+    operator'/'<public>(Left:vector2, Right:vector2)<computes><predicts>:vector2=
         vector2{X := Left.X / Right.X, Y := Left.Y / Right.Y}
 
     @doc("Makes a `vector2` by converting the components of `V` to `float`s.")

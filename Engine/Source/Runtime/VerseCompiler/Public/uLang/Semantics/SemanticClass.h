@@ -273,7 +273,7 @@ public:
     UE_API bool IsPersistable() const override;
     UE_API virtual void SetRevision(SemanticRevision Revision) override;
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
-    virtual bool CanBePredictsVarDataType() const override { return !IsStruct(); }
+    virtual bool CanBePredictsVarDataType() const override { return true; }
 
     // CNominalType interface.
     virtual const CDefinition* Definition() const override { return _Generalized; }

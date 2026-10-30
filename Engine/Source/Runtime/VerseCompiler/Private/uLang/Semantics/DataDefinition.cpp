@@ -53,7 +53,7 @@ bool CDataDefinition::IsNativeRepresentation() const
     {
         // A data member with <predicts> and non-class type uses a native representation.
         const CClass* MaybeClass = SemanticTypeUtils::RemovePointer(GetType(), ETypePolarity::Positive)->GetNormalType().AsNullable<CClass>();
-        if (!MaybeClass)
+        if (!MaybeClass || MaybeClass->IsStruct())
         {
             return true;
         }

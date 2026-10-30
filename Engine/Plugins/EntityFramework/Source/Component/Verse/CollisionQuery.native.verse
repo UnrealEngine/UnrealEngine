@@ -41,7 +41,7 @@ overlap_hit<public><native> := struct<epic_internal>:
     SourceGlobalTransform<public><native>:transform
 
     @doc("The component that was hit by SourceVolume")
-    TargetComponent<public><native>:component
+    TargetComponent<public><predicts><native>:component
 
     @doc("The volume that was hit by SourceVolume")
     TargetVolume<public><native>:collision_element
@@ -106,7 +106,7 @@ sweep_hit<public><native> := struct<epic_internal>:
     SourceHitTranslation<public><native>:vector3 = vector3{}
 
     @doc("The component that was hit by SourceVolume.")
-    TargetComponent<public><native>:component
+    TargetComponent<public><predicts><native>:component
 
     @doc("The volume that was hit by SourceVolume.")
     TargetVolume<public><native>:collision_element
@@ -123,7 +123,7 @@ sweep_hit<public><native> := struct<epic_internal>:
     SourceHitDistance<public><native>:float = 0.0
 
     @doc("The point of contact between SourceVolume and TargetVolume.")
-    ContactPosition<public><native>:vector3 = vector3{}
+    ContactPosition<public><predicts><native>:vector3 = vector3{}
 
     @doc("The normal on TargetVolume at the HitPosition.")
     ContactNormal<public><native>:vector3 = vector3{}

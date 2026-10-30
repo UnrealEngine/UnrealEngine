@@ -8,6 +8,8 @@
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.managed_with_setobjectid.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsManagedObjects.some_managed_class.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsNativeEvent.some_class.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsNativeStruct.native_predicts_struct.gen.ipp"
+#include "VerseTestScriptCmd.TestPredictsNativeStruct.native_predicts_struct_holder.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsPredictedBool.gen.ipp"
 #include "VerseTestScriptCmd.TestPredictsPredictedBool.predicted_bool_test_class.gen.ipp"
 

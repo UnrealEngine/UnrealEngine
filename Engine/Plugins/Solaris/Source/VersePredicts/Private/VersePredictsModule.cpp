@@ -18,6 +18,7 @@
 #include "UObject/Script.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMVerseFunction.h"
+#include "VerseVM/VVMVerseStruct.h"
 #if WITH_VERSE_BPVM
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseRuntimeType.h"
@@ -1495,6 +1496,17 @@ void FPredictsReachabilityCollector::HandleField(FProperty* Prop, void* ValuePtr
 		{
 			HandleField(MapProp->KeyProp, MapHelper.GetKeyPtr(It.GetInternalIndex()));
 			HandleField(MapProp->ValueProp, MapHelper.GetValuePtr(It.GetInternalIndex()));
+		}
+	}
+	else if (FStructProperty* StructProp = CastField<FStructProperty>(Prop))
+	{
+		UVerseStruct* VerseStruct = CastChecked<UVerseStruct>(StructProp->Struct);
+		for (const auto& [VarName, PropertyName] : VerseStruct->PredictsVars)
+		{
+			if (FProperty* FieldProp = VerseStruct->FindPropertyByName(PropertyName))
+			{
+				HandleField(FieldProp, FieldProp->ContainerPtrToValuePtr<void>(ValuePtr));
+			}
 		}
 	}
 #if WITH_VERSE_VM
