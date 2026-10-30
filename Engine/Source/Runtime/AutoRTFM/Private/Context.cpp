@@ -67,8 +67,8 @@ struct FThreadNestExitGuard
 
 }  // namespace
 
-thread_local FContext* FContext::Active = nullptr;
-thread_local FContext::FThreadState* FContext::ThreadState = nullptr;
+constinit thread_local FContext* FContext::Active = nullptr;
+constinit thread_local FContext::FThreadState* FContext::ThreadState = nullptr;
 
 void FContext::Initialize()
 {

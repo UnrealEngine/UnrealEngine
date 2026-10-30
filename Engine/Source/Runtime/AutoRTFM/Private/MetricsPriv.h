@@ -17,8 +17,9 @@ UE_AUTORTFM_API bool ConvertMetricsToCSV(const FAutoRTFMMetrics& Metrics, char* 
 /**
  * The calling thread's metrics. Only accessible within the AutoRTFM module
  * because thread-local variables cannot be exported from a DLL.
+ * constinit lets the compiler skip the on-demand TLS initialization guard on each access.
  */
-extern thread_local FAutoRTFMMetrics GAutoRTFMMetrics;
+extern constinit thread_local FAutoRTFMMetrics GAutoRTFMMetrics;
 
 /** Increments counter for number of transactions started. */
 inline void IncrementNumTransactionsStartedMetric(size_t Amount = 1)

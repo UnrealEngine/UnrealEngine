@@ -212,10 +212,11 @@ private:
 
 	// The calling thread's active context. Only accessible within the AutoRTFM
 	// module because thread-local variables cannot be exported from a DLL.
-	static thread_local FContext* Active;
+	// constinit lets the compiler skip the on-demand TLS initialization guard that each instrumented write reaches through Get().
+	static constinit thread_local FContext* Active;
 
 	// The calling thread's nest, or nullptr if it has none.
-	static thread_local FThreadState* ThreadState;
+	static constinit thread_local FThreadState* ThreadState;
 
 	// Creates the calling thread's nest. Returns nullptr if the thread has
 	// already destroyed its nest.
