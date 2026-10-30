@@ -9,6 +9,7 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraGpuComputeDataManager.h"
 #include "NiagaraGpuReadbackManager.h"
+#include "NiagaraRenderer.h"
 #include "NiagaraSceneProxy.h"
 #include "NiagaraVertexFactoryExport.h"
 
@@ -89,6 +90,21 @@ namespace NiagaraRendererReadback
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	FShaderResourceViewRHIRef CreateUIntSRV(FRHICommandList& RHICmdList, FRHIBuffer* Buffer)
+	{
+		if (Buffer == nullptr || !EnumHasAnyFlags(Buffer->GetUsage(), EBufferUsageFlags::ShaderResource))
+		{
+			return nullptr;
+		}
+
+		return RHICmdList.CreateShaderResourceView(
+			Buffer,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT)
+		);
+	}
+
 	FShaderResourceViewRHIRef CreateMeshIndexBufferSRV(FRHICommandList& RHICmdList, const FIndexBuffer* IndexBuffer)
 	{
 		FRHIBuffer* IndexBufferRHI = IndexBuffer ? IndexBuffer->IndexBufferRHI.GetReference() : nullptr;
@@ -133,11 +149,13 @@ namespace NiagaraRendererReadback
 			TShaderRef<FNiagaraVertexFactoryExportCS> Shader;
 			MaterialShaders.TryGetShader(SF_Compute, Shader);
 
+			const FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
 			const FMeshExportData& MeshExportData = ReadbackMeshBatch.MeshExportData;
 			const FShaderUniformBufferParameter& ExportParameter = Shader->GetUniformBufferParameter<FNiagaraVertexFactoryExportParameters>();
 			const bool bIsMeshFactory = ExportParameter.IsBound();
 
 			FShaderResourceViewRHIRef MeshIndexBufferSRV;
+			FShaderResourceViewRHIRef IndirectArgsSRV;
 			TUniformBufferRef<FNiagaraVertexFactoryExportParameters> ExportUniformBuffer;
 			if (bIsMeshFactory)
 			{
@@ -160,10 +178,19 @@ namespace NiagaraRendererReadback
 					return;
 				}
 
+				IndirectArgsSRV = CreateUIntSRV(RHICmdList, MeshBatchElement.IndirectArgsBuffer);
+				if (MeshBatchElement.IndirectArgsBuffer && !IndirectArgsSRV.IsValid())
+				{
+					Result.Errors.AddUnique(TEXT("Skipped mesh batch as the indirect draw arguments were not created as a shader resource, the export would include culled instances."));
+					return;
+				}
+
 				FNiagaraVertexFactoryExportParameters ExportParameters;
-				ExportParameters.IndexBuffer	= MeshIndexBufferSRV;
-				ExportParameters.PositionBuffer	= MeshExportData.PositionBuffer;
-				ExportParameters.FirstIndex		= MeshExportData.FirstIndex;
+				ExportParameters.IndexBuffer		= MeshIndexBufferSRV;
+				ExportParameters.PositionBuffer		= MeshExportData.PositionBuffer;
+				ExportParameters.IndirectArgs		= IndirectArgsSRV.IsValid() ? IndirectArgsSRV.GetReference() : FNiagaraRenderer::GetDummyUIntBuffer();
+				ExportParameters.FirstIndex			= MeshExportData.FirstIndex;
+				ExportParameters.IndirectArgsOffset	= MeshBatchElement.IndirectArgsOffset / sizeof(uint32);
 				ExportUniformBuffer = TUniformBufferRef<FNiagaraVertexFactoryExportParameters>::CreateUniformBufferImmediate(ExportParameters, UniformBuffer_SingleFrame);
 			}
 
@@ -179,15 +206,12 @@ namespace NiagaraRendererReadback
 			FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Compute);
 			Shader->GetShaderBindings(Scene, FeatureLevel, SceneProxy, *MaterialRenderProxy, *Material, ShaderElementData, SingleShaderBindings);
 
-			const FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
-
 			FVertexInputStreamArray DummyArray;
 			FMeshMaterialShader::GetElementShaderBindings(Shader, Scene, View, MeshBatch.VertexFactory, EVertexInputStreamType::Default, FeatureLevel, SceneProxy, MeshBatch, MeshBatchElement, ShaderElementData, SingleShaderBindings, DummyArray);
 
 			const uint32 SectionInfoOffset = (Result.NumVertices * Result.VertexStride) + (ReadbackMeshBatch.SectionIndex * 4);
 
-			// NiagaraVertexFactoryExport_GetIndirectVertexCount() returns 0 for the mesh factory, so it must never be told to read an indirect count
-			const bool bIsIndirectDraw = !bIsMeshFactory && MeshBatchElement.IndirectArgsBuffer != nullptr;
+			const bool bIsIndirectDraw = MeshBatchElement.IndirectArgsBuffer != nullptr;
 
 			SingleShaderBindings.Add(Shader->IsIndirectDraw,			bIsIndirectDraw ? 1 : 0);
 			SingleShaderBindings.Add(Shader->NumInstances,				ReadbackMeshBatch.NumInstances);

@@ -78,7 +78,9 @@ void VertexFactoryExportCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV
 {
 	const uint VertexIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREAD_GROUP_SIZE);
 	const uint MaxOrNumVertices = NumInstances * NumVerticesPerInstance;
-	const uint NumVertices = IsIndirectDraw == 0 ? MaxOrNumVertices : NiagaraVertexFactoryExport_GetIndirectVertexCount();
+	// Clamped because the readback buffer is sized from MaxOrNumVertices, while instanced stereo doubles the indirect instance count.
+	// Capture of an instanced stereo view is therefore truncated to one eye's worth of geometry rather than being unbounded.
+	const uint NumVertices = IsIndirectDraw == 0 ? MaxOrNumVertices : min(NiagaraVertexFactoryExport_GetIndirectVertexCount(), MaxOrNumVertices);
 	if (VertexIndex == 0)
 	{
 		RWVertexData.Store(SectionInfoOutputOffset, NumVertices);

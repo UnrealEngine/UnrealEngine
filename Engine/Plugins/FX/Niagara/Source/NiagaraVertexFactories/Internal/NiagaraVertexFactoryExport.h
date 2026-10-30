@@ -14,7 +14,9 @@ class FVertexFactoryType;
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNiagaraVertexFactoryExportParameters, NIAGARAVERTEXFACTORIES_API)
 	SHADER_PARAMETER_SRV(Buffer<uint>, IndexBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float>, PositionBuffer)
+	SHADER_PARAMETER_SRV(Buffer<uint>, IndirectArgs)
 	SHADER_PARAMETER(uint32, FirstIndex)
+	SHADER_PARAMETER(uint32, IndirectArgsOffset)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 #endif
 

@@ -1057,8 +1057,10 @@ FVertexFactoryInput NiagaraVertexFactoryExport_InitVertexFactoryInput(uint Trian
 
 uint NiagaraVertexFactoryExport_GetIndirectVertexCount()
 {
-	// No indirect args are bound for the mesh factory, ExportMeshBatch never sets IsIndirectDraw for it
-	return 0;
+	// DrawIndexedIndirect layout, unlike the sprite factory which reads a DrawIndirect one
+	const uint IndexCountPerInstance = NiagaraVertexFactoryExportVF.IndirectArgs[NiagaraVertexFactoryExportVF.IndirectArgsOffset + 0];
+	const uint InstanceCount = NiagaraVertexFactoryExportVF.IndirectArgs[NiagaraVertexFactoryExportVF.IndirectArgsOffset + 1];
+	return IndexCountPerInstance * InstanceCount;
 }
 
 FLWCVector3 NiagaraVertexFactoryExport_GetPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
