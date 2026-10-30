@@ -136,6 +136,14 @@ namespace UE::UAF
 		// @todo: Synchronization mirroring is to be determined, FUAFAnimOpSyncEvaluator is only forward declared at the moment.
 	}
 
+	bool FUAFMirrorAnimOpCache::IsUpToDate(const USkeletalMesh* InSkeletalMesh, const UMirrorDataTable* InMirrorTable, const FGuid& InSkeletonGuid, const FGuid& InVirtualBoneGuid) const
+	{
+		return CachedSkeletalMesh == InSkeletalMesh
+			&& CachedMirrorTable == InMirrorTable
+			&& CachedSkeletonGuid == InSkeletonGuid
+			&& CachedVirtualBoneGuid == InVirtualBoneGuid;
+	}
+
 	void FUAFMirrorAnimOp::EnsureCache(const USkeletalMesh* SkeletalMesh)
 	{
 		if (!SkeletalMesh || !MirrorDataTable)
@@ -144,17 +152,20 @@ namespace UE::UAF
 			return;
 		}
 
-		if (Cache.CachedSkeletalMesh == SkeletalMesh && Cache.CachedMirrorTable == MirrorDataTable)
-		{
-			return; // Still valid
-		}
-
 		const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 		if (!Skeleton)
 		{
 			Cache.Clear();
 			UE_LOGFMT(LogAnimation, Warning, "FUAFMirrorAnimOp::EnsureCache - SkeletalMesh has no Skeleton.");
 			return;
+		}
+
+		// The cache is indexed by skeleton bone, so it is stale after a skeleton hierarchy change
+		const FGuid SkeletonGuid = Skeleton->GetGuid();
+		const FGuid VirtualBoneGuid = Skeleton->GetVirtualBoneGuid();
+		if (Cache.IsUpToDate(SkeletalMesh, MirrorDataTable, SkeletonGuid, VirtualBoneGuid))
+		{
+			return; // Still valid
 		}
 
 		const FReferenceSkeleton& RefSkel = Skeleton->GetReferenceSkeleton();
@@ -227,6 +238,8 @@ namespace UE::UAF
 
 		Cache.CachedSkeletalMesh = SkeletalMesh;
 		Cache.CachedMirrorTable = MirrorDataTable;
+		Cache.CachedSkeletonGuid = SkeletonGuid;
+		Cache.CachedVirtualBoneGuid = VirtualBoneGuid;
 	}
 
 	void FUAFMirrorAnimOp::MirrorBones(FPoseValueBundle& Pose, const USkeleton* Skeleton)

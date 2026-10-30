@@ -28,10 +28,17 @@ namespace UE::UAF
 		TWeakObjectPtr<const USkeletalMesh> CachedSkeletalMesh;
 		TWeakObjectPtr<const UMirrorDataTable> CachedMirrorTable;
 
+		// Skeleton GUIDs when the cache was built. A skeleton hierarchy change regenerates them and moves skeleton bone indices.
+		FGuid CachedSkeletonGuid;
+		FGuid CachedVirtualBoneGuid;
+
 		bool IsValid() const
 		{
 			return CachedSkeletalMesh.IsValid() && CachedMirrorTable.IsValid() && !SkeletonBoneIndexToMirroredMap.IsEmpty();
 		}
+
+		// True if the cache was built from these assets and from the current hierarchy of the skeleton
+		UE_API bool IsUpToDate(const USkeletalMesh* InSkeletalMesh, const UMirrorDataTable* InMirrorTable, const FGuid& InSkeletonGuid, const FGuid& InVirtualBoneGuid) const;
 
 		bool HasBoneMirrorData() const
 		{
@@ -46,6 +53,8 @@ namespace UE::UAF
 			MirrorCurvePairs.Reset();
 			CachedSkeletalMesh.Reset();
 			CachedMirrorTable.Reset();
+			CachedSkeletonGuid.Invalidate();
+			CachedVirtualBoneGuid.Invalidate();
 		}
 	};
 	
