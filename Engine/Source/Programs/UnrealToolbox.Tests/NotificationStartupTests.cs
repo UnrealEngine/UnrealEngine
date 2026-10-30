@@ -119,7 +119,11 @@ namespace UnrealToolbox.Tests
 				Assert.Equal(1, candidate.DismissalSubscriptions);
 				Assert.True(await manager.ShowToolNoticeAsync("Tool", new ToolNotice("Notice", "Body")));
 				Assert.True(await manager.ShowUpdateReadyNotificationAsync("1.0", () => { }));
-				Assert.Equal(2, candidate.ShownNotifications.Count);
+
+				// The worker also delivers ToolboxNotificationManager.PostNotification calls made by other tests, so match this test's notifications rather than the total.
+				IReadOnlyList<Notification> shown = candidate.ShownNotifications;
+				Assert.Single(shown, notification => notification.Title == "Tool: Notice" && notification.Body == "Open Unreal Toolbox to read this tool's notice.");
+				Assert.Single(shown, notification => notification.Title == "Unreal Toolbox update available" && notification.Body == "Version 1.0 is ready to install.");
 			}
 			finally
 			{
@@ -160,7 +164,20 @@ namespace UnrealToolbox.Tests
 			public int DisposeCount { get; private set; }
 			public int ActivationSubscriptions { get; private set; }
 			public int DismissalSubscriptions { get; private set; }
-			public List<Notification> ShownNotifications { get; } = new List<Notification>();
+			// The manager's background worker shows notifications on its own thread.
+			readonly object _shownLock = new object();
+			readonly List<Notification> _shownNotifications = new List<Notification>();
+
+			public IReadOnlyList<Notification> ShownNotifications
+			{
+				get
+				{
+					lock (_shownLock)
+					{
+						return _shownNotifications.ToArray();
+					}
+				}
+			}
 			public NotificationManagerCapabilities Capabilities => default;
 			public string? LaunchActionId => null;
 
@@ -186,7 +203,10 @@ namespace UnrealToolbox.Tests
 			{
 				Assert.Equal(1, InitializationCount);
 				Assert.Equal(0, DisposeCount);
-				ShownNotifications.Add(notification);
+				lock (_shownLock)
+				{
+					_shownNotifications.Add(notification);
+				}
 				return Task.CompletedTask;
 			}
 

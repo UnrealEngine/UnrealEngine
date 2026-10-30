@@ -79,7 +79,13 @@ public class TestUnrealToolbox : BgGraphBuilder
 			func: TestUnrealToolboxMacAsync
 		);
 
-		return new BgGraph(new BgAggregate("Test UnrealToolbox", [testNode, macTestNode]));
+		BgAgent linuxAgent = new(name: "UnrealToolbox Linux Tests", type: "Linux");
+		BgNode linuxTestNode = linuxAgent.AddNode(
+			name: "Test UnrealToolbox Linux",
+			func: TestUnrealToolboxAsync
+		);
+
+		return new BgGraph(new BgAggregate("Test UnrealToolbox", [testNode, macTestNode, linuxTestNode]));
 	}
 
 	private static Task TestUnrealToolboxAsync()

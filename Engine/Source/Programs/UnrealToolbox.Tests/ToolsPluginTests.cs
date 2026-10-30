@@ -51,7 +51,7 @@ namespace UnrealToolbox.Tests
 
 			NativeMenuItem toolMenu = Assert.IsType<NativeMenuItem>(menu.Items[1]);
 			Assert.NotNull(toolMenu.Menu);
-			Assert.Equal(new[] { "SG1_FN-Dev-Main (EngineTest)", $"{secondWorkspaceName} (FortniteGame)", "Other workspace", "Manual profile" },
+			Assert.Equal(new[] { "SG1_FN-Dev-Main (EngineTest)", $"{secondWorkspaceName} (FortniteGame)", "Other workspace", "Manual profile" }.Select(ToolsPlugin.EscapeMenuLabel),
 				toolMenu.Menu.Items.Cast<NativeMenuItem>().Select(action => action.Header));
 			Assert.IsAssignableFrom<IRelayCommand>(GetProfileItem(menu).Command).Execute(null);
 			Assert.Equal(engine.Id, item.LaunchedProfileId);
@@ -59,6 +59,15 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(fortnite.Id, item.LaunchedProfileId);
 			Assert.Equal("Workspace 1", engine.Name);
 			Assert.Equal("Workspace 1", fortnite.Name);
+		}
+
+		[Theory]
+		[InlineData("sam.gent_host_Fortnite+Main", "sam.gent__host__Fortnite+Main")]
+		[InlineData("Main", "Main")]
+		[InlineData("__", "____")]
+		public void MenuLabelsKeepLiteralUnderscores(string label, string escaped)
+		{
+			Assert.Equal(OperatingSystem.IsMacOS() ? label : escaped, ToolsPlugin.EscapeMenuLabel(label));
 		}
 
 		[AvaloniaFact]

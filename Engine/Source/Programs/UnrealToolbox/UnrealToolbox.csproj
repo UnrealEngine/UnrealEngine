@@ -28,11 +28,15 @@
     <UseAppHost>true</UseAppHost>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(IsOSX)'!='true' And '$(EnableForTPS)'=='true'">
+  <PropertyGroup Condition="'$(IsLinux)'=='true'">
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(IsOSX)'!='true' And '$(IsLinux)'!='true' And '$(EnableForTPS)'=='true'">
      <TargetFramework>net10.0-windows</TargetFramework>
    </PropertyGroup>
 
-  <PropertyGroup Condition="'$(IsOSX)'!='true' And '$(EnableForTPS)'!='true'">
+  <PropertyGroup Condition="'$(IsOSX)'!='true' And '$(IsLinux)'!='true' And '$(EnableForTPS)'!='true'">
      <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
      <WindowsSdkPackageVersion>10.0.17763.56</WindowsSdkPackageVersion>
    </PropertyGroup>

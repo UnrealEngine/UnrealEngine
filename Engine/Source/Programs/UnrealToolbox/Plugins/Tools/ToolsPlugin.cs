@@ -191,12 +191,17 @@ namespace UnrealToolbox.Plugins.Tools
 					: label;
 				profileMenu.Items.Add(CreateProfileMenuItem(tool, profile.Id, displayLabel));
 			}
-			menu.Items.Add(new NativeMenuItem(tool.Name) { Menu = profileMenu });
+			menu.Items.Add(new NativeMenuItem(EscapeMenuLabel(tool.Name)) { Menu = profileMenu });
 		}
+
+		// Tray menus treat '_' as an access key marker, so workspace names such as user_host lose their first underscore.
+		// The macOS native menu does not use access keys and would show the doubled underscore.
+		internal static string EscapeMenuLabel(string label)
+			=> OperatingSystem.IsMacOS() ? label : label.Replace("_", "__", StringComparison.Ordinal);
 
 		NativeMenuItem CreateProfileMenuItem(IToolProfileCatalogItem tool, ToolLaunchProfileId profileId, string label)
 		{
-			return new NativeMenuItem(label)
+			return new NativeMenuItem(EscapeMenuLabel(label))
 			{
 				Command = new RelayCommand(() => LaunchProfile(tool, profileId)),
 				IsEnabled = tool.Pending is not { Failed: false } && tool.ToolOwned is not { CanLaunch: false },

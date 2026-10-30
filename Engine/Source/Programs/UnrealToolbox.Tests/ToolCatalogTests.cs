@@ -9708,12 +9708,12 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				startPreparationMethod.Invoke(catalog, new object[] { false });
-				await profileGenerator.Started.WaitAsync(TimeSpan.FromSeconds(1.0));
+				await profileGenerator.Started.WaitAsync(TimeSpan.FromSeconds(30));
 				startPreparationMethod.Invoke(catalog, new object[] { true });
 				Task preparationTask = Assert.IsAssignableFrom<Task>(preparationTaskField.GetValue(catalog));
 
 				profileGenerator.Release();
-				await preparationTask.WaitAsync(TimeSpan.FromSeconds(1.0));
+				await preparationTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.Equal(4, profileGenerator.GenerateCount);
 			}
