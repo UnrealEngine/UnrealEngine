@@ -57,9 +57,15 @@ void FRHIGPUBufferReadback::EnqueueCopy(FRHICommandList& RHICmdList, FRHIBuffer*
 void* FRHIGPUBufferReadback::Lock(uint32 NumBytes)
 {
 	// We arbitrarily read from the first GPU set in the mask.  The assumption is that in cases where the buffer is written on multiple GPUs,
-	// that it will have the same data generated in lockstep on all GPUs, so it doesn't matter which GPU we read the data from.  We could
-	// easily in the future allow the caller to pass in a GPU index (defaulting to INDEX_NONE) to allow reading from a specific GPU index.
-	uint32 GPUIndex = LastCopyGPUMask.GetFirstIndex();
+	// that it will have the same data generated in lockstep on all GPUs, so it doesn't matter which GPU we read the data from.  Callers that
+	// need the data of a specific GPU (e.g. because it can differ between GPUs) use the overload taking a GPU index.
+	return Lock(NumBytes, LastCopyGPUMask.GetFirstIndex());
+}
+
+void* FRHIGPUBufferReadback::Lock(uint32 NumBytes, uint32 GPUIndex)
+{
+	// Staging buffers are kept across copies, so the one of a GPU that isn't in the mask of the last copy holds older data
+	check(LastCopyGPUMask.Contains(GPUIndex));
 
 	if (DestinationStagingBuffers[GPUIndex])
 	{

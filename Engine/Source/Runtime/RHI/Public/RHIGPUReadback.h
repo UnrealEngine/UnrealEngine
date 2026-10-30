@@ -117,7 +117,13 @@ public:
 	RHI_API FRHIGPUBufferReadback(FName RequestName);
 	 
 	RHI_API void EnqueueCopy(FRHICommandList& RHICmdList, FRHIBuffer* SourceBuffer, uint32 NumBytes = 0) override;
+	// Reads the data copied from the first GPU of the last copy (see GetLastCopyGPUMask)
 	RHI_API void* Lock(uint32 NumBytes);
+
+	// Reads the data copied from GPUIndex, which must be in the mask of the last copy (see GetLastCopyGPUMask).
+	// Only one GPU can be locked at a time: unlock before locking another GPU.
+	RHI_API void* Lock(uint32 NumBytes, uint32 GPUIndex);
+
 	RHI_API void Unlock();
 	RHI_API uint64 GetGPUSizeBytes() const;
 
