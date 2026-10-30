@@ -14,6 +14,7 @@
 #include "NDIMediaAPI.h"
 #include "NDIMediaModule.h"
 #include "NDIMediaSource.h"
+#include "NDISourceName.h"
 #include "Player/NDISourceSettings.h"
 #include "Player/NDIStreamReceiver.h"
 #include "Player/NDIStreamReceiverManager.h"
@@ -303,9 +304,10 @@ namespace UE::NDIMedia::Tests
 
 		const FString SourceName = FString::Printf(TEXT("UE NDIMedia Test %s"), *FGuid::NewGuid().ToString());
 
-		// A receiver registered for the source name is the one the player uses when it opens that source.
+		// A receiver registered for the source's full name is the one the player uses when it opens that source. The media
+		// source below names the stream only, which is this machine's source of that name.
 		FNDISourceSettings SourceSettings;
-		SourceSettings.SourceName = SourceName;
+		SourceSettings.SourceName = UE::NDIMedia::GetFullSourceName(SourceName);
 		InPlayback.FakeLibrary = MakeUnique<FFakeLibrary>();
 		InPlayback.Receiver = MakeShared<FNDIStreamReceiver>(InPlayback.FakeLibrary->Library);
 		PendingSource = &InPlayback.Source;

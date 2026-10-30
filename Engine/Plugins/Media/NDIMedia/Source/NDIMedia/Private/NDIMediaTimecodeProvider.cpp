@@ -3,6 +3,7 @@
 #include "NDIMediaTimecodeProvider.h"
 
 #include "NDIMediaModule.h"
+#include "NDISourceName.h"
 #include "Player/NDIStreamReceiver.h"
 #include "Player/NDIStreamReceiverManager.h"
 
@@ -41,7 +42,7 @@ bool UNDIMediaTimecodeProvider::Initialize(UEngine* InEngine)
 	SourceSettings.Bandwidth = Bandwidth;
 	SourceSettings.bCaptureAudio = false;
 	SourceSettings.bCaptureVideo = true;
-	SourceSettings.SourceName = TimecodeConfiguration.MediaConfiguration.MediaConnection.Device.DeviceName.ToString();
+	SourceSettings.SourceName = UE::NDIMedia::GetFullSourceName(TimecodeConfiguration.MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 
 	// Check if the receiver is already created by another object.
 	if (FNDIMediaModule* Module = FNDIMediaModule::Get())

@@ -25,6 +25,7 @@ public:
 
 	//~ Begin IMediaIOCoreDeviceProvider
 	virtual FName GetFName() override;
+	virtual bool IsSameDevice(const FMediaIODevice& InDevice, const FMediaIODevice& InOtherDevice) const override;
 
 	virtual TArray<FMediaIOConnection> GetConnections() const override;
 	virtual TArray<FMediaIOConfiguration> GetConfigurations() const override;
@@ -46,6 +47,7 @@ public:
 	virtual FText ToText(const FMediaIOOutputConfiguration& InConfiguration) const override;
 
 #if WITH_EDITOR
+	virtual FText GetDeviceTooltip(const FMediaIODevice& InDevice) const override;
 	virtual bool ShowInputTransportInSelector() const override { return false; }
 	virtual bool ShowInputKeyInSelector() const override { return false; }
 	virtual bool ShowOutputKeyInSelector() const override { return false; }

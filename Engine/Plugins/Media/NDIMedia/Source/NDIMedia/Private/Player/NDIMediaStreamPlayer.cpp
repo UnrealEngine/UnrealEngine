@@ -18,6 +18,7 @@
 #include "NDIMediaSourceOptions.h"
 #include "NDIMediaTextureSample.h"
 #include "NDIMediaTextureSampleConverter.h"
+#include "NDISourceName.h"
 #include "NDIStreamReceiver.h"
 #include "NDIStreamReceiverManager.h"
 #include "Containers/StaticArray.h"
@@ -358,7 +359,7 @@ bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	FString Location;
 	if (InUrl.Split(TEXT("://"), &Scheme, &Location, ESearchCase::CaseSensitive))
 	{
-		SourceSettings.SourceName = Location;
+		SourceSettings.SourceName = UE::NDIMedia::GetFullSourceName(Location);
 	}
 
 	// Check if the receiver is already created by another object.
