@@ -4,7 +4,9 @@
 
 #include "GameFramework/Actor.h"
 #include "IRewindDebugger.h"
+#include "Mass/EntityHandle.h"
 #include "Misc/CoreDelegates.h"
+#include "StructUtils/InstancedStruct.h"
 #include "TraceDataRelayTransport.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -15,6 +17,7 @@
 URewindDebuggerProjectSettings::URewindDebuggerProjectSettings()
 {
 	SelectorAllowedTypes.Add(FSoftClassPath(AActor::StaticClass()));
+	SelectorAllowedStructTypes.Add(FInstancedStruct::Make<FMassEntityHandle>());
 }
 
 FName URewindDebuggerProjectSettings::GetCategoryName() const
