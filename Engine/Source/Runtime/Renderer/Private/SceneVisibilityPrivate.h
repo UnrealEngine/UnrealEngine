@@ -611,6 +611,11 @@ public:
 		return Tasks.LightVisibility;
 	}
 
+	UE::Tasks::FTask GetComputeLightVisibilityTask() const override
+	{
+		return Tasks.ComputeLightVisibility;
+	}
+
 	bool IsTaskWaitingAllowed() const override
 	{
 		return Tasks.bWaitingAllowed;
@@ -662,6 +667,7 @@ private:
 		UE::Tasks::FTaskEvent DynamicMeshElements{ UE_SOURCE_LOCATION };
 		UE::Tasks::FTask FinalizeRelevance;
 		UE::Tasks::FTask MeshPassSetup;
+		UE::Tasks::FTask ComputeLightVisibility;
 
 		// Declared read access for the relevance stage, entered explicitly by the relevance packet tasks.
 		// Kept separate from the cull tasks' context so their writer prerequisites (the static mesh build

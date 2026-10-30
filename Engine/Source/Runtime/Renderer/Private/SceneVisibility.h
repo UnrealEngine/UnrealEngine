@@ -65,6 +65,12 @@ public:
 	/** Returns the task event representing the light visibility computation. */
 	virtual UE::Tasks::FTask GetLightVisibilityTask() const = 0;
 
+	/**
+	 * Returns the task computing per-view light visibility (FViewInfo::VisibleLightInfos) alone. Unlike GetLightVisibilityTask,
+	 * it does not wait on per-view visibility init, which serial schedules run later on the render thread.
+	 */
+	virtual UE::Tasks::FTask GetComputeLightVisibilityTask() const = 0;
+
 	/** Returns true if tasks can be waited on from the render thread prior to FinishInit (this is always true after FinishInit). */
 	virtual bool IsTaskWaitingAllowed() const = 0;
 

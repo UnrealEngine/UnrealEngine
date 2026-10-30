@@ -5,6 +5,8 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/IConsoleManager.h"
 #include "Async/UniqueLock.h"
+#include "Misc/Timespan.h"
+#include "Tasks/Task.h"
 #include <atomic>
 
 namespace SceneData
@@ -432,6 +434,33 @@ bool FDependencyManager::bSuppressRootContextValidation = true;
 bool FDependencyManager::bForceParallelTasks = false;
 bool FBaseDataManager::bLogRootContextWaits = false;
 bool FBaseDataManager::bLogOutsideUpdateWrites = false;
+
+static float GSceneDataInlineWaitTimeout = 10.0f;
+static FAutoConsoleVariableRef CVarSceneDataInlineWaitTimeout(
+	TEXT("r.SceneData.InlineWaitTimeout"),
+	GSceneDataInlineWaitTimeout,
+	TEXT("Seconds a SceneData task running inline waits on its prerequisites before reporting a likely deadlock. 0 disables the report."));
+
+void Detail::WaitForInlinePrerequisites(const TArray<UE::Tasks::FTask>& Prerequisites, const TCHAR* TaskDebugName)
+{
+	if (Prerequisites.IsEmpty())
+	{
+		return;
+	}
+
+	const float TimeoutSeconds = GSceneDataInlineWaitTimeout;
+	if (TimeoutSeconds > 0.0f)
+	{
+		const bool bCompleted = UE::Tasks::Wait(Prerequisites, FTimespan::FromSeconds(TimeoutSeconds));
+		ensureMsgf(bCompleted, TEXT("SceneData: inline task '%s' waited over %.1fs on its prerequisites. Without parallel renderer tasks it runs on the launching thread, so a prerequisite that thread completes later deadlocks it."), TaskDebugName ? TaskDebugName : TEXT("<unnamed>"), TimeoutSeconds);
+		if (bCompleted)
+		{
+			return;
+		}
+	}
+
+	UE::Tasks::Wait(Prerequisites);
+}
 
 bool FDependencyManager::WaitForResoureRead(int32 ResourceId)
 {

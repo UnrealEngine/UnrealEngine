@@ -1958,7 +1958,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 	TaskData = Allocator.Create<FLumenDirectLightingTaskData>();
 
 	TArray<UE::Tasks::FTask> Prerequisites;
-	Prerequisites.Add(VisibilityTaskData->GetLightVisibilityTask());
+	Prerequisites.Add(VisibilityTaskData->GetComputeLightVisibilityTask());
 	Prerequisites.Add(UpdateLightFunctionAtlasTask);
 
 	auto Params = Scene->LightSceneData.MakeParameters()

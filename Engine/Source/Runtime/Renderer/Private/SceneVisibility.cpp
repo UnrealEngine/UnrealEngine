@@ -4857,12 +4857,13 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 	auto Parameters = Scene.LightSceneData.MakeParameters()
 		.ReadAll(Scene.LightSceneData);
 
-	Tasks.LightVisibility.AddPrerequisites(SceneData::AddProcessingTask(Parameters,	{ .Priority = TaskConfig.TaskPriority }, [this]
+	Tasks.ComputeLightVisibility = SceneData::AddProcessingTask(Parameters,	{ .Priority = TaskConfig.TaskPriority }, [this]
 	{
 		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 		SceneRenderer.ComputeLightVisibility();
 
-	}));
+	});
+	Tasks.LightVisibility.AddPrerequisites(Tasks.ComputeLightVisibility);
 
 	if (TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel)
 	{

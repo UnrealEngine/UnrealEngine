@@ -4127,6 +4127,12 @@ namespace Detail
 		return BaseContext;
 	}
 
+	/**
+	 * Waits for the prerequisites of a task running inline on the launching thread. A prerequisite only that thread completes
+	 * later (e.g. an event it triggers afterwards) never resolves, so a wait longer than r.SceneData.InlineWaitTimeout is reported.
+	 */
+	RENDERCORE_API void WaitForInlinePrerequisites(const TArray<UE::Tasks::FTask>& Prerequisites, const TCHAR* TaskDebugName);
+
 	/** */
 	template <typename WrapperType>
 	inline auto LaunchOrRun(WrapperType&& Wrapper, bool bIsRunningAsync, TArray<UE::Tasks::FTask>&& Prerequisites, const FOptionalTaskArgs& OptArgs)
@@ -4135,7 +4141,7 @@ namespace Detail
 		UE::Tasks::TTask<FResult> Task;
 		if (!bIsRunningAsync)
 		{
-			UE::Tasks::Wait(Prerequisites);
+			WaitForInlinePrerequisites(Prerequisites, OptArgs.DebugName);
 			if constexpr (std::is_void_v<FResult>)
 			{
 				Wrapper();
