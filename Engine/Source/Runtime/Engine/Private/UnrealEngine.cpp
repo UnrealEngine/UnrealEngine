@@ -15190,7 +15190,14 @@ void UEngine::SpawnServerActors(UWorld *World)
 
 bool UEngine::HandleOpenCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld *InWorld )
 {
-	FWorldContext &WorldContext = GetWorldContextFromWorldChecked(InWorld);
+	// A null world can match a context whose world is also null.
+	FWorldContext* WorldContextPtr = InWorld ? GetWorldContextFromWorld(InWorld) : nullptr;
+	if (!WorldContextPtr)
+	{
+		Ar.CategorizedLogf(TEXT("LogNet"), ELogVerbosity::Error, TEXT("open: world '%s' has no world context."), *GetNameSafe(InWorld));
+		return true;
+	}
+	FWorldContext& WorldContext = *WorldContextPtr;
 	FURL TestURL(&WorldContext.LastURL, Cmd, TRAVEL_Absolute);
 	if (TestURL.IsLocalInternal())
 	{

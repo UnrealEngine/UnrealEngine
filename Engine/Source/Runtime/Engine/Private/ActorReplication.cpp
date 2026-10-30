@@ -812,6 +812,11 @@ bool AActor::RemoveReplicatedSubObjectFromList(UObject* SubObject)
 
 void AActor::RemoveReplicatedSubObject(UObject* SubObject)
 {
+	if (!ensureMsgf(SubObject != nullptr, TEXT("Ignoring RemoveReplicatedSubObject for %s. Null pointer received."), *GetNameSafe(this)))
+	{
+		return;
+	}
+
 	const bool bWasRemoved = RemoveReplicatedSubObjectFromList(SubObject);
 	if (bWasRemoved && HasAuthority())
 	{

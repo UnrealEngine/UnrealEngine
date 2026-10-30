@@ -32,7 +32,7 @@ public:
 	 *   can be slightly longer than this value. Pass 0 for no limit.
 	 * @return A list of matching log entries in chronological order.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "LogsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogsToolset")
 	static TArray<FString> GetLogEntries(
 		const FString& LogCategory = TEXT(""), const FString& Pattern = TEXT(""), int32 MaxEntries = 1000,
 		const FString& LogFilePath = TEXT(""), int32 MaxCharsPerEntry = 2000);
@@ -44,7 +44,7 @@ public:
 	 *   categories are used.
 	 * @return A sorted list of log category names, e.g. ["LogBlueprint", "LogTemp"].
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "LogsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogsToolset")
 	static TArray<FString> GetLogCategories(
 		const FString& Filter = TEXT(""), const FString& LogFilePath = TEXT(""));
 
@@ -55,7 +55,7 @@ public:
 	 *   "Warning", "Display", "Log", "Verbose", or "VeryVerbose". Raises a script error
 	 *   if the category is not found.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "LogsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", PythonCallable), Category = "LogsToolset")
 	static FString GetVerbosity(const FString& LogCategory);
 
 	/**
@@ -63,8 +63,10 @@ public:
 	 * @param LogCategory The log category name, e.g. "LogTemp".
 	 * @param Verbosity The verbosity level: one of "NoLogging", "Fatal", "Error",
 	 *   "Warning", "Display", "Log", "Verbose", or "VeryVerbose".
+	 *   Raises a script error if the category is not registered or the verbosity is above its
+	 *   compile-time maximum.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "LogsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", PythonCallable), Category = "LogsToolset")
 	static void SetVerbosity(const FString& LogCategory, const FString& Verbosity);
 
 private:

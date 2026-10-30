@@ -672,6 +672,7 @@ public:
 	* @param SubObject The subobject to replicate
 	* @param NetCondition Optional condition to select which type of connection we will replicate the object to.
 	*/
+	UFUNCTION(meta = (PythonCallable), Category = Networking)
 	ENGINE_API void AddReplicatedSubObject(UObject* SubObject, ELifetimeCondition NetCondition = COND_None);
 
 	/**
@@ -681,6 +682,7 @@ public:
 	* If you want to immediately remove it from client use the DestroyReplicatedSubObjectOnRemotePeers or TearOffReplicatedSubObject functions instead of this one.
 	* @param SubObject The SubObject to remove
 	*/
+	UFUNCTION(meta = (PythonCallable), Category = Networking)
 	ENGINE_API void RemoveReplicatedSubObject(UObject* SubObject);
 
 	/**
@@ -705,6 +707,7 @@ public:
 	/**
 	* Tells if the object is registered to be replicated by this actor component.
 	*/
+	UFUNCTION(meta = (PythonCallable), Category = Networking)
 	ENGINE_API bool IsReplicatedSubObjectRegistered(const UObject* SubObject) const;
 
 #if WITH_EDITORONLY_DATA
