@@ -37,6 +37,7 @@
 #include "EdGraphSchema_Niagara.h"
 #include "Editor.h"
 
+#include "NiagaraCommon.h"
 #include "NiagaraEmitter.h"
 
 #include "JsonSchema/JsonSchemaGenerator.h"
@@ -366,16 +367,25 @@ namespace
 			EmitterDataJson->RemoveField(TEXT("Id"));
 			EmitterDataJson->RemoveField(TEXT("IdName"));
 
-			if (!FJsonObjectConverter::JsonObjectToUStruct(EmitterDataJson.ToSharedRef(),
-				FVersionedNiagaraEmitterData::StaticStruct(),
-				EmitterData,
-				0,
-				0))
+			if (!FJsonObjectConverter::JsonObjectToUStruct(EmitterDataJson.ToSharedRef(), FVersionedNiagaraEmitterData::StaticStruct(), EmitterData, 0, 0))
 			{
 				OutErrors.Add(FText::Format(
 					NSLOCTEXT("NiagaraExternalEdit", "Emitter_Data_Set_Failed", "Failed to set emitter data properties on emitter '{0}'. Verify property names and types match FVersionedNiagaraEmitterData."),
 					FText::FromName(Handle.GetName())));
 				bSuccess = false;
+			}
+			else
+			{
+				const FVersionedNiagaraEmitter VersionedEmitter = Handle.GetInstance();
+				for (TFieldIterator<FProperty> PropertyIt(FVersionedNiagaraEmitterData::StaticStruct()); PropertyIt; ++PropertyIt)
+				{
+					FProperty* ChangedProperty = *PropertyIt;
+					if (EmitterDataJson->HasField(ChangedProperty->GetName()))
+					{
+						FPropertyChangedEvent PropertyChangedEvent(ChangedProperty);
+						VersionedEmitter.Emitter->PostEditChangeVersionedProperty(PropertyChangedEvent, VersionedEmitter.Version);
+					}
+				}
 			}
 		}
 
@@ -2853,6 +2863,16 @@ void UNiagaraExternalEditUtilities::SetModuleEnabled(const FNiagaraExt_StackItem
 void UNiagaraExternalEditUtilities::SetSystemData(UNiagaraSystem* System, const FNiagaraExt_SystemData& InData, FNiagaraExternalEditContext& Context)
 {
 	if (!Context.CheckSystem(System)) return;
+
+	// An empty payload writes nothing, so reinitializing running instances for it is a pointless restart.
+	if (InData.PropertyValues.IsEmpty())
+	{
+		return;
+	}
+
+	FNiagaraSystemUpdateContext UpdateContext;
+	UpdateContext.Add(System, /*bReInit*/ true);
+
 	SetAllObjectProperties(System, InData.PropertyValues, Context.Errors);
 }
 
@@ -2863,6 +2883,12 @@ void UNiagaraExternalEditUtilities::SetEmitterData(const FNiagaraExt_StackItemRe
 		UNiagaraSystem* System = EmitterRef.GetSystem(Context);
 		if (!System) return;
 
+		// An empty payload writes nothing, so reinitializing running instances for it is a pointless restart.
+		if (InData.PropertyValues.IsEmpty())
+		{
+			return;
+		}
+
 		// Find the emitter index
 		int32 EmitterIndex = System->GetEmitterHandles().IndexOfByPredicate([&](const FNiagaraEmitterHandle& Handle) {
 			return Handle.GetId() == Emitter->GetId();
@@ -2870,6 +2896,9 @@ void UNiagaraExternalEditUtilities::SetEmitterData(const FNiagaraExt_StackItemRe
 
 		if (EmitterIndex != INDEX_NONE)
 		{
+			FNiagaraSystemUpdateContext UpdateContext;
+			UpdateContext.Add(System, /*bReInit*/ true);
+
 			SetEmitterHandleAndDataProperties(System, EmitterIndex, InData.PropertyValues, Context.Errors);
 		}
 		else
@@ -2893,6 +2922,21 @@ void UNiagaraExternalEditUtilities::SetRendererData(const FNiagaraExt_StackItemR
 {
 	if (UNiagaraRendererProperties* RendererProps = RendererRef.GetRenderer(Context))
 	{
+		UNiagaraSystem* System = RendererRef.GetSystem(Context);
+		if (!System)
+		{
+			return;
+		}
+
+		// An empty payload writes nothing, so reinitializing running instances for it is a pointless restart.
+		if (InData.PropertyValues.IsEmpty())
+		{
+			return;
+		}
+
+		FNiagaraSystemUpdateContext UpdateContext;
+		UpdateContext.Add(System, /*bReInit*/ true);
+
 		SetAllObjectProperties(RendererProps, InData.PropertyValues, Context.Errors);
 	}
 }
