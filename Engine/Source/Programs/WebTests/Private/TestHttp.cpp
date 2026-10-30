@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CoreMinimal.h"
 #include "EventLoop/BSDSocket/EventLoopNotifier.h"
+#include "EventLoop/BSDSocket/EventLoopNotifierSocket.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -1114,7 +1115,7 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Can use event loop notify with good pe
 }
 
 // TODO: Move these event loop notifier tests to the EventLoopTests LLT project when it's running on all platforms.
-#if HAS_EVENTLOOP_NOTIFIER_EVENTFD
+#if HAS_EVENTLOOP_NOTIFIER_EVENTFD || (PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS)
 class FEventLoopNotifyFailureCounter : public FOutputDevice
 {
 public:
@@ -1149,10 +1150,11 @@ public:
 	std::atomic<int32> Count = 0;
 };
 
-class FEventLoopNotifyingRunnable : public FRunnable
+template <typename NotifierType>
+class TEventLoopNotifyingRunnable : public FRunnable
 {
 public:
-	explicit FEventLoopNotifyingRunnable(UE::EventLoop::FEventLoopNotifier& InNotifier)
+	explicit TEventLoopNotifyingRunnable(NotifierType& InNotifier)
 		: Notifier(InNotifier)
 	{
 	}
@@ -1162,7 +1164,7 @@ public:
 		while (!bStopRequested)
 		{
 			Notifier.Notify();
-			// Nintendo counts eventfd writes against its socket API call rate, and warns above 10000 calls per second.
+			// Some platforms count notifier writes against a socket API call rate, and warn above 10000 calls per second.
 			FPlatformProcess::Sleep(0.0002f);
 		}
 		return 0;
@@ -1174,22 +1176,23 @@ public:
 	}
 
 private:
-	UE::EventLoop::FEventLoopNotifier& Notifier;
+	NotifierType& Notifier;
 	std::atomic<bool> bStopRequested = false;
 };
 
 // The event loop notifies from any thread while the event loop thread shuts the notifier down, so a
 // notify racing or following the shutdown must not write to the closed fd.
+template <typename NotifierType>
 static void NotifyEventLoopNotifierWhileAndAfterShutdown()
 {
 	FEventLoopNotifyFailureCounter NotifyFailureCounter;
 
 	for (int32 Iteration = 0; Iteration < 50; ++Iteration)
 	{
-		UE::EventLoop::FEventLoopNotifier Notifier;
+		NotifierType Notifier;
 		REQUIRE(Notifier.Init());
 
-		FEventLoopNotifyingRunnable NotifyingRunnable(Notifier);
+		TEventLoopNotifyingRunnable<NotifierType> NotifyingRunnable(Notifier);
 		TUniquePtr<FRunnableThread> NotifyingThread(FRunnableThread::Create(&NotifyingRunnable, TEXT("Test Event Loop Notify Thread")));
 		REQUIRE(NotifyingThread.IsValid());
 
@@ -1202,17 +1205,26 @@ static void NotifyEventLoopNotifierWhileAndAfterShutdown()
 
 	CHECK(NotifyFailureCounter.Count == 0);
 }
+#endif // HAS_EVENTLOOP_NOTIFIER_EVENTFD || (PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS)
 
+#if HAS_EVENTLOOP_NOTIFIER_EVENTFD
 TEST_CASE("Event loop notifier can be notified while and after it shuts down", HTTP_TAG)
 {
-	NotifyEventLoopNotifierWhileAndAfterShutdown();
+	NotifyEventLoopNotifierWhileAndAfterShutdown<UE::EventLoop::FEventLoopNotifierEventFd>();
 }
 
 TEST_CASE_METHOD(FPerfAsyncEventLoopNotifierHttpFixture, "Event loop notifier can be notified while and after it shuts down with async notify", HTTP_TAG)
 {
-	NotifyEventLoopNotifierWhileAndAfterShutdown();
+	NotifyEventLoopNotifierWhileAndAfterShutdown<UE::EventLoop::FEventLoopNotifierEventFd>();
 }
 #endif // HAS_EVENTLOOP_NOTIFIER_EVENTFD
+
+#if PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
+TEST_CASE("Event loop socket notifier can be notified while and after it shuts down", HTTP_TAG)
+{
+	NotifyEventLoopNotifierWhileAndAfterShutdown<UE::EventLoop::FEventLoopNotifierSocket>();
+}
+#endif // PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download requests with good performance", HTTP_TAG)
 {
