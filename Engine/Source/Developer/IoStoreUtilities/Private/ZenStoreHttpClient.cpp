@@ -397,10 +397,23 @@ bool FZenStoreHttpClient::TryCreateOplogShard(FStringView InProjectId, FStringVi
 	}
 
 	// Resent only on connect failure: a resend after a lost reply would find the member and misattribute it.
-	const FUtf8StringView From = bCloneFromBase ? UTF8TEXTVIEW("base") : UTF8TEXTVIEW("none");
+	FUtf8StringView From = bCloneFromBase ? UTF8TEXTVIEW("base") : UTF8TEXTVIEW("none");
 	ResponseCode = OplogGroupRpc(InProjectId, InBaseOplogId, UTF8TEXTVIEW("oplog.create"), InShardOplogId, From,
 		EGroupRpcRetry::ConnectFailureOnly, Response, ErrorCode, ErrorDetail);
-	if (bCloneFromBase && ResponseCode == 404 && ErrorCode == TEXT("base_not_found"))
+	if (bCloneFromBase && ResponseCode == 409 &&
+		(ErrorCode == TEXT("base_unavailable") || ErrorCode == TEXT("source_is_branch") || ErrorCode == TEXT("metadata_conflict")))
+	{
+		// The base exists but cannot be cloned (it cannot be opened, is a branch, or its group metadata is inconsistent).
+		// The shard starts empty instead, so the cooker finds no previous cook in it and runs a full build, whose shard
+		// then replaces the unusable base when it is selected. A conflict that concerns the target fails the empty
+		// create below in the same way and is reported there.
+		UE_LOGF(LogZenStore, Warning, "Zen oplog group '%ls/%ls' has a base that cannot be cloned (%ls); shard '%ls' is created empty and this cook cannot be incremental",
+			*FString(InProjectId), *FString(InBaseOplogId), *ErrorDetail, *FString(InShardOplogId));
+		From = UTF8TEXTVIEW("none");
+		ResponseCode = OplogGroupRpc(InProjectId, InBaseOplogId, UTF8TEXTVIEW("oplog.create"), InShardOplogId, From,
+			EGroupRpcRetry::ConnectFailureOnly, Response, ErrorCode, ErrorDetail);
+	}
+	else if (bCloneFromBase && ResponseCode == 404 && ErrorCode == TEXT("base_not_found"))
 	{
 		// The legacy base is created empty first so this shard, like every later one, is a clone of the base.
 		UE_LOGF(LogZenStore, Display, "Zen oplog group '%ls/%ls' has no base to clone; creating the base oplog empty first",
@@ -413,7 +426,7 @@ bool FZenStoreHttpClient::TryCreateOplogShard(FStringView InProjectId, FStringVi
 		}
 		ResponseCode = OplogGroupRpc(InProjectId, InBaseOplogId, UTF8TEXTVIEW("oplog.create"), InShardOplogId, From,
 			EGroupRpcRetry::ConnectFailureOnly, Response, ErrorCode, ErrorDetail);
-		if (ResponseCode == 404 && (ErrorCode == TEXT("base_not_found") || ErrorCode == TEXT("base_unavailable")))
+		if ((ResponseCode == 404 && ErrorCode == TEXT("base_not_found")) || (ResponseCode == 409 && ErrorCode == TEXT("base_unavailable")))
 		{
 			UE_LOGF(LogZenStore, Warning, "Zen oplog shard '%ls/%ls' could not be established: base oplog '%ls' was created but cannot be cloned (%ls)",
 				*FString(InProjectId), *FString(InShardOplogId), *FString(InBaseOplogId), *ErrorDetail);
