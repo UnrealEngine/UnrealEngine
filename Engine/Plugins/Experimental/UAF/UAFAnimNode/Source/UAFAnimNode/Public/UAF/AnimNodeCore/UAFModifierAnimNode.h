@@ -11,7 +11,6 @@ namespace UE::UAF
 {
 	struct FUAFAnimNodeDesc;
 	struct FUAFModifierAnimNodeDesc;
-	class FUAFNotifyInjectionSiteAnimNode;
 
 	/**
 	 * FUAFModifierAnimNode
@@ -59,9 +58,10 @@ namespace UE::UAF
 		UE_API void ClearChild();
 
 	private:
-		// Allow FUAFNotifyInjectionSiteAnimNode to set the child after construction. It adds and removes modifiers in a live chain,
-		// and its notify description is not available during construction. It is the only caller that changes a child slot it does not own.
-		friend class FUAFNotifyInjectionSiteAnimNode;
+		// Lets the notify injection site call SetChild and ClearChild after construction.
+		// It removes modifiers from a live chain, so the modifier above the removed one takes a new child.
+		// It is the only caller that changes a child slot it does not own.
+		friend struct FUAFAnimNodeInjectionAccess;
 
 		// Hide base implementation in favor of a simpler API
 		using FUAFAnimNode::GetChildAt;

@@ -8,6 +8,7 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/Notify/UAFNotifyInjectedModifierDesc.h"
 #include "UAF/Notify/UAFSpawnModifierNotifyState.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
@@ -73,6 +74,20 @@ struct FUAFPoseSearchInteractionAlignNodeDesc : public FUAFModifierAnimNodeDesc
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
+/** Lets UUAFPoseSearchInteractionAlignNotifyState inject FUAFPoseSearchInteractionAlignNode at a notify injection site. */
+USTRUCT(Experimental, meta = (Hidden))
+struct FUAFPoseSearchInteractionAlignInjectedModifierDesc : public FUAFNotifyInjectedModifierDesc
+{
+	GENERATED_BODY()
+
+	// The desc of the injected node, which the node reads for as long as it lives.
+	UPROPERTY()
+	FUAFPoseSearchInteractionAlignNodeDesc Desc;
+
+	// FUAFNotifyInjectedModifierDesc impl
+	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child) const override;
+};
+
 /** Multi-character motion matching interaction alignment modifier node. On the first frame inside its span
  *  it samples the interaction result from UPoseSearchInteractionSubsystem and computes where this role's
  *  actor must be at the span end for the interacting characters to match the MultiAnimAsset's authored
@@ -81,7 +96,9 @@ struct FUAFPoseSearchInteractionAlignNode : FUAFModifierAnimNode
 {
 	using DescType = FUAFPoseSearchInteractionAlignNodeDesc;
 
-	FUAFPoseSearchInteractionAlignNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseSearchInteractionAlignNodeDesc& InData);
+	// Child is optional, and takes the place of the Input of the desc.
+	// A notify injection site passes the chain below it.
+	FUAFPoseSearchInteractionAlignNode(FUAFAnimGraphUpdateContext& Context, const FUAFPoseSearchInteractionAlignNodeDesc& InData, const FUAFAnimNodePtr& Child = nullptr);
 
 	virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
@@ -111,7 +128,7 @@ public:
 
 	// UUAFSpawnModifierNotifyState impl. Bakes this notify's params and the span's timings into the
 	// spawned desc - the payload is only valid during this call.
-	virtual TInstancedStruct<FUAFAnimNodeDesc> MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const override;
+	virtual TInstancedStruct<FUAFNotifyInjectedModifierDesc> MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const override;
 
 	// When disabled, the incoming root-motion rotation is preserved and only translation is warped.
 	UPROPERTY(EditAnywhere, Category = Properties)

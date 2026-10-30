@@ -398,6 +398,7 @@ namespace UE::UAF
 
 		friend class FUAFAnimNodeInterfaceCache;
 		friend struct FUAFAnimNodeCloneAccess;
+		friend struct FUAFAnimNodeInjectionAccess;
 	};
 
 	// Constructs a new anim node of the specified type with the provided arguments and returns a smart pointer to it

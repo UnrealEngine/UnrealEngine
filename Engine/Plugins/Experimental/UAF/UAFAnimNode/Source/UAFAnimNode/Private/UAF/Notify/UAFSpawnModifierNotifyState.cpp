@@ -16,8 +16,8 @@ UUAFSpawnModifierNotifyState::UUAFSpawnModifierNotifyState(const FObjectInitiali
 #endif
 }
 
-TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> UUAFSpawnModifierNotifyState::MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const
+TInstancedStruct<UE::UAF::FUAFNotifyInjectedModifierDesc> UUAFSpawnModifierNotifyState::MakeModifierNodeDesc(const FUAFNotifyPayload& InPayload) const
 {
 	checkf(false, TEXT("Did not implement node desc creation"));
-	return TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>();
+	return TInstancedStruct<UE::UAF::FUAFNotifyInjectedModifierDesc>();
 }

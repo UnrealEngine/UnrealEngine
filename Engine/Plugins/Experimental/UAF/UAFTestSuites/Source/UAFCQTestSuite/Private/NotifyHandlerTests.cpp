@@ -63,6 +63,10 @@
 #include "Notify/UAFNotifyHandler_EditorData.h"
 #include "NotifyHandlerTestTypes.h"
 #include "UAF/AnimNodes/UAFNotifyInjectionSiteAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
+#include "UAF/AnimOps/UAFNullAnimOp.h"
+#include "Tests/EnsureScope.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 #include "Param/ParamType.h"
 #include "ReferenceSkeleton.h"
@@ -115,12 +119,16 @@ struct FScopedEnsureSilencer
 		if (bHadValue)
 		{
 			GConfig->SetFloat(TEXT("Core.System"), TEXT("HandleEnsurePercent"), PreviousPercent, GEngineIni);
+			FPlatformMisc::UpdateHotfixableEnsureSettings();
 		}
 		else
 		{
+			// UpdateHotfixableEnsureSettings keeps the last chance when the key is missing, so the default is applied
+			// before the key is removed. Otherwise every later ensure in the process would stay silent.
+			GConfig->SetFloat(TEXT("Core.System"), TEXT("HandleEnsurePercent"), 100.0f, GEngineIni);
+			FPlatformMisc::UpdateHotfixableEnsureSettings();
 			GConfig->RemoveKey(TEXT("Core.System"), TEXT("HandleEnsurePercent"), GEngineIni);
 		}
-		FPlatformMisc::UpdateHotfixableEnsureSettings();
 	}
 
 	float PreviousPercent = 100.0f;
@@ -175,6 +183,18 @@ struct FScopedEnsureSilencer
 //   - PoseAttribute_BoneRequest_RelativeToCurrentRootFrame: bone results are anchored in the source's current root-motion frame - root travel before the request (a window starting mid-sequence) never leaks into the value.
 //   - PoseAttribute_MLSimProducer_FulfillsAnalytic: a synthetic source (ML stand-in) fulfills all three request types with exact closed-form values through an intermediate modifier.
 //   - PoseAttribute_Blend50_BlendsAndCarriesResults: request results blend through a two-way blend when both sides fulfill; one-sided results carry through unchanged.
+//
+// Animation.UAF.NotifyHandler.InjectionSite (FUAFNotifyInjectionSiteTests)
+//   The notify injection site node on its own: spawn and despawn requests are queued on the dispatcher directly, and the graph is only updated.
+//   - Spawn_PutsTheModifierBetweenTheSiteAndTheBase: an opted-in modifier takes the base as its child, under the container that keeps its desc.
+//   - Spawn_StacksWithTheNewestOnTop: a later spawn goes above the earlier ones.
+//   - Despawn_RemovesOnlyThatModifier: a despawn from the middle, the top and the bottom of the chain leaves the rest in place.
+//   - Despawn_ModifierReadsItsDescUntilDestroyed: the desc outlives a despawned modifier, which the update context destroys later.
+//   - Destroy_KeepsDescsAndDropsQueuedDespawns: a site that dies with live modifiers keeps their descs to the end and removes their queued despawns.
+//   - Refuse_DescThatDidNotOptIn: a plain modifier desc, here a modifier tree, is refused and the site keeps its base.
+//   - Refuse_InjectedDescThatMakesAModifierTree / HidesTheChainUnderANonModifier / ReturnsANonModifier / IgnoresTheChild / MakesNoNode: a shim that breaks its contract is refused, and the site takes its chain back from any node the shim made.
+//   - Refuse_RefusedAndValidRequestsInOneUpdate: a refused request between two valid ones leaves both valid modifiers in the chain.
+//   - Base_ThatMakesNoNodeSpawnsNothing: with no base, the site gives the null pose and leaves the request queued.
 
 namespace UE::UAF::Tests
 {
@@ -5022,6 +5042,524 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 			});
 	}
 
+};
+
+TEST_CLASS(FUAFNotifyInjectionSiteTests, "Animation.UAF.NotifyHandler.InjectionSite")
+{
+	// The injected modifiers below the site, from the top down.
+	// Well formed when the chain is a container over each injected modifier, down to the base.
+	struct FChain
+	{
+		TArray<int32> Tags;
+		bool bWellFormed = true;
+	};
+
+	// An update that a test expects to fail an ensure in the site.
+	struct FEnsuringUpdate
+	{
+		TArray<UE::UAF::FUAFAnimOp*> AnimOps;
+		int32 NumEnsures = 0;
+	};
+
+	// A site over a base, in a module instance that holds the notify dispatcher the site reads its requests from.
+	// Anim nodes must be created, updated and destroyed inside a live update context, so each step opens one.
+	struct FSiteFixture
+	{
+		TStrongObjectPtr<UUAFSystem> System;
+		TSharedPtr<FAnimNextModuleInstance> ModuleInstance;
+		UE::UAF::FUAFAnimNodeReferenceCollector GCReferences;
+		UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc SiteDesc;
+		UE::UAF::FUAFAnimNodePtr Root;
+
+		// The node that the base desc made, or nullptr. Raw, so that it holds no reference past teardown.
+		const UE::UAF::FUAFAnimNode* BaseNode = nullptr;
+
+		int32 NextSpanId = 1;
+
+		explicit FSiteFixture(const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& BaseDesc = TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>::Make<UE::UAF::FUAFTestInjectionSiteBaseDesc>())
+		{
+			// Nodes only read module components, so the module never initializes.
+			System.Reset(NewObject<UUAFSystem>(GetTransientPackage()));
+			ModuleInstance = MakeShared<FAnimNextModuleInstance>(System.Get(), nullptr, EAnimNextModuleInitMethod::None);
+
+			// The site and the requests both use the empty tag, so every request is for this site.
+			SiteDesc.Base.Build(BaseDesc, {});
+
+			UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
+			Root = SiteDesc.CreateInstance(Context);
+			BaseNode = Root->GetNumChildren() > 0 ? Root->GetChildAt(0).GetReference() : nullptr;
+		}
+
+		~FSiteFixture()
+		{
+			// Releasing the last reference outside a live update context asserts.
+			Destroy();
+		}
+
+		FUAFNotifyDispatcherComponent& GetDispatcher() const
+		{
+			return ModuleInstance->GetOrAddComponent<FUAFNotifyDispatcherComponent>();
+		}
+
+		// Queues a spawn as a notify begin does, and returns the id of its span.
+		int32 Spawn(FInstancedStruct&& NodeDesc)
+		{
+			FUAFNotifyModifierSpawnRequest Request;
+			Request.NodeDesc = MoveTemp(NodeDesc);
+			Request.SpanIdentity.SetNotifyInstanceID(NextSpanId);
+			GetDispatcher().GetPendingModifierSpawns().Add(MoveTemp(Request));
+			return NextSpanId++;
+		}
+
+		// Queues a despawn as a notify end does.
+		void Despawn(int32 SpanId)
+		{
+			GetDispatcher().GetPendingModifierDespawns().AddUnique(SpanId);
+		}
+
+		TArray<UE::UAF::FUAFAnimOp*> Update()
+		{
+			UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
+			return UE::UAF::UpdateGraph(Context, *Root);
+		}
+
+		// Runs an update and counts the ensures that fail in it, without reporting them.
+		// An ensure fires once per call site and process, so the state is reset first.
+		FEnsuringUpdate UpdateExpectingEnsure()
+		{
+			FEnsuringUpdate Result;
+			ResetEnsureState();
+			FEnsureScope EnsureScope;
+			Result.AnimOps = Update();
+			Result.NumEnsures = EnsureScope.GetCount();
+			return Result;
+		}
+
+		void Destroy()
+		{
+			if (Root.IsValid())
+			{
+				UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, ModuleInstance.Get(), GCReferences, 0.0f);
+				Root = nullptr;
+			}
+		}
+
+		// The AnimOp of the base, which an update queues first.
+		const UE::UAF::FUAFAnimOp* GetBaseAnimOp() const
+		{
+			return BaseNode != nullptr ? BaseNode->GetPostAnimOp() : nullptr;
+		}
+
+		FChain GetChain() const
+		{
+			using namespace UE::UAF;
+
+			const TMap<const FUAFAnimNode*, int32>& LiveNodes = FUAFTestNotifySpawnedModifierNode::GetLiveNodes();
+
+			FChain Chain;
+			const FUAFAnimNode* Node = Root->GetNumChildren() > 0 ? Root->GetChildAt(0).GetReference() : nullptr;
+			while (Node != BaseNode)
+			{
+				// A container is a modifier, and is not a test modifier itself. Its only child is the injected modifier.
+				const bool bIsContainer = Node != nullptr && Node->IsModifier() && Node->GetNumChildren() == 1 && !LiveNodes.Contains(Node);
+				const FUAFAnimNode* Modifier = bIsContainer ? Node->GetChildAt(0).GetReference() : nullptr;
+				const int32* Tag = Modifier != nullptr ? LiveNodes.Find(Modifier) : nullptr;
+				if (Modifier == nullptr || Tag == nullptr)
+				{
+					Chain.bWellFormed = false;
+					break;
+				}
+
+				Chain.Tags.Add(*Tag);
+				Node = Modifier->GetChildAt(0).GetReference();
+			}
+			return Chain;
+		}
+	};
+
+	// A desc for the test modifier that opts into notify injection.
+	static FInstancedStruct MakeInjectedDesc(int32 Tag)
+	{
+		FInstancedStruct Desc;
+		Desc.InitializeAs<UE::UAF::FUAFTestNotifySpawnedInjectedModifierDesc>();
+		Desc.GetMutable<UE::UAF::FUAFTestNotifySpawnedInjectedModifierDesc>().Desc.Tag = Tag;
+		return Desc;
+	}
+
+	BEFORE_EACH()
+	{
+		UE::UAF::FUAFTestNotifySpawnedModifierNode::ResetCounters();
+		UE::UAF::FUAFTestInjectionSiteHolderNode::NumAlive = 0;
+	}
+
+	TEST_METHOD(Spawn_PutsTheModifierBetweenTheSiteAndTheBase)
+	{
+		TestCommandBuilder
+			.Do(TEXT("An opted-in modifier takes the base as its child, under the container that keeps its desc"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+				Fixture.Spawn(MakeInjectedDesc(1));
+
+				const TArray<FUAFAnimOp*> AnimOps = Fixture.Update();
+
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(AreEqual(Chain.Tags.Num(), 1));
+				ASSERT_THAT(AreEqual(Chain.Tags[0], 1));
+
+				// The base pushes its pose, then the modifier consumes it.
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::GetLiveNodes().Num(), 1));
+				const FUAFAnimNode* Modifier = FUAFTestNotifySpawnedModifierNode::GetLiveNodes().CreateConstIterator()->Key;
+				ASSERT_THAT(AreEqual(AnimOps.Num(), 2));
+				ASSERT_THAT(IsTrue(AnimOps[0] == Fixture.GetBaseAnimOp()));
+				ASSERT_THAT(IsTrue(AnimOps[1] == Modifier->GetPostAnimOp()));
+
+				// The request is consumed.
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierSpawns().IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Spawn_StacksWithTheNewestOnTop)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A later spawn goes above the earlier ones"), [&]()
+			{
+				FSiteFixture Fixture;
+				Fixture.Spawn(MakeInjectedDesc(1));
+				Fixture.Update();
+				Fixture.Spawn(MakeInjectedDesc(2));
+				Fixture.Update();
+
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(AreEqual(Chain.Tags.Num(), 2));
+				ASSERT_THAT(AreEqual(Chain.Tags[0], 2));
+				ASSERT_THAT(AreEqual(Chain.Tags[1], 1));
+			});
+	}
+
+	TEST_METHOD(Despawn_RemovesOnlyThatModifier)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A despawn from the middle, the top and the bottom of the chain leaves the rest in place"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+				const int32 FirstSpan = Fixture.Spawn(MakeInjectedDesc(1));
+				Fixture.Update();
+				const int32 SecondSpan = Fixture.Spawn(MakeInjectedDesc(2));
+				Fixture.Update();
+				const int32 ThirdSpan = Fixture.Spawn(MakeInjectedDesc(3));
+				Fixture.Update();
+
+				// From the middle of the chain, the modifier above takes the one below as its child.
+				Fixture.Despawn(SecondSpan);
+				Fixture.Update();
+				{
+					const FChain Chain = Fixture.GetChain();
+					ASSERT_THAT(IsTrue(Chain.bWellFormed));
+					ASSERT_THAT(AreEqual(Chain.Tags.Num(), 2));
+					ASSERT_THAT(AreEqual(Chain.Tags[0], 3));
+					ASSERT_THAT(AreEqual(Chain.Tags[1], 1));
+				}
+
+				// From the top of the chain, the site takes the one below as its child.
+				Fixture.Despawn(ThirdSpan);
+				Fixture.Update();
+				{
+					const FChain Chain = Fixture.GetChain();
+					ASSERT_THAT(IsTrue(Chain.bWellFormed));
+					ASSERT_THAT(AreEqual(Chain.Tags.Num(), 1));
+					ASSERT_THAT(AreEqual(Chain.Tags[0], 1));
+				}
+
+				// The last one leaves the site over its base again.
+				Fixture.Despawn(FirstSpan);
+				const TArray<FUAFAnimOp*> AnimOps = Fixture.Update();
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(IsTrue(Chain.Tags.IsEmpty()));
+				ASSERT_THAT(AreEqual(AnimOps.Num(), 1));
+				ASSERT_THAT(IsTrue(AnimOps[0] == Fixture.GetBaseAnimOp()));
+
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierDespawns().IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Despawn_ModifierReadsItsDescUntilDestroyed)
+	{
+		TestCommandBuilder
+			.Do(TEXT("The desc outlives a despawned modifier, which the update context destroys later"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+				const int32 Span = Fixture.Spawn(MakeInjectedDesc(1));
+				Fixture.Update();
+
+				// The site lets go of the node during the update, and the update context destroys it as it ends.
+				Fixture.Despawn(Span);
+				Fixture.Update();
+
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::DeadDescCount, 0));
+			});
+	}
+
+	TEST_METHOD(Destroy_KeepsDescsAndDropsQueuedDespawns)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A site that dies with live modifiers keeps their descs to the end and removes their queued despawns"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+				const int32 Span = Fixture.Spawn(MakeInjectedDesc(1));
+				Fixture.Update();
+
+				// The span ends, but the site dies before it processes the despawn.
+				Fixture.Despawn(Span);
+				Fixture.Destroy();
+
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::DeadDescCount, 0));
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierDespawns().IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Refuse_DescThatDidNotOptIn)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A plain modifier desc, here a modifier tree, is refused and the site keeps its base"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+
+				FInstancedStruct Desc;
+				Desc.InitializeAs<FUAFTestNotifySpawnedModifierNodeDesc>();
+				FUAFTestNotifySpawnedModifierNodeDesc Inner;
+				Inner.Tag = 2;
+				Desc.GetMutable<FUAFTestNotifySpawnedModifierNodeDesc>().Tag = 1;
+				Desc.GetMutable<FUAFTestNotifySpawnedModifierNodeDesc>().Input = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTestNotifySpawnedModifierNodeDesc>(Inner);
+				Fixture.Spawn(MoveTemp(Desc));
+
+				const FEnsuringUpdate EnsuringUpdate = Fixture.UpdateExpectingEnsure();
+				ASSERT_THAT(IsTrue(EnsuringUpdate.NumEnsures > 0));
+
+				// Nothing is spawned, the site still passes its base through, and the request is consumed.
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(IsTrue(Chain.Tags.IsEmpty()));
+				ASSERT_THAT(AreEqual(EnsuringUpdate.AnimOps.Num(), 1));
+				ASSERT_THAT(IsTrue(EnsuringUpdate.AnimOps[0] == Fixture.GetBaseAnimOp()));
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierSpawns().IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Refuse_InjectedDescThatMakesAModifierTree)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A shim that makes a modifier tree is refused, and the site takes its base back from the tree"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+
+				FInstancedStruct Desc;
+				Desc.InitializeAs<FUAFTestTreeInjectedModifierDesc>();
+				Desc.GetMutable<FUAFTestTreeInjectedModifierDesc>().Outer.Tag = 1;
+				Desc.GetMutable<FUAFTestTreeInjectedModifierDesc>().Inner.Tag = 2;
+				Fixture.Spawn(MoveTemp(Desc));
+
+				const FEnsuringUpdate EnsuringUpdate = Fixture.UpdateExpectingEnsure();
+				ASSERT_THAT(IsTrue(EnsuringUpdate.NumEnsures > 0));
+
+				// The update context destroys the tree.
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(IsTrue(Chain.Tags.IsEmpty()));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(AreEqual(EnsuringUpdate.AnimOps.Num(), 1));
+				ASSERT_THAT(IsTrue(EnsuringUpdate.AnimOps[0] == Fixture.GetBaseAnimOp()));
+			});
+	}
+
+	TEST_METHOD(Refuse_InjectedDescThatHidesTheChainUnderANonModifier)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A shim that puts the chain under a node that is not a modifier is refused, and an older modifier still despawns"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+
+				// An older modifier, whose despawn must still find the chain as the site keeps it.
+				const int32 OlderSpan = Fixture.Spawn(MakeInjectedDesc(1));
+				Fixture.Update();
+
+				FInstancedStruct Desc;
+				Desc.InitializeAs<FUAFTestHolderInjectedModifierDesc>();
+				Desc.GetMutable<FUAFTestHolderInjectedModifierDesc>().Desc.Tag = 2;
+				Fixture.Spawn(MoveTemp(Desc));
+
+				const FEnsuringUpdate EnsuringUpdate = Fixture.UpdateExpectingEnsure();
+				ASSERT_THAT(IsTrue(EnsuringUpdate.NumEnsures > 0));
+
+				// The site takes its chain back from the holder, and the refused nodes are destroyed with the update.
+				{
+					const FChain Chain = Fixture.GetChain();
+					ASSERT_THAT(IsTrue(Chain.bWellFormed));
+					ASSERT_THAT(AreEqual(Chain.Tags.Num(), 1));
+					ASSERT_THAT(AreEqual(Chain.Tags[0], 1));
+				}
+				ASSERT_THAT(AreEqual(FUAFTestInjectionSiteHolderNode::NumAlive, 0));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 1));
+
+				// The older modifier leaves the site over its base again.
+				Fixture.Despawn(OlderSpan);
+				const TArray<FUAFAnimOp*> AnimOps = Fixture.Update();
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(IsTrue(Chain.Tags.IsEmpty()));
+				ASSERT_THAT(AreEqual(AnimOps.Num(), 1));
+				ASSERT_THAT(IsTrue(AnimOps[0] == Fixture.GetBaseAnimOp()));
+			});
+	}
+
+	TEST_METHOD(Refuse_InjectedDescThatReturnsANonModifier)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A shim that returns a node that is not a modifier is refused, and the site takes its base back from that node"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+
+				FInstancedStruct Desc;
+				Desc.InitializeAs<FUAFTestNonModifierInjectedModifierDesc>();
+				Fixture.Spawn(MoveTemp(Desc));
+
+				const FEnsuringUpdate EnsuringUpdate = Fixture.UpdateExpectingEnsure();
+				ASSERT_THAT(IsTrue(EnsuringUpdate.NumEnsures > 0));
+
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(IsTrue(Chain.Tags.IsEmpty()));
+				ASSERT_THAT(AreEqual(FUAFTestInjectionSiteHolderNode::NumAlive, 0));
+				ASSERT_THAT(AreEqual(EnsuringUpdate.AnimOps.Num(), 1));
+				ASSERT_THAT(IsTrue(EnsuringUpdate.AnimOps[0] == Fixture.GetBaseAnimOp()));
+			});
+	}
+
+	TEST_METHOD(Refuse_InjectedDescThatIgnoresTheChild)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A shim whose modifier does not take the child is refused, and the site keeps its base"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+
+				FInstancedStruct Desc;
+				Desc.InitializeAs<FUAFTestIgnoresChildInjectedModifierDesc>();
+				Desc.GetMutable<FUAFTestIgnoresChildInjectedModifierDesc>().Desc.Tag = 1;
+				Fixture.Spawn(MoveTemp(Desc));
+
+				const FEnsuringUpdate EnsuringUpdate = Fixture.UpdateExpectingEnsure();
+				ASSERT_THAT(IsTrue(EnsuringUpdate.NumEnsures > 0));
+
+				// The modifier never took the base, and the update context destroys it.
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(IsTrue(Chain.Tags.IsEmpty()));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(AreEqual(EnsuringUpdate.AnimOps.Num(), 1));
+				ASSERT_THAT(IsTrue(EnsuringUpdate.AnimOps[0] == Fixture.GetBaseAnimOp()));
+			});
+	}
+
+	TEST_METHOD(Refuse_InjectedDescThatMakesNoNode)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A shim that makes no node is refused, and the site keeps its base"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+
+				// The base type does not implement CreateInstance, and returns null.
+				FInstancedStruct Desc;
+				Desc.InitializeAs<FUAFNotifyInjectedModifierDesc>();
+				Fixture.Spawn(MoveTemp(Desc));
+
+				const FEnsuringUpdate EnsuringUpdate = Fixture.UpdateExpectingEnsure();
+				ASSERT_THAT(IsTrue(EnsuringUpdate.NumEnsures > 0));
+
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(IsTrue(Chain.Tags.IsEmpty()));
+				ASSERT_THAT(AreEqual(EnsuringUpdate.AnimOps.Num(), 1));
+				ASSERT_THAT(IsTrue(EnsuringUpdate.AnimOps[0] == Fixture.GetBaseAnimOp()));
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierSpawns().IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Refuse_RefusedAndValidRequestsInOneUpdate)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A refused request between two valid ones leaves both valid modifiers in the chain"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture;
+
+				// The site reads the queue from the back, so the refused request is handled between the two valid ones.
+				Fixture.Spawn(MakeInjectedDesc(1));
+				FInstancedStruct RefusedDesc;
+				RefusedDesc.InitializeAs<FUAFTestTreeInjectedModifierDesc>();
+				RefusedDesc.GetMutable<FUAFTestTreeInjectedModifierDesc>().Outer.Tag = 8;
+				RefusedDesc.GetMutable<FUAFTestTreeInjectedModifierDesc>().Inner.Tag = 9;
+				Fixture.Spawn(MoveTemp(RefusedDesc));
+				Fixture.Spawn(MakeInjectedDesc(2));
+
+				const FEnsuringUpdate EnsuringUpdate = Fixture.UpdateExpectingEnsure();
+				ASSERT_THAT(IsTrue(EnsuringUpdate.NumEnsures > 0));
+
+				// Both valid modifiers are in the chain, and the refused nodes are destroyed with the update.
+				const FChain Chain = Fixture.GetChain();
+				ASSERT_THAT(IsTrue(Chain.bWellFormed));
+				ASSERT_THAT(AreEqual(Chain.Tags.Num(), 2));
+				ASSERT_THAT(AreEqual(Chain.Tags[0], 1));
+				ASSERT_THAT(AreEqual(Chain.Tags[1], 2));
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 2));
+				ASSERT_THAT(IsTrue(Fixture.GetDispatcher().GetPendingModifierSpawns().IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Base_ThatMakesNoNodeSpawnsNothing)
+	{
+		TestCommandBuilder
+			.Do(TEXT("With no base, the site gives the null pose and leaves the request queued"), [&]()
+			{
+				using namespace UE::UAF;
+
+				FSiteFixture Fixture(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTestInjectionSiteNoNodeDesc>());
+				ASSERT_THAT(IsTrue(Fixture.BaseNode == nullptr));
+				Fixture.Spawn(MakeInjectedDesc(1));
+
+				const FEnsuringUpdate EnsuringUpdate = Fixture.UpdateExpectingEnsure();
+				ASSERT_THAT(IsTrue(EnsuringUpdate.NumEnsures > 0));
+
+				ASSERT_THAT(AreEqual(FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(AreEqual(EnsuringUpdate.AnimOps.Num(), 1));
+				ASSERT_THAT(IsTrue(EnsuringUpdate.AnimOps[0] == FUAFNullAnimOp::Get()));
+				ASSERT_THAT(AreEqual(Fixture.GetDispatcher().GetPendingModifierSpawns().Num(), 1));
+			});
+	}
 };
 
 #endif // WITH_EDITOR

@@ -54,8 +54,8 @@ namespace UE::UAF::OverlayModifierTests
 			SetPostAnimOp(&ModifyOp);
 		}
 
-		// SetChild is protected, and only FUAFNotifyInjectionSiteAnimNode may reach it. These tests stand
-		// in for that caller, so the test node opts in on its own behalf
+		// SetChild is protected, and only the notify injection site may reach it, through FUAFAnimNodeInjectionAccess.
+		// These tests stand in for that caller, so the test node opts in on its own behalf.
 		void SetTestChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child)
 		{
 			SetChild(Context, Child);

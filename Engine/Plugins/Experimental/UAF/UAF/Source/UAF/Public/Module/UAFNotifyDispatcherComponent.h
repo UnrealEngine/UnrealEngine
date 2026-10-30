@@ -50,7 +50,9 @@ struct FUAFNotifyModifierSpawnRequest
 	UPROPERTY()
 	FGameplayTag SiteTag;
 
-	// Desc of the modifier node to spawn; type-erased, validated by the claiming site before use.
+	// A FUAFNotifyInjectedModifierDesc that makes the modifier node to spawn.
+	// Type-erased, because that type lives in a module that depends on this one.
+	// The claiming site validates it before use.
 	UPROPERTY()
 	FInstancedStruct NodeDesc;
 

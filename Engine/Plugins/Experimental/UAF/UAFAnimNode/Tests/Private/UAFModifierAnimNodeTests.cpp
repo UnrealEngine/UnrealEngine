@@ -46,8 +46,8 @@ namespace UE::UAF::ModifierAnimNodeTests
 			SetPostAnimOp(&ModifyOp);
 		}
 
-		// SetChild is protected, and only FUAFNotifyInjectionSiteAnimNode may reach it. These tests stand
-		// in for that caller, so the test node opts in on its own behalf
+		// SetChild is protected, and only the notify injection site may reach it, through FUAFAnimNodeInjectionAccess.
+		// These tests stand in for that caller, so the test node opts in on its own behalf.
 		void SetTestChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child)
 		{
 			SetChild(Context, Child);
@@ -234,8 +234,9 @@ TEST_CASE("FUAFModifierAnimNode.ChildAddedAfterConstructionInstallsTheAnimOp", "
 
 	const TArray<FUAFAnimOp*> AnimOps = Graph.Update();
 
-	// FUAFNotifyInjectionSiteAnimNode::HandleModifierSpawns builds a modifier from a desc that carries no
-	// Input, then hands it a child. The child replaces the null pose node the constructor installed
+	// A modifier can take a child after it was built, as FUAFNotifyInjectionSiteAnimNode::HandleModifierDespawns does
+	// when it removes the modifier below.
+	// The child replaces the null pose node the constructor installed.
 	REQUIRE(AnimOps.Num() == 2);
 	CHECK(AnimOps[0] == Graph.GetNode().GetChild()->GetPostAnimOp());
 	CHECK(AnimOps[1] == &Graph.GetNode().ModifyOp);

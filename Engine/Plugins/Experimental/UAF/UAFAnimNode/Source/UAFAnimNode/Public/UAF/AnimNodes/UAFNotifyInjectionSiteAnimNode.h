@@ -44,7 +44,7 @@ namespace UE::UAF
 
 	/** 
 	 * Injection point for modifier nodes spawned by immediate notifies. Passthrough by default.
-	 * Not a general injection system - scoped to modifiers spawned by notifies.
+	 * Not a general injection system - scoped to modifiers that a notify spawns and that opt in with a FUAFNotifyInjectedModifierDesc.
 	 * @TODO: If we ever get a general injection system. Consider consolidation.
 	 * 
 	 * Injected modifiers exist on this injection node which is a parent to the base node.
@@ -76,8 +76,8 @@ namespace UE::UAF
 			// NotifyInstanceID of the span this modifier serves; ConsumeModifierDespawn keys prune on it.
 			int32 NotifySpanId = INDEX_NONE;
 
-			// The container that keeps the desc of the injected modifier alive. Its child is the modifier, which we
-			// remove from the chain when its span ends.
+			// The container that keeps the desc of the injected modifier alive.
+			// Its child is the modifier, which the site removes from the chain when its span ends.
 			FUAFAnimNodePtr Container;
 		};
 

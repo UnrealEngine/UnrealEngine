@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Serialization/Archive.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/Function.h"
 #include "Templates/TypeHash.h"
 #include "UObject/Class.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
@@ -152,7 +153,17 @@ namespace UE::UAF
 	class FUAFAnimNodeDescContainer final : public FUAFModifierAnimNode
 	{
 	public:
+		/** Makes the child with the CreateInstance of InDesc, which must hold a FUAFAnimNodeDesc. */
 		UE_API FUAFAnimNodeDescContainer(FUAFAnimGraphUpdateContext& Context, FInstancedStruct&& InDesc);
+
+		/**
+		 * Makes the child with MakeNodeCallback, which receives Context and the desc that the container already owns.
+		 * This is for a desc that needs more than a context to make its node.
+		 * An example is a FUAFNotifyInjectedModifierDesc, which receives the chain below it.
+		 * When MakeNodeCallback returns null, the child is the null pose node.
+		 */
+		UE_API FUAFAnimNodeDescContainer(FUAFAnimGraphUpdateContext& Context, FInstancedStruct&& InDesc,
+			TFunctionRef<FUAFAnimNodePtr(FUAFAnimGraphUpdateContext&, const FInstancedStruct&)> MakeNodeCallback);
 
 		// Keeps the objects that the desc references alive
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
@@ -166,13 +177,6 @@ namespace UE::UAF
 		// the update context destroys it before us
 		FInstancedStruct Desc;
 	};
-
-	// Make an Anim Node from a desc that the caller gives away. Returns a FUAFAnimNodeDescContainer that keeps the desc
-	// while the node lives. The node made from the desc is the child of the container.
-	[[nodiscard]] inline FUAFAnimNodePtr MakeAnimNodeWithDesc(FUAFAnimGraphUpdateContext& Context, FInstancedStruct&& Desc)
-	{
-		return MakeAnimNode<FUAFAnimNodeDescContainer>(Context, MoveTemp(Desc));
-	}
 }
 
 #undef UE_API
