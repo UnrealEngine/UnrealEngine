@@ -134,16 +134,17 @@ void FChaosVehicleManager::AddVehicle(TWeakObjectPtr<UChaosVehicleMovementCompon
 
 void FChaosVehicleManager::RemoveVehicle(TWeakObjectPtr<UChaosVehicleMovementComponent> Vehicle)
 {
-	check(Vehicle != NULL);
-	check(Vehicle->PhysicsVehicleOutput());
-
+	// The weak pointer still matches its entry after the component is gone, which happens when the physics scene is
+	// torn down after the vehicles are already garbage (engine exit)
 	Vehicles.Remove(Vehicle);
 
-	if (Vehicle->PhysicsVehicleOutput().IsValid())
+	if (UChaosVehicleMovementComponent* VehicleComponent = Vehicle.Get())
 	{
-		Vehicle->PhysicsVehicleOutput().Reset(nullptr);
+		if (VehicleComponent->PhysicsVehicleOutput().IsValid())
+		{
+			VehicleComponent->PhysicsVehicleOutput().Reset(nullptr);
+		}
 	}
-
 }
 
 void FChaosVehicleManager::ScenePreTick(FPhysScene* PhysScene, float DeltaTime)
