@@ -2,9 +2,7 @@
 
 #include "RewindDebuggerSettings.h"
 
-#include "GameFramework/Actor.h"
 #include "IRewindDebugger.h"
-#include "Mass/EntityHandle.h"
 #include "Misc/CoreDelegates.h"
 #include "StructUtils/InstancedStruct.h"
 #include "TraceDataRelayTransport.h"
@@ -16,8 +14,7 @@
 
 URewindDebuggerProjectSettings::URewindDebuggerProjectSettings()
 {
-	SelectorAllowedTypes.Add(FSoftClassPath(AActor::StaticClass()));
-	SelectorAllowedStructTypes.Add(FInstancedStruct::Make<FMassEntityHandle>());
+	// Default selector types live in BaseRewindDebugger.ini: any config entry for an array replaces its constructor defaults.
 }
 
 FName URewindDebuggerProjectSettings::GetCategoryName() const
