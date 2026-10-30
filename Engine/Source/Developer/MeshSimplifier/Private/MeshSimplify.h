@@ -70,6 +70,8 @@ public:
 
 	int32 DegreeLimit		= 24;
 	float DegreePenalty		= 0.5f;
+	int32 DegreeCutoff		= 0;
+	float CutoffPenalty		= 1e10f;
 	float LockPenalty		= 1e8f;
 	float InversionPenalty	= 100.0f;
 

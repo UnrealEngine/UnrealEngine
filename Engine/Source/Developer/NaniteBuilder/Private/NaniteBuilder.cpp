@@ -50,6 +50,12 @@ static TAutoConsoleVariable<float> CVarRayTracingProxyFallbackTargetAutoRelative
 	TEXT("Relative error to use when generating ray tracing proxy fallback mesh for assets with Fallback Target = Auto."),
 	ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarVertexDegreeCutoff(
+	TEXT("r.Nanite.Builder.VertexDegreeCutoff"),
+	0,
+	TEXT("Vertex degree above which a collapse is not evaluated. 0 evaluates every collapse."),
+	ECVF_ReadOnly);
+
 #define NANITE_BUILD_TIME_LOG_SCOPE(Name) Nanite::Build::FTimeLogScope TimeLogScope_ ## Name(TEXT(#Name))
 
 namespace Nanite
@@ -166,6 +172,12 @@ const FString& FBuilderModule::GetVersionString() const
 		if (RayTracingProxyAutoRelativeError != GRayTracingProxyDefaultAutoRelativeError)
 		{
 			VersionString.Appendf(TEXT("_RRE%.3f"), RayTracingProxyAutoRelativeError);
+		}
+
+		const int32 VertexDegreeCutoff = CVarVertexDegreeCutoff.GetValueOnAnyThread();
+		if (VertexDegreeCutoff > 0)
+		{
+			VersionString.Appendf(TEXT("_VDC%d"), VertexDegreeCutoff);
 		}
 
 		// TODO: If you're bumping the Nanite version, please uncomment this and remove its equivalent found in
@@ -666,6 +678,7 @@ static bool BuildIntermediateResources(
 	DAGSettings.bSeparable			= Settings.bSeparable;
 	DAGSettings.bVoxelNDF			= Settings.bVoxelNDF;
 	DAGSettings.bVoxelOpacity		= Settings.bVoxelOpacity;
+	DAGSettings.VertexDegreeCutoff	= CVarVertexDegreeCutoff.GetValueOnAnyThread();
 
 	if( DAGSettings.NumRays > 1 )
 		DAGSettings.NumRays = ( DAGSettings.NumRays + 15 ) & ~15;

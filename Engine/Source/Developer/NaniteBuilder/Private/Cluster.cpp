@@ -1087,6 +1087,7 @@ float FCluster::SimplifyTriangles( const FClusterDAG& DAG, uint32 TargetNumTris,
 	Simplifier.SetCorrectAttributes( CorrectAttributesFunctions[ Verts.Format.bHasTangents ][ Verts.Format.bHasCurveRadius ][ Verts.Format.bHasColors ] );
 	Simplifier.SetEdgeWeight( 2.0f );
 	Simplifier.SetMaxEdgeLengthFactor( DAG.Settings.MaxEdgeLengthFactor );
+	Simplifier.DegreeCutoff = DAG.Settings.VertexDegreeCutoff;
 
 	float MaxErrorSqr = Simplifier.Simplify(
 		Verts.Num(), TargetNumTris, FMath::Square( TargetError ),

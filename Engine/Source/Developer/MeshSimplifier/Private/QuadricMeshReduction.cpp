@@ -15,6 +15,13 @@
 #include "Engine/StaticMesh.h"
 #include "Misc/ConfigCacheIni.h"
 #include "RenderMath.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<int32> CVarVertexDegreeCutoff(
+	TEXT("r.QuadricMeshReduction.VertexDegreeCutoff"),
+	0,
+	TEXT("Vertex degree above which a collapse is not evaluated. 0 evaluates every collapse."),
+	ECVF_ReadOnly);
 
 class FQuadricSimplifierMeshReductionModule : public IMeshReductionModule
 {
@@ -87,7 +94,16 @@ public:
 		// VersionString.ParseIntoArray(SplitVersionString, TEXT("_"), true);
 		// bool bUseQuadricSimplier = SplitVersionString[0].Equals("QuadricMeshReduction");
 
-		static FString Version = TEXT("QuadricMeshReduction_V2.1");
+		static FString Version = []()
+		{
+			FString Result = TEXT("QuadricMeshReduction_V2.1");
+			const int32 DegreeCutoff = CVarVertexDegreeCutoff.GetValueOnAnyThread();
+			if( DegreeCutoff > 0 )
+			{
+				Result.Appendf( TEXT("_DC%d"), DegreeCutoff );
+			}
+			return Result;
+		}();
 		return Version;
 	}
 
@@ -331,6 +347,7 @@ public:
 
 			Simplifier.DegreePenalty = 100.0f;
 			Simplifier.InversionPenalty = 1000000.0f;
+			Simplifier.DegreeCutoff = CVarVertexDegreeCutoff.GetValueOnAnyThread();
 
 			float MaxErrorSqr = Simplifier.Simplify( TargetNumVerts, TargetNumTris, 0.0f, 4, 2, MAX_flt );
 

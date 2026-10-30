@@ -120,6 +120,7 @@ public:
 		uint32						NumRays				= 1;
 		int32						VoxelLevel			= 0;
 		uint32						ExtraVoxelLevels	= 0;
+		int32						VertexDegreeCutoff	= 0;
 		float						RayBackUp			= 0.0f;
 		float						MaxEdgeLengthFactor	= 0.0f;
 		ENaniteShapePreservation	ShapePreservation	= ENaniteShapePreservation::None;

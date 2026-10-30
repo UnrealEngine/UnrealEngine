@@ -207,6 +207,11 @@ float FMeshSimplifier::EvaluateMerge( const FVector3f& Position0, const FVector3
 			{
 				VertDegree++;
 				
+				if( DegreeCutoff > 0 && VertDegree > DegreeCutoff )
+				{
+					return;
+				}
+
 				{
 					uint8& RESTRICT CornerFlag = CornerFlags[ Corner ];
 					FlagsUnion |= CornerFlag;
@@ -266,8 +271,12 @@ float FMeshSimplifier::EvaluateMerge( const FVector3f& Position0, const FVector3
 		return 0.0f;
 	}
 
+	const bool bOverCutoff = DegreeCutoff > 0 && VertDegree > DegreeCutoff;
+
 	// This would mean this collapse will remove all remaining triangles.
-	if( VertDegree == RemainingNumTris * 2 )
+	const bool bWillRemoveAll = VertDegree == RemainingNumTris * 2;
+
+	if( bOverCutoff || bWillRemoveAll )
 	{
 		// Clean up corner flags
 		check( AdjTris.Num() > 0 );
@@ -278,7 +287,9 @@ float FMeshSimplifier::EvaluateMerge( const FVector3f& Position0, const FVector3
 				CornerFlags[ TriIndex * 3 + CornerIndex ] &= ~( MergeMask | AdjTriMask );
 			}
 		}
-		return 0.0f;
+
+		// Ranked above any evaluated collapse. Selecting it collapses nothing.
+		return ( bOverCutoff && !bMoveVerts ) ? CutoffPenalty * VertDegree : 0.0f;
 	}
 
 	bool bLocked0 = FlagsUnion0 & LockedVertMask;
