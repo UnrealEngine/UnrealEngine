@@ -8356,10 +8356,14 @@ namespace UE::NNE::RuntimeBasic
 
 		// Find Scale and Offset
 
-		TArray<float>& WeightOffsets = WeightsPool.AddDefaulted_GetRef();
+		// Add both entries before taking references as adding to the pool may reallocate it
+
+		const int32 WeightOffsetsIdx = WeightsPool.AddDefaulted(2);
+
+		TArray<float>& WeightOffsets = WeightsPool[WeightOffsetsIdx + 0];
 		WeightOffsets.SetNumUninitialized(InputSize);
 
-		TArray<float>& WeightScales = WeightsPool.AddDefaulted_GetRef();
+		TArray<float>& WeightScales = WeightsPool[WeightOffsetsIdx + 1];
 		WeightScales.SetNumUninitialized(InputSize);
 
 		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
@@ -8434,10 +8438,14 @@ namespace UE::NNE::RuntimeBasic
 
 		// Find Scale and Offset
 
-		TArray<float>& WeightOffsets = WeightsPool.AddDefaulted_GetRef();
+		// Add both entries before taking references as adding to the pool may reallocate it
+
+		const int32 WeightOffsetsIdx = WeightsPool.AddDefaulted(2);
+
+		TArray<float>& WeightOffsets = WeightsPool[WeightOffsetsIdx + 0];
 		WeightOffsets.SetNumUninitialized(InputSize);
 
-		TArray<float>& WeightScales = WeightsPool.AddDefaulted_GetRef();
+		TArray<float>& WeightScales = WeightsPool[WeightOffsetsIdx + 1];
 		WeightScales.SetNumUninitialized(InputSize);
 
 		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
