@@ -6,7 +6,7 @@
 
 namespace UE::SkinningCache
 {
-	FDrawOffsets GetDrawOffsets(uint32 EntryOffset, uint8 CurrentPoseHalf, uint32 NumPoseBytes, bool bHasHighPrecisionTangents)
+	FPoseOffsets GetPoseOffsets(uint32 EntryOffset, uint8 CurrentPoseHalf, uint32 NumPoseBytes, bool bHasHighPrecisionTangents)
 	{
 		const uint32 CurrentPose = EntryOffset + CurrentPoseHalf * NumPoseBytes;
 		const uint32 PreviousPose = EntryOffset + (1u - CurrentPoseHalf) * NumPoseBytes;
@@ -19,46 +19,46 @@ namespace UE::SkinningCache
 		};
 	}
 
-	void FVertexStreamBinder::AddLODTable(int32 LODTableHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& Slots, bool bHasHighPrecisionTangents)
+	void FVertexStreamBinder::AddLOD(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& Slots, bool bHasHighPrecisionTangents)
 	{
-		if (SlotsByLODTable.Num() <= LODTableHandle)
+		if (SlotsByLOD.Num() <= LODHandle)
 		{
-			SlotsByLODTable.SetNum(LODTableHandle + 1);
+			SlotsByLOD.SetNum(LODHandle + 1);
 		}
 
-		SlotsByLODTable[LODTableHandle] = { .Slots = MoveTemp(Slots), .bHasHighPrecisionTangents = bHasHighPrecisionTangents };
+		SlotsByLOD[LODHandle] = { .Slots = MoveTemp(Slots), .bHasHighPrecisionTangents = bHasHighPrecisionTangents };
 	}
 
-	void FVertexStreamBinder::RemoveLODTable(int32 LODTableHandle)
+	void FVertexStreamBinder::RemoveLOD(int32 LODHandle)
 	{
-		if (!SlotsByLODTable.IsValidIndex(LODTableHandle))
+		if (!SlotsByLOD.IsValidIndex(LODHandle))
 		{
 			return;
 		}
 
-		if (SlotsByLODTable[LODTableHandle].Slots.LooseParametersUniformBuffer)
+		if (SlotsByLOD[LODHandle].Slots.LooseParametersUniformBuffer)
 		{
-			RemovedMeshViewTables.Add(LODTableHandle);
+			RemovedMeshViewLODs.Add(LODHandle);
 		}
 
-		SlotsByLODTable[LODTableHandle] = {};
+		SlotsByLOD[LODHandle] = {};
 	}
 
-	TArray<int32> FVertexStreamBinder::TakeRemovedMeshViewTables()
+	TArray<int32> FVertexStreamBinder::TakeRemovedMeshViewLODs()
 	{
-		return MoveTemp(RemovedMeshViewTables);
+		return MoveTemp(RemovedMeshViewLODs);
 	}
 
-	void FVertexStreamBinder::AddUpdate(int32 LODTableHandle, const FSlotTable::FEntry& Entry, uint32 NumPoseBytes, TArray<FStreamSlotUpdate, SceneRenderingAllocator>& OutUpdates) const
+	void FVertexStreamBinder::AddUpdate(int32 LODHandle, const FSlotEntries::FEntry& Entry, uint32 NumPoseBytes, TArray<FVertexStreamUpdate, SceneRenderingAllocator>& OutUpdates) const
 	{
-		if (!SlotsByLODTable.IsValidIndex(LODTableHandle) || !SlotsByLODTable[LODTableHandle].Slots.Positions)
+		if (!SlotsByLOD.IsValidIndex(LODHandle) || !SlotsByLOD[LODHandle].Slots.Positions)
 		{
 			return;
 		}
 
-		const FLODTableSlots& TableSlots = SlotsByLODTable[LODTableHandle];
-		const FSkinnedGeometryVertexFactory::FStreamSlots& Slots = TableSlots.Slots;
-		FStreamSlotUpdate& Update = OutUpdates.AddDefaulted_GetRef();
+		const FLODStreamSlots& LODSlots = SlotsByLOD[LODHandle];
+		const FSkinnedGeometryVertexFactory::FStreamSlots& Slots = LODSlots.Slots;
+		FVertexStreamUpdate& Update = OutUpdates.AddDefaulted_GetRef();
 		Update.Positions = Slots.Positions;
 		Update.Tangents = Slots.Tangents;
 		Update.PreviousPositions = Slots.PreviousPositions;
@@ -67,26 +67,26 @@ namespace UE::SkinningCache
 		Update.MeshViewParameters = Slots.LooseParametersUniformBuffer.GetReference();
 		Update.StaticPositionsView = Slots.StaticPositionsView;
 		Update.StaticTangentsView = Slots.StaticTangentsView;
-		Update.LODTableHandle = LODTableHandle;
+		Update.LODHandle = LODHandle;
 		Update.NumVertices = Slots.NumVertices;
-		Update.bHasHighPrecisionTangents = TableSlots.bHasHighPrecisionTangents;
+		Update.bHasHighPrecisionTangents = LODSlots.bHasHighPrecisionTangents;
 
-		if (Entry.IsActive())
+		if (Entry.HasPreviousPose())
 		{
-			Update.Offsets = GetDrawOffsets(Entry.Block.Offset, Entry.CurrentPoseHalf, NumPoseBytes, TableSlots.bHasHighPrecisionTangents);
+			Update.Offsets = GetPoseOffsets(Entry.Block.Offset, Entry.CurrentPoseHalf, NumPoseBytes, LODSlots.bHasHighPrecisionTangents);
 		}
 	}
 
-	void FVertexStreamBinder::UpdateMeshViews(FRHICommandList& RHICmdList, FRHIBuffer* Storage, const FStreamSlotUpdate& Update, uint32 FrameNumber)
+	void FVertexStreamBinder::UpdateMeshViews(FRHICommandList& RHICmdList, FRHIBuffer* Storage, const FVertexStreamUpdate& Update, uint32 FrameNumber)
 	{
-		const TOptional<FDrawOffsets> Offsets = Storage ? Update.Offsets : TOptional<FDrawOffsets>();
+		const TOptional<FPoseOffsets> Offsets = Storage ? Update.Offsets : TOptional<FPoseOffsets>();
 
-		if (MeshViewBindings.Num() <= Update.LODTableHandle)
+		if (MeshViewBindings.Num() <= Update.LODHandle)
 		{
-			MeshViewBindings.SetNum(Update.LODTableHandle + 1);
+			MeshViewBindings.SetNum(Update.LODHandle + 1);
 		}
 
-		FMeshViewBinding& Binding = MeshViewBindings[Update.LODTableHandle];
+		FMeshViewBinding& Binding = MeshViewBindings[Update.LODHandle];
 		FRHIBuffer* PositionsBuffer = Update.StaticPositions;
 		uint32 PositionsOffset = 0;
 		FRHIShaderResourceView* PositionsView = Update.StaticPositionsView;
@@ -95,8 +95,8 @@ namespace UE::SkinningCache
 
 		if (Offsets.IsSet())
 		{
-			const FDrawOffsets& DrawOffsets = Offsets.GetValue();
-			const uint32 TangentsOffsetInHalf = DrawOffsets.Tangents - DrawOffsets.Positions;
+			const FPoseOffsets& PoseOffsets = Offsets.GetValue();
+			const uint32 TangentsOffsetInHalf = PoseOffsets.Tangents - PoseOffsets.Positions;
 			const EPixelFormat TangentFormat = Update.bHasHighPrecisionTangents ? PF_R16G16B16A16_SNORM : PF_R8G8B8A8_SNORM;
 
 			const auto FindOrCreatePoseViews = [&](uint32 HalfPositionsOffset, uint32 KeptPositionsOffset) -> const FPoseViews&
@@ -129,11 +129,11 @@ namespace UE::SkinningCache
 				return Half;
 			};
 
-			const FPoseViews& Current = FindOrCreatePoseViews(DrawOffsets.Positions, DrawOffsets.PreviousPositions);
-			const FPoseViews& Previous = FindOrCreatePoseViews(DrawOffsets.PreviousPositions, DrawOffsets.Positions);
+			const FPoseViews& Current = FindOrCreatePoseViews(PoseOffsets.Positions, PoseOffsets.PreviousPositions);
+			const FPoseViews& Previous = FindOrCreatePoseViews(PoseOffsets.PreviousPositions, PoseOffsets.Positions);
 
 			PositionsBuffer = Storage;
-			PositionsOffset = DrawOffsets.Positions;
+			PositionsOffset = PoseOffsets.Positions;
 			PositionsView = Current.Positions;
 			TangentsView = Current.Tangents;
 			PreviousPositionsView = Previous.Positions;
@@ -150,7 +150,7 @@ namespace UE::SkinningCache
 		RHICmdList.UpdateUniformBuffer(Update.MeshViewParameters, &LooseParameters);
 	}
 
-	void FVertexStreamBinder::UpdateSlots(FRHICommandList& RHICmdList, FRHIBuffer* Storage, TConstArrayView<int32> RemovedTables, TConstArrayView<FStreamSlotUpdate> Updates, uint32 FrameNumber)
+	void FVertexStreamBinder::UpdateVertexStreams(FRHICommandList& RHICmdList, FRHIBuffer* Storage, TConstArrayView<int32> RemovedLODs, TConstArrayView<FVertexStreamUpdate> Updates, uint32 FrameNumber)
 	{
 		if (ViewsStorage != Storage)
 		{
@@ -158,15 +158,15 @@ namespace UE::SkinningCache
 			ViewsStorage = Storage;
 		}
 
-		for (const int32 LODTableHandle : RemovedTables)
+		for (const int32 LODHandle : RemovedLODs)
 		{
-			if (MeshViewBindings.IsValidIndex(LODTableHandle))
+			if (MeshViewBindings.IsValidIndex(LODHandle))
 			{
-				MeshViewBindings[LODTableHandle] = {};
+				MeshViewBindings[LODHandle] = {};
 			}
 		}
 
-		for (const FStreamSlotUpdate& Update : Updates)
+		for (const FVertexStreamUpdate& Update : Updates)
 		{
 			if (Update.MeshViewParameters)
 			{
@@ -182,7 +182,7 @@ namespace UE::SkinningCache
 				continue;
 			}
 
-			const FDrawOffsets& Offsets = Update.Offsets.GetValue();
+			const FPoseOffsets& Offsets = Update.Offsets.GetValue();
 			RHICmdList.UpdateStreamSourceSlot(Update.Positions, Storage, Offsets.Positions);
 			RHICmdList.UpdateStreamSourceSlot(Update.Tangents, Storage, Offsets.Tangents);
 			RHICmdList.UpdateStreamSourceSlot(Update.PreviousPositions, Storage, Offsets.PreviousPositions);

@@ -21,7 +21,7 @@ namespace UE::SkinningCache::RecomputeTangents
 	struct FConfig
 	{
 		EMode Mode = EMode::Off;
-		bool bUsesDuplicatedVertices = false;
+		bool bIsDuplicateMergingEnabled = false;
 
 		bool operator==(const FConfig& Other) const = default;
 	};
@@ -91,7 +91,7 @@ namespace UE::SkinningCache::RecomputeTangents
 		uint32 NumTexCoords = 0;
 
 		bool bHasHighPrecisionTangents = false;
-		bool bMergesDuplicates = false;
+		bool bIsMergingDuplicates = false;
 	};
 
 	/**

@@ -56,7 +56,7 @@ namespace UE::DeformationInputs
 	/** Advances History for an update at FrameNumber; bWritesContent when the range gets new content this update. */
 	void AdvanceRangeHistory(FRangeHistory& History, uint32 FrameNumber, bool bWritesContent);
 
-	struct FFrameWork;
+	struct FUpdatePacket;
 }
 
 /**
@@ -154,12 +154,12 @@ private:
 		float ClothBlendWeight = 0.0f;
 	};
 
-	void Gather(FRHICommandListBase& RHICmdList, const UE::DeformationInputs::FMeshObjectUpdates& Updates, UE::DeformationInputs::FFrameWork& Work);
+	void Gather(FRHICommandListBase& RHICmdList, const UE::DeformationInputs::FMeshObjectUpdates& Updates, UE::DeformationInputs::FUpdatePacket& Packet);
 	void ReleaseRange(FMorphDeltaRange& Range);
 	void ReleasePrimitive(TUniquePtr<FPrimitive>& Primitive);
 
 	UE::SkinningCache::FTypedStorage Storage;
-	UE::SkinningCache::FReleaseList Releases;
+	UE::SkinningCache::FReleaseList DeferredReleases;
 	TArray<TUniquePtr<FPrimitive>> Primitives;
 	FRHIBuffer* ViewBuffer = nullptr;
 	FShaderResourceViewRHIRef MorphDeltaView;

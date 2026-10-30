@@ -29,7 +29,7 @@ namespace UE::SkinningCache
 			// Consolidated so the freed tail span does not count as a hole for compaction.
 			Allocator.Free(FirstUnit, NumUnits);
 			Allocator.Consolidate();
-			bAllocationFailed = true;
+			bHasAllocationFailure = true;
 			return {};
 		}
 
@@ -56,7 +56,7 @@ namespace UE::SkinningCache
 
 		const uint64 CommittedBytes = uint64(Allocator.GetMaxSize()) * Alignment;
 		const bool bMostlyHoles = CommittedBytes >= MinCommittedBytes && double(GetUsedBytes()) < double(CommittedBytes) * LowWatermark;
-		const bool bFailedWithHoles = bAllocationFailed && Allocator.GetNumFreeSpans() > 0;
+		const bool bFailedWithHoles = bHasAllocationFailure && Allocator.GetNumFreeSpans() > 0;
 
 		NumPlansSinceCompaction += NumPlansSinceCompaction < CompactionIntervalPlans ? 1 : 0;
 		if (NumPlansSinceCompaction < CompactionIntervalPlans)
@@ -65,7 +65,7 @@ namespace UE::SkinningCache
 		}
 
 		// A failure counts until this decision point, whether or not it compacts.
-		bAllocationFailed = false;
+		bHasAllocationFailure = false;
 		if (bMostlyHoles || bFailedWithHoles)
 		{
 			NumPlansSinceCompaction = 0;
@@ -147,57 +147,70 @@ namespace UE::SkinningCache
 	template class TStorage<FRawWordBufferTraits>;
 	template class TStorage<FTypedWordBufferTraits>;
 
-	void FSlotTable::SetNumSlots(uint32 NumSlots, IBlockSource& Source, FReleaseList& OutReleases)
+	void FSlotEntries::ReleaseEntry(FEntry& Entry, IBlockSource& Source, FReleaseList& OutReleases)
+	{
+		if (Entry.IsAllocated())
+		{
+			OutReleases.AddBlock(Source, Entry.Block);
+			--NumAllocated;
+			NumAllocatedWithPreviousPose -= Entry.HasPreviousPose() ? 1 : 0;
+		}
+
+		Entry = FEntry();
+	}
+
+	void FSlotEntries::SetNumSlots(uint32 NumSlots, IBlockSource& Source, FReleaseList& OutReleases)
 	{
 		for (uint32 Slot = NumSlots; Slot < GetNumSlots(); ++Slot)
 		{
-			if (Entries[Slot].IsActive())
-			{
-				OutReleases.AddBlock(Source, Entries[Slot].Block);
-				--NumActive;
-			}
+			ReleaseEntry(Entries[Slot], Source, OutReleases);
 		}
 
 		Entries.SetNum(NumSlots);
 	}
 
-	void FSlotTable::ReleaseEntries(IBlockSource& Source, FReleaseList& OutReleases)
+	void FSlotEntries::ReleaseEntries(IBlockSource& Source, FReleaseList& OutReleases)
 	{
 		for (FEntry& Entry : Entries)
 		{
-			if (Entry.IsActive())
-			{
-				OutReleases.AddBlock(Source, Entry.Block);
-				Entry = FEntry();
-			}
+			ReleaseEntry(Entry, Source, OutReleases);
 		}
 
-		NumActive = 0;
-		ActivationBackoff = 0;
-		NumPlansUntilActivation = 0;
+		NumBackoffPlans = 0;
+		NumPlansUntilAllocation = 0;
 	}
 
-	bool FSlotTable::Validate(TArray<FString>& OutErrors) const
+	bool FSlotEntries::Validate(TArray<FString>& OutErrors) const
 	{
 		const int32 NumErrors = OutErrors.Num();
 		TArray<FBlock> Blocks;
+		uint32 NumWithPreviousPose = 0;
 		for (int32 Slot = 0; Slot < Entries.Num(); ++Slot)
 		{
 			const FEntry& Entry = Entries[Slot];
-			if (Entry.IsActive())
+			if (Entry.IsAllocated() != (Entry.NumPoseHalves != 0))
 			{
-				if (Entry.Block.Size < NumEntryBytes)
-				{
-					OutErrors.Add(FString::Printf(TEXT("slot %d has a block of %u bytes, entries need %u"), Slot, Entry.Block.Size, NumEntryBytes));
-				}
-
-				Blocks.Add(Entry.Block);
+				OutErrors.Add(FString::Printf(TEXT("slot %d has %u pose halves and a block of %u bytes"), Slot, uint32(Entry.NumPoseHalves), Entry.Block.Size));
 			}
+
+			if (!Entry.IsAllocated())
+			{
+				continue;
+			}
+
+			const uint32 NumEntryBytes = Layout::GetNumEntryBytes(NumPoseBytes, Entry.NumPoseHalves);
+			if (Entry.Block.Size < NumEntryBytes)
+			{
+				OutErrors.Add(FString::Printf(TEXT("slot %d has a block of %u bytes, its entry needs %u"), Slot, Entry.Block.Size, NumEntryBytes));
+			}
+
+			Blocks.Add(Entry.Block);
+			NumWithPreviousPose += Entry.HasPreviousPose() ? 1 : 0;
 		}
 
-		if (uint32(Blocks.Num()) != NumActive)
+		if (uint32(Blocks.Num()) != NumAllocated || NumWithPreviousPose != NumAllocatedWithPreviousPose)
 		{
-			OutErrors.Add(FString::Printf(TEXT("%d active slots, counter %u"), Blocks.Num(), NumActive));
+			OutErrors.Add(FString::Printf(TEXT("%d allocated slots (%u with a previous pose), counters %u (%u)"), Blocks.Num(), NumWithPreviousPose, NumAllocated, NumAllocatedWithPreviousPose));
 		}
 
 		Algo::SortBy(Blocks, &FBlock::Offset);

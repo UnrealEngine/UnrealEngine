@@ -100,7 +100,7 @@ bool UE::SkinningCache::FLODSource::Init(FRHICommandListBase& RHICmdList, const 
 	NumVertices = LODData.GetNumVertices();
 	bHasHighPrecisionTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
 	NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
-	bVariableInfluences = bVariable;
+	bHasVariableInfluences = bVariable;
 	WeightStride = SkinWeights.InputWeightStride;
 	MaxInfluences = SkinWeights.MaxBoneInfluences;
 	WeightIndexSize = SkinWeights.InputWeightIndexSize & 0xFF;
@@ -152,7 +152,7 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 	const TShaderMapRef<FSkinningCacheSkinCS> ClothShader(ShaderMap, ClothPermutation);
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("Skin"),
+		RDG_EVENT_NAME("Skinning"),
 		PassParameters,
 		PassFlags,
 		[PassParameters, BonesAndMorphShader, ClothShader, &SlotWriteDispatches, &SkinSpans](FRHIComputeCommandList& RHICmdList)
@@ -190,8 +190,9 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 			Parameters.MaxInfluences = Source.MaxInfluences;
 			Parameters.WeightIndexSize = Source.WeightIndexSize;
 			Parameters.WeightSize = Source.WeightSize;
-			Parameters.bVariableInfluences = Source.bVariableInfluences ? 1u : 0u;
-			Parameters.BoneTransforms = SlotWriteDispatch.bReadsGatheredTransforms ? GatheredBoneTransforms : SceneBoneTransforms;
+			Parameters.bVariableInfluences = Source.bHasVariableInfluences ? 1u : 0u;
+			const bool bReadsGatheredBoneTransforms = (SlotWriteDispatch.BoneTransformBuffer == UE::SkinningCache::EBoneTransformBuffer::Gathered);
+			Parameters.BoneTransforms = bReadsGatheredBoneTransforms ? GatheredBoneTransforms : SceneBoneTransforms;
 
 			const uint32 MaxSlotWritesPerDispatch = uint32(GRHIMaxDispatchThreadGroupsPerDimension.Y);
 

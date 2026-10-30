@@ -26,6 +26,12 @@ namespace UE::SkinningCache
 		Single,
 	};
 
+	enum class ERasterMode : uint8
+	{
+		Inline,
+		Cache,
+	};
+
 	struct FPrimitiveDesc
 	{
 		const FSkeletalMeshObject* MeshObject = nullptr;
@@ -34,11 +40,11 @@ namespace UE::SkinningCache
 		uint32 NumSlots = 0;
 		EUse Use = EUse::None;
 		EMeshKind MeshKind = EMeshKind::Instanced;
+		ERasterMode RasterMode = ERasterMode::Inline;
 		uint16 RasterLODMask = MAX_uint16;
 
-		bool bRequired = false;
-		bool bUseRasterSkinningCache = false;
-		bool bReportsActiveSlots = false;
+		bool bIsRequired = false;
+		bool bHasActiveSlotProvider = false;
 	};
 
 	/** The latest pose of a single mesh: Revision counts its bone updates, HistoryResetRevision is the revision of its latest history reset. */
@@ -61,8 +67,8 @@ namespace UE::SkinningCache::Views
 		FMatrix ViewToClip = FMatrix::Identity;
 		FVector ViewOrigin = FVector::ZeroVector;
 		FConvexVolume Frustum;
-		bool bRayTraced = false;
-		bool bSelectsLOD = true;
+		bool bIsRayTraced = false;
+		bool bIsLODSelectionView = true;
 	};
 
 	using FViewSnapshots = TArray<FViewSnapshot, TInlineAllocator<4>>;

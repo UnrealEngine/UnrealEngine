@@ -29,7 +29,7 @@ namespace UE::SkinningCache
 		uint32 MaxInfluences = 0;
 		uint32 WeightIndexSize = 0;
 		uint32 WeightSize = 0;
-		bool bVariableInfluences = false;
+		bool bHasVariableInfluences = false;
 		bool bHasHighPrecisionTangents = false;
 
 		/** False while the LOD's buffers are not initialized. */
@@ -43,6 +43,12 @@ namespace UE::SkinningCache
 		uint32 BoneOffset = 0;
 	};
 
+	enum class EBoneTransformBuffer : uint8
+	{
+		Scene,
+		Gathered,
+	};
+
 	struct FSlotWriteDispatch
 	{
 		FLODSource Source;
@@ -50,8 +56,8 @@ namespace UE::SkinningCache
 		uint32 NumSlotWrites = 0;
 		uint32 FirstSkinSpan = 0;
 		uint32 NumSkinSpans = 0;
+		EBoneTransformBuffer BoneTransformBuffer = EBoneTransformBuffer::Scene;
 		bool bHasPreviousPositions = false;
-		bool bReadsGatheredTransforms = false;
 	};
 
 	struct FSceneInputs

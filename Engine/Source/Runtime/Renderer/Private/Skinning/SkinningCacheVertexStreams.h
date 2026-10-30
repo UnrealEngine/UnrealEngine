@@ -10,7 +10,7 @@
 namespace UE::SkinningCache
 {
 	/** Byte offsets into the storage that a single mesh's draws read through its stream slots. */
-	struct FDrawOffsets
+	struct FPoseOffsets
 	{
 		uint32 Positions = 0;
 		uint32 Tangents = 0;
@@ -18,10 +18,10 @@ namespace UE::SkinningCache
 	};
 
 	/** The skin pass leaves a valid previous pose in the other half of every raster entry (restarts skin both halves, holds copy). */
-	FDrawOffsets GetDrawOffsets(uint32 EntryOffset, uint8 CurrentPoseHalf, uint32 NumPoseBytes, bool bHasHighPrecisionTangents);
+	FPoseOffsets GetPoseOffsets(uint32 EntryOffset, uint8 CurrentPoseHalf, uint32 NumPoseBytes, bool bHasHighPrecisionTangents);
 
 	/** One raster LOD's slot update; without offsets its draws read the static streams. */
-	struct FStreamSlotUpdate
+	struct FVertexStreamUpdate
 	{
 		FRHIStreamSourceSlot* Positions = nullptr;
 		FRHIStreamSourceSlot* Tangents = nullptr;
@@ -33,8 +33,8 @@ namespace UE::SkinningCache
 		FRHIShaderResourceView* StaticPositionsView = nullptr;
 		FRHIShaderResourceView* StaticTangentsView = nullptr;
 
-		TOptional<FDrawOffsets> Offsets;
-		int32 LODTableHandle = INDEX_NONE;
+		TOptional<FPoseOffsets> Offsets;
+		int32 LODHandle = INDEX_NONE;
 		uint32 NumVertices = 0;
 		bool bHasHighPrecisionTangents = false;
 	};
@@ -43,17 +43,17 @@ namespace UE::SkinningCache
 	class FVertexStreamBinder
 	{
 	public:
-		void AddLODTable(int32 LODTableHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& Slots, bool bHasHighPrecisionTangents);
-		void RemoveLODTable(int32 LODTableHandle);
+		void AddLOD(int32 LODHandle, FSkinnedGeometryVertexFactory::FStreamSlots&& Slots, bool bHasHighPrecisionTangents);
+		void RemoveLOD(int32 LODHandle);
 
-		/** Appends the LOD table's update: the entry's offsets, or the static streams without an active entry. No-op for unregistered tables. */
-		void AddUpdate(int32 LODTableHandle, const FSlotTable::FEntry& Entry, uint32 NumPoseBytes, TArray<FStreamSlotUpdate, SceneRenderingAllocator>& OutUpdates) const;
+		/** Appends the LOD's update: the entry's offsets, or the static streams without an entry holding a previous pose. No-op for unregistered LODs. */
+		void AddUpdate(int32 LODHandle, const FSlotEntries::FEntry& Entry, uint32 NumPoseBytes, TArray<FVertexStreamUpdate, SceneRenderingAllocator>& OutUpdates) const;
 
-		/** LOD tables removed since the last call whose per-mesh views UpdateSlots() must release. */
-		TArray<int32> TakeRemovedMeshViewTables();
+		/** LODs removed since the last call whose per-mesh views UpdateVertexStreams() must release. */
+		TArray<int32> TakeRemovedMeshViewLODs();
 
-		/** Releases the removed tables' views, then records the updates; draws translated after this command list read the new offsets. */
-		void UpdateSlots(FRHICommandList& RHICmdList, FRHIBuffer* Storage, TConstArrayView<int32> RemovedTables, TConstArrayView<FStreamSlotUpdate> Updates, uint32 FrameNumber);
+		/** Releases the removed LODs' views, then records the updates; draws translated after this command list read the new offsets. */
+		void UpdateVertexStreams(FRHICommandList& RHICmdList, FRHIBuffer* Storage, TConstArrayView<int32> RemovedLODs, TConstArrayView<FVertexStreamUpdate> Updates, uint32 FrameNumber);
 
 	private:
 		/** Typed views of one pose half of a cache entry. */
@@ -64,25 +64,25 @@ namespace UE::SkinningCache
 			uint32 PositionsOffset = ~0u;
 		};
 
-		/** What a LOD table's per-mesh views bind; only touched by UpdateSlots(). */
+		/** What a LOD's per-mesh views bind; only touched by UpdateVertexStreams(). */
 		struct FMeshViewBinding
 		{
 			FPoseViews Halves[2];
 		};
 
-		void UpdateMeshViews(FRHICommandList& RHICmdList, FRHIBuffer* Storage, const FStreamSlotUpdate& Update, uint32 FrameNumber);
+		void UpdateMeshViews(FRHICommandList& RHICmdList, FRHIBuffer* Storage, const FVertexStreamUpdate& Update, uint32 FrameNumber);
 
-		/** Per LOD table handle; views stay valid while the storage buffer stays the same. */
+		/** Per LOD handle; views stay valid while the storage buffer stays the same. */
 		TArray<FMeshViewBinding> MeshViewBindings;
 		FRHIBuffer* ViewsStorage = nullptr;
 
-		struct FLODTableSlots
+		struct FLODStreamSlots
 		{
 			FSkinnedGeometryVertexFactory::FStreamSlots Slots;
 			bool bHasHighPrecisionTangents = false;
 		};
 
-		TArray<FLODTableSlots> SlotsByLODTable;
-		TArray<int32> RemovedMeshViewTables;
+		TArray<FLODStreamSlots> SlotsByLOD;
+		TArray<int32> RemovedMeshViewLODs;
 	};
 }

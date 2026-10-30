@@ -34,7 +34,7 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "Stats/StatsTrace.h"
 #include "SkinningDefinitions.h"
-#include "SkinningCacheRayTracing.h"
+#include "SkinningCacheRayTracingInstances.h"
 #include "MeshCardBuild.h"
 #include "Engine/RendererSettings.h"
 #include "Interfaces/ITargetPlatform.h"

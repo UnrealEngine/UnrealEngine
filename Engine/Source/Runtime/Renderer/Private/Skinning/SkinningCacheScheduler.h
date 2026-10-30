@@ -42,7 +42,7 @@ public:
 
 	void RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds);
 
-	/** The draw mode switches the last plan decided, for primitives still registered with the same mesh object. */
+	/** The raster mode switches the last plan decided, for primitives still registered with the same mesh object. */
 	TArray<FSkinningCache::FVertexFactoryChange> TakeVertexFactoryChanges();
 
 	/** The primitive's descriptor is read again before the next plan (from the header allocation task, which sees every primitive). */

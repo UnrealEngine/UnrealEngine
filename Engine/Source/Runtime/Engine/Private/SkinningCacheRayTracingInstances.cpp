@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SkinningCacheRayTracing.h"
+#include "SkinningCacheRayTracingInstances.h"
 
 #if RHI_RAYTRACING
 
@@ -47,8 +47,8 @@ void UE::SkinningCache::GatherRayTracingInstances(
 
 	const auto GetSlotInstances = [&CacheView](int32 FirstSlot, int32 EndSlot)
 	{
-		const uint32 First = CacheView.SlotOffsets[FirstSlot];
-		return CacheView.InstanceIndices.Slice(First, CacheView.SlotOffsets[EndSlot] - First);
+		const uint32 First = CacheView.SlotGroupOffsets[FirstSlot];
+		return CacheView.SlotGroupInstances.Slice(First, CacheView.SlotGroupOffsets[EndSlot] - First);
 	};
 
 	const int32 NumSlots = CacheView.Slots.Num();

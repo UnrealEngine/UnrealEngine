@@ -26,7 +26,7 @@ static FAutoConsoleVariableRef CVarSkinningCacheVisualize(
 	TEXT("teal: recomputed tangents (these tints override green and yellow).\n")
 	TEXT("2: the same instances colored by the LOD they draw (LOD coloration colors).\n")
 	TEXT("3: the same instances colored by their ray tracing use. Gray: not ray traced from the cache. Blue: ray traced from the raster entry.\n")
-	TEXT("Orange: ray traced from another entry (ray tracing entries or another LOD). Red: no entry (reference pose)."),
+	TEXT("Orange: ray traced from another LOD's entry. Red: no entry (reference pose)."),
 	ECVF_RenderThreadSafe);
 
 namespace UE::SkinningCache::Private
@@ -125,7 +125,7 @@ int32 FSkinningCache::GatherVisualization(
 	for (const TUniquePtr<FPrimitive>& PrimitivePtr : Primitives)
 	{
 		const FPrimitive& Primitive = *PrimitivePtr;
-		const int32 InstanceSceneDataOffset = Primitive.Raster.bDrawsReadEntries ? GetInstanceSceneDataOffset(Primitive.PrimitiveIndex) : INDEX_NONE;
+		const int32 InstanceSceneDataOffset = Primitive.IsRasterFromCache() ? GetInstanceSceneDataOffset(Primitive.PrimitiveIndex) : INDEX_NONE;
 		const TConstArrayView<FSkinningCacheInstances::FInstance> PrimitiveInstances = Instances.GetInstances(Primitive.Instances);
 
 		if (InstanceSceneDataOffset == INDEX_NONE || PrimitiveInstances.IsEmpty() || Primitive.NumSlots == 0)
@@ -136,12 +136,11 @@ int32 FSkinningCache::GatherVisualization(
 		const FSkeletalMeshRenderData& RenderData = Primitive.MeshObject->GetSkeletalMeshRenderData();
 #if RHI_RAYTRACING
 		const bool bIsRayTraced = Primitive.IsSkinnedForRayTracing();
-		const bool bSharesRasterEntries = bIsRayTraced && Primitive.RayTracing.bSharesRasterEntries;
 #endif
 
 		for (int32 LODIndex = 0; LODIndex <= Primitive.MaxLOD; ++LODIndex)
 		{
-			const FLODTable* LODTable = Primitive.LODTablesByLOD[LODIndex] != INDEX_NONE ? LODTables[Primitive.LODTablesByLOD[LODIndex]].Get() : nullptr;
+			const FPrimitiveLOD* LOD = Primitive.LODHandles[LODIndex] != INDEX_NONE ? LODs[Primitive.LODHandles[LODIndex]].Get() : nullptr;
 			FVisualizationDraw Draw
 			{
 				  .LODData = &RenderData.LODRenderData[LODIndex]
@@ -151,9 +150,9 @@ int32 FSkinningCache::GatherVisualization(
 			};
 			TBitArray<SceneRenderingBitArrayAllocator> ReadSlots(false, int32(Primitive.NumSlots));
 
-			const bool bTintsDeformation = (Mode == EVisualizeMode::EntryState) && LODTable && LODTable->bHasDeformationInputs && DeformationInputs;
-			const bool bTintsRecompute = (Mode == EVisualizeMode::EntryState) && LODTable && LODTable->RecomputeMode != UE::SkinningCache::RecomputeTangents::EMode::Off;
-			Draw.RecomputeMode = bTintsRecompute ? LODTable->RecomputeMode : UE::SkinningCache::RecomputeTangents::EMode::Off;
+			const bool bTintsDeformation = (Mode == EVisualizeMode::EntryState) && LOD && LOD->bHasDeformationInputs && DeformationInputs;
+			const bool bTintsRecompute = (Mode == EVisualizeMode::EntryState) && LOD && LOD->RecomputeMode != UE::SkinningCache::RecomputeTangents::EMode::Off;
+			Draw.RecomputeMode = bTintsRecompute ? LOD->RecomputeMode : UE::SkinningCache::RecomputeTangents::EMode::Off;
 			const uint32 MorphDeltaOffset = bTintsDeformation ? DeformationInputs->FindMorphDeltaOffsets(Primitive.PrimitiveIndex, LODIndex).Current : SKINNING_CACHE_NO_MORPH_DELTAS;
 			if (bTintsDeformation)
 			{
@@ -172,10 +171,10 @@ int32 FSkinningCache::GatherVisualization(
 				uint32 Color = ReferencePoseColor;
 				uint32 Flags = 0;
 
-				if (LODTable && Slot < Primitive.NumSlots && LODTable->RasterEntries[Slot].IsActive())
+				if (LOD && Slot < Primitive.NumSlots && LOD->Entries[Slot].HasPreviousPose())
 				{
-					const UE::SkinningCache::FSlotTable::FEntry& Entry = LODTable->RasterEntries[Slot];
-					EntryByteOffset = UE::SkinningCache::Layout::GetCurrentPoseOffset(Entry, LODTable->NumPoseBytes);
+					const UE::SkinningCache::FSlotEntries::FEntry& Entry = LOD->Entries[Slot];
+					EntryByteOffset = UE::SkinningCache::Layout::GetCurrentPoseOffset(Entry, LOD->NumPoseBytes);
 					Color = Entry.bWasSkinnedLastPlan ? SkinnedColor : HeldColor;
 					Flags |= bTintsDeformation ? SKINNING_CACHE_VISUALIZE_DEFORMATION : 0;
 					Flags |= bTintsRecompute ? SKINNING_CACHE_VISUALIZE_RECOMPUTE : 0;
@@ -184,9 +183,7 @@ int32 FSkinningCache::GatherVisualization(
 					{
 						Color = NotRayTracedColor;
 #if RHI_RAYTRACING
-						const bool bIsRayTracedFromEntry = bSharesRasterEntries
-							&& LODTable->RayTracing
-							&& LODTable->RayTracing->Slots[Slot].Geometry != INDEX_NONE;
+						const bool bIsRayTracedFromEntry = LOD->RayTracing && LOD->RayTracing->Slots[Slot].GeometryHandle != INDEX_NONE;
 
 						if (bIsRayTracedFromEntry)
 						{
@@ -286,9 +283,9 @@ void UE::SkinningCache::AddVisualizationPass(
 		Legend.Add({ .Text = TEXT("Not ray traced from the cache"), .Swatch = VisualizeNotRayTracedColor.ReinterpretAsLinear() });
 #if RHI_RAYTRACING
 		Legend.Add({ .Text = TEXT("Ray traced from the raster entry"), .Swatch = VisualizeRayTracedFromEntryColor.ReinterpretAsLinear() });
-		Legend.Add({ .Text = TEXT("Ray traced from another entry (ray tracing entries or another LOD)"), .Swatch = VisualizeRayTracedElsewhereColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("Ray traced from another LOD's entry"), .Swatch = VisualizeRayTracedElsewhereColor.ReinterpretAsLinear() });
 #endif
-		Legend.Add({ .Text = TEXT("No entry: reference pose (over budget or LOD table pending)"), .Swatch = VisualizeReferencePoseColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("No entry: reference pose (over budget or LOD pending)"), .Swatch = VisualizeReferencePoseColor.ReinterpretAsLinear() });
 	}
 	else
 	{
@@ -299,7 +296,7 @@ void UE::SkinningCache::AddVisualizationPass(
 		Legend.Add({ .Text = TEXT("Simulated cloth vertex"), .Swatch = VisualizeClothColor.ReinterpretAsLinear() });
 		Legend.Add({ .Text = TEXT("Recomputed tangents"), .Swatch = VisualizeRecomputeColor.ReinterpretAsLinear() });
 		Legend.Add({ .Text = TEXT("Held: not skinned this frame (no view saw the instance), keeps its last pose"), .Swatch = VisualizeHeldColor.ReinterpretAsLinear() });
-		Legend.Add({ .Text = TEXT("No entry: reference pose (over budget or LOD table pending)"), .Swatch = VisualizeReferencePoseColor.ReinterpretAsLinear() });
+		Legend.Add({ .Text = TEXT("No entry: reference pose (over budget or LOD pending)"), .Swatch = VisualizeReferencePoseColor.ReinterpretAsLinear() });
 	}
 
 	if (!Draws.IsEmpty())

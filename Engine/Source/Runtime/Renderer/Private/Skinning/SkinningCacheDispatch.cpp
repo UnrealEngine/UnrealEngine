@@ -43,9 +43,9 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 
 	if (VertexStreams)
 	{
-		GraphBuilder.AddCommandListSetupTask([Binder = VertexStreams.Get(), StorageBuffer = Storage->GetBuffer(), &RemovedTables = Packet.RemovedMeshViewTables, &Updates = Packet.StreamSlotUpdates, FrameNumber = GFrameCounterRenderThread](FRHICommandList& RHICmdList)
+		GraphBuilder.AddCommandListSetupTask([Binder = VertexStreams.Get(), StorageBuffer = Storage->GetBuffer(), &RemovedLODs = Packet.RemovedMeshViewLODs, &Updates = Packet.VertexStreamUpdates, FrameNumber = GFrameCounterRenderThread](FRHICommandList& RHICmdList)
 		{
-			Binder->UpdateSlots(RHICmdList, StorageBuffer, RemovedTables, Updates, FrameNumber);
+			Binder->UpdateVertexStreams(RHICmdList, StorageBuffer, RemovedLODs, Updates, FrameNumber);
 		}, TArray<UE::Tasks::FTask>{ Packet.PlanTask });
 	}
 
@@ -117,7 +117,7 @@ void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache
 
 	if (Packet.Adjacencies)
 	{
-		UE::SkinningCache::RecomputeTangents::AddGatherPass(GraphBuilder, PassFlags, Packet.GatherDispatches, Packet.BuiltAdjacencies, SlotWriteBuffer, StorageBuffer);
+		UE::SkinningCache::RecomputeTangents::AddGatherPass(GraphBuilder, PassFlags, Packet.TangentGatherDispatches, Packet.BuiltAdjacencies, SlotWriteBuffer, StorageBuffer);
 	}
 
 #if !UE_BUILD_SHIPPING

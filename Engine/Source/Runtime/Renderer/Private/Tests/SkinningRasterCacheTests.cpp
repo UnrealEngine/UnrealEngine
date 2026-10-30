@@ -18,7 +18,7 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache;
 
-	FSlotTable::FEntry Entry;
+	FSlotEntries::FEntry Entry;
 	Entry.Block = { .Offset = 64, .Size = 64 };
 
 	// Applies a plan's decision the way Emit does.
@@ -38,8 +38,8 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 
 	const Layout::FSlotWriteInputs Unchanged = { .bHasPreviousPositions = true, .bIsFirstPlanOfFrame = true };
 	const Layout::FSlotWriteInputs UnchangedLaterPlan = { .bHasPreviousPositions = true };
-	const Layout::FSlotWriteInputs Changed = { .bHasPreviousPositions = true, .bPoseChanged = true, .bIsFirstPlanOfFrame = true };
-	const Layout::FSlotWriteInputs ChangedWithReset = { .bHasPreviousPositions = true, .bPoseChanged = true, .bIsFirstPlanOfFrame = true, .PoseUpdate = EPoseUpdate::ResetsHistory };
+	const Layout::FSlotWriteInputs Changed = { .bHasPreviousPositions = true, .bHasPoseChanged = true, .bIsFirstPlanOfFrame = true };
+	const Layout::FSlotWriteInputs ChangedWithReset = { .bHasPreviousPositions = true, .bHasPoseChanged = true, .bIsFirstPlanOfFrame = true, .PoseUpdate = EPoseUpdate::ResetsHistory };
 	const Layout::FSlotWriteInputs UnchangedWithReset = { .bHasPreviousPositions = true, .bIsFirstPlanOfFrame = true, .PoseUpdate = EPoseUpdate::ResetsHistory };
 	const Layout::FSlotWriteInputs OnePose = { .bIsFirstPlanOfFrame = true };
 
@@ -68,17 +68,17 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 		const Layout::FSlotWriteInputs AnimatedLaterPlan = { .bHasPreviousPositions = true, .bIsAnimated = true };
 		TestTrue(TEXT("Animated: a later plan of a skinned frame does not skin again"), Plan(AnimatedLaterPlan).Action == Layout::ESlotWriteAction::None);
 
-		FSlotTable::FEntry AnimatedEntry = Entry;
+		FSlotEntries::FEntry AnimatedEntry = Entry;
 		AnimatedEntry.bWasSkinnedLastPlan = false;
 		const Layout::FSlotWriteInputs AnimatedFirstPlan = { .bHasPreviousPositions = true, .bIsAnimated = true, .bIsFirstPlanOfFrame = true };
 		TestTrue(TEXT("Animated: the frame's first plan skins without a pose change"), Layout::SelectSlotWrite(AnimatedEntry, AnimatedFirstPlan).Action == Layout::ESlotWriteAction::Skin);
 		TestTrue(TEXT("Animated: a later plan skins an entry the frame has not skinned"), Layout::SelectSlotWrite(AnimatedEntry, AnimatedLaterPlan).Action == Layout::ESlotWriteAction::Skin);
 		TestFalse(TEXT("Repeated skin: a later plan's first skin of an entry is not repeated"), Layout::SelectSlotWrite(AnimatedEntry, AnimatedLaterPlan).bIsRepeatedSkin);
 
-		const Layout::FSlotWriteInputs ChangedLaterPlan = { .bHasPreviousPositions = true, .bPoseChanged = true };
+		const Layout::FSlotWriteInputs ChangedLaterPlan = { .bHasPreviousPositions = true, .bHasPoseChanged = true };
 		TestTrue(TEXT("Repeated skin: a later plan skinning an entry the frame skinned is repeated"), Layout::SelectSlotWrite(Entry, ChangedLaterPlan).bIsRepeatedSkin);
 
-		const Layout::FSlotWriteInputs UpdatedLaterPlan = { .bHasPreviousPositions = true, .bPoseChanged = true, .PoseUpdate = EPoseUpdate::Changed };
+		const Layout::FSlotWriteInputs UpdatedLaterPlan = { .bHasPreviousPositions = true, .bHasPoseChanged = true, .PoseUpdate = EPoseUpdate::Changed };
 		TestTrue(TEXT("Pose updated between renderers: a later plan skins the new pose"), Layout::SelectSlotWrite(Entry, UpdatedLaterPlan).Action == Layout::ESlotWriteAction::Skin);
 		TestFalse(TEXT("Pose updated between renderers: not a repeated skin"), Layout::SelectSlotWrite(Entry, UpdatedLaterPlan).bIsRepeatedSkin);
 
@@ -115,7 +115,7 @@ bool FSkinningRasterSlotWriteTest::RunTest(const FString& Parameters)
 	}
 
 	{
-		FSlotTable::FEntry RayTracingEntry;
+		FSlotEntries::FEntry RayTracingEntry;
 		RayTracingEntry.Block = { .Offset = 0, .Size = 32 };
 		const Layout::FSlotWriteDecision New = Layout::SelectSlotWrite(RayTracingEntry, OnePose);
 		TestTrue(TEXT("Ray tracing entry without a pose: skinned"), New.Action == Layout::ESlotWriteAction::Skin);
@@ -249,10 +249,15 @@ bool FSkinningRasterInstanceStateTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache;
 
-	FSlotTable::FEntry Entry;
+	FSlotEntries::FEntry Entry;
 	TestEqual(TEXT("No entry: the reference pose marker"), Layout::GetInstanceStateEntryBits(Entry), SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK);
 
 	Entry.Block = { .Offset = 3 * FStorage::Alignment, .Size = FStorage::Alignment };
+	Entry.NumPoseHalves = Layout::NumRayTracingPoseHalves;
+	TestEqual(TEXT("An entry without a previous pose (ray tracing only) is no raster entry"), Layout::GetInstanceStateEntryBits(Entry), SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK);
+
+	Entry.Block.Size = 2 * FStorage::Alignment;
+	Entry.NumPoseHalves = Layout::NumRasterPoseHalves;
 	TestEqual(TEXT("Offset in alignment units, half 0"), Layout::GetInstanceStateEntryBits(Entry), 3u);
 
 	Entry.CurrentPoseHalf = 1;
@@ -267,20 +272,20 @@ bool FSkinningRasterInstanceStateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningLODTableLookupTest,
-	"System.Renderer.SkinningCache.LODTableLookup",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningLODLookupTest,
+	"System.Renderer.SkinningCache.LODLookup",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FSkinningLODTableLookupTest::RunTest(const FString& Parameters)
+bool FSkinningLODLookupTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache;
 
-	// LOD 1 has no table (creation pending).
-	const TArray<int32> LODTablesByLOD = { 4, INDEX_NONE, 7, 9 };
-	TestEqual(TEXT("An instance reads its LOD's table"), LODSelection::FindLODTableIndex(LODTablesByLOD, 2), 7);
-	TestEqual(TEXT("A LOD without a table has no entry (reference pose), not another LOD's"), LODSelection::FindLODTableIndex(LODTablesByLOD, 1), int32(INDEX_NONE));
-	TestEqual(TEXT("A LOD past the tables has none"), LODSelection::FindLODTableIndex(LODTablesByLOD, 5), int32(INDEX_NONE));
-	TestEqual(TEXT("A negative LOD has none"), LODSelection::FindLODTableIndex(LODTablesByLOD, -1), int32(INDEX_NONE));
+	// LOD 1 has no handle (creation pending).
+	const TArray<int32> LODHandles = { 4, INDEX_NONE, 7, 9 };
+	TestEqual(TEXT("An instance reads its LOD"), LODSelection::FindLODHandle(LODHandles, 2), 7);
+	TestEqual(TEXT("A LOD without a handle has no entry (reference pose), not another LOD's"), LODSelection::FindLODHandle(LODHandles, 1), int32(INDEX_NONE));
+	TestEqual(TEXT("A LOD past the handles has none"), LODSelection::FindLODHandle(LODHandles, 5), int32(INDEX_NONE));
+	TestEqual(TEXT("A negative LOD has none"), LODSelection::FindLODHandle(LODHandles, -1), int32(INDEX_NONE));
 	return true;
 }
 
@@ -300,7 +305,7 @@ bool FSkinningInstanceVisibilityTest::RunTest(const FString& Parameters)
 	GetViewFrustumBounds(View.Frustum, ViewMatrix * ProjectionMatrix, false);
 	const TArray<Views::FViewSnapshot> ViewSnapshots = { View };
 	Views::FViewSnapshot RayTracedView = View;
-	RayTracedView.bRayTraced = true;
+	RayTracedView.bIsRayTraced = true;
 	const TArray<Views::FViewSnapshot> RayTracedViews = { RayTracedView };
 
 	TestTrue(TEXT("In front: visible"), Views::IsInstanceInViews(FVector(10000, 0, 0), 100.0f, ViewSnapshots, 0.0f));
@@ -313,67 +318,96 @@ bool FSkinningInstanceVisibilityTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRasterDrawSelectionTest,
-	"System.Renderer.SkinningCache.Raster.DrawSelection",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRasterAdmissionTest,
+	"System.Renderer.SkinningCache.Raster.Admission",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FSkinningRasterDrawSelectionTest::RunTest(const FString& Parameters)
+bool FSkinningRasterAdmissionTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache;
 
-	const Budget::FRasterDrawInputs Ready =
+	const uint64 BudgetBytes = 1000;
+	const uint64 FittingBytes = 1000;
+	const uint64 OverBudgetBytes = 1001;
+
+	const auto TestAdmission = [this, BudgetBytes](const TCHAR* What, bool bIsRequired, bool bIsEligible, uint64 RequestedBytes, Budget::ERasterAdmission Expected, uint64 ExpectedAdmittedBytes)
 	{
-		  .bIsRequired = false
-		, .bFitsBudget = true
-		, .bIsCacheEnabled = true
-		, .bHasValidSlots = true
-		, .bHasAllTables = true
-		, .bHasBlockedEntries = false
+		Budget::FRasterBudget RasterBudget(BudgetBytes);
+		const Budget::ERasterAdmission Admission = RasterBudget.AdmitPrimitive(bIsRequired, bIsEligible, RequestedBytes);
+		TestEqual(FString::Printf(TEXT("%s: admission"), What), int32(Admission), int32(Expected));
+		TestEqual(FString::Printf(TEXT("%s: admitted bytes"), What), RasterBudget.GetAdmittedBytes(), ExpectedAdmittedBytes);
 	};
 
-	const auto TestDraw = [this](const TCHAR* What, const Budget::FRasterDrawInputs& Inputs, bool bUsesCache, bool bProbesEntries, bool bIsRejected)
+	const bool bIsRequired = true;
+	const bool bIsOptional = false;
+	const bool bIsEligible = true;
+	const bool bIsIneligible = false;
+
+	TestAdmission(TEXT("Optional, eligible, fits exactly"), bIsOptional, bIsEligible, FittingBytes, Budget::ERasterAdmission::Cached, FittingBytes);
+	TestAdmission(TEXT("Optional, eligible, over budget"), bIsOptional, bIsEligible, OverBudgetBytes, Budget::ERasterAdmission::Rejected, 0);
+	TestAdmission(TEXT("Optional, ineligible, fits"), bIsOptional, bIsIneligible, FittingBytes, Budget::ERasterAdmission::Ineligible, 0);
+	TestAdmission(TEXT("Optional, ineligible, over budget"), bIsOptional, bIsIneligible, OverBudgetBytes, Budget::ERasterAdmission::Ineligible, 0);
+	TestAdmission(TEXT("Required, eligible, fits"), bIsRequired, bIsEligible, FittingBytes, Budget::ERasterAdmission::Cached, FittingBytes);
+	TestAdmission(TEXT("Required, eligible, over budget: trimmed, uncharged until its entries"), bIsRequired, bIsEligible, OverBudgetBytes, Budget::ERasterAdmission::Trimmed, 0);
+	TestAdmission(TEXT("Required, ineligible, fits"), bIsRequired, bIsIneligible, FittingBytes, Budget::ERasterAdmission::Cached, FittingBytes);
+	TestAdmission(TEXT("Required, ineligible, over budget"), bIsRequired, bIsIneligible, OverBudgetBytes, Budget::ERasterAdmission::Trimmed, 0);
+
+	// Each primitive gets what earlier ones left; rejections charge nothing.
 	{
-		const Budget::FRasterDraw Draw = Budget::SelectRasterDraw(Inputs);
-		TestEqual(FString::Printf(TEXT("%s: uses the cache"), What), Draw.bUsesCache, bUsesCache);
-		TestEqual(FString::Printf(TEXT("%s: probes entries"), What), Draw.bProbesEntries, bProbesEntries);
-		TestEqual(FString::Printf(TEXT("%s: rejected"), What), Draw.bIsRejected, bIsRejected);
+		Budget::FRasterBudget RasterBudget(BudgetBytes);
+		TestEqual(TEXT("First fits"), int32(RasterBudget.AdmitPrimitive(bIsOptional, bIsEligible, 600)), int32(Budget::ERasterAdmission::Cached));
+		TestEqual(TEXT("Second is over the rest"), int32(RasterBudget.AdmitPrimitive(bIsOptional, bIsEligible, 500)), int32(Budget::ERasterAdmission::Rejected));
+		TestEqual(TEXT("Third fits the rest"), int32(RasterBudget.AdmitPrimitive(bIsOptional, bIsEligible, 400)), int32(Budget::ERasterAdmission::Cached));
+		TestEqual(TEXT("Nothing left"), RasterBudget.GetAdmittedBytes(), BudgetBytes);
+		TestEqual(TEXT("Nothing requested fits a full budget"), int32(RasterBudget.AdmitPrimitive(bIsOptional, bIsEligible, 0)), int32(Budget::ERasterAdmission::Cached));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRasterModeTest,
+	"System.Renderer.SkinningCache.Raster.Mode",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningRasterModeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	struct FCase
+	{
+		const TCHAR* What = nullptr;
+		Budget::ERasterAdmission Admission = Budget::ERasterAdmission::None;
+		bool bIsRequired = false;
+		bool bHasAllRasterEntries = false;
+		ERasterMode Expected = ERasterMode::Inline;
 	};
 
-	TestDraw(TEXT("Optional, fits"), Ready, true, false, false);
+	const FCase Cases[] =
+	{
+		{ TEXT("Optional, none, complete"), Budget::ERasterAdmission::None, false, true, ERasterMode::Inline },
+		{ TEXT("Optional, none, incomplete"), Budget::ERasterAdmission::None, false, false, ERasterMode::Inline },
+		{ TEXT("Optional, ineligible, complete"), Budget::ERasterAdmission::Ineligible, false, true, ERasterMode::Inline },
+		{ TEXT("Optional, ineligible, incomplete"), Budget::ERasterAdmission::Ineligible, false, false, ERasterMode::Inline },
+		{ TEXT("Optional, rejected, complete"), Budget::ERasterAdmission::Rejected, false, true, ERasterMode::Inline },
+		{ TEXT("Optional, rejected, incomplete"), Budget::ERasterAdmission::Rejected, false, false, ERasterMode::Inline },
+		{ TEXT("Optional, cached, complete"), Budget::ERasterAdmission::Cached, false, true, ERasterMode::Cache },
+		{ TEXT("Optional, cached, incomplete: inline until allocated"), Budget::ERasterAdmission::Cached, false, false, ERasterMode::Inline },
+		{ TEXT("Optional, trimmed, complete"), Budget::ERasterAdmission::Trimmed, false, true, ERasterMode::Inline },
+		{ TEXT("Optional, trimmed, incomplete"), Budget::ERasterAdmission::Trimmed, false, false, ERasterMode::Inline },
+		{ TEXT("Required, none, complete"), Budget::ERasterAdmission::None, true, true, ERasterMode::Cache },
+		{ TEXT("Required, none, incomplete"), Budget::ERasterAdmission::None, true, false, ERasterMode::Cache },
+		{ TEXT("Required, cached, complete"), Budget::ERasterAdmission::Cached, true, true, ERasterMode::Cache },
+		{ TEXT("Required, cached, incomplete"), Budget::ERasterAdmission::Cached, true, false, ERasterMode::Cache },
+		{ TEXT("Required, trimmed, complete"), Budget::ERasterAdmission::Trimmed, true, true, ERasterMode::Cache },
+		{ TEXT("Required, trimmed, incomplete"), Budget::ERasterAdmission::Trimmed, true, false, ERasterMode::Cache },
+	};
 
-	Budget::FRasterDrawInputs Inputs = Ready;
-	Inputs.bFitsBudget = false;
-	TestDraw(TEXT("Optional, over budget"), Inputs, false, false, true);
+	for (const FCase& Case : Cases)
+	{
+		const ERasterMode Mode = Budget::SelectRasterMode(Case.bIsRequired, Case.Admission, Case.bHasAllRasterEntries);
+		TestEqual(Case.What, int32(Mode), int32(Case.Expected));
+	}
 
-	Inputs = Ready;
-	Inputs.bHasBlockedEntries = true;
-	TestDraw(TEXT("Optional, blocked, fits"), Inputs, false, true, false);
-
-	Inputs.bFitsBudget = false;
-	TestDraw(TEXT("Optional, blocked, over budget"), Inputs, false, false, false);
-
-	Inputs = Ready;
-	Inputs.bHasAllTables = false;
-	TestDraw(TEXT("Optional, missing a table"), Inputs, false, false, false);
-
-	Inputs = Ready;
-	Inputs.bHasValidSlots = false;
-	TestDraw(TEXT("Optional, invalid slots"), Inputs, false, false, false);
-
-	Inputs = Ready;
-	Inputs.bIsCacheEnabled = false;
-	Inputs.bHasBlockedEntries = true;
-	TestDraw(TEXT("Optional, cache disabled"), Inputs, false, false, false);
-
-	Inputs = Ready;
-	Inputs.bIsRequired = true;
-	Inputs.bFitsBudget = false;
-	Inputs.bHasBlockedEntries = true;
-	TestDraw(TEXT("Required, blocked, over budget"), Inputs, true, false, false);
-
-	Inputs.bIsCacheEnabled = false;
-	Inputs.bHasAllTables = false;
-	TestDraw(TEXT("Required, nothing usable"), Inputs, true, false, false);
 	return true;
 }
 
@@ -396,27 +430,51 @@ bool FSkinningRasterEntrySelectionTest::RunTest(const FString& Parameters)
 		};
 	};
 
+	const auto AdmitEntries = [](uint64 BudgetBytes, TArray<Budget::FRasterEntryCandidate>& Candidates, uint64& OutAdmittedBytes)
+	{
+		Budget::FRasterBudget RasterBudget(BudgetBytes);
+		const int32 NumAdmitted = RasterBudget.AdmitRasterEntries(Candidates);
+		OutAdmittedBytes = RasterBudget.GetAdmittedBytes();
+		return NumAdmitted;
+	};
+
+	uint64 AdmittedBytes = 0;
 	{
 		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
-		TestEqual(TEXT("Everything fits"), Budget::SelectRasterEntries(Candidates, 900), 4);
+		TestEqual(TEXT("Everything fits"), AdmitEntries(900, Candidates, AdmittedBytes), 4);
+		TestEqual(TEXT("Everything charged"), AdmittedBytes, uint64(900));
 		TestEqual(TEXT("Largest on screen first"), Candidates[0].Slot, 1u);
 		TestEqual(TEXT("Equal priorities keep their order"), Candidates[1].Slot, 2u);
 		TestEqual(TEXT("Smallest on screen last"), Candidates[3].Slot, 0u);
 	}
 	{
 		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
-		TestEqual(TEXT("Budget for the two largest"), Budget::SelectRasterEntries(Candidates, 600), 2);
+		TestEqual(TEXT("Budget for the two largest"), AdmitEntries(600, Candidates, AdmittedBytes), 2);
+		TestEqual(TEXT("Only admitted entries charged"), AdmittedBytes, uint64(600));
 	}
 	{
 		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
-		TestEqual(TEXT("A smaller later entry does not jump the queue"), Budget::SelectRasterEntries(Candidates, 750), 2);
+		TestEqual(TEXT("A smaller later entry does not jump the queue"), AdmitEntries(750, Candidates, AdmittedBytes), 2);
 	}
 	{
 		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
-		TestEqual(TEXT("No budget"), Budget::SelectRasterEntries(Candidates, 0), 0);
+		TestEqual(TEXT("No budget"), AdmitEntries(0, Candidates, AdmittedBytes), 0);
 		TArray<Budget::FRasterEntryCandidate> Empty;
-		TestEqual(TEXT("No candidates"), Budget::SelectRasterEntries(Empty, 100), 0);
+		TestEqual(TEXT("No candidates"), AdmitEntries(100, Empty, AdmittedBytes), 0);
 	}
+
+	// A trimmed primitive's entries share the budget earlier primitives left.
+	{
+		Budget::FRasterBudget RasterBudget(1000);
+		const bool bIsRequired = true;
+		const bool bIsEligible = true;
+		RasterBudget.AdmitPrimitive(bIsRequired, bIsEligible, 400);
+		TestEqual(TEXT("Trimmed when over the rest"), int32(RasterBudget.AdmitPrimitive(bIsRequired, bIsEligible, 900)), int32(Budget::ERasterAdmission::Trimmed));
+		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
+		TestEqual(TEXT("Entries fill the rest"), RasterBudget.AdmitRasterEntries(Candidates), 2);
+		TestEqual(TEXT("Rest used"), RasterBudget.GetAdmittedBytes(), uint64(1000));
+	}
+
 	return true;
 }
 
@@ -438,8 +496,8 @@ bool FSkinningCacheHandOffTest::RunTest(const FString& Parameters)
 		, .RenderData = &RenderData
 		, .NumSlots = 64
 		, .Use = 3
-		, .bRequired = false
-		, .bReportsActiveSlots = true
+		, .bIsRequired = false
+		, .bHasActiveSlotProvider = true
 	};
 
 	TestTrue(TEXT("Recreated render state: replaces the mesh object, same component, mesh, slots and use"), CanHandOff(Removed, Removed));
@@ -465,11 +523,11 @@ bool FSkinningCacheHandOffTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Ray tracing use dropped"), CanHandOff(Removed, Registered));
 
 	Registered = Removed;
-	Registered.bRequired = true;
+	Registered.bIsRequired = true;
 	TestFalse(TEXT("Cache now required"), CanHandOff(Removed, Registered));
 
 	Registered = Removed;
-	Registered.bReportsActiveSlots = false;
+	Registered.bHasActiveSlotProvider = false;
 	TestFalse(TEXT("Provider no longer reports active slots"), CanHandOff(Removed, Registered));
 
 	return true;
@@ -510,6 +568,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheSlotWriteGroupingTest,
 bool FSkinningCacheSlotWriteGroupingTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache::Dispatch;
+	using UE::SkinningCache::EBoneTransformBuffer;
 
 	constexpr int32 SourceA = 5;
 	constexpr int32 SourceB = 2;
@@ -524,7 +583,7 @@ bool FSkinningCacheSlotWriteGroupingTest::RunTest(const FString& Parameters)
 		{ .SourceHandle = SourceB, .FirstSlotWrite = 2, .NumSlotWrites = 1, .EntryKind = EEntryKind::Raster },
 		{ .SourceHandle = SourceA, .FirstSlotWrite = 3, .NumSlotWrites = 2, .EntryKind = EEntryKind::Raster },
 		{ .SourceHandle = SourceA, .FirstSlotWrite = 5, .NumSlotWrites = 1, .EntryKind = EEntryKind::RayTracing },
-		{ .SourceHandle = SourceA, .FirstSlotWrite = 6, .NumSlotWrites = 1, .EntryKind = EEntryKind::RayTracing, .bReadsGatheredTransforms = true },
+		{ .SourceHandle = SourceA, .FirstSlotWrite = 6, .NumSlotWrites = 1, .EntryKind = EEntryKind::RayTracing, .BoneTransformBuffer = EBoneTransformBuffer::Gathered },
 	};
 
 	TArray<FSlotWriteRange, SceneRenderingAllocator> Groups;
@@ -533,8 +592,8 @@ bool FSkinningCacheSlotWriteGroupingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("One group per source, entry kind and bone transforms"), Groups.Num(), 4);
 	TestTrue(TEXT("Source A raster group merges both primitives"), Groups.Num() == 4 && Groups[0].SourceHandle == SourceA && Groups[0].EntryKind == EEntryKind::Raster && Groups[0].FirstSlotWrite == 0 && Groups[0].NumSlotWrites == 4);
 	TestTrue(TEXT("Source B keeps its own group"), Groups.Num() == 4 && Groups[1].SourceHandle == SourceB && Groups[1].FirstSlotWrite == 4 && Groups[1].NumSlotWrites == 1);
-	TestTrue(TEXT("Ray tracing records of the same source keep their own group"), Groups.Num() == 4 && Groups[2].SourceHandle == SourceA && Groups[2].EntryKind == EEntryKind::RayTracing && !Groups[2].bReadsGatheredTransforms && Groups[2].FirstSlotWrite == 5 && Groups[2].NumSlotWrites == 1);
-	TestTrue(TEXT("Ray tracing records reading gathered transforms keep their own group"), Groups.Num() == 4 && Groups[3].SourceHandle == SourceA && Groups[3].EntryKind == EEntryKind::RayTracing && Groups[3].bReadsGatheredTransforms && Groups[3].FirstSlotWrite == 6 && Groups[3].NumSlotWrites == 1);
+	TestTrue(TEXT("Ray tracing records of the same source keep their own group"), Groups.Num() == 4 && Groups[2].SourceHandle == SourceA && Groups[2].EntryKind == EEntryKind::RayTracing && Groups[2].BoneTransformBuffer == EBoneTransformBuffer::Scene && Groups[2].FirstSlotWrite == 5 && Groups[2].NumSlotWrites == 1);
+	TestTrue(TEXT("Ray tracing records reading gathered transforms keep their own group"), Groups.Num() == 4 && Groups[3].SourceHandle == SourceA && Groups[3].EntryKind == EEntryKind::RayTracing && Groups[3].BoneTransformBuffer == EBoneTransformBuffer::Gathered && Groups[3].FirstSlotWrite == 6 && Groups[3].NumSlotWrites == 1);
 
 	const TArray<uint32> ExpectedSlotWrites = { 10, 0, 1,  11, 0, 1,  30, 0, 3,  31, 0, 3,  20, 0, 2,  40, 0, 4,  50, 0, 5 };
 	TestTrue(TEXT("SlotWrites move with their runs, each kept once"), SlotWrites == ExpectedSlotWrites);
@@ -643,14 +702,14 @@ bool FSkinningPrimitiveDescTest::RunTest(const FString& Parameters)
 	Single.MeshKind = EMeshKind::Single;
 	Single.RasterLODMask = 0x5;
 	Single.Eligibility = ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing;
-	Single.bUseRasterSkinningCache = true;
+	Single.RasterMode = ERasterMode::Cache;
 
 	FPrimitiveDescInputs Instanced;
 	Instanced.MeshKind = EMeshKind::Instanced;
 	Instanced.NumUniqueAnimations = 7;
 	Instanced.Eligibility = ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing;
-	Instanced.bRequired = true;
-	Instanced.bReportsActiveSlots = true;
+	Instanced.bIsRequired = true;
+	Instanced.bHasActiveSlotProvider = true;
 
 	{
 		const FPrimitiveDesc Desc = MakePrimitiveDesc(Single);
@@ -658,7 +717,7 @@ bool FSkinningPrimitiveDescTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Single: one slot"), Desc.NumSlots, 1u);
 		TestTrue(TEXT("Single: kind"), Desc.MeshKind == EMeshKind::Single);
 		TestEqual(TEXT("Single: raster LOD mask"), Desc.RasterLODMask, uint16(0x5));
-		TestTrue(TEXT("Single: raster skinning cache flag"), Desc.bUseRasterSkinningCache);
+		TestTrue(TEXT("Single: raster mode"), Desc.RasterMode == ERasterMode::Cache);
 	}
 
 	{
@@ -677,8 +736,8 @@ bool FSkinningPrimitiveDescTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Instanced: raster and ray tracing use"), Desc.Use == (EUse::Raster | EUse::RayTracing));
 		TestEqual(TEXT("Instanced: one slot per unique animation"), Desc.NumSlots, 7u);
 		TestTrue(TEXT("Instanced: kind"), Desc.MeshKind == EMeshKind::Instanced);
-		TestTrue(TEXT("Instanced: required"), Desc.bRequired);
-		TestTrue(TEXT("Instanced: reports active slots"), Desc.bReportsActiveSlots);
+		TestTrue(TEXT("Instanced: required"), Desc.bIsRequired);
+		TestTrue(TEXT("Instanced: reports active slots"), Desc.bHasActiveSlotProvider);
 	}
 
 	{
@@ -687,7 +746,7 @@ bool FSkinningPrimitiveDescTest::RunTest(const FString& Parameters)
 		const FPrimitiveDesc Desc = MakePrimitiveDesc(Inputs);
 		TestTrue(TEXT("Instanced batched: no use"), Desc.Use == EUse::None);
 		TestEqual(TEXT("Instanced batched: no slots"), Desc.NumSlots, 0u);
-		TestTrue(TEXT("Instanced batched: keeps required"), Desc.bRequired);
+		TestTrue(TEXT("Instanced batched: keeps required"), Desc.bIsRequired);
 	}
 
 	return true;

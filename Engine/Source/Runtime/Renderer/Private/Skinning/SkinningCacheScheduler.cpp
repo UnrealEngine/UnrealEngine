@@ -223,7 +223,7 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 				return FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, SceneData::FPrimitiveId{ PrimitiveIndex });
 			};
 
-			Packet.Capacities = Cache->SelectInstanceLODs(Views, LODBias, GetInstanceData, GetSingleMeshPose, Packet.PoseUpdates);
+			Cache->SelectInstanceLODs(Views, LODBias, GetInstanceData, GetSingleMeshPose, Packet);
 
 			// The LOD ranges relevance reads.
 			{
@@ -241,7 +241,7 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 
 				InstanceLODRangePrimitives.Reset();
 
-				for (const FSkinningCache::FPrimitiveLODRange& Range : Cache->GetLODRanges())
+				for (const UE::SkinningCache::FSelectedLODs& Range : Packet.SelectedLODs)
 				{
 					RangesRW[SceneData::FPrimitiveId{ Range.PrimitiveIndex }] = { .Min = uint8(Range.LODs.Min), .Max = uint8(Range.LODs.Max) };
 					InstanceLODRangePrimitives.Add(Range.PrimitiveIndex);
@@ -267,7 +267,7 @@ TBitArray<SceneRenderingBitArrayAllocator>* FSkinningCacheScheduler::AllocateAct
 	check(Packet);
 
 	TBitArray<SceneRenderingBitArrayAllocator>* Bits = GraphBuilder.AllocObject<TBitArray<SceneRenderingBitArrayAllocator>>(false, int32(NumSlots));
-	Packet->ActiveSlots.Add({ ScenePrimitiveId, Bits });
+	Packet->ActiveSlotsByPrimitive.Add({ ScenePrimitiveId, Bits });
 	return Bits;
 }
 

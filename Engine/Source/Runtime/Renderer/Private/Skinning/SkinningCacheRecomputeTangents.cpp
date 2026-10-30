@@ -161,7 +161,7 @@ UE::SkinningCache::RecomputeTangents::FConfig UE::SkinningCache::RecomputeTangen
 		Config.Mode = EMode::FlaggedSections;
 	}
 
-	Config.bUsesDuplicatedVertices = GSkinningCacheRecomputeTangentsUseDuplicatedVertices != 0;
+	Config.bIsDuplicateMergingEnabled = GSkinningCacheRecomputeTangentsUseDuplicatedVertices != 0;
 	return Config;
 }
 
@@ -259,8 +259,8 @@ void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 				continue;
 			}
 
-			FRHIShaderResourceView* DuplicatedVertices = GatherDispatch.bMergesDuplicates ? Section.DuplicatedVertices : AdjacencyView;
-			FRHIShaderResourceView* DuplicatedVertexRanges = GatherDispatch.bMergesDuplicates ? Section.DuplicatedVertexRanges : AdjacencyView;
+			FRHIShaderResourceView* DuplicatedVertices = GatherDispatch.bIsMergingDuplicates ? Section.DuplicatedVertices : AdjacencyView;
+			FRHIShaderResourceView* DuplicatedVertexRanges = GatherDispatch.bIsMergingDuplicates ? Section.DuplicatedVertexRanges : AdjacencyView;
 			const bool bBlendsWithColor = GatherDispatch.Colors && Section.ColorMaskChannel <= uint8(ESkinVertexColorChannel::Blue);
 
 			Parameters.SourceTangents = GatherDispatch.SourceTangents;
@@ -279,7 +279,7 @@ void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 			Parameters.NumTriangles = Section.NumTriangles;
 			Parameters.NumTexCoords = GatherDispatch.NumTexCoords;
 			Parameters.ColorMaskChannel = bBlendsWithColor ? uint32(Section.ColorMaskChannel) : uint32(ESkinVertexColorChannel::None);
-			Parameters.bMergesDuplicates = GatherDispatch.bMergesDuplicates ? 1u : 0u;
+			Parameters.bMergesDuplicates = GatherDispatch.bIsMergingDuplicates ? 1u : 0u;
 
 			const uint32 NumVertexGroups = FMath::DivideAndRoundUp(Section.NumVertices, FSkinningCacheGatherTangentsCS::ThreadGroupSize);
 

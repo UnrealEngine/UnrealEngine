@@ -15,9 +15,9 @@ namespace UE::SkinningRayTracingBudgetTests
 	// LOD 0..2; LOD 2 is the coarsest.
 	static const TArray<uint64> Costs = { 400, 200, 100 };
 
-	static Budget::FRayTracingCandidate MakeCandidate(float Priority, int32 DesiredLOD = 0, TConstArrayView<uint64> CostByLOD = Costs)
+	static Budget::FRayTracingSlotCandidate MakeCandidate(float Priority, int32 DesiredLOD = 0, TConstArrayView<uint64> CostByLOD = Costs)
 	{
-		Budget::FRayTracingCandidate Candidate;
+		Budget::FRayTracingSlotCandidate Candidate;
 		Candidate.Priority = Priority;
 		Candidate.DesiredLOD = DesiredLOD;
 		Candidate.MaxLOD = CostByLOD.Num() - 1;
@@ -26,7 +26,7 @@ namespace UE::SkinningRayTracingBudgetTests
 	}
 
 	/** Admitted LOD per candidate, "-" for fallback, e.g. "2 2 -". */
-	static FString Admit(TConstArrayView<Budget::FRayTracingCandidate> Candidates, uint64 BudgetBytes, uint64* OutUsed = nullptr)
+	static FString Admit(TConstArrayView<Budget::FRayTracingSlotCandidate> Candidates, uint64 BudgetBytes, uint64* OutUsed = nullptr)
 	{
 		TArray<int32> LODs;
 		LODs.SetNumUninitialized(Candidates.Num());
@@ -45,14 +45,14 @@ namespace UE::SkinningRayTracingBudgetTests
 		return FString::Join(Items, TEXT(" "));
 	}
 
-	static Views::FViewSnapshot MakeView(const FVector& Origin, bool bRayTraced, bool bSelectsLOD = true)
+	static Views::FViewSnapshot MakeView(const FVector& Origin, bool bIsRayTraced, bool bIsLODSelectionView = true)
 	{
 		Views::FViewSnapshot View;
 		View.ViewOrigin = Origin;
 		// 90 degree field of view: ScreenMultiple 0.5.
 		View.ViewToClip = FReversedZPerspectiveMatrix(UE_HALF_PI * 0.5f, 1.0f, 1.0f, 10.0f);
-		View.bRayTraced = bRayTraced;
-		View.bSelectsLOD = bSelectsLOD;
+		View.bIsRayTraced = bIsRayTraced;
+		View.bIsLODSelectionView = bIsLODSelectionView;
 		return View;
 	}
 }
@@ -65,7 +65,7 @@ bool FSkinningRayTracingAdmissionTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningRayTracingBudgetTests;
 
-	const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> Four = { MakeCandidate(4.0f), MakeCandidate(3.0f), MakeCandidate(2.0f), MakeCandidate(1.0f) };
+	const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Four = { MakeCandidate(4.0f), MakeCandidate(3.0f), MakeCandidate(2.0f), MakeCandidate(1.0f) };
 	uint64 Used = 0;
 
 	TestEqual(TEXT("Unlimited: every candidate at its desired LOD"), Admit(Four, 0, &Used), FString(TEXT("0 0 0 0")));
@@ -88,44 +88,44 @@ bool FSkinningRayTracingAdmissionTest::RunTest(const FString& Parameters)
 		const TArray<uint64> NoFinest = { 0, 200, 100 };
 		const TArray<uint64> CheaperFiner = { 80, 150, 100 };
 
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> MissingCoarsest = { MakeCandidate(1.0f, 0, NoCoarsest) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> MissingCoarsest = { MakeCandidate(1.0f, 0, NoCoarsest) };
 		TestEqual(TEXT("Coverage at the coarsest LOD with a table"), Admit(MissingCoarsest, 200, &Used), FString(TEXT("1")));
 		TestEqual(TEXT("Coverage at the coarsest LOD with a table: bytes"), Used, uint64(200));
 
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> Untraceable = { MakeCandidate(2.0f, 0, NoTables), MakeCandidate(1.0f, 2) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Untraceable = { MakeCandidate(2.0f, 0, NoTables), MakeCandidate(1.0f, 2) };
 		TestEqual(TEXT("Without tables: not admitted, and farther slots still are"), Admit(Untraceable, 100), FString(TEXT("- 2")));
 		TestEqual(TEXT("Without tables, unlimited: not admitted"), Admit(Untraceable, 0), FString(TEXT("- 2")));
 
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> MissingFinest = { MakeCandidate(1.0f, 0, NoFinest) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> MissingFinest = { MakeCandidate(1.0f, 0, NoFinest) };
 		TestEqual(TEXT("Unlimited: the first LOD with a table from the desired one"), Admit(MissingFinest, 0), FString(TEXT("1")));
 
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> Refund = { MakeCandidate(1.0f, 0, CheaperFiner) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Refund = { MakeCandidate(1.0f, 0, CheaperFiner) };
 		TestEqual(TEXT("Refinement to a cheaper finer LOD"), Admit(Refund, 100, &Used), FString(TEXT("0")));
 		TestEqual(TEXT("Refinement to a cheaper finer LOD: charged its own cost"), Used, uint64(80));
 	}
 
 	{
 		// Slots admitted by the previous plan have no advantage: the higher priority wins.
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> Candidates = { MakeCandidate(1.0f, 2), MakeCandidate(0.9f, 2) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Candidates = { MakeCandidate(1.0f, 2), MakeCandidate(0.9f, 2) };
 		TestEqual(TEXT("The higher priority wins"), Admit(Candidates, 100), FString(TEXT("2 -")));
 	}
 
 	{
 		// Admission never exceeds the budget: the lowest priority slot falls back.
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> OverBudget = { MakeCandidate(1.0f, 2), MakeCandidate(2.0f, 2) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> OverBudget = { MakeCandidate(1.0f, 2), MakeCandidate(2.0f, 2) };
 		TestEqual(TEXT("Over the budget: lowest priority falls back"), Admit(OverBudget, 100, &Used), FString(TEXT("- 2")));
 		TestEqual(TEXT("Over the budget: bytes within the budget"), Used, uint64(100));
 	}
 
 	{
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> Ties = { MakeCandidate(1.0f, 2), MakeCandidate(1.0f, 2), MakeCandidate(1.0f, 2) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Ties = { MakeCandidate(1.0f, 2), MakeCandidate(1.0f, 2), MakeCandidate(1.0f, 2) };
 		TestEqual(TEXT("Ties: lower index first"), Admit(Ties, 200), FString(TEXT("2 2 -")));
 	}
 
 	{
 		// Two meshes with different costs share one budget.
 		const TArray<uint64> SmallMesh = { 40, 20, 10 };
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> Candidates = { MakeCandidate(3.0f, 2), MakeCandidate(2.0f, 0, SmallMesh), MakeCandidate(1.0f, 2) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Candidates = { MakeCandidate(3.0f, 2), MakeCandidate(2.0f, 0, SmallMesh), MakeCandidate(1.0f, 2) };
 		// Coverage: 100 + 10 + 100; the small mesh's LOD 0 (+30) does not fit, LOD 1 (+10) does.
 		TestEqual(TEXT("Per-candidate costs across meshes"), Admit(Candidates, 220, &Used), FString(TEXT("2 1 2")));
 		TestEqual(TEXT("Per-candidate costs: bytes"), Used, uint64(220));
@@ -141,14 +141,14 @@ bool FSkinningRayTracingAdmissionTest::RunTest(const FString& Parameters)
 	{
 		// Strictly closest first: a cheaper farther slot does not take the budget a closer slot could not fit into.
 		const TArray<uint64> SmallMesh = { 40, 20, 10 };
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> Candidates = { MakeCandidate(3.0f, 2), MakeCandidate(2.0f, 2), MakeCandidate(1.0f, 2, SmallMesh) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Candidates = { MakeCandidate(3.0f, 2), MakeCandidate(2.0f, 2), MakeCandidate(1.0f, 2, SmallMesh) };
 		TestEqual(TEXT("Closer slot does not fit: no farther slot admitted"), Admit(Candidates, 150, &Used), FString(TEXT("2 - -")));
 		TestEqual(TEXT("Closer slot does not fit: leftover budget unused"), Used, uint64(100));
 	}
 
 	{
 		// A far (priority 0) slot falls back entirely when nearer slots use the budget.
-		const TArray<UE::SkinningCache::Budget::FRayTracingCandidate> Candidates = { MakeCandidate(0.0f, 2), MakeCandidate(0.5f, 2) };
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Candidates = { MakeCandidate(0.0f, 2), MakeCandidate(0.5f, 2) };
 		TestEqual(TEXT("Priority 0 loses under competition"), Admit(Candidates, 100), FString(TEXT("- 2")));
 		TestEqual(TEXT("Priority 0 is admitted when the budget allows"), Admit(Candidates, 200), FString(TEXT("2 2")));
 	}
@@ -229,20 +229,20 @@ bool FSkinningRayTracingBuildPriorityTest::RunTest(const FString& Parameters)
 
 	const auto MakeCandidates = [](float Table0Slot0, float Table0Slot1, float Table1Slot0)
 	{
-		TArray<UE::SkinningCache::Budget::FBuildCandidate> Candidates;
-		Candidates.Add({ .Ref = { .LODTableIndex = 0, .Slot = 0 }, .Priority = Table0Slot0, .NumTriangles = 100 });
-		Candidates.Add({ .Ref = { .LODTableIndex = 0, .Slot = 1 }, .Priority = Table0Slot1, .NumTriangles = 100 });
-		Candidates.Add({ .Ref = { .LODTableIndex = 1, .Slot = 0 }, .Priority = Table1Slot0, .NumTriangles = 100 });
+		TArray<UE::SkinningCache::Budget::FRayTracingBuildCandidate> Candidates;
+		Candidates.Add({ .Ref = { .LODHandle = 0, .Slot = 0 }, .Priority = Table0Slot0, .NumTriangles = 100 });
+		Candidates.Add({ .Ref = { .LODHandle = 0, .Slot = 1 }, .Priority = Table0Slot1, .NumTriangles = 100 });
+		Candidates.Add({ .Ref = { .LODHandle = 1, .Slot = 0 }, .Priority = Table1Slot0, .NumTriangles = 100 });
 		return Candidates;
 	};
 
-	TArray<UE::SkinningCache::Budget::FBuildCandidate> Entries = MakeCandidates(1.0f, 5.0f, 3.0f);
+	TArray<UE::SkinningCache::Budget::FRayTracingBuildCandidate> Entries = MakeCandidates(1.0f, 5.0f, 3.0f);
 	const auto Describe = [](TConstArrayView<FSlotRef> Slots)
 	{
 		TArray<FString> Items;
 		for (const FSlotRef& Ref : Slots)
 		{
-			Items.Add(FString::Printf(TEXT("%d:%u"), Ref.LODTableIndex, Ref.Slot));
+			Items.Add(FString::Printf(TEXT("%d:%u"), Ref.LODHandle, Ref.Slot));
 		}
 		return FString::Join(Items, TEXT(" "));
 	};
@@ -255,7 +255,7 @@ bool FSkinningRayTracingBuildPriorityTest::RunTest(const FString& Parameters)
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Entries, 200, Builds);
 	TestEqual(TEXT("Cap keeps the highest priorities"), Describe(Builds), FString(TEXT("0:1 1:0")));
 
-	TArray<UE::SkinningCache::Budget::FBuildCandidate> Equal = MakeCandidates(2.0f, 2.0f, 2.0f);
+	TArray<UE::SkinningCache::Budget::FRayTracingBuildCandidate> Equal = MakeCandidates(2.0f, 2.0f, 2.0f);
 	UE::SkinningCache::Budget::SelectRayTracingInitialBuilds(Equal, 0, Builds);
 	TestEqual(TEXT("Equal priorities: entry and slot order"), Describe(Builds), FString(TEXT("0:0 0:1 1:0")));
 

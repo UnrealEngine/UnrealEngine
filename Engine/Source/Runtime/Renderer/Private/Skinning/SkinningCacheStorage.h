@@ -8,6 +8,28 @@
 #include "RHIFwd.h"
 #include "SpanAllocator.h"
 
+namespace UE::SkinningCache::Layout
+{
+	/** Entries read by raster draws hold two poses (current and previous); entries only ray traced hold the current one. */
+	constexpr uint8 NumRasterPoseHalves = 2;
+	constexpr uint8 NumRayTracingPoseHalves = 1;
+
+	inline uint8 SelectNumPoseHalves(bool bIsRasterSlot, bool bIsRayTraceSlot)
+	{
+		if (bIsRasterSlot)
+		{
+			return NumRasterPoseHalves;
+		}
+
+		return bIsRayTraceSlot ? NumRayTracingPoseHalves : 0;
+	}
+
+	inline uint32 GetNumEntryBytes(uint32 NumPoseBytes, uint8 NumPoseHalves)
+	{
+		return NumPoseHalves * NumPoseBytes;
+	}
+}
+
 namespace UE::SkinningCache
 {
 	/** A byte range of the skinning cache storage; offsets and sizes are multiples of FStorage::Alignment. */
@@ -70,11 +92,11 @@ namespace UE::SkinningCache
 		static constexpr bool bRoundsUpToPowerOfTwo = false;
 		static constexpr uint64 DefaultReservedBytes = uint64(2048) << 20;
 
-		explicit TStorage(uint64 InReservedBytes = DefaultReservedBytes, const TCHAR* InName = TEXT("SkinningCache.Vertices"), EBufferUsageFlags InAdditionalUsage = EBufferUsageFlags::None);
+		RENDERER_API explicit TStorage(uint64 InReservedBytes = DefaultReservedBytes, const TCHAR* InName = TEXT("SkinningCache.Vertices"), EBufferUsageFlags InAdditionalUsage = EBufferUsageFlags::None);
 
 		//~ Begin IBlockSource Interface
-		virtual FBlock AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size) override;
-		virtual void FreeBlock(const FBlock& Block) override;
+		RENDERER_API virtual FBlock AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size) override;
+		RENDERER_API virtual void FreeBlock(const FBlock& Block) override;
 		//~ End IBlockSource Interface
 
 		/** The buffer size that the current blocks and the added blocks need. */
@@ -151,7 +173,7 @@ namespace UE::SkinningCache
 		FSpanAllocator Allocator;
 		uint64 ReservedBytes = 0;
 		uint32 NumPlansSinceCompaction = 0;
-		bool bAllocationFailed = false;
+		bool bHasAllocationFailure = false;
 	};
 
 	using FStorage = TStorage<FRawWordBufferTraits>;
@@ -227,26 +249,32 @@ namespace UE::SkinningCache
 		}
 	};
 
-	class FSlotTable
+	class FSlotEntries
 	{
 	public:
 		struct FEntry
 		{
 			FBlock Block;
+			uint8 NumPoseHalves = 0;
 			uint8 CurrentPoseHalf = 0;
 			bool bWasSkinnedLastPlan = false;
 			bool bHasPose = false;
 
-			bool IsActive() const
+			bool IsAllocated() const
 			{
 				return Block.IsValid();
 			}
+
+			bool HasPreviousPose() const
+			{
+				return NumPoseHalves == Layout::NumRasterPoseHalves;
+			}
 		};
 
-		static constexpr uint32 MaxActivationBackoff = 64;
+		static constexpr uint32 MaxNumBackoffPlans = 64;
 
-		explicit FSlotTable(uint32 InNumEntryBytes)
-			: NumEntryBytes(InNumEntryBytes)
+		explicit FSlotEntries(uint32 InNumPoseBytes)
+			: NumPoseBytes(InNumPoseBytes)
 		{
 		}
 
@@ -255,33 +283,33 @@ namespace UE::SkinningCache
 			return uint32(Entries.Num());
 		}
 
-		uint32 GetNumEntryBytes() const
+		uint32 GetNumAllocated() const
 		{
-			return NumEntryBytes;
+			return NumAllocated;
 		}
 
-		uint32 GetNumActive() const
+		uint32 GetNumAllocatedWithPreviousPose() const
 		{
-			return NumActive;
+			return NumAllocatedWithPreviousPose;
 		}
 
-		/** The entries a plan can allocate when NumInstances instances use NumSlots slots. */
+		/** The entries with a previous pose a plan can allocate when NumInstances instances use NumSlots slots (resizes count: the old block frees later). */
 		uint32 GetMaxNumNewEntries(uint32 NumSlots, uint32 NumInstances) const
 		{
-			const uint32 NumSlotsWithEntry = FMath::Min(NumActive, NumSlots);
+			const uint32 NumSlotsWithEntry = FMath::Min(NumAllocatedWithPreviousPose, NumSlots);
 			return FMath::Min(NumSlots - NumSlotsWithEntry, NumInstances);
 		}
 
-		/** The last Apply could not allocate every requested slot (retried after a backoff of up to MaxActivationBackoff plans). */
+		/** The last ResizeEntries could not allocate every requested slot (retried after a backoff of up to MaxNumBackoffPlans plans). */
 		bool HasMissingAllocations() const
 		{
-			return bHasMissing;
+			return bHasMissingAllocations;
 		}
 
-		/** Requested slots may stay without an entry: the last Apply could not allocate them, or the backoff is running. */
-		bool IsAllocationBlocked() const
+		/** The last ResizeEntries could not allocate every requested raster slot. */
+		bool HasMissingRasterEntries() const
 		{
-			return bHasMissing || NumPlansUntilActivation > 0;
+			return bHasMissingRasterEntries;
 		}
 
 		const FEntry& operator[](uint32 Slot) const
@@ -304,90 +332,98 @@ namespace UE::SkinningCache
 
 		void ReleaseEntries(IBlockSource& Source, FReleaseList& OutReleases);
 
+		/** Each slot gets an entry of Layout::SelectNumPoseHalves halves; a failed allocation keeps the slot's old entry. */
 		template <typename BitAllocatorType>
-		void Apply(FRHICommandListBase& RHICmdList, const TBitArray<BitAllocatorType>& Requested, IBlockSource& Source, FReleaseList& OutReleases);
+		void ResizeEntries(
+			FRHICommandListBase& RHICmdList,
+			const TBitArray<BitAllocatorType>& RasterSlots,
+			const TBitArray<BitAllocatorType>& RayTraceSlots,
+			IBlockSource& Source,
+			FReleaseList& OutReleases);
 
 		bool Validate(TArray<FString>& OutErrors) const;
 
 	private:
+		void ReleaseEntry(FEntry& Entry, IBlockSource& Source, FReleaseList& OutReleases);
+
 		TArray<FEntry> Entries;
-		uint32 NumEntryBytes = 0;
-		uint32 NumActive = 0;
-		uint32 ActivationBackoff = 0;
-		uint32 NumPlansUntilActivation = 0;
-		bool bHasMissing = false;
+		uint32 NumPoseBytes = 0;
+		uint32 NumAllocated = 0;
+		uint32 NumAllocatedWithPreviousPose = 0;
+		uint32 NumBackoffPlans = 0;
+		uint32 NumPlansUntilAllocation = 0;
+		bool bHasMissingAllocations = false;
+		bool bHasMissingRasterEntries = false;
 	};
 
 	template <typename BitAllocatorType>
-	void FSlotTable::Apply(FRHICommandListBase& RHICmdList, const TBitArray<BitAllocatorType>& Requested, IBlockSource& Source, FReleaseList& OutReleases)
+	void FSlotEntries::ResizeEntries(
+		FRHICommandListBase& RHICmdList,
+		const TBitArray<BitAllocatorType>& RasterSlots,
+		const TBitArray<BitAllocatorType>& RayTraceSlots,
+		IBlockSource& Source,
+		FReleaseList& OutReleases)
 	{
-		const uint32 NumRequestBits = FMath::Min(uint32(Requested.Num()), GetNumSlots());
-
-		// Release the entries of slots no longer requested.
+		// After a failed allocation, nothing allocates until the backoff has passed. Released blocks free only next plan,
+		// so releasing and allocating in one pass allocates the same blocks as releasing first.
+		const bool bIsDelayed = (NumPlansUntilAllocation > 0);
+		if (bIsDelayed)
 		{
-			for (uint32 Slot = 0; Slot < GetNumSlots(); ++Slot)
-			{
-				FEntry& Entry = Entries[Slot];
-
-				const bool bIsRequested = (Slot < NumRequestBits) && Requested[Slot];
-				if (Entry.IsActive() && !bIsRequested)
-				{
-					OutReleases.AddBlock(Source, Entry.Block);
-					Entry = FEntry();
-					--NumActive;
-				}
-			}
+			--NumPlansUntilAllocation;
 		}
 
-		// Allocate entries for requested slots; after a failed allocation, nothing allocates until the backoff has passed.
+		bHasMissingAllocations = false;
+		bHasMissingRasterEntries = false;
+
+		for (uint32 Slot = 0; Slot < GetNumSlots(); ++Slot)
 		{
-			const bool bIsDelayed = (NumPlansUntilActivation > 0);
-			if (bIsDelayed)
+			const bool bIsRasterSlot = (int32(Slot) < RasterSlots.Num()) && RasterSlots[Slot];
+			const bool bIsRayTraceSlot = (int32(Slot) < RayTraceSlots.Num()) && RayTraceSlots[Slot];
+			const uint8 NumPoseHalves = Layout::SelectNumPoseHalves(bIsRasterSlot, bIsRayTraceSlot);
+
+			FEntry& Entry = Entries[Slot];
+			if (Entry.NumPoseHalves == NumPoseHalves)
 			{
-				--NumPlansUntilActivation;
+				continue;
 			}
 
-			bHasMissing = false;
-
-			for (TConstSetBitIterator<BitAllocatorType> It(Requested); It; ++It)
+			if (NumPoseHalves == 0)
 			{
-				const uint32 Slot = uint32(It.GetIndex());
-				if (Slot >= NumRequestBits)
-				{
-					break;
-				}
-
-				FEntry& Entry = Entries[Slot];
-				if (Entry.IsActive())
-				{
-					continue;
-				}
-
-				if (!bIsDelayed)
-				{
-					Entry.Block = Source.AllocateBlock(RHICmdList, NumEntryBytes);
-				}
-
-				if (!Entry.IsActive())
-				{
-					bHasMissing = true;
-					break;
-				}
-
-				++NumActive;
+				ReleaseEntry(Entry, Source, OutReleases);
+				continue;
 			}
 
-			// Each failed attempt doubles the backoff; a plan without missing entries resets it.
-			if (!bHasMissing)
+			FBlock Block;
+			if (!bIsDelayed && !bHasMissingAllocations)
 			{
-				ActivationBackoff = 0;
-				NumPlansUntilActivation = 0;
+				Block = Source.AllocateBlock(RHICmdList, Layout::GetNumEntryBytes(NumPoseBytes, NumPoseHalves));
 			}
-			else if (!bIsDelayed)
+
+			if (!Block.IsValid())
 			{
-				ActivationBackoff = FMath::Clamp(ActivationBackoff * 2, 1u, MaxActivationBackoff);
-				NumPlansUntilActivation = ActivationBackoff;
+				bHasMissingAllocations = true;
+				bHasMissingRasterEntries |= bIsRasterSlot;
+				continue;
 			}
+
+			ReleaseEntry(Entry, Source, OutReleases);
+
+			Entry.Block = Block;
+			Entry.NumPoseHalves = NumPoseHalves;
+			++NumAllocated;
+			NumAllocatedWithPreviousPose += Entry.HasPreviousPose() ? 1 : 0;
+		}
+
+		// Each failed attempt doubles the backoff; a plan without missing entries resets it.
+		if (!bHasMissingAllocations)
+		{
+			NumBackoffPlans = 0;
+			NumPlansUntilAllocation = 0;
+		}
+		else if (!bIsDelayed)
+		{
+			NumBackoffPlans = FMath::Clamp(NumBackoffPlans * 2, 1u, MaxNumBackoffPlans);
+			NumPlansUntilAllocation = NumBackoffPlans;
 		}
 	}
 }

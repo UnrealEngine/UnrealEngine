@@ -94,11 +94,11 @@ struct FSkinningRayTracingView
 	TConstArrayView<FSkinningRayTracingSlot> Slots;
 
 	/**
-	 * Primitive instance indices sorted by slot. Instances of slot S are InstanceIndices[SlotOffsets[S], SlotOffsets[S + 1]);
-	 * instances of slots out of range are the tail starting at SlotOffsets[Slots.Num()] and always use the static fallback.
+	 * Primitive instance indices sorted by slot. Instances of slot S are SlotGroupInstances[SlotGroupOffsets[S], SlotGroupOffsets[S + 1]);
+	 * instances of slots out of range are the tail starting at SlotGroupOffsets[Slots.Num()] and always use the static pose.
 	 */
-	TConstArrayView<uint32> InstanceIndices;
-	TConstArrayView<uint32> SlotOffsets;
+	TConstArrayView<uint32> SlotGroupInstances;
+	TConstArrayView<uint32> SlotGroupOffsets;
 
 	/** Instances of slots without geometry and of slots out of range, which use the static fallback. */
 	TConstArrayView<uint32> StaticPoseInstanceIndices;

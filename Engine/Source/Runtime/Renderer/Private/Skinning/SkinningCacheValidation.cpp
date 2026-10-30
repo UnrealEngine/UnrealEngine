@@ -253,66 +253,64 @@ bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse 
 	}
 
 	const FSkinningCacheInstances::FInstance& Instance = PrimitiveInstances[InstanceIndex];
-	const FLODTable* LODTable = nullptr;
-	const FSlotTable::FEntry* Entry = nullptr;
-	bool bHasPreviousPose = false;
+	const FPrimitiveLOD* LOD = nullptr;
+	const FSlotEntries::FEntry* Entry = nullptr;
 
 	if (Use == EUse::Raster)
 	{
-		const bool bDrawsEntry = Primitive->IsSkinnedForRaster() && Primitive->Raster.bDrawsReadEntries && Primitive->Raster.IsCachedLOD(Instance.LODIndex);
-		LODTable = bDrawsEntry ? FindLODTable(*Primitive, Instance.LODIndex) : nullptr;
-		Entry = LODTable ? &LODTable->RasterEntries[Slot] : nullptr;
-		bHasPreviousPose = true;
+		const bool bReadsEntry = Primitive->IsRasterFromCache() && Primitive->Raster.IsRasterCacheLOD(Instance.LODIndex);
+		LOD = bReadsEntry ? FindLOD(*Primitive, Instance.LODIndex) : nullptr;
+		const bool bHasRasterEntry = LOD && LOD->Entries[Slot].HasPreviousPose();
+		Entry = bHasRasterEntry ? &LOD->Entries[Slot] : nullptr;
 	}
 #if RHI_RAYTRACING
 	else if (Use == EUse::RayTracing && Primitive->IsSkinnedForRayTracing() && Primitive->RayTracing.RayTracedSlots.IsValidIndex(int32(Slot)))
 	{
 		const int32 RayTracedLOD = Primitive->RayTracing.RayTracedSlots[Slot].LODIndex;
-		const bool bIsRayTraced = (RayTracedLOD != INDEX_NONE) && IsRayTraceable(GetBLASState(*Primitive, RayTracedLOD, Slot));
-		LODTable = bIsRayTraced ? FindLODTable(*Primitive, RayTracedLOD) : nullptr;
-
-		const bool bSharesRasterEntries = Primitive->RayTracing.bSharesRasterEntries;
-		Entry = LODTable ? &LODTable->GetRayTracedEntries(bSharesRasterEntries)[Slot] : nullptr;
-		bHasPreviousPose = bSharesRasterEntries;
+		const bool bIsRayTraced = (RayTracedLOD != INDEX_NONE) && IsRayTraceable(UE::SkinningCache::RayTracing::GetBLASState(*Primitive, LODs, RayTracedLOD, Slot));
+		LOD = bIsRayTraced ? FindLOD(*Primitive, RayTracedLOD) : nullptr;
+		Entry = LOD ? &LOD->Entries[Slot] : nullptr;
 	}
 #endif
 
-	if (!Entry || !Entry->IsActive())
+	if (!Entry || !Entry->IsAllocated())
 	{
 		return false;
 	}
 
-	const FSkeletalMeshLODRenderData& LODData = Primitive->RenderData->LODRenderData[LODTable->LODIndex];
-	const uint32 PreviousPoseOffset = Entry->Block.Offset + (1u - Entry->CurrentPoseHalf) * LODTable->NumPoseBytes;
+	const bool bHasPreviousPose = Entry->HasPreviousPose();
+
+	const FSkeletalMeshLODRenderData& LODData = Primitive->RenderData->LODRenderData[LOD->LODIndex];
+	const uint32 PreviousPoseOffset = Entry->Block.Offset + (1u - Entry->CurrentPoseHalf) * LOD->NumPoseBytes;
 
 	TConstArrayView<FBoneIndexType> BoneMap;
-	if (Primitive->IsBoneMapGatherRequired(LODTable->LODIndex))
+	if (Primitive->IsBoneMapGatherRequired(LOD->LODIndex))
 	{
-		BoneMap = LODSources.GetBoneLayout(LODTable->SourceHandle).BoneMap;
+		BoneMap = LODSources.GetBoneLayout(LOD->SourceHandle).BoneMap;
 	}
 
 	OutLocation =
 	{
-		  .CurrentPoseOffset = Layout::GetCurrentPoseOffset(*Entry, LODTable->NumPoseBytes)
+		  .CurrentPoseOffset = Layout::GetCurrentPoseOffset(*Entry, LOD->NumPoseBytes)
 		, .PreviousPoseOffset = bHasPreviousPose ? PreviousPoseOffset : ~0u
-		, .NumPoseBytes = LODTable->NumPoseBytes
+		, .NumPoseBytes = LOD->NumPoseBytes
 		, .NumVertices = LODData.GetNumVertices()
 		, .Slot = Slot
-		, .LODIndex = LODTable->LODIndex
+		, .LODIndex = LOD->LODIndex
 		, .BoneMap = BoneMap
 		, .bHasHighPrecisionTangents = LODData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis()
 	};
 	return true;
 }
 
-void FSkinningCache::RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, bool bRayTracing, TFunction<void(FPoseReadback&&)>&& OnReadback)
+void FSkinningCache::RequestPoseReadback(const FSkeletalMeshObject* MeshObject, uint32 InstanceIndex, EUse Use, TFunction<void(FPoseReadback&&)>&& OnReadback)
 {
 	PoseReadbackRequests.Add(
 	{
 		  .OnReadback = MoveTemp(OnReadback)
 		, .MeshObject = MeshObject
 		, .InstanceIndex = InstanceIndex
-		, .bRayTracing = bRayTracing
+		, .Use = Use
 	});
 }
 
@@ -345,7 +343,6 @@ void FSkinningCache::ReadBackPoses(
 	for (FPoseReadbackRequest& Request : PoseReadbackRequests)
 	{
 		const FPoseReadbackSource Source = FindSource(Request.MeshObject);
-		const EUse Use = Request.bRayTracing ? EUse::RayTracing : EUse::Raster;
 		FEntryLocation Location;
 
 		const int32 RasterLODIndex = Request.MeshObject->GetLOD();
@@ -357,7 +354,7 @@ void FSkinningCache::ReadBackPoses(
 
 		const bool bHasEntry = StorageBuffer
 			&& Source.PrimitiveIndex != INDEX_NONE
-			&& FindEntry(Source.PrimitiveIndex, Request.InstanceIndex, Use, Location);
+			&& FindEntry(Source.PrimitiveIndex, Request.InstanceIndex, Request.Use, Location);
 		if (!bHasEntry)
 		{
 			Request.OnReadback({ .RasterLODIndex = RasterLODIndex, .RayTracedLODIndex = RayTracedLODIndex });
@@ -375,9 +372,9 @@ void FSkinningCache::ReadBackPoses(
 			, .NumVertices = Location.NumVertices
 			, .PrimitiveIndex = Source.PrimitiveIndex
 			, .InstanceIndex = Request.InstanceIndex
+			, .Use = Request.Use
 			, .bHasPreviousPose = bHasPreviousPose
 			, .bHasHighPrecisionTangents = Location.bHasHighPrecisionTangents
-			, .bRayTracing = Request.bRayTracing
 		});
 
 		{
@@ -435,14 +432,14 @@ void FSkinningCache::ReadBackPoses(
 
 		const FPrimitive* Primitive = FindPrimitive(Source.PrimitiveIndex);
 		const bool bHasBounds = Primitive && Primitive->Raster.DynamicMeshBounds.IsSet();
-		if (!Request.bRayTracing && bHasBounds)
+		if (Request.Use == EUse::Raster && bHasBounds)
 		{
 			Pending.BoundsReadback = DynamicMeshBounds->ReadBack(GraphBuilder, Primitive->Raster.DynamicMeshBounds.GetSlot(Location.LODIndex));
 		}
 
 		const uint32 InstanceId = Instances.FindPublishedInstanceId(Source.PrimitiveIndex, Request.InstanceIndex);
 		const bool bHasInstanceState = StateBuffer && (InstanceId != FSkinningCacheInstances::NoInstanceId) && (InstanceId < StateBuffer->Desc.GetSize() / INSTANCE_LOD_OVERRIDE_NUM_INSTANCE_BYTES);
-		if (!Request.bRayTracing && bHasInstanceState)
+		if (Request.Use == EUse::Raster && bHasInstanceState)
 		{
 			Pending.InstanceId = InstanceId;
 			Pending.StateReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("SkinningCache.StateReadback"));
@@ -527,7 +524,7 @@ void FSkinningCache::CompletePoseReadbacks()
 			Result.DynamicMeshBounds = Pending.BoundsReadback->GetBounds();
 		}
 
-		if (!Pending.bRayTracing)
+		if (Pending.Use == EUse::Raster)
 		{
 			int32 RasterLODIndex = INDEX_NONE;
 			uint32 RasterPoseOffset = ~0u;

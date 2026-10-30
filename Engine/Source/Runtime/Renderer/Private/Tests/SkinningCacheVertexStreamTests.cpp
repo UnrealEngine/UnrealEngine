@@ -478,12 +478,12 @@ bool FSkinnedGeometryVertexFetchTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheDrawOffsetsTest,
-	"System.Renderer.SkinningCache.DrawOffsets",
+	"System.Renderer.SkinningCache.PoseOffsets",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FSkinningCacheDrawOffsetsTest::RunTest(const FString& Parameters)
 {
-	using UE::SkinningCache::FDrawOffsets;
+	using UE::SkinningCache::FPoseOffsets;
 
 	constexpr uint32 NumVertices = 100;
 	constexpr uint32 EntryOffset = 4096;
@@ -495,19 +495,85 @@ bool FSkinningCacheDrawOffsetsTest::RunTest(const FString& Parameters)
 		const FString Label = FString::Printf(TEXT("HighPrecision=%d"), bHasHighPrecisionTangents ? 1 : 0);
 
 		const uint8 FirstHalf = 0;
-		const FDrawOffsets First = UE::SkinningCache::GetDrawOffsets(EntryOffset, FirstHalf, NumPoseBytes, bHasHighPrecisionTangents);
+		const FPoseOffsets First = UE::SkinningCache::GetPoseOffsets(EntryOffset, FirstHalf, NumPoseBytes, bHasHighPrecisionTangents);
 		TestEqual(Label + TEXT(" half 0 positions"), First.Positions, EntryOffset);
 		TestEqual(Label + TEXT(" half 0 tangents follow the positions"), First.Tangents, EntryOffset + TangentsOffset);
 		TestEqual(Label + TEXT(" half 0 previous positions are half 1"), First.PreviousPositions, EntryOffset + NumPoseBytes);
 
 		const uint8 SecondHalf = 1;
-		const FDrawOffsets Second = UE::SkinningCache::GetDrawOffsets(EntryOffset, SecondHalf, NumPoseBytes, bHasHighPrecisionTangents);
+		const FPoseOffsets Second = UE::SkinningCache::GetPoseOffsets(EntryOffset, SecondHalf, NumPoseBytes, bHasHighPrecisionTangents);
 		TestEqual(Label + TEXT(" half 1 positions"), Second.Positions, EntryOffset + NumPoseBytes);
 		TestEqual(Label + TEXT(" half 1 tangents follow the positions"), Second.Tangents, EntryOffset + NumPoseBytes + TangentsOffset);
 		TestEqual(Label + TEXT(" half 1 previous positions are half 0"), Second.PreviousPositions, EntryOffset);
 		TestTrue(Label + TEXT(" tangents start past the positions"), TangentsOffset >= NumVertices * SKINNING_CACHE_NUM_POSITION_BYTES);
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheVertexStreamUpdateTest,
+	"System.Renderer.SkinningCache.VertexStreamUpdates",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheVertexStreamUpdateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	constexpr uint32 NumVertices = 100;
+	constexpr uint32 EntryOffset = 4096;
+	constexpr int32 RegisteredLODHandle = 2;
+	constexpr int32 UnregisteredLODHandle = 3;
+	constexpr bool bHasHighPrecisionTangents = false;
+	const uint32 NumPoseBytes = UE::HLSL::GetSkinningCacheNumPoseBytes(NumVertices, bHasHighPrecisionTangents);
+
+	FSlotEntries::FEntry RasterEntry;
+	RasterEntry.Block = { .Offset = EntryOffset, .Size = Layout::NumRasterPoseHalves * NumPoseBytes };
+	RasterEntry.NumPoseHalves = Layout::NumRasterPoseHalves;
+	RasterEntry.CurrentPoseHalf = 1;
+
+	FSlotEntries::FEntry RayTracingEntry;
+	RayTracingEntry.Block = { .Offset = EntryOffset, .Size = Layout::NumRayTracingPoseHalves * NumPoseBytes };
+	RayTracingEntry.NumPoseHalves = Layout::NumRayTracingPoseHalves;
+
+	TArray<TOptional<FPoseOffsets>> UpdateOffsets;
+	ENQUEUE_RENDER_COMMAND(SkinningCacheVertexStreamUpdateTest)([&UpdateOffsets, &RasterEntry, &RayTracingEntry, NumPoseBytes](FRHICommandListImmediate& RHICmdList)
+	{
+		FSkinnedGeometryVertexFactory::FStreamSlots Slots;
+		Slots.Positions = FRHIStreamSourceSlot::Create(nullptr);
+		Slots.Tangents = FRHIStreamSourceSlot::Create(nullptr);
+		Slots.PreviousPositions = FRHIStreamSourceSlot::Create(nullptr);
+		Slots.NumVertices = NumVertices;
+
+		FVertexStreamBinder Binder;
+		Binder.AddLOD(RegisteredLODHandle, MoveTemp(Slots), bHasHighPrecisionTangents);
+
+		TArray<FVertexStreamUpdate, SceneRenderingAllocator> Updates;
+		Binder.AddUpdate(RegisteredLODHandle, RasterEntry, NumPoseBytes, Updates);
+		Binder.AddUpdate(RegisteredLODHandle, RayTracingEntry, NumPoseBytes, Updates);
+		Binder.AddUpdate(UnregisteredLODHandle, RasterEntry, NumPoseBytes, Updates);
+
+		for (const FVertexStreamUpdate& Update : Updates)
+		{
+			UpdateOffsets.Add(Update.Offsets);
+		}
+	});
+	FlushRenderingCommands();
+
+	if (!TestEqual(TEXT("registered LODs get one update each"), UpdateOffsets.Num(), 2))
+	{
+		return true;
+	}
+
+	const FPoseOffsets Expected = GetPoseOffsets(EntryOffset, RasterEntry.CurrentPoseHalf, NumPoseBytes, bHasHighPrecisionTangents);
+	TestTrue(TEXT("an entry with a previous pose binds its offsets"), UpdateOffsets[0].IsSet());
+
+	if (UpdateOffsets[0].IsSet())
+	{
+		TestEqual(TEXT("current positions"), UpdateOffsets[0]->Positions, Expected.Positions);
+		TestEqual(TEXT("previous positions"), UpdateOffsets[0]->PreviousPositions, Expected.PreviousPositions);
+	}
+
+	TestFalse(TEXT("an entry without a previous pose binds the static streams"), UpdateOffsets[1].IsSet());
 	return true;
 }
 

@@ -1183,8 +1183,8 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 			Snapshot.ViewOrigin = View->ViewMatrices.GetViewOrigin();
 			Snapshot.ViewToClip = View->ViewMatrices.GetViewToClip();
 			Snapshot.Frustum = View->ViewFrustum;
-			Snapshot.bRayTraced = IsRayTracingEnabled() && View->IsRayTracingAllowedForView();
-			Snapshot.bSelectsLOD = Family.EngineShowFlags.LOD;
+			Snapshot.bIsRayTraced = IsRayTracingEnabled() && View->IsRayTracingAllowedForView();
+			Snapshot.bIsLODSelectionView = Family.EngineShowFlags.LOD;
 		}
 	}
 
@@ -1420,7 +1420,7 @@ void FSkinningSceneExtension::ApplyVertexFactoryChanges()
 
 	for (const FSkinningCache::FVertexFactoryChange& Change : SkinningCacheScheduler->TakeVertexFactoryChanges())
 	{
-		Change.MeshObject->SkinningSceneExtensionPrivateData.bUseRasterSkinningCache = Change.bUseRasterSkinningCache;
+		Change.MeshObject->SkinningSceneExtensionPrivateData.bUseRasterSkinningCache = (Change.RasterMode == UE::SkinningCache::ERasterMode::Cache);
 		Change.MeshObject->SkinningSceneExtensionPrivateData.FirstDynamicMeshBoundsIndex = Change.DynamicMeshBoundsIndex;
 		Scene.RequestStaticMeshRebuild(SceneData::FPrimitiveId{ Change.PrimitiveIndex });
 	}
@@ -2451,7 +2451,7 @@ UE::SkinningCache::FPrimitiveDescInputs FSkinningSceneExtension::GetPrimitiveDes
 #endif
 
 	const FSkeletalMeshObject::FSkinningSceneExtensionPrivateData& PrivateData = Data.MeshObject->SkinningSceneExtensionPrivateData;
-	Inputs.bUseRasterSkinningCache = PrivateData.bUseRasterSkinningCache;
+	Inputs.RasterMode = PrivateData.bUseRasterSkinningCache ? UE::SkinningCache::ERasterMode::Cache : UE::SkinningCache::ERasterMode::Inline;
 
 	if (!Data.bIsInstanced)
 	{
@@ -2473,8 +2473,8 @@ UE::SkinningCache::FPrimitiveDescInputs FSkinningSceneExtension::GetPrimitiveDes
 	Inputs.bIsBatched = Data.bIsBatched;
 	Inputs.Eligibility = (CacheState.bUsesInstanceLODs ? ESkinningCacheEligibility::Raster : ESkinningCacheEligibility::None)
 		| (bCanRayTraceCache ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None);
-	Inputs.bRequired = (CacheState.Mode == ESkinningCacheMode::Required);
-	Inputs.bReportsActiveSlots = (TransformProvider->GetActiveSlotsMode(Data.ProviderId) == ESkinningActiveSlotsMode::Reported);
+	Inputs.bIsRequired = (CacheState.Mode == ESkinningCacheMode::Required);
+	Inputs.bHasActiveSlotProvider = (TransformProvider->GetActiveSlotsMode(Data.ProviderId) == ESkinningActiveSlotsMode::Reported);
 	return Inputs;
 }
 
@@ -2745,7 +2745,7 @@ void FSkinningSceneExtension::ValidateDrawsFromCache() const
 			}
 
 			const int32 PrimitiveIndex = Data.PrimitiveSceneInfo->GetSceneDataId().Index;
-			NumBindPose += Cache.HasRasterEntriesForDraws(PrimitiveIndex) ? 0 : 1;
+			NumBindPose += Cache.IsRasterFromCache(PrimitiveIndex) ? 0 : 1;
 		}
 
 		CSV_CUSTOM_STAT(SkinningRasterCache, BindPosePrimitives, NumBindPose, ECsvCustomStatOp::Set);
@@ -2768,7 +2768,8 @@ void FSkinningSceneExtension::RequestPoseReadback(const FSkeletalMeshObject* Mes
 		return;
 	}
 
-	SkinningCacheScheduler->GetCache().RequestPoseReadback(MeshObject, InstanceIndex, bRayTracing, MoveTemp(OnReadback));
+	const UE::SkinningCache::EUse Use = bRayTracing ? UE::SkinningCache::EUse::RayTracing : UE::SkinningCache::EUse::Raster;
+	SkinningCacheScheduler->GetCache().RequestPoseReadback(MeshObject, InstanceIndex, Use, MoveTemp(OnReadback));
 }
 
 void FSkinningSceneExtension::RequestSkinnedGeometryReadback(const FSkeletalMeshObject* MeshObject, TFunction<void(UE::SkinnedGeometry::FReadback&&)>&& OnReadback)

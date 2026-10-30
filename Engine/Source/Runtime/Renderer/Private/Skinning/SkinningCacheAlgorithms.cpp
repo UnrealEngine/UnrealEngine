@@ -15,15 +15,15 @@ namespace UE::SkinningCache
 	bool CanHandOff(const FHandOffKey& Removed, const FHandOffKey& Registered)
 	{
 		return Registered.MeshObject != nullptr && Removed.MeshObject == Registered.MeshObject && Removed.RenderData == Registered.RenderData
-			&& Removed.NumSlots == Registered.NumSlots && Removed.Use == Registered.Use && Removed.bRequired == Registered.bRequired
-			&& Removed.bReportsActiveSlots == Registered.bReportsActiveSlots;
+			&& Removed.NumSlots == Registered.NumSlots && Removed.Use == Registered.Use && Removed.bIsRequired == Registered.bIsRequired
+			&& Removed.bHasActiveSlotProvider == Registered.bHasActiveSlotProvider;
 	}
 
 	FPrimitiveDesc MakePrimitiveDesc(const FPrimitiveDescInputs& Inputs)
 	{
 		FPrimitiveDesc Desc;
 		Desc.MeshObject = Inputs.MeshObject;
-		Desc.bUseRasterSkinningCache = Inputs.bUseRasterSkinningCache;
+		Desc.RasterMode = Inputs.RasterMode;
 
 		const bool bIsRasterEligible = EnumHasAnyFlags(Inputs.Eligibility, ESkinningCacheEligibility::Raster);
 		const bool bIsRayTracingEligible = EnumHasAnyFlags(Inputs.Eligibility, ESkinningCacheEligibility::RayTracing);
@@ -42,7 +42,7 @@ namespace UE::SkinningCache
 		}
 		else
 		{
-			Desc.bRequired = Inputs.bRequired;
+			Desc.bIsRequired = Inputs.bIsRequired;
 
 			// Batched primitives share transforms across primitives.
 			if (Inputs.bIsBatched)
@@ -51,7 +51,7 @@ namespace UE::SkinningCache
 			}
 
 			Desc.NumSlots = Inputs.NumUniqueAnimations;
-			Desc.bReportsActiveSlots = Inputs.bReportsActiveSlots;
+			Desc.bHasActiveSlotProvider = Inputs.bHasActiveSlotProvider;
 		}
 
 		Desc.Use = Use;
@@ -145,7 +145,7 @@ namespace UE::SkinningCache
 
 namespace UE::SkinningCache::Layout
 {
-	FSlotWriteDecision SelectSlotWrite(const FSlotTable::FEntry& Entry, const FSlotWriteInputs& Inputs)
+	FSlotWriteDecision SelectSlotWrite(const FSlotEntries::FEntry& Entry, const FSlotWriteInputs& Inputs)
 	{
 		FSlotWriteDecision Decision;
 		Decision.CurrentPoseHalf = Entry.CurrentPoseHalf;
@@ -153,7 +153,7 @@ namespace UE::SkinningCache::Layout
 		const bool bIsSkinnedThisFrame = !Inputs.bIsFirstPlanOfFrame && Entry.bWasSkinnedLastPlan;
 		const bool bWasSkinnedLastFrame = Inputs.bIsFirstPlanOfFrame && Entry.bWasSkinnedLastPlan;
 		const bool bHasPoseUpdate = (Inputs.PoseUpdate != EPoseUpdate::None);
-		const bool bSkins = Inputs.bPoseChanged || !Entry.bHasPose || (Inputs.bIsAnimated && (!bIsSkinnedThisFrame || bHasPoseUpdate));
+		const bool bSkins = Inputs.bHasPoseChanged || !Entry.bHasPose || (Inputs.bIsAnimated && (!bIsSkinnedThisFrame || bHasPoseUpdate));
 		Decision.bWasSkinnedLastPlan = bSkins || bIsSkinnedThisFrame;
 		Decision.bIsRepeatedSkin = bSkins && bIsSkinnedThisFrame && !bHasPoseUpdate;
 
@@ -185,9 +185,9 @@ namespace UE::SkinningCache::Layout
 		return Decision;
 	}
 
-	uint32 GetInstanceStateEntryBits(const FSlotTable::FEntry& Entry)
+	uint32 GetInstanceStateEntryBits(const FSlotEntries::FEntry& Entry)
 	{
-		if (!Entry.IsActive())
+		if (!Entry.HasPreviousPose())
 		{
 			return SKINNING_INSTANCE_STATE_ENTRY_OFFSET_MASK;
 		}
@@ -209,9 +209,9 @@ namespace UE::SkinningCache::Views
 		for (const FViewSnapshot& View : Views)
 		{
 			const float RadiusSquared = ComputeBoundsScreenRadiusSquared(FVector4(Center, 1.0f), Radius, FVector4(View.ViewOrigin, 1.0f), View.ViewToClip);
-			Radii.LOD = FMath::Max(Radii.LOD, View.bSelectsLOD ? RadiusSquared * LODScaleSquared : MAX_flt);
+			Radii.LOD = FMath::Max(Radii.LOD, View.bIsLODSelectionView ? RadiusSquared * LODScaleSquared : MAX_flt);
 
-			if (View.bRayTraced)
+			if (View.bIsRayTraced)
 			{
 				Radii.RayTracing = FMath::Max(Radii.RayTracing, RadiusSquared);
 			}
@@ -224,7 +224,7 @@ namespace UE::SkinningCache::Views
 	{
 		for (const FViewSnapshot& View : Views)
 		{
-			if ((View.bRayTraced && FVector::DistSquared(Center, View.ViewOrigin) <= FMath::Square(double(RayTracingRadius) + Radius)) || View.Frustum.IntersectSphere(Center, Radius))
+			if ((View.bIsRayTraced && FVector::DistSquared(Center, View.ViewOrigin) <= FMath::Square(double(RayTracingRadius) + Radius)) || View.Frustum.IntersectSphere(Center, Radius))
 			{
 				return true;
 			}
@@ -296,24 +296,24 @@ namespace UE::SkinningCache::LODSelection
 		return { .Min = int8(MinLOD), .Max = int8(MaxLOD) };
 	}
 
-	int32 FindLODTableIndex(TConstArrayView<int32> LODTablesByLOD, int32 LODIndex)
+	int32 FindLODHandle(TConstArrayView<int32> LODHandles, int32 LODIndex)
 	{
-		return LODTablesByLOD.IsValidIndex(LODIndex) ? LODTablesByLOD[LODIndex] : INDEX_NONE;
+		return LODHandles.IsValidIndex(LODIndex) ? LODHandles[LODIndex] : INDEX_NONE;
 	}
 }
 
 namespace UE::SkinningCache::Budget
 {
-	void SelectRayTracingInitialBuilds(TArrayView<FBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots)
+	void SelectRayTracingInitialBuilds(TArrayView<FRayTracingBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots)
 	{
 		OutSlots.Reset();
 
-		Algo::StableSortBy(Candidates, [](const FBuildCandidate& Candidate) { return -Candidate.Priority; });
+		Algo::StableSortBy(Candidates, [](const FRayTracingBuildCandidate& Candidate) { return -Candidate.Priority; });
 
 		const uint64 Cap = TriangleCap > 0 ? TriangleCap : MAX_uint64;
 		uint64 NumTriangles = 0;
 
-		for (const FBuildCandidate& Candidate : Candidates)
+		for (const FRayTracingBuildCandidate& Candidate : Candidates)
 		{
 			// The first slot always fits.
 			const uint32 NumCandidateTriangles = FMath::Max(Candidate.NumTriangles, 1u);
@@ -327,42 +327,53 @@ namespace UE::SkinningCache::Budget
 		}
 	}
 
-	FRasterDraw SelectRasterDraw(const FRasterDrawInputs& Inputs)
+	ERasterAdmission FRasterBudget::AdmitPrimitive(bool bIsRequired, bool bIsEligible, uint64 RequestedBytes)
 	{
-		const bool bCanUseEntries = Inputs.bIsCacheEnabled && Inputs.bHasValidSlots && Inputs.bHasAllTables;
-		const bool bCanCache = bCanUseEntries && !Inputs.bHasBlockedEntries;
-		const bool bIsOptional = !Inputs.bIsRequired;
-
-		return
+		if (!bIsRequired && !bIsEligible)
 		{
-			  .bUsesCache = Inputs.bIsRequired || (bCanCache && Inputs.bFitsBudget)
-			, .bProbesEntries = bIsOptional && bCanUseEntries && Inputs.bHasBlockedEntries && Inputs.bFitsBudget
-			, .bIsRejected = bIsOptional && bCanCache && !Inputs.bFitsBudget
-		};
+			return ERasterAdmission::Ineligible;
+		}
+
+		const bool bFitsBudget = (AdmittedBytes + RequestedBytes <= BudgetBytes);
+		if (bFitsBudget)
+		{
+			AdmittedBytes += RequestedBytes;
+			return ERasterAdmission::Cached;
+		}
+
+		return bIsRequired ? ERasterAdmission::Trimmed : ERasterAdmission::Rejected;
 	}
 
-	int32 SelectRasterEntries(TArrayView<FRasterEntryCandidate> Candidates, uint64 AvailableSize)
+	int32 FRasterBudget::AdmitRasterEntries(TArrayView<FRasterEntryCandidate> Candidates)
 	{
 		Algo::StableSortBy(Candidates, [](const FRasterEntryCandidate& Candidate) { return -Candidate.Priority; });
 
-		uint64 UsedSize = 0;
 		for (int32 Index = 0; Index < Candidates.Num(); ++Index)
 		{
-			UsedSize += Candidates[Index].Size;
-			if (UsedSize > AvailableSize)
+			const uint64 Size = Candidates[Index].Size;
+			if (AdmittedBytes + Size > BudgetBytes)
 			{
 				return Index;
 			}
+
+			AdmittedBytes += Size;
 		}
+
 		return Candidates.Num();
 	}
 
-	uint64 AdmitRayTracingSlots(TConstArrayView<FRayTracingCandidate> Candidates, uint64 BudgetBytes, TArrayView<int32> OutLODs)
+	ERasterMode SelectRasterMode(bool bIsRequired, ERasterAdmission Admission, bool bHasAllRasterEntries)
+	{
+		const bool bIsCached = (Admission == ERasterAdmission::Cached) && bHasAllRasterEntries;
+		return (bIsRequired || bIsCached) ? ERasterMode::Cache : ERasterMode::Inline;
+	}
+
+	uint64 AdmitRayTracingSlots(TConstArrayView<FRayTracingSlotCandidate> Candidates, uint64 BudgetBytes, TArrayView<int32> OutLODs)
 	{
 		check(OutLODs.Num() == Candidates.Num());
 		uint64 UsedBytes = 0;
 
-		const auto FindFinestTableLOD = [](const FRayTracingCandidate& Candidate)
+		const auto FindFinestTableLOD = [](const FRayTracingSlotCandidate& Candidate)
 		{
 			for (int32 LOD = Candidate.DesiredLOD; LOD <= Candidate.MaxLOD; ++LOD)
 			{
@@ -374,7 +385,7 @@ namespace UE::SkinningCache::Budget
 			return int32(INDEX_NONE);
 		};
 
-		const auto FindCoverageLOD = [](const FRayTracingCandidate& Candidate)
+		const auto FindCoverageLOD = [](const FRayTracingSlotCandidate& Candidate)
 		{
 			for (int32 LOD = Candidate.MaxLOD; LOD >= Candidate.DesiredLOD; --LOD)
 			{
@@ -422,7 +433,7 @@ namespace UE::SkinningCache::Budget
 
 		for (int32 Index : Order)
 		{
-			const FRayTracingCandidate& Candidate = Candidates[Index];
+			const FRayTracingSlotCandidate& Candidate = Candidates[Index];
 
 			const int32 CoverageLOD = FindCoverageLOD(Candidate);
 			if (CoverageLOD == INDEX_NONE)
@@ -446,7 +457,7 @@ namespace UE::SkinningCache::Budget
 
 		for (int32 Index : Order)
 		{
-			const FRayTracingCandidate& Candidate = Candidates[Index];
+			const FRayTracingSlotCandidate& Candidate = Candidates[Index];
 
 			const int32 CoverageLOD = OutLODs[Index];
 			if (CoverageLOD == INDEX_NONE)
@@ -505,7 +516,7 @@ namespace UE::SkinningCache::Dispatch
 		{
 			return Ranges[A].SourceHandle == Ranges[B].SourceHandle
 				&& Ranges[A].EntryKind == Ranges[B].EntryKind
-				&& Ranges[A].bReadsGatheredTransforms == Ranges[B].bReadsGatheredTransforms;
+				&& Ranges[A].BoneTransformBuffer == Ranges[B].BoneTransformBuffer;
 		};
 
 		Algo::StableSort(SortedRanges, [&Ranges](int32 A, int32 B)
@@ -520,7 +531,7 @@ namespace UE::SkinningCache::Dispatch
 				return int32(Ranges[A].EntryKind) < int32(Ranges[B].EntryKind);
 			}
 
-			return int32(Ranges[A].bReadsGatheredTransforms) < int32(Ranges[B].bReadsGatheredTransforms);
+			return int32(Ranges[A].BoneTransformBuffer) < int32(Ranges[B].BoneTransformBuffer);
 		});
 
 		struct FGroupRange
@@ -557,7 +568,7 @@ namespace UE::SkinningCache::Dispatch
 			FSlotWriteRange& Group = OutGroups.AddDefaulted_GetRef();
 			Group.SourceHandle = FirstRange.SourceHandle;
 			Group.EntryKind = FirstRange.EntryKind;
-			Group.bReadsGatheredTransforms = FirstRange.bReadsGatheredTransforms;
+			Group.BoneTransformBuffer = FirstRange.BoneTransformBuffer;
 			Group.FirstSlotWrite = uint32(GroupedSlotWrites.Num()) / SlotWriteWords;
 
 			for (int32 Sorted = GroupRange.FirstSorted; Sorted < GroupRange.EndSorted; ++Sorted)
