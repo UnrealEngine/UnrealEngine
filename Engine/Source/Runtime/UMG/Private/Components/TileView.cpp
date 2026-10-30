@@ -31,7 +31,8 @@ float UTileView::GetTotalEntryHeight() const
 	}
 	else
 	{
-		return EntryHeight + GetVerticalEntrySpacing() * 0.5f;
+		// Matches the size given at construction, so evenly sized tiles keep the EntryWidth to EntryHeight ratio.
+		return EntryHeight;
 	}
 }
 
@@ -43,7 +44,7 @@ float UTileView::GetTotalEntryWidth() const
 	}
 	else
 	{
-		return EntryWidth + GetHorizontalEntrySpacing() * 0.5f;
+		return EntryWidth;
 	}
 }
 

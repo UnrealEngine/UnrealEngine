@@ -54,6 +54,7 @@ public:
 		, _FixedNumItemsPerLine(0)
 		, _EntrySpacing(0)
 		, _IncludeLeadingTrailingSpacing(false)
+		, _EntryAspectRatio(0.f)
 		, _ListOrientation(Orient_Vertical)
 		{
 			_Visibility = EVisibility::SelfHitTestInvisible;
@@ -68,6 +69,7 @@ public:
 		SLATE_ATTRIBUTE( int32, FixedNumItemsPerLine )
 		SLATE_ATTRIBUTE( float, EntrySpacing )
 		SLATE_ATTRIBUTE( bool, IncludeLeadingTrailingSpacing )
+		SLATE_ATTRIBUTE( float, EntryAspectRatio )
 		SLATE_ARGUMENT( EOrientation, ListOrientation )
 
 	SLATE_END_ARGS()
@@ -154,6 +156,12 @@ public:
 	/** @return whether evenly sized list cells also reserve spacing at the leading and trailing edges */
 	SLATE_API bool GetIncludeLeadingTrailingSpacing() const;
 
+	/** See EntryAspectRatio attribute */
+	SLATE_API void SetEntryAspectRatio(TAttribute<float> InEntryAspectRatio);
+
+	/** @return the width divided by height that evenly sized list cells keep; zero means entries take the allotted line-axis size */
+	SLATE_API float GetEntryAspectRatio() const;
+
 	/** @return true if this panel should arrange items as tiles placed alongside one another in each line */
 	SLATE_API bool ShouldArrangeAsTiles() const;
 
@@ -162,6 +170,12 @@ public:
 
 	/** @return the scroll-axis extent of one evenly sized list cell: the allotted area minus spacing gaps, divided by the fixed count */
 	SLATE_API float GetEvenlySizedListItemExtent(const FGeometry& AllottedGeometry) const;
+
+	/** @return the scroll-axis extent of one evenly sized list cell for the given allotted scroll-axis size */
+	SLATE_API float GetEvenlySizedListItemExtent(float AllottedScrollAxisSize) const;
+
+	/** @return the line-axis extent that keeps the entry aspect ratio for an evenly sized cell of the given scroll-axis extent, or 0 when no ratio is set */
+	SLATE_API float GetEvenlySizedListItemLineAxisExtent(float CellExtent) const;
 
 protected:
 
@@ -186,6 +200,9 @@ protected:
 
 	/** Line-axis size from the last Tick, letting measures compute the line count on demand. */
 	float LastAllottedLineAxisSize = 0.f;
+
+	/** Scroll-axis size from the last Tick, letting measures compute the fixed-ratio cell of an evenly sized list on demand. */
+	float LastAllottedScrollAxisSize = 0.f;
 
 	/** Overall orientation of the list for layout and scrolling. Only relevant for tile views. */
 	EOrientation Orientation;
@@ -217,6 +234,9 @@ private:
 
 	/** Whether evenly sized list cells also reserve spacing at the leading and trailing edges of the allotted area. */
 	TSlateAttribute<bool> IncludeLeadingTrailingSpacingAttribute;
+
+	/** Width divided by height that evenly sized list cells keep on the line axis; zero disables it. */
+	TSlateAttribute<float> EntryAspectRatioAttribute;
 
 	/** Shared with rows through this panel's metadata; while disarmed, OnPaint skips all paint-on-top handling. */
 	TSharedRef<FTableRowOwnerPaintOnTopMetaData> PaintOnTopMetaData;

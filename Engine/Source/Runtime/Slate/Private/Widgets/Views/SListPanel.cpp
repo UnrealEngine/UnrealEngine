@@ -30,6 +30,7 @@ void SListPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& Attribute
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "FixedNumItemsPerLine", FixedNumItemsPerLineAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "EntrySpacing", EntrySpacingAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "IncludeLeadingTrailingSpacing", IncludeLeadingTrailingSpacingAttribute, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "EntryAspectRatio", EntryAspectRatioAttribute, EInvalidateWidgetReason::Layout);
 }
 
 SListPanel::SListPanel()
@@ -41,6 +42,7 @@ SListPanel::SListPanel()
 	, FixedNumItemsPerLineAttribute(*this, 0)
 	, EntrySpacingAttribute(*this, 0.f)
 	, IncludeLeadingTrailingSpacingAttribute(*this, false)
+	, EntryAspectRatioAttribute(*this, 0.f)
 	, PaintOnTopMetaData(MakeShared<FTableRowOwnerPaintOnTopMetaData>())
 {
 }
@@ -56,6 +58,7 @@ void SListPanel::Construct( const FArguments& InArgs )
 	FixedNumItemsPerLineAttribute.Assign(*this, InArgs._FixedNumItemsPerLine);
 	EntrySpacingAttribute.Assign(*this, InArgs._EntrySpacing);
 	IncludeLeadingTrailingSpacingAttribute.Assign(*this, InArgs._IncludeLeadingTrailingSpacing);
+	EntryAspectRatioAttribute.Assign(*this, InArgs._EntryAspectRatio);
 	Orientation = InArgs._ListOrientation;
 	Children.AddSlots(MoveTemp(const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots)));
 	AddMetadata(PaintOnTopMetaData);
@@ -207,6 +210,8 @@ void SListPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 			const EListItemAlignment ListItemAlignment = ItemAlignmentAttribute.Get();
 			const float CellAdvance = CellExtent + GetEntrySpacing();
 			const float LeadingSpacing = IncludeLeadingTrailingSpacingAttribute.Get() ? GetEntrySpacing() : 0.f;
+			const float RatioLineAxisExtent = GetEvenlySizedListItemLineAxisExtent(CellExtent);
+			const float CellLineAxisExtent = RatioLineAxisExtent > 0.f ? RatioLineAxisExtent : AllottedDimensions.LineAxis;
 
 			DimensionsSoFar.ScrollAxis = LeadingSpacing - FMath::FloorToInt(FirstLineScrollOffset * CellAdvance) - OverscrollAmount;
 
@@ -216,7 +221,7 @@ void SListPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 				const FTableViewDimensions ChildDesiredDimensions(Orientation, ChildWidget->GetDesiredSize());
 
 				FTableViewDimensions FinalWidgetDimensions(Orientation);
-				FinalWidgetDimensions.LineAxis = AllottedDimensions.LineAxis;
+				FinalWidgetDimensions.LineAxis = CellLineAxisExtent;
 
 				float OffsetInCell = 0.f;
 				if (ListItemAlignment == EListItemAlignment::LeftAligned || ListItemAlignment == EListItemAlignment::RightAligned || ListItemAlignment == EListItemAlignment::CenterAligned || ListItemAlignment == EListItemAlignment::EvenlyDistributed)
@@ -286,7 +291,10 @@ void SListPanel::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 {
 	int32 OldPreferredNumLines = PreferredNumLines;
 	const float OldAllottedLineAxisSize = LastAllottedLineAxisSize;
-	LastAllottedLineAxisSize = FTableViewDimensions(Orientation, AllottedGeometry.GetLocalSize()).LineAxis;
+	const float OldAllottedScrollAxisSize = LastAllottedScrollAxisSize;
+	const FTableViewDimensions LastAllottedDimensions(Orientation, AllottedGeometry.GetLocalSize());
+	LastAllottedLineAxisSize = LastAllottedDimensions.LineAxis;
+	LastAllottedScrollAxisSize = LastAllottedDimensions.ScrollAxis;
 
 	if (ShouldArrangeAsTiles())
 	{
@@ -324,7 +332,9 @@ void SListPanel::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 	const float DesiredItemLineAxis = GetDesiredItemDimensions().LineAxis;
 	const bool bMeasureInputChanged = GListPanelOnDemandPreferredNumLines && ShouldArrangeAsTiles()
 		&& GetNumItemsPerLine(OldAllottedLineAxisSize, DesiredItemLineAxis) != GetNumItemsPerLine(LastAllottedLineAxisSize, DesiredItemLineAxis);
-	if (OldPreferredNumLines != PreferredNumLines || bMeasureInputChanged)
+	// A fixed-ratio list measures its line axis from the scroll-axis size, so a resize along that axis re-measures too.
+	const bool bRatioCellChanged = OldAllottedScrollAxisSize != LastAllottedScrollAxisSize && ShouldSizeListItemsEvenly() && GetEvenlySizedListItemLineAxisExtent(GetEvenlySizedListItemExtent(LastAllottedScrollAxisSize)) > 0.f;
+	if (OldPreferredNumLines != PreferredNumLines || bMeasureInputChanged || bRatioCellChanged)
 	{
 		UE_CLOGF(OldPreferredNumLines != PreferredNumLines, LogListScroll, Verbose, "PreferredNumLinesFlip: panel=%p %d -> %d allottedLine=%.0f", this, OldPreferredNumLines, PreferredNumLines, LastAllottedLineAxisSize);
 		Invalidate(EInvalidateWidgetReason::Layout);
@@ -387,6 +397,13 @@ FVector2D SListPanel::ComputeDesiredSize( float ) const
 			const float AverageEntryExtent = DesiredListPanelDimensions.ScrollAxis / Children.Num();
 			const int32 NumGaps = NumItemsPerView - 1 + (IncludeLeadingTrailingSpacingAttribute.Get() ? 2 : 0);
 			DesiredListPanelDimensions.ScrollAxis = NumItemsPerView * AverageEntryExtent + NumGaps * GetEntrySpacing();
+
+			// An entry aspect ratio ties the line axis to the cell, which only last Tick's geometry can size, as the tile path does for its lines.
+			const float RatioLineAxisExtent = GetEvenlySizedListItemLineAxisExtent(GetEvenlySizedListItemExtent(LastAllottedScrollAxisSize));
+			if (RatioLineAxisExtent > 0.f)
+			{
+				DesiredListPanelDimensions.LineAxis = RatioLineAxisExtent;
+			}
 			return DesiredListPanelDimensions.ToVector2D();
 		}
 
@@ -465,10 +482,32 @@ float SListPanel::GetEvenlySizedListItemExtent(const FGeometry& AllottedGeometry
 		return 0.f;
 	}
 
-	const float AllottedScrollAxisSize = FTableViewDimensions(Orientation, AllottedGeometry.GetLocalSize()).ScrollAxis;
+	return GetEvenlySizedListItemExtent(FTableViewDimensions(Orientation, AllottedGeometry.GetLocalSize()).ScrollAxis);
+}
+
+float SListPanel::GetEvenlySizedListItemExtent(float AllottedScrollAxisSize) const
+{
+	const int32 NumItemsPerView = FixedNumItemsPerLineAttribute.Get();
+	if (NumItemsPerView <= 0)
+	{
+		return 0.f;
+	}
+
 	const int32 NumGaps = NumItemsPerView - 1 + (IncludeLeadingTrailingSpacingAttribute.Get() ? 2 : 0);
 	const float SpacingTotal = NumGaps * GetEntrySpacing();
 	return FMath::Max(0.f, (AllottedScrollAxisSize - FloatingPointPrecisionOffset - SpacingTotal) / NumItemsPerView);
+}
+
+float SListPanel::GetEvenlySizedListItemLineAxisExtent(float CellExtent) const
+{
+	const float EntryAspectRatio = EntryAspectRatioAttribute.Get();
+	if (CellExtent <= 0.f || EntryAspectRatio <= 0.f)
+	{
+		return 0.f;
+	}
+
+	// The ratio is width over height. A horizontal list's cell extent is its width, a vertical list's is its height.
+	return Orientation == Orient_Horizontal ? CellExtent / EntryAspectRatio : CellExtent * EntryAspectRatio;
 }
 
 float SListPanel::GetItemPadding(const FGeometry& AllottedGeometry) const
@@ -623,4 +662,14 @@ void SListPanel::SetIncludeLeadingTrailingSpacing(TAttribute<bool> InIncludeLead
 bool SListPanel::GetIncludeLeadingTrailingSpacing() const
 {
 	return IncludeLeadingTrailingSpacingAttribute.Get();
+}
+
+void SListPanel::SetEntryAspectRatio(TAttribute<float> InEntryAspectRatio)
+{
+	EntryAspectRatioAttribute.Assign(*this, MoveTemp(InEntryAspectRatio));
+}
+
+float SListPanel::GetEntryAspectRatio() const
+{
+	return EntryAspectRatioAttribute.Get();
 }

@@ -4,7 +4,9 @@
 
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
+#include "Components/ListView.h"
 #include "Components/ListViewBase.h"
+#include "Components/TileView.h"
 #include "PropertyCustomizationHelpers.h"
 
 TSharedRef<IDetailCustomization> FListViewBaseDetails::MakeInstance()
@@ -28,4 +30,10 @@ void FListViewBaseDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 
 	IDetailCategoryBuilder& ListEntriesCategory = DetailLayout.EditCategory(TEXT("ListEntries"));
 	AddEntryClassPicker(*ListView, ListEntriesCategory, DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UListViewBase, EntryWidgetClass)));
+
+	// Tile views size entries from Entry Width and Entry Height, so the list-only aspect ratio has no effect on them.
+	if (ListView->IsA<UTileView>())
+	{
+		DetailLayout.HideProperty(GET_MEMBER_NAME_CHECKED(UListView, EntryAspectRatio), UListView::StaticClass());
+	}
 }

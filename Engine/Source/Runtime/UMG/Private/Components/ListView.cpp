@@ -53,6 +53,7 @@ void UListView::SynchronizeProperties()
 		MyListView->SetItemAlignment(EntryAlignment);
 		MyListView->SetEntrySpacing(Orientation == EOrientation::Orient_Horizontal ? HorizontalEntrySpacing : VerticalEntrySpacing);
 		MyListView->SetIncludeLeadingTrailingSpacing(bIncludeLeadingTrailingSpacing);
+		MyListView->SetEntryAspectRatio(EntryAspectRatio);
 	}
 }
 
@@ -522,6 +523,15 @@ void UListView::ClearNumItemsPerLineOverride()
 		MyListView->SetFixedNumItemsPerLine(0);
 	}
 	RequestRefresh();
+}
+
+void UListView::SetEntryAspectRatio(float NewEntryAspectRatio)
+{
+	EntryAspectRatio = FMath::Max(0.f, NewEntryAspectRatio);
+	if (MyListView.IsValid())
+	{
+		MyListView->SetEntryAspectRatio(EntryAspectRatio);
+	}
 }
 
 FMargin UListView::GetDesiredEntryPadding(UObject* Item) const

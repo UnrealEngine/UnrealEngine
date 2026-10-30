@@ -107,6 +107,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = ListView)
 	UMG_API void ClearNumItemsPerLineOverride();
 
+	/** Sets the width to height ratio of each entry when Num Items Per Line is on. Zero means no ratio is applied: the list takes the height of its tallest entry (width of its widest, when vertical) and every entry stretches to fill it. Tile views ignore this. */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	UMG_API void SetEntryAspectRatio(float NewEntryAspectRatio);
+
+	/** Returns the width to height ratio of each entry when Num Items Per Line is on. Zero means no ratio is applied. Tile views ignore this. */
+	UFUNCTION(BlueprintPure, Category = ListView)
+	float GetEntryAspectRatio() const { return EntryAspectRatio; }
 
 	/** Adds an the item to the end of the list */
 	UFUNCTION(BlueprintCallable, Category = ListView)
@@ -335,6 +342,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = ListEntries, meta = (EditCondition = "bOverrideNumItemsPerLine"))
 	bool bIncludeLeadingTrailingSpacing = false;
 
+	/** The width to height ratio of each entry when Num Items Per Line is on. Zero (the default) means no ratio is applied: a horizontal list takes the height of its tallest entry, a vertical list takes the width of its widest entry, and every entry stretches to fill it. Tile views ignore this and size tiles from Entry Width and Entry Height, so the editor hides it for them. */
+	UPROPERTY(EditAnywhere, Category = ListEntries, meta = (EditCondition = "bOverrideNumItemsPerLine", ClampMin = "0", UIMin = "0"))
+	float EntryAspectRatio = 0.f;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> ListItems;
 
@@ -499,4 +510,6 @@ private:
 	
 	UPROPERTY(BlueprintReadWrite, Category = Events, meta = (AllowPrivateAccess, DisplayName = "On Is Item Selectable Or Navigable"))
 	FOnIsItemSelectableOrNavigableDynamic BP_OnIsItemSelectableOrNavigable;
+
+	friend class FListViewBaseDetails;
 };

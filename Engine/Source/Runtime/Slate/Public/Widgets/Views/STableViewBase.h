@@ -154,6 +154,9 @@ public:
 	/** Whether evenly sized list entries also reserve spacing at the leading and trailing edges of the view. */
 	SLATE_API void SetIncludeLeadingTrailingSpacing(bool bInIncludeLeadingTrailingSpacing);
 
+	/** Width divided by height that evenly sized list cells keep on the line axis; zero disables it. */
+	SLATE_API void SetEntryAspectRatio(float InEntryAspectRatio);
+
 	/** @return true if this non-tile list sizes its entries evenly from the allotted area and a fixed count */
 	SLATE_API bool ShouldSizeListItemsEvenly() const;
 

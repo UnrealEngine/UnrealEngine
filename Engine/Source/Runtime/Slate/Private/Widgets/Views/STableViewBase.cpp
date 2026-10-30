@@ -1514,6 +1514,14 @@ void STableViewBase::SetIncludeLeadingTrailingSpacing(bool bInIncludeLeadingTrai
 	}
 }
 
+void STableViewBase::SetEntryAspectRatio(float InEntryAspectRatio)
+{
+	if (ItemsPanel.IsValid())
+	{
+		ItemsPanel->SetEntryAspectRatio(InEntryAspectRatio);
+	}
+}
+
 bool STableViewBase::ShouldSizeListItemsEvenly() const
 {
 	return ItemsPanel.IsValid() && ItemsPanel->ShouldSizeListItemsEvenly();
