@@ -38,6 +38,15 @@ namespace UE::UnrealConsole
 	 */
 	void ApplyRenderingSettings();
 
+	/**
+	 * Tear down what EnsureRendering created, at the points FEngineLoop::Exit does: ShutdownRenderingBeforeModules once
+	 * the rendering thread has stopped and before modules shut down, ShutdownRHI after they have and before the task
+	 * graph shuts down. Left to static destruction, the pipeline state cache, the shader symbol exports and the shader
+	 * compiling thread outlive the statics they use. Both do nothing if no RHI was created. Called by Console's shutdown.
+	 */
+	void ShutdownRenderingBeforeModules();
+	void ShutdownRHI();
+
 	/** True once EnsureRendering has succeeded. */
 	bool IsRenderingAvailable();
 

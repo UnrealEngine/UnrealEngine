@@ -741,7 +741,6 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	LOG_TIME("process loaded classes");
 
 	GIsEditor = true;
-	GIsImportingT3D = true;
 	LOG_TIME("editor flags");
 
 	WorldPartitionEditorPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddRaw(this, &FUnrealConsole::LoadWorldPartitionEditorOnFirstLevelSave);
@@ -898,6 +897,7 @@ void FUnrealConsole::Shutdown()
 	UE::Virtualization::Shutdown();
 
 	ShutdownRenderingThread();
+	UE::UnrealConsole::ShutdownRenderingBeforeModules();
 
 	if (GCardRepresentationAsyncQueue != nullptr)
 	{
@@ -937,5 +937,6 @@ void FUnrealConsole::Shutdown()
 		GBackgroundPriorityThreadPool->Destroy();
 	}
 
+	UE::UnrealConsole::ShutdownRHI();
 	FTaskGraphInterface::Shutdown();
 }

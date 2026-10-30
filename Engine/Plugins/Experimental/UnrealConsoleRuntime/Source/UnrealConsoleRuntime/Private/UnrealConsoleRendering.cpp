@@ -17,6 +17,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "MeshCardBuild.h"
@@ -59,6 +60,9 @@ namespace UE::UnrealConsole
 	namespace Private
 	{
 		bool bRenderingAvailable = false;
+
+		// Set once RHIInit has run, whether or not the bring-up then succeeded: what it created needs tearing down either way.
+		bool bCreatedRHI = false;
 
 		// Set when RHIInit ran but gave no RHI that can render. An RHI cannot be torn down and created again, so this is final.
 		const TCHAR* FinalFailureReason = nullptr;
@@ -321,6 +325,37 @@ namespace UE::UnrealConsole
 		return Private::bRenderingAvailable;
 	}
 
+	void ShutdownRenderingBeforeModules()
+	{
+		if (!Private::bCreatedRHI)
+		{
+			return;
+		}
+		// What UEditorEngine::PreExit does, which the minimal engine doesn't reach: finishes the shader symbol exports,
+		// whose events otherwise outlive the event pool
+		if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())
+		{
+			ShutdownShaderCompilers(TargetPlatformManager->GetActiveTargetPlatforms());
+		}
+		ShutdownGlobalShaderMap();
+
+		// FEngineLoop::AppPreExit deletes these; left running, the compiling thread outlives the statics it uses
+		delete GShaderCompilingManager;
+		GShaderCompilingManager = nullptr;
+		delete GShaderCompilerStats;
+		GShaderCompilerStats = nullptr;
+	}
+
+	void ShutdownRHI()
+	{
+		if (Private::bCreatedRHI)
+		{
+			RHIExit();
+			Private::bCreatedRHI = false;
+			Private::bRenderingAvailable = false;
+		}
+	}
+
 	void ApplyRenderingSettings()
 	{
 		// Same order as FEngineLoop::PreInit; its streaming, garbage collection and network settings are left to the boot.
@@ -400,6 +435,7 @@ namespace UE::UnrealConsole
 
 		StepStart = FPlatformTime::Seconds();
 		RHIInit(/*bHasEditorToken*/ false);
+		bCreatedRHI = GDynamicRHI != nullptr;
 		LogStep(*FString::Printf(TEXT("RHIInit (%ls)"), GDynamicRHI ? GDynamicRHI->GetName() : TEXT("none")), StepStart);
 		if (!GDynamicRHI || GUsingNullRHI)
 		{
