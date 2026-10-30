@@ -1715,6 +1715,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			ReflectionsColor = RenderLumenReflections(
 				GraphBuilder,
 				View,
+				ViewIndex,
 				SceneTextures,
 				LumenFrameTemporaries,
 				MeshSDFGridParameters,

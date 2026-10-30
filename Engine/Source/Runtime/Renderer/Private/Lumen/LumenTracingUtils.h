@@ -17,6 +17,12 @@ namespace LumenRadianceCache { class FRadianceCacheInputs; }
 class FViewFamilyInfo;
 class FViewInfo;
 
+enum class ELumenScreenTracingSource
+{
+	SceneColor,
+	AntialiasedSceneColorWithTranslucency
+};
+
 class FHemisphereDirectionSampleGenerator
 {
 public:
@@ -207,7 +213,11 @@ extern FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View,
 	const FSceneTextures& SceneTextures,
-	EHZBType HZBType = EHZBType::ClosestHZB);
+	EHZBType HZBType = EHZBType::ClosestHZB,
+	TOptional<ELumenScreenTracingSource> ScreenTracingSourceOverride = NullOpt,
+	FRDGTextureRef ClosestHZBOverride = nullptr,
+	FRDGTextureRef FurthestHZBOverride = nullptr,
+	FRDGTextureRef PrevDepthOverride = nullptr);
 
 namespace LumenIrradianceFieldGather
 {

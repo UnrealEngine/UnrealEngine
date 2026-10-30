@@ -1036,6 +1036,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
+	int32 ViewIndex,
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& LumenFrameTemporaries, 
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData)
@@ -1055,6 +1056,7 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 		FRDGTextureRef ReflectionTexture = RenderLumenReflections(
 			GraphBuilder,
 			View,
+			ViewIndex,
 			SceneTextures,
 			LumenFrameTemporaries,
 			MeshSDFGridParameters,

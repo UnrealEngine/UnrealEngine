@@ -41,6 +41,7 @@ class FViewInfo;
 class FViewUniformShaderParameters;
 class FRDGScatterUploadBuilder;
 struct FLumenPageTableEntry;
+struct FTranslucencyVelocityContext;
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER(uint32, NumCards)
@@ -1062,6 +1063,10 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT ReservoirTraceHitDistance;
 	FLumenSharedRT ReservoirTraceHitNormal;
 	FLumenSharedRT ReservoirWeights;
+
+	FTranslucencyVelocityContext* TranslucencyVelocityContext = nullptr;
+	TArrayView<FRDGTextureRef> TranslucencyClosestHZBs;
+	TArrayView<FRDGTextureRef> TranslucencyFurthestHZBs;
 
 	// Optional debug data enabled with stats visualization
 	// Contains cursor point cards information

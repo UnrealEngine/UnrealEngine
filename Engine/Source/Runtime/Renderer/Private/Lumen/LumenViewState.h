@@ -183,6 +183,8 @@ public:
 	TRefCountPtr<IPooledRenderTarget> SpecularAndSecondMomentHistory;
 	TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistory;
 
+	TRefCountPtr<IPooledRenderTarget> DepthWithTranslucencyHistory;
+
 	uint32 HistoryFrameIndex = 0;
 	FIntRect HistoryViewRect = FIntRect(0, 0, 0, 0);
 	FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
@@ -194,6 +196,7 @@ public:
 	{
 		SpecularAndSecondMomentHistory.SafeRelease();
 		NumFramesAccumulatedHistory.SafeRelease();
+		DepthWithTranslucencyHistory.SafeRelease();
 	}
 
 #if WITH_MGPU
@@ -204,6 +207,7 @@ public:
 
 		TRANSFER_LUMEN_RESOURCE(SpecularAndSecondMomentHistory);
 		TRANSFER_LUMEN_RESOURCE(NumFramesAccumulatedHistory);
+		TRANSFER_LUMEN_RESOURCE(DepthWithTranslucencyHistory);
 
 		#undef TRANSFER_LUMEN_RESOURCE
 	}

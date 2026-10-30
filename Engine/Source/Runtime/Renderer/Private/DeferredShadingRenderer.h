@@ -773,6 +773,7 @@ private:
 	FRDGTextureRef RenderLumenReflections(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
+		int32 ViewIndex,
 		const FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		const class FLumenMeshSDFGridParameters& MeshSDFGridParameters,
@@ -799,6 +800,7 @@ private:
 	void RenderLumenFrontLayerTranslucencyReflections(
 		FRDGBuilder& GraphBuilder,
 		FViewInfo& View,
+		int32 ViewIndex,
 		const FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries, 
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData);
