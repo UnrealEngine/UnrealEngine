@@ -3,6 +3,7 @@
 #include "RequiredProgramMainCPPInclude.h"
 
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "Misc/CString.h"
 #include "HAL/PlatformTime.h"
@@ -163,6 +164,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		LLM(FLowLevelMemTracker::Get().ProcessCommandLine(FCommandLine::Get()));
 		RequestEngineExit(TEXT("Exiting"));
+		// There is no UEngine to broadcast this. The UBA controller stops its job dispatcher on it, which still sends
+		// HTTP requests to Horde and must finish before UnloadModulesAtShutdown unloads the HTTP module.
+		FCoreDelegates::OnEnginePreExit.Broadcast();
 		FEngineLoop::AppPreExit();
 		FModuleManager::Get().UnloadModulesAtShutdown();
 		FEngineLoop::AppExit();
