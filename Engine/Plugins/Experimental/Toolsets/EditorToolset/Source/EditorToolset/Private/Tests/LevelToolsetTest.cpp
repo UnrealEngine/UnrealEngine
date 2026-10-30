@@ -1022,7 +1022,7 @@ void FLevelToolsetSpec::Define()
 			// A fixture in its own sandbox folder: IsAssetVisible accepts an asset whose folder is hidden when one of its
 			// Content Browser aliases is not, and UEFN aliases /Engine/BasicShapes/Cube under /All/Fortnite/Meshes/BasicShapes.
 			const FString Folder = Sandbox->UniqueSubfolder(TEXT("HiddenAsset"));
-			UBlueprint* Blueprint = UBlueprintToolset::Create(Folder, TEXT("HiddenAsset"), AActor::StaticClass());
+			UBlueprint* Blueprint = UBlueprintEditorLibrary::CreateBlueprintAssetWithParent(Folder / TEXT("HiddenAsset"), AActor::StaticClass());
 			if (!TestNotNull(TEXT("Blueprint created"), Blueprint))
 			{
 				return;
@@ -1044,7 +1044,7 @@ void FLevelToolsetSpec::Define()
 		It(TEXT("AddToSceneFromAsset judges a Blueprint class path through its Blueprint's folder"), [this]()
 		{
 			const FString Folder = Sandbox->UniqueSubfolder(TEXT("HiddenBlueprint"));
-			UBlueprint* Blueprint = UBlueprintToolset::Create(Folder, TEXT("HiddenBlueprint"), AActor::StaticClass());
+			UBlueprint* Blueprint = UBlueprintEditorLibrary::CreateBlueprintAssetWithParent(Folder / TEXT("HiddenBlueprint"), AActor::StaticClass());
 			if (!TestNotNull(TEXT("Blueprint created"), Blueprint) || !TestNotNull(TEXT("Class generated"), Blueprint->GeneratedClass.Get()))
 			{
 				return;
