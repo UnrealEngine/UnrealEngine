@@ -23,6 +23,7 @@
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGTagHelpers.h"
 #include "Utils/PCGGraphExecutionLogging.h"
+#include "Utils/PCGLogErrors.h"
 
 #include "Algo/AnyOf.h"
 #include "Engine/World.h"
@@ -152,6 +153,53 @@ namespace PCGDataFromActorHelpers
 
 		return PCGComponents;
 	}
+
+	/**
+	 * Data copied from a PCG component that matches no output pin of the node (default, expected or single point) is either routed to the default output pin,
+	 * tagged with its original pin label, or discarded, depending on the settings. Returns false if the data must be discarded.
+	 */
+	static bool ResolveComponentDataPin(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const AActor* Actor, FPCGTaggedData& InOutTaggedData)
+	{
+		if (InOutTaggedData.Pin == PCGPinConstants::DefaultOutputLabel
+			|| Settings->ExpectedPins.Contains(InOutTaggedData.Pin)
+			|| (Settings->bAlsoOutputSinglePointData && InOutTaggedData.Pin == PCGDataFromActorConstants::SinglePointPinLabel))
+		{
+			return true;
+		}
+
+		if (Settings->bRouteUnmatchedPinsToDefaultPin)
+		{
+			if (Settings->bWarnOnUnmatchedPins)
+			{
+				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("UnmatchedPinRouted", "Actor '{0}' has data from output pin '{1}', which matches no expected pin. It was routed to the default output pin."),
+					FText::FromString(Actor->GetActorNameOrLabel()),
+					FText::FromName(InOutTaggedData.Pin)), Context);
+			}
+
+			if (InOutTaggedData.Pin != NAME_None)
+			{
+				InOutTaggedData.Tags.Add(InOutTaggedData.Pin.ToString());
+			}
+
+			InOutTaggedData.Pin = PCGPinConstants::DefaultOutputLabel;
+			return true;
+		}
+
+		// When the default output pin is the only output pin, all the output data ends up on it.
+		if (Settings->ExpectedPins.IsEmpty() && !Settings->bAlsoOutputSinglePointData)
+		{
+			return true;
+		}
+
+		if (Settings->bWarnOnUnmatchedPins)
+		{
+			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("UnmatchedPinDiscarded", "Actor '{0}' has data from output pin '{1}', which matches no expected pin. It was discarded: add it to the expected pins, or enable 'Route Unmatched Pins To Default Pin'."),
+				FText::FromString(Actor->GetActorNameOrLabel()),
+				FText::FromName(InOutTaggedData.Pin)), Context);
+		}
+
+		return false;
+	}
 }
 
 #if WITH_EDITOR
@@ -243,6 +291,16 @@ bool UPCGDataFromActorSettings::DisplayModeSettings() const
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif
+
+UPCGDataFromActorSettings::UPCGDataFromActorSettings()
+{
+	// Only new nodes route unmatched pins by default, so that existing graphs keep producing the same data.
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		bRouteUnmatchedPinsToDefaultPin = true;
+		bWarnOnUnmatchedPins = false;
+	}
+}
 
 void UPCGDataFromActorSettings::PostLoad()
 {
@@ -1067,7 +1125,13 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 			{
 				if (ensure(TaggedData.Data))
 				{
-					FPCGTaggedData& DuplicatedTaggedData = Outputs.Add_GetRef(TaggedData);
+					FPCGTaggedData OutputTaggedData = TaggedData;
+					if (!PCGDataFromActorHelpers::ResolveComponentDataPin(Context, Settings, FoundActor, OutputTaggedData))
+					{
+						continue;
+					}
+
+					FPCGTaggedData& DuplicatedTaggedData = Outputs.Add_GetRef(MoveTemp(OutputTaggedData));
 
 					// In cases where the owner of the data (component -> owner) isn't in the main world, we MUST duplicate the data, otherwise we'll cause reference leaks in the cache.
 #if WITH_EDITOR
@@ -1080,15 +1144,6 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 					// Use stable/canonical grid size for tags.
 					const EPCGHiGenGrid UnscaledGrid = PCGDataFromActorHelpers::GetUnscaledGenerationGrid(Component);
 					DuplicatedTaggedData.Tags.Add(PCGDataFromActorConstants::PCGComponentDataGridSizeTagPrefix + FString::FromInt(PCGHiGenGrid::GridToGridSize(UnscaledGrid)));
-
-					// Add some logging if we have un-expected output pin
-					if (DuplicatedTaggedData.Pin != PCGPinConstants::DefaultOutputLabel && !Settings->ExpectedPins.IsEmpty() && !Settings->ExpectedPins.Contains(TaggedData.Pin))
-					{
-						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidComponentOutputPinPCGComponentData", "Component '{0}' on actor '{1}' has data from an unexpected output pin: '{2}'.\nMaybe the data is outdated, try regenerate this component to refresh its output data"),
-							FText::FromString(Component->GetName()),
-							FText::FromString(PCGLog::GetExecutionSourceName(Component, /*bUseLabel=*/true)),
-							FText::FromName(TaggedData.Pin)), Context);
-					}
 				}
 			}
 		}
@@ -1100,7 +1155,13 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 			{
 				if (ensure(TaggedData.Data))
 				{
-					FPCGTaggedData& DuplicatedTaggedData = Outputs.Add_GetRef(TaggedData);
+					FPCGTaggedData OutputTaggedData = TaggedData;
+					if (!PCGDataFromActorHelpers::ResolveComponentDataPin(Context, Settings, FoundActor, OutputTaggedData))
+					{
+						continue;
+					}
+
+					FPCGTaggedData& DuplicatedTaggedData = Outputs.Add_GetRef(MoveTemp(OutputTaggedData));
 
 					// In cases where the owner of the data (component -> owner) isn't in the main world, we MUST duplicate the data, otherwise we'll cause reference leaks in the cache.
 #if WITH_EDITOR
@@ -1112,15 +1173,6 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 					
 					//todo_pcg Should we add the grid size tags from the owner'component?
 					//  DuplicatedTaggedData.Tags.Add(PCGDataFromActorConstants::PCGComponentDataGridSizeTagPrefix + FString::FromInt(PCGHiGenGrid::GridToGridSize(Component->GetGenerationGrid())));
-
-					// Add some logging if we have un-expected output pin
-					if (DuplicatedTaggedData.Pin != PCGPinConstants::DefaultOutputLabel && !Settings->ExpectedPins.IsEmpty() && !Settings->ExpectedPins.Contains(TaggedData.Pin))
-					{
-						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidIsolatedActorOutputPinPCGComponentData", 
-							"Isolated actor '{0}' has data from an unexpected output pin: '{1}'.\nMaybe the data is outdated, try regenerate this component to refresh its output data"),
-							FText::FromName(FoundActor->GetFName()),
-							FText::FromName(TaggedData.Pin)), Context);
-					}
 				}
 			}
 			
