@@ -117,7 +117,7 @@ namespace UE::StylusInput::Wintab
 				Buffer.Reset(new TCHAR[Size]);
 			}
 
-			Buffer[0] = 0;
+			FMemory::Memzero(Buffer.Get(), SizeInBytes());
 
 			return Buffer.Get();
 		}
