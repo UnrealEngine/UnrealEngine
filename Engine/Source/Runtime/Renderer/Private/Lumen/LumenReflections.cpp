@@ -357,6 +357,16 @@ float GetLumenReflectionContrast()
 
 namespace LumenReflections
 {
+	uint32 GetStateFrameIndex(const FSceneViewState* ViewState)
+	{
+		if (GVarLumenReflectionsFixedStateFrameIndex.GetValueOnRenderThread() >= 0 && !StochasticLighting::IsStateFrameIndexOverridden())
+		{
+			return GVarLumenReflectionsFixedStateFrameIndex.GetValueOnRenderThread();
+		}
+
+		return StochasticLighting::GetStateFrameIndex(ViewState);
+	}
+
 	int32 GetMaxFramesAccumulated()
 	{
 		return FMath::Max(CVarLumenReflectionTemporalMaxFramesAccumulated.GetValueOnRenderThread(), 1);
@@ -1339,15 +1349,9 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, ReflectionTracingParameters.ReflectionsCompositeParameters);
 		ReflectionTracingParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 		ReflectionTracingParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		uint32 StateFrameIndex = View.ViewState ? View.ViewState->GetFrameIndex() : 0;
-		if (GVarLumenReflectionsFixedStateFrameIndex.GetValueOnRenderThread() >= 0)
-		{
-			StateFrameIndex = GVarLumenReflectionsFixedStateFrameIndex.GetValueOnRenderThread();
-		}
-
-		ReflectionTracingParameters.ReflectionsStateFrameIndex = StateFrameIndex;
-		ReflectionTracingParameters.ReflectionsStateFrameIndexMod8 = StateFrameIndex % 8;
-		ReflectionTracingParameters.ReflectionsRayDirectionFrameIndex = StateFrameIndex % FMath::Max(CVarLumenReflectionTemporalMaxRayDirections.GetValueOnRenderThread(), 1);
+		ReflectionTracingParameters.ReflectionsStateFrameIndex = LumenReflections::GetStateFrameIndex(View.ViewState);
+		ReflectionTracingParameters.ReflectionsStateFrameIndexMod8 = ReflectionTracingParameters.ReflectionsStateFrameIndex % 8;
+		ReflectionTracingParameters.ReflectionsRayDirectionFrameIndex = ReflectionTracingParameters.ReflectionsStateFrameIndex % FMath::Max(CVarLumenReflectionTemporalMaxRayDirections.GetValueOnRenderThread(), 1);
 	}
 
 	FRDGBufferRef VisualizeTracesData = nullptr;
@@ -2005,15 +2009,9 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		LumenReflections::SetupCompositeParameters(View, GetViewPipelineState(View).ReflectionsMethod, ReflectionTracingParameters.ReflectionsCompositeParameters);
 		ReflectionTracingParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 		ReflectionTracingParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		uint32 StateFrameIndex = View.ViewState ? View.ViewState->GetFrameIndex() : 0;
-		if (GVarLumenReflectionsFixedStateFrameIndex.GetValueOnRenderThread() >= 0)
-		{
-			StateFrameIndex = GVarLumenReflectionsFixedStateFrameIndex.GetValueOnRenderThread();
-		}
-
-		ReflectionTracingParameters.ReflectionsStateFrameIndex = StateFrameIndex;
-		ReflectionTracingParameters.ReflectionsStateFrameIndexMod8 = StateFrameIndex % 8;
-		ReflectionTracingParameters.ReflectionsRayDirectionFrameIndex = StateFrameIndex % FMath::Max(CVarLumenReflectionTemporalMaxRayDirections.GetValueOnRenderThread(), 1);
+		ReflectionTracingParameters.ReflectionsStateFrameIndex = LumenReflections::GetStateFrameIndex(View.ViewState);
+		ReflectionTracingParameters.ReflectionsStateFrameIndexMod8 = ReflectionTracingParameters.ReflectionsStateFrameIndex % 8;
+		ReflectionTracingParameters.ReflectionsRayDirectionFrameIndex = ReflectionTracingParameters.ReflectionsStateFrameIndex % FMath::Max(CVarLumenReflectionTemporalMaxRayDirections.GetValueOnRenderThread(), 1);
 	}
 
 	FRDGBufferRef VisualizeTracesData = nullptr;
