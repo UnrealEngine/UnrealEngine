@@ -507,13 +507,13 @@ void UBinkMediaPlayer::InitializePlayer()
 		}
 	}
 
-	// A duplicate shows the same playback as the movie's other users, so opening it never changes that playback's looping, play or pause; only explicit calls on any of its players do.
+	SetLooping(Looping);
+
+	// A duplicate shows the same playback as the movie's other users, so opening it never starts or pauses that playback.
 	if (bIsDuplicate)
 	{
 		return;
 	}
-
-	SetLooping(Looping);
 
 	// Bink only decodes players that are playing, so leave it playing until Tick sees the first frame.
 	bPrimingFirstFrame = bnk && !StartImmediately && PrimeFirstFrame;
