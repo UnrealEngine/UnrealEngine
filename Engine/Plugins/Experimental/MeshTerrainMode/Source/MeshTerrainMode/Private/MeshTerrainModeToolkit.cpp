@@ -848,6 +848,7 @@ TSharedRef<SWidget> FMeshTerrainModeToolkit::GetPresetCreateButtonContent()
 
 		auto OpenNewPresetDialog = [this]()
 	{
+		ResolveCurrentPresetCollection();
 		NewPresetLabel.Empty();
 		NewPresetTooltip.Empty();
 
@@ -855,6 +856,8 @@ TSharedRef<SWidget> FMeshTerrainModeToolkit::GetPresetCreateButtonContent()
 		SGenericDialogWidget::FArguments FolderDialogArguments;
 		FolderDialogArguments.OnOkPressed_Lambda([this]()
 			{
+				// A collection picked in the dialog may not load
+				ResolveCurrentPresetCollection();
 				CreateNewPresetInCollection(NewPresetLabel,
 					CurrentPresetPath,
 					NewPresetTooltip,
@@ -1142,6 +1145,25 @@ void FMeshTerrainModeToolkit::HandlePresetAssetChanged(const FAssetData& InAsset
 	
 }
 
+void FMeshTerrainModeToolkit::ResolveCurrentPresetCollection()
+{
+	if (!CurrentPresetPath.IsAsset())
+	{
+		return;
+	}
+
+	UInteractiveToolsPresetCollectionAsset* Collection = Cast<UInteractiveToolsPresetCollectionAsset>(CurrentPresetPath.TryLoad());
+	if (IsValid(Collection))
+	{
+		CurrentPresetLabel = Collection->CollectionLabel;
+	}
+	else
+	{
+		// Deleted after it was picked, or a picker entry that does not load; fall back to the default collection
+		HandlePresetAssetChanged(FAssetData());
+	}
+}
+
 bool FMeshTerrainModeToolkit::HandleFilterPresetAsset(const FAssetData& InAssetData)
 {
 	return false;
@@ -1177,7 +1199,7 @@ void FMeshTerrainModeToolkit::LoadPresetFromCollection(const int32 PresetIndex, 
 
 void FMeshTerrainModeToolkit::CreateNewPresetInCollection(const FString& PresetLabel, FSoftObjectPath CollectionPath, const FString& ToolTip, FSlateIcon Icon)
 {
-	FMeshTerrainModeToolkitLocals::ExecuteWithPresetAndTool(*OwningEditorMode, EToolSide::Left, CurrentPresetPath,
+	FMeshTerrainModeToolkitLocals::ExecuteWithPresetAndTool(*OwningEditorMode, EToolSide::Left, CollectionPath,
 	[this, PresetLabel, ToolTip, Icon, CollectionPath](UInteractiveToolsPresetCollectionAsset& Preset, UInteractiveTool& Tool) {
 
 		TArray<UObject*> PropertySets = Tool.GetToolProperties();

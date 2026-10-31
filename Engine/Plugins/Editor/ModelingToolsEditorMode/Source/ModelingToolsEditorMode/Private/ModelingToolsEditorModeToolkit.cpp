@@ -1197,6 +1197,7 @@ TSharedRef<SWidget> FModelingToolsEditorModeToolkit::GetPresetCreateButtonConten
 
 		auto OpenNewPresetDialog = [this]()
 	{
+		ResolveCurrentPresetCollection();
 		NewPresetLabel.Empty();
 		NewPresetTooltip.Empty();
 
@@ -1204,6 +1205,8 @@ TSharedRef<SWidget> FModelingToolsEditorModeToolkit::GetPresetCreateButtonConten
 		SGenericDialogWidget::FArguments FolderDialogArguments;
 		FolderDialogArguments.OnOkPressed_Lambda([this]()
 			{
+				// A collection picked in the dialog may not load
+				ResolveCurrentPresetCollection();
 				CreateNewPresetInCollection(NewPresetLabel,
 					CurrentPresetPath,
 					NewPresetTooltip,
@@ -1491,6 +1494,25 @@ void FModelingToolsEditorModeToolkit::HandlePresetAssetChanged(const FAssetData&
 	
 }
 
+void FModelingToolsEditorModeToolkit::ResolveCurrentPresetCollection()
+{
+	if (!CurrentPresetPath.IsAsset())
+	{
+		return;
+	}
+
+	UInteractiveToolsPresetCollectionAsset* Collection = Cast<UInteractiveToolsPresetCollectionAsset>(CurrentPresetPath.TryLoad());
+	if (IsValid(Collection))
+	{
+		CurrentPresetLabel = Collection->CollectionLabel;
+	}
+	else
+	{
+		// Deleted after it was picked, or a picker entry that does not load; fall back to the default collection
+		HandlePresetAssetChanged(FAssetData());
+	}
+}
+
 bool FModelingToolsEditorModeToolkit::HandleFilterPresetAsset(const FAssetData& InAssetData)
 {
 	return false;
@@ -1526,7 +1548,7 @@ void FModelingToolsEditorModeToolkit::LoadPresetFromCollection(const int32 Prese
 
 void FModelingToolsEditorModeToolkit::CreateNewPresetInCollection(const FString& PresetLabel, FSoftObjectPath CollectionPath, const FString& ToolTip, FSlateIcon Icon)
 {
-	FModelingToolsEditorModeToolkitLocals::ExecuteWithPresetAndTool(*OwningEditorMode, EToolSide::Left, CurrentPresetPath,
+	FModelingToolsEditorModeToolkitLocals::ExecuteWithPresetAndTool(*OwningEditorMode, EToolSide::Left, CollectionPath,
 	[this, PresetLabel, ToolTip, Icon, CollectionPath](UInteractiveToolsPresetCollectionAsset& Preset, UInteractiveTool& Tool) {
 
 		TArray<UObject*> PropertySets = Tool.GetToolProperties();

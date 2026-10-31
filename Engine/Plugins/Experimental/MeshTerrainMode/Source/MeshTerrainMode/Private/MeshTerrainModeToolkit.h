@@ -265,6 +265,8 @@ private:
 
 	FString GetCurrentPresetPath() const { return CurrentPresetPath.GetAssetPathString(); }
 	void HandlePresetAssetChanged(const FAssetData& InAssetData);
+	// Falls back to the default collection when the remembered one no longer loads, else refreshes its label
+	void ResolveCurrentPresetCollection();
 	bool HandleFilterPresetAsset(const FAssetData& InAssetData);
 	
 	void RebuildPresetListForTool(bool bSettingsOpened);
