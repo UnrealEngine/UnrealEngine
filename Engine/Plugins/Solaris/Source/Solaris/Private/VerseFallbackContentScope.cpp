@@ -65,20 +65,6 @@ namespace
 #endif
 		return ProcessScope.Get(GetTransientPackage());
 	}
-
-	// The Blueprint VM's inner entry for the dialect entry thunk: the script function's bytecode, through
-	// UObject::ProcessInternal as UFunction::Bind left it. A Verse runtime error on the Blueprint VM
-	// (Verse::RaiseVerseRuntimeError) terminates the active content scope and aborts the top script frame
-	// (EBlueprintExceptionType::AbortExecution). The abort reaches this frame from any script frame it called
-	// (ProcessScriptFunction passes it up), and ProcessInternal zeroes the return value of an aborted frame. It is an error
-	// of this call only if the scope the call ran under was terminated: an abort for another reason (a Blueprint
-	// exception), or from a nested entry under another actor's scope, is not.
-	BPVerseDialect::EEntryResult RunScriptFunction(FNativeFuncPtr ProcessInternal, UObject* Context, FFrame& Stack, RESULT_DECL)
-	{
-		ProcessInternal(Context, Stack, RESULT_PARAM);
-		const bool bError = Stack.bAbortingExecution && verse::FContentScopeGuard::IsActive() && verse::FContentScopeGuard::GetActiveScope()->WasTerminated();
-		return bError ? BPVerseDialect::EEntryResult::Error : BPVerseDialect::EEntryResult::Completed;
-	}
 }
 
 const TSharedRef<verse::FContentScope>& GetActiveOrFallbackScope()
@@ -94,10 +80,6 @@ const TSharedRef<verse::FContentScope>* TryGetEntryScope()
 void Startup()
 {
 	ActorContentScopes::Startup();
-	// The dialect entry thunk resolves its scope here and runs the Blueprint VM's inner entry. Kept past Shutdown: a
-	// thunk installed on a class that outlives the module still reaches the process scope, as it did when it called this
-	// file directly.
-	BPVerseDialect::SetEntryHooks({ &TryGetEntryScope, &RunScriptFunction });
 
 #if WITH_ENGINE
 	TickStartHandle = FWorldDelegates::OnWorldTickStart.AddLambda([](UWorld* World, ELevelTick, float)

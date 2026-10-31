@@ -2,9 +2,9 @@
 
 #include "VerseScriptReflection.h"
 
-#include "BPVerseInteropBindingRules.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "SolarisLatentTask.h"
 #include "UObject/Class.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
@@ -79,6 +79,167 @@ DEFINE_LOG_CATEGORY_STATIC(LogVerseScriptReflection, Log, All);
 
 namespace Verse::ScriptReflection
 {
+
+bool IsInputParameter(const FProperty* Parameter)
+{
+	return !Parameter->HasAnyPropertyFlags(CPF_ReturnParm)
+		&& (!Parameter->HasAnyPropertyFlags(CPF_OutParm) || Parameter->HasAnyPropertyFlags(CPF_ReferenceParm));
+}
+
+bool IsOutputParameter(const FProperty* Parameter)
+{
+	return !Parameter->HasAnyPropertyFlags(CPF_ReturnParm | CPF_ConstParm) && Parameter->HasAnyPropertyFlags(CPF_OutParm);
+}
+
+#if WITH_EDITORONLY_DATA
+namespace
+{
+	int32 CVar_Verse_Reflection_DevelopmentMode = -1;
+	FAutoConsoleVariableRef CVarDevelopmentMode(
+		TEXT("verse.reflection.DevelopmentMode"),
+		CVar_Verse_Reflection_DevelopmentMode,
+		TEXT("Whether reflected calls to DevelopmentOnly functions are compiled. -1: Blueprint's rule (compiled outside the cook commandlet, ")
+		TEXT("and under it when the cooker setting bCompileBlueprintsInDevelopmentMode is on). 0: compiled to nothing. 1: compiled."));
+
+	bool IsNamedBy(const UFunction& Function, const TCHAR* Key, const FString& Name)
+	{
+		const FString* Value = Function.FindMetaData(Key);
+		return Value != nullptr && *Value == Name;
+	}
+
+	bool IsListedBy(const UFunction& Function, const TCHAR* Key, const FString& Name)
+	{
+		const FString* Value = Function.FindMetaData(Key);
+		if (Value == nullptr)
+		{
+			return false;
+		}
+		TArray<FString> Names;
+		Value->ParseIntoArray(Names, TEXT(","));
+		for (FString& Listed : Names)
+		{
+			Listed.TrimStartAndEndInline();
+			if (Listed == Name)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Whether Blueprint's pin default for the parameter (UEdGraphSchema_K2::FindFunctionParameterDefaultValue: the
+	// `meta=(<Name>=...)` value, else the C++ default UHT records as `CPP_Default_<Name>`) is absent or the type's zero in
+	// UHT's spelling: "false", a zero number, "None" for an object or a name, an empty string or text. An enumerator is
+	// never taken for zero.
+	bool HasZeroDefault(const UFunction& Function, const FProperty& Parameter)
+	{
+		const FString* Default = Function.FindMetaData(*Parameter.GetName());
+		if (Default == nullptr)
+		{
+			Default = Function.FindMetaData(*(TEXT("CPP_Default_") + Parameter.GetName()));
+		}
+		if (Default == nullptr)
+		{
+			return true;
+		}
+		const FString Text = Default->TrimStartAndEnd();
+		if (Parameter.IsA<FBoolProperty>())
+		{
+			return Text == TEXT("false");
+		}
+		if (Parameter.IsA<FEnumProperty>() || (Parameter.IsA<FByteProperty>() && CastFieldChecked<FByteProperty>(&Parameter)->Enum))
+		{
+			return false;
+		}
+		if (Parameter.IsA<FNumericProperty>())
+		{
+			return Text.IsNumeric() && FCString::Atod(*Text) == 0.0;
+		}
+		if (Parameter.IsA<FNameProperty>() || Parameter.IsA<FObjectPropertyBase>() || Parameter.IsA<FInterfaceProperty>())
+		{
+			return Text == TEXT("None");
+		}
+		if (Parameter.IsA<FStrProperty>() || Parameter.IsA<FTextProperty>())
+		{
+			return Text.IsEmpty();
+		}
+		return false;
+	}
+}
+#endif
+
+EHiddenParameter GetHiddenParameter(const UFunction& Function, const FProperty& Parameter)
+{
+	if (!IsInputParameter(&Parameter) || IsOutputParameter(&Parameter))
+	{
+		return EHiddenParameter::None;
+	}
+	if (Verse::LatentTask::IsLatentInfoParameter(Function, Parameter))
+	{
+		return EHiddenParameter::LatentInfo;
+	}
+#if WITH_EDITORONLY_DATA
+	const FString Name = Parameter.GetName();
+	if (IsNamedBy(Function, TEXT("WorldContext"), Name))
+	{
+		return EHiddenParameter::WorldContext;
+	}
+	const bool bHidden = IsListedBy(Function, TEXT("HidePin"), Name) || IsListedBy(Function, TEXT("InternalUseParam"), Name);
+	if (!bHidden || IsNamedBy(Function, TEXT("DefaultToSelf"), Name))
+	{
+		return EHiddenParameter::None;
+	}
+	return HasZeroDefault(Function, Parameter) ? EHiddenParameter::Default : EHiddenParameter::None;
+#else
+	return EHiddenParameter::None;
+#endif
+}
+
+bool CanImplementInterface(const UClass& Interface)
+{
+#if WITH_EDITORONLY_DATA
+	if (Interface.HasMetaData(TEXT("CannotImplementInterfaceInBlueprint")))
+	{
+		return false;
+	}
+	static const FName IsBlueprintBase(TEXT("IsBlueprintBase"));
+	return !Interface.HasMetaDataHierarchical(IsBlueprintBase) || Interface.GetBoolMetaDataHierarchical(IsBlueprintBase);
+#else
+	return true;
+#endif
+}
+
+bool IsDevelopmentOnlyStripped(const UFunction& Function)
+{
+#if WITH_EDITORONLY_DATA
+	if (!Function.HasMetaData(TEXT("DevelopmentOnly")))
+	{
+		return false;
+	}
+	if (CVar_Verse_Reflection_DevelopmentMode >= 0)
+	{
+		return CVar_Verse_Reflection_DevelopmentMode == 0;
+	}
+	bool bCookInDevelopmentMode = true;
+	GConfig->GetBool(TEXT("/Script/UnrealEd.CookerSettings"), TEXT("bCompileBlueprintsInDevelopmentMode"), bCookInDevelopmentMode, GEngineIni);
+	return IsRunningCookCommandlet() && !bCookInDevelopmentMode;
+#else
+	return false;
+#endif
+}
+
+UFunction* FindBlueprintAccessor(const FProperty& Property, bool bSetter)
+{
+#if WITH_EDITORONLY_DATA
+	const FString* AccessorName = Property.FindMetaData(bSetter ? TEXT("BlueprintSetter") : TEXT("BlueprintGetter"));
+	const UClass* OwnerClass = Property.GetOwnerClass();
+	if (AccessorName != nullptr && !AccessorName->IsEmpty() && OwnerClass != nullptr)
+	{
+		return OwnerClass->FindFunctionByName(FName(**AccessorName));
+	}
+#endif
+	return nullptr;
+}
 
 #if WITH_VERSE_COMPILER
 
@@ -829,7 +990,7 @@ namespace Private
 		TSet<TPair<const uLang::CLogicalScope*, FName>> InProgress;
 		TSet<TPair<const uLang::CClass*, FName>> Members;              // Members created so far, by owning class.
 		TSet<const uLang::CClass*> FieldsDone;                         // Classes whose declarable fields all exist.
-		TMap<const uLang::CFunction*, BPVerseInterop::EDelegateOperation> DelegateOperations; // Cache that associates reflected functions to their delegate function type
+		TMap<const uLang::CFunction*, EDelegateOperation> DelegateOperations; // Cache that associates reflected functions to their delegate function type
 		TMap<const UFunction*, uLang::CClass*> DelegateTypes;          // Delegate signature -> the class standing for the delegate; null once known undeclarable.
 		TMap<const UFunction*, uLang::CClass*> DelegateParams;         // Delegate signature -> the class of its parameter struct; null likewise.
 	};
@@ -1001,7 +1162,7 @@ namespace Private
 	 * TArray, TMap and TOptional are `[]t`,
 	 * `[k]v` and `?t` of any mapped element type: a Verse array, map or option on this backend is the same FArrayProperty,
 	 * FMapProperty or FOptionalProperty, so a container of in-place elements is copied whole by EX_Let, and one whose
-	 * elements convert is copied element by element where it crosses (Verse::BPVerseInterop::ConvertValue, BPVerseInteropConversions.h).
+	 * elements convert is copied element by element where it crosses (FSolarisReflectedTypeConversions, SolarisUtilLibrary.h).
 	 * TSet is `[k]tuple()`, the keys of a map with no value: Verse has no set type, and a map's property class never matches
 	 * a set's, so a set is copied element by element at every crossing whatever its element type.
 	 *
@@ -1086,7 +1247,7 @@ namespace Private
 		{
 			// TScriptInterface<I>: the object, typed by the Verse interface and wrapped in an option by MapType, since a null
 			// interface is a null object. The interface pointer beside it is recomputed whenever a value crosses
-			// (Verse::BPVerseInterop's conversion table, the FInterfaceProperty row).
+			// (FSolarisReflectedTypeConversions, the FInterfaceProperty row).
 			return GetOrCreateClass(Build, InterfaceProperty->InterfaceClass);
 		}
 		if (Property->IsA<FSoftObjectProperty>())
@@ -1951,7 +2112,7 @@ namespace Private
 		TArray<const FProperty*> Inputs;
 		for (TFieldIterator<FProperty> ParamIt(&Signature, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
 		{
-			if (MapType(Build, *ParamIt) == nullptr || BPVerseInterop::IsOutputParameter(*ParamIt))
+			if (MapType(Build, *ParamIt) == nullptr || IsOutputParameter(*ParamIt))
 			{
 				UE_LOGF(LogVerseScriptReflection, Verbose, "Not declaring the delegate %ls: parameter `%ls` (%ls) has no Verse type or is an output.", *Signature.GetPathName(), *ParamIt->GetName(), *ParamIt->GetCPPType());
 				Build.DelegateParams.Add(&Signature, nullptr);
@@ -2026,27 +2187,27 @@ namespace Private
 	static void DeclareDelegateOperations(FStatelessBuild& Build, uLang::CModulePart& Part, uLang::CClass& DelegateType, const UFunction& Signature)
 	{
 		uLang::CSemanticProgram& Program = Part.GetProgram();
-		auto Declare = [&Build, &Part, &Program, &DelegateType, &Signature](const TCHAR* Verb, BPVerseInterop::EDelegateOperation Operation, const uLang::CTypeBase* ArgumentsType)
+		auto Declare = [&Build, &Part, &Program, &DelegateType, &Signature](const TCHAR* Verb, EDelegateOperation Operation, const uLang::CTypeBase* ArgumentsType)
 		{
 			const uLang::CUTF8String Name = Program._IntrinsicSymbols.MakeExtensionFieldOpName(MakeSymbol(Program, Verb));
 			uLang::CFunction& Function = DeclareFunction(Build, Part, nullptr, FULangConversionUtils::ULangStrToFString(Name), {TEXT("Delegate"), TEXT("Arguments")}, {&DelegateType, ArgumentsType}, &Program._voidType, uLang::EffectSets::FunctionDefault, /*bIsFinal*/ false);
 			Function._ExtensionFieldAccessorKind = uLang::EExtensionFieldAccessorKind::ExtensionMethod;
 			Build.DelegateOperations.Add(&Function, Operation);
 		};
-		Declare(TEXT("UnbindAll"), BPVerseInterop::EDelegateOperation::UnbindAll, MakeParamsType(Program, {}));
+		Declare(TEXT("UnbindAll"), EDelegateOperation::UnbindAll, MakeParamsType(Program, {}));
 		const uLang::CFunctionType* CallbackType = MapDelegateSignature(Build, &Signature);
 		if (CallbackType == nullptr)
 		{
 			return;
 		}
-		Declare(TEXT("Bind"), BPVerseInterop::EDelegateOperation::Bind, CallbackType);
-		Declare(TEXT("Unbind"), BPVerseInterop::EDelegateOperation::Unbind, CallbackType);
+		Declare(TEXT("Bind"), EDelegateOperation::Bind, CallbackType);
+		Declare(TEXT("Unbind"), EDelegateOperation::Unbind, CallbackType);
 		TArray<const uLang::CTypeBase*> InputTypes;
 		for (TFieldIterator<FProperty> ParamIt(&Signature, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
 		{
 			InputTypes.Add(MapType(Build, *ParamIt));
 		}
-		Declare(TEXT("Call"), BPVerseInterop::EDelegateOperation::Call, MakeParamsType(Program, InputTypes));
+		Declare(TEXT("Call"), EDelegateOperation::Call, MakeParamsType(Program, InputTypes));
 	}
 
 	/**
@@ -2218,7 +2379,7 @@ namespace Private
 	{
 		if (const FDelegateProperty* DelegateProperty = CastField<FDelegateProperty>(Param))
 		{
-			const bool bIsInputOnly = BPVerseInterop::IsInputParameter(Param) && !BPVerseInterop::IsOutputParameter(Param);
+			const bool bIsInputOnly = IsInputParameter(Param) && !IsOutputParameter(Param);
 			return bIsInputOnly ? MapDelegateSignature(Build, DelegateProperty->SignatureFunction) : nullptr;
 		}
 		return MapType(Build, Param);
@@ -2269,7 +2430,7 @@ namespace Private
 		const bool bIsPure = Function.HasAnyFunctionFlags(FUNC_BlueprintPure);
 		// A Blueprint latent function is a `<suspends>` function: the call is a task that is its own latent callback target
 		// (SolarisLatentTask.h).
-		const bool bIsLatent = BPVerseInterop::IsLatentFunction(Function);
+		const bool bIsLatent = Verse::LatentTask::IsLatentFunction(Function);
 		if (bIsLatent && (bIsPure || Program._suspendsClass == nullptr))
 		{
 			UE_LOGF(LogVerseScriptReflection, Verbose, "Not declaring %ls: a latent function is `<suspends>`, which a pure function cannot be.", *Function.GetPathName());
@@ -2281,7 +2442,7 @@ namespace Private
 		for (TFieldIterator<FProperty> ParamIt(&Function, EFieldIterationFlags::None); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
 		{
 			const FProperty* Param = *ParamIt;
-			if (BPVerseInterop::GetHiddenParameter(Function, *Param) != BPVerseInterop::EHiddenParameter::None)
+			if (GetHiddenParameter(Function, *Param) != EHiddenParameter::None)
 			{
 				continue; // Not a Verse parameter: the call supplies it (FCodeGenerator::EmitReflectedInvocationImpl, ULatentCallTask::Update).
 			}
@@ -2296,17 +2457,18 @@ namespace Private
 				Results.Insert(Type, 0);
 				continue;
 			}
-			if (BPVerseInterop::IsInputParameter(Param))
+			if (IsInputParameter(Param))
 			{
 				ParamNames.Add(SanitizeParameterName(Param->GetName(), ParamTypes.Num()));
 				ParamTypes.Add(Type);
 			}
-			if (BPVerseInterop::IsOutputParameter(Param))
+			if (IsOutputParameter(Param))
 			{
 				Results.Add(Type);
 			}
 		}
-		const bool bDecides = BPVerseInterop::IsDecidesFunction(Function);
+		const FProperty* ReturnProperty = Function.GetReturnProperty();
+		const bool bDecides = bIsPure && ReturnProperty && ReturnProperty->IsA<FBoolProperty>() && Results.Num() >= 2;
 		if (bDecides)
 		{
 			Results.RemoveAt(0);
@@ -3534,11 +3696,25 @@ UObject* FindReflectedObject(const uLang::CDefinition& Definition)
 	return nullptr;
 }
 
-TOptional<BPVerseInterop::EDelegateOperation> FindDelegateOperation(const uLang::CFunction& Function)
+FProperty* FindReflectedProperty(const UStruct& Owner, const TCHAR* VerseName)
+{
+	// The by-name search, with the one spelling difference folded in: a reflected field's Verse name is its authored name
+	// (Private::GetFieldName), which is the property's own name for every type but a struct asset.
+	for (TFieldIterator<FProperty> It(&Owner); It; ++It)
+	{
+		if (Private::GetFieldName(Owner, **It).Equals(VerseName, ESearchCase::CaseSensitive))
+		{
+			return *It;
+		}
+	}
+	return nullptr;
+}
+
+TOptional<EDelegateOperation> FindDelegateOperation(const uLang::CFunction& Function)
 {
 	if (const Private::FStatelessBuild* Build = Private::GProvider.GetBuild())
 	{
-		if (const BPVerseInterop::EDelegateOperation* Operation = Build->DelegateOperations.Find(&Function))
+		if (const EDelegateOperation* Operation = Build->DelegateOperations.Find(&Function))
 		{
 			return *Operation;
 		}

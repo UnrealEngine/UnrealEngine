@@ -2,7 +2,6 @@
 #pragma once
 
 #include "AutoRTFM/Defines.h"
-#include "BPVerseInteropBindingRules.h"
 #include "CoreMinimal.h"
 
 class FProperty;
@@ -62,6 +61,66 @@ class CTypeBase;
  */
 namespace Verse::ScriptReflection
 {
+	/*
+	 * Blueprint's rules for reading UE reflection data. They depend on nothing of the compiler, and the latent call
+	 * runtime (USolarisCoroutineLibrary) applies them in builds without one, so they stay outside WITH_VERSE_COMPILER.
+	 */
+
+	/**
+	 * The role of a UFunction parameter, by Blueprint's rule (UK2Node_CallFunction): a by-reference parameter is an
+	 * input unless it is a plain non-const reference, and every non-const by-reference parameter is an output. Hence
+	 * `T` and `const T&` are inputs, `T&` is an output and `UPARAM(ref) T&` is both. The return parameter is neither.
+	 * The declaration generator and the code generator agree on this split through these two functions.
+	 */
+	bool IsInputParameter(const FProperty* Parameter);
+	bool IsOutputParameter(const FProperty* Parameter);
+
+	/**
+	 * How a parameter whose pin Blueprint hides is filled. Blueprint hides the pins `meta=(HidePin=...)` and
+	 * `meta=(InternalUseParam=...)` list, the `WorldContext` one and the `LatentInfo` one, and fills an unconnected pin
+	 * with the calling object when it is the WorldContext or DefaultToSelf pin (FKCHandler_CallFunction::RegisterNets),
+	 * with the latent action info when it is the LatentInfo pin, otherwise with the pin's default: the C++ default UHT
+	 * records as `CPP_Default_<Name>`, or the type's zero (UK2Node_CallFunction::CreatePinsForFunctionInputs). The binding
+	 * declares no Verse parameter for a hidden one when the call can supply what Blueprint would: the active content
+	 * scope's world context, an untouched local of the parameter's type for the zero
+	 * (FCodeGenerator::EmitReflectedInvocationImpl), or the latent call task itself (Verse::LatentTask). Verse has no
+	 * default arguments, so a hidden parameter whose default is any other value, and a hidden DefaultToSelf one, stay
+	 * parameters the caller passes. The metadata is editor-only data, which is where Verse is compiled; the LatentInfo
+	 * parameter is known by its type in any build.
+	 */
+	enum class EHiddenParameter : uint8
+	{
+		None,         // A Verse parameter.
+		WorldContext, // The active content scope's world context.
+		Default,      // The type's zero.
+		LatentInfo,   // The latent call task, as the action's callback target.
+	};
+	EHiddenParameter GetHiddenParameter(const UFunction& Function, const FProperty& Parameter);
+
+	/**
+	 * Whether a call to the function compiles to nothing. Blueprint drops a node calling a `meta=(DevelopmentOnly)`
+	 * function when it is not compiling in development mode (UEdGraphNode::IsNodeEnabled,
+	 * FEdGraphUtilities::CloneAndMergeGraphIn): execution passes through, the node's inputs are not evaluated, and
+	 * whatever read its outputs reads a default. Development mode is on outside the cook commandlet, and under it when
+	 * the cooker setting bCompileBlueprintsInDevelopmentMode is (UEdGraphNode::IsInDevelopmentMode);
+	 * `verse.reflection.DevelopmentMode` overrides that.
+	 */
+	bool IsDevelopmentOnlyStripped(const UFunction& Function);
+
+	/**
+	 * Whether a Verse class may implement the UInterface, by Blueprint's rule for a Blueprint
+	 * (FKismetEditorUtilities::IsClassABlueprintImplementableInterface): not with `meta=(CannotImplementInterfaceInBlueprint)`,
+	 * and not when `NotBlueprintable` (IsBlueprintBase=false) applies to it or a parent. Editor-only metadata; true without it.
+	 */
+	bool CanImplementInterface(const UClass& Interface);
+
+	/**
+	 * The function `meta=(BlueprintGetter=...)` or `meta=(BlueprintSetter=...)` names on the property's class, or null.
+	 * Blueprint reads and writes such a property only through these (UK2Node_VariableGet/Set::ExpandNode), the owning
+	 * class included, and a setter-backed write gets none of the replication steps of a direct one. Editor-only metadata.
+	 */
+	UFunction* FindBlueprintAccessor(const FProperty& Property, bool bSetter);
+
 	/**
 	 * Whether a definition is a UE type the binding exposed, while `verse.UObjectBinding` is on. The Verse path registry
 	 * records no edge to such a type: it holds Verse accessibility, which a UE type does not have. Always false in a build
@@ -94,6 +153,14 @@ namespace Verse::ScriptReflection
 	 */
 	UObject* FindReflectedObject(const uLang::CDefinition& Definition);
 
+	/**
+	 * The UE property behind a reflected type's data member, by the member's Verse name: the property of Owner, or of a
+	 * super, whose authored name is VerseName. A struct asset's properties are named `Name_N_<guid>` and its Verse names
+	 * are the authored ones, so the two differ there; everywhere else they agree and this is the by-name search. A pure
+	 * function of the UE type, so it answers with or without a build in progress. Null when no property is so named.
+	 */
+	FProperty* FindReflectedProperty(const UStruct& Owner, const TCHAR* VerseName);
+
 	/** Name of the synthesized Verse package for a UE module, e.g. "Script/Engine". */
 	FString GetPackageName(FName ModuleName);
 
@@ -101,10 +168,23 @@ namespace Verse::ScriptReflection
 	FString GetVersePath(FName ModuleName);
 
 	/**
-	 * The delegate operation a reflected function stands for, if it is one (Verse::BPVerseInterop::EDelegateOperation:
-	 * the extension methods of a dynamic delegate type). Such a function has no UFunction of its own.
+	 * A dynamic delegate type is a Verse struct named after it (`FOnHit` -> `on_hit`), laid out as the multicast delegate
+	 * storage, so a `BlueprintAssignable` property is a field of that type. What Blueprint offers on such a property are
+	 * the type's extension methods: `OnHit.Bind(Callback)`, `OnHit.Unbind(Callback)`, `OnHit.UnbindAll()`, and
+	 * `OnHit.Call(...)` on a property that is also `BlueprintCallable`. A callback takes the delegate's parameters as one
+	 * value of `on_hit_params`, a struct with the signature's own layout, so the bound Verse method is the delegate's
+	 * target as it is: the delegate holds the Verse object and the method's name, as it would a Blueprint custom event.
 	 */
-	TOptional<BPVerseInterop::EDelegateOperation> FindDelegateOperation(const uLang::CFunction& Function);
+	enum class EDelegateOperation : uint8
+	{
+		Bind,
+		Unbind,
+		UnbindAll,
+		Call,
+	};
+
+	/** The delegate operation a reflected function stands for, if it is one. Such a function has no UFunction of its own. */
+	TOptional<EDelegateOperation> FindDelegateOperation(const uLang::CFunction& Function);
 
 	/** The Verse type a UE property is declared as, by the same rules that declared it; null when it has none or no build is in progress. */
 	const uLang::CTypeBase* GetVerseType(const FProperty& Property);

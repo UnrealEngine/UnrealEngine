@@ -12,6 +12,7 @@
 #include "UObject/Stack.h"
 #include "UObject/UnrealType.h"
 #include "VerseActorContentScopes.h"
+#include "VerseFallbackContentScope.h"
 #include "VerseTask.h"
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -31,9 +32,7 @@ namespace
 
 	/**
 	 * The entry thunk, installed as UFunction::Func of every non-native UFunction of a dialect class. UFunction::Bind
-	 * gives those functions UObject::ProcessInternal; this runs the backend's inner entry (FEntryHooks::InnerEntry, on
-	 * the Blueprint VM that same ProcessInternal) under the actor's content scope, and applies the error policy
-	 * (ApplyErrorPolicy).
+	 * gives those functions UObject::ProcessInternal; this runs the same thing under the actor's content scope.
 	 *
 	 * Reached from UObject::ProcessEvent, the native-to-script boundary of every engine entry: BeginPlay/Tick stubs,
 	 * timers, delegates, latent actions, BlueprintImplementableEvent and NativeEvent C++ stubs, RPCs. Also reached by
@@ -43,64 +42,26 @@ namespace
 	 *
 	 *   - A scope guard is already active (nested entry: a Verse task's Update pushes the task's scope before its
 	 *     ProcessEvent, a VerseEvent callback, Verse spawning an actor whose BeginPlay is Verse): the active scope
-	 *     applies, as everywhere else in Verse, so just run the inner entry.
+	 *     applies, as everywhere else in Verse, so just continue to ProcessInternal.
 	 *   - Otherwise the entry scope is the actor scope of Stack.Object in that object's world, from
 	 *     Verse::ActorContentScopes, or the process scope for a worldless object (a CDO, an object outside any world);
 	 *     it is pushed for the duration of the call.
 	 *
-	 * Resolution goes through the backend's entry hook (FEntryHooks::TryGetEntryScope: Verse::FallbackContentScope),
-	 * which already answers "the scope for the object of the top script frame" (that frame is Stack here, pushed by
-	 * FFrame's constructor in ProcessEvent). With actor scopes off it resolves the world's scope, so the guard is pushed
-	 * either way: the Verse the call reaches (Sleep, event subscription, spawn) relies on one being active, as it does
-	 * for every other way into Verse.
+	 * Resolution goes through Verse::FallbackContentScope, which already answers "the scope for the object of the top
+	 * script frame" (that frame is Stack here, pushed by FFrame's constructor in ProcessEvent). With actor scopes off it
+	 * resolves the world's scope, so the guard is pushed either way: the Verse the call reaches (Sleep, event
+	 * subscription, spawn) relies on one being active, as it does for every other way into Verse.
 	 */
 	// UObject::ProcessInternal, as UFunction::Bind installs it on every script function. It is not exported from
-	// CoreUObject, so it is taken from the first function the thunk replaces it on, and handed to the inner entry.
+	// CoreUObject, so it is taken from the first function the thunk replaces it on.
 	FNativeFuncPtr GProcessInternal = nullptr;
-
-	FEntryHooks GEntryHooks;
-
-	/**
-	 * The error policy, after a Verse runtime error ended the call: terminate the content scope the call ran under (the
-	 * active guard's), so the error ends the tasks of that actor and nothing else, and return to the native caller with
-	 * the return value zeroed, since ProcessEvent's callers have no error channel. Output parameters are left as the call
-	 * left them; an override's stub writes them only once the Verse function returned (FCodeGenerator::EmitReflectedOverrideCall),
-	 * so after an error they hold what the caller passed.
-	 *
-	 * On the Blueprint VM both steps are already done when this runs, so they change nothing there: raising the error
-	 * terminated the active scope (Verse::RaiseVerseRuntimeError), and ProcessInternal zeroed the return value of the
-	 * aborted frame (ClearReturnValue). They are here so that a backend without that behaviour gets the same result.
-	 */
-	void ApplyErrorPolicy(FFrame& Stack, RESULT_DECL)
-	{
-		if (verse::FContentScopeGuard::IsActive())
-		{
-			const TSharedRef<verse::FContentScope>& Scope = verse::FContentScopeGuard::GetActiveScope();
-			if (!Scope->WasTerminated())
-			{
-				Scope->Terminate();
-			}
-		}
-		if (FProperty* ReturnProperty = Stack.Node ? Stack.Node->GetReturnProperty() : nullptr; ReturnProperty && RESULT_PARAM)
-		{
-			ReturnProperty->ClearValue(RESULT_PARAM);
-		}
-	}
-
-	void RunInnerEntry(UObject* Context, FFrame& Stack, RESULT_DECL)
-	{
-		if (GEntryHooks.InnerEntry(GProcessInternal, Context, Stack, RESULT_PARAM) == EEntryResult::Error)
-		{
-			ApplyErrorPolicy(Stack, RESULT_PARAM);
-		}
-	}
 
 	void EntryThunk(UObject* Context, FFrame& Stack, RESULT_DECL)
 	{
-		if (const TSharedRef<verse::FContentScope>* EntryScope = GEntryHooks.TryGetEntryScope())
+		if (const TSharedRef<verse::FContentScope>* EntryScope = FallbackContentScope::TryGetEntryScope())
 		{
 			verse::FContentScopeGuard Guard(*EntryScope);
-			RunInnerEntry(Context, Stack, RESULT_PARAM);
+			GProcessInternal(Context, Stack, RESULT_PARAM);
 			return;
 		}
 
@@ -120,13 +81,13 @@ namespace
 					if (const TSharedRef<verse::FContentScope>* OwnScope = ActorContentScopes::FindScopeForObject(ScriptObject))
 					{
 						verse::FContentScopeGuard Guard(*OwnScope);
-						RunInnerEntry(Context, Stack, RESULT_PARAM);
+						GProcessInternal(Context, Stack, RESULT_PARAM);
 						return;
 					}
 				}
 			}
 		}
-		RunInnerEntry(Context, Stack, RESULT_PARAM);
+		GProcessInternal(Context, Stack, RESULT_PARAM);
 	}
 
 	void InstallEntryThunk(UFunction* Function)
@@ -176,11 +137,6 @@ bool IsBPVerseDialectClass(const UClass* Class)
 		}
 	}
 	return false;
-}
-
-void SetEntryHooks(const FEntryHooks& Hooks)
-{
-	GEntryHooks = Hooks;
 }
 
 bool AreActorScopesEnabled()
