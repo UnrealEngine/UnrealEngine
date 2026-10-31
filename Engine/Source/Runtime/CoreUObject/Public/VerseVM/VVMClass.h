@@ -332,7 +332,7 @@ private:
 		TFunction<FProperty*(VClass&, VArchetype&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
 	VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
-	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VFunction& Callee);
+	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VFunction& Callee, VValue ParamsType);
 
 	FOpResult ConstructNativeDefaultObject(FRunningContext Context);
 	static FOpResult InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);

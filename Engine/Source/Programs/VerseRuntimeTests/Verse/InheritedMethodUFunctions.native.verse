@@ -14,6 +14,7 @@ inherited_method_base := class(inherited_method_interface):
     AbstractInterfaceMethod<override>():int = 6
     OverriddenInterfaceMethod<override>():int = 7
     ParamMethod(X:int):int = X
+    UnsupportedParamMethod(X:?int):int = 0
 
 inherited_method_child := class(inherited_method_base):
     OverriddenMethod<override>():int = 8

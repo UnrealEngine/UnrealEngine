@@ -6,6 +6,7 @@
 #include "Misc/VersePath.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/Inline/VVMEnterVMInline.h"
+#include "VerseVM/VVMNativeRef.h"
 #include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -270,20 +271,45 @@ DEFINE_FUNCTION(InvokeCalleeThunk)
 {
 	Verse::FOpResult OpResult{Verse::FOpResult::Error};
 
-	AutoRTFM::Open([&] {
-		// TODO: Marshal arguments
-		Verse::VFunction::Args ArgValues;
-		P_FINISH;
+	UVerseFunction* ThisFunction = CastChecked<UVerseFunction>(Stack.CurrentNativeFunction);
 
+	const bool bHasParams = ThisFunction->ParmsSize > 0;
+	uint8* const Params = bHasParams ? static_cast<uint8*>(FMemory_Alloca_Aligned(ThisFunction->ParmsSize, ThisFunction->GetMinAlignment())) : nullptr;
+	if (bHasParams)
+	{
+		ThisFunction->InitializeStruct(Params);
+		for (TFieldIterator<FProperty> It(ThisFunction); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		{
+			Stack.StepCompiledIn(It->ContainerPtrToValuePtr<void>(Params), It->GetClass());
+		}
+	}
+	P_FINISH;
+
+	AutoRTFM::Open([&] {
 		Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
-		UVerseFunction* ThisFunction = CastChecked<UVerseFunction>(Stack.CurrentNativeFunction);
 		Verse::VValue Self(Context);
 
 		// Invoke the callee
-		RunningContext.EnterVM([RunningContext, ThisFunction, Self, &ArgValues, &OpResult] {
+		RunningContext.EnterVM([RunningContext, ThisFunction, Self, Params, &OpResult] {
+			Verse::VFunction::Args ArgValues;
+			for (TFieldIterator<FProperty> It(ThisFunction); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+			{
+				const Verse::FOpResult ArgResult = Verse::VNativeRef::Get(RunningContext, Params, *It);
+				if (!ArgResult.IsReturn())
+				{
+					OpResult = ArgResult;
+					return;
+				}
+				ArgValues.Add(ArgResult.Value);
+			}
 			OpResult = ThisFunction->Callee->InvokeWithSelf(RunningContext, Self, ArgValues);
 		});
 	});
+
+	if (bHasParams)
+	{
+		ThisFunction->DestroyStruct(Params);
+	}
 
 	// TODO: Marshal return value and handle other outcomes
 	ensure(OpResult.IsReturn());

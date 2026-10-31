@@ -464,7 +464,7 @@ const FUtf8StringView DerivedInterfaceName = UTF8TEXTVIEW("inherited_method_deri
 const FUtf8StringView DerivedInterfaceClassName = UTF8TEXTVIEW("inherited_method_derived_interface_class");
 
 // A method as seen from Class, and the class or interface whose UFunction it resolves to. An empty Definer means
-// no UFunction exists for the method: it is abstract or takes parameters.
+// no UFunction exists for the method: it is abstract or its parameters are unsupported.
 struct FMethodResolution
 {
 	FUtf8StringView Class;
@@ -483,7 +483,8 @@ const FMethodResolution MethodResolutions[] = {
 	{BaseName, UTF8TEXTVIEW("BaseMethod"), BaseName},
 	{BaseName, UTF8TEXTVIEW("OverriddenMethod"), BaseName},
 	{BaseName, UTF8TEXTVIEW("GrandchildOverriddenMethod"), BaseName},
-	{BaseName, UTF8TEXTVIEW("ParamMethod"), {}},
+	{BaseName, UTF8TEXTVIEW("ParamMethod"), BaseName},
+	{BaseName, UTF8TEXTVIEW("UnsupportedParamMethod"), {}},
 
 	{ChildName, UTF8TEXTVIEW("InterfaceMethod"), InterfaceName},
 	{ChildName, UTF8TEXTVIEW("OverriddenInterfaceMethod"), BaseName},
@@ -491,7 +492,8 @@ const FMethodResolution MethodResolutions[] = {
 	{ChildName, UTF8TEXTVIEW("BaseMethod"), BaseName},
 	{ChildName, UTF8TEXTVIEW("OverriddenMethod"), ChildName},
 	{ChildName, UTF8TEXTVIEW("GrandchildOverriddenMethod"), BaseName},
-	{ChildName, UTF8TEXTVIEW("ParamMethod"), {}},
+	{ChildName, UTF8TEXTVIEW("ParamMethod"), BaseName},
+	{ChildName, UTF8TEXTVIEW("UnsupportedParamMethod"), {}},
 
 	{GrandchildName, UTF8TEXTVIEW("InterfaceMethod"), InterfaceName},
 	{GrandchildName, UTF8TEXTVIEW("OverriddenInterfaceMethod"), BaseName},

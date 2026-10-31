@@ -811,7 +811,7 @@ VShape* VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 	return CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
 }
 
-UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VFunction& Callee)
+UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VFunction& Callee, VValue ParamsType)
 {
 	VUniqueString* Name = nullptr;
 	uint32 NumPositionalParameters = 0;
@@ -829,9 +829,9 @@ UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Conte
 		NumNamedParameters = 0;
 	}
 
-	// For now, we support only functions with no arguments
-	const bool bShouldGenerateUFunction = (NumPositionalParameters + NumNamedParameters == 0);
-	if (!bShouldGenerateUFunction)
+	// Functions with parameters are only supported when codegen provided a params type for the `Argument` parameter
+	const bool bHasParamsType = !ParamsType.IsUninitialized();
+	if (NumPositionalParameters + NumNamedParameters != 0 && !bHasParamsType)
 	{
 		return nullptr;
 	}
@@ -850,9 +850,22 @@ UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Conte
 
 	UVerseFunction* CalleeFunction = NewObject<UVerseFunction>(UeClass, FunctionName);
 	CalleeFunction->FunctionFlags |= FUNC_Public | FUNC_Native;
-	CalleeFunction->InitializeDerivedMembers();
 	CalleeFunction->Callee.Set(Context, Callee);
 	CalleeFunction->Bind();
+
+	if (!bHasParamsType)
+	{
+		CalleeFunction->InitializeDerivedMembers();
+		return CalleeFunction;
+	}
+
+	IEngineEnvironment* const Environment = VerseVM::GetEngineEnvironment();
+	check(Environment);
+	FProperty* const ArgumentProperty = Environment->CreateProperty(Context, Package->GetUPackage(), CalleeFunction, UTF8TEXT("Argument"), UTF8TEXT("Argument"), ParamsType, true, false);
+	V_DIE_UNLESS(ArgumentProperty != nullptr);
+	ArgumentProperty->PropertyFlags |= CPF_Parm;
+	CalleeFunction->ChildProperties = ArgumentProperty;
+	CalleeFunction->StaticLink(/*bRelinkExistingProperties =*/true);
 	return CalleeFunction;
 }
 
@@ -1197,7 +1210,7 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 
 		UField::FLinkedListBuilder ChildrenBuilder(ToRawPtr(MutableView(NativeStruct->Children)));
 		auto CreateFunction = [this, Context, VerseClass, &ChildrenBuilder](VArchetype::VEntry& Entry) {
-			UFunction* Function = MaybeCreateUFunctionForCallee(Context, Entry.Value.Get().StaticCast<VFunction>());
+			UFunction* Function = MaybeCreateUFunctionForCallee(Context, Entry.Value.Get().StaticCast<VFunction>(), Entry.Type.Follow());
 			if (Function != nullptr)
 			{
 				ChildrenBuilder.AppendNoTerminate(*Function);

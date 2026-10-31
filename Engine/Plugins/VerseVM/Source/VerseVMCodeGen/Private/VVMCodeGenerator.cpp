@@ -5849,6 +5849,80 @@ public:
 		}
 	}
 
+	static bool IsUFunctionParamsTypeSupported(const uLang::CTypeBase& ParamsType)
+	{
+		const auto IsUFunctionParamElementTypeSupported = [](const uLang::CTypeBase& Type) -> bool
+		{
+			const uLang::CNormalType* ElementNormalType = &uLang::SemanticTypeUtils::Canonicalize(Type).GetNormalType();
+			while (ElementNormalType->GetKind() == uLang::ETypeKind::Array)
+			{
+				ElementNormalType = &uLang::SemanticTypeUtils::Canonicalize(*ElementNormalType->AsChecked<uLang::CArrayType>().GetElementType()).GetNormalType();
+			}
+
+			switch (ElementNormalType->GetKind())
+			{
+				case uLang::ETypeKind::Logic:
+				case uLang::ETypeKind::Int:
+				case uLang::ETypeKind::Float:
+				case uLang::ETypeKind::Char8:
+				case uLang::ETypeKind::Char32:
+					return true;
+				default:
+					return false;
+			}
+		};
+
+		const uLang::CNormalType& NormalType = uLang::SemanticTypeUtils::Canonicalize(ParamsType).GetNormalType();
+		if (NormalType.GetKind() != uLang::ETypeKind::Tuple)
+		{
+			return IsUFunctionParamElementTypeSupported(ParamsType);
+		}
+
+		const uLang::CTupleType& TupleType = NormalType.AsChecked<uLang::CTupleType>();
+		if (TupleType.NumNonNamedElements() != TupleType.Num())
+		{
+			return false;
+		}
+
+		for (const uLang::CTypeBase* const ElementType : TupleType.GetElements())
+		{
+			if (!IsUFunctionParamElementTypeSupported(*ElementType))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// The params type is stored on the method's archetype entry so the VM can generate a UFunction with a matching `Argument` parameter.
+	// Functions whose params can't be represented as a UFunction parameter get no type and are skipped.
+	VValue CompileUFunctionParamsType(VPackage& Package, const uLang::CFunction& Function)
+	{
+		if (Function._Signature.NumParams() == 0 || FVmCodeGeneratorImpl::NumNamedParams(Function) != 0)
+		{
+			return VValue();
+		}
+
+		const uLang::SEffectSet Effects = Function._Signature.GetEffects();
+		if (Effects[uLang::EEffect::suspends] || Effects[uLang::EEffect::decides])
+		{
+			return VValue();
+		}
+
+		if (!Function._Signature.GetFunctionType()->GetTypeVariables().IsEmpty())
+		{
+			return VValue();
+		}
+
+		const uLang::CTypeBase* const ParamsType = Function._Signature.GetParamsType();
+		if (!IsUFunctionParamsTypeSupported(*ParamsType))
+		{
+			return VValue();
+		}
+
+		return CompileType(&Package, ParamsType).AsValue();
+	}
+
 	void CompileClassFunction(VPackage& Package, const uLang::CExprFunctionDefinition& FunctionExpr, TArray<VArchetype::VEntry>& OutEntries)
 	{
 		uLang::CFunction& Function = *FunctionExpr._Function;
@@ -5858,6 +5932,8 @@ public:
 		VUniqueString& BaseDecoratedName = ToUniqueString(
 			Config.Context,
 			Function.GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetDecoratedName());
+
+		const VValue UFunctionParamsType = CompileUFunctionParamsType(Package, Function);
 
 		VArchetype::VEntry* NewEntry = nullptr;
 		if (Function.GetBodyIr())
@@ -5888,7 +5964,7 @@ public:
 				Code.VersePathData.SetVersePathRegistryPayloadAndPath(PathRegistryPayload, Function.GetVersePath());
 			}
 
-			NewEntry = &OutEntries.Emplace_GetRef(VArchetype::VEntry::Constant(Config.Context, BaseDecoratedName, VValue(), Code));
+			NewEntry = &OutEntries.Emplace_GetRef(VArchetype::VEntry::Constant(Config.Context, BaseDecoratedName, UFunctionParamsType, Code));
 		}
 		else if (Function.IsNative())
 		{
@@ -5932,11 +6008,11 @@ public:
 				VProcedure& Code = CodeGenerator.Emitter.MakeProcedure(Config.Context);
 				Package.AddDefinition(Config.Context, ProcedurePath, Code);
 
-				NewEntry = &OutEntries.Emplace_GetRef(VArchetype::VEntry::Constant(Config.Context, BaseDecoratedName, VValue(), Code));
+				NewEntry = &OutEntries.Emplace_GetRef(VArchetype::VEntry::Constant(Config.Context, BaseDecoratedName, UFunctionParamsType, Code));
 			}
 			else
 			{
-				NewEntry = &OutEntries.Emplace_GetRef(VArchetype::VEntry::Constant(Config.Context, BaseDecoratedName, VValue(), NativeProcedure));
+				NewEntry = &OutEntries.Emplace_GetRef(VArchetype::VEntry::Constant(Config.Context, BaseDecoratedName, UFunctionParamsType, NativeProcedure));
 			}
 		}
 		else
