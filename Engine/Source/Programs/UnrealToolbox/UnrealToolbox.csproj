@@ -18,9 +18,10 @@
     <ApplicationIcon>Resources/StatusNormal.ico</ApplicationIcon>
   </PropertyGroup>
   
-  <PropertyGroup Condition="'$(IsOSX)'=='true'">
+  <PropertyGroup Condition="'$(IsOSX)'=='true' Or '$(IsLinux)'=='true'">
     <TargetFramework>net10.0</TargetFramework>
-    <RuntimeIdentifiers>osx-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(IsOSX)'=='true'">osx-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(IsLinux)'=='true'">linux-x64</RuntimeIdentifiers>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(IsOSX)'=='true' And '$(RuntimeIdentifier)'=='osx-arm64'">

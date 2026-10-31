@@ -64,6 +64,7 @@ namespace UnrealToolbox
 		int _desktopLifetimeCompleted;
 
 		partial void RegisterAdditionalServices(IServiceCollection serviceCollection, DeploySettings deploySettings);
+		partial void RegisterMcpServices(IServiceCollection serviceCollection);
 		static partial void RegisterMetadataServices(IServiceCollection services, DeploySettings settings, DirectoryReference dataDirectory);
 		partial void StartMetadataServices();
 		partial void RegisterTrayServices(IServiceCollection services);
@@ -163,6 +164,7 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<ToolNoticeService>();
 
 			// Configure plugins
+			RegisterMcpServices(serviceCollection);
 			serviceCollection.AddSingleton<IToolboxPlugin, ArtifactsPlugin>();
 			if (runtimeFeatures.HordeAgentEnabled)
 			{

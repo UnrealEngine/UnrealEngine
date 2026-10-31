@@ -239,6 +239,11 @@ namespace UnrealToolbox
 			public Task RetrySavingAsync()
 				=> _catalog.RetrySavingAsync(this);
 
+			bool IToolCatalogItem.SupportsFolderOwnershipRecovery => CanInspectFolderOwnership(Id, _mainThreadState);
+
+			public Task<ToolFolderOwnershipResult> CheckFolderOwnershipAsync(bool adopt = false, CancellationToken cancellationToken = default)
+				=> _catalog.CheckFolderOwnershipAsync(this, adopt, cancellationToken);
+
 			public Task RecheckLocationAsync()
 			{
 				lock (_recheckLockObject)

@@ -13,14 +13,27 @@ namespace UnrealToolbox
 {
 	sealed class SelfUpdateMutexTimeoutException : TimeoutException
 	{
-		public SelfUpdateMutexTimeoutException()
-			: base("Timed out waiting for another Unreal Toolbox process to finish updating.")
+		public SelfUpdateMutexTimeoutException(string? message = null, Exception? innerException = null)
+			: base(message ?? "Timed out waiting for another Unreal Toolbox process to finish updating.", innerException)
 		{
 		}
 	}
 
-	class SelfUpdateState
+	sealed class SelfUpdatePromotionException : Exception
 	{
+		public SelfUpdatePromotionException(Exception innerException)
+			: base("The pending Toolbox update could not be safely promoted.", innerException)
+		{
+		}
+	}
+
+	partial class SelfUpdateState
+	{
+		partial void BeginMcpPromotion(DirectoryReference latestDir, ref IDisposable? promotion);
+		partial void MoveMcpLatest(DirectoryReference source, DirectoryReference target, IDisposable? promotion,
+			Action<DirectoryReference, DirectoryReference> moveDirectory, ref bool moved);
+		partial void RestoreMcpLatest(IDisposable? promotion);
+
 		const string UpdateMutexName = "UnrealToolbox-Update";
 		const byte PublishedStagingLeaseMarker = 1;
 
@@ -365,8 +378,12 @@ namespace UnrealToolbox
 			}
 		}
 
-		public bool TryLaunchLatest()
+		public bool TryLaunchLatest() => TryLaunchLatest(null);
+
+		internal bool TryLaunchLatest(Func<string, IDisposable?>? beginPromotion,
+			Action<DirectoryReference, DirectoryReference>? moveDirectory = null)
 		{
+			moveDirectory ??= DirectoryReference.Move;
 			using SingleInstanceMutex mutex = new SingleInstanceMutex(_updateMutexName);
 			WaitForUpdateMutex(mutex);
 			ReloadState();
@@ -389,12 +406,92 @@ namespace UnrealToolbox
 				}
 				if (!String.IsNullOrEmpty(updateVersion))
 				{
-					UpdateState(x => x.LatestVersion = null);
-					ClearLatestDir();
-
-					UpdateState(x => x.UpdateVersion = null);
-					DirectoryReference.Move(UpdateDir, LatestDir);
-					UpdateState(x => x.LatestVersion = updateVersion);
+					DirectoryReference retiredDir = new DirectoryReference(LatestDir.FullName + $"-{Guid.NewGuid():N}.old");
+					bool published = false;
+					try
+					{
+						IDisposable? promotion = beginPromotion?.Invoke(LatestDir.FullName);
+						if (beginPromotion == null)
+						{
+							BeginMcpPromotion(LatestDir, ref promotion);
+						}
+						using (promotion)
+						{
+							JsonState previousState = _config.Current;
+							bool retired = false;
+							bool installed = false;
+							try
+							{
+								if (DirectoryReference.Exists(LatestDir))
+								{
+									MoveLatest(LatestDir, retiredDir, promotion, moveDirectory, ref retired);
+								}
+								else
+								{
+									ClearLatestDir();
+								}
+								moveDirectory(UpdateDir, LatestDir);
+								installed = true;
+								UpdateState(x =>
+								{
+									x.LatestVersion = updateVersion;
+									x.UpdateVersion = null;
+								});
+								published = true;
+							}
+							catch
+							{
+								try
+								{
+									try
+									{
+										if (installed)
+										{
+											moveDirectory(LatestDir, UpdateDir);
+											installed = false;
+										}
+										if (retired)
+										{
+											bool restored = false;
+											MoveLatest(retiredDir, LatestDir, promotion, moveDirectory, ref restored);
+										}
+									}
+									finally
+									{
+										try
+										{
+											RestoreMcpLatest(promotion);
+										}
+										finally
+										{
+											_config.UpdateSettings(new JsonState
+											{
+												LaunchApp = previousState.LaunchApp,
+												LatestVersion = installed ? updateVersion : DirectoryReference.Exists(LatestDir) ? previousState.LatestVersion : null,
+												UpdateVersion = installed ? null : previousState.UpdateVersion
+											});
+										}
+									}
+								}
+								catch (Exception recoveryException)
+								{
+									s_logger.LogWarning(recoveryException, "Unable to restore the previous Toolbox deployment. Retained payload: {RetiredDir}", retiredDir);
+								}
+								throw;
+							}
+						}
+					}
+					catch (Exception exception) when (exception is not TimeoutException)
+					{
+						throw new SelfUpdatePromotionException(exception);
+					}
+					finally
+					{
+						if (published)
+						{
+							CleanupStagingDirectory(retiredDir, s_logger);
+						}
+					}
 				}
 
 				if (!String.IsNullOrEmpty(_config.Current.LatestVersion))
@@ -416,6 +513,17 @@ namespace UnrealToolbox
 				}
 			}
 			return false;
+		}
+
+		void MoveLatest(DirectoryReference source, DirectoryReference target, IDisposable? promotion,
+			Action<DirectoryReference, DirectoryReference> moveDirectory, ref bool moved)
+		{
+			MoveMcpLatest(source, target, promotion, moveDirectory, ref moved);
+			if (!moved)
+			{
+				moveDirectory(source, target);
+				moved = true;
+			}
 		}
 
 		void WaitForUpdateMutex(SingleInstanceMutex mutex, CancellationToken cancellationToken = default)

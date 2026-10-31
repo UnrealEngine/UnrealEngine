@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
-	static class Program
+	static partial class Program
 	{
 		const string MutexName = "UnrealToolbox-Mutex";
 		// Allow bounded tool verification to finish and leave time for shutdown cleanup.
@@ -60,9 +60,17 @@ namespace UnrealToolbox
 			return FileReference.Combine(new DirectoryReference(runtimeDir), $"UnrealToolbox-{dataDirHash}.sock");
 		}
 
+		static partial void RunMcpProxy(string[] args, ref int? exitCode);
+
 		[STAThread]
 		public static int Main(string[] args)
 		{
+			int? proxyExitCode = null;
+			RunMcpProxy(args, ref proxyExitCode);
+			if (proxyExitCode is int result)
+			{
+				return result;
+			}
 			string phase = "argument processing";
 			ToolboxSentry diagnostics = ToolboxSentry.Disabled;
 			try
@@ -120,10 +128,10 @@ namespace UnrealToolbox
 			{
 				return run();
 			}
-			catch (SelfUpdateMutexTimeoutException exception)
+			catch (Exception exception) when (exception is SelfUpdateMutexTimeoutException or SelfUpdatePromotionException)
 			{
 				using ToolboxLoggerProvider provider = new ToolboxLoggerProvider(Log.Logger);
-				provider.CreateLogger(typeof(Program).ToString()).LogWarning(exception, "Self-update is busy. Restarting Unreal Toolbox with updates disabled for this launch");
+				provider.CreateLogger(typeof(Program).ToString()).LogWarning(exception, "Self-update could not finish. Restarting Unreal Toolbox with updates disabled for this launch");
 				if (!launchWithoutUpdate())
 				{
 					throw;

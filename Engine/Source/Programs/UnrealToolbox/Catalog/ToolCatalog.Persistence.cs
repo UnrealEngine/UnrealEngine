@@ -294,7 +294,7 @@ namespace UnrealToolbox
 					{
 						DirectoryReference toolDir = ManagedToolStorage.GetDeploymentDirectory(rootStatus.NormalizedRoot, jsonItem.Id, jsonItem.Current.Id);
 						bool ownsToolDirectory = ManagedToolStorage.TryValidateOwnedToolDirectory(rootStatus.NormalizedRoot, jsonItem.Id, out string? ownershipError);
-						if (!ownsToolDirectory && allowLegacyAdoption)
+						if (!ownsToolDirectory && allowLegacyAdoption && !UnrealGameSyncMarketplace.IsSyntheticDeployment(jsonItem.Current.Id, jsonItem.Current.Version))
 						{
 							ownsToolDirectory = ManagedToolStorage.TryAdoptLegacyToolDirectory(rootStatus.NormalizedRoot, jsonItem.Id, jsonItem.Current.Id, out ownershipError);
 						}

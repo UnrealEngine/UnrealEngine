@@ -328,7 +328,28 @@ namespace UnrealToolbox
 		}
 
 		internal static bool TryAdoptLegacyToolDirectory(string normalizedRoot, ToolId toolId, ToolDeploymentId deploymentId, out string? error)
+			=> TryAdoptLegacyToolDirectory(normalizedRoot, toolId, deploymentId, null, out error);
+
+		internal static bool TryAdoptLegacyToolDirectory(string normalizedRoot, ToolId toolId, ToolDeploymentId deploymentId, Action? beforeWrite, out string? error)
 		{
+			if (!TryValidateLegacyToolDirectory(normalizedRoot, toolId, deploymentId, out bool alreadyOwned, out error))
+			{
+				return false;
+			}
+			if (alreadyOwned)
+			{
+				return true;
+			}
+			beforeWrite?.Invoke();
+			return TryWriteMarker(Path.Combine(GetToolDirectory(normalizedRoot, toolId).FullName, MarkerFileName), toolId, out error);
+		}
+
+		internal static bool TryValidateLegacyToolDirectory(string normalizedRoot, ToolId toolId, ToolDeploymentId deploymentId, out string? error)
+			=> TryValidateLegacyToolDirectory(normalizedRoot, toolId, deploymentId, out _, out error);
+
+		static bool TryValidateLegacyToolDirectory(string normalizedRoot, ToolId toolId, ToolDeploymentId deploymentId, out bool alreadyOwned, out string? error)
+		{
+			alreadyOwned = false;
 			string toolDirectory = GetToolDirectory(normalizedRoot, toolId).FullName;
 			if (!TryValidatePathAndExistingAncestors(toolDirectory, requireDirectory: true, out bool toolDirectoryExists, out error))
 			{
@@ -350,7 +371,8 @@ namespace UnrealToolbox
 				{
 					return false;
 				}
-				return TryReadMatchingMarker(markerPath, toolId, out error);
+				alreadyOwned = TryReadMatchingMarker(markerPath, toolId, out error);
+				return alreadyOwned;
 			}
 
 			bool hasCurrentDeployment = false;
@@ -382,7 +404,8 @@ namespace UnrealToolbox
 				return Fail(out error, "The legacy tool folder does not contain the current deployment.");
 			}
 
-			return TryWriteMarker(markerPath, toolId, out error);
+			error = null;
+			return true;
 		}
 
 		internal static bool IsSamePath(string left, string right)

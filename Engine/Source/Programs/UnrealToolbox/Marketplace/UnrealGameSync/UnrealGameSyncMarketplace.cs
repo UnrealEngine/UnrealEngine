@@ -300,6 +300,14 @@ namespace UnrealToolbox
 			return command;
 		}
 
+		internal static bool IsSyntheticDeployment(ToolDeploymentId id, string version)
+		{
+			return Guid.TryParse(version, out Guid toolGuid)
+				&& (id == SynthesizeDeploymentId($"ugs:{toolGuid}")
+					|| id == SynthesizeDeploymentId($"ugs:{toolGuid}:current")
+					|| id == SynthesizeDeploymentId($"ugs:{toolGuid}:latest"));
+		}
+
 		static ToolDeploymentId SynthesizeDeploymentId(string input)
 		{
 			byte[] bytes = Encoding.UTF8.GetBytes(input);

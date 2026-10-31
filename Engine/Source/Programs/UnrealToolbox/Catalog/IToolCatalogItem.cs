@@ -82,6 +82,13 @@ namespace UnrealToolbox
 		/// <summary>Revalidates the recorded location and reloads its manifest when available.</summary>
 		Task RecheckLocationAsync() => Task.CompletedTask;
 
+		/// <summary>Whether the recorded managed folder supports ownership inspection.</summary>
+		bool SupportsFolderOwnershipRecovery => false;
+
+		/// <summary>Inspects ownership, or explicitly adopts a validated legacy Toolbox folder.</summary>
+		Task<ToolFolderOwnershipResult> CheckFolderOwnershipAsync(bool adopt = false, CancellationToken cancellationToken = default)
+			=> Task.FromResult(new ToolFolderOwnershipResult("blocked", "This tool does not support managed folder recovery."));
+
 		/// <summary>Whether a missing deployment can be forgotten without uninstalling an application.</summary>
 		bool CanForgetInstallation => false;
 
@@ -340,6 +347,9 @@ namespace UnrealToolbox
 	/// </summary>
 	/// <param name="ManagedToolsRoot">Root directory where Toolbox manages the tool.</param>
 	public sealed record class ManagedToolInstallRequest(string ManagedToolsRoot);
+
+	/// <summary>Confirmed ownership evidence from the catalog. Inspection never creates an ownership marker.</summary>
+	public sealed record ToolFolderOwnershipResult(string State, string Message, string? ToolDirectory = null, bool CanAdopt = false, bool CanForgetMissingInstallation = false);
 
 	/// <summary>
 	/// Information about a particular tool deployment
