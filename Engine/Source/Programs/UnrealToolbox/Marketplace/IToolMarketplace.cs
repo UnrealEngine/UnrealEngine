@@ -53,7 +53,7 @@ namespace UnrealToolbox
 	interface IToolMarketplaceSignIn
 	{
 		/// <summary>
-		/// Name shown in the catalog's sign-in prompt, such as "Roost".
+		/// Name shown in the catalog's sign-in prompt, usually the marketplace's display name.
 		/// </summary>
 		string SignInName { get; }
 

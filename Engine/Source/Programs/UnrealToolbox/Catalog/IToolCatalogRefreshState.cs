@@ -30,7 +30,7 @@ namespace UnrealToolbox
 	/// <summary>
 	/// A tool source that lists its tools only after the user signs in.
 	/// </summary>
-	/// <param name="Name">Source name shown in the sign-in prompt, such as "Roost".</param>
+	/// <param name="Name">Source name shown in the sign-in prompt.</param>
 	/// <param name="SignInAsync">Signs in interactively. The source requests a catalog refresh afterwards.</param>
 	public sealed record ToolSourceSignIn(string Name, Func<CancellationToken, Task> SignInAsync);
 }
