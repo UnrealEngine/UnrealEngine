@@ -125,8 +125,8 @@ public:
 		EVertexAttributeFlags VertexAttributeMask,
 		const FGPUBaseSkinVertexFactory& SourceVertexFactory);
 
-	/** The draw reads the skinning cache. */
-	static ENGINE_API bool IsSkinningCacheDraw(const FVertexFactory* VertexFactory);
+	/** The draw reads each instance's skinning cache entry. */
+	static ENGINE_API bool IsInstancedSkinningCacheDraw(const FVertexFactory* VertexFactory);
 
 	/** Adds the vertex declaration of a skinning cache source over StaticVertexBuffers, where its draws read vertex streams. */
 	static ENGINE_API void AddSkinningCachePSOPrecacheData(
@@ -208,6 +208,8 @@ private:
 	EVertexAttributeFlags VertexAttributesToBind = EVertexAttributeFlags::None;
 	EPixelFormat TangentFormat = PF_Unknown;
 	EVertexFetch VertexFetch = EVertexFetch::ShaderResource;
+
+	bool bIsInstanced = false;
 };
 
 ENUM_CLASS_FLAGS(FSkinnedGeometryVertexFactory::EVertexAttributeFlags)

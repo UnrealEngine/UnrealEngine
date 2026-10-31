@@ -309,6 +309,7 @@ private:
 	struct FBoundsShapeSet;
 
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
+	void QueryActiveSlots(const FSkinningSceneExtensionProxy& Proxy, FSkinningActiveSlotBits& OutActiveSlots);
 	void UploadSequences(FRDGScatterUploader& ScatterUploader, uint32 NumTotalFramesRequested);
 	void AddBoundsDispatch(
 		FRDGBuilder& GraphBuilder,

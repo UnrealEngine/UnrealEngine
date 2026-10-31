@@ -158,6 +158,11 @@ namespace UE::SkinningCache
 		{
 			return MaxRayTracingCosts;
 		}
+
+		int32 GetNumRayTracingSlots() const
+		{
+			return RayTracingSlotPriorities.Num();
+		}
 #endif
 
 	private:

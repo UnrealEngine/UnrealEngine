@@ -166,14 +166,20 @@ int32 FSkinningCache::GatherVisualization(
 			{
 				const FSkinningCacheInstances::FInstance& Instance = PrimitiveInstances[InstanceIndex];
 				const uint32 Slot = Instance.Slot;
-				int32 RayTracedLOD = INDEX_NONE;
+				int32 DrawnLOD = int32(Instance.LODIndex);
+
 #if RHI_RAYTRACING
+				int32 RayTracedLOD = INDEX_NONE;
 				if (bDrawsRayTracedPose && Primitive.RayTracing.RayTracedSlots.IsValidIndex(int32(Slot)))
 				{
 					RayTracedLOD = Primitive.RayTracing.RayTracedSlots[Slot].LODIndex;
 				}
+
+				if (RayTracedLOD != INDEX_NONE)
+				{
+					DrawnLOD = RayTracedLOD;
+				}
 #endif
-				const int32 DrawnLOD = (RayTracedLOD != INDEX_NONE) ? RayTracedLOD : int32(Instance.LODIndex);
 
 				if (DrawnLOD != LODIndex)
 				{

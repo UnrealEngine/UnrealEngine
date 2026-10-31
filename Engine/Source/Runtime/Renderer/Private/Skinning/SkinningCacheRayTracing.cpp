@@ -30,6 +30,14 @@ static FAutoConsoleVariableRef CVarSkinningCacheRayTracingBudgetMB(
 	TEXT("Slots are admitted closest first; slots that do not fit trace static geometry. 0: unlimited."),
 	ECVF_RenderThreadSafe);
 
+static float GSkinningCacheRayTracingAdmissionHysteresis = 0.5f;
+static FAutoConsoleVariableRef CVarSkinningCacheRayTracingAdmissionHysteresis(
+	TEXT("r.Skinning.Cache.RayTracing.AdmissionHysteresis"),
+	GSkinningCacheRayTracingAdmissionHysteresis,
+	TEXT("Over the ray tracing budget, slots that already have a BLAS rank with their priority (screen radius squared) raised by this fraction,\n")
+	TEXT("so slots with nearly equal priorities do not swap, and rebuild, every frame. 0: strictly closest first."),
+	ECVF_RenderThreadSafe);
+
 static int32 GSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame = 250000;
 static FAutoConsoleVariableRef CVarSkinningCacheRayTracingMaxInitialBuildTrianglesPerFrame(
 	TEXT("r.Skinning.Cache.RayTracing.MaxInitialBuildTrianglesPerFrame"),
@@ -169,6 +177,15 @@ namespace UE::SkinningCache::RayTracing
 		// Primitives that do not report active slots ray trace every slot.
 		Primitive.RayTracing.ActiveSlots.SetNum(int32(NumSlots), !Primitive.bHasActiveSlotProvider);
 		Primitive.RayTracing.RayTracedSlots.SetNum(NumSlots);
+
+		TArray<int8>& AdmittedLODs = Primitive.RayTracing.AdmittedLODs;
+		const int32 NumKeptSlots = FMath::Min(AdmittedLODs.Num(), int32(NumSlots));
+		AdmittedLODs.SetNumUninitialized(int32(NumSlots));
+
+		for (int8& AdmittedLOD : MakeArrayView(AdmittedLODs).RightChop(NumKeptSlots))
+		{
+			AdmittedLOD = INDEX_NONE;
+		}
 	}
 
 	void FGeometryUpdates::ResizeLOD(FPrimitiveLOD& LOD, uint32 NumSlots)
@@ -308,6 +325,8 @@ namespace UE::SkinningCache::RayTracing
 
 		TArray<Budget::FRayTracingSlotCandidate, SceneRenderingAllocator> Candidates;
 		TArray<uint32, SceneRenderingAllocator> CandidateSlotIndices;
+		Candidates.Reserve(Demand.GetNumRayTracingSlots());
+		CandidateSlotIndices.Reserve(Demand.GetNumRayTracingSlots());
 
 		// Reserved for every slot: candidates keep views into it.
 		TArray<uint64, SceneRenderingAllocator> CandidateCosts;
@@ -363,6 +382,7 @@ namespace UE::SkinningCache::RayTracing
 					, .Priority = RayTracingSlotDemand.Priorities[Slot]
 					, .DesiredLOD = DesiredLOD
 					, .MaxLOD = Primitive.MaxLOD
+					, .CurrentLOD = Primitive.RayTracing.AdmittedLODs[Slot]
 				});
 
 				CandidateSlotIndices.Add(FirstRayTracingSlot + Slot);
@@ -372,7 +392,8 @@ namespace UE::SkinningCache::RayTracing
 		TArray<int32, SceneRenderingAllocator> AdmittedLODs;
 		AdmittedLODs.SetNumUninitialized(Candidates.Num());
 
-		Stats.AdmittedBytes = Budget::AdmitRayTracingSlots(Candidates, RayTracingBudgetBytes, AdmittedLODs);
+		const float CurrentPriorityScale = 1.0f + FMath::Max(GSkinningCacheRayTracingAdmissionHysteresis, 0.0f);
+		Stats.AdmittedBytes = Budget::AdmitRayTracingSlots(Candidates, RayTracingBudgetBytes, CurrentPriorityScale, AdmittedLODs);
 		Stats.BudgetBytes = RayTracingBudgetBytes;
 
 #if !UE_BUILD_SHIPPING
@@ -557,6 +578,8 @@ namespace UE::SkinningCache::RayTracing
 		for (uint32 Slot = 0; Slot < Primitive.NumSlots; ++Slot)
 		{
 			const int32 AdmittedLOD = AdmittedLODs[Slot];
+			Primitive.RayTracing.AdmittedLODs[Slot] = int8(AdmittedLOD);
+
 			const EBLASState AdmittedState = GetBLASState(Primitive, LODs, AdmittedLOD, Slot);
 			NumUnbuiltAdmittedSlots += (AdmittedState == EBLASState::Unbuilt) ? 1 : 0;
 
@@ -673,6 +696,9 @@ namespace UE::SkinningCache::RayTracing
 			Request.Priority = 0.5f;
 			Request.UserData = Layout::PackSlotRef(Ref);
 		};
+
+		OutBuilds.Reserve(OutBuilds.Num() + InitialBuilds.Num());
+		OutRefits.Reserve(OutRefits.Num() + RefitSlots.Num());
 
 		// The frame's initial builds go to the first render that ray traces (AddDispatchPasses hands them over).
 		for (const FSlotRef& Ref : InitialBuilds)

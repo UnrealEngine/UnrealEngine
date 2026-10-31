@@ -494,7 +494,7 @@ void FAnimSequenceTransformProvider::InitExtension(FScene& InScene)
 			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimSequenceTransformProvider::ProvideTransforms),
 			false /* Use skeleton batching */,
 			ESkinningProviderPhase::SceneUpdate,
-			ESkinningActiveSlotsMode::Reported
+			FSkinningTransformProvider::FOnQueryActiveSlots::CreateRaw(this, &FAnimSequenceTransformProvider::QueryActiveSlots)
 		);
 	}
 }
@@ -2243,6 +2243,22 @@ void FAnimSequenceTransformProvider::ValidatePreviousPoses(const FSkinningTransf
 }
 #endif
 
+void FAnimSequenceTransformProvider::QueryActiveSlots(const FSkinningSceneExtensionProxy& Proxy, FSkinningActiveSlotBits& OutActiveSlots)
+{
+	const FInstancedSkinningSceneExtensionProxy& ExtensionProxy = static_cast<const FInstancedSkinningSceneExtensionProxy&>(Proxy);
+	const FProxyUserData& ProxyUserData = static_cast<const FProxyUserData&>(ExtensionProxy.GetUserDataChecked());
+	const FAnimSequenceTrackRenderPool& Tracks = ProxyUserData.GetRenderData()->GetLayers()[0].Tracks;
+
+	// ProvideTransforms writes current transforms for every active track.
+	Tracks.EnumerateActiveTracks([&OutActiveSlots](int32 TrackIndex)
+	{
+		if (OutActiveSlots.IsValidIndex(TrackIndex))
+		{
+			OutActiveSlots[TrackIndex] = true;
+		}
+	});
+}
+
 void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProvider::ProvideTransforms);
@@ -2411,9 +2427,6 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 
 		Tracks.EnumerateActiveTracks([&] (int32 TrackIndex)
 		{
-			// Every active track gets current transforms below (bNeedsCurrent), so its slot is valid this frame.
-			Context.SetActiveSlot(Indirection.Index, uint32(TrackIndex));
-
 			FTrackUpdateRequest UpdateRequest;
 			UpdateRequest.SetUpdateMode(EPreviousBoneTransformUpdateMode::None);
 			const bool bForceUpdateAll = EnumHasAnyFlags(Indirection.DirtyBoneTransforms, EDirtyBoneTransforms::Previous);

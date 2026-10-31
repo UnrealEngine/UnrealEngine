@@ -157,7 +157,7 @@ namespace UE::SkinningCache
 
 		const FSkinningDeformationInputs* DeformationInputs = nullptr;
 		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = nullptr;
-		TArray<TPair<int32, TBitArray<SceneRenderingBitArrayAllocator>*>, SceneRenderingAllocator> ActiveSlotsByPrimitive;
+		TArray<TPair<int32, TBitArray<SceneRenderingBitArrayAllocator>>, SceneRenderingAllocator> ActiveSlotsByPrimitive;
 		FPlanCapacities Capacities;
 
 		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator> PoseUpdates;
@@ -178,7 +178,6 @@ namespace UE::SkinningCache
 		TArray<int32> RemovedMeshViewLODs;
 
 		bool bIsFirstPlanOfFrame = false;
-		bool bIsPlanned = false;
 		bool bIsCommitted = false;
 		bool bIsSkinPassAdded = false;
 	};

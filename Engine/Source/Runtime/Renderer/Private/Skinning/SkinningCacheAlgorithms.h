@@ -436,6 +436,7 @@ namespace UE::SkinningCache::Budget
 		float Priority = 0.0f;
 		int32 DesiredLOD = 0;
 		int32 MaxLOD = 0;
+		int32 CurrentLOD = INDEX_NONE;
 	};
 
 	/** Highest priority first under TriangleCap (0 = unlimited); at least one slot while any is waiting. */
@@ -497,9 +498,11 @@ namespace UE::SkinningCache::Budget
 	/** Required primitives always draw from the cache; others only once every admitted entry is allocated. */
 	ERasterMode SelectRasterMode(bool bIsRequired, ERasterAdmission Admission, bool bHasAllRasterEntries);
 
+	/** Candidates with a current LOD rank with their priority scaled by CurrentPriorityScale, so near ties keep their slots. */
 	uint64 AdmitRayTracingSlots(
 		TConstArrayView<FRayTracingSlotCandidate> Candidates,
 		uint64 BudgetBytes,
+		float CurrentPriorityScale,
 		TArrayView<int32> OutLODs);
 }
 

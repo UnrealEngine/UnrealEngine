@@ -1336,6 +1336,8 @@ void FSkeletalMeshSceneProxy::GetRayTracingMeshBatches(int32 LODIndex, bool bInc
 	const FLODSectionElements& LODSection = LODSections[LODIndex];
 	check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
 
+	OutMeshBatches.Reserve(OutMeshBatches.Num() + LODSection.SectionElements.Num());
+
 	const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
 	const bool bIgnorePreviewFilter = true;
 

@@ -400,7 +400,7 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 			FPrimitive* Primitive = FindPrimitive(ActiveSlots.Key);
 			if (Primitive && Primitive->bHasActiveSlotProvider)
 			{
-				UE::SkinningCache::RayTracing::SetActiveSlots(*Primitive, *ActiveSlots.Value);
+				UE::SkinningCache::RayTracing::SetActiveSlots(*Primitive, ActiveSlots.Value);
 			}
 		}
 
@@ -604,6 +604,11 @@ void FSkinningCache::Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet
 		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = Packet.Adjacencies;
 		const int32 NumPendingVertexFactoryChanges = VertexFactoryChanges.Num();
 		bool bAnyMissing = false;
+
+		if (VertexStreams)
+		{
+			Packet.VertexStreamUpdates.Reserve(LODs.Num());
+		}
 
 		for (FPrimitive* PrimitivePtr : BudgetOrder)
 		{

@@ -60,10 +60,11 @@ UE::Tasks::FTask UE::SkinningCache::GetPlanTask(FRDGBuilder& GraphBuilder)
 	return Packet ? Packet->PlanTask : UE::Tasks::FTask();
 }
 
-FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimitive InDescribePrimitive, FGetSingleMeshPose InGetSingleMeshPose)
+FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimitive InDescribePrimitive, FGetSingleMeshPose InGetSingleMeshPose, FQueryActiveSlots InQueryActiveSlots)
 	: Scene(InScene)
 	, DescribePrimitive(MoveTemp(InDescribePrimitive))
 	, GetSingleMeshPose(MoveTemp(InGetSingleMeshPose))
+	, QueryActiveSlots(MoveTemp(InQueryActiveSlots))
 	, DynamicMeshBounds(MakeShared<FSkinningDynamicMeshBounds>())
 	, Cache(UE::SkinningCacheScheduler::Private::CreateCache(InScene.GetShaderPlatform(), DynamicMeshBounds))
 	, InstanceLODRanges(InScene.PrimitiveData)
@@ -82,13 +83,16 @@ FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimi
 
 FSkinningCacheScheduler::~FSkinningCacheScheduler() = default;
 
-void FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId)
+void FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId, bool bReportsActiveSlots)
 {
 	SkinnedPrimitives.PadToNum(ScenePrimitiveId + 1, false);
 	check(!SkinnedPrimitives[ScenePrimitiveId]);
 
 	SkinnedPrimitives[ScenePrimitiveId] = true;
 	++NumSkinnedPrimitives;
+
+	ActiveSlotReporters.PadToNum(ScenePrimitiveId + 1, false);
+	ActiveSlotReporters[ScenePrimitiveId] = bReportsActiveSlots;
 }
 
 void FSkinningCacheScheduler::RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds)
@@ -119,6 +123,8 @@ void FSkinningCacheScheduler::RemovePrimitives(TConstArrayView<SceneData::FPrimi
 		{
 			SkinnedPrimitives[ScenePrimitiveId.Index] = false;
 			--NumSkinnedPrimitives;
+
+			ActiveSlotReporters[ScenePrimitiveId.Index] = false;
 		}
 	}
 }
@@ -142,9 +148,14 @@ void FSkinningCacheScheduler::InvalidateInstances(int32 ScenePrimitiveId)
 	Cache->MarkInstancesDirty(ScenePrimitiveId);
 }
 
-void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::SkinningCache::Views::FViewSnapshots Views, const UE::Tasks::FTask& HeadersReady, bool bRunAsync)
+void FSkinningCacheScheduler::LaunchPlan(
+	FRDGBuilder& GraphBuilder,
+	UE::SkinningCache::Views::FViewSnapshots Views,
+	const UE::Tasks::FTask& HeadersReady,
+	const FSkinningDeformationInputs* DeformationInputs,
+	bool bRunAsync)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningCacheScheduler::LaunchSelection);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningCacheScheduler::LaunchPlan);
 	CSV_SCOPED_TIMING_STAT(SkinningRasterCache, SceneUpdateRenderThread);
 
 	if (!UE::SkinningCache::IsAvailable(Scene.GetShaderPlatform()))
@@ -175,6 +186,10 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 
 	UE::SkinningCache::FUpdatePacket& Packet = *GraphBuilder.AllocObject<UE::SkinningCache::FUpdatePacket>(*DynamicMeshBounds);
 	GraphBuilder.Blackboard.Create<FSkinningCacheUpdate>(FSkinningCacheUpdate{ .Packet = &Packet });
+
+	Packet.bIsFirstPlanOfFrame = (LastPlanFrame != GFrameCounterRenderThread);
+	LastPlanFrame = GFrameCounterRenderThread;
+	Packet.DeformationInputs = DeformationInputs;
 
 	FScenePrimitiveDataRenderer& PrimitiveData = Scene.PrimitiveData;
 
@@ -231,6 +246,21 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 				Packet.Adjacencies = bRecomputesTangents ? &Adjacencies : nullptr;
 			}
 
+#if RHI_RAYTRACING
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::QueryActiveSlots);
+
+				for (const uint32 ScenePrimitiveId : UE::SkinningCache::EnumerateSetBits(ActiveSlotReporters))
+				{
+					TBitArray<SceneRenderingBitArrayAllocator> ActiveSlots;
+					if (QueryActiveSlots(int32(ScenePrimitiveId), ActiveSlots))
+					{
+						Packet.ActiveSlotsByPrimitive.Emplace(int32(ScenePrimitiveId), MoveTemp(ActiveSlots));
+					}
+				}
+			}
+#endif
+
 			const FScenePrimitiveData::TReadViewSparse<FPrimitiveInstanceData> InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
 
 			const auto GetInstanceData = [&InstanceDatas](int32 PrimitiveIndex)
@@ -263,43 +293,8 @@ void FSkinningCacheScheduler::LaunchSelection(FRDGBuilder& GraphBuilder, UE::Ski
 				}
 			}
 		});
-}
 
-bool FSkinningCacheScheduler::IsUpdating(FRDGBuilder& GraphBuilder) const
-{
-	return UE::SkinningCacheScheduler::Private::FindPacket(GraphBuilder) != nullptr;
-}
-
-bool FSkinningCacheScheduler::IsDispatchPending(FRDGBuilder& GraphBuilder) const
-{
-	const UE::SkinningCache::FUpdatePacket* Packet = UE::SkinningCacheScheduler::Private::FindPacket(GraphBuilder);
-	return Packet && !Packet->bIsSkinPassAdded;
-}
-
-TBitArray<SceneRenderingBitArrayAllocator>* FSkinningCacheScheduler::AllocateActiveSlots(FRDGBuilder& GraphBuilder, int32 ScenePrimitiveId, uint32 NumSlots)
-{
-	UE::SkinningCache::FUpdatePacket* Packet = UE::SkinningCacheScheduler::Private::FindPacket(GraphBuilder);
-	check(Packet);
-
-	TBitArray<SceneRenderingBitArrayAllocator>* Bits = GraphBuilder.AllocObject<TBitArray<SceneRenderingBitArrayAllocator>>(false, int32(NumSlots));
-	Packet->ActiveSlotsByPrimitive.Add({ ScenePrimitiveId, Bits });
-	return Bits;
-}
-
-void FSkinningCacheScheduler::LaunchPlan(FRDGBuilder& GraphBuilder, const FSkinningDeformationInputs* DeformationInputs)
-{
-	UE::SkinningCache::FUpdatePacket* Packet = UE::SkinningCacheScheduler::Private::FindPacket(GraphBuilder);
-	if (!Packet)
-	{
-		return;
-	}
-
-	Packet->bIsFirstPlanOfFrame = (LastPlanFrame != GFrameCounterRenderThread);
-	LastPlanFrame = GFrameCounterRenderThread;
-	Packet->bIsPlanned = true;
-	Packet->DeformationInputs = DeformationInputs;
-
-	Packet->PlanTask = GraphBuilder.AddCommandListSetupTask([this, Packet](FRHICommandList& RHICmdList)
+	Packet.PlanTask = GraphBuilder.AddCommandListSetupTask([this, &Packet](FRHICommandList& RHICmdList)
 	{
 		const auto GetSceneInstances = [this](int32 PrimitiveIndex)
 		{
@@ -318,9 +313,15 @@ void FSkinningCacheScheduler::LaunchPlan(FRDGBuilder& GraphBuilder, const FSkinn
 			};
 		};
 
-		Cache->Plan(RHICmdList, *Packet, GetSceneInstances);
+		Cache->Plan(RHICmdList, Packet, GetSceneInstances);
 
-	}, MakeArrayView({ Packet->SelectTask, FSkinningDeformationInputs::GetGatherTask(GraphBuilder) }));
+	}, MakeArrayView({ Packet.SelectTask, FSkinningDeformationInputs::GetGatherTask(GraphBuilder) }));
+}
+
+bool FSkinningCacheScheduler::IsDispatchPending(FRDGBuilder& GraphBuilder) const
+{
+	const UE::SkinningCache::FUpdatePacket* Packet = UE::SkinningCacheScheduler::Private::FindPacket(GraphBuilder);
+	return Packet && !Packet->bIsSkinPassAdded;
 }
 
 bool FSkinningCacheScheduler::CommitPlan(FRDGBuilder& GraphBuilder)
@@ -330,8 +331,6 @@ bool FSkinningCacheScheduler::CommitPlan(FRDGBuilder& GraphBuilder)
 	{
 		return false;
 	}
-
-	check(Packet->bIsPlanned);
 
 	Packet->bIsCommitted = true;
 

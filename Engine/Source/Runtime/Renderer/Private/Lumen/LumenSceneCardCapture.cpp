@@ -62,7 +62,7 @@ static bool ShouldExcludeFromMeshCardCapture(const FMeshBatch& MeshBatch)
 {
 	// Instanced skinned meshes drawn from the skinning cache, like their inline GPU skin vertex factories (which do not support mesh cards).
 	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
-	return FSkinnedGeometryVertexFactory::IsSkinningCacheDraw(VertexFactory);
+	return FSkinnedGeometryVertexFactory::IsInstancedSkinningCacheDraw(VertexFactory);
 }
 
 // Called at runtime and during cook.

@@ -805,7 +805,7 @@ UE::DeformationInputs::FMorphDeltaOffsets FSkinningDeformationInputs::FindMorphD
 	using namespace UE::DeformationInputs;
 
 	const FPrimitive* Primitive = Primitives.IsValidIndex(PrimitiveIndex) ? Primitives[PrimitiveIndex].Get() : nullptr;
-	if (!MorphDeltaView || !Primitive)
+	if (!Primitive)
 	{
 		return {};
 	}
@@ -830,7 +830,7 @@ uint32 FSkinningDeformationInputs::AppendClothSections(int32 PrimitiveIndex, int
 	using namespace UE::DeformationInputs;
 
 	const FPrimitive* Primitive = Primitives.IsValidIndex(PrimitiveIndex) ? Primitives[PrimitiveIndex].Get() : nullptr;
-	if (!Primitive || !ClothPoseView || !Primitive->RenderData->LODRenderData.IsValidIndex(LODIndex))
+	if (!Primitive || !Primitive->RenderData->LODRenderData.IsValidIndex(LODIndex))
 	{
 		return 0;
 	}

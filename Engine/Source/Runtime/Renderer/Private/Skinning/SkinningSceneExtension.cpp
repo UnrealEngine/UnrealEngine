@@ -334,6 +334,18 @@ void FSkinningSceneExtension::InitExtension(FScene& InScene)
 				{
 					const bool bHasHeader = HeaderDatas.IsValidIndex(ScenePrimitiveId);
 					return bHasHeader ? HeaderDatas[ScenePrimitiveId].SingleMeshPose : UE::SkinningCache::FSingleMeshPose();
+				},
+				[this](int32 ScenePrimitiveId, FSkinningActiveSlotBits& OutActiveSlots)
+				{
+					const FHeaderData* Header = HeaderDatas.IsValidIndex(ScenePrimitiveId) ? &HeaderDatas[ScenePrimitiveId] : nullptr;
+					if (!Header || Header->bRefPoseFallback || Header->UniqueAnimationCount == 0)
+					{
+						return false;
+					}
+
+					const FSkinningTransformProvider* TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>();
+					OutActiveSlots.Init(false, int32(Header->UniqueAnimationCount));
+					return TransformProvider->QueryActiveSlots(Header->ProviderId, *Header->Proxy, OutActiveSlots);
 				});
 		}
 	}
@@ -500,12 +512,6 @@ void FSkinningSceneExtension::PerformSkinning(
 
 	ON_SCOPE_EXIT
 	{
-		// The skinning cache's plan only reads the active slots the providers wrote.
-		if (Phase == ESkinningProviderPhase::SceneUpdate)
-		{
-			SkinningCacheScheduler->LaunchPlan(GraphBuilder, DeformationInputs.Get());
-		}
-
 		// Vertex factories are updated prior to rendering regardless of whether the skinning is actually executed. They could
 		// technically be part of the updater but a command list task is expensive, so it's batched together with other skinning work.
 		if (!VertexFactoryUpdateList.IsEmpty() || bVertexFactoryFullUpload)
@@ -538,9 +544,10 @@ void FSkinningSceneExtension::PerformSkinning(
 				Data.MeshObject->UpdateSceneExtensionHeader(Data.Pack(), Buffers->TransformDataBufferSRV);
 			});
 
-			// The uniform buffers bind the mesh objects' morph target buffers, which the skeletal mesh updater's upload writes. Their own
-			// task keeps the bone and transform uploads from waiting on it.
-			GraphBuilder.AddCommandListSetupTask([this, bFullUpload, ForEachVertexFactoryHeader, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandList& RHICmdList)
+			// The uniform buffers bind the mesh objects' morph target buffers, which the skeletal mesh updater's upload writes.
+			ScatterUploadBuilder.AddPrerequisiteTask(SkeletalMeshUploadTask);
+			ScatterUploadBuilder.AddPrerequisiteTask(FSkinningDeformationInputs::GetGatherTask(GraphBuilder));
+			ScatterUploadBuilder.AddFunction([this, bFullUpload, ForEachVertexFactoryHeader, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandList& RHICmdList)
 			{
 				TArray<FGPUSkinSceneClothPose> ClothPoses;
 
@@ -559,7 +566,7 @@ void FSkinningSceneExtension::PerformSkinning(
 					Data.MeshObject->UpdateSceneExtensionUniformBuffers(RHICmdList, Data.Pack(), Buffers->TransformDataBufferSRV, bReadsSceneDeformationInputs ? &SceneDeformationInputs : nullptr);
 					Data.bVertexFactoryDirty = false;
 				});
-			}, MakeArrayView({ SkeletalMeshUploadTask, FSkinningDeformationInputs::GetGatherTask(GraphBuilder) }));
+			});
 
 			VertexFactoryUpdateList.Reset();
 		}
@@ -741,28 +748,19 @@ void FSkinningSceneExtension::PerformSkinning(
 			TArrayView<FSkinningSceneExtensionProxy*> Proxies = GraphBuilder.AllocPODArrayView<FSkinningSceneExtensionProxy*>(AllocatedHeaderDataIndices.Num());
 			TArrayView<FOffsets> Offsets = GraphBuilder.AllocPODArrayView<FOffsets>(AllocatedHeaderDataIndices.Num());
 
-			// Reporting providers write the slots they animate for the skinning cache's plan (ray traced primitives run in the scene update
-			// phase of the render that launched the selection). Scene updates without views leave their primitives dirty for the next render.
-			bool bCollectsActiveSlots = false;
-			TArray<FSkinningActiveSlotBits*, SceneRenderingAllocator> ActiveSlots;
+			// The skinning cache queries the active slots of reporting providers in renders with views, where their transforms are written.
+			// Scene updates without views leave those primitives dirty for the next render.
 			TArray<bool, TInlineAllocator<8>> RangeReportsActiveSlots;
 
 #if RHI_RAYTRACING
 			if (Phase == ESkinningProviderPhase::SceneUpdate)
 			{
-				bCollectsActiveSlots = SkinningCacheScheduler->IsUpdating(GraphBuilder);
-
 				for (const FSkinningTransformProvider::FProviderRange& Range : PrimitiveRanges)
 				{
-					RangeReportsActiveSlots.Add(TransformProvider->GetActiveSlotsMode(Range.Id) == ESkinningActiveSlotsMode::Reported);
+					RangeReportsActiveSlots.Add(TransformProvider->ReportsActiveSlots(Range.Id));
 				}
 			}
 #endif
-
-			if (bCollectsActiveSlots)
-			{
-				ActiveSlots.SetNumZeroed(AllocatedHeaderDataIndices.Num());
-			}
 
 			uint32 TotalOffset = 0;
 
@@ -804,11 +802,6 @@ void FSkinningSceneExtension::PerformSkinning(
 				PrimitivesToRangeIndex[PrimitiveCount] = RangeIndex;
 				Primitives[PrimitiveCount] = Header.PrimitiveSceneInfo;
 				Proxies[PrimitiveCount] = Header.Proxy;
-
-				if (bCollectsActiveSlots && bReportsActiveSlots && Header.UniqueAnimationCount > 0)
-				{
-					ActiveSlots[PrimitiveCount] = SkinningCacheScheduler->AllocateActiveSlots(GraphBuilder, HeaderDataIndex, Header.UniqueAnimationCount);
-				}
 
 				Offsets[PrimitiveCount].CurrentTransformOffset  = Header.TransformBufferOffset + ( Header.CurrentTransformSlot * Header.MaxTransformCount);
 				Offsets[PrimitiveCount].PreviousTransformOffset = Header.TransformBufferOffset + (!Header.CurrentTransformSlot * Header.MaxTransformCount);
@@ -852,9 +845,7 @@ void FSkinningSceneExtension::PerformSkinning(
 				GraphBuilder,
 				ScatterUploadBuilder,
 				Parameters.BoneTransforms->GetParent(),
-				Parameters.BoneMap,
-				nullptr,
-				ActiveSlots
+				Parameters.BoneMap
 			);
 
 			TransformProvider->Broadcast(PrimitiveRanges, Context);
@@ -1311,6 +1302,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 		});
 
 	const bool bIsSkinningCacheAvailable = UE::SkinningCache::IsAvailable(SceneData->Scene.GetShaderPlatform());
+	const FSkinningTransformProvider* TransformProvider = SceneData->Scene.GetExtensionPtr<FSkinningTransformProvider>();
 
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
 	{
@@ -1325,7 +1317,9 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			continue;
 		}
 
-		SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index);
+		// The fallback provider never reports active slots, so the proxy's own provider decides.
+		const bool bReportsActiveSlots = TransformProvider->ReportsActiveSlots(Proxy->GetTransformProviderId());
+		SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index, bReportsActiveSlots);
 
 		if (SceneData->DeformationInputs || !bIsSkinningCacheAvailable)
 		{
@@ -2157,10 +2151,10 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		SceneData->LastUpdateFrameNumber = GFrameNumberRenderThread;
 	});
 
-	// The skinning cache's selection for the render's views, once the headers are allocated (before any render's visibility).
+	// The skinning cache's plan for the render's views, once the headers are allocated (before any render's visibility).
 	if (HasRenderViews())
 	{
-		SceneData->SkinningCacheScheduler->LaunchSelection(GraphBuilder, MoveTemp(*RenderViews), TaskHandles[AllocBufferSpaceTask], bEnableAsync);
+		SceneData->SkinningCacheScheduler->LaunchPlan(GraphBuilder, MoveTemp(*RenderViews), TaskHandles[AllocBufferSpaceTask], SceneData->DeformationInputs.Get(), bEnableAsync);
 		RenderViews.Reset();
 	}
 }
@@ -2484,7 +2478,7 @@ UE::SkinningCache::FPrimitiveDescInputs FSkinningSceneExtension::GetPrimitiveDes
 	Inputs.Eligibility = (CacheState.bUsesInstanceLODs ? ESkinningCacheEligibility::Raster : ESkinningCacheEligibility::None)
 		| (bCanRayTraceCache ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None);
 	Inputs.bIsRequired = (CacheState.Mode == ESkinningCacheMode::Required);
-	Inputs.bHasActiveSlotProvider = (TransformProvider->GetActiveSlotsMode(Data.ProviderId) == ESkinningActiveSlotsMode::Reported);
+	Inputs.bHasActiveSlotProvider = TransformProvider->ReportsActiveSlots(Data.ProviderId);
 	return Inputs;
 }
 

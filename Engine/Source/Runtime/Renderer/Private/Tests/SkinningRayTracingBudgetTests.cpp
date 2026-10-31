@@ -15,22 +15,23 @@ namespace UE::SkinningRayTracingBudgetTests
 	// LOD 0..2; LOD 2 is the coarsest.
 	static const TArray<uint64> Costs = { 400, 200, 100 };
 
-	static Budget::FRayTracingSlotCandidate MakeCandidate(float Priority, int32 DesiredLOD = 0, TConstArrayView<uint64> CostByLOD = Costs)
+	static Budget::FRayTracingSlotCandidate MakeCandidate(float Priority, int32 DesiredLOD = 0, TConstArrayView<uint64> CostByLOD = Costs, int32 CurrentLOD = INDEX_NONE)
 	{
 		Budget::FRayTracingSlotCandidate Candidate;
 		Candidate.Priority = Priority;
 		Candidate.DesiredLOD = DesiredLOD;
 		Candidate.MaxLOD = CostByLOD.Num() - 1;
 		Candidate.CostByLOD = CostByLOD;
+		Candidate.CurrentLOD = CurrentLOD;
 		return Candidate;
 	}
 
 	/** Admitted LOD per candidate, "-" for fallback, e.g. "2 2 -". */
-	static FString Admit(TConstArrayView<Budget::FRayTracingSlotCandidate> Candidates, uint64 BudgetBytes, uint64* OutUsed = nullptr)
+	static FString Admit(TConstArrayView<Budget::FRayTracingSlotCandidate> Candidates, uint64 BudgetBytes, uint64* OutUsed = nullptr, float CurrentPriorityScale = 1.0f)
 	{
 		TArray<int32> LODs;
 		LODs.SetNumUninitialized(Candidates.Num());
-		const uint64 Used = Budget::AdmitRayTracingSlots(Candidates, BudgetBytes, LODs);
+		const uint64 Used = Budget::AdmitRayTracingSlots(Candidates, BudgetBytes, CurrentPriorityScale, LODs);
 
 		if (OutUsed)
 		{
@@ -105,9 +106,23 @@ bool FSkinningRayTracingAdmissionTest::RunTest(const FString& Parameters)
 	}
 
 	{
-		// Slots admitted by the previous plan have no advantage: the higher priority wins.
-		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Candidates = { MakeCandidate(1.0f, 2), MakeCandidate(0.9f, 2) };
-		TestEqual(TEXT("The higher priority wins"), Admit(Candidates, 100), FString(TEXT("2 -")));
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Candidates = { MakeCandidate(1.0f, 2), MakeCandidate(0.9f, 2, Costs, 2) };
+		TestEqual(TEXT("Without hysteresis: the higher priority wins"), Admit(Candidates, 100), FString(TEXT("2 -")));
+		TestEqual(TEXT("Hysteresis: a slot with a current LOD keeps it in a near tie"), Admit(Candidates, 100, nullptr, 1.25f), FString(TEXT("- 2")));
+
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> CloserNewcomer = { MakeCandidate(1.5f, 2), MakeCandidate(1.0f, 2, Costs, 2) };
+		TestEqual(TEXT("Hysteresis: a clearly closer slot still takes the budget"), Admit(CloserNewcomer, 100, nullptr, 1.25f), FString(TEXT("2 -")));
+
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> BothCurrent = { MakeCandidate(1.0f, 2, Costs, 2), MakeCandidate(0.9f, 2, Costs, 2) };
+		TestEqual(TEXT("Hysteresis: between current slots the higher priority wins"), Admit(BothCurrent, 100, nullptr, 1.25f), FString(TEXT("2 -")));
+
+		TestEqual(TEXT("Hysteresis: scales below 1 do not penalize current slots"), Admit(Candidates, 100, nullptr, 0.5f), FString(TEXT("2 -")));
+		TestEqual(TEXT("Hysteresis: unlimited budget ignores it"), Admit(Candidates, 0, nullptr, 1.25f), FString(TEXT("2 2")));
+
+		// Coverage at LOD 2 for both (200), the remaining 100 refines one slot to LOD 1.
+		const TArray<UE::SkinningCache::Budget::FRayTracingSlotCandidate> Refined = { MakeCandidate(1.0f, 1, Costs, 2), MakeCandidate(0.9f, 1, Costs, 1) };
+		TestEqual(TEXT("Without hysteresis: refinement in priority order"), Admit(Refined, 300), FString(TEXT("1 2")));
+		TestEqual(TEXT("Hysteresis: a slot refined to its current LOD keeps it in a near tie"), Admit(Refined, 300, nullptr, 1.25f), FString(TEXT("2 1")));
 	}
 
 	{

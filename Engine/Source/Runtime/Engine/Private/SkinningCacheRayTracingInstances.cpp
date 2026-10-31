@@ -26,11 +26,6 @@ void UE::SkinningCache::GatherRayTracingInstances(
 		return;
 	}
 
-	const int32 LODIndex = CacheView.StaticPoseLODIndex;
-
-	TArray<FMeshBatch>& MeshBatches = Collector.AllocateMeshBatchArray();
-	GetRayTracingMeshBatches(LODIndex, MeshBatches);
-
 	const TConstArrayView<const FSceneView*> Views = Collector.GetViews();
 	const uint32 VisibilityMap = Collector.GetVisibilityMap();
 
@@ -77,15 +72,7 @@ void UE::SkinningCache::GatherRayTracingInstances(
 		if (!SlotMeshBatches)
 		{
 			SlotMeshBatches = &Collector.AllocateMeshBatchArray();
-
-			if (CacheSlot.LODIndex == LODIndex)
-			{
-				*SlotMeshBatches = MeshBatches;
-			}
-			else
-			{
-				GetRayTracingMeshBatches(CacheSlot.LODIndex, *SlotMeshBatches);
-			}
+			GetRayTracingMeshBatches(CacheSlot.LODIndex, *SlotMeshBatches);
 
 			for (FMeshBatch& MeshBatch : *SlotMeshBatches)
 			{
@@ -109,19 +96,20 @@ void UE::SkinningCache::GatherRayTracingInstances(
 		AddInstance(MoveTemp(RayTracingInstance));
 	}
 
-	const FRayTracingGeometry& StaticGeometry = RenderData.LODRenderData[LODIndex].StaticRayTracingGeometry;
-	const FLocalVertexFactory* StaticPoseVertexFactory = MeshObject.GetReferencePoseVertexFactory(LODIndex);
+	const int32 StaticPoseLODIndex = CacheView.StaticPoseLODIndex;
+	const FRayTracingGeometry& StaticGeometry = RenderData.LODRenderData[StaticPoseLODIndex].StaticRayTracingGeometry;
+	const FLocalVertexFactory* StaticPoseVertexFactory = MeshObject.GetReferencePoseVertexFactory(StaticPoseLODIndex);
 
 	if (StaticGeometry.IsEvicted())
 	{
 		// Keeps the fallback referenced so reference based residency streams it back in.
 		Collector.AddReferencedGeometry(StaticGeometry.GetGeometryHandle());
 	}
-	else if (StaticGeometry.IsValid() && !StaticGeometry.HasPendingBuildRequest() && !MeshBatches.IsEmpty() && StaticPoseVertexFactory)
+	else if (!CacheView.StaticPoseInstanceIndices.IsEmpty() && StaticGeometry.IsValid() && !StaticGeometry.HasPendingBuildRequest() && StaticPoseVertexFactory)
 	{
 		// The batches can use the skinning cache vertex factory; the static geometry is the reference pose, drawn by the static vertex factory.
 		TArray<FMeshBatch>& StaticPoseMeshBatches = Collector.AllocateMeshBatchArray();
-		StaticPoseMeshBatches = MeshBatches;
+		GetRayTracingMeshBatches(StaticPoseLODIndex, StaticPoseMeshBatches);
 
 		for (FMeshBatch& MeshBatch : StaticPoseMeshBatches)
 		{
@@ -142,7 +130,7 @@ void UE::SkinningCache::GatherRayTracingInstances(
 		RayTracingInstance.MaterialsView = StaticPoseMeshBatches;
 		RayTracingInstance.PrimitiveInstanceIndicesView = CacheView.StaticPoseInstanceIndices;
 
-		if (!RayTracingInstance.PrimitiveInstanceIndicesView.IsEmpty())
+		if (!StaticPoseMeshBatches.IsEmpty())
 		{
 			AddInstance(MoveTemp(RayTracingInstance));
 		}

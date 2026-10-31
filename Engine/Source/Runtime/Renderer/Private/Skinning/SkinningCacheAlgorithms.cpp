@@ -368,7 +368,7 @@ namespace UE::SkinningCache::Budget
 		return (bIsRequired || bIsCached) ? ERasterMode::Cache : ERasterMode::Inline;
 	}
 
-	uint64 AdmitRayTracingSlots(TConstArrayView<FRayTracingSlotCandidate> Candidates, uint64 BudgetBytes, TArrayView<int32> OutLODs)
+	uint64 AdmitRayTracingSlots(TConstArrayView<FRayTracingSlotCandidate> Candidates, uint64 BudgetBytes, float CurrentPriorityScale, TArrayView<int32> OutLODs)
 	{
 		check(OutLODs.Num() == Candidates.Num());
 		uint64 UsedBytes = 0;
@@ -408,13 +408,17 @@ namespace UE::SkinningCache::Budget
 			return UsedBytes;
 		}
 
+		const float HysteresisScale = FMath::Max(CurrentPriorityScale, 1.0f);
+
 		// Non-negative float bits order like the floats.
 		TArray<uint64, SceneRenderingAllocator> Keys;
 		Keys.SetNumUninitialized(Candidates.Num());
 
 		for (int32 Index = 0; Index < Candidates.Num(); ++Index)
 		{
-			const float Rank = FMath::Max(Candidates[Index].Priority, 0.0f);
+			const FRayTracingSlotCandidate& Candidate = Candidates[Index];
+			const float Scale = (Candidate.CurrentLOD != INDEX_NONE) ? HysteresisScale : 1.0f;
+			const float Rank = FMath::Max(Candidate.Priority * Scale, 0.0f);
 			Keys[Index] = (uint64(FMath::AsUInt(Rank)) << 31) | uint64(MAX_int32 - Index);
 		}
 
@@ -453,6 +457,32 @@ namespace UE::SkinningCache::Budget
 
 			OutLODs[Index] = CoverageLOD;
 			UsedBytes += Cost;
+		}
+
+		// Refinement order: admitted slots whose current LOD is finer than their coverage LOD rank with the hysteresis.
+		Keys.Reset();
+
+		for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+		{
+			const int32 CoverageLOD = OutLODs[Index];
+			if (CoverageLOD == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FRayTracingSlotCandidate& Candidate = Candidates[Index];
+			const bool bIsCurrentlyRefined = (Candidate.CurrentLOD != INDEX_NONE) && (Candidate.CurrentLOD < CoverageLOD);
+			const float Scale = bIsCurrentlyRefined ? HysteresisScale : 1.0f;
+			const float Rank = FMath::Max(Candidate.Priority * Scale, 0.0f);
+			Keys.Add((uint64(FMath::AsUInt(Rank)) << 31) | uint64(MAX_int32 - Index));
+		}
+
+		Algo::Sort(Keys, TGreater<uint64>());
+		Order.Reset();
+
+		for (const uint64 Key : Keys)
+		{
+			Order.Add(MAX_int32 - int32(Key & MAX_int32));
 		}
 
 		for (int32 Index : Order)

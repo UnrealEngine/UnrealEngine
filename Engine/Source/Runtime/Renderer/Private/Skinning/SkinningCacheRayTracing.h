@@ -78,6 +78,7 @@ namespace UE::SkinningCache
 
 		TArray<FSkinningRayTracingSlot> RayTracedSlots;
 		TArray<uint32> StaticPoseInstanceIndices;
+		TArray<int8> AdmittedLODs;
 		uint32 NumPlansSinceRelevant = 0;
 	};
 

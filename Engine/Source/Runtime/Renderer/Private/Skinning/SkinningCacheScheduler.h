@@ -16,8 +16,8 @@ class FSkinningDeformationInputs;
 
 /**
  * Runs the skinning cache in the frame. Every scene update removes primitives and invalidates descriptors; the scene update of each render
- * with views launches tasks in that render's graph: registration, instance LOD selection and the LOD range write relevance reads once the
- * headers are allocated (LaunchSelection), then the plan once the transform providers wrote their active slots (LaunchPlan).
+ * with views launches tasks in that render's graph (LaunchPlan): registration, instance LOD selection and the LOD range write relevance
+ * reads once the headers are allocated, then the plan.
  * The frame's first scene update commits and dispatches the plan, and the ray tracing gather waits for it (UE::SkinningCache::GetPlanTask).
  * Owns the cache and the state that lives across scene updates; an update's own data lives in its graph.
  */
@@ -26,8 +26,9 @@ class FSkinningCacheScheduler
 public:
 	using FDescribePrimitive = TFunction<TOptional<UE::SkinningCache::FPrimitiveDesc>(int32 ScenePrimitiveId)>;
 	using FGetSingleMeshPose = TFunction<UE::SkinningCache::FSingleMeshPose(int32 ScenePrimitiveId)>;
+	using FQueryActiveSlots = TFunction<bool(int32 ScenePrimitiveId, TBitArray<SceneRenderingBitArrayAllocator>& OutActiveSlots)>;
 
-	FSkinningCacheScheduler(FScene& InScene, FDescribePrimitive InDescribePrimitive, FGetSingleMeshPose InGetSingleMeshPose);
+	FSkinningCacheScheduler(FScene& InScene, FDescribePrimitive InDescribePrimitive, FGetSingleMeshPose InGetSingleMeshPose, FQueryActiveSlots InQueryActiveSlots);
 	~FSkinningCacheScheduler();
 
 	const FSkinningCache& GetCache() const
@@ -40,7 +41,8 @@ public:
 		return *Cache;
 	}
 
-	void AddPrimitive(int32 ScenePrimitiveId);
+	/** bReportsActiveSlots: the selection queries the primitive's active slots (QueryActiveSlots). */
+	void AddPrimitive(int32 ScenePrimitiveId, bool bReportsActiveSlots);
 
 	void RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds);
 
@@ -54,22 +56,19 @@ public:
 	void InvalidateInstances(int32 ScenePrimitiveId);
 
 	/**
-	 * Launches registration, instance LOD selection for Views and the LOD range write in this graph, once HeadersReady completed.
-	 * The poses of single meshes (read once HeadersReady completed) set their LODs and which of them skin.
+	 * Launches registration, instance LOD selection for Views and the LOD range write in this graph, once HeadersReady completed, then the
+	 * plan once the selection and the deformation input gather completed.
+	 * The poses of single meshes and the active slots (read once HeadersReady completed) set their LODs and which of them skin.
 	 */
-	void LaunchSelection(FRDGBuilder& GraphBuilder, UE::SkinningCache::Views::FViewSnapshots Views, const UE::Tasks::FTask& HeadersReady, bool bRunAsync);
+	void LaunchPlan(
+		FRDGBuilder& GraphBuilder,
+		UE::SkinningCache::Views::FViewSnapshots Views,
+		const UE::Tasks::FTask& HeadersReady,
+		const FSkinningDeformationInputs* DeformationInputs,
+		bool bRunAsync);
 
-	/** A selection was launched in this graph (its transform providers write active slots for the plan). */
-	bool IsUpdating(FRDGBuilder& GraphBuilder) const;
-
-	/** A selection was launched in this graph and its entries are not dispatched yet. */
+	/** A plan was launched in this graph and its entries are not dispatched yet. */
 	bool IsDispatchPending(FRDGBuilder& GraphBuilder) const;
-
-	/** The bits a transform provider sets for the slots it animates (only while IsUpdating). */
-	TBitArray<SceneRenderingBitArrayAllocator>* AllocateActiveSlots(FRDGBuilder& GraphBuilder, int32 ScenePrimitiveId, uint32 NumSlots);
-
-	/** Launches the plan after the selection, once the transform providers wrote their active slots (no-op without a selection). */
-	void LaunchPlan(FRDGBuilder& GraphBuilder, const FSkinningDeformationInputs* DeformationInputs);
 
 	/** Joins this graph's plan, once: storage growth, instance state upload and validation. True when this call committed it. */
 	bool CommitPlan(FRDGBuilder& GraphBuilder);
@@ -93,12 +92,14 @@ private:
 	FScene& Scene;
 	FDescribePrimitive DescribePrimitive;
 	FGetSingleMeshPose GetSingleMeshPose;
+	FQueryActiveSlots QueryActiveSlots;
 	TSharedRef<FSkinningDynamicMeshBounds> DynamicMeshBounds;
 	TSharedRef<FSkinningCache> Cache;
 	UE::SkinningCache::RecomputeTangents::FAdjacencyRegistry Adjacencies;
 	TBitArray<> InvalidatedPrimitives;
 	TBitArray<> KnownPrimitives;
 	TBitArray<> SkinnedPrimitives;
+	TBitArray<> ActiveSlotReporters;
 	int32 NumSkinnedPrimitives = 0;
 	FScenePrimitiveData::TDataArrayDirect<UE::InstanceLODOverrides::FRange> InstanceLODRanges;
 	TArray<int32> InstanceLODRangePrimitives;

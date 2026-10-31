@@ -52,6 +52,7 @@ TUniquePtr<FSkinnedGeometryVertexFactory> FSkinnedGeometryVertexFactory::CreateF
 
 	const FDataType Data = MakeSkinningCacheData(VertexFactory.Get(), StaticVertexBuffers, ColorVertexBuffer, VertexFetch);
 	VertexFactory->VertexFetch = VertexFetch;
+	VertexFactory->bIsInstanced = bIsInstanced;
 
 	if (bHasStreamSlots)
 	{
@@ -158,11 +159,16 @@ void FSkinnedGeometryVertexFactory::AddSkinningCachePSOPrecacheData(
 	OutVertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType, VertexElements));
 }
 
-bool FSkinnedGeometryVertexFactory::IsSkinningCacheDraw(const FVertexFactory* VertexFactory)
+bool FSkinnedGeometryVertexFactory::IsInstancedSkinningCacheDraw(const FVertexFactory* VertexFactory)
 {
+	if (VertexFactory->GetType() != &FLocalVertexFactory::StaticType)
+	{
+		return false;
+	}
+
 	const uint32 SkinningCacheFlags = uint32(ELocalVertexFactoryFlags::SkinningCache | ELocalVertexFactoryFlags::SkinningCacheStreams);
-	return VertexFactory->GetType() == &FLocalVertexFactory::StaticType
-		&& (static_cast<const FLocalVertexFactory*>(VertexFactory)->GetUniformFlags() & SkinningCacheFlags) != 0;
+	const bool bIsSkinningCacheSource = (static_cast<const FLocalVertexFactory*>(VertexFactory)->GetUniformFlags() & SkinningCacheFlags) != 0;
+	return bIsSkinningCacheSource && static_cast<const FSkinnedGeometryVertexFactory*>(VertexFactory)->bIsInstanced;
 }
 
 bool FSkinnedGeometryVertexFactory::SupportsPositionOnlyStream() const

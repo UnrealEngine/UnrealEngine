@@ -56,16 +56,6 @@ enum class ESkinningProviderPhase : uint8
 	Renderer
 };
 
-enum class ESkinningActiveSlotsMode : uint8
-{
-	// Every slot is active. Default.
-	AllSlots,
-
-	// The provider marks the slots it writes with FProviderContext::SetActiveSlot every frame it runs; unmarked slots are
-	// inactive. Only for primitive providers in the SceneUpdate phase.
-	Reported
-};
-
 class FSkinningSceneExtensionProxy;
 class FRDGScatterUploadBuilder;
 
@@ -115,14 +105,12 @@ public:
 			FRDGScatterUploadBuilder& InScatterUploadBuilder,
 			FRDGBufferRef InTransformBuffer,
 			FRDGBufferSRVRef InBoneMapBufferSRV,
-			FRDGBufferSRVRef InBatchAnimSlotUsageSRV = nullptr,
-			TConstArrayView<FSkinningActiveSlotBits*> InActiveSlots = {}
+			FRDGBufferSRVRef InBatchAnimSlotUsageSRV = nullptr
 		)
 		: Primitives(InPrimitives)
 		, Proxies(InProxies)
 		, Indirections(InIndirections)
 		, SkeletonBatches(InSkeletonBatches)
-		, ActiveSlots(InActiveSlots)
 		, CurrentTime(InCurrentTime)
 		, GraphBuilder(InGraphBuilder)
 		, ScatterUploadBuilder(InScatterUploadBuilder)
@@ -132,24 +120,10 @@ public:
 		{
 		}
 
-		/**
-		 * Marks a slot (animation index) of the primitive's transform allocation as active this frame. Ignored unless the provider
-		 * uses ESkinningActiveSlotsMode::Reported and the bits are collected, or when the slot is out of range. Only valid during the
-		 * provider's callback.
-		 */
-		void SetActiveSlot(uint32 Index, uint32 Slot) const
-		{
-			if (ActiveSlots.IsValidIndex(Index) && ActiveSlots[Index] && ActiveSlots[Index]->IsValidIndex(int32(Slot)))
-			{
-				(*ActiveSlots[Index])[Slot] = true;
-			}
-		}
-
 		TConstArrayView<FPrimitiveSceneInfo*> Primitives;
 		TConstArrayView<FSkinningSceneExtensionProxy*> Proxies;
 		TConstArrayView<FProviderIndirection> Indirections;
 		TConstArrayView<FSkeletonBatch> SkeletonBatches;
-		TConstArrayView<FSkinningActiveSlotBits*> ActiveSlots;
 
 		const FGameTime& CurrentTime;
 		FRDGBuilder& GraphBuilder;
@@ -161,12 +135,19 @@ public:
 
 	DECLARE_DELEGATE_OneParam(FOnProvideTransforms, FProviderContext&);
 
+	/**
+	 * Marks the slots (animation indices) whose transforms the provider writes this frame; unmarked slots are inactive. Called from
+	 * tasks during the scene update, so it reads only state that changes through render commands.
+	 */
+	DECLARE_DELEGATE_TwoParams(FOnQueryActiveSlots, const FSkinningSceneExtensionProxy&, FSkinningActiveSlotBits&);
+
 public:
 	using ISceneExtension::ISceneExtension;
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
-	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate, ESkinningActiveSlotsMode ActiveSlotsMode = ESkinningActiveSlotsMode::AllSlots);
+	/** Without OnQueryActiveSlots every slot is active. Only primitive providers in the SceneUpdate phase query active slots. */
+	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate, const FOnQueryActiveSlots& OnQueryActiveSlots = FOnQueryActiveSlots());
 	RENDERER_API void UnregisterProvider(const FProviderId& Id);
 
 	void Broadcast(const TConstArrayView<FProviderRange> Ranges, FProviderContext& Context);
@@ -221,17 +202,18 @@ public:
 		return RegistrationSerial;
 	}
 
-	/** AllSlots for unknown providers. */
-	inline ESkinningActiveSlotsMode GetActiveSlotsMode(const FProviderId& Id) const
+	/** False for unknown providers. */
+	inline bool ReportsActiveSlots(const FProviderId& Id) const
 	{
-		for (const FTransformProvider& Provider : Providers)
-		{
-			if (Provider.Id == Id)
-			{
-				return Provider.bReportsActiveSlots ? ESkinningActiveSlotsMode::Reported : ESkinningActiveSlotsMode::AllSlots;
-			}
-		}
-		return ESkinningActiveSlotsMode::AllSlots;
+		const FTransformProvider* Provider = FindProvider(Id);
+		return Provider && Provider->OnQueryActiveSlots.IsBound();
+	}
+
+	/** False when the provider doesn't report active slots (OutActiveSlots is unchanged then). */
+	inline bool QueryActiveSlots(const FProviderId& Id, const FSkinningSceneExtensionProxy& Proxy, FSkinningActiveSlotBits& OutActiveSlots) const
+	{
+		const FTransformProvider* Provider = FindProvider(Id);
+		return Provider && Provider->OnQueryActiveSlots.ExecuteIfBound(Proxy, OutActiveSlots);
 	}
 
 	inline bool ShouldRunInPhase(const FProviderId& Id, ESkinningProviderPhase Phase) const
@@ -263,10 +245,18 @@ private:
 	{
 		FProviderId Id;
 		FOnProvideTransforms Delegate;
+		FOnQueryActiveSlots OnQueryActiveSlots;
 		uint8 bUsesSkeletonBatches : 1 = false;
-		uint8 bReportsActiveSlots : 1 = false;
 		ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate;
 	};
+
+	inline const FTransformProvider* FindProvider(const FProviderId& Id) const
+	{
+		return Providers.FindByPredicate([&Id](const FTransformProvider& Provider)
+		{
+			return Provider.Id == Id;
+		});
+	}
 
 	TArray<FTransformProvider> Providers;
 	uint32 RegistrationSerial = 0;
