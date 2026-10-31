@@ -148,6 +148,18 @@ public:
 	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Execute"), Category = "ModularTestFramework")
 	static MODULARTESTTOOLSET_API FString CreateTestSuite(const FString& TestCompanionPluginName, const FString& NewSuiteClassName, const FString& DisplayName);
 
+	/**
+	 * Report what this host is doing right now, without reading the log.
+	 *
+	 * Serviced on the game thread, so it reports a run that is not progressing, not one whose game thread
+	 * is blocked. Counting registered entries sweeps every automation test, so read it when a run looks
+	 * stuck rather than in a tight loop.
+	 *
+	 * @return The current run state, mostly empty when nothing is running.
+	 */
+	UFUNCTION(BlueprintCallable, meta = (AICallable, AIAccessMode = "Read"), Category = "ModularTestFramework")
+	static MODULARTESTTOOLSET_API FModularTestFrameworkRunState GetRunState();
+
 	//~ Begin UToolsetDefinition Interface
 	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
 	//~ End UToolsetDefinition Interface

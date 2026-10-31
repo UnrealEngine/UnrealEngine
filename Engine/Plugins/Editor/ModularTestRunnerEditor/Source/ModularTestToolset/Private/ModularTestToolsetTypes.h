@@ -144,3 +144,63 @@ struct FModularTestFrameworkClassApi
 	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
 	TArray<FModularTestFrameworkOverridableMethod> OverridableMethods;
 };
+
+/**
+ * What this host is doing right now, for a caller with no access to the log.
+ */
+USTRUCT(BlueprintType)
+struct FModularTestFrameworkRunState
+{
+	GENERATED_BODY()
+
+	/** False for a run started from the runner UI or a toolset, so it never means "no run". */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	bool bRunRequestedOnCommandLine = false;
+
+	/** Zero also means discovery has not finished, not only that nothing matched. */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	int32 RegisteredEntries = 0;
+
+	/** True through the final suite teardown. */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	bool bRunning = false;
+
+	/** Dispatched, not reported: a skipped test never reports an outcome. */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	int32 CompletedTests = 0;
+
+	/** Cumulative across passes, so it is not comparable to TotalTests. */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	int32 ReportedOutcomes = 0;
+
+	/** The pass in flight, not the whole run. */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	int32 TotalTests = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	int32 CompletedPasses = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	FString CurrentTestPath;
+
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	FString PhaseDisplayName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	FString SuiteDisplayName;
+
+	/** Zero when no phase is in flight. */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	double PhaseElapsedSeconds = 0.0;
+
+	/** Zero when the phase declares no budget. */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	double PhaseBudgetSeconds = 0.0;
+
+	/** Zero once the run ends; no completed duration is kept. */
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	double RunElapsedSeconds = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "ModularTestFramework")
+	FString DetailText;
+};

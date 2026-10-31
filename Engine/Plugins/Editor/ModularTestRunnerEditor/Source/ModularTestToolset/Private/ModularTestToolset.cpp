@@ -8,11 +8,15 @@
 
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "E2E/MTFE2ETest.h"
 #include "ModularTest.h"
 #include "ModularTestDiscovery.h"
+#include "ModularTestLiveStatus.h"
 #include "ModularTestRunner.h"
 #include "ModularTestSuite.h"
 #include "MTFPluginMount.h"
@@ -23,6 +27,30 @@
 
 namespace
 {
+	bool WasRunRequestedOnCommandLine()
+	{
+		FString RunValue;
+
+		return FParse::Value(FCommandLine::Get(), TEXT("ModularTest.Run="), RunValue) || FParse::Param(FCommandLine::Get(), TEXT("ModularTest.RunAll"));
+	}
+
+	int32 CountRegisteredEntries()
+	{
+		TArray<FAutomationTestInfo> TestInfos;
+		FAutomationTestFramework::Get().GetValidTestNames(TestInfos);
+
+		int32 Count = 0;
+		for (const FAutomationTestInfo& TestInfo : TestInfos)
+		{
+			if (TestInfo.GetFullTestPath().StartsWith(TEXT("ModularTest.")))
+			{
+				++Count;
+			}
+		}
+
+		return Count;
+	}
+
 	FModularTestFrameworkClassApi BuildClassApi(UClass* Class)
 	{
 		FModularTestFrameworkClassApi Result;
@@ -520,6 +548,37 @@ FString UModularTestToolset::CreateTestSuite(const FString& TestCompanionPluginN
 	return WriteFixtureAndResolve(TestCompanionPluginName, NewSuiteClassName, FilePath, FileContents);
 }
 
+FModularTestFrameworkRunState UModularTestToolset::GetRunState()
+{
+	const FModularTestLiveStatus LiveStatus = FModularTestRunner::GetLiveRunStatus();
+	const double NowSeconds = FPlatformTime::Seconds();
+
+	FModularTestFrameworkRunState State;
+	State.bRunRequestedOnCommandLine = WasRunRequestedOnCommandLine();
+	State.RegisteredEntries = CountRegisteredEntries();
+
+	State.bRunning = LiveStatus.bRunning;
+	State.CompletedTests = LiveStatus.CompletedTests;
+	State.ReportedOutcomes = LiveStatus.ReportedOutcomes;
+	State.TotalTests = LiveStatus.TotalTests;
+	State.CompletedPasses = LiveStatus.CompletedPasses;
+
+	State.CurrentTestPath = LiveStatus.CurrentTestPath;
+	State.PhaseDisplayName = LiveStatus.PhaseDisplayName;
+	State.SuiteDisplayName = LiveStatus.SuiteDisplayName;
+	State.DetailText = LiveStatus.DetailText;
+
+	// Absolute platform seconds are meaningless to another process. The status is served from a short
+	// cache, so a start stamp can briefly postdate the sample.
+	State.PhaseElapsedSeconds = LiveStatus.PhaseStartSeconds > 0.0 ? FMath::Max(0.0, NowSeconds - LiveStatus.PhaseStartSeconds) : 0.0;
+	State.PhaseBudgetSeconds = LiveStatus.PhaseBudgetSeconds;
+
+	// The run start stamp is never cleared, so an ungated elapsed would keep climbing after the run ends.
+	State.RunElapsedSeconds = LiveStatus.bRunning && LiveStatus.RunStartSeconds > 0.0 ? FMath::Max(0.0, NowSeconds - LiveStatus.RunStartSeconds) : 0.0;
+
+	return State;
+}
+
 #else
 
 TArray<FModularTestFrameworkPluginInfo> UModularTestToolset::ListPlugins(const FString&) { return {}; }
@@ -548,6 +607,7 @@ FModularTestFrameworkClassApi UModularTestToolset::GetE2ETestApi() { return {}; 
 FModularTestFrameworkClassApi UModularTestToolset::GetTestClassApi(const FString&) { return {}; }
 FString UModularTestToolset::CreateTest(const FString&, const FString&, const FString&, const FString&) { return FString(); }
 FString UModularTestToolset::CreateTestSuite(const FString&, const FString&, const FString&) { return FString(); }
+FModularTestFrameworkRunState UModularTestToolset::GetRunState() { return {}; }
 
 #endif // WITH_MODULAR_TEST_RUNNER
 
