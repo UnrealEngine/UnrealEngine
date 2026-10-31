@@ -9,6 +9,7 @@
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Editor.h"
+#include "EdGraphNode_Comment.h"
 #include "Editor/TransBuffer.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
@@ -508,6 +509,114 @@ void FSoundCueEditorSubsystemSpec::Define()
 		});
 	});
 
+	Describe(TEXT("Comment boxes"), [this]()
+	{
+		It(TEXT("adds a box at a position and describes it"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			UEdGraphNode_Comment* Comment = Subsystem->AddCommentBox(SoundCue, TEXT("Footsteps"), FIntPoint(-500, -200), FIntPoint(300, 150));
+			if (!TestNotNull(TEXT("Comment"), Comment))
+			{
+				return;
+			}
+			TestEqual(TEXT("Comment boxes"), Subsystem->GetCommentBoxes(SoundCue), TArray<UEdGraphNode_Comment*>({ Comment }));
+
+			const FSoundCueDescription CueDescription = Subsystem->DescribeSoundCue(SoundCue);
+			if (TestEqual(TEXT("Described comments"), CueDescription.Comments.Num(), 1))
+			{
+				const FSoundCueCommentDescription& Described = CueDescription.Comments[0];
+				TestEqual(TEXT("Comment"), Described.Comment.Get(), Comment);
+				TestEqual(TEXT("Text"), Described.Text, FString(TEXT("Footsteps")));
+				TestEqual(TEXT("Position"), Described.Position, FIntPoint(-500, -200));
+				TestEqual(TEXT("Size"), Described.Size, FIntPoint(300, 150));
+				TestTrue(TEXT("No nodes inside"), Described.Nodes.IsEmpty());
+			}
+		});
+
+		It(TEXT("adds a box around nodes and lists them as inside it"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			USoundNode* Random = AddNode<USoundNodeRandom>(SoundCue);
+			USoundNode* Player = AddNode<USoundNodeWavePlayer>(SoundCue);
+			Subsystem->LayoutSoundCue(SoundCue);
+			UEdGraphNode_Comment* Comment = Subsystem->AddCommentBoxAroundNodes(SoundCue, TEXT("Variations"), { Random, Player });
+			if (!TestNotNull(TEXT("Comment"), Comment))
+			{
+				return;
+			}
+
+			const FSoundCueDescription CueDescription = Subsystem->DescribeSoundCue(SoundCue);
+			if (!TestEqual(TEXT("Described comments"), CueDescription.Comments.Num(), 1))
+			{
+				return;
+			}
+			const FSoundCueCommentDescription& Described = CueDescription.Comments[0];
+			TestTrue(TEXT("Random inside"), Described.Nodes.Contains(Random));
+			TestTrue(TEXT("Player inside"), Described.Nodes.Contains(Player));
+			for (const USoundNode* Node : { Random, Player })
+			{
+				const FIntPoint Position = GetPosition(CueDescription, Node);
+				TestTrue(TEXT("Box leaves a margin above and left of the node"), Described.Position.X < Position.X && Described.Position.Y < Position.Y);
+			}
+		});
+
+		It(TEXT("renames, resizes, recolors and removes a box, keeping its nodes"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			USoundNode* Player = AddNode<USoundNodeWavePlayer>(SoundCue);
+			UEdGraphNode_Comment* Comment = Subsystem->AddCommentBoxAroundNodes(SoundCue, TEXT("Before"), { Player });
+
+			Subsystem->SetCommentBoxText(SoundCue, Comment, TEXT("After"));
+			Subsystem->SetCommentBoxBounds(SoundCue, Comment, FIntPoint(10, 20), FIntPoint(30, 40));
+			Subsystem->SetCommentBoxColor(SoundCue, Comment, FLinearColor::Red);
+			const FSoundCueDescription CueDescription = Subsystem->DescribeSoundCue(SoundCue);
+			if (!TestEqual(TEXT("Described comments"), CueDescription.Comments.Num(), 1))
+			{
+				return;
+			}
+			const FSoundCueCommentDescription& Described = CueDescription.Comments[0];
+			TestEqual(TEXT("Text"), Described.Text, FString(TEXT("After")));
+			TestEqual(TEXT("Position"), Described.Position, FIntPoint(10, 20));
+			TestEqual(TEXT("Size"), Described.Size, FIntPoint(30, 40));
+			TestEqual(TEXT("Color"), Described.Color, FLinearColor::Red);
+
+			Subsystem->RemoveCommentBox(SoundCue, Comment);
+			TestTrue(TEXT("No comment boxes"), Subsystem->GetCommentBoxes(SoundCue).IsEmpty());
+			TestEqual(TEXT("Nodes kept"), Subsystem->GetNodes(SoundCue), TArray<USoundNode*>({ Player }));
+		});
+
+		It(TEXT("lists a node that only partly overlaps the box"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			USoundNode* Player = AddNode<USoundNodeWavePlayer>(SoundCue);
+			const FIntPoint NodePosition = GetPosition(Subsystem->DescribeSoundCue(SoundCue), Player);
+			Subsystem->AddCommentBox(SoundCue, TEXT("Edge"), NodePosition + FIntPoint(20, 10), FIntPoint(200, 200));
+			const FSoundCueDescription CueDescription = Subsystem->DescribeSoundCue(SoundCue);
+			TestTrue(TEXT("Straddling node listed"), CueDescription.Comments.Num() == 1 && CueDescription.Comments[0].Nodes.Contains(Player));
+		});
+
+		It(TEXT("rejects bad sizes, empty or foreign nodes, and boxes from another Sound Cue"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			USoundCue* OtherCue = NewSoundCue();
+			USoundNode* ForeignNode = AddNode<USoundNodeWavePlayer>(OtherCue);
+			UEdGraphNode_Comment* ForeignComment = Subsystem->AddCommentBox(OtherCue, TEXT("Other"), FIntPoint::ZeroValue, FIntPoint(100, 100));
+
+			ExpectRaise(TEXT("AddCommentBox: SoundCue must not be null"), [this]() { Subsystem->AddCommentBox(nullptr, TEXT("X"), FIntPoint::ZeroValue, FIntPoint(100, 100)); });
+			ExpectRaise(TEXT("size 0 x 100 must be positive"), [this, SoundCue]() { Subsystem->AddCommentBox(SoundCue, TEXT("X"), FIntPoint::ZeroValue, FIntPoint(0, 100)); });
+			ExpectRaise(TEXT("must lie within"), [this, SoundCue]() { Subsystem->AddCommentBox(SoundCue, TEXT("X"), FIntPoint(MAX_int32 - 10, 0), FIntPoint(100, 100)); });
+			ExpectRaise(TEXT("must lie within"), [this, SoundCue]() { Subsystem->AddCommentBox(SoundCue, TEXT("X"), FIntPoint(MIN_int32, 0), FIntPoint(100, 100)); });
+			ExpectRaise(TEXT("must lie within"), [this, SoundCue]() { Subsystem->AddCommentBox(SoundCue, TEXT("X"), FIntPoint(0, MIN_int32), FIntPoint(100, 100)); });
+			ExpectRaise(TEXT("must lie within"), [this, OtherCue, ForeignComment]() { Subsystem->SetCommentBoxBounds(OtherCue, ForeignComment, FIntPoint::ZeroValue, FIntPoint(MAX_int32, 100)); });
+			ExpectRaise(TEXT("Nodes must not be empty"), [this, SoundCue]() { Subsystem->AddCommentBoxAroundNodes(SoundCue, TEXT("X"), {}); });
+			ExpectRaise(TEXT("is not a node in"), [this, SoundCue, ForeignNode]() { Subsystem->AddCommentBoxAroundNodes(SoundCue, TEXT("X"), { ForeignNode }); });
+			ExpectRaise(TEXT("is not a comment box in"), [this, SoundCue, ForeignComment]() { Subsystem->SetCommentBoxText(SoundCue, ForeignComment, TEXT("X")); });
+			ExpectRaise(TEXT("comment box must not be null"), [this, SoundCue]() { Subsystem->RemoveCommentBox(SoundCue, nullptr); });
+			TestTrue(TEXT("Nothing added"), Subsystem->GetCommentBoxes(SoundCue).IsEmpty());
+			TestEqual(TEXT("Other box untouched"), ForeignComment->NodeComment, FString(TEXT("Other")));
+		});
+	});
+
 	Describe(TEXT("Asset permissions"), [this]()
 	{
 		It(TEXT("allow reading but not editing a read-only Sound Cue"), [this]()
@@ -523,6 +632,18 @@ void FSoundCueEditorSubsystemSpec::Define()
 			TestEqual(TEXT("Nodes"), Subsystem->GetNodes(SoundCue), TArray<USoundNode*>({ Player }));
 		});
 
+		It(TEXT("allow listing but not editing comment boxes in a read-only Sound Cue"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			UEdGraphNode_Comment* Comment = Subsystem->AddCommentBox(SoundCue, TEXT("Note"), FIntPoint::ZeroValue, FIntPoint(100, 100));
+			GetAssetTools().GetWritableFolderPermissionList()->AddDenyListItem(PermissionOwner, TestFolder);
+
+			AddExpectedMessagePlain(TEXT("is read-only"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+			TestTrue(TEXT("AddCommentBox raises"), CaptureErrors([this, SoundCue]() { Subsystem->AddCommentBox(SoundCue, TEXT("X"), FIntPoint::ZeroValue, FIntPoint(100, 100)); }).Contains(TEXT("is read-only")));
+			TestTrue(TEXT("RemoveCommentBox raises"), CaptureErrors([this, SoundCue, Comment]() { Subsystem->RemoveCommentBox(SoundCue, Comment); }).Contains(TEXT("is read-only")));
+			TestEqual(TEXT("Comment boxes"), Subsystem->GetCommentBoxes(SoundCue), TArray<UEdGraphNode_Comment*>({ Comment }));
+		});
+
 		It(TEXT("reject a Sound Cue in a hidden folder"), [this]()
 		{
 			USoundCue* SoundCue = NewSoundCue();
@@ -532,6 +653,16 @@ void FSoundCueEditorSubsystemSpec::Define()
 			TestTrue(TEXT("DescribeSoundCue raises"), CaptureErrors([this, SoundCue]() { Subsystem->DescribeSoundCue(SoundCue); }).Contains(TEXT("is not accessible")));
 			TestTrue(TEXT("GetNodes raises"), CaptureErrors([this, SoundCue]() { Subsystem->GetNodes(SoundCue); }).Contains(TEXT("is not accessible")));
 			TestTrue(TEXT("AddNode raises"), CaptureErrors([this, SoundCue]() { Subsystem->AddNode(SoundCue, USoundNodeRandom::StaticClass()); }).Contains(TEXT("is not accessible")));
+		});
+
+		It(TEXT("reject comment boxes in a hidden folder"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			GetAssetTools().GetFolderPermissionList()->AddDenyListItem(PermissionOwner, TestFolder);
+
+			AddExpectedMessagePlain(TEXT("is not accessible"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+			TestTrue(TEXT("GetCommentBoxes raises"), CaptureErrors([this, SoundCue]() { Subsystem->GetCommentBoxes(SoundCue); }).Contains(TEXT("is not accessible")));
+			TestTrue(TEXT("AddCommentBox raises"), CaptureErrors([this, SoundCue]() { Subsystem->AddCommentBox(SoundCue, TEXT("X"), FIntPoint::ZeroValue, FIntPoint(100, 100)); }).Contains(TEXT("is not accessible")));
 		});
 	});
 
@@ -620,6 +751,40 @@ void FSoundCueEditorSubsystemSpec::Define()
 			TestEqual(TEXT("Inputs after redo"), RandomGraphNode->GetInputCount(), StartingInputs + 2);
 			TestEqual(TEXT("Children after redo"), Random->ChildNodes.Num(), StartingInputs + 2);
 			TestEqual(TEXT("Connected child after redo"), Random->ChildNodes.Last().Get(), Player);
+		});
+
+		It(TEXT("undoes and redoes comment box edits as one step each"), [this]()
+		{
+			if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+			{
+				return;
+			}
+			USoundCue* SoundCue = NewSoundCue();
+			UE::Audio::SoundCueEditorSubsystem::Tests::FScopedUndoBuffer UndoBuffer;
+
+			UEdGraphNode_Comment* Comment = Subsystem->AddCommentBox(SoundCue, TEXT("Before"), FIntPoint::ZeroValue, FIntPoint(100, 100));
+			TestTrue(TEXT("Undo AddCommentBox"), GEditor->UndoTransaction());
+			TestTrue(TEXT("AddCommentBox undone"), Subsystem->GetCommentBoxes(SoundCue).IsEmpty());
+			TestTrue(TEXT("Redo AddCommentBox"), GEditor->RedoTransaction());
+			TestEqual(TEXT("AddCommentBox redone"), Subsystem->GetCommentBoxes(SoundCue), TArray<UEdGraphNode_Comment*>({ Comment }));
+
+			Subsystem->SetCommentBoxText(SoundCue, Comment, TEXT("After"));
+			TestTrue(TEXT("Undo SetCommentBoxText"), GEditor->UndoTransaction());
+			TestEqual(TEXT("SetCommentBoxText undone"), Comment->NodeComment, FString(TEXT("Before")));
+
+			Subsystem->SetCommentBoxBounds(SoundCue, Comment, FIntPoint(10, 20), FIntPoint(30, 40));
+			TestTrue(TEXT("Undo SetCommentBoxBounds"), GEditor->UndoTransaction());
+			TestEqual(TEXT("SetCommentBoxBounds undone"), FIntPoint(Comment->NodeWidth, Comment->NodeHeight), FIntPoint(100, 100));
+
+			Subsystem->SetCommentBoxColor(SoundCue, Comment, FLinearColor::Red);
+			TestTrue(TEXT("Undo SetCommentBoxColor"), GEditor->UndoTransaction());
+			TestNotEqual(TEXT("SetCommentBoxColor undone"), Comment->CommentColor, FLinearColor::Red);
+
+			Subsystem->RemoveCommentBox(SoundCue, Comment);
+			TestTrue(TEXT("Undo RemoveCommentBox"), GEditor->UndoTransaction());
+			TestEqual(TEXT("RemoveCommentBox undone"), Subsystem->GetCommentBoxes(SoundCue), TArray<UEdGraphNode_Comment*>({ Comment }));
+			TestTrue(TEXT("Redo RemoveCommentBox"), GEditor->RedoTransaction());
+			TestTrue(TEXT("RemoveCommentBox redone"), Subsystem->GetCommentBoxes(SoundCue).IsEmpty());
 		});
 
 		It(TEXT("records nothing for a failed edit"), [this]()

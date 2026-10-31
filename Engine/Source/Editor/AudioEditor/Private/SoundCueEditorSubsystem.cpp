@@ -7,8 +7,12 @@
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphSchema.h"
+#include "EdGraphNode_Comment.h"
 #include "Factories/SoundCueFactoryNew.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Math/IntRect.h"
+#include "Math/NumericLimits.h"
 #include "PropertyAccessCheck.h"
 #include "ScopedTransaction.h"
 #include "Sound/SoundCue.h"
@@ -82,6 +86,44 @@ namespace UE::Audio::SoundCueEditorSubsystem::Private
 		return LayoutTitleHeight + FMath::Max(GraphNode->GetInputCount(), 1) * LayoutPinHeight;
 	}
 
+	int32 EstimateNodeWidth(const USoundCueGraphNode* GraphNode)
+	{
+		return GraphNode->EstimateNodeWidth() + LayoutPinWidthPadding;
+	}
+
+	// Matches the margin the Sound Cue editor leaves around a selection when it creates a comment from it.
+	constexpr int32 CommentPadding = 50;
+
+	// Far beyond any real graph, and small enough that a corner plus a size can't overflow.
+	constexpr int32 MaxCommentCoordinate = 1000000;
+
+	FIntRect EstimateNodeBounds(const USoundCueGraphNode* GraphNode)
+	{
+		const FIntPoint TopLeft(GraphNode->NodePosX, GraphNode->NodePosY);
+		return FIntRect(TopLeft, TopLeft + FIntPoint(EstimateNodeWidth(GraphNode), EstimateNodeHeight(GraphNode)));
+	}
+
+	void SetCommentRect(UEdGraphNode_Comment& Comment, const FIntPoint& Position, const FIntPoint& Size)
+	{
+		Comment.NodePosX = Position.X;
+		Comment.NodePosY = Position.Y;
+		Comment.NodeWidth = Size.X;
+		Comment.NodeHeight = Size.Y;
+	}
+
+	TArray<UEdGraphNode_Comment*> GetCommentNodes(const USoundCue* SoundCue)
+	{
+		TArray<UEdGraphNode_Comment*> Comments;
+		SoundCue->SoundCueGraph->GetNodesOfClass<UEdGraphNode_Comment>(Comments);
+		return Comments;
+	}
+
+	bool IsUnderComment(const UEdGraphNode_Comment& Comment, const USoundCueGraphNode& Node)
+	{
+		const FIntPoint CommentTopLeft(Comment.NodePosX, Comment.NodePosY);
+		return FIntRect(CommentTopLeft, CommentTopLeft + FIntPoint(Comment.NodeWidth, Comment.NodeHeight)).Intersect(EstimateNodeBounds(&Node));
+	}
+
 	struct FSoundCueTreeLayout
 	{
 		TMap<USoundNode*, int32> Depths;
@@ -153,6 +195,25 @@ namespace UE::Audio::SoundCueEditorSubsystem::Private
 			}
 		}
 
+		return Description;
+	}
+
+	FSoundCueCommentDescription DescribeComment(const USoundCue* SoundCue, UEdGraphNode_Comment* Comment)
+	{
+		FSoundCueCommentDescription Description;
+		Description.Comment = Comment;
+		Description.Text = Comment->NodeComment;
+		Description.Position = FIntPoint(Comment->NodePosX, Comment->NodePosY);
+		Description.Size = FIntPoint(Comment->NodeWidth, Comment->NodeHeight);
+		Description.Color = Comment->CommentColor;
+		for (USoundNode* Node : SoundCue->AllNodes)
+		{
+			const USoundCueGraphNode* GraphNode = GetGraphNode(Node);
+			if (GraphNode && IsUnderComment(*Comment, *GraphNode))
+			{
+				Description.Nodes.Add(Node);
+			}
+		}
 		return Description;
 	}
 }
@@ -534,7 +595,115 @@ FSoundCueDescription USoundCueEditorSubsystem::DescribeSoundCue(USoundCue* Sound
 			Description.Nodes.Add(DescribeNode(Node));
 		}
 	}
+	for (UEdGraphNode_Comment* Comment : GetCommentNodes(SoundCue))
+	{
+		Description.Comments.Add(DescribeComment(SoundCue, Comment));
+	}
 	return Description;
+}
+
+UEdGraphNode_Comment* USoundCueEditorSubsystem::AddCommentBox(USoundCue* SoundCue, const FString& Text, FIntPoint Position, FIntPoint Size)
+{
+	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
+
+	if (!ValidateSoundCue(TEXT("AddCommentBox"), SoundCue, EAssetAccess::Write))
+	{
+		return nullptr;
+	}
+	if (!ValidateCommentBounds(TEXT("AddCommentBox"), Position, Size))
+	{
+		return nullptr;
+	}
+	return SpawnCommentBox(SoundCue, Text, Position, Size);
+}
+
+UEdGraphNode_Comment* USoundCueEditorSubsystem::AddCommentBoxAroundNodes(USoundCue* SoundCue, const FString& Text, const TArray<USoundNode*>& Nodes)
+{
+	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
+
+	if (!ValidateSoundCue(TEXT("AddCommentBoxAroundNodes"), SoundCue, EAssetAccess::Write))
+	{
+		return nullptr;
+	}
+	if (Nodes.IsEmpty())
+	{
+		RaiseError(TEXT("AddCommentBoxAroundNodes"), TEXT("Nodes must not be empty"));
+		return nullptr;
+	}
+	FIntRect Bounds(TNumericLimits<int32>::Max(), TNumericLimits<int32>::Max(), TNumericLimits<int32>::Lowest(), TNumericLimits<int32>::Lowest());
+	for (const USoundNode* Node : Nodes)
+	{
+		if (!ValidateNodeInSoundCue(TEXT("AddCommentBoxAroundNodes"), SoundCue, Node))
+		{
+			return nullptr;
+		}
+		const FIntRect NodeBounds = EstimateNodeBounds(GetGraphNode(Node));
+		Bounds.Include(NodeBounds.Min);
+		Bounds.Include(NodeBounds.Max);
+	}
+	Bounds.InflateRect(CommentPadding);
+	if (!ValidateCommentBounds(TEXT("AddCommentBoxAroundNodes"), Bounds.Min, Bounds.Size()))
+	{
+		return nullptr;
+	}
+	return SpawnCommentBox(SoundCue, Text, Bounds.Min, Bounds.Size());
+}
+
+TArray<UEdGraphNode_Comment*> USoundCueEditorSubsystem::GetCommentBoxes(USoundCue* SoundCue)
+{
+	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
+
+	return ValidateSoundCue(TEXT("GetCommentBoxes"), SoundCue, EAssetAccess::Read) ? GetCommentNodes(SoundCue) : TArray<UEdGraphNode_Comment*>();
+}
+
+void USoundCueEditorSubsystem::SetCommentBoxText(USoundCue* SoundCue, UEdGraphNode_Comment* Comment, const FString& Text)
+{
+	if (!ValidateCommentInSoundCue(TEXT("SetCommentBoxText"), SoundCue, Comment, EAssetAccess::Write))
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetCommentBoxText", "Rename Sound Cue Comment"));
+	Comment->Modify();
+	Comment->OnRenameNode(Text);
+	FinishGraphOnlyEdit(SoundCue);
+}
+
+void USoundCueEditorSubsystem::SetCommentBoxBounds(USoundCue* SoundCue, UEdGraphNode_Comment* Comment, FIntPoint Position, FIntPoint Size)
+{
+	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
+
+	if (!ValidateCommentInSoundCue(TEXT("SetCommentBoxBounds"), SoundCue, Comment, EAssetAccess::Write)
+		|| !ValidateCommentBounds(TEXT("SetCommentBoxBounds"), Position, Size))
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetCommentBoxBounds", "Resize Sound Cue Comment"));
+	Comment->Modify();
+	SetCommentRect(*Comment, Position, Size);
+	FinishGraphOnlyEdit(SoundCue);
+}
+
+void USoundCueEditorSubsystem::SetCommentBoxColor(USoundCue* SoundCue, UEdGraphNode_Comment* Comment, FLinearColor Color)
+{
+	if (!ValidateCommentInSoundCue(TEXT("SetCommentBoxColor"), SoundCue, Comment, EAssetAccess::Write))
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetCommentBoxColor", "Recolor Sound Cue Comment"));
+	Comment->Modify();
+	Comment->CommentColor = Color;
+	FinishGraphOnlyEdit(SoundCue);
+}
+
+void USoundCueEditorSubsystem::RemoveCommentBox(USoundCue* SoundCue, UEdGraphNode_Comment* Comment)
+{
+	if (!ValidateCommentInSoundCue(TEXT("RemoveCommentBox"), SoundCue, Comment, EAssetAccess::Write))
+	{
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("RemoveCommentBox", "Remove Sound Cue Comment"));
+	FBlueprintEditorUtils::RemoveNode(nullptr, Comment, true);
+	FinishGraphOnlyEdit(SoundCue);
 }
 
 bool USoundCueEditorSubsystem::ValidateSoundCue(const TCHAR* FunctionName, const USoundCue* SoundCue, EAssetAccess Access) const
@@ -586,6 +755,67 @@ bool USoundCueEditorSubsystem::ValidateNodeInSoundCue(const TCHAR* FunctionName,
 	return true;
 }
 
+bool USoundCueEditorSubsystem::ValidateCommentInSoundCue(const TCHAR* FunctionName, const USoundCue* SoundCue, const UEdGraphNode_Comment* Comment, EAssetAccess Access) const
+{
+	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
+
+	if (!ValidateSoundCue(FunctionName, SoundCue, Access))
+	{
+		return false;
+	}
+	if (!Comment)
+	{
+		RaiseError(FunctionName, TEXT("comment box must not be null"));
+		return false;
+	}
+	if (!SoundCue->SoundCueGraph->Nodes.Contains(Comment))
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not a comment box in '%s'"), *Comment->GetName(), *ToDisplayPath(SoundCue)));
+		return false;
+	}
+	return true;
+}
+
+bool USoundCueEditorSubsystem::ValidateCommentBounds(const TCHAR* FunctionName, const FIntPoint& Position, const FIntPoint& Size) const
+{
+	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
+
+	if (Size.X <= 0 || Size.Y <= 0)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("size %d x %d must be positive"), Size.X, Size.Y));
+		return false;
+	}
+	if (Position.X < -MaxCommentCoordinate || Position.X > MaxCommentCoordinate || Position.Y < -MaxCommentCoordinate || Position.Y > MaxCommentCoordinate
+		|| Size.X > MaxCommentCoordinate || Size.Y > MaxCommentCoordinate)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("position and size must lie within %d graph units"), MaxCommentCoordinate));
+		return false;
+	}
+	return true;
+}
+
+UEdGraphNode_Comment* USoundCueEditorSubsystem::SpawnCommentBox(USoundCue* SoundCue, const FString& Text, const FIntPoint& Position, const FIntPoint& Size) const
+{
+	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
+
+	UEdGraphNode_Comment* Template = NewObject<UEdGraphNode_Comment>();
+
+	const FScopedTransaction Transaction(LOCTEXT("AddCommentBox", "Add Sound Cue Comment"));
+	SoundCue->SoundCueGraph->Modify();
+	UEdGraphNode_Comment* Comment = FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(
+		SoundCue->SoundCueGraph, Template, FVector2f(static_cast<float>(Position.X), static_cast<float>(Position.Y)), false /* bSelectNewNode */);
+	if (!Comment)
+	{
+		RaiseError(TEXT("AddCommentBox"), FString::Printf(TEXT("failed to add a comment box to '%s'"), *ToDisplayPath(SoundCue)));
+		return nullptr;
+	}
+	// Placing the node resets its text to the editor's default and snaps it to the grid.
+	Comment->OnRenameNode(Text);
+	SetCommentRect(*Comment, Position, Size);
+	FinishGraphOnlyEdit(SoundCue);
+	return Comment;
+}
+
 bool USoundCueEditorSubsystem::ValidateChildIndex(const TCHAR* FunctionName, const USoundNode* ParentNode, int32 ChildIndex) const
 {
 	using namespace UE::Audio::SoundCueEditorSubsystem::Private;
@@ -608,6 +838,12 @@ UEdGraphPin* USoundCueEditorSubsystem::FindOrAddInputPin(USoundNode* ParentNode,
 		GraphNode->CreateInputPin();
 	}
 	return GraphNode->GetInputPin(ChildIndex);
+}
+
+void USoundCueEditorSubsystem::FinishGraphOnlyEdit(USoundCue* SoundCue) const
+{
+	SoundCue->MarkPackageDirty();
+	SoundCue->SoundCueGraph->NotifyGraphChanged();
 }
 
 void USoundCueEditorSubsystem::FinishEdit(USoundCue* SoundCue) const
