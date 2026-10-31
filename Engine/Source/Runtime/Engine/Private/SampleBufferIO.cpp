@@ -12,6 +12,8 @@
 #include "AudioDevice.h"
 #include "Async/Async.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "Sound/SoundWavePCMBuffer.h"
 
 namespace Audio
 {
@@ -27,6 +29,15 @@ namespace Audio
 			}
 			return (TEXT("/Game/") + AsGiven).Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
 		}
+
+		// The mixer only plays a new wave from compressed data, which outside the editor can't be built, so the wave plays
+		// the samples itself.
+		USoundWavePCMBuffer* MakePCMBufferSoundWave(const TSampleBuffer<>& InBuffer)
+		{
+			USoundWavePCMBuffer* SoundWave = NewObject<USoundWavePCMBuffer>();
+			SoundWave->SetPCMData(TArray<int16>(InBuffer.GetData(), InBuffer.GetNumSamples()), InBuffer.GetNumChannels(), InBuffer.GetSampleRate());
+			return SoundWave;
+		}
 	}
 
 	FSoundWavePCMLoader::FSoundWavePCMLoader()
@@ -35,9 +46,21 @@ namespace Audio
 
 	void FSoundWavePCMLoader::LoadSoundWave(USoundWave* InSoundWave, TFunction<void(const USoundWave* SoundWave, const Audio::FSampleBuffer& OutSampleBuffer)> OnLoaded, bool bSynchronous /** = false */)
 	{
-		FAudioDeviceHandle AudioDevice = FAudioDevice::GetMainAudioDevice();
+		if (!InSoundWave)
+		{
+			return;
+		}
 
-		if (!AudioDevice || !InSoundWave)
+		// Its samples are already in memory, so it doesn't need an audio device to decode them.
+		if (const USoundWavePCMBuffer* PCMBufferWave = Cast<USoundWavePCMBuffer>(InSoundWave))
+		{
+			const TArray<int16> Samples = PCMBufferWave->GetPCMData();
+			OnLoaded(InSoundWave, Audio::FSampleBuffer(Samples.GetData(), Samples.Num(), PCMBufferWave->NumChannels, static_cast<int32>(PCMBufferWave->GetSampleRateForCurrentPlatform())));
+			return;
+		}
+
+		FAudioDeviceHandle AudioDevice = FAudioDevice::GetMainAudioDevice();
+		if (!AudioDevice)
 		{
 			return;
 		}
@@ -143,6 +166,36 @@ namespace Audio
 		}
 
 		CurrentState = ESoundWavePCMWriterState::Generating;
+
+		// The editor keeps the asset-backed wave, which SaveFinishedSoundWaveToPath can save.
+		if (SoundWaveToSaveTo == nullptr && !GIsEditor)
+		{
+			CurrentBuffer = InSampleBuffer;
+			if (CurrentBuffer.GetNumChannels() > 2)
+			{
+				CurrentBuffer.MixBufferToChannels(2);
+			}
+			CurrentSoundWave = SampleBufferIOPrivate::MakePCMBufferSoundWave(CurrentBuffer);
+			CurrentSoundWave->AddToRoot();
+			bWasPreviouslyAddedToRoot = false;
+			CurrentState = ESoundWavePCMWriterState::Suceeded;
+
+			// Reset() unroots the wave, and the writer may be reset before this runs.
+			AsyncTask(ENamedThreads::GameThread, [OnSuccess, Result = TStrongObjectPtr<USoundWave>(CurrentSoundWave)]()
+			{
+				OnSuccess(Result.Get());
+			});
+			return true;
+		}
+
+#if !WITH_EDITORONLY_DATA
+		if (SoundWaveToSaveTo != nullptr)
+		{
+			UE_LOGF(LogAudio, Error, "Writing audio into an existing Sound Wave needs editor data, which this build doesn't have.");
+			CurrentState = ESoundWavePCMWriterState::Failed;
+			return false;
+		}
+#endif //!WITH_EDITORONLY_DATA
 
 		// If SoundWaveToSaveTo is null, create a new object.
 		if (SoundWaveToSaveTo == nullptr)
@@ -497,11 +550,6 @@ namespace Audio
 			CurrentSoundWave = NewObject<USoundWave>(CurrentPackage, **FileName, RF_Public | RF_Standalone);
 			bWillWriteToDisk = true;
 		}
-		else
-		{
-			CurrentSoundWave = NewObject<USoundWave>();
-		}
-		
 
 		CurrentBuffer = InSampleBuffer;
 
@@ -511,15 +559,14 @@ namespace Audio
 			CurrentBuffer.MixBufferToChannels(2);
 		}
 
-		if (bWillWriteToDisk)
+		if (!bWillWriteToDisk)
 		{
-			CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateAndWriteSoundWave, [](const USoundWave* InSoundWave) {}));
+			CurrentSoundWave = SampleBufferIOPrivate::MakePCMBufferSoundWave(CurrentBuffer);
+			CurrentState = ESoundWavePCMWriterState::Suceeded;
+			return CurrentSoundWave;
 		}
-		else
-		{
-			CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateSoundWave, [](const USoundWave* InSoundWave) {}));
-		}
-		
+
+		CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateAndWriteSoundWave, [](const USoundWave* InSoundWave) {}));
 		CurrentOperation->StartSynchronousTask();
 
 		// Invalidate compressed data on new soundwave so that it gets refreshed or the soundwave is not seekable
@@ -687,6 +734,7 @@ namespace Audio
 			return;
 		}
 
+#if WITH_EDITORONLY_DATA
 		SerializedWavData.Reset();
 		SerializeWaveFile(SerializedWavData, (const uint8*)CurrentBuffer.GetData(), CurrentBuffer.GetNumSamples() * sizeof(int16), CurrentBuffer.GetNumChannels(), CurrentBuffer.GetSampleRate());
 
@@ -697,11 +745,7 @@ namespace Audio
 		// Emplace wav data in the RawData component of the sound wave.
 		FSharedBuffer Buffer = FSharedBuffer::Clone(SerializedWavData.GetData(), SerializedWavData.Num());
 
-#if WITH_EDITORONLY_DATA
 		CurrentSoundWave->RawData.UpdatePayload(Buffer);
-#else //WITH_EDITORONLY_DATA
-		checkNoEntry();
-#endif //WITH_EDITORONLY_DATA
 
 		USoundWave* SavedSoundWave = CurrentSoundWave;
 
@@ -711,6 +755,10 @@ namespace Audio
 		});
 		
 		CurrentState = ESoundWavePCMWriterState::Suceeded;
+#else //WITH_EDITORONLY_DATA
+		UE_LOGF(LogAudio, Error, "Writing audio into an existing Sound Wave needs editor data, which this build doesn't have.");
+		CurrentState = ESoundWavePCMWriterState::Failed;
+#endif //WITH_EDITORONLY_DATA
 	}
 
 	void FSoundWavePCMWriter::SerializeBufferToWavFile()
