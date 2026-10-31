@@ -77,10 +77,11 @@ namespace UE::IKRigEditor::Tests
 		FProperty* Argument = nullptr;
 		if (SetSettings)
 		{
-			for (TFieldIterator<FProperty> It(SetSettings); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+			// the first parameter
+			TFieldIterator<FProperty> It(SetSettings);
+			if (It && It->HasAnyPropertyFlags(CPF_Parm))
 			{
 				Argument = *It;
-				break;
 			}
 		}
 		if (!Returned || !Argument || !Returned->SameType(Argument))
