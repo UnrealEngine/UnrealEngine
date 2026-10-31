@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IAssetTools.h"
@@ -403,6 +404,21 @@ namespace UE::ToolPresetEditor::Private
 		FOnPresetDeleted                     OnPresetDeleted;
 	};
 
+	TSharedPtr<SToolPresetManager::FToolPresetViewEntry> FindTreeEntry(const TArray< TSharedPtr<SToolPresetManager::FToolPresetViewEntry> >& TreeList, const SToolPresetManager::FToolPresetViewEntry& Entry)
+	{
+		for (const TSharedPtr<SToolPresetManager::FToolPresetViewEntry>& TreeEntry : TreeList)
+		{
+			if (TreeEntry->IsSameTreeEntry(Entry))
+			{
+				return TreeEntry;
+			}
+			if (TSharedPtr<SToolPresetManager::FToolPresetViewEntry> Found = FindTreeEntry(TreeEntry->Children, Entry))
+			{
+				return Found;
+			}
+		}
+		return nullptr;
+	}
 }
 
 
@@ -755,7 +771,7 @@ void SToolPresetManager::Construct( const FArguments& InArgs )
 									.WrapTextAt(150.0f)
 									.Visibility_Lambda([this]()
 									{
-										return bHasPresetsInCollection ? EVisibility::Collapsed : EVisibility::Visible;
+										return PresetDataList.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
 									})
 									.Text(LOCTEXT("NoPresetsAvailableLabel", "Add New Presets from any Modeling Tool"))
 									.Justification(ETextJustify::Center)
@@ -785,10 +801,10 @@ void SToolPresetManager::Construct( const FArguments& InArgs )
 								.FillWidth(1.f)								
 								.Padding(5.0f)
 								[
-									SNew(SEditableTextBox)
+									SAssignNew(EditPresetLabel, SEditableTextBox)
 									.IsEnabled(this, &SToolPresetManager::EditAreaEnabled)
 									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-									.Text_Lambda([this]() 
+									.Text_Lambda([this]()
 									{
 										if (ActivePresetToEdit)
 										{
@@ -835,7 +851,7 @@ void SToolPresetManager::Construct( const FArguments& InArgs )
 									.MinDesiredHeight(44.f)
 									.MaxDesiredHeight(44.0f)
 									[
-										SNew(SMultiLineEditableTextBox)		
+										SAssignNew(EditPresetTooltip, SMultiLineEditableTextBox)
 										.IsEnabled(this, &SToolPresetManager::EditAreaEnabled)
 										.AllowMultiLine(false)
 										.AutoWrapText(true)
@@ -893,6 +909,28 @@ SToolPresetManager::~SToolPresetManager()
 void SToolPresetManager::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	RegeneratePresetTrees();
+}
+
+FReply SToolPresetManager::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	// The rename box does not take focus when it opens, so its keys would reach the collection
+	const bool bIsRenamingCollection = UserCollectionsDataList.ContainsByPredicate([](const TSharedPtr<FToolPresetViewEntry>& Entry) { return Entry->bIsRenaming; });
+
+	// Shortcuts act on the list that has keyboard focus; keys passed up by a text box are left alone
+	const TSharedPtr<SListView<TSharedPtr<FToolPresetViewEntry>>> Lists[] = { PresetListView, UserPresetCollectionTreeView, ProjectPresetCollectionTreeView, EditorPresetCollectionTreeView };
+	for (const TSharedPtr<SListView<TSharedPtr<FToolPresetViewEntry>>>& List : Lists)
+	{
+		if (List && List->HasKeyboardFocus())
+		{
+			LastFocusedList = List;
+			if (!bIsRenamingCollection && UICommandList->ProcessCommandBindings(InKeyEvent))
+			{
+				return FReply::Handled();
+			}
+			break;
+		}
+	}
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
 void SToolPresetManager::RegeneratePresetTrees()
@@ -1000,9 +1038,27 @@ void SToolPresetManager::RegeneratePresetTrees()
 
 		if (bTreeNeedsRefresh)
 		{
+			// Rebuilt entries are new objects; restore expansion and the selected collection or tool
+			TSet< TSharedPtr<FToolPresetViewEntry> > ExpandedEntries;
+			TreeView->GetExpandedItems(ExpandedEntries);
+			TreeView->ClearExpandedItems();
+
 			TreeList = TempTreeDataList;
+			for (const TSharedPtr<FToolPresetViewEntry>& ExpandedEntry : ExpandedEntries)
+			{
+				if (TSharedPtr<FToolPresetViewEntry> Entry = UE::ToolPresetEditor::Private::FindTreeEntry(TreeList, *ExpandedEntry))
+				{
+					TreeView->SetItemExpansion(Entry, true);
+				}
+			}
+			if (PresetListSource)
+			{
+				if (TSharedPtr<FToolPresetViewEntry> Entry = UE::ToolPresetEditor::Private::FindTreeEntry(TreeList, *PresetListSource))
+				{
+					TreeView->SetSelection(Entry, ESelectInfo::Direct);
+				}
+			}
 			TreeView->RequestTreeRefresh();
-			bHasActiveCollection = false;
 		}
 
 		for (TSharedPtr<FToolPresetViewEntry>& Entry : TreeList)
@@ -1031,6 +1087,7 @@ void SToolPresetManager::RegeneratePresetTrees()
 	GenerateTreeEntries(nullptr, &AvailableUserPresetCollections, UserCollectionsDataList, UserPresetCollectionTreeView);
 	GenerateTreeEntries(DefaultCollection, nullptr, EditorCollectionsDataList, EditorPresetCollectionTreeView);
 
+	RefreshPresetList();
 }
 
 
@@ -1058,86 +1115,132 @@ void SToolPresetManager::HandleTreeGetChildren(TSharedPtr<FToolPresetViewEntry> 
 
 void SToolPresetManager::GeneratePresetList(TSharedPtr<FToolPresetViewEntry> TreeEntry)
 {
-	PresetDataList.Empty();
+	PresetListSource = TreeEntry;
+	BuildPresetList(TreeEntry, PresetDataList);
 	PresetListView->RequestListRefresh();
-	bHasActiveCollection = false;
 	ActivePresetToEdit = nullptr;
-	bHasPresetsInCollection = false;
+}
 
-	if (!TreeEntry)
+void SToolPresetManager::BuildPresetList(TSharedPtr<FToolPresetViewEntry> TreeEntry, TArray< TSharedPtr<FToolPresetViewEntry> >& OutPresets)
+{
+	OutPresets.Reset();
+
+	if (!TreeEntry ||
+		(TreeEntry->EntryType != FToolPresetViewEntry::EEntryType::Collection && TreeEntry->EntryType != FToolPresetViewEntry::EEntryType::Tool))
 	{
 		return;
 	}
 
-	if (TreeEntry->EntryType == FToolPresetViewEntry::EEntryType::Collection ||
-		TreeEntry->EntryType == FToolPresetViewEntry::EEntryType::Tool)
+	UInteractiveToolsPresetCollectionAsset* PresetCollection = GetCollectionFromEntry(TreeEntry);
+	if (!PresetCollection)
 	{
-		UInteractiveToolsPresetCollectionAsset* PresetCollection = GetCollectionFromEntry(TreeEntry);
-
-		if (PresetCollection)
-		{
-			if (TreeEntry->EntryType == FToolPresetViewEntry::EEntryType::Collection)
-			{
-				bHasActiveCollection = true;
-				bIsActiveCollectionEnabled = TreeEntry->bEnabled;
-				ActiveCollectionLabel = TreeEntry->EntryLabel;
-
-				TMap<FString, FInteractiveToolPresetStore >::TIterator ToolNameIter = PresetCollection->PerToolPresets.CreateIterator();
-				for (; (bool)ToolNameIter; ++ToolNameIter)
-				{
-					int32 ToolCount = ToolNameIter.Value().NamedPresets.Num();
-					for (int32 PresetIndex = 0; PresetIndex < ToolNameIter.Value().NamedPresets.Num(); ++PresetIndex)
-					{
-						if (ToolNameIter.Value().NamedPresets[PresetIndex].IsValid())
-						{
-							bHasPresetsInCollection = true;
-							PresetDataList.Add(MakeShared<FToolPresetViewEntry>(
-								ToolNameIter.Key(),
-								PresetIndex,
-								ToolNameIter.Value().NamedPresets[PresetIndex].Label,
-								ToolNameIter.Value().NamedPresets[PresetIndex].Tooltip,
-								FText::FromString(ToolNameIter.Value().NamedPresets[PresetIndex].Label)
-								));
-							PresetDataList.Last()->Parent = TreeEntry;
-							PresetDataList.Last()->CollectionPath = TreeEntry->CollectionPath;
-							PresetDataList.Last()->EntryIcon = ToolNameIter.Value().ToolIcon;
-						}
-					}
-				}
-			}
-			else
-			{
-				bHasActiveCollection = true;
-				bIsActiveCollectionEnabled = TreeEntry->Parent->bEnabled;
-				ActiveCollectionLabel = TreeEntry->Parent->EntryLabel;
-
-				const FInteractiveToolPresetStore* ToolData = PresetCollection->PerToolPresets.Find(TreeEntry->ToolName);
-				if (!ToolData)
-				{
-					return;
-				}
-				int32 ToolCount = ToolData->NamedPresets.Num();
-				for (int32 PresetIndex = 0; PresetIndex < ToolData->NamedPresets.Num(); ++PresetIndex)
-				{
-					if (ToolData->NamedPresets[PresetIndex].IsValid())
-					{
-						bHasPresetsInCollection = true;
-						PresetDataList.Add(MakeShared<FToolPresetViewEntry>(
-							TreeEntry->ToolName,
-							PresetIndex,
-							ToolData->NamedPresets[PresetIndex].Label,
-							ToolData->NamedPresets[PresetIndex].Tooltip,
-							FText::FromString(ToolData->NamedPresets[PresetIndex].Label)
-							));
-						PresetDataList.Last()->Parent = TreeEntry;
-						PresetDataList.Last()->CollectionPath = TreeEntry->CollectionPath;
-						PresetDataList.Last()->EntryIcon = TreeEntry->EntryIcon;
-					}
-				}
-			}
-		}
+		return;
 	}
 
+	auto AddToolPresets = [&OutPresets, &TreeEntry](const FString& ToolName, const FInteractiveToolPresetStore& ToolData, const FSlateBrush& ToolIcon)
+	{
+		for (int32 PresetIndex = 0; PresetIndex < ToolData.NamedPresets.Num(); ++PresetIndex)
+		{
+			const FInteractiveToolPresetDefinition& Preset = ToolData.NamedPresets[PresetIndex];
+			if (Preset.IsValid())
+			{
+				TSharedPtr<FToolPresetViewEntry> PresetEntry = MakeShared<FToolPresetViewEntry>(ToolName, PresetIndex, Preset.Label, Preset.Tooltip, FText::FromString(Preset.Label));
+				PresetEntry->Parent = TreeEntry;
+				PresetEntry->CollectionPath = TreeEntry->CollectionPath;
+				PresetEntry->EntryIcon = ToolIcon;
+				PresetEntry->StoredLabel = Preset.Label;
+				PresetEntry->StoredTooltip = Preset.Tooltip;
+				PresetEntry->StoredProperties = Preset.StoredProperties;
+				OutPresets.Add(PresetEntry);
+			}
+		}
+	};
+
+	if (TreeEntry->EntryType == FToolPresetViewEntry::EEntryType::Collection)
+	{
+		for (const TPair<FString, FInteractiveToolPresetStore>& ToolPresets : PresetCollection->PerToolPresets)
+		{
+			AddToolPresets(ToolPresets.Key, ToolPresets.Value, ToolPresets.Value.ToolIcon);
+		}
+	}
+	else if (const FInteractiveToolPresetStore* ToolData = PresetCollection->PerToolPresets.Find(TreeEntry->ToolName))
+	{
+		AddToolPresets(TreeEntry->ToolName, *ToolData, TreeEntry->EntryIcon);
+	}
+}
+
+void SToolPresetManager::RefreshPresetList()
+{
+	// A refresh would replace the entry whose label or tooltip is being typed
+	if (!PresetListSource || IsEditingPreset())
+	{
+		return;
+	}
+
+	TSharedPtr<FToolPresetViewEntry> Source;
+	for (const TArray< TSharedPtr<FToolPresetViewEntry> >* TreeList : { &ProjectCollectionsDataList, &UserCollectionsDataList, &EditorCollectionsDataList })
+	{
+		Source = UE::ToolPresetEditor::Private::FindTreeEntry(*TreeList, *PresetListSource);
+		if (Source)
+		{
+			break;
+		}
+	}
+	if (!Source)
+	{
+		GeneratePresetList(nullptr);
+		return;
+	}
+
+	TArray< TSharedPtr<FToolPresetViewEntry> > Presets;
+	BuildPresetList(Source, Presets);
+
+	bool bPresetsChanged = Source != PresetListSource || Presets.Num() != PresetDataList.Num();
+	for (int32 Index = 0; !bPresetsChanged && Index < Presets.Num(); ++Index)
+	{
+		const FToolPresetViewEntry& Preset = *Presets[Index];
+		const FToolPresetViewEntry& ShownPreset = *PresetDataList[Index];
+		bPresetsChanged = !Preset.ToolName.Equals(ShownPreset.ToolName) || Preset.PresetIndex != ShownPreset.PresetIndex
+			|| !Preset.StoredLabel.Equals(ShownPreset.StoredLabel) || !Preset.StoredTooltip.Equals(ShownPreset.StoredTooltip)
+			|| !Preset.StoredProperties.Equals(ShownPreset.StoredProperties);
+	}
+	if (!bPresetsChanged)
+	{
+		return;
+	}
+
+	// Keep the preset being edited selected if it is still there
+	TSharedPtr<FToolPresetViewEntry> PresetToEdit;
+	UInteractiveToolsPresetCollectionAsset* PresetCollection = nullptr;
+	int32 PresetIndex = INDEX_NONE;
+	if (ActivePresetToEdit && FindEntryPreset(ActivePresetToEdit, PresetCollection, PresetIndex))
+	{
+		const FString& ToolName = ActivePresetToEdit->ToolName;
+		const TSharedPtr<FToolPresetViewEntry>* Found = Presets.FindByPredicate([&ToolName, PresetIndex](const TSharedPtr<FToolPresetViewEntry>& Preset)
+		{
+			return Preset->ToolName.Equals(ToolName) && Preset->PresetIndex == PresetIndex;
+		});
+		PresetToEdit = Found ? *Found : nullptr;
+	}
+
+	PresetListSource = Source;
+	PresetDataList = MoveTemp(Presets);
+	ActivePresetToEdit = PresetToEdit;
+	if (PresetToEdit)
+	{
+		PresetListView->SetSelection(PresetToEdit, ESelectInfo::Direct);
+	}
+	else
+	{
+		PresetListView->ClearSelection();
+	}
+	PresetListView->RequestListRefresh();
+}
+
+bool SToolPresetManager::IsEditingPreset() const
+{
+	// A text box's context menu takes focus without committing the edit
+	return EditPresetLabel->HasKeyboardFocus() || EditPresetTooltip->HasKeyboardFocus() || (ActivePresetToEdit && FSlateApplication::Get().AnyMenusVisible());
 }
 
 void SToolPresetManager::HandleEditorTreeSelectionChanged(TSharedPtr<FToolPresetViewEntry> TreeEntry, ESelectInfo::Type SelectInfo)
@@ -1305,6 +1408,18 @@ void SToolPresetManager::CollectionRenameEnded(TSharedPtr<FToolPresetViewEntry> 
 
 			CollectionObject->CollectionLabel = NewText;
 			CollectionObject->MarkPackageDirty();	
+
+			// Keep entries pointing at the renamed asset
+			const FSoftObjectPath NewPath(CollectionObject);
+			TreeEntry->CollectionPath = NewPath;
+			for (const TSharedPtr<FToolPresetViewEntry>& ToolEntry : TreeEntry->Children)
+			{
+				ToolEntry->CollectionPath = NewPath;
+			}
+			if (PresetListSource && &PresetListSource->Root() == TreeEntry.Get())
+			{
+				GeneratePresetList(PresetListSource);
+			}
 		}
 	}
 }
@@ -1312,10 +1427,11 @@ void SToolPresetManager::CollectionRenameEnded(TSharedPtr<FToolPresetViewEntry> 
 
 void SToolPresetManager::DeletePresetFromCollection(TSharedPtr< FToolPresetViewEntry > Entry)
 {
-	UInteractiveToolsPresetCollectionAsset* PresetCollection = GetCollectionFromEntry(Entry);
-	if (PresetCollection)
+	UInteractiveToolsPresetCollectionAsset* PresetCollection = nullptr;
+	int32 PresetIndex = INDEX_NONE;
+	if (FInteractiveToolPresetStore* ToolPresets = FindEntryPreset(Entry, PresetCollection, PresetIndex))
 	{
-		PresetCollection->PerToolPresets[Entry->ToolName].NamedPresets.RemoveAt(Entry->PresetIndex);
+		ToolPresets->NamedPresets.RemoveAt(PresetIndex);
 		PresetCollection->MarkPackageDirty();
 
 		GeneratePresetList(Entry->Parent);
@@ -1326,10 +1442,13 @@ void SToolPresetManager::DeletePresetFromCollection(TSharedPtr< FToolPresetViewE
 
 void SToolPresetManager::SetPresetLabel(TSharedPtr< FToolPresetViewEntry > Entry, FText InLabel)
 {
-	UInteractiveToolsPresetCollectionAsset* PresetCollection = GetCollectionFromEntry(Entry);
-	if (PresetCollection)
+	UInteractiveToolsPresetCollectionAsset* PresetCollection = nullptr;
+	int32 PresetIndex = INDEX_NONE;
+	if (FInteractiveToolPresetStore* ToolPresets = FindEntryPreset(Entry, PresetCollection, PresetIndex))
 	{
-		PresetCollection->PerToolPresets[Entry->ToolName].NamedPresets[Entry->PresetIndex].Label = InLabel.ToString();
+		ToolPresets->NamedPresets[PresetIndex].Label = InLabel.ToString();
+		Entry->PresetIndex = PresetIndex;
+		Entry->StoredLabel = InLabel.ToString();
 		PresetCollection->MarkPackageDirty();
 	}
 
@@ -1338,10 +1457,13 @@ void SToolPresetManager::SetPresetLabel(TSharedPtr< FToolPresetViewEntry > Entry
 
 void SToolPresetManager::SetPresetTooltip(TSharedPtr< FToolPresetViewEntry > Entry, FText InTooltip)
 {
-	UInteractiveToolsPresetCollectionAsset* PresetCollection = GetCollectionFromEntry(Entry);
-	if (PresetCollection)
+	UInteractiveToolsPresetCollectionAsset* PresetCollection = nullptr;
+	int32 PresetIndex = INDEX_NONE;
+	if (FInteractiveToolPresetStore* ToolPresets = FindEntryPreset(Entry, PresetCollection, PresetIndex))
 	{
-		PresetCollection->PerToolPresets[Entry->ToolName].NamedPresets[Entry->PresetIndex].Tooltip = InTooltip.ToString();
+		ToolPresets->NamedPresets[PresetIndex].Tooltip = InTooltip.ToString();
+		Entry->PresetIndex = PresetIndex;
+		Entry->StoredTooltip = InTooltip.ToString();
 		PresetCollection->MarkPackageDirty();
 	}
 
@@ -1367,10 +1489,11 @@ void SToolPresetManager::DeleteSelectedUserPresetCollection()
 		{
 			TArray<FAssetData> AssetData;
 			AssetData.Emplace(CollectionObject);
-			ObjectTools::DeleteAssets(AssetData, true);
+			if (ObjectTools::DeleteAssets(AssetData, true) > 0)
+			{
+				GeneratePresetList(nullptr);
+			}
 		}
-
-		GeneratePresetList(nullptr);
 	}
 }
 
@@ -1472,6 +1595,27 @@ UInteractiveToolsPresetCollectionAsset* SToolPresetManager::GetCollectionFromEnt
 	}
 
 	return PresetCollection;
+}
+
+FInteractiveToolPresetStore* SToolPresetManager::FindEntryPreset(const TSharedPtr<FToolPresetViewEntry>& Entry, UInteractiveToolsPresetCollectionAsset*& OutCollection, int32& OutIndex)
+{
+	OutCollection = GetCollectionFromEntry(Entry);
+	OutIndex = INDEX_NONE;
+	FInteractiveToolPresetStore* ToolPresets = OutCollection ? OutCollection->PerToolPresets.Find(Entry->ToolName) : nullptr;
+	if (!ToolPresets)
+	{
+		return nullptr;
+	}
+
+	// The identical preset, preferring the entry's index since identical duplicates are interchangeable; the index alone
+	// can be stale
+	const TArray<FInteractiveToolPresetDefinition>& Presets = ToolPresets->NamedPresets;
+	auto IsSame = [&Entry](const FInteractiveToolPresetDefinition& Preset)
+	{
+		return Preset.Label.Equals(Entry->StoredLabel) && Preset.Tooltip.Equals(Entry->StoredTooltip) && Preset.StoredProperties.Equals(Entry->StoredProperties);
+	};
+	OutIndex = Presets.IsValidIndex(Entry->PresetIndex) && IsSame(Presets[Entry->PresetIndex]) ? Entry->PresetIndex : Presets.IndexOfByPredicate(IsSame);
+	return OutIndex != INDEX_NONE ? ToolPresets : nullptr;
 }
 
 void SToolPresetManager::SaveIfDefaultCollection(TSharedPtr<FToolPresetViewEntry> Entry)

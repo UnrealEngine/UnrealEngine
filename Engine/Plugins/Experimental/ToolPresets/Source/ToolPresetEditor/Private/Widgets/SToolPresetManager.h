@@ -12,12 +12,14 @@
 class FTransaction;
 class FUICommandList;
 class SEditableTextBox;
+class SMultiLineEditableTextBox;
 class SNegativeActionButton;
 class SPositiveActionButton;
 class SSplitter;
 class SVerticalBox;
 class UInteractiveToolsPresetCollectionAsset;
 class UToolPresetUserSettings;
+struct FInteractiveToolPresetStore;
 template<class ItemType> class SListView;
 template<class ItemType> class STreeView;
 
@@ -65,6 +67,11 @@ public:
 		FString PresetLabel = "";
 		FString PresetTooltip = "";
 
+		// The preset as stored when the entry was built or last written here; identifies it in its tool's list
+		FString StoredLabel;
+		FString StoredTooltip;
+		FString StoredProperties;
+
 		TSharedPtr< FToolPresetViewEntry> Parent;
 		TArray<TSharedPtr< FToolPresetViewEntry> > Children;
 
@@ -104,6 +111,7 @@ public:
 				 CollectionPath == Other.CollectionPath &&
 				 bIsDefaultCollection == Other.bIsDefaultCollection &&
 				 Count == Other.Count &&
+				 EntryLabel.ToString().Equals(Other.EntryLabel.ToString()) &&
 				 ToolName.Equals(Other.ToolName) &&
 				 PresetIndex == Other.PresetIndex &&
 				 PresetLabel.Equals(Other.PresetLabel) &&
@@ -115,6 +123,15 @@ public:
 				bIsEqual = bIsEqual && (*Children[ChildIndex]).HasSameMetadata(*Other.Children[ChildIndex]);
 			}
 			return bIsEqual;
+		}
+
+		// Same collection or tool, for finding an entry again after the tree is rebuilt
+		bool IsSameTreeEntry(const FToolPresetViewEntry& Other) const
+		{
+			return EntryType == Other.EntryType &&
+				bIsDefaultCollection == Other.bIsDefaultCollection &&
+				CollectionPath == Other.CollectionPath &&
+				ToolName.Equals(Other.ToolName);
 		}
 
 		bool operator==(FToolPresetViewEntry& Other)
@@ -164,6 +181,7 @@ public:
 	
 	//~ Begin SWidget Interface
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget Interface
 
 private:
@@ -184,6 +202,9 @@ private:
 	TSharedPtr<SWidget> OnGetCollectionContextMenuContent() const;
 
 	void GeneratePresetList(TSharedPtr<FToolPresetViewEntry> TreeEntry);
+	void BuildPresetList(TSharedPtr<FToolPresetViewEntry> TreeEntry, TArray< TSharedPtr<FToolPresetViewEntry> >& OutPresets);
+	void RefreshPresetList();
+	bool IsEditingPreset() const;
 	TSharedRef<ITableRow> HandleListGenerateRow(TSharedPtr<FToolPresetViewEntry> TreeEntry, const TSharedRef<STableViewBase>& OwnerTable);
     void HandleListSelectionChanged(TSharedPtr<FToolPresetViewEntry> TreeEntry, ESelectInfo::Type SelectInfo);
 
@@ -205,6 +226,8 @@ private:
 	const FSlateBrush* GetExpanderImage(TSharedPtr<SWidget> ExpanderWidget, bool bIsUserCollections) const;
 
 	UInteractiveToolsPresetCollectionAsset* GetCollectionFromEntry(TSharedPtr<FToolPresetViewEntry> Entry);
+	// The entry's preset, found by what it stores; null when it is gone or was changed elsewhere
+	FInteractiveToolPresetStore* FindEntryPreset(const TSharedPtr<FToolPresetViewEntry>& Entry, UInteractiveToolsPresetCollectionAsset*& OutCollection, int32& OutIndex);
 	void SaveIfDefaultCollection(TSharedPtr<FToolPresetViewEntry> Entry);
 
 	void OnDeleteClicked();
@@ -236,18 +259,15 @@ private:
 
 	TArray< TSharedPtr< FToolPresetViewEntry > > PresetDataList;
 	TSharedPtr<SListView<TSharedPtr<FToolPresetViewEntry> > > PresetListView;
+	TSharedPtr<FToolPresetViewEntry> PresetListSource; // the collection or tool entry PresetDataList was built from
 
 	int32 TotalPresetCount = 0;
-	bool bHasActiveCollection = false;
-	bool bHasPresetsInCollection = false;
-	FText ActiveCollectionLabel;
-	bool bIsActiveCollectionEnabled = false;
 
 	TSharedPtr<SSplitter> Splitter;
 
 	TSharedPtr<SVerticalBox>  EditPresetArea;
 	TSharedPtr<SEditableTextBox> EditPresetLabel;
-	TSharedPtr<SEditableTextBox> EditPresetTooltip;
+	TSharedPtr<SMultiLineEditableTextBox> EditPresetTooltip;
 	TSharedPtr<FToolPresetViewEntry> ActivePresetToEdit;
 
 	TSharedPtr<SPositiveActionButton> AddUserPresetButton;
