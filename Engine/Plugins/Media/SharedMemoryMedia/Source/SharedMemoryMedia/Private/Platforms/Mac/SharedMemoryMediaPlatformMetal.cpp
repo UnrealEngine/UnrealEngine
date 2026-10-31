@@ -456,6 +456,8 @@ namespace UE::SharedMemoryMediaMetal::Private
 		case MTL::PixelFormatBGRA8Unorm_sRGB:	return kCVPixelFormatType_32BGRA;
 		case MTL::PixelFormatRGBA8Unorm:
 		case MTL::PixelFormatRGBA8Unorm_sRGB:	return kCVPixelFormatType_32RGBA;
+		// The default Mac editor viewport uses packed 10-bit BGR with two alpha bits.
+		case MTL::PixelFormatBGR10A2Unorm:		return kCVPixelFormatType_ARGB2101010LEPacked;
 		case MTL::PixelFormatRGBA16Float:		return kCVPixelFormatType_64RGBAHalf;
 		case MTL::PixelFormatRGBA16Unorm:		return kCVPixelFormatType_64RGBALE;
 		case MTL::PixelFormatRGBA32Float:		return kCVPixelFormatType_128RGBAFloat;
