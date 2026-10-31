@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreTypes.h"
+#include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 
 class UObject;
@@ -25,6 +25,14 @@ struct FCadenceCorrectionReport
 	bool bAboveThreshold = false;
 };
 
+/** How far one game-thread resim moved a tracked object's head pose, from before the rewind to after the replay. */
+struct FCadenceHeadCorrection
+{
+	const UObject* Object = nullptr;
+	double PosCm = 0.0;
+	double RotDeg = 0.0;
+};
+
 /** One game-thread resim a client ran, on its own or interleaved with a Cadence-driven physics resim (cadence.Debug.Reports). */
 struct FCadenceResimReport
 {
@@ -36,6 +44,12 @@ struct FCadenceResimReport
 	int32 NumTargets = 0;
 	/** Wall-clock time the rewind, partial step and replay took. */
 	double CpuSeconds = 0.0;
+	/** True when the aligned server state lay within SkipResimWithinCm of the prediction and the client went back to its head. */
+	bool bSkipped = false;
+	/** Per tracked object, what the resim moved its head pose by: the correction seen without render smoothing. */
+	TArray<FCadenceHeadCorrection> HeadCorrections;
+	double MaxHeadCorrectionCm = 0.0;
+	const UObject* MaxHeadCorrectionObject = nullptr;
 };
 
 /** Reports of what Cadence corrected and replayed, for measuring how predictions hold up (cadence.Debug.Reports, default 0 = no reports). */

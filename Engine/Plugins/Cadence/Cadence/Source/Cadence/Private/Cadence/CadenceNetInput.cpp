@@ -24,6 +24,14 @@ namespace UE::Cadence::NetInput
 	};
 	constexpr uint32 ElapsedCodeBits = 2;
 
+	/** The Iris quantized ceiling the batch is registered with, and the sender's budget under it; the header and Iris's own framing take the rest. */
+	constexpr uint32 BatchQuantizedSizeBits = 1u << 18;
+	constexpr uint32 BatchBitBudget = BatchQuantizedSizeBits - (1u << 13);
+
+	/** Worst cases per entry (raw elapsed times, a three-axis value, the fraction and the part count) and per sub-step part (a fraction and a three-axis value). */
+	constexpr uint32 EntryWorstCaseBits = 192;
+	constexpr uint32 PartWorstCaseBits = 104;
+
 	static void SerializeBit(FArchive& Ar, bool& bValue)
 	{
 		uint8 Bit = bValue ? 1 : 0;
@@ -201,6 +209,17 @@ namespace UE::Cadence::NetInput
 		uint32 FirstFrame = Window.Entries[0].Frame;
 		Ar.SerializeIntPacked(FirstFrame);
 
+		/** Sub-step input: one bit per window, the per-entry fractions only when it is set. */
+		bool bHasSubStep = false;
+		if (Ar.IsSaving())
+		{
+			for (const FCadenceNetInputEntry& Entry : Window.Entries)
+			{
+				bHasSubStep |= Entry.SubStepFraction != 0 || !Entry.SubStepPartFractions.IsEmpty();
+			}
+		}
+		SerializeBit(Ar, bHasSubStep);
+
 		float PreviousStep[2] = { 0.0f, 0.0f };
 		for (int32 Index = 0; Index < Window.Entries.Num(); ++Index)
 		{
@@ -258,6 +277,35 @@ namespace UE::Cadence::NetInput
 			PreviousStep[0] = Entry.ElapsedProcessedTime - PreviousProcessed;
 			PreviousStep[1] = Entry.ElapsedTriggeredTime - PreviousTriggered;
 
+			if (bHasSubStep)
+			{
+				Ar.SerializeBits(&Entry.SubStepFraction, 8);
+				/** Capped on save as the load caps it, so a sender can never produce a count the receiver rejects. */
+				uint32 NumParts = static_cast<uint32>(FMath::Min(FMath::Min(Entry.SubStepPartFractions.Num(), Entry.SubStepPartValues.Num()), UE::Cadence::MaxSubStepPartsPerEntry));
+				Ar.SerializeIntPacked(NumParts);
+				if (Ar.IsLoading())
+				{
+					if (NumParts > static_cast<uint32>(UE::Cadence::MaxSubStepPartsPerEntry))
+					{
+						Ar.SetError();
+						return false;
+					}
+					Entry.SubStepPartFractions.SetNum(static_cast<int32>(NumParts));
+					Entry.SubStepPartValues.SetNum(static_cast<int32>(NumParts));
+				}
+				for (uint32 Part = 0; Part < NumParts; ++Part)
+				{
+					Ar.SerializeBits(&Entry.SubStepPartFractions[Part], 8);
+					SerializeValue(Ar, ValueType, Entry.SubStepPartValues[Part]);
+				}
+			}
+			else if (Ar.IsLoading())
+			{
+				Entry.SubStepFraction = 0;
+				Entry.SubStepPartFractions.Reset();
+				Entry.SubStepPartValues.Reset();
+			}
+
 			if (Ar.IsError())
 			{
 				return false;
@@ -268,8 +316,8 @@ namespace UE::Cadence::NetInput
 	}
 }
 
-/** Iris replicates a struct member by member, ignoring its NetSerialize, unless the struct is forwarded to it explicitly. The size covers MaxInputEntriesPerBatch worst-case entries (about 320 bits each) plus window headers; the default (65535 bits) does not. */
-UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(CadenceNetInputBatch, {.MaxQuantizedSizeBits = 1u << 18})
+/** Iris replicates a struct member by member, ignoring its NetSerialize, unless the struct is forwarded to it explicitly; the sender trims every batch under the ceiling by EstimateWireBits. */
+UE_NET_IMPLEMENT_NAMED_STRUCT_LASTRESORT_NETSERIALIZER_AND_REGISTRY_DELEGATES(CadenceNetInputBatch, {.MaxQuantizedSizeBits = UE::Cadence::NetInput::BatchQuantizedSizeBits})
 
 bool FCadenceNetInputBatch::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
@@ -316,7 +364,7 @@ bool FCadenceNetInputBatch::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& b
 
 bool FCadenceNetInputBatch::IsWithinWireLimits() const
 {
-	if (Windows.Num() > UE::Cadence::MaxInputActionsPerSource || NumEntries() > UE::Cadence::MaxInputEntriesPerBatch)
+	if (Windows.Num() > UE::Cadence::MaxInputActionsPerSource || NumEntries() > UE::Cadence::MaxInputEntriesPerBatch || EstimateWireBits() > UE::Cadence::NetInput::BatchBitBudget)
 	{
 		return false;
 	}
@@ -383,6 +431,24 @@ void FCadenceNetInputBatch::TrimToWireLimits()
 		}
 	}
 
+	/** The limits count entries; Iris caps bits. Past the budget the oldest entry of the fullest window goes, until the worst case fits. */
+	while (EstimateWireBits() > UE::Cadence::NetInput::BatchBitBudget)
+	{
+		FCadenceNetInputActionWindow* Fullest = nullptr;
+		for (FCadenceNetInputActionWindow& Window : Windows)
+		{
+			if (!Window.Entries.IsEmpty() && (Fullest == nullptr || Window.Entries.Num() > Fullest->Entries.Num()))
+			{
+				Fullest = &Window;
+			}
+		}
+		if (Fullest == nullptr)
+		{
+			break;
+		}
+		Fullest->Entries.RemoveAt(0);
+	}
+
 	Windows.RemoveAll([](const FCadenceNetInputActionWindow& Window)
 		{
 			return Window.Entries.IsEmpty();
@@ -397,6 +463,19 @@ int32 FCadenceNetInputBatch::NumEntries() const
 		Count += Window.Entries.Num();
 	}
 	return Count;
+}
+
+uint32 FCadenceNetInputBatch::EstimateWireBits() const
+{
+	uint32 Bits = 0;
+	for (const FCadenceNetInputActionWindow& Window : Windows)
+	{
+		for (const auto& Entry : Window.Entries)
+		{
+			Bits += UE::Cadence::NetInput::EntryWorstCaseBits + UE::Cadence::NetInput::PartWorstCaseBits * static_cast<uint32>(Entry.SubStepPartFractions.Num());
+		}
+	}
+	return Bits;
 }
 
 const FCadenceInputSubscription* FCadenceInputSubscriptionArray::FindEntry(const UInputAction* Action) const

@@ -160,6 +160,9 @@ public:
 
 	CADENCETESTS_API bool TickUntil(TFunctionRef<bool()> Predicate, int32 MaxTicks);
 
+	/** One frame with explicit server and client frame times; LagFrames held back both ways, no jitter or loss. */
+	CADENCETESTS_API void TickTimes(float ServerSeconds, float ClientSeconds);
+
 	/** Ticks until Cadence is active on the server and, when there is one, on the client; false after MaxTicks. */
 	CADENCETESTS_API bool TickUntilEngaged(int32 MaxTicks = 300);
 
@@ -174,6 +177,7 @@ public:
 
 private:
 	void Fail(const TCHAR* What);
+	void TickOnce(float ServerSeconds, float ClientSeconds, const FFrameTimes::FNetworkTick& Network);
 
 	FAutomationTestBase* Test = nullptr;
 	TOptional<TSubclassOf<UPlayerInput>> SavedPlayerInputClass;

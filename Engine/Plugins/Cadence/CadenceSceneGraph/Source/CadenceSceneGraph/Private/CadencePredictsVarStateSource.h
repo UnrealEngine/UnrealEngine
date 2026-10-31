@@ -22,7 +22,7 @@ public:
 	FCadencePredictsVarStateSource(UObject& InObject, const TArray<FProperty*>& InVars);
 
 	/** Client receive: merges the received values of cached vars into the last known server state and hands it to Cache as the authoritative state at LocalFrame, claiming those fields when Cache takes it. */
-	void ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields);
+	bool ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields);
 
 	//~ Begin ICadenceStateSource interface
 	virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override;

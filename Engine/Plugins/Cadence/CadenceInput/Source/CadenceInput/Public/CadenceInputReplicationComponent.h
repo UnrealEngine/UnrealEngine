@@ -14,6 +14,7 @@
 class APlayerController;
 class APlayerState;
 class UCadenceInputReplicationComponent;
+class UWorld;
 
 /**
  * Server tick that raises the pending client predicted inputs when the server has reached the stored server frame.
@@ -50,6 +51,12 @@ public:
 
 	/** Takes one input that the server forwarded for Source. Returns false to leave it to the component, which raises it when it arrives. */
 	virtual bool ScheduleRemoteInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input) = 0;
+
+	/** Client: where in its physics step the frame now taking input began, for the entry's stamp. Returns false when unknown. */
+	virtual bool GetLocalInputStepFraction(const UWorld& World, float& OutFraction) { return false; }
+
+	/** Server: takes one of the owner's inputs to raise through Raiser at its server frame and fraction. Returns false to leave it to the component. */
+	virtual bool ScheduleOwnerInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input, UCadenceInputReplicationComponent& Raiser) { return false; }
 };
 
 /**
@@ -96,6 +103,12 @@ public:
 	/** Sets the scheduler of World's simulated proxy input, or clears it with null. */
 	static UE_API void SetInputScheduler(const UWorld* World, ICadenceInputScheduler* Scheduler);
 
+	/** Server: raises one of this player's inputs that the scheduler held to its instant, to this server's listeners only; the proxies got the owner's entry when the scheduler accepted it. */
+	UE_API void RaiseScheduledInput(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime);
+
+	/** Server: forwards one of this player's entries to the other clients as the owner sent it, with its server frame and step fraction, when the scheduler accepts it. */
+	UE_API void Server_ForwardOwnerInput(const UInputAction* InputAction, const FVerseReplicatedInputEntry& Input);
+
 protected:
 	//~ Begin UActorComponent interface
 	UE_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
@@ -106,6 +119,9 @@ protected:
 
 	/** Paces the component tick; called when there is input to forward or raise this frame. */
 	virtual void UpdateTickInterval() {}
+
+	/** Server: true while Cadence raises a scheduled input to this player's listeners, when the forward hook stays silent. */
+	bool bScheduledRaise = false;
 
 	/**
 	* Returns true if this machine is not a dedicated server and has the owning player controller. A client has only its
@@ -141,8 +157,10 @@ protected:
 	// Server: records an input raised for the player and, when it changes the forwarded state or the heartbeat is due,
 	// queues it for the next MulticastSimulatedProxyInputs.
 	UE_API void Server_QueueSimulatedProxyInput(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime);
+	// Server: the same for an input the owner stamped: forwarded at the owner's server frame and step fraction instead of this frame.
+	UE_API void Server_QueueSimulatedProxyInput(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime, int32 ServerFrame, uint8 ServerFrameFraction);
 	// Server: queues one forward for the next MulticastSimulatedProxyInputs and returns the queued entry.
-	const FVerseReplicatedInputEntry& Server_QueueSimulatedProxyInputEntry(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime, int32 ServerFrame, uint64 SendIndex, EVerseForwardedInputFlags Flags);
+	const FVerseReplicatedInputEntry& Server_QueueSimulatedProxyInputEntry(const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime, int32 ServerFrame, uint8 ServerFrameFraction, uint64 SendIndex, EVerseForwardedInputFlags Flags);
 	// Server: repeats recent releases and edges at the heartbeat, then sends the frame's queued inputs.
 	UE_API void Server_SendSimulatedProxyInputs();
 	// Server: forwards a Completed for every input the simulated proxies still hold, and sends at once. For a reset that
@@ -209,8 +227,9 @@ protected:
 		ETriggerEvent TriggerEvent = ETriggerEvent::None;
 		float ElapsedTime = 0.0f;
 		double TimeSeconds = 0.0;
-		// The server frame the forward was raised on. A repeated release keeps the frame of the first, so a proxy keyed by frame applies it once.
+		// The server frame the forward was raised on, or the owner's own frame and step fraction when the scheduler forwards the owner's entry. A repeated release keeps the first's.
 		int32 ServerFrame = INDEX_NONE;
+		uint8 ServerFrameFraction = 0;
 		// The forward's index (see ServerForwardSendIndex); a repeated release keeps the index of the first.
 		uint64 SendIndex = 0;
 		// The flags the last forward carried; a repeated release keeps the first's.

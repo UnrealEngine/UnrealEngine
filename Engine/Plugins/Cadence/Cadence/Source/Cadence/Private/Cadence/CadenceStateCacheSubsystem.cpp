@@ -151,6 +151,16 @@ void UCadenceStateCacheSubsystem::HandleCadenceEngagementChanged(bool bRunning)
 		/** Nothing ages the offsets once the driver stops, so none may stay on a mesh. */
 		ClearVisualOffsets();
 		UntrackProviderObjects(nullptr, TEXT("Cadence disengaged"));
+
+		/** The history's stamps belong to the precision this run latched, and the next engage may latch another, so it starts from empty slots. */
+		for (TPair<int32, FRegisteredSource>& Pair : Sources)
+		{
+			Pair.Value.Ring.Slots.Reset();
+			Pair.Value.Ring.NewestFrame = TNumericLimits<uint64>::Max();
+		}
+		FrameMetas.Reset();
+		NewestMetaFrame = TNumericLimits<uint64>::Max();
+		PendingGTResims.Reset();
 	}
 }
 
@@ -506,6 +516,9 @@ void UCadenceStateCacheSubsystem::WriteSlot(FSourceRing& Ring, uint64 Frame, con
 	Slot.State = State;
 	Slot.bAuthoritative = false;
 	Slot.bOpaqueAuthoritative = false;
+	Slot.PredictedSummary.Reset();
+	Slot.bOpaqueMatched = true;
+	Slot.AuthoritativeStamp = INDEX_NONE;
 	if (Ring.NewestFrame == TNumericLimits<uint64>::Max() || Frame > Ring.NewestFrame)
 	{
 		Ring.NewestFrame = Frame;
@@ -525,7 +538,14 @@ void UCadenceStateCacheSubsystem::WriteSlotSummaryOnly(FSourceRing& Ring, uint64
 	{
 		Slot.State.Opaque.Reset();
 		Slot.bOpaqueAuthoritative = false;
+		Slot.bOpaqueMatched = true;
+		Slot.PredictedSummary.Reset();
+		Slot.AuthoritativeStamp = INDEX_NONE;
 		Slot.Frame = Frame;
+	}
+	else if (!Slot.bAuthoritative)
+	{
+		Slot.PredictedSummary = Slot.State.Summary;
 	}
 	Slot.State.Summary = Summary;
 	Slot.bAuthoritative = true;
@@ -585,7 +605,7 @@ void UCadenceStateCacheSubsystem::GatherTrackedObjectsByDepth(TArray<UObject*>& 
 	});
 }
 
-void UCadenceStateCacheSubsystem::QueueGTResim(UObject* Object, uint64 LocalFrame)
+void UCadenceStateCacheSubsystem::QueueGTResim(UObject* Object, uint64 LocalFrame, bool bReplaysInput)
 {
 	/** Coalesce per object onto EARLIEST diverged frame: ONE replay from oldest divergence; later server states are not lost, they already sit in their slots. */
 	for (FCadenceGTResimTarget& Existing : PendingGTResims)
@@ -593,6 +613,7 @@ void UCadenceStateCacheSubsystem::QueueGTResim(UObject* Object, uint64 LocalFram
 		if (Existing.Object.Get() == Object)
 		{
 			Existing.LocalFrame = FMath::Min(Existing.LocalFrame, LocalFrame);
+			Existing.bReplaysInput |= bReplaysInput;
 			return;
 		}
 	}
@@ -600,6 +621,7 @@ void UCadenceStateCacheSubsystem::QueueGTResim(UObject* Object, uint64 LocalFram
 	FCadenceGTResimTarget& Pending = PendingGTResims.AddDefaulted_GetRef();
 	Pending.Object = Object;
 	Pending.LocalFrame = LocalFrame;
+	Pending.bReplaysInput = bReplaysInput;
 }
 
 void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame)
@@ -788,6 +810,10 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 
 	/** Every server state lands in its slot, diverged or not, so any later rewind that reads this frame starts from server state. */
 	WriteSlotSummaryOnly(Reg->Ring, LocalFrame, Target);
+	if (FStateFrameEntry* Written = FindSlot(Reg->Ring, LocalFrame))
+	{
+		Written->AuthoritativeStamp = ServerFrame;
+	}
 
 	/** Below threshold: nothing else, by rule. */
 	if (!bDiverged)
@@ -871,7 +897,7 @@ void UCadenceStateCacheSubsystem::RequeuePendingGTResims(TConstArrayView<FCadenc
 	{
 		if (UObject* Object = Target.Object.Get())
 		{
-			QueueGTResim(Object, Target.LocalFrame);
+			QueueGTResim(Object, Target.LocalFrame, Target.bReplaysInput);
 		}
 	}
 }
@@ -1017,8 +1043,11 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 			UE::Cadence::Reports::BroadcastCorrection(*Report);
 		}
 	};
+	/** A mismatch already recorded for the slot stands until a resim consumes it: a repeat of the same server state compares equal to itself, not to the prediction it replaced. */
+	const bool bMismatchStands = Slot->bOpaqueAuthoritative && !Slot->bOpaqueMatched;
 	Slot->State.Opaque = TArray<uint8>(Bytes.GetData(), Bytes.Num());
 	Slot->bOpaqueAuthoritative = true;
+	Slot->bOpaqueMatched = bMatches && !bMismatchStands;
 
 	if (CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0)
 	{
@@ -1163,10 +1192,25 @@ void UCadenceStateCacheSubsystem::NoteAuthoritativeStamp(uint64 LocalFrame, int6
 	Meta.AuthoritativeStamp = ServerFrame;
 }
 
-void UCadenceStateCacheSubsystem::GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects) const
+void UCadenceStateCacheSubsystem::NoteAuthoritativeStamp(const UObject* Object, uint64 LocalFrame, int64 ServerFrame)
+{
+	check(IsInGameThread());
+	NoteAuthoritativeStamp(LocalFrame, ServerFrame);
+	FRegisteredSource* Reg = FindSource(Object);
+	if (FStateFrameEntry* Slot = Reg ? FindSlot(Reg->Ring, LocalFrame) : nullptr)
+	{
+		Slot->AuthoritativeStamp = ServerFrame;
+	}
+}
+
+void UCadenceStateCacheSubsystem::GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects, TArray<int64>* OutStamps) const
 {
 	check(IsInGameThread());
 	OutObjects.Reset();
+	if (OutStamps != nullptr)
+	{
+		OutStamps->Reset();
+	}
 
 	for (const TPair<int32, TWeakObjectPtr<UObject>>& Pair : TrackedObjectsById)
 	{
@@ -1181,6 +1225,131 @@ void UCadenceStateCacheSubsystem::GetAuthoritativeObjectsAtFrame(uint64 Frame, T
 		if (Slot.Frame == Frame && (Slot.bAuthoritative || Slot.bOpaqueAuthoritative))
 		{
 			OutObjects.Add(Object);
+			if (OutStamps != nullptr)
+			{
+				OutStamps->Add(Slot.AuthoritativeStamp);
+			}
+		}
+	}
+}
+
+void UCadenceStateCacheSubsystem::SavePredictedOpaqueForAlignment(uint64 Frame, TConstArrayView<UObject*> MovedObjects)
+{
+	check(IsInGameThread());
+	AlignedOpaques.Reset();
+	for (const TPair<int32, TWeakObjectPtr<UObject>>& Pair : TrackedObjectsById)
+	{
+		UObject* Object = Pair.Value.Get();
+		const FRegisteredSource* Reg = Sources.Find(Pair.Key);
+		if (Object == nullptr || Reg == nullptr || Reg->Ring.Slots.IsEmpty() || !MovedObjects.Contains(Object))
+		{
+			continue;
+		}
+		const FStateFrameEntry& Slot = Reg->Ring.Slots[Frame % Reg->Ring.Slots.Num()];
+		if (Slot.Frame != Frame)
+		{
+			continue;
+		}
+		/** The rewind left an attached source where it was, so nothing of the slot goes back onto it. */
+		if (Reg->Source.IsValid() && Reg->Source->IsAttached_GameThread())
+		{
+			continue;
+		}
+		/** After the rewind the object holds the slot, which is the client's prediction wherever the server sent nothing. */
+		FAlignedOpaque Kept;
+		Kept.Object = Object;
+		if (!Slot.bAuthoritative)
+		{
+			Kept.Summary = Slot.State.Summary;
+		}
+		if (!Slot.bOpaqueAuthoritative && !Slot.State.Opaque.IsEmpty())
+		{
+			Kept.Opaque = Slot.State.Opaque;
+		}
+		if (Kept.Summary.IsSet() || Kept.Opaque.IsSet())
+		{
+			AlignedOpaques.Add(MoveTemp(Kept));
+		}
+	}
+}
+
+void UCadenceStateCacheSubsystem::RestorePredictedOpaqueAfterAlignment()
+{
+	check(IsInGameThread());
+	for (const FAlignedOpaque& Aligned : AlignedOpaques)
+	{
+		/** Copied before the callouts: a restore can run gameplay that edits the registry. */
+		const FRegisteredSource* Reg = FindSource(Aligned.Object.Get());
+		const TSharedPtr<ICadenceStateSource> Source = Reg ? Reg->Source : nullptr;
+		if (!Source.IsValid())
+		{
+			continue;
+		}
+		if (Aligned.Summary.IsSet())
+		{
+			Source->RestoreState_GameThread(Aligned.Summary.GetValue());
+		}
+		if (Aligned.Opaque.IsSet())
+		{
+			Source->LoadOpaqueState_GameThread(Aligned.Opaque.GetValue());
+		}
+	}
+	AlignedOpaques.Reset();
+}
+
+bool UCadenceStateCacheSubsystem::ReadAuthoritativeSlot(const UObject* Object, uint64 Frame, FCadenceAuthoritativeSlot& OutSlot) const
+{
+	check(IsInGameThread());
+	const int32 SourceId = FindSourceIdForObject(Object);
+	const FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+	if (Reg == nullptr || Reg->Ring.Slots.IsEmpty())
+	{
+		return false;
+	}
+	const FStateFrameEntry& Slot = Reg->Ring.Slots[Frame % Reg->Ring.Slots.Num()];
+	if (Slot.Frame != Frame)
+	{
+		return false;
+	}
+	OutSlot.bSummaryAuthoritative = Slot.bAuthoritative;
+	OutSlot.bOpaqueAuthoritative = Slot.bOpaqueAuthoritative;
+	OutSlot.bOpaqueMatched = Slot.bOpaqueMatched;
+	OutSlot.PredictedSummary = Slot.PredictedSummary;
+	return true;
+}
+
+bool UCadenceStateCacheSubsystem::ReadCurrentState(const UObject* Object, FCadenceBodyState& OutState) const
+{
+	check(IsInGameThread());
+	const int32 SourceId = FindSourceIdForObject(Object);
+	const FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+	if (Reg == nullptr || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread())
+	{
+		return false;
+	}
+	return Reg->Source->ReadState_GameThread(OutState);
+}
+
+void UCadenceStateCacheSubsystem::RestorePredictedAtFrame(uint64 Frame, TConstArrayView<UObject*> Objects)
+{
+	check(IsInGameThread());
+	for (UObject* Object : Objects)
+	{
+		/** Copied before the callouts: a restore can run gameplay that edits the registry. */
+		const FRegisteredSource* Reg = FindSource(Object);
+		const FCadenceSourceState* Stored = Reg ? ReadEntry(Reg->Ring, Frame) : nullptr;
+		if (Stored == nullptr)
+		{
+			continue;
+		}
+		const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
+		const FStateFrameEntry& Slot = Reg->Ring.Slots[Frame % Reg->Ring.Slots.Num()];
+		const FCadenceBodyState Summary = (Slot.bAuthoritative && Slot.PredictedSummary.IsSet()) ? Slot.PredictedSummary.GetValue() : Stored->Summary;
+		const TArray<uint8> Opaque = Stored->Opaque;
+		if (Source->RestoreState_GameThread(Summary))
+		{
+			Source->LoadOpaqueState_GameThread(Opaque);
+			Source->OnRewound_GameThread();
 		}
 	}
 }
@@ -1541,7 +1710,7 @@ int32 UCadenceStateCacheSubsystem::QueueResimForDriver(const APlayerState* Drive
 		/** A frame only: the rewind reads whatever the slot holds, and only the input the prediction was built on was wrong. */
 		if (ReadEntry(Reg->Ring, LocalFrame) != nullptr)
 		{
-			QueueGTResim(Object, LocalFrame);
+			QueueGTResim(Object, LocalFrame, /*bReplaysInput*/ true);
 			++NumQueued;
 		}
 	}

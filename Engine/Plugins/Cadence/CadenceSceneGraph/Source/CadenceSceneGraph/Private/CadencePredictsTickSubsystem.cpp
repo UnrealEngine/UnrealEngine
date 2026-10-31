@@ -158,7 +158,9 @@ void UCadencePredictsTickSubsystem::RunDeliveredFunctions(float DeltaTime, ETick
 	/** Without a Predicts context the visit yields the listenable's own nodes, with no function to invoke. */
 	/** Forward predicted work: the forces it applies count as input-driven, as the old predicted ticks' did. */
 	/** The capture opens at the first function that runs, so an empty phase costs none. */
-	const FVerseValue Argument(static_cast<double>(DeltaTime));
+	/** A forward frame steps by what the physics clock advances, dilation included, so the state keeps to the instant its stamp names; a replay or partial step brings its own delta. */
+	const float ForwardDelta = Cadence->GetForwardFrameDeltaSeconds();
+	const FVerseValue Argument(static_cast<double>(ForwardDelta > 0.0f ? ForwardDelta : DeltaTime));
 	TOptional<UCadenceSubsystem::FInputDispatchCaptureScope> Capture;
 	Listenable->ForEachPredictsHandler([this, World, &Argument, bPartialStep, Cadence, &Capture](UObject* Self, FVersePredictsFunction* ClientFunction)
 	{

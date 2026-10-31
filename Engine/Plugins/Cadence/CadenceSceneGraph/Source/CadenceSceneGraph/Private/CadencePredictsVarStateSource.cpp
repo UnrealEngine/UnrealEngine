@@ -157,21 +157,21 @@ FCadencePredictsVarStateSource::FCadencePredictsVarStateSource(UObject& InObject
 	}
 }
 
-void FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields)
+bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields)
 {
 	using namespace UE::CadenceSceneGraph::Private;
 
 	UObject* Live = Object.Get();
 	if (Live == nullptr)
 	{
-		return;
+		return false;
 	}
 
 	/** The first payload since tracking began: the vars it does not carry are taken to be what this client predicted for that frame. */
 	if (ServerState.Num() != StateSize && (!Cache.ReadOpaqueState(Live, LocalFrame, ServerState) || ServerState.Num() != StateSize))
 	{
 		ServerState.Reset();
-		return;
+		return false;
 	}
 
 	TArray<int32, TInlineAllocator<8>> MergedFields;
@@ -187,7 +187,7 @@ void FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 
 	if (MergedFields.IsEmpty())
 	{
-		return;
+		return false;
 	}
 
 	TArray<uint8> Predicted;
@@ -200,13 +200,15 @@ void FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 	}
 
 	/** Claimed only when the cache took the state: otherwise the stock write applies the values now, as before tracking. */
-	if (Cache.TryConsumeAuthoritativeOpaqueState(Live, LocalFrame, ServerState))
+	const bool bTaken = Cache.TryConsumeAuthoritativeOpaqueState(Live, LocalFrame, ServerState);
+	if (bTaken)
 	{
 		for (const int32 FieldIndex : MergedFields)
 		{
 			Fields[FieldIndex].bClaimed = true;
 		}
 	}
+	return bTaken;
 }
 
 bool FCadencePredictsVarStateSource::ReadState_GameThread(FCadenceBodyState& OutState) const

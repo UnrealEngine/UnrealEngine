@@ -44,6 +44,17 @@ struct FCadenceNetInputEntry
 
 	UPROPERTY()
 	float ElapsedTriggeredTime = 0.0f;
+
+	/** Sub-step input only: FCadenceInputEntry::SubStepFraction in 1/256ths of a step. */
+	UPROPERTY()
+	uint8 SubStepFraction = 0;
+
+	/** Sub-step input only: FCadenceInputEntry::SubStepParts, fractions in 1/256ths, values in the window's value type. */
+	UPROPERTY()
+	TArray<uint8> SubStepPartFractions;
+
+	UPROPERTY()
+	TArray<FVector> SubStepPartValues;
 };
 
 /** One action's redundant window inside an input batch. */
@@ -95,6 +106,9 @@ struct FCadenceNetInputBatch
 	CADENCE_API void TrimToWireLimits();
 
 	CADENCE_API int32 NumEntries() const;
+
+	/** A worst-case bit count of the batch as NetSerialize writes it, which the sender keeps under Iris's ceiling. */
+	CADENCE_API uint32 EstimateWireBits() const;
 };
 
 template<>

@@ -98,8 +98,11 @@ public:
 	/** Variable frame: the physics-frame identity of this world's current state, the steps dispatched so far rounded by the accumulator carry, plus the network physics tick offset on a client; 0 with no solver. */
 	CADENCE_API uint64 GetPhysicsStateFrame() const;
 
-	/** The frame a replicated state of Replicated written now is stamped with: the frame the next one starts from under fixed sub-ticks, the physics state frame under the variable frame. */
+	/** The frame a replicated state of Replicated written now is stamped with: the frame the next one starts from under fixed sub-ticks, the physics frame the state is at under the variable frame, inside the forward tick the one it ends on. */
 	CADENCE_API int32 GetReplicatedStateFrame(const UObject* Replicated) const;
+
+	/** Variable frame, inside the forward tick: the time the physics scene advances by this frame, the world delta under the world's and the scene's dilation as the scene holds it now; 0 outside the tick or with cadence.VariableFrame.StepWithPhysicsClock off. */
+	CADENCE_API float GetForwardFrameDeltaSeconds() const;
 
 	/** Variable frame: whether every authoritative state a client receives resimulates, not only one past the compare thresholds (cadence.VariableFrame.ResimAlways). */
 	static CADENCE_API bool IsVariableFrameResimAlways();
@@ -107,8 +110,8 @@ public:
 	/** The async physics step in seconds, 0 without a fixed-step solver. */
 	static CADENCE_API double GetPhysicsStepSeconds(const UWorld* World);
 
-	/** Variable-frame stamps carry a physics step and, below StampFractionBits, the fraction of the next step the game thread had run when the state was produced. */
-	static constexpr int32 StampFractionBits = 6;
+	/** A variable-frame stamp is the physics step over GetStampFractionBits() bits of fraction: one precision per process, latched as the first world engages and held while any runs, so a server and its clients must run the same cadence.VariableFrame.StampFractionBits. */
+	static CADENCE_API int32 GetStampFractionBits();
 	static CADENCE_API int64 EncodeStamp(int64 Step, double Fraction);
 	static CADENCE_API void DecodeStamp(int64 Encoded, int64& OutStep, double& OutFraction);
 
@@ -215,6 +218,12 @@ public:
 		return EngagementChanged;
 	}
 
+	/** The forward frame's tick and the input that closes it are done, so state read for clients here is what the frame ended on; a replayed frame fires OnPredictedStep instead. */
+	FSimpleMulticastDelegate& OnForwardFrameComplete()
+	{
+		return ForwardFrameComplete;
+	}
+
 	/** Is GAME-THREAD-native replay available to correct tracked non-physics objects? (The state cache asks before suppressing the stock path.) */
 	static CADENCE_API bool IsGameThreadResimEnabled();
 
@@ -290,14 +299,25 @@ private:
 	 */
 	void ExecutePredictedStep(UWorld* World, float DeltaTime, const FCadenceActiveReplay* Replay);
 
-	/** Variable frame: integrate the objects restored to server state at RewindFrame from the server's instant to the slot's own, so the recorded frames continue from aligned time. */
-	void RunPartialPredictedStep(UWorld* World, UCadenceStateCacheSubsystem& StateCache, uint64 RewindFrame);
+	/** Variable frame: integrate those of MovedObjects restored to server state at RewindFrame from the server's instant to the slot's own, so the recorded frames continue from aligned time. */
+	void RunPartialPredictedStep(UWorld* World, UCadenceStateCacheSubsystem& StateCache, uint64 RewindFrame, TConstArrayView<UObject*> MovedObjects);
 
 	/** Variable frame: execute again the local recorders' delegates of ReplayFrame that fed the controller, its player state or a replayed object. */
 	void RefireRecordedInput(UWorld* World, uint64 ReplayFrame, TConstArrayView<UObject*> ReplayObjects) const;
 
 	/** The solver clock on the game thread: steps dispatched so far, the carry past the last one and the fixed step; false with no solver or no fixed step. */
 	bool ReadPhysicsClock(const UWorld* World, int32& OutDispatchedSteps, double& OutCarrySeconds, double& OutStepSeconds) const;
+
+	/** Variable frame, server: the stamp the clock reaches once the tick advances the scene by FrameDelta from the clock read at the frame start. */
+	int64 PredictForwardFrameEndStamp(int32 DispatchedSteps, double CarrySeconds, double StepSeconds, double FrameDelta) const;
+
+	/** Variable frame, server: the clock read at the start of the running forward tick, from which GetReplicatedStateFrame names the frame's end; no steps outside the tick. */
+	int32 ForwardFrameStartSteps = 0;
+	double ForwardFrameStartCarry = 0.0;
+	double ForwardFrameStepSeconds = 0.0;
+
+	/** The world delta of the running forward tick, which the forward step's delta derives from; 0 outside the tick. */
+	float ForwardFrameOuterDt = 0.0f;
 
 	/** The stock network physics tick offset: 0 on a server, the local controller's once stock netphys assigned it, unset before. */
 	static TOptional<int32> GetNetworkPhysicsOffset(const UWorld* World);
@@ -316,6 +336,19 @@ private:
 	/** Variable frame, client: a local frame to the physics step its input is stamped with, from the slot's meta or this frame's clock, and back; false under the fixed model, which keys by tick offset. */
 	bool MapLocalFrameToServerInputFrame(uint64 LocalFrame, uint64& OutServerFrame) const;
 	bool MapServerInputFrameToLocal(uint64 ServerFrame, uint64& OutLocalFrame) const;
+
+	/** Sub-step input, client: the fraction of its physics step at which a local frame started, from the slot's meta or the clock. */
+	bool MapLocalFrameToStepFraction(uint64 LocalFrame, float& OutFraction) const;
+	double CurrentFrameCarrySeconds = 0.0;
+	double CurrentFrameStepSeconds = 0.0;
+
+	/** Sub-step input, server: the stamp the last predicted step left the state at; the next frame's <predicts> payload carries it. */
+	int64 LastServerPredictedStateStamp = INDEX_NONE;
+
+public:
+	int64 GetLastServerPredictedStateStamp() const { return LastServerPredictedStateStamp; }
+
+private:
 
 	ECadenceFrameModel EngagedFrameModel = ECadenceFrameModel::FixedSubTick;
 	bool bPartialStepActive = false;
@@ -385,6 +418,8 @@ private:
 	void ClearLocalInputReplicationClaims(UWorld* World);
 
 	FCadenceEngagementChanged EngagementChanged;
+	/** The subscribers OnForwardFrameComplete hands out. */
+	FSimpleMulticastDelegate ForwardFrameComplete;
 
 	/** Bumped by the CVar hooks; each world re-evaluates when its applied value falls behind. */
 	uint32 AppliedEngagementGeneration = 0;

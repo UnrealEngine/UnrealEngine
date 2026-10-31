@@ -71,6 +71,9 @@ struct FCadenceGTResimTarget
 {
 	TWeakObjectPtr<UObject> Object;
 	uint64 LocalFrame = TNumericLimits<uint64>::Max();
+
+	/** Queued for a corrected input rather than a server state, so only a replay can apply it: the aligned compare never skips it. */
+	bool bReplaysInput = false;
 };
 
 /** Tracked object plus its state as of the current frame, for the server-side owner-state push (see ReceiveOwnerState). */
@@ -81,6 +84,16 @@ struct FCadenceTrackedState
 
 	/** See ICadenceStateSource::GetOwnerStateConnection_GameThread. */
 	TWeakObjectPtr<UNetConnection> OwnerConnection;
+};
+
+/** What a ring slot holds for the compare after the alignment (UCadenceStateCacheSubsystem::ReadAuthoritativeSlot). */
+struct FCadenceAuthoritativeSlot
+{
+	bool bSummaryAuthoritative = false;
+	bool bOpaqueAuthoritative = false;
+	bool bOpaqueMatched = true;
+	/** The prediction the server's summary replaced; unset when the slot never held one. */
+	TOptional<FCadenceBodyState> PredictedSummary;
 };
 
 /** Variable frame: the clock of one slot, written once per frame for the slot that frame started from; what maps a server frame onto a slot and replays the frame with its own dt. */
@@ -297,8 +310,26 @@ public:
 	/** Remember which server frame's state was consumed into LocalFrame, so the partial step knows the instant it starts from. GT. */
 	CADENCE_API void NoteAuthoritativeStamp(uint64 LocalFrame, int64 ServerFrame);
 
-	/** Tracked objects whose slot at Frame holds authoritative state, summary or opaque. GT. */
-	CADENCE_API void GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects) const;
+	/** The same for the server state consumed into Object's slot, so a partial step aligns each source from its own instant when two server frames land in one slot. GT. */
+	CADENCE_API void NoteAuthoritativeStamp(const UObject* Object, uint64 LocalFrame, int64 ServerFrame);
+
+	/** Tracked objects whose slot at Frame holds authoritative state, summary or opaque, and the stamp each was consumed with (INDEX_NONE where none was noted). GT. */
+	CADENCE_API void GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects, TArray<int64>* OutStamps = nullptr) const;
+
+	/** Keeps the client-predicted part of the slot at Frame for each of MovedObjects across the alignment step; a source the rewind left alone keeps its live state. GT. */
+	CADENCE_API void SavePredictedOpaqueForAlignment(uint64 Frame, TConstArrayView<UObject*> MovedObjects);
+
+	/** Put back what SavePredictedOpaqueForAlignment kept, after the alignment step. GT. */
+	CADENCE_API void RestorePredictedOpaqueAfterAlignment();
+
+	/** What Object's slot at Frame holds of server state and the prediction it replaced; false if untracked or not at Frame. GT. */
+	CADENCE_API bool ReadAuthoritativeSlot(const UObject* Object, uint64 Frame, FCadenceAuthoritativeSlot& OutSlot) const;
+
+	/** Object's current state as its source reads it; false when the object is not tracked or not readable. GT. */
+	CADENCE_API bool ReadCurrentState(const UObject* Object, FCadenceBodyState& OutState) const;
+
+	/** Puts Objects back on their prediction at Frame: what a server summary replaced, else the slot's state. GT. */
+	CADENCE_API void RestorePredictedAtFrame(uint64 Frame, TConstArrayView<UObject*> Objects);
 
 	/** Client receive for the Cadence state push (an autonomous actor's owner, or a tracked entity's keyframe), in the source's own space; same path as TryConsumeAuthoritativeState, and a state it declines is dropped. */
 	CADENCE_API void ReceiveOwnerState(UObject* Object, const FVector& X, const FQuat& R, int32 ServerFrame);
@@ -366,6 +397,15 @@ private:
 
 		/** The opaque blob is the server's (TryConsumeAuthoritativeOpaqueState), so a replay restores it instead of recapturing it. */
 		bool bOpaqueAuthoritative = false;
+
+		/** The prediction an authoritative summary replaced, for the compare after alignment; unset without one. */
+		TOptional<FCadenceBodyState> PredictedSummary;
+
+		/** Whether the authoritative opaque state matched the prediction it replaced (OpaqueStatesMatch_GameThread). */
+		bool bOpaqueMatched = true;
+
+		/** The stamp of the server state this slot holds for the source, the last consumed; INDEX_NONE while it holds prediction only. */
+		int64 AuthoritativeStamp = INDEX_NONE;
 	};
 
 	/** Per source: a ring indexed by (Frame % Slots.Num()); sized so a resim re-read never evicts a live frame. */
@@ -422,7 +462,7 @@ private:
 	void GatherTrackedObjectsByDepth(TArray<UObject*>& OutObjects);
 
 	/** Queue a GT resim from LocalFrame, coalesced per object onto its earliest frame. */
-	void QueueGTResim(UObject* Object, uint64 LocalFrame);
+	void QueueGTResim(UObject* Object, uint64 LocalFrame, bool bReplaysInput = false);
 
 	/** SourceId -> provider + ring. */
 	TMap<int32, FRegisteredSource> Sources;
@@ -432,6 +472,15 @@ private:
 
 	TArray<FCadenceGTResimTarget> PendingGTResims;
 	int32 NextSourceId = 1;
+
+	/** The client's part of a slot's state for one object, kept across an alignment step. */
+	struct FAlignedOpaque
+	{
+		TWeakObjectPtr<UObject> Object;
+		TOptional<FCadenceBodyState> Summary;
+		TOptional<TArray<uint8>> Opaque;
+	};
+	TArray<FAlignedOpaque> AlignedOpaques;
 
 	/** Variable frame: one clock record per slot, same depth and indexing as the source rings. */
 	TArray<FCadenceFrameMeta> FrameMetas;

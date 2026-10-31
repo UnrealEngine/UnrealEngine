@@ -52,6 +52,10 @@ struct FVerseReplicatedInputEntry
 	UPROPERTY()
 	uint8 ForwardFlags = 0;
 
+	// Sub-step input: where in ServerFrame's physics step the client frame that took this input began, in 1/256ths; 0 without one.
+	UPROPERTY()
+	uint8 ServerFrameFraction = 0;
+
 	// Client only, not sent: world time the client queued this input, which bounds how long it is resent.
 	double ClientQueueTimeSeconds = 0.0;
 
@@ -60,6 +64,10 @@ struct FVerseReplicatedInputEntry
 	{
 		return TriggerEvent == ETriggerEvent::Started || TriggerEvent == ETriggerEvent::Canceled || TriggerEvent == ETriggerEvent::Completed;
 	}
+
+	// ServerFrameFraction as a fraction of the step, and a fraction floored into the byte so a decoded instant never lands after its frame.
+	float GetStepFraction() const { return static_cast<float>(ServerFrameFraction) / 256.0f; }
+	static uint8 EncodeStepFraction(float Fraction) { return static_cast<uint8>(FMath::Clamp(FMath::FloorToInt32(Fraction * 256.0f), 0, 255)); }
 
 	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 

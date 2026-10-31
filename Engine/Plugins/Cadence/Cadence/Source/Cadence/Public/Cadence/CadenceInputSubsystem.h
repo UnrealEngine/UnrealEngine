@@ -44,6 +44,9 @@ namespace UE::Cadence
 	/** Exclusive bound on how far a received input stamp may lead or lag the server's current frame: half the capacity, so an accepted stale stamp and an accepted future stamp never share a slot. */
 	inline constexpr int64 MaxInputFrameLead = InputRingCapacity / 2;
 
+	/** Sub-step input: most parts one entry may carry (one per client frame in a step); the receiver rejects more. */
+	inline constexpr int32 MaxSubStepPartsPerEntry = 16;
+
 	/** Cap on distinct UInputActions per source: each allocates full ring, so untrusted client could allocate unbounded; S->C fan-out multiplies junk to every connection; well above any project's per-pawn action count. */
 	inline constexpr int32 MaxInputActionsPerSource = 32;
 
@@ -110,6 +113,17 @@ struct FCadenceInputEntry
 
 	float ElapsedProcessedTime = 0.0f;
 	float ElapsedTriggeredTime = 0.0f;
+
+	/** Sub-step input only, else 0: for a level action, the fraction of the step where this entry's value took effect. */
+	float SubStepFraction = 0.0f;
+
+	/** Sub-step input only, else empty: for a cumulative action, each frame's amount at its frame's fraction of the step. */
+	struct FSubStepPart
+	{
+		float Fraction = 0.0f;
+		FVector Value = FVector::ZeroVector;
+	};
+	TArray<FSubStepPart, TInlineAllocator<4>> SubStepParts;
 };
 
 /** Server: one trigger event of a remote player's input applied at ServerFrame, broadcast after the player's input components fired. */
@@ -127,6 +141,9 @@ DECLARE_DELEGATE_RetVal_FourParams(bool, FCadenceValidateServerInput, int32 /*So
 /** Frame-domain mapping a frame driver binds when its model does not key frames by a constant tick offset: a local frame to the server frame its input is stamped with, and back; unbound or false falls back to the tick offset. */
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FCadenceMapLocalToServerFrame, uint64 /*LocalFrame*/, uint64& /*OutServerFrame*/);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FCadenceMapServerToLocalFrame, uint64 /*ServerFrame*/, uint64& /*OutLocalFrame*/);
+
+/** Sub-step input: the fraction of its physics step at which a local frame started; false when unknown. */
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FCadenceMapLocalFrameToStepFraction, uint64 /*LocalFrame*/, float& /*OutFraction*/);
 
 /** Enhanced Input apply context for one (PlayerId, pawn): system-owned UEnhancedInputComponent carrying REPLAYED Blueprint bindings (built via UInputDelegateBinding like PawnClientRestart); deliberately no player-input object (dispatch needs FInputActionInstance + bindings, not UPlayerInput); used server-side (remote client) and client-side (ROLE_SimulatedProxy). */
 USTRUCT()
@@ -162,10 +179,17 @@ public:
 	//~ Begin ICadenceInputScheduler interface
 	/** Client, while Cadence runs and cadence.Input.ScheduleForwardedInput is on: stores another player's forwarded input in its ring at the input's server frame, for the sim-proxy apply to raise, and checks it against the forward pass's prediction for that frame. */
 	CADENCE_API virtual bool ScheduleRemoteInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input) override;
+	/** Client, while Cadence runs with sub-step input: where in its physics step the frame now taking input began. */
+	CADENCE_API virtual bool GetLocalInputStepFraction(const UWorld& World, float& OutFraction) override;
+	/** Server, variable frame with sub-step input and cadence.Input.ScheduleOwnerInput: the owner's input joins its ring at its frame and fraction and is raised through Raiser at the frame's parts. */
+	CADENCE_API virtual bool ScheduleOwnerInput(const APlayerState& Source, const UInputAction& InputAction, const FVerseReplicatedInputEntry& Input, UCadenceInputReplicationComponent& Raiser) override;
 	//~ End ICadenceInputScheduler interface
 
 	/** cadence.Input.ScheduleForwardedInput: whether other players' input reaches Cadence through the UCadenceInputReplicationComponent forward instead of the Cadence fan-out. */
 	static CADENCE_API bool SchedulesForwardedInput();
+
+	/** cadence.Input.ScheduleOwnerInput: whether a player's own Verse input is applied by Cadence at its frame and fraction instead of by the component's frame tick. */
+	static CADENCE_API bool SchedulesOwnerInput();
 
 	static CADENCE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
@@ -232,6 +256,15 @@ public:
 	/** Bound by the variable frame driver: its frames map to physics steps through each frame's recorded stamp. */
 	FCadenceMapLocalToServerFrame MapLocalToServerFrameHook;
 	FCadenceMapServerToLocalFrame MapServerToLocalFrameHook;
+
+	/** Sub-step input: bound by the variable frame driver. */
+	FCadenceMapLocalFrameToStepFraction MapLocalFrameToStepFractionHook;
+
+	/** Server, sub-step input: fires the queued parts due before (EndStep, EndFraction), the frame's end, ahead of its tick. */
+	CADENCE_API void FireDueSubStepInput(double FrameStartInstant, int64 EndStep, double EndFraction);
+
+	/** Server, weighted levels: after the frame's step, the level each weighted action ended on reaches its sinks before any state is captured. */
+	CADENCE_API void FireSubStepFrameEndLevels();
 
 	/** For input consumers that bind no Enhanced Input component, such as Verse input on the server. */
 	FCadenceServerInputApplied OnServerInputApplied;
@@ -451,6 +484,70 @@ private:
 
 	/** Client: the server applied Entry for the local player LocalPC at ServerFrame; on a level mismatch patch the recorder's frame with the server value and queue a resim from there. */
 	void ReconcileOwnerEcho(APlayerController* LocalPC, int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry);
+
+	/** Server, sub-step input: one part of a step's input, fired in the frame whose span holds (Frame, Fraction). */
+	struct FPendingSubStepInput
+	{
+		TWeakObjectPtr<const APlayerState> Player;
+		int32 SourcePlayerId = INDEX_NONE;
+		uint64 Frame = 0;
+		float Fraction = 0.0f;
+		TWeakObjectPtr<const UInputAction> Action;
+		FCadenceInputEntry Entry;
+	};
+	TArray<FPendingSubStepInput> PendingSubStepInput;
+
+	/** Server, weighted levels: per player and action, the level the last frame ended on and the part that fires after the step. */
+	struct FSubStepLevelKey
+	{
+		int32 PlayerId = INDEX_NONE;
+		TObjectKey<const UInputAction> Action;
+		bool operator==(const FSubStepLevelKey& Other) const
+		{
+			return PlayerId == Other.PlayerId && Action == Other.Action;
+		}
+		friend uint32 GetTypeHash(const FSubStepLevelKey& Key)
+		{
+			return HashCombine(GetTypeHash(Key.PlayerId), GetTypeHash(Key.Action));
+		}
+	};
+	struct FSubStepLevel
+	{
+		FPendingSubStepInput Last;
+		bool bHasLast = false;
+		FPendingSubStepInput FrameEnd;
+		bool bFrameEndPending = false;
+	};
+	TMap<FSubStepLevelKey, FSubStepLevel> SubStepLevels;
+
+	/** Server, scheduled owner input: the component that raises a player's action, the client frame being folded and the frame before it. */
+	struct FOwnerRaiser
+	{
+		TWeakObjectPtr<UCadenceInputReplicationComponent> Component;
+		FCadenceInputEntry Frame;
+		FCadenceInputEntry PrevFrame;
+		TArray<FCadenceInputEntry::FSubStepPart, TInlineAllocator<4>> PartsBeforeFrame;
+		uint64 FrameNumber = 0;
+		uint8 FrameFraction = 0;
+		bool bHasFrame = false;
+		bool bHasPrevFrame = false;
+	};
+	TMap<FSubStepLevelKey, FOwnerRaiser> OwnerRaisers;
+
+	/** Client: the newest SendIndex forwarded per remote player and cumulative action, so a repeated forward adds its amount once. */
+	TMap<FSubStepLevelKey, uint64> LastForwardedSendIndex;
+
+	/** Server, scheduled owner input: fires Part's events through the player's raiser instead of the Enhanced Input sinks; false when the action has none. */
+	bool FireOwnerRaiser(const FPendingSubStepInput& Part, bool bLog);
+
+	/** Server, weighted levels: a frame's due parts, each axis action as one weighted value, bools and cumulative per part. */
+	void FireWeightedSubStepInput(TConstArrayView<FPendingSubStepInput> Due, double FrameStartInstant, double FrameEndInstant, bool bLog);
+
+	/** Server, sub-step input: queues SourcePlayerId's applied input at Frame as parts with their fractions. */
+	void QueueSubStepInput(const APlayerState& PS, int32 SourcePlayerId, uint64 Frame);
+
+	/** Server, sub-step input: one part into every sink that binds its action, then OnServerInputApplied. */
+	void FireSubStepPart(const FPendingSubStepInput& Part, bool bLog);
 
 	/** Server: fire SourcePlayerId's applied input at CadenceFrame through every action bound on Component; weak because a fired handler can destroy it. */
 	void ApplyServerInputToComponent(int32 SourcePlayerId, uint64 CadenceFrame, const TWeakObjectPtr<UEnhancedInputComponent>& Component, TArray<const UInputAction*>& BoundActionsScratch, bool bLog);

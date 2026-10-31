@@ -2,7 +2,9 @@
 
 #include "Cadence/CadenceReports.h"
 
+#include "CadenceLog.h"
 #include "HAL/IConsoleManager.h"
+#include "UObject/Object.h"
 
 namespace UE::Cadence::Reports
 {
@@ -10,7 +12,8 @@ namespace UE::Cadence::Reports
 		TEXT("cadence.Debug.Reports"),
 		0,
 		TEXT("1 = broadcast UE::Cadence::Reports: each authoritative state a client compares with its prediction (position and rotation\n")
-		TEXT("error, or whether opaque state matched) and each game-thread resim (rewind frame, frames replayed, CPU time). 0 = off."),
+		TEXT("error, or whether opaque state matched) and each game-thread resim (rewind frame, frames replayed, CPU time).\n")
+		TEXT("2 = also log every resim with how far it moved each tracked object's head pose. 3 = also log every compare. 0 = off."),
 		ECVF_Default);
 
 	bool IsEnabled()
@@ -32,17 +35,38 @@ namespace UE::Cadence::Reports
 
 	void BroadcastCorrection(const FCadenceCorrectionReport& Report)
 	{
-		if (IsEnabled())
+		if (!IsEnabled())
 		{
-			OnCorrection().Broadcast(Report);
+			return;
 		}
+		if (CVarCadenceReports.GetValueOnGameThread() >= 3)
+		{
+			const TCHAR* Opaque = Report.bOpaque ? (Report.bOpaqueMatched ? TEXT(" opaque matched") : TEXT(" opaque MISMATCH")) : TEXT("");
+			UE_LOGF(LogCadence, Log, "[reports] %ls compare %ls lf=%llu sf=%d pos=%.2f cm rot=%.2f deg%ls%ls",
+				*CadenceWorldTag(Report.World), *GetNameSafe(Report.Object), (unsigned long long)Report.LocalFrame, Report.ServerFrame,
+				Report.PosErrCm, Report.RotErrDeg, Opaque, Report.bAboveThreshold ? TEXT(" above threshold") : TEXT(""));
+		}
+		OnCorrection().Broadcast(Report);
 	}
 
 	void BroadcastResim(const FCadenceResimReport& Report)
 	{
-		if (IsEnabled())
+		if (!IsEnabled())
 		{
-			OnResim().Broadcast(Report);
+			return;
 		}
+		if (CVarCadenceReports.GetValueOnGameThread() >= 2)
+		{
+			FString Heads;
+			for (const FCadenceHeadCorrection& Head : Report.HeadCorrections)
+			{
+				Heads += FString::Printf(TEXT("%s%s %.2f cm %.2f deg"), Heads.IsEmpty() ? TEXT("") : TEXT(", "), *GetNameSafe(Head.Object), Head.PosCm, Head.RotDeg);
+			}
+			UE_LOGF(LogCadence, Log, "[reports] %ls resim lf=%llu..%llu %ls targets=%d maxHead=%.2f cm cpu=%.2f ms | %ls",
+				*CadenceWorldTag(Report.World), (unsigned long long)Report.RewindFrame, (unsigned long long)Report.HeadFrame,
+				Report.bSkipped ? TEXT("skipped") : *FString::Printf(TEXT("replayed=%d"), Report.ReplayedFrames),
+				Report.NumTargets, Report.MaxHeadCorrectionCm, Report.CpuSeconds * 1000.0, *Heads);
+		}
+		OnResim().Broadcast(Report);
 	}
 }

@@ -283,53 +283,65 @@ void FFixture::Tick(int32 NumTicks)
 	for (int32 Index = 0; Index < NumTicks; ++Index)
 	{
 		const TPair<float, float> Times = FrameTimes.Next();
-		const FFrameTimes::FNetworkTick Network = FrameTimes.NextNetwork(LagFrames);
-		FCoreDelegates::OnBeginFrame.Broadcast();
-		UE::WorldTickDriver::NotifyEngineFrameBegin();
-		// Global systems tick once per frame, at the server's frame time.
-		TestWorld->SetTickInSeconds(Times.Key);
-		TestWorld->TickGlobalSystems([&]()
-		{
-			{
-				FScopedGWorld ServerGWorld(ServerContext.World);
-				TestWorld->SetTickInSeconds(Times.Key);
-#if DO_ENABLE_NET_TEST
-				if (Network.bServerDrop)
-				{
-					TestWorld->TickServerAndDrop();
-				}
-				else
-				{
-					Network.ServerDelayFrames > 0 ? TestWorld->TickServerAndDelay(Network.ServerDelayFrames) : TestWorld->TickServer();
-				}
-#else
-				TestWorld->TickServer();
-#endif
-				FTSTicker::GetCoreTicker().Tick(Times.Key);
-			}
-			if (ClientContext.World)
-			{
-				FScopedGWorld ClientGWorld(ClientContext.World);
-				TestWorld->SetTickInSeconds(Times.Value);
-#if DO_ENABLE_NET_TEST
-				if (Network.bClientDrop)
-				{
-					TestWorld->TickClientsAndDrop();
-				}
-				else
-				{
-					Network.ClientDelayFrames > 0 ? TestWorld->TickClientsAndDelay(Network.ClientDelayFrames) : TestWorld->TickClients();
-				}
-#else
-				TestWorld->TickClients();
-#endif
-			}
-			TestWorld->SetTickInSeconds(Times.Key);
-		});
-		UE::WorldTickDriver::NotifyEngineFrameEnd();
-		FCoreDelegates::OnEndFrame.Broadcast();
-		GFrameCounter++;
+		TickOnce(Times.Key, Times.Value, FrameTimes.NextNetwork(LagFrames));
 	}
+}
+
+void FFixture::TickTimes(float ServerSeconds, float ClientSeconds)
+{
+	FFrameTimes::FNetworkTick Network;
+	Network.ServerDelayFrames = LagFrames;
+	Network.ClientDelayFrames = LagFrames;
+	TickOnce(ServerSeconds, ClientSeconds, Network);
+}
+
+void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, const FFrameTimes::FNetworkTick& Network)
+{
+	FCoreDelegates::OnBeginFrame.Broadcast();
+	UE::WorldTickDriver::NotifyEngineFrameBegin();
+	/** Global systems tick once per frame, at the server's frame time. */
+	TestWorld->SetTickInSeconds(ServerSeconds);
+	TestWorld->TickGlobalSystems([&]()
+	{
+		{
+			FScopedGWorld ServerGWorld(ServerContext.World);
+			TestWorld->SetTickInSeconds(ServerSeconds);
+#if DO_ENABLE_NET_TEST
+			if (Network.bServerDrop)
+			{
+				TestWorld->TickServerAndDrop();
+			}
+			else
+			{
+				Network.ServerDelayFrames > 0 ? TestWorld->TickServerAndDelay(Network.ServerDelayFrames) : TestWorld->TickServer();
+			}
+#else
+			TestWorld->TickServer();
+#endif
+			FTSTicker::GetCoreTicker().Tick(ServerSeconds);
+		}
+		if (ClientContext.World)
+		{
+			FScopedGWorld ClientGWorld(ClientContext.World);
+			TestWorld->SetTickInSeconds(ClientSeconds);
+#if DO_ENABLE_NET_TEST
+			if (Network.bClientDrop)
+			{
+				TestWorld->TickClientsAndDrop();
+			}
+			else
+			{
+				Network.ClientDelayFrames > 0 ? TestWorld->TickClientsAndDelay(Network.ClientDelayFrames) : TestWorld->TickClients();
+			}
+#else
+			TestWorld->TickClients();
+#endif
+		}
+		TestWorld->SetTickInSeconds(ServerSeconds);
+	});
+	UE::WorldTickDriver::NotifyEngineFrameEnd();
+	FCoreDelegates::OnEndFrame.Broadcast();
+	GFrameCounter++;
 }
 
 bool FFixture::TickUntil(TFunctionRef<bool()> Predicate, int32 MaxTicks)

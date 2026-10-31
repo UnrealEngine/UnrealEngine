@@ -8,6 +8,8 @@
 #include "Cadence/CadenceClientManager.h"
 #include "Cadence/CadenceReports.h"
 #include "Cadence/CadenceInputSubsystem.h"
+#include "Cadence/CadenceSubStepInput.h"
+#include "Cadence/CadenceInputWeigh.h"
 #include "Cadence/CadenceStateCacheSubsystem.h"
 /** Cadence supplies frame numbers, bounds buffer, and drives replay. */
 #include "CadencePlayerInput.h"
@@ -260,6 +262,51 @@ namespace
 		TEXT("0 disables the keyframe."),
 		ECVF_Default);
 
+	TAutoConsoleVariable<int32> CVarStampFractionBits(
+		TEXT("cadence.VariableFrame.StampFractionBits"),
+		8,
+		TEXT("Variable frame: bits of a step's fraction in every stamp, 6 to 12, latched when a world engages (set it before play; server and\n")
+		TEXT("clients must agree). 8 (default) rounds an instant to 1/256 of a step, about 0.08 cm of a 600 cm/s move at 30 Hz physics;\n")
+		TEXT("6 to 1/64, 10 to 1/1024. Each bit halves how long a world's stamps fit in an int32: at 30 Hz about 13 days with 6, 3 days with 8, 20 hours with 10."),
+		ECVF_Default);
+
+	/** cadence.VariableFrame.StampFractionBits as latched by the last engaging world. */
+	int32 GCadenceStampFractionBits = 6;
+
+	/** Worlds running the driver in this process: the stamp precision may change only while none does. */
+	int32 GCadenceRunningWorlds = 0;
+
+	TAutoConsoleVariable<float> CVarSkipResimWithinCm(
+		TEXT("cadence.VariableFrame.SkipResimWithinCm"),
+		5.0f,
+		TEXT("Variable frame, client. > 0: a resim whose every target holds server state at the rewind slot first rewinds and aligns it to\n")
+		TEXT("the slot's instant; if every aligned state lies within this many cm (and .SkipResimWithinDeg) of the prediction it replaced, and\n")
+		TEXT("every authoritative opaque state matched, the client goes back to its head prediction and replays nothing. Default 5, the\n")
+		TEXT("stock cadence.StateCache.PosThresholdCm, so the aligned state is held to the same divergence as the raw compare. 0: never."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<float> CVarSkipResimWithinDeg(
+		TEXT("cadence.VariableFrame.SkipResimWithinDeg"),
+		3.0f,
+		TEXT("Variable frame, client: the rotation tolerance, in degrees, that goes with cadence.VariableFrame.SkipResimWithinCm; default 3, the stock cadence.StateCache.RotThresholdDeg."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarAlignEveryAuthoritativeSlot(
+		TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"),
+		1,
+		TEXT("Variable frame, client. 1 (default): a resim also aligns every later replayed slot that holds server state, as it does the rewind\n")
+		TEXT("slot, so several server states landing in one frame (network jitter) stop correcting by up to a frame of movement.\n")
+		TEXT("0: only the rewind slot is aligned."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarStepWithPhysicsClock(
+		TEXT("cadence.VariableFrame.StepWithPhysicsClock"),
+		1,
+		TEXT("Variable frame. 1 (default): a client's predicted handlers and every frame's replay record step by the time the physics clock advances,\n")
+		TEXT("dilation included (network time dilation on a client, catch-up on a server), so the state keeps to the instant its stamp names. 0: the\n")
+		TEXT("world delta, which dilation leaves alone, so a client's state drifts from its stamp while its clock is dilated."),
+		ECVF_Default);
+
 	TAutoConsoleVariable<int32> CVarCadenceGTResimDebugLog(
 		TEXT("cadence.GTResim.Debug.Log"),
 		0,
@@ -384,8 +431,8 @@ namespace
 		return PhysScene ? PhysScene->GetSolver() : nullptr;
 	}
 
-	/** One cadence.Debug.Reports resim report for a client's game-thread replay, on its own or interleaved with a Cadence-driven physics resim; CpuSeconds runs from StartCycles. */
-	void ReportResim(const UWorld* World, uint64 RewindFrame, uint64 HeadFrame, int32 ReplayedFrames, int32 NumTargets, uint64 StartCycles)
+	/** One cadence.Debug.Reports resim report for a client's game-thread replay, on its own or interleaved with a Cadence-driven physics resim; CpuSeconds runs from StartCycles, and HeadStatesBefore, read before the rewind, gives how far the replay moved each tracked object. */
+	void ReportResim(const UWorld* World, uint64 RewindFrame, uint64 HeadFrame, int32 ReplayedFrames, int32 NumTargets, uint64 StartCycles, UCadenceStateCacheSubsystem* StateCache, const TArray<FCadenceTrackedState>& HeadStatesBefore, bool bSkipped)
 	{
 		if (!UE::Cadence::Reports::IsEnabled())
 		{
@@ -397,7 +444,30 @@ namespace
 		Report.HeadFrame = HeadFrame;
 		Report.ReplayedFrames = ReplayedFrames;
 		Report.NumTargets = NumTargets;
+		Report.bSkipped = bSkipped;
 		Report.CpuSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
+		if (StateCache != nullptr)
+		{
+			TArray<FCadenceTrackedState> HeadStatesAfter;
+			StateCache->ReadTrackedStates(HeadStatesAfter);
+			for (const FCadenceTrackedState& Before : HeadStatesBefore)
+			{
+				const FCadenceTrackedState* After = HeadStatesAfter.FindByPredicate([&Before](const FCadenceTrackedState& Candidate) { return Candidate.Object == Before.Object; });
+				if (After == nullptr)
+				{
+					continue;
+				}
+				FCadenceHeadCorrection& Correction = Report.HeadCorrections.AddDefaulted_GetRef();
+				Correction.Object = Before.Object.Get();
+				Correction.PosCm = FVector::Dist(Before.State.X, After->State.X);
+				Correction.RotDeg = FMath::RadiansToDegrees(Before.State.R.AngularDistance(After->State.R));
+				if (Correction.PosCm > Report.MaxHeadCorrectionCm)
+				{
+					Report.MaxHeadCorrectionCm = Correction.PosCm;
+					Report.MaxHeadCorrectionObject = Correction.Object;
+				}
+			}
+		}
 		UE::Cadence::Reports::BroadcastResim(Report);
 	}
 
@@ -694,17 +764,58 @@ uint64 UCadenceSubsystem::GetPhysicsStateFrame() const
 	return static_cast<uint64>(EncodeStamp(Step, CarrySeconds / StepSeconds));
 }
 
+/** The delta the scene advances by inside the tick: the frame delta as UWorld::Tick dilates and clamps it, under the scene's network time scale; the physics settings' own clamp sits far above a frame under physics prediction. */
+static double CadenceFrameDeltaForPhysics(const UWorld* World, float OuterDt)
+{
+	AWorldSettings* Settings = World->GetWorldSettings();
+	double Delta = (Settings != nullptr) ? Settings->FixupDeltaSeconds(OuterDt * Settings->GetEffectiveTimeDilation(), OuterDt) : static_cast<double>(OuterDt);
+	if (const FPhysScene* PhysScene = World->GetPhysicsScene())
+	{
+		Delta *= PhysScene->GetNetworkDeltaTimeScale();
+	}
+	return Delta;
+}
+
+int64 UCadenceSubsystem::PredictForwardFrameEndStamp(int32 DispatchedSteps, double CarrySeconds, double StepSeconds, double FrameDelta) const
+{
+	if (DispatchedSteps <= 0 || StepSeconds <= 0.0)
+	{
+		return INDEX_NONE;
+	}
+
+	const double EndPosition = (CarrySeconds + FrameDelta) / StepSeconds;
+	const double EndWhole = FMath::FloorToDouble(EndPosition);
+	return EncodeStamp(static_cast<int64>(DispatchedSteps) + static_cast<int64>(EndWhole), EndPosition - EndWhole);
+}
+
+float UCadenceSubsystem::GetForwardFrameDeltaSeconds() const
+{
+	/** Read when asked, inside the tick: a dilation acknowledged in this frame's net dispatch has reached the scene by then, where a value taken before the tick missed it. */
+	if (ForwardFrameOuterDt <= 0.0f || CVarStepWithPhysicsClock.GetValueOnGameThread() == 0)
+	{
+		return 0.0f;
+	}
+	return static_cast<float>(CadenceFrameDeltaForPhysics(GetWorld(), ForwardFrameOuterDt));
+}
+
+int32 UCadenceSubsystem::GetStampFractionBits()
+{
+	return GCadenceStampFractionBits;
+}
+
 int64 UCadenceSubsystem::EncodeStamp(int64 Step, double Fraction)
 {
-	const int64 Scale = int64(1) << StampFractionBits;
+	const int32 Bits = GetStampFractionBits();
+	const int64 Scale = int64(1) << Bits;
 	const int64 Frac = FMath::Clamp(static_cast<int64>(FMath::FloorToInt64(Fraction * static_cast<double>(Scale))), int64(0), Scale - 1);
-	return (Step << StampFractionBits) | Frac;
+	return (Step << Bits) | Frac;
 }
 
 void UCadenceSubsystem::DecodeStamp(int64 Encoded, int64& OutStep, double& OutFraction)
 {
-	const int64 Scale = int64(1) << StampFractionBits;
-	OutStep = Encoded >> StampFractionBits;
+	const int32 Bits = GetStampFractionBits();
+	const int64 Scale = int64(1) << Bits;
+	OutStep = Encoded >> Bits;
 	OutFraction = static_cast<double>(Encoded & (Scale - 1)) / static_cast<double>(Scale);
 }
 
@@ -742,6 +853,39 @@ bool UCadenceSubsystem::MapLocalFrameToServerInputFrame(uint64 LocalFrame, uint6
 	return true;
 }
 
+bool UCadenceSubsystem::MapLocalFrameToStepFraction(uint64 LocalFrame, float& OutFraction) const
+{
+	const UWorld* World = GetWorld();
+	if (EngagedFrameModel != ECadenceFrameModel::VariableFrame || World == nullptr || World->GetNetMode() != NM_Client)
+	{
+		return false;
+	}
+
+	/** As MapLocalFrameToServerInputFrame: the slot's recorded carry first, the live frame's own clock otherwise. */
+	const UCadenceStateCacheSubsystem* Cache = UCadenceStateCacheSubsystem::GetActiveFor(World);
+	const FCadenceFrameMeta* Meta = Cache ? Cache->FindFrameMeta(LocalFrame) : nullptr;
+	double Carry = 0.0;
+	if (Meta != nullptr && Meta->ServerStamp != INDEX_NONE)
+	{
+		Carry = Meta->CarrySeconds;
+	}
+	else if (LocalFrame == CadenceFrameNumber)
+	{
+		Carry = CurrentFrameCarrySeconds;
+	}
+	else
+	{
+		return false;
+	}
+	const double StepSeconds = CurrentFrameStepSeconds > 0.0 ? CurrentFrameStepSeconds : GetPhysicsStepSeconds(World);
+	if (StepSeconds <= 0.0)
+	{
+		return false;
+	}
+	OutFraction = static_cast<float>(FMath::Clamp(Carry / StepSeconds, 0.0, 1.0));
+	return true;
+}
+
 bool UCadenceSubsystem::MapServerInputFrameToLocal(uint64 ServerFrame, uint64& OutLocalFrame) const
 {
 	const UWorld* World = GetWorld();
@@ -759,6 +903,15 @@ int32 UCadenceSubsystem::GetReplicatedStateFrame(const UObject* Replicated) cons
 {
 	if (EngagedFrameModel == ECadenceFrameModel::VariableFrame)
 	{
+		/** Inside the forward tick a write lands on the state the frame ends on: the clock read at the frame start plus what the scene advances by, read now so a time scale set earlier in this tick counts. */
+		if (ForwardFrameStartSteps > 0)
+		{
+			const int64 EndStamp = PredictForwardFrameEndStamp(ForwardFrameStartSteps, ForwardFrameStartCarry, ForwardFrameStepSeconds, CadenceFrameDeltaForPhysics(GetWorld(), ForwardFrameOuterDt));
+			if (EndStamp != INDEX_NONE)
+			{
+				return static_cast<int32>(EndStamp);
+			}
+		}
 		return static_cast<int32>(GetPhysicsStateFrame());
 	}
 
@@ -838,7 +991,7 @@ void UCadenceSubsystem::RefireRecordedInput(UWorld* World, uint64 ReplayFrame, T
 	}
 }
 
-void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCacheSubsystem& StateCache, uint64 RewindFrame)
+void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCacheSubsystem& StateCache, uint64 RewindFrame, TConstArrayView<UObject*> MovedObjects)
 {
 	const FCadenceFrameMeta* Meta = StateCache.FindFrameMeta(RewindFrame);
 	if (Meta == nullptr || Meta->AuthoritativeStamp == INDEX_NONE)
@@ -868,28 +1021,28 @@ void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCach
 		SlotCarrySeconds = CarrySeconds;
 	}
 
-	/** The server's instant: its step and the fraction of the next step its game thread had run. */
-	int64 ServerStep = 0;
-	double ServerFraction = 0.0;
-	DecodeStamp(Meta->AuthoritativeStamp, ServerStep, ServerFraction);
-
-	/** Bounded by what one slot can span: more means the stamps disagree, and no step is better than a wrong one. */
-	const int64 PartialSteps = SlotStamp - ServerStep;
-	const double PartialDt = static_cast<double>(PartialSteps) * StepSeconds + SlotCarrySeconds - ServerFraction * StepSeconds;
-	const double MaxPartialDt = 2.0 * StepSeconds + FMath::Max(Meta->FrameDt, LastVariableFrameDt);
-	if (PartialDt <= UE_DOUBLE_SMALL_NUMBER || PartialDt > MaxPartialDt)
+	/** Each source aligns from the instant of the server state it holds: two server frames can land in one slot, the transform a frame ahead of the predicts payload. */
+	TArray<UObject*> SlotObjects;
+	TArray<int64> SourceStamps;
+	StateCache.GetAuthoritativeObjectsAtFrame(RewindFrame, SlotObjects, &SourceStamps);
+	/** Only what the rewind moved can be aligned: a source left where it was holds its live state, not the slot. */
+	for (int32 Index = SlotObjects.Num() - 1; Index >= 0; --Index)
 	{
-		UE_CLOGF(PartialDt > MaxPartialDt, LogCadence, Verbose, "Partial step skipped at lf=%llu: %.4f s exceeds %.4f s (slot stamp %lld, server %lld)",
-			(unsigned long long)RewindFrame, PartialDt, MaxPartialDt, (long long)SlotStamp, (long long)ServerStep);
-		return;
+		if (!MovedObjects.Contains(SlotObjects[Index]))
+		{
+			SlotObjects.RemoveAt(Index);
+			SourceStamps.RemoveAt(Index);
+		}
 	}
-
-	StateCache.GetAuthoritativeObjectsAtFrame(RewindFrame, PartialStepObjects);
-	if (PartialStepObjects.IsEmpty())
+	if (SlotObjects.IsEmpty())
 	{
 		return;
 	}
 	ON_SCOPE_EXIT{ PartialStepObjects.Reset(); };
+
+	/** Only the server's part of a slot needs the gap: the client-predicted part already sits at the slot's instant. */
+	StateCache.SavePredictedOpaqueForAlignment(RewindFrame, MovedObjects);
+	ON_SCOPE_EXIT{ StateCache.RestorePredictedOpaqueAfterAlignment(); };
 
 	/** The tail of the frame before the slot: that is where the server's instant lies. */
 	TGuardValue<uint64> FrameGuard(CadenceFrameNumber, (RewindFrame > 0) ? RewindFrame - 1 : 0);
@@ -900,25 +1053,63 @@ void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCach
 	const double HeadUnpausedTimeSeconds = World->UnpausedTimeSeconds;
 	const double HeadRealTimeSeconds = World->RealTimeSeconds;
 	const float HeadDeltaTimeSeconds = World->DeltaTimeSeconds;
+	ON_SCOPE_EXIT
+	{
+		World->TimeSeconds = HeadTimeSeconds;
+		World->UnpausedTimeSeconds = HeadUnpausedTimeSeconds;
+		World->RealTimeSeconds = HeadRealTimeSeconds;
+		World->DeltaTimeSeconds = HeadDeltaTimeSeconds;
+	};
 	if (Meta->FrameDt > 0.0)
 	{
 		World->TimeSeconds = Meta->TimeSeconds - Meta->FrameDt;
 		World->UnpausedTimeSeconds = Meta->UnpausedTimeSeconds - Meta->FrameDt;
 		World->RealTimeSeconds = Meta->RealTimeSeconds - Meta->FrameDt;
 	}
-	World->DeltaTimeSeconds = static_cast<float>(PartialDt);
 
-	ExecutePredictedStep(World, static_cast<float>(PartialDt), nullptr);
-
-	World->TimeSeconds = HeadTimeSeconds;
-	World->UnpausedTimeSeconds = HeadUnpausedTimeSeconds;
-	World->RealTimeSeconds = HeadRealTimeSeconds;
-	World->DeltaTimeSeconds = HeadDeltaTimeSeconds;
-
-	if (CVarCadenceGTResimDebugLog.GetValueOnGameThread() != 0)
+	/** Bounded by what one slot can span: more means the stamps disagree, and no step is better than a wrong one. */
+	const double MaxPartialDt = 2.0 * StepSeconds + FMath::Max(Meta->FrameDt, LastVariableFrameDt);
+	TArray<int64, TInlineAllocator<4>> SteppedStamps;
+	for (int32 Index = 0; Index < SlotObjects.Num(); ++Index)
 	{
-		UE_CADENCE_LOG(Log, "Partial step at lf=%llu: %.4f s (%lld step(s)) for %d object(s) (slot stamp %lld, server %lld + %.3f, carry %.4f)",
-			(unsigned long long)RewindFrame, PartialDt, (long long)PartialSteps, PartialStepObjects.Num(), (long long)SlotStamp, (long long)ServerStep, ServerFraction, SlotCarrySeconds);
+		/** A slot entry noted without its own stamp takes the frame's. */
+		const int64 Stamp = (SourceStamps[Index] != INDEX_NONE) ? SourceStamps[Index] : Meta->AuthoritativeStamp;
+		if (SteppedStamps.Contains(Stamp))
+		{
+			continue;
+		}
+		SteppedStamps.Add(Stamp);
+
+		/** The server's instant: its step and the fraction of the next step its game thread had run. */
+		int64 ServerStep = 0;
+		double ServerFraction = 0.0;
+		DecodeStamp(Stamp, ServerStep, ServerFraction);
+		const int64 PartialSteps = SlotStamp - ServerStep;
+		const double PartialDt = static_cast<double>(PartialSteps) * StepSeconds + SlotCarrySeconds - ServerFraction * StepSeconds;
+		if (PartialDt <= UE_DOUBLE_SMALL_NUMBER || PartialDt > MaxPartialDt)
+		{
+			UE_CLOGF(PartialDt > MaxPartialDt, LogCadence, Verbose, "Partial step skipped at lf=%llu: %.4f s exceeds %.4f s (slot stamp %lld, server %lld)",
+				(unsigned long long)RewindFrame, PartialDt, MaxPartialDt, (long long)SlotStamp, (long long)ServerStep);
+			continue;
+		}
+
+		PartialStepObjects.Reset();
+		for (int32 Other = 0; Other < SlotObjects.Num(); ++Other)
+		{
+			const int64 OtherStamp = (SourceStamps[Other] != INDEX_NONE) ? SourceStamps[Other] : Meta->AuthoritativeStamp;
+			if (OtherStamp == Stamp)
+			{
+				PartialStepObjects.Add(SlotObjects[Other]);
+			}
+		}
+		World->DeltaTimeSeconds = static_cast<float>(PartialDt);
+		ExecutePredictedStep(World, static_cast<float>(PartialDt), nullptr);
+
+		if (CVarCadenceGTResimDebugLog.GetValueOnGameThread() != 0)
+		{
+			UE_CADENCE_LOG(Log, "Partial step at lf=%llu: %.4f s (%lld step(s)) for %d object(s) (slot stamp %lld, server %lld + %.3f, carry %.4f)",
+				(unsigned long long)RewindFrame, PartialDt, (long long)PartialSteps, PartialStepObjects.Num(), (long long)SlotStamp, (long long)ServerStep, ServerFraction, SlotCarrySeconds);
+		}
 	}
 }
 
@@ -952,6 +1143,9 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 	const bool bHasPhysicsClock = ReadPhysicsClock(World, DispatchedSteps, CarrySeconds, StepSeconds);
 	const TOptional<int32> NetOffset = GetNetworkPhysicsOffset(World);
 
+	/** What the scene advances by inside this tick, dilation included: the input the frame reaches, the step a client's handlers integrate, and the frame-end stamp a server write gets. */
+	const double FrameDeltaForPhysics = bHasPhysicsClock ? CadenceFrameDeltaForPhysics(World, OuterDt) : 0.0;
+
 	/** One slot per frame; the physics frame rides along as the slot's stamp rather than numbering it. */
 	++CadenceFrameNumber;
 
@@ -961,12 +1155,19 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 
 	/** Cadence input under the variable frame keys its rings by the physics step a frame's input is stamped with, which the frame meta maps rather than a constant offset. */
 	CurrentFrameServerStamp = (bHasPhysicsClock && NetOffset.IsSet()) ? static_cast<int64>(DispatchedSteps) + static_cast<int64>(NetOffset.GetValue()) : static_cast<int64>(INDEX_NONE);
+	CurrentFrameCarrySeconds = bHasPhysicsClock ? CarrySeconds : 0.0;
+	CurrentFrameStepSeconds = bHasPhysicsClock ? StepSeconds : 0.0;
 	if (InputBuffer != nullptr && UCadenceInputSubsystem::IsInputEnabled())
 	{
 		if (!InputBuffer->MapLocalToServerFrameHook.IsBound())
 		{
 			InputBuffer->MapLocalToServerFrameHook.BindUObject(this, &UCadenceSubsystem::MapLocalFrameToServerInputFrame);
 			InputBuffer->MapServerToLocalFrameHook.BindUObject(this, &UCadenceSubsystem::MapServerInputFrameToLocal);
+		}
+		/** Sub-step input (cadence.VariableFrame.SubStepInput): unused while it is off. */
+		if (!InputBuffer->MapLocalFrameToStepFractionHook.IsBound())
+		{
+			InputBuffer->MapLocalFrameToStepFractionHook.BindUObject(this, &UCadenceSubsystem::MapLocalFrameToStepFraction);
 		}
 
 		if (!bIsClient)
@@ -982,11 +1183,29 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 				{
 					LastServerInputStep = UpcomingStep - 1;
 				}
-				for (int64 Step = LastServerInputStep + 1; Step <= UpcomingStep; ++Step)
+				/** Sub-step input: the frame may end in a later step, whose input is applied now so its early parts fire in this frame. */
+				const bool bSubStep = CadenceIsSubStepInputEnabled() && StepSeconds > 0.0;
+				int64 EndStep = UpcomingStep;
+				double EndFraction = UpcomingFraction;
+				if (bSubStep)
+				{
+					const double EndPosition = UpcomingFraction + FrameDeltaForPhysics / StepSeconds;
+					const double EndWhole = FMath::FloorToDouble(EndPosition);
+					EndStep = UpcomingStep + static_cast<int64>(EndWhole);
+					EndFraction = EndPosition - EndWhole;
+				}
+				const int64 LastStepToApply = bSubStep ? EndStep : UpcomingStep;
+				for (int64 Step = LastServerInputStep + 1; Step <= LastStepToApply; ++Step)
 				{
 					InputBuffer->FireServerInputForFrame(static_cast<uint64>(Step));
 				}
-				LastServerInputStep = UpcomingStep;
+				LastServerInputStep = FMath::Max(LastServerInputStep, LastStepToApply);
+
+				/** Sub-step input: the parts due before this frame's end fire now, ahead of the frame's one predicted step. */
+				if (bSubStep)
+				{
+					InputBuffer->FireDueSubStepInput(static_cast<double>(UpcomingStep) + UpcomingFraction, EndStep, EndFraction);
+				}
 			}
 		}
 		else if (CurrentFrameServerStamp != INDEX_NONE && CurrentFrameServerStamp != LastSimProxyInputStamp)
@@ -1013,7 +1232,20 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 		SyncPhysicsResimOwnership(World, Solver);
 	}
 
+	ForwardFrameOuterDt = bHasPhysicsClock ? OuterDt : 0.0f;
+	ForwardFrameStartSteps = (!bIsClient && bHasPhysicsClock) ? DispatchedSteps : 0;
+	ForwardFrameStartCarry = CarrySeconds;
+	ForwardFrameStepSeconds = StepSeconds;
+
 	World->Tick(LEVELTICK_All, OuterDt);
+
+	/** The end the writes were stamped with against the clock the tick reached: a scale the scene did not apply, or a clamp, shows here. */
+	const int64 PredictedEnd = (ForwardFrameStartSteps > 0) ? PredictForwardFrameEndStamp(ForwardFrameStartSteps, ForwardFrameStartCarry, ForwardFrameStepSeconds, CadenceFrameDeltaForPhysics(World, OuterDt)) : static_cast<int64>(INDEX_NONE);
+	UE_CLOGF(PredictedEnd != INDEX_NONE && PredictedEnd != static_cast<int64>(GetPhysicsStateFrame()) && CVarCadenceGTResimDebugLog.GetValueOnGameThread() != 0, LogCadence, Log,
+		"[server] frame-end stamp predicted %lld, clock %llu", (long long)PredictedEnd, (unsigned long long)GetPhysicsStateFrame());
+	/** After the tick the clock itself names the frame's end, so a read from OnForwardFrameComplete needs no prediction. */
+	ForwardFrameStartSteps = 0;
+	ForwardFrameOuterDt = 0.0f;
 
 	/** Local input capture after the tick, where the recorder filled this frame's record; the ring keeps it for the send, the owner echo and the replay. */
 	if (InputBuffer != nullptr && UCadenceInputSubsystem::IsInputEnabled())
@@ -1021,8 +1253,32 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 		InputBuffer->CaptureAndSendLocalInput(CadenceFrameNumber);
 	}
 
-	const float FrameDt = World->DeltaTimeSeconds;
+	float FrameDt = World->DeltaTimeSeconds;
+	/** StepWithPhysicsClock: the frame's record covers what the physics clock advanced, dilation included, so a replay integrates the time the stamps count. */
+	if (bHasPhysicsClock && CVarStepWithPhysicsClock.GetValueOnGameThread() != 0)
+	{
+		int32 DispatchedAfter = 0;
+		double CarryAfter = 0.0;
+		double StepAfter = 0.0;
+		if (ReadPhysicsClock(World, DispatchedAfter, CarryAfter, StepAfter))
+		{
+			FrameDt = FMath::Max(0.0f, static_cast<float>(static_cast<double>(DispatchedAfter - DispatchedSteps) * StepAfter + (CarryAfter - CarrySeconds)));
+		}
+	}
 	LastVariableFrameDt = FrameDt;
+
+	/** The step saw each weighted level's mean; the sinks hold the frame's end before any state is captured. */
+	if (!bIsClient && InputBuffer != nullptr && CadenceIsSubStepWeightLevelsEnabled())
+	{
+		InputBuffer->FireSubStepFrameEndLevels();
+	}
+	ForwardFrameComplete.Broadcast();
+
+	/** Sub-step input: the instant this step left the state at, for the <predicts> payload gathered next frame. */
+	if (!bIsClient)
+	{
+		LastServerPredictedStateStamp = static_cast<int64>(GetPhysicsStateFrame());
+	}
 
 	/** Client-only cache: the server never compares. */
 	UCadenceStateCacheSubsystem* StateCache = bIsClient ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr;
@@ -1746,6 +2002,13 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 	const bool bMarshalGameThreadWrites = CVarCadenceResimMarshalGameThreadWrites.GetValueOnGameThread() != 0;
 	const uint64 ResimStartCycles = UE::Cadence::Reports::IsEnabled() ? FPlatformTime::Cycles64() : 0;
 
+	/** Every tracked object's head pose before the rewind, so the report can say how far the resim moved each one. */
+	TArray<FCadenceTrackedState> HeadStatesBefore;
+	if (UCadenceStateCacheSubsystem* HeadCache = UE::Cadence::Reports::IsEnabled() ? UCadenceStateCacheSubsystem::GetActiveFor(World) : nullptr)
+	{
+		HeadCache->ReadTrackedStates(HeadStatesBefore);
+	}
+
 	if (UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
 	{
 		/** Frame-only request, like a GT-only divergence: attributed to the last simulated frame, so it min-merges with any request made while that frame was stepped. Counted from the last forced resim since a frame advances several sub-ticks at once. */
@@ -1949,7 +2212,7 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 	{
 		EndGameThreadReplay(ReplayContext);
 		ReplayScope.Reset();
-		ReportResim(World, static_cast<uint64>(ResimStep), ReplayContext.LiveHeadFrame, (LastStep - ResimStep) + 1, ReplayContext.NumCorrections, ResimStartCycles);
+		ReportResim(World, static_cast<uint64>(ResimStep), ReplayContext.LiveHeadFrame, (LastStep - ResimStep) + 1, ReplayContext.NumCorrections, ResimStartCycles, ReplayContext.StateCache, HeadStatesBefore, /*bSkipped*/ false);
 
 		if (bLog && ReplayContext.NumReassertedBodies > 0)
 		{
@@ -2730,6 +2993,12 @@ void UCadenceSubsystem::ReplayGameThreadFrame(const FCadenceGameThreadReplayCont
 	if (ReplayContext.StateCache != nullptr)
 	{
 		ReplayContext.StateCache->RecaptureFrame(ReplayFrame + 1, ReplayContext.ReplayObjects);
+
+		/** A later slot holding server state was restored at the server's instant, as the rewind slot was: same alignment. */
+		if (ReplayContext.bVariableFrame && CVarAlignEveryAuthoritativeSlot.GetValueOnGameThread() != 0)
+		{
+			RunPartialPredictedStep(World, *ReplayContext.StateCache, ReplayFrame + 1, ReplayContext.ReplayObjects);
+		}
 	}
 }
 
@@ -2820,19 +3089,79 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 
 	const uint64 ResimStartCycles = UE::Cadence::Reports::IsEnabled() ? FPlatformTime::Cycles64() : 0;
+	/** Set when the aligned server state matched the prediction, so the report says nothing replayed by choice. */
+	bool bSkipped = false;
+	/** Every tracked object's head pose before the rewind, so the report can say how far the resim moved each one. */
+	TArray<FCadenceTrackedState> HeadStatesBefore;
+	if (UE::Cadence::Reports::IsEnabled())
+	{
+		StateCache->ReadTrackedStates(HeadStatesBefore);
+	}
 	const int32 NumTargets = Targets.Num();
 
+	/** After rewind and alignment: whether every target's server state matches the prediction closely enough to skip. */
+	auto AlignedStateMatchesPrediction = [this, World, StateCache, &Targets, RewindFrame, bLog]() -> bool
+	{
+		const double WithinCm = CVarSkipResimWithinCm.GetValueOnGameThread();
+		if (EngagedFrameModel != ECadenceFrameModel::VariableFrame || WithinCm <= 0.0)
+		{
+			return false;
+		}
+		const double WithinDeg = CVarSkipResimWithinDeg.GetValueOnGameThread();
+		for (const FCadenceGTResimTarget& Target : Targets)
+		{
+			/** A divergence queued at a later slot, or for a corrected input, needs the replay: only a rewind slot every target diverged at on server state can be judged here. */
+			if (Target.LocalFrame != RewindFrame || Target.bReplaysInput)
+			{
+				return false;
+			}
+			UObject* Object = Target.Object.Get();
+			FCadenceAuthoritativeSlot Slot;
+			if (Object == nullptr || !StateCache->ReadAuthoritativeSlot(Object, RewindFrame, Slot))
+			{
+				return false;
+			}
+			/** No server state at the rewind slot is an input misprediction: only a replay can tell what followed. */
+			if ((!Slot.bSummaryAuthoritative && !Slot.bOpaqueAuthoritative) || (Slot.bOpaqueAuthoritative && !Slot.bOpaqueMatched))
+			{
+				return false;
+			}
+			if (Slot.bSummaryAuthoritative)
+			{
+				FCadenceBodyState Aligned;
+				if (!Slot.PredictedSummary.IsSet() || !StateCache->ReadCurrentState(Object, Aligned))
+				{
+					return false;
+				}
+				const double PosErr = FVector::Dist(Aligned.X, Slot.PredictedSummary->X);
+				const double RotErrDeg = FMath::RadiansToDegrees(Aligned.R.AngularDistance(Slot.PredictedSummary->R));
+				if (PosErr > WithinCm || RotErrDeg > WithinDeg)
+				{
+					UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu %ls aligned server state is %.3f cm / %.3f deg from the prediction: replaying",
+						(unsigned long long)RewindFrame, *GetNameSafe(Object), PosErr, RotErrDeg);
+					return false;
+				}
+			}
+		}
+		return true;
+	};
 	/** Slot Head+1 is the live state, so restoring it applies the correction with nothing to replay. */
 	if (RewindFrame == NextFrame)
 	{
-		ON_SCOPE_EXIT{ ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles); };
+		ON_SCOPE_EXIT{ ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped); };
 		FCadenceReplayScope HeadScope(*World, StateCache);
 		TArray<UObject*> Restored;
 		TArray<UObject*> Skipped;
 		StateCache->RewindAllToFrame(RewindFrame, Restored, Skipped);
 		if (EngagedFrameModel == ECadenceFrameModel::VariableFrame)
 		{
-			RunPartialPredictedStep(World, *StateCache, RewindFrame);
+			RunPartialPredictedStep(World, *StateCache, RewindFrame, Restored);
+		}
+		if (AlignedStateMatchesPrediction())
+		{
+			/** The server agrees with the prediction within tolerance: the prediction stays. */
+			StateCache->RestorePredictedAtFrame(RewindFrame, Restored);
+			bSkipped = true;
 		}
 		StateCache->RefreshOverlaps(Restored);
 		if (bLog)
@@ -2863,12 +3192,28 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	/** The server's state sits before the slot's instant; the recorded frames assume the slot's. */
 	if (ReplayContext.bVariableFrame)
 	{
-		RunPartialPredictedStep(World, *StateCache, RewindFrame);
+		RunPartialPredictedStep(World, *StateCache, RewindFrame, ReplayContext.ReplayObjects);
+	}
+
+	/** Aligned, the server state may agree with the prediction within tolerance: the head stands and nothing replays. */
+	if (AlignedStateMatchesPrediction())
+	{
+		StateCache->RestorePredictedAtFrame(NextFrame, ReplayContext.ReplayObjects);
+		CadenceFrameNumber = ReplayContext.LiveHeadFrame;
+		EndGameThreadReplay(ReplayContext);
+		bSkipped = true;
+		ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped);
+		if (bLog)
+		{
+			UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT resim SKIPPED: the server's state at lf=%llu, aligned, matches the prediction for %d target(s)",
+				(unsigned long long)LiveHeadFrame, (unsigned long long)RewindFrame, Targets.Num());
+		}
+		return;
 	}
 
 	ReplayGameThreadToHead(ReplayContext, RewindFrame);
 	EndGameThreadReplay(ReplayContext);
-	ReportResim(World, RewindFrame, LiveHeadFrame, static_cast<int32>(NextFrame - RewindFrame), NumTargets, ResimStartCycles);
+	ReportResim(World, RewindFrame, LiveHeadFrame, static_cast<int32>(NextFrame - RewindFrame), NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped);
 
 	++DriverStats.GameThreadResims;
 	++DriverStats.TotalGameThreadResims;
@@ -3797,6 +4142,10 @@ void UCadenceSubsystem::Disengage()
 	LastSimProxyInputStamp = INDEX_NONE;
 	LastServerInputStep = INDEX_NONE;
 
+	if (bRunning)
+	{
+		--GCadenceRunningWorlds;
+	}
 	bRunning = false;
 	RefreshInputTickOrdering();
 	RestoreSolverStepMode(World);
@@ -3830,6 +4179,12 @@ bool UCadenceSubsystem::TryEngage()
 
 		Disengage();
 		return false;
+	}
+
+	/** Stamp precision is latched as the first world in the process engages, before anything is stamped, and holds while any world runs, so every stamp in flight decodes with the bits it was encoded with. */
+	if (!bRunning && GCadenceRunningWorlds == 0)
+	{
+		GCadenceStampFractionBits = FMath::Clamp(CVarStampFractionBits.GetValueOnGameThread(), 6, 12);
 	}
 
 	/** A client runs the server's config or none, so it stays stock until the server announces one it can run. */
@@ -3886,6 +4241,7 @@ bool UCadenceSubsystem::TryEngage()
 	bRunning = true;
 	if (!bWasRunning)
 	{
+		++GCadenceRunningWorlds;
 		SweepExistingPlayerControllers();
 	}
 
@@ -3953,6 +4309,14 @@ TOptional<uint64> FCadenceWorldTickDriver::GetSimulationFrame(const UWorld* Worl
 		/** The variable frame's shared identity is the physics frame; one less, because the predicts payload stamps the frame after this one. */
 		if (Cadence->GetFrameModel() == ECadenceFrameModel::VariableFrame)
 		{
+			/** Sub-step input, server: the payload is gathered next frame, so the instant recorded after the step is the state's own. */
+			const int64 PredictedStateStamp = Cadence->GetLastServerPredictedStateStamp();
+			if (CadenceIsSubStepInputEnabled() && World != nullptr && World->GetNetMode() != NM_Client && PredictedStateStamp > 0)
+			{
+				UE_CLOGF(CVarCadenceGTResimDebugLog.GetValueOnGameThread() != 0, LogCadence, Log, "[server] predicts payload stamp %lld (physics clock now %llu)",
+					(long long)PredictedStateStamp, (unsigned long long)Cadence->GetPhysicsStateFrame());
+				return TOptional<uint64>(static_cast<uint64>(PredictedStateStamp) - 1);
+			}
 			const uint64 StateFrame = Cadence->GetPhysicsStateFrame();
 			return (StateFrame > 0) ? TOptional<uint64>(StateFrame - 1) : TOptional<uint64>();
 		}

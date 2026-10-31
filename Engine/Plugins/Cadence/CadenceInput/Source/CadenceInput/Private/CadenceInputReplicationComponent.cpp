@@ -225,6 +225,18 @@ void UCadenceInputReplicationComponent::ClientAddAggregatedInput(const UInputAct
 		LastStampedServerFrame = ServerFrame;
 	}
 
+	// Sub-step input: the scheduler knows where in the step this frame began; a restamped input keeps the step's start.
+	uint8 StepFraction = 0;
+	if (ServerFrame != INDEX_NONE && World != nullptr)
+	{
+		float Fraction = 0.0f;
+		ICadenceInputScheduler* Scheduler = CadenceInputReplication_Internal::FindInputScheduler(World);
+		if (Scheduler != nullptr && Scheduler->GetLocalInputStepFraction(*World, Fraction))
+		{
+			StepFraction = FVerseReplicatedInputEntry::EncodeStepFraction(Fraction);
+		}
+	}
+
 	// Check the last input stored. If it is an unsent ongoing event with the same type and value, we can simply update it.
 	if (!ExistingAggregatedInputs.IsEmpty() &&
 		(ExistingAggregatedInputs.Last().SendIndex == 0) &&
@@ -235,6 +247,7 @@ void UCadenceInputReplicationComponent::ClientAddAggregatedInput(const UInputAct
 		FVerseReplicatedInputEntry& LastEntry = ExistingAggregatedInputs.Last();
 		LastEntry.ElapsedTime = ElapsedTime;
 		LastEntry.ServerFrame = ServerFrame;
+		LastEntry.ServerFrameFraction = StepFraction;
 		LastEntry.ClientQueueTimeSeconds = QueueTimeSeconds;
 	}
 	else
@@ -244,6 +257,7 @@ void UCadenceInputReplicationComponent::ClientAddAggregatedInput(const UInputAct
 		NewEntry.ElapsedTime = ElapsedTime;
 		NewEntry.InputValue = InputValue;
 		NewEntry.ServerFrame = ServerFrame;
+		NewEntry.ServerFrameFraction = StepFraction;
 		NewEntry.ClientQueueTimeSeconds = QueueTimeSeconds;
 		UE_LOGF(LogCadenceInput, VeryVerbose, "[Client] Input stamped %ls stamp=%d event=%d", *GetNameSafe(InputAction), ServerFrame, static_cast<int32>(TriggerEvent));
 		ExistingAggregatedInputs.Add(MoveTemp(NewEntry));
@@ -313,6 +327,16 @@ bool UCadenceInputReplicationComponent::Server_ShouldForwardToSimulatedProxies()
 }
 
 void UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInput(const UInputAction* InputAction, const FVector& InputValue, const ETriggerEvent TriggerEvent, const float ElapsedTime)
+{
+	/** A scheduled raise forwards nothing: the owner's entry went to the proxies when the scheduler accepted it. */
+	if (bScheduledRaise)
+	{
+		return;
+	}
+	Server_QueueSimulatedProxyInput(InputAction, InputValue, TriggerEvent, ElapsedTime, CadenceInputReplication_Internal::GetServerFrame(GetOwningPlayerController()), 0);
+}
+
+void UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInput(const UInputAction* InputAction, const FVector& InputValue, const ETriggerEvent TriggerEvent, const float ElapsedTime, const int32 ServerFrame, const uint8 ServerFrameFraction)
 {
 	if (!Server_ShouldForwardToSimulatedProxies() || !IsValid(InputAction))
 	{
@@ -388,14 +412,15 @@ void UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInput(const UI
 	Forwarded.TriggerEvent = TriggerEvent;
 	Forwarded.ElapsedTime = ElapsedTime;
 	Forwarded.TimeSeconds = Now;
-	Forwarded.ServerFrame = CadenceInputReplication_Internal::GetServerFrame(GetOwningPlayerController());
+	Forwarded.ServerFrame = ServerFrame;
+	Forwarded.ServerFrameFraction = ServerFrameFraction;
 	Forwarded.SendIndex = ++ServerForwardSendIndex;
 	Forwarded.bForwardedStreaming = Forwarded.bStreaming;
 	Forwarded.ForwardFlags = Forwarded.bStreaming && !bEdgeEvent ? EVerseForwardedInputFlags::Streaming : EVerseForwardedInputFlags::None;
 	const int32 Resends = FMath::Max(0, CadenceInputCVars::CVar_SimulatedProxyReleaseResends.GetValueOnGameThread());
 	Forwarded.ReleaseResendsLeft = bRelease ? Resends : 0;
 
-	const FVerseReplicatedInputEntry& Queued = Server_QueueSimulatedProxyInputEntry(InputAction, InputValue, TriggerEvent, ElapsedTime, Forwarded.ServerFrame, Forwarded.SendIndex, Forwarded.ForwardFlags);
+	const FVerseReplicatedInputEntry& Queued = Server_QueueSimulatedProxyInputEntry(InputAction, InputValue, TriggerEvent, ElapsedTime, Forwarded.ServerFrame, Forwarded.ServerFrameFraction, Forwarded.SendIndex, Forwarded.ForwardFlags);
 
 	// Any other forward that is not streaming (an edge, a one-shot, a slow pulse) is repeated as a release is, so that one
 	// lost multicast does not lose it. A streaming forward is not repeated, because the next one follows within frames.
@@ -419,7 +444,7 @@ void UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInput(const UI
 	UpdateTickInterval();
 }
 
-const FVerseReplicatedInputEntry& UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInputEntry(const UInputAction* InputAction, const FVector& InputValue, const ETriggerEvent TriggerEvent, const float ElapsedTime, const int32 ServerFrame, const uint64 SendIndex, const EVerseForwardedInputFlags Flags)
+const FVerseReplicatedInputEntry& UCadenceInputReplicationComponent::Server_QueueSimulatedProxyInputEntry(const UInputAction* InputAction, const FVector& InputValue, const ETriggerEvent TriggerEvent, const float ElapsedTime, const int32 ServerFrame, const uint8 ServerFrameFraction, const uint64 SendIndex, const EVerseForwardedInputFlags Flags)
 {
 	FVerseReplicatedActionInputs* ActionInputs = ServerQueuedSimulatedProxyInputs.FindByPredicate([InputAction](const FVerseReplicatedActionInputs& Queued)
 	{
@@ -437,6 +462,7 @@ const FVerseReplicatedInputEntry& UCadenceInputReplicationComponent::Server_Queu
 	Entry.TriggerEvent = TriggerEvent;
 	Entry.ElapsedTime = ElapsedTime;
 	Entry.ServerFrame = ServerFrame;
+	Entry.ServerFrameFraction = ServerFrameFraction;
 	Entry.SendIndex = SendIndex;
 	Entry.ForwardFlags = static_cast<uint8>(Flags);
 	return Entry;
@@ -475,7 +501,7 @@ void UCadenceInputReplicationComponent::Server_SendSimulatedProxyInputs()
 		if (const UInputAction* InputAction = Repeat.InputAction.ResolveObjectPtr())
 		{
 			const FVerseReplicatedInputEntry& Entry = Repeat.Entry;
-			Server_QueueSimulatedProxyInputEntry(InputAction, Entry.InputValue, Entry.TriggerEvent, Entry.ElapsedTime, Entry.ServerFrame, Entry.SendIndex, static_cast<EVerseForwardedInputFlags>(Entry.ForwardFlags));
+			Server_QueueSimulatedProxyInputEntry(InputAction, Entry.InputValue, Entry.TriggerEvent, Entry.ElapsedTime, Entry.ServerFrame, Entry.ServerFrameFraction, Entry.SendIndex, static_cast<EVerseForwardedInputFlags>(Entry.ForwardFlags));
 		}
 		Repeat.TimeSeconds = Now;
 		--Repeat.RepeatsLeft;
@@ -506,7 +532,7 @@ void UCadenceInputReplicationComponent::Server_SendSimulatedProxyInputs()
 			}
 			if (const UInputAction* InputAction = It.Key().ResolveObjectPtr())
 			{
-				Server_QueueSimulatedProxyInputEntry(InputAction, Forwarded.InputValue, Forwarded.TriggerEvent, Forwarded.ElapsedTime, Forwarded.ServerFrame, Forwarded.SendIndex, Forwarded.ForwardFlags);
+				Server_QueueSimulatedProxyInputEntry(InputAction, Forwarded.InputValue, Forwarded.TriggerEvent, Forwarded.ElapsedTime, Forwarded.ServerFrame, Forwarded.ServerFrameFraction, Forwarded.SendIndex, Forwarded.ForwardFlags);
 			}
 			Forwarded.TimeSeconds = Now;
 			--Forwarded.ReleaseResendsLeft;
@@ -584,10 +610,11 @@ void UCadenceInputReplicationComponent::Server_ForwardRelease(const UInputAction
 	Forwarded.TriggerEvent = ETriggerEvent::Completed;
 	Forwarded.TimeSeconds = Now;
 	Forwarded.ServerFrame = CadenceInputReplication_Internal::GetServerFrame(GetOwningPlayerController());
+	Forwarded.ServerFrameFraction = 0;
 	Forwarded.SendIndex = ++ServerForwardSendIndex;
 	Forwarded.ForwardFlags = EVerseForwardedInputFlags::SilentRelease;
 	Forwarded.ReleaseResendsLeft = FMath::Max(0, CadenceInputCVars::CVar_SimulatedProxyReleaseResends.GetValueOnGameThread());
-	Server_QueueSimulatedProxyInputEntry(InputAction, FVector::ZeroVector, ETriggerEvent::Completed, Forwarded.ElapsedTime, Forwarded.ServerFrame, Forwarded.SendIndex, Forwarded.ForwardFlags);
+	Server_QueueSimulatedProxyInputEntry(InputAction, FVector::ZeroVector, ETriggerEvent::Completed, Forwarded.ElapsedTime, Forwarded.ServerFrame, Forwarded.ServerFrameFraction, Forwarded.SendIndex, Forwarded.ForwardFlags);
 }
 
 void UCadenceInputReplicationComponent::MulticastSimulatedProxyInputs_Implementation(const TArray<FVerseReplicatedActionInputs>& ActionInputs)
@@ -1027,6 +1054,8 @@ void UCadenceInputReplicationComponent::NotifyServerOfNewInputs_Implementation(c
 	InputBudget = MaxInputsPerSend;
 
 	const uint64 CurrentSendIndex = ServerSendIndex;
+	ICadenceInputScheduler* Scheduler = CadenceInputReplication_Internal::FindInputScheduler(GetWorld());
+	const APlayerState* PlayerState = GetOwningPlayerState();
 	for (const FVerseReplicatedActionInputs& ActionInput : ActionInputs)
 	{
 		const UInputAction* InputAction = ActionInput.InputAction;
@@ -1039,6 +1068,12 @@ void UCadenceInputReplicationComponent::NotifyServerOfNewInputs_Implementation(c
 
 			// A send repeats the client's recent inputs. Each is accepted the first time it arrives.
 			if (Input.SendIndex <= PreviousSendIndex)
+			{
+				continue;
+			}
+
+			// A scheduler such as Cadence holds the input to its server frame and fraction and raises it through this component.
+			if (Scheduler != nullptr && PlayerState != nullptr && InputAction != nullptr && Scheduler->ScheduleOwnerInput(*PlayerState, *InputAction, Input, *this))
 			{
 				continue;
 			}
@@ -1123,6 +1158,19 @@ void UCadenceInputReplicationComponent::Server_RaiseInputsForFrame()
 	{
 		PendingInputs.RemoveAt(0, DueCount, EAllowShrinking::No);
 	}
+}
+
+void UCadenceInputReplicationComponent::RaiseScheduledInput(const UInputAction* InputAction, const FVector& InputValue, const ETriggerEvent TriggerEvent, const float ElapsedTime)
+{
+	UE_LOGF(LogCadenceInput, VeryVerbose, "[Server] Input raised by the scheduler %ls pid=%d event=%d value=%ls", *GetNameSafe(InputAction),
+		CadenceInputReplication_Internal::GetOwnerPlayerId(*this), static_cast<int32>(TriggerEvent), *InputValue.ToString());
+	TGuardValue<bool> ForwardGuard(bScheduledRaise, true);
+	InputMappingActionTriggered(InputAction, InputValue, TriggerEvent, ElapsedTime);
+}
+
+void UCadenceInputReplicationComponent::Server_ForwardOwnerInput(const UInputAction* InputAction, const FVerseReplicatedInputEntry& Input)
+{
+	Server_QueueSimulatedProxyInput(InputAction, Input.InputValue, Input.TriggerEvent, Input.ElapsedTime, Input.ServerFrame, Input.ServerFrameFraction);
 }
 
 bool UCadenceInputReplicationComponent::HasInputLocallyAvailable() const

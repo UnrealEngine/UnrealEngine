@@ -131,8 +131,10 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 
 	if (Source.IsValid() && bMapped)
 	{
-		const int64 AuthoritativeStamp = static_cast<int64>(ServerFrame);
-		StateCache->NoteAuthoritativeStamp(LocalFrame, AuthoritativeStamp);
-		Source->ConsumeReceivedFields(*StateCache, LocalFrame, Fields);
+		/** The stamp follows the state: a payload the cache declines leaves the slot's earlier state with its own instant. */
+		if (Source->ConsumeReceivedFields(*StateCache, LocalFrame, Fields))
+		{
+			StateCache->NoteAuthoritativeStamp(&Object, LocalFrame, static_cast<int64>(ServerFrame));
+		}
 	}
 }
