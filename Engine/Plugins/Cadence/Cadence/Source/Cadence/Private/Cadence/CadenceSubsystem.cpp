@@ -384,6 +384,23 @@ namespace
 		return PhysScene ? PhysScene->GetSolver() : nullptr;
 	}
 
+	/** One cadence.Debug.Reports resim report for a client's game-thread replay, on its own or interleaved with a Cadence-driven physics resim; CpuSeconds runs from StartCycles. */
+	void ReportResim(const UWorld* World, uint64 RewindFrame, uint64 HeadFrame, int32 ReplayedFrames, int32 NumTargets, uint64 StartCycles)
+	{
+		if (!UE::Cadence::Reports::IsEnabled())
+		{
+			return;
+		}
+		FCadenceResimReport Report;
+		Report.World = World;
+		Report.RewindFrame = RewindFrame;
+		Report.HeadFrame = HeadFrame;
+		Report.ReplayedFrames = ReplayedFrames;
+		Report.NumTargets = NumTargets;
+		Report.CpuSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
+		UE::Cadence::Reports::BroadcastResim(Report);
+	}
+
 	/** Every rigid body whose pending game-thread writes, still in the forward producer, include a force or torque. */
 	void ForEachRigidWithPendingForce(Chaos::FPhysicsSolver& Solver, TFunctionRef<void(Chaos::FPBDRigidParticle&)> Visit)
 	{
@@ -1727,6 +1744,7 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 
 	const bool bLog = CVarCadenceDebugLogPhysicsResim.GetValueOnGameThread() != 0;
 	const bool bMarshalGameThreadWrites = CVarCadenceResimMarshalGameThreadWrites.GetValueOnGameThread() != 0;
+	const uint64 ResimStartCycles = UE::Cadence::Reports::IsEnabled() ? FPlatformTime::Cycles64() : 0;
 
 	if (UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
 	{
@@ -1931,6 +1949,7 @@ void UCadenceSubsystem::DrivePhysicsResim(UWorld* World)
 	{
 		EndGameThreadReplay(ReplayContext);
 		ReplayScope.Reset();
+		ReportResim(World, static_cast<uint64>(ResimStep), ReplayContext.LiveHeadFrame, (LastStep - ResimStep) + 1, ReplayContext.NumCorrections, ResimStartCycles);
 
 		if (bLog && ReplayContext.NumReassertedBodies > 0)
 		{
@@ -2801,25 +2820,12 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 
 	const uint64 ResimStartCycles = UE::Cadence::Reports::IsEnabled() ? FPlatformTime::Cycles64() : 0;
-	auto ReportResim = [World, RewindFrame, LiveHeadFrame, NumTargets = Targets.Num(), ResimStartCycles](int32 ReplayedFrames)
-	{
-		if (UE::Cadence::Reports::IsEnabled())
-		{
-			FCadenceResimReport Report;
-			Report.World = World;
-			Report.RewindFrame = RewindFrame;
-			Report.HeadFrame = LiveHeadFrame;
-			Report.ReplayedFrames = ReplayedFrames;
-			Report.NumTargets = NumTargets;
-			Report.CpuSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ResimStartCycles);
-			UE::Cadence::Reports::BroadcastResim(Report);
-		}
-	};
+	const int32 NumTargets = Targets.Num();
 
 	/** Slot Head+1 is the live state, so restoring it applies the correction with nothing to replay. */
 	if (RewindFrame == NextFrame)
 	{
-		ON_SCOPE_EXIT{ ReportResim(0); };
+		ON_SCOPE_EXIT{ ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles); };
 		FCadenceReplayScope HeadScope(*World, StateCache);
 		TArray<UObject*> Restored;
 		TArray<UObject*> Skipped;
@@ -2862,7 +2868,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 
 	ReplayGameThreadToHead(ReplayContext, RewindFrame);
 	EndGameThreadReplay(ReplayContext);
-	ReportResim(static_cast<int32>(NextFrame - RewindFrame));
+	ReportResim(World, RewindFrame, LiveHeadFrame, static_cast<int32>(NextFrame - RewindFrame), NumTargets, ResimStartCycles);
 
 	++DriverStats.GameThreadResims;
 	++DriverStats.TotalGameThreadResims;

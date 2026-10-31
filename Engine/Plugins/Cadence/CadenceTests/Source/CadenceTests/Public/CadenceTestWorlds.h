@@ -9,11 +9,11 @@
 #include "Containers/ArrayView.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/RandomStream.h"
+#include "Misc/AutomationTest.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
 #include "Tests/NetTestHelpers.h"
 
-class FAutomationTestBase;
 class UPlayerInput;
 class UWorld;
 
@@ -67,11 +67,18 @@ private:
 	TArray<FSaved> Saved;
 };
 
-/** Cadence Variable Tick, cadence.* cvars only: physics keeps its defaults (as shipping Cadence) and Cadence Input works without Verse. Without cadence.VariableFrame.ResimAlways. */
-CADENCETESTS_API TConstArrayView<TPair<const TCHAR*, int32>> GetVariableTickCVars();
+/** The cadence.* cvars the fixture applies before the worlds exist: none, Cadence Fixed Tick (cadence.FrameModel 0) or Cadence Variable Tick (cadence.FrameModel 1). */
+enum class ECadenceMode : uint8 { Off, FixedTick, VariableTick };
 
-/** Sets GetVariableTickCVars() and cadence.VariableFrame.ResimAlways 1. Call before the worlds exist. */
-CADENCETESTS_API void ApplyVariableTickCVars(FScopedCVars& CVars);
+/** Off, FixedTick or VariableTick, as written: a test path segment. */
+CADENCETESTS_API const TCHAR* LexToString(ECadenceMode Mode);
+
+/**
+ * Sets Mode's cadence.* cvars only: physics keeps its defaults (as shipping Cadence) and Cadence Input works without Verse. Variable Tick is the
+ * shipping set plus cadence.VariableFrame.ResimAlways 1. Fixed Tick is cadence.Test.HasDynamicsTier 5's Cadence column: sub-ticks, Cadence input,
+ * state replication, the Cadence-driven physics resim and the game-thread resim. Off sets nothing. Call before the worlds exist.
+ */
+CADENCETESTS_API void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode);
 
 /** Cadence replays only the input of a UCadencePlayerInput: swaps it in as the default player input class and returns the previous one. Unset when it can't be loaded. */
 CADENCETESTS_API TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput();
@@ -128,8 +135,8 @@ struct FFixtureOptions
 	const TCHAR* MapName = TEXT("/Engine/Maps/Entry");
 	const TCHAR* GameModeName = TEXT("/Script/Engine.GameMode");
 	bool bConnectClient = true;
-	/** Cadence Variable Tick cvars (ApplyVariableTickCVars). */
-	bool bVariableTick = true;
+	/** The cadence.* cvars SetUp applies (ApplyCadenceCVars). */
+	ECadenceMode CadenceMode = ECadenceMode::VariableTick;
 	bool bSwapPlayerInput = true;
 	/** Called once the worlds exist, before the client connects. */
 	TFunction<void(UE::Net::FTestWorlds&)> OnWorldsCreated;
@@ -153,6 +160,9 @@ public:
 
 	CADENCETESTS_API bool TickUntil(TFunctionRef<bool()> Predicate, int32 MaxTicks);
 
+	/** Ticks until Cadence is active on the server and, when there is one, on the client; false after MaxTicks. */
+	CADENCETESTS_API bool TickUntilEngaged(int32 MaxTicks = 300);
+
 	FScopedCVars CVars;
 	TSharedPtr<UE::Net::FTestWorlds> TestWorld;
 	UE::Net::FTestWorldInstance::FContext ServerContext;
@@ -169,7 +179,81 @@ private:
 	TOptional<TSubclassOf<UPlayerInput>> SavedPlayerInputClass;
 };
 
+/**
+ * A spec on FFixture that runs its world tests under Cadence Fixed Tick and Variable Tick: Define() hands them to DefineForEachCadenceMode, and each
+ * test sets the fixture up itself with FixtureOptions(), which carries the mode of the Describe it runs under. FWorldsSpecBase sets the worlds up before
+ * each test instead. Declare one with BEGIN_DEFINE_CADENCE_SPEC.
+ */
+class FSpecBase : public FAutomationSpecBase
+{
+public:
+	CADENCETESTS_API explicit FSpecBase(const FString& InName);
+
+	/** One Describe per mode, FixedTick then VariableTick, each running InnerTests with CadenceMode set to it. Tests that build no world belong outside it, run once. */
+	CADENCETESTS_API void DefineForEachCadenceMode(TFunction<void()> InnerTests);
+
+	/** One Describe named after Mode, running InnerTests with CadenceMode set to it: Off for a control test, say. */
+	CADENCETESTS_API void DefineForCadenceMode(ECadenceMode Mode, TFunction<void()> InnerTests);
+
+	/** Default options with the current mode. */
+	CADENCETESTS_API FFixtureOptions FixtureOptions() const;
+
+	FFixture Fixture;
+	ECadenceMode CadenceMode = ECadenceMode::VariableTick;
+
+protected:
+	/** Runs before each test of a mode Describe, once CadenceMode is set. Nothing here: the tests set the fixture up themselves. */
+	virtual void BeforeEachModeTest()
+	{
+	}
+
+private:
+	void DefineForCadenceModes(TConstArrayView<ECadenceMode> Modes, TFunction<void()> InnerTests);
+};
+
+/**
+ * A spec whose every mode test starts on the fixture's worlds: BeforeEachModeTest calls SetUpWorlds, and an error it adds skips the test body while
+ * AfterEach still runs. Override SetUpWorlds to add what the suite needs on top of the default worlds.
+ */
+class FWorldsSpecBase : public FSpecBase
+{
+public:
+	CADENCETESTS_API explicit FWorldsSpecBase(const FString& InName);
+
+protected:
+	/** The default worlds: Fixture.SetUp with FixtureOptions(). False, the error already added, when they could not be made. */
+	CADENCETESTS_API virtual bool SetUpWorlds();
+
+	CADENCETESTS_API virtual void BeforeEachModeTest() override;
+};
+
 } // namespace UE::Cadence::Tests
+
+/** A spec derived from TBaseClass, UE::Cadence::Tests::FSpecBase or FWorldsSpecBase, as BEGIN_DEFINE_SPEC derives one from FAutomationSpecBase. Close with END_DEFINE_CADENCE_SPEC. */
+#define BEGIN_DEFINE_CADENCE_SPEC(TClass, TBaseClass, PrettyName, TFlags) \
+	class TClass : public TBaseClass \
+	{ \
+	public: \
+		TClass(const FString& InName) \
+			: TBaseClass(InName) \
+		{ \
+			static_assert(!!((TFlags) & EAutomationTestFlags_ApplicationContextMask), "AutomationTest has no application flag. It shouldn't run. See AutomationTest.h."); \
+		} \
+		virtual EAutomationTestFlags GetTestFlags() const override { return (TFlags); } \
+		using TBaseClass::GetTestSourceFileName; \
+		virtual FString GetTestSourceFileName() const override { return TEXT(__FILE__); } \
+		using TBaseClass::GetTestSourceFileLine; \
+		virtual int32 GetTestSourceFileLine() const override { return __LINE__; } \
+	protected: \
+		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
+		virtual void Define() override;
+
+#define END_DEFINE_CADENCE_SPEC(TClass) \
+	}; \
+	namespace \
+	{ \
+		TClass TClass##AutomationSpecInstance(TEXT(#TClass)); \
+	}
 
 #endif // WITH_AUTOMATION_WORKER
 #endif // WITH_EDITOR

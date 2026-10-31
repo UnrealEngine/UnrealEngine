@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 #if WITH_AUTOMATION_WORKER
 
+#include "Cadence/CadenceSubsystem.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -87,24 +88,48 @@ void FScopedCVars::RestoreAll()
 	Saved.Reset();
 }
 
-TConstArrayView<TPair<const TCHAR*, int32>> GetVariableTickCVars()
+const TCHAR* LexToString(ECadenceMode Mode)
 {
-	static const TPair<const TCHAR*, int32> CadenceVariableTick[] = {
+	switch (Mode)
+	{
+	case ECadenceMode::FixedTick: return TEXT("FixedTick");
+	case ECadenceMode::VariableTick: return TEXT("VariableTick");
+	default: return TEXT("Off");
+	}
+}
+
+void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode)
+{
+	static const TPair<const TCHAR*, int32> FixedTick[] = {
+		{ TEXT("cadence.Enable"), 1 }, { TEXT("cadence.FrameModel"), 0 }, { TEXT("cadence.Input.Enable"), 1 },
+		{ TEXT("cadence.Input.FilterBySubscription"), 0 }, { TEXT("cadence.StateReplication.Enable"), 1 },
+		{ TEXT("cadence.PhysicsResim.DriveFromGameThread"), 1 }, { TEXT("cadence.GTResim.Enable"), 1 },
+		{ TEXT("cadence.Resim.MarshalGameThreadWrites"), 1 }, { TEXT("cadence.Resim.AlwaysStepPhysics"), 1 },
+	};
+	static const TPair<const TCHAR*, int32> VariableTick[] = {
 		{ TEXT("cadence.Enable"), 1 }, { TEXT("cadence.FrameModel"), 1 }, { TEXT("cadence.Input.Enable"), 1 },
 		{ TEXT("cadence.Input.FilterBySubscription"), 0 }, { TEXT("cadence.StateReplication.Enable"), 1 },
 		{ TEXT("cadence.PhysicsResim.DriveFromGameThread"), 0 }, { TEXT("cadence.GTResim.Enable"), 1 },
 		{ TEXT("cadence.Resim.MarshalGameThreadWrites"), 0 }, { TEXT("cadence.Resim.AlwaysStepPhysics"), 0 },
+		{ TEXT("cadence.VariableFrame.ResimAlways"), 1 },
 	};
-	return CadenceVariableTick;
-}
 
-void ApplyVariableTickCVars(FScopedCVars& CVars)
-{
-	for (const TPair<const TCHAR*, int32>& CVar : GetVariableTickCVars())
+	TConstArrayView<TPair<const TCHAR*, int32>> ModeCVars;
+	switch (Mode)
+	{
+	case ECadenceMode::FixedTick:
+		ModeCVars = FixedTick;
+		break;
+	case ECadenceMode::VariableTick:
+		ModeCVars = VariableTick;
+		break;
+	case ECadenceMode::Off:
+		break;
+	}
+	for (const TPair<const TCHAR*, int32>& CVar : ModeCVars)
 	{
 		CVars.SetInt(CVar.Key, CVar.Value);
 	}
-	CVars.SetInt(TEXT("cadence.VariableFrame.ResimAlways"), 1);
 }
 
 TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput()
@@ -209,10 +234,7 @@ bool FFixture::SetUp(FAutomationTestBase& InTest, const FFixtureOptions& Options
 {
 	Test = &InTest;
 	ClientId = 0;
-	if (Options.bVariableTick)
-	{
-		ApplyVariableTickCVars(CVars);
-	}
+	ApplyCadenceCVars(CVars, Options.CadenceMode);
 	if (Options.bSwapPlayerInput)
 	{
 		SavedPlayerInputClass = SwapInCadencePlayerInput();
@@ -323,6 +345,14 @@ bool FFixture::TickUntil(TFunctionRef<bool()> Predicate, int32 MaxTicks)
 	return false;
 }
 
+bool FFixture::TickUntilEngaged(int32 MaxTicks)
+{
+	return TickUntil([this]()
+	{
+		return UCadenceSubsystem::GetActiveFor(ServerContext.World) != nullptr && (ClientContext.World == nullptr || UCadenceSubsystem::GetActiveFor(ClientContext.World) != nullptr);
+	}, MaxTicks);
+}
+
 void FFixture::TearDown()
 {
 	if (TestWorld.IsValid() && ServerContext.World)
@@ -341,6 +371,62 @@ void FFixture::TearDown()
 	}
 	CVars.RestoreAll();
 	Test = nullptr;
+}
+
+FSpecBase::FSpecBase(const FString& InName)
+	: FAutomationSpecBase(InName, false)
+{
+}
+
+void FSpecBase::DefineForEachCadenceMode(TFunction<void()> InnerTests)
+{
+	DefineForCadenceModes({ ECadenceMode::FixedTick, ECadenceMode::VariableTick }, MoveTemp(InnerTests));
+}
+
+void FSpecBase::DefineForCadenceMode(ECadenceMode Mode, TFunction<void()> InnerTests)
+{
+	DefineForCadenceModes({ Mode }, MoveTemp(InnerTests));
+}
+
+void FSpecBase::DefineForCadenceModes(TConstArrayView<ECadenceMode> Modes, TFunction<void()> InnerTests)
+{
+	TArray<FString> Names;
+	for (ECadenceMode Mode : Modes)
+	{
+		Names.Add(LexToString(Mode));
+	}
+	Describe(Names, [this, Modes, InnerTests](int32 Iteration)
+	{
+		const ECadenceMode Mode = Modes[Iteration];
+		BeforeEach([this, Mode]()
+		{
+			CadenceMode = Mode;
+			BeforeEachModeTest();
+		});
+		InnerTests();
+	});
+}
+
+FFixtureOptions FSpecBase::FixtureOptions() const
+{
+	FFixtureOptions Options;
+	Options.CadenceMode = CadenceMode;
+	return Options;
+}
+
+FWorldsSpecBase::FWorldsSpecBase(const FString& InName)
+	: FSpecBase(InName)
+{
+}
+
+bool FWorldsSpecBase::SetUpWorlds()
+{
+	return Fixture.SetUp(*this, FixtureOptions());
+}
+
+void FWorldsSpecBase::BeforeEachModeTest()
+{
+	SetUpWorlds();
 }
 
 } // namespace UE::Cadence::Tests

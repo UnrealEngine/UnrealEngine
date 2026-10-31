@@ -25,7 +25,7 @@ struct FCadenceCorrectionReport
 	bool bAboveThreshold = false;
 };
 
-/** One game-thread resim a client ran (cadence.Debug.Reports). */
+/** One game-thread resim a client ran, on its own or interleaved with a Cadence-driven physics resim (cadence.Debug.Reports). */
 struct FCadenceResimReport
 {
 	const UWorld* World = nullptr;

@@ -41,9 +41,8 @@ namespace UE::Cadence::Tests::Private::FixtureSpec
 }
 
 /** The Cadence client/server fixture itself: worlds under Cadence, ticking, and that every cvar it set comes back. */
-BEGIN_DEFINE_SPEC(FCadenceTestWorldsSpec, "Cadence.Tests.Fixture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	UE::Cadence::Tests::FFixture Fixture;
-END_DEFINE_SPEC(FCadenceTestWorldsSpec)
+BEGIN_DEFINE_CADENCE_SPEC(FCadenceTestWorldsSpec, UE::Cadence::Tests::FSpecBase, "Cadence.Tests.Fixture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+END_DEFINE_CADENCE_SPEC(FCadenceTestWorldsSpec)
 
 void FCadenceTestWorldsSpec::Define()
 {
@@ -55,56 +54,164 @@ void FCadenceTestWorldsSpec::Define()
 		Fixture.TearDown();
 	});
 
-	It("engages Variable Tick on the server and the client", [this]()
+	DefineForEachCadenceMode([this]()
 	{
-		if (!Fixture.SetUp(*this, FFixtureOptions()))
+		It("engages Cadence on the server and the client", [this]()
 		{
-			return;
-		}
-		const bool bEngaged = Fixture.TickUntil([this]()
+			if (!Fixture.SetUp(*this, FixtureOptions()))
+			{
+				return;
+			}
+			const bool bEngaged = Fixture.TickUntilEngaged(300);
+			TestTrue(TEXT("Cadence is active on the server and the client within 300 ticks"), bEngaged);
+			const bool bVariableFrame = (CadenceMode == ECadenceMode::VariableTick);
+			TestTrue(*FString::Printf(TEXT("The server runs %s"), LexToString(CadenceMode)), UCadenceSubsystem::IsVariableFrame(Fixture.ServerContext.World) == bVariableFrame);
+			TestTrue(*FString::Printf(TEXT("The client runs %s"), LexToString(CadenceMode)), UCadenceSubsystem::IsVariableFrame(Fixture.ClientContext.World) == bVariableFrame);
+		});
+
+		It("restores cvars after teardown", [this]()
 		{
-			return UCadenceSubsystem::GetActiveFor(Fixture.ServerContext.World) != nullptr && UCadenceSubsystem::GetActiveFor(Fixture.ClientContext.World) != nullptr;
-		}, 300);
-		TestTrue(TEXT("Cadence is active on the server and the client within 300 ticks"), bEngaged);
-		TestTrue(TEXT("The server runs Variable Tick"), UCadenceSubsystem::IsVariableFrame(Fixture.ServerContext.World));
-		TestTrue(TEXT("The client runs Variable Tick"), UCadenceSubsystem::IsVariableFrame(Fixture.ClientContext.World));
-	});
+			const int32 FrameModel = GetIntCVar(TEXT("cadence.FrameModel"));
+			const int32 ResimAlways = GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways"));
+			const int32 Enable = GetIntCVar(TEXT("cadence.Enable"));
+			Fixture.SetUp(*this, FixtureOptions());
+			TestEqual(TEXT("cadence.FrameModel is the mode's during the spec"), GetIntCVar(TEXT("cadence.FrameModel")), (CadenceMode == ECadenceMode::VariableTick) ? 1 : 0);
+			Fixture.TearDown();
+			TestEqual(TEXT("cadence.FrameModel restored"), GetIntCVar(TEXT("cadence.FrameModel")), FrameModel);
+			TestEqual(TEXT("cadence.VariableFrame.ResimAlways restored"), GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways")), ResimAlways);
+			TestEqual(TEXT("cadence.Enable restored"), GetIntCVar(TEXT("cadence.Enable")), Enable);
+		});
 
-	It("restores cvars after teardown", [this]()
-	{
-		const int32 FrameModel = GetIntCVar(TEXT("cadence.FrameModel"));
-		const int32 ResimAlways = GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways"));
-		const int32 Enable = GetIntCVar(TEXT("cadence.Enable"));
-		Fixture.SetUp(*this, FFixtureOptions());
-		TestEqual(TEXT("cadence.FrameModel is 1 during the spec"), GetIntCVar(TEXT("cadence.FrameModel")), 1);
-		Fixture.TearDown();
-		TestEqual(TEXT("cadence.FrameModel restored"), GetIntCVar(TEXT("cadence.FrameModel")), FrameModel);
-		TestEqual(TEXT("cadence.VariableFrame.ResimAlways restored"), GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways")), ResimAlways);
-		TestEqual(TEXT("cadence.Enable restored"), GetIntCVar(TEXT("cadence.Enable")), Enable);
-	});
-
-	// A setup that stops after the cvars, before any world exists (a failed browse can't stand in: FTestWorlds left behind by a server that
-	// failed to load its map breaks the client's static actors in the specs after it).
-	It("restores cvars when setup stopped before the worlds", [this]()
-	{
-		const int32 FrameModel = GetIntCVar(TEXT("cadence.FrameModel"));
-		ApplyVariableTickCVars(Fixture.CVars);
-		TestEqual(TEXT("cadence.FrameModel is 1 after the cvars"), GetIntCVar(TEXT("cadence.FrameModel")), 1);
-		Fixture.TearDown();
-		TestEqual(TEXT("cadence.FrameModel restored"), GetIntCVar(TEXT("cadence.FrameModel")), FrameModel);
-	});
-
-	It("nested cvar overrides restore the original", [this]()
-	{
-		const int32 ResimAlways = GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways"));
-		if (!Fixture.SetUp(*this, FFixtureOptions()))
+		// A setup that stops after the cvars, before any world exists (a failed browse can't stand in: FTestWorlds left behind by a server that
+		// failed to load its map breaks the client's static actors in the specs after it).
+		It("restores cvars when setup stopped before the worlds", [this]()
 		{
-			return;
-		}
-		Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.ResimAlways"), 0);
-		TestEqual(TEXT("The caller's override wins"), GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways")), 0);
-		Fixture.TearDown();
-		TestEqual(TEXT("cadence.VariableFrame.ResimAlways back to its value before SetUp"), GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways")), ResimAlways);
+			const int32 FrameModel = GetIntCVar(TEXT("cadence.FrameModel"));
+			ApplyCadenceCVars(Fixture.CVars, CadenceMode);
+			TestEqual(TEXT("cadence.FrameModel is the mode's after the cvars"), GetIntCVar(TEXT("cadence.FrameModel")), (CadenceMode == ECadenceMode::VariableTick) ? 1 : 0);
+			Fixture.TearDown();
+			TestEqual(TEXT("cadence.FrameModel restored"), GetIntCVar(TEXT("cadence.FrameModel")), FrameModel);
+		});
+
+		It("nested cvar overrides restore the original", [this]()
+		{
+			const int32 ResimAlways = GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways"));
+			if (!Fixture.SetUp(*this, FixtureOptions()))
+			{
+				return;
+			}
+			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.ResimAlways"), 0);
+			TestEqual(TEXT("The caller's override wins"), GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways")), 0);
+			Fixture.TearDown();
+			TestEqual(TEXT("cadence.VariableFrame.ResimAlways back to its value before SetUp"), GetIntCVar(TEXT("cadence.VariableFrame.ResimAlways")), ResimAlways);
+		});
+
+		It("ticks the server alone", [this]()
+		{
+			FFixtureOptions Options = FixtureOptions();
+			Options.bConnectClient = false;
+			if (!Fixture.SetUp(*this, Options))
+			{
+				return;
+			}
+			Fixture.Tick(10);
+			const UWorld* ServerWorld = Fixture.ServerContext.World;
+			if (ServerWorld == nullptr)
+			{
+				AddError(TEXT("No server world"));
+				return;
+			}
+			TestTrue(TEXT("The server world advanced"), ServerWorld->GetTimeSeconds() > 0.0);
+			TestNull(TEXT("No client world"), Fixture.ClientContext.World);
+		});
+
+		It("ticks global systems once per frame", [this]()
+		{
+			if (!Fixture.SetUp(*this, FixtureOptions()))
+			{
+				return;
+			}
+			FCountingTickable Counter;
+			Fixture.Tick(1);
+			TestEqual(TEXT("Fixture.Tick ticks a global system once"), Counter.NumTicks, 1);
+			TickFrame(*Fixture.TestWorld, Fixture.ServerContext.World, Fixture.ClientContext.World, 0, Fixture.TestWorld->GetTickDeltaSeconds());
+			TestEqual(TEXT("TickFrame ticks a global system once"), Counter.NumTicks, 2);
+		});
+
+		It("broadcasts the global tick delegates once per frame, also when frames nest", [this]()
+		{
+			if (!Fixture.SetUp(*this, FixtureOptions()))
+			{
+				return;
+			}
+			UE::Net::FTestWorlds& TestWorld = *Fixture.TestWorld;
+			int32 NumPre = 0;
+			int32 NumPost = 0;
+			const FDelegateHandle PreHandle = TestWorld.PreGlobalTickDelegate.AddLambda([&NumPre](float) { ++NumPre; });
+			const FDelegateHandle PostHandle = TestWorld.PostGlobalTickDelegate.AddLambda([&NumPost](float) { ++NumPost; });
+			FCountingTickable Counter;
+
+			Fixture.Tick(1);
+			TestEqual(TEXT("One pre-tick broadcast per fixture frame"), NumPre, 1);
+			TestEqual(TEXT("One post-tick broadcast per fixture frame"), NumPost, 1);
+
+			const UWorld* ServerWorld = Fixture.ServerContext.World;
+			const double ServerTimeBefore = ServerWorld ? ServerWorld->GetTimeSeconds() : 0.0;
+			// 0.05 s: at least one sub-tick under Fixed Tick (1/30 s step), where a 16.6 ms frame may run none.
+			TestWorld.SetTickInSeconds(0.05f);
+			TestWorld.TickGlobalSystems([&TestWorld]()
+			{
+				TestWorld.TickGlobalSystems([&TestWorld]()
+				{
+					TestWorld.TickServer();
+					TestWorld.TickClients();
+				});
+			});
+			TestEqual(TEXT("A nested frame adds one pre-tick broadcast"), NumPre, 2);
+			TestEqual(TEXT("A nested frame adds one post-tick broadcast"), NumPost, 2);
+			TestEqual(TEXT("A nested frame ticks a global system once"), Counter.NumTicks, 2);
+			TestTrue(TEXT("The nested frame's ticks ran"), ServerWorld != nullptr && ServerWorld->GetTimeSeconds() > ServerTimeBefore);
+
+			TestWorld.PreGlobalTickDelegate.Remove(PreHandle);
+			TestWorld.PostGlobalTickDelegate.Remove(PostHandle);
+		});
+
+		It("TickFrame advances the worlds by its delta", [this]()
+		{
+			FFixtureOptions Options = FixtureOptions();
+			Options.bConnectClient = false;
+			if (!Fixture.SetUp(*this, Options))
+			{
+				return;
+			}
+			Fixture.Tick(10);
+			const UWorld* ServerWorld = Fixture.ServerContext.World;
+			if (ServerWorld == nullptr)
+			{
+				AddError(TEXT("No server world"));
+				return;
+			}
+			const double Before = ServerWorld->GetTimeSeconds();
+			TickFrame(*Fixture.TestWorld, Fixture.ServerContext.World, nullptr, 0, 0.05f);
+			const double Advance = ServerWorld->GetTimeSeconds() - Before;
+			if (CadenceMode == ECadenceMode::FixedTick)
+			{
+				// Fixed Tick runs whole steps of cadence.FixedDeltaTime out of the accumulated frame time, so the carry from the earlier frames can add one.
+				const IConsoleVariable* StepCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("cadence.FixedDeltaTime"));
+				if (!TestNotNull(TEXT("cadence.FixedDeltaTime exists"), StepCVar))
+				{
+					return;
+				}
+				const double Step = StepCVar->GetFloat();
+				const double Steps = Advance / Step;
+				TestTrue(TEXT("The server world advanced by whole fixed steps"), FMath::IsNearlyEqual(Steps, FMath::RoundToDouble(Steps), 0.01));
+				TestTrue(TEXT("The server world advanced within one fixed step of the frame's delta"), FMath::Abs(Advance - 0.05) < Step + 0.001);
+			}
+			else
+			{
+				TestEqual(TEXT("The server world advanced by the frame's delta"), Advance, 0.05, 0.001);
+			}
+		});
 	});
 
 	It("a missing cvar is a no-op", [this]()
@@ -192,94 +299,6 @@ void FCadenceTestWorldsSpec::Define()
 			Cumulative->Set(*Before, ECVF_SetByCode);
 		}
 		TestEqual(TEXT("Back to its value before the spec"), Cumulative->GetString(), Before);
-	});
-
-	It("ticks the server alone", [this]()
-	{
-		FFixtureOptions Options;
-		Options.bConnectClient = false;
-		if (!Fixture.SetUp(*this, Options))
-		{
-			return;
-		}
-		Fixture.Tick(10);
-		const UWorld* ServerWorld = Fixture.ServerContext.World;
-		if (ServerWorld == nullptr)
-		{
-			AddError(TEXT("No server world"));
-			return;
-		}
-		TestTrue(TEXT("The server world advanced"), ServerWorld->GetTimeSeconds() > 0.0);
-		TestNull(TEXT("No client world"), Fixture.ClientContext.World);
-	});
-
-	It("ticks global systems once per frame", [this]()
-	{
-		if (!Fixture.SetUp(*this, FFixtureOptions()))
-		{
-			return;
-		}
-		FCountingTickable Counter;
-		Fixture.Tick(1);
-		TestEqual(TEXT("Fixture.Tick ticks a global system once"), Counter.NumTicks, 1);
-		TickFrame(*Fixture.TestWorld, Fixture.ServerContext.World, Fixture.ClientContext.World, 0, Fixture.TestWorld->GetTickDeltaSeconds());
-		TestEqual(TEXT("TickFrame ticks a global system once"), Counter.NumTicks, 2);
-	});
-
-	It("broadcasts the global tick delegates once per frame, also when frames nest", [this]()
-	{
-		if (!Fixture.SetUp(*this, FFixtureOptions()))
-		{
-			return;
-		}
-		UE::Net::FTestWorlds& TestWorld = *Fixture.TestWorld;
-		int32 NumPre = 0;
-		int32 NumPost = 0;
-		const FDelegateHandle PreHandle = TestWorld.PreGlobalTickDelegate.AddLambda([&NumPre](float) { ++NumPre; });
-		const FDelegateHandle PostHandle = TestWorld.PostGlobalTickDelegate.AddLambda([&NumPost](float) { ++NumPost; });
-		FCountingTickable Counter;
-
-		Fixture.Tick(1);
-		TestEqual(TEXT("One pre-tick broadcast per fixture frame"), NumPre, 1);
-		TestEqual(TEXT("One post-tick broadcast per fixture frame"), NumPost, 1);
-
-		const UWorld* ServerWorld = Fixture.ServerContext.World;
-		const double ServerTimeBefore = ServerWorld ? ServerWorld->GetTimeSeconds() : 0.0;
-		TestWorld.TickGlobalSystems([&TestWorld]()
-		{
-			TestWorld.TickGlobalSystems([&TestWorld]()
-			{
-				TestWorld.TickServer();
-				TestWorld.TickClients();
-			});
-		});
-		TestEqual(TEXT("A nested frame adds one pre-tick broadcast"), NumPre, 2);
-		TestEqual(TEXT("A nested frame adds one post-tick broadcast"), NumPost, 2);
-		TestEqual(TEXT("A nested frame ticks a global system once"), Counter.NumTicks, 2);
-		TestTrue(TEXT("The nested frame's ticks ran"), ServerWorld != nullptr && ServerWorld->GetTimeSeconds() > ServerTimeBefore);
-
-		TestWorld.PreGlobalTickDelegate.Remove(PreHandle);
-		TestWorld.PostGlobalTickDelegate.Remove(PostHandle);
-	});
-
-	It("TickFrame advances the worlds by its delta", [this]()
-	{
-		FFixtureOptions Options;
-		Options.bConnectClient = false;
-		if (!Fixture.SetUp(*this, Options))
-		{
-			return;
-		}
-		Fixture.Tick(10);
-		const UWorld* ServerWorld = Fixture.ServerContext.World;
-		if (ServerWorld == nullptr)
-		{
-			AddError(TEXT("No server world"));
-			return;
-		}
-		const double Before = ServerWorld->GetTimeSeconds();
-		TickFrame(*Fixture.TestWorld, Fixture.ServerContext.World, nullptr, 0, 0.05f);
-		TestEqual(TEXT("The server world advanced by the frame's delta"), ServerWorld->GetTimeSeconds() - Before, 0.05, 0.001);
 	});
 
 	It("same seed gives the same frame times and network ticks", [this]()

@@ -6,7 +6,7 @@ using { /Verse.org/Simulation }
 
 # Predicts probe for the TickEvents automation specs.
 # When it begins simulating it subscribes three handlers to TickEvents.PrePhysics: a <predicts> one the specs can cancel,
-# a <dictates> one, and a <predicts> heartbeat that keeps writing a <predicts> var,
+# a <dictates> one that nudges a <predicts> var every tenth frame, and a <predicts> heartbeat that keeps writing a <predicts> var,
 # so a client under Cadence keeps receiving authoritative states to resimulate from.
 # A <predicts> handler on TickEvents.PostPhysics must run after the PrePhysics ones on a replayed frame, as the engine does.
 # The native recorders log every run with its side, whether its frame was a resimulation and that world's simulation frame.
@@ -18,6 +18,11 @@ predicts_tick_events_probe<native><epic_internal> := class<final_super>(componen
 
     var TickCount<predicts>:int = 0
     var Heartbeat<predicts>:int = 0
+
+    # Bumped by the server-only dictates handler every tenth run: state the client cannot predict, as gameplay changes it under the client,
+    # so a client under Fixed Tick, which corrects only a misprediction, keeps getting replays; Variable Tick replays every received state anyway.
+    var ServerNudges<predicts>:int = 0
+    var DictatesRuns<private>:int = 0
 
     var PredictsCancelable<private>:?cancelable = false
     var SecondPredictsCancelable<private>:?cancelable = false
@@ -81,6 +86,9 @@ predicts_tick_events_probe<native><epic_internal> := class<final_super>(componen
         RecordHeartbeatRun()
 
     OnTickDictates(DeltaTime:float):void =
+        set DictatesRuns += 1
+        if (Mod[DictatesRuns, 10] = 0):
+            set ServerNudges += 1
         RecordDictatesRun()
 
     OnTickPost(DeltaTime:float)<predicts>:void =
