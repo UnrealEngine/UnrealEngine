@@ -380,6 +380,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bIsNaniteMesh(false)
 ,	bIsAlwaysVisible(false)
 ,	bIsHeterogeneousVolume(false)
+,	bIsInstancedStaticMesh(InProxyDesc.bIsInstancedStaticMesh)
 ,	bIsHierarchicalInstancedStaticMesh(false)
 ,	bIsLandscapeGrass(false)
 ,	bAllVertexFactoriesSupportGPUScene(false)
@@ -1908,6 +1909,13 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetRayTracingPrimitiveFlags()
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
+	static const auto RayTracingISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedStaticMeshes"));
+
+	if (bIsInstancedStaticMesh && RayTracingISMCVar && RayTracingISMCVar->GetValueOnRenderThread() <= 0)
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
 	static const auto RayTracingHISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.HierarchicalInstancedStaticMesh"));
 
 	if (bIsHierarchicalInstancedStaticMesh && RayTracingHISMCVar && RayTracingHISMCVar->GetValueOnRenderThread() <= 0)
@@ -1975,6 +1983,14 @@ ERayTracingProxyType FPrimitiveSceneProxy::GetRayTracingProxyType() const
 	if (bIsStaticMesh || bIsNaniteMesh)
 	{
 		EnumAddFlags(ProxyType, ERayTracingProxyType::StaticMesh);
+	}
+	if (bIsNaniteMesh)
+	{
+		EnumAddFlags(ProxyType, ERayTracingProxyType::NaniteProxy);
+	}
+	if (bIsInstancedStaticMesh)
+	{
+		EnumAddFlags(ProxyType, ERayTracingProxyType::InstancedStaticMesh);
 	}
 	if (bIsHierarchicalInstancedStaticMesh)
 	{
