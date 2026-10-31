@@ -301,8 +301,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
+		// The fill and copy helpers below write exactly Buffer.Num() items: the destination sets the count, so it can't overrun.
+		// They read their source unchecked: the accessor has passed FAccessor::IsValid() first (see PrepareArray).
 		template<typename ItemType, uint32 ItemElementCount>
-		void CopyWithoutConversion(const uint32 ByteStride, const FAccessor::EComponentType ComponentType, bool bNormalized, const uint32 Count, const FBufferView& BufferView, const uint64 ByteOffset, ItemType* Buffer)
+		void CopyWithoutConversion(const uint32 ByteStride, const FAccessor::EComponentType ComponentType, bool bNormalized, const FBufferView& BufferView, const uint64 ByteOffset, TArrayView<ItemType> Buffer)
 		{
 			if (!BufferView.IsValid())
 			{
@@ -310,13 +312,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return;
 			}
 
+			const uint32 Count = Buffer.Num();
+
 			// Stride equals item size => use simpler copy
 			if ((ByteStride == 0) || ByteStride == sizeof(ItemType))
 			{
-				const void* Src = BufferView.DataAt((0 * ByteStride) + ByteOffset);
+				const void* Src = BufferView.DataAt(ByteOffset);
 				if (ComponentType == FAccessor::EComponentType::F32)
 				{
-					memcpy(Buffer, Src, Count * sizeof(ItemType));
+					memcpy(Buffer.GetData(), Src, Count * sizeof(ItemType));
 					return;
 				}
 			}
@@ -349,18 +353,33 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				//Copy can be called for when BufferView is not set, but Sparse is used.
 				return;
 			}
-			CopyWithoutConversion<ItemType, ItemElementCount>(Accessor.ByteStride, Accessor.ComponentType, Accessor.bNormalized, Accessor.Count, Accessor.BufferView, Accessor.ByteOffset, Buffer);
+			CopyWithoutConversion<ItemType, ItemElementCount>(Accessor.ByteStride, Accessor.ComponentType, Accessor.bNormalized, Accessor.BufferView, Accessor.ByteOffset, MakeArrayView(Buffer, static_cast<int32>(Accessor.Count)));
 		}
 
-		bool FillFloatArray(bool bNormalized, const FBufferView& BufferView, const uint64 ByteOffset, FAccessor::EComponentType ComponentType, const uint32 ByteStride, const uint32 Count, float* Buffer)
+		// Entry check of the array getters, which fill Buffer's Count items. Buffer is zeroed when there is nothing to read (an invalid
+		// accessor) and when only the sparse update writes (no bufferView: the base values are zeros, glTF 2.0, Sparse Accessors).
+		// Returns whether the accessor may be read.
+		template<typename ItemType>
+		bool PrepareArray(const FAccessor& Accessor, ItemType* Buffer)
 		{
+			const bool bValid = Accessor.IsValid();
+			if (!bValid || !Accessor.BufferView.IsValid())
+			{
+				FMemory::Memzero(Buffer, sizeof(ItemType) * Accessor.Count);
+			}
+			return bValid;
+		}
+
+		bool FillFloatArray(bool bNormalized, const FBufferView& BufferView, const uint64 ByteOffset, FAccessor::EComponentType ComponentType, const uint32 ByteStride, TArrayView<float> Buffer)
+		{
+			const uint32 Count = Buffer.Num();
 			if (!bNormalized)
 			{
-				const uint8* Src = BufferView.DataAt((0 * ByteStride) + ByteOffset);
+				const uint8* Src = BufferView.DataAt(ByteOffset);
 				switch (ComponentType)
 				{
 				case FAccessor::EComponentType::F32:
-					memcpy(Buffer, Src, Count * sizeof(float));
+					memcpy(Buffer.GetData(), Src, Count * sizeof(float));
 					return true;
 				default:
 					break;
@@ -371,8 +390,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Stride equals item size => use simpler copy
 				if ((ByteStride == 0) || ByteStride == sizeof(float))
 				{
-					const uint8* Src = BufferView.DataAt((0 * ByteStride) + ByteOffset);
-					CopyNormalizedFloat(Buffer, Src, ComponentType, Count);
+					const uint8* Src = BufferView.DataAt(ByteOffset);
+					CopyNormalizedFloat(Buffer.GetData(), Src, ComponentType, Count);
 				}
 				else
 				{
@@ -388,19 +407,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return false;
 		}
 
-		bool FillUnsignedIntArray(const FBufferView& BufferView, const uint64 ByteOffset, FAccessor::EComponentType ComponentType, const uint32 Count, uint32* Buffer)
+		bool FillUnsignedIntArray(const FBufferView& BufferView, const uint64 ByteOffset, FAccessor::EComponentType ComponentType, TArrayView<uint32> Buffer)
 		{
+			const uint32 Count = Buffer.Num();
 			const uint8* Src = BufferView.DataAt(ByteOffset);
 			switch (ComponentType)
 			{
 				case FAccessor::EComponentType::U8:
-					Copy(Buffer, reinterpret_cast<const uint8*>(Src), Count);
+					Copy(Buffer.GetData(), reinterpret_cast<const uint8*>(Src), Count);
 					return true;
 				case FAccessor::EComponentType::U16:
-					Copy(Buffer, reinterpret_cast<const uint16*>(Src), Count);
+					Copy(Buffer.GetData(), reinterpret_cast<const uint16*>(Src), Count);
 					return true;
 				case FAccessor::EComponentType::U32:
-					memcpy(Buffer, Src, Count * sizeof(uint32));
+					memcpy(Buffer.GetData(), Src, Count * sizeof(uint32));
 					return true;
 				default:
 					return false;
@@ -411,9 +431,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			TArray<uint32> ValueBuffer;
 
-			ValueBuffer.SetNumUninitialized(Count, EAllowShrinking::No);
+			// Zeroed, so a component type FillUnsignedIntArray can't read leaves zeros rather than uninitialized memory.
+			ValueBuffer.SetNumZeroed(Count, EAllowShrinking::No);
 
-			FillUnsignedIntArray(BufferView, ByteOffset, ComponentType, Count, ValueBuffer.GetData());
+			FillUnsignedIntArray(BufferView, ByteOffset, ComponentType, ValueBuffer);
 
 			return ValueBuffer;
 		}
@@ -775,6 +796,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	//Sparse related helpers:
+	// Sparse values are tightly packed (glTF 2.0, Sparse Accessors: their buffer view has no byteStride) and ordered like the sparse
+	// indices, so a replacement is read at its position in the sparse arrays, with ElementSize as the stride.
 	void FAccessor::UpdateUnsignedIntWithSparse(uint32 Index, uint32& Data) const
 	{
 		if (Sparse.bHasSparse)
@@ -784,7 +807,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (SparseArrayIndex != INDEX_NONE)
 			{
 				uint32 Buffer;
-				if (AcquireUnsignedInt(Index, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ByteStride, ComponentType, Buffer))
+				if (AcquireUnsignedInt(SparseArrayIndex, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ElementSize, ComponentType, Buffer))
 				{
 					Data = Buffer;
 				}
@@ -800,7 +823,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (SparseArrayIndex != INDEX_NONE)
 			{
 				uint16 Buffer[4];
-				if (AcquireUnsignedInt16x4(Index, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ByteStride, ComponentType, Buffer))
+				if (AcquireUnsignedInt16x4(SparseArrayIndex, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ElementSize, ComponentType, Buffer))
 				{
 					Data[0] = Buffer[0];
 					Data[1] = Buffer[1];
@@ -820,7 +843,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (SparseArrayIndex != INDEX_NONE)
 			{
 				float Buffer;
-				if (AcquireFloat(Index, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ByteStride, ComponentType, Buffer))
+				if (AcquireFloat(SparseArrayIndex, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ElementSize, ComponentType, Buffer))
 				{
 					Data = Buffer;
 				}
@@ -836,7 +859,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (SparseArrayIndex != INDEX_NONE)
 			{
 				FVector2D Buffer;
-				if (AcquireVec2(Index, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ByteStride, ComponentType, bNormalized, Buffer))
+				if (AcquireVec2(SparseArrayIndex, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ElementSize, ComponentType, bNormalized, Buffer))
 				{
 					Data = Buffer;
 				}
@@ -852,7 +875,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (SparseArrayIndex != INDEX_NONE)
 			{
 				FVector Buffer;
-				if (AcquireVec3(Index, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ByteStride, ComponentType, bNormalized, Buffer))
+				if (AcquireVec3(SparseArrayIndex, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ElementSize, ComponentType, bNormalized, Buffer))
 				{
 					Data = Buffer;
 				}
@@ -868,7 +891,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (SparseArrayIndex != INDEX_NONE)
 			{
 				FVector4 Buffer;
-				if (AcquireVec4(Index, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ByteStride, ComponentType, bNormalized, Buffer))
+				if (AcquireVec4(SparseArrayIndex, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ElementSize, ComponentType, bNormalized, Buffer))
 				{
 					Data = Buffer;
 				}
@@ -885,7 +908,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (SparseArrayIndex != INDEX_NONE)
 			{
 				FMatrix Buffer;
-				if (AcquireMat4(Index, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ByteStride, ComponentType, Buffer))
+				if (AcquireMat4(SparseArrayIndex, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ElementSize, ComponentType, Buffer))
 				{
 					Data = Buffer;
 				}
@@ -902,7 +925,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TArray<float> ValueBuffer;
 			ValueBuffer.SetNumUninitialized(Sparse.Count, EAllowShrinking::No);
 
-			if (FillFloatArray(bNormalized, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ComponentType, ByteStride, Sparse.Count, ValueBuffer.GetData()))
+			if (FillFloatArray(bNormalized, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ComponentType, ElementSize, ValueBuffer))
 			{
 				for (size_t Index = 0; Index < Sparse.Count; Index++)
 				{
@@ -926,12 +949,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TArray<uint32> ValueBuffer;
 			ValueBuffer.SetNumUninitialized(Sparse.Count, EAllowShrinking::No);
 
-			if (FillUnsignedIntArray(Sparse.Values.BufferView, Sparse.Values.ByteOffset, ComponentType, Count, ValueBuffer.GetData()))
+			if (FillUnsignedIntArray(Sparse.Values.BufferView, Sparse.Values.ByteOffset, ComponentType, ValueBuffer))
 			{
 				for (size_t Index = 0; Index < Sparse.Count; Index++)
 				{
 					const uint32 SparseIndex = IndicesData[Index];
-					const float SparseValue = ValueBuffer[Index];
+					const uint32 SparseValue = ValueBuffer[Index];
 
 					if (SparseIndex < Count)
 					{
@@ -952,7 +975,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TArray<ItemType> ValueBuffer;
 			ValueBuffer.SetNumUninitialized(Sparse.Count, EAllowShrinking::No);
 
-			CopyWithoutConversion<ItemType, ItemElementCount>(ByteStride, ComponentType, bNormalized, Sparse.Count, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ValueBuffer.GetData());
+			CopyWithoutConversion<ItemType, ItemElementCount>(ElementSize, ComponentType, bNormalized, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ValueBuffer);
 
 			for (size_t Index = 0; Index < Sparse.Count; Index++)
 			{
@@ -1037,6 +1060,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (Sparse.Count > 0)
 			{
+				// Sparse indices are unsigned integers (glTF 2.0, accessor.sparse.indices.componentType).
+				if (Sparse.Indices.ComponentType != EComponentType::U8
+					&& Sparse.Indices.ComponentType != EComponentType::U16
+					&& Sparse.Indices.ComponentType != EComponentType::U32)
+				{
+					return false;
+				}
+
 				const uint32 IndicesElementSize = ComponentSize[(int)Sparse.Indices.ComponentType];
 				if (!Sparse.Indices.BufferView.HasCapacityFor(Sparse.Count, Sparse.Indices.ByteOffset, IndicesElementSize, IndicesElementSize))
 				{
@@ -1108,7 +1139,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Type == EType::Scalar && !bNormalized)
 			{
-				uint32 Buffer;
+				// Without a bufferView only the sparse update writes Buffer, and the elements it doesn't replace are zeros (glTF 2.0, Sparse Accessors).
+				uint32 Buffer = 0;
 				if (!BufferView.IsValid() || AcquireUnsignedInt(Index, BufferView, ByteOffset, ByteStride, ComponentType, Buffer))
 				{
 					UpdateUnsignedIntWithSparse(Index, Buffer);
@@ -1129,6 +1161,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Type == EType::Vec4 && !bNormalized)
 			{
+				Values[0] = Values[1] = Values[2] = Values[3] = 0;
 				if (!BufferView.IsValid() || AcquireUnsignedInt16x4(Index, BufferView, ByteOffset, ByteStride, ComponentType, Values))
 				{
 					UpdateUnsignedInt16x4WithSparse(Index, Values);
@@ -1147,7 +1180,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Type == EType::Scalar && !bNormalized)
 			{
-				float Buffer;
+				float Buffer = 0.f;
 				if (!BufferView.IsValid() || AcquireFloat(Index, BufferView, ByteOffset, ByteStride, ComponentType, Buffer))
 				{
 					UpdateFloatWithSparse(Index, Buffer);
@@ -1172,7 +1205,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Type == EType::Vec2)  // strict format match, unlike GPU shader fetch
 			{
-				FVector2D Buffer;
+				FVector2D Buffer = FVector2D::ZeroVector;
 				if (!BufferView.IsValid() || AcquireVec2(Index, BufferView, ByteOffset, ByteStride, ComponentType, bNormalized, Buffer))
 				{
 					UpdateVec2WithSparse(Index, Buffer);
@@ -1197,7 +1230,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Type == EType::Vec3)  // strict format match, unlike GPU shader fetch
 			{
-				FVector Buffer;
+				FVector Buffer = FVector::ZeroVector;
 				if (!BufferView.IsValid() || AcquireVec3(Index, BufferView, ByteOffset, ByteStride, ComponentType, bNormalized, Buffer))
 				{
 					UpdateVec3WithSparse(Index, Buffer);
@@ -1222,7 +1255,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Type == EType::Vec4)  // strict format match, unlike GPU shader fetch
 			{
-				FVector4 Buffer;
+				// Not FVector4(), whose W is 1.
+				FVector4 Buffer(ForceInitToZero);
 				if (!BufferView.IsValid() || AcquireVec4(Index, BufferView, ByteOffset, ByteStride, ComponentType, bNormalized, Buffer))
 				{
 					UpdateVec4WithSparse(Index, Buffer);
@@ -1243,7 +1277,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Type == EType::Mat4)  // strict format match, unlike GPU shader fetch
 			{
-				FMatrix Buffer;
+				FMatrix Buffer(ForceInitToZero);
 				if (!BufferView.IsValid() || AcquireMat4(Index, BufferView, ByteOffset, ByteStride, ComponentType, Buffer))
 				{
 					UpdateMat4WithSparse(Index, Buffer);
@@ -1258,9 +1292,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FAccessor::GetUnsignedIntArray(uint32* Buffer) const
 	{
+		if (!PrepareArray(*this, Buffer))
+		{
+			return;
+		}
+
 		if (Type == EType::Scalar && !bNormalized)
 		{
-			if (!BufferView.IsValid() || FillUnsignedIntArray(BufferView, ByteOffset, ComponentType, Count, Buffer))
+			if (!BufferView.IsValid() || FillUnsignedIntArray(BufferView, ByteOffset, ComponentType, MakeArrayView(Buffer, static_cast<int32>(Count))))
 			{
 				UpdateUnsignedIntArrayWithSparse(Buffer);
 				return;
@@ -1272,9 +1311,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FAccessor::GetFloatArray(float* Buffer) const
 	{
+		if (!PrepareArray(*this, Buffer))
+		{
+			return;
+		}
+
 		if (Type == EType::Scalar)
 		{
-			if (!BufferView.IsValid() || FillFloatArray(bNormalized, BufferView, ByteOffset, ComponentType, ByteStride, Count, Buffer))
+			if (!BufferView.IsValid() || FillFloatArray(bNormalized, BufferView, ByteOffset, ComponentType, ByteStride, MakeArrayView(Buffer, static_cast<int32>(Count))))
 			{
 				UpdateFloatArrayWithSparse(Buffer);
 				return;
@@ -1286,7 +1330,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FAccessor::GetVec2Array(FVector2f* Buffer) const
 	{
-		if (!ensure(Type == EType::Vec2))
+		if (!PrepareArray(*this, Buffer) || !ensure(Type == EType::Vec2))
 		{
 			return;
 		}
@@ -1296,7 +1340,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FAccessor::GetVec3Array(FVector3f* Buffer) const
 	{
-		if (!ensure(Type == EType::Vec3))
+		if (!PrepareArray(*this, Buffer) || !ensure(Type == EType::Vec3))
 		{
 			return;
 		}
@@ -1306,7 +1350,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FAccessor::GetVec4Array(FVector4f* Buffer) const
 	{
-		if (!ensure(Type == EType::Vec4))
+		if (!PrepareArray(*this, Buffer) || !ensure(Type == EType::Vec4))
 		{
 			return;
 		}
@@ -1316,12 +1360,35 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FAccessor::GetMat4Array(FMatrix44f* Buffer) const
 	{
+		if (!PrepareArray(*this, Buffer))
+		{
+			return;
+		}
+
 		if (Type == EType::Mat4 && ComponentType == EComponentType::F32)  // strict format match, unlike GPU shader fetch
 		{
-			for (uint32 Index = 0; Index < Count; ++Index)
+			if (BufferView.IsValid())
 			{
-				const void* Pointer = DataAt(Index);
-				Buffer[Index]       = FMatrix44f(GetMatrix(Pointer));
+				for (uint32 Index = 0; Index < Count; ++Index)
+				{
+					const void* Pointer = DataAt(Index);
+					Buffer[Index]       = FMatrix44f(GetMatrix(Pointer));
+				}
+			}
+
+			// Read through AcquireMat4, like UpdateMat4WithSparse: it converts glTF's column-major layout, which UpdateArrayWithSparse's copy wouldn't.
+			if (Sparse.bHasSparse && Sparse.Count)
+			{
+				const TArray<uint32> IndicesData = AcquireUnsignedIntArray(Sparse.Count, Sparse.Indices.BufferView, Sparse.Indices.ByteOffset, Sparse.Indices.ComponentType);
+				for (uint32 SparseArrayIndex = 0; SparseArrayIndex < Sparse.Count; ++SparseArrayIndex)
+				{
+					FMatrix Matrix;
+					if (IndicesData[SparseArrayIndex] < Count
+						&& AcquireMat4(SparseArrayIndex, Sparse.Values.BufferView, Sparse.Values.ByteOffset, ElementSize, ComponentType, Matrix))
+					{
+						Buffer[IndicesData[SparseArrayIndex]] = FMatrix44f(Matrix);
+					}
+				}
 			}
 			return;
 		}

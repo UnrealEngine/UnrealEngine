@@ -337,6 +337,22 @@ namespace GLTF
 	{
 		uint32 AccessorIndex = Asset->Accessors.Num();
 
+		// Like an accessor whose own bufferView doesn't exist, one whose sparse indices or values reference a missing bufferView is left invalid.
+		// Checked against Asset->BufferViews rather than BufferViewCount: only the views that were set up can be referenced.
+		auto HasSparseBufferViews = [this, AccessorIndex](uint32 IndicesBufferViewIdx, uint32 ValuesBufferViewIdx)
+		{
+			const uint32 BufferViewNum = static_cast<uint32>(Asset->BufferViews.Num());
+			if (IndicesBufferViewIdx < BufferViewNum && ValuesBufferViewIdx < BufferViewNum)
+			{
+				return true;
+			}
+
+			Messages.Emplace(EMessageSeverity::Warning, FText::Format(LOCTEXT("SparseBufferViewMissing",
+				"Accessor[{0}] has sparse indices or values whose bufferView doesn't exist, and is ignored."),
+				AccessorIndex));
+			return false;
+		};
+
 		const uint32 BufferViewIdx = GetUnsignedInt(Object, TEXT("bufferView"), BufferViewCount);
 		if (BufferViewIdx < BufferViewCount)  // must be true
 		{
@@ -362,12 +378,19 @@ namespace GLTF
 				const uint32 ValuesBufferViewIdx = GetUnsignedInt(ValuesObject, TEXT("bufferView"), BufferViewCount);
 				const uint64 ValuesByteOffset = GetUnsignedInt64(ValuesObject, TEXT("byteOffset"), 0);
 
-				Asset->Accessors.Emplace(AccessorIndex,
-					Asset->BufferViews[BufferViewIdx], ByteOffset, 
-					Count, Type, CompType, Normalized,
-					FAccessor::FSparse(SparseCount, 
-						Asset->BufferViews[IndicesBufferViewIdx], IndicesByteOffset, IndicesCompType,
-						Asset->BufferViews[ValuesBufferViewIdx], ValuesByteOffset));
+				if (HasSparseBufferViews(IndicesBufferViewIdx, ValuesBufferViewIdx))
+				{
+					Asset->Accessors.Emplace(AccessorIndex,
+						Asset->BufferViews[BufferViewIdx], ByteOffset,
+						Count, Type, CompType, Normalized,
+						FAccessor::FSparse(SparseCount,
+							Asset->BufferViews[IndicesBufferViewIdx], IndicesByteOffset, IndicesCompType,
+							Asset->BufferViews[ValuesBufferViewIdx], ValuesByteOffset));
+				}
+				else
+				{
+					Asset->Accessors.AddDefaulted();
+				}
 			}
 			else
 			{
@@ -405,11 +428,18 @@ namespace GLTF
 					const uint32 ValuesBufferViewIdx = GetUnsignedInt(ValuesObject, TEXT("bufferView"), BufferViewCount);
 					const uint64 ValuesByteOffset = GetUnsignedInt64(ValuesObject, TEXT("byteOffset"), 0);
 
-					Asset->Accessors.Emplace(AccessorIndex,
-						Count, Type, CompType, Normalized,
-						FAccessor::FSparse(SparseCount,
-							Asset->BufferViews[IndicesBufferViewIdx], IndicesByteOffset, IndicesCompType,
-							Asset->BufferViews[ValuesBufferViewIdx], ValuesByteOffset));
+					if (HasSparseBufferViews(IndicesBufferViewIdx, ValuesBufferViewIdx))
+					{
+						Asset->Accessors.Emplace(AccessorIndex,
+							Count, Type, CompType, Normalized,
+							FAccessor::FSparse(SparseCount,
+								Asset->BufferViews[IndicesBufferViewIdx], IndicesByteOffset, IndicesCompType,
+								Asset->BufferViews[ValuesBufferViewIdx], ValuesByteOffset));
+					}
+					else
+					{
+						Asset->Accessors.AddDefaulted();
+					}
 				}
 				else
 				{
