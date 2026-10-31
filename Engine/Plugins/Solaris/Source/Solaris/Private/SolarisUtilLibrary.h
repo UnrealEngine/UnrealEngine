@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "BPVerseInteropConversions.h"
 #include "UObject/Object.h"
 #include "VerseString.h"
-#include <type_traits>
 
 #include "SolarisUtilLibrary.generated.h"
 
@@ -24,21 +24,28 @@ public:
 
 	UFUNCTION(CustomThunk) static bool IsNonNullObject(UObject* Object);
 
-	// Conversions at the boundary of reflected UFunction calls, one per row of FSolarisReflectedTypeConversions: the
-	// bytecode calls the UFunction, the run-time container copy calls the C++ body.
-	UFUNCTION() static FString ConvertVerseStringToFString(const verse::string& VerseString) { return VerseStringToFString(VerseString); }
-	UFUNCTION() static verse::string ConvertFStringToVerseString(const FString& String) { return FStringToVerseString(String); }
-	UFUNCTION() static int64 ConvertI32ToI64(int32 Value) { return Value; }
-	UFUNCTION() static int64 ConvertByteToI64(uint8 Value) { return Value; }
-	UFUNCTION() static int64 ConvertI8ToI64(int8 Value) { return Value; }
-	UFUNCTION() static int32 ConvertByteToI32(uint8 Value) { return Value; }
-	UFUNCTION() static double ConvertF32ToF64(float Value) { return Value; }
-	// Narrowing is unchecked: the Verse-side parameter types are range refinements, so the value is already in range.
-	UFUNCTION() static uint8 ConvertI64ToByte(int64 Value) { return static_cast<uint8>(Value); }
-	UFUNCTION() static int8 ConvertI64ToI8(int64 Value) { return static_cast<int8>(Value); }
-	UFUNCTION() static int32 ConvertI64ToI32(int64 Value) { return static_cast<int32>(Value); }
-	UFUNCTION() static uint8 ConvertI32ToByte(int32 Value) { return static_cast<uint8>(Value); }
-	UFUNCTION() static float ConvertF64ToF32(double Value) { return static_cast<float>(Value); }
+	// Conversions at the boundary of reflected UFunction calls, one per scalar row of the conversion table
+	// (Verse::BPVerseInterop, BPVerseInteropConversions.h) and way: the bytecode calls the UFunction, which applies the
+	// table's conversion. A container row has none; ConvertReflectedContainer copies its elements by the table.
+	UFUNCTION() static FString ConvertVerseStringToFString(const verse::string& VerseString) { return Verse::BPVerseInterop::Conversions::VerseStringToFString(VerseString); }
+	UFUNCTION() static verse::string ConvertFStringToVerseString(const FString& String) { return Verse::BPVerseInterop::Conversions::FStringToVerseString(String); }
+	UFUNCTION() static int64 ConvertI32ToI64(int32 Value) { return Verse::BPVerseInterop::Conversions::I32ToI64(Value); }
+	UFUNCTION() static int64 ConvertByteToI64(uint8 Value) { return Verse::BPVerseInterop::Conversions::ByteToI64(Value); }
+	UFUNCTION() static int64 ConvertI8ToI64(int8 Value) { return Verse::BPVerseInterop::Conversions::I8ToI64(Value); }
+	UFUNCTION() static int32 ConvertByteToI32(uint8 Value) { return Verse::BPVerseInterop::Conversions::ByteToI32(Value); }
+	UFUNCTION() static double ConvertF32ToF64(float Value) { return Verse::BPVerseInterop::Conversions::F32ToF64(Value); }
+	UFUNCTION() static uint8 ConvertI64ToByte(int64 Value) { return Verse::BPVerseInterop::Conversions::I64ToByte(Value); }
+	UFUNCTION() static int8 ConvertI64ToI8(int64 Value) { return Verse::BPVerseInterop::Conversions::I64ToI8(Value); }
+	UFUNCTION() static int32 ConvertI64ToI32(int64 Value) { return Verse::BPVerseInterop::Conversions::I64ToI32(Value); }
+	UFUNCTION() static uint8 ConvertI32ToByte(int32 Value) { return Verse::BPVerseInterop::Conversions::I32ToByte(Value); }
+	UFUNCTION() static float ConvertF64ToF32(double Value) { return Verse::BPVerseInterop::Conversions::F64ToF32(Value); }
+
+	/**
+	 * The Convert* UFunction above that the code generator wraps one way of a conversion table row in: UE to Verse when
+	 * bToVerse, else Verse to UE. Null for a container or an interface row, which have none: a container is copied by
+	 * ConvertReflectedContainer, an interface converted with the VM's own casts (FCodeGenerator::EmitConvertUEToVerse).
+	 */
+	static UFunction* FindConversionFunction(const Verse::BPVerseInterop::FTypeConversion& Conversion, bool bToVerse);
 	UFUNCTION(CustomThunk) static bool HasInterface(UObject* Object, UVerseClass* InterfaceClass);
 	UFUNCTION(CustomThunk) static void DynamicCastClassOrInterfaceType(UObject* Object, UVerseClass* TargetType);
 	UFUNCTION(CustomThunk) static void CallFunction();
@@ -148,91 +155,6 @@ public:
 
 private:
 	static bool ValidateInternal(FProperty* Property, const void* Data);
-};
-
-
-
-/**
- * How a value crosses between the Verse layout and the UE layout of a reflected property. Verse has a single `int`
- * (int64), a single `float` (double), its own `string`, and stores an enum value in a byte; so int32, int8, uint8,
- * float, FString and enums with an int32 or int64 storage are converted in and out, and a container of such
- * elements, an option over an object, or a set (a Verse map of its elements to the empty tuple) is copied element by
- * element. Everything else has the same layout on both sides, the storage types among them (VerseScriptReflection.cpp):
- * an FName is a `name`, an FText a `text`, a soft pointer a `soft_object_reference`, each a Verse struct laid out as the
- * value, so an element of one is copied, not converted, when its container is. So is a nullable object reference, which
- * Verse sees as `?t`: the Verse option of an object is one pointer, null when unset, the engine's own layout for `T*`.
- * One table, indexed by the UE property
- * class, names each way's USolarisUtilLibrary::Convert* function: the UFunction the code generator wraps a crossing in,
- * and its C++ body for ConvertValue to apply to the elements of a container at run time.
- */
-class FSolarisReflectedTypeConversions
-{
-public:
-	/**
-	 * One conversion between the UE layout and the Verse layout: the USolarisUtilLibrary::Convert* UFunction the
-	 * bytecode calls, and the same conversion in C++. A container has no UFunction; Invoke converts its elements. Nor
-	 * has an interface: the code generator converts one with the VM's own casts (FCodeGenerator::EmitConvertUEToVerse).
-	 */
-	struct FConversionFunc
-	{
-		using FunctionPtr = void (*)(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress);
-
-		UFunction* Function = nullptr;
-		FunctionPtr Invoke = nullptr;
-	};
-
-	/** One row of the table: a UE property class, an optional refinement of it, and each way's conversion. */
-	struct FEntry
-	{
-		FFieldClass* Class;
-		bool (*Applies)(const FProperty*); // null: every property of the class
-		FConversionFunc ToVerse;
-		FConversionFunc FromVerse;
-
-		bool IsContainer() const { return ToVerse.Function == nullptr; }
-	};
-
-	static const FSolarisReflectedTypeConversions& Get();
-
-	/** The entry for the UE property's exact class, or null when it has the same layout on both sides. */
-	const FEntry* FindEntry(const FProperty* Property) const;
-
-	const FConversionFunc* FindConversionToVerse(const FProperty* Property) const;
-	const FConversionFunc* FindConversionFromVerse(const FProperty* Property) const;
-
-	/**
-	 * Copies a value between the UE layout and the Verse layout of one property type. One of the two properties is the
-	 * UE one; the Verse layout of every converted type has no entry, so the direction is read from whichever side has one.
-	 */
-	static void ConvertValue(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress);
-
-private:
-
-	TArray<FEntry, TFixedAllocator<16>> Entries;
-
-	FSolarisReflectedTypeConversions();
-
-	// The C++ body of a USolarisUtilLibrary::Convert* UFunction as a conversion. The row already fixes the two types, so
-	// the properties go unused; the second overload deduces them from the function pointer.
-	template <auto Function>
-	static void Apply(const FProperty*, void* Destination, const FProperty*, const void* Source)
-	{
-		Apply(Function, Destination, Source);
-	}
-	template <typename ResultType, typename ArgumentType>
-	static void Apply(ResultType (*Function)(ArgumentType), void* Destination, const void* Source)
-	{
-		*static_cast<ResultType*>(Destination) = Function(*static_cast<const std::decay_t<ArgumentType>*>(Source));
-	}
-
-	// A container's elements convert one by one, each through ConvertValue.
-	static void ConvertArray(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress);
-	static void ConvertMap(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress);
-	static void ConvertOptional(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress);
-	static void ConvertSet(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress);
-	// A TScriptInterface is the object and its interface pointer; the Verse side is the object alone.
-	static void ConvertInterfaceToObject(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress);
-	static void ConvertObjectToInterface(const FProperty* Destination, void* DestinationAddress, const FProperty* Source, const void* SourceAddress);
 };
 
 #endif // WITH_VERSE_BPVM

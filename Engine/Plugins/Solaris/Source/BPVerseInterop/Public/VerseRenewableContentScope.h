@@ -4,7 +4,6 @@
 
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
-#include "VerseContentScope.h"
 #include "VerseVM/VVMContentScope.h"
 
 class UObject;
@@ -20,14 +19,7 @@ namespace Verse
 	{
 	public:
 		/** The live scope for Outer, replacing a terminated one. Outer is the scope's instantiation outer and world context. */
-		const TSharedRef<verse::FContentScope>& Get(const UObject* Outer)
-		{
-			if (!Scope.IsSet() || !Scope.GetValue()->ShouldExecuteCodeWithThisScope())
-			{
-				Scope.Emplace(verse::MakeContentScope(Outer));
-			}
-			return Scope.GetValue();
-		}
+		BPVERSEINTEROP_API const TSharedRef<verse::FContentScope>& Get(const UObject* Outer);
 
 		bool IsSet() const { return Scope.IsSet(); }
 

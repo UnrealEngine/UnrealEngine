@@ -24,6 +24,7 @@ class UVerseClass;
 class UVerseEnum;
 class UVerseFunction;
 class UVerseStruct;
+namespace Verse::BPVerseInterop { struct FReflectedOverridePlan; }
 enum class EVersePackageType : uint8;
 struct FSolPropertyGenerator;
 struct FSolarisSetCheckObject;
@@ -188,9 +189,9 @@ private:
 	// Finds (external unit, re-run) or creates the UFunction the engine dispatches to for a Verse override of a reflected UFunction: the parent's name and parameter
 	// layout, whose bytecode forwards to the Verse function (FCodeGenerator::EmitReflectedOverride).
 	UFunction* FindOrCreateReflectedOverrideUFunction(const uLang::CFunction* SemanticFunction, FSolarisScopeBindingData* OwningClassBindingData, UFunction* ParentFunction);
-	// A UFunction on OwningClass with ParentFunction's name and parameter layout, for the engine's name-based dispatch to find: the override UFunction, or an
-	// interface stub, which has no bytecode.
-	UFunction* CreateFunctionWithParentShape(UVerseClass* OwningClass, UFunction* ParentFunction, const uLang::CAstNode* Locus, bool bCanAccessEpicInternal);
+	// A UFunction on OwningClass with the plan's parent's name, parameter layout and flags, for the engine's name-based dispatch to find: the override UFunction,
+	// or an interface stub, which has no bytecode.
+	UFunction* CreateFunctionWithParentShape(UVerseClass* OwningClass, const Verse::BPVerseInterop::FReflectedOverridePlan& Plan, const uLang::CAstNode* Locus, bool bCanAccessEpicInternal);
 	// For each native function of a reflected interface the class adds and does not implement, a stub so that the native thunk is never reached through the class.
 	void StubUnimplementedReflectedInterfaceFunctions(const uLang::CClass* SemanticClass, FSolarisScopeBindingData* ClassBindingData);
 	// The ordinary (non-reflected) path of FindOrGenerateFunctionFromFunction: a Verse UFunction under its mangled name, plus the task class and init function for a coroutine.

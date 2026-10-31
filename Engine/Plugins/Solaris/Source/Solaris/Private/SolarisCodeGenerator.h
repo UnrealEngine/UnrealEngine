@@ -29,7 +29,7 @@ struct FSolarisScopeBindingData;
 struct FSolarisScopeBindingDataSimple;
 struct FSolarisFunctionBindingData;
 struct FSolarisLatentSpawnWrapper;
-namespace Verse::ScriptReflection { enum class EDelegateOperation : uint8; }
+namespace Verse::BPVerseInterop { enum class EDelegateOperation : uint8; struct FReflectedCallPlan; struct FReflectedOverridePlan; struct FReflectedPropertyPlan; struct FTypeConversion; }
 namespace uLang { class CSemanticProgram; }
 namespace uLang { struct SSignature; }
 namespace uLang { struct SBuildContext; }
@@ -154,15 +154,17 @@ public:
 	void EmitTaskInitFunction(UClass* TaskClass, bool bIsInstanceMethod);
 
 	// Emits the body of the override UFunction the engine dispatches to for a Verse override of a reflected UFunction, which
-	// has the parent's name and parameter layout and forwards to the Verse function: the parameters converted into its
-	// argument (EmitReflectedOverrideArgument), then the call with the results converted back (EmitReflectedOverrideCall);
-	// for a `<suspends>` override, `VerseFunction` is the task-init function and the body is `spawn{ Body(Argument) }`
+	// has the parent's name and parameter layout and forwards to the Verse function, as its override plan describes
+	// (Verse::BPVerseInterop::FReflectedOverridePlan): the parameters converted into its argument
+	// (EmitReflectedOverrideArgument), then the call with the results converted back (EmitReflectedOverrideCall); for a
+	// `<suspends>` override, `VerseFunction` is the task-init function and the body is `spawn{ Body(Argument) }`
 	// (EmitSpawnTrampoline).
 	void EmitReflectedOverride(UFunction* VerseFunction);
-	// The engine's parameters of the function being generated (the parent's layout) converted into a local of the Verse
-	// function's parameter type: nothing, the one input's value, or the tuple of the inputs. Null on error (reported).
-	FProperty* EmitReflectedOverrideArgument();
-	void EmitReflectedOverrideCall(UFunction* VerseFunction);
+	// The plan's arguments among the engine's parameters of the function being generated (the parent's layout) converted
+	// into a local of the Verse function's parameter type: nothing, the one input's value, or the tuple of the inputs.
+	// Null on error (reported).
+	FProperty* EmitReflectedOverrideArgument(const Verse::BPVerseInterop::FReflectedOverridePlan& Plan);
+	void EmitReflectedOverrideCall(const Verse::BPVerseInterop::FReflectedOverridePlan& Plan, UFunction* VerseFunction);
 	// Emits the body of the entry stub of a `<suspends>` RPC (FSolarisFunctionBindingData::EEntryStubKind::RpcCoroutine):
 	// `spawn{ Body(Argument) }` with the stub's own `Argument` parameter (EmitSpawnTrampoline).
 	void EmitRpcEntryStub(UFunction* TaskInitFunction);
@@ -1228,13 +1230,14 @@ private:
 	EEmitResult EmitReflectedInvocation(const uLang::CExprInvocation* Expr, const uLang::CExprIdentifierFunction& CalleeIdentifier, const FSolarisFunctionBindingData& CalleeBinding, FProperty* ResultDestination);
 	/** Writes a reflected call once the receiver and the arguments are ready, invoking EmitArguments where they go: a UFunction call, or a delegate's signature on a field. */
 	using FEmitCall = TFunctionRef<EEmitResult(FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments)>;
-	EEmitResult EmitReflectedInvocationImpl(const uLang::CExpressionBase* Locus, const uLang::CTypeBase* ResultType, bool bDecides, UFunction* UEFunction, TArrayView<const uLang::CExpressionBase* const> Arguments, const uLang::CExpressionBase* ReceiverContext, FEmitCall EmitCall, FProperty* ResultDestination);
+	/** Lowers the call Plan describes: its parameters filled from Arguments, its results packed into the Verse result. */
+	EEmitResult EmitReflectedInvocationImpl(const uLang::CExpressionBase* Locus, const uLang::CTypeBase* ResultType, const Verse::BPVerseInterop::FReflectedCallPlan& Plan, TArrayView<const uLang::CExpressionBase* const> Arguments, const uLang::CExpressionBase* ReceiverContext, FEmitCall EmitCall, FProperty* ResultDestination);
 	/** A delegate's Call: a reflected call whose callee is the signature function, made with EX_CallMulticastDelegate on the delegate field. */
 	EEmitResult EmitDelegateInvocation(const uLang::CExprInvocation* Expr, const uLang::CExprIdentifierData& DelegateField, FMulticastDelegateProperty* DelegateProperty, const uLang::CExpressionBase* Argument, FProperty* ResultDestination);
 	/** An operation on a delegate field: Call through EmitDelegateInvocation, Bind, Unbind and UnbindAll as the matching multicast delegate opcode. */
-	EEmitResult EmitDelegateOperation(const uLang::CExprInvocation* Expr, Verse::ScriptReflection::EDelegateOperation Operation, FProperty* ResultDestination);
+	EEmitResult EmitDelegateOperation(const uLang::CExprInvocation* Expr, Verse::BPVerseInterop::EDelegateOperation Operation, FProperty* ResultDestination);
 	/** The receiver of a delegate operation: a reflected multicast delegate field the operation is allowed on. Null, with a glitch, otherwise. */
-	const uLang::CExprIdentifierData* FindDelegateField(const uLang::CExpressionBase* Receiver, Verse::ScriptReflection::EDelegateOperation Operation, FMulticastDelegateProperty*& OutProperty);
+	const uLang::CExprIdentifierData* FindDelegateField(const uLang::CExpressionBase* Receiver, Verse::BPVerseInterop::EDelegateOperation Operation, FMulticastDelegateProperty*& OutProperty);
 	/** The address of a reflected property on the receiver, for the opcodes that read it through MostRecentPropertyAddress. */
 	EEmitResult EmitReflectedPropertyLValue(const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp, FProperty* Property);
 
@@ -1247,7 +1250,7 @@ private:
 	EEmitResult EmitReflectedMemberCall(UFunction* Function, const uLang::CExpressionBase* ContextExpr, FProperty* ContextTemp, TFunctionRef<EEmitResult()> EmitArguments);
 
 	// Blueprint's Get and Set nodes on a reflected class member: accessors, and the replication steps around a write.
-	EEmitResult EmitReflectedGetterRead(const uLang::CExprIdentifierData* Expr, const FProperty* Property, UFunction* Getter, FProperty* ResultDestination);
+	EEmitResult EmitReflectedGetterRead(const uLang::CExprIdentifierData* Expr, const Verse::BPVerseInterop::FReflectedPropertyPlan& Plan, FProperty* ResultDestination);
 	EEmitResult EmitReflectedMemberAssignment(const uLang::CExprAssignment* Expr, const uLang::CExprIdentifierData& Target, FProperty* Property, FProperty* ResultDestination);
 	/** A local FScriptDelegate of the given signature. */
 	FProperty* CreateDelegateTemp(UFunction* Signature);
@@ -1258,11 +1261,15 @@ private:
 	// A value crossing between Verse and a UE property whose type Verse stores differently (int32, int8, uint8, float,
 	// FString, FName, enums with a wide storage, and containers of those): wraps the operand that EmitVerseValue /
 	// EmitUEValue emits in the conversion, or emits it unchanged when the property needs none. Used for reflected call
-	// arguments, return values and fields alike. The kinds are FSolarisReflectedTypeConversions (SolarisUtilLibrary.h). A
-	// container is copied element by element by USolarisUtilLibrary::ConvertReflectedContainer; the Verse side's layout
-	// comes from the same rules that declared the property (Verse::ScriptReflection::GetVerseType).
+	// arguments, return values and fields alike. The kinds are the rows of Verse::BPVerseInterop's conversion table
+	// (BPVerseInteropConversions.h). A container is copied element by element by
+	// USolarisUtilLibrary::ConvertReflectedContainer; the Verse side's layout comes from the same rules that declared the
+	// property (Verse::ScriptReflection::GetVerseType). The overloads taking a row lower the one a plan already chose
+	// (FReflectedCallPlan, FReflectedPropertyPlan); the others look the property's row up.
 	EEmitResult EmitConvertVerseToUE(FProperty* UEProperty, TFunctionRef<EEmitResult()> EmitVerseValue);
 	EEmitResult EmitConvertUEToVerse(FProperty* UEProperty, TFunctionRef<EEmitResult()> EmitUEValue);
+	EEmitResult EmitConvertVerseToUE(FProperty* UEProperty, const Verse::BPVerseInterop::FTypeConversion* Conversion, TFunctionRef<EEmitResult()> EmitVerseValue);
+	EEmitResult EmitConvertUEToVerse(FProperty* UEProperty, const Verse::BPVerseInterop::FTypeConversion* Conversion, TFunctionRef<EEmitResult()> EmitUEValue);
 	// Converter(Value): one static conversion function around the value.
 	EEmitResult EmitTypeConversion(UFunction* Converter, TFunctionRef<EEmitResult()> EmitValue);
 	// ConvertReflectedContainer(Source, DestinationLocal, <value>): the value evaluated inline into the source's layout,

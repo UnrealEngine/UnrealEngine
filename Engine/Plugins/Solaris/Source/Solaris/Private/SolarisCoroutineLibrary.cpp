@@ -10,7 +10,7 @@
 #include "AutoRTFM.h"
 #include "Templates/UnrealTemplate.h"
 #include "SolarisLatentTask.h"
-#include "VerseScriptReflection.h"
+#include "BPVerseInteropBindingRules.h"
 #include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_VERSE_BPVM
@@ -51,7 +51,7 @@ UObject* USolarisCoroutineLibrary::TaskMake(UClass* Type, UObject* Caller, int64
 UObject* USolarisCoroutineLibrary::TaskMakeLatent(UFunction* Function, FName WorldContextParameter, UObject* Caller, int64 CallerResumeState, int64 CallerCancelState)
 {
 #if WITH_VERSE_BPVM
-	if (!Function || !Verse::LatentTask::IsLatentFunction(*Function))
+	if (!Function || !Verse::BPVerseInterop::IsLatentFunction(*Function))
 	{
 		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal, TEXT("Could not make the latent call task for `%s`."), *GetNameSafe(Function));
 		return nullptr;
@@ -135,9 +135,9 @@ DEFINE_FUNCTION(USolarisCoroutineLibrary::execTaskMakeLatent)
 			const FProperty* Parameter = *ParamIt;
 			// The world context comes by name: it is metadata, which cooked builds strip; the latent info is known by its type.
 			if (!Parameter->HasAnyPropertyFlags(CPF_ReturnParm)
-				&& Verse::ScriptReflection::IsInputParameter(Parameter)
+				&& Verse::BPVerseInterop::IsInputParameter(Parameter)
 				&& (WorldContextParameter.IsNone() || Parameter->GetFName() != WorldContextParameter)
-				&& Verse::ScriptReflection::GetHiddenParameter(*Function, *Parameter) != Verse::ScriptReflection::EHiddenParameter::LatentInfo)
+				&& Verse::BPVerseInterop::GetHiddenParameter(*Function, *Parameter) != Verse::BPVerseInterop::EHiddenParameter::LatentInfo)
 			{
 				FMemory::Free(StepInput(Parameter, Task ? Task->FindParameter(Parameter->GetFName()) : nullptr));
 			}

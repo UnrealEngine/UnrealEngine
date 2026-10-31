@@ -23,7 +23,9 @@ public class Solaris : ModuleRules
 				"VerseVMCodeGen",
 				"SolarisBridge",
 				"VersePredicts",
-				"VerseCompiler"
+				"VerseCompiler",
+				// SolarisLatentTask.h: the latent call task is the BPVerse latent bridge's waiter.
+				"BPVerseInterop"
 			}
 		);
 
