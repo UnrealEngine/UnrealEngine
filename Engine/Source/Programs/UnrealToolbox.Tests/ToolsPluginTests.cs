@@ -5,6 +5,7 @@ using System.Threading;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -21,25 +22,25 @@ namespace UnrealToolbox.Tests
 	public partial class ToolsPluginTests
 	{
 		[AvaloniaTheory]
-		[InlineData("SG1_FN-Dev-Main")]
-		[InlineData("sg1_fn-dev-main")]
+		[InlineData("WS1_Dev-Main")]
+		[InlineData("ws1_dev-main")]
 		public void WorkspaceLabelCollisionsAppendProjectNamesOnlyForDisplayedChoices(string secondWorkspaceName)
 		{
 			ToolLaunchProfile engine = CreateProfile(0, workspace: true, projectPath: "EngineTest/EngineTest.uproject");
-			ToolLaunchProfile fortnite = CreateProfile(0, workspace: true, projectPath: "FortniteGame/FortniteGame.uproject");
+			ToolLaunchProfile sampleGame = CreateProfile(0, workspace: true, projectPath: "SampleGame/SampleGame.uproject");
 			ToolLaunchProfile unique = CreateProfile(2, workspace: true, projectPath: "OtherProject/OtherProject.uproject");
 			ToolLaunchProfile ordinary = CreateProfile(3) with { Name = "Manual profile" };
 			ToolLaunchProfile undisplayed = CreateProfile(2, workspace: true, projectPath: "Hidden/Hidden.uproject");
-			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { engine, fortnite, unique, ordinary } };
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { engine, sampleGame, unique, ordinary } };
 			FakeCatalog catalog = new FakeCatalog(item)
 			{
 				WorkspaceSnapshot = new ProjectContextSnapshot
 				{
 					Contexts = new[]
 					{
-						CreateContext(fortnite, secondWorkspaceName),
+						CreateContext(sampleGame, secondWorkspaceName),
 						CreateContext(undisplayed, "Other workspace"),
-						CreateContext(engine, "SG1_FN-Dev-Main"),
+						CreateContext(engine, "WS1_Dev-Main"),
 						CreateContext(unique, "Other workspace"),
 					},
 				},
@@ -51,23 +52,36 @@ namespace UnrealToolbox.Tests
 
 			NativeMenuItem toolMenu = Assert.IsType<NativeMenuItem>(menu.Items[1]);
 			Assert.NotNull(toolMenu.Menu);
-			Assert.Equal(new[] { "SG1_FN-Dev-Main (EngineTest)", $"{secondWorkspaceName} (FortniteGame)", "Other workspace", "Manual profile" }.Select(ToolsPlugin.EscapeMenuLabel),
+			Assert.Equal(new[] { "WS1_Dev-Main (EngineTest)", $"{secondWorkspaceName} (SampleGame)", "Other workspace", "Manual profile" }.Select(ToolsPlugin.EscapeMenuLabel),
 				toolMenu.Menu.Items.Cast<NativeMenuItem>().Select(action => action.Header));
 			Assert.IsAssignableFrom<IRelayCommand>(GetProfileItem(menu).Command).Execute(null);
 			Assert.Equal(engine.Id, item.LaunchedProfileId);
 			Assert.IsAssignableFrom<IRelayCommand>(GetProfileItem(menu, 1).Command).Execute(null);
-			Assert.Equal(fortnite.Id, item.LaunchedProfileId);
+			Assert.Equal(sampleGame.Id, item.LaunchedProfileId);
 			Assert.Equal("Workspace 1", engine.Name);
-			Assert.Equal("Workspace 1", fortnite.Name);
+			Assert.Equal("Workspace 1", sampleGame.Name);
 		}
 
 		[Theory]
-		[InlineData("sam.gent_host_Fortnite+Main", "sam.gent__host__Fortnite+Main")]
+		[InlineData("user.name_host_Project+Main", "user.name__host__Project+Main")]
 		[InlineData("Main", "Main")]
 		[InlineData("__", "____")]
 		public void MenuLabelsKeepLiteralUnderscores(string label, string escaped)
 		{
-			Assert.Equal(OperatingSystem.IsMacOS() ? label : escaped, ToolsPlugin.EscapeMenuLabel(label));
+			Assert.Equal(escaped, ToolsPlugin.EscapeMenuLabel(label));
+		}
+
+		// Avalonia removes access key markers from every native menu title, including on macOS, with this internal method.
+		[Theory]
+		[InlineData("user.name_host_Project+Main")]
+		[InlineData("Main")]
+		[InlineData("__")]
+		public void MenuLabelsDisplayLiteralUnderscoresAfterAvaloniaStripsAccessKeys(string label)
+		{
+			MethodInfo? removeAccessKeyMarker = typeof(Avalonia.Controls.Primitives.AccessText).GetMethod("RemoveAccessKeyMarker", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, new[] { typeof(string) });
+			Assert.True(removeAccessKeyMarker != null, "Avalonia no longer has AccessText.RemoveAccessKeyMarker; check how macOS menu titles show underscores before changing EscapeMenuLabel.");
+
+			Assert.Equal(label, removeAccessKeyMarker.Invoke(null, new object[] { ToolsPlugin.EscapeMenuLabel(label) }));
 		}
 
 		[AvaloniaFact]
@@ -93,19 +107,19 @@ namespace UnrealToolbox.Tests
 		public void WorkspaceProjectQualifierDisappearsWhenCollisionIsRemoved()
 		{
 			ToolLaunchProfile engine = CreateProfile(0, workspace: true, projectPath: "EngineTest/EngineTest.uproject");
-			ToolLaunchProfile fortnite = CreateProfile(0, workspace: true, projectPath: "FortniteGame/FortniteGame.uproject");
+			ToolLaunchProfile sampleGame = CreateProfile(0, workspace: true, projectPath: "SampleGame/SampleGame.uproject");
 			ToolLaunchProfile ordinary = CreateProfile(1) with { Name = "Manual profile" };
-			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { engine, fortnite, ordinary } };
+			FakeProfileCatalogItem item = new FakeProfileCatalogItem { Profiles = new[] { engine, sampleGame, ordinary } };
 			FakeCatalog catalog = new FakeCatalog(item)
 			{
-				WorkspaceSnapshot = new ProjectContextSnapshot { Contexts = new[] { CreateContext(engine, "Main"), CreateContext(fortnite, "Main") } },
+				WorkspaceSnapshot = new ProjectContextSnapshot { Contexts = new[] { CreateContext(engine, "Main"), CreateContext(sampleGame, "Main") } },
 			};
 			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance);
 			NativeMenu menu = new NativeMenu();
 			plugin.PopulateContextMenu(menu);
-			Assert.Equal("Main (FortniteGame)", GetProfileItem(menu, 1).Header);
+			Assert.Equal("Main (SampleGame)", GetProfileItem(menu, 1).Header);
 
-			item.Profiles = new[] { fortnite, ordinary };
+			item.Profiles = new[] { sampleGame, ordinary };
 			menu.Items.Clear();
 			plugin.PopulateContextMenu(menu);
 

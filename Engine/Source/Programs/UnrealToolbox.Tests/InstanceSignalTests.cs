@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,7 +32,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		static void SkipOnWindows()
-			=> Assert.SkipWhen(OperatingSystem.IsWindows(), "Linux signals use Unix domain sockets and Unix file modes.");
+			=> Assert.SkipWhen(OperatingSystem.IsWindows(), "Linux and macOS signals use Unix domain sockets and Unix file modes.");
 
 		// .NET deletes a socket file when the socket that bound it is disposed, so move it first to leave one behind the way a crashed instance would.
 		void CreateSocketLeftByAnExitedInstance()
@@ -43,25 +44,46 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void LinuxSignalReachesTheRunningInstance()
+		public void UnixSignalReachesTheRunningInstance()
 		{
 			SkipOnWindows();
-			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command", "Tools" }, isWindows: false, isLinux: true, SocketFile, NullLogger.Instance);
-			using InstanceSignal? signal = InstanceSignal.Create("Command", isWindows: false, isLinux: true, SocketFile);
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command", "Tools" }, isWindows: false, SocketFile, NullLogger.Instance);
+			using InstanceSignal signal = InstanceSignal.Create("Command", isWindows: false, SocketFile);
 
 			Assert.True(receiver.IsListening);
-			Assert.NotNull(signal);
 			signal.Set();
 
 			Assert.True(receiver["Command"].WaitOne(s_signalTimeout));
 			Assert.False(receiver["Tools"].WaitOne(0));
 		}
 
+		[Theory]
+		[InlineData(Program.CloseEventName)]
+		[InlineData(Program.RefreshEventName)]
+		[InlineData(Program.SettingsEventName)]
+		[InlineData(Program.CommandEventName)]
+		[InlineData(Program.ToolsEventName)]
+		public void EachToolboxSignalReachesTheRunningInstance(string name)
+		{
+			SkipOnWindows();
+			string[] names = { Program.CloseEventName, Program.RefreshEventName, Program.SettingsEventName, Program.CommandEventName, Program.ToolsEventName };
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(names, isWindows: false, SocketFile, NullLogger.Instance);
+			using InstanceSignal signal = InstanceSignal.Create(name, isWindows: false, SocketFile);
+
+			signal.Set();
+
+			Assert.True(receiver[name].WaitOne(s_signalTimeout));
+			foreach (string other in names.Where(x => x != name))
+			{
+				Assert.False(receiver[other].WaitOne(0));
+			}
+		}
+
 		[Fact]
 		public void UnrecognizedSignalIsIgnoredAndListeningContinues()
 		{
 			SkipOnWindows();
-			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, isLinux: true, SocketFile, NullLogger.Instance);
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, SocketFile, NullLogger.Instance);
 
 			Assert.True(InstanceSignalReceiver.TrySend(SocketFile, "Unknown"));
 			Assert.True(InstanceSignalReceiver.TrySend(SocketFile, "Command"));
@@ -73,7 +95,7 @@ namespace UnrealToolbox.Tests
 		public void ClientsThatDisconnectOrStallDoNotStopListening()
 		{
 			SkipOnWindows();
-			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, isLinux: true, SocketFile, NullLogger.Instance);
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, SocketFile, NullLogger.Instance);
 			UnixDomainSocketEndPoint endPoint = new UnixDomainSocketEndPoint(SocketFile.FullName);
 
 			using (Socket silent = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified))
@@ -92,7 +114,7 @@ namespace UnrealToolbox.Tests
 		public void StoppingWhileAClientIsConnectedReturnsPromptly()
 		{
 			SkipOnWindows();
-			InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, isLinux: true, SocketFile, NullLogger.Instance);
+			InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, SocketFile, NullLogger.Instance);
 			using Socket stalled = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
 			stalled.Connect(new UnixDomainSocketEndPoint(SocketFile.FullName));
 			stalled.Send("Comm"u8.ToArray());
@@ -101,17 +123,16 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void UndeliveredLinuxSignalIsReplayedOnceByTheNextInstance()
+		public void UndeliveredUnixSignalIsReplayedOnceByTheNextInstance()
 		{
 			SkipOnWindows();
-			using InstanceSignal? signal = InstanceSignal.Create("Tools", isWindows: false, isLinux: true, SocketFile);
-			Assert.NotNull(signal);
+			using InstanceSignal signal = InstanceSignal.Create("Tools", isWindows: false, SocketFile);
 			// The undelivered names are process-wide, so drop any another test left.
 			InstanceSignal.TakeUndelivered();
 
 			signal.Set();
 
-			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Tools", "Command" }, isWindows: false, isLinux: false, SocketFile, NullLogger.Instance);
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Tools", "Command" }, isWindows: false, SocketFile, NullLogger.Instance);
 			receiver.Set(InstanceSignal.TakeUndelivered());
 			Assert.True(receiver["Tools"].WaitOne(0));
 			Assert.False(receiver["Command"].WaitOne(0));
@@ -122,8 +143,7 @@ namespace UnrealToolbox.Tests
 		public void UndeliveredSignalReachesAnInstanceThatStartsListeningLater()
 		{
 			SkipOnWindows();
-			using InstanceSignal? signal = InstanceSignal.Create("Tools", isWindows: false, isLinux: true, SocketFile);
-			Assert.NotNull(signal);
+			using InstanceSignal signal = InstanceSignal.Create("Tools", isWindows: false, SocketFile);
 			InstanceSignal.TakeUndelivered();
 			signal.Set();
 
@@ -131,7 +151,7 @@ namespace UnrealToolbox.Tests
 			Task<InstanceSignalReceiver> startingInstance = Task.Run(async () =>
 			{
 				await Task.Delay(TimeSpan.FromMilliseconds(500));
-				return new InstanceSignalReceiver(new[] { "Tools" }, isWindows: false, isLinux: true, SocketFile, NullLogger.Instance);
+				return new InstanceSignalReceiver(new[] { "Tools" }, isWindows: false, SocketFile, NullLogger.Instance);
 			});
 			try
 			{
@@ -148,8 +168,7 @@ namespace UnrealToolbox.Tests
 		public void RetryingUndeliveredSignalsGivesUpAtTheTimeout()
 		{
 			SkipOnWindows();
-			using InstanceSignal? signal = InstanceSignal.Create("Tools", isWindows: false, isLinux: true, SocketFile);
-			Assert.NotNull(signal);
+			using InstanceSignal signal = InstanceSignal.Create("Tools", isWindows: false, SocketFile);
 			InstanceSignal.TakeUndelivered();
 			signal.Set();
 
@@ -191,11 +210,12 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void ReceiverIgnoresSignalsItDoesNotHandle()
 		{
-			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, isLinux: false, SocketFile, NullLogger.Instance);
+			string name = $"UnrealToolbox-Test-{Guid.NewGuid():N}";
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { name }, OperatingSystem.IsWindows(), SocketFile, NullLogger.Instance);
 
-			receiver.Set(new[] { "Unknown", "Command" });
+			receiver.Set(new[] { "Unknown", name });
 
-			Assert.True(receiver["Command"].WaitOne(0));
+			Assert.True(receiver[name].WaitOne(0));
 		}
 
 		[Fact]
@@ -231,7 +251,7 @@ namespace UnrealToolbox.Tests
 			CreateSocketLeftByAnExitedInstance();
 			Assert.True(File.Exists(SocketFile.FullName));
 
-			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, isLinux: true, SocketFile, NullLogger.Instance);
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, SocketFile, NullLogger.Instance);
 
 			Assert.True(receiver.IsListening);
 			Assert.True(InstanceSignalReceiver.TrySend(SocketFile, "Command"));
@@ -242,7 +262,7 @@ namespace UnrealToolbox.Tests
 		public void SocketIsOwnerOnlyAndRemovedWhenTheInstanceStops()
 		{
 			SkipOnWindows();
-			InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, isLinux: true, SocketFile, NullLogger.Instance);
+			InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, SocketFile, NullLogger.Instance);
 
 			Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(SocketFile.FullName));
 
@@ -259,7 +279,7 @@ namespace UnrealToolbox.Tests
 			DirectoryReference longDirectory = DirectoryReference.Combine(new DirectoryReference(_directory.FullName), new string('d', 120));
 			FileReference socketFile = FileReference.Combine(longDirectory, "Signals.sock");
 
-			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, isLinux: true, socketFile, NullLogger.Instance);
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, socketFile, NullLogger.Instance);
 
 			Assert.False(receiver.IsListening);
 			receiver["Command"].Set();
@@ -291,25 +311,13 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void MacSignalsAreLocalToTheRunningInstance()
-		{
-			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { "Command" }, isWindows: false, isLinux: false, SocketFile, NullLogger.Instance);
-
-			Assert.False(receiver.IsListening);
-			Assert.False(File.Exists(SocketFile.FullName));
-			receiver["Command"].Set();
-			Assert.True(receiver["Command"].WaitOne(0));
-		}
-
-		[Fact]
 		public void WindowsSignalUsesTheNamedEvent()
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Named events are Windows only.");
 			string name = $"UnrealToolbox-Test-{Guid.NewGuid():N}";
-			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { name }, isWindows: true, isLinux: false, SocketFile, NullLogger.Instance);
-			using InstanceSignal? signal = InstanceSignal.Create(name, isWindows: true, isLinux: false, SocketFile);
+			using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { name }, isWindows: true, SocketFile, NullLogger.Instance);
+			using InstanceSignal signal = InstanceSignal.Create(name, isWindows: true, SocketFile);
 
-			Assert.NotNull(signal);
 			signal.Set();
 
 			Assert.True(receiver[name].WaitOne(s_signalTimeout));

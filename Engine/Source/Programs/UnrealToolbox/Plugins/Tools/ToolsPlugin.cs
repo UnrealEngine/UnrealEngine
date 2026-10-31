@@ -195,9 +195,9 @@ namespace UnrealToolbox.Plugins.Tools
 		}
 
 		// Tray menus treat '_' as an access key marker, so workspace names such as user_host lose their first underscore.
-		// The macOS native menu does not use access keys and would show the doubled underscore.
+		// On macOS, Avalonia removes the marker from native menu titles the same way, so labels are escaped on every platform.
 		internal static string EscapeMenuLabel(string label)
-			=> OperatingSystem.IsMacOS() ? label : label.Replace("_", "__", StringComparison.Ordinal);
+			=> label.Replace("_", "__", StringComparison.Ordinal);
 
 		NativeMenuItem CreateProfileMenuItem(IToolProfileCatalogItem tool, ToolLaunchProfileId profileId, string label)
 		{

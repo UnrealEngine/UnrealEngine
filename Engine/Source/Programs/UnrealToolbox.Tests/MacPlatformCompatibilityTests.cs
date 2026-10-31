@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -26,10 +27,107 @@ namespace UnrealToolbox.Tests
 	public class MacPlatformCompatibilityTests
 	{
 		[Fact]
-		public void MacStartupDoesNotCreateInstanceSignal()
+		public void MacSignalFromAnotherProcessReachesTheRunningInstance()
 		{
-			FileReference socketFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), "UnrealToolbox-Test.sock");
-			Assert.Null(InstanceSignal.Create("UnrealToolbox-Test-Command", isWindows: false, isLinux: false, socketFile));
+			Assert.SkipWhen(OperatingSystem.IsWindows(), "macOS signals use Unix domain sockets.");
+			DirectoryInfo directory = Directory.CreateTempSubdirectory("UnrealToolbox-MacSignal-");
+			try
+			{
+				FileReference socketFile = FileReference.Combine(new DirectoryReference(directory.FullName), "Signals.sock");
+				using InstanceSignalReceiver receiver = new InstanceSignalReceiver(new[] { Program.ToolsEventName }, isWindows: false, socketFile, NullLogger.Instance);
+				using InstanceSignal signal = InstanceSignal.Create(Program.ToolsEventName, isWindows: false, socketFile);
+
+				Assert.True(receiver.IsListening);
+				signal.Set();
+
+				Assert.True(receiver[Program.ToolsEventName].WaitOne(TimeSpan.FromSeconds(10)));
+			}
+			finally
+			{
+				TryDeleteDirectory(directory);
+			}
+		}
+
+		[Fact]
+		public void MacReopenOpensTools()
+		{
+			Assert.Equal(Program.ToolsEventName, App.GetActivationSignal(new ActivatedEventArgs(ActivationKind.Reopen)));
+		}
+
+		[Theory]
+		[InlineData(ActivationKind.Background)]
+		[InlineData(ActivationKind.File)]
+		public void MacActivationOtherThanReopenSetsNoSignal(ActivationKind kind)
+		{
+			Assert.Null(App.GetActivationSignal(new ActivatedEventArgs(kind)));
+		}
+
+		[Fact]
+		public void MacUrlActivationSetsNoSignalBesidesItsCommand()
+		{
+			Assert.Null(App.GetActivationSignal(new ProtocolActivatedEventArgs(new Uri("unreal-toolbox://tool/example"))));
+		}
+
+		[Fact]
+		public void MacLaunchDefersOnlyTools()
+		{
+			string[] undelivered = { Program.RefreshEventName, Program.ToolsEventName, Program.CommandEventName };
+
+			(IReadOnlyList<string> replay, bool toolsDeferred) = App.SplitStartupSignals(undelivered, isMacOS: true);
+
+			Assert.True(toolsDeferred);
+			Assert.Equal(new[] { Program.RefreshEventName, Program.CommandEventName }, replay);
+		}
+
+		[Fact]
+		public void OtherPlatformsReplayToolsAtOnce()
+		{
+			string[] undelivered = { Program.ToolsEventName, Program.CommandEventName };
+
+			(IReadOnlyList<string> replay, bool toolsDeferred) = App.SplitStartupSignals(undelivered, isMacOS: false);
+
+			Assert.False(toolsDeferred);
+			Assert.Equal(undelivered, replay);
+		}
+
+		[Fact]
+		public void QuietMacLaunchDefersNothing()
+		{
+			string[] undelivered = { Program.CommandEventName };
+
+			(IReadOnlyList<string> replay, bool toolsDeferred) = App.SplitStartupSignals(undelivered, isMacOS: true);
+
+			Assert.False(toolsDeferred);
+			Assert.Equal(undelivered, replay);
+		}
+
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public void DeferredToolsOpenUnlessALinkArrived(bool urlActivationReceived, bool expected)
+		{
+			Assert.Equal(expected, App.ShouldOpenDeferredTools(urlActivationReceived));
+		}
+
+		[Theory]
+		[InlineData("/Applications/Unreal Toolbox.app/Contents/MacOS/UnrealToolbox", true)]
+		[InlineData("/Users/user/Builds/Unreal Toolbox.app/Contents/MacOS/UnrealToolbox", true)]
+		[InlineData(null, false)]
+		[InlineData("/Users/user/UnrealToolbox/bin/Development/net10.0/UnrealToolbox", false)]
+		[InlineData("/Volumes/Unreal Toolbox/Unreal Toolbox.app/Contents/MacOS/UnrealToolbox", false)]
+		[InlineData("/private/var/folders/lq/x/T/AppTranslocation/0A1B/d/Unreal Toolbox.app/Contents/MacOS/UnrealToolbox", false)]
+		public void RelaunchOnLoginIsDisabledOnlyForBundlesInAStableLocation(string? processPath, bool expected)
+		{
+			Assert.SkipWhen(OperatingSystem.IsWindows(), "macOS bundle paths are not fully qualified on Windows.");
+			Assert.Equal(expected, App.ShouldDisableRelaunchOnLogin(processPath));
+		}
+
+		[Fact]
+		public void MacApplicationCallsDoNothingWithoutAnApplication()
+		{
+			// The test host has no NSApplication, so neither call may create one or throw.
+			Assert.False(MacApplication.DisableRelaunchOnLogin(NullLogger.Instance));
+			Assert.False(MacApplication.Activate(NullLogger.Instance));
 		}
 
 		[Fact]
@@ -40,6 +138,16 @@ namespace UnrealToolbox.Tests
 			XElement urlSchemes = Assert.IsType<XElement>(urlSchemesKey.ElementsAfterSelf().First());
 
 			Assert.Equal(new[] { ToolDeepLink.UrlScheme, UnrealOnboardPlugin.UrlScheme, ArtifactsPlugin.UrlScheme }, urlSchemes.Elements("string").Select(x => x.Value));
+		}
+
+		[Fact]
+		public void LoginItemNamesTheBundleIdentifierOfTheApp()
+		{
+			// System Settings shows the login item as Unreal Toolbox only while AssociatedBundleIdentifiers matches the bundle.
+			FileInfo template = FindRepositoryFile("Engine", "Source", "Programs", "UnrealToolbox", "Build", "Mac", "Info.plist.template");
+			XElement identifierKey = XDocument.Load(template.FullName).Descendants("key").Single(x => x.Value == "CFBundleIdentifier");
+
+			Assert.Equal(MacLoginItem.BundleIdentifier, identifierKey.ElementsAfterSelf().First().Value);
 		}
 
 		[Fact]

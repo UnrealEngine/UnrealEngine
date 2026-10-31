@@ -1640,5 +1640,47 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(exited);
 		}
+
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public void CloseResendsOnEveryPlatformWithoutNamedEvents(bool isWindows, bool expected)
+		{
+			Assert.Equal(expected, Program.ShouldResendClose(isWindows));
+		}
+
+		[Fact]
+		public void SignalRuntimeDirectoryIsXdgOnLinuxAndTheUserCacheOnMac()
+		{
+			Assert.Equal("/run/user/1000", Program.GetSignalRuntimeDirectory(isMacOS: false, "/run/user/1000", "/var/folders/xx/yy/C/"));
+			Assert.Equal("/var/folders/xx/yy/C/", Program.GetSignalRuntimeDirectory(isMacOS: true, "/run/user/1000", "/var/folders/xx/yy/C/"));
+			Assert.Null(Program.GetSignalRuntimeDirectory(isMacOS: true, "/run/user/1000", null));
+		}
+
+		[Fact]
+		public void DeepMacDataDirectoryUsesTheUserCacheDirectoryForItsSocket()
+		{
+			Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix socket paths.");
+			DirectoryReference deep = new DirectoryReference("/Users/user/" + new string('d', 100));
+
+			FileReference socketFile = Program.GetSignalSocketFile(deep, Program.GetSignalRuntimeDirectory(isMacOS: true, null, "/var/folders/xx/yy/C/"));
+
+			Assert.Equal(new DirectoryReference("/var/folders/xx/yy/C/"), socketFile.Directory);
+			Assert.Equal(FileReference.Combine(deep, "Signals.sock"), Program.GetSignalSocketFile(deep, Program.GetSignalRuntimeDirectory(isMacOS: true, null, "")));
+			Assert.Equal(FileReference.Combine(deep, "Signals.sock"), Program.GetSignalSocketFile(deep, Program.GetSignalRuntimeDirectory(isMacOS: true, null, "relative/C")));
+		}
+
+		[Fact]
+		public void DarwinUserCacheDirectoryIsAPrivateAbsoluteDirectory()
+		{
+			Assert.SkipUnless(OperatingSystem.IsMacOS(), "confstr(_CS_DARWIN_USER_CACHE_DIR) is macOS only.");
+
+			string? directory = Program.GetDarwinUserCacheDirectory();
+
+			Assert.NotNull(directory);
+			Assert.True(Path.IsPathFullyQualified(directory));
+			Assert.True(Directory.Exists(directory));
+			Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(directory));
+		}
 	}
 }

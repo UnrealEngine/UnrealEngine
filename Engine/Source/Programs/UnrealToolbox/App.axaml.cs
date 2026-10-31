@@ -60,6 +60,8 @@ namespace UnrealToolbox
 		ManualResetEvent? _settingsThreadStop;
 		InstanceSignalReceiver? _instanceSignals;
 		IActivatableLifetime? _activatableLifetime;
+		bool _launchToolsDeferred;
+		bool _urlActivationReceived;
 		int _appClosedTelemetryRecorded;
 		int _desktopLifetimeCompleted;
 
@@ -363,7 +365,7 @@ namespace UnrealToolbox
 			_errorIcon = (WindowIcon)Resources["StatusError"]!;
 			TrayIcon.GetIcons(this)![0].ToolTipText = _preReleaseViewModel.WindowTitle;
 
-			// Receive signals before starting services, so ones sent while they start wait for the event loop. On Linux a
+			// Receive signals before starting services, so ones sent while they start wait for the event loop. On Linux and macOS a
 			// signal sent before the socket exists is lost, unlike a named event on Windows.
 			_instanceSignals = CreateInstanceSignalReceiver();
 			if (OperatingSystem.IsMacOS())
@@ -376,6 +378,13 @@ namespace UnrealToolbox
 				else
 				{
 					_logger.LogWarning("macOS app activation is unavailable, so links will not open in Unreal Toolbox.");
+				}
+				// Queued for the running loop, after Avalonia has set up NSApp, and before the catalog, so a recovery launch does it too.
+				Dispatcher.UIThread.Post(DisableRelaunchOnLogin);
+				if (_launchToolsDeferred)
+				{
+					// The idle job runs once the loop has started, so the grace period does not start while services start.
+					Dispatcher.UIThread.Post(() => DispatcherTimer.RunOnce(OpenDeferredLaunchTools, s_macLaunchToolsDelay), DispatcherPriority.ApplicationIdle);
 				}
 			}
 
@@ -590,7 +599,23 @@ namespace UnrealToolbox
 					}
 				});
 			}
-			// macOS registers the schemes from the app bundle's Info.plist when the bundle is installed.
+			else if (OperatingSystem.IsMacOS())
+			{
+				// macOS registers the schemes from the app bundle's Info.plist when the bundle is installed. The login item is written here;
+				// Register skips copies with their own data directory and logs why it skips any copy.
+				_ = Task.Run(() =>
+				{
+					try
+					{
+						MacLoginItem.Register(Program.DataDir, _logger);
+					}
+					catch (Exception ex)
+					{
+						// Nothing observes this task, so log what Register does not handle itself.
+						_logger.LogWarning(ex, "Unable to add Unreal Toolbox to login items");
+					}
+				});
+			}
 		}
 
 		// After a self-update this process runs from the update folder. The menu and login entries start the installed copy instead, as the
@@ -663,20 +688,88 @@ namespace UnrealToolbox
 				names.Add(Program.ToolsUgsEventName);
 			}
 
-			InstanceSignalReceiver signals = new InstanceSignalReceiver(names, OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), Program.SignalSocketFile, _logger);
+			InstanceSignalReceiver signals = new InstanceSignalReceiver(names, OperatingSystem.IsWindows(), Program.SignalSocketFile, _logger);
 			if (!OperatingSystem.IsWindows())
 			{
 				// Named events stay set until this instance opens them, including the ones this process set while it started, such as
 				// opening Tools. Local events start clear, so replay those, and run any commands queued before this instance was listening.
-				signals.Set(InstanceSignal.TakeUndelivered().Append(Program.CommandEventName));
+				(IReadOnlyList<string> replay, bool toolsDeferred) = SplitStartupSignals(InstanceSignal.TakeUndelivered().Append(Program.CommandEventName).ToList(), OperatingSystem.IsMacOS());
+				signals.Set(replay);
+				_launchToolsDeferred = toolsDeferred;
 			}
 			return signals;
 		}
 
+		static readonly TimeSpan s_macLaunchToolsDelay = TimeSpan.FromSeconds(1);
+
+		/// <summary>
+		/// Splits the signals replayed at startup into the ones to set now and whether opening Tools waits. macOS starts the app with no
+		/// arguments for a link, so a link launch looks like a normal one; Tools waits briefly in case the link's Apple Event follows.
+		/// </summary>
+		internal static (IReadOnlyList<string> Replay, bool ToolsDeferred) SplitStartupSignals(IReadOnlyList<string> undelivered, bool isMacOS)
+		{
+			if (!isMacOS || !undelivered.Contains(Program.ToolsEventName, StringComparer.Ordinal))
+			{
+				return (undelivered, false);
+			}
+			return (undelivered.Where(x => !String.Equals(x, Program.ToolsEventName, StringComparison.Ordinal)).ToList(), true);
+		}
+
+		internal static bool ShouldOpenDeferredTools(bool urlActivationReceived) => !urlActivationReceived;
+
+		void OpenDeferredLaunchTools()
+		{
+			if (ShouldOpenDeferredTools(_urlActivationReceived))
+			{
+				_logger.LogInformation("Opening Tools after launch");
+				_instanceSignals?[Program.ToolsEventName].Set();
+			}
+			else
+			{
+				_logger.LogInformation("Not opening Tools: launched for a link");
+			}
+		}
+
+		// A copy in an app bundle outside a disk image and App Translocation is not relaunched by "Reopen windows when logging back in",
+		// which would start it without -quiet and open Tools. Its login item, or the user choosing to start it, starts it instead.
+		internal static bool ShouldDisableRelaunchOnLogin(string? processPath) => MacLoginItem.GetLocationSkipReason(processPath) == null;
+
+		void DisableRelaunchOnLogin()
+		{
+			try
+			{
+				if (ShouldDisableRelaunchOnLogin(Environment.ProcessPath) && MacApplication.DisableRelaunchOnLogin(_logger))
+				{
+					_logger.LogInformation("Disabled relaunch on login");
+				}
+			}
+			catch (Exception ex)
+			{
+				// This runs on the UI thread, where an exception would end the app.
+				_logger.LogWarning(ex, "Unable to disable relaunch on login");
+			}
+		}
+
 		// macOS sends links for the schemes in Build/Mac/Info.plist.template to the running app as Apple Events
-		// rather than starting another process with the URL as an argument.
+		// rather than starting another process with the URL as an argument. Opening the app again while it runs is a Reopen.
 		void OnActivated(object? sender, ActivatedEventArgs e)
 		{
+			if (e.Kind == ActivationKind.Reopen)
+			{
+				_logger.LogInformation("macOS asked Unreal Toolbox to reopen");
+			}
+			else if (e.Kind == ActivationKind.OpenUri && e is ProtocolActivatedEventArgs uriActivation)
+			{
+				_urlActivationReceived = true;
+				_logger.LogInformation("Received a {Scheme} link from macOS", uriActivation.Uri.Scheme);
+			}
+
+			string? signal = GetActivationSignal(e);
+			if (signal != null)
+			{
+				_instanceSignals?[signal].Set();
+			}
+
 			Command? command = GetActivationCommand(e);
 			if (command != null)
 			{
@@ -702,6 +795,10 @@ namespace UnrealToolbox
 			}
 			return null;
 		}
+
+		// Opening the app again from Finder, Launchpad or Spotlight while it runs opens Tools, as a second launch does on Windows and Linux.
+		internal static string? GetActivationSignal(ActivatedEventArgs e)
+			=> e.Kind == ActivationKind.Reopen ? Program.ToolsEventName : null;
 
 		private void WaitForEvents()
 		{

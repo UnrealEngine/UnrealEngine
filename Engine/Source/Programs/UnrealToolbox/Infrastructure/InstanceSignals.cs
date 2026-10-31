@@ -10,7 +10,7 @@ namespace UnrealToolbox
 {
 	/// <summary>
 	/// Sends a signal, such as "run the queued commands", from another Toolbox process to the running instance.
-	/// Windows uses a named event. Linux has no named events, so the signal name is written to the Unix domain
+	/// Windows uses a named event. Linux and macOS have no named events, so the signal name is written to the Unix domain
 	/// socket that <see cref="InstanceSignalReceiver"/> listens on.
 	/// </summary>
 	sealed class InstanceSignal : IDisposable
@@ -30,19 +30,16 @@ namespace UnrealToolbox
 		}
 
 		/// <summary>
-		/// Creates the signal for this platform, or returns null on macOS, which delivers links to the running app as Apple Events instead.
+		/// Creates the signal for this platform. macOS also delivers links to the running app as Apple Events, but -Close, -Refresh,
+		/// a second launch opening Tools and URLs passed on the command line need the socket there too.
 		/// </summary>
-		public static InstanceSignal? Create(string name, bool isWindows, bool isLinux, FileReference socketFile)
+		public static InstanceSignal Create(string name, bool isWindows, FileReference socketFile)
 		{
 			if (isWindows)
 			{
 				return new InstanceSignal(name, new EventWaitHandle(false, EventResetMode.AutoReset, name), null);
 			}
-			if (isLinux)
-			{
-				return new InstanceSignal(name, null, socketFile);
-			}
-			return null;
+			return new InstanceSignal(name, null, socketFile);
 		}
 
 		public void Set()
@@ -76,8 +73,8 @@ namespace UnrealToolbox
 
 		/// <summary>
 		/// Keeps sending the signals no instance was listening for until they get through or the timeout passes, and returns whether
-		/// all of them did. Call this when another instance holds the single-instance mutex: on Linux it only listens once it has
-		/// started, where a named event would wait for it.
+		/// all of them did. Call this when another instance holds the single-instance mutex: on Linux and macOS it only listens once
+		/// it has started, where a named event would wait for it.
 		/// </summary>
 		public static bool RetryUndelivered(FileReference socketFile, TimeSpan timeout)
 		{
@@ -102,9 +99,8 @@ namespace UnrealToolbox
 	}
 
 	/// <summary>
-	/// The running instance's side of <see cref="InstanceSignal"/>. Windows opens the same named events. Linux creates
-	/// local events and sets one whenever another process writes its name to a Unix domain socket in the data directory.
-	/// macOS creates local events that only this process sets.
+	/// The running instance's side of <see cref="InstanceSignal"/>. Windows opens the same named events. Linux and macOS create
+	/// local events and set one whenever another process writes its name to a Unix domain socket in the data directory.
 	/// </summary>
 	sealed class InstanceSignalReceiver : IDisposable
 	{
@@ -119,14 +115,14 @@ namespace UnrealToolbox
 		Socket? _listener;
 		Task? _listenTask;
 
-		public InstanceSignalReceiver(IEnumerable<string> names, bool isWindows, bool isLinux, FileReference socketFile, ILogger logger)
+		public InstanceSignalReceiver(IEnumerable<string> names, bool isWindows, FileReference socketFile, ILogger logger)
 		{
 			_logger = logger;
 			foreach (string name in names)
 			{
 				_events.Add(name, isWindows ? new EventWaitHandle(false, EventResetMode.AutoReset, name) : new AutoResetEvent(false));
 			}
-			if (isLinux)
+			if (!isWindows)
 			{
 				_socketFile = socketFile;
 				StartListening(socketFile);
@@ -207,6 +203,7 @@ namespace UnrealToolbox
 					string? name = await ReadSignalNameAsync(client, buffer, cancellationToken);
 					if (name != null && _events.TryGetValue(name, out EventWaitHandle? signal))
 					{
+						_logger.LogInformation("Received {Signal} from another Toolbox process", name);
 						signal.Set();
 					}
 					else

@@ -43,9 +43,47 @@ namespace UnrealToolbox
 
 		public static FileReference LogFile => FileReference.Combine(DataDir, "Log.txt");
 
-		public static FileReference SignalSocketFile => GetSignalSocketFile(DataDir, Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"));
+		public static FileReference SignalSocketFile => GetSignalSocketFile(DataDir,
+			GetSignalRuntimeDirectory(OperatingSystem.IsMacOS(), Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"), s_darwinUserCacheDir.Value));
+
+		static readonly Lazy<string?> s_darwinUserCacheDir = new Lazy<string?>(GetDarwinUserCacheDirectory);
 
 		const int MaxSignalSocketPathLength = 100;
+
+		// The per-user directory for a socket that does not fit in the data directory. macOS has no XDG_RUNTIME_DIR, so it uses the
+		// user's private cache directory under /var/folders, which, unlike the temporary directory next to it, is not emptied after a few days.
+		internal static string? GetSignalRuntimeDirectory(bool isMacOS, string? xdgRuntimeDir, string? darwinUserCacheDir)
+			=> isMacOS ? darwinUserCacheDir : xdgRuntimeDir;
+
+		const int DarwinUserCacheDirName = 65538; // _CS_DARWIN_USER_CACHE_DIR in <unistd.h>
+
+		[DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "confstr")]
+		static extern nuint ConfStr(int name, byte[] buffer, nuint length);
+
+		// Returns the user's /var/folders/.../C/ directory, which macOS creates with mode 0700. It is set even when TMPDIR is not.
+		internal static string? GetDarwinUserCacheDirectory()
+		{
+			if (!OperatingSystem.IsMacOS())
+			{
+				return null;
+			}
+			byte[] buffer = new byte[1024];
+			nuint length;
+			try
+			{
+				length = ConfStr(DarwinUserCacheDirName, buffer, (nuint)buffer.Length);
+			}
+			catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+			{
+				// Without it, a socket path that is too long stays in the data directory and fails to bind, which is logged.
+				return null;
+			}
+			if (length == 0 || length > (nuint)buffer.Length)
+			{
+				return null;
+			}
+			return Encoding.UTF8.GetString(buffer, 0, (int)length - 1);
+		}
 
 		// A Unix domain socket path holds about 100 bytes. When the data directory is too deep for that, the socket goes in the user's
 		// runtime directory instead, named for the data directory whose command queue it signals.
@@ -217,15 +255,14 @@ namespace UnrealToolbox
 		static int RealMain(string[] args, string[] options, string? launchUrl, JsonConfig<DeploySettings> deployConfig, ToolboxSentry diagnostics, ref string phase)
 		{
 			phase = "single-instance command handling";
-			using InstanceSignal? closeEvent = CreateInstanceSignal(CloseEventName);
+			using InstanceSignal closeEvent = CreateInstanceSignal(CloseEventName);
 			if (options.Any(x => x.Equals("-Close", StringComparison.OrdinalIgnoreCase)))
 			{
 				Process[] runningInstances = GetOtherProcessesWithSameName();
 				try
 				{
-					closeEvent?.Set();
-					// An instance that is still starting on Linux is not listening yet, so its signal is lost where a named event would wait.
-					Action? resendClose = closeEvent != null && OperatingSystem.IsLinux() ? closeEvent.Set : null;
+					closeEvent.Set();
+					Action? resendClose = ShouldResendClose(OperatingSystem.IsWindows()) ? closeEvent.Set : null;
 					return WaitForCurrentInstanceToExit(MutexName, s_closeWaitTimeout, runningInstances, resendClose) ? 0 : 1;
 				}
 				finally
@@ -237,25 +274,25 @@ namespace UnrealToolbox
 				}
 			}
 
-			using InstanceSignal? refreshEvent = CreateInstanceSignal(RefreshEventName);
+			using InstanceSignal refreshEvent = CreateInstanceSignal(RefreshEventName);
 			if (options.Any(x => x.Equals("-Refresh", StringComparison.OrdinalIgnoreCase)))
 			{
-				refreshEvent?.Set();
+				refreshEvent.Set();
 				RetryUndeliveredIfAnotherInstanceRuns(MutexName, SignalSocketFile, s_undeliveredSignalTimeout);
 				return 0;
 			}
 
-			using InstanceSignal? toolsEvent = CreateInstanceSignal(ToolsEventName);
+			using InstanceSignal toolsEvent = CreateInstanceSignal(ToolsEventName);
 			if (!options.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase)))
 			{
-				toolsEvent?.Set();
+				toolsEvent.Set();
 			}
 
-			using InstanceSignal? commandEvent = CreateInstanceSignal(CommandEventName);
+			using InstanceSignal commandEvent = CreateInstanceSignal(CommandEventName);
 			if (launchUrl != null)
 			{
 				CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = launchUrl });
-				commandEvent?.Set();
+				commandEvent.Set();
 			}
 			foreach (string arg in options)
 			{
@@ -263,7 +300,7 @@ namespace UnrealToolbox
 				if (arg.StartsWith(UrlArgument, StringComparison.OrdinalIgnoreCase))
 				{
 					CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = arg.Substring(UrlArgument.Length) });
-					commandEvent?.Set();
+					commandEvent.Set();
 				}
 
 				const string LocalToolArgument = "-LocalTool=";
@@ -358,14 +395,17 @@ namespace UnrealToolbox
 			}
 		}
 
-		static InstanceSignal? CreateInstanceSignal(string name)
+		static InstanceSignal CreateInstanceSignal(string name)
 		{
-			return InstanceSignal.Create(name, OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), SignalSocketFile);
+			return InstanceSignal.Create(name, OperatingSystem.IsWindows(), SignalSocketFile);
 		}
 
+		// An instance that is still starting on Linux or macOS is not listening yet, so its signal is lost where a named event would wait.
+		internal static bool ShouldResendClose(bool isWindows) => !isWindows;
+
 		/// <summary>
-		/// Keeps sending undelivered signals while another instance holds the single-instance mutex. On Linux that instance may still
-		/// be starting and not listening yet, where a named event would wait for it. Returns whether another instance was running.
+		/// Keeps sending undelivered signals while another instance holds the single-instance mutex. On Linux and macOS that instance may
+		/// still be starting and not listening yet, where a named event would wait for it. Returns whether another instance was running.
 		/// </summary>
 		internal static bool RetryUndeliveredIfAnotherInstanceRuns(string mutexName, FileReference socketFile, TimeSpan timeout)
 		{
@@ -460,6 +500,12 @@ namespace UnrealToolbox
 					SetForegroundWindow(handle.Value);
 #pragma warning restore CA1806
 				}
+			}
+			else if (OperatingSystem.IsMacOS())
+			{
+				// A menu bar app is not active when another process asks it to open a window, so ask macOS to activate it. macOS 14
+				// decides whether to honour the request.
+				MacApplication.Activate(Log.Logger);
 			}
 		}
 	}
