@@ -2131,12 +2131,6 @@ void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiv
 			SceneInfo->RemoveCachedNaniteMaterialBins();
 		}
 
-#if RHI_RAYTRACING
-		{
-			SceneInfo->RemoveCachedRayTracingPrimitives();
-		}
-#endif
-
 		if (SceneInfo->Proxy && SceneInfo->Proxy->IsNaniteMesh())
 		{
 			// Make sure material table indirections are kept in sync with GPU Scene and cached Nanite MDCs
@@ -2149,6 +2143,11 @@ void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiv
 void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
 {
 	// SceneInfos is gathered on the render thread by FRayTracingSceneExtension::ConsumeDirtyCachedRayTracingData().
+	for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
+	{
+		SceneInfo->RemoveCachedRayTracingPrimitives();
+	}
+
 	CacheRayTracingPrimitives(Scene, SceneInfos);
 }
 #endif //RHI_RAYTRACING
