@@ -1607,7 +1607,7 @@ static FPrimitiveRuntimeVirtualTextureLodInfo BuildRuntimeVirtualTextureLodInfo(
 	return LodInfo;
 }
 
-void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos, bool bCacheMeshDrawCommands)
+void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos)
 {
 	LLM_SCOPE(ELLMTag::StaticMesh);
 
@@ -1656,15 +1656,6 @@ void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScen
 				}
 			}
 		}
-	}
-
-	if (bCacheMeshDrawCommands)
-	{
-		CacheMeshDrawCommands(Scene, SceneInfos);
-		CacheNaniteMaterialBins(Scene, SceneInfos);
-	#if RHI_RAYTRACING
-		CacheRayTracingPrimitives(Scene, SceneInfos);
-	#endif
 	}
 }
 
@@ -2125,55 +2116,32 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 	}
 }
 
-void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos, EUpdateStaticMeshFlags UpdateFlags, bool bReAddToDrawLists)
+void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FPrimitiveSceneInfo_UpdateStaticMeshes);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPrimitiveSceneInfo_UpdateStaticMeshes);
 
-	const bool bUpdateRayTracingCommands = EnumHasAnyFlags(UpdateFlags, EUpdateStaticMeshFlags::RayTracingCommands) || !IsRayTracingEnabled();
-	const bool bUpdateAllCommands = EnumHasAnyFlags(UpdateFlags, EUpdateStaticMeshFlags::RasterCommands) && bUpdateRayTracingCommands;
-
-	const bool bNeedsStaticMeshUpdate = !(bReAddToDrawLists && bUpdateAllCommands);
-
 	for (int32 Index = 0; Index < SceneInfos.Num(); Index++)
 	{
 		FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index];
-		Scene->PrimitivesNeedingStaticMeshUpdate[SceneInfo->PackedIndex] = bNeedsStaticMeshUpdate;
+		Scene->PrimitivesNeedingStaticMeshUpdate[SceneInfo->PackedIndex] = true;
 
-		if (EnumHasAnyFlags(UpdateFlags, EUpdateStaticMeshFlags::RasterCommands))
 		{
 			SceneInfo->RemoveCachedMeshDrawCommands();
 			SceneInfo->RemoveCachedNaniteMaterialBins();
 		}
 
-	#if RHI_RAYTRACING
-		if (EnumHasAnyFlags(UpdateFlags, EUpdateStaticMeshFlags::RayTracingCommands))
+#if RHI_RAYTRACING
 		{
 			SceneInfo->RemoveCachedRayTracingPrimitives();
 		}
-	#endif
+#endif
 
 		if (SceneInfo->Proxy && SceneInfo->Proxy->IsNaniteMesh())
 		{
 			// Make sure material table indirections are kept in sync with GPU Scene and cached Nanite MDCs
 			SceneInfo->RequestGPUSceneUpdate(EPrimitiveDirtyState::ChangedOther);
 		}
-	}
-
-	if (bReAddToDrawLists)
-	{
-		if (EnumHasAnyFlags(UpdateFlags, EUpdateStaticMeshFlags::RasterCommands))
-		{
-			CacheMeshDrawCommands(Scene, SceneInfos);
-			CacheNaniteMaterialBins(Scene, SceneInfos);
-		}
-
-	#if RHI_RAYTRACING
-		if (EnumHasAnyFlags(UpdateFlags, EUpdateStaticMeshFlags::RayTracingCommands))
-		{
-			CacheRayTracingPrimitives(Scene, SceneInfos);
-		}
-	#endif
 	}
 }
 

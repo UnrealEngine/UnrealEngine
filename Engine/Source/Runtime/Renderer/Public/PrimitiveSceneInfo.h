@@ -254,15 +254,6 @@ namespace ENaniteMeshPass
 	};
 }
 
-enum class EUpdateStaticMeshFlags : uint8
-{
-	RasterCommands		= (1U << 1U),
-	RayTracingCommands	= (1U << 2U),
-
-	AllCommands			= RasterCommands | RayTracingCommands,
-};
-ENUM_CLASS_FLAGS(EUpdateStaticMeshFlags);
-
 /**
  * The renderer's internal state for a single UPrimitiveComponent.  This has a one to one mapping with FPrimitiveSceneProxy, which is in the engine module.
  */
@@ -395,7 +386,7 @@ public:
 	}
 
 	/** Updates the primitive's static meshes in the scene. */
-	static void UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos, EUpdateStaticMeshFlags UpdateFlags, bool bReAddToDrawLists = true);
+	static void UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos);
 
 	/** Sets a flag to update the primitive's static meshes before it is next rendered. */
 	void RequestStaticMeshUpdate();
@@ -404,7 +395,7 @@ public:
 	RENDERER_API bool RequestUniformBufferUpdate();
 
 	/** Adds the primitive's static meshes to the scene. */
-	static void AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos, bool bCacheMeshDrawCommands = true);
+	static void AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos);
 
 	/** Removes the primitive's static meshes from the scene. */
 	void RemoveStaticMeshes();
