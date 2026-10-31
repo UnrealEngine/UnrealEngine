@@ -54,7 +54,7 @@ namespace UnrealToolbox
 				{
 					return;
 				}
-				notify = SetRefreshStateLocked(new ToolCatalogRefreshState(true, _refreshState.Result));
+				notify = SetRefreshStateLocked(new ToolCatalogRefreshState(true, _refreshState.Result, SignInRequired: _refreshState.SignInRequired));
 			}
 			if (notify)
 			{
@@ -175,6 +175,19 @@ namespace UnrealToolbox
 			}
 		}
 
+		IReadOnlyList<ToolSourceSignIn>? GetRequiredSignIns(ToolCatalogRefreshResult result)
+		{
+			if (result != ToolCatalogRefreshResult.AuthenticationRequired)
+			{
+				return null;
+			}
+			ToolSourceSignIn[] signIns = _marketplaces.OfType<IToolMarketplaceSignIn>()
+				.Where(marketplace => marketplace.IsSignInRequired)
+				.Select(marketplace => new ToolSourceSignIn(marketplace.SignInName, marketplace.SignInAsync))
+				.ToArray();
+			return signIns.Length > 0 ? signIns : null;
+		}
+
 		void CompleteRefreshRequests(Task updateTask, IReadOnlyList<TaskCompletionSource<ToolCatalogRefreshResult>> requests, ToolCatalogRefreshResult result, CancellationToken cancellationToken)
 		{
 			bool notify;
@@ -185,7 +198,7 @@ namespace UnrealToolbox
 				{
 					return;
 				}
-				notify = SetRefreshStateLocked(new ToolCatalogRefreshState(false, result));
+				notify = SetRefreshStateLocked(new ToolCatalogRefreshState(false, result, SignInRequired: GetRequiredSignIns(result)));
 				foreach (TaskCompletionSource<ToolCatalogRefreshResult> completion in requests)
 				{
 					completion.TrySetResult(result);

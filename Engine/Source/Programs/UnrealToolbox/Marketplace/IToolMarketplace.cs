@@ -48,6 +48,27 @@ namespace UnrealToolbox
 	}
 
 	/// <summary>
+	/// Optional sign-in for a marketplace that only lists its tools after the user signs in.
+	/// </summary>
+	interface IToolMarketplaceSignIn
+	{
+		/// <summary>
+		/// Name shown in the catalog's sign-in prompt, such as "Roost".
+		/// </summary>
+		string SignInName { get; }
+
+		/// <summary>
+		/// Whether the last refresh returned no tools because the user is not signed in.
+		/// </summary>
+		bool IsSignInRequired { get; }
+
+		/// <summary>
+		/// Signs in interactively. The marketplace raises its state change afterwards, which refreshes the catalog.
+		/// </summary>
+		Task SignInAsync(CancellationToken cancellationToken);
+	}
+
+	/// <summary>
 	/// Optional stable identity for a marketplace that owns one authoritative source.
 	/// </summary>
 	interface IToolMarketplaceSource

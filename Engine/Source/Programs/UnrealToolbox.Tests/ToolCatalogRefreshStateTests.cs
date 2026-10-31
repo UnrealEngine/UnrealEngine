@@ -62,6 +62,40 @@ namespace UnrealToolbox.Tests
 				=> Poll(Interlocked.Increment(ref _pollCount), cancellationToken);
 		}
 
+		sealed class SignInTestMarketplace(string name) : IToolMarketplace, IToolMarketplaceRefreshState, IToolMarketplaceSignIn
+		{
+			public int SignInCount { get; private set; }
+			public bool IsConfigured => true;
+			public bool LastRefreshWasAuthoritative => false;
+			public ToolCatalogRefreshResult LastRefreshResult => ToolCatalogRefreshResult.AuthenticationRequired;
+			public string SignInName => name;
+			public bool IsSignInRequired => true;
+			public event Action? OnStateChanged { add { } remove { } }
+			public Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
+				=> Task.FromResult<IReadOnlyList<MarketplaceTool>>(Array.Empty<MarketplaceTool>());
+			public Task SignInAsync(CancellationToken cancellationToken)
+			{
+				SignInCount++;
+				return Task.CompletedTask;
+			}
+		}
+
+		[Fact]
+		public async Task SourcesWaitingForSignInArePublishedWithTheResult()
+		{
+			SignInTestMarketplace roost = new SignInTestMarketplace("Roost");
+			await using ToolCatalog catalog = CreateCatalog(roost, new TestMarketplace());
+			Task<ToolCatalogRefreshResult> check = catalog.RequestUpdateAsync(CancellationToken.None);
+			catalog.Start();
+
+			Assert.Equal(ToolCatalogRefreshResult.AuthenticationRequired, await check.WaitAsync(TimeSpan.FromSeconds(10)));
+			ToolSourceSignIn signIn = Assert.Single(catalog.RefreshState.SignInRequired ?? Array.Empty<ToolSourceSignIn>());
+			Assert.Equal("Roost", signIn.Name);
+
+			await signIn.SignInAsync(CancellationToken.None);
+			Assert.Equal(1, roost.SignInCount);
+		}
+
 		sealed class QueuedSynchronizationContext : SynchronizationContext
 		{
 			readonly Channel<(SendOrPostCallback Callback, object? State)> _callbacks = Channel.CreateUnbounded<(SendOrPostCallback, object?)>();
