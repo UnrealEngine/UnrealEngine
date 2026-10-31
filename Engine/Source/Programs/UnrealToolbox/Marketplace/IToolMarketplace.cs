@@ -45,6 +45,12 @@ namespace UnrealToolbox
 		/// Sources without a separate version check retain their existing snapshot-based result.
 		/// </summary>
 		ToolCatalogRefreshResult LastRefreshResult => LastRefreshWasAuthoritative ? ToolCatalogRefreshResult.Success : ToolCatalogRefreshResult.Failed;
+
+		/// <summary>
+		/// Failures that left some tools out of the last returned list while the rest of the source refreshed.
+		/// A source with any entry here must not report the refresh as authoritative.
+		/// </summary>
+		IReadOnlyList<ToolMarketplaceException> LastRefreshPartialFailures => Array.Empty<ToolMarketplaceException>();
 	}
 
 	/// <summary>

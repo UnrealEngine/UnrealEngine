@@ -63,10 +63,12 @@ namespace UnrealToolbox.Tests
 				=> Poll(Interlocked.Increment(ref _pollCount), cancellationToken);
 		}
 
-		sealed class RecoveryMarketplace : IToolMarketplace, IToolMarketplaceSource
+		sealed class RecoveryMarketplace : IToolMarketplace, IToolMarketplaceSource, IToolMarketplaceRefreshState
 		{
 			public ToolSourceInfo Source { get; } = new ToolSourceInfo(ToolSourceKind.External, "Recovery test");
 			public bool IsConfigured => true;
+			public bool LastRefreshWasAuthoritative { get; set; } = true;
+			public IReadOnlyList<ToolMarketplaceException> LastRefreshPartialFailures { get; set; } = Array.Empty<ToolMarketplaceException>();
 			public Exception? Error { get; set; }
 			public IReadOnlyList<MarketplaceTool> Tools { get; set; } = Array.Empty<MarketplaceTool>();
 			public event Action? OnStateChanged { add { } remove { } }
@@ -119,6 +121,37 @@ namespace UnrealToolbox.Tests
 			ToolUpdateResponse ready = catalog.HandleToolUpdate(new ToolUpdateRequest("status", "recovery-test"));
 			Assert.True(ready.CanInstall);
 			Assert.Null(ready.InstallBlockReason);
+		}
+
+		[Fact]
+		public async Task PartialSourceFailureShowsSupportMessageWithoutPruning()
+		{
+			const string recoveryMessage = "Verification for coordinator needs recovery. Contact Toolbox support with the logs.";
+			using SentryTestScope sentry = new SentryTestScope();
+			RecoveryMarketplace marketplace = new RecoveryMarketplace();
+			MarketplaceToolDeployment live = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000003")), "1.0")
+			{
+				ExtractAsync = (_, _) => throw new InvalidOperationException("A catalog refresh must not download a package."),
+			};
+			MarketplaceTool launchIt = new MarketplaceTool(new ToolId("launchit"), "LaunchIt", "", null, live, marketplace.Source);
+			MarketplaceTool coordinator = new MarketplaceTool(new ToolId("coordinator"), "Coordinator", "", null, live, marketplace.Source);
+			marketplace.Tools = new[] { launchIt, coordinator };
+			await using ToolCatalog catalog = CreateCatalog(sentry.Sentry, marketplace);
+			catalog.AutoUpdate = false;
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+			marketplace.Tools = new[] { launchIt };
+			marketplace.LastRefreshWasAuthoritative = false;
+			marketplace.LastRefreshPartialFailures = new[] { new ToolMarketplaceException(recoveryMessage) };
+			Assert.Equal(ToolCatalogRefreshResult.Failed,
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+
+			Assert.Equal(recoveryMessage, ((IToolCatalog)catalog).RefreshError);
+			Assert.Contains(((IToolCatalog)catalog).Items, item => item.Id == coordinator.Id);
+			await catalog.StopAsync(CancellationToken.None);
+			await sentry.FlushAsync();
+			Assert.Single(sentry.Transport.Events);
 		}
 
 		static TaskCompletionSource<IReadOnlyList<MarketplaceTool>> NewPoll()

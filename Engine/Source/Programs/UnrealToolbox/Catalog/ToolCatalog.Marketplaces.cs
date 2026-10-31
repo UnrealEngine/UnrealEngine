@@ -326,6 +326,19 @@ namespace UnrealToolbox
 				bool isAuthoritative = IsAuthoritativeResult(marketplace);
 				ToolCatalogRefreshResult refreshResult = marketplace is IToolMarketplaceRefreshState refreshState
 					? refreshState.LastRefreshResult : ToolCatalogRefreshResult.Success;
+				// A partial refresh returns normally, so its failures need the same capture and support message as a thrown one.
+				IReadOnlyList<ToolMarketplaceException> partialFailures = (marketplace as IToolMarketplaceRefreshState)?.LastRefreshPartialFailures ?? Array.Empty<ToolMarketplaceException>();
+				foreach (ToolMarketplaceException failure in partialFailures)
+				{
+					CaptureOperationFailure(failure, "marketplace.refresh");
+				}
+				if (source != null && partialFailures.Count > 0)
+				{
+					lock (_workerThreadLockObject)
+					{
+						_marketplaceRefreshErrors[source] = String.Join(Environment.NewLine, partialFailures.Select(failure => failure.Message).Distinct());
+					}
+				}
 				operation?.SetTag("authoritative", isAuthoritative ? "true" : "false");
 				operation?.SetOutcome(refreshResult.ToString(), refreshResult == ToolCatalogRefreshResult.Success && isAuthoritative ? Sentry.SpanStatus.Ok : Sentry.SpanStatus.InternalError);
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), tools.Count, ToolboxTelemetryErrorKind.None, isAuthoritative, tools);
