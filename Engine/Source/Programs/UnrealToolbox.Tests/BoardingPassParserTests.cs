@@ -36,8 +36,8 @@ namespace UnrealToolbox.Tests
 
 		static string Json(string? builtBytesLiteral) =>
 			builtBytesLiteral is null
-				? "{\"version\":\"v0.02\",\"description\":\"d\",\"stream\":\"//Fortnite/Main\"}"
-				: $"{{\"version\":\"v0.02\",\"description\":\"d\",\"stream\":\"//Fortnite/Main\",\"builtbytes\":{builtBytesLiteral}}}";
+				? "{\"version\":\"v0.02\",\"description\":\"d\",\"stream\":\"//Project/Main\"}"
+				: $"{{\"version\":\"v0.02\",\"description\":\"d\",\"stream\":\"//Project/Main\",\"builtbytes\":{builtBytesLiteral}}}";
 
 		[Fact]
 		public void Parses_builtbytes_into_detail()
@@ -98,7 +98,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Package_label_is_null_when_the_description_is_absent()
 		{
-			TravelPackage? package = new BoardingPassParser().TryParsePackage("id", "{\"version\":\"v0.02\",\"stream\":\"//Fortnite/Main\"}");
+			TravelPackage? package = new BoardingPassParser().TryParsePackage("id", "{\"version\":\"v0.02\",\"stream\":\"//Project/Main\"}");
 
 			// No description in the source -> null label (a display falls back to the identifier), never fabricated.
 			Assert.NotNull(package);

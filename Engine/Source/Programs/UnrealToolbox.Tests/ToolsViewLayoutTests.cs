@@ -1536,8 +1536,8 @@ namespace UnrealToolbox.Tests
 		[InlineData(true, true, true)]
 		public void ProfileMenuFitsFullNamesOnOneLine(bool gridView, bool hasSelection, bool contextMenu)
 		{
-			const string longName = "FortniteGame.uproject - sam.gent_CDW-K1SEBOP9678_Fortnite_Dev-FN-41 - //Fortnite/Dev-FN-41";
-			const string shortName = "SG1_FN-Dev-Main";
+			const string longName = "SampleGame.uproject - user.name_HOST-0123456789_Project_Dev-Feature-41 - //Project/Dev-Feature-41";
+			const string shortName = "WS1_Dev-Main";
 			string settingsDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", Guid.NewGuid().ToString("N"));
 			LayoutProfileToolCatalogItem item = CreateInstallableProfileToolItem("layout-long-profile-menu");
 			item.AvailableProfiles = new[]

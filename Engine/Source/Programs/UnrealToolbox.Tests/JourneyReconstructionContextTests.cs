@@ -37,7 +37,7 @@ namespace UnrealToolbox.Tests
 
 		// Genuine v0.02 boarding-pass JSON, so the catalog's own parser re-parses the folder's travel-package.json on open
 		// (description => the user-facing label, stream => the Stream facet).
-		const string PackageRawJson = "{\"version\":\"v0.02\",\"description\":\"Cinematics Trailer\",\"stream\":\"//Fortnite/Main\"}";
+		const string PackageRawJson = "{\"version\":\"v0.02\",\"description\":\"Cinematics Trailer\",\"stream\":\"//Project/Main\"}";
 
 		[Fact]
 		public async Task A_loaded_journey_reads_back_the_flat_context_the_legs_wrote()
@@ -75,10 +75,10 @@ namespace UnrealToolbox.Tests
 
 			// The rest of D-JHH-3's load, unchanged: the package re-parsed from travel-package.json with the catalog's own
 			// parser (real RawJson, label, facet), times/status from journey.json, output from output.log.
-			Assert.Equal("fortnite-cine", past.Pass.Identifier);
+			Assert.Equal("sample-cine", past.Pass.Identifier);
 			Assert.Equal("Cinematics Trailer", past.Pass.Label);
 			Assert.Equal(PackageRawJson, past.Pass.RawJson);
-			Assert.Equal("//Fortnite/Main", Assert.Single(past.Pass.Facets).Value);
+			Assert.Equal("//Project/Main", Assert.Single(past.Pass.Facets).Value);
 			Assert.Equal(JourneyState.Completed, past.State);
 			Assert.NotNull(past.CreatedAt);
 			Assert.NotNull(past.EndedAt);
@@ -130,7 +130,7 @@ namespace UnrealToolbox.Tests
 			{
 				((ScriptedLeg)leg.Instance).SeedContext(context);
 			}
-			return new Journey(journeyId, "Deploy Fortnite Main", new BoardingPass("fortnite-cine", PackageRawJson, "//Fortnite/Main"), context, legs);
+			return new Journey(journeyId, "Deploy Project Main", new BoardingPass("sample-cine", PackageRawJson, "//Project/Main"), context, legs);
 		}
 
 		static UnrealOnboardCoordinator MakeCoordinator(IAppDirectories<UnrealOnboardPlugin> dirs)

@@ -15,10 +15,10 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void For_pins_the_initials_and_palette_index()
 		{
-			PackageAvatar avatar = PackageAvatar.For("fortnite-cine");
+			PackageAvatar avatar = PackageAvatar.For("sample-cine");
 
-			Assert.Equal("FC", avatar.Initials);
-			Assert.Equal(0, avatar.PaletteIndex);
+			Assert.Equal("SC", avatar.Initials);
+			Assert.Equal(3, avatar.PaletteIndex);
 		}
 
 		[Fact]

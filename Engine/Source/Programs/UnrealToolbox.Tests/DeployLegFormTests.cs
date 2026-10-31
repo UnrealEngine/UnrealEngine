@@ -240,7 +240,7 @@ namespace UnrealToolbox.Tests
 		public async Task This_machines_workspaces_are_enumerated_once_when_the_picker_is_first_shown()
 		{
 			FakeP4WorkspaceProvider provider = new FakeP4WorkspaceProvider(
-				new P4Workspace("ws-a", "D:/ws-a", "//Fortnite/Main"),
+				new P4Workspace("ws-a", "D:/ws-a", "//Project/Main"),
 				new P4Workspace("ws-b", "D:/ws-b", null));
 			DeployLegViewModel leg = Build(new FakePerforceEnvironment(), workspaceProvider: provider);
 
@@ -377,7 +377,7 @@ namespace UnrealToolbox.Tests
 			DeployLegViewModel leg = Build(new FakePerforceEnvironment());
 			string root = Path.Combine(Path.GetTempPath(), "ws-a");
 
-			leg.SelectedWorkspace = new P4Workspace("ws-a", root, "//Fortnite/Main", "ssl:fixture:1666", "fixture-user");
+			leg.SelectedWorkspace = new P4Workspace("ws-a", root, "//Project/Main", "ssl:fixture:1666", "fixture-user");
 
 			Assert.Equal(root, leg.Root);
 			Assert.Equal("ws-a", leg.Client);
@@ -394,9 +394,9 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData("FortniteMain")]
+		[InlineData("ProjectMain")]
 		[InlineData("UE5")]
-		[InlineData("sam_PC.Fortnite-Main")]
+		[InlineData("user_PC.Project-Main")]
 		public void Formatted_workspace_names_pass_local_validation(string name)
 		{
 			Assert.Null(WorkspaceValidation.Validate(name, Path.Combine(Path.GetTempPath(), "workspace")));

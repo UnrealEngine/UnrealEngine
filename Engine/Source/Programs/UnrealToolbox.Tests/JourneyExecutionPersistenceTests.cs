@@ -56,7 +56,7 @@ namespace UnrealToolbox.Tests
 		const string SeedKey = "stage.workspace";
 		const string WrittenKey = "stage.synced-cl";
 
-		static TravelPackage MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+		static TravelPackage MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main");
 
 		/// <summary>One declared entry paired with the leg it resolved to — its type is its id, as the real deploy entry's is.</summary>
 		static ResolvedLeg Declare(ILeg leg, string id, params string[] dependsOn)
@@ -74,7 +74,7 @@ namespace UnrealToolbox.Tests
 					scripted.WriteFixtureInputs(context);
 				}
 			}
-			return new Journey(journeyId, "Deploy Fortnite Main", MakePass(), context, legs);
+			return new Journey(journeyId, "Deploy Project Main", MakePass(), context, legs);
 		}
 
 		static JourneyExecution MakeExecution(IAppDirectories<UnrealOnboardPlugin> dirs, Journey journey, ILogger<JourneyExecution>? logger = null)
@@ -99,7 +99,7 @@ namespace UnrealToolbox.Tests
 
 			JourneyRecord record = ReadRecord(JourneyPaths.JourneyDir(dirs, journey.Id));
 			Assert.Equal("j-record", record.Id);
-			Assert.Equal("Deploy Fortnite Main", record.DisplayName);
+			Assert.Equal("Deploy Project Main", record.DisplayName);
 			// The package identifier is persisted (the key to re-parse travel-package.json); presentation is not.
 			Assert.Equal("pkg-1", record.PackageIdentifier);
 

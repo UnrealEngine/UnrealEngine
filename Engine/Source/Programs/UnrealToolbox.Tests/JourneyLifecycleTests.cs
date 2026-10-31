@@ -26,8 +26,8 @@ namespace UnrealToolbox.Tests
 		static Journey MakeJourney()
 			=> new Journey(
 				"j-1",
-				"Deploy Fortnite Main",
-				new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"),
+				"Deploy Project Main",
+				new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main"),
 				new FlightPlanContext(),
 				Array.Empty<ResolvedLeg>());
 
@@ -38,14 +38,14 @@ namespace UnrealToolbox.Tests
 				new JourneyRecord
 				{
 					Id = "j-1",
-					DisplayName = "Deploy Fortnite Main",
+					DisplayName = "Deploy Project Main",
 					PackageIdentifier = "pkg-1",
 					CreatedAt = Created,
 					EndedAt = Created.AddSeconds(75),
 					Status = state,
 					FlightPlan = new Dictionary<string, JsonNode>(),
 				},
-				new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"),
+				new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main"),
 				Array.Empty<ResolvedLeg>(),
 				output);
 
@@ -130,7 +130,7 @@ namespace UnrealToolbox.Tests
 			Journey journey = MakeLoaded(JourneyState.Completed);
 
 			Assert.Equal("j-1", journey.Id);
-			Assert.Equal("Deploy Fortnite Main", journey.DisplayName);
+			Assert.Equal("Deploy Project Main", journey.DisplayName);
 			Assert.Equal(Created, journey.CreatedAt);
 			Assert.Equal(Created.AddSeconds(75), journey.EndedAt);
 		}
@@ -143,13 +143,13 @@ namespace UnrealToolbox.Tests
 				new JourneyRecord
 				{
 					Id = "j-1",
-					DisplayName = "Deploy Fortnite Main",
+					DisplayName = "Deploy Project Main",
 					PackageIdentifier = "pkg-1",
 					CreatedAt = Created,
 					Status = JourneyState.Completed,
 					FlightPlan = new Dictionary<string, JsonNode> { ["stage.synced-cl"] = JsonValue.Create("cl-12345")! },
 				},
-				new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"),
+				new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main"),
 				Array.Empty<ResolvedLeg>(),
 				Array.Empty<OutputLine>());
 

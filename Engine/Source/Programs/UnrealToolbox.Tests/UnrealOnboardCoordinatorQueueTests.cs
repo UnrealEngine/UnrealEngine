@@ -263,7 +263,7 @@ namespace UnrealToolbox.Tests
 			=> new Journey(
 				id,
 				"Deploy " + id,
-				new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"),
+				new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main"),
 				new FlightPlanContext(),
 				new[] { new ResolvedLeg(new DeclaredLeg("deploy", "deploy", Array.Empty<string>(), null), leg) });
 

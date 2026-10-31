@@ -38,7 +38,7 @@ namespace UnrealToolbox.Tests
 			Assert.Empty(source.AddedPasses);
 		}
 
-		const string Ticket = "{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Fortnite/Main\"}";
+		const string Ticket = "{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Project/Main\"}";
 
 		[Fact]
 		public void Characters_a_url_would_have_to_encode_are_slugified_out_of_the_identifier()
@@ -46,10 +46,10 @@ namespace UnrealToolbox.Tests
 			using TempAppDirectories dirs = new TempAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
 
-			CatalogEntry entry = Assert.IsType<CatalogEntry>(AddPass(source, "Fortnite Main (v2)!.json", Ticket));
+			CatalogEntry entry = Assert.IsType<CatalogEntry>(AddPass(source, "Project Main (v2)!.json", Ticket));
 
-			Assert.Equal("Fortnite-Main-v2", entry.Identifier);
-			Assert.True(FileReference.Exists(StoredPass(dirs, "Fortnite-Main-v2")));
+			Assert.Equal("Project-Main-v2", entry.Identifier);
+			Assert.True(FileReference.Exists(StoredPass(dirs, "Project-Main-v2")));
 		}
 
 		[Fact]
@@ -57,11 +57,11 @@ namespace UnrealToolbox.Tests
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
-			CatalogEntry entry = Assert.IsType<CatalogEntry>(AddPass(source, "fortnite-main.json", Ticket));
+			CatalogEntry entry = Assert.IsType<CatalogEntry>(AddPass(source, "project-main.json", Ticket));
 
 			TravelPackage package = await source.ResolveAsync(entry.Identifier, CancellationToken.None);
 
-			Assert.Equal("fortnite-main", package.Identifier);
+			Assert.Equal("project-main", package.Identifier);
 			Assert.Equal(Ticket, package.RawJson);
 		}
 
@@ -70,7 +70,7 @@ namespace UnrealToolbox.Tests
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
-			CatalogEntry entry = Assert.IsType<CatalogEntry>(AddPass(source, "fortnite-main.json", Ticket));
+			CatalogEntry entry = Assert.IsType<CatalogEntry>(AddPass(source, "project-main.json", Ticket));
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 			cancellation.Cancel();
 
@@ -113,15 +113,15 @@ namespace UnrealToolbox.Tests
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
-			const string updated = "{\"version\":\"v0.02\",\"description\":\"Trailer take 2\",\"stream\":\"//Fortnite/Release\"}";
+			const string updated = "{\"version\":\"v0.02\",\"description\":\"Trailer take 2\",\"stream\":\"//Project/Release\"}";
 
-			AddPass(source, "fortnite-main.json", Ticket);
-			CatalogEntry entry = Assert.IsType<CatalogEntry>(AddPass(source, "fortnite-main.json", updated));
+			AddPass(source, "project-main.json", Ticket);
+			CatalogEntry entry = Assert.IsType<CatalogEntry>(AddPass(source, "project-main.json", updated));
 
 			// id == on-disk name, so the same name is the same pass: one entry, carrying the newer content.
 			Assert.Equal("Trailer take 2", entry.Label);
-			Assert.Equal(new[] { "fortnite-main" }, Identifiers(source.AddedPasses));
-			Assert.Equal(updated, File.ReadAllText(StoredPass(dirs, "fortnite-main").FullName));
+			Assert.Equal(new[] { "project-main" }, Identifiers(source.AddedPasses));
+			Assert.Equal(updated, File.ReadAllText(StoredPass(dirs, "project-main").FullName));
 		}
 
 		[Fact]
@@ -129,10 +129,10 @@ namespace UnrealToolbox.Tests
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
-			const string updated = "{\"version\":\"v0.02\",\"description\":\"Trailer take 2\",\"stream\":\"//Fortnite/Release\"}";
+			const string updated = "{\"version\":\"v0.02\",\"description\":\"Trailer take 2\",\"stream\":\"//Project/Release\"}";
 
-			CatalogEntry original = Assert.IsType<CatalogEntry>(AddPass(source, "Fortnite-Main.json", Ticket));
-			CatalogEntry replacement = Assert.IsType<CatalogEntry>(AddPass(source, "fortnite-main.json", updated));
+			CatalogEntry original = Assert.IsType<CatalogEntry>(AddPass(source, "Project-Main.json", Ticket));
+			CatalogEntry replacement = Assert.IsType<CatalogEntry>(AddPass(source, "project-main.json", updated));
 
 			Assert.Equal(original.Identifier, replacement.Identifier);
 			Assert.Equal(new[] { original.Identifier }, Identifiers(source.AddedPasses));
@@ -143,28 +143,28 @@ namespace UnrealToolbox.Tests
 		public void Dropped_file_is_copied_in_under_its_slugified_name()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			using TempPassFile dropped = new TempPassFile("fortnite main.json", Ticket);
+			using TempPassFile dropped = new TempPassFile("project main.json", Ticket);
 			FileBoardingPassSource source = MakeSource(dirs);
 
 			CatalogEntry entry = Assert.IsType<CatalogEntry>(source.AddDroppedPass(dropped.FullName));
 
-			Assert.Equal("fortnite-main", entry.Identifier);
+			Assert.Equal("project-main", entry.Identifier);
 			Assert.Equal("Trailer", entry.Label);
-			Assert.Equal(Ticket, File.ReadAllText(StoredPass(dirs, "fortnite-main").FullName));
+			Assert.Equal(Ticket, File.ReadAllText(StoredPass(dirs, "project-main").FullName));
 			// The scan cache was dropped, so the newly-stored pass lists without a further refresh.
-			Assert.Equal(new[] { "fortnite-main" }, Identifiers(source.AddedPasses));
+			Assert.Equal(new[] { "project-main" }, Identifiers(source.AddedPasses));
 		}
 
 		[Fact]
 		public void Unrecognized_dropped_file_is_stored_nowhere()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			using TempPassFile dropped = new TempPassFile("fortnite-main.json", "{\"version\":\"v0.01\"}");
+			using TempPassFile dropped = new TempPassFile("project-main.json", "{\"version\":\"v0.01\"}");
 			FileBoardingPassSource source = MakeSource(dirs);
 
 			Assert.Null(source.AddDroppedPass(dropped.FullName));
 
-			Assert.False(FileReference.Exists(StoredPass(dirs, "fortnite-main")));
+			Assert.False(FileReference.Exists(StoredPass(dirs, "project-main")));
 			Assert.Empty(source.AddedPasses);
 		}
 
@@ -173,7 +173,7 @@ namespace UnrealToolbox.Tests
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
-			CatalogEntry original = Assert.IsType<CatalogEntry>(AddPass(source, "fortnite-main.json", Ticket));
+			CatalogEntry original = Assert.IsType<CatalogEntry>(AddPass(source, "project-main.json", Ticket));
 
 			CatalogEntry readded = Assert.IsType<CatalogEntry>(source.AddDroppedPass(StoredPass(dirs, original.Identifier).FullName));
 
@@ -189,14 +189,14 @@ namespace UnrealToolbox.Tests
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
-			// The name earlier link opens gave the copy of a depot file named "Fortnite Main - Trailer.json".
-			FileReference stored = StoredPass(dirs, "Fortnite-Main--Trailer");
+			// The name earlier link opens gave the copy of a depot file named "Project Main - Trailer.json".
+			FileReference stored = StoredPass(dirs, "Project-Main--Trailer");
 			DirectoryReference.CreateDirectory(stored.Directory);
 			FileReference.WriteAllText(stored, Ticket);
 			Assert.Single(source.AddedPasses);
 			string? checkedText = null;
 
-			bool removed = await source.RemoveAddedIfAsync("Fortnite Main - Trailer.json", (text, _) =>
+			bool removed = await source.RemoveAddedIfAsync("Project Main - Trailer.json", (text, _) =>
 			{
 				checkedText = text;
 				return Task.FromResult(accepted);
@@ -214,10 +214,10 @@ namespace UnrealToolbox.Tests
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
-			AddPass(source, "fortnite-main.json", Ticket);
+			AddPass(source, "project-main.json", Ticket);
 
 			// The check prints depot revisions, so a link to a file with no stored copy must not start one.
-			Assert.False(await source.RemoveAddedIfAsync("fortnite-release.json", (_, _) => throw new InvalidOperationException("No stored text to check."), CancellationToken.None));
+			Assert.False(await source.RemoveAddedIfAsync("project-release.json", (_, _) => throw new InvalidOperationException("No stored text to check."), CancellationToken.None));
 			Assert.Single(source.AddedPasses);
 		}
 
@@ -226,18 +226,18 @@ namespace UnrealToolbox.Tests
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
-			const string dropped = "{\"version\":\"v0.02\",\"description\":\"Trailer take 2\",\"stream\":\"//Fortnite/Release\"}";
-			AddPass(source, "fortnite-main.json", Ticket);
+			const string dropped = "{\"version\":\"v0.02\",\"description\":\"Trailer take 2\",\"stream\":\"//Project/Release\"}";
+			AddPass(source, "project-main.json", Ticket);
 
 			// The check waits on Perforce, and accepting the old text must not remove the pass the user dropped meanwhile.
-			bool removed = await source.RemoveAddedIfAsync("fortnite-main.json", (_, _) =>
+			bool removed = await source.RemoveAddedIfAsync("project-main.json", (_, _) =>
 			{
-				AddPass(source, "fortnite-main.json", dropped);
+				AddPass(source, "project-main.json", dropped);
 				return Task.FromResult(true);
 			}, CancellationToken.None);
 
 			Assert.False(removed);
-			Assert.Equal(dropped, File.ReadAllText(StoredPass(dirs, "fortnite-main").FullName));
+			Assert.Equal(dropped, File.ReadAllText(StoredPass(dirs, "project-main").FullName));
 		}
 
 		[Fact]
@@ -257,9 +257,9 @@ namespace UnrealToolbox.Tests
 			using BlockedAppDirectories dirs = new BlockedAppDirectories();
 			FileBoardingPassSource source = MakeSource(dirs);
 
-			Assert.Null(AddPass(source, "fortnite-main.json", Ticket));
+			Assert.Null(AddPass(source, "project-main.json", Ticket));
 			Assert.Empty(source.AddedPasses);
-			source.RemoveAdded("fortnite-main");
+			source.RemoveAdded("project-main");
 		}
 
 		[Fact]
@@ -267,14 +267,14 @@ namespace UnrealToolbox.Tests
 		{
 			FailingAppDirectories dirs = new FailingAppDirectories();
 
-			Assert.Null(AddPass(MakeSource(dirs), "fortnite-main.json", Ticket));
+			Assert.Null(AddPass(MakeSource(dirs), "project-main.json", Ticket));
 			Assert.Empty(await ListEntriesAsync(MakeSource(dirs)));
 			Assert.Empty(MakeSource(dirs).AddedPasses);
-			Assert.Null(await MakeSource(dirs).HydrateAsync("fortnite-main", CancellationToken.None));
-			MakeSource(dirs).RemoveAdded("fortnite-main");
-			Assert.False(await MakeSource(dirs).RemoveAddedIfAsync("fortnite-main.json", (_, _) => Task.FromResult(true), CancellationToken.None));
+			Assert.Null(await MakeSource(dirs).HydrateAsync("project-main", CancellationToken.None));
+			MakeSource(dirs).RemoveAdded("project-main");
+			Assert.False(await MakeSource(dirs).RemoveAddedIfAsync("project-main.json", (_, _) => Task.FromResult(true), CancellationToken.None));
 			await Assert.ThrowsAsync<PackageResolutionException>(() =>
-				MakeSource(dirs).ResolveAsync("fortnite-main", CancellationToken.None));
+				MakeSource(dirs).ResolveAsync("project-main", CancellationToken.None));
 		}
 
 		[Fact]

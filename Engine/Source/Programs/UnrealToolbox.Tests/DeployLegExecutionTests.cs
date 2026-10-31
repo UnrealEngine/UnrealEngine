@@ -230,7 +230,7 @@ namespace UnrealToolbox.Tests
 			public void Write(OutputLine line) => Lines.Add(line);
 		}
 
-		static BoardingPass MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+		static BoardingPass MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main");
 
 		static JsonConfig<UnrealOnboardSettings> Settings(string toolId = "deploy-tool-windows", string? pinnedDeploymentId = null)
 		{
@@ -262,7 +262,7 @@ namespace UnrealToolbox.Tests
 			context.Set(DeployLeg.ToolIdKey, toolId);
 			context.Set(DeployLeg.ToolPinKey, pin);
 			context.Set(DeployLeg.WorkspaceReviewKey, new OnboardWorkspaceReview("ssl:perforce:1666", "buildmachine", "ws-client",
-				AcceptedRoot, pass?.Stream ?? "//Fortnite/Main", new P4WorkspaceValidation(null)));
+				AcceptedRoot, pass?.Stream ?? "//Project/Main", new P4WorkspaceValidation(null)));
 			return context;
 		}
 

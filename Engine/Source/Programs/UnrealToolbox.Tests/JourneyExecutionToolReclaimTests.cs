@@ -70,7 +70,7 @@ namespace UnrealToolbox.Tests
 
 			Journey journey = new Journey(
 				"j-reclaimed",
-				"Deploy Fortnite Main",
+				"Deploy Project Main",
 				MakePass(),
 				AcceptedInputs(),
 				new[] { new ResolvedLeg(new DeclaredLeg("deploy", "deploy", Array.Empty<string>(), null), leg) });
@@ -117,11 +117,11 @@ namespace UnrealToolbox.Tests
 			context.Set(DeployLeg.ToolPinKey, DeploymentId);
 			context.Set(DeployLeg.UnattendedKey, false);
 			context.Set(DeployLeg.WorkspaceReviewKey, new OnboardWorkspaceReview("fixture:1666", "fixture-user", "fixture-client", root,
-				"//Fortnite/Main", new P4WorkspaceValidation(null)));
+				"//Project/Main", new P4WorkspaceValidation(null)));
 			return context;
 		}
 
-		static TravelPackage MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+		static TravelPackage MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main");
 
 		/// <summary>
 		/// Provisions the cache entry a real extract would leave behind — the version directory with the tool's entry

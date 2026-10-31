@@ -208,7 +208,7 @@ namespace UnrealToolbox.Tests
 				Assert.Equal("user", source.Parameters["scope"]);
 				return;
 			}
-			Assert.Equal("epic-internal-plugins-roost", source.Parameters["marketplaceName"]);
+			Assert.False(String.IsNullOrWhiteSpace(source.Parameters["marketplaceName"]));
 			// Catalog discovery and host registration use different endpoints.
 			string marketplaceUrl = source.Parameters["marketplaceUrl"];
 			Assert.True(Uri.TryCreate(marketplaceUrl, UriKind.Absolute, out Uri? marketplaceUri));

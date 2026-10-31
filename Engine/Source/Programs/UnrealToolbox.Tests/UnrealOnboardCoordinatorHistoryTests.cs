@@ -300,9 +300,9 @@ namespace UnrealToolbox.Tests
 			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// A journey whose travel package is genuine v0.02 boarding-pass JSON (description => user-facing label).
-			string rawJson = "{\"version\":\"v0.02\",\"description\":\"Cinematics Trailer\",\"stream\":\"//Fortnite/Main\"}";
-			BoardingPass pass = new BoardingPass("fortnite-cine", rawJson, "//Fortnite/Main");
-			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-recon", "fortnite-cine", pass, EmittingLeg(LegResult.Completed)));
+			string rawJson = "{\"version\":\"v0.02\",\"description\":\"Cinematics Trailer\",\"stream\":\"//Project/Main\"}";
+			BoardingPass pass = new BoardingPass("sample-cine", rawJson, "//Project/Main");
+			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-recon", "sample-cine", pass, EmittingLeg(LegResult.Completed)));
 			await WhenReleased(coordinator, "j-recon");
 
 			Journey? past = coordinator.LoadPastJourney("j-recon");
@@ -314,11 +314,11 @@ namespace UnrealToolbox.Tests
 			Assert.Empty(past.Legs);
 
 			// Package identity + presentation come from re-parsing travel-package.json — genuine, real RawJson.
-			Assert.Equal("fortnite-cine", past.Pass.Identifier);
+			Assert.Equal("sample-cine", past.Pass.Identifier);
 			Assert.Equal("Cinematics Trailer", past.Pass.Label);
 			Assert.Equal(rawJson, past.Pass.RawJson);
 			Facet facet = Assert.Single(past.Pass.Facets);
-			Assert.Equal("//Fortnite/Main", facet.Value);
+			Assert.Equal("//Project/Main", facet.Value);
 
 			// Times/status come from journey.json, onto the journey itself; its output.log seeds the journey's own output,
 			// so a reader subscribes to the loaded journey exactly as it would a live one.
@@ -351,9 +351,9 @@ namespace UnrealToolbox.Tests
 			// A journey whose leg fails before staging anything — so travel-package.json + journey.json (Failed) are on
 			// disk but boarding-pass.json is not. It must still load: the folder is self-contained via the
 			// travel-package file, no ticket needed.
-			string rawJson = "{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Fortnite/Main\"}";
-			BoardingPass pass = new BoardingPass("fortnite-cine", rawJson, "//Fortnite/Main");
-			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-prefail", "fortnite-cine", pass, EmittingLeg(LegResult.Failed)));
+			string rawJson = "{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Project/Main\"}";
+			BoardingPass pass = new BoardingPass("sample-cine", rawJson, "//Project/Main");
+			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-prefail", "sample-cine", pass, EmittingLeg(LegResult.Failed)));
 			await WhenReleased(coordinator, "j-prefail");
 
 			DirectoryReference dir = JourneyPaths.JourneyDir(dirs, "j-prefail");
@@ -373,9 +373,9 @@ namespace UnrealToolbox.Tests
 			CountingParser parser = new CountingParser();
 			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs, new IPackageParser[] { parser });
 
-			string rawJson = "{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Fortnite/Main\"}";
-			BoardingPass pass = new BoardingPass("fortnite-cine", rawJson, "//Fortnite/Main");
-			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-list", "fortnite-cine", pass, EmittingLeg(LegResult.Completed)));
+			string rawJson = "{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Project/Main\"}";
+			BoardingPass pass = new BoardingPass("sample-cine", rawJson, "//Project/Main");
+			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-list", "sample-cine", pass, EmittingLeg(LegResult.Completed)));
 			await WhenReleased(coordinator, "j-list");
 
 			await coordinator.RefreshHistoryAsync(CancellationToken.None);
@@ -401,7 +401,7 @@ namespace UnrealToolbox.Tests
 			WriteRecord(JourneyPaths.JourneysRoot(dirs), "j-earlier", JourneyState.Completed);
 			File.WriteAllText(
 				JourneyPaths.TravelPackage(journeyDir).FullName,
-				"{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Fortnite/Main\"}");
+				"{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Project/Main\"}");
 			File.WriteAllLines(
 				JourneyPaths.OutputLog(journeyDir).FullName,
 				new[] { new OutputLine("provisioning", OutputSource.StdOut), new OutputLine("deployed", OutputSource.StdOut) }
@@ -487,7 +487,7 @@ namespace UnrealToolbox.Tests
 		static Journey MakeJourney(string id, LegResult result = LegResult.Completed) => MakeJourney(id, EmittingLeg(result));
 
 		static Journey MakeJourney(string id, ILeg leg)
-			=> MakeJourney(id, "Deploy " + id, new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"), leg);
+			=> MakeJourney(id, "Deploy " + id, new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main"), leg);
 
 		static Journey MakeJourney(string id, string displayName, TravelPackage pass, ILeg leg)
 			=> new Journey(

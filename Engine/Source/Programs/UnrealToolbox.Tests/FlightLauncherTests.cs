@@ -181,8 +181,8 @@ namespace UnrealToolbox.Tests
 		public async Task A_depot_path_link_opens_its_pass_without_replacing_a_stored_pass_of_the_same_name()
 		{
 			const string depotPath = "//depot/usr/onboard/fixture-pass.json";
-			const string storedTicket = """{"version":"v0.02","description":"Stored","stream":"//Fortnite/Main"}""";
-			const string linkedTicket = """{"version":"v0.02","description":"Linked","stream":"//Fortnite/Linked"}""";
+			const string storedTicket = """{"version":"v0.02","description":"Stored","stream":"//Project/Main"}""";
+			const string linkedTicket = """{"version":"v0.02","description":"Linked","stream":"//Project/Linked"}""";
 			TaskCompletionSource revisionsChecked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			await using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg() }),
 				printAsync: (path, _) =>
@@ -224,8 +224,8 @@ namespace UnrealToolbox.Tests
 		public async Task A_depot_path_link_removes_the_copy_an_earlier_link_saved()
 		{
 			const string depotPath = "//depot/usr/onboard/fixture-pass.json";
-			const string savedTicket = """{"version":"v0.02","description":"Saved","stream":"//Fortnite/Main"}""";
-			const string linkedTicket = """{"version":"v0.02","description":"Linked","stream":"//Fortnite/Linked"}""";
+			const string savedTicket = """{"version":"v0.02","description":"Saved","stream":"//Project/Main"}""";
+			const string linkedTicket = """{"version":"v0.02","description":"Linked","stream":"//Project/Linked"}""";
 			// The depot file changed after an earlier link saved its first revision.
 			await using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg() }),
 				printAsync: (path, _) => Task.FromResult<string?>(path switch
@@ -262,8 +262,8 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaTheory]
-		[InlineData("""{"version":"v0.02","description":"Linked","stream":"//Fortnite/Linked"}""", "Linked")]
-		[InlineData("""{"version":"v0.02","stream":"//Fortnite/Linked"}""", "fixture-pass.json")]
+		[InlineData("""{"version":"v0.02","description":"Linked","stream":"//Project/Linked"}""", "Linked")]
+		[InlineData("""{"version":"v0.02","stream":"//Project/Linked"}""", "fixture-pass.json")]
 		public async Task A_depot_path_link_heads_its_flight_plan_with_the_pass_label_or_else_the_depot_file_name(string ticket, string heading)
 		{
 			const string depotPath = "//depot/usr/onboard/fixture-pass.json";
@@ -584,7 +584,7 @@ namespace UnrealToolbox.Tests
 			=> new Journey(
 				id,
 				"Deploy " + id,
-				new BoardingPass("pkg-1", "{\"version\":\"v0.02\",\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"),
+				new BoardingPass("pkg-1", "{\"version\":\"v0.02\",\"stream\":\"//Project/Main\"}", "//Project/Main"),
 				new FlightPlanContext(),
 				Array.Empty<ResolvedLeg>());
 

@@ -550,7 +550,7 @@ namespace UnrealToolbox.Tests
 			DateTimeOffset created = new DateTimeOffset(2026, 7, 23, 10, 0, 0, TimeSpan.Zero);
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-past", JourneyState.Completed));
-			coordinator.SetPastJourney(LoadedPast("j-past", "fortnite-cine", "Cinematics Trailer", JourneyState.Completed, created, created));
+			coordinator.SetPastJourney(LoadedPast("j-past", "sample-cine", "Cinematics Trailer", JourneyState.Completed, created, created));
 			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
 			JourneysViewModel vm = owner.Journeys;
 			await vm.PendingOpen!;
@@ -655,7 +655,7 @@ namespace UnrealToolbox.Tests
 			DateTimeOffset ended = created.AddSeconds(75);
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-past", JourneyState.Completed));
-			coordinator.SetPastJourney(LoadedPast("j-past", "fortnite-cine", "Cinematics Trailer", JourneyState.Completed, created, ended, Written("hello from deploy")));
+			coordinator.SetPastJourney(LoadedPast("j-past", "sample-cine", "Cinematics Trailer", JourneyState.Completed, created, ended, Written("hello from deploy")));
 			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
 			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
@@ -671,8 +671,8 @@ namespace UnrealToolbox.Tests
 			JourneyViewModel full = Assert.IsType<JourneyViewModel>(vm.SelectedJourney);
 			Assert.Equal("j-past", full.Id);
 			Assert.Equal("Cinematics Trailer", full.Title);                       // the package's own label
-			Assert.Equal(PackageAvatar.For("fortnite-cine").Initials, full.Initials);
-			Assert.Equal(PackageAvatar.For("fortnite-cine").PaletteIndex, full.AvatarPaletteIndex);
+			Assert.Equal(PackageAvatar.For("sample-cine").Initials, full.Initials);
+			Assert.Equal(PackageAvatar.For("sample-cine").PaletteIndex, full.AvatarPaletteIndex);
 			Assert.Equal(JourneyState.Completed, full.State);
 			Assert.Equal(created, full.CreatedAt);
 			Assert.True(full.HasDuration);
@@ -715,7 +715,7 @@ namespace UnrealToolbox.Tests
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-nolabel", JourneyState.Completed));
-			coordinator.SetPastJourney(LoadedPast("j-nolabel", "fortnite-cine", label: null, JourneyState.Completed, DateTimeOffset.Now, DateTimeOffset.Now));
+			coordinator.SetPastJourney(LoadedPast("j-nolabel", "sample-cine", label: null, JourneyState.Completed, DateTimeOffset.Now, DateTimeOffset.Now));
 			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
 			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
@@ -723,7 +723,7 @@ namespace UnrealToolbox.Tests
 			await vm.PendingOpen!;
 
 			JourneyViewModel full = Assert.IsType<JourneyViewModel>(vm.SelectedJourney);
-			Assert.Equal("fortnite-cine", full.Title);                            // no label -> identifier fallback
+			Assert.Equal("sample-cine", full.Title);                            // no label -> identifier fallback
 		}
 
 		[AvaloniaFact]
@@ -750,7 +750,7 @@ namespace UnrealToolbox.Tests
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-past", JourneyState.Completed));
-			coordinator.SetPastJourney(LoadedPast("j-past", "fortnite-cine", "Cinematics Trailer", JourneyState.Completed, DateTimeOffset.Now, DateTimeOffset.Now, Written("hello from deploy")));
+			coordinator.SetPastJourney(LoadedPast("j-past", "sample-cine", "Cinematics Trailer", JourneyState.Completed, DateTimeOffset.Now, DateTimeOffset.Now, Written("hello from deploy")));
 			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
 			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
@@ -958,7 +958,7 @@ namespace UnrealToolbox.Tests
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-past", JourneyState.Completed));
-			coordinator.SetPastJourney(LoadedPast("j-past", "fortnite-cine", "Cinematics Trailer", JourneyState.Completed, DateTimeOffset.Now, DateTimeOffset.Now));
+			coordinator.SetPastJourney(LoadedPast("j-past", "sample-cine", "Cinematics Trailer", JourneyState.Completed, DateTimeOffset.Now, DateTimeOffset.Now));
 			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
 			JourneysViewModel vm = owner.Journeys;
 
@@ -1067,7 +1067,7 @@ namespace UnrealToolbox.Tests
 		// from its output.log — no legs, no execution.
 		static Journey LoadedPast(string id, string identifier, string? label, JourneyState status, DateTimeOffset createdAt, DateTimeOffset? endedAt, params OutputLine[] output)
 		{
-			BoardingPass pass = new BoardingPass(identifier, "{\"version\":\"v0.02\"}", "//Fortnite/Main") { Label = label };
+			BoardingPass pass = new BoardingPass(identifier, "{\"version\":\"v0.02\"}", "//Project/Main") { Label = label };
 			JourneyRecord record = new JourneyRecord
 			{
 				Id = id,
@@ -1083,7 +1083,7 @@ namespace UnrealToolbox.Tests
 
 		static Journey MakeJourney(string id)
 		{
-			BoardingPass pass = new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+			BoardingPass pass = new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main");
 			ResolvedLeg leg = new ResolvedLeg(new DeclaredLeg("deploy", "deploy", Array.Empty<string>(), null), new UnrunLeg());
 			return new Journey(id, "Deploy " + id, pass, new FlightPlanContext(), new[] { leg });
 		}

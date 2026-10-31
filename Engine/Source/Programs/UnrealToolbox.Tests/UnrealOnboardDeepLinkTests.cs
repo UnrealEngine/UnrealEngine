@@ -22,7 +22,7 @@ namespace UnrealToolbox.Tests
 	/// </summary>
 	public class UnrealOnboardDeepLinkTests
 	{
-		const string DepotPath = "//depot/usr/onboard/Onboards/fortnite-main.json";
+		const string DepotPath = "//depot/usr/onboard/Onboards/project-main.json";
 
 		[Fact]
 		public void DeclaredScheme_isTheTopLevelUnrealOnboardScheme()
@@ -44,9 +44,9 @@ namespace UnrealToolbox.Tests
 		public void Catalog_launch_link_carries_the_identifier()
 		{
 			LaunchCatalogPackageLink link = Assert.IsType<LaunchCatalogPackageLink>(
-				UnrealOnboardDeepLink.TryParse(new Uri("unreal-onboard://launch/travel-package/catalog/byId/fortnite-main-onboard")));
+				UnrealOnboardDeepLink.TryParse(new Uri("unreal-onboard://launch/travel-package/catalog/byId/project-main-onboard")));
 
-			Assert.Equal("fortnite-main-onboard", link.Identifier);
+			Assert.Equal("project-main-onboard", link.Identifier);
 		}
 
 		[Fact]
@@ -55,9 +55,9 @@ namespace UnrealToolbox.Tests
 			// The locator lives in the path precisely so it arrives verbatim: an authority would be lowercased, and
 			// '~' — which a slugified identifier can contain — is not parsable as one.
 			LaunchCatalogPackageLink link = Assert.IsType<LaunchCatalogPackageLink>(
-				UnrealOnboardDeepLink.TryParse(new Uri("unreal-onboard://launch/travel-package/catalog/byId/Fortnite_Main~1.0")));
+				UnrealOnboardDeepLink.TryParse(new Uri("unreal-onboard://launch/travel-package/catalog/byId/Project_Main~1.0")));
 
-			Assert.Equal("Fortnite_Main~1.0", link.Identifier);
+			Assert.Equal("Project_Main~1.0", link.Identifier);
 		}
 
 		[Fact]
@@ -73,9 +73,9 @@ namespace UnrealToolbox.Tests
 		public void GrammarWordCasing_isIgnored_andTheLocatorIsNotLowercased()
 		{
 			LaunchCatalogPackageLink link = Assert.IsType<LaunchCatalogPackageLink>(
-				UnrealOnboardDeepLink.TryParse(new Uri("UNREAL-ONBOARD://LAUNCH/Travel-Package/CATALOG/ById/Fortnite_Main")));
+				UnrealOnboardDeepLink.TryParse(new Uri("UNREAL-ONBOARD://LAUNCH/Travel-Package/CATALOG/ById/Project_Main")));
 
-			Assert.Equal("Fortnite_Main", link.Identifier);
+			Assert.Equal("Project_Main", link.Identifier);
 		}
 
 		// --- launch/travel-package/p4/byDepotPath -------------------------------------------------------------------
@@ -131,7 +131,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("unreal-onboard://launch/travel-package/catalog/byId")]            // no locator
 		[InlineData("unreal-onboard://launch/travel-package/catalog/byId/%20")]        // whitespace-only locator
 		[InlineData("unreal-onboard://launch/travel-package/catalog")]                 // truncated grammar
-		[InlineData("unreal-onboard://launch/fortnite-main-onboard")]                  // a locator where the resource belongs
+		[InlineData("unreal-onboard://launch/project-main-onboard")]                  // a locator where the resource belongs
 		[InlineData("unreal-onboard://launch")]                                        // verb only
 		public void UnclaimedUrl_isNotALink(string url)
 		{
@@ -143,7 +143,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("unreal-onboard://open/travel-package/catalog/byId/id1")]
 		[InlineData("unreal-onboard://launch/travel-package/git/byId/id1")]
 		[InlineData("unreal-onboard://launch/travel-package/catalog/byId/")]
-		[InlineData("unreal-onboard://launch/fortnite-main-onboard")]
+		[InlineData("unreal-onboard://launch/project-main-onboard")]
 		public void HandleUrl_leaves_an_unclaimed_url_for_the_next_plugin(string url)
 		{
 			// First-match routing: false means "not mine", and nothing downstream is touched (the plugin under test is

@@ -258,7 +258,7 @@ namespace UnrealToolbox.Tests
 		public void Search_matches_the_user_facing_label()
 		{
 			CatalogEntryViewModel entry = new CatalogEntryViewModel(
-				null!, "fortnite-cine", "Cinematics Trailer", "p4", Array.Empty<Facet>(), "Unrelated description", null, null, () => { });
+				null!, "sample-cine", "Cinematics Trailer", "p4", Array.Empty<Facet>(), "Unrelated description", null, null, () => { });
 
 			Assert.True(CatalogViewModel.MatchesSearch(entry, "cinematics"));
 		}

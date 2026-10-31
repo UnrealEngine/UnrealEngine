@@ -51,7 +51,7 @@ namespace UnrealToolbox.Tests
 			public void Write(OutputLine line) => Lines.Add(line);
 		}
 
-		static BoardingPass MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+		static BoardingPass MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main");
 
 		[Fact]
 		public async Task A_leg_receives_the_declared_config_journey_folder_package_and_context()

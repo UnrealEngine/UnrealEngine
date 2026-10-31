@@ -472,7 +472,7 @@ namespace UnrealToolbox.Tests
 		[AvaloniaTheory]
 		[InlineData(ToolSourceKind.Horde, "Horde")]
 		[InlineData(ToolSourceKind.GitHub, "GitHub")]
-		[InlineData(ToolSourceKind.External, "Roost")]
+		[InlineData(ToolSourceKind.External, "Marketplace")]
 		public void DistributedToolActionsRemainEnabled(ToolSourceKind kind, string detail)
 		{
 			FakeCatalogItem item = CreateTerminalItem(helper: null);
@@ -520,7 +520,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(0, item.CancelCalls);
 			Assert.Empty(item.OwnerRequests);
 
-			item.ToolOwned = owned with { SourceName = "Roost" };
+			item.ToolOwned = owned with { SourceName = "Marketplace" };
 			item.RaiseChanged();
 			Assert.True(vm.AreActionsEnabled);
 			Assert.Null(vm.ActionsDisabledReason);

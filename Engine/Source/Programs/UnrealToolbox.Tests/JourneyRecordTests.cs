@@ -90,7 +90,7 @@ namespace UnrealToolbox.Tests
 			=> new JourneyRecord
 			{
 				Id = "journey-1",
-				DisplayName = "Deploy Fortnite Main",
+				DisplayName = "Deploy Project Main",
 				PackageIdentifier = "pkg-1",
 				CreatedAt = new DateTimeOffset(2026, 7, 23, 10, 0, 0, TimeSpan.Zero),
 				Status = JourneyState.Completed,
@@ -108,7 +108,7 @@ namespace UnrealToolbox.Tests
 			JourneyRecord restored = JsonSerializer.Deserialize<JourneyRecord>(json, UnrealOnboardJson.Options)!;
 
 			Assert.Equal("journey-1", restored.Id);
-			Assert.Equal("Deploy Fortnite Main", restored.DisplayName);
+			Assert.Equal("Deploy Project Main", restored.DisplayName);
 			Assert.Equal(new DateTimeOffset(2026, 7, 23, 10, 0, 0, TimeSpan.Zero), restored.CreatedAt);
 			Assert.Equal(JourneyState.Completed, restored.Status);
 

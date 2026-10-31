@@ -16,7 +16,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Boarding_pass_declares_exactly_one_deploy_leg()
 		{
-			BoardingPass pass = new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+			BoardingPass pass = new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main");
 
 			DeclaredLeg leg = Assert.Single(pass.Legs);
 			Assert.Equal("deploy", leg.Type);

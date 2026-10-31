@@ -35,7 +35,7 @@ namespace UnrealToolbox.Tests
 		const string SeedKey = "stage.workspace";
 		const string WrittenKey = "stage.synced-cl";
 
-		static TravelPackage MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+		static TravelPackage MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main");
 
 		/// <summary>One declared entry paired with the leg it resolved to. Its type is its id, as the real deploy entry's
 		/// is — execution reads the id, <c>DependsOn</c> and <c>Config</c>; resolving the type already happened.</summary>
@@ -57,7 +57,7 @@ namespace UnrealToolbox.Tests
 					scripted.WriteFixtureInputs(context);
 				}
 			}
-			return new Journey(journeyId, "Deploy Fortnite Main", MakePass(), context, legs);
+			return new Journey(journeyId, "Deploy Project Main", MakePass(), context, legs);
 		}
 
 		static JourneyExecution MakeExecution(IAppDirectories<UnrealOnboardPlugin> dirs, Journey journey)

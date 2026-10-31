@@ -58,7 +58,7 @@ namespace UnrealToolbox.Tests
 		{
 			await using RuntimeFixture fixture = new RuntimeFixture();
 			LegRegistry registry = fixture.Services.GetRequiredService<Func<LegRegistry>>()();
-			BoardingPass pass = new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+			BoardingPass pass = new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main");
 			ResolvedLeg resolved = Assert.Single(registry.Resolve(pass.Legs));
 			Assert.Equal("deploy", resolved.Declaration.Type);
 			Assert.IsType<DeployLeg>(resolved.Instance);
@@ -137,7 +137,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		static Journey MakeJourney(string id)
-			=> new Journey(id, "Deploy Fortnite Main", new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"),
+			=> new Journey(id, "Deploy Project Main", new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main"),
 				new FlightPlanContext(), Array.Empty<ResolvedLeg>());
 
 		sealed class RuntimeFixture : IAsyncDisposable

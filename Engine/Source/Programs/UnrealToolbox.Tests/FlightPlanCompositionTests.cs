@@ -226,7 +226,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(2, logger.Failures.Count);
 		}
 
-		static BoardingPass MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+		static BoardingPass MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Project/Main\"}", "//Project/Main");
 
 		sealed record CompositionPass(IReadOnlyList<DeclaredLeg> Declarations) : TravelPackage("pkg-1", "{}")
 		{
@@ -489,7 +489,7 @@ namespace UnrealToolbox.Tests
 
 			leg.Port = "ssl:perforce:1666";
 			leg.User = "buildmachine";
-			leg.SelectedWorkspace = new P4Workspace("ws-a", root, "//Fortnite/Main");
+			leg.SelectedWorkspace = new P4Workspace("ws-a", root, "//Project/Main");
 			await plan.ConfirmAsync();
 
 			Assert.NotNull(confirmed);

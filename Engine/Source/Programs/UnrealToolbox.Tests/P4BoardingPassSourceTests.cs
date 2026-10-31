@@ -25,8 +25,8 @@ namespace UnrealToolbox.Tests
 		const string Manifest = "//depot/usr/onboard/catalog/manifest.json";
 		const string Ticket = "//depot/usr/onboard/tool.json";
 		const string ManifestText = """{"manifestVersion":"1.0","packages":[{"id":"tool","label":"Tool","source":{"type":"perforce","path":"//depot/usr/onboard/tool.json"}}]}""";
-		const string OldTicketText = """{"version":"v0.02","description":"Old","stream":"//Fortnite/Old"}""";
-		const string NewTicketText = """{"version":"v0.02","description":"New","stream":"//Fortnite/New"}""";
+		const string OldTicketText = """{"version":"v0.02","description":"Old","stream":"//Project/Old"}""";
+		const string NewTicketText = """{"version":"v0.02","description":"New","stream":"//Project/New"}""";
 
 		[Fact]
 		public void No_manifest_path_is_configured_by_default()
@@ -144,7 +144,7 @@ namespace UnrealToolbox.Tests
 		[Theory]
 		[InlineData(OldTicketText, true)]
 		[InlineData(NewTicketText, true)]
-		[InlineData("""{"version":"v0.02","description":"Edited","stream":"//Fortnite/New"}""", false)]
+		[InlineData("""{"version":"v0.02","description":"Edited","stream":"//Project/New"}""", false)]
 		public async Task Only_text_that_a_revision_of_the_depot_file_had_is_a_depot_revision(string text, bool expected)
 		{
 			// Two revisions. A print past the head revision fails, as p4 print does.
@@ -196,7 +196,7 @@ namespace UnrealToolbox.Tests
 
 			HydratedCard current = Assert.IsType<HydratedCard>(await ownedTemp.Source.HydrateAsync("tool", CancellationToken.None));
 			BoardingPassPresentation presentation = Assert.IsType<BoardingPassPresentation>(current.Presentation);
-			Assert.Equal("//Fortnite/New", presentation.Stream);
+			Assert.Equal("//Project/New", presentation.Stream);
 			Assert.Equal(2, Volatile.Read(ref ticketFetches));
 		}
 
