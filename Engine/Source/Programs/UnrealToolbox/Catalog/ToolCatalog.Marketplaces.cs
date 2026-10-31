@@ -14,6 +14,8 @@ namespace UnrealToolbox
 	{
 		// Transient diagnostics belong to the source and never enter persisted tool state.
 		readonly Dictionary<ToolSourceInfo, string> _marketplaceRefreshErrors = new Dictionary<ToolSourceInfo, string>();
+		// A stuck source fails the same way on every poll. Capture each failure once until the source refreshes cleanly, so a later return is reported again.
+		readonly HashSet<(IToolMarketplace Marketplace, string Failure)> _capturedMarketplaceFailures = new HashSet<(IToolMarketplace Marketplace, string Failure)>();
 		ToolCatalogRefreshState _refreshState = new ToolCatalogRefreshState(false);
 
 		/// <inheritdoc/>
@@ -330,7 +332,14 @@ namespace UnrealToolbox
 				IReadOnlyList<ToolMarketplaceException> partialFailures = (marketplace as IToolMarketplaceRefreshState)?.LastRefreshPartialFailures ?? Array.Empty<ToolMarketplaceException>();
 				foreach (ToolMarketplaceException failure in partialFailures)
 				{
-					CaptureOperationFailure(failure, "marketplace.refresh");
+					CaptureMarketplaceFailureOnce(marketplace, failure);
+				}
+				if (isAuthoritative && partialFailures.Count == 0)
+				{
+					lock (_workerThreadLockObject)
+					{
+						_capturedMarketplaceFailures.RemoveWhere(captured => captured.Marketplace == marketplace);
+					}
 				}
 				if (source != null && partialFailures.Count > 0)
 				{
@@ -353,7 +362,7 @@ namespace UnrealToolbox
 			catch (Exception ex)
 			{
 				operation?.Fail(ex, capture: false);
-				CaptureOperationFailure(ex, "marketplace.refresh");
+				CaptureMarketplaceFailureOnce(marketplace, ex);
 				ToolboxTelemetryErrorKind errorKind = ClassifyErrorKind(ex);
 				operation?.SetOutcome(errorKind.ToString(), errorKind == ToolboxTelemetryErrorKind.Timeout ? Sentry.SpanStatus.DeadlineExceeded : Sentry.SpanStatus.InternalError);
 				if (source != null && ex is ToolMarketplaceException)
@@ -369,6 +378,18 @@ namespace UnrealToolbox
 					? ToolCatalogRefreshResult.AuthenticationRequired : ToolCatalogRefreshResult.Failed;
 				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), false, errorKind, source, sourceKind, false, refreshResult);
 			}
+		}
+
+		void CaptureMarketplaceFailureOnce(IToolMarketplace marketplace, Exception exception)
+		{
+			lock (_workerThreadLockObject)
+			{
+				if (!_capturedMarketplaceFailures.Add((marketplace, $"{exception.GetType().FullName}\n{exception.Message}")))
+				{
+					return;
+				}
+			}
+			CaptureOperationFailure(exception, "marketplace.refresh");
 		}
 
 		static bool IsAuthoritativeResult(IToolMarketplace marketplace)

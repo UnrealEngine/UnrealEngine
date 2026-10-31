@@ -154,6 +154,37 @@ namespace UnrealToolbox.Tests
 			Assert.Single(sentry.Transport.Events);
 		}
 
+		[Fact]
+		public async Task RepeatedSourceFailureIsCapturedOnceUntilCleanRefresh()
+		{
+			// A stuck source fails on every poll. One event per failure keeps the issue readable, and a clean refresh re-arms it so a later return is reported.
+			const string recoveryMessage = "Verification for coordinator needs recovery. Contact Toolbox support with the logs.";
+			using SentryTestScope sentry = new SentryTestScope();
+			RecoveryMarketplace marketplace = new RecoveryMarketplace { Error = new ToolMarketplaceException(recoveryMessage) };
+			await using ToolCatalog catalog = CreateCatalog(sentry.Sentry, marketplace);
+			catalog.AutoUpdate = false;
+			catalog.Start();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(10));
+			marketplace.Error = new ToolMarketplaceException(recoveryMessage);
+			await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			await sentry.FlushAsync();
+			Assert.Single(sentry.Transport.Events);
+
+			marketplace.Error = null;
+			Assert.Equal(ToolCatalogRefreshResult.Success,
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+
+			marketplace.LastRefreshWasAuthoritative = false;
+			for (int poll = 0; poll < 2; poll++)
+			{
+				marketplace.LastRefreshPartialFailures = new[] { new ToolMarketplaceException(recoveryMessage) };
+				await catalog.RequestUpdateAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+			}
+			await catalog.StopAsync(CancellationToken.None);
+			await sentry.FlushAsync();
+			Assert.Equal(2, sentry.Transport.Events.Count);
+		}
+
 		static TaskCompletionSource<IReadOnlyList<MarketplaceTool>> NewPoll()
 			=> new TaskCompletionSource<IReadOnlyList<MarketplaceTool>>(TaskCreationOptions.RunContinuationsAsynchronously);
 
