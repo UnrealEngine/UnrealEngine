@@ -542,7 +542,7 @@ UE::Cook::ENeedsCook ComputeNeedsCook_BaseCase(UClass* Class, UObject* Object,
 		if (Object && bLogDisallowedObjects
 			&& ComputeNeedsCookFromCookEvent(Class, Object, TargetCapabilities, TargetPlatform) == ENeedsCook::Yes)
 		{
-			UE_LOGF(LogSavePackage, Log, "Object: %ls will not cook due to disallowed class: %ls",
+			UE_LOGF(LogSavePackage, Log, "Object: %ls will not cook due to disallowed class: %ls", // -V522
 				*Object->GetFName().ToString(), *DisallowedClass->GetClassPathName().ToString()); // -V522
 		}
 		return ENeedsCook::No;
