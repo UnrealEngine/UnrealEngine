@@ -4,7 +4,6 @@
 
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
-#include "VerseContentScope.h"
 #include "VerseVM/VVMContentScope.h"
 
 class UObject;
@@ -16,18 +15,11 @@ namespace Verse
 	 * every task of that scope (task_group::TerminateAll); with a renewable scope that ends the tasks of the moment
 	 * rather than Verse for the rest of the owner's life, because the next lookup makes a fresh scope on the same owner.
 	 */
-	class FRenewableContentScope
+	class BPVERSEINTEROP_API FRenewableContentScope
 	{
 	public:
 		/** The live scope for Outer, replacing a terminated one. Outer is the scope's instantiation outer and world context. */
-		const TSharedRef<verse::FContentScope>& Get(const UObject* Outer)
-		{
-			if (!Scope.IsSet() || !Scope.GetValue()->ShouldExecuteCodeWithThisScope())
-			{
-				Scope.Emplace(verse::MakeContentScope(Outer));
-			}
-			return Scope.GetValue();
-		}
+		const TSharedRef<verse::FContentScope>& Get(const UObject* Outer);
 
 		bool IsSet() const { return Scope.IsSet(); }
 
