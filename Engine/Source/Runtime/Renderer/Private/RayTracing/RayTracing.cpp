@@ -1576,9 +1576,8 @@ namespace RayTracing
 #endif // DO_GUARD_SLOW
 					}
 				}
-				// - once we update flags of primitive with dirty raytracing state before `GatherRayTracingRelevantPrimitives_Parallel`
-				// we should replace this condition with an assert instead
-				else if (!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Skip))
+				else if (ensureMsgf(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Skip),
+					TEXT("Primitive with ERayTracingPrimitiveFlags::Skip should've been skipped in GatherRelevantPrimitives.")))
 				{
 					const uint32 NumRayTracingLODs = SceneInfo->GetRayTracingLODDataNum();
 
