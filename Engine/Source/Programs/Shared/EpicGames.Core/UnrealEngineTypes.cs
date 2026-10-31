@@ -1449,6 +1449,7 @@ namespace EpicGames.Core
 		BPVerseDialect = 0x00100000u,         // This class was compiled with the BPVerse dialect (uLang::EVerseDialect::BPVerse)
 		OverridesSceneEventOnReceive = 0x00200000u, // This class or a superclass overrides component.OnReceive
 		SceneEventOnReceiveClientRunnable = 0x00400000u, // Effective component.OnReceive is native, Epic-scope, <predicts>, or the default no-op
+		EmptyBlock = 0x00800000u,             // This class has no block clause: its $Block function runs nothing
 
 		// @TODO: this should be a per-function flag; a class flag is not granular enough
 		ErrInoperable = 0x40000000, // One or more of the class's functions contain mis-linked (malformed) bytecode

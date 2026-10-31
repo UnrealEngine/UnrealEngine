@@ -551,6 +551,40 @@ static bool DeferInit(UObject* InObj)
 }
 } // namespace VerseClassPrivate
 
+#if WITH_VERSE_BPVM
+namespace VerseClassPrivate
+{
+/**
+ * Whether CallInitInstanceFunctions does anything for an instance of Class: a block clause in one of its Verse classes (a class
+ * compiled before VCLASS_EmptyBlock existed counts as having one), or a Verse struct property with an init function.
+ */
+static bool HasInitInstanceWork(const UVerseClass& Class)
+{
+	for (const UClass* Current = &Class; Current; Current = Current->GetSuperClass())
+	{
+		const UVerseClass* VerseClass = Cast<UVerseClass>(Current);
+		if (VerseClass && !(VerseClass->SolClassFlags & VCLASS_EmptyBlock))
+		{
+			return true;
+		}
+	}
+	// As CallPropertyInitInstanceFunctions finds them
+	for (const FProperty* Property = (const FProperty*)Class.ChildProperties; Property; Property = (const FProperty*)Property->Next)
+	{
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			const UVerseStruct* SolarisStruct = Cast<UVerseStruct>(StructProperty->Struct);
+			if (SolarisStruct && SolarisStruct->InitFunction && SolarisStruct->ModuleClass)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+} // namespace VerseClassPrivate
+#endif // WITH_VERSE_BPVM
+
 static bool NeedsInit(UObject* InObj)
 {
 	if (InObj->HasAnyFlags(RF_NeedPostLoad))
@@ -1150,34 +1184,38 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 	}
 
 #if WITH_VERSE_BPVM
-	verse::FEnsureGameThreadScope EnsureGameThreadScope;
-
-	if (InitInstanceFunction)
+	// Classes whose $InitInstance chain only runs empty $Block functions have nothing to initialize
+	if (VerseClassPrivate::HasInitInstanceWork(*this))
 	{
-		// Make sure the function has been loaded and PostLoaded
-		checkf(!InitInstanceFunction->HasAnyFlags(RF_NeedLoad), TEXT("Trying to call \"%s\" on \"%s\" but the function has not yet been loaded."), *InitInstanceFunction->GetPathName(), *InObj->GetFullName());
-		InitInstanceFunction->ConditionalPostLoad();
+		verse::FEnsureGameThreadScope EnsureGameThreadScope;
 
-		// DANGER ZONE: We're allowing VM code to potentially run during post load so fingers crossed it has no side effects
-		TGuardValue<bool> GuardIsRoutingPostLoad(FUObjectThreadContext::Get().IsRoutingPostLoad, false);
-		if (AutoRTFM::IsClosed())
+		if (InitInstanceFunction)
 		{
-			InObj->ProcessEvent(InitInstanceFunction, nullptr);
-		}
-		else
-		{
-			// Ideally we would assert !AutoRTFM::IsTransactional() here, but some systems (predicts, persistence/session tests)
-			// create UObjects in the open during transactions. Starting a new transaction for those particular cases works.
+			// Make sure the function has been loaded and PostLoaded
+			checkf(!InitInstanceFunction->HasAnyFlags(RF_NeedLoad), TEXT("Trying to call \"%s\" on \"%s\" but the function has not yet been loaded."), *InitInstanceFunction->GetPathName(), *InObj->GetFullName());
+			InitInstanceFunction->ConditionalPostLoad();
 
-			// #jira SOL-6303: What should we do with a failing transaction?
-			UE_AUTORTFM_TRANSACT
+			// DANGER ZONE: We're allowing VM code to potentially run during post load so fingers crossed it has no side effects
+			TGuardValue<bool> GuardIsRoutingPostLoad(FUObjectThreadContext::Get().IsRoutingPostLoad, false);
+			if (AutoRTFM::IsClosed())
 			{
 				InObj->ProcessEvent(InitInstanceFunction, nullptr);
-			};
-		}
-	}
+			}
+			else
+			{
+				// Ideally we would assert !AutoRTFM::IsTransactional() here, but some systems (predicts, persistence/session tests)
+				// create UObjects in the open during transactions. Starting a new transaction for those particular cases works.
 
-	CallPropertyInitInstanceFunctions(InObj, InstanceGraph);
+				// #jira SOL-6303: What should we do with a failing transaction?
+				UE_AUTORTFM_TRANSACT
+				{
+					InObj->ProcessEvent(InitInstanceFunction, nullptr);
+				};
+			}
+		}
+
+		CallPropertyInitInstanceFunctions(InObj, InstanceGraph);
+	}
 #endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FOpResult OpResult{Verse::FOpResult::Error};

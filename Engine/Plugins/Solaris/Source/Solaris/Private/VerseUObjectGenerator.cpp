@@ -288,6 +288,8 @@ void FUObjectGenerator::RollbackChanges()
 		VerseClass->DisplayNameToUENameFunctionMap = StaleClass.DisplayNameToUENameFunctionMap;
 		VerseClass->FunctionMangledNames = StaleClass.FunctionMangledNames;
 		VerseClass->TaskClasses = StaleClass.TaskClasses;
+		// The restored $Block may not be empty
+		VerseClass->SolClassFlags &= ~VCLASS_EmptyBlock;
 		VerseClass->StripVerseGeneratedFunctions(nullptr);
 
 		// Add back the original stripped functions

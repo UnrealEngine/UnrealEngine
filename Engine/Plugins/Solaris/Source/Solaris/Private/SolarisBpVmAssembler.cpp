@@ -839,6 +839,19 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 							nullptr,
 							ScopeBindingData);
 
+						// Lets the runtime skip $InitInstance chains that only run empty $Block functions
+						if (UVerseClass* BlockClass = Cast<UVerseClass>(ScopeBindingData->UEObject))
+						{
+							if (AsClass->_IrBlockClauses.IsEmpty())
+							{
+								BlockClass->SolClassFlags |= VCLASS_EmptyBlock;
+							}
+							else
+							{
+								BlockClass->SolClassFlags &= ~VCLASS_EmptyBlock;
+							}
+						}
+
 						BlockCodeGenerator.CodegenBeginVerseSTM();
 						BlockCodeGenerator.EmitBlockFunction(ScopeBindingData, AsClass);
 						BlockCodeGenerator.CodegenEndVerseSTM();
