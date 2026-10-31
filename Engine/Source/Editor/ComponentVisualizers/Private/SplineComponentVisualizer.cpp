@@ -423,7 +423,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SplineProperties.Add(FindFProperty<FProperty>(USplineComponent::StaticClass(), Property));
 	}
 	
-	SelectionState = NewObject<USplineComponentVisualizerSelectionState>(GetTransientPackage(), TEXT("SelectionState"), RF_Transactional);
+	// Use a unique name: every visualizer derived from this one (Water, CineCameraRigs, ...) constructs its own selection state in the
+	// transient package, and a shared fixed name would make each new instance re-initialize the previous instance's object in place.
+	const FName SelectionStateName = MakeUniqueObjectName(GetTransientPackage(), USplineComponentVisualizerSelectionState::StaticClass(), TEXT("SplineComponentVisualizerSelectionState"));
+	SelectionState = NewObject<USplineComponentVisualizerSelectionState>(GetTransientPackage(), SelectionStateName, RF_Transactional);
 
 	IModularFeatures::Get().RegisterModularFeature(ISplineDetailsProvider::GetModularFeatureName(), this);
 
