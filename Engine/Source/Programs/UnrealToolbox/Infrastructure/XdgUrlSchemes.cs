@@ -55,11 +55,23 @@ namespace UnrealToolbox
 			return command;
 		}
 
+		/// <summary>
+		/// Gets the command that starts another Toolbox build, such as the installed copy, the way this process was started: through the
+		/// same dotnet host, or through that build's apphost. A build without an apphost starts with "dotnet", as the self-updater starts it.
+		/// </summary>
+		internal static IReadOnlyList<string> GetLaunchCommandFor(string assemblyFile, string currentAssemblyFile, string? processPath, string? dotNetRoot)
+			=> GetLaunchCommand(assemblyFile, IsRunningAppHost(currentAssemblyFile, processPath) ? null : processPath, dotNetRoot, dataDirOverride: null);
+
+		static bool IsRunningAppHost(string assemblyFile, string? processPath)
+		{
+			string appHost = Path.ChangeExtension(assemblyFile, null);
+			return processPath == null ? File.Exists(appHost) : String.Equals(Path.GetFullPath(processPath), Path.GetFullPath(appHost), StringComparison.Ordinal);
+		}
+
 		static IReadOnlyList<string> GetHostCommand(string assemblyFile, string? processPath, string? dotNetRoot)
 		{
 			string appHost = Path.ChangeExtension(assemblyFile, null);
-			bool runningAppHost = processPath == null ? File.Exists(appHost) : String.Equals(Path.GetFullPath(processPath), Path.GetFullPath(appHost), StringComparison.Ordinal);
-			if (!runningAppHost)
+			if (!IsRunningAppHost(assemblyFile, processPath))
 			{
 				return new[] { processPath ?? "dotnet", assemblyFile };
 			}

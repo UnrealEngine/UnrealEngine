@@ -68,6 +68,12 @@ namespace UnrealToolbox
 		public DirectoryReference UpdateDir
 			=> DirectoryReference.Combine(_baseDir, "Update");
 
+		/// <summary>
+		/// The installed copy that started this one from <see cref="LatestDir"/>, or null when this process is the installed copy.
+		/// </summary>
+		public string? InstalledApp
+			=> _isLaunchApp ? null : _config.Current.LaunchApp;
+
 		public string? UpdateVersion
 		{
 			get => _config.Current.UpdateVersion ?? _promotedUpdateVersion;
@@ -329,8 +335,15 @@ namespace UnrealToolbox
 		public static SelfUpdateState? TryCreate(string appName, string[] args)
 		{
 			DirectoryReference? baseDir = GetBaseDir(appName);
-			return baseDir == null ? null : new SelfUpdateState(baseDir, args);
+			return baseDir == null || !CanUpdate(new FileReference(Assembly.GetExecutingAssembly().Location).Directory) ? null : new SelfUpdateState(baseDir, args);
 		}
+
+		/// <summary>
+		/// Whether the build in a directory has a version to update from. A local build has none, so it never updates, and it must not
+		/// record itself as the copy that starts updates in place of the installed one.
+		/// </summary>
+		internal static bool CanUpdate(DirectoryReference appDir)
+			=> TryParseVersion(ReadVersion(appDir), out _);
 
 		static DirectoryReference? GetBaseDir(string appName)
 		{
@@ -703,7 +716,7 @@ namespace UnrealToolbox
 
 			_hordeClientProvider = hordeClientProvider;
 			_backgroundTask = new BackgroundTask(CheckForUpdatesAsync);
-			_toolId = new ToolId(settings.ToolId);
+			_toolId = new ToolId(settings.GetToolId(OperatingSystem.IsLinux()));
 			_logger = logger;
 			_telemetry = telemetry;
 			_sentry = sentry ?? ToolboxSentry.Disabled;

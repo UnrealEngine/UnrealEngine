@@ -80,7 +80,6 @@ namespace UnrealToolbox
 				(string[] options, string? launchUrl) = SplitLaunchArguments(args);
 				foreach (string arg in options)
 				{
-					const string DataDirArgument = "-DataDir=";
 					if (arg.StartsWith(DataDirArgument, StringComparison.OrdinalIgnoreCase))
 					{
 						s_dataDirOverride = new DirectoryReference(arg.Substring(DataDirArgument.Length));
@@ -90,7 +89,7 @@ namespace UnrealToolbox
 				return RunWithUpdateTimeoutFallback(() =>
 				{
 					phase = "self-update initialization";
-					if (ShouldCreateSelfUpdateState(options, OperatingSystem.IsWindows()))
+					if (ShouldCreateSelfUpdateState(options, deployConfig.Current.SelfUpdate.IsSupported(OperatingSystem.IsWindows(), OperatingSystem.IsLinux())))
 					{
 						Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
 					}
@@ -182,9 +181,14 @@ namespace UnrealToolbox
 
 		internal const string EndOfOptions = "--";
 
-		internal static bool ShouldCreateSelfUpdateState(string[] args, bool isWindows)
+		const string DataDirArgument = "-DataDir=";
+
+		// Self-update state is per user. A copy with its own data directory is a test or side-by-side install, so it leaves updating
+		// to the main install rather than recording itself as the copy that starts updates.
+		internal static bool ShouldCreateSelfUpdateState(string[] args, bool isSupported)
 		{
-			return isWindows && !args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase) || x.Equals("-Close", StringComparison.OrdinalIgnoreCase));
+			return isSupported && !args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase) || x.Equals("-Close", StringComparison.OrdinalIgnoreCase)
+				|| x.StartsWith(DataDirArgument, StringComparison.OrdinalIgnoreCase));
 		}
 
 		internal static bool ShouldRestartForUpdate(bool updatePending, bool restartRequested)

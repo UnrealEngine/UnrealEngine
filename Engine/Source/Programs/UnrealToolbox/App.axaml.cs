@@ -90,7 +90,7 @@ namespace UnrealToolbox
 		internal App(JsonConfig<DeploySettings> deployConfig, ToolboxSentry diagnostics, ToolboxSentry.Operation? startupTrace)
 		{
 			_startupTrace = startupTrace;
-			RuntimeFeatures runtimeFeatures = GetRuntimeFeatures(deployConfig.Current, OperatingSystem.IsWindows());
+			RuntimeFeatures runtimeFeatures = GetRuntimeFeatures(deployConfig.Current, OperatingSystem.IsWindows(), OperatingSystem.IsLinux());
 
 			_generalConfig = new JsonConfig<GeneralSettings>(
 				FileReference.Combine(Program.DataDir, "GeneralSettings.json"));
@@ -275,10 +275,10 @@ namespace UnrealToolbox
 			}
 		}
 
-		internal static RuntimeFeatures GetRuntimeFeatures(DeploySettings settings, bool isWindows)
+		internal static RuntimeFeatures GetRuntimeFeatures(DeploySettings settings, bool isWindows, bool isLinux = false)
 		{
 			return new RuntimeFeatures(
-				settings.SelfUpdate.Enabled && isWindows,
+				settings.SelfUpdate.Enabled && settings.SelfUpdate.IsSupported(isWindows, isLinux),
 				settings.HordeAgent.Enabled && isWindows,
 				settings.GitHubMarketplace.Enabled && isWindows,
 				settings.UnrealGameSyncMarketplace.Enabled && isWindows);
@@ -574,7 +574,11 @@ namespace UnrealToolbox
 			}
 			else if (OperatingSystem.IsLinux())
 			{
-				IReadOnlyList<string> launchCommand = XdgUrlSchemes.GetLaunchCommand(Assembly.GetExecutingAssembly().Location, Environment.ProcessPath, Environment.GetEnvironmentVariable("DOTNET_ROOT"), Program.DataDirOverride?.FullName);
+				string assemblyFile = Assembly.GetExecutingAssembly().Location;
+				string? dotNetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+				IReadOnlyList<string> launchCommand = XdgUrlSchemes.GetLaunchCommand(assemblyFile, Environment.ProcessPath, dotNetRoot, Program.DataDirOverride?.FullName);
+				string appEntryAssemblyFile = GetAppEntryAssemblyFile(assemblyFile, Program.Update?.InstalledApp);
+				IReadOnlyList<string> appEntryCommand = appEntryAssemblyFile == assemblyFile ? launchCommand : XdgUrlSchemes.GetLaunchCommandFor(appEntryAssemblyFile, assemblyFile, Environment.ProcessPath, dotNetRoot);
 				// Registration waits for xdg-mime processes, so keep it off the startup path.
 				_ = Task.Run(() =>
 				{
@@ -582,12 +586,17 @@ namespace UnrealToolbox
 					// A copy with its own data directory is a test or side-by-side install, so it leaves the menu and login entries to the main one.
 					if (Program.DataDirOverride == null)
 					{
-						XdgAppEntries.Register(launchCommand, Program.DataDir, () => AssetLoader.Open(new Uri("avares://UnrealToolbox/Resources/Toolbox.png")), _logger);
+						XdgAppEntries.Register(appEntryCommand, Program.DataDir, () => AssetLoader.Open(new Uri("avares://UnrealToolbox/Resources/Toolbox.png")), _logger);
 					}
 				});
 			}
 			// macOS registers the schemes from the app bundle's Info.plist when the bundle is installed.
 		}
+
+		// After a self-update this process runs from the update folder. The menu and login entries start the installed copy instead, as the
+		// Windows installer's shortcuts do, so it promotes the next update, and a copy replaced by hand is still the one that starts.
+		internal static string GetAppEntryAssemblyFile(string assemblyFile, string? installedAssemblyFile)
+			=> installedAssemblyFile != null && File.Exists(installedAssemblyFile) ? installedAssemblyFile : assemblyFile;
 
 		[SupportedOSPlatform("windows")]
 		static void RegisterProtocol(string protocol)

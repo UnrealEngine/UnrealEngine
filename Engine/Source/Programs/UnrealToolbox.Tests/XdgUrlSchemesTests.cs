@@ -90,6 +90,44 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[Theory]
+		[InlineData(true, null, true)]
+		[InlineData(true, "/opt/dotnet", true)]
+		[InlineData(true, null, false)]
+		[InlineData(false, null, true)]
+		[InlineData(false, "/opt/dotnet", true)]
+		public void InstalledCopyStartsTheWayThisBuildWasStarted(bool runningAppHost, string? dotNetRoot, bool installedHasAppHost)
+		{
+			DirectoryInfo directory = Directory.CreateTempSubdirectory("UnrealToolbox-Xdg-");
+			try
+			{
+				string current = Path.Combine(directory.FullName, "Latest", "UnrealToolbox.dll");
+				string installed = Path.Combine(directory.FullName, "Installed", "UnrealToolbox.dll");
+				string installedAppHost = Path.Combine(directory.FullName, "Installed", "UnrealToolbox");
+				Directory.CreateDirectory(Path.GetDirectoryName(installed)!);
+				File.WriteAllText(installed, "");
+				if (installedHasAppHost)
+				{
+					File.WriteAllText(installedAppHost, "");
+				}
+
+				IReadOnlyList<string> command = XdgUrlSchemes.GetLaunchCommandFor(installed, current,
+					runningAppHost ? Path.ChangeExtension(current, null) : "/home/user/.dotnet/dotnet", dotNetRoot);
+
+				// A custom dotnet host keeps starting the installed copy, since its apphost may not find the runtime that host found.
+				// An installed copy without an apphost starts the way the self-updater starts it.
+				string[] expected = !runningAppHost ? new[] { "/home/user/.dotnet/dotnet", installed }
+					: !installedHasAppHost ? new[] { "dotnet", installed }
+					: dotNetRoot == null ? new[] { installedAppHost }
+					: new[] { "env", $"DOTNET_ROOT={dotNetRoot}", installedAppHost };
+				Assert.Equal(expected, command);
+			}
+			finally
+			{
+				directory.Delete(recursive: true);
+			}
+		}
+
 		[Fact]
 		public void HandlerUsesTheRunningInstancesDataDirectory()
 		{

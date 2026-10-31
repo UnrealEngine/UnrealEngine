@@ -1054,9 +1054,9 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void CloseCommandDoesNotInitializeOrLaunchTheUpdater()
 		{
-			Assert.False(Program.ShouldCreateSelfUpdateState(new[] { "-Close" }, isWindows: true));
-			Assert.False(Program.ShouldCreateSelfUpdateState(new[] { "-cLoSe" }, isWindows: true));
-			Assert.True(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), isWindows: true));
+			Assert.False(Program.ShouldCreateSelfUpdateState(new[] { "-Close" }, isSupported: true));
+			Assert.False(Program.ShouldCreateSelfUpdateState(new[] { "-cLoSe" }, isSupported: true));
+			Assert.True(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), isSupported: true));
 		}
 
 		// A browser link must not be able to act as a command line option, even when it escapes its quotes.
@@ -1071,7 +1071,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.Equal(new[] { "-quiet" }, options);
 			Assert.Equal(expectedUrl, launchUrl);
-			Assert.True(Program.ShouldCreateSelfUpdateState(options, isWindows: true));
+			Assert.True(Program.ShouldCreateSelfUpdateState(options, isSupported: true));
 		}
 
 		[Fact]

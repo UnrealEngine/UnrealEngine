@@ -65,7 +65,8 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void MacStartupCannotCreateSelfUpdateState()
 		{
-			Assert.False(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), isWindows: false));
+			SelfUpdateDeploySettings settings = new SelfUpdateDeploySettings { LinuxToolId = "example-toolbox-linux" };
+			Assert.False(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), settings.IsSupported(isWindows: false, isLinux: false)));
 		}
 
 		[Fact]
@@ -88,8 +89,8 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void NoUpdateStillDisablesWindowsSelfUpdate()
 		{
-			Assert.False(Program.ShouldCreateSelfUpdateState(new[] { "-NoUpdate" }, isWindows: true));
-			Assert.True(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), isWindows: true));
+			Assert.False(Program.ShouldCreateSelfUpdateState(new[] { "-NoUpdate" }, isSupported: true));
+			Assert.True(Program.ShouldCreateSelfUpdateState(Array.Empty<string>(), isSupported: true));
 		}
 
 		[Fact]

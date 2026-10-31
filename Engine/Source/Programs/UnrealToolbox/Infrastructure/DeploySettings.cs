@@ -42,6 +42,20 @@ namespace UnrealToolbox
 	{
 		public bool Enabled { get; set; } = true;
 		public string ToolId { get; set; } = "unreal-toolbox";
+
+		/// <summary>
+		/// Horde tool that Linux builds update from. <see cref="ToolId"/> names a Windows build, so Linux builds self-update only when this is set.
+		/// </summary>
+		public string LinuxToolId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Whether this platform has a build to update from. macOS has none yet.
+		/// </summary>
+		public bool IsSupported(bool isWindows, bool isLinux)
+			=> isWindows || (isLinux && !String.IsNullOrWhiteSpace(LinuxToolId));
+
+		public string GetToolId(bool isLinux)
+			=> isLinux && !String.IsNullOrWhiteSpace(LinuxToolId) ? LinuxToolId : ToolId;
 	}
 
 	class PreReleaseDeploySettings

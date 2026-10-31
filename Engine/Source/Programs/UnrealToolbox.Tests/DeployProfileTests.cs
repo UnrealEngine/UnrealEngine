@@ -32,6 +32,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(String.Empty, settings.Horde.DefaultServerUrl);
 			Assert.False(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
+			Assert.Equal(String.Empty, settings.SelfUpdate.LinuxToolId);
 			Assert.False(settings.Telemetry.Enabled);
 			Assert.Equal("dev", settings.Telemetry.BuildChannel);
 			Assert.Equal(String.Empty, settings.Telemetry.EndpointUrl);
@@ -98,6 +99,7 @@ namespace UnrealToolbox.Tests
 			Assert.StartsWith("https://", settings.Horde.DefaultServerUrl, StringComparison.OrdinalIgnoreCase);
 			Assert.False(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox", settings.SelfUpdate.ToolId);
+			Assert.Equal("unreal-toolbox-linux", settings.SelfUpdate.LinuxToolId);
 			Assert.True(settings.Telemetry.Enabled);
 			Assert.False(settings.Telemetry.DryRun);
 			Assert.Equal("internal", settings.Telemetry.Audience);
@@ -122,6 +124,8 @@ namespace UnrealToolbox.Tests
 
 			Assert.True(settings.UnrealGameSyncMarketplace.Enabled);
 			Assert.Equal("unreal-toolbox-prerelease", settings.SelfUpdate.ToolId);
+			// There is no Linux pre-release build, so a pre-release profile must not update a Linux install to the release one.
+			Assert.Equal(String.Empty, settings.SelfUpdate.LinuxToolId);
 			Assert.Equal("pre-release", settings.Telemetry.BuildChannel);
 			Assert.NotEmpty(settings.ToolExtensions.Hosts);
 			Assert.NotEmpty(settings.ToolExtensions.Sources);
