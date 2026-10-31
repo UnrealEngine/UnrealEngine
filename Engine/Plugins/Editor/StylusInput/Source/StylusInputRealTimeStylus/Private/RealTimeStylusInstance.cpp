@@ -80,9 +80,18 @@ namespace UE::StylusInput::RealTimeStylus
 				LogWarning(LOG_PREAMBLE, "Could not disable RealTimeStylus interface before releasing it.");
 			}
 
-			RealTimeStylus->RemoveAllStylusAsyncPlugins();
-			RealTimeStylus->RemoveAllStylusSyncPlugins();
+			if (Failed(RealTimeStylus->RemoveAllStylusAsyncPlugins(), LOG_PREAMBLE))
+			{
+				LogWarning(LOG_PREAMBLE, "Could not remove game thread stylus input plugins.");
+			}
+
+			if (Failed(RealTimeStylus->RemoveAllStylusSyncPlugins(), LOG_PREAMBLE))
+			{
+				LogWarning(LOG_PREAMBLE, "Could not remove asynchronous stylus input plugins.");
+			}
 		}
+
+		LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Destroying RealTimeStylus instance {0}."), {ID}));
 	}
 
 	bool FRealTimeStylusInstance::AddEventHandler(IStylusInputEventHandler* EventHandler, const EEventHandlerThread Thread)
