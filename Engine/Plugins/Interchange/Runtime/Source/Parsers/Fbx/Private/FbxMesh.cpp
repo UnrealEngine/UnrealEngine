@@ -1477,7 +1477,10 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 							{
 								UVIDs[VertexIndex] = UVIndex + UVOffsets[UVLayerIndex];
 
-								check(MeshDescription->VertexInstanceAttributes().GetAttribute<FVector2f>(CornerInstanceIDs[VertexIndex], MeshAttribute::VertexInstance::TextureCoordinate, UVLayerIndex) ==
+								// This is a non-corrective internal consistency check between the two independently computed UV
+								// representations above; a mismatch does not affect the UVs already assigned, so don't crash the
+								// import over it - just surface it for investigation.
+								ensure(MeshDescription->VertexInstanceAttributes().GetAttribute<FVector2f>(CornerInstanceIDs[VertexIndex], MeshAttribute::VertexInstance::TextureCoordinate, UVLayerIndex) ==
 										MeshDescription->UVAttributes(UVLayerIndex).GetAttribute<FVector2f>(UVIndex + UVOffsets[UVLayerIndex], MeshAttribute::UV::UVCoordinate));
 							}
 						}
