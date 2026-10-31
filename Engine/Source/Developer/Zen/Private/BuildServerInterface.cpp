@@ -255,6 +255,8 @@ bool
 FServiceSettings::ReadFromConfig()
 {
 	check(GConfig && GConfig->IsReadyForUse());
+	ReadNamespaceFiltersFromConfig();
+
 	FString Config;
 	if (!GConfig->GetString(TEXT("StorageServers"), TEXT("Cloud"), Config, GEngineIni))
 	{
@@ -278,7 +280,40 @@ bool
 FServiceSettings::ReadFromURL(FStringView InstanceURL)
 {
 	Host = InstanceURL;
+	ReadNamespaceFiltersFromConfig();
 	return true;
+}
+
+void
+FServiceSettings::ReadNamespaceFiltersFromConfig()
+{
+	NamespaceIncludePatterns.Reset();
+	NamespaceExcludePatterns.Reset();
+	if (!GConfig || !GConfig->IsReadyForUse())
+	{
+		return;
+	}
+	GConfig->GetArray(TEXT("BuildService"), TEXT("NamespaceIncludePatterns"), NamespaceIncludePatterns, GEngineIni);
+	GConfig->GetArray(TEXT("BuildService"), TEXT("NamespaceExcludePatterns"), NamespaceExcludePatterns, GEngineIni);
+}
+
+bool
+FServiceSettings::IsNamespaceIncluded(FStringView Namespace) const
+{
+	const FString NamespaceString(Namespace);
+	auto MatchesAnyPattern = [&NamespaceString](const TArray<FString>& Patterns)
+	{
+		return Patterns.ContainsByPredicate([&NamespaceString](const FString& Pattern)
+		{
+			return NamespaceString.MatchesWildcard(Pattern);
+		});
+	};
+
+	if (!NamespaceIncludePatterns.IsEmpty() && !MatchesAnyPattern(NamespaceIncludePatterns))
+	{
+		return false;
+	}
+	return !MatchesAnyPattern(NamespaceExcludePatterns);
 }
 
 FBuildServiceInstance::FBuildServiceInstance()
@@ -408,6 +443,11 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 				for (FCbFieldView ResultField : OutputObject["results"])
 				{
 					FString Namespace = *WriteToString<64>(ResultField["name"].AsString());
+					if (!Settings.IsNamespaceIncluded(Namespace))
+					{
+						UE_LOGF(LogBuildServiceInstance, Verbose, "Skipping namespace '%ls': excluded by [BuildService] namespace patterns.", *Namespace);
+						continue;
+					}
 					for (FCbFieldView Item : ResultField["items"])
 					{
 						NamespacesAndBuckets.Add(Namespace, *WriteToString<64>(Item.AsString()));

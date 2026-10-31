@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/AnsiString.h"
+#include "Containers/Array.h"
 #include "Containers/CircularBuffer.h"
 #include "Containers/Map.h"
 #include "Containers/MpscQueue.h"
@@ -44,10 +45,16 @@ public:
 	inline const FString& GetHost() const { return Host; }
 	inline const FString& GetAuthScheme() const { return AuthScheme; }
 	inline const FString& GetOAuthProviderIdentifier() const { return OAuthProviderIdentifier; }
+
+	UE_API bool IsNamespaceIncluded(FStringView Namespace) const;
 private:
+	void ReadNamespaceFiltersFromConfig();
+
 	FString Host;
 	FString AuthScheme;
 	FString OAuthProviderIdentifier;
+	TArray<FString> NamespaceIncludePatterns;
+	TArray<FString> NamespaceExcludePatterns;
 };
 
 enum class EBuildTransferRequestFlags
