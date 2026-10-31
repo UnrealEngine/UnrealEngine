@@ -365,10 +365,18 @@ void SAIAssistantWebBrowser::LoadMainUrl()
 	LoadUrl(BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->Load()->MainUrl, EOpenBrowserMode::Embedded);
 }
 
-void SAIAssistantWebBrowser::OnPageLoadError()
+void SAIAssistantWebBrowser::OnPageLoadError(bool bTimedOut)
 {
 	check(IsInGameThread());
-	UE_LOGF(LogAIAssistant, Error, "Load failed");
+	if (bTimedOut)
+	{
+		UE_LOGF(LogAIAssistant, Display, "Load timed out after %.1f seconds",
+			PageLoadTimeoutSeconds);
+	}
+	else
+	{
+		UE_LOGF(LogAIAssistant, Error, "Load failed");
+	}
 	PageLoadState = EPageLoadState::Error;
 	StopPageLoadTimer();
 	// The timer stops before the reconnect, so the reconnect does not stop the timer of its own reload. The failed page's
@@ -675,7 +683,7 @@ bool SAIAssistantWebBrowser::TickPageLoadTimer(float DeltaTime)
 	{
 		UE_LOGF(LogAIAssistant, Warning, "The page loaded, but the assistant did not report ready within %.1f seconds", PageLoadTimeoutSeconds);
 	}
-	OnPageLoadError();
+	OnPageLoadError(/*bTimedOut=*/true);
 	return false;
 }
 

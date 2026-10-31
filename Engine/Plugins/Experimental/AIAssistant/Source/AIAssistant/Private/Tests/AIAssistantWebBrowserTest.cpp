@@ -949,6 +949,16 @@ BEGIN_DEFINE_SPEC(FAIAssistantWebBrowserPageLoadTimerSpec, "AIAssistant.Assistan
 		LoadTimeoutInSeconds = UE::AIAssistant::FWebBrowserSelectionTestAccessor::GetPageLoadTimeoutSeconds(*Browser);
 	}
 
+	/** Expects the message that a page load timeout logs. */
+	void ExpectTimeoutMessage()
+	{
+		AddExpectedMessage(
+			TEXT("Load timed out"),
+			EAutomationExpectedMessageFlags::MatchType::Contains,
+			1,
+			false);
+	}
+
 	/** Ticks the page load timer in frames of FrameSeconds until it stops or Seconds have passed. Returns whether it is still ticking. */
 	bool TickPageLoadTimerFor(float Seconds, float FrameSeconds)
 	{
@@ -1008,11 +1018,26 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 			{
 				return;
 			}
-			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			ExpectTimeoutMessage();
 			StartPageLoad();
 			TestFalse(TEXT("the timer stops at the timeout"), TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f));
 			TestEqual(TEXT("the load failed"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Error")));
 			TestFalse(TEXT("the timer is not running"), FWebBrowserSelectionTestAccessor::IsPageLoadTimerRunning(*Browser));
+		});
+
+		It(TEXT("does not log an error when a page load times out"), [this]()
+		{
+			if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+			{
+				return;
+			}
+			// No message is expected here, so an error logged by the timeout fails this spec.
+			StartPageLoad();
+			TickPageLoadTimerFor(LoadTimeoutInSeconds + 1.0f, 0.1f);
+			TestEqual(
+				TEXT("the page load failed"),
+				FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser),
+				FString(TEXT("Error")));
 		});
 
 		It(TEXT("keeps running after the page loads until the assistant reports ready"), [this]()
@@ -1034,7 +1059,7 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 			{
 				return;
 			}
-			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			ExpectTimeoutMessage();
 			AddExpectedMessage(TEXT("did not report ready"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
 			StartPageLoad();
 			FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
@@ -1102,7 +1127,7 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 			{
 				return;
 			}
-			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			ExpectTimeoutMessage();
 			StartPageLoad();
 			const float MaximumCreditedSeconds = FWebBrowserSelectionTestAccessor::GetMaximumCreditedPageLoadTickSeconds();
 			const int32 FramesToTimeout = FMath::CeilToInt32(LoadTimeoutInSeconds / MaximumCreditedSeconds);
@@ -1122,7 +1147,7 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 			{
 				return;
 			}
-			AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			ExpectTimeoutMessage();
 			StartPageLoad();
 			const float FirstLoadTimeoutInSeconds = LoadTimeoutInSeconds;
 			if (!TestFalse(TEXT("the first load times out"), TickPageLoadTimerFor(FirstLoadTimeoutInSeconds + 1.0f, 0.1f)))

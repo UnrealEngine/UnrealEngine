@@ -219,8 +219,10 @@ private:
 	// Load the main page.
 	void LoadMainUrl();
 
-	// Handle a page load error.
-	void OnPageLoadError();
+	// Handle a page load error. A timeout is the expected outcome while the page is unavailable,
+	// such as a redirect to a login page that loads but never reports ready, so it is logged at
+	// Display level; any other failure is logged as an error.
+	void OnPageLoadError(bool bTimedOut = false);
 	void HandlePageLoadError(EWebBrowserDocumentState DocumentState);
 	void HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState);
 
