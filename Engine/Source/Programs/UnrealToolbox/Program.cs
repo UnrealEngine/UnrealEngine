@@ -319,7 +319,7 @@ namespace UnrealToolbox
 			}
 
 			phase = "opening application logs";
-			Log.AddFileWriter("Default", LogFile);
+			OpenApplicationLogs(() => Log.AddFileWriter("Default", LogFile));
 
 			phase = "application lifetime";
 			using ToolboxSentry.Operation? startup = diagnostics.StartOperation("app.startup");
@@ -345,6 +345,33 @@ namespace UnrealToolbox
 				Log.FlushAsync);
 
 			return 0;
+		}
+
+		internal static void OpenApplicationLogs(Action openLogs)
+		{
+			TextWriterTraceListener[] existingListeners = Trace.Listeners.OfType<TextWriterTraceListener>().ToArray();
+			try
+			{
+				openLogs();
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				// AddFileWriter registers its text listener before its initial write succeeds.
+				foreach (TextWriterTraceListener listener in Trace.Listeners.OfType<TextWriterTraceListener>().Except(existingListeners).ToArray())
+				{
+					Trace.Listeners.Remove(listener);
+					try
+					{
+						listener.Dispose();
+					}
+					catch (Exception closeException) when (closeException is IOException or UnauthorizedAccessException)
+					{
+						exception = new AggregateException(exception, closeException);
+					}
+				}
+				using ToolboxLoggerProvider provider = new ToolboxLoggerProvider(Log.Logger);
+				provider.CreateLogger(typeof(Program).FullName!).LogWarning(exception, "Unable to open application log files. Continuing with the available log sinks.");
+			}
 		}
 
 		internal static void RunApplicationLifetime(Action run, Action dispose, Func<Task> flushAsync)
