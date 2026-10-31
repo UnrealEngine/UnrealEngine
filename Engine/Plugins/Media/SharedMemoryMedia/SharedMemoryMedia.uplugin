@@ -17,6 +17,12 @@
 	"SupportedTargetPlatforms": [ "Win64", "Linux", "Mac" ],
 	"Modules": [
 		{
+			"Name": "SharedMemoryMediaVulkanPreInit",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit",
+			"PlatformAllowList": [ "Win64", "Linux" ]
+		},
+		{
 			"Name": "SharedMemoryMedia",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",

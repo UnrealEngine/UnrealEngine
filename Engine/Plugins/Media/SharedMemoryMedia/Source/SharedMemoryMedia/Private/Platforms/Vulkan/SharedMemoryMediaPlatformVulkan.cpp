@@ -10,6 +10,7 @@
 #include "DynamicRHI.h"
 #include "HAL/CriticalSection.h"
 #include "IVulkanDynamicRHI.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "PixelFormat.h"
 #include "RenderingThread.h"
@@ -19,6 +20,10 @@
 #include "SharedMemoryMediaModule.h"
 
 #include <atomic>
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 #if PLATFORM_WINDOWS
 	#include "Windows/WindowsHWrapper.h"
@@ -32,10 +37,15 @@
 	#include "HAL/RunnableThread.h"
 
 	#include <errno.h>
+	#include <fcntl.h>
+	#include <linux/memfd.h>
 	#include <poll.h>
 	#include <stddef.h>
 	#include <string.h>
+	#include <sys/mman.h>
 	#include <sys/socket.h>
+	#include <sys/stat.h>
+	#include <sys/syscall.h>
 	#include <sys/time.h>
 	#include <sys/un.h>
 	#include <unistd.h>
@@ -70,6 +80,7 @@ namespace UE::SharedMemoryMediaVulkan::Private
 		// SMMV - Shared Memory Media Vulkan
 		static constexpr uint32 MAGIC = 0x534D4D56;
 		static constexpr uint32 CurrentVersion = 1;
+		static constexpr uint32 HostBufferVersion = 2;
 
 		/** Written last by the sender, cleared when the texture is released */
 		uint32 Magic = 0;
@@ -99,10 +110,28 @@ namespace UE::SharedMemoryMediaVulkan::Private
 		/** VkExternalMemoryHandleTypeFlagBits of the memory handle */
 		uint32 HandleType = SharedHandleType;
 
-		/** An opaque import must use the exporter's allocation size and memory type. The allocation is dedicated. */
+		/** Allocation size (image for opaque handles, buffer for host imports). MemoryTypeIndex is only used by opaque imports. */
 		uint64 AllocationSize = 0;
 		uint32 MemoryTypeIndex = 0;
 		uint32 Padding = 0;
+	};
+
+	/** A shared host allocation imported by each process. Only GPU transfer commands touch the pixel payload. */
+	struct FCrossGpuTransfer
+	{
+		VkBuffer Buffer = VK_NULL_HANDLE;
+		VkDeviceMemory Memory = VK_NULL_HANDLE;
+		FPlatformMemory::FSharedMemoryRegion* Region = nullptr;
+		uint32 Width = 0;
+		uint32 Height = 0;
+		bool bSender = false;
+		~FCrossGpuTransfer();
+	};
+
+	/** Identity of a live RHI texture, independent of its transfer's deferred GPU lifetime. */
+	struct FCrossGpuTexture
+	{
+		TSharedPtr<FCrossGpuTransfer, ESPMode::ThreadSafe> Transfer;
 	};
 
 	/** Vulkan objects behind one shared texture. The RHI texture that wraps them owns them, through its delete callback. */
@@ -110,6 +139,8 @@ namespace UE::SharedMemoryMediaVulkan::Private
 	{
 		VkImage Image = VK_NULL_HANDLE;
 		VkDeviceMemory Memory = VK_NULL_HANDLE;
+		TSharedPtr<FCrossGpuTransfer, ESPMode::ThreadSafe> CrossGpu;
+		TSharedPtr<FCrossGpuTexture, ESPMode::ThreadSafe> CrossGpuTexture;
 	};
 
 	/** The Vulkan entry points this platform uses, from the RHI's device */
@@ -132,6 +163,17 @@ namespace UE::SharedMemoryMediaVulkan::Private
 
 		/** False if the RHI did not enable the external memory extension of this platform */
 		bool bSupportsExternalMemory = false;
+		bool bSupportsHostMemory = false;
+		VkDeviceSize HostPointerAlignment = 0;
+		uint32 MaxImageDimension2D = 0;
+		PFN_vkGetPhysicalDeviceExternalBufferProperties GetPhysicalDeviceExternalBufferProperties = nullptr;
+		PFN_vkGetMemoryHostPointerPropertiesEXT GetMemoryHostPointerPropertiesEXT = nullptr;
+		PFN_vkCreateBuffer CreateBuffer = nullptr;
+		PFN_vkDestroyBuffer DestroyBuffer = nullptr;
+		PFN_vkGetBufferMemoryRequirements GetBufferMemoryRequirements = nullptr;
+		PFN_vkBindBufferMemory BindBufferMemory = nullptr;
+		PFN_vkCmdCopyImageToBuffer CmdCopyImageToBuffer = nullptr;
+		PFN_vkCmdCopyBufferToImage CmdCopyBufferToImage = nullptr;
 
 		PFN_vkGetPhysicalDeviceImageFormatProperties2 GetPhysicalDeviceImageFormatProperties2 = nullptr;
 		PFN_vkCreateImage CreateImage = nullptr;
@@ -176,6 +218,14 @@ namespace UE::SharedMemoryMediaVulkan::Private
 			LoadInstanceFunction(GetPhysicalDeviceMemoryProperties, "vkGetPhysicalDeviceMemoryProperties");
 			LoadInstanceFunction(GetPhysicalDeviceImageFormatProperties2, "vkGetPhysicalDeviceImageFormatProperties2");
 
+			LoadInstanceFunction(GetPhysicalDeviceExternalBufferProperties, "vkGetPhysicalDeviceExternalBufferProperties");
+			LoadDeviceFunction(GetMemoryHostPointerPropertiesEXT, "vkGetMemoryHostPointerPropertiesEXT");
+			LoadDeviceFunction(CreateBuffer, "vkCreateBuffer");
+			LoadDeviceFunction(DestroyBuffer, "vkDestroyBuffer");
+			LoadDeviceFunction(GetBufferMemoryRequirements, "vkGetBufferMemoryRequirements");
+			LoadDeviceFunction(BindBufferMemory, "vkBindBufferMemory");
+			LoadDeviceFunction(CmdCopyImageToBuffer, "vkCmdCopyImageToBuffer");
+			LoadDeviceFunction(CmdCopyBufferToImage, "vkCmdCopyBufferToImage");
 			LoadDeviceFunction(CreateImage, "vkCreateImage");
 			LoadDeviceFunction(DestroyImage, "vkDestroyImage");
 			LoadDeviceFunction(GetImageMemoryRequirements2, "vkGetImageMemoryRequirements2");
@@ -200,7 +250,15 @@ namespace UE::SharedMemoryMediaVulkan::Private
 				Properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 				Properties.pNext = &IdProperties;
 
+				VkPhysicalDeviceExternalMemoryHostPropertiesEXT HostProperties{};
+				HostProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT;
+				if (VulkanRHI->RHIGetLoadedDeviceExtensions().Contains(FAnsiString(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME)))
+				{
+					IdProperties.pNext = &HostProperties;
+				}
 				GetPhysicalDeviceProperties2(PhysicalDevice, &Properties);
+				HostPointerAlignment = HostProperties.minImportedHostPointerAlignment;
+				MaxImageDimension2D = Properties.properties.limits.maxImageDimension2D;
 
 				FMemory::Memcpy(DeviceUUID, IdProperties.deviceUUID, VK_UUID_SIZE);
 				FMemory::Memcpy(DriverUUID, IdProperties.driverUUID, VK_UUID_SIZE);
@@ -213,14 +271,30 @@ namespace UE::SharedMemoryMediaVulkan::Private
 
 			const bool bExtensionLoaded = VulkanRHI->RHIGetLoadedDeviceExtensions().Contains(FAnsiString(ExternalMemoryExtensionName));
 
-			bSupportsExternalMemory = bExtensionLoaded && bHasHandleFunction && GetPhysicalDeviceProperties2 && GetPhysicalDeviceMemoryProperties
+			const bool bSupportsImageMemory = GetPhysicalDeviceProperties2 && GetPhysicalDeviceMemoryProperties
 				&& GetPhysicalDeviceImageFormatProperties2 && CreateImage && DestroyImage && GetImageMemoryRequirements2 && AllocateMemory
 				&& FreeMemory && BindImageMemory && CmdPipelineBarrier;
+			bSupportsExternalMemory = bSupportsImageMemory && bExtensionLoaded && bHasHandleFunction;
 
-			UE_CLOGF(!bSupportsExternalMemory, LogSharedMemoryMedia, Error,
-				"The Vulkan RHI did not enable %s on this device, so SharedMemoryMedia cannot share textures.", ExternalMemoryExtensionName);
+			bSupportsHostMemory = bSupportsImageMemory && HostPointerAlignment && GetMemoryHostPointerPropertiesEXT && GetPhysicalDeviceExternalBufferProperties
+				&& CreateBuffer && DestroyBuffer && GetBufferMemoryRequirements && BindBufferMemory && CmdCopyImageToBuffer && CmdCopyBufferToImage;
+
+			UE_LOGF(LogSharedMemoryMedia, Verbose, "Vulkan host-memory transport supported: %d; import alignment: %llu bytes.",
+				bSupportsHostMemory, uint64(HostPointerAlignment));
+
+			UE_CLOGF(!bSupportsExternalMemory, LogSharedMemoryMedia, Warning,
+				"The Vulkan RHI did not enable %s on this device, so SharedMemoryMedia cannot use the same-GPU image transport.", ExternalMemoryExtensionName);
 		}
 	};
+
+	FCrossGpuTransfer::~FCrossGpuTransfer()
+	{
+		const FVulkanApi& Api = FVulkanApi::Get();
+		if (Buffer) { Api.DestroyBuffer(Api.Device, Buffer, Api.Allocator); }
+		if (Memory) { Api.FreeMemory(Api.Device, Memory, Api.Allocator); }
+		// The original mapping must outlive the Vulkan import, including all pending GPU commands.
+		if (Region) { FPlatformMemory::UnmapNamedSharedMemoryRegion(Region); }
+	}
 
 	/** Destroys shared images once the GPU no longer uses them. */
 	class FDeferredImageRelease
@@ -391,11 +465,40 @@ namespace UE::SharedMemoryMediaVulkan::Private
 		FMemory::Memcpy(&OutInfo, Region->GetAddress(), sizeof(FSharedTextureInfo));
 		FPlatformMemory::UnmapNamedSharedMemoryRegion(Region);
 
-		return OutInfo.Magic == FSharedTextureInfo::MAGIC && OutInfo.Version == FSharedTextureInfo::CurrentVersion;
+		return OutInfo.Magic == FSharedTextureInfo::MAGIC && (OutInfo.Version == FSharedTextureInfo::CurrentVersion || OutInfo.Version == FSharedTextureInfo::HostBufferVersion);
 	}
 
-	/** True if the device can export and import images like the one described */
-	bool CanShareImage(const FVulkanApi& Api, const FSharedTextureInfo& Info)
+	/** Publishes immutable texture metadata only after all resources have been created successfully. */
+	FPlatformMemory::FSharedMemoryRegion* PublishTextureInfo(const FGuid& Guid, const FSharedTextureInfo& Info)
+	{
+		FPlatformMemory::FSharedMemoryRegion* Region = FPlatformMemory::MapNamedSharedMemoryRegion(GetTextureInfoRegionName(Guid), true,
+			FPlatformMemory::ESharedMemoryAccess::Read | FPlatformMemory::ESharedMemoryAccess::Write, sizeof(FSharedTextureInfo));
+		if (Region)
+		{
+			FSharedTextureInfo* PublishedInfo = static_cast<FSharedTextureInfo*>(Region->GetAddress());
+			FMemory::Memcpy(PublishedInfo, &Info, sizeof(Info));
+			FPlatformMisc::MemoryBarrier();
+			PublishedInfo->Magic = FSharedTextureInfo::MAGIC;
+		}
+		else
+		{
+			UE_LOGF(LogSharedMemoryMedia, Error, "Could not publish the description of shared texture %ls.", *Guid.ToString());
+		}
+		return Region;
+	}
+
+	void SetTextureDescription(const FSharedTextureInfo& Info, FSharedMemoryMediaTextureDescription& OutDescription)
+	{
+		OutDescription.Width = Info.Width;
+		OutDescription.Height = Info.Height;
+		OutDescription.Format = EPixelFormat(Info.PixelFormat);
+		OutDescription.BytesPerPixel = GPixelFormats[Info.PixelFormat].BlockBytes;
+		OutDescription.Stride = Info.Width * OutDescription.BytesPerPixel;
+		OutDescription.bSrgb = Info.bSrgb != 0;
+	}
+
+	/** True if the device supports this image, including export/import support when requested. */
+	bool CanCreateImage(const FVulkanApi& Api, const FSharedTextureInfo& Info, bool bExternal)
 	{
 		VkPhysicalDeviceExternalImageFormatInfo ExternalFormatInfo{};
 		ExternalFormatInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO;
@@ -403,7 +506,7 @@ namespace UE::SharedMemoryMediaVulkan::Private
 
 		VkPhysicalDeviceImageFormatInfo2 FormatInfo{};
 		FormatInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2;
-		FormatInfo.pNext = &ExternalFormatInfo;
+		FormatInfo.pNext = bExternal ? &ExternalFormatInfo : nullptr;
 		FormatInfo.format = VkFormat(Info.ImageFormat);
 		FormatInfo.type = VK_IMAGE_TYPE_2D;
 		FormatInfo.tiling = VkImageTiling(Info.Tiling);
@@ -415,7 +518,7 @@ namespace UE::SharedMemoryMediaVulkan::Private
 
 		VkImageFormatProperties2 Properties{};
 		Properties.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2;
-		Properties.pNext = &ExternalProperties;
+		Properties.pNext = bExternal ? &ExternalProperties : nullptr;
 
 		if (Api.GetPhysicalDeviceImageFormatProperties2(Api.PhysicalDevice, &FormatInfo, &Properties) != VK_SUCCESS)
 		{
@@ -425,13 +528,13 @@ namespace UE::SharedMemoryMediaVulkan::Private
 		const VkExternalMemoryFeatureFlags Features = ExternalProperties.externalMemoryProperties.externalMemoryFeatures;
 		const VkExternalMemoryFeatureFlags RequiredFeatures = VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT | VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
 
-		return (Features & RequiredFeatures) == RequiredFeatures
+		return (!bExternal || (Features & RequiredFeatures) == RequiredFeatures)
 			&& Info.Width <= Properties.imageFormatProperties.maxExtent.width
 			&& Info.Height <= Properties.imageFormatProperties.maxExtent.height;
 	}
 
 	/** Creates an image from the shared info. The sender and its receivers create identical images, which external memory requires. */
-	VkImage CreateSharedImage(const FVulkanApi& Api, const FSharedTextureInfo& Info)
+	VkImage CreateSharedImage(const FVulkanApi& Api, const FSharedTextureInfo& Info, bool bExternal = true)
 	{
 		VkExternalMemoryImageCreateInfo ExternalInfo{};
 		ExternalInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
@@ -439,7 +542,7 @@ namespace UE::SharedMemoryMediaVulkan::Private
 
 		VkImageCreateInfo CreateInfo{};
 		CreateInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-		CreateInfo.pNext = &ExternalInfo;
+		CreateInfo.pNext = bExternal ? &ExternalInfo : nullptr;
 		CreateInfo.flags = Info.CreateFlags;
 		CreateInfo.imageType = VK_IMAGE_TYPE_2D;
 		CreateInfo.format = VkFormat(Info.ImageFormat);
@@ -480,17 +583,25 @@ namespace UE::SharedMemoryMediaVulkan::Private
 		return MemoryTypeBits ? FMath::CountTrailingZeros(MemoryTypeBits) : 0;
 	}
 
-	/** Wraps a shared image in an RHI texture, which takes ownership of it. Render thread only, the RHI records commands for the texture. */
-	FTextureRHIRef CreateRHITexture(FSharedVulkanImage* SharedImage, const FSharedTextureInfo& Info)
+	FVulkanRHIExternalImageDeleteCallbackInfo MakeImageDeleteCallback(FSharedVulkanImage* SharedImage)
 	{
-		check(IsInRenderingThread());
-
 		FVulkanRHIExternalImageDeleteCallbackInfo DeleteCallbackInfo;
 		DeleteCallbackInfo.UserData = SharedImage;
 		DeleteCallbackInfo.Function = [](void* UserData)
 		{
-			FDeferredImageRelease::Get().Enqueue(static_cast<FSharedVulkanImage*>(UserData));
+			FSharedVulkanImage* Image = static_cast<FSharedVulkanImage*>(UserData);
+			// The RHI allocator can reuse the texture address before the GPU retires its transfer.
+			// Expire the registry identity now, while keeping CrossGpu alive through deferred release.
+			Image->CrossGpuTexture.Reset();
+			FDeferredImageRelease::Get().Enqueue(Image);
 		};
+		return DeleteCallbackInfo;
+	}
+
+	/** Wraps a shared image in an RHI texture, which takes ownership of it. Render thread only, the RHI records commands for the texture. */
+	FTextureRHIRef CreateRHITexture(FSharedVulkanImage* SharedImage, const FSharedTextureInfo& Info)
+	{
+		check(IsInRenderingThread());
 
 		// No TexCreate_SRGB, so that the RHI's default view uses the image's format. The copies in and out are bitwise.
 		return GetIVulkanDynamicRHI()->RHICreateTexture2DFromResource(
@@ -502,7 +613,7 @@ namespace UE::SharedMemoryMediaVulkan::Private
 			SharedImage->Image,
 			TexCreate_DisableSRVCreation,
 			FClearValueBinding::None,
-			DeleteCallbackInfo
+			MakeImageDeleteCallback(SharedImage)
 		);
 	}
 
@@ -540,6 +651,69 @@ namespace UE::SharedMemoryMediaVulkan::Private
 	}
 
 #if PLATFORM_LINUX
+	/** Maps private pixel storage at the Vulkan-required alignment. Takes ownership of Fd, including on failure. */
+	FPlatformMemory::FSharedMemoryRegion* MapCrossGpuHostMemory(int32 Fd, SIZE_T Size, SIZE_T Alignment)
+	{
+		bool bSucceeded = false;
+		ON_SCOPE_EXIT
+		{
+			if (!bSucceeded && Fd >= 0) { close(Fd); }
+		};
+		const long PageSizeValue = sysconf(_SC_PAGESIZE);
+		if (Fd < 0 || Size == 0 || Size > SIZE_T(MAX_int64) || PageSizeValue <= 0 || !FMath::IsPowerOfTwo(Alignment))
+		{
+			return nullptr;
+		}
+		const SIZE_T PageSize = SIZE_T(PageSizeValue);
+		Alignment = FMath::Max(Alignment, PageSize);
+		const SIZE_T MappingSize = Align(Size, PageSize);
+		if (MappingSize < Size || Alignment > SIZE_T(-1) - MappingSize) { return nullptr; }
+		const SIZE_T ReservationSize = MappingSize + Alignment;
+		struct stat Status{};
+		const int Seals = fcntl(Fd, F_GET_SEALS);
+		if (fstat(Fd, &Status) != 0 || Status.st_uid != geteuid() || (Status.st_mode & 0077) != 0
+			|| Status.st_size != off_t(Size) || Seals < 0 || (Seals & (F_SEAL_SHRINK | F_SEAL_GROW)) != (F_SEAL_SHRINK | F_SEAL_GROW))
+		{
+			return nullptr;
+		}
+		// mmap only guarantees page alignment, which may be smaller than minImportedHostPointerAlignment.
+		// Reserve enough address space first; MAP_FIXED only replaces pages inside our own reservation.
+		void* Reservation = mmap(nullptr, ReservationSize, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (Reservation == MAP_FAILED)
+		{
+			return nullptr;
+		}
+		void* Address = reinterpret_cast<void*>(Align(UPTRINT(Reservation), Alignment));
+		if (mmap(Address, MappingSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, Fd, 0) == MAP_FAILED)
+		{
+			munmap(Reservation, ReservationSize);
+			return nullptr;
+		}
+		const SIZE_T PrefixSize = UPTRINT(Address) - UPTRINT(Reservation);
+		const SIZE_T SuffixSize = ReservationSize - PrefixSize - MappingSize;
+		if (PrefixSize) { munmap(Reservation, PrefixSize); }
+		if (SuffixSize) { munmap(static_cast<uint8*>(Address) + MappingSize, SuffixSize); }
+		bSucceeded = true;
+		return new FPlatformMemory::FUnixSharedMemoryRegion(TEXT("SharedMemoryMediaVulkanHost"),
+			FPlatformMemory::ESharedMemoryAccess::Read | FPlatformMemory::ESharedMemoryAccess::Write, Address, Size, Fd, false);
+	}
+
+	/** Anonymous storage is reclaimed even after a crash; no named /dev/shm payload needs unlinking. */
+	FPlatformMemory::FSharedMemoryRegion* CreateCrossGpuHostMemory(SIZE_T Size, SIZE_T Alignment)
+	{
+		if (Size == 0 || Size > SIZE_T(MAX_int64)) { return nullptr; }
+		const int32 Fd = int32(syscall(SYS_memfd_create, "SharedMemoryMediaVulkanHost", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+		if (Fd < 0) { return nullptr; }
+		// Receivers cannot resize storage while it is imported by a GPU, but pixel writes remain allowed.
+		if (fchmod(Fd, 0600) != 0 || ftruncate(Fd, off_t(Size)) != 0
+			|| fcntl(Fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL) != 0)
+		{
+			close(Fd);
+			return nullptr;
+		}
+		return MapCrossGpuHostMemory(Fd, Size, Alignment);
+	}
+
 	/** Abstract socket address for a texture. Abstract names need no file and disappear with the socket. */
 	socklen_t MakeSocketAddress(const FGuid& TextureGuid, sockaddr_un& OutAddress)
 	{
@@ -839,7 +1013,7 @@ FTextureRHIRef FSharedMemoryMediaPlatformVulkan::CreateSharedTexture(EPixelForma
 
 	const FVulkanApi& Api = FVulkanApi::Get();
 
-	if (!Api.bSupportsExternalMemory)
+	if (!bCrossGpu && !Api.bSupportsExternalMemory)
 	{
 		return nullptr;
 	}
@@ -853,7 +1027,25 @@ FTextureRHIRef FSharedMemoryMediaPlatformVulkan::CreateSharedTexture(EPixelForma
 	Info.Width = uint32(Width);
 	Info.Height = uint32(Height);
 
-	if (Info.ImageFormat == VK_FORMAT_UNDEFINED || !CanShareImage(Api, Info))
+	if (bCrossGpu)
+	{
+		Info.Version = FSharedTextureInfo::HostBufferVersion;
+		Info.HandleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
+		FTextureRHIRef Texture = CreateCrossGpuTexture(Guid, Info, true);
+		if (!Texture) { return nullptr; }
+		TextureInfoRegions[BufferIdx] = PublishTextureInfo(Guid, Info);
+		if (!TextureInfoRegions[BufferIdx])
+		{
+#if PLATFORM_LINUX
+			if (FdBroker) { FdBroker->Remove(Guid); }
+#endif
+			return nullptr;
+		}
+		SharedTextureGuids[BufferIdx] = Guid;
+		return Texture;
+	}
+
+	if (Info.ImageFormat == VK_FORMAT_UNDEFINED || !CanCreateImage(Api, Info, true))
 	{
 		UE_LOGF(LogSharedMemoryMedia, Error, "This Vulkan device cannot share %dx%d images of EPixelFormat %d (VkFormat %u) with other processes.",
 			Width, Height, int32(Format), Info.ImageFormat);
@@ -978,23 +1170,12 @@ FTextureRHIRef FSharedMemoryMediaPlatformVulkan::CreateSharedTexture(EPixelForma
 
 	SharedTextureGuids[BufferIdx] = Guid;
 
-	FPlatformMemory::FSharedMemoryRegion* Region = FPlatformMemory::MapNamedSharedMemoryRegion(GetTextureInfoRegionName(Guid), true /* bCreate */,
-		FPlatformMemory::ESharedMemoryAccess::Read | FPlatformMemory::ESharedMemoryAccess::Write, sizeof(FSharedTextureInfo));
-
-	if (!Region)
+	TextureInfoRegions[BufferIdx] = PublishTextureInfo(Guid, Info);
+	if (!TextureInfoRegions[BufferIdx])
 	{
-		UE_LOGF(LogSharedMemoryMedia, Error, "Could not create the shared memory region that describes shared texture %ls.", *Guid.ToString());
 		ReleaseSharedTexture(BufferIdx);
 		return nullptr;
 	}
-
-	TextureInfoRegions[BufferIdx] = Region;
-
-	// The magic goes last, receivers ignore the region until it is there.
-	FSharedTextureInfo* PublishedInfo = static_cast<FSharedTextureInfo*>(Region->GetAddress());
-	FMemory::Memcpy(PublishedInfo, &Info, sizeof(FSharedTextureInfo));
-	FPlatformMisc::MemoryBarrier();
-	PublishedInfo->Magic = FSharedTextureInfo::MAGIC;
 
 	bSucceeded = true;
 
@@ -1046,11 +1227,6 @@ FTextureRHIRef FSharedMemoryMediaPlatformVulkan::OpenSharedTextureByGuid(const F
 
 	const FVulkanApi& Api = FVulkanApi::Get();
 
-	if (!Api.bSupportsExternalMemory)
-	{
-		return nullptr;
-	}
-
 	FSharedTextureInfo Info;
 
 	if (!ReadSharedTextureInfo(Guid, Info))
@@ -1058,6 +1234,23 @@ FTextureRHIRef FSharedMemoryMediaPlatformVulkan::OpenSharedTextureByGuid(const F
 		LogOpenFailure(Guid, TEXT("the sender did not publish it as a Vulkan texture. Sender and receiver must both use the Vulkan RHI."));
 		return nullptr;
 	}
+
+	if (Info.Version == FSharedTextureInfo::HostBufferVersion)
+	{
+		FTextureRHIRef Texture;
+		ENQUEUE_RENDER_COMMAND(SharedMemoryMediaVulkanOpenCrossGpuTexture)([this, &Texture, Guid, Info](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			Texture = CreateCrossGpuTexture(Guid, Info, false);
+		});
+		FlushRenderingCommands();
+		if (Texture)
+		{
+			SetTextureDescription(Info, OutTextureDescription);
+		}
+		return Texture;
+	}
+
+	if (!Api.bSupportsExternalMemory) { return nullptr; }
 
 	if (FMemory::Memcmp(Info.DeviceUUID, Api.DeviceUUID, VK_UUID_SIZE) != 0 || FMemory::Memcmp(Info.DriverUUID, Api.DriverUUID, VK_UUID_SIZE) != 0)
 	{
@@ -1162,24 +1355,281 @@ FTextureRHIRef FSharedMemoryMediaPlatformVulkan::OpenSharedTextureByGuid(const F
 	// The player opens textures on the game thread and needs the texture now. It only happens when the sender (re)creates them.
 	FlushRenderingCommands();
 
-	OutTextureDescription.Width = Info.Width;
-	OutTextureDescription.Height = Info.Height;
-	OutTextureDescription.Format = EPixelFormat(Info.PixelFormat);
-	OutTextureDescription.BytesPerPixel = GPixelFormats[Info.PixelFormat].BlockBytes;
-	OutTextureDescription.Stride = OutTextureDescription.Width * OutTextureDescription.BytesPerPixel;
-	OutTextureDescription.bSrgb = Info.bSrgb != 0;
+	SetTextureDescription(Info, OutTextureDescription);
 
 	return Texture;
 }
 
+FTextureRHIRef FSharedMemoryMediaPlatformVulkan::CreateCrossGpuTexture(const FGuid& Guid, UE::SharedMemoryMediaVulkan::Private::FSharedTextureInfo& Info, bool bSender)
+{
+	using namespace UE::SharedMemoryMediaVulkan::Private;
+	check(IsInRenderingThread());
+	const FVulkanApi& Api = FVulkanApi::Get();
+	if (!Api.bSupportsHostMemory)
+	{
+		LogOpenFailure(Guid, TEXT("cross-GPU Vulkan sharing requires VK_EXT_external_memory_host. Disable Cross GPU for same-GPU sharing."));
+		return nullptr;
+	}
+	if (Info.PixelFormat == PF_Unknown || Info.PixelFormat >= PF_MAX || !Info.Width || !Info.Height
+		|| Info.Width > Api.MaxImageDimension2D || Info.Height > Api.MaxImageDimension2D
+		|| Info.HandleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT || Info.Layout != SharedImageLayout
+		|| Info.Tiling != VK_IMAGE_TILING_OPTIMAL || Info.Usage != SharedImageUsage || Info.CreateFlags != 0
+		|| uint32(GPixelFormats[Info.PixelFormat].PlatformFormat) != Info.ImageFormat || Info.ImageFormat == VK_FORMAT_UNDEFINED
+		|| IsDepthOrStencilFormat(EPixelFormat(Info.PixelFormat))
+		|| GPixelFormats[Info.PixelFormat].BlockSizeX != 1 || GPixelFormats[Info.PixelFormat].BlockSizeY != 1
+		|| GPixelFormats[Info.PixelFormat].BlockSizeZ != 1 || !GPixelFormats[Info.PixelFormat].BlockBytes)
+	{
+		LogOpenFailure(Guid, TEXT("unsupported cross-GPU texture dimensions or pixel format."));
+		return nullptr;
+	}
+	if (!CanCreateImage(Api, Info, false))
+	{
+		LogOpenFailure(Guid, TEXT("this GPU does not support the local cross-GPU image format, usage or dimensions."));
+		return nullptr;
+	}
+
+	VkPhysicalDeviceExternalBufferInfo ExternalInfo{};
+	ExternalInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO;
+	ExternalInfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	ExternalInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
+	VkExternalBufferProperties ExternalProperties{};
+	ExternalProperties.sType = VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES;
+	Api.GetPhysicalDeviceExternalBufferProperties(Api.PhysicalDevice, &ExternalInfo, &ExternalProperties);
+	const VkExternalMemoryFeatureFlags Features = ExternalProperties.externalMemoryProperties.externalMemoryFeatures;
+	if (!(Features & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) || (Features & VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT))
+	{
+		// Vulkan host-pointer imports cannot use a dedicated buffer allocation (VUID-VkMemoryAllocateInfo-pNext-02806).
+		LogOpenFailure(Guid, TEXT("this GPU cannot import non-dedicated host allocations for transfer buffers."));
+		return nullptr;
+	}
+
+	FSharedVulkanImage* SharedImage = new FSharedVulkanImage();
+	bool bSucceeded = false;
+	ON_SCOPE_EXIT
+	{
+		if (!bSucceeded) { FDeferredImageRelease::Destroy(SharedImage); }
+	};
+	SharedImage->CrossGpu = MakeShared<FCrossGpuTransfer, ESPMode::ThreadSafe>();
+	FCrossGpuTransfer& Transfer = *SharedImage->CrossGpu;
+	Transfer.Width = Info.Width;
+	Transfer.Height = Info.Height;
+	Transfer.bSender = bSender;
+
+	VkExternalMemoryBufferCreateInfo ExternalBufferInfo{};
+	ExternalBufferInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO;
+	ExternalBufferInfo.handleTypes = ExternalInfo.handleType;
+	VkBufferCreateInfo BufferInfo{};
+	BufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	BufferInfo.pNext = &ExternalBufferInfo;
+	BufferInfo.size = uint64(Info.Width) * Info.Height * GPixelFormats[Info.PixelFormat].BlockBytes;
+	BufferInfo.usage = ExternalInfo.usage;
+	BufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	VkResult Result = Api.CreateBuffer(Api.Device, &BufferInfo, Api.Allocator, &Transfer.Buffer);
+	if (Result != VK_SUCCESS)
+	{
+		LogOpenFailure(Guid, FString::Printf(TEXT("creating its cross-GPU transfer buffer failed with %d."), int32(Result)));
+		return nullptr;
+	}
+
+	VkMemoryRequirements Requirements{};
+	Api.GetBufferMemoryRequirements(Api.Device, Transfer.Buffer, &Requirements);
+	// 64 KiB also covers ordinary Windows mapping alignment. Check the receiver's requirements independently.
+	const uint64 Alignment = FMath::Max<uint64>(Api.HostPointerAlignment, 65536);
+	if (bSender) { Info.AllocationSize = Align(Requirements.size, Alignment); }
+	if (Info.AllocationSize < Requirements.size || Info.AllocationSize % Api.HostPointerAlignment != 0 || Info.AllocationSize > SIZE_T(-1))
+	{
+		LogOpenFailure(Guid, TEXT("the shared allocation does not meet this GPU's size/alignment requirements."));
+		return nullptr;
+	}
+#if PLATFORM_LINUX
+	if (bSender)
+	{
+		Transfer.Region = CreateCrossGpuHostMemory(SIZE_T(Info.AllocationSize), SIZE_T(Api.HostPointerAlignment));
+	}
+	else
+	{
+		FString Error;
+		const int32 MemoryFd = FFdBroker::ReceiveFd(Guid, Error);
+		if (MemoryFd < 0) { LogOpenFailure(Guid, Error); return nullptr; }
+		Transfer.Region = MapCrossGpuHostMemory(MemoryFd, SIZE_T(Info.AllocationSize), SIZE_T(Api.HostPointerAlignment));
+	}
+#else
+	const FGuid BufferGuid(Guid.A ^ 0x43475055, Guid.B, Guid.C, Guid.D);
+	Transfer.Region = FPlatformMemory::MapNamedSharedMemoryRegion(BufferGuid.ToString(EGuidFormats::DigitsWithHyphensInBraces), bSender,
+		FPlatformMemory::ESharedMemoryAccess::Read | FPlatformMemory::ESharedMemoryAccess::Write, SIZE_T(Info.AllocationSize));
+#endif
+	if (!Transfer.Region || UPTRINT(Transfer.Region->GetAddress()) % Api.HostPointerAlignment != 0)
+	{
+		LogOpenFailure(Guid, TEXT("could not map an aligned cross-GPU host allocation."));
+		return nullptr;
+	}
+
+	VkMemoryHostPointerPropertiesEXT HostProperties{};
+	HostProperties.sType = VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT;
+	Result = Api.GetMemoryHostPointerPropertiesEXT(Api.Device, ExternalInfo.handleType, Transfer.Region->GetAddress(), &HostProperties);
+	uint32 MemoryTypeIndex = MAX_uint32;
+	const VkMemoryPropertyFlags RequiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+	for (uint32 Index = 0; Index < Api.MemoryProperties.memoryTypeCount; ++Index)
+	{
+		if ((Requirements.memoryTypeBits & HostProperties.memoryTypeBits & (1u << Index))
+			&& (Api.MemoryProperties.memoryTypes[Index].propertyFlags & RequiredFlags) == RequiredFlags)
+		{
+			MemoryTypeIndex = Index;
+			break;
+		}
+	}
+	if (Result != VK_SUCCESS || MemoryTypeIndex == MAX_uint32)
+	{
+		LogOpenFailure(Guid, TEXT("this GPU cannot import the shared allocation as coherent host-visible memory."));
+		return nullptr;
+	}
+	VkImportMemoryHostPointerInfoEXT ImportInfo{};
+	ImportInfo.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT;
+	ImportInfo.handleType = ExternalInfo.handleType;
+	ImportInfo.pHostPointer = Transfer.Region->GetAddress();
+	VkMemoryAllocateInfo AllocateInfo{};
+	AllocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	AllocateInfo.pNext = &ImportInfo;
+	AllocateInfo.allocationSize = Info.AllocationSize;
+	AllocateInfo.memoryTypeIndex = MemoryTypeIndex;
+	Result = Api.AllocateMemory(Api.Device, &AllocateInfo, Api.Allocator, &Transfer.Memory);
+	if (Result == VK_SUCCESS) { Result = Api.BindBufferMemory(Api.Device, Transfer.Buffer, Transfer.Memory, 0); }
+	if (Result != VK_SUCCESS)
+	{
+		// Some platforms cannot import a host allocation more than once on the same physical GPU. Never use a failed import.
+		LogOpenFailure(Guid, FString::Printf(TEXT("importing/binding its cross-GPU buffer failed with %d."), int32(Result)));
+		return nullptr;
+	}
+
+	// Each device chooses its own native image layout. No image layout, row pitch or memory type crosses the process boundary.
+	SharedImage->Image = CreateSharedImage(Api, Info, false);
+	if (!SharedImage->Image) { return nullptr; }
+	VkImageMemoryRequirementsInfo2 ImageRequirementsInfo{};
+	ImageRequirementsInfo.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2;
+	ImageRequirementsInfo.image = SharedImage->Image;
+	VkMemoryRequirements2 ImageRequirements{};
+	ImageRequirements.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
+	Api.GetImageMemoryRequirements2(Api.Device, &ImageRequirementsInfo, &ImageRequirements);
+	VkMemoryDedicatedAllocateInfo DedicatedImageInfo{};
+	DedicatedImageInfo.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
+	DedicatedImageInfo.image = SharedImage->Image;
+	AllocateInfo.pNext = &DedicatedImageInfo;
+	AllocateInfo.allocationSize = ImageRequirements.memoryRequirements.size;
+	AllocateInfo.memoryTypeIndex = FindMemoryTypeIndex(Api, ImageRequirements.memoryRequirements.memoryTypeBits);
+	Result = Api.AllocateMemory(Api.Device, &AllocateInfo, Api.Allocator, &SharedImage->Memory);
+	if (Result == VK_SUCCESS) { Result = Api.BindImageMemory(Api.Device, SharedImage->Image, SharedImage->Memory, 0); }
+	if (Result != VK_SUCCESS)
+	{
+		LogOpenFailure(Guid, FString::Printf(TEXT("allocating its local cross-GPU image failed with %d."), int32(Result)));
+		return nullptr;
+	}
+
+#if PLATFORM_LINUX
+	if (bSender)
+	{
+		// The broker owns its descriptor; the mapping retains a separate one until GPU retirement.
+		const int32 MemoryFd = static_cast<FPlatformMemory::FUnixSharedMemoryRegion*>(Transfer.Region)->GetFileDescriptor();
+		const int32 BrokerFd = fcntl(MemoryFd, F_DUPFD_CLOEXEC, 0);
+		if (BrokerFd < 0) { LogOpenFailure(Guid, TEXT("could not duplicate the cross-GPU host allocation descriptor.")); return nullptr; }
+		if (!FdBroker) { FdBroker = MakeUnique<FFdBroker>(); }
+		if (!FdBroker->Add(Guid, BrokerFd)) { return nullptr; }
+	}
+#endif
+	SharedImage->CrossGpuTexture = MakeShared<FCrossGpuTexture, ESPMode::ThreadSafe>();
+	SharedImage->CrossGpuTexture->Transfer = SharedImage->CrossGpu;
+	FTextureRHIRef Texture = CreateRHITexture(SharedImage, Info);
+	bSucceeded = true; // The RHI texture's delete callback now owns SharedImage, including both allocations.
+	{
+		FScopeLock Lock(&CrossGpuTexturesCriticalSection);
+		for (auto It = CrossGpuTextures.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().IsValid()) { It.RemoveCurrent(); }
+		}
+		CrossGpuTextures.Add(Texture.GetReference(), SharedImage->CrossGpuTexture);
+	}
+	FRHICommandListImmediate::Get().Transition(FRHITransitionInfo(Texture, ERHIAccess::Discard, ERHIAccess::SRVMask));
+	UE_LOGF(LogSharedMemoryMedia, Log, "Vulkan cross-GPU %s %ls: %ux%u, %llu bytes via a GPU-accessible shared host buffer (memory type %u).",
+		bSender ? "sender" : "receiver", *Guid.ToString(), Info.Width, Info.Height, Info.AllocationSize, MemoryTypeIndex);
+	return Texture;
+}
+
+bool FSharedMemoryMediaPlatformVulkan::CrossGpuAccess(FRHICommandList& RHICmdList, FRHITexture* Texture, bool bBegin)
+{
+	using namespace UE::SharedMemoryMediaVulkan::Private;
+	TSharedPtr<FCrossGpuTransfer, ESPMode::ThreadSafe> Transfer;
+	{
+		FScopeLock Lock(&CrossGpuTexturesCriticalSection);
+		if (const auto* Entry = CrossGpuTextures.Find(Texture))
+		{
+			if (const auto Registration = Entry->Pin()) { Transfer = Registration->Transfer; }
+		}
+	}
+	if (!Transfer) { return false; }
+	if (bBegin == Transfer->bSender) { return true; }
+
+	// The existing frame-ready/ack protocol waits on GPU fences after these copies. Coherent host memory and the
+	// HOST domain barriers make the completed DMA writes visible to the other device without any CPU pixel copy.
+	RHICmdList.EnqueueLambda(TEXT("SharedMemoryMediaVulkanCrossGpuCopy"),
+		[TextureRef = FTextureRHIRef(Texture), Transfer](FRHICommandListBase& ExecutingCmdList)
+	{
+		const FVulkanApi& Api = FVulkanApi::Get();
+		IVulkanDynamicRHI* VulkanRHI = GetIVulkanDynamicRHI();
+		const VkCommandBuffer Commands = VulkanRHI->RHIGetVkCommandBuffer(ExecutingCmdList);
+		const bool bSender = Transfer->bSender;
+		const VkAccessFlags ImageAccess = bSender ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_TRANSFER_WRITE_BIT;
+		const VkAccessFlags BufferAccess = bSender ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_TRANSFER_READ_BIT;
+		const VkImageLayout CopyLayout = bSender ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		VkImageMemoryBarrier ImageBarrier{};
+		ImageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		ImageBarrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+		ImageBarrier.dstAccessMask = ImageAccess;
+		ImageBarrier.oldLayout = SharedImageLayout;
+		ImageBarrier.newLayout = CopyLayout;
+		ImageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		ImageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		ImageBarrier.image = VulkanRHI->RHIGetVkImage(TextureRef);
+		ImageBarrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+		VkBufferMemoryBarrier BufferBarrier{};
+		BufferBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+		BufferBarrier.srcAccessMask = bSender ? VK_ACCESS_HOST_READ_BIT : VK_ACCESS_HOST_WRITE_BIT;
+		BufferBarrier.dstAccessMask = BufferAccess;
+		BufferBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		BufferBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		BufferBarrier.buffer = Transfer->Buffer;
+		BufferBarrier.size = VK_WHOLE_SIZE;
+		Api.CmdPipelineBarrier(Commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 0, nullptr, 1, &BufferBarrier, 1, &ImageBarrier);
+		VkBufferImageCopy Copy{};
+		Copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+		Copy.imageExtent = { Transfer->Width, Transfer->Height, 1 };
+		if (bSender) { Api.CmdCopyImageToBuffer(Commands, ImageBarrier.image, CopyLayout, Transfer->Buffer, 1, &Copy); }
+		else { Api.CmdCopyBufferToImage(Commands, Transfer->Buffer, ImageBarrier.image, CopyLayout, 1, &Copy); }
+		ImageBarrier.srcAccessMask = ImageAccess;
+		ImageBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+		ImageBarrier.oldLayout = CopyLayout;
+		ImageBarrier.newLayout = SharedImageLayout;
+		BufferBarrier.srcAccessMask = BufferAccess;
+		BufferBarrier.dstAccessMask = bSender ? VK_ACCESS_HOST_READ_BIT : VK_ACCESS_HOST_WRITE_BIT;
+		Api.CmdPipelineBarrier(Commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+			0, 0, nullptr, 1, &BufferBarrier, 1, &ImageBarrier);
+	});
+	return true;
+}
+
 void FSharedMemoryMediaPlatformVulkan::BeginSharedAccess(FRHICommandList& RHICmdList, FRHITexture* SharedTexture)
 {
-	UE::SharedMemoryMediaVulkan::Private::TransferOwnership(RHICmdList, SharedTexture, true /* bAcquire */);
+	if (!CrossGpuAccess(RHICmdList, SharedTexture, true))
+	{
+		UE::SharedMemoryMediaVulkan::Private::TransferOwnership(RHICmdList, SharedTexture, true /* bAcquire */);
+	}
 }
 
 void FSharedMemoryMediaPlatformVulkan::EndSharedAccess(FRHICommandList& RHICmdList, FRHITexture* SharedTexture)
 {
-	UE::SharedMemoryMediaVulkan::Private::TransferOwnership(RHICmdList, SharedTexture, false /* bAcquire */);
+	if (!CrossGpuAccess(RHICmdList, SharedTexture, false))
+	{
+		UE::SharedMemoryMediaVulkan::Private::TransferOwnership(RHICmdList, SharedTexture, false /* bAcquire */);
+	}
 }
 
 bool FSharedMemoryMediaPlatformVulkan::NeedsSharedAccess() const
@@ -1194,5 +1644,61 @@ void FSharedMemoryMediaPlatformVulkan::LogOpenFailure(const FGuid& Guid, const F
 
 	UE_CLOGF(!bAlreadyReported, LogSharedMemoryMedia, Error, "Could not open shared texture %ls: %ls", *Guid.ToString(), *Reason);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSharedMemoryMediaVulkanTextureLifetimeTest,
+	"System.Media.SharedMemoryMedia.Vulkan.TextureRegistrationLifetime",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSharedMemoryMediaVulkanTextureLifetimeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SharedMemoryMediaVulkan::Private;
+	if (!GDynamicRHI || GDynamicRHI->GetInterfaceType() != ERHIInterfaceType::Vulkan)
+	{
+		AddWarning(TEXT("Texture registration lifetime test requires -vulkan."));
+		return true;
+	}
+
+	bool Results[5] = {};
+	ENQUEUE_RENDER_COMMAND(SharedMemoryMediaVulkanTestTextureLifetime)([&Results](FRHICommandListImmediate& RHICmdList)
+	{
+		FSharedMemoryMediaPlatformVulkan Platform;
+		FSharedVulkanImage* Image = new FSharedVulkanImage();
+		Image->CrossGpu = MakeShared<FCrossGpuTransfer, ESPMode::ThreadSafe>();
+		Image->CrossGpu->bSender = true;
+		Image->CrossGpuTexture = MakeShared<FCrossGpuTexture, ESPMode::ThreadSafe>();
+		Image->CrossGpuTexture->Transfer = Image->CrossGpu;
+		const TWeakPtr<FCrossGpuTransfer, ESPMode::ThreadSafe> DeferredTransfer = Image->CrossGpu;
+
+		// A stable address models immediate allocator reuse. The sender's Begin access only looks up
+		// the registration, so no FRHITexture is dereferenced and no Vulkan copy is recorded.
+		FRHITexture* ReusedAddress = reinterpret_cast<FRHITexture*>(&Image);
+		Platform.CrossGpuTextures.Add(ReusedAddress, Image->CrossGpuTexture);
+		Results[0] = Platform.CrossGpuAccess(RHICmdList, ReusedAddress, true);
+		const auto DeleteCallback = MakeImageDeleteCallback(Image);
+		DeleteCallback.Function(DeleteCallback.UserData);
+		Results[1] = DeferredTransfer.IsValid();
+		Results[2] = Platform.CrossGpuAccess(RHICmdList, ReusedAddress, true);
+
+		FSharedVulkanImage* Replacement = new FSharedVulkanImage();
+		Replacement->CrossGpu = MakeShared<FCrossGpuTransfer, ESPMode::ThreadSafe>();
+		Replacement->CrossGpu->bSender = true;
+		Replacement->CrossGpuTexture = MakeShared<FCrossGpuTexture, ESPMode::ThreadSafe>();
+		Replacement->CrossGpuTexture->Transfer = Replacement->CrossGpu;
+		Platform.CrossGpuTextures.Add(ReusedAddress, Replacement->CrossGpuTexture);
+		Results[3] = Platform.CrossGpuAccess(RHICmdList, ReusedAddress, true);
+		const auto ReplacementDeleteCallback = MakeImageDeleteCallback(Replacement);
+		ReplacementDeleteCallback.Function(ReplacementDeleteCallback.UserData);
+		Results[4] = Platform.CrossGpuAccess(RHICmdList, ReusedAddress, true);
+	});
+	FlushRenderingCommands();
+	TestTrue(TEXT("Live cross-GPU texture is recognized"), Results[0]);
+	TestTrue(TEXT("Transfer survives texture deletion until GPU retirement"), Results[1]);
+	TestFalse(TEXT("Native texture reusing the address is not a cross-GPU texture"), Results[2]);
+	TestTrue(TEXT("New cross-GPU texture at the same address is recognized"), Results[3]);
+	TestFalse(TEXT("Replacement registration also expires before GPU retirement"), Results[4]);
+	return true;
+}
+#endif
 
 #endif // WITH_SHARED_MEMORY_MEDIA_VULKAN

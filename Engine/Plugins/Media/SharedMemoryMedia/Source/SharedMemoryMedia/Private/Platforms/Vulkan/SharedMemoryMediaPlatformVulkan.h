@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Set.h"
+#include "Containers/Map.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformMemory.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
@@ -14,12 +16,14 @@
 namespace UE::SharedMemoryMediaVulkan::Private
 {
 	class FFdBroker;
+	struct FSharedTextureInfo;
+	struct FCrossGpuTexture;
 }
 
 /**
- * Vulkan RHI implementation of FSharedMemoryMediaPlatform. It shares textures between processes on the same GPU and driver.
+ * Vulkan RHI implementation of FSharedMemoryMediaPlatform. It shares textures between processes on the same machine.
  *
- * The sender creates each shared image itself, with dedicated exportable memory, and publishes what a receiver needs to
+ * In same-GPU mode, the sender creates each shared image itself, with dedicated exportable memory, and publishes what a receiver needs to
  * create an identical image and import that memory in a small named shared memory region derived from the texture Guid.
  * The memory handle travels separately:
  *   - Windows: a named NT handle, "Global\SharedMemoryMediaVulkan_{Guid}", that the receiver imports by name.
@@ -31,7 +35,10 @@ namespace UE::SharedMemoryMediaVulkan::Private
  * Every process acquires the image from VK_QUEUE_FAMILY_EXTERNAL before its copy and releases it back after, always in
  * the layout of SRVMask access. The sender releases a new image once, so that its first acquire matches a release too.
  *
- * bCrossGpu has no effect: Vulkan textures are only shared on the same GPU.
+ * With bCrossGpu, each process instead owns a local image and imports a shared host allocation as a Vulkan buffer.
+ * Windows opens it by name; Linux receives an anonymous memory fd through the same broker as opaque images.
+ * GPU copies transfer tightly packed pixels through that allocation; the CPU only coordinates frame readiness.
+ * This requires VK_EXT_external_memory_host and a coherent host-visible import memory type on every participating GPU.
  */
 class FSharedMemoryMediaPlatformVulkan : public FSharedMemoryMediaPlatform
 {
@@ -50,9 +57,20 @@ public:
 	virtual ~FSharedMemoryMediaPlatformVulkan();
 
 private:
+	friend class FSharedMemoryMediaVulkanTextureLifetimeTest;
 
 	/** Logs why a texture could not be opened, once per texture, since the player retries every frame. */
 	void LogOpenFailure(const FGuid& Guid, const FString& Reason);
+
+	/** Creates/opens a local image backed by the cross-GPU buffer transport. Render thread only. */
+	FTextureRHIRef CreateCrossGpuTexture(const FGuid& Guid, UE::SharedMemoryMediaVulkan::Private::FSharedTextureInfo& Info, bool bSender);
+
+	/** Returns true for a cross-GPU texture, including the side of access which does not need a copy. */
+	bool CrossGpuAccess(FRHICommandList& RHICmdList, FRHITexture* Texture, bool bBegin);
+
+	/** Registrations expire when the RHI texture is deleted, before its GPU resources are retired. */
+	TMap<FRHITexture*, TWeakPtr<UE::SharedMemoryMediaVulkan::Private::FCrossGpuTexture, ESPMode::ThreadSafe>> CrossGpuTextures;
+	FCriticalSection CrossGpuTexturesCriticalSection;
 
 	/** Dummy bool to get the registration call made */
 	static bool bRegistered;

@@ -28,7 +28,10 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = "Output")
 	bool bInvertAlpha = true;
 
-	/** If checked, the texture will be shared across different GPUs. Disable if not needed for faster performance */
+	/**
+	 * If checked, the texture can be shared across different GPUs. Disable if not needed for faster performance.
+	 * Vulkan copies through shared system memory and requires host-memory import support on each GPU.
+	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = "Output")
 	bool bCrossGpu = true;
 
