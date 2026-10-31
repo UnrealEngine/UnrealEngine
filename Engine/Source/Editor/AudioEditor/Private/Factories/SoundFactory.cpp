@@ -688,6 +688,12 @@ UObject* USoundFactory::CreateObject
 		Sound->NumChannels = ChannelCount;
 		Sound->TotalSamples = *WaveInfo.pSamplesPerSec * Sound->Duration;
 
+		// Ambisonics needs exactly four channels, so a template wave can't make another layout ambisonic.
+		if (ChannelCount != 4)
+		{
+			Sound->bIsAmbisonics = false;
+		}
+
 		// Store the current file path and timestamp for re-import purposes
 		Sound->AssetImportData->Update(CurrentFilename);
 
