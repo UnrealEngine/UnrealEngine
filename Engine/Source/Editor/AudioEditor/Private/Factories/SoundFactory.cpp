@@ -19,6 +19,8 @@
 #include "AudioDevice.h"
 #include "AudioEditorModule.h"
 #include "Editor.h"
+#include "CoreGlobals.h"
+#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/FeedbackContext.h"
 #include "EditorFramework/AssetImportData.h"
@@ -72,6 +74,19 @@ namespace
 		}
 
 		return true;
+	}
+
+	// Nobody is there to dismiss a dialog during a script, automated import, commandlet or unattended run, so those log the failure.
+	void ReportImportFailure(const UFactory& Factory, FFeedbackContext* Warn, const FText& Message)
+	{
+		if (Factory.IsAutomatedImport() || GAllowActorScriptExecutionInEditor || IsRunningCommandlet() || FApp::IsUnattended() || GIsRunningUnattendedScript)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("%s"), *Message.ToString());
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, Message);
+		}
 	}
 
 	void InsertSoundNode(USoundCue* SoundCue, UClass* NodeClass, int32 NodeIndex)
@@ -266,7 +281,7 @@ UObject* USoundFactory::CreateObject
 		{
 			if (!bCuePathIsValid)
 			{
-				FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(CuePackageName), Reason));
+				ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(CuePackageName), Reason));
 				GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 				return nullptr;
 			}
@@ -274,7 +289,7 @@ UObject* USoundFactory::CreateObject
 
 		if (!CanImportSoundWaves())
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave Import Not Allowed", "Soundwave import is not allowed ({0}: {1})"), FText::FromString(CuePackageName), Reason));
+			ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave Import Not Allowed", "Soundwave import is not allowed ({0}: {1})"), FText::FromString(CuePackageName), Reason));
 			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 			return nullptr;
 		}
@@ -460,7 +475,7 @@ UObject* USoundFactory::CreateObject
 		const float SoundDuration = (float)NumFrames / *WaveInfo.pSamplesPerSec;
 		if (bLimitingSoundWaveLength && SoundDuration >= SoundWaveImportLengthLimitInSecondsCVar)
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave is too long to import"
+			ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Soundwave is too long to import"
 				, "{0} is {1} seconds in duration (this is over the limit of {2} seconds) {3}")
 				, FText::FromString(CuePackageName), SoundDuration, SoundWaveImportLengthLimitInSecondsCVar, Reason));
 
@@ -764,7 +779,7 @@ UObject* USoundFactory::CreateObject
 		if (FoundInvalidSampleLoops)
 		{
 			FText InvalidSamplesText = NSLOCTEXT("SoundFactory", "Invalid Sample Loops", "Found sample loops with invalid start and end frames. See logs for more info.");
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(Name.ToString()), InvalidSamplesText));
+			ReportImportFailure(*this, Warn, FText::Format(NSLOCTEXT("SoundFactory", "Import Failed", "Import failed for {0}: {1}"), FText::FromString(Name.ToString()), InvalidSamplesText));
 			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 			return nullptr;
 		}
