@@ -262,6 +262,8 @@ UFbxExportOption* FFbxExporter::GetExportOptions()
 
 void FFbxExporter::CreateDocument()
 {
+	AnalyticsCounters = FFbxExportAnalyticsCounters();
+
 	Scene = FbxScene::Create(SdkManager,"");
 	
 	// create scene info
@@ -505,6 +507,8 @@ void FFbxExporter::ExportLevelMesh(ULevel* InLevel, bool bExportLevelGeometry, T
 		if (Actor == nullptr)
 			continue;
 
+		AnalyticsCounters.NumActors++;
+
 		bool bIsBlueprintClass = false;
 		if (UClass* ActorClass = Actor->GetClass())
 		{
@@ -634,6 +638,8 @@ void FFbxExporter::ExportLight( ALight* Actor, INodeNameAdapter& NodeNameAdapter
 {
 	if (Scene == NULL || Actor == NULL || !Actor->GetLightComponent()) return;
 
+	AnalyticsCounters.NumLights++;
+
 	// Export the basic actor information.
 	FbxNode* FbxActor = ExportActor( Actor, false, NodeNameAdapter ); // this is the pivot node
 	// The real fbx light node
@@ -695,6 +701,8 @@ void FFbxExporter::ExportCamera( ACameraActor* Actor, bool bExportComponents,INo
 {
 	if (Scene == NULL || Actor == NULL) return;
 
+	AnalyticsCounters.NumCameras++;
+
 	UCameraComponent *CameraComponent = Actor->GetCameraComponent();
 	// Export the basic actor information.
 	FbxNode* FbxActor = ExportActor( Actor, bExportComponents, NodeNameAdapter ); // this is the pivot node
@@ -725,7 +733,9 @@ void FFbxExporter::ExportBrush(ABrush* Actor, UModel* InModel, bool bConvertToSt
 		UModel* Model = Actor->GetBrushComponent()->Brush;
 
 		if (Model == NULL || Model->VertexBuffer.Vertices.Num() < 3 || Model->MaterialIndexBuffers.Num() == 0) return;
- 
+
+		AnalyticsCounters.NumBrushes++;
+
 		// Create the FBX actor, the FBX geometry and instantiate it.
 		FbxNode* FbxActor = ExportActor( Actor, false, NodeNameAdapter );
 		Scene->GetRootNode()->AddChild(FbxActor);
@@ -930,6 +940,9 @@ void FFbxExporter::ExportStaticMesh(AActor* Actor, UStaticMeshComponent* StaticM
 	{
 		return;
 	}
+
+	AnalyticsCounters.NumStaticMeshes++;
+
 	FString FbxNodeName = NodeNameAdapter.GetActorNodeName(Actor);
 	FString FbxMeshName = StaticMesh->GetName().Replace(TEXT("-"), TEXT("_"));
 	FColorVertexBuffer* ColorBuffer = NULL;
@@ -1188,6 +1201,9 @@ void FFbxExporter::ExportBSP( UModel* Model, bool bSelectedOnly )
 void FFbxExporter::ExportStaticMesh( UStaticMesh* StaticMesh, const TArray<FStaticMaterial>* MaterialOrder )
 {
 	if (Scene == NULL || StaticMesh == NULL || !StaticMesh->HasValidRenderData()) return;
+
+	AnalyticsCounters.NumStaticMeshes++;
+
 	FString MeshName;
 	StaticMesh->GetName(MeshName);
 	FbxNode* MeshNode = FbxNode::Create(Scene, TCHAR_TO_UTF8(*MeshName));
@@ -1235,6 +1251,8 @@ void FFbxExporter::ExportSkeletalMesh( USkeletalMesh* SkeletalMesh )
 {
 	if (Scene == NULL || SkeletalMesh == NULL) return;
 
+	AnalyticsCounters.NumSkeletalMeshes++;
+
 	FString MeshName;
 	SkeletalMesh->GetName(MeshName);
 
@@ -1274,9 +1292,11 @@ FbxSurfaceMaterial* FFbxExporter::CreateDefaultMaterial()
 void FFbxExporter::ExportLandscape(ALandscapeProxy* Actor, bool bSelectedOnly, INodeNameAdapter& NodeNameAdapter)
 {
 	if (Scene == NULL || Actor == NULL)
-	{ 
+	{
 		return;
 	}
+
+	AnalyticsCounters.NumLandscapes++;
 
 	FString FbxNodeName = NodeNameAdapter.GetActorNodeName(Actor);
 
@@ -2893,6 +2913,8 @@ FbxNode* FFbxExporter::ExportActor(AActor* Actor, bool bExportComponents, INodeN
 
 				if (StaticMeshComp && StaticMeshComp->GetStaticMesh())
 				{
+					AnalyticsCounters.NumStaticMeshes++;
+
 					const int32 LODIndex = (StaticMeshComp->ForcedLodModel > 0 ? FMath::Min(StaticMeshComp->GetStaticMesh()->GetNumLODs(), StaticMeshComp->ForcedLodModel) - 1 : /* auto-select*/ 0);
 					if (USplineMeshComponent* SplineMeshComp = Cast<USplineMeshComponent>(StaticMeshComp))
 					{
@@ -2919,12 +2941,16 @@ FbxNode* FFbxExporter::ExportActor(AActor* Actor, bool bExportComponents, INodeN
 				// If this actor has attached actors, don't allow a camera component to determine the node attributes because that would alter the transform
 				else if (Component->IsA(UCameraComponent::StaticClass()) && !bHasAttachedActors)
 				{
+					AnalyticsCounters.NumCameras++;
+
 					FbxCamera* Camera = FbxCamera::Create(Scene, TCHAR_TO_UTF8(*Component->GetName()));
 					FillFbxCameraAttribute(ActorNode, Camera, Cast<UCameraComponent>(Component));
 					ExportNode->SetNodeAttribute(Camera);
 				}
 				else if (Component->IsA(ULightComponent::StaticClass()) && !bHasAttachedActors)
 				{
+					AnalyticsCounters.NumLights++;
+
 					FbxLight* Light = FbxLight::Create(Scene, TCHAR_TO_UTF8(*Component->GetName()));
 					FillFbxLightAttribute(Light, ActorNode, Cast<ULightComponent>(Component));
 					ExportNode->SetNodeAttribute(Light);

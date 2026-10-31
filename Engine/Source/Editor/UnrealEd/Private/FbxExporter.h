@@ -121,6 +121,20 @@ namespace UnFbx
 		TOptional < TPair<FFrameNumber, FFrameNumber>> OptionalRange;
 		TOptional<FFrameRate> OptionalFrameRate;
 	};
+
+/** Counts of objects written into the FBX scene during the current export, used for analytics. */
+struct FFbxExportAnalyticsCounters
+{
+	int32 NumActors = 0;
+	int32 NumStaticMeshes = 0;
+	int32 NumSkeletalMeshes = 0;
+	int32 NumAnimSequences = 0;
+	int32 NumLights = 0;
+	int32 NumCameras = 0;
+	int32 NumLandscapes = 0;
+	int32 NumBrushes = 0;
+};
+
 /**
  * Main FBX Exporter class.
  */
@@ -319,6 +333,9 @@ private:
 
 	TObjectPtr<UFbxExportOption> ExportOptionsUI;
 	TObjectPtr<UFbxExportOption> ExportOptionsOverride;
+
+	/** Counts of objects written into the FBX scene during the current export. Reset in CreateDocument(). */
+	FFbxExportAnalyticsCounters AnalyticsCounters;
 
 	/**
 	* Export Anim Track of the given SkeletalMeshComponent
@@ -587,6 +604,12 @@ private:
 public:
 	/** Returns currently active FBX export options. Automation or UI dialog based options. */
 	UNREALED_API UFbxExportOption* GetExportOptions();
+
+	/** Returns the counts of objects written into the FBX scene during the current export, for analytics. */
+	const FFbxExportAnalyticsCounters& GetAnalyticsCounters() const
+	{
+		return AnalyticsCounters;
+	}
 
 	bool bSceneGlobalTimeLineSet = false;
 };

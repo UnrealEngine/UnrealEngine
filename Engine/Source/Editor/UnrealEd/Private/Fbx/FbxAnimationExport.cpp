@@ -416,6 +416,7 @@ FbxNode* FFbxExporter::ExportAnimSequence( const UAnimSequence* AnimSeq, const U
  		return nullptr;
 	}
 
+	AnalyticsCounters.NumAnimSequences++;
 
 	FbxNode* RootNode = (ActorRootNode)? ActorRootNode : Scene->GetRootNode();
 

@@ -2,11 +2,16 @@
 
 #include "LevelSequenceFBXInterop.h"
 
+#include "AnalyticsEventAttribute.h"
 #include "DesktopPlatformModule.h"
 #include "EditorDirectories.h"
 #include "Exporters/Exporter.h"
+#include "Exporters/FbxExportOption.h"
 #include "FbxExporter.h"
+#include "FbxExporterAnalytics.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "ISequencer.h"
 #include "MovieSceneToolHelpers.h"
@@ -256,8 +261,21 @@ void FLevelSequenceFBXInterop::ExportFBXInternal(const FString& ExportFilename, 
 			AESP.RootToLocalTransform = RootToLocalTransform;
 			AESP.MovieSceneSequence = MovieSceneSequence;
 			AESP.RootMovieSceneSequence = RootMovieSceneSequence;
+			const uint64 ExportStartCycles = FPlatformTime::Cycles64();
 			if (MovieSceneToolHelpers::ExportFBX(World, AESP, Bindings, Tracks, NodeNameAdapter, Template, ExportFilename))
 			{
+				TArray<FAnalyticsEventAttribute> AnalyticsAttributes;
+				if (UFbxExportOption* ExportOptions = Exporter->GetExportOptions())
+				{
+					UnFbx::FbxExporterAnalytics::AddExportOptionsAttributes(*ExportOptions, AnalyticsAttributes);
+				}
+				UnFbx::FbxExporterAnalytics::AddExportCountAttributes(Exporter->GetAnalyticsCounters(), AnalyticsAttributes);
+				AnalyticsAttributes.Emplace(TEXT("NumBindings"), Bindings.Num());
+				AnalyticsAttributes.Emplace(TEXT("NumTracks"), Tracks.Num());
+
+				const double ElapsedSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ExportStartCycles);
+				UnFbx::FbxExporterAnalytics::SendAnalytics(MoveTemp(AnalyticsAttributes), TEXT("LevelSequence"), FApp::IsUnattended(), ElapsedSeconds, FPaths::GetExtension(ExportFilename));
+
 				FNotificationInfo Info(NSLOCTEXT("Sequencer", "ExportFBXSucceeded", "FBX Export Succeeded."));
 				Info.Hyperlink = FSimpleDelegate::CreateStatic([](FString InFilename) { FPlatformProcess::ExploreFolder(*InFilename); }, ExportFilename);
 				Info.HyperlinkText = FText::FromString(ExportFilename);

@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
+#include "AssetExportTask.h"
 #include "Exporters/Exporter.h"
 #include "ExporterFbx.generated.h"
 
@@ -21,5 +22,11 @@ public:
 	GENERATED_BODY()
 
 	class UFbxExportOption* GetAutomatedExportOptionsFbx();
+
+	/** Whether this export is running as part of an automated UAssetExportTask (as opposed to an interactive export). */
+	bool IsAutomatedExport() const
+	{
+		return ExportTask && ExportTask->bAutomated;
+	}
 };
 

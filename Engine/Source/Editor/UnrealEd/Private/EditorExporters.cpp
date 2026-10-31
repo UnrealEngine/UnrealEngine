@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "CoreMinimal.h"
+#include "AnalyticsEventAttribute.h"
 #include "Animation/Skeleton.h"
 #include "Audio.h"
 #include "FXCommon.h"
@@ -63,6 +64,8 @@
 #include "EngineUtils.h"
 #include "Editor.h"
 #include "FbxExporter.h"
+#include "FbxExporterAnalytics.h"
+#include "HAL/PlatformTime.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 #include "MaterialUtilities.h"
@@ -1869,6 +1872,11 @@ void OpenOutputLogTab()
 	FGlobalTabmanager::Get()->TryInvokeTab(FName("OutputLog"));
 }
 
+namespace UE::EditorExporters::Private
+{
+	void SendFbxExportAnalytics(UnFbx::FFbxExporter& Exporter, const FString& AssetType, bool bAutomated, uint64 ExportStartCycles);
+}
+
 bool ULevelExporterFBX::ExportBinary( UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags )
 {
 	UWorld* World = CastChecked<UWorld>(Object);
@@ -1929,6 +1937,7 @@ bool ULevelExporterFBX::ExportBinary( UObject* Object, const TCHAR* Type, FArchi
 
 	if (!ExportCancel)
 	{
+		const uint64 ExportStartCycles = FPlatformTime::Cycles64();
 		ScopedExporterInstance.GetExporter()->CreateDocument();
 
 		GWarn->StatusUpdate(0, 1, NSLOCTEXT("UnrealEd", "ExportingLevelToFBX", "Exporting Level To FBX"));
@@ -1991,6 +2000,7 @@ bool ULevelExporterFBX::ExportBinary( UObject* Object, const TCHAR* Type, FArchi
 			}
 		}
 		ScopedExporterInstance.GetExporter()->WriteToFile(*UExporter::CurrentFilename);
+		UE::EditorExporters::Private::SendFbxExportAnalytics(*ScopedExporterInstance.GetExporter(), TEXT("Level"), IsAutomatedExport(), ExportStartCycles);
 	}
 
 	ScopedExporterInstance.GetExporter()->SetExportOptionsOverride(nullptr);
@@ -2338,7 +2348,7 @@ UExporterFBX implementation.
 ------------------------------------------------------------------------------*/
 UFbxExportOption* UExporterFBX::GetAutomatedExportOptionsFbx()
 {
-	if (ExportTask && ExportTask->bAutomated)
+	if (IsAutomatedExport())
 	{
 		return Cast<UFbxExportOption>(ExportTask->Options);
 	}
@@ -2350,7 +2360,7 @@ namespace UE::EditorExporters::Private
 {
 	bool SetupExporterForAutomatedFBXExport(FScopedFbxExporterInstance& ScopedExporterInstance, UExporterFBX& CurrentExporter)
 	{
-		if (CurrentExporter.ExportTask && CurrentExporter.ExportTask->bAutomated)
+		if (CurrentExporter.IsAutomatedExport())
 		{
 			if (UFbxExportOption* AutomatedExportOptions = CurrentExporter.GetAutomatedExportOptionsFbx())
 			{
@@ -2362,6 +2372,20 @@ namespace UE::EditorExporters::Private
 		}
 
 		return false;
+	}
+
+	void SendFbxExportAnalytics(UnFbx::FFbxExporter& Exporter, const FString& AssetType, bool bAutomated, uint64 ExportStartCycles)
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		if (UFbxExportOption* Options = Exporter.GetExportOptions())
+		{
+			UnFbx::FbxExporterAnalytics::AddExportOptionsAttributes(*Options, Attributes);
+		}
+		UnFbx::FbxExporterAnalytics::AddExportCountAttributes(Exporter.GetAnalyticsCounters(), Attributes);
+
+		const double ElapsedSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ExportStartCycles);
+		const FString Extension = FPaths::GetExtension(UExporter::CurrentFilename);
+		UnFbx::FbxExporterAnalytics::SendAnalytics(MoveTemp(Attributes), AssetType, bAutomated, ElapsedSeconds, Extension);
 	}
 }
 
@@ -2400,9 +2424,11 @@ bool UStaticMeshExporterFBX::ExportBinary( UObject* Object, const TCHAR* Type, F
 		SetShowExportOption(!ExportAll);
 	}
 
+	const uint64 ExportStartCycles = FPlatformTime::Cycles64();
 	ScopedExporterInstance.GetExporter()->CreateDocument();
 	ScopedExporterInstance.GetExporter()->ExportStaticMesh(StaticMesh);
 	ScopedExporterInstance.GetExporter()->WriteToFile(*UExporter::CurrentFilename);
+	UE::EditorExporters::Private::SendFbxExportAnalytics(*ScopedExporterInstance.GetExporter(), TEXT("StaticMesh"), IsAutomatedExport(), ExportStartCycles);
 	ScopedExporterInstance.GetExporter()->SetExportOptionsOverride(nullptr);
 
 	return true;
@@ -2442,9 +2468,11 @@ bool USkeletalMeshExporterFBX::ExportBinary( UObject* Object, const TCHAR* Type,
 		SetShowExportOption(!ExportAll);
 	}
 
+	const uint64 ExportStartCycles = FPlatformTime::Cycles64();
 	ScopedExporterInstance.GetExporter()->CreateDocument();
 	ScopedExporterInstance.GetExporter()->ExportSkeletalMesh(SkeletalMesh);
 	ScopedExporterInstance.GetExporter()->WriteToFile(*UExporter::CurrentFilename);
+	UE::EditorExporters::Private::SendFbxExportAnalytics(*ScopedExporterInstance.GetExporter(), TEXT("SkeletalMesh"), IsAutomatedExport(), ExportStartCycles);
 	ScopedExporterInstance.GetExporter()->SetExportOptionsOverride(nullptr);
 
 	return true;
@@ -2498,9 +2526,11 @@ bool UAnimSequenceExporterFBX::ExportBinary( UObject* Object, const TCHAR* Type,
 			SetShowExportOption(!ExportAll);
 		}
 
+		const uint64 ExportStartCycles = FPlatformTime::Cycles64();
 		ScopedExporterInstance.GetExporter()->CreateDocument();
 		ScopedExporterInstance.GetExporter()->ExportAnimSequence(AnimSequence, PreviewMesh, ScopedExporterInstance.GetExporter()->GetExportOptions()->bExportPreviewMesh);
 		ScopedExporterInstance.GetExporter()->WriteToFile( *UExporter::CurrentFilename );
+		UE::EditorExporters::Private::SendFbxExportAnalytics(*ScopedExporterInstance.GetExporter(), TEXT("AnimSequence"), IsAutomatedExport(), ExportStartCycles);
 		ScopedExporterInstance.GetExporter()->SetExportOptionsOverride(nullptr);
 
 		return true;
