@@ -4,7 +4,9 @@
 
 #include <StylusInput.h>
 #include <StylusInputInterface.h>
+#include <Containers/Array.h>
 #include <Containers/Map.h>
+#include <Containers/Ticker.h>
 #include <Templates/UniquePtr.h>
 
 namespace UE::StylusInput::RealTimeStylus
@@ -14,6 +16,8 @@ namespace UE::StylusInput::RealTimeStylus
 	class FRealTimeStylusInterface : public IStylusInputInterface
 	{
 	public:
+		virtual ~FRealTimeStylusInterface() override;
+
 		virtual FName GetName() const override;
 
 		virtual IStylusInputInstance* CreateInstance(SWindow& Window) override;
@@ -32,5 +36,7 @@ namespace UE::StylusInput::RealTimeStylus
 
 		TMap<SWindow*, FRefCountedInstance> Instances;
 		uint32 NextInstanceID = 0;
+		TArray<TUniquePtr<FRealTimeStylusInstance>> PendingDestruction;
+		FTSTicker::FDelegateHandle DestructionTickerHandle;
 	};
 }

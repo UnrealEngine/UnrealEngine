@@ -6,6 +6,7 @@
 #include <StylusInputUtils.h>
 
 #include "RealTimeStylusAPI.h"
+#include "RealTimeStylusInstance.h"
 #include "RealTimeStylusUtils.h"
 
 #include <Windows/AllowWindowsPlatformAtomics.h>
@@ -534,10 +535,20 @@ namespace UE::StylusInput::RealTimeStylus
 		check(this->UpdateTabletContextsCallback.IsBound())
 	}
 
+	static bool IsInstanceReleased(const IStylusInputInstance* Instance)
+	{
+		return static_cast<const FRealTimeStylusInstance*>(Instance)->IsReleased();
+	}
+
 	void FRealTimeStylusPluginBase::DebugEvent(const FString& Message) const
 	{
 		for (IStylusInputEventHandler* EventHandler : EventHandlers)
 		{
+			if (IsInstanceReleased(Instance))
+			{
+				return;
+			}
+
 			EventHandler->OnDebugEvent(Message, Instance);
 		}
 	}
@@ -661,6 +672,11 @@ namespace UE::StylusInput::RealTimeStylus
 
 			for (IStylusInputEventHandler* EventHandler : EventHandlers)
 			{
+				if (IsInstanceReleased(Instance))
+				{
+					return S_OK;
+				}
+
 				EventHandler->OnPacket(Packet, Instance);
 			}
 
