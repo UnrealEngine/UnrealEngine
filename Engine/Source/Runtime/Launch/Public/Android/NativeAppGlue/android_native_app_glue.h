@@ -8,7 +8,23 @@
 
 #pragma once
 
+// What the engine extensions below use, included directly: when this header is reached by a module-relative path
+// instead of the system include path (e.g. a standalone header compile), #include_next does not reach the NDK header.
+#include <stddef.h>
+#include <stdint.h>
+#include <android/input.h>
+#include <android/looper.h>
+#include <android/native_activity.h>
+#include <android/native_window.h>
+
+// UBT's standalone header compile (UE_DIRECT_HEADER_COMPILE) reaches this file by an absolute or module path, where
+// #include_next is an error (-Winclude-next-absolute-path) and could not find the NDK header anyway.
+#ifndef UE_DIRECT_HEADER_COMPILE
 #include_next <android_native_app_glue.h>
+#endif
+
+// Declared by the NDK header too; repeated for the same standalone case.
+struct android_app;
 
 #ifdef __cplusplus
 extern "C" {
