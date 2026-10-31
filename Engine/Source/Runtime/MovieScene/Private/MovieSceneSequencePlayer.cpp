@@ -67,6 +67,20 @@ static FAutoConsoleVariableRef CVarSequencerSmoothedNetSyncDeviationThreshold(
 	TEXT("(Default: 200ms. Defines the acceptable deviation for smoothed net sync samples. Samples outside this deviation will be discarded.")
 	);
 
+static float GSequencerNetSyncPingCompensationFactor = 1.0f;
+static FAutoConsoleVariableRef CVarSequencerNetSyncPingCompensationFactor(
+	TEXT("Sequencer.NetSync.PingCompensationFactor"),
+	GSequencerNetSyncPingCompensationFactor,
+	TEXT("(Default: 1.0) How much of their round-trip ping clients add to the server's last known position. 1.0 adds the full round trip. ")
+	TEXT("0.5 adds one trip, which is how far a replicated position has traveled when it arrives. Applies to every replicated sequence in the process.")
+	);
+
+/** How far ahead of the server's last known position a client should be, given its round-trip ping expressed as sequence time */
+static FFrameTime GetNetSyncPingCompensation(const FFrameTime& PingLag)
+{
+	return PingLag * GSequencerNetSyncPingCompensationFactor;
+}
+
 int32 GSequencerApplyDisplayRateToDynResFrameTimeBudget = 0;
 static FAutoConsoleVariableRef CVarSequencerApplyDisplayRateToDynResFrameTimeBudget(
 	TEXT("Sequencer.ApplyDisplayRateToDynamicResolutionFrameTimeBudget"),
@@ -2014,7 +2028,7 @@ void UMovieSceneSequencePlayer::PostNetReceive()
 	}
 
 	const float PingMs            = GetPing();
-	const FFrameTime PingLag      = (PingMs/1000.f) * PlayPosition.GetInputRate() * PlayRate * TimeDilation;
+	const FFrameTime PingLag      = GetNetSyncPingCompensation((PingMs/1000.f) * PlayPosition.GetInputRate() * PlayRate * TimeDilation);
 	//const FFrameTime LagThreshold = 0.2f * PlayPosition.GetInputRate();
 	//const FFrameTime LagDisparity = FMath::Abs(PlayPosition.GetCurrentPosition() - NetSyncProps.LastKnownPosition);
 
@@ -2166,7 +2180,7 @@ void UMovieSceneSequencePlayer::UpdateNetworkSync()
 		//			   OffsetServerTime = srv_time + FrameDuration*LoopOffset = 1 + 20*1 = 21
 		//			   Difference = 21 - 18 = 3 frames
 		const int32        LoopOffset       = (NetSyncProps.LastKnownNumLoops - CurrentNumLoops) * (bReversePlayback ? -1 : 1);
-		const FFrameTime   OffsetServerTime = (NetSyncProps.LastKnownPosition + PingLag) + GetFrameDuration() * LoopOffset;
+		const FFrameTime   OffsetServerTime = (NetSyncProps.LastKnownPosition + GetNetSyncPingCompensation(PingLag)) + GetFrameDuration() * LoopOffset;
 
 		if (LoopOffset != 0)
 		{
