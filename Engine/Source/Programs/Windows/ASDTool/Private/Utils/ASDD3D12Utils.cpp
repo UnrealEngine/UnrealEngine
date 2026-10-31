@@ -496,28 +496,6 @@ bool FPSODebugCompiler::Init()
 		return false;
 	}
 
-#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
-	// Partial programs on a live device are gated behind D3D12StateObjectsExperiment. SODB generation
-	// and IHV compilation do not need it, so only validation opts in. The opt-in is process-global,
-	// must precede any device creation in the process (existing devices get removed) and requires
-	// Windows Developer Mode, so it fails with E_NOINTERFACE on build agents.
-	auto D3D12EnableExperimentalFeaturesFn = reinterpret_cast<PFN_D3D12_ENABLE_EXPERIMENTAL_FEATURES_FN>(
-		reinterpret_cast<void*>(GetProcAddress(D3D12Module, "D3D12EnableExperimentalFeatures")));
-	UUID ExperimentalFeatures[] =
-	{
-		D3D12StateObjectsExperiment
-	};
-	const HRESULT ExperimentHr = D3D12EnableExperimentalFeaturesFn
-		? D3D12EnableExperimentalFeaturesFn(UE_ARRAY_COUNT(ExperimentalFeatures), ExperimentalFeatures, nullptr, nullptr)
-		: E_NOINTERFACE;
-	if (FAILED(ExperimentHr))
-	{
-		UE_LOGF(LogASDTool, Warning,
-			"FPSODebugCompiler: D3D12EnableExperimentalFeatures(D3D12StateObjectsExperiment) failed: 0x%08X. "
-			"Partial programs will not validate.", (uint32)ExperimentHr);
-	}
-#endif
-
 	// Enable debug layer
 	if (D3D12GetDebugInterfaceFn)
 	{

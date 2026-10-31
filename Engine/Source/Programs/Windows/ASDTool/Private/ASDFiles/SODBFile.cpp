@@ -21,11 +21,15 @@
 namespace ASDTool
 {
 
+/*
 #if defined(__ID3D12StateObjectDatabase1_FWD_DEFINED__)
 	#define ASD_HAS_SODB_V2 1
 #else
 	#define ASD_HAS_SODB_V2 0
 #endif
+*/
+
+#define ASD_HAS_SODB_V2 0
 
 //--------------------------------------------------------------------------------------------------
 // FSODBGroup

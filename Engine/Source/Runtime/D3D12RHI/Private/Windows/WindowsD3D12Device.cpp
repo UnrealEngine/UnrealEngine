@@ -915,21 +915,6 @@ void FD3D12DynamicRHIModule::FindAdapter()
 			UE_LOGF(LogD3D12RHI, Log, "D3D12 experimental shader models enabled");
 		}
 	}
-
-#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
-	if (CVarExperimentalStateObjects.GetValueOnAnyThread() == 1)
-	{
-		UUID ExperimentalFeatures[] =
-		{
-			D3D12StateObjectsExperiment
-		};
-		HRESULT hr = D3D12EnableExperimentalFeatures(UE_ARRAY_COUNT(ExperimentalFeatures), ExperimentalFeatures, nullptr, nullptr);
-		if (SUCCEEDED(hr))
-		{
-			UE_LOGF(LogD3D12RHI, Log, "D3D12 experimental state objects enabled");
-		}
-	}
-#endif
 #endif
 
 	// Try to create the DXGIFactory.

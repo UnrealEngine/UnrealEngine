@@ -66,6 +66,15 @@ static FAutoConsoleVariableRef CVarAllowAsyncCompute(
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
+static TAutoConsoleVariable<int32> CVarEnablePartialPrograms(
+	TEXT("r.D3D12.EnablePartialPrograms"),
+	0,
+	TEXT("Enables partial graphics programs when the device supports Tier 1.0. Disabled by default until driver support is validated."),
+	ECVF_ReadOnly
+);
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
+
 TAutoConsoleVariable<int32> GD3D12DebugCvar (
 	TEXT("r.D3D12.EnableD3DDebug"),
 	0,
@@ -1547,15 +1556,31 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 				{
 					D3D12_FEATURE_DATA_PARTIAL_GRAPHICS_PROGRAMS PartialProgramsData = {};
-					if (SUCCEEDED(RootDevice->CheckFeatureSupport(D3D12_FEATURE_PARTIAL_GRAPHICS_PROGRAMS,
-						&PartialProgramsData, sizeof(PartialProgramsData))))
+					const bool bFeatureQuerySucceeded = SUCCEEDED(RootDevice->CheckFeatureSupport(
+						D3D12_FEATURE_PARTIAL_GRAPHICS_PROGRAMS,
+						&PartialProgramsData,
+						sizeof(PartialProgramsData)));
+					const bool bDeviceSupportsPartialPrograms = bFeatureQuerySucceeded
+						&& PartialProgramsData.PartialGraphicsProgramsTier >= D3D12_PARTIAL_GRAPHICS_PROGRAMS_TIER_1_0;
+					const bool bEnablePartialPrograms = CVarEnablePartialPrograms.GetValueOnAnyThread() != 0;
+
+					GRHIGlobals.SupportsPartialPrograms = bDeviceSupportsPartialPrograms && bEnablePartialPrograms;
+
+					if (bDeviceSupportsPartialPrograms)
 					{
-						GRHIGlobals.SupportsPartialPrograms = 
-							(PartialProgramsData.PartialGraphicsProgramsTier >= D3D12_PARTIAL_GRAPHICS_PROGRAMS_TIER_1_0);
+						UE_LOGF(LogD3D12RHI, Log, "Partial Graphics Programs (Tier 1.0) are supported by the device");
 						if (GRHISupportsPartialPrograms)
 						{
-							UE_LOGF(LogD3D12RHI, Log, "Partial Graphics Programs (Tier 1.0) are supported");
+							UE_LOGF(LogD3D12RHI, Log, "Partial Graphics Programs enabled by r.D3D12.EnablePartialPrograms");
 						}
+						else
+						{
+							UE_LOGF(LogD3D12RHI, Log, "Partial Graphics Programs disabled; set r.D3D12.EnablePartialPrograms=1 to enable");
+						}
+					}
+					else
+					{
+						UE_LOGF(LogD3D12RHI, Log, "Partial Graphics Programs (Tier 1.0) are not supported by the device");
 					}
 				}
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
