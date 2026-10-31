@@ -854,6 +854,21 @@ void InternalRasterizeTriangle(FUVSpaceAllocator& Shader, const FVector2f Points
 	C1 += (FMath::Abs(DX12) + FMath::Abs(DY12)) * Dilate;
 	C2 += (FMath::Abs(DX20) + FMath::Abs(DY20)) * Dilate;
 
+	// An edge whose vertices quantized together has no direction. Don't let it reject any pixel.
+	// The other edges and the dilated bounding rect still bound the raster to a strip or a point's neighborhood.
+	if (DX01 == 0 && DY01 == 0)
+	{
+		C0 = 0;
+	}
+	if (DX12 == 0 && DY12 == 0)
+	{
+		C1 = 0;
+	}
+	if (DX20 == 0 && DY20 == 0)
+	{
+		C2 = 0;
+	}
+
 	for (int32 y = MinY; y <MaxY; y++)
 	{
 		for (int32 x = MinX; x <MaxX; x++)

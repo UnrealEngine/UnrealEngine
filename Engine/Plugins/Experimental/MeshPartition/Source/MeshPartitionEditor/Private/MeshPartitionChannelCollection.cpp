@@ -28,6 +28,7 @@
 #include "EngineUtils.h"
 #include "Editor.h"
 #include "Misc/App.h"
+#include "Misc/Guid.h"
 #include "RHI.h"
 #include "GenerateMips.h"
 #include "UObject/GarbageCollection.h"
@@ -156,6 +157,10 @@ void AppendHash(FBlake3& Hasher, const FPlaneProjectionLayoutOptions& InOptions)
 
 void AppendHash(FBlake3& Hasher, const FChannelCollectionUVLayoutOptions& InOptions)
 {
+	// Generate a new guid whenever a code change alters the UV layout results
+	static const FGuid LayoutVersionKey(TEXT("c2c23ca4-8b1e-4994-b596-db14b7ebcf58"));
+	AppendHashPODType(Hasher, LayoutVersionKey);
+
 	AppendHashPODType(Hasher, InOptions.TexelSize);
 	AppendHashPODType(Hasher, InOptions.MaxTextureResolution);
 	AppendHashPODType(Hasher, InOptions.GutterTexelCount);

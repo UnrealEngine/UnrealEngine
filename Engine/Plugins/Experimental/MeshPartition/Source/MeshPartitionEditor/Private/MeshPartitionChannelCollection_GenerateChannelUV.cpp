@@ -390,18 +390,20 @@ namespace MegaMeshChannelCollectionLocals
 	void PackUVOverlayPreservingScale(Geometry::FDynamicMeshUVOverlay* UVOverlay, const FSectionDomainMapping& InSectionDomainMapping)
 	{
 		const int32 EffectiveRes = FMath::Min(InSectionDomainMapping.MinImageResolution, InSectionDomainMapping.MaxImageResolution);
-		const float GutterTexels = FMath::Max(1.0f, InSectionDomainMapping.GetGutterTexelCount());
-		// StandardPack uses a 1-pixel gutter at its rasterization resolution (its GutterSize parameter is only for StackPack)
-		// Set TargetRes such that one pixel covers GutterTexels output texels at the final atlas scale.
+		// Pack at the minimum atlas resolution. The final resolution is never lower, so gutters keep at least GutterTexelCount texels.
 		// Clamp to a minimum of 2: we need at least 2x2 pixels to have any chance of usefully packing.
-		const int32 PackTargetRes = FMath::Max(2, FMath::RoundToInt(EffectiveRes / GutterTexels));
+		const int32 PackTargetRes = FMath::Max(2, EffectiveRes);
 
 		UVOverlay->SplitBowties();
 		Geometry::FDynamicMeshUVPacker Packer(UVOverlay);
 		Packer.TextureResolution = PackTargetRes;
+		Packer.GutterSize = FMath::Max(1.0f, InSectionDomainMapping.GetGutterTexelCount());
 		Packer.bAllowFlips = false;
 		Packer.bPreserveScale = true;
-		Packer.StandardPack();
+		if (!Packer.StandardPack())
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "Failed to pack channel UV islands; channel textures may show overlapping islands.");
+		}
 	}
 
 	void CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
