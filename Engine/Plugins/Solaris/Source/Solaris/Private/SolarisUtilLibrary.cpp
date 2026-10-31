@@ -1425,7 +1425,7 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execCheckFunctionReportCVar)
 		return;
 	}
 
-	*static_cast<bool*>(RESULT_PARAM) = Verse::CVarLogEpicAuthoredVerseAPICalls->GetBool();
+	*static_cast<bool*>(RESULT_PARAM) = FVerseFunctionReport::CheckFunctionReportCVar();
 }
 
 UObject* USolarisUtilLibrary::GetCurrentlyInstantiatedObject()

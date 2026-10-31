@@ -13,7 +13,11 @@
 
 bool FVerseFunctionReport::CheckFunctionReportCVar()
 {
+#if WITH_SERVER_CODE
 	return Verse::CVarLogEpicAuthoredVerseAPICalls->GetBool();
+#else
+	return false;
+#endif
 }
 
 void FVerseFunctionReport::ReportFunction(const FName FunctionName, const FName FunctionQualifier)
