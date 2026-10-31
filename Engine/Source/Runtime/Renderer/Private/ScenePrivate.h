@@ -1775,7 +1775,7 @@ public:
 		bool bIsVisibleInSceneCapturesOnly : 1;
 		bool bReverseCulling : 1;
 		uint8 LightingChannelMask : 3;
-		bool bCachedRaytracingDataDirty : 1 = true;
+		bool bUnused0 : 1;
 		ERayTracingProxyType ProxyGeometryType : 7;
 		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	};

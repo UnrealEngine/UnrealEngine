@@ -46,6 +46,10 @@
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
 
+#if RHI_RAYTRACING
+#include "RayTracing/RayTracingSceneExtension.h"
+#endif // RHI_RAYTRACING
+
 extern int32 GGPUSceneInstanceClearList;
 
 static int32 GMeshDrawCommandsCacheMultithreaded = 1;
@@ -1087,6 +1091,8 @@ void FPrimitiveSceneInfo::RemoveCachedNaniteMaterialBins()
 #if RHI_RAYTRACING
 void FScene::RefreshCachedRayTracingData()
 {
+	SCOPED_NAMED_EVENT(FScene_RefreshCachedRayTracingData, FColor::Emerald);
+
 	// Get rid of all existing cached commands
 	for (FPrimitiveSceneInfo* SceneInfo : Primitives)
 	{
@@ -1097,6 +1103,12 @@ void FScene::RefreshCachedRayTracingData()
 
 	// Re-cache all current primitives
 	FPrimitiveSceneInfo::CacheRayTracingPrimitives(this, Primitives);
+
+	// Everything was re-cached, so nothing is dirty anymore. Caching a primitive twice isn't allowed.
+	if (FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>())
+	{
+		RayTracingSceneExtension->CachedRayTracingData.Reset();
+	}
 }
 
 static void CheckPrimitiveRayTracingData(const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData, const FPrimitiveSceneProxy* SceneProxy)
@@ -1337,8 +1349,6 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 					{
 						checkf(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances), TEXT("Can't cache ray tracing instance when caching is disabled due to other flags."));
 					}
-
-					PrimitiveRayTracingData.bCachedRaytracingDataDirty = false;
 				},
 				GRayTracingPrimitiveCacheMultithreaded&& FApp::ShouldUseThreadingForPerformance() ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None
 			);
@@ -2168,20 +2178,10 @@ void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiv
 }
 
 #if RHI_RAYTRACING
-void FPrimitiveSceneInfo::UpdateCachedRaytracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
+void FPrimitiveSceneInfo::UpdateCachedRayTracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
 {
-	if (SceneInfos.Num() > 0)
-	{
-		for (int32 Index = 0; Index < SceneInfos.Num(); Index++)
-		{
-			FPrimitiveSceneInfo* SceneInfo = SceneInfos[Index]; 
-			// should have been marked dirty by calling UpdateCachedRayTracingState on the scene before
-			// scene info is being updated here
-			check(Scene->PrimitiveRayTracingDatas[SceneInfo->GetIndex()].bCachedRaytracingDataDirty);
-		}
-
-		CacheRayTracingPrimitives(Scene, SceneInfos);
-	}
+	// SceneInfos is gathered on the render thread by FRayTracingSceneExtension::ConsumeDirtyCachedRayTracingData().
+	CacheRayTracingPrimitives(Scene, SceneInfos);
 }
 #endif //RHI_RAYTRACING
 

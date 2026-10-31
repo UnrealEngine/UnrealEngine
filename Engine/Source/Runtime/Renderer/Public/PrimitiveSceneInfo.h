@@ -537,7 +537,7 @@ public:
 	void FlushRuntimeVirtualTexture();
 
 #if RHI_RAYTRACING
-	static void UpdateCachedRaytracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
+	static void UpdateCachedRayTracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
 
 	bool IsCachedRayTracingGeometryValid(int8 LODIndex, int32 InstanceIndex) const;
 
