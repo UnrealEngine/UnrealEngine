@@ -2982,7 +2982,7 @@ float FSplineComponentVisualizer::FindNearest(const FVector& InLocalPos, int32 I
 	check(InSegmentIndex >= 0);
 	check(InSegmentIndex < SplineComp->GetNumberOfSplineSegments());
 
-	FVector WorldPos = SplineComp->GetComponentTransform().InverseTransformPosition(InLocalPos);
+	FVector WorldPos = SplineComp->GetComponentTransform().TransformPosition(InLocalPos);
 	float t = SplineComp->FindInputKeyOnSegmentClosestToWorldLocation(WorldPos, InSegmentIndex);
 	OutSplinePos = SplineComp->GetLocationAtSplineInputKey(t, ESplineCoordinateSpace::Local);
 	OutSplineTangent = SplineComp->GetTangentAtSplineInputKey(t, ESplineCoordinateSpace::Local);
