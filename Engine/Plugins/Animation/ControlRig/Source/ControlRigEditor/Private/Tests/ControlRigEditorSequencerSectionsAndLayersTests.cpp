@@ -8,7 +8,6 @@
 #include "ISequencer.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "MovieScene.h"
 #include "MovieSceneSignedObject.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
@@ -442,12 +441,7 @@ bool FControlRigEditorSequencerAnimLayerAdjustmentBlendTest::RunTest(const FStri
 	};
 
 	// Linear keys, so the base holds flat between equal keys.
-	const EMovieSceneKeyInterpolation PreviousInterpolation = Sequencer->GetKeyInterpolation();
-	Sequencer->SetKeyInterpolation(EMovieSceneKeyInterpolation::Linear);
-	ON_SCOPE_EXIT
-	{
-		Sequencer->SetKeyInterpolation(PreviousInterpolation);
-	};
+	const FScopedKeyInterpolation LinearKeys(EMovieSceneKeyInterpolation::Linear);
 
 	const TArray<FString> Errors = CaptureScriptErrors([this, &Fixture, &Frames, &KeyX, &EvaluatedX, ControlRig, Control]()
 	{
@@ -590,12 +584,7 @@ bool FControlRigEditorSequencerAnimLayerMergeTest::RunTest(const FString& Parame
 		{
 			return false;
 		}
-		const EMovieSceneKeyInterpolation PreviousInterpolation = Sequencer->GetKeyInterpolation();
-		Sequencer->SetKeyInterpolation(EMovieSceneKeyInterpolation::Linear);
-		ON_SCOPE_EXIT
-		{
-			Sequencer->SetKeyInterpolation(PreviousInterpolation);
-		};
+		const FScopedKeyInterpolation LinearKeys(EMovieSceneKeyInterpolation::Linear);
 		const TArray<FString> Errors = CaptureScriptErrors([&Fixture, &MergeAndExpectSameResult, &AllFrames, &KeyedFrames, bAllFrames]()
 		{
 			KeyBaseAndAddLayer(Fixture, EAnimLayerType::Additive);
@@ -618,12 +607,7 @@ bool FControlRigEditorSequencerAnimLayerMergeTest::RunTest(const FString& Parame
 		{
 			return false;
 		}
-		const EMovieSceneKeyInterpolation PreviousInterpolation = Sequencer->GetKeyInterpolation();
-		Sequencer->SetKeyInterpolation(EMovieSceneKeyInterpolation::Linear);
-		ON_SCOPE_EXIT
-		{
-			Sequencer->SetKeyInterpolation(PreviousInterpolation);
-		};
+		const FScopedKeyInterpolation LinearKeys(EMovieSceneKeyInterpolation::Linear);
 		const TArray<FString> Errors = CaptureScriptErrors([this, &Fixture, &MergeAndExpectSameResult, &AllFrames, &KeyedFrames]()
 		{
 			const int32 LayerIndex = KeyBaseAndAddLayer(Fixture, EAnimLayerType::Override);

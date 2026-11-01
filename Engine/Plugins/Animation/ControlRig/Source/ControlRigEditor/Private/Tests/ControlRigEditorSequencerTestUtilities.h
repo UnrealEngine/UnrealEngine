@@ -20,10 +20,12 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "ISequencer.h"
+#include "KeyParams.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Logging/LogMacros.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingProxy.h"
@@ -32,7 +34,9 @@
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "SequencerSettings.h"
 #include "Templates/Function.h"
+#include "Tests/ScopedConfigRestore.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "UObject/Package.h"
 #include "UObject/Script.h"
@@ -411,29 +415,19 @@ namespace UE::ControlRigEditor::Tests
 		return Track ? Track->GetControlRig() : nullptr;
 	}
 
-	/** Sets Sequencer's key interpolation while alive and restores the previous one after. */
+	/** Sets the current Sequencer's key interpolation in memory only while alive and restores its Sequencer settings after. */
 	struct FScopedKeyInterpolation
 	{
 		explicit FScopedKeyInterpolation(EMovieSceneKeyInterpolation InInterpolation)
-			: Sequencer(ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
 		{
-			if (Sequencer)
+			if (const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer())
 			{
-				PreviousInterpolation = Sequencer->GetKeyInterpolation();
-				Sequencer->SetKeyInterpolation(InInterpolation);
+				RestoreSettings.Emplace(Sequencer->GetSequencerSettings());
+				RestoreSettings->SetTransient(TEXT("KeyInterpolation"), InInterpolation);
 			}
 		}
 
-		~FScopedKeyInterpolation()
-		{
-			if (Sequencer)
-			{
-				Sequencer->SetKeyInterpolation(PreviousInterpolation);
-			}
-		}
-
-		TSharedPtr<ISequencer> Sequencer;
-		EMovieSceneKeyInterpolation PreviousInterpolation = EMovieSceneKeyInterpolation::SmartAuto;
+		TOptional<FScopedConfigRestore> RestoreSettings;
 	};
 
 	/** Loads the first Mannequin mesh and Control Rig pair on the same skeleton that exists; both are null when none loads. */
