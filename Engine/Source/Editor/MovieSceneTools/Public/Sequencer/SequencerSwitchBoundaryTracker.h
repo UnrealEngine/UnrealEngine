@@ -30,6 +30,7 @@ struct ISwitchBoundaryInterface;
  *   1 = keep the swept key's world;
  *   2 = keep world AND, if any key was net-swept, restore the child's original pose at the drag-start frame;
  *   3 = like 2, but the moving boundary also keeps the child's existing world at each frame (the offset changes).
+ * Returns 0 while the tracker recompensates a switch-key move whose moving set includes non-switch keys.
  */
 MOVIESCENETOOLS_API int32 GetSwitchBoundaryOccupiedLandingMode();
 
@@ -260,6 +261,9 @@ private:
 	 * (even two on one channel, a constraint On+Off) carries a stable drag-start that adapters key their keep-world scratch by.
 	 */
 	TMap<FObjectKey, TMap<TTuple<const void*, FName, int32>, TMap<FFrameNumber, FFrameNumber>>> KeyDragStarts;
+
+	/** Whether the current drag's moving set includes non-switch keys (it then behaves like mode 0); unset until checked. */
+	TOptional<bool> DragHasNonSwitchKeys;
 
 	/** The owning sequencer's Curve Editor, or null when it is closed/unavailable. Used to read/restore selection. */
 	TSharedPtr<FCurveEditor> ResolveCurveEditor() const;
