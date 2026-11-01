@@ -129,12 +129,11 @@ FAutoConsoleVariableRef CVarSkinnedMeshForceUnhideBones(
 	);
 #endif // !UE_BUILD_SHIPPING
 
-int32 GSkeletalMeshLODBias = 0;
-FAutoConsoleVariableRef CVarSkeletalMeshLODBias(
+static TAutoConsoleVariable<int32> CVarSkeletalMeshLODBias(
 	TEXT("r.SkeletalMeshLODBias"),
-	GSkeletalMeshLODBias,
+	0,
 	TEXT("LOD bias for skeletal meshes (does not affect animation editor viewports)."),
-	ECVF_Scalability
+	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
 static TAutoConsoleVariable<int32> CVarEnableAnimRateOptimization(
@@ -4688,7 +4687,7 @@ int32 USkinnedMeshComponent::GetValidMinLOD(const int32 InMinLODIndex) const
 #if WITH_EDITOR
 int32 USkinnedMeshComponent::GetLODBias() const
 {
-	return GSkeletalMeshLODBias;
+	return CVarSkeletalMeshLODBias.GetValueOnAnyThread();
 }
 #endif
 
@@ -4768,7 +4767,7 @@ int32 USkinnedMeshComponent::GetDesiredSyncLOD() const
 #if WITH_EDITOR
 		const int32 LODBias = GetLODBias();
 #else
-		const int32 LODBias = GSkeletalMeshLODBias;
+		const int32 LODBias = CVarSkeletalMeshLODBias.GetValueOnAnyThread();
 #endif
 		return MeshObject->MinDesiredLODLevel + LODBias;
 	}
@@ -4884,7 +4883,7 @@ bool USkinnedMeshComponent::UpdateLODStatus_Internal(int32 InLeaderPoseComponent
 #if WITH_EDITOR
 		const int32 LODBias = GetLODBias();
 #else
-		const int32 LODBias = GSkeletalMeshLODBias;
+		const int32 LODBias = CVarSkeletalMeshLODBias.GetValueOnAnyThread();
 #endif
 
 		const int32 MinLodIndex = ComputeMinLOD();

@@ -304,7 +304,7 @@ namespace UE::SkinningCache::LODSelection
 
 namespace UE::SkinningCache::Budget
 {
-	void SelectRayTracingInitialBuilds(TArrayView<FRayTracingBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots)
+	uint64 SelectRayTracingInitialBuilds(TArrayView<FRayTracingBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots)
 	{
 		OutSlots.Reset();
 
@@ -325,6 +325,8 @@ namespace UE::SkinningCache::Budget
 			OutSlots.Add(Candidate.Ref);
 			NumTriangles += NumCandidateTriangles;
 		}
+
+		return NumTriangles;
 	}
 
 	ERasterAdmission FRasterBudget::AdmitPrimitive(bool bIsRequired, bool bIsEligible, uint64 RequestedBytes)
@@ -335,31 +337,13 @@ namespace UE::SkinningCache::Budget
 		}
 
 		const bool bFitsBudget = (AdmittedBytes + RequestedBytes <= BudgetBytes);
-		if (bFitsBudget)
+		if (!bFitsBudget && !bIsRequired)
 		{
-			AdmittedBytes += RequestedBytes;
-			return ERasterAdmission::Cached;
+			return ERasterAdmission::Rejected;
 		}
 
-		return bIsRequired ? ERasterAdmission::Trimmed : ERasterAdmission::Rejected;
-	}
-
-	int32 FRasterBudget::AdmitRasterEntries(TArrayView<FRasterEntryCandidate> Candidates)
-	{
-		Algo::StableSortBy(Candidates, [](const FRasterEntryCandidate& Candidate) { return -Candidate.Priority; });
-
-		for (int32 Index = 0; Index < Candidates.Num(); ++Index)
-		{
-			const uint64 Size = Candidates[Index].Size;
-			if (AdmittedBytes + Size > BudgetBytes)
-			{
-				return Index;
-			}
-
-			AdmittedBytes += Size;
-		}
-
-		return Candidates.Num();
+		AdmittedBytes += RequestedBytes;
+		return ERasterAdmission::Cached;
 	}
 
 	ERasterMode SelectRasterMode(bool bIsRequired, ERasterAdmission Admission, bool bHasAllRasterEntries)

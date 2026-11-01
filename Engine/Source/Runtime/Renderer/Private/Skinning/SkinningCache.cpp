@@ -82,6 +82,9 @@ FSkinningCache::FSkinningCache(TSharedRef<FStorage> InStorage, TSharedRef<FSkinn
 	: Storage(MoveTemp(InStorage))
 	, DynamicMeshBounds(MoveTemp(InDynamicMeshBounds))
 	, VertexStreams(bUsesVertexStreams ? MakeUnique<UE::SkinningCache::FVertexStreamBinder>() : nullptr)
+#if RHI_RAYTRACING
+	, RayTracingUpdates(Storage)
+#endif
 {
 	UE::SkinningCache::AddCacheOnScreenMessage();
 }
@@ -293,6 +296,7 @@ void FSkinningCache::HandOffPrimitive(int32 PrimitiveIndex)
 		LOD.PrimitiveHandle = INDEX_NONE;
 	}
 
+	Primitives[Handle]->Handle = INDEX_NONE;
 	HandOffPrimitives.Add(MoveTemp(Primitives[Handle]));
 	Primitives.RemoveAt(Handle);
 }
@@ -322,13 +326,17 @@ TArray<FSkinningCache::FVertexFactoryChange> FSkinningCache::TakeVertexFactoryCh
 void FSkinningCache::ReleaseHandOffPrimitives()
 {
 #if RHI_RAYTRACING
-	RayTracingUpdates.CancelInitialBuilds(LODs);
+	RayTracingUpdates.CancelRequests();
 #endif
 
 	for (const TUniquePtr<FPrimitive>& Primitive : HandOffPrimitives)
 	{
 		Instances.FreeRange(Primitive->Instances);
 		DynamicMeshBounds->Free(Primitive->Raster.DynamicMeshBounds);
+
+#if RHI_RAYTRACING
+		RayTracingUpdates.ReleaseGeometries(*Primitive);
+#endif
 
 		for (FPrimitiveLOD& LOD : EnumerateLODs(*Primitive))
 		{
@@ -388,14 +396,10 @@ void FSkinningCache::ResizePrimitive(FPrimitive& Primitive, uint32 NumSlots)
 	for (FPrimitiveLOD& LOD : EnumerateLODs(Primitive))
 	{
 		LOD.Entries.SetNumSlots(NumSlots, *Storage, DeferredReleases);
-
-#if RHI_RAYTRACING
-		RayTracingUpdates.ResizeLOD(LOD, NumSlots);
-#endif
 	}
 
 #if RHI_RAYTRACING
-	UE::SkinningCache::RayTracing::ResizePrimitive(Primitive, NumSlots);
+	RayTracingUpdates.ResizePrimitive(Primitive, NumSlots);
 #endif
 }
 
@@ -410,15 +414,6 @@ void FSkinningCache::RemoveLOD(int32 LODHandle)
 		VertexStreams->RemoveLOD(LODHandle);
 	}
 
-#if RHI_RAYTRACING
-	if (UE::SkinningCache::FLODRayTracingState* RayTracing = LOD.RayTracing.Get())
-	{
-		RayTracingUpdates.ReleaseGeometries(*RayTracing);
-	}
-#endif
-
-	// Released by the next plan: renders of this frame may still read the LOD's resources.
-	RemovedLODs.Add(MoveTemp(LODs[LODHandle]));
 	LODs.RemoveAt(LODHandle);
 }
 
@@ -475,29 +470,6 @@ bool FSkinningCache::SupportsRayTracing() const
 }
 
 #if RHI_RAYTRACING
-void FSkinningCache::SetGatheredPrimitives(TConstArrayView<SceneData::FPrimitiveId> GatheredPrimitives)
-{
-	RayTracingUpdates.SetGatheredPrimitives(PrimitiveHandles, Primitives.GetMaxIndex(), GatheredPrimitives);
-}
-
-void FSkinningCache::GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::GetRequests);
-	RayTracingUpdates.GetRequests(LODs, OutBuilds, OutRefits);
-}
-
-void FSkinningCache::AddDispatchPasses(
-	FRDGBuilder& GraphBuilder,
-	ERDGPassFlags ComputePassFlags,
-	const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUniformBuffer,
-	TConstArrayView<FRayTracingExternalUpdateRequest> BuildRequests,
-	TConstArrayView<FRayTracingExternalUpdateRequest> GrantedRefitRequests,
-	TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::AddDispatchPasses);
-	RayTracingUpdates.AddDispatchPasses(GraphBuilder, *Storage, LODs, BuildRequests, GrantedRefitRequests, OutBuildInputs);
-}
-
 FSkinningRayTracingView FSkinningCache::GetRayTracingView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const
 {
 	const FPrimitive* Primitive = FindPrimitive(PrimitiveIndex);

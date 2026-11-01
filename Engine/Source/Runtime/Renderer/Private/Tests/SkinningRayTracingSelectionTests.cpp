@@ -11,13 +11,24 @@ namespace UE::SkinningRayTracingSelectionTests
 {
 	using namespace UE::SkinningCache;
 
-	static void AddCandidates(TArray<Budget::FRayTracingBuildCandidate>& Candidates, int32 LODHandle, std::initializer_list<uint32> UnbuiltSlots, uint32 NumTrianglesPerSlot, float Priority)
+	static FPrimitive* GetTestPrimitive(int32 Index)
+	{
+		static FPrimitive TestPrimitives[3];
+		return &TestPrimitives[Index];
+	}
+
+	static int32 GetTestPrimitiveIndex(const FPrimitive* Primitive)
+	{
+		return int32(Primitive - GetTestPrimitive(0));
+	}
+
+	static void AddCandidates(TArray<Budget::FRayTracingBuildCandidate>& Candidates, int32 PrimitiveIndex, std::initializer_list<uint32> UnbuiltSlots, uint32 NumTrianglesPerSlot, float Priority)
 	{
 		for (uint32 Slot : UnbuiltSlots)
 		{
 			Candidates.Add(
 			{
-				  .Ref = { .LODHandle = LODHandle, .Slot = Slot }
+				  .Ref = { .Primitive = GetTestPrimitive(PrimitiveIndex), .Slot = Slot }
 				, .Priority = Priority
 				, .NumTriangles = NumTrianglesPerSlot
 			});
@@ -30,7 +41,7 @@ namespace UE::SkinningRayTracingSelectionTests
 		TArray<FString> Items;
 		for (const FSlotRef& Ref : Slots)
 		{
-			Items.Add(FString::Printf(TEXT("%d:%u"), Ref.LODHandle, Ref.Slot));
+			Items.Add(FString::Printf(TEXT("%d:%u"), GetTestPrimitiveIndex(Ref.Primitive), Ref.Slot));
 		}
 		return FString::Join(Items, TEXT(" "));
 	}
@@ -98,14 +109,18 @@ bool FSkinningRayTracingTraceableTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::SkinningCache;
 
-	TestTrue(TEXT("Built: traced"), IsRayTraceable(EBLASState::Built));
-	TestTrue(TEXT("Pending (built this frame): traced"), IsRayTraceable(EBLASState::Pending));
-	TestFalse(TEXT("Unbuilt (over the build budget): static reference pose"), IsRayTraceable(EBLASState::Unbuilt));
-	TestFalse(TEXT("No geometry or not admitted: static reference pose"), IsRayTraceable(EBLASState::None));
+	FRayTracingSlot Slot;
+	TestFalse(TEXT("No geometry: static reference pose"), Slot.IsRayTraceable());
 
-	const FSlotRef Ref{ .LODHandle = 123456, .Slot = 98765 };
-	const FSlotRef RoundTrip = Layout::UnpackSlotRef(Layout::PackSlotRef(Ref));
-	TestTrue(TEXT("Slot refs survive the request user data"), RoundTrip.LODHandle == Ref.LODHandle && RoundTrip.Slot == Ref.Slot);
+	Slot.Geometry = MakeUnique<FSkinnedRayTracingGeometry>();
+	Slot.State = EBLASState::Built;
+	TestTrue(TEXT("Built: traced"), Slot.IsRayTraceable());
+
+	Slot.State = EBLASState::Pending;
+	TestTrue(TEXT("Pending (built this frame): traced"), Slot.IsRayTraceable());
+
+	Slot.State = EBLASState::Unbuilt;
+	TestFalse(TEXT("Unbuilt (over the build budget): static reference pose"), Slot.IsRayTraceable());
 	return true;
 }
 
@@ -120,14 +135,17 @@ bool FSkinningRayTracingBLASActionTest::RunTest(const FString& Parameters)
 	constexpr uint32 NumPoseBytes = 256;
 	constexpr uint32 BuiltOffset = 1024;
 	constexpr uint32 MovedOffset = 4096;
+	constexpr int32 BuiltLOD = 0;
+	constexpr int32 OtherLOD = 1;
 
-	// Ray trace slot x allocated entry x geometry x moved block.
-	for (uint32 Cell = 0; Cell < 16; ++Cell)
+	// Ray traced x allocated entry x geometry x other LOD x moved block.
+	for (uint32 Cell = 0; Cell < 32; ++Cell)
 	{
 		const bool bIsRayTraceSlot = (Cell & 1) != 0;
 		const bool bIsAllocated = (Cell & 2) != 0;
 		const bool bHasGeometry = (Cell & 4) != 0;
-		const bool bHasMoved = (Cell & 8) != 0;
+		const bool bIsOtherLOD = (Cell & 8) != 0;
+		const bool bHasMoved = (Cell & 16) != 0;
 
 		FSlotEntries::FEntry Entry;
 		if (bIsAllocated)
@@ -136,13 +154,14 @@ bool FSkinningRayTracingBLASActionTest::RunTest(const FString& Parameters)
 			Entry.NumPoseHalves = Layout::NumRayTracingPoseHalves;
 		}
 
-		FRayTracingSlotGeometry SlotGeometry;
+		FRayTracingSlot Slot;
 		if (bHasGeometry)
 		{
-			SlotGeometry.GeometryHandle = 7;
-			SlotGeometry.EntryOffset = BuiltOffset;
-			SlotGeometry.VertexOffset = BuiltOffset;
-			SlotGeometry.State = EBLASState::Built;
+			Slot.Geometry = MakeUnique<FSkinnedRayTracingGeometry>();
+			Slot.EntryOffset = BuiltOffset;
+			Slot.VertexOffset = BuiltOffset;
+			Slot.LODIndex = int8(BuiltLOD);
+			Slot.State = EBLASState::Built;
 		}
 
 		const bool bIsRayTraced = bIsRayTraceSlot && bIsAllocated;
@@ -155,13 +174,19 @@ bool FSkinningRayTracingBLASActionTest::RunTest(const FString& Parameters)
 		{
 			Expected = EBLASAction::Create;
 		}
+		else if (bIsOtherLOD)
+		{
+			Expected = EBLASAction::Recreate;
+		}
 		else if (bHasMoved)
 		{
 			Expected = EBLASAction::Rebuild;
 		}
 
-		TestEqual(FString::Printf(TEXT("Cell (ray trace slot %d, allocated %d, geometry %d, moved %d)"), bIsRayTraceSlot, bIsAllocated, bHasGeometry, bHasMoved),
-			int32(SelectBLASAction(SlotGeometry, Entry, bIsRayTraceSlot)), int32(Expected));
+		const int32 RayTracedLOD = bIsOtherLOD ? OtherLOD : BuiltLOD;
+		const FSlotEntries::FEntry* RayTracedEntry = bIsRayTraceSlot ? &Entry : nullptr;
+		TestEqual(FString::Printf(TEXT("Cell (ray trace slot %d, allocated %d, geometry %d, other LOD %d, moved %d)"), bIsRayTraceSlot, bIsAllocated, bHasGeometry, bIsOtherLOD, bHasMoved),
+			int32(SelectBLASAction(Slot, RayTracedLOD, RayTracedEntry)), int32(Expected));
 	}
 
 	// A two-half entry whose current pose half flipped since the BLAS last read it stays in its block: the BLAS refits, no rebuild.
@@ -170,14 +195,14 @@ bool FSkinningRayTracingBLASActionTest::RunTest(const FString& Parameters)
 	Flipped.NumPoseHalves = Layout::NumRasterPoseHalves;
 	Flipped.CurrentPoseHalf = 0;
 
-	FRayTracingSlotGeometry ReadSecondHalf;
-	ReadSecondHalf.GeometryHandle = 7;
+	FRayTracingSlot ReadSecondHalf;
+	ReadSecondHalf.Geometry = MakeUnique<FSkinnedRayTracingGeometry>();
 	ReadSecondHalf.EntryOffset = BuiltOffset;
 	ReadSecondHalf.VertexOffset = BuiltOffset + NumPoseBytes;
+	ReadSecondHalf.LODIndex = int8(BuiltLOD);
 	ReadSecondHalf.State = EBLASState::Built;
 
-	const bool bIsRayTraceSlot = true;
-	TestEqual(TEXT("A flipped current pose half keeps the BLAS"), int32(SelectBLASAction(ReadSecondHalf, Flipped, bIsRayTraceSlot)), int32(EBLASAction::Keep));
+	TestEqual(TEXT("A flipped current pose half keeps the BLAS"), int32(SelectBLASAction(ReadSecondHalf, BuiltLOD, &Flipped)), int32(EBLASAction::Keep));
 	return true;
 }
 #endif

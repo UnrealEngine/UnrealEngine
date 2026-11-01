@@ -14,7 +14,8 @@ namespace UE::SkinningCache
 		/** Entries that animate without a pose update: visible instances and ray traced slots. Skinned once per frame. */
 		TBitArray<SceneRenderingBitArrayAllocator> AnimatedSlots;
 		TBitArray<SceneRenderingBitArrayAllocator> RayTraceSlots;
-		TArray<float, SceneRenderingAllocator> Priorities;
+		/** A topology or deformation change requires built BLASes to rebuild rather than refit. */
+		bool bRequiresBLASRebuild = false;
 	};
 
 	struct FPrimitiveDemand
@@ -23,8 +24,7 @@ namespace UE::SkinningCache
 		uint32 FirstRayTracingSlot = 0;
 		Budget::ERasterAdmission Admission = Budget::ERasterAdmission::None;
 		bool bHasInstances = false;
-		bool bHasValidSlots = true;
-		bool bHasAllLODs = true;
+		bool bIsRasterEligible = true;
 	};
 
 #if RHI_RAYTRACING
@@ -92,7 +92,6 @@ namespace UE::SkinningCache
 			LODDemand.PoseChangedSlots.Init(bDemanded, NumSlots);
 			LODDemand.AnimatedSlots.Init(bDemanded, NumSlots);
 			LODDemand.RayTraceSlots.Init(bDemanded, NumSlots);
-			LODDemand.Priorities.SetNumZeroed(NumSlots);
 			return LODDemand;
 		}
 

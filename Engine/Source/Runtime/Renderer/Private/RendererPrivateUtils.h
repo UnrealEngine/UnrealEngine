@@ -135,8 +135,11 @@ public:
 
 	RENDERER_API void Empty();
 
-	/** Reserves this much address space (below 4 GB) when the buffer is allocated, where reserved resources are supported (decided here, once). */
-	RENDERER_API void SetReservedSize(uint64 InReservedBytes);
+	/**
+	 * Reserves this much address space (rounded up to whole pages, below 4 GB) when the buffer is allocated,
+	 * where reserved resources are supported (decided here, once). Returns the reserved bytes, 0 where unsupported.
+	 */
+	RENDERER_API uint64 SetReservedSize(uint64 InReservedBytes);
 
 	/** Whether the buffer is (or, before its first resize, will be) a reserved resource that never moves. */
 	RENDERER_API bool IsReserved() const;

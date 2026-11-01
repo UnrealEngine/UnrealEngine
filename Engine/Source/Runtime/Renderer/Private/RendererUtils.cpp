@@ -311,12 +311,13 @@ void FPersistentBuffer::Empty()
 	NumRequestedElements = 0;
 }
 
-void FPersistentBuffer::SetReservedSize(uint64 InReservedBytes)
+uint64 FPersistentBuffer::SetReservedSize(uint64 InReservedBytes)
 {
 	// Whole 64 KB pages below 4 GB: page alignment of the reservation cannot overflow its 32-bit size, and every size is a multiple of 16 bytes.
 	constexpr uint64 PageBytes = 64 * 1024;
 	const bool bIsSupported = GRHIGlobals.ReservedResources.Supported && GPersistentBufferReservedResources != 0;
-	ReservedBytes = bIsSupported ? AlignDown(FMath::Min(InReservedBytes, uint64(MAX_uint32)), PageBytes) : 0;
+	ReservedBytes = bIsSupported ? FMath::Min(Align(InReservedBytes, PageBytes), AlignDown(uint64(MAX_uint32), PageBytes)) : 0;
+	return ReservedBytes;
 }
 
 bool FPersistentBuffer::IsReserved() const

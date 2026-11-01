@@ -1302,7 +1302,6 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 		});
 
 	const bool bIsSkinningCacheAvailable = UE::SkinningCache::IsAvailable(SceneData->Scene.GetShaderPlatform());
-	const FSkinningTransformProvider* TransformProvider = SceneData->Scene.GetExtensionPtr<FSkinningTransformProvider>();
 
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
 	{
@@ -1317,9 +1316,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			continue;
 		}
 
-		// The fallback provider never reports active slots, so the proxy's own provider decides.
-		const bool bReportsActiveSlots = TransformProvider->ReportsActiveSlots(Proxy->GetTransformProviderId());
-		SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index, bReportsActiveSlots);
+		SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index);
 
 		if (SceneData->DeformationInputs || !bIsSkinningCacheAvailable)
 		{

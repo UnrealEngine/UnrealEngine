@@ -348,9 +348,9 @@ bool FSkinningRasterAdmissionTest::RunTest(const FString& Parameters)
 	TestAdmission(TEXT("Optional, ineligible, fits"), bIsOptional, bIsIneligible, FittingBytes, Budget::ERasterAdmission::Ineligible, 0);
 	TestAdmission(TEXT("Optional, ineligible, over budget"), bIsOptional, bIsIneligible, OverBudgetBytes, Budget::ERasterAdmission::Ineligible, 0);
 	TestAdmission(TEXT("Required, eligible, fits"), bIsRequired, bIsEligible, FittingBytes, Budget::ERasterAdmission::Cached, FittingBytes);
-	TestAdmission(TEXT("Required, eligible, over budget: trimmed, uncharged until its entries"), bIsRequired, bIsEligible, OverBudgetBytes, Budget::ERasterAdmission::Trimmed, 0);
+	TestAdmission(TEXT("Required, eligible, over budget: cached and charged"), bIsRequired, bIsEligible, OverBudgetBytes, Budget::ERasterAdmission::Cached, OverBudgetBytes);
 	TestAdmission(TEXT("Required, ineligible, fits"), bIsRequired, bIsIneligible, FittingBytes, Budget::ERasterAdmission::Cached, FittingBytes);
-	TestAdmission(TEXT("Required, ineligible, over budget"), bIsRequired, bIsIneligible, OverBudgetBytes, Budget::ERasterAdmission::Trimmed, 0);
+	TestAdmission(TEXT("Required, ineligible, over budget"), bIsRequired, bIsIneligible, OverBudgetBytes, Budget::ERasterAdmission::Cached, OverBudgetBytes);
 
 	// Each primitive gets what earlier ones left; rejections charge nothing.
 	{
@@ -360,6 +360,15 @@ bool FSkinningRasterAdmissionTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Third fits the rest"), int32(RasterBudget.AdmitPrimitive(bIsOptional, bIsEligible, 400)), int32(Budget::ERasterAdmission::Cached));
 		TestEqual(TEXT("Nothing left"), RasterBudget.GetAdmittedBytes(), BudgetBytes);
 		TestEqual(TEXT("Nothing requested fits a full budget"), int32(RasterBudget.AdmitPrimitive(bIsOptional, bIsEligible, 0)), int32(Budget::ERasterAdmission::Cached));
+	}
+
+	// Required primitives over the rest are cached and exhaust the budget for later optional ones.
+	{
+		Budget::FRasterBudget RasterBudget(BudgetBytes);
+		RasterBudget.AdmitPrimitive(bIsOptional, bIsEligible, 400);
+		TestEqual(TEXT("Required over the rest"), int32(RasterBudget.AdmitPrimitive(bIsRequired, bIsEligible, 900)), int32(Budget::ERasterAdmission::Cached));
+		TestEqual(TEXT("Over budget"), RasterBudget.GetAdmittedBytes(), uint64(1300));
+		TestEqual(TEXT("Optional after exhaustion"), int32(RasterBudget.AdmitPrimitive(bIsOptional, bIsEligible, 0)), int32(Budget::ERasterAdmission::Rejected));
 	}
 
 	return true;
@@ -392,87 +401,16 @@ bool FSkinningRasterModeTest::RunTest(const FString& Parameters)
 		{ TEXT("Optional, rejected, incomplete"), Budget::ERasterAdmission::Rejected, false, false, ERasterMode::Inline },
 		{ TEXT("Optional, cached, complete"), Budget::ERasterAdmission::Cached, false, true, ERasterMode::Cache },
 		{ TEXT("Optional, cached, incomplete: inline until allocated"), Budget::ERasterAdmission::Cached, false, false, ERasterMode::Inline },
-		{ TEXT("Optional, trimmed, complete"), Budget::ERasterAdmission::Trimmed, false, true, ERasterMode::Inline },
-		{ TEXT("Optional, trimmed, incomplete"), Budget::ERasterAdmission::Trimmed, false, false, ERasterMode::Inline },
 		{ TEXT("Required, none, complete"), Budget::ERasterAdmission::None, true, true, ERasterMode::Cache },
 		{ TEXT("Required, none, incomplete"), Budget::ERasterAdmission::None, true, false, ERasterMode::Cache },
 		{ TEXT("Required, cached, complete"), Budget::ERasterAdmission::Cached, true, true, ERasterMode::Cache },
 		{ TEXT("Required, cached, incomplete"), Budget::ERasterAdmission::Cached, true, false, ERasterMode::Cache },
-		{ TEXT("Required, trimmed, complete"), Budget::ERasterAdmission::Trimmed, true, true, ERasterMode::Cache },
-		{ TEXT("Required, trimmed, incomplete"), Budget::ERasterAdmission::Trimmed, true, false, ERasterMode::Cache },
 	};
 
 	for (const FCase& Case : Cases)
 	{
 		const ERasterMode Mode = Budget::SelectRasterMode(Case.bIsRequired, Case.Admission, Case.bHasAllRasterEntries);
 		TestEqual(Case.What, int32(Mode), int32(Case.Expected));
-	}
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningRasterEntrySelectionTest,
-	"System.Renderer.SkinningCache.Raster.EntrySelection",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
-
-bool FSkinningRasterEntrySelectionTest::RunTest(const FString& Parameters)
-{
-	using namespace UE::SkinningCache;
-
-	const auto MakeCandidates = []()
-	{
-		return TArray<Budget::FRasterEntryCandidate>
-		{
-			{ .Priority = 0.1f, .Size = 100, .Slot = 0, .LODIndex = 2 },
-			{ .Priority = 0.9f, .Size = 400, .Slot = 1, .LODIndex = 0 },
-			{ .Priority = 0.5f, .Size = 200, .Slot = 2, .LODIndex = 1 },
-			{ .Priority = 0.5f, .Size = 200, .Slot = 3, .LODIndex = 1 }
-		};
-	};
-
-	const auto AdmitEntries = [](uint64 BudgetBytes, TArray<Budget::FRasterEntryCandidate>& Candidates, uint64& OutAdmittedBytes)
-	{
-		Budget::FRasterBudget RasterBudget(BudgetBytes);
-		const int32 NumAdmitted = RasterBudget.AdmitRasterEntries(Candidates);
-		OutAdmittedBytes = RasterBudget.GetAdmittedBytes();
-		return NumAdmitted;
-	};
-
-	uint64 AdmittedBytes = 0;
-	{
-		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
-		TestEqual(TEXT("Everything fits"), AdmitEntries(900, Candidates, AdmittedBytes), 4);
-		TestEqual(TEXT("Everything charged"), AdmittedBytes, uint64(900));
-		TestEqual(TEXT("Largest on screen first"), Candidates[0].Slot, 1u);
-		TestEqual(TEXT("Equal priorities keep their order"), Candidates[1].Slot, 2u);
-		TestEqual(TEXT("Smallest on screen last"), Candidates[3].Slot, 0u);
-	}
-	{
-		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
-		TestEqual(TEXT("Budget for the two largest"), AdmitEntries(600, Candidates, AdmittedBytes), 2);
-		TestEqual(TEXT("Only admitted entries charged"), AdmittedBytes, uint64(600));
-	}
-	{
-		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
-		TestEqual(TEXT("A smaller later entry does not jump the queue"), AdmitEntries(750, Candidates, AdmittedBytes), 2);
-	}
-	{
-		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
-		TestEqual(TEXT("No budget"), AdmitEntries(0, Candidates, AdmittedBytes), 0);
-		TArray<Budget::FRasterEntryCandidate> Empty;
-		TestEqual(TEXT("No candidates"), AdmitEntries(100, Empty, AdmittedBytes), 0);
-	}
-
-	// A trimmed primitive's entries share the budget earlier primitives left.
-	{
-		Budget::FRasterBudget RasterBudget(1000);
-		const bool bIsRequired = true;
-		const bool bIsEligible = true;
-		RasterBudget.AdmitPrimitive(bIsRequired, bIsEligible, 400);
-		TestEqual(TEXT("Trimmed when over the rest"), int32(RasterBudget.AdmitPrimitive(bIsRequired, bIsEligible, 900)), int32(Budget::ERasterAdmission::Trimmed));
-		TArray<Budget::FRasterEntryCandidate> Candidates = MakeCandidates();
-		TestEqual(TEXT("Entries fill the rest"), RasterBudget.AdmitRasterEntries(Candidates), 2);
-		TestEqual(TEXT("Rest used"), RasterBudget.GetAdmittedBytes(), uint64(1000));
 	}
 
 	return true;

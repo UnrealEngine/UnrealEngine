@@ -12,7 +12,7 @@
 #if RHI_RAYTRACING
 #include "LocalVertexFactory.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
-#include "Skinning/SkinningCacheRayTracingGeometry.h"
+#include "RayTracingGeometry.h"
 #endif
 
 namespace UE::SkinningCache
@@ -26,32 +26,43 @@ namespace UE::SkinningCache
 		uint64 AdmittedBytes = 0;
 		uint64 BudgetBytes = 0;
 		int64 AdmittedSlots = 0;
-		int64 SlotsWithBLAS = 0;
-		int64 BuiltSlots = 0;
-		int64 RebuiltMovedSlots = 0;
 		int64 OverBudgetSlots = 0;
 		int64 StaticPoseInstances = 0;
 		int64 MissingViews = 0;
-		int64 UnbuiltWithinBudget = 0;
 	};
 
 #if RHI_RAYTRACING
-	enum class ERayTracingSetup : uint8
+	class FSkinnedRayTracingGeometry final : public FRayTracingGeometry
 	{
-		Pending,
-		Ready,
-		Unsupported,
+	public:
+		virtual ~FSkinnedRayTracingGeometry() override;
+
+		virtual void InitResource(FRHICommandListBase& RHICmdList) override;
+
+		/** Builds are requested by the cache (initial builds and refits), not at creation. */
+		virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	};
 
-	struct FLODRayTracingState
+	/** A geometry over the entry at VertexBufferOffset of VertexBuffer, from the LOD's template; null when creation fails. */
+	TUniquePtr<FSkinnedRayTracingGeometry> CreateSkinnedRayTracingGeometry(
+		FRHICommandListBase& RHICmdList,
+		const FRayTracingGeometryInitializer& Template,
+		FRHIBuffer* VertexBuffer,
+		uint32 VertexBufferOffset,
+		int32 LODIndex,
+		uint32 Slot);
+
+	/** What every slot's BLAS at a LOD shares. */
+	struct FLODRayTracingSetup
 	{
-		FRayTracingGeometryPool Geometries;
-		TArray<FRayTracingSlotGeometry> Slots;
+		FRayTracingGeometryInitializer GeometryTemplate;
+		TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> UniformBuffer;
+		uint64 NumBLASBytesPerSlot = 0;
+		uint32 NumTrianglesPerSlot = 0;
 	};
 
 	struct FRayTracingState
 	{
-		TBitArray<> ActiveSlots;
 		TArray<uint32> SlotGroupInstances;
 		TArray<uint32> SlotGroupOffsets;
 
@@ -76,14 +87,14 @@ namespace UE::SkinningCache
 			return MakeArrayView(SlotGroupInstances).Slice(FirstInstance, SlotGroupOffsets[Group + 1] - FirstInstance);
 		}
 
+		/** Each slot has at most one BLAS, at the LOD the budget admitted. */
+		TArray<FRayTracingSlot> Slots;
 		TArray<FSkinningRayTracingSlot> RayTracedSlots;
 		TArray<uint32> StaticPoseInstanceIndices;
-		TArray<int8> AdmittedLODs;
 		uint32 NumPlansSinceRelevant = 0;
 	};
 
 	struct FPrimitiveLOD;
-	struct FPrimitive;
 	class FPrimitiveLODs;
 	class FPlanDemand;
 
@@ -98,71 +109,69 @@ namespace UE::SkinningCache::RayTracing
 	using FPrimitives = TSparseArray<TUniquePtr<FPrimitive>>;
 
 	/** BLAS work handed between plans and renders, and geometries released once renders no longer read them. */
-	class FGeometryUpdates
+	class FGeometryUpdates final : public IRayTracingExternalGeometryUpdater
 	{
 	public:
+		explicit FGeometryUpdates(TSharedRef<FStorage> InStorage);
+
 		// Registration
 
-		void ResizeLOD(FPrimitiveLOD& LOD, uint32 NumSlots);
-		void ReleaseGeometries(FLODRayTracingState& RayTracing);
+		void ResizePrimitive(FPrimitive& Primitive, uint32 NumSlots);
+		void ReleaseGeometries(FPrimitive& Primitive);
 
-		/** Initial builds not yet requested by a render go back to unbuilt (their LODs may be removed or reused). */
-		void CancelInitialBuilds(FLODs& LODs);
+		/** Initial builds not yet requested by a render go back to unbuilt, and refits are dropped (their primitives may be released). */
+		void CancelRequests();
 
 		// Plan
 
-		void Reclaim(FLODs& LODs);
+		void Reclaim();
 
-		/** Returns whether a geometry could not be created. */
-		bool UpdateBLASes(
+		/**
+		 * Releases, creates and rebuilds the primitive's BLASes at their admitted LODs (after its entries were resized).
+		 * Built BLASes refit, unbuilt ones become initial build candidates. Returns whether a geometry could not be created.
+		 */
+		bool UpdateSlots(
 			FRHICommandListBase& RHICmdList,
-			FPrimitiveLOD& LOD,
-			const TBitArray<SceneRenderingBitArrayAllocator>& RayTraceSlots,
-			FRHIBuffer* StorageBuffer,
-			FRayTracingStats& Stats);
+			FPrimitive& Primitive,
+			const FLODs& LODs,
+			FPlanDemand& Demand,
+			TArray<Budget::FRayTracingBuildCandidate, SceneRenderingAllocator>& OutBuildCandidates);
 
-		/** The LOD must have ray tracing state. */
-		void AddRefits(
-			FPrimitiveLOD& LOD,
-			bool bStartsDeformationInputs,
-			TConstArrayView<float> SlotPriorities,
-			TArray<Budget::FRayTracingBuildCandidate, SceneRenderingAllocator>& OutBuildCandidates,
-			FRayTracingStats& Stats);
+		void SelectInitialBuilds(TArrayView<Budget::FRayTracingBuildCandidate> BuildCandidates, bool bCompactsStorage);
 
-		/** Returns whether candidates were left out. */
-		bool SelectInitialBuilds(FLODs& LODs, TArrayView<Budget::FRayTracingBuildCandidate> BuildCandidates, bool bCompactsStorage);
+		/** Bytes of all geometries, including released ones not yet reclaimed. */
+		uint64 GetNumBLASBytes() const
+		{
+			return NumBLASBytes;
+		}
 
-		// Renders that ray trace
+		// IRayTracingExternalGeometryUpdater (each render that ray traces)
 
-		void SetGatheredPrimitives(TConstArrayView<int32> PrimitiveHandles, int32 MaxPrimitiveHandle, TConstArrayView<SceneData::FPrimitiveId> ScenePrimitiveIds);
-		void GetRequests(FLODs& LODs, TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits);
-		void AddDispatchPasses(
+		virtual void SetGatheredPrimitives(TConstArrayView<SceneData::FPrimitiveId> GatheredPrimitives) override;
+		virtual void GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits) override;
+		virtual void AddDispatchPasses(
 			FRDGBuilder& GraphBuilder,
-			FStorage& Storage,
-			FLODs& LODs,
-			TConstArrayView<FRayTracingExternalUpdateRequest> BuildRequests,
-			TConstArrayView<FRayTracingExternalUpdateRequest> GrantedRefitRequests,
-			TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs);
+			ERDGPassFlags ComputePassFlags,
+			const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUniformBuffer,
+			TConstArrayView<FRayTracingExternalUpdateRequest> Builds,
+			TConstArrayView<FRayTracingExternalUpdateRequest> GrantedRefits,
+			TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs) override;
 
 	private:
-		void ReleaseGeometry(FLODRayTracingState& RayTracing, uint32 Slot);
+		void ReleaseSlot(FRayTracingSlot& Slot);
 
-		TArray<TPair<FRayTracingGeometryPool*, int32>> DeferredGeometryReleases;
+		TSharedRef<FStorage> Storage;
+		TArray<TUniquePtr<FSkinnedRayTracingGeometry>> ReleasedGeometries;
 		/** Selected by the plan; requested by the next render that ray traces. */
 		TArray<FSlotRef> InitialBuilds;
-		/** Requested by a render; the next plan marks them built. */
-		TArray<FSlotRef> ScheduledBuilds;
 		/** Requested by every render while built and marked for update. */
 		TArray<FSlotRef> RefitSlots;
+		/** By scene primitive index. */
 		TBitArray<> GatheredPrimitives;
-		uint32 NumRefitRequests = 0;
+		uint64 NumBLASBytes = 0;
 	};
 
-	// Per primitive and LOD (no queued work)
-
-	void SetActiveSlots(FPrimitive& Primitive, const TBitArray<SceneRenderingBitArrayAllocator>& Requested);
-
-	void ResizePrimitive(FPrimitive& Primitive, uint32 NumSlots);
+	// Per primitive (no queued work)
 
 	void SetupLODs(const FPrimitive& Primitive, FPrimitiveLODs PrimitiveLODs, const FLODSources& LODSources, int32 MinResidentLOD);
 
@@ -170,16 +179,21 @@ namespace UE::SkinningCache::RayTracing
 
 	void UpdateRelevance(FPrimitive& Primitive, bool bIsNearRayTracedView);
 
-	void AdmitSlots(FPrimitives& Primitives, FLODs& LODs, TConstArrayView<FLODRange> SelectableLODs, FPlanDemand& Demand, FRayTracingStats& Stats);
+	void AdmitSlots(
+		FPrimitives& Primitives,
+		FLODs& LODs,
+		TConstArrayView<FLODRange> SelectableLODs,
+		FQueryActiveSlots QueryActiveSlots,
+		FPlanDemand& Demand,
+		FRayTracingStats& Stats);
 
 	void RequestEntries(const FPrimitive& Primitive, FLODs& LODs, FPlanDemand& Demand);
 
-	void PublishView(FPrimitive& Primitive, const FLODs& LODs, TConstArrayView<int8> AdmittedLODs, bool bHasUnselectedBuilds, FRayTracingStats& Stats);
-
-	EBLASState GetBLASState(const FPrimitive& Primitive, const FLODs& LODs, int32 LODIndex, uint32 Slot);
+	/** Returns whether the primitive has a view: its instances are grouped by slot. */
+	bool PublishView(FPrimitive& Primitive, const FLODs& LODs);
 
 #if !UE_BUILD_SHIPPING
-	void AuditLOD(const FPrimitiveLOD& LOD, TArray<FString>& OutErrors);
+	void AuditPrimitive(const FPrimitive& Primitive, const FLODs& LODs, TArray<FString>& OutErrors);
 #endif
 }
 #endif

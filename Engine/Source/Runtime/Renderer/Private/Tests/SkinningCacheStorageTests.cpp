@@ -42,6 +42,17 @@ bool FSkinningCacheStorageAllocationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Everything freed"), Storage.GetUsedBytes(), uint64(0));
 	TestTrue(TEXT("The whole reservation fits once empty"), Storage.AllocateBlock(RHICmdList, 1024).IsValid());
 
+	{
+		UE::SkinningCache::FStorage FullStorage;
+		const uint32 MaxBlockBytes = MAX_uint32 & ~(Alignment - 1);
+		const UE::SkinningCache::FBlock LastPageBlock = FullStorage.AllocateBlock(RHICmdList, MaxBlockBytes);
+		TestEqual(TEXT("A stable buffer only allocates within its whole reserved pages"), LastPageBlock.IsValid(), !FullStorage.HasStableBuffer());
+
+		FullStorage.FreeBlock(LastPageBlock);
+		const uint32 WholePagesBytes = uint32((uint64(1) << 32) - (64 << 10));
+		TestTrue(TEXT("The whole reserved pages fit"), FullStorage.AllocateBlock(RHICmdList, WholePagesBytes).IsValid());
+	}
+
 	RHICmdList.FinishRecording();
 	return true;
 }
@@ -215,21 +226,21 @@ bool FSkinningCacheSlotEntriesTest::RunTest(const FString& Parameters)
 	Entries.SetNumSlots(8, Source, Releases);
 	const TBitArray<SceneRenderingBitArrayAllocator> NoRayTraceSlots;
 	// Allocation failure: the slots that fit activate, the rest wait out a backoff counted in plans without allocating.
-	Entries.ResizeEntries(RHICmdList, MakeRequested(8, { 0, 1, 2, 3 }), NoRayTraceSlots, Source, Releases);
-	TestTrue(TEXT("Slots that fit activate"), Entries.GetNumAllocated() == 2 && Entries.HasMissingAllocations());
+	UE::SkinningCache::FSlotEntries::FResizeResult Resize = Entries.ResizeEntries(RHICmdList, MakeRequested(8, { 0, 1, 2, 3 }), NoRayTraceSlots, Source, Releases);
+	TestTrue(TEXT("Slots that fit activate"), Entries.GetNumAllocated() == 2 && Resize.bHasMissingAllocations);
 	const int32 CallsAfterFailure = Source.NumAllocateCalls;
-	Entries.ResizeEntries(RHICmdList, MakeRequested(8, { 0, 1, 2, 3 }), NoRayTraceSlots, Source, Releases);
-	TestTrue(TEXT("The backoff skips allocations for a plan"), Entries.GetNumAllocated() == 2 && Entries.HasMissingAllocations() && Source.NumAllocateCalls == CallsAfterFailure);
+	Resize = Entries.ResizeEntries(RHICmdList, MakeRequested(8, { 0, 1, 2, 3 }), NoRayTraceSlots, Source, Releases);
+	TestTrue(TEXT("The backoff skips allocations for a plan"), Entries.GetNumAllocated() == 2 && Resize.bHasMissingAllocations && Source.NumAllocateCalls == CallsAfterFailure);
 
 	// Freed blocks come back with the next plan's reclaim; the waiting slots then activate.
-	Entries.ResizeEntries(RHICmdList, MakeRequested(8, { 2, 3 }), NoRayTraceSlots, Source, Releases);
+	Resize = Entries.ResizeEntries(RHICmdList, MakeRequested(8, { 2, 3 }), NoRayTraceSlots, Source, Releases);
 	TestEqual(TEXT("Deactivated slots wait in the release list"), Releases.Blocks.Num(), 2);
 	Releases.ReleaseBlocks();
-	for (int32 Plan = 0; Plan < int32(UE::SkinningCache::FSlotEntries::MaxNumBackoffPlans) + 1 && Entries.HasMissingAllocations(); ++Plan)
+	for (int32 Plan = 0; Plan < int32(UE::SkinningCache::FSlotEntries::MaxNumBackoffPlans) + 1 && Resize.bHasMissingAllocations; ++Plan)
 	{
-		Entries.ResizeEntries(RHICmdList, MakeRequested(8, { 2, 3 }), NoRayTraceSlots, Source, Releases);
+		Resize = Entries.ResizeEntries(RHICmdList, MakeRequested(8, { 2, 3 }), NoRayTraceSlots, Source, Releases);
 	}
-	TestTrue(TEXT("Waiting slots activate once blocks are free"), Entries[2].IsAllocated() && Entries[3].IsAllocated() && !Entries.HasMissingAllocations() && Entries.GetNumAllocated() == 2);
+	TestTrue(TEXT("Waiting slots activate once blocks are free"), Entries[2].IsAllocated() && Entries[3].IsAllocated() && !Resize.bHasMissingAllocations && Entries.GetNumAllocated() == 2);
 
 	TArray<FString> Errors;
 	TestTrue(TEXT("The entries validate"), Entries.Validate(Errors));
@@ -285,14 +296,14 @@ bool FSkinningCacheEntryHalvesTest::RunTest(const FString& Parameters)
 
 	// Three live blocks fill the source: a failed resize keeps the old entry.
 	const FBlock RayTraceBlock = Entries[1].Block;
-	Entries.ResizeEntries(RHICmdList, MakeRequested(2, { 1 }), MakeRequested(2, { 0, 1 }), Source, Releases);
-	TestTrue(TEXT("A failed resize keeps the old entry"), Entries[1].Block.Offset == RayTraceBlock.Offset && !Entries[1].HasPreviousPose() && Entries.HasMissingAllocations());
-	TestTrue(TEXT("A failed raster slot is a missing raster entry"), Entries.HasMissingRasterEntries());
+	FSlotEntries::FResizeResult Resize = Entries.ResizeEntries(RHICmdList, MakeRequested(2, { 1 }), MakeRequested(2, { 0, 1 }), Source, Releases);
+	TestTrue(TEXT("A failed resize keeps the old entry"), Entries[1].Block.Offset == RayTraceBlock.Offset && !Entries[1].HasPreviousPose() && Resize.bHasMissingAllocations);
+	TestTrue(TEXT("A failed raster slot is a missing raster entry"), Resize.bHasMissingRasterEntries);
 
 	Releases.ReleaseBlocks();
-	for (int32 Plan = 0; Plan < int32(FSlotEntries::MaxNumBackoffPlans) + 1 && Entries.HasMissingAllocations(); ++Plan)
+	for (int32 Plan = 0; Plan < int32(FSlotEntries::MaxNumBackoffPlans) + 1 && Resize.bHasMissingAllocations; ++Plan)
 	{
-		Entries.ResizeEntries(RHICmdList, MakeRequested(2, { 1 }), MakeRequested(2, { 0, 1 }), Source, Releases);
+		Resize = Entries.ResizeEntries(RHICmdList, MakeRequested(2, { 1 }), MakeRequested(2, { 0, 1 }), Source, Releases);
 	}
 	TestTrue(TEXT("Joining raster grows once blocks are free"), Entries[1].HasPreviousPose() && Entries[1].Block.Offset != RayTraceBlock.Offset);
 
@@ -311,18 +322,18 @@ bool FSkinningCacheEntryHalvesTest::RunTest(const FString& Parameters)
 		FFakeBlockSource OneBlock(1);
 		FSlotEntries RayTraceFails(64);
 		RayTraceFails.SetNumSlots(2, OneBlock, Releases);
-		RayTraceFails.ResizeEntries(RHICmdList, MakeRequested(2, { 0 }), MakeRequested(2, { 1 }), OneBlock, Releases);
-		TestTrue(TEXT("Failed ray traced slot: allocation missing"), RayTraceFails.HasMissingAllocations());
-		TestFalse(TEXT("Failed ray traced slot: raster entries complete"), RayTraceFails.HasMissingRasterEntries());
+		const FSlotEntries::FResizeResult RayTraceResize = RayTraceFails.ResizeEntries(RHICmdList, MakeRequested(2, { 0 }), MakeRequested(2, { 1 }), OneBlock, Releases);
+		TestTrue(TEXT("Failed ray traced slot: allocation missing"), RayTraceResize.bHasMissingAllocations);
+		TestFalse(TEXT("Failed ray traced slot: raster entries complete"), RayTraceResize.bHasMissingRasterEntries);
 		RayTraceFails.SetNumSlots(0, OneBlock, Releases);
 		Releases.ReleaseBlocks();
 
 		FFakeBlockSource NoBlocks(0);
 		FSlotEntries RasterSkipped(64);
 		RasterSkipped.SetNumSlots(2, NoBlocks, Releases);
-		RasterSkipped.ResizeEntries(RHICmdList, MakeRequested(2, { 1 }), MakeRequested(2, { 0, 1 }), NoBlocks, Releases);
+		const FSlotEntries::FResizeResult RasterResize = RasterSkipped.ResizeEntries(RHICmdList, MakeRequested(2, { 1 }), MakeRequested(2, { 0, 1 }), NoBlocks, Releases);
 		TestEqual(TEXT("Raster slot after a failure: not attempted"), NoBlocks.NumAllocateCalls, 1);
-		TestTrue(TEXT("Raster slot after a failure: raster entry missing"), RasterSkipped.HasMissingRasterEntries());
+		TestTrue(TEXT("Raster slot after a failure: raster entry missing"), RasterResize.bHasMissingRasterEntries);
 	}
 
 	RHICmdList.FinishRecording();

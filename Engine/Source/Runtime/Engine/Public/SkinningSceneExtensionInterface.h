@@ -58,9 +58,6 @@ namespace UE::SkinningCache
 		/** Ray traced primitives the scene's skinning cache had no ray tracing view for at the end of a frame, summed over all its frames so far. */
 		uint64 NumMissingRayTracingViews = 0;
 
-		/** Admitted ray tracing slots left unbuilt by a frame whose BLAS build budget had room, summed over all its frames so far. */
-		uint64 NumUnbuiltRayTracingSlots = 0;
-
 		/** Entries skinned again by a later plan of a frame that already skinned them, summed over all frames so far. */
 		uint64 NumRepeatedSkins = 0;
 		int32 LODIndex = INDEX_NONE;

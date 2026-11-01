@@ -137,13 +137,6 @@ namespace UE::SkinningCache
 		uint32 NumDynamicMeshBoundsSlots = 0;
 	};
 
-	/** The LODs a tracked primitive's instances use this frame. */
-	struct FSelectedLODs
-	{
-		int32 PrimitiveIndex = INDEX_NONE;
-		FLODRange LODs;
-	};
-
 	struct FUpdatePacket
 	{
 		explicit FUpdatePacket(FSkinningDynamicMeshBounds& DynamicMeshBounds)
@@ -153,16 +146,13 @@ namespace UE::SkinningCache
 
 		UE::Tasks::FTask SelectTask;
 		UE::Tasks::FTask PlanTask;
-		UE::Tasks::FTask StateUploadTask;
 
 		const FSkinningDeformationInputs* DeformationInputs = nullptr;
 		const RecomputeTangents::FAdjacencyRegistry* Adjacencies = nullptr;
-		TArray<TPair<int32, TBitArray<SceneRenderingBitArrayAllocator>>, SceneRenderingAllocator> ActiveSlotsByPrimitive;
 		FPlanCapacities Capacities;
 
 		TArray<UE::SkinningCache::EPoseUpdate, SceneRenderingAllocator> PoseUpdates;
 		TArray<FLODRange, SceneRenderingAllocator> SelectableLODs;
-		TArray<FSelectedLODs, SceneRenderingAllocator> SelectedLODs;
 
 		TArray<uint32, SceneRenderingAllocator> SlotWrites;
 		TArray<FSlotWriteDispatch, SceneRenderingAllocator> SlotWriteDispatches;
@@ -172,7 +162,6 @@ namespace UE::SkinningCache
 		FSkinningDynamicMeshBounds::FAllocator DynamicMeshBoundsAllocator;
 
 		TArray<RecomputeTangents::FGatherDispatch, SceneRenderingAllocator> TangentGatherDispatches;
-		TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies;
 
 		TArray<FVertexStreamUpdate, SceneRenderingAllocator> VertexStreamUpdates;
 		TArray<int32> RemovedMeshViewLODs;
@@ -221,12 +210,8 @@ namespace UE::SkinningCache
 		RecomputeTangents::EMode RecomputeMode = RecomputeTangents::EMode::Off;
 		bool bHasDeformationInputs = false;
 #if RHI_RAYTRACING
-		TUniquePtr<FLODRayTracingState> RayTracing;
-		FRayTracingGeometryInitializer RayTracingGeometryTemplate;
-		TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> RayTracingUniformBuffer;
-		uint64 NumBLASBytesPerSlot = 0;
-		uint32 NumTrianglesPerSlot = 0;
-		ERayTracingSetup RayTracingSetup = ERayTracingSetup::Unsupported;
+		TUniquePtr<FLODRayTracingSetup> RayTracing;
+		bool bIsRayTracingSetupPending = false;
 #endif
 
 		bool HasEntries() const
@@ -378,11 +363,10 @@ namespace UE::SkinningCache
 		uint64 EntryBytes = 0;
 		uint64 AdjacencyBytes = 0;
 		int64 CachedPrimitives = 0;
-		int64 TrimmedPrimitives = 0;
+		int64 OverBudgetPrimitives = 0;
 		int64 RejectedPrimitives = 0;
 		int64 IneligiblePrimitives = 0;
 		int64 CachedInstances = 0;
-		int64 ReferencePoseSlots = 0;
 		int64 Entries = 0;
 		int64 SkinnedEntries = 0;
 		int64 HeldEntries = 0;
@@ -413,9 +397,6 @@ namespace UE::SkinningCache
  * - Stats: memory stats (including the budgets) total all scenes; CSV values are those of the last scene updated.
  */
 class FSkinningCache final
-#if RHI_RAYTRACING
-	: public IRayTracingExternalGeometryUpdater
-#endif
 {
 	using EUse = UE::SkinningCache::EUse;
 	using FPrimitiveDesc = UE::SkinningCache::FPrimitiveDesc;
@@ -448,8 +429,8 @@ public:
 
 	/**
 	 * [Task, after registration] Sizes and groups the instances of primitives marked dirty, bounds each primitive's instance LODs by streaming,
-	 * selects every instance's LOD and visibility for Views (kept when empty) and the LOD ranges relevance reads.
-	 * Writes the packet's pose updates, selectable and selected LODs, and capacities: the bounds of the instance state layout
+	 * selects every instance's LOD and visibility for Views (kept when empty) and passes the LOD ranges relevance reads to SetUsedLODs.
+	 * Writes the packet's pose updates, selectable LODs, and capacities: the bounds of the instance state layout
 	 * (the plan only frees states) and of the storage the plan allocates.
 	 */
 	RENDERER_API void SelectInstanceLODs(
@@ -457,6 +438,7 @@ public:
 		int32 LODBias,
 		TFunctionRef<const FInstanceSceneDataBuffers*(int32 PrimitiveIndex)> GetInstanceData,
 		TFunctionRef<UE::SkinningCache::FSingleMeshPose(int32 PrimitiveIndex)> GetSingleMeshPose,
+		TFunctionRef<void(int32 PrimitiveIndex, UE::SkinningCache::FLODRange UsedLODs)> SetUsedLODs,
 		FUpdatePacket& Packet);
 
 	/**
@@ -464,7 +446,11 @@ public:
 	 * match the admission, skin work in Packet, BLAS updates, each primitive's raster mode and instance state words) and Finish
 	 * (initial builds, ray tracing views, dispatches, stats).
 	 */
-	RENDERER_API void Plan(FRHICommandListBase& RHICmdList, FUpdatePacket& Packet, FSkinningCacheInstances::FGetSceneInstances GetSceneInstances);
+	RENDERER_API void Plan(
+		FRHICommandListBase& RHICmdList,
+		FUpdatePacket& Packet,
+		FSkinningCacheInstances::FGetSceneInstances GetSceneInstances,
+		UE::SkinningCache::FQueryActiveSlots QueryActiveSlots);
 
 	/** Before the plan: the storage buffer exists (ray tracing geometry points at it). */
 	void PrepareStorage(FRDGBuilder& GraphBuilder);
@@ -507,7 +493,7 @@ public:
 	}
 
 	/** Skins the vertices of the entries the frame's plan scheduled: raster entries and ray tracing entries alike (the frame's first scene update). */
-	void Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs, FUpdatePacket& Packet);
+	void Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs, TConstArrayView<FRDGBufferRef> BuiltAdjacencies, FUpdatePacket& Packet);
 
 	/** Primitives are registered or waiting to hand off their resources. */
 	bool HasPrimitives() const
@@ -555,16 +541,10 @@ public:
 	/** What views ray trace for the primitive: per-slot BLASes, the slot groups of its instances, and the instances ray tracing the static fallback. */
 	FSkinningRayTracingView GetRayTracingView(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject) const;
 
-	// IRayTracingExternalGeometryUpdater (each render that ray traces)
-	virtual void SetGatheredPrimitives(TConstArrayView<SceneData::FPrimitiveId> GatheredPrimitives) override;
-	virtual void GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits) override;
-	virtual void AddDispatchPasses(
-		FRDGBuilder& GraphBuilder,
-		ERDGPassFlags ComputePassFlags,
-		const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUniformBuffer,
-		TConstArrayView<FRayTracingExternalUpdateRequest> BuildRequests,
-		TConstArrayView<FRayTracingExternalUpdateRequest> GrantedRefitRequests,
-		TArray<FRDGBufferRef, SceneRenderingAllocator>& OutBuildInputs) override;
+	IRayTracingExternalGeometryUpdater& GetRayTracingUpdater()
+	{
+		return RayTracingUpdates;
+	}
 #endif
 
 private:
@@ -664,7 +644,6 @@ private:
 	uint64 LastPoseReadbackFrame = 0;
 	uint64 NumMissingAdjacencies = 0;
 	uint64 NumMissingRayTracingViews = 0;
-	uint64 NumUnbuiltRayTracingSlots = 0;
 	uint64 NumRepeatedSkins = 0;
 #endif
 
@@ -675,7 +654,6 @@ private:
 	TSparseArray<TUniquePtr<FPrimitiveLOD>> LODs;
 	UE::SkinningCache::FLODSources LODSources;
 	UE::SkinningCache::FReleaseList DeferredReleases;
-	TArray<TUniquePtr<FPrimitiveLOD>> RemovedLODs;
 
 	FStats ReportedStats;
 	TArray<FVertexFactoryChange> VertexFactoryChanges;

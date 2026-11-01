@@ -41,8 +41,7 @@ public:
 		return *Cache;
 	}
 
-	/** bReportsActiveSlots: the selection queries the primitive's active slots (QueryActiveSlots). */
-	void AddPrimitive(int32 ScenePrimitiveId, bool bReportsActiveSlots);
+	void AddPrimitive(int32 ScenePrimitiveId);
 
 	void RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds);
 
@@ -58,7 +57,7 @@ public:
 	/**
 	 * Launches registration, instance LOD selection for Views and the LOD range write in this graph, once HeadersReady completed, then the
 	 * plan once the selection and the deformation input gather completed.
-	 * The poses of single meshes and the active slots (read once HeadersReady completed) set their LODs and which of them skin.
+	 * The poses of single meshes (read once HeadersReady completed) set their LODs; the plan reads the active slots.
 	 */
 	void LaunchPlan(
 		FRDGBuilder& GraphBuilder,
@@ -97,10 +96,7 @@ private:
 	TSharedRef<FSkinningCache> Cache;
 	UE::SkinningCache::RecomputeTangents::FAdjacencyRegistry Adjacencies;
 	TBitArray<> InvalidatedPrimitives;
-	TBitArray<> KnownPrimitives;
-	TBitArray<> SkinnedPrimitives;
-	TBitArray<> ActiveSlotReporters;
-	int32 NumSkinnedPrimitives = 0;
+	TBitArray<> Primitives;
 	FScenePrimitiveData::TDataArrayDirect<UE::InstanceLODOverrides::FRange> InstanceLODRanges;
 	TArray<int32> InstanceLODRangePrimitives;
 	uint64 LastPlanFrame = 0;

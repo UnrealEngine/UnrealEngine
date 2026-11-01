@@ -23,21 +23,11 @@ RDG_REGISTER_BLACKBOARD_STRUCT(FSkinningCacheUpdate)
 
 namespace UE::SkinningCacheScheduler::Private
 {
-	// A variable reference, so it has no render thread copy.
-	static int32 GRenderThreadSkeletalMeshLODBias = 0;
-
-	static void MirrorSkeletalMeshLODBias()
+	static int32 GetSkeletalMeshLODBias()
 	{
-		static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkeletalMeshLODBias"));
-		const int32 LODBias = CVar ? CVar->GetInt() : 0;
-
-		ENQUEUE_RENDER_COMMAND(MirrorSkeletalMeshLODBias)([LODBias](FRHICommandListImmediate&)
-		{
-			GRenderThreadSkeletalMeshLODBias = LODBias;
-		});
+		static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SkeletalMeshLODBias"));
+		return CVar ? CVar->GetValueOnRenderThread() : 0;
 	}
-
-	static FAutoConsoleVariableSink CVarSkeletalMeshLODBiasSink(FConsoleCommandDelegate::CreateStatic(&MirrorSkeletalMeshLODBias));
 
 	static TSharedRef<FSkinningCache> CreateCache(EShaderPlatform ShaderPlatform, TSharedRef<FSkinningDynamicMeshBounds> DynamicMeshBounds)
 	{
@@ -73,9 +63,10 @@ FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimi
 	FRayTracingDynamicGeometryUpdateManager* DynamicGeometryUpdateManager = IsRayTracingAllowed() ? Scene.GetRayTracingDynamicGeometryUpdateManager() : nullptr;
 	if (DynamicGeometryUpdateManager)
 	{
-		ENQUEUE_RENDER_COMMAND(RegisterSkinningCache)([DynamicGeometryUpdateManager, RegisteredCache = Cache](FRHICommandListImmediate&)
+		const TSharedRef<IRayTracingExternalGeometryUpdater> Updater(Cache, &Cache->GetRayTracingUpdater());
+		ENQUEUE_RENDER_COMMAND(RegisterSkinningRayTracingUpdater)([DynamicGeometryUpdateManager, Updater](FRHICommandListImmediate&)
 		{
-			DynamicGeometryUpdateManager->RegisterExternalUpdater(RegisteredCache);
+			DynamicGeometryUpdateManager->RegisterExternalUpdater(Updater);
 		});
 	}
 #endif
@@ -83,16 +74,12 @@ FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimi
 
 FSkinningCacheScheduler::~FSkinningCacheScheduler() = default;
 
-void FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId, bool bReportsActiveSlots)
+void FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId)
 {
-	SkinnedPrimitives.PadToNum(ScenePrimitiveId + 1, false);
-	check(!SkinnedPrimitives[ScenePrimitiveId]);
+	Primitives.PadToNum(ScenePrimitiveId + 1, false);
+	check(!Primitives[ScenePrimitiveId]);
 
-	SkinnedPrimitives[ScenePrimitiveId] = true;
-	++NumSkinnedPrimitives;
-
-	ActiveSlotReporters.PadToNum(ScenePrimitiveId + 1, false);
-	ActiveSlotReporters[ScenePrimitiveId] = bReportsActiveSlots;
+	Primitives[ScenePrimitiveId] = true;
 }
 
 void FSkinningCacheScheduler::RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds)
@@ -109,22 +96,14 @@ void FSkinningCacheScheduler::RemovePrimitives(TConstArrayView<SceneData::FPrimi
 		Cache->RemovePrimitive(ScenePrimitiveId.Index);
 		Adjacencies.RemovePrimitive(ScenePrimitiveId.Index);
 
-		if (KnownPrimitives.IsValidIndex(ScenePrimitiveId.Index))
-		{
-			KnownPrimitives[ScenePrimitiveId.Index] = false;
-		}
-
 		if (InvalidatedPrimitives.IsValidIndex(ScenePrimitiveId.Index))
 		{
 			InvalidatedPrimitives[ScenePrimitiveId.Index] = false;
 		}
 
-		if (SkinnedPrimitives.IsValidIndex(ScenePrimitiveId.Index) && SkinnedPrimitives[ScenePrimitiveId.Index])
+		if (Primitives.IsValidIndex(ScenePrimitiveId.Index))
 		{
-			SkinnedPrimitives[ScenePrimitiveId.Index] = false;
-			--NumSkinnedPrimitives;
-
-			ActiveSlotReporters[ScenePrimitiveId.Index] = false;
+			Primitives[ScenePrimitiveId.Index] = false;
 		}
 	}
 }
@@ -138,9 +117,6 @@ void FSkinningCacheScheduler::InvalidatePrimitive(int32 ScenePrimitiveId)
 {
 	InvalidatedPrimitives.PadToNum(ScenePrimitiveId + 1, false);
 	InvalidatedPrimitives[ScenePrimitiveId] = true;
-
-	KnownPrimitives.PadToNum(ScenePrimitiveId + 1, false);
-	KnownPrimitives[ScenePrimitiveId] = true;
 }
 
 void FSkinningCacheScheduler::InvalidateInstances(int32 ScenePrimitiveId)
@@ -176,7 +152,7 @@ void FSkinningCacheScheduler::LaunchPlan(
 
 	// Without registered or skinned primitives the cache has no work: no plan, storage, uploads or skin pass.
 	// Invalidations can't gate this: the header allocation task may still be writing them.
-	if (!Cache->HasPrimitives() && (NumSkinnedPrimitives == 0))
+	if (!Cache->HasPrimitives() && !Primitives.Contains(true))
 	{
 		return;
 	}
@@ -203,12 +179,13 @@ void FSkinningCacheScheduler::LaunchPlan(
 			.Priority = UE::Tasks::ETaskPriority::Normal,
 			.bCondition = bRunAsync
 		},
-		[this, &Packet, Views = MoveTemp(Views), LODBias = UE::SkinningCacheScheduler::Private::GRenderThreadSkeletalMeshLODBias]
+		[this, &Packet, Views = MoveTemp(Views), LODBias = UE::SkinningCacheScheduler::Private::GetSkeletalMeshLODBias()]
 		{
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::RegisterPrimitives);
 
-				const TBitArray<>& DescribedPrimitives = bAreAllPrimitivesInvalidated ? KnownPrimitives : InvalidatedPrimitives;
+				const TBitArray<>& DescribedPrimitives = bAreAllPrimitivesInvalidated ? Primitives : InvalidatedPrimitives;
+				const bool bIsRecomputeTangentsAvailable = UE::SkinningCache::IsRecomputeTangentsAvailable(Scene.GetShaderPlatform());
 
 				for (const uint32 ScenePrimitiveId : UE::SkinningCache::EnumerateSetBits(DescribedPrimitives))
 				{
@@ -221,12 +198,13 @@ void FSkinningCacheScheduler::LaunchPlan(
 
 					Cache->UpdatePrimitive(int32(ScenePrimitiveId), Desc.GetValue(), Packet.DynamicMeshBoundsAllocator);
 
-					const bool bHasRasterEntries = Desc->MeshObject
+					const bool bNeedsAdjacency = bIsRecomputeTangentsAvailable
+						&& Desc->MeshObject
 						&& (Desc->NumSlots > 0)
 						&& (Desc->MeshKind == UE::SkinningCache::EMeshKind::Single)
 						&& EnumHasAnyFlags(Desc->Use, UE::SkinningCache::EUse::Raster);
 
-					if (bHasRasterEntries)
+					if (bNeedsAdjacency)
 					{
 						Adjacencies.AddPrimitive(int32(ScenePrimitiveId), Desc->MeshObject->GetSkeletalMeshRenderData());
 					}
@@ -242,24 +220,9 @@ void FSkinningCacheScheduler::LaunchPlan(
 				Adjacencies.Update();
 
 				const bool bRecomputesTangents = (Adjacencies.GetConfig().Mode != UE::SkinningCache::RecomputeTangents::EMode::Off)
-					&& UE::SkinningCache::IsRecomputeTangentsAvailable(Scene.GetShaderPlatform());
+					&& bIsRecomputeTangentsAvailable;
 				Packet.Adjacencies = bRecomputesTangents ? &Adjacencies : nullptr;
 			}
-
-#if RHI_RAYTRACING
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::QueryActiveSlots);
-
-				for (const uint32 ScenePrimitiveId : UE::SkinningCache::EnumerateSetBits(ActiveSlotReporters))
-				{
-					TBitArray<SceneRenderingBitArrayAllocator> ActiveSlots;
-					if (QueryActiveSlots(int32(ScenePrimitiveId), ActiveSlots))
-					{
-						Packet.ActiveSlotsByPrimitive.Emplace(int32(ScenePrimitiveId), MoveTemp(ActiveSlots));
-					}
-				}
-			}
-#endif
 
 			const FScenePrimitiveData::TReadViewSparse<FPrimitiveInstanceData> InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
 
@@ -268,30 +231,28 @@ void FSkinningCacheScheduler::LaunchPlan(
 				return FPrimitiveInstanceData::GetDataBuffers(InstanceDatas, SceneData::FPrimitiveId{ PrimitiveIndex });
 			};
 
-			Cache->SelectInstanceLODs(Views, LODBias, GetInstanceData, GetSingleMeshPose, Packet);
-
 			// The LOD ranges relevance reads.
+			FScenePrimitiveData::TWriteViewDirect<UE::InstanceLODOverrides::FRange> RangesRW = InstanceLODRanges.GetWriteView();
+
+			// Primitives removed since the last write have released their scene primitive id already.
+			for (int32 PrimitiveIndex : InstanceLODRangePrimitives)
 			{
-				FScenePrimitiveData::TWriteViewDirect<UE::InstanceLODOverrides::FRange> RangesRW = InstanceLODRanges.GetWriteView();
-
-				// Primitives removed since the last write have released their scene primitive id already.
-				for (int32 PrimitiveIndex : InstanceLODRangePrimitives)
+				const SceneData::FPrimitiveId ScenePrimitiveId{ PrimitiveIndex };
+				if (RangesRW.IsValidId(ScenePrimitiveId))
 				{
-					const SceneData::FPrimitiveId ScenePrimitiveId{ PrimitiveIndex };
-					if (RangesRW.IsValidId(ScenePrimitiveId))
-					{
-						RangesRW[ScenePrimitiveId] = UE::InstanceLODOverrides::FRange();
-					}
-				}
-
-				InstanceLODRangePrimitives.Reset();
-
-				for (const UE::SkinningCache::FSelectedLODs& Range : Packet.SelectedLODs)
-				{
-					RangesRW[SceneData::FPrimitiveId{ Range.PrimitiveIndex }] = { .Min = uint8(Range.LODs.Min), .Max = uint8(Range.LODs.Max) };
-					InstanceLODRangePrimitives.Add(Range.PrimitiveIndex);
+					RangesRW[ScenePrimitiveId] = UE::InstanceLODOverrides::FRange();
 				}
 			}
+
+			InstanceLODRangePrimitives.Reset();
+
+			const auto SetUsedLODs = [this, &RangesRW](int32 PrimitiveIndex, UE::SkinningCache::FLODRange UsedLODs)
+			{
+				RangesRW[SceneData::FPrimitiveId{ PrimitiveIndex }] = { .Min = uint8(UsedLODs.Min), .Max = uint8(UsedLODs.Max) };
+				InstanceLODRangePrimitives.Add(PrimitiveIndex);
+			};
+
+			Cache->SelectInstanceLODs(Views, LODBias, GetInstanceData, GetSingleMeshPose, SetUsedLODs, Packet);
 		});
 
 	Packet.PlanTask = GraphBuilder.AddCommandListSetupTask([this, &Packet](FRHICommandList& RHICmdList)
@@ -313,7 +274,7 @@ void FSkinningCacheScheduler::LaunchPlan(
 			};
 		};
 
-		Cache->Plan(RHICmdList, Packet, GetSceneInstances);
+		Cache->Plan(RHICmdList, Packet, GetSceneInstances, QueryActiveSlots);
 
 	}, MakeArrayView({ Packet.SelectTask, FSkinningDeformationInputs::GetGatherTask(GraphBuilder) }));
 }
@@ -366,9 +327,9 @@ void FSkinningCacheScheduler::Dispatch(FRDGBuilder& GraphBuilder, const UE::Skin
 	{
 		check(Packet->bIsCommitted);
 
-		Packet->BuiltAdjacencies = Adjacencies.AddBuildPasses(GraphBuilder);
+		const TArray<FRDGBufferRef, SceneRenderingAllocator> BuiltAdjacencies = Adjacencies.AddBuildPasses(GraphBuilder);
 
-		Cache->Dispatch(GraphBuilder, SceneInputs, *Packet);
+		Cache->Dispatch(GraphBuilder, SceneInputs, BuiltAdjacencies, *Packet);
 	}
 }
 

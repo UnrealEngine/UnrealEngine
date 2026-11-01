@@ -264,11 +264,10 @@ bool FSkinningCache::FindEntry(int32 PrimitiveIndex, uint32 InstanceIndex, EUse 
 		Entry = bHasRasterEntry ? &LOD->Entries[Slot] : nullptr;
 	}
 #if RHI_RAYTRACING
-	else if (Use == EUse::RayTracing && Primitive->IsSkinnedForRayTracing() && Primitive->RayTracing.RayTracedSlots.IsValidIndex(int32(Slot)))
+	else if (Use == EUse::RayTracing && Primitive->IsSkinnedForRayTracing() && Primitive->RayTracing.Slots.IsValidIndex(int32(Slot)))
 	{
-		const int32 RayTracedLOD = Primitive->RayTracing.RayTracedSlots[Slot].LODIndex;
-		const bool bIsRayTraced = (RayTracedLOD != INDEX_NONE) && IsRayTraceable(UE::SkinningCache::RayTracing::GetBLASState(*Primitive, LODs, RayTracedLOD, Slot));
-		LOD = bIsRayTraced ? FindLOD(*Primitive, LODs, RayTracedLOD) : nullptr;
+		const UE::SkinningCache::FRayTracingSlot& RayTracingSlot = Primitive->RayTracing.Slots[Slot];
+		LOD = RayTracingSlot.IsRayTraceable() ? FindLOD(*Primitive, LODs, RayTracingSlot.LODIndex) : nullptr;
 		Entry = LOD ? &LOD->Entries[Slot] : nullptr;
 	}
 #endif
@@ -559,7 +558,6 @@ void FSkinningCache::CompletePoseReadbacks()
 
 		Result.NumMissingAdjacencies = NumMissingAdjacencies;
 		Result.NumMissingRayTracingViews = NumMissingRayTracingViews;
-		Result.NumUnbuiltRayTracingSlots = NumUnbuiltRayTracingSlots;
 		Result.NumRepeatedSkins = NumRepeatedSkins;
 		Pending.OnReadback(MoveTemp(Result));
 

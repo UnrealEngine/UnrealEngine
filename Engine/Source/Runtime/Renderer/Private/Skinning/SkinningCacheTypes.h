@@ -56,6 +56,9 @@ namespace UE::SkinningCache
 		int8 LODIndex = 0;
 	};
 
+	/** Writes the slots the primitive's provider animates; false when it has none to report. */
+	using FQueryActiveSlots = TFunctionRef<bool(int32 ScenePrimitiveId, TBitArray<SceneRenderingBitArrayAllocator>& OutActiveSlots)>;
+
 	/** The plan launched in this graph (the frame's first scene update); an empty task in other graphs. */
 	UE::Tasks::FTask GetPlanTask(FRDGBuilder& GraphBuilder);
 }

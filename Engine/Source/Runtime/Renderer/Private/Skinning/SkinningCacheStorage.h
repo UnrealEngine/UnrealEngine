@@ -90,7 +90,7 @@ namespace UE::SkinningCache
 	public:
 		static constexpr uint32 Alignment = 32;
 		static constexpr bool bRoundsUpToPowerOfTwo = false;
-		static constexpr uint64 DefaultReservedBytes = uint64(2048) << 20;
+		static constexpr uint64 DefaultReservedBytes = uint64(4096) << 20;
 
 		RENDERER_API explicit TStorage(uint64 InReservedBytes = DefaultReservedBytes, const TCHAR* InName = TEXT("SkinningCache.Vertices"), EBufferUsageFlags InAdditionalUsage = EBufferUsageFlags::None);
 
@@ -271,6 +271,13 @@ namespace UE::SkinningCache
 			}
 		};
 
+		struct FResizeResult
+		{
+			/** Some requested slot got no entry (retried after a backoff of up to MaxNumBackoffPlans plans). */
+			bool bHasMissingAllocations = false;
+			bool bHasMissingRasterEntries = false;
+		};
+
 		static constexpr uint32 MaxNumBackoffPlans = 64;
 
 		explicit FSlotEntries(uint32 InNumPoseBytes)
@@ -300,18 +307,6 @@ namespace UE::SkinningCache
 			return FMath::Min(NumSlots - NumSlotsWithEntry, NumInstances);
 		}
 
-		/** The last ResizeEntries could not allocate every requested slot (retried after a backoff of up to MaxNumBackoffPlans plans). */
-		bool HasMissingAllocations() const
-		{
-			return bHasMissingAllocations;
-		}
-
-		/** The last ResizeEntries could not allocate every requested raster slot. */
-		bool HasMissingRasterEntries() const
-		{
-			return bHasMissingRasterEntries;
-		}
-
 		const FEntry& operator[](uint32 Slot) const
 		{
 			return Entries[Slot];
@@ -334,7 +329,7 @@ namespace UE::SkinningCache
 
 		/** Each slot gets an entry of Layout::SelectNumPoseHalves halves; a failed allocation keeps the slot's old entry. */
 		template <typename BitAllocatorType>
-		void ResizeEntries(
+		FResizeResult ResizeEntries(
 			FRHICommandListBase& RHICmdList,
 			const TBitArray<BitAllocatorType>& RasterSlots,
 			const TBitArray<BitAllocatorType>& RayTraceSlots,
@@ -352,12 +347,10 @@ namespace UE::SkinningCache
 		uint32 NumAllocatedWithPreviousPose = 0;
 		uint32 NumBackoffPlans = 0;
 		uint32 NumPlansUntilAllocation = 0;
-		bool bHasMissingAllocations = false;
-		bool bHasMissingRasterEntries = false;
 	};
 
 	template <typename BitAllocatorType>
-	void FSlotEntries::ResizeEntries(
+	FSlotEntries::FResizeResult FSlotEntries::ResizeEntries(
 		FRHICommandListBase& RHICmdList,
 		const TBitArray<BitAllocatorType>& RasterSlots,
 		const TBitArray<BitAllocatorType>& RayTraceSlots,
@@ -372,8 +365,7 @@ namespace UE::SkinningCache
 			--NumPlansUntilAllocation;
 		}
 
-		bHasMissingAllocations = false;
-		bHasMissingRasterEntries = false;
+		FResizeResult Result;
 
 		for (uint32 Slot = 0; Slot < GetNumSlots(); ++Slot)
 		{
@@ -394,15 +386,15 @@ namespace UE::SkinningCache
 			}
 
 			FBlock Block;
-			if (!bIsDelayed && !bHasMissingAllocations)
+			if (!bIsDelayed && !Result.bHasMissingAllocations)
 			{
 				Block = Source.AllocateBlock(RHICmdList, Layout::GetNumEntryBytes(NumPoseBytes, NumPoseHalves));
 			}
 
 			if (!Block.IsValid())
 			{
-				bHasMissingAllocations = true;
-				bHasMissingRasterEntries |= bIsRasterSlot;
+				Result.bHasMissingAllocations = true;
+				Result.bHasMissingRasterEntries |= bIsRasterSlot;
 				continue;
 			}
 
@@ -415,7 +407,7 @@ namespace UE::SkinningCache
 		}
 
 		// Each failed attempt doubles the backoff; a plan without missing entries resets it.
-		if (!bHasMissingAllocations)
+		if (!Result.bHasMissingAllocations)
 		{
 			NumBackoffPlans = 0;
 			NumPlansUntilAllocation = 0;
@@ -425,5 +417,7 @@ namespace UE::SkinningCache
 			NumBackoffPlans = FMath::Clamp(NumBackoffPlans * 2, 1u, MaxNumBackoffPlans);
 			NumPlansUntilAllocation = NumBackoffPlans;
 		}
+
+		return Result;
 	}
 }

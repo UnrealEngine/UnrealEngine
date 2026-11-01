@@ -12,6 +12,17 @@ namespace UE::SkinningRayTracingBudgetTests
 {
 	using namespace UE::SkinningCache;
 
+	static FPrimitive* GetTestPrimitive(int32 Index)
+	{
+		static FPrimitive TestPrimitives[3];
+		return &TestPrimitives[Index];
+	}
+
+	static int32 GetTestPrimitiveIndex(const FPrimitive* Primitive)
+	{
+		return int32(Primitive - GetTestPrimitive(0));
+	}
+
 	// LOD 0..2; LOD 2 is the coarsest.
 	static const TArray<uint64> Costs = { 400, 200, 100 };
 
@@ -245,9 +256,9 @@ bool FSkinningRayTracingBuildPriorityTest::RunTest(const FString& Parameters)
 	const auto MakeCandidates = [](float Table0Slot0, float Table0Slot1, float Table1Slot0)
 	{
 		TArray<UE::SkinningCache::Budget::FRayTracingBuildCandidate> Candidates;
-		Candidates.Add({ .Ref = { .LODHandle = 0, .Slot = 0 }, .Priority = Table0Slot0, .NumTriangles = 100 });
-		Candidates.Add({ .Ref = { .LODHandle = 0, .Slot = 1 }, .Priority = Table0Slot1, .NumTriangles = 100 });
-		Candidates.Add({ .Ref = { .LODHandle = 1, .Slot = 0 }, .Priority = Table1Slot0, .NumTriangles = 100 });
+		Candidates.Add({ .Ref = { .Primitive = GetTestPrimitive(0), .Slot = 0 }, .Priority = Table0Slot0, .NumTriangles = 100 });
+		Candidates.Add({ .Ref = { .Primitive = GetTestPrimitive(0), .Slot = 1 }, .Priority = Table0Slot1, .NumTriangles = 100 });
+		Candidates.Add({ .Ref = { .Primitive = GetTestPrimitive(1), .Slot = 0 }, .Priority = Table1Slot0, .NumTriangles = 100 });
 		return Candidates;
 	};
 
@@ -257,7 +268,7 @@ bool FSkinningRayTracingBuildPriorityTest::RunTest(const FString& Parameters)
 		TArray<FString> Items;
 		for (const FSlotRef& Ref : Slots)
 		{
-			Items.Add(FString::Printf(TEXT("%d:%u"), Ref.LODHandle, Ref.Slot));
+			Items.Add(FString::Printf(TEXT("%d:%u"), GetTestPrimitiveIndex(Ref.Primitive), Ref.Slot));
 		}
 		return FString::Join(Items, TEXT(" "));
 	};

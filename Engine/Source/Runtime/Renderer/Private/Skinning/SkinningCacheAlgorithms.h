@@ -22,6 +22,9 @@ class FSkeletalMeshRenderData;
 /** Value types and utilities the skinning cache's plan and tests share. */
 namespace UE::SkinningCache
 {
+	class FSkinnedRayTracingGeometry;
+	struct FPrimitive;
+
 	enum class EPoseUpdate : uint8
 	{
 		None,
@@ -110,7 +113,7 @@ namespace UE::SkinningCache
 
 	struct FSlotRef
 	{
-		int32 LODHandle = INDEX_NONE;
+		FPrimitive* Primitive = nullptr;
 		uint32 Slot = 0;
 	};
 
@@ -176,25 +179,25 @@ namespace UE::SkinningCache
 
 	enum class EBLASState : uint8
 	{
-		None,
 		Unbuilt,
 		Pending,
 		Built,
 	};
 
-	inline bool IsRayTraceable(EBLASState State)
+	/** A slot's BLAS at LODIndex: built over the entry's block at EntryOffset, its current pose at VertexOffset. */
+	struct FRayTracingSlot
 	{
-		return State == EBLASState::Built || State == EBLASState::Pending;
-	}
+		bool IsRayTraceable() const
+		{
+			return Geometry && (State == EBLASState::Built || State == EBLASState::Pending);
+		}
 
-	/** A slot's BLAS: built over the entry's block at EntryOffset, its current pose at VertexOffset. */
-	struct FRayTracingSlotGeometry
-	{
-		int32 GeometryHandle = INDEX_NONE;
+		TUniquePtr<FSkinnedRayTracingGeometry> Geometry;
 		uint32 EntryOffset = 0;
 		uint32 VertexOffset = 0;
 		uint32 LastBuildVertexOffset = 0;
-		EBLASState State = EBLASState::None;
+		int8 LODIndex = INDEX_NONE;
+		EBLASState State = EBLASState::Unbuilt;
 	};
 
 	enum class EBLASAction : uint8
@@ -202,17 +205,19 @@ namespace UE::SkinningCache
 		Keep,
 		Release,
 		Create,
+		Recreate,
 		Rebuild,
 	};
 
 	/**
-	 * Released when the slot is no longer ray traced from an entry, created for a ray traced entry without one, rebuilt when the
-	 * entry moved to another block (hit shading would read the freed block). A flipped current pose half keeps the BLAS: refits read it.
+	 * Released when the slot is no longer ray traced from an entry, created for a ray traced entry without one, recreated when the
+	 * slot is ray traced at another LOD, rebuilt when the entry moved to another block (hit shading would read the freed block).
+	 * A flipped current pose half keeps the BLAS: refits read it. Entry is the slot's entry at RayTracedLOD, null when not ray traced.
 	 */
-	inline EBLASAction SelectBLASAction(const FRayTracingSlotGeometry& SlotGeometry, const FSlotEntries::FEntry& Entry, bool bIsRayTraceSlot)
+	inline EBLASAction SelectBLASAction(const FRayTracingSlot& Slot, int32 RayTracedLOD, const FSlotEntries::FEntry* Entry)
 	{
-		const bool bIsRayTraced = bIsRayTraceSlot && Entry.IsAllocated();
-		const bool bHasGeometry = (SlotGeometry.GeometryHandle != INDEX_NONE);
+		const bool bIsRayTraced = Entry && Entry->IsAllocated();
+		const bool bHasGeometry = Slot.Geometry.IsValid();
 
 		if (!bIsRayTraced)
 		{
@@ -224,24 +229,19 @@ namespace UE::SkinningCache
 			return EBLASAction::Create;
 		}
 
-		const bool bHasEntryMoved = (SlotGeometry.EntryOffset != Entry.Block.Offset);
+		if (Slot.LODIndex != RayTracedLOD)
+		{
+			return EBLASAction::Recreate;
+		}
+
+		const bool bHasEntryMoved = (Slot.EntryOffset != Entry->Block.Offset);
 		return bHasEntryMoved ? EBLASAction::Rebuild : EBLASAction::Keep;
 	}
 }
 
-/** Sizes of cache entries and encodings of slot writes and ray tracing user data. */
+/** Sizes of cache entries and encodings of slot writes. */
 namespace UE::SkinningCache::Layout
 {
-	inline uint64 PackSlotRef(const FSlotRef& Ref)
-	{
-		return (uint64(uint32(Ref.LODHandle)) << 32) | Ref.Slot;
-	}
-
-	inline FSlotRef UnpackSlotRef(uint64 UserData)
-	{
-		return { .LODHandle = int32(uint32(UserData >> 32)), .Slot = uint32(UserData) };
-	}
-
 	static_assert(FStorage::Alignment == SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES, "Instance states and vertex factory flags count entries and poses in SKINNING_CACHE_ENTRY_ALIGNMENT_BYTES units.");
 
 	inline uint32 GetNumPoseViewVertices(uint32 NumPoseBytes)
@@ -439,16 +439,8 @@ namespace UE::SkinningCache::Budget
 		int32 CurrentLOD = INDEX_NONE;
 	};
 
-	/** Highest priority first under TriangleCap (0 = unlimited); at least one slot while any is waiting. */
-	void SelectRayTracingInitialBuilds(TArrayView<FRayTracingBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots);
-
-	struct FRasterEntryCandidate
-	{
-		float Priority = 0.0f;
-		uint32 Size = 0;
-		uint32 Slot = 0;
-		uint16 LODIndex = 0;
-	};
+	/** Highest priority first under TriangleCap (0 = unlimited); at least one slot while any is waiting. Returns the selected triangles. */
+	uint64 SelectRayTracingInitialBuilds(TArrayView<FRayTracingBuildCandidate> Candidates, uint64 TriangleCap, TArray<FSlotRef>& OutSlots);
 
 	/** How a primitive's raster entries enter the budget. */
 	enum class ERasterAdmission : uint8
@@ -459,10 +451,8 @@ namespace UE::SkinningCache::Budget
 		Ineligible,
 		/** Optional and over budget. */
 		Rejected,
-		/** Every requested entry fits. */
-		Cached,
-		/** Required and over budget: only the entries that fit, the other slots draw the reference pose. */
-		Trimmed
+		/** Every requested entry is admitted: within budget, or required. */
+		Cached
 	};
 
 	/** Admits primitives in budget order, each into what earlier ones left. */
@@ -474,11 +464,8 @@ namespace UE::SkinningCache::Budget
 		{
 		}
 
-		/** Cached admissions charge RequestedBytes; Trimmed ones charge nothing until AdmitRasterEntries. */
+		/** Cached admissions charge RequestedBytes; required primitives are cached even over budget. */
 		ERasterAdmission AdmitPrimitive(bool bIsRequired, bool bIsEligible, uint64 RequestedBytes);
-
-		/** Sorts candidates by priority (largest first), charges the first that fit and returns how many they are. */
-		int32 AdmitRasterEntries(TArrayView<FRasterEntryCandidate> Candidates);
 
 		uint64 GetBudgetBytes() const
 		{

@@ -49,13 +49,13 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 		}, TArray<UE::Tasks::FTask>{ Packet.PlanTask });
 	}
 
-	Packet.StateUploadTask = Instances.Upload(GraphBuilder, Packet.Capacities.States, Packet.PlanTask);
+	UE::Tasks::FTask StateUploadTask = Instances.Upload(GraphBuilder, Packet.Capacities.States, Packet.PlanTask);
 
 #if !UE_BUILD_SHIPPING
 	if (UE::SkinningInstanceLOD::IsValidationEnabled())
 	{
 		// Validation turns the async plan off; the upload task fills the words compared here.
-		Packet.StateUploadTask.Wait();
+		StateUploadTask.Wait();
 
 		// Only words of tracked instances are compared; free ranges hold stale words.
 		const TConstArrayView<uint32> UploadedWords = Instances.GetUploadedStateWords();
@@ -87,7 +87,7 @@ void FSkinningCache::CommitPlan(FRDGBuilder& GraphBuilder, FUpdatePacket& Packet
 #endif
 }
 
-void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs, FUpdatePacket& Packet)
+void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache::FSceneInputs& SceneInputs, TConstArrayView<FRDGBufferRef> BuiltAdjacencies, FUpdatePacket& Packet)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SkinningCache::Dispatch);
 
@@ -117,7 +117,7 @@ void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache
 
 	if (Packet.Adjacencies)
 	{
-		UE::SkinningCache::RecomputeTangents::AddGatherPass(GraphBuilder, PassFlags, Packet.TangentGatherDispatches, Packet.BuiltAdjacencies, SlotWriteBuffer, StorageBuffer);
+		UE::SkinningCache::RecomputeTangents::AddGatherPass(GraphBuilder, PassFlags, Packet.TangentGatherDispatches, BuiltAdjacencies, SlotWriteBuffer, StorageBuffer);
 	}
 
 #if !UE_BUILD_SHIPPING

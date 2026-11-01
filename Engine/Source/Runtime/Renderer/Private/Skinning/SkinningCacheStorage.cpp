@@ -12,10 +12,12 @@ namespace UE::SkinningCache
 	template <typename BufferTraits>
 	TStorage<BufferTraits>::TStorage(uint64 InReservedBytes, const TCHAR* InName, EBufferUsageFlags InAdditionalUsage)
 		: Buffer(1, InName, bRoundsUpToPowerOfTwo)
-		, ReservedBytes(FMath::Min(InReservedBytes, uint64(MAX_uint32) & ~uint64(Alignment - 1)))
 	{
 		Buffer.SetExtraUsage(InAdditionalUsage);
-		Buffer.SetReservedSize(ReservedBytes);
+
+		const uint64 RequestedBytes = FMath::Min(InReservedBytes, uint64(MAX_uint32) & ~uint64(Alignment - 1));
+		const uint64 BufferReservedBytes = Buffer.SetReservedSize(RequestedBytes);
+		ReservedBytes = (BufferReservedBytes != 0) ? FMath::Min(RequestedBytes, BufferReservedBytes) : RequestedBytes;
 	}
 
 	template <typename BufferTraits>
