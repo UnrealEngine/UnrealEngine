@@ -55,6 +55,26 @@ namespace HordeServer.Tests.Configuration
 			public NestedIncludeRoot? Nested { get; set; }
 		}
 
+		[ConfigIncludeRoot]
+		class SiblingItem
+		{
+			[ConfigInclude, ConfigRelativePath]
+			public string? Path { get; set; }
+
+			public List<ConfigInclude> Include { get; set; } = new List<ConfigInclude>();
+			public List<string> Items { get; set; } = new List<string>();
+		}
+
+		[ConfigIncludeRoot]
+		class RootWithPathAndSiblings
+		{
+			[ConfigInclude, ConfigRelativePath]
+			public string? Path { get; set; }
+
+			public List<ConfigInclude> Include { get; set; } = new List<ConfigInclude>();
+			public List<SiblingItem> Siblings { get; set; } = new List<SiblingItem>();
+		}
+
 		readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault };
 
 		[TestMethod]
@@ -425,6 +445,65 @@ namespace HordeServer.Tests.Configuration
 			Assert.IsTrue(result.Nested!.Items.SequenceEqual(new[] { "shared-item", "inner-item" }));
 
 			// No diamond warnings should be generated since these are independent include roots
+			Assert.AreEqual(0, context.Warnings.Count);
+		}
+
+		[TestMethod]
+		public async Task SiblingIncludeRootsViaPathIndirectionTestAsync()
+		{
+			// A root reached via its own Path include (like ProjectConfig) whose Streams-like array
+			// holds further Path-loaded siblings sharing one leaf include should not share scope.
+			CancellationToken cancellationToken = CancellationToken.None;
+			InMemoryConfigSource source = new InMemoryConfigSource();
+
+			Uri sharedUri = new Uri("memory:///shared");
+			{
+				SiblingItem obj = new SiblingItem();
+				obj.Items.Add("shared-item");
+				source.Add(sharedUri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			Uri sibling1ContentUri = new Uri("memory:///sibling1content");
+			{
+				SiblingItem obj = new SiblingItem();
+				obj.Include.Add(new ConfigInclude { Path = sharedUri.ToString() });
+				obj.Items.Add("sibling1-item");
+				source.Add(sibling1ContentUri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			Uri sibling2ContentUri = new Uri("memory:///sibling2content");
+			{
+				SiblingItem obj = new SiblingItem();
+				obj.Include.Add(new ConfigInclude { Path = sharedUri.ToString() });
+				obj.Items.Add("sibling2-item");
+				source.Add(sibling2ContentUri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			Uri projectContentUri = new Uri("memory:///projectContent");
+			{
+				RootWithPathAndSiblings obj = new RootWithPathAndSiblings();
+				obj.Siblings.Add(new SiblingItem { Path = sibling1ContentUri.ToString() });
+				obj.Siblings.Add(new SiblingItem { Path = sibling2ContentUri.ToString() });
+				source.Add(projectContentUri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			Uri outerUri = new Uri("memory:///outer");
+			{
+				RootWithPathAndSiblings obj = new RootWithPathAndSiblings();
+				obj.Path = projectContentUri.ToString();
+				source.Add(outerUri, JsonSerializer.SerializeToUtf8Bytes(obj, _jsonOptions));
+			}
+
+			Dictionary<string, IConfigSource> sources = new Dictionary<string, IConfigSource>();
+			sources["memory"] = source;
+
+			ConfigContext context = new ConfigContext(_jsonOptions, sources, NullLogger.Instance);
+
+			RootWithPathAndSiblings result = await context.ReadAsync<RootWithPathAndSiblings>(outerUri, cancellationToken);
+
+			Assert.AreEqual(2, result.Siblings.Count);
+			Assert.IsTrue(result.Siblings[0].Items.SequenceEqual(new[] { "shared-item", "sibling1-item" }));
+			Assert.IsTrue(result.Siblings[1].Items.SequenceEqual(new[] { "shared-item", "sibling2-item" }));
 			Assert.AreEqual(0, context.Warnings.Count);
 		}
 

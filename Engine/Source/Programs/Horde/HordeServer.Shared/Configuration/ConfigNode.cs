@@ -574,8 +574,12 @@ namespace HordeServer.Configuration
 
 						context.IncludeStack.Push(include);
 
+						// Save/restore around the recursive call so its own scope reset (below) doesn't
+						// leak into the next sibling include in this loop.
+						bool scopeBeforeInclude = context.InIncludeScope;
 						JsonObject includedJsonObject = await context.ParseFileAsync(include, cancellationToken);
 						target = (JsonObject?)await PreprocessAsync(includedJsonObject, target, context, cancellationToken);
+						context.InIncludeScope = scopeBeforeInclude;
 
 						context.IncludeStack.Pop();
 					}
@@ -589,6 +593,9 @@ namespace HordeServer.Configuration
 						context.ProcessedIncludes = savedProcessedIncludes;
 					}
 				}
+
+				// Nested [ConfigIncludeRoot] siblings in regular properties get their own fresh scope.
+				context.InIncludeScope = false;
 			}
 
 			// Ensure that the target object is valid so we can write properties into it
