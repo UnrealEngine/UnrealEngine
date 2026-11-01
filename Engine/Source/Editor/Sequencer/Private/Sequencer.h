@@ -1433,6 +1433,9 @@ public:
 	/** Enables or disables the Sequencer simplified view */
 	virtual void EnableSimpleView(const bool bInEnable) override;
 
+	/** Calls InCallback for each key a simplified-view key drag moves */
+	virtual void ForEachSimpleViewMovingKey(TFunctionRef<void(UMovieSceneSection*, FMovieSceneChannel*, FKeyHandle)> InCallback) const override;
+
 	/** Toggles the enabled state of the Sequencer simplified view */
 	void ToggleSimpleView();
 

@@ -58,6 +58,9 @@ public:
 	virtual bool HasHoverHit() const override;
 	//~ End FToolableTimelineBaseTool
 
+	/** Keys the current drag moves, or null when no drag is in progress. */
+	const TSet<FSequencerSelectedKey>* GetDraggedKeys() const;
+
 	//~ Begin ISequencerInputHandler
 
 	virtual FCursorReply OnCursorQuery(const SWidget& OwnerWidget
@@ -102,6 +105,9 @@ protected:
 
 	/** Set when attempting to move a drag handle. */
 	mutable TOptional<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>> MouseDownOp;
+
+	/** Keys the current drag moves; valid while MouseDownOp is set. */
+	TSet<FSequencerSelectedKey> DraggedKeys;
 
 	FPollGateThrottle UpdateKeyTimeThrottle;
 

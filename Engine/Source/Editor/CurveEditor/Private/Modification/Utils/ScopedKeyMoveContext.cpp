@@ -38,7 +38,16 @@ namespace UE::CurveEditor
 				{
 					DriverEntries.Add(MoveTemp(Entry));
 				}
+				else if (!Entry.Handles.IsEmpty())
+				{
+					bHasNonDriverKeys = true;
+				}
 			}
+		}
+		else
+		{
+			// Unresolved curves count as non-driver keys.
+			bHasNonDriverKeys = InEntries.ContainsByPredicate([](const FKeyMoveEntry& InEntry) { return !InEntry.Handles.IsEmpty(); });
 		}
 
 		Previous = Private::GActiveKeyMoveContext;

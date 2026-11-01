@@ -211,6 +211,8 @@
 #include "Widgets/SSequencerWrapper.h"
 #include "Misc/KeyHelperUtils.h"
 #include "SimpleView/SimpleViewTimeline.h"
+#include "SimpleView/Tools/Factories/SimpleViewMoveFrameKeysToolFactory.h"
+#include "SimpleView/Tools/SimpleViewMoveFrameKeysTool.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
@@ -13976,6 +13978,44 @@ void FSequencer::EnableSimpleView(const bool bInEnable)
 	if (SequencerWidget.IsValid())
 	{
 		SequencerWidget->EnableSimpleView(bInEnable);
+	}
+}
+
+void FSequencer::ForEachSimpleViewMovingKey(TFunctionRef<void(UMovieSceneSection*, FMovieSceneChannel*, FKeyHandle)> InCallback) const
+{
+	const TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> SimpleViewTimeline = IsSimpleView() ? GetSimpleViewTimeline() : nullptr;
+	if (!SimpleViewTimeline.IsValid())
+	{
+		return;
+	}
+
+	// An active move-keys drag reports the keys it drags; otherwise its key selection plus the Sequencer key selection.
+	const TSharedPtr<UE::Sequencer::ToolableTimeline::FToolableTimelineBaseTool> ActiveTool = SimpleViewTimeline->GetActiveTool();
+	const TSet<FSequencerSelectedKey>* MovingKeys = ActiveTool && ActiveTool->GetIdentifier() == UE::Sequencer::SimpleView::FSimpleViewMoveFrameKeysToolFactory::StaticToolId
+		? StaticCastSharedPtr<UE::Sequencer::SimpleView::FSimpleViewMoveFrameKeysTool>(ActiveTool)->GetDraggedKeys()
+		: nullptr;
+	TSet<FSequencerSelectedKey> SelectedKeys;
+	if (!MovingKeys)
+	{
+		SelectedKeys = SimpleViewTimeline->GetKeySelection().GetSelectedKeys();
+		const TSharedPtr<UE::Sequencer::FSequencerEditorViewModel> EditorViewModel = GetViewModel();
+		if (const TSharedPtr<UE::Sequencer::FSequencerSelection> Selection = EditorViewModel ? EditorViewModel->GetSelection() : nullptr)
+		{
+			FSequencerSelectedKey::AppendKeySelection(SelectedKeys, Selection->KeySelection);
+		}
+		MovingKeys = &SelectedKeys;
+	}
+
+	for (const FSequencerSelectedKey& Key : *MovingKeys)
+	{
+		// Read section and channel from a live model; recycled models have no key area.
+		const TSharedPtr<UE::Sequencer::FChannelModel> Channel = Key.WeakChannel.Pin();
+		UMovieSceneSection* Section = Channel && Channel->GetKeyArea() ? Channel->GetSection() : nullptr;
+		if (!Section || Key.KeyHandle == FKeyHandle::Invalid())
+		{
+			continue;
+		}
+		InCallback(Section, Channel->GetChannel(), Key.KeyHandle);
 	}
 }
 

@@ -17,11 +17,14 @@
 #include "CurveEditorTypes.h"
 #include "CurveModel.h"
 #include "Editor.h"
+#include "Modification/Utils/ScopedKeyMoveContext.h"
 #include "ISequencer.h"
 #include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSignedObject.h"
 #include "MVVM/CurveEditorExtension.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Sections/MovieSceneKeyExemptionsSection.h"
 
@@ -36,9 +39,12 @@ static FAutoConsoleVariableRef CVarSwitchBoundaryOccupiedLandingMode(
 	TEXT("3 = like 2, but the moving boundary also keeps the child's existing world at each frame (the offset changes)."),
 	ECVF_Default);
 
+// Set by the tracker while it recompensates a switch-key move whose moving set includes non-switch keys.
+static bool GSwitchBoundaryForceImposeOffset = false;
+
 int32 GetSwitchBoundaryOccupiedLandingMode()
 {
-	return GSwitchBoundaryOccupiedLandingMode;
+	return GSwitchBoundaryForceImposeOffset ? 0 : GSwitchBoundaryOccupiedLandingMode;
 }
 
 #define LOCTEXT_NAMESPACE "SequencerSwitchBoundaryTracker"
@@ -208,6 +214,42 @@ namespace UE::MovieSceneTools::SwitchBoundaryTrackerPrivate
 			}
 		}
 		return {};
+	}
+
+	/** True if the section treats InChannel as a switch (space/constraint) channel. */
+	bool IsSectionSwitchChannel(const UObject* InSection, const FMovieSceneChannel* InChannel)
+	{
+		const IMovieSceneKeyExemptionsSection* Exemptions = Cast<IMovieSceneKeyExemptionsSection>(InSection);
+		return Exemptions && Exemptions->IsSwitchChannel(InChannel);
+	}
+
+	/** True if Sequencer's key selection holds a key on a non-switch channel (an unresolved key counts as one). */
+	bool SequencerSelectionHasNonSwitchKey(const UE::Sequencer::FSequencerSelection& InSelection)
+	{
+		using namespace UE::Sequencer;
+		for (const FKeyHandle Key : InSelection.KeySelection)
+		{
+			const TViewModelPtr<FChannelModel> ChannelModel = InSelection.KeySelection.GetModelForKey(Key);
+			if (!ChannelModel || !IsSectionSwitchChannel(ChannelModel->GetSection(), ChannelModel->GetChannel()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** True if the Curve Editor selection holds a key on a non-switch curve (an unresolved curve counts as one). */
+	bool CurveEditorSelectionHasNonSwitchKey(const FCurveEditor& InCurveEditor)
+	{
+		for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : InCurveEditor.GetSelection().GetAll())
+		{
+			const FCurveModel* Model = InCurveEditor.FindCurve(Pair.Key);
+			if (Pair.Value.Num() > 0 && !(Model && Model->DrivesOtherKeysOnMove()))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** The channel's current key handle at InFrame, or unset when the channel has no key there. */
@@ -712,6 +754,7 @@ void FSequencerSwitchBoundaryTracker::UntrackAll()
 	AuthoredBoundaryFrames.Empty();
 	BoundaryPairValues.Empty();
 	KeyDragStarts.Empty();
+	DragHasNonSwitchKeys.Reset();
 	for (const TSharedRef<ISwitchBoundaryInterface>& Interface : Interfaces)
 	{
 		Interface->OnSwitchDragEnded();
@@ -758,6 +801,7 @@ void FSequencerSwitchBoundaryTracker::RebindAndResnapshot()
 	// Same reasoning for the per-key drag-start map + adapter keep-world scratch: a post-undo drag must not read a
 	// drag-start frame captured before the undo.
 	KeyDragStarts.Empty();
+	DragHasNonSwitchKeys.Reset();
 	for (const TSharedRef<ISwitchBoundaryInterface>& Interface : Interfaces)
 	{
 		Interface->OnSwitchDragEnded();
@@ -977,6 +1021,7 @@ void FSequencerSwitchBoundaryTracker::Tick()
 	if (bWasDraggingSwitchKeys && SwitchKeyMovedSections.IsEmpty() && !(GEditor && GEditor->IsTransactionActive()))
 	{
 		KeyDragStarts.Reset();
+		DragHasNonSwitchKeys.Reset();
 		for (const TSharedRef<ISwitchBoundaryInterface>& Interface : Interfaces)
 		{
 			Interface->OnSwitchDragEnded();
@@ -1191,6 +1236,86 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 	}
 
 	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+
+	// Once per drag: whether the moving keys include non-switch keys, read from the source of the move. In order: this Curve
+	// Editor's move context, then the simplified view's moving set, Sequencer or Curve Editor selection holding the moved
+	// switch key; otherwise only the switch key moved.
+	if (Sequencer && !InMovedItems.IsEmpty() && !DragHasNonSwitchKeys.IsSet())
+	{
+		TArray<FKeyHandle> MovedKeyHandles;
+		CurrentBoundary->SwitchChannel->GetKeys(TRange<FFrameNumber>(InMovedItems[0].Frame), nullptr, &MovedKeyHandles);
+		CurrentBoundary->SwitchChannel->GetKeys(TRange<FFrameNumber>(InMovedItems[0].NewFrame), nullptr, &MovedKeyHandles);
+
+		auto InSequencerSelection = [&Sequencer, &MovedKeyHandles]() -> TSharedPtr<UE::Sequencer::FSequencerSelection>
+		{
+			const TSharedPtr<UE::Sequencer::FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+			const TSharedPtr<UE::Sequencer::FSequencerSelection> Selection = ViewModel ? ViewModel->GetSelection() : nullptr;
+			const bool bHoldsKey = Selection && MovedKeyHandles.ContainsByPredicate([&Selection](const FKeyHandle InHandle)
+			{
+				return Selection->KeySelection.IsSelected(InHandle);
+			});
+			return bHoldsKey ? Selection : nullptr;
+		};
+		auto InCurveEditorSelection = [&CurveEditor, &MovedKeyHandles, CurrentBoundary]() -> bool
+		{
+			const TOptional<FCurveModelID> SwitchModelId = CurveEditor ? FindCurveModelForChannel(*CurveEditor, CurrentBoundary->SwitchChannel) : TOptional<FCurveModelID>();
+			return SwitchModelId.IsSet() && MovedKeyHandles.ContainsByPredicate([&CurveEditor, &SwitchModelId](const FKeyHandle InHandle)
+			{
+				return CurveEditor->GetSelection().Contains(*SwitchModelId, InHandle, ECurvePointType::Key);
+			});
+		};
+
+		// Simplified view moving set: unset unless it holds the moved switch key, else whether it holds a non-switch key.
+		auto SimpleViewMovingSetHasNonSwitchKey = [&Sequencer, &MovedKeyHandles, CurrentBoundary]() -> TOptional<bool>
+		{
+			bool bHoldsKey = false;
+			bool bHasNonSwitchKey = false;
+			Sequencer->ForEachSimpleViewMovingKey([&](UMovieSceneSection* InSection, FMovieSceneChannel* InChannel, FKeyHandle InKey)
+			{
+				bHoldsKey |= InChannel == CurrentBoundary->SwitchChannel && MovedKeyHandles.Contains(InKey);
+				bHasNonSwitchKey |= !IsSectionSwitchChannel(InSection, InChannel);
+			});
+			return bHoldsKey ? TOptional<bool>(bHasNonSwitchKey) : TOptional<bool>();
+		};
+
+		// A Curve Editor move context counts only if it is this Sequencer's Curve Editor and it moves this switch key.
+		auto OwnedCurveEditorMove = [&CurveEditor, &MovedKeyHandles, CurrentBoundary]() -> const UE::CurveEditor::FScopedKeyMoveContext*
+		{
+			const UE::CurveEditor::FScopedKeyMoveContext* Move = UE::CurveEditor::FScopedKeyMoveContext::GetActive();
+			if (!Move || !CurveEditor || Move->GetCurveEditor() != CurveEditor.Get())
+			{
+				return nullptr;
+			}
+			const TOptional<FCurveModelID> SwitchModelId = FindCurveModelForChannel(*CurveEditor, CurrentBoundary->SwitchChannel);
+			const bool bMovesSwitchKey = SwitchModelId.IsSet() && Move->GetDrivers().ContainsByPredicate([&SwitchModelId, &MovedKeyHandles](const UE::CurveEditor::FKeyMoveEntry& InDriver)
+			{
+				return InDriver.CurveID == *SwitchModelId && InDriver.Handles.ContainsByPredicate([&MovedKeyHandles](const FKeyHandle InHandle) { return MovedKeyHandles.Contains(InHandle); });
+			});
+			return bMovesSwitchKey ? Move : nullptr;
+		};
+
+		if (const UE::CurveEditor::FScopedKeyMoveContext* CurveEditorMove = OwnedCurveEditorMove())
+		{
+			DragHasNonSwitchKeys = CurveEditorMove->HasNonDriverKeys();
+		}
+		else if (const TOptional<bool> SimpleViewResult = SimpleViewMovingSetHasNonSwitchKey(); SimpleViewResult.IsSet())
+		{
+			DragHasNonSwitchKeys = SimpleViewResult.GetValue();
+		}
+		else if (const TSharedPtr<UE::Sequencer::FSequencerSelection> SequencerSelection = InSequencerSelection())
+		{
+			DragHasNonSwitchKeys = SequencerSelectionHasNonSwitchKey(*SequencerSelection);
+		}
+		else if (InCurveEditorSelection())
+		{
+			DragHasNonSwitchKeys = CurveEditorSelectionHasNonSwitchKey(*CurveEditor);
+		}
+		else
+		{
+			DragHasNonSwitchKeys = false;
+		}
+	}
+
 	// Gates the verbatim selection restore below to the recompensate route only; the Reconcile route preserves handles
 	// and never adds swept keys to the selection, so it needs no restore and stays byte-for-byte as before.
 	bool bDidRecompensate = false;
@@ -1223,6 +1348,8 @@ void FSequencerSwitchBoundaryTracker::DispatchSwitchKeyMoved(UMovieSceneSection*
 		// now-active parent/offset can differ there. RecompensateTraversedFrames detects swept keys itself.
 		if (Sequencer)
 		{
+			// The CVar mode only applies when only switch keys are moving; any non-switch key in the moving set behaves like mode 0.
+			TGuardValue<bool> ForceImposeOffset(GSwitchBoundaryForceImposeOffset, DragHasNonSwitchKeys.Get(false));
 			CurrentBoundary->Owner->RecompensateTraversedFrames(
 				*CurrentBoundary, MoveEventItem.Frame, MoveEventItem.NewFrame, bOldFrameAuthored, DragStartFrame, CarriedPair, Sequencer);
 			bDidRecompensate = true;

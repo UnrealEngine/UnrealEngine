@@ -190,6 +190,11 @@ bool FSimpleViewMoveFrameKeysTool::HasHoverHit() const
 	return GetTimelineKeySelection().HasAnyHoveredKeys();
 }
 
+const TSet<FSequencerSelectedKey>* FSimpleViewMoveFrameKeysTool::GetDraggedKeys() const
+{
+	return MouseDownOp.IsSet() ? &DraggedKeys : nullptr;
+}
+
 FCursorReply FSimpleViewMoveFrameKeysTool::OnCursorQuery(const SWidget& OwnerWidget
 	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) const
 {
@@ -277,6 +282,7 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 	}
 
 	MouseDownOp.Emplace(MouseInput, KeysToDrag, SelectedMarkedFrames, TimeSliderController->GetViewRange());
+	DraggedKeys = MoveTemp(KeysToDrag);
 
 	// Capture on the time slider widget, one of the two surfaces HasTimelineMouseCapture tests
 	return ToolableTimeline::Utils::MakeDragCaptureReply(MouseInput.OwnerWidget);
@@ -435,6 +441,7 @@ void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
 		MouseDownOp->ResetDrag();
 	}
 	MouseDownOp.Reset();
+	DraggedKeys.Reset();
 
 	// The sort can reorder mark indices, so index-keyed mirrors of the mark list need a structural
 	// rebuild. Notify after the transaction closes, matching FSequencer::OnMarkEndDrag.
@@ -514,6 +521,7 @@ void FSimpleViewMoveFrameKeysTool::StopDragIfPossible(const bool bInCommit)
 	{
 		MouseDownOp->ResetDrag();
 		MouseDownOp.Reset();
+		DraggedKeys.Reset();
 		DragUpdateCoalescer.Reset();
 		UpdateKeyTimeThrottle.Reset();
 		ActiveTransaction.Reset();

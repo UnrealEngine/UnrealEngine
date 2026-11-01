@@ -7,6 +7,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
+#include "Curves/KeyHandle.h"
 #include "Delegates/Delegate.h"
 #include "ViewRangeInterpolation.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
@@ -49,6 +50,7 @@ class ISidebarDrawerContent;
 class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class SWidget;
+struct FMovieSceneChannel;
 struct FMovieSceneChannelHandle;
 class UActorFactory;
 class UCameraComponent;
@@ -1032,6 +1034,9 @@ public:
 
 	/** Enables or disables the Sequencer simplified view */
 	virtual void EnableSimpleView(const bool bInEnable) = 0;
+
+	/** Calls InCallback for each key the simplified view moves: an active move-keys drag's keys, otherwise its key selection plus the Sequencer key selection */
+	virtual void ForEachSimpleViewMovingKey(TFunctionRef<void(UMovieSceneSection*, FMovieSceneChannel*, FKeyHandle)> InCallback) const {}
 
 protected:
 	FOnInitializeDetailsPanel InitializeDetailsPanelEvent;

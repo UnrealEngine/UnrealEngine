@@ -66,6 +66,7 @@
 #include "Modification/Resolution/CurveModelIdCache.h"
 #include "Modification/Resolution/CurveModelLookUpInfo.h"
 #include "Modification/Utils/ScopedCurveChange.h"
+#include "Modification/Utils/ScopedKeyMoveContext.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Selection/SelectionCleanser.h"
 #include "Selection/SelectionUtils.h"
@@ -947,6 +948,15 @@ void FCurveEditor::TranslateSelectedKeys(double SecondsToAdd)
 	}
 
 	const FScopedCurveChange CurveChange(FCurvesSnapshotBuilder(SharedThis(this), CurvesToKeys, ECurveChangeFlags::MoveKeys));
+
+	// Publish the moving keys so co-moving keys are known to SetKeyPositions and listeners.
+	TArray<FKeyMoveEntry> MoveEntries;
+	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurvesToKeys)
+	{
+		AppendMoveEntry(MoveEntries, Pair.Key, TArray<FKeyHandle>(Pair.Value.AsArray()));
+	}
+	const FScopedKeyMoveContext Move(AsWeak(), MoveTemp(MoveEntries));
+
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurvesToKeys)
 	{
 		if (FCurveModel* Curve = FindCurve(Pair.Key))

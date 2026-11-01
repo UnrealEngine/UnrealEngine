@@ -47,6 +47,9 @@ namespace UE::CurveEditor
 		/** @return The moving entries whose curve drives other keys (a switch curve). Empty when none is moving. */
 		TConstArrayView<FKeyMoveEntry> GetDrivers() const { return DriverEntries; }
 
+		/** @return True if the move also includes keys on curves that don't drive other keys (non-switch curves). */
+		bool HasNonDriverKeys() const { return bHasNonDriverKeys; }
+
 	private:
 
 		/** The curve editor this move belongs to, used to resolve each entry's FCurveModelID to a live FCurveModel. */
@@ -57,6 +60,9 @@ namespace UE::CurveEditor
 
 		/** The context this one nested within, restored as active when this scope ends. */
 		const FScopedKeyMoveContext* Previous = nullptr;
+
+		/** True if any non-empty entry's curve is missing or doesn't drive other keys. */
+		bool bHasNonDriverKeys = false;
 	};
 
 	/**
