@@ -4550,7 +4550,11 @@ bool UTextureExporterDDS::SupportsObject(UObject* Object) const
 bool UTextureExporterDDS::ExportBinary( UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags )
 {
 	UTexture * Texture = GetExportTexture( Object );
-	check( Texture != nullptr );
+	if ( Texture == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : no texture to export"));
+		return false;
+	}
 
 	UTextureRenderTarget * RT = Cast<UTextureRenderTarget>(Texture);
 	
@@ -4702,7 +4706,11 @@ bool UTextureExporterGeneric::SupportsObject(UObject* Object) const
 int32 UTextureExporterGeneric::GetFileCount(UObject* Object) const
 {
 	UTexture* Texture = GetExportTexture(Object);
-	check(Texture != nullptr);
+	if ( Texture == nullptr )
+	{
+		UE_LOGF(LogEditorFactories, Warning, "GetFileCount failed : no texture to export");
+		return 0;
+	}
 
 	if ( Texture->Source.IsValid() )
 	{
@@ -4735,8 +4743,12 @@ FString UTextureExporterGeneric::GetUniqueFilename( UObject* Object, const TCHAR
 		//	for VT with layers/blocks
 
 		UTexture* Texture = GetExportTexture(Object);
-		check( Texture != nullptr );
-		
+		if ( Texture == nullptr )
+		{
+			UE_LOGF(LogEditorFactories, Warning, "GetUniqueFilename failed : no texture to export");
+			return Filename;
+		}
+
 		int NumBlocks = Texture->Source.GetNumBlocks();
 		int NumLayers = Texture->Source.GetNumLayers();
 		check( FileCount == NumBlocks * NumLayers );
@@ -4773,12 +4785,27 @@ FString UTextureExporterGeneric::GetUniqueFilename( UObject* Object, const TCHAR
 bool UTextureExporterGeneric::ExportBinary( UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags )
 {
 	UTexture* Texture = GetExportTexture(Object);
-	check( Texture != nullptr );
-		
+	if ( Texture == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : no texture to export"));
+		return false;
+	}
+
 	UTexture2D * Texture2D = Cast<UTexture2D>(Texture);
-	check( Texture2D != nullptr );
-	check( SupportsTexture(Texture) );
-	
+	if ( Texture2D == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : texture is not a UTexture2D"));
+		return false;
+	}
+
+	if ( ! Texture->Source.IsValid() || ! SupportsTexture(Texture) )
+	{
+		// can be hit if the Exporter was supplied explicitly (eg. by a script) instead of
+		// going through FindExporter/SupportsObject, so this is not a code bug - fail gracefully
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : texture format is not supported by this exporter"));
+		return false;
+	}
+
 	// FileIndex is for layers for VT
 	// Type == Image extension
 	return ExportTextureSourceGeneric(Texture2D,Ar,Type,Warn,FileIndex);
@@ -5080,10 +5107,20 @@ bool UTextureExporterJPEG::SupportsObject(UObject* Object) const
 bool UTextureExporterJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags)
 {
 	UTexture2D* Texture = Cast<UTexture2D>(Object);
-	check(Texture != nullptr);
+	if ( Texture == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : object is not a UTexture2D"));
+		return false;
+	}
 
-	check((Texture->Source.GetSourceCompression() == TSCF_JPEG || Texture->Source.GetSourceCompression() == TSCF_UEJPEG) &&
-			Texture->Source.GetSizeOnDisk() > 0 );
+	if ( (Texture->Source.GetSourceCompression() != TSCF_JPEG && Texture->Source.GetSourceCompression() != TSCF_UEJPEG) ||
+			Texture->Source.GetSizeOnDisk() <= 0 )
+	{
+		// can be hit if the Exporter was supplied explicitly (eg. by a script) instead of
+		// going through FindExporter/SupportsObject, so this is not a code bug - fail gracefully
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : texture does not have JPEG stored bits"));
+		return false;
+	}
 
 	// just write the JPEG data we already have :
 	
@@ -5154,9 +5191,19 @@ bool UTextureExporterUEJPEG::SupportsObject(UObject* Object) const
 bool UTextureExporterUEJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags)
 {
 	UTexture2D* Texture = Cast<UTexture2D>(Object);
-	check(Texture != nullptr);
+	if ( Texture == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : object is not a UTexture2D"));
+		return false;
+	}
 
-	check(Texture->Source.GetSourceCompression() == TSCF_UEJPEG && Texture->Source.GetSizeOnDisk() > 0 );
+	if ( Texture->Source.GetSourceCompression() != TSCF_UEJPEG || Texture->Source.GetSizeOnDisk() <= 0 )
+	{
+		// can be hit if the Exporter was supplied explicitly (eg. by a script) instead of
+		// going through FindExporter/SupportsObject, so this is not a code bug - fail gracefully
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : texture does not have UE-JPEG stored bits"));
+		return false;
+	}
 
 	// just write the JPEG data we already have :
 	
