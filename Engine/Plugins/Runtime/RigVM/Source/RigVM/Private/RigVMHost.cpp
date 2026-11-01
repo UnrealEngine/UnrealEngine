@@ -208,6 +208,19 @@ void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
 	Super::PreSave(SaveContext);
 
 	GenerateUserDefinedDependenciesData(GetRigVMExtendedExecuteContext());
+
+	// The required plugin list is read from assets and class defaults, never from an instance. Regenerating it from the VM
+	// for a cooked instance made the saved list depend on whether the instance and its class default had initialized
+	// before the save, so a cooked instance takes its archetype's list and delta-serializes to nothing.
+	if (SaveContext.IsCooking() && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		if (const URigVMHost* Archetype = Cast<URigVMHost>(GetArchetype()))
+		{
+			RequiredPlugins = Archetype->RequiredPlugins;
+			return;
+		}
+	}
+
 	GenerateRequiredPluginsData(true /* filter self references */);
 }
 
