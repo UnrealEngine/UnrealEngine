@@ -4,7 +4,9 @@
 
 #include "DetailTreeNode.h"
 #include "Editor/PropertyEditorTestObject.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "SDetailsView.h"
 #include "UObject/UnrealType.h"
 
@@ -396,6 +398,171 @@ bool FDetailsViewExpansionState_StructPreservedAfterPropertyChange::RunTest(cons
 	TestTrue(TEXT("Struct expansion preserved after property change + ForceRefresh"), StructNode->ShouldBeExpanded());
 
 	return true;
+}
+
+/** Helper: create a searchable details view whose saved expansion goes to a transient, per-view section, so the shared per-project category expansion isn't touched */
+static TSharedRef<SDetailsView> CreateSearchableDetailsView(UObject* InObject)
+{
+	FDetailsViewArgs Args;
+	Args.bAllowSearch = true;
+	Args.bShowOptions = false;
+	Args.ViewIdentifier = TEXT("DetailsViewExpansionStateSearchTest");
+	Args.ExpansionPersistenceMethod = FDetailsViewArgs::EExpansionPersistenceMethod::TransientPerViewIdentifier;
+	TSharedRef<SDetailsView> View = SNew(SDetailsView, Args);
+	View->SetObject(InObject);
+	return View;
+}
+
+/** Helper: save a category's expansion state the way a user expand/collapse does */
+static void SetSavedCategoryExpansion(UObject* InObject, FName CategoryName, bool bExpanded)
+{
+	TSharedRef<SDetailsView> View = CreateSearchableDetailsView(InObject);
+	if (TSharedPtr<FDetailTreeNode> Category = FindHeadNode(*View, CategoryName))
+	{
+		const bool bShouldSaveState = true;
+		Category->OnItemExpansionChanged(bExpanded, bShouldSaveState);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Test 6: Expansion applied by an active search isn't saved over the user's category expansion (UE-378102)
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDetailsViewExpansionState_SearchDoesNotPersistCategoryExpansion,
+	"Editor.PropertyEditor.DetailsView.ExpansionState.SearchDoesNotPersistCategoryExpansion",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDetailsViewExpansionState_SearchDoesNotPersistCategoryExpansion::RunTest(const FString& Parameters)
+{
+	UPropertyEditorTestObject* TestObject = NewObject<UPropertyEditorTestObject>();
+
+	// The user collapses the category, and that is saved
+	SetSavedCategoryExpansion(TestObject, TEXT("StructTests"), false);
+	ON_SCOPE_EXIT{ SetSavedCategoryExpansion(TestObject, TEXT("StructTests"), true); };
+
+	{
+		TSharedRef<SDetailsView> SearchingView = CreateSearchableDetailsView(TestObject);
+		TSharedPtr<FDetailTreeNode> Category = FindHeadNode(*SearchingView, TEXT("StructTests"));
+		if (!TestNotNull(TEXT("StructTests category found"), Category.Get()))
+		{
+			return false;
+		}
+		TestFalse(TEXT("Category starts collapsed"), Category->ShouldBeExpanded());
+
+		// Search for a property in the collapsed category; Tick applies the expansion the filter requests to show the match
+		SearchingView->SetSearchText(FText::FromString(TEXT("StructWithMultipleInstances1")));
+		if (!TestTrue(TEXT("Search filter applied immediately (the search box doesn't defer without keyboard focus)"), SearchingView->HasActiveSearch()))
+		{
+			return false;
+		}
+		SearchingView->Tick(FGeometry(), FPlatformTime::Seconds(), 0.0f);
+
+		Category = FindHeadNode(*SearchingView, TEXT("StructTests"));
+		if (!TestNotNull(TEXT("StructTests category found while searching"), Category.Get()))
+		{
+			return false;
+		}
+		TestTrue(TEXT("Category is expanded while the search matches it"), Category->ShouldBeExpanded());
+
+		// The view goes away while the search is still active (selection change, closing the panel or the editor).
+		// Clearing the search instead would restore the pre-search state and hide the problem.
+	}
+
+	// A new view without a search shows the saved state, which must still be the user's collapse
+	TSharedRef<SDetailsView> NewView = CreateSearchableDetailsView(TestObject);
+	TSharedPtr<FDetailTreeNode> Category = FindHeadNode(*NewView, TEXT("StructTests"));
+	if (!TestNotNull(TEXT("StructTests category found in a new view"), Category.Get()))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Search expansion was not saved over the user's collapse"), Category->ShouldBeExpanded());
+
+	return true;
+}
+
+/**
+ * Helper: with a category saved as expanded, search, collapse the category during the search, then clear the search with ClearSearchFunc.
+ * Clearing restores the pre-search (expanded) view, so a new view must show the category expanded too, i.e. the restored state was saved.
+ */
+static bool TestClearingSearchSavesRestoredCategoryExpansion(FAutomationTestBase& Test, TFunctionRef<void(SDetailsView&)> ClearSearchFunc)
+{
+	UPropertyEditorTestObject* TestObject = NewObject<UPropertyEditorTestObject>();
+
+	// The category starts out saved as expanded
+	SetSavedCategoryExpansion(TestObject, TEXT("StructTests"), true);
+	ON_SCOPE_EXIT{ SetSavedCategoryExpansion(TestObject, TEXT("StructTests"), true); };
+
+	{
+		TSharedRef<SDetailsView> SearchingView = CreateSearchableDetailsView(TestObject);
+		SearchingView->SetSearchText(FText::FromString(TEXT("StructWithMultipleInstances1")));
+		if (!Test.TestTrue(TEXT("Search filter applied immediately (the search box doesn't defer without keyboard focus)"), SearchingView->HasActiveSearch()))
+		{
+			return false;
+		}
+		SearchingView->Tick(FGeometry(), FPlatformTime::Seconds(), 0.0f);
+
+		TSharedPtr<FDetailTreeNode> Category = FindHeadNode(*SearchingView, TEXT("StructTests"));
+		if (!Test.TestNotNull(TEXT("StructTests category found while searching"), Category.Get()))
+		{
+			return false;
+		}
+
+		// The user collapses the category during the search, through the same path as clicking its header
+		const bool bRecursive = false;
+		SearchingView->SetNodeExpansionState(Category.ToSharedRef(), false, bRecursive);
+		SearchingView->Tick(FGeometry(), FPlatformTime::Seconds(), 0.0f);
+
+		// Clearing the search restores the pre-search expansion (expanded), which Tick applies to the view
+		ClearSearchFunc(*SearchingView);
+		if (!Test.TestFalse(TEXT("Search filter cleared immediately (the search box doesn't defer without keyboard focus)"), SearchingView->HasActiveSearch()))
+		{
+			return false;
+		}
+		SearchingView->Tick(FGeometry(), FPlatformTime::Seconds(), 0.0f);
+	}
+
+	// A new view must show the same expansion the view was restored to when the search was cleared
+	TSharedRef<SDetailsView> NewView = CreateSearchableDetailsView(TestObject);
+	TSharedPtr<FDetailTreeNode> Category = FindHeadNode(*NewView, TEXT("StructTests"));
+	if (!Test.TestNotNull(TEXT("StructTests category found in a new view"), Category.Get()))
+	{
+		return false;
+	}
+	Test.TestTrue(TEXT("Restored pre-search expansion was saved when the search was cleared"), Category->ShouldBeExpanded());
+
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Test 7: Clearing the search text (as the search box does) saves the restored pre-search expansion (UE-378102)
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDetailsViewExpansionState_ClearingSearchSavesRestoredCategoryExpansion,
+	"Editor.PropertyEditor.DetailsView.ExpansionState.ClearingSearchSavesRestoredCategoryExpansion",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDetailsViewExpansionState_ClearingSearchSavesRestoredCategoryExpansion::RunTest(const FString& Parameters)
+{
+	return TestClearingSearchSavesRestoredCategoryExpansion(*this, [](SDetailsView& View)
+	{
+		View.SetSearchText(FText::GetEmpty());
+	});
+}
+
+// ---------------------------------------------------------------------------
+// Test 8: IDetailsView::ClearSearch() restores and saves the pre-search expansion, the same as clearing the search box (UE-378102)
+// ---------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDetailsViewExpansionState_ClearSearchSavesRestoredCategoryExpansion,
+	"Editor.PropertyEditor.DetailsView.ExpansionState.ClearSearchSavesRestoredCategoryExpansion",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDetailsViewExpansionState_ClearSearchSavesRestoredCategoryExpansion::RunTest(const FString& Parameters)
+{
+	return TestClearingSearchSavesRestoredCategoryExpansion(*this, [](SDetailsView& View)
+	{
+		View.ClearSearch();
+	});
 }
 
 } // namespace UE::PropertyEditor::Tests
