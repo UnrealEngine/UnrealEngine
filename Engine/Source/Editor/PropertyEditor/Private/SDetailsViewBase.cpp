@@ -120,9 +120,8 @@ SDetailsViewBase::~SDetailsViewBase()
 
 void SDetailsViewBase::ClearSearch()
 {
-	CurrentFilter.FilterStrings.Empty();
+	// Clearing the search box text runs FilterView, which restores the pre-search expansion
 	SearchBox->SetText(FText::GetEmpty());
-	RerunCurrentFilter();
 }
 
 void SDetailsViewBase::SetSearchText(const FText& InSearch)
@@ -233,7 +232,9 @@ void SDetailsViewBase::SetNodeExpansionState(TSharedRef<FDetailTreeNode> InTreeN
 	InTreeNode->GetChildren(Children);
 
 	RequestItemExpanded(InTreeNode, bExpand);
-	constexpr bool bShouldSaveState = true;
+	// Don't persist the temporary expansion an active search applies in Tick; it would overwrite the saved state.
+	// Other expansion requests applied in Tick (e.g. IDetailGroup::ToggleExpansion, restoring the pre-search state) are still saved.
+	const bool bShouldSaveState = !(bApplyingFilterExpansionStates && HasActiveSearch());
 	InTreeNode->OnItemExpansionChanged(bExpand, bShouldSaveState);
 
 	// User expand/collapse while filtering; ignored when Tick applies filter-driven states
