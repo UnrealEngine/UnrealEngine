@@ -9,7 +9,7 @@
 #include "Misc/AutomationTest.h"
 #include "Containers/ArrayView.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogIrisGroup, Log, All)
+DEFINE_LOG_CATEGORY(LogIrisGroup)
 
 namespace UE::Net::Private
 {

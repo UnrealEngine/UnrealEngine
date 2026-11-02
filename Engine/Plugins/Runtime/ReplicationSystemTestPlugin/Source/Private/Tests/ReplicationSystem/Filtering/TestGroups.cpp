@@ -9,6 +9,7 @@
 #include "Iris/ReplicationSystem/Filtering/ReplicationFiltering.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 
 namespace UE::Net::Private
 {
@@ -213,6 +214,7 @@ UE_NET_TEST_FIXTURE(FTestGroupsFixture, GroupNameLookupRejectsDuplicate)
 	UE_NET_ASSERT_TRUE(ReplicationSystem->IsValidGroup(OriginalGroupHandle));
 
 	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIrisGroup, ELogVerbosity::Fatal);
 		FTestEnsureScope SuppressEnsureScope;
 		UE_NET_ASSERT_FALSE(ReplicationSystem->CreateGroup(GroupName).IsValid());
 	}

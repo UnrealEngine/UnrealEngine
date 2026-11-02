@@ -10,6 +10,9 @@
 #include "UObject/NameTypes.h"
 #include "Net/Core/NetBitArray.h"
 #include "Iris/ReplicationSystem/NetObjectGroupHandle.h"
+#include "Logging/LogMacros.h"
+
+IRISCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogIrisGroup, Log, All);
 
 namespace UE::Net
 {
