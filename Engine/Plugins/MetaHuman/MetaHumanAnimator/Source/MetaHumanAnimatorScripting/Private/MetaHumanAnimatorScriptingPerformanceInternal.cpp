@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanAnimatorPerformanceInternal.h"
+#include "MetaHumanAnimatorScriptingPerformanceInternal.h"
 
 #include "Features/IModularFeatures.h"
 #include "MetaHumanBodyTrackerInterface.h"
 #include "MetaHumanFaceTrackerInterface.h"
 
-namespace MetaHumanAnimatorToolsetPrivate
+namespace UE::MetaHumanAnimatorScripting::Private
 {
 
 bool IsDepthSolveAvailable()

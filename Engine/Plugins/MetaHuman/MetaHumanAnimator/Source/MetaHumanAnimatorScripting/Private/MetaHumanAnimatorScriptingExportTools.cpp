@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanAnimatorExportTools.h"
+#include "MetaHumanAnimatorScriptingSubsystem.h"
+#include "MetaHumanAnimatorScriptingUtils.h"
 
-#include "MetaHumanAnimatorPerformanceInternal.h"
+#include "MetaHumanAnimatorScriptingPerformanceInternal.h"
 #include "MetaHumanPerformance.h"
 #include "MetaHumanPerformanceExportUtils.h"
 #include "FrameAnimationData.h"
@@ -24,25 +25,23 @@
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanAnimatorExportTools, Log, All);
-
-namespace MetaHumanAnimatorExportToolsPrivate
+namespace UE::MetaHumanAnimatorScripting::Private
 {
 	static const TCHAR* FaceArchetypeSkeletonPath = TEXT("/MetaHuman/IdentityTemplate/Face_Archetype_Skeleton.Face_Archetype_Skeleton");
 	static const FName BodyFrameSolvedCurveName(TEXT("BodyFrameSolved"));
 	static const FName RootBoneName(TEXT("root"));
 
-	static FPerformanceAnimationExportResult MakeFailure(
-		EPerformanceAnimationExportErrorCode ErrorCode,
+	static FMetaHumanPerformanceAnimationExportResult MakeFailure(
+		EMetaHumanPerformanceAnimationExportErrorCode ErrorCode,
 		const FString& ErrorMessage,
 		const FString& NextAction)
 	{
-		FPerformanceAnimationExportResult Result;
+		FMetaHumanPerformanceAnimationExportResult Result;
 		Result.bCompleted = false;
 		Result.ErrorCode = ErrorCode;
 		Result.ErrorMessage = ErrorMessage;
 		Result.NextAction = NextAction;
-		UE_LOGF(LogMetaHumanAnimatorExportTools, Error, "%ls | NextAction: %ls", *ErrorMessage, *NextAction);
+		UE_LOGF(LogMetaHumanAnimatorScripting, Error, "%ls | NextAction: %ls", *ErrorMessage, *NextAction);
 		return Result;
 	}
 
@@ -166,7 +165,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			const int64 AnimationIndex = static_cast<int64>(FrameIndex) - static_cast<int64>(ProcessingLimitStartFrame);
 			if (AnimationIndex >= 0 && AnimationIndex < Performance->AnimationData.Num())
 			{
-				if (MetaHumanAnimatorToolsetPrivate::FrameHasFacialControls(Performance->AnimationData[AnimationIndex].AnimationData))
+				if (UE::MetaHumanAnimatorScripting::Private::FrameHasFacialControls(Performance->AnimationData[AnimationIndex].AnimationData))
 				{
 					++Count;
 				}
@@ -205,7 +204,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			return false;
 		}
 
-		//~ Verifies a face curve name from a solved frame actually landed on the baked sequence; the frame-count check alone cannot see a missing-curve failure (neutral-pose calibration rides the same discarded-return path as the body legs, ExportUtils.cpp:2636-2640).
+		//~ Verifies a face curve from a solved frame actually landed on the baked sequence with keys; the frame-count check alone cannot see a missing-curve failure (neutral-pose calibration rides the same discarded-return path as the body legs, ExportUtils.cpp:2636-2640). A curve alone is not enough: the engine adds each curve as it walks the frames, but writes their keys only after the loop, so a calibration failure on a later frame leaves curves with no keys.
 		const int32 ProcessingLimitStartFrame = Performance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
 		const int32 RangeStart = ExportFrameRange.GetLowerBoundValue().Value;
 		const int32 RangeEnd = ExportFrameRange.GetUpperBoundValue().Value;
@@ -217,13 +216,14 @@ namespace MetaHumanAnimatorExportToolsPrivate
 				const TMap<FString, float>& FaceCurves = Performance->AnimationData[AnimationIndex].AnimationData;
 				for (const TPair<FString, float>& CurvePair : FaceCurves)
 				{
-					if (!MetaHumanAnimatorToolsetPrivate::IsFacialControlName(CurvePair.Key))
+					if (!UE::MetaHumanAnimatorScripting::Private::IsFacialControlName(CurvePair.Key))
 					{
 						continue;
 					}
 
 					const FAnimationCurveIdentifier CurveId(FName(*CurvePair.Key), ERawCurveTrackTypes::RCT_Float);
-					if (DataModel->FindCurve(CurveId) != nullptr)
+					const FFloatCurve* Curve = DataModel->FindFloatCurve(CurveId);
+					if (Curve != nullptr && Curve->FloatCurve.GetNumKeys() > 0)
 					{
 						return true;
 					}
@@ -255,36 +255,58 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			}
 		}
 
+		// The engine writes BodyFrameSolved for every exported frame, 1 where the body was solved and 0 where the frame
+		// was filled, so only a key of 1 shows the sequence has any solved body animation.
 		const FAnimationCurveIdentifier SolvedCurveId(BodyFrameSolvedCurveName, ERawCurveTrackTypes::RCT_Float);
-		return DataModel->FindCurve(SolvedCurveId) != nullptr;
+		const FFloatCurve* SolvedCurve = DataModel->FindFloatCurve(SolvedCurveId);
+		if (SolvedCurve == nullptr)
+		{
+			return false;
+		}
+		for (const FRichCurveKey& Key : SolvedCurve->FloatCurve.GetConstRefOfKeys())
+		{
+			if (Key.Value > 0.5f)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// Gate idiom: a gate returns a set TOptional (the MakeFailure result) on rejection and an empty TOptional on pass; values that later gates or the verb body consume are produced through Out-params.
 
 	// G1
-	static TOptional<FPerformanceAnimationExportResult> GatePerformance(const UMetaHumanPerformance* Performance)
+	static TOptional<FMetaHumanPerformanceAnimationExportResult> GatePerformance(const UMetaHumanPerformance* Performance)
 	{
 		if (Performance == nullptr)
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::InvalidPerformance,
+				EMetaHumanPerformanceAnimationExportErrorCode::InvalidPerformance,
 				TEXT("Performance was null. Pass a valid, loaded MetaHuman Performance asset."),
 				TEXT("Pass a valid, loaded MetaHuman Performance asset and retry."));
+		}
+		const FString AccessError = GetAssetAccessError(Performance, false);
+		if (!AccessError.IsEmpty())
+		{
+			return MakeFailure(
+				EMetaHumanPerformanceAnimationExportErrorCode::InvalidPerformance,
+				FString::Printf(TEXT("Performance: %s"), *AccessError),
+				TEXT("Use a Performance the user can access, or ask the user which Performance to use."));
 		}
 		return {};
 	}
 
 	// G2
-	static TOptional<FPerformanceAnimationExportResult> GateProcessedFrames(
+	static TOptional<FMetaHumanPerformanceAnimationExportResult> GateProcessedFrames(
 		const UMetaHumanPerformance* Performance,
-		const FPerformanceAnimationExportOptions& Options,
+		const FMetaHumanPerformanceAnimationExportOptions& Options,
 		TRange<FFrameNumber>& OutExportFrameRange)
 	{
 		//~ Both-false is a no-op the editor itself refuses (the Create button is disabled when face and body are both off, SMetaHumanPerformanceExportSettings::CanExport); the veneer classifies it instead of producing an empty asset.
 		if (!Options.bExportFace && !Options.bExportBody)
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::NothingToExport,
+				EMetaHumanPerformanceAnimationExportErrorCode::NothingToExport,
 				TEXT("bExportFace and bExportBody are both false, so nothing would be baked."),
 				TEXT("Set at least one of bExportFace or bExportBody true and retry."));
 		}
@@ -298,7 +320,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			if (ProcessedFaceFrameCount <= 0)
 			{
 				return MakeFailure(
-					EPerformanceAnimationExportErrorCode::NoProcessedFrames,
+					EMetaHumanPerformanceAnimationExportErrorCode::NoProcessedFrames,
 					TEXT("No solved face animation in the export range. Measured 0 frames with non-tongue facial controls. Process the performance first."),
 					TEXT("Process the performance first, then retry."));
 			}
@@ -307,12 +329,12 @@ namespace MetaHumanAnimatorExportToolsPrivate
 	}
 
 	// G3
-	static TOptional<FPerformanceAnimationExportResult> GateBodyData(const UMetaHumanPerformance* Performance, bool bExportBody)
+	static TOptional<FMetaHumanPerformanceAnimationExportResult> GateBodyData(const UMetaHumanPerformance* Performance, bool bExportBody)
 	{
 		if (bExportBody && !Performance->ContainsAnimationDataType(EFrameAnimationDataType::Body))
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::NoBodyData,
+				EMetaHumanPerformanceAnimationExportErrorCode::NoBodyData,
 				TEXT("bExportBody was requested but the performance contains no solved body data."),
 				TEXT("Process body tracking, or retry with bExportBody false."));
 		}
@@ -320,12 +342,12 @@ namespace MetaHumanAnimatorExportToolsPrivate
 	}
 
 	// G4
-	static TOptional<FPerformanceAnimationExportResult> GateBodyTracker(bool bExportBody)
+	static TOptional<FMetaHumanPerformanceAnimationExportResult> GateBodyTracker(bool bExportBody)
 	{
 		if (bExportBody && !IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::BodyTrackerUnavailable,
+				EMetaHumanPerformanceAnimationExportErrorCode::BodyTrackerUnavailable,
 				TEXT("bExportBody was requested but the body tracker plugin is not enabled."),
 				TEXT("Enable the body tracker plugin, or retry with bExportBody false. Do not retry in this session if the plugin cannot be enabled."));
 		}
@@ -333,9 +355,9 @@ namespace MetaHumanAnimatorExportToolsPrivate
 	}
 
 	// G5
-	static TOptional<FPerformanceAnimationExportResult> GateOutputPath(
+	static TOptional<FMetaHumanPerformanceAnimationExportResult> GateOutputPath(
 		const UMetaHumanPerformance* Performance,
-		const FPerformanceAnimationExportOptions& Options,
+		const FMetaHumanPerformanceAnimationExportOptions& Options,
 		FString& OutPackagePath,
 		FString& OutAssetName,
 		FString& OutFullPackageName)
@@ -357,7 +379,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 		if (!FName(*OutAssetName).IsValidObjectName(NameReason))
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::InvalidOutputPath,
+				EMetaHumanPerformanceAnimationExportErrorCode::InvalidOutputPath,
 				FString::Printf(
 					TEXT("AssetName is invalid. '%s' is not a valid object name (%s)."),
 					*OutAssetName,
@@ -369,7 +391,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 		if (!FPackageName::IsValidLongPackageName(OutFullPackageName, false, &PathReason))
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::InvalidOutputPath,
+				EMetaHumanPerformanceAnimationExportErrorCode::InvalidOutputPath,
 				FString::Printf(
 					TEXT("AssetPath is invalid. Resolved package '%s' is not a valid long package name (%s)."),
 					*OutFullPackageName,
@@ -380,7 +402,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 		if (!UToolsetLibrary::ValidateAssetPath(OutPackagePath))
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::InvalidOutputPath,
+				EMetaHumanPerformanceAnimationExportErrorCode::InvalidOutputPath,
 				FString::Printf(
 					TEXT("AssetPath is invalid. '%s' is outside this project's valid asset roots."),
 					*OutPackagePath),
@@ -391,7 +413,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 	}
 
 	// G6
-	static TOptional<FPerformanceAnimationExportResult> GateAssetExists(
+	static TOptional<FMetaHumanPerformanceAnimationExportResult> GateAssetExists(
 		const FString& PackagePath,
 		const FString& AssetName,
 		const FString& FullPackageName)
@@ -399,7 +421,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 		if (DestinationExists(PackagePath, AssetName))
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::AssetExists,
+				EMetaHumanPerformanceAnimationExportErrorCode::AssetExists,
 				FString::Printf(
 					TEXT("Destination occupied at %s. Never overwrites or auto-renames."),
 					*MakeObjectPath(FullPackageName, AssetName)),
@@ -409,9 +431,9 @@ namespace MetaHumanAnimatorExportToolsPrivate
 	}
 
 	// G7
-	static TOptional<FPerformanceAnimationExportResult> GateTargetSkeleton(
+	static TOptional<FMetaHumanPerformanceAnimationExportResult> GateTargetSkeleton(
 		const UMetaHumanPerformance* Performance,
-		const FPerformanceAnimationExportOptions& Options,
+		const FMetaHumanPerformanceAnimationExportOptions& Options,
 		TObjectPtr<UObject>& OutTargetSkeletonOrSkeletalMesh,
 		EPerformanceExportSkeleton& OutExportSkeleton,
 		TObjectPtr<UIKRetargeter>& OutBodyRetargeter)
@@ -440,7 +462,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			if (ResolvedSkeleton == nullptr && TargetMesh == nullptr)
 			{
 				return MakeFailure(
-					EPerformanceAnimationExportErrorCode::InvalidTargetSkeleton,
+					EMetaHumanPerformanceAnimationExportErrorCode::InvalidTargetSkeleton,
 					FString::Printf(
 						TEXT("TargetSkeletonOrSkeletalMesh is a %s. It must be a Skeleton or a Skeletal Mesh."),
 						*Options.TargetSkeletonOrSkeletalMesh->GetClass()->GetName()),
@@ -450,7 +472,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			if (ResolvedSkeleton == nullptr)
 			{
 				return MakeFailure(
-					EPerformanceAnimationExportErrorCode::InvalidTargetSkeleton,
+					EMetaHumanPerformanceAnimationExportErrorCode::InvalidTargetSkeleton,
 					TEXT("TargetSkeletonOrSkeletalMesh resolves to no skeleton: the supplied Skeletal Mesh has no Skeleton assigned."),
 					TEXT("Pass a Skeletal Mesh with a valid Skeleton, or clear TargetSkeletonOrSkeletalMesh to use the default, and retry."));
 			}
@@ -461,7 +483,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 				if (TargetMesh == nullptr)
 				{
 					return MakeFailure(
-						EPerformanceAnimationExportErrorCode::InvalidTargetSkeleton,
+						EMetaHumanPerformanceAnimationExportErrorCode::InvalidTargetSkeleton,
 						TEXT("TargetSkeletonOrSkeletalMesh is a Skeleton, but bExportBody requires a Skeletal Mesh: the body is IK-retargeted onto the target mesh."),
 						TEXT("Pass a Skeletal Mesh as TargetSkeletonOrSkeletalMesh, or retry with bExportBody false."));
 				}
@@ -479,7 +501,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			if (FaceSkeleton == nullptr)
 			{
 				return MakeFailure(
-					EPerformanceAnimationExportErrorCode::MissingTargetSkeleton,
+					EMetaHumanPerformanceAnimationExportErrorCode::MissingTargetSkeleton,
 					TEXT("No usable skeleton resolved. Face_Archetype_Skeleton could not be loaded from /MetaHuman/IdentityTemplate."),
 					TEXT("Escalate; project MetaHuman content may be incomplete. Do not retry unchanged."));
 			}
@@ -490,7 +512,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 		if (bExportBody && !HasNonEmptyBodyShape(Performance))
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::MissingTargetSkeleton,
+				EMetaHumanPerformanceAnimationExportErrorCode::MissingTargetSkeleton,
 				TEXT("No usable body source mesh could be resolved: no frame has a non-empty RawBodyAnimationSMPLXShape."),
 				TEXT("Escalate; project content may be incomplete. Do not retry unchanged."));
 		}
@@ -514,7 +536,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 				if (DefaultRetargeter == nullptr)
 				{
 					return MakeFailure(
-						EPerformanceAnimationExportErrorCode::MissingBodyRetargeter,
+						EMetaHumanPerformanceAnimationExportErrorCode::MissingBodyRetargeter,
 						TEXT("A body retarget was requested but no IK retargeter could be resolved: BodyRetargeter was null and the body tracker's default retargeter failed to load."),
 						TEXT("Pass an explicit BodyRetargeter, or escalate; the body tracker plugin content may be incomplete. Do not retry unchanged."));
 				}
@@ -527,33 +549,33 @@ namespace MetaHumanAnimatorExportToolsPrivate
 	}
 }
 
-FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerformanceAnimationSequence(
+FMetaHumanPerformanceAnimationExportResult UMetaHumanAnimatorScriptingSubsystem::ExportPerformanceAnimationSequence(
 	UMetaHumanPerformance* Performance,
-	FPerformanceAnimationExportOptions Options)
+	FMetaHumanPerformanceAnimationExportOptions Options)
 {
-	using namespace MetaHumanAnimatorExportToolsPrivate;
+	using namespace UE::MetaHumanAnimatorScripting::Private;
 
 	// G1
-	if (TOptional<FPerformanceAnimationExportResult> Failure = GatePerformance(Performance))
+	if (TOptional<FMetaHumanPerformanceAnimationExportResult> Failure = GatePerformance(Performance))
 	{
 		return MoveTemp(Failure.GetValue());
 	}
 
 	// G2
 	TRange<FFrameNumber> ExportFrameRange;
-	if (TOptional<FPerformanceAnimationExportResult> Failure = GateProcessedFrames(Performance, Options, ExportFrameRange))
+	if (TOptional<FMetaHumanPerformanceAnimationExportResult> Failure = GateProcessedFrames(Performance, Options, ExportFrameRange))
 	{
 		return MoveTemp(Failure.GetValue());
 	}
 
 	// G3
-	if (TOptional<FPerformanceAnimationExportResult> Failure = GateBodyData(Performance, Options.bExportBody))
+	if (TOptional<FMetaHumanPerformanceAnimationExportResult> Failure = GateBodyData(Performance, Options.bExportBody))
 	{
 		return MoveTemp(Failure.GetValue());
 	}
 
 	// G4
-	if (TOptional<FPerformanceAnimationExportResult> Failure = GateBodyTracker(Options.bExportBody))
+	if (TOptional<FMetaHumanPerformanceAnimationExportResult> Failure = GateBodyTracker(Options.bExportBody))
 	{
 		return MoveTemp(Failure.GetValue());
 	}
@@ -562,13 +584,13 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 	FString PackagePath;
 	FString AssetName;
 	FString FullPackageName;
-	if (TOptional<FPerformanceAnimationExportResult> Failure = GateOutputPath(Performance, Options, PackagePath, AssetName, FullPackageName))
+	if (TOptional<FMetaHumanPerformanceAnimationExportResult> Failure = GateOutputPath(Performance, Options, PackagePath, AssetName, FullPackageName))
 	{
 		return MoveTemp(Failure.GetValue());
 	}
 
 	// G6
-	if (TOptional<FPerformanceAnimationExportResult> Failure = GateAssetExists(PackagePath, AssetName, FullPackageName))
+	if (TOptional<FMetaHumanPerformanceAnimationExportResult> Failure = GateAssetExists(PackagePath, AssetName, FullPackageName))
 	{
 		return MoveTemp(Failure.GetValue());
 	}
@@ -577,7 +599,7 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 	TObjectPtr<UObject> TargetSkeletonOrSkeletalMesh = nullptr;
 	EPerformanceExportSkeleton ExportSkeleton = EPerformanceExportSkeleton::PerformerSkeleton;
 	TObjectPtr<UIKRetargeter> BodyRetargeter = nullptr;
-	if (TOptional<FPerformanceAnimationExportResult> Failure = GateTargetSkeleton(Performance, Options, TargetSkeletonOrSkeletalMesh, ExportSkeleton, BodyRetargeter))
+	if (TOptional<FMetaHumanPerformanceAnimationExportResult> Failure = GateTargetSkeleton(Performance, Options, TargetSkeletonOrSkeletalMesh, ExportSkeleton, BodyRetargeter))
 	{
 		return MoveTemp(Failure.GetValue());
 	}
@@ -589,7 +611,7 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 		if (DestinationExists(PackagePath, CompanionMeshName))
 		{
 			return MakeFailure(
-				EPerformanceAnimationExportErrorCode::AssetExists,
+				EMetaHumanPerformanceAnimationExportErrorCode::AssetExists,
 				FString::Printf(
 					TEXT("Companion skeletal mesh destination occupied at %s. Never overwrites or auto-renames."),
 					*MakeObjectPath(PackagePath / CompanionMeshName, CompanionMeshName)),
@@ -630,7 +652,7 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 	{
 		DeleteExportResidue(PackagePath, AssetName, !bCompanionExistedBeforeExport);
 		return MakeFailure(
-			EPerformanceAnimationExportErrorCode::ExportFailed,
+			EMetaHumanPerformanceAnimationExportErrorCode::ExportFailed,
 			TEXT("Engine export returned null. Nothing was saved."),
 			TEXT("Escalate with the editor log. Unchanged retry fails identically."));
 	}
@@ -648,7 +670,7 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 	{
 		CleanupCreatedExport();
 		return MakeFailure(
-			EPerformanceAnimationExportErrorCode::ExportFailed,
+			EMetaHumanPerformanceAnimationExportErrorCode::ExportFailed,
 			TEXT("Engine export produced an Animation Sequence with no data model. Nothing was saved."),
 			TEXT("Escalate with the editor log. Unchanged retry fails identically."));
 	}
@@ -661,7 +683,7 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 	{
 		CleanupCreatedExport();
 		return MakeFailure(
-			EPerformanceAnimationExportErrorCode::ExportFailed,
+			EMetaHumanPerformanceAnimationExportErrorCode::ExportFailed,
 			FString::Printf(
 				TEXT("Post-export verification failed: sequence has %d frames, expected %d (export range length minus one). Nothing was saved."),
 				ActualFrameCount,
@@ -673,7 +695,7 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 	{
 		CleanupCreatedExport();
 		return MakeFailure(
-			EPerformanceAnimationExportErrorCode::ExportFailed,
+			EMetaHumanPerformanceAnimationExportErrorCode::ExportFailed,
 			TEXT("Post-export verification failed: bExportFace was requested but the sequence carries no face blendshape curves from the solved set. Nothing was saved."),
 			TEXT("Escalate with the editor log. Unchanged retry fails identically."));
 	}
@@ -682,7 +704,7 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 	{
 		CleanupCreatedExport();
 		return MakeFailure(
-			EPerformanceAnimationExportErrorCode::ExportFailed,
+			EMetaHumanPerformanceAnimationExportErrorCode::ExportFailed,
 			TEXT("Post-export verification failed: bExportBody was requested but the sequence has no body bone tracks belonging to the bound skeleton beyond the synthetic root and no BodyFrameSolved curve. Nothing was saved."),
 			TEXT("Escalate with the editor log. Unchanged retry fails identically."));
 	}
@@ -692,7 +714,7 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 	{
 		CleanupCreatedExport();
 		return MakeFailure(
-			EPerformanceAnimationExportErrorCode::SaveFailed,
+			EMetaHumanPerformanceAnimationExportErrorCode::SaveFailed,
 			TEXT("Created but could not save the Animation Sequence. Partial asset deleted; destination empty."),
 			TEXT("Fix the save environment (disk, permissions, source control) and retry unchanged; the destination is empty."));
 	}
@@ -708,16 +730,16 @@ FPerformanceAnimationExportResult UMetaHumanAnimatorExportTools::ExportPerforman
 			{
 				CleanupCreatedExport();
 				return MakeFailure(
-					EPerformanceAnimationExportErrorCode::SaveFailed,
+					EMetaHumanPerformanceAnimationExportErrorCode::SaveFailed,
 					TEXT("Created but could not save the companion SK_ skeletal mesh. Partial assets deleted; destination empty."),
 					TEXT("Fix the save environment (disk, permissions, source control) and retry unchanged; the destination is empty."));
 			}
 		}
 	}
 
-	FPerformanceAnimationExportResult Result;
+	FMetaHumanPerformanceAnimationExportResult Result;
 	Result.bCompleted = true;
-	Result.ErrorCode = EPerformanceAnimationExportErrorCode::None;
+	Result.ErrorCode = EMetaHumanPerformanceAnimationExportErrorCode::None;
 	Result.AnimationSequence = Created;
 	Result.AnimationSequencePath = Created->GetPathName();
 	Result.ExportedFrameCount = ActualFrameCount;

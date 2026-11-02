@@ -3,12 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "MetaHumanPerformanceExportUtils.h"
 
-#include "MetaHumanAnimatorExportTools.generated.h"
+#include "MetaHumanAnimatorScriptingExportTypes.generated.h"
 
-class UMetaHumanPerformance;
 class UAnimSequence;
 class UIKRetargeter;
 
@@ -19,49 +17,49 @@ class UIKRetargeter;
  * collapsed, bound to the default skeleton (face archetype, or the performer skeleton when body is exported).
  */
 USTRUCT(BlueprintType)
-struct FPerformanceAnimationExportOptions
+struct FMetaHumanPerformanceAnimationExportOptions
 {
 	GENERATED_BODY()
 
 	/** Content folder for the new Animation Sequence, as a long package path such as /Game/Animations. Default: empty, which saves beside the Performance asset itself. Either use the default or ask the user. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Performance Export")
 	FString AssetPath;
 
 	/** Name of the new Animation Sequence asset. Default: empty, which uses AS_ followed by the Performance name. Either use the default or ask the user. Fails AssetExists if the Animation Sequence or, for performer-skeleton body export, its SK_ companion mesh collides; never overwrites or renames. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Performance Export")
 	FString AssetName;
 
 	/** Which frames to bake. Default: ProcessingRange, the frame range the performance was processed on. WholeSequence bakes every frame of the source footage, including frames that were never processed (those bake as empty curve gaps). */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Performance Export")
 	EPerformanceExportRange ExportRange = EPerformanceExportRange::ProcessingRange;
 
 	/** Bake solved face blendshape curves. Default: true. Set false only for a body-only bake, together with bExportBody true; face and body cannot both be off (the call fails NothingToExport). A requested face export that fails never silently produces a body-only asset; the call fails instead. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Performance Export")
 	bool bExportFace = true;
 
 	/** Also bake solved body bone tracks. Default: false. Requires the performance to contain processed body data; if body data is missing or the body export fails, the call fails instead of silently producing an asset without body tracks. The first body export onto a skeleton not already registered compatible may show a one-time editor prompt about skeleton compatibility; either answer produces the same animation. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Performance Export")
 	bool bExportBody = false;
 
 	/** Write head movement into the head control curves of the exported sequence. Default: true when the performance has solved head poses. Has no effect when the performance head movement mode is Disabled, or when bExportFace is false (head movement is written by the face pass). When this flag is false (with face on) the head curves are still written but the head-movement switch curve is keyed 0. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Performance Export")
 	bool bEnableHeadMovement = true;
 
 	/** Collapse runs of identical curve keys after baking. Default: true, matching the editor export. Set false only when downstream tooling needs every frame keyed explicitly. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Performance Export")
 	bool bRemoveRedundantCurveKeys = true;
 
 	/** Skeleton or Skeletal Mesh to bind the sequence to. Default: null uses the face archetype for face-only or the performer skeleton for body export. With bExportBody this must be a Skeletal Mesh; a Skeleton fails InvalidTargetSkeleton. Face curves use their names regardless of binding; head movement requires a head bone on the bound skeleton. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Performance Export")
 	TObjectPtr<UObject> TargetSkeletonOrSkeletalMesh = nullptr;
 
 	/** IK Retargeter for body export onto TargetSkeletonOrSkeletalMesh. Default: null loads the body tracker's standard MetaHuman retargeter. Pass your own for other skeletons; failure to resolve one returns MissingBodyRetargeter. Ignored for face-only or performer-skeleton body exports. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Performance Export")
 	TObjectPtr<UIKRetargeter> BodyRetargeter = nullptr;
 };
 
 UENUM(BlueprintType)
-enum class EPerformanceAnimationExportErrorCode : uint8
+enum class EMetaHumanPerformanceAnimationExportErrorCode : uint8
 {
 	/** No error. */
 	None,
@@ -92,79 +90,43 @@ enum class EPerformanceAnimationExportErrorCode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct FPerformanceAnimationExportResult
+struct FMetaHumanPerformanceAnimationExportResult
 {
 	GENERATED_BODY()
 
 	/** True when the Animation Sequence was created, baked, verified, and saved. False means ErrorCode, ErrorMessage, and NextAction carry the classified failure. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Performance Export")
 	bool bCompleted = false;
 
 	/** Classified failure reason. Branch on this value, not on ErrorMessage text. */
-	UPROPERTY()
-	EPerformanceAnimationExportErrorCode ErrorCode = EPerformanceAnimationExportErrorCode::None;
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Performance Export")
+	EMetaHumanPerformanceAnimationExportErrorCode ErrorCode = EMetaHumanPerformanceAnimationExportErrorCode::None;
 
 	/** Human-readable failure detail: what failed and, when a specific field is at fault, which one. Empty on success. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Performance Export")
 	FString ErrorMessage;
 
 	/** Concrete recovery instruction for the failure. Empty on success. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Performance Export")
 	FString NextAction;
 
 	/** The created Animation Sequence asset. Null on failure. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Performance Export")
 	TObjectPtr<UAnimSequence> AnimationSequence = nullptr;
 
 	/** Authoritative object path read from the created asset. Use this path; do not reconstruct it. Empty on failure. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Performance Export")
 	FString AnimationSequencePath;
 
 	/** Number of frames baked into the sequence. 0 on failure. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Performance Export")
 	int32 ExportedFrameCount = 0;
 
 	/** True when face blendshape curves were baked into the sequence (Options.bExportFace honored and verified). False on a body-only export and on failure. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Performance Export")
 	bool bFaceExported = false;
 
 	/** True when body bone tracks were baked and verified. False when body was not requested or on failure. Performer-skeleton body export also saves a companion SK_<name> mesh; retargeted export does not. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Performance Export")
 	bool bBodyExported = false;
-};
-
-/**
- * Editor-only tools that turn a processed MetaHuman Performance into project animation assets.
- * Each verb performs its full operation and resolves the complete result within the same call.
- */
-UCLASS(BlueprintType, Hidden)
-class UMetaHumanAnimatorExportTools : public UToolsetDefinition
-{
-	GENERATED_BODY()
-
-public:
-
-	/**
-	 * Creates and saves a new standalone UAnimSequence from a processed Performance. Use it when a sequence is the
-	 * requested deliverable, after processing reached terminal completion and Value.AnimationDataStatus and
-	 * Value.Diagnostics were checked; never after Failed or NoValidAnimationData. PartiallyProduced data may be
-	 * exported if it suits the approved deliverable; report it as partial.
-	 * Face curves export by default; set Options.bExportFace false with Options.bExportBody true for body-only; at
-	 * least one must be on. With no target, face-only binds Face_Archetype_Skeleton (no rig needed); body needs
-	 * processed body data, defaults to the performer skeleton, and a supplied body target must be a Skeletal Mesh.
-	 * Saved before return; Result.AnimationSequencePath names it. Requested face or body content never silently
-	 * degrades.
-	 *
-	 * @param Performance REQUIRED. The processed MetaHuman Performance to bake. Must be a valid, loaded asset.
-	 * @param Options Destination, content, and optional target-skeleton options. Pass {} for the
-	 *                editor-equivalent default export (face curves on); see FPerformanceAnimationExportOptions
-	 *                for per-field defaults. Never substitute 0 for an omitted field.
-	 * @return The complete outcome; see FPerformanceAnimationExportResult for result fields. ErrorCode is one of:
-	 *         InvalidPerformance, NothingToExport, NoProcessedFrames, NoBodyData, BodyTrackerUnavailable,
-	 *         InvalidOutputPath, AssetExists, MissingTargetSkeleton, InvalidTargetSkeleton, MissingBodyRetargeter,
-	 *         ExportFailed, or SaveFailed. NextAction carries the recovery instruction; SaveFailed leaves the
-	 *         destination empty.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Animator", meta = (AICallable, AIAccessMode = "Write"))
-	static FPerformanceAnimationExportResult ExportPerformanceAnimationSequence(UMetaHumanPerformance* Performance, FPerformanceAnimationExportOptions Options = FPerformanceAnimationExportOptions());
 };

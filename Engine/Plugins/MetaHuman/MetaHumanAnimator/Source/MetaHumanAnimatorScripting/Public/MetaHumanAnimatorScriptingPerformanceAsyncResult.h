@@ -4,20 +4,26 @@
 
 #include "CoreMinimal.h"
 #include "Pipeline/PipelineData.h"
-#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "CaptureCancellableAsyncResult.h"
+#include "Containers/Ticker.h"
 
-#include "MetaHumanAnimatorPerformanceTypes.h"
+#include "MetaHumanAnimatorScriptingPerformanceTypes.h"
 
-#include "MetaHumanAnimatorPerformanceAsyncResult.generated.h"
+#include "MetaHumanAnimatorScriptingPerformanceAsyncResult.generated.h"
 
 class UFootageCaptureData;
 class UMetaHumanPerformance;
 class FMetaHumanPerformanceNotifier;
 
-/** Async result envelope for generation. The framework resolves the complete Value or a terminal classified error in the same model call. */
+/**
+ * Async result envelope for generation and processing. The framework resolves the complete Value, or a terminal classified error,
+ * including a pipeline that failed or was canceled, in the same model call. GetProgress() reports the processing and
+ * Cancel() stops it.
+ */
 //~ Retains target/config UObject references and owns stage-event subscription lifetime. Subscribe before StartPipeline; tear down on success and on failure.
-UCLASS(BlueprintType)
-class UMetaHumanPerformanceGenerationAsyncResult : public UAsyncFunctionResult
+//~ Uses Cancel(), GetProgress() and the progress state of UCaptureCancellableAsyncResult, but never Start()/Finish(): that tracking makes engine exit wait on the game thread for the call to finish, and processing finishes on the game thread, so the wait would deadlock. The result is rooted for its lifetime instead.
+UCLASS(BlueprintType, MinimalAPI)
+class UMetaHumanPerformanceProcessingAsyncResult : public UCaptureCancellableAsyncResult
 {
 	GENERATED_BODY()
 
@@ -51,10 +57,11 @@ public:
 	 * @param InNextAction The concrete correction the caller should make.
 	 * @param InFieldName  Offending parameter name for InvalidParams, producing [InvalidParams:FieldName]. Empty for every other code.
 	 */
-	void Fail(EPerformanceErrorCode InErrorCode, const FString& InDetail, const FString& InNextAction, const FString& InFieldName = FString());
+	void Fail(EMetaHumanPerformanceErrorCode InErrorCode, const FString& InDetail, const FString& InNextAction, const FString& InFieldName = FString());
 	void AttachPerformance(UMetaHumanPerformance* InPerformance);
 	void AttachNotifier(TSharedRef<FMetaHumanPerformanceNotifier> InNotifier);
 	void ResetNotifier();
+	/** Shows the progress notification, and starts reporting progress and acting on Cancel(). Call once the pipeline has started. */
 	void StartNotifier();
 	void HandleStageFinished(int32 InStage);
 	void HandleProcessingFinished(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
@@ -64,6 +71,13 @@ public:
 private:
 
 	void CancelPerformance();
+	void HandleFrameProcessed(int32 InFrame);
+	/** Polls for Cancel(), which only sets a flag. */
+	bool TickCancel(float InDeltaTime);
+	void StopTracking();
+
+	FTSTicker::FDelegateHandle CancelTickerHandle;
+	bool bCancelRequested = false;
 
 	TSharedPtr<FMetaHumanPerformanceNotifier> Notifier;
 	bool bFinished = false;

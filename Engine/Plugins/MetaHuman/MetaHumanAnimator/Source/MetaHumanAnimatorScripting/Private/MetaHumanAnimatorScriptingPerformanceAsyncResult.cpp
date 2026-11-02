@@ -1,69 +1,75 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanAnimatorPerformanceAsyncResult.h"
+#include "MetaHumanAnimatorScriptingPerformanceAsyncResult.h"
 
-#include "MetaHumanAnimatorPerformanceInternal.h"
+#include "MetaHumanAnimatorScriptingPerformanceInternal.h"
 #include "MetaHumanPerformance.h"
 #include "Utils/MetaHumanPerformanceNotifier.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAnimatorPerformanceAsyncResult)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAnimatorScriptingPerformanceAsyncResult)
 
-#define LOCTEXT_NAMESPACE "MetaHumanAnimatorPerformanceResult"
+#define LOCTEXT_NAMESPACE "MetaHumanAnimatorScriptingPerformanceResult"
 
-namespace MetaHumanAnimatorToolsetPrivate
+namespace UE::MetaHumanAnimatorScripting::Private
 {
 
-static EPerformanceStageLabel ResolveStageLabel(const UMetaHumanPerformance* Performance, int32 BroadcastStageIndex)
+static EMetaHumanPerformanceStage ResolveStageLabel(const UMetaHumanPerformance* Performance, int32 BroadcastStageIndex)
 {
     if (!IsValid(Performance))
     {
-        return EPerformanceStageLabel::Unknown;
+        return EMetaHumanPerformanceStage::Unknown;
     }
 
     if (Performance->InputType == EDataInputType::Audio)
     {
-        return EPerformanceStageLabel::AudioSolve;
+        return EMetaHumanPerformanceStage::AudioSolve;
     }
 
     if (Performance->InputType == EDataInputType::MonoFootage)
     {
-        if (Performance->bBodyTracking)
+        // Stage 1 is the realtime pipeline: the face solve when face tracking is on, with the body tracker's first pass
+        // attached when body tracking is on and available. Every later stage is the body tracker's alone.
+        if (Performance->bBodyTracking && UE::MetaHumanAnimatorScripting::Private::IsBodySolveAvailable())
         {
-            return EPerformanceStageLabel::BodySolve;
+            if (BroadcastStageIndex == 1 && Performance->bFaceTracking)
+            {
+                return EMetaHumanPerformanceStage::FaceAndBodySolve;
+            }
+            return EMetaHumanPerformanceStage::BodySolve;
         }
 
         return Performance->bFaceTracking
-            ? EPerformanceStageLabel::FaceSolve
-            : EPerformanceStageLabel::Unknown;
+            ? EMetaHumanPerformanceStage::FaceSolve
+            : EMetaHumanPerformanceStage::Unknown;
     }
 
     if (Performance->SolveType == ESolveType::Preview)
     {
         if (BroadcastStageIndex == 2)
         {
-            return EPerformanceStageLabel::FaceSolve;
+            return EMetaHumanPerformanceStage::FaceSolve;
         }
 
         if (BroadcastStageIndex == 3)
         {
-            return EPerformanceStageLabel::AnimationFiltering;
+            return EMetaHumanPerformanceStage::AnimationFiltering;
         }
     }
     else
     {
         if (BroadcastStageIndex == 1)
         {
-            return EPerformanceStageLabel::FaceSolve;
+            return EMetaHumanPerformanceStage::FaceSolve;
         }
 
         if (BroadcastStageIndex == 2)
         {
-            return EPerformanceStageLabel::MeshPostProcessing;
+            return EMetaHumanPerformanceStage::MeshPostProcessing;
         }
 
         if (BroadcastStageIndex == 3)
         {
-            return EPerformanceStageLabel::AnimationFiltering;
+            return EMetaHumanPerformanceStage::AnimationFiltering;
         }
     }
 
@@ -74,15 +80,15 @@ static EPerformanceStageLabel ResolveStageLabel(const UMetaHumanPerformance* Per
     {
         if (Performance->SolveType == ESolveType::Preview && Performance->bSkipFiltering)
         {
-            return EPerformanceStageLabel::FaceSolve;
+            return EMetaHumanPerformanceStage::FaceSolve;
         }
 
         return Performance->bSkipFiltering
-            ? EPerformanceStageLabel::MeshPostProcessing
-            : EPerformanceStageLabel::AnimationFiltering;
+            ? EMetaHumanPerformanceStage::MeshPostProcessing
+            : EMetaHumanPerformanceStage::AnimationFiltering;
     }
 
-    return EPerformanceStageLabel::Unknown;
+    return EMetaHumanPerformanceStage::Unknown;
 }
 
 /**
@@ -91,14 +97,14 @@ static EPerformanceStageLabel ResolveStageLabel(const UMetaHumanPerformance* Per
  * it was cancelled rather than failing, and the remainder are reported honestly as unknown rather than being
  * folded into a plausible-looking bucket.
  */
-static EPerformanceErrorCode ClassifyPipelineExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus InExitStatus)
+static EMetaHumanPerformanceErrorCode ClassifyPipelineExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus InExitStatus)
 {
     using EExitStatus = UE::MetaHuman::Pipeline::EPipelineExitStatus;
 
     switch (InExitStatus)
     {
         case EExitStatus::Ok:
-            return EPerformanceErrorCode::None;
+            return EMetaHumanPerformanceErrorCode::None;
 
         // The graph was rejected before any frame was processed, so nothing started.
         case EExitStatus::OutOfScope:
@@ -115,13 +121,13 @@ static EPerformanceErrorCode ClassifyPipelineExitStatus(UE::MetaHuman::Pipeline:
         case EExitStatus::LoopConnection:
         case EExitStatus::StartError:
         case EExitStatus::InsufficientThreadsForNodes:
-            return EPerformanceErrorCode::PipelineStartFailed;
+            return EMetaHumanPerformanceErrorCode::PipelineStartFailed;
 
         // Cancellation, not failure: FPipelineProcess reports this from the same site that otherwise reports Ok
         // (IsAborted() ? Aborted : Ok), and UMetaHumanPerformance::CancelPipeline is the caller-visible route to it.
         // Kept separate from the error statuses below so the retry advice can differ.
         case EExitStatus::Aborted:
-            return EPerformanceErrorCode::PipelineAborted;
+            return EMetaHumanPerformanceErrorCode::PipelineAborted;
 
         //~ TooFast's meaning is not established anywhere in MetaHumanPerformance, so it stays grouped with the
         //~ genuine processing errors rather than being reclassified on a guess.
@@ -129,18 +135,18 @@ static EPerformanceErrorCode ClassifyPipelineExitStatus(UE::MetaHuman::Pipeline:
         case EExitStatus::ProcessError:
         case EExitStatus::EndError:
         case EExitStatus::TooFast:
-            return EPerformanceErrorCode::PipelineFailed;
+            return EMetaHumanPerformanceErrorCode::PipelineFailed;
 
         case EExitStatus::Unknown:
         default:
-            return EPerformanceErrorCode::UnknownPipelineError;
+            return EMetaHumanPerformanceErrorCode::UnknownPipelineError;
     }
 }
 
 /** Stable bracket label for a classified code, taken from the enum itself so the text can never drift from the code. */
-static FString GetPerformanceErrorCodeName(EPerformanceErrorCode InErrorCode)
+static FString GetPerformanceErrorCodeName(EMetaHumanPerformanceErrorCode InErrorCode)
 {
-    if (const UEnum* ErrorEnum = StaticEnum<EPerformanceErrorCode>())
+    if (const UEnum* ErrorEnum = StaticEnum<EMetaHumanPerformanceErrorCode>())
     {
         return ErrorEnum->GetNameStringByValue(static_cast<int64>(InErrorCode));
     }
@@ -309,37 +315,108 @@ static void GetNumberOfFramesWithBodyAnimationAndSummary(
 
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::AttachNotifier(TSharedRef<FMetaHumanPerformanceNotifier> InNotifier)
+namespace UE::MetaHumanAnimatorScripting::Private
+{
+
+/**
+ * The number of stages processing runs, for its progress, as UMetaHumanPerformance::GetTotalPipelineStage counts them
+ * (not exported); with body tracking, its worst case before the tracker has run once.
+ */
+static int32 EstimateTotalStages(const UMetaHumanPerformance* InPerformance)
+{
+    int32 StagesPerRange = 1;
+    if (InPerformance->InputType == EDataInputType::MonoFootage && InPerformance->bBodyTracking)
+    {
+        StagesPerRange = 5;
+    }
+    else if (InPerformance->InputType == EDataInputType::DepthFootage)
+    {
+        StagesPerRange += (InPerformance->SolveType != ESolveType::Preview ? 1 : 0) + (!InPerformance->bSkipFiltering ? 1 : 0);
+    }
+    return StagesPerRange * FMath::Max(1, InPerformance->GetPipelineFrameRanges());
+}
+
+}
+
+void UMetaHumanPerformanceProcessingAsyncResult::AttachNotifier(TSharedRef<FMetaHumanPerformanceNotifier> InNotifier)
 {
     Notifier = InNotifier;
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::ResetNotifier()
+void UMetaHumanPerformanceProcessingAsyncResult::ResetNotifier()
 {
 	Notifier.Reset();
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::StartNotifier()
+void UMetaHumanPerformanceProcessingAsyncResult::StartNotifier()
 {
     if (Notifier.IsValid())
     {
 		Notifier->StartShowing();
-		Notifier->AttachButton(LOCTEXT("PerformanceCancel", "Cancel Process"), FSimpleDelegate::CreateUObject(this, &UMetaHumanPerformanceGenerationAsyncResult::CancelPerformance));
+		Notifier->AttachButton(LOCTEXT("PerformanceCancel", "Cancel Process"), FSimpleDelegate::CreateUObject(this, &UMetaHumanPerformanceProcessingAsyncResult::CancelPerformance));
     }
+
+#if WITH_EDITOR
+    if (IsValid(Performance))
+    {
+        Performance->OnFrameProcessed().AddUObject(this, &UMetaHumanPerformanceProcessingAsyncResult::HandleFrameProcessed);
+    }
+#endif
+    CancelTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UMetaHumanPerformanceProcessingAsyncResult::TickCancel), 0.1f);
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::SetStartTimeSeconds(double InStartTimeSeconds)
+void UMetaHumanPerformanceProcessingAsyncResult::HandleFrameProcessed(int32 InFrame)
+{
+    if (bFinished || !IsValid(Performance))
+    {
+        return;
+    }
+    const int32 TotalStages = UE::MetaHumanAnimatorScripting::Private::EstimateTotalStages(Performance);
+    const TArray<FFrameRange> Ranges = Performance->GetPipelineFrameRangesArray();
+    const int32 RangeIndex = Performance->GetPipelineFrameRange();
+    float StageFraction = 0.0f;
+    if (Ranges.IsValidIndex(RangeIndex) && Ranges[RangeIndex].EndFrame > Ranges[RangeIndex].StartFrame)
+    {
+        StageFraction = FMath::Clamp(static_cast<float>(InFrame - Ranges[RangeIndex].StartFrame) / static_cast<float>(Ranges[RangeIndex].EndFrame - Ranges[RangeIndex].StartFrame), 0.0f, 1.0f);
+    }
+    // Completion sets it to 1; until then it stays short of it.
+    GetProgressState()->Raise(FMath::Min((static_cast<float>(Value.StageReports.Num()) + StageFraction) / static_cast<float>(TotalStages), 0.99f));
+}
+
+bool UMetaHumanPerformanceProcessingAsyncResult::TickCancel(float InDeltaTime)
+{
+    if (!bFinished && !bCancelRequested && ShouldCancel())
+    {
+        bCancelRequested = true;
+        CancelPerformance();
+    }
+    return !bFinished;
+}
+
+void UMetaHumanPerformanceProcessingAsyncResult::StopTracking()
+{
+#if WITH_EDITOR
+    if (IsValid(Performance))
+    {
+        Performance->OnFrameProcessed().RemoveAll(this);
+    }
+#endif
+    FTSTicker::RemoveTicker(CancelTickerHandle);
+    CancelTickerHandle.Reset();
+}
+
+void UMetaHumanPerformanceProcessingAsyncResult::SetStartTimeSeconds(double InStartTimeSeconds)
 {
     StartTimeSeconds = InStartTimeSeconds;
     StageStartTimeSeconds = InStartTimeSeconds;
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::SetStageStartTimeSeconds(double InStageStartTimeSeconds)
+void UMetaHumanPerformanceProcessingAsyncResult::SetStageStartTimeSeconds(double InStageStartTimeSeconds)
 {
     StageStartTimeSeconds = InStageStartTimeSeconds;
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::AttachPerformance(UMetaHumanPerformance* InPerformance)
+void UMetaHumanPerformanceProcessingAsyncResult::AttachPerformance(UMetaHumanPerformance* InPerformance)
 {
     Performance = InPerformance;
     if (IsValid(InPerformance))
@@ -348,10 +425,10 @@ void UMetaHumanPerformanceGenerationAsyncResult::AttachPerformance(UMetaHumanPer
     }
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::HandleStageFinished(int32 InStage)
+void UMetaHumanPerformanceProcessingAsyncResult::HandleStageFinished(int32 InStage)
 {
     FMetaHumanPerformanceStageReport& Report = Value.StageReports.AddDefaulted_GetRef();
-    Report.StageLabel = MetaHumanAnimatorToolsetPrivate::ResolveStageLabel(Performance, InStage);
+    Report.StageLabel = UE::MetaHumanAnimatorScripting::Private::ResolveStageLabel(Performance, InStage);
     if (IsValid(Performance))
     {
         const TArray<FFrameRange> PipelineRanges = Performance->GetPipelineFrameRangesArray();
@@ -361,14 +438,11 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleStageFinished(int32 InSta
             Report.FrameRange = PipelineRanges[RangeIndex];
         }
     }
-    //~ The stage delegate carries only a stage index, so completion is all this callback can observe.
-    //~ HandleProcessingFinished clears this flag on the trailing report if the operation failed here.
-    Report.bCompleted = true;
     Report.DurationSeconds = FPlatformTime::Seconds() - StageStartTimeSeconds;
     StageStartTimeSeconds = FPlatformTime::Seconds();
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
+void UMetaHumanPerformanceProcessingAsyncResult::HandleProcessingFinished(TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
     // The pipeline broadcasts this delegate for both success and failure, so the exit status is the
     // only thing that distinguishes them. Treating the callback itself as success reports every
@@ -377,21 +451,13 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TShare
         ? InPipelineData->GetExitStatus()
         : UE::MetaHuman::Pipeline::EPipelineExitStatus::Unknown;
 
-    const EPerformanceErrorCode ClassifiedCode = MetaHumanAnimatorToolsetPrivate::ClassifyPipelineExitStatus(ExitStatus);
-    const bool bPipelineSucceeded = ClassifiedCode == EPerformanceErrorCode::None;
+    const EMetaHumanPerformanceErrorCode ClassifiedCode = UE::MetaHumanAnimatorScripting::Private::ClassifyPipelineExitStatus(ExitStatus);
+    const bool bPipelineSucceeded = ClassifiedCode == EMetaHumanPerformanceErrorCode::None;
 
-    FMetaHumanPerformanceGenerationResult CompletedValue = Value;
-    CompletedValue.bSucceeded = bPipelineSucceeded;
-    CompletedValue.ErrorCode = ClassifiedCode;
-
+    // A pipeline that failed or was canceled completes the call with a classified error, which names the stage it
+    // stopped in, the failing node, and the Performance it leaves behind with incomplete animation.
     if (!bPipelineSucceeded)
     {
-        // The pipeline stops at its first failure, so the stage still open when it stopped is the one that failed.
-        if (CompletedValue.StageReports.Num() > 0)
-        {
-            CompletedValue.StageReports.Last().bCompleted = false;
-        }
-
         const FString NodeName = InPipelineData.IsValid() && !InPipelineData->GetErrorNodeName().IsEmpty()
             ? InPipelineData->GetErrorNodeName()
             : TEXT("Unknown");
@@ -400,40 +466,39 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TShare
             : TEXT("Unknown");
         const int32 NodeCode = InPipelineData.IsValid() ? InPipelineData->GetErrorNodeCode() : 0;
 
-        const UEnum* StageEnum = StaticEnum<EPerformanceStageLabel>();
-        const FString StageName = (CompletedValue.StageReports.Num() > 0 && StageEnum != nullptr)
-            ? StageEnum->GetNameStringByValue(static_cast<int64>(CompletedValue.StageReports.Last().StageLabel))
+        // The pipeline stops at its first failure, so the last stage that reported is the one it was in.
+        const UEnum* StageEnum = StaticEnum<EMetaHumanPerformanceStage>();
+        const FString StageName = (Value.StageReports.Num() > 0 && StageEnum != nullptr)
+            ? StageEnum->GetNameStringByValue(static_cast<int64>(Value.StageReports.Last().StageLabel))
             : TEXT("Unknown");
+        const FString PerformanceName = IsValid(Performance) ? Performance->GetPathName() : FString(TEXT("None"));
 
-        CompletedValue.ErrorMessage = FString::Printf(
-            TEXT("[%s] Stage=%s; Node=%s; Code=%d; Message=%s"),
-            *MetaHumanAnimatorToolsetPrivate::GetPerformanceErrorCodeName(ClassifiedCode),
-            *StageName,
-            *NodeName,
-            NodeCode,
-            *NodeMessage);
-
-        if (ClassifiedCode == EPerformanceErrorCode::PipelineStartFailed)
+        const TCHAR* NextAction = nullptr;
+        if (ClassifiedCode == EMetaHumanPerformanceErrorCode::PipelineStartFailed)
         {
-            CompletedValue.NextAction = TEXT("The pipeline was rejected before processing began, so no frames were solved. Report the node and code to the user; retrying with the same inputs fails identically.");
+            NextAction = TEXT("The pipeline was rejected before processing began, so no frames were solved. Report the node and code to the user; retrying with the same inputs fails identically.");
         }
-        else if (ClassifiedCode == EPerformanceErrorCode::PipelineAborted)
+        else if (ClassifiedCode == EMetaHumanPerformanceErrorCode::PipelineAborted)
         {
-			CompletedValue.NextAction = TEXT("Processing was canceled by the user before it finished. Nothing is wrong with the inputs. Any Performance asset named in this result was created and is preserved, but its animation is incomplete. Tell the user it was canceled. Do not retry or re-invoke this tool unless the user explicitly asks to run it again.");
+            NextAction = TEXT("Processing was canceled before it finished. Nothing is wrong with the inputs. The Performance was created and is preserved, but its animation is incomplete. Tell the user it was canceled. Do not retry or re-invoke this tool unless the user explicitly asks to run it again.");
         }
         else
         {
-            CompletedValue.NextAction = TEXT("Report the stage, node, and code to the user. Any Performance asset named in this result was created and is preserved, but its animation is incomplete; retrying with the same inputs fails identically.");
+            NextAction = TEXT("Report the stage, node, and code to the user. The Performance was created and is preserved, but its animation is incomplete; retrying with the same inputs fails identically.");
         }
+
+        Fail(ClassifiedCode,
+            FString::Printf(TEXT("Stage=%s; Node=%s; Code=%d; Message=%s; Performance=%s."), *StageName, *NodeName, NodeCode, *NodeMessage, *PerformanceName),
+            NextAction);
+        return;
     }
 
-    CompletedValue.AnimationDataStatus = !bPipelineSucceeded
-        ? EAnimationDataStatus::Failed
-        : (IsValid(Performance) && Performance->ContainsAnimationDataType(EFrameAnimationDataType::Any) ? EAnimationDataStatus::Produced : EAnimationDataStatus::NoValidAnimationData);
+    FMetaHumanPerformanceGenerationResult CompletedValue = Value;
+    CompletedValue.AnimationDataStatus = IsValid(Performance) && Performance->ContainsAnimationDataType(EFrameAnimationDataType::Any)
+        ? EMetaHumanPerformanceAnimationStatus::Produced
+        : EMetaHumanPerformanceAnimationStatus::NoValidAnimationData;
     CompletedValue.TotalDurationSeconds = FPlatformTime::Seconds() - StartTimeSeconds;
 
-    // A pipeline that failed during setup can finish without a surviving Performance, so every read
-    // below is guarded rather than assuming the success-path invariant holds.
     if (!IsValid(Performance))
     {
         Complete(MoveTemp(CompletedValue));
@@ -442,42 +507,31 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TShare
 
     CompletedValue.PerformanceAssetPath = FSoftObjectPath(Performance.Get());
     CompletedValue.ResolvedInputType = Performance->InputType;
-
-    // Diagnostics describe the quality of a completed solve, so they are only gathered for one. On a failed or
-    // cancelled run the frame counts would be partial, and the depth reducer counts any frame whose diagnostics
-    // were never populated as a bad frame (its NumFacePixels reads 0), producing a footage-quality warning that
-    // blames the capture for what was actually a pipeline failure. Leaving the optional unset omits the field
-    // outright rather than reporting a default-constructed one that reads as a real all-zero measurement.
-    if (!bPipelineSucceeded)
-    {
-        Complete(MoveTemp(CompletedValue));
-        return;
-    }
-
     FMetaHumanPerformanceDiagnostics& Diagnostics = CompletedValue.Diagnostics.Emplace();
 
     TArray<FString> DiagnosticsIssue;
 
     int64 NumEligibleFaceFrames = 0;
     FString& FaceAnimationSummary = DiagnosticsIssue.AddDefaulted_GetRef();
-    MetaHumanAnimatorToolsetPrivate::GetNumberOfFramesWithFaceAnimationAndSummary(
+    UE::MetaHumanAnimatorScripting::Private::GetNumberOfFramesWithFaceAnimationAndSummary(
         Performance,
         Diagnostics.FramesWithAnimationData,
         NumEligibleFaceFrames,
         FaceAnimationSummary);
 
-    if (Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && MetaHumanAnimatorToolsetPrivate::IsBodySolveAvailable())
+    int64 NumEligibleBodyFrames = 0;
+    const bool bBodyProcessingExpected = Performance->InputType == EDataInputType::MonoFootage && Performance->bBodyTracking && UE::MetaHumanAnimatorScripting::Private::IsBodySolveAvailable();
+    if (bBodyProcessingExpected)
     {
-        int64 NumEligibleBodyFrames = 0;
         FString& BodyAnimationSummary = DiagnosticsIssue.AddDefaulted_GetRef();
-        MetaHumanAnimatorToolsetPrivate::GetNumberOfFramesWithBodyAnimationAndSummary(
+        UE::MetaHumanAnimatorScripting::Private::GetNumberOfFramesWithBodyAnimationAndSummary(
             Performance,
             Diagnostics.FramesWithBodyAnimationData,
             NumEligibleBodyFrames,
             BodyAnimationSummary);
     }
 
-    if (Performance->InputType == EDataInputType::DepthFootage && !Performance->bSkipDiagnostics && MetaHumanAnimatorToolsetPrivate::IsDepthSolveAvailable())
+    if (Performance->InputType == EDataInputType::DepthFootage && !Performance->bSkipDiagnostics && UE::MetaHumanAnimatorScripting::Private::IsDepthSolveAvailable())
     {
         FText DepthAnimationSummary;
 
@@ -507,19 +561,28 @@ void UMetaHumanPerformanceGenerationAsyncResult::HandleProcessingFinished(TShare
     // Produced downward to PartiallyProduced here - NoValidAnimationData above already covers the "nothing at all"
     // case, including combined solves (e.g. MonoFootage with both face and body) where body alone still counts as
     // valid data.
-    if (CompletedValue.AnimationDataStatus == EAnimationDataStatus::Produced
-        && MetaHumanAnimatorToolsetPrivate::IsFaceProcessingExpected(Performance)
+    if (CompletedValue.AnimationDataStatus == EMetaHumanPerformanceAnimationStatus::Produced
+        && UE::MetaHumanAnimatorScripting::Private::IsFaceProcessingExpected(Performance)
         && Performance->EndFrameToProcess > Performance->StartFrameToProcess
         && NumEligibleFaceFrames > 0
         && Diagnostics.FramesWithAnimationData < NumEligibleFaceFrames)
     {
-        CompletedValue.AnimationDataStatus = EAnimationDataStatus::PartiallyProduced;
+        CompletedValue.AnimationDataStatus = EMetaHumanPerformanceAnimationStatus::PartiallyProduced;
+    }
+    // A body-only solve has no face counts, so its body counts decide in the same way.
+    if (CompletedValue.AnimationDataStatus == EMetaHumanPerformanceAnimationStatus::Produced
+        && !UE::MetaHumanAnimatorScripting::Private::IsFaceProcessingExpected(Performance)
+        && bBodyProcessingExpected
+        && NumEligibleBodyFrames > 0
+        && Diagnostics.FramesWithBodyAnimationData < NumEligibleBodyFrames)
+    {
+        CompletedValue.AnimationDataStatus = EMetaHumanPerformanceAnimationStatus::PartiallyProduced;
     }
 
     Complete(MoveTemp(CompletedValue));
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::Complete(FMetaHumanPerformanceGenerationResult InValue)
+void UMetaHumanPerformanceProcessingAsyncResult::Complete(FMetaHumanPerformanceGenerationResult InValue)
 {
     if (bFinished)
     {
@@ -527,6 +590,7 @@ void UMetaHumanPerformanceGenerationAsyncResult::Complete(FMetaHumanPerformanceG
     }
     bFinished = true;
     Notifier.Reset();
+    StopTracking();
 #if WITH_EDITOR
     if (IsValid(Performance))
     {
@@ -534,6 +598,7 @@ void UMetaHumanPerformanceGenerationAsyncResult::Complete(FMetaHumanPerformanceG
         Performance->OnProcessingFinished().RemoveAll(this);
     }
 #endif
+    GetProgressState()->Set(1.0f);
     MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
     if (IsValid(Performance))
     {
@@ -542,7 +607,7 @@ void UMetaHumanPerformanceGenerationAsyncResult::Complete(FMetaHumanPerformanceG
     RemoveFromRoot();
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::Fail(EPerformanceErrorCode InErrorCode, const FString& InDetail, const FString& InNextAction, const FString& InFieldName)
+void UMetaHumanPerformanceProcessingAsyncResult::Fail(EMetaHumanPerformanceErrorCode InErrorCode, const FString& InDetail, const FString& InNextAction, const FString& InFieldName)
 {
     if (bFinished)
     {
@@ -550,6 +615,7 @@ void UMetaHumanPerformanceGenerationAsyncResult::Fail(EPerformanceErrorCode InEr
     }
     bFinished = true;
     Notifier.Reset();
+    StopTracking();
 #if WITH_EDITOR
     if (IsValid(Performance))
     {
@@ -560,8 +626,8 @@ void UMetaHumanPerformanceGenerationAsyncResult::Fail(EPerformanceErrorCode InEr
     // InvalidParams needs the offending field named in the label itself, since the enumerator alone
     // does not say which parameter was wrong; every other code's label is the enumerator name verbatim.
     const FString Label = InFieldName.IsEmpty()
-        ? MetaHumanAnimatorToolsetPrivate::GetPerformanceErrorCodeName(InErrorCode)
-        : FString::Printf(TEXT("%s:%s"), *MetaHumanAnimatorToolsetPrivate::GetPerformanceErrorCodeName(InErrorCode), *InFieldName);
+        ? UE::MetaHumanAnimatorScripting::Private::GetPerformanceErrorCodeName(InErrorCode)
+        : FString::Printf(TEXT("%s:%s"), *UE::MetaHumanAnimatorScripting::Private::GetPerformanceErrorCodeName(InErrorCode), *InFieldName);
     SetError(FString::Printf(TEXT("[%s] %s %s"), *Label, *InDetail, *InNextAction).TrimEnd());
     if (IsValid(Performance))
     {
@@ -570,7 +636,7 @@ void UMetaHumanPerformanceGenerationAsyncResult::Fail(EPerformanceErrorCode InEr
     RemoveFromRoot();
 }
 
-void UMetaHumanPerformanceGenerationAsyncResult::CancelPerformance()
+void UMetaHumanPerformanceProcessingAsyncResult::CancelPerformance()
 {
 	if (bFinished)
 	{

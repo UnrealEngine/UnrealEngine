@@ -3,13 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MetaHumanAnimatorScriptingTypes.h"
 #include "UObject/SoftObjectPath.h"
 #include "FrameRange.h"
 #include "Misc/Timecode.h"
 #include "MetaHumanPerformance.h"
 #include "AudioDrivenAnimationConfig.h"
 #include "SpeechAnimationSolverTypes.h"
-#include "MetaHumanAnimatorPerformanceTypes.generated.h"
+#include "MetaHumanAnimatorScriptingPerformanceTypes.generated.h"
 
 class UMetaHumanIdentity;
 class UMetaHumanFaceContourTrackerAsset;
@@ -17,7 +18,7 @@ class UMetaHumanFaceAnimationSolver;
 
 /** Requested performance input type. The model selects this from InspectFootageForPerformance facts or asks the user when the facts require a choice. */
 UENUM(BlueprintType)
-enum class EPerformanceRequestedInputType : uint8
+enum class EMetaHumanPerformanceInputType : uint8
 {
     /** Invalid until the model selects a concrete input type from inspection facts or the user selects one. */
     Unknown,
@@ -43,7 +44,7 @@ enum class EPerformanceRequestedInputType : uint8
 
 /** Semantic pipeline stage label. Raw pipeline stage indices are never exposed. */
 UENUM(BlueprintType)
-enum class EPerformanceStageLabel : uint8
+enum class EMetaHumanPerformanceStage : uint8
 {
     /** The stage does not map to a known pass. Treat the stage as unlabeled rather than assuming a specific pass. */
     Unknown,
@@ -61,18 +62,27 @@ enum class EPerformanceStageLabel : uint8
     BodySolve,
 
     /** Audio-to-animation solve pass. */
-    AudioSolve
+    AudioSolve,
+
+    /**
+     * Face tracking and solve together with the first body tracking pass, in one stage: the first stage of a MonoFootage
+     * solve with both face and body tracking. Its failure can be in either; the error's Node says which.
+     */
+    FaceAndBodySolve
 };
 
 /**
- * Terminal error contract:
- * - Fail() reports pre-pipeline errors through the inherited Error string: [Label] detail next-action. InvalidParams includes the field as [InvalidParams:FieldName].
- * - Complete() reports pipeline completion, failure, or cancellation in Value. ErrorCode classifies the result; ErrorMessage contains [Label] Stage=<stage>; Node=<node>; Code=<code>; Message=<message>; NextAction gives recovery.
- * - Stage is the semantic stage published by OnStageProcessingFinished; use Unknown when none was published.
- * - PipelineFailed, PipelineAborted, and UnknownPipelineError use Complete(). PipelineStartFailed may use Fail() for synchronous rejection or Complete() for a reported StartError. AssetCreationFailed uses Fail().
+ * Terminal error contract: every failure completes the result with its Error string, "[Label] detail next-action", and
+ * no Value. InvalidParams includes the field as [InvalidParams:FieldName].
+ * - Rejections before the pipeline starts, and a pipeline that cannot start, carry what was wrong and how to fix it.
+ * - A pipeline that failed or was canceled (PipelineFailed, PipelineAborted, PipelineStartFailed for a reported StartError,
+ *   UnknownPipelineError) carries "Stage=<stage>; Node=<node>; Code=<code>; Message=<message>; Performance=<path>." The
+ *   stage is the last one OnStageProcessingFinished published, Unknown when none was; the Performance is preserved, with
+ *   incomplete animation.
+ * The inspection payload, FMetaHumanPerformanceFootageInspection, reports its own failure in its ErrorCode instead.
  */
 UENUM(BlueprintType)
-enum class EPerformanceErrorCode : uint8
+enum class EMetaHumanPerformanceErrorCode : uint8
 {
     /** Success; no classified error. */
     None,
@@ -122,7 +132,7 @@ enum class EPerformanceErrorCode : uint8
 
 /** Whether usable animation data was produced, and if not, why. */
 UENUM(BlueprintType)
-enum class EAnimationDataStatus : uint8
+enum class EMetaHumanPerformanceAnimationStatus : uint8
 {
     /** Valid animation data was produced for every processed frame. */
     Produced,
@@ -135,15 +145,12 @@ enum class EAnimationDataStatus : uint8
     PartiallyProduced,
 
     /** Processing completed but produced no valid animation data; read the reason, do not treat this as an empty successful solve. */
-    NoValidAnimationData,
-
-    /** Animation-data production failed; read the classified error and lower-layer details. */
-    Failed
+    NoValidAnimationData
 };
 
 /** Audio-specific solve options toggleable via EnableOptions/DisableOptions on FMetaHumanPerformanceAudioParams. */
 UENUM(BlueprintType)
-enum class EPerformanceAudioSolveOption : uint8
+enum class EMetaHumanPerformanceAudioSolveOption : uint8
 {
     /** Downmix multi-channel audio to mono before feeding the speech solver. On by default. */
     DownmixChannels,
@@ -157,7 +164,7 @@ enum class EPerformanceAudioSolveOption : uint8
 
 /** Individually toggleable processing options for Generate/Process. See EnableOptions/DisableOptions on FMetaHumanPerformanceParams for override-vs-baseline semantics. */
 UENUM(BlueprintType)
-enum class EPerformanceSolveOption : uint8
+enum class EMetaHumanPerformanceSolveOption : uint8
 {
     BodyTracking,
 
@@ -227,7 +234,7 @@ struct FMetaHumanPerformanceParams : public FMetaHumanPerformanceBaseParams
 
     /** REQUIRED. Select a concrete input type using InspectFootageForPerformance, or ask the user. Unknown is rejected. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    EPerformanceRequestedInputType InputType = EPerformanceRequestedInputType::Unknown;
+    EMetaHumanPerformanceInputType InputType = EMetaHumanPerformanceInputType::Unknown;
 
     /** REQUIRED when resolved input is DepthFootage: obtain a valid Identity from the user before calling. Default: nullptr is valid only for MonoFootage or Audio. Missing Identity fails [MissingIdentity] if this precondition is not met. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
@@ -241,17 +248,17 @@ struct FMetaHumanPerformanceParams : public FMetaHumanPerformanceBaseParams
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
     TObjectPtr<UMetaHumanFaceAnimationSolver> Solver = nullptr;
 
-    /** Default: INDEX_NONE, meaning no camera decision has been made. Generate requires a valid inspected MonoFootage view index; Process preserves the existing camera when omitted. The model or user must decide when a camera is required. */
+    /** Default: INDEX_NONE, meaning no camera decision has been made. Generate requires a valid inspected view index for MonoFootage and DepthFootage, and uses view 0 when omitted and the footage has exactly one view; Process preserves the existing camera when omitted. The model or user must decide when a camera is required. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
     int32 CameraIndex = INDEX_NONE;
 
     /** Default: empty. Enable listed options; unlisted options preserve the baseline configuration. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    TArray<EPerformanceSolveOption> EnableOptions;
+    TArray<EMetaHumanPerformanceSolveOption> EnableOptions;
 
     /** Default: empty. Disable listed options; unlisted options preserve the baseline configuration. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    TArray<EPerformanceSolveOption> DisableOptions;
+    TArray<EMetaHumanPerformanceSolveOption> DisableOptions;
 };
 
 /**
@@ -265,11 +272,11 @@ struct FMetaHumanPerformanceAudioParams : public FMetaHumanPerformanceBaseParams
 
     /** Default: empty. Explicitly enable listed audio solve options. Unlisted options preserve baseline (all on by default). */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    TArray<EPerformanceAudioSolveOption> EnableOptions;
+    TArray<EMetaHumanPerformanceAudioSolveOption> EnableOptions;
 
     /** Default: empty. Explicitly disable listed audio solve options (DownmixChannels, GenerateBlinks, HeadMovement). */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    TArray<EPerformanceAudioSolveOption> DisableOptions;
+    TArray<EMetaHumanPerformanceAudioSolveOption> DisableOptions;
 
     /** Default: FullFace. Restricts generated animation curves to either the entire face (FullFace) or mouth blendshapes only (MouthOnly). */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
@@ -282,21 +289,6 @@ struct FMetaHumanPerformanceAudioParams : public FMetaHumanPerformanceBaseParams
     /** Default: 1.0f. Multiplier controlling the prominence of detected or selected mood expressions. Valid range is [0.0, 1.0]. */
     UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
     float MoodIntensity = 1.0f;
-};
-
-/** Destination package path and asset name for generated Performance assets. Pass {} or empty strings to use documented defaults. */
-USTRUCT(BlueprintType)
-struct FMetaHumanPerformanceOutputLocation
-{
-    GENERATED_BODY()
-
-    /** Content folder for the Performance asset, as a long package path. Default: empty, which saves beside the source asset (footage or audio). Either use the default or ask the user. Invalid explicit values fail [InvalidParams:AssetPath]. */
-    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    FString AssetPath;
-
-    /** Name of the Performance asset. Default: empty, which derives PERF_<SourceName> from the source footage or audio asset. Either use the default or ask the user. Invalid explicit values or name collisions fail [InvalidParams:AssetName]. */
-    UPROPERTY(BlueprintReadWrite, Category="MetaHuman Performance")
-    FString AssetName;
 };
 
 /** Facts about one actual source view. Values are observed from the supplied footage; empty strings, zero dimensions, and an invalid frame rate mean the fact could not be read, not an observed zero. */
@@ -385,7 +377,7 @@ struct FMetaHumanPerformanceFootageInspection
 
     /** Set only for classified inspection failure; successful inspection has None. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    EPerformanceErrorCode ErrorCode = EPerformanceErrorCode::None;
+    EMetaHumanPerformanceErrorCode ErrorCode = EMetaHumanPerformanceErrorCode::None;
 
     /** Classified inspection failure detail, including what failed and ownership. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
@@ -420,64 +412,38 @@ struct FMetaHumanPerformanceDiagnostics
 };
 
 /**
- * One report per actual semantic StageLabel and FrameRange pair.
- * Reports are appended as stages finish, so the array records how far the operation got.
- * A stage report carries no error fields: the pipeline stops at its first failure, so at most one
- * stage can fail per operation and the single classified failure is reported once on the enclosing
- * result. Read the result's ErrorCode, ErrorMessage, and NextAction for the reason.
+ * One report per actual semantic StageLabel and FrameRange pair, appended as each stage finishes. A run that fails
+ * during a stage completes with an error naming that stage instead, so every report is of a completed stage.
  */
 USTRUCT(BlueprintType)
 struct FMetaHumanPerformanceStageReport
 {
     GENERATED_BODY()
 
-    /** Semantic label only: Unknown, FaceSolve, MeshPostProcessing, AnimationFiltering, BodySolve, or AudioSolve. Raw indices never appear. Unknown means the stage could not be mapped to a known semantic pass. */
+    /** Semantic label only: Unknown, FaceSolve, MeshPostProcessing, AnimationFiltering, BodySolve, AudioSolve, or FaceAndBodySolve. Raw indices never appear. Unknown means the stage could not be mapped to a known semantic pass. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    EPerformanceStageLabel StageLabel = EPerformanceStageLabel::Unknown;
+    EMetaHumanPerformanceStage StageLabel = EMetaHumanPerformanceStage::Unknown;
 
     /** Actual independent range represented by this report. Bounds are HALF-OPEN [StartFrame, EndFrame): EndFrame is one past the last frame covered. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
     FFrameRange FrameRange;
 
-    /**
-     * Whether this stage ran to completion. Only the final report can be false, and only when the
-     * operation failed during that stage; read the result's ErrorCode and ErrorMessage for the reason.
-     * A completed stage does not by itself mean the operation succeeded: read the result's bSucceeded.
-     */
-    UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    bool bCompleted = false;
-
-    /** Measured duration for this stage/range. Meaningful even when bCompleted is false: it is the time spent before the stage failed. */
+    /** Measured duration for this stage/range. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
     double DurationSeconds = 0.0;
 };
 
 /**
- * The complete result of one generation operation. Properties are reflected in declaration order.
- * Diagnostics are present on every successful run, including MonoFootage and Audio runs. Depth-map diagnostic fields are meaningful only when the operation resolved to DepthFootage and bSkipDiagnostics was false. Diagnostics are unset on failed or cancelled runs.
+ * The complete result of one successful generation or processing operation; a failed or canceled one completes with an
+ * error instead. Properties are reflected in declaration order.
+ * Diagnostics are present on every run, including MonoFootage and Audio runs. Depth-map diagnostic fields are meaningful only when the operation resolved to DepthFootage and bSkipDiagnostics was false.
  */
 USTRUCT(BlueprintType)
 struct FMetaHumanPerformanceGenerationResult
 {
     GENERATED_BODY()
 
-    /** True only when the complete operation resolved successfully; terminal classified failures remain false. */
-    UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    bool bSucceeded = false;
-
-    /** Stable typed terminal classification. */
-    UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    EPerformanceErrorCode ErrorCode = EPerformanceErrorCode::None;
-
-    /** What failed, who owns it, and lower-layer node/code/message where available. */
-    UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    FString ErrorMessage;
-
-    /** Concrete recovery or escalation action. */
-    UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    FString NextAction;
-
-    /** Soft object path of the created or processed Performance asset. May remain set on failure when the asset exists. Default: empty. */
+    /** Soft object path of the created or processed Performance asset. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
     FSoftObjectPath PerformanceAssetPath = FSoftObjectPath();
 
@@ -487,12 +453,11 @@ struct FMetaHumanPerformanceGenerationResult
 
     /** Whether usable animation was produced in full, produced only for some frames, absent, unavailable, or failed, with a reason. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
-    EAnimationDataStatus AnimationDataStatus = EAnimationDataStatus::NoValidAnimationData;
+    EMetaHumanPerformanceAnimationStatus AnimationDataStatus = EMetaHumanPerformanceAnimationStatus::NoValidAnimationData;
 
     /**
      * Uncapped. One report per actual semantic StageLabel and FrameRange pair; no fabricated report for skipped
-     * stages and no truncation flag. An empty array on failure means the operation failed before any stage started.
-     * A trailing report with bCompleted false names the stage the operation failed in.
+     * stages and no truncation flag.
      */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
     TArray<FMetaHumanPerformanceStageReport> StageReports;
@@ -501,7 +466,7 @@ struct FMetaHumanPerformanceGenerationResult
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
     double TotalDurationSeconds = 0.0;
 
-    /** Unset on a failed or cancelled run - there is no partial or default diagnostics to read. Depth-map fields are meaningful only when the supplied Footage resolved to DepthFootage and bSkipDiagnostics was false. */
+    /** Set on every completed run. Depth-map fields are meaningful only when the supplied Footage resolved to DepthFootage and bSkipDiagnostics was false. */
     UPROPERTY(BlueprintReadOnly, Category="MetaHuman Performance")
     TOptional<FMetaHumanPerformanceDiagnostics> Diagnostics;
 };
