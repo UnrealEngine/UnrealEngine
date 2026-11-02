@@ -240,3 +240,24 @@ struct TStructOpsTypeTraits<FAttributeCurve> : public TStructOpsTypeTraitsBase2<
 		WithNessCompatibleSerializer = true,
 	};
 };
+
+#if WITH_EDITOR
+namespace UE::Anim
+{
+	/**
+	 * While in scope on the calling thread, saving an FAttributeCurve that is a key of the map writes the mapped curve
+	 * instead, so a save can write modified curves without modifying the object being saved. A nested scope replaces the
+	 * mapping until it ends.
+	 */
+	class FAttributeCurveSaveScope
+	{
+	public:
+		ENGINE_API explicit FAttributeCurveSaveScope(const TMap<const FAttributeCurve*, const FAttributeCurve*>& InSubstitutes);
+		ENGINE_API ~FAttributeCurveSaveScope();
+		UE_NONCOPYABLE(FAttributeCurveSaveScope);
+
+	private:
+		const TMap<const FAttributeCurve*, const FAttributeCurve*>* PreviousSubstitutes;
+	};
+}
+#endif // WITH_EDITOR

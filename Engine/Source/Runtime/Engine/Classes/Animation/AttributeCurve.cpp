@@ -5,6 +5,7 @@
 #include "Animation/AttributeTypes.h"
 #include "Animation/IAttributeBlendOperator.h"
 #include "Templates/Casts.h"
+#include "Templates/UnrealTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AttributeCurve)
 
@@ -342,8 +343,39 @@ void FAttributeCurve::RemoveRedundantKeys()
 	}
 }
 
+#if WITH_EDITOR
+namespace UE::Anim::Private
+{
+	static thread_local const TMap<const FAttributeCurve*, const FAttributeCurve*>* GAttributeCurveSaveSubstitutes = nullptr;
+}
+
+UE::Anim::FAttributeCurveSaveScope::FAttributeCurveSaveScope(const TMap<const FAttributeCurve*, const FAttributeCurve*>& InSubstitutes)
+	: PreviousSubstitutes(Private::GAttributeCurveSaveSubstitutes)
+{
+	Private::GAttributeCurveSaveSubstitutes = &InSubstitutes;
+}
+
+UE::Anim::FAttributeCurveSaveScope::~FAttributeCurveSaveScope()
+{
+	Private::GAttributeCurveSaveSubstitutes = PreviousSubstitutes;
+}
+#endif // WITH_EDITOR
+
 bool FAttributeCurve::Serialize(FArchive& Ar)
 {
+#if WITH_EDITOR
+	if (Ar.IsSaving() && UE::Anim::Private::GAttributeCurveSaveSubstitutes)
+	{
+		if (const FAttributeCurve* const* Substitute = UE::Anim::Private::GAttributeCurveSaveSubstitutes->Find(this))
+		{
+			// The substitute is written as itself, not looked up again.
+			TGuardValue<const TMap<const FAttributeCurve*, const FAttributeCurve*>*> SubstitutesGuard(UE::Anim::Private::GAttributeCurveSaveSubstitutes, nullptr);
+			// Saving only reads the curve; the const_cast is for the shared load/save signature.
+			return const_cast<FAttributeCurve*>(*Substitute)->Serialize(Ar);
+		}
+	}
+#endif // WITH_EDITOR
+
 	Ar << Keys;
 	Ar << ScriptStructPath;
 

@@ -70,6 +70,7 @@ LLM_DEFINE_TAG(SequenceData);
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryHasher.h"
 #include "Misc/DataValidation.h"
+#include "UObject/ObjectSaveOverride.h"
 #endif // WITH_EDITOR
 
 #include "Animation/AnimSequenceHelpers.h"
@@ -648,79 +649,40 @@ void UAnimSequence::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);	
 
-	FRawCurveTracks RawCurveCache;
-	
-	if (Ar.IsCooking())
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RawCurveCache.FloatCurves = MoveTemp(RawCurveData.FloatCurves);
-		RawCurveData.FloatCurves.Reset();
-
-#if WITH_EDITORONLY_DATA
-		RawCurveCache.TransformCurves = MoveTemp(RawCurveData.TransformCurves);
-		RawCurveData.TransformCurves.Reset();
-#endif
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	UAnimSequence* StrippedRefPoseSeq = nullptr;
-	if (Ar.IsCooking() && Ar.IsSaving())
-	{
-		if (UE::Anim::Private::ShouldStripAdditiveRefPose() && GetAdditiveAnimType() != EAdditiveAnimationType::AAT_None)
-		{
-			// Strip the additive base before UPROPERTY serialization in Super::Serialize
-			StrippedRefPoseSeq = RefPoseSeq;
-			RefPoseSeq = nullptr;
-		}
-	}
-
 #if WITH_EDITOR
-	TMap<FAnimationAttributeIdentifier, FAttributeCurve> FullAttributeCurves;
-	bool bStrippedAttributeCurves = false;
+	// Cook saves write AttributeCurves reduced for the target platform from a copy local to this save, so the live object
+	// is never modified while saves run. RawCurveData and RefPoseSeq are stripped by CollectSaveOverrides.
 	// Exclude reference-collector archives. They reach Serialize during cooking (see the checkf on
 	// Ar.IsObjectReferenceCollector() below) and report IsSaving() == true, so without this test
 	// every reference-harvest pass would run a full pointless resample.
+	TMap<FAnimationAttributeIdentifier, FAttributeCurve> StrippedCurves;
+	TMap<const FAttributeCurve*, const FAttributeCurve*> StrippedCurveByLiveCurve;
 	if (Ar.IsCooking() && Ar.IsSaving() && !Ar.IsObjectReferenceCollector())
 	{
-		// Reduce attribute keys before UPROPERTY serialization in Super::Serialize.
 		const ITargetPlatform* CookingTarget = Ar.CookingTarget();
 		const FName CookPlatformName = (CookingTarget != nullptr) ? CookingTarget->GetPlatformInfo().IniPlatformName : NAME_None;
-
-		TMap<FAnimationAttributeIdentifier, FAttributeCurve> StrippedCurves;
 		if (BuildStrippedAttributeCurves(CookPlatformName, StrippedCurves))
 		{
-			FullAttributeCurves = MoveTemp(AttributeCurves);
-			AttributeCurves = MoveTemp(StrippedCurves);
-			bStrippedAttributeCurves = true;
+			StrippedCurveByLiveCurve.Reserve(AttributeCurves.Num());
+			for (const TPair<FAnimationAttributeIdentifier, FAttributeCurve>& Pair : AttributeCurves)
+			{
+				StrippedCurveByLiveCurve.Add(&Pair.Value, &StrippedCurves.FindChecked(Pair.Key));
+			}
 		}
 	}
-#endif // WITH_EDITOR
 
+	if (StrippedCurveByLiveCurve.IsEmpty())
+	{
+		Super::Serialize(Ar);
+	}
+	else
+	{
+		UE::Anim::FAttributeCurveSaveScope AttributeCurveSaveScope(StrippedCurveByLiveCurve);
+		Super::Serialize(Ar);
+	}
+#else
 	Super::Serialize(Ar);
-
-#if WITH_EDITOR
-	if (bStrippedAttributeCurves)
-	{
-		// Restore after UPROPERTY serialization so the editor keeps the full attribute data.
-		AttributeCurves = MoveTemp(FullAttributeCurves);
-	}
 #endif // WITH_EDITOR
-
-	if (StrippedRefPoseSeq)
-	{
-		// Restore after UPROPERTY serialization to avoid compression requests missing an additive base pose. 
-		RefPoseSeq = StrippedRefPoseSeq;
-	}
-
-	if (Ar.IsCooking())
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RawCurveData.FloatCurves = MoveTemp(RawCurveCache.FloatCurves);
-#if WITH_EDITORONLY_DATA
-		RawCurveData.TransformCurves = MoveTemp(RawCurveCache.TransformCurves);
-#endif		
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 
 	FStripDataFlags StripFlags( Ar );
 	if( !StripFlags.IsEditorDataStripped() )
@@ -752,11 +714,23 @@ void UAnimSequence::Serialize(FArchive& Ar)
 	}
 
 #if WITH_EDITOR
-	if (Ar.IsCooking())
+	if (Ar.IsCooking() && IsCompiling())
 	{
-		if (IsCompiling())
+		if (IsInGameThread())
 		{
 			UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({this});
+		}
+		else
+		{
+			// FinishCompilation is game thread only. Saving while the cook platform's build runs would read data it is still writing.
+			const FIoHash CookKeyHash = GetDerivedDataKeyHash(Ar.CookingTarget());
+			bool bCookDataCompiling = false;
+			{
+				UE::TScopeLock LockGuard(CacheTasksMutex);
+				bCookDataCompiling = CacheTasksByKeyHash.Contains(CookKeyHash);
+			}
+			checkf(!bCookDataCompiling, TEXT("%s is still compiling for %s in a cook save off the game thread; it did not go through PreSave."),
+				*GetPathName(), *Ar.CookingTarget()->PlatformName());
 		}
 	}
 #endif // WITH_EDITOR
@@ -1203,6 +1177,34 @@ void UAnimSequence::PreSave(FObjectPreSaveContext ObjectSaveContext)
 #endif
 
 	Super::PreSave(ObjectSaveContext);
+}
+
+void UAnimSequence::CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext)
+{
+	Super::CollectSaveOverrides(SaveContext);
+
+#if WITH_EDITOR
+	// Cooked packages omit RawCurveData and, with a.StripAdditiveRefPose, the additive base.
+	if (SaveContext.IsCooking())
+	{
+		FObjectSaveOverride ObjSaveOverride;
+		auto AddTransientPropertyOverride = [&ObjSaveOverride](FName PropertyName)
+		{
+			FPropertySaveOverride& PropOverride = ObjSaveOverride.PropOverrides.AddDefaulted_GetRef();
+			PropOverride.PropertyPath = FFieldPath(FindFProperty<FProperty>(UAnimSequence::StaticClass(), PropertyName));
+			PropOverride.bMarkTransient = true;
+		};
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		AddTransientPropertyOverride(GET_MEMBER_NAME_CHECKED(UAnimSequence, RawCurveData));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (UE::Anim::Private::ShouldStripAdditiveRefPose() && GetAdditiveAnimType() != EAdditiveAnimationType::AAT_None)
+		{
+			AddTransientPropertyOverride(GET_MEMBER_NAME_CHECKED(UAnimSequence, RefPoseSeq));
+		}
+		SaveContext.AddSaveOverride(this, MoveTemp(ObjSaveOverride));
+	}
+#endif // WITH_EDITOR
 }
 
 void UAnimSequence::PostLoad()
