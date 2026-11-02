@@ -318,7 +318,7 @@ struct FGenericPlatformMemory
 		SIZE_T			GetSize() const			{ return Size; }
 	
 		
-		FSharedMemoryRegion(const FString& InName, uint32 InAccessMode, void* InAddress, SIZE_T InSize);
+		CORE_API FSharedMemoryRegion(const FString& InName, uint32 InAccessMode, void* InAddress, SIZE_T InSize);
 
 	protected:
 
