@@ -401,14 +401,14 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackRenderItemGroup
 		FScopedTransaction ScopedTransaction(LOCTEXT("DragAndDropCopyRendererTransaction", "Drag and drop copy renderer"));
 		UNiagaraRendererProperties* NewRenderer = SourceRenderer->StaticDuplicateWithNewMergeId(RenderersOwner->GetOwnerObject());
 		RenderersOwner->AddRenderer(NewRenderer);
-		RenderersOwner->MoveRenderer(NewRenderer, TargetIndex);
+		RenderersOwner->MoveRenderer(NewRenderer, TargetIndex, GetSystemViewModel()->GetIsForDataProcessingOnly());
 		CopyRendererEditorData(GetStackEditorData(), *SourceRenderer, *NewRenderer);
 		OnRendererAdded(NewRenderer);
 	}
 	else
 	{
 		FScopedTransaction ScopedTransaction(LOCTEXT("DragAndDropRendererTransaction", "Drag and drop renderer"));
-		RenderersOwner->MoveRenderer(SourceRenderer, SourceIndex < TargetIndex ? TargetIndex - 1 : TargetIndex);
+		RenderersOwner->MoveRenderer(SourceRenderer, SourceIndex < TargetIndex ? TargetIndex - 1 : TargetIndex, GetSystemViewModel()->GetIsForDataProcessingOnly());
 	}
 	return CanDropResponse;
 }

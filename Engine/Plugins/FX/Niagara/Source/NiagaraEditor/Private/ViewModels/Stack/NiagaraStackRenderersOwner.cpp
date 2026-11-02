@@ -2,6 +2,8 @@
 
 #include "ViewModels/Stack/NiagaraStackRenderersOwner.h"
 
+#include "AssetOperations/NiagaraRendererAssetOperations.h"
+
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -105,24 +107,20 @@ void FNiagaraStackRenderersOwnerStandard::RemoveRenderer(UNiagaraRendererPropert
 	}
 }
 
-void FNiagaraStackRenderersOwnerStandard::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex)
+bool FNiagaraStackRenderersOwnerStandard::CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited) const
 {
-	if (EmitterWeak.IsValid())
-	{
-		EmitterWeak.Emitter->MoveRenderer(Renderer, NewIndex, EmitterWeak.Version);
-	}
+	return UE::Niagara::AssetOperations::CanMoveRenderer(EmitterWeak.ResolveWeakPtr(), Renderer, NewIndex, bAllowInherited);
+}
+
+void FNiagaraStackRenderersOwnerStandard::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited)
+{
+	// Stack commands own the transaction, including drag-copy's add and positioning steps.
+	UE::Niagara::AssetOperations::MoveRenderer(EmitterWeak.ResolveWeakPtr(), Renderer, NewIndex, false, bAllowInherited);
 }
 
 bool FNiagaraStackRenderersOwnerStandard::HasBaseRenderer(UNiagaraRendererProperties* Renderer) const
 {
-	bool bHasBaseRenderer = false;
-	if (EmitterWeak.IsValid() && Renderer != nullptr)
-	{
-		TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-		FVersionedNiagaraEmitter BaseEmitter = EmitterWeak.GetEmitterData()->GetParent();
-		bHasBaseRenderer = BaseEmitter.Emitter != nullptr && MergeManager->HasBaseRenderer(BaseEmitter, Renderer->GetMergeId());
-	}
-	return bHasBaseRenderer;
+	return UE::Niagara::AssetOperations::HasBaseRenderer(EmitterWeak.ResolveWeakPtr(), Renderer);
 }
 
 bool FNiagaraStackRenderersOwnerStandard::IsRendererDifferentFromBase(UNiagaraRendererProperties* Renderer) const
@@ -215,12 +213,14 @@ void FNiagaraStackRenderersOwnerStateless::RemoveRenderer(UNiagaraRendererProper
 	}
 }
 
-void FNiagaraStackRenderersOwnerStateless::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex)
+bool FNiagaraStackRenderersOwnerStateless::CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited) const
 {
-	if (StatelessEmitterWeak.IsValid())
-	{
-		StatelessEmitterWeak->MoveRenderer(Renderer, NewIndex, FGuid());
-	}
+	return UE::Niagara::AssetOperations::CanMoveRenderer(StatelessEmitterWeak.Get(), Renderer, NewIndex);
+}
+
+void FNiagaraStackRenderersOwnerStateless::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited)
+{
+	UE::Niagara::AssetOperations::MoveRenderer(StatelessEmitterWeak.Get(), Renderer, NewIndex, false);
 }
 
 const FSlateBrush* FNiagaraStackRenderersOwnerStateless::GetIconBrush() const

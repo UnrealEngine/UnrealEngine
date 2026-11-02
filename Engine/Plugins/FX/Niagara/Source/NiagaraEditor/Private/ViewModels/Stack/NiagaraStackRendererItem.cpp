@@ -119,7 +119,7 @@ bool UNiagaraStackRendererItem::CanDrag() const
 
 bool UNiagaraStackRendererItem::CanMoveRendererUp() const
 {
-	if (HasBaseRenderer() || RendererProperties.IsValid() == false)
+	if (RendererProperties.IsValid() == false)
 	{
 		return false;
 	}
@@ -127,7 +127,8 @@ bool UNiagaraStackRendererItem::CanMoveRendererUp() const
 	{
 		TArray<UNiagaraRendererProperties*> Renderers;
 		RenderersOwner->GetRenderers(Renderers);
-		return Renderers.IndexOfByKey(RendererProperties.Get()) > 0;
+		const int32 CurrentIndex = Renderers.IndexOfByKey(RendererProperties.Get());
+		return CurrentIndex != INDEX_NONE && RenderersOwner->CanMoveRenderer(RendererProperties.Get(), CurrentIndex - 1, GetSystemViewModel()->GetIsForDataProcessingOnly());
 	}
 	return false;
 }
@@ -145,13 +146,13 @@ void UNiagaraStackRendererItem::MoveRendererUp() const
 		TArray<UNiagaraRendererProperties*> Renderers;
 		RenderersOwner->GetRenderers(Renderers);
 		int32 CurrentIndex = Renderers.IndexOfByKey(RendererProperties.Get());
-		RenderersOwner->MoveRenderer(RendererProperties.Get(), CurrentIndex - 1);
+		RenderersOwner->MoveRenderer(RendererProperties.Get(), CurrentIndex - 1, GetSystemViewModel()->GetIsForDataProcessingOnly());
 	}
 }
 
 bool UNiagaraStackRendererItem::CanMoveRendererDown() const
 {
-	if (HasBaseRenderer() || RendererProperties.IsValid() == false)
+	if (RendererProperties.IsValid() == false)
 	{
 		return false;
 	}
@@ -159,7 +160,8 @@ bool UNiagaraStackRendererItem::CanMoveRendererDown() const
 	{
 		TArray<UNiagaraRendererProperties*> Renderers;
 		RenderersOwner->GetRenderers(Renderers);
-		return Renderers.IndexOfByKey(RendererProperties.Get()) < Renderers.Num() - 1;
+		const int32 CurrentIndex = Renderers.IndexOfByKey(RendererProperties.Get());
+		return CurrentIndex != INDEX_NONE && RenderersOwner->CanMoveRenderer(RendererProperties.Get(), CurrentIndex + 1, GetSystemViewModel()->GetIsForDataProcessingOnly());
 	}
 	return false;
 }
@@ -177,7 +179,7 @@ void UNiagaraStackRendererItem::MoveRendererDown() const
 		TArray<UNiagaraRendererProperties*> Renderers;
 		RenderersOwner->GetRenderers(Renderers);
 		int32 CurrentIndex = Renderers.IndexOfByKey(RendererProperties.Get());
-		RenderersOwner->MoveRenderer(RendererProperties.Get(), CurrentIndex + 1);
+		RenderersOwner->MoveRenderer(RendererProperties.Get(), CurrentIndex + 1, GetSystemViewModel()->GetIsForDataProcessingOnly());
 	}
 }
 
