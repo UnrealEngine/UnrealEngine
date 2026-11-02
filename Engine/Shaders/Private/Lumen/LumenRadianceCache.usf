@@ -1007,7 +1007,7 @@ float3 UpdateProbeLightingHistory(float3 Lighting, uint2 FinalAtlasCoord, float 
 		Lighting = lerp(HistoryLighting, Lighting, NewDataAlpha);
 	}
 
-	return Lighting;
+	return MakeFinite(Lighting);
 }
 
 #if RADIANCE_CACHE_SKY_VISIBILITY
@@ -1394,7 +1394,7 @@ void PrepareProbeOcclusionCS(
 				Occlusion = lerp(HistoryOcclusion, Occlusion, NewDataAlpha);
 			}
 
-			RWProbeOcclusionAtlas[FinalAtlasCoord] = Occlusion;
+			RWProbeOcclusionAtlas[FinalAtlasCoord] = MakeFinite(Occlusion);
 		}
 	}
 

@@ -114,7 +114,7 @@ FAutoConsoleVariableRef CVarLumenRadianceCacheDownsampleDistanceFromCamera(
 
 static TAutoConsoleVariable<float> CVarLumenRadianceCacheMaxFramesAccumulated(
 	TEXT("r.Lumen.RadianceCache.MaxFramesAccumulated"),
-	1.0f,
+	4.0f,
 	TEXT("Radiance probe temporal history length. High values smooth out lighting change but can increase lag significantly. A value <= 1 disables temporal accumulation."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -1616,11 +1616,6 @@ void UpdateRadianceCaches(
 					bResizedHistoryState = true;
 				}
 
-				if (GRadianceCacheForceFullUpdate)
-				{
-					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SetupOutputs.FinalIrradianceAtlas)), FLinearColor::Black, ComputePassFlags);
-				}
-
 				const FIntPoint ProbeOcclusionAtlasSize(RadianceCacheInputs.ProbeAtlasResolutionInProbes * (RadianceCacheInputs.OcclusionProbeResolution + 2));
 
 				if (RadianceCacheState.ProbeOcclusionAtlas.IsValid()
@@ -1639,6 +1634,12 @@ void UpdateRadianceCaches(
 
 					SetupOutputs.ProbeOcclusionAtlas = GraphBuilder.CreateTexture(ProbeOcclusionAtlasDesc, TEXT("Lumen.RadianceCache.ProbeOcclusionAtlas"));
 					bResizedHistoryState = true;
+				}
+
+				if (GRadianceCacheForceFullUpdate || bResizedHistoryState)
+				{
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SetupOutputs.FinalIrradianceAtlas), FLinearColor::Black, ComputePassFlags);
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SetupOutputs.ProbeOcclusionAtlas), FLinearColor::Black, ComputePassFlags);
 				}
 			}
 			
@@ -1686,7 +1687,7 @@ void UpdateRadianceCaches(
 					}
 				}
 
-				if (GRadianceCacheForceFullUpdate)
+				if (GRadianceCacheForceFullUpdate || bResizedHistoryState)
 				{
 					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SetupOutputs.FinalRadianceAtlas), FLinearColor::Black, ComputePassFlags);
 					if (SetupOutputs.FinalSkyVisibilityAtlas)
@@ -1714,6 +1715,8 @@ void UpdateRadianceCaches(
 						TexCreate_ShaderResource | TexCreate_UAV);
 
 					SetupOutputs.RadianceProbeAtlasTextureSource = GraphBuilder.CreateTexture(ProbeAtlasDesc, TEXT("Lumen.RadianceCache.RadianceProbeAtlasTextureSource"));
+
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SetupOutputs.RadianceProbeAtlasTextureSource), FLinearColor::Black, ComputePassFlags);
 				}
 			}
 
@@ -1735,6 +1738,8 @@ void UpdateRadianceCaches(
 							FClearValueBinding::None,
 							TexCreate_ShaderResource | TexCreate_UAV),
 						TEXT("Lumen.RadianceCache.SkyVisibilityProbeAtlasTextureSource"));
+
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SetupOutputs.SkyVisibilityProbeAtlasTextureSource), FLinearColor::Black, ComputePassFlags);
 				}
 			}
 
@@ -1935,6 +1940,11 @@ void UpdateRadianceCaches(
 
 			if (!Setup.bPersistentCache || !IsValidRef(RadianceCacheState.ProbeFreeListAllocator))
 			{
+				if (ProbeValid[RadianceCacheIndex])
+				{
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ProbeValid[RadianceCacheIndex], bR8BufferSupported ? PF_R8 : PF_R32_FLOAT), 0, ComputePassFlags);
+				}
+
 				FClearProbeFreeList::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearProbeFreeList::FParameters>();
 				PassParameters->RWProbeFreeListAllocator = ProbeFreeListAllocatorUAV;
 				PassParameters->RWProbeFreeList = ProbeFreeListUAV;
