@@ -653,6 +653,22 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		sealed class DecliningElevationProcessRunner : IProcessRunner
+		{
+			int _prompts;
+
+			public int Prompts => Volatile.Read(ref _prompts);
+
+			public void Start(ILaunchBlock launch) => throw new NotSupportedException();
+
+			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch)
+			{
+				ElevatedLaunch elevated = Assert.IsType<ElevatedLaunch>(launch);
+				Interlocked.Increment(ref _prompts);
+				throw BclProcessLaunch.CreateStartException(elevated.CreateStartInfo(), new System.ComponentModel.Win32Exception(1223));
+			}
+		}
+
 		sealed class SinglePostSynchronizationContext : SynchronizationContext
 		{
 			readonly object _lockObject = new object();
@@ -10536,6 +10552,103 @@ namespace UnrealToolbox.Tests
 			PendingToolDeploymentInfo pending = Assert.IsType<PendingToolDeploymentInfo>(item.Pending);
 			Assert.True(pending.Failed);
 			Assert.Contains("update failed (7)", pending.Message, StringComparison.OrdinalIgnoreCase);
+		}
+
+		// A failed in-place update keeps the current version, so every later refresh still offers the same release and would run the failing update command again.
+		[Fact]
+		public async Task AutomaticUpdatesDoNotRetryAFailedUpdateCommand()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses cmd.exe to exercise a Windows external installer update.");
+
+			ToolId toolId = new ToolId("automatic-failed-update-command-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000078"));
+			int extractions = 0;
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+			{
+				extractions++;
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), """
+					{
+					  "updateCommand": {
+					    "fileName": "cmd.exe",
+					    "arguments": ["/c", "exit 7"]
+					  }
+					}
+					""");
+			});
+			CurrentToolDeploymentInfo current = MakeCurrent();
+			MarketplaceTool tool = MakeTool(toolId, "Automatic Failed Update Command", current: current, latest: deployment);
+
+			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, tool);
+			object firstAttempt = GetDeploymentTask(catalog, toolId);
+			await WaitForDeploymentTaskAsync(firstAttempt);
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(1, extractions);
+			Assert.True(item.Pending?.Failed);
+			Assert.Equal(current.Id, item.Current?.Id);
+
+			ApplyAndFlush(catalog, tool);
+			Assert.Same(firstAttempt, GetDeploymentTask(catalog, toolId));
+			Assert.Equal(1, extractions);
+		}
+
+		// A declined prompt for an elevated update command, or for the current version's elevated uninstall command, keeps the current version.
+		// Every later refresh would then offer the same release and show the same prompt again.
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task AutomaticUpdatesDoNotRetryADeclinedElevationPrompt(bool inPlaceUpdate)
+		{
+			ToolId toolId = new ToolId("automatic-declined-elevation-tool");
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment("000000000000000000000079", "2.0", directory =>
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), inPlaceUpdate
+					? """{"updateCommand":{"fileName":"update.exe"},"requiresElevation":true}"""
+					: """{"installCommand":{"fileName":"install.exe"}}"""));
+			ToolConfig currentConfig = inPlaceUpdate
+				? new ToolConfig()
+				: new ToolConfig { UninstallCommand = new ToolCommand { FileName = "uninstall.exe" }, RequiresElevation = true };
+			CurrentToolDeploymentInfo current = MakeCurrent(config: currentConfig);
+			MarketplaceTool tool = MakeTool(toolId, "Automatic Declined Elevation", current: current, latest: deployment);
+			DecliningElevationProcessRunner processRunner = new DecliningElevationProcessRunner();
+
+			await using ToolCatalog catalog = CreateCatalog(processRunner);
+			ApplyAndFlush(catalog, tool);
+			object firstAttempt = GetDeploymentTask(catalog, toolId);
+			await WaitForDeploymentTaskAsync(firstAttempt);
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.Equal(1, processRunner.Prompts);
+			Assert.Equal("Cancelled.", item.Pending?.Message);
+			Assert.Equal(current.Id, item.Current?.Id);
+
+			ApplyAndFlush(catalog, tool);
+			Assert.Same(firstAttempt, GetDeploymentTask(catalog, toolId));
+			Assert.Equal(1, processRunner.Prompts);
+
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			Assert.Equal(2, processRunner.Prompts);
+		}
+
+		// An HttpClient timeout during a download throws TaskCanceledException, a cancellation the user did not cause. It is transient, so the next refresh must try the same release again.
+		[Fact]
+		public async Task AutomaticUpdatesRetryAReleaseWhoseDownloadTimedOut()
+		{
+			ToolId toolId = new ToolId("automatic-download-timeout-tool");
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment("00000000000000000000007a", "2.0", _ =>
+				throw new TaskCanceledException("The download timed out.", new TimeoutException()));
+			MarketplaceTool tool = MakeTool(toolId, "Automatic Download Timeout", current: MakeCurrent(), latest: deployment);
+
+			await using ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, tool);
+			object firstAttempt = GetDeploymentTask(catalog, toolId);
+			await WaitForDeploymentTaskAsync(firstAttempt);
+			catalog.UpdateMainThread();
+			Assert.True(Assert.Single(((IToolCatalog)catalog).Items).Pending?.Failed);
+
+			ApplyAndFlush(catalog, tool);
+			Assert.NotSame(firstAttempt, GetDeploymentTask(catalog, toolId));
 		}
 
 		[Fact]

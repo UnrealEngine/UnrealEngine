@@ -912,6 +912,12 @@ namespace UnrealToolbox
 					}
 				}
 				operationResult = operationResult with { FailureStage = operationResult.Success ? null : ToolboxTelemetryFailureStage.DeploymentApplication };
+				if (!operationResult.Success && operationResult.ErrorKind != ToolboxTelemetryErrorKind.MsiBusy)
+				{
+					// A failed release usually fails the same way again, and each retry can show the elevation prompt again, so automatic updates skip it until a restart or a new release.
+					// This includes a returned Cancelled, such as a declined msiexec elevation prompt or Cancel in the installer window, so the prompt or the installer does not open again on every refresh. A busy Windows Installer (1618) clears on its own.
+					UpdateStateAndNotify(item, state => state with { FailedDeploymentId = deploymentInfo.Id });
+				}
 				try
 				{
 					failureStage = ToolboxTelemetryFailureStage.StatePersistence;
@@ -950,11 +956,17 @@ namespace UnrealToolbox
 					StartProjectContextPreparation(startRefresh: false);
 				}
 			}
-			catch (OperationCanceledException)
+			catch (OperationCanceledException cancellation)
 			{
 				_logger.LogInformation("Marketplace deployment cancelled");
 				ToolOperationResult failureResult = operationContext.GetFailure(ToolboxTelemetryErrorKind.Cancelled, failureStage);
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Cancelled.", deploymentInfo) });
+				if (cancellation.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 1223 })
+				{
+					// A declined elevation prompt for a tool's install, update or uninstall command arrives as a cancellation. Remember it like a returned Cancelled so the prompt is not shown again on every refresh.
+					// Other cancellation exceptions, such as Cancel during a download or a newer release replacing this one, stay retryable.
+					UpdateStateAndNotify(item, state => state with { FailedDeploymentId = deploymentInfo.Id });
+				}
 				try
 				{
 					failureStage = ToolboxTelemetryFailureStage.StatePersistence;

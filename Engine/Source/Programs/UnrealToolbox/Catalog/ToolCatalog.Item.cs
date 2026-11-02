@@ -20,6 +20,8 @@ namespace UnrealToolbox
 			// Not persisted. See RememberRefusal.
 			public ToolDeploymentId? McpRefusedDeploymentId { get; init; }
 			public ToolDeploymentId? RefusedDeploymentId { get; init; }
+			// Not persisted. See UpdateMarketplaceDeploymentAsync.
+			public ToolDeploymentId? FailedDeploymentId { get; init; }
 			// Not persisted. See RememberRejectedRetainedMsiPackage.
 			public MsiLifecycleIntent? RejectedRetainedMsiIntent { get; init; }
 			// Not persisted. The reason SetMsiLifecycleBlocked last gave, so discarding an interrupted installation can keep a block set for something else.

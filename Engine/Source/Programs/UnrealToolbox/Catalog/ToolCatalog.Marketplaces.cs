@@ -766,6 +766,7 @@ namespace UnrealToolbox
 							&& !item._state.LatestMarketplace.IsCached
 							&& item._state.LatestMarketplace.Id != item._state.Current.Id
 							&& item._state.RefusedDeploymentId != item._state.LatestMarketplace.Id
+							&& item._state.FailedDeploymentId != item._state.LatestMarketplace.Id
 							&& !HasObservedLatestVersion(item._state))
 						{
 							UpdateMarketplaceDeployment(item, item._state.LatestMarketplace, isAutomaticUpdate: true);

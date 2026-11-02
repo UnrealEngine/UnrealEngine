@@ -161,6 +161,90 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		// A failed release usually fails the same way again, for example a downgrade that Windows Installer refuses (1603).
+		// Retrying it on every refresh downloads and runs the installer again and can show the elevation prompt each time.
+		// A busy Windows Installer (1618) clears on its own, so the next refresh tries again.
+		// Cancel in the installer window (1602) is also remembered, so an automatic update does not open the installer again on every refresh.
+		[Theory]
+		[InlineData(1602, false)]
+		[InlineData(1603, false)]
+		[InlineData(1618, true)]
+		public async Task AutomaticUpdatesRetryAFailedReleaseOnlyWhenWindowsInstallerWasBusy(int exitCode, bool retried)
+		{
+			const string UpgradeCode = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE";
+			ToolId toolId = new ToolId("automatic-msi-update-failure");
+			ToolDeploymentId previousDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000249"));
+			ToolDeploymentId failedDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000250"));
+			ToolDeploymentId newerDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000251"));
+			string? registeredCode = null;
+			int calls = 0;
+			MsiCommandRunner runner = (_, start, _) =>
+			{
+				if (start.ArgumentList.Any(argument => argument.EndsWith("old.msi", StringComparison.Ordinal)))
+				{
+					registeredCode = PreviousManifestProductCode;
+					return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+				}
+				if (++calls == 1)
+				{
+					return Task.FromResult(new MsiProcessResult(true, true, exitCode == 1602, exitCode, null));
+				}
+				registeredCode = ManifestProductCode;
+				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
+			};
+			MsiPackageIdentityReader reader = (FileReference package, out MsiPackageIdentityInfo? identity) =>
+			{
+				bool old = package.FullName.EndsWith("old.msi", StringComparison.Ordinal);
+				identity = new MsiPackageIdentityInfo(old ? PreviousManifestProductCode : ManifestProductCode, UpgradeCode, old ? "1.0.0" : "2.0.0");
+				return true;
+			};
+			MsiProductResolver resolver = (product, family, _, _) => registeredCode != null && (product == registeredCode || family == UpgradeCode)
+				? new MsiProductResolution(MsiProductResolutionStatus.Installed, new MsiProductInstance(registeredCode, MsiInstallContext.UserUnmanaged, "S-1-5-21-100"))
+				: new MsiProductResolution(MsiProductResolutionStatus.NotInstalled, null);
+			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(runner,
+				(FileReference _, out string code) => throw new InvalidOperationException("Use the identity reader."),
+				_ => false, () => true, () => TestSystemMsiExecPath, msiPackageIdentityReader: reader, msiProductResolver: resolver);
+			MarketplaceTool Tool(ToolDeploymentId deploymentId) => MakeTool(toolId, "Automatic MSI update failure", latest: MakeMarketplaceDeployment(deploymentId.ToString(), deploymentId == previousDeploymentId ? "1.0.0" : "2.0.0", directory =>
+				WriteManifestMsi(directory, "Toolbox.json", deploymentId == previousDeploymentId ? "old.msi" : "new.msi", deploymentId == previousDeploymentId ? PreviousManifestProductCode : ManifestProductCode, upgradeCode: UpgradeCode)));
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, Tool(previousDeploymentId));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+			catalog.AutoUpdate = true;
+
+			ApplyAndFlush(catalog, Tool(failedDeploymentId));
+			object firstAttempt = GetDeploymentTask(catalog, toolId);
+			await WaitForDeploymentTaskAsync(firstAttempt);
+			catalog.UpdateMainThread();
+			Assert.Equal(1, calls);
+			Assert.True(item.Pending?.Failed);
+			Assert.Equal(previousDeploymentId, item.Current?.Id);
+			// Rule out the other blocks in the automatic update gate, so the next refresh depends only on the failed release.
+			Assert.Null(item.LifecycleError);
+			using (JsonDocument saved = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile)))
+			{
+				Assert.False(Assert.Single(saved.RootElement.GetProperty("items").EnumerateArray()).TryGetProperty("msiLifecycleIntent", out _));
+			}
+
+			ApplyAndFlush(catalog, Tool(failedDeploymentId));
+			object secondAttempt = GetDeploymentTask(catalog, toolId);
+			Assert.Equal(retried, !ReferenceEquals(firstAttempt, secondAttempt));
+			await WaitForDeploymentTaskAsync(secondAttempt);
+			catalog.UpdateMainThread();
+			Assert.Equal(retried ? 2 : 1, calls);
+			Assert.Equal(retried ? failedDeploymentId : previousDeploymentId, item.Current?.Id);
+
+			if (!retried)
+			{
+				ApplyAndFlush(catalog, Tool(newerDeploymentId));
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
+				catalog.UpdateMainThread();
+				Assert.Equal(2, calls);
+				Assert.Equal(newerDeploymentId, item.Current?.Id);
+			}
+		}
+
 		public static IEnumerable<object[]> NativeMsiFailureUnresolvedCases()
 		{
 			foreach (bool update in new[] { false, true })
