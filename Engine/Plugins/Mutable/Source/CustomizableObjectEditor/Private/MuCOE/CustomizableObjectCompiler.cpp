@@ -1197,6 +1197,7 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	CurrentObject = nullptr;
 	CurrentRequest.Reset();
 	PlatformData.Reset();
+	CompilationContext.Reset();
 	
 
 	UE_LOGF(LogMutable, Verbose, "PROFILE: [ %16.8f ] Completed compile request.", FPlatformTime::Seconds());
