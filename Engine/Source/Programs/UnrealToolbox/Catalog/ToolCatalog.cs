@@ -152,8 +152,8 @@ namespace UnrealToolbox
 
 		IReadOnlyDictionary<ToolId, Item> _items;
 		readonly HashSet<ToolId> _unavailableToolIds = new HashSet<ToolId>();
-		// Tools whose missing MSI hash was already sent to Sentry this session. Guarded by itself.
-		readonly HashSet<ToolId> _missingMsiHashReported = new HashSet<ToolId>();
+		// Failure types and tools already sent to Sentry this session, for failures reported once per tool and session. Guarded by itself.
+		readonly HashSet<(Type, ToolId)> _reportedOncePerSession = new HashSet<(Type, ToolId)>();
 		Task? _projectContextInitializationTask;
 		Task? _projectContextPreparationTask;
 		Task? _projectContextRefreshTask;
@@ -819,14 +819,15 @@ namespace UnrealToolbox
 		void CaptureOperationFailure(Exception exception, string operation, ToolId? toolId = null)
 		{
 			// A missing MSI hash is refused like other policy outcomes, but it can mean a source stopped supplying hashes.
-			// Report it once per tool and session so the signal is kept without one event per retry or automatic update.
+			// A tool in use fails its automatic update on every refresh until it closes, and shows how often open tools block updates.
+			// Report each once per tool and session so the signal is kept without one event per retry or automatic update.
 			// A report without a tool cannot be matched to earlier ones, so it is always sent.
-			if (exception is MsiPackageHashUnavailableException)
+			if (exception is MsiPackageHashUnavailableException or ToolInUseException)
 			{
 				bool firstReport;
-				lock (_missingMsiHashReported)
+				lock (_reportedOncePerSession)
 				{
-					firstReport = toolId == null || _missingMsiHashReported.Add(toolId.Value);
+					firstReport = toolId == null || _reportedOncePerSession.Add((exception.GetType(), toolId.Value));
 				}
 				if (firstReport)
 				{

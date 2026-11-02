@@ -799,6 +799,26 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(3, sentry.Transport.Events.Count);
 		}
 
+		// Automatic updates retry on every refresh while a tool is open. Sentry gets one report per tool and session, so it still shows which tools block updates.
+		// A tool in use and a missing MSI hash are different signals, so one does not hide the other for the same tool.
+		[Fact]
+		public async Task ToolInUseReportsOncePerToolAndSession()
+		{
+			using SentryTestScope sentry = new SentryTestScope();
+			await using ToolCatalog catalog = CreateCatalog(new NullToolboxTelemetry("test-session"), sentry.Sentry);
+			MethodInfo capture = typeof(ToolCatalog).GetMethod("CaptureOperationFailure", BindingFlags.Instance | BindingFlags.NonPublic)!;
+			Exception Create(string name, params object[] arguments) => (Exception)Activator.CreateInstance(typeof(ToolCatalog).GetNestedType(name, BindingFlags.NonPublic)!, arguments)!;
+			void Capture(Exception exception, string toolId) => capture.Invoke(catalog, new object?[] { exception, "tool.update", new ToolId(toolId) });
+
+			Capture(Create("ToolInUseException"), "open-tool");
+			Capture(Create("ToolInUseException"), "open-tool");
+			Capture(Create("ToolInUseException"), "other-open-tool");
+			Capture(Create("MsiPackageHashUnavailableException", "No hash."), "open-tool");
+			await sentry.FlushAsync();
+
+			Assert.Equal(3, sentry.Transport.Events.Count);
+		}
+
 		// The offer is derived by name with no file system access, and the confirmed removal repeats that name check before skipping the command.
 		// A refusal by declared name holds whatever the executable resolves to, so a resolver that cannot run never vetoes the action: here every
 		// resolution throws, yet nothing resolves, nothing starts, and the removal succeeds.

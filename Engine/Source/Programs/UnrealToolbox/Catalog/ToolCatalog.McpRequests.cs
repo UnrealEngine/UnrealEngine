@@ -18,7 +18,7 @@ namespace UnrealToolbox
 		}
 
 		// Policy refusals are expected outcomes, not faults. They are logged as warnings rather than errors and telemetry counts them apart.
-		// Only a missing MSI hash reaches Sentry, at most once per tool and session (see CaptureMissingMsiHash).
+		// Only a missing MSI hash reaches Sentry, at most once per tool and session (see CaptureOperationFailure).
 		internal static bool IsExpectedRefusal(Exception exception)
 			=> exception is McpInstallerRefusedException or MsiPackageHashUnavailableException or MsiexecCommandException;
 
