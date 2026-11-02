@@ -2268,17 +2268,19 @@ public:
 				// Checking for platform time every time is expensive as its cost adds up fast, so only do it between a configured amount of elements.
 				// This means we might overshoot the budget, but on the other hand we will keep most of the time doing actual work.
 				CurrentDataElementsCopiedSinceLastCheck++;
-				if (CurrentDataElementsCopiedSinceLastCheck > FAABBTimeSliceCVars::MinDataChunkToProcessBetweenTimeChecks)
+				if (CurrentDataElementsCopiedSinceLastCheck < FAABBTimeSliceCVars::MinDataChunkToProcessBetweenTimeChecks)
 				{
-					CurrentDataElementsCopiedSinceLastCheck = 0;
 					return bCanContinueCopy;
 				}
+				CurrentDataElementsCopiedSinceLastCheck = 0;
 
 				const double ElapseTime = FPlatformTime::Seconds() - StartSliceTimeStamp;
 
 				if (!FMath::IsNearlyZero(StartSliceTimeStamp) && ElapseTime > FAABBTimeSliceCVars::MaxProcessingTimePerSliceSeconds)
 				{
 					bCanContinueCopy = false;
+					// Reset timestamp so next call refreshes the timer.
+					StartSliceTimeStamp = 0.0;
 				}
 			}
 			else

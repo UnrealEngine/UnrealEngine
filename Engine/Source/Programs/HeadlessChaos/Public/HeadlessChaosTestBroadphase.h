@@ -23,6 +23,8 @@ namespace ChaosTest {
 
 	void AABBTreeTimesliceTest();
 
+	void AABBTreeProgressCopyTimesliceTest();
+
 	void DoForSweepIntersectCellsImpTest();
 
 	void AABBTreeDirtyGridFunctionsWithEdgeCase();
