@@ -11,6 +11,7 @@ class SExpandableArea;
 namespace UE::ControlRigEditor
 {
 class FConstraintsDisplayModeViewModel;
+class FConstraintsListViewModel;
 struct FConstraintsViewModels;
 
 /** Root widget for editing and viewing constraints in the constraints window. */
@@ -27,8 +28,17 @@ private:
 	
 	/** Widget displaying the list area. Needed to expand when something becomes selected in the list due to a user action.  */
 	TSharedPtr<SExpandableArea> ListArea;
-	
+
+	/** Queried on every list rebuild to collapse the list area when the last constraint goes and expand it when the first one arrives. */
+	TSharedPtr<FConstraintsListViewModel> ListViewModel;
+
+	/** Whether any constraint existed at the last list rebuild. Only a change of this toggles the list area, so a manual expand or collapse otherwise sticks. */
+	bool bHadAnyConstraints = false;
+
 	void OnRequestShowListArea() const;
+
+	/** Collapses or expands the list area when the world goes from having constraints to having none, or the other way around. */
+	void OnListChanged();
 };
 }
 
