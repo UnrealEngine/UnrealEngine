@@ -88,14 +88,20 @@
 #include "Sequencer/Scripting/ControlRigScriptingAccess.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/Change.h"
+#include "Misc/ITransaction.h"
 #include "HAL/FileManager.h"
 #include "UObject/Stack.h"
 #include "Misc/PackageName.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "TransformGizmoEditorSettings.h"
+#include "Sequencer/AnimationAuthoringSettings.h"
+#include "TweenSettings.h"
 #include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Sort.h"
 #include "Tools/ControlRigPose.h"
+#include "Tools/ControlRigPoseController.h"
 #include "Tools/ControlRigToolAsset.h"
 #include "ModularRig.h"
 #include "Channels/MovieSceneBoolChannel.h"
@@ -782,6 +788,13 @@ FControlRigAnimationModeSettings UControlRigSequencerEditorLibrary::GetAnimation
 	Settings.bMirrorControlsFlipTangents = EditModeSettings->bMirrorControlsFlipTangents;
 	Settings.bShowConstraints = EditModeSettings->GetConstraintVisualizationConfig().bShouldVisualize;
 	Settings.bShowInactiveConstraints = EditModeSettings->GetConstraintVisualizationConfig().bShouldVisualizeInactive;
+	Settings.bAutoKeyOnRelease = GetDefault<UAnimationAuthoringSettings>()->bAutoKeyOnRelease;
+	const UTweenSettings* TweenSettings = GetDefault<UTweenSettings>();
+	Settings.TweenNoiseAmplitude = TweenSettings->NoiseAmplitude;
+	Settings.TweenNoiseFrequency = TweenSettings->NoiseFrequency;
+	Settings.TweenWaveAmplitude = TweenSettings->WaveAmplitude;
+	Settings.TweenWavePeriodSeconds = TweenSettings->WavePeriodSeconds;
+	Settings.TweenWavePhaseOffset = TweenSettings->WaveFrequencyOffset;
 	return Settings;
 }
 
@@ -796,6 +809,18 @@ void UControlRigSequencerEditorLibrary::SetAnimationModeSettings(const FControlR
 	{
 		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetAnimationModeSettings: AxisScale %f and AxisThickness %f must be 0 or more"), Settings.AxisScale, Settings.AxisThickness));
 		return;
+	}
+	const TPair<const TCHAR*, double> TweenValues[] = {
+		{ TEXT("TweenNoiseAmplitude"), Settings.TweenNoiseAmplitude }, { TEXT("TweenNoiseFrequency"), Settings.TweenNoiseFrequency },
+		{ TEXT("TweenWaveAmplitude"), Settings.TweenWaveAmplitude }, { TEXT("TweenWavePeriodSeconds"), Settings.TweenWavePeriodSeconds },
+		{ TEXT("TweenWavePhaseOffset"), Settings.TweenWavePhaseOffset } };
+	for (const TPair<const TCHAR*, double>& TweenValue : TweenValues)
+	{
+		if (!FMath::IsFinite(TweenValue.Value))
+		{
+			UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetAnimationModeSettings: %s %f is not finite"), TweenValue.Key, TweenValue.Value));
+			return;
+		}
 	}
 
 	UControlRigEditModeSettings* EditModeSettings = GetMutableDefault<UControlRigEditModeSettings>();
@@ -821,6 +846,20 @@ void UControlRigSequencerEditorLibrary::SetAnimationModeSettings(const FControlR
 	EditModeSettings->PostEditChange();
 
 	GetMutableDefault<UTransformGizmoEditorSettings>()->SetTransformGizmoSize(Settings.TransformGizmoSize);
+
+	UAnimationAuthoringSettings* AuthoringSettings = GetMutableDefault<UAnimationAuthoringSettings>();
+	AuthoringSettings->bAutoKeyOnRelease = Settings.bAutoKeyOnRelease;
+	AuthoringSettings->SaveConfig();
+	// Broadcasts OnSettingsChange to the Control Rig track editors.
+	AuthoringSettings->PostEditChange();
+
+	UTweenSettings* TweenSettings = GetMutableDefault<UTweenSettings>();
+	TweenSettings->NoiseAmplitude = Settings.TweenNoiseAmplitude;
+	TweenSettings->NoiseFrequency = Settings.TweenNoiseFrequency;
+	TweenSettings->WaveAmplitude = Settings.TweenWaveAmplitude;
+	TweenSettings->WavePeriodSeconds = Settings.TweenWavePeriodSeconds;
+	TweenSettings->WaveFrequencyOffset = Settings.TweenWavePhaseOffset;
+	TweenSettings->SaveConfig();
 }
 
 
@@ -2034,7 +2073,10 @@ bool UControlRigSequencerEditorLibrary::SnapControlRig(ULevelSequence* LevelSequ
 	}
 	if (!Snapper.SnapIt(StartFrame, EndFrame, ChildrenToSnap, ParentToSnap, SnapSettings))
 	{
-		Scripting::RaiseError(FString::Printf(TEXT("%s: Snapping failed; check that the children and parent are valid and bound in the open sequence"), FunctionName));
+		const TCHAR* KeysOnlyHint = SnapSettings->BakingKeySettings == EBakingKeySettings::KeysOnly
+			? TEXT(". With BakingKeySettings KeysOnly only frames keyed on the children or parent between StartFrame and EndFrame are snapped; key them or use AllFrames")
+			: TEXT("");
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Snapping failed; check that the children and parent are valid and bound in the open sequence%s"), FunctionName, KeysOnlyHint));
 		return false;
 	}
 	return true;
@@ -3343,6 +3385,19 @@ static void StoreControlRigValues(UControlRig* ControlRig, int32 CurrentFrame, T
 	}
 }
 
+/**
+ * Runs a construction requested since the rig last evaluated. Called before evaluating the sequence per frame, because
+ * Evaluate_AnyThread would otherwise run it after the sequence has set the controls and reset them to their initial values.
+ */
+static void RunPendingConstruction(UControlRig* ControlRig)
+{
+	UE::TScopeLock EvaluateLock(ControlRig->GetEvaluateMutex());
+	if (ControlRig->IsConstructionRequired())
+	{
+		ControlRig->ExecuteConstructionEvents();
+	}
+}
+
 static bool LocalGetControlRigControlArrayOfValues(IMovieScenePlayer* Player, UMovieSceneSequence* MovieSceneSequence, FMovieSceneSequenceIDRef Template, FMovieSceneSequenceTransform& RootToLocalTransform,
 	UControlRig* ControlRig, const TArray<FName>& ControlNames, EMovieSceneTimeUnit TimeUnit,
 	const TArray<FFrameNumber>& InFrames, TArray<FArrayOfRigControlValues>& OutValues)
@@ -3357,6 +3412,7 @@ static bool LocalGetControlRigControlArrayOfValues(IMovieScenePlayer* Player, UM
 	{
 
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
+		RunPendingConstruction(ControlRig);
 		for (int32 Index = 0; Index < InFrames.Num(); ++Index)
 		{
 			const FFrameNumber& FrameNumber = InFrames[Index];
@@ -3537,6 +3593,7 @@ static bool LocalGetControlRigControlTransformOfValues(IMovieScenePlayer* Player
 	{
 
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
+		RunPendingConstruction(ControlRig);
 		for (int32 Index = 0; Index < InFrames.Num(); ++Index)
 		{
 			const FFrameNumber& FrameNumber = InFrames[Index];
@@ -3742,6 +3799,7 @@ bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence
 
 	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
+	RunPendingConstruction(ControlRig);
 	for (int32 Index = 0; Index < Frames.Num(); ++Index)
 	{
 		Progress.EnterProgressFrame(1);
@@ -3823,6 +3881,7 @@ static bool LocalGetControlRigControlValues(IMovieScenePlayer* Player, UMovieSce
 
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
 		OutValues.SetNum(InFrames.Num());
+		RunPendingConstruction(ControlRig);
 		for (int32 Index = 0; Index < InFrames.Num(); ++Index)
 		{
 			const FFrameNumber& FrameNumber = InFrames[Index];
@@ -6222,32 +6281,313 @@ void UControlRigSequencerEditorLibrary::ClearControlRigRotationOrderOverride(ULe
 {
 	UE::ControlRigEditor::SequencerLibraryScripting::SetRotationOrderOverride(LevelSequence, ControlRig, ControlName, TOptional<EEulerRotationOrder>(), TEXT("ClearControlRigRotationOrderOverride"));
 }
-bool UControlRigSequencerEditorLibrary::ReplaceControlRig(UMovieSceneTrack* InTrack, UControlRig* InControlRig)
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
 {
-	if (InControlRig == nullptr || InTrack == nullptr)
+	/** Returns the open Sequencer when the track's sequence is its focused sequence, otherwise null. */
+	static TSharedPtr<ISequencer> GetSequencerFocusedOnTrack(const UMovieSceneTrack* Track)
 	{
-		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ReplaceControlRig: The Control Rig and the track must not be null"));
-		return false;
-	}
-	if (UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(InTrack))
-	{
-		if (CRTrack->GetControlRig() != InControlRig)
+		TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
+		if (Sequencer.IsValid() && Sequencer->GetFocusedMovieSceneSequence() != Track->GetTypedOuter<UMovieSceneSequence>())
 		{
-			CRTrack->Modify();
-			CRTrack->ReplaceControlRig(InControlRig, true /*RecreateChannels*/);
-			UE::ControlRigEditor::SequencerLibraryScripting::CacheTrackChannelProxies(CRTrack);
+			Sequencer.Reset();
 		}
-		else
+		return Sequencer;
+	}
+
+	/** Returns the skeletal mesh component bound to the track's binding when the track's sequence is focused in Sequencer, otherwise null. */
+	static USkeletalMeshComponent* FindTrackSkeletalMeshComponent(const UMovieSceneTrack* Track)
+	{
+		const TSharedPtr<ISequencer> Sequencer = GetSequencerFocusedOnTrack(Track);
+		const UMovieScene* MovieScene = Track->GetTypedOuter<UMovieScene>();
+		FGuid BindingID;
+		if (!Sequencer.IsValid() || !MovieScene || !MovieScene->FindTrackBinding(*Track, BindingID))
 		{
-			UE::ControlRigEditor::Scripting::RaiseError(TEXT("ReplaceControlRig: That Control Rig is already on the track"));
-			return false;
+			return nullptr;
+		}
+		for (const TWeakObjectPtr<>& BoundObject : Sequencer->FindBoundObjects(BindingID, Sequencer->GetFocusedTemplateID()))
+		{
+			USkeleton* Skeleton = nullptr;
+			USkeletalMeshComponent* SkeletalMeshComponent = nullptr;
+			AcquireSkeletonAndSkelMeshCompFromObject(BoundObject.Get(), &Skeleton, &SkeletalMeshComponent);
+			if (SkeletalMeshComponent)
+			{
+				return SkeletalMeshComponent;
+			}
+		}
+		return nullptr;
+	}
+
+	/** Gives the rig a new object binding, bound to the skeletal mesh component when there is one, as AddControlRigToBinding does. */
+	static void SetControlRigObjectBinding(UControlRig* ControlRig, USkeletalMeshComponent* SkeletalMeshComponent)
+	{
+		ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
+		if (SkeletalMeshComponent)
+		{
+			ControlRig->GetObjectBinding()->BindToObject(SkeletalMeshComponent);
+			ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, SkeletalMeshComponent);
+		}
+	}
+
+	/** Moves the track editor binding and Animation Mode of the Sequencer from one rig to the other; either rig may be null. */
+	static void MoveControlRigBinding(const TSharedPtr<ISequencer>& Sequencer, UControlRig* FromControlRig, UControlRig* ToControlRig)
+	{
+		if (!Sequencer.IsValid())
+		{
+			return;
+		}
+		if (FromControlRig)
+		{
+			FromControlRig->ClearControlSelection();
+			Sequencer->ObjectImplicitlyRemoved(FromControlRig);
+		}
+		FControlRigEditMode* ControlRigEditMode = IsRunningCommandlet() ? nullptr
+			: static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+		if (ControlRigEditMode)
+		{
+			if (FromControlRig)
+			{
+				ControlRigEditMode->ReplaceControlRig(FromControlRig, ToControlRig);
+			}
+			else
+			{
+				ControlRigEditMode->AddControlRigObject(ToControlRig, Sequencer);
+			}
+		}
+		if (ToControlRig)
+		{
+			Sequencer->ObjectImplicitlyAdded(ToControlRig);
+		}
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	}
+
+	/** When the track's sequence is focused, moves the track editor binding and Animation Mode from one rig to the other. */
+	static void MoveControlRigBinding(UMovieSceneControlRigParameterTrack* Track, UControlRig* FromControlRig, UControlRig* ToControlRig)
+	{
+		MoveControlRigBinding(Track ? GetSequencerFocusedOnTrack(Track) : nullptr, FromControlRig, ToControlRig);
+	}
+
+	/**
+	 * Undo record for ReplaceTrackControlRig: once undo or redo has put a rig back on the track, rebinds the track's rig delegates and
+	 * runs MoveControlRigBinding to it. The two records of a replace share BoundControlRig so the move runs once.
+	 */
+	class FReplaceControlRigBindingChange final : public FCommandChange
+	{
+	public:
+		FReplaceControlRigBindingChange(UMovieSceneControlRigParameterTrack* InTrack, UControlRig* InOldControlRig, UControlRig* InNewControlRig,
+			const TSharedRef<TWeakObjectPtr<UControlRig>>& InBoundControlRig)
+			: WeakTrack(InTrack)
+			, WeakOldControlRig(InOldControlRig)
+			, WeakNewControlRig(InNewControlRig)
+			, BoundControlRig(InBoundControlRig)
+		{
+		}
+
+		virtual void Apply(UObject* Object) override
+		{
+			MoveBinding(WeakOldControlRig.Get(), WeakNewControlRig.Get());
+		}
+
+		virtual void Revert(UObject* Object) override
+		{
+			MoveBinding(WeakNewControlRig.Get(), WeakOldControlRig.Get());
+		}
+
+		virtual FString ToString() const override
+		{
+			return TEXT("Replace Control Rig binding");
+		}
+
+	private:
+		/** Moves the binding to ToControlRig when the track holds it and the binding is not on it yet. */
+		void MoveBinding(UControlRig* FromControlRig, UControlRig* ToControlRig)
+		{
+			UMovieSceneControlRigParameterTrack* Track = WeakTrack.Get();
+			if (Track && Track->GetControlRig() == ToControlRig && BoundControlRig->Get() != ToControlRig)
+			{
+				*BoundControlRig = ToControlRig;
+				if (FromControlRig)
+				{
+					FromControlRig->OnPreConstruction_AnyThread().RemoveAll(Track);
+					FromControlRig->OnPostConstruction_AnyThread().RemoveAll(Track);
+				}
+				Track->BindControlRigDelegates();
+				MoveControlRigBinding(Track, FromControlRig, ToControlRig);
+			}
+		}
+
+		TWeakObjectPtr<UMovieSceneControlRigParameterTrack> WeakTrack;
+		TWeakObjectPtr<UControlRig> WeakOldControlRig;
+		TWeakObjectPtr<UControlRig> WeakNewControlRig;
+		TSharedRef<TWeakObjectPtr<UControlRig>> BoundControlRig;
+	};
+
+	/**
+	 * Puts NewControlRig on the track and moves the control selection to it; when the track's sequence is focused, also moves the
+	 * Sequencer binding and Animation Mode. Inside a transaction it records the track, its sections and the binding move for undo.
+	 */
+	static void ReplaceTrackControlRig(UMovieSceneControlRigParameterTrack* Track, UControlRig* NewControlRig, bool bRecreateChannels)
+	{
+		UControlRig* OldControlRig = Track->GetControlRig();
+		UMovieScene* MovieScene = GUndo ? Track->GetTypedOuter<UMovieScene>() : nullptr;
+		const TSharedRef<TWeakObjectPtr<UControlRig>> BoundControlRig = MakeShared<TWeakObjectPtr<UControlRig>>(NewControlRig);
+		if (MovieScene)
+		{
+			// Snapshots the movie scene, then stores the binding record that undo runs after the track is restored.
+			MovieScene->Modify();
+			GUndo->StoreUndo(MovieScene, MakeUnique<FReplaceControlRigBindingChange>(Track, OldControlRig, NewControlRig, BoundControlRig));
+		}
+		const TSharedPtr<ISequencer> Sequencer = GetSequencerFocusedOnTrack(Track);
+		TArray<FName> SelectedControls;
+		if (OldControlRig)
+		{
+			SelectedControls = OldControlRig->CurrentControlSelection();
+			OldControlRig->ClearControlSelection();
+		}
+		// Bind a rig with no bound object to the track's skeletal mesh and re-run its construction with it.
+		const TSharedPtr<IControlRigObjectBinding> ObjectBinding = NewControlRig->GetObjectBinding();
+		if (!ObjectBinding.IsValid() || !ObjectBinding->GetBoundObject())
+		{
+			if (USkeletalMeshComponent* SkeletalMeshComponent = FindTrackSkeletalMeshComponent(Track))
+			{
+				SetControlRigObjectBinding(NewControlRig, SkeletalMeshComponent);
+				NewControlRig->Initialize();
+			}
+		}
+
+		Track->Modify();
+		for (UMovieSceneSection* Section : Track->GetAllSections())
+		{
+			Section->Modify();
+		}
+		Track->ReplaceControlRig(NewControlRig, bRecreateChannels);
+		// Re-run construction with the track's construction handlers bound, which apply its settings and rotation order overrides.
+		NewControlRig->RequestConstruction();
+		NewControlRig->Evaluate_AnyThread();
+		CacheTrackChannelProxies(Track);
+
+		// Binds the new rig to the track editor, which keys its control changes, and to Animation Mode.
+		MoveControlRigBinding(Sequencer, OldControlRig, NewControlRig);
+		for (const FName& ControlName : SelectedControls)
+		{
+			if (NewControlRig->FindControl(ControlName))
+			{
+				NewControlRig->SelectControl(ControlName, true);
+			}
+		}
+		if (MovieScene)
+		{
+			// Stores the binding record that redo runs after the track is restored.
+			GUndo->StoreUndo(MovieScene, MakeUnique<FReplaceControlRigBindingChange>(Track, OldControlRig, NewControlRig, BoundControlRig));
+		}
+	}
+}
+
+UControlRig* UControlRigSequencerEditorLibrary::ReplaceControlRigFromReference(UMovieSceneControlRigParameterTrack* InTrack, const FControlRigAssetStrongReference& InRef)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("ReplaceControlRigFromReference");
+
+	UMovieSceneControlRigParameterTrack* Track = RequireControlRigTrack(InTrack, true, FunctionName);
+	if (!Track)
+	{
+		return nullptr;
+	}
+	if (!InRef.IsValid() || !InRef.GetRigClass() || !InRef.GetRigClass()->IsChildOf(UControlRig::StaticClass()))
+	{
+		RaiseError(FString::Printf(TEXT("%s: The Control Rig reference is not a valid Control Rig class or asset"), FunctionName));
+		return nullptr;
+	}
+	UControlRig* OldControlRig = Track->GetControlRig();
+	const bool bIsLayered = OldControlRig && OldControlRig->IsAdditive();
+	if (bIsLayered && InRef.GetBlueprintClass() != UFKControlRig::StaticClass() && !InRef.GetSupportedEvents().Contains(FRigUnit_InverseExecution::EventName))
+	{
+		RaiseError(FString::Printf(TEXT("%s: Track '%s' is layered and '%s' has no backwards solve event"), FunctionName, *Track->GetName(), *InRef.GetName()));
+		return nullptr;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ReplaceControlRig_Transaction", "Replace Control Rig"), !GIsTransacting);
+	FString ObjectName = InRef.GetName();
+	ObjectName.RemoveFromEnd(TEXT("_C"));
+	UControlRig* NewControlRig = InRef.CreateInstance(Track, MakeUniqueObjectName(Track, InRef.GetRigClass(), FName(*ObjectName)), RF_Transactional);
+	if (!NewControlRig)
+	{
+		Transaction.Cancel();
+		RaiseError(FString::Printf(TEXT("%s: Failed to create a Control Rig instance for '%s'"), FunctionName, *ObjectName));
+		return nullptr;
+	}
+	if (UFKControlRig* FKControlRig = Cast<UFKControlRig>(NewControlRig))
+	{
+		if (const UFKControlRig* OldFKControlRig = Cast<UFKControlRig>(OldControlRig))
+		{
+			FKControlRig->SetApplyMode(OldFKControlRig->GetApplyMode());
+		}
+		else if (bIsLayered)
+		{
+			FKControlRig->SetApplyMode(EControlRigFKRigExecuteMode::Additive);
 		}
 	}
 	else
 	{
-		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ReplaceControlRig: The track is not a Control Rig track"));
+		NewControlRig->SetIsAdditive(bIsLayered);
+	}
+
+	// Binds the track binding's skeletal mesh component before Initialize, as AddControlRigToBinding does.
+	USkeletalMeshComponent* SkeletalMeshComponent = FindTrackSkeletalMeshComponent(Track);
+	SetControlRigObjectBinding(NewControlRig, SkeletalMeshComponent);
+	// Initializes class rigs, and asset rigs bound to a component (CreateInstance initialized the others).
+	if (InRef.GetBlueprintClass() || SkeletalMeshComponent)
+	{
+		NewControlRig->Initialize();
+	}
+	NewControlRig->Evaluate_AnyThread();
+
+	const bool bSourceChanged = !OldControlRig || OldControlRig->GetAssetReference() != NewControlRig->GetAssetReference();
+	ReplaceTrackControlRig(Track, NewControlRig, bSourceChanged);
+	// Names the track after the new rig, as AddControlRigToBinding does.
+	if (bSourceChanged)
+	{
+		Track->SetTrackName(FName(*ObjectName));
+		Track->SetDisplayName(FText::FromString(bIsLayered ? ObjectName + TEXT(" (Layered)") : ObjectName));
+		UControlRigSequencerEditorLibrary::MarkLayeredModeOnTrackDisplay(Track);
+	}
+	return NewControlRig;
+}
+
+bool UControlRigSequencerEditorLibrary::ReplaceControlRig(UMovieSceneTrack* InTrack, UControlRig* InControlRig)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("ReplaceControlRig");
+	if (InControlRig == nullptr || InTrack == nullptr)
+	{
+		RaiseError(TEXT("ReplaceControlRig: The Control Rig and the track must not be null"));
 		return false;
 	}
+	UMovieSceneControlRigParameterTrack* CRTrack = RequireControlRigTrack(InTrack, true, FunctionName);
+	if (!CRTrack)
+	{
+		return false;
+	}
+	const UControlRig* OldControlRig = CRTrack->GetControlRig();
+	if (OldControlRig == InControlRig)
+	{
+		RaiseError(TEXT("ReplaceControlRig: That Control Rig is already on the track"));
+		return false;
+	}
+	const UMovieSceneControlRigParameterTrack* OwnerTrack = InControlRig->GetTypedOuter<UMovieSceneControlRigParameterTrack>();
+	if (OwnerTrack && OwnerTrack != CRTrack && OwnerTrack->GetControlRig() == InControlRig)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is on another track, '%s'"), FunctionName, *InControlRig->GetName(), *OwnerTrack->GetName()));
+		return false;
+	}
+	if (OldControlRig && OldControlRig->IsAdditive() != InControlRig->IsAdditive())
+	{
+		RaiseError(FString::Printf(TEXT("%s: Track '%s' is %s but Control Rig '%s' is not"), FunctionName, *CRTrack->GetName(),
+			OldControlRig->IsAdditive() ? TEXT("layered") : TEXT("absolute"), *InControlRig->GetName()));
+		return false;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("ReplaceControlRig_Transaction", "Replace Control Rig"), !GIsTransacting);
+	ReplaceTrackControlRig(CRTrack, InControlRig, true /*bRecreateChannels*/);
 	return true;
 }
 
@@ -7884,11 +8224,45 @@ void UControlRigSequencerEditorLibrary::SelectControlRigPoseClipboardControls(bo
 	EditMode->SelectPose(bMirror, 0);
 }
 
-void UControlRigSequencerEditorLibrary::SelectAllControlRigControls()
+void UControlRigSequencerEditorLibrary::SelectAllControlRigControls(bool bAlreadySelected)
 {
-	if (FControlRigEditMode* EditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("SelectAllControlRigControls")))
+	FControlRigEditMode* EditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("SelectAllControlRigControls"));
+	if (!EditMode)
 	{
+		return;
+	}
+	const TArray<UControlRig*> ControlRigs = EditMode->GetControlRigsArray(false /*bIsVisible*/);
+	if (ControlRigs.IsEmpty())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SelectAllControlRigControls: Animation Mode has no Control Rigs"));
+		return;
+	}
+	if (bAlreadySelected)
+	{
+		const bool bHasSelectedControl = Algo::AnyOf(ControlRigs, [](const UControlRig* ControlRig)
+		{
+			return ControlRig && !ControlRig->CurrentControlSelection().IsEmpty();
+		});
+		if (!bHasSelectedControl)
+		{
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("SelectAllControlRigControls: No Control Rig in Animation Mode has a selected control"));
+			return;
+		}
 		EditMode->SelectAllControls();
+		return;
+	}
+
+	// Selects every control on every rig, as the edit mode's Select All Controls does for the rigs with a selection.
+	const FScopedTransaction Transaction(LOCTEXT("SelectAllControlRigControls_Transaction", "Select All Controls"), !GIsTransacting);
+	FControlRigPoseController Controller;
+	for (UControlRig* ControlRig : ControlRigs)
+	{
+		if (ControlRig)
+		{
+			ControlRig->Modify();
+			Controller.SavePose(ControlRig, true /*bUseAll*/, false /*bSaveValues*/);
+			Controller.SelectControls(ControlRig);
+		}
 	}
 }
 

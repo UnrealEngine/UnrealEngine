@@ -162,7 +162,10 @@ struct FControlRigSequencerControlInfo
 	ERigControlType ControlType = ERigControlType::Bool;
 };
 
-/** Animation Mode viewport display preferences, from the Control Rig edit mode and transform gizmo editor settings. */
+/**
+ * Animation Mode preferences: viewport display, from the Control Rig edit mode and transform gizmo editor settings,
+ * plus auto-key on release from the animation authoring settings and the tween tools' noise and wave settings.
+ */
 USTRUCT(BlueprintType)
 struct FControlRigAnimationModeSettings
 {
@@ -243,6 +246,30 @@ struct FControlRigAnimationModeSettings
 	/** With bShowConstraints, also draw inactive constraints. */
 	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
 	bool bShowInactiveConstraints = false;
+
+	/** Key controls when a viewport drag is released rather than while dragging. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	bool bAutoKeyOnRelease = true;
+
+	/** Largest value offset BlendToNoise applies, at full blend. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	double TweenNoiseAmplitude = 10.0;
+
+	/** BlendToNoise noise input units per frame; lower is smoother across frames. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	double TweenNoiseFrequency = 0.25;
+
+	/** Largest value offset BlendToWave applies, at full blend. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	double TweenWaveAmplitude = 10.0;
+
+	/** Seconds per BlendToWave sine cycle; 0 or less leaves the keys unchanged. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	double TweenWavePeriodSeconds = 0.25;
+
+	/** BlendToWave phase offset, in radians; the Tween Settings' Wave Frequency Offset. */
+	UPROPERTY(BlueprintReadWrite, Category = ControlRig)
+	double TweenWavePhaseOffset = 0.0;
 };
 
 /** How an anim layer blends with the layers below it. */
@@ -601,8 +628,6 @@ public:
 	* @param bIsLayeredControlRig Create a layered (additive) rig; requires the rig to have a backwards solve event, or to be an FK rig
 	* @return The found or created track
 	*/
-	// AutoCreateRefTerm on InRef lets the const-reference pin accept an inline literal, so the Control Rig
-	// reference picker (SControlRigAssetReferenceGraphPin) is shown on the pin instead of being hidden.
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write", AutoCreateRefTerm = "InRef"))
 	static UE_API UMovieSceneTrack* FindOrCreateControlRigTrackFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig = false);
 
@@ -660,9 +685,10 @@ public:
 	static UE_API FControlRigAnimationModeSettings GetAnimationModeSettings();
 
 	/**
-	* Set every Animation Mode viewport display preference and save them to the user's config. Open viewports update immediately.
+	* Set every Animation Mode preference and save them to the user's config. Open viewports update immediately.
 	* To change some preferences only, read them with GetAnimationModeSettings, edit those fields, and pass the result back.
-	* Raises a script error, changing nothing, if TransformGizmoSize is outside -10 to 150.
+	* Raises a script error, changing nothing, if TransformGizmoSize is outside -10 to 150, AxisScale or AxisThickness is negative,
+	* or a tween setting is not finite.
 	* @param Settings The preferences to apply
 	*/
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
@@ -860,7 +886,7 @@ public:
 	* @param MovieSceneSection The Control Rig section to load into
 	* @param AnimSequence The Sequence to load
 	* @param SkelMeshComp The skeletal mesh component the Control Rig is bound to; if null it is found from the section's binding, which requires the section's sequence to be focused in Sequencer
-	* @param InStartFrame Frame in the level sequence to insert the animation
+	* @param InStartFrame Frames after the playback range start to insert the animation at; ignored when the section has both a start and an end bound, where the animation starts at the section's start
 	* @param bUseCustomAnimRange If true we will load in a specific animation range from the anim sequence
 	* @param AnimStartRange  First frame of the anim sequence to load, in the anim sequence's own frames; used if bUseCustomAnimRange is true
 	* @param AnimEndRange Last frame of the anim sequence to load, in the anim sequence's own frames; used if bUseCustomAnimRange is true
@@ -1181,7 +1207,8 @@ public:
 	* @param EndFrame End of the snap
 	* @param ChildrenToSnap The children objects that snap and get keys set onto. They need to live in an active Sequencer in the level editor
 	* @param ParentToSnap The parent object to snap relative to. If animated, it needs to live in an active Sequencer in the level editor
-	* @param SnapSettings Settings to use
+	* @param SnapSettings Settings to use. With BakingKeySettings KeysOnly, the default, only frames keyed on the children or the parent
+	*                     between StartFrame and EndFrame are snapped, and it raises when there are none; AllFrames snaps every frame
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
 	* @return True if the snap succeeded
 	*/
@@ -2176,13 +2203,35 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	static UE_API void ClearControlRigRotationOrderOverride(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName);
 
-	/** Replace the Control Rig on the track with a new Control Rig. Note it will now be owned by the track
+	/** Replace the Control Rig on the track with a new Control Rig. Note it will now be owned by the track.
+	* When the track's sequence is focused in Sequencer, a rig with no bound object is bound to the track's skeletal mesh and initialized,
+	* and the new rig replaces the old one in Sequencer and Animation Mode, so setting its values keys it. The new rig is constructed with the
+	* track's settings and rotation order overrides, and the controls selected on the old rig are selected on it. One undoable step.
+	* Raises a script error if the track is not a writable Control Rig track, the rig is already on it or on another track, or one is layered
+	* and the other is not.
+	* ReplaceControlRigFromReference creates the new rig from a Control Rig class or asset.
 	* @param InControlRigTrack ControlRigTrack to replace
 	* @param NewControlRig ControlRig to put on track
-	* @return Return true if the function succeeds, false if it doesn't 
+	* @return Return true if the function succeeds, false if it doesn't
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AICallable, AIAccessMode = "Write"))
 	static UE_API bool ReplaceControlRig(UMovieSceneTrack* InControlRigTrack, UControlRig* NewControlRig);
+
+	/**
+	* Replace the Control Rig on a Control Rig track with a new rig created from a Control Rig class or asset, as
+	* FindOrCreateControlRigTrackFromReference creates one. Keys on controls the new rig also has are kept, a layered track stays layered,
+	* an FK rig keeps the old FK rig's apply mode, and the track is renamed after the new rig when it comes from a different class or asset.
+	* The new rig is constructed with the track's settings and rotation order overrides, and the controls selected on the old rig are selected on it.
+	* When the track's sequence is focused in Sequencer, the new rig is bound to the track's skeletal mesh and replaces the old one in
+	* Sequencer and Animation Mode, so it can be read and keyed at once. One undoable step.
+	* Raises a script error if the track is not a writable Control Rig track, the reference is not a Control Rig class or asset,
+	* or the track is layered and the new rig is not an FK rig and has no backwards solve event.
+	* @param InTrack The Control Rig track
+	* @param InRef The Control Rig class or asset to create the new rig from
+	* @return The new Control Rig
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API UControlRig* ReplaceControlRigFromReference(UMovieSceneControlRigParameterTrack* InTrack, const FControlRigAssetStrongReference& InRef);
 
 	/** Rename the Control Rig Channels in Sequencer to the specified new control names, which should be present on the Control Rig
 	* @param InSequence Sequence to rename controls
@@ -2758,11 +2807,13 @@ public:
 	static UE_API void SelectControlRigPoseClipboardControls(bool bMirror = false);
 
 	/**
-	* Select every control on the Control Rigs in Animation Mode, as Select All Controls does.
-	* Raises a script error if Animation Mode is not active.
+	* Select every control on the Control Rigs in Animation Mode.
+	* Raises a script error if Animation Mode is not active or has no Control Rigs, or if bAlreadySelected is true and no Control Rig
+	* in it has a selected control.
+	* @param bAlreadySelected If true, only select on the Control Rigs that already have a selected control, as the Select All Controls command does
 	*/
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
-	static UE_API void SelectAllControlRigControls();
+	static UE_API void SelectAllControlRigControls(bool bAlreadySelected = false);
 
 	/**
 	* Create a pose asset from a Control Rig's controls, as the Pose Library's Create Pose does; a unique name is used if the asset exists.

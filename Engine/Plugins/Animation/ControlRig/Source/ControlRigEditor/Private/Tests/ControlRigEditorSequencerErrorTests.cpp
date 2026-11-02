@@ -155,6 +155,8 @@ bool FControlRigEditorSequencerArgumentsTest::RunTest(const FString& Parameters)
 		[]() { UControlRigSequencerEditorLibrary::RecreateControlRigWithNewSettings(nullptr, {}); });
 	Expect(TEXT("ReplaceControlRig"), TEXT("ReplaceControlRig: The Control Rig and the track must not be null"),
 		[]() { UControlRigSequencerEditorLibrary::ReplaceControlRig(nullptr, nullptr); });
+	Expect(TEXT("ReplaceControlRigFromReference"), TEXT("ReplaceControlRigFromReference: The track is null"),
+		[]() { UControlRigSequencerEditorLibrary::ReplaceControlRigFromReference(nullptr, FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass()))); });
 	Expect(TEXT("DeleteTimeWarp"), TEXT("DeleteTimeWarp: The section is null"),
 		[]() { UControlRigSequencerEditorLibrary::DeleteTimeWarp(nullptr); });
 	Expect(TEXT("GetConstraintsForHandle"), TEXT("GetConstraintsForHandle: The world is null"),

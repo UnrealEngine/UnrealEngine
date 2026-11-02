@@ -19,6 +19,8 @@
 #include "Tools/ControlRigPose.h"
 #include "Transform/TransformConstraint.h"
 
+#include <limits>
+
 namespace UE::ControlRigEditor::Tests::AnimationMode
 {
 	bool IsNearlyEqual(const FTransform& InA, const FTransform& InB)
@@ -497,6 +499,20 @@ bool FControlRigEditorSequencerPosesTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Join(Errors, TEXT(" | ")));
 	}
 
+	Errors = CaptureScriptErrors([]()
+	{
+		UControlRigSequencerEditorLibrary::ClearSelection();
+		UControlRigSequencerEditorLibrary::SelectAllControlRigControls(true /*bAlreadySelected*/);
+	});
+	TestTrue(TEXT("Select All on already selected rigs with no control selected raises"), IsSingleError(Errors, TEXT("No Control Rig in Animation Mode has a selected control")));
+	Errors = CaptureScriptErrors([]()
+	{
+		UControlRigSequencerEditorLibrary::ClearSelection();
+		UControlRigSequencerEditorLibrary::SelectAllControlRigControls();
+	});
+	TestEqual(TEXT("Select All with no control selected raises nothing"), Errors.Num(), 0);
+	TestTrue(TEXT("Select All with no control selected selects the controls"), ControlRig->IsControlSelected(HandL) && ControlRig->IsControlSelected(HandR));
+
 	Errors = CaptureScriptErrors([ControlRig]() { UControlRigSequencerEditorLibrary::CreateControlRigPoseAsset(ControlRig, TEXT("not a path"), TEXT("Pose"), true); });
 	TestTrue(TEXT("An invalid pose asset path raises"), IsSingleError(Errors, TEXT("is not a valid asset path")));
 	Errors = CaptureScriptErrors([ControlRig]() { UControlRigSequencerEditorLibrary::PasteControlRigPoseAsset(nullptr, ControlRig); });
@@ -692,6 +708,12 @@ bool FControlRigEditorSequencerControlsVisibilityAndToolsTest::RunTest(const FSt
 	Changed.bMirrorControlsFlipTangents = !Original.bMirrorControlsFlipTangents;
 	Changed.bShowConstraints = !Original.bShowConstraints;
 	Changed.bShowInactiveConstraints = !Original.bShowInactiveConstraints;
+	Changed.bAutoKeyOnRelease = !Original.bAutoKeyOnRelease;
+	Changed.TweenNoiseAmplitude = Original.TweenNoiseAmplitude + 1.0;
+	Changed.TweenNoiseFrequency = Original.TweenNoiseFrequency + 0.5;
+	Changed.TweenWaveAmplitude = Original.TweenWaveAmplitude + 2.0;
+	Changed.TweenWavePeriodSeconds = Original.TweenWavePeriodSeconds + 0.5;
+	Changed.TweenWavePhaseOffset = Original.TweenWavePhaseOffset + 0.25;
 	Errors = CaptureScriptErrors([&Changed]() { UControlRigSequencerEditorLibrary::SetAnimationModeSettings(Changed); });
 	TestEqual(TEXT("Setting the settings raises nothing"), Errors.Num(), 0);
 	const FControlRigAnimationModeSettings ReadBack = UControlRigSequencerEditorLibrary::GetAnimationModeSettings();
@@ -708,10 +730,26 @@ bool FControlRigEditorSequencerControlsVisibilityAndToolsTest::RunTest(const FSt
 	TestEqual(TEXT("Mirror flip tangents reads back"), ReadBack.bMirrorControlsFlipTangents, Changed.bMirrorControlsFlipTangents);
 	TestEqual(TEXT("Show constraints reads back"), ReadBack.bShowConstraints, Changed.bShowConstraints);
 	TestEqual(TEXT("Show inactive constraints reads back"), ReadBack.bShowInactiveConstraints, Changed.bShowInactiveConstraints);
+	TestEqual(TEXT("Auto key on release reads back"), ReadBack.bAutoKeyOnRelease, Changed.bAutoKeyOnRelease);
+	TestEqual(TEXT("Tween noise amplitude reads back"), ReadBack.TweenNoiseAmplitude, Changed.TweenNoiseAmplitude, 1.e-6);
+	TestEqual(TEXT("Tween noise frequency reads back"), ReadBack.TweenNoiseFrequency, Changed.TweenNoiseFrequency, 1.e-6);
+	TestEqual(TEXT("Tween wave amplitude reads back"), ReadBack.TweenWaveAmplitude, Changed.TweenWaveAmplitude, 1.e-6);
+	TestEqual(TEXT("Tween wave period reads back"), ReadBack.TweenWavePeriodSeconds, Changed.TweenWavePeriodSeconds, 1.e-6);
+	TestEqual(TEXT("Tween wave phase offset reads back"), ReadBack.TweenWavePhaseOffset, Changed.TweenWavePhaseOffset, 1.e-6);
 	FControlRigAnimationModeSettings Invalid = Original;
 	Invalid.AxisScale = -1.0f;
 	Errors = CaptureScriptErrors([&Invalid]() { UControlRigSequencerEditorLibrary::SetAnimationModeSettings(Invalid); });
 	TestTrue(TEXT("A negative axis scale raises"), IsSingleError(Errors, TEXT("must be 0 or more")));
+	FControlRigAnimationModeSettings InvalidTween = Changed;
+	InvalidTween.TweenNoiseAmplitude = std::numeric_limits<double>::quiet_NaN();
+	InvalidTween.bAutoKeyOnRelease = !Changed.bAutoKeyOnRelease;
+	Errors = CaptureScriptErrors([&InvalidTween]() { UControlRigSequencerEditorLibrary::SetAnimationModeSettings(InvalidTween); });
+	TestTrue(TEXT("A non-finite tween setting raises and names it"), IsSingleError(Errors, TEXT("TweenNoiseAmplitude")));
+	TestEqual(TEXT("A rejected setting changes nothing"), UControlRigSequencerEditorLibrary::GetAnimationModeSettings().bAutoKeyOnRelease, Changed.bAutoKeyOnRelease);
+	FControlRigAnimationModeSettings ZeroWavePeriod = Changed;
+	ZeroWavePeriod.TweenWavePeriodSeconds = 0.0;
+	Errors = CaptureScriptErrors([&ZeroWavePeriod]() { UControlRigSequencerEditorLibrary::SetAnimationModeSettings(ZeroWavePeriod); });
+	TestEqual(TEXT("A zero tween wave period is accepted"), Errors.Num(), 0);
 	return true;
 }
 

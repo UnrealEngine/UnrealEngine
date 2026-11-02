@@ -16,6 +16,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Rigs/RigHierarchy.h"
+#include "Templates/UnrealTemplate.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
 
 namespace UE::ControlRigEditor::Tests::OverridesAndLinks
@@ -415,6 +416,8 @@ bool FControlRigEditorSequencerAutoBakeWithAnimSequencesTest::RunTest(const FStr
 	SecondAnim->SetSkeleton(Skeleton);
 	ThirdAnim->SetSkeleton(Skeleton);
 	OtherSkeletonAnim->SetSkeleton(OtherSkeleton);
+	// Turns off the Persona "Allow Incompatible Skeleton Selection" preference for this test.
+	TGuardValue<FAreAllSkeletonsCompatible> AllSkeletonsCompatibleGuard(USkeleton::AreAllSkeletonsCompatibleDelegate, FAreAllSkeletonsCompatible());
 	const FMovieSceneBindingProxy& FirstBinding = Fixture.Binding;
 	const FMovieSceneBindingProxy& SecondBinding = Second.Binding;
 	const auto HasNoLinks = [&FirstBinding, &SecondBinding]()

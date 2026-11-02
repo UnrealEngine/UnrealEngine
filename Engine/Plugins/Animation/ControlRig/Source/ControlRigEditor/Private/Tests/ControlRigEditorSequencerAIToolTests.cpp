@@ -62,7 +62,7 @@ namespace UE::ControlRigEditor::Tests
 			"RenameControlRigPoseAssetControl", "GetControlRigControlsVisible", "SetControlRigControlsVisible", "SetAnimationModeToolOpen", "IsAnimationModeToolOpen",
 			"SetActorWorldTransform", "SetActorWorldTransforms", "GetControlRigOverrides", "SetControlRigOverride", "RemoveControlRigOverride",
 			"DeleteControlRigControlKeys", "ResetControlRigControlsToDefault", "GetFKControlRigActiveControls", "SetFKControlRigControlsActive",
-			"GetLinkedAnimSequences", "SetLinkedAnimSequenceSettings", "UnlinkAnimSequence", "RebakeLinkedAnimSequences"
+			"GetLinkedAnimSequences", "SetLinkedAnimSequenceSettings", "UnlinkAnimSequence", "RebakeLinkedAnimSequences", "ReplaceControlRigFromReference"
 		};
 		return Names;
 	}
@@ -134,7 +134,7 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	}
 
 	TestEqual(TEXT("Every read tool exists"), ReadCount, ReadNames.Num());
-	TestEqual(TEXT("AI tool count"), ToolCount, 229);
+	TestEqual(TEXT("AI tool count"), ToolCount, 230);
 
 	for (const FName& Name : UnexposedNames)
 	{

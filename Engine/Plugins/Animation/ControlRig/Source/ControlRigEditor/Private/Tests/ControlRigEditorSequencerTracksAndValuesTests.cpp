@@ -9,6 +9,7 @@
 #include "Misc/AutomationTest.h"
 #include "Rigs/RigHierarchy.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
+#include "Units/Execution/RigUnit_InverseExecution.h"
 
 namespace UE::ControlRigEditor::Tests
 {
@@ -162,6 +163,186 @@ bool FControlRigEditorSequencerValuesTest::RunTest(const FString& Parameters)
 		UControlRigSequencerEditorLibrary::GetControlValues(Fixture.Sequence.Get(), Fixture.ControlRig, { Fixture.ControlName }, {});
 	});
 	TestTrue(TEXT("Batch reads with no frames raise"), IsSingleError(Errors, TEXT("Frames is empty")));
+	return true;
+}
+
+namespace UE::ControlRigEditor::Tests::ReplaceRig
+{
+	/** True when any of the control's first three float channels on the fixture section has a key at a display rate frame. */
+	bool HasKeyAt(const FControlRigSequenceFixture& InFixture, FName InControl, int32 InDisplayFrame)
+	{
+		const FChannelMapInfo* ChannelInfo = InFixture.Section->ControlChannelMap.Find(InControl);
+		TArrayView<FMovieSceneFloatChannel*> Channels = InFixture.Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+		const UMovieScene* MovieScene = InFixture.Sequence->GetMovieScene();
+		const FFrameNumber Tick = FFrameRate::TransformTime(FFrameTime(InDisplayFrame), MovieScene->GetDisplayRate(), MovieScene->GetTickResolution()).RoundToFrame();
+		for (int32 Offset = 0; ChannelInfo && Offset < 3; ++Offset)
+		{
+			const int32 ChannelIndex = ChannelInfo->ChannelIndex + Offset;
+			if (Channels.IsValidIndex(ChannelIndex) && Channels[ChannelIndex]->GetData().FindKey(Tick) != INDEX_NONE)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerReplaceControlRigTest,
+	"AI.ControlRigEditorSequencer.ReplaceControlRig",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerReplaceControlRigTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::ReplaceRig;
+	const TPair<USkeletalMesh*, UObject*> MeshAndRig = LoadBasicControlsMeshAndRig();
+	if (!MeshAndRig.Key)
+	{
+		AddWarning(TEXT("The BasicIKChain mesh and BasicControls_CtrlRig do not load; skipping"));
+		return true;
+	}
+	const FControlRigAssetStrongReference RigReference(MeshAndRig.Value);
+	FControlRigSequenceFixture Fixture(MeshAndRig.Key, RigReference);
+	if (!TestTrue(TEXT("Fixture is open with the BasicControls Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	ULevelSequence* Sequence = Fixture.Sequence.Get();
+	const FName Box(TEXT("Box"));
+	if (!TestNotNull(TEXT("BasicControls_CtrlRig has a Box control"), Fixture.ControlRig->FindControl(Box)))
+	{
+		return false;
+	}
+
+	const auto IsInAnimationMode = [](const UControlRig* InControlRig)
+	{
+		const FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+		return EditMode && EditMode->GetControlRigsArray(false).Contains(InControlRig);
+	};
+	TArray<FString> Errors = CaptureScriptErrors([this, &Fixture, &RigReference, Sequence, Box, IsInAnimationMode]()
+	{
+		UControlRigSequencerEditorLibrary::SetLocalControlRigTransform(Sequence, Fixture.ControlRig, Box, FFrameNumber(10), FTransform(FVector(5.0, 6.0, 7.0)));
+		UControlRigSequencerEditorLibrary::SelectControlRigControls(Fixture.ControlRig, { Box });
+		UControlRig* NewControlRig = UControlRigSequencerEditorLibrary::ReplaceControlRigFromReference(Fixture.Track, RigReference);
+		TestNotNull(TEXT("Replacing from a reference returns a new rig"), NewControlRig);
+		if (!NewControlRig || !TestTrue(TEXT("Replacing from a reference puts a new rig on the track"),
+			NewControlRig != Fixture.ControlRig && Fixture.Track->GetControlRig() == NewControlRig))
+		{
+			return;
+		}
+		TestNotNull(TEXT("The new rig's controls exist at once"), NewControlRig->FindControl(Box));
+		TestTrue(TEXT("The old rig's selection moves to the new rig"), NewControlRig->IsControlSelected(Box) && !Fixture.ControlRig->IsControlSelected(Box));
+		const FTransform Kept = UControlRigSequencerEditorLibrary::GetLocalControlRigTransform(Sequence, NewControlRig, Box, FFrameNumber(10));
+		TestTrue(TEXT("The keyed value is kept"), Kept.GetLocation().Equals(FVector(5.0, 6.0, 7.0), 0.01));
+		UControlRigSequencerEditorLibrary::SetLocalControlRigTransform(Sequence, NewControlRig, Box, FFrameNumber(20), FTransform(FVector(8.0, 9.0, 10.0)));
+		TestTrue(TEXT("Setting a value on the rig from ReplaceControlRigFromReference keys it"), HasKeyAt(Fixture, Box, 20));
+
+		UControlRig* PassedControlRig = RigReference.CreateInstance(Fixture.Track);
+		PassedControlRig->Initialize();
+		TestTrue(TEXT("ReplaceControlRig succeeds"), UControlRigSequencerEditorLibrary::ReplaceControlRig(Fixture.Track, PassedControlRig));
+
+		// Undo puts the previous rig back on the track and in Animation Mode; redo puts the passed rig back.
+		GEditor->UndoTransaction();
+		TestTrue(TEXT("Undo puts the previous rig back on the track"), Fixture.Track->GetControlRig() == NewControlRig);
+		TestTrue(TEXT("Undo puts the previous rig back in Animation Mode"), IsInAnimationMode(NewControlRig) && !IsInAnimationMode(PassedControlRig));
+		GEditor->RedoTransaction();
+		TestTrue(TEXT("Redo puts the passed rig back on the track"), Fixture.Track->GetControlRig() == PassedControlRig);
+		TestTrue(TEXT("Redo puts the passed rig back in Animation Mode"), IsInAnimationMode(PassedControlRig) && !IsInAnimationMode(NewControlRig));
+		UControlRigSequencerEditorLibrary::SetLocalControlRigTransform(Sequence, PassedControlRig, Box, FFrameNumber(30), FTransform(FVector(1.0, 2.0, 3.0)));
+		TestTrue(TEXT("Setting a value on the rig passed to ReplaceControlRig keys it"), HasKeyAt(Fixture, Box, 30));
+	});
+	if (!TestEqual(TEXT("Replacing the rig raises nothing"), Errors.Num(), 0))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+	}
+
+	// A rig on another track raises and leaves the track's rig.
+	FBoundSkeletalCube Other(Fixture, FTransform(FVector(100.0, 0.0, 0.0)));
+	const FControlRigAssetStrongReference FKReference{ TSubclassOf<UControlRig>(UFKControlRig::StaticClass()) };
+	const UMovieSceneControlRigParameterTrack* OtherTrack = Other.IsValid() ? Cast<UMovieSceneControlRigParameterTrack>(
+		UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrackFromReference(Fixture.World, Sequence, FKReference, Other.Binding)) : nullptr;
+	TestNotNull(TEXT("A second actor has a Control Rig track"), OtherTrack);
+	if (OtherTrack && TestNotNull(TEXT("The second track has an FK Control Rig"), OtherTrack->GetControlRig()))
+	{
+		const UControlRig* RigBefore = Fixture.Track->GetControlRig();
+		Errors = CaptureScriptErrors([&Fixture, OtherTrack]()
+		{
+			UControlRigSequencerEditorLibrary::ReplaceControlRig(Fixture.Track, OtherTrack->GetControlRig());
+		});
+		TestTrue(TEXT("A rig on another track raises"), IsSingleError(Errors, TEXT("is on another track")));
+		TestTrue(TEXT("The track keeps its rig"), Fixture.Track->GetControlRig() == RigBefore);
+	}
+
+	// A track with no rig gets the new rig in Animation Mode.
+	Fixture.Track->ReplaceControlRig(nullptr, true);
+	Errors = CaptureScriptErrors([this, &Fixture, &RigReference, IsInAnimationMode]()
+	{
+		UControlRig* NewControlRig = UControlRigSequencerEditorLibrary::ReplaceControlRigFromReference(Fixture.Track, RigReference);
+		TestTrue(TEXT("A track with no rig gets the new rig"), NewControlRig && Fixture.Track->GetControlRig() == NewControlRig);
+		TestTrue(TEXT("The rig replacing no rig is in Animation Mode"), IsInAnimationMode(NewControlRig));
+	});
+	if (!TestEqual(TEXT("Replacing no rig raises nothing"), Errors.Num(), 0))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerReplaceControlRigLayeredTest,
+	"AI.ControlRigEditorSequencer.ReplaceControlRigLayered",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerReplaceControlRigLayeredTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	FControlRigSequenceFixture Fixture;
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	const FControlRigAssetStrongReference FKReference{ TSubclassOf<UControlRig>(UFKControlRig::StaticClass()) };
+
+	TArray<FString> Errors = CaptureScriptErrors([this, &Fixture, &FKReference]()
+	{
+		UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(Fixture.Track, true);
+		UControlRig* NewControlRig = UControlRigSequencerEditorLibrary::ReplaceControlRigFromReference(Fixture.Track, FKReference);
+		TestTrue(TEXT("A layered track stays layered after replacing its rig"), NewControlRig && UControlRigSequencerEditorLibrary::IsLayeredControlRig(NewControlRig));
+	});
+	if (!TestEqual(TEXT("Replacing a layered track's rig raises nothing"), Errors.Num(), 0))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+	}
+
+	UControlRig* ControlRigBefore = Fixture.Track->GetControlRig();
+	Errors = CaptureScriptErrors([&Fixture]()
+	{
+		UControlRigSequencerEditorLibrary::ReplaceControlRigFromReference(Fixture.Track, FControlRigAssetStrongReference());
+	});
+	TestTrue(TEXT("An empty reference raises"), IsSingleError(Errors, TEXT("is not a valid Control Rig class or asset")));
+	TestEqual(TEXT("A rejected replace leaves the track's rig"), Fixture.Track->GetControlRig(), ControlRigBefore);
+
+	UControlRig* AbsoluteControlRig = FKReference.CreateInstance(Fixture.Track);
+	Errors = CaptureScriptErrors([&Fixture, AbsoluteControlRig]()
+	{
+		UControlRigSequencerEditorLibrary::ReplaceControlRig(Fixture.Track, AbsoluteControlRig);
+	});
+	TestTrue(TEXT("Putting an absolute rig on a layered track raises"), IsSingleError(Errors, TEXT("is layered but Control Rig")));
+	TestEqual(TEXT("The absolute rig is not put on the track"), Fixture.Track->GetControlRig(), ControlRigBefore);
+
+	const TPair<USkeletalMesh*, UObject*> MeshAndRig = LoadBasicControlsMeshAndRig();
+	if (MeshAndRig.Value)
+	{
+		const FControlRigAssetStrongReference BasicReference(MeshAndRig.Value);
+		if (!BasicReference.GetSupportedEvents().Contains(FRigUnit_InverseExecution::EventName))
+		{
+			Errors = CaptureScriptErrors([&Fixture, &BasicReference]()
+			{
+				UControlRigSequencerEditorLibrary::ReplaceControlRigFromReference(Fixture.Track, BasicReference);
+			});
+			TestTrue(TEXT("Replacing a layered track's rig with one that has no backwards solve raises"), IsSingleError(Errors, TEXT("has no backwards solve event")));
+			TestEqual(TEXT("The rejected rig is not put on the track"), Fixture.Track->GetControlRig(), ControlRigBefore);
+		}
+	}
 	return true;
 }
 
