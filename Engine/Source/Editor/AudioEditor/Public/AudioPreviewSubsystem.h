@@ -57,6 +57,14 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
 	UE_API bool IsPreviewing() const;
 
+	/** Returns the sound playing on the editor preview voice, whether a script, the Content Browser or an editor UI sound started it, or None when nothing is previewing. While one Sound Cue node previews, returns its Sound Cue. Also None when the sound is in a folder this editor hides. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API USoundBase* GetPreviewSound() const;
+
+	/** Returns the Sound Cue node playing on the editor preview voice, or None when a whole sound, or nothing, is previewing, or when its Sound Cue is in a folder this editor hides. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API USoundNode* GetPreviewSoundCueNode() const;
+
 	/** Completes when the current preview finishes, is stopped or is replaced by another preview; completes at once if nothing is previewing. Fails after TimeoutSeconds, which must be positive. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
 	UE_API UAsyncFunctionResultVoid* WaitForPreviewToFinishAsync(double TimeoutSeconds = 30.0);

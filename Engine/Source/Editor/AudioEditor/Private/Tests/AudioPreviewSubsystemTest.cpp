@@ -456,6 +456,89 @@ void FAudioPreviewSubsystemSpec::Define()
 		});
 	});
 
+	Describe(TEXT("Read-back"), [this]()
+	{
+		It(TEXT("reports nothing when nothing is previewing"), [this]()
+		{
+			Subsystem->StopPreview();
+			TestNull(TEXT("GetPreviewSound"), Subsystem->GetPreviewSound());
+			TestNull(TEXT("GetPreviewSoundCueNode"), Subsystem->GetPreviewSoundCueNode());
+		});
+
+		It(TEXT("reports a previewed sound"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			USoundWave* SineWave = LoadSineWave();
+			Subsystem->PreviewSound(SineWave);
+			TestEqual(TEXT("GetPreviewSound"), Subsystem->GetPreviewSound(), static_cast<USoundBase*>(SineWave));
+			TestNull(TEXT("GetPreviewSoundCueNode"), Subsystem->GetPreviewSoundCueNode());
+		});
+
+		It(TEXT("reports a previewed Sound Cue node and its Sound Cue"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			USoundCue* SoundCue = NewSoundCue(true /* bLooping */);
+			if (!SoundCue)
+			{
+				return;
+			}
+			USoundNode* Player = SoundCue->FirstNode;
+			Subsystem->PreviewSoundCueNode(SoundCue, Player);
+			TestEqual(TEXT("GetPreviewSound"), Subsystem->GetPreviewSound(), static_cast<USoundBase*>(SoundCue));
+			TestEqual(TEXT("GetPreviewSoundCueNode"), Subsystem->GetPreviewSoundCueNode(), Player);
+		});
+
+		It(TEXT("reports a whole Sound Cue without a node"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			USoundCue* SoundCue = NewSoundCue(true /* bLooping */);
+			if (!SoundCue)
+			{
+				return;
+			}
+			Subsystem->PreviewSound(SoundCue);
+			TestEqual(TEXT("GetPreviewSound"), Subsystem->GetPreviewSound(), static_cast<USoundBase*>(SoundCue));
+			TestNull(TEXT("GetPreviewSoundCueNode"), Subsystem->GetPreviewSoundCueNode());
+		});
+
+		It(TEXT("reports a sound the Content Browser started previewing"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			USoundWave* SineWave = LoadSineWave();
+			GEditor->PlayPreviewSound(SineWave);
+			TestEqual(TEXT("GetPreviewSound"), Subsystem->GetPreviewSound(), static_cast<USoundBase*>(SineWave));
+		});
+
+		It(TEXT("reports nothing once the preview stops"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			USoundCue* SoundCue = NewSoundCue(true /* bLooping */);
+			if (!SoundCue)
+			{
+				return;
+			}
+			Subsystem->PreviewSoundCueNode(SoundCue, SoundCue->FirstNode);
+			Subsystem->StopPreview();
+			TestNull(TEXT("GetPreviewSound"), Subsystem->GetPreviewSound());
+			TestNull(TEXT("GetPreviewSoundCueNode"), Subsystem->GetPreviewSoundCueNode());
+		});
+	});
+
 	Describe(TEXT("Asset permissions"), [this]()
 	{
 		It(TEXT("reject previewing a sound in a hidden folder"), [this]()
@@ -471,6 +554,28 @@ void FAudioPreviewSubsystemSpec::Define()
 			TestTrue(TEXT("PreviewSound raises"), CaptureErrors([this, SoundCue]() { Subsystem->PreviewSound(SoundCue); }).Contains(TEXT("PreviewSound: ")));
 			TestTrue(TEXT("PreviewSoundCueNode raises"), CaptureErrors([this, SoundCue]() { Subsystem->PreviewSoundCueNode(SoundCue, SoundCue->FirstNode); }).Contains(TEXT("PreviewSoundCueNode: ")));
 			TestFalse(TEXT("IsPreviewing"), Subsystem->IsPreviewing());
+		});
+
+		It(TEXT("report nothing for a sound in a hidden folder, without naming it"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			USoundCue* SoundCue = NewSoundCue(true /* bLooping */);
+			if (!SoundCue)
+			{
+				return;
+			}
+			Subsystem->PreviewSoundCueNode(SoundCue, SoundCue->FirstNode);
+			GetAssetTools().GetFolderPermissionList()->AddDenyListItem(PermissionOwner, TestFolder);
+
+			USoundBase* Sound = nullptr;
+			USoundNode* Node = nullptr;
+			TestTrue(TEXT("GetPreviewSound is silent"), CaptureErrors([this, &Sound]() { Sound = Subsystem->GetPreviewSound(); }).IsEmpty());
+			TestTrue(TEXT("GetPreviewSoundCueNode is silent"), CaptureErrors([this, &Node]() { Node = Subsystem->GetPreviewSoundCueNode(); }).IsEmpty());
+			TestNull(TEXT("GetPreviewSound"), Sound);
+			TestNull(TEXT("GetPreviewSoundCueNode"), Node);
 		});
 	});
 }

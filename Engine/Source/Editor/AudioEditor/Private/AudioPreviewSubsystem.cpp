@@ -22,6 +22,13 @@ namespace UE::Audio::AudioPreviewSubsystem::Private
 		return GEditor ? GEditor->GetPreviewAudioComponent() : nullptr;
 	}
 
+	// A node preview plays the editor's transient Sound Cue, rooted at a node that still belongs to its own Sound Cue.
+	USoundNode* GetPreviewedNode(const UAudioComponent& PreviewComponent)
+	{
+		const USoundCue* PlayingCue = Cast<USoundCue>(PreviewComponent.Sound);
+		return PlayingCue && PlayingCue == GEditor->PreviewSoundCue ? ToRawPtr(PlayingCue->FirstNode) : nullptr;
+	}
+
 	bool CheckSoundAcceptsParameter(const TCHAR* FunctionName, const USoundBase& Sound, const FAudioParameter& Parameter, const TCHAR* ParameterTypeName)
 	{
 		using namespace UE::Audio::EditorScripting;
@@ -155,6 +162,40 @@ bool UAudioPreviewSubsystem::IsPreviewing() const
 
 	const UAudioComponent* PreviewComponent = GetPreviewComponent();
 	return PreviewComponent && PreviewComponent->IsPlaying();
+}
+
+USoundBase* UAudioPreviewSubsystem::GetPreviewSound() const
+{
+	using namespace UE::Audio::AudioPreviewSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	const UAudioComponent* PreviewComponent = GetPreviewComponent();
+	if (!PreviewComponent || !PreviewComponent->IsPlaying())
+	{
+		return nullptr;
+	}
+
+	USoundBase* Sound = PreviewComponent->Sound;
+	if (const USoundNode* Node = GetPreviewedNode(*PreviewComponent))
+	{
+		Sound = Node->GetTypedOuter<USoundCue>();
+	}
+	return Sound && CanReadAsset(Sound) ? Sound : nullptr;
+}
+
+USoundNode* UAudioPreviewSubsystem::GetPreviewSoundCueNode() const
+{
+	using namespace UE::Audio::AudioPreviewSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	const UAudioComponent* PreviewComponent = GetPreviewComponent();
+	if (!PreviewComponent || !PreviewComponent->IsPlaying())
+	{
+		return nullptr;
+	}
+
+	USoundNode* Node = GetPreviewedNode(*PreviewComponent);
+	return Node && CanReadAsset(Node) ? Node : nullptr;
 }
 
 UAsyncFunctionResultVoid* UAudioPreviewSubsystem::WaitForPreviewToFinishAsync(double TimeoutSeconds)
