@@ -80,7 +80,7 @@ namespace AudioModulationInsights::QueryLibraryTestsPrivate
 } // namespace AudioModulationInsights::QueryLibraryTestsPrivate
 
 
-BEGIN_DEFINE_SPEC(FAudioModulationInsightsQueryLibrarySpec, "AudioModulationInsights.Queries.Library", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioModulationInsightsQueryLibrarySpec, "Audio.ModulationInsights.Queries.Library", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	UAudioInsightsQuerySubsystem* Subsystem = nullptr;
 	UObject* Library = nullptr;
 END_DEFINE_SPEC(FAudioModulationInsightsQueryLibrarySpec)

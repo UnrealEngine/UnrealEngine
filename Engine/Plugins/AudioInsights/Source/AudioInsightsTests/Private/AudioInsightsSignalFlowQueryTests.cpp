@@ -69,7 +69,7 @@ namespace UE::Audio::Insights::SignalFlowQueryTestsPrivate
 } // namespace UE::Audio::Insights::SignalFlowQueryTestsPrivate
 
 
-BEGIN_DEFINE_SPEC(FAudioInsightsSignalFlowQuerySpec, "AudioInsights.Queries.SignalFlow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioInsightsSignalFlowQuerySpec, "Audio.Insights.Queries.SignalFlow", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FAudioInsightsSignalFlowQuerySpec)
 
 void FAudioInsightsSignalFlowQuerySpec::Define()

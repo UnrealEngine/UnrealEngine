@@ -61,7 +61,7 @@ namespace UE::Audio::Insights::QueryTestsPrivate
 } // namespace UE::Audio::Insights::QueryTestsPrivate
 
 
-BEGIN_DEFINE_SPEC(FAudioInsightsQuerySpec, "AudioInsights.Queries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioInsightsQuerySpec, "Audio.Insights.Queries", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FAudioInsightsQuerySpec)
 
 void FAudioInsightsQuerySpec::Define()

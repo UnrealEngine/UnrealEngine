@@ -66,7 +66,7 @@ namespace UE::Audio::Insights::QuerySubsystemTestsPrivate
 } // namespace UE::Audio::Insights::QuerySubsystemTestsPrivate
 
 
-BEGIN_DEFINE_SPEC(FAudioInsightsQuerySubsystemSpec, "AudioInsights.Queries.Subsystem", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioInsightsQuerySubsystemSpec, "Audio.Insights.Queries.Subsystem", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	UAudioInsightsQuerySubsystem* Subsystem = nullptr;
 END_DEFINE_SPEC(FAudioInsightsQuerySubsystemSpec)
 

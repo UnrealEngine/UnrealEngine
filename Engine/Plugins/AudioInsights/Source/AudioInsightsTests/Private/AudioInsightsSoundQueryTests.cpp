@@ -25,7 +25,7 @@ namespace UE::Audio::Insights::SoundQueryTestsPrivate
 } // namespace UE::Audio::Insights::SoundQueryTestsPrivate
 
 
-BEGIN_DEFINE_SPEC(FAudioInsightsSoundQuerySpec, "AudioInsights.Queries.Sounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioInsightsSoundQuerySpec, "Audio.Insights.Queries.Sounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	void TestCombinedPoints(const TCHAR* InWhat, const EAudioInsightsSoundParameter InParameter, const float InFirstValue, const float InSecondValue);
 END_DEFINE_SPEC(FAudioInsightsSoundQuerySpec)
 

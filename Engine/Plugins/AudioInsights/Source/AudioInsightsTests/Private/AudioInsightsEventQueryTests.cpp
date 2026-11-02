@@ -15,7 +15,7 @@ namespace UE::Audio::Insights::EventQueryTestsPrivate
 } // namespace UE::Audio::Insights::EventQueryTestsPrivate
 
 
-BEGIN_DEFINE_SPEC(FAudioInsightsAudioEventQuerySpec, "AudioInsights.Queries.AudioEvents", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioInsightsAudioEventQuerySpec, "Audio.Insights.Queries.AudioEvents", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FAudioInsightsAudioEventQuerySpec)
 
 void FAudioInsightsAudioEventQuerySpec::Define()

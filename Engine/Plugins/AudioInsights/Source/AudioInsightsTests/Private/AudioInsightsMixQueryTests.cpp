@@ -66,7 +66,7 @@ namespace UE::Audio::Insights::MixQueryTestsPrivate
 } // namespace UE::Audio::Insights::MixQueryTestsPrivate
 
 
-BEGIN_DEFINE_SPEC(FAudioInsightsSubmixQuerySpec, "AudioInsights.Queries.Submixes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioInsightsSubmixQuerySpec, "Audio.Insights.Queries.Submixes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FAudioInsightsSubmixQuerySpec)
 
 void FAudioInsightsSubmixQuerySpec::Define()
@@ -241,7 +241,7 @@ void FAudioInsightsSubmixQuerySpec::Define()
 	});
 }
 
-BEGIN_DEFINE_SPEC(FAudioInsightsAudioBusQuerySpec, "AudioInsights.Queries.AudioBuses", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioInsightsAudioBusQuerySpec, "Audio.Insights.Queries.AudioBuses", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FAudioInsightsAudioBusQuerySpec)
 
 void FAudioInsightsAudioBusQuerySpec::Define()
@@ -390,7 +390,7 @@ void FAudioInsightsAudioBusQuerySpec::Define()
 	});
 }
 
-BEGIN_DEFINE_SPEC(FAudioInsightsOutputLoudnessQuerySpec, "AudioInsights.Queries.OutputLoudness", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioInsightsOutputLoudnessQuerySpec, "Audio.Insights.Queries.OutputLoudness", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FAudioInsightsOutputLoudnessQuerySpec)
 
 void FAudioInsightsOutputLoudnessQuerySpec::Define()

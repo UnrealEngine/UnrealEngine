@@ -15,7 +15,7 @@ namespace UE::Audio::Insights::VirtualLoopQueryTestsPrivate
 } // namespace UE::Audio::Insights::VirtualLoopQueryTestsPrivate
 
 
-BEGIN_DEFINE_SPEC(FAudioInsightsVirtualLoopQuerySpec, "AudioInsights.Queries.VirtualLoops", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioInsightsVirtualLoopQuerySpec, "Audio.Insights.Queries.VirtualLoops", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FAudioInsightsVirtualLoopQuerySpec)
 
 void FAudioInsightsVirtualLoopQuerySpec::Define()

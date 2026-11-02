@@ -20,7 +20,7 @@ namespace AudioModulationInsights::QueryTestsPrivate
 } // namespace AudioModulationInsights::QueryTestsPrivate
 
 
-BEGIN_DEFINE_SPEC(FAudioModulationInsightsModulatorQuerySpec, "AudioModulationInsights.Queries.Modulators", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioModulationInsightsModulatorQuerySpec, "Audio.ModulationInsights.Queries.Modulators", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FAudioModulationInsightsModulatorQuerySpec)
 
 void FAudioModulationInsightsModulatorQuerySpec::Define()
@@ -95,7 +95,7 @@ void FAudioModulationInsightsModulatorQuerySpec::Define()
 	});
 }
 
-BEGIN_DEFINE_SPEC(FAudioModulationInsightsDestinationQuerySpec, "AudioModulationInsights.Queries.Destinations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+BEGIN_DEFINE_SPEC(FAudioModulationInsightsDestinationQuerySpec, "Audio.ModulationInsights.Queries.Destinations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 END_DEFINE_SPEC(FAudioModulationInsightsDestinationQuerySpec)
 
 void FAudioModulationInsightsDestinationQuerySpec::Define()
