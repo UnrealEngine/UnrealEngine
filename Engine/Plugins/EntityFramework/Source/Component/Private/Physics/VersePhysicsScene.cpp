@@ -137,7 +137,6 @@ namespace verse
 	void FVersePhysicsScene::AddReferencedObjects(UObject* InOwner, FReferenceCollector& Collector)
 	{
 		Collector.AddReferencedObject(TraceLinePoint);
-		Collector.AddReferencedObjects(DummyVolumes);
 
 		for (const FVerseRigidBodySharedPtr& RigidBody : RigidBodies)
 		{
@@ -149,9 +148,11 @@ namespace verse
 		}
 	}
 
-	FVersePhysicsScene::FVersePhysicsScene(UWorld* InWorld)
+	FVersePhysicsScene::FVersePhysicsScene(UWorld* InWorld, collision_volume_internal* InDummyVolume, mesh_part_cache* InMeshPartCache)
 		: World(InWorld)
 		, QueryConvertor(nullptr)
+		, DummyVolume(InDummyVolume)
+		, MeshPartCache(InMeshPartCache)
 	{
 		TraceLinePoint = NewObject<collision_point>();
 	}
@@ -303,23 +304,9 @@ namespace verse
 		DynamicRigidBodies.Remove(InRigidBody);
 	}
 
-	collision_volume_internal* FVersePhysicsScene::GetDummyVolume(int Index)
+	FHitPlaceholders FVersePhysicsScene::GetHitPlaceholders() const
 	{
-		// HACK: Until we have verse volumes for every shape in the body.
-		// We need to return a different volume for each collision shape on the body
-		// but we don't care if they get reused between bodies. All that matters is
-		// that the combination of component+dummybody is unique (so that the
-		// overlap_hit hash and equality work in TSet)
-		Index = FMath::Max(0, Index);
-		if (Index >= DummyVolumes.Num())
-		{
-			DummyVolumes.SetNum(Index + 1);
-		}
-		if (!IsValid(DummyVolumes[Index]))
-		{
-			DummyVolumes[Index] = NewObject<collision_volume_internal>();
-		}
-		return DummyVolumes[Index];
+		return FHitPlaceholders{ DummyVolume, MeshPartCache };
 	}
 
 	void FVersePhysicsScene::OnPostPhysicsTick(FChaosScene* PhysicsScene)
@@ -432,7 +419,7 @@ namespace verse
 
 	void FVersePhysicsScene::OverlapRigidBodyInternal(
 		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-		const TFunctionRef<void(const FOverlapResult& Hit, int32 SourceShapeIndex)>& InResultVisitor)
+		const TFunctionRef<void(const FOverlapResult& Hit, int32 SourceShapeIndex)>& InResultVisitor) const
 	{
 		using namespace Chaos;
 		// TODO: Use ImplicitObject and go straight to Chaos query API
@@ -534,28 +521,19 @@ namespace verse
 
 	void FVersePhysicsScene::OverlapRigidBody(
 		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-		const FOverlapHitFunctorRef& InOutHitCollector)
+		const FOverlapHitFunctorRef& InOutHitCollector) const
 	{
 		OverlapRigidBodyInternal(InRigidBody, InQueryTransform, InOwnerTransform,
-			[this, InRigidBody, &InQueryTransform, &InOutHitCollector](const FOverlapResult& Hit, int32 SourceShapeIndex)
+			[this, InRigidBody, &InQueryTransform, &InOutHitCollector](const FOverlapResult& Hit, int32 /*SourceShapeIndex*/)
 			{
 				// TODO: This should be the child entity that owns the Shape.
 				// Currently we do not support welding so it will always be the rigid body entity.
 				// Null source mesh_part: the query geometry is a whole mesh_component. The owner is
 				// not cast to mesh_component, since a body may be owned by a non-mesh component.
-				for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor))
+				for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor, GetHitPlaceholders()))
 				{
 					if (OverlapHit.TargetComponent.IsInitialized())
 					{
-						// TODO: fix when we have verse volumes per collision shape
-						//
-						// Unconditional: the converter always supplies a shared placeholder, so a
-						// guard on TargetVolume being unset would never fire and this per-shape-index
-						// pooling - what makes component+volume unique for overlap_hit's equality -
-						// would never apply.
-						OverlapHit.SourceVolume = GetDummyVolume(SourceShapeIndex);
-						OverlapHit.TargetVolume = GetDummyVolume(Hit.GetItemIndex());
-
 						InOutHitCollector(OverlapHit);
 					}
 				}
@@ -571,7 +549,7 @@ namespace verse
 		OverlapRigidBodyInternal(InRigidBody, InQueryTransform, InOwnerTransform,
 			[this, &InOutEntityCollector](const FOverlapResult& Hit, int32 /*SourceShapeIndex*/)
 			{
-				// No dummy volumes: those exist only to keep overlap_hit's equality unique, and no hit is built here.
+				// No hit is built here, so no placeholders are needed.
 				if (entity* TargetEntity = ResolveOverlapTargetEntity(Hit, QueryConvertor))
 				{
 					InOutEntityCollector(TargetEntity);
@@ -581,7 +559,7 @@ namespace verse
 
 	void FVersePhysicsScene::TraceRigidBody(
 		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FVector3d& InQueryTraceDelta, const FTransform3d& InOwnerTransform,
-		const FSweepHitFunctorRef& InOutHitCollector)
+		const FSweepHitFunctorRef& InOutHitCollector) const
 	{
 		if ((World == nullptr) || (InRigidBody == nullptr) || (InRigidBody->GetOwner() == nullptr))
 		{
@@ -637,7 +615,6 @@ namespace verse
 		WorldToComponent.SetScale3D(FVector::One());
 		WorldToComponent = WorldToComponent.Inverse();
 
-		int SourceDummyShapeIndex = -1;
 		TArray<FHitResult> AllHits;
 		TArray<FHitResult> Hits;
 		for (Chaos::FPhysicsObjectHandle PhysicsObject : PhysicsObjects)
@@ -649,8 +626,6 @@ namespace verse
 
 			for (Chaos::FShapeInstanceProxy* Shape : Shapes)
 			{
-				++SourceDummyShapeIndex;
-
 				if (!Shape->GetQueryEnabled())
 				{
 					continue;
@@ -692,14 +667,10 @@ namespace verse
 			// Source mesh_part is deliberately null: the query geometry here is a whole
 			// mesh_component, not one of its mesh_parts.
 			// Owner passed as-is; see the note in OverlapRigidBody.
-			for (sweep_hit& SweepHit : FromFHitResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor))
+			for (sweep_hit& SweepHit : FromFHitResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor, GetHitPlaceholders()))
 			{
 				if (SweepHit.TargetComponent.IsInitialized())
 				{
-					// TODO: fix when we have verse volumes per collision shape
-					SweepHit.SourceVolume = GetDummyVolume(SourceDummyShapeIndex);
-					SweepHit.TargetVolume = GetDummyVolume(Hit.ElementIndex);
-
 					InOutHitCollector(SweepHit);
 				}
 			}
@@ -708,7 +679,7 @@ namespace verse
 
 	void FVersePhysicsScene::OverlapShape(
 		const collision_volume* InShape, const FTransform3d& InShapeTransform,
-		const FOverlapHitFunctorRef& InOutHitCollector)
+		const FOverlapHitFunctorRef& InOutHitCollector) const
 	{
 		using namespace Chaos;
 
@@ -742,14 +713,10 @@ namespace verse
 
 		for (const FOverlapResult& Hit : Hits)
 		{
-			for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, nullptr, nullptr, InShapeTransform, QueryConvertor))
+			for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, nullptr, nullptr, InShapeTransform, QueryConvertor, GetHitPlaceholders()))
 			{
 				if (OverlapHit.TargetComponent.IsInitialized())
 				{
-					// TODO: fix when we have verse volumes per collision shape
-					OverlapHit.SourceVolume = GetDummyVolume(0);
-					OverlapHit.TargetVolume = GetDummyVolume(Hit.GetItemIndex());
-
 					InOutHitCollector(OverlapHit);
 				}
 			}
@@ -758,7 +725,7 @@ namespace verse
 
 	void FVersePhysicsScene::TraceShape(
 		const collision_volume* InShape, const FTransform3d& InShapeTransform, const FVector3d& InTraceDelta,
-		const FSweepHitFunctorRef& InOutHitCollector)
+		const FSweepHitFunctorRef& InOutHitCollector) const
 	{
 		using namespace Chaos;
 
@@ -794,14 +761,10 @@ namespace verse
 		// NOTE: Hits are already sorted
 		for (const FHitResult& Hit : Hits)
 		{
-			for (sweep_hit& SweepHit : FromFHitResult(Hit, nullptr, nullptr, InShapeTransform, QueryConvertor))
+			for (sweep_hit& SweepHit : FromFHitResult(Hit, nullptr, nullptr, InShapeTransform, QueryConvertor, GetHitPlaceholders()))
 			{
 				if (SweepHit.TargetComponent.IsInitialized())
 				{
-					// TODO: fix when we have verse volumes per collision shape
-					SweepHit.SourceVolume = GetDummyVolume(0);
-					SweepHit.TargetVolume = GetDummyVolume(Hit.ElementIndex);
-
 					InOutHitCollector(SweepHit);
 				}
 			}
@@ -840,7 +803,7 @@ namespace verse
 		// NOTE: Hits are already sorted
 		for (const FHitResult& Hit : Hits)
 		{
-			for (sweep_hit& SweepHit : FromFHitResult(Hit, nullptr, nullptr, FTransform(InTraceStart), QueryConvertor))
+			for (sweep_hit& SweepHit : FromFHitResult(Hit, nullptr, nullptr, FTransform(InTraceStart), QueryConvertor, GetHitPlaceholders()))
 			{
 				if (SweepHit.TargetComponent.IsInitialized())
 				{

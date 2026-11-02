@@ -3,6 +3,7 @@
 
 #include "Chaos/Real.h"
 #include "Engine/World.h"
+#include "Collision/CollisionQuery.h"
 #include "Collision/CollisionVolume.h"
 #include "RigidPhysicsCoreFwd.h"
 
@@ -35,8 +36,11 @@ namespace verse
 	public:
 		UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
-		UE_API FVersePhysicsScene(UWorld* InWorld);
+		UE_API FVersePhysicsScene(UWorld* InWorld, collision_volume_internal* InDummyVolume, mesh_part_cache* InMeshPartCache);
 		UE_API ~FVersePhysicsScene();
+
+		// The objects the hit converters in CollisionQuery.h need. Both are owned by physics_scene_component.
+		UE_API FHitPlaceholders GetHitPlaceholders() const;
 
 		// Called when the physics scene component wss added to the world simulation
 		UE_API void OnAddedToScene();
@@ -46,7 +50,7 @@ namespace verse
 
 		UE_API void OverlapRigidBody(
 			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-			const FOverlapHitFunctorRef& InOutHitCollector);
+			const FOverlapHitFunctorRef& InOutHitCollector) const;
 
 		// Same as OverlapRigidBody, but reports only the entity
 		UE_API void EntityOverlapRigidBody(
@@ -55,15 +59,15 @@ namespace verse
 
 		UE_API void TraceRigidBody(
 			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FVector3d& InQueryTraceDelta, const FTransform3d& InOwnerTransform,
-			const FSweepHitFunctorRef& InOutHitCollector);
+			const FSweepHitFunctorRef& InOutHitCollector) const;
 
 		UE_API void OverlapShape(
 			const collision_volume* InQueryShape, const FTransform3d& InQueryTransform,
-			const FOverlapHitFunctorRef& InOutHitCollector);
+			const FOverlapHitFunctorRef& InOutHitCollector) const;
 
 		UE_API void TraceShape(
 			const collision_volume* InQueryShape, const FTransform3d& InQueryTransform, const FVector3d& InQueryTraceDelta,
-			const FSweepHitFunctorRef& InOutHitCollector);
+			const FSweepHitFunctorRef& InOutHitCollector) const;
 
 
 		UE_API void AddRigidBody(const FVerseRigidBodySharedPtr& InRigidBody, const FTransform& InTransform);
@@ -111,7 +115,7 @@ namespace verse
 
 		UE_API void OverlapRigidBodyInternal(
 			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-			const TFunctionRef<void(const FOverlapResult& Hit, int32 SourceShapeIndex)>& InResultVisitor);
+			const TFunctionRef<void(const FOverlapResult& Hit, int32 SourceShapeIndex)>& InResultVisitor) const;
 
 		UE_API void TraceLine(
 			const FVector3d InTraceStart, const FVector3d& InTraceDelta,
@@ -125,6 +129,8 @@ namespace verse
 		FDelegateHandle PostPhysicsTickHandle;
 
 		ICollisionQueryActorConvertor* QueryConvertor;
+		collision_volume_internal* DummyVolume;
+		mesh_part_cache* MeshPartCache;
 
 		// Used by line traces as the source shape
 		TObjectPtr<collision_point> TraceLinePoint;
@@ -144,10 +150,6 @@ namespace verse
 		// CollisionData.TimeCreated of the last collision-event buffer OnCollision processed
 		// Used to skip GT ticks where PT didn't advance
 		Chaos::FReal LastProcessedCollisionTime = -1.0;
-
-		// HACK: until we have verse volumes for every collision shape in a rigid body
-		collision_volume_internal* GetDummyVolume(int Index);
-		TArray<TObjectPtr<collision_volume_internal>> DummyVolumes;
 	};
 
 	UE_API void AddIgnoreActorsToQueryParamsFromShapes(const TArrayView<Chaos::FShapeInstanceProxy*>& Shapes, FCollisionQueryParams& InOutParams);

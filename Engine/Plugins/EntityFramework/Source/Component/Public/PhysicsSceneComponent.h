@@ -59,6 +59,9 @@ namespace verse
 			return PhysicsScene.Get();
 		}
 
+		// Read from the fields, so it works without a live FVersePhysicsScene (e.g. for a body that is not in the scene).
+		COMPONENT_API FHitPlaceholders GetHitPlaceholders() const;
+
 		// The query convertor will get set for worlds that have contain actors and bridges
 		// to convert query results from actors to entities.
 		COMPONENT_API ICollisionQueryActorConvertor* GetQueryConvertor();
@@ -72,5 +75,7 @@ namespace verse
 	private:
 		FVersePhysicsSceneSharedPtr PhysicsScene;
 		TScriptInterface<ICollisionQueryActorConvertor> QueryConvertor;
+		TVal<TNonNullPtr<verse::collision_volume_internal>> DummyVolume{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		TVal<TNonNullPtr<verse::mesh_part_cache>> MeshPartCache{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 	};
 }

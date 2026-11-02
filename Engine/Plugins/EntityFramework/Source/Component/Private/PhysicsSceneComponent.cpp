@@ -68,14 +68,7 @@ namespace verse
 			}
 
 			PhysicsScene = SimulationEntity->GetComponentByType<physics_scene_component>();
-
-			// Lazily create the physics scene on first access
-			// NOTE: physics scene exists on clients and servers
-			if (PhysicsScene == nullptr)
-			{
-				PhysicsScene = NewObject<verse::physics_scene_component>(SimulationEntity, NAME_None, RF_Transient);
-				SimulationEntity->AddComponentsNative({ PhysicsScene });
-			}
+			ensureMsgf(PhysicsScene, TEXT("simulation_entity did not have physics_scene_component. This may indicate a missing DefaultComponentClassNames .ini entry"));
 		}
 
 		return PhysicsScene;
@@ -104,6 +97,11 @@ namespace verse
 		Super::OnUninitializingInternal();
 	}
 
+	FHitPlaceholders physics_scene_component::GetHitPlaceholders() const
+	{
+		return FHitPlaceholders{ DummyVolume, MeshPartCache };
+	}
+
 	ICollisionQueryActorConvertor* physics_scene_component::GetQueryConvertor()
 	{
 		return QueryConvertor.GetInterface();
@@ -124,7 +122,7 @@ namespace verse
 
 		if (ensure(!PhysicsScene.IsValid()))
 		{
-			PhysicsScene = MakeShared<FVersePhysicsScene>(GetWorld());
+			PhysicsScene = MakeShared<FVersePhysicsScene>(GetWorld(), DummyVolume, MeshPartCache);
 
 			// HACK: get a query converter from the simulation entity of our parent if we don't have
 			//		 one. (this happens on clients under certain conditions.)

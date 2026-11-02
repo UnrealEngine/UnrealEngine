@@ -44,21 +44,6 @@ namespace verse
 		return FEntityComponentChaosData::GetEntityComponentFromPhysicsObject(PhysicsObjectOwner, PhysicsObject);
 	}
 
-	// Shared placeholder for the deprecated SourceVolume/TargetVolume, whose contents never shipped.
-	// Rooted, never released (a static TStrongObjectPtr would unroot after UObject shutdown). Game thread only.
-	static collision_volume_internal* GetSharedDummyVolume()
-	{
-		check(IsInGameThread());
-
-		static collision_volume_internal* DummyVolume = nullptr;
-		if (!IsValid(DummyVolume))
-		{
-			DummyVolume = NewObject<collision_volume_internal>();
-			DummyVolume->AddToRoot();
-		}
-		return DummyVolume;
-	}
-
 	bool bGenerateMeshHits = true;
 	FAutoConsoleVariableRef CVarGenerateMeshHits(
 		TEXT("SceneGraph.GenerateMeshHits"),
@@ -68,24 +53,15 @@ namespace verse
 			 "is measurable on collision-heavy content that never reads the fields. Interim escape "
 			 "hatch until Verse classes are VCells and instantiation is cheap."));
 
-	// Set only when hit generation is off. Created lazily (its Verse class doesn't exist at module init). Rooted, game thread only.
-	static mesh_part_cache* SharedMeshPartCache = nullptr;
-
-	static TOptional<TNonNullPtr<mesh_part_cache>> GetSharedMeshPartCache()
+	// Set only when hit generation is off. A null cache makes each hit build its own handles, which is
+	// slower but still correct.
+	static TOptional<TNonNullPtr<mesh_part_cache>> GetMeshPartCache(const FHitPlaceholders& Placeholders)
 	{
-		check(IsInGameThread());
-
-		if (bGenerateMeshHits)
+		if (bGenerateMeshHits || Placeholders.MeshPartCache == nullptr)
 		{
 			return {};
 		}
-
-		if (!IsValid(SharedMeshPartCache))
-		{
-			SharedMeshPartCache = NewObject<mesh_part_cache>();
-			SharedMeshPartCache->AddToRoot();
-		}
-		return TNonNullPtr<mesh_part_cache>(SharedMeshPartCache);
+		return TNonNullPtr<mesh_part_cache>(Placeholders.MeshPartCache);
 	}
 
 	// Resolves the target mesh_parts that a single query result should produce hits for. Returns
@@ -199,8 +175,17 @@ namespace verse
 		return TargetEntity;
 	}
 
-	TArray<overlap_hit, TInlineAllocator<2>> FromFOverlapResult(const FOverlapResult& Hit, component* SourceComponent, mesh_part* SourceMeshPart, const FTransform SourceTransform, ICollisionQueryActorConvertor* QueryConvertor, TArray<mesh_part_handle_data, TInlineAllocator<2>>* OutTargetMeshPartHandleData)
+	TArray<overlap_hit, TInlineAllocator<2>> FromFOverlapResult(
+		const FOverlapResult& Hit,
+		component* SourceComponent,
+		mesh_part* SourceMeshPart,
+		const FTransform SourceTransform,
+		ICollisionQueryActorConvertor* QueryConvertor,
+		const FHitPlaceholders& Placeholders,
+		TArray<mesh_part_handle_data, TInlineAllocator<2>>* OutTargetMeshPartHandleData)
 	{
+		check(Placeholders.DummyVolume != nullptr);
+
 		TArray<overlap_hit, TInlineAllocator<2>> OutHits;
 
 		component* HitComponent = GetEntityComponentFromQueryResult(Hit.OverlapObjectHandle, Hit.GetComponent(), Hit.PhysicsObjectOwner, Hit.PhysicsObject, QueryConvertor);
@@ -231,7 +216,7 @@ namespace verse
 		const int32 NumHits = FMath::Max(TargetMeshParts.Num(), 1);
 		OutHits.Reserve(NumHits);
 
-		auto EmitHit = [&OutHits, &SourceMeshPartHandleData, &VerseSourceComponent, &VerseSourceGlobalTransform, HitComponent, OutTargetMeshPartHandleData](mesh_part* TargetMeshPart)
+		auto EmitHit = [&OutHits, &SourceMeshPartHandleData, &VerseSourceComponent, &VerseSourceGlobalTransform, &Placeholders, HitComponent, OutTargetMeshPartHandleData](mesh_part* TargetMeshPart)
 		{
 			// Built from HitComponent rather than the mesh, so a non-mesh target still reports its
 			// entity with the mesh left unset.
@@ -240,7 +225,7 @@ namespace verse
 			overlap_hit& VerseHit = OutHits.AddDefaulted_GetRef();
 
 			// Fills the handles and the deprecated fields together; volumes stay placeholders.
-			if (SceneGraph::MakeOverlapHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, VerseSourceComponent, HitComponent, VerseSourceGlobalTransform, GetSharedDummyVolume(), GetSharedDummyVolume(), GetSharedMeshPartCache(), VerseHit) != EVerseNativeCallResult::Valid)
+			if (SceneGraph::MakeOverlapHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, VerseSourceComponent, HitComponent, VerseSourceGlobalTransform, Placeholders.DummyVolume, Placeholders.DummyVolume, GetMeshPartCache(Placeholders), VerseHit) != EVerseNativeCallResult::Valid)
 			{
 				// The out param is left untouched on failure, so drop the half-built hit rather than
 				// reporting one with null non-optional fields.
@@ -269,8 +254,16 @@ namespace verse
 		return OutHits;
 	}
 
-	TArray<sweep_hit, TInlineAllocator<2>> FromFHitResult(const FHitResult& Hit, component* SourceComponent, mesh_part* SourceMeshPart, const FTransform SourceStartTransform, ICollisionQueryActorConvertor* QueryConvertor)
+	TArray<sweep_hit, TInlineAllocator<2>> FromFHitResult(
+		const FHitResult& Hit,
+		component* SourceComponent,
+		mesh_part* SourceMeshPart,
+		const FTransform SourceStartTransform,
+		ICollisionQueryActorConvertor* QueryConvertor,
+		const FHitPlaceholders& Placeholders)
 	{
+		check(Placeholders.DummyVolume != nullptr);
+
 		TArray<sweep_hit, TInlineAllocator<2>> OutHits;
 
 		component* HitComponent = GetEntityComponentFromQueryResult(Hit.HitObjectHandle, Hit.GetComponent(), Hit.PhysicsObjectOwner, Hit.PhysicsObject, QueryConvertor);
@@ -299,7 +292,7 @@ namespace verse
 		// One hit per target mesh_part, or a single part-less hit when the part is unknown.
 		OutHits.Reserve(FMath::Max(TargetMeshParts.Num(), 1));
 
-		auto EmitHit = [&OutHits, &SourceMeshPartHandleData, &VerseSourceComponent, &VerseSourceStartGlobalTransform, &VerseSourceHitTranslation, &VerseContactPosition, &VerseContactNormal, &VerseContactFaceNormal, HitComponent, HitDistance = Hit.Distance](mesh_part* TargetMeshPart)
+		auto EmitHit = [&OutHits, &SourceMeshPartHandleData, &VerseSourceComponent, &VerseSourceStartGlobalTransform, &VerseSourceHitTranslation, &VerseContactPosition, &VerseContactNormal, &VerseContactFaceNormal, &Placeholders, HitComponent, HitDistance = Hit.Distance](mesh_part* TargetMeshPart)
 		{
 			// Built from HitComponent rather than the mesh, so a non-mesh target still reports its
 			// entity with the mesh left unset.
@@ -308,7 +301,7 @@ namespace verse
 			sweep_hit& VerseHit = OutHits.AddDefaulted_GetRef();
 
 			// Fills the handles and the deprecated fields together; volumes stay placeholders.
-			if (SceneGraph::MakeSweepHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, VerseSourceComponent, HitComponent, VerseSourceStartGlobalTransform, VerseSourceHitTranslation, HitDistance, VerseContactPosition, VerseContactNormal, VerseContactFaceNormal, GetSharedDummyVolume(), GetSharedDummyVolume(), GetSharedMeshPartCache(), VerseHit) != EVerseNativeCallResult::Valid)
+			if (SceneGraph::MakeSweepHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, VerseSourceComponent, HitComponent, VerseSourceStartGlobalTransform, VerseSourceHitTranslation, HitDistance, VerseContactPosition, VerseContactNormal, VerseContactFaceNormal, Placeholders.DummyVolume, Placeholders.DummyVolume, GetMeshPartCache(Placeholders), VerseHit) != EVerseNativeCallResult::Valid)
 			{
 				OutHits.Pop();
 			}
@@ -329,7 +322,12 @@ namespace verse
 		return OutHits;
 	}
 
-	TOptional<collision_hit> MakeCollisionExitHit(component* SourceComponent, component* TargetComponent, const mesh_part_handle_data& TargetMeshPartHandleData, mesh_part* SourceMeshPart)
+	TOptional<collision_hit> MakeCollisionExitHit(
+		component* SourceComponent,
+		component* TargetComponent,
+		const mesh_part_handle_data& TargetMeshPartHandleData,
+		const FHitPlaceholders& Placeholders,
+		mesh_part* SourceMeshPart)
 	{
 		// Being destroyed is often *why* the contact ended, and everything an exit publishes is
 		// non-optional on the Verse side, so a partially-destroyed target cannot be reported honestly -
@@ -363,7 +361,7 @@ namespace verse
 		}
 
 		collision_hit VerseHit;
-		if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, SourceComponent, TargetComponent, TArray<contact_point>{}, GetSharedMeshPartCache(), VerseHit) != EVerseNativeCallResult::Valid)
+		if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, SourceComponent, TargetComponent, TArray<contact_point>{}, GetMeshPartCache(Placeholders), VerseHit) != EVerseNativeCallResult::Valid)
 		{
 			// The out param is left untouched on failure, so the hit would be all-null.
 			return {};
@@ -371,7 +369,12 @@ namespace verse
 		return VerseHit;
 	}
 
-	TArray<collision_hit, TInlineAllocator<2>> FromFCollidingData(const Chaos::FCollidingData& Hit, const bool bSwapOrder, mesh_part* SourceMeshPart, TArray<mesh_part_handle_data, TInlineAllocator<2>>* OutTargetMeshPartHandleData)
+	TArray<collision_hit, TInlineAllocator<2>> FromFCollidingData(
+		const Chaos::FCollidingData& Hit,
+		const bool bSwapOrder,
+		const FHitPlaceholders& Placeholders,
+		mesh_part* SourceMeshPart,
+		TArray<mesh_part_handle_data, TInlineAllocator<2>>* OutTargetMeshPartHandleData)
 	{
 		TArray<collision_hit, TInlineAllocator<2>> OutHits;
 
@@ -428,7 +431,7 @@ namespace verse
 		// One hit per target mesh_part, or a single part-less hit when the part is unknown.
 		OutHits.Reserve(FMath::Max(TargetMeshParts.Num(), 1));
 
-		auto EmitHit = [&OutHits, &SourceMeshPartHandleData, &ContactPoints, SourceComponent, TargetComponent, OutTargetMeshPartHandleData](mesh_part* TargetMeshPart)
+		auto EmitHit = [&OutHits, &SourceMeshPartHandleData, &ContactPoints, &Placeholders, SourceComponent, TargetComponent, OutTargetMeshPartHandleData](mesh_part* TargetMeshPart)
 		{
 			// Built from TargetComponent rather than the mesh, so a non-mesh end still reports its
 			// entity with the mesh left unset.
@@ -436,7 +439,7 @@ namespace verse
 
 			collision_hit& VerseHit = OutHits.AddDefaulted_GetRef();
 
-			if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, SourceComponent, TargetComponent, ContactPoints, GetSharedMeshPartCache(), VerseHit) != EVerseNativeCallResult::Valid)
+			if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshPartHandleData, TargetMeshPartHandleData, SourceComponent, TargetComponent, ContactPoints, GetMeshPartCache(Placeholders), VerseHit) != EVerseNativeCallResult::Valid)
 			{
 				OutHits.Pop();
 				return;

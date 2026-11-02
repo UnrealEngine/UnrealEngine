@@ -170,6 +170,7 @@ namespace verse
 
 			// I'm not sure if this HAS to be non-null
 			ICollisionQueryActorConvertor* QueryConverter = Scene->GetQueryConvertor();
+			const FHitPlaceholders HitPlaceholders = Scene->GetHitPlaceholders();
 
 			UWorld* World = MeshComponent->GetWorld();
 			if (!World)
@@ -281,7 +282,7 @@ namespace verse
 					{
 						// Owner is the source mesh_part. Target data comes back per hit to key the enter/exit diff.
 						TArray<mesh_part_handle_data, TInlineAllocator<2>> HitTargetMeshPartHandleData;
-						TArray<overlap_hit, TInlineAllocator<2>> ShapeOverlapHits = FromFOverlapResult(ShapeHit, MeshComponent, Owner, ComponentToQuery, QueryConverter, &HitTargetMeshPartHandleData);
+						TArray<overlap_hit, TInlineAllocator<2>> ShapeOverlapHits = FromFOverlapResult(ShapeHit, MeshComponent, Owner, ComponentToQuery, QueryConverter, HitPlaceholders, &HitTargetMeshPartHandleData);
 
 						for (int32 HitIndex = 0; HitIndex < ShapeOverlapHits.Num(); ++HitIndex)
 						{
@@ -622,6 +623,11 @@ namespace verse
 			return;
 		}
 
+		// Only the exits are built from here. A missing scene leaves the cache null, so those hits just
+		// build their own handles.
+		const FVersePhysicsScene* CallbackPhysicsScene = (RigidBody != nullptr) ? RigidBody->GetPhysicsScene() : nullptr;
+		const FHitPlaceholders HitPlaceholders = (CallbackPhysicsScene != nullptr) ? CallbackPhysicsScene->GetHitPlaceholders() : FHitPlaceholders{};
+
 		// Get lists of currently touching components and parts
 		UpdateCurrCollisions(CollisionEventData);
 
@@ -709,7 +715,7 @@ namespace verse
 					}
 				}
 
-				SignalCollisionExits(CollisionExitedEventSubscribable, *PrevCollision);
+				SignalCollisionExits(CollisionExitedEventSubscribable, *PrevCollision, HitPlaceholders);
 
 				// In the next phase we'll loop over all prev collisions checking for presence
 				// in the curr collisions list. Rather than actually performing the check in the
@@ -733,7 +739,7 @@ namespace verse
 		// any elements that remain in the prev set will be "lost" contacts.
 		for (const TPair<TObjectPtr<component>, FCollision>& PrevCollision : PrevCollisions)
 		{
-			SignalCollisionExits(CollisionExitedEventSubscribable, PrevCollision.Value);
+			SignalCollisionExits(CollisionExitedEventSubscribable, PrevCollision.Value, HitPlaceholders);
 		}
 
 		// Put previous where current is
@@ -836,7 +842,7 @@ namespace verse
 
 					// Owner is the source mesh_part. One hit per target mesh_part; the target need not be a mesh.
 					TArray<mesh_part_handle_data, TInlineAllocator<2>> HitTargetMeshPartHandleData;
-					TArray<collision_hit, TInlineAllocator<2>> CollisionHits = FromFCollidingData(Hit, bSwapOrder, Owner, &HitTargetMeshPartHandleData);
+					TArray<collision_hit, TInlineAllocator<2>> CollisionHits = FromFCollidingData(Hit, bSwapOrder, PhysScene->GetHitPlaceholders(), Owner, &HitTargetMeshPartHandleData);
 
 					// Tracked only once we know the contact produces something reportable. Adding the
 					// entry first would leave an empty one behind for a contact that can never report,
@@ -897,7 +903,7 @@ namespace verse
 		PrevCollisions.Reset();
 	}
 
-	void has_collision_impl::SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollision& Collision) const
+	void has_collision_impl::SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollision& Collision, const FHitPlaceholders& Placeholders) const
 	{
 		component* SourceComponent = Owner ? Owner->GetOwner().Get() : nullptr;
 
@@ -910,7 +916,7 @@ namespace verse
 
 		for (const TPair<TObjectPtr<mesh_part>, FPartCollision>& PartHits : Collision.MeshPartHits)
 		{
-			TOptional<collision_hit> ExitHit = MakeCollisionExitHit(SourceComponent, Collision.TargetComponent.Get(), PartHits.Value.TargetMeshPartHandleData, Owner);
+			TOptional<collision_hit> ExitHit = MakeCollisionExitHit(SourceComponent, Collision.TargetComponent.Get(), PartHits.Value.TargetMeshPartHandleData, Placeholders, Owner);
 			if (!ExitHit.IsSet())
 			{
 				continue;

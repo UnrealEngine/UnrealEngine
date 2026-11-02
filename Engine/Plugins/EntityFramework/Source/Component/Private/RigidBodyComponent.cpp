@@ -703,8 +703,10 @@ namespace verse
 		// Capture all the current overlaps, as well as the set of entities
 		// (we may have multiple overlaps per entity)
 		//
-		// WARNING: overlap_hit::operator== ignores the handles, so per-mesh_part hits collapse to one here.
-		// Harmless today (no caller passes overlap functors); otherwise key on TMeshPartHandleDataIdentityKeyFuncs.
+		// WARNING: overlap_hit::operator== compares only components and volumes. The handles are ignored, and every hit
+		// uses the same placeholder DummyVolume, so hits from different shapes or mesh_parts against the same target
+		// collapse to one here. Harmless today (no caller passes overlap functors); otherwise key on
+		// TMeshPartHandleDataIdentityKeyFuncs.
 
 		TSet<verse::overlap_hit> CurrentOverlaps;
 		TSet<TWeakObjectPtr<verse::entity>> CurrentEntityOverlaps;

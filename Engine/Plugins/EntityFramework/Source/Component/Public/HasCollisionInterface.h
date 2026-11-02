@@ -112,7 +112,7 @@ namespace verse
 
 		// One exit per target mesh_part of a collision that has ended, rebuilt from the recorded target
 		// rather than replayed - see MakeCollisionExitHit.
-		void SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollision& Collision) const;
+		void SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollision& Collision, const FHitPlaceholders& Placeholders) const;
 
 		// Drops all cross-frame overlap and collision tracking. Call whenever the per-frame updates
 		// that would otherwise retire those entries stop running. Defers while bSignallingContacts.

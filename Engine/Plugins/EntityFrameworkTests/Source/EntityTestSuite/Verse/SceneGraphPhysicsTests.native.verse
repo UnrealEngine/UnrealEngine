@@ -3713,9 +3713,7 @@ TestPhysicsHook<epic_internal> := module:
         @available{MinUploadedAtFNVersion := 4300}
         Test_Handles_DummyMeshPartHandle<epic_internal><native_callable>()<suspends>:test_physics_result =
             Cache:mesh_part_cache = mesh_part_cache{}
-            if (Cache.DummyMeshPartHandle?) then return Fail("A new mesh_part_cache already held a dummy handle")
-            Dummy:mesh_part_handle = GetOrMakeDummyMeshPartHandle(Cache)
-            if (not Cache.DummyMeshPartHandle?) then return Fail("GetOrMakeDummyMeshPartHandle did not store the dummy in the cache")
+            Dummy:mesh_part_handle = Cache.DummyMeshPartHandle
             if (Dummy.GetEntity[] or Dummy.GetComponent[] or Dummy.GetMeshPart[]) then return Fail("The dummy mesh_part_handle had an accessible field")
             return Succeed()
 

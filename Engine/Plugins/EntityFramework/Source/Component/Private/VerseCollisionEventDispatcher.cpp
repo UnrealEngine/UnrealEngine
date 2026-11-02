@@ -115,6 +115,7 @@ namespace verse
 		// was built for, so that enter and exit transitions are tracked per (entity, mesh_component,
 		// mesh_part). A contact resolving to several target mesh_parts yields a hit per part, and each
 		// part enters and exits on its own.
+		const FHitPlaceholders HitPlaceholders = PhysicsScene->GetHitPlaceholders();
 		FTrackedCollisionMap CurrentCollisions;
 		TArray<collision_hit> CollisionEnterHits;
 		TArray<collision_hit> CollisionHits;
@@ -145,7 +146,7 @@ namespace verse
 			// Source mesh_part is deliberately left unset: these are mesh_component-level collision
 			// events, not mesh_part has_collision callbacks.
 			TArray<mesh_part_handle_data, TInlineAllocator<2>> HitTargetMeshPartHandleData;
-			TArray<collision_hit, TInlineAllocator<2>> ContactHits = FromFCollidingData(Hit, bSwapOrder, nullptr, &HitTargetMeshPartHandleData);
+			TArray<collision_hit, TInlineAllocator<2>> ContactHits = FromFCollidingData(Hit, bSwapOrder, HitPlaceholders, nullptr, &HitTargetMeshPartHandleData);
 
 			for (int32 HitIndex = 0; HitIndex < ContactHits.Num(); ++HitIndex)
 			{
@@ -235,7 +236,7 @@ namespace verse
 		TArray<collision_hit> CollisionExitHits;
 		for (const TPair<mesh_part_handle_data, FTrackedCollision>& CollisionExitTarget : CollisionExitTargets)
 		{
-			TOptional<collision_hit> CollisionExitHit = MakeCollisionExitHit(Component.Get(), CollisionExitTarget.Value.TargetComponent.Get(), CollisionExitTarget.Key);
+			TOptional<collision_hit> CollisionExitHit = MakeCollisionExitHit(Component.Get(), CollisionExitTarget.Value.TargetComponent.Get(), CollisionExitTarget.Key, HitPlaceholders);
 			if (!CollisionExitHit.IsSet())
 			{
 				continue;

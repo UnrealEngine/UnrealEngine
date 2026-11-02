@@ -59,7 +59,9 @@
 #include "MeshEntityComponent.h"
 #include "MeshPart.h"
 #include "Physics/MassEnginePhysicsFragments.h"
+#include "Physics/VersePhysicsScene.h"
 #include "Physics/VerseRigidBody.h"
+#include "PhysicsSceneComponent.h"
 #include "ReplicationEntityComponent.h"
 #include "StaticMeshCompiler.h"
 #include "TransformEntityComponent.h"
@@ -1930,12 +1932,18 @@ namespace FEntityTest
 						verse::mesh_part_handle_data TargetMeshPartHandleData;
 						TargetMeshPartHandleData.Entity = ServerEntity.Entity;
 
+						verse::physics_scene_component* PhysicsSceneComponent = verse::physics_scene_component::GetForEntity(ServerEntity.Entity);
+						ENTITY_TEST_NOT_NULL(TEXT("Unable to find physics_scene_component"), PhysicsSceneComponent);
+						verse::FVersePhysicsScene* PhysicsScene = PhysicsSceneComponent->GetPhysicsScene();
+						ENTITY_TEST_NOT_NULL(TEXT("physics_scene_component has no physics scene"), PhysicsScene);
+						const verse::FHitPlaceholders HitPlaceholders = PhysicsScene->GetHitPlaceholders();
+
 						// Every distinct mesh_part_handle across N hits and both ends of each.
 						auto GatherMeshHits = [&](int32 NumHits, TSet<UObject*>& OutDistinct)
 						{
 							for (int32 HitIndex = 0; HitIndex < NumHits; ++HitIndex)
 							{
-								TOptional<verse::collision_hit> Hit = verse::MakeCollisionExitHit(SourceComponent, TargetComponent, TargetMeshPartHandleData);
+								TOptional<verse::collision_hit> Hit = verse::MakeCollisionExitHit(SourceComponent, TargetComponent, TargetMeshPartHandleData, HitPlaceholders);
 								if (!Hit.IsSet())
 								{
 									AddError(TEXT("MakeCollisionExitHit returned nothing; the fixture is wrong, not the cvar"));
@@ -1961,7 +1969,7 @@ namespace FEntityTest
 
 						CVar->SetWithCurrentPriority(false);
 
-						// The first batch warms the dummy; count from after it.
+						// Count from after a first batch, so any one-time setup stays out of the count.
 						TSet<UObject*> SharedMeshHits;
 						GatherMeshHits(NumHits, SharedMeshHits);
 
@@ -2001,7 +2009,12 @@ namespace FEntityTest
 						verse::mesh_part_handle_data TargetMeshPartHandleData;
 						TargetMeshPartHandleData.Entity = ServerEntity.Entity;
 
-						TOptional<verse::collision_hit> ExitHit = verse::MakeCollisionExitHit(SourceComponent, TargetComponent, TargetMeshPartHandleData);
+						verse::physics_scene_component* PhysicsSceneComponent = verse::physics_scene_component::GetForEntity(ServerEntity.Entity);
+						ENTITY_TEST_NOT_NULL(TEXT("Unable to find physics_scene_component"), PhysicsSceneComponent);
+						verse::FVersePhysicsScene* PhysicsScene = PhysicsSceneComponent->GetPhysicsScene();
+						ENTITY_TEST_NOT_NULL(TEXT("physics_scene_component has no physics scene"), PhysicsScene);
+
+						TOptional<verse::collision_hit> ExitHit = verse::MakeCollisionExitHit(SourceComponent, TargetComponent, TargetMeshPartHandleData, PhysicsScene->GetHitPlaceholders());
 
 						// The hit's target identity is only readable from Verse; the Verse tests cover it.
 						TestTrue(TEXT("A collision exit between two non-mesh components should be reported"), ExitHit.IsSet());

@@ -43,18 +43,9 @@ MakeMeshPartHandle<constructor><epic_internal>(MeshPartHandleData:mesh_part_hand
     Component := MeshPartHandleData.MeshComponent
     MeshPart := MeshPartHandleData.MeshPart
 
-# Holds the shared dummy handle used when SceneGraph.GenerateMeshHits is off. It can't live at module scope.
+# Holds the dummy handle used when SceneGraph.GenerateMeshHits is off. It is built with the cache so
+# reading it never writes. It can't live at module scope.
 @available{MinUploadedAtFNVersion := 4300}
 mesh_part_cache<epic_internal><native> := class<epic_internal>:
 
-    var DummyMeshPartHandle<epic_internal>:?mesh_part_handle = false
-
-@experimental
-@available{MinUploadedAtFNVersion := 4300}
-GetOrMakeDummyMeshPartHandle<epic_internal>(Cache:mesh_part_cache):mesh_part_handle =
-    if (Existing := Cache.DummyMeshPartHandle?):
-        Existing
-    else:
-        Dummy:mesh_part_handle := mesh_part_handle{}
-        set Cache.DummyMeshPartHandle = option{Dummy}
-        Dummy
+    DummyMeshPartHandle<epic_internal>:mesh_part_handle = mesh_part_handle{}

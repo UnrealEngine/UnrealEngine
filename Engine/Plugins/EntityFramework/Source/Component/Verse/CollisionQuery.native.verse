@@ -19,8 +19,8 @@ MakeOverlapHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_par
         # a path that runs per query result and per contact. Native supplies a pooled instance.
         SourceVolume := InSourceVolume
         TargetVolume := InTargetVolume
-        SourceMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(SourceMeshPartHandleData)
-        TargetMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(TargetMeshPartHandleData)
+        SourceMeshHandle := if (Cache := InMeshPartCache?) then Cache.DummyMeshPartHandle else MakeMeshPartHandle(SourceMeshPartHandleData)
+        TargetMeshHandle := if (Cache := InMeshPartCache?) then Cache.DummyMeshPartHandle else MakeMeshPartHandle(TargetMeshPartHandleData)
 
 @doc("{
 }The results of an overlap query. See entity.FindOverlapHits(). We will get one overlap_hit for {
@@ -79,8 +79,8 @@ MakeSweepHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_part_
         # they are passed in rather than constructed here.
         SourceVolume := InSourceVolume
         TargetVolume := InTargetVolume
-        SourceMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(SourceMeshPartHandleData)
-        TargetMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(TargetMeshPartHandleData)
+        SourceMeshHandle := if (Cache := InMeshPartCache?) then Cache.DummyMeshPartHandle else MakeMeshPartHandle(SourceMeshPartHandleData)
+        TargetMeshHandle := if (Cache := InMeshPartCache?) then Cache.DummyMeshPartHandle else MakeMeshPartHandle(TargetMeshPartHandleData)
 
 @doc("{
 }The results of a sweep query. See entity.FindSweepHits(). We will get one sweep_hit for {
@@ -167,8 +167,8 @@ collision_volume_pair<epic_internal><native> := struct<epic_internal>:
 @available{MinUploadedAtFNVersion := 4300}
 MakeCollisionHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_part_handle_data, TargetMeshPartHandleData:mesh_part_handle_data, InSourceComponent:component, InTargetComponent:component, InContactPoints:[]contact_point, InMeshPartCache:?mesh_part_cache):collision_hit =
     collision_hit:
-        SourceMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(SourceMeshPartHandleData)
-        TargetMeshHandle := if (Cache := InMeshPartCache?) then GetOrMakeDummyMeshPartHandle(Cache) else MakeMeshPartHandle(TargetMeshPartHandleData)
+        SourceMeshHandle := if (Cache := InMeshPartCache?) then Cache.DummyMeshPartHandle else MakeMeshPartHandle(SourceMeshPartHandleData)
+        TargetMeshHandle := if (Cache := InMeshPartCache?) then Cache.DummyMeshPartHandle else MakeMeshPartHandle(TargetMeshPartHandleData)
         ContactPoints := InContactPoints
 
 @available{MinUploadedAtFNVersion := 4300}
