@@ -3,20 +3,25 @@
 #include "NessRoundtripTest.h"
 
 #include "NessBindBatch.h"
+#include "NessBuild.h"
+#include "NessBuildSchema.h"
 #include "NessLoadMember.h"
 #include "NessMount.h"
 #include "NessParse.h"
 #include "NessPrint.h"
 #include "NessPropertyBindingFactories.h"
+#include "NessSave.h"
 #include "NessSpecify.h"
 #include "NessUObjectBindings.h"
 #include "NessUObjectDiffInternal.h"
+#include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectHooks.h"
 #include "NessUObjectLoad.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessUObjectSave.h"
 #include "NessUObjectStatsInternal.h"
+#include "NessWrite.h"
 
 #include "Algo/Find.h"
 #include "Async/ParallelFor.h"
@@ -384,6 +389,80 @@ struct FMemoryBatch
 	TArray<FStructId>			RuntimeIds; // To avoid reindexing schema FType
 };
 
+class FMemoryBatchSaver
+{
+public:
+	FMemoryBatchSaver(const FCustomBindings& Customs, int32 NumReserve)
+	: Bindings(GUE.Schemas, Customs)
+	, Ctx{FBindContext{Bindings, GetUEDynamicIds()}, Scratch, &GUE.Defaults}
+	{
+		SavedObjects.Reserve(NumReserve);
+	}
+
+	void Save(FBindId Id, const UObject* Object, const UObject* Arch)
+	{
+		SavedObjects.Emplace(Id, SaveObject(Object, Arch, Id, Ctx));
+	}
+
+	TArray64<uint8> Write(TArray<FStructId>& OutRuntimeIds)
+	{
+		// Build partial schemas and save their runtime ids on the side
+		const FBindDeclarations Types(GUE.Enums, Bindings);
+		FSchemasBuilder SchemaBuilders(GUEIds.Indexer, Types, Scratch, ESchemaFormat::InMemoryNames);
+		for (const FSavedObject& Object : SavedObjects)
+		{
+			SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
+		}
+		FBuiltSchemas Schemas = SchemaBuilders.Build();
+		OutRuntimeIds = ExtractRuntimeIds(Schemas);
+
+		FWriter Writer(GUEIds.Indexer, Types, Schemas, ESchemaFormat::InMemoryNames);
+		TArray64<uint8> Dest;
+		FUObjectPacketBuilder Builder(Dest);
+		Write(Writer, Builder);
+		Builder.Finish();
+		return Dest;
+	}
+
+private:
+	struct FSavedObject
+	{
+		FBindId			Id;
+		FBuiltStruct*	Built;
+	};
+
+	void Write(const FWriter& Writer, FUObjectPacketBuilder& Builder) const
+	{
+		TArray64<uint8> Tmp;
+		FUObjectPacketBuilder::FSection Out;
+
+		// Write schemas
+		Out = Builder.Enter(FMagics::Schemas);
+		Writer.WriteSchemas(Tmp);
+		WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
+		Tmp.Reset();
+
+		// Write objects
+		Out = Builder.Enter(FMagics::Values);
+		for (const FSavedObject& Object : SavedObjects)
+		{
+			WriteInt(Tmp, FMagics::SliceMarker);
+			WriteInt(Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
+			Writer.WriteMembers(Tmp, Object.Id, *Object.Built);
+			WriteSkippableSlice(Out, Tmp);
+			Tmp.Reset();
+		}
+
+		// Write object terminator
+		WriteSkippableSlice(Out, TConstArrayView64<uint8>());
+	}
+
+	FScratchAllocator			Scratch;
+	FBindings					Bindings;
+	FSaveContext				Ctx;
+	TArray<FSavedObject>		SavedObjects;
+};
+
 class FMemoryBatchLoader
 {
 public:
@@ -405,13 +484,9 @@ public:
 		}
 		check(!Objects.IsEmpty());
 		
-		It = FByteReader(Packet.GetObjectMapStream());
-		verify(GrabNumAndArray<uint32>(It).Num() == Objects.Num());
-		verify(GrabNumAndArray<EObjectPayloadType>(It).Num() == Objects.Num());
-
 		// We are not expecting the packet to carry these streams in the in-memory tests.
-		verify(FByteReader(Packet.GetDefaultInstanceStream()).GrabVarIntU() == 0);
-		verify(FByteReader(Packet.GetPropertyBagStream()).GrabVarIntU() == 0);
+		check(Packet.GetDefaultInstanceStream().IsEmpty());
+		check(Packet.GetPropertyBagStream().IsEmpty());
 
 		// Finally create load plans
 		Plans = CreateLoadPlans(Batch, {GUE.Schemas, Customs}, RuntimeIds, ESchemaFormat::InMemoryNames);
@@ -638,11 +713,11 @@ static bool IncludeClass(UClass* Class)
 	return true;
 }
 
-FORCENOINLINE static void SaveNess(FBatchSaver& Batch, TConstArrayView<FInstance> Instances)
+FORCENOINLINE static void SaveNess(FMemoryBatchSaver& Batch, TConstArrayView<FInstance> Instances)
 {
 	for (const FInstance& Instance : Instances)
 	{
-		Batch.Save(Instance.Id, Instance.Orig, Instance.Arch, EObjectPayloadType::Properties);
+		Batch.Save(Instance.Id, Instance.Orig, Instance.Arch);
 	}
 }
 
@@ -1339,7 +1414,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 	static const FName SkipClasses[] = {
 	"BodySetup", // Skips some structs due to native FCollisionResponse::operator==
 	"NiagaraScript", "NiagaraNodeFunctionCall", "NiagaraMeshRendererProperties", // FNiagaraTypeDefinition::Serialize resets ClassStructOrEnum
-	"PropertyBag", // PropertyBag can't be serialized directly (Memory roundtrip uses FBatchSaver::Save for all objects and not FBatchSaver::SavePropertyBags)
+	"PropertyBag", // PropertyBag can't be serialized directly in the memory roundtrip tests
 	};
 
 	const EDiffGather GatherMode = EDiffGather::All;
@@ -1401,9 +1476,9 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 	uint32 NumTextDiffs = 0;
 	UE_LOGFMT(LogNessUObject, Display, "Saving UObjects to Ness with InMemoryNames...");
 	{
-		FBatchSaver Batch(Customs.Overlay, GUObjectArray.GetObjectArrayNum());
+		FMemoryBatchSaver Batch(Customs.Overlay, GUObjectArray.GetObjectArrayNum());
 		SaveNess(Batch, Instances);
-		Plain.Packet = Batch.Write(/* out */ &Plain.RuntimeIds);
+		Plain.Packet = Batch.Write(/* out */ Plain.RuntimeIds);
 
 		if (EnumHasAnyFlags(PrintFlags, EPrint::Yaml))
 		{

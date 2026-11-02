@@ -26,13 +26,13 @@ namespace Ness::UE
 
 FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet&, FBaseline, FBindId, const FSaveContext&);
 
-struct FBatchSaver::FSavedObject
+struct FLinkerBatchSaver::FSavedObject
 {
 	FBindId			Id;
 	FBuiltStruct*	Built;
 };
 
-struct FBatchSaver::FSavedDefault
+struct FLinkerBatchSaver::FSavedDefault
 {
 	uint32			ObjectIndex;
 	FBindId			Id;
@@ -99,17 +99,14 @@ void FUnsupportedStructCache::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBind
 	}
 }
 
-FBatchSaver::~FBatchSaver() = default;
+FLinkerBatchSaver::~FLinkerBatchSaver() = default;
 
-FBatchSaver::FBatchSaver(const FCustomBindings& Customs, int32 NumReserve)
-: FBatchSaver(Customs, GetUEDynamicIds(), NumReserve)
-{}
-
-FBatchSaver::FBatchSaver(const FCustomBindings& Customs, const IDynamicIds& DynamicIds, int32 NumReserve)
-: Bindings(GUE.Schemas, Customs)
-, FlatCtx{FBindContext{Bindings, DynamicIds}, Scratch, nullptr}
-, DeltaCtx{FBindContext{Bindings, DynamicIds}, Scratch, &GUE.Defaults}
+FLinkerBatchSaver::FLinkerBatchSaver(const FLinkerSave& InLinkerSave, const FCustomBindings& InCustoms, const IDynamicIds& InDynamicIds)
+: Customs(InCustoms, InLinkerSave)
+, Bindings(GUE.Schemas, Customs.Overlay)
+, DeltaCtx{FBindContext{Bindings, InDynamicIds}, Scratch, &GUE.Defaults}
 {
+	const int32 NumReserve = InLinkerSave.ExportMap.Num();
 	SavedObjects.Reserve(NumReserve);
 	ObjectMap.Reserve(NumReserve);
 	ObjectPayloadTypes.Reserve(NumReserve);
@@ -156,7 +153,7 @@ FBuiltStruct* SaveObject(const UObject* Object, const UObject* Arch, FBindId Id,
 	return SaveStructDelta(Object, FBaseline(Chain.GetData(), Chain.Num()), Id, Ctx);
 }
 
-int32 FBatchSaver::AddObject(uint32 Index, EObjectPayloadType PayloadType)
+int32 FLinkerBatchSaver::AddObject(uint32 Index, EObjectPayloadType PayloadType)
 {
 	check(ObjectMap.Num() == ObjectPayloadTypes.Num());
 
@@ -164,7 +161,7 @@ int32 FBatchSaver::AddObject(uint32 Index, EObjectPayloadType PayloadType)
 	return ObjectPayloadTypes.Add(PayloadType);
 }
 
-int32 FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType)
+int32 FLinkerBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType)
 {
 	FBuiltStruct* Built = SaveObject(Object, Arch, Id, DeltaCtx);
 	const int32 ExportIndex = AddObject(SavedObjects.Num(), PayloadType);
@@ -172,7 +169,7 @@ int32 FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch, 
 	return ExportIndex;
 }
 
-void FBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
+void FLinkerBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
 {
 	const int32 ObjectIndex = SavedObjects.Num();
 	Save(Id, Struct, Struct->GetClass()->GetDefaultObject(), EObjectPayloadType::Full);
@@ -185,26 +182,26 @@ void FBatchSaver::SaveStructMeta(FBindId Id, const UStruct* Struct)
 	}
 }
 
-void FBatchSaver::SaveEnumMeta(FBindId Id, const UEnum* Enum)
+void FLinkerBatchSaver::SaveEnumMeta(FBindId Id, const UEnum* Enum)
 {
 	Save(Id, Enum, Enum->GetClass()->GetDefaultObject(), EObjectPayloadType::Full);
 }
 
-int32 FBatchSaver::SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch)
+int32 FLinkerBatchSaver::SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overrides, const UObject* Arch)
 {
-	FBuiltStruct* Built = SaveStructOverrides(Overriddes, FBaseline(Arch), Id, DeltaCtx);
+	FBuiltStruct* Built = SaveStructOverrides(Overrides, FBaseline(Arch), Id, DeltaCtx);
 
 	const int32 ExportIndex = AddObject(SavedObjects.Num(), EObjectPayloadType::Properties);
 	SavedObjects.Emplace(Id, Built);
 	return ExportIndex;
 }
 
-void FBatchSaver::Skip(FBindId Id, const UObject* Object)
+void FLinkerBatchSaver::Skip(FBindId Id, const UObject* Object)
 {
 	AddObject(~0u, EObjectPayloadType::None);
 }
 
-void FBatchSaver::MarkIncomplete(int32 ExportIndex)
+void FLinkerBatchSaver::MarkIncomplete(int32 ExportIndex)
 {
 	EObjectPayloadType& PayloadType = ObjectPayloadTypes[ExportIndex];
 	// Only property payloads are known to be incomplete
@@ -212,8 +209,14 @@ void FBatchSaver::MarkIncomplete(int32 ExportIndex)
 	PayloadType |= EObjectPayloadType::Incomplete;
 }
 
-void FBatchSaver::SavePropertyBags(const TSet<const UPropertyBag*>& PropertyBags)
+void FLinkerBatchSaver::FinalizeSave()
 {
+	SavePropertyBags();
+}
+
+void FLinkerBatchSaver::SavePropertyBags()
+{
+	const TSet<const UPropertyBag*>& PropertyBags = Customs.Serializer.PropertyBags.GetValues();
 	SavedPropertyBags.Reserve(PropertyBags.Num());
 	for (const UPropertyBag* Bag : PropertyBags)
 	{
@@ -223,7 +226,7 @@ void FBatchSaver::SavePropertyBags(const TSet<const UPropertyBag*>& PropertyBags
 	}
 }
 
-void FBatchSaver::WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const
+void FLinkerBatchSaver::WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const
 {
 	// Use existing SaveNameBatch() API for now, can be optimized later
 
@@ -246,18 +249,16 @@ void FBatchSaver::WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId
 	WriteNumAndArray(Out, Numbers);
 }
 
-TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
+FUObjectPacket FLinkerBatchSaver::Write() const
 {
 	if (SavedObjects.Num() == 0)
 	{
 		return {};
 	}
 
-	ESchemaFormat Format = OutRuntimeIds ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
-
 	// Build partial schemas
 	const FBindDeclarations Types(GUE.Enums, Bindings);
-	FSchemasBuilder SchemaBuilders(GUEIds.Indexer, Types, Scratch, Format);
+	FSchemasBuilder SchemaBuilders(GUEIds.Indexer, Types, Scratch, ESchemaFormat::StableNames);
 	for (const FSavedObject& Object : SavedObjects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
@@ -272,36 +273,27 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	}
 	FBuiltSchemas Schemas = SchemaBuilders.Build();
 
-	// Save schema ids on the side when using InMemoryNames
-	if (OutRuntimeIds)
-	{
-		*OutRuntimeIds = ExtractRuntimeIds(Schemas);
-	}
-
-	FWriter Writer(GUEIds.Indexer, Types, Schemas, Format);
-	return Write(Writer, OutRuntimeIds == nullptr);
+	FWriter Writer(GUEIds.Indexer, Types, Schemas, ESchemaFormat::StableNames);
+	return Write(Writer);
 }
 
-TArray64<uint8> FBatchSaver::Write(const FWriter& Writer, bool bWithNames) const
+TArray64<uint8> FLinkerBatchSaver::Write(const FWriter& Writer) const
 {
 	TArray64<uint8> Dest;
 	FUObjectPacketBuilder Builder(Dest);
-	Write(Writer, bWithNames, Builder);
+	Write(Writer, Builder);
 	Builder.Finish();
 	return Dest;
 }
 
-void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBuilder& Builder) const
+void FLinkerBatchSaver::Write(const FWriter& Writer, FUObjectPacketBuilder& Builder) const
 {
 	TArray64<uint8> Tmp;
 	FUObjectPacketBuilder::FSection Out;
 
-	// Write out FNames when using StableNames
-	if (bWithNames)
-	{
-		Out = Builder.Enter(FMagics::Names);
-		WriteStableNames(Out, Writer.GetUsedNames());
-	}
+	// Write out FNames
+	Out = Builder.Enter(FMagics::Names);
+	WriteStableNames(Out, Writer.GetUsedNames());
 
 	// Write schemas
 	Out = Builder.Enter(FMagics::Schemas);
@@ -412,10 +404,9 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 
 	SchemaBindPendingDataDefinedTypes();
 
-	FLinkerPropertyBindings BatchCustoms(GUE.Customs, LinkerSave);
 	FRecordingDynamicIds DynamicIds(GetUEDynamicIds());
-	FBatchSaver BatchSaver(BatchCustoms.Overlay, DynamicIds, LinkerSave.ExportMap.Num());
-	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, {GUE.Schemas, BatchCustoms.Overlay});
+	FLinkerBatchSaver BatchSaver(LinkerSave, GUE.Customs, DynamicIds);
+	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, BatchSaver.GetBindings());
 
 	for (const FObjectExport& Export : LinkerSave.ExportMap)
 	{
@@ -458,9 +449,9 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 		}
 		FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
 		check(GUE.Schemas.FindStruct(Id));
-		const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object);
-		const int32 ExportIndex = Overriddes
-			? BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype())
+		const FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Export.Object);
+		const int32 ExportIndex = Overrides
+			? BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overrides, Export.Object->GetArchetype())
 			: BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), EObjectPayloadType::Properties);
 
 		const TSet<FBindId>& DynamicStructs = DynamicIds.GetStructs();
@@ -474,13 +465,10 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 		}
 	}
 
-	// Todo: Split FBatchSaver into FMemoryBatchSaver and FLinkerBatchSaver and move this into FLinkerBatchSaver
-	BatchSaver.SavePropertyBags(BatchCustoms.Serializer.PropertyBags.GetValues());
+	BatchSaver.FinalizeSave();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(BatchWrite);
-	FUObjectPacket Ret = BatchSaver.Write();
-
-	return Ret;
+	return BatchSaver.Write();
 }
 
 } // namespace Ness::UE

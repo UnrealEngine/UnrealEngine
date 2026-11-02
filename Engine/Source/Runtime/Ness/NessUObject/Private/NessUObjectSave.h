@@ -66,39 +66,40 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////
 
-class FBatchSaver
+class FLinkerBatchSaver
 {
 public:
-	~FBatchSaver();
-	FBatchSaver(const FCustomBindings& Customs, int32 NumReserve);
-	FBatchSaver(const FCustomBindings& Customs, const IDynamicIds& DynamicIds, int32 NumReserve);
+	~FLinkerBatchSaver();
+	FLinkerBatchSaver(const FLinkerSave& InLinkerSave, const FCustomBindings& InCustoms, const IDynamicIds& InDynamicIds);
 	int32 Save(FBindId Id, const UObject* Object, const UObject* Arch, EObjectPayloadType PayloadType);
 	void SaveStructMeta(FBindId Id, const UStruct* Struct);
 	void SaveEnumMeta(FBindId Id, const UEnum* Enum);
-	int32 SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch);
+	int32 SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overrides, const UObject* Arch);
 	void Skip(FBindId Id, const UObject* Object);
 	void MarkIncomplete(int32 ExportIndex);
-	void SavePropertyBags(const TSet<const UPropertyBag*>& PropertyBags);
-	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const;
+	const FBindings& GetBindings() const { return Bindings; }
+	void FinalizeSave();
+	FUObjectPacket Write() const;
 
 private:
 	struct FSavedObject;
 	struct FSavedDefault;
 
 	int32 AddObject(uint32 Index, EObjectPayloadType PayloadType);
+	void SavePropertyBags();
 	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;
-	TArray64<uint8> Write(const FWriter&, bool bWithNames) const;
-	void Write(const FWriter&, bool bWithNames, FUObjectPacketBuilder& Builder) const;
+	TArray64<uint8> Write(const FWriter&) const;
+	void Write(const FWriter&, FUObjectPacketBuilder& Builder) const;
 
+	mutable FScratchAllocator					Scratch;
+	FLinkerPropertyBindings						Customs;	// Wraps InCustoms
+	FBindings									Bindings;	// Wraps Customs.Overlay
+	FSaveContext								DeltaCtx;	// Wraps Bindings
 	TArray<FSavedObject>						SavedObjects;
 	TArray<uint32>								ObjectMap;
 	TArray<EObjectPayloadType>					ObjectPayloadTypes;
 	TArray<FSavedDefault>						SavedDefaults;
 	TArray<FSavedObject>						SavedPropertyBags;
-	mutable FScratchAllocator					Scratch;
-	FBindings									Bindings;
-	FSaveContext								FlatCtx;
-	FSaveContext								DeltaCtx;
 };
 
 } // namespace Ness::UE
