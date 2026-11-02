@@ -132,6 +132,7 @@ holds ten files.
 | `0008-Workaround-VS2026-this-Debugger-Bug.patch` | Workaround for a Visual Studio 2026 debugger bug displaying `this` |
 | `0009-Apply-ASan-config-after-default-options-callback.patch` | Upstream cherry-pick that honours the allocator settings returned by `__asan_default_options()` |
 | `0010-Split-long-CodeView-build-info-command-lines.patch` | Spreads an over-long recorded command line across CodeView records instead of truncating it |
+| `0011-MergeICmps-Bail-out-when-memcmp-is-not-emittable.patch` | Stops MergeICmps from crashing when the module already has a `memcmp` that is not a function with memcmp's prototype |
 
 The out-of-tree `.cpp` files are compiled into the LLVM/Clang libraries by
 listing them in the patched `CMakeLists.txt` of the library each belongs to
