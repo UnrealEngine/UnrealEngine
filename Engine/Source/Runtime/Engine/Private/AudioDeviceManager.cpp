@@ -67,6 +67,14 @@ FAutoConsoleVariableRef CVarNeverMuteNonRealtimeAudioDevices(
 	TEXT("0: Not Disabled, 1: Disabled"),
 	ECVF_Default);
 
+static bool bDeterministicDisableAudioThreadCVar = true;
+FAutoConsoleVariableRef CVarDeterministicDisableAudioThread(
+	TEXT("au.Deterministic.DisableAudioThread"),
+	bDeterministicDisableAudioThreadCVar,
+	TEXT("When true, -DeterministicAudio turns the audio thread off, overriding [Audio] UseAudioThread, so game-thread audio commands reach the mixer on the update they were issued in.\n")
+	TEXT("When false, [Audio] UseAudioThread decides, as without the flag. Read once, when the main audio device is created."),
+	ECVF_SaveForNextBoot);
+
 #if WITH_EDITOR
 	static int32 GCVarForcePieClientsToShareAudio = 0;
 	FAutoConsoleVariableRef CVarForcePieClientsToShareAudio(
@@ -519,6 +527,14 @@ bool FAudioDeviceManager::CreateMainAudioDevice()
 		if (GWorld)
 		{
 			GWorld->SetAudioDevice(MainAudioDeviceHandle);
+		}
+
+		// With an audio thread, game-thread commands reach the mixer a variable number of updates late, so a
+		// Deterministic render would depend on thread timing.
+		if (DefaultRenderMode == Audio::EDeviceRenderMode::Deterministic && bDeterministicDisableAudioThreadCVar && FAudioThread::IsUsingThreadedAudio())
+		{
+			UE_LOGF(LogAudio, Display, "Not starting the audio thread under -DeterministicAudio, whatever [Audio] UseAudioThread says. au.Deterministic.DisableAudioThread=0 turns this off.");
+			FAudioThread::SetUseThreadedAudio(false);
 		}
 
 		FAudioThread::StartAudioThread();
