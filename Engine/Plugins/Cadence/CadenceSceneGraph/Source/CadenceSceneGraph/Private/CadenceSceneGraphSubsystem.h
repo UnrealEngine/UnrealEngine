@@ -10,6 +10,7 @@
 #include "Math/NumericLimits.h"
 #include "Math/Vector.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Templates/Function.h"
 #include "UObject/WeakObjectPtr.h"
 
 #include "CadenceSceneGraphSubsystem.generated.h"
@@ -42,6 +43,14 @@ public:
 	//~ Begin ICadenceTrackingProvider interface
 	virtual void GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates) override;
 	//~ End interface
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	/**
+	 * For the Cadence visual debugger's input records: visits the Verse inputs PC executed in LocalFrame, in the order they were executed,
+	 * which is what ReplayClientVerseInput re-raises when a resim replays that frame. Nothing for a frame the ring no longer holds.
+	 */
+	void ForEachRecordedVerseInputForVD(const APlayerController& PC, uint64 LocalFrame, TFunctionRef<void(const UInputAction* Action, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime)> Visit) const;
+#endif
 
 private:
 	/** Hands the entity framework's PrePhysics phase to Cadence's after-local-input ordering: otherwise an input-driven move lands after that frame's transform-to-body push, one frame behind the server, which fires input before the world ticks. */

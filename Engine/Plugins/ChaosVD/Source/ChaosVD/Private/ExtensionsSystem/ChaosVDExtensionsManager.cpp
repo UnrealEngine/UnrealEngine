@@ -56,8 +56,8 @@ void FChaosVDExtensionsManager::UnRegisterExtension(const TSharedRef<FChaosVDExt
 {
 	FName ExtensionType = InExtension->GetExtensionType();
 	AvailableExtensions.Remove(ExtensionType);
-	
-	ExtensionRegisteredEvent.Broadcast(InExtension);
+
+	ExtensionUnRegisteredEvent.Broadcast(InExtension);
 
 	UE_LOGF(LogChaosVDEditor, Log, "[%s] UnRegistering CVD Extension [%ls] ...", __FUNCTION__, *ExtensionType.ToString());
 }

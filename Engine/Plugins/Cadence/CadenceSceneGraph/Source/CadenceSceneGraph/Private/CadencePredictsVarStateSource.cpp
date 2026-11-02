@@ -2,12 +2,14 @@
 
 #include "CadencePredictsVarStateSource.h"
 
+#include "CadenceEntityStateSource.h"
 #include "Component.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
 #include "PossessableComponent.h"
+#include "TransformEntityComponent.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -209,6 +211,38 @@ bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 		}
 	}
 	return bTaken;
+}
+
+const FBodyInstance* FCadencePredictsVarStateSource::FindRecordsPhysicsBodyForVD() const
+{
+	/** The visual debugger files the vars under the particle of the entity they belong to: the object itself when it is an entity, else its component's entity. Any other object has none. */
+	const UObject* Live = Object.Get();
+	const verse::entity* Entity = Cast<verse::entity>(Live);
+	if (Entity == nullptr)
+	{
+		const verse::component* Component = Cast<verse::component>(Live);
+		Entity = Component ? Component->GetEntity() : nullptr;
+	}
+	return UE::CadenceSceneGraph::FindEntityOrDescendantBody(Entity);
+}
+
+const UObject* FCadencePredictsVarStateSource::GetRecordsOwnerObjectForVD() const
+{
+	/** The entity's own source correlates on its transform_component, so the vars are filed under that source's game-thread particle. */
+	const UObject* Live = Object.Get();
+	const verse::entity* Entity = Cast<verse::entity>(Live);
+	if (Entity == nullptr)
+	{
+		const verse::component* Component = Cast<verse::component>(Live);
+		Entity = Component ? Component->GetEntity() : nullptr;
+	}
+	return Entity ? Entity->GetComponentByType<verse::transform_component>() : nullptr;
+}
+
+bool FCadencePredictsVarStateSource::RecordsInputsForVD() const
+{
+	/** The object belongs to an entity whose own source files the inputs; this source reports the entity's player only so a resim re-fires its input. */
+	return false;
 }
 
 bool FCadencePredictsVarStateSource::ReadState_GameThread(FCadenceBodyState& OutState) const

@@ -45,6 +45,7 @@ class IPhysicsProxyBase;
 struct FCadenceNetInputBatch;
 struct FCadenceInputHeartbeat;
 namespace Chaos { enum class EThreadingModeTemp : uint8; enum class EPhysicsSolverStepMode : uint8; }
+namespace UE::Cadence::VD { struct FCadenceVDStats; }
 
 /**
  * The predicted step of a replayed frame or a partial step: fired once per step after the input re-fire,
@@ -173,6 +174,12 @@ public:
 		uint64 TotalClampedFrames = 0;
 		double TotalDiscardedSeconds = 0.0;
 
+		/**
+		 * Game-thread resims whose earliest divergence was the live slot (head + 1): restored with nothing to replay, and not counted in
+		 * TotalGameThreadResims. It moves under both frame models; only under the variable frame does such a restore also run a partial step.
+		 */
+		uint64 TotalHeadGameThreadResims = 0;
+
 		/** Rolling one-second window for resims/second RATE (average hides burst behavior); uses FPlatformTime not FApp (which resim rewrites every sub-tick). */
 		double RateWindowStartTime = 0.0;
 		uint64 RateWindowResims = 0;
@@ -186,6 +193,11 @@ public:
 
 	/** Log engagement, frame numbers, tick offset, accumulator state, resim rate, clamp toll, FullResim declaration count, SpawnedManagers registry. */
 	CADENCE_API void DumpState() const;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** What this world's Chaos Visual Debugger game-thread track traced since Cadence last engaged here (UE::Cadence::VD). */
+	CADENCE_API const UE::Cadence::VD::FCadenceVDStats& GetVisualDebuggerStatsForTest() const;
+#endif
 
 	/** Called by ACadenceClientManager::BeginPlay / EndPlay to (de)register with this subsystem. */
 	CADENCE_API void NotifyClientManagerBeginPlay(ACadenceClientManager* Manager);
@@ -514,6 +526,8 @@ private:
 		UCadenceInputSubsystem* InputBuffer = nullptr;
 		double FixedDeltaTime = 0.0;
 		uint64 LiveHeadFrame = 0;
+		/** The frame the replay rewound to: the slot its first replayed frame starts from. */
+		uint64 FirstReplayFrame = 0;
 		/** Physics was rewound with the game thread, which widens who re-fires on the frames physics steps. */
 		bool bPhysicsRewound = false;
 		/** Frames replay with their recorded dt and clocks, and input re-fires from the local recorders. */

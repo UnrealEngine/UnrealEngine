@@ -160,7 +160,7 @@ FColor FChaosDebugDrawColorsByShapeType::GetColorFromShapeType(Chaos::EImplicitO
 	}
 }
 
-FColor FChaosDebugDrawColorsByClientServer::GetColorFromState(bool bIsServer, EChaosVDObjectStateType State) const
+FColor FChaosDebugDrawColorsByClientServer::GetColorFromState(bool bIsServer, bool bIsGameThread, EChaosVDObjectStateType State) const
 {
 	if (State == EChaosVDObjectStateType::Uninitialized)
 	{
@@ -169,16 +169,20 @@ FColor FChaosDebugDrawColorsByClientServer::GetColorFromState(bool bIsServer, EC
 
 	constexpr float IntensityFactor = 1.0f / static_cast<float>(EChaosVDObjectStateType::Count);
 
+	const FColor& BaseColor = bIsGameThread
+		? (bIsServer ? GameThreadServerBaseColor : GameThreadClientBaseColor)
+		: (bIsServer ? ServerBaseColor : ClientBaseColor);
+
 	// Make sure static is always darker than sleeping
 	if (State == EChaosVDObjectStateType::Static)
 	{
 
 		constexpr float StaticStateIntensity = IntensityFactor * (static_cast<float>(EChaosVDObjectStateType::Sleeping) * 0.6f);
-		return GetColorAtIntensity(bIsServer ? ServerBaseColor : ClientBaseColor, StaticStateIntensity);
+		return GetColorAtIntensity(BaseColor, StaticStateIntensity);
 	}
 
 	const float Intensity = IntensityFactor * static_cast<float>(State);
-	return GetColorAtIntensity(bIsServer ? ServerBaseColor : ClientBaseColor, Intensity);
+	return GetColorAtIntensity(BaseColor, Intensity);
 }
 
 FColor FChaosDebugDrawColorsByClientServer::GetColorAtIntensity(const FColor& InColor, float Intensity) const

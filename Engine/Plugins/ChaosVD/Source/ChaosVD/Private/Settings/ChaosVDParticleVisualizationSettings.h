@@ -93,7 +93,15 @@ struct FChaosDebugDrawColorsByClientServer
 	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
 	FColor ClientBaseColor = FColor(0, 114, 178); 
 
-	FColor GetColorFromState(bool bIsServer, EChaosVDObjectStateType State) const;
+	/** Color used for server particles traced from the game thread (ParticleContext == GameThread), such as Cadence's game-thread tracks */
+	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
+	FColor GameThreadServerBaseColor = FColor(255, 153, 0);
+
+	/** Color used for client particles traced from the game thread (ParticleContext == GameThread), such as Cadence's game-thread tracks */
+	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
+	FColor GameThreadClientBaseColor = FColor(0, 191, 166);
+
+	FColor GetColorFromState(bool bIsServer, bool bIsGameThread, EChaosVDObjectStateType State) const;
 	FColor GetColorAtIntensity(const FColor& InColor, float Intensity) const;
 };
 

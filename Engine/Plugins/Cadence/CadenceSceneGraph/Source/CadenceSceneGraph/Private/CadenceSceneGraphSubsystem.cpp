@@ -320,6 +320,30 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 	}
 }
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+void UCadenceSceneGraphSubsystem::ForEachRecordedVerseInputForVD(const APlayerController& PC, uint64 LocalFrame, TFunctionRef<void(const UInputAction* Action, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime)> Visit) const
+{
+	/** The slot and action checks are ReplayClientVerseInput's, so the records show what a replay of the frame re-raises. */
+	const TArray<FRecordedVerseInputFrame>* Ring = ClientVerseInputRecords.Find(&PC);
+	if (Ring == nullptr || Ring->IsEmpty())
+	{
+		return;
+	}
+	const FRecordedVerseInputFrame& Slot = (*Ring)[LocalFrame % Ring->Num()];
+	if (Slot.Frame != LocalFrame)
+	{
+		return;
+	}
+	for (const FRecordedVerseInput& Input : Slot.Inputs)
+	{
+		if (const UInputAction* Action = Input.Action.Get())
+		{
+			Visit(Action, Input.Value, Input.TriggerEvent, Input.ElapsedTime);
+		}
+	}
+}
+#endif
+
 void UCadenceSceneGraphSubsystem::EnsurePrePhysicsOrderedAfterInput()
 {
 	UWorld* World = GetWorld();

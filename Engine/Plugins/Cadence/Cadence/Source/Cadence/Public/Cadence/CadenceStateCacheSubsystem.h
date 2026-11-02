@@ -94,6 +94,8 @@ struct FCadenceAuthoritativeSlot
 	bool bOpaqueMatched = true;
 	/** The prediction the server's summary replaced; unset when the slot never held one. */
 	TOptional<FCadenceBodyState> PredictedSummary;
+	/** The stamp of the server state the object's own source consumed into the slot; INDEX_NONE where none was noted. */
+	int64 AuthoritativeStamp = INDEX_NONE;
 };
 
 /** Variable frame: the clock of one slot, written once per frame for the slot that frame started from; what maps a server frame onto a slot and replays the frame with its own dt. */
@@ -188,8 +190,49 @@ public:
 		return nullptr;
 	}
 
+	/** For the visual debugger's input records: false for a source that describes part of an object another source owns (a Verse object's <predicts> vars), so input records are filed once per entity, by the source that owns it. */
+	virtual bool RecordsInputsForVD() const
+	{
+		return true;
+	}
+
 	/** Physics bodies this source moves from the game thread, declared FullResim so a replayed write re-records their history instead of being snapped away. */
 	virtual void GetPhysicsBodies_GameThread(TArray<FBodyInstance*>& OutBodies) const
+	{
+	}
+
+	/** For the visual debugger, which files a source's records under a particle: the body to use when none of the bodies the source moves has one. An entity source answers with the first body below its entity (child entities, depth-first); a <predicts> vars source with its entity's own body, else the first below it. Null when there is none. */
+	virtual const FBodyInstance* FindRecordsPhysicsBodyForVD() const
+	{
+		return nullptr;
+	}
+
+	/**
+	 * For the visual debugger, when this source describes part of an object another tracked source correlates on (a <predicts> vars source
+	 * of an entity or its component: the entity's transform_component): that object, so this source's records are filed under that object's
+	 * game-thread particle. Null otherwise.
+	 */
+	virtual const UObject* GetRecordsOwnerObjectForVD() const
+	{
+		return nullptr;
+	}
+
+	/**
+	 * For the visual debugger, which draws Body (one this source moves, or the one FindRecordsPhysicsBodyForVD names) on the game-thread track:
+	 * the game-thread world pose of what owns Body when it is not a primitive component (an entity source: the mesh_component the body
+	 * belongs to, its own or a descendant's). False when this source does not know Body's owner.
+	 */
+	virtual bool GetBodyOwnerTransformForVD(const FBodyInstance& Body, FTransform& OutWorld) const
+	{
+		return false;
+	}
+
+	/**
+	 * For the visual debugger's predicts var records on a server, where the Verse objects that hold <predicts> vars have no source of their own:
+	 * Visit each object that belongs to this source's entity and may hold vars (the entity and its components), besides the correlation object.
+	 * Nothing by default. A client does not use it, as its objects with vars are sources themselves.
+	 */
+	virtual void ForEachRelatedObjectForVD(TFunctionRef<void(const UObject&)> Visit) const
 	{
 	}
 
@@ -357,6 +400,11 @@ public:
 
 	/** Every tracked object, for the FullResim body declaration (names the whole tracked set because a body is declared for what the driver WILL re-derive); not the replay set (that is RewindAllToFrame's OutRestored). */
 	CADENCE_API void GetTrackedObjects(TArray<UObject*>& OutObjects) const;
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	/** For the visual debugger: Visit with every valid, unattached tracked source and its correlation object, allocating nothing. Visit only reads; it must not change the registry. GT. */
+	CADENCE_API void ForEachTrackedSourceForVD(TFunctionRef<void(const ICadenceStateSource& Source, const UObject& Object)> Visit) const;
+#endif
 
 	/** Rewind ALL tracked objects to their ring slot at RewindFrame (server state where it landed, else the object's own prediction), so replay resumes from one globally consistent instant; an object with no cached entry is left alone and reported in OutSkipped; OutRestored is the set that travelled back, which the caller must replay, NOT the full tracked set.
 	 * OutRestored keeps the tracked order, parents before children, the order replay, re-capture and re-assert walk. */

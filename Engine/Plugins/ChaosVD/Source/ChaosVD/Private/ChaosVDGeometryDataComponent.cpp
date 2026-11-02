@@ -293,13 +293,14 @@ FLinearColor FChaosVDGeometryComponentUtils::GetGeometryParticleColor(const TSha
 		}
 	case EChaosVDParticleDebugColorMode::ClientServer:
 		{
+			const bool bIsGameThreadParticle = InParticleData.ParticleContext == EChaosVDParticleContext::GameThread;
 			if (InParticleData.Type == EChaosVDParticleType::Static)
 			{
-				ColorToApply = VisualizationSettings->ColorsByClientServer.GetColorFromState(bIsServer, EChaosVDObjectStateType::Static);
+				ColorToApply = VisualizationSettings->ColorsByClientServer.GetColorFromState(bIsServer, bIsGameThreadParticle, EChaosVDObjectStateType::Static);
 			}
 			else
 			{
-				ColorToApply = VisualizationSettings->ColorsByClientServer.GetColorFromState(bIsServer, InParticleData.ParticleDynamicsMisc.MObjectState);
+				ColorToApply = VisualizationSettings->ColorsByClientServer.GetColorFromState(bIsServer, bIsGameThreadParticle, InParticleData.ParticleDynamicsMisc.MObjectState);
 			}
 			break;
 		}

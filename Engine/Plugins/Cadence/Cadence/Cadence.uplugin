@@ -20,6 +20,11 @@
 			"Name": "Cadence",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "CadenceVDEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -30,6 +35,15 @@
 		{
 			"Name": "CadenceInput",
 			"Enabled": true
+		},
+		{
+			"Name": "VerseInput",
+			"Enabled": true
+		},
+		{
+			"Name": "ChaosVD",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
 		}
 	]
 }

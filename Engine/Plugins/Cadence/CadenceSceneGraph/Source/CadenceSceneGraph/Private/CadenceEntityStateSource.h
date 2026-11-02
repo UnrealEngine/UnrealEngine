@@ -6,6 +6,7 @@
 #include "Containers/Set.h"
 #include "Entity.h"
 #include "MeshEntityComponent.h"
+#include "Misc/NotNull.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PossessableComponent.h"
 #include "RigidBodyComponent.h"
@@ -33,6 +34,71 @@ namespace UE::CadenceSceneGraph
 	 * the entity's transform component for an entity or any object outered to one, Object itself otherwise.
 	 */
 	UObject* ResolvePredictedStateOwner(UObject* Object);
+
+	/** The body of Entity's own mesh_component, with OutMesh set to that component; null when the entity has no mesh, or its body is not in the scene. */
+	inline FBodyInstance* FindEntityBodyInScene(const verse::entity* Entity, verse::mesh_component*& OutMesh)
+	{
+		OutMesh = Entity ? Entity->GetComponentByType<verse::mesh_component>() : nullptr;
+		/** In scene before GetRigidBody, which ensures when the mesh has no body yet. */
+		verse::rigid_body* RigidBody = (OutMesh != nullptr && OutMesh->IsInScene().IsSet()) ? OutMesh->GetRigidBody().Get() : nullptr;
+		if (RigidBody == nullptr || !RigidBody->IsInScene())
+		{
+			return nullptr;
+		}
+
+		FBodyInstance* Body = static_cast<const IPhysicsBodyInstanceOwner*>(RigidBody)->GetBodyInstance();
+		return (Body != nullptr && Body->IsValidBodyInstance()) ? Body : nullptr;
+	}
+
+	/** The first body below Entity, depth first (Entity's own is not considered); null when no descendant has one. */
+	inline const FBodyInstance* FindDescendantBody(const verse::entity* Entity)
+	{
+		if (Entity == nullptr)
+		{
+			return nullptr;
+		}
+
+		const FBodyInstance* Found = nullptr;
+		FForEachEntityHelper::ForEachEntityAndDescendants(TNotNull<const verse::entity*>(Entity), [&Found](TNotNull<const verse::entity*> Descendant)
+		{
+			verse::mesh_component* Mesh = nullptr;
+			Found = FindEntityBodyInScene(Descendant, Mesh);
+			return Found == nullptr;
+		}, /*bIncludeStartingEntity*/ false);
+		return Found;
+	}
+
+	/** Entity's own body, else the first below it: where the visual debugger files the records of an entity and of what belongs to it. */
+	inline const FBodyInstance* FindEntityOrDescendantBody(const verse::entity* Entity)
+	{
+		verse::mesh_component* Mesh = nullptr;
+		if (const FBodyInstance* Own = FindEntityBodyInScene(Entity, Mesh))
+		{
+			return Own;
+		}
+		return FindDescendantBody(Entity);
+	}
+
+	/** The mesh_component of Entity or of an entity below it whose body in the scene is Body; null when none is. */
+	inline const verse::mesh_component* FindBodyOwnerMesh(const verse::entity* Entity, const FBodyInstance& Body)
+	{
+		if (Entity == nullptr)
+		{
+			return nullptr;
+		}
+
+		const verse::mesh_component* Found = nullptr;
+		FForEachEntityHelper::ForEachEntityAndDescendants(TNotNull<const verse::entity*>(Entity), [&Found, &Body](TNotNull<const verse::entity*> Candidate)
+		{
+			verse::mesh_component* Mesh = nullptr;
+			if (FindEntityBodyInScene(Candidate, Mesh) == &Body)
+			{
+				Found = Mesh;
+			}
+			return Found == nullptr;
+		}, /*bIncludeStartingEntity*/ true);
+		return Found;
+	}
 }
 
 /** ICadenceStateSource over a SceneGraph entity's transform_component. Caches the LOCAL transform, the space transform_component replicates in, so neither the compare nor a restore needs parent maths; transform only, velocity is not part of an entity's state. */
@@ -158,6 +224,44 @@ public:
 		{
 			OutBodies.AddUnique(Body);
 		}
+	}
+
+	/** A possessed entity often has no mesh of its own and draws through its children's. */
+	virtual const FBodyInstance* FindRecordsPhysicsBodyForVD() const override
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		return UE::CadenceSceneGraph::FindDescendantBody(TransformComponent ? TransformComponent->GetEntity() : nullptr);
+	}
+
+	/** The pose PushPhysicsBodies_GameThread writes to a mesh's body, read from the mesh: a replayed frame may not have pushed it yet. */
+	virtual bool GetBodyOwnerTransformForVD(const FBodyInstance& Body, FTransform& OutWorld) const override
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		const verse::mesh_component* Mesh = UE::CadenceSceneGraph::FindBodyOwnerMesh(TransformComponent ? TransformComponent->GetEntity() : nullptr, Body);
+		if (Mesh == nullptr)
+		{
+			return false;
+		}
+		OutWorld = Mesh->GetTransform();
+		return true;
+	}
+
+	/** The entity and its components, the objects that may hold <predicts> vars; the transform component this source is keyed on is visited by the caller. */
+	virtual void ForEachRelatedObjectForVD(TFunctionRef<void(const UObject&)> Visit) const override
+	{
+		const verse::transform_component* TransformComponent = Transform.Get();
+		const verse::entity* Entity = TransformComponent ? TransformComponent->GetEntity() : nullptr;
+		if (Entity == nullptr)
+		{
+			return;
+		}
+
+		Visit(*Entity);
+		FForEachEntityComponentHelper::ForEachComponent(TNotNull<const verse::entity*>(Entity), [&Visit](TNotNull<const verse::component*> Component)
+		{
+			Visit(*Component);
+			return true;
+		});
 	}
 
 	/** The entity's own push runs in the PhysicsTransformUpdate graph, which a replayed frame never runs. */

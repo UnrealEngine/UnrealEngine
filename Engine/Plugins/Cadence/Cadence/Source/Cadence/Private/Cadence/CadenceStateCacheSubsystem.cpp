@@ -939,6 +939,23 @@ void UCadenceStateCacheSubsystem::GetTrackedObjects(TArray<UObject*>& OutObjects
 	}
 }
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+void UCadenceStateCacheSubsystem::ForEachTrackedSourceForVD(TFunctionRef<void(const ICadenceStateSource& Source, const UObject& Object)> Visit) const
+{
+	check(IsInGameThread());
+	for (const TPair<int32, TWeakObjectPtr<UObject>>& Pair : TrackedObjectsById)
+	{
+		const UObject* Object = Pair.Value.Get();
+		const FRegisteredSource* Reg = Sources.Find(Pair.Key);
+		if (Object == nullptr || Reg == nullptr || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread() || Reg->Source->IsAttached_GameThread())
+		{
+			continue;
+		}
+		Visit(*Reg->Source, *Object);
+	}
+}
+#endif
+
 void UCadenceStateCacheSubsystem::DiscardPendingGTResims()
 {
 	check(IsInGameThread());
@@ -1315,6 +1332,7 @@ bool UCadenceStateCacheSubsystem::ReadAuthoritativeSlot(const UObject* Object, u
 	OutSlot.bOpaqueAuthoritative = Slot.bOpaqueAuthoritative;
 	OutSlot.bOpaqueMatched = Slot.bOpaqueMatched;
 	OutSlot.PredictedSummary = Slot.PredictedSummary;
+	OutSlot.AuthoritativeStamp = Slot.AuthoritativeStamp;
 	return true;
 }
 

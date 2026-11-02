@@ -21,6 +21,7 @@
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Serialization/BitWriter.h"
+#include "Templates/UnrealTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceInputSubsystem)
 
@@ -1345,6 +1346,7 @@ void UCadenceInputSubsystem::FireWeightedSubStepInput(TConstArrayView<FPendingSu
 		FPendingSubStepInput Fired = LastPart;
 		Fired.Entry.Value = FInputActionValue(LastPart.Entry.Value.GetValueType(), Weighted);
 		Fired.Entry.TriggerEventMask = (Mask & ~(ETriggerEvent::Completed | ETriggerEvent::Canceled)) | ETriggerEvent::Triggered;
+		Fired.OwnerRaiseKind = ECadenceOwnerInputRaiseKind::WeightedMean;
 		FireSubStepPart(Fired, bLog);
 
 		/** After the step the sinks hold what the frame ended on, so no captured state carries the mean. */
@@ -1353,6 +1355,7 @@ void UCadenceInputSubsystem::FireWeightedSubStepInput(TConstArrayView<FPendingSu
 		/** The frame-end level carries Triggered only while it is a level; a release is its end edge alone. */
 		const ETriggerEvent EndEdges = Mask & (ETriggerEvent::Completed | ETriggerEvent::Canceled);
 		State.FrameEnd = LastPart;
+		State.FrameEnd.OwnerRaiseKind = ECadenceOwnerInputRaiseKind::FrameEndLevel;
 		State.FrameEnd.Entry.TriggerEventMask = EndEdges | ((LastValue.IsNearlyZero() && EndEdges != ETriggerEvent::None) ? ETriggerEvent::None : ETriggerEvent::Triggered);
 		State.bFrameEndPending = !Weighted.Equals(LastValue) || EndEdges != ETriggerEvent::None;
 	}
@@ -2340,7 +2343,9 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	}
 	if (CurrentStep > static_cast<uint64>(Accepted.ServerFrame) + static_cast<uint64>(UE::Cadence::InputRingCapacity))
 	{
-		Raiser.RaiseScheduledInput(&InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime);
+		FCadenceOwnerInputRaise WholeRaise;
+		WholeRaise.StepFraction = Accepted.GetStepFraction();
+		RaiseOwnerInput(Raiser, &InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime, WholeRaise);
 		return true;
 	}
 	const uint64 ServerFrame = static_cast<uint64>(Accepted.ServerFrame);
@@ -2433,7 +2438,9 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 	Raiser.Server_ForwardOwnerInput(&InputAction, Accepted);
 	if (bLate)
 	{
-		Raiser.RaiseScheduledInput(&InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime);
+		FCadenceOwnerInputRaise WholeRaise;
+		WholeRaise.StepFraction = Fraction;
+		RaiseOwnerInput(Raiser, &InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime, WholeRaise);
 	}
 	return true;
 }
@@ -2460,9 +2467,20 @@ bool UCadenceInputSubsystem::FireOwnerRaiser(const FPendingSubStepInput& Part, b
 			UE_CADENCE_LOG(Log, "[server] sub-step raise %ls pid=%d trigger=%ls value=%ls sf=%llu+%.3f",
 				*GetNameSafe(Action), Part.SourcePlayerId, *UE::Input::LexToString(Event), *Value.ToString(), (unsigned long long)Part.Frame, Part.Fraction);
 		}
-		Component->RaiseScheduledInput(Action, Value, Event, Part.Entry.ElapsedProcessedTime);
+		FCadenceOwnerInputRaise Raise;
+		Raise.StepFraction = Part.Fraction;
+		Raise.Kind = Part.OwnerRaiseKind;
+		RaiseOwnerInput(*Component, Action, Value, Event, Part.Entry.ElapsedProcessedTime, Raise);
 	}
 	return true;
+}
+
+void UCadenceInputSubsystem::RaiseOwnerInput(UCadenceInputReplicationComponent& Raiser, const UInputAction* InputAction, const FVector& InputValue, const ETriggerEvent TriggerEvent, const float ElapsedTime, FCadenceOwnerInputRaise Raise)
+{
+	/** Restored after, not cleared: a listener of this raise can make another, which nests. */
+	Raise.Raiser = &Raiser;
+	TGuardValue<TOptional<FCadenceOwnerInputRaise>> InProgressGuard(OwnerInputRaiseInProgress, Raise);
+	Raiser.RaiseScheduledInput(InputAction, InputValue, TriggerEvent, ElapsedTime);
 }
 
 void UCadenceInputSubsystem::OnClientReceivedInput(int32 SourcePlayerId, uint64 ServerFrame, const UInputAction* Action, const FCadenceInputEntry& Entry)

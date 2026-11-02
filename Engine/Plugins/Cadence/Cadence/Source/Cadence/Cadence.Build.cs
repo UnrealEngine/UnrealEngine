@@ -17,14 +17,20 @@ namespace UnrealBuildTool.Rules
 					"EnhancedInput",
 					"InputCore",
 					/** CadenceInput plugin owns local per-frame recording of executed Enhanced Input delegates and replay; Cadence drives replay from resim driver. */
-					"CadenceInput"
+					"CadenceInput",
+					/** CadenceVisualDebugger.h's FCadenceVDFrameInfo derives from FChaosVDWrapperDataBase, which this provides even with CVD compiled out. */
+					"ChaosVDRuntime"
 				}
 			);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"NetCore"
+					"NetCore",
+					/** The visual debugger's input records listen to UVerseReplicatedInputDataComponent::OnServerInputRaised and OnClientInputExecuted (and UCadenceInputSubsystem::OnClientRemoteInputFired). */
+					"VerseInput",
+					/** VerseInputReplicatedDataComponent.h's Verse bindings (VerseInteropStatics.h) link against it. */
+					"VerseNative"
 				}
 			);
 

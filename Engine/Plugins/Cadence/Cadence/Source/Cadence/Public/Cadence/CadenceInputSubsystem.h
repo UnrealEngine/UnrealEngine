@@ -9,6 +9,7 @@
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/Optional.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/ObjectPtr.h"
@@ -132,6 +133,32 @@ DECLARE_MULTICAST_DELEGATE_FiveParams(FCadenceServerInputApplied, APlayerControl
 /** Client: one trigger event of another player's input fired at LocalFrame, forward (bResim false, recorded as the prediction) or in a resimulation, for a consumer that binds no Enhanced Input component. */
 DECLARE_MULTICAST_DELEGATE_SixParams(FCadenceClientRemoteInputFired, const APlayerState& /*SourcePS*/, const UInputAction* /*Action*/, ETriggerEvent /*TriggerEvent*/, const FCadenceInputEntry& /*Entry*/, uint64 /*LocalFrame*/, bool /*bResim*/);
 
+/** How Cadence raises one of a player's own inputs on the server under cadence.Input.ScheduleOwnerInput (UCadenceInputSubsystem::GetOwnerInputRaiseInProgress). */
+enum class ECadenceOwnerInputRaiseKind : uint8
+{
+	/** The input as the owner sent it, raised on its own: one stamped for a frame the server already ran. */
+	Whole,
+	/** One part of a sub-stepped input: the share of the step a client frame covered. */
+	Part,
+	/** A held level raised as its time-weighted mean over the server frame (cadence.VariableFrame.SubStepWeightLevels). */
+	WeightedMean,
+	/** The level the frame ended on, raised after the step. */
+	FrameEndLevel,
+};
+
+/** Server: one of a player's own inputs Cadence is raising through the player's UCadenceInputReplicationComponent. */
+struct FCadenceOwnerInputRaise
+{
+	/** The component whose raise is in progress. A raise another component reports meanwhile is not Cadence's. */
+	const UCadenceInputReplicationComponent* Raiser = nullptr;
+
+	/** Where in the physics step the raise takes effect, 0..1: the part's fraction, or the entry's ServerFrameFraction for a Whole raise. */
+	float StepFraction = 0.0f;
+
+	/** How the input is raised. */
+	ECadenceOwnerInputRaiseKind Kind = ECadenceOwnerInputRaiseKind::Whole;
+};
+
 /** Client: a resimulation replays LocalFrame for a local player without UCadencePlayerInput; a recorder outside Cadence re-fires what it captured for that frame. */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FCadenceReplayLocalInput, const APlayerController& /*PC*/, uint64 /*LocalFrame*/, ECadenceReplayInput /*Mode*/);
 
@@ -190,6 +217,15 @@ public:
 
 	/** cadence.Input.ScheduleOwnerInput: whether a player's own Verse input is applied by Cadence at its frame and fraction instead of by the component's frame tick. */
 	static CADENCE_API bool SchedulesOwnerInput();
+
+	/**
+	 * Server: the owner input this subsystem is raising through UCadenceInputReplicationComponent::RaiseScheduledInput, while that raise's
+	 * listeners run (such as UVerseReplicatedInputDataComponent::OnServerInputRaised); null outside such a raise.
+	 */
+	const FCadenceOwnerInputRaise* GetOwnerInputRaiseInProgress() const
+	{
+		return OwnerInputRaiseInProgress.GetPtrOrNull();
+	}
 
 	static CADENCE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
@@ -494,6 +530,9 @@ private:
 		float Fraction = 0.0f;
 		TWeakObjectPtr<const UInputAction> Action;
 		FCadenceInputEntry Entry;
+
+		/** How FireOwnerRaiser raises it through an owner's component: a part, or under weighted levels the frame's mean or its frame-end level. */
+		ECadenceOwnerInputRaiseKind OwnerRaiseKind = ECadenceOwnerInputRaiseKind::Part;
 	};
 	TArray<FPendingSubStepInput> PendingSubStepInput;
 
@@ -539,6 +578,12 @@ private:
 
 	/** Server, scheduled owner input: fires Part's events through the player's raiser instead of the Enhanced Input sinks; false when the action has none. */
 	bool FireOwnerRaiser(const FPendingSubStepInput& Part, bool bLog);
+
+	/** Server, scheduled owner input: raises one event through Raiser with Raise, whose Raiser it sets, as the raise in progress. */
+	void RaiseOwnerInput(UCadenceInputReplicationComponent& Raiser, const UInputAction* InputAction, const FVector& InputValue, ETriggerEvent TriggerEvent, float ElapsedTime, FCadenceOwnerInputRaise Raise);
+
+	/** Server: the owner raise RaiseOwnerInput is making, set only while it runs. */
+	TOptional<FCadenceOwnerInputRaise> OwnerInputRaiseInProgress;
 
 	/** Server, weighted levels: a frame's due parts, each axis action as one weighted value, bools and cumulative per part. */
 	void FireWeightedSubStepInput(TConstArrayView<FPendingSubStepInput> Due, double FrameStartInstant, double FrameEndInstant, bool bLog);
