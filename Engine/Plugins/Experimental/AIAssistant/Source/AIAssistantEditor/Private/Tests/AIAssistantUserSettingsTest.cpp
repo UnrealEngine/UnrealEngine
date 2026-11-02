@@ -86,7 +86,7 @@ namespace
 			// LoadConfig reads the override synchronously, so the local file outliving the
 			// call is not required.
 			UObject::FLoadConfigParams Params;
-			Params.OverrideFile = &ConfigFile; // UE59 compat: 5.8's field name (UE6 OverrideFile_NoThreadSafety)
+			Params.OverrideFile_NoThreadSafety = &ConfigFile; // UE 5.9 has UE6's field name
 			Settings->LoadConfig(Params);
 		}
 
