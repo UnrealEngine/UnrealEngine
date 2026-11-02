@@ -115,6 +115,19 @@ namespace UnrealBuildTool
 		// Event invoked when ISessionServer is created. Can be used to for example register virtual files etc
 		public event SessionCreatedDelegate? OnSessionCreated;
 
+		// Exit codes that should make a remotely executed action retry locally. Value is a description used in the log
+		readonly Dictionary<int, string> _remoteRetryExitCodes = [];
+
+		/// <summary>
+		/// Register an exit code that should make a remotely executed action retry locally
+		/// </summary>
+		/// <param name="exitCode">Exit code returned by the remote process</param>
+		/// <param name="description">Description written to the log when the retry happens</param>
+		public void AddRemoteRetryExitCode(int exitCode, string description)
+		{
+			_remoteRetryExitCodes[exitCode] = description;
+		}
+
 		public static OSPlatform GetHostPlatform()
 		{
 			if (OperatingSystem.IsLinux())
@@ -253,6 +266,8 @@ namespace UnrealBuildTool
 			}
 
 			_agentCoordinators.AddRange(UBAAgentCoordinatorHorde.Init(logger, targetDescriptors, UBAConfig, ref _remoteConnectionMode));
+			// UE 5.9 (UBA-2): helpers in the user's own cloud (or the loopback provider), when a Uba.Provider.Cloud provider is configured
+			_agentCoordinators.AddRange(UBAAgentCoordinatorCloud.Init(logger, targetDescriptors, UBAConfig));
 
 			if (!String.IsNullOrEmpty(UBAConfig.RootDir))
 			{
@@ -364,7 +379,7 @@ namespace UnrealBuildTool
 			}
 
 			EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.GlobalLogger!;
-			_server = IServer.CreateServer(UBAConfig.MaxWorkers, UBAConfig.SendSize, ubaLogger, UBAConfig.bUseQuic);
+			_server = IServer.CreateServer(UBAConfig.MaxLocalWorkerThreads, UBAConfig.SendSize, ubaLogger, UBAConfig.bUseQuic);
 			_storageServer = IStorageServer.CreateStorageServer(_server, ubaLogger, new StorageServerCreateInfo(_rootDirRef.FullName, ((ulong)UBAConfig.StoreCapacityGb) * 1024 * 1024 * 1024, !UBAConfig.bStoreRaw, UBAConfig.Zone));
 			using ISessionServerCreateInfo serverCreateInfo = ISessionServerCreateInfo.CreateSessionServerCreateInfo(_storageServer, _server, ubaLogger, new SessionServerCreateInfo(_rootDirRef.FullName, ubaTraceFile.Replace('\\', '/'), UBAConfig.bDisableCustomAlloc, false, UBAConfig.bResetCas, UBAConfig.bWriteToDisk, UBAConfig.bDetailedTrace, !UBAConfig.bDisableWaitOnMem, UBAConfig.bAllowKillOnMem, UBAConfig.bStoreObjFilesCompressed));
 			_session = ISessionServer.CreateSessionServer(serverCreateInfo);
@@ -538,7 +553,7 @@ namespace UnrealBuildTool
 				{
 					await writer.WriteLineAsync($"cache: {bucket}");
 				}
-				uint memoryGroup = GetMemoryGroup(action);
+				ulong memoryGroup = GetMemoryGroup(action);
 				if (memoryGroup != 0)
 				{
 					await writer.WriteLineAsync($"memgroup: {memoryGroup}");
@@ -913,6 +928,8 @@ namespace UnrealBuildTool
 
 			ConcurrentBag<Task> resultStoreTasks = [];
 
+			scheduler.SetProcessPredictedMemoryCallback(userData => GetPredictedMemoryUsage(((ProcessUserData)userData).Action));
+
 			scheduler.SetProcessFinishedCallback((info) =>
 			{
 				int exitCode = info.ExitCode;
@@ -974,6 +991,10 @@ namespace UnrealBuildTool
 							else if ((uint)exitCode == 0xC0000602)
 							{
 								return rerun("Fail Fast Exception");
+							}
+							else if (exitCode != 0 && _remoteRetryExitCodes.TryGetValue(exitCode, out string? retryDescription))
+							{
+								return rerun(retryDescription);
 							}
 							else if (exitCode != 0 && logLines.Any(x => x.Contains(" C1001: ", StringComparison.Ordinal)))
 							{
@@ -1041,6 +1062,17 @@ namespace UnrealBuildTool
 
 					case ProcessExecutionType.Cache:
 						{
+							if (VerifyOutputs)
+							{
+								List<FileItem> missingOutput = [.. action.ProducedItems.Where(x => !FileReference.Exists(x.Location))];
+								if (missingOutput.Count != 0)
+								{
+									logger.LogInformation("{Description} {StatusDescription}: Cache hit failed to write expected file(s) {MissingFiles}. This action will retry without cache", action.CommandDescription, action.StatusDescription, String.Join(", ", missingOutput.Select(x => x.Name)));
+									++localRetryActions;
+									return !ForceLocalNoDetour(action) && action.bCanExecuteInUBA ? ProcessFinishedResponse.RerunLocal : ProcessFinishedResponse.RerunNative;
+								}
+							}
+
 							++cacheHitActions;
 							additionalDescription = "[Cache]";
 							break;
@@ -1116,6 +1148,23 @@ namespace UnrealBuildTool
 				return ProcessFinishedResponse.None;
 			});
 
+			// Load metrics from previous build for actions
+			ConcurrentDictionary<LinkedAction, ActionMetrics> previousActionMetrics = new(ReferenceEqualityComparer.Instance);
+			await Parallel.ForEachAsync(inputActions, new ParallelOptions { CancellationToken = _cancellationSource.Token }, async (action, cancellationToken) =>
+			{
+				try
+				{
+					ActionResult? previousResult = await resultStore.LoadResultAsync(action, cancellationToken);
+					if (previousResult is not null)
+					{
+						previousActionMetrics[action] = previousResult.Metrics;
+					}
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+				}
+			});
+
 			foreach (ICacheClient client in cache)
 			{
 				client.PopulatePathHashes();
@@ -1148,8 +1197,10 @@ namespace UnrealBuildTool
 				(byte[]? knownInputs, uint knownInputsCount) = BuildKnownInputs(action);
 
 				uint bucket = GetCacheBucket(logger, action);
-				uint memoryGroup = GetMemoryGroup(action);
-				ulong predictedMemoryUsage = 0; // uba would do a better job scheduling if we knew approx memory usage
+				ulong memoryGroup = GetMemoryGroup(action);
+				ActionMetrics? previousMetrics = previousActionMetrics.TryGetValue(action, out ActionMetrics loadedMetrics) ? loadedMetrics : null;
+				ulong predictedMemoryUsage = GetPredictedMemoryUsage(action, previousMetrics);
+
 				ProcessUserData userData = new ProcessUserData() { Action = action };
 				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, canCrossArchitecture, canCrossPlatform, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
 
@@ -1385,32 +1436,59 @@ namespace UnrealBuildTool
 			return bucket;
 		}
 
-		private static uint GetStringHash(string str, uint hash = 5381)
-		{
-			for (int idx = 0; idx < str.Length; idx++)
-			{
-				hash += (hash << 5) + str[idx];
-			}
-			return hash;
-		}
+		private const ulong LinkMemoryPerObject = 6UL * 1024 * 1024;
+		private const ulong LinkImageMemoryFloor = 900UL * 1024 * 1024;
+		private const ulong LinkArchiveMemoryFloor = 320UL * 1024 * 1024;
+		private const ulong LinkAppleMemoryFloor = 150UL * 1024 * 1024;
+		private static readonly string[] s_linkArchiveExtensions = [".lib", ".a"];
 
-		private static uint GetMemoryGroup(LinkedAction action)
+		private static ulong GetPredictedMemoryUsage(LinkedAction action, ActionMetrics? previousMetrics = null)
 		{
-			if (action.ActionType != ActionType.Compile)
+			if (previousMetrics is { PeakMemoryBytes: > 0 })
+			{
+				return previousMetrics.Value.PeakMemoryBytes;
+			}
+
+			if (action.ActionType != ActionType.Link)
 			{
 				return 0;
 			}
 
-			FileItem? pch = action.ProducedItems.FirstOrDefault(i => i.HasExtension(".pch"));
+			ulong objectBytes = (ulong)action.PrerequisiteItems.Count(i => i.HasExtension(".obj") || i.HasExtension(".o")) * LinkMemoryPerObject;
 
-			if (pch == null)
+			UnrealTargetPlatform platform = action.Target?.Platform ?? BuildHostPlatform.Current.Platform;
+			ulong floor;
+			if (platform.IsInGroup(UnrealPlatformGroup.Apple))
 			{
-				pch = action.Inner.PrerequisiteItems.FirstOrDefault(i => i.HasExtension(".pch"));
+				floor = LinkAppleMemoryFloor;
 			}
+			else
+			{
+				bool producesArchive = s_linkArchiveExtensions.Any(ext => action.StatusDescription.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
+				floor = producesArchive ? LinkArchiveMemoryFloor : LinkImageMemoryFloor;
+			}
+
+			return Math.Max(floor, objectBytes);
+		}
+
+		private static ulong GetMemoryGroup(LinkedAction action)
+		{
+			if (action.ActionType == ActionType.Link)
+			{
+				IoHash actionHash = ActionHasher.GetActionHash(action);
+				return actionHash.LongPrefix;
+			}
+			else if (action.ActionType != ActionType.Compile)
+			{
+				return 0;
+			}
+
+			FileItem? pch = action.ProducedItems.FirstOrDefault(i => i.HasExtension(".pch"))
+				?? action.Inner.PrerequisiteItems.FirstOrDefault(i => i.HasExtension(".pch"));
 
 			if (pch != null)
 			{
-				return GetStringHash(pch.FullName);
+				return IoHash.Compute(pch.FullName).LongPrefix;
 			}
 			return 1;
 		}

@@ -9,6 +9,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PathViews.h"
 #include "Serialization/MemoryReader.h"
+#include "UbaCloudHelpers.h"
 #include "UbaControllerModule.h"
 #include "UbaHordeAgentManager.h"
 #include "UbaHordeConfig.h"
@@ -563,6 +564,12 @@ void FUbaJobProcessor::StartUba()
 			}, UbaSessionServer);
 	}
 
+	// UE 5.9 (UBA-8): UBA Cloud helpers, provisioned by UBT's -Mode=UbaCloudHelpers (inert unless a cloud provider is configured)
+	if (FUbaCloudHelpers::IsConfigured())
+	{
+		CloudHelpers = MakeUnique<FUbaCloudHelpers>(UbaServer);
+	}
+
 	UE_LOGF(LogUbaController, Display, "Created UBA storage server: RootDir=%ls", *RootDir);
 }
 
@@ -571,6 +578,7 @@ void FUbaJobProcessor::ShutDownUba()
 	UE_LOGF(LogUbaController, Display, "Shutting down UBA/Horde connection");
 
 	HordeAgentManager = nullptr;
+	CloudHelpers = nullptr; // sends `quit`; UBT terminates every cloud helper
 
 	if (UbaSessionServer == nullptr)
 	{
@@ -647,6 +655,10 @@ uint32 FUbaJobProcessor::Run()
 			if (HordeAgentManager)
 			{
 				HordeAgentManager->SetTargetCoreCount(MaxRemoteCoresToRequest);
+			}
+			if (CloudHelpers)
+			{
+				CloudHelpers->Tick(MaxRemoteCoresToRequest);
 			}
 			
 			SessionServer_SetMaxRemoteProcessCount(UbaSessionServer, MaxRemoteCoresToRequest);
