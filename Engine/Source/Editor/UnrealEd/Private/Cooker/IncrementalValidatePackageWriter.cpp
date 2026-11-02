@@ -319,8 +319,9 @@ void FIncrementalValidateMPCollector::ReadAndSyncPackageStatus(FCbObjectView Mes
 
 FIncrementalValidatePackageWriter::FIncrementalValidatePackageWriter(UCookOnTheFlyServer& InCOTFS,
 	TUniquePtr<ICookedPackageWriter>&& InInner, EPhase InPhase, const FString& ResolvedMetadataPath,
-	UE::Cook::FDeterminismManager* InDeterminismManager)
-	: FDiffPackageWriter(InCOTFS, MoveTemp(InInner), InDeterminismManager, FDiffPackageWriter::EReportingMode::NoPackageSummary)
+	UE::Cook::FDeterminismManager* InDeterminismManager, const ITargetPlatform* InTargetPlatform)
+	: FDiffPackageWriter(InCOTFS, MoveTemp(InInner), InDeterminismManager, FDiffPackageWriter::EReportingMode::NoPackageSummary,
+		InTargetPlatform)
 	, MetadataPath(ResolvedMetadataPath)
 	, Phase(InPhase)
 {

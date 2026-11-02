@@ -6073,7 +6073,8 @@ public:
 	};
 
 	void InitializePackageWriter(UCookOnTheFlyServer& COTFS, ICookedPackageWriter*& CookedPackageWriter,
-		const FString& ResolvedMetadataPath, UE::Cook::FDeterminismManager* InDeterminismManager)
+		const FString& ResolvedMetadataPath, UE::Cook::FDeterminismManager* InDeterminismManager,
+		const ITargetPlatform* TargetPlatform)
 	{
 		Initialize();
 		if (DiffMode == EDiffMode::None)
@@ -6097,23 +6098,23 @@ public:
 		{
 		case EDiffMode::DiffOnly:
 			CookedPackageWriter = new FDiffPackageWriter(COTFS, TUniquePtr<ICookedPackageWriter>(CookedPackageWriter),
-				InDeterminismManager, FDiffPackageWriter::EReportingMode::OutputPackageSummary);
+				InDeterminismManager, FDiffPackageWriter::EReportingMode::OutputPackageSummary, TargetPlatform);
 			bCurrentWriterAllowWrite = false;
 			break;
 		case EDiffMode::IncrementalValidate:
 			IncrementalValidatePackageWriter = new FIncrementalValidatePackageWriter(COTFS,
 				TUniquePtr<ICookedPackageWriter>(CookedPackageWriter), FIncrementalValidatePackageWriter::EPhase::AllInOnePhase,
-				ResolvedMetadataPath, InDeterminismManager);
+				ResolvedMetadataPath, InDeterminismManager, TargetPlatform);
 			break;
 		case EDiffMode::IncrementalValidatePhase1:
 			IncrementalValidatePackageWriter = new FIncrementalValidatePackageWriter(COTFS,
 				TUniquePtr<ICookedPackageWriter>(CookedPackageWriter), FIncrementalValidatePackageWriter::EPhase::Phase1,
-				ResolvedMetadataPath, InDeterminismManager);
+				ResolvedMetadataPath, InDeterminismManager, TargetPlatform);
 			break;
 		case EDiffMode::IncrementalValidatePhase2:
 			IncrementalValidatePackageWriter = new FIncrementalValidatePackageWriter(COTFS,
 				TUniquePtr<ICookedPackageWriter>(CookedPackageWriter), FIncrementalValidatePackageWriter::EPhase::Phase2,
-				ResolvedMetadataPath, InDeterminismManager);
+				ResolvedMetadataPath, InDeterminismManager, TargetPlatform);
 			break;
 		default:
 			checkNoEntry();
@@ -11601,7 +11602,7 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 		WriterDebugName = TEXT("LooseCookedPackageWriter");
 	}
 
-	DiffModeHelper->InitializePackageWriter(*this, PackageWriter, ResolvedMetadataPath, DeterminismManager.Get());
+	DiffModeHelper->InitializePackageWriter(*this, PackageWriter, ResolvedMetadataPath, DeterminismManager.Get(), TargetPlatform);
 
 	// Setup save package settings (i.e. validation)
 	TSet<IPlugin*> EnabledPlugins;

@@ -23,7 +23,7 @@ public:
 	};
 	FIncrementalValidatePackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
 		EPhase InPhase, const FString& ResolvedMetadataPath,
-		UE::Cook::FDeterminismManager* InDeterminismManager);
+		UE::Cook::FDeterminismManager* InDeterminismManager, const ITargetPlatform* InTargetPlatform);
 
 	// IPackageWriter
 	virtual void BeginPackage(const FBeginPackageInfo& Info) override;

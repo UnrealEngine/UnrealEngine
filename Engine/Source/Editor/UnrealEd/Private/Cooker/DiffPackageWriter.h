@@ -5,8 +5,11 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/DiffWriterArchive.h"
+#include "HAL/CriticalSection.h"
 #include "Serialization/PackageWriter.h"
 
+class FArchive;
+class ITargetPlatform;
 class UCookOnTheFlyServer;
 namespace UE::DiffWriter { struct FAccumulatorGlobals; class FDiffPackageWriterMPCollector; }
 
@@ -19,8 +22,8 @@ public:
 		NoPackageSummary
 	};
 
-	FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner, 
-		UE::Cook::FDeterminismManager* InDeterminismManager, EReportingMode ReportMode);
+	FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
+		UE::Cook::FDeterminismManager* InDeterminismManager, EReportingMode ReportMode, const ITargetPlatform* InTargetPlatform);
 	virtual ~FDiffPackageWriter();
 
 	virtual void SetCooker(UE::PackageWriter::Private::ICookerInterface* CookerInterface) override
@@ -212,6 +215,10 @@ protected:
 	TUniquePtr<UE::DiffWriter::FAccumulatorGlobals> AccumulatorGlobals;
 	UE::Cook::FDeterminismManager* DeterminismManager = nullptr;
 	UCookOnTheFlyServer& COTFS;
+	const ITargetPlatform* TargetPlatform = nullptr;
+	/** Receives the diff messages instead of the log when -CookDiffLog= is given. */
+	TUniquePtr<FArchive> DiffLogArchive;
+	FCriticalSection DiffLogLock;
 
 	/** Only non-null between BeginPackage and CommitPackage. */
 	UPackage* Package = nullptr;

@@ -9,12 +9,14 @@
 #include "CoreGlobals.h"
 #include "EditorDomain/EditorDomainUtils.h"
 #include "Engine/Engine.h"
+#include "Interfaces/ITargetPlatform.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CString.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceHelper.h"
 #include "Misc/App.h"
@@ -42,23 +44,17 @@ extern const TCHAR* const IndentToken;
 class FJsonDetailRecorder : public IDetailRecorder
 {
 public:
-	FJsonDetailRecorder( const FString& InFilename )
+	FJsonDetailRecorder(const FString& InFilename, const FString& InPlatformName)
 	{
-		FString JsonFilename = InFilename;
-		if (UE::GetMultiprocessId() > 0)
-		{
-			FString JsonUniqueFilename = FString::Printf(TEXT("%s-%d.%s"), *FPaths::GetBaseFilename(InFilename), 
-				UE::GetMultiprocessId(), *FPaths::GetExtension(InFilename));
-			JsonFilename = FPaths::Combine( FPaths::GetPath(InFilename), JsonUniqueFilename);
-		}
-		UE_LOGF(LogDiff, Display, "Using Json details file %ls", *JsonFilename);
+		UE_LOGF(LogDiff, Display, "Using Json details file %ls", *InFilename);
 
-		JsonFile.Reset(IFileManager::Get().CreateFileWriter(*JsonFilename));
+		JsonFile.Reset(IFileManager::Get().CreateFileWriter(*InFilename));
 		JsonWriter = TJsonWriterFactory<ANSICHAR>::Create(JsonFile.Get());
 
 		JsonWriter->WriteObjectStart(); // global
 		JsonWriter->WriteValue("ProjectName", FApp::GetProjectName());
 		JsonWriter->WriteValue("BuildVersion", FApp::GetBuildVersion());
+		JsonWriter->WriteValue("Platform", InPlatformName);
 
 		JsonWriter->WriteArrayStart("Packages");
 	}
@@ -128,9 +124,14 @@ public:
 	virtual void IncrementPreviousDiff() override
 	{
 		check(State == EState::InSection);
-		check(CurrentPackage.bHasDiffs);
-		FDiff& Diff = GetSection().Diffs.Last();
-		Diff.Count++;
+		// FAccumulator reports a repeat of the last diff it saw, which the log limit or the header filter may have kept out of
+		// this section; with nothing recorded the repeat is dropped, otherwise it is counted against the last recorded diff.
+		TArray<FDiff>& Diffs = GetSection().Diffs;
+		if (Diffs.IsEmpty())
+		{
+			return;
+		}
+		Diffs.Last().Count++;
 	}
 
 	virtual void RecordUndiagnosedDiff() override
@@ -344,11 +345,32 @@ protected:
 	}
 };
 
-// Responsible for replicating diff stats collected on workers to the director
+/**
+ * Names one writer's output file: <Base>[-<Platform>][-<MultiprocessId>].<ext>. Each platform's writer and each cook process
+ * writes its own file.
+ */
+static FString MakeWriterFileName(const FString& InFilename, const FString& PlatformName)
+{
+	FString BaseFilename = FPaths::GetBaseFilename(InFilename);
+	if (!PlatformName.IsEmpty())
+	{
+		BaseFilename += TEXT("-") + PlatformName;
+	}
+	if (UE::GetMultiprocessId() > 0)
+	{
+		BaseFilename += FString::Printf(TEXT("-%d"), UE::GetMultiprocessId());
+	}
+	return FPaths::Combine(FPaths::GetPath(InFilename), BaseFilename + TEXT(".") + FPaths::GetExtension(InFilename));
+}
+
+// Responsible for replicating diff stats collected on workers to the director. Collectors are registered by message type
+// and a second registration of the same type is rejected, so one collector serves every platform's FDiffPackageWriter and
+// routes each stats message by the platform it was recorded for.
 class FDiffPackageWriterMPCollector : public UE::Cook::IMPCollector
 {
 public:
-	FDiffPackageWriterMPCollector(FDiffPackageWriter* InOwner) : Owner(InOwner) {}
+	static TRefCountPtr<FDiffPackageWriterMPCollector> AddOwner(UCookOnTheFlyServer& COTFS, FDiffPackageWriter* Owner);
+	void RemoveOwner(FDiffPackageWriter* Owner);
 
 	virtual FGuid GetMessageType() const { return MessageType; }
 	virtual const TCHAR* GetDebugName() const { return TEXT("DiffPackageWriterMPCollector"); }
@@ -360,31 +382,78 @@ public:
 	static FGuid MessageType;
 
 private:
-	FDiffPackageWriter* Owner;
+	explicit FDiffPackageWriterMPCollector(UCookOnTheFlyServer& InCOTFS) : COTFS(InCOTFS) {}
+	virtual ~FDiffPackageWriterMPCollector();
+
+	UCookOnTheFlyServer& COTFS;
+	TMap<const ITargetPlatform*, FDiffPackageWriter*> Owners;
+
+	static FDiffPackageWriterMPCollector* Registered;
 };
 
 FGuid FDiffPackageWriterMPCollector::MessageType(0x0E2BA390, 0x2D574257, 0xBBD107D7, 0xB5930C79);
+FDiffPackageWriterMPCollector* FDiffPackageWriterMPCollector::Registered = nullptr;
+
+TRefCountPtr<FDiffPackageWriterMPCollector> FDiffPackageWriterMPCollector::AddOwner(UCookOnTheFlyServer& COTFS,
+	FDiffPackageWriter* Owner)
+{
+	check(Owner->TargetPlatform);
+	if (!Registered)
+	{
+		Registered = new FDiffPackageWriterMPCollector(COTFS);
+		COTFS.RegisterCollector(Registered);
+	}
+	check(&Registered->COTFS == &COTFS);
+	Registered->Owners.Add(Owner->TargetPlatform, Owner);
+	return TRefCountPtr<FDiffPackageWriterMPCollector>(Registered);
+}
+
+void FDiffPackageWriterMPCollector::RemoveOwner(FDiffPackageWriter* Owner)
+{
+	Owners.Remove(Owner->TargetPlatform);
+	if (Owners.IsEmpty())
+	{
+		COTFS.UnregisterCollector(this);
+	}
+}
+
+FDiffPackageWriterMPCollector::~FDiffPackageWriterMPCollector()
+{
+	if (Registered == this)
+	{
+		Registered = nullptr;
+	}
+}
 
 // sends the diff stats for the current package to the director, if we have any 
 void FDiffPackageWriterMPCollector::ClientTickPackage(UE::Cook::FMPCollectorClientTickPackageContext& Context)
 {
-	const FDiffPackageWriter::FPackageDiffStats* FoundStats = Owner->PackageDiffStats.Find(Context.GetPackageName());
-	if (FoundStats != nullptr)
+	for (const TPair<const ITargetPlatform*, FDiffPackageWriter*>& Owner : Owners)
 	{
-		FCbWriter Writer;
-		Writer.BeginObject();
-		Writer << "Package" << Context.GetPackageName();
-		Writer << "AssetClass" << FoundStats->AssetClass;
-		Writer << "TotalDiffCount" << FoundStats->TotalDifferences;
-		Writer << "TotalDiffBytes" << FoundStats->TotalSizeDifferenceBytes;
-		Writer.EndObject();
-		Context.AddMessage(Writer.Save().AsObject());
+		const FDiffPackageWriter::FPackageDiffStats* FoundStats = Owner.Value->PackageDiffStats.Find(Context.GetPackageName());
+		if (FoundStats != nullptr)
+		{
+			FCbWriter Writer;
+			Writer.BeginObject();
+			Writer << "Package" << Context.GetPackageName();
+			Writer << "AssetClass" << FoundStats->AssetClass;
+			Writer << "TotalDiffCount" << FoundStats->TotalDifferences;
+			Writer << "TotalDiffBytes" << FoundStats->TotalSizeDifferenceBytes;
+			Writer.EndObject();
+			Context.AddPlatformMessage(Owner.Key, Writer.Save().AsObject());
+		}
 	}
 }
 
 // receives diff stats from a client
 void FDiffPackageWriterMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorServerMessageContext& Context, FCbObjectView Message)
 {
+	FDiffPackageWriter* const* Owner = Context.HasTargetPlatform() ? Owners.Find(Context.GetTargetPlatform()) : nullptr;
+	if (!Owner)
+	{
+		UE_LOGF(LogCook, Error, "Received diff stats from an MP collector for a platform without a DiffPackageWriter");
+		return;
+	}
 	FDiffPackageWriter::FPackageDiffStats ReceivedStats;
 	FName ReceivedPackageName;
 	bool bReadOK = LoadFromCompactBinary(Message["Package"], ReceivedPackageName);
@@ -402,7 +471,7 @@ void FDiffPackageWriterMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorS
 	}
 	if (bReadOK)
 	{
-		Owner->PackageDiffStats.FindOrAdd(ReceivedPackageName, ReceivedStats);		// Duplicates can be received here, we ignore them
+		(*Owner)->PackageDiffStats.FindOrAdd(ReceivedPackageName, ReceivedStats);		// Duplicates can be received here, we ignore them
 	}
 	else
 	{
@@ -414,9 +483,10 @@ void FDiffPackageWriterMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorS
 
 
 FDiffPackageWriter::FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
-	UE::Cook::FDeterminismManager* InDeterminismManager, EReportingMode ReportMode)
+	UE::Cook::FDeterminismManager* InDeterminismManager, EReportingMode ReportMode, const ITargetPlatform* InTargetPlatform)
 	: Inner(MoveTemp(InInner))
 	, COTFS(InCOTFS)
+	, TargetPlatform(InTargetPlatform)
 {
 	AccumulatorGlobals.Reset(new UE::DiffWriter::FAccumulatorGlobals(Inner.Get()));
 
@@ -438,10 +508,22 @@ FDiffPackageWriter::FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<
 		bIgnoreHeaderDiffs = FParse::Param(FCommandLine::Get(), TEXT("IgnoreHeaderDiffs"));
 	}
 
+	const FString PlatformName = TargetPlatform ? TargetPlatform->PlatformName() : FString();
 	FString JsonFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("CookDiffJson="), JsonFile))
 	{
-		AccumulatorGlobals->DetailRecorder = MakeUnique<UE::DiffWriter::FJsonDetailRecorder>(JsonFile);
+		AccumulatorGlobals->DetailRecorder = MakeUnique<UE::DiffWriter::FJsonDetailRecorder>(
+			UE::DiffWriter::MakeWriterFileName(JsonFile, PlatformName), PlatformName);
+	}
+	FString DiffLogFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("CookDiffLog="), DiffLogFile))
+	{
+		// The diff text of a cook with many differences runs to millions of lines; a file keeps it out of the process output
+		// that UAT and Horde have to hold.
+		DiffLogFile = UE::DiffWriter::MakeWriterFileName(DiffLogFile, PlatformName);
+		DiffLogArchive.Reset(IFileManager::Get().CreateFileWriter(*DiffLogFile));
+		UE_CLOGF(DiffLogArchive.IsValid(), LogDiff, Display, "Writing diff messages to %ls", *DiffLogFile);
+		UE_CLOGF(!DiffLogArchive.IsValid(), LogDiff, Warning, "Could not create diff log %ls; diff messages go to the log", *DiffLogFile);
 	}
 
 	ParseCmds();
@@ -455,8 +537,7 @@ FDiffPackageWriter::FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<
 
 	if (ReportMode == EReportingMode::OutputPackageSummary)
 	{
-		DiffStatCollector = new UE::DiffWriter::FDiffPackageWriterMPCollector(this);
-		COTFS.RegisterCollector(DiffStatCollector);
+		DiffStatCollector = UE::DiffWriter::FDiffPackageWriterMPCollector::AddOwner(COTFS, this);
 		bCollectDiffStats = true;
 	}
 }
@@ -465,7 +546,7 @@ FDiffPackageWriter::~FDiffPackageWriter()
 {
 	if (DiffStatCollector != nullptr)
 	{
-		COTFS.UnregisterCollector(DiffStatCollector);
+		DiffStatCollector->RemoveOwner(this);
 		DiffStatCollector.SafeRelease();
 	}
 }
@@ -684,7 +765,8 @@ void FDiffPackageWriter::LogAssetClassDiffSummary() const
 	const TMap<FName, FDiffPackageWriter::FPackageDiffAssetClassSummary> AllSummaries = GetAssetClassDifferenceSummaries();
 	if (AllSummaries.Num() > 0)
 	{
-		UE_LOGF(LogDiff, Display, "Differences detected per asset class:");
+		UE_LOGF(LogDiff, Display, "Differences detected per asset class for %ls:",
+			TargetPlatform ? *TargetPlatform->PlatformName() : TEXT("all platforms"));
 		UE_LOGF(LogDiff, Display, "\tAsset Class | Changed Packages | Avg. Differences per Package");
 	}
 	for (const TPair<FName, FPackageDiffAssetClassSummary>& AssetClassDifferences : AllSummaries)
@@ -755,6 +837,15 @@ UE::DiffWriter::FMessageCallback FDiffPackageWriter::GetDiffWriterMessageCallbac
 
 void FDiffPackageWriter::OnDiffWriterMessage(ELogVerbosity::Type Verbosity, FStringView Message)
 {
+	if (DiffLogArchive)
+	{
+		FTCHARToUTF8 Line(*FString::Printf(TEXT("%s: %s\n"), ToString(Verbosity), *ResolveText(Message)));
+		FScopeLock Lock(&DiffLogLock);
+		DiffLogArchive->Serialize(const_cast<ANSICHAR*>(Line.Get()), Line.Length());
+		// Cooks that die mid-run must still leave the messages written so far.
+		DiffLogArchive->Flush();
+		return;
+	}
 	UE::Logging::DynamicLog(__FILE__, __LINE__, LogDiff, Verbosity, /*ProgramCounter*/ nullptr, "%ls", *ResolveText(Message));
 }
 
