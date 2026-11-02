@@ -28,6 +28,7 @@
 #endif
 
 class IRigVMRuntimeAssetInterface;
+class ITargetPlatform;
 
 // Where an override on a rig's variables starts its property path. A blueprint rig declares them as
 // UPROPERTYs on its generated class, so the path starts at the variable; a blueprint-independent rig
@@ -76,6 +77,7 @@ public:
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditImport() override;
+	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 #endif
 
 	/** Gets the current absolute time */
@@ -438,7 +440,13 @@ public:
 	UE_API UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
 
 	UE_API const TArray<FString>& GetRequiredPlugins() const;
-	
+
+	/** Returns the plugins this host depends on without modifying this host or any other object. */
+	UE_API TArray<FString> ComputeRequiredPlugins(bool bFilterSelfReferences) const;
+
+	/** Regenerates RequiredPlugins. In a cook commandlet, templates keep the value finalized for the cook instead. */
+	UE_API void RefreshRequiredPluginsData();
+
 	TScriptInterface<IRigVMRuntimeAssetInterface> GetGeneratedByAsset() const { return GeneratedBy; }
 
 #if WITH_EDITOR
@@ -496,11 +504,15 @@ protected:
 #endif
 
 	UE_API void GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context);
-	UE_API TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory);
+	UE_API TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory) const;
+	/** Computes the user defined struct and enum maps without modifying this host. */
+	UE_API void ComputeUserDefinedDependencies(TMap<FString, FSoftObjectPath>& OutStructs, TMap<FString, FSoftObjectPath>& OutEnums) const;
 	UE_DEPRECATED(5.8.2, "Please use the override using the bFilterReferences")
 	UE_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context);
 	UE_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences);
 	UE_API void RemoveSelfReferenceInRequiredPluginsData(bool bFilterSelfReferences);
+	/** Appends the plugins of the VM, the variables and any subclass data, in a fixed order. Must not modify any object. */
+	UE_API virtual void CollectRequiredPlugins(TArray<FString>& OutPlugins) const;
 
 	UPROPERTY()
 	TMap<FString, FSoftObjectPath> UserDefinedStructGuidToPathName;
@@ -519,6 +531,23 @@ private:
 #endif
 	
 	FRigVMExtendedExecuteContext* RigVMExtendedExecuteContext = nullptr;
+
+#if WITH_EDITOR
+	/**
+	 * Cook commandlet only, game thread: writes the derived data (RequiredPlugins and the user defined type maps) of this
+	 * object and its archetype chain once. Templates are the baseline other packages delta-serialize against, so this runs
+	 * from BeginCacheForCookedPlatformData before any of those saves starts, and the value is never written again.
+	 */
+	UE_API void FinalizeDerivedDataForCook();
+
+	/** Finalizes the archetype; reads of an archetype in another package are not recorded on this package. */
+	void FinalizeArchetypeDerivedDataForCook();
+
+	/** Never reset; the finalized value holds for the rest of the cook. */
+	bool bDerivedDataFinalizedForCook = false;
+
+	friend class FRigVMHostDerivedDataComputeIsPureTest;
+#endif
 
 protected:
 	

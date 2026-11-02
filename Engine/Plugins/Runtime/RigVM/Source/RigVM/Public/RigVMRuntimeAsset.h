@@ -120,6 +120,9 @@ protected:
 	virtual const FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() const override { return &GraphFunctionStore; }
 		
 	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+#if WITH_EDITOR
+	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+#endif
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
@@ -189,6 +192,8 @@ protected:
 	UE_DEPRECATED(5.8.2, "Please use the override using the bFilterReferences")
 	UE_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext);
 	UE_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences);
+	/** Returns the plugins this asset depends on without modifying it. */
+	UE_API TArray<FString> ComputeRequiredPlugins(bool bFilterSelfReferences);
 	virtual FRigVMPropertyBag* GetVariablesPropertyBag() { return &Variables; }
 	virtual FRigVMDrawContainer& GetDrawContainer() override { return DrawContainer; }
 #if WITH_EDITOR

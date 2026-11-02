@@ -108,7 +108,7 @@ void UAnimationModifier::ApplyToAnimationSequence(UAnimSequence* AnimSequence) c
 	const bool bErrors = OutputLog.ContainsErrors();
 	bool bShouldRevert = bErrors;
 	
-	// If errors have occured - prompt user with OK and revert
+	// If errors have occurred - prompt user with OK and revert
 	static const FText MessageTitle = LOCTEXT("ModifierDialogTitle", "Modifier has generated errors.");
 	if (bErrors)
 	{
@@ -119,7 +119,7 @@ void UAnimationModifier::ApplyToAnimationSequence(UAnimSequence* AnimSequence) c
 		UE::Anim::FApplyModifiersScope::HandleError(this, ErrorMessage, MessageTitle);
 	}
 
-	// If _only_ warnings have occured - check if user has previously said YesAll / NoAll and process the result
+	// If _only_ warnings have occurred - check if user has previously said YesAll / NoAll and process the result
 	if (bWarnings && !bShouldRevert)
 	{
 		const FText WarningMessage = FText::FormatOrdered(LOCTEXT("ModifierWarningDescription", "Modifier: {0}\nAsset: {1}\n{2}\nAre you sure you want to apply it?"),
@@ -353,6 +353,23 @@ void UAnimationModifier::PostInitProperties()
 {
 	Super::PostInitProperties();
 	UpdateNativeRevisionGuid();
+
+	// Cook only: assigned before the CDO serializes, so a saved revision still overrides it and every instance constructed
+	// from the CDO sees the same value. Blueprint subclasses of a Blueprint modifier inherit that parent's (saved or default)
+	// revision. A native parent only has a revision in processes whose config StoredNativeRevision is out of date, so a
+	// value inherited from it is replaced too, keeping the result independent of per-process config state.
+	UClass* Class = GetClass();
+	if (IsRunningCookCommandlet() && HasAnyFlags(RF_ClassDefaultObject) && !Class->HasAnyClassFlags(CLASS_Native))
+	{
+		const UClass* SuperClass = Class->GetSuperClass();
+		const UAnimationModifier* NativeSuperDefault = (SuperClass && SuperClass->HasAnyClassFlags(CLASS_Native))
+			? Cast<UAnimationModifier>(SuperClass->GetDefaultObject(false))
+			: nullptr;
+		if (!RevisionGuid.IsValid() || (NativeSuperDefault && RevisionGuid == NativeSuperDefault->RevisionGuid))
+		{
+			UpdateRevisionGuid(Class);
+		}
+	}
 }
 
 void UAnimationModifier::Serialize(FArchive& Ar)
@@ -437,7 +454,11 @@ void UAnimationModifier::UpdateRevisionGuid(UClass* ModifierClass)
 {
 	if (ModifierClass)
 	{
-		RevisionGuid = FGuid::NewGuid();
+		// A cook needs the revision identical in every process and independent of load order: instances constructed from the CDO
+		// and saved against it otherwise serialize a different RevisionGuid delta depending on whether the CDO had been assigned one yet.
+		RevisionGuid = IsRunningCookCommandlet()
+			? FGuid::NewDeterministicGuid(ModifierClass->GetPathName(), static_cast<uint64>(static_cast<uint32>(GetNativeClassRevision())))
+			: FGuid::NewGuid();
 
 	}
 }
@@ -451,7 +472,8 @@ void UAnimationModifier::UpdateNativeRevisionGuid()
 		// If so check whether or not the config stored revision matches the natively defined one
 		if (StoredNativeRevision != GetNativeClassRevision())
 		{
-			// If not update the blueprint revision GUID
+			// If not update the blueprint revision GUID. In a cook it is derived from the native revision so that
+			// processes which cannot persist StoredNativeRevision to config (e.g. cook workers) agree on the value.
 			UpdateRevisionGuid(Class);
 			StoredNativeRevision = GetNativeClassRevision();
 

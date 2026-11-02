@@ -46,6 +46,9 @@
 #include "ControlRigRuntimeAsset.h"
 #include "Rigs/FKControlRig.h"
 #include "RigVMCore/RigVMWorldTransformDataSource.h"
+#include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/ObjectSaveOverride.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRig)
 
@@ -2243,6 +2246,51 @@ void UControlRig::PostLoad()
 	}
 }
 
+void UControlRig::CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext)
+{
+	Super::CollectSaveOverrides(SaveContext);
+
+#if WITH_EDITOR
+	// A sequencer track's rig keeps whatever its last construction or execution wrote to its blueprint variables, and
+	// whether that ran before this save depends on load order. None of it is authored: the track stores its settings in
+	// ControlRigSettingsOverrides and applies them on every construction, and game worlds build a fresh rig from the
+	// class. Cook those variables as the class defaults (omitted from the delta) without modifying the rig.
+	if (!SaveContext.IsCooking() || IsTemplate() || GetPackage() == GetClass()->GetPackage()
+		|| !GetTypedOuter<UMovieSceneControlRigParameterTrack>())
+	{
+		return;
+	}
+
+	const UObject* Archetype = GetArchetype();
+	if (!Archetype || Archetype->GetClass() != GetClass())
+	{
+		return;
+	}
+
+	FObjectSaveOverride ObjectOverride;
+	for (FProperty* Property = GetClass()->PropertyLink; Property; Property = Property->PropertyLinkNext)
+	{
+		const UClass* OwnerClass = Property->GetOwnerClass();
+		if (!OwnerClass || OwnerClass->HasAnyClassFlags(CLASS_Native)
+			|| Property->HasAnyPropertyFlags(CPF_Transient | CPF_InstancedReference | CPF_ContainsInstancedReference)
+			|| Property->Identical_InContainer(this, Archetype))
+		{
+			continue;
+		}
+
+		FPropertySaveOverride PropertyOverride;
+		PropertyOverride.PropertyPath = FFieldPath(Property);
+		PropertyOverride.bMarkTransient = true;
+		ObjectOverride.PropOverrides.Add(MoveTemp(PropertyOverride));
+	}
+
+	if (!ObjectOverride.PropOverrides.IsEmpty())
+	{
+		SaveContext.AddSaveOverride(this, MoveTemp(ObjectOverride));
+	}
+#endif
+}
+
 FControlRigAssetStrongReference UControlRig::GetAssetReference() const
 {
 	FControlRigAssetStrongReference Result;
@@ -4305,9 +4353,9 @@ void UControlRig::OnHierarchyTransformUndoRedo(URigHierarchy* InHierarchy, const
 	}
 }
 
-void UControlRig::GenerateRequiredPluginsData(bool bFilterSelfReferences)
+void UControlRig::CollectRequiredPlugins(TArray<FString>& OutPlugins) const
 {
-	Super::GenerateRequiredPluginsData(false /* filtering self references at the end */);
+	Super::CollectRequiredPlugins(OutPlugins);
 
 	if (const URigHierarchy* Hierarchy = GetHierarchy())
 	{
@@ -4322,13 +4370,11 @@ void UControlRig::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 				// avoid self references
 				if (!PluginName.IsEmpty())
 				{
-					RequiredPlugins.AddUnique(PluginName);
+					OutPlugins.AddUnique(PluginName);
 				}
 			}
 		}
 	}
-	
-	RemoveSelfReferenceInRequiredPluginsData(bFilterSelfReferences);
 }
 
 UControlRig::FPoseScope::FPoseScope(UControlRig* InControlRig, ERigElementType InFilter, const TArray<FRigElementKey>& InElements, const ERigTransformType::Type InTransformType)

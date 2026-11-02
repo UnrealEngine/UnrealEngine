@@ -4,12 +4,17 @@
 
 #include "RigVMHost.h"
 #include "Engine/World.h"
+#include "RigVMCore/RigVMByteCode.h"
 #include "RigVMCore/RigVMMemoryStorage.h"
 #include "StructUtils/PropertyBag.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectHash.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 #if WITH_EDITOR
 #include "EdGraphSchema_K2.h"
@@ -91,10 +96,15 @@ void URigVMRuntimeAsset::RemoveInstance(UObject* InInstance)
 
 void URigVMRuntimeAsset::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 {
-	RequiredPlugins.Reset();
+	RequiredPlugins = ComputeRequiredPlugins(bFilterSelfReferences);
+}
+
+TArray<FString> URigVMRuntimeAsset::ComputeRequiredPlugins(bool bFilterSelfReferences)
+{
+	TArray<FString> Plugins;
 	if (VM)
 	{
-		VM->GetRequiredPlugins(RequiredPlugins);
+		VM->GetRequiredPlugins(Plugins);
 	}
 
 	const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
@@ -107,7 +117,7 @@ void URigVMRuntimeAsset::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.GetCPPTypeObject());
 		if (!PluginName.IsEmpty())
 		{
-			RequiredPlugins.AddUnique(PluginName);
+			Plugins.AddUnique(PluginName);
 		}
 	}
 	
@@ -117,9 +127,10 @@ void URigVMRuntimeAsset::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 		const FString OwnPluginName = RigVMTypeUtils::GetPluginName(GetOutermost());
 		if (!OwnPluginName.IsEmpty())
 		{
-			RequiredPlugins.Remove(OwnPluginName);
+			Plugins.Remove(OwnPluginName);
 		}
 	}
+	return Plugins;
 }
 
 TScriptInterface<IRigVMRuntimeAssetInterface> IRigVMRuntimeAssetInterface::GetInterfaceOuter(const UObject* InObject)
@@ -141,11 +152,63 @@ TScriptInterface<IRigVMRuntimeAssetInterface> IRigVMRuntimeAssetInterface::GetIn
 	return nullptr;
 }
 
+namespace UE::RigVM::Private
+{
+	// Tagged serialization of FRigVMFunctionCompilationData saves the raw byte code, so the padding byte between an
+	// operand's MemoryType and RegisterIndex is saved with whatever it held when the operand was copied into the buffer.
+	static void ZeroByteCodeOperandPadding(FRigVMByteCode& InOutByteCode)
+	{
+		for (const FRigVMInstruction& Instruction : InOutByteCode.GetInstructions())
+		{
+			// GetOperandsForOp returns a view into the byte code buffer.
+			for (const FRigVMOperand& Operand : InOutByteCode.GetOperandsForOp(Instruction))
+			{
+				FRigVMOperand::ZeroPaddedMemoryIfNeeded(const_cast<FRigVMOperand*>(&Operand));
+			}
+		}
+	}
+}
+
 void URigVMRuntimeAsset::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
-	GenerateRequiredPluginsData(true /* filter self references */);
+	if (IsRunningCookCommandlet())
+	{
+		// Assign only on change: another platform's save of this package may still be reading it.
+		TArray<FString> Plugins = ComputeRequiredPlugins(true /* filter self references */);
+		if (Plugins != RequiredPlugins)
+		{
+			RequiredPlugins = MoveTemp(Plugins);
+		}
+	}
+	else
+	{
+		GenerateRequiredPluginsData(true /* filter self references */);
+	}
+
+	if (SaveContext.IsCooking())
+	{
+		// PrivateFunctions are transient; the VM saves its byte code field by field.
+		for (FRigVMGraphFunctionData& Function : GraphFunctionStore.PublicFunctions)
+		{
+			UE::RigVM::Private::ZeroByteCodeOperandPadding(Function.CompilationData.ByteCode);
+		}
+	}
 }
+
+#if WITH_EDITOR
+void URigVMRuntimeAsset::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	Super::BeginCacheForCookedPlatformData(TargetPlatform);
+
+	// Saving a VM without a localized registry swaps its function storage for a temporary one, while hosts in other
+	// packages read that storage during the same save drain. Building it here, before this package saves, keeps the save read-only.
+	if (IsRunningCookCommandlet() && VM && VM->GetOuter() == this)
+	{
+		VM->CreateLocalizedRegistryIfRequired(true /* force */);
+	}
+}
+#endif
 
 void URigVMRuntimeAsset::PostLoad()
 {
@@ -1030,3 +1093,45 @@ FRigVMAssetVariablesChangeScope::~FRigVMAssetVariablesChangeScope()
 #endif
 
 void URigVMRuntimeAsset::SetWorldBeingDebugged(UWorld* NewWorld) { CurrentWorldBeingDebugged = NewWorld; }
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigVMByteCodeCookOperandPaddingTest, "System.Plugins.RigVM.ByteCode.CookOperandPaddingIsZero", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRigVMByteCodeCookOperandPaddingTest::RunTest(const FString& Parameters)
+{
+	static_assert(sizeof(FRigVMOperand) == 6, "The padding byte is expected at offset 1, between MemoryType and RegisterIndex");
+
+	FRigVMByteCode ByteCode;
+	ByteCode.AddCopyOp(FRigVMOperand(ERigVMMemoryType::Literal, 1), FRigVMOperand(ERigVMMemoryType::Work, 2));
+	ByteCode.AddEqualsOp(FRigVMOperand(ERigVMMemoryType::Work, 3), FRigVMOperand(ERigVMMemoryType::Literal, 4), FRigVMOperand(ERigVMMemoryType::Work, 5));
+	const FRigVMOperand ExecuteOperands[] = { FRigVMOperand(ERigVMMemoryType::Work, 6), FRigVMOperand(ERigVMMemoryType::External, 7) };
+	ByteCode.AddExecuteOp(0, MakeArrayView(ExecuteOperands), 0, 0);
+	const uint32 ExpectedHash = ByteCode.GetByteCodeHash();
+
+	TArray<uint8*> PaddingBytes;
+	for (const FRigVMInstruction& Instruction : ByteCode.GetInstructions())
+	{
+		for (const FRigVMOperand& Operand : ByteCode.GetOperandsForOp(Instruction))
+		{
+			PaddingBytes.Add(reinterpret_cast<uint8*>(const_cast<FRigVMOperand*>(&Operand)) + 1);
+		}
+	}
+	TestEqual(TEXT("Operand count"), PaddingBytes.Num(), 7);
+
+	for (uint8* PaddingByte : PaddingBytes)
+	{
+		*PaddingByte = 0xB5;
+	}
+	UE::RigVM::Private::ZeroByteCodeOperandPadding(ByteCode);
+
+	for (const uint8* PaddingByte : PaddingBytes)
+	{
+		TestEqual(TEXT("Operand padding byte"), static_cast<int32>(*PaddingByte), 0);
+	}
+	TestEqual(TEXT("Byte code hash"), ByteCode.GetByteCodeHash(), ExpectedHash);
+	return true;
+}
+
+#endif
+

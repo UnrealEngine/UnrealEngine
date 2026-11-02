@@ -97,6 +97,7 @@ public:
 	CONTROLRIG_API virtual UWorld* GetWorld() const override;
 	CONTROLRIG_API virtual void Serialize(FArchive& Ar) override;
 	CONTROLRIG_API virtual void PostLoad() override;
+	CONTROLRIG_API virtual void CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext) override;
 	virtual UScriptStruct* GetPublicContextStruct() const override { return FControlRigExecuteContext::StaticStruct(); }
 	
 	UFUNCTION(BlueprintCallable, Category = ControlRig)
@@ -797,7 +798,7 @@ protected:
 
 	FControlRigOverrideAssetsChanged OverrideAssetsChangedDelegate;
 
- 	CONTROLRIG_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences) override;
+ 	CONTROLRIG_API virtual void CollectRequiredPlugins(TArray<FString>& OutPlugins) const override;
 	
 private:
 

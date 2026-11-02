@@ -14,6 +14,7 @@
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopeLock.h"
 
 #if WITH_EDITOR
@@ -207,6 +208,39 @@ void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
 
+#if WITH_EDITOR
+	if (IsRunningCookCommandlet())
+	{
+		if (IsTemplate())
+		{
+			// Instances in other packages may be delta-serializing against this template on worker threads, so it is only read here.
+			FinalizeDerivedDataForCook();
+		}
+		else
+		{
+			FinalizeArchetypeDerivedDataForCook();
+
+			// Assign only on change: another platform's save of this package may still be reading these members.
+			TMap<FString, FSoftObjectPath> Structs, Enums;
+			ComputeUserDefinedDependencies(Structs, Enums);
+			if (!Structs.OrderIndependentCompareEqual(UserDefinedStructGuidToPathName))
+			{
+				UserDefinedStructGuidToPathName = MoveTemp(Structs);
+			}
+			if (!Enums.OrderIndependentCompareEqual(UserDefinedEnumToPathName))
+			{
+				UserDefinedEnumToPathName = MoveTemp(Enums);
+			}
+			TArray<FString> Plugins = ComputeRequiredPlugins(true /* filter self references */);
+			if (Plugins != RequiredPlugins)
+			{
+				RequiredPlugins = MoveTemp(Plugins);
+			}
+		}
+		return;
+	}
+#endif
+
 	GenerateUserDefinedDependenciesData(GetRigVMExtendedExecuteContext());
 
 	// The required plugin list is read from assets and class defaults, never from an instance. Regenerating it from the VM
@@ -223,6 +257,98 @@ void URigVMHost::PreSave(FObjectPreSaveContext SaveContext)
 
 	GenerateRequiredPluginsData(true /* filter self references */);
 }
+
+void URigVMHost::RefreshRequiredPluginsData()
+{
+#if WITH_EDITOR
+	if (IsRunningCookCommandlet() && IsTemplate())
+	{
+		FinalizeDerivedDataForCook();
+		return;
+	}
+#endif
+	GenerateRequiredPluginsData(true /* filter self references */);
+}
+
+#if WITH_EDITOR
+void URigVMHost::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	Super::BeginCacheForCookedPlatformData(TargetPlatform);
+
+	if (!IsRunningCookCommandlet())
+	{
+		return;
+	}
+
+	if (IsTemplate())
+	{
+		FinalizeDerivedDataForCook();
+		return;
+	}
+
+	// Saving a VM without a localized registry swaps its function storage for a temporary one, while hosts in other
+	// packages read that storage during the same save drain. Building it here, before this package saves, keeps the save read-only.
+	if (VM && VM->GetOuter() == this)
+	{
+		VM->CreateLocalizedRegistryIfRequired(true /* force */);
+	}
+
+	FinalizeArchetypeDerivedDataForCook();
+}
+
+void URigVMHost::FinalizeArchetypeDerivedDataForCook()
+{
+	URigVMHost* Archetype = Cast<URigVMHost>(GetArchetype());
+	if (!Archetype)
+	{
+		return;
+	}
+	if (Archetype->GetPackage() == GetPackage())
+	{
+		Archetype->FinalizeDerivedDataForCook();
+		return;
+	}
+
+	// Whichever package reaches a shared archetype first finalizes it, so its reads are not recorded on this package.
+	// They are inputs of the archetype's own package, which records them when its template saves.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+	Archetype->FinalizeDerivedDataForCook();
+}
+
+void URigVMHost::FinalizeDerivedDataForCook()
+{
+	check(IsInGameThread());
+	if (bDerivedDataFinalizedForCook)
+	{
+		return;
+	}
+	bDerivedDataFinalizedForCook = true;
+
+	// Every package that reads this object as a delta baseline finalized it on the game thread before its save started, so
+	// while it is unfinalized no save reads it and this single write cannot race.
+	FinalizeArchetypeDerivedDataForCook();
+
+	// A template's VM can be saved by its own package while instances in other packages read it, including when no
+	// BeginCacheForCookedPlatformData reached the template, so the save must find the localized registry already built.
+	if (VM && VM->GetOuter() == this)
+	{
+		VM->CreateLocalizedRegistryIfRequired(true /* force */);
+	}
+
+	// Native class defaults are never saved; cooked instances delta against their constructed value.
+	if (HasAnyFlags(RF_ClassDefaultObject) && GetClass()->HasAnyClassFlags(CLASS_Native))
+	{
+		return;
+	}
+
+	TMap<FString, FSoftObjectPath> Structs, Enums;
+	ComputeUserDefinedDependencies(Structs, Enums);
+	UserDefinedStructGuidToPathName = MoveTemp(Structs);
+	UserDefinedEnumToPathName = MoveTemp(Enums);
+	UserDefinedTypesInUse.Reset();
+	RequiredPlugins = ComputeRequiredPlugins(true /* filter self references */);
+}
+#endif
 
 void URigVMHost::BeginDestroy()
 {
@@ -1404,8 +1530,12 @@ UObject* URigVMHost::ResolveUserDefinedTypeById(const FString& InTypeName) const
 
 	if (UObject* TypeObject = ResultPathPtr->TryLoad())
 	{
-		// Ensure we have a hold on this type so it doesn't get nixed on the next GC.
-		const_cast<URigVMHost*>(this)->UserDefinedTypesInUse.Add(TypeObject);
+		// Ensure we have a hold on this type so it doesn't get nixed on the next GC. A cook only resolves off the game thread
+		// from a save, where other saves may read this host concurrently and the saved package already keeps the type loaded.
+		if (IsInGameThread() || !IsRunningCookCommandlet())
+		{
+			const_cast<URigVMHost*>(this)->UserDefinedTypesInUse.Add(TypeObject);
+		}
 		return TypeObject;
 	}
 
@@ -1483,28 +1613,42 @@ void URigVMHost::GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContex
 {
 	if (VM)
 	{
-		const TArray<const UObject*> UserDefinedDependencies = GetUserDefinedDependencies({ GetDefaultMemoryByType(ERigVMMemoryType::Literal), GetDefaultMemoryByType(ERigVMMemoryType::Work) });
-		UserDefinedStructGuidToPathName.Reset();
-		UserDefinedEnumToPathName.Reset();
+		TMap<FString, FSoftObjectPath> Structs, Enums;
+		ComputeUserDefinedDependencies(Structs, Enums);
+		UserDefinedStructGuidToPathName = MoveTemp(Structs);
+		UserDefinedEnumToPathName = MoveTemp(Enums);
 		UserDefinedTypesInUse.Reset();
+	}
+}
 
-		for (const UObject* UserDefinedDependency : UserDefinedDependencies)
+void URigVMHost::ComputeUserDefinedDependencies(TMap<FString, FSoftObjectPath>& OutStructs, TMap<FString, FSoftObjectPath>& OutEnums) const
+{
+	if (!VM)
+	{
+		OutStructs = UserDefinedStructGuidToPathName;
+		OutEnums = UserDefinedEnumToPathName;
+		return;
+	}
+
+	OutStructs.Reset();
+	OutEnums.Reset();
+	const TArray<const UObject*> UserDefinedDependencies = GetUserDefinedDependencies({ GetDefaultMemoryByType(ERigVMMemoryType::Literal), GetDefaultMemoryByType(ERigVMMemoryType::Work) });
+	for (const UObject* UserDefinedDependency : UserDefinedDependencies)
+	{
+		if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(UserDefinedDependency))
 		{
-			if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(UserDefinedDependency))
-			{
-				const FString GuidBasedName = RigVMTypeUtils::GetUniqueStructTypeName(UserDefinedStruct);
-				UserDefinedStructGuidToPathName.Add(GuidBasedName, UserDefinedStruct);
-			}
-			else if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(UserDefinedDependency))
-			{
-				const FString EnumName = RigVMTypeUtils::CPPTypeFromEnum(UserDefinedEnum);
-				UserDefinedEnumToPathName.Add(EnumName, UserDefinedEnum);
-			}
+			const FString GuidBasedName = RigVMTypeUtils::GetUniqueStructTypeName(UserDefinedStruct);
+			OutStructs.Add(GuidBasedName, UserDefinedStruct);
+		}
+		else if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(UserDefinedDependency))
+		{
+			const FString EnumName = RigVMTypeUtils::CPPTypeFromEnum(UserDefinedEnum);
+			OutEnums.Add(EnumName, UserDefinedEnum);
 		}
 	}
 }
 
-TArray<const UObject*> URigVMHost::GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory)
+TArray<const UObject*> URigVMHost::GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory) const
 {
 	TArray<const UObject*> Dependencies;
 	for (const FRigVMMemoryStorageStruct* MemoryStorage : InMemory)
@@ -1557,10 +1701,30 @@ void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Conte
 
 void URigVMHost::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 {
-	RequiredPlugins.Reset();
+	RequiredPlugins = ComputeRequiredPlugins(bFilterSelfReferences);
+}
+
+TArray<FString> URigVMHost::ComputeRequiredPlugins(bool bFilterSelfReferences) const
+{
+	TArray<FString> Plugins;
+	CollectRequiredPlugins(Plugins);
+	if (bFilterSelfReferences)
+	{
+		// The asset's own containing plugin is not an external dependency.
+		const FString OwnPluginName = RigVMTypeUtils::GetPluginName(GetOutermost());
+		if (!OwnPluginName.IsEmpty())
+		{
+			Plugins.Remove(OwnPluginName);
+		}
+	}
+	return Plugins;
+}
+
+void URigVMHost::CollectRequiredPlugins(TArray<FString>& OutPlugins) const
+{
 	if (VM)
 	{
-		VM->GetRequiredPlugins(RequiredPlugins);
+		VM->GetRequiredPlugins(OutPlugins);
 	}
 
 	const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
@@ -1573,11 +1737,9 @@ void URigVMHost::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.GetCPPTypeObject());
 		if (!PluginName.IsEmpty())
 		{
-			RequiredPlugins.AddUnique(PluginName);
+			OutPlugins.AddUnique(PluginName);
 		}
 	}
-
-	RemoveSelfReferenceInRequiredPluginsData(bFilterSelfReferences);
 }
 
 void URigVMHost::RemoveSelfReferenceInRequiredPluginsData(bool bFilterSelfReferences)

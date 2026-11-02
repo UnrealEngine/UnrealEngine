@@ -360,7 +360,7 @@ public:
 	
 protected:
 
-	CONTROLRIG_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences) override;
+	CONTROLRIG_API virtual void CollectRequiredPlugins(TArray<FString>& OutPlugins) const override;
 
 private:
 

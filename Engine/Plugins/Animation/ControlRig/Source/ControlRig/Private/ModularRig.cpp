@@ -13,6 +13,12 @@
 #include "UObject/ObjectSaveContext.h"
 #include "Units/Modules/RigUnit_ConnectorExecution.h"
 
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/Package.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularRig)
 
 #define LOCTEXT_NAMESPACE "ModularRig"
@@ -1042,32 +1048,29 @@ TArray<FName> UModularRig::GetModuleNames() const
 	return Names;
 }
 
-void UModularRig::GenerateRequiredPluginsData(bool bFilterSelfReferences)
+void UModularRig::CollectRequiredPlugins(TArray<FString>& OutPlugins) const
 {
-	Super::GenerateRequiredPluginsData(false /* filtering self references at the end */);
+	Super::CollectRequiredPlugins(OutPlugins);
 
-	ForEachModule([this](const FRigModuleInstance* Module) -> bool
+	ForEachModule([&OutPlugins](const FRigModuleInstance* Module) -> bool
 	{
-		if(UControlRig* ModuleRig = Module->GetRig())
+		if(const UControlRig* ModuleRig = Module->GetRig())
 		{
-			ModuleRig->GenerateRequiredPluginsData(false);
-
-			const TArray<FString>& RequiredPluginsForModule = ModuleRig->GetRequiredPlugins();
+			TArray<FString> RequiredPluginsForModule;
+			ModuleRig->CollectRequiredPlugins(RequiredPluginsForModule);
 			for (const FString& RequiredPluginForModule : RequiredPluginsForModule)
 			{
-				RequiredPlugins.AddUnique(RequiredPluginForModule);
+				OutPlugins.AddUnique(RequiredPluginForModule);
 			}
 			
 			const FString ModulePluginName = RigVMTypeUtils::GetPluginName(ModuleRig);
 			if (!ModulePluginName.IsEmpty())
 			{
-				RequiredPlugins.AddUnique(ModulePluginName);
+				OutPlugins.AddUnique(ModulePluginName);
 			}
 		}
 		return true;
 	});
-	
-	RemoveSelfReferenceInRequiredPluginsData(bFilterSelfReferences);
 }
 
 FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FControlRigAssetStrongReference InModuleSource, const FRigModuleInstance* InParent,
@@ -1646,3 +1649,39 @@ bool UModularRig::ExecuteEventOnModule(const FName& InEvent, FRigModuleInstance*
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigVMHostDerivedDataComputeIsPureTest, "System.Plugins.RigVM.DerivedDataComputeIsPure", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRigVMHostDerivedDataComputeIsPureTest::RunTest(const FString& Parameters)
+{
+	const FString Sentinel(TEXT("DerivedDataComputeIsPureSentinel"));
+	for (UClass* HostClass : { UControlRig::StaticClass(), UModularRig::StaticClass() })
+	{
+		// Finalize walks the archetype chain; ending it at the class default keeps that object and its VM as they were.
+		URigVMHost* NativeDefaults = Cast<URigVMHost>(HostClass->GetDefaultObject());
+		if (!TestNotNull(TEXT("Host class default object"), NativeDefaults))
+		{
+			return false;
+		}
+		TGuardValue<bool> KeepNativeDefaultsUnfinalized(NativeDefaults->bDerivedDataFinalizedForCook, true);
+
+		URigVMHost* Host = NewObject<URigVMHost>(GetTransientPackage(), HostClass, NAME_None, RF_Transient);
+		Host->RequiredPlugins = { Sentinel };
+
+		const TArray<FString> Computed = Host->ComputeRequiredPlugins(true /* filter self references */);
+		TestTrue(TEXT("ComputeRequiredPlugins does not write the host"), Host->RequiredPlugins.Num() == 1 && Host->RequiredPlugins[0] == Sentinel);
+
+		Host->FinalizeDerivedDataForCook();
+		TestTrue(TEXT("Finalize writes the computed value"), Host->RequiredPlugins == Computed);
+		const FString* FinalizedData = Host->RequiredPlugins.GetData();
+		Host->FinalizeDerivedDataForCook();
+		TestTrue(TEXT("Finalize writes once"), Host->RequiredPlugins.GetData() == FinalizedData && Host->RequiredPlugins == Computed);
+
+		Host->MarkAsGarbage();
+	}
+	return true;
+}
+
+#endif
