@@ -210,6 +210,7 @@ public:
 #if WITH_VERSE_VM
 		, VerseCallableThunks(InVerseParams.VerseCallableThunks)
 #endif
+		, PredictsVarNamesByProperty(ConstEval)
 		, NativeTypeDesc(InVerseParams.NativeTypeDesc)
 	{
 	}
@@ -536,6 +537,16 @@ public:
 		return Result;
 	}
 
+	// Returns null for non-predicts vars and extern predicts vars.
+	const FAnsiString* FindPredictsVarName(const FProperty* Property) const
+	{
+		if (!bPredictsVarNamesByPropertyBuilt)
+		{
+			BuildPredictsVarNamesByProperty();
+		}
+		return PredictsVarNamesByProperty.Find(Property);
+	}
+
 #if WITH_VERSE_BPVM
 	const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{
@@ -708,6 +719,11 @@ private:
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	TConstArrayView<FVerseCallableThunk> VerseCallableThunks;
 #endif
+
+	void BuildPredictsVarNamesByProperty() const;
+
+	mutable TMap<const FProperty*, FAnsiString> PredictsVarNamesByProperty;
+	mutable bool bPredictsVarNamesByPropertyBuilt = false;
 
 	const FVniTypeDesc* NativeTypeDesc{nullptr};
 };

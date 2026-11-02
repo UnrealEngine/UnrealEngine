@@ -6,6 +6,7 @@
 
 #include "Templates/TypeHash.h"
 
+#include "VerseVM/VVMPredictsMutation.h"
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMTask.h"
@@ -93,7 +94,14 @@ bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
 
 inline void VRef::Set(FAllocationContext Context, VValue NewValue)
 {
-	return Value.SetTransactionally(Context, NewValue);
+	Value.SetTransactionally(Context, NewValue);
+	if (RareData)
+	{
+		if (const FAnsiString* FieldName = RareData->GetPredictsFieldName())
+		{
+			FPredictsMutation::WriteRef(Context, *this, RareData->GetPredictsOwner(), *FieldName);
+		}
+	}
 }
 } // namespace Verse
 #endif // WITH_VERSE_VM

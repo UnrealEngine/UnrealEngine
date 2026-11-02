@@ -27,6 +27,7 @@ template <typename TVisitor>
 void VRefRareData::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Domain, TEXT("Domain"));
+	Visitor.Visit(PredictsOwner, TEXT("PredictsOwner"));
 	if (LiveTask)
 	{
 		if (LiveTask->ResumePC == &StopInterpreterSentry)
@@ -154,12 +155,31 @@ void VRef::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visito
 void VRef::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
 	Visitor.Visit(Value, TEXT("Value"));
+
+	// VRefRareData has no serializer, and copies of this ref share it. A ref whose rare data holds only its
+	// predicts binding is therefore written without rare data, and UVerseClass::PeekField binds it again
+	// when its field is loaded.
+	if (!Visitor.IsLoading() && RareData && RareData->HasOnlyPredictsField())
+	{
+		TWriteBarrier<VRefRareData> NoRareData;
+		Visitor.Visit(NoRareData, TEXT("RareData"));
+		return;
+	}
 	Visitor.Visit(RareData, TEXT("RareData"));
 }
 
 VTask* VRef::GetLiveTask() const
 {
 	return RareData ? RareData->GetLiveTask() : nullptr;
+}
+
+void VRef::SetPredictsField(FAllocationContext Context, VValue Owner, const FAnsiString& FieldName)
+{
+	if (!RareData)
+	{
+		RareData.Set(Context, VRefRareData::New(Context, {}));
+	}
+	RareData->SetPredictsField(Context, Owner, FieldName);
 }
 
 void VRef::SetLiveTask(FAllocationContext Context, VTask* Task)

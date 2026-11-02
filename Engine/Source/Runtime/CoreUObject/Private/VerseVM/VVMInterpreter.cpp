@@ -4087,7 +4087,7 @@ class AUTORTFM_DISABLE FInterpreter
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
-						DEF(Placeholder, VNativeRef::New(Context, NativeObject, Field.UProperty));
+						DEF(Placeholder, VNativeRef::New(Context, NativeObject, Field.UProperty, Field.bPredicts));
 					}
 					break;
 				}

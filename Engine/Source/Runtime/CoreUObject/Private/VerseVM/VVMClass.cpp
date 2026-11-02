@@ -584,6 +584,19 @@ void VClass::WalkArchetypeChain(
 	}
 }
 
+AUTORTFM_DISABLE static bool IsNonExternPredicts(const VArchetype::VEntry& Entry)
+{
+	return Entry.IsPredicts() && !Entry.IsPredictsExtern();
+}
+
+AUTORTFM_DISABLE static void AddPredictsVar(UVerseClass& VerseClass, const VArchetype::VEntry& Entry, const FProperty& Property)
+{
+	FPredictsVarInfo VarInfo;
+	VarInfo.PropertyName = Property.GetFName();
+	VarInfo.bExtern = Entry.IsPredictsExtern();
+	VerseClass.PredictsVars.Add(FAnsiString{Verse::Names::RemoveQualifier(Entry.Name.Get()->AsStringView())}, VarInfo);
+}
+
 VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype)
 {
 	V_DIE_IF_MSG(IsNativeRepresentation(), "This code path for archetype instantiation should only be executed for non-native Verse objects!");
@@ -755,6 +768,11 @@ VShape* VClass::CreateShapeForUStruct(
 					V_DIE_UNLESS(SuperEntry->IsProperty());
 					FieldProperty = SuperEntry->UProperty;
 					ShapeFields.Add({Context, *Entry.Name}, *SuperEntry);
+
+					if (VerseClass && IsNonExternPredicts(Entry) && !SuperEntry->bPredicts)
+					{
+						AddPredictsVar(*VerseClass, Entry, *FieldProperty);
+					}
 				}
 				else
 				{
@@ -779,6 +797,7 @@ VShape* VClass::CreateShapeForUStruct(
 						ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::VerseProperty(FieldProperty));
 					}
 				}
+				ShapeFields.FindChecked({Context, *Entry.Name}).bPredicts = IsNonExternPredicts(Entry);
 
 				if (VerseClass && Entry.HasDefaultValueExpression())
 				{
@@ -1194,10 +1213,7 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 			{
 				if (VerseClass != nullptr)
 				{
-					FPredictsVarInfo VarInfo;
-					VarInfo.PropertyName = FieldProperty->GetFName();
-					VarInfo.bExtern = Entry.IsPredictsExtern();
-					VerseClass->PredictsVars.Add(FAnsiString{PropName}, VarInfo);
+					AddPredictsVar(*VerseClass, Entry, *FieldProperty);
 				}
 				else if (VerseStruct != nullptr)
 				{

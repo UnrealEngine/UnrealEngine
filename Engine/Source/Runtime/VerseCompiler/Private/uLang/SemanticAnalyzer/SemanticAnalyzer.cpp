@@ -21191,16 +21191,50 @@ private:
                 DataDefAst->_DataMember->_OptionalAccessors = Move(Accessors);
             }
 
+            if (DataDefAst->_DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
+            {
+                EnqueueDeferredTask(Deferred_FinalValidation, [this, DataDefAst]
+                {
+                    const CDataDefinition* OverriddenMember = DataDefAst->_DataMember->GetOverriddenDefinition();
+                    if (!OverriddenMember)
+                    {
+                        return;
+                    }
+
+                    const bool bPredicts = DataDefAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute();
+                    const bool bOverriddenPredicts = OverriddenMember->GetPrototypeDefinition()->HasPredictsAttribute();
+                    if (bOverriddenPredicts && !bPredicts)
+                    {
+                        AppendGlitch(*DataDefAst,
+                                     EDiagnostic::ErrSemantic_IncorrectOverride,
+                                     "An <override> of a <predicts> data member must also have <predicts>.");
+                    }
+                    else if (bPredicts
+                             && DataDefAst->_DataMember->HasPredictsExternAttribute() != OverriddenMember->HasPredictsExternAttribute())
+                    {
+                        AppendGlitch(*DataDefAst,
+                                     EDiagnostic::ErrSemantic_IncorrectOverride,
+                                     "An <override> of a data member must have @predicts_extern exactly when the overridden data member does.");
+                    }
+                    else if (bPredicts
+                             && !bOverriddenPredicts
+                             && DataDefAst->_DataMember->IsNativeRepresentation() != OverriddenMember->IsNativeRepresentation())
+                    {
+                        // The overriding data member shares the overridden data member's storage, which <predicts>
+                        // would otherwise give a different representation.
+                        const CTypeBase* DataType =
+                            SemanticTypeUtils::RemovePointer(&DataDefAst->_DataMember->GetType()->GetNormalType(),
+                                                             ETypePolarity::Positive);
+                        AppendGlitch(*DataDefAst,
+                                     EDiagnostic::ErrSemantic_Unimplemented,
+                                     CUTF8String("Adding <predicts> in an <override> is not supported yet for data members of type `%s`.",
+                                                 DataType->AsCode().AsCString()));
+                    }
+                });
+            }
+
             if (DataDefAst->_DataMember->GetPrototypeDefinition()->HasPredictsAttribute())
             {
-                if (DataDefAst->_DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
-                {
-                    AppendGlitch(*DataDefAst,
-                                 EDiagnostic::ErrSemantic_Unimplemented,
-                                 "<override> cannot be used with <predicts> yet.");
-                    return;
-                }
-
                 EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, [this, DataDefAst]
                 {
                     const CTypeBase* DataType =

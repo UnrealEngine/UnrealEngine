@@ -64,6 +64,8 @@ struct AUTORTFM_DISABLE VShape : VCell
 
 		EFieldType Type;
 
+		bool bPredicts = false;
+
 		// Must have a copy/move constructor in order to be used with `TMap` as the value type.
 		VEntry(const VEntry& Other);
 		VEntry(VEntry&& Other)

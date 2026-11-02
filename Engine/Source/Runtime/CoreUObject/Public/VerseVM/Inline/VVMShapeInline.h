@@ -18,6 +18,7 @@ namespace Verse
 {
 inline VShape::VEntry::VEntry(const VShape::VEntry& Other)
 	: Type(Other.Type)
+	, bPredicts(Other.bPredicts)
 {
 	switch (Type)
 	{
@@ -69,7 +70,7 @@ inline VShape::VEntry::VEntry(FAccessContext Context, VValue InConstant)
 
 inline bool VShape::VEntry::operator==(const VShape::VEntry& Other) const
 {
-	if (Type != Other.Type)
+	if (Type != Other.Type || bPredicts != Other.bPredicts)
 	{
 		return false;
 	}

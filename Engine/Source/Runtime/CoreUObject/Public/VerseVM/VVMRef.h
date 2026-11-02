@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/AnsiString.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMRestValue.h"
@@ -86,6 +87,27 @@ struct AUTORTFM_DISABLE VRefRareData : VCell
 
 	void SetLiveTask(FAllocationContext, VTask*);
 
+	VValue GetPredictsOwner() const
+	{
+		return PredictsOwner.Get();
+	}
+
+	const FAnsiString* GetPredictsFieldName() const
+	{
+		return PredictsFieldName;
+	}
+
+	void SetPredictsField(FAllocationContext Context, VValue Owner, const FAnsiString& FieldName)
+	{
+		PredictsOwner.Set(Context, Owner);
+		PredictsFieldName = &FieldName;
+	}
+
+	bool HasOnlyPredictsField() const
+	{
+		return PredictsFieldName && !GetDomain() && !LiveTask && AwaiterBuffer.IsEmpty();
+	}
+
 	void AddAwaitTask(FAccessContext, VTask&);
 
 	template <typename UnaryFunction>
@@ -123,6 +145,9 @@ private:
 	static bool ContainsAwaitTask(const VTask&, const FOp&);
 
 	TWriteBarrier<VValue> Domain;
+	TWriteBarrier<VValue> PredictsOwner;
+	// Owned by the owner's UVerseClass, which the visited PredictsOwner keeps alive.
+	const FAnsiString* PredictsFieldName = nullptr;
 	TWriteBarrier<VTask> LiveTask;
 	TSet<FRefAwaiter> AwaiterBuffer;
 	FRefAwaiterHeader AwaiterHeader;
@@ -143,6 +168,8 @@ struct AUTORTFM_DISABLE VRef : VHeapValue
 		return Value.Get(Context);
 	}
 
+	COREUOBJECT_API void SetPredictsField(FAllocationContext Context, VValue Owner, const FAnsiString& FieldName);
+
 	void Set(FAllocationContext Context, VValue NewValue);
 
 	void SetNonTransactionally(FAccessContext Context, VValue NewValue)
@@ -159,6 +186,11 @@ struct AUTORTFM_DISABLE VRef : VHeapValue
 	VValue GetDomain() const
 	{
 		return RareData ? RareData->GetDomain() : VValue{};
+	}
+
+	VValue GetPredictsOwner() const
+	{
+		return RareData ? RareData->GetPredictsOwner() : VValue{};
 	}
 
 	VTask* GetLiveTask() const;

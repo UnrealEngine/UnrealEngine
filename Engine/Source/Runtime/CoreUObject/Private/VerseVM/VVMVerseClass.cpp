@@ -53,6 +53,7 @@
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNativeRef.h"
+#include "VerseVM/VVMPredictsMutation.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -1951,6 +1952,30 @@ void UVerseClass::SetShape(Verse::FAllocationContext Context, Verse::VShape* InS
 	Shape.Set(Context, *InShape);
 }
 
+void UVerseClass::BuildPredictsVarNamesByProperty() const
+{
+	TMap<FName, const FAnsiString*> VarNamesByPropertyName;
+	ForEachClassInHierarchy([&VarNamesByPropertyName](const UVerseClass* HierarchyClass) {
+		for (const TPair<FAnsiString, FPredictsVarInfo>& Entry : HierarchyClass->PredictsVars)
+		{
+			if (!Entry.Value.bExtern)
+			{
+				VarNamesByPropertyName.FindOrAdd(Entry.Value.PropertyName, &Entry.Key);
+			}
+		}
+		return true;
+	});
+
+	for (TFieldIterator<FProperty> PropertyIt(this); PropertyIt; ++PropertyIt)
+	{
+		if (const FAnsiString* const* VarName = VarNamesByPropertyName.Find(PropertyIt->GetFName()))
+		{
+			PredictsVarNamesByProperty.Add(*PropertyIt, **VarName);
+		}
+	}
+	bPredictsVarNamesByPropertyBuilt = true;
+}
+
 Verse::VValue UVerseClass::PeekField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self)
 {
 	using namespace Verse;
@@ -1964,7 +1989,7 @@ Verse::VValue UVerseClass::PeekField(Verse::FAllocationContext Context, UObject*
 			// this is the one case that can fail.
 			return VNativeRef::Peek(Context, Object, Field->UProperty);
 		case EFieldType::FPropertyVar:
-			return VNativeRef::New(Context, Object, Field->UProperty);
+			return VNativeRef::New(Context, Object, Field->UProperty, Field->bPredicts);
 		case EFieldType::FVerseProperty:
 		{
 			VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object);
@@ -1976,7 +2001,9 @@ Verse::VValue UVerseClass::PeekField(Verse::FAllocationContext Context, UObject*
 				return Placeholder;
 			}
 
-			return Slot.Get(Context);
+			VValue FieldValue = Slot.Get(Context);
+			FPredictsMutation::Bind(Context, Object, *Field, FieldValue);
+			return FieldValue;
 		}
 		case EFieldType::Constant:
 		{

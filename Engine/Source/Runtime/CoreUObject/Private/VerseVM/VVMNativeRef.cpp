@@ -22,6 +22,7 @@
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMNativeRational.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMPredictsMutation.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMVerseEnum.h"
@@ -167,6 +168,7 @@ FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSe
 				return {FOpResult::Error};
 			}
 
+			NotifyPredictsWrite(Context);
 			// TODO: The FScriptMapHelper API could be improved to elide this double lookup.
 			InternalIndex = NativeValue.FindMapPairIndexFromHash(Key);
 		}
@@ -523,6 +525,22 @@ VValue VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, UScr
 	return ValueStruct;
 }
 
+void VNativeRef::NotifyPredictsWrite(FAllocationContext Context)
+{
+	if (LIKELY(!bPredicts))
+	{
+		return;
+	}
+
+	VNativeRef* Root = this;
+	while (VNativeRef* Parent = Root->Base.Get().DynamicCast<VNativeRef>())
+	{
+		Root = Parent;
+	}
+
+	FPredictsMutation::WriteNative(Context, Root->Base.Get().ExtractUObject(), Root->UProperty);
+}
+
 FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)
 {
 	void* Container;
@@ -533,7 +551,12 @@ FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)
 		return {FOpResult::Error};
 	}
 	// Note: if/when we allow the GC to terminate during transactions, this must pass the base UObject or VNativeStruct.
-	return Set<EWriteMode::Transactional>(Context, nullptr, Container, Property, Value);
+	FOpResult Result = Set<EWriteMode::Transactional>(Context, nullptr, Container, Property, Value);
+	if (Result.IsReturn())
+	{
+		NotifyPredictsWrite(Context);
+	}
+	return Result;
 }
 
 FOpResult VNativeRef::SetNonTransactionally(FAllocationContext Context, VValue Value)

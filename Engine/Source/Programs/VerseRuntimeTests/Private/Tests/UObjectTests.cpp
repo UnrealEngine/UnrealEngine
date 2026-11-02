@@ -494,7 +494,7 @@ void FVerseVMUObjectTestFixture::Define()
 				FArrayProperty* Property = CastFieldChecked<FArrayProperty>(
 					UVVMValuePrintingTestObject::StaticClass()->FindPropertyByName(TEXT("Numbers")));
 
-				VNativeRef& ArrayRef = VNativeRef::New(Context, Object, Property);
+				VNativeRef& ArrayRef = VNativeRef::New(Context, Object, Property, /*bInPredicts*/ false);
 				FOpResult Element = ArrayRef.Call(Context, VValue::FromInt32(0), /*bSet*/ false);
 				TestTrue("The element ref was created", Element.IsReturn());
 				VNativeRef& ElementRef = Element.Value.StaticCast<VNativeRef>();
@@ -525,7 +525,7 @@ void FVerseVMUObjectTestFixture::Define()
 				FArrayProperty* Property = CastFieldChecked<FArrayProperty>(
 					UVVMValuePrintingTestObject::StaticClass()->FindPropertyByName(TEXT("Numbers")));
 
-				VNativeRef& ArrayRef = VNativeRef::New(Context, Object, Property);
+				VNativeRef& ArrayRef = VNativeRef::New(Context, Object, Property, /*bInPredicts*/ false);
 				FOpResult Element = ArrayRef.Call(Context, VValue::FromInt32(0), /*bSet*/ false);
 				TestTrue("The element ref was created", Element.IsReturn());
 				VNativeRef& ElementRef = Element.Value.StaticCast<VNativeRef>();

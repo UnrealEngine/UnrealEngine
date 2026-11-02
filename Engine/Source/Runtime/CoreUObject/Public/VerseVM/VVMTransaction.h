@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "AutoRTFM.h"
+#include "Containers/AnsiString.h"
 #include "Containers/Array.h"
 #include "Templates/TypeHash.h"
 #include "VVMCell.h"
@@ -18,6 +19,8 @@
 #ifndef ENABLE_VVM_TRANSACTION_ID_VALIDATION
 #define ENABLE_VVM_TRANSACTION_ID_VALIDATION ((UE_BUILD_SHIPPING == 0) && (UE_BUILD_TEST == 0))
 #endif
+
+class UObject;
 
 namespace Verse
 {
@@ -65,6 +68,17 @@ struct AUTORTFM_DISABLE FWriteLog
 		else
 		{
 			EmptyHashTable();
+		}
+	}
+
+	bool IsEmpty() const { return Num == 0; }
+
+	template <typename FunctionType>
+	void ForEach(FunctionType&& Function) const
+	{
+		for (uint32 Index = 0; Index != Num; ++Index)
+		{
+			Function(Log[Index]);
 		}
 	}
 
@@ -292,6 +306,31 @@ struct AUTORTFM_DISABLE FTrailLog : FWriteLog<FTrailLogEntry>
 	}
 };
 
+struct AUTORTFM_DISABLE FPredictsLogEntry
+{
+	uint64 Key() const
+	{
+		return reinterpret_cast<uint64>(FieldAddress);
+	}
+
+	// Identifies the (owner, field) pair.
+	void* FieldAddress;
+	UObject* Owner;
+	const FAnsiString* FieldName;
+};
+
+struct AUTORTFM_DISABLE FPredictsWriteLog : FWriteLog<FPredictsLogEntry>
+{
+	void Add(FAllocationContext Context, const FPredictsLogEntry& Entry)
+	{
+		AddImpl(Context, Entry);
+	}
+
+	// Empties the log and calls the predicts field-changed handler for each entry when the enclosing
+	// AutoRTFM transaction commits, or immediately when there is none.
+	COREUOBJECT_API void Flush();
+};
+
 struct AUTORTFM_DISABLE FTrail
 {
 	FTrail(FTrail* Parent)
@@ -373,6 +412,8 @@ struct AUTORTFM_DISABLE FTransaction
 	// The current VM transaction state.
 	EState State = EState::Constructed;
 
+	FPredictsWriteLog PredictsWriteLog;
+
 #if ENABLE_VVM_TRANSACTION_ID_VALIDATION
 	// The identifier of the AutoRTFM transaction created with Start()
 	AutoRTFM::TransactionID AutoRTFMTransactionID{0};
@@ -405,6 +446,18 @@ struct AUTORTFM_DISABLE FTransaction
 		V_DIE_UNLESS(State == EState::Active);
 		DieUnlessTransactionIDsMatch();
 		AutoRTFM::CommitTransaction();
+		if (!PredictsWriteLog.IsEmpty())
+		{
+			if (Parent)
+			{
+				Parent->PredictsWriteLog.Append(Context, PredictsWriteLog);
+				PredictsWriteLog.Empty();
+			}
+			else
+			{
+				PredictsWriteLog.Flush();
+			}
+		}
 		Context.SetCurrentTransaction(Parent);
 		State = EState::Committed;
 	}
@@ -431,6 +484,7 @@ struct AUTORTFM_DISABLE FTransaction
 	{
 		V_DIE_UNLESS(State == EState::Active);
 		State = EState::Aborted;
+		PredictsWriteLog.Empty();
 		Context.SetCurrentTransaction(Parent);
 		if constexpr (AbortMode == EAbortMode::Default)
 		{

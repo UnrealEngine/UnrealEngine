@@ -38,6 +38,9 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	};
 	EType Type;
 
+	// Whether this ref projects into a predicts field of a UObject, whose writes must mark it dirty.
+	bool bPredicts;
+
 	/**
 	 * Subscripts the native container this ref points at, returning FOpResult::Return with a VNativeRef for the element rather than its value.
 	 * Argument is an index for an array or verse string, and a key for a map.
@@ -96,29 +99,31 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	template <EWriteMode WriteMode, typename BaseType>
 	COREUOBJECT_API static FOpResult Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value);
 
-	static VNativeRef& New(FAllocationContext Context, UObject* Base, FProperty* Property)
+	static VNativeRef& New(FAllocationContext Context, UObject* Base, FProperty* Property, bool bInPredicts)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, Base, Property);
+		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, Base, Property, bInPredicts);
 	}
 
 	static VNativeRef& New(FAllocationContext Context, VNativeStruct* Base, FProperty* Property)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Property);
+		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Property, false);
 	}
 
 	static VNativeRef& New(FAllocationContext Context, VNativeRef* Base, FProperty* Property)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Property);
+		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Property, Base->bPredicts);
 	}
 
 	static VNativeRef& New(FAllocationContext Context, VNativeRef* Base, int32 Index)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Index);
+		return *new (Context.AllocateFastCell(sizeof(VNativeRef))) VNativeRef(Context, *Base, Index, Base->bPredicts);
 	}
 
 	FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 
 private:
+	void NotifyPredictsWrite(FAllocationContext Context);
+
 	/**
 	 * Returns a container-and-FProperty pair associated with this native reference.
 	 * Returns {nullptr, nullptr} if an indexed ref may have been invalidated since it was created.
@@ -131,22 +136,24 @@ private:
 	 */
 	TPair<void*, FProperty*> GetDataOrRaiseRuntimeError(FAllocationContext Context);
 
-	VNativeRef(FAllocationContext Context, VValue InBase, FProperty* InProperty)
+	VNativeRef(FAllocationContext Context, VValue InBase, FProperty* InProperty, bool bInPredicts)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Base(Context, InBase)
 		, Epoch(Context.GetWriteEpoch())
 		, UProperty(InProperty)
 		, Type(EType::FProperty)
+		, bPredicts(bInPredicts)
 	{
 		SetIsDeeplyMutable();
 	}
 
-	VNativeRef(FAllocationContext Context, VValue InBase, int32 InIndex)
+	VNativeRef(FAllocationContext Context, VValue InBase, int32 InIndex, bool bInPredicts)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Base(Context, InBase)
 		, Epoch(Context.GetWriteEpoch())
 		, Index(InIndex)
 		, Type(EType::Index)
+		, bPredicts(bInPredicts)
 	{
 		SetIsDeeplyMutable();
 	}

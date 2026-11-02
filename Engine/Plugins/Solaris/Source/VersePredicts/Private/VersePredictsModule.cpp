@@ -33,6 +33,7 @@
 #include "VersePredictsTestHooks.h"
 #include "VerseStm.h"
 #include "VerseVM/VVMGlobalHeapCensusRoot.h"
+#include "VerseVM/VVMPredictsMutation.h"
 #include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_ENGINE
@@ -1029,6 +1030,8 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	{
 		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "DEBUG replicate to clients");
 
+		// FrankenTest clients consume one payload per call, so replicate even when nothing is dirty.
+		ScheduleReplicationToClients();
 		while (Node.RunPendingNextTickThunks())
 		{
 			// nothing here
@@ -1146,7 +1149,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	}
 #endif
 
-	void MarkObjectFieldDirty(UObject* Obj, const verse::string& FieldName)
+	void MarkObjectFieldDirty(UObject* Obj, const FAnsiString& FieldName)
 	{
 		UVerseClass* VerseClass = Cast<UVerseClass>(Obj->GetClass());
 		if (!VerseClass)
@@ -1165,8 +1168,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			return;
 		}
 
-		const FAnsiString FieldNameAnsi{StringCast<ANSICHAR>(*FieldName).Get()};
-		if (const FPredictsVarInfo* VarInfo = VerseClass->FindPredictsVar(FieldNameAnsi);
+		if (const FPredictsVarInfo* VarInfo = VerseClass->FindPredictsVar(FieldName);
 			VarInfo && VarInfo->bExtern)
 		{
 			return;
@@ -1175,7 +1177,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "dirty %ls[%s]",
 			*DebugStr(*ObjectCellID), *FieldName);
 
-		DirtyCells.MarkFieldDirty(*ObjectCellID, FieldNameAnsi, FVersePredictsNode::Server());
+		DirtyCells.MarkFieldDirty(*ObjectCellID, FieldName, FVersePredictsNode::Server());
 
 		ScheduleReplicationToClients();
 	}
@@ -2476,6 +2478,15 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 
 void IVersePredictsModule::StartupModule()
 {
+#if WITH_VERSE_VM
+	Verse::FPredictsMutation::SetFieldChangedHandler([this](UObject* Object, const FAnsiString& FieldName)
+	{
+		if (IsRunnable(Object) && IsServerWorld(GWorld))
+		{
+			Server()->MarkObjectFieldDirty(Object, FieldName);
+		}
+	});
+#endif
 	ResetAllDataAndCallbacks();
 	verse::FPredictsContextDelegates::IsRunnable.BindLambda([this] { return IsRunnable(); });
 
@@ -2525,6 +2536,9 @@ void IVersePredictsModule::StartupModule()
 
 void IVersePredictsModule::ShutdownModule()
 {
+#if WITH_VERSE_VM
+	Verse::FPredictsMutation::SetFieldChangedHandler(nullptr);
+#endif
 	verse::FPredictsContextDelegates::IsRunnable.Unbind();
 	GVersePredictsModule = nullptr;
 	_IsVkEditHook = {};
@@ -2782,11 +2796,21 @@ UObject* IVersePredictsModule::DebugFindObjectWithID(FVersePredictsID SelfID)
 #endif
 }
 
+#if !WITH_ENGINE
+static void FlushPendingPredictsWrites()
+{
+#if WITH_VERSE_VM
+	AutoRTFM::Open([] { Verse::FPredictsMutation::FlushPendingWrites(); });
+#endif
+}
+#endif
+
 void IVersePredictsModule::DebugCallPendingNextTickFunctions()
 {
 #if WITH_ENGINE
 	unimplemented();
 #else
+	FlushPendingPredictsWrites();
 	NodeState(FVersePredictsNode{TestEnv::NodeID}).RunPendingNextTickThunks();
 #endif
 }
@@ -2849,7 +2873,8 @@ void IVersePredictsModule::ServerMarkObjectFieldDirty(UObject* Obj, const verse:
 	RETURN_UNLESS(IsRunnable(Obj));
 	RETURN_UNLESS(IsServerWorld(GWorld));
 
-	Server()->MarkObjectFieldDirty(Obj, FieldName);
+	const FAnsiString FieldNameAnsi{StringCast<ANSICHAR>(*FieldName).Get()};
+	Server()->MarkObjectFieldDirty(Obj, FieldNameAnsi);
 }
 
 #if !WITH_ENGINE
@@ -2899,6 +2924,7 @@ void IVersePredictsModule::DebugNetModeOverrideServer()
 #if WITH_ENGINE
 	unimplemented();
 #else
+	FlushPendingPredictsWrites();
 	PREDICTS_LOG(Verbose, FVersePredictsNode{TestEnv::NodeID}, "DEBUG NetModeOverrideServer()");
 	TestEnv::NodeID = FVersePredictsNode::Server();
 #endif
@@ -2910,6 +2936,7 @@ void IVersePredictsModule::DebugNetModeOverrideClient(int32 ClientID)
 #if WITH_ENGINE
 	unimplemented();
 #else
+	FlushPendingPredictsWrites();
 	FVersePredictsNode ClientNode{ClientID};
 	PREDICTS_LOG(Verbose, FVersePredictsNode{TestEnv::NodeID}, "DEBUG NetModeOverrideClient(%ls)",
 		*DebugStr(ClientNode));
@@ -2922,6 +2949,7 @@ void IVersePredictsModule::DebugReplicateToClients()
 #if WITH_ENGINE
 	unimplemented();
 #else
+	FlushPendingPredictsWrites();
 	Server()->DebugReplicateToClients();
 #endif
 }
