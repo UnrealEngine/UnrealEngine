@@ -46,6 +46,10 @@ TAutoConsoleVariable<int32> CVarWaterMeshGPUQuadTree(
 	ECVF_RenderThreadSafe
 );
 
+// Cap on a zone's half extent in tiles per axis; its power-of-two round-up still fits an int32.
+// An overflow guard only; r.Water.WaterMesh.MaxDimensionInTiles is the size budget.
+static constexpr int32 WaterMeshMaxHalfExtentInTiles = 1 << 30;
+
 /** Debug CVars */ 
 static TAutoConsoleVariable<int32> CVarWaterMeshShowTileGenerationGeometry(
 	TEXT("r.Water.WaterMesh.ShowTileGenerationGeometry"),
@@ -230,14 +234,22 @@ FIntPoint UWaterMeshComponent::GetExtentInTiles() const
 {
 	if (const AWaterZone* WaterZone = GetOwner<AWaterZone>(); ensureMsgf(WaterZone != nullptr, TEXT("WaterMeshComponent is owned by an actor that is not a WaterZone. This is not supported!")))
 	{
-		const float MeshTileSize = TileSize;
+		const double MeshTileSize = TileSize;
 		const FVector2D ZoneHalfExtent = FVector2D(WaterZone->GetDynamicWaterInfoExtent()) / 2.0;
-		const int32 HalfExtentInTilesX = FMath::RoundUpToPowerOfTwo(ZoneHalfExtent.X / MeshTileSize);
-		const int32 HalfExtentInTilesY = FMath::RoundUpToPowerOfTwo(ZoneHalfExtent.Y / MeshTileSize);
+		const double MaxHalfExtentInTiles = (double)WaterMeshMaxHalfExtentInTiles;
+		// Divided per axis; FVector2D / double multiplies by a reciprocal that can land an exact multiple one tile low.
+		// NaN, inf and a tile size <= 0 go to -1 so the clamp gives 1; Clamp alone would turn NaN into the max.
+		const FVector2D Ratio = MeshTileSize > 0.0
+			? FVector2D(ZoneHalfExtent.X / MeshTileSize, ZoneHalfExtent.Y / MeshTileSize) : FVector2D(-1.0, -1.0);
+		const double TilesX = FMath::IsFinite(Ratio.X) ? Ratio.X : -1.0;
+		const double TilesY = FMath::IsFinite(Ratio.Y) ? Ratio.Y : -1.0;
+		const int32 HalfExtentInTilesX = (int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Clamp(TilesX, 1.0, MaxHalfExtentInTiles));
+		const int32 HalfExtentInTilesY = (int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Clamp(TilesY, 1.0, MaxHalfExtentInTiles));
 		const FIntPoint HalfExtentInTiles = FIntPoint(HalfExtentInTilesX, HalfExtentInTilesY);
 
 		// QuadTreeResolution caches the resolution so it is clearly visible to the user in the details panel. It represents the full extent rather than the half extent
-		QuadTreeResolution = HalfExtentInTiles * 2;
+		QuadTreeResolution = FIntPoint(FMath::Min(HalfExtentInTilesX, MAX_int32 / 2) * 2,
+			FMath::Min(HalfExtentInTilesY, MAX_int32 / 2) * 2);
 
 		return HalfExtentInTiles;
 	}
