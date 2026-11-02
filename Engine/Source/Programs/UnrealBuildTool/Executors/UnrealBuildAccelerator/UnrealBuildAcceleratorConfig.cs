@@ -143,11 +143,20 @@ namespace UnrealBuildTool
 		public int StoreCapacityGb { get; set; } = 40;
 
 		/// <summary>
-		/// Max number of worker threads that can handle messages from remotes. 
+		/// Max number of worker threads that can handle messages from remotes.
 		/// </summary>
+		/// <seealso cref="UnrealBuildAcceleratorHordeConfig.HordeMaxWorkers"/>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "MaxLocalWorkerThreads")]
 		[CommandLine("-UBAMaxWorkers")]
-		public int MaxWorkers { get; set; } = 192;
+		public int MaxLocalWorkerThreads { get; set; } = 192;
+
+		/// <summary>
+		/// Max number of worker threads that can handle messages from remotes; Obsolete, please use MaxLocalWorkerThreads instead
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Deprecated = true, NewAttributeName = nameof(MaxLocalWorkerThreads))]
+		[Obsolete("Deprecated in UE6.0. Use MaxLocalWorkerThreads instead.")]
+		public int MaxWorkers { get; set; }
 
 		/// <summary>
 		/// Max size of each message sent from server to client
