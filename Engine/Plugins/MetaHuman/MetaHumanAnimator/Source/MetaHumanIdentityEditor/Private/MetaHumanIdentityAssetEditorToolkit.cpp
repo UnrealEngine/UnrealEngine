@@ -238,6 +238,8 @@ FMetaHumanIdentityAssetEditorToolkit::~FMetaHumanIdentityAssetEditorToolkit()
 	{
 		Identity->OnAutoRigServiceFinishedDelegate.RemoveAll(this);
 	}
+
+	Identity->OnFrameTrackingFinishedDelegate.RemoveAll(this);
 }
 
 FName FMetaHumanIdentityAssetEditorToolkit::GetToolkitFName() const
@@ -426,6 +428,27 @@ void FMetaHumanIdentityAssetEditorToolkit::PostInitAssetEditor()
 	{
 		Identity->OnAutoRigServiceFinishedDelegate.AddSP(this, &FMetaHumanIdentityAssetEditorToolkit::HandleAutoriggingServiceFinished);
 	}
+
+	Identity->OnFrameTrackingFinishedDelegate.AddSPLambda(this, [](UMetaHumanIdentityPromotedFrame* InPromotedFrame, bool bInSucceeded, const FString& InErrorMessage, const FText& InDiagnosticsWarning, bool bInDepthDiagnosticsUnavailable)
+	{
+		if (!bInSucceeded)
+		{
+			FText DialogMessage = InErrorMessage.IsEmpty()
+				? LOCTEXT("PromotedFrameProcessingFailed", "The promoted frame processing failed.")
+				: FText::Format(LOCTEXT("PromotedFrameProcessingFailedDetailed", "The promoted frame processing failed.\n\n{0}"), FText::FromString(InErrorMessage));
+			FMessageDialog::Open(EAppMsgType::Ok, DialogMessage, LOCTEXT("PromotedFrameProcessingFailedTitle", "Promoted frame processing failed"));
+		}
+		else if (!InDiagnosticsWarning.IsEmpty())
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, InDiagnosticsWarning, LOCTEXT("IdentityContourTrackingDiagnosticsWarningTitle", "Frame Contour Tracking Diagnostics Warning"));
+		}
+		else if (bInDepthDiagnosticsUnavailable)
+		{
+			FMessageDialog::Open(EAppMsgType::Ok,
+				LOCTEXT("DepthCalibrationMissing", "Depth footage is present but depth diagnostics could not be performed.\n\nThe camera calibration asset may be missing the depth calibration entry. Depth-related quality checks have been skipped."),
+				LOCTEXT("DepthCalibrationMissingTitle", "Depth Diagnostics Unavailable"));
+		}
+	});
 
 	SetUpEditorForCaptureDataType();
 	PromotedFrameTexture.Key = UTexture2D::CreateTransient(256, 256);
