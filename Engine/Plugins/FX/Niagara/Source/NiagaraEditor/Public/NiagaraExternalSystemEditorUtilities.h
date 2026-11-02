@@ -988,6 +988,7 @@ class UNiagaraStackScriptItemGroup;
 class UNiagaraStackModuleItem;
 class UNiagaraStackFunctionInput;
 class UNiagaraRendererProperties;
+class UNiagaraSimulationStageBase;
 
 //A reference to an item inside a Niagara System such as an emitter, script, module, input or renderer.
 USTRUCT(BlueprintInternalUseOnly)
@@ -1004,7 +1005,7 @@ struct FNiagaraExt_StackItemReference
 	// Copy constructor and assignment clear cached UObject pointers so that a copy with a
 	// different InputNameStack always re-resolves rather than returning a stale cached input.
 	FNiagaraExt_StackItemReference(const FNiagaraExt_StackItemReference& Other)
-		: System(Other.System), EmitterName(Other.EmitterName), ScriptName(Other.ScriptName)
+		: System(Other.System), EmitterName(Other.EmitterName), ScriptName(Other.ScriptName), SimulationStage(Other.SimulationStage)
 		, ModuleName(Other.ModuleName), RendererIndex(Other.RendererIndex), InputNameStack(Other.InputNameStack)
 	{
 		// Intentionally do NOT copy CachedScript, CachedModule, CachedInput.
@@ -1016,6 +1017,7 @@ struct FNiagaraExt_StackItemReference
 			System = Other.System;
 			EmitterName = Other.EmitterName;
 			ScriptName = Other.ScriptName;
+			SimulationStage = Other.SimulationStage;
 			ModuleName = Other.ModuleName;
 			RendererIndex = Other.RendererIndex;
 			InputNameStack = Other.InputNameStack;
@@ -1036,7 +1038,11 @@ struct FNiagaraExt_StackItemReference
 	UPROPERTY(EditAnywhere, Category="Stack Item")
 	FName ScriptName;
 
-	/** Name of the module to reference. Requires a valid ScriptName. */
+	/** A stage of the referenced emitter; selects that stage's script stack. ScriptName may be left unset. */
+	UPROPERTY(EditAnywhere, Category="Stack Item")
+	TObjectPtr<UNiagaraSimulationStageBase> SimulationStage;
+
+	/** Name of the module to reference. Requires a valid ScriptName or SimulationStage. */
 	UPROPERTY(EditAnywhere, Category="Stack Item")
 	FName ModuleName;
 

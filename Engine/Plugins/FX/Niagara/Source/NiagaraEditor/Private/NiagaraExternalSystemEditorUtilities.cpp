@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraExternalSystemEditorUtilities.h"
+#include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtils/StructView.h"
@@ -30,6 +31,7 @@
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
 #include "ViewModels/Stack/NiagaraStackRoot.h"
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
+#include "ViewModels/Stack/NiagaraStackSimulationStageGroup.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 
 #include "NiagaraNodeOutput.h"
@@ -39,6 +41,7 @@
 
 #include "NiagaraCommon.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraSimulationStageBase.h"
 
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonObjectConverter.h"
@@ -227,6 +230,11 @@ namespace
 			AppendPart(*FString::Printf(TEXT("Script(%s)"), *Ref.ScriptName.ToString()));
 		}
 
+		if (Ref.SimulationStage != nullptr)
+		{
+			AppendPart(*FString::Printf(TEXT("SimulationStage(%s)"), *Ref.SimulationStage->SimulationStageName.ToString()));
+		}
+
 		if (Ref.ModuleName != NAME_None)
 		{
 			AppendPart(*FString::Printf(TEXT("Module(%s)"), *Ref.ModuleName.ToString()));
@@ -353,6 +361,16 @@ namespace
 			return false;
 		}
 
+		// Get then set echoes the current name back, which may predate the reserved-name rule.
+		FString NameStr;
+		const bool bRename = JsonObject->TryGetStringField(TEXT("Name"), NameStr) && !NameStr.Equals(Handle.GetName().ToString(), ESearchCase::CaseSensitive);
+		FText NameError;
+		if (bRename && !UE::Niagara::AssetOperations::ValidateEmitterNameString(NameStr, NameError))
+		{
+			OutErrors.Add(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "Emitter_Property_InvalidName", "Cannot rename emitter '{0}': {1}"), FText::FromName(Handle.GetName()), NameError));
+			return false;
+		}
+
 		// Nothing above here has mutated anything, so a payload that fails to parse leaves running instances alone.
 		// From this point a write is going to be attempted, so queue the reinit.
 		const FScopedTransaction Transaction(LOCTEXT("ExternalSetEmitterData", "External System Set Emitter Data"));
@@ -367,13 +385,10 @@ namespace
 
 		bool bSuccess = true;
 
-		if (JsonObject->HasField(TEXT("Name")))
+		if (bRename)
 		{
-			FString NameStr;
-			if (JsonObject->TryGetStringField(TEXT("Name"), NameStr))
-			{
-				Handle.SetName(FName(*NameStr), *System);
-			}
+			// Through the operation, not the handle, so open views hear about the rename.
+			UE::Niagara::AssetOperations::RenameEmitter(*System, Handle.GetId(), FName(*NameStr), /*bShouldTransact=*/false);
 		}
 
 		if (JsonObject->HasField(TEXT("bIsEnabled")))
@@ -943,6 +958,7 @@ void FNiagaraExt_StackItemReference::SetEmitter(FNiagaraEmitterHandle* Emitter)
 void FNiagaraExt_StackItemReference::SetEmitter(FName InEmitterName)
 {
 	EmitterName = InEmitterName;
+	SimulationStage = nullptr;
 	CachedScript = nullptr;
 	CachedModule = nullptr;
 	CachedInput = nullptr;
@@ -953,6 +969,8 @@ void FNiagaraExt_StackItemReference::SetScript(UNiagaraStackScriptItemGroup* Scr
 	check(Script);
 	CachedScript = Script;
 	NameFromScriptUsage(Script->GetScriptUsage(), ScriptName);
+	const UNiagaraStackSimulationStageGroup* StageGroup = Cast<UNiagaraStackSimulationStageGroup>(Script);
+	SimulationStage = StageGroup ? StageGroup->GetSimulationStage() : nullptr;
 	CachedModule = nullptr;
 	CachedInput = nullptr;
 }
@@ -960,6 +978,7 @@ void FNiagaraExt_StackItemReference::SetScript(UNiagaraStackScriptItemGroup* Scr
 void FNiagaraExt_StackItemReference::SetScript(FName InScriptName)
 {
 	ScriptName = InScriptName;
+	SimulationStage = nullptr;
 	CachedScript = nullptr;
 	CachedModule = nullptr;
 	CachedInput = nullptr;
@@ -1071,16 +1090,48 @@ UNiagaraStackScriptItemGroup* FNiagaraExt_StackItemReference::GetScript(FNiagara
 	}
 	CachedScript = nullptr;
 
-	if (ScriptName != NAME_None)
+	if (ScriptName != NAME_None || SimulationStage != nullptr)
 	{
-		ENiagaraScriptUsage Usage;
-		if (!ScriptUsageFromName(ScriptName, Usage))
+		ENiagaraScriptUsage Usage = ENiagaraScriptUsage::ParticleSimulationStageScript;
+		if (ScriptName != NAME_None && !ScriptUsageFromName(ScriptName, Usage))
 		{
 			Context.Error(FText::Format(
 				NSLOCTEXT("NiagaraExternalEdit", "StackRef_Script_InvalidName", "Invalid script name '{0}' in stack reference: {1}. Must be a valid ENiagaraScriptUsage (e.g., SystemSpawnScript, EmitterSpawnScript, ParticleUpdateScript)."),
 				FText::FromName(ScriptName),
 				FText::FromString(GetStackItemPath(*this))));
 			return nullptr;
+		}
+
+		FGuid UsageId;
+		if (SimulationStage != nullptr)
+		{
+			if (Usage != ENiagaraScriptUsage::ParticleSimulationStageScript)
+			{
+				Context.Error(FText::Format(
+					NSLOCTEXT("NiagaraExternalEdit", "StackRef_Stage_ScriptMismatch", "Stack reference names script '{0}' and a simulation stage; leave the script name unset or use ParticleSimulationStageScript: {1}"),
+					FText::FromName(ScriptName),
+					FText::FromString(GetStackItemPath(*this)))
+				);
+				return nullptr;
+			}
+
+			FNiagaraEmitterHandle* Emitter = GetEmitter(Context);
+			if (Emitter == nullptr)
+			{
+				return nullptr;
+			}
+			const FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData();
+			if (EmitterData == nullptr || !EmitterData->GetSimulationStages().Contains(SimulationStage) || SimulationStage->Script == nullptr)
+			{
+				Context.Error(FText::Format(
+					NSLOCTEXT("NiagaraExternalEdit", "StackRef_Stage_NotInEmitter", "Simulation stage '{0}' is not a stage of emitter '{1}' in stack reference: {2}"),
+					FText::FromName(SimulationStage->SimulationStageName),
+					FText::FromName(EmitterName),
+					FText::FromString(GetStackItemPath(*this)))
+				);
+				return nullptr;
+			}
+			UsageId = SimulationStage->Script->GetUsageId();
 		}
 
 		// Check if this is an emitter script or system script
@@ -1090,15 +1141,15 @@ UNiagaraStackScriptItemGroup* FNiagaraExt_StackItemReference::GetScript(FNiagara
 		if(SystemViewModel)
 		{
 			FNiagaraStackScriptItemGroupQuery ScriptGroupQuery = bIsEmitterScript ?
-				FNiagaraStackRootQuery::EmitterStackRootEntry(SystemViewModel.ToSharedRef(), EmitterName).FindScriptGroup(Usage, FGuid()) :
-				FNiagaraStackRootQuery::SystemStackRootEntry(SystemViewModel.ToSharedRef()).FindScriptGroup(Usage, FGuid());
+				FNiagaraStackRootQuery::EmitterStackRootEntry(SystemViewModel.ToSharedRef(), EmitterName).FindScriptGroup(Usage, UsageId) :
+				FNiagaraStackRootQuery::SystemStackRootEntry(SystemViewModel.ToSharedRef()).FindScriptGroup(Usage, UsageId);
 
 			CachedScript = ScriptGroupQuery.GetEntry();
 			if (!CachedScript.IsValid())
 			{
 				Context.Error(FText::Format(
 					NSLOCTEXT("NiagaraExternalEdit", "StackRef_Script_NotFound", "Script '{0}' not found in stack reference: {1}"),
-					FText::FromName(ScriptName),
+					FText::FromString(StaticEnum<ENiagaraScriptUsage>()->GetNameStringByValue((int64)Usage)),
 					FText::FromString(GetStackItemPath(*this))));
 			}
 		}
@@ -2292,6 +2343,13 @@ void UNiagaraExternalEditUtilities::AddEmitter(UNiagaraEmitter* TemplateEmitter,
 			NSLOCTEXT("NiagaraExternalEdit", "Emitter_Add_TemplateNull", "Cannot add emitter '{0}' to system '{1}': template emitter is null."),
 			FText::FromName(EmitterName),
 			FText::FromString(System->GetName())));
+		return;
+	}
+
+	FText NameError;
+	if (!UE::Niagara::AssetOperations::ValidateEmitterName(EmitterName, NameError))
+	{
+		Context.Error(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "Emitter_Add_InvalidName", "Cannot add emitter '{0}' to system '{1}': {2}"), FText::FromName(EmitterName), FText::FromString(System->GetName()), NameError));
 		return;
 	}
 
