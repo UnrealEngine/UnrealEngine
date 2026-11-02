@@ -696,6 +696,51 @@ namespace UE::VerseAssetsEditor
 		return bAwaitsCompile ? EVerseAssetParamsState::NeedsCompile : EVerseAssetParamsState::Unavailable;
 	}
 
+	EVerseAssetParamsState GetSlotsParamsState(TConstArrayView<FVerseAssetSlot> Slots, UClass*& OutEnablingClass)
+	{
+		OutEnablingClass = nullptr;
+		if (Slots.IsEmpty())
+		{
+			return EVerseAssetParamsState::Unavailable;
+		}
+
+		const auto GetAssetPath = [](const FVerseAssetSlot& Slot)
+		{
+			verse::asset* Wrapper = Slot.GetWrapper();
+			return Wrapper ? Wrapper->GetSoftObjectPtr().ToSoftObjectPath() : FSoftObjectPath();
+		};
+		const auto CanMix = [](EVerseAssetParamsState State)
+		{
+			return State == EVerseAssetParamsState::Enabled || State == EVerseAssetParamsState::CanEnable || State == EVerseAssetParamsState::Mixed;
+		};
+
+		const FSoftObjectPath CommonAssetPath = GetAssetPath(Slots[0]);
+		EVerseAssetParamsState CommonState = GetSlotParamsState(Slots[0], OutEnablingClass);
+		for (const FVerseAssetSlot& Slot : Slots.RightChop(1))
+		{
+			UClass* EnablingClass = nullptr;
+			const EVerseAssetParamsState State = GetSlotParamsState(Slot, EnablingClass);
+			if (EnablingClass && OutEnablingClass && EnablingClass != OutEnablingClass)
+			{
+				OutEnablingClass = nullptr;
+				return EVerseAssetParamsState::Unavailable;
+			}
+			OutEnablingClass = OutEnablingClass ? OutEnablingClass : EnablingClass;
+			if (State == CommonState && GetAssetPath(Slot) == CommonAssetPath)
+			{
+				continue;
+			}
+
+			if (!CanMix(State) || !CanMix(CommonState) || GetAssetPath(Slot) != CommonAssetPath)
+			{
+				OutEnablingClass = nullptr;
+				return EVerseAssetParamsState::Unavailable;
+			}
+			CommonState = EVerseAssetParamsState::Mixed;
+		}
+		return CommonState;
+	}
+
 	bool EnableSlotParams(const FVerseAssetSlot& Slot)
 	{
 		const UClass* ReflectedClass = FindParamsEnablingClass(Slot);

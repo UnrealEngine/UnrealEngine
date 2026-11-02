@@ -282,6 +282,10 @@ namespace UE::Editor::DataStorage::Private
 		const FSlateBrush* GetParamsButtonImage() const;
 		FText GetParamsButtonToolTip() const;
 		FReply OnParamsButtonClicked();
+		EVisibility GetMixedParamsResetButtonVisibility() const;
+		FReply OnMixedParamsResetButtonClicked();
+		// Enables or resets the parameters of every edited slot.
+		FReply ApplyParams(bool bEnable);
 		void OnVerseBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults);
 
 		FText GetValueText() const;
@@ -1196,6 +1200,23 @@ namespace UE::Editor::DataStorage::Private
 					.Image(this, &SVerseAssetPropertyWidget::GetParamsButtonImage)
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ContentPadding(0.0f)
+				.IsFocusable(false)
+				.Visibility(this, &SVerseAssetPropertyWidget::GetMixedParamsResetButtonVisibility)
+				.ToolTipText(LOCTEXT("ResetMixedParamsToolTip", "Mixed selection: some slots have parameters enabled. Reset parameters on every slot, returning them to a plain reference."))
+				.OnClicked(this, &SVerseAssetPropertyWidget::OnMixedParamsResetButtonClicked)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("PropertyWindow.DiffersFromDefault"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
 			];
 	}
 
@@ -1332,9 +1353,9 @@ namespace UE::Editor::DataStorage::Private
 			return EParamsState::Unavailable;
 		}
 
-		// One button can only describe a value every edited object shares.
+		// The buttons can only describe an asset every edited object shares.
 		const FAssetData AssetData = GetCurrentAssetData();
-		if (!GetUniformValueClass() || !AssetData.IsValid())
+		if (!AssetData.IsValid())
 		{
 			return EParamsState::Unavailable;
 		}
@@ -1342,23 +1363,31 @@ namespace UE::Editor::DataStorage::Private
 
 		TArray<UObject*> OuterObjects;
 		PropertyHandle->GetOuterObjects(OuterObjects);
-		UE::VerseAssetsEditor::FVerseAssetSlot Slot;
-		if (OuterObjects.IsEmpty() || !UE::VerseAssetsEditor::FindVerseAssetSlot(OuterObjects[0], PropertyHandle->GetProperty()->GetFName(), Slot))
+		const FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+		TArray<UE::VerseAssetsEditor::FVerseAssetSlot> Slots;
+		Slots.Reserve(OuterObjects.Num());
+		for (UObject* Outer : OuterObjects)
 		{
-			return EParamsState::Unavailable;
+			if (!Outer || !UE::VerseAssetsEditor::FindVerseAssetSlot(Outer, PropertyName, Slots.AddDefaulted_GetRef()))
+			{
+				return EParamsState::Unavailable;
+			}
 		}
 
 		UClass* EnablingClass = nullptr;
-		const EParamsState State = UE::VerseAssetsEditor::GetSlotParamsState(Slot, EnablingClass);
-		if (State != EParamsState::CanEnable)
+		const EParamsState State = UE::VerseAssetsEditor::GetSlotsParamsState(Slots, EnablingClass);
+		if (State != EParamsState::CanEnable && State != EParamsState::Mixed)
 		{
 			return State;
 		}
 
 		const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(*DataStorage, GetScopeRow(), GetScopeQueryRow());
-		return UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*DataStorage, ScopeVerseRow, EnablingClass, EVerseAccessVerb::Construct)
-			? EParamsState::CanEnable
-			: EParamsState::Unavailable;
+		if (UE::EntityEditor::AccessSpecifier::CanPickClassFromScope(*DataStorage, ScopeVerseRow, EnablingClass, EVerseAccessVerb::Construct))
+		{
+			return State;
+		}
+		// Without construct access a mixed selection can still be reset, which is all Enabled offers.
+		return State == EParamsState::Mixed ? EParamsState::Enabled : EParamsState::Unavailable;
 	}
 
 	EVisibility SVerseAssetPropertyWidget::GetParamsButtonVisibility() const
@@ -1368,7 +1397,7 @@ namespace UE::Editor::DataStorage::Private
 
 	bool SVerseAssetPropertyWidget::IsParamsButtonEnabled() const
 	{
-		return ParamsState == EParamsState::CanEnable || ParamsState == EParamsState::Enabled;
+		return ParamsState == EParamsState::CanEnable || ParamsState == EParamsState::Enabled || ParamsState == EParamsState::Mixed;
 	}
 
 	const FSlateBrush* SVerseAssetPropertyWidget::GetParamsButtonImage() const
@@ -1392,6 +1421,8 @@ namespace UE::Editor::DataStorage::Private
 			return LOCTEXT("ParamsNeedCompileToolTip", "Verse needs to be compiled before the parameters of this asset can be enabled.");
 		case EParamsState::Enabled:
 			return FText::Format(LOCTEXT("ResetParamsToolTip", "Reset parameters. Removes the parameter overrides and returns the slot to a plain reference to {0}."), ParamsAssetName);
+		case EParamsState::Mixed:
+			return LOCTEXT("EnableMixedParamsToolTip", "Mixed selection: some slots have parameters enabled. Enable parameters on the remainder; slots that already have them keep their values.");
 		default:
 			return FText::Format(LOCTEXT("EnableParamsToolTip", "Enable parameters. Makes this slot a per-placement instance of {0} so its parameters can be edited below."), ParamsAssetName);
 		}
@@ -1399,12 +1430,34 @@ namespace UE::Editor::DataStorage::Private
 
 	FReply SVerseAssetPropertyWidget::OnParamsButtonClicked()
 	{
-		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
-		if (!PropertyHandle || !IsParamsButtonEnabled())
+		if (!IsParamsButtonEnabled())
 		{
 			return FReply::Handled();
 		}
-		const bool bEnable = ParamsState == EParamsState::CanEnable;
+		return ApplyParams(/*bEnable*/ ParamsState != EParamsState::Enabled);
+	}
+
+	EVisibility SVerseAssetPropertyWidget::GetMixedParamsResetButtonVisibility() const
+	{
+		return ParamsState == EParamsState::Mixed ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	FReply SVerseAssetPropertyWidget::OnMixedParamsResetButtonClicked()
+	{
+		if (ParamsState != EParamsState::Mixed)
+		{
+			return FReply::Handled();
+		}
+		return ApplyParams(/*bEnable*/ false);
+	}
+
+	FReply SVerseAssetPropertyWidget::ApplyParams(bool bEnable)
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+		if (!PropertyHandle)
+		{
+			return FReply::Handled();
+		}
 
 		// The slot edits notify their owners one by one, so one transaction wraps them for a single undo.
 		const TSharedRef<SWidget> KeepAlive = AsShared();

@@ -207,11 +207,18 @@ namespace UE::VerseAssetsEditor
 		/** EnableSlotParams would switch the slot to the class FindParamsEnablingClass finds. */
 		CanEnable,
 		/** The slot shows inline parameter rows, and ResetSlotParams returns it to a plain reference. */
-		Enabled
+		Enabled,
+		/** Slots sharing an asset, some Enabled and some CanEnable:  EnableSlotParams and ResetSlotParams each bring the remainder to one state. */
+		Mixed
 	};
 
 	/** The parameters state of the slot's wrapper. */
 	VERSEASSETSEDITOR_API EVerseAssetParamsState GetSlotParamsState(const FVerseAssetSlot& Slot, UClass*& OutEnablingClass);
+
+	/**
+	 * The parameters state shared by Slots, as one control editing all of them would offer it. 
+	 */
+	VERSEASSETSEDITOR_API EVerseAssetParamsState GetSlotsParamsState(TConstArrayView<FVerseAssetSlot> Slots, UClass*& OutEnablingClass);
 
 	/** Same as the Enable Parameters button.  Returns false without changing anything if FindParamsEnablingClass finds nothing. */
 	VERSEASSETSEDITOR_API bool EnableSlotParams(const FVerseAssetSlot& Slot);
