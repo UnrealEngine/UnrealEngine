@@ -177,12 +177,6 @@ TAutoConsoleVariable<bool> Verse::CVarReleaseCompilationArtifactsAfterBuild(
 	TEXT("If true, commandlets free the source project, semantic program and cached VST after each global Verse compile.")
 );
 
-TAutoConsoleVariable<bool> Verse::CVarAlwaysReflectModulesAsPublicHack(
-	TEXT("Verse.AlwaysReflectModulesAsPublicHack"),
-	true,
-	TEXT("If true, all modules in the asset manifest generated will be reflected as `<public>` for internal projects. Use only for internal development purposes.")
-);
-
 TAutoConsoleVariable<bool> Verse::CVarIncludeServerLogWithVerseRuntimeEvents(
 	TEXT("Verse.IncludeServerLogWithVerseRuntimeEvents"),
 	false,

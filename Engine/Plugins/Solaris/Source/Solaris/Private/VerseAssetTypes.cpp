@@ -252,16 +252,13 @@ void Verse::AssetReflection::FModule::ComputeAccessLevel()
 	}
 	
 	bool bHackPublicAccessLevel = false;
-	if (Verse::CVarAlwaysReflectModulesAsPublicHack.GetValueOnAnyThread())
+	// NOTE: (yiliang.siew) This is a HACK to make modules always have their assets reflected as `<public>` into the asset manifest. For more context, see: CORO-9291.
+	if (const FRootModule* RootModule = GetRootModule(); ensureMsgf(RootModule, TEXT("Unable to determine the root module for the current module: %s; the access level computed might be inaccurate!"), *Name))
 	{
-		// NOTE: (yiliang.siew) This is a HACK to make modules always have their assets reflected as `<public>` into the asset manifest. For more context, see: CORO-9291.
-		if (const FRootModule* RootModule = GetRootModule(); ensureMsgf(RootModule, TEXT("Unable to determine the root module for the current module: %s; the access level computed might be inaccurate!"), *Name))
+		if (RootModule->CanHackPublicAccess())
 		{
-			if (RootModule->CanHackPublicAccess())
-			{
-				AccessLevel = EAccessLevel::Public;
-				bHackPublicAccessLevel = true;
-			}
+			AccessLevel = EAccessLevel::Public;
+			bHackPublicAccessLevel = true;
 		}
 	}
 	
@@ -540,11 +537,6 @@ bool Verse::AssetReflection::FRootModule::IsRelativeAssetRemappingEnabled() cons
 
 bool Verse::AssetReflection::FRootModule::CanHackPublicAccess() const
 {
-	if (!Verse::CVarAlwaysReflectModulesAsPublicHack.GetValueOnAnyThread())
-	{
-		return false;
-	}
-
 	TArray<FString> PublicAccessPathPrefixes;
 	GConfig->GetArray(TEXT("Verse.PublicAccessHack"), TEXT("PathPrefixes"), PublicAccessPathPrefixes, GEngineIni);
 
@@ -947,8 +939,6 @@ namespace
 									// conversion error for (AssetRemapBits << 4) |, so OR individual bits to the result.
 									((AssetRemapBits & 1)					? 1 << 5 : 0) |
 									((AssetRemapBits & 2)					? 1 << 6 : 0) |
-									// Gates CanHackPublicAccess(), which affects certain types of asset reflection.
-									(Verse::CVarAlwaysReflectModulesAsPublicHack.GetValueOnAnyThread() ? 1 << 7 : 0) |
 									(Verse::CVarFullyQualifyModulesInManifest.GetValueOnAnyThread() ? 1 << 8 : 0);
 		KeyBuilder << ConfigBits;
 		KeyBuilder << Context.EffectiveVerseVersion;
