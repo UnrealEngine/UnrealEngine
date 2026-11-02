@@ -152,7 +152,7 @@ private:
 	ESizeMode GetSizeMode() const;
 
 	/** Gets the view box of the canvas */
-	FDoodleViewBox GetViewBox() const;
+	FViewBox GetViewBox() const;
 
 	/** Returns the area that the view box is placed in, in the geometry's local space */
 	FViewport MakeViewport(const FGeometry& InGeometry) const;
@@ -191,7 +191,7 @@ private:
 	TAttribute<ESizeMode> SizeMode;
 
 	/** Space the points of every scene shown are in */
-	TAttribute<FDoodleViewBox> ViewBoxAttribute;
+	TAttribute<FViewBox> ViewBoxAttribute;
 
 	/** The rect of the canvas that the view box is placed in. If it is unset, the view box uses the whole canvas. */
 	TAttribute<TOptional<FViewRect>> ViewRect;

@@ -44,7 +44,7 @@ public:
 	virtual ESizeMode GetSizeMode() const = 0;
 
 	/** View box the drawings are mapped from, or unset for the canvas default. Queried every frame. */
-	virtual TOptional<FDoodleViewBox> GetViewBox() const
+	virtual TOptional<FViewBox> GetViewBox() const
 	{
 		return {};
 	}

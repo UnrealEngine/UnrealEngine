@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Math/Vector2D.h"
-#include "DoodleView.generated.h"
 
 #define UE_API DOODLE_API
 
@@ -37,24 +36,21 @@ struct FViewRect
 	FVector2f Size = FVector2f::UnitVector;
 };
 
-USTRUCT()
-struct FDoodleViewBox
+struct FViewBox
 {
-	GENERATED_BODY()
-
-	UPROPERTY()
 	FVector2f Position = FVector2f::ZeroVector;
-
-	UPROPERTY()
 	FVector2f Size = FVector2f(100.f, 100.f);
 };
+
+/** Old name of FViewBox. Removed once nothing uses it. */
+using FDoodleViewBox = FViewBox;
 
 /** For a given view box for local space coordinates and target viewport, offers helper functions to map a local point or vector to viewport space */
 struct FViewTransform
 {
 	struct FArguments
 	{
-		FDoodleViewBox ViewBox;
+		FViewBox ViewBox;
 		FViewport Viewport;
 		ESizeMode SizeMode = ESizeMode::Stretch;
 	};
@@ -67,7 +63,7 @@ struct FViewTransform
 	 */
 	struct FDirectArguments
 	{
-		FDoodleViewBox ViewBox;
+		FViewBox ViewBox;
 		FVector2f VectorScale = FVector2f::UnitVector;
 		float ScalarScale = 1.f;
 		/** Point the view box's origin maps to */
@@ -95,7 +91,7 @@ struct FViewTransform
 	}
 
 	/** View box this maps out of */
-	const FDoodleViewBox& GetViewBox() const
+	const FViewBox& GetViewBox() const
 	{
 		return ViewBox;
 	}
@@ -120,7 +116,7 @@ struct FViewTransform
 
 private:
 	/** Space to transform from (or to if inverse transform) */
-	FDoodleViewBox ViewBox;
+	FViewBox ViewBox;
 
 	/** Space to transform to (or from if inverse transform) */
 	FViewport Viewport;

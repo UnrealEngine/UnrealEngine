@@ -45,9 +45,9 @@ public:
 		return ESizeMode::Fit;
 	}
 
-	virtual TOptional<FDoodleViewBox> GetViewBox() const override
+	virtual TOptional<FViewBox> GetViewBox() const override
 	{
-		return FDoodleViewBox{ .Position = FVector2f::ZeroVector, .Size = FVector2f(CaptureSize.X, CaptureSize.Y) };
+		return FViewBox{ .Position = FVector2f::ZeroVector, .Size = FVector2f(CaptureSize.X, CaptureSize.Y) };
 	}
 
 	virtual TOptional<FIntPoint> GetCaptureSize() const override

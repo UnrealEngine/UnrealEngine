@@ -94,7 +94,7 @@ void FDefaultMode::OnInitialize(TSharedRef<IEditorContext> InContext)
 
 	SAssignNew(DrawCanvas, SSlateCanvas)
 		.VisitScenes(this, &FDefaultMode::VisitCanvasScenes)
-		.ViewBox(TAttribute<FDoodleViewBox>::CreateSPLambda(this, [this]
+		.ViewBox(TAttribute<FViewBox>::CreateSPLambda(this, [this]
 			{
 				return OverlayContext->GetViewBox().Get(SSlateCanvas::GetDefaultViewBox());
 			}))

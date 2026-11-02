@@ -180,7 +180,7 @@ void PlaceSceneGeometry(FSlateSceneInstance& Instance, const FDoodleScene& InSou
 bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 	, FSlateSceneInstance& Instance
 	, const FDoodleScene& InSourceScene
-	, const FDoodleViewBox& InViewBox
+	, const FViewBox& InViewBox
 	, FSlateSceneDrawParams InDrawParams
 	, const FGeometryOptions& InOptions
 	, int32 InLayerId)
@@ -341,9 +341,9 @@ TSharedRef<SSlateCanvas> SSlateCanvas::New()
 	return MakeShared<SSlateCanvasImpl>();
 }
 
-FDoodleViewBox SSlateCanvas::GetDefaultViewBox()
+FViewBox SSlateCanvas::GetDefaultViewBox()
 {
-	return FDoodleViewBox
+	return FViewBox
 		{
 			.Position = FVector2f::ZeroVector,
 			.Size = FVector2f(1920.f, 1080.f)
@@ -663,7 +663,7 @@ int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
 	, bool bInParentEnabled) const
 {
 	const FSlateSceneDrawParams DrawParams = MakeDrawParams(InAllottedGeometry, InCullingRect);
-	const FDoodleViewBox ViewBox = GetViewBox();
+	const FViewBox ViewBox = GetViewBox();
 
 	PlaceEraseMask(InAllottedGeometry, DrawParams);
 
@@ -896,7 +896,7 @@ ESizeMode SSlateCanvasImpl::GetSizeMode() const
 	return SizeMode.Get(ESizeMode::Stretch);
 }
 
-FDoodleViewBox SSlateCanvasImpl::GetViewBox() const
+FViewBox SSlateCanvasImpl::GetViewBox() const
 {
 	return ViewBoxAttribute.Get(GetDefaultViewBox());
 }

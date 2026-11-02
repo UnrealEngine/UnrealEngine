@@ -35,7 +35,7 @@ public:
 		SLATE_EVENT(TDelegate<void(FText, TFunctionRef<bool(FDoodleScene&)>)>, OnModifyScenes)
 		SLATE_EVENT(FSimpleDelegate, OnBeginMoveSelection)
 		SLATE_EVENT(FSimpleDelegate, OnEndMoveSelection)
-		SLATE_ATTRIBUTE(FDoodleViewBox, ViewBox)
+		SLATE_ATTRIBUTE(FViewBox, ViewBox)
 		SLATE_ATTRIBUTE(TOptional<FViewRect>, ViewRect)
 		SLATE_ATTRIBUTE(FVector2f, DesiredSize);
 		SLATE_ATTRIBUTE(ESizeMode, SizeMode);
@@ -45,7 +45,7 @@ public:
 	[[nodiscard]] static UE_API TSharedRef<SSlateCanvas> New();
 
 	/** View box the canvas maps drawings from when its ViewBox argument is not set */
-	[[nodiscard]] static UE_API FDoodleViewBox GetDefaultViewBox();
+	[[nodiscard]] static UE_API FViewBox GetDefaultViewBox();
 
 	virtual void Construct(const FArguments& InArgs) = 0;
 
