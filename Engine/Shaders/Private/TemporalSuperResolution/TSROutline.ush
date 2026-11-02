@@ -578,24 +578,12 @@ tsr_tensor_half2 OutlineAccumulateInputHistory(
 			float2 SamplePos = float2(P) + InputJitter;
 			float2 Base = floor(SamplePos);
 			tsr_half2 F = tsr_half2(SamplePos - Base);
-			#if OUTLINE_USE_GATHER
-				// 2x2 footprint at Base, clamped to the input viewport.
-				int2 P0 = clamp(int2(Base), InputPixelPosMin, InputPixelPosMax - 1);
-				F = tsr_half2(saturate(SamplePos - float2(P0)));
-				float2 SampleUV = (float2(P0) + 1.0) * InputInfo_ExtentInverse;
-				uint4 T = OutlineInputTexture.GatherRed(GlobalPointClampedSampler, SampleUV);
-				uint T00 = T.w;
-				uint T10 = T.z;
-				uint T01 = T.x;
-				uint T11 = T.y;
-			#else
-				int2 P0 = clamp(int2(Base), InputPixelPosMin, InputPixelPosMax);
-				int2 P1 = clamp(int2(Base) + 1, InputPixelPosMin, InputPixelPosMax);
-				uint T00 = OutlineInputTexture[int2(P0.x, P0.y)];
-				uint T10 = OutlineInputTexture[int2(P1.x, P0.y)];
-				uint T01 = OutlineInputTexture[int2(P0.x, P1.y)];
-				uint T11 = OutlineInputTexture[int2(P1.x, P1.y)];
-			#endif
+			int2 P0 = clamp(int2(Base), InputPixelPosMin, InputPixelPosMax);
+			int2 P1 = clamp(int2(Base) + 1, InputPixelPosMin, InputPixelPosMax);
+			uint T00 = OutlineInputTexture[int2(P0.x, P0.y)];
+			uint T10 = OutlineInputTexture[int2(P1.x, P0.y)];
+			uint T01 = OutlineInputTexture[int2(P0.x, P1.y)];
+			uint T11 = OutlineInputTexture[int2(P1.x, P1.y)];
 			tsr_half2 MC = lerp(
 				lerp(OutlineUnpackTexel(T00), OutlineUnpackTexel(T10), F.x),
 				lerp(OutlineUnpackTexel(T01), OutlineUnpackTexel(T11), F.x), F.y);
