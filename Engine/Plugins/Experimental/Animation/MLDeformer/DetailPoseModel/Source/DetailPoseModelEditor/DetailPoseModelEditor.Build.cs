@@ -33,7 +33,9 @@ namespace UnrealBuildTool.Rules
 					"PropertyEditor",
 					"ToolWidgets",
 					"DeveloperSettings",
-					"GeometryCache"
+					"GeometryCache",
+					"RenderCore",
+					"RHI"
 				}
 			);
 

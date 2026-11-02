@@ -39,6 +39,7 @@ namespace UE::DetailPoseModel
 		UE_API void OnPostTraining(ETrainingResult TrainingResult, bool bUsePartiallyTrainedWhenAborted) override final;
 		UE_API void InitInputInfo(UMLDeformerInputInfo* InputInfo) override final;
 		UE_API void CreateActors(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene) override final;
+		UE_API void ClearWorld() override final;
 		UE_API void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override final;
 		UE_API void UpdateActorVisibility() override final;
 		UE_API ETrainingResult Train() override final;

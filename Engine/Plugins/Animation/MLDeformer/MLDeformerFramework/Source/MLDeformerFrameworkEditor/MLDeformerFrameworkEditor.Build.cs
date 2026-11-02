@@ -18,6 +18,9 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Core",
+					"CoreUObject",
+					"EditorSubsystem",
+					"ToolsetCore",
 					"SequencerWidgets"
 				}
 			);
@@ -35,7 +38,7 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"EditorFramework",
 					"UnrealEd",
-					"CoreUObject",
+					"AssetTools",
 					"Engine",
 					"Slate",
 					"SlateCore",
@@ -54,6 +57,7 @@ namespace UnrealBuildTool.Rules
 					"RenderCore",
 					"RHI",
 					"Json",
+					"JsonUtilities",
 					"AssetDefinition",
 					"SkeletalMeshDescription",
 					"ApplicationCore",

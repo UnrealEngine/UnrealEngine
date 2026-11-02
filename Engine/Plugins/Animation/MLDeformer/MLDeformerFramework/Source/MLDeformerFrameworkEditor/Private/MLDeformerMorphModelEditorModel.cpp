@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MLDeformerMorphModelEditorModel.h"
+#include "MLDeformerVertexMap.h"
 #include "MLDeformerMorphModel.h"
+#include "MLDeformerMaskHelpers.h"
 #include "MLDeformerMorphModelVizSettings.h"
 #include "MLDeformerMorphModelInstance.h"
 #include "MLDeformerEditorToolkit.h"
@@ -109,6 +111,16 @@ namespace UE::MLDeformer
 		const int32 NumMorphTargets = MorphModel->GetMorphTargetSet(LOD).IsValid() ? MorphModel->GetMorphTargetSet(LOD)->MorphBuffers.GetNumMorphs() : 0;
 		const int32 ClampedMorphTargetNumber = (NumMorphTargets > 0) ? FMath::Min<int32>(MorphViz->GetMorphTargetNumber(), NumMorphTargets - 1) : 0;
 		MorphViz->SetMorphTargetNumber(ClampedMorphTargetNumber);
+	}
+
+	void FMLDeformerMorphModelEditorModel::RebuildEngineMorphTargets()
+	{
+		UMLDeformerMorphModel* MorphModel = GetMorphModel();
+		if (!MorphModel)
+		{
+			return;
+		}
+		InitEngineMorphTargets(MorphModel->GetMorphTargetDeltas());
 	}
 
 	UMLDeformerMorphModel* FMLDeformerMorphModelEditorModel::GetMorphModel() const
@@ -510,11 +522,7 @@ namespace UE::MLDeformer
 
 		// Precalc an array that maps imported vertices to a render vertex.
 		TArray<int32> ImportedVertexToRenderVertexMapping;
-		ImportedVertexToRenderVertexMapping.SetNumUninitialized(NumBaseMeshVerts);
-		ParallelFor(TEXT("CreateMorphTargets_BuildMapping"), NumBaseMeshVerts, 5, [&](int32 VertexIndex)
-		{
-			ImportedVertexToRenderVertexMapping[VertexIndex] = VertexMap.Find(VertexIndex);
-		});
+		Private::BuildImportedVertexMap(VertexMap, NumBaseMeshVerts, ImportedVertexToRenderVertexMapping);
 
 		TArray<FVector3f> BaseNormals;
 		if (bIncludeNormals)
@@ -994,57 +1002,108 @@ namespace UE::MLDeformer
 		}
 	}
 
+	void MaskHelpers::ApplyBoneToMask(
+		int32 SkeletonBoneIndex,
+		const FSkeletalMeshLODRenderData& LODData,
+		const FSkinWeightVertexBuffer& SkinWeightBuffer,
+		TConstArrayView<int32> ImportedVertexNumbers,
+		TArrayView<float> MaskBuffer,
+		int32 MinBatchSize)
+	{
+		if (ImportedVertexNumbers.Num() != SkinWeightBuffer.GetNumVertices())
+		{
+			return;
+		}
+
+		TArray<int32> FirstRenderVertices;
+		FirstRenderVertices.Init(INDEX_NONE, MaskBuffer.Num());
+		TArray<int32> NextRenderVertices;
+		NextRenderVertices.SetNumUninitialized(ImportedVertexNumbers.Num());
+		for (int32 VertexIndex = ImportedVertexNumbers.Num() - 1; VertexIndex >= 0; --VertexIndex)
+		{
+			const int32 ImportedVertexNumber = ImportedVertexNumbers[VertexIndex];
+			if (FirstRenderVertices.IsValidIndex(ImportedVertexNumber))
+			{
+				NextRenderVertices[VertexIndex] = FirstRenderVertices[ImportedVertexNumber];
+				FirstRenderVertices[ImportedVertexNumber] = VertexIndex;
+			}
+		}
+
+		ParallelForTemplate(TEXT("ApplyBoneToMask"), MaskBuffer.Num(), MinBatchSize,
+			[SkeletonBoneIndex, &LODData, &SkinWeightBuffer, &FirstRenderVertices, &NextRenderVertices, MaskBuffer](int32 ImportedVertexNumber)
+		{
+			for (int32 VertexIndex = FirstRenderVertices[ImportedVertexNumber]; VertexIndex != INDEX_NONE; VertexIndex = NextRenderVertices[VertexIndex])
+			{
+				// Find the render section, which we need to find the right bone index.
+				int32 SectionIndex = INDEX_NONE;
+				int32 SectionVertexIndex = INDEX_NONE;
+				LODData.GetSectionFromVertexIndex(VertexIndex, SectionIndex, SectionVertexIndex);
+				if (!LODData.RenderSections.IsValidIndex(SectionIndex))
+				{
+					continue;
+				}
+				const TArray<FBoneIndexType>& BoneMap = LODData.RenderSections[SectionIndex].BoneMap;
+
+				// Iterate over all skinning influences.
+				const int32 NumInfluences = SkinWeightBuffer.GetMaxBoneInfluences();
+				for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+				{
+					const uint16 WeightByte = SkinWeightBuffer.GetBoneWeight(VertexIndex, InfluenceIndex);
+					if (WeightByte > 0)
+					{
+						const int32 BoneIndex = SkinWeightBuffer.GetBoneIndex(VertexIndex, InfluenceIndex);
+						if (BoneMap.IsValidIndex(BoneIndex) && BoneMap[BoneIndex] == SkeletonBoneIndex)
+						{
+							const float Weight = static_cast<float>(WeightByte) * UE::AnimationCore::InvMaxRawBoneWeightFloat;
+							MaskBuffer[ImportedVertexNumber] += Weight;
+						}
+					}
+				}
+			}
+		});
+	}
+
 	void FMLDeformerMorphModelEditorModel::ApplyBoneToMask(int32 SkeletonBoneIndex, TArrayView<float> MaskBuffer)
 	{
-		const int32 LOD = 0;
-
+		constexpr int32 LOD = 0;
+		if (!Model)
+		{
+			return;
+		}
 		const int32 NumVerts = Model->GetNumBaseMeshVerts();
 		check(MaskBuffer.Num() == NumVerts);
 
 		const USkeletalMesh* SkeletalMesh = Model->GetSkeletalMesh();
-		FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
+		if (!SkeletalMesh)
+		{
+			return;
+		}
+		const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
 		const FMLDeformerEditorActor* EditorActor = FindEditorActor(ActorID_Train_Base);
-		if (ImportedModel == nullptr || EditorActor == nullptr || !ImportedModel->LODModels.IsValidIndex(LOD))
+		if (!ImportedModel || !EditorActor || !ImportedModel->LODModels.IsValidIndex(LOD))
+		{
+			return;
+		}
+
+		const UDebugSkelMeshComponent* SkeletalMeshComponent = EditorActor->GetSkeletalMeshComponent();
+		if (!SkeletalMeshComponent)
+		{
+			return;
+		}
+		const FSkinWeightVertexBuffer* SkinWeightBuffer = SkeletalMeshComponent->GetSkinWeightBuffer(LOD);
+		const FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
+		if (!SkinWeightBuffer || !RenderData || !RenderData->LODRenderData.IsValidIndex(LOD))
 		{
 			return;
 		}
 
 		const TArray<int32>& ImportedVertexNumbers = ImportedModel->LODModels[LOD].MeshToImportVertexMap;
-		
-		const UDebugSkelMeshComponent* SkeletalMeshComponent = EditorActor->GetSkeletalMeshComponent();
-		FSkinWeightVertexBuffer& SkinWeightBuffer = *SkeletalMeshComponent->GetSkinWeightBuffer(LOD);
-		const FSkeletalMeshLODRenderData& LODData = SkeletalMesh->GetResourceForRendering()->LODRenderData[LOD];
-		const int32 NumRenderVerts = LODData.GetNumVertices();
-		ParallelFor(TEXT("ApplyBoneToMask"), NumRenderVerts, 5, [&](int32 VertexIndex)
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LOD];
+		if (ImportedVertexNumbers.Num() != LODData.GetNumVertices())
 		{
-			const int32 ImportedVertexNumber = ImportedVertexNumbers[VertexIndex];
-			if (ImportedVertexNumber == INDEX_NONE)
-			{
-				return;
-			}
-
-			// Find the render section, which we need to find the right bone index.
-			int32 SectionIndex = INDEX_NONE;
-			int32 SectionVertexIndex = INDEX_NONE;
-			LODData.GetSectionFromVertexIndex(VertexIndex, SectionIndex, SectionVertexIndex);
-
-			// Iterate over all skinning influences.
-			const int32 NumInfluences = SkinWeightBuffer.GetMaxBoneInfluences();
-			for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
-			{
-				const int32 BoneIndex = SkinWeightBuffer.GetBoneIndex(VertexIndex, InfluenceIndex);
-				const uint16 WeightByte = SkinWeightBuffer.GetBoneWeight(VertexIndex, InfluenceIndex);
-				if (WeightByte > 0)
-				{
-					const int32 RealBoneIndex = LODData.RenderSections[SectionIndex].BoneMap[BoneIndex];
-					if (RealBoneIndex == SkeletonBoneIndex)
-					{
-						const float Weight = static_cast<float>(WeightByte) * UE::AnimationCore::InvMaxRawBoneWeightFloat;
-						MaskBuffer[ImportedVertexNumber] += Weight;
-					}
-				}
-			}
-		});		
+			return;
+		}
+		MaskHelpers::ApplyBoneToMask(SkeletonBoneIndex, LODData, *SkinWeightBuffer, ImportedVertexNumbers, MaskBuffer);
 	}
 
 	void FMLDeformerMorphModelEditorModel::RecursiveAddBoneToMaskUpwards(const FReferenceSkeleton& RefSkel, int32 SkeletonBoneIndex, int32 MaxHierarchyDepth, TArray<int32>& OutBonesAdded, int32 CurHierarchyDepth)

@@ -96,12 +96,12 @@ void UDetailPoseModel::Serialize(FArchive& Archive)
 	if (Archive.IsSaving() && GetInputInfo() && !GetMorphTargetDeltas().IsEmpty())
 	{
 		const UDetailPoseModelInputInfo* DetailPoseModelInputInfo = Cast<UDetailPoseModelInputInfo>(GetInputInfo());
-		check(DetailPoseModelInputInfo);
-		const int32 NumVertices = DetailPoseModelInputInfo->GetNumBaseMeshVertices();
-		if (NumVertices > 0)
+		const int32 NumVertices = DetailPoseModelInputInfo ? DetailPoseModelInputInfo->GetNumBaseMeshVertices() : 0;
+		const int64 NumMorphTargets = DetailPoseModelInputInfo ? int64(DetailPoseModelInputInfo->GetNumGlobalMorphTargets()) + 1 : 0;
+		const int64 NumDeltas = int64(NumVertices) * NumMorphTargets;
+		if (NumVertices > 0 && NumMorphTargets > 0 && NumDeltas <= GetMorphTargetDeltas().Num())
 		{
-			const int32 NumMorphTargets = DetailPoseModelInputInfo->GetNumGlobalMorphTargets() + 1; // +1 for the means.
-			const TConstArrayView<FVector3f> MorphDeltasWithoutDetailPoses(GetMorphTargetDeltas().GetData(), NumVertices * NumMorphTargets);
+			const TConstArrayView<FVector3f> MorphDeltasWithoutDetailPoses(GetMorphTargetDeltas().GetData(), static_cast<int32>(NumDeltas));
 			TArray<FVector3f> StrippedDeltas(MorphDeltasWithoutDetailPoses);
 			DeltasBackup = GetMorphTargetDeltas();
 			SetMorphTargetDeltas(StrippedDeltas);

@@ -127,6 +127,9 @@ namespace UE::MLDeformer
 		UE_API UMLDeformerMorphModel* GetMorphModel() const;
 		UE_API UMLDeformerMorphModelVizSettings* GetMorphModelVizSettings() const;
 
+		/** Rebuild the engine morph targets from the stored morph target deltas using the current compression settings. */
+		UE_API void RebuildEngineMorphTargets();
+
 	protected:
 		UE_API void TransferMorphTargets(TArray<UMorphTarget*> MorphTargetsLODZero);
 
