@@ -205,7 +205,10 @@ void FAssetViewItem::ClearCachedCustomColumns()
 void FAssetViewItem::CacheCustomColumns(TArrayView<const FAssetViewCustomColumn> CustomColumns, const bool bUpdateSortData, const bool bUpdateDisplayText, const bool bUpdateExisting)
 {
 	check(IsInGameThread());
-	if (bUpdateExisting && CachedCustomColumnData.IsEmpty())
+	// Display text is cached when the row is generated, independently of the sort data, so only skip when no requested cache has entries to update.
+	if (bUpdateExisting
+		&& (!bUpdateSortData || CachedCustomColumnData.IsEmpty())
+		&& (!bUpdateDisplayText || CachedCustomColumnDisplayText.IsEmpty()))
 	{
 		return;
 	}
