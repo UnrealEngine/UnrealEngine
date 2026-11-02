@@ -285,7 +285,8 @@ struct FChunkParams
 	TUniquePtr<FChunkWriterInterface> ChunkWriter;
 	FString ChunksRelativeFolder;
 
-	int32 MaxPartitionSize = 0;
+	int32 InstallMaxPartitionSize = 0;
+	int32 StreamMaxPartitionSize = 0;
 	bool bValidateChunks = false;
 };
 
@@ -383,11 +384,15 @@ static int32 ChunkContainer(const FString& ContainerUTocPath, EOnDemandContainer
 		.MaxRawChunkSize = 32 << 20
 	};
 
+	const int32 MaxPartitionSize = EnumHasAnyFlags(ContainerFlags, EOnDemandContainerEntryFlags::InstallOnDemand)
+		? Input.InstallMaxPartitionSize
+		: Input.StreamMaxPartitionSize;
+
 	TSet<FIoHash> ExistingChunks;
 	if (FIoStatus Status = UploadContainer(
 		Containers[0],
 		Input.EncryptionKeys,
-		Input.MaxPartitionSize,
+		MaxPartitionSize,
 		ContainerFlags,
 		ExistingChunks,
 		MoveTemp(WriteChunk),
@@ -465,7 +470,9 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	FString SettingsFile				= FString(Context.Get<FStringView>(TEXT("-SettingsFile"), FString()));
 	FString OutputStatsJson				= FString(Context.Get<FStringView>(TEXT("-OutputStatsJson"), FString()));
 	const FString HostGroupName			= FString(Context.Get<FStringView>(TEXT("-HostGroupName"), FString()));
-	int32 PartitionSize					= Context.Get<int32>(TEXT("-MaxPartitionSize"), Upload::FUploadSettings::DefaultPartitionSize);
+	const int32 PartitionSize			= Context.Get<int32>(TEXT("-MaxPartitionSize"), Upload::FUploadSettings::DefaultPartitionSize);
+	const int32 InstallPartitionSize	= Context.Get<int32>(TEXT("-InstallMaxPartitionSize"), PartitionSize);
+	const int32 StreamPartitionSize		= Context.Get<int32>(TEXT("-StreamMaxPartitionSize"), PartitionSize);
 
 	const bool bSupportInstalledContainers = !Context.Get<bool>(TEXT("-SkipInstallOnDemand"), false);
 	const bool bSupportStreamingContainers = !Context.Get<bool>(TEXT("-SkipStreamOnDemand"), false);
@@ -505,7 +512,11 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	FChunkParams Input;
 	Input.ChunksRelativeFolder = ChunksRelativeFolder;
 	Input.bValidateChunks = bValidateChunks;
-	Input.MaxPartitionSize = FMath::Clamp(PartitionSize, 0, Upload::FUploadSettings::MaxPartitionSize);
+	Input.InstallMaxPartitionSize = FMath::Clamp(InstallPartitionSize, 0, Upload::FUploadSettings::MaxPartitionSize);
+	Input.StreamMaxPartitionSize = FMath::Clamp(StreamPartitionSize, 0, Upload::FUploadSettings::MaxPartitionSize);
+
+	UE_LOGF(LogIoStoreOnDemand, Display, "\tInstallMaxPartitionSize: %d", Input.InstallMaxPartitionSize);
+	UE_LOGF(LogIoStoreOnDemand, Display, "\tStreamMaxPartitionSize: %d", Input.StreamMaxPartitionSize);
 
 	IFileManager& FileMgr = IFileManager::Get();
 
@@ -726,6 +737,8 @@ static FCommand ChunkPluginCommand(
 		TArgument<FStringView>(TEXT("-BucketPrefix"),		TEXT("Path to prefix to bucket objects")),
 		TArgument<int32>(TEXT("-MaxConcurrentUploads"),		TEXT("Number of simultaneous uploads")),
 		TArgument<int32>(TEXT("-MaxPartitionSize"),			TEXT("Max partition size in bytes.")),
+		TArgument<int32>(TEXT("-InstallMaxPartitionSize"),	TEXT("Max partition size in bytes for install on-demand containers. Defaults to -MaxPartitionSize.")),
+		TArgument<int32>(TEXT("-StreamMaxPartitionSize"),	TEXT("Max partition size in bytes for stream on-demand containers. Defaults to -MaxPartitionSize.")),
 		TArgument<bool>(TEXT("-ValidateChunks"),			TEXT("Runs additional validation on chunks after they are read from the container and before they are written out")),
 		S3Arguments,
 	}
