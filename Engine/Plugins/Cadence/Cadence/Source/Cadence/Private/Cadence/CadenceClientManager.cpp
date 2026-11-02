@@ -724,7 +724,7 @@ void ACadenceClientManager::ClientReceiveCadenceInputHeartbeat_Implementation(co
 
 	for (const FCadenceInputHeartbeat& Heartbeat : Heartbeats)
 	{
-		UCadenceInputSubsystem::IngestReplicatedInputHeartbeat(World, Heartbeat.SourcePlayerId, static_cast<uint64>(Heartbeat.ServerFrame));
+		UCadenceInputSubsystem::IngestReplicatedInputHeartbeat(World, Heartbeat.SourcePlayerId, static_cast<uint64>(Heartbeat.ServerFrame), static_cast<uint64>(Heartbeat.AcceptedFrame));
 	}
 }
 

@@ -37,6 +37,8 @@ struct FCadenceTestPawnParams
 	bool bPushToOwner = true;
 	/** Server: whether that push also carries the held stick and velocity, so the owner's rewind restores one instant. */
 	bool bPushOpaque = true;
+	/** Server: whether each frame's state also goes to the clients that do not own the pawn, stamped like the owner's; off, a simulated proxy is never corrected. */
+	bool bPushToProxies = true;
 };
 
 /** A kinematic test pawn: a predicted tick, a state source and an input receiver, the same class on server and clients. */
@@ -96,13 +98,20 @@ private:
 	void Integrate(float DeltaTime);
 	/** A replayed frame or a partial step (UCadenceSubsystem::OnPredictedStep): the tick's integration again, for this pawn only while a partial step restored it. */
 	void ReplayStep(float DeltaTime);
-	void PushStateToOwner();
+	/** Server, after the frame's predicted step: the frame's state to the owner and, with bPushToProxies, to the other clients. */
+	void PushServerState();
+	/** Client: a server state into the state cache at its stamp, the stick and velocity into the same slot. */
+	void ConsumeServerState(const FVector& Location, const FQuat& Rotation, int32 ServerFrame, const TArray<uint8>& Opaque);
 	void HandleMove(const FInputActionInstance& Instance);
 	void HandleMoveStopped(const FInputActionInstance& Instance);
 
 	/** Server, after the frame's predicted step: its state to the owner, stamped like a replicated transform. */
 	UFUNCTION(Client, Unreliable)
 	void ClientReceiveState(FVector Location, FQuat Rotation, int32 ServerFrame, const TArray<uint8>& Opaque);
+
+	/** Server, after the frame's predicted step: the same state to every client, taken only where the pawn is a simulated proxy. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastReceiveProxyState(FVector Location, FQuat Rotation, int32 ServerFrame, const TArray<uint8>& Opaque);
 
 	/** Enrols with Cadence once it runs and the player state exists: predicted tick, state source and input receiver. */
 	void EnsureEnrolled();

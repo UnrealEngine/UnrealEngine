@@ -31,6 +31,8 @@ struct FCadenceHeadCorrection
 	const UObject* Object = nullptr;
 	double PosCm = 0.0;
 	double RotDeg = 0.0;
+	/** The move along the object's heading before the correction (its velocity, else its forward axis): negative pulled it back against its motion. */
+	double AlongHeadingCm = 0.0;
 };
 
 /** One game-thread resim a client ran, on its own or interleaved with a Cadence-driven physics resim (cadence.Debug.Reports). */
@@ -50,6 +52,10 @@ struct FCadenceResimReport
 	TArray<FCadenceHeadCorrection> HeadCorrections;
 	double MaxHeadCorrectionCm = 0.0;
 	const UObject* MaxHeadCorrectionObject = nullptr;
+	/** The most negative AlongHeadingCm among HeadCorrections: the largest pull back against an object's motion, 0 when none. */
+	double MinAlongHeadingCm = 0.0;
+	/** The largest distance between a target's server state, aligned to the rewind slot, and the prediction there; negative when not measured. */
+	double RewindErrorCm = -1.0;
 };
 
 /** Reports of what Cadence corrected and replayed, for measuring how predictions hold up (cadence.Debug.Reports, default 0 = no reports). */

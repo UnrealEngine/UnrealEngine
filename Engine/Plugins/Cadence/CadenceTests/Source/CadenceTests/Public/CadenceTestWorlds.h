@@ -88,6 +88,7 @@ CADENCETESTS_API TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput()
  * PIE session's (11 to 25 ms), so a failure reproduces: VariableShared gives the server and the client the same time each frame (one-process
  * PIE), VariableIndependent draws each side's separately (separate processes). VariableJitter is VariableShared plus network jitter: each
  * tick's packets are held back a random 50% to 100% of the lag frames, and 1% of each side's ticks lose them; with no lag frames, neither.
+ * An observer client draws its frame times from a third stream under VariableIndependent and shares the client's otherwise.
  */
 struct FFrameTimes
 {
@@ -112,7 +113,16 @@ struct FFrameTimes
 	/** Restarts every sequence from its seed. */
 	CADENCETESTS_API void Reset(EMode InMode);
 
-	/** The next frame's server and client times. */
+	/** The next frame's server, client and observer times. */
+	struct FFrameSet
+	{
+		float Server = FixedSeconds;
+		float Client = FixedSeconds;
+		float Observer = FixedSeconds;
+	};
+	CADENCETESTS_API FFrameSet NextSet();
+
+	/** The next frame's server and client times; the observer's draw is taken too. */
 	CADENCETESTS_API TPair<float, float> Next();
 
 	/** LagFrames as is, except under VariableJitter. */
@@ -121,6 +131,7 @@ struct FFrameTimes
 	EMode Mode = EMode::Fixed;
 	FRandomStream ServerStream;
 	FRandomStream ClientStream;
+	FRandomStream ObserverStream;
 	FRandomStream NetworkStream;
 };
 
@@ -135,6 +146,8 @@ struct FFixtureOptions
 	const TCHAR* MapName = TEXT("/Engine/Maps/Entry");
 	const TCHAR* GameModeName = TEXT("/Script/Engine.GameMode");
 	bool bConnectClient = true;
+	/** A second client after the first: it drives nothing, so what the first client owns is a simulated proxy there. */
+	bool bConnectObserver = false;
 	/** The cadence.* cvars SetUp applies (ApplyCadenceCVars). */
 	ECadenceMode CadenceMode = ECadenceMode::VariableTick;
 	bool bSwapPlayerInput = true;
@@ -142,7 +155,7 @@ struct FFixtureOptions
 	TFunction<void(UE::Net::FTestWorlds&)> OnWorldsCreated;
 };
 
-/** A server and (optionally) one client under Cadence for one spec. SetUp in the spec or BeforeEach, TearDown in AfterEach. */
+/** A server, (optionally) one client and (optionally) an observer client under Cadence for one spec. SetUp in the spec or BeforeEach, TearDown in AfterEach. */
 class FFixture
 {
 public:
@@ -155,29 +168,39 @@ public:
 	/** Connects one client and ticks once. Returns false and fails the spec if it can't. */
 	CADENCETESTS_API bool ConnectClient();
 
+	/** Connects the observer client after the client and ticks once. Returns false and fails the spec if it can't. */
+	CADENCETESTS_API bool ConnectObserver();
+
 	/** NumTicks frames with FrameTimes (Fixed unless the spec resets it), plus VariableJitter's per-tick delay and loss when in that mode. */
 	CADENCETESTS_API void Tick(int32 NumTicks = 1);
 
 	CADENCETESTS_API bool TickUntil(TFunctionRef<bool()> Predicate, int32 MaxTicks);
 
-	/** One frame with explicit server and client frame times; LagFrames held back both ways, no jitter or loss. */
+	/** One frame with explicit server and client frame times, the observer's the client's; LagFrames held back both ways, no jitter or loss. */
 	CADENCETESTS_API void TickTimes(float ServerSeconds, float ClientSeconds);
 
-	/** Ticks until Cadence is active on the server and, when there is one, on the client; false after MaxTicks. */
+	/** Ticks until Cadence is active on the server and, when there is one, on the client and the observer; false after MaxTicks. */
 	CADENCETESTS_API bool TickUntilEngaged(int32 MaxTicks = 300);
 
 	FScopedCVars CVars;
 	TSharedPtr<UE::Net::FTestWorlds> TestWorld;
 	UE::Net::FTestWorldInstance::FContext ServerContext;
 	UE::Net::FTestWorldInstance::FContext ClientContext;
+	UE::Net::FTestWorldInstance::FContext ObserverContext;
 	uint32 ClientId = 0;
+	/** INDEX_NONE without an observer. */
+	int32 ObserverId = INDEX_NONE;
 	/** Frames each side holds back the packets it sends, in both directions. 0 = none. */
 	uint32 LagFrames = 0;
 	FFrameTimes FrameTimes;
+	/** The frame times of the most recent tick. */
+	FFrameTimes::FFrameSet LastFrameSet;
 
 private:
 	void Fail(const TCHAR* What);
-	void TickOnce(float ServerSeconds, float ClientSeconds, const FFrameTimes::FNetworkTick& Network);
+	void TickOnce(float ServerSeconds, float ClientSeconds, float ObserverSeconds, const FFrameTimes::FNetworkTick& Network);
+	/** One client's frame under its own GWorld, with its own time and the frame's drop or delay. */
+	void TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Context, int32 Id, float Seconds, const FFrameTimes::FNetworkTick& Network);
 
 	FAutomationTestBase* Test = nullptr;
 	TOptional<TSubclassOf<UPlayerInput>> SavedPlayerInputClass;

@@ -68,9 +68,10 @@ namespace
 		ECVF_Default);
 	TAutoConsoleVariable<int32> CVarCadenceRenderSmoothingMode(
 		TEXT("cadence.RenderSmoothing.Mode"),
-		0,
-		TEXT("0 = linear: the offset reaches zero after cadence.RenderSmoothing.Duration seconds (rotation: AngularDuration). 1 = exponential: the offset halves every\n")
-		TEXT("cadence.RenderSmoothing.HalfLife seconds (rotation: AngularHalfLife) and clears below cadence.RenderSmoothing.MinErrorCm."),
+		1,
+		TEXT("1 (default) = exponential: the offset halves every cadence.RenderSmoothing.HalfLife seconds (rotation: AngularHalfLife) and clears below\n")
+		TEXT("cadence.RenderSmoothing.MinErrorCm; a run of small corrections shows as a lag of about the half-life times the speed rather than a ripple.\n")
+		TEXT("0 = linear: the offset reaches zero after cadence.RenderSmoothing.Duration seconds (rotation: AngularDuration)."),
 		ECVF_Default);
 	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingDuration(
 		TEXT("cadence.RenderSmoothing.Duration"), 0.1f, TEXT("Linear mode: seconds a positional correction takes to fade out of view."), ECVF_Default);
@@ -79,7 +80,7 @@ namespace
 	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingHalfLife(
 		TEXT("cadence.RenderSmoothing.HalfLife"), 0.12f, TEXT("Exponential mode: seconds for the shown positional correction to halve."), ECVF_Default);
 	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingAngularHalfLife(
-		TEXT("cadence.RenderSmoothing.AngularHalfLife"), 0.08f, TEXT("Exponential mode: seconds for the shown rotational correction to halve."), ECVF_Default);
+		TEXT("cadence.RenderSmoothing.AngularHalfLife"), 0.1f, TEXT("Exponential mode: seconds for the shown rotational correction to halve."), ECVF_Default);
 	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingMinErrorCm(
 		TEXT("cadence.RenderSmoothing.MinErrorCm"), 0.5f, TEXT("A correction smaller than this (and than MinErrorDeg) is shown at once; a fading offset below it clears."), ECVF_Default);
 	TAutoConsoleVariable<float> CVarCadenceRenderSmoothingMinErrorDeg(

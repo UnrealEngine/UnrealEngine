@@ -643,6 +643,30 @@ void FTestWorlds::TickClients(const FTickParams& Params)
 	});
 }
 
+void FTestWorlds::TickClient(int32 ClientId, const FTickParams& Params)
+{
+	if (!Clients.IsValidIndex(ClientId) || !CanTickWith(Params))
+	{
+		return;
+	}
+
+	FTestWorldInstance& Client = Clients[ClientId];
+	TickWithPacketParams({ Client.GetNetDriver() }, Params, [this, &Params, &Client]()
+	{
+		if (Params.bTickGlobalSystems)
+		{
+			InternalPreGlobalTick(TickDeltaSeconds);
+		}
+
+		InternalTickClient(Client, TickDeltaSeconds);
+
+		if (Params.bTickGlobalSystems)
+		{
+			InternalPostGlobalTick(TickDeltaSeconds);
+		}
+	});
+}
+
 void FTestWorlds::TickGlobalSystems(TFunction<void()> UserTick)
 {
 	if (bInTickGlobalSystems)

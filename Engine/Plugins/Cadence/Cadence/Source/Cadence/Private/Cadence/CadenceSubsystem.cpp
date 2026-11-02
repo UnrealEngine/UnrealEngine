@@ -433,8 +433,8 @@ namespace
 		return PhysScene ? PhysScene->GetSolver() : nullptr;
 	}
 
-	/** One cadence.Debug.Reports resim report for a client's game-thread replay, on its own or interleaved with a Cadence-driven physics resim; CpuSeconds runs from StartCycles, and HeadStatesBefore, read before the rewind, gives how far the replay moved each tracked object. */
-	void ReportResim(const UWorld* World, uint64 RewindFrame, uint64 HeadFrame, int32 ReplayedFrames, int32 NumTargets, uint64 StartCycles, UCadenceStateCacheSubsystem* StateCache, const TArray<FCadenceTrackedState>& HeadStatesBefore, bool bSkipped)
+	/** One cadence.Debug.Reports resim report for a client's game-thread replay, on its own or interleaved with a Cadence-driven physics resim; CpuSeconds runs from StartCycles, HeadStatesBefore, read before the rewind, gives how far the replay moved each tracked object, and RewindErrorCm is the aligned error at the rewind slot when the drive measured it. */
+	void ReportResim(const UWorld* World, uint64 RewindFrame, uint64 HeadFrame, int32 ReplayedFrames, int32 NumTargets, uint64 StartCycles, UCadenceStateCacheSubsystem* StateCache, const TArray<FCadenceTrackedState>& HeadStatesBefore, bool bSkipped, double RewindErrorCm = -1.0)
 	{
 		if (!UE::Cadence::Reports::IsEnabled())
 		{
@@ -447,6 +447,7 @@ namespace
 		Report.ReplayedFrames = ReplayedFrames;
 		Report.NumTargets = NumTargets;
 		Report.bSkipped = bSkipped;
+		Report.RewindErrorCm = RewindErrorCm;
 		Report.CpuSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
 		if (StateCache != nullptr)
 		{
@@ -463,6 +464,9 @@ namespace
 				Correction.Object = Before.Object.Get();
 				Correction.PosCm = FVector::Dist(Before.State.X, After->State.X);
 				Correction.RotDeg = FMath::RadiansToDegrees(Before.State.R.AngularDistance(After->State.R));
+				const FVector Heading = (Before.State.V.SizeSquared() > 1.0) ? Before.State.V.GetSafeNormal() : Before.State.R.GetForwardVector();
+				Correction.AlongHeadingCm = FVector::DotProduct(After->State.X - Before.State.X, Heading);
+				Report.MinAlongHeadingCm = FMath::Min(Report.MinAlongHeadingCm, Correction.AlongHeadingCm);
 				if (Correction.PosCm > Report.MaxHeadCorrectionCm)
 				{
 					Report.MaxHeadCorrectionCm = Correction.PosCm;
@@ -1273,13 +1277,28 @@ void UCadenceSubsystem::RunVariableFrame(UWorld* World, float OuterDt)
 				}
 			}
 		}
-		else if (CurrentFrameServerStamp != INDEX_NONE && CurrentFrameServerStamp != LastSimProxyInputStamp)
+		else if (CurrentFrameServerStamp != INDEX_NONE)
 		{
-			/** Other players' input fires onto their sim proxies once per physics step, on its first frame; the handlers hold the level through the step's later frames. */
-			const UE::Cadence::VD::FScopedGameThreadStage SimProxyInputStage(TEXT("SimProxyInput"));
-			BeginInputDispatchCapture();
-			InputBuffer->FireSimProxyInputForFrame(CadenceFrameNumber);
-			EndInputDispatchCapture(CadenceFrameNumber);
+			const bool bSubStep = CadenceIsSubStepInputEnabled() && StepSeconds > 0.0;
+			if (bSubStep)
+			{
+				/** Sub-step input: other players' input fires onto their sim proxies every frame, over the span of step instants the frame covers, as the server applied it. */
+				FCadenceStepSpan Span;
+				Span.Start = static_cast<double>(CurrentFrameServerStamp) + CarrySeconds / StepSeconds;
+				Span.End = Span.Start + FrameDeltaForPhysics / StepSeconds;
+				const UE::Cadence::VD::FScopedGameThreadStage SimProxyInputStage(TEXT("SimProxyInput"));
+				BeginInputDispatchCapture();
+				InputBuffer->FireSimProxyInputForFrame(CadenceFrameNumber, &Span);
+				EndInputDispatchCapture(CadenceFrameNumber);
+			}
+			else if (CurrentFrameServerStamp != LastSimProxyInputStamp)
+			{
+				/** Other players' input fires onto their sim proxies once per physics step, on its first frame; the handlers hold the level through the step's later frames. */
+				const UE::Cadence::VD::FScopedGameThreadStage SimProxyInputStage(TEXT("SimProxyInput"));
+				BeginInputDispatchCapture();
+				InputBuffer->FireSimProxyInputForFrame(CadenceFrameNumber);
+				EndInputDispatchCapture(CadenceFrameNumber);
+			}
 			LastSimProxyInputStamp = CurrentFrameServerStamp;
 		}
 	}
@@ -2657,6 +2676,7 @@ bool UCadenceSubsystem::BeginGameThreadReplay(UWorld* World, uint64 FirstReplayF
 
 	/** Slot N is the state frame N starts from, so the first replayed frame is the one rewound to. */
 	const uint64 RewindFrame = FirstReplayFrame;
+	OutContext.FirstReplayFrame = FirstReplayFrame;
 
 	/** Replay set IS restored set (not full tracked set): an unrestored object replays from head state, records as corrected history. */
 	TArray<UObject*> SkippedObjects;
@@ -3084,19 +3104,53 @@ void UCadenceSubsystem::RefireReplayInput(const FCadenceActiveReplay& Replay)
 	{
 		RefireRecordedInput(World, ReplayFrame, ReplayContext.ReplayObjects);
 
-		/** Other players' input re-fires from the ring on the first replayed frame of each physics step, as forward did. */
-		/** A held level decays with its age there. */
+		/** Other players' input re-fires from the ring as forward did: with sub-step input over the replayed frame's span of step instants, else on the first replayed frame of each physics step; a held level decays with its age. */
 		const FCadenceFrameMeta* Meta = ReplayContext.StateCache != nullptr ? ReplayContext.StateCache->FindFrameMeta(ReplayFrame) : nullptr;
 		if (UCadenceInputSubsystem* RemoteInput = ReplayContext.InputBuffer; RemoteInput != nullptr && Meta != nullptr && Meta->ServerStamp != INDEX_NONE && ReplayFrame > 0)
 		{
-			const FCadenceFrameMeta* PreviousMeta = ReplayContext.StateCache ? ReplayContext.StateCache->FindFrameMeta(ReplayFrame - 1) : nullptr;
-			if (PreviousMeta == nullptr || PreviousMeta->ServerStamp != Meta->ServerStamp)
+			const double StepSeconds = GetPhysicsStepSeconds(World);
+			FCadenceStepSpan Span;
+			bool bHasSpan = false;
+			if (CadenceIsSubStepInputEnabled() && StepSeconds > 0.0)
+			{
+				Span.Start = static_cast<double>(Meta->ServerStamp) + Meta->CarrySeconds / StepSeconds;
+				const FCadenceFrameMeta* NextMeta = ReplayContext.StateCache->FindFrameMeta(ReplayFrame + 1);
+				Span.End = (NextMeta != nullptr && NextMeta->Frame == ReplayFrame + 1 && NextMeta->ServerStamp != INDEX_NONE)
+					? static_cast<double>(NextMeta->ServerStamp) + NextMeta->CarrySeconds / StepSeconds
+					: Span.Start + Meta->FrameDt / StepSeconds;
+				bHasSpan = Span.End > Span.Start;
+
+				/** The first replayed frame starts from server states older than the slot by the alignment gap; an edge in that gap is in the ring but not in the restored state, so it fires here. */
+				if (bHasSpan && ReplayFrame == ReplayContext.FirstReplayFrame)
+				{
+					TArray<UObject*> AuthoritativeObjects;
+					TArray<int64> Stamps;
+					ReplayContext.StateCache->GetAuthoritativeObjectsAtFrame(ReplayFrame, AuthoritativeObjects, &Stamps);
+					for (int32 Index = 0; Index < AuthoritativeObjects.Num() && Index < Stamps.Num(); ++Index)
+					{
+						if (Stamps[Index] == INDEX_NONE || !ReplayContext.ReplayObjects.Contains(AuthoritativeObjects[Index]))
+						{
+							continue;
+						}
+						int64 StampStep = 0;
+						double StampFraction = 0.0;
+						DecodeStamp(Stamps[Index], StampStep, StampFraction);
+						const double StateInstant = static_cast<double>(StampStep) + StampFraction;
+						if (StateInstant < Span.Start && Span.Start - StateInstant <= 1.0 && (Span.EdgesFrom < 0.0 || StateInstant < Span.EdgesFrom))
+						{
+							Span.EdgesFrom = StateInstant;
+						}
+					}
+				}
+			}
+			const FCadenceFrameMeta* PreviousMeta = ReplayContext.StateCache->FindFrameMeta(ReplayFrame - 1);
+			if (bHasSpan || PreviousMeta == nullptr || PreviousMeta->ServerStamp != Meta->ServerStamp)
 			{
 				for (const FCadenceReplayPlayer& ReplayPlayer : Replay.ReplayPlayers)
 				{
 					if (ReplayPlayer.Mode == ECadenceReplayInput::RemoteSinks)
 					{
-						RemoteInput->FireResimInputForPlayer(ReplayPlayer, ReplayFrame, ReplayContext.ReplayObjects);
+						RemoteInput->FireResimInputForPlayer(ReplayPlayer, ReplayFrame, ReplayContext.ReplayObjects, bHasSpan ? &Span : nullptr);
 					}
 				}
 			}
@@ -3403,56 +3457,79 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	}
 	const int32 NumTargets = Targets.Num();
 
-	/** After rewind and alignment: whether every target's server state matches the prediction closely enough to skip. */
-	auto AlignedStateMatchesPrediction = [this, World, StateCache, &Targets, RewindFrame, bLog]() -> bool
+	/** The aligned error at the rewind slot, for the report: the largest distance between a target's server state and the prediction there; negative until measured. */
+	double RewindErrorCm = -1.0;
+
+	/** After rewind and alignment: whether every target's server state matches the prediction closely enough to skip; measures the aligned error for the report either way. */
+	auto AlignedStateMatchesPrediction = [this, World, StateCache, &Targets, RewindFrame, bLog, &RewindErrorCm]() -> bool
 	{
-		const double WithinCm = CVarSkipResimWithinCm.GetValueOnGameThread();
-		if (EngagedFrameModel != ECadenceFrameModel::VariableFrame || WithinCm <= 0.0)
-		{
-			return false;
-		}
-		const double WithinDeg = CVarSkipResimWithinDeg.GetValueOnGameThread();
+		double MaxPosErr = 0.0;
+		double MaxRotErrDeg = 0.0;
+		const UObject* WorstObject = nullptr;
+		bool bMeasured = false;
+		bool bJudgeable = true;
 		for (const FCadenceGTResimTarget& Target : Targets)
 		{
 			/** A divergence queued at a later slot, or for a corrected input, needs the replay: only a rewind slot every target diverged at on server state can be judged here. */
 			if (Target.LocalFrame != RewindFrame || Target.bReplaysInput)
 			{
-				return false;
+				bJudgeable = false;
+				continue;
 			}
 			UObject* Object = Target.Object.Get();
 			FCadenceAuthoritativeSlot Slot;
 			if (Object == nullptr || !StateCache->ReadAuthoritativeSlot(Object, RewindFrame, Slot))
 			{
-				return false;
+				bJudgeable = false;
+				continue;
 			}
 			/** No server state at the rewind slot is an input misprediction: only a replay can tell what followed. */
 			if ((!Slot.bSummaryAuthoritative && !Slot.bOpaqueAuthoritative) || (Slot.bOpaqueAuthoritative && !Slot.bOpaqueMatched))
 			{
-				return false;
+				bJudgeable = false;
 			}
-			if (Slot.bSummaryAuthoritative)
+			FCadenceBodyState Aligned;
+			if (!Slot.bSummaryAuthoritative)
 			{
-				FCadenceBodyState Aligned;
-				if (!Slot.PredictedSummary.IsSet() || !StateCache->ReadCurrentState(Object, Aligned))
-				{
-					return false;
-				}
-				const double PosErr = FVector::Dist(Aligned.X, Slot.PredictedSummary->X);
-				const double RotErrDeg = FMath::RadiansToDegrees(Aligned.R.AngularDistance(Slot.PredictedSummary->R));
-				if (PosErr > WithinCm || RotErrDeg > WithinDeg)
-				{
-					UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu %ls aligned server state is %.3f cm / %.3f deg from the prediction: replaying",
-						(unsigned long long)RewindFrame, *GetNameSafe(Object), PosErr, RotErrDeg);
-					return false;
-				}
+				continue;
 			}
+			if (!Slot.PredictedSummary.IsSet() || !StateCache->ReadCurrentState(Object, Aligned))
+			{
+				bJudgeable = false;
+				continue;
+			}
+			const double PosErr = FVector::Dist(Aligned.X, Slot.PredictedSummary->X);
+			const double RotErrDeg = FMath::RadiansToDegrees(Aligned.R.AngularDistance(Slot.PredictedSummary->R));
+			bMeasured = true;
+			if (PosErr >= MaxPosErr)
+			{
+				WorstObject = Object;
+			}
+			MaxPosErr = FMath::Max(MaxPosErr, PosErr);
+			MaxRotErrDeg = FMath::Max(MaxRotErrDeg, RotErrDeg);
+		}
+		if (bMeasured)
+		{
+			RewindErrorCm = MaxPosErr;
+		}
+		const double WithinCm = CVarSkipResimWithinCm.GetValueOnGameThread();
+		if (EngagedFrameModel != ECadenceFrameModel::VariableFrame || WithinCm <= 0.0 || !bJudgeable)
+		{
+			return false;
+		}
+		const double WithinDeg = CVarSkipResimWithinDeg.GetValueOnGameThread();
+		if (MaxPosErr > WithinCm || MaxRotErrDeg > WithinDeg)
+		{
+			UE_CLOGF(bLog, LogCadence, Log, "[gtresim] lf=%llu %ls aligned server state is %.3f cm / %.3f deg from the prediction: replaying",
+				(unsigned long long)RewindFrame, *GetNameSafe(WorstObject), MaxPosErr, MaxRotErrDeg);
+			return false;
 		}
 		return true;
 	};
 	/** Slot Head+1 is the live state, so restoring it applies the correction with nothing to replay. */
 	if (RewindFrame == NextFrame)
 	{
-		ON_SCOPE_EXIT{ ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped); };
+		ON_SCOPE_EXIT{ ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm); };
 		FCadenceReplayScope HeadScope(*World, StateCache);
 		TArray<UObject*> Restored;
 		TArray<UObject*> Skipped;
@@ -3542,7 +3619,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 	{
 		CadenceFrameNumber = ReplayContext.LiveHeadFrame;
 		EndGameThreadReplay(ReplayContext);
-		ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped);
+		ReportResim(World, RewindFrame, LiveHeadFrame, 0, NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm);
 		if (bLog)
 		{
 			UE_CADENCE_LOG(Log, "CadenceFrame=%llu GT resim SKIPPED: the server's state at lf=%llu, aligned, matches the prediction for %d target(s)",
@@ -3553,7 +3630,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 
 	ReplayGameThreadToHead(ReplayContext, RewindFrame);
 	EndGameThreadReplay(ReplayContext);
-	ReportResim(World, RewindFrame, LiveHeadFrame, static_cast<int32>(NextFrame - RewindFrame), NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped);
+	ReportResim(World, RewindFrame, LiveHeadFrame, static_cast<int32>(NextFrame - RewindFrame), NumTargets, ResimStartCycles, StateCache, HeadStatesBefore, bSkipped, RewindErrorCm);
 
 	++DriverStats.GameThreadResims;
 	++DriverStats.TotalGameThreadResims;

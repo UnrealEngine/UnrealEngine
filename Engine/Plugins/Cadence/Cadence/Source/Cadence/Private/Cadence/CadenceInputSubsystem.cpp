@@ -99,6 +99,12 @@ namespace
 		return Entry;
 	}
 
+	/** Whether an entry leaves no level from its instant on: it ended the activation, or it holds no level. */
+	static bool EntryEndsLevel(const FCadenceInputEntry& Entry)
+	{
+		return EnumHasAnyFlags(Entry.TriggerEventMask, ETriggerEvent::Completed | ETriggerEvent::Canceled) || !EnumHasAnyFlags(Entry.TriggerEventMask, ETriggerEvent::Triggered | ETriggerEvent::Ongoing);
+	}
+
 	/** The state an entry leaves the action in, which is what a frame without its own entry holds: idle once the frame completed or canceled, else its value and level events; never an edge. */
 	static FCadenceInputEntry MakeHeldEntry(const FCadenceInputEntry& Source)
 	{
@@ -377,11 +383,22 @@ namespace
 	TAutoConsoleVariable<int32> CVarCadenceInputSimProxyDecayModel(
 		TEXT("cadence.Input.SimProxyDecay.Model"),
 		0,
-		TEXT("Client, variable frame: which steps fade a remote player's held level by its age past the input's own step, as Enable describes.\n")
-		TEXT("0 (default) = a resim only: a replayed step past the newest input fades it; the forward pass applies the newest level unscaled.\n")
-		TEXT("1 = the forward pass too: a step simulated 50 ms past the input it holds applies it as 50 ms of age, so a forward step and its\n")
-		TEXT("replay apply the same value. A proxy runs its tick offset plus the latency ahead of the input it holds, so DurationMs must cover that lead."),
+		TEXT("Client, variable frame: which passes fade a remote player's held level by its age past the instant it is known held through, as Enable describes.\n")
+		TEXT("0 (default) = resims only: the forward pass holds the newest level unscaled and a replay fades it past the known instant; with KnownAdvance the two\n")
+		TEXT("agree in steady motion, so the proxy keeps an even speed, trails its instant by the fade's deficit over the lead, and a change corrects it by\n")
+		TEXT("the fade's share of the lead rather than the whole of it.\n")
+		TEXT("1 = the forward pass and resims alike: the forward step adds only the faded level and each server state re-anchors the head by the rest, an\n")
+		TEXT("uneven speed at any duration below the lead; a proxy whose stream stops slows to a halt within DurationMs."),
 		ECVF_Default);
+	TAutoConsoleVariable<int32> CVarCadenceInputSimProxyDecayKnownAdvance(
+		TEXT("cadence.Input.SimProxyDecay.KnownAdvance"),
+		1,
+		TEXT("Client, variable frame: between heartbeats the instant a remote player's level is known held through advances with the local head, by at most\n")
+		TEXT("KnownAdvanceMaxMs, since a change before it would have been forwarded by now. The fade ages from a steadily moving instant instead of jumping\n")
+		TEXT("at each heartbeat, so a replay agrees with the forward pass and the proxy keeps an even speed. 0: the instant moves only when a heartbeat arrives."),
+		ECVF_Default);
+	TAutoConsoleVariable<float> CVarCadenceInputSimProxyDecayKnownAdvanceMaxMs(
+		TEXT("cadence.Input.SimProxyDecay.KnownAdvanceMaxMs"), 200.0f, TEXT("The most the known instant advances past the last arrival that dated it before the fade ages on, the sign of a stalled stream."), ECVF_Default);
 
 	/** Stale release: a remote player's held level that no forward has refreshed for ReleaseSeconds ends once, so a lost release cannot leave a proxy holding. */
 	TAutoConsoleVariable<int32> CVarCadenceInputSimProxyStaleRelease(
@@ -542,7 +559,7 @@ bool UCadenceInputSubsystem::IsInputSourcePlayer(const APlayerState* PS)
 	return PS != nullptr && !PS->IsABot() && UE::Cadence::IsAssignedPlayerId(PS->GetPlayerId());
 }
 
-void UCadenceInputSubsystem::IngestReplicatedInputHeartbeat(UWorld* World, int32 SourcePlayerId, uint64 NewestProcessedServerFrame)
+void UCadenceInputSubsystem::IngestReplicatedInputHeartbeat(UWorld* World, int32 SourcePlayerId, uint64 NewestProcessedServerFrame, uint64 NewestAcceptedOwnerFrame)
 {
 	if (World == nullptr)
 	{
@@ -551,7 +568,7 @@ void UCadenceInputSubsystem::IngestReplicatedInputHeartbeat(UWorld* World, int32
 
 	if (UCadenceInputSubsystem* Buffer = World->GetSubsystem<UCadenceInputSubsystem>())
 	{
-		Buffer->OnClientReceivedHeartbeat(SourcePlayerId, NewestProcessedServerFrame);
+		Buffer->OnClientReceivedHeartbeat(SourcePlayerId, NewestProcessedServerFrame, NewestAcceptedOwnerFrame);
 	}
 }
 
@@ -588,6 +605,7 @@ void UCadenceInputSubsystem::Deinitialize()
 
 	SourceBuffers.Reset();
 	OwnerRaisers.Reset();
+	RemoteFrames.Reset();
 	LastForwardedSendIndex.Reset();
 	ApplyContexts.Reset();
 	WireStamps.Reset();
@@ -797,11 +815,15 @@ const FCadenceInputEntry* UCadenceInputSubsystem::ReadNewestEntryAtOrBefore(int3
 
 bool UCadenceInputSubsystem::ResolveInputForFrame(int32 SourcePlayerId, uint64 LocalFrame, const UInputAction* Action, ECadenceInputExtrapolation Extrapolation, FCadenceInputEntry& OutEntry, uint64& OutSourceFrame, bool bDecayHeld, float* OutDecayScale) const
 {
+	return ResolveInputForRingFrame(SourcePlayerId, ToRingFrame(SourcePlayerId, LocalFrame), Action, Extrapolation, OutEntry, OutSourceFrame, bDecayHeld, OutDecayScale);
+}
+
+bool UCadenceInputSubsystem::ResolveInputForRingFrame(int32 SourcePlayerId, uint64 RingFrame, const UInputAction* Action, ECadenceInputExtrapolation Extrapolation, FCadenceInputEntry& OutEntry, uint64& OutSourceFrame, bool bDecayHeld, float* OutDecayScale, bool bSkipDecay) const
+{
 	if (OutDecayScale != nullptr)
 	{
 		*OutDecayScale = 1.0f;
 	}
-	const uint64 RingFrame = ToRingFrame(SourcePlayerId, LocalFrame);
 
 	const int32 DecayModel = CVarCadenceInputSimProxyDecayModel.GetValueOnGameThread();
 	const bool bStaleRelease = Extrapolation == ECadenceInputExtrapolation::Unbounded && SchedulesForwardedInput() && CVarCadenceInputSimProxyStaleRelease.GetValueOnGameThread() != 0;
@@ -833,8 +855,8 @@ bool UCadenceInputSubsystem::ResolveInputForFrame(int32 SourcePlayerId, uint64 L
 		return false;
 	}
 
-	/** The server processed every frame up to the heartbeat and sent an entry for each active one, so a newer frame without one was idle. */
-	if (Extrapolation == ECadenceInputExtrapolation::Unbounded)
+	/** The server processed every frame up to the heartbeat and sent an entry for each active one, so a newer frame without one was idle; a forwarded stream sends only changes, so there a frame without an entry holds. */
+	if (Extrapolation == ECadenceInputExtrapolation::Unbounded && !SchedulesForwardedInput())
 	{
 		const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
 		const uint64 Heartbeat = SourceBuffer ? SourceBuffer->NewestProcessedServerFrame : TNumericLimits<uint64>::Max();
@@ -879,26 +901,367 @@ bool UCadenceInputSubsystem::ResolveInputForFrame(int32 SourcePlayerId, uint64 L
 		return true;
 	}
 
-	/** A step past the newest real input holds a level as old as the steps between them; an axis fades with that age in a resim (Model 0) or in every step (Model 1), a button holds. Variable frame only: the fixed model keeps its replay a reproduction of the forward pass. */
-	if ((bDecayHeld || DecayModel == 1) && Extrapolation == ECadenceInputExtrapolation::Unbounded && RingFrame > HeldFrame && UCadenceSubsystem::IsVariableFrame(GetWorld())
-		&& CVarCadenceInputSimProxyDecayEnable.GetValueOnGameThread() != 0 && OutEntry.Value.GetValueType() != EInputActionValueType::Boolean)
+	/** A step past the instant the level is known held through ages it by the steps between; an axis fades with that age in a resim (Model 0) or in every step (Model 1), a button holds. */
+	if (!bSkipDecay && RingFrame > HeldFrame && OutEntry.Value.GetValueType() != EInputActionValueType::Boolean)
 	{
-		double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(GetWorld());
-		if (StepSeconds <= 0.0)
+		const double AgeSteps = FMath::Max(static_cast<double>(RingFrame) - HeldKnownInstant(SourcePlayerId, static_cast<double>(HeldFrame)), 0.0);
+		const float Scale = HeldDecayScale(AgeSteps, AgeSteps, Extrapolation, bDecayHeld);
+		if (Scale != 1.0f)
 		{
-			StepSeconds = 1.0 / 30.0;
+			OutEntry.Value = FInputActionValue(OutEntry.Value.GetValueType(), OutEntry.Value.Get<FVector>() * Scale);
 		}
-		const double AgeSeconds = static_cast<double>(RingFrame - HeldFrame) * StepSeconds;
-		const double DurationSeconds = FMath::Max(static_cast<double>(CVarCadenceInputSimProxyDecayDurationMs.GetValueOnGameThread()), 1.0) / 1000.0;
-		const float Alpha = static_cast<float>(FMath::Clamp(AgeSeconds / DurationSeconds, 0.0, 1.0));
-		const float Scale = FMath::Lerp(CVarCadenceInputSimProxyDecayStartScale.GetValueOnGameThread(), CVarCadenceInputSimProxyDecayEndScale.GetValueOnGameThread(), Alpha);
-		OutEntry.Value = FInputActionValue(OutEntry.Value.GetValueType(), OutEntry.Value.Get<FVector>() * Scale);
 		if (OutDecayScale != nullptr)
 		{
 			*OutDecayScale = Scale;
 		}
 	}
 	return true;
+}
+
+double UCadenceInputSubsystem::HeldKnownInstant(int32 SourcePlayerId, double EntryInstant) const
+{
+	const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
+	double Reported = -1.0;
+	if (SourceBuffer != nullptr && SourceBuffer->NewestProcessedServerFrame != TNumericLimits<uint64>::Max())
+	{
+		Reported = FMath::Max(Reported, static_cast<double>(SourceBuffer->NewestProcessedServerFrame));
+	}
+	/** A forwarded stream carries changes only: the owner's frames the server accepted without a change held the level. */
+	if (SourceBuffer != nullptr && SourceBuffer->NewestAcceptedOwnerFrame != TNumericLimits<uint64>::Max())
+	{
+		Reported = FMath::Max(Reported, static_cast<double>(SourceBuffer->NewestAcceptedOwnerFrame));
+	}
+	/** Between arrivals the level stays known held: a change before the present less the transport would have arrived, so the instant moves with the head at its filtered offset, until a stalled stream's bound. */
+	if (SourceBuffer != nullptr && SourceBuffer->KnownInstantHeadStamp >= 0.0 && PresentHeadInstant >= 0.0 && CVarCadenceInputSimProxyDecayKnownAdvance.GetValueOnGameThread() != 0)
+	{
+		const double Present = FMath::Min(PresentHeadInstant, SourceBuffer->KnownInstantHeadStamp + KnownAdvanceMaxSteps());
+		Reported = FMath::Max(Reported, Present + SourceBuffer->KnownInstantOffset);
+	}
+	return FMath::Max(EntryInstant, Reported);
+}
+
+double UCadenceInputSubsystem::KnownAdvanceMaxSteps() const
+{
+	double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(GetWorld());
+	if (StepSeconds <= 0.0)
+	{
+		StepSeconds = 1.0 / 30.0;
+	}
+	return FMath::Max(static_cast<double>(CVarCadenceInputSimProxyDecayKnownAdvanceMaxMs.GetValueOnGameThread()), 0.0) / 1000.0 / StepSeconds;
+}
+
+void UCadenceInputSubsystem::DateKnownInstant(FSourceBuffer& SourceBuffer, double ReportedInstant)
+{
+	if (PresentHeadInstant < 0.0)
+	{
+		return;
+	}
+	/** The nearest instant the arrivals vouch for, since a replay fades whatever lies past it; a leak of 2 percent of the elapsed steps lets one early arrival age out instead of holding the instant ahead for good. */
+	constexpr double LeakPerStep = 0.02;
+	const double Offset = ReportedInstant - PresentHeadInstant;
+	if (SourceBuffer.KnownInstantHeadStamp < 0.0)
+	{
+		SourceBuffer.KnownInstantOffset = Offset;
+	}
+	else
+	{
+		const double Elapsed = FMath::Max(PresentHeadInstant - SourceBuffer.KnownInstantHeadStamp, 0.0);
+		SourceBuffer.KnownInstantOffset = FMath::Max(SourceBuffer.KnownInstantOffset - LeakPerStep * Elapsed, Offset);
+	}
+	SourceBuffer.KnownInstantHeadStamp = PresentHeadInstant;
+}
+
+float UCadenceInputSubsystem::HeldDecayScale(double AgeFromSteps, double AgeToSteps, ECadenceInputExtrapolation Extrapolation, bool bDecayHeld) const
+{
+	/** Variable frame only: the fixed model keeps its replay a reproduction of the forward pass. */
+	const int32 DecayModel = CVarCadenceInputSimProxyDecayModel.GetValueOnGameThread();
+	if (!(bDecayHeld || DecayModel == 1) || Extrapolation != ECadenceInputExtrapolation::Unbounded || !UCadenceSubsystem::IsVariableFrame(GetWorld())
+		|| CVarCadenceInputSimProxyDecayEnable.GetValueOnGameThread() == 0)
+	{
+		return 1.0f;
+	}
+	double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(GetWorld());
+	if (StepSeconds <= 0.0)
+	{
+		StepSeconds = 1.0 / 30.0;
+	}
+	const double Duration = FMath::Max(static_cast<double>(CVarCadenceInputSimProxyDecayDurationMs.GetValueOnGameThread()), 1.0) / 1000.0;
+	const double Start = CVarCadenceInputSimProxyDecayStartScale.GetValueOnGameThread();
+	const double End = CVarCadenceInputSimProxyDecayEndScale.GetValueOnGameThread();
+	/** The ramp's integral from age 0: linear to Duration, flat after. */
+	auto Integral = [Duration, Start, End](double Age) -> double
+	{
+		const double Clamped = FMath::Max(Age, 0.0);
+		if (Clamped <= Duration)
+		{
+			return Start * Clamped + (End - Start) * Clamped * Clamped / (2.0 * Duration);
+		}
+		return Start * Duration + (End - Start) * Duration * 0.5 + End * (Clamped - Duration);
+	};
+	const double From = AgeFromSteps * StepSeconds;
+	const double To = FMath::Max(AgeToSteps * StepSeconds, From);
+	if (To - From <= UE_DOUBLE_SMALL_NUMBER)
+	{
+		return static_cast<float>(Start + (End - Start) * FMath::Clamp(From / Duration, 0.0, 1.0));
+	}
+	/** The part of the segment before the known instant is held at StartScale; the ramp runs from that instant, so the mean is over the whole segment. */
+	const double HeldBefore = FMath::Max(FMath::Min(To, 0.0) - From, 0.0);
+	return static_cast<float>((Start * HeldBefore + Integral(To) - Integral(From)) / (To - From));
+}
+
+bool UCadenceInputSubsystem::ResolveLevelBeforeStep(int32 SourcePlayerId, const UInputAction* Action, uint64 Step, bool bDecayHeld, FVector& OutLevel, double& OutInstant) const
+{
+	FCadenceInputEntry Previous;
+	uint64 SourceFrame = 0;
+	if (Step == 0 || !ResolveInputForRingFrame(SourcePlayerId, Step - 1, Action, ECadenceInputExtrapolation::Unbounded, Previous, SourceFrame, bDecayHeld, nullptr, /*bSkipDecay*/ true) || EntryEndsLevel(Previous))
+	{
+		return false;
+	}
+	OutLevel = Previous.Value.Get<FVector>();
+	OutInstant = HeldKnownInstant(SourcePlayerId, static_cast<double>(SourceFrame) + static_cast<double>(Previous.SubStepFraction));
+	return true;
+}
+
+bool UCadenceInputSubsystem::ResolveInputOverSpan(int32 SourcePlayerId, const UInputAction* Action, const FCadenceStepSpan& Span, bool bDecayHeld, FCadenceInputEntry& OutEntry, float* OutDecayScale) const
+{
+	if (OutDecayScale != nullptr)
+	{
+		*OutDecayScale = 1.0f;
+	}
+	if (Action == nullptr || Span.Start < 0.0 || !(Span.End > Span.Start))
+	{
+		return false;
+	}
+	const bool bCumulative = IsCumulativeAction(Action);
+	const bool bLevelAction = Action->ValueType != EInputActionValueType::Boolean && !bCumulative;
+	const double EdgesFrom = Span.EdgesStart();
+	const int64 FirstStep = FMath::FloorToInt64(EdgesFrom);
+	const int64 LastStep = FMath::Max(FirstStep, FMath::CeilToInt64(Span.End) - 1);
+
+	FVector Weighted = FVector::ZeroVector;
+	ETriggerEvent Edges = ETriggerEvent::None;
+	ETriggerEvent Held = ETriggerEvent::None;
+	float LastScale = 1.0f;
+	bool bAny = false;
+	/** Whether any part of the span integrated a level other than zero: the level events ride on that, not on the mean, which opposing values can cancel. */
+	bool bActiveIntegrated = false;
+	/** A fresh press in the span fires whole, as the owner raised it and the server applies it (cadence.VariableFrame.SubStepWeightPress 0). */
+	TOptional<FVector> PressValue;
+	/** A release staleness synthesized ends the level for the whole span: its frame raises the end alone, as the forward pass always has. */
+	bool bSynthesizedEndInSpan = false;
+	FCadenceInputEntry Newest = MakeIdleEntry(Action);
+	for (int64 Step = FirstStep; Step <= LastStep; ++Step)
+	{
+		/** The level is weighed over the frame's own span; a step before it is scanned for its edges only. */
+		const double From = FMath::Max(Span.Start, static_cast<double>(Step));
+		const double To = FMath::Min(Span.End, static_cast<double>(Step + 1));
+		const bool bWeighs = To > From;
+		if (!bWeighs && static_cast<double>(Step + 1) <= EdgesFrom)
+		{
+			continue;
+		}
+		FCadenceInputEntry StepEntry;
+		uint64 SourceFrame = static_cast<uint64>(Step);
+		/** An idle step holds zero over its part of the span and fires nothing; a held level comes unscaled, its decay integrated over the span below. */
+		if (!ResolveInputForRingFrame(SourcePlayerId, static_cast<uint64>(Step), Action, ECadenceInputExtrapolation::Unbounded, StepEntry, SourceFrame, bDecayHeld, nullptr, /*bSkipDecay*/ true))
+		{
+			continue;
+		}
+		/** The step's own entry takes effect at its fraction; a held level, or a release staleness synthesized, from the step's start. */
+		const bool bOwnEntry = SourceFrame == static_cast<uint64>(Step);
+		const bool bSynthesizedEnd = !bOwnEntry && EnumHasAnyFlags(StepEntry.TriggerEventMask, EndEvents);
+		const double Instant = static_cast<double>(Step) + (bOwnEntry ? static_cast<double>(StepEntry.SubStepFraction) : 0.0);
+		const double HeldInstant = HeldKnownInstant(SourcePlayerId, static_cast<double>(SourceFrame) + static_cast<double>(StepEntry.SubStepFraction));
+		auto InstantInSpan = [EdgesFrom, &Span](double At) { return At >= EdgesFrom && At < Span.End; };
+		auto PartInstant = [Step, &StepEntry](int32 Index) { return static_cast<double>(Step) + static_cast<double>(StepEntry.SubStepParts[Index].Fraction); };
+		const bool bInstantInSpan = InstantInSpan(Instant);
+		const bool bHasParts = bOwnEntry && !StepEntry.SubStepParts.IsEmpty();
+		if (!bLevelAction)
+		{
+			/** A step's parts fire in the frames whose spans hold their instants, as the server fires each part: an amount summed, a button at its last part in the span; the start edge rides with the first part, the end edges with the last. */
+			if (bHasParts)
+			{
+				FVector ValueInSpan = FVector::ZeroVector;
+				bool bAnyPartInSpan = false;
+				bool bFirstPartInSpan = false;
+				bool bLastPartInSpan = false;
+				const int32 NumParts = StepEntry.SubStepParts.Num();
+				for (int32 Index = 0; Index < NumParts; ++Index)
+				{
+					if (InstantInSpan(PartInstant(Index)))
+					{
+						ValueInSpan = bCumulative ? ValueInSpan + StepEntry.SubStepParts[Index].Value : StepEntry.SubStepParts[Index].Value;
+						bAnyPartInSpan = true;
+						bFirstPartInSpan |= Index == 0;
+						bLastPartInSpan |= Index == NumParts - 1;
+					}
+				}
+				if (bAnyPartInSpan)
+				{
+					FCadenceInputEntry PartEntry = StepEntry;
+					PartEntry.SubStepParts.Reset();
+					PartEntry.Value = FInputActionValue(StepEntry.Value.GetValueType(), ValueInSpan);
+					PartEntry.TriggerEventMask = (StepEntry.TriggerEventMask & LevelEvents) | (bCumulative ? ETriggerEvent::Triggered : ETriggerEvent::None)
+						| (bFirstPartInSpan ? (StepEntry.TriggerEventMask & ETriggerEvent::Started) : ETriggerEvent::None)
+						| (bLastPartInSpan ? (StepEntry.TriggerEventMask & EndEvents) : ETriggerEvent::None);
+					if (bAny)
+					{
+						CadenceMergeInputEntry(OutEntry, PartEntry, bCumulative);
+					}
+					else
+					{
+						OutEntry = PartEntry;
+					}
+					bAny = true;
+				}
+				continue;
+			}
+			/** A step without parts fires whole in the frame whose span holds its instant: a held button once per step. */
+			if (bInstantInSpan)
+			{
+				if (bAny)
+				{
+					CadenceMergeInputEntry(OutEntry, StepEntry, bCumulative);
+				}
+				else
+				{
+					OutEntry = StepEntry;
+				}
+				bAny = true;
+			}
+			continue;
+		}
+		/** Without parts an end edge leaves no level from the entry's instant on; with parts the last part is the level the step leaves, as the server weighs it: zero after a release, a level after a press that followed one. */
+		const bool bEndsLevel = !bHasParts && EntryEndsLevel(StepEntry);
+		const bool bEndsAfterLast = bHasParts ? (StepEntry.SubStepParts.Last().Value.IsNearlyZero() || !EnumHasAnyFlags(StepEntry.TriggerEventMask, LevelEvents)) : bEndsLevel;
+		const FVector After = bEndsLevel ? FVector::ZeroVector : StepEntry.Value.Get<FVector>();
+		if (bWeighs)
+		{
+			/** The step's changes in order: its client frames' parts, else its one change at its instant. */
+			TArray<FCadenceInputLevelChange, TInlineAllocator<8>> Changes;
+			if (bHasParts)
+			{
+				for (int32 Index = 0; Index < StepEntry.SubStepParts.Num(); ++Index)
+				{
+					Changes.Add({ PartInstant(Index), StepEntry.SubStepParts[Index].Value });
+				}
+				Changes.Sort([](const FCadenceInputLevelChange& A, const FCadenceInputLevelChange& B) { return A.Instant < B.Instant; });
+			}
+			else
+			{
+				Changes.Add({ Instant, After });
+			}
+			bool bIntegratedBeforeEnd = false;
+			const double FirstChangeAt = FMath::Clamp(Changes[0].Instant, From, To);
+			/** Each part of the span integrates its level scaled by the decay over the ages that part spans past the level's own instant. */
+			if (FirstChangeAt > From)
+			{
+				FVector Before = Changes[0].Value;
+				double BeforeInstant = HeldInstant;
+				if (!bOwnEntry || ResolveLevelBeforeStep(SourcePlayerId, Action, static_cast<uint64>(Step), bDecayHeld, Before, BeforeInstant))
+				{
+					Weighted += Before * ((FirstChangeAt - From) * HeldDecayScale(From - BeforeInstant, FirstChangeAt - BeforeInstant, ECadenceInputExtrapolation::Unbounded, bDecayHeld));
+					bIntegratedBeforeEnd |= bOwnEntry;
+					bActiveIntegrated |= !Before.IsNearlyZero();
+				}
+			}
+			for (int32 Index = 0; Index < Changes.Num(); ++Index)
+			{
+				const bool bLast = Index == Changes.Num() - 1;
+				const double ChangeAt = FMath::Clamp(Changes[Index].Instant, From, To);
+				const double Until = bLast ? To : FMath::Clamp(Changes[Index + 1].Instant, From, To);
+				if (Until <= ChangeAt || (bLast && bEndsAfterLast))
+				{
+					continue;
+				}
+				const double KnownInstant = bLast ? HeldInstant : HeldKnownInstant(SourcePlayerId, Changes[Index].Instant);
+				LastScale = HeldDecayScale(ChangeAt - KnownInstant, Until - KnownInstant, ECadenceInputExtrapolation::Unbounded, bDecayHeld);
+				Weighted += Changes[Index].Value * ((Until - ChangeAt) * LastScale);
+				bIntegratedBeforeEnd |= !bLast;
+				bActiveIntegrated |= !Changes[Index].Value.IsNearlyZero();
+			}
+			/** The level's events ride with any part of it the span integrates: a held level, or what a release frame had left before its end. */
+			if (!bEndsAfterLast || bIntegratedBeforeEnd)
+			{
+				Held |= StepEntry.TriggerEventMask & LevelEvents;
+			}
+		}
+		/** The start edge rides with the first part and the end edges with the last, as the server fires them; without parts, every edge at the entry's instant. */
+		const bool bStartsInSpan = bHasParts ? InstantInSpan(PartInstant(0)) : bInstantInSpan;
+		const bool bEndsInSpan = bHasParts ? InstantInSpan(PartInstant(StepEntry.SubStepParts.Num() - 1)) : bInstantInSpan;
+		Edges |= (bStartsInSpan ? (StepEntry.TriggerEventMask & ETriggerEvent::Started) : ETriggerEvent::None) | (bEndsInSpan ? (StepEntry.TriggerEventMask & EndEvents) : ETriggerEvent::None);
+		if (bInstantInSpan)
+		{
+			bSynthesizedEndInSpan |= bSynthesizedEnd;
+			/** A press standing alone in its step fires whole, as the server does for a lone fresh press; a step of several parts is weighed. */
+			if (bOwnEntry && !bEndsAfterLast && StepEntry.SubStepParts.Num() <= 1 && EnumHasAnyFlags(StepEntry.TriggerEventMask, ETriggerEvent::Started))
+			{
+				PressValue = After;
+				Held |= StepEntry.TriggerEventMask & LevelEvents;
+				bActiveIntegrated = true;
+			}
+		}
+		Newest = StepEntry;
+		bAny = true;
+	}
+	if (!bAny)
+	{
+		return false;
+	}
+	if (bLevelAction)
+	{
+		if (bSynthesizedEndInSpan)
+		{
+			Weighted = FVector::ZeroVector;
+			Held = ETriggerEvent::None;
+			PressValue.Reset();
+			bActiveIntegrated = false;
+		}
+		const FVector Mean = (PressValue.IsSet() && !CadenceIsSubStepWeightPressEnabled()) ? PressValue.GetValue() : Weighted / (Span.End - Span.Start);
+		OutEntry = Newest;
+		OutEntry.Value = FInputActionValue(Action->ValueType, Mean);
+		/** The frame integrates the mean as its level, and raises the level events of any active level it integrated, as the server does; a release's frame still raises its end edge. */
+		OutEntry.TriggerEventMask = Edges | (bActiveIntegrated ? Held : ETriggerEvent::None);
+		if (OutDecayScale != nullptr)
+		{
+			*OutDecayScale = LastScale;
+		}
+	}
+	OutEntry.SubStepFraction = 0.0f;
+	OutEntry.SubStepParts.Reset();
+	return OutEntry.TriggerEventMask != ETriggerEvent::None;
+}
+
+void UCadenceInputSubsystem::RecordAppliedPrediction(int32 SourcePlayerId, const UInputAction* Action, uint64 RingFrame, const FCadenceInputEntry& Entry)
+{
+	FActionRing* Ring = FindOrAddRing(SourcePlayerId, Action);
+	if (Ring == nullptr)
+	{
+		return;
+	}
+	if (Ring->AppliedSlots.Num() != CadenceInputRingCapacity)
+	{
+		Ring->AppliedSlots.SetNum(CadenceInputRingCapacity);
+	}
+	FFrameEntry& Applied = Ring->AppliedSlots[RingFrame % CadenceInputRingCapacity];
+	Applied.Frame = RingFrame;
+	Applied.Entry = Entry;
+}
+
+void UCadenceInputSubsystem::RecordAppliedOverSpan(int32 SourcePlayerId, const UInputAction* Action, const FCadenceStepSpan& Span)
+{
+	const int64 FirstStep = FMath::FloorToInt64(FMath::Max(Span.Start, 0.0));
+	const int64 LastStep = FMath::Max(FirstStep, FMath::CeilToInt64(Span.End) - 1);
+	for (int64 Step = FirstStep; Step <= LastStep; ++Step)
+	{
+		FCadenceInputEntry Entry;
+		uint64 SourceFrame = static_cast<uint64>(Step);
+		if (!ResolveInputForRingFrame(SourcePlayerId, static_cast<uint64>(Step), Action, ECadenceInputExtrapolation::Unbounded, Entry, SourceFrame, /*bDecayHeld*/ false))
+		{
+			Entry = MakeIdleEntry(Action);
+		}
+		RecordAppliedPrediction(SourcePlayerId, Action, static_cast<uint64>(Step), Entry);
+	}
 }
 
 uint64 UCadenceInputSubsystem::GetHeldStaleFrames(int32 SourcePlayerId, uint64 RingFrame, uint64 HeldFrame, const UInputAction* Action) const
@@ -1054,9 +1417,28 @@ void UCadenceInputSubsystem::PruneDepartedSourceBuffers()
 		if (It.Value().bSeenConnected)
 		{
 			++DiagPrunedSources;
+			RemovePerActionState(It.Key());
 			It.RemoveCurrent();
 		}
 	}
+}
+
+void UCadenceInputSubsystem::RemovePerActionState(int32 SourcePlayerId)
+{
+	auto RemoveFor = [SourcePlayerId](auto& Map)
+	{
+		for (auto It = Map.CreateIterator(); It; ++It)
+		{
+			if (It.Key().PlayerId == SourcePlayerId)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	};
+	RemoveFor(SubStepLevels);
+	RemoveFor(OwnerRaisers);
+	RemoveFor(RemoteFrames);
+	RemoveFor(LastForwardedSendIndex);
 }
 
 void UCadenceInputSubsystem::AddServerInputSubscription(const UInputAction* Action, ETriggerEvent TriggerEventMask)
@@ -1700,6 +2082,7 @@ void UCadenceInputSubsystem::FanOutServerInput(uint64 ServerFrame)
 		FCadenceInputHeartbeat& Heartbeat = Heartbeats.AddDefaulted_GetRef();
 		Heartbeat.SourcePlayerId = SourcePlayerId;
 		Heartbeat.ServerFrame = static_cast<uint32>(NewestProcessed);
+		Heartbeat.AcceptedFrame = (SourcePair.Value.NewestAcceptedOwnerFrame != TNumericLimits<uint64>::Max()) ? static_cast<uint32>(SourcePair.Value.NewestAcceptedOwnerFrame) : 0;
 	}
 
 	/** After the windows, so a client that gets both in one packet lands the entries before the frames they cover are declared. */
@@ -1823,7 +2206,7 @@ void UCadenceInputSubsystem::ApplyServerInputToComponent(int32 SourcePlayerId, u
 	}
 }
 
-void UCadenceInputSubsystem::FireSimProxyInputForFrame(uint64 ClientFrame)
+void UCadenceInputSubsystem::FireSimProxyInputForFrame(uint64 ClientFrame, const FCadenceStepSpan* Span)
 {
 	check(IsInGameThread());
 
@@ -1840,6 +2223,12 @@ void UCadenceInputSubsystem::FireSimProxyInputForFrame(uint64 ClientFrame)
 	PruneApplyContexts();
 
 	const bool bLog = CVarCadenceDebugLogSimProxyInput.GetValueOnGameThread() != 0;
+
+	/** The present: what this frame's heartbeats are dated by and what the next frame's replay judges the known instant from. */
+	if (Span != nullptr)
+	{
+		PresentHeadInstant = Span->End;
+	}
 
 	TArray<TWeakObjectPtr<APlayerState>> SourceStates;
 	SnapshotPlayerStates(SourceStates);
@@ -1860,23 +2249,39 @@ void UCadenceInputSubsystem::FireSimProxyInputForFrame(uint64 ClientFrame)
 			continue;
 		}
 
+		/** Edges fire from where the last forward span ended, within a step of this one: a gap between spans loses no edge and an overlap fires none twice. */
+		FCadenceStepSpan SourceSpan;
+		if (Span != nullptr)
+		{
+			SourceSpan = *Span;
+			const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
+			const double LastEnd = SourceBuffer ? SourceBuffer->LastForwardSpanEnd : -1.0;
+			if (LastEnd >= 0.0 && LastEnd < Span->End && FMath::Abs(Span->Start - LastEnd) <= 1.0)
+			{
+				SourceSpan.EdgesFrom = LastEnd;
+			}
+		}
+		const FCadenceStepSpan* SpanForSource = (Span != nullptr) ? &SourceSpan : nullptr;
+
 		/** Gathered before any dispatch: a fired handler can change the player state's components. */
 		Sinks.Reset();
 		GatherInputSinks(*PS, ECadenceInputPass::Observer, /*bIncludePawn*/ true, Sinks);
 		for (const TWeakObjectPtr<UEnhancedInputComponent>& Sink : Sinks)
 		{
-			ApplyRemoteInputToComponent(SourcePlayerId, ClientFrame, Sink, BoundActions, TEXT("[simproxy]"), bLog, /*bRecordApplied*/ true);
+			ApplyRemoteInputToComponent(SourcePlayerId, ClientFrame, Sink, BoundActions, TEXT("[simproxy]"), bLog, /*bRecordApplied*/ true, SpanForSource);
 		}
 
 		/** A handler may have destroyed the player state. */
 		if (const APlayerState* LivePS = PSWeak.Get())
 		{
-			FireRemoteInputToListeners(*LivePS, SourcePlayerId, ClientFrame, /*bRecordApplied*/ true, TEXT("[simproxy]"), bLog);
+			FireRemoteInputToListeners(*LivePS, SourcePlayerId, ClientFrame, /*bRecordApplied*/ true, TEXT("[simproxy]"), bLog, SpanForSource);
 		}
 
 		if (FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId))
 		{
-			SourceBuffer->LastForwardRingFrame = ToRingFrame(SourcePlayerId, ClientFrame);
+			/** The newest step this pass resolved, which a stale release compares its first firing against. */
+			SourceBuffer->LastForwardRingFrame = (Span != nullptr) ? static_cast<uint64>(FMath::Max<int64>(0, FMath::CeilToInt64(Span->End) - 1)) : ToRingFrame(SourcePlayerId, ClientFrame);
+			SourceBuffer->LastForwardSpanEnd = (Span != nullptr) ? Span->End : -1.0;
 		}
 	}
 }
@@ -1933,7 +2338,7 @@ void UCadenceInputSubsystem::GatherInputSinks(const APlayerState& PS, ECadenceIn
 	GatherInputReceivers(&PS, OutSinks);
 }
 
-void UCadenceInputSubsystem::ApplyRemoteInputToComponent(int32 SourcePlayerId, uint64 LocalFrame, const TWeakObjectPtr<UEnhancedInputComponent>& Component, TArray<const UInputAction*>& BoundActionsScratch, const TCHAR* Tag, bool bLog, bool bRecordApplied)
+void UCadenceInputSubsystem::ApplyRemoteInputToComponent(int32 SourcePlayerId, uint64 LocalFrame, const TWeakObjectPtr<UEnhancedInputComponent>& Component, TArray<const UInputAction*>& BoundActionsScratch, const TCHAR* Tag, bool bLog, bool bRecordApplied, const FCadenceStepSpan* Span)
 {
 	if (!Component.IsValid())
 	{
@@ -1950,12 +2355,14 @@ void UCadenceInputSubsystem::ApplyRemoteInputToComponent(int32 SourcePlayerId, u
 		}
 
 		/** One policy for forward and replay: real input if available, else hold the newest level forward; a resim improves on the forward pass if newer input has arrived since. */
-		const uint64 RingFrame = ToRingFrame(SourcePlayerId, LocalFrame);
+		const uint64 RingFrame = (Span != nullptr) ? static_cast<uint64>(FMath::FloorToInt64(FMath::Max(Span->Start, 0.0))) : ToRingFrame(SourcePlayerId, LocalFrame);
 		uint64 AppliedFrame = RingFrame;
 		FCadenceInputEntry Entry;
 		float DecayScale = 1.0f;
 		/** SimProxyDecay.Model 0: only a replay decays a held level, so the forward pass records it undecayed. Model 1: both decay it, and the record holds the decayed value. */
-		const bool bResolved = ResolveInputForFrame(SourcePlayerId, LocalFrame, Action, ECadenceInputExtrapolation::Unbounded, Entry, AppliedFrame, /*bDecayHeld*/ !bRecordApplied, &DecayScale);
+		const bool bResolved = (Span != nullptr)
+			? ResolveInputOverSpan(SourcePlayerId, Action, *Span, /*bDecayHeld*/ !bRecordApplied, Entry, &DecayScale)
+			: ResolveInputForFrame(SourcePlayerId, LocalFrame, Action, ECadenceInputExtrapolation::Unbounded, Entry, AppliedFrame, /*bDecayHeld*/ !bRecordApplied, &DecayScale);
 		if (!bResolved)
 		{
 			Entry = MakeIdleEntry(Action);
@@ -1964,15 +2371,13 @@ void UCadenceInputSubsystem::ApplyRemoteInputToComponent(int32 SourcePlayerId, u
 		/** Recorded even when nothing fired: idle is a prediction too, and a late press must be caught as much as a late release. */
 		if (bRecordApplied)
 		{
-			if (FActionRing* Ring = FindOrAddRing(SourcePlayerId, Action))
+			if (Span != nullptr)
 			{
-				if (Ring->AppliedSlots.Num() != CadenceInputRingCapacity)
-				{
-					Ring->AppliedSlots.SetNum(CadenceInputRingCapacity);
-				}
-				FFrameEntry& Applied = Ring->AppliedSlots[RingFrame % CadenceInputRingCapacity];
-				Applied.Frame = RingFrame;
-				Applied.Entry = Entry;
+				RecordAppliedOverSpan(SourcePlayerId, Action, *Span);
+			}
+			else
+			{
+				RecordAppliedPrediction(SourcePlayerId, Action, RingFrame, Entry);
 			}
 		}
 
@@ -1984,15 +2389,15 @@ void UCadenceInputSubsystem::ApplyRemoteInputToComponent(int32 SourcePlayerId, u
 		const int32 NumFired = FireBuffered(Component.Get(), Action, Entry);
 		if (bLog && NumFired > 0)
 		{
-			/** sf = server frame mapping; applied_sf = entry origin; stale = held-forward frames; decay = scale a resim applied to a held level. */
-			UE_CADENCE_LOG(Log, "%ls fire %ls on %ls pid=%d trigger=%ls delegates=%d value=%ls lf=%llu sf=%llu applied_sf=%llu stale=%llu decay=%.2f",
+			/** sf = server frame mapping (a span's start when weighted); applied_sf = entry origin; stale = held-forward frames; decay = scale a resim applied to a held level. */
+			UE_CADENCE_LOG(Log, "%ls fire %ls on %ls pid=%d trigger=%ls delegates=%d value=%ls lf=%llu sf=%llu applied_sf=%llu stale=%llu decay=%.2f span=%.3f..%.3f",
 				Tag, *GetNameSafe(Action), *GetNameSafe(Component.Get()), SourcePlayerId, *UE::Input::LexToString(Entry.TriggerEventMask), NumFired, *Entry.Value.Get<FVector>().ToString(),
-				LocalFrame, RingFrame, AppliedFrame, (RingFrame > AppliedFrame) ? (RingFrame - AppliedFrame) : 0, DecayScale);
+				LocalFrame, RingFrame, AppliedFrame, (RingFrame > AppliedFrame) ? (RingFrame - AppliedFrame) : 0, DecayScale, Span ? Span->EdgesStart() : 0.0, Span ? Span->End : 0.0);
 		}
 	}
 }
 
-void UCadenceInputSubsystem::FireRemoteInputToListeners(const APlayerState& SourcePS, int32 SourcePlayerId, uint64 LocalFrame, bool bRecordApplied, const TCHAR* Tag, bool bLog)
+void UCadenceInputSubsystem::FireRemoteInputToListeners(const APlayerState& SourcePS, int32 SourcePlayerId, uint64 LocalFrame, bool bRecordApplied, const TCHAR* Tag, bool bLog, const FCadenceStepSpan* Span)
 {
 	if (!OnClientRemoteInputFired.IsBound())
 	{
@@ -2006,11 +2411,13 @@ void UCadenceInputSubsystem::FireRemoteInputToListeners(const APlayerState& Sour
 	for (const UInputAction* Action : Actions)
 	{
 		/** The same policy as the sink path: the real entry, else the newest level held forward, with the same decay. */
-		const uint64 RingFrame = ToRingFrame(SourcePlayerId, LocalFrame);
+		const uint64 RingFrame = (Span != nullptr) ? static_cast<uint64>(FMath::FloorToInt64(FMath::Max(Span->Start, 0.0))) : ToRingFrame(SourcePlayerId, LocalFrame);
 		uint64 AppliedFrame = RingFrame;
 		FCadenceInputEntry Entry;
 		float DecayScale = 1.0f;
-		bool bResolved = ResolveInputForFrame(SourcePlayerId, LocalFrame, Action, ECadenceInputExtrapolation::Unbounded, Entry, AppliedFrame, /*bDecayHeld*/ !bRecordApplied, &DecayScale);
+		bool bResolved = (Span != nullptr)
+			? ResolveInputOverSpan(SourcePlayerId, Action, *Span, /*bDecayHeld*/ !bRecordApplied, Entry, &DecayScale)
+			: ResolveInputForFrame(SourcePlayerId, LocalFrame, Action, ECadenceInputExtrapolation::Unbounded, Entry, AppliedFrame, /*bDecayHeld*/ !bRecordApplied, &DecayScale);
 		if (!bResolved)
 		{
 			Entry = MakeIdleEntry(Action);
@@ -2020,13 +2427,14 @@ void UCadenceInputSubsystem::FireRemoteInputToListeners(const APlayerState& Sour
 		{
 			if (FActionRing* Ring = FindOrAddRing(SourcePlayerId, Action))
 			{
-				if (Ring->AppliedSlots.Num() != CadenceInputRingCapacity)
+				if (Span != nullptr)
 				{
-					Ring->AppliedSlots.SetNum(CadenceInputRingCapacity);
+					RecordAppliedOverSpan(SourcePlayerId, Action, *Span);
 				}
-				FFrameEntry& Applied = Ring->AppliedSlots[RingFrame % CadenceInputRingCapacity];
-				Applied.Frame = RingFrame;
-				Applied.Entry = Entry;
+				else
+				{
+					RecordAppliedPrediction(SourcePlayerId, Action, RingFrame, Entry);
+				}
 				Ring->ReplayedFromFrame = TNumericLimits<uint64>::Max();
 
 				/** Fire late forwarded events once, merged into this frame's entry. The applied slot above keeps only this frame's prediction. */
@@ -2068,9 +2476,9 @@ void UCadenceInputSubsystem::FireRemoteInputToListeners(const APlayerState& Sour
 		}
 		if (bLog && NumFired > 0)
 		{
-			UE_CADENCE_LOG(Log, "%ls fire %ls to listeners pid=%d trigger=%ls events=%d value=%ls lf=%llu sf=%llu applied_sf=%llu stale=%llu decay=%.2f",
+			UE_CADENCE_LOG(Log, "%ls fire %ls to listeners pid=%d trigger=%ls events=%d value=%ls lf=%llu sf=%llu applied_sf=%llu stale=%llu decay=%.2f span=%.3f..%.3f",
 				Tag, *GetNameSafe(Action), SourcePlayerId, *UE::Input::LexToString(Entry.TriggerEventMask), NumFired, *Entry.Value.Get<FVector>().ToString(),
-				LocalFrame, RingFrame, AppliedFrame, (RingFrame > AppliedFrame) ? (RingFrame - AppliedFrame) : 0, DecayScale);
+				LocalFrame, RingFrame, AppliedFrame, (RingFrame > AppliedFrame) ? (RingFrame - AppliedFrame) : 0, DecayScale, Span ? Span->EdgesStart() : 0.0, Span ? Span->End : 0.0);
 		}
 	}
 }
@@ -2101,7 +2509,7 @@ namespace
 	}
 }
 
-void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer& ReplayPlayer, uint64 LocalFrame, TConstArrayView<UObject*> ReplayObjects)
+void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer& ReplayPlayer, uint64 LocalFrame, TConstArrayView<UObject*> ReplayObjects, const FCadenceStepSpan* Span)
 {
 	check(IsInGameThread());
 
@@ -2113,6 +2521,15 @@ void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer&
 	}
 	const int32 SourcePlayerId = PS->GetPlayerId();
 	const bool bLog = CVarCadenceDebugLogResimInput.GetValueOnGameThread() != 0;
+
+	/** The restored server state vouches for the input the server had applied through its instant: the level was known held through it. */
+	if (Span != nullptr && Span->EdgesFrom >= 0.0 && CVarCadenceInputSimProxyDecayKnownAdvance.GetValueOnGameThread() != 0 && !IsLocalSourcePlayerId(SourcePlayerId))
+	{
+		if (FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId))
+		{
+			DateKnownInstant(*SourceBuffer, Span->EdgesFrom);
+		}
+	}
 
 	/** Resolved at head time; a pawn the player no longer possesses is not re-fired. */
 	APawn* RewoundPawn = ReplayPlayer.RewoundPawn.Get();
@@ -2135,12 +2552,12 @@ void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer&
 		TArray<const UInputAction*> BoundActions;
 		for (const TWeakObjectPtr<UEnhancedInputComponent>& Sink : Sinks)
 		{
-			ApplyRemoteInputToComponent(SourcePlayerId, LocalFrame, Sink, BoundActions, TEXT("[resim] role=simproxy"), bLog, /*bRecordApplied*/ false);
+			ApplyRemoteInputToComponent(SourcePlayerId, LocalFrame, Sink, BoundActions, TEXT("[resim] role=simproxy"), bLog, /*bRecordApplied*/ false, Span);
 		}
 
 		if (const APlayerState* LivePS = ReplayPlayer.Player.Get())
 		{
-			FireRemoteInputToListeners(*LivePS, SourcePlayerId, LocalFrame, /*bRecordApplied*/ false, TEXT("[resim] role=simproxy"), bLog);
+			FireRemoteInputToListeners(*LivePS, SourcePlayerId, LocalFrame, /*bRecordApplied*/ false, TEXT("[resim] role=simproxy"), bLog, Span);
 		}
 		return;
 	}
@@ -2247,9 +2664,20 @@ bool UCadenceInputSubsystem::ScheduleRemoteInput(const APlayerState& Source, con
 	/** The server forwards each event of a frame on its own, so fold them into the frame's entry as a same-tick tap does. A repeat folds into itself. */
 	FCadenceInputEntry Entry = Arrived;
 	ETriggerEvent AlreadyArrived = ETriggerEvent::None;
-	if (const FCadenceInputEntry* Existing = ReadEntry(SourcePlayerId, ServerFrame, &InputAction))
+	const FCadenceInputEntry* Existing = ReadEntry(SourcePlayerId, ServerFrame, &InputAction);
+	if (Existing != nullptr)
 	{
 		AlreadyArrived = Existing->TriggerEventMask;
+	}
+	/** The owner's client frames become the step's parts as the server records them, so a replay integrates each; a repeat of an older frame only folds its events in. */
+	FSubStepFrames& Frames = RemoteFrames.FindOrAdd(FSubStepLevelKey{ SourcePlayerId, &InputAction });
+	const bool bFrameInOrder = !Frames.bHasFrame || ServerFrame > Frames.FrameNumber || (ServerFrame == Frames.FrameNumber && Input.ServerFrameFraction >= Frames.FrameFraction);
+	if (CadenceIsSubStepInputEnabled() && bFrameInOrder)
+	{
+		Entry = MergeSubStepClientFrame(Frames, Existing, Arrived, ServerFrame, Input.ServerFrameFraction, Input.GetStepFraction(), IsCumulativeAction(&InputAction));
+	}
+	else if (Existing != nullptr)
+	{
 		Entry = *Existing;
 		CadenceMergeInputEntry(Entry, Arrived, IsCumulativeAction(&InputAction));
 	}
@@ -2361,47 +2789,73 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 
 	FOwnerRaiser& Owner = OwnerRaisers.FindOrAdd(FSubStepLevelKey{ SourcePlayerId, &InputAction });
 	Owner.Component = &Raiser;
+	FCadenceInputEntry Merged = MergeSubStepClientFrame(Owner, ReadEntry(SourcePlayerId, ServerFrame, &InputAction), Event, ServerFrame, Accepted.ServerFrameFraction, Fraction, bCumulative);
 
+	if (!ValidateServerInput(SourcePlayerId, &InputAction, ServerFrame, Merged))
+	{
+		return true;
+	}
+
+	/** A frame the server already ran is raised now, as the component raises a late arrival; its level still holds forward from the ring. */
+	const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
+	const bool bLate = SourceBuffer != nullptr && SourceBuffer->LastAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= SourceBuffer->LastAppliedFrame;
+	IngestEntry(SourcePlayerId, ServerFrame, &InputAction, Merged);
+	/** The owner's stream is seen through this frame; the heartbeat tells the other clients, whose proxies hold a level as known through it. */
+	FSourceBuffer& Accepting = SourceBuffers.FindOrAdd(SourcePlayerId);
+	Accepting.NewestAcceptedOwnerFrame = (Accepting.NewestAcceptedOwnerFrame == TNumericLimits<uint64>::Max()) ? ServerFrame : FMath::Max(Accepting.NewestAcceptedOwnerFrame, ServerFrame);
+	/** The other clients get the entry now, as the owner sent it, with its frame and fraction: before this server applies it, not after. */
+	Raiser.Server_ForwardOwnerInput(&InputAction, Accepted);
+	if (bLate)
+	{
+		FCadenceOwnerInputRaise WholeRaise;
+		WholeRaise.StepFraction = Fraction;
+		RaiseOwnerInput(Raiser, &InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime, WholeRaise);
+	}
+	return true;
+}
+
+FCadenceInputEntry UCadenceInputSubsystem::MergeSubStepClientFrame(FSubStepFrames& Frames, const FCadenceInputEntry* Existing, const FCadenceInputEntry& Event, uint64 ServerFrame, uint8 FrameFraction, float Fraction, bool bCumulative) const
+{
 	/** The events of one client frame (one stamp) are one frame entry; the frame before it is what a level change is measured against. */
-	const bool bSameClientFrame = Owner.bHasFrame && Owner.FrameNumber == ServerFrame && Owner.FrameFraction == Accepted.ServerFrameFraction;
+	const bool bSameClientFrame = Frames.bHasFrame && Frames.FrameNumber == ServerFrame && Frames.FrameFraction == FrameFraction;
 	if (bSameClientFrame)
 	{
 		/** The events of one client frame carry the frame's one amount: a later event adds its edge, not the amount again. */
 		if (bCumulative)
 		{
-			Owner.Frame.TriggerEventMask |= Event.TriggerEventMask;
+			Frames.Frame.TriggerEventMask |= Event.TriggerEventMask;
 		}
 		else
 		{
-			CadenceMergeInputEntry(Owner.Frame, Event, false);
+			CadenceMergeInputEntry(Frames.Frame, Event, false);
 		}
 	}
 	else
 	{
-		if (Owner.bHasFrame)
+		if (Frames.bHasFrame)
 		{
-			Owner.PrevFrame = Owner.Frame;
-			Owner.bHasPrevFrame = true;
+			Frames.PrevFrame = Frames.Frame;
+			Frames.bHasPrevFrame = true;
 		}
-		Owner.Frame = Event;
-		Owner.bHasFrame = true;
-		Owner.FrameNumber = ServerFrame;
-		Owner.FrameFraction = Accepted.ServerFrameFraction;
+		Frames.Frame = Event;
+		Frames.bHasFrame = true;
+		Frames.FrameNumber = ServerFrame;
+		Frames.FrameFraction = FrameFraction;
 	}
-	const FCadenceInputEntry* Previous = Owner.bHasPrevFrame ? &Owner.PrevFrame : nullptr;
+	const FCadenceInputEntry* Previous = Frames.bHasPrevFrame ? &Frames.PrevFrame : nullptr;
 
 	/** The step's entry: the parts before this client frame, then the frame's events and the part they record, redone when the frame grows. */
 	FCadenceInputEntry Merged;
-	if (const FCadenceInputEntry* Existing = ReadEntry(SourcePlayerId, ServerFrame, &InputAction))
+	if (Existing != nullptr)
 	{
 		Merged = *Existing;
 		if (bSameClientFrame)
 		{
-			Merged.SubStepParts = Owner.PartsBeforeFrame;
+			Merged.SubStepParts = Frames.PartsBeforeFrame;
 		}
 		else
 		{
-			Owner.PartsBeforeFrame = Merged.SubStepParts;
+			Frames.PartsBeforeFrame = Merged.SubStepParts;
 		}
 		if (bSameClientFrame && bCumulative)
 		{
@@ -2417,32 +2871,14 @@ bool UCadenceInputSubsystem::ScheduleOwnerInput(const APlayerState& Source, cons
 		Merged = Event;
 		Merged.SubStepFraction = 0.0f;
 		Merged.SubStepParts.Reset();
-		Owner.PartsBeforeFrame.Reset();
+		Frames.PartsBeforeFrame.Reset();
 	}
-	CadenceSubStepAddFrame(Merged, Previous, Owner.Frame, Fraction, bCumulative);
+	CadenceSubStepAddFrame(Merged, Previous, Frames.Frame, Fraction, bCumulative);
 	if (!bCumulative)
 	{
-		CadenceSubStepAddLevelPart(Merged, Previous, Owner.Frame, Fraction);
+		CadenceSubStepAddLevelPart(Merged, Previous, Frames.Frame, Fraction);
 	}
-
-	if (!ValidateServerInput(SourcePlayerId, &InputAction, ServerFrame, Merged))
-	{
-		return true;
-	}
-
-	/** A frame the server already ran is raised now, as the component raises a late arrival; its level still holds forward from the ring. */
-	const FSourceBuffer* SourceBuffer = SourceBuffers.Find(SourcePlayerId);
-	const bool bLate = SourceBuffer != nullptr && SourceBuffer->LastAppliedFrame != TNumericLimits<uint64>::Max() && ServerFrame <= SourceBuffer->LastAppliedFrame;
-	IngestEntry(SourcePlayerId, ServerFrame, &InputAction, Merged);
-	/** The other clients get the entry now, as the owner sent it, with its frame and fraction: before this server applies it, not after. */
-	Raiser.Server_ForwardOwnerInput(&InputAction, Accepted);
-	if (bLate)
-	{
-		FCadenceOwnerInputRaise WholeRaise;
-		WholeRaise.StepFraction = Fraction;
-		RaiseOwnerInput(Raiser, &InputAction, Accepted.InputValue, Accepted.TriggerEvent, Accepted.ElapsedTime, WholeRaise);
-	}
-	return true;
+	return Merged;
 }
 
 bool UCadenceInputSubsystem::FireOwnerRaiser(const FPendingSubStepInput& Part, bool bLog)
@@ -2503,11 +2939,10 @@ void UCadenceInputSubsystem::OnClientReceivedInput(int32 SourcePlayerId, uint64 
 	IngestEntry(SourcePlayerId, ServerFrame, Action, Entry);
 }
 
-void UCadenceInputSubsystem::OnClientReceivedHeartbeat(int32 SourcePlayerId, uint64 NewestProcessedServerFrame)
+void UCadenceInputSubsystem::OnClientReceivedHeartbeat(int32 SourcePlayerId, uint64 NewestProcessedServerFrame, uint64 NewestAcceptedOwnerFrame)
 {
 	check(IsInGameThread());
-	/** With cadence.Input.ScheduleForwardedInput the forward sends only changes, so a frame without an entry holds the previous level and does not go idle. */
-	if (!UE::Cadence::IsAssignedPlayerId(SourcePlayerId) || IsLocalSourcePlayerId(SourcePlayerId) || SchedulesForwardedInput())
+	if (!UE::Cadence::IsAssignedPlayerId(SourcePlayerId) || IsLocalSourcePlayerId(SourcePlayerId))
 	{
 		return;
 	}
@@ -2516,7 +2951,15 @@ void UCadenceInputSubsystem::OnClientReceivedHeartbeat(int32 SourcePlayerId, uin
 	FSourceBuffer& SourceBuffer = SourceBuffers.FindOrAdd(SourcePlayerId);
 	const uint64 Previous = SourceBuffer.NewestProcessedServerFrame;
 	SourceBuffer.NewestProcessedServerFrame = NewestProcessedServerFrame;
-	if (Previous == TNumericLimits<uint64>::Max() || NewestProcessedServerFrame <= Previous)
+	if (NewestAcceptedOwnerFrame > 0)
+	{
+		SourceBuffer.NewestAcceptedOwnerFrame = NewestAcceptedOwnerFrame;
+	}
+	const uint64 Reported = (SourceBuffer.NewestAcceptedOwnerFrame != TNumericLimits<uint64>::Max()) ? FMath::Max(NewestProcessedServerFrame, SourceBuffer.NewestAcceptedOwnerFrame) : NewestProcessedServerFrame;
+	DateKnownInstant(SourceBuffer, static_cast<double>(Reported));
+
+	/** With cadence.Input.ScheduleForwardedInput the forward sends only changes, so a frame without an entry holds the previous level and does not go idle; the heartbeat only dates how long the level is known held. */
+	if (Previous == TNumericLimits<uint64>::Max() || NewestProcessedServerFrame <= Previous || SchedulesForwardedInput())
 	{
 		return;
 	}

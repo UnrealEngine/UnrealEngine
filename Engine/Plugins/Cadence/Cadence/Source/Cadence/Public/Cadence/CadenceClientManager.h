@@ -21,7 +21,7 @@ class UWorld;
 namespace UE::Cadence
 {
 	/** Wire protocol of the server config handshake and the input RPCs; a client engages only when the server announces the same value. */
-	inline constexpr int32 ProtocolVersion = 3;
+	inline constexpr int32 ProtocolVersion = 4;
 }
 
 /** S->C: the server has processed SourcePlayerId's input up to ServerFrame, so a frame at or before it with no fanned-out entry was idle. */
@@ -35,6 +35,10 @@ struct FCadenceInputHeartbeat
 
 	UPROPERTY()
 	uint32 ServerFrame = 0;
+
+	/** Forwarded owner input (cadence.Input.ScheduleOwnerInput): the newest owner frame the server accepted for this source, 0 when none; a held level is known held through it, since a change would have been forwarded. */
+	UPROPERTY()
+	uint32 AcceptedFrame = 0;
 };
 
 /** Per-connection home for Cadence tick offset and dilation (moved from APlayerController because offset/dilation are per connection, not per controller); server-spawned, owner-scoped so split-screen dedups; only exists when cadence.Enable is set. */

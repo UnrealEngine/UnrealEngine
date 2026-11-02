@@ -236,9 +236,9 @@ void ACadenceTestPawn::Integrate(float DeltaTime)
 	}
 }
 
-void ACadenceTestPawn::PushStateToOwner()
+void ACadenceTestPawn::PushServerState()
 {
-	/** The owner gets no replicated movement for its own pawn, so the server pawn hands it the frame's state after the step. */
+	/** No client gets replicated movement for the pawn, so the server pawn hands each the frame's state after the step. */
 	const UCadenceSubsystem* Cadence = EnrolledWith.Get();
 	if (!HasAuthority() || !Params.bPushToOwner || Cadence == nullptr || Cadence->IsResimulatingFrame(GetWorld()))
 	{
@@ -249,10 +249,30 @@ void ACadenceTestPawn::PushStateToOwner()
 	{
 		WriteOpaque(Opaque);
 	}
-	ClientReceiveState(GetActorLocation(), GetActorQuat(), Cadence->GetReplicatedStateFrame(this), Opaque);
+	const int32 StateFrame = Cadence->GetReplicatedStateFrame(this);
+	ClientReceiveState(GetActorLocation(), GetActorQuat(), StateFrame, Opaque);
+	if (Params.bPushToProxies)
+	{
+		MulticastReceiveProxyState(GetActorLocation(), GetActorQuat(), StateFrame, Opaque);
+	}
 }
 
 void ACadenceTestPawn::ClientReceiveState_Implementation(FVector Location, FQuat Rotation, int32 ServerFrame, const TArray<uint8>& Opaque)
+{
+	ConsumeServerState(Location, Rotation, ServerFrame, Opaque);
+}
+
+void ACadenceTestPawn::MulticastReceiveProxyState_Implementation(FVector Location, FQuat Rotation, int32 ServerFrame, const TArray<uint8>& Opaque)
+{
+	/** The owner took the same state from its own push; the server wrote it. */
+	if (GetLocalRole() != ROLE_SimulatedProxy)
+	{
+		return;
+	}
+	ConsumeServerState(Location, Rotation, ServerFrame, Opaque);
+}
+
+void ACadenceTestPawn::ConsumeServerState(const FVector& Location, const FQuat& Rotation, int32 ServerFrame, const TArray<uint8>& Opaque)
 {
 	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(GetWorld());
 	if (StateCache == nullptr || !StateCache->TryConsumeAuthoritativeState(this, ServerFrame, Location, Rotation, nullptr, nullptr, nullptr))
@@ -309,7 +329,7 @@ void ACadenceTestPawn::EnsureEnrolled()
 		PredictedTick.SetTickFunctionEnable(true);
 		Cadence->OrderAfterLocalInput(PredictedTick);
 		PredictedStepHandle = Cadence->OnPredictedStep().AddUObject(this, &ACadenceTestPawn::ReplayStep);
-		StepCompleteHandle = Cadence->OnForwardFrameComplete().AddUObject(this, &ACadenceTestPawn::PushStateToOwner);
+		StepCompleteHandle = Cadence->OnForwardFrameComplete().AddUObject(this, &ACadenceTestPawn::PushServerState);
 		EnrolledWith = Cadence;
 	}
 

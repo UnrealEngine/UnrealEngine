@@ -381,6 +381,9 @@ struct FTestWorlds
 	ENGINE_API void TickClients();
 	ENGINE_API void TickClients(const FTickParams& Params);
 
+	/** Tick the global systems and one client world, with Params' packet drop / delay on that client only. */
+	ENGINE_API void TickClient(int32 ClientId, const FTickParams& Params);
+
 	/** Tick the world and drop all outgoing packets */
 	ENGINE_API void TickServerAndDrop();
 	ENGINE_API void TickClientsAndDrop();

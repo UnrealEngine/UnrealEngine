@@ -160,18 +160,27 @@ void FFrameTimes::Reset(EMode InMode)
 	Mode = InMode;
 	ServerStream.Initialize(1337);
 	ClientStream.Initialize(4242);
+	ObserverStream.Initialize(7777);
 	NetworkStream.Initialize(9001);
+}
+
+FFrameTimes::FFrameSet FFrameTimes::NextSet()
+{
+	FFrameSet Set;
+	if (Mode == EMode::Fixed)
+	{
+		return Set;
+	}
+	Set.Server = ServerStream.FRandRange(MinSeconds, MaxSeconds);
+	Set.Client = (Mode == EMode::VariableIndependent) ? ClientStream.FRandRange(MinSeconds, MaxSeconds) : Set.Server;
+	Set.Observer = (Mode == EMode::VariableIndependent) ? ObserverStream.FRandRange(MinSeconds, MaxSeconds) : Set.Client;
+	return Set;
 }
 
 TPair<float, float> FFrameTimes::Next()
 {
-	if (Mode == EMode::Fixed)
-	{
-		return { FixedSeconds, FixedSeconds };
-	}
-	const float Server = ServerStream.FRandRange(MinSeconds, MaxSeconds);
-	const float Client = (Mode == EMode::VariableIndependent) ? ClientStream.FRandRange(MinSeconds, MaxSeconds) : Server;
-	return { Server, Client };
+	const FFrameSet Set = NextSet();
+	return { Set.Server, Set.Client };
 }
 
 FFrameTimes::FNetworkTick FFrameTimes::NextNetwork(uint32 LagFrames)
@@ -257,7 +266,11 @@ bool FFixture::SetUp(FAutomationTestBase& InTest, const FFixtureOptions& Options
 	{
 		Options.OnWorldsCreated(*TestWorld);
 	}
-	return !Options.bConnectClient || ConnectClient();
+	if (!Options.bConnectClient)
+	{
+		return true;
+	}
+	return ConnectClient() && (!Options.bConnectObserver || ConnectObserver());
 }
 
 bool FFixture::ConnectClient()
@@ -278,12 +291,31 @@ bool FFixture::ConnectClient()
 	return true;
 }
 
+bool FFixture::ConnectObserver()
+{
+	int32 NewClientId = INDEX_NONE;
+	{
+		FScopedGWorld ServerGWorld(TestWorld->Server.GetWorld());
+		NewClientId = TestWorld->ConnectNewClient();
+	}
+	if (NewClientId == INDEX_NONE)
+	{
+		Fail(TEXT("FTestWorlds::ConnectNewClient() failed to connect the observer"));
+		return false;
+	}
+	ObserverId = NewClientId;
+	ObserverContext = TestWorld->Clients[ObserverId].GetTestContext();
+	Tick();
+	return true;
+}
+
 void FFixture::Tick(int32 NumTicks)
 {
 	for (int32 Index = 0; Index < NumTicks; ++Index)
 	{
-		const TPair<float, float> Times = FrameTimes.Next();
-		TickOnce(Times.Key, Times.Value, FrameTimes.NextNetwork(LagFrames));
+		const FFrameTimes::FFrameSet Times = FrameTimes.NextSet();
+		LastFrameSet = Times;
+		TickOnce(Times.Server, Times.Client, Times.Observer, FrameTimes.NextNetwork(LagFrames));
 	}
 }
 
@@ -292,10 +324,27 @@ void FFixture::TickTimes(float ServerSeconds, float ClientSeconds)
 	FFrameTimes::FNetworkTick Network;
 	Network.ServerDelayFrames = LagFrames;
 	Network.ClientDelayFrames = LagFrames;
-	TickOnce(ServerSeconds, ClientSeconds, Network);
+	LastFrameSet = { ServerSeconds, ClientSeconds, ClientSeconds };
+	TickOnce(ServerSeconds, ClientSeconds, ClientSeconds, Network);
 }
 
-void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, const FFrameTimes::FNetworkTick& Network)
+void FFixture::TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Context, int32 Id, float Seconds, const FFrameTimes::FNetworkTick& Network)
+{
+	if (Context.World == nullptr || Id == INDEX_NONE)
+	{
+		return;
+	}
+	FScopedGWorld ClientGWorld(Context.World);
+	TestWorld->SetTickInSeconds(Seconds);
+	UE::Net::FTestWorlds::FTickParams Params;
+#if DO_ENABLE_NET_TEST
+	Params.bDropPackets = Network.bClientDrop;
+	Params.NumFramesToDelay = Network.bClientDrop ? 0 : Network.ClientDelayFrames;
+#endif
+	TestWorld->TickClient(Id, Params);
+}
+
+void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, float ObserverSeconds, const FFrameTimes::FNetworkTick& Network)
 {
 	FCoreDelegates::OnBeginFrame.Broadcast();
 	UE::WorldTickDriver::NotifyEngineFrameBegin();
@@ -320,23 +369,8 @@ void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, const FFrameTi
 #endif
 			FTSTicker::GetCoreTicker().Tick(ServerSeconds);
 		}
-		if (ClientContext.World)
-		{
-			FScopedGWorld ClientGWorld(ClientContext.World);
-			TestWorld->SetTickInSeconds(ClientSeconds);
-#if DO_ENABLE_NET_TEST
-			if (Network.bClientDrop)
-			{
-				TestWorld->TickClientsAndDrop();
-			}
-			else
-			{
-				Network.ClientDelayFrames > 0 ? TestWorld->TickClientsAndDelay(Network.ClientDelayFrames) : TestWorld->TickClients();
-			}
-#else
-			TestWorld->TickClients();
-#endif
-		}
+		TickClientWorld(ClientContext, static_cast<int32>(ClientId), ClientSeconds, Network);
+		TickClientWorld(ObserverContext, ObserverId, ObserverSeconds, Network);
 		TestWorld->SetTickInSeconds(ServerSeconds);
 	});
 	UE::WorldTickDriver::NotifyEngineFrameEnd();
@@ -361,7 +395,8 @@ bool FFixture::TickUntilEngaged(int32 MaxTicks)
 {
 	return TickUntil([this]()
 	{
-		return UCadenceSubsystem::GetActiveFor(ServerContext.World) != nullptr && (ClientContext.World == nullptr || UCadenceSubsystem::GetActiveFor(ClientContext.World) != nullptr);
+		return UCadenceSubsystem::GetActiveFor(ServerContext.World) != nullptr && (ClientContext.World == nullptr || UCadenceSubsystem::GetActiveFor(ClientContext.World) != nullptr)
+			&& (ObserverContext.World == nullptr || UCadenceSubsystem::GetActiveFor(ObserverContext.World) != nullptr);
 	}, MaxTicks);
 }
 
@@ -374,7 +409,9 @@ void FFixture::TearDown()
 	TestWorld = nullptr;
 	ServerContext = {};
 	ClientContext = {};
+	ObserverContext = {};
 	ClientId = 0;
+	ObserverId = INDEX_NONE;
 	LagFrames = 0;
 	if (SavedPlayerInputClass.IsSet())
 	{
