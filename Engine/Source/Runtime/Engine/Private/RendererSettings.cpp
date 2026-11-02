@@ -343,26 +343,6 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			}
 		}
 
-		if ((PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableSubstrate)))
-		{
-			if (bEnableSubstrate)
-			{
-				const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgType::OkCancel, LOCTEXT("EnableSubstrateWarning", "Warning: Be aware that any materials saved when Substrate is enabled won't be rendered correctly if Substrate is disabled later on."));
-				if (Choice == EAppReturnType::Cancel)
-				{
-					bEnableSubstrate = false;
-				}
-			}
-			else
-			{
-				const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgType::OkCancel, LOCTEXT("DisableSubstrateWarning", "Warning: Disabling Substrate will cause all materials authored with Substrate nodes to appear incorrect, as they are not backward compatible with the legacy root node and GBuffer format."));
-				if (Choice == EAppReturnType::Cancel)
-				{
-					bEnableSubstrate = true;
-				}
-			}
-		}
-
 		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableAlphaChannelInPostProcessing))
 		{
 			// Auto-disable primitive alpha holdout if alpha output is disabled.

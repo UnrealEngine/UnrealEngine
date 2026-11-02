@@ -1250,13 +1250,11 @@ class URendererSettings : public UDeveloperSettings
 		uint32 bSupportCloudShadowOnSingleLayerWater : 1;
 
 	/**
-	"Enable Substrate materials."
+	"Deprecated: Substrate is always enabled. Mirrors the read-only r.Substrate cvar."
 	*/
-	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
-		ConsoleVariable = "r.Substrate", DisplayName = "Substrate materials",
-		ToolTip = "Enable Substrate materials.",
-		ConfigRestartRequired = true))
-		uint32 bEnableSubstrate : 1;
+	UE_DEPRECATED(6.0, "bEnableSubstrate is deprecated, Substrate is always enabled. Use Substrate::IsSubstrateEnabled() from RenderUtils.h instead.")
+	UPROPERTY(config, meta = (ConsoleVariable = "r.Substrate"))
+	uint32 bEnableSubstrate : 1;
 
 	/**
 	"Enable Substrate storage format."

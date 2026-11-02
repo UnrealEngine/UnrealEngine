@@ -32,6 +32,7 @@
 #include "Mesh/InterchangeStaticMeshFactory.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
+#include "RenderUtils.h"
 #include "Scene/InterchangeActorFactory.h"
 #include "Scene/InterchangeCameraActorFactory.h"
 #include "Scene/InterchangeDecalActorFactory.h"
@@ -96,7 +97,7 @@ void FInterchangeImportModule::StartupModule()
 
 	if (const URendererSettings* RendererSettings = GetDefault<URendererSettings>())
 	{
-		bIsSubstrateEnabled = RendererSettings->bEnableSubstrate;
+		bIsSubstrateEnabled = Substrate::IsSubstrateEnabled();
 		bIsSubstrateAdaptiveGBufferEnabled = RendererSettings->SubstrateGBufferFormat == ESubstrateStorageFormat::Type::AdaptiveBuffer;
 	}
 
