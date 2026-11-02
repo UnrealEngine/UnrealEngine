@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -1422,7 +1423,7 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Whether the hook must be run with administrator privileges.
+		/// Whether the hook must be run with administrator privileges. Only used on Windows hosts.
 		/// </summary>
 		/// <param name="hook">Hook for which to check the required privileges.</param>
 		/// <returns>true if the hook must be run with administrator privileges.</returns>
@@ -1530,7 +1531,8 @@ namespace EpicGames.Core
 					hookProcess.StartInfo.Arguments = autoSDKLevel;
 					hookProcess.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
 
-					bool hookRequiresAdmin = DoesHookRequireAdmin(hook);
+					// elevation goes through the Windows shell's "runas" verb, so other hosts always run hooks directly with their output logged
+					bool hookRequiresAdmin = OperatingSystem.IsWindows() && DoesHookRequireAdmin(hook);
 					if (hookRequiresAdmin)
 					{
 						// installers may require administrator access to succeed. so run as an admin.
@@ -1550,7 +1552,16 @@ namespace EpicGames.Core
 
 					//using (ScopedTimer HookTimer = new ScopedTimer("Time to run hook: ", LogEventType.Log))
 					{
-						hookProcess.Start();
+						try
+						{
+							hookProcess.Start();
+						}
+						catch (Win32Exception exception)
+						{
+							// a hook that cannot be launched (not executable, unsupported verb, ...) must only invalidate this SDK, not take down every build on the host
+							Logger.LogWarning("Failed to launch {Hook} hook {HookExe}, considering it failed: {Message}", hook, hookExe, exception.Message);
+							return false;
+						}
 						if (!hookRequiresAdmin)
 						{
 							hookProcess.BeginOutputReadLine();
