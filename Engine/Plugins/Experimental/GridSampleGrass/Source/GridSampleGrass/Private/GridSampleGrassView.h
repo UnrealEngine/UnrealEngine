@@ -67,6 +67,7 @@ struct FGridSampleGrassView
 	/** Decay time not yet applied to this view's deformation map. */
 	float DeformationDeltaAccum = 0.0f;
 	float SmoothedDynamicDensityScale = 1.0f;
+	float SmoothedViewSpeedCmPerSec = 0.0f;
 	FVector LastDynamicDensityViewOrigin = FVector::ZeroVector;
 	double LastDynamicDensityTimeSeconds = -1.0;
 	/** True while the field is out of this view's reach, so it draws nothing. */

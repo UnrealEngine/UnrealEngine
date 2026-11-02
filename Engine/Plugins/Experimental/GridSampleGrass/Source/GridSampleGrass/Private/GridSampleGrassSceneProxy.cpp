@@ -1079,6 +1079,7 @@ float FGridSampleGrassSceneProxy::UpdateDynamicDensityScale(FGridSampleGrassView
 	if (!Tuning.bEnabled)
 	{
 		GrassView.SmoothedDynamicDensityScale = 1.0f;
+		GrassView.SmoothedViewSpeedCmPerSec = 0.0f;
 		GrassView.LastDynamicDensityTimeSeconds = -1.0;
 		return GrassView.SmoothedDynamicDensityScale;
 	}
@@ -1091,21 +1092,45 @@ float FGridSampleGrassSceneProxy::UpdateDynamicDensityScale(FGridSampleGrassView
 	const FVector PreviousViewOrigin = GrassView.LastDynamicDensityViewOrigin;
 	GrassView.LastDynamicDensityViewOrigin = ViewOrigin;
 	GrassView.LastDynamicDensityTimeSeconds = NowSeconds;
-	if (!bHasPreviousSample || View.bCameraCut || DeltaSeconds <= 0.0)
+	const double InstantSpeedCmPerSec = bHasPreviousSample && DeltaSeconds > 0.0 ? FVector::Dist(ViewOrigin, PreviousViewOrigin) / DeltaSeconds : 0.0;
+	if (!bHasPreviousSample || View.bCameraCut || DeltaSeconds < 0.0 || InstantSpeedCmPerSec > (double)Tuning.FullSpeed * 4.0)
+	{
+		// A new shot must not inherit thinning or speed from the previous camera position.
+		GrassView.SmoothedDynamicDensityScale = 1.0f;
+		GrassView.SmoothedViewSpeedCmPerSec = 0.0f;
+		return GrassView.SmoothedDynamicDensityScale;
+	}
+	if (DeltaSeconds <= 0.0)
 	{
 		return GrassView.SmoothedDynamicDensityScale;
 	}
-
-	const double SpeedCmPerSec = FVector::Dist(ViewOrigin, PreviousViewOrigin) / DeltaSeconds;
-	const float SpeedRange = Tuning.FullSpeed - Tuning.StartSpeed;
-	const float SpeedAlpha = SpeedRange > 0.0f
-		? (float)FMath::Clamp((SpeedCmPerSec - Tuning.StartSpeed) / SpeedRange, 0.0, 1.0)
-		: (SpeedCmPerSec > Tuning.StartSpeed ? 1.0f : 0.0f);
-	const float TargetDensityScale = FMath::Lerp(1.0f, Tuning.MinDensityScale, SpeedAlpha);
-	const float RampSeconds = TargetDensityScale < GrassView.SmoothedDynamicDensityScale ? Tuning.RampDownSeconds : Tuning.RampUpSeconds;
+	// Keep acceleration smooth, but do not carry the old speed through braking.
+	const float PreviousSpeedCmPerSec = GrassView.SmoothedViewSpeedCmPerSec;
+	const float SmoothingAlpha = 1.0f - FMath::Exp(-(float)DeltaSeconds / Tuning.SpeedSmoothingSeconds);
+	GrassView.SmoothedViewSpeedCmPerSec = FMath::Min((float)InstantSpeedCmPerSec, FMath::Lerp(PreviousSpeedCmPerSec, (float)InstantSpeedCmPerSec, SmoothingAlpha));
+	// Start restoring grass ahead of the slowdown, while camera motion still hides the change.
+	const double DecelerationCmPerSecSquared = FMath::Max(PreviousSpeedCmPerSec - GrassView.SmoothedViewSpeedCmPerSec, 0.0f) / DeltaSeconds;
+	const double RecoverySpeedCmPerSec = FMath::Max(GrassView.SmoothedViewSpeedCmPerSec - DecelerationCmPerSecSquared * Tuning.RampUpSeconds, 0.0);
+	const auto DensityForSpeed = [&Tuning](double SpeedCmPerSec)
+	{
+		const float SpeedRange = Tuning.FullSpeed - Tuning.StartSpeed;
+		const float SpeedAlpha = SpeedRange > 0.0f ? (float)FMath::Clamp((SpeedCmPerSec - Tuning.StartSpeed) / SpeedRange, 0.0, 1.0) : (SpeedCmPerSec > Tuning.StartSpeed ? 1.0f : 0.0f);
+		return FMath::Lerp(1.0f, Tuning.MinDensityScale, SpeedAlpha);
+	};
+	const float TargetDensityScale = DensityForSpeed(RecoverySpeedCmPerSec);
+	float RecoverySeconds = Tuning.RampUpSeconds;
+	if (DecelerationCmPerSecSquared > 0.0)
+	{
+		// Leave some moving frames for temporal AA to settle after grass returns.
+		const float SecondsToStartSpeed = (float)(FMath::Max(InstantSpeedCmPerSec - Tuning.StartSpeed, 0.0) / DecelerationCmPerSecSquared);
+		RecoverySeconds = FMath::Min(RecoverySeconds, 0.5f * SecondsToStartSpeed);
+	}
+	const float RampSeconds = TargetDensityScale < GrassView.SmoothedDynamicDensityScale ? Tuning.RampDownSeconds : RecoverySeconds;
 	GrassView.SmoothedDynamicDensityScale = RampSeconds > 0.0f
 		? FMath::FInterpConstantTo(GrassView.SmoothedDynamicDensityScale, TargetDensityScale, (float)DeltaSeconds, (1.0f - Tuning.MinDensityScale) / RampSeconds)
 		: TargetDensityScale;
+	// Finish recovery by Start Speed, while camera motion still hides the change.
+	GrassView.SmoothedDynamicDensityScale = FMath::Max(GrassView.SmoothedDynamicDensityScale, DensityForSpeed(InstantSpeedCmPerSec));
 	return FMath::Clamp(GrassView.SmoothedDynamicDensityScale, Tuning.MinDensityScale, 1.0f);
 }
 

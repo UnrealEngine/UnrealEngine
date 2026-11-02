@@ -604,13 +604,16 @@ struct FGridSampleGrassDynamicDensityTuning
 {
 	GENERATED_BODY()
 
+	// Avoid a near-instant density change as speed crosses the threshold.
+	static constexpr float MinSpeedRangeCmPerSec = 1000.0f;
+
 	/** Reduce generated instance density using automatic view speed. */
 	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density")
 	bool bEnabled = true;
 
 	/** Fraction of the global density retained at Full Speed. */
-	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.05, ClampMax = 1.0))
-	float MinDensityScale = 0.4f;
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.25, ClampMax = 1.0))
+	float MinDensityScale = 0.3f;
 
 	/**
 	 * View speed at which density starts to decrease, in cm/s.
@@ -619,20 +622,22 @@ struct FGridSampleGrassDynamicDensityTuning
 	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.0, ForceUnits = "cm/s"))
 	float StartSpeed = 3200.0f;
 
-	/**
-	 * View speed that targets Min Density Scale, in cm/s.
-	 * Unreal's world-space distance convention is 1 Unreal unit = 1 centimeter.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.0, ForceUnits = "cm/s"))
+	/** View speed that targets Min Density Scale, in cm/s.
+	 * Kept at least 1000 cm/s above Start Speed when settings are edited or loaded for rendering. */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 1000.0, ForceUnits = "cm/s"))
 	float FullSpeed = 7040.0f;
 
-	/** Seconds to ramp from full density to Min Density Scale. Zero changes immediately. */
-	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.0))
-	float RampDownSeconds = 0.15f;
+	/** Seconds to ramp from full density to Min Density Scale while speeding up. */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.01))
+	float RampDownSeconds = 0.1f;
 
-	/** Seconds to ramp from Min Density Scale to full density. Zero changes immediately. */
-	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.0))
-	float RampUpSeconds = 0.25f;
+	/** Seconds for recovery and for anticipating braking. Density is full again by Start Speed. */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.01))
+	float RampUpSeconds = 0.1f;
+
+	/** Smooths rising camera speed over this many seconds. Falling speed takes effect immediately. */
+	UPROPERTY(EditAnywhere, Category = "Performance|Dynamic Density", meta = (EditCondition = "bEnabled", ClampMin = 0.01, ClampMax = 2.0))
+	float SpeedSmoothingSeconds = 0.1f;
 
 	GRIDSAMPLEGRASS_API void Sanitize();
 };

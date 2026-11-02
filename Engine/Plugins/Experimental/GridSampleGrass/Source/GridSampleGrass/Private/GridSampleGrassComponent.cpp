@@ -1075,11 +1075,12 @@ bool FGridSampleGrassPerPlatformRings::SanitizeAll()
 void FGridSampleGrassDynamicDensityTuning::Sanitize()
 {
 	const FGridSampleGrassDynamicDensityTuning Defaults;
-	MinDensityScale = FMath::IsFinite(MinDensityScale) ? FMath::Clamp(MinDensityScale, 0.05f, 1.0f) : Defaults.MinDensityScale;
+	MinDensityScale = FMath::IsFinite(MinDensityScale) ? FMath::Clamp(MinDensityScale, 0.25f, 1.0f) : Defaults.MinDensityScale;
 	StartSpeed = FMath::IsFinite(StartSpeed) ? FMath::Max(StartSpeed, 0.0f) : Defaults.StartSpeed;
-	FullSpeed = FMath::Max(FMath::IsFinite(FullSpeed) ? FullSpeed : Defaults.FullSpeed, StartSpeed);
-	RampDownSeconds = FMath::IsFinite(RampDownSeconds) ? FMath::Max(RampDownSeconds, 0.0f) : Defaults.RampDownSeconds;
-	RampUpSeconds = FMath::IsFinite(RampUpSeconds) ? FMath::Max(RampUpSeconds, 0.0f) : Defaults.RampUpSeconds;
+	FullSpeed = FMath::Max(FMath::IsFinite(FullSpeed) ? FullSpeed : Defaults.FullSpeed, StartSpeed + MinSpeedRangeCmPerSec);
+	RampDownSeconds = FMath::IsFinite(RampDownSeconds) ? FMath::Max(RampDownSeconds, 0.01f) : Defaults.RampDownSeconds;
+	RampUpSeconds = FMath::IsFinite(RampUpSeconds) ? FMath::Max(RampUpSeconds, 0.01f) : Defaults.RampUpSeconds;
+	SpeedSmoothingSeconds = FMath::IsFinite(SpeedSmoothingSeconds) ? FMath::Clamp(SpeedSmoothingSeconds, 0.01f, 2.0f) : Defaults.SpeedSmoothingSeconds;
 }
 
 /** Defaults that make a freshly placed component render out of the box. */
