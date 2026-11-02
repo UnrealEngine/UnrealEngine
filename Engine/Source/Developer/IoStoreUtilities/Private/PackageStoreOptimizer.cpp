@@ -1381,6 +1381,22 @@ FIoBuffer FPackageStoreOptimizer::CreateScriptObjectsBuffer() const
 	return FIoBuffer(FIoBuffer::AssumeOwnership, ScriptObjectsArchive.ReleaseOwnership(), DataSize);
 }
 
+// UE59 xweb (Excavator w187 Z4): the chunk the runtime finds but never reads in Shipping. The runtime reads the table only for script import
+// debugging (AsyncLoading2.cpp, ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING: not in Shipping); IoDispatcher's HasPackageData() only
+// asks whether the chunk exists. Package output does not depend on the table (ProcessImports takes each script import's
+// FPackageObjectIndex::FromScriptPath; the table only decides the missing-import warning). An empty name batch is its count,
+// 0 (SaveNameBatch and LoadNameBatch stop there), then 0 objects: 8 bytes.
+FIoBuffer FPackageStoreOptimizer::CreateEmptyScriptObjectsBuffer()
+{
+	FLargeMemoryWriter ScriptObjectsArchive(0, true);
+	SaveNameBatch(TConstArrayView<FDisplayNameEntryId>(), ScriptObjectsArchive);
+	int32 NumScriptObjects = 0;
+	ScriptObjectsArchive << NumScriptObjects;
+
+	int64 DataSize = ScriptObjectsArchive.TotalSize();
+	return FIoBuffer(FIoBuffer::AssumeOwnership, ScriptObjectsArchive.ReleaseOwnership(), DataSize);
+}
+
 void FPackageStoreOptimizer::LoadScriptObjectsBuffer(const FIoBuffer& ScriptObjectsBuffer)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadScriptObjectsBuffer);

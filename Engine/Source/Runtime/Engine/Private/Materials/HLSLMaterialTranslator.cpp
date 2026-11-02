@@ -12169,6 +12169,12 @@ int32 FHLSLMaterialTranslator::GetHairColorFromMelanin(int32 Melanin, int32 Redn
 
 int32 FHLSLMaterialTranslator::DistanceToNearestSurface(int32 PositionArg, EPositionOrigin PositionOrigin)
 {
+	// w161 web engine (Docs/Plans/browser-port.md P6.1): WebGPU has no distance fields; the node reads as far from every
+	// surface (no gradient) there, so materials that use it for contact effects still compile
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && LegacyShaderPlatformToShaderFormat(Platform) == FName(TEXT("SF_WEBGPU_ES3_1")))
+	{
+		return Constant(1.0e6f);
+	}
 	if (ErrorUnlessPlatformSupports(FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields, TEXT("DistanceField")) == INDEX_NONE)
 	{
 		return INDEX_NONE;
@@ -12186,6 +12192,12 @@ int32 FHLSLMaterialTranslator::DistanceToNearestSurface(int32 PositionArg, EPosi
 
 int32 FHLSLMaterialTranslator::DistanceFieldGradient(int32 PositionArg, EPositionOrigin PositionOrigin)
 {
+	// w161 web engine (Docs/Plans/browser-port.md P6.1): WebGPU has no distance fields; the node reads as far from every
+	// surface (no gradient) there, so materials that use it for contact effects still compile
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && LegacyShaderPlatformToShaderFormat(Platform) == FName(TEXT("SF_WEBGPU_ES3_1")))
+	{
+		return Constant3(0.0f, 0.0f, 0.0f);
+	}
 	if (ErrorUnlessPlatformSupports(FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields, TEXT("DistanceField")) == INDEX_NONE)
 	{
 		return INDEX_NONE;

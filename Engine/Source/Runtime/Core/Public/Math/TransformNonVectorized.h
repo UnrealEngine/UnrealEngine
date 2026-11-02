@@ -561,7 +561,7 @@ public:
 	[[nodiscard]] inline TTransform<T> GetScaled(TVector<T> Scale) const;
 	[[nodiscard]] inline TVector<T> GetScaledAxis(EAxis::Type InAxis) const;
 	[[nodiscard]] inline TVector<T> GetUnitAxis(EAxis::Type InAxis) const;
-	[[nodiscard]] inline void Mirror(EAxis::Type MirrorAxis, EAxis::Type FlipAxis);
+	inline void Mirror(EAxis::Type MirrorAxis, EAxis::Type FlipAxis); // w161: [[nodiscard]] on a void function (newer clang rejects it)
 	[[nodiscard]] inline static TVector<T> GetSafeScaleReciprocal(const TVector<T>& InScale, FReal Tolerance = UE_SMALL_NUMBER);
 
 	// temp function for easy conversion

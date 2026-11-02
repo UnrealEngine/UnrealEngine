@@ -42,6 +42,7 @@ namespace atomic_queue {
 #	else
 		__asm__ __volatile__("isb");
 #	endif
+#elif defined(__wasm__) // w161: no pause instruction in WebAssembly
 #else
 #	error Implement this for your platform/architecture
 #endif
