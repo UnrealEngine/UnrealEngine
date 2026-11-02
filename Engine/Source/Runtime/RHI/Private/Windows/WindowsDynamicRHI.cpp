@@ -1466,10 +1466,15 @@ const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup)
 {
 	check(FApp::CanEverRender());
 
+	// UE 5.9 (WEB-4, the large-game web port 759eb6b): an imported RHI (-PlatformRHI=<platform>, e.g. HTML5's WebGPU RHI on Dawn) has no ES31_*
+	// alias module, so its own module name stands at ES3_1 (DLSS's NGXVulkanRHIPreInit asks at start-up and hit check(false)).
+	// GetOverrideRHI() is null unless -PlatformRHI names an imported RHI, and always null without ALLOW_OTHER_PLATFORM_CONFIG
+	const bool bImportedRHI = GetOverrideRHI() != nullptr;
+
 	if (GDynamicRHI)
 	{
 		check(!!GLoadedRHIModuleName);
-		return GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 ? GetES31ModuleName(GDynamicRHI->GetInterfaceType()) : GLoadedRHIModuleName;
+		return (GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 && !bImportedRHI) ? GetES31ModuleName(GDynamicRHI->GetInterfaceType()) : GLoadedRHIModuleName;
 	}
 	else
 	{
@@ -1483,7 +1488,7 @@ const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup)
 			FModuleManager::Get().UnloadModule(RHIModuleName);
 		}
 
-		return DesiredFeatureLevel == ERHIFeatureLevel::ES3_1 ? GetES31ModuleNameByString(RHIModuleName) : RHIModuleName;
+		return (DesiredFeatureLevel == ERHIFeatureLevel::ES3_1 && !bImportedRHI) ? GetES31ModuleNameByString(RHIModuleName) : RHIModuleName;
 	}
 }
 

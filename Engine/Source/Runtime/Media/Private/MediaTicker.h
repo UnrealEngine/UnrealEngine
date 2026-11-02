@@ -45,6 +45,11 @@ public:
 	virtual void AddTickable(const TSharedRef<IMediaTickable, ESPMode::ThreadSafe>& Tickable) override;
 	virtual void RemoveTickable(const TSharedRef<IMediaTickable, ESPMode::ThreadSafe>& Tickable) override;
 
+#if PLATFORM_HTML5
+	/** UE 5.9 (WEB-4): the web runs no ticker thread; the media module ticks the tickables on the game thread instead */
+	void TickOnGameThread() { TickTickables(); }
+#endif
+
 protected:
 
 	/** Tick all tickables. */

@@ -392,8 +392,8 @@ public:
 		return *this;
 	}
 
-#if PLATFORM_LINUX || PLATFORM_APPLE
-	// On Unix-like platforms, size_t is an unsigned long, whereas UE defines uint64 as unsigned long long,
+#if PLATFORM_LINUX || PLATFORM_APPLE || PLATFORM_HTML5
+	// On Unix-like platforms (and wasm64: UE 5.9 WEB-4, the large-game web port ff5ff7a), size_t is an unsigned long, whereas UE defines uint64 as unsigned long long,
 	// making the two types immiscible for template resolution. However, SSIZE_T is currently defined as
 	// int64 (see FGenericPlatformTypes) and so no special overload is required for that type.
 	inline FCbWriter& operator<<(SIZE_T Value)

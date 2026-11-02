@@ -223,6 +223,34 @@ namespace Chaos
 		}
 
 		/**
+		 * Excavator engine patch 0006: make sure at least NumFreeItems items are free, adding blocks as needed, and write one
+		 * byte per page of every added block so that the first allocations from it do not take its page faults. Existing
+		 * blocks, their free lists and the live items are unchanged; an added block is an ordinary empty block.
+		 * @param NumFreeItems - the number of free items to have after the call
+		 * @return the number of blocks added
+		 */
+		int32 ReserveFreeItemsTouched(int32 NumFreeItems)
+		{
+			int32 NumAdded = 0;
+			while (FreeCount < NumFreeItems)
+			{
+				FBlock& Block = AddBlock();
+				volatile uint8* const Bytes = reinterpret_cast<volatile uint8*>(Block.Begin);
+				const SIZE_T NumBytes = SIZE_T(PaddedItemSize) * SIZE_T(NumPerBlock);
+				for (SIZE_T Offset = 0; Offset < NumBytes; Offset += 4096)
+				{
+					Bytes[Offset] = 0;
+				}
+				if (NumBytes > 0)
+				{
+					Bytes[NumBytes - 1] = 0;
+				}
+				++NumAdded;
+			}
+			return NumAdded;
+		}
+
+		/**
 		 * Calculates the storage/overhead ratio of the pool. Larger items that have a size close to the alignment
 		 * boundary will be more efficient on space
 		 * @return Ratio of storage to overhead
