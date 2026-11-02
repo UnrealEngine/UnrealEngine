@@ -91,7 +91,7 @@ TSharedRef< FSlateStyleSet > FMegaMeshEditorUIStyle::Create()
 	Style->Set("LayerIcon", new IMAGE_PLUGIN_BRUSH_SVG("Icons/Layer_16", CoreStyleConstants::Icon16x16));
 
 	// Ban circle for fully disabled modifiers; a copy of the editor's Sequencer/Column_Widgets/SequencerMute.svg
-	Style->Set("ModifierDisabled", new SVG_PLUGIN_BRUSH("Icons/ModifierDisabled_16", Icon16x16));
+	Style->Set("ModifierDisabled", new IMAGE_PLUGIN_BRUSH_SVG("Icons/ModifierDisabled_16", CoreStyleConstants::Icon16x16));
 
 	Style->Set("VisibleAutoColor", FSlateColor(FLinearColor::Yellow));
 	Style->Set("VisibleColor", FSlateColor(FLinearColor::Green));
