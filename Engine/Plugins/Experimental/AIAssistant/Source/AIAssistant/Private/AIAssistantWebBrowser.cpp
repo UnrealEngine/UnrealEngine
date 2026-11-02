@@ -190,14 +190,14 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 					{
 						UE_LOGF(
 							LogAIAssistant, Display,
-							"Kept the assistant panel on its own site rather than load %ls", *Url);
+							"Kept the assistant panel on its own pages rather than load %ls", *Url);
 						LoadUrl(Url, EOpenBrowserMode::System);
 					}
 					else
 					{
 						UE_LOGF(
 							LogAIAssistant, Warning,
-							"Refused to load %ls in the assistant panel, which allows only the site of main_url %ls",
+							"Refused to load %ls in the assistant panel, which allows only pages under main_url %ls",
 							*Url, *BridgeConfig->MainUrl);
 					}
 					return true; // ..means block navigation in THIS browser

@@ -86,6 +86,26 @@ namespace UE::AIAssistant
 			}
 			return Url.Left(End);
 		}
+
+		// The page router can omit the directory's trailing slash.
+		bool IsInsideMainPageDirectory(const FString& MainUrl, const FString& Url)
+		{
+			const FString MainPath = FPlatformHttp::GetUrlPath(MainUrl);
+			int32 LastSlash = INDEX_NONE;
+			(void)MainPath.FindLastChar(TEXT('/'), LastSlash);
+			const FString Directory = MainPath.Left(LastSlash + 1);
+			const FString Path = FPlatformHttp::GetUrlPath(Url);
+			// A server can decode these characters and resolve the path outside the directory.
+			for (const TCHAR* Encoded : {TEXT("%2e"), TEXT("%2f"), TEXT("%5c")})
+			{
+				if (Path.Contains(Encoded, ESearchCase::IgnoreCase))
+				{
+					return false;
+				}
+			}
+			return Path.StartsWith(Directory, ESearchCase::CaseSensitive)
+				|| (Path + TEXT("/")).Equals(Directory, ESearchCase::CaseSensitive);
+		}
 	}
 
 	const FString ExternalAgentModeUrlParameter(TEXT("externalAgent"));
@@ -117,9 +137,14 @@ namespace UE::AIAssistant
 		const FString MainUrlBase = FPlatformHttp::GetUrlBase(Config.MainUrl);
 		bool bSameSite =
 			FPlatformHttp::GetUrlBase(Url).Equals(MainUrlBase, ESearchCase::IgnoreCase);
+		// A site can serve pages that other people write, so allow only the main page's directory.
 		// Outside the web, a URL's authority such as file://localhost spans a whole file system,
 		// so allow only the main page itself.
-		if (bSameSite && !FPlatformHttp::IsSecureProtocol(Config.MainUrl).IsSet())
+		if (bSameSite && FPlatformHttp::IsSecureProtocol(Config.MainUrl).IsSet())
+		{
+			bSameSite = IsInsideMainPageDirectory(Config.MainUrl, Url);
+		}
+		else if (bSameSite)
 		{
 			bSameSite = WithoutQueryOrFragment(Url).Equals(
 				WithoutQueryOrFragment(Config.MainUrl), ESearchCase::IgnoreCase);
