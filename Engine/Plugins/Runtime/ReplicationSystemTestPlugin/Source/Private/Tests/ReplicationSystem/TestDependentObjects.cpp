@@ -2381,8 +2381,11 @@ UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCircularDependencyI
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Fatal);
 		FTestEnsureScope SuppressEnsureScope;
 		Bridge->AddDependentObject(ServerObjects[ObjectCount - 1]->NetRefHandle, ServerObjects[0]->NetRefHandle);
-		UE_NET_ASSERT_EQ(SuppressEnsureScope.GetCount(), (DO_ENSURE ? 1 : 0));
 	}
+
+	// Verify the circular dependency wasn't created
+	const FNetRefHandleManager& NetRefHandleManager = Server->ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+	UE_NET_ASSERT_TRUE(NetRefHandleManager.GetDependentObjectParents(NetRefHandleManager.GetInternalIndex(ServerObjects[0]->NetRefHandle)).IsEmpty());
 }
 
 // Create a dependency chain with three objects. Mark dependent objects as not routed. All three objects should replicate.
@@ -3702,5 +3705,185 @@ UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, RandomScopeA
 UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, RandomScopeAndDependencyChanges) { TestRandomScopeAndDependencyChanges(true); }
 UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithHysteresisFixture, RandomScopeAndDependencyChangesWithoutUpdateOnRelevancyChange) { TestRandomScopeAndDependencyChanges(false); }
 UE_NET_TEST_FIXTURE(FTestDependentObjectChainWithoutHysteresisFixture, RandomScopeAndDependencyChangesWithoutUpdateOnRelevancyChange) { TestRandomScopeAndDependencyChanges(false); }
+
+// Dependent object links and creation dependency links form one graph. Links that would close a cycle in it are rejected.
+class FTestDependencyCycleFixture : public FTestDependentObjectHysteresisModeFixture
+{
+protected:
+	virtual bool IsObjectScopeHysteresisEnabled() const override { return false; }
+
+	const FNetRefHandleManager& GetNetRefHandleManager() const
+	{
+		return Server->ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+	}
+
+	bool HasCreationDependency(FNetRefHandle Parent, FNetRefHandle Child) const
+	{
+		const FNetRefHandleManager& NetRefHandleManager = GetNetRefHandleManager();
+		return NetRefHandleManager.GetCreationDependencies(NetRefHandleManager.GetInternalIndex(Child)).Contains(NetRefHandleManager.GetInternalIndex(Parent));
+	}
+
+	bool HasDependentObject(FNetRefHandle Parent, FNetRefHandle Dependent) const
+	{
+		const FNetRefHandleManager& NetRefHandleManager = GetNetRefHandleManager();
+		return NetRefHandleManager.GetDependentObjectParents(NetRefHandleManager.GetInternalIndex(Dependent)).Contains(NetRefHandleManager.GetInternalIndex(Parent));
+	}
+};
+
+// The writer reschedules an object behind its pending creation dependencies, which never terminates on a creation dependency cycle.
+UE_NET_TEST_FIXTURE(FTestDependencyCycleFixture, CreationDependencyCycleIsRejected)
+{
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UReplicatedTestObject* A = Server->CreateObject();
+	UReplicatedTestObject* B = Server->CreateObject();
+	UReplicatedTestObject* C = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(A->NetRefHandle, B->NetRefHandle);
+	Bridge->AddCreationDependencyLink(B->NetRefHandle, C->NetRefHandle);
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Fatal);
+		FTestEnsureScope EnsureScope;
+		Bridge->AddCreationDependencyLink(B->NetRefHandle, A->NetRefHandle);
+		Bridge->AddCreationDependencyLink(C->NetRefHandle, A->NetRefHandle);
+	}
+
+	UE_NET_ASSERT_TRUE(HasCreationDependency(A->NetRefHandle, B->NetRefHandle));
+	UE_NET_ASSERT_TRUE(HasCreationDependency(B->NetRefHandle, C->NetRefHandle));
+	UE_NET_ASSERT_FALSE_MSG(HasCreationDependency(B->NetRefHandle, A->NetRefHandle), "A direct creation dependency cycle must be rejected");
+	UE_NET_ASSERT_FALSE_MSG(HasCreationDependency(C->NetRefHandle, A->NetRefHandle), "An indirect creation dependency cycle must be rejected");
+
+	Server->UpdateAndSend({ Client });
+	for (const UReplicatedTestObject* Object : { A, B, C })
+	{
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Object->NetRefHandle));
+	}
+}
+
+// Without the rejected link, the dependent object follows its parent. With it, both objects stayed filtered out forever once the parent had started excluded.
+UE_NET_TEST_FIXTURE(FTestDependencyCycleFixture, CreationDependencyOnOwnDependentObjectIsRejected)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UReplicatedTestObject* Parent = Server->CreateObject();
+	UReplicatedTestObject* Dependent = Server->CreateObject();
+	ReplicationSystem->SetFilter(Dependent->NetRefHandle, NotRoutedFilterHandle);
+	Bridge->AddDependentObject(Parent->NetRefHandle, Dependent->NetRefHandle);
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Fatal);
+		FTestEnsureScope EnsureScope;
+		Bridge->AddCreationDependencyLink(Dependent->NetRefHandle, Parent->NetRefHandle);
+	}
+	UE_NET_ASSERT_FALSE(HasCreationDependency(Dependent->NetRefHandle, Parent->NetRefHandle));
+
+	const FNetObjectGroupHandle ParentGroup = CreateExclusionGroup(Parent->NetRefHandle, ENetFilterStatus::Disallow);
+	Server->UpdateAndSend({ Client });
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle));
+
+	ReplicationSystem->SetGroupFilterStatus(ParentGroup, ENetFilterStatus::Allow);
+	Server->UpdateAndSend({ Client });
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Parent->NetRefHandle));
+	UE_NET_ASSERT_TRUE_MSG(Client->IsResolvableNetRefHandle(Dependent->NetRefHandle), "Dependent object must replicate through its parent");
+}
+
+UE_NET_TEST_FIXTURE(FTestDependencyCycleFixture, DependentObjectOnOwnCreationDependentIsRejected)
+{
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UReplicatedTestObject* CreationParent = Server->CreateObject();
+	UReplicatedTestObject* Middle = Server->CreateObject();
+	UReplicatedTestObject* CreationChild = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(CreationParent->NetRefHandle, Middle->NetRefHandle);
+	Bridge->AddDependentObject(Middle->NetRefHandle, CreationChild->NetRefHandle);
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Fatal);
+		FTestEnsureScope EnsureScope;
+		Bridge->AddDependentObject(CreationChild->NetRefHandle, CreationParent->NetRefHandle);
+	}
+	UE_NET_ASSERT_FALSE_MSG(HasDependentObject(CreationChild->NetRefHandle, CreationParent->NetRefHandle), "A cycle through a creation dependency must be rejected");
+
+	Server->UpdateAndSend({ Client });
+	for (const UReplicatedTestObject* Object : { CreationParent, Middle, CreationChild })
+	{
+		UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(Object->NetRefHandle));
+	}
+}
+
+// A creation dependency closing a cycle on a replicating dependent object chain used to filter out the chain for good.
+UE_NET_TEST_FIXTURE(FTestDependencyCycleFixture, ClosingCycleOnDependentObjectChainIsRejected)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	UReplicatedTestObject* Root = Server->CreateObject();
+	UReplicatedTestObject* Dependent = Server->CreateObject();
+	UReplicatedTestObject* DependentOfDependent = Server->CreateObject();
+	ReplicationSystem->SetFilter(Dependent->NetRefHandle, NotRoutedFilterHandle);
+	ReplicationSystem->SetFilter(DependentOfDependent->NetRefHandle, NotRoutedFilterHandle);
+	Bridge->AddDependentObject(Root->NetRefHandle, Dependent->NetRefHandle);
+	Bridge->AddDependentObject(Dependent->NetRefHandle, DependentOfDependent->NetRefHandle);
+	const FNetObjectGroupHandle RootGroup = CreateExclusionGroup(Root->NetRefHandle, ENetFilterStatus::Allow);
+
+	Server->UpdateAndSend({ Client });
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Fatal);
+		FTestEnsureScope EnsureScope;
+		Bridge->AddCreationDependencyLink(DependentOfDependent->NetRefHandle, Dependent->NetRefHandle);
+	}
+	UE_NET_ASSERT_FALSE(HasCreationDependency(DependentOfDependent->NetRefHandle, Dependent->NetRefHandle));
+
+	for (const ENetFilterStatus RootStatus : { ENetFilterStatus::Allow, ENetFilterStatus::Disallow, ENetFilterStatus::Allow })
+	{
+		ReplicationSystem->SetGroupFilterStatus(RootGroup, RootStatus);
+		Server->UpdateAndSend({ Client });
+		const bool bExpectInScope = RootStatus == ENetFilterStatus::Allow;
+		for (const UReplicatedTestObject* Object : { Root, Dependent, DependentOfDependent })
+		{
+			UE_NET_ASSERT_EQ_MSG(Client->IsResolvableNetRefHandle(Object->NetRefHandle), bExpectInScope, "The chain must follow its root");
+		}
+	}
+}
+
+// Each layer is a diamond, so the number of paths from the top doubles per layer. The cycle check must visit each object once.
+UE_NET_TEST_FIXTURE(FTestDependencyCycleFixture, CycleCheckIsLinearInDiamondChain)
+{
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+
+	constexpr int32 LayerCount = 40;
+	UReplicatedTestObject* Top = Server->CreateObject();
+	UReplicatedTestObject* Bottom = Top;
+	for (int32 LayerIt = 0; LayerIt < LayerCount; ++LayerIt)
+	{
+		UReplicatedTestObject* Left = Server->CreateObject();
+		UReplicatedTestObject* Right = Server->CreateObject();
+		UReplicatedTestObject* Join = Server->CreateObject();
+		Bridge->AddDependentObject(Bottom->NetRefHandle, Left->NetRefHandle);
+		Bridge->AddDependentObject(Bottom->NetRefHandle, Right->NetRefHandle);
+		Bridge->AddDependentObject(Left->NetRefHandle, Join->NetRefHandle);
+		Bridge->AddDependentObject(Right->NetRefHandle, Join->NetRefHandle);
+		Bottom = Join;
+	}
+
+	// NewRoot needs a parent so the check walks the whole chain instead of taking the early out.
+	UReplicatedTestObject* NewRootParent = Server->CreateObject();
+	UReplicatedTestObject* NewRoot = Server->CreateObject();
+	Bridge->AddDependentObject(NewRootParent->NetRefHandle, NewRoot->NetRefHandle);
+	Bridge->AddDependentObject(NewRoot->NetRefHandle, Top->NetRefHandle);
+	UE_NET_ASSERT_TRUE(HasDependentObject(NewRoot->NetRefHandle, Top->NetRefHandle));
+
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Fatal);
+		FTestEnsureScope EnsureScope;
+		Bridge->AddDependentObject(Bottom->NetRefHandle, Top->NetRefHandle);
+		Bridge->AddCreationDependencyLink(Bottom->NetRefHandle, Top->NetRefHandle);
+	}
+	UE_NET_ASSERT_FALSE(HasDependentObject(Bottom->NetRefHandle, Top->NetRefHandle));
+	UE_NET_ASSERT_FALSE(HasCreationDependency(Bottom->NetRefHandle, Top->NetRefHandle));
+}
 
 }

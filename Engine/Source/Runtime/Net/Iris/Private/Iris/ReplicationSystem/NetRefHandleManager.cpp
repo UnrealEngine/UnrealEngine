@@ -141,6 +141,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 		InitNetBitArray(&ObjectsWithCreationDependencies);
 		InitNetBitArray(&ObjectsWithDirtyCreationDependencies);
 		InitNetBitArray(&ObjectsWithDependentObjectsInternalIndices);
+		InitNetBitArray(&VisitedDependencyObjects);
 		InitNetBitArray(&DestroyedStartupObjectInternalIndices);
 		InitNetBitArray(&WantToBeDormantInternalIndices);
 		InitNetBitArray(&ObjectsWithPreUpdate);
@@ -1070,7 +1071,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	checkf(DependentParentObjectArray.Find(ParentInternalIndex) == INDEX_NONE, TEXT("FNetRefHandleManager::AddDependentObject: Child: %s already dependent of Parent: %s but not the inverse."), *PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle));
 
 	// Make sure adding this dependency wouldn't create a circular dependency chain.
-	if (AddingDependencyWouldCreateCircularDependency(ParentInternalIndex, DependentObjectInternalIndex))
+	if (IsReachableThroughDependencies(DependentObjectInternalIndex, ParentInternalIndex))
 	{
 		UE_LOGF(LogIris, Warning, "FNetRefHandleManager::AddDependentObject: Child: %ls has an implicit or direct dependency on Parent: %ls. Denying circular dependency.", *PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle));
 		ensureMsgf(false, TEXT("FNetRefHandleManager::AddDependentObject: Child: %s has an implicit or direct dependency on Parent: %s. Denying circular dependency."), *PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle));
@@ -1139,6 +1140,13 @@ bool FNetRefHandleManager::InternalAddCreationDependency(FInternalNetRefIndex Pa
 	{
 		UE_LOGF(LogIris, Error, "AddCreationDependency only works on RootObjects. Parent: %ls | Child: %ls", *PrintObjectFromIndex(ParentIndex), *PrintObjectFromIndex(ChildIndex));
 		ensureMsgf(false, TEXT("AddCreationDependency not supported on subobjects"));
+		return false;
+	}
+
+	if (!GetCreationDependents(ParentIndex).Contains(ChildIndex) && IsReachableThroughDependencies(ChildIndex, ParentIndex))
+	{
+		UE_LOGF(LogIris, Warning, "AddCreationDependency: Child: %ls has an implicit or direct dependency on Parent: %ls. Denying circular dependency.", *PrintObjectFromIndex(ChildIndex), *PrintObjectFromIndex(ParentIndex));
+		ensureMsgf(false, TEXT("AddCreationDependency: Child: %s has an implicit or direct dependency on Parent: %s. Denying circular dependency."), *PrintObjectFromIndex(ChildIndex), *PrintObjectFromIndex(ParentIndex));
 		return false;
 	}
 
@@ -1346,34 +1354,63 @@ void FNetRefHandleManager::RemoveDependentObject(FNetRefHandle ParentHandle, FNe
 	InternalRemoveDependentObject(ParentInternalIndex, DependentInternalIndex);
 }
 
-bool FNetRefHandleManager::AddingDependencyWouldCreateCircularDependency(FInternalNetRefIndex ParentInternalIndex, FInternalNetRefIndex DependentInternalIndex) const
+bool FNetRefHandleManager::IsReachableThroughDependencies(FInternalNetRefIndex FromIndex, FInternalNetRefIndex ToIndex) const
 {
-	TArray<FInternalNetRefIndex, TInlineAllocator<64>> DependentObjects;
-	DependentObjects.Push(DependentInternalIndex);
-
-	do 
+	if (FromIndex == ToIndex)
 	{
-		if (const FInternalNetRefIndex ObjectIndex = DependentObjects.Pop(EAllowShrinking::No))
-		{
-			if (ObjectsWithDependentObjectsInternalIndices.GetBit(ObjectIndex))
-			{
-				TConstArrayView<FDependentObjectInfo> DependentObjectInfos = GetDependentObjectInfos(ObjectIndex);
-				DependentObjects.Reserve(DependentObjects.Num() + DependentObjectInfos.Num());
-				for (const FDependentObjectInfo& DependentObjectInfo : DependentObjectInfos)
-				{
-					if (DependentObjectInfo.NetRefIndex == ParentInternalIndex)
-					{
-						return true;
-					}
+		return true;
+	}
 
-					DependentObjects.Add(DependentObjectInfo.NetRefIndex);
-				}
+	const bool bFromHasDependents = ObjectsWithDependentObjectsInternalIndices.GetBit(FromIndex) || ObjectsWithCreationDependents.GetBit(FromIndex);
+	const bool bToHasParents = DependentObjectInternalIndices.GetBit(ToIndex) || ObjectsWithCreationDependencies.GetBit(ToIndex);
+	if (!bFromHasDependents || !bToHasParents)
+	{
+		return false;
+	}
+
+	// Only objects with dependents are stored, as the others cannot lead to ToIndex.
+	TArray<FInternalNetRefIndex, TInlineAllocator<64>> VisitedObjects;
+	VisitedObjects.Add(FromIndex);
+	VisitedDependencyObjects.SetBit(FromIndex);
+
+	bool bIsReachable = false;
+	auto VisitObject = [this, ToIndex, &VisitedObjects, &bIsReachable](FInternalNetRefIndex ObjectIndex)
+	{
+		if (ObjectIndex == ToIndex)
+		{
+			bIsReachable = true;
+		}
+		else if (!VisitedDependencyObjects.GetBit(ObjectIndex) && (ObjectsWithDependentObjectsInternalIndices.GetBit(ObjectIndex) || ObjectsWithCreationDependents.GetBit(ObjectIndex)))
+		{
+			VisitedDependencyObjects.SetBit(ObjectIndex);
+			VisitedObjects.Add(ObjectIndex);
+		}
+	};
+
+	for (int32 VisitIt = 0; VisitIt < VisitedObjects.Num() && !bIsReachable; ++VisitIt)
+	{
+		const FInternalNetRefIndex ObjectIndex = VisitedObjects[VisitIt];
+
+		if (ObjectsWithDependentObjectsInternalIndices.GetBit(ObjectIndex))
+		{
+			for (const FDependentObjectInfo& DependentObjectInfo : GetDependentObjectInfos(ObjectIndex))
+			{
+				VisitObject(DependentObjectInfo.NetRefIndex);
 			}
 		}
-	}
-	while (!DependentObjects.IsEmpty());
 
-	return false;
+		for (const FInternalNetRefIndex CreationDependentIndex : GetCreationDependents(ObjectIndex))
+		{
+			VisitObject(CreationDependentIndex);
+		}
+	}
+
+	for (const FInternalNetRefIndex ObjectIndex : VisitedObjects)
+	{
+		VisitedDependencyObjects.ClearBit(ObjectIndex);
+	}
+
+	return bIsReachable;
 }
 
 void FNetRefHandleManager::SetIsDebugObject(FNetRefHandle Handle)

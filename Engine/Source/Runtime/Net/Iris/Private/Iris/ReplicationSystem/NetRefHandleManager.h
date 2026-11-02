@@ -524,7 +524,8 @@ private:
 
 	void InternalRemoveDependentObject(FInternalNetRefIndex ParentInternalIndex, FInternalNetRefIndex DependentInternalIndex, ERemoveDependentObjectFlags Flags = ERemoveDependentObjectFlags::All);
 	void InternalRemoveAllDependencies(FInternalNetRefIndex DependentInternalIndex);
-	bool AddingDependencyWouldCreateCircularDependency(FInternalNetRefIndex ParentInternalIndex, FInternalNetRefIndex DependentInternalIndex) const;
+	/** Returns true if ToIndex can be reached from FromIndex by following dependent object and creation dependent links. Adding a link from ToIndex to FromIndex would then create a cycle. */
+	bool IsReachableThroughDependencies(FInternalNetRefIndex FromIndex, FInternalNetRefIndex ToIndex) const;
 
 	/**
 	 * Grow the NetObjectLists to fit more internal indexes.
@@ -611,6 +612,9 @@ private:
 
 	// Bitset containing all internal indices that have dependentObjects
 	FNetBitArray ObjectsWithDependentObjectsInternalIndices;
+
+	// Scratch visited set for IsReachableThroughDependencies. All bits are cleared between calls.
+	mutable FNetBitArray VisitedDependencyObjects;
 
 	// Bitset marking internal indices of static objects that are permanently destroyed
 	// We use this for special scoping
