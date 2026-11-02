@@ -20,7 +20,6 @@ static void FillPrimitiveRayTracingData(FRayTracingSceneExtension::FPrimitiveRay
 	OutPrimitiveRayTracingData.bRetainWhileHidden = SceneProxy->CastsHiddenShadow() || SceneProxy->AffectsIndirectLightingWhileHidden();
 	OutPrimitiveRayTracingData.bIsVisibleInSceneCaptures = !SceneProxy->IsHiddenInSceneCapture();
 	OutPrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly = SceneProxy->IsVisibleInSceneCaptureOnly();
-	OutPrimitiveRayTracingData.bReverseCulling = SceneProxy->IsCullingReversedByComponent();
 	OutPrimitiveRayTracingData.LightingChannelMask = SceneProxy->GetLightingChannelMask();
 	OutPrimitiveRayTracingData.bHasRayTracingRepresentation = SceneProxy->HasRayTracingRepresentation();
 	OutPrimitiveRayTracingData.RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
@@ -59,7 +58,6 @@ void FRayTracingSceneExtension::CheckPrimitiveRayTracingData(FPersistentPrimitiv
 	check(PrimitiveRayTracingData.bRetainWhileHidden == (SceneProxy->CastsHiddenShadow() || SceneProxy->AffectsIndirectLightingWhileHidden()));
 	check(PrimitiveRayTracingData.bIsVisibleInSceneCaptures == !SceneProxy->IsHiddenInSceneCapture());
 	check(PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly == SceneProxy->IsVisibleInSceneCaptureOnly());
-	check(PrimitiveRayTracingData.bReverseCulling == SceneProxy->IsCullingReversedByComponent());
 	check(PrimitiveRayTracingData.LightingChannelMask == SceneProxy->GetLightingChannelMask());
 	check(PrimitiveRayTracingData.bHasRayTracingRepresentation == SceneProxy->HasRayTracingRepresentation());
 	check(PrimitiveRayTracingData.ProxyGeometryType == SceneProxy->GetRayTracingProxyType());

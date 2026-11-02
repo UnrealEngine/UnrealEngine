@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "RayTracingGeometryInstance.h"
 #include "MeshPassProcessor.h"
 #include "SpanAllocator.h"
 
@@ -16,23 +17,30 @@ class FViewUniformShaderParameters;
 struct FRayTracingCachedMeshCommandFlags
 {
 	FRayTracingCachedMeshCommandFlags()
-	{	
+	{
 		Data = 0;
 
 		bAllSegmentsOpaque = true;
+		bAnySegmentsOpaque = false;
+		bAnySegmentsAlphaMasked = false;
+		bAnySegmentsDitherMasked = false;
+		bAllSegmentsTranslucent = true;
+		bAnySegmentsTranslucent = false;
 		bAllSegmentsCastShadow = true;
 		bAnySegmentsCastShadow = false;
+		bAnySegmentsOpaqueCastShadow = false;
+		bAnySegmentsAlphaMaskedCastShadow = false;
+		bAnySegmentsDitherMaskedCastShadow = false;
+		bAnySegmentsTranslucentCastShadow = false;
 		bAnySegmentsDecal = false;
 		bAllSegmentsDecal = true;
 		bTwoSided = false;
 		bIsSky = false;
-		bAllSegmentsTranslucent = true;
 	}
 
 	bool operator==(const FRayTracingCachedMeshCommandFlags& Other) const
 	{
-		return CachedMeshCommandHash == Other.CachedMeshCommandHash &&
-			Data == Other.Data;
+		return CachedMeshCommandHash == Other.CachedMeshCommandHash && Data == Other.Data;
 	}
 
 	bool operator!=(const FRayTracingCachedMeshCommandFlags& Other) const
@@ -50,20 +58,34 @@ struct FRayTracingCachedMeshCommandFlags
 	{
 		struct
 		{
-			uint8 InstanceMask;
 			bool bAllSegmentsOpaque : 1;
+			bool bAnySegmentsOpaque : 1;
+			bool bAnySegmentsAlphaMasked : 1; // doesn't include dither masked since path tracing and lightmap tracing handle those differently
+			bool bAnySegmentsDitherMasked : 1;
+			bool bAllSegmentsTranslucent : 1;
+			bool bAnySegmentsTranslucent : 1;
 			bool bAllSegmentsCastShadow : 1;
 			bool bAnySegmentsCastShadow : 1;
+			bool bAnySegmentsOpaqueCastShadow : 1;
+			bool bAnySegmentsAlphaMaskedCastShadow : 1; // doesn't include dither masked since path tracing and lightmap tracing handle those differently
+			bool bAnySegmentsDitherMaskedCastShadow : 1;
+			bool bAnySegmentsTranslucentCastShadow : 1;
 			bool bAnySegmentsDecal : 1;
 			bool bAllSegmentsDecal : 1;
 			bool bTwoSided : 1;
 			bool bIsSky : 1;
-			bool bAllSegmentsTranslucent : 1;
 			UE_DEPRECATED(6.0, "Per-command reverse culling flag is no longer supported in ray tracing.")
 			bool bAllSegmentsReverseCulling : 1;
 		};
 		uint32 Data;
 	};
+};
+static_assert(sizeof(FRayTracingCachedMeshCommandFlags) <= 16, "Increasing the size of FRayTracingCachedMeshCommandFlags will negatively affect performance of ray tracing instance gathering.");
+
+struct FRayTracingInstanceMaskAndFlags
+{
+	uint8 Mask = 0;
+	ERayTracingInstanceFlags Flags = ERayTracingInstanceFlags::None;
 };
 
 class FRayTracingMeshCommand
@@ -74,14 +96,14 @@ public:
 
 	uint32 MaterialShaderIndex = UINT_MAX;
 	uint32 GeometrySegmentIndex = UINT_MAX;
-	uint8 InstanceMask = 0xFF;
 
 	bool bCastRayTracedShadows : 1 = true;
 	bool bOpaque : 1 = true;
 	bool bAlphaMasked : 1 = false;
+	bool bDitherMasked : 1 = false;
+	bool bIsTranslucent : 1 = false;
 	bool bDecal : 1 = false;
 	bool bIsSky : 1 = false;
-	bool bIsTranslucent : 1 = false;
 	bool bTwoSided : 1 = false;
 	UE_DEPRECATED(6.0, "Per-command reverse culling flag is no longer supported in ray tracing.")
 	bool bReverseCulling : 1 = false;
