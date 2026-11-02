@@ -83,30 +83,40 @@ IMAGECORE_API EPixelFormat FImageCoreUtils::GetPixelFormatForRawImageFormat(ERaw
 	}
 }
 
-	// ETextureSourceFormat and ERawImageFormat::Type are one-to-one :
+// ImageCore cannot include Engine/TextureDefines.h; see FImageCoreUtils::Private::TextureSourceFormat.
+namespace TSF = FImageCoreUtils::Private::TextureSourceFormat;
+
+// Same as UE::TextureDefines::IsHDR(ETextureSourceFormat).
+static bool IsHDRTextureSourceFormat(ETextureSourceFormat Format)
+{
+	return (Format == TSF::BGRE8 || Format == TSF::RGBA16F || Format == TSF::RGBA32F || Format == TSF::R16F || Format == TSF::R32F);
+}
+
+// ETextureSourceFormat and ERawImageFormat::Type are one-to-one :
 IMAGECORE_API ERawImageFormat::Type FImageCoreUtils::ConvertToRawImageFormat(ETextureSourceFormat Format)
 {
-	switch(Format)
+	// ETextureSourceFormat is only forward declared here ; switch on its underlying type
+	switch((int)Format)
 	{
-	case TSF_G8: return ERawImageFormat::G8;
-	case TSF_BGRA8: return ERawImageFormat::BGRA8;
-	case TSF_BGRE8: return ERawImageFormat::BGRE8;
-	case TSF_RGBA16: return ERawImageFormat::RGBA16;
-	case TSF_RGBA16F: return ERawImageFormat::RGBA16F;
+	case TSF::G8: return ERawImageFormat::G8;
+	case TSF::BGRA8: return ERawImageFormat::BGRA8;
+	case TSF::BGRE8: return ERawImageFormat::BGRE8;
+	case TSF::RGBA16: return ERawImageFormat::RGBA16;
+	case TSF::RGBA16F: return ERawImageFormat::RGBA16F;
 
-	case TSF_G16: return ERawImageFormat::G16;
-	case TSF_RGBA32F: return ERawImageFormat::RGBA32F;
-	case TSF_R16F: return ERawImageFormat::R16F;
-	case TSF_R32F: return ERawImageFormat::R32F;
+	case TSF::G16: return ERawImageFormat::G16;
+	case TSF::RGBA32F: return ERawImageFormat::RGBA32F;
+	case TSF::R16F: return ERawImageFormat::R16F;
+	case TSF::R32F: return ERawImageFormat::R32F;
 
 	// these are mapped to TSF_BGRA8/TSF_BGRE8 on load, so the runtime will never see them :
-	case TSF_RGBA8_DEPRECATED:
-	case TSF_RGBE8_DEPRECATED:
+	case TSF::RGBA8_DEPRECATED:
+	case TSF::RGBE8_DEPRECATED:
 		UE_LOGF(LogImageCoreUtils, Warning,"Deprecated format in ConvertToRawImageFormat not supported.");
 		return ERawImageFormat::Invalid;
 
 	default:
-	case TSF_Invalid:
+	case TSF::Invalid:
 		check(0);
 		return ERawImageFormat::Invalid;
 	}
@@ -116,19 +126,19 @@ IMAGECORE_API ETextureSourceFormat FImageCoreUtils::ConvertToTextureSourceFormat
 {
 	switch(Format)
 	{
-	case ERawImageFormat::G8:    return TSF_G8;
-	case ERawImageFormat::BGRA8: return TSF_BGRA8;
-	case ERawImageFormat::BGRE8: return TSF_BGRE8;
-	case ERawImageFormat::RGBA16:  return TSF_RGBA16;
-	case ERawImageFormat::RGBA16F: return TSF_RGBA16F;
-	case ERawImageFormat::RGBA32F: return TSF_RGBA32F;
-	case ERawImageFormat::G16: return TSF_G16;
-	case ERawImageFormat::R16F:	return TSF_R16F;
-	case ERawImageFormat::R32F:	return TSF_R32F;
+	case ERawImageFormat::G8:    return TSF::G8;
+	case ERawImageFormat::BGRA8: return TSF::BGRA8;
+	case ERawImageFormat::BGRE8: return TSF::BGRE8;
+	case ERawImageFormat::RGBA16:  return TSF::RGBA16;
+	case ERawImageFormat::RGBA16F: return TSF::RGBA16F;
+	case ERawImageFormat::RGBA32F: return TSF::RGBA32F;
+	case ERawImageFormat::G16: return TSF::G16;
+	case ERawImageFormat::R16F:	return TSF::R16F;
+	case ERawImageFormat::R32F:	return TSF::R32F;
 	
 	default:
 		check(0);
-		return TSF_Invalid;
+		return TSF::Invalid;
 	}
 }
 
@@ -182,22 +192,22 @@ IMAGECORE_API ETextureSourceFormat FImageCoreUtils::GetCommonSourceFormat(ETextu
 	// TSF_BGRE8 -> TSF_RGBA32F
 	// the function returns the lowest possible parent node for two input nodes
 
-	switch (Format1)
+	switch ((int)Format1)
 	{
-	case TSF_G8:
-		return !UE::TextureDefines::IsHDR(Format2) ? Format2 : TSF_RGBA32F;
-	case TSF_G16:
-	case TSF_BGRA8:
-		return Format2 == TSF_G8 ? Format1 : !UE::TextureDefines::IsHDR(Format2) ? TSF_RGBA16 : TSF_RGBA32F;
-	case TSF_RGBA16:
-		return !UE::TextureDefines::IsHDR(Format2) ? Format1 : TSF_RGBA32F;
-	case TSF_R16F:
-		return Format2 == TSF_R32F || Format2 == TSF_RGBA16F ? Format2 : TSF_RGBA32F;
-	case TSF_R32F:
-	case TSF_RGBA16F:
-		return Format2 == TSF_R16F ? Format1 : TSF_RGBA32F;
+	case TSF::G8:
+		return !IsHDRTextureSourceFormat(Format2) ? Format2 : TSF::RGBA32F;
+	case TSF::G16:
+	case TSF::BGRA8:
+		return Format2 == TSF::G8 ? Format1 : !IsHDRTextureSourceFormat(Format2) ? TSF::RGBA16 : TSF::RGBA32F;
+	case TSF::RGBA16:
+		return !IsHDRTextureSourceFormat(Format2) ? Format1 : TSF::RGBA32F;
+	case TSF::R16F:
+		return Format2 == TSF::R32F || Format2 == TSF::RGBA16F ? Format2 : TSF::RGBA32F;
+	case TSF::R32F:
+	case TSF::RGBA16F:
+		return Format2 == TSF::R16F ? Format1 : TSF::RGBA32F;
 	default:
-		return TSF_RGBA32F;
+		return TSF::RGBA32F;
 	}
 }
 

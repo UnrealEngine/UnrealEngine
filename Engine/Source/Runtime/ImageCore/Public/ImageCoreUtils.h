@@ -7,19 +7,39 @@ ImageCoreUtils.h: Image utility functions.
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/TextureDefines.h"
 #include "ImageCore.h"
 #include "PixelFormat.h"
 #include "UObject/NameTypes.h"
 
-// ImageCore Module does not use Engine, but it can see TextureDefines
-// do not use Engine functions here
-// 
 // keep the ImageCore.h includes as minimal as possible
 // put any functions that need more headers here
 
+enum ETextureSourceFormat : int;
+
 namespace FImageCoreUtils
 {
+	namespace Private
+	{
+		// ImageCore cannot include TextureDefines.h.
+		// This is a copy of the ETextureSourceFormat values needed by ImageCore.
+		// These values are serialized and never change. Engine asserts that these values match.
+		namespace TextureSourceFormat
+		{
+			inline constexpr ETextureSourceFormat Invalid = (ETextureSourceFormat)0;
+			inline constexpr ETextureSourceFormat G8 = (ETextureSourceFormat)1;
+			inline constexpr ETextureSourceFormat BGRA8 = (ETextureSourceFormat)2;
+			inline constexpr ETextureSourceFormat BGRE8 = (ETextureSourceFormat)3;
+			inline constexpr ETextureSourceFormat RGBA16 = (ETextureSourceFormat)4;
+			inline constexpr ETextureSourceFormat RGBA16F = (ETextureSourceFormat)5;
+			inline constexpr ETextureSourceFormat RGBA8_DEPRECATED = (ETextureSourceFormat)6;
+			inline constexpr ETextureSourceFormat RGBE8_DEPRECATED = (ETextureSourceFormat)7;
+			inline constexpr ETextureSourceFormat G16 = (ETextureSourceFormat)8;
+			inline constexpr ETextureSourceFormat RGBA32F = (ETextureSourceFormat)9;
+			inline constexpr ETextureSourceFormat R16F = (ETextureSourceFormat)10;
+			inline constexpr ETextureSourceFormat R32F = (ETextureSourceFormat)11;
+		}
+	}
+
 	// IsImageImportPossible returns false if the image dimensions are not supported to import
 	//	if this function returns true, image import might still fail due to further constraints
 	//	(this constraint is weaker than the one actually required)
@@ -61,3 +81,7 @@ namespace FImageCoreUtils
 	//	often there is no good match
 	IMAGECORE_API ERawImageFormat::Type GetRawImageFormatForPixelFormat(EPixelFormat PF);
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Engine/TextureDefines.h"
+#endif

@@ -1,7 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/TextureDefines.h"
+#include "ImageCoreUtils.h"
 #include "PixelFormat.h"
+
+// ImageCore cannot see TextureDefines.h and keeps its own copy of the ETextureSourceFormat values.
+namespace ImageCoreTSF = FImageCoreUtils::Private::TextureSourceFormat;
+static_assert(ImageCoreTSF::Invalid == TSF_Invalid);
+static_assert(ImageCoreTSF::G8 == TSF_G8);
+static_assert(ImageCoreTSF::BGRA8 == TSF_BGRA8);
+static_assert(ImageCoreTSF::BGRE8 == TSF_BGRE8);
+static_assert(ImageCoreTSF::RGBA16 == TSF_RGBA16);
+static_assert(ImageCoreTSF::RGBA16F == TSF_RGBA16F);
+static_assert(ImageCoreTSF::RGBA8_DEPRECATED == TSF_RGBA8_DEPRECATED);
+static_assert(ImageCoreTSF::RGBE8_DEPRECATED == TSF_RGBE8_DEPRECATED);
+static_assert(ImageCoreTSF::G16 == TSF_G16);
+static_assert(ImageCoreTSF::RGBA32F == TSF_RGBA32F);
+static_assert(ImageCoreTSF::R16F == TSF_R16F);
+static_assert(ImageCoreTSF::R32F == TSF_R32F);
+static_assert(TSF_MAX == 12, "Add new ETextureSourceFormat values to FImageCoreUtils::Private::TextureSourceFormat");
 
 //
 //	Texture source format information.
