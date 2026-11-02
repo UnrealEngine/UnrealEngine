@@ -135,6 +135,7 @@ namespace StochasticLighting
 		FRDGTextureUAVRef DownsampledWorldNormal2x2UAV = nullptr;
 		FRDGTextureUAVRef LumenTileBitmaskUAV = nullptr;
 		FRDGTextureUAVRef MegaLightsTileBitmaskUAV = nullptr;
+		FRDGTextureUAVRef SubstrateTileBitmaskUAV = nullptr;
 		FRDGTextureUAVRef EncodedHistoryScreenCoordUAV = nullptr;
 		FRDGTextureUAVRef LumenPackedPixelDataUAV = nullptr;
 		FRDGTextureUAVRef MegaLightsPackedPixelDataUAV = nullptr;

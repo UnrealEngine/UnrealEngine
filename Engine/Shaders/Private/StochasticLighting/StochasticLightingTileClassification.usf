@@ -15,6 +15,8 @@
 #include "StochasticLightingUpsample.ush"
 #include "StochasticLightingCommon.ush"
 
+#ifdef StochasticLightingTileClassificationMarkCS
+
 MAX_OCCUPANCY
 
 #define DOWNSAMPLE_FACTOR	2
@@ -40,6 +42,7 @@ RWTexture2D<float4> RWNormalTexture;
 RWTexture2D<uint> RWClosureTexture;
 RWTexture2DArray<uint> RWLumenTileBitmask;
 RWTexture2D<uint> RWMegaLightsTileBitmask;
+RWTexture2D<uint> RWSubstrateTileBitmask;
 RWTexture2D<uint2> RWEncodedHistoryScreenCoord;
 RWTexture2DArray<uint> RWLumenPackedPixelData;
 RWTexture2D<uint> RWMegaLightsPackedPixelData;
@@ -80,57 +83,74 @@ RWTexture2D<float> RWDownsampledSceneDepth2x2;
 RWTexture2D<UNORM float3> RWDownsampledWorldNormal2x1;
 RWTexture2D<UNORM float3> RWDownsampledWorldNormal2x2;
 
-groupshared float SharedSceneDepth2x1[THREADGROUP_SIZE_Y + 2][THREADGROUP_SIZE_X / 2 + 2];
-groupshared float3 SharedEncodedNormal2x1[THREADGROUP_SIZE_Y + 2][THREADGROUP_SIZE_X / 2 + 2];
-groupshared float SharedSceneDepth2x2[THREADGROUP_SIZE_Y / 2 + 2][THREADGROUP_SIZE_X / 2 + 2];
-groupshared float3 SharedEncodedNormal2x2[THREADGROUP_SIZE_Y / 2 + 2][THREADGROUP_SIZE_X / 2 + 2];
+groupshared float SharedTranslatedWorldPositionX2x1[THREADGROUP_SIZE_Y + 2][THREADGROUP_SIZE_X / 2 + 2];
+groupshared float SharedNormalX2x1[THREADGROUP_SIZE_Y + 2][THREADGROUP_SIZE_X / 2 + 2];
+groupshared float2 SharedTranslatedWorldPositionYZ2x1[THREADGROUP_SIZE_Y + 2][THREADGROUP_SIZE_X / 2 + 2];
+groupshared float2 SharedNormalYZ2x1[THREADGROUP_SIZE_Y + 2][THREADGROUP_SIZE_X / 2 + 2];
 
-void StoreDepthToCache(uint2 SharedCoord, const uint2 DownsampleFactor, float Depth)
+groupshared float SharedTranslatedWorldPositionX2x2[THREADGROUP_SIZE_Y / 2 + 2][THREADGROUP_SIZE_X / 2 + 2];
+groupshared float SharedNormalX2x2[THREADGROUP_SIZE_Y / 2 + 2][THREADGROUP_SIZE_X / 2 + 2];
+groupshared float2 SharedTranslatedWorldPositionYZ2x2[THREADGROUP_SIZE_Y / 2 + 2][THREADGROUP_SIZE_X / 2 + 2];
+groupshared float2 SharedNormalYZ2x2[THREADGROUP_SIZE_Y / 2 + 2][THREADGROUP_SIZE_X / 2 + 2];
+
+void StoreTranslatedWorldPositionToCache(uint2 SharedCoord, const uint2 DownsampleFactor, float3 TranslatedWorldPosition)
 {
 	if (all(DownsampleFactor == 2))
 	{
-		SharedSceneDepth2x2[SharedCoord.y][SharedCoord.x] = Depth;
+		SharedTranslatedWorldPositionX2x2[SharedCoord.y][SharedCoord.x] = TranslatedWorldPosition.x;
+		SharedTranslatedWorldPositionYZ2x2[SharedCoord.y][SharedCoord.x] = TranslatedWorldPosition.yz;
 	}
 	else
 	{
-		SharedSceneDepth2x1[SharedCoord.y][SharedCoord.x] = Depth;
+		SharedTranslatedWorldPositionX2x1[SharedCoord.y][SharedCoord.x] = TranslatedWorldPosition.x;
+		SharedTranslatedWorldPositionYZ2x1[SharedCoord.y][SharedCoord.x] = TranslatedWorldPosition.yz;
 	}
 }
 
-float LoadDepthFromCache(uint2 SharedCoord, const uint2 DownsampleFactor)
+float3 LoadTranslatedWorldPositionFromCache(uint2 SharedCoord, const uint2 DownsampleFactor)
 {
+	float3 TranslatedWorldPosition;
 	if (all(DownsampleFactor == 2))
 	{
-		return SharedSceneDepth2x2[SharedCoord.y][SharedCoord.x];
+		TranslatedWorldPosition.x = SharedTranslatedWorldPositionX2x2[SharedCoord.y][SharedCoord.x];
+		TranslatedWorldPosition.yz = SharedTranslatedWorldPositionYZ2x2[SharedCoord.y][SharedCoord.x];
 	}
 	else
 	{
-		return SharedSceneDepth2x1[SharedCoord.y][SharedCoord.x];
+		TranslatedWorldPosition.x = SharedTranslatedWorldPositionX2x1[SharedCoord.y][SharedCoord.x];
+		TranslatedWorldPosition.yz = SharedTranslatedWorldPositionYZ2x1[SharedCoord.y][SharedCoord.x];
 	}
+	return TranslatedWorldPosition;
 }
 
 void StoreNormalToCache(uint2 SharedCoord, const uint2 DownsampleFactor, float3 Normal)
 {
 	if (all(DownsampleFactor == 2))
 	{
-		SharedEncodedNormal2x2[SharedCoord.y][SharedCoord.x] = Normal;
+		SharedNormalX2x2[SharedCoord.y][SharedCoord.x] = Normal.x;
+		SharedNormalYZ2x2[SharedCoord.y][SharedCoord.x] = Normal.yz;
 	}
 	else
 	{
-		SharedEncodedNormal2x1[SharedCoord.y][SharedCoord.x] = Normal;
+		SharedNormalX2x1[SharedCoord.y][SharedCoord.x] = Normal.x;
+		SharedNormalYZ2x1[SharedCoord.y][SharedCoord.x] = Normal.yz;
 	}
 }
 
 float3 LoadNormalFromCache(uint2 SharedCoord, const uint2 DownsampleFactor)
 {
+	float3 Normal;
 	if (all(DownsampleFactor == 2))
 	{
-		return SharedEncodedNormal2x2[SharedCoord.y][SharedCoord.x];
+		Normal.x = SharedNormalX2x2[SharedCoord.y][SharedCoord.x];
+		Normal.yz = SharedNormalYZ2x2[SharedCoord.y][SharedCoord.x];
 	}
 	else
 	{
-		return SharedEncodedNormal2x1[SharedCoord.y][SharedCoord.x];
+		Normal.x = SharedNormalX2x1[SharedCoord.y][SharedCoord.x];
+		Normal.yz = SharedNormalYZ2x1[SharedCoord.y][SharedCoord.x];
 	}
+	return Normal;
 }
 
 float GetNormalWeight(float3 SceneWorldNormal, float3 SampleWorldNormal)
@@ -191,9 +211,6 @@ uint2 GetDownsampleJitter(uint2 DownsampledCoord, const uint2 DownsampleFactor)
 void DownsampleDepthAndNormal(
 	uint LinearThreadIndex,
 	uint2 GroupId,
-	uint2 GroupThreadId,
-	uint2 ScreenCoord,
-	FLumenMaterialData Material,
 	const uint2 DownsampleFactor,
 	RWTexture2D<float> RWDownsampledDepth,
 	RWTexture2D<UNORM float3> RWDownsampledNormal)
@@ -201,60 +218,42 @@ void DownsampleDepthAndNormal(
 	const uint TileBorder = 1;
 	const uint2 TileSize = uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y) / DownsampleFactor + TileBorder * 2;
 
-	uint2 DownsampledScreenCoord = ScreenCoord / DownsampleFactor;
-	uint2 Jitter = GetDownsampleJitter(DownsampledScreenCoord, DownsampleFactor);
-
-	if (all(Jitter == ScreenCoord % DownsampleFactor))
+	if (LinearThreadIndex < TileSize.x * TileSize.y)
 	{
-		if (OutputDownsampledDepthAndNormal > 0)
+		uint2 SharedCoord = uint2(LinearThreadIndex % TileSize.x, LinearThreadIndex / TileSize.x);
+		uint2 DownsampledTileSize = uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y) / DownsampleFactor;
+		uint2 DownsampledScreenCoord = View.ViewRectMinAndSize.xy / DownsampleFactor + GroupId * DownsampledTileSize + SharedCoord - TileBorder;
+
+		FLumenMaterialCoord Coord = (FLumenMaterialCoord)0;
+		Coord.SvPosition = DownsampledScreenCoord * DownsampleFactor + GetDownsampleJitter(DownsampledScreenCoord, DownsampleFactor);
+
+		float SceneDepth = -1.0;
+		float3 WorldNormal = 0.0;
+
+		if (all(Coord.SvPosition - View.ViewRectMinAndSize.xy < View.ViewRectMinAndSize.zw))
 		{
-			RWDownsampledDepth[DownsampledScreenCoord] = Material.IsValid() ? Material.SceneDepth : -1.0f;
-			RWDownsampledNormal[DownsampledScreenCoord] = EncodeNormal(Material.WorldNormalForPositionBias);
+			FLumenMaterialData SampleMaterial = ReadMaterialData(Coord, MaxRoughnessToTrace);
+
+			SceneDepth = SampleMaterial.IsValid() ? SampleMaterial.SceneDepth : -1.0;
+			WorldNormal = SampleMaterial.WorldNormalForPositionBias;
 		}
 
-		uint2 SharedCoord = GroupThreadId / DownsampleFactor + TileBorder;
-		StoreDepthToCache(SharedCoord, DownsampleFactor, Material.IsValid() ? Material.SceneDepth : -1.0f);
-		StoreNormalToCache(SharedCoord, DownsampleFactor, Material.WorldNormalForPositionBias);
-	}
-
-	const uint NumBorderPixels = (TileSize.x + TileSize.y - TileBorder * 2) * TileBorder * 2;
-
-	if (LinearThreadIndex < NumBorderPixels)
-	{
-		uint2 BorderSharedCoord = ThreadIndexToBorderCoord(LinearThreadIndex, DownsampleFactor);
-		uint2 BorderDownsampledCoord = (View.ViewRectMinAndSize.xy + GroupId * uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y)) / DownsampleFactor - TileBorder + BorderSharedCoord;
-		uint2 BorderScreenCoord = BorderDownsampledCoord * DownsampleFactor + GetDownsampleJitter(BorderDownsampledCoord, DownsampleFactor);
-
-		bool bCanLoadFromCache = false;
-	#if STOCHASTIC_SAMPLE_OFFSET == (STOCHASTIC_SAMPLE_OFFSET_2x1 | STOCHASTIC_SAMPLE_OFFSET_2x2)
-		if (all(DownsampleFactor == uint2(2, 1)))
+		if (OutputDownsampledDepthAndNormal > 0 && all(SharedCoord - TileBorder < DownsampledTileSize))
 		{
-			uint2 DownsampledCoord2x2 = BorderDownsampledCoord / uint2(1, 2);
-			uint2 ScreenCoord2x2 = DownsampledCoord2x2 * 2 + GetDownsampleJitter2x2(DownsampledCoord2x2);
-			bCanLoadFromCache = all(BorderScreenCoord == ScreenCoord2x2);
-		}
-	#endif
-
-		float BorderDepth = -1.0f;
-		float3 BorderNormal = 0.0f;
-		if (bCanLoadFromCache)
-		{
-			uint2 SharedCoord2x2 = BorderSharedCoord / uint2(1, 2);
-			BorderDepth = LoadDepthFromCache(SharedCoord2x2, uint2(2, 2));
-			BorderNormal = LoadNormalFromCache(SharedCoord2x2, uint2(2, 2));
-		}
-		else if (all(BorderScreenCoord - View.ViewRectMinAndSize.xy < View.ViewRectMinAndSize.zw))
-		{
-			FLumenMaterialCoord BorderCoord = (FLumenMaterialCoord)0;
-			BorderCoord.SvPosition = BorderScreenCoord;
-			FLumenMaterialData BorderMaterial = ReadMaterialData(BorderCoord, MaxRoughnessToTrace);
-
-			BorderDepth = BorderMaterial.IsValid() ? BorderMaterial.SceneDepth : -1.0f;
-			BorderNormal = BorderMaterial.WorldNormalForPositionBias;
+			RWDownsampledDepth[DownsampledScreenCoord] = SceneDepth;
+			RWDownsampledNormal[DownsampledScreenCoord] = EncodeNormal(WorldNormal);
 		}
 
-		StoreDepthToCache(BorderSharedCoord, DownsampleFactor, BorderDepth);
-		StoreNormalToCache(BorderSharedCoord, DownsampleFactor, BorderNormal);
+		float3 TranslatedWorldPosition = FLOAT_MAX;
+
+		if (SceneDepth > 0.0)
+		{
+			float2 ScreenUV = (Coord.SvPosition + 0.5) * View.BufferSizeAndInvSize.zw;
+			TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
+		}
+
+		StoreTranslatedWorldPositionToCache(SharedCoord, DownsampleFactor, TranslatedWorldPosition);
+		StoreNormalToCache(SharedCoord, DownsampleFactor, WorldNormal);
 	}
 }
 
@@ -294,13 +293,7 @@ FUpsampleWeights ComputeUpsampleWeights(uint2 GroupThreadId, uint2 ScreenCoord, 
 		SharedCoord00 = (GroupThreadId + TileBorder * 2 - 1) / DownsampleFactor;
 		DownsampledCoord00 = floor(ScreenUV * View.BufferSizeAndInvSize.xy / DownsampleFactor - 0.5f);
 	}
-
-	float4 CornerDepths;
-	CornerDepths.x = LoadDepthFromCache(SharedCoord00 + SampleOffsets[0], DownsampleFactor);
-	CornerDepths.y = LoadDepthFromCache(SharedCoord00 + SampleOffsets[1], DownsampleFactor);
-	CornerDepths.z = LoadDepthFromCache(SharedCoord00 + SampleOffsets[2], DownsampleFactor);
-	CornerDepths.w = LoadDepthFromCache(SharedCoord00 + SampleOffsets[3], DownsampleFactor);
-
+	
 	float2 ScreenCoordOffset = float2(ScreenCoord - DownsampledCoord00 * DownsampleFactor);
 	float2 SampleScreenOffset00 = GetDownsampleJitter(DownsampledCoord00 + SampleOffsets[0], DownsampleFactor) + SampleOffsets[0] * 2.0 - ScreenCoordOffset;
 	float2 SampleScreenOffset10 = GetDownsampleJitter(DownsampledCoord00 + SampleOffsets[1], DownsampleFactor) + SampleOffsets[1] * 2.0 - ScreenCoordOffset;
@@ -325,15 +318,10 @@ FUpsampleWeights ComputeUpsampleWeights(uint2 GroupThreadId, uint2 ScreenCoord, 
 	{
 		float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
 
-		float2 ScreenPosition00 = ScreenPosition + SampleScreenOffset00 * View.BufferSizeAndInvSize.zw / View.ScreenPositionScaleBias.xy;
-		float2 ScreenPosition10 = ScreenPosition + SampleScreenOffset10 * View.BufferSizeAndInvSize.zw / View.ScreenPositionScaleBias.xy;
-		float2 ScreenPosition01 = ScreenPosition + SampleScreenOffset01 * View.BufferSizeAndInvSize.zw / View.ScreenPositionScaleBias.xy;
-		float2 ScreenPosition11 = ScreenPosition + SampleScreenOffset11 * View.BufferSizeAndInvSize.zw / View.ScreenPositionScaleBias.xy;
-
-		float3 Position00 = mul(float4(GetScreenPositionForProjectionType(ScreenPosition00, CornerDepths.x), CornerDepths.x, 1), View.ScreenToTranslatedWorld).xyz;
-		float3 Position10 = mul(float4(GetScreenPositionForProjectionType(ScreenPosition10, CornerDepths.y), CornerDepths.y, 1), View.ScreenToTranslatedWorld).xyz;
-		float3 Position01 = mul(float4(GetScreenPositionForProjectionType(ScreenPosition01, CornerDepths.z), CornerDepths.z, 1), View.ScreenToTranslatedWorld).xyz;
-		float3 Position11 = mul(float4(GetScreenPositionForProjectionType(ScreenPosition11, CornerDepths.w), CornerDepths.w, 1), View.ScreenToTranslatedWorld).xyz;
+		float3 Position00 = LoadTranslatedWorldPositionFromCache(SharedCoord00 + SampleOffsets[0], DownsampleFactor);
+		float3 Position10 = LoadTranslatedWorldPositionFromCache(SharedCoord00 + SampleOffsets[1], DownsampleFactor);
+		float3 Position01 = LoadTranslatedWorldPositionFromCache(SharedCoord00 + SampleOffsets[2], DownsampleFactor);
+		float3 Position11 = LoadTranslatedWorldPositionFromCache(SharedCoord00 + SampleOffsets[3], DownsampleFactor);
 
 		float4 PlaneDistances;
 		PlaneDistances.x = abs(dot(float4(Position00, -1), ScenePlane));
@@ -342,8 +330,9 @@ FUpsampleWeights ComputeUpsampleWeights(uint2 GroupThreadId, uint2 ScreenCoord, 
 		PlaneDistances.w = abs(dot(float4(Position11, -1), ScenePlane));
 
 		float4 RelativeDepthDifference = PlaneDistances / Material.SceneDepth;
+		bool4 bSampleValid = float4(Position00.x, Position10.x, Position01.x, Position11.x) != FLOAT_MAX;
 
-		DepthWeights = select(CornerDepths > 0.0f, exp2(-5000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
+		DepthWeights = select(bSampleValid, exp2(-5000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
 	}
 	UpsampleWeights *= DepthWeights;
 
@@ -361,7 +350,7 @@ FUpsampleWeights ComputeUpsampleWeights(uint2 GroupThreadId, uint2 ScreenCoord, 
 	}
 	UpsampleWeights *= NormalWeights;
 
-	// No need to skip out of view samples since LoadDepthFromCache returns -1 for them and their depth weights will be zero
+	// No need to skip out of view samples since LoadTranslatedWorldPositionFromCache returns FLOAT_MAX for them and their depth weights will be zero
 
 	FUpsampleWeights Out;
 	Out.Weights = UpsampleWeights;
@@ -376,18 +365,6 @@ FUpsampleWeights ComputeUpsampleWeights(uint2 GroupThreadId, uint2 ScreenCoord, 
 
 	return Out;
 }
-
-#if TILE_CLASSIFY_SUBSTRATE
-	RWBuffer<uint> TileDrawIndirectDataBufferUAV;
-	RWBuffer<uint> TileListBufferUAV;
-	uint bRectPrimitive;
-	uint TileEncoding;
-	uint4 TileListBufferOffsets[SUBSTRATE_TILE_TYPE_COUNT];
-	uint GetTileListBufferOffsets(uint Type)
-	{
-		return TileListBufferOffsets[Type].x;
-	}
-#endif
 
 float4 ConvertFromDeviceZ4(float4 DeviceZ4)
 {
@@ -536,6 +513,17 @@ void StochasticLightingTileClassificationMarkCS(
 #endif
 	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId, GroupId, GroupThreadId, bIsValid, bIsAnyValid, true /* bAddMinRect*/);
 
+	if (Coord.ClosureIndex == 0)
+	{
+	#if (STOCHASTIC_SAMPLE_OFFSET & STOCHASTIC_SAMPLE_OFFSET_2x2) != 0
+		DownsampleDepthAndNormal(LinearThreadIndex, GroupId, uint2(2, 2), RWDownsampledSceneDepth2x2, RWDownsampledWorldNormal2x2);
+	#endif
+
+	#if (STOCHASTIC_SAMPLE_OFFSET & STOCHASTIC_SAMPLE_OFFSET_2x1) != 0
+		DownsampleDepthAndNormal(LinearThreadIndex, GroupId, uint2(2, 1), RWDownsampledSceneDepth2x1, RWDownsampledWorldNormal2x1);
+	#endif
+	}
+
 	if (bIsValid)
 	{
 		Material = ReadMaterialData(Coord, MaxRoughnessToTrace);
@@ -557,17 +545,6 @@ void StochasticLightingTileClassificationMarkCS(
 		#endif
 	}
 #endif
-
-	if (Coord.ClosureIndex == 0)
-	{
-	#if (STOCHASTIC_SAMPLE_OFFSET & STOCHASTIC_SAMPLE_OFFSET_2x2) != 0
-		DownsampleDepthAndNormal(LinearThreadIndex, GroupId, GroupThreadId, Coord.SvPosition, Material, uint2(2, 2), RWDownsampledSceneDepth2x2, RWDownsampledWorldNormal2x2);
-	#endif
-
-	#if (STOCHASTIC_SAMPLE_OFFSET & STOCHASTIC_SAMPLE_OFFSET_2x1) != 0
-		DownsampleDepthAndNormal(LinearThreadIndex, GroupId, GroupThreadId, Coord.SvPosition, Material, uint2(2, 1), RWDownsampledSceneDepth2x1, RWDownsampledWorldNormal2x1);
-	#endif
-	}
 
 #if TILE_CLASSIFY_LUMEN
 	if (bIsValid && IsValid(Material))
@@ -645,15 +622,6 @@ void StochasticLightingTileClassificationMarkCS(
 #endif
 
 #if TILE_CLASSIFY_SUBSTRATE
-
-	// Init primitive index
-	if (DispatchThreadId.x < SUBSTRATE_TILE_TYPE_COUNT && DispatchThreadId.y == 0)
-	{
-		const uint TileType = DispatchThreadId.x;
-		const uint IndexCountPerInstance = bRectPrimitive > 0 ? 4 : 6;
-		TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(TileType) + 0] = IndexCountPerInstance;
-	}
-
 	if (Material.bIsValid)
 	{
 		uint TileBitmask = 0;
@@ -682,6 +650,8 @@ void StochasticLightingTileClassificationMarkCS(
 	}
 #endif
 
+	bool bNeedsGroupMemoryBarrierWithGroupSync = true;
+
 #if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS || TILE_CLASSIFY_SUBSTRATE
 #if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 	GroupTileBitmask = WaveActiveBitOr(GroupTileBitmask);
@@ -705,6 +675,7 @@ void StochasticLightingTileClassificationMarkCS(
 		GroupMemoryBarrierWithGroupSync();
 		
 		GroupTileBitmask = SharedTileBitmask[TileIndex];
+		bNeedsGroupMemoryBarrierWithGroupSync = false;
 	}	
 #else // PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 	SharedTileBitmask[LinearThreadIndex] = GroupTileBitmask;
@@ -723,6 +694,7 @@ void StochasticLightingTileClassificationMarkCS(
 	GroupMemoryBarrierWithGroupSync();
 
 	GroupTileBitmask = SharedTileBitmask[LinearThreadIndex & ~(TILE_SIZE * TILE_SIZE - 1)];
+	bNeedsGroupMemoryBarrierWithGroupSync = false;
 #endif // PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 
 	if (LinearThreadIndex % (TILE_SIZE * TILE_SIZE) == 0)
@@ -742,45 +714,18 @@ void StochasticLightingTileClassificationMarkCS(
 		#endif
 
 		#if TILE_CLASSIFY_SUBSTRATE
+		if (Coord.ClosureIndex == 0)
 		{
-			const uint TileBitmask = ReadSharedTileBitmask(TILE_BITMASK_INDEX_SUBSTRATE);
-			if (TileBitmask != 0)
-			{
-				const uint2 TileCoord = (Coord.SvPosition.xy - uint2(View.ViewRectMin.xy)) >> TILE_SIZE_DIV_SHIFT;
-				const uint EncodedTile = SubstratePackTile(TileCoord, TileEncoding);
-
-				#if SUBSTRATE_COMPLEXSPECIALPATH
-				if (TileBitmask & SUBSTRATE_TILE_BITMASK_COMPLEXSPECIAL)
-				{
-					uint WriteToIndex;
-					InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_COMPLEX_SPECIAL) + 1], 1, WriteToIndex);
-					TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_COMPLEX_SPECIAL) + WriteToIndex] = EncodedTile;
-				}
-				else 
-				#endif
-				if (TileBitmask & SUBSTRATE_TILE_BITMASK_COMPLEX)
-				{
-					uint WriteToIndex;
-					InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_COMPLEX) + 1], 1, WriteToIndex);
-					TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_COMPLEX) + WriteToIndex] = EncodedTile;
-				}
-				else if (TileBitmask & SUBSTRATE_TILE_BITMASK_SINGLE)
-				{
-					uint WriteToIndex;
-					InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_SINGLE) + 1], 1, WriteToIndex);
-					TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_SINGLE) + WriteToIndex] = EncodedTile;
-				}
-				else // (TileBitmask & SUBSTRATE_TILE_BITMASK_SIMPLE)
-				{
-					uint WriteToIndex;
-					InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_SIMPLE) + 1], 1, WriteToIndex);
-					TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_SIMPLE) + WriteToIndex] = EncodedTile;
-				}
-			}
+			RWSubstrateTileBitmask[Coord.SvPosition / TILE_SIZE] = ReadSharedTileBitmask(TILE_BITMASK_INDEX_SUBSTRATE);
 		}
 		#endif
 	}
 #endif // TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS || TILE_CLASSIFY_SUBSTRATE
+
+	if (bNeedsGroupMemoryBarrierWithGroupSync)
+	{
+		GroupMemoryBarrierWithGroupSync();
+	}
 
 #if REPROJECT_LUMEN || REPROJECT_MEGALIGHTS
 	if (bIsValid)
@@ -793,7 +738,9 @@ void StochasticLightingTileClassificationMarkCS(
 		if (Material.IsValid())
 		{
 			LumenPackedPixelData.Packed = 0;
+		#if REPROJECT_LUMEN
 			LumenPackedPixelData.SetHasBackfaceDiffuse(Material.bHasBackfaceDiffuse);
+		#endif
 			MegaLightsPackedPixelData.Packed = 0;
 
 			float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
@@ -1056,15 +1003,16 @@ void StochasticLightingTileClassificationMarkCS(
 					LumenTapValid4 = and(LumenTapValid4, HistoryWeights > 0.01);
 					MegaLightsTapValid4 = and(MegaLightsTapValid4, HistoryWeights > 0.01);
 
+				#if REPROJECT_LUMEN
 					LumenPackedPixelData.SetHistorySampleValidity(LumenTapValid4);
+				#endif
 					MegaLightsPackedPixelData.SetHistorySampleValidity(MegaLightsTapValid4);
 				}
 			}
 		}
 
-	#if REPROJECT_LUMEN
 		RWLumenPackedPixelData[uint3(ScreenCoord, Coord.ClosureIndex)] = LumenPackedPixelData.GetPacked();
-	#endif
+
 	#if REPROJECT_MEGALIGHTS
 		if (Coord.ClosureIndex == 0)
 		{
@@ -1072,5 +1020,118 @@ void StochasticLightingTileClassificationMarkCS(
 		}
 	#endif
 	}
+#elif STOCHASTIC_SAMPLE_OFFSET == STOCHASTIC_SAMPLE_OFFSET_2x2 // This path is only used by Lumen irradiance field gather currently
+	if (bIsValid)
+	{
+		uint2 ScreenCoord = Coord.SvPosition;
+
+		FLumenPackedPixelData LumenPackedPixelData = (FLumenPackedPixelData)LUMEN_INVALID_PACKED_PIXEL_DATA;
+
+		if (Material.IsValid())
+		{
+			LumenPackedPixelData.Packed = 0;
+
+			float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+			float2 ScreenPosition = (ScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
+			float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, Material.SceneDepth), Material.SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
+			const float RandomScalar = BlueNoiseScalar(ScreenCoord, StochasticLightingStateFrameIndex);
+
+			FUpsampleWeights UpsampleWeights = ComputeUpsampleWeights(GroupThreadId, ScreenCoord, ScreenUV, ScreenPosition, TranslatedWorldPosition, Material, uint2(2, 2));
+			const uint2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, UpsampleWeights.Weights);
+
+			LumenPackedPixelData.SetStochasticSampleOffset(StochasticBilinearOffset, UpsampleWeights.bHasValidSample, UpsampleWeights.bFallback);
+		}
+
+		RWLumenPackedPixelData[uint3(ScreenCoord, Coord.ClosureIndex)] = LumenPackedPixelData.GetPacked();
+	}
 #endif
 }
+
+#endif // StochasticLightingTileClassificationMarkCS
+
+#ifdef SubstrateBuildTileIndirectionDataCS
+
+RWBuffer<uint> TileDrawIndirectDataBufferUAV;
+RWBuffer<uint> TileListBufferUAV;
+
+Texture2D<uint> SubstrateTileBitmask;
+
+uint bRectPrimitive;
+uint TileEncoding;
+uint2 ViewRectSizeInTiles;
+uint4 SubTileViewMinMax;
+uint4 TileListBufferOffsets[SUBSTRATE_TILE_TYPE_COUNT];
+
+uint GetTileListBufferOffsets(uint Type)
+{
+	return TileListBufferOffsets[Type].x;
+}
+
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
+void SubstrateBuildTileIndirectionDataCS(
+	uint2 GroupId : SV_GroupID,
+	uint2 GroupThreadId : SV_GroupThreadID,
+	uint GroupThreadIndex : SV_GroupIndex,
+	uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	// Init primitive index
+	if (all(GroupId == 0) && GroupThreadIndex < SUBSTRATE_TILE_TYPE_COUNT)
+	{
+		const uint TileType = GroupThreadIndex;
+		const uint IndexCountPerInstance = bRectPrimitive > 0 ? 4 : 6;
+		TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(TileType) + 0] = IndexCountPerInstance;
+	}
+
+	uint2 TileCoord = DispatchThreadId;
+
+	if (all(TileCoord < ViewRectSizeInTiles))
+	{
+	#if TILE_SIZE_16
+		uint SubTileBitmasks[4];
+		for (uint Index = 0; Index < 4; ++Index)
+		{
+			uint2 SubTileCoord = min(TileCoord * 2 + uint2(Index % 2, Index / 2) + SubTileViewMinMax.xy, SubTileViewMinMax.zw);
+			SubTileBitmasks[Index] = SubstrateTileBitmask[SubTileCoord];
+		}
+
+		uint TileBitmask = SubTileBitmasks[0] | SubTileBitmasks[1] | SubTileBitmasks[2] | SubTileBitmasks[3];
+	#else
+		uint TileBitmask = SubstrateTileBitmask[TileCoord + SubTileViewMinMax.xy];
+	#endif
+
+		if (TileBitmask != 0)
+		{
+			const uint EncodedTile = SubstratePackTile(TileCoord, TileEncoding);
+
+		#if SUBSTRATE_COMPLEXSPECIALPATH
+			if (TileBitmask & SUBSTRATE_TILE_BITMASK_COMPLEXSPECIAL)
+			{
+				uint WriteToIndex;
+				InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_COMPLEX_SPECIAL) + 1], 1, WriteToIndex);
+				TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_COMPLEX_SPECIAL) + WriteToIndex] = EncodedTile;
+			}
+			else 
+		#endif
+			if (TileBitmask & SUBSTRATE_TILE_BITMASK_COMPLEX)
+			{
+				uint WriteToIndex;
+				InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_COMPLEX) + 1], 1, WriteToIndex);
+				TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_COMPLEX) + WriteToIndex] = EncodedTile;
+			}
+			else if (TileBitmask & SUBSTRATE_TILE_BITMASK_SINGLE)
+			{
+				uint WriteToIndex;
+				InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_SINGLE) + 1], 1, WriteToIndex);
+				TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_SINGLE) + WriteToIndex] = EncodedTile;
+			}
+			else // (TileBitmask & SUBSTRATE_TILE_BITMASK_SIMPLE)
+			{
+				uint WriteToIndex;
+				InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_SIMPLE) + 1], 1, WriteToIndex);
+				TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_SIMPLE) + WriteToIndex] = EncodedTile;
+			}
+		}
+	}
+}
+
+#endif // SubstrateBuildTileIndirectionDataCS

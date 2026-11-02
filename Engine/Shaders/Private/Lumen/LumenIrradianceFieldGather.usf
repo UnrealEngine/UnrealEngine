@@ -13,16 +13,18 @@
 #include "../ClearCoatCommon.ush"
 #include "../ReflectionEnvironmentShared.ush"
 #include "LumenReflectionsCombine.ush"
-#include "LumenUpsample.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
 #endif
 
-#ifdef MarkProbesUsedByGBufferCS
+Texture2D<float> DownsampledSceneDepth;
+Texture2D<UNORM float3> DownsampledSceneWorldNormal;
 
-RWTexture2D<float> RWDownsampledSceneDepth;
-RWTexture2D<UNORM float3> RWDownsampledNormal;
+uint2 IntegrateViewMin;
+uint2 IntegrateViewSize;
+
+#ifdef MarkProbesUsedByGBufferCS
 
 uint MarkProbesDownsampleFactor;
 
@@ -30,11 +32,8 @@ uint MarkProbesDownsampleFactor;
 void MarkProbesUsedByGBufferCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint2 InterpolateDispatchThreadId = DispatchThreadId;
-#if !DOWNSAMPLE_DEPTH_NORMAL
 	// We can downsample marking in a jittered pattern since probes are kept around for more than one frame
-	InterpolateDispatchThreadId = DispatchThreadId * MarkProbesDownsampleFactor + GetDownsampledCoordJitter(DispatchThreadId, MarkProbesDownsampleFactor);
-#endif
+	uint2 InterpolateDispatchThreadId = DispatchThreadId * MarkProbesDownsampleFactor + GetDownsampledCoordJitter(DispatchThreadId, MarkProbesDownsampleFactor);
 
 	// Reconstruct the full res SvPosition that corresponds to this interpolation coord
 	uint2 SvPosition = InterpolateDispatchThreadId * INTERPOLATE_DOWNSAMPLE_FACTOR + View.ViewRectMinAndSize.xy + GetDownsampledCoordJitter(InterpolateDispatchThreadId, INTERPOLATE_DOWNSAMPLE_FACTOR);
@@ -46,7 +45,7 @@ void MarkProbesUsedByGBufferCS(
 		float SceneDepth;
 		float3 WorldNormal;
 
-		#if INTERPOLATE_DOWNSAMPLE_FACTOR == 1 || DOWNSAMPLE_DEPTH_NORMAL
+		#if INTERPOLATE_DOWNSAMPLE_FACTOR == 1
 		{
 			FLumenMaterialData Material = ReadMaterialData(SvPosition, ScreenUV);
 			SceneDepth = Material.IsValid() ? Material.SceneDepth : -1.0;
@@ -59,15 +58,7 @@ void MarkProbesUsedByGBufferCS(
 		}
 		#endif
 
-		bool bMark = true;
-
-	#if DOWNSAMPLE_DEPTH_NORMAL
-		bMark = all(InterpolateDispatchThreadId % MarkProbesDownsampleFactor == GetDownsampledCoordJitter(InterpolateDispatchThreadId / MarkProbesDownsampleFactor, MarkProbesDownsampleFactor));
-		RWDownsampledSceneDepth[InterpolateCoord] = SceneDepth;
-		RWDownsampledNormal[InterpolateCoord] = EncodeNormal(WorldNormal);
-	#endif
-
-		if (bMark && SceneDepth >= 0.0f)
+		if (SceneDepth >= 0.0f)
 		{
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
 
