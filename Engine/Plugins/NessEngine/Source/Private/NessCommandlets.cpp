@@ -63,12 +63,15 @@ static const Ness::UE::FLinkerDiffSettings& GetLinkerDiffSettings()
 	{
 		.BypassNativeIdenticalStructs
 		{
-			"AnimNextVariableReference",       // FAnimNextVariableReference::Identical compares Object pointer
-			"FontData",							// Native FFontData::operator== with object pointers
-			"GameplayEffectVersion",			// FGameplayEffectVersion::Identical is hardcoded to return false
-			"NiagaraMeshMaterialOverride",		// Native FNiagaraMeshMaterialOverride::operator== with object pointers
-			"PoseSearchDatabaseAnimationAsset",// Native operator== compares AnimAsset object pointer
-			"BindableObject",				   //FBindableObject::Identical (generated) compares ConstantValue object pointer
+			"AnimNextVariableReference",			// FAnimNextVariableReference::Identical compares Object pointer
+			"BindableObject",						// FBindableObject::Identical (generated) compares ConstantValue object pointer
+			"FontData",								// Native FFontData::operator== with object pointers
+			"GameplayEffectVersion",				// FGameplayEffectVersion::Identical is hardcoded to return false
+			"NiagaraMeshMaterialOverride",			// Native FNiagaraMeshMaterialOverride::operator== with object pointers
+			"PoseSearchDatabaseAnimationAsset",		// Native operator== compares AnimAsset object pointer
+			"SoundAttenuationSettings",				// FSoundAttenuationSettings::Identical compares PluginSettings object pointers via a property
+													// walk in UE::Audio::Private::AreSavedPropertiesIdentical
+			
 		},
 		.IgnoreStructs
 		{
