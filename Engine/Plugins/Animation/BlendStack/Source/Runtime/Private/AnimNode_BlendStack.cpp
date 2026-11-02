@@ -743,6 +743,7 @@ void FAnimNode_BlendStack_Standalone::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			FAnimationPoseData OutputAnimationPoseData(Output);
 			FAnimationPoseData EvaluationAnimationPoseData(EvaluationPoseContext);
+			EvaluationPoseContext.CustomAttributes.Empty();
 
 			// Evaluate into EvaluationPoseContext and then blend it with the Output (initialized with the last AnimPlayer evaluation)
 			if (EvaluateSample(EvaluationPoseContext, PlayerIndex))
