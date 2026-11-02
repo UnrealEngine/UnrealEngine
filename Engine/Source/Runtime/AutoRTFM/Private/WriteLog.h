@@ -550,13 +550,24 @@ public:
 	// Resets the write log to its initial state, freeing any allocated memory.
 	void Reset()
 	{
-		// Skip HeadBlock, which is held as part of this structure.
-		FBlock* Block = HeadBlock->NextBlock;
-		while (nullptr != Block)
+		// Only Push() and PushSmall() allocate blocks or modify the head block, so an
+		// empty log is already in its initial state.
+		if (NumEntries == 0)
 		{
-			FBlock* const Next = Block->NextBlock;
-			Block->Free();
-			Block = Next;
+			AUTORTFM_ASSERT_DEBUG(HeadBlock == TailBlock);
+			return;
+		}
+
+		// Skip HeadBlock, which is held as part of this structure.
+		if (HeadBlock != TailBlock)
+		{
+			FBlock* Block = HeadBlock->NextBlock;
+			while (nullptr != Block)
+			{
+				FBlock* const Next = Block->NextBlock;
+				Block->Free();
+				Block = Next;
+			}
 		}
 		new (HeadBlockMemory) FBlock(HeadBlockSize);
 		HeadBlock = reinterpret_cast<FBlock*>(HeadBlockMemory);

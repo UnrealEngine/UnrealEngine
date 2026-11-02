@@ -6,6 +6,7 @@
 #include <memory>
 #include <random>
 #include <unordered_map>
+#include <vector>
 
 TEST_CASE("TTaskArray")
 {
@@ -278,4 +279,172 @@ TEST_CASE("TTaskArray")
 	{
 		DeleteEntry(Head);
 	}
+}
+
+TEST_CASE("TTaskArray.AddAllAsymmetric")
+{
+	using TaskArrayType = AutoRTFM::TTaskArray<int, const void*>;
+	TaskArrayType::FEntryPool Pool;
+	auto Dst = std::make_unique<TaskArrayType>(Pool);
+	auto Src = std::make_unique<TaskArrayType>(Pool);
+
+	int KeyA = 0;
+	int KeyB = 0;
+
+	auto Drain = [](TaskArrayType& Array)
+	{
+		std::vector<int> Out;
+		Array.RemoveEachForward([&](int Value) { Out.push_back(Value); });
+		return Out;
+	};
+
+	SECTION("empty <- non-empty")
+	{
+		Src->Add(1);
+		Src->AddKeyed(&KeyA, 2);
+		Dst->AddAll(std::move(*Src));
+
+		REQUIRE(Src->IsEmpty());
+		REQUIRE(Dst->Num() == 2);
+		// The keyed entry moved with the task.
+		REQUIRE(!Src->DeleteKey(&KeyA));
+		REQUIRE(Dst->DeleteKey(&KeyA));
+		REQUIRE(!Dst->DeleteKey(&KeyA));
+		REQUIRE(Drain(*Dst) == std::vector<int>{1});
+	}
+
+	SECTION("non-empty <- empty")
+	{
+		Dst->Add(1);
+		Dst->AddKeyed(&KeyA, 2);
+		Dst->AddAll(std::move(*Src));
+
+		REQUIRE(Src->IsEmpty());
+		REQUIRE(Dst->Num() == 2);
+		REQUIRE(Dst->DeleteKey(&KeyA));
+		REQUIRE(Drain(*Dst) == std::vector<int>{1});
+	}
+
+	SECTION("keyed <- unkeyed")
+	{
+		Dst->AddKeyed(&KeyA, 1);
+		Src->Add(2);
+		Src->Add(3);
+		Dst->AddAll(std::move(*Src));
+
+		REQUIRE(Src->IsEmpty());
+		REQUIRE(Dst->Num() == 3);
+		REQUIRE(Dst->DeleteKey(&KeyA));
+		REQUIRE(!Dst->DeleteKey(&KeyA));
+		REQUIRE(Drain(*Dst) == std::vector<int>{2, 3});
+	}
+
+	SECTION("unkeyed <- keyed")
+	{
+		Dst->Add(1);
+		Src->AddKeyed(&KeyA, 2);
+		Src->AddKeyed(&KeyA, 3);
+		Src->AddKeyed(&KeyB, 4);
+		Dst->AddAll(std::move(*Src));
+
+		REQUIRE(Src->IsEmpty());
+		REQUIRE(!Src->DeleteKey(&KeyA));
+		REQUIRE(!Src->DeleteKey(&KeyB));
+		REQUIRE(Dst->Num() == 4);
+		REQUIRE(Dst->DeleteKey(&KeyA));  // Removes 3
+		REQUIRE(Dst->DeleteAllMatchingKeys(&KeyB));
+		REQUIRE(!Dst->DeleteAllMatchingKeys(&KeyB));
+		REQUIRE(Drain(*Dst) == std::vector<int>{1, 2});
+	}
+
+	SECTION("empty <- empty")
+	{
+		Dst->AddAll(std::move(*Src));
+		REQUIRE(Src->IsEmpty());
+		REQUIRE(Dst->IsEmpty());
+		REQUIRE(!Dst->DeleteKey(&KeyA));
+		REQUIRE(!Dst->DeleteAllMatchingKeys(&KeyA));
+		REQUIRE(Drain(*Dst).empty());
+	}
+
+	SECTION("reuse after being moved from")
+	{
+		Src->AddKeyed(&KeyA, 1);
+		Dst->AddAll(std::move(*Src));
+		Src->AddKeyed(&KeyA, 2);
+		REQUIRE(Src->DeleteKey(&KeyA));
+		REQUIRE(!Src->DeleteKey(&KeyA));
+		REQUIRE(Src->IsEmpty());
+		REQUIRE(Dst->DeleteKey(&KeyA));
+	}
+
+	REQUIRE(!Dst->DeleteKey(&KeyA));
+	REQUIRE(!Src->DeleteKey(&KeyA));
+	Dst->Reset();
+	Src->Reset();
+	REQUIRE(Pool.GetNumInUse() == 0);
+}
+
+TEST_CASE("TTaskArray.ResetEmpty")
+{
+	using TaskArrayType = AutoRTFM::TTaskArray<int, const void*>;
+	TaskArrayType::FEntryPool Pool;
+	TaskArrayType Array(Pool);
+
+	int KeyA = 0;
+	int KeyB = 0;
+	int NumCalls = 0;
+	auto Count = [&](int) { NumCalls++; };
+
+	// Each section leaves the array empty, in a different way.
+	SECTION("never used")
+	{
+	}
+
+	SECTION("emptied by DeleteKey")
+	{
+		Array.AddKeyed(&KeyA, 1);
+		Array.AddKeyed(&KeyA, 2);
+		REQUIRE(Array.DeleteKey(&KeyA));
+		REQUIRE(Array.DeleteKey(&KeyA));
+	}
+
+	SECTION("emptied by DeleteAllMatchingKeys")
+	{
+		Array.AddKeyed(&KeyA, 1);
+		Array.AddKeyed(&KeyB, 2);
+		Array.AddKeyed(&KeyA, 3);
+		REQUIRE(Array.DeleteAllMatchingKeys(&KeyA));
+		REQUIRE(Array.DeleteAllMatchingKeys(&KeyB));
+	}
+
+	SECTION("emptied by Reset")
+	{
+		Array.Add(1);
+		Array.AddKeyed(&KeyA, 2);
+		Array.Reset();
+	}
+
+	REQUIRE(Array.IsEmpty());
+	REQUIRE(Pool.GetNumInUse() == 0);
+
+	// Resetting and draining an empty array do nothing.
+	Array.Reset();
+	Array.RemoveEachForward(Count);
+	Array.RemoveEachBackward(Count);
+	REQUIRE(NumCalls == 0);
+	REQUIRE(Array.IsEmpty());
+
+	// The array holds no stale keyed entries when it is reused.
+	REQUIRE(!Array.DeleteKey(&KeyA));
+	REQUIRE(!Array.DeleteAllMatchingKeys(&KeyB));
+	Array.AddKeyed(&KeyA, 4);
+	Array.Add(5);
+	REQUIRE(Array.Num() == 2);
+	REQUIRE(Array.DeleteKey(&KeyA));
+	REQUIRE(!Array.DeleteKey(&KeyA));
+	Array.RemoveEachBackward(Count);
+	REQUIRE(NumCalls == 1);
+	REQUIRE(Array.IsEmpty());
+	REQUIRE(Pool.GetNumInUse() == 0);
 }

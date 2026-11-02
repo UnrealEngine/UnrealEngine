@@ -100,6 +100,13 @@ public:
 	// Clears the array and returns all allocated tasks to the pool.
 	void Reset()
 	{
+		// An empty array holds no keyed entries, so there is nothing to release.
+		if (Count == 0)
+		{
+			AUTORTFM_ASSERT_DEBUG(Head == nullptr && Tail == nullptr && Keyed.IsEmpty());
+			return;
+		}
+
 		while (FEntry* Entry = Head)
 		{
 			Head = Head->Next;
@@ -131,6 +138,13 @@ public:
 	// OtherArray.
 	void AddAll(TTaskArray&& OtherArray)
 	{
+		// An empty array holds no keyed entries, so there is nothing to move.
+		if (OtherArray.Count == 0)
+		{
+			AUTORTFM_ASSERT_DEBUG(OtherArray.Head == nullptr && OtherArray.Tail == nullptr && OtherArray.Keyed.IsEmpty());
+			return;
+		}
+
 		if (Head)
 		{
 			// This array has tasks in the list.
@@ -211,6 +225,13 @@ public:
 	template <typename CallbackType>
 	void RemoveEachForward(CallbackType&& Callback)
 	{
+		// An empty array holds no keyed entries, so there is nothing to release.
+		if (Count == 0)
+		{
+			AUTORTFM_ASSERT_DEBUG(Head == nullptr && Tail == nullptr && Keyed.IsEmpty());
+			return;
+		}
+
 		while (FEntry* Entry = Head)
 		{
 			Callback(Entry->Task);
@@ -229,6 +250,13 @@ public:
 	template <typename CallbackType>
 	void RemoveEachBackward(CallbackType&& Callback)
 	{
+		// An empty array holds no keyed entries, so there is nothing to release.
+		if (Count == 0)
+		{
+			AUTORTFM_ASSERT_DEBUG(Head == nullptr && Tail == nullptr && Keyed.IsEmpty());
+			return;
+		}
+
 		while (FEntry* Entry = Tail)
 		{
 			Callback(Entry->Task);

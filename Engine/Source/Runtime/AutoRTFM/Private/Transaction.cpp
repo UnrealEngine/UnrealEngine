@@ -25,7 +25,7 @@ void FTransaction::Resurrect(FContext* const InContext)
 	static std::atomic<TransactionID> NextID = 1;
 
 	AUTORTFM_ASSERT(!IsActive())
-	AUTORTFM_ASSERT(IsFresh());
+	AUTORTFM_ASSERT_DEBUG(IsFresh());
 	Context = InContext;
 	Parent = nullptr;
 	bIsInAllocateFn = false;
@@ -53,7 +53,7 @@ void FTransaction::Suppress()
 
 	bIsInAllocateFn = false;
 
-	AUTORTFM_ASSERT(IsFresh());
+	AUTORTFM_ASSERT_DEBUG(IsFresh());
 }
 
 FTransaction** FTransaction::GetIntrusiveAddress()

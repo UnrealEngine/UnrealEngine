@@ -797,6 +797,114 @@ namespace
 	};
 }
 
+// Many small transactions, each making a few heap writes. Closer to typical gameplay transactions than Benchmarks.Write.
+TEST_CASE("Benchmarks.SmallTransactions")
+{
+	constexpr int NumTransactions = 10000;
+	std::vector<int> Data(64);
+
+	BENCHMARK("4 writes")
+	{
+		for (int Index = 0; Index < NumTransactions; ++Index)
+		{
+			AutoRTFM::Transact([&]
+			{
+				Data[0] = Index;
+				Data[17] = Index;
+				Data[33] = Index;
+				Data[49] = Index;
+			});
+		}
+		return Data[0];
+	};
+
+	BENCHMARK("16 writes")
+	{
+		for (int Index = 0; Index < NumTransactions; ++Index)
+		{
+			AutoRTFM::Transact([&]
+			{
+				for (int Slot = 0; Slot < 64; Slot += 4)
+				{
+					Data[Slot] = Index;
+				}
+			});
+		}
+		return Data[0];
+	};
+
+	BENCHMARK("Allocate, 4 writes")
+	{
+		for (int Index = 0; Index < NumTransactions; ++Index)
+		{
+			AutoRTFM::Transact([&]
+			{
+				int* const Value = new int(Index);
+				Data[0] = *Value;
+				Data[17] = Index;
+				Data[33] = Index;
+				Data[49] = Index;
+				delete Value;
+			});
+		}
+		return Data[0];
+	};
+
+	BENCHMARK("OnCommit, 4 writes")
+	{
+		int NumCommits = 0;
+		for (int Index = 0; Index < NumTransactions; ++Index)
+		{
+			AutoRTFM::Transact([&]
+			{
+				Data[0] = Index;
+				Data[17] = Index;
+				Data[33] = Index;
+				Data[49] = Index;
+				AutoRTFM::OnCommit([&]
+				{
+					++NumCommits;
+				});
+			});
+		}
+		return NumCommits;
+	};
+
+	BENCHMARK("4 writes, Abort")
+	{
+		for (int Index = 0; Index < NumTransactions; ++Index)
+		{
+			AutoRTFM::Transact([&]
+			{
+				Data[0] = Index;
+				Data[17] = Index;
+				Data[33] = Index;
+				Data[49] = Index;
+				AutoRTFM::AbortTransaction();
+			});
+		}
+		return Data[0];
+	};
+
+	BENCHMARK("Nested(4 writes)")
+	{
+		for (int Index = 0; Index < NumTransactions; ++Index)
+		{
+			AutoRTFM::Transact([&]
+			{
+				AutoRTFM::Transact([&]
+				{
+					Data[0] = Index;
+					Data[17] = Index;
+					Data[33] = Index;
+					Data[49] = Index;
+				});
+			});
+		}
+		return Data[0];
+	};
+}
+
 TEST_CASE("Benchmarks.Write")
 {
 	auto Benchmark = [&](Catch::Benchmark::Chronometer Meter, auto Value, int Stride)

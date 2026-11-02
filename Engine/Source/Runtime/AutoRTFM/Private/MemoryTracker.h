@@ -55,6 +55,7 @@ public:
 	}
 
 	// Removes all stored intervals.
+	// Node storage up to the initial capacity is retained for reuse.
 	void Reset()
 	{
 		Root = InvalidNode;
@@ -177,19 +178,19 @@ private:
 
 		~FNodes()
 		{
-			Reset();
+			Free();
 		}
 
 		// Clears the node list to an empty state.
+		// Storage of up to InitialCapacity nodes is retained so that reusing the list
+		// does not need to reallocate. Larger storage is freed.
 		void Reset()
 		{
-			Ptrs = {};
 			Count = 0;
-			Capacity = 0;
-
-			FAllocator::Free(Memory, MemorySizeInBytes);
-			Memory = nullptr;
-			MemorySizeInBytes = 0;
+			if (Capacity > InitialCapacity)
+			{
+				Free();
+			}
 		}
 
 		// Pushes a new node to the end of the list.
@@ -271,6 +272,21 @@ private:
 		FNodes(const FNodes&) = delete;
 		FNodes& operator=(const FNodes&) = delete;
 
+		// Releases all the node storage.
+		void Free()
+		{
+			Ptrs = {};
+			Count = 0;
+			Capacity = 0;
+
+			if (Memory)
+			{
+				FAllocator::Free(Memory, MemorySizeInBytes);
+			}
+			Memory = nullptr;
+			MemorySizeInBytes = 0;
+		}
+
 		void Resize(NodeIndex NewCapacity)
 		{
 			size_t TotalSize = 0;
@@ -294,7 +310,10 @@ private:
 				memcpy(NewColor, Ptrs.Color, sizeof(ColorWord) * NumColorWords(NumToCopy));
 			}
 
-			FAllocator::Free(Memory, MemorySizeInBytes);
+			if (Memory)
+			{
+				FAllocator::Free(Memory, MemorySizeInBytes);
+			}
 
 			Ptrs.Interval = NewInterval;
 			Ptrs.Left = NewLeft;

@@ -2,6 +2,7 @@
 
 #include "AutoRTFM.h"
 #include "IntervalTestUtils.h"
+#include "MemoryStats.h"
 #include "MemoryTracker.h"
 
 #include <random>
@@ -292,4 +293,68 @@ TEST_CASE("MemoryTracker.Benchmarks")
 			Tracker.Merge(OtherTracker);
 		});
 	};
+}
+
+TEST_CASE("MemoryTracker.Reset")
+{
+	auto Ptr = [](uintptr_t Address) { return reinterpret_cast<void*>(Address); };
+
+	const size_t InitialBytes = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
+
+	SECTION("Never used")
+	{
+		FMemoryTracker Tracker;
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == InitialBytes);
+		Tracker.Reset();
+		Tracker.Reset();
+		REQUIRE(Tracker.IsEmpty());
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == InitialBytes);
+	}
+
+	SECTION("Initial capacity is retained across Reset and freed at destruction")
+	{
+		size_t UsedBytes = 0;
+		{
+			FMemoryTracker Tracker;
+			Tracker.Insert(Ptr(0x1000), 16);
+			UsedBytes = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
+			REQUIRE(UsedBytes > InitialBytes);
+
+			for (int Iteration = 0; Iteration < 3; Iteration++)
+			{
+				Tracker.Reset();
+				REQUIRE(Tracker.IsEmpty());
+				REQUIRE(!Tracker.Contains(Ptr(0x1000), 1));
+				REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == UsedBytes);
+
+				// Reuses the retained storage.
+				Tracker.Insert(Ptr(0x2000), 16);
+				Tracker.Insert(Ptr(0x3000), 16);
+				REQUIRE(Tracker.Contains(Ptr(0x2000), 1));
+				REQUIRE(Tracker.Contains(Ptr(0x3008), 1));
+				REQUIRE(!Tracker.Contains(Ptr(0x1000), 1));
+				REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == UsedBytes);
+			}
+		}
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == InitialBytes);
+	}
+
+	SECTION("Capacity beyond the initial capacity is freed by Reset")
+	{
+		FMemoryTracker Tracker;
+		for (uintptr_t I = 0; I < 1000; I++)
+		{
+			// Not adjacent, so each is a separate node.
+			Tracker.Insert(Ptr(0x10000 + I * 0x100), 16);
+		}
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() > InitialBytes);
+		Tracker.Reset();
+		REQUIRE(Tracker.IsEmpty());
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == InitialBytes);
+
+		// Still usable.
+		Tracker.Insert(Ptr(0x1000), 16);
+		REQUIRE(Tracker.Contains(Ptr(0x1000), 1));
+		REQUIRE(!Tracker.Contains(Ptr(0x10000), 1));
+	}
 }

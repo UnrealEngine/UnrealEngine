@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "MemoryStats.h"
 #include "WriteLog.h"
 #include "Catch2Includes.h"
 #include <algorithm>
@@ -286,5 +287,83 @@ TEST_CASE("FWriteLog")
 	SECTION("EntrySize: random, NumEntries: 32")
 	{
 		Check(RandomSize(/* NumEntries */ 32, /* MaxSize */ 0x8000));
+	}
+}
+
+TEST_CASE("FWriteLog.Reset")
+{
+	AutoRTFM::FWriteLog WriteLog;
+	std::vector<std::byte> Data(256 * 1024);
+	for (size_t I = 0; I < Data.size(); I++)
+	{
+		Data[I] = static_cast<std::byte>(I * 7);
+	}
+
+	auto PushEntries = [&]
+	{
+		// Large entries force the log to allocate heap blocks.
+		for (size_t I = 0; I < 4; I++)
+		{
+			AutoRTFM::FWriteLogEntry Entry{};
+			Entry.Data = Data.data();
+			Entry.Size = Data.size();
+			Entry.LogicalAddress = reinterpret_cast<std::byte*>(static_cast<uintptr_t>(0x1234000 + I * Data.size()));
+			WriteLog.Push(Entry);
+		}
+	};
+
+	const size_t InitialBytes = AutoRTFM::FMemoryStats::GetTotalBytesAllocated();
+
+	SECTION("Reset when empty")
+	{
+		WriteLog.Reset();
+		WriteLog.Reset();
+		REQUIRE(WriteLog.IsEmpty());
+		REQUIRE(WriteLog.TotalSize() == 0);
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == InitialBytes);
+	}
+
+	SECTION("Reset after heap blocks")
+	{
+		PushEntries();
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() > InitialBytes);
+		REQUIRE(WriteLog.TotalSize() == 4 * Data.size());
+
+		WriteLog.Reset();
+		REQUIRE(WriteLog.IsEmpty());
+		REQUIRE(WriteLog.Num() == 0);
+		REQUIRE(WriteLog.TotalSize() == 0);
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == InitialBytes);
+
+		// Pushing after a Reset starts from scratch, and can be reset again.
+		PushEntries();
+		REQUIRE(!WriteLog.IsEmpty());
+		REQUIRE(WriteLog.TotalSize() == 4 * Data.size());
+		size_t TotalIterated = 0;
+		for (AutoRTFM::FWriteLogEntry Entry : WriteLog)
+		{
+			TotalIterated += Entry.Size;
+		}
+		REQUIRE(TotalIterated == 4 * Data.size());
+
+		WriteLog.Reset();
+		REQUIRE(WriteLog.IsEmpty());
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == InitialBytes);
+	}
+
+	SECTION("Reset after small writes in the head block")
+	{
+		AutoRTFM::FWriteLogEntry Entry{};
+		Entry.Data = Data.data();
+		Entry.Size = 8;
+		Entry.LogicalAddress = reinterpret_cast<std::byte*>(static_cast<uintptr_t>(0x1234000));
+		WriteLog.Push(Entry);
+		REQUIRE(!WriteLog.IsEmpty());
+		WriteLog.Reset();
+		REQUIRE(WriteLog.IsEmpty());
+		REQUIRE(WriteLog.TotalSize() == 0);
+		REQUIRE(AutoRTFM::FMemoryStats::GetTotalBytesAllocated() == InitialBytes);
+		WriteLog.Push(Entry);
+		REQUIRE(WriteLog.TotalSize() == 8);
 	}
 }
