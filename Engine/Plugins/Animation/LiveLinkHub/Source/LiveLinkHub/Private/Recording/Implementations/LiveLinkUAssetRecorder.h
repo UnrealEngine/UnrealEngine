@@ -27,6 +27,7 @@ public:
 	virtual bool CanRecord(FText* OutErrorMessage) const override;
 	virtual void SaveFromExistingRecording(ULiveLinkRecording* InRecording, const FString& InFilePath, bool bUpgradeInPlace) override;
 	virtual bool GetSavePresetPackageName(FString& OutName, const FString& InDefaultName = FString(), bool bAlwaysOpenSaveAsDialog = false) const override;
+	virtual FSimpleMulticastDelegate& OnRecordingUpgradedInPlace() override { return RecordingUpgradedInPlaceDelegate; }
 	//~ End ILiveLinkRecorder
 
 private:
@@ -46,10 +47,11 @@ private:
 	class FLiveLinkSaveRecordingAsyncTask : public FNonAbandonableTask
 	{
 	public:
-		FLiveLinkSaveRecordingAsyncTask(ULiveLinkUAssetRecording* InLiveLinkRecording, FLiveLinkUAssetRecorder* InRecorder)
+		FLiveLinkSaveRecordingAsyncTask(ULiveLinkUAssetRecording* InLiveLinkRecording, FLiveLinkUAssetRecorder* InRecorder, bool bInUpgradeInPlace = false)
 		{
 			LiveLinkRecording = InLiveLinkRecording;
 			Recorder = InRecorder;
+			bUpgradeInPlace = bInUpgradeInPlace;
 		}
 
 		TStatId GetStatId() const
@@ -63,6 +65,8 @@ private:
 		void NotifyPackageSaveStarted() { PackageSaveStartedEvent->Trigger(); }
 		/** The recording being saved by this task. */
 		TWeakObjectPtr<ULiveLinkUAssetRecording> GetRecording() const { return LiveLinkRecording; }
+		/** Whether this task overwrites an existing recording as part of an in-place upgrade. */
+		bool IsUpgradeInPlace() const { return bUpgradeInPlace; }
 
 	private:
 		/** The recording being saved. */
@@ -71,6 +75,8 @@ private:
 		FLiveLinkUAssetRecorder* Recorder = nullptr;
 		/** If the game thread has started to save the package. */
 		FEventRef PackageSaveStartedEvent;
+		/** Whether this task overwrites an existing recording as part of an in-place upgrade. */
+		bool bUpgradeInPlace = false;
 	};
 
 	/** Called on the game thread after the recording data has been saved. */
@@ -82,6 +88,8 @@ private:
 	TMap<TStrongObjectPtr<ULiveLinkUAssetRecording>, TUniquePtr<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>> AsyncSaveTasks;
 	/** Holds metadata and recording data. */
 	TPimplPtr<FLiveLinkUAssetRecordingData> CurrentRecording;
+	/** Fired once a recording upgraded in place has finished saving. */
+	FSimpleMulticastDelegate RecordingUpgradedInPlaceDelegate;
 	/** Whether we're currently recording livelink data. */
 	bool bIsRecording = false;
 	/** Timestamp in seconds of when the recording was started. */

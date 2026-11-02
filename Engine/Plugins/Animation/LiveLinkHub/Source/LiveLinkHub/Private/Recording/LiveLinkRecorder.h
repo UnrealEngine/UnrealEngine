@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "LiveLinkRole.h"
 #include "LiveLinkTypes.h"
 
@@ -30,4 +31,6 @@ public:
 	virtual void SaveFromExistingRecording(ULiveLinkRecording* InRecording, const FString& InFilePath, bool bUpgradeInPlace) = 0;
 	/** Creates a unique asset name and prompts the user for the recording name. */
 	virtual bool GetSavePresetPackageName(FString& OutName, const FString& InDefaultName, bool bAlwaysOpenSaveAsDialog = false) const = 0;
+	/** Fired on the game thread once a recording upgraded in place is saved and its asset registry tags are up to date. */
+	virtual FSimpleMulticastDelegate& OnRecordingUpgradedInPlace() = 0;
 };

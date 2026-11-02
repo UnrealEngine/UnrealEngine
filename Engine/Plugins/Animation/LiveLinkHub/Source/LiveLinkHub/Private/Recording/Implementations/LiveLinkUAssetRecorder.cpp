@@ -32,6 +32,7 @@
 #include "Settings/LiveLinkHubSettings.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UI/Window/LiveLinkHubWindowController.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -414,7 +415,7 @@ void FLiveLinkUAssetRecorder::SaveRecordingInPlace(ULiveLinkUAssetRecording* InR
 	// Create a task to run on a separate thread for saving all frame data and writing the final UAsset to disk.
 	// We use a container rather than just one task on the chance a save operation is still running when another recording is being saved.
 	FAsyncTask<FLiveLinkSaveRecordingAsyncTask>& AsyncTask = *AsyncSaveTasks.Add(NewRecordingStrongPtr,
-		MakeUnique<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>(InRecording, this));
+		MakeUnique<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>(InRecording, this, /*bUpgradeInPlace*/ true));
 	AsyncTask.StartBackgroundTask();
 }
 
@@ -459,10 +460,19 @@ void FLiveLinkUAssetRecorder::OnRecordingSaveThreadFinished_GameThread(FLiveLink
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	const FString RecordingMountPoint = UE::AssetRecorderUtils::Private::GetRecordingMountPoint();
 	AssetRegistryModule.Get().ScanPathsSynchronous({ RecordingMountPoint }, true);
-	
+
+	// Cache before the task is destroyed below.
+	const bool bUpgradeInPlace = InTask->IsUpgradeInPlace();
+
 	TStrongObjectPtr<ULiveLinkUAssetRecording> Recording = InTask->GetRecording().Pin();
 	if (ensure(Recording.IsValid()))
 	{
+		if (bUpgradeInPlace)
+		{
+			// The rescan keeps the stale tags of an asset that is loaded in memory, so update them from the upgraded recording.
+			AssetRegistryModule.Get().AssetUpdateTags(Recording.Get(), EAssetRegistryTagsCaller::FullUpdate);
+		}
+
 		// Finish task first to make sure strong reference to the recording is cleared.
 		if (const TUniquePtr<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>* AsyncTask = AsyncSaveTasks.Find(Recording))
 		{
@@ -487,6 +497,11 @@ void FLiveLinkUAssetRecorder::OnRecordingSaveThreadFinished_GameThread(FLiveLink
 			constexpr bool bUnloadNextTick = true;
 			LiveLinkHubModule.GetPlaybackController()->UnloadRecordingPackage(PackageToUnload, bUnloadNextTick);
 		}
+	}
+
+	if (bUpgradeInPlace)
+	{
+		RecordingUpgradedInPlaceDelegate.Broadcast();
 	}
 }
 

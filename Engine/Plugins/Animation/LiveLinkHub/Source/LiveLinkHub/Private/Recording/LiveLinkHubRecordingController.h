@@ -45,6 +45,12 @@ public:
 
 	/** Open a save as window and retrieve a file path. */
 	bool OpenSaveAsPrompt(FString& OutName, const FString& InInitialName) const;
+
+	/** Fired once a recording upgraded in place is saved and its asset registry tags are up to date. */
+	FSimpleMulticastDelegate& OnRecordingUpgradedInPlace()
+	{
+		return RecorderImplementation->OnRecordingUpgradedInPlace();
+	}
 private:
 	/** Recorder used to serialize livelink data into a given format. */
 	TSharedPtr<ILiveLinkRecorder> RecorderImplementation;

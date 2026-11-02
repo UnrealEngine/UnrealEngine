@@ -73,6 +73,12 @@ public:
 	{
 		OnImportRecordingDelegate = InArgs._OnImportRecording;
 
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (TSharedPtr<FLiveLinkHubRecordingController> RecordingController = HubModule.GetRecordingController())
+		{
+			RecordingController->OnRecordingUpgradedInPlace().AddSP(this, &SLiveLinkHubRecordingListView::OnRecordingUpgradedInPlace);
+		}
+
 		ChildSlot
 		[
 			SNew(SVerticalBox)
@@ -204,6 +210,12 @@ private:
 				RefreshAssetViewDelegate.ExecuteIfBound(true);
 			}
 		}
+	}
+
+	/** Refresh the list once an in-place upgrade is saved, so the recording's version status reflects the new file. */
+	void OnRecordingUpgradedInPlace()
+	{
+		RefreshAssetViewDelegate.ExecuteIfBound(true);
 	}
 
 	/** When an asset is removed from the asset registry. */
@@ -564,28 +576,27 @@ private:
 				LOCTEXT("UpgradeRecordingInPlaceTooltip", "Loads the entire recording into memory, converts it to the latest version, and overwrites the recording with the updated version."),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"),
 				FUIAction(
-					FExecuteAction::CreateLambda([SelectedAssetObject, this]()
+					FExecuteAction::CreateLambda([SelectedAssetObject]()
 					{
 						if (SelectedAssetObject.IsValid())
 						{
 							if (TSharedPtr<FLiveLinkHubPlaybackController> PlaybackController = FLiveLinkHub::Get()->GetPlaybackController())
 							{
+								// The list refreshes from OnRecordingUpgradedInPlace once the asynchronous save completes.
 								const TStrongObjectPtr<ULiveLinkRecording> PlaybackRecording = PlaybackController->GetRecording();
 								if (PlaybackRecording.Get() == SelectedAssetObject)
 								{
 									/** Upgrade asset once it's ejection is complete. */
-									PlaybackController->Eject([SelectedAssetObject, this]()
+									PlaybackController->Eject([SelectedAssetObject]()
 									{
 										constexpr bool bUpgradeInPlace = true;
 										FLiveLinkHub::Get()->UpgradeAndSaveRecording(CastChecked<ULiveLinkUAssetRecording>(SelectedAssetObject.Get()), bUpgradeInPlace);
-										RefreshAssetViewDelegate.ExecuteIfBound(true);
 									});
 								}
 								else
 								{
 									constexpr bool bUpgradeInPlace = true;
 									FLiveLinkHub::Get()->UpgradeAndSaveRecording(CastChecked<ULiveLinkUAssetRecording>(SelectedAssetObject.Get()), bUpgradeInPlace);
-									RefreshAssetViewDelegate.ExecuteIfBound(true);
 								}
 							}
 						}
