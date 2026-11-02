@@ -60,9 +60,10 @@ bool FNiagaraVertexFactoryExportCS::ShouldCompilePermutation(const FMeshMaterial
 	return false;
 #else
 	const int32 EnabledMode = CVarNiagarVertexFactoryExportEnabledMode.GetValueOnAnyThread();
+	// A project setting bSupportCookedEditor makes HasEditorOnlyData true for every target, so it alone would pull this into game cooks
 	const bool bEnabled =
 		(EnabledMode == 2) ||
-		(EnabledMode == 1 && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData));
+		(EnabledMode == 1 && IsPCPlatform(Parameters.Platform) && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData));
 
 	if (!bEnabled || !SupportsVertexFactoryType(Parameters.VertexFactoryType))
 	{
