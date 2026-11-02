@@ -451,8 +451,13 @@ IElectraDecoder::EDecoderError FVideoDecoderMJPEGElectra::DecodeAccessUnit(const
 		}
 		if (Image.Format != ERawImageFormat::BGRA8)
 		{
-			PostError(0, TEXT("Decoded JPEG image is not BGRA"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
-			return IElectraDecoder::EDecoderError::Error;
+			// Grayscale JPEGs decode to G8. Expand to BGRA8, keeping the gamma space so it is a straight channel copy.
+			Image.ChangeFormat(ERawImageFormat::BGRA8, Image.GammaSpace);
+			if (Image.Format != ERawImageFormat::BGRA8)
+			{
+				PostError(0, TEXT("Decoded JPEG image could not be converted to BGRA"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+				return IElectraDecoder::EDecoderError::Error;
+			}
 		}
 
 		int32 DecodedWidth = Image.SizeX;

@@ -192,7 +192,8 @@ void FPlaylistReaderISOBMFF::WorkerThread()
 
 	MP4Utilities::FMP4BoxLocator BoxLocator;
 	TArray<TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe>> RootBoxes;
-	const TArray<uint32> FirstBoxes { MP4Utilities::MakeBoxAtom('f','t','y','p'), MP4Utilities::MakeBoxAtom('s','t','y','p'), MP4Utilities::MakeBoxAtom('s','i','d','x'), MP4Utilities::MakeBoxAtom('f','r','e','e'), MP4Utilities::MakeBoxAtom('s','k','i','p') };
+	// QuickTime files are not required to start with an `ftyp` box. Files written by some cameras start directly with `mdat` or `moov`.
+	const TArray<uint32> FirstBoxes { MP4Utilities::MakeBoxAtom('f','t','y','p'), MP4Utilities::MakeBoxAtom('s','t','y','p'), MP4Utilities::MakeBoxAtom('s','i','d','x'), MP4Utilities::MakeBoxAtom('f','r','e','e'), MP4Utilities::MakeBoxAtom('s','k','i','p'), MP4Utilities::MakeBoxAtom('m','d','a','t'), MP4Utilities::MakeBoxAtom('m','o','o','v') };
 	const TArray<uint32> StopAfterBoxes { MP4Utilities::MakeBoxAtom('m','o','o','v') };	// Empty means to read all boxes and not stop after a specific one.
 	const TArray<uint32> ReadBoxes;			// Empty means to read in all boxes except `mdat`
 	bool bGotBoxes = BoxLocator.LocateAndReadRootBoxes(RootBoxes, DataLoader, FirstBoxes, StopAfterBoxes, false, ReadBoxes, DataLoaderCancel);
