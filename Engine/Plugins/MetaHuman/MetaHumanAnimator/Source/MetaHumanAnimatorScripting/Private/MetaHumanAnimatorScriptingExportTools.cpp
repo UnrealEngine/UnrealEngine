@@ -560,6 +560,7 @@ FMetaHumanPerformanceAnimationExportResult UMetaHumanAnimatorScriptingSubsystem:
 	{
 		return MoveTemp(Failure.GetValue());
 	}
+	check(Performance);
 
 	// G2
 	TRange<FFrameNumber> ExportFrameRange;

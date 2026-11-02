@@ -21,6 +21,7 @@ FMetaHumanPerformanceProcessingReadiness UMetaHumanAnimatorScriptingSubsystem::G
 	{
 		return Readiness;
 	}
+	check(Performance);
 
 	Readiness.bCanProcess = Performance->CanProcess();
 	if (!Readiness.bCanProcess)
@@ -43,6 +44,7 @@ TArray<FMetaHumanPerformanceHeadPose> UMetaHumanAnimatorScriptingSubsystem::GetH
 	{
 		return HeadPoses;
 	}
+	check(Performance);
 
 	const int64 FrameCount = Performance->AnimationData.Num();
 	const int64 End = EndFrame == -1 ? FrameCount : EndFrame;
@@ -85,6 +87,7 @@ FMetaHumanPerformanceExportCapabilities UMetaHumanAnimatorScriptingSubsystem::Ge
 	{
 		return Capabilities;
 	}
+	check(Performance);
 
 	Capabilities.bCanExportFaceAnimation = UMetaHumanPerformanceExportUtils::CanExportFaceAnimation(Performance);
 	Capabilities.bCanExportBodyAnimation = UMetaHumanPerformanceExportUtils::CanExportBodyAnimation(Performance);
@@ -112,6 +115,7 @@ TArray<FString> UMetaHumanAnimatorScriptingSubsystem::GetAnimationCurveNames(UMe
 	{
 		return CurveNames;
 	}
+	check(Performance);
 
 	CurveNames = Performance->GetAnimationCurveNames().Array();
 	CurveNames.Sort();
@@ -128,6 +132,7 @@ TArray<FString> UMetaHumanAnimatorScriptingSubsystem::GetCurvesMissingFromSkelet
 	{
 		return MissingCurves;
 	}
+	check(Performance && TargetSkeletonOrSkeletalMesh);
 
 	if (!TargetSkeletonOrSkeletalMesh->IsA<USkeleton>() && !TargetSkeletonOrSkeletalMesh->IsA<USkeletalMesh>())
 	{
