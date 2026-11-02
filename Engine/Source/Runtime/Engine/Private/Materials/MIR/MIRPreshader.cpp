@@ -53,6 +53,11 @@ static void CopyConstant(const MIR::FConstant* Constant, uint32* OutData)
 	{
 		FMemory::Memcpy(OutData, &Constant->Integer, 8);
 	}
+	else if (Constant->Type.AsPrimitive()->ScalarKind == MIR::EScalarKind::Boolean)
+	{
+		// Only the bool member of the union is set, so the remaining bytes aren't meaningful.  Predicates must be exactly 0 or 1.
+		OutData[0] = Constant->Boolean ? 1u : 0u;
+	}
 	else
 	{
 		FMemory::Memcpy(OutData, &Constant->Integer, 4);
@@ -133,6 +138,27 @@ static void ExpandScalarConstant(int32 NumComponents, TArray<uint32, TFixedAlloc
 	}
 }
 
+// Operators evaluated on predicates by EmitPredicateOperator.
+static bool IsPredicateOperator(MIR::EOperator Op)
+{
+	switch (Op)
+	{
+		case MIR::UO_Not:
+		case MIR::BO_And:
+		case MIR::BO_Or:
+		case MIR::BO_Equals:
+		case MIR::BO_NotEquals:
+		case MIR::BO_GreaterThan:
+		case MIR::BO_GreaterThanOrEquals:
+		case MIR::BO_LessThan:
+		case MIR::BO_LessThanOrEquals:
+		case MIR::TO_Select:
+			return true;
+		default:
+			return false;
+	}
+}
+
 void FPreshaderEmitter::AddValueUse(const MIR::FValue* Source, const MIR::FValue* Dest)
 {
 	// If source isn't a preshader (meaning its a constant), we don't care about uses.  Also ignore nullptr
@@ -145,37 +171,216 @@ void FPreshaderEmitter::AddValueUse(const MIR::FValue* Source, const MIR::FValue
 	// Dest must be a preshader.
 	check(Dest->Analysis_PreshaderOffset);
 
+	AddValueUse(Source->Analysis_PreshaderOffset, Dest->Analysis_PreshaderOffset);
+}
+
+void FPreshaderEmitter::AddValueUse(int32 SourceIndex, int32 DestIndex)
+{
+	check(SourceIndex && DestIndex);
+
 	// If source is an alias, we want the use to be on the underlying value.  There can be a chain of aliases
 	// for the case of a composite that's a scalar alias of a subscript that's also an alias.
-	while (ValueInfos[Source->Analysis_PreshaderOffset].Alias)
+	while (const MIR::FValue* Alias = ValueInfos[SourceIndex].Alias)
 	{
-		Source = ValueInfos[Source->Analysis_PreshaderOffset].Alias;
-		check(Source->Analysis_PreshaderOffset);
+		SourceIndex = Alias->Analysis_PreshaderOffset;
+		check(SourceIndex);
 	}
 
-	FValueInfo& SourceInfo = ValueInfos[Source->Analysis_PreshaderOffset];
-	FValueInfo& DestInfo = ValueInfos[Dest->Analysis_PreshaderOffset];
+	FValueInfo& SourceInfo = ValueInfos[SourceIndex];
+	FValueInfo& DestInfo = ValueInfos[DestIndex];
 
 	// AddUnique, so multiple uses of the same source value by a single destination still only count as one use.
-	DestInfo.Uses.AddUnique(Source->Analysis_PreshaderOffset);
+	DestInfo.Uses.AddUnique((uint16)SourceIndex);
 
 	if (!SourceInfo.FirstUsedBy)
 	{
-		SourceInfo.FirstUsedBy = Dest->Analysis_PreshaderOffset;
+		SourceInfo.FirstUsedBy = (uint16)DestIndex;
 	}
-	SourceInfo.LastUsedBy = Dest->Analysis_PreshaderOffset;
+	SourceInfo.LastUsedBy = (uint16)DestIndex;
 	SourceInfo.UsedByCount++;
+}
+
+MIR::FValue* FPreshaderEmitter::NewDummyValue(MIR::FType Type)
+{
+	MIR::FValue* DummyValue = new MIR::FValue;
+	FMemory::Memzero(DummyValue, sizeof(MIR::FValue));
+	DummyConstantValues.Add(DummyValue);
+
+	DummyValue->Type = Type;
+	return DummyValue;
+}
+
+uint16 FPreshaderEmitter::EmitUnpackedBool(int32 ParameterIndex)
+{
+	check(ValueInfos[ParameterIndex].bPackedBool);
+
+	if (!ValueInfos[ParameterIndex].UnpackedBool)
+	{
+		MIR::FValue* Parameter = ValueInfos[ParameterIndex].Value;
+		int32 PredicateIndex = AddValueInfo(NewDummyValue(Parameter->Type));
+		ValueInfos[ParameterIndex].UnpackedBool = (uint16)PredicateIndex;
+
+		UE::Preshader2::EmitUnpackBoolOp(Data, (uint8)Parameter->Type.GetPrimitive().NumComponents(), (uint16)PredicateIndex, (uint16)ParameterIndex);
+		AddValueUse(ParameterIndex, PredicateIndex);
+	}
+	return ValueInfos[ParameterIndex].UnpackedBool;
+}
+
+void FPreshaderEmitter::GetSourceRegister(MIR::FValue* Value, uint16& OutRegister, int16& OutAliasOffset)
+{
+	int32 Index = Value->Analysis_PreshaderOffset;
+	check(Index);
+
+	OutRegister = (uint16)Index;
+	OutAliasOffset = 0;
+
+	// Values aliasing a bool parameter, directly or through a chain of aliases, read its predicate register.
+	int32 RootIndex = Index;
+	while (const MIR::FValue* Alias = ValueInfos[RootIndex].Alias)
+	{
+		RootIndex = Alias->Analysis_PreshaderOffset;
+		check(RootIndex);
+	}
+
+	if (ValueInfos[RootIndex].bPackedBool)
+	{
+		// Bool parameters are scalars, so an alias of one is a scalar splat or reads component zero.
+		check(RootIndex == Index || ValueInfos[Index].AliasOffset <= 0);
+		OutAliasOffset = RootIndex == Index ? 0 : ValueInfos[Index].AliasOffset;
+		OutRegister = EmitUnpackedBool(RootIndex);
+	}
+}
+
+FPreshaderEmitter::FOperand FPreshaderEmitter::PrepareOperand(MIR::FValue* Arg, int32 NumComponents)
+{
+	FOperand Operand;
+
+	if (!Arg->Analysis_PreshaderOffset)
+	{
+		// Constants are loaded into a register, as predicate ops have no inline constant variants.  Uniform values (scalar or splat) are
+		// loaded as a single component and broadcast.
+		check(Arg->IsConstant());
+
+		TArray<uint32, TFixedAllocator<8>> ConstantData;
+		bool bIsScalar = UnpackConstantValue(Arg, ConstantData);
+		EPreshader2Type Preshader2Type = ToPreshader2Type(Arg->Type.GetPrimitive().ScalarKind);
+
+		MIR::FValue* DummyConstant = EmitDummyConstant(Arg, Preshader2Type, bIsScalar ? 1 : NumComponents);
+		Operand.Register = (uint16)DummyConstant->Analysis_PreshaderOffset;
+		Operand.bScalar = bIsScalar && NumComponents > 1;
+		return Operand;
+	}
+
+	int16 AliasOffset;
+	GetSourceRegister(Arg, Operand.Register, AliasOffset);
+	Operand.bScalar = ValueIsScalarAlias(Arg);
+	return Operand;
+}
+
+void FPreshaderEmitter::EmitPredicateOperator(MIR::FOperator* Operator)
+{
+	MIR::FValue* Args[3] = { Operator->AArg, Operator->BArg, Operator->CArg };
+	const int32 NumArgs = MIR::GetOperatorArity(Operator->Op);
+	const int32 NumComponents = Operator->Type.GetPrimitive().NumComponents();
+
+	// Inputs (deferred composites, constants and unpacked bool parameters) must have entries before the operator's own entry, so every
+	// source has a lower index than its consumers.
+	FOperand Operands[3];
+	for (int32 ArgIndex = 0; ArgIndex < NumArgs; ArgIndex++)
+	{
+		MIR::FValue* Arg = Args[ArgIndex];
+		if (!Arg->Analysis_PreshaderOffset && !Arg->IsConstant() && Arg->IsA(MIR::VK_Composite))
+		{
+			EmitComposite(Arg->As<MIR::FComposite>());
+		}
+		Operands[ArgIndex] = PrepareOperand(Arg, NumComponents);
+	}
+
+	int32 PreshaderIndex = AddValueInfo(Operator);
+	for (int32 ArgIndex = 0; ArgIndex < NumArgs; ArgIndex++)
+	{
+		AddValueUse(Operands[ArgIndex].Register, PreshaderIndex);
+	}
+
+	EPreshader2Opcode Opcode = ToPreshader2Opcode(Operator->Op);
+	check(Opcode != EPreshader2Opcode::Invalid);
+
+	if (Opcode == EPreshader2Opcode::Select)
+	{
+		UE::Preshader2::EmitSelectOp(Data, ToPreshader2Type(Operator->Type.GetPrimitive().ScalarKind), (uint8)NumComponents, (uint16)PreshaderIndex,
+			Operands[0].Register, Operands[1].Register, Operands[2].Register, Operands[0].bScalar, Operands[1].bScalar, Operands[2].bScalar);
+	}
+	else if (Opcode >= EPreshader2Opcode::CompareFirst && Opcode <= EPreshader2Opcode::CompareLast)
+	{
+		// Preshader2 has no greater than opcodes, so A > B is emitted as B < A.
+		if (Operator->Op == MIR::BO_GreaterThan || Operator->Op == MIR::BO_GreaterThanOrEquals)
+		{
+			Swap(Operands[0], Operands[1]);
+		}
+		UE::Preshader2::EmitCompareOp(Data, Opcode, ToPreshader2Type(Operator->AArg->Type.GetPrimitive().ScalarKind), (uint8)NumComponents, (uint16)PreshaderIndex,
+			Operands[0].Register, Operands[1].Register, Operands[0].bScalar, Operands[1].bScalar);
+	}
+	else
+	{
+		UE::Preshader2::EmitLogicalOp(Data, Opcode, (uint8)NumComponents, (uint16)PreshaderIndex, Operands[0].Register, Operands[1].Register, Operands[0].bScalar, Operands[1].bScalar);
+	}
+}
+
+void FPreshaderEmitter::EmitPackedBoolOutput(MIR::FValue* Value)
+{
+	if (!Value->Type.IsBoolean() || !Value->Analysis_PreshaderOffset)
+	{
+		return;
+	}
+
+	// Aliases read from their underlying value's packed location, which needs to be allocated as an output too.
+	int32 RootIndex = Value->Analysis_PreshaderOffset;
+	while (const MIR::FValue* Alias = ValueInfos[RootIndex].Alias)
+	{
+		RootIndex = Alias->Analysis_PreshaderOffset;
+		check(RootIndex);
+	}
+
+	// Parameters already live in a packed location.
+	if (ValueInfos[RootIndex].bPackedBool || ValueInfos[RootIndex].PackedBool)
+	{
+		return;
+	}
+
+	MIR::FValue* RootValue = ValueInfos[RootIndex].Value;
+	RootValue->SetFlags(MIR::EValueFlags::PreshaderOut);
+
+	int32 PackedIndex = ValueInfos.AddDefaulted();
+	ValueInfos[PackedIndex].bPackedBool = true;
+	ValueInfos[RootIndex].PackedBool = (uint16)PackedIndex;
+
+	UE::Preshader2::EmitPackBoolOp(Data, (uint8)RootValue->Type.GetPrimitive().NumComponents(), (uint16)PackedIndex, (uint16)RootIndex);
+	AddValueUse(RootIndex, PackedIndex);
 }
 
 // Explicitly emit a primitive composite that's any combination of preshader values and constants as a full preshader value.
 void FPreshaderEmitter::EmitComposite(MIR::FComposite* Composite)
 {
+	TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
+
+	// Resolve component source registers first, as bool parameter components emit UnpackBool, which must precede the composite's entry.
+	TArray<uint16, TFixedAllocator<4>> ComponentRegisters;
+	TArray<int16, TFixedAllocator<4>> ComponentAliasOffsets;
+	ComponentRegisters.SetNumZeroed(Components.Num());
+	ComponentAliasOffsets.SetNumZeroed(Components.Num());
+	for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ComponentIndex++)
+	{
+		if (Components[ComponentIndex]->Analysis_PreshaderOffset)
+		{
+			GetSourceRegister(Components[ComponentIndex], ComponentRegisters[ComponentIndex], ComponentAliasOffsets[ComponentIndex]);
+		}
+	}
+
 	int32 PreshaderIndex = AddValueInfo(Composite);
 
 	MIR::FPrimitive PrimitiveType = *Composite->Type.AsPrimitive();
 	EPreshader2Type Preshader2Type = ToPreshader2Type(PrimitiveType.ScalarKind);
 
-	TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
 	int32 FirstConstantIndex = INDEX_NONE;
 	int32 LastConstantIndex = INDEX_NONE;
 
@@ -231,7 +436,7 @@ void FPreshaderEmitter::EmitComposite(MIR::FComposite* Composite)
 	{
 		if (Components[ComponentIndex]->Analysis_PreshaderOffset)
 		{
-			AddValueUse(Components[ComponentIndex], Composite);
+			AddValueUse(ComponentRegisters[ComponentIndex], PreshaderIndex);
 
 			// Track the start of our run of values we need to move
 			if (SourceRegisters.IsEmpty())
@@ -240,7 +445,13 @@ void FPreshaderEmitter::EmitComposite(MIR::FComposite* Composite)
 			}
 
 			FPreshaderEmitter::FValueInfo& ComponentInfo = ValueInfos[Components[ComponentIndex]->Analysis_PreshaderOffset];
-			if (ComponentInfo.Alias)
+			if (ComponentRegisters[ComponentIndex] != Components[ComponentIndex]->Analysis_PreshaderOffset)
+			{
+				// Bool parameter read through its predicate register.  A scalar splat alias reads component zero.
+				SourceRegisters.Add(ComponentRegisters[ComponentIndex]);
+				SourceComponents.Add((uint8)FMath::Max(ComponentAliasOffsets[ComponentIndex], (int16)0));
+			}
+			else if (ComponentInfo.Alias)
 			{
 				SourceRegisters.Add(ComponentInfo.Alias->Analysis_PreshaderOffset);
 				SourceComponents.Add(ComponentInfo.AliasOffset);
@@ -294,11 +505,7 @@ MIR::FValue* FPreshaderEmitter::EmitConstant(const MIR::FValue* SourceConstant, 
 // DummyConstantValues indirect array, so they will get automatically freed when the emitter gets deleted.
 MIR::FValue* FPreshaderEmitter::EmitDummyConstant(const MIR::FValue* SourceConstant, EPreshader2Type Preshader2Type, int32 NumComponents)
 {
-	MIR::FValue* DummyConstant = new MIR::FValue;
-	FMemory::Memzero(DummyConstant, sizeof(MIR::FValue));
-	DummyConstantValues.Add(DummyConstant);
-
-	DummyConstant->Type = MIR::FType::MakeVector(SourceConstant->Type.AsPrimitive()->ScalarKind, NumComponents);
+	MIR::FValue* DummyConstant = NewDummyValue(MIR::FType::MakeVector(SourceConstant->Type.AsPrimitive()->ScalarKind, NumComponents));
 
 	int32 PreshaderIndex = AddValueInfo(DummyConstant);
 
@@ -367,6 +574,12 @@ void FPreshaderEmitter::EmitValue(MIR::FValue* Value)
 	else if (MIR::FOperator* Operator = Value->As<MIR::FOperator>())
 	{
 		check(Operator->AArg);
+
+		if (IsPredicateOperator(Operator->Op))
+		{
+			EmitPredicateOperator(Operator);
+			return;
+		}
 
 		// Check if any composite children of this operator need to be expanded.  We defer this so we don't generate opcodes
 		// if it's not actually used (common for trivial tail swizzles that have been dead stripped). Pure-constant
@@ -882,22 +1095,25 @@ struct FComponentAllocator
 	int32 RemapOffset = 0;
 };
 
-// Allocates bool values as single bits, packed 32 per uint32 component slot.
+// Allocates bool values as bits, packed 32 per uint32 component slot.  An N component bool takes N consecutive bits of one slot.
 struct FBoolBitAllocator
 {
 	uint32 CurrentComponent = 0;
 	uint32 CurrentBit = 32; // Forces allocation of first component slot on first call.
 
 	// Returns a packed bit offset encoding: component_slot * 32 + bit_position.
-	uint32 Allocate(FComponentAllocator& ComponentAllocator)
+	uint32 Allocate(FComponentAllocator& ComponentAllocator, uint32 NumBits)
 	{
-		if (CurrentBit >= 32)
+		check(NumBits >= 1 && NumBits <= 4);
+
+		// Vectors never straddle a slot boundary, matching UnpackUniform_boolN on the GPU and parameter loading on the CPU.
+		if (CurrentBit + NumBits > 32)
 		{
 			CurrentComponent = ComponentAllocator.BestComponentOffset(MIR::FType::MakeFloatScalar().GetPrimitive());
 			CurrentBit = 0;
 		}
 		uint32 PackedOffset = CurrentComponent * 32 + CurrentBit;
-		CurrentBit++;
+		CurrentBit += NumBits;
 		return PackedOffset;
 	}
 };
@@ -1160,6 +1376,12 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 
 		for (uint16 UseIndex : ValueInfos[PreshaderIndex].Uses)
 		{
+			// Packed bool locations hold bits rather than predicates, so they can't share a location with a predicate register.
+			if (ValueInfos[UseIndex].bPackedBool)
+			{
+				continue;
+			}
+
 			// We can reuse the output location if this is the last use, and types match.
 			if (ValueInfos[UseIndex].LastUsedBy == PreshaderIndex)
 			{
@@ -1228,10 +1450,14 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 				MIR::FPrimitive PrimitiveType = GetPrimitive(this, UniformComponentCounts, PreshaderIndex);
 
 				// Component offset for non-bools; packed bit offset (component * 32 + bit) for bools (e.g. 132 = component 4 bit 4).
+				// A computed bool is evaluated in a predicate register, and the output is its separate packed entry.
+				int32 TargetIndex = PreshaderIndex;
 				int32 GlobalComponentOrBitOffset;
-				if (PrimitiveType.IsBoolScalar())
+				if (PrimitiveType.IsBoolean())
 				{
-					GlobalComponentOrBitOffset = BoolAllocator.Allocate(RegionAllocator) + RegionAllocator.RemapOffset * 32;
+					TargetIndex = ValueInfo.PackedBool ? ValueInfo.PackedBool : PreshaderIndex;
+					check(ValueInfos[TargetIndex].bPackedBool);
+					GlobalComponentOrBitOffset = BoolAllocator.Allocate(RegionAllocator, PrimitiveType.NumComponents()) + RegionAllocator.RemapOffset * 32;
 				}
 				else
 				{
@@ -1244,12 +1470,37 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 					continue;
 				}
 
-				Remap[PreshaderIndex] = (uint16)GlobalComponentOrBitOffset + 1;		// Add one!
+				Remap[TargetIndex] = (uint16)GlobalComponentOrBitOffset + 1;		// Add one!
 
 				// Each value allocated here owns a location in the output buffer, and so is one preshader output for
 				// stats purposes -- the equivalent of one FMaterialUniformPreshaderHeader in the original translator.
 				OutputCount++;
 			}
+		}
+	};
+
+	// Bool parameters only read by preshader ops still load as packed bits, which are unpacked into predicates.  They are
+	// allocated next to the PreshaderOut bools rather than as temporaries, as bit offsets past the end of a large uniform
+	// buffer would exceed the 16 bit range.
+	auto AllocatePreshaderOnlyBoolParameters = [&]()
+	{
+		for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
+		{
+			FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
+			if (Remap[PreshaderIndex] || !ValueInfo.bPackedBool || !ValueInfo.Value || !ValueInfo.Value->As<MIR::FPrimitiveUniform>())
+			{
+				continue;
+			}
+
+			MIR::FPrimitive PrimitiveType = GetPrimitive(this, UniformComponentCounts, PreshaderIndex);
+			int32 GlobalBitOffset = BoolAllocator.Allocate(OutAllocatorFull, PrimitiveType.NumComponents()) + OutAllocatorFull.RemapOffset * 32;
+			if (GlobalBitOffset >= UINT16_MAX)
+			{
+				bOffsetOverflow = true;
+				continue;
+			}
+
+			Remap[PreshaderIndex] = (uint16)GlobalBitOffset + 1;		// Add one!
 		}
 	};
 
@@ -1260,33 +1511,35 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 	if (UseMaterialVSUniformBuffer())
 	{
 		// VS-frequency half at the beginning of the buffer.
-		AllocatePreshaderOutInto(OutAllocatorHalfVS, VSOrder, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
+		AllocatePreshaderOutInto(OutAllocatorHalfVS, VSOrder, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolean(); });
 
 		// VS-frequency full next.
 		OutAllocatorFull.RemapOffset = OutAllocatorHalfVS.AllocatedFloat4s * 4;
-		AllocatePreshaderOutInto(OutAllocatorFull, VSOrder, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
+		AllocatePreshaderOutInto(OutAllocatorFull, VSOrder, [](const MIR::FValue* Value) { return Value->IsAnalyzed(MIR::Stage_Vertex) && (!Value->HasFlags(MIR::EValueFlags::Analysis_Half) || Value->Type.IsBoolean()); });
 
 		VSPreshaderFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s;
 
 		// PS/compute-frequency full follows VS full.  Do bools first to conserve address space, as bools use a
 		// bit index which can be much larger than a word index.
-		AllocatePreshaderOutInto(OutAllocatorFull, IndexOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && Value->Type.IsBoolScalar(); });
-		AllocatePreshaderOutInto(OutAllocatorFull, PSOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolScalar(); });
+		AllocatePreshaderOutInto(OutAllocatorFull, IndexOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && Value->Type.IsBoolean(); });
+		AllocatePreshaderOnlyBoolParameters();
+		AllocatePreshaderOutInto(OutAllocatorFull, PSOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolean(); });
 
 		// PS/compute-frequency half is last.
 		OutAllocatorHalfPS.RemapOffset = (OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s) * 4;
-		AllocatePreshaderOutInto(OutAllocatorHalfPS, PSOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
+		AllocatePreshaderOutInto(OutAllocatorHalfPS, PSOrder, [](const MIR::FValue* Value) { return !Value->IsAnalyzed(MIR::Stage_Vertex) && Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolean(); });
 	}
 	else
 	{
 		// OutAllocatorHalfVS unused in this case -- all full precision go into Full.  Do bools first to conserve
 		// address space, as bools use a bit index which can be much larger than a word index.
-		AllocatePreshaderOutInto(OutAllocatorFull, IndexOrder, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && Value->Type.IsBoolScalar(); });
-		AllocatePreshaderOutInto(OutAllocatorFull, PSOrder, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolScalar(); });
+		AllocatePreshaderOutInto(OutAllocatorFull, IndexOrder, [](const MIR::FValue* Value) { return Value->Type.IsBoolean(); });
+		AllocatePreshaderOnlyBoolParameters();
+		AllocatePreshaderOutInto(OutAllocatorFull, PSOrder, [](const MIR::FValue* Value) { return !Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolean(); });
 
 		// Then all half precision.
 		OutAllocatorHalfPS.RemapOffset = OutAllocatorFull.AllocatedFloat4s * 4;
-		AllocatePreshaderOutInto(OutAllocatorHalfPS, PSOrder, [](const MIR::FValue* Value) { return Value->HasFlags(MIR::EValueFlags::Analysis_Half); });
+		AllocatePreshaderOutInto(OutAllocatorHalfPS, PSOrder, [](const MIR::FValue* Value) { return Value->HasFlags(MIR::EValueFlags::Analysis_Half) && !Value->Type.IsBoolean(); });
 	}
 
 	const uint32 TotalPreshaderFloat4s = OutAllocatorHalfVS.AllocatedFloat4s + OutAllocatorFull.AllocatedFloat4s + OutAllocatorHalfPS.AllocatedFloat4s;
@@ -1355,9 +1608,9 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 				// Allocate a temporary location.
 				MIR::FPrimitive PrimitiveType = GetPrimitive(this, UniformComponentCounts, PreshaderIndex);
 
-				// Bool parameters must always be PreshaderOut (the preshader has no bool bytecode ops),
-				// so they should never need a temporary location.
-				checkf(!PrimitiveType.IsBoolScalar(), TEXT("Bool FPrimitiveUniform reached temporary allocation — expected PreshaderOut."));
+				// Bool parameters were allocated by AllocatePreshaderOnlyBoolParameters.
+				check(!PrimitiveType.IsBoolean());
+
 				int32 GlobalComponentOffset = TempAllocator.BestComponentOffset(PrimitiveType) + UniformBufferWords;
 				check(GlobalComponentOffset < UINT16_MAX);
 
@@ -1386,8 +1639,8 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 			for (uint16 UseIndex : ValueInfos[PreshaderIndex].Uses)
 			{
 				// Ignore uses with an OutputLocation, as they won't become free until the last value in a chain,
-				// which won't have OutputLocation set.
-				if (ValueInfos[UseIndex].OutputLocation)
+				// which won't have OutputLocation set.  Packed bool locations share words with other bools, so they're never freed.
+				if (ValueInfos[UseIndex].OutputLocation || ValueInfos[UseIndex].bPackedBool)
 				{
 					continue;
 				}
@@ -1501,6 +1754,27 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 	// Fix up preshader bytecode.
 	UE::Preshader2::FixupAndCompress(PreshaderOut, Data, Remap);
 
+	// The GPU reads bools from their packed location, so bool values backed by one (directly, through PackedBool, or as an alias) report
+	// its bit offset instead of the predicate register.  Aliases appear after their targets, so a single forward pass suffices.
+	TArray<int32> PackedBoolOffsets;
+	PackedBoolOffsets.Init(INDEX_NONE, ValueInfos.Num());
+	for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
+	{
+		const FPreshaderEmitter::FValueInfo& ValueInfo = ValueInfos[PreshaderIndex];
+		if (ValueInfo.bPackedBool)
+		{
+			PackedBoolOffsets[PreshaderIndex] = Remap[PreshaderIndex];
+		}
+		else if (ValueInfo.PackedBool)
+		{
+			PackedBoolOffsets[PreshaderIndex] = Remap[ValueInfo.PackedBool];
+		}
+		else if (ValueInfo.Alias && ValueInfo.Value && ValueInfo.Value->Type.IsBoolean() && PackedBoolOffsets[ValueInfo.Alias->Analysis_PreshaderOffset] != INDEX_NONE)
+		{
+			PackedBoolOffsets[PreshaderIndex] = PackedBoolOffsets[ValueInfo.Alias->Analysis_PreshaderOffset] + FMath::Max(ValueInfo.AliasOffset, (int16)0);
+		}
+	}
+
 	// Fix up Analysis_PreshaderOffset -- needs to happen in separate loop, as the original Analysis_PreshaderOffset
 	// values are used when generating the remapping.
 	for (int32 PreshaderIndex = 1; PreshaderIndex < ValueInfos.Num(); PreshaderIndex++)
@@ -1510,7 +1784,8 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 		// One is added to this to guarantee the value is non-zero, and subtracted later when used.
 		if (Value)
 		{
-			Value->Analysis_PreshaderOffset = Remap[Value->Analysis_PreshaderOffset] + 1;
+			int32 Offset = PackedBoolOffsets[PreshaderIndex] != INDEX_NONE ? PackedBoolOffsets[PreshaderIndex] : Remap[PreshaderIndex];
+			Value->Analysis_PreshaderOffset = Offset + 1;
 		}
 	}
 }

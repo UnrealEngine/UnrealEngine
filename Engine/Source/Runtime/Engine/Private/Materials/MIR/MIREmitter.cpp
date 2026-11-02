@@ -269,14 +269,16 @@ static void TryMarkCompositeAsUniform(FComposite& Composite)
 	{
 		return;
 	}
+	EValueFlags NonLegacyUniform = EValueFlags::None;
 	for (const FValue* Component : Composite.GetComponents())
 	{
 		if (!Component || !Component->HasFlags(EValueFlags::Uniform))
 		{
 			return;
 		}
+		NonLegacyUniform |= Component->Flags & EValueFlags::NonLegacyUniform;
 	}
-	Composite.SetFlags(EValueFlags::Uniform);
+	Composite.SetFlags(EValueFlags::Uniform | NonLegacyUniform);
 }
 
 // Emits a prototype value into the module, deduplicating if an identical value was already emitted.
@@ -2565,6 +2567,13 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 	}
 }
 
+// Whether the legacy translator would also have made Value a uniform expression, for rules that mirror legacy uniform expression
+// behavior.
+static bool IsLegacyUniform(const FValue* Value)
+{
+	return Value->HasFlags(EValueFlags::Uniform) && !Value->HasFlags(EValueFlags::NonLegacyUniform);
+}
+
 // Tries to apply a known identity of the specified operator, e.g. "x + 0 = x".
 // If it returns a value, the operation has been simplified and the returned value is
 // the result (in the example above, it would return "x").
@@ -2608,6 +2617,36 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			if (A == B)
 			{
 				return Emitter.ConstantTrue();
+			}
+			break;
+
+		/* Logical Operators */
+		case UO_Not:
+			if (const FOperator* Inner = As<FOperator>(A.Value); Inner && Inner->Op == UO_Not)
+			{
+				return A.To(Inner->AArg).AsPassthrough();
+			}
+			break;
+
+		case BO_And:
+			if (A->AreAllFalse() || B->AreAllTrue() || A == B)
+			{
+				return A;
+			}
+			else if (A->AreAllTrue() || B->AreAllFalse())
+			{
+				return B;
+			}
+			break;
+
+		case BO_Or:
+			if (A->AreAllTrue() || B->AreAllFalse() || A == B)
+			{
+				return A;
+			}
+			else if (A->AreAllFalse() || B->AreAllTrue())
+			{
+				return B;
 			}
 			break;
 
@@ -2672,9 +2711,11 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef 
 			break;
 
 		case BO_DivideFast:
+			// Mirrors legacy, which folds the reciprocal of a uniform divisor into the preshader.
+			// Legacy never makes comparisons, logical ops or selects uniform, so values derived from them must not count here.
 			if (A->Type.IsAnyFloat() && B->Type.IsFloat() &&
-				!A->HasFlags(EValueFlags::Uniform) &&
-				B->HasFlags(EValueFlags::Uniform) && (!B->IsConstant() || !B->IsIntegralConstant()))
+				!IsLegacyUniform(A) &&
+				IsLegacyUniform(B) && (!B->IsConstant() || !B->IsIntegralConstant()))
 			{
 				return Emitter.Multiply(A, Emitter.Reciprocal(B));
 			}
@@ -3032,7 +3073,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 	// And these MIR ops are not supported in Preshader2:
 	//		UO_Rsqrt, TO_Clamp == good candidates to add support for, used in existing preshaders.  Clamp would be min plus max ops.
 	//		BO_Distance, BO_Pow, BO_Step
-	//		Bitwise ops, hyperbolics, logical ops, number categorizers, comparisons, ternary ops
+	//		Bitwise ops, hyperbolics, number categorizers, ternary ops other than select
 	//
 	// Cast is supported by Preshader2, but not implemented yet.
 	//
@@ -3051,8 +3092,8 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		const FOperatorSignature BinaryInteger = { { OPF_CheckIsInteger | OPF_CastToCommonArithmeticType, OPF_CheckIsInteger | OPF_CastToCommonArithmeticType }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryFloat = { { OPF_CastToCommonFloatType, OPF_CastToCommonFloatType }, OR_FirstArgumentType };
 		const FOperatorSignature BinaryFloatUniform = { { OPF_CastToCommonFloatType, OPF_CastToCommonFloatType }, OR_FirstArgumentType, OU_True };
-		const FOperatorSignature BinaryArithmeticComparisonAllowDouble = { { OPF_CastToCommonArithmeticType | OPF_AllowDouble, OPF_CastToCommonArithmeticType | OPF_AllowDouble }, OR_BooleanWithFirstArgumentDimensions };
-		const FOperatorSignature BinaryLogical = { { OPF_CheckIsBoolean | OPF_CastToCommonType, OPF_CheckIsBoolean | OPF_CastToCommonType }, OR_FirstArgumentType };
+		const FOperatorSignature BinaryArithmeticComparisonAllowDouble = { { OPF_CastToCommonArithmeticType | OPF_AllowDouble, OPF_CastToCommonArithmeticType | OPF_AllowDouble }, OR_BooleanWithFirstArgumentDimensions, OU_True };
+		const FOperatorSignature BinaryLogical = { { OPF_CheckIsBoolean | OPF_CastToCommonType, OPF_CheckIsBoolean | OPF_CastToCommonType }, OR_FirstArgumentType, OU_True };
 		const FOperatorSignature TernaryFloatDoubleDemote = { { OPF_CastToCommonArithmeticTypeAllowDouble | OPF_CastToAnyFloat, OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticTypeAllowDouble }, OR_FirstArgumentType };
 
 		static FOperatorSignature S[OperatorCount];
@@ -3060,7 +3101,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		/* unary operators */
 		S[UO_BitwiseNot] 				= { { OPF_CheckIsInteger }, OR_FirstArgumentType };
 		S[UO_Negate] 					= { { OPF_CheckIsArithmetic | OPF_AllowDouble }, OR_FirstArgumentTypeAllowDouble, OU_True };
-		S[UO_Not] 						= { { OPF_CheckIsBoolean }, OR_FirstArgumentType };
+		S[UO_Not] 						= { { OPF_CheckIsBoolean }, OR_FirstArgumentType, OU_True };
 
 		S[UO_Abs] 						= UnaryFloatOrDouble;
 		S[UO_ACos] 						= UnaryFloatLWCDemote;
@@ -3099,12 +3140,12 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[UO_Truncate]					= UnaryFloatOrDouble;
 
 		/* binary operators */
-		S[BO_Equals]					= { { OPF_CastToCommonType | OPF_AllowDouble, OPF_CastToCommonType | OPF_AllowDouble }, OR_BooleanWithFirstArgumentDimensions };
+		S[BO_Equals]					= { { OPF_CastToCommonType | OPF_AllowDouble, OPF_CastToCommonType | OPF_AllowDouble }, OR_BooleanWithFirstArgumentDimensions, OU_True };
 		S[BO_GreaterThan]				= BinaryArithmeticComparisonAllowDouble;
 		S[BO_GreaterThanOrEquals]		= BinaryArithmeticComparisonAllowDouble;
 		S[BO_LessThan]					= BinaryArithmeticComparisonAllowDouble;
 		S[BO_LessThanOrEquals]			= BinaryArithmeticComparisonAllowDouble;
-		S[BO_NotEquals]					= { { OPF_CastToCommonType | OPF_AllowDouble, OPF_CastToCommonType | OPF_AllowDouble }, OR_BooleanWithFirstArgumentDimensions };
+		S[BO_NotEquals]					= { { OPF_CastToCommonType | OPF_AllowDouble, OPF_CastToCommonType | OPF_AllowDouble }, OR_BooleanWithFirstArgumentDimensions, OU_True };
 		
 		S[BO_And] 						= BinaryLogical;
 		S[BO_Or] 						= BinaryLogical;
@@ -3140,7 +3181,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		
 		// Alpha cannot be zero-padded or promoted to LWC.
 		S[TO_Lerp] 						= { { OPF_CastToCommonArithmeticTypeAllowDouble | OPF_CastToAnyFloat, OPF_CastToCommonArithmeticTypeAllowDouble, OPF_CastToCommonArithmeticType | OPF_CheckNoZeroPadding | OPF_CastToAnyFloat }, OR_FirstArgumentTypeAllowDouble };
-		S[TO_Select]					= { { OPF_CheckIsBoolean | OPF_CheckIsNotMatrix, OPF_CheckIsNotMatrix | OPF_AllowDouble, OPF_CheckIsNotMatrix | OPF_AllowDouble}, OR_SecondArgumentType }; // Note: this is a special operator, which is handled manually in the Validate function
+		S[TO_Select]					= { { OPF_CheckIsBoolean | OPF_CheckIsNotMatrix, OPF_CheckIsNotMatrix | OPF_AllowDouble, OPF_CheckIsNotMatrix | OPF_AllowDouble}, OR_SecondArgumentType, OU_True }; // Note: this is a special operator, which is handled manually in the Validate function
 		S[TO_Smoothstep]				= TernaryFloatDoubleDemote;
 		return S;
 	} ();
@@ -3499,18 +3540,57 @@ static FValueRef ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator O
 	UE_MIR_UNREACHABLE();
 }
 
+// Whether the operand types allow the operator to be evaluated uniformly.  Only float math is allowed for now -- other types need casting
+// logic, but it's low priority, given that 99.9% of uniform math is purely float.  There is currently no user facing integer parameter
+// type, and math on doubles is rarely uniform, because interesting double typed values (such as camera, world, or object position) are
+// all non-uniform.  Bools are also allowed where predicates are consumed:  logical ops, select conditions and values, and equality tests.
+static bool HasUniformOperandTypes(const FOperator& Proto)
+{
+	auto IsFloatScalarOrVector = [](const FValue* Arg) { return Arg->Type.IsFloat() && (Arg->Type.IsScalar() || Arg->Type.IsVector()); };
+	auto IsBoolScalarOrVector = [](const FValue* Arg) { return Arg->Type.IsBoolean() && (Arg->Type.IsScalar() || Arg->Type.IsVector()); };
+
+	switch (Proto.Op)
+	{
+		case UO_Not:
+			return IsBoolScalarOrVector(Proto.AArg);
+
+		case BO_And:
+		case BO_Or:
+			return IsBoolScalarOrVector(Proto.AArg) && IsBoolScalarOrVector(Proto.BArg);
+
+		case BO_Equals:
+		case BO_NotEquals:
+			return (IsFloatScalarOrVector(Proto.AArg) && IsFloatScalarOrVector(Proto.BArg)) || (IsBoolScalarOrVector(Proto.AArg) && IsBoolScalarOrVector(Proto.BArg));
+
+		case BO_GreaterThan:
+		case BO_GreaterThanOrEquals:
+		case BO_LessThan:
+		case BO_LessThanOrEquals:
+			return IsFloatScalarOrVector(Proto.AArg) && IsFloatScalarOrVector(Proto.BArg);
+
+		case TO_Select:
+			return IsBoolScalarOrVector(Proto.AArg) &&
+				((IsFloatScalarOrVector(Proto.BArg) && IsFloatScalarOrVector(Proto.CArg)) || (IsBoolScalarOrVector(Proto.BArg) && IsBoolScalarOrVector(Proto.CArg)));
+
+		default:
+			return Proto.AArg->Type.IsFloat() && (!Proto.BArg || Proto.BArg->Type.IsFloat());
+	}
+}
+
+// Whether the operator is never a uniform expression in the legacy translator (see EValueFlags::NonLegacyUniform).
+static bool IsNonLegacyUniformOperator(EOperator Op)
+{
+	return IsComparisonOperator(Op) || Op == UO_Not || Op == BO_And || Op == BO_Or || Op == TO_Select;
+}
+
 // Conditionally mark the given operator as uniform if it's supported in preshaders and all operands are uniform.
 static void MarkUniformIfSupportedPreshaderOperator(FOperator& Proto)
 {
-	// Only allow operators on float types now -- need to implement casting logic for other types to work, but it's low priority,
-	// given that 99.9% of preshaders use purely float math.  There is currently no user facing integer parameter type, and math
-	// on doubles is rarely uniform, because interesting double typed values (such as camera, world, or object position) are all
-	// non-uniform.
 	if (!GAllowPreshaderOperators || !GetOperatorSignature(Proto.Op)->Uniform)
 	{
 		return;
 	}
-	if (!Proto.AArg->Type.IsFloat() || (Proto.BArg && !Proto.BArg->Type.IsFloat()))
+	if (!HasUniformOperandTypes(Proto))
 	{
 		return;
 	}
@@ -3530,6 +3610,14 @@ static void MarkUniformIfSupportedPreshaderOperator(FOperator& Proto)
 	}
 
 	Proto.SetFlags(EValueFlags::Uniform);
+
+	if (IsNonLegacyUniformOperator(Proto.Op) ||
+		Proto.AArg->HasFlags(EValueFlags::NonLegacyUniform) ||
+		(Proto.BArg && Proto.BArg->HasFlags(EValueFlags::NonLegacyUniform)) ||
+		(Proto.CArg && Proto.CArg->HasFlags(EValueFlags::NonLegacyUniform)))
+	{
+		Proto.SetFlags(EValueFlags::NonLegacyUniform);
+	}
 }
 
 // Returns whether the operator supports componentwise application. In other words, if the following is true:
@@ -3922,7 +4010,8 @@ static FValueRef PatchOperatorArgumentsForCompatibilityProfile(FEmitter& Emitter
 			FType ArgumentType = (Op == TO_Clamp && A->Type.IsDouble() && !B->Type.IsDouble() && !C->Type.IsDouble()) ? A->Type.GetPrimitive().ToScalarKind(EScalarKind::Float) : A->Type;
 
 			// Legacy uniform Min/Max retain A's type; the default non-uniform path promotes to LWC.
-			const bool bBothArgumentsUniform = A->HasFlags(EValueFlags::Uniform) && B->HasFlags(EValueFlags::Uniform);
+			// Legacy never makes comparisons, logical ops or selects uniform, so values derived from them must not count here.
+			const bool bBothArgumentsUniform = IsLegacyUniform(A) && IsLegacyUniform(B);
 			if ((Op == BO_Min || Op == BO_Max) && !bBothArgumentsUniform && B->Type.IsDouble())
 			{
 				ArgumentType = ArgumentType.GetPrimitive().ToScalarKind(EScalarKind::Double);
@@ -3987,7 +4076,8 @@ static FValueRef PatchOperatorArgumentsForCompatibilityProfile(FEmitter& Emitter
 		case BO_ATan2:
 		case BO_ATan2Fast:
 			// Legacy uniform atan2 evaluates only the first component of each input.
-			if (A->HasFlags(EValueFlags::Uniform) && B->HasFlags(EValueFlags::Uniform) && (A->Type.IsScalar() || A->Type.IsVector()) && (B->Type.IsScalar() || B->Type.IsVector()))
+			// Legacy never makes comparisons, logical ops or selects uniform, so values derived from them must not count here.
+			if (IsLegacyUniform(A) && IsLegacyUniform(B) && (A->Type.IsScalar() || A->Type.IsVector()) && (B->Type.IsScalar() || B->Type.IsVector()))
 			{
 				A = Emitter.CastToScalar(A);
 				B = Emitter.CastToScalar(B);
@@ -4412,7 +4502,7 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 	// at preshader encoding time.
 	if (Value->HasFlags(EValueFlags::Uniform) && !Value->Type.IsDouble())
 	{
-		Prototype.SetFlags(EValueFlags::Uniform);
+		Prototype.SetFlags(Value->Flags & (EValueFlags::Uniform | EValueFlags::NonLegacyUniform));
 	}
 
 	return Value.To(EmitPrototype(*this, Prototype));
@@ -4445,7 +4535,7 @@ FValueRef FEmitter::PrecisionCast(FValueRef Value, MIR::EPrecisionFlags MarkupFl
 	// support in preshaders, but if we support such casts in the preshader in the future, this code prepares for that case.
 	if (Value->HasFlags(EValueFlags::Uniform))
 	{
-		Prototype.SetFlags(EValueFlags::Uniform);
+		Prototype.SetFlags(Value->Flags & (EValueFlags::Uniform | EValueFlags::NonLegacyUniform));
 	}
 
 	return Value.To(EmitPrototype(*this, Prototype));

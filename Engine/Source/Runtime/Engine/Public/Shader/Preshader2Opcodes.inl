@@ -69,6 +69,27 @@ PRESHADER2_OP(ExternalTextureCoordinateScaleRotation)
 PRESHADER2_OP(ExternalTextureCoordinateOffset)
 PRESHADER2_OP(SparseVolumeTextureUniform)
 
+// Predicate ops.  Bool temporaries are integer 0 or 1, one word per component.  Logical, comparison and select ops each have three opcode
+// variants:  normal, in place (first value input == output), and reuse (first value input == output == last output).  Constant operands
+// are loaded with the Constant op rather than inlined.  New opcodes go at the end, so opcode values in existing bytecode stay valid.
+PRESHADER2_LOGICAL_UNARY_OP(Not)
+PRESHADER2_LOGICAL_BINARY_OP(And)
+PRESHADER2_LOGICAL_BINARY_OP(Or)
+
+// Comparisons of float, double, or integer inputs, always producing integer 0 or 1.  Greater than comparisons are emitted as less than
+// comparisons with swapped arguments.
+PRESHADER2_COMPARE_OP(LessThan)
+PRESHADER2_COMPARE_OP(LessThanOrEqual)
+PRESHADER2_COMPARE_OP(Equal)
+PRESHADER2_COMPARE_OP(NotEqual)
+
+// Result = Condition != 0 ? A : B, per component.
+PRESHADER2_SELECT_OP(Select)
+
+// Conversions between packed bool bits (uniform parameters and GPU visible outputs) and predicates.
+PRESHADER2_OP(UnpackBool)		// Opcode(1), ResultOffset(2), PackedBitOffset(2), Dimension(1)
+PRESHADER2_OP(PackBool)			// Opcode(1), PackedBitOffset(2), SourceOffset(2), Dimension(1)
+
 // NOTE:  Clamp op is not implemented, caller should generate Min+Max.  Challenge of implementing Clamp as a single op is that there are many
 // permutations of register and constant input arguments that need to be dealt with, so it's easier to split in two.  It should be plenty
 // efficient with reuse of previous op's result, taking only one extra byte in storage, and one extra op.  Clamp is 0.01% of ops.

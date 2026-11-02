@@ -1117,16 +1117,23 @@ struct FEntryPointCodeGen
 
 		if (PrimitiveType.IsBoolean())
 		{
-			// Bool uniforms are bit-packed: offset = component_slot * 32 + bit_position.
+			// Bool uniforms are bit-packed: offset = component_slot * 32 + bit_position, with vector components in consecutive bits of one slot.
 			// Bools are always allocated in the full-precision region, so shift past any half-precision head slots.
 			uint32 ComponentSlot = GlobalComponentOffset / 32;
 			uint32 BitOffset = GlobalComponentOffset % 32;
+			uint32 NumComponents = PrimitiveType.NumComponents();
 			uint32 HalfHead = Module->GetCompilationOutput().UniformExpressionSet.GetUniformBufferHalfHead();
 			check(ComponentSlot / 4 >= HalfHead);
+			check(BitOffset + NumComponents <= 32);
 			uint32 RegisterIndex = ComponentSlot / 4 - HalfHead;
 			uint32 RegisterOffset = ComponentSlot % 4;
 
-			Printer << TEXTVIEW("UnpackUniform_bool(asuint(")
+			Printer << TEXTVIEW("UnpackUniform_bool");
+			if (NumComponents > 1)
+			{
+				Printer << NumComponents;
+			}
+			Printer << TEXTVIEW("(asuint(")
 				<< GetMaterialUBName() << TEXTVIEW(".PreshaderBuffer[") << RegisterIndex
 				<< TEXTVIEW("][") << RegisterOffset << TEXTVIEW("]), ") << BitOffset << TEXTVIEW(")");
 		}

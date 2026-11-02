@@ -1165,6 +1165,19 @@ EPreshader2Opcode ToPreshader2Opcode(EOperator Op)
 	case BO_Modulo: return EPreshader2Opcode::Fmod;
 	case BO_Multiply: return EPreshader2Opcode::Multiply;
 	case BO_Subtract: return EPreshader2Opcode::Subtract;
+
+	case UO_Not: return EPreshader2Opcode::Not;
+	case BO_And: return EPreshader2Opcode::And;
+	case BO_Or: return EPreshader2Opcode::Or;
+	case BO_Equals: return EPreshader2Opcode::Equal;
+	// Greater than comparisons map to less than, with arguments swapped by the emitter.
+	case BO_GreaterThan: return EPreshader2Opcode::LessThan;
+	case BO_GreaterThanOrEquals: return EPreshader2Opcode::LessThanOrEqual;
+	case BO_LessThan: return EPreshader2Opcode::LessThan;
+	case BO_LessThanOrEquals: return EPreshader2Opcode::LessThanOrEqual;
+	case BO_NotEquals: return EPreshader2Opcode::NotEqual;
+
+	case TO_Select: return EPreshader2Opcode::Select;
 	}
 
 	return EPreshader2Opcode::Invalid;

@@ -1460,17 +1460,10 @@ static void CopyValueToUniformBuffer(const UE::Shader::FValue& Value, float* Pre
 		uint32 BufferBitOffset = BufferOffset % 32u;
 		check(BufferBitOffset + Value.GetNumComponents ()<= 32u);
 
+		// Several bools can share this word, so only change this parameter's own bits and leave the rest alone.
 		uint32* DestAddress = (uint32*)PreshaderBuffer + BufferOffsetAdjusted;
-		if (BufferBitOffset == 0u)
-		{
-			// First update to a group of bits needs to initialize memory
-			*DestAddress = Mask;
-		}
-		else
-		{
-			// Combine with any previous bits
-			*DestAddress |= (Mask << BufferBitOffset);
-		}
+		uint32 FieldMask = ((1u << Value.GetNumComponents()) - 1u) << BufferBitOffset;
+		*DestAddress = (*DestAddress & ~FieldMask) | (Mask << BufferBitOffset);
 	}
 	else if (UniformTypeDesc.ComponentType == EValueComponentType::Double)
 	{

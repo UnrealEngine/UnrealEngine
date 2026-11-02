@@ -943,6 +943,23 @@ struct FDebugDumpIRState
 		int32 Dimension = Primitive.NumComponents();
 		int32 Offset = Value->Analysis_PreshaderOffset - 1;			// One is added to preshader offsets, so zero can represent none, subtract that here.
 
+		// Bools are bit-packed, with a bit offset (word * 32 + bit) rather than a word offset.
+		if (ScalarKind == EScalarKind::Boolean)
+		{
+			int32 WordOffset = Offset / 32;
+			int32 BitOffset = Offset % 32;
+			InoutResult.Appendf(TEXT("[%d]%s "), WordOffset / 4, LinearSwizzles[WordOffset % 4][1]);
+			if (Dimension > 1)
+			{
+				InoutResult.Appendf(TEXT("bits %d-%d"), BitOffset, BitOffset + Dimension - 1);
+			}
+			else
+			{
+				InoutResult.Appendf(TEXT("bit %d"), BitOffset);
+			}
+			return;
+		}
+
 		int32 WordCount;
 		if (const FPrimitiveUniform* Parameter = Value->As<FPrimitiveUniform>())
 		{
@@ -1088,10 +1105,14 @@ struct FDebugDumpIRState
 		{
 			const FMaterialNumericParameterInfo& NumericParameterInfo = Module->GetCompilationOutput().UniformExpressionSet.GetNumericParameter(ParameterEvaluations[ParameterIndex].ParameterIndex);
 
+			// Bool parameters are bit-packed, with a bit offset rather than a word offset.
+			const bool bPackedBool = NumericParameterInfo.ParameterType == EMaterialParameterType::StaticSwitch;
+
 			ParameterInfos[ParameterIndex].Name = NumericParameterInfo.ParameterInfo.Name;
 			ParameterInfos[ParameterIndex].Offset = ParameterEvaluations[ParameterIndex].BufferOffset;
-			ParameterInfos[ParameterIndex].ComponentCount = NumericParameterInfo.ParameterType == EMaterialParameterType::Scalar ? 1 : 4;
+			ParameterInfos[ParameterIndex].ComponentCount = (NumericParameterInfo.ParameterType == EMaterialParameterType::Scalar || bPackedBool) ? 1 : 4;
 			ParameterInfos[ParameterIndex].bDouble = NumericParameterInfo.ParameterType == EMaterialParameterType::DoubleVector;
+			ParameterInfos[ParameterIndex].bPackedBool = bPackedBool;
 		}
 
 		Out.Append(TEXT("\n; Preshader Instructions\n"));

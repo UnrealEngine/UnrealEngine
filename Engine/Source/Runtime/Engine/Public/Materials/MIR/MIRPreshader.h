@@ -105,6 +105,16 @@ namespace MIR {
 // generated.  Here you can see why it's important to scan the values in reverse, as output location propagation can happen across
 // multiple chained opcodes, and a value can't get the correct final location unless ones after it have already been processed.
 //
+// Bools are evaluated as integer 0 / 1 predicates, one word per component, so logical ops, comparisons and selects can use word offsets
+// like any other value.  Bool uniform parameters and GPU visible bool outputs instead use the packed bit layout shared with the uniform
+// buffer, where an N component bool occupies N consecutive bits of one word, and offsets are bit offsets (word * 32 + bit).  These packed
+// locations get their own FValueInfo, flagged bPackedBool, so Remap never mixes word and bit offsets within one entry:
+//
+//		- A bool parameter's own entry is packed.  The first op that reads it emits UnpackBool into a predicate register (UnpackedBool),
+//		  which all later readers share.
+//		- A computed bool's own entry is a predicate register.  When it becomes PreshaderOut, PackBool writes it to a packed entry
+//		  (PackedBool), which is what the GPU reads.
+//
 // FUTURE OPTIMIZATIONS:  Output location propagation is only currently supported for whole vectors.  It's possible in theory to implement
 // output location propagation for components cobbled together into a single vector.  For example:
 // 
@@ -205,6 +215,16 @@ struct FPreshaderEmitter
 		uint16 UsedByCount = 0;						// Number of items this value is used by
 		TArray<uint16, TFixedAllocator<4>> Uses;	// List of FValueInfo this uses
 		uint16 OutputLocation = 0;					// Value pulls its output location from this other value.
+		uint16 PackedBool = 0;						// GPU visible computed bool:  entry holding the packed location PackBool writes.
+		uint16 UnpackedBool = 0;					// Bool parameter:  entry holding the predicate register UnpackBool loads.
+		bool bPackedBool = false;					// Location is a packed bit offset rather than a word offset.
+	};
+
+	// Register and broadcast flag for one operator input.
+	struct FOperand
+	{
+		uint16 Register = 0;
+		bool bScalar = false;
 	};
 
 	// Stores list of preshader values encountered.  "Analysis_PreshaderOffset" in the FValue indexes into this array. Note that the first item is an
@@ -233,6 +253,7 @@ struct FPreshaderEmitter
 		case MIR::EScalarKind::Float:	return EPreshader2Type::Float;
 		case MIR::EScalarKind::Double:	return EPreshader2Type::Double;
 		case MIR::EScalarKind::Integer:	return EPreshader2Type::Integer;
+		case MIR::EScalarKind::Boolean:	return EPreshader2Type::Integer;		// Bools are integer 0 / 1 predicates
 		}
 		return EPreshader2Type::Float;
 	}
@@ -264,6 +285,32 @@ struct FPreshaderEmitter
 
 	// Track that "Dest" uses "Source".
 	void AddValueUse(const MIR::FValue* Source, const MIR::FValue* Dest);
+
+	// Track that the entry at DestIndex uses the entry at SourceIndex, resolving aliases to their underlying entry.
+	void AddValueUse(int32 SourceIndex, int32 DestIndex);
+
+	// Returns the predicate register for a bool parameter entry, emitting UnpackBool on first use.  Must be called before the reading op
+	// adds its own entry, to keep ValueInfos topologically ordered.
+	uint16 EmitUnpackedBool(int32 ParameterIndex);
+
+	// Redirects reads of bool parameters, and aliases of them, to the parameter's predicate register, with OutAliasOffset giving the alias
+	// offset (INDEX_NONE for a scalar splat).  Any other value returns its own entry and zero.  Assumes scalar bool parameters, the only
+	// kind the analyzer accepts.  May emit UnpackBool, so call before the reading op adds its own entry.
+	void GetSourceRegister(MIR::FValue* Value, uint16& OutRegister, int16& OutAliasOffset);
+
+	// Prepares an operator input, loading constants into a dummy register and unpacking bool parameters.  NumComponents is the
+	// operator's dimension.  Call before the operator adds its own entry.
+	FOperand PrepareOperand(MIR::FValue* Arg, int32 NumComponents);
+
+	// Emits logical, comparison and select operators, which work on predicates.
+	void EmitPredicateOperator(MIR::FOperator* Operator);
+
+	// Called when a value becomes PreshaderOut.  If it's a computed bool (or an alias of one), emits PackBool from its predicate register
+	// to a packed location the GPU can read.
+	void EmitPackedBoolOutput(MIR::FValue* Value);
+
+	// Creates a value not in the MIR tree, for locations the preshader needs that don't correspond to a MIR value.
+	MIR::FValue* NewDummyValue(MIR::FType Type);
 
 	// Explicitly emit a primitive composite that's any combination of preshader values and constants as a full preshader value.
 	void EmitComposite(MIR::FComposite* Composite);

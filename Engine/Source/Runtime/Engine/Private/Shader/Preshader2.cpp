@@ -43,6 +43,16 @@ namespace UE::Preshader2
 #define PRESHADER2_BINARY_OP_CUSTOM(OP_NAME) TEXT(#OP_NAME),
 #define PRESHADER2_OP(OP_NAME) TEXT(#OP_NAME),
 
+#define PRESHADER2_PREDICATE_OP(OP_NAME)	\
+	TEXT(#OP_NAME),							\
+	TEXT(#OP_NAME "_InPlace"),				\
+	TEXT(#OP_NAME "_Reuse"),
+
+#define PRESHADER2_LOGICAL_UNARY_OP(OP_NAME) PRESHADER2_PREDICATE_OP(OP_NAME)
+#define PRESHADER2_LOGICAL_BINARY_OP(OP_NAME) PRESHADER2_PREDICATE_OP(OP_NAME)
+#define PRESHADER2_COMPARE_OP(OP_NAME) PRESHADER2_PREDICATE_OP(OP_NAME)
+#define PRESHADER2_SELECT_OP(OP_NAME) PRESHADER2_PREDICATE_OP(OP_NAME)
+
 static const TCHAR* GPreshader2OpcodeNames[] =
 {
 	TEXT("Invalid"),
@@ -57,6 +67,11 @@ static const TCHAR* GPreshader2OpcodeNames[] =
 #undef PRESHADER2_UNARY_OP_CUSTOM
 #undef PRESHADER2_BINARY_OP_CUSTOM
 #undef PRESHADER2_OP
+#undef PRESHADER2_PREDICATE_OP
+#undef PRESHADER2_LOGICAL_UNARY_OP
+#undef PRESHADER2_LOGICAL_BINARY_OP
+#undef PRESHADER2_COMPARE_OP
+#undef PRESHADER2_SELECT_OP
 
 static const TCHAR* GPreshader2TypeNames[] =
 {
@@ -148,6 +163,17 @@ struct FOpFmod
 	static int32 Call(int32 A, int32 B) { return A % GetSafeDivisor(B); }
 };
 
+// Logical ops, assuming canonical 0 / 1 predicate inputs.
+struct FOpNot { static int32 Call(int32 A) { return A ^ 1; } };
+struct FOpAnd { static int32 Call(int32 A, int32 B) { return A & B; } };
+struct FOpOr { static int32 Call(int32 A, int32 B) { return A | B; } };
+
+// Comparisons.  bUnorderedResult is the result when either floating point input is NaN.
+struct FOpLessThan { static constexpr bool bUnorderedResult = false; template<typename T> static bool Call(T A, T B) { return A < B; } };
+struct FOpLessThanOrEqual { static constexpr bool bUnorderedResult = false; template<typename T> static bool Call(T A, T B) { return A <= B; } };
+struct FOpEqual { static constexpr bool bUnorderedResult = false; template<typename T> static bool Call(T A, T B) { return A == B; } };
+struct FOpNotEqual { static constexpr bool bUnorderedResult = true; template<typename T> static bool Call(T A, T B) { return A != B; } };
+
 // Ops that aren't per-component.  These are dummy structures for template specialization or overloading, and don't need an operator implementation.
 // Unary.
 struct FOpCast {};
@@ -170,6 +196,10 @@ struct FOpRuntimeVirtualTextureUniform {};
 struct FOpSparseVolumeTextureUniform {};
 struct FOpTexelSize {};
 struct FOpTextureSize {};
+
+// Packed bool conversions.
+struct FOpUnpackBool {};
+struct FOpPackBool {};
 
 // Forward declarations.
 static void AppendOffset(TMemoryImageArray<uint8>& Opcodes, uint16 Offset);
@@ -669,6 +699,116 @@ static void BinaryEvaluate(const FOpDot&, TArrayView<float> Buffer, EPreshader2T
 	Dimension = 1;
 }
 
+// Predicate ops stage all results before writing any, so they stay correct for any overlap between inputs and the output, including broadcast
+// scalars and inputs wider than the integer output (double comparisons), where computing component zero last isn't sufficient.
+template<typename TOp>
+static void LogicalUnaryEvaluate(TArrayView<float> Buffer, int32 Dimension, int32 ResultOffset, int32 AOffset, int32 AInc)
+{
+	float* BufferData = Buffer.GetData();
+	BoundsCheck(Buffer, AOffset, AInc ? Dimension : 1);
+	BoundsCheck(Buffer, ResultOffset, Dimension);
+
+	int32 Results[4];
+	for (int32 Index = 0; Index < Dimension; ++Index)
+	{
+		Results[Index] = TOp::Call(AsInt(BufferData, AOffset, AInc*Index));
+	}
+	FMemory::Memcpy(BufferData + ResultOffset, Results, Dimension * sizeof(int32));
+}
+
+template<typename TOp>
+static void LogicalBinaryEvaluate(TArrayView<float> Buffer, int32 Dimension, int32 ResultOffset, int32 AOffset, int32 BOffset, int32 AInc, int32 BInc)
+{
+	float* BufferData = Buffer.GetData();
+	BoundsCheck(Buffer, ResultOffset, AOffset, BOffset, Dimension, AInc == 0, BInc == 0);
+
+	int32 Results[4];
+	for (int32 Index = 0; Index < Dimension; ++Index)
+	{
+		Results[Index] = TOp::Call(AsInt(BufferData, AOffset, AInc*Index), AsInt(BufferData, BOffset, BInc*Index));
+	}
+	FMemory::Memcpy(BufferData + ResultOffset, Results, Dimension * sizeof(int32));
+}
+
+// NaN is checked explicitly, so IEEE comparison results hold regardless of the floating point compile mode.
+template<typename TOp, typename T>
+static FORCEINLINE int32 CompareComponent(T A, T B)
+{
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		if (FMath::IsNaN(A) || FMath::IsNaN(B))
+		{
+			return TOp::bUnorderedResult ? 1 : 0;
+		}
+	}
+	return TOp::Call(A, B) ? 1 : 0;
+}
+
+template<typename TOp>
+static void CompareEvaluate(TArrayView<float> Buffer, EPreshader2Type Type, int32 Dimension, int32 ResultOffset, int32 AOffset, int32 BOffset, int32 AInc, int32 BInc)
+{
+	float* BufferData = Buffer.GetData();
+	const bool bDouble = Type == EPreshader2Type::Double;
+	BoundsCheck(Buffer, AOffset, AInc ? Dimension : 1, bDouble);
+	BoundsCheck(Buffer, BOffset, BInc ? Dimension : 1, bDouble);
+	BoundsCheck(Buffer, ResultOffset, Dimension);
+
+	int32 Results[4];
+	if (LIKELY(Type == EPreshader2Type::Float))
+	{
+		for (int32 Index = 0; Index < Dimension; ++Index)
+		{
+			Results[Index] = CompareComponent<TOp>(AsFloat(BufferData, AOffset, AInc*Index), AsFloat(BufferData, BOffset, BInc*Index));
+		}
+	}
+	else if (bDouble)
+	{
+		for (int32 Index = 0; Index < Dimension; ++Index)
+		{
+			Results[Index] = CompareComponent<TOp>(AsDouble(BufferData, AOffset, AInc*Index), AsDouble(BufferData, BOffset, BInc*Index));
+		}
+	}
+	else
+	{
+		for (int32 Index = 0; Index < Dimension; ++Index)
+		{
+			Results[Index] = CompareComponent<TOp>(AsInt(BufferData, AOffset, AInc*Index), AsInt(BufferData, BOffset, BInc*Index));
+		}
+	}
+	FMemory::Memcpy(BufferData + ResultOffset, Results, Dimension * sizeof(int32));
+}
+
+static void SelectEvaluate(TArrayView<float> Buffer, EPreshader2Type Type, int32 Dimension, int32 ResultOffset, int32 ConditionOffset, int32 AOffset, int32 BOffset, int32 ConditionInc, int32 AInc, int32 BInc)
+{
+	float* BufferData = Buffer.GetData();
+	const bool bDouble = Type == EPreshader2Type::Double;
+	BoundsCheck(Buffer, ConditionOffset, ConditionInc ? Dimension : 1);
+	BoundsCheck(Buffer, AOffset, AInc ? Dimension : 1, bDouble);
+	BoundsCheck(Buffer, BOffset, BInc ? Dimension : 1, bDouble);
+	BoundsCheck(Buffer, ResultOffset, Dimension, bDouble);
+
+	// Values are copied as raw words, so the selected bits are preserved exactly, including NaN payloads and negative zero.
+	const uint32* Words = (const uint32*)BufferData;
+	uint32 Results[8];
+	if (UNLIKELY(bDouble))
+	{
+		for (int32 Index = 0; Index < Dimension; ++Index)
+		{
+			int32 SourceOffset = AsInt(BufferData, ConditionOffset, ConditionInc*Index) ? AOffset + AInc*Index*2 : BOffset + BInc*Index*2;
+			Results[Index*2 + 0] = Words[SourceOffset + 0];
+			Results[Index*2 + 1] = Words[SourceOffset + 1];
+		}
+	}
+	else
+	{
+		for (int32 Index = 0; Index < Dimension; ++Index)
+		{
+			Results[Index] = Words[AsInt(BufferData, ConditionOffset, ConditionInc*Index) ? AOffset + AInc*Index : BOffset + BInc*Index];
+		}
+	}
+	FMemory::Memcpy(BufferData + ResultOffset, Results, Dimension * (bDouble ? sizeof(double) : sizeof(uint32)));
+}
+
 // OpEvaluate functions accept references to and modify Type, Dimension, and ResultOffset, as the subsequent op may reuse these.
 static void OpEvaluate(const FOpConstant&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
 {
@@ -1061,6 +1201,86 @@ void OpFixup(const FOpExternalTextureCoordinateOffset&, UE::Shader::FPreshaderDa
 void OpFixup(const FOpExternalTextureCoordinateScaleRotation&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
 void OpFixup(const FOpSparseVolumeTextureUniform&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset) { checkNoEntry(); }
 
+static void OpEvaluate(const FOpUnpackBool&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+{
+	// Opcode(1), ResultOffset(2), PackedBitOffset(2), Dimension(1)
+	ResultOffset = FetchOffset(OpcodePtr);
+	int32 PackedBitOffset = FetchOffset(OpcodePtr + 2);
+	Dimension = OpcodePtr[4] & 0x7;
+	Type = EPreshader2Type::Integer;
+	OpcodePtr += 5;
+
+	int32 WordOffset = PackedBitOffset >> 5;
+	int32 BitOffset = PackedBitOffset & 31;
+	check(BitOffset + Dimension <= 32);
+	BoundsCheck(Buffer, WordOffset, 1);
+	BoundsCheck(Buffer, ResultOffset, Dimension);
+
+	float* BufferData = Buffer.GetData();
+	uint32 Bits = (uint32)AsInt(BufferData, WordOffset, 0) >> BitOffset;
+
+	int32 Results[4];
+	for (int32 Index = 0; Index < Dimension; ++Index)
+	{
+		Results[Index] = (int32)((Bits >> Index) & 1u);
+	}
+	FMemory::Memcpy(BufferData + ResultOffset, Results, Dimension * sizeof(int32));
+}
+
+static void OpFixup(const FOpUnpackBool&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+{
+	ResultOffset = Remap[FetchOffset(OpcodePtr)];
+	uint16 PackedBitOffset = Remap[FetchOffset(OpcodePtr + 2)];
+	Dimension = OpcodePtr[4] & 0x7;
+	Type = EPreshader2Type::Integer;
+	OpcodePtr += 5;
+
+	EmitUnpackBoolOp(PreshaderOut, (uint8)Dimension, (uint16)ResultOffset, PackedBitOffset);
+}
+
+static void OpEvaluate(const FOpPackBool&, const FMaterialRenderContext* Context, TArrayView<const FScriptName> Names, TArrayView<float> Buffer, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+{
+	// Opcode(1), PackedBitOffset(2), SourceOffset(2), Dimension(1)
+	int32 PackedBitOffset = FetchOffset(OpcodePtr);
+	int32 SourceOffset = FetchOffset(OpcodePtr + 2);
+	Dimension = OpcodePtr[4] & 0x7;
+	Type = EPreshader2Type::Integer;
+	OpcodePtr += 5;
+
+	// The destination is a packed location, not a register a following op could reuse.
+	ResultOffset = INDEX_NONE;
+
+	int32 WordOffset = PackedBitOffset >> 5;
+	int32 BitOffset = PackedBitOffset & 31;
+	check(BitOffset + Dimension <= 32);
+	BoundsCheck(Buffer, SourceOffset, Dimension);
+	BoundsCheck(Buffer, WordOffset, 1);
+
+	float* BufferData = Buffer.GetData();
+	uint32 Bits = 0;
+	for (int32 Index = 0; Index < Dimension; ++Index)
+	{
+		Bits |= ((uint32)AsInt(BufferData, SourceOffset, Index) & 1u) << Index;
+	}
+
+	// Neighboring bits may belong to other values, so only the bits for this value are replaced.
+	uint32 FieldMask = ((1u << Dimension) - 1u) << BitOffset;
+	uint32& Word = (uint32&)AsInt(BufferData, WordOffset, 0);
+	Word = (Word & ~FieldMask) | (Bits << BitOffset);
+}
+
+static void OpFixup(const FOpPackBool&, UE::Shader::FPreshaderData& PreshaderOut, TConstArrayView<uint16> Remap, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+{
+	uint16 PackedBitOffset = Remap[FetchOffset(OpcodePtr)];
+	uint16 SourceOffset = Remap[FetchOffset(OpcodePtr + 2)];
+	Dimension = OpcodePtr[4] & 0x7;
+	Type = EPreshader2Type::Integer;
+	ResultOffset = INDEX_NONE;
+	OpcodePtr += 5;
+
+	EmitPackBoolOp(PreshaderOut, (uint8)Dimension, PackedBitOffset, SourceOffset);
+}
+
 
 // Unary opcode variants.
 // Reuse:				Opcode(1)  													ResultOffset/Dimension/Type used from previous op, AOffset same as ResultOffset
@@ -1207,6 +1427,115 @@ void OpFixup(const FOpSparseVolumeTextureUniform&, UE::Shader::FPreshaderData& P
 		OpEvaluate(FOp ## OP_NAME(), MaterialContext, DataContext.Names, DataContext.ResultsBuffer, OpcodePtr, Type, Dimension, ResultOffset);		\
 		break;
 
+// Logical unary opcode variants.  Inputs and outputs are always integer predicates, so no type is stored.
+// Reuse:				Opcode(1)													ResultOffset/Dimension used from previous op, AOffset same as ResultOffset, AInc 1
+// InPlace:				Opcode(1)  ResultOffset(2)  Dimension+AInc(1)				AOffset same as ResultOffset
+// Default:				Opcode(1)  ResultOffset(2)  AOffset(2)  Dimension+AInc(1)
+#define PRESHADER2_LOGICAL_UNARY_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
+		AInc = 1;																											\
+		goto OP_NAME ## _Evaluate;																							\
+	case EPreshader2Opcode::OP_NAME:																						\
+		OpcodePtr += 2;									/* Skip to AOffset */												\
+	case EPreshader2Opcode::OP_NAME ## _InPlace:		/* Otherwise AOffset pulled from same address as ResultOffset */	\
+		ResultOffset = FetchOffset(ResultSrc);																				\
+		AOffset = FetchOffset(OpcodePtr);																					\
+		Dimension = OpcodePtr[2];																							\
+		AInc = (Dimension >> 5) & 1;																						\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 3;																										\
+	OP_NAME ## _Evaluate:																									\
+		LogicalUnaryEvaluate<FOp ## OP_NAME>(DataContext.ResultsBuffer, Dimension, ResultOffset, AOffset, AInc);			\
+		Type = EPreshader2Type::Integer;																					\
+		break;
+
+// Logical binary opcode variants.  Inputs and outputs are always integer predicates, so no type is stored.
+// Reuse:				Opcode(1)  BOffset+BInc(2)										ResultOffset/Dimension used from previous op, AOffset same as ResultOffset, AInc 1
+// InPlace:				Opcode(1)  ResultOffset(2)  BOffset+BInc(2)  Dimension+AInc(1)	AOffset same as ResultOffset
+// Default:				Opcode(1)  ResultOffset(2)  AOffset(2)  BOffset+BInc(2)  Dimension+AInc(1)
+#define PRESHADER2_LOGICAL_BINARY_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
+		BOffset = FetchOffset(OpcodePtr);																					\
+		OpcodePtr += 2;									/* Skip over BOffset */												\
+		AInc = 1;																											\
+		goto OP_NAME ## _Evaluate;																							\
+	case EPreshader2Opcode::OP_NAME:																						\
+		OpcodePtr += 2;									/* Skip to AOffset */												\
+	case EPreshader2Opcode::OP_NAME ## _InPlace:		/* Otherwise AOffset pulled from same address as ResultOffset */	\
+		ResultOffset = FetchOffset(ResultSrc);																				\
+		AOffset = FetchOffset(OpcodePtr);																					\
+		BOffset = FetchOffset(OpcodePtr + 2);																				\
+		Dimension = OpcodePtr[4];																							\
+		AInc = (Dimension >> 5) & 1;																						\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 5;																										\
+	OP_NAME ## _Evaluate:																									\
+		BInc = (BOffset >> 15) & 1;																							\
+		BOffset &= 0x7fff;																									\
+		LogicalBinaryEvaluate<FOp ## OP_NAME>(DataContext.ResultsBuffer, Dimension, ResultOffset, AOffset, BOffset, AInc, BInc);	\
+		Type = EPreshader2Type::Integer;																					\
+		break;
+
+// Comparison opcode variants.  The stored type is the input type.  The result is always an integer predicate, and Type is updated to match,
+// so a following reuse op decodes the result correctly.
+// Reuse:				Opcode(1)  BOffset+BInc(2)											ResultOffset/Dimension/Type used from previous op, AOffset same as ResultOffset, AInc 1
+// InPlace:				Opcode(1)  ResultOffset(2)  BOffset+BInc(2)  Dimension+Type+AInc(1)	AOffset same as ResultOffset
+// Default:				Opcode(1)  ResultOffset(2)  AOffset(2)  BOffset+BInc(2)  Dimension+Type+AInc(1)
+#define PRESHADER2_COMPARE_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
+		BOffset = FetchOffset(OpcodePtr);																					\
+		OpcodePtr += 2;									/* Skip over BOffset */												\
+		AInc = 1;																											\
+		goto OP_NAME ## _Evaluate;																							\
+	case EPreshader2Opcode::OP_NAME:																						\
+		OpcodePtr += 2;									/* Skip to AOffset */												\
+	case EPreshader2Opcode::OP_NAME ## _InPlace:		/* Otherwise AOffset pulled from same address as ResultOffset */	\
+		ResultOffset = FetchOffset(ResultSrc);																				\
+		AOffset = FetchOffset(OpcodePtr);																					\
+		BOffset = FetchOffset(OpcodePtr + 2);																				\
+		Dimension = OpcodePtr[4];																							\
+		Type = (EPreshader2Type)(Dimension >> 6);																			\
+		AInc = (Dimension >> 5) & 1;																						\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 5;																										\
+	OP_NAME ## _Evaluate:																									\
+		BInc = (BOffset >> 15) & 1;																							\
+		BOffset &= 0x7fff;																									\
+		CompareEvaluate<FOp ## OP_NAME>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset, BOffset, AInc, BInc);	\
+		Type = EPreshader2Type::Integer;																					\
+		break;
+
+// Select opcode variants.  A is the value selected when the condition is non-zero.
+// Reuse:				Opcode(1)  ConditionOffset+ConditionInc(2)  BOffset+BInc(2)												ResultOffset/Dimension/Type used from previous op, AOffset same as ResultOffset, AInc 1
+// InPlace:				Opcode(1)  ResultOffset(2)  ConditionOffset+ConditionInc(2)  BOffset+BInc(2)  Dimension+Type+AInc(1)		AOffset same as ResultOffset
+// Default:				Opcode(1)  ResultOffset(2)  AOffset(2)  ConditionOffset+ConditionInc(2)  BOffset+BInc(2)  Dimension+Type+AInc(1)
+#define PRESHADER2_SELECT_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
+		ConditionOffset = FetchOffset(OpcodePtr);																			\
+		BOffset = FetchOffset(OpcodePtr + 2);																				\
+		OpcodePtr += 4;									/* Skip over ConditionOffset and BOffset */							\
+		AInc = 1;																											\
+		goto OP_NAME ## _Evaluate;																							\
+	case EPreshader2Opcode::OP_NAME:																						\
+		OpcodePtr += 2;									/* Skip to AOffset */												\
+	case EPreshader2Opcode::OP_NAME ## _InPlace:		/* Otherwise AOffset pulled from same address as ResultOffset */	\
+		ResultOffset = FetchOffset(ResultSrc);																				\
+		AOffset = FetchOffset(OpcodePtr);																					\
+		ConditionOffset = FetchOffset(OpcodePtr + 2);																		\
+		BOffset = FetchOffset(OpcodePtr + 4);																				\
+		Dimension = OpcodePtr[6];																							\
+		Type = (EPreshader2Type)(Dimension >> 6);																			\
+		AInc = (Dimension >> 5) & 1;																						\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 7;																										\
+	OP_NAME ## _Evaluate:																									\
+		ConditionInc = (ConditionOffset >> 15) & 1;																			\
+		ConditionOffset &= 0x7fff;																							\
+		BInc = (BOffset >> 15) & 1;																							\
+		BOffset &= 0x7fff;																									\
+		SelectEvaluate(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, ConditionOffset, AOffset, BOffset, ConditionInc, AInc, BInc);	\
+		break;
+
 
 void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRenderContext* MaterialContext)
 {
@@ -1238,6 +1567,8 @@ void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRen
 		int32 AInc;
 		int32 BInc;
 		int32 Swapped;
+		int32 ConditionOffset;
+		int32 ConditionInc;
 
 		switch (Opcode)
 		{
@@ -1255,6 +1586,10 @@ void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRen
 #undef PRESHADER2_BINARY_OP_CUSTOM
 #undef PRESHADER2_OP
 #undef PRESHADER2_BINARY_OP_SHARED
+#undef PRESHADER2_LOGICAL_UNARY_OP
+#undef PRESHADER2_LOGICAL_BINARY_OP
+#undef PRESHADER2_COMPARE_OP
+#undef PRESHADER2_SELECT_OP
 
 // --------------------------------------------------------------------------------------------------------------------------------------------------------
 //
@@ -1265,6 +1600,13 @@ static void AppendOffset(TMemoryImageArray<uint8>& Opcodes, uint16 Offset)
 {
 	Opcodes.Add((uint8)Offset);
 	Opcodes.Add((uint8)(Offset >> 8));
+}
+
+// Appends an offset with the per component increment in the high bit, zero for scalars.
+static void AppendOffsetAndInc(TMemoryImageArray<uint8>& Opcodes, uint16 Offset, bool bScalar)
+{
+	check(Offset < 0x8000);
+	AppendOffset(Opcodes, Offset | (bScalar ? 0 : 1u << 15));
 }
 
 static int32 AppendImmediateConstant(TMemoryImageArray<uint8>& Opcodes, EPreshader2Type Type, uint8 Dimension, const void* Data)
@@ -1551,6 +1893,146 @@ void EmitMoveOpForFixup(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Ty
 	PreshaderData.Data.Append(Components);
 }
 
+void EmitLogicalOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, uint16 BOffset, bool bAScalar, bool bBScalar, bool bReuse)
+{
+	EnablePreshader2(PreshaderData);
+
+	// Make sure this is a logical opcode, and isn't a variant.  The first opcode in each group of 3 is the default version of the opcode.
+	check(Op >= EPreshader2Opcode::LogicalFirst && Op <= EPreshader2Opcode::LogicalLast);
+	check(((int32)Op - (int32)EPreshader2Opcode::LogicalFirst) % 3 == 0);
+	check(Dimension >= 1 && Dimension <= 4);
+
+	const bool bUnary = Op == EPreshader2Opcode::Not;
+
+	if (bReuse)
+	{
+		// Reuse previous result doesn't support scalar for the first argument, since the first argument's dimension is taken from the previous op.
+		check(bAScalar == false);
+
+		PreshaderData.Data.Add((uint8)Op + 2);										// Reuse previous result variant
+		if (!bUnary)
+		{
+			AppendOffsetAndInc(PreshaderData.Data, BOffset, bBScalar);
+		}
+	}
+	else
+	{
+		if (ResultOffset != AOffset || PreshaderData.bPreFixup)
+		{
+			PreshaderData.Data.Add((uint8)Op);										// Default variant
+			AppendOffset(PreshaderData.Data, ResultOffset);
+		}
+		else
+		{
+			PreshaderData.Data.Add((uint8)Op + 1);									// In place variant
+		}
+		AppendOffset(PreshaderData.Data, AOffset);
+		if (!bUnary)
+		{
+			AppendOffsetAndInc(PreshaderData.Data, BOffset, bBScalar);
+		}
+		PreshaderData.Data.Add(Dimension | (bAScalar ? 0 : 1u << 5));
+	}
+}
+
+void EmitCompareOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, uint16 BOffset, bool bAScalar, bool bBScalar, bool bReuse)
+{
+	EnablePreshader2(PreshaderData);
+
+	// Make sure this is a comparison opcode, and isn't a variant.  The first opcode in each group of 3 is the default version of the opcode.
+	check(Op >= EPreshader2Opcode::CompareFirst && Op <= EPreshader2Opcode::CompareLast);
+	check(((int32)Op - (int32)EPreshader2Opcode::CompareFirst) % 3 == 0);
+	check(Dimension >= 1 && Dimension <= 4);
+	check(Type != EPreshader2Type::LWC);
+	check(Type != EPreshader2Type::Double || PreshaderData.bPreFixup || (((AOffset | BOffset) & 1) == 0));
+
+	if (bReuse)
+	{
+		// The previous result is the first argument, with Type and Dimension also taken from the previous op.
+		check(bAScalar == false);
+
+		PreshaderData.Data.Add((uint8)Op + 2);										// Reuse previous result variant
+		AppendOffsetAndInc(PreshaderData.Data, BOffset, bBScalar);
+	}
+	else
+	{
+		if (ResultOffset != AOffset || PreshaderData.bPreFixup)
+		{
+			PreshaderData.Data.Add((uint8)Op);										// Default variant
+			AppendOffset(PreshaderData.Data, ResultOffset);
+		}
+		else
+		{
+			PreshaderData.Data.Add((uint8)Op + 1);									// In place variant
+		}
+		AppendOffset(PreshaderData.Data, AOffset);
+		AppendOffsetAndInc(PreshaderData.Data, BOffset, bBScalar);
+		PreshaderData.Data.Add(Dimension | ((uint8)Type << 6) | (bAScalar ? 0 : 1u << 5));
+	}
+}
+
+void EmitSelectOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 ConditionOffset, uint16 AOffset, uint16 BOffset, bool bConditionScalar, bool bAScalar, bool bBScalar, bool bReuse)
+{
+	EnablePreshader2(PreshaderData);
+
+	check(Dimension >= 1 && Dimension <= 4);
+	check(Type != EPreshader2Type::LWC);
+	check(Type != EPreshader2Type::Double || PreshaderData.bPreFixup || (((ResultOffset | AOffset | BOffset) & 1) == 0));
+
+	if (bReuse)
+	{
+		// The previous result is the first value argument, with Type and Dimension also taken from the previous op.
+		check(bAScalar == false);
+
+		PreshaderData.Data.Add((uint8)EPreshader2Opcode::Select_Reuse);
+		AppendOffsetAndInc(PreshaderData.Data, ConditionOffset, bConditionScalar);
+		AppendOffsetAndInc(PreshaderData.Data, BOffset, bBScalar);
+	}
+	else
+	{
+		if (ResultOffset != AOffset || PreshaderData.bPreFixup)
+		{
+			PreshaderData.Data.Add((uint8)EPreshader2Opcode::Select);
+			AppendOffset(PreshaderData.Data, ResultOffset);
+		}
+		else
+		{
+			PreshaderData.Data.Add((uint8)EPreshader2Opcode::Select_InPlace);
+		}
+		AppendOffset(PreshaderData.Data, AOffset);
+		AppendOffsetAndInc(PreshaderData.Data, ConditionOffset, bConditionScalar);
+		AppendOffsetAndInc(PreshaderData.Data, BOffset, bBScalar);
+		PreshaderData.Data.Add(Dimension | ((uint8)Type << 6) | (bAScalar ? 0 : 1u << 5));
+	}
+}
+
+void EmitUnpackBoolOp(UE::Shader::FPreshaderData& PreshaderData, uint8 Dimension, uint16 ResultOffset, uint16 PackedBitOffset)
+{
+	EnablePreshader2(PreshaderData);
+
+	// Pre-fixup, PackedBitOffset is a register index rather than a bit offset.
+	check(Dimension >= 1 && Dimension <= 4);
+	check(PreshaderData.bPreFixup || (PackedBitOffset & 31) + Dimension <= 32);
+
+	PreshaderData.Data.Add((uint8)EPreshader2Opcode::UnpackBool);
+	AppendOffset(PreshaderData.Data, ResultOffset);
+	AppendOffset(PreshaderData.Data, PackedBitOffset);
+	PreshaderData.Data.Add(Dimension);
+}
+
+void EmitPackBoolOp(UE::Shader::FPreshaderData& PreshaderData, uint8 Dimension, uint16 PackedBitOffset, uint16 SourceOffset)
+{
+	EnablePreshader2(PreshaderData);
+
+	check(Dimension >= 1 && Dimension <= 4);
+	check(PreshaderData.bPreFixup || (PackedBitOffset & 31) + Dimension <= 32);
+
+	PreshaderData.Data.Add((uint8)EPreshader2Opcode::PackBool);
+	AppendOffset(PreshaderData.Data, PackedBitOffset);
+	AppendOffset(PreshaderData.Data, SourceOffset);
+	PreshaderData.Data.Add(Dimension);
+}
+
 void EmitTextureOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, const FHashedMaterialParameterInfo& HashedSourceParameterInfo, int32 TextureIndex, int32 UniformIndex)
 {
 	EnablePreshader2(PreshaderData);
@@ -1650,6 +2132,72 @@ void EmitTextureOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode 
 		OpFixup(FOp ## OP_NAME(), PreshaderOut, Remap, OpcodePtr, Type, Dimension, ResultOffset);							\
 		break;
 
+#define PRESHADER2_LOGICAL_UNARY_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME:																						\
+		ResultOffset = Remap[FetchOffset(OpcodePtr)];																		\
+		AOffset = Remap[FetchOffset(OpcodePtr + 2)];																		\
+		Dimension = OpcodePtr[4];																							\
+		AInc = (Dimension >> 5) & 1;																						\
+		Dimension = Dimension & 7;																							\
+		Type = EPreshader2Type::Integer;																					\
+		OpcodePtr += 5;																										\
+		bReuse = (ResultOffset == AOffset) && (PreviousResultOffset == ResultOffset) && (PreviousType == Type) && (PreviousDimension == Dimension) && AInc;		\
+		EmitLogicalOp(PreshaderOut, Opcode, Dimension, ResultOffset, AOffset, 0, AInc==0, false, bReuse);					\
+		break;
+
+#define PRESHADER2_LOGICAL_BINARY_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME:																						\
+		ResultOffset = Remap[FetchOffset(OpcodePtr)];																		\
+		AOffset = Remap[FetchOffset(OpcodePtr + 2)];																		\
+		BOffset = FetchOffset(OpcodePtr + 4);			/* Need to do Remap below after removing BInc from value */			\
+		Dimension = OpcodePtr[6];																							\
+		AInc = (Dimension >> 5) & 1;																						\
+		BInc = (BOffset >> 15) & 1;																							\
+		BOffset = Remap[BOffset & 0x7fff];																					\
+		Dimension = Dimension & 7;																							\
+		Type = EPreshader2Type::Integer;																					\
+		OpcodePtr += 7;																										\
+		bReuse = (ResultOffset == AOffset) && (PreviousResultOffset == ResultOffset) && (PreviousType == Type) && (PreviousDimension == Dimension) && AInc;		\
+		EmitLogicalOp(PreshaderOut, Opcode, Dimension, ResultOffset, AOffset, BOffset, AInc==0, BInc==0, bReuse);			\
+		break;
+
+// Reuse depends on the previous result matching the input type, while the type remembered for the next op is the integer result type.
+#define PRESHADER2_COMPARE_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME:																						\
+		ResultOffset = Remap[FetchOffset(OpcodePtr)];																		\
+		AOffset = Remap[FetchOffset(OpcodePtr + 2)];																		\
+		BOffset = FetchOffset(OpcodePtr + 4);			/* Need to do Remap below after removing BInc from value */			\
+		Dimension = OpcodePtr[6];																							\
+		Type = (EPreshader2Type)(Dimension >> 6);																			\
+		AInc = (Dimension >> 5) & 1;																						\
+		BInc = (BOffset >> 15) & 1;																							\
+		BOffset = Remap[BOffset & 0x7fff];																					\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 7;																										\
+		bReuse = (ResultOffset == AOffset) && (PreviousResultOffset == ResultOffset) && (PreviousType == Type) && (PreviousDimension == Dimension) && AInc;		\
+		EmitCompareOp(PreshaderOut, Opcode, Type, Dimension, ResultOffset, AOffset, BOffset, AInc==0, BInc==0, bReuse);		\
+		Type = EPreshader2Type::Integer;																					\
+		break;
+
+#define PRESHADER2_SELECT_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME:																						\
+		ResultOffset = Remap[FetchOffset(OpcodePtr)];																		\
+		AOffset = Remap[FetchOffset(OpcodePtr + 2)];																		\
+		ConditionOffset = FetchOffset(OpcodePtr + 4);	/* Need to do Remap below after removing increments from values */	\
+		BOffset = FetchOffset(OpcodePtr + 6);																				\
+		Dimension = OpcodePtr[8];																							\
+		Type = (EPreshader2Type)(Dimension >> 6);																			\
+		AInc = (Dimension >> 5) & 1;																						\
+		ConditionInc = (ConditionOffset >> 15) & 1;																			\
+		ConditionOffset = Remap[ConditionOffset & 0x7fff];																	\
+		BInc = (BOffset >> 15) & 1;																							\
+		BOffset = Remap[BOffset & 0x7fff];																					\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 9;																										\
+		bReuse = (ResultOffset == AOffset) && (PreviousResultOffset == ResultOffset) && (PreviousType == Type) && (PreviousDimension == Dimension) && AInc;		\
+		EmitSelectOp(PreshaderOut, Type, Dimension, ResultOffset, ConditionOffset, AOffset, BOffset, ConditionInc==0, AInc==0, BInc==0, bReuse);	\
+		break;
+
 
 void FixupAndCompress(UE::Shader::FPreshaderData& PreshaderOut, const UE::Shader::FPreshaderData& PreshaderIn, TConstArrayView<uint16> Remap)
 {
@@ -1680,6 +2228,8 @@ void FixupAndCompress(UE::Shader::FPreshaderData& PreshaderOut, const UE::Shader
 		int32 AInc;
 		int32 BInc;
 		int32 Swapped;
+		int32 ConditionOffset;
+		int32 ConditionInc;
 		bool bReuse;
 		EPreshader2Type DestType;
 
@@ -1711,6 +2261,10 @@ void FixupAndCompress(UE::Shader::FPreshaderData& PreshaderOut, const UE::Shader
 #undef PRESHADER2_UNARY_OP_CUSTOM
 #undef PRESHADER2_BINARY_OP_CUSTOM
 #undef PRESHADER2_OP
+#undef PRESHADER2_LOGICAL_UNARY_OP
+#undef PRESHADER2_LOGICAL_BINARY_OP
+#undef PRESHADER2_COMPARE_OP
+#undef PRESHADER2_SELECT_OP
 
 
 
@@ -1725,10 +2279,14 @@ struct FPrintContext
 	FPrintContext(TConstArrayView<FPrintParameterInfo> InParameterInfos, TConstArrayView<FScriptName> InNames, bool bInPreFixup, TArray<FString>& OutInstructions)
 		: ParameterInfos(InParameterInfos), Names(InNames), bPreFixup(bInPreFixup), Instructions(OutInstructions)
 	{
+		// Packed bool parameters use bit offsets, which are looked up separately in GetPackedParameterAtBit.
 		uint16 MaxParameterOffset = 0;
 		for (const FPrintParameterInfo& ParameterInfo : ParameterInfos)
 		{
-			MaxParameterOffset = FMath::Max(MaxParameterOffset, (uint16)(ParameterInfo.Offset + ParameterInfo.ComponentCount * (ParameterInfo.bDouble ? 2 : 1)));
+			if (!ParameterInfo.bPackedBool)
+			{
+				MaxParameterOffset = FMath::Max(MaxParameterOffset, (uint16)(ParameterInfo.Offset + ParameterInfo.ComponentCount * (ParameterInfo.bDouble ? 2 : 1)));
+			}
 		}
 
 		ParameterLookup.SetNumUninitialized(MaxParameterOffset);
@@ -1737,6 +2295,11 @@ struct FPrintContext
 		for (int32 ParameterIndex = 0; ParameterIndex < ParameterInfos.Num(); ParameterIndex++)
 		{
 			const FPrintParameterInfo& ParameterInfo = ParameterInfos[ParameterIndex];
+			if (ParameterInfo.bPackedBool)
+			{
+				continue;
+			}
+
 			int32 WordCount = ParameterInfo.ComponentCount * (ParameterInfo.bDouble ? 2 : 1);
 
 			for (int32 WordIndex = 0; WordIndex < WordCount; WordIndex++)
@@ -1773,6 +2336,49 @@ struct FPrintContext
 
 		OutComponentStart = 0;
 		return FScriptName();
+	}
+
+	FScriptName GetPackedParameterAtBit(int32 PackedBitOffset) const
+	{
+		for (const FPrintParameterInfo& ParameterInfo : ParameterInfos)
+		{
+			if (ParameterInfo.bPackedBool && PackedBitOffset >= ParameterInfo.Offset && PackedBitOffset < ParameterInfo.Offset + ParameterInfo.ComponentCount)
+			{
+				return ParameterInfo.Name;
+			}
+		}
+		return FScriptName();
+	}
+
+	// Prints a packed bool location as its buffer word plus bit range, for example [5].y bits 3-4.
+	void AppendPackedLocation(int32 PackedBitOffset, int32 Dimension, FString& InoutResult)
+	{
+		if (bPreFixup)
+		{
+			// Pre-fixup, the packed location is a register index.
+			InoutResult.Appendf(TEXT("_%d"), PackedBitOffset);
+			return;
+		}
+
+		int32 WordOffset = PackedBitOffset >> 5;
+		int32 BitOffset = PackedBitOffset & 31;
+		InoutResult.Appendf(TEXT("[%d]%s "), WordOffset / 4, GPreshader2LinearSwizzles[WordOffset % 4][1]);
+		if (Dimension > 1)
+		{
+			InoutResult.Appendf(TEXT("bits %d-%d"), BitOffset, BitOffset + Dimension - 1);
+		}
+		else
+		{
+			InoutResult.Appendf(TEXT("bit %d"), BitOffset);
+		}
+
+		FScriptName ParameterName = GetPackedParameterAtBit(PackedBitOffset);
+		if (!ParameterName.IsNone())
+		{
+			InoutResult.Append(TEXT(" \""));
+			InoutResult.Append(*ParameterName.ToString());
+			InoutResult.AppendChar(TEXT('\"'));
+		}
 	}
 
 	void AppendUniformLocation(EPreshader2Type Type, int32 Dimension, int32 Offset, int32 ComponentStart, FString& InoutResult, FScriptName ParameterName = {})
@@ -1934,6 +2540,103 @@ void BinaryPrintConst(FPrintContext& Context, EPreshader2Opcode Opcode, EPreshad
 
 	Context.Instructions.Add(Result);
 	Context.MarkOffsetWritten(ResultOffset, Dimension, Type == EPreshader2Type::Double);
+}
+
+// Prints an op whose inputs are listed in Offsets / Incs, with InputTypes giving the type of each input.  Predicates print as Integer locations.
+static void PredicatePrint(FPrintContext& Context, EPreshader2Opcode Opcode, EPreshader2Type ResultType, int32 Dimension, int32 ResultOffset, TConstArrayView<int32> Offsets, TConstArrayView<int32> Incs, TConstArrayView<EPreshader2Type> InputTypes, const TCHAR* TypeSuffix)
+{
+	// Fetch parameter names before the result location is marked as written, as the result may overwrite an input.
+	TArray<FScriptName, TFixedAllocator<3>> Parameters;
+	for (int32 InputIndex = 0; InputIndex < Offsets.Num(); InputIndex++)
+	{
+		int32 ComponentStart;
+		Parameters.Add(Context.GetParameterAtOffset(Offsets[InputIndex], ComponentStart));
+	}
+
+	FString Result;
+	Context.AppendUniformLocation(ResultType, Dimension, ResultOffset, 0, Result);
+	Result.Appendf(TEXT(" = %s("), GPreshader2OpcodeNames[(int32)Opcode]);
+	for (int32 InputIndex = 0; InputIndex < Offsets.Num(); InputIndex++)
+	{
+		if (InputIndex)
+		{
+			Result.Append(TEXT(", "));
+		}
+		Context.AppendUniformLocation(InputTypes[InputIndex], Incs[InputIndex] ? Dimension : 1, Offsets[InputIndex], 0, Result, Parameters[InputIndex]);
+	}
+	Result.Appendf(TEXT(")  %s"), TypeSuffix);
+
+	Context.Instructions.Add(Result);
+	Context.MarkOffsetWritten(ResultOffset, Dimension, ResultType == EPreshader2Type::Double);
+}
+
+static void LogicalPrint(FPrintContext& Context, EPreshader2Opcode Opcode, int32 Dimension, int32 ResultOffset, int32 AOffset, int32 BOffset, int32 AInc, int32 BInc, bool bUnary)
+{
+	const EPreshader2Type InputTypes[] = { EPreshader2Type::Integer, EPreshader2Type::Integer };
+	const int32 Offsets[] = { AOffset, BOffset };
+	const int32 Incs[] = { AInc, BInc };
+	const int32 NumInputs = bUnary ? 1 : 2;
+
+	FString TypeSuffix = FString::Printf(TEXT("bool%s"), GPreshader2DimensionNames[Dimension]);
+	PredicatePrint(Context, Opcode, EPreshader2Type::Integer, Dimension, ResultOffset, MakeArrayView(Offsets, NumInputs), MakeArrayView(Incs, NumInputs), MakeArrayView(InputTypes, NumInputs), *TypeSuffix);
+}
+
+static void ComparePrint(FPrintContext& Context, EPreshader2Opcode Opcode, EPreshader2Type Type, int32 Dimension, int32 ResultOffset, int32 AOffset, int32 BOffset, int32 AInc, int32 BInc)
+{
+	const EPreshader2Type InputTypes[] = { Type, Type };
+	const int32 Offsets[] = { AOffset, BOffset };
+	const int32 Incs[] = { AInc, BInc };
+
+	FString TypeSuffix = FString::Printf(TEXT("%s%s -> bool%s"), GPreshader2TypeNames[(int32)Type], GPreshader2DimensionNames[Dimension], GPreshader2DimensionNames[Dimension]);
+	PredicatePrint(Context, Opcode, EPreshader2Type::Integer, Dimension, ResultOffset, MakeArrayView(Offsets), MakeArrayView(Incs), MakeArrayView(InputTypes), *TypeSuffix);
+}
+
+static void SelectPrint(FPrintContext& Context, EPreshader2Opcode Opcode, EPreshader2Type Type, int32 Dimension, int32 ResultOffset, int32 ConditionOffset, int32 AOffset, int32 BOffset, int32 ConditionInc, int32 AInc, int32 BInc)
+{
+	const EPreshader2Type InputTypes[] = { EPreshader2Type::Integer, Type, Type };
+	const int32 Offsets[] = { ConditionOffset, AOffset, BOffset };
+	const int32 Incs[] = { ConditionInc, AInc, BInc };
+
+	FString TypeSuffix = FString::Printf(TEXT("%s%s"), GPreshader2TypeNames[(int32)Type], GPreshader2DimensionNames[Dimension]);
+	PredicatePrint(Context, Opcode, Type, Dimension, ResultOffset, MakeArrayView(Offsets), MakeArrayView(Incs), MakeArrayView(InputTypes), *TypeSuffix);
+}
+
+void OpPrint(const FOpUnpackBool&, FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+{
+	// Opcode(1), ResultOffset(2), PackedBitOffset(2), Dimension(1)
+	ResultOffset = FetchOffset(OpcodePtr);
+	int32 PackedBitOffset = FetchOffset(OpcodePtr + 2);
+	Dimension = OpcodePtr[4] & 0x7;
+	Type = EPreshader2Type::Integer;
+	OpcodePtr += 5;
+
+	FString Result;
+	Context.AppendUniformLocation(Type, Dimension, ResultOffset, 0, Result);
+	Result.Append(TEXT(" = UnpackBool("));
+	Context.AppendPackedLocation(PackedBitOffset, Dimension, Result);
+	Result.Appendf(TEXT(")  bool%s"), GPreshader2DimensionNames[Dimension]);
+
+	Context.Instructions.Add(Result);
+	Context.MarkOffsetWritten(ResultOffset, Dimension, false);
+}
+
+void OpPrint(const FOpPackBool&, FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
+{
+	// Opcode(1), PackedBitOffset(2), SourceOffset(2), Dimension(1)
+	int32 PackedBitOffset = FetchOffset(OpcodePtr);
+	int32 SourceOffset = FetchOffset(OpcodePtr + 2);
+	Dimension = OpcodePtr[4] & 0x7;
+	Type = EPreshader2Type::Integer;
+	ResultOffset = INDEX_NONE;
+	OpcodePtr += 5;
+
+	FString Result;
+	Context.AppendPackedLocation(PackedBitOffset, Dimension, Result);
+	Result.Append(TEXT(" = PackBool("));
+	Context.AppendUniformLocation(Type, Dimension, SourceOffset, 0, Result);
+	Result.Appendf(TEXT(")  bool%s"), GPreshader2DimensionNames[Dimension]);
+
+	Context.Instructions.Add(Result);
 }
 
 void OpPrint(const FOpMove&, FPrintContext& Context, EPreshader2Opcode Opcode, const uint8*& OpcodePtr, EPreshader2Type& Type, int32& Dimension, int32& ResultOffset)
@@ -2260,6 +2963,98 @@ void OpPrint(const FOpSparseVolumeTextureUniform&, FPrintContext& Context, EPres
 		OpPrint(FOp ## OP_NAME(), Context, Opcode, OpcodePtr, Type, Dimension, ResultOffset);								\
 		break;
 
+#define PRESHADER2_LOGICAL_UNARY_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
+		AInc = 1;																											\
+		goto OP_NAME ## _Evaluate;																							\
+	case EPreshader2Opcode::OP_NAME:																						\
+		OpcodePtr += 2;									/* Skip to AOffset */												\
+	case EPreshader2Opcode::OP_NAME ## _InPlace:		/* Otherwise AOffset pulled from same address as ResultOffset */	\
+		ResultOffset = FetchOffset(ResultSrc);																				\
+		AOffset = FetchOffset(OpcodePtr);																					\
+		Dimension = OpcodePtr[2];																							\
+		AInc = (Dimension >> 5) & 1;																						\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 3;																										\
+	OP_NAME ## _Evaluate:																									\
+		LogicalPrint(Context, Opcode, Dimension, ResultOffset, AOffset, 0, AInc, 0, true);									\
+		Type = EPreshader2Type::Integer;																					\
+		break;
+
+#define PRESHADER2_LOGICAL_BINARY_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
+		BOffset = FetchOffset(OpcodePtr);																					\
+		OpcodePtr += 2;									/* Skip over BOffset */												\
+		AInc = 1;																											\
+		goto OP_NAME ## _Evaluate;																							\
+	case EPreshader2Opcode::OP_NAME:																						\
+		OpcodePtr += 2;									/* Skip to AOffset */												\
+	case EPreshader2Opcode::OP_NAME ## _InPlace:		/* Otherwise AOffset pulled from same address as ResultOffset */	\
+		ResultOffset = FetchOffset(ResultSrc);																				\
+		AOffset = FetchOffset(OpcodePtr);																					\
+		BOffset = FetchOffset(OpcodePtr + 2);																				\
+		Dimension = OpcodePtr[4];																							\
+		AInc = (Dimension >> 5) & 1;																						\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 5;																										\
+	OP_NAME ## _Evaluate:																									\
+		BInc = (BOffset >> 15) & 1;																							\
+		BOffset &= 0x7fff;																									\
+		LogicalPrint(Context, Opcode, Dimension, ResultOffset, AOffset, BOffset, AInc, BInc, false);						\
+		Type = EPreshader2Type::Integer;																					\
+		break;
+
+#define PRESHADER2_COMPARE_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
+		BOffset = FetchOffset(OpcodePtr);																					\
+		OpcodePtr += 2;									/* Skip over BOffset */												\
+		AInc = 1;																											\
+		goto OP_NAME ## _Evaluate;																							\
+	case EPreshader2Opcode::OP_NAME:																						\
+		OpcodePtr += 2;									/* Skip to AOffset */												\
+	case EPreshader2Opcode::OP_NAME ## _InPlace:		/* Otherwise AOffset pulled from same address as ResultOffset */	\
+		ResultOffset = FetchOffset(ResultSrc);																				\
+		AOffset = FetchOffset(OpcodePtr);																					\
+		BOffset = FetchOffset(OpcodePtr + 2);																				\
+		Dimension = OpcodePtr[4];																							\
+		Type = (EPreshader2Type)(Dimension >> 6);																			\
+		AInc = (Dimension >> 5) & 1;																						\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 5;																										\
+	OP_NAME ## _Evaluate:																									\
+		BInc = (BOffset >> 15) & 1;																							\
+		BOffset &= 0x7fff;																									\
+		ComparePrint(Context, Opcode, Type, Dimension, ResultOffset, AOffset, BOffset, AInc, BInc);							\
+		Type = EPreshader2Type::Integer;																					\
+		break;
+
+#define PRESHADER2_SELECT_OP(OP_NAME) \
+	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
+		ConditionOffset = FetchOffset(OpcodePtr);																			\
+		BOffset = FetchOffset(OpcodePtr + 2);																				\
+		OpcodePtr += 4;									/* Skip over ConditionOffset and BOffset */							\
+		AInc = 1;																											\
+		goto OP_NAME ## _Evaluate;																							\
+	case EPreshader2Opcode::OP_NAME:																						\
+		OpcodePtr += 2;									/* Skip to AOffset */												\
+	case EPreshader2Opcode::OP_NAME ## _InPlace:		/* Otherwise AOffset pulled from same address as ResultOffset */	\
+		ResultOffset = FetchOffset(ResultSrc);																				\
+		AOffset = FetchOffset(OpcodePtr);																					\
+		ConditionOffset = FetchOffset(OpcodePtr + 2);																		\
+		BOffset = FetchOffset(OpcodePtr + 4);																				\
+		Dimension = OpcodePtr[6];																							\
+		Type = (EPreshader2Type)(Dimension >> 6);																			\
+		AInc = (Dimension >> 5) & 1;																						\
+		Dimension = Dimension & 7;																							\
+		OpcodePtr += 7;																										\
+	OP_NAME ## _Evaluate:																									\
+		ConditionInc = (ConditionOffset >> 15) & 1;																			\
+		ConditionOffset &= 0x7fff;																							\
+		BInc = (BOffset >> 15) & 1;																							\
+		BOffset &= 0x7fff;																									\
+		SelectPrint(Context, Opcode, Type, Dimension, ResultOffset, ConditionOffset, AOffset, BOffset, ConditionInc, AInc, BInc);	\
+		break;
+
 
 void Print(const UE::Shader::FPreshaderData& Preshader, TConstArrayView<FPrintParameterInfo> ParameterMap, TArray<FString>& OutInstructions)
 {
@@ -2294,6 +3089,8 @@ void Print(const UE::Shader::FPreshaderData& Preshader, TConstArrayView<FPrintPa
 		int32 AInc;
 		int32 BInc;
 		int32 Swapped;
+		int32 ConditionOffset;
+		int32 ConditionInc;
 
 		switch (Opcode)
 		{
@@ -2309,6 +3106,10 @@ void Print(const UE::Shader::FPreshaderData& Preshader, TConstArrayView<FPrintPa
 #undef PRESHADER2_UNARY_OP_CUSTOM
 #undef PRESHADER2_BINARY_OP_CUSTOM
 #undef PRESHADER2_OP
+#undef PRESHADER2_LOGICAL_UNARY_OP
+#undef PRESHADER2_LOGICAL_BINARY_OP
+#undef PRESHADER2_COMPARE_OP
+#undef PRESHADER2_SELECT_OP
 
 
 
@@ -2978,9 +3779,621 @@ static void UnitTestMove(TConstArrayView<uint16> Pattern)
 	FUnitTestValue InputB { FVector4f(X, Y, Z, W), FVector4(X, Y, Z, W) };						\
 	UnitTestDot(InputA, InputB); } while(0)
 
+// Predicate op tests use explicit buffer placement, to cover overlap between inputs and outputs that FUnitTestContext doesn't model.
+struct FPredicateTestContext
+{
+	static constexpr uint32 UnusedWord = 0xebebebeb;
+
+	EPreshader2Opcode Op;
+	TStaticArray<float, 32> Buffer;
+	UE::Shader::FPreshaderData PreshaderData;
+
+	explicit FPredicateTestContext(EPreshader2Opcode InOp)
+		: Op(InOp)
+	{
+		Reset();
+	}
+
+	void Reset()
+	{
+		for (int32 Index = 0; Index < Buffer.Num(); ++Index)
+		{
+			Word(Index) = UnusedWord;
+		}
+		PreshaderData.Data.Empty();
+	}
+
+	uint32& Word(int32 Offset)
+	{
+		return ((uint32*)Buffer.GetData())[Offset];
+	}
+
+	void SetValue(int32 Offset, EPreshader2Type Type, int32 NumComponents, const FUnitTestValue& Value)
+	{
+		FMemory::Memcpy(&Word(Offset), Value.GetData(Type), NumComponents * FUnitTestValue::GetElementSize(Type));
+	}
+
+	void Evaluate()
+	{
+		UE::Shader::FPreshaderDataContext DataContext(PreshaderData, Buffer);
+		UE::Preshader2::Evaluate(DataContext);
+	}
+
+	void CheckWords(int32 Offset, const void* Expected, int32 NumWords, int32 Line)
+	{
+		checkf(FMemory::Memcmp(&Word(Offset), Expected, NumWords * sizeof(uint32)) == 0, TEXT("Unit Test Fail:  %s  line %d"), GPreshader2OpcodeNames[(int32)Op], Line);
+	}
+
+	// Words in [Begin, End) must not have been written.
+	void CheckUnused(int32 Begin, int32 End, int32 Line)
+	{
+		for (int32 Index = Begin; Index < End; ++Index)
+		{
+			checkf(Word(Index) == UnusedWord, TEXT("Unit Test Fail:  %s  unexpected write at %d, line %d"), GPreshader2OpcodeNames[(int32)Op], Index, Line);
+		}
+	}
+};
+
+static int32 ReferenceLogical(EPreshader2Opcode Op, int32 A, int32 B)
+{
+	switch (Op)
+	{
+		case EPreshader2Opcode::Not:	return A ? 0 : 1;
+		case EPreshader2Opcode::And:	return (A && B) ? 1 : 0;
+		default:						return (A || B) ? 1 : 0;
+	}
+}
+
+static void UnitTestLogical(EPreshader2Opcode Op)
+{
+	FPredicateTestContext Context(Op);
+	const bool bUnary = Op == EPreshader2Opcode::Not;
+
+	FUnitTestValue InputA;
+	FUnitTestValue InputB;
+	const int32 ValuesA[] = { 1, 0, 1, 0 };
+	const int32 ValuesB[] = { 1, 1, 0, 0 };
+	FMemory::Memcpy(InputA.Integer, ValuesA, sizeof(ValuesA));
+	FMemory::Memcpy(InputB.Integer, ValuesB, sizeof(ValuesB));
+
+	for (int32 Dimension = 1; Dimension <= 4; ++Dimension)
+	{
+		for (int32 ScalarMask = 0; ScalarMask < 4; ++ScalarMask)
+		{
+			const bool bScalarA = (ScalarMask & 1) != 0;
+			const bool bScalarB = (ScalarMask & 2) != 0;
+			if (bUnary && bScalarB)
+			{
+				continue;
+			}
+
+			int32 Expected[4];
+			for (int32 Index = 0; Index < Dimension; ++Index)
+			{
+				Expected[Index] = ReferenceLogical(Op, ValuesA[bScalarA ? 0 : Index], ValuesB[bScalarB ? 0 : Index]);
+			}
+
+			// Separate source and destination offsets
+			Context.Reset();
+			EmitLogicalOp(Context.PreshaderData, Op, Dimension, 0, 8, 16, bScalarA, bScalarB);
+			Context.SetValue(8, EPreshader2Type::Integer, bScalarA ? 1 : Dimension, InputA);
+			Context.SetValue(16, EPreshader2Type::Integer, bScalarB ? 1 : Dimension, InputB);
+			Context.Evaluate();
+			Context.CheckWords(0, Expected, Dimension, __LINE__);
+			Context.CheckUnused(Dimension, 8, __LINE__);
+
+			// In place, including a scalar first input broadcast over its own location
+			Context.Reset();
+			EmitLogicalOp(Context.PreshaderData, Op, Dimension, 0, 0, 16, bScalarA, bScalarB);
+			Context.SetValue(0, EPreshader2Type::Integer, bScalarA ? 1 : Dimension, InputA);
+			Context.SetValue(16, EPreshader2Type::Integer, bScalarB ? 1 : Dimension, InputB);
+			Context.Evaluate();
+			Context.CheckWords(0, Expected, Dimension, __LINE__);
+			Context.CheckUnused(Dimension, 8, __LINE__);
+
+			// Reuse of the previous result as the first input
+			if (!bScalarA)
+			{
+				Context.Reset();
+				EmitConstantOp(Context.PreshaderData, EPreshader2Type::Integer, Dimension, 0, InputA.Integer);
+				EmitLogicalOp(Context.PreshaderData, Op, Dimension, 0, 0, 16, false, bScalarB, true);
+				Context.SetValue(16, EPreshader2Type::Integer, bScalarB ? 1 : Dimension, InputB);
+				Context.Evaluate();
+				Context.CheckWords(0, Expected, Dimension, __LINE__);
+				Context.CheckUnused(Dimension, 8, __LINE__);
+			}
+
+			// Result shifted one word below the second input, so writing result component 1 clobbers input component 0
+			if (!bUnary && !bScalarB && Dimension > 1)
+			{
+				Context.Reset();
+				EmitLogicalOp(Context.PreshaderData, Op, Dimension, 0, 8, 1, bScalarA, bScalarB);
+				Context.SetValue(8, EPreshader2Type::Integer, bScalarA ? 1 : Dimension, InputA);
+				Context.SetValue(1, EPreshader2Type::Integer, Dimension, InputB);
+				Context.Evaluate();
+				Context.CheckWords(0, Expected, Dimension, __LINE__);
+			}
+		}
+	}
+}
+
+template<typename T>
+static int32 ReferenceCompare(EPreshader2Opcode Op, T A, T B)
+{
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		if (FMath::IsNaN(A) || FMath::IsNaN(B))
+		{
+			return Op == EPreshader2Opcode::NotEqual ? 1 : 0;
+		}
+	}
+
+	switch (Op)
+	{
+		case EPreshader2Opcode::LessThan:			return A < B;
+		case EPreshader2Opcode::LessThanOrEqual:	return A <= B;
+		case EPreshader2Opcode::Equal:				return A == B;
+		default:									return A != B;
+	}
+}
+
+static int32 ReferenceCompare(EPreshader2Opcode Op, EPreshader2Type Type, const FUnitTestValue& A, int32 AIndex, const FUnitTestValue& B, int32 BIndex)
+{
+	switch (Type)
+	{
+		case EPreshader2Type::Float:	return ReferenceCompare(Op, A.Float[AIndex], B.Float[BIndex]);
+		case EPreshader2Type::Double:	return ReferenceCompare(Op, A.Double[AIndex], B.Double[BIndex]);
+		default:						return ReferenceCompare(Op, A.Integer[AIndex], B.Integer[BIndex]);
+	}
+}
+
+static void UnitTestCompare(EPreshader2Opcode Op)
+{
+	FPredicateTestContext Context(Op);
+
+	// Covers less, equal, greater, NaN on either side, and signed zero.
+	const float NaNFloat = BitCast<float>(0x7fc00000u);
+	const double NaNDouble = BitCast<double>(0x7ff8000000000000ull);
+	FUnitTestValue InputA { FVector4f(1.0f, 2.0f, NaNFloat, -0.0f), FVector4(1.0, 2.0, NaNDouble, -0.0), { 1, 2, 3, -4 } };
+	FUnitTestValue InputB { FVector4f(2.0f, 2.0f, 1.0f, 0.0f), FVector4(2.0, 2.0, 1.0, 0.0), { 2, 2, 1, -4 } };
+	FUnitTestValue InputBNaN { FVector4f(NaNFloat, 0.0f, NaNFloat, -1.0f), FVector4(NaNDouble, 0.0, NaNDouble, -1.0), { 0, 5, -3, 7 } };
+
+	for (const FUnitTestValue* SecondInput : { &InputB, &InputBNaN })
+	{
+		for (int32 Dimension = 1; Dimension <= 4; ++Dimension)
+		{
+			for (int32 TypeIndex = 0; TypeIndex <= (int32)EPreshader2Type::Integer; ++TypeIndex)
+			{
+				EPreshader2Type Type = (EPreshader2Type)TypeIndex;
+				const int32 WordsPerComponent = Type == EPreshader2Type::Double ? 2 : 1;
+
+				for (int32 ScalarMask = 0; ScalarMask < 4; ++ScalarMask)
+				{
+					const bool bScalarA = (ScalarMask & 1) != 0;
+					const bool bScalarB = (ScalarMask & 2) != 0;
+
+					int32 Expected[4];
+					for (int32 Index = 0; Index < Dimension; ++Index)
+					{
+						Expected[Index] = ReferenceCompare(Op, Type, InputA, bScalarA ? 0 : Index, *SecondInput, bScalarB ? 0 : Index);
+					}
+
+					// Separate source and destination offsets
+					Context.Reset();
+					EmitCompareOp(Context.PreshaderData, Op, Type, Dimension, 0, 8, 16, bScalarA, bScalarB);
+					Context.SetValue(8, Type, bScalarA ? 1 : Dimension, InputA);
+					Context.SetValue(16, Type, bScalarB ? 1 : Dimension, *SecondInput);
+					Context.Evaluate();
+					Context.CheckWords(0, Expected, Dimension, __LINE__);
+					Context.CheckUnused(Dimension, 8, __LINE__);
+
+					// In place, where a double input is twice as wide as the integer result written over it
+					Context.Reset();
+					EmitCompareOp(Context.PreshaderData, Op, Type, Dimension, 0, 0, 16, bScalarA, bScalarB);
+					Context.SetValue(0, Type, bScalarA ? 1 : Dimension, InputA);
+					Context.SetValue(16, Type, bScalarB ? 1 : Dimension, *SecondInput);
+					Context.Evaluate();
+					Context.CheckWords(0, Expected, Dimension, __LINE__);
+
+					if (!bScalarA)
+					{
+						// Reuse of the previous result as the first input
+						Context.Reset();
+						EmitConstantOp(Context.PreshaderData, Type, Dimension, 0, InputA.GetData(Type));
+						EmitCompareOp(Context.PreshaderData, Op, Type, Dimension, 0, 0, 16, false, bScalarB, true);
+						Context.SetValue(16, Type, bScalarB ? 1 : Dimension, *SecondInput);
+						Context.Evaluate();
+						Context.CheckWords(0, Expected, Dimension, __LINE__);
+
+						// The comparison leaves an integer result behind, so a following reuse op must read predicates
+						Context.Reset();
+						EmitConstantOp(Context.PreshaderData, Type, Dimension, 0, InputA.GetData(Type));
+						EmitCompareOp(Context.PreshaderData, Op, Type, Dimension, 0, 0, 16, false, bScalarB, true);
+						EmitLogicalOp(Context.PreshaderData, EPreshader2Opcode::Not, Dimension, 0, 0, 0, false, false, true);
+						Context.SetValue(16, Type, bScalarB ? 1 : Dimension, *SecondInput);
+						Context.Evaluate();
+
+						int32 ExpectedNot[4];
+						for (int32 Index = 0; Index < Dimension; ++Index)
+						{
+							ExpectedNot[Index] = Expected[Index] ^ 1;
+						}
+						Context.CheckWords(0, ExpectedNot, Dimension, __LINE__);
+						Context.CheckUnused(Dimension * WordsPerComponent, 8, __LINE__);
+					}
+
+					// Result overlapping the second input two words in, so result components land on unread input words
+					if (!bScalarB && Dimension > 2)
+					{
+						Context.Reset();
+						EmitCompareOp(Context.PreshaderData, Op, Type, Dimension, 0, 16, 2, bScalarA, bScalarB);
+						Context.SetValue(16, Type, bScalarA ? 1 : Dimension, InputA);
+						Context.SetValue(2, Type, Dimension, *SecondInput);
+						Context.Evaluate();
+						Context.CheckWords(0, Expected, Dimension, __LINE__);
+					}
+				}
+			}
+		}
+	}
+}
+
+static void UnitTestSelect()
+{
+	FPredicateTestContext Context(EPreshader2Opcode::Select);
+
+	// NaN payloads and negative zero verify the selected bits are copied exactly.
+	FUnitTestValue InputA {
+		FVector4f(1.5f, BitCast<float>(0x7fc12345u), -0.0f, 3.0f),
+		FVector4(1.5, BitCast<double>(0x7ff8000012345678ull), -0.0, 3.0),
+		{ 1, 2, 3, 4 } };
+	FUnitTestValue InputB {
+		FVector4f(10.0f, 20.0f, BitCast<float>(0xffc54321u), -0.0f),
+		FVector4(10.0, 20.0, BitCast<double>(0xfff8000087654321ull), -0.0),
+		{ -1, -2, -3, -4 } };
+	FUnitTestValue Condition;
+	const int32 ConditionValues[] = { 1, 0, 0, 1 };
+	FMemory::Memcpy(Condition.Integer, ConditionValues, sizeof(ConditionValues));
+
+	for (int32 Dimension = 1; Dimension <= 4; ++Dimension)
+	{
+		for (int32 TypeIndex = 0; TypeIndex <= (int32)EPreshader2Type::Integer; ++TypeIndex)
+		{
+			EPreshader2Type Type = (EPreshader2Type)TypeIndex;
+			const int32 WordsPerComponent = Type == EPreshader2Type::Double ? 2 : 1;
+			const int32 ElementSize = FUnitTestValue::GetElementSize(Type);
+
+			for (int32 ScalarMask = 0; ScalarMask < 8; ++ScalarMask)
+			{
+				const bool bScalarCondition = (ScalarMask & 1) != 0;
+				const bool bScalarA = (ScalarMask & 2) != 0;
+				const bool bScalarB = (ScalarMask & 4) != 0;
+
+				uint32 Expected[8];
+				for (int32 Index = 0; Index < Dimension; ++Index)
+				{
+					const bool bTrue = ConditionValues[bScalarCondition ? 0 : Index] != 0;
+					const uint8* Source = bTrue
+						? (const uint8*)InputA.GetData(Type) + (bScalarA ? 0 : Index) * ElementSize
+						: (const uint8*)InputB.GetData(Type) + (bScalarB ? 0 : Index) * ElementSize;
+					FMemory::Memcpy(&Expected[Index * WordsPerComponent], Source, ElementSize);
+				}
+				const int32 ResultWords = Dimension * WordsPerComponent;
+
+				// Separate source and destination offsets
+				Context.Reset();
+				EmitSelectOp(Context.PreshaderData, Type, Dimension, 0, 24, 8, 16, bScalarCondition, bScalarA, bScalarB);
+				Context.SetValue(24, EPreshader2Type::Integer, bScalarCondition ? 1 : Dimension, Condition);
+				Context.SetValue(8, Type, bScalarA ? 1 : Dimension, InputA);
+				Context.SetValue(16, Type, bScalarB ? 1 : Dimension, InputB);
+				Context.Evaluate();
+				Context.CheckWords(0, Expected, ResultWords, __LINE__);
+				Context.CheckUnused(ResultWords, 8, __LINE__);
+
+				// In place
+				Context.Reset();
+				EmitSelectOp(Context.PreshaderData, Type, Dimension, 0, 24, 0, 16, bScalarCondition, bScalarA, bScalarB);
+				Context.SetValue(24, EPreshader2Type::Integer, bScalarCondition ? 1 : Dimension, Condition);
+				Context.SetValue(0, Type, bScalarA ? 1 : Dimension, InputA);
+				Context.SetValue(16, Type, bScalarB ? 1 : Dimension, InputB);
+				Context.Evaluate();
+				Context.CheckWords(0, Expected, ResultWords, __LINE__);
+
+				// Reuse of the previous result as the first value
+				if (!bScalarA)
+				{
+					Context.Reset();
+					EmitConstantOp(Context.PreshaderData, Type, Dimension, 0, InputA.GetData(Type));
+					EmitSelectOp(Context.PreshaderData, Type, Dimension, 0, 24, 0, 16, bScalarCondition, false, bScalarB, true);
+					Context.SetValue(24, EPreshader2Type::Integer, bScalarCondition ? 1 : Dimension, Condition);
+					Context.SetValue(16, Type, bScalarB ? 1 : Dimension, InputB);
+					Context.Evaluate();
+					Context.CheckWords(0, Expected, ResultWords, __LINE__);
+					Context.CheckUnused(ResultWords, 8, __LINE__);
+				}
+
+				// Result over the condition, where a wider result component clobbers later condition components
+				Context.Reset();
+				EmitSelectOp(Context.PreshaderData, Type, Dimension, 0, 0, 8, 16, bScalarCondition, bScalarA, bScalarB);
+				Context.SetValue(0, EPreshader2Type::Integer, bScalarCondition ? 1 : Dimension, Condition);
+				Context.SetValue(8, Type, bScalarA ? 1 : Dimension, InputA);
+				Context.SetValue(16, Type, bScalarB ? 1 : Dimension, InputB);
+				Context.Evaluate();
+				Context.CheckWords(0, Expected, ResultWords, __LINE__);
+
+				// Result overlapping the second value two components in
+				if (!bScalarB && Dimension > 2)
+				{
+					Context.Reset();
+					EmitSelectOp(Context.PreshaderData, Type, Dimension, 0, 24, 16, WordsPerComponent * 2, bScalarCondition, bScalarA, bScalarB);
+					Context.SetValue(24, EPreshader2Type::Integer, bScalarCondition ? 1 : Dimension, Condition);
+					Context.SetValue(16, Type, bScalarA ? 1 : Dimension, InputA);
+					Context.SetValue(WordsPerComponent * 2, Type, Dimension, InputB);
+					Context.Evaluate();
+					Context.CheckWords(0, Expected, ResultWords, __LINE__);
+				}
+			}
+		}
+	}
+}
+
+static void UnitTestPackedBool()
+{
+	const int32 BitOffsets[] = { 0, 1, 5, 28, 29, 31 };
+	const uint32 Patterns[] = { 0x00000000u, 0xffffffffu, 0xa5a5a5a5u, 0x5a5a5a5au, 0x80000001u };
+
+	// Packed words live at word 9 (buffer element 2, component y) and word 13, away from the result at offset 0.
+	const int32 PackedWord = 9;
+	const int32 OtherPackedWord = 13;
+
+	FPredicateTestContext UnpackContext(EPreshader2Opcode::UnpackBool);
+	FPredicateTestContext PackContext(EPreshader2Opcode::PackBool);
+
+	for (int32 BitOffset : BitOffsets)
+	{
+		for (int32 Dimension = 1; Dimension <= 4 && BitOffset + Dimension <= 32; ++Dimension)
+		{
+			const uint32 FieldMask = ((1u << Dimension) - 1u) << BitOffset;
+
+			for (uint32 Pattern : Patterns)
+			{
+				int32 Expected[4];
+				for (int32 Index = 0; Index < Dimension; ++Index)
+				{
+					Expected[Index] = (Pattern >> (BitOffset + Index)) & 1;
+				}
+
+				// Unpack to a separate location
+				UnpackContext.Reset();
+				EmitUnpackBoolOp(UnpackContext.PreshaderData, Dimension, 0, PackedWord * 32 + BitOffset);
+				UnpackContext.Word(PackedWord) = Pattern;
+				UnpackContext.Evaluate();
+				UnpackContext.CheckWords(0, Expected, Dimension, __LINE__);
+				UnpackContext.CheckUnused(Dimension, PackedWord, __LINE__);
+				checkf(UnpackContext.Word(PackedWord) == Pattern, TEXT("Unit Test Fail:  UnpackBool modified its source"));
+
+				// Unpack over the packed word itself
+				UnpackContext.Reset();
+				EmitUnpackBoolOp(UnpackContext.PreshaderData, Dimension, PackedWord, PackedWord * 32 + BitOffset);
+				UnpackContext.Word(PackedWord) = Pattern;
+				UnpackContext.Evaluate();
+				UnpackContext.CheckWords(PackedWord, Expected, Dimension, __LINE__);
+
+				// Pack into words with different backgrounds, setting and clearing bits while preserving all neighboring bits
+				for (uint32 Background : Patterns)
+				{
+					PackContext.Reset();
+					EmitPackBoolOp(PackContext.PreshaderData, Dimension, PackedWord * 32 + BitOffset, 0);
+					FMemory::Memcpy(&PackContext.Word(0), Expected, Dimension * sizeof(int32));
+					PackContext.Word(PackedWord) = Background;
+					PackContext.Evaluate();
+
+					const uint32 ExpectedWord = (Background & ~FieldMask) | (Pattern & FieldMask);
+					checkf(PackContext.Word(PackedWord) == ExpectedWord, TEXT("Unit Test Fail:  PackBool  bit %d  dimension %d  background %08x  value %08x"), BitOffset, Dimension, Background, Pattern);
+					PackContext.CheckUnused(Dimension, PackedWord, __LINE__);
+					PackContext.CheckUnused(PackedWord + 1, 32, __LINE__);
+				}
+
+				// Round trip from one packed location to another via predicates, at a different bit position
+				const int32 OtherBitOffset = 32 - Dimension - (BitOffset & 3);
+				const uint32 OtherFieldMask = ((1u << Dimension) - 1u) << OtherBitOffset;
+				PackContext.Reset();
+				EmitUnpackBoolOp(PackContext.PreshaderData, Dimension, 0, PackedWord * 32 + BitOffset);
+				EmitPackBoolOp(PackContext.PreshaderData, Dimension, OtherPackedWord * 32 + OtherBitOffset, 0);
+				PackContext.Word(PackedWord) = Pattern;
+				PackContext.Word(OtherPackedWord) = ~Pattern;
+				PackContext.Evaluate();
+
+				const uint32 ExpectedOtherWord = (~Pattern & ~OtherFieldMask) | ((((Pattern & FieldMask) >> BitOffset) << OtherBitOffset) & OtherFieldMask);
+				checkf(PackContext.Word(OtherPackedWord) == ExpectedOtherWord, TEXT("Unit Test Fail:  PackBool round trip  bit %d  dimension %d"), BitOffset, Dimension);
+			}
+		}
+	}
+}
+
+// Builds bytecode with unique registers, then fixes up and compresses it.  Verifies evaluation, which variants were chosen, and that the
+// type remembered after each op lets following reuse ops decode their input correctly.
+static void UnitTestPredicateFixup()
+{
+	using namespace UE::Shader;
+
+	FUnitTestValue InputA { FVector4f(1.0f, 5.0f, 3.0f, 0.0f), FVector4() };
+	FUnitTestValue InputB { FVector4f(2.0f, 2.0f, 3.0f, 0.0f), FVector4() };
+	FUnitTestValue SelectA { FVector4f(10.0f, 20.0f, 30.0f, 0.0f), FVector4() };
+	FUnitTestValue SelectB { FVector4f(-1.0f, -2.0f, -3.0f, 0.0f), FVector4() };
+
+	// Register remapping, with the register's role.  Packed registers remap to bit offsets rather than word offsets.
+	TArray<uint16> Remap;
+	Remap.SetNumZeroed(18);
+	Remap[1] = 0;						// A
+	Remap[2] = 4;						// B
+	Remap[3] = 0;						// A < B, written over A
+	Remap[4] = 0;						// Not(3), reusing the comparison result
+	Remap[5] = 8;						// SelectA
+	Remap[6] = 12;						// SelectB
+	Remap[7] = 8;						// Select(4, 5, 6), in place over SelectA
+	Remap[8] = 20 * 32 + 29;			// Packed output in the top three bits of a word
+	Remap[9] = 21 * 32 + 29;			// Packed input in the top three bits of a word
+	Remap[10] = 16;						// UnpackBool(9)
+	Remap[11] = 28;						// And(10, 4)
+	Remap[12] = 24;						// Select(10, 4, 11) on predicates
+	Remap[13] = 0;						// SelectA < SelectB
+	Remap[14] = 0;						// Float select in place over the comparison
+	Remap[15] = 0;						// SelectA < SelectB
+	Remap[16] = 0;						// Integer select in place over the comparison
+	Remap[17] = 4;						// Integer select second value
+
+	FPreshaderData PreFixup;
+	PreFixup.bPreFixup = true;
+	EmitCompareOp(PreFixup, EPreshader2Opcode::LessThan, EPreshader2Type::Float, 3, 3, 1, 2, false, false);
+	EmitLogicalOp(PreFixup, EPreshader2Opcode::Not, 3, 4, 3, 0, false, false);
+	EmitSelectOp(PreFixup, EPreshader2Type::Float, 3, 7, 4, 5, 6, false, false, false);
+	EmitUnpackBoolOp(PreFixup, 3, 10, 9);
+	EmitLogicalOp(PreFixup, EPreshader2Opcode::And, 3, 11, 10, 4, false, false);
+	EmitSelectOp(PreFixup, EPreshader2Type::Integer, 3, 12, 10, 4, 11, false, false, false);
+	EmitPackBoolOp(PreFixup, 3, 8, 12);
+
+	// A float select over a register a comparison just wrote must not become a reuse variant, as the remembered type is integer.
+	// An integer select in the same position can.
+	EmitCompareOp(PreFixup, EPreshader2Opcode::LessThan, EPreshader2Type::Float, 3, 13, 5, 6, false, false);
+	EmitSelectOp(PreFixup, EPreshader2Type::Float, 3, 14, 13, 13, 6, false, false, false);
+	EmitCompareOp(PreFixup, EPreshader2Opcode::LessThan, EPreshader2Type::Float, 3, 15, 5, 6, false, false);
+	EmitSelectOp(PreFixup, EPreshader2Type::Integer, 3, 16, 15, 15, 17, false, false, false);
+
+	FPreshaderData Fixed;
+	FixupAndCompress(Fixed, PreFixup, Remap);
+
+	const EPreshader2Opcode ExpectedOpcodes[] =
+	{
+		EPreshader2Opcode::LessThan_InPlace,
+		EPreshader2Opcode::Not_Reuse,
+		EPreshader2Opcode::Select_InPlace,
+		EPreshader2Opcode::UnpackBool,
+		EPreshader2Opcode::And,
+		EPreshader2Opcode::Select,
+		EPreshader2Opcode::PackBool,
+		EPreshader2Opcode::LessThan,
+		EPreshader2Opcode::Select_InPlace,
+		EPreshader2Opcode::LessThan,
+		EPreshader2Opcode::Select_Reuse,
+	};
+	const int32 ExpectedSizes[] = { 6, 1, 8, 6, 8, 10, 6, 8, 8, 8, 5 };
+	const int32 NumEvaluatedOps = 7;
+
+	int32 ByteOffset = 0;
+	int32 EvaluatedSize = 0;
+	for (int32 OpIndex = 0; OpIndex < UE_ARRAY_COUNT(ExpectedOpcodes); ++OpIndex)
+	{
+		checkf(Fixed.Data[ByteOffset] == (uint8)ExpectedOpcodes[OpIndex], TEXT("Unit Test Fail:  fixup op %d expected %s, found %s"), OpIndex, GPreshader2OpcodeNames[(int32)ExpectedOpcodes[OpIndex]], GPreshader2OpcodeNames[Fixed.Data[ByteOffset]]);
+		ByteOffset += ExpectedSizes[OpIndex];
+		if (OpIndex == NumEvaluatedOps - 1)
+		{
+			EvaluatedSize = ByteOffset;
+		}
+	}
+	check(ByteOffset == Fixed.Data.Num());
+
+	// Evaluate the compressed bytecode, leaving out the trailing ops that only check variant selection.
+	FPredicateTestContext Context(EPreshader2Opcode::Invalid);
+	Context.PreshaderData.Data.Append(Fixed.Data.GetData(), EvaluatedSize);
+	Context.PreshaderData.bPreshader2 = true;
+	Context.SetValue(0, EPreshader2Type::Float, 3, InputA);
+	Context.SetValue(4, EPreshader2Type::Float, 3, InputB);
+	Context.SetValue(8, EPreshader2Type::Float, 3, SelectA);
+	Context.SetValue(12, EPreshader2Type::Float, 3, SelectB);
+	Context.Word(20) = 0x7fffffffu;
+	Context.Word(21) = 0xa0000000u;
+	Context.Evaluate();
+
+	// A < B = { 1, 0, 0 }, Not = { 0, 1, 1 }, Select(Not, SelectA, SelectB) = { -1, 20, 30 }
+	const int32 ExpectedNot[] = { 0, 1, 1 };
+	const float ExpectedSelect[] = { -1.0f, 20.0f, 30.0f };
+	Context.CheckWords(0, ExpectedNot, 3, __LINE__);
+	Context.CheckWords(8, ExpectedSelect, 3, __LINE__);
+
+	// Unpacked bits 29-31 of 0xa0000000 = { 1, 0, 1 }, And with Not = { 0, 0, 1 }, Select(Unpacked, Not, And) = { 0, 0, 1 }
+	const int32 ExpectedUnpacked[] = { 1, 0, 1 };
+	const int32 ExpectedAnd[] = { 0, 0, 1 };
+	const int32 ExpectedPredicateSelect[] = { 0, 0, 1 };
+	Context.CheckWords(16, ExpectedUnpacked, 3, __LINE__);
+	Context.CheckWords(28, ExpectedAnd, 3, __LINE__);
+	Context.CheckWords(24, ExpectedPredicateSelect, 3, __LINE__);
+
+	// { 0, 0, 1 } packed into bits 29-31 clears bits 29 and 30 and sets bit 31, leaving the other bits set.
+	checkf(Context.Word(20) == 0x9fffffffu, TEXT("Unit Test Fail:  fixup PackBool wrote %08x"), Context.Word(20));
+}
+
+static void UnitTestPredicatePrint()
+{
+	using namespace UE::Shader;
+
+	FPreshaderData Data;
+	EmitUnpackBoolOp(Data, 1, 0, 9 * 32 + 3);
+	EmitCompareOp(Data, EPreshader2Opcode::LessThan, EPreshader2Type::Float, 2, 4, 8, 12, false, true);
+	EmitLogicalOp(Data, EPreshader2Opcode::And, 2, 4, 4, 0, false, true);
+	EmitLogicalOp(Data, EPreshader2Opcode::Not, 2, 4, 4, 0, false, false, true);
+	EmitSelectOp(Data, EPreshader2Type::Float, 2, 16, 4, 20, 24, false, false, true);
+	EmitPackBoolOp(Data, 2, 10 * 32 + 30, 4);
+
+	const FPrintParameterInfo ParameterInfos[] =
+	{
+		{ FScriptName(FName("Flag")), 9 * 32 + 3, 1, false, true },
+		{ FScriptName(FName("Threshold")), 12, 1, false, false },
+	};
+
+	TArray<FString> Instructions;
+	Print(Data, ParameterInfos, Instructions);
+
+	const TCHAR* ExpectedInstructions[] =
+	{
+		TEXT("[0].x = UnpackBool([2].y bit 3 \"Flag\")  bool"),
+		TEXT("[1].xy = LessThan([2].xy, [3].x \"Threshold\")  float2 -> bool2"),
+		TEXT("[1].xy = And_InPlace([1].xy, [0].x)  bool2"),
+		TEXT("[1].xy = Not_Reuse([1].xy)  bool2"),
+		TEXT("[4].xy = Select([1].xy, [5].xy, [6].x)  float2"),
+		TEXT("[2].z bits 30-31 = PackBool([1].xy)  bool2"),
+	};
+	check(Instructions.Num() == UE_ARRAY_COUNT(ExpectedInstructions));
+	for (int32 Index = 0; Index < Instructions.Num(); ++Index)
+	{
+		checkf(Instructions[Index] == ExpectedInstructions[Index], TEXT("Unit Test Fail:  print expected \"%s\", found \"%s\""), ExpectedInstructions[Index], *Instructions[Index]);
+	}
+
+	// Pre-fixup, packed locations print as registers.
+	FPreshaderData PreFixup;
+	PreFixup.bPreFixup = true;
+	EmitUnpackBoolOp(PreFixup, 1, 2, 1);
+	EmitPackBoolOp(PreFixup, 1, 3, 2);
+
+	Instructions.Empty();
+	Print(PreFixup, {}, Instructions);
+	check(Instructions.Num() == 2);
+	checkf(Instructions[0] == TEXT("_2.x = UnpackBool(_1)  bool"), TEXT("Unit Test Fail:  print found \"%s\""), *Instructions[0]);
+	checkf(Instructions[1] == TEXT("_3 = PackBool(_2.x)  bool"), TEXT("Unit Test Fail:  print found \"%s\""), *Instructions[1]);
+}
+
+static void UnitTestPredicates()
+{
+	UnitTestLogical(EPreshader2Opcode::Not);
+	UnitTestLogical(EPreshader2Opcode::And);
+	UnitTestLogical(EPreshader2Opcode::Or);
+
+	for (int32 Op = (int32)EPreshader2Opcode::CompareFirst; Op <= (int32)EPreshader2Opcode::CompareLast; Op += 3)
+	{
+		UnitTestCompare((EPreshader2Opcode)Op);
+	}
+
+	UnitTestSelect();
+	UnitTestPackedBool();
+	UnitTestPredicateFixup();
+	UnitTestPredicatePrint();
+}
+
 //-V:UNIT_TEST:567
 void UnitTest()
 {
+	UnitTestPredicates();
+
 	UNIT_TEST_UNARY(-1, 2, -3, 4, Abs, FMath::Abs);
 	UNIT_TEST_UNARY(5, -6, 7, -8, Abs, FMath::Abs);
 	UNIT_TEST_UNARY(-1, 2, -3, 4, Negate, FOpNegate::Call);

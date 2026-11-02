@@ -46,6 +46,16 @@ struct FPreshaderDataContext;
 #define PRESHADER2_BINARY_OP_CUSTOM(OP_NAME) OP_NAME,
 #define PRESHADER2_OP(OP_NAME) OP_NAME,
 
+#define PRESHADER2_PREDICATE_OP(OP_NAME)	\
+	OP_NAME,								\
+	OP_NAME ## _InPlace,					\
+	OP_NAME ## _Reuse,
+
+#define PRESHADER2_LOGICAL_UNARY_OP(OP_NAME) PRESHADER2_PREDICATE_OP(OP_NAME)
+#define PRESHADER2_LOGICAL_BINARY_OP(OP_NAME) PRESHADER2_PREDICATE_OP(OP_NAME)
+#define PRESHADER2_COMPARE_OP(OP_NAME) PRESHADER2_PREDICATE_OP(OP_NAME)
+#define PRESHADER2_SELECT_OP(OP_NAME) PRESHADER2_PREDICATE_OP(OP_NAME)
+
 enum class EPreshader2Opcode : uint8
 {
 	Invalid,
@@ -72,6 +82,14 @@ enum class EPreshader2Opcode : uint8
 
 	TextureFirst = RuntimeVirtualTextureUniform,
 	TextureLast = TextureSize,
+
+	// Logical ops on integer 0 / 1 predicates, three variations each:  normal, in place, and reuse.
+	LogicalFirst = Not,
+	LogicalLast = Or,
+
+	// Comparisons, three variations each.  Inputs may be float, double, or integer, the result is always an integer predicate.
+	CompareFirst = LessThan,
+	CompareLast = NotEqual,
 };
 
 #undef PRESHADER2_UNARY_OP
@@ -82,6 +100,11 @@ enum class EPreshader2Opcode : uint8
 #undef PRESHADER2_UNARY_OP_CUSTOM
 #undef PRESHADER2_BINARY_OP_CUSTOM
 #undef PRESHADER2_OP
+#undef PRESHADER2_PREDICATE_OP
+#undef PRESHADER2_LOGICAL_UNARY_OP
+#undef PRESHADER2_LOGICAL_BINARY_OP
+#undef PRESHADER2_COMPARE_OP
+#undef PRESHADER2_SELECT_OP
 
 enum class EPreshader2Type : uint8
 {
@@ -100,6 +123,7 @@ struct FPrintParameterInfo
 	uint16 Offset;
 	uint16 ComponentCount;
 	bool bDouble;
+	bool bPackedBool = false;		// Offset is a packed bit offset (word * 32 + bit) rather than a word offset
 };
 
 // Preshader2 uses buffer offsets specified in 4-byte words.  Operations on Double types must use even aligned word offsets, so the 8-byte type ends up aligned.
@@ -126,6 +150,28 @@ void EmitMoveOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Type Type,
 // emitted, as register indices by themselves don't allow for selection of which components in those registers are being moved.  A separate array of component
 // indices is provided, and it is stored in a less compressed format than the normal move op.  Requires PreshaderData.bPreFixup to be true.
 void EmitMoveOpForFixup(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Type Type, uint16 ResultRegister, uint8 ResultComponent, TConstArrayView<uint16> Registers, TConstArrayView<uint8> Components);
+
+// Bool values are represented as integer 0 or 1 predicates in temporaries, one word per component.  Uniform parameters and GPU visible
+// outputs instead use packed bits, with an N component vector occupying N consecutive bits of a single word.  Packed locations are
+// specified as bit offsets (word * 32 + bit) rather than word offsets.
+
+// Logical ops (Not, And, Or) on predicates.  Not ignores BOffset and bBScalar.  With canonical 0 / 1 inputs, Not is XOR with one,
+// while And / Or are bitwise.
+void EmitLogicalOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, uint16 BOffset, bool bAScalar, bool bBScalar, bool bReuse = false);
+
+// Comparison ops (LessThan through NotEqual).  Type specifies the input type, the result is always an integer predicate.  Floating point
+// comparisons follow IEEE semantics, so any comparison involving NaN is false, except NotEqual, which is true.
+void EmitCompareOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, uint16 BOffset, bool bAScalar, bool bBScalar, bool bReuse = false);
+
+// Result = Condition != 0 ? A : B, per component, copying the selected bits exactly.  The condition is an integer predicate, while Type
+// applies to A, B, and the result (Integer for bools).  Any of the three inputs may be a scalar.
+void EmitSelectOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 ConditionOffset, uint16 AOffset, uint16 BOffset, bool bConditionScalar, bool bAScalar, bool bBScalar, bool bReuse = false);
+
+// Converts packed bits to predicates.  The bits must not straddle a word boundary.
+void EmitUnpackBoolOp(UE::Shader::FPreshaderData& PreshaderData, uint8 Dimension, uint16 ResultOffset, uint16 PackedBitOffset);
+
+// Writes predicates to packed bits, preserving all other bits of the destination word.  The bits must not straddle a word boundary.
+void EmitPackBoolOp(UE::Shader::FPreshaderData& PreshaderData, uint8 Dimension, uint16 PackedBitOffset, uint16 SourceOffset);
 
 // Emit texture related opcode (TexelSize, TextureSize, etc).
 void EmitTextureOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, const FHashedMaterialParameterInfo& HashedSourceParameterInfo, int32 TextureIndex, int32 UniformIndex = INDEX_NONE);

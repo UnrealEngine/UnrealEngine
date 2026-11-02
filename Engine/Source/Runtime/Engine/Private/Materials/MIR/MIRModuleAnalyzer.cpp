@@ -199,6 +199,9 @@ static void MarkPreshaderOut(FPreshaderEmitter* Preshader, MIR::FValue* Value)
 		check(Composite);
 		Preshader->EmitComposite(Composite);
 	}
+
+	// Computed bools are evaluated as predicates, so the GPU needs them packed into bits.
+	Preshader->EmitPackedBoolOutput(Value);
 }
 
 // Trivial Tail Swizzle optimization -- if this use is a swizzle (Composite of Subscripts all pointing to the same
@@ -1001,8 +1004,9 @@ struct MIR::Internal::FModuleAnalyzer
 		//      a non primitive Value here, or, even better, take no default value at all, and delegate it to the Material runtime to provide some value, default or overriden by the user. Another example of "backwards" dependency.
 		PrimitiveUniform->Analysis_UniformIndex = UniformExpressionSet.FindOrAddNumericParameter(MaterialParameterType, { FName(PrimitiveUniform->Name), PrimitiveUniform->Association, PrimitiveUniform->LayerIndex }, DefaultValueOffset);
 
-		// Allocate the space for the parameter on the uniform buffer.
+		// Allocate the space for the parameter on the uniform buffer.  Bool parameters load as packed bits.
 		int32 PreshaderIndex = Preshader.AddValueInfo(PrimitiveUniform);
+		Preshader.ValueInfos[PreshaderIndex].bPackedBool = PrimitiveUniform->Type.IsBoolean();
 	 
 		// Add the parameter evaluation to the uniform data.  Note that we don't know the used component count until the entire
 		// tree has been processed, so the final component count is filled in during fixup.

@@ -73,6 +73,11 @@ enum class EValueFlags : uint16
 	// absorption is where Unbounded propagation stops, and usually triggers an automatic cast to half, with an
 	// exception for fmod / modulo ops with a large or dynamic divisor that would lose too much precision as half.
 	Analysis_BoundedOutput = 1 << 11,
+
+	// This Uniform value depends on a comparison, logical op or select, which the legacy translator never evaluates as
+	// uniform expressions.  Propagated alongside Uniform, so Compatibility rules mirroring legacy uniform behavior can
+	// tell these values apart without walking the graph.
+	NonLegacyUniform = 1 << 12,
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);
