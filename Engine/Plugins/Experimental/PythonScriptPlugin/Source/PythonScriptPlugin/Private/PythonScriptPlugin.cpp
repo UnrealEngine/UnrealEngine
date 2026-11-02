@@ -982,7 +982,11 @@ FOnPythonResolveMissingUnrealName& FPythonScriptPlugin::OnResolveMissingUnrealNa
 void FPythonScriptPlugin::ReportUnresolvedMakeBreakFunctions()
 {
 #if WITH_PYTHON
-	FPyWrapperTypeRegistry::Get().ReportUnresolvedMakeBreakFuncs();
+	// A failed initialization can leave the interpreter up and the GIL held, so don't construct the registry (an FGCObject) then
+	if (IsPythonAvailable())
+	{
+		FPyWrapperTypeRegistry::Get().ReportUnresolvedMakeBreakFuncs();
+	}
 #endif	// WITH_PYTHON
 }
 
