@@ -908,7 +908,7 @@ void FLiveCodingModule::StartupModule()
 	}
 }
 
-bool FLiveCodingModule::StartListenerThread()
+void FLiveCodingModule::StartListenerThread()
 {
 	LLM_SCOPE_BYTAG(LiveCoding);
 	check(IsInGameThread());
@@ -927,16 +927,14 @@ bool FLiveCodingModule::StartListenerThread()
 	};
 	if (!CreateListenerEvent(ListenerShutdownEvent, true) || !CreateListenerEvent(ListenerActivateEvent, false))
 	{
-		return false;
+		return;
 	}
 
 	ListenerThread = CreateThread(NULL, 0, &FLiveCodingModule::ListenerThreadProc, this, 0, NULL);
 	if (!ListenerThread)
 	{
 		UE_LOGF(LogLiveCoding, Error, "CreateThread failed when setting up the Live Coding listener (error %u).", GetLastError());
-		return false;
 	}
-	return true;
 }
 
 void FLiveCodingModule::ShutdownModule()
@@ -1109,9 +1107,13 @@ bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 		return false;
 	}
 
-	if (!ListenerThread && !StartListenerThread())
+	if (!ListenerThread)
 	{
-		return false;
+		StartListenerThread();
+		if (!ListenerThread)
+		{
+			return false;
+		}
 	}
 
 	// Checked before any request state is published, so activating a listener that already exited fails instead of leaving the request pending.

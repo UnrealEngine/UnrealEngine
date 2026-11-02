@@ -55,7 +55,7 @@ private:
 
 	static unsigned long STDCALL ListenerThreadProc(void* ModulePtr);
 	void OnHotKeyPressed();
-	bool StartListenerThread();
+	void StartListenerThread();
 	bool Activate(bool bRequestReload, bool bShowBroker);
 	void EnsureTicking();
 	void StopTicking();
