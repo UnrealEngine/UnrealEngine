@@ -1794,6 +1794,106 @@ TArray<FMovieSceneObjectBindingID> UMovieSceneSequenceExtensions::FindBindingsBy
 	return Sequence->FindBindingsByTag(TagName);
 }
 
+void UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(UMovieSceneSequence* const Sequence, const bool bShow)
+{
+	using namespace UE::SequencerScripting;
+
+	UMovieScene* const MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true, TEXT("global mark visibility"));
+	if (!MovieScene)
+	{
+		return;
+	}
+
+#if WITH_EDITORONLY_DATA
+	if (MovieScene->GetGloballyShowMarkedFrames() != bShow)
+	{
+		MovieScene->Modify();
+		MovieScene->SetGloballyShowMarkedFrames(bShow);
+	}
+#else
+	RaiseScriptingChannelError(TEXT("Global mark visibility requires editor-only movie scene data"));
+#endif
+}
+
+bool UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(UMovieSceneSequence* const Sequence)
+{
+	using namespace UE::SequencerScripting;
+
+	const UMovieScene* const MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false, TEXT("global mark visibility"));
+	if (!MovieScene)
+	{
+		return false;
+	}
+
+#if WITH_EDITORONLY_DATA
+	return MovieScene->GetGloballyShowMarkedFrames();
+#else
+	RaiseScriptingChannelError(TEXT("Global mark visibility requires editor-only movie scene data"));
+	return false;
+#endif
+}
+
+void UMovieSceneSequenceExtensions::ClearMarkedFramesShownGlobally(UMovieSceneSequence* const Sequence)
+{
+	using namespace UE::SequencerScripting;
+
+	if (!GetAccessibleSequenceStructureMovieScene(Sequence, false, TEXT("global mark visibility")))
+	{
+		return;
+	}
+
+#if WITH_EDITORONLY_DATA
+	TArray<UMovieSceneSequence*> Sequences = { Sequence };
+
+	UMovieSceneCompiledDataManager* const CompiledDataManager = UMovieSceneCompiledDataManager::GetPrecompiledData();
+	const FMovieSceneCompiledDataID DataID = CompiledDataManager->Compile(Sequence);
+	if (const FMovieSceneSequenceHierarchy* const Hierarchy = CompiledDataManager->FindHierarchy(DataID))
+	{
+		for (const TTuple<FMovieSceneSequenceID, FMovieSceneSubSequenceData>& Pair : Hierarchy->AllSubSequenceData())
+		{
+			UMovieSceneSequence* const SubSequence = Pair.Value.GetSequence();
+			if (SubSequence && !Sequences.Contains(SubSequence))
+			{
+				Sequences.Add(SubSequence);
+			}
+		}
+	}
+
+	// Check the whole hierarchy before changing any of it. A sequence whose marks are already hidden is not written, so it only needs
+	// to be visible. A hidden sequence, or a read-only one that still shows its marks, raises and leaves the hierarchy as it was.
+	TArray<UMovieScene*> ShownMovieScenes;
+	for (UMovieSceneSequence* const HierarchySequence : Sequences)
+	{
+		FString Error;
+		if (!IsObjectAccessibleForScripting(HierarchySequence, false, Error))
+		{
+			RaiseScriptingChannelError(FString::Printf(TEXT("%s: %s"), *HierarchySequence->GetPathName(), *Error));
+			return;
+		}
+
+		UMovieScene* const MovieScene = HierarchySequence->GetMovieScene();
+		if (MovieScene && MovieScene->GetGloballyShowMarkedFrames())
+		{
+			if (!IsObjectAccessibleForScripting(HierarchySequence, true, Error))
+			{
+				RaiseScriptingChannelError(FString::Printf(TEXT("%s: %s"), *HierarchySequence->GetPathName(), *Error));
+				return;
+			}
+
+			ShownMovieScenes.Add(MovieScene);
+		}
+	}
+
+	for (UMovieScene* const ShownMovieScene : ShownMovieScenes)
+	{
+		ShownMovieScene->Modify();
+		ShownMovieScene->SetGloballyShowMarkedFrames(false);
+	}
+#else
+	RaiseScriptingChannelError(TEXT("Global mark visibility requires editor-only movie scene data"));
+#endif
+}
+
 void UMovieSceneSequenceExtensions::SetMarkedFramesLocked(UMovieSceneSequence* Sequence, bool bInLocked)
 {
 	if (!Sequence)
@@ -1840,7 +1940,6 @@ bool UMovieSceneSequenceExtensions::AreMarkedFramesLocked(UMovieSceneSequence* S
 
 	return false;
 }
-
 
 TArray<EMovieSceneSequenceFlags> UMovieSceneSequenceExtensions::GetSequenceFlags(UMovieSceneSequence* Sequence)
 {

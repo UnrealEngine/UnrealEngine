@@ -43,6 +43,7 @@
 #include "ToolsetCore/ToolsetProvider.h"
 #include "Tracks/MovieSceneBoolTrack.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
+#include "Tracks/MovieSceneSubTrack.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
@@ -126,12 +127,12 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		UClass* LibraryClass = UMovieSceneSequenceExtensions::StaticClass();
 		TestTrue(TEXT("Provider interface"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
 		const TSet<FName> ReadNames = { "GetBindingID", "GetPortableBindingID", "GetTracks", "GetBindings", "FindBindingByName", "GetRootFoldersInSequence",
-			"GetMarkedFramesFromSequence", "FindMarkedFrameByLabel", "IsPlaybackRangeLocked",
+			"GetMarkedFramesFromSequence", "FindMarkedFrameByLabel", "AreMarkedFramesShownGlobally", "IsPlaybackRangeLocked",
 			"FindBindingByTag", "FindBindingsByTag", "GetViewRangeStart", "GetViewRangeEnd",
 			"GetWorkRangeStart", "GetWorkRangeEnd",
 			"GetDisplayRate", "GetTickResolution", "GetPlaybackStart", "GetPlaybackEnd", "GetEvaluationType", "GetClockSource", "GetCustomClockSource", "GetSequenceFlags" };
 		const TSet<FName> WriteNames = { "AddTrack", "RemoveTrack", "AddEmptyBinding", "AddRootFolderToSequence", "RemoveRootFolderFromSequence",
-			"AddMarkedFrameRangeToSequence", "DeleteMarkedFrame", "DeleteMarkedFrames", "SetPlaybackRangeLocked",
+			"AddMarkedFrameRangeToSequence", "DeleteMarkedFrame", "DeleteMarkedFrames", "SetMarkedFramesShownGlobally", "ClearMarkedFramesShownGlobally", "SetPlaybackRangeLocked",
 			"SetViewRange", "SetWorkRange",
 			"SetDisplayRate", "SetTickResolution", "SetPlaybackStart", "SetPlaybackEnd", "SetPlaybackRange", "SetEvaluationType", "SetClockSource", "SetCustomClockSource", "SetSequenceFlag" };
 		int32 ToolCount = 0;
@@ -148,7 +149,8 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			const bool bPythonOnly = Name == "FindBindingByTag" || Name == "FindBindingsByTag" || Name == "AddEmptyBinding"
 				|| Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange"
 				|| Name == "SetCustomClockSource" || Name == "GetCustomClockSource"
-				|| Name == "GetSequenceFlags" || Name == "SetSequenceFlag";
+				|| Name == "GetSequenceFlags" || Name == "SetSequenceFlag"
+				|| Name == "AreMarkedFramesShownGlobally" || Name == "SetMarkedFramesShownGlobally" || Name == "ClearMarkedFramesShownGlobally";
 			TestEqual(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
 			TestTrue(TEXT("Python exposure"), Function->HasMetaData(bPythonOnly ? "PythonCallable" : "ScriptMethod"));
 			if (Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange")
@@ -158,7 +160,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			TestEqual(TEXT("Access mode"), Function->GetMetaData("AIAccessMode"),
 				ReadNames.Contains(Name) ? FString(TEXT("Read")) : FString(TEXT("Write")));
 		}
-		TestEqual(TEXT("Selected tool count"), ToolCount, 43);
+		TestEqual(TEXT("Every reviewed tool is exposed"), ToolCount, ReadNames.Num() + WriteNames.Num());
 		TestTrue(TEXT("Root folder getter remains pure"), LibraryClass->FindFunctionByName("GetRootFoldersInSequence")->HasAnyFunctionFlags(FUNC_BlueprintPure));
 	});
 
@@ -348,6 +350,18 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		{
 			TestFalse(TEXT("Null playback-range lock reads unlocked"), UMovieSceneSequenceExtensions::IsPlaybackRangeLocked(nullptr));
 		});
+		ExpectError(TEXT("Null global mark visibility write"), TEXT("Cannot access global mark visibility on a null sequence"), []()
+		{
+			UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(nullptr, true);
+		});
+		ExpectError(TEXT("Null global mark visibility read"), TEXT("Cannot access global mark visibility on a null sequence"), [this]()
+		{
+			TestFalse(TEXT("Null global mark visibility reads hidden"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(nullptr));
+		});
+		ExpectError(TEXT("Null global mark visibility clear"), TEXT("Cannot access global mark visibility on a null sequence"), []()
+		{
+			UMovieSceneSequenceExtensions::ClearMarkedFramesShownGlobally(nullptr);
+		});
 		TestEqual(TEXT("Target camera cut unaffected"), Sequence->GetMovieScene()->GetCameraCutTrack(), LocalCut);
 		TestTrue(TEXT("No extra root tracks"), UMovieSceneSequenceExtensions::GetTracks(Sequence.Get()).Num() == 1);
 		TestTrue(TEXT("No root folders"), UMovieSceneSequenceExtensions::GetRootFoldersInSequence(Sequence.Get()).IsEmpty());
@@ -372,6 +386,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		{
 			return true;
 		});
+		Scene->SetGloballyShowMarkedFrames(true);
 		Scene->SetReadOnly(true);
 		const TArray<FString> SceneErrors = CaptureScriptErrors([&]()
 		{
@@ -382,8 +397,11 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			UMovieSceneSequenceExtensions::RemoveRootFolderFromSequence(Sequence.Get(), Folder);
 			UMovieSceneSequenceExtensions::SetPlaybackRangeLocked(Sequence.Get(), true);
 			TestFalse(TEXT("Read-only scene lock remains readable and unchanged"), UMovieSceneSequenceExtensions::IsPlaybackRangeLocked(Sequence.Get()));
+			UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(Sequence.Get(), false);
+			TestTrue(TEXT("Read-only scene global mark visibility remains readable and unchanged"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Sequence.Get()));
+			UMovieSceneSequenceExtensions::ClearMarkedFramesShownGlobally(Sequence.Get());
 		});
-		TestEqual(TEXT("Five scene errors"), SceneErrors.Num(), 5);
+		TestEqual(TEXT("Seven scene errors"), SceneErrors.Num(), 7);
 		TestTrue(TEXT("Read-only scene diagnostic"), AllErrorsContain(SceneErrors, TEXT("The owning movie scene is read-only")));
 		TestTrue(TEXT("Existing track retained"), UMovieSceneSequenceExtensions::GetTracks(Sequence.Get()).Contains(Existing));
 		TestTrue(TEXT("Existing folder retained"), UMovieSceneSequenceExtensions::GetRootFoldersInSequence(Sequence.Get()).Contains(Folder));
@@ -577,6 +595,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			const FGuid BindingGuid = Restricted.Sequence->GetMovieScene()->GetPossessable(0).GetGuid();
 			const FMovieSceneBindingProxy Proxy(BindingGuid, Target);
 			UMovieSceneBindingTagExtensions::TagBinding(Proxy, "Original");
+			Restricted.Sequence->GetMovieScene()->SetGloballyShowMarkedFrames(true);
 			TSharedRef<FPathPermissionList> Permissions = bHidden
 				? IAssetTools::Get().GetFolderPermissionList()
 				: IAssetTools::Get().GetWritableFolderPermissionList();
@@ -598,6 +617,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 				[Target, Ticks]() { UMovieSceneSequenceExtensions::FindSingleMarkedFrame(Target, FFrameNumber(50), Ticks); },
 				[Target, Ticks]() { UMovieSceneSequenceExtensions::FindNextMarkedFrameInSequence(Target, FFrameNumber(0), true, Ticks); },
 				[Target]() { UMovieSceneSequenceExtensions::AreMarkedFramesLocked(Target); },
+				[Target]() { UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Target); },
 				[Target]() { UMovieSceneSequenceExtensions::IsReadOnly(Target); },
 			};
 			const TArray<TFunction<void()>> Writes = {
@@ -615,6 +635,8 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 				},
 				[Target]() { UMovieSceneSequenceExtensions::SortMarkedFrames(Target); },
 				[Target]() { UMovieSceneSequenceExtensions::SetMarkedFramesLocked(Target, true); },
+				[Target]() { UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(Target, true); },
+				[Target]() { UMovieSceneSequenceExtensions::ClearMarkedFramesShownGlobally(Target); },
 				[Target]() { UMovieSceneSequenceExtensions::SetReadOnly(Target, true); },
 			};
 			const TArray<FString> ReadErrors = CaptureScriptErrors([&Reads]()
@@ -644,11 +666,12 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 				TestEqual(TEXT("Marker frame"), Scene->GetMarkedFrames()[0].GetStartFrame().Value, 50);
 			}
 			TestFalse(TEXT("Marker lock unchanged"), Scene->AreMarkedFramesLocked());
+			TestTrue(TEXT("Global mark visibility unchanged"), Scene->GetGloballyShowMarkedFrames());
 			TestFalse(TEXT("Scene read-only state unchanged"), Scene->IsReadOnly());
 			TestFalse(TEXT("Denied writes leave package clean"), Restricted.Package->IsDirty());
 		});
 	}
-	It("adds, edits, finds, locks and deletes marked frames with exact frames and fields", [this]()
+	It("adds, edits, finds, locks, shows globally and deletes marked frames with exact frames and fields", [this]()
 	{
 		using namespace UE::SequencerScripting::Tests;
 		UMovieSceneSequence* Target = Sequence.Get();
@@ -706,6 +729,13 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		UMovieSceneSequenceExtensions::SetMarkedFramesLocked(Target, false);
 		TestFalse(TEXT("Marks unlocked"), UMovieSceneSequenceExtensions::AreMarkedFramesLocked(Target));
 
+		TestFalse(TEXT("Marks hidden globally by default"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Target));
+		UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(Target, true);
+		TestTrue(TEXT("Marks shown globally"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Target));
+		TestTrue(TEXT("Stored global visibility"), Sequence->GetMovieScene()->GetGloballyShowMarkedFrames());
+		UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(Target, false);
+		TestFalse(TEXT("Marks hidden globally"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Target));
+
 		UMovieSceneSequenceExtensions::DeleteMarkedFrame(Target, 1);
 		Marks = UMovieSceneSequenceExtensions::GetMarkedFramesFromSequence(Target, Ticks);
 		TestEqual(TEXT("One mark deleted"), Marks.Num(), 2);
@@ -715,6 +745,52 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		TestEqual(TEXT("Out-of-range delete changes nothing"), UMovieSceneSequenceExtensions::GetMarkedFramesFromSequence(Target, Ticks).Num(), 2);
 		UMovieSceneSequenceExtensions::DeleteMarkedFrames(Target);
 		TestTrue(TEXT("All marks deleted"), UMovieSceneSequenceExtensions::GetMarkedFramesFromSequence(Target, Ticks).IsEmpty());
+	});
+
+	It("clears global mark visibility across a hierarchy and leaves it untouched when a sub-sequence is hidden", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		UMovieSceneSubTrack* const SubTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneSubTrack>();
+		SubTrack->AddSequence(OtherSequence.Get(), FFrameNumber(0), 100);
+		UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(Sequence.Get(), true);
+		UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(OtherSequence.Get(), true);
+		UMovieSceneSequenceExtensions::ClearMarkedFramesShownGlobally(Sequence.Get());
+		TestFalse(TEXT("Root cleared"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Sequence.Get()));
+		TestFalse(TEXT("Sub-sequence cleared"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(OtherSequence.Get()));
+
+		FSequenceStructureAssetFixture Hidden;
+		SubTrack->AddSequence(Hidden.Sequence.Get(), FFrameNumber(100), 100);
+		IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Hidden.Owner, Hidden.FolderPath);
+		UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(Sequence.Get(), true);
+		Hidden.Sequence->GetMovieScene()->SetGloballyShowMarkedFrames(true);
+		Hidden.Package->SetDirtyFlag(false);
+		const TArray<FString> Errors = CaptureScriptErrors([this]()
+		{
+			UMovieSceneSequenceExtensions::ClearMarkedFramesShownGlobally(Sequence.Get());
+		});
+		TestTrue(TEXT("Hidden sub-sequence raises"), IsSingleError(Errors, TEXT("The owning asset is not visible in this editor")));
+		TestTrue(TEXT("Raise names the hidden sub-sequence"), Errors.Num() == 1 && Errors[0].Contains(Hidden.Sequence->GetPathName()));
+		TestTrue(TEXT("Root untouched"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Sequence.Get()));
+		TestTrue(TEXT("Hidden sub-sequence untouched"), Hidden.Sequence->GetMovieScene()->GetGloballyShowMarkedFrames());
+		TestFalse(TEXT("Denied clear leaves package clean"), Hidden.Package->IsDirty());
+	});
+
+	It("skips a read-only sub-sequence whose marks are already hidden when clearing a hierarchy", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		FSequenceStructureAssetFixture ReadOnly;
+		UMovieSceneSubTrack* const SubTrack = Sequence->GetMovieScene()->AddTrack<UMovieSceneSubTrack>();
+		SubTrack->AddSequence(ReadOnly.Sequence.Get(), FFrameNumber(0), 100);
+		IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(ReadOnly.Owner, ReadOnly.FolderPath);
+		UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(Sequence.Get(), true);
+		ReadOnly.Package->SetDirtyFlag(false);
+		TestTrue(TEXT("Clear succeeds"), CaptureScriptErrors([this]()
+		{
+			UMovieSceneSequenceExtensions::ClearMarkedFramesShownGlobally(Sequence.Get());
+		}).IsEmpty());
+		TestFalse(TEXT("Root cleared"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Sequence.Get()));
+		TestFalse(TEXT("Read-only sub-sequence still hidden"), ReadOnly.Sequence->GetMovieScene()->GetGloballyShowMarkedFrames());
+		TestFalse(TEXT("Read-only package untouched"), ReadOnly.Package->IsDirty());
 	});
 
 	It("looks up tracks by type and bindings by GUID and toggles playback-range lock and read-only state", [this]()

@@ -167,7 +167,7 @@ void FMovieSceneSequenceExtensionsValidationSpec::Define()
 		TestFalse(TEXT("Invalid GUID gives an empty ID"), UMovieSceneSequenceExtensions::GetBindingID(Sequence.Get(), FMovieSceneBindingProxy()).IsValid());
 	});
 
-	It("records timing and lock changes in a caller-owned undo transaction", [this]()
+	It("records timing, lock and global mark visibility changes in a caller-owned undo transaction", [this]()
 	{
 		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
 		{
@@ -186,16 +186,19 @@ void FMovieSceneSequenceExtensionsValidationSpec::Define()
 			UMovieSceneSequenceExtensions::SetEvaluationType(Sequence.Get(), EMovieSceneEvaluationType::FrameLocked);
 			UMovieSceneSequenceExtensions::SetClockSource(Sequence.Get(), EUpdateClockSource::Audio);
 			UMovieSceneSequenceExtensions::SetPlaybackRangeLocked(Sequence.Get(), true);
+			UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(Sequence.Get(), true);
 		}
 		TestEqual(TEXT("Evaluation changed"), Scene->GetEvaluationType(), EMovieSceneEvaluationType::FrameLocked);
 		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
 		TestEqual(TEXT("Evaluation undone"), Scene->GetEvaluationType(), InitialEvaluationType);
 		TestEqual(TEXT("Clock undone"), Scene->GetClockSource(), InitialClockSource);
 		TestFalse(TEXT("Playback range lock undone"), UMovieSceneSequenceExtensions::IsPlaybackRangeLocked(Sequence.Get()));
+		TestFalse(TEXT("Global mark visibility undone"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Sequence.Get()));
 		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
 		TestEqual(TEXT("Evaluation redone"), Scene->GetEvaluationType(), EMovieSceneEvaluationType::FrameLocked);
 		TestEqual(TEXT("Clock redone"), Scene->GetClockSource(), EUpdateClockSource::Audio);
 		TestTrue(TEXT("Playback range lock redone"), UMovieSceneSequenceExtensions::IsPlaybackRangeLocked(Sequence.Get()));
+		TestTrue(TEXT("Global mark visibility redone"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Sequence.Get()));
 	});
 }
 

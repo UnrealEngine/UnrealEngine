@@ -830,6 +830,24 @@ public:
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	static UE_API void SetSequenceFlag(UMovieSceneSequence* Sequence, EMovieSceneSequenceFlags Flag, bool bEnabled);
 
+	/**
+	 * Show or hide the sequence's marks and mark ranges in Sequencer while another sequence in the hierarchy is focused.
+	 * An open Sequencer draws the change after LevelSequenceEditorBlueprintLibrary.RefreshCurrentLevelSequence, like other scripted edits.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API void SetMarkedFramesShownGlobally(UMovieSceneSequence* const Sequence, const bool bShow);
+
+	/** Whether the sequence's marks and mark ranges are also drawn in Sequencer while another sequence in the hierarchy is focused */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Read"))
+	static UE_API bool AreMarkedFramesShownGlobally(UMovieSceneSequence* const Sequence);
+
+	/**
+	 * Hide the marks and mark ranges of this sequence and of every sub-sequence beneath it, as Sequencer's Clear Global Marks and Mark Ranges does.
+	 * Raises and changes nothing when any sequence in the hierarchy is hidden, or is read-only and still shows its marks.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API void ClearMarkedFramesShownGlobally(UMovieSceneSequence* const Sequence);
+
 	/*
 	 * Set marks and mark ranges locked
 	 *
