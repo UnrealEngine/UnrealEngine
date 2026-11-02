@@ -4,16 +4,19 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "ActorFactories/ActorFactory.h"
 #include "AssetToolsModule.h"
 #include "AudioDevice.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "AudioRuntimeStateSubsystem.h"
 #include "AudioThread.h"
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "Builders/CubeBuilder.h"
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Engine/World.h"
+#include "Factories/ReverbEffectFactory.h"
 #include "Factories/SoundClassFactory.h"
 #include "Factories/SoundMixFactory.h"
 #include "Factories/SoundSubmixEffectFactory.h"
@@ -24,10 +27,13 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/ScopeExit.h"
 #include "ObjectTools.h"
+#include "Sound/AudioVolume.h"
+#include "Sound/ReverbEffect.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
 #include "Sound/SoundSubmix.h"
 #include "SubmixEffects/AudioMixerSubmixEffectReverb.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
@@ -262,6 +268,258 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 		}
 		ObjectTools::ForceDeleteObjects(ToDelete, false /* bShowConfirmation */);
 		CreatedAssets.Reset();
+	});
+
+	// Activated reverbs and the editor listener outlive the test on the editor's audio device, so each test puts back what it
+	// changes.
+	Describe(TEXT("GetActivatedReverbEffects"), [this]()
+	{
+		It(TEXT("lists activated reverbs highest priority first"), [this]()
+		{
+			const FName LowTag(*FString::Printf(TEXT("Low_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short)));
+			const FName HighTag(*FString::Printf(TEXT("High_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short)));
+			UReverbEffect* LowEffect = NewObject<UReverbEffect>(GetTransientPackage(), NAME_None, RF_Transient);
+			UReverbEffect* HighEffect = NewObject<UReverbEffect>(GetTransientPackage(), NAME_None, RF_Transient);
+			ON_SCOPE_EXIT
+			{
+				UGameplayStatics::DeactivateReverbEffect(World, LowTag);
+				UGameplayStatics::DeactivateReverbEffect(World, HighTag);
+			};
+			UGameplayStatics::ActivateReverbEffect(World, LowEffect, LowTag, 1.0f, 0.25f, 0.0f);
+			UGameplayStatics::ActivateReverbEffect(World, HighEffect, HighTag, 5.0f, 0.75f, 0.0f);
+
+			TArray<FAudioActivatedReverb> ActivatedReverbs;
+			const FString Raised = CaptureErrors([this, &ActivatedReverbs]() { ActivatedReverbs = Subsystem->GetActivatedReverbEffects(World); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+
+			const int32 LowIndex = ActivatedReverbs.IndexOfByPredicate([LowTag](const FAudioActivatedReverb& Reverb) { return Reverb.Tag == LowTag; });
+			const int32 HighIndex = ActivatedReverbs.IndexOfByPredicate([HighTag](const FAudioActivatedReverb& Reverb) { return Reverb.Tag == HighTag; });
+			if (!TestTrue(TEXT("Both reverbs listed"), LowIndex != INDEX_NONE && HighIndex != INDEX_NONE))
+			{
+				return;
+			}
+			TestTrue(TEXT("Higher priority first"), HighIndex < LowIndex);
+			TestTrue(TEXT("High effect"), ActivatedReverbs[HighIndex].ReverbSettings.ReverbEffect == HighEffect);
+			TestEqual(TEXT("High priority"), ActivatedReverbs[HighIndex].Priority, 5.0f);
+			TestEqual(TEXT("High volume"), ActivatedReverbs[HighIndex].ReverbSettings.Volume, 0.75f);
+			TestTrue(TEXT("Low effect"), ActivatedReverbs[LowIndex].ReverbSettings.ReverbEffect == LowEffect);
+		});
+
+		It(TEXT("drops a reverb once it is deactivated"), [this]()
+		{
+			const FName Tag(*FString::Printf(TEXT("Reverb_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short)));
+			UGameplayStatics::ActivateReverbEffect(World, NewObject<UReverbEffect>(GetTransientPackage(), NAME_None, RF_Transient), Tag, 1.0f, 0.5f, 0.0f);
+			UGameplayStatics::DeactivateReverbEffect(World, Tag);
+
+			TArray<FAudioActivatedReverb> ActivatedReverbs;
+			const FString Raised = CaptureErrors([this, &ActivatedReverbs]() { ActivatedReverbs = Subsystem->GetActivatedReverbEffects(World); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestFalse(TEXT("Deactivated reverb listed"), ActivatedReverbs.ContainsByPredicate([Tag](const FAudioActivatedReverb& Reverb) { return Reverb.Tag == Tag; }));
+		});
+
+		It(TEXT("hides an effect the user cannot see, but keeps its tag"), [this]()
+		{
+			const FName Tag(*FString::Printf(TEXT("Hidden_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short)));
+			UReverbEffect* HiddenEffect = NewAsset<UReverbEffect, UReverbEffectFactory>(TEXT("Reverb"));
+			ON_SCOPE_EXIT
+			{
+				UGameplayStatics::DeactivateReverbEffect(World, Tag);
+			};
+			UGameplayStatics::ActivateReverbEffect(World, HiddenEffect, Tag, 1.0f, 0.5f, 0.0f);
+
+			DenyAssetFolder([this, Tag]()
+			{
+				TArray<FAudioActivatedReverb> ActivatedReverbs;
+				const FString Raised = CaptureErrors([this, &ActivatedReverbs]() { ActivatedReverbs = Subsystem->GetActivatedReverbEffects(World); });
+				TestEqual(TEXT("Raised error"), Raised, FString());
+				const FAudioActivatedReverb* Reverb = ActivatedReverbs.FindByPredicate([Tag](const FAudioActivatedReverb& Candidate) { return Candidate.Tag == Tag; });
+				if (TestNotNull(TEXT("Hidden reverb's tag listed"), Reverb))
+				{
+					TestNull(TEXT("Hidden effect"), Reverb->ReverbSettings.ReverbEffect.Get());
+				}
+			});
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetActivatedReverbEffects(nullptr); }, TEXT("GetActivatedReverbEffects: WorldContextObject must not be None"));
+		});
+
+		It(TEXT("rejects a world that does not play audio"), [this]()
+		{
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this]() { Subsystem->GetActivatedReverbEffects(World); }, TEXT("does not play audio"));
+		});
+	});
+
+	Describe(TEXT("GetListenerAudioVolumeReverb"), [this]()
+	{
+		// Far from anything a test level might hold.
+		static const FVector VolumeLocation(0.0, 0.0, -500000.0);
+
+		// Moves the first listener into World, and returns how to put its transform back. The level viewport re-sets it as it
+		// ticks anyway.
+		auto PlaceListener = [this](const FVector& Location) -> TFunction<void()>
+		{
+			const FListenerProxy PreviousListener = AudioDevice->ListenerProxies.IsEmpty() ? FListenerProxy() : AudioDevice->ListenerProxies[0];
+			AudioDevice->SetListener(World, 0, FTransform(Location), 0.0f);
+			return [this, PreviousListener]()
+			{
+				AudioDevice->SetListener(World, 0, PreviousListener.Transform, 0.0f);
+			};
+		};
+
+		auto SpawnAudioVolume = [this](UReverbEffect* ReverbEffect, float Priority) -> AAudioVolume*
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.ObjectFlags = RF_Transient;
+			AAudioVolume* AudioVolume = World->SpawnActor<AAudioVolume>(VolumeLocation, FRotator::ZeroRotator, SpawnParams);
+			if (!TestNotNull(TEXT("Audio Volume"), AudioVolume))
+			{
+				return nullptr;
+			}
+			UActorFactory::CreateBrushForVolumeActor(AudioVolume, NewObject<UCubeBuilder>());
+			FReverbSettings ReverbSettings;
+			ReverbSettings.ReverbEffect = ReverbEffect;
+			ReverbSettings.Volume = 0.8f;
+			AudioVolume->SetReverbSettings(ReverbSettings);
+			AudioVolume->SetPriority(Priority);
+			return AudioVolume;
+		};
+
+		It(TEXT("reports the Audio Volume holding the listener"), [this, PlaceListener, SpawnAudioVolume]()
+		{
+			UReverbEffect* ReverbEffect = NewObject<UReverbEffect>(GetTransientPackage(), NAME_None, RF_Transient);
+			AAudioVolume* AudioVolume = SpawnAudioVolume(ReverbEffect, 3.0f);
+			if (!AudioVolume)
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				World->DestroyActor(AudioVolume);
+			};
+			const TFunction<void()> RestoreListener = PlaceListener(VolumeLocation);
+			ON_SCOPE_EXIT
+			{
+				RestoreListener();
+			};
+
+			FAudioVolumeReverb VolumeReverb;
+			const FString Raised = CaptureErrors([this, &VolumeReverb]() { VolumeReverb = Subsystem->GetListenerAudioVolumeReverb(World); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestTrue(TEXT("Audio Volume"), VolumeReverb.AudioVolume == AudioVolume);
+			TestEqual(TEXT("Priority"), VolumeReverb.Priority, 3.0f);
+			TestTrue(TEXT("Reverb Effect"), VolumeReverb.ReverbSettings.ReverbEffect == ReverbEffect);
+			TestEqual(TEXT("Volume"), VolumeReverb.ReverbSettings.Volume, 0.8f);
+		});
+
+		It(TEXT("reports a volume's own settings when it doesn't apply reverb"), [this, PlaceListener, SpawnAudioVolume]()
+		{
+			AAudioVolume* AudioVolume = SpawnAudioVolume(NewObject<UReverbEffect>(GetTransientPackage(), NAME_None, RF_Transient), 3.0f);
+			if (!AudioVolume)
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				World->DestroyActor(AudioVolume);
+			};
+			FReverbSettings ReverbSettings = AudioVolume->GetReverbSettings();
+			ReverbSettings.bApplyReverb = false;
+			AudioVolume->SetReverbSettings(ReverbSettings);
+			const TFunction<void()> RestoreListener = PlaceListener(VolumeLocation);
+			ON_SCOPE_EXIT
+			{
+				RestoreListener();
+			};
+
+			FAudioVolumeReverb VolumeReverb;
+			const FString Raised = CaptureErrors([this, &VolumeReverb]() { VolumeReverb = Subsystem->GetListenerAudioVolumeReverb(World); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestTrue(TEXT("Audio Volume"), VolumeReverb.AudioVolume == AudioVolume);
+			TestFalse(TEXT("Applies reverb"), VolumeReverb.ReverbSettings.bApplyReverb);
+		});
+
+		It(TEXT("reports no Audio Volume when none holds the listener"), [this, PlaceListener, SpawnAudioVolume]()
+		{
+			AAudioVolume* AudioVolume = SpawnAudioVolume(NewObject<UReverbEffect>(GetTransientPackage(), NAME_None, RF_Transient), 3.0f);
+			if (!AudioVolume)
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				World->DestroyActor(AudioVolume);
+			};
+			const TFunction<void()> RestoreListener = PlaceListener(VolumeLocation + FVector(100000.0, 0.0, 0.0));
+			ON_SCOPE_EXIT
+			{
+				RestoreListener();
+			};
+
+			FAudioVolumeReverb VolumeReverb;
+			const FString Raised = CaptureErrors([this, &VolumeReverb]() { VolumeReverb = Subsystem->GetListenerAudioVolumeReverb(World); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestNull(TEXT("Audio Volume"), VolumeReverb.AudioVolume.Get());
+		});
+
+		It(TEXT("hides a Reverb Effect the user cannot see"), [this, PlaceListener, SpawnAudioVolume]()
+		{
+			AAudioVolume* AudioVolume = SpawnAudioVolume(NewAsset<UReverbEffect, UReverbEffectFactory>(TEXT("Reverb")), 3.0f);
+			if (!AudioVolume)
+			{
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				World->DestroyActor(AudioVolume);
+			};
+			const TFunction<void()> RestoreListener = PlaceListener(VolumeLocation);
+			ON_SCOPE_EXIT
+			{
+				RestoreListener();
+			};
+
+			DenyAssetFolder([this, AudioVolume]()
+			{
+				FAudioVolumeReverb VolumeReverb;
+				const FString Raised = CaptureErrors([this, &VolumeReverb]() { VolumeReverb = Subsystem->GetListenerAudioVolumeReverb(World); });
+				TestEqual(TEXT("Raised error"), Raised, FString());
+				TestTrue(TEXT("Audio Volume"), VolumeReverb.AudioVolume == AudioVolume);
+				TestNull(TEXT("Hidden Reverb Effect"), VolumeReverb.ReverbSettings.ReverbEffect.Get());
+			});
+		});
+
+		It(TEXT("rejects a world with no listener"), [this]()
+		{
+			TArray<uint32> PreviousWorldIDs;
+			for (FListenerProxy& Listener : AudioDevice->ListenerProxies)
+			{
+				PreviousWorldIDs.Add(Listener.WorldID);
+				Listener.WorldID = INDEX_NONE;
+			}
+			ON_SCOPE_EXIT
+			{
+				for (int32 Index = 0; Index < PreviousWorldIDs.Num(); ++Index)
+				{
+					AudioDevice->ListenerProxies[Index].WorldID = PreviousWorldIDs[Index];
+				}
+			};
+
+			ExpectRaise([this]() { Subsystem->GetListenerAudioVolumeReverb(World); }, FString::Printf(TEXT("world '%s' has no listener"), *World->GetName()));
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetListenerAudioVolumeReverb(nullptr); }, TEXT("GetListenerAudioVolumeReverb: WorldContextObject must not be None"));
+		});
 	});
 
 	Describe(TEXT("GetActiveSoundMixes"), [this]()

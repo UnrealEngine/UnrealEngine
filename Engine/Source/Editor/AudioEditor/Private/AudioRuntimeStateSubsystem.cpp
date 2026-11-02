@@ -9,6 +9,8 @@
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Sound/AudioVolume.h"
+#include "Sound/ReverbEffect.h"
 #include "Sound/SoundEffectSubmix.h"
 #include "Sound/SoundMix.h"
 #include "Sound/SoundSubmix.h"
@@ -56,6 +58,99 @@ namespace UE::Audio::AudioRuntimeStateSubsystem::Private
 	{
 		return GetDefault<USoundClass>()->Properties;
 	}
+}
+
+namespace UE::Audio::AudioRuntimeStateSubsystem::Private
+{
+	// UEFN hides engine and game content, so don't name assets the user couldn't open.
+	void HideUnreadableAssets(FReverbSettings& ReverbSettings)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		if (ReverbSettings.ReverbEffect && !CanReadAsset(ReverbSettings.ReverbEffect))
+		{
+			ReverbSettings.ReverbEffect = nullptr;
+		}
+		if (ReverbSettings.ReverbPluginEffect && !CanReadAsset(ReverbSettings.ReverbPluginEffect))
+		{
+			ReverbSettings.ReverbPluginEffect = nullptr;
+		}
+	}
+}
+
+TArray<FAudioActivatedReverb> UAudioRuntimeStateSubsystem::GetActivatedReverbEffects(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+	TArray<FAudioActivatedReverb> ActivatedReverbs;
+
+	FAudioDevice* AudioDevice = FindAudioDevice(TEXT("GetActivatedReverbEffects"), WorldContextObject);
+	if (!AudioDevice)
+	{
+		return ActivatedReverbs;
+	}
+
+	for (const TPair<FName, FActivatedReverb>& Pair : AudioDevice->GetActiveReverb())
+	{
+		FAudioActivatedReverb& ActivatedReverb = ActivatedReverbs.AddDefaulted_GetRef();
+		ActivatedReverb.Tag = Pair.Key;
+		ActivatedReverb.Priority = Pair.Value.Priority;
+		ActivatedReverb.ReverbSettings = Pair.Value.ReverbSettings;
+		HideUnreadableAssets(ActivatedReverb.ReverbSettings);
+	}
+
+	// Stable, so equal priorities keep the device's order and the first is the one it applies.
+	ActivatedReverbs.StableSort([](const FAudioActivatedReverb& A, const FAudioActivatedReverb& B)
+	{
+		return A.Priority > B.Priority;
+	});
+
+	return ActivatedReverbs;
+}
+
+FAudioVolumeReverb UAudioRuntimeStateSubsystem::GetListenerAudioVolumeReverb(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioVolumeReverb VolumeReverb;
+
+	const TCHAR* FunctionName = TEXT("GetListenerAudioVolumeReverb");
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return VolumeReverb;
+	}
+
+	// Same choice as au.Debug.SoundReverb: the highest priority volume across the world's listeners.
+	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull);
+	bool bFoundListener = false;
+	for (const FListenerProxy& Listener : AudioDevice->ListenerProxies)
+	{
+		if (Listener.WorldID != World->GetUniqueID())
+		{
+			continue;
+		}
+
+		FReverbSettings ReverbSettings;
+		AAudioVolume* AudioVolume = World->GetAudioSettings(Listener.Transform.GetLocation(), &ReverbSettings, nullptr);
+		if (!bFoundListener || (AudioVolume && (!VolumeReverb.AudioVolume || AudioVolume->GetPriority() > VolumeReverb.Priority)))
+		{
+			VolumeReverb.AudioVolume = AudioVolume;
+			VolumeReverb.Priority = AudioVolume ? AudioVolume->GetPriority() : 0.0f;
+			VolumeReverb.ReverbSettings = ReverbSettings;
+		}
+		bFoundListener = true;
+	}
+
+	if (!bFoundListener)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("world '%s' has no listener"), *World->GetName()));
+		return VolumeReverb;
+	}
+
+	HideUnreadableAssets(VolumeReverb.ReverbSettings);
+	return VolumeReverb;
 }
 
 TArray<FAudioActiveSoundMix> UAudioRuntimeStateSubsystem::GetActiveSoundMixes(const UObject* WorldContextObject) const

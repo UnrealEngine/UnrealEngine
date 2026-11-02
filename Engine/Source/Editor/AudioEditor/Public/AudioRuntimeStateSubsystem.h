@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "EditorSubsystem.h"
+#include "Sound/ReverbSettings.h"
 #include "Sound/SoundClass.h"
 #include "UObject/ObjectPtr.h"
 
@@ -11,9 +12,43 @@
 
 #define UE_API AUDIOEDITOR_API
 
+class AAudioVolume;
 class USoundEffectSubmixPreset;
 class USoundMix;
 class USoundSubmix;
+
+// A Reverb Effect activated through GameplayStatics.activate_reverb_effect.
+USTRUCT(meta = (PythonType))
+struct FAudioActivatedReverb
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FName Tag;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float Priority = 0.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FReverbSettings ReverbSettings;
+};
+
+USTRUCT(meta = (PythonType))
+struct FAudioVolumeReverb
+{
+	GENERATED_BODY()
+
+	// None when no enabled Audio Volume holds a listener; ReverbSettings are then the world's defaults. ReverbSettings are
+	// the volume's own, so with bApplyReverb off the device plays the world's default reverb instead.
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<AAudioVolume> AudioVolume;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float Priority = 0.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FReverbSettings ReverbSettings;
+};
 
 USTRUCT(meta = (PythonType))
 struct FAudioActiveSoundMix
@@ -105,6 +140,18 @@ class UAudioRuntimeStateSubsystem : public UEditorSubsystem
 	GENERATED_BODY()
 
 public:
+	// Reverb Effects activated by tag on the audio device of WorldContextObject's world, highest priority first. The device
+	// applies the first unless the listener's Audio Volume applies reverb at equal or higher priority. Effects the user can't
+	// open are None.
+	// Raises like GetActiveSoundMixes.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Reverb")
+	UE_API TArray<FAudioActivatedReverb> GetActivatedReverbEffects(const UObject* WorldContextObject) const;
+
+	// The highest priority enabled Audio Volume holding a listener in WorldContextObject's world, and its reverb. A Reverb
+	// Effect the user can't open is None. Raises like GetActiveSoundMixes, and if the world has no listener.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Reverb")
+	UE_API FAudioVolumeReverb GetListenerAudioVolumeReverb(const UObject* WorldContextObject) const;
+
 	// Sound Mixes applied on the audio device of WorldContextObject's world, including the base mix. A pushed mix is listed
 	// straight away; FadeAmount updates as the editor ticks. Editor only: raises if audio has its own thread, or if the world
 	// doesn't play audio.
