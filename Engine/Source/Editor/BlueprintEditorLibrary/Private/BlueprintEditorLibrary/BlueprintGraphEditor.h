@@ -142,15 +142,6 @@ public:
 	UE_API UK2Node_CallParentFunction* AddParentFunctionCallNode(FVector2D const Location);
 
 	/**
-	 * Creates a "Call to Parent Function" node for the function this graph overrides.
-	 * The current graph must be a function/interface override graph (i.e. have a single
-	 * function-entry node). Returns nullptr if the graph is not a function override or
-	 * the overridden function has no callable parent implementation.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	UK2Node_CallParentFunction* AddParentFunctionCallNode(FVector2D const Location);
-
-	/**
 	 * Adds a graph input parameter with name InputName, and optional PinType and Value. Returns the added pin.
 	 * By default the type will be a boolean as defined by UBlueprintEditorLibrary.
 	 */
@@ -378,50 +369,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	UE_API FText GetFunctionCompactNodeTitle() const;
 
-	/** Returns whether the graph's function has the FUNC_BlueprintPure flag */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsPureFunction() const;
-
-	/** Returns whether the graph's function has the FUNC_Const flag */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsConstFunction() const;
-
-	/** Returns whether the graph's function has the FUNC_Exec flag */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsExecFunction() const;
-
-	/** Returns whether the graph's function is marked thread safe */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsThreadSafeFunction() const;
-
-	/** Returns whether the graph's function is callable in the editor */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsCallInEditorFunction() const;
-
-	/** Returns whether the graph's function is unsafe during actor construction */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsUnsafeDuringActorConstructionFunction() const;
-
-	/** Returns whether the graph's function is deprecated */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsDeprecatedFunction() const;
-
-	/** Returns the graph's function deprecation message */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	FText GetDeprecationMessageOnFunction() const;
-
-	/** Returns whether the graph's function has public access (neither private nor protected) */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsFunctionPublic() const;
-
-	/** Returns whether the graph's function has protected access */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsFunctionProtected() const;
-
-	/** Returns whether the graph's function has private access */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	bool IsFunctionPrivate() const;
-
 	/**
 	 * Creates a UK2Node_CallFunction in the current graph invoking the function specified by FunctionPath
 	 */
@@ -553,12 +500,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FGuid GetNodeGuid(const UEdGraphNode* Node);
-
-	/**
-	 * Returns a node's NodeGuid.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static FGuid GetNodeGuid(const UEdGraphNode* Node);
 
 	/**
 	 * Adds a pin to a node that supports dynamic pin addition, such as a Switch node,
