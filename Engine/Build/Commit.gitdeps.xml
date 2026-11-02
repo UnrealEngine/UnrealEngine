@@ -111346,6 +111346,7 @@
     <File Name="Engine/Source/Programs/VerseRuntimeTests/TestPackage/MyModule/.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/VerseRuntimeTests/TestPackage/TestPackage.vpackage" Hash="0b56d40c0630a74abec5398e01c6cd83263feddc" />
     <File Name="Engine/Source/Programs/VerseTestScriptCmd/.clang-format" Hash="e0c7c774ae8b322515e61335393d990847e4dfcd" />
+    <File Name="Engine/Source/Programs/VerseTestScriptCmd/Verse/Persistence/Persistence.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/WebTestsServerPy/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/WebTestsServerPy/db.sqlite3" Hash="9b90b752b73cbed4c40aa555d2d1971e1e8c4a8d" />
     <File Name="Engine/Source/Programs/Windows/CompileTimeAnalyzer/CompileTimeAnalyzer/Default.ico" Hash="a07cea4765027bf6a883688903623d7363ef972e" />
