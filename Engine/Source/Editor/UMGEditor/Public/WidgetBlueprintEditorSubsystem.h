@@ -705,6 +705,9 @@ private:
 	static bool ReplaceWidgetsWithTemplateClass(UWidgetBlueprint* BP, TSet<UWidget*> Widgets, TSharedPtr<FWidgetTemplateClass> TemplateClass, FWidgetBlueprintEditorUtils::EReplaceWidgetNamingMethod NewWidgetNamingMethod);
 
 	static void SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, INamedSlotInterface* NamedSlotHost, FName SlotName, UWidget* Content);
+
+	/** Imports properties exported from a slot of SourceSlotClass, matching enum properties by type where the slot classes name them differently. */
+	static void ImportPropertiesFromText(UPanelSlot* Slot, const UClass* SourceSlotClass, const TMap<FName, FString>& ExportedProperties);
 };
 
 #undef UE_API

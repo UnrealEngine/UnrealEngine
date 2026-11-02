@@ -19,6 +19,8 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
+#include "Components/SafeZone.h"
+#include "Components/SafeZoneSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -826,6 +828,25 @@ void FWidgetBlueprintEditorSubsystemSpec_MoveWidget::Define()
 		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, OpTest::Find(Blueprint, TEXT("HeaderText")), OpTest::FindPanel(Blueprint, TEXT("P1")), INDEX_NONE, Error));
 		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), TEXT("Root(P1(A,B,C,HeaderText),P2(Area),Full(Inner))"));
 	});
+
+	It("keeps the alignment when moving from a slot class that names it differently", [this]()
+	{
+		UWidget* SafeZone = OpTest::AddNamed(Blueprint, USafeZone::StaticClass(), TEXT("SafeZone"), OpTest::FindPanel(Blueprint, TEXT("P2")));
+		OpTest::AddNamed(Blueprint, UOverlay::StaticClass(), TEXT("Overlay"), OpTest::FindPanel(Blueprint, TEXT("P2")));
+		UWidget* Child = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("Child"), SafeZone);
+		USafeZoneSlot* SafeZoneSlot = CastChecked<USafeZoneSlot>(Child->Slot);
+		SafeZoneSlot->SetHorizontalAlignment(HAlign_Right);
+		SafeZoneSlot->SetVerticalAlignment(VAlign_Center);
+
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::MoveWidget(Blueprint, Child, OpTest::FindPanel(Blueprint, TEXT("Overlay")), INDEX_NONE, Error));
+		const UOverlaySlot* OverlaySlot = Cast<UOverlaySlot>(Child->Slot);
+		if (TestNotNull(TEXT("overlay slot"), OverlaySlot))
+		{
+			TestTrue(TEXT("horizontal alignment"), OverlaySlot->GetHorizontalAlignment() == HAlign_Right);
+			TestTrue(TEXT("vertical alignment"), OverlaySlot->GetVerticalAlignment() == VAlign_Center);
+		}
+	});
 }
 
 // ============================================================================
@@ -1593,6 +1614,27 @@ void FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithTemplate::Define()
 		FText Error;
 		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(Blueprint, OpTest::Find(Blueprint, TEXT("RequiredText")), UTextBlock::StaticClass(), Error));
 		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+
+	It("keeps a child's alignment and padding when the new slot class names its alignment differently", [this]()
+	{
+		UWidgetBlueprint* SafeZoneBlueprint = OpTest::CreateBlueprint(TEXT("ReplaceSafeZone"));
+		UWidget* SafeZoneRoot = OpTest::AddNamed(SafeZoneBlueprint, USafeZone::StaticClass(), TEXT("SafeZoneRoot"), nullptr);
+		UWidget* Child = OpTest::AddNamed(SafeZoneBlueprint, UOverlay::StaticClass(), TEXT("Child"), SafeZoneRoot);
+		USafeZoneSlot* SafeZoneSlot = CastChecked<USafeZoneSlot>(Child->Slot);
+		SafeZoneSlot->SetHorizontalAlignment(HAlign_Center);
+		SafeZoneSlot->SetVerticalAlignment(VAlign_Bottom);
+		SafeZoneSlot->SetPadding(FMargin(4.f));
+
+		FText Error;
+		TestTrue(TEXT("result"), UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithTemplate(SafeZoneBlueprint, SafeZoneRoot, UOverlay::StaticClass(), Error));
+		const UOverlaySlot* OverlaySlot = Cast<UOverlaySlot>(Child->Slot);
+		if (TestNotNull(TEXT("overlay slot"), OverlaySlot))
+		{
+			TestTrue(TEXT("horizontal alignment"), OverlaySlot->GetHorizontalAlignment() == HAlign_Center);
+			TestTrue(TEXT("vertical alignment"), OverlaySlot->GetVerticalAlignment() == VAlign_Bottom);
+			TestTrue(TEXT("padding"), OverlaySlot->GetPadding() == FMargin(4.f));
+		}
 	});
 }
 

@@ -36,6 +36,7 @@
 #include "UIComponentUtils.h"
 #include "UMGEditorModule.h"
 #include "UMGEditorProjectSettings.h"
+#include "UObject/EnumProperty.h"
 #include "UObject/ScriptInterface.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
@@ -532,6 +533,64 @@ bool UWidgetBlueprintEditorSubsystem::IsParentChildCycleFree(UWidgetBlueprint* W
 	return !bFoundParentInChildSet;
 }
 
+void UWidgetBlueprintEditorSubsystem::ImportPropertiesFromText(
+	UPanelSlot* Slot, const UClass* SourceSlotClass, const TMap<FName, FString>& ExportedProperties)
+{
+	if (!Slot || !SourceSlotClass)
+	{
+		return;
+	}
+
+	auto GetPropertyEnum = [](const FProperty* Property) -> const UEnum*
+	{
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+		{
+			return EnumProperty->GetEnum();
+		}
+		if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+		{
+			return ByteProperty->Enum;
+		}
+		return nullptr;
+	};
+
+	// The one editable property of Class typed as Enum, or null when there is none or more than one
+	auto FindUniqueEnumProperty = [&GetPropertyEnum](const UClass* Class, const UEnum* Enum) -> const FProperty*
+	{
+		const FProperty* Found = nullptr;
+		for (TFieldIterator<FProperty> PropertyIt(Class); PropertyIt; ++PropertyIt)
+		{
+			if (PropertyIt->HasAllPropertyFlags(CPF_Edit) && GetPropertyEnum(*PropertyIt) == Enum)
+			{
+				if (Found)
+				{
+					return nullptr;
+				}
+				Found = *PropertyIt;
+			}
+		}
+		return Found;
+	};
+
+	// Slot classes name alignment differently (USafeZoneSlot::HAlign, UOverlaySlot::HorizontalAlignment), so unmatched enums match by type
+	TMap<FName, FString> SlotProperties = ExportedProperties;
+	for (const TPair<FName, FString>& Exported : ExportedProperties)
+	{
+		if (FindFProperty<FProperty>(Slot->GetClass(), Exported.Key))
+		{
+			continue;
+		}
+		const UEnum* Enum = GetPropertyEnum(FindFProperty<FProperty>(SourceSlotClass, Exported.Key));
+		const FProperty* TargetProperty =
+			Enum && FindUniqueEnumProperty(SourceSlotClass, Enum) ? FindUniqueEnumProperty(Slot->GetClass(), Enum) : nullptr;
+		if (TargetProperty && !SlotProperties.Contains(TargetProperty->GetFName()))
+		{
+			SlotProperties.Add(TargetProperty->GetFName(), Exported.Value);
+		}
+	}
+	FWidgetBlueprintEditorUtils::ImportPropertiesFromText(Slot, SlotProperties);
+}
+
 bool UWidgetBlueprintEditorSubsystem::MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex, FText& OutErrorMessage)
 {
 	if (!WidgetBlueprint || !Widget || !NewParent)
@@ -632,6 +691,7 @@ bool UWidgetBlueprintEditorSubsystem::MoveWidget(UWidgetBlueprint* WidgetBluepri
 
 	TMap<FName, FString> ExportedSlotProperties;
 	FWidgetBlueprintEditorUtils::ExportPropertiesToText(Widget->Slot, ExportedSlotProperties);
+	const UClass* OldSlotClass = Widget->Slot ? Widget->Slot->GetClass() : nullptr;
 
 	Widget->RemoveFromParent();
 
@@ -659,7 +719,7 @@ bool UWidgetBlueprintEditorSubsystem::MoveWidget(UWidgetBlueprint* WidgetBluepri
 	}
 
 	// Import the old slot properties
-	FWidgetBlueprintEditorUtils::ImportPropertiesFromText(NewSlot, ExportedSlotProperties);
+	ImportPropertiesFromText(NewSlot, OldSlotClass, ExportedSlotProperties);
 
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
 
@@ -1276,6 +1336,7 @@ bool UWidgetBlueprintEditorSubsystem::ReplaceWidgetsWithTemplateClass(UWidgetBlu
 					// the new slot type carry over. Properties unique to the old slot type are
 					// silently dropped during import - that's the "as much as possible" semantic.
 					TMap<FName, FString> ExportedSlotProperties;
+					const UClass* OldSlotClass = Widget->Slot ? Widget->Slot->GetClass() : nullptr;
 					if (Widget->Slot)
 					{
 						FWidgetBlueprintEditorUtils::ExportPropertiesToText(Widget->Slot, ExportedSlotProperties);
@@ -1290,7 +1351,7 @@ bool UWidgetBlueprintEditorSubsystem::ReplaceWidgetsWithTemplateClass(UWidgetBlu
 					}
 					if (ExportedSlotProperties.Num() > 0)
 					{
-						FWidgetBlueprintEditorUtils::ImportPropertiesFromText(NewSlot, ExportedSlotProperties);
+						ImportPropertiesFromText(NewSlot, OldSlotClass, ExportedSlotProperties);
 					}
 				}
 			}
