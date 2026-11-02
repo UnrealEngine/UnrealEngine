@@ -4,6 +4,11 @@
 
 #include "LumenRadianceCacheInterpolation.ush"
 #include "LumenReflectionsCombine.ush"
+#include "../ShaderPrint.ush"
+
+#ifndef IRRADIANCE_FIELD_GATHER_DEBUG_PRINT
+#define IRRADIANCE_FIELD_GATHER_DEBUG_PRINT 0
+#endif
 
 Texture2D<float3> RadianceCacheFinalIrradianceAtlas;
 Texture2D<float2> RadianceCacheProbeOcclusionAtlas;
@@ -27,7 +32,7 @@ float3 SampleIrradianceCacheProbe(float2 ProbeAtlasBaseUV, float2 FinalProbeUV)
 	return RadianceCacheFinalIrradianceAtlas.SampleLevel(GlobalBilinearClampedSampler, ProbeAtlasUV, 0.0f);
 }
 
-float2 SampleProbeOcclusion(float2 ProbeAtlasBaseUV, float3 NormalizedWorldDirection)
+float2 SampleProbeRelativeOcclusion(float2 ProbeAtlasBaseUV, float3 NormalizedWorldDirection)
 {
 	float2 ProbeUV = InverseEquiAreaSphericalMapping(NormalizedWorldDirection, false /*bNormalize*/);
 	float2 FinalProbeUV = ProbeUV * OcclusionProbeUVToFinalUVScaleBias.x + OcclusionProbeUVToFinalUVScaleBias.y;
@@ -76,15 +81,18 @@ void InterpolateIrradianceFromProbe(
 	float2 ReflectionProbeUV,
 	float ReflectionMipLevel,
 	bool bPixelShouldProcessFeedback, 
+	uint3 ProbeCoordOffset,
 	uint ProbeIndex,
 	float2 ProbeAtlasBaseUV,
 	float TrilinearWeight,
+	float InvCellSize,
 	bool bAdaptiveProbe,
 	bool bSampleReflection,
 	float MinWeight,
 	inout float3 OutIrradiance,
 	inout float3 OutReflectionRadiance,
-	inout float OutTotalWeight)
+	inout float OutTotalWeight,
+	inout FShaderPrintContext DebugContext)
 {
 	float3 SamplePositionToProbe = ProbeTranslatedWorldPosition - TranslatedSamplePosition;
 	float DistanceToProbe = length(SamplePositionToProbe);
@@ -93,21 +101,24 @@ void InterpolateIrradianceFromProbe(
 
 	float3 PixelToProbe = ProbeTranslatedWorldPosition - TranslatedPixelPosition;
 	float WrapShading = (dot(PixelToProbe, WorldSpaceNormal) / length(PixelToProbe) + 1.0f) * .5f;
-	Weight *= WrapShading * WrapShading + .2f;
+	float NormalWeight = WrapShading * WrapShading + 0.2;
+	Weight *= NormalWeight;
 
+	float DepthWeight = 1.0;
 #define CHEBYSHEV_PROBE_OCCLUSION 1
 #if CHEBYSHEV_PROBE_OCCLUSION
-	float2 MeanAndMeanSq = SampleProbeOcclusion(ProbeAtlasBaseUV, -SamplePositionToProbe / DistanceToProbe);
+	float2 MeanAndMeanSq = SampleProbeRelativeOcclusion(ProbeAtlasBaseUV, -SamplePositionToProbe / DistanceToProbe);
 	float ChebyshevWeight = 1.0f;
 
-	if (DistanceToProbe > MeanAndMeanSq.x)
+	if (DistanceToProbe * InvCellSize > MeanAndMeanSq.x)
 	{
 		float Variance = abs(Square(MeanAndMeanSq.x) - MeanAndMeanSq.y);
-		float VisibilityWeight = Variance / (Variance + Square(DistanceToProbe - MeanAndMeanSq.x));
+		float VisibilityWeight = Variance / (Variance + Square(DistanceToProbe * InvCellSize - MeanAndMeanSq.x));
 		ChebyshevWeight = max(VisibilityWeight * VisibilityWeight * VisibilityWeight, 0.05);
 	}
 
-	Weight *= ChebyshevWeight;
+	DepthWeight = ChebyshevWeight;
+	Weight *= DepthWeight;
 
 	float WeightCrushThreshold = .2f;
 
@@ -116,8 +127,9 @@ void InterpolateIrradianceFromProbe(
 		Weight *= Square(Weight) / Square(WeightCrushThreshold);
 	}
 #elif 0
-	float ProbeDepth = SampleProbeOcclusion(ProbeAtlasBaseUV, -SamplePositionToProbe / DistanceToProbe).x;
-	Weight *= DistanceToProbe < ProbeDepth ? 1 : 0;
+	float ProbeDepth = SampleProbeRelativeOcclusion(ProbeAtlasBaseUV, -SamplePositionToProbe / DistanceToProbe).x;
+	DepthWeight = DistanceToProbe * InvCellSize < ProbeDepth ? 1 : 0;
+	Weight *= DepthWeight;
 #endif
 
 #define DISCARD_INVALID_PROBES 1
@@ -141,6 +153,34 @@ void InterpolateIrradianceFromProbe(
 	OutIrradiance += sqrt(SampleIrradiance) * Weight;
 	OutReflectionRadiance += sqrt(SampleReflectionRadiance) * Weight;
 	OutTotalWeight += Weight;
+
+#if IRRADIANCE_FIELD_GATHER_DEBUG_PRINT
+	static const float4 ProbeDebugColors[8] = { ColorRed, ColorGreen, ColorBlue, ColorYellow, ColorCyan, ColorMagenta, ColorOrange, ColorWhite };
+	float4 ProbeDebugColor = ProbeDebugColors[ProbeCoordOffset.x + ProbeCoordOffset.y * 2 + ProbeCoordOffset.z * 4] * (bAdaptiveProbe ? 0.5 : 1.0);
+	FFontColor ProbeFontColor = InitFontColor(ProbeDebugColor.rgb);
+
+	Print(DebugContext, TEXT("NormW: "), ProbeFontColor);
+	Print(DebugContext, NormalWeight, ProbeFontColor, 6 /*MaxDigit*/, 3 /*MaxDecimal*/);
+	Print(DebugContext, TEXT("DepthW: "), ProbeFontColor);
+	Print(DebugContext, DepthWeight, ProbeFontColor, 6 /*MaxDigit*/, 3 /*MaxDecimal*/);
+	Print(DebugContext, TEXT("Valid: "), ProbeFontColor);
+	Print(DebugContext, ProbeValid, ProbeFontColor, 4 /*MaxDigit*/, 1 /*MaxDecimal*/);
+	Print(DebugContext, TEXT("TriW: "), ProbeFontColor);
+	Print(DebugContext, TrilinearWeight, ProbeFontColor, 7 /*MaxDigit*/, 4 /*MaxDecimal*/);
+	Print(DebugContext, TEXT("Weight: "), ProbeFontColor);
+	Print(DebugContext, Weight, ProbeFontColor, 7 /*MaxDigit*/, 4 /*MaxDecimal*/);
+	Newline(DebugContext);
+
+	Print(DebugContext, TEXT("IL: "), ProbeFontColor);
+	Print(DebugContext, SampleIrradiance * View.PreExposure, ProbeFontColor, 9 /*MaxDigit*/, 4 /*MaxDecimal*/);
+	Print(DebugContext, TEXT("RL: "), ProbeFontColor);
+	Print(DebugContext, SampleReflectionRadiance * View.PreExposure, ProbeFontColor, 9 /*MaxDigit*/, 4 /*MaxDecimal*/);
+	Newline(DebugContext);
+
+	float3 LineColor = SampleIrradiance / max(max3(SampleIrradiance.r, SampleIrradiance.g, SampleIrradiance.b), 1e-8) * (DepthWeight > 0.05 ? 1.0 : 0.3);
+	AddLineTWS(DebugContext, ProbeTranslatedWorldPosition, TranslatedSamplePosition, float4(LineColor, 1.0));
+	AddSphereTWS(DebugContext, ProbeTranslatedWorldPosition, 0.05 / InvCellSize, ProbeDebugColor);
+#endif
 }
 
 struct FIrradianceCacheInterpolation
@@ -159,7 +199,8 @@ float3 SampleIrradianceCacheInterpolated(
 	bool bPixelShouldProcessFeedback, 
 	bool bSampleReflection,
 	out float3 OutReflectionRadiance,
-	out FIrradianceCacheInterpolation OutInterpolation)
+	out FIrradianceCacheInterpolation OutInterpolation,
+	inout FShaderPrintContext DebugContext)
 {
 	float2 IrradianceProbeUV = InverseEquiAreaSphericalMapping(WorldSpaceNormal, false /*bNormalize*/) * IrradianceProbeUVToFinalUVScaleBias.x + IrradianceProbeUVToFinalUVScaleBias.y;
 	float MinWeight = .0001f;
@@ -213,16 +254,19 @@ float3 SampleIrradianceCacheInterpolated(
 						IrradianceProbeUV,
 						ReflectionProbeUV, 
 						ReflectionMipLevel,
-						bPixelShouldProcessFeedback, 
+						bPixelShouldProcessFeedback,
+						ProbeOffset,
 						ProbeIndirection.ProbeIndex,
 						ProbeAtlasBaseUV,
 						TrilinearWeight,
+						GetRadianceProbeClipmapInvCellSize(ClipmapIndex),
 						false,
 						bSampleReflection,
 						MinWeight,
 						Irradiance,
 						OutReflectionRadiance,
-						TotalWeight);
+						TotalWeight,
+						DebugContext);
 
 					#if ADAPTIVE_PROBES
 					for (uint i = 0; i < ProbeIndirection.NumAdaptiveProbes; i++)
@@ -242,16 +286,19 @@ float3 SampleIrradianceCacheInterpolated(
 							IrradianceProbeUV, 
 							ReflectionProbeUV, 
 							ReflectionMipLevel,
-							bPixelShouldProcessFeedback, 
+							bPixelShouldProcessFeedback,
+							ProbeOffset,
 							AdaptiveProbeIndex,
 							ProbeAtlasBaseUV,
 							TrilinearWeight,
+							GetRadianceProbeClipmapInvCellSize(ClipmapIndex),
 							true,
 							bSampleReflection,
 							MinWeight,
 							Irradiance,
 							OutReflectionRadiance,
-							TotalWeight);
+							TotalWeight,
+							DebugContext);
 					}
 					#endif
 				}
@@ -346,7 +393,8 @@ void GetIrradianceFieldInterpolatedLighting(
 	bool bHasBackfaceDiffuse,
 	bool bPixelShouldProcessFeedback,
 	inout float3 OutDiffuseLighting, 
-	inout float3 OutSpecularLighting)
+	inout float3 OutSpecularLighting,
+	inout FShaderPrintContext DebugContext)
 {
 	float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 	float ClipmapDither = InterleavedGradientNoise(PixelPos, View.StateFrameIndexMod8);
@@ -378,7 +426,8 @@ void GetIrradianceFieldInterpolatedLighting(
 			bPixelShouldProcessFeedback, 
 			bSampleReflection, 
 			OutSpecularLighting, 
-			Interpolation);
+			Interpolation,
+			DebugContext);
 
 		#if ADAPTIVE_PROBES
 		if (bPixelShouldProcessFeedback)
@@ -393,6 +442,10 @@ void GetIrradianceFieldInterpolatedLighting(
 		{
 			OutDiffuseLighting = float3(1, 0, 0);
 		}
+		#endif
+
+		#if IRRADIANCE_FIELD_GATHER_DEBUG_PRINT
+		AddLineTWS(DebugContext, TranslatedWorldPosition, TranslatedSamplePosition, Interpolation.bSuccess ? ColorGreen : ColorRed);
 		#endif
 	}
 	else

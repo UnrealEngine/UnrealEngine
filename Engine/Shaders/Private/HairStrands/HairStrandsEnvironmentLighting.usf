@@ -172,6 +172,8 @@ float3 GatherRadiance(float3 RayDirection, float Roughness, uint2 PixelPosition,
 
 		float3 DiffuseLighting = 0;
 		float3 SpecularLighting = 0;
+		FShaderPrintContext DebugContext;
+		DebugContext.bIsActive = false;
 		GetIrradianceFieldInterpolatedLighting(
 			PixelPosition,
 			TranslatedWorldPosition,
@@ -181,7 +183,8 @@ float3 GatherRadiance(float3 RayDirection, float Roughness, uint2 PixelPosition,
 			false /*bHasBackfaceDiffuse*/,
 			false /*bPixelShouldProcessFeedback*/,
 			DiffuseLighting, 
-			SpecularLighting);
+			SpecularLighting,
+			DebugContext);
 		return SpecularLighting;
 	}
 #else

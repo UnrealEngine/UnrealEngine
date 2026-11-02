@@ -89,6 +89,11 @@ float GetRadianceProbeTMin(uint ClipmapIndex)
 	return RadianceProbeSettings[ClipmapIndex].x; // must match with LumenRadianceCacheInterpolation.h
 }
 
+float GetRadianceProbeClipmapInvCellSize(uint ClipmapIndex)
+{
+	return RadianceProbeSettings[ClipmapIndex].w;
+}
+
 // The minimum coordinate of the clipmap, in translated world space
 float3 GetRadianceProbeClipmapCornerTWS(uint ClipmapIndex)
 {

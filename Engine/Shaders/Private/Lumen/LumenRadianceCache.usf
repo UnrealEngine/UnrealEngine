@@ -1329,7 +1329,8 @@ void PrepareProbeOcclusionCS(
 			}
 #endif
 			uint2 FinalAtlasCoord = FinalOcclusionTexelCoord + FinalOcclusionProbeResolution * AtlasBaseCoord;
-			RWProbeOcclusionAtlas[FinalAtlasCoord] = float2(AccumulatedDepth, AccumulatedDepthSq);
+			float InvCellSize = GetRadianceProbeClipmapInvCellSize(ProbeData.ClipmapIndex);
+			RWProbeOcclusionAtlas[FinalAtlasCoord] = min(float2(AccumulatedDepth, AccumulatedDepthSq) * float2(InvCellSize, Square(InvCellSize)), MaxHalfFloat);
 		}
 	}
 

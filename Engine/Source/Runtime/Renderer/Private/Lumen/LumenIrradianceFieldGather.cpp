@@ -161,6 +161,13 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldMarkProbesDownsampleFactor(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarLumenIrradianceFieldDebug(
+	TEXT("r.Lumen.IrradianceFieldGather.Debug"),
+	false,
+	TEXT("Whether to enable debug mode, which prints various extra debug information for irradiance field gather."),
+	ECVF_RenderThreadSafe
+);
+
 namespace LumenIrradianceFieldGather
 {
 	int32 GetNumMipmaps()
@@ -247,6 +254,13 @@ namespace LumenIrradianceFieldGather
 	{
 		return GLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecular;
 	}
+
+	bool IsDebugMode(const FViewInfo& View)
+	{
+		return CVarLumenIrradianceFieldDebug.GetValueOnRenderThread()
+			&& ShaderPrint::IsSupported(View.GetShaderPlatform())
+			&& ShaderPrint::IsValid(View.ShaderPrintData);
+	}
 }
 
 class FMarkProbesUsedByGBufferCS : public FGlobalShader
@@ -321,6 +335,7 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
@@ -339,11 +354,31 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 
 	class FInterpolateDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("INTERPOLATE_DOWNSAMPLE_FACTOR", 1, 2);
 	class FAdaptiveProbes : SHADER_PERMUTATION_BOOL("ADAPTIVE_PROBES");
-	using FPermutationDomain = TShaderPermutationDomain<FInterpolateDownsampleFactor, FAdaptiveProbes>;
+	class FDebugMode : SHADER_PERMUTATION_BOOL("IRRADIANCE_FIELD_GATHER_DEBUG_PRINT");
+	using FPermutationDomain = TShaderPermutationDomain<FInterpolateDownsampleFactor, FAdaptiveProbes, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		
+		if (PermutationVector.Get<FDebugMode>() && !ShaderPrint::IsSupported(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FDebugMode>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
 	}
 
 	static int32 GetGroupSize() 
@@ -354,6 +389,7 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 	}
 };
@@ -628,9 +664,17 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		PassParameters->MaxRoughnessToEvaluateRoughSpecular = LumenIrradianceFieldGather::GetMaxRoughnessToEvaluateRoughSpecular();
 		PassParameters->SkylightPrefilterMipBias = FMath::Clamp<float>(CVarLumenSkylightPrefilterMipBias.GetValueOnRenderThread(), 0.0f, 16.0f);
 
+		const bool bDebug = LumenIrradianceFieldGather::IsDebugMode(View);
+		if (bDebug)
+		{
+			ShaderPrint::SetEnabled(true);
+			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
+		}
+
 		FInterpolateIrradianceProbesToPixelsCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FInterpolateIrradianceProbesToPixelsCS::FInterpolateDownsampleFactor>(InterpolateDownsampleFactor);
 		PermutationVector.Set<FInterpolateIrradianceProbesToPixelsCS::FAdaptiveProbes>(bAdaptivePlacement);
+		PermutationVector.Set<FInterpolateIrradianceProbesToPixelsCS::FDebugMode>(bDebug);
 		auto ComputeShader = View.ShaderMap->GetShader<FInterpolateIrradianceProbesToPixelsCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
