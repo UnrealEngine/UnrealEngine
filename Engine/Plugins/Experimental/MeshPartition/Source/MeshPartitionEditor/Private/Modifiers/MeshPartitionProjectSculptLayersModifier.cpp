@@ -2,6 +2,7 @@
 
 #include "Modifiers/MeshPartitionProjectSculptLayersModifier.h"
 
+#include "Algo/AnyOf.h"
 #include "CoreGlobals.h" // GUndo
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshTransforms.h"
@@ -52,6 +53,20 @@ namespace MegaMeshProjectSculptLayersModifierLocals
 			}
 		}
 		return nullptr;
+	}
+
+	// Returns true if the stored mesh has sculpt layers beyond the base, or a weight layer for any of InChannels.
+	bool HasStoredDataToTransfer(const FDynamicMesh3& InStoredMesh, TConstArrayView<FSculptLayerModifierWeightAttributeEntry> InChannels)
+	{
+		if (InStoredMesh.HasAttributes() && (InStoredMesh.Attributes()->NumSculptLayers() > 1))
+		{
+			return true;
+		}
+
+		return Algo::AnyOf(InChannels, [&InStoredMesh](const FSculptLayerModifierWeightAttributeEntry& InEntry)
+		{
+			return FindMeshWeightAttributeByName(InStoredMesh, InEntry.ChannelName) != nullptr;
+		});
 	}
 
 	bool HasNonZeroWeight(const FDynamicMesh3& InMesh, const Geometry::FDynamicMeshWeightAttribute& InWeightLayer)
@@ -895,8 +910,15 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh, TArray<
 	UseSculptLayers.Append(GetActiveLayerWeights());
 	EditSculptLayers->UpdateLayerWeights(UseSculptLayers);
 
-	// If we have stored layers, transfer them to the edit mesh
-	if (StoredNumLayers > 1)
+	bool bHasStoredDataToTransfer = false;
+
+	MeshObject->ProcessMesh([this, &bHasStoredDataToTransfer](const Geometry::FDynamicMesh3& Mesh)
+	{
+		bHasStoredDataToTransfer = HasStoredDataToTransfer(Mesh, AttributeWeightChannels);
+	});
+
+	// If we have stored layers or channels, transfer them to the edit mesh
+	if (bHasStoredDataToTransfer)
 	{
 		MeshObject->ProcessMesh([this, &EditMesh, &EditSculptLayers, StoredNumLayers, &OutVertexProjectionScales](const Geometry::FDynamicMesh3& Mesh)
 		{
@@ -1035,6 +1057,10 @@ void UProjectMeshLayersModifier::PrepareForEdit(FDynamicMesh3& EditMesh, TArray<
 
 void UProjectMeshLayersModifier::GetEditWeightChannels(TArray<MeshPartition::FEditWeightChannelInfo>& OutChannels) const
 {
+	using namespace MegaMeshProjectSculptLayersModifierLocals;
+
+	const int32 FirstNewChannel = OutChannels.Num();
+
 	for (const FSculptLayerModifierWeightAttributeEntry& Entry : AttributeWeightChannels)
 	{
 		if (Entry.ChannelName.IsNone())
@@ -1064,6 +1090,20 @@ void UProjectMeshLayersModifier::GetEditWeightChannels(TArray<MeshPartition::FEd
 			break;
 		}
 	}
+
+	if (!ensure(MeshObject))
+	{
+		return;
+	}
+
+	// PrepareForEdit transfers every channel that was present on the stored mesh.
+	MeshObject->ProcessMesh([&OutChannels, FirstNewChannel](const Geometry::FDynamicMesh3& StoredMesh)
+	{
+		for (int32 ChannelIndex = FirstNewChannel; ChannelIndex < OutChannels.Num(); ++ChannelIndex)
+		{
+			OutChannels[ChannelIndex].bHasStoredValues = (FindMeshWeightAttributeByName(StoredMesh, OutChannels[ChannelIndex].ChannelName) != nullptr);
+		}
+	});
 }
 
 TArray<Geometry::FOrientedBox3d> UProjectMeshLayersModifier::GetBoundsForEdit() const

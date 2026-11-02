@@ -28,6 +28,8 @@ struct FEditWeightChannelInfo
 	float BlendWeight = 1.f;
 	bool bClampRange = false;
 	bool bInternalChannel = false;
+	// False if the modifier has no stored values for the channel. PrepareForEdit then writes values that don't change the built result.
+	bool bHasStoredValues = true;
 };
 
 /**

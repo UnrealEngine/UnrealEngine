@@ -537,7 +537,9 @@ void UEditableModifierToolTarget::ComposeEditChannels(TConstArrayView<float> InV
 
 			ComposedAttribute->GetValue(VertexID, ComposedAttributeValue);
 
-			const float ProjectionScale = InVertexProjectionScales.IsValidIndex(VertexID) ? InVertexProjectionScales[VertexID] : 1.f;
+			// The builder skips a channel without stored values, the same as a projection miss.
+			const float ProjectionScale = !ChannelInfo.bHasStoredValues ? 0.f
+										  : InVertexProjectionScales.IsValidIndex(VertexID) ? InVertexProjectionScales[VertexID] : 1.f;
 			const float BuiltValue = ComposedAttributeValue[1];
 			float StoredValue = 0.f;
 			float ComposedValue = BuiltValue;
