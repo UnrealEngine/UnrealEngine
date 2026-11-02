@@ -50,5 +50,17 @@ namespace EpicGames.Core.Tests
 			Assert.IsFalse(SemVer.Parse("1.0.0-beta.11") > SemVer.Parse("1.0.0-rc.1"));
 			Assert.IsFalse(SemVer.Parse("1.0.0-rc.1") > SemVer.Parse("1.0.0"));
 		}
+
+		[TestMethod]
+		public void LoreAndPerforceVersionOrdering()
+		{
+			Assert.IsTrue(SemVer.Parse("6.0.0-135") < SemVer.Parse("6.0.0-59812065"));
+			Assert.IsTrue(SemVer.Parse("6.1.0-LR-135") > SemVer.Parse("6.0.0-59812065"));
+			Assert.IsTrue(SemVer.Parse("6.1.0-LR-1") > SemVer.Parse("6.0.0-99999999"));
+			Assert.IsTrue(SemVer.Parse("6.1.0-LR-99") < SemVer.Parse("6.1.0-LR-100"));
+
+			// A field with letters ranks above a number, so before the 6.1.0 bump a Lore build would sort above every P4 build
+			Assert.IsTrue(SemVer.Parse("6.0.0-LR-135") > SemVer.Parse("6.0.0-59812065"));
+		}
 	}
 }
