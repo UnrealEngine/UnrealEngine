@@ -392,6 +392,7 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 	FUAFAnimTreeGraphEditorHooks::FOnCompilerMessagesChanged FUAFAnimTreeGraphEditorHooks::OnCompilerMessagesChanged;
 	FUAFAnimTreeGraphEditorHooks::FLayoutGraph FUAFAnimTreeGraphEditorHooks::LayoutGraph;
 	FUAFAnimTreeGraphEditorHooks::FLayoutSubtreeInPlace FUAFAnimTreeGraphEditorHooks::LayoutSubtreeInPlace;
+	FUAFAnimTreeGraphEditorHooks::FGetSelectionBounds FUAFAnimTreeGraphEditorHooks::GetSelectionBounds;
 
 	FUAFAnimNodeDescFactoryBridge::FIsAssetSupported FUAFAnimNodeDescFactoryBridge::IsAssetSupported;
 	FUAFAnimNodeDescFactoryBridge::FMakeDescFromAsset FUAFAnimNodeDescFactoryBridge::MakeDescFromAsset;

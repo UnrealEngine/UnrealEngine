@@ -27,8 +27,14 @@ class UUAFAnimTreeEdGraph : public UEdGraph
 	GENERATED_BODY()
 
 public:
-	/** Whether the graph has been edited since it was last baked into the asset's NodeDesc. */
-	UPROPERTY()
+	/**
+	 * Whether the graph has been edited since it was last baked into the asset's NodeDesc.
+	 *
+	 * Not transacted: an undo restoring the value from before its transaction would say the graph needs a compile after
+	 * one has brought the tree up to date, for instance when undoing a comment. Undo marks the graph itself when it
+	 * changes what compiles - see PostEditUndo here and on UUAFAnimTreeEdGraphNode.
+	 */
+	UPROPERTY(NonTransactional)
 	bool bModifiedSinceCompile = false;
 
 	/** The non-deletable output node, or null on a graph whose default nodes have not been created yet. */
@@ -44,7 +50,15 @@ public:
 	UE_API void MarkModifiedForCompile();
 
 	// UObject interface
+	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;
+
+private:
+	/** Every node but the comments, which are the nodes that can affect the compiled tree. */
+	void GatherNonCommentNodes(TArray<const UEdGraphNode*>& OutNodes) const;
+
+	/** GatherNonCommentNodes from before the undo or redo in progress, for PostEditUndo to compare against. */
+	TArray<const UEdGraphNode*> NonCommentNodesBeforeUndo;
 };
 
 #undef UE_API

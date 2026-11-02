@@ -4,6 +4,7 @@
 
 #include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
 #include "AnimNode/UAFAnimTree_EditorData.h"
+#include "EdGraphNode_Comment.h"
 #include "UAF/AnimNodeCore/UAFAnimTree.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAnimTreeEdGraph)
@@ -38,12 +39,40 @@ void UUAFAnimTreeEdGraph::MarkModifiedForCompile()
 	}
 }
 
+void UUAFAnimTreeEdGraph::GatherNonCommentNodes(TArray<const UEdGraphNode*>& OutNodes) const
+{
+	OutNodes.Reset();
+	for (const UEdGraphNode* Node : Nodes)
+	{
+		if (Node != nullptr && !Node->IsA<UEdGraphNode_Comment>())
+		{
+			OutNodes.Add(Node);
+		}
+	}
+}
+
+void UUAFAnimTreeEdGraph::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	GatherNonCommentNodes(NonCommentNodesBeforeUndo);
+}
+
 void UUAFAnimTreeEdGraph::PostEditUndo()
 {
 	Super::PostEditUndo();
 
+	// Only an undo that adds or removes nodes other than comments can change the compiled tree here. Changes to the
+	// nodes themselves - links included, since pins belong to their node - are marked by the nodes' own undo.
+	TArray<const UEdGraphNode*> NonCommentNodes;
+	GatherNonCommentNodes(NonCommentNodes);
+	if (NonCommentNodes != NonCommentNodesBeforeUndo)
+	{
+		MarkModifiedForCompile();
+	}
+	NonCommentNodesBeforeUndo.Reset();
+
 	// An undo that adds or removes nodes leaves the panel showing the pre-undo widget set, so rebuild it. Doing this
 	// on the graph rather than on each node means one rebuild per undo however many nodes it restored.
-	MarkModifiedForCompile();
 	NotifyGraphChanged();
 }
