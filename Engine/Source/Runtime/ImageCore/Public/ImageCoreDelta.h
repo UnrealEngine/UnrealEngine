@@ -109,7 +109,3 @@ namespace FImageCoreDelta
 	**/
 	IMAGECORE_API void DoTransform(const FImageViewStrided & InImage,uint8 * OutData,bool bForward);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
-#include "Engine/TextureDefines.h"
-#endif

@@ -81,7 +81,3 @@ namespace FImageCoreUtils
 	//	often there is no good match
 	IMAGECORE_API ERawImageFormat::Type GetRawImageFormatForPixelFormat(EPixelFormat PF);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
-#include "Engine/TextureDefines.h"
-#endif
