@@ -13,6 +13,7 @@
 
 class UMovieScene;
 class UMovieSceneFolder;
+class UMovieSceneSection;
 class UMovieSceneTrack;
 enum class EMovieSceneEvaluationType : uint8;
 enum class EUpdateClockSource : uint8;
@@ -571,6 +572,28 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod, AICallable, AIAccessMode="Write"))
 	static UE_API void RemoveRootFolderFromSequence(UMovieSceneSequence* Sequence, UMovieSceneFolder* Folder);
+
+	/**
+	 * Group sections so that moving one moves them all, merging any groups they already belong to.
+	 * Requires at least two distinct sections in tracks of this sequence, each with a start or an end frame.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API void GroupSections(UMovieSceneSequence* const Sequence, const TArray<UMovieSceneSection*>& Sections);
+
+	/** Remove a section from its group. Raises when the section is not grouped. A group left with one section is dissolved. */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Write"))
+	static UE_API void UngroupSection(UMovieSceneSequence* const Sequence, UMovieSceneSection* const Section);
+
+	/**
+	 * Return every section grouped with Section, including Section itself, or an empty array when it is not grouped.
+	 * A grouped section that has been removed from its track is left out.
+	 */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Read"))
+	static UE_API TArray<UMovieSceneSection*> GetSectionGroup(UMovieSceneSequence* const Sequence, UMovieSceneSection* const Section);
+
+	/** List one section from each section group, the first that a track of the sequence holds. Pass it to GetSectionGroup for the whole group. */
+	UFUNCTION(meta=(PythonCallable, ScriptMethod, AICallable, AIAccessMode="Read"))
+	static UE_API TArray<UMovieSceneSection*> GetSectionGroups(UMovieSceneSequence* const Sequence);
 
 public:
 

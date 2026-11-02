@@ -4,6 +4,7 @@
 #include "SequencerScriptingAccess.h"
 #include "ExtensionLibraries/MovieSceneBindingTagExtensions.h"
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
+#include "ExtensionLibraries/MovieSceneTrackExtensions.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -24,6 +25,7 @@
 #include "LevelSequence.h"
 #include "Misc/AutomationTest.h"
 #include "Math/Color.h"
+#include "Math/Range.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
@@ -34,6 +36,7 @@
 #include "MovieSceneFolder.h"
 #include "MovieSceneObjectBindingID.h"
 #include "MovieScenePossessable.h"
+#include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 #include "ScopedTransaction.h"
 #include "SequencerScriptingTestErrorCapture.h"
@@ -93,6 +96,30 @@ namespace UE::SequencerScripting::Tests
 	};
 }
 
+// The listed section groups expanded to their members, for comparison with expected groups
+static TArray<TArray<UMovieSceneSection*>> ListSectionGroups(UMovieSceneSequence* const InSequence)
+{
+	TArray<TArray<UMovieSceneSection*>> Groups;
+	for (UMovieSceneSection* const Section : UMovieSceneSequenceExtensions::GetSectionGroups(InSequence))
+	{
+		Groups.Add(UMovieSceneSequenceExtensions::GetSectionGroup(InSequence, Section));
+	}
+
+	return Groups;
+}
+
+// Adds a section with a start and an end frame, since a bool section is infinite by default and cannot be grouped
+static UMovieSceneSection* AddFiniteSection(UMovieSceneTrack* const InTrack)
+{
+	UMovieSceneSection* const Section = UMovieSceneTrackExtensions::AddSection(InTrack);
+	if (Section)
+	{
+		Section->SetRange(TRange<FFrameNumber>(FFrameNumber(0), FFrameNumber(100)));
+	}
+
+	return Section;
+}
+
 BEGIN_DEFINE_SPEC(FMovieSceneSequenceStructureExtensionsSpec, "AI.Sequencer.MovieSceneSequenceStructureExtensions",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	TStrongObjectPtr<ULevelSequence> Sequence;
@@ -127,12 +154,12 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		UClass* LibraryClass = UMovieSceneSequenceExtensions::StaticClass();
 		TestTrue(TEXT("Provider interface"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
 		const TSet<FName> ReadNames = { "GetBindingID", "GetPortableBindingID", "GetTracks", "GetBindings", "FindBindingByName", "GetRootFoldersInSequence",
-			"GetMarkedFramesFromSequence", "FindMarkedFrameByLabel", "AreMarkedFramesShownGlobally", "IsPlaybackRangeLocked",
+			"GetSectionGroup", "GetSectionGroups", "GetMarkedFramesFromSequence", "FindMarkedFrameByLabel", "AreMarkedFramesShownGlobally", "IsPlaybackRangeLocked",
 			"FindBindingByTag", "FindBindingsByTag", "GetViewRangeStart", "GetViewRangeEnd",
 			"GetWorkRangeStart", "GetWorkRangeEnd",
 			"GetDisplayRate", "GetTickResolution", "GetPlaybackStart", "GetPlaybackEnd", "GetEvaluationType", "GetClockSource", "GetCustomClockSource", "GetSequenceFlags" };
 		const TSet<FName> WriteNames = { "AddTrack", "RemoveTrack", "AddEmptyBinding", "AddRootFolderToSequence", "RemoveRootFolderFromSequence",
-			"AddMarkedFrameRangeToSequence", "DeleteMarkedFrame", "DeleteMarkedFrames", "SetMarkedFramesShownGlobally", "ClearMarkedFramesShownGlobally", "SetPlaybackRangeLocked",
+			"GroupSections", "UngroupSection", "AddMarkedFrameRangeToSequence", "DeleteMarkedFrame", "DeleteMarkedFrames", "SetMarkedFramesShownGlobally", "ClearMarkedFramesShownGlobally", "SetPlaybackRangeLocked",
 			"SetViewRange", "SetWorkRange",
 			"SetDisplayRate", "SetTickResolution", "SetPlaybackStart", "SetPlaybackEnd", "SetPlaybackRange", "SetEvaluationType", "SetClockSource", "SetCustomClockSource", "SetSequenceFlag" };
 		int32 ToolCount = 0;
@@ -150,10 +177,12 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 				|| Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange"
 				|| Name == "SetCustomClockSource" || Name == "GetCustomClockSource"
 				|| Name == "GetSequenceFlags" || Name == "SetSequenceFlag"
-				|| Name == "AreMarkedFramesShownGlobally" || Name == "SetMarkedFramesShownGlobally" || Name == "ClearMarkedFramesShownGlobally";
+				|| Name == "AreMarkedFramesShownGlobally" || Name == "SetMarkedFramesShownGlobally" || Name == "ClearMarkedFramesShownGlobally"
+				|| Name == "GroupSections" || Name == "UngroupSection" || Name == "GetSectionGroup" || Name == "GetSectionGroups";
 			TestEqual(TEXT("Blueprint callable"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable), !bPythonOnly);
 			TestTrue(TEXT("Python exposure"), Function->HasMetaData(bPythonOnly ? "PythonCallable" : "ScriptMethod"));
-			if (Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange")
+			if (Name == "SetViewRange" || Name == "SetWorkRange" || Name == "SetPlaybackRange"
+				|| Name == "GroupSections" || Name == "UngroupSection" || Name == "GetSectionGroup" || Name == "GetSectionGroups")
 			{
 				TestTrue(TEXT("Sequence script method"), Function->HasMetaData("ScriptMethod"));
 			}
@@ -296,6 +325,197 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		TestTrue(TEXT("Removed folder retains children"), Root->GetChildFolders().Contains(Child));
 	});
 
+	It("groups sections, merges their groups, reports and lists them in order and ungroups them", [this]()
+	{
+		UMovieSceneTrack* const Track = UMovieSceneSequenceExtensions::AddTrack(Sequence.Get(), UMovieSceneBoolTrack::StaticClass());
+		UMovieSceneSection* const First = AddFiniteSection(Track);
+		UMovieSceneSection* const Second = AddFiniteSection(Track);
+		UMovieSceneSection* const Third = AddFiniteSection(Track);
+		auto GroupOf = [this](UMovieSceneSection* const Section)
+		{
+			return UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), Section);
+		};
+		TestTrue(TEXT("Ungrouped by default"), GroupOf(First).IsEmpty());
+		TestTrue(TEXT("No groups by default"), ListSectionGroups(Sequence.Get()).IsEmpty());
+		UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { First, Second });
+		TestTrue(TEXT("Pair from first"), GroupOf(First) == TArray<UMovieSceneSection*>({ First, Second }));
+		TestTrue(TEXT("Pair from second"), GroupOf(Second) == TArray<UMovieSceneSection*>({ First, Second }));
+		TestTrue(TEXT("Third ungrouped"), GroupOf(Third).IsEmpty());
+		TestTrue(TEXT("One group listed"), ListSectionGroups(Sequence.Get()) == TArray<TArray<UMovieSceneSection*>>({ { First, Second } }));
+		TestTrue(TEXT("First section represents the group"), UMovieSceneSequenceExtensions::GetSectionGroups(Sequence.Get()) == TArray<UMovieSceneSection*>({ First }));
+		UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { Third, Second });
+		TestTrue(TEXT("Merged into the existing group"), GroupOf(Third) == TArray<UMovieSceneSection*>({ First, Second, Third }));
+		TestTrue(TEXT("Merged group listed once"), ListSectionGroups(Sequence.Get()) == TArray<TArray<UMovieSceneSection*>>({ { First, Second, Third } }));
+		UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), Second);
+		TestTrue(TEXT("Second ungrouped"), GroupOf(Second).IsEmpty());
+		TestTrue(TEXT("Pair remains"), GroupOf(First) == TArray<UMovieSceneSection*>({ First, Third }));
+		UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), First);
+		TestTrue(TEXT("Lone section dissolves the group"), GroupOf(Third).IsEmpty());
+		TestTrue(TEXT("No groups listed"), ListSectionGroups(Sequence.Get()).IsEmpty());
+		TestFalse(TEXT("No scene group remains"), Sequence->GetMovieScene()->IsSectionInGroup(*Third));
+	});
+
+	It("merges two existing groups and a loose section into one group", [this]()
+	{
+		UMovieSceneTrack* const Track = UMovieSceneSequenceExtensions::AddTrack(Sequence.Get(), UMovieSceneBoolTrack::StaticClass());
+		UMovieSceneSection* const A = AddFiniteSection(Track);
+		UMovieSceneSection* const B = AddFiniteSection(Track);
+		UMovieSceneSection* const C = AddFiniteSection(Track);
+		UMovieSceneSection* const D = AddFiniteSection(Track);
+		UMovieSceneSection* const E = AddFiniteSection(Track);
+		UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { A, B });
+		UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { C, D });
+		TestTrue(TEXT("Two groups listed"), ListSectionGroups(Sequence.Get()) == TArray<TArray<UMovieSceneSection*>>({ { A, B }, { C, D } }));
+		TestTrue(TEXT("Each group represented once"), UMovieSceneSequenceExtensions::GetSectionGroups(Sequence.Get()) == TArray<UMovieSceneSection*>({ A, C }));
+		UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { A, C, E });
+		// The engine appends the first section's group to the second section's group, then the loose section
+		const TArray<UMovieSceneSection*> Merged = { C, D, A, B, E };
+		for (UMovieSceneSection* const Member : Merged)
+		{
+			TestTrue(TEXT("Merged group from each member"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), Member) == Merged);
+		}
+
+		TestTrue(TEXT("Merged group listed once"), ListSectionGroups(Sequence.Get()) == TArray<TArray<UMovieSceneSection*>>({ Merged }));
+		TestTrue(TEXT("Merged group represented once"), UMovieSceneSequenceExtensions::GetSectionGroups(Sequence.Get()) == TArray<UMovieSceneSection*>({ A }));
+	});
+
+	It("keeps a group whose member left its track, hides that member and lets the held member dissolve it", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		UMovieSceneTrack* const Track = UMovieSceneSequenceExtensions::AddTrack(Sequence.Get(), UMovieSceneBoolTrack::StaticClass());
+		UMovieSceneSection* const Kept = AddFiniteSection(Track);
+		UMovieSceneSection* const Removed = AddFiniteSection(Track);
+		UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { Kept, Removed });
+		UMovieSceneTrackExtensions::RemoveSection(Track, Removed);
+		const UMovieScene* const Scene = Sequence->GetMovieScene();
+		TestTrue(TEXT("Scene still groups the removed member"), Scene->IsSectionInGroup(*Removed));
+		TestTrue(TEXT("Removed member hidden"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), Kept) == TArray<UMovieSceneSection*>({ Kept }));
+		TestTrue(TEXT("Listed without the removed member"), ListSectionGroups(Sequence.Get()) == TArray<TArray<UMovieSceneSection*>>({ { Kept } }));
+		TestTrue(TEXT("Removed member group read rejected"), IsSingleError(CaptureScriptErrors([this, Removed]()
+		{
+			TestTrue(TEXT("Removed member group read result"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), Removed).IsEmpty());
+		}), TEXT("is not in a track of the given sequence")));
+		TestTrue(TEXT("Removed member ungroup rejected"), IsSingleError(CaptureScriptErrors([this, Removed]()
+		{
+			UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), Removed);
+		}), TEXT("is not in a track of the given sequence")));
+		TestTrue(TEXT("Held member ungroups"), CaptureScriptErrors([this, Kept]()
+		{
+			UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), Kept);
+		}).IsEmpty());
+		TestFalse(TEXT("Group dissolved for the held member"), Scene->IsSectionInGroup(*Kept));
+		TestFalse(TEXT("Group dissolved for the removed member"), Scene->IsSectionInGroup(*Removed));
+	});
+
+	It("hides a member whose track was removed from the sequence and lets the held member dissolve the group", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		UMovieSceneTrack* const Track = UMovieSceneSequenceExtensions::AddTrack(Sequence.Get(), UMovieSceneBoolTrack::StaticClass());
+		UMovieSceneTrack* const RemovedTrack = UMovieSceneSequenceExtensions::AddTrack(Sequence.Get(), UMovieSceneBoolTrack::StaticClass());
+		UMovieSceneSection* const Kept = AddFiniteSection(Track);
+		UMovieSceneSection* const Orphan = AddFiniteSection(RemovedTrack);
+		UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { Kept, Orphan });
+		TestTrue(TEXT("Track removed"), UMovieSceneSequenceExtensions::RemoveTrack(Sequence.Get(), RemovedTrack));
+		const UMovieScene* const Scene = Sequence->GetMovieScene();
+		TestTrue(TEXT("Scene still groups the orphan"), Scene->IsSectionInGroup(*Orphan));
+		TestTrue(TEXT("Orphan hidden"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), Kept) == TArray<UMovieSceneSection*>({ Kept }));
+		TestTrue(TEXT("Orphan rejected"), IsSingleError(CaptureScriptErrors([this, Orphan]()
+		{
+			TestTrue(TEXT("Orphan group read result"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), Orphan).IsEmpty());
+		}), TEXT("is not in a track of the given sequence")));
+		TestTrue(TEXT("Held member ungroups"), CaptureScriptErrors([this, Kept]()
+		{
+			UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), Kept);
+		}).IsEmpty());
+		TestFalse(TEXT("Group dissolved for the held member"), Scene->IsSectionInGroup(*Kept));
+		TestFalse(TEXT("Group dissolved for the orphan"), Scene->IsSectionInGroup(*Orphan));
+	});
+
+	It("rejects null, foreign, removed, duplicate, infinite and ungrouped sections in group calls without mutation", [this]()
+	{
+		using namespace UE::SequencerScripting::Tests;
+		UMovieSceneTrack* const Track = UMovieSceneSequenceExtensions::AddTrack(Sequence.Get(), UMovieSceneBoolTrack::StaticClass());
+		UMovieSceneSection* const First = AddFiniteSection(Track);
+		UMovieSceneSection* const Second = AddFiniteSection(Track);
+		UMovieSceneSection* const Infinite = UMovieSceneTrackExtensions::AddSection(Track);
+		Infinite->SetRange(TRange<FFrameNumber>::All());
+		UMovieSceneSection* const Removed = AddFiniteSection(Track);
+		UMovieSceneTrackExtensions::RemoveSection(Track, Removed);
+		UMovieSceneSection* const Foreign = AddFiniteSection(
+			UMovieSceneSequenceExtensions::AddTrack(OtherSequence.Get(), UMovieSceneBoolTrack::StaticClass()));
+		auto ExpectError = [this](const TCHAR* What, const TCHAR* Text, TFunctionRef<void()> Call)
+		{
+			TestTrue(What, IsSingleError(CaptureScriptErrors(Call), Text));
+		};
+		ExpectError(TEXT("Null sequence group"), TEXT("on a null sequence"), [First, Second]()
+		{
+			UMovieSceneSequenceExtensions::GroupSections(nullptr, { First, Second });
+		});
+		ExpectError(TEXT("Null sequence ungroup"), TEXT("on a null sequence"), [First]()
+		{
+			UMovieSceneSequenceExtensions::UngroupSection(nullptr, First);
+		});
+		ExpectError(TEXT("Null sequence group read"), TEXT("on a null sequence"), [this, First]()
+		{
+			TestTrue(TEXT("Null sequence group read result"), UMovieSceneSequenceExtensions::GetSectionGroup(nullptr, First).IsEmpty());
+		});
+		ExpectError(TEXT("Null sequence groups read"), TEXT("on a null sequence"), [this]()
+		{
+			TestTrue(TEXT("Null sequence groups read result"), UMovieSceneSequenceExtensions::GetSectionGroups(nullptr).IsEmpty());
+		});
+		ExpectError(TEXT("Null section group"), TEXT("Sections[1] is null"), [this, First]()
+		{
+			UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { First, nullptr });
+		});
+		ExpectError(TEXT("Null section ungroup"), TEXT("Cannot ungroup a null section"), [this]()
+		{
+			UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), nullptr);
+		});
+		ExpectError(TEXT("Null section group read"), TEXT("Cannot get the group of a null section"), [this]()
+		{
+			TestTrue(TEXT("Null section group read result"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), nullptr).IsEmpty());
+		});
+		ExpectError(TEXT("Foreign section group"), TEXT("is not in a track of the given sequence"), [this, First, Foreign]()
+		{
+			UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { First, Foreign });
+		});
+		ExpectError(TEXT("Foreign section ungroup"), TEXT("is not in a track of the given sequence"), [this, Foreign]()
+		{
+			UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), Foreign);
+		});
+		ExpectError(TEXT("Foreign section group read"), TEXT("is not in a track of the given sequence"), [this, Foreign]()
+		{
+			TestTrue(TEXT("Foreign section group read result"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), Foreign).IsEmpty());
+		});
+		ExpectError(TEXT("Removed section group"), TEXT("is not in a track of the given sequence"), [this, First, Removed]()
+		{
+			UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { First, Removed });
+		});
+		ExpectError(TEXT("Single section"), TEXT("Grouping requires at least two distinct sections"), [this, First]()
+		{
+			UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { First });
+		});
+		ExpectError(TEXT("Duplicate section"), TEXT("Grouping requires at least two distinct sections"), [this, First]()
+		{
+			UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { First, First });
+		});
+		ExpectError(TEXT("Infinite section"), TEXT("has neither a start nor an end frame and cannot be grouped"), [this, First, Infinite]()
+		{
+			UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { First, Infinite });
+		});
+		ExpectError(TEXT("Ungrouped section"), TEXT("The section is not in a group"), [this, First]()
+		{
+			UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), First);
+		});
+		const UMovieScene* const Scene = Sequence->GetMovieScene();
+		TestFalse(TEXT("First stays ungrouped"), Scene->IsSectionInGroup(*First));
+		TestFalse(TEXT("Second stays ungrouped"), Scene->IsSectionInGroup(*Second));
+		TestFalse(TEXT("Infinite stays ungrouped"), Scene->IsSectionInGroup(*Infinite));
+		TestFalse(TEXT("Removed stays ungrouped"), Scene->IsSectionInGroup(*Removed));
+		TestFalse(TEXT("Foreign stays ungrouped"), OtherSequence->GetMovieScene()->IsSectionInGroup(*Foreign));
+		TestTrue(TEXT("No groups listed"), ListSectionGroups(Sequence.Get()).IsEmpty());
+	});
+
 	It("rejects nulls, empty names, abstract classes, and foreign camera-cut tracks without mutation", [this]()
 	{
 		UMovieSceneTrack* LocalCut = UMovieSceneSequenceExtensions::AddTrack(Sequence.Get(), UMovieSceneCameraCutTrack::StaticClass());
@@ -372,6 +592,8 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		UMovieScene* Scene = Sequence->GetMovieScene();
 		UMovieSceneTrack* Existing = UMovieSceneSequenceExtensions::AddTrack(Sequence.Get(), UMovieSceneBoolTrack::StaticClass());
 		UMovieSceneFolder* Folder = UMovieSceneSequenceExtensions::AddRootFolderToSequence(Sequence.Get(), TEXT("Existing"));
+		UMovieSceneSection* const First = AddFiniteSection(Existing);
+		UMovieSceneSection* const Second = AddFiniteSection(Existing);
 		UMovieScene::IsTrackClassAllowedEvent.BindLambda([](UClass*)
 		{
 			return false;
@@ -395,16 +617,21 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			TestFalse(TEXT("Read-only scene blocks RemoveTrack"), UMovieSceneSequenceExtensions::RemoveTrack(Sequence.Get(), Existing));
 			TestNull(TEXT("Read-only scene blocks AddRootFolder"), UMovieSceneSequenceExtensions::AddRootFolderToSequence(Sequence.Get(), TEXT("Blocked")));
 			UMovieSceneSequenceExtensions::RemoveRootFolderFromSequence(Sequence.Get(), Folder);
+			UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { First, Second });
+			UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), First);
+			TestTrue(TEXT("Read-only scene group remains readable"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), First).IsEmpty());
+			TestTrue(TEXT("Read-only scene groups remain listable"), UMovieSceneSequenceExtensions::GetSectionGroups(Sequence.Get()).IsEmpty());
 			UMovieSceneSequenceExtensions::SetPlaybackRangeLocked(Sequence.Get(), true);
 			TestFalse(TEXT("Read-only scene lock remains readable and unchanged"), UMovieSceneSequenceExtensions::IsPlaybackRangeLocked(Sequence.Get()));
 			UMovieSceneSequenceExtensions::SetMarkedFramesShownGlobally(Sequence.Get(), false);
 			TestTrue(TEXT("Read-only scene global mark visibility remains readable and unchanged"), UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Sequence.Get()));
 			UMovieSceneSequenceExtensions::ClearMarkedFramesShownGlobally(Sequence.Get());
 		});
-		TestEqual(TEXT("Seven scene errors"), SceneErrors.Num(), 7);
+		TestEqual(TEXT("Nine scene errors"), SceneErrors.Num(), 9);
 		TestTrue(TEXT("Read-only scene diagnostic"), AllErrorsContain(SceneErrors, TEXT("The owning movie scene is read-only")));
 		TestTrue(TEXT("Existing track retained"), UMovieSceneSequenceExtensions::GetTracks(Sequence.Get()).Contains(Existing));
 		TestTrue(TEXT("Existing folder retained"), UMovieSceneSequenceExtensions::GetRootFoldersInSequence(Sequence.Get()).Contains(Folder));
+		TestFalse(TEXT("Sections stay ungrouped"), Scene->IsSectionInGroup(*First));
 		Scene->SetReadOnly(false);
 	});
 
@@ -432,6 +659,41 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 		TestTrue(TEXT("Redo"), GEditor->RedoTransaction());
 		TestEqual(TEXT("Track redone"), UMovieSceneSequenceExtensions::GetTracks(Sequence.Get()).Num(), 1);
 		TestEqual(TEXT("Folder redone"), UMovieSceneSequenceExtensions::GetRootFoldersInSequence(Sequence.Get()).Num(), 1);
+	});
+
+	It("records section grouping and ungrouping in the caller transaction", [this]()
+	{
+		if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+		{
+			return;
+		}
+
+		UMovieSceneTrack* const Track = UMovieSceneSequenceExtensions::AddTrack(Sequence.Get(), UMovieSceneBoolTrack::StaticClass());
+		UMovieSceneSection* const First = AddFiniteSection(Track);
+		UMovieSceneSection* const Second = AddFiniteSection(Track);
+		// Holds the replaced transactor alive while the test buffer is installed.
+		const TStrongObjectPtr<UTransactor> OriginalBuffer(GEditor->Trans.Get());
+		const TStrongObjectPtr<UTransBuffer> TestBuffer(NewObject<UTransBuffer>(GetTransientPackage()));
+		TestBuffer->Initialize(1024 * 1024);
+		TGuardValue<TObjectPtr<UTransactor>> BufferGuard(GEditor->Trans, TestBuffer.Get());
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneSequenceStructureExtensionsTests", "GroupSections", "Group sections"));
+			UMovieSceneSequenceExtensions::GroupSections(Sequence.Get(), { First, Second });
+		}
+
+		TestEqual(TEXT("Grouped"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), First).Num(), 2);
+		TestTrue(TEXT("Undo group"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Group undone"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), First).IsEmpty());
+		TestTrue(TEXT("Redo group"), GEditor->RedoTransaction());
+		TestEqual(TEXT("Group redone"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), First).Num(), 2);
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MovieSceneSequenceStructureExtensionsTests", "UngroupSection", "Ungroup section"));
+			UMovieSceneSequenceExtensions::UngroupSection(Sequence.Get(), First);
+		}
+
+		TestTrue(TEXT("Ungrouped"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), Second).IsEmpty());
+		TestTrue(TEXT("Undo ungroup"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Ungroup undone"), UMovieSceneSequenceExtensions::GetSectionGroup(Sequence.Get(), Second).Num(), 2);
 	});
 
 	for (bool bHidden : { true, false })
@@ -596,6 +858,8 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			const FMovieSceneBindingProxy Proxy(BindingGuid, Target);
 			UMovieSceneBindingTagExtensions::TagBinding(Proxy, "Original");
 			Restricted.Sequence->GetMovieScene()->SetGloballyShowMarkedFrames(true);
+			UMovieSceneSection* const First = AddFiniteSection(Restricted.Track);
+			UMovieSceneSection* const Second = AddFiniteSection(Restricted.Track);
 			TSharedRef<FPathPermissionList> Permissions = bHidden
 				? IAssetTools::Get().GetFolderPermissionList()
 				: IAssetTools::Get().GetWritableFolderPermissionList();
@@ -619,9 +883,13 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 				[Target]() { UMovieSceneSequenceExtensions::AreMarkedFramesLocked(Target); },
 				[Target]() { UMovieSceneSequenceExtensions::AreMarkedFramesShownGlobally(Target); },
 				[Target]() { UMovieSceneSequenceExtensions::IsReadOnly(Target); },
+				[Target, First]() { UMovieSceneSequenceExtensions::GetSectionGroup(Target, First); },
+				[Target]() { UMovieSceneSequenceExtensions::GetSectionGroups(Target); },
 			};
 			const TArray<TFunction<void()>> Writes = {
 				[Target]() { UMovieSceneSequenceExtensions::AddPossessable(Target, Target); },
+				[Target, First, Second]() { UMovieSceneSequenceExtensions::GroupSections(Target, { First, Second }); },
+				[Target, First]() { UMovieSceneSequenceExtensions::UngroupSection(Target, First); },
 				[Target]() { UMovieSceneSequenceExtensions::AddEmptyBinding(Target); },
 				[Target, Ticks]() { UMovieSceneSequenceExtensions::AddMarkedFrameToSequence(Target, FMovieSceneMarkedFrame(FFrameNumber(70), FFrameNumber(70)), Ticks); },
 				[Target, Ticks]() { UMovieSceneSequenceExtensions::SetMarkedFrameRange(Target, 0, FFrameNumber(60), FFrameNumber(60), Ticks); },
@@ -668,6 +936,7 @@ void FMovieSceneSequenceStructureExtensionsSpec::Define()
 			TestFalse(TEXT("Marker lock unchanged"), Scene->AreMarkedFramesLocked());
 			TestTrue(TEXT("Global mark visibility unchanged"), Scene->GetGloballyShowMarkedFrames());
 			TestFalse(TEXT("Scene read-only state unchanged"), Scene->IsReadOnly());
+			TestFalse(TEXT("Sections stay ungrouped"), Scene->IsSectionInGroup(*First));
 			TestFalse(TEXT("Denied writes leave package clean"), Restricted.Package->IsDirty());
 		});
 	}

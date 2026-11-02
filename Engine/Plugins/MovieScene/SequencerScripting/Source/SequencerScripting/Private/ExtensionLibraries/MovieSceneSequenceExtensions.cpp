@@ -5,7 +5,9 @@
 #include "MovieSceneBindingProxy.h"
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "MovieScenePossessable.h"
+#include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
+#include "MovieSceneTrack.h"
 #include "MovieSceneClock.h"
 #include "Evaluation/IMovieSceneCustomClockSource.h"
 #include "GameFramework/Actor.h"
@@ -93,6 +95,54 @@ namespace
 		return IsValidTimingFrameRate(MovieScene->GetTickResolution(), TEXT("Movie scene tick resolution"))
 			&& IsValidTimingFrameRate(MovieScene->GetDisplayRate(), TEXT("Movie scene display rate"));
 	}
+
+	// True when InMovieScene still holds InTrack as a root, camera cut or binding track, which a removed track outered to it is not
+	static bool IsTrackInMovieScene(const UMovieScene& InMovieScene, const UMovieSceneTrack& InTrack)
+	{
+		FGuid BindingGuid;
+		return InMovieScene.ContainsTrack(InTrack) || InMovieScene.GetCameraCutTrack() == &InTrack || InMovieScene.FindTrackBinding(InTrack, BindingGuid);
+	}
+
+	// True when a track of InMovieScene still holds InSection, which a removed section or a section on a removed track is not
+	static bool IsSectionInMovieScene(const UMovieScene* const InMovieScene, const UMovieSceneSection& InSection)
+	{
+		const UMovieSceneTrack* const Track = InSection.GetTypedOuter<UMovieSceneTrack>();
+		return Track && IsTrackInMovieScene(*InMovieScene, *Track) && Track->HasSection(InSection);
+	}
+
+	// Raises and returns false when no track of InMovieScene holds InSection
+	static bool CheckSectionInMovieScene(const UMovieScene* const InMovieScene, const UMovieSceneSection& InSection)
+	{
+		if (!IsSectionInMovieScene(InMovieScene, InSection))
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("%s is not in a track of the given sequence"), *InSection.GetPathName()));
+			return false;
+		}
+
+		return true;
+	}
+
+#if WITH_EDITORONLY_DATA
+	// Returns the sections grouped with InSection that a track of InMovieScene still holds, including InSection
+	static TArray<UMovieSceneSection*> GetLiveSectionGroup(const UMovieScene& InMovieScene, const UMovieSceneSection& InSection)
+	{
+		TArray<UMovieSceneSection*> SectionsInGroup;
+		if (const FMovieSceneSectionGroup* const Group = InMovieScene.GetSectionGroup(InSection))
+		{
+			for (const TWeakObjectPtr<UMovieSceneSection>& WeakGroupSection : *Group)
+			{
+				UMovieSceneSection* const GroupSection = WeakGroupSection.Get();
+				if (GroupSection && IsSectionInMovieScene(&InMovieScene, *GroupSection))
+				{
+					SectionsInGroup.Add(GroupSection);
+				}
+			}
+		}
+
+		return SectionsInGroup;
+	}
+#endif
+
 }
 
 TArray<UMovieSceneTrack*> UMovieSceneSequenceExtensions::FilterTracks(TArrayView<UMovieSceneTrack* const> InTracks, UClass* DesiredClass, bool bExactMatch)
@@ -1329,6 +1379,141 @@ void UMovieSceneSequenceExtensions::RemoveRootFolderFromSequence(UMovieSceneSequ
 	MovieScene->RemoveRootFolder(Folder);
 #else
 	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Root folders require editor-only movie scene data"));
+#endif
+}
+
+void UMovieSceneSequenceExtensions::GroupSections(UMovieSceneSequence* const Sequence, const TArray<UMovieSceneSection*>& Sections)
+{
+	UMovieScene* const MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true);
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	TArray<UMovieSceneSection*> DistinctSections;
+	for (int32 Index = 0; Index < Sections.Num(); ++Index)
+	{
+		UMovieSceneSection* const Section = Sections[Index];
+		if (!Section)
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("Sections[%d] is null"), Index));
+			return;
+		}
+
+		if (!CheckSectionInMovieScene(MovieScene, *Section))
+		{
+			return;
+		}
+
+		// A section with neither bound cannot move, so grouping it would do nothing
+		if (!Section->HasStartFrame() && !Section->HasEndFrame())
+		{
+			UE::SequencerScripting::RaiseScriptingChannelError(FString::Printf(TEXT("%s has neither a start nor an end frame and cannot be grouped"), *Section->GetPathName()));
+			return;
+		}
+
+		DistinctSections.AddUnique(Section);
+	}
+
+	if (DistinctSections.Num() < 2)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Grouping requires at least two distinct sections"));
+		return;
+	}
+
+#if WITH_EDITORONLY_DATA
+	MovieScene->GroupSections(DistinctSections);
+#else
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section groups require editor-only movie scene data"));
+#endif
+}
+
+void UMovieSceneSequenceExtensions::UngroupSection(UMovieSceneSequence* const Sequence, UMovieSceneSection* const Section)
+{
+	UMovieScene* const MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, true);
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	if (!Section)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot ungroup a null section"));
+		return;
+	}
+
+	if (!CheckSectionInMovieScene(MovieScene, *Section))
+	{
+		return;
+	}
+
+#if WITH_EDITORONLY_DATA
+	// The scene decides membership, so a group reduced to this one held section can still be dissolved through it
+	if (!MovieScene->IsSectionInGroup(*Section))
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The section is not in a group"));
+		return;
+	}
+
+	MovieScene->UngroupSection(*Section);
+#else
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section groups require editor-only movie scene data"));
+#endif
+}
+
+TArray<UMovieSceneSection*> UMovieSceneSequenceExtensions::GetSectionGroup(UMovieSceneSequence* const Sequence, UMovieSceneSection* const Section)
+{
+	const UMovieScene* const MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false);
+	if (!MovieScene)
+	{
+		return {};
+	}
+
+	if (!Section)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Cannot get the group of a null section"));
+		return {};
+	}
+
+	if (!CheckSectionInMovieScene(MovieScene, *Section))
+	{
+		return {};
+	}
+
+#if WITH_EDITORONLY_DATA
+	return GetLiveSectionGroup(*MovieScene, *Section);
+#else
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section groups require editor-only movie scene data"));
+	return {};
+#endif
+}
+
+TArray<UMovieSceneSection*> UMovieSceneSequenceExtensions::GetSectionGroups(UMovieSceneSequence* const Sequence)
+{
+	const UMovieScene* const MovieScene = GetAccessibleSequenceStructureMovieScene(Sequence, false);
+	if (!MovieScene)
+	{
+		return {};
+	}
+
+#if WITH_EDITORONLY_DATA
+	// The movie scene exposes groups only through their members, so each group is represented by the first of its held sections
+	TArray<UMovieSceneSection*> FirstSections;
+	TArray<const FMovieSceneSectionGroup*> SeenGroups;
+	for (UMovieSceneSection* const Section : MovieScene->GetAllSections())
+	{
+		const FMovieSceneSectionGroup* const Group = Section ? MovieScene->GetSectionGroup(*Section) : nullptr;
+		if (Group && !SeenGroups.Contains(Group))
+		{
+			SeenGroups.Add(Group);
+			FirstSections.Add(Section);
+		}
+	}
+
+	return FirstSections;
+#else
+	UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Section groups require editor-only movie scene data"));
+	return {};
 #endif
 }
 

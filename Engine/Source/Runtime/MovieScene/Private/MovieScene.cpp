@@ -1117,7 +1117,13 @@ void UMovieScene::GroupSections(const TArray<UMovieSceneSection*> InSections)
 				// This has fewer edge cases than merging the found group in to the working group.
 				ExistingGroup.Append(*Group);
 				SectionGroups.RemoveSingle(*Group);
-				Group = &ExistingGroup;
+
+				// Removing the working group shifts every group after it, so find the merged group again rather than keeping the reference
+				Group = SectionGroups.FindByPredicate([Section](const FMovieSceneSectionGroup& InMergedGroup)
+					{
+						return InMergedGroup.Contains(*Section);
+					});
+
 				break;
 			}
 		}
