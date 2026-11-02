@@ -474,10 +474,13 @@ public:
 	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated. Use reference based residency instead.")
 	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const { return INDEX_NONE; }
 
-	/** @return The handle of the ray tracing geometry group used by this primitive */
+	/** 
+	 * @return The handle of the ray tracing geometry group used by this primitive
+	 * (can only be called while the primitive is in the scene)
+	 */
 	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const { return {}; }
 
-	/** @return The handle of the ray tracing geometry group used by this primitive */
+	/** @return The ray tracing proxy type of this primitive */
 	ENGINE_API ERayTracingProxyType GetRayTracingProxyType() const;
 
 	virtual FRaytracingVFAttributeData GetRaytracingVFAttributeData(const FSceneView* View) { return {}; }

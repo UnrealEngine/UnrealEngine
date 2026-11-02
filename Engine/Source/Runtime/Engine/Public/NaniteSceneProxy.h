@@ -666,8 +666,6 @@ protected:
 	bool bSupportRayTracing : 1 = false;
 	bool bHasRayTracingRepresentation : 1 = false;
 	bool bDynamicRayTracingGeometry : 1 = false;
-
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy; 
@@ -868,7 +866,6 @@ protected:
 	FCardRepresentationData* CardRepresentationData = nullptr;
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
 
