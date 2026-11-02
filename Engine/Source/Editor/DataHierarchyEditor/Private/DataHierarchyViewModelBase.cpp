@@ -2156,30 +2156,31 @@ void UDataHierarchyViewModelBase::GenerateDynamicContextMenuInternal(UToolMenu* 
 		return;
 	}
 
+	const FToolMenuContext& Context = DynamicToolMenu->Context;
 	// Disclaimer: We aren't simply using the commands with the command list, because the regular commandlist logic does not allow us to pass in tool menu contexts.
 	// CommandLists work with shortcuts, meaning there might not be a menu to work with.
 	// This means for something like a 'Delete' action, we have to figure out 'what' to delete without context, which is difficult since we have 2 tree views & selected sections.
 	// When we DO have a menu, we want to use the better ToolMenu logic that tells us what elements we are operating on.
-	
+
 	// Find
+	if(ToolMenuCanNavigateTo(Context))
 	{
 		FToolUIAction Action;
 		Action.ExecuteAction = FToolMenuExecuteAction::CreateUObject(this, &UDataHierarchyViewModelBase::ToolMenuNavigateTo);
 		Action.CanExecuteAction = FToolMenuCanExecuteAction::CreateUObject(this, &UDataHierarchyViewModelBase::ToolMenuCanNavigateTo);
-		Action.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateUObject(this, &UDataHierarchyViewModelBase::ToolMenuCanNavigateTo);
 
 		TSharedPtr<FUICommandInfo> Command = FDataHierarchyEditorCommands::Get().FindInHierarchy;
 		FToolMenuEntry MenuEntry = FToolMenuEntry::InitMenuEntry(Command->GetCommandName(), Command->GetLabel(), Command->GetDescription(), Command->GetIcon(), Action);
 		MenuEntry.InputBindingLabel = Command->GetInputText();
 		DynamicToolMenu->AddMenuEntry("Dynamic", MenuEntry);
 	}
-	
+
 	// Rename
+	if(ToolMenuCanRequestRename(Context))
 	{
 		FToolUIAction Action;
 		Action.ExecuteAction = FToolMenuExecuteAction::CreateUObject(this, &UDataHierarchyViewModelBase::ToolMenuRequestRename);
 		Action.CanExecuteAction = FToolMenuCanExecuteAction::CreateUObject(this, &UDataHierarchyViewModelBase::ToolMenuCanRequestRename);
-		Action.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateUObject(this, &UDataHierarchyViewModelBase::ToolMenuCanRequestRename);
 
 		TSharedPtr<FUICommandInfo> Command = FGenericCommands::Get().Rename;
 		FToolMenuEntry MenuEntry = FToolMenuEntry::InitMenuEntry(Command->GetCommandName(), Command->GetLabel(), Command->GetDescription(), Command->GetIcon(), Action);
@@ -2188,12 +2189,12 @@ void UDataHierarchyViewModelBase::GenerateDynamicContextMenuInternal(UToolMenu* 
 	}
 
 	// Delete
+	if(ToolMenuCanDelete(Context))
 	{
 		FToolUIAction Action;
 		Action.ExecuteAction = FToolMenuExecuteAction::CreateUObject(this, &UDataHierarchyViewModelBase::ToolMenuDelete);
 		Action.CanExecuteAction = FToolMenuCanExecuteAction::CreateUObject(this, &UDataHierarchyViewModelBase::ToolMenuCanDelete);
-		Action.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateUObject(this, &UDataHierarchyViewModelBase::ToolMenuCanDelete);
-		
+
 		TSharedPtr<FUICommandInfo> Command = FGenericCommands::Get().Delete;
 		FToolMenuEntry MenuEntry = FToolMenuEntry::InitMenuEntry(Command->GetCommandName(), Command->GetLabel(), Command->GetDescription(), Command->GetIcon(), Action);
 		MenuEntry.InputBindingLabel = Command->GetInputText();

@@ -677,7 +677,8 @@ private:
 	/** This function is used to determine custom view models for Hierarchy Elements. Called by CreateViewModelForElement. */
 	virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) { return nullptr; }
 	/** Override this to add custom context menu options. Defaults to common actions such as finding, renaming and deleting.
-	 * The hierarchy elements to generate this menu for are contained in a UHierarchyMenuContext object accessible through the ToolMenu. */
+	 * The hierarchy elements to generate this menu for are contained in a UHierarchyMenuContext object accessible through the ToolMenu.
+	 * Only add entries that apply to those elements; an entry hidden through IsActionVisibleDelegate still counts as a populated menu and would summon an empty one. */
 	UE_API virtual void GenerateDynamicContextMenuInternal(UToolMenu* DynamicToolMenu);
 public:
 	const UHierarchyDataRefreshContext* GetRefreshContext() const { return RefreshContext; }
@@ -968,7 +969,8 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 
 	bool IsForHierarchy() const { return bIsForHierarchy; }
 
-	/** Override this to register dynamic context menu entries when right clicking a single hierarchy item */
+	/** Override this to register dynamic context menu entries when right clicking a single hierarchy item.
+	 * Only add entries that apply to this element; an entry hidden through IsActionVisibleDelegate still counts as a populated menu and would summon an empty one. */
 	virtual void AppendDynamicContextMenuForSingleElement(UToolMenu* ToolMenu) {}
 
 	FSimpleDelegate& GetOnRequestRename() { return OnRequestRenameDelegate; }

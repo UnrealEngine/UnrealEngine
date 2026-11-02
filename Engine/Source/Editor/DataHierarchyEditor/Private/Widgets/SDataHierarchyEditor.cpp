@@ -21,6 +21,8 @@
 #include "PropertyEditorModule.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
+#include "ToolMenu.h"
+#include "ToolMenuSection.h"
 #include "ToolMenus.h"
 #include "DataHierarchyEditorStyle.h"
 #include "SPositiveActionButton.h"
@@ -34,7 +36,8 @@
 
 #define LOCTEXT_NAMESPACE "DataHierarchyEditor"
 
-TSharedRef<SWidget> SummonContextMenu(TArray<TSharedPtr<FHierarchyElementViewModel>> MenuHierarchyElements)
+/** Returns null if nothing in the menu applies to the given elements, so that callers don't summon an empty menu. */
+TSharedPtr<SWidget> SummonContextMenu(TArray<TSharedPtr<FHierarchyElementViewModel>> MenuHierarchyElements)
 {
 	UHierarchyMenuContext* MenuContextObject = NewObject<UHierarchyMenuContext>();
 	MenuContextObject->MenuHierarchyElements = MenuHierarchyElements;
@@ -43,9 +46,21 @@ TSharedRef<SWidget> SummonContextMenu(TArray<TSharedPtr<FHierarchyElementViewMod
 
 	FToolMenuContext MenuContext(MenuContextObject);
 	MenuContext.AppendCommandList(ViewModel->GetCommands());
-	
-	TSharedRef<SWidget> MenuWidget = UToolMenus::Get()->GenerateWidget(ViewModel->GetContextMenuName(), MenuContext);
-	return MenuWidget;
+
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	UToolMenu* GeneratedMenu = ToolMenus->GenerateMenu(ViewModel->GetContextMenuName(), MenuContext);
+	// Menu generation only adds entries that apply to the given elements, so a menu without any has nothing to show.
+	const bool bHasAnyEntry = GeneratedMenu != nullptr && Algo::AnyOf(GeneratedMenu->Sections, [](const FToolMenuSection& Section)
+	{
+		return Algo::AnyOf(Section.Blocks, [](const FToolMenuEntry& Block) { return Block.Type != EMultiBlockType::Separator; });
+	});
+
+	if(bHasAnyEntry == false)
+	{
+		return nullptr;
+	}
+
+	return ToolMenus->GenerateWidget(GeneratedMenu);
 }
 
 void SHierarchyElement::Construct(const FArguments& InArgs, TSharedPtr<struct FHierarchyElementViewModel> InViewModel)
@@ -309,17 +324,19 @@ FReply SHierarchySection::OnMouseButtonUp(const FGeometry& MyGeometry, const FPo
 	if(SectionViewModelWeak.IsValid() && SectionViewModelWeak.Pin()->IsForHierarchy() && SectionViewModelWeak.Pin()->GetData() != nullptr)
 	{
 		if(MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
-		{			
-			// Show menu to choose getter vs setter
-			FSlateApplication::Get().PushMenu(
-				AsShared(),
-				FWidgetPath(),
-				SummonContextMenu({GetSectionViewModel()}),
-				FSlateApplication::Get().GetCursorPos(),
-				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
-			);
-				
-			OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModelWeak.Pin());			
+		{
+			if(TSharedPtr<SWidget> MenuWidget = SummonContextMenu({GetSectionViewModel()}))
+			{
+				FSlateApplication::Get().PushMenu(
+					AsShared(),
+					FWidgetPath(),
+					MenuWidget.ToSharedRef(),
+					FSlateApplication::Get().GetCursorPos(),
+					FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+				);
+			}
+
+			OnSectionActivatedDelegate.ExecuteIfBound(SectionViewModelWeak.Pin());
 			return FReply::Handled();
 		}
 	}
@@ -1212,20 +1229,6 @@ TSharedPtr<SWidget> SDataHierarchyEditor::SummonContextMenuForSelectedRows(bool 
 	}
 
 	if(ViewModels.IsEmpty())
-	{
-		return nullptr;
-	}
-	
-	// In the hierarchy view, if there is no source view, items will no have anything in their context menu.
-	const bool bOneViewModelIsItem = Algo::AnyOf(ViewModels, [](const TSharedPtr<FHierarchyElementViewModel>& ElementView) -> bool
-	{
-		if (const UHierarchyElement* HierachyElementData = ElementView && ElementView.IsValid() ? ElementView->GetData() : nullptr)
-		{
-			return HierachyElementData->IsA<UHierarchyItem>();
-		}
-		return false;
-	});
-	if (bFromHierarchy && !SourceTreeView && bOneViewModelIsItem)
 	{
 		return nullptr;
 	}
