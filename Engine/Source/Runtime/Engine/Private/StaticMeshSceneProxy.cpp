@@ -938,12 +938,6 @@ void FStaticMeshSceneProxy::ReleaseDynamicRayTracingGeometries()
 void FStaticMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
 #if RHI_RAYTRACING
-	if (IsRayTracingAllowed())
-	{
-		// copy RayTracingGeometryGroupHandle from FStaticMeshRenderData since UStaticMesh can be released before the proxy is destroyed
-		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
-	}
-
 	if(IsRayTracingEnabled() && bDynamicRayTracingGeometry)
 	{
 		CreateDynamicRayTracingGeometries(RHICmdList);
@@ -1994,7 +1988,7 @@ void FStaticMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstan
 RayTracing::FGeometryGroupHandle FStaticMeshSceneProxy::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
-	return RayTracingGeometryGroupHandle;
+	return RenderData->RayTracingGeometryGroupHandle;
 }
 
 FRaytracingVFAttributeData FStaticMeshSceneProxy::GetRaytracingVFAttributeData(const FSceneView* View)
