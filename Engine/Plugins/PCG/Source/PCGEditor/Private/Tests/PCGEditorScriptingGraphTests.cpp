@@ -951,6 +951,235 @@ void FPCGEditorScriptingGraphSpec::Define()
 		});
 	});
 
+	Describe(TEXT("EmbeddedSubgraphs"), [this]()
+	{
+		It(TEXT("lists unused graphs and siblings and exposes the operations to scripting"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Root = PCGEditorScriptingTest::MakeTransientGraph();
+			TestTrue(TEXT("Initially empty"), Subsystem.ListEmbeddedSubgraphs(Root).IsEmpty());
+			UPCGGraph* First = Root->AddNewEmbeddedSubgraph();
+			UPCGGraph* Second = Root->AddNewEmbeddedSubgraph();
+			const TArray<UPCGGraph*> Expected = {First, Second};
+			TestTrue(TEXT("Unused graphs included in order"), Subsystem.ListEmbeddedSubgraphs(Root) == Expected);
+			TestTrue(TEXT("Embedded input lists siblings"), Subsystem.ListEmbeddedSubgraphs(First) == Expected);
+
+			for (const FName FunctionName : {FName("ListEmbeddedSubgraphs"), FName("RenameEmbeddedSubgraph"), FName("DeleteEmbeddedSubgraph")})
+			{
+				const UFunction* Function = Subsystem.GetClass()->FindFunctionByName(FunctionName);
+				TestNotNull(TEXT("Scripting function"), Function);
+				if (Function == nullptr)
+				{
+					continue;
+				}
+
+				TestTrue(TEXT("Agent callable"), Function->HasMetaData("AICallable"));
+				TestTrue(TEXT("Python callable"), Function->HasMetaData("PythonCallable"));
+			}
+		});
+
+		It(TEXT("renames the display title without changing object identity or references"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Root = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGGraph* Embedded = Root->AddNewEmbeddedSubgraph();
+			const FString OriginalPath = Embedded->GetPathName();
+			UPCGSubgraphSettings* Settings = nullptr;
+			Root->AddNodeOfType(Settings);
+			TestNotNull(TEXT("Subgraph settings"), Settings);
+			if (Settings == nullptr)
+			{
+				return;
+			}
+
+			Settings->SetSubgraph(Embedded);
+			TestTrue(TEXT("Rename succeeds"), Subsystem.RenameEmbeddedSubgraph(Embedded, TEXT("Scatter Trees")));
+			TestEqual(TEXT("Display title"), Embedded->Title.ToString(), FString(TEXT("Scatter Trees")));
+			TestEqual(TEXT("Object path unchanged"), Embedded->GetPathName(), OriginalPath);
+			TestEqual(TEXT("Reference unchanged"), Settings->GetSubgraph(), Embedded);
+
+			UPCGAttributeNoiseSettings* NodeSettings = nullptr;
+			UPCGNode* Node = Embedded->AddNodeOfType(NodeSettings);
+			TestNotNull(TEXT("Embedded node"), Node);
+			if (Node == nullptr)
+			{
+				return;
+			}
+
+			Subsystem.RemoveNode(Embedded, Node);
+			TestTrue(TEXT("Existing editing API works on embedded contents"), Embedded->GetNodes().IsEmpty());
+		});
+
+		It(TEXT("rejects blank and duplicate names without changing the title"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Root = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGGraph* First = Root->AddNewEmbeddedSubgraph();
+			UPCGGraph* Second = Root->AddNewEmbeddedSubgraph();
+			First->Title = INVTEXT("Trees");
+			const FText OriginalTitle = Second->Title;
+			for (const FString& Name : {FString(), FString(TEXT("  ")), FString(TEXT("tREES"))})
+			{
+				FText FailReason;
+				TestFalse(TEXT("UI validation rejects name"), PCGEditorUtils::CanRenameEmbeddedSubgraph(Second, FText::AsCultureInvariant(Name), FailReason));
+				ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+				ExceptionHandler->CaptureErrorsIn([this, &Subsystem, Second, &Name]()
+				{
+					TestFalse(TEXT("Script rename rejected"), Subsystem.RenameEmbeddedSubgraph(Second, Name));
+				});
+				ExpectException();
+				TestTrue(TEXT("Title retained"), Second->Title.EqualTo(OriginalTitle));
+			}
+		});
+
+		It(TEXT("rejects null and nonembedded mutation targets"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Root = PCGEditorScriptingTest::MakeTransientGraph();
+			for (UPCGGraph* Graph : {static_cast<UPCGGraph*>(nullptr), Root})
+			{
+				ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+				ExceptionHandler->CaptureErrorsIn([this, &Subsystem, Graph]()
+				{
+					TestFalse(TEXT("Rename rejected"), Subsystem.RenameEmbeddedSubgraph(Graph, TEXT("Invalid")));
+					TestFalse(TEXT("Delete rejected"), Subsystem.DeleteEmbeddedSubgraph(Graph));
+				});
+				ExpectException();
+			}
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this, &Subsystem]()
+			{
+				TestTrue(TEXT("Null list is empty"), Subsystem.ListEmbeddedSubgraphs(nullptr).IsEmpty());
+			});
+			ExpectExceptionContains(TEXT("valid PCG graph"));
+		});
+
+		It(TEXT("deletes unused graphs and rejects repeated deletion"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Root = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGGraph* Deleted = Root->AddNewEmbeddedSubgraph();
+			UPCGGraph* Retained = Root->AddNewEmbeddedSubgraph();
+			TestTrue(TEXT("Delete succeeds"), Subsystem.DeleteEmbeddedSubgraph(Deleted));
+			TestTrue(TEXT("Sibling retained"), Subsystem.ListEmbeddedSubgraphs(Root) == TArray<UPCGGraph*>({Retained}));
+			TestFalse(TEXT("Deleted graph invalidated"), IsValid(Deleted));
+			ExceptionHandler->CaptureErrorsIn([this, &Subsystem, Deleted]()
+			{
+				TestFalse(TEXT("Repeated deletion rejected"), Subsystem.DeleteEmbeddedSubgraph(Deleted));
+			});
+			ExpectException();
+		});
+
+		It(TEXT("preserves referenced graphs until deletion is explicitly allowed"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Root = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGGraph* Embedded = Root->AddNewEmbeddedSubgraph();
+			UPCGGraph* Sibling = Root->AddNewEmbeddedSubgraph();
+			TArray<UPCGSubgraphSettings*> References;
+			for (UPCGGraph* Graph : {Root, Sibling})
+			{
+				UPCGSubgraphSettings* Settings = nullptr;
+				Graph->AddNodeOfType(Settings);
+				TestNotNull(TEXT("Subgraph settings"), Settings);
+				if (Settings == nullptr)
+				{
+					return;
+				}
+
+				Settings->SetSubgraph(Embedded);
+				References.Add(Settings);
+			}
+
+			ExceptionHandler->CaptureErrorsIn([this, &Subsystem, Embedded]()
+			{
+				TestFalse(TEXT("Referenced deletion rejected"), Subsystem.DeleteEmbeddedSubgraph(Embedded));
+			});
+			ExpectExceptionContains(TEXT("still referenced"));
+			TestTrue(TEXT("Graph still owned"), Root->ContainsEmbeddedSubgraph(Embedded));
+			for (UPCGSubgraphSettings* Settings : References)
+			{
+				TestEqual(TEXT("Reference retained"), Settings->GetSubgraph(), Embedded);
+			}
+
+			TestTrue(TEXT("Explicit deletion succeeds"), Subsystem.DeleteEmbeddedSubgraph(Embedded, true));
+			for (UPCGSubgraphSettings* Settings : References)
+			{
+				TestNull(TEXT("Reference cleared"), Settings->GetSubgraph());
+			}
+
+			TestEqual(TEXT("Root node retained"), Root->GetNodes().Num(), 1);
+			TestEqual(TEXT("Sibling node retained"), Sibling->GetNodes().Num(), 1);
+		});
+
+		It(TEXT("rejects mutations in nonwritable folders without an editor"), [this]()
+		{
+			FTestAssetSandbox Sandbox(TEXT("PCGEmbeddedReadOnly"));
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Root = Subsystem.CreateGraph(TEXT("Source"), Sandbox.Folder());
+			TestNotNull(TEXT("Root graph"), Root);
+			if (Root == nullptr)
+			{
+				return;
+			}
+
+			UPCGGraph* Embedded = Root->AddNewEmbeddedSubgraph();
+			const FText OriginalTitle = Embedded->Title;
+			const FName PermissionOwner("PCGEmbeddedReadOnlyTest");
+			TSharedRef<FPathPermissionList> WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(PermissionOwner, Sandbox.Folder());
+			ON_SCOPE_EXIT { WritableFolders->UnregisterOwner(PermissionOwner); };
+			ExceptionHandler->CaptureErrorsIn([this, &Subsystem, Embedded]()
+			{
+				TestFalse(TEXT("Rename rejected"), Subsystem.RenameEmbeddedSubgraph(Embedded, TEXT("Rejected")));
+				TestFalse(TEXT("Deletion rejected"), Subsystem.DeleteEmbeddedSubgraph(Embedded, true));
+			});
+			ExpectExceptionContains(TEXT("read-only"));
+			TestTrue(TEXT("Title retained"), Embedded->Title.EqualTo(OriginalTitle));
+			TestTrue(TEXT("Read-only listing works"), Subsystem.ListEmbeddedSubgraphs(Root) == TArray<UPCGGraph*>({Embedded}));
+		});
+
+		It(TEXT("supports undo and redo of rename and referenced deletion"), [this]()
+		{
+			FTestAssetSandbox Sandbox(TEXT("PCGEmbeddedUndo"));
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Root = Subsystem.CreateGraph(TEXT("Source"), Sandbox.Folder());
+			TestNotNull(TEXT("Root graph"), Root);
+			if (Root == nullptr)
+			{
+				return;
+			}
+
+			UPCGGraph* Embedded = Root->AddNewEmbeddedSubgraph();
+			const FText OriginalTitle = Embedded->Title;
+			UPCGSubgraphSettings* Settings = nullptr;
+			Root->AddNodeOfType(Settings);
+			TestNotNull(TEXT("Subgraph settings"), Settings);
+			if (Settings == nullptr)
+			{
+				return;
+			}
+
+			Settings->SetSubgraph(Embedded);
+			TestTrue(TEXT("Rename succeeds"), Subsystem.RenameEmbeddedSubgraph(Embedded, TEXT("Renamed")));
+			TestTrue(TEXT("Undo rename"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Original title restored"), Embedded->Title.EqualTo(OriginalTitle));
+			TestTrue(TEXT("Redo rename"), GEditor->RedoTransaction());
+			TestEqual(TEXT("New title restored"), Embedded->Title.ToString(), FString(TEXT("Renamed")));
+
+			TestTrue(TEXT("Delete succeeds"), Subsystem.DeleteEmbeddedSubgraph(Embedded, true));
+			TestTrue(TEXT("Undo deletion"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Graph valid after undo"), IsValid(Embedded));
+			TestTrue(TEXT("Ownership restored"), Root->ContainsEmbeddedSubgraph(Embedded));
+			TestEqual(TEXT("Parent restored"), Embedded->GetEmbeddedParentGraph(), Root);
+			TestEqual(TEXT("Reference restored"), Settings->GetSubgraph(), Embedded);
+			TestTrue(TEXT("Redo deletion"), GEditor->RedoTransaction());
+			TestFalse(TEXT("Ownership removed again"), Root->ContainsEmbeddedSubgraph(Embedded));
+			TestNull(TEXT("Reference cleared again"), Settings->GetSubgraph());
+		});
+	});
+
 	Describe(TEXT("GetGraphStructure"), [this]()
 	{
 		It(TEXT("reflects nodes and edges added through the PCG graph API"), [this]()
