@@ -5710,7 +5710,11 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 	ExcludedNonPakExtensions.Add(TEXT("ubulk"));
 	ExcludedNonPakExtensions.Add(TEXT("uexp"));
 	ExcludedNonPakExtensions.Add(TEXT("uptnl"));
+#if !PLATFORM_HTML5
 	ExcludedNonPakExtensions.Add(TEXT("ushaderbytecode"));
+#endif
+	// UE59 REN-11a/DR5: a web stage keeps the desktop renderer tier's shader libraries outside the paks and containers
+	// (HTML5Platform.Automation.cs), so a mobile-tier player never downloads them; the desktop tier opens them as loose files
 	ExcludedNonPakExtensions.Add(TEXT("metalmap"));
 #endif
 
