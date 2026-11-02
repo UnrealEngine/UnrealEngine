@@ -841,6 +841,11 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 		FSerializedShaderArchive PrevCookedShaders;
 
 		*PrevCookedAr << PrevCookedShaders;
+		if (PrevCookedAr->IsError())
+		{
+			UE_LOGF(LogShaderLibrary, Error, "Could not read the shader library %ls", *CodeArchiveFileName);
+			return EShaderCodeReadStatus::MalformedArchive;
+		}
 
 		// check if it also contains the asset info file
 		const FString AssetInfoFileName = GetShaderAssetInfoFilename(BaseDir, InLibraryName, FormatAndPlatformName, Target);
@@ -870,26 +875,29 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 			}
 		}
 
-		// check if it also contains the shader type info file
 		FString TypeInfoFileName = GetShaderTypeInfoFilename(BaseDir, InLibraryName, FormatAndPlatformName, Target);
 		TUniquePtr<FArchive> ShaderTypeInfoReader(CreateShaderFileReader(*TypeInfoFileName));
 		if (ShaderTypeInfoReader)
 		{
 			*ShaderTypeInfoReader << PrevCookedShaders.ShaderTypes;
-			check(PrevCookedShaders.ShaderTypes.Num() == PrevCookedShaders.ShaderEntries.Num());
-			UE_LOGF(LogShaderLibrary, Display, "Loaded shader type info %ls for the shader library %ls: %d entries",
+		}
+		if (!ShaderTypeInfoReader || ShaderTypeInfoReader->IsError() || PrevCookedShaders.ShaderTypes.Num() != PrevCookedShaders.ShaderEntries.Num())
+		{
+			const TCHAR* Reason = !ShaderTypeInfoReader ? TEXT("file not found") : (ShaderTypeInfoReader->IsError() ? TEXT("read error") : TEXT("entry count mismatch"));
+			UE_LOGF(LogShaderLibrary, Error, "Could not load shader type info %ls for the shader library %ls: %ls (%d entries, expected %d)",
 				*TypeInfoFileName,
 				*CodeArchiveFileName,
-				PrevCookedShaders.ShaderTypes.Num()
+				Reason,
+				PrevCookedShaders.ShaderTypes.Num(),
+				PrevCookedShaders.ShaderEntries.Num()
 			);
+			return EShaderCodeReadStatus::MalformedArchive;
 		}
-		else
-		{
-			UE_LOGF(LogShaderLibrary, Warning, "Could not load shader type info %ls for the shader library %ls",
-				*TypeInfoFileName,
-				*CodeArchiveFileName
-			);
-		}
+		UE_LOGF(LogShaderLibrary, Display, "Loaded shader type info %ls for the shader library %ls: %d entries",
+			*TypeInfoFileName,
+			*CodeArchiveFileName,
+			PrevCookedShaders.ShaderTypes.Num()
+		);
 
 		// Setup current shader library information and accumulate the reads we will need to do. Then read them.
 		TArray<FShaderCodeReadInfo> ReadInfo;
@@ -900,6 +908,7 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 		EShaderCodeReadStatus Status = ReadShaderCode(*PrevCookedAr, ReadInfo);
 		if (Status != EShaderCodeReadStatus::OK)
 		{
+			UE_LOGF(LogShaderLibrary, Error, "Could not read shader code from the shader library %ls", *CodeArchiveFileName);
 			return Status;
 		}
 	}
@@ -938,9 +947,10 @@ bool FEditorShaderCodeArchive::LoadExistingShaderCodeLibrary(FString const& Meta
 	}
 }
 
-void FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& OutputDir, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats)
+bool FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& OutputDir, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats)
 {
 	check(LibraryName.Len() > 0);
+	bool bSuccess = true;
 	static const FRegexPattern ShaderCodePattern(ShaderCodePatternStr);
 	static const FRegexPattern ShaderArchivePattern(ShaderArchivePatternStr);
 
@@ -962,7 +972,10 @@ void FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& Outpu
 
 			if (FoundLibraryName.StartsWith(LibraryName) && FoundFormatName.Equals(FormatNameStr, ESearchCase::IgnoreCase))
 			{
-				AddShaderCodeLibraryByName(OutputDir, FoundLibraryName, CookSource, OutCodeStats);
+				if (AddShaderCodeLibraryByName(OutputDir, FoundLibraryName, CookSource, OutCodeStats) == EShaderCodeReadStatus::MalformedArchive)
+				{
+					bSuccess = false;
+				}
 			}
 		}
 
@@ -974,10 +987,14 @@ void FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& Outpu
 
 			if (FoundArchiveName.StartsWith(LibraryName) && FoundFormatName.Equals(FormatNameStr, ESearchCase::IgnoreCase))
 			{
-				AddShaderCodeLibraryByName(OutputDir, FoundArchiveName, CookSource, OutCodeStats);
+				if (AddShaderCodeLibraryByName(OutputDir, FoundArchiveName, CookSource, OutCodeStats) == EShaderCodeReadStatus::MalformedArchive)
+				{
+					bSuccess = false;
+				}
 			}
 		}
 	}
+	return bSuccess;
 }
 
 #if WITH_EDITOR

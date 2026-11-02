@@ -389,8 +389,8 @@ struct FShaderLibraryCooker
 	// At cook time, add the human readable key value information
 	static RENDERCORE_API void AddShaderStableKeyValue(EShaderPlatform ShaderPlatform, FStableShaderKeyAndValue& StableKeyValue);
 
-	/** Finishes collection of data that should be in the named code library. This includes loading data from a previous iterative cook. */
-	static RENDERCORE_API void FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name, FString const& SandboxDestinationPath,
+	/** Finishes collection of data that should be in the named code library. This includes loading data from a previous iterative cook. Returns false if a previously cooked library could not be read. */
+	static RENDERCORE_API bool FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name, FString const& SandboxDestinationPath,
 		FString const& SandboxMetadataPath, bool bInitializeReferenceTracking = false);
 
 	/** Called by the cooker to report which assets are referenced in the current cook or in incrementalcook oplog. */

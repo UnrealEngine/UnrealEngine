@@ -622,7 +622,10 @@ void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* Tar
 	FString MetaDataPath;
 	GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath);
 
-	FShaderLibraryCooker::FinishPopulateShaderLibrary(TargetPlatform, Name, ShaderCodeDir, MetaDataPath, bInitializeReferenceTracking);
+	if (!FShaderLibraryCooker::FinishPopulateShaderLibrary(TargetPlatform, Name, ShaderCodeDir, MetaDataPath, bInitializeReferenceTracking))
+	{
+		LogCookerMessage(FString::Printf(TEXT("Failed to load the previously cooked shader library %s for platform %s. Shaders for packages that were not recooked in this incremental cook are missing from the cooked output."), *Name, *TargetPlatform->PlatformName()), EMessageSeverity::Error);
+	}
 }
 
 void UCookOnTheFlyServer::PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)

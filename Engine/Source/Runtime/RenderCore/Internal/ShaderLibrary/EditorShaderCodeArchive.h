@@ -147,10 +147,10 @@ public:
 		AddShaderCodeLibraryByName(BaseDir, LibraryName, CookSource, OutCodeStats);
 	}
 
-	/** Reads all existing shader code entries from file and adds them to this library. This marks the end of populating this archive. */
-	FORCEINLINE void FinishPopulate(const FString& OutputDir, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats = nullptr)
+	/** Reads all existing shader code entries from file and adds them to this library. This marks the end of populating this archive. Returns false if a previously cooked library could not be read. */
+	FORCEINLINE bool FinishPopulate(const FString& OutputDir, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats = nullptr)
 	{
-		AddExistingShaderCodeLibrary(OutputDir, CookSource, OutCodeStats);
+		return AddExistingShaderCodeLibrary(OutputDir, CookSource, OutCodeStats);
 	}
 
 	/** Saves this shader archive to disk:
@@ -211,7 +211,7 @@ private:
 		int32 Size;
 	};
 
-	RENDERCORE_API void AddExistingShaderCodeLibrary(FString const& OutputDir, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats = nullptr);
+	RENDERCORE_API bool AddExistingShaderCodeLibrary(FString const& OutputDir, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats = nullptr);
 	bool LoadExistingShaderCodeLibrary(FString const& MetaDataDir, ECookShaderLibrarySource CookSource);
 	int32 PrepareAddShaderCode(int32 OtherShaderMapIndex, const FSerializedShaderArchive& OtherShaders, TArray<FShaderCodeReadInfo>& ReadInfo,
 		ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats = nullptr);

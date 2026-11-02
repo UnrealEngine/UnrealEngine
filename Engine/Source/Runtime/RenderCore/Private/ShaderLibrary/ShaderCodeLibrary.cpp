@@ -2131,9 +2131,10 @@ public:
 		StableArchive->AddShader(StableKeyValue, FEditorShaderStableInfo::EMergeRule::OverwriteUnmodifiedWarnModified);
 	}
  
-	void FinishPopulateShaderCode(const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats,
+	bool FinishPopulateShaderCode(const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats,
 		bool bInitializeReferenceTracking)
 	{
+		bool bSuccess = true;
 		for (FName ShaderFormatName : ShaderFormats)
 		{
 			EShaderPlatform SPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormatName);
@@ -2143,8 +2144,11 @@ public:
 			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[SPlatform];
 			if (CodeArchive)
 			{
-				CodeArchive->FinishPopulate(ShaderCodeDir,
-					ShaderCodeArchive::ECookShaderLibrarySource::PreviousIncremental, &CodeStats);
+				if (!CodeArchive->FinishPopulate(ShaderCodeDir,
+					ShaderCodeArchive::ECookShaderLibrarySource::PreviousIncremental, &CodeStats))
+				{
+					bSuccess = false;
+				}
 				if (bInitializeReferenceTracking)
 				{
 					CodeArchive->InitializeReferenceTracking();
@@ -2157,6 +2161,7 @@ public:
 				StableArchive->FinishPopulate(MetaOutputDir);
 			}
 		}
+		return bSuccess;
 	}
 
 	void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context, const TArray<FName>& ShaderFormats)
@@ -3145,7 +3150,7 @@ bool FShaderLibraryCooker::CreatePatchLibrary(TArray<FString> const& OldMetaData
 	return bOK;
 }
 
-void FShaderLibraryCooker::FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name,
+bool FShaderLibraryCooker::FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name,
 	FString const& SandboxDestinationPath, FString const& SandboxMetadataPath, bool bInitializeReferenceTracking)
 {
 	const FString& ShaderCodeDir = SandboxDestinationPath;
@@ -3159,8 +3164,9 @@ void FShaderLibraryCooker::FinishPopulateShaderLibrary(const ITargetPlatform* Ta
 	TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
 	if (ShaderFormats.Num() > 0)
 	{
-		FShaderLibrariesCollection::Impl->FinishPopulateShaderCode(ShaderCodeDir, MetaDataPath, ShaderFormats, bInitializeReferenceTracking);
+		return FShaderLibrariesCollection::Impl->FinishPopulateShaderCode(ShaderCodeDir, MetaDataPath, ShaderFormats, bInitializeReferenceTracking);
 	}
+	return true;
 }
 
 void FShaderLibraryCooker::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
