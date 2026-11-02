@@ -312,7 +312,7 @@ assert_semantic_error(3599):
     c2 := class(i1) { B<override>():int = 42 }
 
 # SOL-9502: an <internal> member of a <scoped> interface must not be widened by the scoped grant.
-assert_semantic_error(3593, 3593):
+assert_semantic_error(3593):
     A := module:
         base<scoped { B }> := interface:
             Func<internal>(): void = {}
@@ -345,7 +345,7 @@ assert_valid:
             FuncForB<override>(): void = {}
 
 # SOL-9502: a default-access (internal) member of a <scoped> interface is not accessible from B.
-assert_semantic_error(3593, 3593):
+assert_semantic_error(3593, 3591):
     A := module:
         base<scoped { B }> := interface:
             Func(): void

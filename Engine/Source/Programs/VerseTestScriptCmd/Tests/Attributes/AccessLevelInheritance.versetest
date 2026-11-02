@@ -748,7 +748,7 @@ assert_valid {
     }
 }
 
-assert_semantic_error(3593, 3593) {
+assert_semantic_error(3593) {
     Base := class {
         Foo<private>():void = {}
     }
@@ -820,7 +820,7 @@ assert_semantic_error(3650) {
         }
 }
 
-assert_semantic_error(3593, 3593) {
+assert_semantic_error(3593) {
     M1<public> := module:
         Base<public> := class {
             Foo<internal>():void = {}

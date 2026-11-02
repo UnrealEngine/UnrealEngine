@@ -1551,6 +1551,21 @@ public:
         const CSemanticProgram& Program = *_Program;
         bool bHasOverride = Function.HasAttributeClass(Program._overrideClass, Program);
 
+        if (bHasOverride && !Function.GetOverriddenDefinition())
+        {
+            if (const CClass* EnclosingClass = Function._EnclosingScope.AsClass();
+                EnclosingClass && EnclosingClass->CNormalType::FindInstanceMember(Function.GetName(), EMemberOrigin::Inherited, Function._Qualifier, Function.GetPackage())
+                    // We only want to raise a glitch if it actually overrides a base method that is marked `<override>`, not `<private>` methods internal to the base class.
+                    .ContainsByPredicate([EnclosingClass](const CDefinition* Inherited) { return !Inherited->IsAccessibleFrom(*EnclosingClass); }))
+            {
+                AppendGlitch(
+                    *Function.GetAstNode(),
+                    EDiagnostic::ErrSemantic_Inaccessible,
+                    CUTF8String("definition %s cannot override an inaccessible parent definition", Function.AsNameCString()));
+                return false;
+            }
+        }
+
         if (bHasOverride != static_cast<bool>(Function.GetOverriddenDefinition()))
         {
             // There are in fact three cases here, not only two. 
@@ -1562,7 +1577,7 @@ public:
                 CUTF8String(
                     Function.GetOverriddenDefinition()
                     ? "Function %s overrides a superclass function but has no <override> attribute"
-                    : "Function %s has an <override> attribute, but could not find a parent function to override (perhaps the parent function's access specifiers are too restrictive?).",
+                    : "Function %s has an <override> attribute, but could not find a parent function to override.",
                     GetQualifiedNameString(Function).AsCString()));
             return false;
         }
@@ -2101,6 +2116,10 @@ public:
         TArrayG<const CFunction*, TInlineElementAllocator<4>> IndistinctDomainFunctions;
         for (CDefinition* OverriddenDefinition : OverriddenDefinitions)
         {
+            if (!OverriddenDefinition->IsAccessibleFrom(Function->_EnclosingScope))
+            {
+                continue;
+            }
             CFunction* OverriddenFunctionCandidate = OverriddenDefinition->AsNullable<CFunction>();
             if (!OverriddenFunctionCandidate)
             {

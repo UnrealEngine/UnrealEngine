@@ -1,0 +1,67 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+# Trying to override a non-overridable field should be blocked.
+assert_semantic_error(3593):
+    foo<public> := class:
+        Baz<private>():int = 1
+
+    bar := class(foo):
+        Baz<override>():int = 2
+
+# Makes sure this works across package boundaries, compiled from source or digest forms.
+assert_valid:
+    vpackage(PFoo, /Foo):
+        snippet:
+            foo<public> := class:
+                Baz<private>():int = 1
+
+    vpackage(PBar, /Bar, ?Dependencies := (PFoo)):
+        snippet:
+            using { /Foo }
+            bar := class(foo):
+                Baz<private>():int = 2
+
+assert_valid:
+    vpackage(PFoo, /Foo, ?Role := External):
+        snippet:
+            foo<public> := class:
+                Baz<private>():int = external{}
+
+    vpackage(PBar, /Bar, ?Dependencies := (PFoo)):
+        snippet:
+            using { /Foo }
+            bar := class(foo):
+                Baz<private>():int = 2
+
+# Make sure that `<private>` functions are only visible in their declared scope and are different methods altogether
+# rather than overriding the one from the base class.
+incremental_compilation
+{
+    vpackage(PFoo, /Foo):
+        snippet:
+            foo<public> := class:
+                Baz<private>():int = 1
+                CallFooBaz<public>():int = Baz()
+
+    build_packages{}
+    expected_rebuild_set := array{ "PFoo" }
+
+    vpackage(PBar, /Bar, ?Dependencies:=("PFoo")):
+        snippet:
+            using { /Foo }
+            bar<public> := class(foo):
+                Baz<private>():int = 2
+                CallBarBaz<public>():int = Baz()
+
+    test_package(Checks, ?Dependencies:=("PFoo", "PBar")):
+        using { /Foo }
+        using { /Bar }
+        assert:
+            bar{}.CallFooBaz() = 1
+        assert:
+            bar{}.CallBarBaz() = 2
+
+    build_packages{}
+    expected_rebuild_set := array{ "PBar", "Checks" }
+    expected_diagnostics := array{ }
+}

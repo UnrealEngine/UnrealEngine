@@ -464,7 +464,7 @@ assert_semantic_error(3594):
 assert_semantic_error(3594):
     interface1 := interface<private> {}
 
-assert_semantic_error(3593, 3593):
+assert_semantic_error(3593, 3591):
     interface1 := interface:
         F<private>():void
     class1 := class(interface1):
