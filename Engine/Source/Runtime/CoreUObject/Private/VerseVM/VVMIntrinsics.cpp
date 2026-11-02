@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMIntrinsics.h"
 
+#include "Containers/StringConv.h"
 #include "Serialization/AsyncLoadingEvents.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
@@ -113,6 +114,24 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 
 	MissingProcedure.Set(Context, MakeFunction(Context, 0, &MissingProcedureImpl, "(/Verse.org/Verse:)MissingProcedure"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)MissingProcedure:)Native"), *MissingProcedure);
+
+	ToCodeUnitFromChar.Set(Context, MakeFunction(Context, 2, &ToCodeUnitFromCharImpl, "(/Verse.org/Verse:)ToCodeUnit"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToCodeUnit:)Native"), *ToCodeUnitFromChar);
+
+	ToCodePointFromChar32.Set(Context, MakeFunction(Context, 2, &ToCodePointFromChar32Impl, "(/Verse.org/Verse:)ToCodePoint"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToCodePoint:)Native"), *ToCodePointFromChar32);
+
+	ToCharFromInt.Set(Context, MakeFunction(Context, 2, &ToCharFromIntImpl, "(/Verse.org/Verse:)ToChar"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToChar:)Native"), *ToCharFromInt);
+
+	ToChar32FromInt.Set(Context, MakeFunction(Context, 2, &ToChar32FromIntImpl, "(/Verse.org/Verse:)ToChar32"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToChar32/int:)Native"), *ToChar32FromInt);
+
+	ToAsciiChar32FromChar.Set(Context, MakeFunction(Context, 2, &ToAsciiChar32FromCharImpl, "(/Verse.org/Verse:)ToAsciiChar32"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToAsciiChar32:)Native"), *ToAsciiChar32FromChar);
+
+	ToCharsFromChar32.Set(Context, MakeFunction(Context, 2, &ToCharsFromChar32Impl, "(/Verse.org/Verse:)ToChars"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ToChars:)Native"), *ToCharsFromChar32);
 }
 
 FNativeCallResult VIntrinsics::AbsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
@@ -316,6 +335,137 @@ FNativeCallResult VIntrinsics::MissingProcedureImpl(FRunningContext Context, VVa
 	return {FOpResult::Error};
 }
 
+// (Byte:char).ToCodeUnit() -> int
+// Converts a char (byte value 0-255) to its integer representation.
+// Always succeeds. Effect: <converges>
+FNativeCallResult VIntrinsics::ToCodeUnitFromCharImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	// Extension method: Arguments[0] is the receiver, Arguments[1] the call's (empty) argument tuple
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	uint8 CharValue = Arguments[0].AsChar();
+	V_RETURN(VValue::FromInt32(static_cast<int32>(CharValue)));
+}
+
+// (Character:char32).ToCodePoint() -> int
+// Converts a char32 (Unicode scalar value) to its integer code point.
+// Always succeeds. Effect: <converges>
+FNativeCallResult VIntrinsics::ToCodePointFromChar32Impl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	// Extension method: Arguments[0] is the receiver, Arguments[1] the call's (empty) argument tuple
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	UTF32CHAR Char32Value = Arguments[0].AsChar32();
+	V_RETURN(VValue::FromInt32(static_cast<int32>(Char32Value)));
+}
+
+// (Value:int).ToChar[] -> char <converges><decides>
+// Converts an integer to a char (single byte).
+// Fails unless 0 <= Value <= 255.
+// Effect: <converges><decides>
+FNativeCallResult VIntrinsics::ToCharFromIntImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	// Extension method: Arguments[0] is the receiver, Arguments[1] the call's (empty) argument tuple
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	VInt IntValue(Arguments[0]);
+	V_FAIL_UNLESS(IntValue.IsUint32()); // Reject negative numbers and values > UINT32_MAX
+	uint32 Value = IntValue.AsUint32();
+	V_FAIL_UNLESS(Value <= 255); // Enforce byte range
+	V_RETURN(VValue::Char(static_cast<uint8>(Value)));
+}
+
+// (CodePoint:int).ToChar32[] -> char32 <converges><decides>
+FNativeCallResult VIntrinsics::ToChar32FromIntImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	// Extension method: Arguments[0] is the receiver, Arguments[1] the call's (empty) argument tuple
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	VInt IntValue(Arguments[0]);
+	V_FAIL_UNLESS(IntValue.IsUint32()); // Reject negative numbers and values > UINT32_MAX
+	uint32 Value = IntValue.AsUint32();
+	// ENCODED_SURROGATE_END_CODEPOINT is 0x10FFFF, the last Unicode code point. Surrogates
+	// are excluded because they are a UTF-16 encoding device, not scalar values of their own.
+	// Note this deliberately does not use StringConv::IsValidCodepoint, which additionally
+	// rejects the noncharacters U+FFFE and U+FFFF; those are perfectly good scalar values.
+	V_FAIL_UNLESS(Value <= ENCODED_SURROGATE_END_CODEPOINT);
+	V_FAIL_UNLESS(!StringConv::IsHighSurrogate(Value) && !StringConv::IsLowSurrogate(Value));
+	V_RETURN(VValue::Char32(static_cast<UTF32CHAR>(Value)));
+}
+
+// (Byte:char).ToAsciiChar32[] -> char32 <converges><decides>
+// ASCII only: bytes 128-255 only occur within multi-byte UTF-8 sequences, so they have no
+// meaning as a standalone code point.
+FNativeCallResult VIntrinsics::ToAsciiChar32FromCharImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	// Extension method: Arguments[0] is the receiver, Arguments[1] the call's (empty) argument tuple
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	uint8 CharValue = Arguments[0].AsChar();
+	V_FAIL_UNLESS(CharValue <= 0x7F);
+	V_RETURN(VValue::Char32(static_cast<UTF32CHAR>(CharValue)));
+}
+
+// (Character:char32).ToChars() -> []char
+// Encodes a code point as UTF-8, which takes one to four bytes.
+//
+// Hand-rolled rather than calling FPlatformString::Convert or Utf8FromCodepoint, because
+// those substitute '?' for anything StringConv::IsValidCodepoint rejects -- which includes
+// the noncharacters U+FFFE and U+FFFF. `ToChar32[]` accepts those, so going through the
+// engine helper would silently break the `C.ToChars()` round trip for them.
+FNativeCallResult VIntrinsics::ToCharsFromChar32Impl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	// Extension method: Arguments[0] is the receiver, Arguments[1] the call's (empty) argument tuple
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	const UTF32CHAR Char32Value = Arguments[0].AsChar32();
+
+	// UTF-8 spreads a code point over a lead byte carrying a length prefix followed by
+	// continuation bytes, each holding the next six bits:
+	//
+	//   <= 0x7F      0xxxxxxx                                the code point unchanged
+	//   <= 0x7FF     110xxxxx 10xxxxxx                       11 payload bits
+	//   <= 0xFFFF    1110xxxx 10xxxxxx 10xxxxxx              16 payload bits
+	//   otherwise    11110xxx 10xxxxxx 10xxxxxx 10xxxxxx     21 payload bits
+	//
+	// So each lead byte ors in its prefix (0xC0, 0xE0, 0xF0) over the top bits, and every
+	// continuation byte is 0x80 or'd with the next six bits down, masked with 0x3F.
+	uint8 UTF8Bytes[4];
+	uint32 NumBytes;
+	if (Char32Value <= 0x7F)
+	{
+		UTF8Bytes[0] = static_cast<uint8>(Char32Value);
+		NumBytes = 1;
+	}
+	else if (Char32Value <= 0x7FF)
+	{
+		UTF8Bytes[0] = static_cast<uint8>(0xC0 | ((Char32Value >> 6) & 0x1F));
+		UTF8Bytes[1] = static_cast<uint8>(0x80 | (Char32Value & 0x3F));
+		NumBytes = 2;
+	}
+	else if (Char32Value <= 0xFFFF)
+	{
+		UTF8Bytes[0] = static_cast<uint8>(0xE0 | ((Char32Value >> 12) & 0x0F));
+		UTF8Bytes[1] = static_cast<uint8>(0x80 | ((Char32Value >> 6) & 0x3F));
+		UTF8Bytes[2] = static_cast<uint8>(0x80 | (Char32Value & 0x3F));
+		NumBytes = 3;
+	}
+	else
+	{
+		UTF8Bytes[0] = static_cast<uint8>(0xF0 | ((Char32Value >> 18) & 0x07));
+		UTF8Bytes[1] = static_cast<uint8>(0x80 | ((Char32Value >> 12) & 0x3F));
+		UTF8Bytes[2] = static_cast<uint8>(0x80 | ((Char32Value >> 6) & 0x3F));
+		UTF8Bytes[3] = static_cast<uint8>(0x80 | (Char32Value & 0x3F));
+		NumBytes = 4;
+	}
+
+	VArray& Result = VArray::New(Context, NumBytes, [&UTF8Bytes](uint32 Index) -> VValue {
+		return VValue::Char(UTF8Bytes[Index]);
+	});
+
+	V_RETURN(VValue(Result));
+}
+
 template <typename TVisitor>
 void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 {
@@ -337,6 +487,12 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(MakeSessionVar, TEXT("MakeSessionVar"));
 	Visitor.Visit(NotifyPersistentMapMutation, TEXT("NotifyPersistentMapMutation"));
 	Visitor.Visit(MissingProcedure, TEXT("MissingProcedure"));
+	Visitor.Visit(ToCharFromInt, TEXT("ToCharFromInt"));
+	Visitor.Visit(ToChar32FromInt, TEXT("ToChar32FromInt"));
+	Visitor.Visit(ToCodeUnitFromChar, TEXT("ToCodeUnitFromChar"));
+	Visitor.Visit(ToCodePointFromChar32, TEXT("ToCodePointFromChar32"));
+	Visitor.Visit(ToAsciiChar32FromChar, TEXT("ToAsciiChar32FromChar"));
+	Visitor.Visit(ToCharsFromChar32, TEXT("ToCharsFromChar32"));
 }
 
 } // namespace Verse

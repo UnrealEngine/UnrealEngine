@@ -1294,6 +1294,13 @@ void CSemanticProgram::PopulateCoreAPI()
     const CSymbol ValName = _Symbols->AddChecked("Value");
     const CSymbol LhsName = _Symbols->AddChecked("Lhs");
     const CSymbol RhsName = _Symbols->AddChecked("Rhs");
+    const CSymbol ByteName = _Symbols->AddChecked("Byte");
+    const CSymbol CharacterName = _Symbols->AddChecked("Character");
+    const CSymbol CodePointName = _Symbols->AddChecked("CodePoint");
+    // Extension methods take their receiver as the first parameter, followed by the
+    // argument tuple of the call itself -- for a zero-argument method that is `tuple()`.
+    // See CollectConflictingDefinitions in SemanticAnalyzer.cpp for the same shape.
+    const CSymbol ArgsName = _Symbols->AddChecked("Args");
 
     struct STypedName
     {
@@ -1500,7 +1507,6 @@ void CSemanticProgram::PopulateCoreAPI()
     // (X:float).ToBits()<converges>:int and (Bits:int).BitsToFloat()<converges><decides>:float
     // An extension method's parameters are its receiver and the call's argument tuple, here empty.
     {
-        const CSymbol ArgsName = _Symbols->AddChecked("Args");
         _FloatToBits = CreateIntrinsicFunction(
             _Symbols->AddChecked(_IntrinsicSymbols.MakeExtensionFieldOpName(_Symbols->AddChecked("ToBits"))),
             /*Params*/ {{_Symbols->AddChecked("X"), _floatType}, {ArgsName, &_EmptyTupleType}},
@@ -1919,6 +1925,69 @@ void CSemanticProgram::PopulateCoreAPI()
             {_FitsInPlayerMap->CreateDataDefinition(ValName, ValType.Get())});
         _FitsInPlayerMap->SetAccessLevel({SAccessLevel::EKind::Public});
         _FitsInPlayerMap->AddAttributeClass(_intrinsicClass);
+    }
+
+    // Extension method: (Byte:char).ToCodeUnit()<converges>:int
+    {
+        _ToCodeUnitFromChar = CreateIntrinsicFunction(
+            _Symbols->AddChecked("operator'.ToCodeUnit'"),
+            /*Params*/ {{ByteName, &_char8Type}, {ArgsName, &_EmptyTupleType}},
+            /*ReturnType*/ *_intType,
+            ConvergesEffectSet);
+        _ToCodeUnitFromChar->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
+    }
+
+    // Extension method: (Character:char32).ToCodePoint()<converges>:int
+    {
+        _ToCodePointFromChar32 = CreateIntrinsicFunction(
+            _Symbols->AddChecked("operator'.ToCodePoint'"),
+            /*Params*/ {{CharacterName, &_char32Type}, {ArgsName, &_EmptyTupleType}},
+            /*ReturnType*/ *_intType,
+            ConvergesEffectSet);
+        _ToCodePointFromChar32->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
+    }
+
+    // Extension method: (Byte:char).ToAsciiChar32()<converges><decides>:char32
+    // Note: Restricted to ASCII range (0-127): bytes 128-255 only occur within multi-byte UTF-8 sequences.
+    {
+        _ToAsciiChar32FromChar = CreateIntrinsicFunction(
+            _Symbols->AddChecked("operator'.ToAsciiChar32'"),
+            /*Params*/ {{ByteName, &_char8Type}, {ArgsName, &_EmptyTupleType}},
+            /*ReturnType*/ _char32Type,
+            ConvergesDecidesEffectSet);
+        _ToAsciiChar32FromChar->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
+    }
+
+    // Extension method: (Character:char32).ToChars()<converges>:[]char
+    // Note: Encodes char32 to UTF-8 bytes (1-4 bytes per character)
+    {
+        const CArrayType& CharArrayType = GetOrCreateArrayType(&_char8Type);
+        _ToCharsFromChar32 = CreateIntrinsicFunction(
+            _Symbols->AddChecked("operator'.ToChars'"),
+            /*Params*/ {{CharacterName, &_char32Type}, {ArgsName, &_EmptyTupleType}},
+            /*ReturnType*/ CharArrayType,
+            ConvergesEffectSet);
+        _ToCharsFromChar32->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
+    }
+
+    // Extension method: (Value:int).ToChar()<converges><decides>:char
+    {
+        _ToCharFromInt = CreateIntrinsicFunction(
+            _Symbols->AddChecked("operator'.ToChar'"),
+            /*Params*/ {{ValName, _intType}, {ArgsName, &_EmptyTupleType}},
+            /*ReturnType*/ _char8Type,
+            ConvergesDecidesEffectSet);
+        _ToCharFromInt->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
+    }
+
+    // Extension method: (CodePoint:int).ToChar32()<converges><decides>:char32
+    {
+        _ToChar32FromInt = CreateIntrinsicFunction(
+            _Symbols->AddChecked("operator'.ToChar32'"),
+            /*Params*/ {{CodePointName, _intType}, {ArgsName, &_EmptyTupleType}},
+            /*ReturnType*/ _char32Type,
+            ConvergesDecidesEffectSet);
+        _ToChar32FromInt->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionMethod;
     }
 
     //

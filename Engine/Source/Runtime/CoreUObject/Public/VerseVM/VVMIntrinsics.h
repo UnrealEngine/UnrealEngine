@@ -38,6 +38,12 @@ struct AUTORTFM_DISABLE VIntrinsics : VCell
 	TWriteBarrier<VFunction> MakeSessionVar;
 	TWriteBarrier<VFunction> NotifyPersistentMapMutation;
 	TWriteBarrier<VFunction> MissingProcedure;
+	TWriteBarrier<VFunction> ToCodeUnitFromChar;
+	TWriteBarrier<VFunction> ToCodePointFromChar32;
+	TWriteBarrier<VFunction> ToCharFromInt;
+	TWriteBarrier<VFunction> ToChar32FromInt;
+	TWriteBarrier<VFunction> ToAsciiChar32FromChar;
+	TWriteBarrier<VFunction> ToCharsFromChar32;
 
 	static VIntrinsics& New(FAllocationContext Context, VPackage& BuiltInPackage)
 	{
@@ -65,6 +71,12 @@ private:
 	COREUOBJECT_API static FNativeCallResult MakeSessionVarImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult NotifyPersistentMapMutationImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult MissingProcedureImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult ToCodeUnitFromCharImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult ToCodePointFromChar32Impl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult ToCharFromIntImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult ToChar32FromIntImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult ToAsciiChar32FromCharImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult ToCharsFromChar32Impl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 
 	VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage);
 };

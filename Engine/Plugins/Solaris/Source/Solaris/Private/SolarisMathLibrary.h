@@ -179,6 +179,35 @@ public:
 };
 
 UCLASS()
+class USolarisMathLibrary_Char : public UObject
+{
+	GENERATED_BODY()
+
+	// Character conversion intrinsics, exposed in Verse as extension data members:
+	// `'A'.ToCodeUnit()`, `65.ToChar[]`, etc. Each is emitted with the receiver as the
+	// first argument followed by the call's own (empty) argument tuple, which the
+	// thunks step over; only the receiver is declared here.
+	//
+	// note: UHT can't parse verse::string in these signatures, so the `ToChars`
+	// return is declared void and written through RESULT_PARAM, as in
+	// USolarisMathLibrary_String.
+public:
+	UFUNCTION(CustomThunk) static /*int64*/void ToCodeUnit(uint8 Byte);
+	UFUNCTION(CustomThunk) static /*int64*/void ToCodePoint(int32 Character);
+	UFUNCTION(CustomThunk) static /*TOptional<uint8>*/void ToChar(int64 Value);
+	UFUNCTION(CustomThunk) static /*TOptional<int32>*/void ToChar32(int64 CodePoint);
+	UFUNCTION(CustomThunk) static /*TOptional<int32>*/void ToAsciiChar32(uint8 Byte);
+	UFUNCTION(CustomThunk) static /*verse::string*/void ToChars(int32 Character);
+
+	DECLARE_FUNCTION(execToCodeUnit);
+	DECLARE_FUNCTION(execToCodePoint);
+	DECLARE_FUNCTION(execToChar);
+	DECLARE_FUNCTION(execToChar32);
+	DECLARE_FUNCTION(execToAsciiChar32);
+	DECLARE_FUNCTION(execToChars);
+};
+
+UCLASS()
 class USolarisMathLibrary_Option : public UObject
 {
 	GENERATED_BODY()

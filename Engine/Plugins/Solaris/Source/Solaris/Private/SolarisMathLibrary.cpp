@@ -682,6 +682,144 @@ DEFINE_FUNCTION(USolarisMathLibrary_String::execMove)
 	P_NATIVE_END;
 }
 
+//
+// Character conversion intrinsics, exposed in Verse as extension data members:
+//
+//   C.ToCodeUnit()      char   -> int      always succeeds
+//   C.ToCodePoint()     char32 -> int      always succeeds
+//   N.ToChar[]          int    -> char     fails outside 0-255
+//   N.ToChar32[]        int    -> char32   fails above 0x10FFFF or on a surrogate
+//   C.ToAsciiChar32[]   char   -> char32   fails above 0x7F
+//   C.ToChars()         char32 -> []char   UTF-8, 1-4 bytes
+//
+// `char` is an FByteProperty (uint8) and `char32` an FIntProperty (int32); see the
+// traits in VersePropertyGenerator.cpp. These must stay behaviourally identical to
+// the VerseVM implementations in VVMIntrinsics.cpp -- both backends are covered by
+// Tests/Intrinsics/CharConversionExtensionMethods.versetest.
+//
+// Each is called as `Receiver.Method()`, so the code generator emits the receiver as
+// the implicit first argument and then the call's own argument tuple. That tuple is
+// empty, but it is still emitted as a parameter, so every thunk below steps over it
+// before P_FINISH. The VerseVM implementations see the same two arguments.
+//
+
+DEFINE_FUNCTION(USolarisMathLibrary_Char::execToCodeUnit)
+{
+	P_GET_PROPERTY(FByteProperty, Byte);
+	Stack.StepCompiledIn<FStructProperty>(nullptr); // Empty argument tuple
+	P_FINISH;
+	*(int64*)RESULT_PARAM = static_cast<int64>(Byte);
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Char::execToCodePoint)
+{
+	P_GET_PROPERTY(FIntProperty, Character);
+	Stack.StepCompiledIn<FStructProperty>(nullptr); // Empty argument tuple
+	P_FINISH;
+	*(int64*)RESULT_PARAM = static_cast<int64>(Character);
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Char::execToChar)
+{
+	P_GET_PROPERTY(FInt64Property, Value);
+	Stack.StepCompiledIn<FStructProperty>(nullptr); // Empty argument tuple
+	P_FINISH;
+	*(TOptional<uint8>*)RESULT_PARAM = (Value >= 0 && Value <= 255)
+		? TOptional<uint8>{static_cast<uint8>(Value)}
+		: TOptional<uint8>{};
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Char::execToChar32)
+{
+	P_GET_PROPERTY(FInt64Property, CodePoint);
+	Stack.StepCompiledIn<FStructProperty>(nullptr); // Empty argument tuple
+	P_FINISH;
+	// ENCODED_SURROGATE_END_CODEPOINT is 0x10FFFF, the last Unicode code point. Surrogates
+	// are excluded because they are a UTF-16 encoding device, not scalar values of their own.
+	// Deliberately not StringConv::IsValidCodepoint, which also rejects the noncharacters
+	// U+FFFE and U+FFFF; those are perfectly good scalar values. Keep in step with
+	// VIntrinsics::ToChar32FromIntImpl.
+	const bool bIsScalar = CodePoint >= 0
+		&& CodePoint <= ENCODED_SURROGATE_END_CODEPOINT
+		&& !StringConv::IsHighSurrogate(static_cast<uint32>(CodePoint))
+		&& !StringConv::IsLowSurrogate(static_cast<uint32>(CodePoint));
+	*(TOptional<int32>*)RESULT_PARAM = bIsScalar
+		? TOptional<int32>{static_cast<int32>(CodePoint)}
+		: TOptional<int32>{};
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Char::execToAsciiChar32)
+{
+	P_GET_PROPERTY(FByteProperty, Byte);
+	Stack.StepCompiledIn<FStructProperty>(nullptr); // Empty argument tuple
+	P_FINISH;
+	// ASCII only: `char` is a UTF-8 byte, and 128-255 are multi-byte sequence
+	// components rather than characters in their own right.
+	*(TOptional<int32>*)RESULT_PARAM = (Byte <= 0x7F)
+		? TOptional<int32>{static_cast<int32>(Byte)}
+		: TOptional<int32>{};
+}
+
+DEFINE_FUNCTION(USolarisMathLibrary_Char::execToChars)
+{
+	P_GET_PROPERTY(FIntProperty, Character);
+	Stack.StepCompiledIn<FStructProperty>(nullptr); // Empty argument tuple
+	P_FINISH;
+
+	// A `char32` is a valid scalar by construction, so no range check is needed.
+	//
+	// Hand-rolled rather than calling FPlatformString::Convert or Utf8FromCodepoint, because
+	// those substitute '?' for anything StringConv::IsValidCodepoint rejects -- which includes
+	// the noncharacters U+FFFE and U+FFFF. `ToChar32[]` accepts those, so going through the
+	// engine helper would silently break the `C.ToChars()` round trip for them.
+	//
+	// UTF-8 spreads a code point over a lead byte carrying a length prefix followed by
+	// continuation bytes, each holding the next six bits:
+	//
+	//   <= 0x7F      0xxxxxxx                                the code point unchanged
+	//   <= 0x7FF     110xxxxx 10xxxxxx                       11 payload bits
+	//   <= 0xFFFF    1110xxxx 10xxxxxx 10xxxxxx              16 payload bits
+	//   otherwise    11110xxx 10xxxxxx 10xxxxxx 10xxxxxx     21 payload bits
+	//
+	// So each lead byte ors in its prefix (0xC0, 0xE0, 0xF0) over the top bits, and every
+	// continuation byte is 0x80 or'd with the next six bits down, masked with 0x3F.
+	// int32 rather than uint32 here (unlike the VerseVM copy): verse::string::Reset and
+	// FUtf8StringView both take int32, whereas VArray::New takes uint32.
+	const uint32 CodePoint = static_cast<uint32>(Character);
+	verse::char8 Utf8Bytes[4];
+	int32 NumBytes;
+	if (CodePoint <= 0x7F)
+	{
+		Utf8Bytes[0] = static_cast<verse::char8>(CodePoint);
+		NumBytes = 1;
+	}
+	else if (CodePoint <= 0x7FF)
+	{
+		Utf8Bytes[0] = static_cast<verse::char8>(0xC0 | ((CodePoint >> 6) & 0x1F));
+		Utf8Bytes[1] = static_cast<verse::char8>(0x80 | (CodePoint & 0x3F));
+		NumBytes = 2;
+	}
+	else if (CodePoint <= 0xFFFF)
+	{
+		Utf8Bytes[0] = static_cast<verse::char8>(0xE0 | ((CodePoint >> 12) & 0x0F));
+		Utf8Bytes[1] = static_cast<verse::char8>(0x80 | ((CodePoint >> 6) & 0x3F));
+		Utf8Bytes[2] = static_cast<verse::char8>(0x80 | (CodePoint & 0x3F));
+		NumBytes = 3;
+	}
+	else
+	{
+		Utf8Bytes[0] = static_cast<verse::char8>(0xF0 | ((CodePoint >> 18) & 0x07));
+		Utf8Bytes[1] = static_cast<verse::char8>(0x80 | ((CodePoint >> 12) & 0x3F));
+		Utf8Bytes[2] = static_cast<verse::char8>(0x80 | ((CodePoint >> 6) & 0x3F));
+		Utf8Bytes[3] = static_cast<verse::char8>(0x80 | (CodePoint & 0x3F));
+		NumBytes = 4;
+	}
+
+	verse::string& Result = *static_cast<verse::string*>(RESULT_PARAM);
+	Result.Reset(NumBytes);
+	Result += FUtf8StringView(Utf8Bytes, NumBytes);
+}
+
 DEFINE_FUNCTION(USolarisMathLibrary_Bool::execQuery)
 {
 	P_GET_UBOOL(Bool);

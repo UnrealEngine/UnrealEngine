@@ -599,6 +599,13 @@ public:
 
     CFunction* _FitsInPlayerMap{nullptr};
 
+    CFunction* _ToCharFromInt{nullptr};
+    CFunction* _ToChar32FromInt{nullptr};
+    CFunction* _ToCodeUnitFromChar{nullptr};
+    CFunction* _ToCodePointFromChar32{nullptr};
+    CFunction* _ToAsciiChar32FromChar{nullptr};
+    CFunction* _ToCharsFromChar32{nullptr};
+
     CDataDefinition* _InfDefinition{nullptr};
     CDataDefinition* _NaNDefinition{nullptr};
 

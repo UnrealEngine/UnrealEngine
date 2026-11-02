@@ -427,6 +427,60 @@ AUTORTFM_DISABLE static CCodeResult EmitIntBitsToFloat(
 	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::IntBitsToFloat, /*bCalleeYields*/ false);
 }
 
+AUTORTFM_DISABLE static CCodeResult EmitToCharFromInt(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToCharFromInt, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitToChar32FromInt(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToChar32FromInt, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitToCodeUnitFromChar(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToCodeUnitFromChar, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitToCodePointFromChar32(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToCodePointFromChar32, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitToAsciiChar32FromChar(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToAsciiChar32FromChar, /*bCalleeYields*/ false);
+}
+
+AUTORTFM_DISABLE static CCodeResult EmitToCharsFromChar32(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ToCharsFromChar32, /*bCalleeYields*/ false);
+}
+
 AUTORTFM_DISABLE static CCodeResult EmitConcatenateMaps(
 	FOpEmitter& Emitter,
 	const FLocation& Location,
@@ -1984,6 +2038,12 @@ public:
 				{           Config.InProgram._IntBitNot,            &EmitBitNot},
 				{     Config.InProgram._IntBitShiftLeft,      &EmitBitShiftLeft},
 				{    Config.InProgram._IntBitShiftRight,     &EmitBitShiftRight},
+				{      Config.InProgram._ToCharFromInt,     &EmitToCharFromInt},
+				{    Config.InProgram._ToChar32FromInt,   &EmitToChar32FromInt},
+				{   Config.InProgram._ToCodeUnitFromChar,  &EmitToCodeUnitFromChar},
+				{ Config.InProgram._ToCodePointFromChar32, &EmitToCodePointFromChar32},
+				{ Config.InProgram._ToAsciiChar32FromChar, &EmitToAsciiChar32FromChar},
+				{Config.InProgram._ToCharsFromChar32, &EmitToCharsFromChar32},
 				{        Config.InProgram._RationalCeil,              &EmitCeil},
 				{       Config.InProgram._RationalFloor,             &EmitFloor},
 				{       Config.InProgram._FloatNegateOp,   &EmitUnaryOp<FOpNeg>},
