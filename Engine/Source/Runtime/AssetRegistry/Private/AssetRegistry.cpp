@@ -7110,6 +7110,9 @@ void UAssetRegistryImpl::CopyManageDependenciesToState(FAssetRegistryState& InOu
 	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
 	const FAssetRegistryState& State = GuardedData.GetState();
 	TArray<FAssetDependency> Dependencies;
+	// A manager can manage tens of thousands of packages and a shared package can be managed by tens of thousands
+	// of managers, so inserting each edge into sorted dependency and referencer lists is quadratic. Append to the
+	// lists unsorted and restore the sorting once at the end, which also merges any duplicate entries.
 	for (const TPair<FAssetIdentifier, FDependsNode*>& Pair : State.CachedDependsNodes)
 	{
 		FDependsNode* ManagerNode = Pair.Value;
@@ -7117,7 +7120,7 @@ void UAssetRegistryImpl::CopyManageDependenciesToState(FAssetRegistryState& InOu
 		ManagerNode->GetDependencies(Dependencies, EDependencyCategory::Manage);
 		// Remove dependencies to packages that do not exist in InOutState, unless they are PrimaryAssets. The
 		// AssetRegistryGenerator's state does not pre-add the PrimaryAsset nodes, this function needs to add them.
-		// AddDependencies will create the node if it does not already exist.
+		// CreateOrFindDependsNode will create the node if it does not already exist.
 		Dependencies.RemoveAllSwap([&InOutState](const FAssetDependency& AssetDependency)
 			{
 				if (AssetDependency.AssetId.GetPrimaryAssetId().IsValid())
@@ -7130,11 +7133,22 @@ void UAssetRegistryImpl::CopyManageDependenciesToState(FAssetRegistryState& InOu
 				}
 				return true;
 			});
-		if (!Dependencies.IsEmpty())
+		if (Dependencies.IsEmpty())
 		{
-			InOutState.AddDependencies(Pair.Key, Dependencies);
+			continue;
+		}
+
+		FDependsNode* ReferencerNode = InOutState.CreateOrFindDependsNode(Pair.Key);
+		ReferencerNode->SetIsDependencyListSorted(EDependencyCategory::Manage, false);
+		for (const FAssetDependency& Dependency : Dependencies)
+		{
+			FDependsNode* DependencyNode = InOutState.CreateOrFindDependsNode(Dependency.AssetId);
+			ReferencerNode->AddDependency(DependencyNode, Dependency.Category, Dependency.Properties);
+			DependencyNode->SetIsReferencersSorted(false);
+			DependencyNode->AddReferencer(ReferencerNode);
 		}
 	}
+	InOutState.SetDependencyNodeSorting(true, true);
 }
 
 #if ASSET_REGISTRY_STATE_DUMPING_ENABLED
