@@ -942,7 +942,9 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 		}
 		else if (MeshCommand.bCastRayTracedShadows && !DirtyShaderBinding.bHidden)
 		{
-			if (MeshCommand.bOpaque || !bEnableShadowMaterials)
+			// Procedural primitives must keep their material hit group, which is the only one containing the vertex factory's intersection shader. 
+			// The global opaque shadow hit group has a closest hit shader only, so substituting it would leave the geometry unable to report any hit at all.
+			if ((MeshCommand.bOpaque || !bEnableShadowMaterials) && !MeshCommand.bProceduralPrimitive)
 			{
 				FRayTracingLocalShaderBindings& Binding = BindingWriter->AddWithExternalParameters();
 				Binding.RecordIndex = BaseRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW;
@@ -953,8 +955,8 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 			}
 			else
 			{
-				// Masked materials require full material evaluation with any-hit shader.
-				// Full CHS is bound, however material evaluation is skipped for shadow rays using a dynamic branch on a ray payload flag.
+				// Masked materials require full material evaluation with any-hit shader, and procedural primitives require the intersection shader.
+				// Both only exist in the material hit group. Full CHS is bound, however material evaluation is skipped for shadow rays using a dynamic branch on a ray payload flag.
 				MeshCommand.SetRayTracingShaderBindingsForHitGroup(BindingWriter,
 					View.ViewUniformBuffer,
 					SceneUB,
