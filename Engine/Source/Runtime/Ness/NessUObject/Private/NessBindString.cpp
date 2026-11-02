@@ -50,10 +50,10 @@ bool FVerseStringBinding::DiffLeaves(const void* RangeA, const void* RangeB) con
 }
 
 FStringBindings::FStringBindings()
-: TCharInstance(GUEIds.Ranges.String)
-, Utf8Instance(GUEIds.Ranges.Utf8String)
-, AnsiInstance(GUEIds.Ranges.AnsiString)
-, VerseInstance(GUEIds.Ranges.VerseString)
+: TCharInstance(GIds.Ranges.String)
+, Utf8Instance(GIds.Ranges.Utf8String)
+, AnsiInstance(GIds.Ranges.AnsiString)
+, VerseInstance(GIds.Ranges.VerseString)
 , TChar(TCharInstance, DefaultRangeMax)
 , Utf8(Utf8Instance, DefaultRangeMax)
 , Ansi(AnsiInstance, DefaultRangeMax)

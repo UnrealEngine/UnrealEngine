@@ -475,7 +475,7 @@ class FDebugPrinter : public FDebugIds
 {
 	const FLooseIndexers&		LooseIds;
 public:
-	FDebugPrinter(const FIds& Ids, FLooseIndexers& Loose) : FDebugIds(Ids), LooseIds(Loose) {}
+	FDebugPrinter(const FRuntimeIds& Ids, FLooseIndexers& Loose) : FDebugIds(Ids), LooseIds(Loose) {}
 
 	using FDebugIds::Print;
 	FString						Print(FLooseType Type) const;

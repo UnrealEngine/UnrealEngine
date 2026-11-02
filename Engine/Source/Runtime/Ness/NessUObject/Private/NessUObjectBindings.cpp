@@ -33,9 +33,9 @@ bool IsTypeNative(FType Type)
 	{
 		while (!Scope.IsFlat())
 		{
-			Scope = GUEIds.Indexer.Resolve(Scope.AsNested()).Outer;
+			Scope = GIds.Indexer.Resolve(Scope.AsNested()).Outer;
 		}
-		FSensitiveName Name = GUEIds.Indexer.ResolveName(Scope.AsFlat().Name);
+		FSensitiveName Name = GIds.Indexer.ResolveName(Scope.AsFlat().Name);
 		if (!Name.ToName().GetPlainNameString().StartsWith("/Script"))
 		{
 			return false;
@@ -43,7 +43,7 @@ bool IsTypeNative(FType Type)
 	}
 	if (Type.Name.IsParametric())
 	{
-		FParametricTypeView View = GUEIds.Indexer.Resolve(Type.Name.AsParametric());
+		FParametricTypeView View = GIds.Indexer.Resolve(Type.Name.AsParametric());
 		for (FType ParamType : View.GetParameters())
 		{
 			if (!IsTypeNative(ParamType))
@@ -59,8 +59,8 @@ bool IsStaticArrayType(FType Type)
 {
 	if (Type.Name.IsParametric())
 	{
-		FParametricTypeView View = GUEIds.Indexer.Resolve(Type.Name.AsParametric());
-		return View.Name && View.Name.Get() == GUEIds.Ranges.StaticArray;
+		FParametricTypeView View = GIds.Indexer.Resolve(Type.Name.AsParametric());
+		return View.Name && View.Name.Get() == GIds.Ranges.StaticArray;
 	}
 	return false;
 }
@@ -121,7 +121,7 @@ static bool ShouldBindAsSelf(const UStruct* Struct)
 
 	// Todo: Optimize this and replace with a UHT-generated CLASS_HasSerializer (similar to STRUCT_SerializeNative)
 	// or with some ness specific mechanism. Needs to catch classes where the custom binding may not exist yet.
-	return GUE.Customs.FindStruct(GUEIds.Indexer.IndexBindId(IndexType(Struct))) != nullptr;
+	return GUE.Customs.FindStruct(GIds.Indexer.IndexBindId(IndexType(Struct))) != nullptr;
 }
 
 static const UStruct* FindNearestStructToBind(const UStruct* Struct)
@@ -250,7 +250,7 @@ bool BindStructSchema(FBindId Id, const UStruct* Struct)
 		}
 		else
 		{
-			SuperId = GUEIds.Indexer.IndexDeclId(IndexType(Super));
+			SuperId = GIds.Indexer.IndexDeclId(IndexType(Super));
 		}
 	}
 	StructsToWalk.Add(Struct);
@@ -272,7 +272,7 @@ void BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const USt
 	for (const UStruct* Struct : NewStructs)
 	{
 		FType Type = IndexType(Struct);
-		FBindId BindId = GUEIds.Indexer.IndexBindId(Type);
+		FBindId BindId = GIds.Indexer.IndexBindId(Type);
 
 		// Blueprint compilation can cause non native type to get re-linked.
 		// todo: The native condition could be replaced with a check but the current OnNewCompiledInTypes implementation implies the same package can be processed more than once)
@@ -325,13 +325,13 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 		FBindId DynamicId = OpId.Get();
 		if (DynamicId != Id)
 		{
-			UE_LOGFMT(LogNessUObject, Warning, " Dynamic class {BindId} was originally bound as {DynamicId}", GUEIds.Debug.Print(Id), GUEIds.Debug.Print(DynamicId));
+			UE_LOGFMT(LogNessUObject, Warning, " Dynamic class {BindId} was originally bound as {DynamicId}", GIds.Debug.Print(Id), GIds.Debug.Print(DynamicId));
 		}
 		// Todo: unbind DynamicId instead of id;
 	}
 	if (const FSchemaBinding* Schema = GUE.Schemas.FindStruct(Id))
 	{
-		UE_LOGFMT(LogNessUObject, Verbose, " Dropping loaded dynamic class {BindId}", GUEIds.Debug.Print(Id));
+		UE_LOGFMT(LogNessUObject, Verbose, " Dropping loaded dynamic class {BindId}", GIds.Debug.Print(Id));
 		UnbindMembers(*Schema, GUE.Schemas.GetDeclaration(Id), Struct);
 
 		GUE.Schemas.DropStruct(Id);

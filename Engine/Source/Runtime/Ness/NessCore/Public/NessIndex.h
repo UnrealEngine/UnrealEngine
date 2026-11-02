@@ -49,8 +49,9 @@ private:
 
 //////////////////////////////////////////////////////////////////////////
 
-// Allows indexes higher level ids from existing parts
-class FIdIndexerBase : public FIds
+// Allows indexing composite ids from existing primitive runtime ids, 
+// e.g. struct ids, nested scopes or parametric types
+class FIdIndexerBase : public FRuntimeIds
 {
 public:
 	UE_API FScopeId						NestFlatScope(FScopeId Outer, FFlatScopeId Inner);
@@ -97,7 +98,7 @@ private:
 
 using FNumeralSequence = TConstArrayView<FMemberId>;
 
-// Also allows indexing new names from string literals
+// Allows indexing new primitive runtime ids from string literals, on top of indexing composite ids
 class FLiteralIndexerBase : public FIdIndexerBase
 {
 public:
@@ -123,7 +124,7 @@ private:
 template<class NameType>
 void AppendString(FUtf8StringBuilderBase& Out, const NameType& Str);
 
-// Indexes FNameId from unique NameT instances or NameT-constructible types
+// Indexes runtime FNameId from unique NameT instances or NameT-constructible types
 template<class NameT>
 class TIdIndexer : public FLiteralIndexerBase
 {

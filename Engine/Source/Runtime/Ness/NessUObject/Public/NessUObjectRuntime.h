@@ -91,7 +91,7 @@ UE_API extern FGlobals GUE;
 
 struct FDefaultRuntime
 {
-	using Ids = FUEIds;
+	using Ids = FIds;
 	template<class T> using CustomBindings = TCustomBind<T>;
 
 	static FEnumDeclarations&	GetEnums()			{ return GUE.Enums; }
@@ -109,7 +109,7 @@ static constexpr ESizeType DefaultRangeMax = RangeSizeOf(FDefaultAllocator::Size
 inline FMemberSpec DefaultRangeOf(FMemberSpec Item) { return FMemberSpec(DefaultRangeMax, Item); }
 
 template<uint32 N>
-using TPropertySpecifier = TCustomSpecifier<FUEIds, N>;
+using TPropertySpecifier = TCustomSpecifier<FIds, N>;
 
 // Default runtime scope to declare a ctti reflected native enum
 template<typename Enum, EEnumMode Mode>
@@ -152,8 +152,8 @@ struct TUEnumAsByteBinding : ICustomBinding
 	const FEnumId				EnumId;
 
 	TUEnumAsByteBinding(TPropertySpecifier<1>& Spec)
-	: MemberIds{GUEIds.Members.Value}
-	, EnumId(GetEnumId<FUEIds, E>())
+	: MemberIds{GIds.Members.Value}
+	, EnumId(GetEnumId<FIds, E>())
 	{
 		static_assert(sizeof(Type) == 1);
 		Spec.Members[0] = FMemberSpec(ELeafType::Enum, ELeafWidth::B8, EnumId);

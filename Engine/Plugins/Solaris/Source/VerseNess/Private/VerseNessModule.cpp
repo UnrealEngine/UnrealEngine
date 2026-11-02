@@ -19,7 +19,7 @@ struct TVersePrimitiveBinding : ICustomBinding
 	const FMemberId MemberIds[1];
 
 	explicit TVersePrimitiveBinding(TPropertySpecifier<1>& Spec)
-		: MemberIds{ GUEIds.Members.Value }
+		: MemberIds{ GIds.Members.Value }
 	{
 		Spec.Members[0] = Specify<T>();
 	}
@@ -51,7 +51,7 @@ struct FVerseStringWrapperBinding : ICustomBinding
 	using Type = FVerseString;
 	const FMemberId MemberIds[1];
 
-	FVerseStringWrapperBinding(TPropertySpecifier<1>& Spec) : MemberIds{ GUEIds.Members.Value }
+	FVerseStringWrapperBinding(TPropertySpecifier<1>& Spec) : MemberIds{ GIds.Members.Value }
 	{
 		Spec.Members[0] = FMemberSpec(ESizeType::S32, FMemberSpec(SpecUtf8));
 	}
@@ -83,24 +83,24 @@ struct FVerseStringWrapperBinding : ICustomBinding
 struct FVerseNessBindingScope
 {
 	FVerseNessBindingScope()
-	: VerseRuntimeTypeIds(GUEIds.Scopes, GUEIds.Indexer)
-	, ValueWrapperIds(GUEIds.Scopes, GUEIds.Indexer)
+	: VerseRuntimeTypeIds(GIds.Scopes, GIds.Indexer)
+	, ValueWrapperIds(GIds.Scopes, GIds.Indexer)
 	, VerseRuntimeTypes(VerseRuntimeTypeIds, ValueWrapperIds)
-	, Logic(GUEIds.VersePrimitiveIds.Logic)
-	, Float(GUEIds.VersePrimitiveIds.Float)
-	, Char8(GUEIds.VersePrimitiveIds.Char8)
-	, Char32(GUEIds.VersePrimitiveIds.Char32)
-	, Int64(GUEIds.VersePrimitiveIds.Int64)
-	, Rational(GUEIds.VersePrimitiveIds.Rational)
-	, String(GUEIds.VersePrimitiveIds.String)
-	, Function(GUEIds.VersePrimitiveIds.Function)
-	, ReferencePropertyValue(GUEIds.VersePrimitiveIds.ReferencePropertyValue)
+	, Logic(GIds.VersePrimitiveIds.Logic)
+	, Float(GIds.VersePrimitiveIds.Float)
+	, Char8(GIds.VersePrimitiveIds.Char8)
+	, Char32(GIds.VersePrimitiveIds.Char32)
+	, Int64(GIds.VersePrimitiveIds.Int64)
+	, Rational(GIds.VersePrimitiveIds.Rational)
+	, String(GIds.VersePrimitiveIds.String)
+	, Function(GIds.VersePrimitiveIds.Function)
+	, ReferencePropertyValue(GIds.VersePrimitiveIds.ReferencePropertyValue)
 	{}
 
 	FVerseRuntimeTypeIds VerseRuntimeTypeIds;
 	FVerseValueWrapperIds ValueWrapperIds;
 
-	// Also registers the FDynamicallyTypedValue binding at GUEIds.VersePrimitiveIds.Dynamic.
+	// Also registers the FDynamicallyTypedValue binding at GIds.VersePrimitiveIds.Dynamic.
 	FVerseRuntimeTypeBindingScope VerseRuntimeTypes;
 
 	TScopedStructBinding<bool, FDefaultRuntime, FVerseLogicBinding> Logic;

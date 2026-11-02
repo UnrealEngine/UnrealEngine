@@ -124,14 +124,14 @@ struct TCustomPropertyBindings
 	, WeakObjectPtr(Serializer)
 	, LazyObjectPtr(Serializer)
 	{
-		Bind(GUEIds.Structs.Name, Name);
-		Bind(GUEIds.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
-		Bind(GUEIds.Structs.ObjectPtr, ObjectPtr);
-		Bind(GUEIds.Structs.ScriptStructPtr, ScriptStructPtr);
-		Bind(GUEIds.Structs.SoftObjectPath, SoftObjectPath);
-		Bind(GUEIds.Structs.SoftObjectPtr, SoftObjectPtr);
-		Bind(GUEIds.Structs.WeakObjectPtr, WeakObjectPtr);
-		Bind(GUEIds.Structs.LazyObjectPtr, LazyObjectPtr);
+		Bind(GIds.Structs.Name, Name);
+		Bind(GIds.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
+		Bind(GIds.Structs.ObjectPtr, ObjectPtr);
+		Bind(GIds.Structs.ScriptStructPtr, ScriptStructPtr);
+		Bind(GIds.Structs.SoftObjectPath, SoftObjectPath);
+		Bind(GIds.Structs.SoftObjectPtr, SoftObjectPtr);
+		Bind(GIds.Structs.WeakObjectPtr, WeakObjectPtr);
+		Bind(GIds.Structs.LazyObjectPtr, LazyObjectPtr);
 	}
 
 	BatchType				Serializer;

@@ -220,7 +220,7 @@ struct FGlobalIds
 	const FVersePrimitiveIds	VersePrimitiveIds;
 	const FDebugIds				Debug;
 };
-UE_API extern FGlobalIds GUEIds;
+UE_API extern FGlobalIds GIds;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -233,32 +233,32 @@ FScopeId GetUEModule(Typename)
 	return NoId;
 }
 
-// Tag for indexing enums and structs via FUEIds
+// Tag for indexing enums and structs via FIds
 //
 // Needed for non-USTRUCT/non-UENUM reused as members in multiple reflected non-USTRUCTs bound in *different* .cpp files
 // Non-USTRUCT/non-UENUM bound in the same .cpp as the owning non-USTRUCT have access to the reflected binding name already.
 //
-// e.g.  FStructId NameStruct(TUEId<FNonUStruct>); // Put in same header as FNonUStruct
+// e.g.  FStructId NameStruct(TId<FNonUStruct>); // Put in same header as FNonUStruct
 template<typename T>
-struct TUEId {};
+struct TId {};
 
 // Static UE id space
-struct FUEIds
+struct FIds
 {
-	template<typename T> using Tag = TUEId<T>;
+	template<typename T> using Tag = TId<T>;
 
-	static FNameId				IndexName(FAnsiStringView Name)						{ return GUEIds.Indexer.MakeName(FName(Name)); }
-	static FMemberId			IndexMember(FAnsiStringView Name)					{ return GUEIds.Indexer.NameMember(FName(Name)); }
-	static FMemberId			IndexNumeral(uint16 Numeral)						{ return GUEIds.Indexer.IndexMemberNumeral(Numeral); }
-	static FNumeralSequence		IndexNumerals(uint32 N)								{ return GUEIds.Indexer.IndexMemberNumerals(N); }
-	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)					{ return GUEIds.Indexer.NameType(FName(Name)); }
-	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)						{ return GUEIds.Indexer.IndexTypenameDecimal(Parameter); }
-	static FFlatScopeId			IndexScope(FAnsiStringView Name)					{ return GUEIds.Indexer.NameScope(FName(Name)); }
-	static FScopeId				IndexNested(FScopeId Outer, FAnsiStringView Name)	{ return GUEIds.Indexer.NestScope(Outer, FName(Name)); }
-	static FEnumId				IndexEnum(FScopeId Scope, FAnsiStringView Name)		{ return GUEIds.Indexer.IndexEnum({Scope, GUEIds.Indexer.MakeTypename(Name)}); }
-	static FStructId			IndexStruct(FScopeId Scope, FAnsiStringView Name)	{ return GUEIds.Indexer.IndexStruct({Scope, GUEIds.Indexer.MakeTypename(Name)}); }
-	static FEnumId				IndexEnum(FType Type)								{ return GUEIds.Indexer.IndexEnum(Type); }
-	static FStructId			IndexStruct(FType Type)								{ return GUEIds.Indexer.IndexStruct(Type); }
+	static FNameId				IndexName(FAnsiStringView Name)						{ return GIds.Indexer.MakeName(FName(Name)); }
+	static FMemberId			IndexMember(FAnsiStringView Name)					{ return GIds.Indexer.NameMember(FName(Name)); }
+	static FMemberId			IndexNumeral(uint16 Numeral)						{ return GIds.Indexer.IndexMemberNumeral(Numeral); }
+	static FNumeralSequence		IndexNumerals(uint32 N)								{ return GIds.Indexer.IndexMemberNumerals(N); }
+	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)					{ return GIds.Indexer.NameType(FName(Name)); }
+	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)						{ return GIds.Indexer.IndexTypenameDecimal(Parameter); }
+	static FFlatScopeId			IndexScope(FAnsiStringView Name)					{ return GIds.Indexer.NameScope(FName(Name)); }
+	static FScopeId				IndexNested(FScopeId Outer, FAnsiStringView Name)	{ return GIds.Indexer.NestScope(Outer, FName(Name)); }
+	static FEnumId				IndexEnum(FScopeId Scope, FAnsiStringView Name)		{ return GIds.Indexer.IndexEnum({Scope, GIds.Indexer.MakeTypename(Name)}); }
+	static FStructId			IndexStruct(FScopeId Scope, FAnsiStringView Name)	{ return GIds.Indexer.IndexStruct({Scope, GIds.Indexer.MakeTypename(Name)}); }
+	static FEnumId				IndexEnum(FType Type)								{ return GIds.Indexer.IndexEnum(Type); }
+	static FStructId			IndexStruct(FType Type)								{ return GIds.Indexer.IndexStruct(Type); }
 	UE_API static FScopeId		IndexNested(const UClass* Class);
 	UE_API static FScopeId		IndexNested(const UScriptStruct* Struct);
 
@@ -267,7 +267,7 @@ struct FUEIds
 
 	// No IndexNamespace() to ignore reflected namespace names and match UHT behavior 
 
-	static FIdIndexerBase&		GetIndexer()										{ return GUEIds.Indexer; }
+	static FIdIndexerBase&		GetIndexer()										{ return GIds.Indexer; }
 };
 
 namespace Private
@@ -282,14 +282,14 @@ namespace Private
 // Todo: Profile code bloat vs indexing perf for these caches
 
 template<::UE::CUEnum E>
-FEnumId	NameEnum(TUEId<E>)
+FEnumId	NameEnum(TId<E>)
 {
 	static FEnumId Cache = Private::IndexUEnum(StaticEnum<E>());
 	return Cache;
 }
 
 template<Enumeration E>
-FStructId NameStruct(TUEId<TEnumAsByte<E>>)
+FStructId NameStruct(TId<TEnumAsByte<E>>)
 {	
 	static FStructId Cache = Private::IndexUEnumAsByte(StaticEnum<E>());
 	return Cache;
@@ -297,7 +297,7 @@ FStructId NameStruct(TUEId<TEnumAsByte<E>>)
 
 template<::UE::CUScriptStruct T>
 requires (requires { T::StaticStruct(); }) // Note that NoExportTypes are explicitly named below
-FStructId NameStruct(TUEId<T>)
+FStructId NameStruct(TId<T>)
 {
 	static_assert(std::is_same_v<T, typename T::ThisClass>, "Non-USTRUCT inheriting from USTRUCT need unique name");
 	static FStructId Cache = Private::IndexUStruct(T::StaticStruct());
@@ -306,7 +306,7 @@ FStructId NameStruct(TUEId<T>)
 
 template<::UE::CUObject T>
 requires (requires { T::StaticClass(); })
-FStructId NameStruct(TUEId<T>)
+FStructId NameStruct(TId<T>)
 {
 	static FStructId Cache = Private::IndexUClass(T::StaticClass());
 	return Cache;
@@ -316,44 +316,47 @@ FStructId NameStruct(TUEId<T>)
 // Name Core types in UE id space, set /Script/CoreUObject scope and avoid literal indexing
 
 template<typename T>
-Ness::FStructId NameStruct(TUEId<TObjectPtr<T>>)
+Ness::FStructId NameStruct(TId<TObjectPtr<T>>)
 {
 	static_assert(!sizeof(T), "Unsupported TObjectPtr type");
 	return {};
 }
 
-inline FStructId NameStruct(TUEId<FName>)						{ return GUEIds.Structs.Name; }
-inline FStructId NameStruct(TUEId<FText>)						{ return GUEIds.Structs.Text; }
-inline FStructId NameStruct(TUEId<FGuid>)						{ return GUEIds.Structs.Guid; }
-inline FStructId NameStruct(TUEId<TObjectPtr<UClass>>)			{ return GUEIds.Structs.ClassPtr; }
-inline FStructId NameStruct(TUEId<TObjectPtr<UObject>>)			{ return GUEIds.Structs.ObjectPtr; }
-inline FStructId NameStruct(TUEId<TObjectPtr<UScriptStruct>>)	{ return GUEIds.Structs.ScriptStructPtr; }
-inline FStructId NameStruct(TUEId<FPropertyBagPropertyDesc>)	{ return GUEIds.Structs.PropertyBagPropertyDesc; }
-inline FStructId NameStruct(TUEId<FIntPoint>)					{ return GUEIds.Structs.IntPoint; }
-inline FStructId NameStruct(TUEId<FQuat>)						{ return GUEIds.Structs.Quat; }
-inline FStructId NameStruct(TUEId<FTransform>)					{ return GUEIds.Structs.Transform; }
-inline FStructId NameStruct(TUEId<FVector>)						{ return GUEIds.Structs.Vector; }
-inline FStructId NameStruct(TUEId<FVector4>)					{ return GUEIds.Structs.Vector4; }
-inline FStructId NameStruct(TUEId<FColor>)						{ return GUEIds.Structs.Color; }
-inline FStructId NameStruct(TUEId<FLinearColor>)				{ return GUEIds.Structs.LinearColor; }
+inline FStructId NameStruct(TId<FName>)						{ return GIds.Structs.Name; }
+inline FStructId NameStruct(TId<FText>)						{ return GIds.Structs.Text; }
+inline FStructId NameStruct(TId<FGuid>)						{ return GIds.Structs.Guid; }
+inline FStructId NameStruct(TId<TObjectPtr<UClass>>)		{ return GIds.Structs.ClassPtr; }
+inline FStructId NameStruct(TId<TObjectPtr<UObject>>)		{ return GIds.Structs.ObjectPtr; }
+inline FStructId NameStruct(TId<TObjectPtr<UScriptStruct>>)	{ return GIds.Structs.ScriptStructPtr; }
+inline FStructId NameStruct(TId<FPropertyBagPropertyDesc>)	{ return GIds.Structs.PropertyBagPropertyDesc; }
+inline FStructId NameStruct(TId<FIntPoint>)					{ return GIds.Structs.IntPoint; }
+inline FStructId NameStruct(TId<FQuat>)						{ return GIds.Structs.Quat; }
+inline FStructId NameStruct(TId<FTransform>)				{ return GIds.Structs.Transform; }
+inline FStructId NameStruct(TId<FVector>)					{ return GIds.Structs.Vector; }
+inline FStructId NameStruct(TId<FVector4>)					{ return GIds.Structs.Vector4; }
+inline FStructId NameStruct(TId<FColor>)					{ return GIds.Structs.Color; }
+inline FStructId NameStruct(TId<FLinearColor>)				{ return GIds.Structs.LinearColor; }
 
 template<typename K, typename V>
-inline TType<K, V> NameStruct(TUEId<TPair<K, V>>)				{ return { GUEIds.Scopes.CoreUObject, FTypenameId(GUEIds.Templates.Pair) }; }
+inline TType<K, V> NameStruct(TId<TPair<K, V>>)				{ return { GIds.Scopes.CoreUObject, FTypenameId(GIds.Templates.Pair) }; }
 
 template<typename K, typename V>
-inline TType<K, V> NameStruct(TUEId<TMap<K, V>>)				{ return { GUEIds.Scopes.CoreUObject, FTypenameId(GUEIds.Templates.Map) }; }
+inline TType<K, V> NameStruct(TId<TMap<K, V>>)				{ return { GIds.Scopes.CoreUObject, FTypenameId(GIds.Templates.Map) }; }
 
 template <typename T>
-inline TType<T> NameStruct(TUEId<TSet<T>>)						{ return { GUEIds.Scopes.CoreUObject, FTypenameId(GUEIds.Templates.Set) }; }
+inline TType<T> NameStruct(TId<TSet<T>>)					{ return { GIds.Scopes.CoreUObject, FTypenameId(GIds.Templates.Set) }; }
 
 } // namespace Ness::UE
 namespace Ness
 {
 template <typename T, typename F, typename A>
-inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)			{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)		{ return Ness::UE::GIds.Scopes.CoreUObject; }
 
 template <typename K, typename V, typename A, typename F>
-inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)		{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)	{ return Ness::UE::GIds.Scopes.CoreUObject; }
 } // namespace Ness
+
+template<typename T>
+using TUEId = Ness::UE::TId<T>;
 
 #undef UE_API

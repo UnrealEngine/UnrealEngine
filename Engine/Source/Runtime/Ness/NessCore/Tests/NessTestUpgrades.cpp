@@ -46,7 +46,7 @@ struct FFixture
 	DbgVis::FIdScope Vis;
 };
 
-struct FRuntimeIds
+struct FIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)			{ return GIds.MakeName(Name); }
 	static FMemberId			IndexMember(FAnsiStringView Name)		{ return GIds.NameMember(Name); }
@@ -65,7 +65,7 @@ struct FRuntimeIds
 
 struct FDefaultRuntime
 {
-	using Ids = FRuntimeIds;
+	using Ids = FIds;
 	template<class T> using CustomBindings = TCustomBind<T>;
 
 	static FEnumDeclarations&		GetEnums()			{ return GEnums; }
@@ -230,7 +230,7 @@ public:
 	void						Save(InT&& Object, InT&& Default = {}) 
 	{
 		using T = std::remove_reference_t<InT>;
-		FDualStructId Id = IndexStruct<FRuntimeIds, T>();
+		FDualStructId Id = IndexStruct<FIds, T>();
 		if (!GDeltaDeclarations.Find(Id))
 		{
 			Bind<T>();

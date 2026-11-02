@@ -204,12 +204,12 @@ namespace Ness
 {
 struct FTypedRange;
 template <typename T> struct TTypename;
-inline FScopeId GetUEModule(TTypename<EClassFlags>)				{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<EFunctionFlags>)			{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<EStructFlags>)			{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<EPropertyFlags>)			{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<UEnum::ECppForm>)			{ return Ness::UE::FUEIds::IndexNested(UEnum::StaticClass()); }
-inline FScopeId GetUEModule(TTypename<UEnum::EUnderlyingType>)	{ return Ness::UE::FUEIds::IndexNested(UEnum::StaticClass()); }
+inline FScopeId GetUEModule(TTypename<EClassFlags>)				{ return Ness::UE::GIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<EFunctionFlags>)			{ return Ness::UE::GIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<EStructFlags>)			{ return Ness::UE::GIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<EPropertyFlags>)			{ return Ness::UE::GIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<UEnum::ECppForm>)			{ return Ness::UE::FIds::IndexNested(UEnum::StaticClass()); }
+inline FScopeId GetUEModule(TTypename<UEnum::EUnderlyingType>)	{ return Ness::UE::FIds::IndexNested(UEnum::StaticClass()); }
 } // namespace Ness
 namespace Ness::UE
 {
@@ -599,8 +599,8 @@ template<> struct TCustomBind<UEnum> { using Type = Ness::UE::UEnumBinding; };
 template<> struct TCustomBind<FPropertyBagContainerTypes> { using Type = Ness::UE::FPropertyBagContainerTypesBinding; };
 
 template<> struct TOccupancyOf<FImplementedInterface> : FRequireAll {};
-inline FScopeId GetUEModule(TTypename<FImplementedInterface>) { return Ness::UE::GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FImplementedInterface>) { return Ness::UE::GIds.Scopes.CoreUObject; }
 template<> struct TTypename<Ness::UE::FStructChildProperty> { inline static constexpr std::string_view DeclName = "StructChildProperty"; };
 template<> struct TOccupancyOf<Ness::UE::FStructChildProperty> : FRequireAll {};
-inline FScopeId GetUEModule(TTypename<Ness::UE::FStructChildProperty>) { return Ness::UE::GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<Ness::UE::FStructChildProperty>) { return Ness::UE::GIds.Scopes.CoreUObject; }
 }

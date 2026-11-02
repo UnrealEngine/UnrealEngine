@@ -144,21 +144,21 @@ void SaveSetOverrides(const BindingType& Binding, FMemberBuilder& Dst, const Scr
 
 		if (bIsFullyReplaced)
 		{
-			Dst.AddRange(GUEIds.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+			Dst.AddRange(GIds.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
 		}
 		else
 		{
 			if (typename BindingType::SubSetIterator Removed{ Binding.Layout, *Default, RemoveIds })
 			{
-				Dst.AddRange(GUEIds.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
+				Dst.AddRange(GIds.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
 			}
 			if (typename BindingType::SubSetIterator Inserted{ Binding.Layout, Src, InsertIds })
 			{
-				Dst.AddRange(GUEIds.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
+				Dst.AddRange(GIds.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
 			}
 			if (typename BindingType::SubSetIterator Modified{ Binding.Layout, Src, ModifyIds })
 			{
-				Dst.AddRange(GUEIds.Members.Modify, SaveSome(Modified, Binding.GetItemRange(), Ctx));
+				Dst.AddRange(GIds.Members.Modify, SaveSome(Modified, Binding.GetItemRange(), Ctx));
 			}
 			checkf(!Dst.IsEmpty(), TEXT("SaveSetOverrides called, but found nothing to save"));
 		}
@@ -181,19 +181,19 @@ void AssignSetOverrides(const BindingType& Binding, ScriptType& Dst, FRangeLoadV
 template<typename BindingType, typename ScriptType>
 void LoadDeltaOverrides(const BindingType& Binding, ScriptType& Dst, FOptionalMemberId Name, FRangeLoadView Range, FOverriddenPropertySet* Overrides)
 {
-	if (Name == GUEIds.Members.Insert)
+	if (Name == GIds.Members.Insert)
 	{
 		InsertSetItems(Binding, Dst, Range);
 		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Add);
 	}
-	else if (Name == GUEIds.Members.Remove)
+	else if (Name == GIds.Members.Remove)
 	{
 		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Remove);
 		Binding.Remove(Dst, Range);
 	}
 	else
 	{
-		check(Name == GUEIds.Members.Modify);	
+		check(Name == GIds.Members.Modify);	
 		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Modified);
 	}
 }
@@ -203,7 +203,7 @@ void LoadSetOverrides(const BindingType& Binding, ScriptType& Dst, FStructLoadVi
 {
 	FMemberLoader Members(Src);
 	check(Members.HasMore());
-	if (Members.PeekNameUnchecked() == GUEIds.Members.Assign)
+	if (Members.PeekNameUnchecked() == GIds.Members.Assign)
 	{
 		AssignSetOverrides(Binding, Dst, Members.GrabRange(), Overrides);
 		check(!Members.HasMore());
@@ -238,7 +238,7 @@ struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
 
 	FStructDeclarationPtr Declare(FDeclId Id) const
 	{
-		FMemberId Members[] = { GUEIds.Members.Assign, GUEIds.Members.Remove, GUEIds.Members.Insert, GUEIds.Members.Modify };
+		FMemberId Members[] = { GIds.Members.Assign, GIds.Members.Remove, GIds.Members.Insert, GIds.Members.Modify };
 		FMemberSpec KeysSpec = KeyRange.SpecMember();
 		FMemberSpec PairsSpec = PairRange.SpecMember();
 		return Ness::Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec, PairsSpec} });

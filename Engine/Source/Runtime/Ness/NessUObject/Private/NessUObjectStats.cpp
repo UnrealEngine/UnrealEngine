@@ -60,7 +60,7 @@ void FUObjectPacketReport::Print() const
 		for (FBindId Class : PropertyLessClasses)
 		{
 			UE_LOGFMT(LogNessUObject, Display, "  {Class} - skipped {Count} object(s)",
-				GUEIds.Debug.Print(Class), PropertyLessClassObjectCounts[Class]);
+				GIds.Debug.Print(Class), PropertyLessClassObjectCounts[Class]);
 		}
 		UE_LOGFMT(LogNessUObject, Display, "Save skipped {NumUnbound} object(s) ({NumClasses} unbound property-less classes)",
 			NumPropertyLessObjects, PropertyLessClassObjectCounts.Num());
@@ -83,7 +83,7 @@ void FUObjectPacketReport::Print() const
 		for (FBindId Struct : UnsupportedStructs)
 		{
 			UE_LOGFMT(LogNessUObject, Display, "  {Struct} - {Count} incomplete object(s), e.g. {Example}",
-				GUEIds.Debug.Print(Struct), UnsupportedStructObjectCounts[Struct], UnsupportedStructExampleOwners[Struct]);
+				GIds.Debug.Print(Struct), UnsupportedStructObjectCounts[Struct], UnsupportedStructExampleOwners[Struct]);
 		}
 	}
 

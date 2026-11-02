@@ -30,7 +30,7 @@ inline void MakeBoolOptionalItem(FLoadRangeContext& Ctx, uint32 ItemSize)
 static constexpr std::string_view TrivialOptionalName = "UETrivialOptional";
 template<uint32 ItemSize>
 TTrivialOptionalBinding<ItemSize>::TTrivialOptionalBinding()
-: IItemRangeBinding(GUEIds.Indexer.IndexRangeBindName(ToAnsiView(Concat<TrivialOptionalName, HexString<ItemSize>>)))
+: IItemRangeBinding(GIds.Indexer.IndexRangeBindName(ToAnsiView(Concat<TrivialOptionalName, HexString<ItemSize>>)))
 {}
 
 template<uint32 ItemSize>
@@ -59,7 +59,7 @@ template struct TTrivialOptionalBinding<32>;
 struct FTrivialOptionalBinding : FRefCountedItemRangeBinding
 {
 	const uint32 ItemSize;
-	explicit FTrivialOptionalBinding(uint32 Size) : FRefCountedItemRangeBinding(GUEIds.Ranges.TrivialOptional), ItemSize(Size) {}
+	explicit FTrivialOptionalBinding(uint32 Size) : FRefCountedItemRangeBinding(GIds.Ranges.TrivialOptional), ItemSize(Size) {}
 
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override { ReadBoolOptionalItem(Ctx, ItemSize); }
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override { MakeBoolOptionalItem(Ctx, ItemSize); }
@@ -96,7 +96,7 @@ struct FOptionalBindingBase : FRefCountedItemRangeBinding
 struct FIntrusiveOptionalBinding : FOptionalBindingBase
 {
 	explicit FIntrusiveOptionalBinding(const FProperty* In)
-	: FOptionalBindingBase(In, GUEIds.Ranges.IntrusiveOptional)
+	: FOptionalBindingBase(In, GIds.Ranges.IntrusiveOptional)
 	{}
 
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
@@ -125,7 +125,7 @@ struct FIntrusiveOptionalBinding : FOptionalBindingBase
 struct FNonIntrusiveOptionalBinding : FOptionalBindingBase
 {
 	explicit FNonIntrusiveOptionalBinding(const FProperty* In)
-	: FOptionalBindingBase(In, GUEIds.Ranges.NonIntrusiveOptional)
+	: FOptionalBindingBase(In, GIds.Ranges.NonIntrusiveOptional)
 	{}
 
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override

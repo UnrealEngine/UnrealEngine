@@ -170,7 +170,7 @@ static void RestoreStruct(const UStruct* Struct,
 		{
 			FMemberType Type = It.PeekType();
 
-			FName MemberFName = GUEIds.Indexer.ResolveName(Name.Get().Id).ToName();
+			FName MemberFName = GIds.Indexer.ResolveName(Name.Get().Id).ToName();
 			checkSlow(MemberFName != NAME_None);
 
 			if (FProperty* Property = Struct->FindPropertyByName(MemberFName))

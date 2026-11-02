@@ -47,7 +47,7 @@ class FSchemasBuilder
 {
 public:
 
-	UE_API FSchemasBuilder(const FIds& Names, const IDeclarations& Types, FScratchAllocator& InScratch, ESchemaFormat InFormat);
+	UE_API FSchemasBuilder(const FRuntimeIds& Names, const IDeclarations& Types, FScratchAllocator& InScratch, ESchemaFormat InFormat);
 	UE_API ~FSchemasBuilder();
 
 	UE_API FEnumSchemaBuilder&					NoteEnum(FEnumId Id);
@@ -56,14 +56,14 @@ public:
 	UE_API FBuiltSchemas						Build();
 	
 	FScratchAllocator&							GetScratch() const { return Scratch; }
-	const FIds&									GetIds() const { return Ids; }
+	const FRuntimeIds&							GetIds() const { return Ids; }
 	FDebugIds									GetDebug() const { return Debug; }
 
 private:
 	const IDeclarations&						Declarations;
 	TSet<FStructId>								StructIndices;
 	TSet<FEnumId>								EnumIndices;
-	const FIds&									Ids;
+	const FRuntimeIds&							Ids;
 	ESchemaFormat								Format;
 	TPagedArray<FStructSchemaBuilder, 4096>		Structs;		// TPagedArray for stable references
 	TPagedArray<FEnumSchemaBuilder, 4096>		Enums;			// TPagedArray for stable references

@@ -275,16 +275,16 @@ static void StringifyUObjectToJsonFile(const UObject* Object)
 
 struct FMemoryPropertyBatch
 {
-	template<typename T> using Tag = TUEId<T>;
+	template<typename T> using Tag = TId<T>;
 
 	static FSoleMemberSpec Spec(Tag<FName>, FDeclId Id)
 	{
-		return {Id, GUEIds.Members.Id, Specify<uint64>()};
+		return {Id, GIds.Members.Id, Specify<uint64>()};
 	}
 
 	static void Save(FMemberBuilder& Out, FName In, const FSaveContext&)
 	{
-		Out.Add(GUEIds.Members.Id, FSensitiveName(In).ToUnstableInt());
+		Out.Add(GIds.Members.Id, FSensitiveName(In).ToUnstableInt());
 	}
 
 	static void Load(FName& Out, FStructLoadView In)
@@ -294,13 +294,13 @@ struct FMemoryPropertyBatch
 
 	static FSoleMemberSpec Spec(Tag<FObjectHandle>, FDeclId Id)
 	{
-		return {Id, GUEIds.Members.Id, Specify<uint64>()};
+		return {Id, GIds.Members.Id, Specify<uint64>()};
 	}
 
 	static void Save(FMemberBuilder& Out, FObjectHandle In, const FSaveContext&)
 	{
 		static_assert(sizeof(In) == sizeof(uint64));
-		Out.Add(GUEIds.Members.Id, reinterpret_cast<const uint64&>(In));
+		Out.Add(GIds.Members.Id, reinterpret_cast<const uint64&>(In));
 	}
 	
 	static constexpr void Plan(Tag<FObjectHandle>, FMemcpyLoadPlan& Out)
@@ -316,7 +316,7 @@ struct FMemoryPropertyBatch
 	static void Save(FMemberBuilder& Out, TObjectPtr<const UScriptStruct> In, const FSaveContext&)
 	{
 		static_assert(sizeof(In) == sizeof(uint64));
-		Out.Add(GUEIds.Members.Id, reinterpret_cast<const uint64&>(In));
+		Out.Add(GIds.Members.Id, reinterpret_cast<const uint64&>(In));
 	}
 
 	static constexpr void Plan(Tag<TObjectPtr<const UScriptStruct>>, FMemcpyLoadPlan& Out)
@@ -326,13 +326,13 @@ struct FMemoryPropertyBatch
 
 	static FSoleMemberSpec Spec(Tag<FWeakObjectPtr>, FDeclId Id)
 	{
-		return {Id, GUEIds.Members.Id, Specify<uint64>()};
+		return {Id, GIds.Members.Id, Specify<uint64>()};
 	}
 
 	static void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext&)
 	{
 		// Save the resolved UObject* as a single uint64
-		Out.Add(GUEIds.Members.Id, reinterpret_cast<uint64>(In.Get(true)));
+		Out.Add(GIds.Members.Id, reinterpret_cast<uint64>(In.Get(true)));
 	}
 
 	static void Load(FWeakObjectPtr& Out, FStructLoadView In)
@@ -344,13 +344,13 @@ struct FMemoryPropertyBatch
 
 	static FSoleMemberSpec Spec(Tag<FSoftObjectPtr>, FDeclId Id)
 	{
-		return {Id, GUEIds.Members.Id, FMemberSpec(GUEIds.Structs.SoftObjectPath)};
+		return {Id, GIds.Members.Id, FMemberSpec(GIds.Structs.SoftObjectPath)};
 	}
 
 	static void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
 	{
-		FBuiltStruct* SoftPath = SaveStruct(&In.GetUniqueID(), GUEIds.Structs.SoftObjectPath, Ctx);
-		Out.AddStruct(GUEIds.Members.Id, GUEIds.Structs.SoftObjectPath, SoftPath);
+		FBuiltStruct* SoftPath = SaveStruct(&In.GetUniqueID(), GIds.Structs.SoftObjectPath, Ctx);
+		Out.AddStruct(GIds.Members.Id, GIds.Structs.SoftObjectPath, SoftPath);
 	}
 
 	static void Load(FSoftObjectPtr& Out, FStructLoadView In)
@@ -361,13 +361,13 @@ struct FMemoryPropertyBatch
 	
 	static FSoleMemberSpec Spec(Tag<FLazyObjectPtr>, FDeclId Id)
 	{
-		return {Id, GUEIds.Members.Id, FMemberSpec(GUEIds.Structs.Guid)};
+		return {Id, GIds.Members.Id, FMemberSpec(GIds.Structs.Guid)};
 	}
 	
 	static void Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
 	{
-		FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GUEIds.Structs.Guid, Ctx);
-		Out.AddStruct(GUEIds.Members.Id, GUEIds.Structs.Guid, Guid);
+		FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GIds.Structs.Guid, Ctx);
+		Out.AddStruct(GIds.Members.Id, GIds.Structs.Guid, Guid);
 	}
 
 	static void Load(FLazyObjectPtr& Out, FStructLoadView In)
@@ -408,7 +408,7 @@ public:
 	{
 		// Build partial schemas and save their runtime ids on the side
 		const FBindDeclarations Types(GUE.Enums, Bindings);
-		FSchemasBuilder SchemaBuilders(GUEIds.Indexer, Types, Scratch, ESchemaFormat::InMemoryNames);
+		FSchemasBuilder SchemaBuilders(GIds.Indexer, Types, Scratch, ESchemaFormat::InMemoryNames);
 		for (const FSavedObject& Object : SavedObjects)
 		{
 			SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
@@ -416,7 +416,7 @@ public:
 		FBuiltSchemas Schemas = SchemaBuilders.Build();
 		OutRuntimeIds = ExtractRuntimeIds(Schemas);
 
-		FWriter Writer(GUEIds.Indexer, Types, Schemas, ESchemaFormat::InMemoryNames);
+		FWriter Writer(GIds.Indexer, Types, Schemas, ESchemaFormat::InMemoryNames);
 		TArray64<uint8> Dest;
 		FUObjectPacketBuilder Builder(Dest);
 		Write(Writer, Builder);
@@ -646,7 +646,7 @@ struct FInstance
 
 		const UClass* EffectiveClass = FindEffectiveClass(Class);
 		checkf(EffectiveClass, TEXT("Memory roundtrip objects are expected to have passed the IncludeObject check"));
-		Id = GUEIds.Indexer.IndexBindId(IndexType(EffectiveClass));
+		Id = GIds.Indexer.IndexBindId(IndexType(EffectiveClass));
 	}
 };
 
@@ -924,7 +924,7 @@ public:
 		}
 		else
 		{
-			BatchIds = MakeUnique<FMemoryBatchIds>(Batch, GUEIds.Indexer);
+			BatchIds = MakeUnique<FMemoryBatchIds>(Batch, GIds.Indexer);
 		}
 	}
 
@@ -1446,7 +1446,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 				check((GatherMode == EDiffGather::All) || (DiffSet.Num() == 1));
 
 				GTpsDiff.Instances.Add(&Instance);
-				PrintDiffs(/* out */ TpsDiffs, GUEIds.Indexer, DiffSet.Array());
+				PrintDiffs(/* out */ TpsDiffs, GIds.Indexer, DiffSet.Array());
 
 				IgnoreDiffMap.Add(Instance.Orig, MoveTemp(DiffSet));
 
@@ -1465,7 +1465,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 				//bool bOT = DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ TmpCtx);
 				//bool bOP = DiffStructs(Instance.Id, Instance.Orig, Instance.Ness, /* in-out */ TmpCtx);
 				//TUtf8StringBuilder<256> TmpDiff;
-				//PrintDiff(/* out */ TmpDiff, TmpCtx.Out, GUEIds.Indexer);
+				//PrintDiff(/* out */ TmpDiff, TmpCtx.Out, GIds.Indexer);
 			}
 		}
 		GTpsDiff.Str = TpsDiffs.GetData();
@@ -1531,7 +1531,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 				{
 					NessDiffPaths.Append("\n");
 					GNessDiff.Instances.Add(&Instance);
-					PrintDiffs(/* out */ NessDiffPaths, GUEIds.Indexer, Diffs.Array());
+					PrintDiffs(/* out */ NessDiffPaths, GIds.Indexer, Diffs.Array());
 
 					//Batch.Reload(Instance.UPS, &Instance - Instances.GetData());
 					NessDiffPaths.Append(" in ");
@@ -1592,7 +1592,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 				check((GatherMode == EDiffGather::All) || (DiffSet.Num() == 1));
 
 				GUpsDiff.Instances.Add(&Instance);
-				PrintDiffs(/* out */ UpsDiffs, GUEIds.Indexer, DiffSet.Array());
+				PrintDiffs(/* out */ UpsDiffs, GIds.Indexer, DiffSet.Array());
 				
 				DiffCtx.Reset();
 				UpsDiffs.Append(" in ");
@@ -1780,12 +1780,12 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 		{
 			if(const UStruct* Struct = Cast<UStruct>(Object))
 			{
-				FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Struct));
+				FBindId Id = GIds.Indexer.IndexBindId(IndexType(Struct));
 				DropStruct(Id, Struct);
 			}
 			else if (const UEnum* Enum = Cast<UEnum>(Object))
 			{
-				FEnumId Id = GUEIds.Indexer.IndexEnum(IndexType(Enum));
+				FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Enum));
 				DropEnum(Id, Enum);
 			}
 			return true;

@@ -140,7 +140,7 @@ static void SaveSchemaBoundStructOverrides(FMemberBuilder& Out, const void* Stru
 				}
 				else
 				{
-					FName MemberFName = GUEIds.Indexer.ResolveName(Name.Id).ToName();
+					FName MemberFName = GIds.Indexer.ResolveName(Name.Id).ToName();
 					SubOverride = FindSubOverride(Override, MemberFName);
 				}
 

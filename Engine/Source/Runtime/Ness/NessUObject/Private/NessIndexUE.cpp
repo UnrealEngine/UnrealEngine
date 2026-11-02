@@ -220,29 +220,29 @@ static FScopeId IndexOuterScope(const UObject* Object)
 	TArray<FFlatScopeId, TInlineAllocator<64>> ReversedOuters;
 	for (const UObject* Outer = Object; Outer; Outer = Outer->GetOuter())
 	{
-		ReversedOuters.Add(GUEIds.Indexer.NameScope(Outer->GetFName()));
+		ReversedOuters.Add(GIds.Indexer.NameScope(Outer->GetFName()));
 	}
-	return GUEIds.Indexer.NestReversedScopes(ReversedOuters);
+	return GIds.Indexer.NestReversedScopes(ReversedOuters);
 }
 
 FType IndexType(const UField* Field)
 {
-	return { IndexOuterScope(Field->GetOuter()), GUEIds.Indexer.MakeTypename(Field->GetFName()) };
+	return { IndexOuterScope(Field->GetOuter()), GIds.Indexer.MakeTypename(Field->GetFName()) };
 }
 
 // Index nested structs/enums, e.g. UEnum::ECppCorm
 static FScopeId IndexNestedScope(const UField* Field)
 {
 	FType Type = IndexType(Field);
-	return GUEIds.Indexer.NestScope(Type.Scope, Type.Name.AsConcrete().Id);
+	return GIds.Indexer.NestScope(Type.Scope, Type.Name.AsConcrete().Id);
 }
 
-FScopeId FUEIds::IndexNested(const UClass* Class)
+FScopeId FIds::IndexNested(const UClass* Class)
 {
 	return IndexNestedScope(Class);
 }
 
-FScopeId FUEIds::IndexNested(const UScriptStruct* Struct)
+FScopeId FIds::IndexNested(const UScriptStruct* Struct)
 {
 	return IndexNestedScope(Struct);
 }
@@ -251,22 +251,22 @@ namespace Private
 {
 	FEnumId IndexUEnum(const UEnum* Enum)
 	{
-		return FUEIds::IndexEnum(IndexType(Enum));
+		return FIds::IndexEnum(IndexType(Enum));
 	}
 
 	FStructId IndexUEnumAsByte(const UEnum* Enum)
 	{
-		return FUEIds::IndexStruct(IndexType(Enum));
+		return FIds::IndexStruct(IndexType(Enum));
 	}
 
 	FStructId IndexUStruct(const UScriptStruct* Struct)
 	{
-		return FUEIds::IndexStruct(IndexType(Struct));
+		return FIds::IndexStruct(IndexType(Struct));
 	}
 
 	FStructId IndexUClass(const UClass* Class)
 	{
-		return FUEIds::IndexStruct(IndexType(Class));
+		return FIds::IndexStruct(IndexType(Class));
 	}
 
 } // namespace Private

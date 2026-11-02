@@ -34,7 +34,7 @@ FLinkerPropertyBatch::FLinkerPropertyBatch(FLinkerLoad& InLinkerLoad)
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FName>, FDeclId Id)
 {
-	return {Id, GUEIds.Members.Id, Specify<uint64>()};
+	return {Id, GIds.Members.Id, Specify<uint64>()};
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, FName In, const FSaveContext&)
@@ -52,7 +52,7 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, FName In, const FSaveContex
 	{
 		Id = ((uint64(Number) << 32) | Index);
 	}
-	Out.Add(GUEIds.Members.Id, Id);
+	Out.Add(GIds.Members.Id, Id);
 }
 
 void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
@@ -75,7 +75,7 @@ void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FObjectHandle>, FDeclId Id)
 {
-	return {Id, GUEIds.Members.Id, Specify<int32>()};
+	return {Id, GIds.Members.Id, Specify<int32>()};
 }
 
 int32 FLinkerPropertyBatch::MapObject(const UObject* Object) const
@@ -111,7 +111,7 @@ UObject* FLinkerPropertyBatch::ResolveObject(int32 Idx) const
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
 {
-	Out.Add(GUEIds.Members.Id, MapObject(FObjectPtr(In).Get()));
+	Out.Add(GIds.Members.Id, MapObject(FObjectPtr(In).Get()));
 }
 
 void FLinkerPropertyBatch::Load(FObjectHandle& Out, FStructLoadView In)
@@ -139,7 +139,7 @@ const UPropertyBag* FLinkerPropertyBatch::ResolvePropertyBag(int32 Idx) const
 FStructSpec FLinkerPropertyBatch::Spec(Tag<TObjectPtr<const UScriptStruct>>, FDeclId Id)
 {
 	// Use same 'Id' member as ObjectPtr and ClassPtr for a normal export/import reference
-	static const FMemberId		Names[] = { GUEIds.Members.Id, GUEIds.Members.PropertyBag };
+	static const FMemberId		Names[] = { GIds.Members.Id, GIds.Members.PropertyBag };
 	static const FMemberSpec	Types[] = { Specify<int32>(), Specify<int32>() };
 	return { Id, NoId, 0, EMemberPresence::AllowSparse, Names, Types };
 }
@@ -148,11 +148,11 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, TObjectPtr<const UScriptStr
 {
 	if (const UPropertyBag* PropertyBag = Cast<UPropertyBag>(In.Get()))
 	{
-		Out.Add(GUEIds.Members.PropertyBag, MapPropertyBag(PropertyBag));
+		Out.Add(GIds.Members.PropertyBag, MapPropertyBag(PropertyBag));
 	}
 	else
 	{
-		Out.Add(GUEIds.Members.Id, MapObject(In.Get()));
+		Out.Add(GIds.Members.Id, MapObject(In.Get()));
 	}
 }
 
@@ -160,7 +160,7 @@ void FLinkerPropertyBatch::Load(TObjectPtr<const UScriptStruct>& Out, FStructLoa
 {
 	FMemberLoader It(In);
 	checkSlow(It.HasMore()); // Sparse without a default struct
-	const bool bPropertyBag = It.PeekName() == GUEIds.Members.PropertyBag;
+	const bool bPropertyBag = It.PeekName() == GIds.Members.PropertyBag;
 	const int32 Index = It.GrabLeaf().AsS32();
 	Out = bPropertyBag ? ResolvePropertyBag(Index) : Cast<UScriptStruct>(ResolveObject(Index));
 }
@@ -185,7 +185,7 @@ void FLinkerPropertyBatch::Load(FWeakObjectPtr& Out, FStructLoadView In)
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FSoftObjectPath>, FDeclId Id)
 {
-	return {Id, GUEIds.Members.Id, Specify<int32>()};
+	return {Id, GIds.Members.Id, Specify<int32>()};
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx)
@@ -198,7 +198,7 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPath& In, 
 	{
 		UE_LOGFMT(LogNessUObject, Warning, "SoftObjectPath {Path} is not mapped.", In);
 	}
-	Out.Add(GUEIds.Members.Id, Idx);
+	Out.Add(GIds.Members.Id, Idx);
 }
 
 void FLinkerPropertyBatch::Load(FSoftObjectPath& Out, FStructLoadView In)
@@ -235,13 +235,13 @@ void FLinkerPropertyBatch::Load(FSoftObjectPtr& Out, FStructLoadView In)
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FLazyObjectPtr>, FDeclId Id)
 {
-	return {Id, GUEIds.Members.Id, FMemberSpec(GUEIds.Structs.Guid)};
+	return {Id, GIds.Members.Id, FMemberSpec(GIds.Structs.Guid)};
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
 {
-	FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GUEIds.Structs.Guid, Ctx);
-	Out.AddStruct(GUEIds.Members.Id, GUEIds.Structs.Guid, Guid);
+	FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GIds.Structs.Guid, Ctx);
+	Out.AddStruct(GIds.Members.Id, GIds.Structs.Guid, Guid);
 }
 
 void FLinkerPropertyBatch::Load(FLazyObjectPtr& Out, FStructLoadView In)

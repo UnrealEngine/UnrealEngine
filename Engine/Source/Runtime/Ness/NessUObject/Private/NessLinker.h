@@ -74,7 +74,7 @@ private:
 // Saves the property types that reference linker tables as indices into those tables and resolves them on load
 struct FLinkerPropertyBatch
 {
-	template<typename T> using Tag = TUEId<T>;
+	template<typename T> using Tag = TId<T>;
 
 	explicit FLinkerPropertyBatch() = default;
 	explicit FLinkerPropertyBatch(const FLinkerSave& InLinkerSave);

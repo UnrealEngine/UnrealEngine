@@ -17,5 +17,5 @@
 // Todo: Handle Name-Spec pairs and interleaving of custom members with schema members.
 #define UE_CUSTOM_BIND_MEMBERS(T, ...) \
 	using Type = T; \
-	using Ids = FUEIds; \
+	using Ids = FIds; \
 	_NESS_CUSTOM_BIND_MEMBERS(_NESS_NUM_ARGS(__VA_ARGS__), __VA_ARGS__) \

@@ -50,8 +50,8 @@ struct FParameterBinding : FMemberBinding
 
 inline FStructId IndexParametricUEStruct(FScopeId Scope, FConcreteTypenameId Template, TConstArrayView<FType> Params)
 {
-	FTypenameId Instantiation(GUEIds.Indexer.MakeParametricTypeId(Template, Params));
-	return GUEIds.Indexer.IndexStruct({ Scope, Instantiation });
+	FTypenameId Instantiation(GIds.Indexer.MakeParametricTypeId(Template, Params));
+	return GIds.Indexer.IndexStruct({ Scope, Instantiation });
 }
 
 inline FSplitStructId IndexSplitParametricUEStruct(FScopeId Scope, FConcreteTypenameId Template, TConstArrayView<FType> BindParams, TConstArrayView<FType> DeclParams)
@@ -545,8 +545,8 @@ struct TPairRangeSerializer : public FStructRangeSerializer
 		// todo: temp solution to disable delta serialization until we extend SaveMember API
 		FSaveContext NoDefaults(Ctx);
 		NoDefaults.Defaults = nullptr;
-		SaveMember(Builder, Pair,				GUEIds.Members.Key,	NoDefaults, KeyMemberBinding);
-		SaveMember(Builder, Pair + ValueOffset,	GUEIds.Members.Value,	Ctx,		ValueMemberBinding);
+		SaveMember(Builder, Pair,				GIds.Members.Key,	NoDefaults, KeyMemberBinding);
+		SaveMember(Builder, Pair + ValueOffset,	GIds.Members.Value,	Ctx,		ValueMemberBinding);
 		return Builder.BuildAndReset(Ctx.Scratch, Declaration, Ctx.GetDebug());
 	}
 };
@@ -686,16 +686,16 @@ void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptT
 {
 	if (!Default)
 	{
-		Dst.AddRange(GUEIds.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+		Dst.AddRange(GIds.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
 	}
 	else if (Default->IsEmpty())
 	{
 		checkf(!Src.IsEmpty(), TEXT("SaveSetDelta call with default implies a diff, but both were empty"));
-		Dst.AddRange(GUEIds.Members.Insert, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+		Dst.AddRange(GIds.Members.Insert, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
 	}
 	else if (Src.IsEmpty())
 	{
-		Dst.AddRange(GUEIds.Members.Remove, SaveAll(*Default, Binding.Layout, Binding.GetKeyRange(), Ctx));
+		Dst.AddRange(GIds.Members.Remove, SaveAll(*Default, Binding.Layout, Binding.GetKeyRange(), Ctx));
 	}
 	else // Neither are empty
 	{
@@ -706,7 +706,7 @@ void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptT
 		}
 		if (typename BindingType::SubSetIterator Removed{Binding.Layout, *Default, RemoveIds})
 		{
-			Dst.AddRange(GUEIds.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
+			Dst.AddRange(GIds.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
 		}
 
 		TBitArray<> InsertIds(false, Src.GetMaxIndex());
@@ -716,7 +716,7 @@ void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptT
 		}
 		if (typename BindingType::SubSetIterator Inserted{Binding.Layout, Src, InsertIds})
 		{
-			Dst.AddRange(GUEIds.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
+			Dst.AddRange(GIds.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
 		}
 		
 		checkf(!Dst.IsEmpty(), TEXT("SaveSetDelta call with default implies a diff, but found nothing to remove or insert"));
@@ -743,23 +743,23 @@ void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView S
 {
 	FMemberLoader Members(Src);
 	FOptionalMemberId Name = Members.PeekName();
-	if (Name == GUEIds.Members.Assign)
+	if (Name == GIds.Members.Assign)
 	{
 		Binding.DestroyAll(Dst);
 		Dst.Empty(Dst.Max(), Binding.Layout);
 		Binding.AssignEmpty(Dst, Members.GrabRange());
 	}
-	else if (Name == GUEIds.Members.Insert)
+	else if (Name == GIds.Members.Insert)
 	{
 		InsertSetItems(Binding, Dst, Members.GrabRange());
 	}
-	else if (Name == GUEIds.Members.Remove)
+	else if (Name == GIds.Members.Remove)
 	{
 		Binding.Remove(Dst, Members.GrabRange());
 
 		if (Members.HasMore())
 		{
-			check(Members.PeekNameUnchecked() == GUEIds.Members.Insert);
+			check(Members.PeekNameUnchecked() == GIds.Members.Insert);
 			InsertSetItems(Binding, Dst, Members.GrabRange());
 		}
 	}

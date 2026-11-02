@@ -14,7 +14,7 @@
 namespace Ness
 {
 
-static FString PrintMemberDeclaration(const FIds& Ids, FMemberDeclaration Member)
+static FString PrintMemberDeclaration(const FRuntimeIds& Ids, FMemberDeclaration Member)
 {
 	TUtf8StringBuilder<256> Utf8SchemaStr;
 	PrintMemberDeclaration(Utf8SchemaStr, Ids, Member);
@@ -75,7 +75,7 @@ struct FEnumSchemaBuilder
 
 //////////////////////////////////////////////////////////////////////////
 
-FSchemasBuilder::FSchemasBuilder(const FIds& Names, const IDeclarations& Types, FScratchAllocator& InScratch, ESchemaFormat InFormat)
+FSchemasBuilder::FSchemasBuilder(const FRuntimeIds& Names, const IDeclarations& Types, FScratchAllocator& InScratch, ESchemaFormat InFormat)
 : Declarations(Types)
 , Ids(Names)
 , Format(InFormat)

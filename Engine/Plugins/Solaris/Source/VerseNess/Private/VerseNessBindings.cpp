@@ -63,16 +63,16 @@ void FRuntimeTypeKindBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, F
 		// Irreducible kinds: the struct id alone identifies the type.
 		break;
 	case EKind::Reference:
-		AddTypeDescriptorMember(Dst, GUEIds.Members.Type, static_cast<const FRuntimeTypeReference*>(Type)->GetValueType(), TypeIds, Ctx);
+		AddTypeDescriptorMember(Dst, GIds.Members.Type, static_cast<const FRuntimeTypeReference*>(Type)->GetValueType(), TypeIds, Ctx);
 		break;
 	case EKind::Array:
-		AddTypeDescriptorMember(Dst, GUEIds.Members.Type, static_cast<const FRuntimeTypeArray*>(Type)->GetElementType(), TypeIds, Ctx);
+		AddTypeDescriptorMember(Dst, GIds.Members.Type, static_cast<const FRuntimeTypeArray*>(Type)->GetElementType(), TypeIds, Ctx);
 		break;
 	case EKind::Map:
 	{
 		const FRuntimeTypeMap* MapType = static_cast<const FRuntimeTypeMap*>(Type);
-		AddTypeDescriptorMember(Dst, GUEIds.Members.Key, MapType->GetKeyType(), TypeIds, Ctx);
-		AddTypeDescriptorMember(Dst, GUEIds.Members.Value, MapType->GetValueType(), TypeIds, Ctx);
+		AddTypeDescriptorMember(Dst, GIds.Members.Key, MapType->GetKeyType(), TypeIds, Ctx);
+		AddTypeDescriptorMember(Dst, GIds.Members.Value, MapType->GetValueType(), TypeIds, Ctx);
 		break;
 	}
 	default:
@@ -155,24 +155,24 @@ static FBindId PayloadStructIdForType(const FRuntimeType& Type, const FVerseValu
 
 	switch (Type.Kind)
 	{
-	case EKind::Dynamic:		return GUEIds.VersePrimitiveIds.Dynamic;
-	case EKind::Logic:			return GUEIds.VersePrimitiveIds.Logic;
-	case EKind::Float:			return GUEIds.VersePrimitiveIds.Float;
-	case EKind::Char8:			return GUEIds.VersePrimitiveIds.Char8;
-	case EKind::Char32:			return GUEIds.VersePrimitiveIds.Char32;
-	case EKind::Int64:			return GUEIds.VersePrimitiveIds.Int64;
-	case EKind::Rational:		return GUEIds.VersePrimitiveIds.Rational;
-	case EKind::String:			return GUEIds.VersePrimitiveIds.String;
-	case EKind::Name:			return GUEIds.Structs.Name;
-	case EKind::Class:			return GUEIds.Structs.ClassPtr;
-	case EKind::Object:			return GUEIds.Structs.ObjectPtr;
+	case EKind::Dynamic:		return GIds.VersePrimitiveIds.Dynamic;
+	case EKind::Logic:			return GIds.VersePrimitiveIds.Logic;
+	case EKind::Float:			return GIds.VersePrimitiveIds.Float;
+	case EKind::Char8:			return GIds.VersePrimitiveIds.Char8;
+	case EKind::Char32:			return GIds.VersePrimitiveIds.Char32;
+	case EKind::Int64:			return GIds.VersePrimitiveIds.Int64;
+	case EKind::Rational:		return GIds.VersePrimitiveIds.Rational;
+	case EKind::String:			return GIds.VersePrimitiveIds.String;
+	case EKind::Name:			return GIds.Structs.Name;
+	case EKind::Class:			return GIds.Structs.ClassPtr;
+	case EKind::Object:			return GIds.Structs.ObjectPtr;
 #if WITH_VERSE_BPVM
-	case EKind::Function:		return GUEIds.VersePrimitiveIds.Function;
+	case EKind::Function:		return GIds.VersePrimitiveIds.Function;
 #endif
 	// A reference holds raw in-memory pointers that can't be serialized, so it binds to the
 	// existing FReferencePropertyBinding (empty save / null load), collapsing all referent
 	// types to one struct.
-	case EKind::Reference:		return GUEIds.VersePrimitiveIds.ReferencePropertyValue;
+	case EKind::Reference:		return GIds.VersePrimitiveIds.ReferencePropertyValue;
 	case EKind::Array:
 	case EKind::Map:			return WrapperIds.Items;
 	default: break;
@@ -253,10 +253,10 @@ static FTypedRange SaveMapPairs(const FRuntimeTypeMap& Type, const void* Data, c
 			{
 				const uint8* PairData = static_cast<const uint8*>(Map->GetData(Idx, Layout));
 				FBuiltPayload Key = SaveValuePayload(Type.GetKeyType(), PairData, WrapperIds, Ctx);
-				Pair.AddStruct(GUEIds.Members.Key, Key.Id, Key.Struct);
+				Pair.AddStruct(GIds.Members.Key, Key.Id, Key.Struct);
 				FBuiltPayload Value = SaveValuePayload(Type.GetValueType(), PairData + Layout.ValueOffset, WrapperIds, Ctx);
-				Pair.AddStruct(GUEIds.Members.Value, Value.Id, Value.Struct);
-				Saver.AddItem(Pair.BuildAndReset(Ctx.Scratch, PairDeclaration, GUEIds.Debug));
+				Pair.AddStruct(GIds.Members.Value, Value.Id, Value.Struct);
+				Saver.AddItem(Pair.BuildAndReset(Ctx.Scratch, PairDeclaration, GIds.Debug));
 			}
 		}
 		Out = Saver.Finalize(RangeMember);
@@ -275,14 +275,14 @@ static FBuiltPayload SaveValuePayload(const FRuntimeType& Type, const void* Data
 	case EKind::Array:
 	{
 		FMemberBuilder Elements;
-		Elements.AddRange(GUEIds.Members.Items, SaveArrayElements(static_cast<const FRuntimeTypeArray&>(Type), Data, WrapperIds, Ctx));
-		return { Id, Elements.BuildAndReset(Ctx.Scratch, GetWrapperDeclaration(Id), GUEIds.Debug) };
+		Elements.AddRange(GIds.Members.Items, SaveArrayElements(static_cast<const FRuntimeTypeArray&>(Type), Data, WrapperIds, Ctx));
+		return { Id, Elements.BuildAndReset(Ctx.Scratch, GetWrapperDeclaration(Id), GIds.Debug) };
 	}
 	case EKind::Map:
 	{
 		FMemberBuilder Pairs;
-		Pairs.AddRange(GUEIds.Members.Items, SaveMapPairs(static_cast<const FRuntimeTypeMap&>(Type), Data, WrapperIds, Ctx));
-		return { Id, Pairs.BuildAndReset(Ctx.Scratch, GetWrapperDeclaration(Id), GUEIds.Debug) };
+		Pairs.AddRange(GIds.Members.Items, SaveMapPairs(static_cast<const FRuntimeTypeMap&>(Type), Data, WrapperIds, Ctx));
+		return { Id, Pairs.BuildAndReset(Ctx.Scratch, GetWrapperDeclaration(Id), GIds.Debug) };
 	}
 	default:
 		// Irreducible kinds and script structs save through their bound struct schema.
@@ -438,16 +438,16 @@ static FStructDeclarationPtr DeclareDescriptorStruct(FRuntimeType::EKind Kind, F
 	case EKind::Option:
 	case EKind::Reference:
 	case EKind::Array:
-		return Declare(FSoleMemberSpec(Id, GUEIds.Members.Type, FMemberSpec(SpecDynamicStruct)));
+		return Declare(FSoleMemberSpec(Id, GIds.Members.Type, FMemberSpec(SpecDynamicStruct)));
 	case EKind::Map:
 		return Declare({ Id, NoId, 0, EMemberPresence::RequireAll,
-						 { GUEIds.Members.Key, GUEIds.Members.Value },
+						 { GIds.Members.Key, GIds.Members.Value },
 						 { FMemberSpec(SpecDynamicStruct), FMemberSpec(SpecDynamicStruct) } });
 	case EKind::Tuple:
-		return Declare(FSoleMemberSpec(Id, GUEIds.Members.Params, DefaultRangeOf(FMemberSpec(SpecDynamicStruct))));
+		return Declare(FSoleMemberSpec(Id, GIds.Members.Params, DefaultRangeOf(FMemberSpec(SpecDynamicStruct))));
 	case EKind::Struct:
 	case EKind::Enumeration:
-		return Declare(FSoleMemberSpec(Id, GUEIds.Members.Object, FMemberSpec(FDeclId(GUEIds.Structs.ObjectPtr))));
+		return Declare(FSoleMemberSpec(Id, GIds.Members.Object, FMemberSpec(FDeclId(GIds.Structs.ObjectPtr))));
 	}
 
 	checkf(false, TEXT("Unknown Verse runtime type kind %u"), static_cast<__underlying_type(FRuntimeType::EKind)>(Kind));
@@ -468,25 +468,25 @@ FVerseRuntimeTypeBindingScope::FVerseRuntimeTypeBindingScope(const FVerseRuntime
 	// instance's range schema carries the actual item id - the element payload id for arrays and
 	// MapPair for maps. Loading never dispatches on the wrapper id, only on the descriptor's kind.
 	GUE.Customs.BindStruct(WrapperIds.Items, WrapperBinding,
-		Declare(FSoleMemberSpec(WrapperIds.Items, GUEIds.Members.Items, DefaultRangeOf(FMemberSpec(SpecDynamicStruct)))), {});
+		Declare(FSoleMemberSpec(WrapperIds.Items, GIds.Members.Items, DefaultRangeOf(FMemberSpec(SpecDynamicStruct)))), {});
 
 	GUE.Customs.BindStruct(WrapperIds.MapPair, WrapperBinding,
 		Declare({ WrapperIds.MapPair, NoId, 0, EMemberPresence::RequireAll,
-				  { GUEIds.Members.Key, GUEIds.Members.Value },
+				  { GIds.Members.Key, GIds.Members.Value },
 				  { FMemberSpec(SpecDynamicStruct), FMemberSpec(SpecDynamicStruct) } }), {});
 
 	// Finally bind FDynamicallyTypedValue itself.
-	const FDualStructId DynamicId = GUEIds.VersePrimitiveIds.Dynamic;
+	const FDualStructId DynamicId = GIds.VersePrimitiveIds.Dynamic;
 	GUE.Customs.BindStruct(DynamicId, DynamicallyTypedValueBinding,
 		Declare({ DynamicId, NoId, 0, EMemberPresence::AllowSparse,
-				  { GUEIds.Members.Type, GUEIds.Members.Value },
+				  { GIds.Members.Type, GIds.Members.Value },
 				  { FMemberSpec(SpecDynamicStruct),				// Runtime type descriptor.
 					FMemberSpec(SpecDynamicStruct) } }), {});	// Self-contained payload struct, see FValueWrapperBinding.
 }
 
 FVerseRuntimeTypeBindingScope::~FVerseRuntimeTypeBindingScope()
 {
-	GUE.Customs.DropStruct(GUEIds.VersePrimitiveIds.Dynamic);
+	GUE.Customs.DropStruct(GIds.VersePrimitiveIds.Dynamic);
 	GUE.Customs.DropStruct(WrapperIds.MapPair);
 	GUE.Customs.DropStruct(WrapperIds.Items);
 	for (const FRuntimeTypeKindBinding& KindBinding : KindBindings)
@@ -499,9 +499,9 @@ FVerseRuntimeTypeBindingScope::~FVerseRuntimeTypeBindingScope()
 
 #if WITH_VERSE_BPVM
 FVerseFunctionBinding::FVerseFunctionBinding(TPropertySpecifier<2>& Out)
-: MemberIds{GUEIds.Members.Object, GUEIds.Members.Function}
+: MemberIds{GIds.Members.Object, GIds.Members.Function}
 {
-	Out.SetMembers(GUEIds.Structs.ObjectPtr, GUEIds.Structs.Name);
+	Out.SetMembers(GIds.Structs.ObjectPtr, GIds.Structs.Name);
 }
 
 void FVerseFunctionBinding::Save(FMemberBuilder& Dst, const FVerseFunction& Src, const FVerseFunction* Default, const FSaveContext& Ctx) const
@@ -515,8 +515,8 @@ void FVerseFunctionBinding::Save(FMemberBuilder& Dst, const FVerseFunction& Src,
 		// will set the name to None when Find fails.
 		//Src.IsValid();
 
-		Dst.AddStruct(GUEIds.Members.Object, GUEIds.Structs.ObjectPtr, SaveStruct(&(Src.SelfObject), GUEIds.Structs.ObjectPtr, Ctx));
-		Dst.AddStruct(GUEIds.Members.Function, GUEIds.Structs.Name, SaveStruct(&(Src.FunctionName), GUEIds.Structs.Name, Ctx));
+		Dst.AddStruct(GIds.Members.Object, GIds.Structs.ObjectPtr, SaveStruct(&(Src.SelfObject), GIds.Structs.ObjectPtr, Ctx));
+		Dst.AddStruct(GIds.Members.Function, GIds.Structs.Name, SaveStruct(&(Src.FunctionName), GIds.Structs.Name, Ctx));
 	}
 }
 
@@ -541,7 +541,7 @@ bool FVerseFunctionBinding::Diff(const FVerseFunction& A, const FVerseFunction& 
 }
 #else // Verse VM
 FVerseFunctionBinding::FVerseFunctionBinding(TPropertySpecifier<1>& Spec)
-: MemberIds{GUEIds.Members.Value}
+: MemberIds{GIds.Members.Value}
 {
 	Spec.Members[0] = SpecDynamicStruct;
 }
@@ -566,7 +566,7 @@ bool FVerseFunctionBinding::Diff(const FVerseFunction& A, const FVerseFunction& 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FReferencePropertyBinding::FReferencePropertyBinding(TPropertySpecifier<1>& Spec)
-: MemberIds{GUEIds.Members.Value}
+: MemberIds{GIds.Members.Value}
 {
 	Spec.Members[0] = SpecDynamicStruct;
 }
@@ -594,7 +594,7 @@ bool FReferencePropertyBinding::Diff(const FReferencePropertyValue& A, const FRe
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FVerseRationalBinding::FVerseRationalBinding(TPropertySpecifier<2>& Spec)
-: MemberIds{ GUEIds.Members.Numerator, GUEIds.Members.Denominator }
+: MemberIds{ GIds.Members.Numerator, GIds.Members.Denominator }
 {
 	Spec.Members[0] = Specify<int64>();
 	Spec.Members[1] = Specify<int64>();
@@ -635,10 +635,10 @@ void FDynamicallyTypedValueBinding::SaveCustom(FMemberBuilder& Dst, const void* 
 	// Todo: Currently, aside from the Null type, all remaining FDynamicallyTypedValueType sub-classes
 	// are FRuntimeType classes. We might need to make this cast more robust in the future.
 	const FRuntimeType& RuntimeType = static_cast<const FRuntimeType&>(ValueType);
-	AddTypeDescriptorMember(Dst, GUEIds.Members.Type, RuntimeType, TypeIds, Ctx);
+	AddTypeDescriptorMember(Dst, GIds.Members.Type, RuntimeType, TypeIds, Ctx);
 
 	FBuiltPayload Payload = SaveValuePayload(RuntimeType, Value.GetDataPointer(), WrapperIds, Ctx);
-	Dst.AddStruct(GUEIds.Members.Value, Payload.Id, Payload.Struct);
+	Dst.AddStruct(GIds.Members.Value, Payload.Id, Payload.Struct);
 }
 
 void FDynamicallyTypedValueBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const

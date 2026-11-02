@@ -41,7 +41,7 @@ static FEnumDeclarations			GEnums(GDebug);
 static FSchemaBindings				GSchemas(GDebug);
 static FCustomBindingsBottom		GCustoms(GDebug);
 
-struct FRuntimeIds
+struct FIds
 {
 	static FNameId					IndexName(FAnsiStringView Name)			{ return GNames.MakeName(FName(Name)); }
 	static FMemberId				IndexMember(FAnsiStringView Name)		{ return GNames.NameMember(FName(Name)); }
@@ -62,7 +62,7 @@ struct FRuntimeIds
 
 struct FDefaultRuntime
 {
-	using Ids = FRuntimeIds;
+	using Ids = FIds;
 	template<class T> using CustomBindings = TCustomBind<T>;
 
 	static FEnumDeclarations&		GetEnums()			{ return GEnums; }
@@ -87,8 +87,8 @@ struct FNameBinding final : ICustomBinding
 	TSet<FName>			Names;
 
 	FNameBinding()
-	: Id(IndexStruct<FRuntimeIds, FName>())
-	, IdxName(FRuntimeIds::IndexMember("Idx"))
+	: Id(IndexStruct<FIds, FName>())
+	, IdxName(FIds::IndexMember("Idx"))
 	{}
 
 	FStructDeclarationPtr Declare() const
@@ -148,14 +148,14 @@ FBatchSaver::FBatchSaver(const FCustomBindings& Underlay)
 template<class T>
 void FBatchSaver::Save(T&& Object) 
 {
-	FDualStructId Id = IndexStruct<FRuntimeIds, std::remove_reference_t<T>>();
+	FDualStructId Id = IndexStruct<FIds, std::remove_reference_t<T>>();
 	SavedObjects.Emplace(Id, SaveStruct(&Object, Id, {FBindContext{{GSchemas, Customs}, GNoDynamicIds}, Scratch}));
 }
 
 template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
-	FDualStructId Id = IndexStruct<FRuntimeIds, std::remove_reference_t<T>>();
+	FDualStructId Id = IndexStruct<FIds, std::remove_reference_t<T>>();
 	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, FBaseline(&Default), Id, {FBindContext{{GSchemas, Customs}, GNoDynamicIds}, Scratch}))
 	{
 		SavedObjects.Emplace(Id, MoveTemp(Delta));

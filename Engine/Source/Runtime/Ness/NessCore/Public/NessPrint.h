@@ -62,12 +62,12 @@ template<> UE_API void PrintHex(FUtf8Builder& Out, uint64 Value);
 
 ///////////////////////////////////////////////////////////////////////////////
 
-UE_API void PrintMemberDeclaration(FUtf8Builder& Out, const FIds& Ids, FMemberDeclaration Member);
+UE_API void PrintMemberDeclaration(FUtf8Builder& Out, const FRuntimeIds& Ids, FMemberDeclaration Member);
 UE_API void PrintYamlBatch(FUtf8Builder& Out, const FBatchIds& Ids, TConstArrayView<FStructView> Objects);
 UE_API void PrintJsonBatch(FUtf8Builder& Out, const FBatchIds& Ids, TConstArrayView<FStructView> Objects);
-UE_API void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff);
+UE_API void PrintDiff(FUtf8Builder& Out, const FRuntimeIds& Ids, const FDiffPath& Diff);
 UE_API void PrintDiff(FUtf8Builder& Out, const FBatchIds& Ids, const FReadDiffPath& Diff);
-UE_API void PrintDiffs(FUtf8Builder& Out, const FIds& Ids, TConstArrayView<FDiffPath> Diffs);
+UE_API void PrintDiffs(FUtf8Builder& Out, const FRuntimeIds& Ids, TConstArrayView<FDiffPath> Diffs);
 
 } // namespace Ness
 

@@ -20,7 +20,7 @@ struct TMapPropertyItemBinding : FRefCountedItemRangeBinding
 	const TInnerProperty<ValueKind>					InnerValue;
 
 	TMapPropertyItemBinding(FMapProperty* In)
-	: FRefCountedItemRangeBinding(GUEIds.Ranges.Map)
+	: FRefCountedItemRangeBinding(GIds.Ranges.Map)
 	, Layout(In->MapLayout)
 	, InnerKey(In->KeyProp)
 	, InnerValue(In->ValueProp)
@@ -143,7 +143,7 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<KeyKind, ValueKind>, 
 
 	FStructDeclarationPtr Declare(FDeclId Id) const
 	{
-		FMemberId Members[] = { GUEIds.Members.Assign, GUEIds.Members.Remove, GUEIds.Members.Insert };
+		FMemberId Members[] = { GIds.Members.Assign, GIds.Members.Remove, GIds.Members.Insert };
 		FMemberSpec KeysSpec = KeyRange.SpecMember();
 		FMemberSpec PairsSpec = PairRange.SpecMember();
 		return Ness::Declare({Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec}});

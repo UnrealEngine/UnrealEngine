@@ -36,8 +36,8 @@ ENGINE_API void ResolveReferencesToPin(UEdGraphPin* Pin);
 
 namespace Ness::UE
 {
-inline FDualStructId IndexBlueprintStruct(FAnsiStringView Name) { return FDualStructId(FUEIds::IndexStruct(GUEIds.Scopes.Engine, Name)); }
-inline FDualStructId NameStruct(TUEId<UEdGraphPin>)	{ return IndexBlueprintStruct("EdGraphPin"); }
+inline FDualStructId IndexBlueprintStruct(FAnsiStringView Name) { return FDualStructId(FIds::IndexStruct(GIds.Scopes.Engine, Name)); }
+inline FDualStructId NameStruct(TId<UEdGraphPin>)	{ return IndexBlueprintStruct("EdGraphPin"); }
 inline FDualStructId IndexSchemaEdGraphPin() { return IndexBlueprintStruct("EdGraphPin.Schema");}
 inline FDualStructId IndexSchemaEdGraphNode() { return IndexBlueprintStruct("EdGraphNode.Schema");}
 }
@@ -355,11 +355,11 @@ void CustomBindBlueprintTypes(EBindMode Mode)
 	using namespace Blueprint;
 
 	// Todo: Ownership / memory leak
-	GUE.Defaults.BindZeroes<TEnumAsByte<EEdGraphPinDirection>>(GetStructId<FUEIds, TEnumAsByte<EEdGraphPinDirection>>());
+	GUE.Defaults.BindZeroes<TEnumAsByte<EEdGraphPinDirection>>(GetStructId<FIds, TEnumAsByte<EEdGraphPinDirection>>());
 	UEdGraphPin* DefaultPin = UEdGraphPin::CreatePin(static_cast<UEdGraphNode*>(UEdGraphNode::StaticClass()->GetDefaultObject(false)));
 	DefaultPin->SetOwningNode(nullptr);
 	GUE.Defaults.BindStatic(IndexSchemaEdGraphPin(), DefaultPin);
-	GUE.Defaults.BindStatic(GetStructId<FUEIds, UEdGraphPin>(), DefaultPin);
+	GUE.Defaults.BindStatic(GetStructId<FIds, UEdGraphPin>(), DefaultPin);
 
 	// temp: create a custom UEdGraphPin (not-a-UClass) binding with a nested UEdGraphPin.Schema ctti binding
 	new TScopedStructBinding<UEdGraphPin, FDefaultRuntime, void>(IndexSchemaEdGraphPin());

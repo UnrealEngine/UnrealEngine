@@ -27,15 +27,15 @@ struct FTextKeyBinding;
 } // namespace Ness::UE
 namespace Ness
 {
-inline FScopeId GetUEModule(TTypename<ERoundingMode>)				{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FNumberFormattingOptions>)	{ return Ness::UE::GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<ERoundingMode>)				{ return Ness::UE::GIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FNumberFormattingOptions>)	{ return Ness::UE::GIds.Scopes.CoreUObject; }
 } // namespace Ness
 namespace Ness::UE
 {
 
-inline FStructId NameStruct(TUEId<FTextId>)					{ return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "TextId"); }
-inline FStructId NameStruct(TUEId<FTextFormat>)				{ return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "TextFormat"); }
-inline FStructId NameStruct(TUEId<FFormatArgumentValue>)	{ return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "FormatArgumentValue"); }
+inline FStructId NameStruct(TId<FTextId>)					{ return FIds::IndexStruct(GIds.Scopes.CoreUObject, "TextId"); }
+inline FStructId NameStruct(TId<FTextFormat>)				{ return FIds::IndexStruct(GIds.Scopes.CoreUObject, "TextFormat"); }
+inline FStructId NameStruct(TId<FFormatArgumentValue>)		{ return FIds::IndexStruct(GIds.Scopes.CoreUObject, "FormatArgumentValue"); }
 
 } // namespace Ness::UE
 namespace Ness
@@ -60,8 +60,8 @@ class FTextKindIds
 
 	static FStructId IndexUObjectStruct(FAnsiStringView Name)
 	{
-		FTypenameId Typename(FUEIds::IndexTypename(Name));
-		return FUEIds::IndexStruct({GUEIds.Scopes.CoreUObject, Typename});
+		FTypenameId Typename(FIds::IndexTypename(Name));
+		return FIds::IndexStruct({GIds.Scopes.CoreUObject, Typename});
 	}
 
 	FTextKindIds()
@@ -200,7 +200,7 @@ struct FFormatArgumentValueBinding : ICustomBinding
 	const FDualStructId TextBindId;
 
 	FFormatArgumentValueBinding(TPropertySpecifier<NumMembers>& Spec)
-	: TextBindId(GUEIds.Structs.Text)
+	: TextBindId(GIds.Structs.Text)
 	{
 		Spec.Members[M::Int]	= Specify<int64>();
 		Spec.Members[M::UInt]	= Specify<uint64>();
@@ -769,7 +769,7 @@ struct FTextBindings
 {
 	TScopedEnumDeclaration<ERoundingMode, EEnumMode::Flat, FDefaultRuntime> RoundingMode;
 	TScopedStructBinding<FNumberFormattingOptions, FDefaultRuntime> NumberFormattingOptions;
-	TScopedStructBinding<FText, FDefaultRuntime> Text{GUEIds.Structs.Text};
+	TScopedStructBinding<FText, FDefaultRuntime> Text{GIds.Structs.Text};
 	TScopedStructBinding<FTextId, FDefaultRuntime> TextId;
 	TScopedStructBinding<FTextFormat, FDefaultRuntime> TextFormat;
 	TScopedStructBinding<FFormatArgumentValue, FDefaultRuntime> FormatArgumentValue;

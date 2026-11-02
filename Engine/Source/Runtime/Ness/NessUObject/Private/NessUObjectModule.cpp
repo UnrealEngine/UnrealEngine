@@ -51,14 +51,14 @@ void			BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const U
 
 static void InitBatchedProperties()
 {
-	GUE.Defaults.BindZeroes(GUEIds.Structs.FieldPath, sizeof(FFieldPath), alignof(FFieldPath));
-	GUE.Defaults.BindZeroes(GUEIds.Structs.Name, sizeof(FName), alignof(FName));
-	GUE.Defaults.BindStatic(GUEIds.Structs.Text, &FText::GetEmpty());
-	GUE.Defaults.BindZeroes(GUEIds.Structs.ClassPtr, sizeof(TSubclassOf<UClass>), alignof(TSubclassOf<UClass>));
-	GUE.Defaults.BindZeroes(GUEIds.Structs.ObjectPtr, sizeof(FObjectPtr), alignof(FObjectPtr));
-	GUE.Defaults.BindZeroes(GUEIds.Structs.WeakObjectPtr, sizeof(FWeakObjectPtr), alignof(FWeakObjectPtr));
-	GUE.Defaults.BindZeroes(GUEIds.Structs.SoftObjectPtr, sizeof(FSoftObjectPtr), alignof(FSoftObjectPtr));
-	GUE.Defaults.BindZeroes(GUEIds.Structs.LazyObjectPtr, sizeof(FLazyObjectPtr), alignof(FLazyObjectPtr));
+	GUE.Defaults.BindZeroes(GIds.Structs.FieldPath, sizeof(FFieldPath), alignof(FFieldPath));
+	GUE.Defaults.BindZeroes(GIds.Structs.Name, sizeof(FName), alignof(FName));
+	GUE.Defaults.BindStatic(GIds.Structs.Text, &FText::GetEmpty());
+	GUE.Defaults.BindZeroes(GIds.Structs.ClassPtr, sizeof(TSubclassOf<UClass>), alignof(TSubclassOf<UClass>));
+	GUE.Defaults.BindZeroes(GIds.Structs.ObjectPtr, sizeof(FObjectPtr), alignof(FObjectPtr));
+	GUE.Defaults.BindZeroes(GIds.Structs.WeakObjectPtr, sizeof(FWeakObjectPtr), alignof(FWeakObjectPtr));
+	GUE.Defaults.BindZeroes(GIds.Structs.SoftObjectPtr, sizeof(FSoftObjectPtr), alignof(FSoftObjectPtr));
+	GUE.Defaults.BindZeroes(GIds.Structs.LazyObjectPtr, sizeof(FLazyObjectPtr), alignof(FLazyObjectPtr));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -207,7 +207,7 @@ void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
 {
 	for (const UEnum* Enum : NewEnums)
 	{
-		DeclareEnum(GUEIds.Indexer.IndexEnum(IndexType(Enum)), Enum);
+		DeclareEnum(GIds.Indexer.IndexEnum(IndexType(Enum)), Enum);
 	}
 }
 
@@ -280,7 +280,7 @@ void FNessBindingCapture::DispatchDefaultBinds()
 	for (const UStruct* Struct : DefaultBinds)
 	{
 		FType Type = IndexType(Struct);
-		FBindId Id = GUEIds.Indexer.IndexBindId(Type);
+		FBindId Id = GIds.Indexer.IndexBindId(Type);
 		BindStructDefaults(Id, Struct);
 	}
 }
@@ -308,53 +308,53 @@ struct FNessBindingScope
 		GUE.Defaults.BindZeroes<FMulticastScriptDelegate>(InlineMulticast.BindId);
 
 		// Base properties; with unique schemas for saving/loading
-		GUE.Defaults.BindStatic(GUEIds.Properties.Property, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.BoolProperty, &DefaultBoolProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.ByteProperty, &DefaultByteProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.StructProperty, &DefaultStructProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.ClassProperty, &DefaultClassProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.ObjectPropertyBase, &DefaultObjectProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.InterfaceProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.SoftClassProperty, &DefaultSoftClassProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.DelegateProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.MulticastDelegateProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.FieldPathProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.BoolProperty, &DefaultBoolProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.ByteProperty, &DefaultByteProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.StructProperty, &DefaultStructProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.ClassProperty, &DefaultClassProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.ObjectPropertyBase, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.InterfaceProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.SoftClassProperty, &DefaultSoftClassProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.DelegateProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.MulticastDelegateProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.FieldPathProperty, &DefaultProperty);
 
 		// MulticastDelegate properties; re-using FMulticastDelegatePropertyBinding with unique bind ids
-		GUE.Defaults.BindStatic(GUEIds.Properties.MulticastInlineDelegateProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.MulticastSparseDelegateProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.MulticastInlineDelegateProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.MulticastSparseDelegateProperty, &DefaultProperty);
 
 		// Numeric properties
-		GUE.Defaults.BindStatic(GUEIds.Properties.Int8Property, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.IntProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.FloatProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.UInt64Property, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.UInt32Property, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.UInt16Property, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.Int64Property, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.Int16Property, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.DoubleProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.NumericProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.Int8Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.IntProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.FloatProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.UInt64Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.UInt32Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.UInt16Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.Int64Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.Int16Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.DoubleProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.NumericProperty, &DefaultProperty);
 
 		// Misc properties; re-using FPropertyBinding with unique bind ids
-		GUE.Defaults.BindStatic(GUEIds.Properties.NameProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.StrProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.TextProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.Utf8StrProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.AnsiStrProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.NameProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.StrProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.TextProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.Utf8StrProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.AnsiStrProperty, &DefaultProperty);
 
 		// Object reference properties; re-using FObjectPropertyBaseBinding with unique bind ids
-		GUE.Defaults.BindStatic(GUEIds.Properties.ObjectProperty, &DefaultObjectProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.WeakObjectProperty, &DefaultObjectProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.LazyObjectProperty, &DefaultObjectProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.SoftObjectProperty, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.ObjectProperty, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.WeakObjectProperty, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.LazyObjectProperty, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.SoftObjectProperty, &DefaultObjectProperty);
 
 		// Verse properties
-		GUE.Defaults.BindStatic(GUEIds.Properties.VerseStringProperty, &DefaultVerseStringProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.VerseFunctionProperty, &DefaultVerseFunctionProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.VerseDynamicProperty, &DefaultProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.VerseClassProperty, &DefaultVerseClassProperty);
-		GUE.Defaults.BindStatic(GUEIds.Properties.ReferenceProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.VerseStringProperty, &DefaultVerseStringProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.VerseFunctionProperty, &DefaultVerseFunctionProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.VerseDynamicProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.VerseClassProperty, &DefaultVerseClassProperty);
+		GUE.Defaults.BindStatic(GIds.Properties.ReferenceProperty, &DefaultProperty);
 
 		OnNewCompiledInTypes();
 	}
@@ -364,69 +364,69 @@ struct FNessBindingScope
 		GUE.Defaults.Drop(InlineMulticast.BindId);
 
 		// Base properties; with unique schemas for saving/loading
-		GUE.Defaults.Drop(GUEIds.Properties.Property);
-		GUE.Defaults.Drop(GUEIds.Properties.BoolProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.ByteProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.StructProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.ClassProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.ObjectPropertyBase);
-		GUE.Defaults.Drop(GUEIds.Properties.InterfaceProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.SoftClassProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.DelegateProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.MulticastDelegateProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.FieldPathProperty);
+		GUE.Defaults.Drop(GIds.Properties.Property);
+		GUE.Defaults.Drop(GIds.Properties.BoolProperty);
+		GUE.Defaults.Drop(GIds.Properties.ByteProperty);
+		GUE.Defaults.Drop(GIds.Properties.StructProperty);
+		GUE.Defaults.Drop(GIds.Properties.ClassProperty);
+		GUE.Defaults.Drop(GIds.Properties.ObjectPropertyBase);
+		GUE.Defaults.Drop(GIds.Properties.InterfaceProperty);
+		GUE.Defaults.Drop(GIds.Properties.SoftClassProperty);
+		GUE.Defaults.Drop(GIds.Properties.DelegateProperty);
+		GUE.Defaults.Drop(GIds.Properties.MulticastDelegateProperty);
+		GUE.Defaults.Drop(GIds.Properties.FieldPathProperty);
 
 		// MulticastDelegate properties; re-using FMulticastDelegatePropertyBinding with unique bind ids
-		GUE.Defaults.Drop(GUEIds.Properties.MulticastInlineDelegateProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.MulticastSparseDelegateProperty);
+		GUE.Defaults.Drop(GIds.Properties.MulticastInlineDelegateProperty);
+		GUE.Defaults.Drop(GIds.Properties.MulticastSparseDelegateProperty);
 
 		// Numeric properties
-		GUE.Defaults.Drop(GUEIds.Properties.Int8Property);
-		GUE.Defaults.Drop(GUEIds.Properties.IntProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.FloatProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.UInt64Property);
-		GUE.Defaults.Drop(GUEIds.Properties.UInt32Property);
-		GUE.Defaults.Drop(GUEIds.Properties.UInt16Property);
-		GUE.Defaults.Drop(GUEIds.Properties.Int64Property);
-		GUE.Defaults.Drop(GUEIds.Properties.Int16Property);
-		GUE.Defaults.Drop(GUEIds.Properties.DoubleProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.NumericProperty);
+		GUE.Defaults.Drop(GIds.Properties.Int8Property);
+		GUE.Defaults.Drop(GIds.Properties.IntProperty);
+		GUE.Defaults.Drop(GIds.Properties.FloatProperty);
+		GUE.Defaults.Drop(GIds.Properties.UInt64Property);
+		GUE.Defaults.Drop(GIds.Properties.UInt32Property);
+		GUE.Defaults.Drop(GIds.Properties.UInt16Property);
+		GUE.Defaults.Drop(GIds.Properties.Int64Property);
+		GUE.Defaults.Drop(GIds.Properties.Int16Property);
+		GUE.Defaults.Drop(GIds.Properties.DoubleProperty);
+		GUE.Defaults.Drop(GIds.Properties.NumericProperty);
 
 		// Misc properties; re-using FPropertyBinding with unique bind ids
-		GUE.Defaults.Drop(GUEIds.Properties.NameProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.StrProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.TextProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.Utf8StrProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.AnsiStrProperty);
+		GUE.Defaults.Drop(GIds.Properties.NameProperty);
+		GUE.Defaults.Drop(GIds.Properties.StrProperty);
+		GUE.Defaults.Drop(GIds.Properties.TextProperty);
+		GUE.Defaults.Drop(GIds.Properties.Utf8StrProperty);
+		GUE.Defaults.Drop(GIds.Properties.AnsiStrProperty);
 
 		// Object reference properties; re-using FObjectPropertyBaseBinding with unique bind ids
-		GUE.Defaults.Drop(GUEIds.Properties.ObjectProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.WeakObjectProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.LazyObjectProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.SoftObjectProperty);
+		GUE.Defaults.Drop(GIds.Properties.ObjectProperty);
+		GUE.Defaults.Drop(GIds.Properties.WeakObjectProperty);
+		GUE.Defaults.Drop(GIds.Properties.LazyObjectProperty);
+		GUE.Defaults.Drop(GIds.Properties.SoftObjectProperty);
 
 		// Verse properties
-		GUE.Defaults.Drop(GUEIds.Properties.VerseStringProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.VerseFunctionProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.VerseDynamicProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.VerseClassProperty);
-		GUE.Defaults.Drop(GUEIds.Properties.ReferenceProperty);
+		GUE.Defaults.Drop(GIds.Properties.VerseStringProperty);
+		GUE.Defaults.Drop(GIds.Properties.VerseFunctionProperty);
+		GUE.Defaults.Drop(GIds.Properties.VerseDynamicProperty);
+		GUE.Defaults.Drop(GIds.Properties.VerseClassProperty);
+		GUE.Defaults.Drop(GIds.Properties.ReferenceProperty);
 	}
 
 	TScopedStructBinding<FTransform, FDefaultRuntime> Transform;
 	TScopedStructBinding<FGuid, FDefaultRuntime> Guid;
 	TScopedStructBinding<FColor, FDefaultRuntime> Color;
 	TScopedStructBinding<FLinearColor, FDefaultRuntime> LinearColor;
-	TScopedStructBinding<FFieldPath, FDefaultRuntime> FieldPath{GUEIds.Structs.FieldPath};
-	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate{GUEIds.Structs.Delegate};
-	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct{GUEIds.Structs.InstancedStruct};
-	TScopedStructBinding<FInstancedStructContainer, FDefaultRuntime> InstancedStructContainer{GUEIds.Structs.InstancedStructContainer};
-	TScopedStructBinding<FInstancedStructContainerItem, FDefaultRuntime, FInstancedStructContainerItemBinding> InstancedStructContainerItem{GUEIds.Structs.InstancedStructContainerItem};
+	TScopedStructBinding<FFieldPath, FDefaultRuntime> FieldPath{GIds.Structs.FieldPath};
+	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate{GIds.Structs.Delegate};
+	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct{GIds.Structs.InstancedStruct};
+	TScopedStructBinding<FInstancedStructContainer, FDefaultRuntime> InstancedStructContainer{GIds.Structs.InstancedStructContainer};
+	TScopedStructBinding<FInstancedStructContainerItem, FDefaultRuntime, FInstancedStructContainerItemBinding> InstancedStructContainerItem{GIds.Structs.InstancedStructContainerItem};
 	TScopedStructBinding<FStructChildProperty, FDefaultRuntime, FStructChildPropertyBinding> StructChildProperty;
-	TScopedStructBinding<FPropertyBagContainerTypes, FDefaultRuntime> PropertyBagContainerTypes{GUEIds.Structs.PropertyBagContainerTypes};
-	TScopedStructBinding<FPropertyBagMeta, FDefaultRuntime> PropertyBagMeta{GUEIds.Structs.PropertyBagMeta};
+	TScopedStructBinding<FPropertyBagContainerTypes, FDefaultRuntime> PropertyBagContainerTypes{GIds.Structs.PropertyBagContainerTypes};
+	TScopedStructBinding<FPropertyBagMeta, FDefaultRuntime> PropertyBagMeta{GIds.Structs.PropertyBagMeta};
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
-	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast{FSplitStructId{GUEIds.Structs.MulticastInlineDelegate, GUEIds.Structs.MulticastDelegate}};
+	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast{FSplitStructId{GIds.Structs.MulticastInlineDelegate, GIds.Structs.MulticastDelegate}};
 
 	TPimplPtr<FTextBindings> TextBindings = BindTextTypes();
 
@@ -437,65 +437,65 @@ struct FNessBindingScope
 	TScopedEnumDeclaration<UEnum::ECppForm, EEnumMode::Flat, FDefaultRuntime> EnumCppForms;
 	TScopedEnumDeclaration<UEnum::EUnderlyingType, EEnumMode::Flat, FDefaultRuntime> EnumUnderlyingTypes;
 
-	TScopedStructBinding<UStruct, FDefaultRuntime> Struct{GUEIds.Structs.Struct};
-	TScopedStructBinding<UClass, FDefaultRuntime> Class{GUEIds.Structs.Class};
-	TScopedStructBinding<UFunction, FDefaultRuntime> Function{GUEIds.Structs.Function};
-	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct{GUEIds.Structs.ScriptStruct};
-	TScopedStructBinding<UEnum, FDefaultRuntime> Enum{GUEIds.Structs.Enum};
-	TScopedStructBinding<UUserDefinedStruct, FDefaultRuntime, FUserDefinedStructDefaultInstanceBinding> UserDefinedStructDefaultInstance{GUEIds.Structs.UserDefinedStructDefaultInstance};
-	TScopedStructBinding<UClass, FDefaultRuntime, FClassDefaultInstanceBinding> ClassDefaultInstance{GUEIds.Structs.ClassDefaultInstance};
+	TScopedStructBinding<UStruct, FDefaultRuntime> Struct{GIds.Structs.Struct};
+	TScopedStructBinding<UClass, FDefaultRuntime> Class{GIds.Structs.Class};
+	TScopedStructBinding<UFunction, FDefaultRuntime> Function{GIds.Structs.Function};
+	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct{GIds.Structs.ScriptStruct};
+	TScopedStructBinding<UEnum, FDefaultRuntime> Enum{GIds.Structs.Enum};
+	TScopedStructBinding<UUserDefinedStruct, FDefaultRuntime, FUserDefinedStructDefaultInstanceBinding> UserDefinedStructDefaultInstance{GIds.Structs.UserDefinedStructDefaultInstance};
+	TScopedStructBinding<UClass, FDefaultRuntime, FClassDefaultInstanceBinding> ClassDefaultInstance{GIds.Structs.ClassDefaultInstance};
 	TScopedStructBinding<FImplementedInterface, FDefaultRuntime> ImplementedInterface;
 	TScopedStructBinding<TPair<FName, FString>, FDefaultRuntime> NameStringPair;
 	TScopedStructBinding<TPair<FName, int64>, FDefaultRuntime> NameInt64Pair;
 	TScopedStructBinding<TPair<FName, FText>, FDefaultRuntime> NameTextPair;
 
 	// Base properties; with unique schemas for saving/loading
-	TScopedStructBinding<FProperty, FDefaultRuntime, FPropertyBinding> Property{GUEIds.Properties.Property};
-	TScopedStructBinding<FBoolProperty, FDefaultRuntime, FBoolPropertyBinding> BoolProperty{GUEIds.Properties.BoolProperty};
-	TScopedStructBinding<FByteProperty, FDefaultRuntime, FBytePropertyBinding> ByteProperty{GUEIds.Properties.ByteProperty};
-	TScopedStructBinding<FStructProperty, FDefaultRuntime, FStructPropertyBinding> StructProperty{GUEIds.Properties.StructProperty};
-	TScopedStructBinding<FClassProperty, FDefaultRuntime, FClassPropertyBinding> ClassProperty{GUEIds.Properties.ClassProperty};
-	TScopedStructBinding<FObjectPropertyBase, FDefaultRuntime, FObjectPropertyBaseBinding> ObjectPropertyBase{GUEIds.Properties.ObjectPropertyBase};
-	TScopedStructBinding<FInterfaceProperty, FDefaultRuntime, FInterfacePropertyBinding> InterfaceProperty{ GUEIds.Properties.InterfaceProperty };
-	TScopedStructBinding<FSoftClassProperty, FDefaultRuntime, FSoftClassPropertyBinding> SoftClassProperty{GUEIds.Properties.SoftClassProperty};
-	TScopedStructBinding<FDelegateProperty, FDefaultRuntime, FDelegatePropertyBinding> DelegateProperty{GUEIds.Properties.DelegateProperty};
-	TScopedStructBinding<FMulticastDelegateProperty, FDefaultRuntime, FMulticastDelegatePropertyBinding> MulticastDelegateProperty{GUEIds.Properties.MulticastDelegateProperty};
-	TScopedStructBinding<FFieldPathProperty, FDefaultRuntime, FFieldPathPropertyBinding> FieldPathProperty{GUEIds.Properties.FieldPathProperty};
+	TScopedStructBinding<FProperty, FDefaultRuntime, FPropertyBinding> Property{GIds.Properties.Property};
+	TScopedStructBinding<FBoolProperty, FDefaultRuntime, FBoolPropertyBinding> BoolProperty{GIds.Properties.BoolProperty};
+	TScopedStructBinding<FByteProperty, FDefaultRuntime, FBytePropertyBinding> ByteProperty{GIds.Properties.ByteProperty};
+	TScopedStructBinding<FStructProperty, FDefaultRuntime, FStructPropertyBinding> StructProperty{GIds.Properties.StructProperty};
+	TScopedStructBinding<FClassProperty, FDefaultRuntime, FClassPropertyBinding> ClassProperty{GIds.Properties.ClassProperty};
+	TScopedStructBinding<FObjectPropertyBase, FDefaultRuntime, FObjectPropertyBaseBinding> ObjectPropertyBase{GIds.Properties.ObjectPropertyBase};
+	TScopedStructBinding<FInterfaceProperty, FDefaultRuntime, FInterfacePropertyBinding> InterfaceProperty{ GIds.Properties.InterfaceProperty };
+	TScopedStructBinding<FSoftClassProperty, FDefaultRuntime, FSoftClassPropertyBinding> SoftClassProperty{GIds.Properties.SoftClassProperty};
+	TScopedStructBinding<FDelegateProperty, FDefaultRuntime, FDelegatePropertyBinding> DelegateProperty{GIds.Properties.DelegateProperty};
+	TScopedStructBinding<FMulticastDelegateProperty, FDefaultRuntime, FMulticastDelegatePropertyBinding> MulticastDelegateProperty{GIds.Properties.MulticastDelegateProperty};
+	TScopedStructBinding<FFieldPathProperty, FDefaultRuntime, FFieldPathPropertyBinding> FieldPathProperty{GIds.Properties.FieldPathProperty};
 
 	// MulticastDelegate properties; re-using FMulticastDelegatePropertyBinding with unique bind ids
-	TScopedStructBinding<FMulticastInlineDelegateProperty, FDefaultRuntime, FMulticastDelegatePropertyBinding> MulticastInlineDelegateProperty{GUEIds.Properties.MulticastInlineDelegateProperty};
-	TScopedStructBinding<FMulticastSparseDelegateProperty, FDefaultRuntime, FMulticastDelegatePropertyBinding> MulticastSparseDelegateProperty{GUEIds.Properties.MulticastSparseDelegateProperty};
+	TScopedStructBinding<FMulticastInlineDelegateProperty, FDefaultRuntime, FMulticastDelegatePropertyBinding> MulticastInlineDelegateProperty{GIds.Properties.MulticastInlineDelegateProperty};
+	TScopedStructBinding<FMulticastSparseDelegateProperty, FDefaultRuntime, FMulticastDelegatePropertyBinding> MulticastSparseDelegateProperty{GIds.Properties.MulticastSparseDelegateProperty};
 
 	// Numeric properties; re-using FPropertyBinding with unique bind ids
-	TScopedStructBinding<FInt8Property, FDefaultRuntime, FPropertyBinding> Int8Property{GUEIds.Properties.Int8Property};
-	TScopedStructBinding<FIntProperty, FDefaultRuntime, FPropertyBinding> IntProperty{GUEIds.Properties.IntProperty};
-	TScopedStructBinding<FFloatProperty, FDefaultRuntime, FPropertyBinding> FloatProperty{GUEIds.Properties.FloatProperty};
-	TScopedStructBinding<FUInt64Property, FDefaultRuntime, FPropertyBinding> UInt64Property{GUEIds.Properties.UInt64Property};
-	TScopedStructBinding<FUInt32Property, FDefaultRuntime, FPropertyBinding> UInt32Property{GUEIds.Properties.UInt32Property};
-	TScopedStructBinding<FUInt16Property, FDefaultRuntime, FPropertyBinding> UInt16Property{GUEIds.Properties.UInt16Property};
-	TScopedStructBinding<FInt64Property, FDefaultRuntime, FPropertyBinding> Int64Property{GUEIds.Properties.Int64Property};
-	TScopedStructBinding<FInt16Property, FDefaultRuntime, FPropertyBinding> Int16Property{GUEIds.Properties.Int16Property};
-	TScopedStructBinding<FDoubleProperty, FDefaultRuntime, FPropertyBinding> DoubleProperty{GUEIds.Properties.DoubleProperty};
+	TScopedStructBinding<FInt8Property, FDefaultRuntime, FPropertyBinding> Int8Property{GIds.Properties.Int8Property};
+	TScopedStructBinding<FIntProperty, FDefaultRuntime, FPropertyBinding> IntProperty{GIds.Properties.IntProperty};
+	TScopedStructBinding<FFloatProperty, FDefaultRuntime, FPropertyBinding> FloatProperty{GIds.Properties.FloatProperty};
+	TScopedStructBinding<FUInt64Property, FDefaultRuntime, FPropertyBinding> UInt64Property{GIds.Properties.UInt64Property};
+	TScopedStructBinding<FUInt32Property, FDefaultRuntime, FPropertyBinding> UInt32Property{GIds.Properties.UInt32Property};
+	TScopedStructBinding<FUInt16Property, FDefaultRuntime, FPropertyBinding> UInt16Property{GIds.Properties.UInt16Property};
+	TScopedStructBinding<FInt64Property, FDefaultRuntime, FPropertyBinding> Int64Property{GIds.Properties.Int64Property};
+	TScopedStructBinding<FInt16Property, FDefaultRuntime, FPropertyBinding> Int16Property{GIds.Properties.Int16Property};
+	TScopedStructBinding<FDoubleProperty, FDefaultRuntime, FPropertyBinding> DoubleProperty{GIds.Properties.DoubleProperty};
 
 	// Misc properties; re-using FPropertyBinding with unique bind ids
-	TScopedStructBinding<FNameProperty, FDefaultRuntime, FPropertyBinding> NameProperty{GUEIds.Properties.NameProperty};
-	TScopedStructBinding<FStrProperty, FDefaultRuntime, FPropertyBinding> StrProperty{GUEIds.Properties.StrProperty};
-	TScopedStructBinding<FTextProperty, FDefaultRuntime, FPropertyBinding> TextProperty{GUEIds.Properties.TextProperty};
-	TScopedStructBinding<FUtf8StrProperty, FDefaultRuntime, FPropertyBinding> Utf8StrProperty{GUEIds.Properties.Utf8StrProperty};
-	TScopedStructBinding<FAnsiStrProperty, FDefaultRuntime, FPropertyBinding> AnsiStrProperty{GUEIds.Properties.AnsiStrProperty};
+	TScopedStructBinding<FNameProperty, FDefaultRuntime, FPropertyBinding> NameProperty{GIds.Properties.NameProperty};
+	TScopedStructBinding<FStrProperty, FDefaultRuntime, FPropertyBinding> StrProperty{GIds.Properties.StrProperty};
+	TScopedStructBinding<FTextProperty, FDefaultRuntime, FPropertyBinding> TextProperty{GIds.Properties.TextProperty};
+	TScopedStructBinding<FUtf8StrProperty, FDefaultRuntime, FPropertyBinding> Utf8StrProperty{GIds.Properties.Utf8StrProperty};
+	TScopedStructBinding<FAnsiStrProperty, FDefaultRuntime, FPropertyBinding> AnsiStrProperty{GIds.Properties.AnsiStrProperty};
 
 	// Object reference properties; re-using FObjectPropertyBaseBinding with unique bind ids
-	TScopedStructBinding<FObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> ObjectProperty{GUEIds.Properties.ObjectProperty};
-	TScopedStructBinding<FWeakObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> WeakObjectProperty{GUEIds.Properties.WeakObjectProperty};
-	TScopedStructBinding<FLazyObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> LazyObjectProperty{GUEIds.Properties.LazyObjectProperty};
-	TScopedStructBinding<FSoftObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> SoftObjectProperty{GUEIds.Properties.SoftObjectProperty};
+	TScopedStructBinding<FObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> ObjectProperty{GIds.Properties.ObjectProperty};
+	TScopedStructBinding<FWeakObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> WeakObjectProperty{GIds.Properties.WeakObjectProperty};
+	TScopedStructBinding<FLazyObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> LazyObjectProperty{GIds.Properties.LazyObjectProperty};
+	TScopedStructBinding<FSoftObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> SoftObjectProperty{GIds.Properties.SoftObjectProperty};
 
 	// Verse properties; FReferenceProperty (in Solaris) and FVerseDynamicProperty (in CoreUObject) add no serialized members to FProperty
-	TScopedStructBinding<FVerseStringProperty, FDefaultRuntime, FVerseStringPropertyBinding> VerseStringProperty{GUEIds.Properties.VerseStringProperty};
-	TScopedStructBinding<FVerseFunctionProperty, FDefaultRuntime, FVerseFunctionPropertyBinding> VerseFunctionProperty{GUEIds.Properties.VerseFunctionProperty};
-	TScopedStructBinding<FVerseDynamicProperty, FDefaultRuntime, FPropertyBinding> VerseDynamicProperty{GUEIds.Properties.VerseDynamicProperty};
-	TScopedStructBinding<FVerseClassProperty, FDefaultRuntime, FVerseClassPropertyBinding> VerseClassProperty{GUEIds.Properties.VerseClassProperty};
-	TScopedStructBinding<FProperty, FDefaultRuntime, FPropertyBinding> ReferenceProperty{GUEIds.Properties.ReferenceProperty};
+	TScopedStructBinding<FVerseStringProperty, FDefaultRuntime, FVerseStringPropertyBinding> VerseStringProperty{GIds.Properties.VerseStringProperty};
+	TScopedStructBinding<FVerseFunctionProperty, FDefaultRuntime, FVerseFunctionPropertyBinding> VerseFunctionProperty{GIds.Properties.VerseFunctionProperty};
+	TScopedStructBinding<FVerseDynamicProperty, FDefaultRuntime, FPropertyBinding> VerseDynamicProperty{GIds.Properties.VerseDynamicProperty};
+	TScopedStructBinding<FVerseClassProperty, FDefaultRuntime, FVerseClassPropertyBinding> VerseClassProperty{GIds.Properties.VerseClassProperty};
+	TScopedStructBinding<FProperty, FDefaultRuntime, FPropertyBinding> ReferenceProperty{GIds.Properties.ReferenceProperty};
 };
 
 static TUniquePtr<FNessBindingScope> BindingScopePtr = nullptr;
@@ -571,7 +571,7 @@ static void StartupUObject()
 	UE_LOGFMT(LogNessUObject, Display,
 		"Ness is enabled with automatic binding registration on module loads (BindMode={BindMode}).", uint8(BindMode));
 	
-	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUEIds.Indexer, "SensName");
+	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GIds.Indexer, "SensName");
 	GBindUObjectHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(BindUObject);
 	InitBatchedProperties();
 	SetPropertyBindMode(BindMode);

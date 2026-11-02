@@ -317,7 +317,7 @@ static void PrintSchema(FUtf8Builder& Out, const FBatchIds& Ids, FRangeType Type
 	}
 }
 
-void PrintMemberDeclaration(FUtf8Builder& Out, const FIds& Ids, FMemberDeclaration Member)
+void PrintMemberDeclaration(FUtf8Builder& Out, const FRuntimeIds& Ids, FMemberDeclaration Member)
 {
 	PrintInnermostSchema(Out, Ids, Member.GetInnermostType(), Member.InnermostId);
 
@@ -1514,12 +1514,12 @@ void FIdsBase::AppendString(FUtf8Builder& Out, FType Type) const
 	AppendString(Out, Type.Name);
 }
 
-void FIds::AppendString(FUtf8Builder& Out, FEnumId Name) const
+void FRuntimeIds::AppendString(FUtf8Builder& Out, FEnumId Name) const
 {
 	AppendString(Out, Resolve(Name));
 }
 
-void FIds::AppendString(FUtf8Builder& Out, FStructId Name) const
+void FRuntimeIds::AppendString(FUtf8Builder& Out, FStructId Name) const
 {
 	AppendString(Out, Resolve(Name));
 }
@@ -1578,7 +1578,7 @@ FString FDebugIds::Print(FOptionalMemberId Name) const
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
-static const bool IsValidScope(FScopeId Scope, const FIds& Ids)
+static const bool IsValidScope(FScopeId Scope, const FRuntimeIds& Ids)
 {
 	if (Scope.IsFlat())
 	{
@@ -1605,7 +1605,7 @@ FString FDebugIds::Print(FScopeId Scope) const
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
-static const bool IsValidTypename(FTypenameId Typename, const FIds& Ids)
+static const bool IsValidTypename(FTypenameId Typename, const FRuntimeIds& Ids)
 {
 	if (Typename.IsConcrete())
 	{
@@ -1689,7 +1689,7 @@ FString FDebugIds::Print(const FMemberDeclaration& Member) const
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff)
+void PrintDiff(FUtf8Builder& Out, const FRuntimeIds& Ids, const FDiffPath& Diff)
 {
 	check(Diff.Num());
 
@@ -1725,7 +1725,7 @@ void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff)
 	Out << ')';
 }
 
-void PrintDiffs(FUtf8Builder& Out, const FIds& Ids, TConstArrayView<FDiffPath> Diffs)
+void PrintDiffs(FUtf8Builder& Out, const FRuntimeIds& Ids, TConstArrayView<FDiffPath> Diffs)
 {
 	check(Diffs.Num());
 

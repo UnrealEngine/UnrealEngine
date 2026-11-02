@@ -91,7 +91,7 @@ void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 	UScriptStruct::ICppStructOps* Ops = Struct->GetCppStructOps();
 
 	ReserveFlags(Id.Idx);
-	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUEIds.Debug.Print(Id));
+	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GIds.Debug.Print(Id));
 
 	if (const UUserDefinedStruct* UserStruct = Cast<UUserDefinedStruct>(Struct))
 	{
@@ -131,14 +131,14 @@ void FDefaultStructs::Bind(FBindId Id, const UScriptStruct* Struct)
 void FDefaultStructs::BindZeroes(FBindId Id, SIZE_T Size, uint32 Alignment)
 {
 	ReserveFlags(Id.Idx);
-	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUEIds.Debug.Print(Id));
+	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GIds.Debug.Print(Id));
 	ReserveZeroes(Zeroes, Size, Alignment);
 }
 
 void FDefaultStructs::BindStatic(FBindId Id, const void* Struct)
 {
 	ReserveFlags(Id.Idx);
-	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GUEIds.Debug.Print(Id));
+	verifyf(Flip(Bound[Id.Idx]), TEXT("'%s' already bound"), *GIds.Debug.Print(Id));
 	check(!Instanced[Id.Idx]);
 	check(GetInstance(MakeStaticInstance(Struct)) == Struct);
 
@@ -148,7 +148,7 @@ void FDefaultStructs::BindStatic(FBindId Id, const void* Struct)
 
 void FDefaultStructs::Drop(FBindId Id)
 {
-	verifyf(!Flip(Bound[Id.Idx]), TEXT("'%s' isn't bound"), *GUEIds.Debug.Print(Id));
+	verifyf(!Flip(Bound[Id.Idx]), TEXT("'%s' isn't bound"), *GIds.Debug.Print(Id));
 	if (Instanced[Id.Idx])
 	{
 		Instanced[Id.Idx] = false;
@@ -165,7 +165,7 @@ const void* FDefaultStructs::Find(FBindId Id)
 	static TSet<FBindId> MissingDefaults;
 	if (!MissingDefaults.Contains(Id))
 	{
-		UE_LOGFMT(LogNessUObject, Display, "'{Struct}' lacks default", *GUEIds.Debug.Print(Id));
+		UE_LOGFMT(LogNessUObject, Display, "'{Struct}' lacks default", *GIds.Debug.Print(Id));
 		MissingDefaults.Add(Id);
 	}
 	return nullptr;
@@ -236,8 +236,8 @@ FGlobals::FGlobals(const FGlobalIds& Ids)
 FGlobals::~FGlobals() = default;
 
 // Keep these definitions together so the global ids outlive the global runtime bindings
-FGlobalIds GUEIds;
-FGlobals GUE(GUEIds);
+FGlobalIds GIds;
+FGlobals GUE(GIds);
 
 FBindContext FDefaultRuntime::MakeBindContext(const FCustomBindings& Customs)
 {

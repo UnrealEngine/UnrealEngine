@@ -24,8 +24,8 @@ NESS_REFLECT_ENUM(FNiagaraTypeDefinition, FTypeFlags, TF_None, TF_Static);
 
 namespace Ness
 {
-inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FUnderlyingType>)		{ return Ness::UE::FUEIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
-inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FTypeFlags>)			{ return Ness::UE::FUEIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
+inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FUnderlyingType>)		{ return Ness::UE::FIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
+inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FTypeFlags>)			{ return Ness::UE::FIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
 
 template<> struct TOccupancyOf<FNiagaraTypeDefinition> : FRequireAll {};
 template<> struct TOccupancyOf<FNiagaraTypeDefinitionHandle> : FRequireAll {};
@@ -41,7 +41,7 @@ namespace Ness::UE::Niagara
 struct FNiagaraTypeDefinitionBinding : ICustomBinding
 {
 	using Type = FNiagaraTypeDefinition;
-	using Ids = FUEIds;
+	using Ids = FIds;
 	using FUnderlyingType = FNiagaraTypeDefinition::FUnderlyingType;
 	using FTypeFlags = FNiagaraTypeDefinition::FTypeFlags;
 
@@ -54,7 +54,7 @@ struct FNiagaraTypeDefinitionBinding : ICustomBinding
 	, TypeFlagsId(GetEnumId<Ids, FTypeFlags>())
 	, MemberIds{Ids::IndexMember("ClassStructOrEnum"), Ids::IndexMember("UnderlyingType"), Ids::IndexMember("Flags")}
 	{
-		Spec.Members[0] = GUEIds.Structs.ObjectPtr;
+		Spec.Members[0] = GIds.Structs.ObjectPtr;
 		Spec.Members[1] = Specify<FUnderlyingType>(UnderlyingTypeId);
 		Spec.Members[2] = Specify<FTypeFlags>(TypeFlagsId);
 	}
@@ -63,11 +63,11 @@ struct FNiagaraTypeDefinitionBinding : ICustomBinding
 	{
 		using namespace FNiagaraTypeDefinition_Private;
 
-		FBuiltStruct* ClassStructOrEnum = SaveStruct(&Src.ClassStructOrEnum, GUEIds.Structs.ObjectPtr, Ctx);
+		FBuiltStruct* ClassStructOrEnum = SaveStruct(&Src.ClassStructOrEnum, GIds.Structs.ObjectPtr, Ctx);
 		FUnderlyingType UnderlyingType = static_cast<FUnderlyingType>(Src.UnderlyingType);
 		FTypeFlags Flags = static_cast<FTypeFlags>(Src.GetFlags());
 
-		Dst.AddStruct(MemberIds[0], GUEIds.Structs.ObjectPtr, ClassStructOrEnum);
+		Dst.AddStruct(MemberIds[0], GIds.Structs.ObjectPtr, ClassStructOrEnum);
 		Dst.AddEnum(MemberIds[1], UnderlyingTypeId, UnderlyingType);
 		Dst.AddEnum(MemberIds[2], TypeFlagsId, Flags);
 	}
@@ -90,7 +90,7 @@ struct FNiagaraTypeDefinitionBinding : ICustomBinding
 // Custom bind FNiagaraTypeDefinitionHandle to Save and Load as a FNiagaraTypeDefinition
 struct FNiagaraTypeDefinitionHandleBinding : ICustomBinding
 {
-	using Ids = FUEIds;
+	using Ids = FIds;
 	using Type = FNiagaraTypeDefinitionHandle;
 	const FDualStructId NiagaraTypeDefinitionId;
 	const FMemberId MemberIds[1];

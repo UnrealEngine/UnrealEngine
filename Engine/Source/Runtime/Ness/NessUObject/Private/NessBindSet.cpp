@@ -26,7 +26,7 @@ struct TSetPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 	const TPropertyRangeSerializer<ElemKind>& GetItemRange() const { return Range; }
 
 	TSetPropertyBinding(FSetProperty* In, FMemberBinding Elem)
-	: IItemRangeBinding(GUEIds.Ranges.Set)
+	: IItemRangeBinding(GIds.Ranges.Set)
 	, Layout(In->SetLayout)
 	, Inner(In->ElementProp)
 	, Range(Elem)
@@ -37,7 +37,7 @@ struct TSetPropertyBinding : IItemRangeBinding, FRefCountedCustomBinding
 
 	inline FStructDeclarationPtr DeclareCustom(FDeclId Id) const
 	{
-		FMemberId Members[] = { GUEIds.Members.Assign, GUEIds.Members.Remove, GUEIds.Members.Insert };
+		FMemberId Members[] = { GIds.Members.Assign, GIds.Members.Remove, GIds.Members.Insert };
 		FMemberSpec RangeSpec = Range.SpecMember();
 		return Declare({Id, NoId, 0, EMemberPresence::AllowSparse, Members, {RangeSpec, RangeSpec, RangeSpec}});
 	}
@@ -332,8 +332,8 @@ FBindId FSetBindings::Bind(FSetProperty* Property, FMemberBinding Elem)
 	check(Elem.Offset == 0);
 
 	// Index custom delta binding struct name
-	FSplitType Param = Elem.IndexParameterName(GUEIds.Indexer);
-	FBindId BindId(IndexParametricUEStruct(GUEIds.Scopes.CoreUObject, GUEIds.Templates.Set, { Param.BindType }));
+	FSplitType Param = Elem.IndexParameterName(GIds.Indexer);
+	FBindId BindId(IndexParametricUEStruct(GIds.Scopes.CoreUObject, GIds.Templates.Set, { Param.BindType }));
 
 	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(BindId))
 	{
@@ -342,7 +342,7 @@ FBindId FSetBindings::Bind(FSetProperty* Property, FMemberBinding Elem)
 	}
 
 	FDeclId DeclId = Param.IsLowered()
-		? FDeclId(IndexParametricUEStruct(GUEIds.Scopes.CoreUObject, GUEIds.Templates.Set, { Param.DeclType }))
+		? FDeclId(IndexParametricUEStruct(GIds.Scopes.CoreUObject, GIds.Templates.Set, { Param.DeclType }))
 		: LowerCast(BindId);
 
 	Bindings.Emplace(BindId, TUniquePtr<FRefCountedCustomBinding>(DeltaBindNew(Property, Elem, {BindId, DeclId})));

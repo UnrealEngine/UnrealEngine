@@ -507,7 +507,7 @@ public:
 };
 
 // Runtime id resolver
-class FIds : public FIdsBase
+class FRuntimeIds : public FIdsBase
 {
 public:
 	using FIdsBase::Resolve;
@@ -526,7 +526,7 @@ public:
 class FDebugIds
 {
 public:
-	explicit FDebugIds(const FIds& InIds) : Ids(InIds) {}
+	explicit FDebugIds(const FRuntimeIds& InIds) : Ids(InIds) {}
 
 	UE_API FString			Print(FNameId Name) const;
 	UE_API FString			Print(FMemberId Name) const;
@@ -541,7 +541,7 @@ public:
 	UE_API FString			Print(const struct FMemberDeclaration& Member) const;
 
 private:
-	const FIds& Ids;
+	const FRuntimeIds& Ids;
 };
 
 } // namespace Ness

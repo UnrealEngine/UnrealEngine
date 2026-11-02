@@ -59,10 +59,10 @@ static bool DiffMips(const TIndirectArray<FTexture2DMipMap>& A, const TIndirectA
 namespace Ness::UE
 {
 
-static FEnumId			IndexEnum(FScopeId Scope, FAnsiStringView Name)			{ return GUEIds.Indexer.IndexEnum({Scope, GUEIds.Indexer.MakeTypename(Name)}); }
-static FStructId		IndexStruct(FScopeId Scope, FAnsiStringView Name)		{ return GUEIds.Indexer.IndexStruct({Scope, GUEIds.Indexer.MakeTypename(Name)}); }
-static FEnumId			IndexEngineEnum(FAnsiStringView Name)					{ return IndexEnum(GUEIds.Scopes.Engine, Name); }
-static FStructId		IndexEngineStruct(FAnsiStringView Name)					{ return IndexStruct(GUEIds.Scopes.Engine, Name); }
+static FEnumId			IndexEnum(FScopeId Scope, FAnsiStringView Name)			{ return GIds.Indexer.IndexEnum({Scope, GIds.Indexer.MakeTypename(Name)}); }
+static FStructId		IndexStruct(FScopeId Scope, FAnsiStringView Name)		{ return GIds.Indexer.IndexStruct({Scope, GIds.Indexer.MakeTypename(Name)}); }
+static FEnumId			IndexEngineEnum(FAnsiStringView Name)					{ return IndexEnum(GIds.Scopes.Engine, Name); }
+static FStructId		IndexEngineStruct(FAnsiStringView Name)					{ return IndexStruct(GIds.Scopes.Engine, Name); }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -77,18 +77,18 @@ struct FTexture2DCook : ICustomBinding
 
 	FTexture2DCook(TPropertySpecifier<5>& Spec)
 	: TextureAddressId(IndexEngineEnum("TextureAddress"))
-	, IntPointId(IndexStruct(GUEIds.Scopes.CoreUObject, "IntPoint"))
+	, IntPointId(IndexStruct(GIds.Scopes.CoreUObject, "IntPoint"))
 	, PlatformTextureDataId(IndexEngineStruct("PlatformTextureData"))
-	, MemberIds{GUEIds.Indexer.NameMember("AddressX"),
-				GUEIds.Indexer.NameMember("AddressY"),
-				GUEIds.Indexer.NameMember("ImportedSize"),
-				GUEIds.Indexer.NameMember("CookedFormats"),
-				GUEIds.Indexer.NameMember("CookedTextures")}
+	, MemberIds{GIds.Indexer.NameMember("AddressX"),
+				GIds.Indexer.NameMember("AddressY"),
+				GIds.Indexer.NameMember("ImportedSize"),
+				GIds.Indexer.NameMember("CookedFormats"),
+				GIds.Indexer.NameMember("CookedTextures")}
 	{
 		Spec.Members[0] = Specify<TextureAddress>(TextureAddressId);
 		Spec.Members[1] = Specify<TextureAddress>(TextureAddressId);
 		Spec.Members[2] = FMemberSpec(IntPointId);
-		Spec.Members[3] = DefaultRangeOf(Specify<EPixelFormat>(GUEIds.EnumIds.PixelFormat));
+		Spec.Members[3] = DefaultRangeOf(Specify<EPixelFormat>(GIds.EnumIds.PixelFormat));
 		Spec.Members[4] = DefaultRangeOf(PlatformTextureDataId);
 	}
 	
@@ -159,22 +159,22 @@ struct FTexture2DCook : ICustomBinding
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Temporary solution, should name FFrameNumber and make a generic TRange struct binding
-static FStructId NameStruct(TUEId<TRange<FFrameNumber>>)
+static FStructId NameStruct(TId<TRange<FFrameNumber>>)
 {
-	return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "FrameNumberRange");
+	return FIds::IndexStruct(GIds.Scopes.CoreUObject, "FrameNumberRange");
 }
 
 struct FMovieSceneFrameRangeBinding : ICustomBinding
 {
 	using Type = FMovieSceneFrameRange;
-	using Ids = FUEIds;
+	using Ids = FIds;
 
 	const FMemberId MemberIds[1];
 	const FDualStructId ValueId;
 
 	FMovieSceneFrameRangeBinding(TPropertySpecifier<1>& Spec)
 	: MemberIds{Ids::IndexMember("Value")}
-	, ValueId(NameStruct(TUEId<TRange<FFrameNumber>>{}))
+	, ValueId(NameStruct(TId<TRange<FFrameNumber>>{}))
 	{
 		Spec.Members[0] = ValueId;
 	}
@@ -200,7 +200,7 @@ struct FMovieSceneFrameRangeBinding : ICustomBinding
 struct FGameplayEffectVersionBinding : ICustomBinding
 {
 	using Type = FGameplayEffectVersion;
-	using Ids = FUEIds;
+	using Ids = FIds;
 
 	const FEnumId GameplayEffectVersionId;
 	const FMemberId MemberIds[1];
@@ -253,7 +253,7 @@ struct UUserDefinedEnumBinding : ICustomBinding
 	, EnumDescriptionSerializer(Spec, MakeArrayView(&MemberIds[M::EnumDescription], 1))
 #endif
 	{
-		Spec.Super = GUEIds.Structs.Enum;
+		Spec.Super = GIds.Structs.Enum;
 		Spec.Members[M::DisplayNameMap] = DisplayNameMapSerializer.SpecMember();
 #if WITH_EDITORONLY_DATA
 		Spec.Members[M::EnumDescription] = EnumDescriptionSerializer.SpecMember();
@@ -264,7 +264,7 @@ struct UUserDefinedEnumBinding : ICustomBinding
 	void Save(FMemberBuilder& Dst, const UUserDefinedEnum& Src, const UUserDefinedEnum* Default, const FSaveContext& Ctx) const
 	{
 		using namespace UUserDefinedEnum_Private;
-		SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Structs.Enum, Ctx);
+		SaveSuperDelta(Dst, &Src, FBaseline(Default), GIds.Structs.Enum, Ctx);
 		Dst.Add(MemberIds[M::DisplayNameMap], DisplayNameMapSerializer.SaveMember(Src.*_DisplayNameMap, Ctx));
 #if WITH_EDITORONLY_DATA
 		Dst.Add(MemberIds[M::EnumDescription], EnumDescriptionSerializer.SaveMember(Src.*_EnumDescription, Ctx));
@@ -300,7 +300,7 @@ void PreCustomBindEngineTypes()
 {
 	// Todo: Currently needs to happend before PreCustomBindNiagaraTypes as it loads data enums...
 	// Todo: Ownership / memory leak
-	const FDualStructId UserDefinedEnumId(GUEIds.Indexer.IndexStruct(IndexType(UUserDefinedEnum::StaticClass())));
+	const FDualStructId UserDefinedEnumId(GIds.Indexer.IndexStruct(IndexType(UUserDefinedEnum::StaticClass())));
 	new TScopedStructBinding<UUserDefinedEnum, FDefaultRuntime, UUserDefinedEnumBinding>(UserDefinedEnumId);
 }
 

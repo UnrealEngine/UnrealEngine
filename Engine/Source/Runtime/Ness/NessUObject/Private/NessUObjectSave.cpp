@@ -221,7 +221,7 @@ void FLinkerBatchSaver::SavePropertyBags()
 	for (const UPropertyBag* Bag : PropertyBags)
 	{
 		FPropertyBagMeta Meta(Bag);
-		FBindId Id(GUEIds.Structs.PropertyBagMeta);
+		FBindId Id(GIds.Structs.PropertyBagMeta);
 		SavedPropertyBags.Emplace(Id, SaveStruct(&Meta, Id, DeltaCtx));
 	}
 }
@@ -236,7 +236,7 @@ void FLinkerBatchSaver::WriteStableNames(TArray64<uint8>& Out, TConstArrayView<F
 	Numbers.Reserve(UsedNames.Num());
 	for (FNameId NameId : UsedNames)
 	{
-		FSensitiveName SensitiveName = GUEIds.Indexer.ResolveName(NameId);
+		FSensitiveName SensitiveName = GIds.Indexer.ResolveName(NameId);
 		FName Name = SensitiveName.ToName();
 		Entries.Add(FDisplayNameEntryId(Name));
 		Numbers.Add(Name.GetNumber());
@@ -258,7 +258,7 @@ FUObjectPacket FLinkerBatchSaver::Write() const
 
 	// Build partial schemas
 	const FBindDeclarations Types(GUE.Enums, Bindings);
-	FSchemasBuilder SchemaBuilders(GUEIds.Indexer, Types, Scratch, ESchemaFormat::StableNames);
+	FSchemasBuilder SchemaBuilders(GIds.Indexer, Types, Scratch, ESchemaFormat::StableNames);
 	for (const FSavedObject& Object : SavedObjects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
@@ -273,7 +273,7 @@ FUObjectPacket FLinkerBatchSaver::Write() const
 	}
 	FBuiltSchemas Schemas = SchemaBuilders.Build();
 
-	FWriter Writer(GUEIds.Indexer, Types, Schemas, ESchemaFormat::StableNames);
+	FWriter Writer(GIds.Indexer, Types, Schemas, ESchemaFormat::StableNames);
 	return Write(Writer);
 }
 
@@ -419,7 +419,7 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 			check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
 			const UClass* Class = FindEffectiveClass(Field->GetClass());
 			checkf(Class, TEXT("UStruct and UEnum are custom bound so every field class has an effective class"));
-			const FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
+			const FBindId Id = GIds.Indexer.IndexBindId(IndexType(Class));
 			if (UStruct* Struct = Cast<UStruct>(Field))
 			{
 				CacheParametricProperties(Struct);
@@ -439,7 +439,7 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
 		if (!Class)
 		{
-			FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Export.Object->GetClass()));
+			FBindId Id = GIds.Indexer.IndexBindId(IndexType(Export.Object->GetClass()));
 			BatchSaver.Skip(Id, Export.Object);
 			if (OutReport)
 			{
@@ -447,7 +447,7 @@ FUObjectPacket SaveUObjectPacket(const FLinkerSave& LinkerSave, FUObjectPacketRe
 			}
 			continue;
 		}
-		FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
+		FBindId Id = GIds.Indexer.IndexBindId(IndexType(Class));
 		check(GUE.Schemas.FindStruct(Id));
 		const FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Export.Object);
 		const int32 ExportIndex = Overrides

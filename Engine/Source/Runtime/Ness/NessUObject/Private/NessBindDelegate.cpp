@@ -51,7 +51,7 @@ namespace Ness::UE
 
 static FTypedRange SaveNames(TConstArrayView<FName> Names, const FSaveContext& Ctx)
 {
-	FBindId Id = GUEIds.Structs.Name;
+	FBindId Id = GIds.Structs.Name;
 	FStructRangeSaver Out(Ctx.Scratch, Names.Num());
 	for (FName Name : Names)
 	{
@@ -71,16 +71,16 @@ static void LoadNames(TArray<FName>& Dst, FStructRangeLoadView Src)
 }
 
 FFieldPathBinding::FFieldPathBinding(TPropertySpecifier<2>& Spec)
-: MemberIds{GUEIds.Members.Path, GUEIds.Members.Owner}
+: MemberIds{GIds.Members.Path, GIds.Members.Owner}
 {
-	Spec.Members[0] = DefaultRangeOf(GUEIds.Structs.Name);
-	Spec.Members[1] = GUEIds.Structs.WeakObjectPtr;
+	Spec.Members[0] = DefaultRangeOf(GIds.Structs.Name);
+	Spec.Members[1] = GIds.Structs.WeakObjectPtr;
 }
 
 void FFieldPathBinding::Save(FMemberBuilder& Dst, const FFieldPath& Src, const FFieldPath*, const FSaveContext& Ctx) const
 {
-	Dst.AddRange(GUEIds.Members.Path, SaveNames(Src.*GFieldPathPath, Ctx));
-	Dst.AddStruct(GUEIds.Members.Owner, GUEIds.Structs.WeakObjectPtr, SaveStruct(&(Src.*GFieldPathOwner), GUEIds.Structs.WeakObjectPtr, Ctx));
+	Dst.AddRange(GIds.Members.Path, SaveNames(Src.*GFieldPathPath, Ctx));
+	Dst.AddStruct(GIds.Members.Owner, GIds.Structs.WeakObjectPtr, SaveStruct(&(Src.*GFieldPathOwner), GIds.Structs.WeakObjectPtr, Ctx));
 }
 
 void FFieldPathBinding::Load(FFieldPath& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -99,9 +99,9 @@ bool FFieldPathBinding::Diff(const FFieldPath& A, const FFieldPath& B, const FBi
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FDelegateBinding::FDelegateBinding(TPropertySpecifier<2>& Out)
-: MemberIds{GUEIds.Members.Object, GUEIds.Members.Function}
+: MemberIds{GIds.Members.Object, GIds.Members.Function}
 {
-	Out.SetMembers(GUEIds.Structs.WeakObjectPtr, GUEIds.Structs.Name);
+	Out.SetMembers(GIds.Structs.WeakObjectPtr, GIds.Structs.Name);
 }
 
 void FDelegateBinding::Save(FMemberBuilder& Dst, const FScriptDelegate& Src, const FScriptDelegate* Default, const FSaveContext& Ctx) const
@@ -109,8 +109,8 @@ void FDelegateBinding::Save(FMemberBuilder& Dst, const FScriptDelegate& Src, con
 	FDelegateAccess::FReadScope Scope(Src);
 	if (FName Function = Src.*GDelegateFunctionName; Function != FName())
 	{
-		Dst.AddStruct(GUEIds.Members.Object, GUEIds.Structs.WeakObjectPtr, SaveStruct(&(Src.*GDelegateObject), GUEIds.Structs.WeakObjectPtr, Ctx));
-		Dst.AddStruct(GUEIds.Members.Function, GUEIds.Structs.Name, SaveStruct(&Function, GUEIds.Structs.Name, Ctx));
+		Dst.AddStruct(GIds.Members.Object, GIds.Structs.WeakObjectPtr, SaveStruct(&(Src.*GDelegateObject), GIds.Structs.WeakObjectPtr, Ctx));
+		Dst.AddStruct(GIds.Members.Function, GIds.Structs.Name, SaveStruct(&Function, GIds.Structs.Name, Ctx));
 	}
 }
 
@@ -138,8 +138,8 @@ bool FDelegateBinding::Diff(const FScriptDelegate& A, const FScriptDelegate& B, 
 
 static void SaveUnicastDelegate(FMemberBuilder& Dst, const FUnicastScriptDelegate& Src, const FSaveContext& Ctx)
 {
-	Dst.AddStruct(GUEIds.Members.Object, GUEIds.Structs.WeakObjectPtr, SaveStruct(&(Src.*GUnicastDelegateObject), GUEIds.Structs.WeakObjectPtr, Ctx));
-	Dst.AddStruct(GUEIds.Members.Function, GUEIds.Structs.Name, SaveStruct(&(Src.*GUnicastDelegateFunctionName), GUEIds.Structs.Name, Ctx));
+	Dst.AddStruct(GIds.Members.Object, GIds.Structs.WeakObjectPtr, SaveStruct(&(Src.*GUnicastDelegateObject), GIds.Structs.WeakObjectPtr, Ctx));
+	Dst.AddStruct(GIds.Members.Function, GIds.Structs.Name, SaveStruct(&(Src.*GUnicastDelegateFunctionName), GIds.Structs.Name, Ctx));
 }
 
 static void LoadUnicastDelegate(FUnicastScriptDelegate& Dst, FStructLoadView Src)
@@ -151,7 +151,7 @@ static void LoadUnicastDelegate(FUnicastScriptDelegate& Dst, FStructLoadView Src
 
 static FTypedRange SaveInvocations(const FMulticastInvocationList& In, const FSaveContext& Ctx)
 {
-	FBindId ItemId = GUEIds.Structs.Delegate;
+	FBindId ItemId = GIds.Structs.Delegate;
 	FMemberDeclaration Member = MakeStructRangeDeclaration(DefaultRangeMax, ItemId);
 	if (int32 NumTotal = In.Num())
 	{
@@ -173,7 +173,7 @@ static FTypedRange SaveInvocations(const FMulticastInvocationList& In, const FSa
 				if (Keep[Idx])
 				{
 					SaveUnicastDelegate(/* out */ Tmp, Src[Idx], Ctx);
-					Dst.AddItem(Tmp.BuildAndReset(Ctx.Scratch, ItemDecl, GUEIds.Debug));
+					Dst.AddItem(Tmp.BuildAndReset(Ctx.Scratch, ItemDecl, GIds.Debug));
 				}
 			}
 			return Dst.Finalize(Member);
@@ -185,18 +185,18 @@ static FTypedRange SaveInvocations(const FMulticastInvocationList& In, const FSa
 
 static FStructDeclarationPtr DeclareMulticastDelegate()
 {
-	return Declare({GUEIds.Structs.MulticastDelegate, NoId, 0, EMemberPresence::RequireAll, {GUEIds.Members.Invocations}, {DefaultRangeOf(GUEIds.Structs.Delegate)}});
+	return Declare({GIds.Structs.MulticastDelegate, NoId, 0, EMemberPresence::RequireAll, {GIds.Members.Invocations}, {DefaultRangeOf(GIds.Structs.Delegate)}});
 }
 
 static void SaveMulticastDelegate(FMemberBuilder& Dst, const FMulticastScriptDelegate& Src, const FSaveContext& Ctx)
 {
 	FDelegateAccess::FReadScope Scope(Src);
-	Dst.AddRange(GUEIds.Members.Invocations, SaveInvocations(Src.*GMulticastDelegateInvocationList, Ctx));
+	Dst.AddRange(GIds.Members.Invocations, SaveInvocations(Src.*GMulticastDelegateInvocationList, Ctx));
 }
 
 static void SaveEmptyMulticastDelegate(FMemberBuilder& Dst)
 {
-	Dst.AddRange(GUEIds.Members.Invocations, { MakeStructRangeDeclaration(DefaultRangeMax, GUEIds.Structs.Delegate), nullptr });
+	Dst.AddRange(GIds.Members.Invocations, { MakeStructRangeDeclaration(DefaultRangeMax, GIds.Structs.Delegate), nullptr });
 }
 
 static void LoadInvocations(FMulticastInvocationList& Dst, FStructRangeLoadView Src)
@@ -245,9 +245,9 @@ static bool DiffMulticastDelegate(const FMulticastScriptDelegate& A, const FMult
 }
 
 FMulticastInlineDelegateBinding::FMulticastInlineDelegateBinding(TPropertySpecifier<1>& Spec)
-: MemberIds{GUEIds.Members.Invocations}
+: MemberIds{GIds.Members.Invocations}
 {
-	Spec.Members[0] = DefaultRangeOf(GUEIds.Structs.Delegate);
+	Spec.Members[0] = DefaultRangeOf(GIds.Structs.Delegate);
 }
 
 void FMulticastInlineDelegateBinding::Save(FMemberBuilder& Dst, const FMulticastScriptDelegate& Src, const FMulticastScriptDelegate* Default, const FSaveContext& Ctx) const
@@ -361,11 +361,11 @@ FSparseDelegateBindings::~FSparseDelegateBindings() = default;
 
 FBindId FSparseDelegateBindings::Bind(FBindId Owner, FMulticastSparseDelegateProperty* Property)
 {
-	FType MulticastSparseDelegate = GUEIds.Indexer.Resolve(GUEIds.Structs.MulticastSparseDelegate);
-	FType OwnerParam = GUEIds.Indexer.Resolve(Owner);
-	FType PropertyParam = { GUEIds.Scopes.CoreUObject, FTypenameId(GUEIds.Indexer.NameType(Property->GetFName())) };
-	FType UniqueBindName = GUEIds.Indexer.MakeParametricType(MulticastSparseDelegate, {OwnerParam, PropertyParam});
-	FBindId Id = GUEIds.Indexer.IndexBindId(UniqueBindName);
+	FType MulticastSparseDelegate = GIds.Indexer.Resolve(GIds.Structs.MulticastSparseDelegate);
+	FType OwnerParam = GIds.Indexer.Resolve(Owner);
+	FType PropertyParam = { GIds.Scopes.CoreUObject, FTypenameId(GIds.Indexer.NameType(Property->GetFName())) };
+	FType UniqueBindName = GIds.Indexer.MakeParametricType(MulticastSparseDelegate, {OwnerParam, PropertyParam});
+	FBindId Id = GIds.Indexer.IndexBindId(UniqueBindName);
 
 	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(Id))
 	{
