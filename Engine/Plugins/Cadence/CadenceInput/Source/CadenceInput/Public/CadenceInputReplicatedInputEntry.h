@@ -69,9 +69,8 @@ struct FVerseReplicatedInputEntry
 	float GetStepFraction() const { return static_cast<float>(ServerFrameFraction) / 256.0f; }
 	static uint8 EncodeStepFraction(float Fraction) { return static_cast<uint8>(FMath::Clamp(FMath::FloorToInt32(Fraction * 256.0f), 0, 255)); }
 
-	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	CADENCEINPUT_API bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 
-private:
 	// How many bits of ForwardFlags are sent: one per EVerseForwardedInputFlags flag.
 	static constexpr uint32 ForwardFlagsBitCount = 2;
 	static constexpr uint8 ForwardFlagsMask = (1 << ForwardFlagsBitCount) - 1;
