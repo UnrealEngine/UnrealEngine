@@ -57,6 +57,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("Deploy.json")]
 		[InlineData("Deploy.PreRelease.json")]
 		[InlineData("Deploy.Mac.PreRelease.json")]
+		[InlineData("Deploy.Mac.json")]
 		public void InternalProfilesConfigureToolboxSentry(string fileName)
 		{
 			FileInfo? deployProfile = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "UnrealToolbox", fileName);
