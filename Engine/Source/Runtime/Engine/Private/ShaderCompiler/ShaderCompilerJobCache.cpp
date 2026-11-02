@@ -1267,11 +1267,12 @@ int32 FShaderJobCache::RemoveAllPendingJobsWithId(uint32 InId)
 					{
 						FShaderJobData& JobData = GetShaderJobData(Job.JobCacheRef);
 
-						check(JobData.JobInFlight == &Job);
-
 						// If we are removing an in-flight job, we need to promote a duplicate to be the new in-flight job, if present.
 						// Make sure the duplicate we choose doesn't have the same ID as what we're removing.
-						PromoteDuplicateJob(JobData, InId);
+						if (JobData.JobInFlight == &Job)
+						{
+							PromoteDuplicateJob(JobData, InId);
+						}
 					}
 
 					check((int32)Job.PendingPriority == PriorityIndex);
@@ -1519,9 +1520,16 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 	else if (ShaderCompiler::IsJobCacheDebugValidateEnabled())
 	{
 		const FShaderCompilerInputHash& InputHash = Job->GetInputHash();
-		const bool bCheckDDC = !(Job->bIsDefaultMaterial || Job->bIsGlobalShader);
 		JobLock.WriteLock();
-		FShaderCacheLoadContext LoadContext = FindOrAdd(InputHash, Job, bCheckDDC);
+
+		if (TryMarkJobCancelled(*Job))
+		{
+			JobLock.WriteUnlock();
+			return;
+		}
+
+		// Skip the DDC because validation executes every job, and the DDC hit and miss callbacks expect JobInFlight to be set.
+		FShaderCacheLoadContext LoadContext = FindOrAdd(InputHash, Job, /*bCheckDDC*/ false);
 		bJobCacheLocked = true;
 	}
 

@@ -152,6 +152,17 @@ static bool CanBuildJob(const FShaderCompileJob& Job, FString& OutReason)
 	return true;
 }
 
+static DerivedData::EPriority GetBuildPriority(EShaderCompileJobPriority Priority)
+{
+	switch (Priority)
+	{
+	case EShaderCompileJobPriority::Low:		return DerivedData::EPriority::Low;
+	case EShaderCompileJobPriority::Normal:		return DerivedData::EPriority::Normal;
+	case EShaderCompileJobPriority::High:		return DerivedData::EPriority::High;
+	default:									return DerivedData::EPriority::Highest;
+	}
+}
+
 static FSharedString MakeBuildName(const FShaderCommonCompileJob& Job)
 {
 	TStringBuilder<256> Name;
@@ -381,7 +392,7 @@ int32 FShaderCompileDerivedDataBuildThreadRunnable::CompilingLoop()
 		IRequestOwner* Owner;
 		{
 			TUniqueLock Lock(State->Mutex);
-			Owner = &ImplicitConv<IRequestOwner&>(State->InFlightJobs.Emplace(Job, FRequestOwner(EPriority::Normal)));
+			Owner = &ImplicitConv<IRequestOwner&>(State->InFlightJobs.Emplace(Job, FRequestOwner(GetBuildPriority(Job->Priority))));
 		}
 		++State->NumInFlight;
 
