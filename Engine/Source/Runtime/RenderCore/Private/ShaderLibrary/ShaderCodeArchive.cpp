@@ -3074,6 +3074,15 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	const FIoStoreShaderCodeEntry& ShaderEntry = Header.ShaderEntries[ShaderIndex];
 	const int32 GroupIndex = GetGroupIndexForShader(ShaderIndex);
 
+#if PLATFORM_HTML5
+	// w190 (w186 S5.1): whether this group's read was already in flight (a preload) or is started by this call
+	bool bPreloadInFlightBefore = false;
+	{
+		FReadScopeLock Lock(PreloadedShaderGroupsLock);
+		const FShaderGroupPreloadEntry* Existing = FindExistingPreloadEntry(GroupIndex);
+		bPreloadInFlightBefore = Existing && Existing->PreloadEvent.IsValid() && !Existing->PreloadEvent->IsComplete();
+	}
+#endif
 	// Preload shader group if it wasn't yet. This will also addref it so we can be sure it will exist.
 	FGraphEventArray Dummy;
 #if UE_SCA_DEBUG_PRELOADING
@@ -3128,6 +3137,22 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 			{
 				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d", WaitDuration * 1000.0, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
 			}
+#if PLATFORM_HTML5
+			{
+				// w190: which shader waited on which read (the chunk's container offset comes from the .utoc offline:
+				// Tools/Web/ema/preload_waits.py), counted over the run
+				static std::atomic<int32> Waits{0};
+				static std::atomic<int64> WaitMicroseconds{0};
+				const int32 Count = Waits.fetch_add(1) + 1;
+				const int64 TotalUs = WaitMicroseconds.fetch_add(int64(WaitDuration * 1e6)) + int64(WaitDuration * 1e6);
+				const FIoStoreShaderGroupEntry& Group = Header.ShaderGroupEntries[GroupIndex];
+				UE_LOGF(LogShaderLibrary, Display, "SHADER_PRELOAD_WAIT #%d %.2f ms (%.1f ms in all): shader %ls index %d freq %d, group %d (%u shaders, %u bytes stored, %u raw), chunk %ls, library %ls, preload in flight before: %s, refs %d, frame %d/%d, at %.3f s",
+					Count, WaitDuration * 1000.0, double(TotalUs) / 1000.0, *Header.ShaderHashes[ShaderIndex].ToString(), ShaderIndex, int32(ShaderEntry.Frequency),
+					GroupIndex, Group.NumShaders, Group.CompressedSize, Group.UncompressedSize,
+					*LexToString(Header.ShaderGroupIoHashes[GroupIndex]), *GetName(), bPreloadInFlightBefore ? "yes" : "no",
+					PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber, FPlatformTime::Seconds() - GStartTime);
+			}
+#endif
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderMiss, 1, ECsvCustomStatOp::Accumulate);
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderWaitTime, WaitDuration * 1000.0f, ECsvCustomStatOp::Accumulate);
 		}

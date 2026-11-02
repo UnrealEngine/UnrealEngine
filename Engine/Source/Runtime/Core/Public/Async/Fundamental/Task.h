@@ -195,6 +195,12 @@ namespace LowLevelTasks
 	 * This class is just here to hide some variables away
 	 * because we don't want to become too close friends with the FScheduler
 	 */
+#if PLATFORM_WASM32 // w161: the state, name and flags need 64 bits; wasm has 64-bit atomics
+	using FTaskPackedInt = uint64;
+#else
+	using FTaskPackedInt = uintptr_t;
+#endif
+
 	class FTaskBase
 	{
 		class FPackedDataAtomic;
@@ -204,44 +210,44 @@ namespace LowLevelTasks
 
 		union FPackedData
 		{
-			uintptr_t PackedData;
+			FTaskPackedInt PackedData;
 			struct
 			{
-				uintptr_t State				: 6;
-				uintptr_t DebugName			: 53;
-				uintptr_t Priority			: 3;
-				uintptr_t Flags				: 2;
+				FTaskPackedInt State				: 6;
+				FTaskPackedInt DebugName			: 53;
+				FTaskPackedInt Priority			: 3;
+				FTaskPackedInt Flags				: 2;
 			};
 
 		private:
 			friend class FTaskBase::FPackedDataAtomic;
-			FPackedData(uintptr_t InPackedData) : PackedData(InPackedData)
+			FPackedData(FTaskPackedInt InPackedData) : PackedData(InPackedData)
 			{}
 
 			constexpr FPackedData() 				
-				: State((uintptr_t)ETaskState::CompletedFlag)
+				: State((FTaskPackedInt)ETaskState::CompletedFlag)
 				, DebugName(0ull)
-				, Priority((uintptr_t)ETaskPriority::Count)
-				, Flags((uintptr_t)ETaskFlags::DefaultFlags)
+				, Priority((FTaskPackedInt)ETaskPriority::Count)
+				, Flags((FTaskPackedInt)ETaskFlags::DefaultFlags)
 			{
-				static_assert(uintptr_t(ETaskPriority::Count) <= (1ull << 3), "Not enough bits to store ETaskPriority");
-				static_assert(uintptr_t(ETaskState::Count) <= (1ull << 6), "Not enough bits to store ETaskState");
-				static_assert(uintptr_t(ETaskFlags::AllowEverything) < (1ull << 2), "Not enough bits to store ETaskFlags");
+				static_assert(FTaskPackedInt(ETaskPriority::Count) <= (1ull << 3), "Not enough bits to store ETaskPriority");
+				static_assert(FTaskPackedInt(ETaskState::Count) <= (1ull << 6), "Not enough bits to store ETaskState");
+				static_assert(FTaskPackedInt(ETaskFlags::AllowEverything) < (1ull << 2), "Not enough bits to store ETaskFlags");
 			}
 
 		public:
 			FPackedData(const TCHAR* InDebugName, ETaskPriority InPriority, ETaskState InState, ETaskFlags InFlags)
-				: State((uintptr_t)InState)
-				, DebugName(reinterpret_cast<uintptr_t>(InDebugName))
-				, Priority((uintptr_t)InPriority)
-				, Flags((uintptr_t)InFlags)
+				: State((FTaskPackedInt)InState)
+				, DebugName(FTaskPackedInt(reinterpret_cast<uintptr_t>(InDebugName)))
+				, Priority((FTaskPackedInt)InPriority)
+				, Flags((FTaskPackedInt)InFlags)
 				
 			{
-				checkSlow(reinterpret_cast<uintptr_t>(InDebugName) < (1ull << 53));
-				checkSlow((uintptr_t)InPriority < (1ull << 3));
-				checkSlow((uintptr_t)InState < (1ull << 6));
-				checkSlow((uintptr_t)InFlags < (1ull << 2));
-				static_assert(sizeof(FPackedData) == sizeof(uintptr_t), "Packed data needs to be pointer size");
+				checkSlow(FTaskPackedInt(reinterpret_cast<uintptr_t>(InDebugName)) < (1ull << 53));
+				checkSlow((FTaskPackedInt)InPriority < (1ull << 3));
+				checkSlow((FTaskPackedInt)InState < (1ull << 6));
+				checkSlow((FTaskPackedInt)InFlags < (1ull << 2));
+				static_assert(sizeof(FPackedData) == sizeof(FTaskPackedInt), "Packed data needs to be pointer size (64-bit on wasm32)");
 			}
 
 			FPackedData(const FPackedData& Other, ETaskState State)
@@ -251,7 +257,7 @@ namespace LowLevelTasks
 
 			inline const TCHAR* GetDebugName() const
 			{
-				return reinterpret_cast<const TCHAR*>(DebugName);
+				return reinterpret_cast<const TCHAR*>(uintptr_t(DebugName));
 			}
 
 			inline ETaskPriority GetPriority() const
@@ -272,12 +278,12 @@ namespace LowLevelTasks
 
 		class FPackedDataAtomic
 		{
-			std::atomic<uintptr_t> PackedData { FPackedData().PackedData };
+			std::atomic<FTaskPackedInt> PackedData { FPackedData().PackedData };
 
 		public:
 			ETaskState fetch_or(ETaskState State, std::memory_order Order)
 			{
-				return ETaskState(FPackedData(PackedData.fetch_or(uintptr_t(State), Order)).State);
+				return ETaskState(FPackedData(PackedData.fetch_or(FTaskPackedInt(State), Order)).State);
 			}
 
 			bool compare_exchange_strong(FPackedData& Expected, FPackedData Desired, std::memory_order Success, std::memory_order Failure)
@@ -302,7 +308,7 @@ namespace LowLevelTasks
 		};
 
 	private:
-		using FTaskDelegate = TTaskDelegate<FTask*(bool), LOWLEVEL_TASK_SIZE - sizeof(FPackedData) - sizeof(void*)>;
+		using FTaskDelegate = TTaskDelegate<FTask*(bool), LOWLEVEL_TASK_SIZE - sizeof(FPackedData) - (PLATFORM_WASM32 ? sizeof(uint64) : sizeof(void*))>; // w161: UserData is padded to 8 bytes on wasm32
 		FTaskDelegate Runnable;
 		mutable void* UserData = nullptr;
 		FPackedDataAtomic PackedData;

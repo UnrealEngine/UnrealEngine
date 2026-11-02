@@ -1888,6 +1888,9 @@ public:
 		/** The current progress of each sub step of a state capture of the real time reflection capture when time sliced. */
 		int32 StateSubStep = 0;
 
+		/** Excavator w172: time-sliced cycles completed since the last full capture (r.SkyLight.RealTimeReflectionCapture.FreezeAfterCycles) */
+		int32 CompletedCycles = 0;
+
 		/** Keeps track of which GPUs have been initialized with a full cube map */
 		uint32 GpusWithFullCube = 0;
 

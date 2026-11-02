@@ -65,6 +65,15 @@
 #if !defined(PLATFORM_MICROSOFT)
 	#define PLATFORM_MICROSOFT 0
 #endif
+#if !defined(PLATFORM_HTML5)
+	#define PLATFORM_HTML5 0
+#endif
+#if !defined(PLATFORM_WASM32)
+	#define PLATFORM_WASM32 0
+#endif
+#if !defined(PLATFORM_WASM64)
+	#define PLATFORM_WASM64 0
+#endif
 
 #if !defined(UE_PLATFORM_WINDOWS)
 	#define UE_PLATFORM_WINDOWS 0
@@ -1240,7 +1249,9 @@ namespace TypeTests
 	static_assert(!PLATFORM_WCHAR_IS_4_BYTES || sizeof(wchar_t) == 4, "wchar_t size must be 4 bytes.");
 	static_assert(PLATFORM_WCHAR_IS_4_BYTES || sizeof(wchar_t) == 2, "wchar_t size must be 2 bytes.");
 
+#if !PLATFORM_WASM32 // w161: the browser port builds wasm32 (Docs/Validation/web-port-w161/wasm32-fixes.md)
 	static_assert(sizeof(void*) == 8, "Pointer size must be 64-bit.");
+#endif
 
 	static_assert(char(-1) < char(0), "Unsigned char type test failed.");
 

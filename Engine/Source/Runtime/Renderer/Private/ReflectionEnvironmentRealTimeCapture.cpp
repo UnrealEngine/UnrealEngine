@@ -11,6 +11,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "MeshPassProcessor.inl"
 #include "ScenePrivate.h"
+#include "LogRenderer.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SkyPassRendering.h"
@@ -40,6 +41,12 @@ DECLARE_GPU_STAT(CaptureConvolveSkyEnvMap);
 static TAutoConsoleVariable<int32> CVarRealTimeReflectionCaptureTimeSlicing(
 	TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice"), 1,
 	TEXT("When enabled, the real-time sky light capture and convolutions will by distributed over several frames to lower the per-frame cost."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+// Excavator w172 (web): a static sky needs the capture only until it has converged. 0 = off (the stock behaviour).
+static TAutoConsoleVariable<int32> CVarRealTimeReflectionCaptureFreezeAfterCycles(
+	TEXT("r.SkyLight.RealTimeReflectionCapture.FreezeAfterCycles"), 0,
+	TEXT("When > 0 and time slicing is on, the real-time sky light capture stops after this many completed time-sliced cycles and keeps the last converged cubemap and irradiance. A full recapture (first frame, a GPU without the cube, time slicing off) re-arms it. 0 = always capture."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static TAutoConsoleVariable<int32> CVarRealTimeReflectionCaptureTimeSlicingSkyCloudCubeFacePerFrame(
@@ -1259,7 +1266,17 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 	const bool bGpuNeedsFullCube = Capture.GpusWithFullCube != (Capture.GpusWithFullCube | MainView.GPUMask.GetNative());
 
-	if (!bTimeSlicedRealTimeCapture 
+	const int32 FreezeAfterCycles = CVarRealTimeReflectionCaptureFreezeAfterCycles.GetValueOnRenderThread();
+	const bool bCaptureFrozen = FreezeAfterCycles > 0 && bTimeSlicedRealTimeCapture && !bGpuNeedsFullCube
+		&& Capture.FirstFrameState == FRealTimeSlicedReflectionCapture::EFirstFrameState::BEYOND_FIRST_FRAME
+		&& Capture.CompletedCycles >= FreezeAfterCycles && ConvolvedSkyRenderTarget[ConvolvedSkyRenderTargetReadyIndex].IsValid();
+
+	if (bCaptureFrozen)
+	{
+		// Keep the converged cubemap bound; only drain the irradiance readback still in flight.
+		Mobile_ReadBackSkyIrradianceEnvironmentMap();
+	}
+	else if (!bTimeSlicedRealTimeCapture 
 		|| (Capture.FirstFrameState < FRealTimeSlicedReflectionCapture::EFirstFrameState::BEYOND_FIRST_FRAME)
 		|| bGpuNeedsFullCube)
 	{
@@ -1288,6 +1305,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		// Reset Scene time slicing state so that it starts from the beginning if/when we get out of non-time-sliced.
 		Capture.State = -1; // Value of -1 indicates this is the first time-sliced iteration.
 		Capture.StateSubStep = 0;
+		Capture.CompletedCycles = 0;
 
 		// The sky just changed, so invalidate these textures, so that the path tracer can rebuild them
 		PathTracingSkylightTexture.SafeRelease();
@@ -1345,6 +1363,11 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 					Capture.State = 0;
 					Capture.StateSubStep = 0;
+					++Capture.CompletedCycles;
+					if (Capture.CompletedCycles == CVarRealTimeReflectionCaptureFreezeAfterCycles.GetValueOnRenderThread())
+					{
+						UE_LOG(LogRenderer, Log, TEXT("SKY_CAPTURE_FREEZE after %d cycles (frame %u)"), Capture.CompletedCycles, GFrameNumberRenderThread);
+					}
 				}
 			}
 		}

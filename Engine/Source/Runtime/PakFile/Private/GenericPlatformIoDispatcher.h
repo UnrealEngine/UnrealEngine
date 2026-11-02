@@ -62,6 +62,13 @@ private:
 
 	FCriticalSection CompletedRequestsCritical;
 	FFileIoStoreReadRequestList CompletedRequests;
+#if PLATFORM_HTML5
+	// w190 (w186 S5.1): container reads as concurrent HTTP range fetches (GenericPlatformIoDispatcher.cpp)
+	bool StartRangeReads(FFileIoStoreRequestQueue& RequestQueue, FFileIoStoreReadRequest* FirstRequest);
+	void ReadFromFile(FFileIoStoreReadRequest* Request);
+	FCriticalSection RangeUrlsCritical;
+	TMap<uint64, FString> RangeUrls;    // container file handle -> its absolute URL, for the handles read by range fetches
+#endif
 #if COUNTERSTRACE_ENABLED
 	uint64 PreviousFileHandle = 0;
 #endif
