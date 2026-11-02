@@ -107,35 +107,38 @@ FTransform UAnimComposite::ExtractRootMotion(const FAnimExtractContext& Extracti
 
 	const float PlayLength = GetPlayLength();
 	const float DeltaTime = ExtractionContext.DeltaTimeRecord.Delta;
-	if (DeltaTime != 0.f && PlayLength > 0.f)
+
+	if (!FMath::IsFinite(ExtractionContext.CurrentTime) || !FMath::IsFinite(DeltaTime))
 	{
-		const bool bPlayingBackwards = (DeltaTime < 0.f);
-
-		float PreviousPosition = static_cast<float>(ExtractionContext.CurrentTime);
-		float CurrentPosition = PreviousPosition;
-		float DesiredDeltaMove = DeltaTime;
-
-		while (true)
-		{
-			// Disable looping here. Advance to the desired position, or to the start or end of the composite.
-			const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, PlayLength);
-
-			ExtractRootMotionFromTrack(AnimationTrack, PreviousPosition, CurrentPosition, ExtractionContext, RootMotionParams);
-
-			// If we hit the end of the composite and we can loop, continue from the other end
-			if ((AdvanceType == ETAA_Finished) && ExtractionContext.bLooping)
-			{
-				DesiredDeltaMove -= (CurrentPosition - PreviousPosition);
-
-				PreviousPosition = bPlayingBackwards ? PlayLength : 0.f;
-				CurrentPosition = PreviousPosition;
-			}
-			else
-			{
-				break;
-			}
-		}
+		return RootMotionParams.GetRootMotionTransform();
 	}
+	if (PlayLength <= UE_SMALL_NUMBER || DeltaTime == 0.0f)
+	{
+		return RootMotionParams.GetRootMotionTransform();
+	}
+
+	const bool bPlayingBackwards = (DeltaTime < 0.f);
+	float PreviousPosition = ExtractionContext.bLooping ? FMath::Wrap(static_cast<float>(ExtractionContext.CurrentTime), 0.f, PlayLength) : ExtractionContext.CurrentTime;
+	float CurrentPosition = PreviousPosition;
+	float DesiredDeltaMove = DeltaTime;
+
+	do
+	{
+		// Disable looping here. Advance to the desired position, or to the start or end of the composite.
+		const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, PlayLength);
+
+		ExtractRootMotionFromTrack(AnimationTrack, PreviousPosition, CurrentPosition, ExtractionContext, RootMotionParams);
+
+		// If we hit the end of the composite and we can loop, continue from the other end
+		if ((AdvanceType != ETAA_Finished) || !ExtractionContext.bLooping)
+		{
+			break;
+		}
+
+		DesiredDeltaMove -= (CurrentPosition - PreviousPosition);
+		PreviousPosition = bPlayingBackwards ? PlayLength : 0.f;
+		CurrentPosition = PreviousPosition;
+	} while (DesiredDeltaMove != 0.0f);
 
 	return RootMotionParams.GetRootMotionTransform();
 }

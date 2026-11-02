@@ -115,41 +115,40 @@ static FTransform ExtractBlendSpaceRootMotion(float StartTime, float DeltaTime, 
 	FRootMotionMovementParams RootMotionParams;
 
 	// looking for conditions that will calculate an FTransform::Identity to early out
-	const bool bIsTrivial = FMath::IsNearlyZero(DeltaTime) || CachedPlayLength < UE_SMALL_NUMBER || AccumulatedRootTransform.Num() <= 1;
-	if (!bIsTrivial)
+	if (!FMath::IsFinite(StartTime) || !FMath::IsFinite(DeltaTime))
 	{
-		bool const bPlayingBackwards = (DeltaTime < 0.f);
-
-		float PreviousPosition = StartTime;
-		float CurrentPosition = StartTime;
-		float DesiredDeltaMove = DeltaTime;
-
-		do
-		{
-			// Disable looping here. Advance to desired position, or beginning / end of animation 
-			const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, CachedPlayLength);
-
-			// Verify position assumptions
-			//ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
-			//	*GetName(), *GetNameSafe(GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
-
-			RootMotionParams.Accumulate(ExtractBlendSpaceRootMotionFromRange(PreviousPosition, CurrentPosition, AccumulatedRootTransform, RootTransformSamplingRate));
-
-			// If we've hit the end of the animation, and we're allowed to loop, keep going.
-			if ((AdvanceType == ETAA_Finished) && bAllowLooping)
-			{
-				const float ActualDeltaMove = (CurrentPosition - PreviousPosition);
-				DesiredDeltaMove -= ActualDeltaMove;
-
-				PreviousPosition = bPlayingBackwards ? CachedPlayLength : 0.f;
-				CurrentPosition = PreviousPosition;
-			}
-			else
-			{
-				break;
-			}
-		} while (true);
+		return RootMotionParams.GetRootMotionTransform();
 	}
+	if (FMath::IsNearlyZero(DeltaTime) || CachedPlayLength < UE_SMALL_NUMBER || AccumulatedRootTransform.Num() <= 1)
+	{
+		return RootMotionParams.GetRootMotionTransform();
+	}
+
+	const bool bPlayingBackwards = (DeltaTime < 0.f);
+	float PreviousPosition = bAllowLooping ? FMath::Wrap(StartTime, 0.f, CachedPlayLength) : StartTime;
+	float CurrentPosition = PreviousPosition;
+	float DesiredDeltaMove = DeltaTime;
+	do
+	{
+		// Disable looping here. Advance to desired position, or beginning / end of animation 
+		const ETypeAdvanceAnim AdvanceType = FAnimationRuntime::AdvanceTime(false, DesiredDeltaMove, CurrentPosition, CachedPlayLength);
+
+		// Verify position assumptions
+		//ensureMsgf(bPlayingBackwards ? (CurrentPosition <= PreviousPosition) : (CurrentPosition >= PreviousPosition), TEXT("in Animation %s(Skeleton %s) : bPlayingBackwards(%d), PreviousPosition(%0.2f), Current Position(%0.2f)"),
+		//	*GetName(), *GetNameSafe(GetSkeleton()), bPlayingBackwards, PreviousPosition, CurrentPosition);
+
+		RootMotionParams.Accumulate(ExtractBlendSpaceRootMotionFromRange(PreviousPosition, CurrentPosition, AccumulatedRootTransform, RootTransformSamplingRate));
+
+		// If we've hit the end of the animation, and we're allowed to loop, keep going.
+		if ((AdvanceType != ETAA_Finished) || !bAllowLooping)
+		{
+			break;
+		}
+
+		DesiredDeltaMove -= (CurrentPosition - PreviousPosition);
+		PreviousPosition = bPlayingBackwards ? CachedPlayLength : 0.f;
+		CurrentPosition = PreviousPosition;
+	} while (DesiredDeltaMove != 0.0f);
 
 	return RootMotionParams.GetRootMotionTransform();
 }
