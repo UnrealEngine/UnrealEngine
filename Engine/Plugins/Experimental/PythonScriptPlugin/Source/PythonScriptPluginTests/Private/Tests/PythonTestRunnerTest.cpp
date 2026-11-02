@@ -143,9 +143,11 @@ private:
 	// one is created and kept alive for as long as the spec needs it.
 	TSharedPtr<UE::PythonScriptPlugin::FPythonAutomationTest> CreatePythonAutomationTest(
 		const FString& TestNameGlob, const TArray<FString>& EnabledTestIds = {},
-		float TimeoutInSeconds = DefaultTimeoutInSeconds)
+		float TimeoutInSeconds = DefaultTimeoutInSeconds, bool bBatchByClass = true)
 	{
-		CreatePythonTestRunner(TestNameGlob, TimeoutInSeconds);
+		CreatePythonTestRunner(
+			TestNameGlob, TimeoutInSeconds, UPythonTestRunnerTestBridge::StaticClass(),
+			EPythonTestFilter::Product, bBatchByClass);
 		check(CurrentRunner);
 		TSharedPtr<UE::PythonScriptPlugin::FPythonAutomationTest> Test =
 			FPythonTestRunnerAccessor::GetTest(CurrentRunner);
@@ -167,11 +169,13 @@ private:
 	// spec would make every later Create() return null.
 	TStrongObjectPtr<UPythonTestRunner> CreatePythonTestRunner(
 		const FString& TestNameGlob, float TimeoutInSeconds = DefaultTimeoutInSeconds,
-		TSubclassOf<UPythonTestBridge> BridgeClass = UPythonTestRunnerTestBridge::StaticClass())
+		TSubclassOf<UPythonTestBridge> BridgeClass = UPythonTestRunnerTestBridge::StaticClass(),
+		EPythonTestFilter Filter = EPythonTestFilter::Product, bool bBatchByClass = true)
 	{
 		CurrentRunner = TStrongObjectPtr<UPythonTestRunner>(
 			UPythonTestRunner::Create(
-				TestBaseName, GetSearchOptions(TestNameGlob), TimeoutInSeconds, BridgeClass));
+				TestBaseName, GetSearchOptions(TestNameGlob), TimeoutInSeconds, BridgeClass,
+				Filter, bBatchByClass));
 		return CurrentRunner;
 	}
 
@@ -248,6 +252,44 @@ void FPythonTestRunnerTest::Define()
 					TEXT("TestIds match beautified names"),
 					FString::Join(BeautifiedNames, TEXT(", ")),
 					FString::Join(TestIds, TEXT(", ")));
+			});
+
+			It(TEXT("Reports where each test is defined, for the automation UI to open"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId);
+				GetBridge()->SetSourceLocation(
+					SuccessTestId, TEXT("C:/Example/test_example_cases.py"), 12);
+
+				// Through the framework's own naming, which is what the UI's entries carry.
+				TArray<FAutomationTestInfo> TestInfos;
+				AutomationTest->GenerateTestNames(TestInfos);
+				if (!TestEqual(TEXT("Test count"), TestInfos.Num(), 1))
+				{
+					return;
+				}
+				TestEqual(
+					TEXT("Source file"), TestInfos[0].GetSourceFile(),
+					FString(TEXT("C:/Example/test_example_cases.py")));
+				TestEqual(TEXT("Source line"), TestInfos[0].GetSourceFileLine(), 12);
+			});
+
+			It(TEXT("Reports no source for a test the bridge gave none"), [this]()
+			{
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(SuccessTestId);
+				// Located, but under an id that differs only by case, which must not match.
+				GetBridge()->SetSourceLocation(
+					FString(SuccessTestId).ToLower(), TEXT("C:/Example/elsewhere.py"), 3);
+
+				TArray<FAutomationTestInfo> TestInfos;
+				AutomationTest->GenerateTestNames(TestInfos);
+				if (!TestEqual(TEXT("Test count"), TestInfos.Num(), 1))
+				{
+					return;
+				}
+				TestEqual(TEXT("Source file"), TestInfos[0].GetSourceFile(), FString());
+				TestEqual(TEXT("Source line"), TestInfos[0].GetSourceFileLine(), 0);
 			});
 
 			It(TEXT("Reports a discovery failure rather than finding no tests"), [this]()
@@ -357,6 +399,28 @@ void FPythonTestRunnerTest::Define()
 					TEXT("TestModuleGlob"),
 					GetBridge()->GetLastRunSearchOptions().TestModuleGlob,
 					FString(TestModule));
+			});
+
+			It(TEXT("Runs only the requested test when batching by class is off"), [this]()
+			{
+				// For tests with no class to share, such as standalone scripts, where batching
+				// would run a classmate while the framework still credits its log to this test.
+				TSharedPtr<FPythonAutomationTest> AutomationTest =
+					CreatePythonAutomationTest(
+						FailTestId, {FailTestId, ErrorTestId}, DefaultTimeoutInSeconds, false);
+
+				if (!TestTrue(
+						TEXT("Started"),
+						FPythonAutomationTestAccessor::StartRunCovering(
+							*AutomationTest, FailTestId).HasValue()))
+				{
+					return;
+				}
+
+				TestEqual(
+					TEXT("Batch"),
+					FString::Join(GetBridge()->GetLastRunTestIds(), TEXT(", ")),
+					FString(FailTestId));
 			});
 
 			It(TEXT("Excludes enabled ids from another class from the batch"), [this]()
@@ -1242,6 +1306,43 @@ void FPythonTestRunnerTest::Define()
 			{
 				Second->Release();
 			}
+		});
+
+		Describe(TEXT("Filter"), [this]()
+		{
+			It(TEXT("Lists tests under the product filter by default"), [this]()
+			{
+				TStrongObjectPtr<UPythonTestRunner> Runner =
+					CreatePythonTestRunner(SuccessTestId);
+				if (!TestNotNull(TEXT("Runner"), Runner.Get()))
+				{
+					return;
+				}
+				const EAutomationTestFlags Flags =
+					FPythonTestRunnerAccessor::GetTest(Runner)->GetTestFlags();
+				TestTrue(
+					TEXT("Is listed under ProductFilter alone"),
+					(Flags & EAutomationTestFlags_FilterMask) == EAutomationTestFlags::ProductFilter);
+			});
+
+			It(TEXT("Lists tests under the filter Create() was given"), [this]()
+			{
+				TStrongObjectPtr<UPythonTestRunner> Runner = CreatePythonTestRunner(
+					SuccessTestId, DefaultTimeoutInSeconds,
+					UPythonTestRunnerTestBridge::StaticClass(), EPythonTestFilter::Engine);
+				if (!TestNotNull(TEXT("Runner"), Runner.Get()))
+				{
+					return;
+				}
+				const EAutomationTestFlags Flags =
+					FPythonTestRunnerAccessor::GetTest(Runner)->GetTestFlags();
+				TestTrue(
+					TEXT("Is listed under EngineFilter alone"),
+					(Flags & EAutomationTestFlags_FilterMask) == EAutomationTestFlags::EngineFilter);
+				TestTrue(
+					TEXT("Keeps its context"),
+					EnumHasAnyFlags(Flags, EAutomationTestFlags::EditorContext));
+			});
 		});
 
 		Describe(TEXT("DefaultBridgeClass"), [this]()

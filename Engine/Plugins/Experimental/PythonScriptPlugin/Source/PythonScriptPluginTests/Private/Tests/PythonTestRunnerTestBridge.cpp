@@ -36,6 +36,15 @@ void UPythonTestRunnerTestBridge::SetRunComplete(bool bComplete)
 	bRunComplete = bComplete;
 }
 
+void UPythonTestRunnerTestBridge::SetSourceLocation(
+	const FString& TestId, const FString& FileName, int32 Line)
+{
+	FPythonTestSourceLocation& SourceLocation = SourceLocations.AddDefaulted_GetRef();
+	SourceLocation.TestId = TestId;
+	SourceLocation.FileName = FileName;
+	SourceLocation.Line = Line;
+}
+
 void UPythonTestRunnerTestBridge::SetOmitFromRun(const FString& TestId, bool bOmit)
 {
 	if (bOmit)
@@ -59,6 +68,7 @@ FPythonTestDiscovery UPythonTestRunnerTestBridge::DiscoverTests_Implementation(
 	}
 	Discovery.bSucceeded = true;
 	Discovery.TestIds = SearchOptions.TestNameGlobs;
+	Discovery.SourceLocations = SourceLocations;
 	return Discovery;
 }
 

@@ -71,7 +71,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "PythonAutomationTest",
+			"Name": "PythonScriptPlugin",
 			"Enabled": true
 		},
 		{

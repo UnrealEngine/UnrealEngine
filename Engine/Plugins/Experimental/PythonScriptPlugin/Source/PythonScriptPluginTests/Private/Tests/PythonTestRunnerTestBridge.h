@@ -45,6 +45,9 @@ public:
 	// Whether runs report themselves finished.
 	void SetRunComplete(bool bComplete);
 
+	// Reports this location for TestId from DiscoverTests(). Ids left unconfigured have none.
+	void SetSourceLocation(const FString& TestId, const FString& FileName, int32 Line);
+
 	// Drops TestId from the handle StartRun() returns, so a spec can model a run that does not
 	// cover everything it was asked for.
 	void SetOmitFromRun(const FString& TestId, bool bOmit = true);
@@ -89,6 +92,7 @@ private:
 	TMap<FString, float, FDefaultSetAllocator, FLocKeyMapFuncs<float>> ElapsedSecondsById;
 	TMap<FString, TArray<FString>, FDefaultSetAllocator, FLocKeyMapFuncs<TArray<FString>>>
 		TestIdsByRunId;
+	TArray<FPythonTestSourceLocation> SourceLocations;
 	TArray<FString> LastRunTestIds;
 	FPythonTestRunnerSearchOptions LastRunSearchOptions;
 	TArray<FString> DiscardedRunIds;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "IAutomationControllerManager.h"
@@ -20,6 +21,19 @@
 #include "DelegateHandleRaii.h"
 
 #include "PythonTestRunner.generated.h"
+
+/// Automation filter a runner's tests are listed under. Mirrors the filter flags of
+/// EAutomationTestFlags, which Blueprint and Python cannot name directly.
+UENUM(BlueprintType, Category="PythonTestRunner")
+enum class EPythonTestFilter : uint8
+{
+	Smoke,
+	Engine,
+	Product,
+	Perf,
+	Stress,
+	Negative,
+};
 
 /// Search parameters for Python tests.
 ///
@@ -78,6 +92,25 @@ struct FPythonTestRunningElapsed
 	float ElapsedSeconds = 0.0f;
 };
 
+/// Where a test is defined, so the automation UI can open it.
+USTRUCT(BlueprintType, Category="PythonTestRunner")
+struct FPythonTestSourceLocation
+{
+	GENERATED_BODY()
+
+	/// Fully qualified name of the test.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
+	FString TestId;
+
+	/// Absolute path of the file defining the test.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
+	FString FileName;
+
+	/// 1-based line the test starts on.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
+	int32 Line = 1;
+};
+
 /// Tests found by a discovery request.
 USTRUCT(BlueprintType, Category="PythonTestRunner")
 struct FPythonTestDiscovery
@@ -91,6 +124,10 @@ struct FPythonTestDiscovery
 	/// Ids discovered, empty when none matched.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
 	TArray<FString> TestIds;
+
+	/// Where discovered tests are defined. Optional: a test without one has no source to open.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
+	TArray<FPythonTestSourceLocation> SourceLocations;
 
 	/// Why discovery failed. Only meaningful when bSucceeded is false.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PythonTestRunner")
@@ -238,7 +275,7 @@ namespace UE::PythonScriptPlugin
 	/// Presents Python tests to the automation framework, running them through a bridge.
 	///
 	/// A run covers every enabled id sharing the requested test's class, so a class's tests
-	/// share one setUpClass(). It outlives the RunTest() that opened it, and whichever test
+	/// share one setUpClass(), unless batching by class is turned off. It outlives the RunTest() that opened it, and whichever test
 	/// reports last releases it.
 	class FPythonAutomationTest :
 		public FAutomationTestBase,
@@ -254,11 +291,16 @@ namespace UE::PythonScriptPlugin
 		/// @param SearchOptions Options used to discover Python test cases.
 		/// @param Owner Runner this test belongs to, which owns the bridge it calls.
 		/// @param TimeoutInSeconds Longest a single test's own setUp()/test/tearDown() may run.
+		/// @param Filter Automation filter this test's cases are listed under.
+		/// @param bBatchByClass Whether a run covers the requested test's enabled classmates,
+		///   so they share one setUpClass(). Without it each run covers only the requested test.
 		FPythonAutomationTest(
 			const FString& Name,
 			const FPythonTestRunnerSearchOptions& SearchOptions,
 			UPythonTestRunner* Owner,
-			float TimeoutInSeconds = 60.0f);
+			float TimeoutInSeconds = 60.0f,
+			EPythonTestFilter Filter = EPythonTestFilter::Product,
+			bool bBatchByClass = true);
 		virtual ~FPythonAutomationTest() override;
 
 		virtual EAutomationTestFlags GetTestFlags() const override;
@@ -273,6 +315,20 @@ namespace UE::PythonScriptPlugin
 		virtual void GetTests(
 			TArray<FString>& OutBeautifiedNames,
 			TArray<FString>& OutTestCommands) const override;
+
+		/// File defining a test, as reported by the last GetTests().
+		///
+		/// @param InTestName This test's name, a space, then the test id.
+		///
+		/// @returns The file's path, or empty if the bridge did not report one.
+		virtual FString GetTestSourceFileName(const FString& InTestName) const override;
+
+		/// Line a test starts on, as reported by the last GetTests().
+		///
+		/// @param InTestName This test's name, a space, then the test id.
+		///
+		/// @returns The line, or 0 if the bridge did not report one.
+		virtual int32 GetTestSourceFileLine(const FString& InTestName) const override;
 
 		/// Run requested Python test.
 		///
@@ -303,6 +359,9 @@ namespace UE::PythonScriptPlugin
 		// Release the current run once every test it covers has been reported.
 		void DiscardRunIfFullyReported();
 
+		// Source location for the test InTestName names, or null if none was reported.
+		const FPythonTestSourceLocation* FindSourceLocation(const FString& InTestName) const;
+
 		// Report TestId as timed out and stop owing it. Stopping owing it is the part that
 		// matters: a test the framework has given up on would otherwise hold its run open for
 		// good, and the next request for that id would poll a run nothing will ever complete.
@@ -319,6 +378,16 @@ namespace UE::PythonScriptPlugin
 		TFunction<TArray<FString>()> EnabledTestNamesDelegate;
 
 		float TimeoutInSeconds;
+
+		EPythonTestFilter Filter;
+
+		bool bBatchByClass;
+
+		// Filled by GetTests(), which the framework calls just before asking where each test it
+		// returned is defined. Mutable as both are const. Case-sensitive keys, as in
+		// ContainsTestId().
+		mutable TMap<FString, FPythonTestSourceLocation, FDefaultSetAllocator,
+			FLocKeyMapFuncs<FPythonTestSourceLocation>> SourceLocationsByTestId;
 
 		// Run currently in flight, empty when there is none. The bridge owns the run and its
 		// results; this is only the handle addressing them.
@@ -400,7 +469,9 @@ private:
 		const FString& BaseName,
 		const FPythonTestRunnerSearchOptions& SearchOptions,
 		float TimeoutInSeconds,
-		TSubclassOf<UPythonTestBridge> BridgeClass);
+		TSubclassOf<UPythonTestBridge> BridgeClass,
+		EPythonTestFilter Filter,
+		bool bBatchByClass);
 
 	// Bound to the automation controller's OnTestsAvailable delegate; abandons a run left in
 	// flight once it reports no run is currently active.
@@ -439,6 +510,8 @@ public:
 	/// @param TimeoutInSeconds See FPythonAutomationTest's constructor.
 	/// @param BridgeClass Bridge implementation to use, or null for the registered default
 	///   (see SetDefaultBridgeClass).
+	/// @param Filter See FPythonAutomationTest's constructor.
+	/// @param bBatchByClass See FPythonAutomationTest's constructor.
 	///
 	/// @returns Instance holding a FPythonAutomationTest, or nullptr if it could not be
 	///   initialized. The caller is responsible for keeping the returned instance referenced;
@@ -448,5 +521,7 @@ public:
 		const FString& BaseName,
 		const FPythonTestRunnerSearchOptions& SearchOptions,
 		float TimeoutInSeconds = 60.0f,
-		TSubclassOf<UPythonTestBridge> BridgeClass = nullptr);
+		TSubclassOf<UPythonTestBridge> BridgeClass = nullptr,
+		EPythonTestFilter Filter = EPythonTestFilter::Product,
+		bool bBatchByClass = true);
 };

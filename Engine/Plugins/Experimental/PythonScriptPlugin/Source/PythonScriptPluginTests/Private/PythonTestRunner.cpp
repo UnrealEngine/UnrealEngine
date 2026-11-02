@@ -106,18 +106,41 @@ namespace
 	// Backstop if PollForTestCompletion() never resolves on its own; sized to be longer than
 	// any one suite should take.
 	constexpr float PollingFailsafeSeconds = 3600.0f;
+
+	EAutomationTestFlags ToAutomationTestFlags(EPythonTestFilter Filter)
+	{
+		switch (Filter)
+		{
+		case EPythonTestFilter::Smoke:
+			return EAutomationTestFlags::SmokeFilter;
+		case EPythonTestFilter::Engine:
+			return EAutomationTestFlags::EngineFilter;
+		case EPythonTestFilter::Perf:
+			return EAutomationTestFlags::PerfFilter;
+		case EPythonTestFilter::Stress:
+			return EAutomationTestFlags::StressFilter;
+		case EPythonTestFilter::Negative:
+			return EAutomationTestFlags::NegativeFilter;
+		case EPythonTestFilter::Product:
+		default:
+			return EAutomationTestFlags::ProductFilter;
+		}
+	}
 }
 
 namespace UE::PythonScriptPlugin
 {
 	FPythonAutomationTest::FPythonAutomationTest(
 		const FString& Name, const FPythonTestRunnerSearchOptions& InSearchOptions,
-		UPythonTestRunner* InOwner, float InTimeoutInSeconds) :
+		UPythonTestRunner* InOwner, float InTimeoutInSeconds, EPythonTestFilter InFilter,
+		bool bInBatchByClass) :
 		FAutomationTestBase(Name, false),
 		SearchOptions(InSearchOptions),
 		Owner(InOwner),
 		EnabledTestNamesDelegate(&GetEnabledTestNamesFromController),
-		TimeoutInSeconds(InTimeoutInSeconds)
+		TimeoutInSeconds(InTimeoutInSeconds),
+		Filter(InFilter),
+		bBatchByClass(bInBatchByClass)
 	{
 	}
 	FPythonAutomationTest::~FPythonAutomationTest() {}
@@ -139,7 +162,7 @@ namespace UE::PythonScriptPlugin
 	EAutomationTestFlags FPythonAutomationTest::GetTestFlags() const
 	{
 		return EAutomationTestFlags::EditorContext |
-			EAutomationTestFlags::ProductFilter |
+			ToAutomationTestFlags(Filter) |
 			EAutomationTestFlags::CriticalPriority;
 	}
 
@@ -151,6 +174,7 @@ namespace UE::PythonScriptPlugin
 		TArray<FString>& OutBeautifiedNames,
 		TArray <FString>& OutTestCommands) const
 	{
+		SourceLocationsByTestId.Reset();
 		UPythonTestBridge* BridgeObject = GetBridge();
 		if (!BridgeObject)
 		{
@@ -176,6 +200,35 @@ namespace UE::PythonScriptPlugin
 		}
 		OutBeautifiedNames = Discovery.TestIds;
 		OutTestCommands = Discovery.TestIds;
+		for (const FPythonTestSourceLocation& SourceLocation : Discovery.SourceLocations)
+		{
+			SourceLocationsByTestId.Add(SourceLocation.TestId, SourceLocation);
+		}
+	}
+
+	FString FPythonAutomationTest::GetTestSourceFileName(const FString& InTestName) const
+	{
+		const FPythonTestSourceLocation* SourceLocation = FindSourceLocation(InTestName);
+		return SourceLocation ? SourceLocation->FileName : FString();
+	}
+
+	int32 FPythonAutomationTest::GetTestSourceFileLine(const FString& InTestName) const
+	{
+		const FPythonTestSourceLocation* SourceLocation = FindSourceLocation(InTestName);
+		return SourceLocation ? SourceLocation->Line : 0;
+	}
+
+	const FPythonTestSourceLocation* FPythonAutomationTest::FindSourceLocation(
+		const FString& InTestName) const
+	{
+		// The framework names a complex test's case as the test's name, a space, then the case's
+		// command, which here is its test id.
+		const FString Prefix = GetTestName() + TEXT(" ");
+		if (!InTestName.StartsWith(Prefix, ESearchCase::CaseSensitive))
+		{
+			return nullptr;
+		}
+		return SourceLocationsByTestId.Find(InTestName.RightChop(Prefix.Len()));
 	}
 
 	bool FPythonAutomationTest::RunTest(const FString& Parameters)
@@ -222,7 +275,11 @@ namespace UE::PythonScriptPlugin
 					*GetTestName(), *TestId));
 		}
 
-		TArray<FString> TestIds = GetEnabledTestIds(TestId);
+		TArray<FString> TestIds;
+		if (bBatchByClass)
+		{
+			TestIds = GetEnabledTestIds(TestId);
+		}
 		AddUniqueTestId(TestIds, TestId);
 
 		AbandonCurrentRun();
@@ -454,7 +511,9 @@ void UPythonTestRunner::Initialize(
 	const FString& BaseName,
 	const FPythonTestRunnerSearchOptions& SearchOptions,
 	float TimeoutInSeconds,
-	TSubclassOf<UPythonTestBridge> BridgeClass)
+	TSubclassOf<UPythonTestBridge> BridgeClass,
+	EPythonTestFilter Filter,
+	bool bBatchByClass)
 {
 	Release();
 	ExplicitBridgeClass = BridgeClass;
@@ -482,7 +541,7 @@ void UPythonTestRunner::Initialize(
 		return;
 	}
 	Test = MakeShared<UE::PythonScriptPlugin::FPythonAutomationTest>(
-		BaseName, SearchOptions, this, TimeoutInSeconds);
+		BaseName, SearchOptions, this, TimeoutInSeconds, Filter, bBatchByClass);
 	RunTestDelegate =
 		[](const FString& TestName) -> void
 		{
@@ -562,9 +621,12 @@ UPythonTestRunner* UPythonTestRunner::Create(
 	const FString& BaseName,
 	const FPythonTestRunnerSearchOptions& SearchOptions,
 	float TimeoutInSeconds,
-	TSubclassOf<UPythonTestBridge> BridgeClass)
+	TSubclassOf<UPythonTestBridge> BridgeClass,
+	EPythonTestFilter Filter,
+	bool bBatchByClass)
 {
 	TObjectPtr<UPythonTestRunner> NewInstance = NewObject<UPythonTestRunner>();
-	NewInstance->Initialize(BaseName, SearchOptions, TimeoutInSeconds, BridgeClass);
+	NewInstance->Initialize(
+		BaseName, SearchOptions, TimeoutInSeconds, BridgeClass, Filter, bBatchByClass);
 	return NewInstance->Test.IsValid() ? NewInstance.Get() : nullptr;
 }
