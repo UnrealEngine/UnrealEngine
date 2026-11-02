@@ -7,6 +7,12 @@
 #include "Chaos/Collision/CollisionVisitor.h"
 #include "Chaos/ParticleHandleFwd.h"
 
+// UE 5.9 (GAP-12, R5): Excavator patch 0006's per-particle midphase key index (p.Chaos.Collision.MidPhaseIndexThreshold) is
+// compiled only when a target defines UE59_CHAOS_MIDPHASE_INDEX=1; by default FParticleCollisions keeps 5.8's layout.
+#ifndef UE59_CHAOS_MIDPHASE_INDEX
+#define UE59_CHAOS_MIDPHASE_INDEX 0
+#endif
+
 namespace Chaos
 {
 	class FParticlePairMidPhase;
@@ -43,6 +49,11 @@ namespace Chaos
 		inline void Reset()
 		{
 			MidPhases.Reset();
+#if UE59_CHAOS_MIDPHASE_INDEX
+			MidPhaseIndex.Reset();
+			bHasMidPhaseIndex = false;
+			bMidPhaseIndexSuppressed = false;
+#endif // UE59_CHAOS_MIDPHASE_INDEX
 		}
 
 		/**
@@ -77,6 +88,16 @@ namespace Chaos
 		*/
 		inline FParticlePairMidPhase* FindMidPhase(const uint64 InKey)
 		{
+			// Excavator engine patch 0006: a long list has a key index (see AddMidPhase). It exists only while every key in the
+			// list is unique, so it returns the entry the scan below would return (the only one with the key).
+#if UE59_CHAOS_MIDPHASE_INDEX
+			if (bHasMidPhaseIndex)
+			{
+				const int32* IndexPtr = MidPhaseIndex.Find(InKey);
+				return (IndexPtr != nullptr) ? MidPhases[*IndexPtr].Value : nullptr;
+			}
+#endif // UE59_CHAOS_MIDPHASE_INDEX
+
 			for (int32 Index = 0; Index < MidPhases.Num(); ++Index)
 			{
 				if (MidPhases[Index].Key == InKey)
@@ -124,7 +145,23 @@ namespace Chaos
 		inline ECollisionVisitorResult VisitConstCollisions(const TLambda& Visitor, const ECollisionVisitorFlags VisitFlags = ECollisionVisitorFlags::VisitDefault) const;
 
 	private:
+#if UE59_CHAOS_MIDPHASE_INDEX
+		// Excavator engine patch 0006
+		void BuildMidPhaseIndex();
+		void ClearMidPhaseIndex();
+#endif // UE59_CHAOS_MIDPHASE_INDEX
+
 		FContainerType MidPhases;
+
+		// Excavator engine patch 0006 (w56 plan rank 4): key -> index in MidPhases, kept while the list has at least
+		// p.Chaos.Collision.MidPhaseIndexThreshold entries (0 = never, the engine's linear scan) and no two entries share a key.
+		// Written only by AddMidPhase, RemoveMidPhase and Reset (serial phases, as the list itself); read by FindMidPhase.
+#if UE59_CHAOS_MIDPHASE_INDEX
+		TMap<uint64, int32> MidPhaseIndex;
+		bool bHasMidPhaseIndex = false;
+		// Two entries shared a key: no index until the list is shorter than the threshold again
+		bool bMidPhaseIndexSuppressed = false;
+#endif // UE59_CHAOS_MIDPHASE_INDEX
 	};
 
 }

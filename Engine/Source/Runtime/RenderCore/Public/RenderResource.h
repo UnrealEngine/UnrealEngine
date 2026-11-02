@@ -43,6 +43,10 @@ public:
 	{
 		Pre,
 		Default,
+		// UE 5.9 (CON-11, FN 59366232): initialized after 'Pre' and before 'Default' (the lists are walked in that order), for
+		// resources that both depend on and are depended on. Appended so Pre and Default keep 5.8's values; used only with late
+		// shader registration (UnrealConsole), so the list is empty otherwise.
+		PreDefault,
 		MAX
 	};
 

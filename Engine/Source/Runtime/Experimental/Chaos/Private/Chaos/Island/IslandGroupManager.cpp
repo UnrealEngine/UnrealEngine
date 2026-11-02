@@ -6,6 +6,7 @@
 #include "Chaos/PBDConstraintContainer.h"
 #include "ChaosStats.h"
 #include "ProfilingDebugging/ScopedTimers.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 DECLARE_CYCLE_STAT(TEXT("Chaos::SolveConstraints"), STAT_SolveConstraints, STATGROUP_ChaosConstraintSolver);
 
@@ -27,6 +28,8 @@ namespace Chaos
 
 	namespace CVars
 	{
+		extern int32 Chaos_SolverPartitionManager_FusedWaves; // Excavator patch 0021, defined in SolverPartitionManager.cpp
+
 		// Different parallelism modes:
 		//   0: Single-Threaded
 		//   1: Parallel-For
@@ -313,7 +316,13 @@ namespace Chaos
 
 			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
 
-			if (IslandGroup->SolveInParallel())
+			if (IslandGroup->SolveInParallel() && (CVars::Chaos_SolverPartitionManager_FusedWaves > 0))
+			{
+				// Excavator patch 0021: the fused-wave solve (synchronous: nothing is pending when it returns)
+				TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_FusedSolve);
+				IslandGroup->ApplyConstraintsFusedWaves(Dt);
+			}
+			else if (IslandGroup->SolveInParallel())
 			{
 				SolveGroupConstraintsParallelCalledFromTask(GroupIndex, Dt);
 			}
@@ -329,7 +338,12 @@ namespace Chaos
 
 			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
 
-			if (IslandGroup->SolveInParallel())
+			if (IslandGroup->SolveInParallel() && (CVars::Chaos_SolverPartitionManager_FusedWaves > 0))
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_FusedSolve); // Excavator patch 0021
+				IslandGroup->ApplyConstraintsFusedWaves(Dt);
+			}
+			else if (IslandGroup->SolveInParallel())
 			{
 				SolveGroupConstraintsParallelNotCalledFromTask(GroupIndex, Dt);
 			}
