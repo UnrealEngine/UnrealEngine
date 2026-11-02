@@ -10623,6 +10623,26 @@ void UMaterialExpressionParticleRadius::GetCaption(TArray<FString>& OutCaptions)
 }
 #endif // WITH_EDITOR
 
+static constexpr int32 DynamicParameterNameCount = 4;
+
+static FString GetDefaultDynamicParameterName(int32 Index)
+{
+	return FString::Printf(TEXT("Param%d"), Index + 1);
+}
+
+// ParamNames is editfixedsize, but that only binds the details panel: scripts and property access can still resize it.
+static void NormalizeDynamicParameterNames(TArray<FString>& ParamNames)
+{
+	ParamNames.SetNum(DynamicParameterNameCount);
+	for (int32 Index = 0; Index < DynamicParameterNameCount; ++Index)
+	{
+		if (ParamNames[Index].IsEmpty())
+		{
+			ParamNames[Index] = GetDefaultDynamicParameterName(Index);
+		}
+	}
+}
+
 UMaterialExpressionDynamicParameter::UMaterialExpressionDynamicParameter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -10631,10 +10651,7 @@ UMaterialExpressionDynamicParameter::UMaterialExpressionDynamicParameter(const F
 	bHidePreviewWindow = true;
 #endif // WITH_EDITORONLY_DATA
 
-	ParamNames.Add(TEXT("Param1"));
-	ParamNames.Add(TEXT("Param2"));
-	ParamNames.Add(TEXT("Param3"));
-	ParamNames.Add(TEXT("Param4"));
+	NormalizeDynamicParameterNames(ParamNames);
 
 #if WITH_EDITORONLY_DATA
 	Outputs.Reset();
@@ -10655,10 +10672,12 @@ int32 UMaterialExpressionDynamicParameter::Compile( FMaterialCompiler* Compiler,
 
 TArray<FExpressionOutput>& UMaterialExpressionDynamicParameter::GetOutputs()
 {
-	Outputs[0].OutputName = *(ParamNames[0]);
-	Outputs[1].OutputName = *(ParamNames[1]);
-	Outputs[2].OutputName = *(ParamNames[2]);
-	Outputs[3].OutputName = *(ParamNames[3]);
+	// Python attribute writes can resize ParamNames without a PostEditChangeProperty, so don't assume it was normalized.
+	for (int32 Index = 0; Index < DynamicParameterNameCount; ++Index)
+	{
+		const bool bHasName = ParamNames.IsValidIndex(Index) && !ParamNames[Index].IsEmpty();
+		Outputs[Index].OutputName = bHasName ? FName(*ParamNames[Index]) : FName(*GetDefaultDynamicParameterName(Index));
+	}
 	return Outputs;
 }
 
@@ -10692,6 +10711,11 @@ void UMaterialExpressionDynamicParameter::PostEditChangeProperty(FPropertyChange
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ParamNames))
 	{
+		NormalizeDynamicParameterNames(ParamNames);
+
+		// Output names are only refreshed by GetOutputs, and lookups by name (e.g. MaterialEditingLibrary) read Outputs directly.
+		GetOutputs();
+
 		if (GraphNode)
 		{
 			GraphNode->ReconstructNode();
@@ -10704,6 +10728,8 @@ void UMaterialExpressionDynamicParameter::PostEditChangeProperty(FPropertyChange
 void UMaterialExpressionDynamicParameter::PostLoad()
 {
 	Super::PostLoad();
+
+	NormalizeDynamicParameterNames(ParamNames);
 
 	if (GetLinkerUEVersion() < VER_UE4_DYNAMIC_PARAMETER_DEFAULT_VALUE)
 	{
@@ -10730,10 +10756,8 @@ bool UMaterialExpressionDynamicParameter::CopyDynamicParameterProperties(const U
 {
 	if (FromParam && (FromParam != this) && ParameterIndex == FromParam->ParameterIndex)
 	{
-		for (int32 NameIndex = 0; NameIndex < 4; NameIndex++)
-		{
-			ParamNames[NameIndex] = FromParam->ParamNames[NameIndex];
-		}
+		ParamNames = FromParam->ParamNames;
+		NormalizeDynamicParameterNames(ParamNames);
 		DefaultValue = FromParam->DefaultValue;
 		return true;
 	}
