@@ -10,9 +10,6 @@
 #include "TSRShadingAnalysis.ush"
 #include "TSRReprojectionField.ush"
 
-#if SM5_PROFILE && CONFIG_OUTLINE
-#pragma warning(disable: 4714)
-#endif
 
 //------------------------------------------------------- CONFIG
 
