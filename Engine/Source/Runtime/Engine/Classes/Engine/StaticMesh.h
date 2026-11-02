@@ -2502,7 +2502,7 @@ private:
 	/**
 	 * Complete the static mesh building process - Can't be done in parallel.
 	 */
-	void FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bShouldComputeExtendedBounds = true);
+	void FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged);
 
 #if WITH_EDITORONLY_DATA
 	/**
@@ -2538,9 +2538,6 @@ public:
 	ENGINE_API void PrepareDerivedDataForActiveTargetPlatforms();
 
 private:
-	// Filled at CommitDescription time and reused during build
-	TOptional<FBoxSphereBounds> CachedMeshDescriptionBounds;
-
 	// Notification about missing Nanite required shader models.
 	TWeakPtr<class SNotificationItem> ShaderModelNotificationPtr;
 
@@ -2560,6 +2557,9 @@ private:
 	 */
 	bool bIsInPostEditChange = false;
 #endif // #if WITH_EDITOR
+
+	/** Returns the given bounds with the positive and negative bounds extensions applied. */
+	FBoxSphereBounds GetBoundsWithExtensions(const FBoxSphereBounds& InBounds) const;
 
 	/**
 	 * Initial step for the Post Load process - Can't be done in parallel.

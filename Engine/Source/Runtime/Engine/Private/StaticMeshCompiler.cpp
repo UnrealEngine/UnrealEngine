@@ -423,8 +423,7 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 
 				StaticMesh->FinishBuildInternal(
 					ComponentsToUpdate,
-					LocalAsyncTask->GetTask().BuildContext->bHasRenderDataChanged,
-					LocalAsyncTask->GetTask().BuildContext->bShouldComputeExtendedBounds
+					LocalAsyncTask->GetTask().BuildContext->bHasRenderDataChanged
 				);
 
 				LocalAsyncTask->GetTask().BuildContext.Reset();
