@@ -223,6 +223,18 @@ NS::UInteger FMetalCommandQueueBase::PermittedOptions = 0;
 
 bool GMetalCommandBufferDebuggingEnabled = 0;
 
+// A command buffer the OS rejects i.e. when backgrounded, never executes its signals, raise them from the CPU instead
+static void SignalSharedEventsForFailedCommandBuffer(FMetalCommandBuffer* CommandBuffer)
+{
+	for (const TPair<MTL::SharedEvent*, uint64>& EventToSignal : CommandBuffer->GetSharedEventsToSignal())
+	{
+		if (EventToSignal.Key->signaledValue() < EventToSignal.Value)
+		{
+			EventToSignal.Key->setSignaledValue(EventToSignal.Value);
+		}
+	}
+}
+
 #pragma mark - Public C++ Boilerplate -
 
 FMetalCommandQueueBase::FMetalCommandQueueBase(FMetalDevice& MetalDevice, bool bInIsMetal4)
@@ -396,6 +408,7 @@ void FMetal3CommandQueue::CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer
 			CommandBuffer->CompletionError = NS::RetainPtr(MTLCommandBuffer->error());
 			// Report every carried error, matching the Metal 4 handlers; a status-Error buffer was previously stored without being reported.
 			FMetalCommandQueueBase::HandleMetalCommandBufferFailure(MTLCommandBuffer->error(), CommandBuffer);
+			SignalSharedEventsForFailedCommandBuffer(CommandBuffer);
 		}
 
 		CommandBuffer->MarkFeedbackFinished();
@@ -703,6 +716,7 @@ void FMetal4CommandQueue::CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer
 			if(Feedback->error()->code() != MTL4::CommandQueueErrorNone)
 			{
 				FMetalCommandQueueBase::HandleMetal4CommandQueueError(Feedback->error(), CommandBuffer);
+				SignalSharedEventsForFailedCommandBuffer(CommandBuffer);
 			}
 		}
 
@@ -803,6 +817,7 @@ void FMetal4CommandQueue::CommitCommandBufferBatch(TConstArrayView<FMetalCommand
 					if (ErrorPtr->code() != MTL4::CommandQueueErrorNone)
 					{
 						FMetalCommandQueueBase::HandleMetal4CommandQueueError(ErrorPtr, CB);
+						SignalSharedEventsForFailedCommandBuffer(CB);
 					}
 				}
 
