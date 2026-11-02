@@ -285,65 +285,6 @@ void OutlineGeometricValidation(
 	bDilationMark = (ClosestDeviceZ - Z) > max(Tolerance, 2.0 * OutlineHalfUlp(ClosestDeviceZ));
 }
 
-groupshared uint OutlineTileVote;
-bool OutlineTileAny(bool X, uint GroupThreadIndex)
-{
-	#if COMPILER_SUPPORTS_WAVE_VOTE
-		// One wave holds the whole 8x8 tile.
-		if (WaveGetLaneCount() >= TILE_SIZE * TILE_SIZE)
-		{
-			return WaveActiveAnyTrue(X);
-		}
-	#endif
-	if (GroupThreadIndex == 0u)
-	{
-		OutlineTileVote = 0u;
-	}
-	GroupMemoryBarrierWithGroupSync();
-	#if COMPILER_SUPPORTS_WAVE_VOTE
-		if (WaveActiveAnyTrue(X) && WaveIsFirstLane())
-		{
-			OutlineTileVote = 1u;
-		}
-	#else
-		if (X)
-		{
-			InterlockedOr(OutlineTileVote, 1u);
-		}
-	#endif
-	GroupMemoryBarrierWithGroupSync();
-	return OutlineTileVote != 0u;
-}
-
-/** Position of tile border texel BorderIndex (0 to 35): the one pixel ring around the 8x8 tile, top row, bottom row, left column, right column. */
-int2 OutlineTileBorderPixelPos(uint2 TileOrigin, uint BorderIndex)
-{
-	int2 Border;
-	if (BorderIndex < 10)
-	{
-		Border = int2(int(BorderIndex) - 1, -1);
-	}
-	else if (BorderIndex < 20)
-	{
-		Border = int2(int(BorderIndex) - 11, TILE_SIZE);
-	}
-	else if (BorderIndex < 28)
-	{
-		Border = int2(-1, int(BorderIndex) - 20);
-	}
-	else
-	{
-		Border = int2(TILE_SIZE, int(BorderIndex) - 28);
-	}
-	return clamp(int2(TileOrigin) + Border, InputPixelPosMin, InputPixelPosMax);
-}
-
-/** Whether a packed side output texel holds a line. */
-bool OutlineSideHasLine(uint Side)
-{
-	return (Side & OUTLINE_SIDE_LINE_MASK) != OUTLINE_SIDE_OUTPUT_CLEAR;
-}
-
 
 /** Previous input resolution (m, c) and validity at this pixel's previous position: (m, c, validity, saturate(speed / clamping speed)). */
 tsr_half4 OutlineReprojectInputHistory(tsr_ushort2 InputPixelPos, float2 ScreenVelocity, bool bIsOffScreen)

@@ -1192,19 +1192,26 @@ void UpdateHistoryCS(
 		// First vote: no line near the kernel and a clean reprojected history.
 		{
 			#if CONFIG_OUTLINE_INPUT_HISTORY
-				tsr_half2x2 AccumulatedCenter;
-				UNROLL_N(DPV_PIXEL_PER_LANE)
-				for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
+				// Above history SP 100 ResolveHistory composites from the accumulated texture; nothing to filter here.
+				bOutlineWaveHasLine = false;
+				BRANCH
+				if (bOutlineComposite != 0)
 				{
-					tsr_half2 MC = tsr_half2(OutlineAccumulatedTexture[uint3(uint2(dpv_access_pixel(OutlineInputPixelPos, PixelId) - tsr_short2(InputInfo_ViewportMin)), 0)].xy);
-					AccumulatedCenter[0][PixelId] = MC.x;
-					AccumulatedCenter[1][PixelId] = MC.y;
+					tsr_half2x2 AccumulatedCenter;
+					UNROLL_N(DPV_PIXEL_PER_LANE)
+					for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
+					{
+						tsr_half2 MC = tsr_half2(OutlineAccumulatedTexture[uint3(uint2(dpv_access_pixel(OutlineInputPixelPos, PixelId) - tsr_short2(InputInfo_ViewportMin)), 0)].xy);
+						AccumulatedCenter[0][PixelId] = MC.x;
+						AccumulatedCenter[1][PixelId] = MC.y;
+					}
+					bool2 bOutlinePixelClean = and(and(AccumulatedCenter[0] > tsr_half(254.5 / 255.0), AccumulatedCenter[1] < tsr_half(0.5 / 255.0)), !OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_LINE_NEAR));
+					bOutlineWaveHasLine = OutlineWaveAny(!all(bOutlinePixelClean));
 				}
-				bool2 bOutlinePixelClean = and(and(AccumulatedCenter[0] > tsr_half(254.5 / 255.0), AccumulatedCenter[1] < tsr_half(0.5 / 255.0)), !OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_LINE_NEAR));
 			#else
 				bool2 bOutlinePixelClean = and(and(PrevOutlineM > tsr_half(254.5 / 255.0), PrevOutlineC < tsr_half(0.5 / 255.0)), !OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_LINE_NEAR));
+				bOutlineWaveHasLine = OutlineWaveAny(!all(bOutlinePixelClean));
 			#endif
-			bOutlineWaveHasLine = OutlineWaveAny(!all(bOutlinePixelClean));
 		}
 	#endif
 	

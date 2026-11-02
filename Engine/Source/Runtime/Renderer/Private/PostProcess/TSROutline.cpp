@@ -96,7 +96,9 @@ bool IsTSROutlineEnabled(const FViewInfo& View)
 {
 	const int32 AlphaChannel = GetTSRMainPassConfig(View).AlphaChannel;
 	const bool bSupportsAlpha = AlphaChannel >= 0 ? (AlphaChannel > 0) : IsPostProcessingWithAlphaChannelSupported();
+	// RejectShading reads the RG8 outline history back through its UAV at quality 0; the typed load is optional on some RHIs.
 	return IsOutlineSupported(View.GetShaderPlatform())
+		&& UE::PixelFormat::HasCapabilities(PF_R8G8, EPixelFormatCapabilities::TypedUAVLoad)
 		&& GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR
 		&& !bSupportsAlpha
 		&& CVarTSROutline.GetValueOnRenderThread() != 0

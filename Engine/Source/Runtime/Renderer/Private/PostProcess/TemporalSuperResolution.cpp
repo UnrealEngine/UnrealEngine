@@ -931,7 +931,6 @@ class FTSRDecimateHistoryCS : public FTSRShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PrevHistoryOutlineInputTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PrevHistoryOutlineInputValidityTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, OutlineSlopeTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OutlineInputTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryOutlineInputOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutlineReprojectedOutput)
 
@@ -3055,7 +3054,6 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			PassParameters->PrevHistoryOutlineInputTexture = PrevHistory.OutlineInputArray;
 			PassParameters->PrevHistoryOutlineInputValidityTexture = PrevHistory.OutlineInputValidityArray;
 			PassParameters->OutlineSlopeTexture = OutlineSlopeTexture ? OutlineSlopeTexture : DepthErrorTexture;
-			PassParameters->OutlineInputTexture = bOutline ? PassInputs.Outline.SideOutput.Texture : BlackUintDummy;
 			PassParameters->HistoryOutlineInputOutput = History.OutlineInputArray
 				? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(History.OutlineInputArray))
 				: CreateDummyUAVArray(GraphBuilder, PF_R8G8);
