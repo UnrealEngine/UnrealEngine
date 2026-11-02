@@ -727,6 +727,11 @@ FInstallBundleCombinedInstallState FDefaultInstallBundleManager::GetInstallState
 		{
 			RetVal.BundlesWithIoStoreOnDemand.Add(BundleName);
 		}
+
+		if (BundleInfo.bMountedOnDemandTocs)
+		{
+			RetVal.BundlesWithMountedIoStoreOnDemand.Add(BundleName);
+		}
 	}
 
 	static_assert(InstallBundleUtil::CastToUnderlying(EBundleState::Count) == 4, "");

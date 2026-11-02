@@ -123,6 +123,9 @@ struct FInstallBundleCombinedInstallState
 	TMap<FName, EInstallBundleInstallState> IndividualBundleStates;
 	TSet<FName> MountedBundles;
 	TSet<FName> BundlesWithIoStoreOnDemand;
+	// Subset of BundlesWithIoStoreOnDemand whose on-demand TOCs are mounted now. A bundle in BundlesWithIoStoreOnDemand
+	// can still be mounted from its resident containers when the on-demand mount was not allowed.
+	TSet<FName> BundlesWithMountedIoStoreOnDemand;
 
 	INSTALLBUNDLEMANAGER_API bool GetAllBundlesHaveState(EInstallBundleInstallState State, TArrayView<const FName> ExcludedBundles = TArrayView<const FName>()) const;
 	INSTALLBUNDLEMANAGER_API bool GetAnyBundleHasState(EInstallBundleInstallState State, TArrayView<const FName> ExcludedBundles = TArrayView<const FName>()) const;
