@@ -525,6 +525,12 @@ private:
 
 	TLinkedList<FVertexFactoryType*> GlobalListLink;
 
+	/** Adds this type to, or removes it from, the type list, the name map and the sorted material types. */
+	void AddToTypeLists();
+	void RemoveFromTypeLists();
+
+	friend struct FLateShaderRegistrationAccess;
+
 #if WITH_EDITOR
 	/** 
 	 * Cache of referenced uniform buffer structs.

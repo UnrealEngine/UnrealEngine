@@ -2006,7 +2006,12 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 		PassParameters->EyeAdaptation = EyeAdaptationParameters;
 		PassParameters->InputTextureSizeInv = InputTextureSizeInv;
 
-		const bool bLowSharedComputeMemory = (GetMaxComputeSharedMemory() < (1 << 15));
+		// Excavator w172 (web): the browser takes the 32-thread histogram too. The 128-thread one keeps 2048 float4 (32 KB) of
+		// workgroup memory, which Firefox's shader translation compiles in 26.7 s (Chrome 0.57 s); the 32-thread one's 8 KB in
+		// 2.0 s (0.17 s). Firefox compiles pipelines one at a time, so the big one held the start's cover for about 30 s.
+		// UE 5.9 REN-7: the shared helper (the mobile path only ever sees the ES3_1 tier)
+		const bool bWebGPU = IsWebGPUShaderPlatform(View.GetShaderPlatform());
+		const bool bLowSharedComputeMemory = bWebGPU || (GetMaxComputeSharedMemory() < (1 << 15));
 		if (bLowSharedComputeMemory)
 		{
 			TShaderMapRef<TMobileHistogramCS<true>> ComputeShader(View.ShaderMap);

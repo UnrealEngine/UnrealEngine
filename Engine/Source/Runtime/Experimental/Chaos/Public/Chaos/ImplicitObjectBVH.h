@@ -203,10 +203,29 @@ namespace Chaos
 				return IsOverlappingBoundsStack(FAABB3f(LocalBounds));
 			}
 
+			// bCacheTransformedBoundsB (Excavator engine patch 0005): transform each node of BVHB into A space at most once per
+			// call instead of once per node pair visited. The traversal, the values and the visited pairs are unchanged.
+			// OutMinMargin (Excavator engine patch 0024): when not null, lowered to the margin of every node-pair bounds test the
+			// traversal runs (the largest per-axis gap of a rejected pair, the smallest per-axis overlap of an accepted one).
 			template<typename TVisitor>
-			static void VisitOverlappingLeafNodes(const FImplicitBVH& BVHA, const FImplicitBVH& BVHB, const FRigidTransform3& TransformBToA, const TVisitor& LeafPairVisitor)
+			static void VisitOverlappingLeafNodes(const FImplicitBVH& BVHA, const FImplicitBVH& BVHB, const FRigidTransform3& TransformBToA, const TVisitor& LeafPairVisitor, const bool bCacheTransformedBoundsB = false, FReal* OutMinMargin = nullptr)
 			{
-				VisitOverlappingLeafNodesStack(BVHA, BVHB, TransformBToA, LeafPairVisitor);
+				VisitOverlappingLeafNodesStack(BVHA, BVHB, TransformBToA, LeafPairVisitor, bCacheTransformedBoundsB, OutMinMargin);
+			}
+
+			// Excavator engine patch 0024: the margin of TAABB::Intersects(A, B) (positive gap when it rejects, the non-negative
+			// smallest overlap when it accepts), the distance either box must move before the verdict can change.
+			template<typename T>
+			static T BoundsTestMargin(const TAABB<T, 3>& A, const TAABB<T, 3>& B)
+			{
+				T Gap = TNumericLimits<T>::Lowest();
+				T Overlap = TNumericLimits<T>::Max();
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					Gap = FMath::Max3(Gap, A.Min()[Axis] - B.Max()[Axis], B.Min()[Axis] - A.Max()[Axis]);
+					Overlap = FMath::Min(Overlap, FMath::Min(A.Max()[Axis], B.Max()[Axis]) - FMath::Max(A.Min()[Axis], B.Min()[Axis]));
+				}
+				return (Gap > T(0)) ? Gap : Overlap;
 			}
 
 			int32 GetNumNodes() const
@@ -319,7 +338,7 @@ namespace Chaos
 			}
 
 			template<typename TVisitor>
-			static void VisitOverlappingLeafNodesStack(const FImplicitBVH& BVHA, const FImplicitBVH& BVHB, const FRigidTransform3& TransformBToA, const TVisitor& LeafPairVisitor)
+			static void VisitOverlappingLeafNodesStack(const FImplicitBVH& BVHA, const FImplicitBVH& BVHB, const FRigidTransform3& TransformBToA, const TVisitor& LeafPairVisitor, const bool bCacheTransformedBoundsB = false, FReal* OutMinMargin = nullptr)
 			{
 				if (BVHA.Nodes.IsEmpty() || BVHB.Nodes.IsEmpty())
 				{
@@ -332,6 +351,17 @@ namespace Chaos
 				const int32 NodeStackMax = BVHA.GetDepth() + BVHB.GetDepth();
 				NodePairStack.Reserve(NodeStackMax);
 
+				// Excavator engine patch 0005: BVHB's node bounds in A space, one TransformedAABB per node and call. A node
+				// of B is paired with every node of A that the descent visits, so without the cache the same transform
+				// is recomputed for each of those pairs. Same inputs, same function: the values are bit-identical.
+				TArray<FAABB3f, TMemStackAllocator<>> CachedBoundsBInA;
+				TArray<bool, TMemStackAllocator<>> bCachedBoundsBInA;
+				if (bCacheTransformedBoundsB)
+				{
+					CachedBoundsBInA.SetNumUninitialized(BVHB.Nodes.Num());
+					bCachedBoundsBInA.SetNumZeroed(BVHB.Nodes.Num());
+				}
+
 				int32 NodeIndexA = 0;
 				int32 NodeIndexB = 0;
 
@@ -341,8 +371,25 @@ namespace Chaos
 					const FImplicitBVHNode& NodeB = BVHB.Nodes[NodeIndexB];
 
 					const FAABB3f& BoundsA = NodeA.Bounds;
-					FAABB3f BoundsBInA = NodeB.Bounds.TransformedAABB(TransformBToA);
+					FAABB3f BoundsBInA;
+					if (bCacheTransformedBoundsB)
+					{
+						if (!bCachedBoundsBInA[NodeIndexB])
+						{
+							CachedBoundsBInA[NodeIndexB] = NodeB.Bounds.TransformedAABB(TransformBToA);
+							bCachedBoundsBInA[NodeIndexB] = true;
+						}
+						BoundsBInA = CachedBoundsBInA[NodeIndexB];
+					}
+					else
+					{
+						BoundsBInA = NodeB.Bounds.TransformedAABB(TransformBToA);
+					}
 
+					if (OutMinMargin != nullptr)
+					{
+						*OutMinMargin = FMath::Min(*OutMinMargin, FReal(BoundsTestMargin(BoundsA, BoundsBInA)));
+					}
 					if (BoundsA.Intersects(BoundsBInA))
 					{
 						if (NodeA.IsLeaf() && NodeB.IsLeaf())

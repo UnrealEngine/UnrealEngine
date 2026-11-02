@@ -155,6 +155,12 @@ public:
 		TextureReferenceRHI = TextureReference;
 	}
 
+	/**
+	 * For a resource created before RHI initialization, when the owner's texture reference has no RHI object yet:
+	 * InitRHI picks the reference up from here once it does.
+	 */
+	ENGINE_API void SetPendingTextureReference(const FTextureReference* InTextureReference);	// UE 5.9 (CON-11): late shader registration only
+
 	FRHITextureReference* GetTextureReference() const
 	{
 		return TextureReferenceRHI;
@@ -169,6 +175,13 @@ protected :
 	// A FRHITextureReference to update whenever the FTexture::TextureRHI changes.
 	// It allows to prevent dereferencing the UAsset pointers when updating a texture resource.
 	FTextureReferenceRHIRef TextureReferenceRHI;
+
+	/**
+	 * Takes the owner's texture reference RHI object if the resource was created before it existed. Call from InitRHI.
+	 * UE 5.9 (CON-11): does nothing unless late shader registration is on; the pending reference is kept outside the class so
+	 * FTextureResource keeps 5.8's layout.
+	 */
+	ENGINE_API void ResolvePendingTextureReference();
 };
 
 class FVirtualTexture2DResource : public FTextureResource

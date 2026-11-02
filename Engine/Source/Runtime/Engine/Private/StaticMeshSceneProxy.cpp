@@ -537,7 +537,14 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 
 		if (const FShadowMap* ShadowMap = LOD.GetShadowMap())
 		{
+#if PLATFORM_HTML5
+			// UE 5.9 (render, EngineTest web): HTML5 cooks drop the shadow-map texture (FShadowMap2D::Serialize); nothing to stream.
+			// IsValid() comes first: GetCoordinateScale() checks it too
+			const FShadowMap2D* ShadowMap2D = ShadowMap->GetShadowMap2D();
+			if (ShadowMap2D && ShadowMap2D->IsValid())
+#else
 			if (const FShadowMap2D* ShadowMap2D = ShadowMap->GetShadowMap2D())
+#endif // PLATFORM_HTML5
 			{
 				const FVector2D& Scale = ShadowMap2D->GetCoordinateScale();
 				const float TexelFactor = StaticMesh->GetLightmapUVDensity() / FMath::Min(Scale.X, Scale.Y);

@@ -2529,6 +2529,7 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 		if (Ar.IsSaving())
 		{
 			if (Ar.CookingTarget()->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
+				&& Ar.CookingTarget()->IniPlatformName() != TEXT("HTML5")	// UE 5.9 (WEB-4, the large-game web port 7f3e4ab): HTML5 is in the Desktop group but PLATFORM_DESKTOP is 0 there, so its runtime never reads MinMobileLODIdx
 				&& CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0
 				&& CVarStaticMeshKeepMobileMinLODSettingOnDesktop.GetValueOnAnyThread() != 0)
 			{
@@ -4004,6 +4005,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(KeySuffix, false);
 
 	if (TargetPlatform->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
+		&& TargetPlatform->IniPlatformName() != TEXT("HTML5")	// UE 5.9 (WEB-4, the large-game web port 7f3e4ab): HTML5 is in the Desktop group but PLATFORM_DESKTOP is 0 there, so its runtime never reads MinMobileLODIdx
 		&& CVarStripMinLodDataDuringCooking.GetValueOnAnyThread() != 0
 		&& CVarStaticMeshKeepMobileMinLODSettingOnDesktop.GetValueOnAnyThread() != 0)
 	{

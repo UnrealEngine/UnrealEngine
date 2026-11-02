@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "VertexFactory.h"
+#include "LateShaderRegistration.h"
+#include "ShaderCore.h"
 #include "PipelineStateCache.h"
 #include "RHICommandList.h"
 #include "ShaderCompilerCore.h"
@@ -144,10 +146,35 @@ FVertexFactoryType::FVertexFactoryType(
 
 	// This will trigger if an IMPLEMENT_VERTEX_FACTORY_TYPE was in a module not loaded before InitializeShaderTypes
 	// Vertex factory types need to be implemented in modules that are loaded before that
-	checkf(!bVertexFactoriesInitialized, TEXT("VF type was loaded after engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+	checkf(GAllowLateShaderRegistration || !bVertexFactoriesInitialized, TEXT("VF type was loaded after engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+
+	checkf(!GAllowLateShaderRegistration || !GetVFTypeMap().Contains(HashedName), TEXT("Two vertex factory types with the same name %s found!"), InName);
 
 	// Add this vertex factory type to the global list.
-	GlobalListLink.LinkHead(GetTypeList()); 
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
+	{
+		UE::LateShaderRegistration::Private::StageLateType(this, [this]() { AddToTypeLists(); });
+		return;
+	}
+#endif
+	AddToTypeLists();
+}
+
+FVertexFactoryType::~FVertexFactoryType()
+{
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::UnstageLateType(this))
+	{
+		return;
+	}
+#endif
+	RemoveFromTypeLists();
+}
+
+void FVertexFactoryType::AddToTypeLists()
+{
+	GlobalListLink.LinkHead(GetTypeList());
 	GetVFTypeMap().Add(HashedName, this);
 
 	if (IsUsedWithMaterials())
@@ -160,7 +187,7 @@ FVertexFactoryType::FVertexFactoryType(
 	++NumVertexFactories;
 }
 
-FVertexFactoryType::~FVertexFactoryType()
+void FVertexFactoryType::RemoveFromTypeLists()
 {
 	GlobalListLink.Unlink();
 	verify(GetVFTypeMap().Remove(HashedName) == 1);
@@ -176,6 +203,15 @@ FVertexFactoryType::~FVertexFactoryType()
 	check(NumVertexFactories > 0u);
 	--NumVertexFactories;
 }
+
+#if WITH_EDITOR
+void FLateShaderRegistrationAccess::Restage(FVertexFactoryType* Type)
+{
+	check(IsInGameThread());
+	Type->RemoveFromTypeLists();
+	UE::LateShaderRegistration::Private::StageLateType(Type, [Type]() { Type->AddToTypeLists(); });
+}
+#endif // WITH_EDITOR
 
 bool FVertexFactoryType::CheckManualVertexFetchSupport(ERHIFeatureLevel::Type InFeatureLevel)
 {

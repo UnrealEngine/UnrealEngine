@@ -26,7 +26,19 @@ void CopyDistanceFieldAtlasCS(
 #ifdef ScatterUploadDistanceFieldAtlasCS
 
 Buffer<uint4> BrickUploadCoordinates;
+#if COMPILER_WGSL
+// WebGPU has no typed buffers: the RHI binds the PF_G8 upload as 32-bit words, so read the word and unpack the unorm8 voxel
+Buffer<uint> BrickUploadData;
+float LoadBrickUploadData(uint Index)
+{
+	return float((BrickUploadData[Index >> 2] >> ((Index & 3u) * 8u)) & 0xFFu) * (1.0f / 255.0f);
+}
+#else
 Buffer<float> BrickUploadData;
+// UE 5.9 (REN-21): a macro, not a function, so native shaders preprocess to 5.8's exact load (a helper function reordered the
+// DXIL declarations: PCD3D_SM6/VULKAN_SM6 bytecode changed although the code was the same)
+#define LoadBrickUploadData(Index) BrickUploadData[Index]
+#endif
 uint StartBrickIndex;
 uint NumBrickUploads;
 uint BrickSize;
@@ -45,7 +57,7 @@ void ScatterUploadDistanceFieldAtlasCS(
 		uint3 VoxelCoordinate = DispatchThreadId % BrickSize;
 		uint UploadDataReadIndex = BrickIndex * BrickSize * BrickSize * BrickSize + (VoxelCoordinate.z * BrickSize + VoxelCoordinate.y) * BrickSize + VoxelCoordinate.x;
 		uint3 BrickAtlasCoordinate = BrickUploadCoordinates[BrickIndex].xyz;
-		RWDistanceFieldBrickAtlas[BrickAtlasCoordinate * BrickSize + VoxelCoordinate] = BrickUploadData[UploadDataReadIndex];
+		RWDistanceFieldBrickAtlas[BrickAtlasCoordinate * BrickSize + VoxelCoordinate] = LoadBrickUploadData(UploadDataReadIndex);
 	}
 }
 
