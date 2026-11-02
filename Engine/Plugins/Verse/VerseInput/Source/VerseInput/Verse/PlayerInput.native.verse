@@ -303,7 +303,9 @@ Input<public> := module:
         @doc("Subscribes E to receive input_event scene events for this player's input actions. Delivery{
             } is in descending Priority order; entries with equal Priority receive events in subscription{
             } order. A component that returns true from its OnReceive consumes the event and stops delivery{
-            } to lower-priority subscribers. See InputPriorities for the predefined priority bands.")
+            } to lower-priority subscribers. See InputPriorities for the predefined priority bands.\n{
+            }The subscription lasts until it is cancelled. While E is not in the scene it receives no{
+            } events; once it is back in the scene it receives them again, without subscribing again.")
         @experimental
         @available{MinUploadedAtFNVersion := 4400}
         Subscribe<public>(E:entity, Priority:rational)<transacts>:cancelable =
