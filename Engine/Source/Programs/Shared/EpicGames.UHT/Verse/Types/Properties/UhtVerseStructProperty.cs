@@ -24,6 +24,12 @@ public sealed class UhtVerseStructProperty(UhtVerseType outerType, UhtStructCppF
 	public UhtVerseClass Class { get; } = classObj;
 
 	/// <inheritdoc/>
+	public override bool IsPassedByConstReference => true;
+
+	/// <inheritdoc/>
+	public override bool IsIncompleteType => true;
+
+	/// <inheritdoc/>
 	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
 	{
 		return textType switch

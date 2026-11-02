@@ -54,6 +54,18 @@ public abstract class UhtVerseProperty(UhtVerseType outerType)
 	public abstract bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten);
 
 	/// <summary>
+	/// True if VNI passes a parameter of the given type by const reference (FNativeInterfaceWriter::WriteCppTypeStr
+	/// with the Parameter context).  Primitives, enumerations, object references, types, and functions are passed by value.
+	/// </summary>
+	public virtual bool IsPassedByConstReference => false;
+
+	/// <summary>
+	/// True if a type is incomplete in the C++ declaration, requiring results to be returned in an argument.
+	/// This mirrors IsIncompleteType in VerseNativeInterfaceGen: structures and containers of structures.
+	/// </summary>
+	public virtual bool IsIncompleteType => false;
+
+	/// <summary>
 	/// Append the cpp type that VNI generates for the property
 	/// </summary>
 	/// <param name="builder">Destination builder</param>

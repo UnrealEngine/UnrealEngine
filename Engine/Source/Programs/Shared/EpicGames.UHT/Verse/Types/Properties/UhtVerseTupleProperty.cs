@@ -12,6 +12,11 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// <param name="outerType">Verse type containing the type expression the property was created from</param>
 public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProperty(outerType)
 {
+	/// <inheritdoc/>
+	public override bool IsPassedByConstReference => true;
+
+	/// <inheritdoc/>
+	public override bool IsIncompleteType => Types.Exists(x => x.IsIncompleteType);
 
 	/// <summary>
 	/// Collection of the types of the tuple

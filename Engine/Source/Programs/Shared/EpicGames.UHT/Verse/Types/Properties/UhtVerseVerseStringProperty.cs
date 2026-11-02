@@ -11,6 +11,8 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// <param name="outerType">Verse type containing the type expression the property was created from</param>
 public sealed class UhtVerseVerseStringProperty(UhtVerseType outerType) : UhtVerseProperty(outerType)
 {
+	/// <inheritdoc/>
+	public override bool IsPassedByConstReference => true;
 
 	/// <inheritdoc/>
 	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)

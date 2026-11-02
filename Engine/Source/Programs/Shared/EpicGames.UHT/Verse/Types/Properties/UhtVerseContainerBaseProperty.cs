@@ -12,6 +12,9 @@ public abstract class UhtVerseContainerBaseProperty : UhtVerseProperty
 	/// </summary>
 	public UhtVerseProperty ValueProperty { get; }
 
+	/// <inheritdoc/>
+	public override bool IsIncompleteType => ValueProperty.IsIncompleteType;
+
 	/// <summary>
 	/// Construct a new instance of this property type
 	/// </summary>

@@ -14,6 +14,9 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 public sealed class UhtVerseArrayProperty(UhtVerseType outerType, UhtVerseProperty valueProperty) : UhtVerseContainerBaseProperty(outerType, valueProperty)
 {
 	/// <inheritdoc/>
+	public override bool IsPassedByConstReference => true;
+
+	/// <inheritdoc/>
 	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
 	{
 		return textType switch

@@ -16,6 +16,12 @@ public sealed class UhtVerseMapProperty : UhtVerseContainerBaseProperty
 	/// </summary>
 	public UhtVerseProperty KeyProperty { get; }
 
+	/// <inheritdoc/>
+	public override bool IsPassedByConstReference => true;
+
+	/// <inheritdoc/>
+	public override bool IsIncompleteType => base.IsIncompleteType || KeyProperty.IsIncompleteType;
+
 	/// <summary>
 	/// Construct a new instance of the given property
 	/// </summary>
