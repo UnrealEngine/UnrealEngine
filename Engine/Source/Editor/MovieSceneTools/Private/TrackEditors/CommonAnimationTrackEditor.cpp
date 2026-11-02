@@ -113,6 +113,9 @@
 #include "Features/IModularFeatures.h"
 #include "IMovieSceneAnimSequenceBakeScope.h"
 #include "Misc/ScopeExit.h"
+#include "MovieScene.h"
+#include "MovieScenePossessable.h"
+#include "ObjectTools.h"
 
 #define LOCTEXT_NAMESPACE "FCommonAnimationTrackEditor"
 
@@ -2152,6 +2155,28 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 	return bResult;
 }
 
+/**
+ * Suffix that names a linked anim sequence after the binding as Sequencer displays it, preceded by its parent binding
+ * for a component binding: "__Actor_AS" or "__Actor__Component_AS". Display names rather than object names keep the
+ * suffix matching the Sequencer tree, including for spawnables that are not currently spawned.
+ */
+static FString MakeLinkedAnimSequenceNameSuffix(UMovieScene& InMovieScene, const FGuid& InBinding)
+{
+	// A double underscore between the parts keeps them distinguishable from the single underscores display names often contain.
+	FString Suffix;
+	if (const FMovieScenePossessable* Possessable = InMovieScene.FindPossessable(InBinding))
+	{
+		if (Possessable->GetParent().IsValid())
+		{
+			Suffix = TEXT("__") + InMovieScene.GetObjectDisplayName(Possessable->GetParent()).ToString();
+		}
+	}
+	Suffix += TEXT("__") + InMovieScene.GetObjectDisplayName(InBinding).ToString() + TEXT("_AS");
+
+	// Display names are free text. CreateUniqueAssetName only strips invalid object name characters, which miss some that are invalid in package names.
+	return ObjectTools::SanitizeInvalidChars(Suffix, INVALID_LONGPACKAGE_CHARACTERS);
+}
+
 void FCommonAnimationTrackEditor::HandleCreateAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink)
 {
 	if (SkelMeshComp)
@@ -2165,10 +2190,24 @@ void FCommonAnimationTrackEditor::HandleCreateAnimationSequence(USkeletalMeshCom
 		{
 			Skels.Add(Skeleton);
 		}
-	
+
 		const bool bDoNotShowNameDialog = false;
 		const bool bAllowReplaceExisting = true;
-		AnimationEditorUtils::ExecuteNewAnimAsset<UAnimSequenceFactory, UAnimSequence>(Skels, FString("_Sequence"), FAnimAssetCreated::CreateSP(this, &FCommonAnimationTrackEditor::CreateAnimationSequence, SkelMeshComp, Binding, bCreateSoftLink), bDoNotShowNameDialog, bAllowReplaceExisting);
+		const FAnimAssetCreated OnAssetCreated = FAnimAssetCreated::CreateSP(this, &FCommonAnimationTrackEditor::CreateAnimationSequence, SkelMeshComp, Binding, bCreateSoftLink);
+
+		const TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+		ULevelSequence* LevelSequence = SequencerPtr.IsValid() ? Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence()) : nullptr;
+		UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
+		if (bCreateSoftLink && MovieScene)
+		{
+			// The level sequence owns the link, so the name and the folder proposed when no folder was used yet this session derive from it.
+			const FString Suffix = MakeLinkedAnimSequenceNameSuffix(*MovieScene, Binding);
+			AnimationEditorUtils::CreateAnimationAssets(Skels, UAnimSequence::StaticClass(), Suffix, OnAssetCreated, LevelSequence, bDoNotShowNameDialog, bAllowReplaceExisting);
+		}
+		else
+		{
+			AnimationEditorUtils::ExecuteNewAnimAsset<UAnimSequenceFactory, UAnimSequence>(Skels, FString("_Sequence"), OnAssetCreated, bDoNotShowNameDialog, bAllowReplaceExisting);
+		}
 	}
 }
 
