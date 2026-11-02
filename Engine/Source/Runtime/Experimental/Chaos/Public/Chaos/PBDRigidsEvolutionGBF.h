@@ -233,8 +233,9 @@ namespace Chaos
 
 		void DestroyParticleCollisionsInAllocator(FGeometryParticleHandle* Particle);
 
-		virtual void DestroyTransientConstraints(FGeometryParticleHandle* Particle) override final;
-		virtual void DestroyTransientConstraints() override final;
+		// UE 5.9 (GAP-14): exported, so project code can call them on the GBF evolution without going through the base vtable
+		CHAOS_API virtual void DestroyTransientConstraints(FGeometryParticleHandle* Particle) override final;
+		CHAOS_API virtual void DestroyTransientConstraints() override final;
 
 		/** Reset the collisions warm starting when resimulate. Ideally we should store
 		  that in the RewindData history but probably too expensive for now */

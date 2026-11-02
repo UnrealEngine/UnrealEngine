@@ -62,7 +62,11 @@ namespace Chaos
 			{
 				FPlatformMisc::PrefetchBlock(&Solvers[Index], sizeof(TPBDCollisionSolverSimd<4>));
 
-				FPlatformMisc::PrefetchBlock(&Solvers[Index].GetManifoldPoint(0, ManifoldPoints), 4 * sizeof(TPBDCollisionSolverManifoldPointsSimd<4>));
+				// A row with no manifold points has no first point (its begin index may be the end of the buffer)
+				if (Solvers[Index].GetMaxManifoldPoints() > 0)
+				{
+					FPlatformMisc::PrefetchBlock(&Solvers[Index].GetManifoldPoint(0, ManifoldPoints), 4 * sizeof(TPBDCollisionSolverManifoldPointsSimd<4>));
+				}
 
 				for (int32 LaneIndex = 0; LaneIndex < 4; ++LaneIndex)
 				{
@@ -83,7 +87,11 @@ namespace Chaos
 			{
 				FPlatformMisc::PrefetchBlock(&Solvers[Index], sizeof(TPBDCollisionSolverSimd<4>));
 
-				FPlatformMisc::PrefetchBlock(&Solvers[Index].GetManifoldPoint(0, ManifoldPoints), 4 * sizeof(TPBDCollisionSolverManifoldPointsSimd<4>));
+				// A row with no manifold points has no first point (its begin index may be the end of the buffer)
+				if (Solvers[Index].GetMaxManifoldPoints() > 0)
+				{
+					FPlatformMisc::PrefetchBlock(&Solvers[Index].GetManifoldPoint(0, ManifoldPoints), 4 * sizeof(TPBDCollisionSolverManifoldPointsSimd<4>));
+				}
 
 				for (int32 LaneIndex = 0; LaneIndex < 4; ++LaneIndex)
 				{

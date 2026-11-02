@@ -79,10 +79,11 @@ namespace Chaos
 		virtual void DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>&) {}
 
 		// This is called to notify the constraint container that a particle has been disabled
-		virtual void OnDisableParticle(FGeometryParticleHandle* DisabledParticle);
+		// UE 5.9 (GAP-14): the base implementations are exported, so a project's container can override and call them
+		CHAOS_API virtual void OnDisableParticle(FGeometryParticleHandle* DisabledParticle);
 
 		// This is called to notify the constraint container that a particle has been disabled
-		virtual void OnEnableParticle(FGeometryParticleHandle* EnabledParticle);
+		CHAOS_API virtual void OnEnableParticle(FGeometryParticleHandle* EnabledParticle);
 
 		/**
 		* Create a constraint solver for an Evolution without Graph support (RBAN evolution).
