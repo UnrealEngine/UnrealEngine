@@ -42,18 +42,6 @@ float3 ApplyAmbientLightingVolumeTintToSkylightWorldQuery(float3 Skylight, float
 	return Skylight;
 }
 
-// Screen version of the above. This is using the screen tile culling of ALVs.
-float3 ApplyAmbientLightingVolumeTintToSkylightScreenQuery(float3 Skylight, float3 TraceTranslatedWorldOrigin, float2 ALVViewportPixelPos)
-{
-#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
-	if (any(Skylight > 0.0f))
-	{
-		Skylight *= SampleAmbientLightingVolumesFromTile(ALVViewportPixelPos, /*ViewRectMin*/ 0.0f.xx, TraceTranslatedWorldOrigin).DiffuseTint;
-	}
-#endif
-	return Skylight;
-}
-
 // Prefiltered sky cubemap resolution assumed by traces without a meaningful cone footprint.
 #define LUMEN_DEFAULT_SKYLIGHT_PREFILTER_CUBEMAP_RESOLUTION 4096.0f
 

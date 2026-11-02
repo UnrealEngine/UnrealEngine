@@ -30,31 +30,9 @@ static TAutoConsoleVariable<bool> CVarSupportAmbientLightingVolumes(
 	TEXT("Enables ambient lighting volume rendering and shader code."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTilePixelSize(
-	TEXT("r.AmbientLightingVolume.TilePixelSize"), 128,
-	TEXT("Tile size on screen in pixel at which we cull the ambient lighting volumes."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTileMaxInstanceCount(
-	TEXT("r.AmbientLightingVolume.TileMaxInstanceCount"), 32,
-	TEXT("Maximum number of ambient lighting volumes to account for per view (and per tile for consistency). Hard capped to ALV_MAX_INSTANCE_COUNT (64), the size of the instance constant buffer array."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeMaxPerPixel(
-	TEXT("r.AmbientLightingVolume.MaxPerPixel"), 64,
-	TEXT("Maximum number of ambient lighting volume candidates retained per screen tile for per-pixel evaluation.\n")
-	TEXT("Keeps the highest-priority candidates. Clamped to 1-64, default 64.\n")
-	TEXT("Candidates with zero coverage at a pixel count toward the limit."),
-	ECVF_RenderThreadSafe | ECVF_Scalability);
-
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTileCullingUseAsync(
-	TEXT("r.AmbientLightingVolume.TileCullingUseAsync"), 1,
-	TEXT("Enables running the ambient lighting volume culling process on the async compute pipe."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTileDebug(
-	TEXT("r.AmbientLightingVolume.TileDebug"), 0,
-	TEXT("Debug the ambient lighting volume tiled rendering data complexity. 1: show per tile ALV count as color ; 2: same as one but also show the effect of pixel discard/clipping."),
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeMaxInstanceCount(
+	TEXT("r.AmbientLightingVolume.MaxInstanceCount"), 32,
+	TEXT("Maximum number of ambient lighting volumes to account for per view. Lower priority/back-most volumes are discarded first. Hard capped to ALV_MAX_INSTANCE_COUNT (64), the size of the instance constant buffer array."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeWorldCullingUseAsync(
@@ -83,7 +61,7 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeDebugWireframe(
 	TEXT("r.AmbientLightingVolume.DebugWireframe"), 0,
 	TEXT("Draws every ambient lighting volume in the scene as a wireframe colored by its VolumeSortPriority.\n")
 	TEXT("Hue ramps from blue (lowest priority present in the scene) to red (highest). Dimmed volumes were skipped when building\n")
-	TEXT("the instance buffer, e.g. tint disabled, or culled by the r.AmbientLightingVolume.TileMaxInstanceCount budget."),
+	TEXT("the instance buffer, e.g. tint disabled, or culled by the r.AmbientLightingVolume.MaxInstanceCount budget."),
 	ECVF_RenderThreadSafe | ECVF_Cheat);
 
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeDebugWireframeLegend(
@@ -121,32 +99,17 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeMobileBakedTintsUpsa
 
 static_assert(sizeof(FAmbientLightingVolumeGPUInstanceData) == ALV_UINT4_PER_INSTANCE * sizeof(FUintVector4), "FAmbientLightingVolumeGPUInstanceData must be ALV_UINT4_PER_INSTANCE uint4 wide, see AmbientLightingVolumeDefinitions.h.");
 
-static uint32 GetAmbientLightingVolumeTilePixelSize()
-{
-	return FMath::Max(8u, FMath::Min(512u, (uint32)CVarAmbientLightingVolumeTilePixelSize.GetValueOnRenderThread()));
-}
-
-static bool GetAmbientLightingVolumeTileCullingUseAsync()
-{
-	return GSupportsEfficientAsyncCompute && CVarAmbientLightingVolumeTileCullingUseAsync.GetValueOnRenderThread() > 0;
-}
-
-static uint32 GetAmbientLightingVolumeTileMaxInstanceCount()
+static uint32 GetAmbientLightingVolumeMaxInstanceCount()
 {
 	// Instances are stored in a fixed size constant buffer array so we cannot submit more than ALV_MAX_INSTANCE_COUNT.
 	// This also keeps the culled indices below 255 since they might be stored as u8 values.
 	static_assert(ALV_MAX_INSTANCE_COUNT <= 255, "Culled instance indices might be stored as u8 values.");
-	return FMath::Clamp((uint32)CVarAmbientLightingVolumeTileMaxInstanceCount.GetValueOnRenderThread(), 1u, (uint32)ALV_MAX_INSTANCE_COUNT);
+	return FMath::Clamp((uint32)CVarAmbientLightingVolumeMaxInstanceCount.GetValueOnRenderThread(), 1u, (uint32)ALV_MAX_INSTANCE_COUNT);
 }
 
 static uint32 GetMobileAmbientLightingVolumeBakedTintsDownsampleFactor()
 {
 	return FMath::Clamp((uint32)CVarAmbientLightingVolumeMobileBakedTintsDownsample.GetValueOnRenderThread(), 1u, 2u);
-}
-
-static int32 GetAmbientLightingVolumeTileDebugMode(const FEngineShowFlags& EngineShowFlags)
-{
-	return EngineShowFlags.VisualizeAmbientLightingVolumesTileCulling ? 2 : FMath::Clamp(CVarAmbientLightingVolumeTileDebug.GetValueOnRenderThread(), 0, 2);
 }
 
 static bool GetAmbientLightingVolumeWorldCullingUseAsync()
@@ -243,18 +206,6 @@ bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFami
 	return false;
 }
 
-bool ShouldRenderAmbientLightingVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
-{
-	if (ShouldRenderAmbientLightingVolume(Scene, SceneViewFamily)
-		&& !SceneViewFamily.EngineShowFlags.VisualizeAmbientLightingVolumesTileCulling		// When this is set, the debug is rendered using the post process chain.
-		&& !SceneViewFamily.EngineShowFlags.VisualizeAmbientLightingVolumesWorldCulling)	// Idem
-	{
-		const FEngineShowFlags& EngineShowFlags = SceneViewFamily.EngineShowFlags;
-		return GetAmbientLightingVolumeTileDebugMode(EngineShowFlags) > 0;
-	}
-	return false;
-}
-
 static bool ShouldAddALVsWorldCullingPass(FViewInfo& View)
 {
 	return View.AmbientLightingVolumeViewData.GPUInstanceCount > 0;
@@ -289,13 +240,10 @@ static void SetAmbientLightingVolumeInstanceConstants(FAmbientLightingVolumeUnif
 	// Optimisation: remaining bytes are left uninitialized.
 }
 
-static void SetDummyAmbientLightingVolumeUniformParameters(FAmbientLightingVolumeUniformParameters& UniformParameters, FRDGTextureSRVRef TileCullingDataTextureArraySRV, FRDGTextureSRVRef WorldCullingDataTextureSRV)
+static void SetDummyAmbientLightingVolumeUniformParameters(FAmbientLightingVolumeUniformParameters& UniformParameters, FRDGTextureSRVRef WorldCullingDataTextureSRV)
 {
-	UniformParameters.AmbientLightingVolumeTileCullingDataTextureResolution = FUintVector2(1, 1);
 	UniformParameters.AmbientLightingVolumeInstanceCount = 0;
-	UniformParameters.AmbientLightingVolumeTilePixelSize = GetAmbientLightingVolumeTilePixelSize();
 	SetAmbientLightingVolumeInstanceConstants(UniformParameters, nullptr, 0);
-	UniformParameters.AmbientLightingVolumeTileCullingDataTexture = TileCullingDataTextureArraySRV;
 
 	UniformParameters.AmbientLightingVolumeWorldCullingDataTextureResolution = FUintVector3(1, 1, 1);
 	UniformParameters.AmbientLightingVolumeWorldCullingDataTextureResolutionInv = FVector3f(1.0f, 1.0f, 1.0f);
@@ -307,9 +255,8 @@ static void SetDummyAmbientLightingVolumeUniformParameters(FAmbientLightingVolum
 
 void SetDummyAmbientLightingVolumeUniformParameters(FRDGBuilder& GraphBuilder, FAmbientLightingVolumeUniformParameters& UniformParameters)
 {
-	FRDGTextureSRVRef TileCullingDataTextureArraySRV = GraphBuilder.CreateSRV(GSystemTextures.GetZeroUIntArrayDummy(GraphBuilder));
 	FRDGTextureSRVRef WorldCullingDataTextureSRV = GraphBuilder.CreateSRV(GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder));
-	SetDummyAmbientLightingVolumeUniformParameters(UniformParameters, TileCullingDataTextureArraySRV, WorldCullingDataTextureSRV);
+	SetDummyAmbientLightingVolumeUniformParameters(UniformParameters, WorldCullingDataTextureSRV);
 }
 
 void SetDummyAmbientLightingVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& View)
@@ -321,16 +268,12 @@ void SetDummyAmbientLightingVolumeForView(FRDGBuilder& GraphBuilder, FViewInfo& 
 		FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), 1), &DummyCullingData, sizeof(FVector4f) * 1, ERDGInitialDataFlags::NoCopy);
 	View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBufferSRV = GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBuffer, PF_A32B32G32R32F);
 
-	View.AmbientLightingVolumeViewData.TileCullingDataTextureArray		= GSystemTextures.GetZeroUIntArrayDummy(GraphBuilder);
-	View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV	= GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.TileCullingDataTextureArray);
-	View.AmbientLightingVolumeViewData.TileCullingDataTextureArrayUAV	= nullptr;
-
 	View.AmbientLightingVolumeViewData.WorldCullingDataTexture = GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder);
 	View.AmbientLightingVolumeViewData.WorldCullingDataTextureSRV = GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.WorldCullingDataTexture);
 	View.AmbientLightingVolumeViewData.WorldCullingDataTextureUAV = nullptr;
 
 	FAmbientLightingVolumeUniformParameters* UniformParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeUniformParameters>();
-	SetDummyAmbientLightingVolumeUniformParameters(*UniformParameters, View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV, View.AmbientLightingVolumeViewData.WorldCullingDataTextureSRV);
+	SetDummyAmbientLightingVolumeUniformParameters(*UniformParameters, View.AmbientLightingVolumeViewData.WorldCullingDataTextureSRV);
 
 	View.AmbientLightingVolumeViewData.UniformParameters = UniformParameters;
 	View.AmbientLightingVolumeViewData.UniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);
@@ -673,114 +616,6 @@ bool FScene::HasAnyAmbientLightingVolume() const
 
 
 /*=============================================================================
-	Ambient lighting volume tiled culling
-=============================================================================*/
-
-class FAmbientLightingVolumeTiledCullingCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FAmbientLightingVolumeTiledCullingCS);
-	SHADER_USE_PARAMETER_STRUCT(FAmbientLightingVolumeTiledCullingCS, FGlobalShader);
-
-public:
-	const static uint32 GroupSize = 8;
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(uint32, MaxALVCount)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, AmbientLightingVolumeCullingDataBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, AmbientLightingVolumeTileCullingDataTextureUAV)
-		SHADER_PARAMETER(FVector4f, LeftPlane)
-		SHADER_PARAMETER(FVector4f, RightPlane)
-		SHADER_PARAMETER(FVector4f, TopPlane)
-		SHADER_PARAMETER(FVector4f, BottomPlane)
-		SHADER_PARAMETER(FVector4f, NearPlane)
-		SHADER_PARAMETER(FVector2f, ViewToTileSpaceRatio)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GroupSize);
-	}
-};
-IMPLEMENT_GLOBAL_SHADER(FAmbientLightingVolumeTiledCullingCS, "/Engine/Private/AmbientLightingVolumes/AmbientLightingVolumeCulling.usf", "AmbientLightingVolumeTiledCullingCS", SF_Compute);
-
-#if !D_ALV_DISABLE_TILE_CULLING
-static void AmbientLightingVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuilder& GraphBuilder)
-{
-	check(View.AmbientLightingVolumeViewData.GPUInstanceCount > 0);
-	FIntVector TileCullingDataTextureSize = View.AmbientLightingVolumeViewData.TileCullingDataTextureArray->Desc.GetSize();
-
-	FAmbientLightingVolumeTiledCullingCS::FParameters* PassParameters	= GraphBuilder.AllocParameters<FAmbientLightingVolumeTiledCullingCS::FParameters>();
-	PassParameters->MaxALVCount = View.AmbientLightingVolumeViewData.TileCullingDataTextureArray->Desc.ArraySize - 1;
-	PassParameters->View												= View.ViewUniformBuffer;
-
-	// This pass writes the culling data textures, so bind the culling variant of the uniform buffer: it references dummy culling data textures instead.
-	PassParameters->ALV													= View.AmbientLightingVolumeViewData.CullingUniformBuffer;
-
-	PassParameters->AmbientLightingVolumeCullingDataBuffer				= View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBufferSRV;
-	PassParameters->AmbientLightingVolumeTileCullingDataTextureUAV		= View.AmbientLightingVolumeViewData.TileCullingDataTextureArrayUAV;
-
-	auto ConvertPlaneToVector4f = [&](FVector4f& OutVec4f, auto& Plane, bool bFlipPlane)
-	{
-		OutVec4f.X = Plane.X;
-		OutVec4f.Y = Plane.Y;
-		OutVec4f.Z = Plane.Z;
-		OutVec4f.W = Plane.W;
-		if (bFlipPlane)
-		{
-			// We swap some of the planes normal so that they are lerpable while avoiding potential null normal and precision issue at the middle of the frustum.
-			OutVec4f.X *= -1.0f;
-			OutVec4f.Y *= -1.0f;
-			OutVec4f.Z *= -1.0f;
-			OutVec4f.W *= -1.0f;
-		}
-	};
-
-	const FMatrix& TranslatedWorldToClip = View.ViewMatrices.GetTranslatedWorldToClip();
-
-	// Create the TranslatedWorld clip planes used for culling similarly to SetupViewFrustum().
-	FConvexVolume TranslatedWorldViewFrustum;
-	GetViewFrustumBounds(TranslatedWorldViewFrustum, TranslatedWorldToClip, false);
-
-	if (TranslatedWorldViewFrustum.Planes.Num() >= 4)
-	{
-		FPlane NearClippingPlane = FPlane(EForceInit::ForceInit);
-		TranslatedWorldToClip.GetFrustumNearPlane(NearClippingPlane);
-
-		ConvertPlaneToVector4f(PassParameters->LeftPlane,	TranslatedWorldViewFrustum.Planes[0],	false);
-		ConvertPlaneToVector4f(PassParameters->RightPlane,	TranslatedWorldViewFrustum.Planes[1],	true);
-		ConvertPlaneToVector4f(PassParameters->TopPlane,	TranslatedWorldViewFrustum.Planes[2],	true);
-		ConvertPlaneToVector4f(PassParameters->BottomPlane,	TranslatedWorldViewFrustum.Planes[3],	false);
-
-		ConvertPlaneToVector4f(PassParameters->NearPlane,	NearClippingPlane, false);
-	}
-	else
-	{
-		// Disable culling and make each volume visible.
-		PassParameters->LeftPlane	= FVector4f::Zero();
-		PassParameters->RightPlane	= FVector4f::Zero();
-		PassParameters->TopPlane	= FVector4f::Zero();
-		PassParameters->BottomPlane	= FVector4f::Zero();
-		PassParameters->NearPlane	= FVector4f::Zero();
-	}
-
-	float TileCoveredResolutionX = View.AmbientLightingVolumeViewData.UniformParameters->AmbientLightingVolumeTilePixelSize * View.AmbientLightingVolumeViewData.UniformParameters->AmbientLightingVolumeTileCullingDataTextureResolution.X;
-	float TileCoveredResolutionY = View.AmbientLightingVolumeViewData.UniformParameters->AmbientLightingVolumeTilePixelSize * View.AmbientLightingVolumeViewData.UniformParameters->AmbientLightingVolumeTileCullingDataTextureResolution.Y;
-	PassParameters->ViewToTileSpaceRatio = FVector2f(TileCoveredResolutionX * View.CachedViewUniformShaderParameters->ViewSizeAndInvSize.Z, TileCoveredResolutionY * View.CachedViewUniformShaderParameters->ViewSizeAndInvSize.W);
-
-	TileCullingDataTextureSize.Z = 1;
-	const FIntVector NumGroups = FIntVector::DivideAndRoundUp(TileCullingDataTextureSize, FAmbientLightingVolumeTiledCullingCS::GroupSize);
-
-	ERDGPassFlags PassFlag = GetAmbientLightingVolumeTileCullingUseAsync() ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
-	TShaderMapRef<FAmbientLightingVolumeTiledCullingCS> ComputeShader(View.ShaderMap);
-	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("AmbientLightingVolume.TiledCulling"), PassFlag, ComputeShader, PassParameters, NumGroups);
-}
-#endif // !D_ALV_DISABLE_TILE_CULLING
-
-
-/*=============================================================================
 	Ambient lighting volume world culling
 =============================================================================*/
 
@@ -833,37 +668,6 @@ static void AmbientLightingVolumeViewWorldCullingPass(FViewInfo& View, FRDGBuild
 /*=============================================================================
 	Ambient lighting volume visualization shaders
 =============================================================================*/
-
-class FAmbientLightingVolumeTileCullingVisualisePS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FAmbientLightingVolumeTileCullingVisualisePS);
-	SHADER_USE_PARAMETER_STRUCT(FAmbientLightingVolumeTileCullingVisualisePS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
-		SHADER_PARAMETER(int32, AmbientLightingVolumeTileDebug)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	using FPermutationDomain = TShaderPermutationDomain<>;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		if (IsMobilePlatform(Parameters.Platform))
-		{
-			return false;
-		}
-		return true;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("ALV_VIS_TILECULLING_PS"), 1);
-	}
-};
-IMPLEMENT_GLOBAL_SHADER(FAmbientLightingVolumeTileCullingVisualisePS, "/Engine/Private/AmbientLightingVolumes/AmbientLightingVolumeVis.usf", "AmbientLightingVolumeTileCullingVisualisePS", SF_Pixel);
 
 class FAmbientLightingVolumeWorldCullingVisualisePS : public FGlobalShader
 {
@@ -1284,9 +1088,8 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	}
 	SortKeys.Sort();
 
-	// We limit the instance count to the maximum of instance we can have per tile. Lower priority/back-most volumes are discarded first.
-	const uint32 AmbientLightingVolumeTileMaxInstanceCount = GetAmbientLightingVolumeTileMaxInstanceCount();
-	FinalCount = FMath::Min(FinalCount, AmbientLightingVolumeTileMaxInstanceCount);
+	// We limit the instance count to the per view budget. Lower priority/back-most volumes are discarded first.
+	FinalCount = FMath::Min(FinalCount, GetAmbientLightingVolumeMaxInstanceCount());
 
 	FBox3d TranslatedWorldAABB(EForceInit::ForceInit);
 
@@ -1333,37 +1136,13 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		TranslatedWorldCullingData, FinalCount * sizeof(FVector4f), ERDGInitialDataFlags::NoCopy);
 	View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBufferSRV = GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBuffer, PF_A32B32G32R32F);
 
-	EPixelFormat TileDataFormat = PF_R8_UINT;
-	if (!UE::PixelFormat::HasCapabilities(TileDataFormat, EPixelFormatCapabilities::UAV))
+	EPixelFormat CullingDataFormat = PF_R8_UINT;
+	if (!UE::PixelFormat::HasCapabilities(CullingDataFormat, EPixelFormatCapabilities::UAV))
 	{
 		// Some mobile platforms do not support UAV onto R8. A 32bit format is required.
-		TileDataFormat = PF_R8G8B8A8_UINT;
-		check(UE::PixelFormat::HasCapabilities(TileDataFormat, EPixelFormatCapabilities::UAV));
+		CullingDataFormat = PF_R8G8B8A8_UINT;
+		check(UE::PixelFormat::HasCapabilities(CullingDataFormat, EPixelFormatCapabilities::UAV));
 	}
-
-	const uint32 AmbientLightingVolumeTilePixelSize = GetAmbientLightingVolumeTilePixelSize();
-
-#if D_ALV_DISABLE_TILE_CULLING
-	// Tiled culling is disabled: always bind the dummy tile culling texture, the tiled culling pass is never dispatched.
-	const FIntPoint TileCullingDataTextureResolution = FIntPoint(1, 1);
-
-	View.AmbientLightingVolumeViewData.TileCullingDataTextureArray		= GSystemTextures.GetZeroUIntArrayDummy(GraphBuilder);
-	View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV	= GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.TileCullingDataTextureArray);
-	View.AmbientLightingVolumeViewData.TileCullingDataTextureArrayUAV	= nullptr;
-#else
-	// Create the texture that will contain the tiled culled result: count in the first slice, indices in remaining slices.
-	const FIntPoint TileCullingDataTextureResolutionUnsafe	= FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), FIntPoint(AmbientLightingVolumeTilePixelSize, AmbientLightingVolumeTilePixelSize));
-	const FIntPoint TileCullingDataTextureResolution		= FIntPoint(FMath::Max(1, TileCullingDataTextureResolutionUnsafe.X), FMath::Max(1, TileCullingDataTextureResolutionUnsafe.Y));
-	const uint32 AmbientLightingVolumeMaxPerPixel			= FMath::Clamp(CVarAmbientLightingVolumeMaxPerPixel.GetValueOnRenderThread(), 1, ALV_MAX_INSTANCE_COUNT);
-	const uint32 TileCullingDataTextureSliceCount			= FMath::Min(AmbientLightingVolumeTileMaxInstanceCount, AmbientLightingVolumeMaxPerPixel) + 1;
-
-	FRDGTextureDesc TileCullingDataTexture2DArrayDesc(FRDGTextureDesc::Create2DArray(TileCullingDataTextureResolution, TileDataFormat, FClearValueBinding(EClearBinding::ENoneBound),
-		TexCreate_ShaderResource | TexCreate_UAV | TexCreate_ReduceMemoryWithTilingMode | TexCreate_3DTiling, TileCullingDataTextureSliceCount));
-
-	View.AmbientLightingVolumeViewData.TileCullingDataTextureArray		= GraphBuilder.CreateTexture(TileCullingDataTexture2DArrayDesc, TEXT("AmbientLightingVolume.TiledCullingDataTexture"));
-	View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV	= GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(View.AmbientLightingVolumeViewData.TileCullingDataTextureArray));
-	View.AmbientLightingVolumeViewData.TileCullingDataTextureArrayUAV	= GraphBuilder.CreateUAV(FRDGTextureUAVDesc(View.AmbientLightingVolumeViewData.TileCullingDataTextureArray));
-#endif
 
 	// Create the 3D texture that will contain the world culled result: a block of depth slices with the per voxel instance count, followed by one block of depth slices per culled instance index.
 	const uint32 AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount = GetAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount(View.GetShaderPlatform());
@@ -1380,7 +1159,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	const uint32 AmbientLightingVolumeWorldCullingVerticalSubdivision = FMath::Min(GetAmbientLightingVolumeWorldCullingVerticalSubdivision(), MaxWorldCullingVerticalSubdivision);
 	const FIntVector WorldCullingDataTextureResolution = FIntVector(AmbientLightingVolumeWorldCullingSize, AmbientLightingVolumeWorldCullingSize, AmbientLightingVolumeWorldCullingVerticalSubdivision);
 	const FIntVector WorldCullingDataTextureSize = FIntVector(WorldCullingDataTextureResolution.X, WorldCullingDataTextureResolution.Y, WorldCullingDataTextureResolution.Z * AmbientLightingVolumeWorldCullingSliceCount);
-	FRDGTextureDesc WorldCullingDataTexture3DDesc(FRDGTextureDesc::Create3D(WorldCullingDataTextureSize, TileDataFormat, FClearValueBinding(EClearBinding::ENoneBound),
+	FRDGTextureDesc WorldCullingDataTexture3DDesc(FRDGTextureDesc::Create3D(WorldCullingDataTextureSize, CullingDataFormat, FClearValueBinding(EClearBinding::ENoneBound),
 		TexCreate_ShaderResource | TexCreate_UAV | TexCreate_ReduceMemoryWithTilingMode));
 
 	if (ShouldAddALVsWorldCullingPass(View))
@@ -1397,9 +1176,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	}
 
 	FAmbientLightingVolumeUniformParameters* UniformParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeUniformParameters>();
-	UniformParameters->AmbientLightingVolumeTileCullingDataTextureResolution = FUintVector2(TileCullingDataTextureResolution.X, TileCullingDataTextureResolution.Y);
 	UniformParameters->AmbientLightingVolumeInstanceCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
-	UniformParameters->AmbientLightingVolumeTilePixelSize = AmbientLightingVolumeTilePixelSize;
 	SetAmbientLightingVolumeInstanceConstants(*UniformParameters, InstanceData, FinalCount);
 	UniformParameters->AmbientLightingVolumeWorldCullingDataTextureResolution = FUintVector3(WorldCullingDataTextureResolution.X, WorldCullingDataTextureResolution.Y, WorldCullingDataTextureResolution.Z);
 	UniformParameters->AmbientLightingVolumeWorldCullingDataTextureResolutionInv = FVector3f(1.0f / float(WorldCullingDataTextureResolution.X), 1.0f / float(WorldCullingDataTextureResolution.Y), 1.0f / float(WorldCullingDataTextureResolution.Z));
@@ -1407,17 +1184,15 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	UniformParameters->AmbientLightingVolumeTranslatedWorldCullingAABBMax = FVector3f(TranslatedWorldAABB.Max);
 	UniformParameters->AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount = AmbientLightingVolumeWorldCullingMaxVoxelInstanceCount;
 
-	UniformParameters->AmbientLightingVolumeTileCullingDataTexture = View.AmbientLightingVolumeViewData.TileCullingDataTextureArraySRV;
 	UniformParameters->AmbientLightingVolumeWorldCullingDataTexture = View.AmbientLightingVolumeViewData.WorldCullingDataTextureSRV;
 
 	View.AmbientLightingVolumeViewData.UniformParameters = UniformParameters;
 	View.AmbientLightingVolumeViewData.UniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);
 
-	// The culling passes write the culling data textures, so they cannot bind a uniform buffer referencing those as SRV (and null entries are not allowed in uniform buffers).
-	// Create a culling variant referencing dummy textures instead, everything else being identical.
+	// The culling pass writes the culling data texture, so it cannot bind a uniform buffer referencing it as SRV (and null entries are not allowed in uniform buffers).
+	// Create a culling variant referencing a dummy texture instead, everything else being identical.
 	FAmbientLightingVolumeUniformParameters* CullingUniformParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeUniformParameters>();
 	*CullingUniformParameters = *UniformParameters;
-	CullingUniformParameters->AmbientLightingVolumeTileCullingDataTexture = GraphBuilder.CreateSRV(GSystemTextures.GetZeroUIntArrayDummy(GraphBuilder));
 	CullingUniformParameters->AmbientLightingVolumeWorldCullingDataTexture = GraphBuilder.CreateSRV(GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder));
 	View.AmbientLightingVolumeViewData.CullingUniformBuffer = GraphBuilder.CreateUniformBuffer(CullingUniformParameters);
 }
@@ -1443,16 +1218,9 @@ void InitAmbientLightingVolumesForViews(
 			TBitArray<> DebugSubmittedMask;
 			CreateViewAmbientLightingVolumeBufferSRV(Scene, View, GraphBuilder, bDrawDebugWireframes ? &DebugSubmittedMask : nullptr);
 
-			if (View.AmbientLightingVolumeViewData.GPUInstanceCount > 0)
+			if (ShouldAddALVsWorldCullingPass(View))
 			{
-#if !D_ALV_DISABLE_TILE_CULLING
-				AmbientLightingVolumeViewTiledCullingPass(View, GraphBuilder);
-#endif
-
-				if (ShouldAddALVsWorldCullingPass(View))
-				{
-					AmbientLightingVolumeViewWorldCullingPass(View, GraphBuilder);
-				}
+				AmbientLightingVolumeViewWorldCullingPass(View, GraphBuilder);
 			}
 
 			if (bDrawDebugWireframes)
@@ -1542,7 +1310,7 @@ void RenderMobileAmbientLightingVolumeBakedTints(
 	const uint32 DownsampleFactor = GetMobileAmbientLightingVolumeBakedTintsDownsampleFactor();
 	const FIntPoint DownsampleFactor2D(DownsampleFactor, DownsampleFactor);
 
-	// Views without volumes still write their view rect: with the dummy tile data they output the default tints, which is what the lighting expects.
+	// Views without volumes still write their view rect: with the dummy culling data they output the default tints, which is what the lighting expects.
 	for (FViewInfo& View : Views)
 	{
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
@@ -1593,86 +1361,6 @@ FMobileAmbientLightingVolumeBakedTintsParameters GetMobileAmbientLightingVolumeB
 	Ambient lighting volume visualization rendering
 =============================================================================*/
 
-FScreenPassTexture RenderAmbientLightingVolumeTileCullingVisualizationPostProcess(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FScreenPassTexture& ScreenPassSceneColor,
-	const FScreenPassTexture& SceneDepth,
-	const FScreenPassRenderTarget& OverrideOutput)
-{
-	FScreenPassRenderTarget OutputRT = OverrideOutput;
-
-#if WITH_EDITOR
-
-	if (!OutputRT.IsValid())
-	{
-		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeAmbientLightingVolumes"));
-	}
-
-	if (ScreenPassSceneColor.Texture != OutputRT.GetRenderTargetBinding().GetTexture())
-	{
-		// Copy the scene color because below we do not write and copy all the view pixel. We only stamp the atlas and its tiles on top.
-		AddDrawTexturePass(
-			GraphBuilder,
-			View,
-			ScreenPassSceneColor.Texture,
-			OutputRT.GetRenderTargetBinding().GetTexture(),
-			FIntPoint::ZeroValue,
-			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent,
-			FIntPoint::ZeroValue,
-			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent);
-	}
-
-	check(View.Family);
-
-	if (View.AmbientLightingVolumeViewData.GPUInstanceCount == 0)
-	{
-		return OutputRT;
-	}
-
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientLightingVolumes, "AmbientLightingVolume.TileCullingVisualization");
-
-	FRDGTextureRef SceneColorTexture = OutputRT.Texture;
-	const int32 AmbientLightingVolumeTileDebugMode = GetAmbientLightingVolumeTileDebugMode(View.Family->EngineShowFlags);
-
-	FAmbientLightingVolumeTileCullingVisualisePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeTileCullingVisualisePS::FParameters>();
-	PassParameters->View = GetShaderBinding(View.ViewUniformBuffer);
-	PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
-	PassParameters->AmbientLightingVolumeTileDebug = AmbientLightingVolumeTileDebugMode;
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
-
-	FAmbientLightingVolumeTileCullingVisualisePS::FPermutationDomain PsPermutationVector;
-	TShaderMapRef<FAmbientLightingVolumeTileCullingVisualisePS> PixelShader(View.ShaderMap, PsPermutationVector);
-
-	FPixelShaderUtils::AddFullscreenPass(
-		GraphBuilder,
-		View.ShaderMap,
-		RDG_EVENT_NAME("AmbientLightingVolume.VisualizeTileCulling"),
-		PixelShader,
-		PassParameters,
-		View.ViewRect,
-		TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
-
-	// Debug overlay text.
-	AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(SceneColorTexture, ERenderTargetLoadAction::ELoad),
-		[&View](FCanvas& Canvas)
-		{
-			const float DPIScale = Canvas.GetDPIScale();
-			Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-			Canvas.DrawShadowedString(50.0, 50.0, TEXT("AMBIENT LIGHTING VOLUME TILE CULLING DEBUG VIEW"), GEngine->GetLargeFont(), FLinearColor::White);
-
-			const uint32 InstanceCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
-			FString Text = FString::Printf(TEXT("= %u"), InstanceCount);
-			Canvas.DrawShadowedString(50.0, 70.0, TEXT("Visible Instance Count"), GEngine->GetLargeFont(), FLinearColor::White);
-			Canvas.DrawShadowedString(220.0, 70.0, *Text, GEngine->GetLargeFont(), FLinearColor::White);
-		});
-
-#endif
-
-	return OutputRT;
-}
-
 FScreenPassTexture RenderAmbientLightingVolumeWorldCullingVisualizationPostProcess(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -1713,7 +1401,6 @@ FScreenPassTexture RenderAmbientLightingVolumeWorldCullingVisualizationPostProce
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientLightingVolumes, "AmbientLightingVolume.WorldCullingVisualization");
 
 	FRDGTextureRef SceneColorTexture = OutputRT.Texture;
-	const int32 AmbientLightingVolumeTileDebugMode = GetAmbientLightingVolumeTileDebugMode(View.Family->EngineShowFlags);
 
 	FAmbientLightingVolumeWorldCullingVisualisePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeWorldCullingVisualisePS::FParameters>();
 	PassParameters->View = GetShaderBinding(View.ViewUniformBuffer);

@@ -43,14 +43,6 @@ float3 ComputeCellWorldPosition(uint3 GridCoordinate, float3 CellOffset)
 	return ComputeCellTranslatedWorldPosition(GridCoordinate, CellOffset) - DFHackToFloat(PrimaryView.PreViewTranslation);
 }
 
-// Viewport relative pixel position of the froxel sample.
-// The grid maps onto the whole view rect in NDC (see ComputeCellTranslatedWorldPosition), so this stays exact whatever the grid rounding is.
-float2 ComputeCellViewportPixelPos(uint3 GridCoordinate, float3 CellOffset)
-{
-	float2 VolumeUV = (GridCoordinate.xy + CellOffset.xy) / TranslucencyGIGridSize.xy;
-	return VolumeUV * View.ViewSizeAndInvSize.xy;
-}
-
 // Applying an offset from the depth buffer helps with reducing self intersection with global distance field tracing.
 void ApplyDepthConstraintsToOffset(uint3 GridCoordinate, inout float3 LocalFrameJitterOffset)
 {

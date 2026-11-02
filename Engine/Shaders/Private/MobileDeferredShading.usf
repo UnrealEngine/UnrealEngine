@@ -259,7 +259,7 @@ void ReflectionEnvironmentSkyLighting(
 		ALVSample = SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition);
 	}
 #else
-	// Using SampleAmbientLightingVolumesFromTile on mobile was too slow so instead we bake the tints into a texture and do a simple texture fetch here.
+	// Sampling the ambient lighting volumes per pixel on mobile was too slow so instead we bake the tints into a texture and do a simple texture fetch here.
 	const FALVSample ALVSample = SampleBakedAmbientLightingVolumes(SvPosition.xy);
 #endif
 	SpecularTint = ALVSample.SpecularTint;

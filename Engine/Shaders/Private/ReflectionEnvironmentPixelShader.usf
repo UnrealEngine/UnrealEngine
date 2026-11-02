@@ -512,7 +512,7 @@ void ReflectionEnvironmentSkyLighting(
 		const bool bEnableSpecular = ReflectionStruct.SkyLightParameters.y > 0.0f || NumCulledReflectionCaptures > 0 || bPixelMayHaveSSR;
 
 	#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
-		const FALVSample ALVSample = SampleAmbientLightingVolumesFromTile(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition);
+		const FALVSample ALVSample = SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition);
 
 		#if REFLECTION_SOURCE_TYPE != REFLECTION_SOURCE_LUMEN_STANDALONE
 		SSRReflection.rgb *= ALVSample.SpecularTint; // Affects SSR.

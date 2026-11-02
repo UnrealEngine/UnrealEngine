@@ -153,7 +153,7 @@ void TranslucencyVolumeTraceVoxelsCS(
 			SkylightRadiance += GetSkylightLeaking(WorldConeDirection, TraceHitDistance);
 
 			TraceRadiance = TraceResult.Lighting;
-			TraceRadiance += ApplyAmbientLightingVolumeTintToSkylightScreenQuery(SkylightRadiance, TranslatedWorldPosition, ComputeCellViewportPixelPos(GridCoordinate, LocalFrameJitterOffset));
+			TraceRadiance += ApplyAmbientLightingVolumeTintToSkylightWorldQuery(SkylightRadiance, TranslatedWorldPosition);
 			TraceRadiance *= View.PreExposure;
 
 			float MaxLighting = max3(TraceRadiance.x, TraceRadiance.y, TraceRadiance.z);

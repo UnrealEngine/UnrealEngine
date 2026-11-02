@@ -26,13 +26,6 @@
 
 #define DEBUG_VISUALIZE_TRACE_TYPES 0
 
-// GetScreenProbeScreenPosition can return out of screen viewport pixel position. 
-// Returns a viewport relative pixel position clamped to valid view screen region.
-float2 GetScreenProbeALVViewportPixelPos(uint2 ScreenProbeScreenPosition)
-{
-	return min((float2)ScreenProbeScreenPosition, View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy - 1.0f) - View.ViewRectMin.xy;
-}
-
 #ifdef ClearTracesCS
 
 [numthreads(PROBE_THREADGROUP_SIZE_2D, PROBE_THREADGROUP_SIZE_2D, 1)]
@@ -347,7 +340,7 @@ void ScreenProbeTraceScreenTexturesCS(
 						HitHistoryScreenUV = clamp(HitHistoryScreenUV, PrevSceneColorBilinearUVMin, PrevSceneColorBilinearUVMax);
 						float3 Lighting = SampleScreenColor(PrevSceneColorTexture, GlobalPointClampedSampler, HitHistoryScreenUV).xyz * PrevSceneColorPreExposureCorrection;
 
-						Lighting += ApplyAmbientLightingVolumeTintToSkylightScreenQuery(GetSkylightLeaking(RayWorldDirection, HitDistance), TranslatedWorldPosition, GetScreenProbeALVViewportPixelPos(ScreenProbeScreenPosition)) * View.PreExposure;
+						Lighting += ApplyAmbientLightingVolumeTintToSkylightWorldQuery(GetSkylightLeaking(RayWorldDirection, HitDistance), TranslatedWorldPosition) * View.PreExposure;
 
 						#if DEBUG_VISUALIZE_TRACE_TYPES
 							RWTraceRadiance[TraceBufferCoord] = float3(.5f, 0, 0) * View.PreExposure;
@@ -671,7 +664,7 @@ void TraceMeshSDFs(
 			if (bHit)
 			{
 				Lighting *= 1 - DistanceFade;
-				Lighting += ApplyAmbientLightingVolumeTintToSkylightScreenQuery(GetSkylightLeaking(RayWorldDirection, OpaqueHitDistance), TranslatedWorldPosition, GetScreenProbeALVViewportPixelPos(ScreenProbeScreenPosition));
+				Lighting += ApplyAmbientLightingVolumeTintToSkylightWorldQuery(GetSkylightLeaking(RayWorldDirection, OpaqueHitDistance), TranslatedWorldPosition);
 				Lighting *= View.PreExposure;
 
 				if (SampleHeightFogOnGI > 0)
@@ -862,7 +855,7 @@ void TraceVoxels(
 			}
 			SkylightRadiance += GetSkylightLeaking(RayWorldDirection, TraceHitDistance);
 
-			TraceResult.Lighting += ApplyAmbientLightingVolumeTintToSkylightScreenQuery(SkylightRadiance, TranslatedWorldPosition, GetScreenProbeALVViewportPixelPos(ScreenProbeScreenPosition));
+			TraceResult.Lighting += ApplyAmbientLightingVolumeTintToSkylightWorldQuery(SkylightRadiance, TranslatedWorldPosition);
 
 			TraceResult.Lighting *= View.PreExposure;
 

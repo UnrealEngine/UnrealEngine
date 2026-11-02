@@ -140,7 +140,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 			}
 			SkylightRadiance += GetSkylightLeaking(WorldConeDirection, TraceLightingResult.TraceHitDistance);
 
-			TraceLightingResult.Radiance += ApplyAmbientLightingVolumeTintToSkylightScreenQuery(SkylightRadiance, TranslatedWorldPosition, ComputeCellViewportPixelPos(GridCoordinate, LocalFrameJitterOffset));
+			TraceLightingResult.Radiance += ApplyAmbientLightingVolumeTintToSkylightWorldQuery(SkylightRadiance, TranslatedWorldPosition);
 			TraceLightingResult.Radiance *= View.PreExposure;
 
 			float MaxLighting = max3(TraceLightingResult.Radiance.x, TraceLightingResult.Radiance.y, TraceLightingResult.Radiance.z);

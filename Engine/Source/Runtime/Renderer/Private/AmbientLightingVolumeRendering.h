@@ -23,12 +23,7 @@ struct FMinimalSceneTextures;
 
 // Per view ambient lighting volume data, bound to shaders as the "ALV" uniform buffer.
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, )
-	// Screen tile culling list, first slice is the per tile instance count and later slices are instance indices.
-	// Only culled against the 4 side planes and the near plane, so a tile's list is valid at any depth along that tile's frustum.
-	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, AmbientLightingVolumeTileCullingDataTexture)
 	SHADER_PARAMETER(uint32, AmbientLightingVolumeInstanceCount)
-	SHADER_PARAMETER(FUintVector2, AmbientLightingVolumeTileCullingDataTextureResolution)
-	SHADER_PARAMETER(uint32, AmbientLightingVolumeTilePixelSize)
 	SHADER_PARAMETER(FUintVector3, AmbientLightingVolumeWorldCullingDataTextureResolution)
 	SHADER_PARAMETER(FVector3f,    AmbientLightingVolumeWorldCullingDataTextureResolutionInv)
 	SHADER_PARAMETER(FVector3f, AmbientLightingVolumeTranslatedWorldCullingAABBMin)
@@ -108,10 +103,6 @@ struct FAmbientLightingVolumeViewData
 	// Same content as UniformBuffer above but referencing dummy culling data textures, for the culling passes writing those textures. Null when there is no instance.
 	TRDGUniformBufferRef<FAmbientLightingVolumeUniformParameters> CullingUniformBuffer = nullptr;
 
-	FRDGTextureRef		TileCullingDataTextureArray = nullptr;		// First slice is the instance count, later slices are instance indices.
-	FRDGTextureSRVRef	TileCullingDataTextureArraySRV = nullptr;
-	FRDGTextureUAVRef	TileCullingDataTextureArrayUAV = nullptr;
-
 	FRDGTextureRef		WorldCullingDataTexture = nullptr;
 	FRDGTextureSRVRef	WorldCullingDataTextureSRV = nullptr;
 	FRDGTextureUAVRef	WorldCullingDataTextureUAV = nullptr;
@@ -128,7 +119,6 @@ bool PlatformSupportsDiffuseFromCapture(FStaticShaderPlatform Platform);
 bool PlatformUsesAmbientLightingVolumeBilinearUpsample(FStaticShaderPlatform Platform);
 bool PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(FStaticShaderPlatform Platform);
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
-bool ShouldRenderAmbientLightingVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 
 // Fills UniformParameters with no instance and dummy culling resources, for passes embedding the struct in their own uniform buffer when the view has no ambient lighting volume data.
 void SetDummyAmbientLightingVolumeUniformParameters(FRDGBuilder& GraphBuilder, FAmbientLightingVolumeUniformParameters& UniformParameters);
@@ -182,13 +172,6 @@ bool ShouldRenderAmbientLightingVolumePriorityLegend(const FScene* Scene, const 
  * values present in the scene, the submitted-vs-total volume count. Does nothing in Test and Shipping configs.
  */
 void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FViewInfo& View, FScreenPassRenderTarget Output);
-
-FScreenPassTexture RenderAmbientLightingVolumeTileCullingVisualizationPostProcess(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FScreenPassTexture& ScreenPassSceneColor,
-	const FScreenPassTexture& SceneDepth,
-	const FScreenPassRenderTarget& OverrideOutput);
 
 FScreenPassTexture RenderAmbientLightingVolumeWorldCullingVisualizationPostProcess(
 	FRDGBuilder& GraphBuilder,

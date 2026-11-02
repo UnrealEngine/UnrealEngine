@@ -164,7 +164,7 @@ float3 SubstrateForwardLighting(
 	float3 ALVSpecularTint = 1.0f;
 #if BASEPASS_SAMPLES_AMBIENTLIGHTINGVOLUME
 	{
-		const FALVSample ALVSample = SampleAmbientLightingVolumesFromTile(MaterialParameters.SvPosition.xy, ResolvedView.ViewRectMin.xy, MaterialParameters.WorldPosition_CamRelative);
+		const FALVSample ALVSample = SampleAmbientLightingVolumesFromWorld(MaterialParameters.WorldPosition_CamRelative);
 		ALVDiffuseTint = ALVSample.DiffuseTint;
 		ALVSpecularTint = ALVSample.SpecularTint;
 	}
