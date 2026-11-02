@@ -58,8 +58,8 @@ SCharacterWardrobeToolWidget::SCharacterWardrobeToolWidget() = default;
 
 namespace UE::CharacterEditPipelineTools::Private
 {
-	/** Number of thumbnails the shared pool keeps resident. */
-	static constexpr int32 WardrobeThumbnailPoolSize = 32;
+	/** Minimum capacity for the shared thumbnail pool; larger wardrobes grow it on rebuild. */
+	static constexpr int32 WardrobeMinimumThumbnailPoolSize = 32;
 
 	/** Size of the add-asset picker popup, in pixels. */
 	static constexpr float WardrobeAddPickerWidth = 400.0f;
@@ -184,7 +184,6 @@ void SCharacterWardrobeToolWidget::Construct(const FArguments& InArgs, UCharacte
 {
 	WardrobeToolWeak = InWardrobeTool;
 	OnPrepareWardrobeItem = InArgs._OnPrepareWardrobeItem;
-	ThumbnailPool = MakeShared<FAssetThumbnailPool>(UE::CharacterEditPipelineTools::Private::WardrobeThumbnailPoolSize);
 
 	BuildItemFilters();
 
@@ -305,6 +304,24 @@ void SCharacterWardrobeToolWidget::RebuildSections()
 	const bool bFilterActive = !SearchString.IsEmpty() || bAnyFilterActive;
 
 	const TArray<FCharacterWardrobeSection> Sections = UE::CharacterEditPipelineTools::Private::BuildSections(Tool);
+
+	// Budget for every item, including catalog items, so expanding sections or clearing filters cannot
+	// exhaust the pool and recycle textures that other tiles still display. Textures are allocated on demand.
+	int32 RequiredThumbnailPoolCapacity = 0;
+	for (const FCharacterWardrobeSection& Section : Sections)
+	{
+		RequiredThumbnailPoolCapacity += Section.Items.Num();
+	}
+	RequiredThumbnailPoolCapacity = FMath::Max(RequiredThumbnailPoolCapacity, UE::CharacterEditPipelineTools::Private::WardrobeMinimumThumbnailPoolSize);
+
+	// The old section widgets have been removed before replacing their pool. Keep sufficient capacity
+	// across rebuilds rather than recreating the pool when items are filtered out or removed.
+	if (!ThumbnailPool.IsValid() || ThumbnailPoolCapacity < RequiredThumbnailPoolCapacity)
+	{
+		ThumbnailPool = MakeShared<FAssetThumbnailPool>(RequiredThumbnailPoolCapacity);
+		ThumbnailPoolCapacity = RequiredThumbnailPoolCapacity;
+	}
+
 	for (const FCharacterWardrobeSection& Section : Sections)
 	{
 		// Honour the per-slot visibility toggle (cog menu). Hidden slots are skipped entirely - independent of

@@ -6,6 +6,14 @@
 #include "Internationalization/Text.h"
 #include "Math/UnrealMathUtility.h"
 
+// CoreUObject
+#include "UObject/StrongObjectPtr.h"
+
+// Engine
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
+#include "Interfaces/Interface_AsyncCompilation.h"
+
 // AssetRegistry
 #include "AssetRegistry/AssetData.h"
 
@@ -160,6 +168,120 @@ namespace UE::CharacterEditPipelineTools::Private
 		FSimpleDelegate OnClickedDelegate;
 	};
 
+	/** Keeps a realized tile's principal asset resident while its Wardrobe Item thumbnail is rendered. */
+	class SWardrobeItemThumbnail : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SWardrobeItemThumbnail)
+			: _WardrobeItem(nullptr)
+			, _ThumbnailSize(64)
+			{
+			}
+			SLATE_ARGUMENT(UMetaHumanWardrobeItem*, WardrobeItem)
+			SLATE_ARGUMENT(TSharedPtr<FAssetThumbnailPool>, ThumbnailPool)
+			SLATE_ARGUMENT(int32, ThumbnailSize)
+		SLATE_END_ARGS()
+
+		virtual ~SWardrobeItemThumbnail() override
+		{
+			if (PrincipalAssetLoadHandle.IsValid())
+			{
+				PrincipalAssetLoadHandle->CancelHandle();
+			}
+			if (ThumbnailPool.IsValid())
+			{
+				ThumbnailPool->OnThumbnailRendered().Remove(ThumbnailRenderedHandle);
+			}
+		}
+
+		void Construct(const FArguments& InArgs)
+		{
+			WardrobeItem.Reset(InArgs._WardrobeItem);
+			ThumbnailPool = InArgs._ThumbnailPool;
+			Thumbnail = MakeShared<FAssetThumbnail>(FAssetData(WardrobeItem.Get()), InArgs._ThumbnailSize, InArgs._ThumbnailSize, ThumbnailPool);
+
+			ChildSlot
+			[
+				SNew(SBox)
+				.WidthOverride(static_cast<float>(InArgs._ThumbnailSize))
+				.HeightOverride(static_cast<float>(InArgs._ThumbnailSize))
+				[
+					Thumbnail->MakeThumbnailWidget()
+				]
+			];
+
+			if (WardrobeItem.IsValid() && !WardrobeItem->PrincipalAsset.IsNull() && ThumbnailPool.IsValid())
+			{
+				ThumbnailRenderedHandle = ThumbnailPool->OnThumbnailRendered().AddSP(this, &SWardrobeItemThumbnail::OnThumbnailRendered);
+
+				// Retain the handle even for already-loaded assets so GC cannot invalidate a queued render.
+				PrincipalAssetLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+					WardrobeItem->PrincipalAsset.ToSoftObjectPath(),
+					FStreamableDelegate::CreateSP(this, &SWardrobeItemThumbnail::OnPrincipalAssetLoaded));
+			}
+		}
+
+	private:
+		void OnPrincipalAssetLoaded()
+		{
+			RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SWardrobeItemThumbnail::RefreshThumbnailWhenReady));
+		}
+
+		EActiveTimerReturnType RefreshThumbnailWhenReady(double InCurrentTime, float InDeltaTime)
+		{
+			UObject* PrincipalAsset = PrincipalAssetLoadHandle.IsValid() ? PrincipalAssetLoadHandle->GetLoadedAsset() : nullptr;
+			if (!PrincipalAsset)
+			{
+				return EActiveTimerReturnType::Stop;
+			}
+
+			// Loading can finish before a skeletal mesh's render data is compiled. The Wardrobe Item itself
+			// does not expose that compilation state to the thumbnail pool, so wait here without blocking.
+			if (const IInterface_AsyncCompilation* CompilingAsset = Cast<IInterface_AsyncCompilation>(PrincipalAsset))
+			{
+				if (CompilingAsset->IsCompiling())
+				{
+					return EActiveTimerReturnType::Continue;
+				}
+			}
+
+			// The first pool update may use a saved image instead of rendering. Queue one more update
+			// after it succeeds so an early load completion cannot leave that saved image in place.
+			bRefreshAfterInitialRender = !bHasRenderedThumbnail;
+			if (!bRefreshAfterInitialRender)
+			{
+				ThumbnailPool->OnThumbnailRendered().Remove(ThumbnailRenderedHandle);
+				ThumbnailRenderedHandle.Reset();
+			}
+			Thumbnail->RefreshThumbnail();
+			return EActiveTimerReturnType::Stop;
+		}
+
+		void OnThumbnailRendered(const FAssetData& InAssetData)
+		{
+			if (InAssetData == Thumbnail->GetAssetData())
+			{
+				bHasRenderedThumbnail = true;
+				if (bRefreshAfterInitialRender)
+				{
+					bRefreshAfterInitialRender = false;
+					ThumbnailPool->OnThumbnailRendered().Remove(ThumbnailRenderedHandle);
+					ThumbnailRenderedHandle.Reset();
+					Thumbnail->RefreshThumbnail();
+				}
+			}
+		}
+
+		TStrongObjectPtr<UMetaHumanWardrobeItem> WardrobeItem;
+		TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
+		TSharedPtr<FAssetThumbnail> Thumbnail;
+		// An active streamable handle pins the loaded principal asset for the lifetime of this tile.
+		TSharedPtr<FStreamableHandle> PrincipalAssetLoadHandle;
+		FDelegateHandle ThumbnailRenderedHandle;
+		bool bHasRenderedThumbnail = false;
+		bool bRefreshAfterInitialRender = false;
+	};
+
 	/** Column identifiers for the Column (table) view. */
 	static const FName WardrobeColumnName(TEXT("Name"));
 	static const FName WardrobeColumnPrepared(TEXT("Prepared"));
@@ -175,19 +297,13 @@ namespace UE::CharacterEditPipelineTools::Private
 	/** Height of a Grid tile's name area, in pixels (matches the content browser tile name area). */
 	static constexpr int32 WardrobeTileTextHeight = 34;
 
-
 	/** Builds the sized thumbnail widget for an item, showing the Wardrobe Item asset (not its principal). */
 	static TSharedRef<SWidget> MakeItemThumbnailWidget(const TSharedPtr<FCharacterWardrobeSectionItem>& InItem, const TSharedPtr<FAssetThumbnailPool>& InPool, int32 InSize)
 	{
-		const FAssetData ThumbnailAsset(InItem->PaletteItem.WardrobeItem.Get());
-		const TSharedRef<FAssetThumbnail> Thumbnail = MakeShared<FAssetThumbnail>(ThumbnailAsset, InSize, InSize, InPool);
-
-		return SNew(SBox)
-			.WidthOverride(static_cast<float>(InSize))
-			.HeightOverride(static_cast<float>(InSize))
-			[
-				Thumbnail->MakeThumbnailWidget()
-			];
+		return SNew(SWardrobeItemThumbnail)
+			.WardrobeItem(InItem->PaletteItem.WardrobeItem.Get())
+			.ThumbnailPool(InPool)
+			.ThumbnailSize(InSize);
 	}
 
 	/**

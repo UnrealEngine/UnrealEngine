@@ -207,6 +207,9 @@ private:
 	/** Shared pool backing the item thumbnails across all sections. */
 	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
 
+	/** High-water capacity retained across section rebuilds to avoid replacing a sufficient pool. */
+	int32 ThumbnailPoolCapacity = 0;
+
 	/** Container holding one section widget per slot; rebuilt by RebuildSections. */
 	TSharedPtr<SVerticalBox> SectionsBox;
 
@@ -235,4 +238,4 @@ private:
 	bool bSuppressStructuralRefresh = false;
 };
 
-#undef UE_API
+#undef UE_API
