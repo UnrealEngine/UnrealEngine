@@ -584,6 +584,9 @@ protected:
 	/** Should we call OnFrameCaptured_RenderingThread() with a RHI resource -or- readback the memory to CPU ram and call OnFrameCaptured_RenderingThread(). */
 	virtual bool ShouldCaptureRHIResource() const { return false; }
 
+	/** Whether to fence RHI resource captures like readbacks, for captures lacking GPUTextureTransfer's own GPU sync. Only honored with MediaIO.EnableExperimentalScheduling. */
+	virtual bool ShouldFenceRHIResourceCapture() const { return false; }
+
 	/** Allows capture implementaion to decide whether to discard a frame based on its base data. */ 
 	virtual bool ShouldCaptureThisFrame(const FCaptureBaseData& InBaseData) const { return true; }
 

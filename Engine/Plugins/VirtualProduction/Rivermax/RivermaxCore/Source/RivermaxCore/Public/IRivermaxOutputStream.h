@@ -107,7 +107,7 @@ namespace UE::RivermaxCore
 		virtual bool IsGPUDirectSupported() const = 0;
 
 		/** 
-		 * Tries to reserve a frame for the next capture 
+		 * Tries to reserve a frame for the capture being converted
 		 * If FRivermaxOutputOptions::FrameLockingMode equals BlockOnReservation, 
 		 * this method will block until a free frame is found. 
 		 */

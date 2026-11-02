@@ -1417,7 +1417,7 @@ void UMediaCapture::InitializeSyncHandlers_RenderThread()
 	for (int32 Index = 0; Index < NumberOfCaptureFrame; ++Index)
 	{
 		TSharedPtr<FMediaCaptureSyncData> SyncData = MakeShared<FMediaCaptureSyncData>();
-		if (!ShouldCaptureRHIResource())
+		if (!ShouldCaptureRHIResource() || ShouldFenceRHIResourceCapture())
 		{
 			SyncData->RHIFence = RHICreateGPUFence(*FString::Printf(TEXT("MediaCaptureSync_%02d"), Index));
 		}

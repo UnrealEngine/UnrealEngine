@@ -165,6 +165,26 @@ namespace UE::RivermaxCore::Private
 
 		GPUStream = CudaStream;
 
+		CUevent CopyEvent;
+		Status = CudaModule.DriverAPI()->cuEventCreate(&CopyEvent, CU_EVENT_DISABLE_TIMING);
+		if (Status != CUDA_SUCCESS)
+		{
+			UE_LOGF(LogRivermax, Warning, "Can't initialize output to use GPUDirect. Failed to create its copy event. Status: %d", Status);
+			return false;
+		}
+
+		CopyCompleteEvent = CopyEvent;
+
+		CUstream CudaCallbackStream;
+		Status = CudaModule.DriverAPI()->cuStreamCreate(&CudaCallbackStream, CU_STREAM_NON_BLOCKING);
+		if (Status != CUDA_SUCCESS)
+		{
+			UE_LOGF(LogRivermax, Warning, "Can't initialize output to use GPUDirect. Failed to create its callback stream. Status: %d", Status);
+			return false;
+		}
+
+		CallbackStream = CudaCallbackStream;
+
 		Status = CudaModule.DriverAPI()->cuCtxSynchronize();
 		if (Status != CUDA_SUCCESS)
 		{
@@ -192,11 +212,16 @@ namespace UE::RivermaxCore::Private
 		if (CudaAllocatedMemory > 0)
 		{
 			// Clear under the lock so a concurrent CopyData bails; synchronize outside it, as it waits on host callbacks.
-			void* StreamToDestroy = nullptr;
+			void* StreamsToDestroy[2] = {};
+			void* EventToDestroy = nullptr;
 			{
 				FScopeLock Lock(&GPUStreamCS);
-				StreamToDestroy = GPUStream;
+				StreamsToDestroy[0] = GPUStream;
+				StreamsToDestroy[1] = CallbackStream;
 				GPUStream = nullptr;
+				CallbackStream = nullptr;
+				EventToDestroy = CopyCompleteEvent;
+				CopyCompleteEvent = nullptr;
 			}
 
 			FCUDAModule& CudaModule = FModuleManager::GetModuleChecked<FCUDAModule>("CUDA");
@@ -206,19 +231,22 @@ namespace UE::RivermaxCore::Private
 				UE_LOGF(LogRivermax, Error, "Failed to make the cuda context current during teardown. Status: %d", PushStatus);
 			}
 
-			// Drain queued copies first; a pending cuLaunchHostFunc would otherwise fire against freed state.
-			if (StreamToDestroy)
+			// Drain queued copies, then their callbacks; a pending cuLaunchHostFunc would otherwise fire against freed state.
+			for (void* StreamToDrain : StreamsToDestroy)
 			{
-				CUresult SyncStatus = CudaModule.DriverAPI()->cuStreamSynchronize(reinterpret_cast<CUstream>(StreamToDestroy));
-				if (SyncStatus != CUDA_SUCCESS)
+				if (StreamToDrain)
 				{
-					UE_LOGF(LogRivermax, Warning, "Failed to synchronize cuda stream during teardown, draining the whole context instead. Status: %d", SyncStatus);
-
-					// The callbacks capture this allocator, which is freed once we return, so drain the whole context as a fallback.
-					SyncStatus = CudaModule.DriverAPI()->cuCtxSynchronize();
+					CUresult SyncStatus = CudaModule.DriverAPI()->cuStreamSynchronize(reinterpret_cast<CUstream>(StreamToDrain));
 					if (SyncStatus != CUDA_SUCCESS)
 					{
-						UE_LOGF(LogRivermax, Error, "Failed to drain cuda work during teardown. A queued copy callback may still be pending. Status: %d", SyncStatus);
+						UE_LOGF(LogRivermax, Warning, "Failed to synchronize cuda stream during teardown, draining the whole context instead. Status: %d", SyncStatus);
+
+						// The callbacks capture this allocator, which is freed once we return, so drain the whole context as a fallback.
+						SyncStatus = CudaModule.DriverAPI()->cuCtxSynchronize();
+						if (SyncStatus != CUDA_SUCCESS)
+						{
+							UE_LOGF(LogRivermax, Error, "Failed to drain cuda work during teardown. A queued copy callback may still be pending. Status: %d", SyncStatus);
+						}
 					}
 				}
 			}
@@ -251,12 +279,24 @@ namespace UE::RivermaxCore::Private
 				UE_LOGF(LogRivermax, Warning, "Failed to free cuda memory. Status: %d", Status);
 			}
 
-			if (StreamToDestroy)
+			for (void* StreamToDestroy : StreamsToDestroy)
 			{
-				Status = CudaModule.DriverAPI()->cuStreamDestroy(reinterpret_cast<CUstream>(StreamToDestroy));
+				if (StreamToDestroy)
+				{
+					Status = CudaModule.DriverAPI()->cuStreamDestroy(reinterpret_cast<CUstream>(StreamToDestroy));
+					if (Status != CUDA_SUCCESS)
+					{
+						UE_LOGF(LogRivermax, Warning, "Failed to destroy cuda stream. Status: %d", Status);
+					}
+				}
+			}
+
+			if (EventToDestroy)
+			{
+				Status = CudaModule.DriverAPI()->cuEventDestroy(reinterpret_cast<CUevent>(EventToDestroy));
 				if (Status != CUDA_SUCCESS)
 				{
-					UE_LOGF(LogRivermax, Warning, "Failed to destroy cuda stream. Status: %d", Status);
+					UE_LOGF(LogRivermax, Warning, "Failed to destroy cuda copy event. Status: %d", Status);
 				}
 			}
 			AllocatedFrameCount = 0;
@@ -288,7 +328,7 @@ namespace UE::RivermaxCore::Private
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::CudaCopyStart);
 		{
-			// Held through cuLaunchHostFunc so Deallocate() can't destroy the stream mid-sequence; the callback takes no lock.
+			// Held through the copy wait so Deallocate() can't destroy the streams or event mid-sequence; the callback takes no lock.
 			FScopeLock Lock(&GPUStreamCS);
 			if (GPUStream == nullptr)
 			{
@@ -328,6 +368,16 @@ namespace UE::RivermaxCore::Private
 				return false;
 			}
 
+			// The caller may reuse an rhi source once this returns, so wait until cuda has finished reading it.
+			const bool bWaitForSourceRead = (Args.SourceMemory == nullptr);
+			auto WaitForQueuedCopyOnError = [&CudaModule, this, bWaitForSourceRead]()
+			{
+				if (bWaitForSourceRead)
+				{
+					CudaModule.DriverAPI()->cuStreamSynchronize(reinterpret_cast<CUstream>(GPUStream));
+				}
+			};
+
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::CudaMemcopyAsync);
 				const CUdeviceptr CudaMemoryPointer = reinterpret_cast<CUdeviceptr>(SourceMemory);
@@ -337,8 +387,21 @@ namespace UE::RivermaxCore::Private
 					UE_LOGF(LogRivermax, Error, "Failed to copy captured buffer to cuda memory. Stopping capture. Error: %d", Result);
 					return false;
 				}
+
+				// Callbacks run on their own stream behind this event, so a slow one never holds back the next copy or its wait.
+				Result = CudaModule.DriverAPI()->cuEventRecord(reinterpret_cast<CUevent>(CopyCompleteEvent), reinterpret_cast<CUstream>(GPUStream));
+				if (Result == CUDA_SUCCESS)
+				{
+					Result = CudaModule.DriverAPI()->cuStreamWaitEvent(reinterpret_cast<CUstream>(CallbackStream), reinterpret_cast<CUevent>(CopyCompleteEvent), 0);
+				}
+
+				if (Result != CUDA_SUCCESS)
+				{
+					UE_LOGF(LogRivermax, Error, "Failed to order the captured buffer copy completion. Stopping capture. Error: %d", Result);
+					WaitForQueuedCopyOnError();
+					return false;
+				}
 			}
-			
 
 			// Callback called by Cuda when stream work has completed on cuda engine (MemCpy -> Callback)
 			// Once Memcpy has been done, we know we can mark that memory as available to be sent. 
@@ -361,11 +424,24 @@ namespace UE::RivermaxCore::Private
 			// Schedule a callback to make the frame available
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::CudaLaunchHost);
-				Result = CudaModule.DriverAPI()->cuLaunchHostFunc(reinterpret_cast<CUstream>(GPUStream), CudaCallback, this);
+				Result = CudaModule.DriverAPI()->cuLaunchHostFunc(reinterpret_cast<CUstream>(CallbackStream), CudaCallback, this);
 				if (Result != CUDA_SUCCESS)
 				{
 					// Leave the stranded PendingCopies entry: only the callback thread may dequeue it, and returning false stops capture.
 					UE_LOGF(LogRivermax, Error, "Failed to schedule the cuda copy completion callback. Stopping capture. Error: %d", Result);
+					WaitForQueuedCopyOnError();
+					return false;
+				}
+			}
+
+			if (bWaitForSourceRead)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(Rmax::CudaWaitForCopy);
+				Result = CudaModule.DriverAPI()->cuEventSynchronize(reinterpret_cast<CUevent>(CopyCompleteEvent));
+				if (Result != CUDA_SUCCESS)
+				{
+					UE_LOGF(LogRivermax, Error, "Failed to wait for the captured buffer copy. Stopping capture. Error: %d", Result);
+					WaitForQueuedCopyOnError();
 					return false;
 				}
 			}

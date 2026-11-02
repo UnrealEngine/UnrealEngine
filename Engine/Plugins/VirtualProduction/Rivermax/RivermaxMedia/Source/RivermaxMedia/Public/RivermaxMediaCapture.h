@@ -30,9 +30,6 @@ public:
 	/** Returns information about last presented frame on the output stream */
 	void GetLastPresentedFrameInformation(UE::RivermaxCore::FPresentedFrameInfo& OutFrameInfo) const;
 
-	/** In cases of GPUDirect we should manually wait for work to be done. */
-	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
-
 	//~ Begin UObject interface
 	virtual void BeginDestroy() override;
 	//~ End UObject interface
@@ -48,6 +45,8 @@ protected:
 	virtual bool UpdateRenderTargetImpl(UTextureRenderTarget2D* InRenderTarget) override;
 	virtual void StopCaptureImpl(bool bAllowPendingFrameToBeProcess) override;
 	virtual bool ShouldCaptureRHIResource() const override;
+	/** GPUDirect copies with CUDA, which doesn't know when the conversion is done on the GPU. */
+	virtual bool ShouldFenceRHIResourceCapture() const override { return true; }
 	virtual void OnFrameCaptured_RenderingThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow) override;
 	virtual void OnRHIResourceCaptured_RenderingThread(FRHICommandListImmediate& RHICmdList, const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, FBufferRHIRef InBuffer) override;
 	virtual void OnRHIResourceCaptured_AnyThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, FBufferRHIRef InBuffer) override;
@@ -85,8 +84,6 @@ protected:
 	//~ End IRivermaxOutputStreamListener interface
 
 private:
-	struct FRivermaxCaptureSyncData;
-
 	/** Initializes capture and launches stream creation. */
 	bool Initialize(const UE::RivermaxCore::FRivermaxOutputOptions& InMediaOutput);
 
@@ -97,8 +94,11 @@ private:
 	 */
 	bool ConfigureCapture() const;
 
-	/** Enqueues a RHI lambda to reserve a spot for the next frame to capture */
-	void AddFrameReservationPass(FRDGBuilder& GraphBuilder);
+	/** Adds a pass reserving a spot for the frame being captured, after its conversion. */
+	void AddFrameReservationPass(FRDGBuilder& GraphBuilder, uint64 FrameIdentifier);
+
+	/** Stops a GPUDirect capture once the framework no longer fences its frames. Returns true if the capture is unfenced. */
+	bool StopIfGPUDirectUnfenced();
 
 	/** Common method called for non gpudirect route when a frame is captured, either from render thread or any thread  */
 	void OnFrameCapturedInternal_AnyThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow);
@@ -107,9 +107,9 @@ private:
 	void OnRHIResourceCapturedInternal_AnyThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, FBufferRHIRef InBuffer);
 
 	/** Releases teardown waiters once frames are deactivated, ahead of the framework's flush before StopCaptureImpl(). */
-	void ReleaseGPUWaitOnStateChanged();
+	void ReleaseTeardownWaitersOnStateChanged();
 
-	/** Unblocks queued render work waiting on this capture: the GPUDirect fence event and frame reservation. */
+	/** Unblocks queued RHI work parked in a frame reservation. */
 	void ReleaseTeardownWaiters();
 
 private:
@@ -117,15 +117,6 @@ private:
 	TStaticArray<TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream>, static_cast<uint32>(UE::RivermaxCore::ERivermaxStreamType::MAX)> Streams;
 	/** Set of options used to configure output stream */
 	UE::RivermaxCore::FRivermaxOutputOptions Options;
-
-	/** When using GPUDirect we have to rely on our own fence to wait for output to be converted into buffer. This will be waited for in WaitForGPU function. */
-	TRefCountPtr<FRHIGPUFence> ShaderCompletedRenderingFence;
-
-	/** Used with GPUDirect An Event used to block from render thread writing a fence again when we wait for it. */
-	TSharedPtr<FEvent, ESPMode::ThreadSafe> GPUWaitCompleteEvent;
-
-	/** Set on stop so the fence pass leaves GPUWaitCompleteEvent signalled instead of re-arming it. */
-	TSharedPtr<std::atomic<bool>, ESPMode::ThreadSafe> StoppingCaptureFlag;
 
 	/** Whether capture is active. Used to be queried by sync task */
 	std::atomic<bool> bIsActive;

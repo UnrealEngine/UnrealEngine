@@ -112,33 +112,6 @@ void URivermaxMediaCapture::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-void URivermaxMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
-{
-	if (bIsActive && ShouldCaptureRHIResource())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(URivermaxMediaCapture::GPUDirect_WaitForGPU);
-		bool bIsFenceSignalled = true;
-		while (!ShaderCompletedRenderingFence->Poll())
-		{
-			// Once stopping, the fence pass stops writing, so this frame's signal may never come.
-			if (StoppingCaptureFlag && StoppingCaptureFlag->load(std::memory_order_acquire))
-			{
-				bIsFenceSignalled = false;
-				break;
-			}
-
-			FPlatformProcess::YieldThread();
-		}
-
-		// Clear only a signalled fence: an unsignalled one may still have its write in flight on the RHI thread.
-		if (bIsFenceSignalled)
-		{
-			ShaderCompletedRenderingFence->Clear();
-		}
-		GPUWaitCompleteEvent->Trigger();
-	}
-}
-
 bool URivermaxMediaCapture::ValidateMediaOutput() const
 {
 	URivermaxMediaOutput* RivermaxMediaOutput = Cast<URivermaxMediaOutput>(MediaOutput);
@@ -250,35 +223,30 @@ bool URivermaxMediaCapture::Initialize(const UE::RivermaxCore::FRivermaxOutputOp
 	bIsGPUDirectCapture = bStreamsInitialized && Streams[ERivermaxStreamType::ST2110_20].IsValid() && Streams[ERivermaxStreamType::ST2110_20]->IsGPUDirectSupported();
 	bIsActive = bStreamsInitialized;
 
+	// Without it the framework never fences GPUDirect frames, so they could be sent before their conversion completes.
+	if (bIsGPUDirectCapture && !UseExperimentalScheduling())
+	{
+		UE_LOGF(LogRivermaxMedia, Error, "Can't start the capture. GPUDirect output requires MediaIO.EnableExperimentalScheduling.");
+		bStreamsInitialized = false;
+	}
+
 	// All streams should be initialized. If at least one fails - stop.
 	if (bStreamsInitialized == false)
 	{
 		StopCaptureImpl(false /*bAllowPendingFrameToBeProcess*/);
 		return false;
 	}
-	
-
-	ShaderCompletedRenderingFence = RHICreateGPUFence(TEXT("RmaxRenderingCompleteFence"));
-	StoppingCaptureFlag = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
-	GPUWaitCompleteEvent = MakeShareable(FPlatformProcess::GetSynchEventFromPool(true /*bIsManualReset*/), [](FEvent* EventToDelete)
-		{
-			FPlatformProcess::ReturnSynchEventToPool(EventToDelete);
-		});
-
-	// This event starts with a triggered state because Render thread expects this to be triggered to issue render commands.
-	// Since nothing has been completed yet, this needs to be triggered.
-	GPUWaitCompleteEvent->Trigger();
 
 	// RemoveAll first: RestartCapture() comes back through here without destroying the capture object.
 	OnStateChangedNative.RemoveAll(this);
-	OnStateChangedNative.AddUObject(this, &URivermaxMediaCapture::ReleaseGPUWaitOnStateChanged);
+	OnStateChangedNative.AddUObject(this, &URivermaxMediaCapture::ReleaseTeardownWaitersOnStateChanged);
 
 	return bIsActive;
 }
 
-void URivermaxMediaCapture::ReleaseGPUWaitOnStateChanged()
+void URivermaxMediaCapture::ReleaseTeardownWaitersOnStateChanged()
 {
-	// Allow-list: only these end frame production before flushing; the other states still need the fence throttle.
+	// Allow-list: only these end frame production before flushing; the others still have frames to reserve.
 	const EMediaCaptureState CurrentState = GetState();
 	if (CurrentState != EMediaCaptureState::Stopped && CurrentState != EMediaCaptureState::Preparing && CurrentState != EMediaCaptureState::Error)
 	{
@@ -297,17 +265,6 @@ void URivermaxMediaCapture::ReleaseTeardownWaiters()
 		{
 			Stream->RequestStop();
 		}
-	}
-
-	// Stop the streams before publishing the flag: WaitForGPU() exits on it without a completed fence.
-	if (StoppingCaptureFlag)
-	{
-		StoppingCaptureFlag->store(true, std::memory_order_release);
-	}
-
-	if (GPUWaitCompleteEvent)
-	{
-		GPUWaitCompleteEvent->Trigger();
 	}
 }
 
@@ -366,35 +323,53 @@ bool URivermaxMediaCapture::ConfigureCapture() const
 	return true;
 }
 
-void URivermaxMediaCapture::AddFrameReservationPass(FRDGBuilder& GraphBuilder)
+bool URivermaxMediaCapture::StopIfGPUDirectUnfenced()
 {
-	RHI_BREADCRUMB_EVENT_STAT(GraphBuilder.RHICmdList, Rmax_FrameReservation, "Rmax_FrameReservation");
-	
-	// Since we are going to enqueue a lambda that can potentially sleep in the RHI thread if the pixels haven't arrived,
-	// we dispatch the existing commands before any potential sleep.
-	GraphBuilder.RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-
-	// Scene rendering will already be enqueued but capture conversion pass will not
-	// Revisit to push slot reservation till last minute
-	URivermaxMediaCapture* Capturer = this;
-	GraphBuilder.RHICmdList.EnqueueLambda([Capturer, FrameCounter = GFrameCounterRenderThread](FRHICommandList& RHICmdList)
+	// Initialize() checked it, but it can be turned off mid-capture, and the framework would then stop fencing GPUDirect frames.
+	if (!ShouldCaptureRHIResource() || UseExperimentalScheduling())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(RmaxFrameReservation);
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*UE::RivermaxCore::FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[FrameCounter % 10]);
+		return false;
+	}
 
-		using namespace UE::RivermaxCore;
-		if (Capturer->bIsActive)
+	if (bIsActive.exchange(false))
+	{
+		UE_LOGF(LogRivermaxMedia, Error, "MediaIO.EnableExperimentalScheduling was disabled during a GPUDirect capture. Stopping capture.");
+		SetState(EMediaCaptureState::Error);
+	}
+	return true;
+}
+
+void URivermaxMediaCapture::AddFrameReservationPass(FRDGBuilder& GraphBuilder, uint64 FrameIdentifier)
+{
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, Rmax_FrameReservation, "Rmax_FrameReservation");
+
+	// The reservation can sleep on the RHI thread, so submit the conversion first to keep the GPU busy meanwhile.
+	GraphBuilder.AddDispatchHint();
+
+	URivermaxMediaCapture* Capturer = this;
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("RivermaxFrameReservation"),
+		ERDGPassFlags::NeverCull,
+		[Capturer, FrameIdentifier](FRHICommandListImmediate& RHICmdList)
 		{
-			using namespace UE::RivermaxCore;
-			for (uint8 StreamId = 0; StreamId < ERivermaxStreamType::MAX; ++StreamId)
+			RHICmdList.EnqueueLambda([Capturer, FrameIdentifier](FRHICommandList&)
 			{
-				if (Capturer->Streams[StreamId].IsValid())
+				TRACE_CPUPROFILER_EVENT_SCOPE(RmaxFrameReservation);
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*UE::RivermaxCore::FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[FrameIdentifier % 10]);
+
+				using namespace UE::RivermaxCore;
+				if (Capturer->bIsActive)
 				{
-					Capturer->Streams[StreamId]->ReserveFrame(FrameCounter);
+					for (uint8 StreamId = 0; StreamId < ERivermaxStreamType::MAX; ++StreamId)
+					{
+						if (Capturer->Streams[StreamId].IsValid())
+						{
+							Capturer->Streams[StreamId]->ReserveFrame(FrameIdentifier);
+						}
+					}
 				}
-			}
-		}
-	});
+			});
+		});
 }
 
 void URivermaxMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, void* InBuffer, int32 Width, int32 Height, int32 BytesPerRow)
@@ -440,7 +415,9 @@ void URivermaxMediaCapture::OnRHIResourceCapturedInternal_AnyThread(const FCaptu
 	using namespace UE::RivermaxCore;
 
 	FReadScopeLock StreamsReadLock(StreamsLock);
-	if (!bIsActive)
+
+	// The framework's legacy path can still deliver pending frames, unfenced, without a new capture having stopped us.
+	if (!bIsActive || StopIfGPUDirectUnfenced())
 	{
 		return;
 	}
@@ -547,7 +524,13 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Rmax_Capture, "Rmax_Capture");
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(URivermaxMediaCapture::OnCustomCapture_RenderingThread);
-	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[GFrameCounterRenderThread % 10]);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[InBaseData.SourceFrameNumberRenderThread % 10]);
+
+	// Stops before reserving a frame that would never be pushed.
+	if (StopIfGPUDirectUnfenced())
+	{
+		return;
+	}
 
 	using namespace UE::RivermaxShaders;
 	URivermaxMediaOutput* RivermaxOutput = CastChecked<URivermaxMediaOutput>(MediaOutput);
@@ -654,34 +637,8 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 	}
 	}
 
-	//It is only in case of GPU Direct that we need to manually wait for the work to be completed.
-	if (ShouldCaptureRHIResource())
-	{
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("RivermaxWriteGPUFence"),
-			ERDGPassFlags::NeverCull,
-			[CompleteFence = ShaderCompletedRenderingFence, InGPUWaitCompleteEvent = GPUWaitCompleteEvent, InStoppingFlag = StoppingCaptureFlag](FRHICommandList& RHICmdList)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxWriteGPUFence);
-				// Render thread could get to this point before Fence is reset. This could cause a deadlock, therefore it 
-				// is necessary to wait for Sync thread to complete the copy
-				// Must stay unbounded: it orders the fence write after WaitForGPU()'s Poll/Clear.
-				InGPUWaitCompleteEvent->Wait();
-				InGPUWaitCompleteEvent->Reset();
-
-				// Re-check after Reset(): a stop signalled in between would be swallowed. Once stopping, skip the write too,
-				// as it would no longer be ordered against WaitForGPU()'s Clear().
-				if (InStoppingFlag && InStoppingFlag->load(std::memory_order_acquire))
-				{
-					InGPUWaitCompleteEvent->Trigger();
-					return;
-				}
-				RHICmdList.WriteGPUFence(CompleteFence);
-			}
-		);
-	}
-
-	AddFrameReservationPass(GraphBuilder);
+	// Ahead of the framework's sync point fence: once it signals, PushFrame() expects the frame to be reserved already.
+	AddFrameReservationPass(GraphBuilder, InBaseData.SourceFrameNumberRenderThread);
 }
 
 #if WITH_EDITOR

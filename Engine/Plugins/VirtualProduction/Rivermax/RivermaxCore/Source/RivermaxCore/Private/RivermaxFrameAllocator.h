@@ -120,7 +120,13 @@ namespace UE::RivermaxCore::Private
 		/** Cuda stream used for our operations. Guarded by GPUStreamCS. */
 		void* GPUStream = nullptr;
 
-		/** Serializes queueing work on GPUStream against clearing it during teardown. */
+		/** Cuda event recorded after each copy, gating its callback and the wait for an rhi source to be read. Guarded by GPUStreamCS. */
+		void* CopyCompleteEvent = nullptr;
+
+		/** Cuda stream running the copy completion callbacks, so they never block copies on GPUStream. Guarded by GPUStreamCS. */
+		void* CallbackStream = nullptr;
+
+		/** Serializes copy submission and its wait against teardown clearing the streams and event. */
 		FCriticalSection GPUStreamCS;
 
 		/** Map between buffer we are sending and their mapped address in gpu space */

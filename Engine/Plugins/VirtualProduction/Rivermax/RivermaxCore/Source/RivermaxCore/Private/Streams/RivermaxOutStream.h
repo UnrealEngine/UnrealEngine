@@ -484,10 +484,7 @@ namespace UE::RivermaxCore::Private
 		/** Current frame being sent */
 		TSharedPtr<FRivermaxOutputFrame> CurrentFrame;
 
-		/** 
-		* Frames reserved when Media Capture texture is about to be converted into Buffer to be sent.
-		* Key is frame counter
-		*/
+		/** Frames reserved for Media Capture frames being converted to be sent, keyed by frame identifier. */
 		mutable TMap<uint64, TSharedPtr<FRivermaxOutputFrame>> ReservedFrames;
 
 		/** Guards ReservedFrames and, for ANC, NextFrameToSend/FrameInfoToSend. */
