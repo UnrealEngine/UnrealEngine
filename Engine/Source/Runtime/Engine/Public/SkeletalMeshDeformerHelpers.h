@@ -57,7 +57,7 @@ public:
 		FMatrix44f ClothToLocal = FMatrix44f::Identity;
 	};
 
-	/** Get direct access to cloth buffer SRVs. */
+	/** Get direct access to cloth buffer SRVs. The simulated position and normal buffer is null when the mesh object holds no simulated pose. */
 	ENGINE_API static FClothBuffers GetClothBuffersForReading(
 		FSkeletalMeshObject const* InMeshObject,
 		int32 InLodIndex,

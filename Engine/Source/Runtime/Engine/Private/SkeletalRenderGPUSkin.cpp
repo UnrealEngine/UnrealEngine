@@ -664,10 +664,8 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 		}
 	}
 
-	SkinningSceneExtensionPrivateData.bHasSceneDeformationInputs = UE::SkinningCache::IsDeformationInputsActive()
-		&& IsFeatureLevelSupported(GetFeatureLevelShaderPlatform(InFeatureLevel), ERHIFeatureLevel::SM5)
-		&& BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene
-		&& SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster | ESkinningCacheEligibility::RayTracing);
+	SkinningSceneExtensionPrivateData.bHasSceneDeformationInputs = BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene
+		&& UE::SkinningCache::HasSceneDeformationInputs(InMeshDesc, *SkeletalMeshRenderData, InFeatureLevel, SkinningSceneExtensionPrivateData.SkinningCacheEligibility);
 
 	InitResources(InMeshDesc);
 }

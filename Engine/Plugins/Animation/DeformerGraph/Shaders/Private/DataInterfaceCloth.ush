@@ -26,11 +26,17 @@ uint {DataInterfaceName}_NumVertices;
 uint {DataInterfaceName}_BaseVertexIndex;
 uint {DataInterfaceName}_InputStreamStart;
 uint {DataInterfaceName}_NumInfluencesPerVertex;
+uint {DataInterfaceName}_ClothPoseOffset;
 float {DataInterfaceName}_ClothBlendWeight;
 float3 {DataInterfaceName}_MeshScale;
 float4x4 {DataInterfaceName}_ClothToLocal;
 Buffer<float4> {DataInterfaceName}_ClothBuffer;
 Buffer<float2> {DataInterfaceName}_ClothPositionsAndNormalsBuffer;
+
+float2 GetClothPose_{DataInterfaceName}(uint Index)
+{
+	return {DataInterfaceName}_ClothPositionsAndNormalsBuffer[{DataInterfaceName}_ClothPoseOffset + Index];
+}
 
 uint ReadNumVertices_{DataInterfaceName}()
 {
@@ -86,13 +92,13 @@ FClothResult GetClothResult_{DataInterfaceName}(uint VertexIndex)
 		{
 			++NumInfluences;
 
-			float3 A = float3({DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.x * 3], {DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.x * 3 + 1].x);
-			float3 B = float3({DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.y * 3], {DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.y * 3 + 1].x);
-			float3 C = float3({DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.z * 3], {DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.z * 3 + 1].x);
+			float3 A = float3(GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.x * 3), GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.x * 3 + 1).x);
+			float3 B = float3(GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.y * 3), GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.y * 3 + 1).x);
+			float3 C = float3(GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.z * 3), GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.z * 3 + 1).x);
 
-			float3 NA = float3({DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.x * 3 + 1].y, {DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.x * 3 + 2]);
-			float3 NB = float3({DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.y * 3 + 1].y, {DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.y * 3 + 2]);
-			float3 NC = float3({DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.z * 3 + 1].y, {DataInterfaceName}_ClothPositionsAndNormalsBuffer[Influence.SourceMeshVertIndices.z * 3 + 2]);
+			float3 NA = float3(GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.x * 3 + 1).y, GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.x * 3 + 2));
+			float3 NB = float3(GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.y * 3 + 1).y, GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.y * 3 + 2));
+			float3 NC = float3(GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.z * 3 + 1).y, GetClothPose_{DataInterfaceName}(Influence.SourceMeshVertIndices.z * 3 + 2));
 
 			ClothWeight += {DataInterfaceName}_ClothBlendWeight * (1.0f - (Influence.SourceMeshVertIndices.w / 65535.0f));
 

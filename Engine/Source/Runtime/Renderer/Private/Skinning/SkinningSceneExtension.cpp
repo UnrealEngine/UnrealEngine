@@ -2809,6 +2809,26 @@ void FSkinningSceneExtension::RequestDeformationInputReadback(const FSkeletalMes
 }
 #endif
 
+bool FSkinningSceneExtension::GetSceneDeformationInputs(const FSkeletalMeshObject& MeshObject, FGPUSkinSceneDeformationInputs& OutInputs, TArray<FGPUSkinSceneClothPose>& OutClothPoses)
+{
+	check(IsInParallelRenderingThread());
+
+	if (!DeformationInputs || !MeshObject.SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
+	{
+		return false;
+	}
+
+	FHeaderData* HeaderData = nullptr;
+	int32 PrimitiveIndex = INDEX_NONE;
+	if (!GetHeaderFromMeshObject(&MeshObject, HeaderData, PrimitiveIndex))
+	{
+		return false;
+	}
+
+	OutInputs = DeformationInputs->GetVertexFactoryInputs(PrimitiveIndex, OutClothPoses);
+	return true;
+}
+
 void FSkinningSceneExtension::GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>& OutPrimitives) const
 {
 	OutPrimitives.Reset();

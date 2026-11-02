@@ -4,6 +4,7 @@
 
 #include "Components/ComponentInterfaces.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "GPUSkinVertexFactory.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "OptimusDataDomain.h"
@@ -14,6 +15,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinningSceneExtensionInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceMorphTarget)
 
@@ -54,6 +56,7 @@ void UOptimusMorphTargetDataInterface::GetSupportedInputs(TArray<FShaderFunction
 
 BEGIN_SHADER_PARAMETER_STRUCT(FMorphTargetDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, NumVertices)
+	SHADER_PARAMETER(uint32, MorphDeltaOffset)
 	SHADER_PARAMETER_SRV(Buffer<float>, MorphBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -132,6 +135,35 @@ bool FOptimusMorphTargetDataProviderProxy::IsValid(FValidationData const& InVali
 	return true;
 }
 
+namespace OptimusMorphTargetDataInterface
+{
+	struct FMorphDeltas
+	{
+		FRHIShaderResourceView* View = nullptr;
+		uint32 Offset = 0;
+	};
+
+	/** The skinning scene extension produces the morph deltas of mesh objects with scene deformation inputs; the mesh object produces all others. */
+	FMorphDeltas FindMorphDeltas(FSceneInterface* Scene, const FSkeletalMeshObject* MeshObject, int32 LodIndex)
+	{
+		FMorphDeltas MorphDeltas;
+
+		ISkinningSceneExtension* SkinningSceneExtension = Scene ? Scene->GetSkinningSceneExtension() : nullptr;
+		FGPUSkinSceneDeformationInputs SceneInputs;
+		TArray<FGPUSkinSceneClothPose> SceneClothPoses;
+		if (SkinningSceneExtension && SkinningSceneExtension->GetSceneDeformationInputs(*MeshObject, SceneInputs, SceneClothPoses))
+		{
+			MorphDeltas.View = SceneInputs.MorphDeltas.View;
+			MorphDeltas.Offset = SceneInputs.MorphDeltas.CurrentOffset;
+			return MorphDeltas;
+		}
+
+		constexpr bool bPreviousFrame = false;
+		MorphDeltas.View = FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(MeshObject, LodIndex, bPreviousFrame);
+		return MorphDeltas;
+	}
+}
+
 struct FMorphTargetDataInterfacePermutationIds
 {
 	uint32 EnableDeformerMorphTarget = 0;
@@ -151,14 +183,12 @@ void FOptimusMorphTargetDataProviderProxy::GatherPermutations(FPermutationData& 
 	FSkeletalMeshObject* SkeletalMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
+	const OptimusMorphTargetDataInterface::FMorphDeltas MorphDeltas = OptimusMorphTargetDataInterface::FindMorphDeltas(SceneInterface, SkeletalMeshObject, LodIndex);
+	const bool bValidMorph = MorphDeltas.View != nullptr;
 
 	FMorphTargetDataInterfacePermutationIds PermutationIds(InOutPermutationData.PermutationVector);
 	for (int32 InvocationIndex = 0; InvocationIndex < InOutPermutationData.NumInvocations; ++InvocationIndex)
 	{
-		constexpr bool bPreviousFrame = false;
-		FRHIShaderResourceView* MorphBufferSRV = FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(SkeletalMeshObject, LodIndex, bPreviousFrame);
-		const bool bValidMorph = MorphBufferSRV != nullptr;
-
 		InOutPermutationData.PermutationIds[InvocationIndex] |= (bValidMorph ? PermutationIds.EnableDeformerMorphTarget : 0);
 	}
 }
@@ -172,15 +202,13 @@ void FOptimusMorphTargetDataProviderProxy::GatherDispatchData(FDispatchData cons
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+	const OptimusMorphTargetDataInterface::FMorphDeltas MorphDeltas = OptimusMorphTargetDataInterface::FindMorphDeltas(SceneInterface, SkeletalMeshObject, LodIndex);
 
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
-	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
+	for (FParameters& Parameters : ParameterArray)
 	{
-		constexpr bool bPreviousFrame = false;
-		FRHIShaderResourceView* MorphBufferSRV = FSkeletalMeshDeformerHelpers::GetMorphTargetBufferForReading(SkeletalMeshObject, LodIndex, bPreviousFrame);
-
-		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumVertices = LodRenderData->GetNumVertices();
-		Parameters.MorphBuffer = MorphBufferSRV != nullptr ? MorphBufferSRV : NullSRVBinding;
+		Parameters.MorphDeltaOffset = MorphDeltas.Offset;
+		Parameters.MorphBuffer = MorphDeltas.View != nullptr ? MorphDeltas.View : NullSRVBinding;
 	}
 }

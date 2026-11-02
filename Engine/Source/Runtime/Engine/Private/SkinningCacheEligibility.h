@@ -56,6 +56,17 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel,
 		uint16& OutRasterLODMask);
 
+	/**
+	 * Morph targets and cloth of a single skeletal mesh come from the skinning scene extension:
+	 * for every mesh the skinning cache serves (any Eligibility),
+	 * and for meshes running a mesh deformer when the GPU skin cache ray traces none of their other LODs.
+	 */
+	bool HasSceneDeformationInputs(
+		const FSkinnedMeshSceneProxyDesc& MeshDesc,
+		const FSkeletalMeshRenderData& RenderData,
+		ERHIFeatureLevel::Type FeatureLevel,
+		ESkinningCacheEligibility Eligibility);
+
 	/** What the skinning cache serves for a single Nanite skeletal mesh: ray tracing only, bones only (morph targets and cloth are ignored, as in Nanite raster). */
 	ESkinningCacheEligibility GetNaniteSkeletalMeshEligibility(
 		const FSkinnedMeshSceneProxyDesc& MeshDesc,

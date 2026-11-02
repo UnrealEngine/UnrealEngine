@@ -247,6 +247,22 @@ namespace UE::SkinningCache
 		return ESkinningCacheMode::Disabled;
 	}
 
+	static bool CanServeMeshDesc(const FSkinnedMeshSceneProxyDesc& MeshDesc, EShaderPlatform ShaderPlatform)
+	{
+		return !IsLegacyFallbackActive()
+			&& !MeshDesc.bRenderStatic
+			&& GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene
+			&& IsEnabled(ShaderPlatform);
+	}
+
+	static bool CanServeDeformationInputs(ERHIFeatureLevel::Type FeatureLevel)
+	{
+		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+		return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5)
+			&& IsDeformationInputsActive()
+			&& UseGPUMorphTargets(FeatureLevel);
+	}
+
 	static bool CanServeSkeletalMesh(
 		const FSkinnedMeshSceneProxyDesc& MeshDesc,
 		const FSkeletalMeshRenderData& RenderData,
@@ -254,10 +270,7 @@ namespace UE::SkinningCache
 		bool bRequiresDeformationInputs)
 	{
 		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-		const bool bServesRenderData = !IsLegacyFallbackActive()
-			&& !MeshDesc.bRenderStatic
-			&& GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene
-			&& IsEnabled(ShaderPlatform)
+		const bool bServesRenderData = CanServeMeshDesc(MeshDesc, ShaderPlatform)
 			&& CanServeRenderData(RenderData);
 
 		if (!bServesRenderData)
@@ -265,9 +278,7 @@ namespace UE::SkinningCache
 			return false;
 		}
 
-		const bool bIsSM5 = IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5);
-		const bool bServesDeformationInputs = !bRequiresDeformationInputs
-			|| (bIsSM5 && IsDeformationInputsActive() && UseGPUMorphTargets(FeatureLevel));
+		const bool bServesDeformationInputs = !bRequiresDeformationInputs || CanServeDeformationInputs(FeatureLevel);
 
 		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
 		{
@@ -329,6 +340,44 @@ namespace UE::SkinningCache
 		const ESkinningCacheEligibility Raster = (OutRasterLODMask != 0) ? ESkinningCacheEligibility::Raster : ESkinningCacheEligibility::None;
 		const ESkinningCacheEligibility RayTracing = CanRayTraceSkeletalMesh(RenderData) ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
 		return Raster | RayTracing;
+	}
+
+	bool HasSceneDeformationInputs(
+		const FSkinnedMeshSceneProxyDesc& MeshDesc,
+		const FSkeletalMeshRenderData& RenderData,
+		ERHIFeatureLevel::Type FeatureLevel,
+		ESkinningCacheEligibility Eligibility)
+	{
+		if (!CanServeDeformationInputs(FeatureLevel))
+		{
+			return false;
+		}
+
+		if (Eligibility != ESkinningCacheEligibility::None)
+		{
+			return true;
+		}
+
+		if (!CanServeMeshDesc(MeshDesc, GetFeatureLevelShaderPlatform(FeatureLevel)))
+		{
+			return false;
+		}
+
+		bool bHasMeshDeformerLOD = false;
+		bool bHasSkinnedLOD = false;
+		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
+		{
+			const bool bHasMeshDeformer = MeshDesc.GetMeshDeformerInstanceForLOD(LODIndex) != nullptr;
+			bHasMeshDeformerLOD |= bHasMeshDeformer;
+			bHasSkinnedLOD |= !bHasMeshDeformer;
+		}
+
+		// The GPU skin cache ray traces LODs without a mesh deformer from the mesh object's own morph targets and cloth.
+		const bool bRayTracesFromGPUSkinCache = bHasSkinnedLOD
+			&& RenderData.bSupportRayTracing
+			&& FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(FeatureLevel);
+
+		return bHasMeshDeformerLOD && !bRayTracesFromGPUSkinCache;
 	}
 
 	ESkinningCacheEligibility GetNaniteSkeletalMeshEligibility(

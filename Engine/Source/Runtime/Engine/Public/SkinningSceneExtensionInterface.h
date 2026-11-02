@@ -19,6 +19,8 @@ class FRDGBuilder;
 class FRayTracingGeometry;
 class FRHIUniformBuffer;
 class FRDGPooledBuffer;
+struct FGPUSkinSceneClothPose;
+struct FGPUSkinSceneDeformationInputs;
 
 namespace UE::SkinningCache
 {
@@ -257,6 +259,9 @@ public:
 
 	/** [RenderThread] The mesh object's current LOD as the skinning cache or a mesh deformer produces it, or an invalid geometry when neither does. */
 	virtual FSkinnedGeometry GetSkinnedGeometry(FRDGBuilder& GraphBuilder, const FSkeletalMeshObject& MeshObject) { return {}; }
+
+	/** [RenderThread] The deformation inputs produced for the mesh object's latest updated LOD, OutClothPoses holding the cloth poses by section; false when none are produced for it. */
+	virtual bool GetSceneDeformationInputs(const FSkeletalMeshObject& MeshObject, FGPUSkinSceneDeformationInputs& OutInputs, TArray<FGPUSkinSceneClothPose>& OutClothPoses) { return false; }
 
 #if !UE_BUILD_SHIPPING
 	/**

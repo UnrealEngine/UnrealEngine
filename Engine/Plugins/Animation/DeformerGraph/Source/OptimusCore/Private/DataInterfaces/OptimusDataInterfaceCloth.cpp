@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
+#include "GPUSkinVertexFactory.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "OptimusDataDomain.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -13,6 +14,7 @@
 #include "ShaderCompilerCore.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinningSceneExtensionInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusDataInterfaceCloth)
 
@@ -75,6 +77,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FClothDataInterfaceParameters, )
 	SHADER_PARAMETER(uint32, BaseVertexIndex)
 	SHADER_PARAMETER(uint32, InputStreamStart)
 	SHADER_PARAMETER(uint32, NumInfluencesPerVertex)
+	SHADER_PARAMETER(uint32, ClothPoseOffset)
 	SHADER_PARAMETER(float, ClothBlendWeight)
 	SHADER_PARAMETER(FVector3f, MeshScale)
 	SHADER_PARAMETER(FMatrix44f, ClothToLocal)
@@ -166,6 +169,52 @@ bool FOptimusClothDataProviderProxy::IsValid(FValidationData const& InValidation
 	return true;
 }
 
+namespace OptimusClothDataInterface
+{
+	struct FSectionClothInputs
+	{
+		FSkeletalMeshDeformerHelpers::FClothBuffers Buffers;
+		uint32 PoseOffset = 0;
+
+		bool IsValid() const
+		{
+			return Buffers.ClothInfluenceBuffer != nullptr && Buffers.ClothSimulatedPositionAndNormalBuffer != nullptr;
+		}
+	};
+
+	using FSectionClothInputArray = TArray<FSectionClothInputs, TInlineAllocator<8>>;
+
+	/** The skinning scene extension produces the simulated poses of mesh objects with scene deformation inputs; the mesh object produces all others. */
+	FSectionClothInputArray GetSectionClothInputs(FSceneInterface* Scene, const FSkeletalMeshObject* MeshObject, int32 LodIndex, int32 NumSections, uint32 FrameNumber)
+	{
+		ISkinningSceneExtension* SkinningSceneExtension = Scene ? Scene->GetSkinningSceneExtension() : nullptr;
+		FGPUSkinSceneDeformationInputs SceneInputs;
+		TArray<FGPUSkinSceneClothPose> SceneClothPoses;
+		const bool bHasSceneInputs = SkinningSceneExtension && SkinningSceneExtension->GetSceneDeformationInputs(*MeshObject, SceneInputs, SceneClothPoses);
+
+		FSectionClothInputArray SectionInputs;
+		SectionInputs.SetNum(NumSections);
+		for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+		{
+			constexpr bool bPreviousFrame = false;
+			FSectionClothInputs& Inputs = SectionInputs[SectionIndex];
+			Inputs.Buffers = FSkeletalMeshDeformerHelpers::GetClothBuffersForReading(MeshObject, LodIndex, SectionIndex, FrameNumber, bPreviousFrame);
+
+			if (!bHasSceneInputs || !SceneInputs.ClothPoses.IsValidIndex(SectionIndex))
+			{
+				continue;
+			}
+
+			const FGPUSkinSceneClothPose& ScenePose = SceneInputs.ClothPoses[SectionIndex];
+			Inputs.Buffers.ClothSimulatedPositionAndNormalBuffer = ScenePose.View;
+			Inputs.Buffers.ClothToLocal = ScenePose.ClothToLocal;
+			Inputs.PoseOffset = ScenePose.CurrentOffset;
+		}
+
+		return SectionInputs;
+	}
+}
+
 struct FClothDataInterfacePermutationIds
 {
 	uint32 EnableDeformerCloth = 0;
@@ -187,13 +236,12 @@ void FOptimusClothDataProviderProxy::GatherPermutations(FPermutationData& InOutP
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
 
+	const OptimusClothDataInterface::FSectionClothInputArray SectionInputs = OptimusClothDataInterface::GetSectionClothInputs(SceneInterface, SkeletalMeshObject, LodIndex, InOutPermutationData.NumInvocations, FrameNumber);
+
 	FClothDataInterfacePermutationIds PermutationIds(InOutPermutationData.PermutationVector);
 	for (int32 InvocationIndex = 0; InvocationIndex < InOutPermutationData.NumInvocations; ++InvocationIndex)
 	{
-		const bool bPreviousFrame = false;
-		FSkeletalMeshDeformerHelpers::FClothBuffers ClothBuffers = FSkeletalMeshDeformerHelpers::GetClothBuffersForReading(SkeletalMeshObject, LodIndex, InvocationIndex, FrameNumber, bPreviousFrame);
-		const bool bValidCloth = (ClothBuffers.ClothInfluenceBuffer != nullptr) && (ClothBuffers.ClothSimulatedPositionAndNormalBuffer != nullptr);
-
+		const bool bValidCloth = SectionInputs[InvocationIndex].IsValid();
 		InOutPermutationData.PermutationIds[InvocationIndex] |= (bValidCloth ? PermutationIds.EnableDeformerCloth : 0);
 	}
 }
@@ -208,6 +256,8 @@ void FOptimusClothDataProviderProxy::GatherDispatchData(FDispatchData const& InD
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
+	const OptimusClothDataInterface::FSectionClothInputArray SectionInputs = OptimusClothDataInterface::GetSectionClothInputs(SceneInterface, SkeletalMeshObject, LodIndex, ParameterArray.Num(), FrameNumber);
+
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FSkelMeshRenderSection const& RenderSection = LodRenderData->RenderSections[InvocationIndex];
@@ -216,9 +266,9 @@ void FOptimusClothDataProviderProxy::GatherDispatchData(FDispatchData const& InD
 		const bool bMultipleWrapDeformerInfluences = RenderSection.NumVertices < NumWrapDeformerWeights;
 		const int32 NumClothInfluencesPerVertex = bMultipleWrapDeformerInfluences ? 5 : 1; // From ClothingMeshUtils.cpp. Could make this a permutation like with skin cache.
 
-		const bool bPreviousFrame = false;
-		FSkeletalMeshDeformerHelpers::FClothBuffers ClothBuffers = FSkeletalMeshDeformerHelpers::GetClothBuffersForReading(SkeletalMeshObject, LodIndex, InvocationIndex, FrameNumber, bPreviousFrame);
-		const bool bValidCloth = (ClothBuffers.ClothInfluenceBuffer != nullptr) && (ClothBuffers.ClothSimulatedPositionAndNormalBuffer != nullptr);
+		const OptimusClothDataInterface::FSectionClothInputs& Inputs = SectionInputs[InvocationIndex];
+		const FSkeletalMeshDeformerHelpers::FClothBuffers& ClothBuffers = Inputs.Buffers;
+		const bool bValidCloth = Inputs.IsValid();
 
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumVertices = LodRenderData->GetNumVertices();
@@ -227,6 +277,7 @@ void FOptimusClothDataProviderProxy::GatherDispatchData(FDispatchData const& InD
 		Parameters.ClothBlendWeight = bValidCloth ? ClothBlendWeight : 0.f;
 		Parameters.MeshScale = bValidCloth ? MeshScale : FVector3f::OneVector;
 		Parameters.NumInfluencesPerVertex = bValidCloth ? NumClothInfluencesPerVertex : 0;
+		Parameters.ClothPoseOffset = bValidCloth ? Inputs.PoseOffset : 0;
 		Parameters.ClothToLocal = ClothBuffers.ClothToLocal;
 		Parameters.ClothBuffer = bValidCloth ? ClothBuffers.ClothInfluenceBuffer : NullSRVBinding;
 		Parameters.ClothPositionsAndNormalsBuffer = bValidCloth ? ClothBuffers.ClothSimulatedPositionAndNormalBuffer : NullSRVBinding;
