@@ -997,6 +997,13 @@ namespace Chaos
 		CHAOS_API bool AreMatchingContactPoints(const FContactPoint& A, const FContactPoint& B, FReal& OutScore) const;
 		CHAOS_API int32 FindManifoldPoint(const FContactPoint& ContactPoint) const;
 
+	public:
+		// UE 5.9 (GAP-14): read-only access to the container's data (creation and last-used epochs, indices) for diagnostics
+		// outside the collision container, for example in a contact modification callback
+		const FPBDCollisionConstraintContainerCookie& ReadContainerCookie() const { return ContainerCookie; }
+
+	protected:
+
 		int32 FindSimpleSavedManifoldPoint(const int32 ManifoldPointIndex) const;
 		CHAOS_API int32 FindSavedManifoldPoint(const int32 ManifoldPointIndex, int32* InOutAllowedSavedPointIndices, int32& InOutNumAllowedSavedPoints) const;
 		CHAOS_API void AssignSavedManifoldPoints();
