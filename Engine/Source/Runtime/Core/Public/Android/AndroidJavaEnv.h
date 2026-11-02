@@ -17,10 +17,8 @@
 
 namespace AndroidJavaEnv
 {
-	// Returns the java environment
-	UE_DEPRECATED(5.7, "Use InitializeJavaEnv() instead.")
-	CORE_API void InitializeJavaEnv(JavaVM* VM, jint Version, jobject GlobalThis);
-	CORE_API void InitializeJavaEnv();
+	// Publishes the VM and initializes the calling thread's UE::Jni::Env. Call once, from JNI_OnLoad.
+	CORE_API void InitializeJavaEnv(JavaVM* VM);
 	CORE_API jobject GetGameActivityThis();
 	CORE_API jobject GetClassLoader();
 	//UE_DEPRECATED(5.7, "Use UE::Jni::Env global instead.")
@@ -474,25 +472,30 @@ namespace UE::Jni
 
 		[[nodiscard]] JNIEnv* Get() const
 		{
+			// Null only on a thread whose Env was constructed before AndroidJavaEnv::InitializeJavaEnv()
+			// published the VM; nothing may use JNI before then anyway.
+			checkf(Value, TEXT("UE::Jni::Env used before InitializeJavaEnv()"));
 			return Value;
 		}
 		
 		JNIEnv* operator->() const
 		{
-			return Value;
+			return Get();
 		}
 
 		operator JNIEnv*() const
 		{
-			return Value;
+			return Get();
 		}
 		
 	private:
-		friend void AndroidJavaEnv::InitializeJavaEnv();
+		friend void AndroidJavaEnv::InitializeJavaEnv(JavaVM*);
 
-		JNIEnv* Value;
-		bool bAttached;
+		// Null until Acquire() runs: from the constructor once the VM is published, else from Initialize().
+		mutable JNIEnv* Value;
+		mutable bool bAttached;
 		
+		void Acquire() const;
 		void Initialize() const;
 	}
 	Env;

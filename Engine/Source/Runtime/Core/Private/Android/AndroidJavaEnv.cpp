@@ -13,14 +13,15 @@
 JavaVM* GJavaVM;
 static UE::Jni::Java::Lang::FClassLoader* ClassLoader;
 
-void AndroidJavaEnv::InitializeJavaEnv(JavaVM* VM, jint Version, jobject GlobalThis)
+void AndroidJavaEnv::InitializeJavaEnv(JavaVM* VM)
 {
-	InitializeJavaEnv();
-}
+	check(VM && !GJavaVM);
 
-void AndroidJavaEnv::InitializeJavaEnv()
-{
-	UE::Jni::Env.Initialize();
+	// Construct this thread's Env before publishing the VM, so it always takes the not-yet-available
+	// path here whether or not static initialization constructed it already (see FEnv::FEnv).
+	const UE::Jni::FEnv& Env = UE::Jni::Env;
+	GJavaVM = VM;
+	Env.Initialize();
 }
 
 jobject AndroidJavaEnv::GetClassLoader()
@@ -187,16 +188,34 @@ namespace UE::Jni
 {
 	FEnv::FEnv()
 	{
-		check(GJavaVM);
-        
+		if (GJavaVM)
+		{
+			Acquire();
+		}
+		else
+		{
+			// The VM is not published yet. This is the JNI_OnLoad thread: either InitializeJavaEnv() is
+			// constructing Env deliberately before setting GJavaVM, or static initialization got here first
+			// (a unity build shares one per-thread TLS initializer between every thread_local in the
+			// translation unit that needs construction or destructor registration, so touching any of them
+			// constructs Env too). Initialize() acquires the environment once the VM is published.
+			Value = nullptr;
+			bAttached = false;
+		}
+	}
+
+	FORCENOINLINE void FEnv::Acquire() const
+	{
+		checkf(GJavaVM, TEXT("UE::Jni::Env used before JNI_OnLoad provided the Java VM."));
+
 		if (jint Result = GJavaVM->GetEnv((void**)&Value, JNI_VERSION_1_6); Result == JNI_EDETACHED)
 		{
 			bAttached = true;
-            
+
 			uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
 			auto ThreadName = StringCast<char>(*FThreadManager::GetThreadName(ThreadId));
 			JavaVMAttachArgs Args{JNI_VERSION_1_6, ThreadName.Length() ? ThreadName.Get() : FAndroidMisc::GetThreadName(ThreadId)};
-    
+
 			if (Result = GJavaVM->AttachCurrentThread(&Value, &Args); Result)
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEnv failed to attach thread! Result = %d"), Result);
@@ -206,7 +225,7 @@ namespace UE::Jni
 		else
 		{
 			bAttached = false;
-            
+
 			if (Result)
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FEnv failed to get JNI environment! Result = %d"), Result);
@@ -352,6 +371,10 @@ namespace UE::Jni
 	void FEnv::Initialize() const
 	{
 		using namespace Java::Lang;
+
+		// InitializeJavaEnv() constructs this thread's Env before publishing the VM.
+		check(!Value);
+		Acquire();
 
 		Class<FString> = NewGlobalRef(*FScopedJavaObject<TClass<FString>*>{Value->FindClass(ClassName<FString>.GetData())});
 	

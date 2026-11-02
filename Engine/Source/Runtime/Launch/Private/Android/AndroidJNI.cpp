@@ -2184,8 +2184,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* InJavaVM, void* InReserved)
 
 	// if you have problems with stuff being missing especially in distribution builds then it could be because proguard is stripping things from java
 	// check proguard-project.txt and see if your stuff is included in the exceptions
-	GJavaVM = InJavaVM;
-	FAndroidApplication::InitializeJavaEnv();
+	FAndroidApplication::InitializeJavaEnv(InJavaVM);
 
 	FJavaWrapper::FindClassesAndMethods(Env);
 
