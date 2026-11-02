@@ -1662,9 +1662,13 @@ static void AddSettingsCookDependencies(const ITargetPlatform& TargetPlatform, U
 	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("r.SkeletalMesh.MinLodQualityLevel"), &TargetPlatform, true));
 	CookContext.AddLoadBuildDependency(FCookDependency::Config(TEXT("Engine"), TEXT("/Script/Engine.Engine"), TEXT("UseSkeletalMeshMinLODPerQualityLevels")));
 
-	// Texture LODs and compression settings
+	// Texture settings
 	CookContext.AddLoadBuildDependency(FCookDependency::SettingsObject(&TargetPlatform.GetTextureLODSettings()));
 	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("mutable.ForceFastTextureCompression")));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("r.GlobalTextureLODBias")));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("r.TextureQualitySettingsAffectEditor")));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("r.TextureGroup.QualityLevel")));
+	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("r.TextureGroup.MaxQualityLevel")));
 
 	// Image transform nodes
 	CookContext.AddLoadBuildDependency(FCookDependency::ConsoleVariable(TEXT("mutable.GlobalImageTransformLodBias")));
