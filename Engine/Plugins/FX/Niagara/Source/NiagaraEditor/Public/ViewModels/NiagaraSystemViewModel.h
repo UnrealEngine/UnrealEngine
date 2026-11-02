@@ -295,6 +295,7 @@ public:
 	}
 
 	//~ FEditorUndoClient interface
+	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjects) const override;
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
@@ -892,6 +893,9 @@ private:
 
 	/** Specifies that this view model is for data processing only and will not be displayed in the UI. */
 	bool bIsForDataProcessingOnly;
+
+	/** Set while rebuilding after an undo on a data processing view model, where recompiling and reinitializing live instances would be unwanted side effects. */
+	bool bSuppressRefreshCompileAndReset = false;
 
 	bool bIsReadOnly = false;
 

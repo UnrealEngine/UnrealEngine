@@ -177,7 +177,7 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	bIsForDataProcessingOnly = InOptions.bIsForDataProcessingOnly;
 	bIsReadOnly = InOptions.bIsReadOnly;
 
-	if (bIsForDataProcessingOnly == false)
+	if (GEditor)
 	{
 		GEditor->RegisterForUndo(this);
 	}
@@ -341,7 +341,7 @@ void FNiagaraSystemViewModel::Cleanup()
 		PreviewComponent = nullptr;
 	}
 
-	if(bIsForDataProcessingOnly == false)
+	if (GEditor)
 	{
 		GEditor->UnregisterForUndo(this);
 	}
@@ -1130,12 +1130,52 @@ void FNiagaraSystemViewModel::AddReferencedObjects(FReferenceCollector& Collecto
 	}
 }
 
+bool FNiagaraSystemViewModel::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjects) const
+{
+	TSet<const UObject*> EditedRoots;
+	EditedRoots.Add(System);
+	if (NiagaraSequence != nullptr)
+	{
+		// The sequence is transient and outered to the transient package, so timeline edits never chain back to the system.
+		EditedRoots.Add(NiagaraSequence);
+	}
+	// Read the handles off the system rather than the emitter handle view models, which cache interior pointers into
+	// UNiagaraSystem::EmitterHandles and are only rebuilt later, in PostUndo.
+	for (const FNiagaraEmitterHandle& EmitterHandle : System->GetEmitterHandles())
+	{
+		// In emitter asset edit mode the system is a transient placeholder, so the edited emitter is not outered to it.
+		if (UNiagaraEmitter* Emitter = EmitterHandle.GetInstance().Emitter)
+		{
+			EditedRoots.Add(Emitter);
+		}
+	}
+
+	for (const TPair<UObject*, FTransactionObjectEvent>& TransactionObjectPair : TransactionObjects)
+	{
+		for (const UObject* Object = TransactionObjectPair.Key; Object != nullptr; Object = Object->GetOuter())
+		{
+			if (EditedRoots.Contains(Object))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void FNiagaraSystemViewModel::PostUndo(bool bSuccess)
 {
 	// Reset system stack and emitter handle view models to prevent accessing invalid data if they were in the undo operation.
 	System->KillAllActiveCompilations();
+
+	// ResetStack() refreshes through RefreshAll(), which would otherwise compile and reinitialize every live instance of the system.
+	TGuardValue<bool> SuppressRefreshSideEffects(bSuppressRefreshCompileAndReset, bIsForDataProcessingOnly);
 	ResetStack();
-	System->RequestCompile(false);
+
+	if (bIsForDataProcessingOnly == false)
+	{
+		System->RequestCompile(false);
+	}
 }
 
 bool FNiagaraSystemViewModel::WaitingOnCompilation() const
@@ -2100,13 +2140,16 @@ void FNiagaraSystemViewModel::RefreshAll()
 		<< NiagaraSystemViewModel_RefreshAll.EmitterCount(EmitterHandleViewModels.Num());
 #endif
 
-	if (GetSystem().HasOutstandingCompilationRequests() == false)
+	if (bSuppressRefreshCompileAndReset == false)
 	{
-		// Data changes which require full refreshes can cause stability problems when resetting the accompanying system, especially
-		// when used in conjunction with warm up.  This is a temporary fix for these crashes.
-		CompileSystem(false);
+		if (GetSystem().HasOutstandingCompilationRequests() == false)
+		{
+			// Data changes which require full refreshes can cause stability problems when resetting the accompanying system, especially
+			// when used in conjunction with warm up.  This is a temporary fix for these crashes.
+			CompileSystem(false);
+		}
+		ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 	}
-	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 	RefreshEmitterHandleViewModels();
 	RefreshSequencerTracks();
 	ClearSystemStats();
