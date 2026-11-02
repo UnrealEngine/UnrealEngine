@@ -113,6 +113,24 @@ public class DownloadManager
 		return BackgroundPreferences != null;
 	}
 
+	static boolean CanGameAskForCellularApproval()
+	{
+		return IsInForeground() && !GameActivity.IsActivityPaused();
+	}
+
+	// Inline on the main thread, so Task.Initialize knows the network state by the time it checks IsResumable()
+	static void RunOnMainThread(@NonNull Runnable runnable)
+	{
+		if (Looper.myLooper() == Looper.getMainLooper())
+		{
+			runnable.run();
+		}
+		else
+		{
+			Handler.post(runnable);
+		}
+	}
+
 	static @NonNull SharedPreferences GetBackgroundPreferences(@NonNull Context context)
 	{
 		return context.getSharedPreferences("BackgroundPreferences", Context.MODE_PRIVATE);
@@ -233,6 +251,11 @@ public class DownloadManager
 			CellularNetworkPreferences.registerOnSharedPreferenceChangeListener(this);
 
 			Context.registerReceiver(RestrictBackgroundStatusReceiver, new IntentFilter(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED));
+
+			if (!IsResumable())
+			{
+				FetchManager.PauseAllDownloads();
+			}
 		}
 
 		@MainThread
@@ -305,7 +328,22 @@ public class DownloadManager
 		@MainThread
 		public boolean IsResumable()
 		{
-			return !bIsNetworkLost && !bIsPaused && (IsInForeground() || !IsWaitingForCellularApproval());
+			return !bIsNetworkLost && !bIsPaused && (CanGameAskForCellularApproval() || !IsWaitingForCellularApproval());
+		}
+
+		@MainThread
+		void UpdatePausedState(@NonNull String reason)
+		{
+			if (IsResumable())
+			{
+				Log.debug(reason + ", resuming");
+				FetchManager.ResumeAllDownloads();
+			}
+			else
+			{
+				Log.debug(reason + ", pausing");
+				FetchManager.PauseAllDownloads();
+			}
 		}
 		
 		@MainThread
@@ -314,20 +352,8 @@ public class DownloadManager
 			if (RestrictBackgroundStatus != restrictBackgroundStatus)
 			{
 				RestrictBackgroundStatus = restrictBackgroundStatus;
-				
-				if (!IsInForeground())
-				{
-					if (Task.IsResumable())
-					{
-						Log.debug("SetRestrictBackgroundStatus, resuming");
-						FetchManager.ResumeAllDownloads();
-					}
-					else
-					{
-						Log.debug("SetRestrictBackgroundStatus, pausing");
-						FetchManager.PauseAllDownloads();
-					}
-				}
+
+				UpdatePausedState("SetRestrictBackgroundStatus");
 			}
 		}
 
@@ -691,23 +717,15 @@ public class DownloadManager
 		@Override
 		public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType, boolean isNetworkMetered)
 		{
-			Handler.post(() ->
+			RunOnMainThread(() ->
 			{
 				if (Task == this)
 				{
 					NetworkTransportType = networkTransportType;
 					bIsNetworkMetered = isNetworkMetered;
-					
-					if (bIsNetworkLost)
-					{
-						bIsNetworkLost = false;
+					bIsNetworkLost = false;
 
-						if (IsResumable())
-						{
-							Log.debug("onNetworkAvailable, resuming");
-							FetchManager.ResumeAllDownloads();
-						}
-					}
+					UpdatePausedState("onNetworkAvailable");
 				}
 			});
 		}
@@ -715,7 +733,7 @@ public class DownloadManager
 		@Override
 		public void onNetworkLost()
 		{
-			Handler.post(() ->
+			RunOnMainThread(() ->
 			{
 				if (Task == this)
 				{
@@ -737,16 +755,7 @@ public class DownloadManager
 		@Override
 		public void onSharedPreferenceChanged(@NonNull SharedPreferences sharedPreferences, String key)
 		{
-			if (IsResumable())
-			{
-				Log.debug("onSharedPreferenceChanged, resuming");
-				FetchManager.ResumeAllDownloads();
-			}
-			else
-			{
-				Log.debug("onSharedPreferenceChanged, pausing");
-				FetchManager.PauseAllDownloads();
-			}
+			UpdatePausedState("onSharedPreferenceChanged");
 		}
 	}
 
@@ -755,11 +764,11 @@ public class DownloadManager
 	{
 		CallbackToFutureAdapter.Completer<ListenableWorker.Result> Completer;
 
-		// Foreground service start in flight, main thread only. Resume() does not start another while it is set.
+		// Foreground service start in flight, main thread only. OnActivityResumed() does not start another while it is set.
 		ListenableFuture<Void> Future;
 
-		// Foreground service starts refused since the last successful start or Resume(). Non-zero means a start is pending: the first refusal
-		// gets one immediate retry if the activity is already visible, any further one waits for Resume(), so a refused start cannot spin.
+		// Foreground service starts refused since the last successful start or OnActivityResumed(). Non-zero means a start is pending: the first refusal
+		// gets one immediate retry if the activity is already visible, any further one waits for OnActivityResumed(), so a refused start cannot spin.
 		int RefusedForegroundStarts;
 
 		long StartTimeMs;
@@ -912,12 +921,9 @@ public class DownloadManager
 				.setOngoing(true)
 				.setOnlyAlertOnce(true)
 				.setSmallIcon(NotificationDescription.SmallIconResourceID)
-				.setSilent(true);
-			if (!IsInForeground())
-			{
-				builder.addAction(NotificationDescription.CancelIconResourceID, NotificationDescription.ApproveText, PendingApproveIntent);
-				builder.addAction(NotificationDescription.CancelIconResourceID, NotificationDescription.CancelText, PendingCancelIntent);
-			}
+				.setSilent(true)
+				.addAction(NotificationDescription.CancelIconResourceID, NotificationDescription.ApproveText, PendingApproveIntent)
+				.addAction(NotificationDescription.CancelIconResourceID, NotificationDescription.CancelText, PendingCancelIntent);
 			return builder.build();
 		}
 		
@@ -977,7 +983,7 @@ public class DownloadManager
 			{
 				return CreateNoInternetDownloadNotification(context);
 			}
-			else if (Task.IsWaitingForCellularApproval())
+			else if (Task.IsWaitingForCellularApproval() && !CanGameAskForCellularApproval())
 			{
 				return CreateCellularWaitNotification(context);
 			}
@@ -1082,7 +1088,7 @@ public class DownloadManager
 				Task.Worker = this;
 				Task.EnqueueWorkerFuture = null;
 
-				// Task.Pause() parks the downloads while no Worker is attached; Resume() only lifts that while Worker == null, so lift it here.
+				// Task.Pause() parks the downloads while no Worker is attached; OnActivityResumed() only lifts that while Worker == null, so lift it here.
 				if (Task.bIsPaused)
 				{
 					Task.bIsPaused = false;
@@ -1384,7 +1390,7 @@ public class DownloadManager
 
 	@Keep
 	@MainThread
-	public static void Resume()
+	public static void OnActivityResumed()
 	{
 		if (Task != null)
 		{
@@ -1398,6 +1404,18 @@ public class DownloadManager
 				Task.Worker.RefusedForegroundStarts = 0;
 				Task.Worker.run();
 			}
+
+			Task.UpdatePausedState("OnActivityResumed");
+		}
+	}
+
+	@Keep
+	@MainThread
+	public static void OnActivityPaused()
+	{
+		if (Task != null)
+		{
+			Task.UpdatePausedState("OnActivityPaused");
 		}
 	}
 

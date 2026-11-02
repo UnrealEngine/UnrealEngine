@@ -71,7 +71,13 @@
 
 	<gameActivityOnResumeAdditions>
 		<insert>
-			com.epicgames.unreal.download.DownloadManager.Resume();
+			com.epicgames.unreal.download.DownloadManager.OnActivityResumed();
 		</insert>
 	</gameActivityOnResumeAdditions>
+
+	<gameActivityOnPauseAdditions>
+		<insert>
+			com.epicgames.unreal.download.DownloadManager.OnActivityPaused();
+		</insert>
+	</gameActivityOnPauseAdditions>
 </root>

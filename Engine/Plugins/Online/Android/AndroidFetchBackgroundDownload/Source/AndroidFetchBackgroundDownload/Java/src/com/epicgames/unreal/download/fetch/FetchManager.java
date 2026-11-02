@@ -68,6 +68,10 @@ public class FetchManager
 			AsyncDownloader = new AsyncDownloader(AllowHTTP2, QueueDescription.MaxConcurrentDownloads, Http2ConnectionCount, CallTimeoutMinutes,
 				preferences.getInt("DurableSyncIntervalMB", DEFAULT_DURABLE_SYNC_INTERVAL_MB), preferences.getInt("DurableCheckpointSlotMs", DEFAULT_DURABLE_CHECKPOINT_SLOT_MS), preferences.getInt("DurableCheckpointCeilingMB", DEFAULT_DURABLE_CHECKPOINT_CEILING_MB));
 			SetupAllDownloadsCompletedListener_Internal();
+			if (bPauseAllOnCreate)
+			{
+				AsyncDownloader.PauseAll();
+			}
 		}
 		else
 		{
@@ -209,6 +213,7 @@ public class FetchManager
 	public synchronized void PauseAllDownloads()
 	{
 		if (AsyncDownloader == null) {
+			bPauseAllOnCreate = true;
 			return;
 		}
 		AsyncDownloader.PauseAll();
@@ -217,6 +222,7 @@ public class FetchManager
 	public synchronized void ResumeAllDownloads()
 	{
 		if (AsyncDownloader == null) {
+			bPauseAllOnCreate = false;
 			return;
 		}
 		AsyncDownloader.ResumeAll();
@@ -225,6 +231,7 @@ public class FetchManager
 	public synchronized void ClearPausedAllDownloads()
 	{
 		if (AsyncDownloader == null) {
+			bPauseAllOnCreate = false;
 			return;
 		}
 		AsyncDownloader.ClearPausedAll();
@@ -325,6 +332,7 @@ public class FetchManager
 	private volatile AsyncDownloader AsyncDownloader = null;
 	private volatile DownloadProgressListener GlobalDownloadProgressListener = null;
 	private volatile int NumFailedRequests = 0;
+	private boolean bPauseAllOnCreate = false;
 	private final Logger Log = new Logger("UE", "FetchManager");
 
 	// ---------------------------------------------------------------------------------------------------------------------
