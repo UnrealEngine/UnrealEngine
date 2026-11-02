@@ -338,6 +338,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	TArray<FString> CmdLineDirEntries;
 	TArray<FString> CmdLineCultEntries;
 	TArray<FString> CmdLineNeverCookDirEntries;
+	bool bListFileFailed = false; // UE59 TRIM-8a: an unreadable -PackageListFile=/-NeverCookListFile= fails the cook
 	for (int32 SwitchIdx = 0; SwitchIdx < Switches.Num(); SwitchIdx++)
 	{
 		const FString& Switch = Switches[SwitchIdx];
@@ -384,6 +385,54 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 
 		// Check for -COOKCULTURES=<culture name> entries
 		CmdLineCultEntries += GetSwitchValueElements(TEXT("COOKCULTURES"));
+
+		// UE59 TRIM-8a: list files for thousands of entries (one per line; '#' starts a comment). -PackageListFile=<file> adds
+		// cook roots as -PACKAGE= does (the trim skill's used set); -NeverCookListFile=<file> adds never-cook folders as
+		// -NEVERCOOKDIR= does. Without these switches nothing changes.
+		auto ReadListFile = [&bListFileFailed](const TCHAR* SwitchKey, const FString& InSwitch, TArray<FString>& OutEntries, bool bDirectories)
+		{
+			const FString Prefix = FString(SwitchKey) + TEXT("=");
+			if (!InSwitch.StartsWith(Prefix))
+			{
+				return;
+			}
+			const FString ListFile = InSwitch.Mid(Prefix.Len()).TrimQuotes();
+			TArray<FString> Lines;
+			if (!FFileHelper::LoadFileToStringArray(Lines, *ListFile))
+			{
+				UE_LOGF(LogCook, Error, "%ls: cannot read %ls; the cook stops (R4 T3: never cook untrimmed by accident)", SwitchKey, *ListFile);
+				bListFileFailed = true;
+				return;
+			}
+			int32 NumAdded = 0;
+			for (FString& Line : Lines)
+			{
+				int32 CommentIndex = INDEX_NONE;
+				if (Line.FindChar(TEXT('#'), CommentIndex))
+				{
+					Line.LeftInline(CommentIndex);
+				}
+				Line.TrimStartAndEndInline();
+				if (Line.IsEmpty())
+				{
+					continue;
+				}
+				if (bDirectories)
+				{
+					FPaths::NormalizeDirectoryName(Line);
+				}
+				OutEntries.Add(MoveTemp(Line));
+				++NumAdded;
+			}
+			UE_LOGF(LogCook, Display, "%ls: %d entries from %ls", SwitchKey, NumAdded, *ListFile);
+		};
+		ReadListFile(TEXT("PackageListFile"), Switch, CmdLineMapEntries, false);
+		ReadListFile(TEXT("NeverCookListFile"), Switch, CmdLineNeverCookDirEntries, true);
+	}
+
+	if (bListFileFailed)
+	{
+		return false;
 	}
 
 	CookOnTheFlyServer->Initialize(ECookMode::CookByTheBook, CookFlags, OutputDirectoryOverride);
