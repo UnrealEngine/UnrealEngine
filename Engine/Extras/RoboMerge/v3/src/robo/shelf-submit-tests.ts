@@ -123,17 +123,19 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(!trigger.includes('ROBOMERGE_X') && trigger.includes("RoboMerge's workspace has a stale lock"), `RoboMerge's workspace isn't named: ${trigger}`)
 	assert(!/sync its files, resolve, reshelve/.test(trigger), `a trigger's refusal isn't mistaken for the target moving on: ${trigger}`)
 
-	// fstat as Perforce gives it: an add's workRev is the revision it would become
-	const files = refusedFiles([
-		{ depotFile: '//Test/Target/b.txt', action: 'edit', workRev: '6', headRev: '7', headAction: 'edit' },
-		{ depotFile: '//Test/Target/same.txt', action: 'edit', workRev: '3', headRev: '3', headAction: 'edit' },
-		{ depotFile: '//Test/Target/kept-deleted.txt', action: 'delete', workRev: '5', headRev: '5', headAction: 'delete' },
+	// fstat as Perforce gives it after the failed submit: workRev already moved to head for the scheduled
+	// resolve, haveRev still the revision shelved against; an add's workRev is the revision it would become
+	const afterFailedSubmit = [
+		{ depotFile: '//Test/Target/b.txt', action: 'edit', haveRev: '6', workRev: '7', headRev: '7', headAction: 'edit' },
+		{ depotFile: '//Test/Target/same.txt', action: 'edit', haveRev: '3', workRev: '3', headRev: '3', headAction: 'edit' },
+		{ depotFile: '//Test/Target/kept-deleted.txt', action: 'delete', haveRev: '5', workRev: '5', headRev: '5', headAction: 'delete' },
 		{ depotFile: '//Test/Target/new.txt', action: 'branch', workRev: '1', headRev: '1', headAction: 'add' },
 		{ depotFile: '//Test/Target/readded.txt', action: 'add', workRev: '4', headRev: '4', headAction: 'add' },
 		{ depotFile: '//Test/Target/fresh.txt', action: 'add', workRev: '1' },
 		{ depotFile: '//Test/Target/back.txt', action: 'add', workRev: '4', headRev: '3', headAction: 'delete' },
-		{ depotFile: '//Test/Target/gone-since.txt', action: 'edit', workRev: '3', headRev: '4', headAction: 'delete' }
-	], ['//Test/Target/c.txt'])
+		{ depotFile: '//Test/Target/gone-since.txt', action: 'edit', haveRev: '3', workRev: '4', headRev: '4', headAction: 'delete' }
+	]
+	const files = refusedFiles(afterFailedSubmit, ['//Test/Target/c.txt'])
 	assert(files.stale.join('|') === '//Test/Target/b.txt (shelved at #6, target at #7)|//Test/Target/new.txt (now exists at #1)'
 		+ '|//Test/Target/readded.txt (now exists at #4)|//Test/Target/gone-since.txt (shelved at #3, target at #4)',
 		`the files the target moved on from are named; a file kept deleted, a fresh add and a re-add over a delete aren't: ${files.stale.join('|')}`)

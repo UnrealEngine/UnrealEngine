@@ -105,20 +105,21 @@ export function checkUnshelvedShelf(args: { cl?: number, shelfCl: number, notInt
 const MAX_REFUSAL_LINES = 20
 const MAX_REFUSAL_CHARS = 4000
 
-// What made Perforce refuse, from fstat of the files opened from the shelf: files opened at an older
-// revision than the target's head, and files still to resolve. For the message only: whether to
-// submit was Perforce's call.
-export function refusedFiles(opened: { depotFile: string, action?: string, workRev?: string | number, headRev?: string | number, headAction?: string }[],
+// What made Perforce refuse, from fstat of the files opened from the shelf after the failed submit:
+// files opened at an older revision than the target's head, and files still to resolve. For the
+// message only: whether to submit was Perforce's call.
+export function refusedFiles(opened: { depotFile: string, action?: string, haveRev?: string | number, headRev?: string | number, headAction?: string }[],
 	unresolved: string[]) {
-	// An add's workRev is the revision it would become, so an add is stale when the file now exists at head;
-	// anything else when it was opened at another revision than head (a delete kept on a deleted head isn't)
+	// An add is stale when the file now exists at head; anything else when it was opened at another
+	// revision than head (a delete kept on a deleted head isn't). haveRev, not workRev: the failed
+	// submit has already moved workRev to head to schedule the resolve.
 	const isAdd = (action?: string) => /add|branch|import/.test(action || '')
 	const stale = opened
 		.filter(file => isAdd(file.action)
 			? file.headRev !== undefined && file.headAction !== undefined && !/delete/.test(file.headAction)
-			: file.workRev !== undefined && file.headRev !== undefined && Number(file.workRev) !== Number(file.headRev))
+			: file.haveRev !== undefined && file.headRev !== undefined && Number(file.haveRev) !== Number(file.headRev))
 		.map(file => isAdd(file.action) ? `${file.depotFile} (now exists at #${file.headRev})`
-			: `${file.depotFile} (shelved at #${file.workRev}, target at #${file.headRev})`)
+			: `${file.depotFile} (shelved at #${file.haveRev}, target at #${file.headRev})`)
 	return { stale, unresolved }
 }
 
