@@ -58,6 +58,9 @@ public:
 		/** The (optional) resolved text, displayed when the text box is not focused. If not provided, the templated text is shown. */
 		SLATE_ATTRIBUTE(FText, ResolvedText)
 
+		/** The hint text shown, in place of the text, while the text box is empty. */
+		SLATE_ATTRIBUTE(FText, HintText)
+
 		/** The list of available arguments to use in this template string. If Empty, any argument name is valid. */
 		SLATE_ATTRIBUTE(TConstArrayView<FString>, ValidArguments)
 

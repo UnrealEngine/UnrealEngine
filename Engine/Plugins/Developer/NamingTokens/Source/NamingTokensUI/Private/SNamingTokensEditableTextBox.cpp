@@ -147,6 +147,7 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 					[
 						SAssignNew(EditableText, SMultiLineEditableText)
 						.Text(BoundText)
+						.HintText(InArgs._HintText)
 						.TextStyle(&TextBoxStyle->TextStyle)
 						.Marshaller(Marshaller)
 						.AllowMultiLine(InArgs._AllowMultiLine)
