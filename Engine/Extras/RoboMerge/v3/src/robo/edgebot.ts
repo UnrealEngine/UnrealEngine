@@ -370,7 +370,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		this.edgeBotLogger.info(`${logMessage}. Reverting ${pending.newCl}.`)
-		await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl)
+		const edgeServerAddress = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
+		await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl, edgeServerAddress)
 
 		let pauseDurationSeconds = FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS
 		// if we have a target, make sure pause duration is at least 2x duration of failed integration
@@ -1403,7 +1404,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				// rather than shelve a partial conflict; surface a 'Commit failure'.
 				this.edgeBotLogger.printException(restorePass.error, `Backout restore: rewrite failed inside merge-conflict path for CL ${pending.newCl}; reverting`)
 				try {
-					await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl)
+					await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl, edgeServerAddress)
 					pending.newCl = -1
 				}
 				catch (revertErr) {
@@ -1527,7 +1528,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					// CL may be half-rewritten; revert now so handlePostIntegrationFailure
 					// doesn't shelve partial content on a userRequest reconsider.
 					try {
-						await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl)
+						await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl, edgeServerAddress)
 						pending.newCl = -1
 					}
 					catch (revertErr) {
