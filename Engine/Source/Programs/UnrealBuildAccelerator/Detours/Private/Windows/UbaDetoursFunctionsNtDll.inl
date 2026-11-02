@@ -2272,6 +2272,7 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 			memcpy(Buffer, (u8*)mem + readPos, bytesRead);
 		}
 		#if UBA_CATCH_NTREAD_EXCEPTIONS
+		#pragma warning(suppress:6322) // The filter only logs the fault and continues the search
 		__except(ReadFileAccessViolation(GetExceptionInformation(), FileHandle, fi, mem, size, readPos, bytesRead, (u64)Length, ByteOffset != nullptr))
 		{
 		}

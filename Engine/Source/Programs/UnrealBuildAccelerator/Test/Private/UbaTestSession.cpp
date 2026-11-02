@@ -499,6 +499,16 @@ namespace uba
 		localRoot.Resize(localRoot.count - 1);
 		return RunTestAppWithVfs(logger, session, workingDir, runProcess, localRoot.data, TC("longnames=1100"));
 	}
+
+	// Shell delete of a vfs path must not end up in explorer's recycle bin validation of the non existing vfs drive (modal dialog)
+	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsShellDelete)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		StringBuffer<> localRoot(workingDir);
+		localRoot.Resize(localRoot.count - 1);
+		return RunTestAppWithVfs(logger, session, workingDir, runProcess, localRoot.data,
+			TC("mkdir=Z:\\UEVFS\\Lyra\\sd write=Z:\\UEVFS\\Lyra\\sd\\f.txt,x mkdir=Z:\\UEVFS\\Lyra\\sd\\sub write=Z:\\UEVFS\\Lyra\\sd\\sub\\g.txt,y ")
+			TC("shelldelete=Z:\\UEVFS\\Lyra\\sd notexists=Z:\\UEVFS\\Lyra\\sd"));
+	}
 #endif
 
 	bool RunSnapshotTestAppTests(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)

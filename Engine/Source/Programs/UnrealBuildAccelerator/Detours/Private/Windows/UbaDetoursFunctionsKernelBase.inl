@@ -657,6 +657,13 @@ PVOID Detoured_AddVectoredExceptionHandler(ULONG First, PVECTORED_EXCEPTION_HAND
 	return True_AddVectoredExceptionHandler(0, Handler); // Must make sure it ends up after the lazy-cow exception handler
 }
 
+// PathMatchSpecW is exported by kernelbase too. Importing it from shlwapi would load shlwapi into every detoured process (and user32/gdi32 with it under wine)
+BOOL KernelBasePathMatchSpecW(LPCWSTR pszFile, LPCWSTR pszSpec)
+{
+	static decltype(PathMatchSpecW)* func = (decltype(PathMatchSpecW)*)(void*)GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "PathMatchSpecW");
+	return func(pszFile, pszSpec);
+}
+
 BOOL Detoured_PathSearchAndQualifyW(LPCWSTR pszPath, LPWSTR pszBuf, UINT cchBuf)
 {
 	FixPath2(pszPath, TStrlen(pszPath), g_virtualWorkingDir.data, g_virtualWorkingDir.count, pszBuf, cchBuf, nullptr);
@@ -1725,7 +1732,7 @@ HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEVELS fInfoLevel
 			DEBUG_LOG_DETOURED(funcName, L"(%ls) -> NotFound(2)", lpFileName);
 			return INVALID_HANDLE_VALUE;
 		}
-		if (listHandle->wildcard.empty() || PathMatchSpecW(data.cFileName, listHandle->wildcard.c_str()))
+		if (listHandle->wildcard.empty() || KernelBasePathMatchSpecW(data.cFileName, listHandle->wildcard.c_str()))
 			break;
 	}
 
@@ -1771,7 +1778,7 @@ BOOL Detoured_FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData)
 			if (IsTrackingInput() && Equals(data.cFileName, L"__pycache__")) // If we are populating cache we need to make sure not to use pycache
 				continue;
 
-			if (listHandle.wildcard.empty() || PathMatchSpecW(data.cFileName, listHandle.wildcard.c_str()))
+			if (listHandle.wildcard.empty() || KernelBasePathMatchSpecW(data.cFileName, listHandle.wildcard.c_str()))
 			{
 				DEBUG_LOG_DETOURED(L"FindNextFileW", L"%llu (%ls) -> True", u64(hFindFile), data.cFileName);
 				SetLastError(ERROR_SUCCESS);
@@ -2883,11 +2890,11 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 				continue;
 		}
 
-		if (importedModule.isKnown) // We need to catch dbghelp.dll and imagehlp.dll
+		if (importedModule.isKnown) // We need to catch dbghelp.dll and imagehlp.dll (see AttachLazyDetours)
 		{
 			if (HMODULE h = True_LoadLibraryExW(importedModule.name, 0, 0))
 			{
-				OnModuleLoaded(h, ToView(importedModule.name));
+				AttachLazyDetours();
 				additionalLoads.push_back(h);
 			}
 			continue;
@@ -2927,19 +2934,13 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 			SCOPED_WRITE_LOCK(g_loadedModulesLock, lock);
 			g_loadedModules[res] = originalName;
 		}
-		OnModuleLoaded(res, filePath);
+		AttachLazyDetours();
 	}
 	return res;
 }
 
-HMODULE LoadModuleNoSyscall(StringView moduleName)
+HMODULE FindModuleInLoaderList(StringView moduleFileName) // Caller must hold the loader lock
 {
-	ULONG disp;
-	PVOID cookie;
-	LdrLockLoaderLock(0, &disp, &cookie);
-	auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
-
-	StringView moduleFileName = moduleName.GetFileName();
 	PPEB peb = NtCurrentTeb()->ProcessEnvironmentBlock;
 	PPEB_LDR_DATA ldr = peb->Ldr;
 	PLIST_ENTRY head = &ldr->InMemoryOrderModuleList;
@@ -2959,13 +2960,37 @@ HMODULE LoadModuleNoSyscall(StringView moduleName)
 			return NULL;
 		if (mbi.State != MEM_COMMIT)
 			return nullptr;
-		NTSTATUS ntRes = LdrAddRefDll(0, mod->DllBase);
-		UBA_ASSERT(ntRes == STATUS_SUCCESS);
-		if (ntRes != STATUS_SUCCESS)
-			return NULL;
 		return (HMODULE)mod->DllBase;
 	}
 	return NULL;  // Module not found
+}
+
+HMODULE LoadModuleNoSyscall(StringView moduleName)
+{
+	ULONG disp;
+	PVOID cookie;
+	LdrLockLoaderLock(0, &disp, &cookie);
+	auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
+
+	HMODULE module = FindModuleInLoaderList(moduleName.GetFileName());
+	if (!module)
+		return NULL;
+	NTSTATUS ntRes = LdrAddRefDll(0, module);
+	UBA_ASSERT(ntRes == STATUS_SUCCESS);
+	if (ntRes != STATUS_SUCCESS)
+		return NULL;
+	return module;
+}
+
+// Same as GetModuleHandleW for a dll name without path, without the disk search wine does when the module is not loaded.
+// No reference is added
+HMODULE GetLoadedModuleNoSyscall(StringView moduleFileName)
+{
+	ULONG disp;
+	PVOID cookie;
+	LdrLockLoaderLock(0, &disp, &cookie);
+	auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
+	return FindModuleInLoaderList(moduleFileName);
 }
 
 HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags, bool& mightExist)
@@ -3038,7 +3063,10 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 		if (auto lastSeparator = TStrrchr(fileName, PathSeparator))
 			fileName = lastSeparator + 1;
 		DEBUG_LOG_TRUE(L"LoadLibraryExW", L"(KNOWN) %ls (%s)", lpLibFileName, fileName);
-		return True_LoadLibraryExW(fileName, hFile, LOAD_LIBRARY_SEARCH_SYSTEM32);
+		HMODULE res = True_LoadLibraryExW(fileName, hFile, LOAD_LIBRARY_SEARCH_SYSTEM32);
+		if (res)
+			AttachLazyDetours(); // Known system files (shell32, ole32, dbghelp etc) don't go through Recursive_LoadLibraryExW
+		return res;
 	}
 
 	DEBUG_LOG_DETOURED(L"LoadLibraryExW", L"(%ls)", lpLibFileName);
@@ -3063,7 +3091,10 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 		fileName.Append(lpLibFileName);
 
 	DEBUG_LOG_TRUE(L"LoadLibraryExW", L"%ls (%s)", lpLibFileName, fileName.data);
-	return True_LoadLibraryExW(fileName.data, hFile, dwFlags);
+	HMODULE res = True_LoadLibraryExW(fileName.data, hFile, dwFlags);
+	if (res)
+		AttachLazyDetours();
+	return res;
 }
 
 HANDLE Detoured_GetStdHandle(DWORD nStdHandle)

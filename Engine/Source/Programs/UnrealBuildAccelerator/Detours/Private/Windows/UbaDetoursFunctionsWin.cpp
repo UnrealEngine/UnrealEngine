@@ -713,7 +713,7 @@ void CloseCaches()
 bool g_exitMessageSent;
 
 void SendExitMessage(DWORD exitCode, u64 startTime);
-void OnModuleLoaded(HMODULE moduleHandle, const StringView& name);
+void AttachLazyDetours();
 
 // Variables used to communicate state from kernelbase functions to ntdll functions
 thread_local const wchar_t* t_renameFileNewName;
@@ -1008,11 +1008,6 @@ int DetourAttachFunctions(bool runningRemote)
 		DETOURED_FUNCTIONS_SHLWAPI
 	}
 
-	if (HMODULE moduleHandle = GetModuleHandleW(L"shell32.dll"))
-	{
-		DETOURED_FUNCTIONS_SHELL32
-	}
-
 	#if UBA_SUPPORT_MSPDBSRV
 	if (HMODULE moduleHandle = GetModuleHandleW(L"rpcrt4.dll"))
 	{
@@ -1056,39 +1051,94 @@ int DetourAttachFunctions(bool runningRemote)
 	return 0;
 }
 
-void OnModuleLoaded(HMODULE moduleHandle, const StringView& name)
+// Detours for dlls that UbaDetours does not import. Attached at startup if the tool imports the dll, otherwise after the load
+// that brings it in (directly or as an import of another dll). Called after every module load until all are attached.
+// SHGetKnownFolderPath is used by Metal.exe and must always execute on host, CoCreateInstance finds the visual studio setup for lld-link
+void AttachLazyDetours()
 {
+	// Detours allows one transaction at a time per process and modules can be loaded on several threads at once. Uses the loader lock
+	// since callers can already hold it (LoadLibrary from DllMain), so a separate lock could deadlock against it
+	ULONG disp;
+	PVOID cookie;
+	LdrLockLoaderLock(0, &disp, &cookie);
+	auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
+
+	static bool s_attaching; // Module loaded by the attach itself, on the same thread
+	if (s_attaching)
+		return;
+	s_attaching = true;
+	auto attachingGuard = MakeGuard([&](){ s_attaching = false; });
+
+	// The hooks patch the module's code and the set True_ pointers prevent attaching again, so an unload and reload would bypass
+	// them (and wine's detach at shutdown would write to unmapped memory). Pinned like the imports these used to be
+	auto pinModule = [](HMODULE module)
+		{
+			constexpr ULONG LdrAddRefDllPin = 0x1; // LDR_ADDREF_DLL_PIN
+			NTSTATUS res = LdrAddRefDll(LdrAddRefDllPin, module);
+			UBA_ASSERT(res == STATUS_SUCCESS);(void)res;
+		};
+
 	// SymLoadModuleExW do something bad that cause remote wine to fail everything after this call.. TODO: Revisit
-	if (g_isRunningWine && !True_SymLoadModuleExW && name.Contains(L"dbghelp.dll"))
+	if (g_isRunningWine && !True_SymLoadModuleExW)
 	{
-		True_SymLoadModuleExW = (SymLoadModuleExWFunc*)(void*)GetProcAddress(moduleHandle, "SymLoadModuleExW");
-		UBA_ASSERT(True_SymLoadModuleExW);
-		DetourTransactionBegin();
-		DetourAttachFunction((PVOID*)&True_SymLoadModuleExW, Detoured_SymLoadModuleExW, "SymLoadModuleExW");
-		DetourTransactionCommit();
+		if (HMODULE moduleHandle = GetLoadedModuleNoSyscall(TCV("dbghelp.dll")))
+		{
+			True_SymLoadModuleExW = (SymLoadModuleExWFunc*)(void*)GetProcAddress(moduleHandle, "SymLoadModuleExW");
+			UBA_ASSERT(True_SymLoadModuleExW);
+			DetourTransactionBegin();
+			DetourAttachFunction((PVOID*)&True_SymLoadModuleExW, Detoured_SymLoadModuleExW, "SymLoadModuleExW");
+			DetourTransactionCommit();
+			pinModule(moduleHandle);
+		}
 	}
 
 	// ImageGetDigestStream is buggy in wine so we have to detour it for ShaderCompileWorker
-	if (g_isRunningWine && !True_ImageGetDigestStream && name.Contains(L"imagehlp.dll"))
+	if (g_isRunningWine && !True_ImageGetDigestStream)
 	{
-		True_ImageGetDigestStream = (ImageGetDigestStreamFunc*)(void*)GetProcAddress(moduleHandle, "ImageGetDigestStream");
-		UBA_ASSERT(True_ImageGetDigestStream);
-		DetourTransactionBegin();
-		DetourAttachFunction((PVOID*)&True_ImageGetDigestStream, Detoured_ImageGetDigestStream, "ImageGetDigestStream");
-		DetourTransactionCommit();
+		if (HMODULE moduleHandle = GetLoadedModuleNoSyscall(TCV("imagehlp.dll")))
+		{
+			True_ImageGetDigestStream = (ImageGetDigestStreamFunc*)(void*)GetProcAddress(moduleHandle, "ImageGetDigestStream");
+			UBA_ASSERT(True_ImageGetDigestStream);
+			DetourTransactionBegin();
+			DetourAttachFunction((PVOID*)&True_ImageGetDigestStream, Detoured_ImageGetDigestStream, "ImageGetDigestStream");
+			DetourTransactionCommit();
+			pinModule(moduleHandle);
+		}
 	}
 
-	// SHGetKnownFolderPath is used by Metal.exe and must always execute on host
-	if (!True_SHGetKnownFolderPath && name.Contains(L"shell32.dll"))
+	if (!True_SHGetKnownFolderPath)
 	{
-		DetourTransactionBegin();
-		#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))(void*)GetProcAddress(moduleHandle, #Func);
-		DETOURED_FUNCTIONS_SHELL32
-		#undef DETOURED_FUNCTION
-		#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
-		DETOURED_FUNCTIONS_SHELL32
-		#undef DETOURED_FUNCTION
-		DetourTransactionCommit();
+		if (HMODULE moduleHandle = GetLoadedModuleNoSyscall(TCV("shell32.dll")))
+		{
+			DetourTransactionBegin();
+			#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))(void*)GetProcAddress(moduleHandle, #Func);
+			DETOURED_FUNCTIONS_SHELL32
+			#undef DETOURED_FUNCTION
+			#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
+			DETOURED_FUNCTIONS_SHELL32
+			#undef DETOURED_FUNCTION
+			DetourTransactionCommit();
+			pinModule(moduleHandle);
+		}
+	}
+
+	if (!True_CoCreateInstance)
+	{
+		HMODULE moduleHandle = GetLoadedModuleNoSyscall(TCV("combase.dll")); // Implements CoCreateInstance, ole32 forwards to it
+		if (!moduleHandle)
+			moduleHandle = GetLoadedModuleNoSyscall(TCV("ole32.dll"));
+		if (moduleHandle)
+		{
+			DetourTransactionBegin();
+			#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))(void*)GetProcAddress(moduleHandle, #Func);
+			DETOURED_FUNCTIONS_COMBASE
+			#undef DETOURED_FUNCTION
+			#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
+			DETOURED_FUNCTIONS_COMBASE
+			#undef DETOURED_FUNCTION
+			DetourTransactionCommit();
+			pinModule(moduleHandle);
+		}
 	}
 }
 
@@ -1502,6 +1552,10 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		g_permanentFilesHandle = permanentFilesHandle;
 		g_permanentFilesMemory = permanentFilesView.DetachMemory();
 	}
+
+	// For the ones the tool imports. Must be after the file tables are set up, the tool's imports are not initialized yet when
+	// UbaDetours is and GetProcAddress initializes the module first, running DllMains (user32 etc) that use the detoured file apis
+	AttachLazyDetours();
 
 	g_stats.attach.time += GetTime() - startTime;
 	g_stats.attach.count = 1;

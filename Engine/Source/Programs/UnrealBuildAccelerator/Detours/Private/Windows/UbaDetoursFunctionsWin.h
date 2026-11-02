@@ -10,6 +10,7 @@
 #include <aclapi.h>
 #include <mbstring.h>
 #include <Shlwapi.h>
+#include <shobjidl_core.h>
 #include <wchar.h>
 #include <stdio.h>
 
@@ -118,7 +119,7 @@
 	DETOURED_FUNCTION(ReadConsoleW) \
 	DETOURED_FUNCTION(VirtualAlloc) \
 	DETOURED_FUNCTION(AddVectoredExceptionHandler) \
-	DETOURED_FUNCTION(PathSearchAndQualifyW) \
+	DETOURED_FUNCTION_UNKNOWN(PathSearchAndQualifyW) /* Exported by kernelbase too, declared from shlwapi which would otherwise be imported */ \
 	DETOURED_FUNCTIONS_KERNELBASE_DEBUG \
 
 #define DETOURED_FUNCTIONS_KERNEL32 \
@@ -171,9 +172,10 @@
 #define DETOURED_FUNCTIONS_SHLWAPI \
 	DETOURED_FUNCTIONS_SHLWAPI_DEBUG
 
+// Not imported, attached when the tool loads shell32.dll (see AttachLazyDetours). Under wine shell32 pulls in user32 and gdi32
 #define DETOURED_FUNCTIONS_SHELL32 \
-	DETOURED_FUNCTION(SHGetFolderPathAndSubDirW) \
-	DETOURED_FUNCTION(SHGetKnownFolderPath) \
+	DETOURED_FUNCTION_UNKNOWN(SHGetFolderPathAndSubDirW) \
+	DETOURED_FUNCTION_UNKNOWN(SHGetKnownFolderPath) \
 	DETOURED_FUNCTIONS_SHELL32_DEBUG
 
 #if !defined(__clang__)
@@ -248,8 +250,9 @@
 #define DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #endif
 
+// Not imported, attached when the tool loads ole32.dll or combase.dll (see AttachLazyDetours). Under wine both pull in user32 and gdi32
 #define DETOURED_FUNCTIONS_COMBASE \
-	DETOURED_FUNCTION(CoCreateInstance)
+	DETOURED_FUNCTION_UNKNOWN(CoCreateInstance)
 
 #if DETOURED_INCLUDE_DEBUG
 
@@ -422,8 +425,8 @@
 	DETOURED_FUNCTION(PathFileExistsW) \
 
 #define DETOURED_FUNCTIONS_SHELL32_DEBUG \
-	DETOURED_FUNCTION(SHGetKnownFolderIDList) \
-	DETOURED_FUNCTION(SHGetFolderPathW) \
+	DETOURED_FUNCTION_UNKNOWN(SHGetKnownFolderIDList) \
+	DETOURED_FUNCTION_UNKNOWN(SHGetFolderPathW) \
 
 #define DETOURED_FUNCTIONS_UCRTBASE_DEBUG \
 	DETOURED_FUNCTION(_wcsnicoll_l) \

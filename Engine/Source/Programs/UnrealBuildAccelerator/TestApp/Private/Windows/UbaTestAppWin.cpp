@@ -3,6 +3,8 @@
 #define WINDOWS_LEAN_AND_MEAN
 #include <Windows.h>
 #include <winternl.h>
+#include <shobjidl_core.h>
+#include <shlobj_core.h>
 #include <io.h>
 #include <stdio.h>
 #include <wchar.h> 
@@ -61,6 +63,32 @@ static void VSplit(const wchar_t* v, wchar_t* a, size_t aCap, wchar_t* b, size_t
 	if (s) wcsncpy_s(b, bCap, s+1, _TRUNCATE); else b[0] = 0;
 }
 static bool VAttrOK(DWORD a, DWORD must, DWORD mustnot=0) { return a != INVALID_FILE_ATTRIBUTES && (a & must) == must && (a & mustnot) == 0; }
+// Deletes the way llvm::sys::fs::remove_directories does (clang-cl crash cleanup) — through the shell's IFileOperation
+static int VShellDelete(const wchar_t* path)
+{
+	HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+	if (FAILED(hr)) return VErr(L"shelldelete CoInitializeEx 0x%08x", hr);
+	const wchar_t* step = L"CoCreateInstance";
+	IFileOperation* op = NULL;
+	hr = CoCreateInstance(__uuidof(FileOperation), NULL, CLSCTX_ALL, IID_PPV_ARGS(&op));
+	if (SUCCEEDED(hr)) { step = L"SetOperationFlags"; hr = op->SetOperationFlags(FOF_NO_UI | FOFX_NOCOPYHOOKS); }
+	PIDLIST_ABSOLUTE pidl = NULL;
+	if (SUCCEEDED(hr)) { step = L"ILCreateFromPathW"; pidl = ILCreateFromPathW(path); }
+	// Shell parsing can reject a vfs drive that does not exist on the machine, a simple pidl still produces the same IShellItem path
+	if (SUCCEEDED(hr) && !pidl) { wprintf(L"shelldelete: ILCreateFromPathW failed, using SHSimpleIDListFromPath\n"); step = L"SHSimpleIDListFromPath"; pidl = SHSimpleIDListFromPath(path); if (!pidl) hr = E_FAIL; }
+	IShellItem* item = NULL;
+	if (SUCCEEDED(hr)) { step = L"SHCreateItemFromIDList"; hr = SHCreateItemFromIDList(pidl, IID_PPV_ARGS(&item)); }
+	if (SUCCEEDED(hr)) { step = L"DeleteItem"; hr = op->DeleteItem(item, NULL); }
+	if (SUCCEEDED(hr)) { step = L"PerformOperations"; hr = op->PerformOperations(); }
+	BOOL aborted = FALSE;
+	if (SUCCEEDED(hr)) { step = L"GetAnyOperationsAborted"; hr = op->GetAnyOperationsAborted(&aborted); }
+	if (item) item->Release();
+	if (pidl) ILFree(pidl);
+	if (op) op->Release();
+	CoUninitialize();
+	if (FAILED(hr) || aborted) return VErr(L"shelldelete %s %s hr=0x%08x aborted=%i", path, step, hr, aborted);
+	return 0;
+}
 static int VRunVerb(const wchar_t* arg)
 {
 	const wchar_t* eq = wcschr(arg, L'='); int nL = eq?(int)(eq-arg):(int)wcslen(arg);
@@ -68,6 +96,7 @@ static int VRunVerb(const wchar_t* arg)
 	if (VEq(arg,nL,L"mkdir"))    return CreateDirectoryW(v, NULL) ? 0 : VErr(L"mkdir %s", v);
 	if (VEq(arg,nL,L"rmdir"))    return RemoveDirectoryW(v) ? 0 : VErr(L"rmdir %s", v);
 	if (VEq(arg,nL,L"unlink"))   return DeleteFileW(v) ? 0 : VErr(L"unlink %s", v);
+	if (VEq(arg,nL,L"shelldelete")) return VShellDelete(v);
 	if (VEq(arg,nL,L"touch"))
 	{
 		HANDLE h = CreateFileW(v, GENERIC_WRITE, FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);

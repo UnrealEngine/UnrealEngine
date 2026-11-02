@@ -12,6 +12,8 @@
 #if PLATFORM_WINDOWS
 #include <conio.h>
 #include <psapi.h>
+#include <ntsecapi.h> // RtlGenRandom
+#pragma comment(lib, "advapi32.lib")
 #else
 #include <execinfo.h>
 #include <limits.h>
@@ -68,7 +70,12 @@ namespace uba
 	bool CreateGuid(Guid& out)
 	{
 		#if PLATFORM_WINDOWS
-		return ::CoCreateGuid((GUID*)&out) == S_OK;
+		GUID& guid = (GUID&)out;
+		if (!RtlGenRandom(&guid, sizeof(guid)))
+			return false;
+		guid.Data3 = (guid.Data3 & 0x0fff) | 0x4000;
+		guid.Data4[0] = (guid.Data4[0] & 0x3f) | 0x80;
+		return true;
 		#elif PLATFORM_MAC
 		arc4random_buf(&out, 16);
 		return true;
