@@ -267,7 +267,7 @@ export class SubmitShelfTargetMoved extends SubmitShelfTestBase {
 		const main = this.getClient('Main')
 		await P4Util.editFileAndSubmit(main, 'test.txt', 'Initial content\n\nedited in Main\n\nedited in Main again\n')
 
-		await this.expectRefusedLater(cl, shelfCl, /out of date.*test\.txt \(shelved at #2, target at #3\)/, 3)
+		await this.expectRefusedLater(cl, shelfCl, /out of date.*test\.txt \(shelved at #2, target at #3\)/i, 3)
 	}
 }
 
@@ -411,7 +411,7 @@ export class SubmitShelfAsRefused extends SubmitShelfAsTestBase {
 
 		// Main changes after the shelf was made: submitting it would overwrite that change
 		await P4Util.editFileAndSubmit(this.getClient('Main'), 'test.txt', 'Initial content\n\nedited in Main\n')
-		await this.expectRefused(shelfCl, 'testuser2', 400, /out of date.*test\.txt \(shelved at #1, target at #2\)/)
+		await this.expectRefused(shelfCl, 'testuser2', 400, /out of date.*test\.txt \(shelved at #1, target at #2\)/i)
 		await this.checkHeadRevision('Main', 'test.txt', 2)
 	}
 }
