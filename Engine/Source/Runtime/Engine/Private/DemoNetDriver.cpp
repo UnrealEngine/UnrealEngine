@@ -82,6 +82,12 @@ static FAutoConsoleVariableRef CVarDemoLoopCount( TEXT( "demo.LoopCount" ), GDem
 static int32 GDemoSaveRollbackActorState = 1;
 static FAutoConsoleVariableRef CVarDemoSaveRollbackActorState( TEXT( "demo.SaveRollbackActorState" ), GDemoSaveRollbackActorState, TEXT( "If true, rollback actors will save some replicated state to apply when respawned." ) );
 
+static bool GDemoRestoreRollbackComponentStateBeforeRegistration = true;
+static FAutoConsoleVariableRef CVarDemoRestoreRollbackComponentStateBeforeRegistration(
+	TEXT( "demo.RestoreRollbackComponentStateBeforeRegistration" ),
+	GDemoRestoreRollbackComponentStateBeforeRegistration,
+	TEXT("If true, respawned rollback actors restore the saved replicated state of their default subobject components before the components are registered, so registration (e.g. render state creation) uses the restored state. If false, it's restored after registration."));
+
 TAutoConsoleVariable<int32> CVarWithLevelStreamingFixes(TEXT("demo.WithLevelStreamingFixes"), 0, TEXT("If 1, provides fixes for level streaming (but breaks backwards compatibility)."));
 TAutoConsoleVariable<int32> CVarWithDemoTimeBurnIn(TEXT("demo.WithTimeBurnIn"), 0, TEXT("If true, adds an on screen message with the current DemoTime and Changelist."));
 TAutoConsoleVariable<int32> CVarWithDeltaCheckpoints(TEXT("demo.WithDeltaCheckpoints"), 0, TEXT("If true, record checkpoints as a delta from the previous checkpoint."));
@@ -3472,6 +3478,31 @@ void UDemoNetDriver::RespawnNecessaryNetStartupActors(TArray<AActor*>& SpawnedAc
 			ensureMsgf((!IsValidChecked(ExistingActor) || ExistingActor->IsUnreachable()), TEXT("RespawnNecessaryNetStartupActors: Renaming rollback actor that wasn't destroyed: %s"), *GetFullNameSafe(ExistingActor));
 			ExistingActor->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 		}
+		
+		bool bValidObjReferences = true;
+
+		for (UObject* ObjRef : RollbackActor.ObjReferences)
+		{
+			if (!IsValid(ObjRef))
+			{
+				bValidObjReferences = false;
+				UE_LOGF(LogDemo, Warning, "RespawnNecessaryNetStartupActors: Rollback actor reference was gc'd, skipping state restore: %ls", *RollbackIt.Key());
+				break;
+			}
+		}
+
+		TSet<UActorComponent*> DiffedComponents;
+		auto RollbackActorComponents = [this, &RollbackActor, &DiffedComponents](AActor* SpawnedActor)
+		{
+			for (UActorComponent* ActorComp : SpawnedActor->GetComponents())
+			{
+				if (ActorComp && !DiffedComponents.Contains(ActorComp))
+				{
+					RestoreComponentState(ActorComp, RollbackActor);
+					DiffedComponents.Add(ActorComp);
+				}
+			}
+		};
 
 		FActorSpawnParameters SpawnInfo;
 
@@ -3482,6 +3513,15 @@ void UDemoNetDriver::RespawnNecessaryNetStartupActors(TArray<AActor*>& SpawnedAc
 		SpawnInfo.OverrideLevel						= RollbackActorLevel;
 		SpawnInfo.bDeferConstruction				= true;
 
+		if (bValidObjReferences && GDemoRestoreRollbackComponentStateBeforeRegistration)
+		{
+			SpawnInfo.CustomPreSpawnInitialization = RollbackActorComponents;
+			
+			// The spawn transform is the actor's recorded world transform, which the restored root component will already hold.
+			// so multiplying it with the root's relative transform would apply it twice, so avoid that
+			SpawnInfo.TransformScaleMethod = ESpawnActorScaleMethod::OverrideRootScale;
+		}
+
 		const FTransform SpawnTransform = FTransform(RollbackActor.Rotation, RollbackActor.Location, RollbackActor.Scale3D);
 
 		AActor* Actor = World->SpawnActor(RollbackActor.Archetype->GetClass(), &SpawnTransform, SpawnInfo);
@@ -3490,18 +3530,6 @@ void UDemoNetDriver::RespawnNecessaryNetStartupActors(TArray<AActor*>& SpawnedAc
 			if (!ensure( Actor->GetFullName() == RollbackIt.Key()))
 			{
 				UE_LOGF(LogDemo, Log, "RespawnNecessaryNetStartupActors: NetStartupRollbackActor name doesn't match original: %ls, %ls", *Actor->GetFullName(), *RollbackIt.Key());
-			}
-
-			bool bValidObjReferences = true;
-
-			for (UObject* ObjRef : RollbackActor.ObjReferences)
-			{
-				if (!IsValid(ObjRef))
-				{
-					bValidObjReferences = false;
-					UE_LOGF(LogDemo, Warning, "RespawnNecessaryNetStartupActors: Rollback actor reference was gc'd, skipping state restore: %ls", *GetFullNameSafe(Actor));
-					break;
-				}
 			}
 
 			TSharedPtr<FRepLayout> RepLayout = GetObjectClassRepLayout(Actor->GetClass());
@@ -3529,22 +3557,11 @@ void UDemoNetDriver::RespawnNecessaryNetStartupActors(TArray<AActor*>& SpawnedAc
 				Actor->SwapRoles();
 			}
 
-			TSet<UActorComponent*> DiffedComponents;
-
-			if (bValidObjReferences)
+			if (bValidObjReferences && !GDemoRestoreRollbackComponentStateBeforeRegistration)
 			{
-				// Restore replicated component state for any objects that exist prior to construction (default subobjects)
-				for (UActorComponent* ActorComp : Actor->GetComponents())
-				{
-					if (ActorComp)
-					{
-						RestoreComponentState(ActorComp, RollbackActor);
-
-						DiffedComponents.Add(ActorComp);
-					}
-				}
+				RollbackActorComponents(Actor);
 			}
-			
+
 			// Update transforms based on restored state
 			Actor->UpdateComponentTransforms();
 
@@ -3553,15 +3570,8 @@ void UDemoNetDriver::RespawnNecessaryNetStartupActors(TArray<AActor*>& SpawnedAc
 
 			if (bValidObjReferences)
 			{
-				// Restore replicated component state of anything new (created during construction)
-				for (UActorComponent* ActorComp : Actor->GetComponents())
-				{
-					// Could have been created by FinishSpawning (construction script)
-					if (ActorComp && !DiffedComponents.Contains(ActorComp))
-					{
-						RestoreComponentState(ActorComp, RollbackActor);
-					}
-				}
+				// Components created during construction (construction script) weren't restored yet
+				RollbackActorComponents(Actor);
 			}
 
 			// Update transforms based on restored state, and dirty render state
