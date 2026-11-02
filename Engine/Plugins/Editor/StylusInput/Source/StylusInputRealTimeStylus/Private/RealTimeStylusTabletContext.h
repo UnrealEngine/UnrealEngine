@@ -121,6 +121,7 @@ namespace UE::StylusInput::RealTimeStylus
 		FIntRect InputRectangle;
 		ETabletSupportedProperties SupportedProperties = ETabletSupportedProperties::None;
 		ETabletHardwareCapabilities HardwareCapabilities = ETabletHardwareCapabilities::None;
+		uint32 NumPacketProperties = 0;
 		FPacketProperty PacketProperties[static_cast<uint32>(EPacketPropertyType::Num_Enumerators)] = {};
 		FPacketPropertyHandler PacketPropertyHandlers[static_cast<uint32>(EPacketPropertyType::Num_Enumerators)] = {};
 	};

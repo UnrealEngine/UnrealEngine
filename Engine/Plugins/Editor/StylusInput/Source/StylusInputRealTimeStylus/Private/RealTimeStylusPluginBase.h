@@ -55,7 +55,7 @@ namespace UE::StylusInput::RealTimeStylus
 		HRESULT ProcessTabletRemoved(LONG TabletIndex);
 
 	private:
-		const FPacketPropertyHandler* GetPacketPropertyHandlers(uint32 TabletContextID) const;
+		const FTabletContext* GetTabletContext(uint32 TabletContextID) const;
 		HRESULT UpdateTabletContexts(IRealTimeStylus* RealTimeStylus, uint32 TabletContextIDsNum, const TABLET_CONTEXT_ID* TabletContextIDs);
 
 		IStylusInputInstance *const Instance;
