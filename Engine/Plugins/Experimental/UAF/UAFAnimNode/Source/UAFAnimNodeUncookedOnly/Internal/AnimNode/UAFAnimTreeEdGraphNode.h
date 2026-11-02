@@ -113,6 +113,7 @@ public:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 
 	// UEdGraphNode interface
 	UE_API virtual void AllocateDefaultPins() override;
