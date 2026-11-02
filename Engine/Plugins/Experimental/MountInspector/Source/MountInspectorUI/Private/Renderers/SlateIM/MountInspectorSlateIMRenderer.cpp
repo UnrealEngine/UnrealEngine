@@ -6,9 +6,12 @@
 
 #include "Algo/Compare.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
 #include "MountInspectorTypes.h"
+#include "Rendering/SlateRenderer.h"
 #include "SlateIM.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
@@ -66,8 +69,14 @@ constexpr float DetailsTypeWidth = 110.0f;
 constexpr float DetailsStateWidth = 150.0f;
 /** The file name and provider details fill the rest of the row. */
 constexpr float DetailsFillMinWidth = 480.0f;
-/** SlateIM's default slot padding, left plus right. */
-constexpr float DetailsCellPadding = 6.0f;
+/** The space between the file names and the provider details, which follow them on the same row. */
+constexpr float DetailsInlineGap = 32.0f;
+/** SlateIM's default slot padding, on each side. */
+constexpr float DetailsSlotPadding = 3.0f;
+/** The provider details wrap below this width. */
+constexpr float DetailsInlineMinWidth = 200.0f;
+/** The file name column is as wide as the widest file name of the container, up to this. Longer names wrap. */
+constexpr float DetailsFileNameMaxWidth = 640.0f;
 constexpr float DetailsOrderWidth = 60.0f;
 /** Wide enough for the encrypted bundle names, such as Encrypted523697523E7C9F7A952DBA0E58B406F7. */
 constexpr float DetailsBundleWidth = 340.0f;
@@ -146,6 +155,43 @@ static FTextBlockStyle MakeDetailsTextStyle(float Size)
 	return FTextBlockStyle(NormalText).SetFont(Font);
 }
 
+static FStringView GetDetailsFileName(const FString& Path, bool bFullPaths)
+{
+	return bFullPaths ? FStringView(Path) : FPathViews::GetCleanFilename(Path);
+}
+
+/**
+ * The width of the file name column when a file of the container has provider details, so the details of every row start at
+ * the same place. 0 if no file has details, and the file names fill the row. PaintScale is the scale the panel is drawn at.
+ * Glyph advances round at the drawn size, so text measured at scale 1 can be a pixel narrower than drawn, and wrap or clip.
+ */
+static float GetDetailsFileNameWidth(const FMountInspectorContainer& Container, bool bFullPaths, float PaintScale)
+{
+	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FSlateFontInfo& Font = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText").Font;
+
+	bool bAnyDetails = false;
+	float Width = 0.0f;
+	for (uint8 FileTypeIndex = 0; FileTypeIndex < static_cast<uint8>(EMountInspectorFileType::Num); ++FileTypeIndex)
+	{
+		const TOptional<FMountInspectorFileEntry>& File = Container.GetFile(static_cast<EMountInspectorFileType>(FileTypeIndex));
+		if (File.IsSet())
+		{
+			bAnyDetails |= !File->MountId.IsEmpty() || !File->Details.IsEmpty();
+			const float NameWidth = static_cast<float>(FontMeasure->Measure(GetDetailsFileName(File->Path, bFullPaths), Font, PaintScale).X) / PaintScale;
+			Width = FMath::Max(Width, NameWidth);
+		}
+	}
+
+	if (!bAnyDetails)
+	{
+		return 0.0f;
+	}
+
+	// Rounded up, so a name measured at a fraction of a pixel more than the column doesn't wrap.
+	return FMath::Min(FMath::CeilToFloat(Width) + 1.0f, DetailsFileNameMaxWidth);
+}
+
 /** The selected item's name in the details strip header. */
 static const FTextBlockStyle* GetDetailsHeaderStyle()
 {
@@ -193,7 +239,7 @@ static void DrawDetailsSeparator()
 
 static void DrawDetailsFileText(const FString& Path, bool bFullPaths)
 {
-	DrawDetailsCell(bFullPaths ? FStringView(Path) : FPathViews::GetCleanFilename(Path), 0.0f);
+	DrawDetailsCell(GetDetailsFileName(Path, bFullPaths), 0.0f);
 }
 
 /** The bundle cell of a file row. Orange if the file is excluded by a subset, or is a cause of a SplitPair warning. */
@@ -220,6 +266,7 @@ static void DrawDetailsBundleCell(const FMountInspectorContainer& Container, FNa
 
 static void DrawDetailsGridHeader(bool bShowBundles)
 {
+	SlateIM::HAlign(HAlign_Fill);
 	SlateIM::BeginHorizontalStack();
 	DrawDetailsCell(TEXTVIEW("TYPE"), DetailsTypeWidth, GetDimColor(), GetDetailsLabelStyle());
 	DrawDetailsCell(TEXTVIEW("STATE"), DetailsStateWidth, GetDimColor(), GetDetailsLabelStyle());
@@ -233,9 +280,15 @@ static void DrawDetailsGridHeader(bool bShowBundles)
 	DrawDetailsSeparator();
 }
 
-/** One row of the file grid, then a line with the MountId and the provider details if there are any. */
-static void DrawDetailsFileRow(const FMountInspectorContainer& Container, EMountInspectorFileType FileType, const FMountInspectorFileEntry& File, bool bShowBundles, bool bFullPaths)
+/**
+ * One row of the file grid. If FileNameWidth isn't 0, the file name has a column of that width, and the MountId and the provider
+ * details fill the rest of the row.
+ */
+static void DrawDetailsFileRow(const FMountInspectorContainer& Container, EMountInspectorFileType FileType, const FMountInspectorFileEntry& File, bool bShowBundles, bool bFullPaths, float FileNameWidth)
 {
+	// The row fills the grid width. Otherwise it gets its desired width, which comes from text already wrapped at its last width, and the
+	// text never widens.
+	SlateIM::HAlign(HAlign_Fill);
 	SlateIM::BeginHorizontalStack();
 	DrawDetailsCell(LexToString(FileType), DetailsTypeWidth);
 	DrawDetailsCell(LexToString(File.State), DetailsStateWidth, GetStateColor(File.State));
@@ -256,15 +309,17 @@ static void DrawDetailsFileRow(const FMountInspectorContainer& Container, EMount
 		const bool bNeededForMount = FileType == EMountInspectorFileType::Pak || FileType == EMountInspectorFileType::Utoc;
 		DrawDetailsBundleCell(Container, File.OwningBundle, File.SubsetExcludedBundle, bNeededForMount);
 	}
-	DrawDetailsFileText(File.Path, bFullPaths);
-	SlateIM::EndHorizontalStack();
 
-	// Only on-demand files have a MountId, so it goes with the details rather than in a column of its own.
-	if (File.MountId.IsEmpty() && File.Details.IsEmpty())
+	if (FileNameWidth <= 0.0f)
 	{
+		DrawDetailsFileText(File.Path, bFullPaths);
+		SlateIM::EndHorizontalStack();
 		return;
 	}
 
+	DrawDetailsCell(GetDetailsFileName(File.Path, bFullPaths), FileNameWidth);
+
+	// Only on-demand files have a MountId, so it goes with the details rather than in a column of its own.
 	TStringBuilder<512> DetailsText;
 	if (!File.MountId.IsEmpty())
 	{
@@ -280,20 +335,11 @@ static void DrawDetailsFileRow(const FMountInspectorContainer& Container, EMount
 		DetailsText << Detail.Key << TEXT('=') << Detail.Value;
 	}
 
-	// Indented to the File column, so the details read as belonging to the file. Each cell before it adds the default slot
-	// padding on both sides, and the spacer's own padding covers one of them.
-	float FileColumnIndent = DetailsTypeWidth + DetailsStateWidth + DetailsOrderWidth;
-	int32 NumCellsBeforeFile = 3;
-	if (bShowBundles)
-	{
-		FileColumnIndent += DetailsBundleWidth;
-		++NumCellsBeforeFile;
-	}
-	FileColumnIndent += DetailsCellPadding * static_cast<float>(NumCellsBeforeFile - 1);
-
-	SlateIM::BeginHorizontalStack();
-	SlateIM::Spacer(FVector2D(FileColumnIndent, 0.0f));
-	DrawDetailsCell(DetailsText.ToView(), 0.0f, GetDimColor());
+	SlateIM::Fill();
+	SlateIM::MinWidth(DetailsInlineMinWidth);
+	SlateIM::Padding(FMargin(DetailsInlineGap, DetailsSlotPadding, DetailsSlotPadding, DetailsSlotPadding));
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::Text(DetailsText.ToView(), GetDimColor());
 	SlateIM::EndHorizontalStack();
 }
 
@@ -354,6 +400,7 @@ static void DrawDetailsCompanionRows(const FMountInspectorContainer& Container, 
 			FileText.Appendf(TEXT("  (+%d partitions)"), Group.NumFiles - 1);
 		}
 
+		SlateIM::HAlign(HAlign_Fill);
 		SlateIM::BeginHorizontalStack();
 		DrawDetailsCell(TypeText.ToView(), DetailsTypeWidth);
 		DrawDetailsCell(TEXTVIEW(""), DetailsStateWidth);
@@ -1100,13 +1147,16 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 	if (Container != nullptr)
 	{
 		UE::MountInspector::Private::DrawDetailsGridHeader(bBundlesInUse);
+		// Scale 1 on the first draw, before the panel has been painted.
+		const float PaintScale = RootWidget.IsValid() && RootWidget->GetPaintSpaceGeometry().Scale > 0.0f ? RootWidget->GetPaintSpaceGeometry().Scale : 1.0f;
+		const float FileNameWidth = UE::MountInspector::Private::GetDetailsFileNameWidth(*Container, bFullPaths, PaintScale);
 		for (uint8 FileTypeIndex = 0; FileTypeIndex < static_cast<uint8>(EMountInspectorFileType::Num); ++FileTypeIndex)
 		{
 			const EMountInspectorFileType FileType = static_cast<EMountInspectorFileType>(FileTypeIndex);
 			const TOptional<FMountInspectorFileEntry>& File = Container->GetFile(FileType);
 			if (File.IsSet())
 			{
-				UE::MountInspector::Private::DrawDetailsFileRow(*Container, FileType, *File, bBundlesInUse, bFullPaths);
+				UE::MountInspector::Private::DrawDetailsFileRow(*Container, FileType, *File, bBundlesInUse, bFullPaths, FileNameWidth);
 			}
 		}
 
@@ -1114,13 +1164,7 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 		if (bBundlesInUse && !Container->CompanionFiles.IsEmpty())
 		{
 			UE::MountInspector::Private::DrawDetailsSeparator();
-			SlateIM::BeginHorizontalStack();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
 			SlateIM::Text(TEXTVIEW("COMPANIONS"), UE::MountInspector::Private::GetDimColor(), UE::MountInspector::Private::GetDetailsLabelStyle());
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Text(TEXTVIEW("only used for the bundle checks"), UE::MountInspector::Private::GetDimColor());
-			SlateIM::EndHorizontalStack();
 			UE::MountInspector::Private::DrawDetailsCompanionRows(*Container, bFullPaths);
 		}
 	}
@@ -1136,22 +1180,22 @@ void FMountInspectorSlateIMRenderer::DrawDetails()
 	SlateIM::EndVerticalStack();
 	SlateIM::EndScrollBox();
 
-	SlateIM::MinWidth(UE::MountInspector::Private::DetailsActionsWidth);
-	SlateIM::MaxWidth(UE::MountInspector::Private::DetailsActionsWidth);
-	SlateIM::Padding(FMargin(16.0f, 0.0f, 0.0f, 0.0f));
-	// The column keeps its width when it is empty, so the grid doesn't move when an action appears.
-	SlateIM::BeginVerticalStack();
-	// A bundle's containers are already listed under it, so only a container or the unbundled group can be shown in Containers.
+	// The column is only drawn when it has an action, so the details have the whole width otherwise. A bundle's containers are
+	// already listed under it, so only a container or the unbundled group can be shown in Containers.
 	if (bBundlesTab && (Container != nullptr || bUnbundledGroup))
 	{
+		SlateIM::MinWidth(UE::MountInspector::Private::DetailsActionsWidth);
+		SlateIM::MaxWidth(UE::MountInspector::Private::DetailsActionsWidth);
+		SlateIM::Padding(FMargin(16.0f, 0.0f, 0.0f, 0.0f));
+		SlateIM::BeginVerticalStack();
 		SlateIM::Text(TEXTVIEW("ACTIONS"), UE::MountInspector::Private::GetDimColor(), UE::MountInspector::Private::GetDetailsLabelStyle());
 		SlateIM::HAlign(HAlign_Fill);
 		if (SlateIM::Button(TEXTVIEW("Show in Containers")))
 		{
 			ViewModel->ShowSelectionInContainers();
 		}
+		SlateIM::EndVerticalStack();
 	}
-	SlateIM::EndVerticalStack();
 
 	SlateIM::EndHorizontalStack();
 	SlateIM::EndBorder();
