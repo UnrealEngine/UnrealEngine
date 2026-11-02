@@ -394,10 +394,6 @@ namespace UnrealBuildTool
 		public IReadOnlySet<string> DisableDebugInfoPlugins => Inner.DisableDebugInfoPlugins;
 		public IReadOnlySet<string> EnableDebugInfoPlugins => Inner.EnableDebugInfoPlugins;
 
-		public IReadOnlySet<string> EnableDebugInfoModules => Inner.EnableDebugInfoModules;
-
-		public IReadOnlySet<string> EnableDebugInfoPlugins => Inner.EnableDebugInfoPlugins;
-
 		public DebugInfoMode DebugInfoLineTablesOnly => Inner.DebugInfoLineTablesOnly;
 
 		public IReadOnlySet<string> DebugInfoLineTablesOnlyModules => Inner.DebugInfoLineTablesOnlyModules;
