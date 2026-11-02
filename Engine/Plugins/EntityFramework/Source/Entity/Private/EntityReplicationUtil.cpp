@@ -59,7 +59,7 @@ static bool bStampReplicatedServerFrame = false;
 static FAutoConsoleVariableRef CVarStampReplicatedServerFrame(
 	TEXT("SceneGraph.Transform.StampReplicatedServerFrame"),
 	bStampReplicatedServerFrame,
-	TEXT("Entities that start replicating replicate an Iris server frame stamp, set by every server LocalTransform write from the replicated movement handler frame, and let the handler claim received transforms on clients. Off unless a world tick driver that predicts entities needs it."),
+	TEXT("Entities that start replicating replicate an Iris server frame stamp, set by every server LocalTransform write from the replicated movement handler frame, and let the handler claim received transforms on clients. The CadenceSceneGraph plugin sets it to the value of cadence.Enable at every world init and on every cadence.Enable change."),
 	ECVF_Default);
 
 // VNI classes are imported through UHT without CLASS_Native.
