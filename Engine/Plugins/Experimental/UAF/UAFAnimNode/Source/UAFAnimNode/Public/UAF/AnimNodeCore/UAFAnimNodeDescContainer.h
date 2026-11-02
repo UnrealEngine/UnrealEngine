@@ -21,8 +21,28 @@ struct FAnimNextEvaluationTask;
 
 namespace UE::UAF
 {
+	namespace Private
+	{
+		// Holds the desc of a TUAFAnimNodeDescContainer. The container lists it as a base before the wrapped node type, so
+		// the desc is built before the wrapped node and destroyed after it, and the wrapped node can read its desc from
+		// its constructor through to its destructor. A member of the container would die before the wrapped node.
+		template <class DescType>
+		struct TUAFAnimNodeDescStorage
+		{
+			TUAFAnimNodeDescStorage() = default;
+
+			explicit TUAFAnimNodeDescStorage(const DescType& InDesc)
+				: ContainedDesc(InDesc)
+			{
+			}
+
+			DescType ContainedDesc;
+		};
+	}
+
 	// A templated Node subclass which is used to wrap an AnimNode instance together with it's Desc data
 	// for cases when nodes are dynamically constructed from code and it's inconvenient to manage the Desc lifetime.
+	// The desc lives for the whole life of the wrapped node, including its destructor.
 	// requires BaseNodeType to:
 	//  - type def DescType as the type of Desc it is initialized with, default constructible
 	//  - have a constructor which takes a Context and a const BaseNodeType::DescType& as input
@@ -32,8 +52,10 @@ namespace UE::UAF
 	//    Required even when empty, so adding a desc pointer to a node cannot silently leave a clone of it
 	//    reading nothing.
 	template <class BaseNodeType>
-	class TUAFAnimNodeDescContainer : public BaseNodeType
+	class TUAFAnimNodeDescContainer : private Private::TUAFAnimNodeDescStorage<typename BaseNodeType::DescType>, public BaseNodeType
 	{
+		using FDescStorage = Private::TUAFAnimNodeDescStorage<typename BaseNodeType::DescType>;
+
 		static_assert(std::is_base_of_v<FUAFAnimNode, BaseNodeType>,
 			"TUAFAnimNodeDescContainer can only wrap an FUAFAnimNode derived type.");
 
@@ -63,25 +85,20 @@ namespace UE::UAF
 
 		UE_NONCOPYABLE(TUAFAnimNodeDescContainer);
 
-		// The desc starts default constructed because the destructor ends its lifetime either way, and
-		// NetSerialize reads the captured one over it
+		// The desc starts default constructed, NetSerialize reads the captured one over it
 		explicit TUAFAnimNodeDescContainer(EForceInit)
-			: BaseNodeType(ForceInit)
+			: FDescStorage()
+			, BaseNodeType(ForceInit)
 		{
-			DescStorage.EmplaceUnchecked();
 		}
 
 		// Forward the additional arguments to the wrapped node. A modifier receives its child through these arguments.
 		template<typename... ArgTypes>
 		TUAFAnimNodeDescContainer(FUAFAnimGraphUpdateContext& Context, const BaseNodeType::DescType& InDesc, ArgTypes&&... Args)
-			: BaseNodeType(Context, SetInternalDesc(InDesc), Forward<ArgTypes>(Args)...)
+			: FDescStorage(InDesc)
+			, BaseNodeType(Context, FDescStorage::ContainedDesc, Forward<ArgTypes>(Args)...)
 		{
 			this->template InitializeAs<TUAFAnimNodeDescContainer>(Context);
-		}
-
-		virtual ~TUAFAnimNodeDescContainer()
-		{
-			DescStorage.DestroyUnchecked();
 		}
 
 		// This node owns the desc it reads, so it writes the desc by value. UAF_IMPLEMENT_ANIMNODE_CLONE goes
@@ -93,7 +110,7 @@ namespace UE::UAF
 			if constexpr (bWrappedTypeIsSerializable)
 			{
 				// The id above fixes the desc type, so it needs no type token of its own
-				BaseNodeType::DescType::StaticStruct()->SerializeItem(NetAr, DescStorage.GetTypedPtr(), nullptr);
+				BaseNodeType::DescType::StaticStruct()->SerializeItem(NetAr, &this->FDescStorage::ContainedDesc, nullptr);
 			}
 		}
 
@@ -103,7 +120,7 @@ namespace UE::UAF
 			{
 				// Before the wrapped type's PostNetSerialize, so its wiring can read the desc the way the
 				// constructor did, and overriding any desc pointer it read out of the archive itself
-				this->SetDesc(*DescStorage.GetTypedPtr());
+				this->SetDesc(FDescStorage::ContainedDesc);
 
 				BaseNodeType::PostNetSerialize(Context);
 
@@ -120,20 +137,9 @@ namespace UE::UAF
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 		{
 			TUAFAnimNodeDescContainer* That = static_cast<TUAFAnimNodeDescContainer*>(This);
-			Collector.AddPropertyReferencesWithStructARO(BaseNodeType::DescType::StaticStruct(), That->DescStorage.GetTypedPtr());
+			Collector.AddPropertyReferencesWithStructARO(BaseNodeType::DescType::StaticStruct(), &That->FDescStorage::ContainedDesc);
 			BaseNodeType::AddReferencedObjects(This, Collector);
 		}
-		
-	private:
-		// Copies input InDesc, to internal Desc, and returns a reference to the internal Desc.
-		// Not named SetDesc, which would hide the wrapped type's hook of that name
-		const BaseNodeType::DescType& SetInternalDesc(const BaseNodeType::DescType& InDesc)
-		{
-			DescStorage.EmplaceUnchecked(InDesc);
-			return *DescStorage.GetTypedPtr();
-		}
-		
-		TTypeCompatibleBytes<typename BaseNodeType::DescType> DescStorage;
 	};
 	
 	// Make an Anim Node which will keep a copy of it's Desc inline, so the caller doesn't need to manage the Desc lifetime.

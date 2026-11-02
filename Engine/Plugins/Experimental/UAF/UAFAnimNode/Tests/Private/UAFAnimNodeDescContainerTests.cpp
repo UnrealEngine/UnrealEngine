@@ -19,6 +19,9 @@ namespace UE::UAF::AnimNodeDescContainerTests
 	class FDescContainerTestNode : public FUAFModifierAnimNode
 	{
 	public:
+		// For TUAFAnimNodeDescContainer.
+		using DescType = FUAFDescContainerTestDesc;
+
 		FDescContainerTestNode(FUAFAnimGraphUpdateContext& Context, const FUAFDescContainerTestDesc& InDesc)
 			: FUAFModifierAnimNode(Context)
 			, Desc(InDesc)
@@ -190,4 +193,36 @@ TEST_CASE("FUAFAnimNodeDescContainer.NullNodeFromMakeNodeCallbackLeavesTheNullPo
 	CHECK(Child->GetPostAnimOp() == FUAFNullAnimOp::Get());
 
 	Container = nullptr;
+}
+
+TEST_CASE("TUAFAnimNodeDescContainer.KeepsTheDescThroughTheNodeDestructor", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::AnimNodeDescContainerTests;
+
+	FDescContainerTestNode::ResetCounters();
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	{
+		FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+
+		FUAFDescContainerTestDesc Desc;
+		Desc.Tag = 5;
+
+		FUAFAnimNodePtr Node = MakeAnimNodeWithDesc<FDescContainerTestNode>(Context, Desc);
+		REQUIRE(FDescContainerTestNode::NumConstructed == 1);
+
+		// The node reads the copy that it owns, not the desc of the caller.
+		const FDescContainerTestNode* TypedNode = static_cast<const FDescContainerTestNode*>(Node.GetReference());
+		CHECK(&TypedNode->Desc != &Desc);
+		CHECK(TypedNode->Desc.Tag == 5);
+
+		Node = nullptr;
+	}
+
+	// The wrapped node is a base of the container, so its destructor runs after the container's own.
+	// The desc must still be alive then.
+	CHECK(FDescContainerTestNode::NumDestroyed == 1);
+	CHECK(FDescContainerTestNode::bWasDescAliveAtDestruction);
+	CHECK(FUAFDescContainerTestDesc::GetLiveDescs().IsEmpty());
 }
