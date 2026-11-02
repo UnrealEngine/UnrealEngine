@@ -12,6 +12,7 @@
 #include "SkeletalRenderPublic.h"
 #include "Animation/SkinWeightProfileManager.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
 #include "Components/ComponentInterfaces.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -574,6 +575,39 @@ bool Optimus::IsSkinWeightProfileAvailable(const FSkeletalMeshLODRenderData& InL
 	const FSkinWeightProfileStack ProfileStack{InSkinWeightProfile};
 	FSkinWeightVertexBuffer* Buffer = InLodRenderData.SkinWeightProfilesData.GetOverrideBuffer(ProfileStack);
 	return Buffer != nullptr;
+}
+
+static FSkinWeightVertexBufferInfo MakeSkinWeightBufferInfo(const FSkinWeightVertexBuffer* InWeightBuffer)
+{
+	FSkinWeightVertexBufferInfo Info;
+	if (InWeightBuffer)
+	{
+		Info.InputWeightStreamSRV = InWeightBuffer->GetDataVertexBuffer()->GetSRV();
+		Info.InputWeightLookupStreamSRV = InWeightBuffer->GetLookupVertexBuffer()->GetSRV();
+		Info.InputWeightIndexSize = InWeightBuffer->GetBoneIndexByteSize() | (InWeightBuffer->GetBoneWeightByteSize() << 8);
+		Info.InputWeightStride = InWeightBuffer->GetConstantInfluencesVertexStride();
+		Info.MaxBoneInfluences = InWeightBuffer->GetMaxBoneInfluences();
+		Info.BoneInfluenceType = InWeightBuffer->GetBoneInfluenceType();
+		Info.bUse16BitBoneIndex = InWeightBuffer->Use16BitBoneIndex();
+		Info.bUse16BitBoneWeight = InWeightBuffer->Use16BitBoneWeight();
+	}
+	return Info;
+}
+
+FSkinWeightVertexBufferInfo Optimus::GetSkinWeightBufferInfo(const FSkeletalMeshObject& InMeshObject, int32 InLodIndex, const FSkeletalMeshLODRenderData& InLodRenderData, FName InSkinWeightProfile)
+{
+	if (InLodRenderData.SkinWeightProfilesData.ContainsProfile(InSkinWeightProfile))
+	{
+		const FSkinWeightProfileStack ProfileStack{InSkinWeightProfile};
+		return MakeSkinWeightBufferInfo(InLodRenderData.SkinWeightProfilesData.GetOverrideBuffer(ProfileStack));
+	}
+
+	FSkinWeightVertexBufferInfo Info = InMeshObject.GetSkinWeightVertexBuffer_RenderThread(InLodIndex);
+	if (!Info.InputWeightStreamSRV.IsValid())
+	{
+		Info = MakeSkinWeightBufferInfo(InLodRenderData.GetSkinWeightVertexBuffer());
+	}
+	return Info;
 }
 
 void Optimus::RequestSkinWeightProfileForDeformer(USkeletalMeshComponent* InSkeletalMeshComponent, FName InSkinWeightProfile, TOptional<int32> InLOD)

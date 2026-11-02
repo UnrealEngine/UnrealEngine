@@ -22,6 +22,8 @@ struct FShaderValueTypeHandle;
 class UActorComponent;
 class USkeletalMeshComponent;
 class FSkeletalMeshLODRenderData;
+class FSkeletalMeshObject;
+struct FSkinWeightVertexBufferInfo;
 
 namespace Optimus
 {
@@ -169,4 +171,12 @@ namespace Optimus
 	bool IsSkinWeightProfileAvailable(const FSkeletalMeshLODRenderData& InLODRenderData, FName InSkinWeightProfile);
 	
 	void RequestSkinWeightProfileForDeformer(USkeletalMeshComponent* InSkeletalMeshComponent, FName InSkinWeightProfile, TOptional<int32> InLOD = {});
+
+	/**
+	 * Resolves the skin weight buffer a deformer should bind for a LOD. A profile explicitly requested by the data interface
+	 * takes precedence; otherwise the mesh object's resolved buffer is used so the component's active skin weight profile /
+	 * override weights are respected, falling back to the LOD render data buffer for mesh objects that don't provide one.
+	 * If no buffer can be found, the returned InputWeightStreamSRV is invalid; it is up to the caller to handle that.
+	 */
+	FSkinWeightVertexBufferInfo GetSkinWeightBufferInfo(const FSkeletalMeshObject& InMeshObject, int32 InLodIndex, const FSkeletalMeshLODRenderData& InLodRenderData, FName InSkinWeightProfile = NAME_None);
 }

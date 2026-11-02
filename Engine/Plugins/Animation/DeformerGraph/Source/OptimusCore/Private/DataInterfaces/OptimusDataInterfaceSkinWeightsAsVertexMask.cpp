@@ -466,15 +466,9 @@ bool FOptimusSkinWeightsAsVertexMaskDataProviderProxy::IsValid(FValidationData c
 	{
 		return false;
 	}
-	
-	FSkinWeightVertexBuffer const* WeightBuffer = LodRenderData->GetSkinWeightVertexBuffer();
-	if (LodRenderData->SkinWeightProfilesData.ContainsProfile(SkinWeightProfile))
-	{
-		const FSkinWeightProfileStack ProfileStack{SkinWeightProfile};
-		WeightBuffer = LodRenderData->SkinWeightProfilesData.GetOverrideBuffer(ProfileStack);
-	}
-	
-	if (WeightBuffer == nullptr)
+
+	const FSkinWeightVertexBufferInfo WeightInfo = Optimus::GetSkinWeightBufferInfo(*SkeletalMeshObject, LodIndex, *LodRenderData, SkinWeightProfile);
+	if (!WeightInfo.InputWeightStreamSRV.IsValid())
 	{
 		return false;
 	}
@@ -560,25 +554,18 @@ void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::GatherPermutations(FPermu
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
 
 	FSkinWeightsAsVertexMaskDataInterfacePermutationIds PermutationIds(InOutPermutationData.PermutationVector);
+	const FSkinWeightVertexBufferInfo WeightInfo = Optimus::GetSkinWeightBufferInfo(*SkeletalMeshObject, LodIndex, *LodRenderData, SkinWeightProfile);
 	for (int32 InvocationIndex = 0; InvocationIndex < InOutPermutationData.NumInvocations; ++InvocationIndex)
 	{
-		const bool bPreviousFrame = false;
+		constexpr bool bPreviousFrame = false;
 		FSkeletalMeshObject::FBoneBufferSRV BoneBuffer = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(SkeletalMeshObject, LodIndex, InvocationIndex, bPreviousFrame);
-		
-		FSkinWeightVertexBuffer const* WeightBuffer = LodRenderData->GetSkinWeightVertexBuffer();
-		if (LodRenderData->SkinWeightProfilesData.ContainsProfile(SkinWeightProfile))
-		{
-			const FSkinWeightProfileStack ProfileStack{SkinWeightProfile};
-			WeightBuffer = LodRenderData->SkinWeightProfilesData.GetOverrideBuffer(ProfileStack);
-		}
-		
-		check(WeightBuffer != nullptr);
-		FRHIShaderResourceView* SkinWeightBufferSRV = WeightBuffer->GetDataVertexBuffer()->GetSRV();
-		const bool bUnlimitedBoneInfluences = WeightBuffer->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence;
-		FRHIShaderResourceView* InputWeightLookupStreamSRV = bUnlimitedBoneInfluences ? WeightBuffer->GetLookupVertexBuffer()->GetSRV() : nullptr;
+
+		FRHIShaderResourceView* SkinWeightBufferSRV = WeightInfo.InputWeightStreamSRV;
+		const bool bUnlimitedBoneInfluences = WeightInfo.BoneInfluenceType == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence;
+		FRHIShaderResourceView* InputWeightLookupStreamSRV = bUnlimitedBoneInfluences ? WeightInfo.InputWeightLookupStreamSRV.GetReference() : nullptr;
 		const bool bValidBones = (BoneBuffer.SRV != nullptr) && (SkinWeightBufferSRV != nullptr) && (!bUnlimitedBoneInfluences || InputWeightLookupStreamSRV != nullptr);
-		const bool bUse16BitBoneIndex = WeightBuffer->Use16BitBoneIndex();
-		const bool bUse16BitBoneWeights = WeightBuffer->Use16BitBoneWeight();
+		const bool bUse16BitBoneIndex = WeightInfo.bUse16BitBoneIndex;
+		const bool bUse16BitBoneWeights = WeightInfo.bUse16BitBoneWeight;
 
 		InOutPermutationData.PermutationIds[InvocationIndex] |= (bValidBones ? PermutationIds.EnableDeformerBones : 0);
 		InOutPermutationData.PermutationIds[InvocationIndex] |= (bUnlimitedBoneInfluences ? PermutationIds.UnlimitedBoneInfluence : 0);
@@ -596,27 +583,20 @@ void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::GatherDispatchData(FDispa
 	const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
 
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
-	
-	FSkinWeightVertexBuffer const* WeightBuffer = LodRenderData->GetSkinWeightVertexBuffer();
-	if (LodRenderData->SkinWeightProfilesData.ContainsProfile(SkinWeightProfile))
-	{
-		const FSkinWeightProfileStack ProfileStack{SkinWeightProfile};
-		WeightBuffer = LodRenderData->SkinWeightProfilesData.GetOverrideBuffer(ProfileStack);
-	}
-	check(WeightBuffer != nullptr);
-	FRHIShaderResourceView* SkinWeightBufferSRV = WeightBuffer->GetDataVertexBuffer()->GetSRV();
-	const bool bUnlimitedBoneInfluences = WeightBuffer->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence;
-	FRHIShaderResourceView* InputWeightLookupStreamSRV = bUnlimitedBoneInfluences ? WeightBuffer->GetLookupVertexBuffer()->GetSRV() : nullptr;
 
-	
+	const FSkinWeightVertexBufferInfo WeightInfo = Optimus::GetSkinWeightBufferInfo(*SkeletalMeshObject, LodIndex, *LodRenderData, SkinWeightProfile);
+	FRHIShaderResourceView* SkinWeightBufferSRV = WeightInfo.InputWeightStreamSRV;
+	const bool bUnlimitedBoneInfluences = WeightInfo.BoneInfluenceType == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence;
+	FRHIShaderResourceView* InputWeightLookupStreamSRV = bUnlimitedBoneInfluences ? WeightInfo.InputWeightLookupStreamSRV.GetReference() : nullptr;
+
 	const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 	for (int32 InvocationIndex = 0; InvocationIndex < InDispatchData.NumInvocations; ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.NumVertices = LodRenderData->GetNumVertices();
-		Parameters.NumBoneInfluences = WeightBuffer->GetMaxBoneInfluences();
-		Parameters.InputWeightStride = WeightBuffer->GetConstantInfluencesVertexStride();
-		Parameters.InputWeightIndexSize = WeightBuffer->GetBoneIndexByteSize() | (WeightBuffer->GetBoneWeightByteSize() << 8);
+		Parameters.NumBoneInfluences = WeightInfo.MaxBoneInfluences;
+		Parameters.InputWeightStride = WeightInfo.InputWeightStride;
+		Parameters.InputWeightIndexSize = WeightInfo.InputWeightIndexSize;
 		Parameters.InputWeightStream = SkinWeightBufferSRV != nullptr ? SkinWeightBufferSRV : NullSRVBinding;
 		Parameters.InputWeightLookupStream = InputWeightLookupStreamSRV != nullptr ? InputWeightLookupStreamSRV : NullSRVBinding;
 		Parameters.BoneIsSelected = BoneIsSelectedBufferSRVsPerSection[bUnifiedBoneMap ? 0 : InvocationIndex];
