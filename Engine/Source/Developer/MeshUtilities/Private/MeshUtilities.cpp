@@ -5521,6 +5521,34 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 		TArray<FSoftSkinVertex> TargetVertices;
 		TargetLODModel.GetVertices(TargetVertices, UnifiedBoneIndices);
 
+		// Profile weights index each section's bone map; compare and write them in the target vertices' bone index space.
+		const bool bHasUnifiedBoneIndices = UnifiedBoneIndices && UnifiedBoneIndices->IsValid();
+		TArray<FRawSkinWeight> UnifiedRawSkinWeights;
+		if (bHasUnifiedBoneIndices)
+		{
+			UnifiedRawSkinWeights.Reserve(InRawSkinWeights.Num());
+
+			int32 VertexIndex = 0;
+			for (const FSkelMeshSection& Section : TargetLODModel.Sections)
+			{
+				for (int32 SectionVertexIndex = 0; SectionVertexIndex < Section.SoftVertices.Num(); ++SectionVertexIndex, ++VertexIndex)
+				{
+					const FRawSkinWeight& SectionSkinWeight = InRawSkinWeights[VertexIndex];
+
+					FSoftSkinVertex Vertex;
+					FMemory::Memcpy(Vertex.InfluenceBones, SectionSkinWeight.InfluenceBones, sizeof(Vertex.InfluenceBones));
+					FMemory::Memcpy(Vertex.InfluenceWeights, SectionSkinWeight.InfluenceWeights, sizeof(Vertex.InfluenceWeights));
+					UnifiedBoneIndices->RemapVertex(Section.BoneMap, Vertex);
+
+					FRawSkinWeight& UnifiedSkinWeight = UnifiedRawSkinWeights.AddZeroed_GetRef();
+					FMemory::Memcpy(UnifiedSkinWeight.InfluenceBones, Vertex.InfluenceBones, sizeof(UnifiedSkinWeight.InfluenceBones));
+					FMemory::Memcpy(UnifiedSkinWeight.InfluenceWeights, Vertex.InfluenceWeights, sizeof(UnifiedSkinWeight.InfluenceWeights));
+				}
+			}
+		}
+
+		const TArray<FRawSkinWeight>& SourceSkinWeights = bHasUnifiedBoneIndices ? UnifiedRawSkinWeights : InRawSkinWeights;
+
 		// Determine how many influences each skinweight can contain
 		const int32 NumInfluences = TargetLODModel.GetMaxBoneInfluences();
 		InOutSkinWeightOverrideData.NumWeightsPerVertex = NumInfluences;
@@ -5533,7 +5561,7 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 		for (int32 VertexIndex = 0; VertexIndex < TargetVertices.Num(); ++VertexIndex)
 		{
 			// Take each original skin weight from the LOD and compare it with supplied alternative weight data
-			const FRawSkinWeight& SourceSkinWeight = InRawSkinWeights[VertexIndex];
+			const FRawSkinWeight& SourceSkinWeight = SourceSkinWeights[VertexIndex];
 			const FSoftSkinVertex& TargetVertex = TargetVertices[VertexIndex];
 
 			bool bIsDifferent = false;

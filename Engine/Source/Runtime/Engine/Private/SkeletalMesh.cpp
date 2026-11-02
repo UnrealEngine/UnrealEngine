@@ -6211,6 +6211,12 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 		if (bAnyLODOptimizeForInstancing)
 		{
 			KeySuffix += TEXT("_UBM_REPARENT_02");
+
+			// Skin weight profile data is built in unified bone indices.
+			if (!GetSkinWeightProfiles().IsEmpty())
+			{
+				KeySuffix += TEXT("_SWP_BONES_01");
+			}
 		}
 	}
 
