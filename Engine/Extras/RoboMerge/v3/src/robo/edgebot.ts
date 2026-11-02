@@ -25,7 +25,7 @@ import { SlackMessageStyles } from "./slack";
 import { PauseState } from "./state-interfaces";
 import { BlockagePauseInfo, BlockagePauseInfoMinimal, EdgeStatusFields } from "./status-types";
 import { getIntegrationOwner, changelistFilters, ChangelistFilterResult } from "./targets";
-import { checkShelfDescription, checkUnshelvedShelf, listPaths } from "./shelf-submit";
+import { checkShelfDescription, checkUnshelvedShelf, listPaths, perforceRefusal, refusedFiles } from "./shelf-submit";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
@@ -1167,8 +1167,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	}
 
 	// submit_shelf: the resolver integrated the CL itself, so its shelf is the merge, taken as
-	// presented: unshelved into this edge's own changelist, checked, then resolved and submitted
-	// like any other merge.
+	// presented: unshelved into this edge's own changelist, checked for what only RoboMerge knows,
+	// then submitted as it is, with no resolve of RoboMerge's own (Perforce's refusal is the answer).
 	private async integrateResolverShelf(info: ChangeInfo, target: MergeAction): Promise<EdgeIntegrationDetails> {
 		this._log_action(`Taking shelf ${info.resolverShelf!.cl} as the merge of CL ${info.cl} to ${this.targetBranch.name}`)
 		const stale = this.resolverShelfStale(info)
@@ -1197,9 +1197,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	}
 
 	// Unshelves the resolver's shelf into the edge's changelist and checks it integrates everything
-	// p4 would (a preview integrate opens nothing more), has nothing left to resolve, and has nothing
-	// shelved against an older revision than the target's head. Returns why not, or null. Never
-	// throws: a throw here would stop the whole bot.
+	// p4 would (a preview integrate opens nothing more) and that every shelved file was opened.
+	// Whether it's resolved and current against the target is Perforce's to say at submit.
+	// Returns why not, or null. Never throws: a throw here would stop the whole bot.
 	private async unshelveResolverShelf(pending: PendingChange): Promise<string | null> {
 		const cl = pending.change.cl
 		const shelfCl = pending.change.resolverShelf!.cl
@@ -1234,8 +1234,6 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				this.edgeBotLogger.warn(sanitizeError(`Could not check shelf ${shelfCl} against CL ${cl}: ${workspace} has files open in CL(s) ${[...otherCls].join(', ')}`))
 				return `Could not check shelf ${shelfCl} against CL ${cl}: RoboMerge's workspace has files open in another changelist (see the RoboMerge log)`
 			}
-			const files = opened.map(file => ({ depotFile: file.depotFile, action: file.action,
-				haveRev: file.haveRev, headRev: file.headRev, headAction: file.headAction }))
 
 			const [mode, preview] = await this.p4.integrate(workspace, source, integTarget, { preview: true, pendingExpected: true })
 			// 'split_move': p4 won't integrate a move/delete whose move/add is outside the target's view, and
@@ -1248,8 +1246,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 			const notIntegrated = mode === 'integrated' ? (preview as unknown as { depotFile: string }[]).map(file => file.depotFile) : []
 
-			return checkUnshelvedShelf({ cl, shelfCl, notIntegrated, unresolved: await this.unresolvedFiles(workspace, pending.newCl), files,
-				shelvedCount: shelf.entries.length })
+			return checkUnshelvedShelf({ cl, shelfCl, notIntegrated, unshelvedCount: opened.length, shelvedCount: shelf.entries.length })
 		}
 		catch (err) {
 			// the p4 error goes to the log, not the conflict status anyone who can see the branch reads
@@ -1258,30 +1255,31 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 	}
 
-	// Nothing is left to resolve in a resolver's shelf, so anything is a change submitted to the
-	// target since (a re-resolve after a submit was out of date) that won't merge with it
-	private async resolverShelfConflicts(pending: PendingChange): Promise<string | null> {
-		const shelfCl = pending.change.resolverShelf!.cl
+	// Perforce's refusal of a resolver's shelf, naming the files behind it, from this edge's changelist before it's cleaned up
+	private async resolverShelfRefusal(pending: PendingChange, output: string) {
+		const workspace = coercePerforceWorkspace(pending.change.targetWorkspace)?.name
+		let files = {}
 		try {
-			const unresolved = await this.unresolvedFiles(pending.change.targetWorkspace!, pending.newCl)
-			return unresolved.length === 0 ? null
-				: `The target changed while submitting shelf ${shelfCl} and conflicts with it: ${listPaths(unresolved)}`
+			const opened = await this.p4.fstat(pending.change.targetWorkspace, ['-Ro', '-e', pending.newCl.toString(), this.targetBranch.rootPath]) as any[]
+			const unresolved = await this.p4.fstat(pending.change.targetWorkspace, ['-Ro', '-Ru', '-e', pending.newCl.toString(), this.targetBranch.rootPath]) as any[]
+			files = refusedFiles(opened, unresolved.map(file => file.depotFile as string))
 		}
 		catch (err) {
-			this.edgeBotLogger.warn(sanitizeError(`Could not check shelf ${shelfCl} for conflicts: ${err}`))
-			return `Could not check shelf ${shelfCl} for conflicts (see the RoboMerge log)`
+			this.edgeBotLogger.warn(sanitizeError(`Could not list the files behind the refusal of shelf ${pending.change.resolverShelf!.cl}: ${err}`))
 		}
+		return perforceRefusal(pending.change.resolverShelf!.cl, output, workspace, files)
 	}
 
-	// fstat of the files open in the CL, by changelist rather than per path so a large merge
-	// can't overflow the command line
-	private async openedFstat(workspace: string, cl: number, unresolvedOnly = false) {
-		return await this.p4.fstat(workspace, ['-Ro', ...(unresolvedOnly ? ['-Ru'] : []), '-e', cl.toString(), this.targetBranch.rootPath]) as any[]
-	}
-
-	// Depot paths of the files in the CL still needing a resolve
-	private async unresolvedFiles(workspace: string, cl: number) {
-		return (await this.openedFstat(workspace, cl, true)).map(file => file.depotFile as string)
+	// The number a changelist was submitted under, found by its original number, or 0 if it wasn't submitted
+	private async submittedAs(changenum: number) {
+		try {
+			const change: any = await this.p4.describe(changenum, { summaryOnly: true, originalNumber: true })
+			return change.status === 'submitted' ? Number(change.change) || 0 : 0
+		}
+		catch (err) {
+			this.edgeBotLogger.warn(sanitizeError(`Could not look up changelist ${changenum} by its original number: ${err}`))
+			return 0
+		}
 	}
 
 	// The resolver's shelf is submitted now. Deleting another user's shelf needs admin, so a
@@ -1316,7 +1314,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		const edgeServerAddress = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
 
-		let result = await this.p4.resolve(
+		// A resolver's shelf is the resolution, submitted as handed over: no resolve of RoboMerge's own
+		let result = pending.change.resolverShelf ? null : await this.p4.resolve(
 			pending.change.targetWorkspace,
 			pending.newCl,
 			(pending.change.forceStompChanges || pending.action.mergeMode === 'manual') ? 'normal' : pending.action.mergeMode,
@@ -1324,7 +1323,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			edgeServerAddress
 		)
 
-		if (pending.change.forceStompChanges && result.hasConflict()) {
+		if (result && pending.change.forceStompChanges && result.hasConflict()) {
 			const additionalInfo: MergeConflictAdditionalInformation = {
 				resolveResult: new ResolveResultAdditionalInfo(result),
 				describeResult: await this.p4.describe(pending.newCl),
@@ -1357,19 +1356,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		let failure: Failure | null = null
-		let hasConflict = result.hasConflict()
-		if (pending.change.resolverShelf) {
-			const refusal = await this.resolverShelfConflicts(pending)
-			if (refusal) {
-				// the edge stays blocked on the CL as it was, and its next retry starts clean
-				await this.cleanupIntegrationCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
-				pending.newCl = -1
-				return new EdgeIntegrationDetails('error', refusal)
-			}
-			hasConflict = false
-		}
-
-		if (hasConflict) {
+		if (result && result.hasConflict()) {
 			failure = {
 				kind: 'Merge conflict', description: result.getConflictsText(),
 				additionalInfo: {
@@ -1585,7 +1572,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				await this.cleanupIntegrationCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
 				pending.newCl = -1
 			}
-			return new EdgeIntegrationDetails('error', `${failure.kind}: ${failure.description}`)
+			// a refused submit already says what refused it (Perforce)
+			return new EdgeIntegrationDetails('error', failure.kind === 'Commit failure' && failure.description.startsWith('Perforce ')
+				? failure.description : `${failure.kind}: ${failure.description}`)
 		}
 
 		// no failure set means the change needs approval
@@ -1630,16 +1619,22 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		// try to submit
 		this._log_action(`Submitting CL ${changenum} by ${info.author}`)
+		// A resolver's shelf goes in as it is: if the target moved on, Perforce's refusal is reported, not resolved again
 		const result = await p4.submit(
-			pending.change.targetWorkspace, 
+			pending.change.targetWorkspace,
 			changenum,
-			edgeServerAddress)
-			
+			edgeServerAddress,
+			info.resolverShelf ? { reportConflicts: true } : undefined)
+
 		if (typeof result === "string") {
 			// an error occurred while submitting
-			return new EdgeIntegrationDetails('error', result);
+			return new EdgeIntegrationDetails('error', info.resolverShelf ? await this.resolverShelfRefusal(pending, result) : result);
 		}
-		const finalCl = result;
+		// 0 for a shelf: the changelist is gone, which after a dropped connection usually means the submit went in
+		const finalCl = result === 0 && info.resolverShelf ? await this.submittedAs(changenum) : result;
+		if (finalCl === 0 && info.resolverShelf) {
+			return new EdgeIntegrationDetails('error', `Perforce did not submit shelf CL ${info.resolverShelf.cl}: changelist ${changenum} has nothing to submit or no longer exists (see the RoboMerge log)`)
+		}
 		if (finalCl === 0) {
 			if (resolveRetries >= 1) {
 				// we need to resolve again

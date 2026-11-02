@@ -74,28 +74,6 @@ export function checkShelfDescription(shelf: DescribeResult | null, shelfCl: num
 	return null
 }
 
-function actionClass(action: string) {
-	if (action === 'add' || action === 'branch' || action === 'move/add' || action === 'import') {
-		return 'add'
-	}
-	if (action === 'delete' || action === 'move/delete' || action === 'purge' || action === 'archive') {
-		return 'delete'
-	}
-	return 'edit'
-}
-
-// fstat of a file opened from the shelf
-export type UnshelvedFile = { depotFile: string, action: string, haveRev?: number, headRev?: number, headAction?: string }
-
-// The shelf was resolved against the revision it was opened at; a later target revision would be
-// overwritten by it. An add is out of date if the file now exists at head.
-export function outOfDate(file: UnshelvedFile) {
-	if (actionClass(file.action) === 'add') {
-		return !!file.headRev && !!file.headAction && actionClass(file.headAction) !== 'delete'
-	}
-	return !!file.headRev && file.haveRev !== file.headRev
-}
-
 const MAX_LISTED_PATHS = 20
 
 // The refusal is persisted in the conflict and DM'd, so a huge merge mustn't list every file
@@ -104,30 +82,83 @@ export function listPaths(paths: string[]) {
 		: `${paths.slice(0, MAX_LISTED_PATHS).join(', ')} and ${paths.length - MAX_LISTED_PATHS} more`
 }
 
-// Checks the shelf once it is unshelved into RoboMerge's own changelist. notIntegrated: files a
-// preview integrate of the CL would still open, i.e. files the shelf has no integration record
-// for (a file the resolution drops still needs one, as a null merge).
-// shelvedCount: files in the shelf, so any the workspace view left out (e.g. a path in a different
-// case on a case-sensitive server) are noticed rather than silently not submitted.
+// Checks the shelf once it is unshelved into RoboMerge's own changelist, for what only RoboMerge
+// can know. notIntegrated: files a preview integrate of the CL would still open, i.e. files the
+// shelf has no integration record for (a file the resolution drops still needs one, as a null merge).
+// shelvedCount / unshelvedCount: files in the shelf and files opened from it, so any the workspace
+// view left out (e.g. a path in a different case on a case-sensitive server) are noticed rather
+// than silently not submitted. Whether the shelf is resolved and current against the target is
+// Perforce's call: the shelf is submitted as handed over, and Perforce's refusal is the answer.
 // submit_shelf_as has no CL to integrate, so passes neither cl nor notIntegrated.
-export function checkUnshelvedShelf(args: { cl?: number, shelfCl: number, notIntegrated?: string[], unresolved: string[], files: UnshelvedFile[],
+export function checkUnshelvedShelf(args: { cl?: number, shelfCl: number, notIntegrated?: string[], unshelvedCount: number,
 	shelvedCount: number }): string | null {
 	const problems: string[] = []
-	if (args.files.length < args.shelvedCount) {
-		problems.push(`${args.shelvedCount - args.files.length} file(s) in shelf CL ${args.shelfCl} could not be unshelved into the target workspace`)
+	if (args.unshelvedCount < args.shelvedCount) {
+		problems.push(`${args.shelvedCount - args.unshelvedCount} file(s) in shelf CL ${args.shelfCl} could not be unshelved into the target workspace`)
 	}
 	if (args.notIntegrated && args.notIntegrated.length > 0) {
 		problems.push(`Shelf CL ${args.shelfCl} does not integrate all of CL ${args.cl}; still to integrate (null merge any the resolution drops): ${listPaths(args.notIntegrated)}`)
 	}
-	if (args.unresolved.length > 0) {
-		problems.push(`Shelf CL ${args.shelfCl} has files still to resolve: ${listPaths(args.unresolved)}`)
-	}
-	const stale = args.files.filter(outOfDate)
-		.map(file => actionClass(file.action) === 'add' ? `${file.depotFile} (now exists at #${file.headRev})` : `${file.depotFile} (shelved at #${file.haveRev}, target at #${file.headRev})`)
-	if (stale.length > 0) {
-		problems.push(`Shelf CL ${args.shelfCl} is out of date, the target has changed since it was shelved: ${listPaths(stale)}`)
-	}
 	return problems.length > 0 ? problems.join('\n') : null
+}
+
+const MAX_REFUSAL_LINES = 20
+const MAX_REFUSAL_CHARS = 4000
+
+// What made Perforce refuse, from fstat of the files opened from the shelf: files opened at an older
+// revision than the target's head, and files still to resolve. For the message only: whether to
+// submit was Perforce's call.
+export function refusedFiles(opened: { depotFile: string, action?: string, workRev?: string | number, headRev?: string | number, headAction?: string }[],
+	unresolved: string[]) {
+	// An add's workRev is the revision it would become, so an add is stale when the file now exists at head;
+	// anything else when it was opened at another revision than head (a delete kept on a deleted head isn't)
+	const isAdd = (action?: string) => /add|branch|import/.test(action || '')
+	const stale = opened
+		.filter(file => isAdd(file.action)
+			? file.headRev !== undefined && file.headAction !== undefined && !/delete/.test(file.headAction)
+			: file.workRev !== undefined && file.headRev !== undefined && Number(file.workRev) !== Number(file.headRev))
+		.map(file => isAdd(file.action) ? `${file.depotFile} (now exists at #${file.headRev})`
+			: `${file.depotFile} (shelved at #${file.workRev}, target at #${file.headRev})`)
+	return { stale, unresolved }
+}
+
+// Perforce's refusal of a shelf's submit, as recorded on the conflict and DM'd: Perforce's own words,
+// with RoboMerge's workspace name and paths on RoboMerge's machine replaced, without p4's advice to
+// resubmit or resolve (that's about RoboMerge's changelist, not the resolver's), naming the files
+// that made it refuse when it was the target moving on or files left to resolve.
+export function perforceRefusal(shelfCl: number, output: string, workspace?: string,
+	files: { stale?: string[], unresolved?: string[] } = {}): string {
+	const conflict = /Out of date files must be resolved|Merges still pending/.test(output)
+		|| !!(files.stale && files.stale.length) || !!(files.unresolved && files.unresolved.length)
+	// local paths first: the workspace name is in them, and its replacement would end the match
+	let lines = output.split(/\r?\n/)
+		.map(line => line
+			.replace(/\s*--\s*fix problems[^']*use 'p4 submit -c \d+'\.?\s*$/i, '')
+			.replace(/\s*--\s*use 'resolve' to merge files\.?\s*$/i, '')
+			.replace(/(^|[\s'"(=<\[])(?:[A-Za-z]:[\\/]|\\\\)[^\s'"(),<>\[\]]*/g, "$1[path on RoboMerge's machine]")
+			.replace(/(^|[\s'"(=<\[])\/(?!\/)[\w.@+~-]+(?:\/[^\s'"(),<>\[\]]*)?/g, "$1[local path]"))
+		.map(line => workspace ? line.split(workspace).join("RoboMerge's workspace") : line)
+		.filter(line => line.trim())
+	if (lines.length > MAX_REFUSAL_LINES) {
+		lines = [...lines.slice(0, MAX_REFUSAL_LINES), `... and ${lines.length - MAX_REFUSAL_LINES} more line(s)`]
+	}
+	// Perforce's part is capped before RoboMerge's own lines go on, so those always show
+	let perforceText = lines.join('\n')
+	if (perforceText.length > MAX_REFUSAL_CHARS) {
+		perforceText = perforceText.slice(0, MAX_REFUSAL_CHARS) + '...'
+	}
+	lines = perforceText ? [perforceText] : []
+	if (files.stale && files.stale.length) {
+		lines.push(`Out of date against the target: ${listPaths(files.stale)}`)
+	}
+	if (files.unresolved && files.unresolved.length) {
+		lines.push(`Still to resolve: ${listPaths(files.unresolved)}`)
+	}
+	if (conflict) {
+		lines.push('The target changed since the shelf was made, or the shelf has files still to resolve: sync its files, resolve, reshelve, and ask again.')
+	}
+	const body = lines.length ? lines.join('\n') : '(Perforce gave no reason RoboMerge can show; see the RoboMerge log)'
+	return `Perforce refused to submit shelf CL ${shelfCl}:\n${body}`
 }
 
 // submit_shelf_as: RoboMerge submits any shelf to the stream its files are in, owned by a named user (for an

@@ -350,6 +350,7 @@ export interface DescribeOpts {
 	maxFiles?: number		// -m: stop after this many files (bounds a huge/populate CL)
 	includeShelved?: boolean	// -S: include shelved files
 	summaryOnly?: boolean		// -s: omit per-file diffs (cheaper; enough for counting files)
+	originalNumber?: boolean	// -O: find the changelist by the number it had before a submit renumbered it
 }
 
 export interface SyncParams {
@@ -1743,7 +1744,10 @@ export class PerforceContext {
 
 	// submit a CL
 	// output format is final CL number or false if changes need more resolution
-	async submit(roboWorkspace: RoboWorkspace, changelist: number, edgeServerAddress?: string): Promise<number | string> {
+	// reportConflicts: a changelist that must be submitted as it is (a resolver's shelf) gets Perforce's own
+	// message back: when the target has moved on (rather than 0 for the caller to resolve again), and for a
+	// lock or a trigger (rather than the whole error, which carries RoboMerge's command line and server)
+	async submit(roboWorkspace: RoboWorkspace, changelist: number, edgeServerAddress?: string, opts?: { reportConflicts?: boolean }): Promise<number | string> {
 		let rawOutput: string
 		try {
 			rawOutput = await this._execP4(roboWorkspace, ['-ztag', 'submit', '-f', 'submitunchanged', '-c', changelist.toString()], {serverAddress: edgeServerAddress})
@@ -1755,12 +1759,12 @@ export class PerforceContext {
 			if (out.startsWith('Merges still pending --')) {
 				// concurrent edits (try again)
 				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
-				return 0
+				return opts && opts.reportConflicts ? out : 0
 			}
 			else if (out.startsWith('Out of date files must be resolved or reverted')) {
 				// concurrent edits (try again)
 				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
-				return 0
+				return opts && opts.reportConflicts ? out : 0
 			}
 			else if (out.search(/Change \d+ unknown/) >= 0 || out.search(/Change \d+ is already committed./) >= 0)
 			{
@@ -1775,7 +1779,7 @@ export class PerforceContext {
 			else if (out.indexOf('File(s) couldn\'t be locked.') >= 0)
 			{
 				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
-				return err.toString()
+				return opts && opts.reportConflicts ? out : err.toString()
 			}
 			else if (out.startsWith('No files to submit.')) {
 				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
@@ -1785,7 +1789,7 @@ export class PerforceContext {
 			else if (out.startsWith('Submit validation failed')) {
 				// unable to submit due to validation trigger
 				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
-				return err.toString()
+				return opts && opts.reportConflicts ? out : err.toString()
 			}
 			throw err
 		}
@@ -2268,6 +2272,7 @@ export class PerforceContext {
 			...(opts?.summaryOnly ? ['-s'] : []),
 			...(opts?.maxFiles ? ['-m', opts.maxFiles.toString()] : []),
 			...(opts?.includeShelved ? ['-S'] : []),
+			...(opts?.originalNumber ? ['-O'] : []),
 			cl.toString()]
 		let result = (await this.execAndParseArray(null, args, undefined, undefined, describeEntryExpectedShape))[0]
 		result.user = result.user || ''
