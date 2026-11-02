@@ -266,6 +266,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API TArray<FString> RecompileMaterial(UMaterial* Material);
 
+	/**
+	 *	Returns the expression that produced each error from the most recent RecompileMaterial call,
+	 *	index-aligned with that call's returned error array. An entry is null for a material-level
+	 *	error with no owning node. Empty when the material has no cached resource.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API TArray<UMaterialExpression*> GetMaterialErrorExpressions(UMaterial* Material);
+
 	/** Item complete callback for use when processing arrays of items. Allows higher level to tick UI etc. */
 	DECLARE_DELEGATE(FOnItemComplete)
 

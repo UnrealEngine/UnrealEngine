@@ -4553,14 +4553,23 @@ public:
 	COREUOBJECT_API void SetDefaultObject(UObject* InClassDefaultObject);
 
 	/**
-	 * Checks if the class default object is valid (not null and its address is a properly aligned pointer)
+	 * Checks if the class default object is valid (not null and its address is a properly aligned pointer, unless
+	 * lazy CDO creation was enabled with SetPreCreateCompiledInClassDefaultObjects(false))
 	 * @param	AlignmentCheck address alignment to check
 	 * @return	true if the CDO is valid
 	 */
 	inline bool CheckDefaultObjectIsValidLowLevelFast(const int32 AlignmentCheck) const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ClassDefaultObject != nullptr && ((UPTRINT)ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObject) & AlignmentCheck) == 0;
+
+		// a null CDO is a valid case when PreCreateCompiledInClassDefaultObjects is false, and we only
+		// need to check the flag when CDO is null (which should be rare in the normal case). We do not want
+		// to mass create the CDOs just for this check during a GC
+		if (ClassDefaultObject == nullptr)
+		{
+			return !GetPreCreateCompiledInClassDefaultObjects();
+		}
+		return ((UPTRINT)ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObject) & AlignmentCheck) == 0;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 

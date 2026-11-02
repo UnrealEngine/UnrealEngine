@@ -38,6 +38,11 @@ bool FHttpRouter::Query(const TSharedPtr<FHttpServerRequest>& Request, const FHt
 
 FHttpRouteHandle FHttpRouter::BindRoute(const FHttpPath& HttpPath,  const EHttpServerRequestVerbs& HttpVerbs,  const FHttpRequestHandler& Handler)
 {
+	return BindRoute(HttpPath, HttpVerbs, Handler, FHttpRouteOptions());
+}
+
+FHttpRouteHandle FHttpRouter::BindRoute(const FHttpPath& HttpPath,  const EHttpServerRequestVerbs& HttpVerbs,  const FHttpRequestHandler& Handler,  const FHttpRouteOptions& Options)
+{
 	check(HttpPath.IsValidPath());
 	check(EHttpServerRequestVerbs::VERB_NONE != HttpVerbs);
 
@@ -46,7 +51,7 @@ FHttpRouteHandle FHttpRouter::BindRoute(const FHttpPath& HttpPath,  const EHttpS
 		return nullptr;
 	}
 
-	auto RouteHandle = MakeShared<FHttpRouteHandleInternal>(HttpPath.GetPath(), HttpVerbs, Handler);
+	auto RouteHandle = MakeShared<FHttpRouteHandleInternal>(HttpPath.GetPath(), HttpVerbs, Handler, Options);
 	RequestHandlerRegistrar.AddRoute(RouteHandle);
 
 	return RouteHandle;

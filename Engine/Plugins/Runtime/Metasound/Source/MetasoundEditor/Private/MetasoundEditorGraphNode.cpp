@@ -192,7 +192,7 @@ void UMetasoundEditorGraphNode::CreateInputPin()
 int32 UMetasoundEditorGraphNode::EstimateNodeWidth() const
 {
 	const FString NodeTitle = GetNodeTitle(ENodeTitleType::FullTitle).ToString();
-	if (const UFont* Font = GetDefault<UEditorEngine>()->EditorFont)
+	if (const UFont* Font = UEditorEngine::GetEditorFont())
 	{
 		return Font->GetStringSize(*NodeTitle);
 	}

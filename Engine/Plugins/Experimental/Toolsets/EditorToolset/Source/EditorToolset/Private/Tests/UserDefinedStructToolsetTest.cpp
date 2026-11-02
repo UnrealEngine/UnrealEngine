@@ -1,15 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "EditorAssetLibrary.h"
-#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 #include "UObject/Package.h"
 
 #include "StructUtils/UserDefinedStruct.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UserDefinedStructToolset.h"
 
@@ -17,55 +13,16 @@
 
 namespace UserDefinedStructToolsetTest
 {
-	/* RAII sandbox giving tests a writable, mounted content root for created struct assets.
-	 * Mounts /StructToolsetTest/ on the project's automation-transient dir so the toolset's
-	 * CreateAsset resolves to a writable location, and deletes tracked assets on destruction.
-	 */
-	class FStructAssetSandbox
+	class FStructAssetSandbox : public FTestAssetSandbox
 	{
 	public:
-		static const TCHAR* GetMountPoint() { return TEXT("/StructToolsetTest/"); }
-
-		FStructAssetSandbox()
-		{
-			MountDir = FPaths::AutomationTransientDir() / TEXT("StructToolset");
-			IFileManager::Get().DeleteDirectory(*MountDir, /*RequireExists=*/false, /*Tree=*/true);
-			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
-			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		~FStructAssetSandbox()
-		{
-			for (const FString& Path : Created)
-			{
-				UEditorAssetLibrary::DeleteAsset(Path);
-			}
-			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		FStructAssetSandbox(const FStructAssetSandbox&) = delete;
-		FStructAssetSandbox& operator=(const FStructAssetSandbox&) = delete;
-
-		FString Folder() const { return FString(GetMountPoint()).LeftChop(1); }
-
-		static FString UniqueName()
-		{
-			return FString::Printf(TEXT("Struct_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-		}
+		FStructAssetSandbox() : FTestAssetSandbox(TEXT("StructToolsetTest")) {}
 
 		UUserDefinedStruct* CreateStruct()
 		{
-			UUserDefinedStruct* Struct = UUserDefinedStructToolset::Create(Folder(), UniqueName());
-			if (Struct && Struct->GetPackage())
-			{
-				Created.Add(Struct->GetPackage()->GetName());
-			}
+			UUserDefinedStruct* Struct = UUserDefinedStructToolset::Create(Folder(), UniqueName(TEXT("Struct")));
 			return Struct;
 		}
-
-	private:
-		TArray<FString> Created;
-		FString MountDir;
 	};
 
 	/* The engine's CreateUserDefinedStruct() seeds the new asset with one default bool variable,
@@ -85,6 +42,10 @@ BEGIN_DEFINE_SPEC(FUserDefinedStructToolsetSpec, "AIAssistant.Toolsets.EditorToo
 		ExceptionHandler.CaptureErrorsIn(MoveTemp(Body));
 		return ExceptionHandler.GetException();
 	}
+
+	// One sandbox for the whole run, so struct deletion batches at AfterAll instead of costing
+	// a UTransBuffer::Reset per test.
+	TUniquePtr<UserDefinedStructToolsetTest::FStructAssetSandbox> Sandbox;
 
 	// Returns the variable info for the named friendly name, or a default-constructed one if absent.
 	FUserDefinedStructVariableInfo FindVariable(UUserDefinedStruct* Struct, const FString& Name)
@@ -113,12 +74,26 @@ void FUserDefinedStructToolsetSpec::Define()
 {
 	using namespace UserDefinedStructToolsetTest;
 
+	BeforeAll([this]()
+	{
+		// Creating/compiling a UserDefinedStruct walks every loaded UClass to force-create CDOs. Flush
+		// async loading up front so nothing is still mid-registration by the time this spec's tests
+		// start compiling structs, regardless of what ran before it.
+		FlushAsyncLoading();
+
+		Sandbox = MakeUnique<FStructAssetSandbox>();
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
 	Describe(TEXT("Create"), [this]()
 	{
 		It(TEXT("creates a struct with the engine's default bool variable"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			TestNotNull(TEXT("Struct is created"), Struct);
 			if (Struct)
 			{
@@ -129,24 +104,22 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the asset name is empty"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
 			const FString Error = CaptureError([&]()
 			{
-				UUserDefinedStructToolset::Create(Sandbox.Folder(), TEXT(""));
+				UUserDefinedStructToolset::Create(Sandbox->Folder(), TEXT(""));
 			});
 			TestTrue(TEXT("Empty name raises"), Error.Contains(TEXT("must not be empty")));
 		});
 
 		It(TEXT("raises when an asset already exists at the path"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			if (TestNotNull(TEXT("First create succeeds"), Struct))
 			{
 				const FString Name = Struct->GetName();
 				const FString Error = CaptureError([&]()
 				{
-					UUserDefinedStructToolset::Create(Sandbox.Folder(), Name);
+					UUserDefinedStructToolset::Create(Sandbox->Folder(), Name);
 				});
 				TestTrue(TEXT("Duplicate path raises"), Error.Contains(TEXT("already exists")));
 			}
@@ -157,8 +130,7 @@ void FUserDefinedStructToolsetSpec::Define()
 	{
 		It(TEXT("round-trips the struct-level tooltip"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::SetTooltip(Struct, TEXT("Position and rotation of a thing."));
 			TestEqual(TEXT("Tooltip round-trips"),
 				UUserDefinedStructToolset::GetTooltip(Struct),
@@ -167,8 +139,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("re-setting the same struct tooltip is a silent no-op"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::SetTooltip(Struct, TEXT("doc"));
 			const FString Error = CaptureError([&]()
 			{
@@ -191,8 +162,7 @@ void FUserDefinedStructToolsetSpec::Define()
 	{
 		It(TEXT("appends a primitive variable with the requested name and type"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Health")));
 
 			const FUserDefinedStructVariableInfo Info = FindVariable(Struct, TEXT("Health"));
@@ -204,8 +174,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("distinguishes float and double precision in the element type"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("float"), SpecNamed(TEXT("Speed")));
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("double"), SpecNamed(TEXT("Mass")));
 			TestTrue(TEXT("Speed reports single precision"),
@@ -216,8 +185,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("supports the named struct shortcuts"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("Vector"), SpecNamed(TEXT("Position")));
 			TestEqual(TEXT("Position element type is Vector"),
 				FindVariable(Struct, TEXT("Position")).ElementType, FString(TEXT("Vector")));
@@ -225,8 +193,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("supports Array container"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			FUserDefinedStructVariableInfo Spec;
 			Spec.Name = TEXT("Tags");
 			Spec.ContainerType = EPinContainerType::Array;
@@ -239,8 +206,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("supports Set container"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			FUserDefinedStructVariableInfo Spec;
 			Spec.Name = TEXT("Ids");
 			Spec.ContainerType = EPinContainerType::Set;
@@ -251,8 +217,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("supports Map container keyed by string with reported value type"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			FUserDefinedStructVariableInfo Spec;
 			Spec.Name = TEXT("Scores");
 			Spec.ContainerType = EPinContainerType::Map;
@@ -266,8 +231,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("applies default value, tooltip, and flags in a single call"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			FUserDefinedStructVariableInfo Spec;
 			Spec.Name = TEXT("Health");
 			Spec.DefaultValue = TEXT("42");
@@ -285,8 +249,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("rolls back the added variable when the default value is rejected"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const int32 PriorCount = UUserDefinedStructToolset::ListVariables(Struct).Num();
 			FUserDefinedStructVariableInfo Spec;
 			Spec.Name = TEXT("Health");
@@ -303,8 +266,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises on an unknown type name"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const FString Error = CaptureError([&]()
 			{
 				UUserDefinedStructToolset::AddVariable(Struct, TEXT("widget"), SpecNamed(TEXT("Foo")));
@@ -314,8 +276,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises on duplicate variable name"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Foo")));
 			const FString Error = CaptureError([&]()
 			{
@@ -326,8 +287,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises on empty variable name"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const FString Error = CaptureError([&]()
 			{
 				UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("")));
@@ -340,8 +300,7 @@ void FUserDefinedStructToolsetSpec::Define()
 	{
 		It(TEXT("appends a script-struct-typed variable"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddStructVariable(
 				Struct, TBaseStructure<FTransform>::Get(), SpecNamed(TEXT("Xform")));
 			TestEqual(TEXT("Xform element type is Transform"),
@@ -350,8 +309,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the struct type is null"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const FString Error = CaptureError([&]()
 			{
 				UUserDefinedStructToolset::AddStructVariable(Struct, nullptr, SpecNamed(TEXT("Foo")));
@@ -361,8 +319,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the variable would be of the struct's own type"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const FString Error = CaptureError([&]()
 			{
 				UUserDefinedStructToolset::AddStructVariable(Struct, Struct, SpecNamed(TEXT("Self")));
@@ -375,8 +332,7 @@ void FUserDefinedStructToolsetSpec::Define()
 	{
 		It(TEXT("appends a UObject-reference variable"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddObjectVariable(
 				Struct, UObject::StaticClass(), SpecNamed(TEXT("Owner")));
 			TestTrue(TEXT("Owner element type mentions Object"),
@@ -385,8 +341,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the object class is null"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const FString Error = CaptureError([&]()
 			{
 				UUserDefinedStructToolset::AddObjectVariable(Struct, nullptr, SpecNamed(TEXT("Foo")));
@@ -399,8 +354,7 @@ void FUserDefinedStructToolsetSpec::Define()
 	{
 		It(TEXT("removes the named variable"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Foo")));
 			UUserDefinedStructToolset::RemoveVariable(Struct, TEXT("Foo"));
 			TestTrue(TEXT("Foo is gone"), FindVariable(Struct, TEXT("Foo")).Name.IsEmpty());
@@ -408,8 +362,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the variable does not exist"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const FString Error = CaptureError([&]()
 			{
 				UUserDefinedStructToolset::RemoveVariable(Struct, TEXT("Nope"));
@@ -422,8 +375,7 @@ void FUserDefinedStructToolsetSpec::Define()
 	{
 		It(TEXT("renames the variable"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Foo")));
 			UUserDefinedStructToolset::RenameVariable(Struct, TEXT("Foo"), TEXT("Bar"));
 			TestEqual(TEXT("Renamed variable is present"),
@@ -433,8 +385,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the new name conflicts with an existing variable"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Foo")));
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Bar")));
 			const FString Error = CaptureError([&]()
@@ -446,8 +397,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the old name does not exist"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const FString Error = CaptureError([&]()
 			{
 				UUserDefinedStructToolset::RenameVariable(Struct, TEXT("Nope"), TEXT("New"));
@@ -457,8 +407,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the new name is empty"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Foo")));
 			const FString Error = CaptureError([&]()
 			{
@@ -472,8 +421,7 @@ void FUserDefinedStructToolsetSpec::Define()
 	{
 		It(TEXT("round-trips an int default value"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Health")));
 			UUserDefinedStructToolset::SetVariableDefaultValue(Struct, TEXT("Health"), TEXT("42"));
 			TestEqual(TEXT("Default value round-trips"),
@@ -482,8 +430,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the variable does not exist"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const FString Error = CaptureError([&]()
 			{
 				UUserDefinedStructToolset::SetVariableDefaultValue(Struct, TEXT("Nope"), TEXT("1"));
@@ -493,8 +440,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the value cannot be parsed for the variable's type"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Health")));
 			const FString Error = CaptureError([&]()
 			{
@@ -507,8 +453,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("re-setting the same default value is a silent no-op"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Health")));
 			UUserDefinedStructToolset::SetVariableDefaultValue(Struct, TEXT("Health"), TEXT("42"));
 			const FString Error = CaptureError([&]()
@@ -524,8 +469,7 @@ void FUserDefinedStructToolsetSpec::Define()
 		It(TEXT("round-trips tooltip, editable-on-instance, and save-game via the per-field setters"),
 			[this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Foo")));
 
 			UUserDefinedStructToolset::SetVariableTooltip(Struct, TEXT("Foo"), TEXT("How foo-like"));
@@ -540,8 +484,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("each per-field setter raises when the variable does not exist"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			const auto ExpectMissing = [this](TFunction<void()> Body)
 			{
 				UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
@@ -565,8 +508,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("each per-field setter is a silent no-op when re-set to the same value"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Foo")));
 			UUserDefinedStructToolset::SetVariableTooltip(Struct, TEXT("Foo"), TEXT("note"));
 			UUserDefinedStructToolset::SetVariableEditableOnInstance(Struct, TEXT("Foo"), false);
@@ -598,8 +540,7 @@ void FUserDefinedStructToolsetSpec::Define()
 	{
 		It(TEXT("moves a variable above another"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("A")));
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("B")));
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("C")));
@@ -618,8 +559,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("moves a variable below another"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("A")));
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("B")));
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("C")));
@@ -638,8 +578,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when the names are equal"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("Foo")));
 			const FString Error = CaptureError([&]()
 			{
@@ -650,8 +589,7 @@ void FUserDefinedStructToolsetSpec::Define()
 
 		It(TEXT("raises when either variable name is missing"), [this]()
 		{
-			FStructAssetSandbox Sandbox;
-			UUserDefinedStruct* Struct = Sandbox.CreateStruct();
+			UUserDefinedStruct* Struct = Sandbox->CreateStruct();
 			UUserDefinedStructToolset::AddVariable(Struct, TEXT("int"), SpecNamed(TEXT("A")));
 			const FString MovedError = CaptureError([&]()
 			{

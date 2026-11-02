@@ -1,45 +1,118 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AIAssistantWebBrowser.h"
+#include "UE59AIAssistantCompat.h" // UE59 compat (MCP-27)
 
+#include "AIAssistantConversationNotifications.h"
+#include "AIAssistantCurrentConfig.h"
+#include "AIAssistantWebApplication.h"
+#include "AIAssistantWebConnectionWidget.h"
+#include "AIAssistantWebJavaScriptDelegateBinder.h"
+#include "AIAssistantWebJavaScriptExecutor.h"
+
+#include "Async/Async.h"
 #include "Async/UniqueLock.h"
-#include "Editor.h"
 #include "WebBrowserModule.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/UnrealTemplate.h"
+#include "PlatformHttp.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Async/TaskGraphInterfaces.h"
-#include "Widgets/Docking/SDockTab.h"
 
 #include "AIAssistantConfig.h"
+#include "AIAssistantExternalAgentMode.h"
 #include "AIAssistantLog.h"
-#include "AIAssistantTextMessage.h"
+#include "AIAssistantMessages.h"
 
 using namespace UE::AIAssistant;
 
 
 #define LOCTEXT_NAMESPACE "SAIAssistantWebBrowser"
 
+class SAIAssistantWebBrowser::FJavaScriptBridge : public IWebJavaScriptDelegateBinder, public IWebJavaScriptExecutor
+{
+public:
+	explicit FJavaScriptBridge(SAIAssistantWebBrowser& InOwner) : Owner(InOwner)
+	{
+	}
+
+	void ExecuteJavaScript(const FString& JavaScript) override
+	{
+		check(Owner.WebBrowserWidget);
+		Owner.WebBrowserWidget->ExecuteJavascript(JavaScript);
+	}
+
+	void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent) override
+	{
+		check(Owner.WebBrowserWidget);
+		Owner.WebBrowserWidget->BindUObject(Name, Object, bIsPermanent);
+	}
+
+	void UnbindUObject(const FString& Name, UObject* Object, bool bIsPermanent) override
+	{
+		check(Owner.WebBrowserWidget);
+		Owner.WebBrowserWidget->UnbindUObject(Name, Object, bIsPermanent);
+	}
+
+private:
+	SAIAssistantWebBrowser& Owner;
+};
+
 
 // SWebBrowser::InitialURL() does not seem to load our initial URL. Loading after the SWebBrowser 
 // is created works instead. TODO - Investigate.
 #define UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG 0
 
+namespace
+{
+	constexpr int32 MaximumConversationSelectionAttempts = 8;
+	constexpr float InitialConversationSelectionRetryDelaySeconds = 0.25f;
+	constexpr float MaximumConversationSelectionRetryDelaySeconds = 2.0f;
 
-void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& InParentTab)
+}
+
+float SAIAssistantWebBrowser::GetConversationSelectionRetryDelay(int32 ConsecutiveFailures)
+{
+	const int32 Shift = FMath::Clamp(ConsecutiveFailures - 1, 0, 20);
+	return FMath::Min(InitialConversationSelectionRetryDelaySeconds * static_cast<float>(1u << Shift), MaximumConversationSelectionRetryDelaySeconds);
+}
+
+
+void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 {
 	verify(InArgs._CurrentConfig.IsValid());  // Configuration must be set.
 	CurrentConfig = InArgs._CurrentConfig;
+	HostServices = InArgs._HostServices;
+	ConversationNotifications = InArgs._ConversationNotifications;
+	JavaScriptBridge = MakeShared<FJavaScriptBridge>(*this);
+
+	if (ConversationNotifications.IsValid() && FSlateApplication::IsInitialized())
+	{
+		// The frontend counts a finished response as unseen while the editor is not the active
+		// application, so it is told when that changes.
+		ApplicationActivationChangedHandle =
+			FSlateApplication::Get().OnApplicationActivationStateChanged().AddSP(
+				this, &SAIAssistantWebBrowser::HandleApplicationActivationChanged);
+	}
 
 	auto Config = CurrentConfig->Load();
 	
 	// Web connection widget.	
 	SAssignNew(WebConnectionWidget, SAIAssistantWebConnectionWidget)
-		.WhenDisconnectedMessage(
-			LOCTEXT("SAIAssistantWebBrowser_NotConnected", "AI Assistant is Not Connected"))
 		.OnRequestConnectionState([this]() -> SAIAssistantWebConnectionWidget::EConnectionState
 			{
-				return GetConnectionState();
+				switch (GetConnectionState())
+				{
+				case EConnectionState::Connected:
+					return SAIAssistantWebConnectionWidget::EConnectionState::Connected;
+				case EConnectionState::Disconnected:
+					return SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
+				case EConnectionState::Reconnecting:
+					return SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
+				}
+				checkNoEntry();
+				return SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
 			})
 		.OnReconnect_Lambda([this]() -> void
 			{
@@ -72,7 +145,11 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		return;
 	}
 
-	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserModule.GetSingleton()->CreateBrowserWindow(FCreateBrowserWindowSettings());
+	// Set on the window: SWebBrowserView applies ShowErrorMessage only to a window that it creates, not to one passed in.
+	// With the default, FCEFWebBrowserWindow::NotifyDocumentError loads its own error HTML after a load error.
+	FCreateBrowserWindowSettings WebBrowserWindowSettings;
+	WebBrowserWindowSettings.bShowErrorMessage = false;
+	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserModule.GetSingleton()->CreateBrowserWindow(WebBrowserWindowSettings);
 	if (!WebBrowserWindow.IsValid())
 	{
 		UE_LOGF(
@@ -97,7 +174,41 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 			UE_LOGF(LogAIAssistant, Display, "Navigating to %ls", *Url);
 			// 'Navigation' means an attempt to redirect the current browser window.
 			bool bBlockNavigation = false;
+			// Initialize the bridge configuration before applying the navigation policy.
 			EnsureWebApplication();
+			if (Request.bIsMainFrame)
+			{
+				const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
+				const EMainFrameNavigation Navigation = BridgeConfig.IsValid()
+					? GetMainFrameNavigation(*BridgeConfig, Url)
+					: EMainFrameNavigation::Allow;
+				if (Navigation != EMainFrameNavigation::Allow)
+				{
+					// Reject before resetting page state so the retained page keeps its agents.
+					// A redirect is refused without a system browser, because each reconnect
+					// would repeat it.
+					if (Navigation == EMainFrameNavigation::OpenInSystemBrowser && !Request.bIsRedirect)
+					{
+						UE_LOGF(
+							LogAIAssistant, Display,
+							"Kept the assistant panel on its own site rather than load %ls", *Url);
+						LoadUrl(Url, EOpenBrowserMode::System);
+					}
+					else
+					{
+						UE_LOGF(
+							LogAIAssistant, Warning,
+							"Refused to load %ls in the assistant panel, which allows only the site of main_url %ls",
+							*Url, *BridgeConfig->MainUrl);
+					}
+					return true; // ..means block navigation in THIS browser
+				}
+				// The page being replaced takes its notion of what it displays, and of what is
+				// waiting on the user, with it. The web application instance is reused across a
+				// navigation, so this is the only point that observes it. A sub-frame navigation
+				// leaves the page in place.
+				ResetNotificationsFrontendState();
+			}
 			WithWebApplication(
 				[this, &Url, &Request](
 					TSharedRef<FWebApplication> WebApplication) -> void
@@ -111,6 +222,13 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
 		{
 			ResetPageLoadTimer();
+			const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
+			if (BridgeConfig.IsValid() &&
+				GetMainFrameNavigation(*BridgeConfig, Url) == EMainFrameNavigation::Refuse)
+			{
+				UE_LOGF(LogAIAssistant, Display, "Refused to open %ls", *Url);
+				return true;
+			}
 			UE_LOGF(LogAIAssistant, Display, "Opening %ls in external browser", *Url);
 			// 'Popup' means an attempt to open a new browser window.
 			LoadUrl(Url, EOpenBrowserMode::System);
@@ -139,49 +257,59 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 				break;
 			}
 		})
-		.OnLoadError_Lambda([this]() -> void
+		.OnLoadError_Lambda([WeakThis = TWeakPtr<SAIAssistantWebBrowser>(StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared())), WeakWebBrowserWindow = TWeakPtr<IWebBrowserWindow>(WebBrowserWindow)]() -> void
 		{
-			OnPageLoadError();
-		})
-		.OnLoadCompleted_Lambda([this]() -> void
-		{
-			PageLoadState = EPageLoadState::Loaded;
-			ResetPageLoadTimer();
-			WithWebApplication(
-				[this](TSharedRef<FWebApplication> WebApplication) -> void
-				{
-					WebApplication->OnPageLoadComplete();
-				});
-
-			// Set keyboard focus. This makes sure that a blinking cursor will appear in text
-			// boxes that are clicked on. Without this, this isn't always the case.
-			// NOTE - Make sure we run this in Game Thread, so FSlateApplication::Get() doesn't
-			// assert. On Mac, the lambda we're in now will often get called from an AppKit thread.
+			// OnPageLoadError reconnects, which can broadcast OnWebApplicationReplaced, so it runs on the game thread.
+			if (IsInGameThread())
 			{
-				TWeakPtr<SWebBrowser> WebBrowserWidgetWeak = WebBrowserWidget;
-				AsyncTask(ENamedThreads::GameThread, [WebBrowserWidgetWeak]() -> void
+				if (const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin())
+				{
+					if (const TSharedPtr<IWebBrowserWindow> BrowserWindow = WeakWebBrowserWindow.Pin())
 					{
-						// Safety checks, since we can rarely end up here during Editor shutdown.
-						if (const TSharedPtr<SWebBrowser> WebBrowserWidget = WebBrowserWidgetWeak.Pin();
-							WebBrowserWidget.IsValid() && FSlateApplication::IsInitialized())
-						{
-							FSlateApplication::Get().SetKeyboardFocus(
-								WebBrowserWidget, EFocusCause::SetDirectly);
-						}
-					});
+						This->HandlePageLoadError(BrowserWindow->GetDocumentLoadingState());
+					}
+				}
+				return;
+			}
+			AsyncTask(ENamedThreads::GameThread, [WeakThis, WeakWebBrowserWindow]()
+			{
+				if (const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin())
+				{
+					if (const TSharedPtr<IWebBrowserWindow> BrowserWindow = WeakWebBrowserWindow.Pin())
+					{
+						This->HandlePageLoadError(BrowserWindow->GetDocumentLoadingState());
+					}
+				}
+			});
+		})
+		.OnLoadCompleted_Lambda([WeakThis = TWeakPtr<SAIAssistantWebBrowser>(StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared())), WeakWebBrowserWindow = TWeakPtr<IWebBrowserWindow>(WebBrowserWindow)]() -> void
+		{
+			auto CompleteLoad = [WeakThis, WeakWebBrowserWindow]()
+			{
+				const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin();
+				const TSharedPtr<IWebBrowserWindow> BrowserWindow = WeakWebBrowserWindow.Pin();
+				if (!This.IsValid() || !BrowserWindow.IsValid())
+				{
+					return;
+				}
+				This->HandlePageLoadCompleted(BrowserWindow->GetDocumentLoadingState());
+			};
+			if (IsInGameThread())
+			{
+				CompleteLoad();
+			}
+			else
+			{
+				AsyncTask(ENamedThreads::GameThread, MoveTemp(CompleteLoad));
 			}
 		});
-	
 	// Widget switcher widget.
 	TSharedRef<SWidget> WebBrowserSharedRef = WebBrowserWidget.ToSharedRef();
 	TSharedRef<SWidget> WebConnectionSharedRef = WebConnectionWidget.ToSharedRef();
 	SAssignNew(WebBrowserOrWebConnectionSwitcherWidget, SWidgetSwitcher)
 		.WidgetIndex_Lambda([this, WebBrowserSharedRef, WebConnectionSharedRef]() -> int32
 			{
-				auto SelectedWidget =
-					WebConnectionWidget->GetConnectionState() ==
-						SAIAssistantWebConnectionWidget::EConnectionState::Connected
-					? WebBrowserSharedRef : WebConnectionSharedRef;
+				auto SelectedWidget = IsShowingConnectionState() ? WebConnectionSharedRef : WebBrowserSharedRef;
 				return WebBrowserOrWebConnectionSwitcherWidget->GetWidgetIndex(SelectedWidget);
 			})
 		+SWidgetSwitcher::Slot()
@@ -208,7 +336,21 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 
 /*virtual*/ SAIAssistantWebBrowser::~SAIAssistantWebBrowser()
 {
-	InitializeWebApplication();
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(
+			ApplicationActivationChangedHandle);
+	}
+	{
+		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+		ResetDesiredConversationSelectionAttempt();
+		if (MaybeWebApplication.IsValid())
+		{
+			MaybeWebApplication->OnConversationUpdated.Remove(ConversationUpdatedDelegateHandle);
+			MaybeWebApplication->OnNotificationCounts.Remove(NotificationCountsDelegateHandle);
+		}
+		MaybeWebApplication.Reset();
+	}
 	StopPageLoadTimer();
 	// In case the web connection widget was trying to reconnect, stop it from reconnecting.
 	if (WebConnectionWidget.IsValid())
@@ -219,20 +361,27 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 
 void SAIAssistantWebBrowser::LoadMainUrl()
 {
-	LoadUrl(CurrentConfig->Load()->MainUrl, EOpenBrowserMode::Embedded);
+	// With the bridge, load the page that the navigation policy was built for.
+	const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
+	LoadUrl(BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->Load()->MainUrl, EOpenBrowserMode::Embedded);
 }
 
-void SAIAssistantWebBrowser::OnPageLoadError()
+void SAIAssistantWebBrowser::OnPageLoadError(bool bTimedOut)
 {
-	UE_LOGF(LogAIAssistant, Error, "Load failed");
-	PageLoadState = EPageLoadState::Error;
-	if (WebConnectionWidget.IsValid())
+	check(IsInGameThread());
+	if (bTimedOut)
 	{
-		UE_LOGF(LogAIAssistant, Display, "Disconnect web connection widget");
-		WebConnectionWidget->Disconnect();
-		WebConnectionWidget->StartReconnecting();
+		UE_LOGF(LogAIAssistant, Display, "Load timed out after %.1f seconds",
+			PageLoadTimeoutSeconds);
 	}
+	else
+	{
+		UE_LOGF(LogAIAssistant, Error, "Load failed");
+	}
+	PageLoadState = EPageLoadState::Error;
 	StopPageLoadTimer();
+	// The timer stops before the reconnect, so the reconnect does not stop the timer of its own reload. The failed page's
+	// web application fails before the reconnect replaces it, so the new one starts NotLoaded and is not failed with it.
 	EnsureWebApplication();
 	WithWebApplication(
 		[this](TSharedRef<FWebApplication> WebApplication) -> void
@@ -240,28 +389,168 @@ void SAIAssistantWebBrowser::OnPageLoadError()
 			UE_LOGF(LogAIAssistant, Display, "Attempting to reset");
 			WebApplication->OnPageLoadError();
 		});
+	if (WebConnectionWidget.IsValid())
+	{
+		UE_LOGF(LogAIAssistant, Display, "Disconnect web connection widget");
+		WebConnectionWidget->Disconnect();
+		WebConnectionWidget->StartReconnecting();
+	}
+}
+
+void SAIAssistantWebBrowser::HandlePageLoadError(EWebBrowserDocumentState DocumentState)
+{
+	if (DocumentState != EWebBrowserDocumentState::Error || PageLoadState.load() == EPageLoadState::Error)
+	{
+		return;
+	}
+	OnPageLoadError();
 }
 
 void SAIAssistantWebBrowser::InitializeWebApplication()
 {
-	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
-	if (!CurrentConfig->IsExiting())
+	TSharedPtr<FWebApplication> NewWebApplication;
 	{
-		MaybeWebApplication = CreateWebApplication(
-			*this, *this, CurrentConfig->OnPreExit());
+		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+		if (CurrentConfig->IsExiting())
+		{
+			return;
+		}
+		NewWebApplication = CreateWebApplication();
+	}
+	SetWebApplication(NewWebApplication);
+}
+
+void SAIAssistantWebBrowser::HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState)
+{
+	check(IsInGameThread());
+	if (DocumentState != EWebBrowserDocumentState::Completed)
+	{
+		return;
+	}
+	PageLoadState = EPageLoadState::Loaded;
+	WithWebApplication([](TSharedRef<FWebApplication> WebApplication) { WebApplication->OnPageLoadComplete(); });
+	TrySelectDesiredConversation();
+	// Set keyboard focus. This makes sure that a blinking cursor will appear in text
+	// boxes that are clicked on. Without this, this isn't always the case.
+	// The load callback can arrive on an AppKit thread, so its focus work runs here on the game thread.
+	// Safety checks, since we can rarely end up here during Editor shutdown.
+	if (WebBrowserWidget.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(WebBrowserWidget, EFocusCause::SetDirectly);
 	}
 }
 
-/*virtual*/ TSharedPtr<FWebApplication> SAIAssistantWebBrowser::CreateWebApplication(
-	IWebJavaScriptExecutor& Executor,
-	IWebJavaScriptDelegateBinder& Binder,
-	FSimpleMulticastDelegate& OnPreExit)
+void SAIAssistantWebBrowser::SetWebApplication(const TSharedPtr<FWebApplication>& WebApplication)
 {
-	auto Config = CurrentConfig->GetOrLoad();
+	bool bReplaced = false;
+	{
+		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+		// The same instance is already bound. Binding it again would forward each of its updates twice.
+		if (WebApplication.IsValid() && MaybeWebApplication == WebApplication)
+		{
+			return;
+		}
+		const bool bHadWebApplication = MaybeWebApplication.IsValid();
+		bReplaced = bHadWebApplication && WebApplication.IsValid();
+		checkf(!bHadWebApplication || IsInGameThread(), TEXT("A web application is replaced only on the game thread"));
+		// A selection that has not finished keeps DesiredConversationId, so the next load-completed callback requests it again.
+		ResetDesiredConversationSelectionAttempt();
+		if (MaybeWebApplication.IsValid())
+		{
+			MaybeWebApplication->OnConversationUpdated.Remove(ConversationUpdatedDelegateHandle);
+			MaybeWebApplication->OnNotificationCounts.Remove(NotificationCountsDelegateHandle);
+		}
+		ConversationUpdatedDelegateHandle.Reset();
+		NotificationCountsDelegateHandle.Reset();
+		MaybeWebApplication = WebApplication;
+		if (MaybeWebApplication.IsValid())
+		{
+			ConversationUpdatedDelegateHandle = MaybeWebApplication->OnConversationUpdated.AddSP(this, &SAIAssistantWebBrowser::HandleConversationUpdated);
+			NotificationCountsDelegateHandle = MaybeWebApplication->OnNotificationCounts.AddSP(this, &SAIAssistantWebBrowser::HandleNotificationCounts);
+			TellCurrentHostActive();
+			// A newly bound web application has reported nothing yet. Navigations reuse the
+			// instance and are handled in OnBeforeNavigation instead.
+			ResetNotificationsFrontendState();
+		}
+	}
+	// After the lock is released, because a listener can select a conversation.
+	if (bReplaced)
+	{
+		OnWebApplicationReplaced.Broadcast();
+	}
+}
+
+bool SAIAssistantWebBrowser::IsCurrentWebApplication(const FWebApplication& WebApplication) const
+{
+	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+	return MaybeWebApplication.Get() == &WebApplication;
+}
+
+void SAIAssistantWebBrowser::ResetNotificationsFrontendState()
+{
+	if (!ConversationNotifications.IsValid())
+	{
+		return;
+	}
+	if (IsInGameThread())
+	{
+		ConversationNotifications->Reset();
+		return;
+	}
+	AsyncTask(
+		ENamedThreads::GameThread,
+		[WeakNotifications = TWeakPtr<FConversationNotifications>(ConversationNotifications)]()
+		{
+			if (const TSharedPtr<FConversationNotifications> Notifications = WeakNotifications.Pin())
+			{
+				Notifications->Reset();
+			}
+		});
+}
+
+void SAIAssistantWebBrowser::HandleConversationUpdated(FWebApplication& WebApplication, const FConversationUpdateEvent& Event)
+{
+	// A replaced instance can still report while something holds it; only the current one is forwarded.
+	if (IsCurrentWebApplication(WebApplication))
+	{
+		OnConversationUpdated.Broadcast(Event);
+	}
+}
+
+void SAIAssistantWebBrowser::HandleNotificationCounts(
+	FWebApplication& WebApplication, int32 UnreadConversationCount, int32 AttentionConversationCount)
+{
+	if (ConversationNotifications.IsValid() && IsCurrentWebApplication(WebApplication))
+	{
+		ConversationNotifications->SetCounts(UnreadConversationCount, AttentionConversationCount);
+	}
+}
+
+TSharedPtr<FWebApplication> SAIAssistantWebBrowser::CreateWebApplication()
+{
+	// Read the file again, so a reconnect picks up a changed configuration.
+	const TSharedPtr<const FConfig> Config = CurrentConfig->Load();
 	FString DevOptionsRawJson = Config.IsValid() ? Config->DevOptionsRawJson : FString();
-	return MakeShared<FWebApplication>(
-		FWebApplication::CreateWebApiFactory(Executor, Binder, OnPreExit),
-		DevOptionsRawJson);
+	// Use the same configuration snapshot for process creation, navigation restrictions and the page URL.
+	FWebHostServices ApplicationHostServices = HostServices;
+	AgentProcessBridgeConfig.Reset();
+	if (Config.IsValid() && IsAgentProcessHostEnabled(*Config))
+	{
+		AgentProcessBridgeConfig = Config;
+		ApplicationHostServices.CreateAgentProcessHost = FWebApplication::CreateAgentProcessHostFactory(
+			*JavaScriptBridge, *JavaScriptBridge, *Config, CurrentConfig->OnPreExit(),
+			HostServices.FindEditorMcpServers);
+	}
+	return FWebApplication::Create(
+		FWebApplication::CreateWebApiFactory(*JavaScriptBridge, *JavaScriptBridge, CurrentConfig->OnPreExit()),
+		DevOptionsRawJson,
+		MoveTemp(ApplicationHostServices));
+}
+
+TSharedPtr<const FConfig> SAIAssistantWebBrowser::GetAgentProcessBridgeConfig() const
+{
+	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+	return AgentProcessBridgeConfig;
 }
 
 void SAIAssistantWebBrowser::EnsureWebApplication()
@@ -275,10 +564,20 @@ bool SAIAssistantWebBrowser::WithWebApplication(
 	bool bCheckUsingWebApplicationIsCalled) const
 {
 	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
-	bool bIsExiting = CurrentConfig->IsExiting();
+	// Construct verifies a configuration; only an unconstructed browser, as in the unit tests, has none.
+	const bool bIsExiting = CurrentConfig.IsValid() && CurrentConfig->IsExiting();
 	if (bIsExiting || !MaybeWebApplication.IsValid())
 	{
+#if UE59_COMPAT
+		// UE59 compat: fail softly. A headless agent editor (-nullrhi) has no web application, and asserting here took
+		// the editor down (b5 gate, EndToEnd under -nullrhi).
+		if (bCheckUsingWebApplicationIsCalled && !bIsExiting)
+		{
+			UE_LOGF(LogAIAssistant, Warning, "The AI Assistant web application is not available (no web browser in this process); the call was not made.");
+		}
+#else
 		check(!bCheckUsingWebApplicationIsCalled || bIsExiting);
+#endif
 		return false;
 	}
 	UsingWebApplication(MaybeWebApplication.ToSharedRef());
@@ -310,24 +609,6 @@ void SAIAssistantWebBrowser::LoadUrl(const FString& Url, EOpenBrowserMode Mode) 
 	}
 }
 
-void SAIAssistantWebBrowser::ExecuteJavaScript(const FString& JavaScript)
-{
-	check(WebBrowserWidget);
-	WebBrowserWidget->ExecuteJavascript(JavaScript);
-}
-
-void SAIAssistantWebBrowser::BindUObject(const FString& Name, UObject* Object, bool bIsPermanent)
-{
-	check(WebBrowserWidget);
-	WebBrowserWidget->BindUObject(Name, Object, bIsPermanent);
-}
-
-void SAIAssistantWebBrowser::UnbindUObject(const FString& Name, UObject* Object, bool bIsPermanent)
-{
-	check(WebBrowserWidget);
-	WebBrowserWidget->UnbindUObject(Name, Object, bIsPermanent);
-}
-
 FReply SAIAssistantWebBrowser::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return FReply::Handled();
@@ -338,17 +619,82 @@ FReply SAIAssistantWebBrowser::OnKeyUp(const FGeometry& MyGeometry, const FKeyEv
 	return FReply::Handled();
 }
 
+FReply SAIAssistantWebBrowser::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (!HostServices.GetDroppedAssets)
+	{
+		return FReply::Unhandled();
+	}
+	return HostServices.GetDroppedAssets(DragDropEvent).IsSet() ? FReply::Handled() : FReply::Unhandled();
+}
+
+FReply SAIAssistantWebBrowser::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (!HostServices.GetDroppedAssets)
+	{
+		return FReply::Unhandled();
+	}
+	TOptional<TArray<FAssistantAssetRef>> Assets = HostServices.GetDroppedAssets(DragDropEvent);
+	if (!Assets.IsSet() || Assets->IsEmpty())
+	{
+		return FReply::Unhandled();
+	}
+	// Do not claim the drop unless the payload reached the frontend.
+	bool bDispatched = false;
+	WithWebApplication([&Assets, &bDispatched](TSharedRef<FWebApplication> WebApplication) { bDispatched = WebApplication->DispatchAssetsDropped(*Assets); }, false);
+	if (!bDispatched)
+	{
+		UE_LOGF(LogAIAssistant, Warning, "Discarded %d dropped asset(s): the assistant web application is not ready", Assets->Num());
+		return FReply::Unhandled();
+	}
+	return FReply::Handled();
+}
+
 void SAIAssistantWebBrowser::StartPageLoadTimer()
 {
-	float LoadTimeoutInSeconds = ResetPageLoadTimer(true).NextLoadTimeoutInSeconds();
+	PageLoadTimeoutSeconds = ResetPageLoadTimer(true).NextLoadTimeoutInSeconds();
+	PageLoadElapsedSeconds = 0.0f;
 	PageLoadTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
 		TEXT("AI assistant page load timer"),
-		LoadTimeoutInSeconds,
-		[this](float UnusedDeltaTime) -> bool
+		0.0f,
+		[this](float DeltaTime) -> bool
 		{
-			OnPageLoadError();
-			return false;
+			return TickPageLoadTimer(DeltaTime);
 		});
+}
+
+bool SAIAssistantWebBrowser::TickPageLoadTimer(float DeltaTime)
+{
+	if (PageLoadState.load() == EPageLoadState::Loaded)
+	{
+		FWebApplication::ELoadState ApplicationLoadState = FWebApplication::ELoadState::NotLoaded;
+		WithWebApplication([&ApplicationLoadState](TSharedRef<FWebApplication> WebApplication)
+		{
+			ApplicationLoadState = WebApplication->GetLoadState();
+		}, false);
+		if (ApplicationLoadState == FWebApplication::ELoadState::Complete)
+		{
+			ResetPageLoadTimer();
+			return false;
+		}
+		if (ApplicationLoadState == FWebApplication::ELoadState::Error)
+		{
+			// A failed web application shows the connection widget's Reconnect button, so the page is not reloaded.
+			StopPageLoadTimer();
+			return false;
+		}
+	}
+	PageLoadElapsedSeconds += FMath::Min(DeltaTime, MaximumCreditedPageLoadTickSeconds);
+	if (PageLoadElapsedSeconds < PageLoadTimeoutSeconds)
+	{
+		return true;
+	}
+	if (PageLoadState.load() == EPageLoadState::Loaded)
+	{
+		UE_LOGF(LogAIAssistant, Warning, "The page loaded, but the assistant did not report ready within %.1f seconds", PageLoadTimeoutSeconds);
+	}
+	OnPageLoadError(/*bTimedOut=*/true);
+	return false;
 }
 
 void SAIAssistantWebBrowser::StopPageLoadTimer()
@@ -374,11 +720,240 @@ SAIAssistantWebBrowser::FLoadTimeout& SAIAssistantWebBrowser::ResetPageLoadTimer
 
 void SAIAssistantWebBrowser::CreateConversation()
 {
+	{
+		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+		DesiredConversationId.Reset();
+		ResetDesiredConversationSelectionAttempt();
+	}
 	WithWebApplication(
 		[](TSharedRef<FWebApplication> WebApplication) -> void
 		{
 			WebApplication->CreateConversation();
 		});
+}
+
+TFuture<TValueOrError<FConversation, FString>> SAIAssistantWebBrowser::GetConversation(const FConversationId& ConversationId) const
+{
+	TSharedRef<TPromise<TValueOrError<FConversation, FString>>> Promise = MakeShared<TPromise<TValueOrError<FConversation, FString>>>();
+	TFuture<TValueOrError<FConversation, FString>> Future = Promise->GetFuture();
+	const bool bCalled = WithWebApplication([Promise, ConversationId](TSharedRef<FWebApplication> WebApplication)
+	{
+		WebApplication->GetConversation(ConversationId).Next([Promise](TValueOrError<FConversation, FString> Result)
+		{
+			Promise->SetValue(MoveTemp(Result));
+		});
+	}, false);
+	if (!bCalled)
+	{
+		Promise->SetValue(MakeError(FString(TEXT("AI Assistant is not available"))));
+	}
+	return Future;
+}
+
+bool SAIAssistantWebBrowser::IsWebApplicationFailed() const
+{
+	bool bWebApplicationFailed = false;
+	WithWebApplication([&bWebApplicationFailed](TSharedRef<FWebApplication> WebApplication)
+	{
+		bWebApplicationFailed = WebApplication->GetLoadState() == FWebApplication::ELoadState::Error;
+	}, false);
+	return bWebApplicationFailed;
+}
+
+void SAIAssistantWebBrowser::ReconnectIfWebApplicationFailed()
+{
+	if (!IsWebApplicationFailed() || !WebConnectionWidget.IsValid())
+	{
+		return;
+	}
+	UE_LOGF(LogAIAssistant, Display, "The web application failed. Reconnecting web connection widget");
+	// The same steps as OnPageLoadError. StartReconnecting does nothing while the widget is connected, so it is
+	// disconnected first. Its reconnect handler runs before it returns.
+	WebConnectionWidget->Disconnect();
+	WebConnectionWidget->StartReconnecting();
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void SAIAssistantWebBrowser::SetUpWebConnectionWidget(TFunction<void()>&& OnReconnect, bool bUseReconnectingTicker)
+{
+	// Construct makes the connection widget that its widget switcher shows, so this is only for a browser without one.
+	check(!WebConnectionWidget.IsValid());
+	// The connection state binding of the widget that Construct makes, with the test's reconnect handler.
+	SAssignNew(WebConnectionWidget, SAIAssistantWebConnectionWidget)
+		.bUseReconnectingTicker(bUseReconnectingTicker)
+		.OnRequestConnectionState([this]() -> SAIAssistantWebConnectionWidget::EConnectionState
+			{
+				switch (GetConnectionState())
+				{
+				case EConnectionState::Connected:
+					return SAIAssistantWebConnectionWidget::EConnectionState::Connected;
+				case EConnectionState::Disconnected:
+					return SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
+				case EConnectionState::Reconnecting:
+					return SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
+				}
+				checkNoEntry();
+				return SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
+			})
+		.OnReconnect_Lambda(MoveTemp(OnReconnect));
+}
+#endif
+
+bool SAIAssistantWebBrowser::IsShowingConnectionState() const
+{
+	// A web application can fail after the page loaded, without a page load error that disconnects the connection widget.
+	// The widget is shown then too, and its Reconnect button starts from the lost connection that the widget requests.
+	return WebConnectionWidget.IsValid() && (WebConnectionWidget->GetConnectionState() != SAIAssistantWebConnectionWidget::EConnectionState::Connected || IsWebApplicationFailed());
+}
+
+void SAIAssistantWebBrowser::SelectConversation(const FConversationId& ConversationId)
+{
+	{
+		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+		DesiredConversationId = ConversationId;
+		ResetDesiredConversationSelectionAttempt();
+	}
+	TrySelectDesiredConversation();
+}
+
+void SAIAssistantWebBrowser::ResetDesiredConversationSelectionAttempt()
+{
+	++DesiredConversationGeneration;
+	DesiredConversationSelectionFailureCount = 0;
+	bDesiredConversationSelectionPending = false;
+	bDesiredConversationRetryScheduled = false;
+}
+
+void SAIAssistantWebBrowser::TrySelectDesiredConversation()
+{
+	FConversationId ConversationId;
+	uint64 SelectionGeneration = 0;
+	{
+		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+		if (!DesiredConversationId.IsSet() || bDesiredConversationSelectionPending || bDesiredConversationRetryScheduled)
+		{
+			return;
+		}
+		ConversationId = DesiredConversationId.GetValue();
+		SelectionGeneration = DesiredConversationGeneration;
+		bDesiredConversationSelectionPending = true;
+	}
+	const TWeakPtr<SAIAssistantWebBrowser> WeakThis = StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared());
+	if (!RequestConversationSelection(ConversationId, [WeakThis, ConversationId, SelectionGeneration](bool bSucceeded, FString ErrorMessage) { if (const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin()) { if (This->HandleDesiredConversationSelection(SelectionGeneration, bSucceeded, ErrorMessage)) { This->NavigateToSelectedConversation(SelectionGeneration, ConversationId); } } }))
+	{
+		HandleDesiredConversationSelection(SelectionGeneration, false, TEXT("Web application unavailable"));
+	}
+}
+
+bool SAIAssistantWebBrowser::RequestConversationSelection(const FConversationId& ConversationId, TFunction<void(bool, FString)> OnComplete)
+{
+	const TSharedRef<TFunction<void(bool, FString)>> SharedOnComplete = MakeShared<TFunction<void(bool, FString)>>(MoveTemp(OnComplete));
+	return WithWebApplication([ConversationId, SharedOnComplete](TSharedRef<FWebApplication> WebApplication) { WebApplication->SelectConversation(ConversationId).Next([SharedOnComplete](TValueOrError<void, FString> Result) { AsyncTask(ENamedThreads::GameThread, [SharedOnComplete, bSucceeded = Result.HasValue(), ErrorMessage = Result.HasError() ? Result.GetError() : FString()]() { (*SharedOnComplete)(bSucceeded, ErrorMessage); }); }); }, false);
+}
+
+bool SAIAssistantWebBrowser::HandleDesiredConversationSelection(uint64 SelectionGeneration, bool bSucceeded, const FString& ErrorMessage)
+{
+	float RetryDelay = 0.0f;
+	TOptional<FConversationId> FailedConversationId;
+	TOptional<FConversationId> RetryingConversationId;
+	int32 FailureCount = 0;
+	{
+		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+		if (SelectionGeneration != DesiredConversationGeneration)
+		{
+			return false;
+		}
+		bDesiredConversationSelectionPending = false;
+		if (bSucceeded)
+		{
+			DesiredConversationId.Reset();
+			return true;
+		}
+		if (bDesiredConversationRetryScheduled)
+		{
+			return false;
+		}
+		FailureCount = ++DesiredConversationSelectionFailureCount;
+		if (FailureCount >= MaximumConversationSelectionAttempts)
+		{
+			FailedConversationId = DesiredConversationId;
+			DesiredConversationId.Reset();
+		}
+		else
+		{
+			RetryingConversationId = DesiredConversationId;
+			bDesiredConversationRetryScheduled = true;
+			RetryDelay = GetConversationSelectionRetryDelay(FailureCount);
+		}
+	}
+	if (FailedConversationId.IsSet())
+	{
+		UE_LOGF(LogAIAssistant, Warning, "Failed to restore conversation '%ls' after %d attempts: %ls", *FailedConversationId->Id, FailureCount, *ErrorMessage);
+		OnConversationSelectionFailed.Broadcast(FailedConversationId.GetValue(), ErrorMessage);
+		return false;
+	}
+	UE_LOGF(LogAIAssistant, Verbose, "Failed to restore conversation '%ls' on attempt %d of %d: %ls. Retrying in %.2f seconds", *RetryingConversationId->Id, FailureCount, MaximumConversationSelectionAttempts, *ErrorMessage, RetryDelay);
+	const TWeakPtr<SAIAssistantWebBrowser> WeakThis = StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared());
+	FTickerDelegate Retry = FTickerDelegate::CreateLambda([WeakThis, SelectionGeneration](float) { const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin(); if (!This.IsValid()) { return false; } { UE::TUniqueLock WebApplicationLock(This->WebApplicationMutex); if (SelectionGeneration != This->DesiredConversationGeneration) { return false; } This->bDesiredConversationRetryScheduled = false; } This->TrySelectDesiredConversation(); return false; });
+#if WITH_DEV_AUTOMATION_TESTS
+	ScheduleConversationSelectionRetryForTesting(MoveTemp(Retry), RetryDelay);
+#else
+	FTSTicker::GetCoreTicker().AddTicker(MoveTemp(Retry), RetryDelay);
+#endif
+	return false;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void SAIAssistantWebBrowser::ScheduleConversationSelectionRetryForTesting(FTickerDelegate Retry, float RetryDelay)
+{
+	FTSTicker::GetCoreTicker().AddTicker(MoveTemp(Retry), RetryDelay);
+}
+#endif
+
+void SAIAssistantWebBrowser::NavigateToSelectedConversation(uint64 SelectionGeneration, const FConversationId& ConversationId)
+{
+	const auto IsCurrentSelection = [this, SelectionGeneration]()
+	{
+		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+		return SelectionGeneration == DesiredConversationGeneration;
+	};
+	if (!IsCurrentSelection())
+	{
+		return;
+	}
+	// The event follows the route change, so a listener never shows the page before the change is sent.
+	// The page applies the change asynchronously, so this does not report that the conversation is rendered.
+	NavigateToConversation(ConversationId);
+	// A newer selection or a web application reset during the route change replaces this one.
+	if (!IsCurrentSelection())
+	{
+		return;
+	}
+	OnConversationSelectionSucceeded.Broadcast(ConversationId);
+}
+
+void SAIAssistantWebBrowser::NavigateToConversation(const FConversationId& ConversationId)
+{
+	// Newer pages navigate to the conversation themselves, in lower case. Pushing it again would start a second navigation
+	// and add a history entry, so the push is kept only for pages that have not navigated.
+	JavaScriptBridge->ExecuteJavaScript(FString::Printf(TEXT(R"js(
+(() => {
+  const segment = '%s';
+  const path = window.location.pathname;
+  const current = path.match(/\/conversations\/([^/]+)\/?$/);
+  if (current && (current[1] === segment || current[1] === segment.toLowerCase())) {
+    return;
+  }
+  const basePath = (current ? path.slice(0, current.index) : path).replace(/\/$/, '');
+  window.history.pushState({}, '', `${basePath}/conversations/${segment}`);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+})();
+)js"), *GetConversationRouteSegment(ConversationId)));
+}
+
+FString SAIAssistantWebBrowser::GetConversationRouteSegment(const FConversationId& ConversationId)
+{
+	return FPlatformHttp::UrlEncode(ConversationId.Id);
 }
 
 void SAIAssistantWebBrowser::AddUserMessageToConversation(
@@ -392,22 +967,75 @@ void SAIAssistantWebBrowser::AddUserMessageToConversation(
 		});
 }
 
-SAIAssistantWebConnectionWidget::EConnectionState SAIAssistantWebBrowser::GetConnectionState() const
+void SAIAssistantWebBrowser::TellHostActive(bool bActive)
 {
-	SAIAssistantWebConnectionWidget::EConnectionState ConnectionState =
-		SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
-	switch (PageLoadState)
+	if (!ConversationNotifications.IsValid())
+	{
+		return;
+	}
+	if (!IsInGameThread())
+	{
+		// A web application can first be set off the game thread.
+		AsyncTask(
+			ENamedThreads::GameThread,
+			[WeakThis = TWeakPtr<SAIAssistantWebBrowser>(
+				StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared())), bActive]()
+			{
+				if (const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin())
+				{
+					This->TellHostActive(bActive);
+				}
+			});
+		return;
+	}
+	WithWebApplication(
+		[bActive](TSharedRef<FWebApplication> WebApplication) -> void
+		{
+			WebApplication->SetHostActive(bActive);
+		},
+		/*bCheckUsingWebApplicationIsCalled*/ false);
+}
+
+void SAIAssistantWebBrowser::TellCurrentHostActive()
+{
+	if (!IsInGameThread())
+	{
+		// Slate is read only on the game thread. A web application can first be set off it.
+		AsyncTask(
+			ENamedThreads::GameThread,
+			[WeakThis = TWeakPtr<SAIAssistantWebBrowser>(
+				StaticCastSharedRef<SAIAssistantWebBrowser>(AsShared()))]()
+			{
+				if (const TSharedPtr<SAIAssistantWebBrowser> This = WeakThis.Pin())
+				{
+					This->TellCurrentHostActive();
+				}
+			});
+		return;
+	}
+	TellHostActive(FSlateApplication::IsInitialized() && FSlateApplication::Get().IsActive());
+}
+
+void SAIAssistantWebBrowser::HandleApplicationActivationChanged(bool bIsActive)
+{
+	TellHostActive(bIsActive);
+}
+
+SAIAssistantWebBrowser::EConnectionState SAIAssistantWebBrowser::GetConnectionState() const
+{
+	EConnectionState ConnectionState = EConnectionState::Reconnecting;
+	switch (PageLoadState.load())
 	{
 	case EPageLoadState::Loading:
-		ConnectionState = SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
+		ConnectionState = EConnectionState::Reconnecting;
 		break;
 	case EPageLoadState::Loaded:
-		ConnectionState = SAIAssistantWebConnectionWidget::EConnectionState::Connected;
+		ConnectionState = EConnectionState::Connected;
 		break;
 	case EPageLoadState::NotLoaded:
 		[[fallthrough]];
 	case EPageLoadState::Error:
-		ConnectionState = SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
+		ConnectionState = EConnectionState::Disconnected;
 		break;
 	}
 	WithWebApplication(
@@ -419,12 +1047,10 @@ SAIAssistantWebConnectionWidget::EConnectionState SAIAssistantWebBrowser::GetCon
 				// Report the page load state.
 				break;
 			case FWebApplication::ELoadState::Error:
-				ConnectionState =
-					SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
+				ConnectionState = EConnectionState::Disconnected;
 				break;
 			case FWebApplication::ELoadState::Complete:
-				ConnectionState =
-					SAIAssistantWebConnectionWidget::EConnectionState::Connected;
+				ConnectionState = EConnectionState::Connected;
 				break;
 			}
 		},

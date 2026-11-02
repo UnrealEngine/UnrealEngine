@@ -15,7 +15,6 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/MetaData.h"
 #include "UObject/ObjectSaveContext.h"
-#include "UObject/ConstructorHelpers.h"
 #include "UObject/SavePackage.h"
 #include "Application/ThrottleManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -37,6 +36,8 @@
 #include "ActorFactories/ActorFactoryCylinderVolume.h"
 #include "ActorFactories/ActorFactorySphereVolume.h"
 #include "Engine/Font.h"
+#include "EngineFontServices.h"
+#include "Templates/Function.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/BrushBuilder.h"
 #include "Builders/CubeBuilder.h"
@@ -306,6 +307,8 @@ namespace PrivateEditorSelection
 static USelection* GActorSelection = nullptr;
 static USelection* GComponentSelection = nullptr;
 static USelection* GObjectSelection = nullptr;
+// Set once DestroySelectionSets has run, so a late getter call returns null rather than re-creating the sets
+static bool bSelectionSetsDestroyed = false;
 
 void InitSelectionSets()
 {
@@ -336,11 +339,23 @@ void InitSelectionSets()
 	};
 }
 
+// Create the selection sets on first use, so headless editors that never select (UnrealConsole) don't need them
+// created up front, at the cost of a branch in each GetSelected* function. Not after DestroySelectionSets: shutdown
+// may be past the UObject system, and nothing would tear new sets down again.
+void EnsureSelectionSets()
+{
+	if (!GActorSelection && !bSelectionSetsDestroyed)
+	{
+		InitSelectionSets();
+	}
+}
+
 void DestroySelectionSets()
 {
-	// We may be destroyed after the UObject system has already shutdown, 
-	// which would mean that these instances will be garbage
-	if (UObjectInitialized())
+	// We may be destroyed after the UObject system has already shutdown, which would mean that these instances 
+	// will be garbage - we may also be called without InitSelectionSets() having been called, so check one of the 
+	// pointers that is set up in InitSelectionSets()
+	if (UObjectInitialized() && GActorSelection != nullptr)
 	{
 		GActorSelection->RemoveFromRoot();
 		GComponentSelection->RemoveFromRoot();
@@ -362,6 +377,7 @@ void DestroySelectionSets()
 	GActorSelection = nullptr;
 	GComponentSelection = nullptr;
 	GObjectSelection = nullptr;
+	bSelectionSetsDestroyed = true;
 }
 
 } // namespace PrivateEditorSelection
@@ -575,37 +591,6 @@ UEditorEngine* GEditor = nullptr;
 UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	if (!IsRunningCommandlet() && !IsRunningDedicatedServer())
-	{
-		// Structure to hold one-time initialization
-		struct FConstructorStatics
-		{
-			ConstructorHelpers::FObjectFinder<UTexture2D> BadTexture;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorCubeMesh;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorSphereMesh;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorPlaneMesh;
-			ConstructorHelpers::FObjectFinder<UStaticMesh> EditorCylinderMesh;
-			ConstructorHelpers::FObjectFinder<UFont> SmallFont;
-			FConstructorStatics()
-				: BadTexture(TEXT("/Engine/EditorResources/Bad"))
-				, EditorCubeMesh(TEXT("/Engine/EditorMeshes/EditorCube"))
-				, EditorSphereMesh(TEXT("/Engine/EditorMeshes/EditorSphere"))
-				, EditorPlaneMesh(TEXT("/Engine/EditorMeshes/EditorPlane"))
-				, EditorCylinderMesh(TEXT("/Engine/EditorMeshes/EditorCylinder"))
-				, SmallFont(TEXT("/Engine/EngineFonts/Roboto"))
-			{
-			}
-		};
-		static FConstructorStatics ConstructorStatics;
-
-		Bad = ConstructorStatics.BadTexture.Object;
-		EditorCube = ConstructorStatics.EditorCubeMesh.Object;
-		EditorSphere = ConstructorStatics.EditorSphereMesh.Object;
-		EditorPlane = ConstructorStatics.EditorPlaneMesh.Object;
-		EditorCylinder = ConstructorStatics.EditorCylinderMesh.Object;
-		EditorFont = ConstructorStatics.SmallFont.Object;
-	}
-
 	DetailMode = DM_MAX;
 	CurrentPlayWorldDestination = -1;
 	bIsRebuildingAlteredBSP = false;
@@ -725,6 +710,53 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 #endif
 }
 
+namespace UE::EditorEngine::Private
+{
+	/** Returns null while the asset can't be used, rather than handing out something that would fail when used */
+	template <typename AssetType>
+	AssetType* LoadOnFirstUse(TObjectPtr<AssetType>& LoadedAsset, bool& bTriedLoading, const TCHAR* AssetPath, TFunctionRef<bool()> CanBeUsed)
+	{
+		if (!ensureMsgf(IsInGameThread(), TEXT("%s must be loaded on the game thread"), AssetPath))
+		{
+			return nullptr;
+		}
+
+		if (!CanBeUsed())
+		{
+			return nullptr;
+		}
+
+		if (!bTriedLoading)
+		{
+			bTriedLoading = true;
+			LoadedAsset = LoadObject<AssetType>(nullptr, AssetPath);
+		}
+		return LoadedAsset;
+	}
+}
+
+UTexture2D* UEditorEngine::GetBadTexture()
+{
+	UEditorEngine* DefaultEditorEngine = GetMutableDefault<UEditorEngine>();
+	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedBadTexture, DefaultEditorEngine->bTriedLoadingBadTexture, TEXT("/Engine/EditorResources/Bad.Bad"),
+		[]()
+		{
+			return FApp::CanEverRender();
+		});
+}
+
+UFont* UEditorEngine::GetEditorFont()
+{
+	UEditorEngine* DefaultEditorEngine = GetMutableDefault<UEditorEngine>();
+	// The font is runtime-cached, so measuring or drawing it needs the Slate font cache. Commandlets and the
+	// UnrealConsole host have no Slate renderer, so there it would measure as zero width or fail outright.
+	return UE::EditorEngine::Private::LoadOnFirstUse(DefaultEditorEngine->LoadedEditorFont, DefaultEditorEngine->bTriedLoadingEditorFont, TEXT("/Engine/EngineFonts/Roboto.Roboto"),
+		[]()
+		{
+			return FEngineFontServices::IsInitialized() && FEngineFontServices::Get().GetFontCache().IsValid();
+		});
+}
+
 
 int32 UEditorEngine::GetSelectedActorCount() const
 {
@@ -740,6 +772,7 @@ int32 UEditorEngine::GetSelectedActorCount() const
 
 USelection* UEditorEngine::GetSelectedActors() const
 {
+	PrivateEditorSelection::EnsureSelectionSets();
 	return PrivateEditorSelection::GActorSelection;
 }
 
@@ -790,11 +823,13 @@ FSelectedEditableComponentIterator UEditorEngine::GetSelectedEditableComponentIt
 
 USelection* UEditorEngine::GetSelectedComponents() const
 {
+	PrivateEditorSelection::EnsureSelectionSets();
 	return PrivateEditorSelection::GComponentSelection;
 }
 
 USelection* UEditorEngine::GetSelectedObjects() const
 {
+	PrivateEditorSelection::EnsureSelectionSets();
 	return PrivateEditorSelection::GObjectSelection;
 }
 
@@ -983,8 +1018,10 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 	// Call base.
 	UEngine::Init(InEngineLoop);
 
-	// Create selection sets.
-	PrivateEditorSelection::InitSelectionSets();
+	// Create selection sets, unless something during init already asked for them. This is the editor's own creation
+	// point, so it also applies to an editor engine created after a previous one destroyed them.
+	PrivateEditorSelection::bSelectionSetsDestroyed = false;
+	PrivateEditorSelection::EnsureSelectionSets();
 
 	// Set slate options
 	FMultiBoxSettings::UseSmallToolBarIcons = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&GetSmallToolBarIcons));
@@ -5034,12 +5071,16 @@ void UEditorEngine::OnPostSaveWorld(UWorld* World, FObjectPostSaveContext Object
 
 					WorldPackage->SetDirtyFlag(false);
 
-					// Update the editor's MRU level list if we were asked to do that for this level
-					IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
-
-					if ( MainFrameModule.GetMRUFavoritesList() )
+					// Update the editor's MRU level list if we were asked to do that for this level. The list belongs to the
+					// main frame, which is UI, so skip it where editor UI isn't brought up (e.g. UnrealConsole).
+					if (FSlateApplication::ShouldInitializeEditorUI())
 					{
-						MainFrameModule.GetMRUFavoritesList()->AddMRUItem(WorldPackage->GetName());
+						IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
+
+						if ( MainFrameModule.GetMRUFavoritesList() )
+						{
+							MainFrameModule.GetMRUFavoritesList()->AddMRUItem(WorldPackage->GetName());
+						}
 					}
 
 					FEditorDirectories::Get().SetLastDirectory(ELastDirectory::UNR, FPaths::GetPath(Filename)); // Save path as default for next time.

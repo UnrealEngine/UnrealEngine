@@ -6,7 +6,7 @@
 #include "Dom/JsonValue.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetRegistry/ToolCallAsyncResultJson.h"
+#include "AsyncFunctionResult/AsyncFunctionResultJson.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "GpuProfilerToolset.generated.h"
@@ -17,7 +17,7 @@
  * Children?} pass nodes.
  */
 UCLASS(BlueprintType, MinimalAPI)
-class UGpuProfileResult : public UToolCallAsyncResultJson
+class UGpuProfileResult : public UAsyncFunctionResultJson
 {
 	GENERATED_BODY()
 
@@ -45,7 +45,7 @@ public:
 	 * @return Async result that completes with the captured tree, or an empty
 	 *         array if GPU profiling isn't compiled in.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GpuProfilerToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "GpuProfilerToolset")
 	static UGpuProfileResult* TriggerGPUProfile(float MinInclusiveMs = 0.05f);
 
 	/**

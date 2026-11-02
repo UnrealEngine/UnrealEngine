@@ -3395,6 +3395,18 @@ struct FCoreUObjectDelegates
 	static COREUOBJECT_API FOnEndLoadPackage OnEndLoadPackage;
 #endif // WITH_EDITOR || UE_ENABLE_ASSET_READ_LOGGER
 
+#if WITH_EDITOR
+	/**
+	 * Called on the game thread when a package loading from its uncooked file imports from a script package
+	 * (/Script/<Module>), before the import resolves, whether or not that package exists yet: a module's classes can be
+	 * registered, because another module links it, without the module having started. Lets a host that starts modules
+	 * after its boot start the module behind the package; if the package exists afterwards, the import uses it.
+	 * Not called for cooked packages.
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnImportScriptPackage, FName /*ScriptPackageName*/);
+	static COREUOBJECT_API FOnImportScriptPackage OnImportScriptPackage;
+#endif // WITH_EDITOR
+
 	/** Callback when a package finishes loading via the async loader. Available in all builds (including shipping).
 	 *  This fires for each package that completes loading, providing the loaded UPackage.
 	 *  Note: This is called from the game thread after the package is fully loaded and post-loaded. */

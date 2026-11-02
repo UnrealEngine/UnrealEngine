@@ -2561,7 +2561,7 @@ void FMaterialEditor::DrawMessages( FViewport* InViewport, FCanvas* Canvas )
 		const FColor PreviewColor( 70,100,200 );
 		const FColor FontColor( 255,255,128 );
 
-		UFont* FontToUse = GEditor->EditorFont;
+		UFont* FontToUse = UEditorEngine::GetEditorFont();
 
 		Canvas->DrawTile(  0.0f, 0.0f, TileSize.X, TileSize.Y, 0.0f, 0.0f, 0.0f, 0.0f, PreviewColor );
 

@@ -10,6 +10,7 @@
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
@@ -36,7 +37,8 @@ namespace UE::ToolsetRegistry
 		using FFunctionInputParamsJson = TVariant<TSharedPtr<FJsonObject>, FString>;
 		
 		/**
-		 * Create with a UFunction on a UObject instance. 
+		 * Create with a UFunction on a UObject instance.
+		 * A tool baked as taking an instance argument runs on the object that argument names instead.
 		* @param InInstanceObject UObject containing the function.
 		 * @param InFunction UFunction contained in the UObject.
 		 * @param InToolEntry Baked metadata for this tool (schema, world-context, defaults).
@@ -65,16 +67,21 @@ namespace UE::ToolsetRegistry
 		 *   params, then this must be supplied with JSON that provides those required params.
 		 *   Otherwise, an error will result. If the function this class was initialized with has
 		 *   no required params, then this does not need to be supplied.
+		 * @param ExceptionHandler Optional handler capturing script errors raised during the call.
+		 *   Reliable only for work done on the game thread: errors raised by a tool that continues
+		 *   on a worker thread are not captured correctly.
+		 * @param Context Optional per-call context.
 		 * @return Tool call result future. (See above). When tool result does not have an error -
- 		 *   Returned objects will either be (1) the object itself, or (2) a value named 
- 		 *   'returnValue' inside an object. And this may be null JSON value if (1) function 
+ 		 *   Returned objects will either be (1) the object itself, or (2) a value named
+ 		 *   'returnValue' inside an object. And this may be null JSON value if (1) function
 		 *   does not return a value, or (2) if function does return a value and that return
 		 *   value is null.
 		 */
 		TFuture<FJsonValueOrError> Execute(
-			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson = 
+			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson =
 			TOptional<FFunctionInputParamsJson>(),
-			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler = nullptr) const;
+			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler = nullptr,
+			FToolCallContext Context = {}) const;
 
 		/**
 		 * Returns the wrapped UFunction, or nullptr if it has been destroyed or
@@ -98,6 +105,11 @@ namespace UE::ToolsetRegistry
 		// MaybeSetWorldContextPropertyInFrameMemory for the fallback convention.
 		FName WorldContextParamName;
 
+		// Whether each call runs on the object its "instance" argument names instead of InstanceObject.
+		bool bTakesInstanceArgument = false;
+
+		// Shared with the baked manifest entry this call was created from, so read it and never
+		// write through it.
 		TSharedPtr<FJsonObject> FunctionSchemaJsonObject;
 	};
 }

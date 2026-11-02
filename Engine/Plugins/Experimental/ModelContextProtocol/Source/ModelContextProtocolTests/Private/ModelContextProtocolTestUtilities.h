@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
+#include "ModelContextProtocolServer.h"
+#include "ModelContextProtocolSettings.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -14,10 +17,75 @@
 
 namespace UE::ModelContextProtocol::Tests
 {
-	inline FString GetTestBaseUrl()
+	/**
+	 * RAII helper that guarantees an MCP server is running for the duration of a test spec.
+	 *
+	 * If a server is already running (interactive editor with auto-start, or another spec left
+	 * one up), the guard reuses it - no-op start, no-op stop. Live editor MCP sessions are
+	 * preserved across test runs. If nothing is running (CI cold start), the guard calls
+	 * Module->StartServer with the configured port and URL path
+	 * (UE::ModelContextProtocol::GetServerPortNumber / GetServerUrlPath) and tears it down on
+	 * destruction.
+	 *
+	 * The live server URL is captured at construction and exposed via GetUrl(), so consumers
+	 * don't need a separate probe-and-cache step. Url is captured once - if a test toggles the
+	 * server lifecycle mid-spec, the cached Url will go stale.
+	 */
+	class FModelContextProtocolServerGuard
 	{
-		return FString::Printf(TEXT("http://127.0.0.1:%d%s"), UE::ModelContextProtocol::DefaultServerPort, UE::ModelContextProtocol::DefaultServerUrlPath);
-	}
+	public:
+		FModelContextProtocolServerGuard()
+		{
+			IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
+			if (!Module)
+			{
+				UE_LOGF(LogModelContextProtocol, Warning, "FModelContextProtocolServerGuard: IModelContextProtocolModule is not loaded; no URL captured.");
+				return;
+			}
+
+			FModelContextProtocolServer* Server = Module->GetServer();
+			if (Server && Server->IsRunning())
+			{
+				Url = Server->GetUrl();
+				UE_LOGF(LogModelContextProtocol, Verbose, "FModelContextProtocolServerGuard: reusing live MCP server at %ls.", *Url);
+				return;
+			}
+
+			Module->StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
+
+			Server = Module->GetServer();
+			if (Server && Server->IsRunning())
+			{
+				bStartedServer = true;
+				Url = Server->GetUrl();
+				UE_LOGF(LogModelContextProtocol, Display, "FModelContextProtocolServerGuard: cold-started MCP server at %ls.", *Url);
+			}
+			else
+			{
+				UE_LOGF(LogModelContextProtocol, Error, "FModelContextProtocolServerGuard: Module->StartServer returned but the server is not running; no URL captured.");
+			}
+		}
+
+		~FModelContextProtocolServerGuard()
+		{
+			if (bStartedServer)
+			{
+				if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+				{
+					Module->StopServer();
+				}
+			}
+		}
+
+		const FString& GetUrl() const { return Url; }
+
+		FModelContextProtocolServerGuard(const FModelContextProtocolServerGuard&) = delete;
+		FModelContextProtocolServerGuard& operator=(const FModelContextProtocolServerGuard&) = delete;
+
+	private:
+		bool bStartedServer = false;
+		FString Url;
+	};
 
 	inline FString JsonObjectToString(const TSharedRef<FJsonObject>& JsonObject)
 	{
@@ -69,7 +137,9 @@ namespace UE::ModelContextProtocol::Tests
 		}
 		FString Content = Response->GetContentAsString();
 		// SSE format: "data: {json}\n\n" — extract only the first data line's payload
-		int32 DataIndex = Content.Find(TEXT("data: "));
+		// Ordinary JSON can contain the SSE prefix inside a tool description.
+		const bool bEventStream = Response->GetContentType().StartsWith(UE::ModelContextProtocol::ContentTypeEventStream, ESearchCase::IgnoreCase);
+		int32 DataIndex = bEventStream ? Content.Find(TEXT("data: ")) : INDEX_NONE;
 		if (DataIndex == INDEX_NONE)
 		{
 			// Not SSE-framed: a single application/json response (non-progress tools/call, or any of

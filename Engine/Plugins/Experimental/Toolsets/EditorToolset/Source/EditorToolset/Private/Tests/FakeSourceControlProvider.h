@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "ISourceControlChangelist.h"
+#include "ISourceControlChangelistState.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlRevision.h"
 #include "ISourceControlState.h"
@@ -72,12 +73,59 @@ namespace UE::EditorToolset::Testing
 	class FFakeSourceControlChangelist : public ISourceControlChangelist
 	{
 	public:
-		explicit FFakeSourceControlChangelist(FString InIdentifier) : Identifier(MoveTemp(InIdentifier)) {}
+		explicit FFakeSourceControlChangelist(FString InIdentifier, bool bInIsDefault = false)
+			: Identifier(MoveTemp(InIdentifier)), bIsDefault(bInIsDefault) {}
 
 		virtual FString GetIdentifier() const override { return Identifier; }
+		virtual bool IsDefault() const override { return bIsDefault; }
 
 	private:
 		FString Identifier;
+		bool bIsDefault;
+	};
+
+	/// A pending changelist the fake provider reports from GetChangelists() and
+	/// GetState(changelists). Register with FFakeSourceControlProvider::AddChangelist.
+	struct FFakeChangelistData
+	{
+		FString Identifier;
+		FString Description;
+		/// False mirrors the default Perforce changelist, whose description can't be saved.
+		bool bSupportsPersistentDescription = true;
+		/// Number of (stub) files the changelist reports. Ignored when Files is set.
+		int32 NumFiles = 1;
+		/// Whether the changelist is the default changelist.
+		bool bIsDefault = false;
+		/// Local paths of the files the changelist holds, each reported as checked out.
+		TArray<FString> Files;
+	};
+
+	/// ISourceControlChangelistState exposing a FFakeChangelistData.
+	class FFakeSourceControlChangelistState : public ISourceControlChangelistState
+	{
+	public:
+		/// bInFilesLoaded false makes the state report no files, as a cached changelist state does before its files are requested.
+		FFakeSourceControlChangelistState(FFakeChangelistData InData, FSourceControlChangelistRef InChangelist, bool bInFilesLoaded)
+			: Data(MoveTemp(InData)), Changelist(MoveTemp(InChangelist)), bFilesLoaded(bInFilesLoaded), TimeStamp(FDateTime::UtcNow()) {}
+
+		virtual FName GetIconName() const override                                                       { return NAME_None; }
+		virtual FName GetSmallIconName() const override                                                  { return NAME_None; }
+		virtual FText GetDisplayText() const override                                                    { return FText::GetEmpty(); }
+		virtual FText GetDescriptionText() const override                                                { return FText::FromString(Data.Description); }
+		virtual bool SupportsPersistentDescription() const override                                      { return Data.bSupportsPersistentDescription; }
+		virtual FText GetDisplayTooltip() const override                                                 { return FText::GetEmpty(); }
+		virtual const FDateTime& GetTimeStamp() const override                                           { return TimeStamp; }
+		virtual const TArray<FSourceControlStateRef> GetFilesStates() const override;
+		virtual int32 GetFilesStatesNum() const override                                                 { return !bFilesLoaded ? 0 : Data.Files.IsEmpty() ? Data.NumFiles : Data.Files.Num(); }
+		virtual const TArray<FSourceControlStateRef> GetShelvedFilesStates() const override              { return {}; }
+		virtual int32 GetShelvedFilesStatesNum() const override                                          { return 0; }
+		virtual FSourceControlChangelistRef GetChangelist() const override                               { return Changelist; }
+
+	private:
+		FFakeChangelistData Data;
+		FSourceControlChangelistRef Changelist;
+		bool bFilesLoaded;
+		FDateTime TimeStamp;
 	};
 
 	/// ISourceControlRevision that exposes a FFakeAssetRevisionData. Only the fields
@@ -196,6 +244,10 @@ namespace UE::EditorToolset::Testing
 		/// dispatches successfully and then fails server-side.
 		bool bAsyncOperationFails = false;
 
+		/// Error messages the fake records on an operation it fails because of bAsyncOperationFails,
+		/// as a provider does with the server's reason. Read back via ISourceControlOperation::GetResultInfo.
+		TArray<FText> FailureErrorMessages;
+
 		/// When true, Execute() returns Failed for synchronous dispatch. Mirrors a
 		/// provider rejecting or failing a synchronous request (e.g. status refresh
 		/// during FetchAssetState).
@@ -209,6 +261,25 @@ namespace UE::EditorToolset::Testing
 		/// fake exercises changelist-using code paths in callers; flip to false
 		/// to exercise the "provider doesn't use changelists" branch.
 		bool bUsesChangelists = true;
+
+		/// Registers a pending changelist so GetChangelists() and GetState(changelists) report it.
+		void AddChangelist(FFakeChangelistData InChangelist);
+
+		/// Identifier and description of the most recent successful FEditChangelist op.
+		FString LastEditedChangelistId;
+		FString LastEditedDescription;
+
+		/// What the most recent successful FUpdatePendingChangelistsStatus op asked to update.
+		bool bLastChangelistsUpdateRequestedFiles = false;
+		bool bLastChangelistsUpdateRequestedShelvedFiles = false;
+
+		/// Identifier and files of the most recent successful FMoveToChangelist op.
+		FString LastMovedChangelistId;
+		TArray<FString> LastMovedFiles;
+
+		/// Identifier and description of the most recent successful FCheckIn op.
+		FString LastSubmittedChangelistId;
+		FString LastSubmittedDescription;
 
 		/// Identifier the fake hands back from FNewChangelist::GetNewChangelist().
 		/// Tests can override to assert on the value returned by callers.
@@ -229,9 +300,9 @@ namespace UE::EditorToolset::Testing
 			TArray<FSourceControlStateRef>& OutState,
 			EStateCacheUsage::Type InStateCacheUsage) override;
 		virtual ECommandResult::Type GetState(
-			const TArray<FSourceControlChangelistRef>&,
-			TArray<FSourceControlChangelistStateRef>&,
-			EStateCacheUsage::Type) override                                                             { return ECommandResult::Failed; }
+			const TArray<FSourceControlChangelistRef>& InChangelists,
+			TArray<FSourceControlChangelistStateRef>& OutState,
+			EStateCacheUsage::Type InStateCacheUsage) override;
 		virtual TArray<FSourceControlStateRef> GetCachedStateByPredicate(
 			TFunctionRef<bool(const FSourceControlStateRef&)>) const override                            { return {}; }
 
@@ -256,7 +327,7 @@ namespace UE::EditorToolset::Testing
 		virtual void RegisterStateBranches(const TArray<FString>&, const FString&) override              {}
 		virtual int32 GetStateBranchIndex(const FString&) const override                                 { return INDEX_NONE; }
 		virtual bool GetStateBranchAtIndex(int32, FString&) const override                               { return false; }
-		virtual TArray<FSourceControlChangelistRef> GetChangelists(EStateCacheUsage::Type) override      { return {}; }
+		virtual TArray<FSourceControlChangelistRef> GetChangelists(EStateCacheUsage::Type) override;
 
 		// Capability flags.
 		virtual bool UsesLocalReadOnlyState() const override                                             { return false; }
@@ -285,6 +356,11 @@ namespace UE::EditorToolset::Testing
 		// IModularFeatures without colliding when SetProvider() picks by name.
 		FName InstanceName;
 		TMap<FString, FFakeSourceControlStateData> StateByFile;
+		TArray<FFakeChangelistData> ChangelistData;
+
+		// Mirrors Perforce: reading changelists or their states with ForceUpdate clears the cached
+		// changelists' files, and only a refresh that requests files states restores them.
+		bool bChangelistFilesLoaded = true;
 	};
 
 	/// RAII helper that registers a FFakeSourceControlProvider as a modular feature,

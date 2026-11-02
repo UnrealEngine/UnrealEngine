@@ -22,7 +22,7 @@ namespace
 	class FStructEditConditionContext : public IEditConditionContext
 	{
 	public:
-		FStructEditConditionContext(const UScriptStruct* InStruct, const void* InMemory)
+		FStructEditConditionContext(const UStruct* InStruct, const void* InMemory)
 			: Struct(InStruct), Memory(InMemory)
 		{}
 
@@ -156,7 +156,7 @@ namespace
 			return Struct ? Struct->FindPropertyByName(FName(*Name)) : nullptr;
 		}
 
-		const UScriptStruct* Struct;
+		const UStruct* Struct;
 		const void* Memory;
 	};
 
@@ -168,7 +168,7 @@ namespace
 
 bool EditConditionEvaluator::IsPropertyEditable(
 	const FProperty* Property,
-	const UScriptStruct* Struct,
+	const UStruct* Struct,
 	const void* Memory)
 {
 	const FString EditCondition = Property->GetMetaData(TEXT("EditCondition"));
@@ -188,4 +188,15 @@ bool EditConditionEvaluator::IsPropertyEditable(
 	const FStructEditConditionContext Context(Struct, Memory);
 	const TValueOrError<bool, FText> Result = Parser.Evaluate(*Expr, Context);
 	return !Result.HasValue() || Result.GetValue();
+}
+
+// UE59 (5.9 compat, review R5 P27): 5.8's exported signature.
+bool EditConditionEvaluator::IsPropertyEditable(
+	const FProperty* Property,
+	const UScriptStruct* Struct,
+	const void* Memory)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // UE_EXPERIMENTAL
+	return IsPropertyEditable(Property, static_cast<const UStruct*>(Struct), Memory);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }

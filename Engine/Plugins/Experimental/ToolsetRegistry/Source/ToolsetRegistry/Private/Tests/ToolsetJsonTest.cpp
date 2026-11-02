@@ -6,16 +6,21 @@
 #include "Containers/ArrayView.h"
 #include "Misc/AutomationTest.h"
 
+#include "Dom/JsonValue.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonSchema.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
 #include "Tests/ToolCallAsyncResultTest.h"
+#include "Tests/ToolCallTestHelpers.h"
 
-void UToolsetContainerTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+#if WITH_EDITOR
+
+namespace
 {
-	Super::PostEditChangeChainProperty(Event);
-
+void RecordChangeEvent(TArray<FRecordedChangeEvent>& RecordedNotifications, const FPropertyChangedChainEvent& Event)
+{
 	FRecordedChangeEvent& Rec = RecordedNotifications.Emplace_GetRef();
 	Rec.ChangeType = Event.ChangeType;
 
@@ -50,39 +55,39 @@ void UToolsetContainerTestObject::PostEditChangeChainProperty(FPropertyChangedCh
 		}
 	}
 }
+}
+
+void UToolsetContainerTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+{
+	Super::PostEditChangeChainProperty(Event);
+	RecordChangeEvent(RecordedNotifications, Event);
+}
+
+void UToolsetInstancedTestObject::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+	RecordedPreChanges.Add(GetNameSafe(PropertyAboutToChange));
+}
+
+void UToolsetInstancedTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+{
+	Super::PostEditChangeChainProperty(Event);
+	RecordChangeEvent(RecordedNotifications, Event);
+}
+
+void UToolsetInstancedOwnerTestObject::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+	RecordedPreChanges.Add(GetNameSafe(PropertyAboutToChange));
+}
+
+void UToolsetInstancedOwnerTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+{
+	Super::PostEditChangeChainProperty(Event);
+	RecordChangeEvent(RecordedNotifications, Event);
+}
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-namespace
-{
-	TSharedPtr<FJsonObject> TestHasObjectField(
-		FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema,
-		const FString& RootObjectName, const TArrayView<FString>& FieldPath)
-	{
-		const TSharedPtr<FJsonObject>* MaybeObjectField = nullptr;
-		TSharedPtr<FJsonObject> OutputObject;
-		verify(FieldPath.Num() > 0);
-		FString FieldName = FieldPath[0];
-		FString ParentName =
-			FieldPath.Num() > 1
-			? FString::Printf(TEXT("%s.%s"), *RootObjectName, *FieldName)
-			: RootObjectName;
-		if (Schema.IsValid() &&
-			Test.TestTrue(
-				FString::Printf(TEXT("%s has field %s"), *ParentName, *FieldName),
-				Schema->TryGetObjectField(*FieldName, MaybeObjectField) &&
-				MaybeObjectField && MaybeObjectField->IsValid()) &&
-			MaybeObjectField)
-		{
-			OutputObject =
-				FieldPath.Num() > 1
-				? TestHasObjectField(
-					Test, *MaybeObjectField, ParentName, FieldPath.Right(FieldPath.Num() - 1))
-				: *MaybeObjectField;
-		}
-		return OutputObject;
-	}
-}
 
 BEGIN_DEFINE_SPEC(FToolsetJsonSpec, "AIAssistant.ToolsetRegistry.ToolsetJsonSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -92,6 +97,7 @@ void FToolsetJsonSpec::Define()
 {
 	using namespace UE::ToolsetRegistry::Internal;
 	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
+	using UE::ToolsetRegistry::TestHelpers::TestHasObjectField;
 
 	It("Filters user visible properties schema", [this]()
 	{
@@ -137,8 +143,8 @@ void FToolsetJsonSpec::Define()
 
 	It(TEXT("Converts ToolCallAsyncResult to JSON"), [this]()
 	{
-		TObjectPtr<UToolCallAsyncResultString> ToolCallAsyncResult =
-			NewObject<UToolCallAsyncResultString>();
+		TObjectPtr<UAsyncFunctionResultString> ToolCallAsyncResult =
+			NewObject<UAsyncFunctionResultString>();
 		ToolCallAsyncResult->SetValue(TEXT("hello world"));
 
 		FToolsetJsonTest TestIn;
@@ -158,4 +164,15 @@ void FToolsetJsonSpec::Define()
 	});
 }
 
-#endif
+#endif // WITH_DEV_AUTOMATION_TESTS
+
+bool UToolsetEditCondTestObject::CanEditChange(const FProperty* InProperty) const
+{
+	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UToolsetEditCondTestObject, GatedByCanEditChange))
+	{
+		return bGateEnabled;
+	}
+	return Super::CanEditChange(InProperty);
+}
+
+#endif // WITH_EDITOR

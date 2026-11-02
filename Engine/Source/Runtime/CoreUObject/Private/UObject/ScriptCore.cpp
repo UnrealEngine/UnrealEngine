@@ -225,6 +225,26 @@ FBlueprintContext* FBlueprintContext::GetThreadSingleton()
 	return Result;
 }
 
+namespace
+{
+	thread_local int32 GScriptExceptionClaimDepth = 0;
+}
+
+int32 FBlueprintCoreDelegates::GetScriptExceptionClaimDepth()
+{
+	return GScriptExceptionClaimDepth;
+}
+
+FScopedClaimScriptException::FScopedClaimScriptException()
+{
+	++GScriptExceptionClaimDepth;
+}
+
+FScopedClaimScriptException::~FScopedClaimScriptException()
+{
+	--GScriptExceptionClaimDepth;
+}
+
 void FBlueprintCoreDelegates::ThrowScriptException(const UObject* ActiveObject, FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
 {
 	bool bShouldLogWarning = true;
@@ -458,12 +478,21 @@ extern CORE_API void (*GPrintScriptCallStackFn)();
 
 //////////////////////////////////////////////////////////////////////////
 // FEditorScriptExecutionGuard
+static EEditorScriptExecutionGuardCallspacePolicy GEditorScriptExecutionGuardCallspacePolicy = EEditorScriptExecutionGuardCallspacePolicy::ForceLocal;
+
 FEditorScriptExecutionGuard::FEditorScriptExecutionGuard()
+	: FEditorScriptExecutionGuard(EEditorScriptExecutionGuardCallspacePolicy::ForceLocal)
+{
+}
+
+FEditorScriptExecutionGuard::FEditorScriptExecutionGuard(EEditorScriptExecutionGuardCallspacePolicy InPolicy)
 	: bOldGAllowScriptExecutionInEditor(GAllowActorScriptExecutionInEditor)
+	, OldPolicy(GEditorScriptExecutionGuardCallspacePolicy)
 {
 	check(IsInGameThread());
 
 	GAllowActorScriptExecutionInEditor = true;
+	GEditorScriptExecutionGuardCallspacePolicy = InPolicy;
 
 	if( GIsEditor && !FApp::IsGame() )
 	{
@@ -474,6 +503,12 @@ FEditorScriptExecutionGuard::FEditorScriptExecutionGuard()
 FEditorScriptExecutionGuard::~FEditorScriptExecutionGuard()
 {
 	GAllowActorScriptExecutionInEditor = bOldGAllowScriptExecutionInEditor;
+	GEditorScriptExecutionGuardCallspacePolicy = OldPolicy;
+}
+
+EEditorScriptExecutionGuardCallspacePolicy FEditorScriptExecutionGuard::GetCurrentPolicy()
+{
+	return GEditorScriptExecutionGuardCallspacePolicy;
 }
 
 bool IsValidCPPIdentifierChar(TCHAR Char)

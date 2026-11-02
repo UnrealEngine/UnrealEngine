@@ -975,24 +975,25 @@ struct FURL
  * The network mode the game is currently running.
  * @see https://docs.unrealengine.com/latest/INT/Gameplay/Networking/Overview/
  */
+UENUM()
 enum ENetMode : int
 {
 	/** Standalone: a game without networking, with one or more local players. Still considered a server because it has all server functionality. */
-	NM_Standalone,
+	NM_Standalone UMETA(DisplayName = "Standalone"),
 
 	/** Dedicated server: server with no local players. */
-	NM_DedicatedServer,
+	NM_DedicatedServer UMETA(DisplayName = "Dedicated Server"),
 
 	/** Listen server: a server that also has a local player who is hosting the game, available to other players on the network. */
-	NM_ListenServer,
+	NM_ListenServer UMETA(DisplayName = "Listen Server"),
 
 	/**
 	 * Network client: client connected to a remote server.
 	 * Note that every mode less than this value is a kind of server, so checking NetMode < NM_Client is always some variety of server.
 	 */
-	NM_Client,
+	NM_Client UMETA(DisplayName = "Client"),
 
-	NM_MAX,
+	NM_MAX UMETA(Hidden),
 };
 
 /**

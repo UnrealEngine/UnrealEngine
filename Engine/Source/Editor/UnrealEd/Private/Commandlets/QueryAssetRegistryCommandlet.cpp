@@ -74,8 +74,8 @@ int32 UQueryAssetRegistryCommandlet::Main(const FString& Params)
 	FString AssetArg;
 	if (!FParse::Value(Cmd, TEXT("AssetPath="), AssetArg) && !FParse::Value(Cmd, TEXT("Asset="), AssetArg))
 	{
-		UE_LOG(LogQueryAssetRegistryCommandlet, Error,
-			TEXT("Missing -AssetPath=<filesystem path to .uasset or /Game/... package path>"));
+		UE_LOGF(LogQueryAssetRegistryCommandlet, Error,
+			"Missing -AssetPath=<filesystem path to .uasset or /Game/... package path>");
 		return 1;
 	}
 
@@ -200,7 +200,7 @@ int32 UQueryAssetRegistryCommandlet::Main(const FString& Params)
 		JsonText.ParseIntoArrayLines(Lines, /*CullEmpty*/ false);
 		for (const FString& Line : Lines)
 		{
-			UE_LOG(LogQueryAssetRegistryCommandlet, Display, TEXT("%s"), *Line);
+			UE_LOGF(LogQueryAssetRegistryCommandlet, Display, "%ls", *Line);
 		}
 		return 0;
 	}

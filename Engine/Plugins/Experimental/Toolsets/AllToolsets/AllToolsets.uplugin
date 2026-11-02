@@ -11,6 +11,10 @@
 	"EnabledByDefault": false,
 	"Plugins": [
 		{
+			"Name": "AgentPluginToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "AIModuleToolset",
 			"Enabled": true
 		},
@@ -23,11 +27,27 @@
 			"Enabled": true
 		},
 		{
+			"Name": "BlueprintToolsets",
+			"Enabled": true
+		},
+		{
+			"Name": "SceneCaptureToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "ChaosClothAssetToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "CheatsToolset",
 			"Enabled": true
 		},
 		{
 			"Name": "ConfigSettingsToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "ConsoleToolset",
 			"Enabled": true
 		},
 		{
@@ -39,11 +59,11 @@
 			"Enabled": true
 		},
 		{
-			"Name": "DataflowAgent",
+			"Name": "EditorToolset",
 			"Enabled": true
 		},
 		{
-			"Name": "EditorToolset",
+			"Name": "FileSystemToolset",
 			"Enabled": true
 		},
 		{
@@ -59,7 +79,20 @@
 			"Enabled": true
 		},
 		{
+			"Name": "InputToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "MCPClientToolset",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
+			"Name": "MediaToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "MetaSoundToolset",
 			"Enabled": true
 		},
 		{
@@ -67,15 +100,11 @@
 			"Enabled": true
 		},
 		{
-			"Name": "MVVMToolset",
+			"Name": "NavMeshToolset",
 			"Enabled": true
 		},
 		{
 			"Name": "NiagaraToolsets",
-			"Enabled": true
-		},
-		{
-			"Name": "PCGToolset",
 			"Enabled": true
 		},
 		{
@@ -103,7 +132,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "UMGToolSet",
+			"Name": "TextureGraphToolset",
 			"Enabled": true
 		},
 		{

@@ -1028,7 +1028,7 @@ void USceneComponent::PropagateTransformUpdate(bool bTransformChanged, EUpdateTr
 
 #if WITH_EDITOR
 		// Notify the editor of transformation update
-		if (!IsTemplate())
+		if (GEngine && !IsTemplate())
 		{
 			GEngine->BroadcastOnComponentTransformChanged(this, Teleport);
 		}

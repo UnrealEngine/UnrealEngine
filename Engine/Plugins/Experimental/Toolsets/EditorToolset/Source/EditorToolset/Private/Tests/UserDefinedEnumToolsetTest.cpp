@@ -2,75 +2,28 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Guid.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
-#include "HAL/FileManager.h"
-#include "EditorAssetLibrary.h"
 #include "UObject/Package.h"
 
 #include "Engine/UserDefinedEnum.h"
 #include "UserDefinedEnumToolset.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UserDefinedEnumToolsetTest
 {
-	/* RAII sandbox giving tests a writable, mounted content root for created enum assets.
-	 * Mounts /EnumToolsetTest/ on the project's automation-transient dir so the toolset's
-	 * CreateAsset resolves to a writable location, and deletes tracked assets on destruction.
-	 */
-	class FEnumAssetSandbox
+	class FEnumAssetSandbox : public FTestAssetSandbox
 	{
 	public:
-		static const TCHAR* GetMountPoint() { return TEXT("/EnumToolsetTest/"); }
-
-		FEnumAssetSandbox()
-		{
-			MountDir = FPaths::AutomationTransientDir() / TEXT("EnumToolset");
-			// Wipe leftovers from a prior run that crashed before cleanup, so CreateAsset
-			// resolves a fresh object instead of colliding with a stale .uasset.
-			IFileManager::Get().DeleteDirectory(*MountDir, /*RequireExists=*/false, /*Tree=*/true);
-			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
-			FPackageName::RegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		~FEnumAssetSandbox()
-		{
-			for (const FString& Path : Created)
-			{
-				UEditorAssetLibrary::DeleteAsset(Path);
-			}
-			FPackageName::UnRegisterMountPoint(GetMountPoint(), MountDir);
-		}
-
-		FEnumAssetSandbox(const FEnumAssetSandbox&) = delete;
-		FEnumAssetSandbox& operator=(const FEnumAssetSandbox&) = delete;
-
-		/** Folder, under the mounted root, that created assets live in. */
-		FString Folder() const { return FString(GetMountPoint()).LeftChop(1); }
-
-		/** A unique asset name so each created enum is isolated from the others. */
-		static FString UniqueName()
-		{
-			return FString::Printf(TEXT("Enum_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-		}
+		FEnumAssetSandbox() : FTestAssetSandbox(TEXT("EnumToolsetTest")) {}
 
 		/** Creates an empty enum asset and tracks it for cleanup. */
 		UUserDefinedEnum* CreateEnum()
 		{
-			UUserDefinedEnum* Enum = UUserDefinedEnumToolset::Create(Folder(), UniqueName());
-			if (Enum && Enum->GetPackage())
-			{
-				Created.Add(Enum->GetPackage()->GetName());
-			}
+			UUserDefinedEnum* Enum = UUserDefinedEnumToolset::Create(Folder(), UniqueName(TEXT("Enum")));
 			return Enum;
 		}
-
-	private:
-		TArray<FString> Created;
-		FString MountDir;
 	};
 }
 
@@ -87,18 +40,31 @@ BEGIN_DEFINE_SPEC(FUserDefinedEnumToolsetSpec, "AIAssistant.Toolsets.EditorTools
 		return ExceptionHandler.GetException();
 	}
 
+	// One sandbox for the whole run, so enum deletion batches at AfterAll instead of costing a
+	// UTransBuffer::Reset per test.
+	TUniquePtr<UserDefinedEnumToolsetTest::FEnumAssetSandbox> Sandbox;
+
 END_DEFINE_SPEC(FUserDefinedEnumToolsetSpec)
 
 void FUserDefinedEnumToolsetSpec::Define()
 {
 	using namespace UserDefinedEnumToolsetTest;
 
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FEnumAssetSandbox>();
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
 	Describe(TEXT("Create"), [this]()
 	{
 		It(TEXT("creates an empty user-defined enum"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			TestNotNull(TEXT("Enum is created"), Enum);
 			if (Enum)
 			{
@@ -109,24 +75,22 @@ void FUserDefinedEnumToolsetSpec::Define()
 
 		It(TEXT("raises when the asset name is empty"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
 			const FString Error = CaptureError([&]()
 			{
-				UUserDefinedEnumToolset::Create(Sandbox.Folder(), TEXT(""));
+				UUserDefinedEnumToolset::Create(Sandbox->Folder(), TEXT(""));
 			});
 			TestTrue(TEXT("Empty name raises"), Error.Contains(TEXT("must not be empty")));
 		});
 
 		It(TEXT("raises when an asset already exists at the path"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			if (TestNotNull(TEXT("First create succeeds"), Enum))
 			{
 				const FString Name = Enum->GetName();
 				const FString Error = CaptureError([&]()
 				{
-					UUserDefinedEnumToolset::Create(Sandbox.Folder(), Name);
+					UUserDefinedEnumToolset::Create(Sandbox->Folder(), Name);
 				});
 				TestTrue(TEXT("Duplicate path raises"), Error.Contains(TEXT("already exists")));
 			}
@@ -137,8 +101,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 	{
 		It(TEXT("appends an enumerator with the given display name"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			const FUserDefinedEnumerator Added = UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			TestEqual(TEXT("Index is 0"), Added.Index, 0);
 			TestEqual(TEXT("Display name matches"), Added.DisplayName, FString(TEXT("Red")));
@@ -148,16 +111,14 @@ void FUserDefinedEnumToolsetSpec::Define()
 
 		It(TEXT("uses a default display name when none is given"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			const FUserDefinedEnumerator Added = UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT(""));
 			TestFalse(TEXT("Default display name is non-empty"), Added.DisplayName.IsEmpty());
 		});
 
 		It(TEXT("assigns sequential values to appended enumerators"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			const FUserDefinedEnumerator Second = UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Green"));
 			TestEqual(TEXT("Second index is 1"), Second.Index, 1);
@@ -166,8 +127,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 
 		It(TEXT("raises on a duplicate display name and leaves the enum unchanged"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			const FString Error = CaptureError([&]()
 			{
@@ -192,8 +152,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 	{
 		It(TEXT("returns enumerators in order"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Green"));
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Blue"));
@@ -219,8 +178,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 	{
 		It(TEXT("removes the enumerator and shifts later ones down"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Green"));
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Blue"));
@@ -236,8 +194,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 
 		It(TEXT("raises when the index is out of range"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			const FString Error = CaptureError([&]()
 			{
@@ -260,8 +217,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 	{
 		It(TEXT("updates the display name"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			UUserDefinedEnumToolset::SetDisplayName(Enum, 0, TEXT("Crimson"));
 			TestEqual(TEXT("Display name updated"),
@@ -270,8 +226,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 
 		It(TEXT("raises when the index is out of range"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			const FString Error = CaptureError([&]()
 			{
 				UUserDefinedEnumToolset::SetDisplayName(Enum, 0, TEXT("Crimson"));
@@ -281,8 +236,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 
 		It(TEXT("raises on a duplicate display name"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Green"));
 			const FString Error = CaptureError([&]()
@@ -306,8 +260,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 	{
 		It(TEXT("reorders enumerators"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Green"));
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Blue"));
@@ -322,8 +275,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 
 		It(TEXT("raises when an index is out of range"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			UUserDefinedEnumToolset::AddEnumerator(Enum, TEXT("Red"));
 			const FString Error = CaptureError([&]()
 			{
@@ -346,8 +298,7 @@ void FUserDefinedEnumToolsetSpec::Define()
 	{
 		It(TEXT("round-trips the bitflags state"), [this]()
 		{
-			FEnumAssetSandbox Sandbox;
-			UUserDefinedEnum* Enum = Sandbox.CreateEnum();
+			UUserDefinedEnum* Enum = Sandbox->CreateEnum();
 			TestFalse(TEXT("Not a bitflags type by default"), UUserDefinedEnumToolset::IsBitflags(Enum));
 
 			UUserDefinedEnumToolset::SetBitflags(Enum, true);

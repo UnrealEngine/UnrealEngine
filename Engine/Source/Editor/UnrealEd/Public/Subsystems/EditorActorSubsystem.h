@@ -359,6 +359,36 @@ public:
 	);
 
 	/**
+	 * Replaces actors with new instances of a native Actor class, matching the editor's
+	 * "Replace Selected Actors With..." command. NewActorClass must have a registered actor
+	 * factory that can create instances without a source asset (e.g. lights, empty actors);
+	 * asset-backed classes such as StaticMeshActor should use ReplaceActorsWithAsset instead.
+	 *
+	 * @param ActorsToReplace - the actors to replace. Must not contain null or duplicate entries.
+	 * @param NewActorClass - the Actor class to create in their place.
+	 * @return the actors that were successfully replaced, in the same relative order as
+	 *   ActorsToReplace. Shorter than ActorsToReplace if some actors could not be replaced;
+	 *   see the log for details.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DeterminesOutputType = "NewActorClass"))
+	UNREALED_API TArray<AActor*> ReplaceActorsWithClass(const TArray<AActor*>& ActorsToReplace, TSubclassOf<AActor> NewActorClass);
+
+	/**
+	 * Replaces actors with new actors created from an asset (e.g. a static mesh, Blueprint, or
+	 * particle system), matching the editor's "Replace Selected Actors With..." command.
+	 *
+	 * @param ActorsToReplace - the actors to replace. Must not contain null or duplicate entries.
+	 * @param NewActorAsset - the asset to create the new actors from.
+	 * @param bCopySourceProperties - if true and NewActorAsset is a Blueprint that shares a
+	 *   native parent with a replaced actor's class, copies over that actor's property values.
+	 * @return the actors that were successfully replaced, in the same relative order as
+	 *   ActorsToReplace. Shorter than ActorsToReplace if some actors could not be replaced;
+	 *   see the log for details.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
+	UNREALED_API TArray<AActor*> ReplaceActorsWithAsset(const TArray<AActor*>& ActorsToReplace, UObject* NewActorAsset, bool bCopySourceProperties = true);
+
+	/**
 	 * Sets the world transform of the given actor, if possible.
 	 * @returns false if the world transform could not be set.
 	 */

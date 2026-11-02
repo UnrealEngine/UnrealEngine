@@ -15,7 +15,10 @@ public class MCPClientToolset : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"Core",
+				"HTTP",
+				"HTTPServer",
 				"ToolsetRegistry",
 			});
 
@@ -23,13 +26,7 @@ public class MCPClientToolset : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
-				"DeveloperSettings",
-				"EditorSubsystem",
-				"Engine",
-				"HTTP",
-				"HTTPServer",
 				"Json",
-				"UnrealEd",
 			});
 	}
 }

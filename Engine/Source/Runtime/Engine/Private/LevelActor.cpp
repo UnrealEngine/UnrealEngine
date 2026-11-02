@@ -794,7 +794,11 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 			FAssetRegistryModule::AssetCreated(Actor);
 		}
 
-		GEngine->BroadcastLevelActorAdded(Actor);
+		// this is a notification, and is not required for proper actor spawning
+		if (GEngine)
+		{
+			GEngine->BroadcastLevelActorAdded(Actor);
+		}
 	}
 #endif
 
@@ -954,7 +958,7 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 					ChildActor->DetachAllSceneComponents(SceneComponent, FDetachmentTransformRules::KeepWorldTransform);
 				}
 #if WITH_EDITOR
-				if( GIsEditor )
+				if( GIsEditor && GEngine )
 				{
 					GEngine->BroadcastLevelActorDetached(ChildActor, ThisActor);
 				}
@@ -977,7 +981,7 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 		ThisActor->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 
 #if WITH_EDITOR
-		if( GIsEditor )
+		if( GIsEditor && GEngine )
 		{
 			GEngine->BroadcastLevelActorDetached(ThisActor, OldParentActor);
 		}
@@ -1019,7 +1023,9 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 	UE::Net::Private::FNetPropertyConditionManager::Get().NotifyObjectDestroyed(ThisActor);
 
 	// Notify net drivers that this actor has been destroyed.
-	if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(this))
+	// No engine means no world context, which the branch below already handles - it excludes inactive
+	// worlds and commandlets precisely because those have none.
+	if (FWorldContext* Context = GEngine ? GEngine->GetWorldContextFromWorld(this) : nullptr)
 	{
 		for (FNamedNetDriver& Driver : Context->ActiveNetDrivers)
 		{
@@ -1052,7 +1058,10 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 		}
 		
 #if WITH_EDITOR
-		GEngine->BroadcastLevelActorDeleted(ThisActor);
+		if (GEngine)
+		{
+			GEngine->BroadcastLevelActorDeleted(ThisActor);
+		}
 #endif
 	}
 

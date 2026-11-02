@@ -4,12 +4,21 @@
 
 #include "Misc/OutputDevice.h"
 
+#include <stdio.h> // UE59 AIX-5: FILE
+
 class FCbWriter;
 
 class FOutputDeviceStdOutput final : public FOutputDevice
 {
 public:
 	CORE_API FOutputDeviceStdOutput();
+
+	/**
+	 * UE59 AIX-5: the same JSON-lines records into a file instead of stdout (-JsonLog=<path>), every verbosity, no console
+	 * handling. Nothing is written when the file cannot be opened.
+	 */
+	CORE_API explicit FOutputDeviceStdOutput(const TCHAR* JsonFilePath);
+	CORE_API ~FOutputDeviceStdOutput();
 
 	bool CanBeUsedOnAnyThread() const final { return true; }
 	bool CanBeUsedOnPanicThread() const final { return true; }
@@ -35,4 +44,5 @@ private:
 	ELogVerbosity::Type AllowedLogVerbosity = ELogVerbosity::Display;
 	bool bIsConsoleOutput = false;
 	bool bIsJsonOutput = false;
+	FILE* JsonFile = nullptr; // UE59 AIX-5: -JsonLog=<path>
 };

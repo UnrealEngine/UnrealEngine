@@ -4,14 +4,16 @@
 
 #include "CoreMinimal.h"
 #include "Math/Vector.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "UObject/UnrealType.h"
 
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 
 #include "ToolsetJsonTest.generated.h"
 
 
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, MinimalAPI)
 class UToolsetJsonTestObject : public UObject
 {
 	GENERATED_BODY()
@@ -45,7 +47,7 @@ struct FToolsetJsonTest
 	GENERATED_BODY()
 public:
 	UPROPERTY()
-	TObjectPtr<UToolCallAsyncResult> TestToolCallAsyncResult;
+	TObjectPtr<UAsyncFunctionResult> TestToolCallAsyncResult;
 };
 
 // ---------------------------------------------------------------------------
@@ -92,6 +94,43 @@ public:
 	FToolsetLibraryTestStruct Inner;
 };
 
+/**
+ * Element type of UToolsetContainerTestObject::Codes, whose own static array shares that name. Lets
+ * "Codes[1].Codes" test that a leaf's static-array-ness comes from its own segment rather than from
+ * a name lookup that would collide with the outer array's subscript.
+ */
+USTRUCT(BlueprintType)
+struct FToolsetLibraryStaticArrayCollisionInner
+{
+	GENERATED_BODY()
+public:
+	// UHT rejects BlueprintReadWrite on a static array; CPF_Edit alone satisfies the read gate.
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 Codes[4] = {0, 0, 0, 0};
+};
+
+/**
+ * Element type for a struct-element TSet. A set needs GetTypeHash, which rules out the other inner
+ * structs here (they hold containers), and a struct element is what makes a set root capable of
+ * returning a subtree - the case that distinguishes "a set is elided like an array" from "a set is
+ * refused", where an int32 element would bottom out either way.
+ */
+USTRUCT(BlueprintType)
+struct FToolsetLibraryHashableStruct
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	int32 Id = 0;
+
+	bool operator==(const FToolsetLibraryHashableStruct& Other) const { return Id == Other.Id; }
+};
+
+FORCEINLINE uint32 GetTypeHash(const FToolsetLibraryHashableStruct& Value)
+{
+	return ::GetTypeHash(Value.Id);
+}
+
 /** One captured PostEditChangeChainProperty event. */
 struct FRecordedChangeEvent
 {
@@ -104,8 +143,29 @@ struct FRecordedChangeEvent
 	TMap<FString, int32> ElementIndices;
 };
 
+/**
+ * Mode enum reused by the EditCondition fixture and by the container's EnumField wrong-type
+ * tests. Declared here (above its first use) so EnumField can reference it.
+ */
+UENUM()
+enum class EToolsetEditCondMode : uint8
+{
+	Off,
+	On,
+};
+
+/** A map value holding a property bag, so a bag can be set through a container element and a struct field. */
+USTRUCT(BlueprintType)
+struct FToolsetLibraryBagHolderStruct
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FInstancedPropertyBag Properties;
+};
+
 /** Test UObject that records every PostEditChangeChainProperty call for inspection. */
-UCLASS()
+UCLASS(MinimalAPI)
 class UToolsetContainerTestObject : public UObject
 {
 	GENERATED_BODY()
@@ -115,6 +175,9 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	TSet<int32> IntSet;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TSet<FToolsetLibraryHashableStruct> StructSet;
 
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	TMap<FString, int32> IntMap;
@@ -131,6 +194,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	FToolsetLibraryNestedStruct NestedStruct;
 
+	// Container whose element type has a nested struct of its own, unlike OuterArray's element. Gives
+	// a depth test something to prune below a container's element type.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TArray<FToolsetLibraryNestedStruct> NestedStructArray;
+
 	/**
 	 * Bare object reference used to exercise the ReferenceConverter rejection path through
 	 * SetObjectProperties (i.e. to verify the GConverterRejectedInput RAII guard via the
@@ -141,8 +209,8 @@ public:
 	TObjectPtr<UObject> RefObj;
 
 	// FTransform has a registered FToolsetJsonConverter (FToolsetTransformConverter), so
-	// ToolsetJson serializes it via FToolsetTransform's {location,rotation,scale} schema
-	// rather than the native FProperty layout. Used to verify that struct properties /
+	// ToolsetJson serializes it via its {translation, rotation (a rotator), scale3D} schema
+	// rather than the native FProperty layout, whose rotation is a quaternion. Used to verify that struct properties /
 	// container elements with a custom importer skip field-by-field recursion.
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	FTransform TransformProp;
@@ -150,9 +218,171 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	TArray<FTransform> TransformArray;
 
+	// FLinearColor has a registered FToolsetJsonConverter (FToolsetColorConverter), used to verify
+	// that color shape typos surface a converter-sourced diagnostic with the (...) elision sentinel.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FLinearColor LinearColorProp = FLinearColor::Black;
+
+	// Scalar fields for tests that feed a property a JSON value of the wrong type.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	bool BoolFlag = false;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	int32 IntField = 0;
+
+	// Keywords give the listing name filter a second name to match that the wire key does not carry.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest", meta=(Keywords="Magnitude"))
+	float FloatField = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	EToolsetEditCondMode EnumField = EToolsetEditCondMode::Off;
+
+	// Static C-array: bounded by ArrayDim rather than a FScriptArrayHelper, so it exercises the
+	// resolver's other bounds check. UHT rejects BlueprintReadWrite here; CPF_Edit alone satisfies
+	// the read gate.
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 FixedArray[4];
+
+	// Shares its name with the static array inside its own element type, so "Codes[1].Codes" must
+	// return that inner array whole rather than one scalar misread from this array's subscript.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TArray<FToolsetLibraryStaticArrayCollisionInner> Codes;
+
+	// FInstancedStruct: the converter recurses into the contained struct type rather than handing
+	// it to a registered converter, so unknown keys inside it are reported. (Instanced
+	// FObjectProperty is NOT - the ReferenceConverter intercepts all object properties.)
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FInstancedStruct InstancedStructProp;
+
+	// FInstancedPropertyBag: the converter writes the bag's own properties, so its values are set by name.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	FInstancedPropertyBag PropertyBagProp;
+
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TMap<FString, FToolsetLibraryBagHolderStruct> BagHolderMap;
+
+	// Its keys are written to JSON with hyphens, unlike their export text.
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	TMap<FGuid, FToolsetLibraryTestStruct> GuidKeyedMap;
+
 	TArray<FRecordedChangeEvent> RecordedNotifications;
 
 	void ResetNotifications() { RecordedNotifications.Reset(); }
 
+#if WITH_EDITOR
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
+#endif
 };
+
+/**
+ * Fixture exercising the property-set access gate: a CanEditChange C++ override plus EditCondition
+ * metadata in bool and enum forms. bGateEnabled drives both the EditCondition expressions and the
+ * CanEditChange decision for GatedByCanEditChange.
+ */
+UCLASS(MinimalAPI)
+class UToolsetEditCondTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	bool bGateEnabled = false;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	EToolsetEditCondMode Mode = EToolsetEditCondMode::Off;
+
+	/** Editable only while bGateEnabled is true. */
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="bGateEnabled"))
+	int32 GatedByBool = 0;
+
+	/** Editable only while Mode == On. */
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(EditCondition="Mode == EToolsetEditCondMode::On"))
+	int32 GatedByEnum = 0;
+
+	/** Editable only when CanEditChange allows it (mirrors bGateEnabled). */
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 GatedByCanEditChange = 0;
+
+	/** Always editable; control case. */
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 AlwaysEditable = 0;
+
+#if WITH_EDITOR
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
+#endif
+};
+
+/** Instanced sub-object that SetObjectProperties edits through its owner's property. Records its own change notifications. */
+UCLASS(MinimalAPI, EditInlineNew)
+class UToolsetInstancedTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 Value = 0;
+
+	/** A sub-object of this sub-object, so an edit two levels down has two owners to notify. */
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> Nested;
+
+	TArray<FRecordedChangeEvent> RecordedNotifications;
+	/** Member property name of each PreEditChange received, one per entry expected in RecordedNotifications. */
+	TArray<FString> RecordedPreChanges;
+
+#if WITH_EDITOR
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
+#endif
+};
+
+/** Struct holding a scalar next to an instanced sub-object, so its type contains an instanced object property. */
+USTRUCT()
+struct FToolsetInstancedHolderTestStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 Count = 0;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> InstancedObject;
+};
+
+/** Owns editable instanced sub-objects in every property shape the library handles. Records its own change notifications. */
+UCLASS(MinimalAPI)
+class UToolsetInstancedOwnerTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> InstancedObject;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TOptional<TObjectPtr<UToolsetInstancedTestObject>> OptionalInstancedObject;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	FToolsetInstancedHolderTestStruct Holder;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TArray<TObjectPtr<UToolsetInstancedTestObject>> InstancedArray;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TMap<FString, TObjectPtr<UToolsetInstancedTestObject>> InstancedMap;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> FixedInstanced[2];
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	TArray<FToolsetInstancedHolderTestStruct> HolderArray;
+
+	TArray<FRecordedChangeEvent> RecordedNotifications;
+	/** Member property name of each PreEditChange received, one per entry expected in RecordedNotifications. */
+	TArray<FString> RecordedPreChanges;
+
+#if WITH_EDITOR
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
+#endif
+};
+
+// EnumConverter-specific fixtures (enums, UToolsetJsonEnumDefaultTestObject, FToolsetBScalarStruct)
+// live in EnumConverterTest.h, which includes this file for EToolsetEditCondMode.

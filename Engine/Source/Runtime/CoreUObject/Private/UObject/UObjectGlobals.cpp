@@ -217,6 +217,10 @@ FCoreUObjectDelegates::FOnObjectPreSave FCoreUObjectDelegates::OnObjectPreSave;
 FCoreUObjectDelegates::FOnEndLoadPackage FCoreUObjectDelegates::OnEndLoadPackage;
 #endif // WITH_EDITOR || UE_ENABLE_ASSET_READ_LOGGER
 
+#if WITH_EDITOR
+FCoreUObjectDelegates::FOnImportScriptPackage FCoreUObjectDelegates::OnImportScriptPackage;
+#endif // WITH_EDITOR
+
 // This map holds raw UClass pointers. It is the responsibility of the callers
 // of Register/UnregisterHotfixableAssetClass to keep these pointers alive.
 // The class pointer is reference counted in the map to allow for multiple

@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Templates/Function.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace UE::ModelContextProtocol::Tests
+{
+	inline void RunTestCase(FAutomationTestBase& Test, const FString& Name, TFunctionRef<void()> Run)
+	{
+		Test.PushContext(Name);
+		ON_SCOPE_EXIT { Test.PopContext(); };
+		Run();
+	}
+}
+
+#endif

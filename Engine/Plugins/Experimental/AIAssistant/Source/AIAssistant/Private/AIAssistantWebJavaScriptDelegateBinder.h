@@ -30,7 +30,7 @@ namespace UE::AIAssistant
 	class FScopedWebJavaScriptDelegateBinder
 	{
 	public:
-		FScopedWebJavaScriptDelegateBinder(
+		AIASSISTANT_API FScopedWebJavaScriptDelegateBinder(
 			IWebJavaScriptDelegateBinder& Binder, const FString& Name, UObject* Object,
 			bool bIsPermanent = true);
 
@@ -39,7 +39,7 @@ namespace UE::AIAssistant
 		FScopedWebJavaScriptDelegateBinder& operator=(
 			const FScopedWebJavaScriptDelegateBinder&) = delete;
 
-		~FScopedWebJavaScriptDelegateBinder();
+		AIASSISTANT_API ~FScopedWebJavaScriptDelegateBinder();
 
 	private:
 		IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder;

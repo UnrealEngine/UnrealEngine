@@ -2,6 +2,8 @@
 
 
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/AgentMode.h" // UE59 AIX-2
+#include "Misc/RunResult.h" // UE59 AIX-2
 #include "Framework/Application/SlateUser.h"
 #include "Rendering/SlateDrawBuffer.h"
 #include "Misc/CommandLine.h"
@@ -2194,6 +2196,16 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSlateApplication::AddModalWindow);
+
+	// UE59 AIX-2: in agent mode no modal window either (as in unattended script mode); it is logged and recorded in the run result
+	if (UE::AgentMode::IsEnabled() && !bSlowTaskWindow)
+	{
+		const FString Title = InSlateWindow->GetTitle().ToString();
+		UE_LOGF(LogSlate, Error, "DIALOG_SUPPRESSED modal window \"%ls\" (agent mode): the window was canceled", *Title);
+		UE::RunResult::NoteSuppressedDialog(*Title, TEXT("Slate modal window"), TEXT("Canceled"));
+		FDebug::DumpStackTraceToLog(ELogVerbosity::Error);
+		return;
+	}
 
 	if( GIsRunningUnattendedScript && !bSlowTaskWindow )
 	{

@@ -27,7 +27,7 @@ namespace UE::AIAssistant
 // This is registered with a JavaScript execution environment (e.g a web browser) using Bind().
 // After binding, C++ result handlers can be registered to handle callbacks using
 // RegisterResultHandler().
-UCLASS()
+UCLASS(MinimalAPI)
 class UAIAssistantWebJavaScriptResultDelegate : public UObject
 {
 	// Expose this class to a test accessor object.
@@ -67,7 +67,7 @@ public:
 
 public:
 	// Bind this object to a JavaScript execution environment as Name ("aiassistantresultdelegate").
-	void Bind(
+	AIASSISTANT_API void Bind(
 		UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder,
 		FSimpleMulticastDelegate& UnbindDelegate = FCoreDelegates::OnPreExit);
 
@@ -75,38 +75,38 @@ public:
 	// NOTE: This must be called before the bound IWebJavaScriptDelegateBinder is destroyed. It's not
 	// possible to rely upon automatic object lifetimes as this is a UObject and therefore can be
 	// garbage collected way far later than all references to it are dropped.
-	void Unbind();
+	AIASSISTANT_API void Unbind();
 
 	// Register a handler for a JavaScript execution returning the ID that should be passed to this
 	// delegate.
-	FString RegisterResultHandler(FResultHandler&& Handler);
+	AIASSISTANT_API FString RegisterResultHandler(FResultHandler&& Handler);
 
 	// Register a handler that completes a future when it's executed.
 	// This handler will always only be executed once.
-	TPair<FString, TFuture<FResult>> RegisterResultHandlerForFuture();
+	AIASSISTANT_API TPair<FString, TFuture<FResult>> RegisterResultHandlerForFuture();
 
 	// Register a callback that may be called multiple times. Return EHandlerStatus::Unregister
 	// from the callback to unregister the handler, or explicitly call UnregisterResultHandler.
-	FString RegisterResultHandlerForCallback(TFunction<EHandlerStatus(FResult)> Callback);
+	AIASSISTANT_API FString RegisterResultHandlerForCallback(TFunction<EHandlerStatus(FResult)> Callback);
 
 	// Unregister a previously registered handler with the specified ID.
-	void UnregisterResultHandler(const FString& HandlerId);
+	AIASSISTANT_API void UnregisterResultHandler(const FString& HandlerId);
 
 	// Generate a FString::Format() format string to call the JavaScript function associated with
 	// the handler using the specified ID. The returned format string has two arguments "{0}"
 	// that expects to accept an object that can be serialized as JSON to pass to the
 	// ResultHandler and "{1}" which should be truthy if the result is an error, falsey otherwise.
-	FString FormatJavaScriptHandler(const FString& HandlerId) const;
+	AIASSISTANT_API FString FormatJavaScriptHandler(const FString& HandlerId) const;
 
 	// Get the name of the delegate.
-	const FString& GetName() const;
+	AIASSISTANT_API const FString& GetName() const;
 
 protected:
 	// Handle the result of an execution.
 	// HandlerId is the unique ID of the execution, ResultJson is the result of the execution or
 	// an error as JSON and bResultJsonIsError is true if ResultJson is an error.
 	UFUNCTION(BlueprintCallable, Category = "JavaScript", meta = (BlueprintInternalUseOnly))
-	void HandleResult(
+	AIASSISTANT_API void HandleResult(
 		const FString& HandlerId, const FString& ResultJson, bool bResultJsonIsError);
 
 	// Called when the object starts being destroyed, this unbinds and cancels all pending
@@ -146,7 +146,7 @@ private:
 
 public:
 	// Base name of this object when registered with the JavaScript binder.
-	static const FString BaseName;
+	static AIASSISTANT_API const FString BaseName;
 	// JSON result when a promise / future is canceled.
-	static const FString CanceledError;
+	static AIASSISTANT_API const FString CanceledError;
 };

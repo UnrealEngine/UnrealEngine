@@ -558,6 +558,22 @@ public:
 	virtual bool MountExplicitlyLoadedPlugin_FromDescriptor(const FPluginReferenceDescriptor& PluginDescriptor) = 0;
 
 	/**
+	 * Marks an already-discovered code-only plugin as enabled for this process, bypassing the normal
+	 * ConfigureEnabledPlugins pass and its TargetAllowList filtering. Intended for curated boots that skip
+	 * plugin configuration (e.g. UnrealConsole's) but still need a specific plugin's runtime services.
+	 *
+	 * Does not mount the plugin or load its modules — callers still LoadModule() what they need, and the
+	 * plugin's Binaries directory is registered so those loads can resolve in modular builds. Rejects plugins
+	 * that declare no modules, that can contain content or Verse (enabling one without registering its mount
+	 * point would expose unresolvable asset paths — use MountExplicitlyLoadedPlugin for those), those the
+	 * platform disables at runtime, and in modular builds those declaring an incompatible EngineVersion. Logs
+	 * an error on every rejection.
+	 *
+	 * @return true if the plugin was found, passed the above checks, and was marked enabled.
+	 */
+	virtual bool EnableSingleDiscoveredCodePlugin(const FString& PluginName) = 0;
+
+	/**
 	 * Start loading localization data for an explicitly loaded plugin that has previously been mounted via one of the MountExplicitlyLoadedPlugin functions.
 	 * @note Localization data is ref-counted, so this should be paired with a call to UnmountExplicitlyLoadedPluginLocalizationData.
 	 * 

@@ -17,6 +17,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
+#include "Misc/AgentMode.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreStats.h"
@@ -26,6 +27,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/SingleThreadEvent.h"
 #include "Misc/PathViews.h"
+#include "String/Find.h"
 #include "Misc/TrackedActivity.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -696,6 +698,62 @@ void FWindowsPlatformProcess::LaunchURLInternal(const TCHAR* URL, const TCHAR* P
 	}
 }
 
+#include "Windows/AllowWindowsPlatformTypes.h"
+namespace UE::AgentMode::Private
+{
+	/**
+	 * UE59 AIX-18: the kill-on-close Job Object for children in agent mode (nullptr when off). Created once; its handle is
+	 * never closed, so the system closes it when this process ends and every child still in the job ends with it.
+	 * JOB_OBJECT_LIMIT_BREAKAWAY_OK lets a child start its own detached service with CREATE_BREAKAWAY_FROM_JOB.
+	 */
+	static HANDLE GetChildJob()
+	{
+		static HANDLE Job = []() -> HANDLE
+		{
+			if (!UE::AgentMode::IsEnabled() || FParse::Param(FCommandLine::Get(), TEXT("NoAgentChildJob")))
+			{
+				return nullptr;
+			}
+			HANDLE NewJob = ::CreateJobObjectW(nullptr, nullptr);
+			if (!NewJob)
+			{
+				return nullptr;
+			}
+			JOBOBJECT_EXTENDED_LIMIT_INFORMATION Limits = {};
+			Limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+			uint64 MemoryMB = 0;
+			if (FParse::Value(FCommandLine::Get(), TEXT("AgentChildMemoryMB="), MemoryMB) && MemoryMB > 0)
+			{
+				Limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+				Limits.ProcessMemoryLimit = SIZE_T(MemoryMB) * 1024 * 1024;
+			}
+			if (!::SetInformationJobObject(NewJob, JobObjectExtendedLimitInformation, &Limits, sizeof(Limits)))
+			{
+				::CloseHandle(NewJob);
+				return nullptr;
+			}
+			UE_LOGF(LogWindows, Log, "AgentMode: child processes run in a kill-on-close job%ls", MemoryMB ? *FString::Printf(TEXT(" (memory cap %llu MB each)"), MemoryMB) : TEXT(""));
+			return NewJob;
+		}();
+		return Job;
+	}
+
+	/** Shared services that must outlive this process even when started attached (other processes use them). */
+	static bool IsSharedService(const TCHAR* URL)
+	{
+		const FStringView Name = FPathViews::GetCleanFilename(URL);
+		for (const TCHAR* Service : { TEXT("zenserver"), TEXT("zen.exe"), TEXT("CrashReportClient"), TEXT("UnrealTraceServer"), TEXT("UnrealInsights"), TEXT("UbaAgent") })
+		{
+			if (UE::String::FindFirst(Name, Service, ESearchCase::IgnoreCase) != INDEX_NONE)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+#include "Windows/HideWindowsPlatformTypes.h"
+
 FProcHandle FWindowsPlatformProcess::CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild)
 {
 	PipeWriteChild	= VerifyHandleIsInheritable(PipeWriteChild, "PipeWriteChild");
@@ -778,6 +836,14 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 	if (bBreakawayFromJob)
 	{
 		CreationFlags |= CREATE_BREAKAWAY_FROM_JOB;
+	}
+
+	// UE59 AIX-18: agent mode puts attached children in the kill-on-close job; started suspended so that nothing the child
+	// starts escapes before it is in the job
+	HANDLE AgentChildJob = (!bLaunchDetached && !bBreakawayFromJob && !UE::AgentMode::Private::IsSharedService(URL)) ? UE::AgentMode::Private::GetChildJob() : nullptr;
+	if (AgentChildJob)
+	{
+		CreationFlags |= CREATE_SUSPENDED;
 	}
 
 	DWORD Flags;
@@ -875,6 +941,14 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 		return {};
 	}
 
+	if (AgentChildJob)
+	{
+		if (!::AssignProcessToJobObject(AgentChildJob, ProcessInformation.hProcess))
+		{
+			UE_LOGF(LogWindows, Warning, "AgentMode: could not put child %u (%ls) in the kill-on-close job (0x%08x); it may outlive this process", uint32(ProcessInformation.dwProcessId), URL, uint32(::GetLastError()));
+		}
+		::ResumeThread(ProcessInformation.hThread);
+	}
 	CloseHandle(ProcessInformation.hThread);
 
 	if (OutProcessID)
@@ -1360,6 +1434,11 @@ bool FWindowsPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params,
 			{
 				UE_LOGF(LogWindows, Warning, "AssignProcessToObject failed.");
 			}
+		}
+		else if (HANDLE AgentChildJob = UE::AgentMode::Private::GetChildJob())
+		{
+			// UE59 R4 A15: ExecProcess children (p4, git, platform tools) are in the agent job too
+			::AssignProcessToJobObject(AgentChildJob, ProcInfo.hProcess);
 		}
 		if (hStdOutRead != NULL)
 		{

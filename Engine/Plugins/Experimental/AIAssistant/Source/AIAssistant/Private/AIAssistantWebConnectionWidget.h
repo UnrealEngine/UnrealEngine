@@ -6,13 +6,6 @@
 
 #include "Widgets/SCompoundWidget.h"
 #include "Containers/Ticker.h"
-#include "HAL/CriticalSection.h"
-
-
-#define LOCTEXT_NAMESPACE "SAIAssistantWebConnectionWidget"
-
-
-class SButton;
 
 
 class SAIAssistantWebConnectionWidget :
@@ -38,11 +31,9 @@ public:
 	
 	
 	SLATE_BEGIN_ARGS(SAIAssistantWebConnectionWidget) :
-		_WhenDisconnectedMessage(LOCTEXT("AIAssistantWebConnection_NoInternetConnection", "No Internet Connection")),
 		_bUseReconnectingTicker(true)
 		{
 		}
-		SLATE_ARGUMENT(FText, WhenDisconnectedMessage)
 		SLATE_ARGUMENT(bool, bUseReconnectingTicker)
 		SLATE_ARGUMENT(FOnRequestConnectionState, OnRequestConnectionState)
 		SLATE_EVENT(FOnConnected, OnConnected)
@@ -51,33 +42,33 @@ public:
 	SLATE_END_ARGS()
 
 
-	void Construct(const FArguments& InArgs);
+	AIASSISTANT_API void Construct(const FArguments& InArgs);
 
 
 	/**
 	 * @return The current connection state.
 	 */
-	EConnectionState GetConnectionState() const;
+	AIASSISTANT_API EConnectionState GetConnectionState() const;
 
 	/**
 	 * Force disconnected state.
 	 */
-	void Disconnect();
+	AIASSISTANT_API void Disconnect();
 
 	/**
 	 * Start attempt to acquire connected state.
 	 */
-	void StartReconnecting();
+	AIASSISTANT_API void StartReconnecting();
 	
 	/**
 	 * Stop attempting to acquire connected state.
 	 */
-	void StopReconnecting();
+	AIASSISTANT_API void StopReconnecting();
 
 	/**
 	 * Update to check reconnection. Should probably only call this if not using the reconnecting ticker, which calls this automatically.
 	 */
-	void UpdateReconnecting();
+	AIASSISTANT_API void UpdateReconnecting();
 	
 	
 private:
@@ -97,4 +88,3 @@ private:
 };
 
 
-#undef LOCTEXT_NAMESPACE

@@ -6,6 +6,9 @@ public class PluginToolset : ModuleRules
 {
 	public PluginToolset(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// UE 5.9 compat (MCP-6): selects the 5.9 side of this module's compat hunks (Engine/Extras/UE59/ports/tools.md)
+		PrivateDefinitions.Add("UE59_COMPAT=1");
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 			
 		
@@ -28,6 +31,7 @@ public class PluginToolset : ModuleRules
 				"Projects",
 				"SourceControl",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UnrealEd",
 				// ... add private dependencies that you statically link with here ...	
 			}

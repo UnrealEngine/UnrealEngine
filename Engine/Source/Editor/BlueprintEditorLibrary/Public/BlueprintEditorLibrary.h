@@ -3,6 +3,7 @@
 #pragma once
 
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
+#include "BlueprintEditorLibrary/BlueprintReferences.h"
 #include "Components/ActorComponent.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -214,8 +215,9 @@ public:
 	 * Lists all non-event functions visible on this Blueprint: locally defined function
 	 * graphs, overridable parent-class functions, and functions declared on interfaces
 	 * (both explicitly implemented and inherited through a natively-implemented interface).
-	 * Each entry carries an is_implemented flag indicating whether a function graph for
-	 * that name exists on the Blueprint.
+	 * An event-shaped function that a parent Blueprint implemented as a function graph is
+	 * listed here, not in ListEvents. Each entry carries an is_implemented flag indicating
+	 * whether a function graph for that name exists on the Blueprint.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API TArray<FBlueprintFunctionInfo> ListFunctions(UBlueprint* Blueprint);
@@ -462,6 +464,27 @@ public:
 	static UE_API void SetBlueprintVariableInstanceEditable(UBlueprint* Blueprint, const FName& VariableName, bool bInstanceEditable);
 
 	/**
+	 * Sets "Blueprint Read Only" to true/false on a Blueprint member variable. A read-only variable
+	 * cannot be written from Blueprint graphs (no Set node), though it can still be read.
+	 *
+	 * @param Blueprint				The blueprint object
+	 * @param VariableName			The member variable name
+	 * @param bReadOnly				Toggle Blueprint Read Only
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API void SetBlueprintVariableReadOnly(UBlueprint* Blueprint, const FName& VariableName, bool bReadOnly);
+
+	/**
+	 * Gets whether a Blueprint member variable is marked "Blueprint Read Only".
+	 *
+	 * @param Blueprint				The blueprint object
+	 * @param VariableName			The member variable name
+	 * @return						True if the variable is Blueprint Read Only. False if it is not, or was not found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API bool GetBlueprintVariableReadOnly(UBlueprint* Blueprint, const FName& VariableName);
+
+	/**
 	 * Gets the replication mode of a Blueprint variable.
 	 *
 	 * @param Blueprint		The blueprint object
@@ -629,19 +652,54 @@ public:
 	 * Lists the names of the editable graphs in the BP
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static void ListGraphNames(const UBlueprint* Blueprint, TArray<FName>& OutGraphNames);
+	static UE_API void ListGraphNames(const UBlueprint* Blueprint, TArray<FName>& OutGraphNames);
+
+	/**
+	 * Returns a hash of the Blueprint's structural signature: its parent class, the property and
+	 * function names it declares (not inherited ones), and its graph names. The skeleton is
+	 * regenerated on every structural edit, so the value reflects the current structure without a
+	 * full compile and changes when that structure changes. Returns 0 when the skeleton class is
+	 * unavailable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API int64 GetSkeletonStructureSignature(const UBlueprint* Blueprint);
 
 	/**
 	 * Lists the names of the member variables in the BP. Inherited members will be prefixed with the full path of their declaring class.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
-	static void ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers = true);
-	
+	static UE_API void ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers = true);
+
+	/**
+	 * True if a Blueprint graph may read MemberName on Blueprint, or write it when bForWrite is set.
+	 * Takes an inherited member either by its bare name or by the fully qualified name
+	 * ListMemberVariableNames reports it under, as GetMemberVariableType does.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API bool CanUserAccessMemberVariable(const UBlueprint* Blueprint, FName MemberName, bool bForWrite = false);
+
+	/**
+	 * True if a Blueprint graph may read Property as a member of OwningClass, or write it when
+	 * bForWrite is set. A multicast delegate is refused whatever its visibility flags say, being
+	 * bound through its own nodes rather than a variable get or set. Not reflected: FProperty is
+	 * not a scriptable parameter type.
+	 */
+	static UE_API bool CanUserAccessVariable(const FProperty* Property, const UClass* OwningClass, bool bForWrite);
+
+	/**
+	 * True if a Blueprint graph may read MemberName on Class, or write it when bForWrite is set,
+	 * unset if neither Class nor its supers has a member of that name. Class is the one holding
+	 * the member, as when a node reads it off another object, rather than the one whose graph is
+	 * being edited.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API TOptional<bool> CanUserAccessClassVariable(const UClass* Class, FName MemberName, bool bForWrite = false);
+
 	/**
 	 * Returns the type of a member variable, unset if no variable is found. Inherited variables can be requested using a fully qualified name to avoid ambiguities.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
-	static TOptional<FEdGraphPinType> GetMemberVariableType(const UBlueprint* Blueprint, const FString& MemberVariableName);
+	static UE_API TOptional<FEdGraphPinType> GetMemberVariableType(const UBlueprint* Blueprint, const FString& MemberVariableName);
 
 	/**
 	  * Adds a member variable to the specified blueprint inferring the type from a provided value.
@@ -704,7 +762,11 @@ public:
 	/** @return a pintype for the provided struct - returns 'int' type if invalid struct is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FEdGraphPinType GetStructType(const UScriptStruct* StructType);
-	
+
+	/** @return a pintype for the provided enum - returns 'int' type if invalid enum is provided */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UE_API FEdGraphPinType GetEnumType(const UEnum* EnumType);
+
 	/** @return a class reference pintype for the provided class - returns 'int' type if invalid class is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FEdGraphPinType GetClassReferenceType(const UClass* ClassType);
@@ -724,7 +786,24 @@ public:
 	/** @return a map of KeyType to ValueType type - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FEdGraphPinType GetMapType(const FEdGraphPinType& KeyType,const FEdGraphPinType& ValueType);
-	
+
+	/**
+	 * @return a copy of PinType with the given passing mode. An input parameter of this type matches a C++ delegate
+	 * parameter declared 'const T&' when both bPassByReference and bIsConst are set, and 'T' when neither is.
+	 * FString, FAnsiString and FUtf8String are the exception: UHT strips the const-ref flags from a 'const FString&'
+	 * parameter, so that one is matched by an input with neither flag. GetDelegateSignatureDescription reports the
+	 * mode each parameter of a given signature actually requires.
+	 *
+	 * Both flags are written as given. Setting bIsConst without bPassByReference yields a pin the signature
+	 * comparison treats as a plain by-value input, since it ignores constness on its own.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UE_API FEdGraphPinType GetReferenceType(const FEdGraphPinType& PinType, bool bPassByReference, bool bIsConst);
+
+	/** Reads the passing mode of PinType, which is otherwise not visible to script. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UE_API void GetPinTypeReferenceFlags(const FEdGraphPinType& PinType, bool& bOutPassByReference, bool& bOutIsConst);
+
 	/**
 	 * @ A json schema string describing the type
 	 */
@@ -737,7 +816,7 @@ public:
 	 * Returns all visible pins on this node, optionally discriminated by direction
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static TArray<FBlueprintGraphPin> ListAllPins(const UK2Node* Node, TEnumAsByte<EEdGraphPinDirection> InDirection = EEdGraphPinDirection::EGPD_MAX);
+	static UE_API TArray<FBlueprintGraphPin> ListAllPins(const UK2Node* Node, TEnumAsByte<EEdGraphPinDirection> InDirection = EEdGraphPinDirection::EGPD_MAX);
 
 	/**
 	 * Returns all visible input pins on this node
@@ -779,7 +858,7 @@ public:
 	 * Returns the 'execute' or 'do' pin associated with this node, if any
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static FBlueprintGraphPin FindExecutePin(const UK2Node* Node);
+	static UE_API FBlueprintGraphPin FindExecutePin(const UK2Node* Node);
 
 	/**
 	 * Returns the 'then' pin associated with this node, if any
@@ -810,14 +889,14 @@ public:
 	 * comment nodes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static void SetNodePos(UEdGraphNode* Node, FIntPoint pos);
+	static UE_API void SetNodePos(UEdGraphNode* Node, FIntPoint pos);
 
 	/**
 	 * Returns this node's visual position in the graph. Works for any node, including
 	 * comment nodes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static FIntPoint GetNodePos(const UEdGraphNode* Node);
+	static UE_API FIntPoint GetNodePos(const UEdGraphNode* Node);
 	
 	/**
 	 * Returns this node's title, as used when the node is displayed in a list
@@ -840,21 +919,73 @@ public:
 	 * Use ListCompatibleFunctionsForDelegate to find valid function names.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static void SetCreateDelegateFunction(UK2Node_CreateDelegate* Node, FName FunctionName);
+	static UE_API void SetCreateDelegateFunction(UK2Node_CreateDelegate* Node, FName FunctionName);
 
 	/**
 	 * Returns the selected function name on a Create Event node (the dropdown value).
 	 * Returns NAME_None if no function is selected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static FName GetCreateDelegateFunction(const UK2Node_CreateDelegate* Node);
+	static UE_API FName GetCreateDelegateFunction(const UK2Node_CreateDelegate* Node);
 
 	/**
 	 * Lists functions compatible with the delegate signature of a Create Event node.
 	 * Returns an empty array if the node's delegate output pin is not yet connected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static TArray<FName> ListCompatibleFunctionsForDelegate(const UK2Node_CreateDelegate* Node);
+	static UE_API TArray<FName> ListCompatibleFunctionsForDelegate(const UK2Node_CreateDelegate* Node);
+
+	/**
+	 * Creates a function graph implementing the delegate signature of a Create Event node, and selects it as the
+	 * node's function.
+	 *
+	 * @param DesiredName	The name for the new graph, used verbatim. Pass NAME_None to have a unique name
+	 *						generated.
+	 * @return The new function graph, or nullptr if it could not be created.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UE_API UEdGraph* CreateMatchingFunctionForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName);
+
+	/**
+	 * Creates a custom event implementing the delegate signature of a Create Event node, and selects it as the
+	 * node's function.
+	 *
+	 * @param DesiredName	The name for the new event, used verbatim. Pass NAME_None to have a unique name
+	 *						generated.
+	 * @return The new event node, or nullptr if it could not be created. Call
+	 * CanCreateMatchingEventForDelegate first to tell an unimplementable signature from the other reasons.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UE_API UEdGraphNode* CreateMatchingEventForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName);
+
+	/**
+	 * Returns whether the delegate signature of a Create Event node can be implemented by a custom event. Signatures
+	 * with output parameters or a return value can only be implemented by a function graph.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UE_API bool CanCreateMatchingEventForDelegate(const UK2Node_CreateDelegate* Node);
+
+	/**
+	 * Returns whether a handler authored in the Blueprint that owns a Create Event node would be findable in the
+	 * scope the node resolves against.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UE_API bool DoesDelegateBindInOwningBlueprint(const UK2Node_CreateDelegate* Node);
+
+	/**
+	 * Describes the delegate signature a Create Event node's function must implement, naming each parameter's type,
+	 * direction and passing mode. Returns an empty string if the node's delegate output pin is not yet connected.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UE_API FString GetDelegateSignatureDescription(const UK2Node_CreateDelegate* Node);
+
+	/**
+	 * Describes the signature of a named function in the scope a Create Event node binds against, in the same terms
+	 * as GetDelegateSignatureDescription so the two can be compared. Returns an empty string if no such function
+	 * exists in that scope.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UE_API FString DescribeFunctionInDelegateScope(const UK2Node_CreateDelegate* Node, FName FunctionName);
 
 	/// end UK2Node_CreateDelegate extension/script methods
 
@@ -869,6 +1000,75 @@ public:
 	static FBlueprintGraphPin FindConditionPin(const UK2Node_IfThenElse* Node);
 
 	/// end UK2Node_IfThenElse extension/script methods
+
+	/**
+	 * Spells a pin type in words, e.g. "Integer", "Vector Structure", "Array of Actor Object Reference".
+	 * PinTypeFromText reads the same words back.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API FString PinTypeToText(const FEdGraphPinType& PinType);
+
+	/** Reads a pin type spelled by PinTypeToText. Returns false for an unknown or malformed spelling. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API bool PinTypeFromText(const FString& Text, FEdGraphPinType& OutPinType);
+
+	/** The type reference of Node, e.g. "KismetSystemLibrary.PrintString", "set self.Health", "|Timeline" or, for an entry point, "entry self.ReceiveBeginPlay". Empty for an unresolved node. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API FString GetNodeReference(UEdGraphNode* Node);
+
+	/** The instance name of a timeline or add-component node; empty for every other node. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API FString GetNodeAnchorName(UEdGraphNode* Node);
+
+	/**
+	 * Palette text or a reference, matched without regard to case or spaces against the displayed menu names,
+	 * category paths and keywords. Every match is returned, with its text as the editor displays it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API TArray<FBlueprintNodeReferenceMatch> FindNodeReferences(UEdGraph* Graph, const FString& Query);
+
+	/**
+	 * Every function and event visible on Blueprint, one entry each: locally defined functions and custom events, overridable inherited
+	 * functions and events, and interface functions and events. Each carries the reference that calls it (CallReference, for
+	 * CreateNodeFromReference), the identity that implements it (EntryReference, for CreateEntryPoint), whether it is implemented and
+	 * whether as an event node or a function graph. It covers what ListFunctions and ListEvents cover together.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API TArray<FBlueprintFunctionReference> ListFunctionReferences(UBlueprint* Blueprint);
+
+	/** Where a reference appears in the palette, for describing it to a person. Empty when it has no palette entry. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API TArray<FBlueprintNodeReferenceMatch> GetPaletteEntriesForReference(UEdGraph* Graph, const FString& Reference);
+
+	/**
+	 * Creates the node that Reference names, such as "KismetSystemLibrary.PrintString", "set self.Health" or "cast Pawn", at Location.
+	 * Declarations are not created here: "|Timeline" and "|AddComponent" take AddTimeline and AddComponentNode, and every reference
+	 * GetNodeReference spells with "entry" (events, input events, function entry nodes) takes CreateEntryPoint.
+	 * Returns null for a malformed, unresolved or declaration reference.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API UEdGraphNode* CreateNodeFromReference(UEdGraph* Graph, const FString& Reference, FVector2D Location);
+
+	/**
+	 * Creates the entry point that Identity names, such as "entry self.ReceiveBeginPlay", "entry Custom|Fire" or "entry Key|Ctrl+F5". The
+	 * leading "entry " is optional, so GetNodeReference(Node) round-trips. A key event spells its modifiers before the key, in the order
+	 * Ctrl, Alt, Shift, Cmd.
+	 * An inherited or interface function becomes an event node, which needs an event graph, or an override function graph, whichever the
+	 * engine requires. The result is the event node or the new graph's function entry node. An override graph ignores Graph and Location;
+	 * any graph of the Blueprint will do.
+	 * It never creates a new function: use AddFunctionGraph for that. An entry point the Blueprint already implements is an error, except
+	 * for a disabled placeholder event, which is replaced. Returns null when the identity names no entry point.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API UEdGraphNode* CreateEntryPoint(UEdGraph* Graph, const FString& Identity, FVector2D Location);
+
+	/** Declares a timeline named Name and places its node. Only event graphs of Blueprints that support timelines accept one; returns null otherwise or when the name is taken. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API UEdGraphNode* AddTimeline(UEdGraph* EventGraph, const FString& Name, FVector2D Location);
+
+	/** Places an add-component node for ComponentClass in a graph of an actor Blueprint, creating its component template. Returns null for a Blueprint that is not an actor. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph References")
+	static UE_API UEdGraphNode* AddComponentNode(UEdGraph* Graph, TSubclassOf<UActorComponent> ComponentClass, FVector2D Location);
 };
 
 #undef UE_API

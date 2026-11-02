@@ -3,6 +3,8 @@
 #include "ColorConverterTest.h"
 
 #include "CoreMinimal.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Misc/AutomationTest.h"
 
 #include "ToolsetRegistry/JsonSchema.h"
@@ -132,6 +134,30 @@ void FToolsetColorConverterSpec::Define()
 		FColorConverterTest TestOut;
 		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestLinearColor));
 		TestEqual("ColorCheck", TestIn.TestLinearColor, TestOut.TestLinearColor);
+	});
+
+	It("Rejects a color that is not a JSON object", [this]()
+	{
+		FProperty* Property = FColorConverterTest::StaticStruct()->FindPropertyByName("TestLinearColor");
+		FColorConverterTest TestOut;
+		TestOut.TestLinearColor = FLinearColor(0.1f, 0.2f, 0.3f, 0.4f);
+		FText FailReason;
+		TestFalse("Rejected", JsonDataToProperty(
+			MakeShared<FJsonValueString>(TEXT("red")), Property, &TestOut.TestLinearColor, nullptr, nullptr,
+			EJsonObjectImportFlags::None, &FailReason));
+		TestTrue("Says why", FailReason.ToString().Contains(TEXT("is not a JSON object")));
+		TestEqual("Unchanged", TestOut.TestLinearColor, FLinearColor(0.1f, 0.2f, 0.3f, 0.4f));
+	});
+
+	It("Keeps the current value of a component the JSON omits", [this]()
+	{
+		FProperty* Property = FColorConverterTest::StaticStruct()->FindPropertyByName("TestLinearColor");
+		FColorConverterTest TestOut;
+		TestOut.TestLinearColor = FLinearColor(0.1f, 0.2f, 0.3f, 0.4f);
+		const TSharedRef<FJsonObject> Partial = MakeShared<FJsonObject>();
+		Partial->SetNumberField(TEXT("r"), 1.0);
+		TestTrue("Imported", JsonDataToProperty(MakeShared<FJsonValueObject>(Partial), Property, &TestOut.TestLinearColor));
+		TestEqual("Only R is overwritten", TestOut.TestLinearColor, FLinearColor(1.f, 0.2f, 0.3f, 0.4f));
 	});
 
 	It("Can read color defaults", [this]()

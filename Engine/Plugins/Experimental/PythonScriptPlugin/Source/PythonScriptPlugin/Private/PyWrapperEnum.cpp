@@ -246,7 +246,7 @@ FPyWrapperEnum* FPyWrapperEnum::CastPyObject(PyObject* InPyObject, FPyConversion
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperEnumType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperEnumType))
 	{
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
@@ -261,7 +261,7 @@ FPyWrapperEnum* FPyWrapperEnum::CastPyObject(PyObject* InPyObject, PyTypeObject*
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperEnumType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperEnumType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperEnumType || PyObject_TypeCheck(InPyObject, &PyWrapperEnumType)))
 	{
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
@@ -270,7 +270,7 @@ FPyWrapperEnum* FPyWrapperEnum::CastPyObject(PyObject* InPyObject, PyTypeObject*
 	}
 
 	// Allow casting from a different enum type using the same UEnum (for deprecation)
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperEnumType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperEnumType))
 	{
 		const UEnum* RequiredEnum = FPyWrapperEnumMetaData::GetEnum(InType);
 		const UEnum* ActualEnum = FPyWrapperEnumMetaData::GetEnum(Py_TYPE(InPyObject));
@@ -675,7 +675,7 @@ PyTypeObject InitializePyWrapperEnumIteratorType()
 				return -1;
 			}
 
-			if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperEnumType) != 1)
+			if (!PyObject_TypeCheck(PyObj, &PyWrapperEnumType))
 			{
 				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot initialize '%s' with an instance of '%s'"), *PyUtil::GetFriendlyTypename(InSelf), *PyUtil::GetFriendlyTypename(PyObj)));
 				return -1;
@@ -986,7 +986,7 @@ UPythonGeneratedEnum* UPythonGeneratedEnum::GenerateEnum(PyTypeObject* InPyType)
 		{
 			const FString FieldName = PyUtil::PyObjectToUEString(FieldKey);
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyUValueDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyUValueDefType))
 			{
 				FPyUValueDef* PyValueDef = (FPyUValueDef*)FieldValue;
 				PyValueDefs.Add(PyValueDef);
@@ -997,14 +997,14 @@ UPythonGeneratedEnum* UPythonGeneratedEnum::GenerateEnum(PyTypeObject* InPyType)
 				}
 			}
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyFPropertyDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyFPropertyDefType))
 			{
 				// Properties are not supported on enums
 				PyUtil::SetPythonError(PyExc_Exception, InPyType, TEXT("Enums do not support properties"));
 				return nullptr;
 			}
 
-			if (PyObject_IsInstance(FieldValue, (PyObject*)&PyUFunctionDefType) == 1)
+			if (PyObject_TypeCheck(FieldValue, &PyUFunctionDefType))
 			{
 				// Functions are not supported on enums
 				PyUtil::SetPythonError(PyExc_Exception, InPyType, TEXT("Enums do not support methods"));

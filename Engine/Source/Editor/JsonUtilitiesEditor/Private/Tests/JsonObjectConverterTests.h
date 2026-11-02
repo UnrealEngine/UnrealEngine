@@ -3,12 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Variant.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/WeakObjectPtr.h"
 
 #include "JsonObjectConverterTests.generated.h"
@@ -111,7 +113,50 @@ struct FJsonObjectConverterContainers
 	TMap<FName, int32> TestNameMap;
 
 	UPROPERTY()
+	TMap<FTopLevelAssetPath, int32> TestTopLevelAssetPathMap;
+
+	UPROPERTY()
+	TMap<FSoftObjectPath, int32> TestSoftObjectPathMap;
+
+	UPROPERTY()
 	TOptional<int32> TestOptionalInt;
+
+	UPROPERTY()
+	TOptional<TArray<FString>> TestOptionalStringArray;
+
+	UPROPERTY()
+	TOptional<TSet<FString>> TestOptionalStringSet;
+
+	UPROPERTY()
+	TOptional<TMap<FString, int32>> TestOptionalStringMap;
+};
+
+/**
+ * Fixture for importing JSON strings into integer and bool properties: one field per width the
+ * range checks depend on, plus a bool.
+ */
+USTRUCT()
+struct FJsonObjectConverterStrictScalars
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint8 TestUInt8 = 0;
+
+	UPROPERTY()
+	int8 TestInt8 = 0;
+
+	UPROPERTY()
+	int32 TestInt32 = 0;
+
+	UPROPERTY()
+	int64 TestInt64 = 0;
+
+	UPROPERTY()
+	uint64 TestUInt64 = 0;
+
+	UPROPERTY()
+	bool TestBool = false;
 };
 
 /**
@@ -142,6 +187,51 @@ struct FJsonObjectConverterInstancedStructHolder
 	FInstancedStruct Instance;
 };
 
+/** A second payload, so an import can name a type other than the one an FInstancedStruct holds. */
+USTRUCT()
+struct FJsonObjectConverterOtherInstancedPayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Label;
+
+	UPROPERTY()
+	int32 Count = 7;
+};
+
+/** The base a TInstancedStruct is restricted to. */
+USTRUCT()
+struct FJsonObjectConverterInstancedBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 BaseValue = 0;
+};
+
+USTRUCT()
+struct FJsonObjectConverterInstancedDerived : public FJsonObjectConverterInstancedBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Extra;
+};
+
+/** Holder for the TInstancedStruct tests: UHT records the base struct as the property's BaseStruct metadata. */
+USTRUCT()
+struct FJsonObjectConverterTypedInstancedStructHolder
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TInstancedStruct<FJsonObjectConverterInstancedBase> Typed;
+
+	UPROPERTY()
+	TArray<TInstancedStruct<FJsonObjectConverterInstancedBase>> TypedArray;
+};
+
 /**
  * Holder for the FInstancedPropertyBag tests. The converter has a hard-coded special path
  * for FInstancedPropertyBag (a sibling of its FInstancedStruct path), so we need the bag
@@ -155,6 +245,32 @@ struct FJsonObjectConverterPropertyBag
 	UPROPERTY()
 	FInstancedPropertyBag Bag;
 };
+
+#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
+/** An FVariant member, which converts to and from a plain JSON value. */
+USTRUCT()
+struct FJsonObjectConverterVariant
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVariant TestVariant;
+};
+
+/** A function that takes and returns an FVariant, called through JSON as a tool function is. */
+UCLASS()
+class UJsonObjectConverterVariantFunctionObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION()
+	FVariant EchoVariant(const FVariant& InVariant) const
+	{
+		return InVariant;
+	}
+};
+#endif // UE59 compat
 
 /**
  * Fixture for CheckFlags / SkipFlags filtering tests. Each field carries a different
@@ -208,4 +324,83 @@ struct FJsonObjectConverterReferences
 
 	UPROPERTY()
 	FSoftClassPath TestSoftClassPath;
+};
+
+/**
+ * Fixtures for EJsonObjectConversionFlags::OmitStructMemberDefaults. Most defaults are
+ * deliberately non-zero so that "omitted" cannot be confused with "zero-valued".
+ */
+USTRUCT()
+struct FJsonObjectConverterDefaultsInner
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 TestA = 1;
+
+	UPROPERTY()
+	int32 TestB = 2;
+};
+
+USTRUCT()
+struct FJsonObjectConverterDefaultsOuter
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 TestCount = 5;
+
+	UPROPERTY()
+	FString TestLabel = TEXT("Default");
+
+	UPROPERTY()
+	FJsonObjectConverterDefaultsInner TestInner;
+
+	UPROPERTY()
+	TArray<FJsonObjectConverterDefaultsInner> TestInnerArray;
+
+	UPROPERTY()
+	TOptional<int32> TestOptionalInt;
+};
+
+/** Defaults its nested structs to values that differ from FJsonObjectConverterDefaultsInner's own. */
+USTRUCT()
+struct FJsonObjectConverterDefaultsOverride
+{
+	GENERATED_BODY()
+
+	FJsonObjectConverterDefaultsOverride()
+	{
+		TestInner.TestA = 9;
+		TestStaticInners[1].TestA = 9;
+		TestInnerArray.AddDefaulted_GetRef().TestA = 9;
+	}
+
+	UPROPERTY()
+	FJsonObjectConverterDefaultsInner TestInner;
+
+	UPROPERTY()
+	FJsonObjectConverterDefaultsInner TestStaticInners[2];
+
+	UPROPERTY()
+	TArray<FJsonObjectConverterDefaultsInner> TestInnerArray;
+
+	// Rebuilt from default-constructed values on import, so never affected by the overrides above.
+	UPROPERTY()
+	TMap<FString, FJsonObjectConverterDefaultsInner> TestInnerMap;
+};
+
+/** A UObject whose constructor overrides a nested struct's defaults. */
+UCLASS()
+class UJsonObjectConverterDefaultsObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UJsonObjectConverterDefaultsObject()
+	{
+		TestInner.TestA = 9;
+	}
+
+	UPROPERTY()
+	FJsonObjectConverterDefaultsInner TestInner;
 };

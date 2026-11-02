@@ -24,10 +24,16 @@ public class ModelContextProtocolTests : ModuleRules
 				"JsonUtilities",
 				"HTTPServer",
 				"HTTP",
+				"ImageWrapper",
 				"ModelContextProtocol",
-				"ModelContextProtocolEngine"
+				"Sockets",
+				"ToolsetRegistry"
 			});
 
 		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "..", "ModelContextProtocol", "Private", "Tests"));
+
+		// Access to the base ModelContextProtocol module's private headers so tests can
+		// include ModelContextProtocolToolsetRegistryAdapter.h without exporting it.
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "..", "ModelContextProtocol", "Private"));
 	}
 }

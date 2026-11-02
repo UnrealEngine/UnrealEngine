@@ -15,7 +15,7 @@ struct FRuntimeCurveLinearColor
 {
 	GENERATED_USTRUCT_BODY()
 public:
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve ColorCurves[4];
 
 	UPROPERTY(EditAnywhere, Category = RuntimeFloatCurve)
@@ -30,7 +30,7 @@ class UCurveLinearColor : public UCurveBase
 	GENERATED_UCLASS_BODY()
 
 	/** Keyframe data, one curve for red, green, blue, and alpha */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve FloatCurves[4];
 
 	// Begin FCurveOwnerInterface

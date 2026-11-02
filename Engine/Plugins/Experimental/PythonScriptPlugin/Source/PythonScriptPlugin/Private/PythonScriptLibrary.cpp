@@ -222,12 +222,14 @@ bool UPythonScriptLibrary::AddAdditionalPath(const FString& Path, const FName Ow
 
 bool UPythonScriptLibrary::RemoveAdditionalPath(const FString& Path, const FName Owner)
 {
-	return FPythonAdditionalPaths::Get().RemoveAdditionalPath(Path, Owner);
+	FPythonAdditionalPaths& Paths = FPythonAdditionalPaths::Get();
+	return Paths.CanRemoveAdditionalPathFromScript(Path, Owner) && Paths.RemoveAdditionalPath(Path, Owner);
 }
 
 bool UPythonScriptLibrary::RemoveAdditionalPaths(const FName Owner)
 {
-	return FPythonAdditionalPaths::Get().RemoveAdditionalPaths(Owner);
+	FPythonAdditionalPaths& Paths = FPythonAdditionalPaths::Get();
+	return Paths.CanRemoveAdditionalPathsFromScript(Owner) && Paths.RemoveAdditionalPaths(Owner);
 }
 
 void UPythonScriptLibrary::GetAllAdditionalPaths(TArray<FString>& OutPaths)

@@ -46,6 +46,11 @@
 // Ends a range started with AUTORTFM_DISABLE_BEGIN
 #define AUTORTFM_DISABLE_END _Pragma("clang attribute AutoRTFM_Disable.pop")
 
+// Annotation that can be applied to a virtual function or to a class, to
+// explicitly permit AUTORTFM_DISABLE overrides on a non-disabled base virtual.
+// NOTE: Currently this is a no-op - compiler support for this has not yet landed.
+#define AUTORTFM_OVERRIDE_MAY_DISABLE
+
 // Annotation that can be applied to classes, methods or functions to re-enable
 // AutoRTFM instrumentation which would otherwise be disabled by AUTORTFM_DISABLE.
 // Useful for selectively enabling AutoRTFM on methods when a class is annotated
@@ -136,6 +141,7 @@
 #define AUTORTFM_DISABLE_NO_SANITIZE
 #define AUTORTFM_DISABLE_BEGIN
 #define AUTORTFM_DISABLE_END
+#define AUTORTFM_OVERRIDE_MAY_DISABLE
 #define AUTORTFM_ENABLE
 #define AUTORTFM_INFER
 #define AUTORTFM_OPEN

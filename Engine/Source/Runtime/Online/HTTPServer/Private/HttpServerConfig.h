@@ -48,4 +48,7 @@ struct FHttpServerConfig
 	* Callback when the IniConfig is updated so that the internal cache can be updated
 	*/
 	static void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
+
+	/** UE59 (MCP-14): a bind address set at run time for one port; it wins over the ini. Empty clears it. */
+	static void SetRuntimeBindAddress(uint32 Port, const FString& BindAddress);
 };

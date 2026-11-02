@@ -25,6 +25,7 @@ FHttpConnection::FHttpConnection(FSocket* InSocket, TSharedPtr<FHttpRouter> InRo
 	,ConnectionId(InConnectionId)
 	,ReadContext(InSocket)
 	,WriteContext(InSocket)
+	,ConnectionLiveness(MakeShared<FHttpConnectionLiveness>())
 {
 	check(nullptr != Socket);
 
@@ -42,36 +43,39 @@ void FHttpConnection::Tick(float DeltaTime)
 	const float AwaitReadTimeout = bKeepAlive ?
 		ConnectionKeepAliveTimeout : ConnectionTimeout;
 
+	// Each state makes progress before it checks its timeout, because the idle clocks only advance inside that progress, so a check made first acts one tick late and closes a connection that became ready during that extra tick, with a reset when request bytes were already buffered.
 	switch (State)
 	{
 	case EHttpConnectionState::AwaitingRead:
-		if (ReadContext.GetElapsedIdleTime() > AwaitReadTimeout || ReadContext.GetSecondsWaitingForReadableSocket() > AwaitReadTimeout)
+		BeginRead(DeltaTime);
+		if (State == EHttpConnectionState::AwaitingRead && (ReadContext.GetElapsedIdleTime() > AwaitReadTimeout || ReadContext.GetSecondsWaitingForReadableSocket() > AwaitReadTimeout))
 		{
 			Destroy(EConnectionDestroyReason::AwaitReadTimeout);
-			return;
 		}
-		BeginRead(DeltaTime);
 		break;
 
 	case EHttpConnectionState::Reading:
-		if (ReadContext.GetElapsedIdleTime() > ConnectionTimeout)
+		ContinueRead(DeltaTime);
+		if (State == EHttpConnectionState::Reading && ReadContext.GetElapsedIdleTime() > ConnectionTimeout)
 		{
 			Destroy(EConnectionDestroyReason::ReadTimeout);
-			return;
 		}
-		ContinueRead(DeltaTime);
 		break;
 
 	case EHttpConnectionState::AwaitingProcessing:
+		// The route opt-in limits the extra peeking read to handlers that accept losing half-closed responses.
+		if (bDetectClientDisconnect && HasPeerClosed())
+		{
+			Destroy(EConnectionDestroyReason::ClientDisconnect);
+		}
 		break;
 
 	case EHttpConnectionState::Writing:
-		if (WriteContext.GetElapsedIdleTime() > ConnectionTimeout)
+		ContinueWrite(DeltaTime);
+		if (State == EHttpConnectionState::Writing && WriteContext.GetElapsedIdleTime() > ConnectionTimeout)
 		{
 			Destroy(EConnectionDestroyReason::WriteTimeout);
-			return;
 		}
-		ContinueWrite(DeltaTime);
 		break;
 
 	case EHttpConnectionState::Destroyed:
@@ -157,11 +161,13 @@ void FHttpConnection::ContinueRead(float DeltaTime)
 void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpConnection_CompleteRead);
-	TArray<FString>* ConnectionHeaders = Request->Headers.Find(UE_HTTP_SERVER_HEADER_KEYS_CONNECTION);
-	if (ConnectionHeaders)
-	{
-		bKeepAlive = ResolveKeepAlive(Request->HttpVersion, *ConnectionHeaders);
-	}
+	const TArray<FString>* ConnectionHeaders = Request->Headers.Find(UE_HTTP_SERVER_HEADER_KEYS_CONNECTION);
+	const TArray<FString> EmptyConnectionHeaders;
+	bKeepAlive = ResolveKeepAlive(Request->HttpVersion, ConnectionHeaders ? *ConnectionHeaders : EmptyConnectionHeaders);
+
+	// Handlers must copy the token because ReadContext.ResetContext releases the request on the next read, while the connection can survive across requests.
+	// Set even once `Destroy` reset the token, so the request still reads as connection-backed rather than synthesised.
+	Request->ConnectionLiveness = TWeakPtr<const FHttpConnectionLiveness>(ConnectionLiveness);
 
 	TWeakPtr<FHttpConnection> WeakThisPtr(AsShared());
 	FHttpResultCallback OnProcessingComplete =
@@ -231,6 +237,7 @@ void FHttpConnection::ProcessRequest(const TSharedPtr<FHttpServerRequest>& Reque
 		OriginPort, ConnectionId, LastRequestNumber, *Request->RelativePath.GetPath());
 
 	bool bRequestHandled = false;
+	bDetectClientDisconnect = false;
 	auto RequestHandlerIterator = Router->CreateRequestHandlerIterator(Request);
 	while (const FHttpRequestHandler* RequestHandlerPtr = RequestHandlerIterator.Next())
 	{
@@ -240,11 +247,22 @@ void FHttpConnection::ProcessRequest(const TSharedPtr<FHttpServerRequest>& Reque
 			continue;
 		}
 
+		// Resolved before `Execute`, which may park the request and reach `Tick` before this loop unwinds.
+		bDetectClientDisconnect = RequestHandlerIterator.GetMatchedRouteOptions().bDetectClientDisconnect;
+
 		bRequestHandled = RequestHandlerPtr->Execute(*Request, OnProcessingComplete);
 		if (bRequestHandled)
 		{
 			break;
 		}
+
+		// A nested tick can destroy us inside `Execute` now that `AwaitingProcessing` is ticked, and nothing is owed to a peer that already left.
+		if (State == EHttpConnectionState::Destroyed)
+		{
+			return;
+		}
+
+		bDetectClientDisconnect = false;
 		// If this handler didn't accept, ensure they did not invoke the result callback
 		check(State == EHttpConnectionState::AwaitingProcessing);
 	}
@@ -263,6 +281,17 @@ void FHttpConnection::BeginWrite(TUniquePtr<FHttpServerResponse>&& Response, uin
 	check(RequestNumber == LastRequestNumber);
 
 	ChangeState(EHttpConnectionState::Writing);
+
+	// Couple framing to connection lifecycle: a close-delimited response (streaming on a peer below
+	// HTTP/1.1, per RFC 9112 §7.1) requires the connection to close at end-of-stream so the client
+	// sees an EOF that delineates end-of-message. Override `bKeepAlive` here, before the `Keep-Alive`
+	// header would otherwise be added below, and emit the matching `Connection: close` response header
+	// so the wire promise and the server-side state machine agree.
+	if (FHttpConnectionResponseWriteContext::ResponseForcesConnectionClose(*Response))
+	{
+		bKeepAlive = false;
+		Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONNECTION, { TEXT("close") });
+	}
 
 	if (bKeepAlive)
 	{
@@ -301,40 +330,7 @@ void FHttpConnection::CompleteWrite()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpConnection_CompleteWrite);
 	check(EHttpConnectionState::Writing == State);
 
-	// `CloseAfterWrite` overrides keep-alive: the just-written response explicitly requested
-	// that the connection be torn down. Used by streaming responses (`MultipleWriteStream`)
-	// without `Content-Length` or chunked framing - the socket close is the client's only
-	// end-of-message signal. Any queued `PendingResponse` is dropped along with the
-	// connection, matching the existing teardown drop semantics below.
-	const bool bCloseAfterWrite = WriteContext.ShouldCloseAfterWrite();
-
-	if (bKeepAlive && !bGracefulDestroyRequested && !bCloseAfterWrite)
-	{
-		// Drain a response queued by `OnProcessingComplete` while we were mid-`Writing`. Transition
-		// through `AwaitingProcessing` so `BeginWrite` can re-enter `Writing` cleanly. `LastRequestNumber`
-		// is reused as-is: the queued response was produced by the same handler invocation as the
-		// in-flight one, and `LastRequestNumber` only advances on a new read - which cannot happen
-		// while state is `Writing`.
-		if (PendingResponse)
-		{
-			UE_LOGF(LogHttpConnection, Verbose,
-				"EndProcessRequest drained (queued mid-Writing)\t [%d][%u]-%u",
-				OriginPort, ConnectionId, LastRequestNumber);
-			ChangeState(EHttpConnectionState::AwaitingProcessing);
-			BeginWrite(MoveTemp(PendingResponse), LastRequestNumber);
-			return;
-		}
-
-		if (WriteContext.HasAdditionalWrites())
-		{
-			ChangeState(EHttpConnectionState::AwaitingProcessing);
-		}
-		else
-		{
-			ChangeState(EHttpConnectionState::AwaitingRead);
-		}
-	}
-	else
+	if (bGracefulDestroyRequested)
 	{
 		if (PendingResponse)
 		{
@@ -342,6 +338,39 @@ void FHttpConnection::CompleteWrite()
 				"EndProcessRequest dropped (connection closing)\t [%d][%u]-%u",
 				OriginPort, ConnectionId, LastRequestNumber);
 		}
+		Destroy(EConnectionDestroyReason::WriteComplete);
+		return;
+	}
+
+	// Drain a response queued by `OnProcessingComplete` while we were mid-`Writing`. Transition
+	// through `AwaitingProcessing` so `BeginWrite` can re-enter `Writing` cleanly. `LastRequestNumber`
+	// is reused as-is: the queued response was produced by the same handler invocation as the
+	// in-flight one, and `LastRequestNumber` only advances on a new read - which cannot happen
+	// while state is `Writing`.
+	if (PendingResponse)
+	{
+		UE_LOGF(LogHttpConnection, Verbose,
+			"EndProcessRequest drained (queued mid-Writing)\t [%d][%u]-%u",
+			OriginPort, ConnectionId, LastRequestNumber);
+		ChangeState(EHttpConnectionState::AwaitingProcessing);
+		BeginWrite(MoveTemp(PendingResponse), LastRequestNumber);
+		return;
+	}
+
+	// A close-delimited streaming response sets `bKeepAlive=false` on its opener so `Connection: close`
+	// lands on the wire, but its continuations still need to flow. Treat `HasAdditionalWrites` as the
+	// authoritative "more body coming" signal independently of `bKeepAlive` - the destroy fires on the
+	// final write, when the streaming producer has signaled end-of-stream.
+	if (WriteContext.HasAdditionalWrites())
+	{
+		ChangeState(EHttpConnectionState::AwaitingProcessing);
+	}
+	else if (bKeepAlive)
+	{
+		ChangeState(EHttpConnectionState::AwaitingRead);
+	}
+	else
+	{
 		Destroy(EConnectionDestroyReason::WriteComplete);
 	}
 }
@@ -368,6 +397,9 @@ void FHttpConnection::Destroy(EConnectionDestroyReason Reason)
 	check(State != EHttpConnectionState::Destroyed);
 	ChangeState(EHttpConnectionState::Destroyed);
 
+	// Unconditional: a socketless connection carries a response no better than one still holding a socket.
+	ConnectionLiveness.Reset();
+
 	if (Socket)
 	{
 		ISocketSubsystem *SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
@@ -375,9 +407,18 @@ void FHttpConnection::Destroy(EConnectionDestroyReason Reason)
 		{
 			SocketSubsystem->DestroySocket(Socket);
 		}
+		// `ReadContext` and `WriteContext` keep their own copies of this pointer, so every entry into them stays state-gated behind `Destroyed`.
 		Socket = nullptr;
 
-		UE_LOGF(LogHttpConnection, Verbose, "ConnectionDestroyed, Reason: %ls", LexToString(Reason));
+		if (Reason == EConnectionDestroyReason::ClientDisconnect)
+		{
+			// Handler authors need to identify disconnects that abandon an outstanding response.
+			UE_LOGF(LogHttpConnection, Log, "ConnectionDestroyed, Reason: %ls", LexToString(Reason));
+		}
+		else
+		{
+			UE_LOGF(LogHttpConnection, Verbose, "ConnectionDestroyed, Reason: %ls", LexToString(Reason));
+		}
 	}
 }
 
@@ -418,16 +459,52 @@ void FHttpConnection::HandleWriteError(const TCHAR* ErrorCodeStr)
 	Destroy(EConnectionDestroyReason::WriteError);
 }
 
+bool FHttpConnection::HasPeerClosed() const
+{
+	// A write-side-only shutdown is indistinguishable from a close here and costs that peer its response.
+	// A peer that pipelines and then closes reads as still present until its bytes are consumed, which no parked request does.
+	// Sound only here, where nothing drains the read side, so end-of-file is the peer's and not ours.
+	check(State == EHttpConnectionState::AwaitingProcessing);
+
+	if (Socket == nullptr)
+	{
+		return false;
+	}
+
+	// One peek, because a pending-data test paired with a readable test lets a byte arriving between them read as end-of-file and tear down a live connection.
+	// Idle answers `SE_EWOULDBLOCK`, so this relies on the non-blocking socket `FHttpListener::AcceptConnections` sets.
+	// A peer that sends neither FIN nor RST can look idle indefinitely, so this probe cannot guarantee reachability.
+	uint8 PeekedByte = 0;
+	int32 PeekedBytesRead = 0;
+	return !Socket->Recv(&PeekedByte, 1, PeekedBytesRead, ESocketReceiveFlags::Peek);
+}
+
+namespace HttpConnectionUtils
+{
+	static bool ContainsConnectionOption(const TArray<FString>& ConnectionHeaders, const TCHAR* ConnectionOption)
+	{
+		for (const FString& FieldLineValue : ConnectionHeaders)
+		{
+			const TArray<FString> Members = HttpRequestHeaderUtils::ParseCommaSeparatedMembers(FieldLineValue);
+			for (const FString& Member : Members)
+			{
+				if (Member.Equals(ConnectionOption, ESearchCase::IgnoreCase))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+}
+
 bool FHttpConnection::ResolveKeepAlive(HttpVersion::EHttpServerHttpVersion HttpVersion, const TArray<FString>& ConnectionHeaders)
 {
-	const bool bDefaultKeepAlive = HttpVersion == HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+	if (HttpConnectionUtils::ContainsConnectionOption(ConnectionHeaders, TEXT("close")))
+	{
+		return false;
+	}
 
-	if (bDefaultKeepAlive)
-	{
-		return !ConnectionHeaders.Contains(TEXT("close"));
-	}
-	else
-	{
-		return ConnectionHeaders.Contains(TEXT("Keep-Alive"));
-	}
+	return HttpVersion == HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1 || HttpConnectionUtils::ContainsConnectionOption(ConnectionHeaders, TEXT("keep-alive"));
 }

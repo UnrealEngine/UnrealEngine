@@ -17,26 +17,26 @@ namespace UE::AIAssistant
 
 	public:
 		// Construct with a delegate that retrieves additional execution when ready state.
-		FConversationReadyExecutor(
+		AIASSISTANT_API FConversationReadyExecutor(
 			FGetExecuteWhenReadyStateFunc&& GetExecuteWhenReadyStateDelegate =
 				FGetExecuteWhenReadyStateFunc());
 
 		virtual ~FConversationReadyExecutor() = default;
 
 		// Reset to the initial state.
-		void Reset();
+		AIASSISTANT_API void Reset();
 
 		// Notify the executor that the agent environment has been configured.
-		void NotifyAgentEnvironmentConfigured();
+		AIASSISTANT_API void NotifyAgentEnvironmentConfigured();
 
 		// Notify the executor that the agent environment is being reconfigured.
-		void NotifyAgentEnvironmentReconfiguring();
+		AIASSISTANT_API void NotifyAgentEnvironmentReconfiguring();
 
 		// Whether the agent environment has been configured.
 		bool IsAgentEnvironmentConfigured() const { return bConfiguredAgentEnvironment; }
 
 		// Set the creating conversation flag returning the previous value.
-		bool SetCreatingConversation(bool bNewCreatingConversation);
+		AIASSISTANT_API bool SetCreatingConversation(bool bNewCreatingConversation);
 
 		template<class CallableType>
 		void ExecuteWhenReady(CallableType&& Callable)
@@ -46,10 +46,10 @@ namespace UE::AIAssistant
 		}
 
 	protected:
-		FExecuteWhenReady::EExecuteWhenReadyState GetExecuteWhenReadyState() override;
+		AIASSISTANT_API FExecuteWhenReady::EExecuteWhenReadyState GetExecuteWhenReadyState() override;
 
 	private:
-		void ClearExecutionQueueIfCreatingConversation();
+		AIASSISTANT_API void ClearExecutionQueueIfCreatingConversation();
 
 	private:
 		mutable UE::FMutex StateMutex;

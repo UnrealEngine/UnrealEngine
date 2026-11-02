@@ -5,8 +5,12 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
+#include "BlueprintReferences/BlueprintNodeReferences.h"
+#include "BlueprintReferences/BlueprintPaletteIndex.h"
+#include "BlueprintReferences/BlueprintReferenceGrammar.h"
 #include "BlueprintEditorModule.h"
 #include "BlueprintEditor.h"
+#include "Kismet2/CompilerResultsLog.h"
 #include "AnimGraphNode_Base.h"
 #include "BlueprintFunctionNodeSpawner.h"
 #include "BlueprintNodeBinder.h"
@@ -29,6 +33,7 @@
 #include "HAL/PlatformMath.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Internationalization/Text.h"
+#include "K2Node_BaseAsyncTask.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_CreateDelegate.h"
 #include "K2Node_CustomEvent.h"
@@ -38,7 +43,7 @@
 #include "K2Node_IfThenElse.h"
 #include "K2Node_PromotableOperator.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "KismetCompilerModule.h"
 #include "Logging/LogCategory.h"
@@ -71,6 +76,54 @@ DEFINE_LOG_CATEGORY(LogBlueprintEditorLib);
 
 namespace InternalBlueprintEditorLibrary
 {
+	/**
+	* Describes each of a function's parameters in the terms used to author them, one per line, so that the text can
+	* be acted on directly. Returns an empty string for a null function.
+	*/
+	static FString DescribeFunctionSignature(const UFunction* Function)
+	{
+		if (!Function)
+		{
+			return FString();
+		}
+
+		TArray<FString> ParamDescriptions;
+		for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+		{
+			FProperty* const Param = *ParamIt;
+
+			FString PassingMode;
+			if (Param->HasAnyPropertyFlags(CPF_ReturnParm))
+			{
+				PassingMode = TEXT("return value");
+			}
+			else if (Param->HasAnyPropertyFlags(CPF_OutParm)
+				&& !Param->HasAnyPropertyFlags(CPF_ReferenceParm | CPF_ConstParm))
+			{
+				// Must stay in step with UEdGraphSchema_K2::HasFunctionAnyOutputParameter, which decides
+				// whether a custom event can implement the signature at all
+				PassingMode = TEXT("output");
+			}
+			else
+			{
+				const bool bPassByReference = Param->HasAnyPropertyFlags(CPF_ReferenceParm);
+				// An authored param cannot carry CPF_ConstParm on its own, and the signature comparison
+				// ignores it, so a const-without-reference param is matched by a plain by-value input
+				const bool bIsConst = bPassByReference && Param->HasAnyPropertyFlags(CPF_ConstParm);
+				PassingMode = FString::Printf(TEXT("input, pass_by_reference=%s, is_const=%s"),
+					bPassByReference ? TEXT("True") : TEXT("False"),
+					bIsConst ? TEXT("True") : TEXT("False"));
+			}
+
+			ParamDescriptions.Add(FString::Printf(TEXT("%s: %s [%s]"),
+				*Param->GetName(),
+				*UEdGraphSchema_K2::TypeToText(Param).ToString(),
+				*PassingMode));
+		}
+
+		return ParamDescriptions.IsEmpty() ? TEXT("(no parameters)") : FString::Join(ParamDescriptions, TEXT("\n"));
+	}
+
 	/**
 	* Replace the OldNode with the NewNode and reconnect it's pins. If the pins don't
 	* exist on the NewNode, then orphan the connections.
@@ -314,7 +367,11 @@ void UBlueprintEditorLibrary::CompareSoftObjectSaveVersionTo(const TSoftObjectPt
 {
 	Result = EAssetSaveVersionComparisonResults::InvalidComparison;
 
+#if UE59_COMPAT // TSoftObjectPtr::IsLoaded is UE6-only (CoreUObject); 5.8's IsValid() is the same test (Get() != nullptr)
 	if (!ObjectToCheck.IsValid())
+#else
+	if (!ObjectToCheck.IsLoaded())
+#endif
 	{
 		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] An invalid ObjectToCheck has been provided, cannot compare save versions.", __func__);
 		return;
@@ -633,6 +690,7 @@ UEdGraph* UBlueprintEditorLibrary::AddFunctionGraph(UBlueprint* Blueprint, const
 	);
 
 	FBlueprintEditorUtils::AddFunctionGraph<UFunction>(Blueprint, NewGraph, /* bIsUserCreated = */ true, /* SignatureFromObject = */ nullptr);
+	UE::BlueprintReferences::InvalidatePalette(*Blueprint);
 
 	return NewGraph;
 }
@@ -670,16 +728,44 @@ namespace UE::BlueprintEditorLibrary::Private
 		return false;
 	}
 
-	// Populates Result with one FBlueprintFunctionInfo per function visible on Blueprint
-	// that matches the shape selector (event-shape vs function-shape). Walks local graphs,
+	enum class EFunctionShape : uint8
+	{
+		Functions,
+		Events,
+		Both,
+	};
+
+	enum class EFunctionOrigin : uint8
+	{
+		Inherited,
+		LocalFunction,
+		CustomEvent,
+	};
+
+	struct FCollectedFunction
+	{
+		FBlueprintFunctionInfo Info;
+		EFunctionOrigin Origin = EFunctionOrigin::Inherited;
+
+		// The function the entry stands for; null for a local item the skeleton class does not hold yet.
+		const UFunction* Function = nullptr;
+
+		// Whether the Blueprint implements it as an event node rather than a function graph, or would.
+		bool bAsEvent = false;
+
+		// What the node reads back as, for an item that is a node; empty otherwise.
+		FString EntryReference;
+	};
+
+	// Populates the result with one entry per function visible on Blueprint
+	// that matches the shape selector (event-shape, function-shape or both). Walks local graphs,
 	// the parent class chain, explicit interface implementations, and native interfaces in
 	// the parent chain. Deduplicates by FName across all sources.
-	static TArray<FBlueprintFunctionInfo> CollectFunctionInfos(UBlueprint* Blueprint, bool bWantEvents)
+	static TArray<FCollectedFunction> CollectFunctions(UBlueprint* Blueprint, EFunctionShape Shape)
 	{
-		TArray<FBlueprintFunctionInfo> Result;
+		TArray<FCollectedFunction> Result;
 		if (!Blueprint || !Blueprint->ParentClass)
 		{
-			UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint or missing parent class!");
 			return Result;
 		}
 
@@ -689,9 +775,11 @@ namespace UE::BlueprintEditorLibrary::Private
 
 		TSet<FName> Seen;
 
-		auto AddInherited = [&Result, &Seen, bWantEvents, Blueprint](UFunction* Function)
+		auto AddInherited = [&Result, &Seen, Shape, Blueprint](UFunction* Function)
 		{
-			if (UEdGraphSchema_K2::FunctionCanBePlacedAsEvent(Function) != bWantEvents)
+			// The editor's rule: an event-shaped function a parent Blueprint implemented as a function graph is implemented as a function again.
+			const bool bAsEvent = UE::BlueprintReferences::Private::ShouldImplementAsEvent(*Blueprint, *Function);
+			if (Shape != EFunctionShape::Both && bAsEvent != (Shape == EFunctionShape::Events))
 			{
 				return;
 			}
@@ -702,17 +790,21 @@ namespace UE::BlueprintEditorLibrary::Private
 			}
 			Seen.Add(FuncName);
 
-			FBlueprintFunctionInfo Info;
-			Info.Name = FuncName;
-			Info.Description = Function->GetToolTipText();
-			Info.bIsImplemented = bWantEvents
+			FCollectedFunction Collected;
+			Collected.Function = Function;
+			Collected.bAsEvent = bAsEvent;
+			Collected.Info.Name = FuncName;
+			Collected.Info.Description = Function->GetToolTipText();
+			Collected.Info.bIsImplemented = bAsEvent
 				? HasEventNodeFor(Blueprint, FuncName)
-				: (FindObject<UEdGraph>(Blueprint, *FuncName.ToString()) != nullptr);
-			Result.Add(MoveTemp(Info));
+				: (UE::BlueprintReferences::Private::FindOwnFunctionGraph(*Blueprint, FuncName) != nullptr);
+			Result.Add(MoveTemp(Collected));
 		};
 
+		const UClass* const SelfClass = Blueprint->SkeletonGeneratedClass ? Blueprint->SkeletonGeneratedClass.Get() : Blueprint->GeneratedClass.Get();
+
 		// Locally-defined items first — these are always implemented by definition.
-		if (bWantEvents)
+		if (Shape != EFunctionShape::Functions)
 		{
 			TArray<UEdGraph*> AllGraphs;
 			Blueprint->GetAllGraphs(AllGraphs);
@@ -733,16 +825,20 @@ namespace UE::BlueprintEditorLibrary::Private
 						}
 						Seen.Add(Name);
 
-						FBlueprintFunctionInfo Info;
-						Info.Name = Name;
-						Info.Description = CustomEvent->GetTooltipText();
-						Info.bIsImplemented = true;
-						Result.Add(MoveTemp(Info));
+						FCollectedFunction Collected;
+						Collected.Origin = EFunctionOrigin::CustomEvent;
+						Collected.Function = SelfClass ? SelfClass->FindFunctionByName(Name) : nullptr;
+						Collected.bAsEvent = true;
+						Collected.Info.Name = Name;
+						Collected.Info.Description = CustomEvent->GetTooltipText();
+						Collected.Info.bIsImplemented = true;
+						Collected.EntryReference = UE::BlueprintReferences::GetNodeReference(*CustomEvent);
+						Result.Add(MoveTemp(Collected));
 					}
 				}
 			}
 		}
-		else
+		if (Shape != EFunctionShape::Events)
 		{
 			for (UEdGraph* Graph : Blueprint->FunctionGraphs)
 			{
@@ -757,11 +853,13 @@ namespace UE::BlueprintEditorLibrary::Private
 				}
 				Seen.Add(Name);
 
-				FBlueprintFunctionInfo Info;
-				Info.Name = Name;
+				FCollectedFunction Collected;
+				Collected.Origin = EFunctionOrigin::LocalFunction;
+				Collected.Function = SelfClass ? SelfClass->FindFunctionByName(Name) : nullptr;
+				Collected.Info.Name = Name;
 				// Local function graphs don't carry tooltip metadata directly; leave description empty.
-				Info.bIsImplemented = true;
-				Result.Add(MoveTemp(Info));
+				Collected.Info.bIsImplemented = true;
+				Result.Add(MoveTemp(Collected));
 			}
 		}
 
@@ -822,6 +920,87 @@ namespace UE::BlueprintEditorLibrary::Private
 
 		return Result;
 	}
+
+	static TArray<FBlueprintFunctionInfo> CollectFunctionInfos(UBlueprint* Blueprint, bool bWantEvents)
+	{
+		TArray<FBlueprintFunctionInfo> Infos;
+		if (!Blueprint || !Blueprint->ParentClass)
+		{
+			UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint or missing parent class!");
+			return Infos;
+		}
+		for (FCollectedFunction& Collected : CollectFunctions(Blueprint, bWantEvents ? EFunctionShape::Events : EFunctionShape::Functions))
+		{
+			Infos.Add(MoveTemp(Collected.Info));
+		}
+		return Infos;
+	}
+}
+
+namespace UE::BlueprintReferences
+{
+	TArray<FBlueprintFunctionReference> ListFunctionReferences(UBlueprint& Blueprint)
+	{
+		TArray<FBlueprintFunctionReference> References;
+		for (const UE::BlueprintEditorLibrary::Private::FCollectedFunction& Collected : UE::BlueprintEditorLibrary::Private::CollectFunctions(&Blueprint, UE::BlueprintEditorLibrary::Private::EFunctionShape::Both))
+		{
+			using UE::BlueprintEditorLibrary::Private::EFunctionOrigin;
+			FBlueprintFunctionReference Reference;
+			Reference.Description = Collected.Info.Description;
+			Reference.bIsImplemented = Collected.Info.bIsImplemented;
+			const FString Name = Collected.Info.Name.ToString();
+
+			// A call is spelled as GetNodeReference spells a call node, and only when creation makes a node that reads back as one.
+			if (const UFunction* Function = Collected.Function)
+			{
+				const UClass* CallNodeClass = Function->GetOwnerClass() && Private::IsCallableFunction(Blueprint, *Function)
+					? Private::CreationNodeClassForFunction(*Function) : nullptr;
+				if (CallNodeClass && !CallNodeClass->IsChildOf(UK2Node_PromotableOperator::StaticClass()) && !CallNodeClass->IsChildOf(UK2Node_BaseAsyncTask::StaticClass()))
+				{
+					Reference.CallReference = Private::MemberReferenceText(*Function->GetOwnerClass(), MemberSpelling(*Function), &Blueprint);
+				}
+			}
+
+			switch (Collected.Origin)
+			{
+			case EFunctionOrigin::CustomEvent:
+				// A handler of a dispatcher reads as a handler, so the listing takes the node's own spelling.
+				Reference.EntryReference = !Collected.EntryReference.IsEmpty() ? Collected.EntryReference : MakeReference(EReferenceVerb::Entry, CustomEventPrefix + Name);
+				Reference.ImplementedAs = EBlueprintImplementationForm::EventNode;
+				break;
+			case EFunctionOrigin::LocalFunction:
+			{
+				// The graph's entry node names what it implements, which is not always self (an interface function of a native parent).
+				TArray<UK2Node_FunctionEntry*> EntryNodes;
+				if (const UEdGraph* FunctionGraph = Private::FindOwnFunctionGraph(Blueprint, Collected.Info.Name))
+				{
+					FunctionGraph->GetNodesOfClass(EntryNodes);
+				}
+				Reference.EntryReference = !EntryNodes.IsEmpty() ? Private::ReferenceForNode(*EntryNodes[0])
+					: MakeReference(EReferenceVerb::Entry, FString(SelfOwner) + TEXT(".") + Name);
+				Reference.ImplementedAs = EBlueprintImplementationForm::FunctionGraph;
+				break;
+			}
+			default:
+			{
+				// An implementation names the declaration the override chain starts from, as the entry node's read-back does.
+				const UFunction* Root = Collected.Function;
+				while (Root && Root->GetSuperFunction())
+				{
+					Root = Root->GetSuperFunction();
+				}
+				if (Root && Root->GetOwnerClass() && Private::CanImplementFunction(Blueprint, *Root))
+				{
+					Reference.EntryReference = MakeReference(EReferenceVerb::Entry, Private::MemberReferenceText(*Root->GetOwnerClass(), MemberSpelling(*Root), &Blueprint));
+				}
+				Reference.ImplementedAs = Collected.bAsEvent ? EBlueprintImplementationForm::EventNode : EBlueprintImplementationForm::FunctionGraph;
+				break;
+			}
+			}
+			References.Add(MoveTemp(Reference));
+		}
+		return References;
+	}
 }
 
 TArray<FBlueprintFunctionInfo> UBlueprintEditorLibrary::ListFunctions(UBlueprint* Blueprint)
@@ -847,41 +1026,19 @@ UEdGraph* UBlueprintEditorLibrary::AddFunctionOverride(UBlueprint* Blueprint, FN
 		return nullptr;
 	}
 
-	FBlueprintEditorUtils::ConformImplementedInterfaces(Blueprint);
-
-	UFunction* OverrideFunc = nullptr;
-	UClass* const OverrideFuncClass = FBlueprintEditorUtils::GetOverrideFunctionClass(Blueprint, FunctionName, &OverrideFunc);
-	if (!OverrideFuncClass || !OverrideFunc)
+	UE::BlueprintReferences::Private::EOverrideGraphOutcome Outcome = UE::BlueprintReferences::Private::EOverrideGraphOutcome::NotOverridable;
+	UEdGraph* const Graph = UE::BlueprintReferences::Private::CreateOverrideFunctionGraph(*Blueprint, FunctionName, Outcome);
+	if (Outcome == UE::BlueprintReferences::Private::EOverrideGraphOutcome::NotOverridable)
 	{
 		UE_LOGF(LogBlueprintEditorLib, Warning, "Function '%ls' is not overridable on this Blueprint.", *FunctionName.ToString());
-		return nullptr;
 	}
-
-	if (UEdGraph* ExistingGraph = FindObject<UEdGraph>(Blueprint, *FunctionName.ToString()))
-	{
-		return ExistingGraph;
-	}
-
-	// An override may already exist as an event node. Function-graph and event-node forms
-	// are mutually exclusive for the same parent function.
-	if (FBlueprintEditorUtils::FindOverrideForFunction(Blueprint, OverrideFuncClass, FunctionName))
+	else if (Outcome == UE::BlueprintReferences::Private::EOverrideGraphOutcome::ExistsAsEventNode)
 	{
 		UE_LOGF(LogBlueprintEditorLib, Warning,
 			"Function '%ls' is already overridden as an event node on this Blueprint. Remove the existing event node first.",
 			*FunctionName.ToString());
-		return nullptr;
 	}
-
-	const FScopedTransaction Transaction(LOCTEXT("CreateOverrideFunctionGraph", "Create Override Function Graph"));
-	Blueprint->Modify();
-
-	UEdGraph* const NewGraph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, FunctionName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
-
-	// Passing the parent UClass as SignatureFromObject is what marks this as an override:
-	// terminator nodes inherit the parent's signature and a CallParentFunction node is emitted.
-	FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, NewGraph, /*bIsUserCreated=*/false, OverrideFuncClass);
-	NewGraph->Modify();
-	return NewGraph;
+	return Graph;
 }
 
 UK2Node_Event* UBlueprintEditorLibrary::AddEventOverride(UBlueprint* Blueprint, FName EventName, FIntPoint Position)
@@ -963,7 +1120,12 @@ bool UBlueprintEditorLibrary::ImplementInterface(UBlueprint* Blueprint, UClass* 
 		return false;
 	}
 
-	return FBlueprintEditorUtils::ImplementNewInterface(Blueprint, InterfaceClass->GetClassPathName());
+	const bool bImplemented = FBlueprintEditorUtils::ImplementNewInterface(Blueprint, InterfaceClass->GetClassPathName());
+	if (bImplemented)
+	{
+		UE::BlueprintReferences::InvalidatePalette(*Blueprint);
+	}
+	return bImplemented;
 }
 
 bool UBlueprintEditorLibrary::RemoveImplementedInterface(UBlueprint* Blueprint, UClass* InterfaceClass, bool bPreserveFunctions)
@@ -990,6 +1152,7 @@ bool UBlueprintEditorLibrary::RemoveImplementedInterface(UBlueprint* Blueprint, 
 	}
 
 	FBlueprintEditorUtils::RemoveInterface(Blueprint, InterfaceClass->GetClassPathName(), bPreserveFunctions);
+	UE::BlueprintReferences::InvalidatePalette(*Blueprint);
 	return true;
 }
 
@@ -1053,6 +1216,7 @@ void UBlueprintEditorLibrary::RemoveFunctionGraph(UBlueprint* Blueprint, FName F
 		Blueprint->Modify();
 		InternalBlueprintEditorLibrary::CloseOpenEditors(Blueprint);
 		FBlueprintEditorUtils::RemoveGraph(Blueprint, FunctionGraph, EGraphRemoveFlags::MarkTransient);
+		UE::BlueprintReferences::InvalidatePalette(*Blueprint);
 	}
 	else
 	{
@@ -1150,6 +1314,7 @@ void UBlueprintEditorLibrary::RenameGraph(UEdGraph* Graph, const FString& NewNam
 	}
 
 	FBlueprintEditorUtils::RenameGraph(Graph, ValidatedNewName);
+	UE::BlueprintReferences::InvalidatePalette(*BP);
 }
 
 UBlueprint* UBlueprintEditorLibrary::GetBlueprintAsset(UObject* Object)
@@ -1278,6 +1443,7 @@ void UBlueprintEditorLibrary::ReparentBlueprint(UBlueprint* Blueprint, UClass* N
 
 	FBlueprintEditorUtils::RefreshAllNodes(Blueprint);
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+	UE::BlueprintReferences::InvalidatePalette(*Blueprint);
 
 	EBlueprintCompileOptions CompileOptions
 	{
@@ -1371,6 +1537,7 @@ int32 UBlueprintEditorLibrary::RemoveUnusedVariables(UBlueprint* Blueprint)
 	const int32 NumRemovedVars = VariableNames.Num();
 	// Remove the variables by name
 	FBlueprintEditorUtils::BulkRemoveMemberVariables(Blueprint, VariableNames);
+	UE::BlueprintReferences::InvalidatePalette(*Blueprint);
 
 	UE_LOGF(LogBlueprintEditorLib, Log, "The following variable(s) were deleted successfully: %ls.", *PropertyList);
 	return NumRemovedVars;
@@ -1486,7 +1653,7 @@ void UBlueprintEditorLibrary::ChangeMemberVariableType(UBlueprint* Blueprint, co
 	{
 		UE_LOGFMT(
 			LogBlueprintEditorLib, Warning, 
-			"Maps and sets cannot be replicated - {0} has had its replication settings cleared", 
+			"Maps and sets cannot be replicated - {VariableName} has had its replication settings cleared", 
 			VariableName);
 
 		Variable.PropertyFlags &= ~CPF_Net;
@@ -1571,7 +1738,7 @@ UBlueprint* UBlueprintEditorLibrary::CreateBlueprintAssetWithParent(const FStrin
 	
 	UClass* BlueprintClass = nullptr;
 	UClass* BlueprintGeneratedClass = nullptr;
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
+	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(KISMET_COMPILER_MODULENAME);
 	KismetCompilerModule.GetBlueprintTypesForClass(ParentClass, BlueprintClass, BlueprintGeneratedClass);
 	
 	UBlueprint* BP = FKismetEditorUtilities::CreateBlueprint(
@@ -1611,6 +1778,130 @@ void UBlueprintEditorLibrary::ListGraphNames(const UBlueprint* Blueprint, TArray
 		}
 		OutGraphNames.Add(Graph->GetFName());
 	}
+}
+
+int64 UBlueprintEditorLibrary::GetSkeletonStructureSignature(const UBlueprint* Blueprint)
+{
+	if (!IsValid(Blueprint) || !Blueprint->SkeletonGeneratedClass)
+	{
+		return 0;
+	}
+
+	const UClass* SkeletonClass = Blueprint->SkeletonGeneratedClass;
+
+	// Inherited members change only when an ancestor changes. Compiling an ancestor re-hashes that
+	// ancestor's CrcLastCompiledSignature but only relinks its descendants, whose CRCs then go
+	// stale, so we read each Blueprint ancestor's own CRC to catch an edit at any depth rather than
+	// trusting the direct parent's. The walk stops at the first native class, whose members are
+	// fixed at runtime; its path stands in for the native tail and changes on a reparent.
+	//
+	// HashCombineFast is order-sensitive, which is fine here: the ancestor chain, the ExcludeSuper
+	// field iteration, and the graph list are each in a stable order for a given structure.
+	uint32 Signature = 0;
+	for (const UClass* Ancestor = Blueprint->ParentClass; Ancestor; Ancestor = Ancestor->GetSuperClass())
+	{
+		if (const UBlueprint* AncestorBlueprint = UBlueprint::GetBlueprintFromClass(Ancestor))
+		{
+			Signature = HashCombineFast(Signature, AncestorBlueprint->CrcLastCompiledSignature);
+		}
+		else
+		{
+			Signature = HashCombineFast(Signature, GetTypeHash(GetPathNameSafe(Ancestor)));
+			break;
+		}
+	}
+
+	// Only the fields this Blueprint itself declares can change during an editing session, so
+	// ExcludeSuper keeps the walk off the static inherited members. Components and dispatchers
+	// reflect as properties.
+	for (TFieldIterator<FProperty> PropIt(SkeletonClass, EFieldIteratorFlags::ExcludeSuper); PropIt; ++PropIt)
+	{
+		Signature = HashCombineFast(Signature, GetTypeHash(PropIt->GetFName()));
+	}
+	for (TFieldIterator<UFunction> FuncIt(SkeletonClass, EFieldIteratorFlags::ExcludeSuper); FuncIt; ++FuncIt)
+	{
+		Signature = HashCombineFast(Signature, GetTypeHash(FuncIt->GetFName()));
+	}
+
+	// Graph names catch additions the class signature does not, such as macro graphs.
+	TArray<FName> GraphNames;
+	ListGraphNames(Blueprint, GraphNames);
+	for (const FName& GraphName : GraphNames)
+	{
+		Signature = HashCombineFast(Signature, GetTypeHash(GraphName));
+	}
+	return static_cast<int64>(Signature);
+}
+
+bool UBlueprintEditorLibrary::CanUserAccessVariable(const FProperty* Property, const UClass* OwningClass, bool bForWrite)
+{
+	if (!Property || !IsValid(OwningClass))
+	{
+		return false;
+	}
+
+	// Delegates are assigned through their own nodes, not a variable get or set.
+	if (!UEdGraphSchema_K2::CanUserKismetAccessVariable(Property, OwningClass, UEdGraphSchema_K2::CannotBeDelegate))
+	{
+		return false;
+	}
+
+	return !bForWrite || !Property->HasAnyPropertyFlags(CPF_BlueprintReadOnly);
+}
+
+bool UBlueprintEditorLibrary::CanUserAccessMemberVariable(const UBlueprint* Blueprint, FName MemberName, bool bForWrite)
+{
+	if (!IsValid(Blueprint))
+	{
+		return false;
+	}
+
+	const UClass* Scope = Blueprint->SkeletonGeneratedClass;
+	if (!IsValid(Scope))
+	{
+		return false;
+	}
+
+	if (const FProperty* Property = Scope->FindPropertyByName(MemberName))
+	{
+		return CanUserAccessVariable(Property, Scope, bForWrite);
+	}
+
+	// ListMemberVariableNames reports inherited members fully qualified, and GetMemberVariableType
+	// accepts that form, so feeding one's output to this must not read as a refusal.
+	const FString MemberPath = MemberName.ToString();
+	const FProperty* Inherited = nullptr;
+	InternalBlueprintEditorLibrary::ForEachInheritedVariable(Blueprint,
+		[&Inherited, &MemberPath, Scope](const UClass* Class, const FProperty* P, const FBPVariableDescription* D)
+		{
+			if (InternalBlueprintEditorLibrary::GetVariableFullName(Class, P, D).Equals(MemberPath))
+			{
+				// P is discarded rather than used directly, for every match: a Blueprint ancestor's
+				// variable arrives as a description with no FProperty at all, and the class being
+				// accessed is where a hidden category would be hidden from.
+				Inherited = Scope->FindPropertyByName(
+					FName(*InternalBlueprintEditorLibrary::GetVariableShortName(P, D)));
+				return false;
+			}
+			return true;
+		});
+	return CanUserAccessVariable(Inherited, Scope, bForWrite);
+}
+
+TOptional<bool> UBlueprintEditorLibrary::CanUserAccessClassVariable(const UClass* Class, FName MemberName, bool bForWrite)
+{
+	if (!IsValid(Class))
+	{
+		return {};
+	}
+
+	const FProperty* Property = Class->FindPropertyByName(MemberName);
+	if (!Property)
+	{
+		return {};
+	}
+
+	return CanUserAccessVariable(Property, Class, bForWrite);
 }
 
 void UBlueprintEditorLibrary::ListMemberVariableNames(const UBlueprint* Blueprint, TArray<FString>& OutMemberVariableNames, bool bIncludeInheritedMembers)
@@ -1748,6 +2039,53 @@ void UBlueprintEditorLibrary::SetBlueprintVariableInstanceEditable(UBlueprint* B
 	}
 	
 	FBlueprintEditorUtils::SetBlueprintOnlyEditableFlag(Blueprint, VariableName, !bInstanceEditable);
+}
+
+void UBlueprintEditorLibrary::SetBlueprintVariableReadOnly(UBlueprint* Blueprint, const FName& VariableName, bool bReadOnly)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return;
+	}
+
+	if (VariableName == NAME_None)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
+		return;
+	}
+
+	if (FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, VariableName) == INDEX_NONE)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Variable '%ls' not found in Blueprint.", *VariableName.ToString());
+		return;
+	}
+
+	FBlueprintEditorUtils::SetBlueprintPropertyReadOnlyFlag(Blueprint, VariableName, bReadOnly);
+}
+
+bool UBlueprintEditorLibrary::GetBlueprintVariableReadOnly(UBlueprint* Blueprint, const FName& VariableName)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
+		return false;
+	}
+
+	if (VariableName == NAME_None)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
+		return false;
+	}
+
+	const uint64* PropFlagPtr = FBlueprintEditorUtils::GetBlueprintVariablePropertyFlags(Blueprint, VariableName);
+	if (!PropFlagPtr)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Variable '%ls' not found in Blueprint.", *VariableName.ToString());
+		return false;
+	}
+
+	return (*PropFlagPtr & CPF_BlueprintReadOnly) != 0;
 }
 
 EBlueprintVariableReplication UBlueprintEditorLibrary::GetBlueprintVariableReplication(
@@ -2038,12 +2376,17 @@ bool UBlueprintEditorLibrary::Generic_AddMemberVariableWithValue(UBlueprint* Blu
 	if(!bGotDefaultValue)
 	{
 		UE_LOGFMT(LogBlueprintEditorLib, Warning, 
-			"Could not export the provided default value, variable {0} added to {1} will have incorrect default", 
+			"Could not export the provided default value, variable {MemberName} added to {Blueprint} will have incorrect default", 
 			MemberName, Blueprint->GetPathName());
 	}
 
 	FName VarName = FBlueprintEditorUtils::FindUniqueKismetName(Blueprint, MemberName.ToString(), Blueprint->SkeletonGeneratedClass);
-	return FBlueprintEditorUtils::AddMemberVariable(Blueprint, VarName, PinType, ValueAsString);
+	const bool bAdded = FBlueprintEditorUtils::AddMemberVariable(Blueprint, VarName, PinType, ValueAsString);
+	if (bAdded)
+	{
+		UE::BlueprintReferences::InvalidatePalette(*Blueprint);
+	}
+	return bAdded;
 }
 
 DEFINE_FUNCTION(UBlueprintEditorLibrary::execAddMemberVariableWithValue)
@@ -2076,10 +2419,15 @@ bool UBlueprintEditorLibrary::AddMemberVariable(UBlueprint* Blueprint, FName Mem
 		return false;	
 	}
 
-	return FBlueprintEditorUtils::AddMemberVariable(
+	const bool bAdded = FBlueprintEditorUtils::AddMemberVariable(
 		Blueprint, 
 		FBlueprintEditorUtils::FindUniqueKismetName(Blueprint, MemberName.ToString(), Blueprint->SkeletonGeneratedClass),
 		VariableType);
+	if (bAdded)
+	{
+		UE::BlueprintReferences::InvalidatePalette(*Blueprint);
+	}
+	return bAdded;
 }
 
 bool UBlueprintEditorLibrary::AddEventDispatcher(UBlueprint* Blueprint, FName Name)
@@ -2128,6 +2476,7 @@ bool UBlueprintEditorLibrary::AddEventDispatcher(UBlueprint* Blueprint, FName Na
 
 	Blueprint->DelegateSignatureGraphs.Add(SignatureGraph);
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	UE::BlueprintReferences::InvalidatePalette(*Blueprint);
 
 	return true;
 }
@@ -2168,6 +2517,7 @@ bool UBlueprintEditorLibrary::RemoveEventDispatcher(UBlueprint* Blueprint, FName
 		Blueprint->DelegateSignatureGraphs.Remove(SignatureGraph);
 		FBlueprintEditorUtils::RemoveGraph(Blueprint, SignatureGraph);
 	}
+	UE::BlueprintReferences::InvalidatePalette(*Blueprint);
 
 	return true;
 }
@@ -2319,7 +2669,24 @@ FEdGraphPinType UBlueprintEditorLibrary::GetStructType(const UScriptStruct* Stru
 	Result.PinSubCategoryObject = const_cast<UScriptStruct*>(StructType);
 	return Result;
 }
-	
+
+FEdGraphPinType UBlueprintEditorLibrary::GetEnumType(const UEnum* EnumType)
+{
+	if (EnumType == nullptr || !UEdGraphSchema_K2::IsAllowableBlueprintVariableType(EnumType))
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Enum type: %ls not allowed, defaulting to int", EnumType ? *EnumType->GetPathName() : TEXT("null"));
+		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
+	}
+
+	FEdGraphPinType Result;
+	// Enum-typed variables/params are byte pins whose subcategory object is the UEnum
+	// (PC_Enum is only for literal enum pins, not variables/params).
+	Result.PinCategory = UEdGraphSchema_K2::PC_Byte;
+	// the enum here is notionally const, and via PinSubCategoryObject should be extremely rare if they exist:
+	Result.PinSubCategoryObject = const_cast<UEnum*>(EnumType);
+	return Result;
+}
+
 FEdGraphPinType UBlueprintEditorLibrary::GetClassReferenceType(const UClass* ClassType)
 {
 	if(	ClassType == nullptr || 
@@ -2408,6 +2775,20 @@ FEdGraphPinType UBlueprintEditorLibrary::GetMapType(const FEdGraphPinType& KeyTy
 	Result.ContainerType = EPinContainerType::Map;
 	Result.PinValueType = FEdGraphTerminalType::FromPinType(ValueType);
 	return Result;
+}
+
+FEdGraphPinType UBlueprintEditorLibrary::GetReferenceType(const FEdGraphPinType& PinType, bool bPassByReference, bool bIsConst)
+{
+	FEdGraphPinType Result = PinType;
+	Result.bIsReference = bPassByReference;
+	Result.bIsConst = bIsConst;
+	return Result;
+}
+
+void UBlueprintEditorLibrary::GetPinTypeReferenceFlags(const FEdGraphPinType& PinType, bool& bOutPassByReference, bool& bOutIsConst)
+{
+	bOutPassByReference = PinType.bIsReference;
+	bOutIsConst = PinType.bIsConst;
 }
 
 FString UBlueprintEditorLibrary::PinTypeToJsonSchema(const FEdGraphPinType& PinType, const UClass* SelfContext)
@@ -2943,6 +3324,217 @@ TArray<FName> UBlueprintEditorLibrary::ListCompatibleFunctionsForDelegate(const 
 		}
 	}
 	return Result;
+}
+
+UEdGraph* UBlueprintEditorLibrary::CreateMatchingFunctionForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName)
+{
+	if (!::IsValid(Node))
+	{
+		return nullptr;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("CreateMatchingDelegateFunction", "Create Matching Delegate Function"));
+
+	UEdGraph* NewGraph = Node->CreateMatchingFunction(DesiredName);
+	if (!NewGraph)
+	{
+		Transaction.Cancel();
+		return nullptr;
+	}
+
+	Node->HandleAnyChange(true);
+	return NewGraph;
+}
+
+UEdGraphNode* UBlueprintEditorLibrary::CreateMatchingEventForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName)
+{
+	if (!::IsValid(Node))
+	{
+		return nullptr;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("CreateMatchingDelegateEvent", "Create Matching Delegate Event"));
+
+	UK2Node_CustomEvent* NewEventNode = Node->CreateMatchingEvent(DesiredName);
+	if (!NewEventNode)
+	{
+		Transaction.Cancel();
+		return nullptr;
+	}
+
+	Node->HandleAnyChange(true);
+	return NewEventNode;
+}
+
+bool UBlueprintEditorLibrary::CanCreateMatchingEventForDelegate(const UK2Node_CreateDelegate* Node)
+{
+	return ::IsValid(Node) && Node->CanCreateMatchingEvent();
+}
+
+bool UBlueprintEditorLibrary::DoesDelegateBindInOwningBlueprint(const UK2Node_CreateDelegate* Node)
+{
+	if (!::IsValid(Node) || !Node->HasValidBlueprint())
+	{
+		return false;
+	}
+
+	const UClass* SelfScopeClass = Node->GetBlueprint()->SkeletonGeneratedClass;
+	const UClass* ScopeClass = Node->GetScopeClass();
+	// A handler authored here lands on SelfScopeClass, and UK2Node_CreateDelegate::IsValid resolves the
+	// bound name against ScopeClass, so the scope has to be this class or something derived from it
+	return SelfScopeClass && ScopeClass
+		&& (ScopeClass->IsChildOf(SelfScopeClass) || ScopeClass->ClassGeneratedBy == SelfScopeClass->ClassGeneratedBy);
+}
+
+FString UBlueprintEditorLibrary::GetDelegateSignatureDescription(const UK2Node_CreateDelegate* Node)
+{
+	if (!::IsValid(Node))
+	{
+		return FString();
+	}
+
+	return InternalBlueprintEditorLibrary::DescribeFunctionSignature(Node->GetDelegateSignature());
+}
+
+FString UBlueprintEditorLibrary::DescribeFunctionInDelegateScope(const UK2Node_CreateDelegate* Node, FName FunctionName)
+{
+	if (!::IsValid(Node))
+	{
+		return FString();
+	}
+
+	const UClass* ScopeClass = Node->GetScopeClass();
+	if (!ScopeClass)
+	{
+		return FString();
+	}
+
+	return InternalBlueprintEditorLibrary::DescribeFunctionSignature(FindUField<UFunction>(ScopeClass, FunctionName));
+}
+
+FString UBlueprintEditorLibrary::PinTypeToText(const FEdGraphPinType& PinType)
+{
+	return UE::BlueprintReferences::PinTypeToText(PinType);
+}
+
+bool UBlueprintEditorLibrary::PinTypeFromText(const FString& Text, FEdGraphPinType& OutPinType)
+{
+	FString Error;
+	if (!UE::BlueprintReferences::PinTypeFromText(Text, OutPinType, Error))
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "PinTypeFromText: %ls", *Error);
+		return false;
+	}
+	return true;
+}
+
+FString UBlueprintEditorLibrary::GetNodeReference(UEdGraphNode* Node)
+{
+	return Node ? UE::BlueprintReferences::GetNodeReference(*Node) : FString();
+}
+
+FString UBlueprintEditorLibrary::GetNodeAnchorName(UEdGraphNode* Node)
+{
+	return Node ? UE::BlueprintReferences::GetNodeAnchorName(*Node) : FString();
+}
+
+TArray<FBlueprintNodeReferenceMatch> UBlueprintEditorLibrary::FindNodeReferences(UEdGraph* Graph, const FString& Query)
+{
+	if (!Graph)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "FindNodeReferences: the graph is null");
+		return {};
+	}
+	return UE::BlueprintReferences::FindNodeReferences(*Graph, Query);
+}
+
+TArray<FBlueprintNodeReferenceMatch> UBlueprintEditorLibrary::GetPaletteEntriesForReference(UEdGraph* Graph, const FString& Reference)
+{
+	if (!Graph)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "GetPaletteEntriesForReference: the graph is null");
+		return {};
+	}
+	return UE::BlueprintReferences::GetPaletteEntriesForReference(*Graph, Reference);
+}
+
+UEdGraphNode* UBlueprintEditorLibrary::CreateNodeFromReference(UEdGraph* Graph, const FString& Reference, FVector2D Location)
+{
+	if (!Graph)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "CreateNodeFromReference: the graph is null");
+		return nullptr;
+	}
+	FString Error;
+	UEdGraphNode* Node = UE::BlueprintReferences::CreateNodeFromReference(*Graph, Reference, Location, Error);
+	if (!Node)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "CreateNodeFromReference: %ls", *Error);
+	}
+	return Node;
+}
+
+TArray<FBlueprintFunctionReference> UBlueprintEditorLibrary::ListFunctionReferences(UBlueprint* Blueprint)
+{
+	if (!Blueprint)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "ListFunctionReferences: the Blueprint is null");
+		return TArray<FBlueprintFunctionReference>();
+	}
+	if (!Blueprint->ParentClass)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "ListFunctionReferences: the Blueprint has no parent class");
+		return TArray<FBlueprintFunctionReference>();
+	}
+	return UE::BlueprintReferences::ListFunctionReferences(*Blueprint);
+}
+
+UEdGraphNode* UBlueprintEditorLibrary::CreateEntryPoint(UEdGraph* Graph, const FString& Identity, FVector2D Location)
+{
+	if (!Graph)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "CreateEntryPoint: the graph is null");
+		return nullptr;
+	}
+	FString Error;
+	UEdGraphNode* Node = UE::BlueprintReferences::CreateEntryPoint(*Graph, Identity, Location, Error);
+	if (!Node)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "CreateEntryPoint: %ls", *Error);
+	}
+	return Node;
+}
+
+UEdGraphNode* UBlueprintEditorLibrary::AddTimeline(UEdGraph* EventGraph, const FString& Name, FVector2D Location)
+{
+	if (!EventGraph)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "AddTimeline: the graph is null");
+		return nullptr;
+	}
+	FString Error;
+	UEdGraphNode* Node = UE::BlueprintReferences::AddTimeline(*EventGraph, Name, Location, Error);
+	if (!Node)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "AddTimeline: %ls", *Error);
+	}
+	return Node;
+}
+
+UEdGraphNode* UBlueprintEditorLibrary::AddComponentNode(UEdGraph* Graph, TSubclassOf<UActorComponent> ComponentClass, FVector2D Location)
+{
+	if (!Graph)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "AddComponentNode: the graph is null");
+		return nullptr;
+	}
+	FString Error;
+	UEdGraphNode* Node = UE::BlueprintReferences::AddComponentNode(*Graph, ComponentClass, Location, Error);
+	if (!Node)
+	{
+		UE_LOGF(LogBlueprintEditorLib, Warning, "AddComponentNode: %ls", *Error);
+	}
+	return Node;
 }
 
 #undef LOCTEXT_NAMESPACE	// "BlueprintEditorLibrary"

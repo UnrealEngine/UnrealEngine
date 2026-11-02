@@ -4,6 +4,7 @@
 
 #include "CoreGlobals.h"
 #include "CoreTypes.h"
+#include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
 
@@ -92,6 +93,20 @@ public:
 	 * True if a slow task should be created. False if a slow task should not be created because another was created recently.
 	 */
 	static CORE_API bool ShouldCreateThrottledSlowTask();
+
+	DECLARE_EVENT(FSlowTask, FOnProgress);
+
+	/**
+	 * Broadcast on the game thread by every TickProgress (including each EnterProgressFrame) and ShouldCancel call of an enabled scope.
+	 * Broadcasts are unthrottled, so subscribers must throttle their own work. Subscribers must not tick the engine or dispatch task-graph work.
+	 */
+	static CORE_API FOnProgress& OnProgress();
+
+	/**
+	 * True while any enabled game-thread slow-task scope is active, including scopes whose progress window is hidden, delayed or suppressed.
+	 * Unlike GIsSlowTask, which is only set while a progress dialog is open. Game thread only.
+	 */
+	static CORE_API bool IsInSlowTask();
 
 	/**
 	 * Construct this scope from an amount of work to do, and a message to display

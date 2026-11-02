@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IModelContextProtocolModule.h"
+#include "ModelContextProtocolToolsetRegistryAdapter.h"
 
 #include "HAL/CriticalSection.h"
 #include "UObject/GCObject.h"
@@ -21,10 +22,13 @@ public:
 	virtual bool RemoveTool(const TSharedRef<IModelContextProtocolTool>& Tool) override;
 	virtual FOnRefreshTools& OnRefreshTools() override { return OnRefreshToolsDelegate; }
 	virtual void RefreshTools() override;
+	virtual FOnGatherInstructions& OnGatherInstructions() override { return OnGatherInstructionsDelegate; }
+	[[nodiscard]] virtual TArray<FString> GatherInstructions() const override;
 
 	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() override;
-	virtual void StartServer(uint32 Port = UE::ModelContextProtocol::DefaultServerPort, const FString& UrlPath = UE::ModelContextProtocol::DefaultServerUrlPath) override;
+	virtual void StartServer(uint32 Port, const FString& UrlPath) override;
 	virtual void StopServer() override;
+	virtual void AutoStartServer() override;
 
 	virtual void SetAnalyticsProvider(const TSharedPtr<IAnalyticsProviderET>& InAnalyticsProvider) override;
 	[[nodiscard]] virtual TSharedPtr<IAnalyticsProviderET> GetAnalyticsProvider() const override;
@@ -46,9 +50,15 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
 	//~ End FGCObject implementation
+
+	/** See FToolsetRegistryToolAdapterManager::IsToolsetRegistrySubscriptionBound. */
+	bool IsToolsetRegistrySubscriptionBound() const { return ToolsetRegistryAdapterManager.IsToolsetRegistrySubscriptionBound(); }
+
 protected:
 
+	FDelegateHandle PostEngineInitHandle;
 	FOnRefreshTools OnRefreshToolsDelegate;
+	FOnGatherInstructions OnGatherInstructionsDelegate;
 	TArray<TSharedRef<IModelContextProtocolTool>> Tools;
 	TArray<TSharedRef<IModelContextProtocolResourceProvider>> ResourceProviders;
 	TUniquePtr<FModelContextProtocolServer> Server;
@@ -60,4 +70,7 @@ protected:
 	mutable FCriticalSection AnalyticsMutex;
 	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
 	FString AnalyticsEventNamespace = TEXT("ModelContextProtocol");
+
+	// Bridges ToolsetRegistry-registered tools into the MCP server
+	FToolsetRegistryToolAdapterManager ToolsetRegistryAdapterManager;
 };

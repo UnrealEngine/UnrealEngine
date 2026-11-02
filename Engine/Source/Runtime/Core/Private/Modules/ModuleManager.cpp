@@ -8,6 +8,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -1185,7 +1186,12 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 		// Skip this check if file manager has not yet been initialized
 		if (FPlatformProcess::ModuleExists(ModuleFileToLoad))
 		{
+			FCoreDelegates::GetOnModuleLibraryLoadStarting().Broadcast(InModuleName);
 			ModuleInfo->Handle = InternalLoadLibrary(InModuleName, ModuleFileToLoad);
+			if (ModuleInfo->Handle == nullptr)
+			{
+				FCoreDelegates::GetOnModuleLibraryObjectsProcessed().Broadcast(InModuleName);
+			}
 			
 			if (ModuleInfo->Handle != nullptr)
 			{
@@ -1215,6 +1221,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 					// registered, so we'll treat this module as a module with UObjects in it.
 					ProcessLoadedObjectsCallback.Broadcast(InModuleName, bCanProcessNewlyLoadedObjects);
 				}
+				FCoreDelegates::GetOnModuleLibraryObjectsProcessed().Broadcast(InModuleName);
 
 
 				// Find our "Initialize<Name>Module" global function, which must exist for all module DLLs
@@ -1830,19 +1837,7 @@ void FModuleManager::FindModulePaths(const TCHAR* NamePattern, TMap<FName, FStri
 {
 	if (ModulePathsCache.Num() == 0)
 	{
-		// Figure out the BuildId if it's not already set.
-		if (!BuildId.IsSet())
-		{
-			FString FileName = FModuleManifest::GetFileName(FPlatformProcess::GetModulesDirectory(), false);
-
-			FModuleManifest Manifest;
-			if (!FModuleManifest::TryRead(FileName, Manifest))
-			{
-				UE_LOGF(LogModuleManager, Fatal, "Unable to read module manifest from '%ls'. Module manifests are generated at build time, and must be present to locate modules at runtime.", *FileName)
-			}
-
-			BuildId = Manifest.BuildId;
-		}
+		GetManifestBuildId();
 
 		// Add the engine directory to the cache - only needs to be cached once as the contents do not change at runtime
 		FindModulePathsInDirectory(FPlatformProcess::GetModulesDirectory(), false, ModulePathsCache);
@@ -1940,7 +1935,7 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 		FString Filename = FModuleManifest::GetFileName(SearchDirectoryName, bIsGameDirectory);
 		if (FModuleManifest::TryRead(Filename, Manifest))
 		{
-			if ((Manifest.BuildId == BuildId.GetValue() || SearchDirectoryName.Contains(TEXT("/Engine/Plugins/Bridge/"))))
+			if (IsManifestFromCurrentBuild(Manifest, SearchDirectoryName))
 			{
 #if UE_MERGED_MODULES
 				LibraryDependencies = Manifest.LibraryDependencies;
@@ -1954,7 +1949,7 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 			else
 			{
 				UE_LOGFMT(LogModuleManager, Log, "Skipping out-of-date modules in manifest '{Filename}' (BuildId {ModuleBuildId} != {BuildId}):",
-					Filename, Manifest.BuildId, BuildId.GetValue());
+					Filename, Manifest.BuildId, GetManifestBuildId());
 				for (const TPair<FString, FString>& Pair : Manifest.ModuleNameToFileName)
 				{
 					UE_LOGFMT(LogModuleManager, Log, "    Skipping module '{Filename}'.", *FPaths::Combine(*SearchDirectoryName, *Pair.Value));
@@ -1963,7 +1958,40 @@ void FModuleManager::FindModulePathsInDirectory(const FString& InDirectoryName, 
 		}
 	}
 }
+
+bool FModuleManager::IsManifestFromCurrentBuild(const FModuleManifest& Manifest, const FString& DirectoryName) const
+{
+	return Manifest.BuildId == GetManifestBuildId() || DirectoryName.Contains(TEXT("/Engine/Plugins/Bridge/"));
+}
+
+const FString& FModuleManager::GetManifestBuildId() const
+{
+	if (!BuildId.IsSet())
+	{
+		FString FileName = FModuleManifest::GetFileName(FPlatformProcess::GetModulesDirectory(), false);
+
+		FModuleManifest Manifest;
+		if (!FModuleManifest::TryRead(FileName, Manifest))
+		{
+			UE_LOGF(LogModuleManager, Fatal, "Unable to read module manifest from '%ls'. Module manifests are generated at build time, and must be present to locate modules at runtime.", *FileName)
+		}
+
+		BuildId = Manifest.BuildId;
+	}
+	return BuildId.GetValue();
+}
 #endif
+
+bool FModuleManager::IsBinariesDirectoryFromOtherBuild(const TCHAR* InDirectory, bool bIsGameDirectory) const
+{
+#if IS_MONOLITHIC
+	return false;
+#else
+	FModuleManifest Manifest;
+	return FModuleManifest::TryRead(FModuleManifest::GetFileName(InDirectory, bIsGameDirectory), Manifest)
+		&& !IsManifestFromCurrentBuild(Manifest, InDirectory);
+#endif
+}
 
 void FModuleManager::ProcessPendingStaticallyLinkedModuleInitializers() const
 {

@@ -1,12 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UE59AIAssistantCompat.h" // UE59 compat (MCP-27)
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
+#include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantConsole.h"
+#include "Tests/AIAssistantProjectIdConsoleVar.h"
 #include "Tests/AIAssistantTestFlags.h"
 #include "Tests/AIAssistantUefnModeConsoleVar.h"
 
@@ -169,6 +175,161 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWhenUnsubscribed::Run
 			},
 			ConsoleVariableUpdateDelayInSeconds));
 	return true;
+}
+
+BEGIN_DEFINE_SPEC(
+	FAIAssistantConsoleProjectId,
+	"AIAssistant.Assistant.Console.ProjectId",
+	AIAssistantTest::Flags)
+	IConsoleVariable* ProjectIdConsoleVariable = nullptr;
+	TUniquePtr<ScopedProjectIdConsoleVariableRestorer> Restorer;
+
+	// Runs Work after the engine tick that delivers batched console variable change
+	// notifications. Work settles the latent test itself, so it can chain another wait.
+	void RunAfterConsoleVariableUpdate(TFunction<void()>&& Work);
+END_DEFINE_SPEC(FAIAssistantConsoleProjectId)
+
+namespace
+{
+	// A distinct value per test. Notification is edge triggered on the console variable's
+	// value, and the restore an earlier test queued may not have been delivered yet, so a
+	// value shared between tests would make them order dependent.
+	const TCHAR* ChangedProjectId = TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d");
+	const TCHAR* RepeatedProjectId = TEXT("7f6e5d4c-3b2a-4190-8877-665544332211");
+	const TCHAR* UnsubscribedProjectId = TEXT("9a8b7c6d-5e4f-4302-9110-aabbccddeeff");
+}
+
+void FAIAssistantConsoleProjectId::RunAfterConsoleVariableUpdate(TFunction<void()>&& Work)
+{
+#if UE59_COMPAT
+	// UE59 compat: 5.8's FAutomationTestFramework appends a command enqueued from a running
+	// latent command behind the spec's AfterEach (UE6 inserts it ahead), so a latent It that
+	// waits on it times out and the AfterEach restore lands between its two writes. A one-shot
+	// core ticker gives the same wait without the latent queue.
+	FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([Work = MoveTemp(Work)](float) -> bool
+			{
+				Work();
+				return false;
+			}),
+		ConsoleVariableUpdateDelayInSeconds);
+#else
+	AddCommand(new FDelayedFunctionLatentCommand(
+		MoveTemp(Work), ConsoleVariableUpdateDelayInSeconds));
+#endif
+}
+
+void FAIAssistantConsoleProjectId::Define()
+{
+	BeforeEach([this]
+		{
+			ProjectIdConsoleVariable = FindProjectIdConsoleVariable();
+			Restorer = MakeUnique<ScopedProjectIdConsoleVariableRestorer>();
+		});
+
+	AfterEach([this]
+		{
+			Restorer.Reset();
+		});
+
+	It(TEXT("registers a console variable for the host's project id"), [this]
+		{
+			TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable);
+		});
+
+	LatentIt(TEXT("notifies a subscriber when the project id changes"),
+		[this](const FDoneDelegate& Done)
+		{
+			if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+				!ProjectIdConsoleVariable)
+			{
+				Done.Execute();
+				return;
+			}
+
+			const TSharedRef<int32> NotificationCount = MakeShared<int32>(0);
+			const TSharedRef<FProjectIdSubscription> Subscription =
+				MakeShared<FProjectIdSubscription>(
+					[NotificationCount]() -> void { ++(*NotificationCount); });
+
+			ProjectIdConsoleVariable->Set(ChangedProjectId);
+
+			RunAfterConsoleVariableUpdate(
+				[this, Done, NotificationCount, Subscription]
+				{
+					TestEqual(TEXT("NotificationCount"), *NotificationCount, 1);
+					Done.Execute();
+				});
+		});
+
+	// Writing the same value again is not a change, so the guard must suppress the second
+	// notification.
+	LatentIt(TEXT("does not notify a subscriber again when the project id is rewritten unchanged"),
+		[this](const FDoneDelegate& Done)
+		{
+			if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+				!ProjectIdConsoleVariable)
+			{
+				Done.Execute();
+				return;
+			}
+
+			const TSharedRef<int32> NotificationCount = MakeShared<int32>(0);
+			const TSharedRef<FProjectIdSubscription> Subscription =
+				MakeShared<FProjectIdSubscription>(
+					[NotificationCount]() -> void { ++(*NotificationCount); });
+
+			ProjectIdConsoleVariable->Set(RepeatedProjectId);
+
+			// The first write has to reach the sink before the second one is made. Both in
+			// one frame would collapse into a single change and never exercise the guard.
+			RunAfterConsoleVariableUpdate(
+				[this, Done, NotificationCount, Subscription]
+				{
+					if (!TestEqual(
+						TEXT("NotificationCountAfterChange"), *NotificationCount, 1))
+					{
+						Done.Execute();
+						return;
+					}
+
+					ProjectIdConsoleVariable->Set(RepeatedProjectId);
+
+					RunAfterConsoleVariableUpdate(
+						[this, Done, NotificationCount, Subscription]
+						{
+							TestEqual(
+								TEXT("NotificationCountAfterRewrite"), *NotificationCount, 1);
+							Done.Execute();
+						});
+				});
+		});
+
+	LatentIt(TEXT("does not notify a subscriber that has been destroyed"),
+		[this](const FDoneDelegate& Done)
+		{
+			if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+				!ProjectIdConsoleVariable)
+			{
+				Done.Execute();
+				return;
+			}
+
+			const TSharedRef<int32> NotificationCount = MakeShared<int32>(0);
+			{
+				FProjectIdSubscription Subscription(
+					[NotificationCount]() -> void { ++(*NotificationCount); });
+			}
+
+			ProjectIdConsoleVariable->Set(UnsubscribedProjectId);
+
+			RunAfterConsoleVariableUpdate(
+				[this, Done, NotificationCount]
+				{
+					TestEqual(TEXT("NotificationCount"), *NotificationCount, 0);
+					Done.Execute();
+				});
+		});
 }
 
 #endif

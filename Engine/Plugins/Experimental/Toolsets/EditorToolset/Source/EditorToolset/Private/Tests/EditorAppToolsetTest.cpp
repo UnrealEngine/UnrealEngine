@@ -1,21 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "Dom/JsonObject.h"
 #include "Misc/AutomationTest.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetToolsModule.h"
+#include "Async/Future.h"
+#include "Blueprint/UserWidget.h"
 #include "CollectionManagerModule.h"
 #include "Components/StaticMeshComponent.h"
+#include "Dom/JsonValue.h"
 #include "Editor.h"
 #include "EditorActorFolders.h"
 #include "Engine/DataTable.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/Material.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "EdGraph/EdGraph.h"
+#include "K2Node_Knot.h"
+#include "EdGraphSchema_K2.h"
+#include "Factories/BlueprintFactory.h"
+#include "IAssetTools.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/ObjectThumbnail.inl"
 #include "ObjectTools.h"
@@ -28,16 +39,27 @@
 #include "LevelEditorViewport.h"
 #include "Misc/Guid.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintFactory.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/WorldSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/App.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Templates/UnrealTemplate.h"
+#include "Templates/ValueOrError.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 #include "EditorAppToolset.h"
 #include "EditorAppToolsetTestUtilities.h"
-#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
+#include "EditorAppToolsetTestFixtures.h"
+#include "PIEStartupState.h"
+#include "PlayInEditorDataTypes.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
+#include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
+#include "Tests/AutomationEditorCommon.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -45,296 +67,62 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace
-{
-	TSharedPtr<FJsonObject> ParseJsonObject(const FString& JsonString)
-	{
-		TSharedPtr<FJsonObject> JsonObject;
-		if (JsonString.IsEmpty())
-		{
-			return nullptr;
-		}
-		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonString);
-		FJsonSerializer::Deserialize(Reader, JsonObject);
-		return JsonObject;
-	}
-
-	template<typename CVarTypeT>
-	struct FCVarTestFixture
-	{
-		FCVarTestFixture(const CVarTypeT& InitialValue) :
-			CVarNamespace(TEXT("toolset.")),
-			CVarName(FString::Printf(TEXT("%stest.Test%s"), *CVarNamespace, GetTypeSuffix())),
-			CVar(*CVarName, InitialValue, TEXT("A test cvar."))
-		{
-			// TAutoConsoleVariable destruction leaves the object in the registry with
-			// ECVF_Unregistered set, and re-registration of the same name/type keeps
-			// the previous value (see FConsoleManager::AddConsoleObject). Force the
-			// requested initial value so each test starts from a known state.
-			CVar->AsVariable()->Set(*LexToString(InitialValue), ECVF_SetByConsole);
-		}
-
-		// Per-type suffix so fixtures of different types don't collide on the same name.
-		// TAutoConsoleVariable's destructor leaves the object in the registry with
-		// ECVF_Unregistered (bKeepCVarObject=true), and a same-name re-registration
-		// with a different type returns the original — clobbering the new type.
-		static const TCHAR* GetTypeSuffix()
-		{
-			if constexpr (std::is_same_v<CVarTypeT, bool>)    return TEXT("Bool");
-			else if constexpr (std::is_same_v<CVarTypeT, int>)     return TEXT("Int");
-			else if constexpr (std::is_same_v<CVarTypeT, float>)   return TEXT("Float");
-			else if constexpr (std::is_same_v<CVarTypeT, FString>) return TEXT("String");
-			else return TEXT("Other");
-		}
-
-		TSharedPtr<FJsonObject> FindCVarJsonData() const
-		{
-			TSharedPtr<FJsonObject> CVarJsonData =
-				ParseJsonObject(UEditorAppToolset::SearchCVars(CVarNamespace));
-			if (!CVarJsonData)
-			{
-				return nullptr;
-			}
-			const TSharedPtr<FJsonObject>* CommandJson = nullptr;
-			CVarJsonData->TryGetObjectField(CVarName, CommandJson);
-			return CommandJson ? *CommandJson : nullptr;
-		}
-
-		FString CVarNamespace;
-		FString CVarName;
-		TAutoConsoleVariable<CVarTypeT> CVar;
-	};
-}
-
 BEGIN_DEFINE_SPEC(FEditorAppToolsetSpec, "AIAssistant.Toolsets.EditorToolset.EditorAppToolsetSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	// Where Blueprint fixtures are created
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+
+	// Creates a Blueprint (Actor, or Widget when bWidgetBlueprint) with a unique name in the sandbox
+	UBlueprint* CreateFixtureBlueprint(const TCHAR* NamePrefix, bool bWidgetBlueprint);
 END_DEFINE_SPEC(FEditorAppToolsetSpec)
+
+UBlueprint* FEditorAppToolsetSpec::CreateFixtureBlueprint(const TCHAR* NamePrefix, bool bWidgetBlueprint)
+{
+	UFactory* Factory = nullptr;
+	UClass* AssetClass = nullptr;
+	if (bWidgetBlueprint)
+	{
+		UWidgetBlueprintFactory* WidgetFactory = NewObject<UWidgetBlueprintFactory>();
+		WidgetFactory->ParentClass = UUserWidget::StaticClass();
+		Factory = WidgetFactory;
+		AssetClass = UWidgetBlueprint::StaticClass();
+	}
+	else
+	{
+		UBlueprintFactory* BlueprintFactory = NewObject<UBlueprintFactory>();
+		BlueprintFactory->ParentClass = AActor::StaticClass();
+		Factory = BlueprintFactory;
+		AssetClass = UBlueprint::StaticClass();
+	}
+
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+	return Cast<UBlueprint>(AssetTools.CreateAsset(
+		FTestAssetSandbox::UniqueName(NamePrefix), Sandbox->Folder(), AssetClass, Factory));
+}
+
+namespace
+{
+	// Adds a reroute node to the graph, giving a deterministic, selectable graph node.
+	UK2Node_Knot* AddKnotNode(UEdGraph& Graph)
+	{
+		UK2Node_Knot* Node = NewObject<UK2Node_Knot>(&Graph);
+		Node->CreateNewGuid();
+		Graph.AddNode(Node, /*bUserAction=*/false, /*bSelectNewNode=*/false);
+		Node->AllocateDefaultPins();
+		return Node;
+	}
+}
 
 void FEditorAppToolsetSpec::Define()
 {
-	It(TEXT("Can find a bool cvar"), [this]()
+	BeforeAll([this]()
 	{
-		FCVarTestFixture<bool> Fixture(true);
-		TSharedPtr<FJsonObject> CommandJson = Fixture.FindCVarJsonData();
-		TestTrue("CVar", CommandJson.IsValid());
-		if (!CommandJson)
-		{
-			return;
-		}
-		TestEqual("CVar", CommandJson->GetStringField(
-			FString(TEXT("help"))), Fixture.CVar->GetHelp());
-		bool Value = false;
-		TestTrue("CVar", CommandJson->TryGetBoolField(
-			FString(TEXT("value")), Value));
-		TestEqual("CVar", Value, Fixture.CVar->AsVariable()->GetBool());
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("EditorAppToolsetSpecTemp"));
 	});
 
-	It(TEXT("Can find an int cvar"), [this]()
+	AfterAll([this]()
 	{
-		FCVarTestFixture<int> Fixture(5);
-		TSharedPtr<FJsonObject> CommandJson = Fixture.FindCVarJsonData();
-		TestTrue("CVar", CommandJson.IsValid());
-		if (!CommandJson)
-		{
-			return;
-		}
-		TestEqual("CVar", CommandJson->GetStringField(
-			FString(TEXT("help"))), Fixture.CVar->GetHelp());
-		int32 Value = 0;
-		TestTrue("CVar", CommandJson->TryGetNumberField(FString(TEXT("value")), Value));
-		TestEqual("CVar", Value, Fixture.CVar->AsVariable()->GetInt());
-	});
-
-	It(TEXT("Can find an float cvar"), [this]()
-	{
-		FCVarTestFixture<float> Fixture(5.0);
-		TSharedPtr<FJsonObject> CommandJson = Fixture.FindCVarJsonData();
-		TestTrue("CVar", CommandJson.IsValid());
-		if (!CommandJson)
-		{
-			return;
-		}
-		TestEqual("CVar", CommandJson->GetStringField(
-			FString(TEXT("help"))), Fixture.CVar->GetHelp());
-		float Value = 0;
-		TestTrue("CVar", CommandJson->TryGetNumberField(
-			FString(TEXT("value")), Value));
-		TestEqual("CVar", Value, Fixture.CVar->AsVariable()->GetFloat());
-	});
-
-	It(TEXT("Can find an string cvar"), [this]()
-	{
-		FCVarTestFixture<FString> Fixture(TEXT("testy"));
-		TSharedPtr<FJsonObject> CommandJson = Fixture.FindCVarJsonData();
-		TestTrue("CVar", CommandJson.IsValid());
-		if (!CommandJson)
-		{
-			return;
-		}
-		TestEqual("CVar", CommandJson->GetStringField(
-			FString(TEXT("help"))), Fixture.CVar->GetHelp());
-		FString Value;
-		TestTrue("CVar", CommandJson->TryGetStringField(
-			FString(TEXT("value")), Value));
-		TestEqual("CVar", Value, Fixture.CVar->AsVariable()->GetString());
-	});
-
-	It(TEXT("Can get default values from cvars"), [this]()
-	{
-		IConsoleManager& ConsoleManager = IConsoleManager::Get();
-		FString CVarName(TEXT("toolset.test.TestBit"));
-		static uint8 Force0Mask[1] = { 0 };
-		static uint8 Force1Mask[1] = { 0 };
-		const uint32 BitNumber = 0;
-		IConsoleVariable* CVar = ConsoleManager.RegisterConsoleVariableBitRef(
-			*CVarName, TEXT("MyFlag"), BitNumber, Force0Mask, Force1Mask, TEXT("Test"));
-		TestTrue("CVar", !UEditorAppToolset::SearchCVars(CVarName).IsEmpty());
-		ConsoleManager.UnregisterConsoleObject(CVar);
-	});
-
-
-	It(TEXT("Skips disabled cvar"), [this]()
-	{
-		FString CVarName(TEXT("toolset.test.TestDisabled"));
-		TAutoConsoleVariable<bool> CVar(*CVarName, true, TEXT("A disabled cvar."), ECVF_Unregistered);
-		FString CVarJsonString = UEditorAppToolset::SearchCVars(CVarName);
-		TSharedPtr<FJsonObject> CVarJsonData = ParseJsonObject(CVarJsonString);
-		TestTrue("CVar", CVarJsonData.IsValid());
-		TestEqual("CVar", CVarJsonData->Values.Num(), 0);
-	});
-
-	It(TEXT("GetCVarValue returns the value of a bool cvar"), [this]()
-	{
-		FCVarTestFixture<bool> Fixture(true);
-		TestEqual("Value", UEditorAppToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("true")));
-	});
-
-	It(TEXT("GetCVarValue returns the value of an int cvar"), [this]()
-	{
-		FCVarTestFixture<int> Fixture(42);
-		TestEqual("Value", UEditorAppToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("42")));
-	});
-
-	It(TEXT("GetCVarValue returns the value of a float cvar"), [this]()
-	{
-		FCVarTestFixture<float> Fixture(1.5f);
-		TestEqual("Value", UEditorAppToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("1.5")));
-	});
-
-	It(TEXT("GetCVarValue returns the value of a string cvar"), [this]()
-	{
-		FCVarTestFixture<FString> Fixture(TEXT("hello"));
-		TestEqual("Value", UEditorAppToolset::GetCVarValue(Fixture.CVarName), FString(TEXT("hello")));
-	});
-
-	It(TEXT("GetCVarValue raises a script error for a non-existent cvar"), [this]()
-	{
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([]
-		{
-			UEditorAppToolset::GetCVarValue(TEXT("toolset.test.DoesNotExist"));
-		});
-		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("not found")));
-	});
-
-	It(TEXT("SetCVarValue updates a bool cvar"), [this]()
-	{
-		FCVarTestFixture<bool> Fixture(false);
-		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("true"));
-		TestEqual("Value", Fixture.CVar->AsVariable()->GetBool(), true);
-	});
-
-	It(TEXT("SetCVarValue updates an int cvar"), [this]()
-	{
-		FCVarTestFixture<int> Fixture(0);
-		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("123"));
-		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 123);
-	});
-
-	It(TEXT("SetCVarValue updates a float cvar"), [this]()
-	{
-		FCVarTestFixture<float> Fixture(0.f);
-		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("2.5"));
-		TestEqual("Value", Fixture.CVar->AsVariable()->GetFloat(), 2.5f);
-	});
-
-	It(TEXT("SetCVarValue updates a string cvar"), [this]()
-	{
-		FCVarTestFixture<FString> Fixture(TEXT("before"));
-		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("after"));
-		TestEqual("Value", Fixture.CVar->AsVariable()->GetString(), FString(TEXT("after")));
-	});
-
-	It(TEXT("SetCVarValue raises a script error for a non-existent cvar"), [this]()
-	{
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([]
-		{
-			UEditorAppToolset::SetCVarValue(TEXT("toolset.test.DoesNotExist"), TEXT("1"));
-		});
-		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("not found")));
-	});
-
-	It(TEXT("SetCVarValue raises a script error for a read-only cvar"), [this]()
-	{
-		FString CVarName(TEXT("toolset.test.TestReadOnly"));
-		TAutoConsoleVariable<int> CVar(*CVarName, 7, TEXT("A read-only cvar."), ECVF_ReadOnly);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([&CVarName]
-		{
-			UEditorAppToolset::SetCVarValue(CVarName, TEXT("9"));
-		});
-		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("read-only")));
-		// Underlying value is unchanged.
-		TestEqual("Value", CVar->AsVariable()->GetInt(), 7);
-	});
-
-	It(TEXT("SetCVarValue rejects non-bool input for a bool cvar"), [this]()
-	{
-		FCVarTestFixture<bool> Fixture(true);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([&Fixture]
-		{
-			UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("yes"));
-		});
-		TestTrue("Script error mentions bool", Handler.GetException().Contains(TEXT("bool")));
-		// Underlying value is unchanged.
-		TestEqual("Value", Fixture.CVar->AsVariable()->GetBool(), true);
-	});
-
-	It(TEXT("SetCVarValue accepts numeric forms for a bool cvar"), [this]()
-	{
-		FCVarTestFixture<bool> Fixture(true);
-		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("0"));
-		TestEqual("0 sets false", Fixture.CVar->AsVariable()->GetBool(), false);
-		UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("1"));
-		TestEqual("1 sets true", Fixture.CVar->AsVariable()->GetBool(), true);
-	});
-
-	It(TEXT("SetCVarValue rejects non-int input for an int cvar"), [this]()
-	{
-		FCVarTestFixture<int> Fixture(42);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([&Fixture]
-		{
-			UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("abc"));
-		});
-		TestTrue("Script error mentions int", Handler.GetException().Contains(TEXT("int")));
-		// Underlying value is unchanged (would silently coerce to 0 without validation).
-		TestEqual("Value", Fixture.CVar->AsVariable()->GetInt(), 42);
-	});
-
-	It(TEXT("SetCVarValue rejects non-float input for a float cvar"), [this]()
-	{
-		FCVarTestFixture<float> Fixture(1.5f);
-		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
-		Handler.CaptureErrorsIn([&Fixture]
-		{
-			UEditorAppToolset::SetCVarValue(Fixture.CVarName, TEXT("abc"));
-		});
-		TestTrue("Script error mentions float", Handler.GetException().Contains(TEXT("float")));
-		// Underlying value is unchanged.
-		TestEqual("Value", Fixture.CVar->AsVariable()->GetFloat(), 1.5f);
+		Sandbox.Reset();
 	});
 
 	// CaptureAssetImage tests
@@ -400,8 +188,8 @@ void FEditorAppToolsetSpec::Define()
 		// Error is set synchronously: levels are not supported by CaptureAssetImage.
 		TestTrue("Complete", Result->bIsComplete);
 		TestTrue(
-			FString::Printf(TEXT("Error mentions CaptureViewport: '%s'"), *Result->Error),
-			Result->Error.Contains(TEXT("CaptureViewport")));
+			FString::Printf(TEXT("Error mentions CaptureEditorViewport: '%s'"), *Result->Error),
+			Result->Error.Contains(TEXT("CaptureEditorViewport")));
 	});
 
 	// GetAssetThumbnails tests
@@ -558,85 +346,6 @@ void FEditorAppToolsetSpec::Define()
 		TestEqual("MIME type", Result.MimeType, FString(TEXT("image/png")));
 	});
 
-	It(TEXT("CaptureViewport returns a PNG with no annotations when no config is provided"), [this]()
-	{
-		// Reads from the current level viewport client. Skip on build machines / headless
-		// runs where GCurrentLevelEditingViewportClient is not set up.
-		if (GIsBuildMachine || !FApp::CanEverRender() || !GCurrentLevelEditingViewportClient)
-		{
-			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
-			return;
-		}
-
-		FViewportCapture Result = UEditorAppToolset::CaptureViewport({}, {});
-
-		TestFalse("Has image data", Result.Image.Data.IsEmpty());
-		TestEqual("MIME type", Result.Image.MimeType, FString(TEXT("image/png")));
-		TestTrue("Camera FOV populated", Result.CameraFOV > 0.f);
-		// Annotation fields stay at their defaults when no config was provided.
-		TestEqual("Grid spacing default", Result.Grid.SpacingCm, 0.f);
-		TestEqual("Grid extent default", Result.Grid.ExtentCm, 0.f);
-		TestEqual("LabeledActors empty", Result.LabeledActors.Num(), 0);
-	});
-
-	It(TEXT("CaptureViewport echoes grid metadata when annotations are configured"), [this]()
-	{
-		// Reads from the current level viewport client. Skip on build machines / headless
-		// runs where GCurrentLevelEditingViewportClient is not set up.
-		if (GIsBuildMachine || !FApp::CanEverRender() || !GCurrentLevelEditingViewportClient)
-		{
-			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
-			return;
-		}
-
-		FViewportAnnotationConfig Config;
-		Config.GridSpacing = 500.f;
-		Config.GridExtent = 5000.f;
-		Config.GridHeight = 0.f;
-		Config.MaxLabelDistance = 5000.f;
-
-		FViewportCapture Result = UEditorAppToolset::CaptureViewport({}, Config);
-
-		TestFalse("Has image data", Result.Image.Data.IsEmpty());
-		TestEqual("MIME type", Result.Image.MimeType, FString(TEXT("image/png")));
-		// Grid parameters are echoed back unchanged.
-		TestEqual("Grid spacing echoed", Result.Grid.SpacingCm, 500.f);
-		TestEqual("Grid extent echoed", Result.Grid.ExtentCm, 5000.f);
-		TestEqual("Grid Height echoed", Result.Grid.Height, 0.f);
-	});
-
-	It(TEXT("CaptureViewport with CaptureTransform reflects the requested pose and restores the viewport camera"), [this]()
-	{
-		// Reads from the current level viewport client. Skip on build machines / headless
-		// runs where GCurrentLevelEditingViewportClient is not set up.
-		if (GIsBuildMachine || !FApp::CanEverRender() || !GCurrentLevelEditingViewportClient)
-		{
-			AddInfo(TEXT("Skipped: requires an interactive level viewport (GCurrentLevelEditingViewportClient)."));
-			return;
-		}
-
-		const FVector OriginalLocation = GCurrentLevelEditingViewportClient->GetViewLocation();
-		const FRotator OriginalRotation = GCurrentLevelEditingViewportClient->GetViewRotation();
-
-		const FVector RequestedLocation(1234.5f, -678.9f, 250.f);
-		const FRotator RequestedRotation(-15.f, 45.f, 0.f);
-
-		FViewportCapture Result = UEditorAppToolset::CaptureViewport(
-			FTransform(RequestedRotation, RequestedLocation), {});
-
-		// The captured image reports the requested pose, not the original viewport pose.
-		TestFalse("Has image data", Result.Image.Data.IsEmpty());
-		TestEqual("CameraLocation reflects requested pose", Result.CameraLocation, RequestedLocation);
-		TestEqual("CameraRotation pitch reflects requested pose", Result.CameraRotation.Pitch, RequestedRotation.Pitch);
-		TestEqual("CameraRotation yaw reflects requested pose", Result.CameraRotation.Yaw, RequestedRotation.Yaw);
-
-		// The live viewport camera is restored on the way out.
-		TestEqual("Live ViewLocation restored", GCurrentLevelEditingViewportClient->GetViewLocation(), OriginalLocation);
-		const FRotator RestoredRotation = GCurrentLevelEditingViewportClient->GetViewRotation();
-		TestEqual("Live ViewRotation pitch restored", RestoredRotation.Pitch, OriginalRotation.Pitch);
-		TestEqual("Live ViewRotation yaw restored", RestoredRotation.Yaw, OriginalRotation.Yaw);
-	});
-
 	// Actor selection tests
 
 	It(TEXT("GetSelectedActors and SelectActors round-trip"), [this]()
@@ -661,6 +370,269 @@ void FEditorAppToolsetSpec::Define()
 		UEditorAppToolset::SelectActors({TempActor});
 		TestTrue("TempActor is selected",
 			UEditorAppToolset::GetSelectedActors().Contains(TempActor));
+	});
+
+	It(TEXT("GetPivotLocation and SetPivotLocation round-trip"), [this]()
+	{
+		if (!GEditor || !GCurrentLevelEditingViewportClient)
+		{
+			return;
+		}
+
+		const FVector OriginalPivot = UEditorAppToolset::GetPivotLocation();
+		ON_SCOPE_EXIT
+		{
+			UEditorAppToolset::SetPivotLocation(OriginalPivot);
+		};
+
+		const FVector TestLocation(1234.f, -567.f, 89.f);
+		UEditorAppToolset::SetPivotLocation(TestLocation);
+		TestEqual("Pivot moved to location", UEditorAppToolset::GetPivotLocation(), TestLocation);
+	});
+
+	It(TEXT("GetAssetEditorSelection returns empty for an asset not open in an editor"), [this]()
+	{
+		// A transient object is never open in an asset editor, so FindEditorForAsset yields null and
+		// the tool returns a defaulted (empty) selection rather than reaching the per-type branches.
+		UMaterial* Material = NewObject<UMaterial>(GetTransientPackage());
+		if (!TestNotNull("Material", Material))
+		{
+			return;
+		}
+
+		FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Material);
+		TestEqual("No selected objects", Selection.SelectedObjects.Num(), 0);
+		TestTrue("No focused graph", Selection.FocusedGraph == nullptr);
+	});
+
+	It(TEXT("GetAssetEditorSelection raises when the asset is null"), [this]()
+	{
+		// RaiseScriptError only fires within a blueprint stack frame, which CaptureErrorsIn sets up.
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]() { UEditorAppToolset::GetAssetEditorSelection(nullptr); });
+		TestTrue(TEXT("raised 'Asset is null'"), Handler.GetException().Contains(TEXT("Asset is null")));
+	});
+
+	It(TEXT("SelectAssetEditorObjects raises when the asset is null"), [this]()
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]() { UEditorAppToolset::SelectAssetEditorObjects(nullptr, {}); });
+		TestTrue(TEXT("raised 'Asset is null'"), Handler.GetException().Contains(TEXT("Asset is null")));
+	});
+
+	It(TEXT("SelectAssetEditorObjects raises when the asset is not open in an editor"), [this]()
+	{
+		UMaterial* Material = NewObject<UMaterial>(GetTransientPackage());
+		if (!TestNotNull("Material", Material))
+		{
+			return;
+		}
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Material]() { UEditorAppToolset::SelectAssetEditorObjects(Material, {}); });
+		TestTrue(TEXT("raised 'not open in an editor'"), Handler.GetException().Contains(TEXT("not open in an editor")));
+	});
+
+	It(TEXT("SelectAssetEditorObjects and GetAssetEditorSelection round-trip a graph node"), [this]()
+	{
+		// Selecting inside an asset editor drives the live toolkit's graph widget, so this needs an
+		// interactive editor; skip when headless.
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		// A self-contained blueprint with one reroute node in its event graph gives a deterministic,
+		// selectable graph node without depending on any project or engine content.
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_SelectionRoundTrip"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint))
+		{
+			return;
+		}
+
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UEdGraph* EventGraph = Blueprint->UbergraphPages.Num() > 0 ? ToRawPtr(Blueprint->UbergraphPages[0]) : nullptr;
+		if (!TestNotNull("EventGraph", EventGraph) || !EventGraph)
+		{
+			return;
+		}
+
+		UK2Node_Knot* Node = AddKnotNode(*EventGraph);
+
+		Subsystem->OpenEditorForAsset(Blueprint);
+
+		UEditorAppToolset::SelectAssetEditorObjects(Blueprint, { Node });
+
+		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Blueprint);
+		TestTrue("selected node round-trips", Selection.SelectedObjects.Contains(Node));
+		TestTrue("focused graph is the event graph", Selection.FocusedGraph == EventGraph);
+	});
+
+	It(TEXT("SelectAssetEditorObjects opens the graph of a node that is not in the focused graph"), [this]()
+	{
+		// Selecting a node opens its graph even when another graph is focused. Needs an interactive editor.
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_SelectNonFocusedGraph"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint))
+		{
+			return;
+		}
+
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UEdGraph* FunctionGraph = FBlueprintEditorUtils::CreateNewGraph(
+			Blueprint, TEXT("SelectionTestFunction"), UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+		if (!TestNotNull("FunctionGraph", FunctionGraph))
+		{
+			return;
+		}
+		FBlueprintEditorUtils::AddFunctionGraph<UClass>(Blueprint, FunctionGraph, /*bIsUserCreated=*/true, nullptr);
+
+		UK2Node_Knot* Node = AddKnotNode(*FunctionGraph);
+
+		// The editor opens on the event graph, so the node's function graph is not the focused one.
+		Subsystem->OpenEditorForAsset(Blueprint);
+
+		UEditorAppToolset::SelectAssetEditorObjects(Blueprint, { Node });
+
+		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Blueprint);
+		TestTrue("selected node round-trips", Selection.SelectedObjects.Contains(Node));
+		TestTrue("focused graph is the node's graph", Selection.FocusedGraph == FunctionGraph);
+	});
+
+	It(TEXT("SelectAssetEditorObjects selects a node in a widget blueprint opened in Designer mode"), [this]()
+	{
+		// A widget blueprint opens in Designer mode, which has no focused graph. Needs an interactive editor.
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("WBP_SelectionDesignerMode"), /*bWidgetBlueprint=*/true);
+		if (!TestNotNull("Blueprint", Blueprint))
+		{
+			return;
+		}
+
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UEdGraph* EventGraph = Blueprint->UbergraphPages.Num() > 0 ? ToRawPtr(Blueprint->UbergraphPages[0]) : nullptr;
+		if (!TestNotNull("EventGraph", EventGraph) || !EventGraph)
+		{
+			return;
+		}
+
+		UK2Node_Knot* Node = AddKnotNode(*EventGraph);
+
+		Subsystem->OpenEditorForAsset(Blueprint);
+
+		UEditorAppToolset::SelectAssetEditorObjects(Blueprint, { Node });
+
+		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Blueprint);
+		TestTrue("selected node round-trips", Selection.SelectedObjects.Contains(Node));
+		TestTrue("focused graph is the event graph", Selection.FocusedGraph == EventGraph);
+	});
+
+	It(TEXT("SelectAssetEditorObjects raises for a node that is not in the open blueprint"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_SelectionOpen"), /*bWidgetBlueprint=*/false);
+		UBlueprint* OtherBlueprint = CreateFixtureBlueprint(TEXT("BP_SelectionOther"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint) || !TestNotNull("OtherBlueprint", OtherBlueprint))
+		{
+			return;
+		}
+
+		ON_SCOPE_EXIT
+		{
+			Subsystem->CloseAllEditorsForAsset(Blueprint);
+			Subsystem->CloseAllEditorsForAsset(OtherBlueprint);
+		};
+
+		UEdGraph* OtherEventGraph = OtherBlueprint->UbergraphPages.Num() > 0 ? ToRawPtr(OtherBlueprint->UbergraphPages[0]) : nullptr;
+		if (!TestNotNull("OtherEventGraph", OtherEventGraph) || !OtherEventGraph)
+		{
+			return;
+		}
+
+		UK2Node_Knot* OtherNode = AddKnotNode(*OtherEventGraph);
+
+		Subsystem->OpenEditorForAsset(Blueprint);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Blueprint, OtherNode]() { UEditorAppToolset::SelectAssetEditorObjects(Blueprint, { OtherNode }); });
+		TestTrue(TEXT("raised 'not in the blueprint'"), Handler.GetException().Contains(TEXT("not in the blueprint")));
+	});
+
+	It(TEXT("GetAssetEditorSelection is empty and SelectAssetEditorObjects raises for an unsupported editor type"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		// A static mesh opens in an asset editor but has no graph nodes or widgets to select, so it
+		// exercises the unsupported-editor path: an empty result from the getter, a raise from the setter.
+		UObject* Mesh = StaticLoadObject(UObject::StaticClass(), nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!TestNotNull("Cube asset", Mesh))
+		{
+			return;
+		}
+
+		Subsystem->OpenEditorForAsset(Mesh);
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Mesh); };
+
+		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Mesh);
+		TestEqual("no selected objects", Selection.SelectedObjects.Num(), 0);
+		TestTrue("no focused graph", Selection.FocusedGraph == nullptr);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Mesh]() { UEditorAppToolset::SelectAssetEditorObjects(Mesh, {}); });
+		TestTrue("raised 'not supported for this asset editor'",
+			Handler.GetException().Contains(TEXT("not supported for this asset editor")));
 	});
 
 	It(TEXT("SelectOutlinerFolders and GetSelectedOutlinerFolders round-trip"), [this]()
@@ -772,7 +744,7 @@ void FEditorAppToolsetSpec::Define()
 
 		const FVector TestLocation(100.f, 200.f, 300.f);
 		const FRotator TestRotation(10.f, 20.f, 0.f);
-		UEditorAppToolset::SetCameraTransform(FTransform(TestRotation, TestLocation));
+		UEditorAppToolset::SetCameraTransform(TestLocation, TestRotation);
 
 		FTransform Result = UEditorAppToolset::GetCameraTransform();
 		TestEqual("Camera location X", Result.GetLocation().X, TestLocation.X);
@@ -780,6 +752,18 @@ void FEditorAppToolsetSpec::Define()
 		TestEqual("Camera location Z", Result.GetLocation().Z, TestLocation.Z);
 		TestEqual("Camera rotation pitch", Result.Rotator().Pitch, TestRotation.Pitch);
 		TestEqual("Camera rotation yaw", Result.Rotator().Yaw, TestRotation.Yaw);
+
+		// A rotation-only update keeps the position.
+		UEditorAppToolset::SetCameraTransform({}, FRotator(30.f, 40.f, 0.f));
+		Result = UEditorAppToolset::GetCameraTransform();
+		TestTrue("Camera location kept", Result.GetLocation().Equals(TestLocation, UE_KINDA_SMALL_NUMBER));
+		TestEqual("Camera rotation yaw updated", Result.Rotator().Yaw, 40.0);
+
+		// A location-only update keeps the rotation.
+		UEditorAppToolset::SetCameraTransform(FVector(500.f, 600.f, 700.f), {});
+		Result = UEditorAppToolset::GetCameraTransform();
+		TestTrue("Camera location updated", Result.GetLocation().Equals(FVector(500.f, 600.f, 700.f), UE_KINDA_SMALL_NUMBER));
+		TestEqual("Camera rotation yaw kept", Result.Rotator().Yaw, 40.0);
 
 		// Restore original camera position.
 		Subsystem->SetLevelViewportCameraInfo(OriginalLocation, OriginalRotation);
@@ -911,10 +895,10 @@ void FEditorAppToolsetSpec::Define()
 		const FString TestAsset = GameAssets[0].GetSoftObjectPath().ToString();
 		TArray<FString> OriginalSelection = UEditorAppToolset::GetSelectedAssets();
 
-		UToolCallAsyncResultVoid* Result = UEditorAppToolset::SelectAssets({TestAsset});
+		UAsyncFunctionResultVoid* Result = UEditorAppToolset::SelectAssets({TestAsset});
 		if (!TestNotNull(TEXT("Result"), Result)) return;
 
-		TStrongObjectPtr<UToolCallAsyncResultVoid> StrongResult(Result);
+		TStrongObjectPtr<UAsyncFunctionResultVoid> StrongResult(Result);
 		AddCommand(new FFunctionLatentCommand(
 			[this, StrongResult, TestAsset, OriginalSelection]() mutable -> bool
 			{
@@ -949,7 +933,10 @@ void FEditorAppToolsetSpec::Define()
 
 		UAssetEditorSubsystem* Subsystem = GEditor
 			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
-		if (!TestNotNull("AssetEditorSubsystem", Subsystem)) return;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
 
 		Subsystem->OpenEditorForAsset(Asset);
 
@@ -989,7 +976,10 @@ void FEditorAppToolsetSpec::Define()
 
 		UAssetEditorSubsystem* Subsystem = GEditor
 			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
-		if (!TestNotNull("AssetEditorSubsystem", Subsystem)) return;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
 
 		UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *ObjectPath);
 		if (!TestNotNull("Cube asset", Asset)) return;
@@ -999,6 +989,113 @@ void FEditorAppToolsetSpec::Define()
 
 		TestTrue("Bare path opened the asset",
 			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+	});
+
+	It(TEXT("CloseEditorForAsset closes an editor opened by OpenEditorForAsset"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: opening asset editors requires an active editor UI."));
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_CloseEditor"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint)) return;
+		const FString ObjectPath = Blueprint->GetPathName();
+		const FString BarePath = Blueprint->GetOutermost()->GetName();
+
+		UAssetEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		// Round trip through a bare package path to cover path normalization on both tools.
+		UEditorAppToolset::OpenEditorForAsset(BarePath);
+		TestTrue("Blueprint is open",
+			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+
+		// Fail raises for a dirty package, and a new fixture can start out dirty.
+		Blueprint->GetPackage()->ClearDirtyFlag();
+		const int32 NumClosed = UEditorAppToolset::CloseEditorForAsset(BarePath, EEditorCloseUnsavedChanges::Fail);
+		TestTrue("At least one editor closed", NumClosed > 0);
+		TestFalse("Blueprint is no longer open",
+			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+
+		TestEqual("Closing again is a no-op",
+			UEditorAppToolset::CloseEditorForAsset(ObjectPath, EEditorCloseUnsavedChanges::Fail), 0);
+	});
+
+	It(TEXT("CloseEditorForAsset applies the unsaved changes choice"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: opening asset editors requires an active editor UI."));
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_CloseEditorUnsaved"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint)) return;
+		const FString ObjectPath = Blueprint->GetPathName();
+
+		UAssetEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UEditorAppToolset::OpenEditorForAsset(ObjectPath);
+		Blueprint->GetPackage()->MarkPackageDirty();
+
+		// Fail leaves the editor open and reports the unsaved changes.
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([&ObjectPath]
+		{
+			UEditorAppToolset::CloseEditorForAsset(ObjectPath, EEditorCloseUnsavedChanges::Fail);
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("has unsaved changes")));
+		TestTrue("Editor still open after Fail",
+			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+
+		// Discard closes the editor without saving.
+		TestTrue("Discard closed the editor",
+			UEditorAppToolset::CloseEditorForAsset(ObjectPath, EEditorCloseUnsavedChanges::Discard) > 0);
+		TestFalse("Editor closed after Discard",
+			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+		TestTrue("Discard left the asset dirty", Blueprint->GetPackage()->IsDirty());
+	});
+
+	It(TEXT("CloseEditorForAsset raises a script error for a non-existent asset"), [this]()
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::CloseEditorForAsset(
+				TEXT("/Game/NonExistent/DoesNotExist"), EEditorCloseUnsavedChanges::Fail);
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("is not a valid asset path")));
+	});
+
+	// ExitEditor tests. The success path is not tested: it would shut down the editor running the tests.
+
+	It(TEXT("ExitEditor raises when packages have unsaved changes"), [this]()
+	{
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_ExitEditorUnsaved"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint)) return;
+		Blueprint->GetPackage()->MarkPackageDirty();
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::ExitEditor(/*bDiscardUnsavedChanges=*/false);
+		});
+		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("have unsaved changes")));
+		TestTrue("Error names the dirty package",
+			Handler.GetException().Contains(Blueprint->GetOutermost()->GetName()));
 	});
 
 	// Collection tests
@@ -1139,13 +1236,175 @@ void FEditorAppToolsetSpec::Define()
 
 	// PIE tests
 
+	// Deterministic timing for startup, warmup, and deferred world creation.
+	Describe(TEXT("PIEStartup"), [this]()
+	{
+		using UE::EditorToolset::EPIEStartupStatus;
+		using UE::EditorToolset::FPIEStartupState;
+
+		It(TEXT("waits for a world before warming up"), [this]()
+		{
+			// A long login must not consume the world's warmup.
+			FPIEStartupState State(0.0, 2.0, 30.0);
+			State.OnPostStarted();
+			TestEqual(TEXT("Login remains pending"), State.Tick(5.0, true, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("First world begins warmup"), State.Tick(10.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Full warmup is required"), State.Tick(11.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Warmup completes"), State.Tick(12.0, true, true), EPIEStartupStatus::Ready);
+		});
+
+		It(TEXT("waits for the post-start event"), [this]()
+		{
+			// A world alone must not bypass the startup event.
+			FPIEStartupState State(0.0, 2.0, 30.0);
+			TestEqual(TEXT("Queued request remains pending"), State.Tick(1.0, false, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("World alone does not start warmup"), State.Tick(5.0, true, true), EPIEStartupStatus::Waiting);
+			State.OnPostStarted();
+			TestEqual(TEXT("Event enables warmup"), State.Tick(10.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Warmup completes after event"), State.Tick(12.0, true, true), EPIEStartupStatus::Ready);
+		});
+
+		It(TEXT("reports an ended session"), [this]()
+		{
+			// Shutdown must fail startup before and after world creation.
+			FPIEStartupState LoginState(0.0, 2.0, 30.0);
+			LoginState.OnPostStarted();
+			TestEqual(TEXT("Login remains pending"), LoginState.Tick(1.0, true, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Shutdown during login fails startup"), LoginState.Tick(2.0, false, false), EPIEStartupStatus::Ended);
+
+			FPIEStartupState WarmupState(0.0, 2.0, 30.0);
+			WarmupState.OnPostStarted();
+			TestEqual(TEXT("Warmup begins"), WarmupState.Tick(1.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Shutdown during warmup fails startup"), WarmupState.Tick(2.0, false, false), EPIEStartupStatus::Ended);
+		});
+
+		It(TEXT("times out from the request"), [this]()
+		{
+			// Late world creation must not extend the deadline.
+			FPIEStartupState QueuedState(100.0, 2.0, 30.0);
+			TestEqual(TEXT("Missing event times out"), QueuedState.Tick(131.0, false, false), EPIEStartupStatus::TimedOut);
+
+			FPIEStartupState LoginState(100.0, 2.0, 30.0);
+			LoginState.OnPostStarted();
+			TestEqual(TEXT("Login remains pending before deadline"), LoginState.Tick(129.0, true, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Missing world times out"), LoginState.Tick(131.0, true, false), EPIEStartupStatus::TimedOut);
+
+			FPIEStartupState WarmupState(100.0, 5.0, 30.0);
+			WarmupState.OnPostStarted();
+			TestEqual(TEXT("Late world begins warmup"), WarmupState.Tick(129.0, true, true), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("Warmup does not extend deadline"), WarmupState.Tick(131.0, true, true), EPIEStartupStatus::TimedOut);
+		});
+
+		It(TEXT("with zero warmup waits for a world"), [this]()
+		{
+			// Zero warmup still requires a world after deferred login.
+			FPIEStartupState State(0.0, 0.0, 30.0);
+			State.OnPostStarted();
+			TestEqual(TEXT("Login remains pending"), State.Tick(1.0, true, false), EPIEStartupStatus::Waiting);
+			TestEqual(TEXT("World completes startup immediately"), State.Tick(2.0, true, true), EPIEStartupStatus::Ready);
+		});
+	});
+
+	It(TEXT("StartPIE returns the player spawn failure through its async result"), [this]()
+	{
+		if (!FApp::CanEverRender() || GIsBuildMachine || GEditor->IsPlaySessionInProgress())
+		{
+			AddInfo(TEXT("Skipped: PIE is unavailable or already running."));
+			return;
+		}
+
+		FAutomationEditorCommonUtils::LoadMap(TEXT("/Engine/Maps/Templates/Template_Default"));
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!TestNotNull(TEXT("Editor world"), World))
+		{
+			return;
+		}
+
+		AWorldSettings* WorldSettings = World->GetWorldSettings();
+		const TSubclassOf<AGameModeBase> OriginalGameMode = WorldSettings->DefaultGameMode;
+		WorldSettings->DefaultGameMode = AEditorAppToolsetSpawnFailureGameMode::StaticClass();
+		FPIESessionOptions Options;
+		Options.WarmupSeconds = 0.0f;
+		UAsyncFunctionResultVoid* Result = UEditorAppToolset::StartPIE(Options);
+		TSharedRef<TFuture<TValueOrError<TSharedPtr<FJsonValue>, FString>>> Future =
+			MakeShared<TFuture<TValueOrError<TSharedPtr<FJsonValue>, FString>>>(
+				UAsyncFunctionResultFutureHandler::Create(Result)->GetValueAsJson());
+
+		AddCommand(new FFunctionLatentCommand(
+			[this, Future, WeakSettings = TWeakObjectPtr<AWorldSettings>(WorldSettings), OriginalGameMode]() -> bool
+			{
+				if (!Future->IsReady())
+				{
+					return false;
+				}
+
+				if (AWorldSettings* Settings = WeakSettings.Get())
+				{
+					Settings->DefaultGameMode = OriginalGameMode;
+				}
+
+				const TValueOrError<TSharedPtr<FJsonValue>, FString> Outcome = Future->Consume();
+				if (TestTrue(TEXT("Spawn failure reaches the async caller"), Outcome.HasError()))
+				{
+					TestEqual(TEXT("Original failure reason"), Outcome.GetError(),
+						FString(TEXT("Couldn't spawn player: Could not find a starting spot")));
+				}
+
+				TestFalse(TEXT("Failed session is cleaned up"), GEditor->IsPlaySessionInProgress());
+				return true;
+			}));
+	});
+
 	It(TEXT("StartPIE and StopPIE round-trip, IsPIERunning reflects state"), [this]()
 	{
 		FPIESessionOptions Options;
 		Options.WarmupSeconds = 0.1f;
 		UE::EditorToolset::Testing::RunPlaySessionTest(*this,
-			[Options]() { return UEditorAppToolset::StartPIE(Options); },
+			[this, Options]()
+			{
+				UAsyncFunctionResultVoid* FirstResult = UEditorAppToolset::StartPIE(Options);
+				TestFalse(TEXT("First start remains pending"), FirstResult->bIsComplete);
+				TestTrue(TEXT("First start is queued"), GEditor->IsPlaySessionRequestQueued());
+
+				// Different modes expose replacement of the queued request.
+				FPIESessionOptions DuplicateOptions;
+				DuplicateOptions.bSimulate = true;
+				UAsyncFunctionResultVoid* DuplicateResult = UEditorAppToolset::StartPIE(DuplicateOptions);
+				TestTrue(TEXT("Duplicate start completes synchronously"), DuplicateResult->bIsComplete);
+				TestEqual(TEXT("Duplicate start is rejected"), DuplicateResult->Error, FString(TEXT("A play session is already running.")));
+				const TOptional<FRequestPlaySessionParams> QueuedRequest = GEditor->GetPlaySessionRequest();
+				if (TestTrue(TEXT("Original request remains queued"), QueuedRequest.IsSet()))
+				{
+					TestEqual(TEXT("Duplicate did not replace PIE with simulation"), QueuedRequest->WorldType, EPlaySessionWorldType::PlayInEditor);
+				}
+
+				return FirstResult;
+			},
 			[]() { /* helper already asserts no error + IsPIERunning */ });
+	});
+
+	It(TEXT("StopPIE retries after world availability"), [this]()
+	{
+		FPIESessionOptions Options;
+		Options.WarmupSeconds = 0.0f;
+		UE::EditorToolset::Testing::RunPlaySessionTest(*this,
+			[Options]()
+			{
+				return UEditorAppToolset::StartPIE(Options);
+			},
+			[this]()
+			{
+				TestNotNull(TEXT("Session has a world before stop"), GEditor->PlayWorld.Get());
+			},
+			[this]()
+			{
+				// Model deferred login without yielding while the editor's world pointer is hidden.
+				TGuardValue<TObjectPtr<UWorld>> WorldGuard(GEditor->PlayWorld, nullptr);
+				TestTrue(TEXT("Session remains active without a world"), UEditorAppToolset::IsPIERunning());
+				UAsyncFunctionResultVoid* Result = UEditorAppToolset::StopPIE();
+				TestFalse(TEXT("Stop waits for world availability"), Result->bIsComplete);
+				return Result;
+			});
 	});
 
 	It(TEXT("StopPIE errors synchronously when no session is running"), [this]()
@@ -1156,7 +1415,7 @@ void FEditorAppToolsetSpec::Define()
 			return;
 		}
 
-		UToolCallAsyncResultVoid* Result = UEditorAppToolset::StopPIE();
+		UAsyncFunctionResultVoid* Result = UEditorAppToolset::StopPIE();
 		if (!TestNotNull("Result", Result))
 		{
 			return;

@@ -78,14 +78,14 @@ public:
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && !IsConsolePlatform(Parameters.Platform);
 	}
 	
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* TextureValue, const FMatrix44f& ColorWeightsValue, float GammaValue, float MipLevel, float Opacity, const FRotator& TraceOrientation, bool bUsePointSampling)
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FTexture* TextureValue, const FTexture* BadTextureValue, const FMatrix44f& ColorWeightsValue, float GammaValue, float MipLevel, float Opacity, const FRotator& TraceOrientation, bool bUsePointSampling)
 	{
 		FRHISamplerState* SamplerState = bUsePointSampling ? TStaticSamplerState<SF_Point>::GetRHI() : TextureValue->SamplerStateRHI.GetReference();
 		SetTextureParameter(BatchedParameters, InTexture, InTextureSampler, SamplerState, TextureValue->TextureRHI);
 
-		if (GEditor && GEditor->Bad)
+		if (BadTextureValue)
 		{
-			SetTextureParameter(BatchedParameters, BadTexture, BadTextureSampler, GEditor->Bad->GetResource());
+			SetTextureParameter(BatchedParameters, BadTexture, BadTextureSampler, BadTextureValue);
 		}
 		else
 		{
@@ -156,6 +156,20 @@ public:
 IMPLEMENT_SHADER_TYPE(,FVolumeTextureTilePreviewPS,TEXT("/Engine/Private/SimpleElementVolumeTexturePreviewPixelShader.usf"),TEXT("TileMain"),SF_Pixel);
 IMPLEMENT_SHADER_TYPE(,FVolumeTextureTracePreviewPS,TEXT("/Engine/Private/SimpleElementVolumeTexturePreviewPixelShader.usf"),TEXT("TraceMain"),SF_Pixel);
 
+FBatchedElementVolumeTexturePreviewParameters::FBatchedElementVolumeTexturePreviewParameters(bool InViewModeAsDepthSlices, float InMipLevel, float InOpacity, bool InShowSlices, const FRotator& InTraceOrientation, bool bInUsePointSampling)
+	: bViewModeAsDepthSlices(InViewModeAsDepthSlices)
+	, MipLevel(InMipLevel)
+	, Opacity(InOpacity)
+	, bShowSlices(InShowSlices)
+	, TraceOrientation(InTraceOrientation)
+	, bUsePointSampling(bInUsePointSampling)
+{
+	if (const UTexture2D* BadTextureObject = UEditorEngine::GetBadTexture())
+	{
+		BadTextureResource = BadTextureObject->GetResource();
+	}
+}
+
 /** Binds vertex and pixel shaders for this element */
 void FBatchedElementVolumeTexturePreviewParameters::BindShaders(
 	FRHICommandList& RHICmdList,
@@ -207,5 +221,5 @@ void FBatchedElementVolumeTexturePreviewParameters::BindShaders(
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
 	SetShaderParametersLegacyVS(RHICmdList, VertexShader, InTransform);
-	SetShaderParametersLegacyPS(RHICmdList, PixelShader, Texture, ColorWeights, InGamma, MipLevel, Opacity, TraceOrientation, bUsePointSampling);
+	SetShaderParametersLegacyPS(RHICmdList, PixelShader, Texture, BadTextureResource, ColorWeights, InGamma, MipLevel, Opacity, TraceOrientation, bUsePointSampling);
 }

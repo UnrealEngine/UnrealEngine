@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ModelContextProtocolToolResults.h"
+#include "ModelContextProtocolVersion.h"
 
 #include "Dom/JsonObject.h"
 #include "JsonDomBuilder.h"
@@ -65,7 +66,16 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 	virtual TSharedPtr<FJsonObject> GetOutputJsonSchema() const { return {}; }
 
 	/**
-	 * Executes this tool, performing the described operations, using Params as input, immediately returning a result. 
+	 * Returns an optional MCP tool annotations object (behavioral hints about the tool), or an
+	 * invalid shared pointer when the tool declares none. When present, it is emitted verbatim
+	 * as the tool's "annotations" field in tools/list. ToolsetRegistry tools populate this with
+	 * {"accessMode": "read"|"write"|"execute", "readOnlyHint": true only for "read"}.
+	 * @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool
+	 */
+	virtual TSharedPtr<FJsonObject> GetAnnotations() const { return {}; }
+
+	/**
+	 * Executes this tool, performing the described operations, using Params as input, immediately returning a result.
 	 * @param Params	Input parameters. If GetInputJsonSchema returns a valid schema object, these parameters *should* adhere to said schema.
 	 *					Note: Schema adherence by MCP clients is assumed, not strictly checked internally.
 	 * @return 
@@ -94,6 +104,13 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 		OnComplete(Result);
 	}
 
+	/** Version-free callers still use RunAsync, so version-aware tools must retain a Run or RunAsync implementation and forwarding tools must propagate Version through this method. */
+	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete)
+	{
+		RunAsync(RequestId, Params, OnComplete);
+	}
+
+	/** OnComplete must still run, inline or later, to release invocation ownership; compare the complete RequestId to select the correct session and invocation. */
 	virtual void CancelAsync(const FModelContextProtocolToolRequestId& RequestId) {}
 
 	/** Called by FModelContextProtocolToolCollection to allow tools to report UObject dependencies for reference tracking */

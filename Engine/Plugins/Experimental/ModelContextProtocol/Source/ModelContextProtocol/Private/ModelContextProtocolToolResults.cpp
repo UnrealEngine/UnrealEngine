@@ -5,7 +5,11 @@
 
 #include "JsonObjectConverter.h"
 #include "ModelContextProtocolResources.h"
+#include "ModelContextProtocolSettings.h"
 #include "Misc/Base64.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 
@@ -30,15 +34,62 @@ namespace UE::ModelContextProtocol::Private
 		}
 		if (Audiences.Num() > 0)
 		{
-			ResourceLinkContentObject.Set(TEXT("annotations"), FJsonDomBuilder::FObject()
-				.Set(TEXT("audience"), Audiences));
+			const TSharedPtr<FJsonObject>* ExistingAnnotations = nullptr;
+			FJsonDomBuilder::FObject Annotations(ResourceLinkContentObject.AsJsonObject()->TryGetObjectField(TEXT("annotations"), ExistingAnnotations) && ExistingAnnotations != nullptr && ExistingAnnotations->IsValid() ? *ExistingAnnotations : MakeShared<FJsonObject>());
+			ResourceLinkContentObject.Set(TEXT("annotations"), Annotations.Set(TEXT("audience"), Audiences));
 		}
 		return ResourceLinkContentObject.AsJsonObject();
+	}
+
+	void DumpMediaToDisk(const FString& MimeType, const FString& Base64EncodedData)
+	{
+		if (!GetDefault<UModelContextProtocolSettings>()->bDumpMediaToDisk)
+		{
+			return;
+		}
+
+		TArray<uint8> DecodedBytes;
+		if (!FBase64::Decode(Base64EncodedData, DecodedBytes))
+		{
+			UE_LOGF(LogModelContextProtocol, Warning, "Media dump skipped: could not decode base64 data for mime type \"%ls\".", *MimeType);
+			return;
+		}
+
+		FString TopLevelType;
+		FString SubType;
+		if (!MimeType.Split(TEXT("/"), &TopLevelType, &SubType))
+		{
+			TopLevelType = TEXT("media");
+			SubType = TEXT("bin");
+		}
+
+		// The mime type can originate from tool-supplied content, so neither component can be trusted as a path segment.
+		TopLevelType = FPaths::MakeValidFileName(TopLevelType, TEXT('_'));
+		SubType = FPaths::MakeValidFileName(SubType, TEXT('_'));
+		if (TopLevelType.IsEmpty() || TopLevelType.Contains(TEXT("..")))
+		{
+			TopLevelType = TEXT("media");
+		}
+		if (SubType.IsEmpty() || SubType.Contains(TEXT("..")))
+		{
+			SubType = TEXT("bin");
+		}
+
+		const FString FilePath = FPaths::ProjectSavedDir() / TEXT("ModelContextProtocol") / (TopLevelType + TEXT("_") + FGuid::NewGuid().ToString() + TEXT(".") + SubType);
+		if (!FFileHelper::SaveArrayToFile(DecodedBytes, *FilePath))
+		{
+			UE_LOGF(LogModelContextProtocol, Warning, "Media dump failed: could not write \"%ls\".", *FilePath);
+			return;
+		}
+
+		UE_LOGF(LogModelContextProtocol, Verbose, "Media dump wrote \"%ls\".", *FilePath);
 	}
 }
 
 TSharedRef<FJsonObject> UE::ModelContextProtocol::MakeImageContentObject(const FString& MimeType, FString&& Base64EncodedData, EModelContextProtocolAudience Audience)
 {
+	Private::DumpMediaToDisk(MimeType, Base64EncodedData);
+
 	FJsonDomBuilder::FObject ImageContentObject;
 	ImageContentObject.Set(TEXT("type"), TEXT("image"));
 	ImageContentObject.Set(TEXT("mimeType"), MimeType);
@@ -84,6 +135,8 @@ FModelContextProtocolToolResult UE::ModelContextProtocol::MakeAudioResult(const 
 
 FModelContextProtocolToolResult UE::ModelContextProtocol::MakeAudioResult(const FString& MimeType, FString&& Base64EncodedData)
 {
+	Private::DumpMediaToDisk(MimeType, Base64EncodedData);
+
 	FJsonDomBuilder::FObject AudioContentObject;
 	AudioContentObject.Set(TEXT("type"), TEXT("audio"));
 	AudioContentObject.Set(TEXT("mimeType"), MimeType);

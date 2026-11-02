@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlayLevel.h"
+#include "Editor/EditorEngineDelegates.h" // UE59 AIX-13
 #include "CoreMinimal.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -1018,6 +1019,7 @@ void UEditorEngine::RequestPlaySession(const FRequestPlaySessionParams& InParams
 void UEditorEngine::CancelRequestPlaySession()
 {
 	FEditorDelegates::CancelPIE.Broadcast();
+	UE::Editor::PIE::OnCancel.Broadcast(); // UE59 AIX-13: the 58841716 delegate MTF listens to (5.8 keeps FEditorDelegates)
 	PlaySessionRequest.Reset();
 	PlayInEditorSessionInfo.Reset();
 }
@@ -2993,6 +2995,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 	}
 
 	FEditorDelegates::PostPIEStarted.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+	UE::Editor::PIE::OnPostStarted.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor); // UE59 AIX-13
 }
 
 /** Creates an GameInstance with the given settings. A window is created if this isn't a server. */

@@ -31,7 +31,7 @@ FPyWrapperName* FPyWrapperName::CastPyObject(PyObject* InPyObject, FPyConversion
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperNameType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperNameType))
 	{
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
@@ -46,7 +46,7 @@ FPyWrapperName* FPyWrapperName::CastPyObject(PyObject* InPyObject, PyTypeObject*
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperNameType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperNameType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperNameType || PyObject_TypeCheck(InPyObject, &PyWrapperNameType)))
 	{
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
@@ -61,7 +61,7 @@ FPyWrapperName* FPyWrapperName::CastPyObject(PyObject* InPyObject, PyTypeObject*
 			FPyWrapperNamePtr NewName = FPyWrapperNamePtr::StealReference(FPyWrapperName::New(InType));
 			if (NewName)
 			{
-				if (FPyWrapperName::Init(NewName, InitValue) != 0)
+				if (FPyWrapperName::Init(NewName, InitValue) != 0) //-V547
 				{
 					return nullptr;
 				}

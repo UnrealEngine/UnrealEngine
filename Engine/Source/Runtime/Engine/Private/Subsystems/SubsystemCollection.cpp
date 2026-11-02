@@ -37,6 +37,7 @@ private:
 FDelegateHandle FSubsystemModuleWatcher::ModulesChangedHandle;
 static TArray<FSubsystemCollectionBase*> GlobalSubsystemCollections;
 static TMap<FName, TArray<UClass*>> GlobalDynamicSystemModuleMap;
+static bool GRequireLoadedModuleForAllSubsystems = false;
 
 struct FSubsystemCollectionInitialization
 {
@@ -255,6 +256,24 @@ void FSubsystemCollectionBase::Initialize(UObject* NewOuter)
 		else
 		{
 			GetDerivedClasses(BaseType, SubsystemClasses, true);
+
+			// FN 59589797 re-derived for 5.8's model (UE59: 5.8 has UDynamicSubsystem, not FN 56897590's per-module
+			// lifetime): with SetRequireLoadedModuleForAllSubsystems, a non-dynamic subsystem (world, game instance,
+			// local player) is only created when its owning module has started. Unlike FN, one whose module starts later
+			// is not added to existing collections. Off by default.
+			if (GRequireLoadedModuleForAllSubsystems)
+			{
+				SubsystemClasses.RemoveAll([](UClass* SubsystemClass)
+				{
+					// Only native classes live in a module's /Script package (R3 U17: keep Blueprint subsystems)
+					if (!SubsystemClass->HasAnyClassFlags(CLASS_Native))
+					{
+						return false;
+					}
+					const FName ModuleName = FPackageName::GetShortFName(SubsystemClass->GetOutermost()->GetFName());
+					return !FModuleManager::Get().IsModuleLoaded(ModuleName);
+				});
+			}
 		}
 
 		AddAndInitializeSubsystems(SubsystemClasses);
@@ -584,6 +603,12 @@ void FSubsystemCollectionBase::RemoveAndDeinitializeSubsystem(USubsystem* Subsys
 	{
 		SubsystemArrayMap.Remove(ClassToRemove);
 	}
+}
+
+void FSubsystemCollectionBase::SetRequireLoadedModuleForAllSubsystems(bool bRequire)
+{
+	check(IsInGameThread());
+	GRequireLoadedModuleForAllSubsystems = bRequire;
 }
 
 void FSubsystemCollectionBase::ActivateExternalSubsystem(UClass* SubsystemClass)

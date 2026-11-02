@@ -102,19 +102,19 @@ struct FRichCurveKey
 	float Value;
 
 	/** If RCIM_Cubic, the arriving tangent at this key */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	float ArriveTangent;
 
 	/** If RCTWM_WeightedArrive or RCTWM_WeightedBoth, the weight of the left tangent */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	float ArriveTangentWeight;
 
 	/** If RCIM_Cubic, the leaving tangent at this key */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	float LeaveTangent;
 
 	/** If RCTWM_WeightedLeave or RCTWM_WeightedBoth, the weight of the right tangent */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	float LeaveTangentWeight;
 
 	FRichCurveKey()
@@ -351,6 +351,8 @@ public:
 
 public:
 
+	// UE59 compat (review R5 P15): UE6 59384974 marks Keys ScriptNoExport; 5.9 keeps 5.8's editor property "keys"
+	// (get_editor_property/set_editor_property) beside the script methods (get_keys, set_keys, add_key, ...).
 	/** Sorted array of keys */
 	UPROPERTY(EditAnywhere, EditFixedSize, Category="Curve", meta=(EditFixedOrder))
 	TArray<FRichCurveKey> Keys;

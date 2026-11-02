@@ -4,10 +4,19 @@
 #include "Components/CQTestSlateComponent.h"
 #include "SlateInspectorToolsetTestPanel.h"
 
+#include "Components/Button.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "InputCoreTypes.h"
+#include "Misc/ScopeExit.h"
+#include "SSlateInspectorToolsetInputRecorder.h"
 #include "SlateInspectorToolsetObserverManager.h"
-#include "SlateInspectorToolsetRefCache.h"
 #include "SlateInspectorToolset.h"
+#include "SlateInspectorToolsetUMGResolver.h"
+#include "UObject/StrongObjectPtr.h"
+#include "WHRefCache.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/SCanvas.h"
 #include "Widgets/SWindow.h"
 
 TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolset")
@@ -219,7 +228,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), true);
+				FSlateInspectorToolsetClickParams Params;
+				Params.bDoubleClick = true;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 			});
 	}
@@ -234,7 +245,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("right"));
+				FSlateInspectorToolsetClickParams Params;
+				Params.Button = TEXT("right");
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 			});
 	}
@@ -243,6 +256,69 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 	{
 		const bool bClicked = USlateInspectorToolset::Click(TEXT("nonexistent_ref"));
 		ASSERT_THAT(IsTrue(!bClicked));
+	}
+
+	TEST_METHOD(Click_OutOfRangePositionRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				FSlateInspectorToolsetClickParams Params;
+				Params.Position.X = 1.5f;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
+				ASSERT_THAT(IsTrue(!bClicked));
+				ASSERT_THAT(IsTrue(TestPanel->ButtonClickCount == 0));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::LastRefusal().Contains(TEXT("Position"))));
+			});
+	}
+
+	TEST_METHOD(LastRefusal_UnchangedByReadOnlyTools)
+	{
+		const FString Before = USlateInspectorToolset::LastRefusal();
+		USlateInspectorToolset::Snapshot(TEXT("nonexistent_ref"));
+		USlateInspectorToolset::GetUMGInfo(TEXT("nonexistent_ref"));
+		USlateInspectorToolset::HitTest(TEXT("nonexistent_ref"));
+		ASSERT_THAT(AreEqual(Before, USlateInspectorToolset::LastRefusal()));
+
+		USlateInspectorToolset::Click(TEXT("nonexistent_ref"));
+		ASSERT_THAT(IsTrue(Before != USlateInspectorToolset::LastRefusal()));
+	}
+
+	TEST_METHOD(Scroll_ZeroTicksRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				FSlateInspectorToolsetScrollParams Params;
+				Params.Ticks = 0;
+				ASSERT_THAT(IsTrue(!USlateInspectorToolset::Scroll(ButtonRef, Params)));
+			});
+	}
+
+	TEST_METHOD(Drag_BySelfWithoutMoveRefused)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				const bool bDragged = USlateInspectorToolset::Drag(ButtonRef, FString());
+				ASSERT_THAT(IsTrue(!bDragged));
+				ASSERT_THAT(IsTrue(TestPanel->ButtonClickCount == 0));
+			});
 	}
 
 	TEST_METHOD(Click_WithShiftModifier)
@@ -255,9 +331,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				FSlateInspectorToolsetModifierKeys Modifiers;
-				Modifiers.bShift = true;
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), false, Modifiers);
+				FSlateInspectorToolsetClickParams Params;
+				Params.Modifiers.bShift = true;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 				ASSERT_THAT(IsTrue(TestPanel->ButtonClickCount == 1));
 			});
@@ -273,9 +349,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				FSlateInspectorToolsetModifierKeys Modifiers;
-				Modifiers.bCtrl = true;
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), false, Modifiers);
+				FSlateInspectorToolsetClickParams Params;
+				Params.Modifiers.bCtrl = true;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 			});
 	}
@@ -290,11 +366,11 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
 
-				FSlateInspectorToolsetModifierKeys Modifiers;
-				Modifiers.bShift = true;
-				Modifiers.bCtrl = true;
-				Modifiers.bAlt = true;
-				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, TEXT("left"), false, Modifiers);
+				FSlateInspectorToolsetClickParams Params;
+				Params.Modifiers.bShift = true;
+				Params.Modifiers.bCtrl = true;
+				Params.Modifiers.bAlt = true;
+				const bool bClicked = USlateInspectorToolset::Click(ButtonRef, Params);
 				ASSERT_THAT(IsTrue(bClicked));
 			});
 	}
@@ -328,9 +404,9 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				const FString FirstRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
 				const FString SecondRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Second Button"));
 
-				FSlateInspectorToolsetModifierKeys Modifiers;
-				Modifiers.bShift = true;
-				const bool bDragged = USlateInspectorToolset::Drag(FirstRef, SecondRef, Modifiers);
+				FSlateInspectorToolsetDragParams Params;
+				Params.Modifiers.bShift = true;
+				const bool bDragged = USlateInspectorToolset::Drag(FirstRef, SecondRef, Params);
 				ASSERT_THAT(IsTrue(bDragged));
 			});
 	}
@@ -470,7 +546,8 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				// BackSpace should delete the last character.
 				// Re-focus via Type to ensure the editable text has focus.
 				USlateInspectorToolset::Type(TextBoxRef, TEXT(""));
-				USlateInspectorToolset::PressKey(TEXT("BackSpace"));
+				// SEditableText deletes on the char event, not the key down, so that alone must count as handled.
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("BackSpace"))));
 				ASSERT_THAT(IsTrue(TestPanel->TextBox->GetText().ToString() == TEXT("ab")));
 			});
 	}
@@ -488,10 +565,83 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 				ASSERT_THAT(IsTrue(TestPanel->TextBox->GetText().ToString() == TEXT("hello world")));
 
 				// Ctrl+A to select all, then Delete to clear.
-				USlateInspectorToolset::PressKey(TEXT("Ctrl+A"));
-				USlateInspectorToolset::PressKey(TEXT("Delete"));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("Ctrl+A"))));
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::PressKey(TEXT("Delete"))));
 				ASSERT_THAT(IsTrue(TestPanel->TextBox->GetText().ToString().IsEmpty()));
 			});
+	}
+
+	// -- Screenshot tests --------------------------------------------
+
+	TEST_METHOD(Screenshot_CapturesWidget)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString ButtonRef = FindRefByRole(SnapshotTestWindow(), TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				const FToolsetImage Image = USlateInspectorToolset::Screenshot(ButtonRef);
+				ASSERT_THAT(IsTrue(!Image.MimeType.IsEmpty() && !Image.Data.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Screenshot_CropsWidgetReachingPastItsWindow)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// Starts above and left of the window and ends past its right and bottom edges.
+				TSharedPtr<SButton> OverflowButton;
+				const TSharedRef<SWindow> SmallWindow = AddCanvasWindow(FVector2D(-40.0, -40.0), FVector2D(300.0, 300.0), OverflowButton);
+				ON_SCOPE_EXIT { SmallWindow->RequestDestroyWindow(); };
+
+				const FString ButtonRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(OverflowButton.ToSharedRef(), FName("b")).ToString();
+				const FToolsetImage Image = USlateInspectorToolset::Screenshot(ButtonRef);
+				ASSERT_THAT(IsTrue(!Image.MimeType.IsEmpty() && !Image.Data.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Screenshot_CropsByLayoutPositionUnderRenderTransform)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// Laid out above and left of the window, but translated into it when rendered: the crop must follow the
+				// layout position TakeScreenshot offsets by, not where the button is drawn.
+				TSharedPtr<SButton> TransformedButton;
+				const TSharedRef<SWindow> SmallWindow = AddCanvasWindow(FVector2D(-40.0, -40.0), FVector2D(60.0, 60.0), TransformedButton);
+				ON_SCOPE_EXIT { SmallWindow->RequestDestroyWindow(); };
+				TransformedButton->SetRenderTransform(FSlateRenderTransform(FVector2f(50.0f, 50.0f)));
+				FSlateApplication::Get().Tick();
+
+				const FString ButtonRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(TransformedButton.ToSharedRef(), FName("b")).ToString();
+				const FToolsetImage Image = USlateInspectorToolset::Screenshot(ButtonRef);
+				ASSERT_THAT(IsTrue(!Image.MimeType.IsEmpty() && !Image.Data.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Screenshot_WidgetOutsideItsWindowReturnsNoImage)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				TSharedPtr<SButton> OutsideButton;
+				const TSharedRef<SWindow> SmallWindow = AddCanvasWindow(FVector2D(500.0, 500.0), FVector2D(50.0, 50.0), OutsideButton);
+				ON_SCOPE_EXIT { SmallWindow->RequestDestroyWindow(); };
+
+				const FString ButtonRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(OutsideButton.ToSharedRef(), FName("b")).ToString();
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::Screenshot(ButtonRef).Data.IsEmpty()));
+			});
+	}
+
+	TEST_METHOD(Screenshot_UnknownRefReturnsNoImage)
+	{
+		ASSERT_THAT(IsTrue(USlateInspectorToolset::Screenshot(TEXT("b999999")).Data.IsEmpty()));
 	}
 
 	// -- Hover tests -------------------------------------------------
@@ -521,14 +671,36 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(PressKey_Escape)
 	{
-		const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Escape"));
-		ASSERT_THAT(IsTrue(bPressed));
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				ASSERT_THAT(IsTrue(FocusInputRecorder()));
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Escape"));
+				ASSERT_THAT(IsTrue(bPressed));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDown == EKeys::Escape));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyChar == TCHAR('\x1b')));
+			});
 	}
 
 	TEST_METHOD(PressKey_Tab)
 	{
-		const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Tab"));
-		ASSERT_THAT(IsTrue(bPressed));
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				ASSERT_THAT(IsTrue(FocusInputRecorder()));
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Tab"));
+				ASSERT_THAT(IsTrue(bPressed));
+
+				const FSlateInspectorToolsetRecordedInput& Recorded = TestPanel->GetInputRecorder()->GetRecorded();
+				ASSERT_THAT(IsTrue(Recorded.LastKeyDown == EKeys::Tab));
+				ASSERT_THAT(IsTrue(Recorded.LastKeyChar == TCHAR('\t')));
+			});
 	}
 
 	// -- SelectOption tests ------------------------------------------
@@ -675,35 +847,186 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 	TEST_METHOD(PurgeExpired_CleansDeadRefs)
 	{
 		TSharedRef<STextBlock> EphemeralWidget = SNew(STextBlock).Text(FText::FromString(TEXT("Ephemeral")));
-		const FString Ref = FSlateInspectorToolsetRefCache::Get().GetOrAssignRef(EphemeralWidget, TEXT("x"));
-		ASSERT_THAT(IsTrue(!Ref.IsEmpty()));
+		const FName Ref = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(EphemeralWidget, FName("x"));
+		ASSERT_THAT(IsTrue(!Ref.IsNone()));
 
-		TSharedPtr<SWidget> Resolved = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+		TSharedPtr<SWidget> Resolved = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(Ref);
 		ASSERT_THAT(IsTrue(Resolved.IsValid()));
 
 		// Drop all references so the widget is destroyed.
 		Resolved.Reset();
 		EphemeralWidget = SNew(STextBlock);
 
-		FSlateInspectorToolsetRefCache::Get().PurgeExpired();
-		TSharedPtr<SWidget> ResolvedAfterPurge = FSlateInspectorToolsetRefCache::Get().ResolveRef(Ref);
+		UE::WidgetHelper::FWidgetRefCache::Get().PurgeExpired();
+		TSharedPtr<SWidget> ResolvedAfterPurge = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(Ref);
 		ASSERT_THAT(IsTrue(!ResolvedAfterPurge.IsValid()));
 	}
 
 	TEST_METHOD(FindRef_ReturnsEmptyForUnknownWidget)
 	{
 		TSharedRef<STextBlock> Widget = SNew(STextBlock);
-		const FString Ref = FSlateInspectorToolsetRefCache::Get().FindRef(Widget);
-		ASSERT_THAT(IsTrue(Ref.IsEmpty()));
+		const FName Ref = UE::WidgetHelper::FWidgetRefCache::Get().FindRef(Widget);
+		ASSERT_THAT(IsTrue(Ref.IsNone()));
 	}
 
 	TEST_METHOD(ResolveRef_ReturnsNullForUnknownRef)
 	{
-		TSharedPtr<SWidget> Resolved = FSlateInspectorToolsetRefCache::Get().ResolveRef(TEXT("zzz999"));
+		TSharedPtr<SWidget> Resolved = UE::WidgetHelper::FWidgetRefCache::Get().ResolveRef(FStringView(TEXT("zzz999")));
 		ASSERT_THAT(IsTrue(!Resolved.IsValid()));
 	}
 
+	// -- UMG back-mapping tests --------------------------------------
+
+	TEST_METHOD(GetUMGInfo_InvalidRef)
+	{
+		const FSlateInspectorToolsetUMGInfoResult Result = USlateInspectorToolset::GetUMGInfo(TEXT("nonexistent_ref"));
+		ASSERT_THAT(IsTrue(Result.Error.Contains(TEXT("Could not resolve ref"))));
+		ASSERT_THAT(IsTrue(Result.Widget == nullptr));
+	}
+
+	TEST_METHOD(GetUMGInfo_ErrorsOnPureSlateWidget)
+	{
+		const FString Snapshot = SnapshotTestWindow();
+		const FString ButtonRef = FindRefByRole(Snapshot, TEXT("button"), TEXT("Test Button"));
+		ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+		// The test panel is pure Slate, so there is no UMG metadata to resolve.
+		const FSlateInspectorToolsetUMGInfoResult Result = USlateInspectorToolset::GetUMGInfo(ButtonRef);
+		ASSERT_THAT(IsTrue(!Result.Error.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.Widget == nullptr));
+	}
+
+	TEST_METHOD(GetUMGInfo_ResolvesUMGButton)
+	{
+		// A UMG UButton attaches FReflectionMetaData to its SButton on TakeWidget.
+		TStrongObjectPtr<UButton> Button(NewObject<UButton>());
+		TSharedRef<SWidget> SlateButton = Button->TakeWidget();
+
+		const FName Ref = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(SlateButton, FName("b"));
+		const FSlateInspectorToolsetUMGInfoResult Result = USlateInspectorToolset::GetUMGInfo(Ref.ToString());
+
+		ASSERT_THAT(IsTrue(Result.Error.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.WidgetClass == TEXT("Button")));
+		ASSERT_THAT(IsTrue(Result.ResolvedVia == TEXT("self")));
+		ASSERT_THAT(IsTrue(Result.Widget == Button.Get()));
+	}
+
+	TEST_METHOD(UMGResolver_ResolvesSelf)
+	{
+		TStrongObjectPtr<UButton> Button(NewObject<UButton>());
+		TSharedRef<SWidget> SlateButton = Button->TakeWidget();
+
+		const TOptional<FSlateInspectorToolsetUMGInfo> Info = FSlateInspectorToolsetUMGResolver::Resolve(SlateButton, /* bAllowParentFallback */ false);
+		ASSERT_THAT(IsTrue(Info.IsSet()));
+		ASSERT_THAT(IsTrue(!Info->bResolvedOnParent));
+		ASSERT_THAT(IsTrue(Info->WidgetClassName == TEXT("Button")));
+	}
+
+	TEST_METHOD(UMGResolver_UnsetForPureSlate)
+	{
+		TSharedRef<SWidget> PureSlate = SNew(STextBlock).Text(FText::FromString(TEXT("Pure")));
+		const TOptional<FSlateInspectorToolsetUMGInfo> Info = FSlateInspectorToolsetUMGResolver::Resolve(PureSlate);
+		ASSERT_THAT(IsTrue(!Info.IsSet()));
+	}
+
+	TEST_METHOD(Snapshot_ContainsUMGAnnotation)
+	{
+		TStrongObjectPtr<UButton> Button(NewObject<UButton>());
+		TSharedRef<SWidget> SlateButton = Button->TakeWidget();
+
+		TSharedRef<SWindow> UMGWindow = SNew(SWindow)
+			.Title(FText::FromString(TEXT("SlateInspectorToolset UMG Window")))
+			.ScreenPosition(FVector2D(600, 100))
+			.ClientSize(FVector2D(200, 100))
+			[
+				SlateButton
+			];
+		FSlateApplication::Get().AddWindow(UMGWindow);
+		FSlateApplication::Get().Tick();
+
+		// Destroy the window however this test exits: an ASSERT_THAT failure below
+		// returns early, and a window left registered with FSlateApplication would
+		// show up in later tests' all-window snapshots.
+		ON_SCOPE_EXIT
+		{
+			UMGWindow->RequestDestroyWindow();
+		};
+
+		// An empty ref would make Snapshot cover every window, letting unrelated
+		// editor UMG satisfy the assertion below.
+		const FString WindowRef = FindRefByRole(USlateInspectorToolset::Snapshot(TEXT(""), 30), TEXT("window"), TEXT("SlateInspectorToolset UMG Window"));
+		ASSERT_THAT(IsTrue(!WindowRef.IsEmpty()));
+
+		const FString Snapshot = USlateInspectorToolset::Snapshot(WindowRef, 30);
+		ASSERT_THAT(IsTrue(Snapshot.Contains(TEXT("[umg="))));
+	}
+
+	// -- Focus tool --------------------------------------------------
+
+	TEST_METHOD(Focus_SetsKeyboardFocus)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString Snapshot = SnapshotTestWindow();
+				const FString TextBoxRef = FindRefByRole(Snapshot, TEXT("textbox"), TEXT(""));
+				ASSERT_THAT(IsTrue(!TextBoxRef.IsEmpty()));
+
+				const bool bFocused = USlateInspectorToolset::Focus(TextBoxRef);
+				ASSERT_THAT(IsTrue(bFocused));
+				ASSERT_THAT(IsTrue(TestPanel->TextBox->HasKeyboardFocus()));
+			});
+	}
+
+	// -- Gamepad key simulation --------------------------------------
+
+	TEST_METHOD(PressKey_GamepadKeyReturnsTrue)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const TOptional<int32> GamepadUserIndex = GetDefaultInputDeviceUserIndex();
+				ASSERT_THAT(IsTrue(GamepadUserIndex.IsSet()));
+				ASSERT_THAT(IsTrue(FocusInputRecorder(GamepadUserIndex.GetValue())));
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Gamepad_FaceButton_Bottom"));
+				ASSERT_THAT(IsTrue(bPressed));
+				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().LastKeyDown == EKeys::Gamepad_FaceButton_Bottom));
+			});
+	}
+
+	TEST_METHOD(PressKey_GamepadDPadReturnsTrue)
+	{
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const TOptional<int32> GamepadUserIndex = GetDefaultInputDeviceUserIndex();
+				ASSERT_THAT(IsTrue(GamepadUserIndex.IsSet()));
+				ASSERT_THAT(IsTrue(FocusInputRecorder(GamepadUserIndex.GetValue())));
+
+				const bool bPressed = USlateInspectorToolset::PressKey(TEXT("Gamepad_DPad_Down"));
+				ASSERT_THAT(IsTrue(bPressed));
+				ASSERT_THAT(IsTrue(TestPanel->GetInputRecorder()->GetRecorded().LastKeyDown == EKeys::Gamepad_DPad_Down));
+			});
+	}
+
 	// -- Helpers -----------------------------------------------------
+
+	/** Focus the panel's input recorder, which handles every key, for UserIndex; false when it could not be found or focused. */
+	bool FocusInputRecorder(int32 UserIndex = 0)
+	{
+		const FString RecorderRef = FindRefByRole(SnapshotTestWindow(), TEXT("generic"), SSlateInspectorToolsetInputRecorder::GetLabel());
+		return !RecorderRef.IsEmpty() && USlateInspectorToolset::Focus(RecorderRef, UserIndex);
+	}
+
+	/** The Slate user that gamepad keys sent with the default UserIndex reach; unset when no user is mapped to the default device. */
+	static TOptional<int32> GetDefaultInputDeviceUserIndex()
+	{
+		return FSlateApplication::Get().GetUserIndexForInputDevice(IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+	}
 
 	/** Snapshot only the test window's subtree so we don't accidentally
 	 *  match editor widgets (e.g. editor checkboxes vs. our test checkbox). */
@@ -772,5 +1095,29 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			}
 		}
 		return Refs;
+	}
+
+	/** Show a 100x100 window holding one button placed on a canvas at Position with Size, laid out and painted once. */
+	TSharedRef<SWindow> AddCanvasWindow(const FVector2D& Position, const FVector2D& Size, TSharedPtr<SButton>& OutButton)
+	{
+		const TSharedRef<SWindow> Window = SNew(SWindow)
+			.Title(FText::FromString(TEXT("SlateInspectorToolset Screenshot Window")))
+			.ClientSize(FVector2D(100.0, 100.0))
+			.SupportsMaximize(false)
+			.SupportsMinimize(false)
+			[
+				SNew(SCanvas)
+				+ SCanvas::Slot()
+				.Position(Position)
+				.Size(Size)
+				[
+					SAssignNew(OutButton, SButton)
+					.Text(FText::FromString(TEXT("Canvas Button")))
+				]
+			];
+		FSlateApplication::Get().AddWindow(Window);
+		Window->MoveWindowTo(FVector2D(150.0, 150.0));
+		FSlateApplication::Get().Tick();
+		return Window;
 	}
 };

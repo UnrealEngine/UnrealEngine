@@ -97,7 +97,10 @@ namespace UE::ModelContextProtocol::Analytics
 		const FString ToolsetName = ParseToolsetName(ToolName);
 
 		TArray<FAnalyticsEventAttribute> Attributes;
-		Attributes.Emplace(TEXT("SessionId"), SessionId);
+		if (!SessionId.IsEmpty())
+		{
+			Attributes.Emplace(TEXT("SessionId"), SessionId);
+		}
 		Attributes.Emplace(TEXT("ToolsetNameHash"), HashToolIdentifier(ToolsetName));
 		Attributes.Emplace(TEXT("ToolNameHash"), HashToolIdentifier(ToolName));
 		Attributes.Emplace(TEXT("Duration"), DurationSeconds);

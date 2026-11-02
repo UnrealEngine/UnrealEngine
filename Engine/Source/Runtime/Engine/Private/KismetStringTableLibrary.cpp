@@ -144,6 +144,12 @@ bool UKismetStringTableLibrary::ImportTableFromCSVString(const FName TableId, co
 {
 	if (FStringTablePtr StringTable = FStringTableRegistry::Get().FindMutableStringTable(TableId))
 	{
+		// Importing rewrites the table's entries in place, bypassing the owning asset's
+		// property system entirely, so nothing else marks it dirty for us.
+		if (UStringTable* StringTableAsset = FStringTableRegistry::Get().FindStringTableAsset(TableId))
+		{
+			StringTableAsset->Modify();
+		}
 		return StringTable->ImportStringsFromCSVString(CSVString, *TableId.ToString());
 	}
 
@@ -155,6 +161,12 @@ bool UKismetStringTableLibrary::ImportTableFromCSVFile(const FName TableId, cons
 {
 	if (FStringTablePtr StringTable = FStringTableRegistry::Get().FindMutableStringTable(TableId))
 	{
+		// Importing rewrites the table's entries in place, bypassing the owning asset's
+		// property system entirely, so nothing else marks it dirty for us.
+		if (UStringTable* StringTableAsset = FStringTableRegistry::Get().FindStringTableAsset(TableId))
+		{
+			StringTableAsset->Modify();
+		}
 		return StringTable->ImportStringsFromCSVFile(Filename);
 	}
 

@@ -9,9 +9,9 @@ namespace InternalEditorLevelLibrary
 {
 	TSharedPtr<SLevelViewport> GetLevelViewport(const FName& ViewportConfigKey)
 	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-		TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+		TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
 		if (LevelEditor.IsValid())
 		{
 			if (ViewportConfigKey != NAME_None)

@@ -36,6 +36,9 @@ struct FPyConstantDef
 	/** The doc string of the constant value (may be null) */
 	const char* ConstantDoc;
 
+	/** Number of live Python objects pointing at this definition */
+	mutable Py_ssize_t NumPythonReferences = 0;
+
 	/** Add a singular constant to the given type */
 	static bool AddConstantToType(FPyConstantDef* InConstant, PyTypeObject* InType);
 

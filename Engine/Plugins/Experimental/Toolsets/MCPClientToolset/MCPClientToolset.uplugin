@@ -10,7 +10,7 @@
 	"DocsURL": "",
 	"MarketplaceURL": "",
 	"SupportURL": "",
-	"EditorOnly": true,
+	"EditorOnly": false,
 	"EnabledByDefault": false,
 	"CanContainContent": false,
 	"IsBetaVersion": true,
@@ -25,6 +25,11 @@
 	"Modules": [
 		{
 			"Name": "MCPClientToolset",
+			"Type": "EditorAndProgram",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "MCPClientToolsetEditor",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": [ "Editor" ]

@@ -20,6 +20,9 @@ enum class EDelayedRegisterRunPhase : uint8
 	ObjectSystemReady,
 	DeviceProfileManagerReady,
 	EndOfEngineInit,
+	// UE59 (FN 59818276): appended so 5.8's values keep their numbers. Only the Unreal Console host runs it, after
+	// FCoreDelegates::BroadcastPostEngineInit; FEngineLoop does not.
+	PostEngineInit,
 
 	NumRunOncePhases, // Phases before this are run once
 
@@ -37,5 +40,14 @@ struct FDelayedAutoRegisterHelper
 	CORE_API FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase RunPhase, TFunction<void(const EDelayedRegisterRunPhase)> RegistrationFunction, const bool bRerunOnLiveCodingReload = false);
 
 	static CORE_API void RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase RunPhase);
+
+	/**
+	 * UE59 (FN 59620382, 59818276): the Unreal Console host's registration rules. Off by default, which keeps 5.8's
+	 * behaviour exactly. When on: a registration for a phase that already ran, made on the game thread while a module
+	 * library loads, is held until the module manager has processed that library's objects; and a run-once phase is
+	 * marked run before its functions are called, so one registered by them runs at once. Game thread only; set it before
+	 * the first module the host loads on demand.
+	 */
+	static CORE_API void SetHostRegistrationRules(bool bEnable);
 };
 

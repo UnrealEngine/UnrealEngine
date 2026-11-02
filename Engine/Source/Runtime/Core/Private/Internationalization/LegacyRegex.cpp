@@ -16,6 +16,12 @@ FRegexPattern::FRegexPattern(const FString& SourceString, ERegexPatternFlags Fla
 {
 }
 
+bool FRegexPattern::IsValid() const
+{
+	// No regular expression engine is available, no pattern can ever match.
+	return false;
+}
+
 class FRegexMatcherImplementation
 {
 
@@ -31,6 +37,11 @@ FRegexMatcher::FRegexMatcher(FRegexPattern&& SourcePattern, const FString& Input
 	: Pattern(MoveTemp(SourcePattern))
 	, Implementation(MakeShared<FRegexMatcherImplementation>())
 {
+}
+
+bool FRegexMatcher::IsValid() const
+{
+	return false;
 }
 
 bool FRegexMatcher::FindNext()

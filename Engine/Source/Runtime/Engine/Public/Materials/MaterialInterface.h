@@ -1439,6 +1439,13 @@ public:
 	ENGINE_API static void InitDefaultMaterials();
 
 	/**
+	 * Resolves and loads the default materials from config again, for a host that changes the default material config
+	 * after they were first resolved. Materials resolved earlier stay loaded. Game thread only, while no other thread can
+	 * ask for a default material and once the loads started by InitDefaultMaterials have completed.
+	 */
+	ENGINE_API static void ReinitializeDefaultMaterials();
+
+	/**
 	 * Check if default materials as been initialized.
 	 */
 	ENGINE_API static bool IsDefaultMaterialInitialized();

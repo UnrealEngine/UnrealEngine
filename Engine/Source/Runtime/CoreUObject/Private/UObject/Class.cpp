@@ -7156,6 +7156,11 @@ void UClass::AssembleReferenceTokenStreams()
 	// Iterate over all class objects and force the default objects to be created. Additionally also
 	// assembles the token reference stream at this point. This is required for class objects that are
 	// not taken into account for garbage collection but have instances that are.
+
+	// pull a non-changing check out of the loop (GExitPurge is tempting to move out also, but it _could_
+	// change during the loop
+	const bool bPreCreateDefaultObjects = GetPreCreateCompiledInClassDefaultObjects();
+
 	for (FRawObjectIterator It(false); It; ++It) // GetDefaultObject can create a new class, that need to be handled as well, so we cannot use TObjectIterator
 	{
 		if (UClass* Class = Cast<UClass>((UObject*)(It->GetObject())))
@@ -7165,7 +7170,10 @@ void UClass::AssembleReferenceTokenStreams()
 			//
 			// Keep from handling script generated classes here, as those systems handle CDO
 			// instantiation themselves.
-			if (!GExitPurge && !Class->HasAnyFlags(RF_BeingRegenerated))
+			//
+			// if PreCreateCompiledInClassDefaultObjects is false, don't force create the CDO here, it will only
+			// be created when needed. the CDO isn't needed to assemble the token stream.
+			if (bPreCreateDefaultObjects && !GExitPurge && !Class->HasAnyFlags(RF_BeingRegenerated))
 			{
 				Class->GetDefaultObject(); // Force the default object to be constructed if it isn't already
 			}

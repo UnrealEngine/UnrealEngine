@@ -35,4 +35,5 @@ public:
 		EGameplayTagsToolsetEmptySourcePolicy::UseDefaultSource;
 
 	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
+	virtual FName GetSectionName() const override { return TEXT("GameplayTagsToolsetSettings"); }
 };

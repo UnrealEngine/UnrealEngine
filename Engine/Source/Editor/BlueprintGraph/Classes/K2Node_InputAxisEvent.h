@@ -69,6 +69,13 @@ class UK2Node_InputAxisEvent : public UK2Node_Event
 	UE_API virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
 	//~ End UK2Node Interface
 
+	//~ Begin IK2Node_EventNodeInterface Interface.
+	UE_API virtual FString GetReferenceFamily() const override;
+	UE_API virtual FString GetReferenceIdentity() const override;
+	UE_API virtual bool InitializeFromReferenceIdentity(const FString& Identity, FString& OutError) override;
+	UE_API virtual FString CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const override;
+	//~ End IK2Node_EventNodeInterface Interface.
+
 	UE_API void Initialize(const FName AxisName);
 
 private:

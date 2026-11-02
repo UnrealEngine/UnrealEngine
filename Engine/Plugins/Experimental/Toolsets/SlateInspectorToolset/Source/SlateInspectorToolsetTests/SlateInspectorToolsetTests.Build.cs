@@ -10,6 +10,7 @@ public class SlateInspectorToolsetTests : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"ApplicationCore",
 			"Core",
 			"CoreUObject",
 			"CQTest",
@@ -18,6 +19,8 @@ public class SlateInspectorToolsetTests : ModuleRules
 			"Slate",
 			"SlateCore",
 			"SlateInspectorToolset",
+			"UMG",
+			"WidgetHelper",
 		});
 	}
 }

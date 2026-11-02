@@ -4053,6 +4053,25 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 		// In the other case we do not want to trigger another load of the objects in that import, in case they contain dependencies to the package we are currently loading
 		// and the current loader doesn't have the LOAD_DeferDependencyLoads flag
 		Package = FindObjectFast<UPackage>(nullptr, PackageToLoadInto);
+#if WITH_EDITOR
+		// The delegate isn't thread-safe, and imports also resolve on loading threads. It is for uncooked packages only.
+		if (IsInGameThread() && !IsLoadingFromCookedPackage() && FCoreUObjectDelegates::OnImportScriptPackage.IsBound())
+		{
+			// An existing script package is flagged; only a missing one needs its name checked.
+			bool bIsScriptPackage = Package && Package->HasAnyPackageFlags(PKG_CompiledIn);
+			if (!Package)
+			{
+				TCHAR PackageToLoadBuffer[FName::StringBufferSize];
+				PackageToLoad.ToString(PackageToLoadBuffer);
+				bIsScriptPackage = FPackageName::IsScriptPackage(PackageToLoadBuffer);
+			}
+			if (bIsScriptPackage)
+			{
+				FCoreUObjectDelegates::OnImportScriptPackage.Broadcast(PackageToLoad);
+				Package = FindObjectFast<UPackage>(nullptr, PackageToLoadInto);
+			}
+		}
+#endif // WITH_EDITOR
 		if (LoadFlags & LOAD_SkipLoadImportedPackages)
 		{
 			if (!Package)

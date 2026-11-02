@@ -41,7 +41,7 @@ const FString* FTraceQueryCpuProfilerProvider::LookupThreadName(uint32 ThreadId)
 	return ThreadNames.Find(ThreadId);
 }
 
-void FTraceQueryCpuProfilerProvider::SetThreadName(uint32 ThreadId, const FString& Name)
+void FTraceQueryCpuProfilerProvider::SetThreadName(uint32 ThreadId, const TCHAR* Name)
 {
 	ThreadNames.Add(ThreadId, Name);
 }
