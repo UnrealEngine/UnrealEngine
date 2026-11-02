@@ -11,6 +11,7 @@
 #include "AudioAnalysisTypes.generated.h"
 
 class USoundBase;
+class USoundWave;
 
 /** Optional measurements, off by default because they cost extra time. */
 USTRUCT(meta = (PythonType))
@@ -199,6 +200,68 @@ struct FAudioAnalysisReport
 	/** Empty unless FAudioAnalysisSettings::bAnalyzeLoudnessCurve. */
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<FAudioLoudnessCurvePoint> LoudnessCurve;
+};
+
+/** One block of a Sound Wave's baked spectrum. */
+USTRUCT(meta = (PythonType))
+struct FSoundWaveBakedSpectrumFrame
+{
+	GENERATED_BODY()
+
+	/** Start of the block of FFTAnalysisFrameSize frames this was measured on. */
+	UPROPERTY(meta = (PythonReadOnly))
+	float TimeSeconds = 0.f;
+
+	/** Linear magnitude at each of FSoundWaveBakedAnalysis::FrequenciesHz, smoothed by the wave's FFT attack and release times. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<float> Magnitudes;
+
+	/** Magnitudes divided by the largest magnitude anywhere in the wave's spectrum, so from 0 to 1. All 0 for a silent wave. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<float> NormalizedMagnitudes;
+};
+
+/** One point of a Sound Wave's baked amplitude envelope. */
+USTRUCT(meta = (PythonType))
+struct FSoundWaveBakedEnvelopePoint
+{
+	GENERATED_BODY()
+
+	/** Taken every EnvelopeFollowerFrameSize frames, starting at 0. */
+	UPROPERTY(meta = (PythonReadOnly))
+	float TimeSeconds = 0.f;
+
+	/** Peak envelope of the channels' average, linear from 0 to 1, followed with the wave's envelope attack and release times. */
+	UPROPERTY(meta = (PythonReadOnly))
+	float Amplitude = 0.f;
+};
+
+/**
+ * The envelope and spectrum a Sound Wave baked from its imported audio (or from its OverrideSoundToUseForAnalysis) when
+ * its analysis settings were last edited: the data Audio Components report while the wave plays.
+ */
+USTRUCT(meta = (PythonType))
+struct FSoundWaveBakedAnalysis
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<USoundWave> SoundWave;
+
+	/**
+	 * The wave's current FrequenciesToAnalyze, in the order of each spectrum frame's magnitudes; the bake keeps no copy of
+	 * the list it used. Empty unless bEnableBakedFFTAnalysis.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<float> FrequenciesHz;
+
+	/** In time order. Empty unless bEnableBakedFFTAnalysis, or when the sound is shorter than one FFTAnalysisFrameSize block. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FSoundWaveBakedSpectrumFrame> Spectrum;
+
+	/** In time order. Empty unless bEnableAmplitudeEnvelopeAnalysis. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FSoundWaveBakedEnvelopePoint> Envelope;
 };
 
 /** Completes with one report per input sound, in input order. */
