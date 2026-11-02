@@ -6,8 +6,53 @@
 #include "Stateless/NiagaraStatelessEmitterInstance.h"
 #include "Stateless/NiagaraStatelessParticleSimExecData.h"
 
+#include "HAL/IConsoleManager.h"
+#include "Misc/MemStack.h"
+
+namespace NiagaraRollbackCVars
+{
+	namespace Stateless
+	{
+		bool bCPUSimulateInScratchMemory = true;
+		static FAutoConsoleVariableRef CVarRollback_CPUSimulateInScratchMemory(
+			TEXT("fx.Niagara.Rollback.Stateless.CPUSimulateInScratchMemory"),
+			bCPUSimulateInScratchMemory,
+			TEXT("When generating data for GPU rendering on the CPU, simulate into cached scratch memory and copy the live instances into the GPU buffers.\n")
+			TEXT("When disabled the simulation runs directly in the locked GPU buffers, which is slow on platforms where that memory is uncached or write-combined because modules read back earlier results."),
+			ECVF_RenderThreadSafe
+		);
+	}
+}
+
 namespace NiagaraStateless
 {
+	namespace ParticleSimContextPrivate
+	{
+		void CopyComponentsToGPUBuffer(FRHICommandListBase& RHICmdList, FRWBuffer& GPUBuffer, uint32 GPUBufferStride, const uint8* ScratchData, uint32 ScratchStride, uint32 NumComponents, uint32 NumInstances)
+		{
+			if (NumComponents == 0)
+			{
+				return;
+			}
+
+			check(NumComponents * GPUBufferStride <= GPUBuffer.NumBytes);
+			uint8* GPUData = static_cast<uint8*>(RHICmdList.LockBuffer(GPUBuffer.Buffer, 0, GPUBuffer.NumBytes, RLM_WriteOnly));
+			if (GPUData == nullptr)
+			{
+				// Some RHIs will return nullptr if we OOM, adding a fatal here as something else will likely crash anyway
+				UE_LOGF(LogNiagara, Fatal, "Lock buffer returned nullptr, this is fatal, %u bytes", GPUBuffer.NumBytes);
+				return;
+			}
+
+			const uint32 ComponentBytes = NumInstances * sizeof(float);
+			for (uint32 iComponent = 0; iComponent < NumComponents; ++iComponent)
+			{
+				FMemory::Memcpy(GPUData + (iComponent * GPUBufferStride), ScratchData + (iComponent * ScratchStride), ComponentBytes);
+			}
+			RHICmdList.UnlockBuffer(GPUBuffer.Buffer);
+		}
+	}
+
 	FUintVector4 Rand4DPCG32(FUintVector4 v)
 	{
 		// Linear congruential step.
@@ -93,7 +138,34 @@ namespace NiagaraStateless
 
 		TArray<FNiagaraStatelessSpawnInfoGpuData> GpuSpawnData;
 		const uint32 ActiveParticles = EmitterData->CalculateActiveParticles(InEmitterRandomSeed, SpawnInfos, EmitterAge, &GpuSpawnData);
-		if (ActiveParticles > 0)
+		if (ActiveParticles > 0 && NiagaraRollbackCVars::Stateless::bCPUSimulateInScratchMemory)
+		{
+			check(DestinationData->GetNumInstancesAllocated() >= ActiveParticles);
+
+			const FNiagaraDataSetCompiledData& CompiledData = *EmitterData->ParticleDataSetCompiledData;
+			const uint32 ScratchStride = Align(ActiveParticles * uint32(sizeof(float)), 16u);
+			const uint32 ScratchFloatBytes = CompiledData.TotalFloatComponents * ScratchStride;
+			const uint32 ScratchInt32Bytes = CompiledData.TotalInt32Components * ScratchStride;
+
+			FMemMark MemMark(FMemStack::Get());
+			uint8* ScratchData = static_cast<uint8*>(FMemStack::Get().Alloc(FMath::Max(ScratchFloatBytes + ScratchInt32Bytes, 16u), 16));
+
+			BufferStride	= ScratchStride;
+			BufferFloatData	= ScratchFloatBytes > 0 ? ScratchData : nullptr;
+			BufferInt32Data	= ScratchInt32Bytes > 0 ? ScratchData + ScratchFloatBytes : nullptr;
+
+			SimulateInternal(InEmitterRandomSeed, EmitterAge, InDeltaTime, GpuSpawnData, ActiveParticles);
+
+			if (NumInstances > 0)
+			{
+				ParticleSimContextPrivate::CopyComponentsToGPUBuffer(RHICmdList, DestinationData->GetGPUBufferFloat(), DestinationData->GetFloatStride(), BufferFloatData, ScratchStride, CompiledData.TotalFloatComponents, NumInstances);
+				ParticleSimContextPrivate::CopyComponentsToGPUBuffer(RHICmdList, DestinationData->GetGPUBufferInt(), DestinationData->GetInt32Stride(), BufferInt32Data, ScratchStride, CompiledData.TotalInt32Components, NumInstances);
+			}
+
+			BufferFloatData = nullptr;
+			BufferInt32Data = nullptr;
+		}
+		else if (ActiveParticles > 0)
 		{
 			check(DestinationData->GetNumInstancesAllocated() >= ActiveParticles);
 
