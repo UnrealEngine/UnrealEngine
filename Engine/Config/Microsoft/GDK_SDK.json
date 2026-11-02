@@ -1,6 +1,6 @@
 {
 	"MainGDKVersion": "260403",
-	"MinGDKVersion": "250404",
+	"MinGDKVersion": "260403",
 	"MaxGDKVersion": "260499",
 
 	"//GRDK_1": "240305 has a byte-ordering problem with PlayFab that causes compile errors",
