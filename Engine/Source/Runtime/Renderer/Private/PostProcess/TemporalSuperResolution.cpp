@@ -502,6 +502,13 @@ static bool ShouldEnableThinGeometryDetection()
 	return bNaniteFoliageEnabled || ThinGeometryDetection != 0;
 }
 
+// w177 draft (the WebGPU desktop tier): WebGPU has no texture atomics, so on SP_WEBGPU_SM5 the closest-occluder scatter
+// (TSR.PrevAtomics) is a storage buffer of 8x8 pixel tiles instead of a texture array (TSRClosestOccluder.ush).
+static bool TSRPrevAtomicsInBuffer(EShaderPlatform Platform)
+{
+	return IsWebGPUSM5ShaderPlatform(Platform);	// UE 5.9 REN-7: the shared helper
+}
+
 class FTSRShader : public FGlobalShader
 {
 public:
@@ -586,6 +593,10 @@ public:
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceOptimization);
 
 		OutEnvironment.SetDefine(TEXT("TSR_SUPPORT_LENS_DISTORTION"), IsTSRLensDistortionSupported(Parameters.Platform) ? 1 : 0);
+		if (TSRPrevAtomicsInBuffer(Parameters.Platform))
+		{
+			OutEnvironment.SetDefine(TEXT("TSR_PREV_ATOMICS_IN_BUFFER"), 1);
+		}
 	}
 }; // class FTemporalSuperResolutionShader
 
@@ -821,6 +832,7 @@ class FTSRClearPrevTexturesCS : public FTSRShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRCommonParameters, CommonParameters)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, PrevAtomicOutput)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, PrevAtomicBufferOutput)
 	END_SHADER_PARAMETER_STRUCT()
 }; // class FTSRClearPrevTexturesCS
 
@@ -852,6 +864,7 @@ class FTSRDilateVelocityCS : public FTSRShader
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, ClosestDepthOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, PrevAtomicOutput)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, PrevAtomicBufferOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ReprojectionFieldOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, R8Output)
 
@@ -901,6 +914,7 @@ class FTSRDecimateHistoryCS : public FTSRShader
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, DilateMaskTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, DepthErrorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PrevAtomicTextureArray)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PrevAtomicBuffer)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRPrevHistoryParameters, PrevHistoryParameters)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevHistoryGuide)
@@ -2423,8 +2437,18 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	}
 
 	// Clear atomic scattered texture.
-	FRDGTextureRef PrevAtomicTextureArray;
+	FRDGTextureRef PrevAtomicTextureArray = nullptr;
+	FRDGBufferRef PrevAtomicBuffer = nullptr;
 	{
+		if (TSRPrevAtomicsInBuffer(View.GetShaderPlatform()))
+		{
+			const FIntPoint Tiles = FIntPoint::DivideAndRoundUp(InputExtent, 8);
+			// UE59 R5 (review R2 sm5-l43 #7): two slices always: the shaders read and clear slice 1 whatever the projection
+			// (CONFIG_SUPPORT_ORTHO_VIEW is 1), and a storage buffer does not drop out-of-range accesses as the texture array did
+			PrevAtomicBuffer = GraphBuilder.CreateBuffer(
+				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), Tiles.X * Tiles.Y * 64 * 2), TEXT("TSR.PrevAtomics"));
+		}
+		else
 		{
 			FRDGTextureDesc Desc = FRDGTextureDesc::Create2DArray(
 				InputExtent,
@@ -2438,7 +2462,14 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 
 		FTSRClearPrevTexturesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTSRClearPrevTexturesCS::FParameters>();
 		PassParameters->CommonParameters = CommonParameters;
-		PassParameters->PrevAtomicOutput = GraphBuilder.CreateUAV(PrevAtomicTextureArray);
+		if (PrevAtomicBuffer)
+		{
+			PassParameters->PrevAtomicBufferOutput = GraphBuilder.CreateUAV(PrevAtomicBuffer);
+		}
+		else
+		{
+			PassParameters->PrevAtomicOutput = GraphBuilder.CreateUAV(PrevAtomicTextureArray);
+		}
 
 		TShaderMapRef<FTSRClearPrevTexturesCS> ComputeShader(View.ShaderMap);
 		FComputeShaderUtils::AddPass(
@@ -2562,7 +2593,14 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->ReprojectionVectorOutputIndex = DilatedReprojectionVectorTexture->Desc.FirstArraySlice;
 
 		PassParameters->ClosestDepthOutput = GraphBuilder.CreateUAV(ClosestDepthTexture);
-		PassParameters->PrevAtomicOutput = GraphBuilder.CreateUAV(PrevAtomicTextureArray);
+		if (PrevAtomicBuffer)
+		{
+			PassParameters->PrevAtomicBufferOutput = GraphBuilder.CreateUAV(PrevAtomicBuffer);
+		}
+		else
+		{
+			PassParameters->PrevAtomicOutput = GraphBuilder.CreateUAV(PrevAtomicTextureArray);
+		}
 		PassParameters->R8Output = GraphBuilder.CreateUAV(R8OutputTexture);
 		PassParameters->ReprojectionFieldOutput = GraphBuilder.CreateUAV(ReprojectionFieldTexture);
 
@@ -2689,6 +2727,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->DilateMaskTexture = DilateMaskTexture;
 		PassParameters->DepthErrorTexture = DepthErrorTexture;
 		PassParameters->PrevAtomicTextureArray = PrevAtomicTextureArray;
+		PassParameters->PrevAtomicBuffer = PrevAtomicBuffer ? GraphBuilder.CreateSRV(PrevAtomicBuffer) : nullptr;
 
 		PassParameters->PrevHistoryParameters = PrevHistoryParameters;
 

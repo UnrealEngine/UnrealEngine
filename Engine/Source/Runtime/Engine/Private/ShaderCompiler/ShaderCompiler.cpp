@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "ShaderCompiler.h"
+#include "Materials/MaterialSharedPrivate.h"
 #include "ShaderCompiler/ShaderCompilerInternal.h"
 #include "ShaderCompilerPrivate.h"
 #include "AsyncCompilationHelpers.h"
@@ -32,6 +33,7 @@
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/RunResult.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectCacheContext.h"
@@ -46,6 +48,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 #include "ShaderCodeLibrary.h"
+#include "GlobalShaderRequestRecord.h"
 #include "ShaderDiagnostics.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "ShaderPlatformConfig.h"
@@ -1924,6 +1927,10 @@ void FShaderCompilingManager::BlockOnShaderMapCompletion(const TArray<int32>& Sh
 				// Progress the slow task with how many jobs we've completed since last tick.  Update the slow task message with the current number of pending jobs
 				// we are waiting on.
 				const int32 CompletedJobsSinceLastTick = NumPreviousPendingJobs - NumPendingJobs;
+				if (CompletedJobsSinceLastTick > 0 && IsInGameThread())
+				{
+					UE::RunResult::NoteGameThreadHeartBeat(); // UE59 AIX-4: a blocking compile that makes progress is not a hang
+				}
 				SlowTask.EnterProgressFrame(CompletedJobsSinceLastTick, FText::Format(LOCTEXT("BlockOnShaderMapCompletion", "Compiling Shaders ({0})"), NumPendingJobs));
 				NumPreviousPendingJobs = NumPendingJobs;
 				
@@ -2071,6 +2078,10 @@ void FShaderCompilingManager::BlockOnAllShaderMapCompletion(TMap<int32, FShaderM
 				// Progress the slow task with how many jobs we've completed since last tick.  Update the slow task message with the current number of pending jobs
 				// we are waiting on.
 				const int32 CompletedJobsSinceLastTick = NumPreviousPendingJobs - NumPendingJobs;
+				if (CompletedJobsSinceLastTick > 0 && IsInGameThread())
+				{
+					UE::RunResult::NoteGameThreadHeartBeat(); // UE59 AIX-4: a blocking compile that makes progress is not a hang
+				}
 				SlowTask.EnterProgressFrame(CompletedJobsSinceLastTick, FText::Format(LOCTEXT("BlockOnAllShaderMapCompletion", "Compiling Shaders ({0})"), NumPendingJobs));
 				NumPreviousPendingJobs = NumPendingJobs;
 				
@@ -5003,6 +5014,9 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 	check(!FPlatformProperties::IsServerOnly());
 	check(GGlobalShaderMap[Platform]);
 
+	// Engine patch 0008 (w78): an enumeration of the map, not a renderer request.
+	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE();
+
 	UE_LOGF(LogMaterial, Verbose, "Verifying Global Shaders for %ls (%ls)", *LegacyShaderPlatformToShaderFormat(Platform).ToString(), *ShaderCompiler::GetTargetPlatformName(TargetPlatform));
 
 	// Ensure that the global shader map contains all global shader types.
@@ -5230,6 +5244,9 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	
+	// Engine patch 0008 (w78): an enumeration of the map, not a renderer request.
+	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE();
+
 	// some RHIs (OpenGL) can only create shaders on the Render thread. Queue the creation instead of doing it here.
 	TArray<TShaderRef<FShader>> ComputeShadersToPrecache;
 	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList()); ShaderTypeIt; ShaderTypeIt.Next())
@@ -6081,5 +6098,257 @@ void LoadGlobalShadersForRemoteRecompile(FArchive& Ar, EShaderPlatform ShaderPla
 		}
 	}
 }
+
+#if WITH_EDITOR
+namespace UE::LateShaderRegistration::Private
+{
+	// Game thread only.
+	static int32 NumGlobalShaderSubmissions = 0;
+
+	// RefetchFiles already have a section, but one that predates a late type added to the same file.
+	static void FetchGlobalShaderSectionsFromDDC(EShaderPlatform Platform, const TSet<FString>& RefetchFiles, int32& OutHits, int32& OutMisses)
+	{
+		using namespace UE::DerivedData;
+
+		OutHits = 0;
+		OutMisses = 0;
+		FGlobalShaderMap* GlobalShaderMap = GGlobalShaderMap[Platform];
+		if (!GlobalShaderMap)
+		{
+			return;
+		}
+
+		const ITargetPlatform* TargetPlatform = GGlobalShaderTargetPlatform[Platform];
+		FGlobalShaderMapId ShaderMapId(Platform, TargetPlatform);
+
+		TArray<FCacheGetRequest> Requests;
+		for (const auto& ShaderFilenameDependencies : ShaderMapId.GetShaderFilenameToDependeciesMap())
+		{
+			if (GlobalShaderMap->FindSection(ShaderFilenameDependencies.Key) && !RefetchFiles.Contains(ShaderFilenameDependencies.Key))
+			{
+				continue;
+			}
+			FCacheGetRequest& Request = Requests.AddDefaulted_GetRef();
+			Request.Name = GetGlobalShaderMapName(ShaderMapId, Platform, ShaderFilenameDependencies.Key);
+			Request.Key = GetGlobalShaderMapKey(ShaderMapId, Platform, TargetPlatform, ShaderFilenameDependencies.Value);
+			Request.UserData = uint64(Requests.Num() - 1);
+		}
+		if (Requests.IsEmpty())
+		{
+			return;
+		}
+		// As CompileGlobalShaderMap: these simulate a cold DDC.
+		static const bool bNoShaderDDC = FParse::Param(FCommandLine::Get(), TEXT("noshaderddc")) || FParse::Param(FCommandLine::Get(), TEXT("noglobalshaderddc"));
+		if (bNoShaderDDC)
+		{
+			OutMisses = Requests.Num();
+			return;
+		}
+
+		// UE 5.9 (CON-11): 5.8's DDC API, as CompileGlobalShaderMap uses it in 5.8 (no cache-policy hook, no separate
+		// symbol fetches)
+		TArray<FShaderCacheLoadContext> Loads;
+		Loads.SetNum(Requests.Num());
+		{
+			FRequestOwner BlockingOwner(EPriority::Blocking);
+			GetCache().Get(Requests, BlockingOwner, [&Loads](FCacheGetResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok)
+				{
+					Loads[int32(Response.UserData)].ReadFromRecord(Response.Record);
+				}
+			});
+			BlockingOwner.Wait();
+		}
+
+		for (FShaderCacheLoadContext& Load : Loads)
+		{
+			FGlobalShaderMapSection* Section = Load.ShaderObjectData ? FGlobalShaderMapSection::CreateFromCache(Load) : nullptr;
+			if (Section)	// UE 5.9 (R5): a record that does not deserialize is a miss and compiles locally
+			{
+				GlobalShaderMap->AddSection(Section);
+				++OutHits;
+			}
+			else
+			{
+				++OutMisses;
+			}
+		}
+	}
+
+	// Global shaders have no fallback, so this waits until they exist. LoadingModuleName is loaded but not started yet.
+	static bool bInLateShaderCommit = false;
+
+	static void ProcessLateShaderModules(FName LoadingModuleName = NAME_None)
+	{
+		// UE 5.9 (R5): not re-entrant; nested module loads stay pending (HasPendingLateShaderRegistrations) for the end of frame
+		if (bInLateShaderCommit)
+		{
+			return;
+		}
+		TGuardValue<bool> CommitGuard(bInLateShaderCommit, true);
+
+		TArray<FShaderType*> NewShaderTypes;
+		TArray<FVertexFactoryType*> NewFactoryTypes;
+		TArray<const FShaderPipelineType*> NewPipelineTypes;
+		ProcessLateShaderRegistrations(NewShaderTypes, NewFactoryTypes, NewPipelineTypes, LoadingModuleName);
+		if (NewShaderTypes.IsEmpty() && NewFactoryTypes.IsEmpty() && NewPipelineTypes.IsEmpty())
+		{
+			return;
+		}
+
+		bool bAnyGlobal = false;
+		bool bAnyMaterial = !NewFactoryTypes.IsEmpty();
+		for (FShaderType* Type : NewShaderTypes)
+		{
+			bAnyGlobal |= Type->GetGlobalShaderType() != nullptr;
+			bAnyMaterial |= Type->GetMaterialShaderType() != nullptr || Type->GetMeshMaterialShaderType() != nullptr;
+		}
+		for (const FShaderPipelineType* Pipeline : NewPipelineTypes)
+		{
+			bAnyGlobal |= Pipeline->IsGlobalTypePipeline();
+			bAnyMaterial |= !Pipeline->IsGlobalTypePipeline();
+		}
+		// CompileGlobalShaderMap leaves the maps of processes that cannot render empty.
+		const bool bCanRender = !FPlatformProperties::IsServerOnly() && (IsRunningCommandlet() || FApp::CanEverRender());
+		if (bAnyMaterial)
+		{
+			RetireMaterialShaderMapLayouts();
+			UE_LOGF(LogShaderCompilers, Display, "Late shader registration: %d retired material shader map layouts kept alive", GetNumRetiredMaterialShaderMapLayouts());
+			ResetLateShaderMaterialRecompiles();
+			if (bCanRender && AllowShaderCompiling() && GShaderCompilingManager)
+			{
+				RecompileSpecialEngineMaterialsForLateTypes();
+			}
+		}
+		if (bAnyGlobal && bCanRender && AllowShaderCompiling() && GShaderCompilingManager)
+		{
+			TSet<FString> LateGlobalShaderFiles;
+			for (FShaderType* Type : NewShaderTypes)
+			{
+				if (Type->GetGlobalShaderType())
+				{
+					LateGlobalShaderFiles.Add(Type->GetShaderFilename());
+				}
+			}
+			// A pipeline is stored in the section of its vertex or mesh stage, which may predate it.
+			for (const FShaderPipelineType* Pipeline : NewPipelineTypes)
+			{
+				if (Pipeline->IsGlobalTypePipeline())
+				{
+					LateGlobalShaderFiles.Add(Pipeline->GetShader(Pipeline->HasMeshShader() ? SF_Mesh : SF_Vertex)->GetShaderFilename());
+				}
+			}
+			// The rendering thread reads the global shader map without a lock.
+			if (GIsThreadedRendering)
+			{
+				FlushRenderingCommands();
+			}
+			bool bQueuedJobs = false;
+			for (int32 PlatformIndex = 0; PlatformIndex < SP_NumPlatforms; ++PlatformIndex)
+			{
+				const EShaderPlatform Platform = EShaderPlatform(PlatformIndex);
+				if (GGlobalShaderMap[Platform])
+				{
+					int32 NumHits = 0;
+					int32 NumMisses = 0;
+					FetchGlobalShaderSectionsFromDDC(Platform, LateGlobalShaderFiles, NumHits, NumMisses);
+					const int32 SubmissionsBefore = NumGlobalShaderSubmissions;
+					VerifyGlobalShaders(Platform, GGlobalShaderTargetPlatform[Platform], /*bLoadedFromCacheFile*/ false);
+					bQueuedJobs |= NumGlobalShaderSubmissions != SubmissionsBefore;
+					UE_LOGF(LogShaderCompilers, Display, "Late shader registration: platform %ls, global shader sections from the DDC %d, not in the DDC %d",
+						*FDataDrivenShaderPlatformInfo::GetName(Platform).ToString(), NumHits, NumMisses);
+				}
+			}
+			// VerifyGlobalShaders only waits on some RHIs, and the module's code may use its shaders straight away.
+			if (bQueuedJobs)
+			{
+				const double WaitStartSeconds = FPlatformTime::Seconds();
+				GShaderCompilingManager->FinishCompilation(TEXT("Global"), { GlobalShaderMapId });
+				UE_LOGF(LogShaderCompilers, Display, "Late shader registration: waited %.1f ms for late global shaders%ls%ls",
+					(FPlatformTime::Seconds() - WaitStartSeconds) * 1000.0, LoadingModuleName.IsNone() ? TEXT("") : TEXT(", before starting "),
+					LoadingModuleName.IsNone() ? TEXT("") : *LoadingModuleName.ToString());
+			}
+		}
+	}
+}
+
+void EnableLateShaderRegistration()
+{
+	using namespace UE::LateShaderRegistration::Private;
+
+	checkf(!GDynamicRHI, TEXT("EnableLateShaderRegistration must be called before RHI initialization."));
+	if (!AllowShaderCompiling())
+	{
+		UE_LOGF(LogShaderCompilers, Warning, "EnableLateShaderRegistration ignored: late shader types need shader compiling, which this process does not allow.");
+		return;
+	}
+	GAllowLateShaderRegistration = true;
+
+	// RHI contexts size their static uniform buffer arrays once, when created.
+	FUniformBufferStaticSlotRegistry::Get().ReserveLateSlots(MAX_UNIFORM_BUFFER_STATIC_SLOTS);
+
+	static bool bHooked = false;
+	if (!bHooked)
+	{
+		bHooked = true;
+		static FDelegateHandle ProcessLoadedObjectsHandle, ModulesChangedHandle, EndFrameHandle, GlobalShaderCompilationHandle;
+		FCoreDelegates::OnEnginePreExit.AddLambda([]
+		{
+			FModuleManager::Get().OnProcessLoadedObjectsCallback().Remove(ProcessLoadedObjectsHandle);
+			FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
+			FCoreDelegates::OnEndFrame.Remove(EndFrameHandle);
+			GetOnGlobalShaderCompilation().Remove(GlobalShaderCompilationHandle);
+		});
+		// VerifyGlobalShaders broadcasts this only when it submits jobs.
+		GlobalShaderCompilationHandle = GetOnGlobalShaderCompilation().AddLambda([]
+		{
+			++NumGlobalShaderSubmissions;
+		});
+		// Before StartupModule, so the module's global shaders exist before any of its code runs. Types whose directory it
+		// maps in StartupModule are deferred to the load event below.
+		ProcessLoadedObjectsHandle = FModuleManager::Get().OnProcessLoadedObjectsCallback().AddLambda([](FName ModuleName, bool /*bCanProcessNewlyLoadedObjects*/)
+		{
+			if (!ModuleName.IsNone() && IsInGameThread() && FShaderTypeRegistration::AreShaderTypesInitialized() && HasPendingLateShaderRegistrations()
+				&& !IsAsyncLoading())	// UE 5.9 (R5): during async loading the end-of-frame commit (which flushes it) publishes
+			{
+				if (GIsThreadedRendering)
+				{
+					FlushRenderingCommands();	// UE 5.9 (R5): the rendering thread reads the type lists without a lock
+				}
+				ProcessLateShaderModules(ModuleName);
+			}
+		});
+		ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddLambda([](FName ModuleName, EModuleChangeReason Reason)
+		{
+			if (Reason == EModuleChangeReason::ModuleLoaded && IsInGameThread() && FShaderTypeRegistration::AreShaderTypesInitialized() && HasPendingLateShaderRegistrations()
+				&& !IsAsyncLoading())	// UE 5.9 (R5): as above
+			{
+				if (GIsThreadedRendering)
+				{
+					FlushRenderingCommands();
+				}
+				ProcessLateShaderModules();
+			}
+		});
+		EndFrameHandle = FCoreDelegates::OnEndFrame.AddLambda([]
+		{
+			// Binaries loaded without a module load event on the game thread. Unlike a module load, nothing has stopped the
+			// threads that read the type lists the commit adds to.
+			if (HasPendingLateShaderRegistrations())
+			{
+				if (GIsThreadedRendering)
+				{
+					FlushRenderingCommands();
+				}
+				FlushAsyncLoading();
+				ProcessLateShaderModules();
+			}
+			ReportStaleDeferredLateShaderTypes(30.0);
+			ProcessLateShaderMaterialRecompiles();
+		});
+	}
+}
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

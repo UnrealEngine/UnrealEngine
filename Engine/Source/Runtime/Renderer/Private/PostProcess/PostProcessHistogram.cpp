@@ -178,7 +178,8 @@ public:
 	{
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
+		// UE 5.9 (REN-7): unused on the WebGPU desktop tier, which takes the groupshared path (AddHistogramPass, l43 0025)
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && !IsWebGPUSM5ShaderPlatform(Parameters.Platform)
 			&& AutoExposurePermutation::ShouldCompileCommonPermutation(PermutationVector.Get<AutoExposurePermutation::FCommonDomain>());
 	}
 
@@ -218,7 +219,8 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		// UE 5.9 (REN-7): the atomic path's second pass, unused on the WebGPU desktop tier as FHistogramAtomicCS
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) && !IsWebGPUSM5ShaderPlatform(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -451,7 +453,10 @@ FRDGTextureRef AddHistogramPass(
 	const FSceneTextureParameters& SceneTextures,
 	FRDGBufferRef EyeAdaptationBuffer)
 {
-	if (CVarUseAtomicHistogram.GetValueOnRenderThread() == 1)
+	// w177 (QA-0046): WebGPU has no texture atomics, so FHistogramAtomicCS is a stub on the desktop tier (SP_WEBGPU_SM5) and its
+	// histogram stayed empty (histogram auto exposure read a stop or more dark); the groupshared path needs none
+	const bool bWebGPUSM5 = IsWebGPUSM5ShaderPlatform(View.GetShaderPlatform());	// UE 5.9 REN-7: the shared helper
+	if (CVarUseAtomicHistogram.GetValueOnRenderThread() == 1 && !bWebGPUSM5)
 	{
 		return AddHistogramAtomicPass(
 			GraphBuilder,

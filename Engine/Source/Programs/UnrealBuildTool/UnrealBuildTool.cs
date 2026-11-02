@@ -284,6 +284,18 @@ namespace UnrealBuildTool
 				// Always start capturing logs as early as possible to later copy to a log file if the ToolMode desires it (we have to start capturing before we get the ToolModeOptions below)
 				Log.AddStartupTraceListener();
 
+				// UE59 AIX-9: an argument a shell mangled (Git Bash path rewrites, eaten backslashes) is a warning, and in agent mode
+				// (UE_AGENT_MODE=1) an error that stops the run at once
+				if (MangledArguments.Find(ArgumentsArray) is (string MangledArgument, string MangledReason))
+				{
+					if (MangledArguments.IsAgentMode())
+					{
+						Logger.LogError("UE_RUN ERROR mangled argument {Argument}: {Reason}", MangledArgument, MangledReason);
+						return (int)CompilationResult.OtherCompilationError; // R4 G3: a named result for callers that map UBT codes
+					}
+					Logger.LogWarning("Argument {Argument} looks mangled by the shell: {Reason}", MangledArgument, MangledReason);
+				}
+
 				// Enable threading on logger since it can stall quite a lot when logging happens from multiple threads
 				Log.EnableThreaded();
 

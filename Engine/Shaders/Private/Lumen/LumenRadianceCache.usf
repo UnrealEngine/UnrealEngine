@@ -127,7 +127,21 @@ RWBuffer<float4> RWProbeTraceData;
 
 groupshared float4 SharedBestOffset[THREADGROUP_SIZE];
 groupshared float4 SharedBestOffset2[THREADGROUP_SIZE];
+#if WEBGPU_PROFILE_SM5
+// w177: WGSL atomics are scalars; an atomic on a vector component (InterlockedAdd(SharedIdealProbeOffset.x, ...)) crashed Tint's
+// SPIR-V reader (vector_element_pointer): four scalar words on WebGPU
+groupshared uint SharedIdealProbeOffsetWords[4];
+#define SharedIdealProbeOffsetX SharedIdealProbeOffsetWords[0]
+#define SharedIdealProbeOffsetY SharedIdealProbeOffsetWords[1]
+#define SharedIdealProbeOffsetZ SharedIdealProbeOffsetWords[2]
+#define SharedIdealProbeOffsetW SharedIdealProbeOffsetWords[3]
+#else
 groupshared uint4 SharedIdealProbeOffset;
+#define SharedIdealProbeOffsetX SharedIdealProbeOffset.x
+#define SharedIdealProbeOffsetY SharedIdealProbeOffset.y
+#define SharedIdealProbeOffsetZ SharedIdealProbeOffset.z
+#define SharedIdealProbeOffsetW SharedIdealProbeOffset.w
+#endif
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ComputeProbeWorldOffsetsCS(
@@ -147,7 +161,14 @@ void ComputeProbeWorldOffsetsCS(
 
 	if (GroupThreadId == 0)
 	{
+#if WEBGPU_PROFILE_SM5
+		SharedIdealProbeOffsetX = 0;
+		SharedIdealProbeOffsetY = 0;
+		SharedIdealProbeOffsetZ = 0;
+		SharedIdealProbeOffsetW = 0;
+#else
 		SharedIdealProbeOffset = 0;
+#endif
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -184,13 +205,13 @@ void ComputeProbeWorldOffsetsCS(
 
 					if (all(abs(SampleWorldOffset) < MaxOffset))
 					{
-						InterlockedAdd(SharedIdealProbeOffset.w, 1);
+						InterlockedAdd(SharedIdealProbeOffsetW, 1);
 
 						float2 QuantizeScaleAndBias = CellPrecision * float2(.5f / CellSize, .5f);
 						uint3 QuantizedIdealProbeOffset = clamp(round(SampleWorldOffset * QuantizeScaleAndBias.x + QuantizeScaleAndBias.y), 0.0f, CellPrecision);
-						InterlockedAdd(SharedIdealProbeOffset.x, QuantizedIdealProbeOffset.x);
-						InterlockedAdd(SharedIdealProbeOffset.y, QuantizedIdealProbeOffset.y);
-						InterlockedAdd(SharedIdealProbeOffset.z, QuantizedIdealProbeOffset.z);
+						InterlockedAdd(SharedIdealProbeOffsetX, QuantizedIdealProbeOffset.x);
+						InterlockedAdd(SharedIdealProbeOffsetY, QuantizedIdealProbeOffset.y);
+						InterlockedAdd(SharedIdealProbeOffsetZ, QuantizedIdealProbeOffset.z);
 					}
 				}
 			}
@@ -201,13 +222,17 @@ void ComputeProbeWorldOffsetsCS(
 
 	if (GroupThreadId == 0)
 	{
-		float NumSamples = SharedIdealProbeOffset.w;
+		float NumSamples = SharedIdealProbeOffsetW;
 		
 		if (NumSamples > 0.0f)
 		{
 			float2 QuantizeScaleAndBias = CellPrecision * float2(.5f / CellSize, .5f);
 
+#if WEBGPU_PROFILE_SM5
+			float3 AccumulatedIdealProbePosition = (uint3(SharedIdealProbeOffsetX, SharedIdealProbeOffsetY, SharedIdealProbeOffsetZ) / NumSamples - QuantizeScaleAndBias.y) / QuantizeScaleAndBias.x;
+#else
 			float3 AccumulatedIdealProbePosition = (SharedIdealProbeOffset.xyz / NumSamples - QuantizeScaleAndBias.y) / QuantizeScaleAndBias.x;
+#endif
 			RWProbeWorldOffset[TraceData.ProbeIndex] = float4(AccumulatedIdealProbePosition, 1);
 
 			// Reset temporal accumulation if probe was hidden from camera before offset. It could be on the other side of a wall and saw very different lighting

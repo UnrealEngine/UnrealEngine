@@ -1239,6 +1239,15 @@ namespace UnrealBuildTool
 			}
 			return true;
 		}
+
+		/// <summary>
+		/// Expose UEBuildTarget.MakeBinaryFileName to external code, broadening who can use the single point of truth for
+		/// naming an output binary, like Foo.exe or Foo-Win64-Debug.exe. (UE59 CON-2: from UE6 59658120, for UnrealConsole.Target.cs)
+		/// </summary>
+		public static string MakeExecutableFileName(string binaryName, string separator, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures, UnrealTargetConfiguration undecoratedConfiguration)
+		{
+			return UEBuildTarget.MakeBinaryFileName(binaryName, separator, platform, configuration, architectures, undecoratedConfiguration, UEBuildBinaryType.Executable);
+		}
 	}
 
 	/// <summary>
@@ -2600,6 +2609,12 @@ namespace UnrealBuildTool
 			if (!Rules.bAllowEnginePluginsEnabledByDefault)
 			{
 				Receipt.AdditionalProperties.Add(new ReceiptProperty("bAllowEnginePluginsEnabledByDefault", "false"));
+			}
+
+			// UE59 GAP-36 (review R4 G6): the ignored plugin dependencies for runtimes that read the receipt instead of the defines
+			foreach (string IgnoredPair in Rules.IgnoredPluginDependencyPairs.OrderBy(x => x, StringComparer.Ordinal))
+			{
+				Receipt.AdditionalProperties.Add(new ReceiptProperty("IgnoredPluginDependency", IgnoredPair));
 			}
 
 			// Find all the modules which are part of this target
@@ -4540,6 +4555,12 @@ namespace UnrealBuildTool
 			// Describe what's being built.
 			Logger.LogDebug("Building {AppName} - {TargetName} - {Platform} - {Configuration}", AppName, TargetName, Platform, Configuration);
 
+			// UE59 CON-2: the field exists so UE6 rules files compile; the feature comes with CON-10
+			if (Rules.bSupportDelayedCompiledInTypes)
+			{
+				Logger.LogWarning("{TargetName} sets bSupportDelayedCompiledInTypes, which this UnrealBuildTool does not implement yet (UE59 CON-10): every compiled-in type registers at start-up", TargetName);
+			}
+
 			// Setup the target's binaries.
 			SetupBinaries(Logger);
 
@@ -4596,6 +4617,22 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+
+			// UE59 GAP-36: a plugin the target ignores as a dependency (ShouldIgnorePluginDependency) that nothing else enables stays
+			// disabled at run time; a module of it that is still built (a module dependency reached it) is a mismatch: say so now
+			if (Rules.IgnoredPluginDependencyPairs.Count > 0 && BuildPlugins != null)
+			{
+				HashSet<string> EnabledPluginNames = new(BuildPlugins.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
+				HashSet<string> IgnoredPluginNames = new(Rules.IgnoredPluginDependencyPairs.Select(x => x.Substring(x.IndexOf(':') + 1)), StringComparer.OrdinalIgnoreCase);
+				foreach (UEBuildModuleCPP Module in Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>())
+				{
+					string? PluginName = Module.Rules.Plugin?.Name;
+					if (PluginName != null && IgnoredPluginNames.Contains(PluginName) && !EnabledPluginNames.Contains(PluginName))
+					{
+						Logger.LogWarning("Module '{ModuleName}' of plugin '{PluginName}' is built, but the target ignores that plugin as a dependency and nothing else enables it, so the plugin stays disabled at run time", Module.Name, PluginName);
+					}
+				}
+			}
 
 			// Add all the modules to the target if necessary.
 			if (Rules.bBuildAllModules)
@@ -6064,8 +6101,16 @@ namespace UnrealBuildTool
 				//UEBuildBinaryType BinaryType = ShouldCompileMonolithic() ? UEBuildBinaryType.StaticLibrary : UEBuildBinaryType.DynamicLinkLibrary;
 				if (Info.Descriptor.Modules != null)
 				{
+					// Look to see if the target disable any modules from this plugin (UE59 CON-2: FN 55241657)
+					Rules.DisablePluginModules.TryGetValue(Info.Name, out IEnumerable<string>? DisabledPluginModules);
 					foreach (ModuleDescriptor ModuleInfo in Info.Descriptor.Modules)
 					{
+						if (DisabledPluginModules != null && DisabledPluginModules.Contains(ModuleInfo.Name, StringComparer.OrdinalIgnoreCase))
+						{
+							Logger.LogTrace("Disabling plugin module '{ModuleName}' from plugin '{PluginName}' (Rules.DisablePluginModules)", ModuleInfo.Name, Info.Name);
+							continue;
+						}
+
 						if (ModuleInfo.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, Rules.bBuildDeveloperTools, Rules.bBuildRequiresCookedData, Architectures))
 						{
 							UEBuildModuleCPP Module = FindOrCreateCppModuleByName(ModuleInfo.Name, PluginReferenceChain, Logger);
@@ -6094,6 +6139,9 @@ namespace UnrealBuildTool
 						if (Rules.ShouldIgnorePluginDependency(Info, NextReference))
 						{
 							Logger.LogDebug("Ignoring plugin '{PluginName}' (referenced via {ReferencingPluginName}) due to it being filtered out by the target rules.", NextReference.Name, Info.Name);
+							// UE59 GAP-36: remembered for the Projects module (UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES), so the plugin
+							// manager does not enable at run time a dependency that was not built
+							Rules.AddIgnoredPluginDependencyPair($"{Info.Name}:{NextReference.Name}");
 							continue;
 						}
 

@@ -30,6 +30,15 @@ namespace UnrealBuildTool
 		public bool bOptional;
 
 		/// <summary>
+		/// UE6's names for bEnabled and bOptional (UE6 dropped the b prefix; properties since UE6 59670063), so rules files written
+		/// against UE6 (UnrealConsole.Target.cs) compile here (UE59 CON-2)
+		/// </summary>
+		public bool Enabled { get => bEnabled; set => bEnabled = value; }
+
+		/// <inheritdoc cref="Enabled"/>
+		public bool Optional { get => bOptional; set => bOptional = value; }
+
+		/// <summary>
 		/// Whether this plugin should be activated, if it is a Game Feature Plugin
 		/// </summary>
 		public bool bActivate;
