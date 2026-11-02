@@ -7,6 +7,7 @@ public class ShaderAuditCore : ModuleRules
 	public ShaderAuditCore(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		PrivateIncludePathModuleNames.Add("TargetPlatform");
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {

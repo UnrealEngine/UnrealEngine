@@ -242,6 +242,8 @@ public:
 		uint32 CompressedSize = 0;               // on-disk size from BytecodeDatabase
 		uint32 UncompressedSize = 0;             // decompressed size from BytecodeDatabase
 		uint16 ArchiveCount = 0;				 // number of .ushaderbytecode archives containing this shader
+		TArray<uint8> PlatformHash;              // hash the platform compiler embedded in the code; empty if unsupported (see LoadOrComputePlatformHashes)
+		TArray<uint8> PlatformHashSecondary;     // packed entries only (see IShaderFormat::GetPackedShaderKey): hash of the secondary compile
 	};
 
 	TArray<FUniqueShader> UniqueShaders;

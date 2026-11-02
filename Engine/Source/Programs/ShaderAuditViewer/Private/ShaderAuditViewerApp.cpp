@@ -28,6 +28,8 @@
 #include "ShaderAuditSession.h"
 #include "ShaderHashResolver.h"
 #include "ShaderBytecodeDatabase.h"
+#include "ShaderPlatformHashes.h"
+#include "String/BytesToHex.h"
 #include "Widgets/SShaderAuditWidget.h"
 
 
@@ -233,6 +235,7 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 							Session->BytecodeDatabase = MakeShared<FShaderBytecodeDatabase>();
 						}
 						Session->BytecodeDatabase->ImportDirectory(SelectedDir);
+						UE::ShaderAudit::LoadOrComputePlatformHashes(*Session);
 						UE_LOGF(LogShaderAuditViewer, Log, "Attached shader archives from '%ls'.", *SelectedDir);
 					}
 				})
@@ -300,12 +303,27 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 	}
 
 	FString ResolveText;
-	if (FParse::Value(FCommandLine::Get(), TEXT("-ResolveHashes="), ResolveText, false))
+	FString ResolvePlatformText;
+	const bool bResolveHashes = FParse::Value(FCommandLine::Get(), TEXT("-ResolveHashes="), ResolveText, false);
+	const bool bResolvePlatformHashes = FParse::Value(FCommandLine::Get(), TEXT("-ResolvePlatformHashes="), ResolvePlatformText, false);
+	if (bResolveHashes || bResolvePlatformHashes)
 	{
-		const TArray<FShaderHash> Hashes = UE::ShaderAudit::ParseShaderHashes(ResolveText);
+		const TArray<FShaderHash> OutputHashes = UE::ShaderAudit::ParseShaderHashes(ResolveText);
+		const TArray<TArray<uint8>> PlatformHashes = UE::ShaderAudit::ParsePlatformShaderHashes(ResolvePlatformText);
 		for (const TSharedPtr<FShaderAuditSession>& Session : Sessions)
 		{
 			const double StartSeconds = FPlatformTime::Seconds();
+			TArray<FShaderHash> Hashes = OutputHashes;
+			if (!PlatformHashes.IsEmpty() && Session->BytecodeDatabase)
+			{
+				TArray<UE::ShaderAudit::FShaderPlatformHash> Matches;
+				UE::ShaderAudit::FindShadersByPlatformHash(*Session, PlatformHashes, Matches);
+				for (const UE::ShaderAudit::FShaderPlatformHash& Match : Matches)
+				{
+					Hashes.AddUnique(Match.OutputHash);
+				}
+				UE_LOGF(LogShaderAuditViewer, Display, "Session=%d matched %d shader(s) to %d platform hash(es)", Session->SessionId, Matches.Num(), PlatformHashes.Num());
+			}
 			const TArray<UE::ShaderAudit::FShaderHashResolution> Results = UE::ShaderAudit::ResolveShaderHashes(*Session, Hashes);
 			const double ResolveMilliseconds = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
 			for (const UE::ShaderAudit::FShaderHashResolution& Result : Results)
@@ -345,8 +363,14 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 				{
 					Siblings.Add(FString::Printf(TEXT("%d:%s"), Index, *Session->StableShaderKeyAndValueArray[Index].ToString()));
 				}
-				UE_LOGF(LogShaderAuditViewer, Display, "Session=%d Hash=%ls Source=%ls Frequency=%d CompressedSize=%u Archives=[%ls] ShaderMaps=[%ls] Assets=[%ls] SiblingStableKeys=%d [%ls]",
-					Session->SessionId, *Result.Hash.ToString(), Source, Result.Frequency, Result.CompressedSize,
+				TStringBuilder<64> PlatformHash;
+				UE::String::BytesToHexLower(Result.PlatformHash, PlatformHash);
+				TStringBuilder<64> PlatformHashSecondary;
+				UE::String::BytesToHexLower(Result.PlatformHashSecondary, PlatformHashSecondary);
+				const int32* UniqueShaderId = Session->ShaderHashToIndex.Find(Result.Hash);
+				const FString StableKey = UniqueShaderId ? Session->GetShaderEntry(*UniqueShaderId).ToString() : FString();
+				UE_LOGF(LogShaderAuditViewer, Display, "Session=%d Hash=%ls Source=%ls StableKey=[%ls] Frequency=%d CompressedSize=%u PlatformHash=%ls PlatformHashSecondary=%ls Symbols=[%ls] Archives=[%ls] ShaderMaps=[%ls] Assets=[%ls] SiblingStableKeys=%d [%ls]",
+					Session->SessionId, *Result.Hash.ToString(), Source, *StableKey, Result.Frequency, Result.CompressedSize, *PlatformHash, *PlatformHashSecondary, *FString::Join(Result.SymbolNames, TEXT(";")),
 					*FString::Join(Result.Archives, TEXT(";")), *FString::Join(MapHashes, TEXT(";")),
 					*FString::Join(AssetPaths, TEXT(";")), Result.SiblingStableKeyIndices.Num(), *FString::Join(Siblings, TEXT(";")));
 			}

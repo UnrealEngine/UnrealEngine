@@ -14,17 +14,18 @@
 #include "ShaderBytecodeDatabase.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderPlatformHashes.h"
 #include "ShaderMapAssetAssociation.h"
+#include "String/HexToBytes.h"
 #include "Templates/UniquePtr.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogShaderHashResolver, Log, All);
 
 namespace UE::ShaderAudit
 {
-	TArray<FShaderHash> ParseShaderHashes(const FString& Text)
+	template <typename FunctionType>
+	static void ForEachHexToken(const FString& Text, FunctionType&& Function)
 	{
-		TArray<FShaderHash> Hashes;
-		TSet<FShaderHash> Seen;
 		int32 Start = 0;
 		for (int32 Index = 0; Index <= Text.Len(); ++Index)
 		{
@@ -33,27 +34,55 @@ namespace UE::ShaderAudit
 				continue;
 			}
 			const FStringView Token(*Text + Start, Index - Start);
-			if (Token.Len() == FShaderHash::GetStringLen())
+			bool bIsHex = !Token.IsEmpty();
+			for (TCHAR Character : Token)
 			{
-				bool bIsHash = true;
-				for (TCHAR Character : Token)
-				{
-					bIsHash &= FChar::IsHexDigit(Character);
-				}
-				if (bIsHash)
-				{
-					FShaderHash Hash;
-					Hash.FromString(Token);
-					bool bAlreadySeen = false;
-					Seen.Add(Hash, &bAlreadySeen);
-					if (!bAlreadySeen)
-					{
-						Hashes.Add(Hash);
-					}
-				}
+				bIsHex &= FChar::IsHexDigit(Character);
+			}
+			if (bIsHex)
+			{
+				Function(Token);
 			}
 			Start = Index + 1;
 		}
+	}
+
+	TArray<FShaderHash> ParseShaderHashes(const FString& Text)
+	{
+		TArray<FShaderHash> Hashes;
+		TSet<FShaderHash> Seen;
+		ForEachHexToken(Text, [&Hashes, &Seen](FStringView Token)
+		{
+			if (Token.Len() == FShaderHash::GetStringLen())
+			{
+				FShaderHash Hash;
+				Hash.FromString(Token);
+				bool bAlreadySeen = false;
+				Seen.Add(Hash, &bAlreadySeen);
+				if (!bAlreadySeen)
+				{
+					Hashes.Add(Hash);
+				}
+			}
+		});
+		return Hashes;
+	}
+
+	TArray<TArray<uint8>> ParsePlatformShaderHashes(const FString& Text)
+	{
+		TArray<TArray<uint8>> Hashes;
+		ForEachHexToken(Text, [&Hashes](FStringView Token)
+		{
+			// No length filter: a token only matches a platform hash of the same byte count, whatever its size.
+			if (Token.Len() % 2 == 0)
+			{
+				// Each byte is written as two hex digits.
+				TArray<uint8> Hash;
+				Hash.SetNumUninitialized(Token.Len() / 2);
+				UE::String::HexToBytes(Token, Hash.GetData());
+				Hashes.AddUnique(MoveTemp(Hash));
+			}
+		});
 		return Hashes;
 	}
 
@@ -82,6 +111,18 @@ namespace UE::ShaderAudit
 		if (!Session.BytecodeDatabase || Hashes.IsEmpty())
 		{
 			return Results;
+		}
+
+		TArray<FShaderPlatformHash> PlatformHashes;
+		ComputePlatformShaderHashes(*Session.BytecodeDatabase, Hashes, PlatformHashes);
+		for (FShaderPlatformHash& PlatformHash : PlatformHashes)
+		{
+			for (int32 ResultIndex : Wanted.FindChecked(PlatformHash.OutputHash))
+			{
+				Results[ResultIndex].PlatformHash = PlatformHash.PlatformHash;
+				Results[ResultIndex].PlatformHashSecondary = PlatformHash.PlatformHashSecondary;
+				Results[ResultIndex].SymbolNames = PlatformHash.SymbolNames;
+			}
 		}
 
 		TArray<TSet<FShaderHash>> SiblingHashes;

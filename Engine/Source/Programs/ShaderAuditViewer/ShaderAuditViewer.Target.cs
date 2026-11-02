@@ -27,5 +27,8 @@ public class ShaderAuditViewerTarget : TargetRules
 		bCompileICU = false;
 		bIsBuildingConsoleApplication = true;
 		bHasExports = false;
+
+		// Platform shader format modules read the platform hash and symbol names from shader code.
+		bForceBuildShaderFormats = true;
 	}
 }

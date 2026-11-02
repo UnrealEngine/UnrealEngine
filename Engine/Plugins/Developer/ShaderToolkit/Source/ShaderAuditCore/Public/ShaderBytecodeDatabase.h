@@ -63,6 +63,14 @@ public:
 	/** Total number of unique shaders in the database. */
 	int32 Num() const { return Entries.Num(); }
 
+	/** OutputHashes of every shader in the database. */
+	TArray<FShaderHash> GetHashes() const
+	{
+		TArray<FShaderHash> Hashes;
+		Entries.GenerateKeyArray(Hashes);
+		return Hashes;
+	}
+
 	/** Total number of loaded archive files. */
 	int32 NumArchives() const { return Archives.Num(); }
 

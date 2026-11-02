@@ -21,6 +21,7 @@ public class ShaderAuditViewer : ModuleRules
 				"Slate",
 				"SlateCore",
 				"StandaloneRenderer",
+				"TargetPlatform",
 				"TreeMap",
 				"ToolWidgets",
 			}

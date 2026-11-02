@@ -15,6 +15,7 @@
 #include "ShaderAuditProgress.h"
 #include "ShaderAuditTypes.h"
 #include "ShaderBytecodeDatabase.h"
+#include "ShaderPlatformHashes.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -765,7 +766,7 @@ bool ClearCachedSessionDir(const FString& DirToDelete)
 	// Safety: only delete known shader cache file types. Never do a blind recursive
 	// directory delete -- if DirToDelete somehow points at the wrong place we don't
 	// want to destroy arbitrary user data.
-	static const TArray<FString> AllowedExtensions = { TEXT(".shk"), TEXT(".ushaderbytecode"), TEXT(".assetinfo.json"), TEXT(".sav-download") };
+	static const TArray<FString> AllowedExtensions = { TEXT(".shk"), TEXT(".ushaderbytecode"), TEXT(".assetinfo.json"), TEXT(".platformhashes"), TEXT(".sav-download") };
 
 	IFileManager& FM = IFileManager::Get();
 	int32 FilesDeleted = 0;
@@ -1017,6 +1018,8 @@ TArray<TSharedPtr<FShaderAuditSession>> FShaderAuditSession::LoadFromInventory(
 				Session->UniqueShaders[i].ArchiveCount = Info->ArchiveCount;
 			}
 		}
+		// On the game thread: the first call loads the shader format modules. Seconds on the first open of a library, then read from its sidecar file.
+		UE::ShaderAudit::LoadOrComputePlatformHashes(*Session);
 	}
 
 	// Notify extensions
