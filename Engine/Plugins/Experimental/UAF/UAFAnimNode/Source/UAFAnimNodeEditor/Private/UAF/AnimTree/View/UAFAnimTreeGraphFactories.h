@@ -16,7 +16,10 @@ class UEdGraphSchema;
 
 namespace UE::UAF::AnimNodeEditor
 {
-	/** Creates the anim tree node widget, which carries the inline asset selector. */
+	/**
+	 * Creates the anim tree node widget, which carries the inline asset selector, and the comment widget for anim tree
+	 * graphs, which follows the size auto layout gives a comment.
+	 */
 	struct FUAFAnimTreeGraphNodeFactory : public FGraphPanelNodeFactory
 	{
 		virtual TSharedPtr<SGraphNode> CreateNode(UEdGraphNode* InNode) const override;

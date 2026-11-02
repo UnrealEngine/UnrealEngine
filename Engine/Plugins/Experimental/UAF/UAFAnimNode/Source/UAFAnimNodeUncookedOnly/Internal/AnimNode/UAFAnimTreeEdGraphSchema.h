@@ -37,6 +37,23 @@ struct FUAFAnimTreeSchemaAction_NewNode : public FEdGraphSchemaAction
 	const UScriptStruct* DescStruct = nullptr;
 };
 
+/** Creates a comment box, wrapped around the selected nodes when there are any. */
+USTRUCT()
+struct FUAFAnimTreeSchemaAction_NewComment : public FEdGraphSchemaAction
+{
+	GENERATED_USTRUCT_BODY()
+
+	// Simple type info
+	static FName StaticGetTypeId() { static FName Type("FUAFAnimTreeSchemaAction_NewComment"); return Type; }
+	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
+
+	UE_API FUAFAnimTreeSchemaAction_NewComment();
+
+	// FEdGraphSchemaAction interface
+	using FEdGraphSchemaAction::PerformAction; // Keeps the deprecated FVector2D overload visible
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+};
+
 /**
  * Schema for anim tree graphs.
  *

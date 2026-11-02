@@ -5,7 +5,9 @@
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphSchema.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraphNode_Comment.h"
 #include "UAF/AnimTree/View/SUAFAnimTreeGraphNode.h"
+#include "UAF/AnimTree/View/SUAFAnimTreeGraphNodeComment.h"
 #include "UAF/AnimTree/View/SUAFAnimTreePosePin.h"
 
 namespace UE::UAF::AnimNodeEditor
@@ -15,6 +17,15 @@ namespace UE::UAF::AnimNodeEditor
 		if (UUAFAnimTreeEdGraphNode* AnimTreeNode = Cast<UUAFAnimTreeEdGraphNode>(InNode))
 		{
 			return SNew(SUAFAnimTreeGraphNode, AnimTreeNode);
+		}
+
+		// Comments are engine nodes, so the schema check keeps other graphs on the engine's own comment widget
+		if (UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(InNode))
+		{
+			if (CommentNode->GetSchema()->IsA<UUAFAnimTreeEdGraphSchema>())
+			{
+				return SNew(SUAFAnimTreeGraphNodeComment, CommentNode);
+			}
 		}
 
 		return nullptr;

@@ -28,8 +28,10 @@
 #include "AnimNode/UAFAnimTreeEdGraph.h"
 #include "AnimNode/UAFAnimTreeEdGraphNode.h"
 #include "AnimNode/UAFAnimTreeEdGraphOutputNode.h"
+#include "AnimNode/UAFAnimTreeEdGraphSchema.h"
 #include "AnimNode/UAFAnimTree_EditorData.h"
 #include "AnimNode/UAFAnimTreeGraphUtils.h"
+#include "EdGraphNode_Comment.h"
 #include "EdGraphUtilities.h"
 #include "GraphEditor.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -66,26 +68,45 @@ namespace UE::UAF::AnimNodeEditor
 
 namespace Private
 {
-	/** Deletes every deletable anim tree node in Selection, keeping the chains they sat in intact. */
+	/** Deletes every deletable anim tree node and comment in Selection, keeping the chains the anim nodes sat in intact. */
 	static void DeleteSelectedAnimTreeNodes(const FGraphPanelSelectionSet& Selection)
 	{
 		UUAFAnimTreeEdGraph* Graph = nullptr;
+		bool bRemovedAnimNode = false;
 
 		for (UObject* SelectedObject : Selection)
 		{
-			UUAFAnimTreeEdGraphNode* Node = Cast<UUAFAnimTreeEdGraphNode>(SelectedObject);
+			UEdGraphNode* Node = Cast<UEdGraphNode>(SelectedObject);
 			if (Node == nullptr || !Node->CanUserDeleteNode())
 			{
 				continue;
 			}
 
-			Graph = Node->GetAnimTreeGraph();
-			UncookedOnly::AnimTreeGraph::RemoveNodePreservingConnections(*Node);
+			if (UUAFAnimTreeEdGraphNode* AnimNode = Cast<UUAFAnimTreeEdGraphNode>(Node))
+			{
+				Graph = AnimNode->GetAnimTreeGraph();
+				UncookedOnly::AnimTreeGraph::RemoveNodePreservingConnections(*AnimNode);
+				bRemovedAnimNode = true;
+			}
+			else if (UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node))
+			{
+				if (UUAFAnimTreeEdGraph* CommentGraph = Cast<UUAFAnimTreeEdGraph>(Comment->GetGraph()))
+				{
+					Graph = CommentGraph;
+					Graph->Modify();
+					Comment->Modify();
+					Graph->RemoveNode(Comment);
+				}
+			}
 		}
 
 		if (Graph != nullptr)
 		{
-			Graph->MarkModifiedForCompile();
+			// A comment has no effect on the compiled tree
+			if (bRemovedAnimNode)
+			{
+				Graph->MarkModifiedForCompile();
+			}
 			Graph->NotifyGraphChanged();
 		}
 	}
@@ -273,6 +294,9 @@ void FModule::RegisterAnimTreeGraphEditor()
 	FEditorHooks::LayoutGraph.BindStatic(&AnimTreeGraph::LayoutGraph);
 	FEditorHooks::LayoutSubtreeInPlace.BindStatic(&AnimTreeGraph::LayoutSubtreeInPlace);
 
+	// And the schema's comment action reaches the panel's selection, to wrap a new comment around it.
+	FEditorHooks::GetSelectionBounds.BindStatic(&AnimTreeGraph::GetSelectionBounds);
+
 	// Opening the asset opens its graph. This is also where a tree authored before the graph editor existed gets
 	// migrated, so the cost is only paid by assets someone actually edits.
 	Workspace::FObjectDocumentArgs AnimTreeDocumentArgs(
@@ -415,15 +439,66 @@ void FModule::RegisterAnimTreeGraphEditor()
 			const FScopedTransaction Transaction(LOCTEXT("DuplicateAnimNodes", "Duplicate Anim Nodes"));
 			Graph->Modify();
 
-			AnimTreeGraph::PasteText(*Graph, UE::Slate::CastToVector2f(Location), ExportedText);
+			const AnimTreeGraph::FGraphBuildResult Result =
+				AnimTreeGraph::PasteText(*Graph, UE::Slate::CastToVector2f(Location), ExportedText);
 
-			Graph->MarkModifiedForCompile();
+			// Duplicating only comments leaves the compiled tree as it was
+			if (!Result.CreatedNodes.IsEmpty())
+			{
+				Graph->MarkModifiedForCompile();
+			}
 			Graph->NotifyGraphChanged();
+		});
+
+	// The graph editor's Create Comment command, on C by default. The comment action turns away a read only graph.
+	GraphArgs.OnCreateComment = Workspace::FOnCreateComment::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FVector2f& GraphLocation)
+		{
+			if (UUAFAnimTreeEdGraph* Graph = InContext.Document.GetTypedObject<UUAFAnimTreeEdGraph>())
+			{
+				FUAFAnimTreeSchemaAction_NewComment CommentAction;
+				CommentAction.PerformAction(Graph, nullptr, GraphLocation);
+			}
+		});
+
+	// A new panel starts with nothing selected and reports no change saying so, so whatever another panel showing the
+	// graph had selected - one since closed, say - is forgotten.
+	GraphArgs.OnGraphDocumentCreated = Workspace::FOnGraphDocumentCreated::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, TSharedPtr<SWidget> InGraphWidget)
+		{
+			if (const UUAFAnimTreeEdGraph* Graph = InContext.Document.GetTypedObject<UUAFAnimTreeEdGraph>())
+			{
+				AnimTreeGraph::ClearRecordedSelection(*Graph);
+			}
+		});
+
+	// A comment's title is edited in place on the graph, and the graph editor hands the result here to apply. Comments
+	// are the only nodes in an anim tree graph that can be renamed.
+	GraphArgs.OnNodeTextCommitted = Workspace::FOnNodeTextCommitted::CreateLambda(
+		[](const Workspace::FWorkspaceEditorContext& InContext, const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged)
+		{
+			UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(NodeBeingChanged);
+			const FString NewComment = NewText.ToString();
+			if (Comment == nullptr || Comment->NodeComment == NewComment)
+			{
+				return;
+			}
+
+			// A comment has no effect on the compiled tree, so the graph is not marked for compile.
+			const FScopedTransaction Transaction(LOCTEXT("RenameComment", "Rename Comment"));
+			Comment->Modify();
+			Comment->OnRenameNode(NewComment);
 		});
 
 	GraphArgs.OnGraphSelectionChanged = Workspace::FOnGraphSelectionChanged::CreateLambda(
 		[](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& SelectedNodes)
 		{
+			// For wrapping a new comment around the selection
+			if (const UUAFAnimTreeEdGraph* Graph = InContext.Document.GetTypedObject<UUAFAnimTreeEdGraph>())
+			{
+				AnimTreeGraph::RecordSelection(*Graph, SelectedNodes);
+			}
+
 			// Selecting nothing leaves the last selection in the details panel, which is less jarring than emptying it.
 			if (SelectedNodes.IsEmpty())
 			{
@@ -563,6 +638,7 @@ void FModule::UnregisterAnimTreeGraphEditor()
 	FEditorHooks::OnCompilerMessagesChanged.Unbind();
 	FEditorHooks::LayoutGraph.Unbind();
 	FEditorHooks::LayoutSubtreeInPlace.Unbind();
+	FEditorHooks::GetSelectionBounds.Unbind();
 
 	if (AnimTreeNodeFactory.IsValid())
 	{
