@@ -38,6 +38,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/SplineComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Character.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/ObjectWriter.h"
@@ -76,6 +77,9 @@ DEFINE_LOG_CATEGORY(LogCookBlueprint);
 namespace UE::Private
 {
 constexpr int32 BlueprintCookDependenciesVersion = 7;
+
+// Members tagged with this metadata hold unstable values that must not contribute to identity hashes.
+static const FName NAME_IgnoreForMemberInitializationTest("IgnoreForMemberInitializationTest");
 
 // gathering helpers:
 static void GetAllImportedObjects(
@@ -207,6 +211,15 @@ static void UE::Private::GetAllImportedObjects(
 				return true;
 			}
 			return false;
+		}
+
+		// Skipping here prunes the property's whole value, including references nested in its containers and structs.
+		virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
+		{
+			return FArchiveUObject::ShouldSkipProperty(InProperty)
+				// Transient data isn't saved and isn't part of the Blueprint's identity, so skip it in CDO defaults too.
+				|| InProperty->HasAnyPropertyFlags(CPF_Transient)
+				|| InProperty->HasMetaData(NAME_IgnoreForMemberInitializationTest);
 		}
 
 		virtual FArchive& operator<<(FLazyObjectPtr& Value) override { return ShouldTraverseProperty() ? FArchiveUObject::operator<<(Value) : *this; }
@@ -513,7 +526,6 @@ static FString UE::Private::HashNativeStruct(const UScriptStruct* Struct)
 	FJsonObjectConverter::CustomExportCallback ExportCb = FJsonObjectConverter::CustomExportCallback::CreateLambda(
 		[](FProperty* Prop, const void* Data) -> TSharedPtr<FJsonValue>
 		{
-			static const FName NAME_IgnoreForMemberInitializationTest(TEXT("IgnoreForMemberInitializationTest"));
 			if (Prop->HasMetaData(NAME_IgnoreForMemberInitializationTest))
 			{
 				return MakeShared<FJsonValueString>(TEXT("")); // export unstable members as the empty string
@@ -1245,6 +1257,10 @@ void UE::Private::SaveBPCookDepenenciesImpl(FCbWriter& Writer, const FBlueprintD
 
 UE::Cook::FCookDependency UE::Private::BlueprintDependencies::RecordCookDependencies(const UBlueprint* BP)
 {
+	// Disable auto-dependencies in Blueprint compile functions; Blueprint dependency tracking handles them, and
+	// auto-collected dependencies during compile are often nondeterministic because they scan the loaded packages.
+	UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
 	if(!BP->ParentClass || 
 		!BP->GeneratedClass ||
 		!BP->GeneratedClass->IsChildOf(UObject::StaticClass()) ||
@@ -1529,6 +1545,79 @@ bool FBlueprintDependenciesSparseClassDataTest::RunTest(const FString& Parameter
 		}
 	}
 	return NumMissing == 0;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesImportsExcludeCookedComponentDataTest, "System.Core.Cooker.BlueprintDependencies.Imports.ExcludeCookedComponentData",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBlueprintDependenciesImportsExcludeCookedComponentDataTest::RunTest(const FString& Parameters)
+{
+	UBlueprintGeneratedClass* ParentClass = NewObject<UBlueprintGeneratedClass>(GetTransientPackage(), NAME_None, RF_Transient);
+	UBlueprintGeneratedClass* ChildClass = NewObject<UBlueprintGeneratedClass>(GetTransientPackage(), NAME_None, RF_Transient);
+	ChildClass->SetSuperStruct(ParentClass);
+	ParentClass->CookedComponentInstancingData.Add(FName("Component")).ChangedPropertyList.AddDefaulted_GetRef().PropertyScope = TBaseStructure<FLinearColor>::Get();
+	ChildClass->CookedComponentInstancingData.Add(FName("Component")).ChangedPropertyList.AddDefaulted_GetRef().PropertyScope = TBaseStructure<FColor>::Get();
+	// An untagged reference, so the test cannot pass because nothing was gathered.
+	ChildClass->ComponentClassOverrides.Emplace(FName("Component"), USceneComponent::StaticClass());
+
+	TArray<const UObject*> Imports;
+	TSet<FName> SoftImports;
+	TSet<FName> TagNames;
+	UE::Private::GetAllImportedObjects({ ChildClass }, Imports, SoftImports, TagNames);
+
+	TestTrue(TEXT("Cooked component instancing data, which exists only while a class cooks, is not imported from the blueprint or its parent"),
+		Imports.Contains(USceneComponent::StaticClass())
+		&& !Imports.Contains(TBaseStructure<FColor>::Get())
+		&& !Imports.Contains(TBaseStructure<FLinearColor>::Get()));
+
+	ChildClass->MarkAsGarbage();
+	ParentClass->MarkAsGarbage();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintDependenciesImportsExcludeTransientDefaultsTest, "System.Core.Cooker.BlueprintDependencies.Imports.ExcludeTransientDefaults",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBlueprintDependenciesImportsExcludeTransientDefaultsTest::RunTest(const FString& Parameters)
+{
+	// CDOs serialize transient properties, and the elements of a transient array are not themselves flagged transient.
+	UClass* TestClass = NewObject<UClass>(GetTransientPackage(), NAME_None, RF_Public | RF_Transient);
+	TestClass->SetSuperStruct(UObject::StaticClass());
+	FObjectProperty* ControlProperty = new FObjectProperty(TestClass, TEXT("Control"));
+	ControlProperty->SetPropertyClass(UObject::StaticClass());
+	FArrayProperty* TransientArrayProperty = new FArrayProperty(TestClass, TEXT("TransientArray"));
+	TransientArrayProperty->SetPropertyFlags(CPF_Transient);
+	FObjectProperty* TransientElementProperty = new FObjectProperty(TransientArrayProperty, TEXT("TransientArray"));
+	TransientElementProperty->SetPropertyClass(UObject::StaticClass());
+	TransientArrayProperty->AddCppProperty(TransientElementProperty);
+	TestClass->AddCppProperty(TransientArrayProperty);
+	TestClass->AddCppProperty(ControlProperty);
+	TestClass->Bind();
+	TestClass->StaticLink(/*bRelinkExistingProperties*/ true);
+	TestClass->AssembleReferenceTokenStream();
+	ON_SCOPE_EXIT
+	{
+		if (UObject* CreatedDefaultObject = TestClass->GetDefaultObject(/*bCreateIfNeeded*/ false))
+		{
+			CreatedDefaultObject->MarkAsGarbage();
+		}
+		TestClass->MarkAsGarbage();
+	};
+
+	UObject* DefaultObject = TestClass->GetDefaultObject();
+	if (!TestNotNull(TEXT("Test class default object"), DefaultObject))
+	{
+		return false;
+	}
+	*ControlProperty->ContainerPtrToValuePtr<TObjectPtr<UObject>>(DefaultObject) = USceneComponent::StaticClass();
+	TransientArrayProperty->ContainerPtrToValuePtr<TArray<TObjectPtr<UObject>>>(DefaultObject)->Add(TBaseStructure<FColor>::Get());
+
+	TArray<const UObject*> Imports;
+	TSet<FName> SoftImports;
+	TSet<FName> TagNames;
+	UE::Private::GetAllImportedObjects({ DefaultObject }, Imports, SoftImports, TagNames);
+
+	TestTrue(TEXT("A non-transient default reference is imported"), Imports.Contains(USceneComponent::StaticClass()));
+	TestFalse(TEXT("A reference inside a transient default is not imported"), Imports.Contains(TBaseStructure<FColor>::Get()));
+	return true;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
