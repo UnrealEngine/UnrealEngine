@@ -4,8 +4,6 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "ClassViewerFilter.h"
-#include "ClassViewerModule.h"
 #include "Component.h"
 #include "Editor.h"
 #include "Engine/BlueprintCompileOptions.h"
@@ -14,19 +12,18 @@
 #include "Entity.h"
 #include "EntityNameHelpers.h"
 #include "EntityPrefab.h"
-#include "IAssetTools.h"
 #include "Internationalization/Text.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorBridge.h"
-#include "Kismet2/BlueprintGraphBridge.h"
 #include "LevelEntity.h"
 #include "Math/Box.h"
 #include "Math/BoxSphereBounds.h"
 #include "Misc/NotNull.h"
-#include "Misc/PackageName.h"
-#include "Modules/ModuleManager.h"
 #include "Prefabs/EntityPrefabEditorMode.h"
-#include "SceneGraph/SceneGraphInspectionUtil.h"
+#include "SceneGraph/SceneGraphScripting.h"
+#include "SceneGraph/SceneGraphScriptingArchetypes.h"
+#include "SceneGraph/SceneGraphScriptingOverrides.h"
+#include "SceneGraph/SceneGraphScriptingPrefabs.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
@@ -34,647 +31,12 @@
 #include "Templates/SubclassOf.h"
 #include "TransformEntityComponent.h"
 #include "UObject/NameTypes.h"
-#include "UObject/OverridableManager.h"
-#include "UObject/OverriddenPropertySet.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
-#include "UObject/TopLevelAssetPath.h"
-#include "UObject/UObjectHash.h"
-#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneGraphEditorSubsystem)
 
 #define LOCTEXT_NAMESPACE "SceneGraphEditorSubsystem"
-
-namespace UE::SceneGraphEditorSubsystem::Private
-{
-	// Returns the current editor world, or null (with a raised error) if none is available.
-	static UWorld* GetEditorWorld()
-	{
-		UWorld* World = UE::SceneGraphInspection::FindEditorWorld();
-		if (!World)
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("No editor world is available."));
-			return nullptr;
-		}
-		return World;
-	}
-
-	static UE::SceneGraphInspection::FWalkOptions MakeWalkOptions(int32 MaxDepth, int32 MaxEntities, bool bIncludeOverrides,
-		bool bDescendIntoNestedInstances, bool bIncludeProperties, bool bIncludeSubobjects, bool bWorld)
-	{
-		UE::SceneGraphInspection::FWalkOptions Options;
-		Options.MaxDepth = MaxDepth;
-		Options.MaxEntities = MaxEntities;
-		Options.bIncludeOverrides = bIncludeOverrides;
-		Options.bDescendIntoNestedInstances = bDescendIntoNestedInstances;
-		Options.bIncludeProperties = bIncludeProperties;
-		Options.bIncludeSubobjects = bIncludeSubobjects;
-		Options.bWorld = bWorld;
-		return Options;
-	}
-
-	// An entry is intermediate only when a returned entry sits below it: a member of its struct, or an element added to
-	// or removed from its container. The details panel's filter can drop every child, and the entry is then the change.
-	static void MarkIntermediateOverrides(TArray<FSceneGraphOverrideEntry>& Entries, const TArray<const FProperty*>& EntryProperties)
-	{
-		for (int32 Index = 0; Index < Entries.Num(); ++Index)
-		{
-			FSceneGraphOverrideEntry& Entry = Entries[Index];
-			if (Entry.Operation != ESceneGraphOverrideOperation::Modified)
-			{
-				continue;
-			}
-			const FStructProperty* StructProperty = CastField<FStructProperty>(EntryProperties[Index]);
-			for (int32 Other = 0; Other < Entries.Num() && !Entry.bIntermediate; ++Other)
-			{
-				if (Other == Index || Entries[Other].Object != Entry.Object)
-				{
-					continue;
-				}
-				const bool bMember = StructProperty && EntryProperties[Other]->GetOwnerStruct() == StructProperty->Struct.Get();
-				const bool bElement = EntryProperties[Other] == EntryProperties[Index] && Entries[Other].SubObject != nullptr;
-				Entry.bIntermediate = bMember || bElement;
-			}
-		}
-	}
-
-	// The engine's object-name deny list, minus the space, which resolves fine in an entity name and
-	// which the outliner's own rename accepts. Derived, not copied, so later additions still apply.
-	static FString GetInvalidEntityNameChars()
-	{
-		return FString(INVALID_OBJECTNAME_CHARACTERS).Replace(TEXT(" "), TEXT(""), ESearchCase::CaseSensitive);
-	}
-
-	// True for an entity or component in a Verse prefab's template hierarchy: the prefab asset's
-	// contents, held in its generated class's default object. Walks the outer chain rather than the
-	// archetype chain, because the template root is the only object carrying RF_ClassDefaultObject and
-	// every template child and component is created under its owning entity. A level instance's outers
-	// run through ALevelEntity to the world and contain no such root.
-	static bool IsVersePrefabTemplate(const UObject* Object)
-	{
-		if (!Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
-		{
-			return false;
-		}
-		const UObject* Root = UE::SceneGraphInspection::FindOwningClassDefaultObject(Object);
-		return Root && Root->IsA(verse::entity::StaticClass()) && UE::SceneGraphInspection::GetGeneratingPrefab(Root->GetClass()) != nullptr;
-	}
-
-	// Rejects objects that aren't an editable scene object: class-default/archetype objects (editing
-	// them mutates process-wide defaults) and objects in a /Script or transient package (engine
-	// state, never a scene edit). A Verse prefab's template hierarchy is the one archetype tree that is
-	// legitimately editable: it is the asset's contents, not shared engine state.
-	static bool IsEditableSceneObject(const UObject* Object, const FString& Path)
-	{
-		if (Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && !IsVersePrefabTemplate(Object))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Refusing to edit the class-default/archetype object '%s'."), *Path));
-			return false;
-		}
-		const UPackage* Package = Object->GetOutermost();
-		if (Package == GetTransientPackage() || Package->HasAnyPackageFlags(PKG_CompiledIn))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Refusing to edit the engine/transient object '%s' (not a scene object)."), *Path));
-			return false;
-		}
-		return true;
-	}
-
-	static bool IsEngineOwnedRoot(verse::entity* Entity)
-	{
-		ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(Entity);
-		return Entity->IsA<verse::level_entity>()
-			|| (LevelEntityActor && LevelEntityActor->GetLevelEntity() == Entity)
-			|| UE::SceneGraphUtil::IsTopRootEntityInWorld(TNotNull<const verse::entity*>(Entity));
-	}
-
-	// An instance's own root has the class CDO as its archetype, so it is not an inherited member.
-	static bool IsInheritedPrefabMember(const verse::entity* Entity)
-	{
-		const UObject* Archetype = Entity->GetArchetype();
-		return Archetype && !Archetype->HasAnyFlags(RF_ClassDefaultObject);
-	}
-
-	// The top of the entity's own hierarchy: the level's root entity, or a prefab's template root,
-	// which carries RF_ClassDefaultObject. Not entity::GetRootEntity, which stops at the nearest
-	// self-reported root: the entity itself for a placed instance's root, nothing in a template.
-	static verse::entity* GetHierarchyRoot(verse::entity* Entity)
-	{
-		if (const ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(Entity))
-		{
-			return LevelEntityActor->GetLevelEntity();
-		}
-		return Cast<verse::entity>(UE::SceneGraphInspection::FindOwningClassDefaultObject(Entity));
-	}
-
-	// Downcasts + validates a reflectable entity handle to the concrete Verse entity: non-null,
-	// actually a verse::entity, and not pending deletion. Null on rejection (raised). The tools take the
-	// UHT-reflectable UBaseEntity base because verse::entity is not yet usable in reflection. Archetypes
-	// are admitted without qualification, because a prefab's own contents are as valid a subject as an
-	// instance placed in a level.
-	static verse::entity* ResolveEntity(UBaseEntity* BaseEntity)
-	{
-		if (!BaseEntity)
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("No entity was provided."));
-			return nullptr;
-		}
-		verse::entity* Entity = Cast<verse::entity>(BaseEntity);
-		if (!Entity)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is not a Verse Scene Graph entity."), *BaseEntity->GetPathName()));
-			return nullptr;
-		}
-		if (!IsValid(Entity))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Entity '%s' is pending deletion or otherwise invalid."), *Entity->GetPathName()));
-			return nullptr;
-		}
-		return Entity;
-	}
-
-	// ResolveEntity, narrowed to an editable scene object. Null on rejection (raised).
-	static verse::entity* ResolveEditableEntity(UBaseEntity* BaseEntity)
-	{
-		verse::entity* Entity = ResolveEntity(BaseEntity);
-		if (!Entity || !IsEditableSceneObject(Entity, Entity->GetPathName()))
-		{
-			return nullptr;
-		}
-		return Entity;
-	}
-
-	using UE::SceneGraphInspection::IsPrefabGeneratedClassPath;
-	using UE::SceneGraphInspection::MakeComponentInfo;
-	using UE::SceneGraphInspection::MakeEntityInfo;
-	using UE::SceneGraphInspection::MakePrefabInfo;
-
-	// The one definition of "a class the editor offers", mirroring the picker's own filter in
-	// VerseClassTypeRegistry. @hide_in_editor sets CLASS_Hidden / CLASS_HideDropDown; neither is in
-	// CLASS_Inherit, so a creator's prefab class never trips it. SKEL_<Asset>_C is one substring away from
-	// a path the List tools do hand out, and it is transient and regenerated by every recompile.
-	// An entity built on it would hold a dead class. The create gate and the List filter both run off this,
-	// so the two cannot drift apart on these flags. A prefab created from level_entity is not hidden either, yet it
-	// can only ever replace a level's level_entity, so it is not offered as an entity class.
-	static bool IsOfferedClass(const UClass* Class)
-	{
-		return !Class->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown | CLASS_NewerVersionExists)
-			&& !GetBlueprintGraphBridge().IsClassABlueprintSkeleton(Class)
-			&& !Class->IsChildOf<verse::level_entity>();
-	}
-
-	// Asks the global Class Viewer filter the editor's class pickers consult. A host that restricts which
-	// classes are available registers it; with none registered, every class is allowed.
-	static bool IsClassAllowed(const UClass* Class)
-	{
-		FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer");
-		if (!ClassViewerModule)
-		{
-			return true;
-		}
-		const TSharedPtr<IClassViewerFilter>& GlobalFilter = ClassViewerModule->GetGlobalClassViewerFilter();
-		return !GlobalFilter.IsValid() ||
-			GlobalFilter->IsClassAllowed(FClassViewerInitializationOptions(), Class, ClassViewerModule->CreateFilterFuncs());
-	}
-
-	// How strictly a class argument is checked.
-	enum class EClassUse : uint8
-	{
-		// For an object that already exists: any concrete class of the right kind.
-		Existing,
-		// For a new object: the class must also be one the editor offers and the host allows.
-		New,
-	};
-
-	// Returns the class as the Verse type it must be, or null (raised). ExtraOfferedClass is a hidden class accepted anyway.
-	// TSubclassOf<> only guarantees the reflectable base, and the engine create/attach paths check()-crash on a null or abstract class.
-	template <typename VerseType>
-	static TSubclassOf<VerseType> ResolveClass(UClass* Class, const TCHAR* Kind, EClassUse Use, const UClass* ExtraOfferedClass = nullptr)
-	{
-		if (!Class)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("No %s class was provided."), Kind));
-			return nullptr;
-		}
-		const TSubclassOf<VerseType> VerseClass = Class;
-		if (!VerseClass)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("The class '%s' is not a Verse Scene Graph %s class."), *Class->GetPathName(), Kind));
-			return nullptr;
-		}
-		if (Class->HasAnyClassFlags(CLASS_Abstract))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The %s class '%s' is abstract."), Kind, *Class->GetPathName()));
-			return nullptr;
-		}
-		if (Use == EClassUse::Existing)
-		{
-			return VerseClass;
-		}
-
-		// Superseded goes first because the generator also stamps the hidden flags on a dead Verse class, which is merely out of date.
-		// The last arm is unconditional, so a term added to IsOfferedClass still refuses.
-		if (!IsOfferedClass(Class) && Class != ExtraOfferedClass)
-		{
-			if (Class->HasAnyClassFlags(CLASS_NewerVersionExists))
-			{
-				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("'%s' has been superseded by a newer compiled version; re-list the classes to get the current one."), 
-					*Class->GetPathName()));
-			}
-			else if (Class->HasAnyClassFlags(CLASS_Hidden | CLASS_HideDropDown))
-			{
-				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("'%s' is an engine-internal %s class that the editor does not offer; pick one the matching List tool reports."),
-						*Class->GetPathName(), Kind));
-			}
-			else if (Class->IsChildOf<verse::level_entity>() && !GetBlueprintGraphBridge().IsClassABlueprintSkeleton(Class))
-			{
-				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("'%s' is a level prefab class; it can only replace a level's level entity."), *Class->GetPathName()));
-			}
-			else
-			{
-				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("'%s' is a Blueprint skeleton %s class, not the compiled one; pick one the matching List tool reports."),
-						*Class->GetPathName(), Kind));
-			}
-			return nullptr;
-		}
-		if (!IsClassAllowed(Class))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("The %s class '%s' is not allowed to be used here."), Kind, *Class->GetPathName()));
-			return nullptr;
-		}
-		return VerseClass;
-	}
-
-	// Enumerates the concrete subclasses of BaseClass for the class-discovery tools, mirroring the
-	// editor's verse-class combo: loaded classes (TObjectIterator) UNIONed with on-disk/unloaded
-	// classes from the asset registry. The union matters: a just-compiled-but-unsaved Verse class
-	// is loaded yet absent from the asset registry, while an unloaded prefab class is in the registry yet
-	// not loaded; either source alone under-reports. Every emitted class is a concrete subclass of
-	// BaseClass, so it feeds the create/attach tools directly as the FSoftClassPath the caller passes back.
-	// BaseClass is emitted when it survives the filter: verse::entity is concrete, verse::component abstract.
-	static FSceneGraphClassList ListSceneGraphClasses(UClass* BaseClass, const FString& NameFilter, int32 MaxResults)
-	{
-		using namespace UE::SceneGraphInspection;
-
-		FSceneGraphClassList Out;
-		IAssetRegistry& Registry = IAssetRegistry::GetChecked();
-		if (Registry.IsLoadingAssets())
-		{
-			Out.CoverageGaps.AddUnique(ESceneGraphCoverageGap::AssetRegistryLoading);
-		}
-
-		auto Emit = [&Out, &NameFilter, MaxResults](const FString& ClassPath)
-		{
-			if (ClassPath.IsEmpty())
-			{
-				return;
-			}
-			FString ObjectName = ClassPath;
-			int32 DotIndex;
-			if (ClassPath.FindLastChar(TEXT('.'), DotIndex))
-			{
-				ObjectName = ClassPath.RightChop(DotIndex + 1);
-			}
-			const bool bIsPrefab = IsPrefabGeneratedClassPath(ClassPath);
-			FString ClassName = ObjectName;
-			ClassName.RemoveFromEnd(TEXT("_C"));
-			if (!NameFilter.IsEmpty() && !ClassName.Contains(NameFilter))  // default IgnoreCase
-			{
-				return;
-			}
-			++Out.NumMatchingClasses;
-			if (MaxResults >= 0 && Out.Classes.Num() >= MaxResults)
-			{
-				return;
-			}
-			FSceneGraphEntityClassInfo Info;
-			Info.ClassPath = FSoftClassPath(ClassPath);
-			Info.ClassName = MoveTemp(ClassName);
-			Info.bIsPrefab = bIsPrefab;
-			Out.Classes.Add(MoveTemp(Info));
-		};
-
-		// Loaded classes; IsChildOf is self-inclusive, so BaseClass is a candidate too.
-		TSet<FString> InMemoryPaths;
-		for (TObjectIterator<UClass> It; It; ++It)
-		{
-			UClass* Class = *It;
-			if (!Class->IsChildOf(BaseClass))
-			{
-				continue;
-			}
-			// Record before filtering: the registry pass sees no class flags, so a rejection would reappear there.
-			const FString ClassPath = Class->GetPathName();
-			InMemoryPaths.Add(ClassPath);
-			if (Class->HasAnyClassFlags(CLASS_Abstract) || !IsOfferedClass(Class) || !IsClassAllowed(Class))
-			{
-				continue;
-			}
-			Emit(ClassPath);
-		}
-
-		// On-disk / unloaded subclasses, unfiltered: an unloaded entry has no class flags and no class for the host's filter.
-		// ResolveClass refuses a stray one at create time. Level prefabs are the exception: the registry knows which
-		// unloaded classes derive from level_entity, so they are kept out of the list as they are out of CreateEntity.
-		TSet<FTopLevelAssetPath> DerivedClassNames;
-		Registry.GetDerivedClassNames({ BaseClass->GetClassPathName() }, {}, DerivedClassNames);
-		TSet<FTopLevelAssetPath> LevelEntityClassNames;
-		Registry.GetDerivedClassNames({ verse::level_entity::StaticClass()->GetClassPathName() }, {}, LevelEntityClassNames);
-		for (const FTopLevelAssetPath& DerivedClassName : DerivedClassNames)
-		{
-			// A skeleton class is a Blueprint's transient stand-in for its compiled class.
-			if (DerivedClassName.GetAssetName().ToString().StartsWith(TEXT("SKEL_")) || LevelEntityClassNames.Contains(DerivedClassName))
-			{
-				continue;
-			}
-			if (const FString ClassPath = DerivedClassName.ToString(); !InMemoryPaths.Contains(ClassPath))
-			{
-				Emit(ClassPath);
-			}
-		}
-
-		return Out;
-	}
-
-	// A prefab asset is a BP as UEntityPrefab derives from UBlueprint. The scene graph is not itself
-	// Blueprint-based but editing a prefab means compiling one, so the Blueprint compiler's rules
-	// govern the checks and transactions of the prefab tools.
-
-	// Compiling a prefab reinstances its class, which would tear live instances out from under a
-	// running session; asset creation during play is equally unwanted. Every mutating prefab tool refuses.
-	static bool ValidateNoPlaySession()
-	{
-		if (GEditor && (GEditor->PlayWorld || GEditor->bIsSimulatingInEditor))
-		{
-			UKismetSystemLibrary::RaiseScriptError(
-				TEXT("Not available while a play session is running. Stop the session first."));
-			return false;
-		}
-		return true;
-	}
-
-	// Validates a prefab handle: non-null and not pending deletion. Null on rejection (raised).
-	static UEntityPrefab* ResolvePrefabHandle(UEntityPrefab* Prefab)
-	{
-		if (!Prefab)
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("No prefab was provided."));
-			return nullptr;
-		}
-		if (!IsValid(Prefab))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Prefab '%s' is pending deletion or otherwise invalid."), *Prefab->GetPathName()));
-			return nullptr;
-		}
-		return Prefab;
-	}
-
-	// Validates a prefab handle and its generated class. Null on rejection (raised). A prefab whose
-	// class failed to generate has no contents and no instantiable type, and the engine's prefab
-	// paths CastChecked it, so it is refused here rather than crashed on later.
-	static UEntityPrefab* ResolvePrefab(UEntityPrefab* Prefab)
-	{
-		UEntityPrefab* Resolved = ResolvePrefabHandle(Prefab);
-		if (!Resolved)
-		{
-			return nullptr;
-		}
-		if (!Resolved->GeneratedClass)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Prefab '%s' has no generated class; it needs to be recompiled before it can be used."),
-				*Resolved->GetPathName()));
-			return nullptr;
-		}
-		return Resolved;
-	}
-
-	// Validates that an entity is a prefab instance placed in a level - the subject the reset, break and
-	// override tools act on. Null on rejection (raised).
-	//
-	// IsPrefabInstanceRoot only asks whether the entity's archetype is a prefab class default object,
-	// which is also true of a prefab template that itself derives from another prefab. Acting on one of
-	// those would rewrite the asset's own contents - BreakPrefab recreates the entity - so a template is
-	// refused. IsTemplate walks the outer chain, so the refusal holds whether or not the prefab is open
-	// in its editor, where its contents do sit in a world.
-	static verse::entity* ResolvePlacedPrefabInstance(UBaseEntity* BaseEntity)
-	{
-		verse::entity* Entity = ResolveEntity(BaseEntity);
-		if (!Entity)
-		{
-			return nullptr;
-		}
-		if (Entity->IsTemplate() || !Entity->GetWorld())
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is not placed in a level; this acts on a prefab instance in the scene, not on a "
-					"prefab's own contents."), *Entity->GetPathName()));
-			return nullptr;
-		}
-		if (!UE::SceneGraphUtil::IsPrefabInstanceRoot(Entity))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is not the root entity of a prefab instance."), *Entity->GetPathName()));
-			return nullptr;
-		}
-		return Entity;
-	}
-
-	// The nearest ancestor that is a prefab instance root, or null. Guarded like the other ancestor walks: a looping or
-	// invalid parent chain ends the search.
-	static const verse::entity* FindEnclosingInstanceRoot(const verse::entity* Entity)
-	{
-		TSet<const verse::entity*> Seen;
-		for (const verse::entity* Ancestor = Entity->GetParentNative(); IsValid(Ancestor) && !Seen.Contains(Ancestor); Ancestor = Ancestor->GetParentNative())
-		{
-			Seen.Add(Ancestor);
-			if (UE::SceneGraphInspection::GetGeneratingPrefab(Ancestor->GetClass()) != nullptr)
-			{
-				return Ancestor;
-			}
-		}
-		return nullptr;
-	}
-
-	// True when the cap can hold a chain's own source. Raises otherwise.
-	static bool ValidateMaxChainDepth(int32 MaxChainDepth)
-	{
-		if (MaxChainDepth < 1)
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("MaxChainDepth must be positive: it counts the object itself."));
-			return false;
-		}
-		return true;
-	}
-
-	static FSceneGraphPackingPackage DescribePackingPackage(IAssetRegistry& Registry, FName PackageName)
-	{
-		FSceneGraphPackingPackage Result;
-		Result.PackageName = PackageName.ToString();
-		FAssetPackageData Data;
-		if (Registry.TryGetAssetPackageData(PackageName, Data) == UE::AssetRegistry::EExists::Exists)
-		{
-			Result.RegistryDiskSize = Data.DiskSize;
-		}
-		const UPackage* Package = FindPackage(nullptr, *Result.PackageName);
-		Result.bLoaded = Package != nullptr;
-		Result.bDirty = Package && Package->IsDirty();
-		return Result;
-	}
-
-	// Adds one object of a placement's root, the entity or one of its components, to the placement's override counts.
-	static void CountRootOverrides(FSceneGraphPackingPlacement& Placement, UObject* Object)
-	{
-		FOverridableManager* Manager = FOverridableManager::TryGet();
-		if (!IsValid(Object) || Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad) || !Manager || !Manager->IsEnabled(Object))
-		{
-			++Placement.NumRootUntrackedObjects;
-			return;
-		}
-		FString State;
-		TArray<FSceneGraphOverrideEntry> Overrides;
-		UE::SceneGraphInspection::DescribeOverrides(Object, State, Overrides);
-		Placement.NumRootOverrides += UE::SceneGraphInspection::CountLeafOverrides(Overrides);
-		Placement.NumRootPlacementOverrides += UE::SceneGraphInspection::CountPlacementOverrides(Object, Overrides);
-		if (const FOverriddenPropertySet* Set = Manager->GetOverriddenProperties(Object))
-		{
-			const EOverriddenPropertyOperation Operation = Set->GetRootOverriddenPropertyNode().GetOperation();
-			Placement.NumRootWholeObjectOverrides += Operation != EOverriddenPropertyOperation::None && Operation != EOverriddenPropertyOperation::Modified ? 1 : 0;
-		}
-	}
-
-	// Returns the class a new prefab derives from, or null (raised). An omitted class means the plain entity base.
-	// The hidden flags are not in CLASS_Inherit, so a prefab of any other hidden base would itself be placeable.
-	// simulation_entity is hidden but accepted, as the editor's Simulation Prefab factory derives from it.
-	// level_entity is hidden but accepted while LevelEntity.AllowLevelEntityPrefabs is set, as the Level Prefab factory
-	// derives from it; the resulting level prefab is kept out of the class lists, so it is never placeable either.
-	static TSubclassOf<verse::entity> ResolvePrefabParentClass(TSubclassOf<UBaseEntity> ParentClass)
-	{
-		if (!ParentClass)
-		{
-			return verse::entity::StaticClass();
-		}
-		if (UE::LevelEntityStatics::bAllowLevelEntityPrefabs && ParentClass->IsChildOf<verse::level_entity>())
-		{
-			// The exemption covers the hidden base and compiled level prefabs only; a skeleton or superseded class still
-			// meets the usual refusals.
-			const bool bCurrentClass = !ParentClass->HasAnyClassFlags(CLASS_NewerVersionExists)
-				&& !GetBlueprintGraphBridge().IsClassABlueprintSkeleton(ParentClass.Get());
-			return ResolveClass<verse::entity>(ParentClass.Get(), TEXT("entity"), EClassUse::New, bCurrentClass ? ParentClass.Get() : nullptr);
-		}
-		return ResolveClass<verse::entity>(ParentClass.Get(), TEXT("entity"), EClassUse::New, verse::simulation_entity::StaticClass());
-	}
-
-	// True when the mount point (without slashes) can hold assets, which read-only ones such as /Temp cannot.
-	static bool IsWritableContentRoot(const FName MountRoot)
-	{
-		if (MountRoot.IsNone())
-		{
-			return false;
-		}
-		TArray<FString> WritableRoots;
-		FPackageName::QueryRootContentPaths(WritableRoots, /*bIncludeReadOnlyRoots=*/ false, /*bWithoutLeadingSlashes=*/ true, /*bWithoutTrailingSlashes=*/ true);
-		return WritableRoots.Contains(MountRoot.ToString());
-	}
-
-	// Returns the open level's mount without slashes, as UEFN mounts the project under its own id rather than /Game.
-	// A mount that cannot hold assets, such as /Temp for an unsaved level, falls back to Game.
-	static FString GetProjectContentRoot()
-	{
-		if (const UWorld* World = UE::SceneGraphInspection::FindEditorWorld())
-		{
-			const FName MountRoot = FPackageName::GetPackageMountPoint(World->GetPackage()->GetName());
-			if (IsWritableContentRoot(MountRoot))
-			{
-				return MountRoot.ToString();
-			}
-		}
-		return TEXT("Game");
-	}
-
-	// Builds the package name for a NEW prefab asset from a caller-supplied folder and name, checking
-	// both. Nothing may be there yet: CreateBlueprint check()-crashes on a name collision instead of
-	// failing gracefully. Empty on rejection (raised).
-	static FString MakeNewPrefabPackageName(const FString& FolderPath, const FString& AssetName)
-	{
-		if (AssetName.IsEmpty())
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("No asset name was provided."));
-			return FString();
-		}
-
-		// A separator in the name would otherwise pass as extra path nesting, so the name is checked on
-		// its own too, as the editor's own asset creation does.
-		FText NameReason;
-		if (!FName(*AssetName).IsValidObjectName(NameReason))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is not a valid asset name: %s Pass the folder in FolderPath, not in AssetName."),
-				*AssetName, *NameReason.ToString()));
-			return FString();
-		}
-
-		// A folder already rooted at a mount point is taken as-is; anything else is relative to the
-		// open level's content root, which is where a creator's assets belong.
-		FString Folder = FolderPath;
-		Folder.TrimStartAndEndInline();
-		Folder.RemoveFromEnd(TEXT("/"));
-		if (!Folder.StartsWith(TEXT("/")))
-		{
-			const FString Root = GetProjectContentRoot();
-			Folder = Folder.IsEmpty()
-				? FString::Printf(TEXT("/%s"), *Root)
-				: FString::Printf(TEXT("/%s/%s"), *Root, *Folder);
-		}
-
-		const FString PackageName = FString::Printf(TEXT("%s/%s"), *Folder, *AssetName);
-		// Checks the root itself, since IsValidLongPackageName's reason for a bad root lists every mounted root.
-		if (!IsWritableContentRoot(FPackageName::GetPackageMountPoint(PackageName)))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is not a valid asset path: it is not under a content root that can hold assets. "
-					"Pass a folder relative to '/%s', or one under another writable root."),
-				*PackageName, *GetProjectContentRoot()));
-			return FString();
-		}
-		FText Reason;
-		if (!FPackageName::IsValidLongPackageName(PackageName, /*bIncludeReadOnlyRoots=*/ false, &Reason))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is not a valid asset path: %s"), *PackageName, *Reason.ToString()));
-			return FString();
-		}
-		// Refuses folders the host keeps read-only below the mounted roots, as UEFN does for all but the open project's own.
-		if (!IAssetTools::Get().AllPassWritableFolderFilter({ Folder }))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("'%s' is not writable in this project; pass a folder relative to '/%s'."),
-				*Folder, *GetProjectContentRoot()));
-			return FString();
-		}
-
-		const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackageName, *AssetName);
-		if (FPackageName::DoesPackageExist(PackageName) || FindObject<UObject>(nullptr, *ObjectPath))
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("An asset already exists at '%s'."), *PackageName));
-			return FString();
-		}
-		return PackageName;
-	}
-}
 
 UObject* USceneGraphEditorSubsystem::ResolveToolDispatchTarget() const
 {
@@ -684,8 +46,7 @@ UObject* USceneGraphEditorSubsystem::ResolveToolDispatchTarget() const
 FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* RootEntity, const FString& NameFilter,
 	UEntityPrefab* InstanceOfPrefabFilter, bool bRecursive, int32 MaxResults) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
-	using namespace UE::SceneGraphInspection;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphEntityList Out;
 
@@ -772,8 +133,7 @@ FSceneGraphEntityList USceneGraphEditorSubsystem::ListEntities(UBaseEntity* Root
 FSceneGraphWorldTree USceneGraphEditorSubsystem::DescribeWorld(UBaseEntity* RootEntity, int32 MaxDepth, int32 MaxEntities,
 	bool bIncludeOverrides, bool bDescendIntoNestedInstances, bool bIncludeProperties, bool bIncludeSubobjects) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
-	using namespace UE::SceneGraphInspection;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphWorldTree Tree;
 
@@ -847,7 +207,7 @@ FSceneGraphWorldTree USceneGraphEditorSubsystem::DescribeWorld(UBaseEntity* Root
 
 TArray<FSceneGraphEntityComponentInfo> USceneGraphEditorSubsystem::GetComponents(UBaseEntity* Entity) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	TArray<FSceneGraphEntityComponentInfo> Out;
 
@@ -867,12 +227,12 @@ TArray<FSceneGraphEntityComponentInfo> USceneGraphEditorSubsystem::GetComponents
 
 FSceneGraphClassList USceneGraphEditorSubsystem::ListEntityClasses(const FString& NameFilter, int32 MaxResults) const
 {
-	return UE::SceneGraphEditorSubsystem::Private::ListSceneGraphClasses(verse::entity::StaticClass(), NameFilter, MaxResults);
+	return UE::SceneGraphScripting::ListSceneGraphClasses(verse::entity::StaticClass(), NameFilter, MaxResults);
 }
 
 FSceneGraphClassList USceneGraphEditorSubsystem::ListComponentClasses(const FString& NameFilter, int32 MaxResults) const
 {
-	return UE::SceneGraphEditorSubsystem::Private::ListSceneGraphClasses(verse::component::StaticClass(), NameFilter, MaxResults);
+	return UE::SceneGraphScripting::ListSceneGraphClasses(verse::component::StaticClass(), NameFilter, MaxResults);
 }
 
 FSceneGraphEntityInfo USceneGraphEditorSubsystem::CreateEntity(
@@ -881,7 +241,7 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 	const FString& Name,
 	UBaseEntity* ParentEntity)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphEntityInfo Out;
 
@@ -960,7 +320,7 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 
 FSceneGraphEntityComponentInfo USceneGraphEditorSubsystem::AddComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphEntityComponentInfo Out;
 
@@ -1000,7 +360,7 @@ FSceneGraphEntityComponentInfo USceneGraphEditorSubsystem::AddComponent(UBaseEnt
 
 void USceneGraphEditorSubsystem::DeleteEntity(UBaseEntity* Entity)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
 	if (!VerseEntity)
@@ -1082,7 +442,7 @@ void USceneGraphEditorSubsystem::DeleteEntity(UBaseEntity* Entity)
 
 void USceneGraphEditorSubsystem::RemoveComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
 	if (!VerseEntity)
@@ -1114,7 +474,7 @@ void USceneGraphEditorSubsystem::RemoveComponent(UBaseEntity* Entity, TSubclassO
 
 FTransform USceneGraphEditorSubsystem::GetEntityTransform(UBaseEntity* Entity) const
 {
-	verse::entity* VerseEntity = UE::SceneGraphEditorSubsystem::Private::ResolveEditableEntity(Entity);
+	verse::entity* VerseEntity = UE::SceneGraphScripting::ResolveEditableEntity(Entity);
 	if (!VerseEntity)
 	{
 		return FTransform::Identity;
@@ -1125,7 +485,7 @@ FTransform USceneGraphEditorSubsystem::GetEntityTransform(UBaseEntity* Entity) c
 FSceneGraphEntityBounds USceneGraphEditorSubsystem::GetEntityBounds(UBaseEntity* Entity, bool bIncludeDescendants,
 	bool bIncludeTransformLocations) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphEntityBounds Out;
 	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
@@ -1154,7 +514,7 @@ FSceneGraphEntityBounds USceneGraphEditorSubsystem::GetEntityBounds(UBaseEntity*
 
 void USceneGraphEditorSubsystem::SetEntityTransform(UBaseEntity* Entity, const FTransform& Transform)
 {
-	verse::entity* VerseEntity = UE::SceneGraphEditorSubsystem::Private::ResolveEditableEntity(Entity);
+	verse::entity* VerseEntity = UE::SceneGraphScripting::ResolveEditableEntity(Entity);
 	if (!VerseEntity)
 	{
 		return;
@@ -1167,7 +527,7 @@ void USceneGraphEditorSubsystem::SetEntityTransform(UBaseEntity* Entity, const F
 
 FSceneGraphEntityInfo USceneGraphEditorSubsystem::ReparentEntity(UBaseEntity* Entity, UBaseEntity* NewParent)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphEntityInfo Out;
 
@@ -1300,7 +660,7 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::ReparentEntity(UBaseEntity* En
 
 FSceneGraphEntityInfo USceneGraphEditorSubsystem::RenameEntity(UBaseEntity* Entity, const FString& NewName)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphEntityInfo Out;
 
@@ -1398,7 +758,7 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::RenameEntity(UBaseEntity* Enti
 FSceneGraphPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(
 	const FString& FolderPath, const FString& AssetName, TSubclassOf<UBaseEntity> ParentClass)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphPrefabInfo Out;
 	if (!ValidateNoPlaySession())
@@ -1431,7 +791,7 @@ FSceneGraphPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(
 FSceneGraphPrefabConversion USceneGraphEditorSubsystem::CreatePrefabFromEntities(
 	const TArray<UBaseEntity*>& Entities, const FString& FolderPath, const FString& AssetName)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphPrefabConversion Out;
 	if (!ValidateNoPlaySession())
@@ -1504,7 +864,7 @@ FSceneGraphPrefabConversion USceneGraphEditorSubsystem::CreatePrefabFromEntities
 
 FSceneGraphPrefabList USceneGraphEditorSubsystem::ListPrefabs(const FString& NameFilter, int32 MaxResults) const
 {
-	using namespace UE::SceneGraphInspection;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphPrefabList Result;
 	IAssetRegistry& Registry = IAssetRegistry::GetChecked();
@@ -1544,7 +904,7 @@ FSceneGraphPrefabList USceneGraphEditorSubsystem::ListPrefabs(const FString& Nam
 
 FSceneGraphPrefabInfo USceneGraphEditorSubsystem::GetPrefab(UEntityPrefab* Prefab) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	UEntityPrefab* Resolved = ResolvePrefab(Prefab);
 	return Resolved ? MakePrefabInfo(Resolved) : FSceneGraphPrefabInfo();
@@ -1552,7 +912,7 @@ FSceneGraphPrefabInfo USceneGraphEditorSubsystem::GetPrefab(UEntityPrefab* Prefa
 
 FSceneGraphPrefabInfo USceneGraphEditorSubsystem::GetPrefabForEntity(UBaseEntity* Entity) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphPrefabInfo Out;
 	verse::entity* VerseEntity = ResolveEntity(Entity);
@@ -1579,8 +939,7 @@ FSceneGraphPrefabInfo USceneGraphEditorSubsystem::GetPrefabForEntity(UBaseEntity
 FSceneGraphPrefabDescription USceneGraphEditorSubsystem::DescribePrefab(UEntityPrefab* Prefab, int32 MaxDepth, int32 MaxEntities,
 	bool bIncludeOverrides, bool bDescendIntoNestedInstances, bool bIncludeProperties, bool bIncludeSubobjects) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
-	using namespace UE::SceneGraphInspection;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphPrefabDescription Description;
 
@@ -1631,7 +990,7 @@ FSceneGraphPrefabDescription USceneGraphEditorSubsystem::DescribePrefab(UEntityP
 
 void USceneGraphEditorSubsystem::ApplyPrefabEdits(UEntityPrefab* Prefab)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	if (!ValidateNoPlaySession())
 	{
@@ -1670,7 +1029,7 @@ void USceneGraphEditorSubsystem::ApplyPrefabEdits(UEntityPrefab* Prefab)
 
 void USceneGraphEditorSubsystem::ResetPrefabInstance(UBaseEntity* Entity)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	if (!ValidateNoPlaySession())
 	{
@@ -1694,7 +1053,7 @@ void USceneGraphEditorSubsystem::ResetPrefabInstance(UBaseEntity* Entity)
 
 FSceneGraphEntityInfo USceneGraphEditorSubsystem::BreakPrefabInstance(UBaseEntity* Entity)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphEntityInfo Out;
 	if (!ValidateNoPlaySession())
@@ -1727,7 +1086,7 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::BreakPrefabInstance(UBaseEntit
 
 FSceneGraphEntityInfo USceneGraphEditorSubsystem::ReplaceEntity(UBaseEntity* Entity, TSubclassOf<UBaseEntity> NewClass)
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphEntityInfo Out;
 	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
@@ -1787,8 +1146,7 @@ FSceneGraphEntityInfo USceneGraphEditorSubsystem::ReplaceEntity(UBaseEntity* Ent
 
 FSceneGraphOverrideList USceneGraphEditorSubsystem::GetPrefabOverrides(UBaseEntity* Entity, int32 MaxResults) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
-	using namespace UE::SceneGraphInspection;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphOverrideList Out;
 	verse::entity* Instance = ResolvePlacedPrefabInstance(Entity);
@@ -1837,8 +1195,7 @@ FSceneGraphOverrideList USceneGraphEditorSubsystem::GetPrefabOverrides(UBaseEnti
 FSceneGraphArchetypeReport USceneGraphEditorSubsystem::DescribeArchetypeChain(UObject* Object, int32 MaxChainDepth, bool bIncludeOverrides,
 	bool bIncludeProperties) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
-	using namespace UE::SceneGraphInspection;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphArchetypeReport Report;
 	if (!Object)
@@ -1880,8 +1237,7 @@ FSceneGraphArchetypeReport USceneGraphEditorSubsystem::DescribeArchetypeChain(UO
 FSceneGraphArchetypeReport USceneGraphEditorSubsystem::DescribeArchetypeGraph(UBaseEntity* RootEntity, int32 MaxEntities, int32 MaxObjects,
 	int32 MaxChainDepth, bool bIncludeComponents, bool bIncludeSubobjects, bool bIncludeOverrides, bool bIncludeProperties) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
-	using namespace UE::SceneGraphInspection;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphArchetypeReport Report;
 	if (!ValidateMaxChainDepth(MaxChainDepth))
@@ -1925,8 +1281,7 @@ FSceneGraphArchetypeReport USceneGraphEditorSubsystem::DescribeArchetypeGraph(UB
 
 FSceneGraphPrefabPackingContext USceneGraphEditorSubsystem::DescribePrefabPackingContext(UEntityPrefab* Prefab, int32 MaxResults) const
 {
-	using namespace UE::SceneGraphEditorSubsystem::Private;
-	using namespace UE::SceneGraphInspection;
+	using namespace UE::SceneGraphScripting;
 
 	FSceneGraphPrefabPackingContext Context;
 	UEntityPrefab* Resolved = ResolvePrefab(Prefab);

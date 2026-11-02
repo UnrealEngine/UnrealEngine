@@ -13,7 +13,10 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
-#include "SceneGraph/SceneGraphInspectionUtil.h"
+#include "SceneGraph/SceneGraphScripting.h"
+#include "SceneGraph/SceneGraphScriptingArchetypes.h"
+#include "SceneGraph/SceneGraphScriptingOverrides.h"
+#include "SceneGraph/SceneGraphScriptingVerseAccess.h"
 #include "SceneGraphUtil.h"
 #include "SimulationEntity.h"
 #include "SphereLightEntityComponent.h"
@@ -80,7 +83,7 @@ BEGIN_DEFINE_SPEC(
 
 	ULevel* GetEditorPersistentLevel()
 	{
-		UWorld* World = UE::SceneGraphInspection::FindEditorWorld();
+		UWorld* World = UE::SceneGraphScripting::FindEditorWorld();
 		return World ? World->PersistentLevel : nullptr;
 	}
 
@@ -1807,7 +1810,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			UObject* ObjectA = NewObject<USceneGraphEditorSubsystemTestSubobject>();
 			UObject* ObjectB = NewObject<USceneGraphEditorSubsystemTestSubobject>();
 			FSceneGraphArchetypeReport Report;
-			UE::SceneGraphInspection::FArchetypeGraphBuilder Builder{ Report, 100, 64, true, false };
+			UE::SceneGraphScripting::FArchetypeGraphBuilder Builder{ Report, 100, 64, true, false };
 			Builder.AddSource(ObjectA, nullptr, ESceneGraphArchetypeSourceRole::Object);
 			Builder.AddSource(ObjectB, nullptr, ESceneGraphArchetypeSourceRole::Object);
 			Builder.Finish();
@@ -1829,7 +1832,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 		{
 			UObject* Object = NewObject<USceneGraphEditorSubsystemTestSubobject>();
 			FSceneGraphArchetypeReport Capped;
-			UE::SceneGraphInspection::FArchetypeGraphBuilder CapBuilder{ Capped, 1, 64, false, false };
+			UE::SceneGraphScripting::FArchetypeGraphBuilder CapBuilder{ Capped, 1, 64, false, false };
 			CapBuilder.AddSource(Object, nullptr, ESceneGraphArchetypeSourceRole::Object);
 			CapBuilder.Finish();
 			TestEqual(TEXT("One record is kept"), Capped.Objects.Num(), 1);
@@ -1840,7 +1843,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TestTrue(TEXT("The cap is reported"), Capped.bTruncated);
 
 			FSceneGraphArchetypeReport Cyclic;
-			UE::SceneGraphInspection::FArchetypeGraphBuilder CycleBuilder{ Cyclic, 100, 64, false, false };
+			UE::SceneGraphScripting::FArchetypeGraphBuilder CycleBuilder{ Cyclic, 100, 64, false, false };
 			// A corrupt edge in the builder's own snapshot; the object is never touched.
 			const int32 ObjectId = CycleBuilder.Intern(Object);
 			CycleBuilder.Archetypes[ObjectId] = Object;
@@ -1864,16 +1867,16 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			Intermediate.PropertyPath = ::Verse::Names::VersePropToUEFName(TEXT("GlobalTransformInternal")).ToString();
 			Intermediate.bIntermediate = true;
 			TestEqual(TEXT("Only the leaf local transform entry counts"),
-				UE::SceneGraphInspection::CountPlacementOverrides(verse::transform_component::StaticClass()->GetDefaultObject(), Entries), 1);
+				UE::SceneGraphScripting::CountPlacementOverrides(verse::transform_component::StaticClass()->GetDefaultObject(), Entries), 1);
 			TestEqual(TEXT("The same paths on another object are not placement"),
-				UE::SceneGraphInspection::CountPlacementOverrides(NewObject<USceneGraphEditorSubsystemTestSubobject>(), Entries), 0);
+				UE::SceneGraphScripting::CountPlacementOverrides(NewObject<USceneGraphEditorSubsystemTestSubobject>(), Entries), 0);
 		});
 
 		It(TEXT("Adds nothing for a zero entity budget and says so"), [this]()
 		{
 			verse::entity* Root = NewObject<verse::entity>();
 			FSceneGraphArchetypeReport Report;
-			UE::SceneGraphInspection::BuildArchetypeGraph({ Root }, Report, /*MaxEntities=*/ 0, /*MaxObjects=*/ 10, /*MaxChainDepth=*/ 64,
+			UE::SceneGraphScripting::BuildArchetypeGraph({ Root }, Report, /*MaxEntities=*/ 0, /*MaxObjects=*/ 10, /*MaxChainDepth=*/ 64,
 				/*bIncludeComponents=*/ true, /*bIncludeSubobjects=*/ false, /*bIncludeOverrides=*/ false, /*bIncludeProperties=*/ false);
 			TestTrue(TEXT("No source is added"), Report.Sources.IsEmpty());
 			TestTrue(TEXT("The omission is reported"), Report.bTruncated);
@@ -1947,7 +1950,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			FSceneGraphVerseAccess StoredAccess;
 			FSceneGraphFieldAccessInfo Access;
 			bool bDeclaredHere = true;
-			UE::SceneGraphInspection::DescribeFieldAccess(Object, StoredAccess, bDeclaredHere, Access);
+			UE::SceneGraphScripting::DescribeFieldAccess(Object, StoredAccess, bDeclaredHere, Access);
 			TestFalse(TEXT("The field presence is inherited"), bDeclaredHere);
 			TestTrue(TEXT("Inherited field access resolves"), Access.bResolved);
 			TestFalse(TEXT("Inherited public access is not a local edit"), Access.bHasInvalidLocalAccessOverride);
@@ -1955,28 +1958,28 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			TestEqual(TEXT("The declaration is the archetype"), Access.DeclaringObjectPath, Object->GetArchetype()->GetPathName());
 
 			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Object, FVerseAccessSpecifier(EVerseAccessLevel::Private));
-			UE::SceneGraphInspection::DescribeFieldAccess(Object, StoredAccess, bDeclaredHere, Access);
+			UE::SceneGraphScripting::DescribeFieldAccess(Object, StoredAccess, bDeclaredHere, Access);
 			TestTrue(TEXT("A changed inherited access value is diagnosed"), Access.bHasInvalidLocalAccessOverride);
 			TestEqual(TEXT("The ignored local access leaves the effective access"), Access.EffectiveReadAccess.Level, FString(TEXT("public")));
 
 			UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Object, FVerseAccessSpecifier(EVerseAccessLevel::Public));
 			Set->GetRootOverriddenPropertyNode().SetOperation(EOverriddenPropertyOperation::Replace);
-			UE::SceneGraphInspection::DescribeFieldAccess(Object, StoredAccess, bDeclaredHere, Access);
+			UE::SceneGraphScripting::DescribeFieldAccess(Object, StoredAccess, bDeclaredHere, Access);
 			TestFalse(TEXT("A whole-object replacement alone is not an access edit"), Access.bHasInvalidLocalAccessOverride);
 
 			TArray<FSceneGraphPropertyValue> Properties;
-			UE::SceneGraphInspection::DescribeProperties(Object, UObject::StaticClass(), Properties);
+			UE::SceneGraphScripting::DescribeProperties(Object, UObject::StaticClass(), Properties);
 			const FSceneGraphPropertyValue* Value = Properties.FindByPredicate([](const FSceneGraphPropertyValue& Entry) { return Entry.RawName == TEXT("TestValue"); });
 			if (TestNotNull(TEXT("The fixture property is inspectable"), Value))
 			{
 				TestTrue(TEXT("A whole-object Replace overrides a property without a child entry"), Value->bOverrideStateKnown && Value->bOverridden);
 				TestEqual(TEXT("The effective operation is kept"), Value->OverrideOperation, FString(TEXT("Replace")));
 			}
-			TestEqual(TEXT("The root replacement is inspectable"), UE::SceneGraphInspection::GetRootOverrideOperation(Object), FString(TEXT("Replace")));
+			TestEqual(TEXT("The root replacement is inspectable"), UE::SceneGraphScripting::GetRootOverrideOperation(Object), FString(TEXT("Replace")));
 
 			Manager.Disable(Object);
 			Properties.Reset();
-			UE::SceneGraphInspection::DescribeProperties(Object, UObject::StaticClass(), Properties);
+			UE::SceneGraphScripting::DescribeProperties(Object, UObject::StaticClass(), Properties);
 			TestTrue(TEXT("Untracked is explicit, not a known false override"),
 				!Properties.IsEmpty() && !Properties[0].bOverrideStateKnown && Properties[0].OverrideOperation == TEXT("NotTracked"));
 		});
@@ -1997,13 +2000,13 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			UObject* Wrapper = NewObject<USceneGraphEditorSubsystemTestSubobject>(Transform);
 			UObject* NestedWrapper = NewObject<USceneGraphEditorSubsystemTestSubobject>(Wrapper);
 
-			UE::SceneGraphInspection::FWalkOptions Options;
+			UE::SceneGraphScripting::FWalkOptions Options;
 			Options.bDescendIntoNestedInstances = true;
 			Options.bIncludeProperties = true;
 			Options.bIncludeSubobjects = true;
 			TArray<FSceneGraphEntityDescription> Entities;
-			UE::SceneGraphInspection::FWalkCounters Counters;
-			UE::SceneGraphInspection::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Entities, Counters);
+			UE::SceneGraphScripting::FWalkCounters Counters;
+			UE::SceneGraphScripting::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Entities, Counters);
 			if (!TestEqual(TEXT("The tree is the root and the child"), Entities.Num(), 2))
 			{
 				return;
@@ -2028,7 +2031,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			Entities.Reset();
 			Counters = {};
 			Options.MaxDepth = 0;
-			UE::SceneGraphInspection::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Entities, Counters);
+			UE::SceneGraphScripting::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Entities, Counters);
 			TestTrue(TEXT("A depth limit is marked on the entity, not as truncation"),
 				Entities.Num() == 1 && Entities[0].ChildrenOmitted == ESceneGraphChildrenOmission::MaxDepth && !Counters.bTruncated);
 
@@ -2036,14 +2039,14 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			Counters = {};
 			Options.MaxDepth = -1;
 			Options.MaxEntities = 0;
-			UE::SceneGraphInspection::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Entities, Counters);
+			UE::SceneGraphScripting::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, Entities, Counters);
 			TestTrue(TEXT("A zero entity budget returns nothing and says so"), Entities.IsEmpty() && Counters.bTruncated);
 
-			UE::SceneGraphInspection::FLevelRoot Selected;
-			TestTrue(TEXT("An attached descendant belongs to its root"), UE::SceneGraphInspection::ResolveEditorSubtree({ { nullptr, Root } }, Child, Selected));
-			TestFalse(TEXT("A detached entity is outside every root"), UE::SceneGraphInspection::ResolveEditorSubtree({}, Root, Selected));
+			UE::SceneGraphScripting::FLevelRoot Selected;
+			TestTrue(TEXT("An attached descendant belongs to its root"), UE::SceneGraphScripting::ResolveEditorSubtree({ { nullptr, Root } }, Child, Selected));
+			TestFalse(TEXT("A detached entity is outside every root"), UE::SceneGraphScripting::ResolveEditorSubtree({}, Root, Selected));
 			TestFalse(TEXT("A class default object is not an editor root"),
-				UE::SceneGraphInspection::ResolveEditorSubtree({ { nullptr, Root } }, verse::entity::StaticClass()->GetDefaultObject<verse::entity>(), Selected));
+				UE::SceneGraphScripting::ResolveEditorSubtree({ { nullptr, Root } }, verse::entity::StaticClass()->GetDefaultObject<verse::entity>(), Selected));
 		});
 
 		It(TEXT("Counts placements under a selected root but not a prefab's own default object"), [this]()
@@ -2064,7 +2067,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			int32 Instances = 0;
 			TSet<const UEntityPrefab*> DistinctPrefabs;
 			TArray<ESceneGraphCoverageGap> Gaps;
-			UE::SceneGraphInspection::CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, Gaps);
+			UE::SceneGraphScripting::CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, Gaps);
 			TestTrue(TEXT("A selected leaf placement is one instance of one prefab"), Instances == 1 && DistinctPrefabs.Num() == 1);
 
 			verse::entity* NestedPlacement = NewObject<verse::entity>(Placement, FixtureClass);
@@ -2075,18 +2078,18 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			}
 			Entities = Components = Instances = 0;
 			DistinctPrefabs.Reset();
-			UE::SceneGraphInspection::CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, Gaps);
+			UE::SceneGraphScripting::CountSubtree(Placement, Entities, Components, Instances, &DistinctPrefabs, Gaps);
 			TestEqual(TEXT("The selected root and the nested placement both count"), Instances, 2);
 			TestEqual(TEXT("One prefab is instanced"), DistinctPrefabs.Num(), 1);
 			Entities = Components = Instances = 0;
-			UE::SceneGraphInspection::CountSubtree(FixtureClass->GetDefaultObject<verse::entity>(), Entities, Components, Instances, nullptr, Gaps);
+			UE::SceneGraphScripting::CountSubtree(FixtureClass->GetDefaultObject<verse::entity>(), Entities, Components, Instances, nullptr, Gaps);
 			TestEqual(TEXT("A prefab's own default object is not a placement"), Instances, 0);
 
-			UE::SceneGraphInspection::FWalkOptions Options;
+			UE::SceneGraphScripting::FWalkOptions Options;
 			Options.bWorld = true;
 			TArray<FSceneGraphEntityDescription> Described;
-			UE::SceneGraphInspection::FWalkCounters Counters;
-			UE::SceneGraphInspection::WalkEntityTree(Placement, nullptr, {}, Placement->GetPackage(), Options, Described, Counters);
+			UE::SceneGraphScripting::FWalkCounters Counters;
+			UE::SceneGraphScripting::WalkEntityTree(Placement, nullptr, {}, Placement->GetPackage(), Options, Described, Counters);
 			TestTrue(TEXT("Nested contents are left out and marked on the nested root"),
 				Described.Num() == 2 && Described[1].ChildrenOmitted == ESceneGraphChildrenOmission::NestedPrefabInstance);
 			TestEqual(TEXT("The selected root counts as a placement too"), Counters.NumPrefabInstanceRoots, 2);

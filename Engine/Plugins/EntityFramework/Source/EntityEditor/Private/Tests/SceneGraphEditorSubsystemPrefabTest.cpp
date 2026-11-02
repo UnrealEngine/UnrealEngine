@@ -13,7 +13,8 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
-#include "SceneGraph/SceneGraphInspectionUtil.h"
+#include "SceneGraph/SceneGraphScripting.h"
+#include "SceneGraph/SceneGraphScriptingPrefabs.h"
 #include "SimulationEntity.h" // verse::simulation_entity: hidden, yet an offered prefab base
 #include "SphereLightEntityComponent.h"
 #include "SVerseClassCombo.h"  // FVerseClassComboEntry, the entity type registry's list entries
@@ -1979,7 +1980,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			auto Metadata = [&Created](const FAssetData& Data)
 			{
 				FSceneGraphPrefabDescription PrefabDescription;
-				UE::SceneGraphInspection::ReadPrefabVerseData(Created.Prefab, Data, PrefabDescription);
+				UE::SceneGraphScripting::ReadPrefabVerseData(Created.Prefab, Data, PrefabDescription);
 				return PrefabDescription;
 			};
 			auto AssetWithTags = [](FAssetDataTagMap Tags)
@@ -2026,16 +2027,16 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			{
 				return;
 			}
-			UE::SceneGraphInspection::FWalkOptions Options;
+			UE::SceneGraphScripting::FWalkOptions Options;
 			Options.MaxDepth = 0;
 			FSceneGraphPrefabDescription DepthLimited;
 			DepthLimited.Prefab.Prefab = Created.Prefab;
 			DepthLimited.NumEntitiesExpanded = 2;
-			UE::SceneGraphInspection::FWalkCounters Counters;
-			UE::SceneGraphInspection::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, DepthLimited.Entities, Counters);
+			UE::SceneGraphScripting::FWalkCounters Counters;
+			UE::SceneGraphScripting::WalkEntityTree(Root, nullptr, {}, Root->GetPackage(), Options, DepthLimited.Entities, Counters);
 			DepthLimited.NumEntitiesReturned = DepthLimited.Entities.Num();
-			UE::SceneGraphInspection::AppendCoverageGaps(DepthLimited.CoverageGaps, Counters.CoverageGaps);
-			UE::SceneGraphInspection::LintPrefabDescription(Created.Prefab, DepthLimited);
+			UE::SceneGraphScripting::AppendCoverageGaps(DepthLimited.CoverageGaps, Counters.CoverageGaps);
+			UE::SceneGraphScripting::LintPrefabDescription(Created.Prefab, DepthLimited);
 			TestTrue(TEXT("A depth-limited walk discloses partial findings"), HasPartialFinding(DepthLimited));
 
 			// Nested contents omitted: a placement of the prefab inside another placement of it, walked as a world.
@@ -2053,10 +2054,10 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			FSceneGraphPrefabDescription NestedLimited;
 			NestedLimited.Prefab.Prefab = Created.Prefab;
 			NestedLimited.NumEntitiesExpanded = 3;
-			UE::SceneGraphInspection::WalkEntityTree(Placement, nullptr, {}, Placement->GetPackage(), Options, NestedLimited.Entities, Counters);
+			UE::SceneGraphScripting::WalkEntityTree(Placement, nullptr, {}, Placement->GetPackage(), Options, NestedLimited.Entities, Counters);
 			NestedLimited.NumEntitiesReturned = NestedLimited.Entities.Num();
-			UE::SceneGraphInspection::AppendCoverageGaps(NestedLimited.CoverageGaps, Counters.CoverageGaps);
-			UE::SceneGraphInspection::LintPrefabDescription(Created.Prefab, NestedLimited);
+			UE::SceneGraphScripting::AppendCoverageGaps(NestedLimited.CoverageGaps, Counters.CoverageGaps);
+			UE::SceneGraphScripting::LintPrefabDescription(Created.Prefab, NestedLimited);
 			TestTrue(TEXT("A walk that skipped nested contents discloses partial findings"), HasPartialFinding(NestedLimited));
 		});
 	});
