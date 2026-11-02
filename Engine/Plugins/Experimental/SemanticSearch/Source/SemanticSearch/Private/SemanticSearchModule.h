@@ -5,6 +5,8 @@
 #include "ISemanticSearchModule.h"
 
 #include "AssetVisibilityFilter.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
@@ -15,7 +17,6 @@
 #include "Templates/UniquePtr.h"
 #include "AssetRegistry/AssetData.h"
 #include "IO/IoHash.h"
-#include "Tasks/Task.h"
 #include "TimerManager.h"
 
 #include <atomic>
@@ -27,6 +28,9 @@ DECLARE_LOG_CATEGORY_EXTERN(LogSemanticSearch, Log, All);
 
 namespace UE::SemanticSearch::Private
 {
+
+enum class EIndexingMode : uint8;
+struct FIndexingRequest;
 
 class FSemanticSearchModule : public ISemanticSearchModule
 {
@@ -49,6 +53,9 @@ public:
 	}
 	virtual void IndexAsset(const FAssetData& AssetData) override;
 	virtual void IndexAssets(TConstArrayView<FAssetData> Assets) override;
+	virtual void IndexUnindexedAssets() override;
+	virtual void RetryFailedAssets() override;
+	virtual int32 GetRetryableFailedCount() override;
 	virtual FSemanticSearchIndexStats GetIndexStats() const override;
 	virtual void SwitchIndexType(ESemanticSearchIndexType NewType) override;
 	virtual void IndexAllAssets(bool bForceBuild = false) override;
@@ -78,9 +85,6 @@ private:
 
 	void MarkVisibilityFilterStale() { bVisibilityFilterStale = true; }
 
-	/** The rest of IndexAllAssets, run on the game thread once its asset filter pass has finished. */
-	void IndexFilteredAssets(TArray<FAssetData>&& AssetsToIndex, bool bForceBuild, bool bBuildOnMiss);
-
 	void SwitchToFlatIndex();
 	void SwitchToQuantizedIndex( ESemanticSearchIndexType NewType, bool bForceTrain = false, 
 		bool bFailIfNoCodebook = false, bool bForceBuild = true);
@@ -93,10 +97,13 @@ private:
 	 *  Other targets reset to Flat and persist that preference. Caller clears LoadedPackageHashes. */
 	void RebuildVectorIndexForProvider(int32 NewDimension);
 
-	/** Dispatch a filtered batch to the processor manager (flat or quantized). Extracted from IndexAllAssets
-	 *  so the async failed-set filter can call it after the IsFailedAsync callback fires. */
-	void IndexAssetsBatch(TArray<FAssetData> AssetsToIndex, bool bBuildOnMiss);
+	/** Transfer filtered saved assets to a worker for bounded DDC batch submission. */
+	void IndexAssetsBatch(TArray<FAssetData>&& AssetsToIndex, bool bBuildOnMiss);
 
+	void StartIndexingPreparation(EIndexingMode Mode, bool bBuildOnMiss = true, bool bSkipFailed = true);
+	void SubmitPreparedIndexing();
+	void CancelIndexingPreparation();
+	void ReleaseIndexingRequest();
 	void OnAssetAdded(const FAssetData& AssetData);
 	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
 	void OnPackageSavedDeferred(FName PackageName, FIoHash ExpectedHash, int32 RetryCount);
@@ -114,6 +121,7 @@ private:
 	void DismissProgressNotification();
 	void ResetProgressState();
 	void SaveIndex();
+	FGraphEventRef SavePreparationTask;
 
 	static FString GetSavedIndexPath();
 	static FString GetPreProcessorFailedPath();
@@ -131,7 +139,6 @@ private:
 	FDelegateHandle AssetRenamedDelegateHandle;
 	FDelegateHandle AssetRemovedDelegateHandle;
 	FDelegateHandle FilesLoadedDelegateHandle;
-	FDelegateHandle PreExitDelegateHandle;
 
 	TSharedPtr<const FAssetVisibilityFilter> VisibilityFilter;
 	/** Defer Content Browser subscriptions until visibility rules are first requested. */
@@ -140,6 +147,14 @@ private:
 	uint32 VisibilityFilterAliasesRevision = 0;
 	/** Permission lists whose OnFilterChanged marks VisibilityFilter stale. */
 	TArray<TPair<TWeakPtr<FPathPermissionList>, FDelegateHandle>> VisibilityListSubscriptions;
+
+	/** Push the indexed folders and visibility rules to the index if they changed since the last push. */
+	void UpdateRetryScope();
+	/** Scope last pushed to FHybridSearchIndex::SetRetryScope. */
+	TArray<FString> RetryScopeIndexedPaths;
+	TSharedPtr<const FAssetVisibilityFilter> RetryScopeVisibility;
+	double NextRetryScopeUpdateTime = 0.0;
+	static constexpr double RetryScopeUpdateIntervalSeconds = 1.0;
 
 	FProgressNotificationHandle ProgressHandle;
 	FProgressNotificationHandle TrainingProgressHandle;
@@ -150,9 +165,6 @@ private:
 	/** Pre-processor failures (permanent). Progress chip shows this under "Errors" separately. */
 	int32 IndexingPreProcessorFailed = 0;
 	uint32 IndexingEpoch = 0;
-	/** Incremented by IndexAllAssets, CancelIndexing and shutdown so a background filter pass can tell it is stale. */
-	uint32 IndexAllAssetsPass = 0;
-	UE::Tasks::FTask IndexAllAssetsFilterTask;
 	FTimerHandle DismissTimerHandle;
 	FTimerHandle ProgressUpdateTimerHandle;
 	FTimerHandle PeriodicSaveTimerHandle;
@@ -174,6 +186,11 @@ private:
 	TMap<int64, FIoHash> LoadedPackageHashes;
 	TMap<FName, FTimerHandle> PendingPackageSavedTimers;
 	bool bFilesLoaded = false;
+
+	TSharedPtr<FIndexingRequest, ESPMode::ThreadSafe> IndexingRequest;
+	FGraphEventArray IndexingPreparationTasks;
+	/** Stays true throughout background preparation and submission. Any thread. */
+	std::atomic<bool> bPreparingIndexing{false};
 
 	/** Tracks whether a batch indexing operation is in flight (thread-safe, Slate-independent). */
 	std::atomic<bool> bIndexingInProgress{false};

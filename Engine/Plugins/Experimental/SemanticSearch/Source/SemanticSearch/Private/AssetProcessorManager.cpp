@@ -5,18 +5,26 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/Async.h"
 #include "ISemanticSearchModule.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SemanticSearchDerivedDataBuilder.h"
+#include "DerivedDataRequestTypes.h"
 #include "SemanticSearchModule.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/NameTypes.h"
 
 #include <atomic>
 
 namespace UE::SemanticSearch
 {
+	// Bounds DDC request sizes to avoid Zen timeouts. Does not bound memory: each batch's entries
+	// stay alive until all of its DDC responses arrive.
+	constexpr int32 MaxDDCBatchSize = 5000;
+
 	using namespace UE::DerivedData;
 	FAssetProcessorManager& FAssetProcessorManager::Get()
 	{
@@ -65,6 +73,7 @@ namespace UE::SemanticSearch
 
 	TArray<TPair<UClass*, bool>> FAssetProcessorManager::GetSupportedRootClasses() const
 	{
+		check(IsInGameThread());
 		TArray<TPair<UClass*, bool>> Out;
 		FReadScopeLock ReadLock(AssetTypeToProcessorLock);
 		Out.Reserve(AssetTypeToProcessor.Num());
@@ -90,10 +99,12 @@ namespace UE::SemanticSearch
 
 	void FAssetProcessorManager::GetSupportedAssetCountAsync(TUniqueFunction<void(int32)>&& OnComplete) const
 	{
+		check(IsInGameThread());
+		TArray<FString> IndexedPaths = ISemanticSearchModule::GetIndexedPaths();
 		AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask,
-			[this, OnComplete = MoveTemp(OnComplete)]() mutable
+			[this, IndexedPaths = MoveTemp(IndexedPaths), OnComplete = MoveTemp(OnComplete)]() mutable
 			{
-				const int32 Count = ComputeSupportedAssetCount();
+				const int32 Count = ComputeSupportedAssetCount(IndexedPaths);
 				AsyncTask(ENamedThreads::GameThread, [Count, OnComplete = MoveTemp(OnComplete)]() mutable
 				{
 					OnComplete(Count);
@@ -103,17 +114,13 @@ namespace UE::SemanticSearch
 
 	void FAssetProcessorManager::ClearBuildCache()
 	{
-		BuildsJobs.Empty();
+		CancelAllTasks();
 	}
 
 	void FAssetProcessorManager::SetSlowPathMode(ESlowPathMode InMode)
 	{
+		check(IsInGameThread());
 		SlowPathMode = InMode;
-	}
-
-	ESlowPathMode FAssetProcessorManager::GetSlowPathMode() const
-	{
-		return SlowPathMode;
 	}
 
 	FARFilter FAssetProcessorManager::MakeSupportedAssetFilter() const
@@ -142,7 +149,7 @@ namespace UE::SemanticSearch
 		return Filter;
 	}
 
-	int32 FAssetProcessorManager::ComputeSupportedAssetCount() const
+	int32 FAssetProcessorManager::ComputeSupportedAssetCount(TConstArrayView<FString> IndexedPaths) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch::ComputeSupportedAssetCount);
 
@@ -154,9 +161,10 @@ namespace UE::SemanticSearch
 
 		int32 Total = 0;
 		IAssetRegistry::GetChecked().EnumerateAssets(Filter,
-			[&Total](const FAssetData& Asset)
+			[&Total, IndexedPaths](const FAssetData& Asset)
 			{
-				if (!Asset.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(Asset))
+				const FNameBuilder PackageName(Asset.PackageName);
+				if (!Asset.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(PackageName.ToView(), IndexedPaths))
 				{
 					++Total;
 				}
@@ -166,19 +174,122 @@ namespace UE::SemanticSearch
 		return Total;
 	}
 
-	void FAssetProcessorManager::CancelAllTasks()
+	FAssetIndexingContext FAssetProcessorManager::CaptureIndexingContext() const
 	{
-		BuildsJobs.ForEach([](auto& Pair) { Pair.Value->KeepAlive(); });
-		BuildsJobs.ForEach([](auto& Pair) { Pair.Value->Cancel(); });
-		BuildsJobs.ForEach([](auto& Pair) { Pair.Value->Wait(); });
-		BuildsJobs.Empty();
+		check(IsInGameThread());
+		FAssetIndexingContext Context;
+		Context.EmbeddingProvider = ISemanticSearchModule::Get().GetEmbeddingProvider();
+		Context.ProviderConfigHash = Context.EmbeddingProvider ? Context.EmbeddingProvider->GetConfigHash() : 0;
+		Context.SubmissionGeneration = SubmissionGeneration->load(std::memory_order_relaxed);
+		Context.CurrentGeneration = SubmissionGeneration;
+		Context.SlowPathMode = SlowPathMode;
+		return Context;
 	}
 
-	bool FAssetProcessorManager::GetOrCreateTask(const FAssetData& InAssetData, TFunctionRef<void(const TSharedRef<Private::FSemanticSearchBuildCacheTask>&)> InApply)
+	bool FAssetProcessorManager::IsIndexingContextCurrent(const FAssetIndexingContext& Context) const
+	{
+		return Context.EmbeddingProvider && Context.CurrentGeneration == SubmissionGeneration && !Context.IsCanceled();
+	}
+
+	void FAssetProcessorManager::CancelAllTasks()
+	{
+		check(IsInGameThread());
+		TMap<FCacheKey, TSharedRef<Private::FSemanticSearchBuildCacheTask>> Tasks;
+		TArray<TWeakPtr<FRequestOwner>> Owners;
+		{
+			FScopeLock Lock(&SubmissionLock);
+			++*SubmissionGeneration;
+			Tasks = MoveTemp(BuildsJobs);
+			Owners = MoveTemp(BatchRequestOwners);
+		}
+		CancellationTasks.RemoveAll([](const FGraphEventRef& Task)
+		{
+			return Task->IsComplete();
+		});
+		if (Tasks.IsEmpty() && Owners.IsEmpty())
+		{
+			return;
+		}
+		// Owner cancellation waits for DDC/HTTP callbacks. Destruction of the detached cache can also be expensive.
+		CancellationTasks.Add(FFunctionGraphTask::CreateAndDispatchWhenReady(
+			[Tasks = MoveTemp(Tasks), Owners = MoveTemp(Owners)]() mutable
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(SemanticSearch_CancelIndexingRequests);
+				for (const TPair<FCacheKey, TSharedRef<Private::FSemanticSearchBuildCacheTask>>& Pair : Tasks)
+				{
+					Pair.Value->KeepAlive();
+					Pair.Value->Cancel();
+				}
+				for (const TWeakPtr<FRequestOwner>& WeakOwner : Owners)
+				{
+					if (TSharedPtr<FRequestOwner> Owner = WeakOwner.Pin())
+					{
+						Owner->Cancel();
+					}
+				}
+				Tasks.Empty();
+				Owners.Empty();
+			}, TStatId(), nullptr, ENamedThreads::AnyBackgroundThreadNormalTask));
+	}
+
+	void FAssetProcessorManager::WaitForCancellation()
+	{
+		check(IsInGameThread());
+		FTaskGraphInterface::Get().WaitUntilTasksComplete(CancellationTasks, ENamedThreads::GameThread);
+		CancellationTasks.Empty();
+	}
+
+	TSharedPtr<FRequestOwner> FAssetProcessorManager::CreateBatchRequestOwner(const FAssetIndexingContext& Context)
+	{
+		FScopeLock Lock(&SubmissionLock);
+		if (!IsIndexingContextCurrent(Context))
+		{
+			return nullptr;
+		}
+		BatchRequestOwners.RemoveAll([](const TWeakPtr<FRequestOwner>& Owner)
+		{
+			return !Owner.IsValid();
+		});
+		TSharedRef<FRequestOwner> Owner = MakeShared<FRequestOwner>(EPriority::Low);
+		Owner->KeepAlive();
+		BatchRequestOwners.Add(Owner);
+		return Owner;
+	}
+
+	TSharedPtr<Private::FSemanticSearchBuildCacheTask> FAssetProcessorManager::FindOrCreateTask(
+		const FAssetData& Asset,
+		const TSharedRef<IAssetProcessor>& Processor,
+		const FCacheKey& CacheKey,
+		const FAssetIndexingContext& Context)
+	{
+		FScopeLock Lock(&SubmissionLock);
+		if (!IsIndexingContextCurrent(Context))
+		{
+			return nullptr;
+		}
+		if (const TSharedRef<Private::FSemanticSearchBuildCacheTask>* Task = BuildsJobs.Find(CacheKey))
+		{
+			return *Task;
+		}
+		TSharedRef<Private::FSemanticSearchBuildCacheTask> Task =
+			Private::FSemanticSearchBuildCacheTask::Create(Asset, Processor, FCacheKey(CacheKey), Context).ToSharedRef();
+		BuildsJobs.Add(CacheKey, Task);
+		return Task;
+	}
+
+	bool FAssetProcessorManager::GetOrCreateTask(
+		const FAssetData& InAssetData,
+		const FAssetIndexingContext& Context,
+		TFunctionRef<void(const TSharedRef<Private::FSemanticSearchBuildCacheTask>&)> InApply)
 	{
 		if (!ISemanticSearchModule::IsEnabled())
 		{
 			UE_LOGF(LogSemanticSearch, Warning, "Indexing data request rejected: semantic search is disabled.");
+			return false;
+		}
+
+		if (!IsIndexingContextCurrent(Context))
+		{
 			return false;
 		}
 
@@ -188,26 +299,28 @@ namespace UE::SemanticSearch
 			return false;
 		}
 
-		FCacheKey CacheKey = Private::FSemanticSearchBuildCacheTask::GenerateCacheKey(InAssetData, AssetProcessor.ToSharedRef());
+		FCacheKey CacheKey = Private::FSemanticSearchBuildCacheTask::GenerateCacheKey(InAssetData, AssetProcessor.ToSharedRef(), Context);
 		if (CacheKey == FCacheKey::Empty)
 		{
 			return false;
 		}
 
-		BuildsJobs.FindOrProduceAndApply(
-			CacheKey,
-			[&InAssetData, &AssetProcessor, &CacheKey]() -> TSharedRef<Private::FSemanticSearchBuildCacheTask>
-			{
-				return Private::FSemanticSearchBuildCacheTask::Create(InAssetData, AssetProcessor.ToSharedRef(), MoveTemp(CacheKey)).ToSharedRef();
-			},
-			InApply);
+		TSharedPtr<Private::FSemanticSearchBuildCacheTask> Task = FindOrCreateTask(InAssetData, AssetProcessor.ToSharedRef(), CacheKey, Context);
+		if (!Task)
+		{
+			return false;
+		}
+		InApply(Task.ToSharedRef());
 
 		return true;
 	}
 
-	bool FAssetProcessorManager::GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable)
+	bool FAssetProcessorManager::GetCaptionData(
+		const FAssetData& InAssetData,
+		const FAssetIndexingContext& Context,
+		TUniqueFunction<void(FAssetCaptionResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable)
 	{
-		return GetOrCreateTask(InAssetData, [&InOnDataAvailable](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
+		return GetOrCreateTask(InAssetData, Context, [&InOnDataAvailable](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 		{
 			Task->GetCaptionData([OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 			{
@@ -219,10 +332,14 @@ namespace UE::SemanticSearch
 		});
 	}
 
-	bool FAssetProcessorManager::GetQuantizedEmbeddingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
-		TUniqueFunction<void(FAssetQuantizedEmbeddingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss)
+	bool FAssetProcessorManager::GetQuantizedEmbeddingData(
+		const FAssetData& InAssetData,
+		const FAssetIndexingContext& Context,
+		const FIoHash& CodebookHash,
+		TUniqueFunction<void(FAssetQuantizedEmbeddingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable,
+		bool bBuildOnMiss)
 	{
-		return GetOrCreateTask(InAssetData, [&InOnDataAvailable, &CodebookHash, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
+		return GetOrCreateTask(InAssetData, Context, [&InOnDataAvailable, &CodebookHash, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 		{
 			Task->GetQuantizedEmbeddingData(CodebookHash,
 				[OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
@@ -234,9 +351,13 @@ namespace UE::SemanticSearch
 		});
 	}
 
-	bool FAssetProcessorManager::GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss)
+	bool FAssetProcessorManager::GetEmbeddingData(
+		const FAssetData& InAssetData,
+		const FAssetIndexingContext& Context,
+		TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable,
+		bool bBuildOnMiss)
 	{
-		return GetOrCreateTask(InAssetData, [&InOnDataAvailable, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
+		return GetOrCreateTask(InAssetData, Context, [&InOnDataAvailable, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 		{
 			Task->GetEmbeddingData([OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage, EAssetIndexFailureReason Reason) mutable
 			{
@@ -305,10 +426,13 @@ namespace UE::SemanticSearch
 		}
 	};
 
-	bool FAssetProcessorManager::GetIndexingData(const FAssetData& InAssetData,
-		TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss)
+	bool FAssetProcessorManager::GetIndexingData(
+		const FAssetData& InAssetData,
+		const FAssetIndexingContext& Context,
+		TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable,
+		bool bBuildOnMiss)
 	{
-		return GetOrCreateTask(InAssetData,
+		return GetOrCreateTask(InAssetData, Context,
 			[&InOnDataAvailable, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 			{
 				Task->GetRecordData(
@@ -327,12 +451,16 @@ namespace UE::SemanticSearch
 			});
 	}
 
-	bool FAssetProcessorManager::GetQuantizedIndexingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
-		TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable, bool bBuildOnMiss)
+	bool FAssetProcessorManager::GetQuantizedIndexingData(
+		const FAssetData& InAssetData,
+		const FAssetIndexingContext& Context,
+		const FIoHash& CodebookHash,
+		TUniqueFunction<void(FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable,
+		bool bBuildOnMiss)
 	{
 		TSharedRef<FIndexingDataTracker> Tracker = MakeShared<FIndexingDataTracker>(MoveTemp(InOnDataAvailable));
 
-		return GetOrCreateTask(InAssetData,
+		return GetOrCreateTask(InAssetData, Context,
 			[&Tracker, &CodebookHash, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
 			{
 				Task->GetCaptionData(
@@ -354,10 +482,11 @@ namespace UE::SemanticSearch
 			});
 	}
 
-	void FAssetProcessorManager::BatchGetIndexingData(
+	bool FAssetProcessorManager::PrepareBatchEntries(
 		TConstArrayView<FAssetData> Assets,
-		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
-		bool bBuildOnMiss)
+		const FAssetIndexingContext& Context,
+		TFunctionRef<void(const FAssetData&, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
+		TArray<Private::FBatchDDCEntry>& OutEntries)
 	{
 		if (!ISemanticSearchModule::IsEnabled())
 		{
@@ -365,16 +494,17 @@ namespace UE::SemanticSearch
 			{
 				OnAssetResult(Asset, {}, FString(TEXT("Semantic search is disabled.")), EAssetIndexFailureReason::None);
 			}
-			return;
+			return false;
 		}
 
-		using namespace DerivedData;
-
-		TArray<Private::FBatchDDCEntry> Entries;
-		Entries.Reserve(Assets.Num());
+		OutEntries.Reserve(Assets.Num());
 
 		for (const FAssetData& Asset : Assets)
 		{
+			if (!IsIndexingContextCurrent(Context))
+			{
+				return false;
+			}
 			TSharedPtr<IAssetProcessor> Processor = GetProcessorForAsset(Asset);
 			if (!Processor)
 			{
@@ -382,101 +512,90 @@ namespace UE::SemanticSearch
 				continue;
 			}
 
-			FCacheKey CacheKey = Private::FSemanticSearchBuildCacheTask::GenerateCacheKey(Asset, Processor.ToSharedRef());
+			FCacheKey CacheKey = Private::FSemanticSearchBuildCacheTask::GenerateCacheKey(Asset, Processor.ToSharedRef(), Context);
 			if (CacheKey == FCacheKey::Empty)
 			{
 				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("Invalid cache key")), EAssetIndexFailureReason::None);
 				continue;
 			}
 
-			TSharedPtr<Private::FSemanticSearchBuildCacheTask> Task;
-			BuildsJobs.FindOrProduceAndApply(
-				CacheKey,
-				[&Asset, &Processor, &CacheKey]() -> TSharedRef<Private::FSemanticSearchBuildCacheTask>
-				{
-					return Private::FSemanticSearchBuildCacheTask::Create(Asset, Processor.ToSharedRef(), FCacheKey(CacheKey)).ToSharedRef();
-				},
-				[&Task](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& InTask)
-				{
-					Task = InTask;
-				});
+			TSharedPtr<Private::FSemanticSearchBuildCacheTask> Task = FindOrCreateTask(Asset, Processor.ToSharedRef(), CacheKey, Context);
+			if (!Task)
+			{
+				return false;
+			}
 
-			Entries.Add({ FAssetData(Asset), Task, MoveTemp(CacheKey) });
+			OutEntries.Add({ FAssetData(Asset), Task, MoveTemp(CacheKey) });
 		}
 
-		Private::FSemanticSearchBuildCacheTask::BatchGetRecordData(MoveTemp(Entries),
-			[OnAssetResult](const FAssetData& Asset, Private::FEmbeddingDerivedData&& EmbData,
-				Private::FCaptionDerivedData&& CapData, FString&& Error, EAssetIndexFailureReason Reason)
+		return true;
+	}
+
+	void FAssetProcessorManager::BatchGetIndexingData(
+		TConstArrayView<FAssetData> Assets,
+		const FAssetIndexingContext& Context,
+		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
+		bool bBuildOnMiss)
+	{
+		for (int32 BatchStart = 0; BatchStart < Assets.Num(); BatchStart += MaxDDCBatchSize)
+		{
+			const int32 BatchSize = FMath::Min(MaxDDCBatchSize, Assets.Num() - BatchStart);
+			const TConstArrayView<FAssetData> Batch = Assets.Slice(BatchStart, BatchSize);
+			TArray<Private::FBatchDDCEntry> Entries;
+			if (!PrepareBatchEntries(Batch, Context, OnAssetResult, Entries))
 			{
-				FAssetIndexingResult Result;
-				Result.Embedding = MoveTemp(EmbData.Embedding);
-				Result.Caption = MoveTemp(CapData.Caption);
-				Result.Keywords = MoveTemp(CapData.Keywords);
-				OnAssetResult(Asset, MoveTemp(Result), MoveTemp(Error), Reason);
-			}, bBuildOnMiss);
+				return;
+			}
+
+			Private::FSemanticSearchBuildCacheTask::BatchGetRecordData(MoveTemp(Entries),
+				[this, &Context]()
+				{
+					return CreateBatchRequestOwner(Context);
+				},
+				[OnAssetResult](const FAssetData& Asset, Private::FEmbeddingDerivedData&& EmbData,
+					Private::FCaptionDerivedData&& CapData, FString&& Error, EAssetIndexFailureReason Reason)
+				{
+					FAssetIndexingResult Result;
+					Result.Embedding = MoveTemp(EmbData.Embedding);
+					Result.Caption = MoveTemp(CapData.Caption);
+					Result.Keywords = MoveTemp(CapData.Keywords);
+					OnAssetResult(Asset, MoveTemp(Result), MoveTemp(Error), Reason);
+				}, bBuildOnMiss);
+		}
 	}
 
 	void FAssetProcessorManager::BatchGetQuantizedIndexingData(
 		TConstArrayView<FAssetData> Assets,
+		const FAssetIndexingContext& Context,
 		const FIoHash& CodebookHash,
 		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss)
 	{
-		if (!ISemanticSearchModule::IsEnabled())
+		for (int32 BatchStart = 0; BatchStart < Assets.Num(); BatchStart += MaxDDCBatchSize)
 		{
-			for (const FAssetData& Asset : Assets)
+			const int32 BatchSize = FMath::Min(MaxDDCBatchSize, Assets.Num() - BatchStart);
+			const TConstArrayView<FAssetData> Batch = Assets.Slice(BatchStart, BatchSize);
+			TArray<Private::FBatchDDCEntry> Entries;
+			if (!PrepareBatchEntries(Batch, Context, OnAssetResult, Entries))
 			{
-				OnAssetResult(Asset, {}, FString(TEXT("Semantic search is disabled.")), EAssetIndexFailureReason::None);
-			}
-			return;
-		}
-
-		using namespace DerivedData;
-
-		TArray<Private::FBatchDDCEntry> Entries;
-		Entries.Reserve(Assets.Num());
-
-		for (const FAssetData& Asset : Assets)
-		{
-			TSharedPtr<IAssetProcessor> Processor = GetProcessorForAsset(Asset);
-			if (!Processor)
-			{
-				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("No processor")), EAssetIndexFailureReason::None);
-				continue;
+				return;
 			}
 
-			FCacheKey CacheKey = Private::FSemanticSearchBuildCacheTask::GenerateCacheKey(Asset, Processor.ToSharedRef());
-			if (CacheKey == FCacheKey::Empty)
-			{
-				OnAssetResult(Asset, FAssetIndexingResult(), FString(TEXT("Invalid cache key")), EAssetIndexFailureReason::None);
-				continue;
-			}
-
-			TSharedPtr<Private::FSemanticSearchBuildCacheTask> Task;
-			BuildsJobs.FindOrProduceAndApply(
-				CacheKey,
-				[&Asset, &Processor, &CacheKey]() -> TSharedRef<Private::FSemanticSearchBuildCacheTask>
+			Private::FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(MoveTemp(Entries), CodebookHash,
+				[this, &Context]()
 				{
-					return Private::FSemanticSearchBuildCacheTask::Create(Asset, Processor.ToSharedRef(), FCacheKey(CacheKey)).ToSharedRef();
+					return CreateBatchRequestOwner(Context);
 				},
-				[&Task](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& InTask)
+				[OnAssetResult](const FAssetData& Asset, Private::FCaptionDerivedData&& CapData,
+					Private::FQuantizedEmbeddingDerivedData&& QData, FString&& Error, EAssetIndexFailureReason Reason)
 				{
-					Task = InTask;
-				});
-
-			Entries.Add({ FAssetData(Asset), Task, MoveTemp(CacheKey) });
+					FAssetIndexingResult Result;
+					Result.Caption = MoveTemp(CapData.Caption);
+					Result.Keywords = MoveTemp(CapData.Keywords);
+					Result.QuantizedCodes = MoveTemp(QData.QuantizedEmbedding);
+					OnAssetResult(Asset, MoveTemp(Result), MoveTemp(Error), Reason);
+				}, bBuildOnMiss);
 		}
-
-		Private::FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(MoveTemp(Entries), CodebookHash,
-			[OnAssetResult](const FAssetData& Asset, Private::FCaptionDerivedData&& CapData,
-				Private::FQuantizedEmbeddingDerivedData&& QData, FString&& Error, EAssetIndexFailureReason Reason)
-			{
-				FAssetIndexingResult Result;
-				Result.Caption = MoveTemp(CapData.Caption);
-				Result.Keywords = MoveTemp(CapData.Keywords);
-				Result.QuantizedCodes = MoveTemp(QData.QuantizedEmbedding);
-				OnAssetResult(Asset, MoveTemp(Result), MoveTemp(Error), Reason);
-			}, bBuildOnMiss);
 	}
 
 	void FAssetProcessorManager::RegisterAssetProcessor(TSharedRef<IAssetProcessor>&& AssetProcessor)
@@ -600,4 +719,5 @@ namespace UE::SemanticSearch
 			}
 		}
 	}
+
 }

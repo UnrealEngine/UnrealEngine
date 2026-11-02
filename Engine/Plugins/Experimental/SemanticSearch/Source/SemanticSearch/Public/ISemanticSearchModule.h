@@ -66,6 +66,19 @@ namespace UE::SemanticSearch
 		/** Index a batch of assets. Filters through processor check, uses batch DDC paths, and shows progress. */
 		virtual void IndexAssets(TConstArrayView<FAssetData> Assets) = 0;
 
+		/** Index supported saved assets missing from the index, excluding failures. Prepares off-thread. Game thread only. */
+		virtual void IndexUnindexedAssets() = 0;
+
+		/** Retry saved assets with retryable failures. Prepares off-thread; permanent failures remain excluded. Game thread only. */
+		virtual void RetryFailedAssets() = 0;
+
+		/**
+		 * Number of retryable failures RetryFailedAssets() would pick up: in an indexed folder and visible to
+		 * the user. Cheap enough to call every frame; folder and permission changes show up within a second.
+		 * Game thread only.
+		 */
+		virtual int32 GetRetryableFailedCount() = 0;
+
 		/** Returns true if the asset is in a folder configured for indexing. */
 		SEMANTICSEARCH_API static bool IsInIndexedFolder(const FAssetData& AssetData);
 

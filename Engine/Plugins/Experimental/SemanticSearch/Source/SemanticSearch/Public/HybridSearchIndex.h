@@ -60,6 +60,8 @@ struct FSemanticSearchIndexStats
 	bool bIsInitialized = false;
 	/** Retryable failures (e.g. provider/connection errors). Cleared on restart. */
 	int32 FailedCount = 0;
+	/** Retryable failures inside the scope set by FHybridSearchIndex::SetRetryScope, i.e. what "Retry failed" picks up. */
+	int32 FailedInRetryScopeCount = 0;
 	/** Permanent failures (e.g. asset has no thumbnail). Persisted via sidecar file; skipped by auto-retry. */
 	int32 PreProcessorFailedCount = 0;
 	bool bIsIndexing = false;
@@ -113,7 +115,14 @@ public:
 	 * - EAssetIndexFailureReason::PreProcessor  → permanent bucket (persisted; not auto-retried).
 	 * - EAssetIndexFailureReason::Provider      → retryable bucket (in-session; cleared by "Retry failed").
 	 */
-	SEMANTICSEARCH_API void MarkFailed(int64 AssetId, EAssetIndexFailureReason Reason, uint32 IndexId);
+	SEMANTICSEARCH_API void MarkFailed(FAssetData Asset, EAssetIndexFailureReason Reason, uint32 IndexId);
+
+	/**
+	 * Set which retryable failures FSemanticSearchIndexStats::FailedInRetryScopeCount counts. Recounts
+	 * every retryable failure on the consumer thread, so only call it when the scope actually changes.
+	 * The predicate runs on the consumer thread and must own any captured data. Unset counts all.
+	 */
+	SEMANTICSEARCH_API void SetRetryScope(TUniqueFunction<bool(const FAssetData&)> IsInScope);
 
 	/** Remove an asset ID from both failed sets. Used by the retry button. */
 	SEMANTICSEARCH_API void ClearFailedState(int64 AssetId);
@@ -151,9 +160,16 @@ public:
 	 * ID list to a sidecar file alongside it.
 	 * @param FilePath					Destination file path for the main index.
 	 * @param PreProcessorFailedPath	Sidecar file path for the pre-processor-failed IDs.
-	 * @param PackageHashes				Per-asset PackageSavedHash for staleness detection on next load.
+	 * @param PackageHashes				Saved asset hashes; filtered to indexed IDs on the index worker.
+	 * @param IsValidID				Whether an ID still exists in an indexed folder; purges stale failures before saving.
+	 * @param IndexId					Generation captured before gathering assets; stale saves are discarded.
 	 */
-	SEMANTICSEARCH_API void Save(FString FilePath, FString PreProcessorFailedPath, TMap<int64, FIoHash> PackageHashes);
+	SEMANTICSEARCH_API void Save(
+		FString FilePath,
+		FString PreProcessorFailedPath,
+		TMap<int64, FIoHash> PackageHashes,
+		TUniqueFunction<bool(int64)> IsValidID,
+		uint32 IndexId);
 
 	// --- Search (enqueued with high priority, results via callback on game thread) ---
 
@@ -304,7 +320,9 @@ private:
 
 	void SetVectorIndexDirect(TSharedPtr<IVectorIndex> NewIndex);
 
-	void MarkFailedDirect(int64 AssetID, EAssetIndexFailureReason Reason);
+	void MarkFailedDirect(FAssetData&& Asset, EAssetIndexFailureReason Reason);
+	void RemoveRetryableFailureDirect(int64 AssetID);
+	void SetRetryScopeDirect(TUniqueFunction<bool(const FAssetData&)>&& IsInScope);
 	void ClearFailedStateDirect(int64 AssetID);
 	void PurgePreProcessorFailedNotInDirect(TFunctionRef<bool(int64)> IsValidID);
 
@@ -324,8 +342,20 @@ private:
 
 	// --- Data (both failed sets owned exclusively by consumer thread) ---
 
-	/** Retryable failures. In-session only; cleared by the "Retry failed" button and on force-rebuild. */
-	TSet<int64> FailedAssets;
+	struct FRetryableFailure
+	{
+		/** Kept so the retry scope can be re-evaluated without looking the asset up again. */
+		FAssetData Asset;
+		bool bInRetryScope = true;
+	};
+
+	/**
+	 * Retryable failures. In-session only; cleared by the "Retry failed" button and on force-rebuild.
+	 * Remove entries through RemoveRetryableFailureDirect so FailedInRetryScopeCount stays in sync.
+	 */
+	TMap<int64, FRetryableFailure> FailedAssets;
+	int32 FailedInRetryScopeCount = 0;
+	TUniqueFunction<bool(const FAssetData&)> IsInRetryScope;
 
 	/** Permanent failures. Persisted via sidecar file; skipped by auto-retry and the "Retry failed" button. */
 	TSet<int64> PreProcessorFailedAssets;

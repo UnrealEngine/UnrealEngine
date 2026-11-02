@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "AssetProcessorManager.h"
 #include "Containers/SharedString.h"
 #include "Containers/Array.h"
 #include "Containers/Queue.h"
@@ -70,10 +71,22 @@ class FSemanticSearchBuildCacheTask
 {
 public:
 	// InKey must not be empty — passing an empty key will crash. Use GenerateCacheKey and validate before calling.
-	static TSharedPtr<FSemanticSearchBuildCacheTask> Create(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor, DerivedData::FCacheKey&& InKey);
-	static TSharedPtr<FSemanticSearchBuildCacheTask> Create(FAssetData&& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor, DerivedData::FCacheKey&& InKey);
+	static TSharedPtr<FSemanticSearchBuildCacheTask> Create(
+		const FAssetData& InAssetData,
+		const TSharedRef<IAssetProcessor>& InAssetProcessor,
+		DerivedData::FCacheKey&& InKey,
+		const FAssetIndexingContext& InContext);
+	static TSharedPtr<FSemanticSearchBuildCacheTask> Create(
+		FAssetData&& InAssetData,
+		const TSharedRef<IAssetProcessor>& InAssetProcessor,
+		DerivedData::FCacheKey&& InKey,
+		const FAssetIndexingContext& InContext);
 
-	FSemanticSearchBuildCacheTask(FAssetData&& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor, DerivedData::FCacheKey&& InAssetKey);
+	FSemanticSearchBuildCacheTask(
+		FAssetData&& InAssetData,
+		const TSharedRef<IAssetProcessor>& InAssetProcessor,
+		DerivedData::FCacheKey&& InAssetKey,
+		const FAssetIndexingContext& InContext);
 
 	void GetEmbeddingData(TUniqueFunction<void (FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 	void GetCaptionData(TUniqueFunction<void (FCaptionDerivedData&& CaptionData, FString&& ErrorMessage, EAssetIndexFailureReason Reason)>&& InOnDataAvailable);
@@ -88,6 +101,12 @@ public:
 		TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InOnDataAvailable,
 		bool bBuildOnMiss = true);
 
+	/** Includes immediate generation invalidation while the owner is still being canceled. */
+	bool IsCanceled() const
+	{
+		return Context.IsCanceled() || DerivedData::FRequestOwner::IsCanceled();
+	}
+
 	void CacheData();
 
 	const DerivedData::FCacheKey& GetAssetKey() const { return AssetKey; }
@@ -96,20 +115,22 @@ public:
 	/** Whether this task's processor supports slow-path rendering. Forwards to the processor. */
 	bool SupportsSlowPath() const;
 
-	static DerivedData::FCacheKey GenerateCacheKey(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor);
+	static DerivedData::FCacheKey GenerateCacheKey(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor, const FAssetIndexingContext& Context);
 	static DerivedData::FCacheKey GenerateQuantizedCacheKey(const DerivedData::FCacheKey& BaseCacheKey, const FIoHash& CodebookHash);
 	static DerivedData::FCacheBucket GetCacheKeyBucket(const TSharedRef<IAssetProcessor>& InAssetProcessor);
 
-	/** Batch-fetch embedding + caption from DDC for multiple assets. Falls back to per-asset GetRecordData on miss. */
+	/** Fetch embedding + caption for one batch prepared by AssetProcessorManager. Falls back to per-asset GetRecordData on miss. */
 	static void BatchGetRecordData(
 		TArray<FBatchDDCEntry>&& Entries,
+		TFunctionRef<TSharedPtr<DerivedData::FRequestOwner>()> CreateRequestOwner,
 		TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss = true);
 
-	/** Batch-fetch caption + quantized codes from DDC for multiple assets (two parallel batch Get calls). */
+	/** Fetch caption + quantized codes for one prepared batch, using separate DDC requests and owners per stream. */
 	static void BatchGetQuantizedRecordData(
 		TArray<FBatchDDCEntry>&& Entries,
 		const FIoHash& CodebookHash,
+		TFunctionRef<TSharedPtr<DerivedData::FRequestOwner>()> CreateRequestOwner,
 		TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 		bool bBuildOnMiss = true);
 
@@ -143,6 +164,7 @@ private:
 
 	TSharedRef<const FAssetData> Asset;
 	TSharedRef<IAssetProcessor> AssetProcessor;
+	const FAssetIndexingContext Context;
 	DerivedData::FCacheKey AssetKey;
 	FSharedString DDCRequestName;
 

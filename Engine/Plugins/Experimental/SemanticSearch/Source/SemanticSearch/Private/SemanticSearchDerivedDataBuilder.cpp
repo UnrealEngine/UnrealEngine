@@ -23,10 +23,6 @@
 namespace UE::SemanticSearch::Private
 {
 
-// Cap the number of DDC requests per GetCache().Get() call to avoid Zen server timeouts
-// on very large batches. Requests above this threshold are split into multiple chunks.
-constexpr int32 MaxDDCBatchSize = 5000;
-
 DerivedData::FValueId GetEmbeddingDatachunkId()
 {
 	return DerivedData::FValueId::FromName(TEXT("EmbeddingData"));
@@ -65,33 +61,37 @@ DerivedData::ECachePolicy GetCachePolicy()
 	return ECachePolicy::Default | ECachePolicy::NonDeterministic;
 }
 
-TSharedPtr<FSemanticSearchBuildCacheTask> FSemanticSearchBuildCacheTask::Create(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor, DerivedData::FCacheKey&& InKey)
+TSharedPtr<FSemanticSearchBuildCacheTask> FSemanticSearchBuildCacheTask::Create(
+	const FAssetData& InAssetData,
+	const TSharedRef<IAssetProcessor>& InAssetProcessor,
+	DerivedData::FCacheKey&& InKey,
+	const FAssetIndexingContext& InContext)
 {
-	return MakeShared<FSemanticSearchBuildCacheTask>(FAssetData(InAssetData), InAssetProcessor, MoveTemp(InKey));
+	return MakeShared<FSemanticSearchBuildCacheTask>(FAssetData(InAssetData), InAssetProcessor, MoveTemp(InKey), InContext);
 }
 
-TSharedPtr<FSemanticSearchBuildCacheTask> FSemanticSearchBuildCacheTask::Create(FAssetData&& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor, DerivedData::FCacheKey&& InKey)
+TSharedPtr<FSemanticSearchBuildCacheTask> FSemanticSearchBuildCacheTask::Create(
+	FAssetData&& InAssetData,
+	const TSharedRef<IAssetProcessor>& InAssetProcessor,
+	DerivedData::FCacheKey&& InKey,
+	const FAssetIndexingContext& InContext)
 {
-	return MakeShared<FSemanticSearchBuildCacheTask>(MoveTemp(InAssetData), InAssetProcessor, MoveTemp(InKey));
+	return MakeShared<FSemanticSearchBuildCacheTask>(MoveTemp(InAssetData), InAssetProcessor, MoveTemp(InKey), InContext);
 }
 
 
-FSemanticSearchBuildCacheTask::FSemanticSearchBuildCacheTask(FAssetData&& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor, DerivedData::FCacheKey&& InAssetKey)
+FSemanticSearchBuildCacheTask::FSemanticSearchBuildCacheTask(
+	FAssetData&& InAssetData,
+	const TSharedRef<IAssetProcessor>& InAssetProcessor,
+	DerivedData::FCacheKey&& InAssetKey,
+	const FAssetIndexingContext& InContext)
 	: DerivedData::FRequestOwner(DerivedData::EPriority::Low)
 	, Asset(MakeShared<FAssetData>(MoveTemp(InAssetData)))
 	, AssetProcessor(InAssetProcessor)
+	, Context(InContext)
 	, AssetKey(MoveTemp(InAssetKey))
 	, DDCRequestName(FString::Format(TEXT("DDCSemanticSearch:%s"), {FStringFormatArg(Asset->GetObjectPathString())}))
 {
-}
-
-ESlowPathMode GetEffectiveSlowPathMode(const TSharedRef<IAssetProcessor>& Processor)
-{
-	if (!Processor->SupportsSlowPath())
-	{
-		return ESlowPathMode::Disabled;
-	}
-	return FAssetProcessorManager::Get().GetSlowPathMode();
 }
 
 bool FSemanticSearchBuildCacheTask::SupportsSlowPath() const
@@ -404,7 +404,7 @@ void FSemanticSearchBuildCacheTask::CacheData()
 		});
 }
 
-DerivedData::FCacheKey FSemanticSearchBuildCacheTask::GenerateCacheKey(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor)
+DerivedData::FCacheKey FSemanticSearchBuildCacheTask::GenerateCacheKey(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor, const FAssetIndexingContext& Context)
 {
 	constexpr FGuid SemanticSearchDerivedDataGuid(0x538A7DB0, 0x80304195, 0x84016942, 0xD8879E0A);
 	FMemoryHasherBlake3 HashWriter;
@@ -417,12 +417,11 @@ DerivedData::FCacheKey FSemanticSearchBuildCacheTask::GenerateCacheKey(const FAs
 		return DerivedData::FCacheKey{};
 	}
 
-	TSharedPtr<IEmbeddingProvider> EmbeddingProvider = FSemanticSearchModule::Get().GetEmbeddingProvider();
-	if (!EmbeddingProvider)
+	if (!Context.EmbeddingProvider)
 	{
 		return DerivedData::FCacheKey{};
 	}
-	uint32 ConfigHash = EmbeddingProvider->GetConfigHash();
+	uint32 ConfigHash = Context.ProviderConfigHash;
 	HashWriter << ConfigHash;
 
 	DerivedData::FCacheKey CacheKey;
@@ -470,7 +469,7 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 		bIsBuildingDerivedData = true;
 	}
 
-	DispatchBuildAttempt(GetEffectiveSlowPathMode(AssetProcessor));
+	DispatchBuildAttempt(AssetProcessor->SupportsSlowPath() ? Context.SlowPathMode : ESlowPathMode::Disabled);
 }
 
 void FSemanticSearchBuildCacheTask::DispatchBuildAttempt(ESlowPathMode Mode)
@@ -496,7 +495,7 @@ void FSemanticSearchBuildCacheTask::DispatchBuildAttempt(ESlowPathMode Mode)
 			}
 			if (bHasGeneratedRequest)
 			{
-				if (TSharedPtr<IEmbeddingProvider> EmbeddingProvider = FSemanticSearchModule::Get().GetEmbeddingProvider())
+				if (TSharedPtr<IEmbeddingProvider> EmbeddingProvider = Context.EmbeddingProvider)
 				{
 					EmbeddingProvider->GenerateCaptionAsync(MoveTemp(CaptionRequest), [this, EmbeddingProvider, SelfKeepAlive = AsShared(), Revision](FCaptionResponse&& Caption)
 						{
@@ -527,7 +526,7 @@ void FSemanticSearchBuildCacheTask::DispatchBuildAttempt(ESlowPathMode Mode)
 											FEmbeddingDerivedData EmbeddingDerivedData;
 											EmbeddingDerivedData.Embedding = Embedding.Embedding;
 
-											if (AssetKey == GenerateCacheKey(*Asset, AssetProcessor))
+											if (AssetKey == GenerateCacheKey(*Asset, AssetProcessor, Context))
 											{
 												using namespace DerivedData;
 
@@ -943,9 +942,7 @@ struct FBatchGetRecordState
 	TArray<FBatchDDCEntry> Entries;
 	TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> Callback;
 	bool bBuildOnMiss = true;
-	// One owner per dispatched chunk — sharing a single owner across all chunks serialises begin/end
-	// task bookkeeping inside the DDC request-owner lock and becomes the dominant cost on large batches.
-	TArray<TUniquePtr<DerivedData::FRequestOwner>> ChunkOwners;
+	TSharedPtr<DerivedData::FRequestOwner> RequestOwner;
 
 	explicit FBatchGetRecordState(
 		TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)>&& InCallback,
@@ -958,6 +955,7 @@ struct FBatchGetRecordState
 
 void FSemanticSearchBuildCacheTask::BatchGetRecordData(
 	TArray<FBatchDDCEntry>&& Entries,
+	TFunctionRef<TSharedPtr<DerivedData::FRequestOwner>()> CreateRequestOwner,
 	TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 	bool bBuildOnMiss)
 {
@@ -1015,8 +1013,7 @@ void FSemanticSearchBuildCacheTask::BatchGetRecordData(
 			}
 			else if (Response.Status != EStatus::Canceled)
 			{
-				// The chunk owner is separate from the per-task FRequestOwner cancelled by CancelAllTasks,
-				// so a miss can still land after cancel. so Early exit before dispatching a build.
+				// A miss may race cancellation of the build task and its separate chunk owner.
 				if (Entry.Task && Entry.Task->IsCanceled())
 				{
 					BatchState->Callback(Entry.Asset, FEmbeddingDerivedData(), FCaptionDerivedData(), FString(TEXT("Cancelled")), EAssetIndexFailureReason::None);
@@ -1047,17 +1044,13 @@ void FSemanticSearchBuildCacheTask::BatchGetRecordData(
 			}
 		};
 
-	// Split into chunks of at most MaxDDCBatchSize to avoid Zen server timeouts on large batches.
-	const int32 NumRequests = Requests.Num();
-	BatchState->ChunkOwners.Reserve(FMath::DivideAndRoundUp(NumRequests, MaxDDCBatchSize));
-	for (int32 ChunkStart = 0; ChunkStart < NumRequests; ChunkStart += MaxDDCBatchSize)
+	BatchState->RequestOwner = CreateRequestOwner();
+	if (!BatchState->RequestOwner)
 	{
-		const int32 ChunkCount = FMath::Min(MaxDDCBatchSize, NumRequests - ChunkStart);
-		FRequestOwner& ChunkOwner = *BatchState->ChunkOwners.Add_GetRef(MakeUnique<FRequestOwner>(EPriority::Low));
-		ChunkOwner.KeepAlive();
-		FRequestBarrier Barrier(ChunkOwner);
-		GetCache().Get(MakeArrayView(Requests.GetData() + ChunkStart, ChunkCount), ChunkOwner, OnResponse);
+		return;
 	}
+	FRequestBarrier Barrier(*BatchState->RequestOwner);
+	GetCache().Get(Requests, *BatchState->RequestOwner, MoveTemp(OnResponse));
 }
 
 /**
@@ -1077,11 +1070,8 @@ struct FBatchGetQuantizedState
 	TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> Callback;
 	bool bBuildOnMiss = true;
 	FIoHash CodebookHash;
-	// One owner per dispatched chunk per stream — sharing a single owner across all chunks serialises
-	// begin/end task bookkeeping inside the DDC request-owner lock and becomes the dominant cost on
-	// large batches.
-	TArray<TUniquePtr<DerivedData::FRequestOwner>> BaseChunkOwners;
-	TArray<TUniquePtr<DerivedData::FRequestOwner>> QuantizedChunkOwners;
+	TSharedPtr<DerivedData::FRequestOwner> BaseRequestOwner;
+	TSharedPtr<DerivedData::FRequestOwner> QuantizedRequestOwner;
 
 	// Per-asset tracking: atomic counter + partial results
 	struct FPerAssetTracker
@@ -1108,6 +1098,7 @@ struct FBatchGetQuantizedState
 void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 	TArray<FBatchDDCEntry>&& Entries,
 	const FIoHash& CodebookHash,
+	TFunctionRef<TSharedPtr<DerivedData::FRequestOwner>()> CreateRequestOwner,
 	TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&, EAssetIndexFailureReason)> OnAssetResult,
 	bool bBuildOnMiss)
 {
@@ -1281,28 +1272,18 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 			TryFireCallback(EntryIndex);
 		};
 
-	
-	// Split into chunks of at most MaxDDCBatchSize to avoid long timeouts on large batches.
-	const int32 NumBaseRequests = BaseRequests.Num();
 	check(QuantizedRequests.Num() == BaseRequests.Num());
-	const int32 NumChunks = FMath::DivideAndRoundUp(NumBaseRequests, MaxDDCBatchSize);
-	BatchState->BaseChunkOwners.Reserve(NumChunks);
-	BatchState->QuantizedChunkOwners.Reserve(NumChunks);
-	for (int32 ChunkStart = 0; ChunkStart < NumBaseRequests; ChunkStart += MaxDDCBatchSize)
+	BatchState->BaseRequestOwner = CreateRequestOwner();
+	BatchState->QuantizedRequestOwner = CreateRequestOwner();
+	if (!BatchState->BaseRequestOwner || !BatchState->QuantizedRequestOwner)
 	{
-		const int32 ChunkCount = FMath::Min(MaxDDCBatchSize, NumBaseRequests - ChunkStart);
-
-		FRequestOwner& BaseChunkOwner = *BatchState->BaseChunkOwners.Add_GetRef(MakeUnique<FRequestOwner>(EPriority::Low));
-		BaseChunkOwner.KeepAlive();
-		FRequestOwner& QuantizedChunkOwner = *BatchState->QuantizedChunkOwners.Add_GetRef(MakeUnique<FRequestOwner>(EPriority::Low));
-		QuantizedChunkOwner.KeepAlive();
-
-		FRequestBarrier BaseBarrier(BaseChunkOwner);
-		FRequestBarrier QuantizedBarrier(QuantizedChunkOwner);
-		GetCache().GetChunks(MakeArrayView(BaseRequests.GetData() + ChunkStart, ChunkCount), BaseChunkOwner, OnBaseResponse);
-		GetCache().Get(MakeArrayView(QuantizedRequests.GetData() + ChunkStart, ChunkCount), QuantizedChunkOwner, OnQuantizedResponse);
+		return;
 	}
 
+	FRequestBarrier BaseBarrier(*BatchState->BaseRequestOwner);
+	FRequestBarrier QuantizedBarrier(*BatchState->QuantizedRequestOwner);
+	GetCache().GetChunks(BaseRequests, *BatchState->BaseRequestOwner, MoveTemp(OnBaseResponse));
+	GetCache().Get(QuantizedRequests, *BatchState->QuantizedRequestOwner, MoveTemp(OnQuantizedResponse));
 }
 
 }

@@ -136,7 +136,7 @@ bool FSemanticSearchFeatureToggleTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Asset-rename subscription follows feature state"), AssetRegistry.OnAssetRenamed().IsBoundToObject(&Module), bExpectedBound);
 		TestEqual(TEXT("Asset-remove subscription follows feature state"), AssetRegistry.OnAssetRemoved().IsBoundToObject(&Module), bExpectedBound);
 		TestEqual(TEXT("Files-loaded subscription follows feature state"), AssetRegistry.OnFilesLoaded().IsBoundToObject(&Module), bExpectedBound);
-		TestEqual(TEXT("Pre-exit subscription follows feature state"), FCoreDelegates::OnEnginePreExit.IsBoundToObject(&Module), bExpectedBound);
+		TestFalse(TEXT("Index persistence does not subscribe to pre-exit"), FCoreDelegates::OnEnginePreExit.IsBoundToObject(&Module));
 	};
 	TestAssetSubscriptions(true);
 	TestCommandRegistrations(true);
@@ -246,7 +246,8 @@ bool FSemanticSearchFeatureToggleTest::RunTest(const FString& Parameters)
 			++State->CompletionCount;
 		});
 	AddExpectedMessage(TEXT("Indexing data request rejected: semantic search is disabled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
-	TestFalse(TEXT("Direct indexing data request is rejected"), FAssetProcessorManager::Get().GetIndexingData(FAssetData(),
+	const FAssetIndexingContext DisabledContext = FAssetProcessorManager::Get().CaptureIndexingContext();
+	TestFalse(TEXT("Direct indexing data request is rejected"), FAssetProcessorManager::Get().GetIndexingData(FAssetData(), DisabledContext,
 		[this](FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 		{
 			AddError(TEXT("Rejected indexing requests must return false without scheduling a callback."));

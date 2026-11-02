@@ -55,9 +55,14 @@ struct FMutationAddQuantized
 
 struct FMutationMarkFailed
 {
-	int64 AssetId;
+	FAssetData Asset;
 	EAssetIndexFailureReason Reason;
 	uint32 IndexId;
+};
+
+struct FMutationSetRetryScope
+{
+	TUniqueFunction<bool(const FAssetData&)> IsInScope;
 };
 
 struct FMutationClearFailed
@@ -99,12 +104,15 @@ struct FMutationSave
 	FString FilePath;
 	FString PreProcessorFailedPath;
 	TMap<int64, FIoHash> PackageHashes;
+	TUniqueFunction<bool(int64)> IsValidID;
+	uint32 IndexId;
 };
 
 using FPendingMutation = TVariant<
 	FMutationAdd,
 	FMutationAddQuantized,
 	FMutationMarkFailed,
+	FMutationSetRetryScope,
 	FMutationClearFailed,
 	FMutationPurgePreProcessorFailedNotIn,
 	FMutationRemoveAsset,
@@ -176,6 +184,7 @@ struct FCachedIndexStats
 	bool bSupportsQuantization = false;
 	bool bIsInitialized = false;
 	int32 FailedCount = 0;
+	int32 FailedInRetryScopeCount = 0;
 	int32 PreProcessorFailedCount = 0;
 	FIoHash CodebookHash;
 };
@@ -304,14 +313,21 @@ void FHybridSearchIndex::AddQuantized(FAssetData Asset, TArray<uint8> QuantizedC
 	EnsureProcessingTask();
 }
 
-void FHybridSearchIndex::MarkFailed(int64 AssetId, EAssetIndexFailureReason Reason, uint32 InIndexId)
+void FHybridSearchIndex::MarkFailed(FAssetData Asset, EAssetIndexFailureReason Reason, uint32 InIndexId)
 {
 	if (InIndexId != GetIndexId())
 	{
 		return;
 	}
 	QueueData->PendingMutations.Enqueue(
-		FPendingMutation(TInPlaceType<FMutationMarkFailed>{}, AssetId, Reason, InIndexId));
+		FPendingMutation(TInPlaceType<FMutationMarkFailed>{}, MoveTemp(Asset), Reason, InIndexId));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::SetRetryScope(TUniqueFunction<bool(const FAssetData&)> IsInScope)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationSetRetryScope>{}, MoveTemp(IsInScope)));
 	EnsureProcessingTask();
 }
 
@@ -373,11 +389,20 @@ void FHybridSearchIndex::ClearBM25()
 	EnsureProcessingTask();
 }
 
-void FHybridSearchIndex::Save(FString FilePath, FString PreProcessorFailedPath, TMap<int64, FIoHash> InPackageHashes)
+void FHybridSearchIndex::Save(
+	FString FilePath,
+	FString PreProcessorFailedPath,
+	TMap<int64, FIoHash> InPackageHashes,
+	TUniqueFunction<bool(int64)> IsValidID,
+	uint32 InIndexId)
 {
+	if (InIndexId != GetIndexId() || QueueData->bShutdownRequested.load(std::memory_order_acquire) || IsEngineExitRequested())
+	{
+		return;
+	}
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationSave>{},
-			MoveTemp(FilePath), MoveTemp(PreProcessorFailedPath), MoveTemp(InPackageHashes)));
+			MoveTemp(FilePath), MoveTemp(PreProcessorFailedPath), MoveTemp(InPackageHashes), MoveTemp(IsValidID), InIndexId));
 	EnsureProcessingTask();
 }
 
@@ -677,8 +702,8 @@ void FHybridSearchIndex::ProcessCommandBatch()
 			TArray<TArray<uint8>> BatchAddQuantizedCodes;
 			TArray<FString> BatchAddQuantizedCaptions;
 			TArray<TArray<FString>> BatchAddQuantizedKeywords;
-			// Pair each batched MarkFailed with its reason so the consumer routes to the right set.
-			TArray<TPair<int64, EAssetIndexFailureReason>> BatchMarkFailed;
+			// Keep each batched MarkFailed's reason so the consumer routes to the right set.
+			TArray<FMutationMarkFailed> BatchMarkFailed;
 			TArray<int64> BatchClearFailedIDs;
 			TArray<TUniqueFunction<bool(int64)>> BatchPurgePreProcessorPredicates;
 			TArray<FMutationSave> DeferredSaves;
@@ -720,13 +745,22 @@ void FHybridSearchIndex::ProcessCommandBatch()
 					ResetBatches();
 					GetBM25Index().Clear();
 					FailedAssets.Empty();
+					FailedInRetryScopeCount = 0;
 					PreProcessorFailedAssets.Empty();
+					bChanged = true;
+				}
+				else if (FMutationSetRetryScope* SetRetryScope = MutationCommand.TryGet<FMutationSetRetryScope>())
+				{
+					SetRetryScopeDirect(MoveTemp(SetRetryScope->IsInScope));
 					bChanged = true;
 				}
 				else if (FMutationSave* SaveCmd = MutationCommand.TryGet<FMutationSave>())
 				{
 					// Defer saves to run after all other mutations in this batch
-					DeferredSaves.Add(MoveTemp(*SaveCmd));
+					if (SaveCmd->IndexId == CurrentIndexId)
+					{
+						DeferredSaves.Add(MoveTemp(*SaveCmd));
+					}
 				}
 				else if (FMutationRemoveAsset* RemoveAsset = MutationCommand.TryGet<FMutationRemoveAsset>())
 				{
@@ -766,7 +800,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				{
 					if (MarkFailed->IndexId == CurrentIndexId)
 					{
-						BatchMarkFailed.Emplace(MarkFailed->AssetId, MarkFailed->Reason);
+						BatchMarkFailed.Add(MoveTemp(*MarkFailed));
 							}
 				}
 				else if (FMutationClearFailed* ClearFailed = MutationCommand.TryGet<FMutationClearFailed>())
@@ -810,9 +844,9 @@ void FHybridSearchIndex::ProcessCommandBatch()
 
 			if (BatchMarkFailed.Num() > 0)
 			{
-				for (const TPair<int64, EAssetIndexFailureReason>& Pair : BatchMarkFailed)
+				for (FMutationMarkFailed& Failed : BatchMarkFailed)
 				{
-					MarkFailedDirect(Pair.Key, Pair.Value);
+					MarkFailedDirect(MoveTemp(Failed.Asset), Failed.Reason);
 				}
 				bChanged = true;
 			}
@@ -836,9 +870,19 @@ void FHybridSearchIndex::ProcessCommandBatch()
 			}
 
 			// Saves run last so they capture the fully-mutated index state.
-			if (DeferredSaves.Num() > 0)
+			if (DeferredSaves.Num() > 0 && DeferredSaves.Last().IndexId == GetIndexId())
 			{
 				FMutationSave& SaveCmd = DeferredSaves.Last();
+				PurgePreProcessorFailedNotInDirect(SaveCmd.IsValidID);
+				bChanged = true;
+				const bool bHybridEnabled = IsHybridEnabled();
+				for (TMap<int64, FIoHash>::TIterator It = SaveCmd.PackageHashes.CreateIterator(); It; ++It)
+				{
+					if (!VectorIndex || !VectorIndex->Contains(It.Key()) || (bHybridEnabled && !BM25Index->Contains(It.Key())))
+					{
+						It.RemoveCurrent();
+					}
+				}
 
 				TArray64<uint8> IndexBytes = SerializeIndexForSave(SaveCmd.PackageHashes);
 				FString IndexPath = MoveTemp(SaveCmd.FilePath);
@@ -996,6 +1040,7 @@ void FHybridSearchIndex::UpdateCachedStats()
 	NewStats->BM25Count = static_cast<int32>(BM25Index->GetCount());
 	NewStats->EstimatedBM25MemoryBytes = BM25Index->EstimateMemoryBytes();
 	NewStats->FailedCount = FailedAssets.Num();
+	NewStats->FailedInRetryScopeCount = FailedInRetryScopeCount;
 	NewStats->PreProcessorFailedCount = PreProcessorFailedAssets.Num();
 
 	{
@@ -1024,6 +1069,7 @@ FSemanticSearchIndexStats FHybridSearchIndex::GetCachedIndexStats() const
 		Stats.IndexType = Cached->bSupportsQuantization ? ESemanticSearchIndexType::PQ : ESemanticSearchIndexType::Flat;
 		Stats.bIsInitialized = Cached->bIsInitialized;
 		Stats.FailedCount = Cached->FailedCount;
+		Stats.FailedInRetryScopeCount = Cached->FailedInRetryScopeCount;
 		Stats.PreProcessorFailedCount = Cached->PreProcessorFailedCount;
 	}
 	return Stats;
@@ -1039,23 +1085,48 @@ FIoHash FHybridSearchIndex::GetCachedCodebookHash() const
 	return Cached ? Cached->CodebookHash : FIoHash();
 }
 
-void FHybridSearchIndex::MarkFailedDirect(int64 AssetID, EAssetIndexFailureReason Reason)
+void FHybridSearchIndex::MarkFailedDirect(FAssetData&& Asset, EAssetIndexFailureReason Reason)
 {
+	const int64 AssetID = GetAssetIndexID(Asset);
+	// Drops any previous entry, either to move it to the permanent bucket or to refresh its asset data.
+	RemoveRetryableFailureDirect(AssetID);
 	if (IsPreProcessorFailure(Reason))
 	{
 		PreProcessorFailedAssets.Add(AssetID);
-		// If this asset was previously in the retryable bucket, move it over.
-		FailedAssets.Remove(AssetID);
 	}
 	else
 	{
-		FailedAssets.Add(AssetID);
+		const bool bInRetryScope = !IsInRetryScope || IsInRetryScope(Asset);
+		FailedAssets.Add(AssetID, FRetryableFailure{MoveTemp(Asset), bInRetryScope});
+		FailedInRetryScopeCount += bInRetryScope ? 1 : 0;
+	}
+}
+
+void FHybridSearchIndex::RemoveRetryableFailureDirect(int64 AssetID)
+{
+	// Every successful add lands here and almost always misses, so look up before touching the entry.
+	if (const FRetryableFailure* Failure = FailedAssets.Find(AssetID))
+	{
+		FailedInRetryScopeCount -= Failure->bInRetryScope ? 1 : 0;
+		FailedAssets.Remove(AssetID);
+	}
+}
+
+void FHybridSearchIndex::SetRetryScopeDirect(TUniqueFunction<bool(const FAssetData&)>&& IsInScope)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHybridSearchIndex::SetRetryScopeDirect);
+	IsInRetryScope = MoveTemp(IsInScope);
+	FailedInRetryScopeCount = 0;
+	for (TPair<int64, FRetryableFailure>& Pair : FailedAssets)
+	{
+		Pair.Value.bInRetryScope = !IsInRetryScope || IsInRetryScope(Pair.Value.Asset);
+		FailedInRetryScopeCount += Pair.Value.bInRetryScope ? 1 : 0;
 	}
 }
 
 void FHybridSearchIndex::ClearFailedStateDirect(int64 AssetID)
 {
-	FailedAssets.Remove(AssetID);
+	RemoveRetryableFailureDirect(AssetID);
 	PreProcessorFailedAssets.Remove(AssetID);
 }
 
@@ -1113,7 +1184,7 @@ void FHybridSearchIndex::AddDirect(
 	}
 
 	// Clear any previous failure now that this asset indexed successfully (both buckets).
-	FailedAssets.Remove(ID);
+	RemoveRetryableFailureDirect(ID);
 	PreProcessorFailedAssets.Remove(ID);
 }
 
@@ -1165,7 +1236,7 @@ void FHybridSearchIndex::AddDirect(
 	// Clear any previous failures (both buckets).
 	for (int64 ID : IDs)
 	{
-		FailedAssets.Remove(ID);
+		RemoveRetryableFailureDirect(ID);
 		PreProcessorFailedAssets.Remove(ID);
 	}
 }
@@ -1187,7 +1258,7 @@ void FHybridSearchIndex::AddQuantizedDirect(
 		BM25Index->Add(ID, Asset.GetObjectPathString(), Caption, Keywords);
 	}
 
-	FailedAssets.Remove(ID);
+	RemoveRetryableFailureDirect(ID);
 	PreProcessorFailedAssets.Remove(ID);
 }
 
@@ -1232,7 +1303,7 @@ void FHybridSearchIndex::AddQuantizedDirect(
 	// Clear any previous failures (both buckets).
 	for (int64 ID : IDs)
 	{
-		FailedAssets.Remove(ID);
+		RemoveRetryableFailureDirect(ID);
 		PreProcessorFailedAssets.Remove(ID);
 	}
 }
@@ -1254,7 +1325,7 @@ void FHybridSearchIndex::RemoveDirect(int64 AssetID)
 		VectorIndex->Remove(AssetID);
 	}
 	BM25Index->Remove(AssetID);
-	FailedAssets.Remove(AssetID);
+	RemoveRetryableFailureDirect(AssetID);
 	PreProcessorFailedAssets.Remove(AssetID);
 }
 
@@ -1272,7 +1343,7 @@ void FHybridSearchIndex::RemoveDirect(TConstArrayView<int64> IDs)
 	BM25Index->Remove(IDs);
 	for (int64 ID : IDs)
 	{
-		FailedAssets.Remove(ID);
+		RemoveRetryableFailureDirect(ID);
 		PreProcessorFailedAssets.Remove(ID);
 	}
 }

@@ -16,8 +16,6 @@
 #include "Delegates/Delegate.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
-#include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "EngineAnalytics.h"
 #include "HAL/IConsoleManager.h"
 #include "IContentBrowserSingleton.h"
@@ -41,15 +39,10 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
-#include "AssetRegistry/IAssetRegistry.h"
 
 #include <atomic>
 
 DEFINE_LOG_CATEGORY_STATIC(LogSemanticSearchCB, Log, All);
-
-// Navigation-bar indexing callbacks must stay invalid after disabling and re-enabling.
-static uint32 GIndexRequestRevision = 0;
-static FDelegateHandle GIndexEnabledChangedHandle;
 
 namespace UE::SemanticSearch::ContentBrowser
 {
@@ -788,8 +781,9 @@ namespace Private
 
 											// Eager-fetch captions + keywords for the tooltip. DDC hits are cheap;
 											// a miss triggers a rebuild but indexed assets should be cached.
+											const FAssetIndexingContext Context = FAssetProcessorManager::Get().CaptureIndexingContext();
 											DispatchBackgroundOrInline(
-												[Scores = MoveTemp(Scores)]() mutable
+												[Context, Scores = MoveTemp(Scores)]() mutable
 												{
 													FAssetProcessorManager& Manager = FAssetProcessorManager::Get();
 													for (FScoreEntry& Entry : Scores)
@@ -799,7 +793,7 @@ namespace Private
 															continue;
 														}
 														const int64 AssetID = Entry.ID;
-														Manager.GetCaptionData(Entry.AssetData,
+														Manager.GetCaptionData(Entry.AssetData, Context,
 															[AssetID](FAssetCaptionResult&& Result, FString&& Error, EAssetIndexFailureReason Reason)
 															{
 																if (!Error.IsEmpty())
@@ -1121,10 +1115,6 @@ namespace Private
 
 void RegisterContentBrowserExtension()
 {
-	GIndexEnabledChangedHandle = ISemanticSearchModule::OnEnabledChanged().AddLambda([]()
-	{
-		++GIndexRequestRevision;
-	});
 	FContentBrowserModule& ContentBrowserModule =
 		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 
@@ -1137,8 +1127,6 @@ void RegisterContentBrowserExtension()
 
 void UnregisterContentBrowserExtension()
 {
-	ISemanticSearchModule::OnEnabledChanged().Remove(GIndexEnabledChangedHandle);
-	++GIndexRequestRevision;
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
@@ -1152,17 +1140,6 @@ void UnregisterContentBrowserExtension()
 // ---------------------------------------------------------------------------
 // Index stats widget in the NavigationBar, shown alongside "X items"
 // ---------------------------------------------------------------------------
-
-static void ShowIndexingToast(const FText& Message, SNotificationItem::ECompletionState State)
-{
-	FNotificationInfo Info(Message);
-	Info.ExpireDuration = 4.0f;
-	Info.bFireAndForget = true;
-	if (TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info))
-	{
-		Item->SetCompletionState(State);
-	}
-}
 
 static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
@@ -1266,101 +1243,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
-											// Flip the button to disabled immediately — the async AR enumeration
-											// + ContainsAsync/IsFailedAsync filter below would otherwise leave it
-											// clickable until IndexAssets' OnBatchIndexingStarted fires later.
-											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
-											IAssetRegistry& AR = IAssetRegistry::GetChecked();
-
-											// Restrict candidates to classes that actually have a processor. Enumerating
-											// every asset instead gathers types nothing can index, which are neither
-											// indexed nor failed, so they look permanently unindexed.
-											const FARFilter SupportedFilter =
-												UE::SemanticSearch::FAssetProcessorManager::Get().MakeSupportedAssetFilter();
-											if (SupportedFilter.ClassPaths.IsEmpty())
-											{
-												UE::SemanticSearch::ISemanticSearchModule::Get().ClearIndexingPending();
-												ShowIndexingToast(
-													NSLOCTEXT("SemanticSearch", "NoProcessorsToast",
-														"No asset processors are registered, so nothing can be indexed."),
-													SNotificationItem::CS_Fail);
-												return FReply::Handled();
-											}
-
-											TArray<int64> CandidateIDs;
-											TMap<int64, FAssetData> IDToAsset;
-											AR.EnumerateAssets(SupportedFilter, [&](const FAssetData& Asset)
-											{
-												if (!Asset.IsRedirector()
-													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset))
-												{
-													int64 ID = UE::SemanticSearch::GetAssetIndexID(Asset);
-													CandidateIDs.Add(ID);
-													IDToAsset.Add(ID, Asset);
-												}
-												return true;
-											});
-
-											// Filter to IDs that are neither already indexed nor in the failed set
-											// (failed assets have their own "Retry failed" button). Otherwise the progress
-											// bar total gets inflated with assets that short-circuit via DDC hits,
-											// desyncing it from the CB "unindexed" counter.
-											TArray<int64> CandidateIDsCopy = CandidateIDs;
-											UE::SemanticSearch::FHybridSearchIndex::Get().ContainsAsync(MoveTemp(CandidateIDsCopy),
-												[CandidateIDs = MoveTemp(CandidateIDs), IDToAsset = MoveTemp(IDToAsset), Revision = GIndexRequestRevision]
-												(TSet<int64>&& IndexedIDs) mutable
-												{
-													if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
-														|| Revision != GIndexRequestRevision)
-													{
-														return;
-													}
-													TArray<int64> RemainingIDs;
-													RemainingIDs.Reserve(CandidateIDs.Num() - IndexedIDs.Num());
-													for (int64 ID : CandidateIDs)
-													{
-														if (!IndexedIDs.Contains(ID))
-														{
-															RemainingIDs.Add(ID);
-														}
-													}
-
-													UE::SemanticSearch::FHybridSearchIndex::Get().IsFailedAsync(RemainingIDs,
-														[RemainingIDs, IDToAsset = MoveTemp(IDToAsset), Revision]
-														(TSet<int64>&& FailedIDs) mutable
-														{
-															if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
-																|| Revision != GIndexRequestRevision)
-															{
-																return;
-															}
-															TArray<FAssetData> AssetsToIndex;
-															AssetsToIndex.Reserve(RemainingIDs.Num() - FailedIDs.Num());
-															for (int64 ID : RemainingIDs)
-															{
-																if (FailedIDs.Contains(ID))
-																{
-																	continue;
-																}
-																if (const FAssetData* Asset = IDToAsset.Find(ID))
-																{
-																	AssetsToIndex.Add(*Asset);
-																}
-															}
-
-															if (AssetsToIndex.IsEmpty())
-															{
-																UE::SemanticSearch::ISemanticSearchModule::Get().ClearIndexingPending();
-																ShowIndexingToast(
-																	NSLOCTEXT("SemanticSearch", "NothingToIndexToast",
-																		"Semantic search index is up to date — no unindexed assets found."),
-																	SNotificationItem::CS_Success);
-																return;
-															}
-
-															UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(AssetsToIndex);
-														});
-												});
+											UE::SemanticSearch::ISemanticSearchModule::Get().IndexUnindexedAssets();
 											return FReply::Handled();
 										})
 										[
@@ -1378,7 +1261,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 									SNew(SHorizontalBox)
 									.Visibility_Lambda([]()
 									{
-										return UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().FailedCount > 0
+										return UE::SemanticSearch::ISemanticSearchModule::Get().GetRetryableFailedCount() > 0
 											? EVisibility::Visible
 											: EVisibility::Collapsed;
 									})
@@ -1390,7 +1273,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.TextStyle(FAppStyle::Get(), "SmallText")
 										.Text_Lambda([]() -> FText
 										{
-											const int32 Failed = UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().FailedCount;
+											const int32 Failed = UE::SemanticSearch::ISemanticSearchModule::Get().GetRetryableFailedCount();
 											return FText::Format(NSLOCTEXT("SemanticSearch", "FailedCount", "| {0} failed"), FText::AsNumber(Failed));
 										})
 									]
@@ -1406,70 +1289,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
-											// Flip the button to disabled immediately — IsRetryableFailedAsync
-											// + IndexAssets below are async; without this the button stays
-											// clickable during the spin-up window.
-											UE::SemanticSearch::ISemanticSearchModule::Get().SetIndexingPending();
-											IAssetRegistry& AR = IAssetRegistry::GetChecked();
-
-											const FARFilter SupportedFilter =
-												UE::SemanticSearch::FAssetProcessorManager::Get().MakeSupportedAssetFilter();
-											if (SupportedFilter.ClassPaths.IsEmpty())
-											{
-												UE::SemanticSearch::ISemanticSearchModule::Get().ClearIndexingPending();
-												ShowIndexingToast(
-													NSLOCTEXT("SemanticSearch", "NoProcessorsRetryToast",
-														"No asset processors are registered, so nothing can be retried."),
-													SNotificationItem::CS_Fail);
-												return FReply::Handled();
-											}
-
-											TArray<int64> CandidateIDs;
-											TMap<int64, FAssetData> IDToAsset;
-											AR.EnumerateAssets(SupportedFilter, [&](const FAssetData& Asset)
-											{
-												if (!Asset.IsRedirector()
-													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset))
-												{
-													int64 ID = UE::SemanticSearch::GetAssetIndexID(Asset);
-													CandidateIDs.Add(ID);
-													IDToAsset.Add(ID, Asset);
-												}
-												return true;
-											});
-
-											// Retryable only: pre-processor failures are permanent and must not be looped back
-											// into indexing (they'd just fail the same way again).
-											UE::SemanticSearch::FHybridSearchIndex::Get().IsRetryableFailedAsync(MoveTemp(CandidateIDs),
-												[IDToAsset = MoveTemp(IDToAsset), Revision = GIndexRequestRevision](TSet<int64>&& FailedIDs)
-												{
-													if (!UE::SemanticSearch::ISemanticSearchModule::IsEnabled()
-														|| Revision != GIndexRequestRevision)
-													{
-														return;
-													}
-													TArray<FAssetData> AssetsToRetry;
-													AssetsToRetry.Reserve(FailedIDs.Num());
-													for (int64 ID : FailedIDs)
-													{
-														if (const FAssetData* Asset = IDToAsset.Find(ID))
-														{
-															AssetsToRetry.Add(*Asset);
-														}
-													}
-
-													if (AssetsToRetry.IsEmpty())
-													{
-														UE::SemanticSearch::ISemanticSearchModule::Get().ClearIndexingPending();
-														ShowIndexingToast(
-															NSLOCTEXT("SemanticSearch", "NothingToRetryToast",
-																"No retryable failures. The remaining failed assets are permanently ineligible (for example, they have no thumbnail)."),
-															SNotificationItem::CS_Success);
-														return;
-													}
-
-													UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(AssetsToRetry);
-												});
+											UE::SemanticSearch::ISemanticSearchModule::Get().RetryFailedAssets();
 											return FReply::Handled();
 										})
 										[

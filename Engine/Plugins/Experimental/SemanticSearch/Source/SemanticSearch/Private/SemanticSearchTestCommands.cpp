@@ -363,7 +363,8 @@ void FSemanticSearchModule::RegisterCommands()
 				return;
 			}
 
-			const bool bDispatched = FAssetProcessorManager::Get().GetIndexingData(AssetData,
+			const FAssetIndexingContext Context = FAssetProcessorManager::Get().CaptureIndexingContext();
+			const bool bDispatched = FAssetProcessorManager::Get().GetIndexingData(AssetData, Context,
 				[AssetPath = Args[0]](FAssetIndexingResult&& Result, FString&& Error, EAssetIndexFailureReason Reason) mutable
 				{
 					if (!Error.IsEmpty())
