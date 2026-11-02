@@ -1,0 +1,84 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Shared/SkinningCacheDefinitions.h"
+
+StructuredBuffer<uint> SlotWrites;
+Buffer<float4> SourceTangents;
+RWByteAddressBuffer OutVertices;
+
+uint FirstSlotWrite;
+uint NumPoseBytes;
+uint bHasHighPrecisionTangents;
+
+float3 SafeNormalizeTangent(float3 Tangent)
+{
+	return Tangent * rsqrt(max(dot(Tangent, Tangent), 1e-12f));
+}
+
+uint PackTangent(float4 Tangent)
+{
+	const uint4 Bytes = asuint(int4(round(clamp(Tangent, -1.0f, 1.0f) * 127.0f))) & 0xFFu;
+	return Bytes.x | (Bytes.y << 8) | (Bytes.z << 16) | (Bytes.w << 24);
+}
+
+uint2 PackHighPrecisionTangent(float4 Tangent)
+{
+	const uint4 Halves = asuint(int4(round(clamp(Tangent, -1.0f, 1.0f) * 32767.0f))) & 0xFFFFu;
+	return uint2(Halves.x | (Halves.y << 16), Halves.z | (Halves.w << 16));
+}
+
+void StoreTangents(uint Address, float4 TangentX, float4 TangentZ)
+{
+	BRANCH
+	if (bHasHighPrecisionTangents != 0u)
+	{
+		OutVertices.Store4(Address, uint4(PackHighPrecisionTangent(TangentX), PackHighPrecisionTangent(TangentZ)));
+	}
+	else
+	{
+		OutVertices.Store2(Address, uint2(PackTangent(TangentX), PackTangent(TangentZ)));
+	}
+}
+
+struct FSlotWrite
+{
+	uint Slot;
+	uint EntryAddress;
+	uint PrimitiveIndex;
+	uint MorphDeltaOffset;
+	uint ClothSections;
+	uint PreviousMorphDeltaOffset;
+	uint BoneTransformOffset;
+	uint DynamicMeshBoundsSlot;
+	uint CurrentPoseHalf;
+	bool bHolds;
+	bool bSkinsPreviousPose;
+};
+
+FSlotWrite LoadSlotWrite(uint SlotWriteIndex)
+{
+	const uint FirstWord = SlotWriteIndex * SKINNING_CACHE_NUM_SLOT_WRITE_WORDS;
+	const uint SlotAndFlags = SlotWrites[FirstWord + 0];
+
+	FSlotWrite SlotWrite;
+	SlotWrite.Slot = SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_SLOT_MASK;
+	SlotWrite.EntryAddress = SlotWrites[FirstWord + 1] * 4u;
+	SlotWrite.PrimitiveIndex = SlotWrites[FirstWord + 2];
+	SlotWrite.MorphDeltaOffset = SlotWrites[FirstWord + 3];
+	SlotWrite.ClothSections = SlotWrites[FirstWord + 4];
+	SlotWrite.PreviousMorphDeltaOffset = SlotWrites[FirstWord + 5];
+	SlotWrite.BoneTransformOffset = SlotWrites[FirstWord + 6];
+	SlotWrite.DynamicMeshBoundsSlot = SlotWrites[FirstWord + 7];
+	SlotWrite.CurrentPoseHalf = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_CURRENT_POSE_HALF) != 0u ? 1u : 0u;
+	SlotWrite.bHolds = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_HOLD) != 0u;
+	SlotWrite.bSkinsPreviousPose = (SlotAndFlags & SKINNING_CACHE_SLOT_WRITE_SKIN_PREVIOUS) != 0u;
+	return SlotWrite;
+}
+
+uint GetPoseAddress(FSlotWrite SlotWrite, uint PoseHalf)
+{
+	return SlotWrite.EntryAddress + PoseHalf * NumPoseBytes;
+}

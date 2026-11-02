@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "/Engine/Private/Skinning/SkinningCache.usf"
+#include "/Engine/Private/Skinning/SkinningCacheCommon.ush"
 
 Buffer<uint> Indices;
 Buffer<float2> TexCoords;
@@ -9,6 +9,7 @@ Buffer<uint> Adjacency;
 Buffer<uint> DuplicatedVertices;
 Buffer<uint> DuplicatedVertexRanges;
 
+uint NumVertices;
 uint FirstVertex;
 uint NumSectionVertices;
 uint FirstTriangle;
