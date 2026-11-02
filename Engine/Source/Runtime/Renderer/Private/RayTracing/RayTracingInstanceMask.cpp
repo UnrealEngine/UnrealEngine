@@ -282,13 +282,14 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
 
 	MeshCommand.bCastRayTracedShadows = MeshBatch.CastRayTracedShadow && MaterialResource.CastsRayTracedShadows() && !IsAdditiveBlendMode(MaterialResource);
-	MeshCommand.bOpaque = IsOpaqueBlendMode(MaterialResource) && !(VertexFactory->GetType()->SupportsRayTracingProceduralPrimitive() && FDataDrivenShaderPlatformInfo::GetSupportsRayTracingProceduralPrimitive(GMaxRHIShaderPlatform));
+	MeshCommand.bOpaque = IsOpaqueBlendMode(MaterialResource);
 	MeshCommand.bAlphaMasked = IsMaskedBlendMode(MaterialResource); // Used by Lumen only
 	MeshCommand.bDecal = MaterialResource.IsDeferredDecal();
 	MeshCommand.bIsSky = MaterialResource.IsSky();
 	MeshCommand.bTwoSided = MaterialResource.IsTwoSided() || MeshBatch.bForceTwoSidedInRayTracing;
 	MeshCommand.bIsTranslucent = IsTranslucentBlendMode(MaterialResource);
 	MeshCommand.bNaniteRayTracing = VertexFactory->GetType()->SupportsNaniteRendering();
+	MeshCommand.bProceduralPrimitive = VertexFactory->GetType()->SupportsRayTracingProceduralPrimitive() && FDataDrivenShaderPlatformInfo::GetSupportsRayTracingProceduralPrimitive(GMaxRHIShaderPlatform);
 
 	// MeshBatch.ReverseCulling is generally not what we want as the value could be set including the transform's orientation.
 	// This is because cached mesh commands are shared with rasterization.
