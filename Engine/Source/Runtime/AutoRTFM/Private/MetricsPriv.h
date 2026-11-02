@@ -5,6 +5,10 @@
 #include "AutoRTFM/CAPI.h"
 #include "AutoRTFM/Metrics.h"
 #include "MemoryStats.h"
+#include "Utils.h"
+
+#include <algorithm>
+#include <cstdint>
 
 #if UE_AUTORTFM
 
@@ -22,52 +26,72 @@ UE_AUTORTFM_API bool ConvertMetricsToCSV(const FAutoRTFMMetrics& Metrics, char* 
 extern constinit thread_local FAutoRTFMMetrics GAutoRTFMMetrics;
 
 /** Increments counter for number of transactions started. */
-inline void IncrementNumTransactionsStartedMetric(size_t Amount = 1)
+inline void IncrementNumTransactionsStartedMetric(FAutoRTFMMetrics& Metrics, size_t Amount = 1)
 {
-	GAutoRTFMMetrics.NumTransactionsStarted += Amount;
+	Metrics.NumTransactionsStarted += Amount;
 }
 
 /** Increments counter for number of transactions committed. */
-inline void IncrementNumTransactionsCommittedMetric(size_t Amount = 1)
+inline void IncrementNumTransactionsCommittedMetric(FAutoRTFMMetrics& Metrics, size_t Amount = 1)
 {
-	GAutoRTFMMetrics.NumTransactionsCommitted += Amount;
+	Metrics.NumTransactionsCommitted += Amount;
 }
 
 /** Increments counter for number of transactions aborted. */
-inline void IncrementNumTransactionsAbortedMetric(size_t Amount = 1)
+inline void IncrementNumTransactionsAbortedMetric(FAutoRTFMMetrics& Metrics, size_t Amount = 1)
 {
-	GAutoRTFMMetrics.NumTransactionsAborted += Amount;
+	Metrics.NumTransactionsAborted += Amount;
 }
 
 /** Increments counter for number of calls to AbortTransaction. */
-inline void IncrementNumRequestedAbortsMetric(size_t Amount = 1)
+inline void IncrementNumRequestedAbortsMetric(FAutoRTFMMetrics& Metrics, size_t Amount = 1)
 {
-	GAutoRTFMMetrics.NumRequestedAborts += Amount;
+	Metrics.NumRequestedAborts += Amount;
 }
 
 /** Increments counter for number of CascadingAbortTransaction calls. */
-inline void IncrementNumRequestedCascadingAbortsMetric(size_t Amount = 1)
+inline void IncrementNumRequestedCascadingAbortsMetric(FAutoRTFMMetrics& Metrics, size_t Amount = 1)
 {
-	GAutoRTFMMetrics.NumRequestedCascadingAborts += Amount;
+	Metrics.NumRequestedCascadingAborts += Amount;
 }
 
 /** Increments counter for number of CascadingRetryTransaction calls. */
-inline void IncrementNumRequestedCascadingRetriesMetric(size_t Amount = 1)
+inline void IncrementNumRequestedCascadingRetriesMetric(FAutoRTFMMetrics& Metrics, size_t Amount = 1)
 {
-	GAutoRTFMMetrics.NumRequestedCascadingRetries += Amount;
+	Metrics.NumRequestedCascadingRetries += Amount;
 }
 
 /** Increments counter for number of transactional aborts caused by violating transactionality (unsupported calls or API misuse). */
-inline void IncrementNumTransactionalViolationsMetric(size_t Amount = 1)
+inline void IncrementNumTransactionalViolationsMetric(FAutoRTFMMetrics& Metrics, size_t Amount = 1)
 {
-	GAutoRTFMMetrics.NumTransactionalViolations += Amount;
+	Metrics.NumTransactionalViolations += Amount;
 }
 
 /** Updates the peak memory usage metrics with the passed-in value, if it's higher than the current peak value. */
-void UpdatePeakMemoryUsageMetrics(size_t MemoryUsed = FMemoryStats::GetTotalBytesAllocated());
+inline void SamplePeakMemory(FAutoRTFMMetrics& Metrics, size_t Used = FMemoryStats::GetTotalBytesAllocated())
+{
+	Metrics.OverallPeakMemoryUsage = std::max<uint64_t>(Metrics.OverallPeakMemoryUsage, Used);
+	Metrics.ActiveTransactionPeakMemoryUsage = std::max<uint64_t>(Metrics.ActiveTransactionPeakMemoryUsage, Used);
+}
 
-/** Updates the memory histogram metric, and resets the current-transaction peak memory usage metric. */
-void UpdateMemoryUsageHistogram();
+/**
+ * Samples peak memory usage, then records the top-level transaction's peak in the memory histogram, counts the
+ * transaction as completed and resets the current-transaction peak memory usage metric.
+ * Equivalent to SamplePeakMemory() followed by updating the histogram, in a single pass.
+ */
+inline void CompleteTopLevelTransaction(FAutoRTFMMetrics& Metrics, size_t Used = FMemoryStats::GetTotalBytesAllocated())
+{
+	const uint64_t Peak = std::max<uint64_t>(Metrics.ActiveTransactionPeakMemoryUsage, Used);
+	Metrics.OverallPeakMemoryUsage = std::max<uint64_t>(Metrics.OverallPeakMemoryUsage, Used);
+
+	// Histogram buckets should saturate, not overflow.
+	uint32_t& Bucket = Metrics.MemoryUsageHistogram[AutoRTFM::Log2(Peak)];
+	Bucket += AUTORTFM_LIKELY(Bucket < UINT32_MAX);
+
+	// This top-level transaction has completed, so increment the counter and zero out peak memory usage.
+	Metrics.NumTopLevelTransactionsCompleted++;
+	Metrics.ActiveTransactionPeakMemoryUsage = 0;
+}
 
 }  // namespace AutoRTFM
 

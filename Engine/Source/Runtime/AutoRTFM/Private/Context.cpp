@@ -30,6 +30,14 @@ struct FContext::FThreadState
 
 	// Assigned a nonzero ID when the nest is created.
 	uint32_t NestId = 0;
+
+	// The owning thread's metrics. Cached here so that updating metrics does not need to access
+	// thread-local storage. Must be initialized on the owning thread, which is where the nest is created.
+	FAutoRTFMMetrics* const Metrics = &GAutoRTFMMetrics;
+	static_assert(std::is_trivially_destructible_v<FAutoRTFMMetrics>);
+
+	// The owning thread's stack range, queried once when the nest is created.
+	const FStackRange StackRange = QueryThreadStackRange();
 };
 
 namespace
@@ -170,11 +178,11 @@ void FContext::DestroyThreadState()
 	AUTORTFM_ASSERT(Context && Context->Parent == nullptr);
 	AUTORTFM_FATAL_IF(
 		Context->Status != EContextStatus::Idle, "A thread's transaction nest was destroyed while a transaction was in flight");
+	AUTORTFM_ASSERT(Context->CurrentNest == nullptr);
 	PopContext();
 	AUTORTFM_ASSERT(Active == nullptr);
 
 	AUTORTFM_ASSERT(State->Pools.Task.GetNumInUse() == 0);
-	AUTORTFM_ASSERT(State->Pools.CallNest.GetNumInUse() == 0);
 	ThreadState = nullptr;
 	State->~FThreadState();
 	FAllocator::Free(State, sizeof(*State));
@@ -201,7 +209,13 @@ void FContext::PopContext()
 	Context->Pools.Context.Return(Context);
 }
 
-FContext::FContext() : Parent{Active}, Pools{ThreadState->Pools}, CompletionTasks{Pools.Task}, RetryTasks{Pools.Task}
+FContext::FContext()
+	: Parent{Active}
+	, Pools{ThreadState->Pools}
+	, Metrics{*ThreadState->Metrics}
+	, ThreadStackRange{ThreadState->StackRange}
+	, CompletionTasks{Pools.Task}
+	, RetryTasks{Pools.Task}
 {
 	Reset();
 
@@ -220,7 +234,7 @@ void FContext::StartTransaction()
 
 	NumDeferredTransactions += 1;
 
-	IncrementNumTransactionsStartedMetric();
+	IncrementNumTransactionsStartedMetric(Metrics);
 }
 
 void FContext::MaterializeDeferredTransactions()
@@ -243,7 +257,7 @@ void FContext::CommitTransaction()
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 
-	IncrementNumTransactionsCommittedMetric();
+	IncrementNumTransactionsCommittedMetric(Metrics);
 
 	if (NumDeferredTransactions)
 	{
@@ -271,16 +285,16 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 	switch (Reason)
 	{
 		case ETransactionStatus::AbortedByLanguage:
-			IncrementNumTransactionalViolationsMetric();
+			IncrementNumTransactionalViolationsMetric(Metrics);
 			break;
 		case ETransactionStatus::AbortedByRequest:
-			IncrementNumRequestedAbortsMetric();
+			IncrementNumRequestedAbortsMetric(Metrics);
 			break;
 		case ETransactionStatus::AbortedByCascadingAbort:
-			IncrementNumRequestedCascadingAbortsMetric();
+			IncrementNumRequestedCascadingAbortsMetric(Metrics);
 			break;
 		case ETransactionStatus::AbortedByCascadingRetry:
-			IncrementNumRequestedCascadingRetriesMetric();
+			IncrementNumRequestedCascadingRetriesMetric(Metrics);
 			break;
 		[[unlikely]] default:
 			AUTORTFM_FATAL("invalid Reason in AbortTransaction: %d", static_cast<int>(Reason));
@@ -294,13 +308,13 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 		SetCallNestTransactionCascadingStatus(Reason);
 
 		// Cancel out any deferred transactions.
-		IncrementNumTransactionsAbortedMetric(NumDeferredTransactions);
+		IncrementNumTransactionsAbortedMetric(Metrics, NumDeferredTransactions);
 		NumDeferredTransactions = 0;
 
 		// Immediately abort and pop the entire transaction stack.
 		while (CurrentMaterializedTransaction)
 		{
-			IncrementNumTransactionsAbortedMetric();
+			IncrementNumTransactionsAbortedMetric(Metrics);
 			CurrentMaterializedTransaction->Abort();
 			PopTransaction();
 		}
@@ -313,7 +327,7 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 		{
 			// The topmost transaction was never materialized, so an abort is trivial.
 			NumDeferredTransactions--;
-			IncrementNumTransactionsAbortedMetric();
+			IncrementNumTransactionsAbortedMetric(Metrics);
 		}
 		else
 		{
@@ -322,7 +336,7 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 			SetCallNestTransactionNonCascadingStatus(Reason);
 
 			// Abort and pop the top most transaction.
-			IncrementNumTransactionsAbortedMetric();
+			IncrementNumTransactionsAbortedMetric(Metrics);
 			CurrentMaterializedTransaction->Abort();
 			PopTransaction();
 		}
@@ -362,31 +376,39 @@ void FContext::AbortTransactionAndThrow(ETransactionStatus Reason)
 
 ETransactionStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg)
 {
+	// GetCurrentTransaction() materializes any deferred transactions, so the nest has a real transaction ID.
 	FTransaction* const Transaction = GetCurrentTransaction();
 	AUTORTFM_ASSERT(Transaction != nullptr);
 
-	PushCallNest();
+	FCallNest Nest{CurrentNest, Transaction->Identifier()};
+	PushCallNest(Nest);
 
-	ETransactionStatus TransactionStatus = CurrentNest->Try([&] { ClosedFunction(Arg); });
+	// Pops the nest on every exit, including unwinding. Defensive: an exception escaping ClosedFunction cannot
+	// currently be caught inside the same transaction (exceptions crossing Open/Close are not catchable there).
+	struct FAutoPop final
+	{
+		~FAutoPop()
+		{
+			Context.PopCallNest(Nest);
+		}
+		FContext& Context;
+		FCallNest& Nest;
+	} AutoPop{*this, Nest};
 
-	PopCallNest();
-
-	return TransactionStatus;
+	return Nest.Try([&] { ClosedFunction(Arg); });
 }
 
-void FContext::PushCallNest()
+void FContext::PushCallNest(FCallNest& Nest)
 {
-	MaterializeDeferredTransactions();
-	CurrentNest = Pools.CallNest.Take(CurrentNest, CurrentMaterializedTransaction->Identifier());
+	AUTORTFM_ASSERT_DEBUG(NumDeferredTransactions == 0);
+	AUTORTFM_ASSERT_DEBUG(Nest.Parent == CurrentNest);
+	CurrentNest = &Nest;
 }
 
-void FContext::PopCallNest()
+void FContext::PopCallNest(FCallNest& Expected)
 {
-	AUTORTFM_ASSERT(CurrentNest != nullptr);
-	FCallNest* OldCallNest = CurrentNest;
-	CurrentNest = CurrentNest->Parent;
-
-	Pools.CallNest.Return(OldCallNest);
+	AUTORTFM_ASSERT_DEBUG(CurrentNest == &Expected);
+	CurrentNest = Expected.Parent;
 }
 
 FTransaction* FContext::PushTransaction(FStackRange StackRange)
@@ -413,45 +435,40 @@ void FContext::PopTransaction()
 	Pools.Transaction.Return(OldTransaction);
 }
 
-AutoRTFM::FStackRange FContext::GetThreadStackRange()
+FStackRange FContext::QueryThreadStackRange()
 {
-	// On some platforms, looking up the stack range is quite expensive, so caching it
-	// is important for performance. Linux glibc is particularly bad--see
+	// On some platforms, looking up the stack range is quite expensive, so it is queried once per thread
+	// when the nest is created. Linux glibc is particularly bad--see
 	// https://github.com/golang/go/issues/68587 for a deep dive.
-	thread_local FStackRange CachedStackRange = []
-	{
-		FStackRange Stack;
+	FStackRange Stack;
 
 #if AUTORTFM_PLATFORM_WINDOWS
-		GetCurrentThreadStackLimits(reinterpret_cast<PULONG_PTR>(&Stack.Low), reinterpret_cast<PULONG_PTR>(&Stack.High));
+	GetCurrentThreadStackLimits(reinterpret_cast<PULONG_PTR>(&Stack.Low), reinterpret_cast<PULONG_PTR>(&Stack.High));
 #elif defined(__APPLE__)
-		Stack.High = pthread_get_stackaddr_np(pthread_self());
-		size_t StackSize = pthread_get_stacksize_np(pthread_self());
-		Stack.Low = static_cast<char*>(Stack.High) - StackSize;
+	Stack.High = pthread_get_stackaddr_np(pthread_self());
+	size_t StackSize = pthread_get_stacksize_np(pthread_self());
+	Stack.Low = static_cast<char*>(Stack.High) - StackSize;
 #else
-		pthread_attr_t Attr{};
+	pthread_attr_t Attr{};
 
-		{
-			const int Error = pthread_getattr_np(pthread_self(), &Attr);
-			AUTORTFM_ASSERT(0 == Error);
-		}
+	{
+		const int Error = pthread_getattr_np(pthread_self(), &Attr);
+		AUTORTFM_ASSERT(0 == Error);
+	}
 
-		Stack.Low = 0;
-		size_t StackSize = 0;
-		pthread_attr_getstack(&Attr, &Stack.Low, &StackSize);
-		Stack.High = static_cast<char*>(Stack.Low) + StackSize;
+	Stack.Low = 0;
+	size_t StackSize = 0;
+	pthread_attr_getstack(&Attr, &Stack.Low, &StackSize);
+	Stack.High = static_cast<char*>(Stack.Low) + StackSize;
 
-		{
-			const int Error = pthread_attr_destroy(&Attr);
-			AUTORTFM_ASSERT(0 == Error);
-		}
+	{
+		const int Error = pthread_attr_destroy(&Attr);
+		AUTORTFM_ASSERT(0 == Error);
+	}
 #endif
 
-		AUTORTFM_ASSERT(Stack.High > Stack.Low);
-		return Stack;
-	}();
-
-	return CachedStackRange;
+	AUTORTFM_ASSERT(Stack.High > Stack.Low);
+	return Stack;
 }
 
 // If exceptions are enabled, then ensure that the transaction is automatically committed if
@@ -460,7 +477,7 @@ AutoRTFM::FStackRange FContext::GetThreadStackRange()
 struct FContext::FAutoCommitOnException final
 {
 	// Constructor
-	FAutoCommitOnException(FContext& Context) : Context{Context} {}
+	FAutoCommitOnException(FContext& Context, FCallNest& Nest) : Context{Context}, Nest{Nest} {}
 
 	// Destructor.
 	// If NoExceptionsRaised() has not been called before the destructor, then
@@ -469,8 +486,12 @@ struct FContext::FAutoCommitOnException final
 	{
 		if (bEnabled)
 		{
+			// An exception escaping a nested call nest (e.g. out of CallClosedNest, which has no RAII pop)
+			// leaves CurrentNest pointing at a nest in a frame that is being unwound. Restore this
+			// Transact's own nest, which is still live, before committing.
+			Context.CurrentNest = &Nest;
 			Context.CommitTransaction();
-			Context.PopCallNest();
+			Context.PopCallNest(Nest);
 			Context.EndScopedTransaction();
 		}
 	}
@@ -484,13 +505,14 @@ struct FContext::FAutoCommitOnException final
 
 private:
 	FContext& Context;
+	FCallNest& Nest;
 	bool bEnabled = true;
 };
 
 ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg)
 {
 	// Only the owning thread's active context can transact.
-	AUTORTFM_ASSERT(Active == this);
+	AUTORTFM_ASSERT_DEBUG(Active == this);
 
 	switch (Status)
 	{
@@ -529,7 +551,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	MaterializeDeferredTransactions();
 	AUTORTFM_ASSERT(NumDeferredTransactions == 0);
 
-	IncrementNumTransactionsStartedMetric();
+	IncrementNumTransactionsStartedMetric(Metrics);
 
 	if (CurrentMaterializedTransaction)
 	{
@@ -540,8 +562,8 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	{
 		// Outer-most transaction
 		AUTORTFM_ASSERT(Status == EContextStatus::Idle);
-		AUTORTFM_ASSERT(Stack == FStackRange{});
-		Stack = GetThreadStackRange();
+		AUTORTFM_ASSERT_DEBUG(Stack == FStackRange{});
+		Stack = ThreadStackRange;
 	}
 
 	char TransactStackStart = 0;
@@ -563,14 +585,17 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		AUTORTFM_ASSERT(CurrentMaterializedTransaction == ParentTransaction);
 
 		FTransaction* const Transaction = PushTransaction(StackRange);
-		PushCallNest();
+
+		// The nest lives in this frame. It must be declared before FAutoCommitOnException so that it outlives it.
+		FCallNest Nest{CurrentNest, Transaction->Identifier()};
+		PushCallNest(Nest);
 		ETransactionStatus TransactionStatus;
 		{
-			FAutoCommitOnException AutoCommitter{*this};
-			TransactionStatus = CurrentNest->Try([&]() { InstrumentedFunction(Arg); });
+			FAutoCommitOnException AutoCommitter{*this, Nest};
+			TransactionStatus = Nest.Try([&]() { InstrumentedFunction(Arg); });
 			AutoCommitter.NoExceptionsRaised();
 		}
-		PopCallNest();
+		PopCallNest(Nest);
 
 		if (AUTORTFM_UNLIKELY(bShouldRetryTransaction) && !bTriedToRunOnce && TransactionStatus == ETransactionStatus::Executing)
 		{
@@ -635,7 +660,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				RetryTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
 
 				// A retry is treated as a new top-level transaction.
-				IncrementNumTransactionsStartedMetric();
+				IncrementNumTransactionsStartedMetric(Metrics);
 				continue;
 
 			default:
@@ -656,6 +681,7 @@ void FContext::EndScopedTransaction()
 	if (CurrentMaterializedTransaction == nullptr)
 	{
 		// No more transactions in flight.
+		AUTORTFM_ASSERT(CurrentNest == nullptr);
 		RetryTasks.Reset();
 		CallCompletionTasks();
 		Reset();
@@ -680,8 +706,9 @@ void FContext::Reset()
 	CurrentNest = nullptr;
 	Status = EContextStatus::Idle;
 	StackLocalInitializerDepth = 0;
-	RetryTasks.Reset();
-	CompletionTasks.Reset();
+
+	// Both are drained before any call to Reset().
+	AUTORTFM_ASSERT_DEBUG(RetryTasks.IsEmpty() && CompletionTasks.IsEmpty());
 }
 
 void FContext::MaybeThrow()

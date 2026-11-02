@@ -7,6 +7,8 @@
 #include "AutoRTFM.h"
 #include "LongJump.h"
 
+#include <type_traits>
+
 namespace AutoRTFM
 {
 
@@ -26,6 +28,10 @@ public:
 	template <typename TTryFunctor>
 	ETransactionStatus Try(const TTryFunctor& TryFunctor);
 };
+
+// Call nests live on the stack of the function that pushes them, and are abandoned (without being
+// destroyed) when a cascading abort or retry longjmps out of the frames that hold them.
+static_assert(std::is_trivially_destructible_v<FCallNest>);
 
 }  // namespace AutoRTFM
 

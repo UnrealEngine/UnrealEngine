@@ -6,6 +6,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "AutoRTFM/Task.h"
+#include "AutoRTFM/Metrics.h"
 #include "BuildMacros.h"
 #include "CallNest.h"
 #include "IntrusivePool.h"
@@ -32,7 +33,6 @@ public:
 	using FContextPool = TPool<FContext, 2>;
 	using FTaskPool = typename TTaskArray<TTask<void()>>::FEntryPool;
 	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
-	using FCallNestPool = TPool<FCallNest, 16>;
 
 	// Initializes the FContext global state and the calling thread's nest.
 	// Must be called once for the lifetime of the application, before making
@@ -202,8 +202,12 @@ public:
 
 	inline FTransactionPool& GetTransactionPool();
 
-	// Returns the stack address limits for the caller thread.
-	static FStackRange GetThreadStackRange();
+	// Returns this thread's metrics. The reference is cached at nest creation so that
+	// updating metrics does not need to access thread-local storage.
+	inline FAutoRTFMMetrics& GetMetrics()
+	{
+		return Metrics;
+	}
 
 private:
 	struct FAutoCommitOnException;
@@ -217,6 +221,10 @@ private:
 
 	// The calling thread's nest, or nullptr if it has none.
 	static constinit thread_local FThreadState* ThreadState;
+
+	// Returns the stack address limits for the calling thread.
+	// This can be expensive, so the result is cached in FThreadState.
+	static FStackRange QueryThreadStackRange();
 
 	// Creates the calling thread's nest. Returns nullptr if the thread has
 	// already destroyed its nest.
@@ -249,8 +257,9 @@ private:
 
 	void MaterializeDeferredTransactions();
 
-	void PushCallNest();
-	void PopCallNest();
+	// Pushes / pops a call nest that lives in the stack frame of its caller.
+	void PushCallNest(FCallNest& Nest);
+	void PopCallNest(FCallNest& Expected);
 
 	FTransaction* PushTransaction(FStackRange);
 	void PopTransaction();
@@ -271,6 +280,8 @@ private:
 
 	FContext* const Parent;
 	FPools& Pools;
+	FAutoRTFMMetrics& Metrics;
+	const FStackRange ThreadStackRange;
 
 	// We defer allocating FTransactions at the top of the transaction stack.
 	// This allows us to make starting a transaction in the open a load, some math, and a store.
@@ -291,7 +302,6 @@ struct FContext::FPools
 	FContextPool Context;
 	FTaskPool Task;
 	FTransactionPool Transaction;
-	FCallNestPool CallNest;
 };
 
 }  // namespace AutoRTFM

@@ -55,24 +55,6 @@ bool ConvertMetricsToCSV(const FAutoRTFMMetrics& Metrics, char* Buffer, int Buff
 	return true;
 }
 
-void UpdatePeakMemoryUsageMetrics(size_t MemoryUsed)
-{
-	GAutoRTFMMetrics.OverallPeakMemoryUsage = std::max(GAutoRTFMMetrics.OverallPeakMemoryUsage, MemoryUsed);
-	GAutoRTFMMetrics.ActiveTransactionPeakMemoryUsage = std::max(GAutoRTFMMetrics.ActiveTransactionPeakMemoryUsage, MemoryUsed);
-}
-
-void UpdateMemoryUsageHistogram()
-{
-	// Histogram buckets should saturate, not overflow.
-	size_t BucketIndex = AutoRTFM::Log2(GAutoRTFMMetrics.ActiveTransactionPeakMemoryUsage);
-	uint32_t& Bucket = GAutoRTFMMetrics.MemoryUsageHistogram[BucketIndex];
-	Bucket += AUTORTFM_LIKELY(Bucket < UINT32_MAX);
-
-	// This top-level transaction has completed, so increment the counter and zero out peak memory usage.
-	GAutoRTFMMetrics.NumTopLevelTransactionsCompleted++;
-	GAutoRTFMMetrics.ActiveTransactionPeakMemoryUsage = 0;
-}
-
 #else  // UE_AUTORTFM
 
 void ResetAutoRTFMMetrics() {}

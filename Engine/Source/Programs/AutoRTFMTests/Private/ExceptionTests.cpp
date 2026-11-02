@@ -6,6 +6,7 @@
 #include "BuildMacros.h"
 
 #include <string>
+#include <tuple>
 #include <vector>
 
 #if AUTORTFM_EXCEPTIONS_ENABLED
@@ -433,5 +434,236 @@ TEST_CASE("Exceptions.Sanitizer")
 	}
 }
 #endif // AUTORTFM_SANITIZER
+
+// ---------------------------------------------------------------------------
+// Exceptions escaping call nests. The call nests live on the stack of Transact and CallClosedNest,
+// and CallClosedNest has no RAII pop, so an exception escaping it must not leave a dangling nest behind.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("Exceptions.CallNest")
+{
+	AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+	int Value = 0;
+	bool bCaught = false;
+
+	// Run after each section: the context must be fully usable again.
+	auto RequireReusable = [&Value]
+	{
+		REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::Idle);
+
+		int Plain = 0;
+		REQUIRE(AutoRTFM::Transact([&] { Plain = 1; }) == AutoRTFM::ETransactionResult::Committed);
+		REQUIRE(Plain == 1);
+
+		REQUIRE(AutoRTFM::Transact(
+					[&]
+					{
+						Plain = 2;
+						AutoRTFM::AbortTransaction();
+					})
+			== AutoRTFM::ETransactionResult::AbortedByRequest);
+		REQUIRE(Plain == 1);
+
+		// A cascading abort walks the call nest chain, so it would find any stale nest.
+		int Cascade = 0;
+		REQUIRE(AutoRTFM::Transact(
+					[&]
+					{
+						Cascade = 1;
+						AutoRTFM::Transact([&] { AutoRTFM::CascadingAbortTransaction(); });
+					})
+			== AutoRTFM::ETransactionResult::AbortedByCascadingAbort);
+		REQUIRE(Cascade == 0);
+	};
+
+	SECTION("Transact(Open(Close(Throw))) caught outside")
+	{
+		try
+		{
+			AutoRTFM::Transact([&]
+			{
+				Value = 1;
+				AutoRTFM::Open([&]
+				{
+					std::ignore = AutoRTFM::Close([&]
+					{
+						Value = 2;
+						throw 42;
+					});
+				});
+			});
+		}
+		catch (int I)
+		{
+			REQUIRE(I == 42);
+			bCaught = true;
+		}
+
+		REQUIRE(bCaught);
+		// The transaction is committed when the exception leaves it.
+		REQUIRE(Value == 2);
+		RequireReusable();
+	}
+
+	SECTION("Transact(Transact(Open(Close(Throw)))) caught outside")
+	{
+		try
+		{
+			AutoRTFM::Transact([&]
+			{
+				Value = 1;
+				AutoRTFM::Transact([&]
+				{
+					Value = 2;
+					AutoRTFM::Open([&]
+					{
+						std::ignore = AutoRTFM::Close([&]
+						{
+							Value = 3;
+							throw 42;
+						});
+					});
+				});
+			});
+		}
+		catch (int I)
+		{
+			REQUIRE(I == 42);
+			bCaught = true;
+		}
+
+		REQUIRE(bCaught);
+		REQUIRE(Value == 3);
+		RequireReusable();
+	}
+
+	SECTION("Transact(Try(Transact(Open(Close(Throw)))))")
+	{
+		int After = 0;
+		AutoRTFM::Transact([&]
+		{
+			try
+			{
+				AutoRTFM::Transact([&]
+				{
+					Value = 2;
+					AutoRTFM::Open([&]
+					{
+						std::ignore = AutoRTFM::Close([&]
+						{
+							Value = 3;
+							throw 42;
+						});
+					});
+				});
+			}
+			catch (int I)
+			{
+				bCaught = (I == 42);
+			}
+			After = 1;
+		});
+
+		REQUIRE(bCaught);
+		REQUIRE(Value == 3);
+		REQUIRE(After == 1);
+		RequireReusable();
+	}
+
+	SECTION("Try(Transact(Transact(Throw)))")
+	{
+		try
+		{
+			AutoRTFM::Transact([&]
+			{
+				Value = 1;
+				AutoRTFM::Transact([&]
+				{
+					Value = 2;
+					throw 42;
+				});
+			});
+		}
+		catch (int I)
+		{
+			REQUIRE(I == 42);
+			bCaught = true;
+		}
+
+		REQUIRE(bCaught);
+		REQUIRE(Value == 2);
+		RequireReusable();
+	}
+
+	SECTION("Handlers and allocations in a transaction that throws")
+	{
+		int* Allocated = nullptr;
+		int NumOnCommit = 0;
+		int NumOnAbort = 0;
+
+		try
+		{
+			AutoRTFM::Transact([&]
+			{
+				Allocated = new int(5);
+				AutoRTFM::OnCommit([&] { ++NumOnCommit; });
+				AutoRTFM::OnAbort([&] { ++NumOnAbort; });
+				AutoRTFM::Transact([&]
+				{
+					*Allocated = 6;
+					AutoRTFM::OnCommit([&] { ++NumOnCommit; });
+					AutoRTFM::OnAbort([&] { ++NumOnAbort; });
+					throw 42;
+				});
+			});
+		}
+		catch (int I)
+		{
+			REQUIRE(I == 42);
+			bCaught = true;
+		}
+
+		REQUIRE(bCaught);
+		// Both transactions committed as the exception left them.
+		REQUIRE(NumOnCommit == 2);
+		REQUIRE(NumOnAbort == 0);
+		REQUIRE(Allocated != nullptr);
+		REQUIRE(*Allocated == 6);
+
+		// A following transaction reusing the pooled state must not see stale handlers or allocations.
+		int PlainCommit = 0;
+		int PlainAbort = 0;
+		REQUIRE(AutoRTFM::Transact([&]
+				{
+					AutoRTFM::OnCommit([&] { ++PlainCommit; });
+					AutoRTFM::OnAbort([&] { ++PlainAbort; });
+					*Allocated = 7;
+				})
+			== AutoRTFM::ETransactionResult::Committed);
+		REQUIRE(NumOnCommit == 2);
+		REQUIRE(NumOnAbort == 0);
+		REQUIRE(PlainCommit == 1);
+		REQUIRE(PlainAbort == 0);
+		REQUIRE(*Allocated == 7);
+
+		REQUIRE(AutoRTFM::Transact([&]
+				{
+					AutoRTFM::OnCommit([&] { ++PlainCommit; });
+					AutoRTFM::OnAbort([&] { ++PlainAbort; });
+					*Allocated = 8;
+					AutoRTFM::AbortTransaction();
+				})
+			== AutoRTFM::ETransactionResult::AbortedByRequest);
+		REQUIRE(NumOnCommit == 2);
+		REQUIRE(NumOnAbort == 0);
+		REQUIRE(PlainCommit == 1);
+		REQUIRE(PlainAbort == 1);
+		REQUIRE(*Allocated == 7);
+
+		delete Allocated;
+		RequireReusable();
+	}
+}
 
 #endif // AUTORTFM_EXCEPTIONS_ENABLED

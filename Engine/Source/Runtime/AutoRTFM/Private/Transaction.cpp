@@ -88,10 +88,13 @@ void FTransaction::Abort()
 	AUTORTFM_ASSERT(IsActive());
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::Aborting);
 
-	UpdatePeakMemoryUsageMetrics();
-	if (!Parent)
+	if (Parent)
 	{
-		UpdateMemoryUsageHistogram();
+		SamplePeakMemory(Context->GetMetrics());
+	}
+	else
+	{
+		CompleteTopLevelTransaction(Context->GetMetrics());
 	}
 
 	// Call the destructors of all the OnCommit functors before undoing the transactional memory and
@@ -205,7 +208,7 @@ void FTransaction::CommitNested()
 	// This point is likely the high-water mark for this transactional nest's memory usage.
 	// It's after we've cloned our write log and hit set into the parent transaction,
 	// but before we've cleared our deferred-task list.
-	UpdatePeakMemoryUsageMetrics();
+	SamplePeakMemory(Context->GetMetrics());
 
 	// For all the deferred calls to `PopOnCommitHandler` that we couldn't
 	// process (because our transaction nest didn't `PushOnCommitHandler`)
@@ -253,8 +256,7 @@ void FTransaction::CommitOuterNest()
 	AUTORTFM_ASSERT(IsActive());
 	AUTORTFM_ASSERT(!Parent);
 
-	UpdatePeakMemoryUsageMetrics();
-	UpdateMemoryUsageHistogram();
+	CompleteTopLevelTransaction(Context->GetMetrics());
 
 	PreAbortTasks.Reset();
 	AbortTasks.Reset();
