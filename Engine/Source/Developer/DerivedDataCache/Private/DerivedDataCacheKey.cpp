@@ -8,10 +8,10 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringConv.h"
+#include "Containers/UnrealString.h"
 #include "Hash/xxhash.h"
 #include "IO/IoHash.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/AsciiSet.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "String/Find.h"
@@ -238,33 +238,18 @@ FCacheKey ConvertLegacyCacheKey(const FStringView Key)
 
 FCacheKey BuildLegacyCacheKey(FStringView PluginName, FStringView VersionString, FStringView PluginSpecificCacheKeySuffix)
 {
-	const auto AppendSanitized = [](FStringBuilderBase& Out, FStringView In)
-	{
-		constexpr FAsciiSet ValidChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$";
-		for (;;)
-		{
-			FStringView ValidPrefix = FAsciiSet::FindPrefixWith(In, ValidChars);
-			Out.Append(ValidPrefix);
-			In.RemovePrefix(ValidPrefix.Len());
-
-			if (In.IsEmpty())
-			{
-				break;
-			}
-
-			Out.Appendf(TEXT("$%x"), uint32(In.GetData()[0]));
-			In.RemovePrefix(1);
-		}
-	};
-
 	TStringBuilder<1024> Out;
 	Out.Reserve(PluginName.Len() + 1 + VersionString.Len() + 1 + PluginSpecificCacheKeySuffix.Len());
-	AppendSanitized(Out, PluginName);
-	Out.AppendChar(TEXT('_'));
-	AppendSanitized(Out, VersionString);
-	Out.AppendChar(TEXT('_'));
-	AppendSanitized(Out, PluginSpecificCacheKeySuffix);
+	Private::AppendLegacyCacheKeyString(Out, PluginName, VersionString, PluginSpecificCacheKeySuffix);
 	return ConvertLegacyCacheKey(Out);
+}
+
+FString BuildLegacyCacheKeyString(FStringView PluginName, FStringView VersionString, FStringView PluginSpecificCacheKeySuffix)
+{
+	FString Out;
+	Out.Reserve(PluginName.Len() + 1 + VersionString.Len() + 1 + PluginSpecificCacheKeySuffix.Len());
+	Private::AppendLegacyCacheKeyString(Out, PluginName, VersionString, PluginSpecificCacheKeySuffix);
+	return Out;
 }
 
 } // UE::DerivedData

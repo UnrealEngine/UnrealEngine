@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
@@ -173,9 +174,60 @@ UE_API FCacheKey ConvertLegacyCacheKey(FStringView Key);
 /**
  * Builds a cache key from the same components as the legacy BuildCacheKey API.
  *
- * Equivalent to ConvertLegacyCacheKey(FDerivedDataCacheInterface::BuildCacheKey(PluginName, VersionString, PluginSpecificCacheKeySuffix)).
+ * Equivalent to ConvertLegacyCacheKey(BuildLegacyCacheKeyString(PluginName, VersionString, PluginSpecificCacheKeySuffix)).
  */
 UE_API FCacheKey BuildLegacyCacheKey(FStringView PluginName, FStringView VersionString, FStringView PluginSpecificCacheKeySuffix);
+
+namespace Private
+{
+
+/** Characters that a legacy cache key may contain without escaping. */
+inline constexpr FAsciiSet ValidLegacyCacheKeyChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$";
+
+/** Appends the string with every character outside of ValidLegacyCacheKeyChars escaped as $x where x is lowercase hex. */
+template <typename StringType>
+inline void AppendSanitizedLegacyCacheKey(StringType& Out, FStringView In)
+{
+	for (;;)
+	{
+		const FStringView ValidPrefix = FAsciiSet::FindPrefixWith(In, ValidLegacyCacheKeyChars);
+		Out.Append(ValidPrefix);
+		In.RemovePrefix(ValidPrefix.Len());
+
+		if (In.IsEmpty())
+		{
+			break;
+		}
+
+		Out.Appendf(TEXT("$%x"), uint32(In[0]));
+		In.RemovePrefix(1);
+	}
+}
+
+/** Appends the legacy cache key string "PluginName_VersionString_PluginSpecificCacheKeySuffix" with each component sanitized. */
+template <typename StringType>
+inline void AppendLegacyCacheKeyString(StringType& Out, FStringView PluginName, FStringView VersionString, FStringView PluginSpecificCacheKeySuffix)
+{
+	AppendSanitizedLegacyCacheKey(Out, PluginName);
+	Out.AppendChar(TEXT('_'));
+	AppendSanitizedLegacyCacheKey(Out, VersionString);
+	Out.AppendChar(TEXT('_'));
+	AppendSanitizedLegacyCacheKey(Out, PluginSpecificCacheKeySuffix);
+}
+
+} // Private
+
+/**
+ * Builds the legacy cache key string from the same components as the legacy BuildCacheKey API.
+ *
+ * The result is "PluginName_VersionString_PluginSpecificCacheKeySuffix" with every character outside of
+ * [A-Za-z0-9_$] in each component escaped. ConvertLegacyCacheKey(BuildLegacyCacheKeyString(...)) is the
+ * same key as BuildLegacyCacheKey(...).
+ *
+ * Use this only when the string itself is needed, such as when it is suffixed, embedded in another key,
+ * or hashed by the caller. Otherwise use BuildLegacyCacheKey.
+ */
+UE_API FString BuildLegacyCacheKeyString(FStringView PluginName, FStringView VersionString, FStringView PluginSpecificCacheKeySuffix);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

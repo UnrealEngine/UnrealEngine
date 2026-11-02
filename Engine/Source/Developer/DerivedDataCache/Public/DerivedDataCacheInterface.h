@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
-#include "Misc/AsciiSet.h"
+#include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheModule.h"
 
 class FDerivedDataCacheUsageStats;
@@ -69,35 +69,13 @@ public:
 	//--------------------------
 	// Low Level Static Helpers
 	//--------------------------
-	
-private:
-	static inline constexpr FAsciiSet ValidCacheKeyChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$";
 
-	static void AppendSanitized(FString& Out, FStringView In)
-	{
-		while (true)
-		{
-			FStringView SanePrefix = FAsciiSet::FindPrefixWith(In, ValidCacheKeyChars);
-			Out.Append(SanePrefix);
-			In.RemovePrefix(SanePrefix.Len());
-
-			if (In.IsEmpty())
-			{
-				break;
-			}
-
-			Out.Appendf(TEXT("$%x"), uint32(In[0]));
-			In.RemovePrefix(1);
-		}
-	}
-
-public:
 	/**
 	 * Returns true if character is valid in a DDC cache key without escaping 
 	**/
 	static bool IsValidCacheChar(const TCHAR C)
 	{
-		return ValidCacheKeyChars.Contains(C);
+		return UE::DerivedData::Private::ValidLegacyCacheKeyChars.Contains(C);
 	}
 
 	/** 
@@ -108,7 +86,7 @@ public:
 	static FString SanitizeCacheKey(const TCHAR* CacheKey)
 	{
 		FString Out;
-		AppendSanitized(Out, FStringView(CacheKey));
+		UE::DerivedData::Private::AppendSanitizedLegacyCacheKey(Out, FStringView(CacheKey));
 		return Out;
 	}
 
@@ -128,11 +106,7 @@ public:
 	{
 		FString Out;
 		Out.Reserve(PluginName.Len() + 1 + VersionString.Len() + 1 + PluginSpecificCacheKeySuffix.Len());
-		AppendSanitized(Out, PluginName);
-		Out.AppendChar(TEXT('_'));
-		AppendSanitized(Out, VersionString);
-		Out.AppendChar(TEXT('_'));
-		AppendSanitized(Out, PluginSpecificCacheKeySuffix);
+		UE::DerivedData::Private::AppendLegacyCacheKeyString(Out, PluginName, VersionString, PluginSpecificCacheKeySuffix);
 		return Out;
 	}
 
