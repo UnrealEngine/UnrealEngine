@@ -410,6 +410,7 @@ public:
 	CUSTOMIZABLEOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	CUSTOMIZABLEOBJECT_API virtual FString GetDesc() override;
 	CUSTOMIZABLEOBJECT_API virtual bool IsEditorOnly() const override;
+	CUSTOMIZABLEOBJECT_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
 	CUSTOMIZABLEOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	CUSTOMIZABLEOBJECT_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
 	CUSTOMIZABLEOBJECT_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;	

@@ -121,6 +121,53 @@ void UCustomizableObject::GetAssetRegistryTags(FAssetRegistryTagsContext Context
 }
 
 
+/**
+ * Moves the platform's ModelResources from the transient package into the CO, with its deterministic name, so that it is
+ * saved as an export of the cooked package. PostSaveRoot moves it back to the transient package.
+ */
+static void MoveModelResourcesIntoObject(UCustomizableObject& Object, UModelResources& ModelResources, const ITargetPlatform& TargetPlatform)
+{
+	const FString ModelResourcesName = GetModelResourcesNameForPlatform(Object, TargetPlatform);
+	if (ModelResources.GetOuter() == &Object && ModelResources.GetName() == ModelResourcesName)
+	{
+		return;
+	}
+
+	// A stale object may already occupy the deterministic name under this CO (e.g. a previous
+	// save whose object hasn't been GC'd yet). Move it aside so the Rename below doesn't
+	// force-destroy a still-referenced object.
+	if (UObject* Existing = StaticFindObjectFast(UModelResources::StaticClass(), &Object, FName(*ModelResourcesName)))
+	{
+		if (Existing != &ModelResources)
+		{
+			Existing->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		}
+	}
+
+	ModelResources.Rename(*ModelResourcesName, &Object, REN_DontCreateRedirectors);
+}
+
+
+void UCustomizableObject::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
+{
+	Super::PreSaveRoot(ObjectSaveContext);
+
+	// Package writers that save a package more than once (e.g. IncrementalValidate, DiffPackageWriter) only call
+	// PreSave before the first save, but call PostSaveRoot after every save, which moves ModelResources back out of the
+	// CO. Move it back in here, before each save. On the first save the compiled data may not be loaded yet; PreSave
+	// loads it and does the move.
+	if (ObjectSaveContext.IsCooking() && !bIsChildObject)
+	{
+		const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
+		const UE::Mutable::Private::FMutableCachedPlatformData* PlatformData = GetPrivate()->CachedPlatformsData.Find(TargetPlatform->PlatformName());
+		if (PlatformData && PlatformData->ModelResources)
+		{
+			MoveModelResourcesIntoObject(*this, *PlatformData->ModelResources, *TargetPlatform);
+		}
+	}
+}
+
+
 void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -148,22 +195,7 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			// Change current platform ModelResources' outer from TransientPkg to CO before save, and
 			// give it the deterministic name so the cooked export name is stable across runs/platforms.
 			// PostSaveRoot will set the outer to TransientPkg again. This is done to avoid serializing multiple ModelResources when cooking more than one platform at once.
-			TObjectPtr<UModelResources> ModelResources = GetPrivate()->GetModelResources(true);
-
-			const FString ModelResourcesName = GetModelResourcesNameForPlatform(*this, *TargetPlatform);
-
-			// A stale object may already occupy the deterministic name under this CO (e.g. a previous
-			// save whose object hasn't been GC'd yet). Move it aside so the Rename below doesn't
-			// force-destroy a still-referenced object.
-			if (UObject* Existing = StaticFindObjectFast(UModelResources::StaticClass(), this, FName(*ModelResourcesName)))
-			{
-				if (Existing != ModelResources)
-				{
-					Existing->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
-				}
-			}
-
-			ModelResources->Rename(*ModelResourcesName, this, REN_DontCreateRedirectors);
+			MoveModelResourcesIntoObject(*this, *GetPrivate()->GetModelResources(true), *TargetPlatform);
 
 			UE::Mutable::Private::FMutableCachedPlatformData& CachedPlatformData = *GetPrivate()->CachedPlatformsData.Find(TargetPlatform->PlatformName());
 			TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData = GetPrivate()->GetModelStreamableBulkData(true);
