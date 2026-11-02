@@ -864,12 +864,11 @@ void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 	check(Primitives.Num() == PrimitivesSelected.Num());
 #endif
 #if RHI_RAYTRACING
-	check(Primitives.Num() == PrimitiveRayTracingFlags.Num());
-	check(Primitives.Num() == PrimitiveRayTracingDatas.Num());
 	check(Primitives.Num() == PrimitiveRayTracingGroupIds.Num());
 #endif
 	check(Primitives.Num() == PrimitivesNeedingStaticMeshUpdate.Num());
 	check(Primitives.Num() == PrimitivesNeedingUniformBufferUpdate.Num());
+	check(Primitives.Num() == PackedToPersistentIndexMap.Num());
 
 #if UE_BUILD_DEBUG
 	MaxTypeOffsetIndex = MaxTypeOffsetIndex == INDEX_NONE ? TypeOffsetTable.Num() : MaxTypeOffsetIndex;
@@ -4309,6 +4308,12 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy, EPrim
 {
 	check(IsInRenderingThread());
 
+	FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>();
+	if (RayTracingSceneExtension == nullptr)
+	{
+		return;
+	}
+
 	if (FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneProxy->GetPrimitiveSceneInfo())
 	{
 		const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
@@ -4317,21 +4322,17 @@ void FScene::UpdateCachedRayTracingState(FPrimitiveSceneProxy* SceneProxy, EPrim
 		{
 			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::DrawInGame))
 			{
-				PrimitiveRayTracingDatas[PrimitiveIndex].bDrawInGame = SceneProxy->IsDrawnInGame();
+				RayTracingSceneExtension->UpdateDrawInGame(PersistentIndex, SceneProxy);
 			}
 
 			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::LightingChannelMask))
 			{
-				PrimitiveRayTracingDatas[PrimitiveIndex].LightingChannelMask = SceneProxy->GetLightingChannelMask();
+				RayTracingSceneExtension->PrimitiveRayTracingDatas[PersistentIndex].LightingChannelMask = SceneProxy->GetLightingChannelMask();
 			}
 
 			if (EnumHasAnyFlags(PrimitiveDirtyState, EPrimitiveDirtyRayTracingState::MeshCommandsAndInstances))
 			{
-				FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>();
-				if (RayTracingSceneExtension != nullptr)
-				{
-					RayTracingSceneExtension->CachedRayTracingData.MarkDirty(PersistentIndex);
-				}
+				RayTracingSceneExtension->CachedRayTracingData.MarkDirty(PersistentIndex);
 			}
 		}
 	}
@@ -5815,12 +5816,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							TBitArraySwapElements(PrimitivesSelected, DestIndex, SourceIndex);
 						#endif
 						#if RHI_RAYTRACING
-							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveRayTracingDatas, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
 						#endif
 							TBitArraySwapElements(PrimitivesNeedingStaticMeshUpdate, DestIndex, SourceIndex);
 							TBitArraySwapElements(PrimitivesNeedingUniformBufferUpdate, DestIndex, SourceIndex);
+							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
 
 							SourceIndex = DestIndex;
 						}
@@ -5875,12 +5875,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitivesSelected.RemoveAt(SourceIndex, RemoveCount);
 			#endif
 			#if RHI_RAYTRACING
-			PrimitiveRayTracingFlags.RemoveAt(SourceIndex, RemoveCount);
-			PrimitiveRayTracingDatas.RemoveAt(SourceIndex, RemoveCount);
 			PrimitiveRayTracingGroupIds.RemoveAt(SourceIndex, RemoveCount);
 			#endif
 			PrimitivesNeedingStaticMeshUpdate.RemoveAt(SourceIndex, RemoveCount);
 			PrimitivesNeedingUniformBufferUpdate.RemoveAt(SourceIndex, RemoveCount);
+			PackedToPersistentIndexMap.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
 
 			CheckPrimitiveArrays();
 
@@ -5934,8 +5933,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						Nanite::GRayTracingManager.Remove(PrimitiveSceneInfo);
 					}
 				}
-
-				bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || PrimitiveSceneInfo->bIsRelevantToPathTracing;
 
 				if (FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>())
 				{
@@ -6060,7 +6057,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 #if RHI_RAYTRACING
 		if (RayTracingSceneExtension != nullptr)
 		{
-			RayTracingSceneExtension->CachedRayTracingData.SetMaxPersistentPrimitiveIndex(GetMaxPersistentPrimitiveIndex());
+			RayTracingSceneExtension->SetMaxPersistentPrimitiveIndex(GetMaxPersistentPrimitiveIndex());
 		}
 #endif // RHI_RAYTRACING
 
@@ -6080,12 +6077,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitivesSelected.Reserve(PrimitivesSelected.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		#endif
 		#if RHI_RAYTRACING
-			PrimitiveRayTracingFlags.Reserve(PrimitiveRayTracingFlags.Num() + AddedLocalPrimitiveSceneInfos.Num());
-			PrimitiveRayTracingDatas.Reserve(PrimitiveRayTracingDatas.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitiveRayTracingGroupIds.Reserve(PrimitiveRayTracingGroupIds.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		#endif
 			PrimitivesNeedingStaticMeshUpdate.Reserve(PrimitivesNeedingStaticMeshUpdate.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitivesNeedingUniformBufferUpdate.Reserve(PrimitivesNeedingUniformBufferUpdate.Num() + AddedLocalPrimitiveSceneInfos.Num());
+			PackedToPersistentIndexMap.Reserve(PackedToPersistentIndexMap.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		}
 
 		while (AddedLocalPrimitiveSceneInfos.Num())
@@ -6119,12 +6115,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					PrimitivesSelected.Add(PrimitiveSceneInfo->Proxy->WantsEditorEffects() || PrimitiveSceneInfo->Proxy->IsSelected());
 				#endif
 				#if RHI_RAYTRACING
-					PrimitiveRayTracingFlags.AddZeroed();
-					PrimitiveRayTracingDatas.AddZeroed();
 					PrimitiveRayTracingGroupIds.Add(Experimental::FHashElementId());
 				#endif
 					PrimitivesNeedingStaticMeshUpdate.Add(false);
 					PrimitivesNeedingUniformBufferUpdate.Add(true);
+					PackedToPersistentIndexMap.Add(PrimitiveSceneInfo->PersistentIndex);
 
 					const int32 SourceIndex = PrimitiveSceneProxies.Num() - 1;
 					PrimitiveSceneInfo->PackedIndex = SourceIndex;
@@ -6227,12 +6222,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							TBitArraySwapElements(PrimitivesSelected, DestIndex, SourceIndex);
 						#endif
 						#if RHI_RAYTRACING
-							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveRayTracingDatas, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
 						#endif
 							TBitArraySwapElements(PrimitivesNeedingStaticMeshUpdate, DestIndex, SourceIndex);
 							TBitArraySwapElements(PrimitivesNeedingUniformBufferUpdate, DestIndex, SourceIndex);
+							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
 						}
 					}
 				}
@@ -6285,33 +6279,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						Nanite::GRayTracingManager.Add(PrimitiveSceneInfo);
 					}
 				}
-
-				{
-					bool bShouldRenderInMainPass = SceneProxy->ShouldRenderInMainPass();
-					bool bIsRayTracingRelevant = SceneProxy->IsRayTracingRelevant();
-					bool bIsVisibleInRayTracing = SceneProxy->IsVisibleInRayTracing();
-
-					FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PrimitiveIndex];
-					PrimitiveRayTracingData.bDrawInGame = SceneProxy->IsDrawnInGame();
-					PrimitiveRayTracingData.bRayTracingFarField = SceneProxy->IsRayTracingFarField();
-					PrimitiveRayTracingData.bRetainWhileHidden = SceneProxy->CastsHiddenShadow() || SceneProxy->AffectsIndirectLightingWhileHidden();
-					PrimitiveRayTracingData.bIsVisibleInSceneCaptures = !SceneProxy->IsHiddenInSceneCapture();
-					PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly = SceneProxy->IsVisibleInSceneCaptureOnly();
-					PrimitiveRayTracingData.LightingChannelMask = SceneProxy->GetLightingChannelMask();
-					PrimitiveRayTracingData.bReverseCulling = SceneProxy->IsCullingReversedByComponent();
-					PrimitiveRayTracingData.RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
-					PrimitiveRayTracingData.ProxyGeometryType = SceneProxy->GetRayTracingProxyType();
-
-					// cache bIsRelevantToPathTracing in PrimitiveSceneInfo 
-					// since we can't access the corresponding PrimitiveRayTracingData entry when primitive is removed
-					PrimitiveSceneInfo->bIsRelevantToPathTracing =
-						bIsRayTracingRelevant &&
-						bIsVisibleInRayTracing &&
-						(PrimitiveRayTracingData.bDrawInGame || PrimitiveRayTracingData.bRetainWhileHidden) &&
-						bShouldRenderInMainPass;
-				}
-
-				bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || PrimitiveSceneInfo->bIsRelevantToPathTracing;
 #endif
 
 				QueueFlushRuntimeVirtualTexture(PrimitiveSceneInfo);
@@ -6363,8 +6330,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			}
 
 #if RHI_RAYTRACING
-			bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || (PrimitiveSceneInfo->bIsRelevantToPathTracing &&
-				!PrimitiveTransforms[PrimitiveSceneInfo->PackedIndex].Equals(LocalToWorld, SMALL_NUMBER));
+			bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || (RayTracingSceneExtension != nullptr
+				&& RayTracingSceneExtension->RelevantToPathTracing[PrimitiveSceneInfo->GetPersistentIndex()]
+				&& !PrimitiveTransforms[PrimitiveSceneInfo->PackedIndex].Equals(LocalToWorld, SMALL_NUMBER));
 #endif
 
 			// Update the primitive transform.
@@ -6467,7 +6435,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			}
 
 #if RHI_RAYTRACING
-			bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || PrimitiveSceneInfo->bIsRelevantToPathTracing;
+			bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || (RayTracingSceneExtension != nullptr
+				&& RayTracingSceneExtension->RelevantToPathTracing[PrimitiveSceneInfo->GetPersistentIndex()]);
 #endif
 		}
 

@@ -1763,24 +1763,6 @@ public:
 	/** Map from FPrimitiveComponentId to FPrimitiveSceneInfo*. */
 	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> PrimitiveComponentIdToInfoMap;
 #if RHI_RAYTRACING
-	/** Packed array of ray tracing primitive caching flags*/
-	TArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
-	/** Packed array of primitive ray tracing data - fits in 8 bytes */
-	struct FPrimitiveRayTracingData
-	{
-		bool bDrawInGame : 1;
-		bool bRayTracingFarField : 1;
-		bool bRetainWhileHidden : 1;
-		bool bIsVisibleInSceneCaptures : 1;
-		bool bIsVisibleInSceneCapturesOnly : 1;
-		bool bReverseCulling : 1;
-		uint8 LightingChannelMask : 3;
-		uint8 UnusedBits : 8;
-		ERayTracingProxyType ProxyGeometryType;
-		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
-	};
-	static_assert(sizeof(FPrimitiveRayTracingData) == 8, "Increasing the size of FPrimitiveRayTracingData will negatively affect performance of ray tracing instance gathering.");
-	TArray<FPrimitiveRayTracingData> PrimitiveRayTracingDatas;
 	/** Packed array of ray tracing primitive group id hash indices. */
 	TArray<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;
 	/** Aggregate bounds for all primitives which share a ray tracing group id. */
@@ -1804,6 +1786,7 @@ public:
 	TBitArray<> PrimitivesNeedingUniformBufferUpdate;
 
 	TArray<int32> PersistentPrimitiveIdToIndexMap;
+	TArray<FPersistentPrimitiveIndex> PackedToPersistentIndexMap;
 
 	/**
 	 * Defines a bucket "type" in the sorted order of the primitive arrays, as defined by the type-offset table.
@@ -2588,6 +2571,15 @@ public:
 			return PersistentPrimitiveIdToIndexMap[PersistentPrimitiveIndex.Index];
 		}
 		return INDEX_NONE;
+	}
+
+	FORCEINLINE FPersistentPrimitiveIndex GetPersistentPrimitiveIndex(int32 PackedIndex) const
+	{
+		if (PackedToPersistentIndexMap.IsValidIndex(PackedIndex))
+		{
+			return PackedToPersistentIndexMap[PackedIndex];
+		}
+		return FPersistentPrimitiveIndex{};
 	}
 
 	bool GetForceNoPrecomputedLighting() const

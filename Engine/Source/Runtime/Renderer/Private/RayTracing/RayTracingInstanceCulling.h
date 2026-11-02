@@ -15,6 +15,8 @@ struct FEngineShowFlags;
 
 struct FRayTracingCullingParameters;
 
+enum class ERayTracingPrimitiveFlags : uint8;
+
 float GetRayTracingCullingRadius();
 
 namespace RayTracing
@@ -28,7 +30,7 @@ ECullingMode GetCullingMode(const FEngineShowFlags& ShowFlags);
 bool ShouldConsiderCulling(const FRayTracingCullingParameters& CullingParameters, const FBoxSphereBounds& ObjectBounds, float MinDrawDistance);
 
 // Returns true if the primitive should be culled out due to it's ray tracing flags
-bool CullPrimitiveByFlags(const FRayTracingCullingParameters& CullingParameters, const FScene* RESTRICT Scene, int32 PrimitiveIndex);
+bool CullPrimitiveByFlags(const FRayTracingCullingParameters& CullingParameters, ERayTracingPrimitiveFlags PrimitiveRayTracingFlags);
 
 // Completely test if the bounds should be culled for ray tracing. This includes all configuration values.
 bool ShouldCullBounds(const FRayTracingCullingParameters& CullingParameters, const FBoxSphereBounds& ObjectBounds, float MinDrawDistance, bool bIsFarFieldPrimitive);

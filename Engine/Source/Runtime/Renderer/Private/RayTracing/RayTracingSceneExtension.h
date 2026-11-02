@@ -10,7 +10,10 @@
 #include "SceneExtensions.h"
 #include "PersistentPrimitiveIndex.h"
 #include "SceneRenderingAllocator.h"
+#include "ScenePrivateBase.h"
+#include "PrimitiveSceneProxy.h"
 #include "RayTracing/RayTracingScene.h"
+#include "RayTracingGeometryManagerTypes.h"
 #include "Templates/PimplPtr.h"
 
 class FPrimitiveSceneInfo;
@@ -21,9 +24,25 @@ class FRayTracingSceneExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FRayTracingSceneExtension);
 
 public:
+	struct FPrimitiveRayTracingData
+	{
+		bool bDrawInGame : 1 = false;
+		bool bRayTracingFarField : 1 = false;
+		bool bRetainWhileHidden : 1 = false;
+		bool bIsVisibleInSceneCaptures : 1 = false;
+		bool bIsVisibleInSceneCapturesOnly : 1 = false;
+		bool bReverseCulling : 1 = false;
+		uint8 LightingChannelMask : 3 = 0;
+		uint8 UnusedBits : 8 = 0;
+		ERayTracingProxyType ProxyGeometryType = ERayTracingProxyType::None;
+		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
+	};
+	static_assert(sizeof(FPrimitiveRayTracingData) == 8, "Increasing the size of FPrimitiveRayTracingData will negatively affect performance of ray tracing instance gathering.");
+
 	explicit FRayTracingSceneExtension(FScene& InScene);
 
 	static bool ShouldCreateExtension(FScene& Scene);
+	virtual ISceneExtensionUpdater* CreateUpdater() override;
 
 	FRayTracingScene& GetHeterogeneousVolumesRayTracingScene()
 	{
@@ -81,7 +100,30 @@ public:
 	 */
 	void ConsumeDirtyCachedRayTracingData(TConstArrayView<FPrimitiveSceneInfo*> AdditionalSceneInfos, TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& OutSceneInfos);
 
+	// Indexed by persistent primitive index, filled when a primitive is added (FRayTracingSceneExtensionUpdater::PostSceneUpdate).
+	TPrimitiveIdBasedArray<FPrimitiveRayTracingData> PrimitiveRayTracingDatas;
+
+	// Written from the ParallelFor in FPrimitiveSceneInfo::CacheRayTracingPrimitives.
+	TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
+
+	FScenePrimitiveBitArray RelevantToPathTracing;
+
+	/**
+	 * Resizes the per-primitive arrays. Called right after persistent primitive indices are allocated, since FScene::Update reads
+	 * RelevantToPathTracing for newly added primitives before PostSceneUpdate. Keeps the allocation when the max index shrinks, since it regrows with streaming.
+	 */
+	void SetMaxPersistentPrimitiveIndex(int32 MaxPersistentPrimitiveIndex);
+
+	/** Updates bDrawInGame and invalidates the path traced output if the primitive's relevance to path tracing changed. Render thread only. */
+	void UpdateDrawInGame(FPersistentPrimitiveIndex ScenePrimitiveId, const FPrimitiveSceneProxy* SceneProxy);
+
+#if DO_CHECK
+	void CheckPrimitiveRayTracingData(FPersistentPrimitiveIndex ScenePrimitiveId, const FPrimitiveSceneProxy* SceneProxy) const;
+#endif
+
 private:
+	friend class FRayTracingSceneExtensionUpdater;
+
 	FRayTracingScene HeterogeneousVolumesRayTracingScene;
 
 	TPimplPtr<FRayTracingDynamicGeometryUpdateManager> DynamicGeometryUpdateManager;
