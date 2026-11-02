@@ -102,6 +102,16 @@ struct FCustomizableObjectScriptingPinInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString PinSubType;
 
+	/** The types SetPinType can change the pin to, as the node lists them (GetPinAllowedTypes), including its own. Empty if the
+	 * node lists none. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FName> AllowedPinTypes;
+
+	/** The subtypes SetPinType can change the pin to, as the node lists them (GetPinAllowedSubTypes), including its own. Empty if
+	 * the node lists none. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FName> AllowedPinSubTypes;
+
 	/** True if the pin accepts several links. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	bool bIsArray = false;

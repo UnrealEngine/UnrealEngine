@@ -561,8 +561,6 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 		It(TEXT("raises on a missing asset"), [this]()
 		{
-			// UEditorAssetSubsystem::FindAssetData logs its own error for a missing asset
-			AddExpectedErrorPlain(TEXT("FindAssetData failed"), EAutomationExpectedErrorFlags::Contains, -1);
 			AddExpectedErrorPlain(TEXT("[NotFound:AssetPath]"));
 			Scripting->DeleteCustomizableObject(Folder / TEXT("CO_Missing"));
 		});
@@ -1473,6 +1471,104 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			TestFalse(TEXT("Linked pin stays shown"), IsHidden());
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinPath] Output pin '") + Constant.Name + TEXT(".Color' cannot be hidden"));
 			Scripting->SetPinHidden(Object, Constant.Name + TEXT(".Color"), true);
+		});
+
+		It(TEXT("changes the type of a Material Modify parameter pin, as the Pin Type entry of its context menu does"), [this]()
+		{
+			// The node's "Add Parameter pin" button adds a Float parameter pin, which the context menu can change to a Color, a
+			// Texture or a Passthrough Texture
+			UCustomizableObject* Object = CreateObject(TEXT("CO_PinType"));
+			const FCustomizableObjectScriptingNodeInfo Modify = Scripting->AddNode(Object, TEXT("UCONodeMaterialModify"), {}, FVector2D(-400, 0));
+			const TArray<FCustomizableObjectScriptingPinInfo> Added = Scripting->AddPin(Object, Modify.Name);
+			const FCustomizableObjectScriptingPinInfo* Parameter = Added.FindByPredicate([](const FCustomizableObjectScriptingPinInfo& Pin) { return !Pin.AllowedPinTypes.IsEmpty(); });
+			if (!TestNotNull(TEXT("Parameter pin with allowed types"), Parameter))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("New parameter pin type"), Parameter->PinType, FString(TEXT("float")));
+			TestTrue(TEXT("Allowed types"), Parameter->AllowedPinTypes.Contains(FName(TEXT("float"))) && Parameter->AllowedPinTypes.Contains(FName(TEXT("color")))
+				&& Parameter->AllowedPinTypes.Contains(FName(TEXT("image"))) && Parameter->AllowedPinTypes.Contains(FName(TEXT("passThroughImage"))));
+			TestTrue(TEXT("No allowed subtypes"), Parameter->AllowedPinSubTypes.IsEmpty());
+			const FCustomizableObjectScriptingPinInfo* MaterialInput = FindPin(Modify, TEXT("Material"), TEXT("Input"));
+			TestTrue(TEXT("The material pin cannot change its type"), MaterialInput && MaterialInput->AllowedPinTypes.IsEmpty());
+
+			const FString ParameterPath = Parameter->Path;
+			const FString ParameterName = Parameter->Name;
+			auto GetParameter = [this, Object, &Modify, &ParameterName]()
+			{
+				const FCustomizableObjectScriptingNodeInfo Info = Scripting->GetNodeInfo(Object, Modify.Name);
+				const FCustomizableObjectScriptingPinInfo* Pin = FindPin(Info, ParameterName, TEXT("Input"));
+				return Pin ? *Pin : FCustomizableObjectScriptingPinInfo();
+			};
+
+			// The node rebuilds the pin with the pin data of its new type: a texture pin has the texture settings
+			const FCustomizableObjectScriptingNodeInfo Changed = Scripting->SetPinType(Object, ParameterPath, TEXT("IMAGE"));
+			const FCustomizableObjectScriptingPinInfo* Texture = FindPin(Changed, ParameterName, TEXT("Input"));
+			TestTrue(TEXT("Texture pin, matched ignoring case"), Texture && Texture->PinType == TEXT("image"));
+			TestTrue(TEXT("Texture settings"), Texture && FindProperty(Texture->Properties, TEXT("UVLayoutMode")) && FindProperty(Texture->Properties, TEXT("ReferenceTexture")));
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Type undone"), GetParameter().PinType, FString(TEXT("float")));
+
+			// The same type changes nothing
+			Scripting->SetPinType(Object, ParameterPath, TEXT("float"));
+			TestEqual(TEXT("Type kept"), GetParameter().PinType, FString(TEXT("float")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinType] Input pin '") + ParameterPath + TEXT("' cannot change its type to 'mesh'. Allowed types: "));
+			Scripting->SetPinType(Object, ParameterPath, TEXT("mesh"));
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinType] Input pin '") + Modify.Name + TEXT(".Material' cannot change its type to 'color'. Allowed types: (none)"));
+			Scripting->SetPinType(Object, Modify.Name + TEXT(".Material"), TEXT("color"), NAME_None, TEXT("Input"));
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinSubType] Input pin '") + ParameterPath + TEXT("' cannot change its subtype to 'overlayMaterial'. Allowed subtypes: (none)"));
+			Scripting->SetPinType(Object, ParameterPath, TEXT("color"), TEXT("overlayMaterial"));
+			TestEqual(TEXT("Nothing set when the subtype cannot be"), GetParameter().PinType, FString(TEXT("float")));
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinType] PinType or PinSubType must be set."));
+			Scripting->SetPinType(Object, ParameterPath, NAME_None);
+
+			// As the Pin Type selector, which is disabled while the pin is linked
+			const FCustomizableObjectScriptingNodeInfo Constant = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeFloatConstant"), {}, FVector2D(-900, 0));
+			Scripting->AddLink(Object, Constant.Name + TEXT(".Float"), ParameterPath);
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinPath] Input pin '") + ParameterPath + TEXT("' cannot change its type while it is linked"));
+			Scripting->SetPinType(Object, ParameterPath, TEXT("color"));
+			const FCustomizableObjectScriptingPinInfo Linked = GetParameter();
+			TestTrue(TEXT("Linked pin keeps its type and link"), Linked.PinType == TEXT("float") && Linked.LinkedPinPaths.Num() == 1);
+		});
+
+		It(TEXT("changes the subtype of a Skeletal Mesh Component material slot pin, as the Pin Subtype entry of its context menu does, even if linked"), [this]()
+		{
+			// The node's "Add pin" button adds an Override material slot pin, which the context menu can change to an Overlay one
+			UCustomizableObject* Object = CreateObject(TEXT("CO_PinSubType"));
+			const FCustomizableObjectScriptingNodeInfo Component = Scripting->AddNode(Object, TEXT("UCONodeComponentSkeletalMesh"), {}, FVector2D(-400, 0));
+			const TArray<FCustomizableObjectScriptingPinInfo> Added = Scripting->AddPin(Object, Component.Name);
+			const FCustomizableObjectScriptingPinInfo* Slot = Added.FindByPredicate([](const FCustomizableObjectScriptingPinInfo& Pin) { return !Pin.AllowedPinSubTypes.IsEmpty(); });
+			if (!TestNotNull(TEXT("Material slot pin with allowed subtypes"), Slot))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("New slot pin subtype"), Slot->PinSubType, FString(TEXT("overrideMaterial")));
+			TestTrue(TEXT("Allowed subtypes"), Slot->AllowedPinSubTypes.Contains(FName(TEXT("overrideMaterial"))) && Slot->AllowedPinSubTypes.Contains(FName(TEXT("overlayMaterial"))));
+			TestTrue(TEXT("No allowed types"), Slot->AllowedPinTypes.IsEmpty());
+
+			const FString SlotName = Slot->Name;
+			const FString SlotType = Slot->PinType;
+			auto GetSlot = [this, Object, &Component, &SlotName]()
+			{
+				const FCustomizableObjectScriptingNodeInfo Info = Scripting->GetNodeInfo(Object, Component.Name);
+				const FCustomizableObjectScriptingPinInfo* Pin = FindPin(Info, SlotName, TEXT("Input"));
+				return Pin ? *Pin : FCustomizableObjectScriptingPinInfo();
+			};
+
+			const FCustomizableObjectScriptingNodeInfo Material = Scripting->AddNode(Object, TEXT("UCONodeMaterialConstant"), {}, FVector2D(-900, 0));
+			Scripting->AddLink(Object, Material.Name + TEXT(".Material"), Slot->Path);
+
+			Scripting->SetPinType(Object, Slot->Path, NAME_None, TEXT("overlayMaterial"));
+			const FCustomizableObjectScriptingPinInfo Overlay = GetSlot();
+			TestTrue(TEXT("Overlay slot, same type, still linked"), Overlay.PinSubType == TEXT("overlayMaterial") && Overlay.PinType == SlotType && Overlay.LinkedPinPaths.Num() == 1);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinSubType] Input pin '") + Overlay.Path + TEXT("' cannot change its subtype to 'underlayMaterial'. Allowed subtypes: "));
+			Scripting->SetPinType(Object, Overlay.Path, NAME_None, TEXT("underlayMaterial"));
+			TestEqual(TEXT("Subtype kept"), GetSlot().PinSubType, FString(TEXT("overlayMaterial")));
 		});
 	});
 

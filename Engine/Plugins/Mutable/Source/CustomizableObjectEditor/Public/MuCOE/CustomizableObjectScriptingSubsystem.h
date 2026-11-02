@@ -303,6 +303,24 @@ public:
 	UE_API FCustomizableObjectScriptingNodeInfo SetPinProperties(UCustomizableObject* Object, const FString& PinPath, const TMap<FString, FString>& Properties, const FString& Direction = TEXT(""));
 
 	/**
+	 * Changes the type or subtype of a pin, as the "Pin Type" and "Pin Subtype" entries of the pin's context menu in the graph
+	 * editor do, for pins with AllowedPinTypes or AllowedPinSubTypes: e.g. a parameter pin of a Material Modify node (Float, Color,
+	 * Texture or Passthrough Texture), a layer pin of a Texture Layer node, or a material slot pin of a Skeletal Mesh Component
+	 * node (Overlay or Override). As in the graph editor, a linked pin cannot change its type, but can change its subtype. The
+	 * node rebuilds its pins, as one undo step: the pin may get other settings and another path. Nothing is set if any value
+	 * cannot be.
+	 * @param Object The Customizable Object to edit.
+	 * @param PinPath Path of an input or output pin of Object: "NodeName.PinName".
+	 * @param PinType One of the pin's AllowedPinTypes, or None to keep its type.
+	 * @param PinSubType One of the pin's AllowedPinSubTypes, or None to keep its subtype. Checked against the pin before its
+	 *                   type changes.
+	 * @param Direction "Input" or "Output", as for SetPinName.
+	 * @return The node, with its rebuilt pins.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingNodeInfo SetPinType(UCustomizableObject* Object, const FString& PinPath, FName PinType, FName PinSubType = NAME_None, const FString& Direction = TEXT(""));
+
+	/**
 	 * Hides or shows a pin, as the visibility box of the node's Pin Viewer does. Only unlinked pins of nodes with a Pin
 	 * Viewer can be hidden, and some nodes keep some pins visible; any pin can be shown.
 	 * @param Object The Customizable Object to edit.
