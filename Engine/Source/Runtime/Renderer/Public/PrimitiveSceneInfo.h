@@ -662,6 +662,7 @@ public:
 		uint8 Mask = 0;
 		uint8 bForceOpaque : 1 = false;
 		uint8 bDoubleSided : 1 = false;
+		UE_DEPRECATED(6.0, "Reverse culling for ray tracing is derived from FPrimitiveSceneProxy::IsCullingReversedByComponent().")
 		uint8 bReverseCulling : 1 = false;
 		uint8 bAnySegmentsDecal : 1 = false;
 		uint8 bAllSegmentsDecal : 1 = false;
