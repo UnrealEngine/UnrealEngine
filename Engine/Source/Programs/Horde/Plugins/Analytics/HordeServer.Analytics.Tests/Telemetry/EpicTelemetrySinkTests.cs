@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Net;
-using System.Net.Sockets;
 using EpicGames.Analytics;
 using EpicGames.Analytics.Telemetry;
 using EpicGames.Core;
@@ -54,7 +53,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 
 	/// <summary>
 	/// Tests for the event name filter on <see cref="EpicTelemetrySink"/>. The sink exposes no state,
-	/// so these assert on the bytes it posts to a loopback listener.
+	/// so these assert on the bytes it posts, captured by an in-memory handler.
 	/// </summary>
 	[TestClass]
 	public sealed class EpicTelemetrySinkTests
@@ -132,69 +131,61 @@ namespace HordeServer.Analytics.Tests.Telemetry
 		#region -- Helpers --
 
 		/// <summary>
-		/// Sends payloads through a sink pointed at a loopback listener and returns the body it posts on flush.
+		/// Sends payloads through a sink and returns the body of the single post it makes on flush.
 		/// </summary>
 		static async Task<string> PostAsync(IEnumerable<string> exclude, params object[] payloads)
 		{
 			using CancellationTokenSource cancellationSource = new CancellationTokenSource(s_timeout);
 
-			(HttpListener listener, Uri url) = StartListener();
-			try
+			// The sink disposes the handler along with its HttpClient; disposing it again here is harmless.
+			using CapturingHandler handler = new CapturingHandler();
+
+			EpicTelemetryConfig config = new EpicTelemetryConfig();
+			config.Enabled = true;
+			config.Url = new Uri("http://telemetry.invalid/");
+			config.Exclude.AddRange(exclude);
+
+			await using EpicTelemetrySink sink = new EpicTelemetrySink(config, new FakeServerInfo(), NullLogger<EpicTelemetrySink>.Instance, handler);
+
+			foreach (object payload in payloads)
 			{
-				EpicTelemetryConfig config = new EpicTelemetryConfig();
-				config.Enabled = true;
-				config.Url = url;
-				config.Exclude.AddRange(exclude);
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, payload));
+			}
 
-				await using EpicTelemetrySink sink = new EpicTelemetrySink(config, new FakeServerInfo(), NullLogger<EpicTelemetrySink>.Instance);
+			await sink.FlushAsync(cancellationSource.Token);
 
-				foreach (object payload in payloads)
+			IReadOnlyList<string> bodies = handler.Bodies;
+			Assert.AreEqual(1, bodies.Count, $"Expected the flush to make exactly one post; it made {bodies.Count}.");
+			return bodies[0];
+		}
+
+		/// <summary>
+		/// Records the body of every request and answers 200, so the sink never touches the network.
+		/// </summary>
+		sealed class CapturingHandler : HttpMessageHandler
+		{
+			readonly List<string> _bodies = new List<string>();
+
+			public IReadOnlyList<string> Bodies
+			{
+				get
 				{
-					sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, payload));
+					lock (_bodies)
+					{
+						return _bodies.ToArray();
+					}
 				}
-
-				// Start receiving before the flush; FlushAsync does not return until the post completes.
-				Task<string> receive = ReceiveOneAsync(listener, cancellationSource.Token);
-				await sink.FlushAsync(cancellationSource.Token);
-				return await receive;
 			}
-			finally
+
+			protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 			{
-				listener.Close();
+				string body = (request.Content == null) ? String.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+				lock (_bodies)
+				{
+					_bodies.Add(body);
+				}
+				return new HttpResponseMessage(HttpStatusCode.OK);
 			}
-		}
-
-		static (HttpListener Listener, Uri Url) StartListener()
-		{
-			// Bind port 0 to have the OS pick a free port, then hand it to the listener once released.
-			int port;
-			using (TcpListener probe = new TcpListener(IPAddress.Loopback, 0))
-			{
-				probe.Start();
-				port = ((IPEndPoint)probe.LocalEndpoint).Port;
-			}
-
-			HttpListener listener = new HttpListener();
-			listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-			listener.Start();
-
-			return (listener, new Uri($"http://127.0.0.1:{port}/"));
-		}
-
-		static async Task<string> ReceiveOneAsync(HttpListener listener, CancellationToken cancellationToken)
-		{
-			HttpListenerContext context = await listener.GetContextAsync().WaitAsync(cancellationToken);
-
-			string body;
-			using (StreamReader reader = new StreamReader(context.Request.InputStream))
-			{
-				body = await reader.ReadToEndAsync(cancellationToken);
-			}
-
-			context.Response.StatusCode = (int)HttpStatusCode.OK;
-			context.Response.Close();
-
-			return body;
 		}
 
 		#endregion -- Helpers --

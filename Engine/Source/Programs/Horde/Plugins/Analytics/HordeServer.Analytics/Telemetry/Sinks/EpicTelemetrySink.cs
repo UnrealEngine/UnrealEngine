@@ -140,9 +140,18 @@ namespace HordeServer.Telemetry.Sinks
 		/// Constructor
 		/// </summary>
 		public EpicTelemetrySink(IEpicTelemetrySinkConfig config, IServerInfo serverInfo, ILogger<EpicTelemetrySink> logger)
+			: this(config, serverInfo, logger, null)
+		{
+		}
+
+		/// <summary>
+		/// Constructor which sends through the given handler instead of the network. The retry policy still wraps it,
+		/// and the sink takes ownership of it.
+		/// </summary>
+		internal EpicTelemetrySink(IEpicTelemetrySinkConfig config, IServerInfo serverInfo, ILogger<EpicTelemetrySink> logger, HttpMessageHandler? innerHandler)
 		{
 			_serverInfo = serverInfo;
-			_httpClient = CreateHttpClient();
+			_httpClient = CreateHttpClient(innerHandler);
 
 			_jsonOptions = new JsonSerializerOptions();
 			JsonUtils.ConfigureJsonSerializer(_jsonOptions);
@@ -154,9 +163,9 @@ namespace HordeServer.Telemetry.Sinks
 			_excludeEvents = new HashSet<string>(config.Exclude ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
 		}
 
-		static HttpClient CreateHttpClient()
+		static HttpClient CreateHttpClient(HttpMessageHandler? innerHandler)
 		{
-			HttpMessageHandler handler = new SocketsHttpHandler();
+			HttpMessageHandler handler = innerHandler ?? new SocketsHttpHandler();
 
 #pragma warning disable CA2000
 			TimeSpan[] retryTimes = new[] { TimeSpan.FromSeconds(1.0), TimeSpan.FromSeconds(5.0), TimeSpan.FromSeconds(10.0) };
