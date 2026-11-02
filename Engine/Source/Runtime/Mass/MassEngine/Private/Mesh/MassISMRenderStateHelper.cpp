@@ -272,19 +272,18 @@ FMassRenderISMFragment& FMassISMRenderStateHelper::GetMutableRenderISMFragment()
 	return GetEntityManager().GetFragmentDataChecked<FMassRenderISMFragment>(EntityHandle);
 }
 
-EMassRenderStateCreateResult FMassISMRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
+bool FMassISMRenderStateHelper::HasSomethingToPresent() const
 {
-	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
-	if (RenderISMFragment.NumLiveInstances == 0)
-	{
-		return EMassRenderStateCreateResult::DestroyEntity;
-	}
+	return GetRenderISMFragment().NumLiveInstances > 0;
+}
 
+EMassRenderStateCreateResult FMassISMRenderStateHelper::CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context)
+{
 	// This covers proxy creation only.
 	// UpdateInstances is owned by UMassDirtyRenderISMInstanceProcessor's drain, which refreshes on the line before it.
 	// A group move refreshes in RefreshFromFragments before the base publishes the transform.
-	const bool bAboutToCreate = !IsRenderStateCreated() && !(IsRenderStateDelayed() && IsPSOPrecaching()) && ShouldCreateRenderState();
-	if (bAboutToCreate && !RenderISMFragment.bBoundsAuthored)
+	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
+	if (!RenderISMFragment.bBoundsAuthored)
 	{
 		const FTransformFragment& TransformFragment = GetEntityManager().GetFragmentDataChecked<FTransformFragment>(EntityHandle);
 		FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
@@ -292,7 +291,7 @@ EMassRenderStateCreateResult FMassISMRenderStateHelper::TryCreateRenderState(FMa
 			, RenderPrimitiveFragment.WorldBounds);
 	}
 
-	return Super::TryCreateRenderState(Context);
+	return Super::CreateRenderStateAfterGate(Context);
 }
 
 void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChange Changes)

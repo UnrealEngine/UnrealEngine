@@ -154,6 +154,41 @@ bool FMassISMGroupEntityCreateTest::RunTest(const FString& Parameters)
 }
 
 //-----------------------------------------------------------------------------
+// A group left with no live instances and no queued destroy, as an external producer can leave it, is destroyed by the create pass.
+// Hidden as well, so ShouldCreateRenderState refuses it and the emptiness check has to run ahead of the gate.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassISMGroupEntityEmptyGatedOutTest, TEST_NAME_ROOT ".EmptyGroupIsDestroyedEvenWhenGatedOut", MassISMGroupEntityTests::WorldTestFlags)
+bool FMassISMGroupEntityEmptyGatedOutTest::RunTest(const FString& Parameters)
+{
+	using namespace MassISMGroupEntityTests;
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	UStaticMesh* Mesh = LoadCubeMesh(*this);
+	UMassProcessor* SetupProcessor = CreateProcessorByPath(*this, Fixture, SetupProcessorClassPath);
+	UMassProcessor* CreateProcessor = CreateProcessorByPath(*this, Fixture, CreateProcessorClassPath);
+	if (Mesh == nullptr || !SetupProcessor || !CreateProcessor)
+	{
+		return false;
+	}
+
+	const FMassEntityHandle Group = CreateISMGroupEntity(*Fixture.EntityManager, MakeThreeInstanceParams(Mesh));
+	UTEST_TRUE(TEXT("Outside Mass processing the group is built synchronously"), Fixture.EntityManager->IsEntityBuilt(Group));
+	FMassEntityView GroupView(*Fixture.EntityManager, Group);
+	GroupView.GetFragmentData<FMassRenderPrimitiveFragment>().bIsVisible = false;
+	GroupView.GetFragmentData<FMassRenderISMFragment>().NumLiveInstances = 0;
+
+	RunProcessor(Fixture, SetupProcessor);
+	RunProcessor(Fixture, CreateProcessor);
+	UTEST_FALSE(TEXT("The create pass destroys an empty group the gate refuses"), Fixture.EntityManager->IsEntityValid(Group));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
 // Slot data authored as matrices and authored bounds are taken as they are, and the create pass keeps the authored bounds.
 //-----------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMassISMGroupEntityPrebuiltTest, TEST_NAME_ROOT ".AuthoredSlotDataAndBoundsAreTakenAsAuthored", MassISMGroupEntityTests::WorldTestFlags)

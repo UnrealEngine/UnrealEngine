@@ -91,17 +91,6 @@ public:
 
 	//~ Begin FMassRenderStateHelper interface
 	/**
-	 * A group with no live instances must not build a proxy -
-	 * it would be a zombie rendering nothing -
-	 * so it asks the create pass to destroy the group entity instead.
-	 * The tombstone paths already queue that destroy themselves (the command dedupes),
-	 * but a group populated empty by an external producer has no pending destroy
-	 * and would otherwise re-match the create query forever.
-	 * Rebuilds the group bounds right before a proxy build,
-	 * coalescing every instance move and removal since the last proxy into a single walk of the group.
-	 */
-	virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
-	/**
 	 * The group entity itself accepts a move (UE::MassEngine::Mesh::SetISMGroupTransform) and the sweep.
 	 * Its instances reach it through UMassDirtyRenderISMInstanceProcessor instead.
 	 */
@@ -119,6 +108,17 @@ protected:
 	 * Everything else authored on a group arrives through its instances, via UMassDirtyRenderISMInstanceProcessor.
 	 */
 	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
+	/**
+	 * A group with no live instances must not build a proxy, a zombie rendering nothing, so the create pass destroys the group entity instead.
+	 * The tombstone paths queue that destroy themselves, and the command dedupes.
+	 * A group an external producer populates empty has no pending destroy, so this check is what destroys it.
+	 */
+	virtual bool HasSomethingToPresent() const override;
+	/**
+	 * Rebuilds the group bounds right before each proxy build attempt,
+	 * coalescing every instance move and removal since the last proxy into one walk of the group per attempt.
+	 */
+	virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) override;
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override;
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;

@@ -339,6 +339,12 @@ bool FMassPrimitiveRenderStateHelper::IsRenderStateDelayed() const
 
 EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
 {
+	// Ahead of the gate, so an empty primitive is destroyed even when the gate refuses it.
+	if (!HasSomethingToPresent())
+	{
+		return EMassRenderStateCreateResult::DestroyEntity;
+	}
+
 	// Delayed entities are never tagged,
 	// so the create query keeps matching them until the completion task resets the state to None.
 	// DestroyRenderState below guards a force-completion path that could advance the job set without resetting the state.
@@ -363,8 +369,20 @@ EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::TryCreateRenderSta
 		bRenderStateDirty = false;
 		return EMassRenderStateCreateResult::Done;
 	}
+	// Cleared here rather than in CreateRenderStateAfterGate, which a kind may replace: past the gate, neither state holds.
 	bCreateGatedOut = false;
+	bRenderStateDirty = false;
 
+	return CreateRenderStateAfterGate(Context);
+}
+
+bool FMassPrimitiveRenderStateHelper::HasSomethingToPresent() const
+{
+	return true;
+}
+
+EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context)
+{
 	// Must run before CreateRenderState, whose precache-strategy branch depends on this job set.
 	// Both calls are no-ops on a retry or once precached.
 	MarkPrecachePSOsRequired();
@@ -684,7 +702,7 @@ void FMassPrimitiveRenderStateHelper::RequestRecreateRenderStateWhenPSOPrecacheF
 				, ENamedThreads::GameThread);
 		}
 		// Inert on every reachable path: PrecachePSOs runs pre-proxy, so the state is None,
-		// and TryCreateRenderState clears the gated-out state before it precaches, so the dirty guard passes on nothing here.
+		// and TryCreateRenderState clears the gated-out state before it calls CreateRenderStateAfterGate, so the dirty guard passes on nothing here.
 		// The inertness is load-bearing - removing this call lets the create pass's own precache
 		// re-raise RenderStateDirty on every rebuild.
 		MarkRenderStateDirty();

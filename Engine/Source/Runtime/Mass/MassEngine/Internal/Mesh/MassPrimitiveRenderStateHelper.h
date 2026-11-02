@@ -96,10 +96,11 @@ public:
 
 	//~ Begin FMassRenderStateHelper interface
 	/**
-	 * The create pass over one primitive: waits out a delayed PSO precache,
-	 * then precaches and creates once the state calls for a proxy.
-	 * Done as soon as the proxy exists or none is wanted.
-	 * Pending while precaching or after a creation that did not produce a proxy, so the pass retries.
+	 * The create pass over one primitive, and the owner of its create state:
+	 * DestroyEntity unless HasSomethingToPresent, then waits out a delayed PSO precache,
+	 * Done when the render state exists or ShouldCreateRenderState refuses it, and CreateRenderStateAfterGate otherwise.
+	 * Pending while precaching, or when the creation produced no render state, so the pass retries.
+	 * A kind customizes the creation through the two hooks rather than by overriding this.
 	 */
 	UE_API virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
 	/**
@@ -203,6 +204,20 @@ protected:
 	 * are present by the time a signal reaches the entity.
 	 */
 	virtual void RefreshFromFragments(EMassRenderStateChange Changes) = 0;
+
+	/**
+	 * Whether the primitive has anything to draw: when it has not, the create pass destroys its entity instead of building render state.
+	 * Checked first, ahead of the gate, and true unless a kind overrides it.
+	 */
+	UE_API virtual bool HasSomethingToPresent() const;
+
+	/**
+	 * The creation, once TryCreateRenderState found no render state, no precache to wait on, and a gate that passed.
+	 * The gated-out and rebuild-pending states are already cleared.
+	 * Precaches the PSOs and creates the proxy: Done once it exists, Pending otherwise, so the pass retries.
+	 * A kind that prepares state the proxy build reads, or presents through something other than a proxy, overrides it.
+	 */
+	UE_API virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context);
 
 	UE_API virtual void InitializeSceneProxyDescDynamicProperties();
 	UE_API virtual void ResetSceneProxyDescUnsupportedProperties();
