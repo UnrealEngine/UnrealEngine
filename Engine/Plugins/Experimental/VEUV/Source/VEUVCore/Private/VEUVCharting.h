@@ -41,6 +41,12 @@ namespace VEUV
 		TArray<int32> VoxelChartIndices;
 
 		bool bPackingSucceeded = true;
+
+		/** @return The voxel's chart, or INDEX_NONE if it has none */
+		int32 GetVoxelChart(int32 VoxelIndex) const
+		{
+			return VoxelChartIndices.IsValidIndex(VoxelIndex) ? VoxelChartIndices[VoxelIndex] : INDEX_NONE;
+		}
 	};
 
 	struct FChartTraversalContext

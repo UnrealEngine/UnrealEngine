@@ -273,82 +273,114 @@ namespace VEUV::Geometry
 		}
 	}
 
-	inline void ClipTriangleToVoxel(
-		const Eigen::Vector3f& A, const Eigen::Vector3f& B, const Eigen::Vector3f& C,
-		const Eigen::Vector3f& Min, const Eigen::Vector3f& Max,
-		TArray<Eigen::Vector3f>& OutPoints)
+	// Threshold for snapping a clip crossing onto an endpoint of the clipped edge, as a fraction of the edge's length
+	constexpr float ClipSnapParam = 1e-5f;
+
+	/**
+	 * Finds where segment (A, B) crosses Position[Axis] == Plane.
+	 * @param bOutFromA Set to true if the parameter is measured from A, false if from B
+	 * @return Parameter of the crossing, measured from the endpoint with the lower Axis coordinate
+	 */
+	inline float GetAxisCrossing(const Eigen::Vector3f& A, const Eigen::Vector3f& B, int32 Axis, float Plane, bool& bOutFromA)
+	{
+		// Measure from the lower endpoint, so (A, B) and (B, A) give the same result
+		bOutFromA = !(B[Axis] < A[Axis]);
+		const float DFrom = (bOutFromA ? A[Axis] : B[Axis]) - Plane;
+		const float DTo = (bOutFromA ? B[Axis] : A[Axis]) - Plane;
+		return DFrom / (DFrom - DTo);
+	}
+
+	/** @return Where segment (A, B) crosses Position[Axis] == Plane, snapped onto an endpoint within ClipSnapParam */
+	inline Eigen::Vector3f LerpAxisCrossing(const Eigen::Vector3f& A, const Eigen::Vector3f& B, int32 Axis, float Plane)
+	{
+		bool bFromA = true;
+		const float T = GetAxisCrossing(A, B, Axis, Plane, bFromA);
+		const Eigen::Vector3f& From = bFromA ? A : B;
+		const Eigen::Vector3f& To = bFromA ? B : A;
+		if (T < ClipSnapParam)
+		{
+			return From;
+		}
+		if (T > 1.0f - ClipSnapParam)
+		{
+			return To;
+		}
+		return From + (To - From) * T;
+	}
+
+	/**
+	 * Sutherland-Hodgman clip of a convex polygon to an axis-aligned box.
+	 * @param GetPlaneOffset Returns how far a point lies past Position[Axis] == Plane along Axis, zero for on the plane
+	 * @param MakeCrossing Returns the point where edge (Current, Next) crosses Position[Axis] == Plane
+	 * @param AddPoint Appends a point to a polygon
+	 */
+	template<typename PointType, typename AllocatorType, typename OffsetFuncType, typename CrossingFuncType, typename AddPointFuncType>
+	void ClipPolygonToBox(TArray<PointType, AllocatorType>& InOutPolygon, const Eigen::Vector3f& Min, const Eigen::Vector3f& Max,
+		OffsetFuncType&& GetPlaneOffset, CrossingFuncType&& MakeCrossing, AddPointFuncType&& AddPoint)
 	{
 		// Sutherland-Hodgman, not particularly optimized
-		
-		TArray<Eigen::Vector3f, TInlineAllocator<16>> Polygon;
-		Polygon.Add(A);
-		Polygon.Add(B);
-		Polygon.Add(C);
 
-		TArray<Eigen::Vector3f, TInlineAllocator<16>> WorkingPolygon;
+		TArray<PointType, AllocatorType> Working;
+		TArray<float, TInlineAllocator<32>> Dists;
 
 		for (int32 Axis = 0; Axis < 3; Axis++)
 		{
 			for (int32 Side = 0; Side < 2; Side++)
 			{
-				if (Polygon.IsEmpty())
+				if (InOutPolygon.IsEmpty())
 				{
 					break;
 				}
 
-				float Sign     = (Side == 0) ? 1.0f : -1.0f;
-				float Boundary = (Side == 0) ? Max[Axis] : -Min[Axis];
+				const float Sign     = (Side == 0) ? 1.0f : -1.0f;
+				const float Boundary = (Side == 0) ? Max[Axis] : -Min[Axis];
 
-				WorkingPolygon.Reset();
+				Working.Reset();
 
-				for (int32 VertexIndex = 0; VertexIndex < Polygon.Num(); VertexIndex++)
+				Dists.Reset();
+				for (const PointType& Point : InOutPolygon)
 				{
-					const Eigen::Vector3f& Current = Polygon[VertexIndex];
-					const Eigen::Vector3f& Next    = Polygon[(VertexIndex + 1) % Polygon.Num()];
+					Dists.Add(Sign * GetPlaneOffset(Point, Axis, Sign * Boundary));
+				}
 
-					float Dist     = Sign * Current[Axis] - Boundary;
-					float DistNext = Sign * Next[Axis]    - Boundary;
+				for (int32 VertexIndex = 0; VertexIndex < InOutPolygon.Num(); VertexIndex++)
+				{
+					const PointType& Current = InOutPolygon[VertexIndex];
+					const PointType& Next    = InOutPolygon[(VertexIndex + 1) % InOutPolygon.Num()];
+
+					const float Dist     = Dists[VertexIndex];
+					const float DistNext = Dists[(VertexIndex + 1) % InOutPolygon.Num()];
 
 					if (Dist <= 0.0f)
 					{
-						WorkingPolygon.Add(Current);
+						AddPoint(Working, Current);
 					}
 
 					if (Dist * DistNext < 0.0f)
 					{
-						// Sort endpoints by their cut-axis coordinate before lerping,
-						// so result matches regardless of edge direction
-						const Eigen::Vector3f* From = &Current;
-						const Eigen::Vector3f* To = &Next;
-						float DFrom = Dist;
-						float DTo = DistNext;
-						if ((*To)[Axis] < (*From)[Axis])
-						{
-							Swap(From, To);
-							Swap(DFrom, DTo);
-						}
-						float T = DFrom / (DFrom - DTo);
-
-						// Snap a near-endpoint intersection back onto the endpoint itself
-						constexpr float SnapEps = 1e-5f;
-						if (T < SnapEps)
-						{
-							WorkingPolygon.Add(*From);
-						}
-						else if (T > 1.0f - SnapEps)
-						{
-							WorkingPolygon.Add(*To);
-						}
-						else
-						{
-							WorkingPolygon.Add(*From + (*To - *From) * T);
-						}
+						AddPoint(Working, MakeCrossing(Current, Next, Axis, Sign * Boundary));
 					}
 				}
 
-				Swap(Polygon, WorkingPolygon);
+				Swap(InOutPolygon, Working);
 			}
 		}
+	}
+
+	inline void ClipTriangleToVoxel(
+		const Eigen::Vector3f& A, const Eigen::Vector3f& B, const Eigen::Vector3f& C,
+		const Eigen::Vector3f& Min, const Eigen::Vector3f& Max,
+		TArray<Eigen::Vector3f>& OutPoints)
+	{
+		TArray<Eigen::Vector3f, TInlineAllocator<16>> Polygon;
+		Polygon.Add(A);
+		Polygon.Add(B);
+		Polygon.Add(C);
+
+		ClipPolygonToBox(Polygon, Min, Max,
+			[](const Eigen::Vector3f& Point, int32 Axis, float Plane) { return Point[Axis] - Plane; },
+			[](const Eigen::Vector3f& Current, const Eigen::Vector3f& Next, int32 Axis, float Plane) { return LerpAxisCrossing(Current, Next, Axis, Plane); },
+			[](TArray<Eigen::Vector3f, TInlineAllocator<16>>& Working, const Eigen::Vector3f& Point) { Working.Add(Point); });
 
 		OutPoints = MoveTemp(Polygon);
 	}

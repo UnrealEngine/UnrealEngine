@@ -34,6 +34,7 @@ namespace VEUV
 		 * Split a mesh by the solution seams
 		 * @param Grid Parent grid
 		 * @param SolveContext The solution from which the seams are derived
+		 * @param Norm Maps the split mesh back to world space. Vertices that land on one world position are merged.
 		 * @param InMesh Mesh to split
 		 * @param OutMesh Split mesh
 		 * @param OutVertexVoxelIndices Optiona, voxel association
@@ -42,6 +43,7 @@ namespace VEUV
 		static void SplitByChartSeams(
 			FVoxelGrid& Grid,
 			const FGlobalSolveContext& SolveContext,
+			const FNormalization& Norm,
 			const FEigenMesh& InMesh,
 			FEigenMesh& OutMesh,
 			TArray<int32>& OutVertexVoxelIndices,

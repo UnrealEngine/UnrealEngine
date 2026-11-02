@@ -18,6 +18,7 @@ public class VEUVCore : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Eigen",
+			"GeometryCore",
 		});
 	}
 }

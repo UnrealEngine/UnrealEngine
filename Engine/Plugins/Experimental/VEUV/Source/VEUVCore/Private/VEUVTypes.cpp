@@ -5,4 +5,4 @@
 FVEUVConfig FVEUVConfig::Default = {};
 
 // Regenerate when algorithm or default-config changes could cause a different result for same input
-const FGuid FVEUVConfig::AlgorithmVersionGuid(TEXT("d7eb2969-a454-451f-85f8-608ad12e90e4"));
+const FGuid FVEUVConfig::AlgorithmVersionGuid(TEXT("30c79af9-64a9-458b-b318-124698e89384"));

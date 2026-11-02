@@ -144,7 +144,7 @@ static void AssignVertexUVs(
 			}
 
 			// Get chart from voxel
-			int32 ChartIdx = SolveContext.VoxelChartIndices.IsValidIndex(VoxelIdx) ? SolveContext.VoxelChartIndices[VoxelIdx] : INDEX_NONE;
+			int32 ChartIdx = SolveContext.GetVoxelChart(VoxelIdx);
 			if (ChartIdx == INDEX_NONE)
 			{
 				return;
@@ -589,7 +589,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 		SplitVertexVoxelIndices.Reset();
 		SplitVertexSources.Reset();
 		
-		VEUV::FSplitMesh::SplitByChartSeams(Grid, SolveContext, Mesh, SeamSplitMesh, SplitVertexVoxelIndices, SplitVertexSources);
+		VEUV::FSplitMesh::SplitByChartSeams(Grid, SolveContext, Norm, Mesh, SeamSplitMesh, SplitVertexVoxelIndices, SplitVertexSources);
 		Timer.Mark(Result.Stats.SplitFacesChartMs);
 	}
 	else
@@ -604,9 +604,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const FVEUVConfig& 
 	{
 		const Eigen::Vector3i& Face = SeamSplitMesh.Faces[FaceIdx];
 		int32 VoxelIdx = SplitVertexVoxelIndices.IsValidIndex(Face.x()) ? SplitVertexVoxelIndices[Face.x()] : INDEX_NONE;
-		Result.FaceChartIndices[FaceIdx] = (VoxelIdx != INDEX_NONE && SolveContext.VoxelChartIndices.IsValidIndex(VoxelIdx))
-			? SolveContext.VoxelChartIndices[VoxelIdx]
-			: INDEX_NONE;
+		Result.FaceChartIndices[FaceIdx] = SolveContext.GetVoxelChart(VoxelIdx);
 	}
 
 	// Project the trilinear UVs down to the mesh UVs
