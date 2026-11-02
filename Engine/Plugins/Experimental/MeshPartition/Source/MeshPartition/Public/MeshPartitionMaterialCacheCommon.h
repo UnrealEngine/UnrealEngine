@@ -12,6 +12,8 @@ namespace UE::MeshPartition
 		class USceneComponent* Owner,
 		class UMaterialInterface* Material,
 		const FIntPoint& TileCount,
-		TArray<TObjectPtr<UMaterialCacheVirtualTexture>>& Textures
+		float WorldUnitsPerUV,
+		TArray<TObjectPtr<UMaterialCacheVirtualTexture>>& Textures,
+		class UMaterialCacheField* Field = nullptr
 	);
 }

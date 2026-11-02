@@ -127,6 +127,32 @@ public:
 	float MinimumCollisionRelevanceWeight = 0.0f;
 };
 
+USTRUCT()
+struct FVolumetricUVLayoutSettings
+{
+	GENERATED_BODY()
+
+	/** Highly experimental. Solves the section UVs as a jointly optimized lattice embedding and bakes a volumetric field for the material cache. The mesh build takes a fast approximate solve; add the Joint Optimized Lattice transformer to the build variant's pipeline for the full quality solve */
+	UPROPERTY(EditAnywhere, Category = "Volumetric", meta=(DisplayName="Joint Optimized Lattice (Highly Experimental)"))
+	bool bJointOptimizedLattice = false;
+
+	/** Surface samples per square meter the solver fits the encoding to. Higher values sample the surface more densely, at the cost of build time */
+	UPROPERTY(EditAnywhere, Category = "Volumetric", meta=(EditCondition="!bJointOptimizedLattice", EditConditionHides, ClampMin="0.001", DisplayName="VEUV Samples Per Square Meter"))
+	float VEUVSamplesPerSquareMeter = 0.025f;
+
+	/** Solver voxel grid resolution per axis. Higher counts give a higher resolution solve with more degrees of freedom, at the cost of build time */
+	UPROPERTY(EditAnywhere, Category = "Volumetric", meta=(EditCondition="!bJointOptimizedLattice", EditConditionHides, ClampMin="1", ClampMax="16", DisplayName="VEUV Voxel Count"))
+	FIntVector VEUVVoxelCount = FIntVector(4, 4, 1);
+
+	/** How many seams the solver may cut into the surface so it can be unfolded with less stretching. 0 keeps the surface whole, -1 uses the solver default. Each cut adds build time */
+	UPROPERTY(EditAnywhere, Category = "Volumetric", meta=(EditCondition="bJointOptimizedLattice", EditConditionHides, ClampMin="-1", DisplayName="JOULE Max Cuts"))
+	int32 JOULEMaxCuts = 0;
+
+	/** Lets the solver lift strongly distorted regions, such as spikes or deep pockets, into their own UV charts instead of stretching them. Enable when small features show stretched channel detail; adds charts and build time */
+	UPROPERTY(EditAnywhere, Category = "Volumetric", meta=(EditCondition="bJointOptimizedLattice", EditConditionHides, DisplayName="JOULE Hoist"))
+	bool bJOULEHoist = false;
+};
+
 /**
 * Asset holding shared properties and settings for all components in a MegaMesh.
 *
@@ -193,10 +219,8 @@ public:
 	float GetMaterialCacheTexelSize() const { return MaterialCacheTexelSize; }
 	EChannelCollectionUVLayoutMethod GetChannelUVLayoutMethod() const { return ChannelUVLayoutMethod; }
 	void SetChannelUVLayoutMethod(EChannelCollectionUVLayoutMethod InChannelUVLayoutMethod) { ChannelUVLayoutMethod = InChannelUVLayoutMethod; }
-	UE_EXPERIMENTAL(5.8, "VEUV layout parameters are experimental; the accessor and underlying property may change without deprecation as the algorithm evolves.")
-	float GetChannelVEUVSamplesPerSquareMeter() const { return ChannelVEUVSamplesPerSquareMeter; }
-	UE_EXPERIMENTAL(5.8, "VEUV layout parameters are experimental; the accessor and underlying property may change without deprecation as the algorithm evolves.")
-	FIntVector GetChannelVEUVVoxelCount() const { return ChannelVEUVVoxelCount; }
+	UE_EXPERIMENTAL(5.8, "Volumetric layout parameters are experimental; the accessor and underlying property may change without deprecation as the algorithms evolve.")
+	const FVolumetricUVLayoutSettings& GetChannelVolumetric() const { return ChannelVolumetric; }
 	EPlaneProjectionNormalSource GetChannelPlaneProjectionNormalSource() const { return ChannelPlaneProjectionNormalSource; }
 	FVector GetChannelPlaneProjectionFixedNormal() const { return ChannelPlaneProjectionFixedNormal; }
 
@@ -304,17 +328,21 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Material", meta=(DisplayName="Channel UV Layout Method"))
 	EChannelCollectionUVLayoutMethod ChannelUVLayoutMethod = EChannelCollectionUVLayoutMethod::VolumeEncoded;
 
-	// Target sample count per square meter of section surface area
-	UPROPERTY(EditAnywhere, Category = "Material|Experimental VEUV Controls",
-		meta=(EditCondition="ChannelUVLayoutMethod == EChannelCollectionUVLayoutMethod::VolumeEncoded", EditConditionHides,
-			ClampMin="0.001", DisplayName="VEUV Samples Per Square Meter"))
-	float ChannelVEUVSamplesPerSquareMeter = 0.025f;
+	/** Volumetric layout controls */
+	UPROPERTY(EditAnywhere, Category = "Material|Experimental Volumetric Controls", meta=(
+		EditCondition="ChannelUVLayoutMethod == EChannelCollectionUVLayoutMethod::VolumeEncoded", 
+		EditConditionHides,	DisplayName="Volumetric"))
+	FVolumetricUVLayoutSettings ChannelVolumetric;
 
-	// Voxel grid dimensions
-	UPROPERTY(EditAnywhere, Category = "Material|Experimental VEUV Controls",
-		meta=(EditCondition="ChannelUVLayoutMethod == EChannelCollectionUVLayoutMethod::VolumeEncoded", EditConditionHides,
-			ClampMin="1", ClampMax="16", DisplayName="VEUV Voxel Count"))
-	FIntVector ChannelVEUVVoxelCount = FIntVector(4, 4, 1);
+#if WITH_EDITORONLY_DATA
+	/** Deprecated, moved into ChannelVolumetric */
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ChannelVolumetric instead"))
+	float ChannelVEUVSamplesPerSquareMeter_DEPRECATED = 0.025f;
+
+	/** Deprecated, moved into ChannelVolumetric */
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ChannelVolumetric instead"))
+	FIntVector ChannelVEUVVoxelCount_DEPRECATED = FIntVector(4, 4, 1);
+#endif // WITH_EDITORONLY_DATA
 
 	// Source of the projection-plane normal: the section's area-weighted average triangle normal, or a fixed direction below.
 	UPROPERTY(EditAnywhere, Category = "Material|Plane Projection",

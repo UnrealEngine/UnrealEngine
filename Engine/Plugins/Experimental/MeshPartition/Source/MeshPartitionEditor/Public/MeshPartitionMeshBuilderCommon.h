@@ -13,6 +13,8 @@
 #include "MeshPartitionHashUtils.h"
 #include "OrientedBoxTypes.h"
 
+struct FMaterialCacheFieldBakedData;
+
 namespace UE::MeshPartition
 {
 struct FBuilderSettings;
@@ -160,7 +162,7 @@ struct FBuildTask : public TSharedFromThis<MeshPartition::FBuildTask>
 public:
 	const FTransform& GetTransform() const { return Transform; }
 	const MeshPartition::FModifierGroup& GetGroup() const { return Group; }
-	const SIZE_T GetByteCount() const { return MeshByteCount + SpatialByteCount; }
+	const SIZE_T GetByteCount() const { return MeshByteCount + SpatialByteCount + MaterialCacheFieldByteCount; }
 
 	MESHPARTITIONEDITOR_API TSharedPtr<const FMeshData> GetMesh() const;
 	MESHPARTITIONEDITOR_API TSharedPtr<FMeshData> GetMutableMesh();
@@ -168,6 +170,9 @@ public:
 	MESHPARTITIONEDITOR_API TSharedPtr<const FMeshABBTree3> GetSpatial() const;
 
 	MESHPARTITIONEDITOR_API TSharedPtr<const MeshPartition::FSectionChannels> GetSectionChannels() const;
+
+	/** Volumetric field baked during UV layout */
+	MESHPARTITIONEDITOR_API TSharedPtr<const FMaterialCacheFieldBakedData> GetMaterialCacheField() const;
 
 	MESHPARTITIONEDITOR_API MeshPartition::FBuildTaskHandle CreateHandle();
 	
@@ -211,5 +216,11 @@ private:
 	TSharedPtr<FMeshABBTree3> Spatial;
 	
 	TSharedPtr<MeshPartition::FSectionChannels> SectionChannels;
+
+	/** Volumetric field baked during UV layout */
+	TSharedPtr<const FMaterialCacheFieldBakedData> MaterialCacheField;
+
+	/** Bytes held by the volumetric field */
+	SIZE_T MaterialCacheFieldByteCount = 0;
 };
 } // namespace UE::MeshPartition

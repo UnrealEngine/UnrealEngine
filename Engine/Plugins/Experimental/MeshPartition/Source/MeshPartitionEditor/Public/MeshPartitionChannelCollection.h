@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MeshPartitionDefinition.h"
 #include "MeshPartitionMeshData.h"
 #include "MeshPartitionUVLayoutMethod.h"
 #include "Tasks/Task.h"
@@ -16,6 +17,7 @@ class FBlake3;
 class UTexture;
 class UTexture2DArray;
 enum EPixelFormat : uint8;
+struct FMaterialCacheFieldBakedData;
 
 namespace UE::MeshPartition
 {
@@ -26,7 +28,7 @@ class UModifierComponent;
 struct FChannelMap;
 struct FModifierGroup;
 
-// Quality tier requested for the UV unwrap. Currently only used by the VolumeEncoded method
+// Quality tier requested for the UV unwrap. Currently only used by the VolumeEncoded and JOULE methods
 enum class EChannelUVUnwrapQuality : uint8
 {
 	// Full-quality unwrap
@@ -35,18 +37,7 @@ enum class EChannelUVUnwrapQuality : uint8
 	Preview
 };
 
-// Options specific to the Volume-Encoded UV algorithm
-struct FVEUVLayoutOptions
-{
-	// Target sample count per square meter of section surface area. Drives FVEUVConfig::Sampling.TotalSamples.
-	float SamplesPerSquareMeter = 0.025f;
-	// Voxel grid dimensions used by the optimizer. Drives FVEUVConfig::VoxelCount.
-	FIntVector VoxelCount = FIntVector(4, 4, 1);
-	// Ignore VEUV result validation failures and always accept the output; useful for debugging failure cases.
-	bool bAcceptOutputOnFailure = false;
-
-	UE_API friend void AppendHash(FBlake3& Hasher, const FVEUVLayoutOptions& InOptions);
-};
+UE_API void AppendHash(FBlake3& Hasher, const FVolumetricUVLayoutSettings& InSettings);
 
 // Options specific to the PlaneProject UV layout method
 struct FPlaneProjectionLayoutOptions
@@ -70,8 +61,17 @@ struct FChannelCollectionUVLayoutOptions
 	float GutterTexelCount = 4.0f;
 	EChannelCollectionUVLayoutMethod UVLayoutMethod;
 	EChannelUVUnwrapQuality UVQuality = EChannelUVUnwrapQuality::Full;
-	UE_EXPERIMENTAL(5.8, "VEUV layout options are experimental; the parameter set may change without deprecation as the algorithm evolves.")
-	FVEUVLayoutOptions VEUV;
+
+	/** Volumetric layout controls */
+	UE_EXPERIMENTAL(5.8, "Volumetric layout options are experimental; the parameter set may change without deprecation as the algorithms evolve.")
+	FVolumetricUVLayoutSettings Volumetric;
+
+	/** Accept the VEUV output despite failed validation */
+	bool bVEUVAcceptOutputOnFailure = false;
+
+	/** Accept the JOULE output despite failed validation */
+	bool bJOULEAcceptOutputOnFailure = false;
+
 	FPlaneProjectionLayoutOptions PlaneProjection;
 
 	UE_API friend void AppendHash(FBlake3& Hasher, const FChannelCollectionUVLayoutOptions& InOptions);
@@ -112,7 +112,7 @@ struct FSectionChannels
  * Apply pre-built channel data (texture, texcoord metrics, table) to a compiled section.
  * @param bInClaimTextureOwnership When true, a channel texture built in the transient package is renamed so it is outered to the section. Required for sections that are saved to disk.
  */
-UE_API void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const UMeshPartitionDefinition& InDefinition, const bool bInClaimTextureOwnership);
+UE_API void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const FChannelMap& InChannelMap, const float InMaterialCacheTexelSize, const bool bInClaimTextureOwnership);
 
 /**
 * FMegaMeshChannelCollection contains functions and objects needed to build the rendering elements 
@@ -235,7 +235,12 @@ private:
 
 public:
 	// @param OptionalWorldTransform World transform of the associated section, used for debug/visualization tooling
-	static UE_API void CreateSectionUVLayout(FMeshData& InOutSectionMesh, const FChannelCollectionUVLayoutOptions& GenerationOptions, const FTransform& OptionalWorldTransform = FTransform::Identity);
+	static UE_API void CreateSectionUVLayout(
+		FMeshData& InOutSectionMesh,
+		const FChannelCollectionUVLayoutOptions& GenerationOptions,
+		const FTransform& OptionalWorldTransform = FTransform::Identity,
+		TSharedPtr<const FMaterialCacheFieldBakedData>* OutMaterialCacheField = nullptr,
+		const bool bJointSolveActual = false);
 
 };
 } // namespace UE::MeshPartition

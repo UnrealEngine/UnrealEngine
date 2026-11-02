@@ -220,8 +220,13 @@ public:
 	UE_API void UpdateVirtualTextureSettings();
 	UE_API void SetupChannelDataOnChildPrimitiveComponents();
 	
-	UE_API void SetMaterialCacheTileCount(const FIntPoint& TileCount);
+	UE_API void SetMaterialCacheResolution(const FIntPoint& TileCount, float WorldUnitsPerUV);
 	UE_API void RecreateMaterialCacheTextures();
+	const TArray<TObjectPtr<UMaterialCacheVirtualTexture>>& GetMaterialCacheTextures() const { return MaterialCacheTextures; }
+	UE_API void SetMaterialCacheField(UMaterialCacheField* InField);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Material Cache")
+	UMaterialCacheField* GetMaterialCacheField() const { return MaterialCacheField; }
 
 	/**
 	* Get/Set the Build info, describing the build and settings that produced this compiled section
@@ -282,9 +287,17 @@ private:
 	UPROPERTY()
 	FIntPoint MaterialCacheTileCount = FIntPoint(1, 1);
 
+	/** World units covered by one material cache UV unit */
+	UPROPERTY()
+	float MaterialCacheWorldUnitsPerUV = 0.0f;
+
 	/** All allocated material cache textures */
 	UPROPERTY(Experimental)
 	TArray<TObjectPtr<UMaterialCacheVirtualTexture>> MaterialCacheTextures;
+
+	/** Volumetric field shared by every material cache texture */
+	UPROPERTY(Experimental)
+	TObjectPtr<UMaterialCacheField> MaterialCacheField;
 
 #if WITH_EDITORONLY_DATA
 	// Indicate that this compiled section was created during PIE to be a placeholder for a missing compiled section, that needs to be built on the fly.

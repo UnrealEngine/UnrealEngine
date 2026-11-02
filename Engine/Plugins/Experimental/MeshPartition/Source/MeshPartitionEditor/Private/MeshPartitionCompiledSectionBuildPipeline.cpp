@@ -2,6 +2,7 @@
 
 #include "MeshPartitionCompiledSectionBuildPipeline.h"
 
+#include "MaterialCache/MaterialCacheField.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionDefinition.h"
@@ -175,9 +176,17 @@ void FCompiledSectionBuildPipeline::ApplyBuiltMesh()
 	ensureMsgf(!bReuseSection || (PreparedSection == ReuseSection), TEXT("PrepareCompiledSection did not reuse the provided section actor."));
 	Section = PreparedSection;
 
+	// Assigned before the channels, since applying those is what recreates the cache textures
+	if (TSharedPtr<const FMaterialCacheFieldBakedData> FieldData = BuildTask->GetMaterialCacheField())
+	{
+		UMaterialCacheField* Field = NewObject<UMaterialCacheField>(PreparedSection);
+		Field->SetFromRenderData(*FieldData);
+		PreparedSection->SetMaterialCacheField(Field);
+	}
+
 	if (BuildVariant.bBuildChannelResources)
 	{
-		MeshPartition::ApplyChannels(PreparedSection, *SectionChannels, *Definition, bClaimChannelTextureOwnership);
+		MeshPartition::ApplyChannels(PreparedSection, *SectionChannels, Definition->GetChannelMap(), Definition->GetMaterialCacheTexelSize(), bClaimChannelTextureOwnership);
 	}
 
 	EditorComponentPtr->PostBuildSectionMesh(PreparedSection, *BuiltMesh, ModifierGroup.AllResolvedModifierPtrs());

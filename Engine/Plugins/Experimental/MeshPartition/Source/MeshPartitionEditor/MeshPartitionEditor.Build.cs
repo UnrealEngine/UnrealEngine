@@ -72,9 +72,11 @@ public class MeshPartitionEditor : ModuleRules
 				"CQTest",
 				"Foliage",
 				"VEUVCore",
+				"JOULECore",
+				"JOULEViz",
 			}
 			);
-		
+
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{

@@ -27,6 +27,7 @@
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "MaterialCache/MaterialCache.h"
+#include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 
 namespace UE::MeshPartition
@@ -203,9 +204,20 @@ void ACompiledSection::SetupChannelDataOnChildPrimitiveComponents()
 	SetChannelData(ChannelTable, ChannelTexcoordDesc, ChannelTexcoordROIMax);
 }
 
-void ACompiledSection::SetMaterialCacheTileCount(const FIntPoint& TileCount)
+void ACompiledSection::SetMaterialCacheResolution(const FIntPoint& TileCount, float WorldUnitsPerUV)
 {
-	MaterialCacheTileCount = TileCount;
+	MaterialCacheTileCount       = TileCount;
+	MaterialCacheWorldUnitsPerUV = WorldUnitsPerUV;
+}
+
+void ACompiledSection::SetMaterialCacheField(UMaterialCacheField* InField)
+{
+	MaterialCacheField = InField;
+
+	if (MaterialCacheField)
+	{
+		MaterialCacheField->LocalToWorld = GetActorTransform();
+	}
 }
 
 void ACompiledSection::RecreateMaterialCacheTextures()
@@ -217,7 +229,7 @@ void ACompiledSection::RecreateMaterialCacheTextures()
 	
 	if (IsMaterialCacheEnabled(GetWorld()))
 	{
-		UpdateMaterialCacheTextures(RootComponent, MaterialInstance, MaterialCacheTileCount, MaterialCacheTextures);
+		UpdateMaterialCacheTextures(RootComponent, MaterialInstance, MaterialCacheTileCount, MaterialCacheWorldUnitsPerUV, MaterialCacheTextures, MaterialCacheField);
 		
 		// Propagate to relevant components
 		for (TObjectPtr<UMeshPartitionStaticMeshComponent> MeshComponent : GetMeshComponents())
@@ -245,6 +257,11 @@ void ACompiledSection::PostRegisterAllComponents()
 #endif // WITH_EDITORONLY_DATA
 	}
 
+	// Field placement is transient, restate it before the proxies snapshot it
+	if (MaterialCacheField)
+	{
+		MaterialCacheField->LocalToWorld = GetActorTransform();
+	}
 
 	UpdateVirtualTextureSettings();
 	
@@ -357,10 +374,9 @@ void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMes
 	MeshComponent->SetMobility(EComponentMobility::Static);
 	MeshComponent->SetCollisionProfileName(InDescriptor.CollisionProfileName);
 	MeshComponent->SetCanEverAffectNavigation(InDescriptor.bCanEverAffectNavigation);
-	MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
 	
-	// TODO: Restore later
-	// MeshComponent->MaterialCacheUVRegion = Descriptor.UVRegion;
+	MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
+	MeshComponent->MaterialCacheUVRegion = InDescriptor.UVRegion;
 
 	// copy channel table to this mesh component
 	FChannelPacking::SetCustomPrimitiveData(MeshComponent, ChannelTable, ChannelTexcoordDesc);
@@ -672,4 +688,4 @@ bool FCompiledSectionDescriptor::BuildFromActorDescInstance(const FWorldPartitio
 	return true;
 }
 #endif // WITH_EDITOR
-} // namespace UE::MeshPartition
+} // namespace UE::MeshPartition

@@ -18,6 +18,7 @@
 #include "MeshPartitionMaterialCacheCommon.h"
 #include "MeshPartitionStaticMeshDescriptor.h"
 #include "MaterialCache/MaterialCache.h"
+#include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 
 namespace UE::MeshPartition
@@ -117,11 +118,10 @@ void APreviewSection::AddMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescri
 	MeshComponent->SetCollisionProfileName(InDescriptor.CollisionProfileName);
 	MeshComponent->SetVisibility(false);
 	MeshComponent->SetCanEverAffectNavigation(InDescriptor.bCanEverAffectNavigation);
-	MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
 
-	// TODO: Restore later
-	// MeshComponent->MaterialCacheUVRegion = Descriptor.UVRegion;
-	
+	MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
+	MeshComponent->MaterialCacheUVRegion = InDescriptor.UVRegion;
+
 	// When creating these new MeshComponents, assign the custom primitive data required for rendering via the channel textures.
 	FChannelPacking::SetCustomPrimitiveData(MeshComponent, ChannelTable, ChannelTexcoordDesc);
 
@@ -303,9 +303,10 @@ void APreviewSection::SetChannelTexture(UTexture* InChannelTexture)
 	}
 }
 
-void APreviewSection::SetMaterialCacheTileCount(const FIntPoint& TileCount)
+void APreviewSection::SetMaterialCacheResolution(const FIntPoint& TileCount, float WorldUnitsPerUV)
 {
-	MaterialCacheTileCount = TileCount;
+	MaterialCacheTileCount       = TileCount;
+	MaterialCacheWorldUnitsPerUV = WorldUnitsPerUV;
 }
 
 void APreviewSection::OnMeshPartitionDefinitionChanged(const UMeshPartitionDefinition* InDefinition)
@@ -329,6 +330,21 @@ void APreviewSection::OnMeshPartitionDefinitionModified(const UMeshPartitionDefi
 	OnMeshPartitionDefinitionChanged(InDefinition);
 }
 
+void APreviewSection::SetMaterialCacheField(UMaterialCacheField* InField)
+{
+	MaterialCacheField = InField;
+
+	if (MaterialCacheField)
+	{
+		MaterialCacheField->LocalToWorld = GetActorTransform();
+	}
+
+	if (PreviewMeshComponent)
+	{
+		PreviewMeshComponent->SetMaterialCacheField(InField);
+	}
+}
+
 void APreviewSection::RecreateMaterialCacheTextures()
 {
 	if (!MaterialInstance)
@@ -338,7 +354,7 @@ void APreviewSection::RecreateMaterialCacheTextures()
 	
 	if (IsMaterialCacheEnabled(GetWorld()))
 	{
-		UpdateMaterialCacheTextures(RootComponent, MaterialInstance, MaterialCacheTileCount, MaterialCacheTextures);
+		UpdateMaterialCacheTextures(RootComponent, MaterialInstance, MaterialCacheTileCount, MaterialCacheWorldUnitsPerUV, MaterialCacheTextures, MaterialCacheField);
 		
 		// Propagate to relevant components
 		for (TObjectPtr<UStaticMeshComponent> MeshComponent : GetMeshComponents())
@@ -491,4 +507,4 @@ void APreviewSection::ForAllPrimitiveComponents(TFunctionRef<bool(UPrimitiveComp
 		}
 	}
 }
-} // namespace UE::MeshPartition
+} // namespace UE::MeshPartition

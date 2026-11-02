@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MeshPartitionChannelCollection.h"
+#include "MaterialCache/MaterialCacheField.h"
 
 #include <atomic>
 
@@ -23,7 +24,13 @@
 
 #include "VEUV/VEUVOptimizer.h"
 
+#include "JOULE/Core/JouleConfig.h"
+#include "JOULE/Optimizer.h"
+#include "JOULE/Viz/JouleVizHistory.h"
+
 #include "Util/SizedDisjointSet.h"
+
+#include "Misc/Optional.h"
 
 #include "UObject/ConstructorHelpers.h"
 
@@ -1192,7 +1199,7 @@ namespace MegaMeshChannelCollectionLocals
 	 * @return true on success, false on failure. On failure, InOutSectionMesh will be restored to the original input mesh.
 	 */
 	bool CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, EChannelUVUnwrapQuality Quality,
-			const FVEUVLayoutOptions& VEUVOptions, const FTransform& WorldTransform)
+			const FVolumetricUVLayoutSettings& Volumetric, const bool bAcceptOutputOnFailure, const FTransform& WorldTransform)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding);
 
@@ -1234,13 +1241,13 @@ namespace MegaMeshChannelCollectionLocals
 			Config = FVEUVConfig::LowQuality();
 		}
 
-		Config.VoxelCount = VEUVOptions.VoxelCount;
+		Config.VoxelCount = Volumetric.VEUVVoxelCount;
 		Config.Packing.AtlasPackWidth = FMath::Max(1, InSectionDomainMapping.ImageResolution);
 		// Limit chart raster to 1024, for overlap detection
 		Config.Charting.RasterizationWidth = FMath::RoundUpToPowerOfTwo(FMath::Clamp(InSectionDomainMapping.ImageResolution, 64, 1024));
 
 		const double AreaInSquareMeters = InSectionDomainMapping.Area3D / 10000.0;
-		Config.Sampling.TotalSamples = FMath::Max(1, FMath::RoundToInt(VEUVOptions.SamplesPerSquareMeter * AreaInSquareMeters));
+		Config.Sampling.TotalSamples = FMath::Max(1, FMath::RoundToInt(Volumetric.VEUVSamplesPerSquareMeter * AreaInSquareMeters));
 
 		Config.DebugWorldTransform = WorldTransform;
 
@@ -1283,7 +1290,7 @@ namespace MegaMeshChannelCollectionLocals
 			return true;
 		};
 
-		if (!IsResultAcceptable(Result) && !VEUVOptions.bAcceptOutputOnFailure)
+		if (!IsResultAcceptable(Result) && !bAcceptOutputOnFailure)
 		{
 			InOutSectionMesh = MoveTemp(OldMesh);
 			return false;
@@ -1387,9 +1394,320 @@ namespace MegaMeshChannelCollectionLocals
 
 		return true;
 	}
+
+	bool BakeJOULEField(const JOULE::FJOULEField& InField, FMaterialCacheFieldBakedData& OutData)
+	{
+		TArray<FMaterialCacheFieldSource::FLeaf> Leaves;
+		Leaves.Reserve(InField.Leaves.Num());
+
+		for (const JOULE::FJOULEFieldLeaf& Leaf : InField.Leaves)
+		{
+			FMaterialCacheFieldSource::FLeaf& Out = Leaves.AddDefaulted_GetRef();
+			Out.Depth = Leaf.Depth;
+			
+			FMemory::Memcpy(Out.Cell, Leaf.Cell, sizeof(Out.Cell));
+			FMemory::Memcpy(Out.Corners, Leaf.Corners, sizeof(Out.Corners));
+			
+			Out.Moments.Area = Leaf.Moments.Area;
+			FMemory::Memcpy(Out.Moments.Sum, Leaf.Moments.Sum, sizeof(Out.Moments.Sum));
+			FMemory::Memcpy(Out.Moments.Scatter, Leaf.Moments.Scatter, sizeof(Out.Moments.Scatter));
+			Out.Moments.EdgeLength = Leaf.Moments.EdgeLength;
+			FMemory::Memcpy(Out.Moments.EdgeSum, Leaf.Moments.EdgeSum, sizeof(Out.Moments.EdgeSum));
+			FMemory::Memcpy(Out.Moments.EdgeScatter, Leaf.Moments.EdgeScatter, sizeof(Out.Moments.EdgeScatter));
+		}
+
+		FMaterialCacheFieldSource Source;
+		Source.PMin         = InField.PMin;
+		Source.Scale        = InField.Scale;
+		Source.Res          = InField.Res;
+		Source.Leaves       = Leaves;
+		Source.CornerValues = InField.CornerUVs;
+
+		return BuildMaterialCacheFieldData(Source, FMaterialCacheFieldBakeSettings(), OutData);
+	}
+
+	bool IsJOULEResultAcceptable(const JOULE::FJOULEResult& InResult, const double InvertedAreaToleranceFrac)
+	{
+		const int32 VertexCount = InResult.Transfer.Positions.Num();
+		const int32 FaceCount = InResult.Transfer.Indices.Num() / 3;
+
+		// Malformed transfer?
+		if (VertexCount == 0 || FaceCount == 0 || InResult.Transfer.Indices.Num() % 3 != 0
+			|| InResult.Transfer.VertexUVs.Num() != VertexCount
+			|| InResult.Transfer.VertexSources.Num() != VertexCount
+			|| InResult.Transfer.FaceChartIndices.Num() != FaceCount)
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning,
+				"JOULE result rejected: malformed transfer output (%d positions, %d indices, %d UVs, %d sources, %d face charts)",
+				VertexCount, InResult.Transfer.Indices.Num(), InResult.Transfer.VertexUVs.Num(), InResult.Transfer.VertexSources.Num(), InResult.Transfer.FaceChartIndices.Num());
+			return false;
+		}
+
+		for (const int32 Index : InResult.Transfer.Indices)
+		{
+			if (Index < 0 || Index >= VertexCount)
+			{
+				UE_LOGF(LogMegaMeshEditor, Warning, "JOULE result rejected: index %d out of range for %d output vertices", Index, VertexCount);
+				return false;
+			}
+		}
+
+		for (const FVector2f& UV : InResult.Transfer.VertexUVs)
+		{
+			if (!FMath::IsFinite(UV.X) || !FMath::IsFinite(UV.Y))
+			{
+				UE_LOGF(LogMegaMeshEditor, Warning, "JOULE result rejected: output UVs are not all finite");
+				return false;
+			}
+		}
+
+		// Accumulate signed UV area
+		double PositiveUVArea = 0.0;
+		double NegativeUVArea = 0.0;
+		for (int32 FaceIdx = 0; FaceIdx < FaceCount; ++FaceIdx)
+		{
+			const FVector2f& A = InResult.Transfer.VertexUVs[InResult.Transfer.Indices[3 * FaceIdx]];
+			const FVector2f& B = InResult.Transfer.VertexUVs[InResult.Transfer.Indices[3 * FaceIdx + 1]];
+			const FVector2f& C = InResult.Transfer.VertexUVs[InResult.Transfer.Indices[3 * FaceIdx + 2]];
+
+			const double SignedArea = 0.5 * (((double)B.X - (double)A.X) * ((double)C.Y - (double)A.Y)
+				- ((double)C.X - (double)A.X) * ((double)B.Y - (double)A.Y));
+
+			if (SignedArea >= 0.0)
+			{
+				PositiveUVArea += SignedArea;
+			}
+			else
+			{
+				NegativeUVArea -= SignedArea;
+			}
+		}
+
+		const double TotalUVArea = PositiveUVArea + NegativeUVArea;
+		const double InvertedUVArea = FMath::Min(PositiveUVArea, NegativeUVArea);
+
+		// Too much folded?
+		if (InvertedUVArea > TotalUVArea * InvertedAreaToleranceFrac)
+		{
+			const double InvertedAreaPct = TotalUVArea > 0.0 ? 100.0 * InvertedUVArea / TotalUVArea : 0.0;
+			UE_LOGF(LogMegaMeshEditor, Warning,
+				"JOULE result rejected: %.3f%% of UV area inverted (threshold %.3f%%, pre-transfer injective=%d, post-transfer injective=%d)",
+				InvertedAreaPct, 100.0 * InvertedAreaToleranceFrac,
+				InResult.Validation.bPreInjective ? 1 : 0, InResult.Validation.bPostInjective ? 1 : 0);
+			return false;
+		}
+
+		return true;
+	}
+
+	void BlendJOULEVertexSources(
+		const FMeshData& OldMesh,
+		TConstArrayView<int32> CompactToMeshVID,
+		TConstArrayView<FName> WeightLayerNames,
+		const JOULE::FVertexSource& Src,
+		const int32 NewVID,
+		FMeshData& InOutSectionMesh)
+	{
+		// Blend normals
+		FVector3f Normal = FVector3f::ZeroVector;
+		for (int32 j = 0; j < 3; ++j)
+		{
+			if (Src.Vertices[j] != INDEX_NONE)
+			{
+				Normal += OldMesh.GetVertexNormal(CompactToMeshVID[Src.Vertices[j]]) * Src.Weights[j];
+			}
+		}
+		Normal.Normalize();
+		InOutSectionMesh.SetVertexNormal(NewVID, Normal);
+
+		// Blend UVs
+		for (int32 ChannelIdx = 0; ChannelIdx < OldMesh.GetNumSourceUVChannels(); ++ChannelIdx)
+		{
+			FVector2f UV = FVector2f::ZeroVector;
+			for (int32 j = 0; j < 3; ++j)
+			{
+				if (Src.Vertices[j] != INDEX_NONE)
+				{
+					UV += OldMesh.GetVertexUV(CompactToMeshVID[Src.Vertices[j]], ChannelIdx) * Src.Weights[j];
+				}
+			}
+			InOutSectionMesh.SetVertexUV(NewVID, UV, ChannelIdx);
+		}
+
+		// Blend weight layers
+		for (const FName& WeightName : WeightLayerNames)
+		{
+			float Value = 0.0f;
+			for (int32 j = 0; j < 3; ++j)
+			{
+				if (Src.Vertices[j] != INDEX_NONE)
+				{
+					Value += OldMesh.GetWeightLayerValue(WeightName, CompactToMeshVID[Src.Vertices[j]]) * Src.Weights[j];
+				}
+			}
+			InOutSectionMesh.SetWeightLayerValue(WeightName, NewVID, Value);
+		}
+	}
+
+	bool CreateUVLayout_SetTriangleUVsThroughJOULE(
+		FMeshData& InOutSectionMesh,
+		EChannelUVUnwrapQuality Quality,
+		const FVolumetricUVLayoutSettings& Volumetric,
+		const bool bAcceptOutputOnFailure,
+		TOptional<JOULE::FJOULEField>* OutField)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_SetTriangleUVsThroughJOULE);
+
+		constexpr double FullInvertedAreaToleranceFrac = 0.01;
+		constexpr double PreviewInvertedAreaToleranceFrac = 0.1;
+
+		// Clear the mesh to rebuild w/ new UVs, keeping the old mesh to copy out attributes
+		FMeshData OldMesh = MoveTemp(InOutSectionMesh);
+		InOutSectionMesh.Clear();
+
+		// Compact input mesh, remapped back to OldMesh VIDs for attribute reads
+		const int32 MaxVID = OldMesh.MaxVertexID();
+		TArray<int32> CompactToMeshVID;
+		TArray<int32> MeshVIDToCompact;
+		MeshVIDToCompact.Init(INDEX_NONE, MaxVID);
+
+		JOULE::FJOULEMesh InputMesh;
+		InputMesh.Vertices.Reserve(MaxVID);
+
+		for (int32 VertexID : OldMesh.VertexIndicesItr())
+		{
+			MeshVIDToCompact[VertexID] = InputMesh.Vertices.Num();
+			CompactToMeshVID.Add(VertexID);
+			InputMesh.Vertices.Add(OldMesh.GetVertex(VertexID));
+		}
+
+		InputMesh.Indices.Reserve(OldMesh.TriangleCount() * 3);
+		for (int32 TriangleID : OldMesh.TriangleIndicesItr())
+		{
+			const FIndex3i Tri = OldMesh.GetTriangle(TriangleID);
+			InputMesh.Indices.Add(MeshVIDToCompact[Tri.A]);
+			InputMesh.Indices.Add(MeshVIDToCompact[Tri.B]);
+			InputMesh.Indices.Add(MeshVIDToCompact[Tri.C]);
+		}
+
+		// Nothing to build?
+		if (InputMesh.Vertices.IsEmpty() || InputMesh.Indices.IsEmpty())
+		{
+			InOutSectionMesh = MoveTemp(OldMesh);
+			return false;
+		}
+
+		// Log input bounds, to tell field frame bugs from coverage bugs
+		{
+			FBox InputBounds(ForceInit);
+			for (const FVector3d& Vertex : InputMesh.Vertices)
+			{
+				InputBounds += Vertex;
+			}
+
+			UE_LOGF(LogMegaMeshEditor, Display,
+				"JOULE input mesh: %d verts, %d tris, bounds min %ls max %ls size %ls",
+				InputMesh.Vertices.Num(), InputMesh.Indices.Num() / 3,
+				*InputBounds.Min.ToString(), *InputBounds.Max.ToString(), *InputBounds.GetSize().ToString());
+		}
+
+		// Inherit the global configuration
+		FJOULEConfig Config = FJOULEConfig::Default;
+
+		// Cut override?
+		if (Volumetric.JOULEMaxCuts != INDEX_NONE)
+		{
+			Config.Run.MaxCuts = Volumetric.JOULEMaxCuts;
+		}
+
+		// Hoist override?
+		if (!Volumetric.bJOULEHoist)
+		{
+			Config.Hoist.bEnabled = false;
+		}
+
+		// Interactive quality
+		if (Quality == EChannelUVUnwrapQuality::Preview)
+		{
+			Config = Config.Preview();
+		}
+
+		// One viz capture per unit
+		TSharedPtr<JOULE::FVizSink> Viz;
+		if (Config.Run.bRecordViz)
+		{
+			Viz = JOULE::RecordRun(FString::Printf(TEXT("MeshPartition %d tris res=%d cuts=%d"), InputMesh.Indices.Num() / 3, Config.Run.Res, Config.Run.MaxCuts), InputMesh);
+		}
+
+		// Failed?
+		JOULE::FJOULEOutcome Outcome = JOULE::JOULEOptimize(InputMesh, Config, Viz.Get());
+		if (Outcome.Status != JOULE::EOptimizeStatus::Ok)
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "JOULE optimize failed: %ls", *Outcome.Error);
+			InOutSectionMesh = MoveTemp(OldMesh);
+			return false;
+		}
+
+		JOULE::FJOULEResult Result = MoveTemp(Outcome.Result);
+
+		// Rejected?
+		const double InvertedAreaToleranceFrac = (Quality == EChannelUVUnwrapQuality::Preview) ? PreviewInvertedAreaToleranceFrac : FullInvertedAreaToleranceFrac;
+		if (!IsJOULEResultAcceptable(Result, InvertedAreaToleranceFrac) && !bAcceptOutputOnFailure)
+		{
+			InOutSectionMesh = MoveTemp(OldMesh);
+			return false;
+		}
+
+		// Init matching attribs
+		InOutSectionMesh.SetNumSourceUVChannels(OldMesh.GetNumSourceUVChannels());
+		const TArray<FName> WeightLayerNames = OldMesh.GetWeightLayerNames();
+		for (const FName& WeightName : WeightLayerNames)
+		{
+			InOutSectionMesh.InitializeWeightLayer(WeightName);
+		}
+
+		// Append vertices
+		const int32 OutputVertexCount = Result.Transfer.Positions.Num();
+		TArray<int32> OutputToNewMeshVID;
+		OutputToNewMeshVID.SetNumUninitialized(OutputVertexCount);
+
+		for (int32 i = 0; i < OutputVertexCount; ++i)
+		{
+			const int32 NewVID = InOutSectionMesh.AppendVertex(Result.Transfer.Positions[i]);
+			OutputToNewMeshVID[i] = NewVID;
+
+			InOutSectionMesh.SetChannelUV(NewVID, Result.Transfer.VertexUVs[i]);
+			BlendJOULEVertexSources(OldMesh, CompactToMeshVID, WeightLayerNames, Result.Transfer.VertexSources[i], NewVID, InOutSectionMesh);
+		}
+
+		// Append triangles
+		const int32 OutputFaceCount = Result.Transfer.Indices.Num() / 3;
+		for (int32 FaceIdx = 0; FaceIdx < OutputFaceCount; ++FaceIdx)
+		{
+			const int32 NewTID = InOutSectionMesh.AppendTriangle(FIndex3i(
+				OutputToNewMeshVID[Result.Transfer.Indices[3 * FaceIdx]],
+				OutputToNewMeshVID[Result.Transfer.Indices[3 * FaceIdx + 1]],
+				OutputToNewMeshVID[Result.Transfer.Indices[3 * FaceIdx + 2]]));
+
+			InOutSectionMesh.SetBaseID(NewTID, Result.Transfer.FaceChartIndices[FaceIdx]);
+		}
+
+		// Hand the field back un-baked, the caller still transforms the layout and the bake quantizes
+		if (OutField && !Result.Field.Leaves.IsEmpty())
+		{
+			*OutField = MoveTemp(Result.Field);
+		}
+
+		return true;
+	}
 } //Namespace MegaMeshChannelCollectionLocals
 
-void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh, const FChannelCollectionUVLayoutOptions& GenerationOptions, const FTransform& OptionalWorldTransform)
+void FChannelTextureRenderer::CreateSectionUVLayout(
+	FMeshData& InOutSectionMesh,
+	const FChannelCollectionUVLayoutOptions& GenerationOptions,
+	const FTransform& OptionalWorldTransform,
+	TSharedPtr<const FMaterialCacheFieldBakedData>* OutMaterialCacheField,
+	const bool bJointSolveActual)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout);
 
@@ -1403,6 +1721,9 @@ void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh,
 
 	TArray<TArray<int32>> IslandTriangles;
 
+	// Held un-baked until the sub-region scale is known
+	TOptional<JOULE::FJOULEField> JOULEField;
+
 	switch (GenerationOptions.UVLayoutMethod)
 	{
 	case EChannelCollectionUVLayoutMethod::FastBoxProject:
@@ -1412,19 +1733,32 @@ void FChannelTextureRenderer::CreateSectionUVLayout(FMeshData& InOutSectionMesh,
 
 	case EChannelCollectionUVLayoutMethod::VolumeEncoded:
 	{
-		// VEUV packs charts into the atlas internally; only re-evaluate the final UV-domain dimensions.
+		// Both volumetric solvers pack charts into the atlas internally; only re-evaluate the final UV-domain dimensions
+		bool bVolumetricSucceeded = false;
+
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		const bool bVEUVSucceeded = MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(
-			DomainMapping, InOutSectionMesh, GenerationOptions.UVQuality, GenerationOptions.VEUV, OptionalWorldTransform);
+		// The mesh build takes the approximate lattice solve; its transformer asks for the full one afterwards
+		if (GenerationOptions.Volumetric.bJointOptimizedLattice)
+		{
+			const EChannelUVUnwrapQuality LatticeQuality = bJointSolveActual ? GenerationOptions.UVQuality : EChannelUVUnwrapQuality::Preview;
+			bVolumetricSucceeded = MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughJOULE(
+				InOutSectionMesh, LatticeQuality, GenerationOptions.Volumetric, GenerationOptions.bJOULEAcceptOutputOnFailure,
+				OutMaterialCacheField ? &JOULEField : nullptr);
+		}
+		else
+		{
+			bVolumetricSucceeded = MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(
+				DomainMapping, InOutSectionMesh, GenerationOptions.UVQuality, GenerationOptions.Volumetric, GenerationOptions.bVEUVAcceptOutputOnFailure, OptionalWorldTransform);
+		}
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-		if (bVEUVSucceeded)
+		if (!bVolumetricSucceeded)
 		{
-			// VEUV packed charts into the atlas for us, so the UVs are already set up and normalized at this point
-			break;
+			// Failed? Fall back to the reference box projection
+			MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, IslandTriangles);
+			MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
 		}
-		// On failure, deliberately fall through to ReferenceBoxProject.
-		[[fallthrough]];
+		break;
 	}
 
 	case EChannelCollectionUVLayoutMethod::ReferenceBoxProject:
@@ -1458,6 +1792,25 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		for (int32 VertexID : InOutSectionMesh.VertexIndicesItr())
 		{
 			InOutSectionMesh.SetChannelUV(VertexID, InOutSectionMesh.GetChannelUV(VertexID) * ROI);
+		}
+
+		// The field describes the same layout
+		if (JOULEField.IsSet())
+		{
+			for (FVector2f& CornerUV : JOULEField->CornerUVs)
+			{
+				CornerUV *= ROI;
+			}
+		}
+	}
+
+	// Bake last, the payload quantizes
+	if (OutMaterialCacheField && JOULEField.IsSet())
+	{
+		TSharedPtr<FMaterialCacheFieldBakedData> FieldData = MakeShared<FMaterialCacheFieldBakedData>();
+		if (MegaMeshChannelCollectionLocals::BakeJOULEField(JOULEField.GetValue(), *FieldData))
+		{
+			*OutMaterialCacheField = FieldData;
 		}
 	}
 

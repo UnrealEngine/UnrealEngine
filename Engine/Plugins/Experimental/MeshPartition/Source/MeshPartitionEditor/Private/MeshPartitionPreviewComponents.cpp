@@ -3,6 +3,7 @@
 #include "MeshPartitionPreviewComponents.h"
 #include "MeshPartitionPreviewSceneProxy.h"
 
+#include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "MeshPartitionMaterialCacheCommon.h"
 #include "MeshPartitionMeshData.h"
@@ -236,7 +237,27 @@ void UPreviewMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* 
 	if (IsMaterialCacheEnabled(GetWorld()))
 	{
 		int32 TileCount = CVarPreviewMaterialCacheTileCount->GetInt();
-		UpdateMaterialCacheTextures(this, Material, FIntPoint(TileCount, TileCount), MaterialCacheTextures);
+		UpdateMaterialCacheTextures(this, Material, FIntPoint(TileCount, TileCount), 0.0f, MaterialCacheTextures, MaterialCacheField);
+	}
+}
+
+void UPreviewMeshComponent::SetMaterialCacheField(UMaterialCacheField* InField)
+{
+	MaterialCacheField = InField;
+
+	if (MaterialCacheField)
+	{
+		// The component, not the actor, is what the proxy renders through
+		MaterialCacheField->LocalToWorld = GetComponentTransform();
+	}
+
+	// Textures may predate the field
+	for (TObjectPtr<UMaterialCacheVirtualTexture> VirtualTexture : MaterialCacheTextures)
+	{
+		if (VirtualTexture)
+		{
+			VirtualTexture->Field = InField;
+		}
 	}
 }
 

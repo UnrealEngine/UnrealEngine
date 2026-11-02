@@ -27,7 +27,9 @@ void UE::MeshPartition::UpdateMaterialCacheTextures(
 	USceneComponent* Owner,
 	UMaterialInterface* Material,
 	const FIntPoint& TileCount,
-	TArray<TObjectPtr<UMaterialCacheVirtualTexture>>& Textures
+	float WorldUnitsPerUV,
+	TArray<TObjectPtr<UMaterialCacheVirtualTexture>>& Textures,
+	UMaterialCacheField* Field
 )
 {
 	// Release old textures
@@ -49,6 +51,8 @@ void UE::MeshPartition::UpdateMaterialCacheTextures(
 		VirtualTexture->OwningComponent = Owner;
 		VirtualTexture->Tag = Tag;
 		VirtualTexture->TileCount = TileCount;
+		VirtualTexture->WorldUnitsPerUV = WorldUnitsPerUV;
+		VirtualTexture->Field = Field;
 		
 		// Combined shading pass, as a single material is shared across all primitives
 		VirtualTexture->bSharedShading = true;

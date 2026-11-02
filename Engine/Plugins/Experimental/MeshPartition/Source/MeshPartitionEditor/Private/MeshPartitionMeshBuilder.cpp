@@ -15,6 +15,7 @@
 #include "MeshPartitionEditorModule.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionCluster.h"
+#include "MaterialCache/MaterialCacheField.h"
 #include "VEUV/VEUVTypes.h"
 #include "Algo/AnyOf.h"
 #include "Async/ParallelFor.h"
@@ -372,7 +373,23 @@ namespace UE::MeshPartition::BuildHelpers
 			return Channel;
 		}
 
-		int64 SaveBuiltMegaMeshToDDC(const FBlake3Hash& InBuildKey, const MeshPartition::FMeshData& InMeshData)
+		SIZE_T GetMaterialCacheFieldByteCount(const FMaterialCacheFieldBakedData* InField)
+		{
+			if (!InField)
+			{
+				return 0;
+			}
+
+			return sizeof(FMaterialCacheFieldBakedData) +
+				InField->Payload.GetAllocatedSize() +
+				InField->MomentsBlocks.GetAllocatedSize() +
+				InField->Moments.GetAllocatedSize() +
+				InField->OccupancyMips.GetAllocatedSize() +
+				InField->LeafSlots.GetAllocatedSize() +
+				InField->LeafRecords.GetAllocatedSize();
+		}
+
+		int64 SaveBuiltMegaMeshToDDC(const FBlake3Hash& InBuildKey, const MeshPartition::FMeshData& InMeshData, const FMaterialCacheFieldBakedData* InMaterialCacheField)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SaveBuiltMegaMeshToDDC);
 
@@ -380,6 +397,14 @@ namespace UE::MeshPartition::BuildHelpers
 
 			// Const cast is safe here because we are using a writer archive.
 			const_cast<MeshPartition::FMeshData&>(InMeshData).Serialize(Ar);
+
+			// The field describes the mesh's UV layout, it travels with the mesh
+			bool bHasMaterialCacheField = InMaterialCacheField != nullptr;
+			Ar << bHasMaterialCacheField;
+			if (bHasMaterialCacheField)
+			{
+				const_cast<FMaterialCacheFieldBakedData*>(InMaterialCacheField)->Serialize(Ar);
+			}
 
 			return SaveDerivedDataPayload(GetBuiltMeshDataChannel(), InBuildKey, MakeMemoryView(Ar.GetData(), Ar.TotalSize()));
 		}
@@ -453,11 +478,14 @@ namespace UE::MeshPartition::BuildHelpers
 	{
 		FBlake3 Hasher;
 
-		static constexpr FGuid VersionKey(TEXT("b1d7c0a4-3f52-4a6e-9c18-84e0d5b7f213"));
+		static FGuid VersionKey(TEXT("08ee4cf4-b9e1-41d4-87e7-cd873584cb76"));
 		AppendHashPODType(Hasher, VersionKey);
 
 		// Hash the current mesh data type version into the key to ensure swapping mesh types hits different DDC entries.
 		AppendHashPODType(Hasher, MeshPartition::FMeshData::GetVersionKey());
+
+		// The payload carries the material cache field
+		AppendHashPODType(Hasher, FMaterialCacheFieldBakedData::GetVersionKey());
 
 		AppendHashPODType(Hasher, InSettings.Transform);
 		for (const Geometry::FOrientedBox3d& FilterBox : InSettings.FilterBounds)
@@ -1035,6 +1063,12 @@ TSharedPtr<const MeshPartition::FSectionChannels> FBuildTask::GetSectionChannels
 	return SectionChannels;
 }
 
+TSharedPtr<const FMaterialCacheFieldBakedData> FBuildTask::GetMaterialCacheField() const
+{
+	Wait();
+	return MaterialCacheField;
+}
+
 bool FBuildTask::Wait() const
 {
 	UE::Tasks::FTask WaitTask = UE::Tasks::Launch(
@@ -1170,6 +1204,8 @@ bool FMeshBuilder::QueryCache(const MeshPartition::FBuilderSettings& InSettings,
 					{
 						Result->Mesh = ExistingTask->Mesh;
 						Result->MeshByteCount = ExistingTask->MeshByteCount;
+						Result->MaterialCacheField = ExistingTask->MaterialCacheField;
+						Result->MaterialCacheFieldByteCount = ExistingTask->MaterialCacheFieldByteCount;
 						Result->Spatial = MakeShared<MeshPartition::FMeshABBTree3>();
 						Result->Spatial->SetMesh(Result->Mesh.Get(), /*bAutoBuild=*/true);
 						Result->SpatialByteCount = Result->Spatial->GetByteCount();
@@ -1274,7 +1310,7 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 					{
 						if (!Result->bIsCancelled)
 						{
-							const int64 BytesProcessed = SaveBuiltMegaMeshToDDC(Result->Key, *Result->Mesh);
+							const int64 BytesProcessed = SaveBuiltMegaMeshToDDC(Result->Key, *Result->Mesh, Result->MaterialCacheField.Get());
 							COOK_STAT(Timer.AddMiss(BytesProcessed));
 						}
 						else
@@ -1331,6 +1367,16 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 						Mesh.Serialize(Reader);
 						Result->MeshByteCount = Mesh.GetByteCount();
 						Result->Mesh = MakeShared<MeshPartition::FMeshData>(MoveTemp(Mesh));
+
+						bool bHasMaterialCacheField = false;
+						Reader << bHasMaterialCacheField;
+						if (bHasMaterialCacheField)
+						{
+							FMaterialCacheFieldBakedData Field;
+							Field.Serialize(Reader);
+							Result->MaterialCacheField = MakeShared<FMaterialCacheFieldBakedData>(MoveTemp(Field));
+							Result->MaterialCacheFieldByteCount = GetMaterialCacheFieldByteCount(Result->MaterialCacheField.Get());
+						}
 					}
 				});
 		}
@@ -1463,7 +1509,9 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 					if (TSharedPtr<MeshPartition::FBuildTask> Result = WeakResult.Pin(); Result.IsValid() && !Result->bIsCancelled)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::Build::GenerateTexcoords);
-						MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(*Result->Mesh, TexGenOptions, Result->GetTransform());
+						MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(
+							*Result->Mesh, TexGenOptions, Result->GetTransform(), &Result->MaterialCacheField);
+						Result->MaterialCacheFieldByteCount = GetMaterialCacheFieldByteCount(Result->MaterialCacheField.Get());
 					}
 				},
 				Tasks::Prerequisites(LastTaskInPipeline)

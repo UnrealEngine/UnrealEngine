@@ -62,6 +62,7 @@
 #include "MeshPartitionEditorWorldSubsystem.h"
 #include "MeshPartitionMeshBuilder.h"
 #include "MaterialCache/MaterialCache.h"
+#include "MaterialCache/MaterialCacheField.h"
 
 #include "StructUtils/InstancedStruct.h"
 
@@ -1666,6 +1667,14 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 
 			TSharedPtr<const MeshPartition::FSectionChannels> SectionChannel = TaskHandle.GetTask()->GetSectionChannels();
 
+			// Baked by the UV layout step on a worker thread, so it only becomes an object here
+			if (TSharedPtr<const FMaterialCacheFieldBakedData> FieldData = TaskHandle.GetTask()->GetMaterialCacheField())
+			{
+				UMaterialCacheField* Field = NewObject<UMaterialCacheField>(PreviewSection);
+				Field->SetFromRenderData(*FieldData);
+				PreviewSection->SetMaterialCacheField(Field);
+			}
+
 			PreviewSection->SetParent(Cast<AMeshPartition>(GetOwner()));
 			const MeshPartition::FCommonBuildVariant& PreviewSectionBuildVariant = GetPreviewBuildVariant();
 
@@ -1690,10 +1699,12 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 				{
 					if (SectionChannel->Domain.AreaUV > 0)
 					{
-						PreviewSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(
-							SectionChannel->Domain.Area3D / SectionChannel->Domain.AreaUV,
-							Definition->GetMaterialCacheTexelSize()
-						));
+						const double WorldAreaPerUVArea = SectionChannel->Domain.Area3D / SectionChannel->Domain.AreaUV;
+
+						PreviewSection->SetMaterialCacheResolution(
+							GetMaterialCacheTileCount(WorldAreaPerUVArea, Definition->GetMaterialCacheTexelSize()),
+							static_cast<float>(FMath::Sqrt(WorldAreaPerUVArea))
+						);
 
 						PreviewSection->RecreateMaterialCacheTextures();
 					}

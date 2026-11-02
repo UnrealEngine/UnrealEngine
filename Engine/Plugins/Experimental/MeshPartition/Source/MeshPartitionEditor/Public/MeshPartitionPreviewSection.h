@@ -75,6 +75,7 @@ public:
 	const TArray<uint8>& GetChannelTable() const { return ChannelTable; }
 	UE_API void SetChannelTexture(UTexture* InChannelTexture);
 	UTexture* GetChannelTexture() const { return ChannelTexture; }
+	const TArray<TObjectPtr<UMaterialCacheVirtualTexture>>& GetMaterialCacheTextures() const { return MaterialCacheTextures; }
 	
 	void SetChannelGenerationMesh(const MeshPartition::FSectionChannelGenerationMeshData& InSection) { SectionChannelMesh = InSection; }
 	const MeshPartition::FSectionChannelGenerationMeshData& GetChannelGenerationMesh() const { return SectionChannelMesh; }
@@ -88,8 +89,12 @@ public:
 	UE_API void OnMeshPartitionDefinitionChanged(const UMeshPartitionDefinition* InDefinition);
 	UE_API void OnMeshPartitionDefinitionModified(const UMeshPartitionDefinition* InDefinition, const FName& InPropertyName);
 	
-	UE_API void SetMaterialCacheTileCount(const FIntPoint& TileCount);
+	UE_API void SetMaterialCacheResolution(const FIntPoint& TileCount, float WorldUnitsPerUV);
 	UE_API void RecreateMaterialCacheTextures();
+	UE_API void SetMaterialCacheField(UMaterialCacheField* InField);
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Material Cache")
+	UMaterialCacheField* GetMaterialCacheField() const { return MaterialCacheField; }
 
 	const TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>>& GetBaseModifiers() const { return BaseModifiers; }
 	UE_API void AddBaseModifier(const TWeakObjectPtr<MeshPartition::UModifierComponent>& InBaseModifier);
@@ -161,9 +166,17 @@ private:
 	UPROPERTY()
 	FIntPoint MaterialCacheTileCount = FIntPoint(1, 1);
 
+	/** World units covered by one material cache UV unit */
+	UPROPERTY()
+	float MaterialCacheWorldUnitsPerUV = 0.0f;
+
 	/** All allocated material cache textures */
 	UPROPERTY(Transient, Experimental)
 	TArray<TObjectPtr<UMaterialCacheVirtualTexture>> MaterialCacheTextures;
+
+	/** Volumetric field shared by every material cache texture */
+	UPROPERTY(Transient, Experimental)
+	TObjectPtr<UMaterialCacheField> MaterialCacheField;
 
 	/**
 	* Cached preview mesh bounds.

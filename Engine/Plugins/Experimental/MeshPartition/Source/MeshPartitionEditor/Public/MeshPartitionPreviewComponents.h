@@ -82,6 +82,13 @@ public:
 	UPROPERTY(Transient, Experimental)
 	TArray<TObjectPtr<class UMaterialCacheVirtualTexture>> MaterialCacheTextures;
 
+	/** Volumetric field the cache textures sample through */
+	UPROPERTY(Transient, Experimental)
+	TObjectPtr<class UMaterialCacheField> MaterialCacheField;
+
+	/** Also propagates to textures already created */
+	UE_API void SetMaterialCacheField(class UMaterialCacheField* InField);
+
 private:
 	UPROPERTY(Transient, Instanced)
 	TObjectPtr<UBodySetup> MeshBodySetup;

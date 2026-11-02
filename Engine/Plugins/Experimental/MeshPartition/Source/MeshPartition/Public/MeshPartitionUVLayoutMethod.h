@@ -16,8 +16,8 @@ enum class EChannelCollectionUVLayoutMethod : uint8
 	FastBoxProject			= 1		UMETA(Hidden),
 	// A reference box-projection implementation.
 	ReferenceBoxProject		= 2,
-	// Volume-encoded UVs produced by the VEUV plugin.
-	VolumeEncoded			= 3		UMETA(DisplayName = "Volume Encoded (VEUV)"),
+	// Volumetric UVs, volume encoded or solved as a jointly optimized lattice embedding. Experimental.
+	VolumeEncoded			= 3		UMETA(DisplayName = "Volumetric (Experimental)"),
 	// Project all triangles onto a single plane.
 	PlaneProject			= 4		UMETA(DisplayName = "Plane Project"),
 	// Use the input mesh's source UVs as-is. Falls back to box projection for procedurally-added triangles or if source UVs are absent.

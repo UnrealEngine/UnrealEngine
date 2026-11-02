@@ -50,7 +50,7 @@
 namespace UE::MeshPartition
 {
 
-void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const UMeshPartitionDefinition& InDefinition, const bool bInClaimTextureOwnership)
+void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const FChannelMap& InChannelMap, const float InMaterialCacheTexelSize, const bool bInClaimTextureOwnership)
 {
 	UTexture* ChannelTexture = InChannels.Texture.Get();
 
@@ -67,11 +67,13 @@ void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChanne
 	InSection->SetChannelTexture(ChannelTexture);
 	InSection->SetChannelData(InChannels.Table, InChannels.TexcoordMetrics, InChannels.TexcoordROIMax);
 
-	MeshPartition::ApplyChannelSwitchStaticParameters(InSection->GetMaterialInstance(), InDefinition.GetChannelMap(), InChannels.Table);
+	MeshPartition::ApplyChannelSwitchStaticParameters(InSection->GetMaterialInstance(), InChannelMap, InChannels.Table);
 
 	if (InChannels.Domain.AreaUV > 0)
 	{
-		InSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(InChannels.Domain.Area3D / InChannels.Domain.AreaUV, InDefinition.GetMaterialCacheTexelSize()));
+		const double WorldAreaPerUVArea = InChannels.Domain.Area3D / InChannels.Domain.AreaUV;
+
+		InSection->SetMaterialCacheResolution(GetMaterialCacheTileCount(WorldAreaPerUVArea, InMaterialCacheTexelSize), static_cast<float>(FMath::Sqrt(WorldAreaPerUVArea)));
 		InSection->RecreateMaterialCacheTextures();
 	}
 }
@@ -97,7 +99,7 @@ static TAutoConsoleVariable<int32> CVarMeshPartition_UnwrapUVsMethod(
 	TEXT("MeshPartition.Channels.UnwrapUVsMethod"),
 	-1,
 	TEXT("Override for the UV unwrap method. -1 (default): use the value from the MeshPartitionDefinition asset. ")
-	TEXT("1: Fast Box Project. 2: Reference Box Project. 3: Volume Encoded (VEUV). 4: Plane Project. 5: Keep Source."),
+	TEXT("1: Fast Box Project. 2: Reference Box Project. 3: Volumetric. 4: Plane Project. 5: Keep Source."),
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
@@ -113,6 +115,13 @@ TAutoConsoleVariable<bool> CVarMeshPartition_VEUVEnableFailureFallback(
 	TEXT("MeshPartition.Channels.VEUV.EnableFailureFallback"),
 	true,
 	TEXT("If true, sections where VEUV reports failure fall back to the reference dynamic-mesh-tools box projection. Disable to inspect the raw VEUV output (UVs may be NaN or inverted)."),
+	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
+);
+
+TAutoConsoleVariable<bool> CVarMeshPartition_JOULEEnableFailureFallback(
+	TEXT("MeshPartition.Channels.JOULE.EnableFailureFallback"),
+	true,
+	TEXT("Fall back to box projection when JOULE fails"),
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
@@ -142,11 +151,13 @@ static TOptional<EChannelCollectionUVLayoutMethod> GetUVLayoutMethodCVarOverride
 	return {};
 }
 
-void AppendHash(FBlake3& Hasher, const FVEUVLayoutOptions& InOptions)
+void AppendHash(FBlake3& Hasher, const FVolumetricUVLayoutSettings& InSettings)
 {
-	AppendHashPODType(Hasher, InOptions.SamplesPerSquareMeter);
-	AppendHashPODType(Hasher, InOptions.VoxelCount);
-	AppendHashPODType(Hasher, InOptions.bAcceptOutputOnFailure);
+	AppendHashPODType(Hasher, InSettings.bJointOptimizedLattice);
+	AppendHashPODType(Hasher, InSettings.VEUVSamplesPerSquareMeter);
+	AppendHashPODType(Hasher, InSettings.VEUVVoxelCount);
+	AppendHashPODType(Hasher, InSettings.JOULEMaxCuts);
+	AppendHashPODType(Hasher, InSettings.bJOULEHoist);
 }
 
 void AppendHash(FBlake3& Hasher, const FPlaneProjectionLayoutOptions& InOptions)
@@ -167,8 +178,10 @@ void AppendHash(FBlake3& Hasher, const FChannelCollectionUVLayoutOptions& InOpti
 	AppendHashPODType(Hasher, InOptions.UVLayoutMethod);
 	AppendHashPODType(Hasher, InOptions.UVQuality);
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	AppendHash(Hasher, InOptions.VEUV);
+	AppendHash(Hasher, InOptions.Volumetric);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	AppendHashPODType(Hasher, InOptions.bVEUVAcceptOutputOnFailure);
+	AppendHashPODType(Hasher, InOptions.bJOULEAcceptOutputOnFailure);
 	AppendHash(Hasher, InOptions.PlaneProjection);
 }
 
@@ -181,9 +194,8 @@ FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults
 		.GutterTexelCount = CVarMeshPartition_GutterTexelCount.GetValueOnAnyThread(),
 		.UVLayoutMethod = GetUVLayoutMethodCVarOverride().Get(EChannelCollectionUVLayoutMethod::ReferenceBoxProject),
 	};
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	Options.VEUV.bAcceptOutputOnFailure = !CVarMeshPartition_VEUVEnableFailureFallback.GetValueOnAnyThread();
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	Options.bVEUVAcceptOutputOnFailure = !CVarMeshPartition_VEUVEnableFailureFallback.GetValueOnAnyThread();
+	Options.bJOULEAcceptOutputOnFailure = !CVarMeshPartition_JOULEEnableFailureFallback.GetValueOnAnyThread();
 	
 	return Options;
 }
@@ -202,8 +214,7 @@ FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetFromDefi
 			Options.UVLayoutMethod = InDefinition->GetChannelUVLayoutMethod();
 		}
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		Options.VEUV.SamplesPerSquareMeter = InDefinition->GetChannelVEUVSamplesPerSquareMeter();
-		Options.VEUV.VoxelCount = InDefinition->GetChannelVEUVVoxelCount();
+		Options.Volumetric = InDefinition->GetChannelVolumetric();
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		Options.PlaneProjection.NormalSource = InDefinition->GetChannelPlaneProjectionNormalSource();

@@ -2,6 +2,7 @@
 
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionModule.h"
+#include "MeshPartitionSettings.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstance.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -55,8 +56,7 @@ bool UMeshPartitionDefinition::DoesPropertyNameRequireRebuild(const FName& InMem
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelMap)) ||
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelTexelSize)) ||
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelUVLayoutMethod)) ||
-			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelVEUVSamplesPerSquareMeter)) ||
-			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelVEUVVoxelCount)) ||
+			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelVolumetric)) ||
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelPlaneProjectionNormalSource)) ||
 			(InMemberName == GET_MEMBER_NAME_CHECKED(UMeshPartitionDefinition, ChannelPlaneProjectionFixedNormal));
 }
@@ -109,8 +109,11 @@ void UMeshPartitionDefinition::GatherDependencies(MeshPartition::IDependencyInte
 	InDependencies += ChannelMap;
 	InDependencies += ChannelTexelSize;
 	InDependencies += static_cast<uint8>(ChannelUVLayoutMethod);
-	InDependencies += ChannelVEUVSamplesPerSquareMeter;
-	InDependencies += ChannelVEUVVoxelCount;
+	InDependencies += ChannelVolumetric.bJointOptimizedLattice;
+	InDependencies += ChannelVolumetric.VEUVSamplesPerSquareMeter;
+	InDependencies += ChannelVolumetric.VEUVVoxelCount;
+	InDependencies += ChannelVolumetric.JOULEMaxCuts;
+	InDependencies += ChannelVolumetric.bJOULEHoist;
 	InDependencies += static_cast<uint8>(ChannelPlaneProjectionNormalSource);
 	InDependencies += ChannelPlaneProjectionFixedNormal;
 
@@ -183,6 +186,38 @@ void UMeshPartitionDefinition::PostLoad()
 		CompiledSectionBuildVariants = BuildVariants_DEPRECATED;
 	}
 #endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+	// Migrate the volumetric controls that differ from the project's default definition
+	const UMeshPartitionDefinition* DefaultDefinition = GetDefault<UMeshPartitionDefinition>();
+
+	if (const USettings* Settings = GetDefault<USettings>())
+	{
+		TSoftObjectPtr<UMeshPartitionDefinition> SettingsDefinitionPtr = Settings->GetDefaultDefinition();
+
+		if (!SettingsDefinitionPtr.IsNull())
+		{
+			const UMeshPartitionDefinition* SettingsDefinition = SettingsDefinitionPtr.LoadSynchronous();
+
+			if (SettingsDefinition && SettingsDefinition != this)
+			{
+				DefaultDefinition = SettingsDefinition;
+			}
+		}
+	}
+
+	if (ChannelVEUVSamplesPerSquareMeter_DEPRECATED != DefaultDefinition->ChannelVEUVSamplesPerSquareMeter_DEPRECATED)
+	{
+		ChannelVolumetric.VEUVSamplesPerSquareMeter = ChannelVEUVSamplesPerSquareMeter_DEPRECATED;
+		ChannelVEUVSamplesPerSquareMeter_DEPRECATED = DefaultDefinition->ChannelVEUVSamplesPerSquareMeter_DEPRECATED;
+	}
+
+	if (ChannelVEUVVoxelCount_DEPRECATED != DefaultDefinition->ChannelVEUVVoxelCount_DEPRECATED)
+	{
+		ChannelVolumetric.VEUVVoxelCount = ChannelVEUVVoxelCount_DEPRECATED;
+		ChannelVEUVVoxelCount_DEPRECATED = DefaultDefinition->ChannelVEUVVoxelCount_DEPRECATED;
+	}
+#endif // WITH_EDITORONLY_DATA
 }
 	
 #if WITH_EDITOR

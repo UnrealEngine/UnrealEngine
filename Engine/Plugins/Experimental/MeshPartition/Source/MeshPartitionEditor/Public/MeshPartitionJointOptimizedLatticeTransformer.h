@@ -1,0 +1,56 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MeshPartitionChannel.h"
+#include "MeshPartitionChannelCollection.h"
+#include "MeshPartitionTransformer.h"
+
+#include "MeshPartitionJointOptimizedLatticeTransformer.generated.h"
+
+#define UE_API MESHPARTITIONEDITOR_API
+
+namespace UE::MeshPartition::JointOptimizedLatticeTransformerPrivate
+{
+	struct FBuildEntry;
+}
+
+namespace UE::MeshPartition
+{
+
+USTRUCT(MinimalAPI, meta = (DisplayName = "Joint Optimized Lattice (Highly Experimental)"))
+struct FJointOptimizedLatticeTransformer : public MeshPartition::FTransformer
+{
+	GENERATED_BODY()
+
+public:
+	UE_API virtual void Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant, MeshPartition::ETransformerMode InMode) override;
+	UE_API virtual UE::Tasks::FTask Launch(MeshPartition::FTransformerContext& InTransformerContext) const override;
+
+private:
+	void BuildUnit(const MeshPartition::FTransformerContext& InTransformerContext, const int32 InUnitIndex, JointOptimizedLatticeTransformerPrivate::FBuildEntry& InOutBuildEntry) const;
+
+	void ApplyUnits(MeshPartition::FTransformerContext& InTransformerContext, TArray<JointOptimizedLatticeTransformerPrivate::FBuildEntry>& InOutBuildEntries) const;
+
+	/** Layout options from the definition */
+	FChannelCollectionUVLayoutOptions LayoutOptions;
+
+	/** Unwrap quality requested for preview sections */
+	EChannelUVUnwrapQuality PreviewQuality = EChannelUVUnwrapQuality::Full;
+
+	/** Channel to attribute id mapping */
+	MeshPartition::FChannelMap ChannelMap;
+
+	/** Material cache texel size in world units */
+	float MaterialCacheTexelSize = 0.0f;
+
+	/** Whether the variant rasterizes channel textures */
+	bool bBuildChannelResources = false;
+
+	/** Whether the definition lays out its channels as a lattice */
+	bool bDefinitionUsesLattice = false;
+};
+
+} // namespace UE::MeshPartition
+
+#undef UE_API
