@@ -28,7 +28,7 @@ namespace UE::SkinningCache
 	/** Morph targets and cloth come from the skinning scene extension (r.GPUSkin.BoneTransformAllocationMode 1) and the device's typed buffer views hold them. */
 	bool IsDeformationInputsActive();
 
-	/** Instanced skinned meshes with this usage can draw from the skinning cache on the platform (r.Skinning.Cache.DefaultBehavior for 'Auto'). */
+	/** Instanced skinned meshes with this usage can draw from the skinning cache on the platform (r.SkinCache.DefaultBehavior for 'Auto' in Allowed mode). */
 	bool IsInstancedSkinnedMeshSupported(ESkinCacheUsage Usage, EShaderPlatform ShaderPlatform);
 
 	/** A single skeletal mesh LOD draws from the skinning cache: the component's usage, else the asset LOD's usage, else the default. */
@@ -47,7 +47,8 @@ namespace UE::SkinningCache
 	/**
 	 * What the skinning cache serves for a single skeletal mesh: no mesh deformer on any LOD,
 	 * morph targets and cloth only when IsDeformationInputsActive, raster for the LODs in OutRasterLODMask
-	 * (every LOD without inline skinning shaders, else by usage and r.Skinning.Cache.DefaultBehavior), ray tracing for every LOD.
+	 * (every LOD without inline skinning shaders, else by usage and r.SkinCache.DefaultBehavior), ray tracing for every LOD.
+	 * Sections that recompute tangents keep their skinned tangents on platforms where the cache cannot recompute them.
 	 */
 	ESkinningCacheEligibility GetSkeletalMeshEligibility(
 		const FSkinnedMeshSceneProxyDesc& MeshDesc,

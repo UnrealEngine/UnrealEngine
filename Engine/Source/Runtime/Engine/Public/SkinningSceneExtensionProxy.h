@@ -6,6 +6,7 @@
 #include "InstanceDataTypes.h"
 #include "Matrix3x4.h"
 #include "PrimitiveSceneProxy.h"
+#include "RenderUtils.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningSceneExtensionInterface.h"
 
@@ -283,13 +284,6 @@ struct FBoneAttachmentSocket
 	FMatrix3x4 RefPoseMatrix;
 	FQuat4f Rotation = FQuat4f::Identity;
 	FVector3f Translation = FVector3f::ZeroVector;
-};
-
-enum class ESkinningCacheMode : uint8
-{
-	Disabled,
-	Allowed,
-	Required,
 };
 
 struct FInstancedSkinningCacheState

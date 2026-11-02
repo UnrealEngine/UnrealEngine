@@ -23,32 +23,16 @@ static void RecreateRenderStates(IConsoleVariable*)
 	FGlobalComponentRecreateRenderStateContext Context;
 }
 
-static int32 GSkinningCacheDefaultBehavior = 1;
-static FAutoConsoleVariableRef CVarSkinningCacheDefaultBehavior(
-	TEXT("r.Skinning.Cache.DefaultBehavior"),
-	GSkinningCacheDefaultBehavior,
-	TEXT("What skeletal mesh LODs and instanced skinned meshes with Skin Cache Usage 'Auto' do when the skinning cache serves them and inline skinning shaders are compiled.\n")
-	TEXT(" 0: Exclusive, they draw with inline skinning\n")
-	TEXT(" 1: Inclusive, they draw from the skinning cache (default)"),
+static int32 GSkinningCacheLegacyFallback = 1;
+static FAutoConsoleVariableRef CVarSkinningCacheLegacyFallback(
+	TEXT("r.Skinning.Cache.LegacyFallback"),
+	GSkinningCacheLegacyFallback,
+	TEXT("Whether the skinning cache serves no mesh, so skinned meshes take their GPU skin cache or inline skinning paths. Instanced skinned meshes skin inline\n")
+	TEXT("except where inline skinning shaders are not compiled for them, and ray trace their static geometry.\n")
+	TEXT(" 0: the skinning cache serves the meshes it can\n")
+	TEXT(" 1: the skinning cache serves no mesh (default)"),
 	FConsoleVariableDelegate::CreateStatic(&RecreateRenderStates),
 	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarSkinningCacheCompileShaders(
-	TEXT("r.Skinning.Cache.CompileShaders"),
-	0,
-	TEXT("Select which skinning paths to compile shaders for.\n")
-	TEXT(" 0: inline skinning only (default)\n")
-	TEXT(" 1: inline skinning and the skinning cache\n")
-	TEXT(" 2: the skinning cache only, on platforms that support it"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly
-);
-
-static TAutoConsoleVariable<bool> CVarSkinningCacheAllow(
-	TEXT("r.Skinning.Cache.Allow"),
-	true,
-	TEXT("Whether the skinning cache is allowed (ES3.1 and up, except OpenGL)."),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
 static int32 GSkinningInstanceLOD = 1;
@@ -85,7 +69,7 @@ static FAutoConsoleVariableRef CVarSkinningRasterCacheDebugRequire(
 
 bool UE::SkinningCache::IsRequired(EShaderPlatform Platform)
 {
-	return !AreInlineSkinningShadersEnabled(Platform) && IsAvailable(Platform);
+	return GetMode(Platform) == ESkinningCacheMode::Required;
 }
 
 bool UE::SkinningCache::IsRequiredForInstancedSkinnedMeshes(EShaderPlatform Platform)
@@ -139,6 +123,16 @@ namespace UE::SkinningCache
 		return RenderData.HasUnifiedBoneMap() && CanServeRenderData(RenderData);
 	}
 
+	static bool IsLegacyFallbackActive()
+	{
+		return GSkinningCacheLegacyFallback != 0;
+	}
+
+	static bool IsIncludedByDefault()
+	{
+		return GetSkinCacheDefaultBehavior() == ESkinCacheDefaultBehavior::Inclusive;
+	}
+
 	bool IsInstanceLODActive()
 	{
 		return GSkinningInstanceLOD != 0;
@@ -182,8 +176,8 @@ namespace UE::SkinningCache
 
 	bool IsInstancedSkinnedMeshSupported(ESkinCacheUsage Usage, EShaderPlatform ShaderPlatform)
 	{
-		const bool bUsesCache = (Usage == ESkinCacheUsage::Enabled) || (Usage != ESkinCacheUsage::Disabled && GSkinningCacheDefaultBehavior != 0);
-		return IsRequired(ShaderPlatform) || (IsAvailable(ShaderPlatform) && bUsesCache);
+		const bool bUsesCache = (Usage == ESkinCacheUsage::Enabled) || (Usage != ESkinCacheUsage::Disabled && IsIncludedByDefault());
+		return IsRequired(ShaderPlatform) || (IsEnabled(ShaderPlatform) && bUsesCache);
 	}
 
 	bool IsRasterCacheLOD(ESkinCacheUsage ComponentUsage, ESkinCacheUsage AssetUsage, bool bIsIncludedByDefault)
@@ -213,7 +207,7 @@ namespace UE::SkinningCache
 		if (bCacheCanServe)
 		{
 #if !UE_BUILD_SHIPPING
-			const bool bDebugRequired = (GSkinningRasterCacheDebugRequire != 0) && IsAvailable(ShaderPlatform);
+			const bool bDebugRequired = (GSkinningRasterCacheDebugRequire != 0) && IsEnabled(ShaderPlatform);
 #else
 			const bool bDebugRequired = false;
 #endif
@@ -222,7 +216,7 @@ namespace UE::SkinningCache
 				return ESkinningCacheMode::Required;
 			}
 
-			if (IsInstancedSkinnedMeshSupported(MeshDesc.InstancedSkinCacheUsage, ShaderPlatform))
+			if (!IsLegacyFallbackActive() && IsInstancedSkinnedMeshSupported(MeshDesc.InstancedSkinCacheUsage, ShaderPlatform))
 			{
 				return ESkinningCacheMode::Allowed;
 			}
@@ -232,9 +226,22 @@ namespace UE::SkinningCache
 
 		if (IsRequiredForInstancedSkinnedMeshes(ShaderPlatform))
 		{
-			const FString AssetPath = MeshDesc.SkinnedAsset ? MeshDesc.SkinnedAsset->GetPathName() : FString();
-			UE_LOGF(LogSkeletalMesh, Warning, "%ls: the instanced skinning cache cannot serve it (too many LODs or vertices, no unified bone map, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
-				*AssetPath);
+			const FName AssetPath = MeshDesc.SkinnedAsset ? FName(MeshDesc.SkinnedAsset->GetPathName()) : NAME_None;
+
+			// Mesh objects are created on parallel render state tasks and recreated often; report each asset once.
+			static FCriticalSection ReportedAssetsLock;
+			static TSet<FName> ReportedAssets;
+			bool bIsAlreadyReported = false;
+			{
+				FScopeLock Lock(&ReportedAssetsLock);
+				ReportedAssets.Add(AssetPath, &bIsAlreadyReported);
+			}
+
+			if (!bIsAlreadyReported)
+			{
+				UE_LOGF(LogSkeletalMesh, Error, "%ls: the instanced skinning cache cannot serve it (too many LODs or vertices, no unified bone map, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
+					*AssetPath.ToString());
+			}
 		}
 
 		return ESkinningCacheMode::Disabled;
@@ -247,9 +254,10 @@ namespace UE::SkinningCache
 		bool bRequiresDeformationInputs)
 	{
 		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-		const bool bServesRenderData = !MeshDesc.bRenderStatic
+		const bool bServesRenderData = !IsLegacyFallbackActive()
+			&& !MeshDesc.bRenderStatic
 			&& GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene
-			&& IsAvailable(ShaderPlatform)
+			&& IsEnabled(ShaderPlatform)
 			&& CanServeRenderData(RenderData);
 
 		if (!bServesRenderData)
@@ -258,7 +266,6 @@ namespace UE::SkinningCache
 		}
 
 		const bool bIsSM5 = IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5);
-		const bool bServesRecomputedTangents = IsRecomputeTangentsAvailable(ShaderPlatform);
 		const bool bServesDeformationInputs = !bRequiresDeformationInputs
 			|| (bIsSM5 && IsDeformationInputsActive() && UseGPUMorphTargets(FeatureLevel));
 
@@ -266,13 +273,8 @@ namespace UE::SkinningCache
 		{
 			const FSkeletalMeshLODRenderData& LODData = RenderData.LODRenderData[LODIndex];
 			const bool bHasDeformation = LODData.HasClothData() || LODData.MorphTargetVertexInfoBuffers.GetNumMorphs() > 0;
-			const bool bHasRecomputedTangents = LODData.RenderSections.ContainsByPredicate([](const FSkelMeshRenderSection& Section)
-			{
-				return Section.bRecomputeTangent;
-			});
 			const bool bIsServed = !MeshDesc.GetMeshDeformerInstanceForLOD(LODIndex)
-				&& (!bHasDeformation || bServesDeformationInputs)
-				&& (!bHasRecomputedTangents || bServesRecomputedTangents);
+				&& (!bHasDeformation || bServesDeformationInputs);
 
 			if (!bIsServed)
 			{
@@ -309,7 +311,7 @@ namespace UE::SkinningCache
 		}
 
 		const bool bIsRequired = IsRequired(GetFeatureLevelShaderPlatform(FeatureLevel));
-		const bool bIsIncludedByDefault = GSkinningCacheDefaultBehavior != 0;
+		const bool bIsIncludedByDefault = IsIncludedByDefault();
 		const USkinnedAsset* SkinnedAsset = MeshDesc.GetSkinnedAsset();
 
 		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
@@ -341,6 +343,6 @@ namespace UE::SkinningCache
 
 	bool CanRayTraceInstancedSkinnedMesh(const FSkeletalMeshRenderData& RenderData, bool bRenderStatic)
 	{
-		return !bRenderStatic && CanServeInstancedRenderData(RenderData) && IsRayTracingCacheActive();
+		return !IsLegacyFallbackActive() && !bRenderStatic && CanServeInstancedRenderData(RenderData) && IsRayTracingCacheActive();
 	}
 }

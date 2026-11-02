@@ -22,7 +22,7 @@ class FRDGPooledBuffer;
 
 namespace UE::SkinningCache
 {
-	/** The skinning cache is available on the shader platform and inline skinning shaders are not compiled. */
+	/** The skinning cache is enabled on the shader platform and inline skinning shaders are not compiled. */
 	ENGINE_API bool IsRequired(EShaderPlatform Platform);
 
 	/** IsRequired, and the platform's vertex shaders load the skinning cache, which instanced skinned meshes need. */

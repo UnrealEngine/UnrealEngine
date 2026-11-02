@@ -604,7 +604,7 @@ RENDERCORE_API bool UseRemoveUnsedInterpolators(EShaderPlatform ShaderPlatform);
 RENDERCORE_API bool DoesSkinCacheRequireInlineFallback(EShaderPlatform Platform);
 
 /**
- *   Checks if inline skinning shaders are enabled for the platform (via r.SkinCache.CompileShaders and r.Skinning.Cache.CompileShaders)
+ *   Checks if inline skinning shaders are enabled for the platform (via r.SkinCache.CompileShaders)
  */
 RENDERCORE_API bool AreInlineSkinningShadersEnabled(EShaderPlatform Platform);
 
@@ -623,12 +623,29 @@ RENDERCORE_API bool IsGPUSkinCacheAllowed(EShaderPlatform Platform);
  */
 RENDERCORE_API bool IsGPUSkinCacheAvailable(EShaderPlatform Platform);
 
+enum class ESkinningCacheMode : uint8
+{
+	Disabled,
+	Allowed,
+	Required,
+};
+
 namespace UE::SkinningCache
 {
-	/** The platform can run the skinning cache and its shaders are compiled and allowed (r.Skinning.Cache.CompileShaders, r.Skinning.Cache.Allow). */
-	RENDERCORE_API bool IsAvailable(EShaderPlatform Platform);
+	/** The platform can run the skinning cache (ES3.1 and up, except OpenGL). */
+	RENDERCORE_API bool IsSupported(EShaderPlatform Platform);
 
-	/** The skinning cache is available and can recompute tangents on the platform. */
+	/**
+	 * The platform's skinning cache mode, which follows the GPU skin cache settings: Disabled where the cache is not supported
+	 * or the GPU skin cache is not available (r.SkinCache.CompileShaders=0, r.SkinCache.Allow=0), Required where inline skinning
+	 * shaders are not compiled (r.SkinCache.CompileShaders=2), else Allowed.
+	 */
+	RENDERCORE_API ESkinningCacheMode GetMode(EShaderPlatform Platform);
+
+	/** The platform's skinning cache mode is not Disabled. */
+	RENDERCORE_API bool IsEnabled(EShaderPlatform Platform);
+
+	/** The skinning cache is enabled and can recompute tangents on the platform. */
 	RENDERCORE_API bool IsRecomputeTangentsAvailable(EShaderPlatform Platform);
 
 	/** The most elements the skinning cache's typed buffer views can address on this device. */

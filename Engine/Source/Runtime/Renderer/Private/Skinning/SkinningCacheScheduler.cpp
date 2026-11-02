@@ -134,7 +134,7 @@ void FSkinningCacheScheduler::LaunchPlan(
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningCacheScheduler::LaunchPlan);
 	CSV_SCOPED_TIMING_STAT(SkinningRasterCache, SceneUpdateRenderThread);
 
-	if (!UE::SkinningCache::IsAvailable(Scene.GetShaderPlatform()))
+	if (!UE::SkinningCache::IsEnabled(Scene.GetShaderPlatform()))
 	{
 		return;
 	}
@@ -313,7 +313,7 @@ bool FSkinningCacheScheduler::CommitPlan(FRDGBuilder& GraphBuilder)
 
 void FSkinningCacheScheduler::ReserveInstanceStates(FRDGBuilder& GraphBuilder)
 {
-	if (!UE::SkinningCache::IsAvailable(Scene.GetShaderPlatform()))
+	if (!UE::SkinningCache::IsEnabled(Scene.GetShaderPlatform()))
 	{
 		return;
 	}

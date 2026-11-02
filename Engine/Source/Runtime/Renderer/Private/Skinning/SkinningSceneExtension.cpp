@@ -1301,7 +1301,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			SceneData->SkinningCacheScheduler->InvalidateInstances(PrimitiveIndex);
 		});
 
-	const bool bIsSkinningCacheAvailable = UE::SkinningCache::IsAvailable(SceneData->Scene.GetShaderPlatform());
+	const bool bIsSkinningCacheAvailable = UE::SkinningCache::IsEnabled(SceneData->Scene.GetShaderPlatform());
 
 	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
 	{
@@ -2278,7 +2278,7 @@ void UE::InstanceLODOverrides::DeclareReadAccess(const FScene& Scene, SceneData:
 
 void UE::InstanceLODOverrides::ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment)
 {
-	OutEnvironment.SetDefine(TEXT("INSTANCE_LOD_OVERRIDES"), UE::SkinningCache::IsAvailable(Platform) ? 1 : 0);
+	OutEnvironment.SetDefine(TEXT("INSTANCE_LOD_OVERRIDES"), UE::SkinningCache::IsEnabled(Platform) ? 1 : 0);
 }
 
 FRDGBufferUAVRef UE::InstanceLODOverrides::GetInstancesInViewUAV(FRDGBuilder& GraphBuilder, const FScene* Scene)

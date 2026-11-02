@@ -145,7 +145,7 @@ void FSkinnedGeometryVertexFactory::AddSkinningCachePSOPrecacheData(
 	FPSOPrecacheVertexFactoryDataList& OutVertexFactoryDataList)
 {
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-	const bool bHasVertexStreams = UE::SkinningCache::IsAvailable(ShaderPlatform) && (GetSkinningCacheVertexFetch(ShaderPlatform) == EVertexFetch::VertexStream);
+	const bool bHasVertexStreams = UE::SkinningCache::IsEnabled(ShaderPlatform) && (GetSkinningCacheVertexFetch(ShaderPlatform) == EVertexFetch::VertexStream);
 	if (!bHasVertexStreams)
 	{
 		return;

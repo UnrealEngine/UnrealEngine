@@ -1248,12 +1248,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// It can be dynamically enabled only when its shaders have been compiled.
 			IConsoleVariable* SkinCacheCompileShadersCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.CompileShaders"));
 			const bool bUseRayTracing = (int32)GRayTracingMode >= (int32)ERayTracingMode::Enabled;
-			const bool bHasSkinCacheShaders = SkinCacheCompileShadersCVar->GetInt() > 0 || UE::SkinningCache::IsAvailable(GMaxRHIShaderPlatform);
+			const bool bHasSkinCacheShaders = SkinCacheCompileShadersCVar->GetInt() > 0;
 			if (bUseRayTracing && !bHasSkinCacheShaders)
 			{
 				GRayTracingMode = ERayTracingMode::Disabled;
 
-				UE_LOGF(LogRendererCore, Fatal, "Ray tracing requires a skin cache to be enabled. Set r.SkinCache.CompileShaders>=1 or r.Skinning.Cache.CompileShaders>=1.");
+				UE_LOGF(LogRendererCore, Fatal, "Ray tracing requires a skin cache to be enabled. Set r.SkinCache.CompileShaders>=1.");
 			}
 
 			const bool bRayTracingShadersAllowedOnCurrentPlatform = GRayTracingShadersPlatformMask[(int)GMaxRHIShaderPlatform];
@@ -1848,12 +1848,8 @@ RENDERCORE_API bool AreInlineSkinningShadersEnabled(EShaderPlatform Platform)
 	}
 
 	static FShaderPlatformCachedIniValue<int32> PerPlatformCompileCVar(TEXT("r.SkinCache.CompileShaders"));
-	static FShaderPlatformCachedIniValue<int32> PerPlatformSkinningCacheCompileCVar(TEXT("r.Skinning.Cache.CompileShaders"));
-	const int32 GPUSkinCacheCompileMode = IsGPUSkinCacheAllowed(Platform) ? PerPlatformCompileCVar.Get(Platform) : 0;
-	const int32 SkinningCacheCompileMode = UE::SkinningCache::IsAvailable(Platform) ? PerPlatformSkinningCacheCompileCVar.Get(Platform) : 0;
-	const bool bIsAnyCacheOnly = GPUSkinCacheCompileMode == 2 || SkinningCacheCompileMode == 2;
-	const bool bIsAnyCacheWithInline = GPUSkinCacheCompileMode == 1 || SkinningCacheCompileMode == 1;
-	return !bIsAnyCacheOnly || bIsAnyCacheWithInline;
+	const bool bIsGPUSkinCacheOnly = IsGPUSkinCacheAllowed(Platform) && PerPlatformCompileCVar.Get(Platform) == 2;
+	return !bIsGPUSkinCacheOnly;
 }
 
 RENDERCORE_API bool AreSkinCacheShadersEnabled(EShaderPlatform Platform)
@@ -1874,18 +1870,29 @@ RENDERCORE_API bool IsGPUSkinCacheAvailable(EShaderPlatform Platform)
 	return AreSkinCacheShadersEnabled(Platform) != 0 && IsGPUSkinCacheAllowed(Platform);
 }
 
-bool UE::SkinningCache::IsAvailable(EShaderPlatform Platform)
+bool UE::SkinningCache::IsSupported(EShaderPlatform Platform)
 {
-	static FShaderPlatformCachedIniValue<int32> PerPlatformCompileCVar(TEXT("r.Skinning.Cache.CompileShaders"));
-	static FShaderPlatformCachedIniValue<bool> PerPlatformAllowCVar(TEXT("r.Skinning.Cache.Allow"));
+	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::ES3_1) && !IsOpenGLPlatform(Platform);
+}
 
-	const bool bIsPlatformCapable = IsFeatureLevelSupported(Platform, ERHIFeatureLevel::ES3_1) && !IsOpenGLPlatform(Platform);
-	return bIsPlatformCapable && PerPlatformAllowCVar.Get(Platform) && PerPlatformCompileCVar.Get(Platform) != 0;
+ESkinningCacheMode UE::SkinningCache::GetMode(EShaderPlatform Platform)
+{
+	if (!IsSupported(Platform) || !IsGPUSkinCacheAvailable(Platform))
+	{
+		return ESkinningCacheMode::Disabled;
+	}
+
+	return AreInlineSkinningShadersEnabled(Platform) ? ESkinningCacheMode::Allowed : ESkinningCacheMode::Required;
+}
+
+bool UE::SkinningCache::IsEnabled(EShaderPlatform Platform)
+{
+	return GetMode(Platform) != ESkinningCacheMode::Disabled;
 }
 
 bool UE::SkinningCache::IsRecomputeTangentsAvailable(EShaderPlatform Platform)
 {
-	return IsAvailable(Platform) && IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5);
+	return IsEnabled(Platform) && IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5);
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1921,8 +1928,8 @@ RENDERCORE_API bool AreMeshDeformersAvailable(EShaderPlatform Platform)
 
 RENDERCORE_API bool IsGPUSkinPassThroughSupported(EShaderPlatform Platform)
 {
-	// Enable the GPUSkin passthrough path if we might use the GPUSkinCache, MeshDeformers or the skinning cache.
-	return IsGPUSkinCacheAvailable(Platform) || AreMeshDeformersAvailable(Platform) || UE::SkinningCache::IsAvailable(Platform);
+	// Enable the GPUSkin passthrough path if we might use the GPUSkinCache (which the skinning cache requires) or MeshDeformers.
+	return IsGPUSkinCacheAvailable(Platform) || AreMeshDeformersAvailable(Platform);
 }
 
 RENDERCORE_API bool AreBufferSRVsAlwaysCreatedByDefault(EShaderPlatform ShaderPlatform)

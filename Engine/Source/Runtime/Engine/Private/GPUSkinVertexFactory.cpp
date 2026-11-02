@@ -897,7 +897,7 @@ static bool ShouldCompileSkinningPermutation(FVertexFactoryShaderPermutationPara
 		return true;
 	}
 
-	// Instanced skinned meshes skin inline unless the skinning cache replaces it (r.SkinCache.CompileShaders=2 on platforms that support it).
+	// Instanced skinned meshes skin inline unless the skinning cache is required for them.
 	if (bInSupportsInstancedSkinnedMesh && Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh && !UE::SkinningCache::IsRequiredForInstancedSkinnedMeshes(Parameters.Platform))
 	{
 		return true;

@@ -111,7 +111,7 @@ protected:
 
 	/**
 	 * Whether instances draw skinned vertices from the skinning cache instead of skinning in the vertex shader. Auto follows the
-	 * project default (r.Skinning.Cache.DefaultBehavior). When inline skinning shaders are not compiled (r.Skinning.Cache.CompileShaders=2 without r.SkinCache.CompileShaders=1),
+	 * project default (r.SkinCache.DefaultBehavior). When inline skinning shaders are not compiled (r.SkinCache.CompileShaders=2),
 	 * meshes the cache can serve always use it, also beyond the memory budget. Applies to all LODs and instances;
 	 * the per-LOD Skin Cache Usage of skinned mesh components does not apply to instanced skinned meshes.
 	 */

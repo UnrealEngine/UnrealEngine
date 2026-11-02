@@ -3073,6 +3073,20 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.Append(TEXT("SKPassThrough0"));
 	}
 
+	{
+		const ESkinningCacheMode SkinningCacheMode = UE::SkinningCache::GetMode(Platform);
+		if (SkinningCacheMode == ESkinningCacheMode::Allowed)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("SKCA"));
+		}
+		else if (SkinningCacheMode == ESkinningCacheMode::Required)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("SKCR"));
+		}
+	}
+
 	if (DoesRuntimeSupportNanite(Platform, false, true))
 	{
 		KeyGen.AppendSeparator();
