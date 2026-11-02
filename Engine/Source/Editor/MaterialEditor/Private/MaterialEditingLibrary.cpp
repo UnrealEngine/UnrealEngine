@@ -9,6 +9,7 @@
 #include "MaterialShared.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode.h"
+#include "MaterialGraph/MaterialGraphNode_Root.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -1533,6 +1534,57 @@ void UMaterialEditingLibrary::GetMaterialExpressionNodePosition(UMaterialExpress
 	{
 		NodePosX = MaterialExpression->MaterialExpressionEditorX;
 		NodePosY = MaterialExpression->MaterialExpressionEditorY;
+	}
+}
+
+void UMaterialEditingLibrary::GetMaterialRootNodePosition(UMaterial* Material, int32& OutX, int32& OutY)
+{
+	OutX = 0;
+	OutY = 0;
+
+	if (!Material)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Material must not be null."));
+		return;
+	}
+
+	OutX = Material->EditorX;
+	OutY = Material->EditorY;
+}
+
+void UMaterialEditingLibrary::SetMaterialRootNodePosition(UMaterial* Material, int32 X, int32 Y)
+{
+	if (!Material)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Material must not be null."));
+		return;
+	}
+
+	Material->Modify();
+	Material->EditorX = X;
+	Material->EditorY = Y;
+	Material->MarkPackageDirty();
+
+	// An open Material Editor draws the root node of its working copy and writes that node's position back to the
+	// asset on Apply, so the working copy has to move as well.
+	if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(Material))
+	{
+		UMaterial* WorkingMaterial = Cast<UMaterial>(MaterialEditor->GetMaterialInterface());
+		if (WorkingMaterial && WorkingMaterial != Material)
+		{
+			WorkingMaterial->Modify();
+			WorkingMaterial->EditorX = X;
+			WorkingMaterial->EditorY = Y;
+
+			UMaterialGraph* WorkingGraph = WorkingMaterial->MaterialGraph;
+			if (WorkingGraph && WorkingGraph->RootNode)
+			{
+				WorkingGraph->RootNode->Modify();
+				WorkingGraph->RootNode->NodePosX = X;
+				WorkingGraph->RootNode->NodePosY = Y;
+				WorkingGraph->NotifyGraphChanged();
+			}
+		}
 	}
 }
 

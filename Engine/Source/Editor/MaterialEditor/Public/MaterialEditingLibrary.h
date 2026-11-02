@@ -438,6 +438,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API void GetMaterialExpressionNodePosition(UMaterialExpression* MaterialExpression, int32& NodePosX, int32& NodePosY);
 
+	/**
+	 * Position of the material's output (root) node in the graph. Raises if Material is null.
+	 * In Python the outputs come back as the tuple (x, y).
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void GetMaterialRootNodePosition(UMaterial* Material, int32& OutX, int32& OutY);
+
+	/**
+	 * Moves the material's output (root) node, and marks the material's package dirty. If a Material Editor is open
+	 * on the material, its graph shows the node at the new position too. Raises if Material is null.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void SetMaterialRootNodePosition(UMaterial* Material, int32 X, int32 Y);
+
 	/** Get the list of textures used by a material */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing", meta = (DeprecatedFunction, DeprecationMessage = "Use GetMaterialUsedTextures instead since it works with Material Instances."))
 	static UE_API TArray<UTexture*> GetUsedTextures(UMaterial* Material);
