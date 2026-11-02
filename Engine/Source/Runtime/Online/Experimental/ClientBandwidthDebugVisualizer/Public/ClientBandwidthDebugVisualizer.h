@@ -17,6 +17,11 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogBandwidthDebugger, Log, All);
 class AHUD;
 class UCanvas;
 
+namespace UE::ClientBandwidthDelegates
+{
+	struct FDebugBandwidthAllocationSnapshot;
+}
+
 namespace UE::ClientBandwidthDebug
 {
 	//typedef TArray<char> FAnsiString;
@@ -67,6 +72,9 @@ public:
 	// Adds the supplied message to the Debug Text that is displayed, if category name does not exist it will be added
 	UE_API void AddDebugMessageToVisualizer(FStringView CategoryName, FStringView TextToPrint, float Scale, FColor Color, bool bIsSubHeader);
 
+	// Replaces the bandwidth allocation drawn as a stacked bar for the category, adding the category if it does not exist
+	UE_API void AddBandwidthAllocationToVisualizer(FStringView CategoryName, const UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot& Snapshot);
+
 	// Cycles to the next category/page of text to display
 	UE_API void CycleToNextCategory(const FString& JumpCategory);
 
@@ -82,6 +90,9 @@ private:
 
 	TMap<FString, TArray<UE::ClientBandwidthDebug::FDebugTextInformation>> DebugPrintText;
 
+	// Held by pointer so this header does not need the BandwidthDebugDelegates header, which is a private dependency
+	TMap<FString, TSharedPtr<const UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot>> DebugAllocationSnapshots;
+
 	FStringView CurrentCategory;
 
 	TWeakObjectPtr<APlayerController> ClientPlayerController;
@@ -91,6 +102,7 @@ private:
 	TWeakObjectPtr<UWorld> CurrentWorld;
 
 	FDelegateHandle AddDebugTextHandle;
+	FDelegateHandle AddDebugAllocationHandle;
 	FDelegateHandle ClearDebugTextHandle;
 	FDelegateHandle WorldActorInitialization;
 	FDelegateHandle ConsoleAutocomplete;

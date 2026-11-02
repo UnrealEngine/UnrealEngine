@@ -59,14 +59,15 @@ namespace DLBW
 		TEXT("Default value to use for bandwidth cap distribution in Kbps. Set as low bandwidth fallback if no bandwidth measurement was done."),
 		ECVF_Default);
 
-	static TAutoConsoleVariable<int32> CVarDLBWPriorityWeightExponent(
-		TEXT("net.DLBW.PriorityWeightExponent"),
-		3,
-		TEXT("Bias weight used as an exponent for bucket distribution."),
+	static float GBandwidthPriorityWeightFactor = 0.7f; 
+	static FAutoConsoleVariableRef CVarDLBWBandwidthPriorityWeightFactor(
+		TEXT("net.DLBW.PriorityWeightFactor"),
+		GBandwidthPriorityWeightFactor,
+		TEXT("When distributing bandwidth to each PriorityBucket, take this proportion of the remaining bandwidth (e.g 0.7, then 0.3 * 0.7, and 0.09 for 3 buckets)"),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
-		{
-			bDefinedConfigNeedsUpdating = true;
-		}),
+			{
+			   bDefinedConfigNeedsUpdating = true;
+			}),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<float> CVarDLBWDistributionPolling(
@@ -529,7 +530,7 @@ void FDownlinkBandwidthManager::UpdateDefinedConfigFromCVars()
 	DefinedConfig.EnableEnforceBandwidth = DLBW::GEnforceDistributionAllocation;
 	DefinedConfig.BandwidthProportionToUse = DLBW::GBandwidthProportionToUse;
 	DefinedConfig.RolloutPercentage = FMath::Clamp(DLBW::GRolloutPercentage, 0, 100);
-	DefinedConfig.PriorityWeightExponent = DLBW::CVarDLBWPriorityWeightExponent.GetValueOnAnyThread();
+	DefinedConfig.PriorityWeightFactor = FMath::Clamp(DLBW::GBandwidthPriorityWeightFactor, 0.0f, 1.0f);
 	DefinedConfig.EnableAdditionalGameplayProtection = DLBW::GEnableAdditionalGameplayProtection;
 	DefinedConfig.GameplayQualityPaddingLossLower = DLBW::GGameplayQualityPacketLossSoftThreshold;
 	DefinedConfig.GameplayQualityPaddingLossUpper = DLBW::GGameplayQualityPacketLossHardThreshold;
@@ -579,6 +580,7 @@ void FDownlinkBandwidthManager::ApplyOverridesToDefinedConfig(const FBandwidthAl
 #undef UE_DLBW_APPLY_CONFIG_OVERRIDE
 
 	DefinedConfig.RolloutPercentage = FMath::Clamp(DefinedConfig.RolloutPercentage, 0, 100);
+	DefinedConfig.PriorityWeightFactor = FMath::Clamp(DefinedConfig.PriorityWeightFactor, 0.0f, 1.0f);
 }
 
 void FDownlinkBandwidthManager::UpdateDefinedConfigFromDynamicConfig()
@@ -786,7 +788,6 @@ void FDownlinkBandwidthManager::ResetInternalState()
 		}
 
 		PriorityBucketMapping.Empty();
-		PreviousAllocations.Empty();
 		NextServiceId = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 
 		CapKbps = 0;
@@ -1220,7 +1221,7 @@ void FDownlinkBandwidthManager::SetIncomingBandwidthCap(int32 InKbps)
 		CapKbps = InKbps;
 
 		// a change to the cap value means we need to perform a full re-distribution
-		GeneratePriorityBucketMap();
+		CalculatePriorityBucketsAndDistributeBandwidth();
 
 		UpdateReactiveRatingThresholds();
 	}
@@ -1283,7 +1284,7 @@ void FDownlinkBandwidthManager::UpdateServiceGuaranteedAvailableBandwidth(const 
 		if (Service->ConfigData.GuaranteedBandwidthInKbps != NewCap)
 		{
 			Service->ConfigData.GuaranteedBandwidthInKbps = NewCap;
-			GeneratePriorityBucketMap();
+			CalculatePriorityBucketsAndDistributeBandwidth();
 		}
 	}
 }
@@ -1302,7 +1303,7 @@ void FDownlinkBandwidthManager::UpdateServiceBandwidthThrottleLimit(const UE::Ba
 		if (Service->ConfigData.BandwidthThrottleLimitInKbps != NewThrottle)
 		{
 			Service->ConfigData.BandwidthThrottleLimitInKbps = NewThrottle;
-			GeneratePriorityBucketMap();
+			CalculatePriorityBucketsAndDistributeBandwidth();
 		}
 	}
 }
@@ -1362,7 +1363,7 @@ UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonito
 
 	if (StartActive)
 	{
-		GeneratePriorityBucketMap();
+		CalculatePriorityBucketsAndDistributeBandwidth();
 	}
 
 	return NextServiceId;
@@ -1381,7 +1382,7 @@ void FDownlinkBandwidthManager::UnregisterMonitoredService(UE::BandwidthManager:
 	if (TrackedServices.Remove(ServiceID) != 0)
 	{
 		ServiceID = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
-		GeneratePriorityBucketMap();
+		CalculatePriorityBucketsAndDistributeBandwidth();
 		RecalculateCurrentBandwidthUsage();
 	}
 }
@@ -1423,13 +1424,13 @@ void FDownlinkBandwidthManager::UpdateServiceConfig(const UE::BandwidthManager::
 		}
 
 		// Service may be invalidated by the sort above, don't touch it past this point
-		GeneratePriorityBucketMap();
+		CalculatePriorityBucketsAndDistributeBandwidth();
 	}
 }
 
 void FDownlinkBandwidthManager::SortTrackedServicesByPriority()
 {
-	TrackedServices.ValueSort([&](const FManagedService& ServiceA, const FManagedService& ServiceB)
+	TrackedServices.ValueStableSort([&](const FManagedService& ServiceA, const FManagedService& ServiceB)
 		{
 			uint8 ValueA = GetPriorityValueForService(ServiceA);
 			uint8 ValueB = GetPriorityValueForService(ServiceB);
@@ -1478,7 +1479,7 @@ void FDownlinkBandwidthManager::SetActivationForService(const UE::BandwidthManag
 		if (Service->bActiveConnection != ActiveState)
 		{
 			Service->bActiveConnection = ActiveState;
-			GeneratePriorityBucketMap();
+			CalculatePriorityBucketsAndDistributeBandwidth();
 		}
 	}
 }
@@ -1515,7 +1516,7 @@ void FDownlinkBandwidthManager::ChangeServicePriority(const UE::BandwidthManager
 
 		if (DidPriorityChange)
 		{
-			GeneratePriorityBucketMap();
+			CalculatePriorityBucketsAndDistributeBandwidth();
 		}
 	}
 }
@@ -1700,7 +1701,7 @@ void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManage
 		SortTrackedServicesByPriority();
 		PriorityStateChangeDelegate.Broadcast(CurrentGameplayPriorityState);
 
-		GeneratePriorityBucketMap();
+		CalculatePriorityBucketsAndDistributeBandwidth();
 	}
 }
 
@@ -1812,9 +1813,9 @@ void FDownlinkBandwidthManager::Tick()
 	}
 
 	// Called as a background poll to see if redistribution is needed
-	GeneratePriorityBucketMap();
+	CalculatePriorityBucketsAndDistributeBandwidth();
 
-	// One sample per poll interval, whatever number of times GeneratePriorityBucketMap ran this tick
+	// One sample per poll interval, whatever number of times CalculatePriorityBucketsAndDistributeBandwidth ran this tick
 	AccumulateGameplayProtectionTelemetry();
 
 #if CSV_PROFILER_STATS
@@ -1874,20 +1875,24 @@ void FDownlinkBandwidthManager::UpdateCsvMetadata()
 }
 #endif
 
-void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
+void FDownlinkBandwidthManager::CalculatePriorityBucketsAndDistributeBandwidth()
 {
+	using namespace UE::BandwidthManager;
+
 	UE::TScopeLock Lock(Mutex);
 
-	int32 BandwidthBudgetBytes = GetCurrentMaxAvailableBandwidthInBytes();
-	const int32 TotalBandwidthBudgetBytes = BandwidthBudgetBytes;
-	if (BandwidthBudgetBytes <= 0 && GameplayBandwidthQualityPaddingKbps <= 0)
+	TelemetryDecisionCount++;
+	
+	int32 CurrentBandwidthBudgetInBytes = GetCurrentMaxAvailableBandwidthInBytes();
+	LastDistributionBudgetKbps = CurrentBandwidthBudgetInBytes / KilobitsToBytesConversionValue;
+	if (CurrentBandwidthBudgetInBytes <= 0 && GameplayBandwidthQualityPaddingKbps <= 0)
 	{
 		if (bCanPriorityBucketBandwidthCapErrorLog)
 		{
 			TrackAllocationErrors();
 			bCanPriorityBucketBandwidthCapErrorLog = false;
 			UE_LOGF(LogDownlinkBandwidthManager, Warning, "%ls - BandwidthBudgetPerFrame was set to less than 0. Value: %i, CapKbps: %i",
-				UE_SOURCE_LOCATION, BandwidthBudgetBytes, CapKbps);
+				UE_SOURCE_LOCATION, CurrentBandwidthBudgetInBytes, CapKbps);
 		}
 
 		return;
@@ -1902,170 +1907,97 @@ void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
 	{
 		PriorityBucketMapping.Reset();
 	}
-
-	// We need to generate the current priority buckets since services could have changed
-	for (TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
-	{
-		const FManagedService& ServiceRef = ServicePair.Value;
-		if (!ServiceRef.bActiveConnection)
-		{
-			//if not active, then don't distribute bandwidth for it
-			continue;
-		}
-
-		UE::BandwidthManager::FPriorityBucket& PriorityBucket = PriorityBucketMapping.FindOrAdd(GetPriorityValueForService(ServiceRef));
-		PriorityBucket.NumberOfServicesAtPriority++;
-	}
 	
-	// we do not need an exponent larger than 255, so this lets us make sure that value is not too large and within the limits of the formula
-	const int32 InitialBandwidthToBudget = BandwidthBudgetBytes;
-	float WeightBiasExponent = FMath::Max(1.0f, DefinedConfig.PriorityWeightExponent);
-	const int32 BucketCount = PriorityBucketMapping.Num();
-	int32 BucketNumber = 0;
-	double OverallReduction = 0.0;
-	for (TPair<UE::BandwidthManager::EBandwidthPriority, UE::BandwidthManager::FPriorityBucket>& PriorityPair : PriorityBucketMapping)
-	{
-		UE::BandwidthManager::FPriorityBucket& BucketRef = PriorityPair.Value;
-		// This method of distribution allows the highest priority bucket to take the 
-		// highest percentage based on a weighted exponent value, then trickle down the
-		// remainder while still considering the weight.
-		// Example:
-		// PriorityList = [High, Medium, Low], WeightBiasExponent = 3
-		// This would yield a starting WeightedPercentage = 0.702
-		// The next Cycle would be interpolate from 0 - 0.702 and then WeightedPercentage = 0.209
-		// The Overall Reduction becomes 0.911, meaning the final bucket gets 1-0.911 or 0.089
-		// In Percentages of the total bandwidth that is 70.2, 20.9, and 8.9%
-		// This is the total bandwidth each bucket is allowed and that bucket then needs to
-		// subdivide its allowance across it's own services
-
-		if (++BucketNumber == BucketCount)
-		{
-			// Last Item, we want to give out what's left to maximize bandwidth usage
-			BucketRef.BandwidthAllocationForPriorityBytes = BandwidthBudgetBytes;
-		}
-		else
-		{
-			double WeightedPercentage = FMath::InterpEaseOut<double>(0.0, 1.0 - OverallReduction, 1.0f / (float)BucketCount, WeightBiasExponent);
-			OverallReduction += WeightedPercentage;
-
-			// This is why we are tracking the remainder by bandwidth and not used percentage
-			int32 WeightedBandwidth = static_cast<int32>(static_cast<double>(InitialBandwidthToBudget) * WeightedPercentage);
-			BandwidthBudgetBytes -= FMath::Min<int32>(WeightedBandwidth, BandwidthBudgetBytes);
-			// ^^^ Prevents any potential negative roll over
-			BucketRef.BandwidthAllocationForPriorityBytes = WeightedBandwidth;
-
-		}
-	}
-
-	// Now that the buckets have been created/changed, we need to distribute bandwidth to services
-	DistributeBandwidth(TotalBandwidthBudgetBytes);
-}
-
-void FDownlinkBandwidthManager::DistributeBandwidth(int32 CurrentBandwidthBudgetInBytes)
-{
-	UE::TScopeLock Lock(Mutex);
-
-	TelemetryDecisionCount++;
-
-	if (CurrentBandwidthBudgetInBytes <= 0 && GameplayBandwidthQualityPaddingKbps <= 0)
-	{
-		UE_LOGF(LogDownlinkBandwidthManager, Warning, "%ls - BandwidthBudgetPerFrame was set to less than 0. Value: %i, CapKbps: %i", 
-			UE_SOURCE_LOCATION, CurrentBandwidthBudgetInBytes, CapKbps);
-		return;
-	}
-
-	// Distributes Allocations based on bucket allowance
+	// We need to generate the current priority buckets since services could have changed
 	for (TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
 	{
 		FManagedService& ServiceRef = ServicePair.Value;
 		if (!ServiceRef.bActiveConnection)
 		{
-			//if not active, then don't distribute bandwidth for it
-			if (ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps != UE::BandwidthManager::MinimumEnforcementBandwidthKbps)
+			//if not active, then don't distribute bandwidth for it, and make sure we're at the MinimumEnforcementBandwidth
+			const bool bBandwidthNeedsUpdate = bForceServiceBandwidthCallback || ServiceRef.AllotedBandwidthKbps != MinimumEnforcementBandwidthKbps;
+			if (ServiceRef.OnBandwidthUpdate.IsSet() && bBandwidthNeedsUpdate)
 			{
 				ServiceRef.AllotedBandwidthKbps = UE::BandwidthManager::MinimumEnforcementBandwidthKbps;
 				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps));
 			}
 			continue;
 		}
+	
+		UE::BandwidthManager::FPriorityBucket& PriorityBucket = PriorityBucketMapping.FindOrAdd(GetPriorityValueForService(ServiceRef));
+		PriorityBucket.ServicesForThisPriorityBucket.Add(ServicePair.Key);
+	}
 
-		const int32 PrevAllottedBandwidthKbps = ServiceRef.AllotedBandwidthKbps;
-		const UE::BandwidthManager::FManagedServiceConfigurableData ServiceConfig = GetConfigurableDataFromServiceOrOverride(ServiceRef);
 
-		if (UE::BandwidthManager::FPriorityBucket* PriorityBucket = PriorityBucketMapping.Find(GetPriorityValueForService(ServiceRef)))
+	// CurrentBandwidthBudgetInBytes is the amount to distribute to all services (gameplay reserve and protection padding have been applied by this point)
+	// Each PriorityBucket takes a set percentage of RemainingBandwidthForPriority, apart from the last Bucket which takes the remainder
+	// Then each one divides up the RemainingBandwidthForPriority for its services and can allocate up to this maximum
+	// Leftovers are trickled down between services and to the next priority
+	// We use actual bandwidth usage to correctly size the remaining buckets - this means that services can be scaled down if a service is behaving badly and
+	// using more than its share, but this allows us to fit to the overall bandwidth budget as closely as possible - protecting gameplay rather than making
+	// the situation worse by adding even more bandwidth usage on top to keep things 'fair' for lower priority services. Starvation is managed through the
+	// Guaranteed minimum bandwidth values so in cases where a service was too greedy, we still allow oversubscription - this is effectively a managed
+	// failstate where we allow normal packet congestion control to do its best, rather than allow services to 'break' by giving them less than needed.
+
+	int32 PriorityStatesRemaining = PriorityBucketMapping.Num();
+	for (TPair<EBandwidthPriority, FPriorityBucket>& CurrentPriorityStatePair : PriorityBucketMapping)
+	{
+		FPriorityBucket& Bucket = CurrentPriorityStatePair.Value;
+		Bucket.BandwidthAllocatedForPriorityBucketBytes = 0;
+
+		// If we are the last PriorityState, we get all remaining bandwidth, otherwise take a share of it and leave the rest for lower priority buckets
+		int32 RemainingBandwidthForPriorityInBytes = PriorityStatesRemaining == 1 ? CurrentBandwidthBudgetInBytes : static_cast<int32>(static_cast<float>(CurrentBandwidthBudgetInBytes) * DefinedConfig.PriorityWeightFactor);
+		CurrentBandwidthBudgetInBytes -= RemainingBandwidthForPriorityInBytes;
+		int32 RemainingServices = Bucket.ServicesForThisPriorityBucket.Num();
+
+		for (FServiceHandleID ServiceHandle : Bucket.ServicesForThisPriorityBucket)
 		{
-			// Gives us the highest available bandwidth this priority can have based on total service needs
-			int32 CurrentServiceAbsoluteBandwidth = PriorityBucket->BandwidthAllocationForPriorityBytes / PriorityBucket->NumberOfServicesAtPriority;
-
-			// If reducing BandwidthBudgetBytes by CurrentServiceAbsoluteBandwidth would yield less than 0 (rollover) then use the smallest
-			int32 BandwidthToUse = FMath::Min(CurrentBandwidthBudgetInBytes,CurrentServiceAbsoluteBandwidth) / UE::BandwidthManager::KilobitsToBytesConversionValue; //bytes to Kb
-
-			if (ServiceConfig.GuaranteedBandwidthInKbps > 0 && ServiceConfig.GuaranteedBandwidthInKbps >= BandwidthToUse)
+			if (!ensure(TrackedServices.Contains(ServiceHandle)))
 			{
-				const bool IsOverrideAvailable = CurrentBandwidthBudgetInBytes >= (ServiceConfig.GuaranteedBandwidthInKbps * UE::BandwidthManager::KilobitsToBytesConversionValue);
-
-				if (IsOverrideAvailable)
-				{
-					UE_LOGF(LogDownlinkBandwidthManager, Log, "Override for bandwidth applied for service %ls: \nCalculated Bandwidth: %d  Override Bandwidth: %d",
-						*ServiceRef.ServiceName, BandwidthToUse, ServiceConfig.GuaranteedBandwidthInKbps);
-					BandwidthToUse = ServiceConfig.GuaranteedBandwidthInKbps;
-				}
-				else
-				{
-					// not enough bandwidth for override
-					UE_LOGF(LogDownlinkBandwidthManager, Warning, "Service %ls did not have enough available override to apply! \nAvailable: %d Override: %d Applied: %d",
-						*ServiceRef.ServiceName, CurrentBandwidthBudgetInBytes, ServiceConfig.GuaranteedBandwidthInKbps, BandwidthToUse);
-				}
+				continue;
 			}
 
-			if (ServiceConfig.BandwidthThrottleLimitInKbps > 0)
-			{
-				// Prevents any accidental zero-ing of bandwidth allocations
-				ServiceRef.AllotedBandwidthKbps = FMath::Min(BandwidthToUse, ServiceConfig.BandwidthThrottleLimitInKbps);
-			}
-			else
-			{
-				ServiceRef.AllotedBandwidthKbps = BandwidthToUse;
-			}
+			// Guaranteed minimum can be 0, but BandwidthThrottle maximum defines 0 as unlimited
+			FManagedService& ServiceRef = TrackedServices[ServiceHandle];
+			FManagedServiceConfigurableData ServiceConfigData = GetConfigurableDataFromServiceOrOverride(ServiceRef);
+			const int32 GuaranteedBandwidthInBytes = ServiceConfigData.GuaranteedBandwidthInKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
+			int32 BandwidthThrottleLimitInBytes = ServiceConfigData.BandwidthThrottleLimitInKbps > 0 ? ServiceConfigData.BandwidthThrottleLimitInKbps * UE::BandwidthManager::KilobitsToBytesConversionValue : MAX_int32;
+			BandwidthThrottleLimitInBytes = FMath::Max(BandwidthThrottleLimitInBytes, GuaranteedBandwidthInBytes); // ThrottleLimit cannot be less than GuaranteedBandwidth
 
-			// At current we don't want to break services with a 0 value, so we will assign a near-zero value 
-			if (ServiceRef.AllotedBandwidthKbps == 0)
-			{
-				ServiceRef.AllotedBandwidthKbps = UE::BandwidthManager::MinimumEnforcementBandwidthKbps;
-			}
+			// Divide up the remaining bandwidth for this priority by the remaining services, and then apply the Minimum and Maximum clamps to ensure we meet our 'contract' with this service
+			// but flag with Telemetry cases where doing so will cause 'oversubscription' because we're allocating more bandwidth than we should be.
+			int32 BandwidthForServiceBytes = RemainingBandwidthForPriorityInBytes / FMath::Max(1, RemainingServices);
+			BandwidthForServiceBytes = FMath::Clamp(BandwidthForServiceBytes, GuaranteedBandwidthInBytes, BandwidthThrottleLimitInBytes);
+			BandwidthForServiceBytes = FMath::Max(BandwidthForServiceBytes, MinimumEnforcementBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue);
 
-			// reduce total amount by amount distributed
-			CurrentBandwidthBudgetInBytes -= ServiceRef.AllotedBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
-
-			const bool bBandwidthNeedsUpdate = bForceServiceBandwidthCallback || ServiceRef.AllotedBandwidthKbps != PrevAllottedBandwidthKbps;
+			const int32 PreviousAllocatedBandwidthKbps = ServiceRef.AllotedBandwidthKbps;
+			ServiceRef.AllotedBandwidthKbps = BandwidthForServiceBytes / UE::BandwidthManager::KilobitsToBytesConversionValue;
+			Bucket.BandwidthAllocatedForPriorityBucketBytes += BandwidthForServiceBytes;
+			
+			const bool bBandwidthNeedsUpdate = bForceServiceBandwidthCallback || ServiceRef.AllotedBandwidthKbps != PreviousAllocatedBandwidthKbps;
 			if (HasValueEnforcementPassed() && ServiceRef.OnBandwidthUpdate.IsSet() && bBandwidthNeedsUpdate)
 			{
 				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps));
+				TelemetryReallocationCount++;
 			}
+			
+			// Reduce RemainingBandwidth by larger of GuaranteedMin or ActualUsage, do not reduce past 0
+			const int32 BandwidthUsedBytes = FMath::Max(BandwidthForServiceBytes, ServiceRef.BandwidthUtilizedByServiceKbps * UE::BandwidthManager::KilobitsToBytesConversionValue);
+			
+			RemainingBandwidthForPriorityInBytes = FMath::Max(0, RemainingBandwidthForPriorityInBytes-BandwidthUsedBytes);
+
+			RemainingServices--;
 		}
+
+		// Trickle down any remaining bandwidth for the next priority bucket to use
+		CurrentBandwidthBudgetInBytes += RemainingBandwidthForPriorityInBytes;
+
+		PriorityStatesRemaining--;
 	}
-	
+
 	if (HasValueEnforcementPassed())
 	{
 		bForceServiceBandwidthCallback = false;
-	}
-
-	// Track reallocations: check if any service allocation changed from previous
-	for (const TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
-	{
-		const int32* PreviousAllocation = PreviousAllocations.Find(ServicePair.Key);
-		if (PreviousAllocation && *PreviousAllocation != ServicePair.Value.AllotedBandwidthKbps)
-		{
-			TelemetryReallocationCount++;
-			break;
-		}
-	}
-
-	// Store current allocations for next comparison
-	PreviousAllocations.Reset();
-	for (const TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
-	{
-		PreviousAllocations.Add(ServicePair.Key, ServicePair.Value.AllotedBandwidthKbps);
 	}
 }
 
@@ -2172,18 +2104,18 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 	PrintMsg = TEXT("FDownlinkBandwidthManager Prioritization:");
 	WriteLogEntry(PrintMsg, CategoryScale, CategoryColor, true);
 
-	PrintMsg = FString::Printf(TEXT("Priority Weight Exponent: %i"), static_cast<int32>(DefinedConfig.PriorityWeightExponent));
+	PrintMsg = FString::Printf(TEXT("Priority Weight Factor: %.2f"), DefinedConfig.PriorityWeightFactor);
 	WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 
 	for (TPair<UE::BandwidthManager::EBandwidthPriority, UE::BandwidthManager::FPriorityBucket>& BucketData : PriorityBucketMapping)
 	{
 		PrintMsg = FString::Printf(TEXT("Bucket Priority Value: %ls"), *LexToString(BucketData.Key));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = FString::Printf(TEXT("Bucket Service Count: %u"), static_cast<uint32>(BucketData.Value.NumberOfServicesAtPriority));
+		
+		PrintMsg = FString::Printf(TEXT("Bucket Service Count: %u"), static_cast<uint32>(BucketData.Value.ServicesForThisPriorityBucket.Num()));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
-
-		PrintMsg = FString::Printf(TEXT("Bandwidth Bytes for this Bucket: %i"), static_cast<int32>(BucketData.Value.BandwidthAllocationForPriorityBytes));
+		
+		PrintMsg = FString::Printf(TEXT("Bandwidth Bytes for this Bucket: %i"), static_cast<int32>(BucketData.Value.BandwidthAllocatedForPriorityBucketBytes));
 		WriteLogEntry(PrintMsg, EntryScale, EntryColor);
 	}
 
@@ -2240,6 +2172,71 @@ void FDownlinkBandwidthManager::Log(bool bPrint)
 	}
 
 	LogReactiveGameplayProtection(bPrint);
+
+	PublishAllocationSnapshot();
+}
+
+void FDownlinkBandwidthManager::PublishAllocationSnapshot()
+{
+	using UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot;
+	using UE::ClientBandwidthDelegates::FDebugPriorityBucketAllocation;
+	using UE::ClientBandwidthDelegates::FDebugServiceAllocation;
+
+	constexpr const FStringView CategoryName = TEXT("Downlink Bandwidth Allocation");
+
+	FDebugBandwidthAllocationSnapshot Snapshot;
+	{
+		// Taken separately from Mutex, because Tick holds this lock while it takes Mutex
+		UE::TScopeLock Lock(BandwidthChangedMutex);
+		Snapshot.MeasuredBandwidthKbps = static_cast<int32>(LastBandwidthMeasurementBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
+	}
+
+	{
+		UE::TScopeLock Lock(Mutex);
+
+		auto MakeDebugServiceAllocation = [this](UE::BandwidthManager::FServiceHandleID ServiceID, const FManagedService& Service)
+		{
+			const UE::BandwidthManager::FManagedServiceConfigurableData ServiceConfig = GetConfigurableDataFromServiceOrOverride(Service);
+
+			FDebugServiceAllocation Allocation;
+			Allocation.ServiceID = ServiceID;
+			Allocation.ServiceName = Service.ServiceName;
+			Allocation.bActiveConnection = Service.bActiveConnection;
+			Allocation.AllotedBandwidthKbps = Service.AllotedBandwidthKbps;
+			Allocation.BandwidthUtilizedByServiceKbps = Service.BandwidthUtilizedByServiceKbps;
+			Allocation.GuaranteedBandwidthInKbps = ServiceConfig.GuaranteedBandwidthInKbps;
+			Allocation.BandwidthThrottleLimitInKbps = ServiceConfig.BandwidthThrottleLimitInKbps;
+			return Allocation;
+		};
+
+		Snapshot.BandwidthBudgetKbps = LastDistributionBudgetKbps;
+		Snapshot.PriorityWeightFactor = DefinedConfig.PriorityWeightFactor;
+
+		for (const TPair<UE::BandwidthManager::EBandwidthPriority, UE::BandwidthManager::FPriorityBucket>& BucketPair : PriorityBucketMapping)
+		{
+			FDebugPriorityBucketAllocation& BucketAllocation = Snapshot.PriorityBuckets.AddDefaulted_GetRef();
+			BucketAllocation.PriorityName = UE::BandwidthManager::LexToString(BucketPair.Key);
+
+			for (UE::BandwidthManager::FServiceHandleID ServiceID : BucketPair.Value.ServicesForThisPriorityBucket)
+			{
+				if (const FManagedService* Service = TrackedServices.Find(ServiceID))
+				{
+					BucketAllocation.Services.Add(MakeDebugServiceAllocation(ServiceID, *Service));
+				}
+			}
+		}
+
+		for (const TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
+		{
+			if (!ServicePair.Value.bActiveConnection)
+			{
+				Snapshot.InactiveServices.Add(MakeDebugServiceAllocation(ServicePair.Key, ServicePair.Value));
+			}
+		}
+	}
+
+	IClientBandwidthGlobalDelegates::ClearDebugInfoForTick(CategoryName);
+	IClientBandwidthGlobalDelegates::AddBandwidthAllocationToDebugDisplay(CategoryName, Snapshot);
 }
 
 void FDownlinkBandwidthManager::LogReactiveGameplayProtection(bool bPrint)
@@ -2562,3 +2559,4 @@ void FDownlinkBandwidthManager::ResetReactiveTelemetryCounters()
 	TelemetryReactiveWorseQualityPingSum = 0.0;
 	TelemetryReactiveWorseQualityWindowCount = 0;
 }
+

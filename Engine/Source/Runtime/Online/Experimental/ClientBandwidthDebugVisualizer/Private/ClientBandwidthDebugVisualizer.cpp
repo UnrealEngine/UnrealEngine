@@ -44,6 +44,352 @@ namespace CBDV
 		ECVF_Cheat);
 }
 
+namespace CBDV::AllocationChart
+{
+	using UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot;
+	using UE::ClientBandwidthDelegates::FDebugPriorityBucketAllocation;
+	using UE::ClientBandwidthDelegates::FDebugServiceAllocation;
+
+	struct FStackedBarSegment
+	{
+		FString Label;
+		FString PriorityName;
+		int32 ValueKbps = 0;
+		FColor Color;
+		int32 UsageKbps = 0;
+		int32 GuaranteedKbps = 0;
+		int32 ThrottleKbps = 0;
+	};
+
+	/** A run of consecutive segments that share a bracket under the bar. */
+	struct FStackedBarGroup
+	{
+		FString Label;
+		int32 FirstSegment = 0;
+		int32 NumSegments = 0;
+		int32 TotalKbps = 0;
+	};
+
+	/** One horizontal bar of segments laid end to end, with a budget line and room past it for oversubscription. */
+	struct FStackedBarChart
+	{
+		TArray<FStackedBarSegment> Segments;
+		TArray<FStackedBarGroup> Groups;
+		TArray<FString> FootnoteLines;
+		int32 BudgetKbps = 0;
+		int32 TotalKbps = 0;
+		/** 0 means there is no measurement to show. */
+		int32 MeasuredKbps = 0;
+		/** The value at the right edge of the track. */
+		int32 ScaleMaxKbps = 1;
+	};
+
+	struct FColoredTile
+	{
+		float X = 0.0f;
+		float Y = 0.0f;
+		float Width = 0.0f;
+		float Height = 0.0f;
+		FColor Color;
+	};
+
+	// Leaves out red, which marks oversubscription
+	const FColor ServicePalette[] = {
+		FColor(66, 133, 244),
+		FColor(171, 71, 188),
+		FColor(251, 188, 5),
+		FColor(0, 172, 193),
+		FColor(255, 112, 67),
+		FColor(158, 157, 36),
+		FColor(236, 64, 122),
+		FColor(0, 137, 123) };
+
+	const FColor TrackColor(40, 40, 40, 255);
+	const FColor OversubscribedColor(200, 40, 40, 255);
+	const FColor SecondaryTextColor(160, 160, 160, 255);
+
+	FColor GetServiceColor(int32 ServiceID)
+	{
+		return ServicePalette[FMath::Abs(ServiceID) % static_cast<int32>(UE_ARRAY_COUNT(ServicePalette))];
+	}
+
+	FColor Darken(const FColor& Color)
+	{
+		return FColor(static_cast<uint8>(Color.R / 2), static_cast<uint8>(Color.G / 2), static_cast<uint8>(Color.B / 2), Color.A);
+	}
+
+	FStackedBarChart BuildAllocationChart(const FDebugBandwidthAllocationSnapshot& Snapshot)
+	{
+		FStackedBarChart Chart;
+		Chart.BudgetKbps = FMath::Max(Snapshot.BandwidthBudgetKbps, 0);
+		Chart.MeasuredKbps = FMath::Max(Snapshot.MeasuredBandwidthKbps, 0);
+
+		for (const FDebugPriorityBucketAllocation& Bucket : Snapshot.PriorityBuckets)
+		{
+			FStackedBarGroup& Group = Chart.Groups.AddDefaulted_GetRef();
+			Group.Label = Bucket.PriorityName;
+			Group.FirstSegment = Chart.Segments.Num();
+
+			for (const FDebugServiceAllocation& Service : Bucket.Services)
+			{
+				FStackedBarSegment& Segment = Chart.Segments.AddDefaulted_GetRef();
+				Segment.Label = Service.ServiceName;
+				Segment.PriorityName = Bucket.PriorityName;
+				Segment.ValueKbps = FMath::Max(Service.AllotedBandwidthKbps, 0);
+				Segment.Color = GetServiceColor(Service.ServiceID);
+				Segment.UsageKbps = FMath::Max(Service.BandwidthUtilizedByServiceKbps, 0);
+				Segment.GuaranteedKbps = Service.GuaranteedBandwidthInKbps;
+				Segment.ThrottleKbps = Service.BandwidthThrottleLimitInKbps;
+				Group.TotalKbps += Segment.ValueKbps;
+			}
+
+			Group.NumSegments = Chart.Segments.Num() - Group.FirstSegment;
+			Chart.TotalKbps += Group.TotalKbps;
+		}
+
+		Chart.FootnoteLines.Add(FString::Printf(TEXT("Priority weight factor: %.2f"), Snapshot.PriorityWeightFactor));
+		for (const FDebugServiceAllocation& Service : Snapshot.InactiveServices)
+		{
+			Chart.FootnoteLines.Add(FString::Printf(TEXT("Inactive: %ls (%d Kbps)"), *Service.ServiceName, Service.AllotedBandwidthKbps));
+		}
+
+		// A quarter of the budget is always left as space past it, so the budget line sits at 80% unless oversubscription needs more room
+		Chart.ScaleMaxKbps = FMath::Max3(Chart.BudgetKbps + Chart.BudgetKbps / 4, Chart.TotalKbps, 1);
+		return Chart;
+	}
+
+	/**
+	 * Lays out the chart below YPos without drawing it, advancing YPos and widening BoxMaxX to fit.
+	 * From top to bottom: title, ruler, bar with usage strips, group brackets, then a legend.
+	 */
+	void LayoutStackedBar(AHUD* HUD, UFont* Font, float Scale, const FStackedBarChart& Chart, float StartX, float& YPos, float& BoxMaxX,
+		TArray<FColoredTile>& OutTiles, TArray<FCanvasTextItem>& OutText)
+	{
+		const float Padding = 5.0f * Scale;
+		const float OnePixel = Scale;
+		const float TrackX = StartX + Padding;
+		const float TrackWidth = 640.0f * Scale;
+
+		auto MeasureText = [HUD, Font, Scale](const FString& Text, float& OutWidth, float& OutHeight)
+		{
+			OutWidth = 0.0f;
+			OutHeight = 0.0f;
+			HUD->GetTextSize(Text, OutWidth, OutHeight, Font, Scale);
+		};
+
+		auto AddText = [&OutText, Font, Scale](float X, float Y, const FString& Text, const FColor& Color, bool bShadow)
+		{
+			FCanvasTextItem TextItem(FVector2D(X, Y), FText::FromString(Text), Font, Color);
+			TextItem.Scale = FVector2D(Scale, Scale);
+			if (bShadow)
+			{
+				TextItem.EnableShadow(FLinearColor::Black);
+			}
+			OutText.Add(TextItem);
+		};
+
+		auto KbpsToWidth = [&Chart, TrackWidth](int32 Kbps)
+		{
+			return static_cast<float>(Kbps) / static_cast<float>(Chart.ScaleMaxKbps) * TrackWidth;
+		};
+
+		float SampleWidth = 0.0f;
+		float LineHeight = 0.0f;
+		MeasureText(TEXT("0"), SampleWidth, LineHeight);
+
+		YPos += LineHeight;
+		const FString MeasuredText = (Chart.MeasuredKbps > 0) ? FString::Printf(TEXT("%d Kbps"), Chart.MeasuredKbps) : FString(TEXT("none"));
+		const FString BudgetText = FString::Printf(TEXT("Allocation    measured %ls    budget %d Kbps    "), *MeasuredText, Chart.BudgetKbps);
+		float BudgetTextWidth = 0.0f;
+		float BudgetTextHeight = 0.0f;
+		MeasureText(BudgetText, BudgetTextWidth, BudgetTextHeight);
+		AddText(TrackX, YPos, BudgetText, FColor::White, false);
+		AddText(TrackX + BudgetTextWidth, YPos, FString::Printf(TEXT("allocated %d Kbps"), Chart.TotalKbps), (Chart.TotalKbps > Chart.BudgetKbps) ? FColor::Red : FColor::White, false);
+		YPos += LineHeight + Padding;
+
+		const float RulerTickY = YPos + LineHeight;
+		const float RulerTickHeight = 4.0f * Scale;
+		for (int32 Quarter = 0; Quarter <= 4; ++Quarter)
+		{
+			const int32 TickKbps = Chart.BudgetKbps * Quarter / 4;
+			const float TickX = TrackX + KbpsToWidth(TickKbps);
+			AddText(TickX, YPos, FString::FromInt(TickKbps), SecondaryTextColor, false);
+			OutTiles.Add({ TickX, RulerTickY, OnePixel, RulerTickHeight, SecondaryTextColor });
+		}
+		YPos = RulerTickY + RulerTickHeight;
+
+		const float BarY = YPos;
+		const float BarHeight = LineHeight + 4.0f * Scale;
+		const float BudgetX = TrackX + KbpsToWidth(Chart.BudgetKbps);
+		OutTiles.Add({ TrackX, BarY, BudgetX - TrackX, BarHeight, TrackColor });
+
+		const float UsageY = BarY + BarHeight + OnePixel;
+		const float UsageHeight = 3.0f * Scale;
+
+		TArray<float> SegmentStartX;
+		SegmentStartX.Reserve(Chart.Segments.Num() + 1);
+		float SegmentX = TrackX;
+		for (const FStackedBarSegment& Segment : Chart.Segments)
+		{
+			SegmentStartX.Add(SegmentX);
+			const float SegmentWidth = KbpsToWidth(Segment.ValueKbps);
+
+			// Segments stop at the budget line, past which the oversubscription bar shows the total overage
+			const float VisibleWidth = FMath::Clamp(BudgetX - SegmentX, 0.0f, SegmentWidth);
+			if (VisibleWidth > OnePixel)
+			{
+				OutTiles.Add({ SegmentX, BarY, VisibleWidth - OnePixel, BarHeight, Segment.Color });
+			}
+
+			// Prefer "Name value", then the value alone, then nothing; the legend always has the exact value
+			const FString FullLabel = FString::Printf(TEXT("%ls %d"), *Segment.Label, Segment.ValueKbps);
+			const FString ValueLabel = FString::FromInt(Segment.ValueKbps);
+			float LabelWidth = 0.0f;
+			float LabelHeight = 0.0f;
+			MeasureText(FullLabel, LabelWidth, LabelHeight);
+			const FString* LabelToDraw = &FullLabel;
+			if (LabelWidth + 2.0f * Padding > VisibleWidth)
+			{
+				MeasureText(ValueLabel, LabelWidth, LabelHeight);
+				LabelToDraw = (LabelWidth + 2.0f * Padding <= VisibleWidth) ? &ValueLabel : nullptr;
+			}
+			if (LabelToDraw)
+			{
+				AddText(SegmentX + Padding, BarY + 2.0f * Scale, *LabelToDraw, FColor::White, true);
+			}
+
+			if (Segment.UsageKbps > 0)
+			{
+				const float UsageWidth = FMath::Min(KbpsToWidth(Segment.UsageKbps), TrackX + TrackWidth - SegmentX);
+				OutTiles.Add({ SegmentX, UsageY, UsageWidth, UsageHeight, Darken(Segment.Color) });
+			}
+
+			SegmentX += SegmentWidth;
+		}
+		SegmentStartX.Add(SegmentX);
+
+		float ContentRight = TrackX + TrackWidth;
+		const int32 OversubscribedKbps = Chart.TotalKbps - Chart.BudgetKbps;
+		if (OversubscribedKbps > 0)
+		{
+			const float OversubscribedWidth = KbpsToWidth(OversubscribedKbps);
+			OutTiles.Add({ BudgetX, BarY, OversubscribedWidth, BarHeight, OversubscribedColor });
+
+			const FString OversubscribedLabel = FString::Printf(TEXT("+%d over budget"), OversubscribedKbps);
+			float OversubscribedLabelWidth = 0.0f;
+			float OversubscribedLabelHeight = 0.0f;
+			MeasureText(OversubscribedLabel, OversubscribedLabelWidth, OversubscribedLabelHeight);
+			if (OversubscribedLabelWidth + 2.0f * Padding <= OversubscribedWidth)
+			{
+				AddText(BudgetX + Padding, BarY + 2.0f * Scale, OversubscribedLabel, FColor::White, true);
+			}
+			else
+			{
+				const float OutsideLabelX = BudgetX + OversubscribedWidth + Padding;
+				AddText(OutsideLabelX, BarY + 2.0f * Scale, OversubscribedLabel, OversubscribedColor, true);
+				ContentRight = FMath::Max(ContentRight, OutsideLabelX + OversubscribedLabelWidth);
+			}
+		}
+
+		// Group brackets, pushing a label right when it would overlap the label before it
+		const float BracketY = UsageY + UsageHeight + Padding;
+		const float BracketEndHeight = 3.0f * Scale;
+		float PreviousLabelRight = TNumericLimits<float>::Lowest();
+		for (const FStackedBarGroup& Group : Chart.Groups)
+		{
+			if (Group.NumSegments <= 0)
+			{
+				continue;
+			}
+
+			const float GroupStartX = SegmentStartX[Group.FirstSegment];
+			const float GroupWidth = FMath::Max(SegmentStartX[Group.FirstSegment + Group.NumSegments] - GroupStartX - OnePixel, OnePixel);
+			OutTiles.Add({ GroupStartX, BracketY, GroupWidth, OnePixel, FColor::White });
+			OutTiles.Add({ GroupStartX, BracketY - BracketEndHeight, OnePixel, BracketEndHeight, FColor::White });
+			OutTiles.Add({ GroupStartX + GroupWidth - OnePixel, BracketY - BracketEndHeight, OnePixel, BracketEndHeight, FColor::White });
+
+			const FString GroupLabel = FString::Printf(TEXT("%ls %d"), *Group.Label, Group.TotalKbps);
+			float GroupLabelWidth = 0.0f;
+			float GroupLabelHeight = 0.0f;
+			MeasureText(GroupLabel, GroupLabelWidth, GroupLabelHeight);
+			const float GroupLabelX = FMath::Max(GroupStartX, PreviousLabelRight);
+			AddText(GroupLabelX, BracketY + 2.0f * Scale, GroupLabel, FColor::White, false);
+			PreviousLabelRight = GroupLabelX + GroupLabelWidth + 2.0f * Padding;
+			ContentRight = FMath::Max(ContentRight, GroupLabelX + GroupLabelWidth);
+		}
+
+		OutTiles.Add({ BudgetX, RulerTickY, OnePixel, BracketY - RulerTickY, FColor::White });
+		YPos = BracketY + 2.0f * Scale + LineHeight + Padding;
+
+		// The font is proportional, so the legend is laid out in measured columns rather than padded with spaces
+		constexpr int32 MaxLegendNameLength = 20;
+		constexpr int32 NumLegendColumns = 6;
+		struct FLegendRow
+		{
+			FString Cells[NumLegendColumns];
+		};
+
+		TArray<FLegendRow> LegendRows;
+		LegendRows.Reserve(Chart.Segments.Num());
+		float ColumnWidths[NumLegendColumns] = {};
+		for (const FStackedBarSegment& Segment : Chart.Segments)
+		{
+			FLegendRow& Row = LegendRows.AddDefaulted_GetRef();
+			Row.Cells[0] = Segment.Label.Left(MaxLegendNameLength);
+			Row.Cells[1] = Segment.PriorityName;
+			Row.Cells[2] = FString::Printf(TEXT("%d Kbps"), Segment.ValueKbps);
+			Row.Cells[3] = FString::Printf(TEXT("usage %d"), Segment.UsageKbps);
+			Row.Cells[4] = (Segment.GuaranteedKbps > 0) ? FString::Printf(TEXT("Guarantee %d"), Segment.GuaranteedKbps) : FString();
+			Row.Cells[5] = (Segment.ThrottleKbps > 0) ? FString::Printf(TEXT("Throttle %d"), Segment.ThrottleKbps) : FString();
+
+			for (int32 Column = 0; Column < NumLegendColumns; ++Column)
+			{
+				float CellWidth = 0.0f;
+				float CellHeight = 0.0f;
+				MeasureText(Row.Cells[Column], CellWidth, CellHeight);
+				ColumnWidths[Column] = FMath::Max(ColumnWidths[Column], CellWidth);
+			}
+		}
+
+		const float SwatchSize = 0.7f * LineHeight;
+		const float LegendTextX = TrackX + SwatchSize + Padding;
+		const float ColumnGap = 4.0f * Padding;
+		for (int32 RowIndex = 0; RowIndex < LegendRows.Num(); ++RowIndex)
+		{
+			OutTiles.Add({ TrackX, YPos + 0.15f * LineHeight, SwatchSize, SwatchSize, Chart.Segments[RowIndex].Color });
+
+			float CellX = LegendTextX;
+			for (int32 Column = 0; Column < NumLegendColumns; ++Column)
+			{
+				if (ColumnWidths[Column] <= 0.0f)
+				{
+					continue;
+				}
+
+				if (!LegendRows[RowIndex].Cells[Column].IsEmpty())
+				{
+					AddText(CellX, YPos, LegendRows[RowIndex].Cells[Column], FColor::White, false);
+				}
+				ContentRight = FMath::Max(ContentRight, CellX + ColumnWidths[Column]);
+				CellX += ColumnWidths[Column] + ColumnGap;
+			}
+			YPos += LineHeight;
+		}
+
+		for (const FString& Footnote : Chart.FootnoteLines)
+		{
+			float FootnoteWidth = 0.0f;
+			float FootnoteHeight = 0.0f;
+			MeasureText(Footnote, FootnoteWidth, FootnoteHeight);
+			AddText(TrackX, YPos, Footnote, SecondaryTextColor, false);
+			ContentRight = FMath::Max(ContentRight, TrackX + FootnoteWidth);
+			YPos += LineHeight;
+		}
+
+		BoxMaxX = FMath::Max(BoxMaxX, ContentRight);
+	}
+}
+
 // ---------------------------
 // Singleton backing pointer
 // ---------------------------
@@ -95,6 +441,14 @@ void UClientBandwidthDebugVisualizer::Initialize()
 			});
 	}
 
+	if (!AddDebugAllocationHandle.IsValid())
+	{
+		AddDebugAllocationHandle = IClientBandwidthGlobalDelegates::BindToBandwidthAllocationAdditionForDebugDisplay([this](FStringView CategoryName, const UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot& Snapshot)
+			{
+				AddBandwidthAllocationToVisualizer(CategoryName, Snapshot);
+			});
+	}
+
 	if (!ClearDebugTextHandle.IsValid())
 	{
 		ClearDebugTextHandle = IClientBandwidthGlobalDelegates::BindToClearDebugInfoForTick([this](FStringView CategoryName)
@@ -122,6 +476,7 @@ void UClientBandwidthDebugVisualizer::Initialize()
 void UClientBandwidthDebugVisualizer::Shutdown()
 {
 	IClientBandwidthGlobalDelegates::UnbindAllToTextAdditionForDebugDisplay(AddDebugTextHandle);
+	IClientBandwidthGlobalDelegates::UnbindAllToBandwidthAllocationAdditionForDebugDisplay(AddDebugAllocationHandle);
 	IClientBandwidthGlobalDelegates::UnbindAllToClearDebugInfoForTick(ClearDebugTextHandle);
 
 	if (CurrentWorld.IsValid())
@@ -169,11 +524,14 @@ void UClientBandwidthDebugVisualizer::ClientPlayerControllerCollection(bool bHas
 
 void UClientBandwidthDebugVisualizer::ClearCategory(const FStringView& CategoryName)
 {
-	TArray<UE::ClientBandwidthDebug::FDebugTextInformation>* DebugTextList = DebugPrintText.Find(FString(CategoryName));
+	const FString CategoryString(CategoryName);
+	TArray<UE::ClientBandwidthDebug::FDebugTextInformation>* DebugTextList = DebugPrintText.Find(CategoryString);
 	if (DebugTextList)
 	{
 		DebugTextList->Empty();
 	}
+
+	DebugAllocationSnapshots.Remove(CategoryString);
 }
 
 void UClientBandwidthDebugVisualizer::DisplayDebugInformation(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos)
@@ -245,12 +603,28 @@ void UClientBandwidthDebugVisualizer::DisplayDebugInformation(AHUD* HUD, UCanvas
 			YPos += TextHeight;
 		}
 
+		TArray<CBDV::AllocationChart::FColoredTile> ChartTiles;
+		const TSharedPtr<const UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot>* AllocationSnapshot = DebugAllocationSnapshots.Find(CurrentCategoryString);
+		if (AllocationSnapshot && AllocationSnapshot->IsValid())
+		{
+			const CBDV::AllocationChart::FStackedBarChart Chart = CBDV::AllocationChart::BuildAllocationChart(**AllocationSnapshot);
+			CBDV::AllocationChart::LayoutStackedBar(HUD, Font, FMath::Max(MeasuredTextScale, 1.0f), Chart, StartXPos, YPos, BoxMaxX, ChartTiles, TextToDraw);
+		}
+
 		BoxMaxX += TextPadding;
 		YPos += TextPadding;
 
 		// Send Draw Instructions
+		UTexture* DefaultTexture = Cast<UTexture>(Canvas->DefaultTexture.Get());
 		Canvas->SetDrawColor(FColor(0,0,0,192));
-		Canvas->DrawTile(Cast<UTexture>(Canvas->DefaultTexture.Get()), StartXPos, BoxMinY, BoxMaxX, YPos - BoxMinY, 0.0f, 0.0f, 1.0f, 1.0f, EBlendMode::BLEND_Translucent);
+		Canvas->DrawTile(DefaultTexture, StartXPos, BoxMinY, BoxMaxX, YPos - BoxMinY, 0.0f, 0.0f, 1.0f, 1.0f, EBlendMode::BLEND_Translucent);
+
+		for (const CBDV::AllocationChart::FColoredTile& Tile : ChartTiles)
+		{
+			Canvas->SetDrawColor(Tile.Color);
+			Canvas->DrawTile(DefaultTexture, Tile.X, Tile.Y, Tile.Width, Tile.Height, 0.0f, 0.0f, 1.0f, 1.0f, EBlendMode::BLEND_Translucent);
+		}
+
 		Canvas->SetDrawColor(FColor::White);
 
 		for (FCanvasTextItem& TextItem : TextToDraw)
@@ -274,6 +648,19 @@ void UClientBandwidthDebugVisualizer::AddDebugMessageToVisualizer(FStringView Ca
 	{
 		// Makes sure the String VIew is the stored string in DebugPrintText
 		CurrentCategory = *DebugPrintText.FindKey(TextList);
+	}
+}
+
+void UClientBandwidthDebugVisualizer::AddBandwidthAllocationToVisualizer(FStringView CategoryName, const UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot& Snapshot)
+{
+	const FString CategoryString(CategoryName);
+	DebugAllocationSnapshots.Add(CategoryString, MakeShared<const UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot>(Snapshot));
+
+	// The category needs a text entry, even an empty one, so it can be cycled to and displayed
+	DebugPrintText.FindOrAdd(CategoryString);
+	if (CurrentCategory.IsEmpty())
+	{
+		CurrentCategory = DebugPrintText.Get(DebugPrintText.FindId(CategoryString)).Key;
 	}
 }
 

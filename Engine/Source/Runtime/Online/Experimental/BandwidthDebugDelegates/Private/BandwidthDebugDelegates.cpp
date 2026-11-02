@@ -7,6 +7,8 @@ namespace CBWD
 {
 	static UE::ClientBandwidthDelegates::FOnAdditionToDebugTextDisplay OnAdditionToDebugTextDisplay;
 
+	static UE::ClientBandwidthDelegates::FOnAdditionToDebugAllocationDisplay OnAdditionToDebugAllocationDisplay;
+
 	static UE::ClientBandwidthDelegates::FOnClearForTick OnClearDebugInfoForTick;
 }
 
@@ -39,4 +41,19 @@ void IClientBandwidthGlobalDelegates::UnbindAllToClearDebugInfoForTick(FDelegate
 void IClientBandwidthGlobalDelegates::UnbindAllToTextAdditionForDebugDisplay(FDelegateHandle Handle)
 {
 	CBWD::OnAdditionToDebugTextDisplay.Remove(Handle);
+}
+
+void IClientBandwidthGlobalDelegates::AddBandwidthAllocationToDebugDisplay(FStringView CategoryName, const UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot& Snapshot)
+{
+	CBWD::OnAdditionToDebugAllocationDisplay.Broadcast(CategoryName, Snapshot);
+}
+
+FDelegateHandle IClientBandwidthGlobalDelegates::BindToBandwidthAllocationAdditionForDebugDisplay(TFunction<void(FStringView, const UE::ClientBandwidthDelegates::FDebugBandwidthAllocationSnapshot&)> Callback)
+{
+	return CBWD::OnAdditionToDebugAllocationDisplay.AddLambda(Callback);
+}
+
+void IClientBandwidthGlobalDelegates::UnbindAllToBandwidthAllocationAdditionForDebugDisplay(FDelegateHandle Handle)
+{
+	CBWD::OnAdditionToDebugAllocationDisplay.Remove(Handle);
 }

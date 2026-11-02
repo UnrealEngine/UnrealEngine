@@ -63,7 +63,7 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		TEXT("net.DLBW.RolloutChance"),
 		TEXT("net.DLBW.BandwidthProportion"),
 		TEXT("net.DLBW.EnableDynamicConfig"),
-		TEXT("net.DLBW.PriorityWeightExponent"),
+		TEXT("net.DLBW.PriorityWeightFactor"),
 		TEXT("net.DLBW.EnableAdditionalGameplayProtection"),
 		TEXT("net.DLBW.DisableGameplayReserveBudget"),
 		TEXT("net.DLBW.DefaultBandwidth"),
@@ -426,6 +426,11 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		static void SetActivationForService(UE::BandwidthManager::FServiceHandleID Handle, bool bActive)
 		{
 			GetManager().SetActivationForService(Handle, bActive);
+		}
+
+		static void UpdateServiceUtilizationBandwidth(UE::BandwidthManager::FServiceHandleID Handle, int32 UtilizationKbps)
+		{
+			GetManager().UpdateServiceUtilizationBandwidth(Handle, UtilizationKbps);
 		}
 
 		static void ChangeServicePriority(UE::BandwidthManager::FServiceHandleID Handle, UE::BandwidthManager::EBandwidthPriority Priority, UE::BandwidthManager::EBandwidthDistributionPriorityState State)

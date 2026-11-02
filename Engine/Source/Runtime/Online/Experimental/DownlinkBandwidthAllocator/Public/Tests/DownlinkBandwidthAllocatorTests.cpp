@@ -86,6 +86,20 @@ namespace DLBWTests
 		ServiceConfig.GuaranteedBandwidthInKbps = GuaranteedKbps;
 		return ServiceConfig;
 	}
+
+	constexpr int32 DistributionCapKbps = 40000;
+
+	// A whole proportion with both gameplay protections off keeps the budget at exactly the cap, so the expected shares are exact
+	FBandwidthAllocatorTestConfig MakeDistributionConfig(float PriorityWeightFactor)
+	{
+		FBandwidthAllocatorTestConfig Config;
+		Config.CapOverrideKbps = DistributionCapKbps;
+		Config.DynamicConfig.BandwidthProportionToUse = 1.0f;
+		Config.DynamicConfig.PriorityWeightFactor = PriorityWeightFactor;
+		Config.DynamicConfig.EnableAdditionalGameplayProtection = false;
+		Config.DynamicConfig.EnableReactiveGameplayProtection = false;
+		return Config;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWSubsystemCreatedOnGameInstance, "System.Engine.Online.DownlinkBandwidthAllocator.Subsystem.CreatedOnGameInstance", DLBWTests::DLBWTestFlags)
@@ -434,9 +448,11 @@ bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
 	FBandwidthAllocatorTestConfig Config;
 	Config.CapOverrideKbps = CapKbps;
 
-	// The expected totals are exact figures, so the cap must not be scaled and the bucket weighting must not shift under a retune.
+	// The expected totals are exact figures, so the cap must not be scaled and the priority weight factor must not shift under a retune.
 	Config.DynamicConfig.BandwidthProportionToUse = 1.0f;
-	Config.DynamicConfig.PriorityWeightExponent = 3.0f;
+	Config.DynamicConfig.PriorityWeightFactor = 0.7f;
+	Config.DynamicConfig.EnableAdditionalGameplayProtection = false;
+	Config.DynamicConfig.EnableReactiveGameplayProtection = false;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, Config);
 
@@ -461,6 +477,10 @@ bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
 	UTEST_TRUE("Every bucket received bandwidth", SoleLowKbps > 0);
 	UTEST_TRUE("High outranks medium", SoleHighKbps > SoleMediumKbps);
 	UTEST_TRUE("Medium outranks low", SoleMediumKbps > SoleLowKbps);
+
+	UTEST_EQUAL("High takes 70% of the cap", SoleHighKbps, 28000);
+	UTEST_EQUAL("Medium takes 70% of the remainder", SoleMediumKbps, 8400);
+	UTEST_EQUAL("Low takes what is left", SoleLowKbps, 3600);
 
 	constexpr int32 SoleSlackKbps = 3 * RoundingSlackKbpsPerService;
 	UTEST_TRUE("Three services between them take the whole cap", SoleTotalKbps >= CapKbps - SoleSlackKbps && SoleTotalKbps <= CapKbps);
@@ -494,6 +514,10 @@ bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
 	UTEST_EQUAL("The two medium priority services split their bucket evenly", FirstMediumKbps, SecondMediumKbps);
 	UTEST_EQUAL("The two low priority services split their bucket evenly", FirstLowKbps, SecondLowKbps);
 
+	UTEST_EQUAL("Each high priority service takes half the high share", FirstHighKbps, 14000);
+	UTEST_EQUAL("Each medium priority service takes half the medium share", FirstMediumKbps, 4200);
+	UTEST_EQUAL("Each low priority service takes half the low share", FirstLowKbps, 1800);
+
 	constexpr int32 BucketSlackKbps = 2 * RoundingSlackKbpsPerService;
 	UTEST_TRUE("The high priority bucket is unchanged by the extra services", FMath::Abs(PairedHighKbps - SoleHighKbps) <= BucketSlackKbps);
 	UTEST_TRUE("The medium priority bucket is unchanged by the extra services", FMath::Abs(PairedMediumKbps - SoleMediumKbps) <= BucketSlackKbps);
@@ -504,6 +528,156 @@ bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
 
 	constexpr int32 PairedSlackKbps = 6 * RoundingSlackKbpsPerService;
 	UTEST_TRUE("Six services between them take the same whole cap", PairedTotalKbps >= CapKbps - PairedSlackKbps && PairedTotalKbps <= CapKbps);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionWeightFactorSetsBucketShare, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.WeightFactorSetsBucketShare", DLBWTests::DLBWTestFlags)
+
+bool FDLBWDistributionWeightFactorSetsBucketShare::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthManager::EBandwidthPriority;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.6f));
+
+	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Factor.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Factor.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthManager::FServiceHandleID Low = Fixture.RegisterService(TEXT("DLBWTest.Factor.Low"), DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
+	UTEST_NOT_EQUAL("Registered the high priority service", High, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the low priority service", Low, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	UTEST_EQUAL("High takes 60% of the cap", Fixture.GetServiceAllocationKbps(High), 24000);
+	UTEST_EQUAL("Medium takes 60% of the remainder", Fixture.GetServiceAllocationKbps(Medium), 9600);
+	UTEST_EQUAL("Low takes what is left", Fixture.GetServiceAllocationKbps(Low), 6400);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionSingleBucketTakesWholeBudget, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.SingleBucketTakesWholeBudget", DLBWTests::DLBWTestFlags)
+
+bool FDLBWDistributionSingleBucketTakesWholeBudget::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthManager::EBandwidthPriority;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.6f));
+
+	const UE::BandwidthManager::FServiceHandleID First = Fixture.RegisterService(TEXT("DLBWTest.SingleBucket.First"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthManager::FServiceHandleID Second = Fixture.RegisterService(TEXT("DLBWTest.SingleBucket.Second"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	UTEST_NOT_EQUAL("Registered the first service", First, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the second service", Second, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	UTEST_EQUAL("The first service takes half the cap", Fixture.GetServiceAllocationKbps(First), 20000);
+	UTEST_EQUAL("The second service takes half the cap", Fixture.GetServiceAllocationKbps(Second), 20000);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionUnusedShareTricklesDown, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.UnusedShareTricklesDown", DLBWTests::DLBWTestFlags)
+
+bool FDLBWDistributionUnusedShareTricklesDown::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthManager::EBandwidthPriority;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
+
+	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Trickle.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority, 5000), true);
+	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Trickle.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	UTEST_NOT_EQUAL("Registered the high priority service", High, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	UTEST_EQUAL("High sits at its throttle limit", Fixture.GetServiceAllocationKbps(High), 5000);
+	UTEST_EQUAL("Medium takes its own share plus the unused 23000 from High", Fixture.GetServiceAllocationKbps(Medium), 35000);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionGuaranteedMinimumOversubscribes, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.GuaranteedMinimumOversubscribes", DLBWTests::DLBWTestFlags)
+
+bool FDLBWDistributionGuaranteedMinimumOversubscribes::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthManager::EBandwidthPriority;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
+
+	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Guaranteed.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority, 0, 30000), true);
+	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Guaranteed.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	UTEST_NOT_EQUAL("Registered the high priority service", High, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	UTEST_EQUAL("High gets its guaranteed minimum over its 28000 share", Fixture.GetServiceAllocationKbps(High), 30000);
+	UTEST_EQUAL("Medium gets only its own share", Fixture.GetServiceAllocationKbps(Medium), 12000);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionReportedUsageReducesTrickle, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.ReportedUsageReducesTrickle", DLBWTests::DLBWTestFlags)
+
+bool FDLBWDistributionReportedUsageReducesTrickle::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthManager::EBandwidthPriority;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
+
+	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Usage.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority, 5000), true);
+	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Usage.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	UTEST_NOT_EQUAL("Registered the high priority service", High, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+	UTEST_EQUAL("Before usage is reported, Medium takes the unused High share", Fixture.GetServiceAllocationKbps(Medium), 35000);
+
+	// Reporting usage does not redistribute on its own, so a Tick is needed.
+	FDownlinkBandwidthManagerTestAccessor::UpdateServiceUtilizationBandwidth(High, 15000);
+	Fixture.Tick();
+
+	UTEST_EQUAL("High stays at its throttle limit", Fixture.GetServiceAllocationKbps(High), 5000);
+	UTEST_EQUAL("Only the 13000 High did not use passes down to Medium", Fixture.GetServiceAllocationKbps(Medium), 25000);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionThrottleBelowGuaranteedUsesGuaranteed, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.ThrottleBelowGuaranteedUsesGuaranteed", DLBWTests::DLBWTestFlags)
+
+bool FDLBWDistributionThrottleBelowGuaranteedUsesGuaranteed::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
+
+	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.ThrottleBelowGuaranteed"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority, 1000, 3000), true);
+	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	UTEST_EQUAL("The guaranteed minimum wins over the lower throttle limit", Fixture.GetServiceAllocationKbps(Handle), 3000);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionInactiveServiceLeavesItsBucket, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.InactiveServiceLeavesItsBucket", DLBWTests::DLBWTestFlags)
+
+bool FDLBWDistributionInactiveServiceLeavesItsBucket::RunTest(const FString& Parameters)
+{
+	using UE::BandwidthManager::EBandwidthPriority;
+
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
+
+	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.InactiveBucket.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), false);
+	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.InactiveBucket.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	UTEST_NOT_EQUAL("Registered the inactive high priority service", High, DLBWTests::InvalidServiceHandle);
+	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
+
+	Fixture.Tick();
+
+	UTEST_EQUAL("The inactive service is held at the enforcement minimum", Fixture.GetServiceAllocationKbps(High), static_cast<int32>(UE::BandwidthManager::MinimumEnforcementBandwidthKbps));
+	UTEST_EQUAL("Medium is the only bucket, so it takes the whole cap", Fixture.GetServiceAllocationKbps(Medium), DLBWTests::DistributionCapKbps);
 
 	return true;
 }
@@ -537,7 +711,7 @@ bool FDLBWDynamicConfigAppliesEveryField::RunTest(const FString& Parameters)
 	Config.DynamicConfig.EnableEnforceBandwidth = false;
 	Config.DynamicConfig.BandwidthProportionToUse = 0.375f;
 	Config.DynamicConfig.RolloutPercentage = 42;
-	Config.DynamicConfig.PriorityWeightExponent = 7.0f;
+	Config.DynamicConfig.PriorityWeightFactor = 0.625f;
 	Config.DynamicConfig.EnableAdditionalGameplayProtection = false;
 	Config.DynamicConfig.GameplayQualityPaddingLossLower = 0.11f;
 	Config.DynamicConfig.GameplayQualityPaddingLossUpper = 0.22f;
@@ -564,7 +738,7 @@ bool FDLBWDynamicConfigAppliesEveryField::RunTest(const FString& Parameters)
 	UTEST_FALSE("Enforcement applied", Defined.EnableEnforceBandwidth);
 	UTEST_EQUAL("Bandwidth proportion applied", Defined.BandwidthProportionToUse, 0.375f);
 	UTEST_EQUAL("Rollout percentage applied", Defined.RolloutPercentage, 42);
-	UTEST_EQUAL("Priority weight exponent applied", Defined.PriorityWeightExponent, 7.0f);
+	UTEST_EQUAL("Priority weight factor applied", Defined.PriorityWeightFactor, 0.625f);
 	UTEST_FALSE("Additional gameplay protection applied", Defined.EnableAdditionalGameplayProtection);
 	UTEST_EQUAL("Packet loss lower threshold applied", Defined.GameplayQualityPaddingLossLower, 0.11f);
 	UTEST_EQUAL("Packet loss upper threshold applied", Defined.GameplayQualityPaddingLossUpper, 0.22f);

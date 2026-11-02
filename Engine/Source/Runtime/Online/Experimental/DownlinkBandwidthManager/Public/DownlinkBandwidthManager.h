@@ -120,9 +120,9 @@ namespace UE::BandwidthManager
 	struct FPriorityBucket
 	{
 		FPriorityBucket() {};
-		int32 BandwidthAllocationForPriorityBytes = 0;
-		int32 TotalMinimumBandwidthNeededBytes = 0;
-		uint8 NumberOfServicesAtPriority = 0;
+
+		TArray<FServiceHandleID> ServicesForThisPriorityBucket;
+		int32 BandwidthAllocatedForPriorityBucketBytes = 0; // Counted up as the bandwidth is allocated
 	};
 
 	// Conversion value for Kb to bytes
@@ -150,7 +150,7 @@ namespace UE::BandwidthManager
 	Field(bool, EnableEnforceBandwidth) \
 	Field(float, BandwidthProportionToUse) \
 	Field(int32, RolloutPercentage) \
-	Field(float, PriorityWeightExponent) \
+	Field(float, PriorityWeightFactor) \
 	Field(bool, EnableAdditionalGameplayProtection) \
 	Field(float, GameplayQualityPaddingLossLower) \
 	Field(float, GameplayQualityPaddingLossUpper) \
@@ -464,10 +464,7 @@ private:
 	void RecalculateCurrentBandwidthUsage();
 
 	// Source of Bandwidth Assignment
-	void DistributeBandwidth(int32 CurrentBandwidthBudgetInBytes);
-
-	// Called when services are altered to maintain PriorityBucketMapping
-	void GeneratePriorityBucketMap();
+	void CalculatePriorityBucketsAndDistributeBandwidth();
 
 	// Calculates the bandwidth limits for each Reactive Bucket
 	void UpdateReactiveRatingThresholds();
@@ -522,6 +519,9 @@ private:
 	// Writes the Reactive Gameplay Protection ratings, windows, and probe direction to their own debug display category
 	void LogReactiveGameplayProtection(bool bPrint);
 
+	// Sends the services, priority buckets and budget from the most recent distribution to their own debug display category
+	void PublishAllocationSnapshot();
+
 	// For each property in Overrides that is set, copy it over the one in DefinedConfig
 	void ApplyOverridesToDefinedConfig(const FBandwidthAllocatorDynamicConfig& Overrides);
 
@@ -550,6 +550,9 @@ private:
 
 	// The hard cap used for determining bandwidth distribution
 	int32 CapKbps = 0;
+
+	// The budget the most recent DistributeBandwidth shared between services, after the gameplay reserve and protection padding
+	int32 LastDistributionBudgetKbps = 0;
 
 	// The amount of bandwidth to reserve during gameplay
 	int32 ReservedGameplayBandwidthKbps = UE::BandwidthManager::DefaultReservedGameplayBandwidthKbps;
@@ -636,9 +639,6 @@ private:
 
 	// Timestamp of the last completed measurement (FPlatformTime::Seconds)
 	double LastMeasurementTimeSec = 0.0;
-
-	// Previous per-service bandwidth allocations (in Kbps), used to detect reallocations between ticks for telemetry
-	TMap<UE::BandwidthManager::FServiceHandleID, int32> PreviousAllocations;
 
 	// Used to protect bAvailableBandwidthChanged, LastMeasurementTimeSec and LastBandwidthMeasurementBps when set from a cvar callback (potentially off-game-thread)
 	mutable FTransactionallySafeCriticalSection BandwidthChangedMutex;
