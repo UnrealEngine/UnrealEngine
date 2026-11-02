@@ -3,6 +3,7 @@
 #include "SlateInspectorToolsetSnapshotRenderer.h"
 
 #include "SlateInspectorToolsetUMGResolver.h"
+#include "SlateInspectorToolsetWidgetTree.h"
 #include "WHRefCache.h"
 
 #include "Framework/Application/SlateApplication.h"
@@ -52,6 +53,8 @@ void FSlateInspectorToolsetSnapshotRenderer::EnsureMapsInitialized()
 	// Game viewport and UMG UserWidget roots, so PIE content is addressable by ref.
 	TypeToRole.Add(FName(TEXT("SViewport")),              TEXT("viewport"));
 	TypeToRole.Add(FName(TEXT("SObjectWidget")),          TEXT("umgwidget"));
+	// Graph editors, so a graph's background (to pan or clear the selection) and each node are addressable by ref.
+	TypeToRole.Add(FName(TEXT("SGraphPanel")),            TEXT("graph"));
 
 	// Template types use prefix matching (e.g., "SComboBox<" matches "SComboBox<TSharedPtr<FString>>").
 	TemplatePrefixToRole.Add(TPair<FString, FString>(TEXT("SComboBox<"),  TEXT("combobox")));
@@ -82,6 +85,8 @@ void FSlateInspectorToolsetSnapshotRenderer::EnsureMapsInitialized()
 	RoleToRefPrefix.Add(TEXT("progressbar"), TEXT("pb"));
 	RoleToRefPrefix.Add(TEXT("viewport"),    TEXT("vp"));
 	RoleToRefPrefix.Add(TEXT("umgwidget"),   TEXT("uw"));
+	RoleToRefPrefix.Add(TEXT("graph"),       TEXT("gr"));
+	RoleToRefPrefix.Add(TEXT("node"),        TEXT("n"));
 
 	// Structural containers to skip (promote children).
 	StructuralContainers.Add(FName(TEXT("SBox")));
@@ -173,6 +178,18 @@ FString FSlateInspectorToolsetSnapshotRenderer::Render(TSharedPtr<SWidget> Root,
 	return Output.ToString();
 }
 
+namespace UE::SlateInspectorToolset::Private
+{
+
+FChildren* GetChildrenToWalk(SWidget& Widget)
+{
+	// Only caching roots fall back. Other empty lists are empty on purpose, eg: SListPanel while its rows wait for a refresh.
+	FChildren* Children = Widget.GetChildren();
+	return Children->Num() == 0 && Widget.Advanced_IsInvalidationRoot() ? Widget.Debug_GetChildrenForReflector() : Children;
+}
+
+} // namespace UE::SlateInspectorToolset::Private
+
 void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 	FStringBuilderBase& Output,
 	TSharedRef<SWidget> Widget,
@@ -198,7 +215,7 @@ void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 	// Check if this is a structural container (skip but recurse children at same indent).
 	if (StructuralContainers.Contains(WidgetType))
 	{
-		FChildren* Children = Widget->GetChildren();
+		FChildren* Children = UE::SlateInspectorToolset::Private::GetChildrenToWalk(*Widget);
 		for (int32 ChildIndex = 0; ChildIndex < Children->Num(); ++ChildIndex)
 		{
 			RenderWidget(Output, Children->GetChildAt(ChildIndex), IndentLevel, CurrentDepth + 1, MaxDepth, bIncludeSourceLocations);
@@ -208,6 +225,18 @@ void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 
 	// Look up role for this widget type (handles both exact and template prefix match).
 	const FString* Role = FindRoleForType(WidgetType, TypeString);
+
+	// A graph panel holds only nodes, whatever their type is named (eg: SGraphNodeK2Default, SNiagaraGraphNode).
+	if (!Role)
+	{
+		static const FName GraphPanelType(TEXT("SGraphPanel"));
+		static const FString NodeRole(TEXT("node"));
+		const TSharedPtr<SWidget> Parent = Widget->GetParentWidget();
+		if (Parent.IsValid() && Parent->GetType() == GraphPanelType)
+		{
+			Role = &NodeRole;
+		}
+	}
 
 	// UMG back-reference: resolve metadata attached directly to this widget (no
 	// parent fallback, so exactly one annotation is emitted per UWidget). Carrying
@@ -220,7 +249,7 @@ void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 	// absorb the text child's label and don't recurse into it.
 	bool bAbsorbedTextChild = false;
 	FString AbsorbedText;
-	FChildren* Children = Widget->GetChildren();
+	FChildren* Children = UE::SlateInspectorToolset::Private::GetChildrenToWalk(*Widget);
 	if (Children->Num() == 1)
 	{
 		TSharedRef<SWidget> OnlyChild = Children->GetChildAt(0);
@@ -300,11 +329,10 @@ void FSlateInspectorToolsetSnapshotRenderer::RenderWidget(
 		Output.Append(*StateFlags);
 	}
 
-	// Geometry: absolute position (desktop space) and local size (widget space).
-	const FGeometry& Geometry = Widget->GetCachedGeometry();
-	const FVector2D AbsolutePosition = Geometry.GetAbsolutePosition();
-	const FVector2D LocalSize = Geometry.GetLocalSize();
-	Output.Appendf(TEXT(" [pos=%.0f,%.0f size=%.0f,%.0f]"), AbsolutePosition.X, AbsolutePosition.Y, LocalSize.X, LocalSize.Y);
+	// The on-screen bounds in desktop pixels, at any DPI scale. A rotated or flipped widget gets its axis-aligned bounds,
+	// where the transformed origin and size would give a corner and a negative size.
+	const FSlateRect Bounds = Widget->GetCachedGeometry().GetRenderBoundingRect();
+	Output.Appendf(TEXT(" [pos=%.0f,%.0f size=%.0f,%.0f]"), Bounds.Left, Bounds.Top, Bounds.GetSize().X, Bounds.GetSize().Y);
 
 	if (bIncludeSourceLocations)
 	{

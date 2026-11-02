@@ -6,6 +6,7 @@
 #include "SlateInspectorToolsetObserverManager.h"
 #include "SlateInspectorToolsetSnapshotRenderer.h"
 #include "SlateInspectorToolsetUMGResolver.h"
+#include "SlateInspectorToolsetWidgetTree.h"
 #include "WHRefCache.h"
 
 #include "Containers/Ticker.h"
@@ -2027,7 +2028,7 @@ bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Val
 			}
 
 			TArray<TSharedRef<SWidget>> Queue;
-			FChildren* WindowChildren = Window->GetChildren();
+			FChildren* WindowChildren = UE::SlateInspectorToolset::Private::GetChildrenToWalk(*Window);
 			for (int32 ChildIndex = 0; ChildIndex < WindowChildren->Num(); ++ChildIndex)
 			{
 				Queue.Add(WindowChildren->GetChildAt(ChildIndex));
@@ -2043,7 +2044,7 @@ bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Val
 					MatchingTextBlock = Current;
 					break;
 				}
-				FChildren* CurrentChildren = Current->GetChildren();
+				FChildren* CurrentChildren = UE::SlateInspectorToolset::Private::GetChildrenToWalk(*Current);
 				for (int32 ChildIndex = 0; ChildIndex < CurrentChildren->Num(); ++ChildIndex)
 				{
 					Queue.Add(CurrentChildren->GetChildAt(ChildIndex));
@@ -2444,7 +2445,7 @@ bool USlateInspectorToolset::WaitFor(const FString& Text, const FString& TextGon
 			}
 		}
 
-		FChildren* Children = Widget->GetChildren();
+		FChildren* Children = UE::SlateInspectorToolset::Private::GetChildrenToWalk(*Widget);
 		for (int32 Index = 0; Index < Children->Num(); ++Index)
 		{
 			Walk(Children->GetChildAt(Index));

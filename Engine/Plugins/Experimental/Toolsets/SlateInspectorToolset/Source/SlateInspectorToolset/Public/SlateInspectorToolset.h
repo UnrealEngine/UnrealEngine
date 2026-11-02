@@ -133,6 +133,8 @@ public:
 	 * to get deep coverage, then Snapshot that subtree to see its contents.
 	 * Refs discovered by a previous Snapshot remain usable. You do NOT need to
 	 * call Snapshot again before every action.
+	 * Each [pos=X,Y size=W,H] is the widget's on-screen bounds in desktop pixels, whatever the DPI scale or rotation,
+	 * the same space as the pointer and touch tools' screen positions and offsets.
 	 * @param Ref                      Subtree root ref. Empty = all windows.
 	 * @param MaxDepth                 Maximum depth (default 30); negative values count as 0.
 	 * @param bIncludeSourceLocations  Include [src=File:Line] widget creation tags (default false); true bypasses snapshot caches. */
