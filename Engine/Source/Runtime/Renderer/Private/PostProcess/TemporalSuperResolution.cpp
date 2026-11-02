@@ -981,6 +981,11 @@ class FTSRDecimateHistoryCS : public FTSRShader
 			return false;
 		}
 
+		if (PermutationVector.Get<FOutlineDim>() && !IsOutlineSupported(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return true;
 	}
 
@@ -1106,6 +1111,11 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 			return false;
 		}
 
+		if (PermutationVector.Get<FOutlineDim>() && !IsOutlineSupported(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return true;
 	}
 
@@ -1123,6 +1133,11 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 			Parameters,
 			PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>(),
 			OutEnvironment);
+
+		if (PermutationVector.Get<FOutlineDim>())
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+		}
 	}
 
 	static EShaderCompileJobPriority GetOverrideJobPriority()
@@ -1419,6 +1434,11 @@ class FTSRUpdateHistoryCS : public FTSRShader
 			return false;
 		}
 
+		if (PermutationVector.Get<FOutlineDim>() != 0 && !IsOutlineSupported(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return FTSRShader::ShouldCompilePermutation(Parameters);
 	}
 
@@ -1506,6 +1526,11 @@ class FTSRResolveHistoryCS : public FTSRShader
 		}
 
 		if (!FTSRShader::ShouldCompile32or16BitPermutation(Parameters.Platform, PermutationVector.Get<FTSRShader::F16BitVALUDim>()))
+		{
+			return false;
+		}
+
+		if (PermutationVector.Get<FOutlineDim>() != 0 && !IsOutlineSupported(Parameters.Platform))
 		{
 			return false;
 		}

@@ -89,7 +89,7 @@ TAutoConsoleVariable<float> CVarTSROutlineMovingSilhouetteThreshold(
 
 bool IsOutlineSupported(EShaderPlatform Platform)
 {
-	return SupportsTSR(Platform);
+	return SupportsTSR(Platform) && IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM6);
 }
 
 bool IsTSROutlineEnabled(const FViewInfo& View)
