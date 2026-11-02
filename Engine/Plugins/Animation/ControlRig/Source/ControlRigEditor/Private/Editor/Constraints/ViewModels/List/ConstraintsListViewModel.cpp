@@ -290,6 +290,12 @@ void FConstraintsListViewModel::RefreshList()
 	ConstraintsToSelect.Reset();
 }
 
+bool FConstraintsListViewModel::HasAnyConstraints() const
+{
+	UWorld* World = ConstraintsUtils::GetCurrentWorld();
+	return World && !FConstraintsManagerController::Get(World).GetAllConstraints().IsEmpty();
+}
+
 TArray<TSharedPtr<FConstraintListItem>> FConstraintsListViewModel::GetItemsToSelect() const
 {
 	TArray<TSharedPtr<FConstraintListItem>> ItemsToSelect;

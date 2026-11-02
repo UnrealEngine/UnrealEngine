@@ -7,6 +7,7 @@
 #include "Editor/Constraints/Commands/CommandTooltipUtils.h"
 #include "Editor/Constraints/Commands/ControlRigConstraintsCommands.h"
 #include "Editor/Constraints/ViewModels/ConstraintsViewModels.h"
+#include "Editor/Constraints/ViewModels/List/ConstraintsListViewModel.h"
 #include "Editor/Constraints/ViewModels/Visualization/ConstraintsVisualizationInteropViewModel.h"
 #include "Editor/Constraints/Views/List/SConstraintList.h"
 #include "EditMode/ControlRigEditModeSettings.h"
@@ -119,6 +120,10 @@ namespace UE::ControlRigEditor
 {
 void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraintsViewModels& InViewModels)
 {
+	ListViewModel = InViewModels.ListViewModel;
+	ListViewModel->OnListChanged().AddSP(this, &SConstraintsEdition::OnListChanged);
+	bHadAnyConstraints = ListViewModel->HasAnyConstraints();
+
 	ChildSlot
 	[
 		SNew(SSplitter)
@@ -132,19 +137,6 @@ void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraints
 		+SSplitter::Slot()
 		.Value_Lambda([]
 		{
-			return UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState.CreationFormHeightFraction;
-		})
-		.OnSlotResized_Lambda([](float InFraction)
-		{
-			UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState.CreationFormHeightFraction = InFraction;
-		})
-		[
-			SNew(SConstraintCreationForm, InViewModels.CreationViewModel, InViewModels.AutoModeViewModel, InViewModels.ActorPickingViewModel, InViewModels.DetailsViewModel)
-		]
-
-		+SSplitter::Slot()
-		.Value_Lambda([]
-		{
 			return UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState.ConstraintListHeightFraction;
 		})
 		.OnSlotResized_Lambda([](float InFraction)
@@ -155,6 +147,7 @@ void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraints
 		[
 			SAssignNew(ListArea, SExpandableArea)
 			.AreaTitle(LOCTEXT("ActiveConstraints", "Active Constraints"))
+			.InitiallyCollapsed(!bHadAnyConstraints)
 			.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryTop"))
 			.HeaderContent()
 			[
@@ -170,6 +163,19 @@ void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraints
 				]
 			]
 		]
+
+		+SSplitter::Slot()
+		.Value_Lambda([]
+		{
+			return UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState.CreationFormHeightFraction;
+		})
+		.OnSlotResized_Lambda([](float InFraction)
+		{
+			UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState.CreationFormHeightFraction = InFraction;
+		})
+		[
+			SNew(SConstraintCreationForm, InViewModels.CreationViewModel, InViewModels.AutoModeViewModel, InViewModels.ActorPickingViewModel, InViewModels.DetailsViewModel)
+		]
 	];
 }
 
@@ -178,6 +184,16 @@ void SConstraintsEdition::OnRequestShowListArea() const
 	if (!ListArea->IsExpanded())
 	{
 		ListArea->SetExpanded(true);
+	}
+}
+
+void SConstraintsEdition::OnListChanged()
+{
+	const bool bHasAnyConstraints = ListViewModel->HasAnyConstraints();
+	if (bHasAnyConstraints != bHadAnyConstraints)
+	{
+		bHadAnyConstraints = bHasAnyConstraints;
+		ListArea->SetExpanded(bHasAnyConstraints);
 	}
 }
 }
