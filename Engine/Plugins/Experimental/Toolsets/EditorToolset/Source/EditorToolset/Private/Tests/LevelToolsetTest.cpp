@@ -703,7 +703,7 @@ void FLevelToolsetSpec::Define()
 
 		if (!OriginalLevel.IsEmpty() && ULevelToolset::GetCurrentLevel() != OriginalLevel)
 		{
-			Les()->LoadLevel(OriginalLevel);
+			Les()->LoadLevel(OriginalLevel, ELevelEditorUnsavedChangesPolicy::Discard);
 		}
 	});
 
@@ -1625,6 +1625,75 @@ void FLevelToolsetSpec::Define()
 			TestEqual(TEXT("On B"), ULevelToolset::GetCurrentLevel(), PathB);
 			ULevelToolset::LoadLevel(PathA);
 			TestEqual(TEXT("Back on A"), ULevelToolset::GetCurrentLevel(), PathA);
+		});
+
+		// Not tracked in SpawnedActors: a strong reference to an actor of a world being closed would leak that world.
+		auto SpawnUnsavedActor = [this]()
+		{
+			AActor* Actor = Eas()->SpawnActorFromClass(AActor::StaticClass(), FVector::ZeroVector);
+			Actor->SetActorLabel(TEXT("LoadLevelUnsavedActor"));
+		};
+		auto HasUnsavedActor = [this]()
+		{
+			for (TActorIterator<AActor> It(EditorWorld()); It; ++It)
+			{
+				if (It->GetActorLabel() == TEXT("LoadLevelUnsavedActor"))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+		It(TEXT("LoadLevel refuses unsaved level changes by default and names them"), [this, SpawnUnsavedActor, HasUnsavedActor]()
+		{
+			const FString Path = Sandbox->Folder() + TEXT("/LoadLevelRefuse");
+			ULevelToolset::CreateLevel(Path);
+			SpawnUnsavedActor();
+			const FString Error = CaptureError([&]() { ULevelToolset::LoadLevel(Path); });
+			TestTrue(TEXT("Raises naming the level"), Error.Contains(Path));
+			TestTrue(TEXT("Unsaved actor is kept"), HasUnsavedActor());
+		});
+
+		It(TEXT("LoadLevel with Save saves unsaved level changes before loading"), [this, SpawnUnsavedActor, HasUnsavedActor]()
+		{
+			const FString Path = Sandbox->Folder() + TEXT("/LoadLevelSave");
+			const FString OtherPath = Sandbox->Folder() + TEXT("/LoadLevelSaveOther");
+			ULevelToolset::CreateLevel(OtherPath);
+			ULevelToolset::CreateLevel(Path);
+			SpawnUnsavedActor();
+			TestTrue(TEXT("Save doesn't raise"), CaptureError([&]() { ULevelToolset::LoadLevel(Path, ELevelEditorUnsavedChangesPolicy::Save); }).IsEmpty());
+			// Reopen from another level, so the actor can only come from what was saved
+			ULevelToolset::LoadLevel(OtherPath);
+			ULevelToolset::LoadLevel(Path);
+			TestTrue(TEXT("Saved actor is reloaded"), HasUnsavedActor());
+		});
+
+		It(TEXT("LoadLevel refuses, and can't save, unsaved changes of a level whose folder is not writable"), [this, SpawnUnsavedActor, HasUnsavedActor]()
+		{
+			const FString Path = Sandbox->Folder() + TEXT("/LoadLevelNotWritable");
+			ULevelToolset::CreateLevel(Path);
+			SpawnUnsavedActor();
+
+			static const FName DenyOwner(TEXT("LevelToolsetTest_LoadLevelNotWritable"));
+			TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(DenyOwner, Path);
+			ON_SCOPE_EXIT { WritableFolders->UnregisterOwner(DenyOwner); };
+
+			const FString FailError = CaptureError([&]() { ULevelToolset::LoadLevel(Path); });
+			TestTrue(TEXT("Fail raises naming the level"), FailError.Contains(Path));
+			const FString SaveError = CaptureError([&]() { ULevelToolset::LoadLevel(Path, ELevelEditorUnsavedChangesPolicy::Save); });
+			TestTrue(TEXT("Save raises because the folder isn't writable"), SaveError.Contains(TEXT("isn't writable")));
+			TestTrue(TEXT("Unsaved actor is kept"), HasUnsavedActor());
+		});
+
+		It(TEXT("LoadLevel with Discard loses unsaved level changes"), [this, SpawnUnsavedActor, HasUnsavedActor]()
+		{
+			const FString Path = Sandbox->Folder() + TEXT("/LoadLevelDiscard");
+			ULevelToolset::CreateLevel(Path);
+			SpawnUnsavedActor();
+			TestTrue(TEXT("Discard doesn't raise"), CaptureError([&]() { ULevelToolset::LoadLevel(Path, ELevelEditorUnsavedChangesPolicy::Discard); }).IsEmpty());
+			TestFalse(TEXT("Unsaved actor is gone"), HasUnsavedActor());
 		});
 
 		It(TEXT("LoadLevel raises for a nonexistent path"), [this]()
