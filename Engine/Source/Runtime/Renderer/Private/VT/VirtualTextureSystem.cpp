@@ -581,9 +581,9 @@ IAllocatedVirtualTexture* FVirtualTextureSystem::AllocateVirtualTexture(FRHIComm
 
 	// Check to see if we already have an allocated VT that matches this description
 	// This can happen often as multiple material instances will share the same textures
-	FAllocatedVirtualTexture*& AllocatedVT = AllocatedVTs.FindOrAdd(Desc);
-	if (AllocatedVT)
+	if (FAllocatedVirtualTexture* const* ExistingVT = AllocatedVTs.Find(Desc))
 	{
+		FAllocatedVirtualTexture* AllocatedVT = *ExistingVT;
 		const int32 PrevNumRefs = AllocatedVT->NumRefs++;
 		check(PrevNumRefs >= 0);
 		if (PrevNumRefs == 0)
@@ -650,7 +650,8 @@ IAllocatedVirtualTexture* FVirtualTextureSystem::AllocateVirtualTexture(FRHIComm
 		NumPhysicalGroups = Desc.NumTextureLayers;
 	}
 
-	AllocatedVT = new FAllocatedVirtualTexture(RHICmdList, this, Frame, Desc, ProducerForLayer, BlockWidthInTiles, BlockHeightInTiles, WidthInBlocks, HeightInBlocks, DepthInTiles);
+	FAllocatedVirtualTexture* AllocatedVT = new FAllocatedVirtualTexture(RHICmdList, this, Frame, Desc, ProducerForLayer, BlockWidthInTiles, BlockHeightInTiles, WidthInBlocks, HeightInBlocks, DepthInTiles);
+	AllocatedVTs.Add(Desc, AllocatedVT);
 	AllocatedVT->NumRefs = 1;
 	if (bAnyLayerProducerWantsPersistentHighestMip)
 	{
