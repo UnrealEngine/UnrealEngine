@@ -103,6 +103,71 @@ namespace Private
 		}
 	}
 
+	/** Every node a unit moves. */
+	void GatherUnitNodes(const FLayoutState& S, const FMoveUnit& Unit, TArray<int32>& Out)
+	{
+		TFunction<void(int32)> AddSubtree = [&S, &Out, &AddSubtree](int32 Node)
+		{
+			Out.Add(Node);
+			for (int32 EdgeIndex : S.OwnedInputEdges[Node])
+			{
+				AddSubtree(S.InputEdges[EdgeIndex].SourceNode);
+			}
+		};
+		switch (Unit.Kind)
+		{
+		case FMoveUnit::EKind::InputTree:
+			AddSubtree(Unit.Root);
+			break;
+		case FMoveUnit::EKind::InputColumns:
+			for (int32 EdgeIndex : S.OwnedInputEdges[Unit.Root])
+			{
+				AddSubtree(S.InputEdges[EdgeIndex].SourceNode);
+			}
+			break;
+		default:
+			Out.Add(Unit.Root);
+			break;
+		}
+	}
+
+	/**
+	 * How far down Unit must move to clear the nodes of Above that it meets, 0 when none meet.
+	 * The unit boxes are a first test only: a tree reaches far left of its root, so its box covers empty room.
+	 */
+	float ShiftBelowNodesOf(const FLayoutState& S, const FMoveUnit& Unit, const FMoveUnit& Above)
+	{
+		TArray<int32> Own;
+		TArray<int32> Others;
+		GatherUnitNodes(S, Unit, Own);
+		GatherUnitNodes(S, Above, Others);
+		float Shift = 0.f;
+		for (bool bMoved = true; bMoved; )
+		{
+			bMoved = false;
+			for (int32 OwnNode : Own)
+			{
+				FSlateRect OwnRect = RectWithBubble(S, OwnNode);
+				OwnRect.Top += Shift;
+				OwnRect.Bottom += Shift;
+				for (int32 OtherNode : Others)
+				{
+					const FSlateRect OtherRect = RectWithBubble(S, OtherNode);
+					if (Overlaps(OwnRect, OtherRect))
+					{
+						// Snapping can land a hair short of the node; a full step on keeps the search moving.
+						const float Needed = S.SnapUp(OtherRect.Bottom + S.P.StackGapY) - (OwnRect.Top - Shift);
+						Shift = Needed > Shift ? Needed : Shift + FMath::Max(S.P.GridSize, 1.f);
+						OwnRect.Top = RectWithBubble(S, OwnNode).Top + Shift;
+						OwnRect.Bottom = RectWithBubble(S, OwnNode).Bottom + Shift;
+						bMoved = true;
+					}
+				}
+			}
+		}
+		return Shift;
+	}
+
 	/** The inputs a consumer owns: one piece in stacked mode, one unit per input tree in expanded mode. */
 	void AddInputUnits(const FLayoutState& S, int32 Consumer, TArray<FMoveUnit>& Units)
 	{
@@ -119,6 +184,198 @@ namespace Private
 		{
 			Units.Add({ S.InputEdges[EdgeIndex].SourceNode, FMoveUnit::EKind::InputTree, EdgeIndex });
 		}
+	}
+
+	/** Defined with the exec chain layout. */
+	void GatherExecSubtreeNodes(const FLayoutState& S, int32 Node, TArray<int32>& Out);
+	float LaterChainShift(const FLayoutState& S, int32 Child, const TArray<int32>& PlacedNodes, bool bCountWires);
+
+	/**
+	 * The exec node a unit's inputs belong to, INDEX_NONE for a pure root or a reroute.
+	 * A shared input belongs to the topmost consumer whose pin it sits level with.
+	 */
+	int32 UnitConsumer(const FLayoutState& S, const FMoveUnit& Unit)
+	{
+		if (Unit.Kind == FMoveUnit::EKind::InputColumns)
+		{
+			return Unit.Root;
+		}
+		if (Unit.Kind != FMoveUnit::EKind::InputTree)
+		{
+			return INDEX_NONE;
+		}
+		if (Unit.ConsumerEdge != INDEX_NONE)
+		{
+			return S.InputEdges[Unit.ConsumerEdge].ConsumerNode;
+		}
+		int32 Topmost = INDEX_NONE;
+		float TopmostY = TNumericLimits<float>::Max();
+		for (int32 EdgeIndex : S.SharedInputEdges[Unit.Root])
+		{
+			const FInputEdge& Edge = S.InputEdges[EdgeIndex];
+			const float Y = S.PinY(Edge.ConsumerPin);
+			if (S.IsExecLike(Edge.ConsumerNode) && (Y < TopmostY - 0.5f || (Y < TopmostY + 0.5f && S.Node(Edge.ConsumerNode).Guid < S.Node(Topmost).Guid)))
+			{
+				Topmost = Edge.ConsumerNode;
+				TopmostY = Y;
+			}
+		}
+		return Topmost;
+	}
+
+	/** The row an exec wire runs along into its target, across the input columns between the two nodes. */
+	FSlateRect ExecWireRow(const FLayoutState& S, const FExecEdge& Edge)
+	{
+		const float Y = S.PinY(Edge.TargetPin);
+		return FSlateRect(FMath::Min(S.PinX(Edge.SourcePin), S.PinX(Edge.TargetPin)), Y - WireClearance, FMath::Max(S.PinX(Edge.SourcePin), S.PinX(Edge.TargetPin)), Y + WireClearance);
+	}
+
+	/** Position of a chain root among the tree children of its exec parent, INDEX_NONE if it is not one. */
+	int32 ChainOrder(const FLayoutState& S, int32 Parent, int32 Chain)
+	{
+		const TArray<int32>& ChildEdges = S.ExecChildEdges[Parent];
+		for (int32 i = 0; i < ChildEdges.Num(); ++i)
+		{
+			if (S.ExecEdges[ChildEdges[i]].TargetNode == Chain)
+			{
+				return i;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/**
+	 * The chain a collision with an exec node moves: the later output of a Sequence or Branch holding Obstacle.
+	 * INDEX_NONE when the obstacle sits in no such chain, so the input tree moves instead.
+	 */
+	int32 LaterSiblingChain(const FLayoutState& S, int32 Consumer, int32 Obstacle)
+	{
+		if (!S.P.bLayoutExecChains || Consumer == INDEX_NONE || !S.IsExecLike(Consumer) || !S.IsExecLike(Obstacle))
+		{
+			return INDEX_NONE;
+		}
+		const int32 NumNodes = S.Snapshot.Nodes.Num();
+		// The consumer and its exec ancestors, the consumer first.
+		TArray<int32> Path;
+		for (int32 Node = Consumer; Node != INDEX_NONE && Path.Num() <= NumNodes; Node = S.ExecParent[Node])
+		{
+			Path.Add(Node);
+		}
+		int32 Chain = Obstacle;
+		for (int32 Depth = 0; Chain != INDEX_NONE && Depth < NumNodes; ++Depth)
+		{
+			const int32 Parent = S.ExecParent[Chain];
+			const int32 ParentAt = Path.Find(Parent);
+			if (ParentAt != INDEX_NONE)
+			{
+				// The obstacle is the consumer's own chain or one of its ancestors.
+				if (ParentAt == 0 || Path.Contains(Chain))
+				{
+					return INDEX_NONE;
+				}
+				const int32 ObstacleOrder = ChainOrder(S, Parent, Chain);
+				const int32 ConsumerOrder = ChainOrder(S, Parent, Path[ParentAt - 1]);
+				return (ObstacleOrder != INDEX_NONE && ConsumerOrder != INDEX_NONE && ObstacleOrder > ConsumerOrder) ? Chain : INDEX_NONE;
+			}
+			Chain = Parent;
+		}
+		return INDEX_NONE;
+	}
+
+	/**
+	 * Moves a chain and every later chain under the same exec node down by Dy, so their order holds.
+	 * Returns false, moving nothing, when a node of them cannot move or would land on a node that stays put.
+	 */
+	bool MoveChainsDown(FLayoutState& S, int32 Chain, float Dy)
+	{
+		const int32 Parent = S.ExecParent[Chain];
+		const TArray<int32>& ChildEdges = S.ExecChildEdges[Parent];
+		TArray<int32> Roots;
+		TArray<int32> Moved;
+		for (int32 i = ChainOrder(S, Parent, Chain); i < ChildEdges.Num(); ++i)
+		{
+			Roots.Add(S.ExecEdges[ChildEdges[i]].TargetNode);
+			GatherExecSubtreeNodes(S, Roots.Last(), Moved);
+		}
+		for (int32 Node : Moved)
+		{
+			if (!S.IsMovable(Node))
+			{
+				return false;
+			}
+		}
+		const bool bBlocksStayPut = S.Snapshot.bSelectionScope || !S.P.bStackEventBlocks;
+		for (int32 Node : Moved)
+		{
+			FSlateRect Landing = RectWithBubble(S, Node);
+			Landing.Top += Dy;
+			Landing.Bottom += Dy;
+			for (int32 Other = 0; Other < S.Snapshot.Nodes.Num(); ++Other)
+			{
+				const EFormatNodeKind Kind = S.Node(Other).Kind;
+				const bool bStaysPut = S.Frozen[Other] || S.BlockOf[Other] == INDEX_NONE || (bBlocksStayPut && S.BlockOf[Other] != S.BlockOf[Node]);
+				if (Kind != EFormatNodeKind::Comment && Kind != EFormatNodeKind::Knot && bStaysPut && !Moved.Contains(Other) && Overlaps(Landing, RectWithBubble(S, Other)))
+				{
+					return false;
+				}
+			}
+		}
+		TSet<int32> MovedKnots;
+		for (int32 Root : Roots)
+		{
+			S.TranslateExecSubtree(Root, FVector2f(0.f, Dy), MovedKnots);
+		}
+		// The reroutes planned where exec wires merge sit on their target's pin row and follow the target.
+		for (FNewMergeKnot& Merge : S.NewMergeKnots)
+		{
+			if (Moved.Contains(S.Pin(Merge.TargetPin).OwnerNode))
+			{
+				Merge.Pos.Y += Dy;
+			}
+		}
+		for (int32 Node = 0; Node < S.Snapshot.Nodes.Num(); ++Node)
+		{
+			if (S.Node(Node).Kind != EFormatNodeKind::Knot || !S.IsMergeKnot(Node) || !S.IsMovable(Node) || MovedKnots.Contains(Node))
+			{
+				continue;
+			}
+			bool bFollowsTarget = false;
+			for (int32 PinIndex : S.Node(Node).Pins)
+			{
+				for (int32 Linked : S.Pin(PinIndex).LinkedTo)
+				{
+					bFollowsTarget |= S.Pin(PinIndex).bOutput && Moved.Contains(S.Pin(Linked).OwnerNode);
+				}
+			}
+			if (bFollowsTarget)
+			{
+				S.TranslateNode(Node, FVector2f(0.f, Dy));
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Moves each later output of a Sequence or Branch below the chains before it, exec wire rows included.
+	 * This keeps the exec lines top to bottom without crossings. Returns true when a chain moved.
+	 */
+	bool SeparateChainsUnder(FLayoutState& S, int32 Node)
+	{
+		constexpr float MinShift = 0.5f;
+		bool bMoved = false;
+		TArray<int32> Placed;
+		for (int32 i = 0; i < S.ExecChildEdges[Node].Num(); ++i)
+		{
+			const int32 Child = S.ExecEdges[S.ExecChildEdges[Node][i]].TargetNode;
+			bMoved |= SeparateChainsUnder(S, Child);
+			if (i > 0)
+			{
+				const float Shift = LaterChainShift(S, Child, Placed, true);
+				bMoved |= Shift > MinShift && MoveChainsDown(S, Child, S.SnapUp(Shift));
+			}
+			GatherExecSubtreeNodes(S, Child, Placed);
+		}
+		return bMoved;
 	}
 
 	void ResolveBlock(FLayoutState& S, const FFormatBlock& Block)
@@ -172,12 +429,13 @@ namespace Private
 				Obstacles.Add(Node);
 			}
 		}
+		constexpr int32 MaxPasses = 10;
 		if (Units.IsEmpty())
 		{
+			// Only moved input trees can push a chain into another; the exec chain layout already cleared boxes and rows.
 			return;
 		}
 
-		constexpr int32 MaxPasses = 10;
 		for (int32 Pass = 0; Pass < MaxPasses; ++Pass)
 		{
 			// Top-most unit first, by the bounds that move, so pushes only ever cascade downward.
@@ -199,25 +457,56 @@ namespace Private
 					const FSlateRect Other = RectWithBubble(S, Obstacle);
 					if (Overlaps(Bounds, Other))
 					{
+						// An input tree that runs into a later output stays by its consumer;
+						// the later chain moves down instead.
+						const int32 LaterChain = LaterSiblingChain(S, UnitConsumer(S, Units[i]), Obstacle);
+						if (LaterChain != INDEX_NONE && MoveChainsDown(S, LaterChain, S.SnapUp(Bounds.Bottom + S.P.BranchGapY) - Other.Top))
+						{
+							bMoved = true;
+							continue;
+						}
 						const float Dy = S.SnapUp(Other.Bottom + S.P.StackGapY) - Bounds.Top;
 						MoveUnit(S, Units[i], FVector2f(0.f, Dy));
 						Bounds = UnitBounds(S, Units[i]);
 						bMoved = true;
+					}
+				}
+				// The exec wire into a later output's chain runs along its row across these columns;
+				// the chain moves down until the row clears the tree, as for a node in the way.
+				const int32 Consumer = UnitConsumer(S, Units[i]);
+				if (Consumer != INDEX_NONE)
+				{
+					for (const FExecEdge& Edge : S.ExecEdges)
+					{
+						if (Edge.bLoop || !Edge.bTreeEdge || S.BlockOf[Edge.SourceNode] != S.BlockOf[Block.Root] || !Overlaps(Bounds, ExecWireRow(S, Edge)))
+						{
+							continue;
+						}
+						const int32 LaterChain = LaterSiblingChain(S, Consumer, Edge.TargetNode);
+						const float Dy = S.SnapUp(Bounds.Bottom + S.P.BranchGapY) - RectWithBubble(S, Edge.TargetNode).Top;
+						if (LaterChain != INDEX_NONE && Dy > 0.f && MoveChainsDown(S, LaterChain, Dy))
+						{
+							bMoved = true;
+						}
 					}
 				}
 				for (int32 j = 0; j < i; ++j)
 				{
-					const FSlateRect Other = UnitBounds(S, Units[j]);
-					if (Overlaps(Bounds, Other))
+					if (Overlaps(Bounds, UnitBounds(S, Units[j])))
 					{
-						const float Dy = S.SnapUp(Other.Bottom + S.P.StackGapY) - Bounds.Top;
-						MoveUnit(S, Units[i], FVector2f(0.f, Dy));
-						Bounds = UnitBounds(S, Units[i]);
-						bMoved = true;
+						const float Dy = ShiftBelowNodesOf(S, Units[i], Units[j]);
+						if (Dy > 0.f)
+						{
+							MoveUnit(S, Units[i], FVector2f(0.f, Dy));
+							Bounds = UnitBounds(S, Units[i]);
+							bMoved = true;
+						}
 					}
 				}
 			}
-			if (!bMoved)
+			// With the input trees at rest, the later chains are checked against earlier ones again,
+			// since a chain that moved down can now sit across the rows of an earlier chain's wires.
+			if (!bMoved && !(S.P.bLayoutExecChains && S.IsExecLike(Block.Root) && SeparateChainsUnder(S, Block.Root)))
 			{
 				return;
 			}

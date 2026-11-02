@@ -2,6 +2,7 @@
 
 #include "FormatterLayoutState.h"
 #include "BlueprintGraphFormatterSettings.h"
+#include "GraphEditorSettings.h"
 
 FFormatParams FFormatParams::FromSettings(const UBlueprintGraphFormatterSettings& Settings)
 {
@@ -27,6 +28,18 @@ FFormatParams FFormatParams::FromSettings(const UBlueprintGraphFormatterSettings
 	P.bStackEventBlocks = Settings.bStackEventBlocks;
 	P.bSortEventsByCategory = Settings.bSortEventsByCategory;
 	P.bRouteWires = Settings.bRouteWiresWithReroutes;
+	P.MaxRerouteSpanNodes = FMath::Max(0, Settings.MaxRerouteSpanNodes);
+	if (const UGraphEditorSettings* EditorSettings = GetDefault<UGraphEditorSettings>())
+	{
+		P.Spline.ForwardRangeX = EditorSettings->ForwardSplineHorizontalDeltaRange;
+		P.Spline.ForwardRangeY = EditorSettings->ForwardSplineVerticalDeltaRange;
+		P.Spline.BackwardRangeX = EditorSettings->BackwardSplineHorizontalDeltaRange;
+		P.Spline.BackwardRangeY = EditorSettings->BackwardSplineVerticalDeltaRange;
+		P.Spline.ForwardFromX = FVector2f(EditorSettings->ForwardSplineTangentFromHorizontalDelta);
+		P.Spline.ForwardFromY = FVector2f(EditorSettings->ForwardSplineTangentFromVerticalDelta);
+		P.Spline.BackwardFromX = FVector2f(EditorSettings->BackwardSplineTangentFromHorizontalDelta);
+		P.Spline.BackwardFromY = FVector2f(EditorSettings->BackwardSplineTangentFromVerticalDelta);
+	}
 	return P;
 }
 
@@ -147,6 +160,18 @@ FSlateRect FLayoutState::Union(const FSlateRect& A, const FSlateRect& B)
 	return FSlateRect(
 		FMath::Min(A.Left, B.Left), FMath::Min(A.Top, B.Top),
 		FMath::Max(A.Right, B.Right), FMath::Max(A.Bottom, B.Bottom));
+}
+
+bool FLayoutState::HasSharedDataInput(int32 Consumer) const
+{
+	for (const FInputEdge& Edge : InputEdges)
+	{
+		if (Edge.ConsumerNode == Consumer && !SharedInputEdges[Edge.SourceNode].IsEmpty())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 FSlateRect FLayoutState::InputSubtreeBounds(int32 NodeIndex) const

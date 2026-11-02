@@ -98,12 +98,42 @@ namespace Private
 		TArray<int32> Nodes;
 		/** Nodes are hard: a wire through one is a defect. Reroutes and claimed rows are soft: avoided when possible. */
 		TArray<bool> Hard;
+		/** Footprints of the reroutes already planned. They are soft obstacles, but no new reroute may overlap one. */
+		TArray<FSlateRect> Knots;
 
 		void Add(const FSlateRect& Rect, int32 Node, bool bHard)
 		{
 			Rects.Add(Rect);
 			Nodes.Add(Node);
 			Hard.Add(bHard);
+		}
+
+		void AddKnot(const FSlateRect& Rect)
+		{
+			Add(Rect, INDEX_NONE, false);
+			Knots.Add(Rect);
+		}
+
+		bool OverlapsKnot(const FSlateRect& R) const
+		{
+			return Knots.ContainsByPredicate([&R](const FSlateRect& Other)
+			{
+				return FSlateRect::DoRectanglesIntersect(Other, R);
+			});
+		}
+
+		/** Distinct real nodes whose box (without wire clearance) meets R, not counting those in Ignore. */
+		int32 CountNodesIn(const FSlateRect& R, const TSet<int32>& Ignore) const
+		{
+			TSet<int32> Seen;
+			for (int32 i = 0; i < Rects.Num(); ++i)
+			{
+				if (Hard[i] && Nodes[i] != INDEX_NONE && !Ignore.Contains(Nodes[i]) && FSlateRect::DoRectanglesIntersect(Rects[i].ExtendBy(FMargin(-WireClearance)), R))
+				{
+					Seen.Add(Nodes[i]);
+				}
+			}
+			return Seen.Num();
 		}
 
 		/** Returns the index into Rects of the first obstacle the path crosses, INDEX_NONE when clear. */
@@ -164,6 +194,25 @@ namespace Private
 		SplinePolyline(From, To, Poly);
 		OutBlocker = Obstacles.FirstBlocker(Poly, Ignore, bHardOnly);
 		return OutBlocker == INDEX_NONE;
+	}
+
+	/** True when the cubic the editor draws between the pins stays clear of the obstacles, using its own tangents. */
+	bool DrawnCurveClear(const FLayoutState& S, const FVector2f& From, const FVector2f& To, const FObstacleSet& Obstacles, const TSet<int32>& Ignore)
+	{
+		const FVector2f Tangent = S.P.Spline.Tangent(From, To);
+		constexpr int32 Steps = 48;
+		TArray<FVector2f> Curve;
+		for (int32 Step = 0; Step <= Steps; ++Step)
+		{
+			const float T = static_cast<float>(Step) / Steps;
+			const float T2 = T * T;
+			const float T3 = T2 * T;
+			const float StartWeight = 2.f * T3 - 3.f * T2 + 1.f;
+			const float EndWeight = 3.f * T2 - 2.f * T3;
+			const float TangentWeight = T3 - 2.f * T2 + T + T3 - T2;
+			Curve.Add(StartWeight * From + EndWeight * To + TangentWeight * Tangent);
+		}
+		return Obstacles.FirstBlocker(Curve, Ignore, false) == INDEX_NONE;
 	}
 
 	int32 KnotPin(const FLayoutState& S, int32 Knot, bool bOutput)
@@ -348,7 +397,7 @@ namespace Private
 	 * column with a riser into the pin, and no reroute for a last target that sits on the row itself. Returns false
 	 * when any segment crosses an obstacle.
 	 */
-	bool PlanBus(const FLayoutState& S, const FVector2f& From, int32 SourceNode, const TArray<FTarget>& Targets, float Row, float FirstColumn,
+	bool PlanBus(const FLayoutState& S, const FVector2f& From, int32 SourceNode, const TSet<int32>& NetNodes, const TArray<FTarget>& Targets, float Row, float FirstColumn,
 		const FObstacleSet& Obstacles, bool bHardOnly, TArray<FPlannedKnot>& OutPlan)
 	{
 		OutPlan.Reset();
@@ -369,11 +418,35 @@ namespace Private
 				return FSlateRect::DoRectanglesIntersect(KnotRectAt(S, Planned.Center), Rect);
 			});
 		};
+		// A run of reroutes spans the real nodes in its columns; the wire's own source and consumers do not count.
+		// More than the allowed number leaves the wire for the caller to report, as does a reroute overlapping another.
+		auto SpansFewEnoughNodes = [&S, &From, &Targets, &Obstacles, &OutPlan, &NetNodes]()
+		{
+			float Left = TNumericLimits<float>::Max();
+			float Right = -TNumericLimits<float>::Max();
+			float Top = From.Y;
+			float Bottom = From.Y;
+			for (const FPlannedKnot& Planned : OutPlan)
+			{
+				Left = FMath::Min(Left, Planned.Center.X);
+				Right = FMath::Max(Right, Planned.Center.X);
+				Top = FMath::Min(Top, Planned.Center.Y);
+				Bottom = FMath::Max(Bottom, Planned.Center.Y);
+			}
+			for (const FTarget& Target : Targets)
+			{
+				Top = FMath::Min(Top, Target.To.Y);
+				Bottom = FMath::Max(Bottom, Target.To.Y);
+			}
+			// A single reroute has a zero-width run, and the nodes in its column between the rows still count:
+			// the wire drops past them.
+			return OutPlan.IsEmpty() || Obstacles.CountNodesIn(FSlateRect(Left, Top, Right, Bottom), NetNodes) <= S.P.MaxRerouteSpanNodes;
+		};
 		if (bDrop && Targets[0].Column > FirstColumn + 0.5f)
 		{
 			FPlannedKnot Drop;
 			Drop.Center = FVector2f(FirstColumn, Row);
-			if (!HopClear(Cursor, Drop.Center, Obstacles, CursorIgnore, bHardOnly, Unused) || Obstacles.Overlaps(KnotRectAt(S, Drop.Center), IgnoreSource, bHardOnly))
+			if (!HopClear(Cursor, Drop.Center, Obstacles, CursorIgnore, bHardOnly, Unused) || Obstacles.Overlaps(KnotRectAt(S, Drop.Center), IgnoreSource, bHardOnly) || Obstacles.OverlapsKnot(KnotRectAt(S, Drop.Center)))
 			{
 				return false;
 			}
@@ -402,13 +475,14 @@ namespace Private
 					return false;
 				}
 				OutPlan[PreviousKnot].TargetPins.Add(Targets[i].Pin);
-				return true;
+				return SpansFewEnoughNodes();
 			}
 
 			FPlannedKnot Knot;
 			Knot.Center = FVector2f(Column, Row);
 			Knot.Parent = PreviousKnot;
-			if (!HopClear(Cursor, Knot.Center, Obstacles, CursorIgnore, bHardOnly, Unused) || Obstacles.Overlaps(KnotRectAt(S, Knot.Center), IgnoreSource, bHardOnly) || OverlapsPlannedKnot(Knot.Center))
+			if (!HopClear(Cursor, Knot.Center, Obstacles, CursorIgnore, bHardOnly, Unused) || Obstacles.Overlaps(KnotRectAt(S, Knot.Center), IgnoreSource, bHardOnly)
+				|| Obstacles.OverlapsKnot(KnotRectAt(S, Knot.Center)) || OverlapsPlannedKnot(Knot.Center))
 			{
 				return false;
 			}
@@ -427,11 +501,11 @@ namespace Private
 			CursorIgnore.Reset();
 			i = End;
 		}
-		return !OutPlan.IsEmpty();
+		return !OutPlan.IsEmpty() && SpansFewEnoughNodes();
 	}
 
 	/** Candidate bus rows in the order they are tried. */
-	void BusRowCandidates(const FLayoutState& S, const FVector2f& From, const TArray<FTarget>& Targets, TArray<float>& OutRows)
+	void BusRowCandidates(const FLayoutState& S, const FVector2f& From, int32 SourceNode, const TArray<FTarget>& Targets, const FObstacleSet& Obstacles, TArray<float>& OutRows)
 	{
 		OutRows.Reset();
 		auto AddRow = [&OutRows](float Row)
@@ -454,7 +528,37 @@ namespace Private
 		// Then scan down from the source: the first clear row under the nodes in the way. A target row a little
 		// further down is tried first so that target gets a straight entry.
 		const float Start = S.SnapUp(From.Y);
-		for (int32 Step = 0; Step < MaxBusRows; ++Step)
+		// The scan ends just below the nodes in the wire's own columns and rows, followed down through nodes
+		// stacked under them, so a detour never runs under chains the wire has nothing to do with.
+		float MaxX = From.X;
+		float MinY = From.Y;
+		float Lowest = From.Y;
+		TSet<int32> OwnNodes;
+		OwnNodes.Add(SourceNode);
+		for (const FTarget& Target : Targets)
+		{
+			MaxX = FMath::Max(MaxX, Target.To.X);
+			MinY = FMath::Min(MinY, Target.To.Y);
+			Lowest = FMath::Max(Lowest, Target.To.Y);
+			OwnNodes.Add(Target.Node);
+		}
+		for (bool bGrew = true; bGrew; )
+		{
+			bGrew = false;
+			for (int32 i = 0; i < Obstacles.Rects.Num(); ++i)
+			{
+				const FSlateRect& Rect = Obstacles.Rects[i];
+				if (Obstacles.Hard[i] && !OwnNodes.Contains(Obstacles.Nodes[i]) && Rect.Right > From.X && Rect.Left < MaxX
+					&& Rect.Bottom > Lowest && Rect.Top < Lowest + 2.f * S.P.GridSize)
+				{
+					Lowest = Rect.Bottom;
+					bGrew = true;
+				}
+			}
+		}
+		// The hard-only attempt ignores reroute footprints, so rows past the last node are enough for every net.
+		const int32 LastStep = FMath::Clamp(FMath::CeilToInt((Lowest - Start) / S.P.GridSize) + 2, 0, MaxBusRows - 1);
+		for (int32 Step = 0; Step <= LastStep; ++Step)
 		{
 			const float Row = Start + Step * S.P.GridSize;
 			for (const FTarget& Target : Targets)
@@ -559,7 +663,7 @@ namespace Private
 		const float RowHalf = FMath::Max(0.f, S.P.GridSize * 0.5f - WireClearance);
 		for (const FPlannedKnot& Knot : Plan)
 		{
-			Obstacles.Add(KnotRectAt(S, Knot.Center), INDEX_NONE, false);
+			Obstacles.AddKnot(KnotRectAt(S, Knot.Center));
 			if (Knot.Parent != INDEX_NONE)
 			{
 				const FVector2f& A = Plan[Knot.Parent].Center;
@@ -575,7 +679,20 @@ namespace Private
 		const FVector2f From(S.PinX(Net.SourcePin), S.PinY(Net.SourcePin));
 		// Reroute columns sit far enough from the end nodes that a knot never touches them.
 		const float ColumnMargin = KnotColumnMargin(S);
-		const float FirstColumn = S.SnapUp(From.X + ColumnMargin);
+		float FirstColumn = S.SnapUp(From.X + ColumnMargin);
+		// Exec outputs of a Sequence or Branch drop in nested columns: the lowest pin nearest the node,
+		// each pin above it one step right. The first output runs level and takes none.
+		if (Net.bExec && S.P.bLayoutExecChains)
+		{
+			const TArray<int32>& ChildEdges = S.ExecChildEdges[SourceNode];
+			for (int32 i = 1; i < ChildEdges.Num(); ++i)
+			{
+				if (S.ExecEdges[ChildEdges[i]].SourcePin == Net.SourcePin)
+				{
+					FirstColumn += (ChildEdges.Num() - 1 - i) * KnotColumnStep(S);
+				}
+			}
+		}
 
 		// A target too close for a reroute column keeps its direct wire: no column fits between the pins, so there is
 		// no path to plan, and the exec layout holds elbow room wherever a bend is wanted. An exec wire on the source
@@ -595,12 +712,14 @@ namespace Private
 			TSet<int32> Ignore;
 			Ignore.Add(SourceNode);
 			Ignore.Add(Target.Node);
-			int32 Unused = INDEX_NONE;
 			const bool bLevel = FMath::Abs(Target.To.Y - From.Y) < 0.5f;
 			const bool bClose = Target.Column < FirstColumn - 0.5f;
+			// A data wire with no node or reroute in front of it runs direct; a reroute is added only where one is in the way
+			// (WIRE-002, WIRE-004).
+			const bool bDataClear = !Net.bExec && Target.To.X >= From.X - 0.5f && DrawnCurveClear(S, From, Target.To, Obstacles, Ignore);
 			// Every level exec wire stays direct, inside a block and between blocks alike: an exec row is never bent
 			// around a node, whichever pass placed that node.
-			if (bClose || (bLevel && (Net.bExec || HopClear(From, Target.To, Obstacles, Ignore, true, Unused))))
+			if (bClose || (bLevel && Net.bExec) || bDataClear)
 			{
 				Direct.Add(TargetPin);
 			}
@@ -617,15 +736,21 @@ namespace Private
 		TArray<FPlannedKnot> Plan;
 		if (!Routed.IsEmpty())
 		{
+			TSet<int32> NetNodes;
+			NetNodes.Add(SourceNode);
+			for (int32 TargetPin : Net.TargetPins)
+			{
+				NetNodes.Add(S.Pin(TargetPin).OwnerNode);
+			}
 			TArray<float> Rows;
-			BusRowCandidates(S, From, Routed, Rows);
+			BusRowCandidates(S, From, SourceNode, Routed, Obstacles, Rows);
 			bool bPlanned = false;
 			// Rows and reroutes claimed by earlier nets are avoided when possible, never a reason to give up.
 			for (int32 Attempt = 0; Attempt < 2 && !bPlanned; ++Attempt)
 			{
 				for (float Row : Rows)
 				{
-					if (PlanBus(S, From, SourceNode, Routed, Row, FirstColumn, Obstacles, Attempt == 1, Plan))
+					if (PlanBus(S, From, SourceNode, NetNodes, Routed, Row, FirstColumn, Obstacles, Attempt == 1, Plan))
 					{
 						bPlanned = true;
 						break;
@@ -761,7 +886,9 @@ void RouteWiresAroundNodes(FLayoutState& S, EWireRouteScope Scope)
 				// invisible to planning: they are rebuilt or matched against the plan, never routed around.
 				if (!S.IsDisposable(NodeIndex))
 				{
-					Set.Add(S.Rect(NodeIndex).ExtendBy(FMargin(WireClearance)), NodeIndex, false);
+					const FSlateRect KnotRect = S.Rect(NodeIndex).ExtendBy(FMargin(WireClearance));
+					Set.Add(KnotRect, NodeIndex, false);
+					Set.Knots.Add(KnotRect);
 				}
 				continue;
 			}
@@ -776,12 +903,12 @@ void RouteWiresAroundNodes(FLayoutState& S, EWireRouteScope Scope)
 		{
 			for (const FNewRerouteKnot& Knot : Reroute.Knots)
 			{
-				Set.Add(KnotRectAt(S, S.KnotCenterOf(Knot.Pos)), INDEX_NONE, false);
+				Set.AddKnot(KnotRectAt(S, S.KnotCenterOf(Knot.Pos)));
 			}
 		}
 		for (const FNewMergeKnot& Merge : S.NewMergeKnots)
 		{
-			Set.Add(KnotRectAt(S, S.KnotCenterOf(Merge.Pos)), INDEX_NONE, false);
+			Set.AddKnot(KnotRectAt(S, S.KnotCenterOf(Merge.Pos)));
 		}
 	};
 	FObstacleSet SharedObstacles;

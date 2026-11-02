@@ -147,10 +147,15 @@ namespace Private
 			return;
 		}
 
-		// Wires arriving from elsewhere (the exec wire, data from nodes this tree does not own) run across the
-		// input area; the tree stays just below the lowest such row, and an input already clear of it keeps a straight wire.
-		float FloorY = -TNumericLimits<float>::Max();
-		bool bHasFloor = false;
+		// Wires arriving from elsewhere (the exec wire, data from nodes this tree does not own) run across the input area.
+		// With routing on, an input stays just below the lowest such row above its own pin; rows below it are routed around.
+		struct FForeignRow
+		{
+			float PinY;
+			float Floor;
+			bool bExec;
+		};
+		TArray<FForeignRow> ForeignRows;
 		for (int32 PinIndex : S.Node(Consumer).Pins)
 		{
 			const FFormatPin& Pin = S.Pin(PinIndex);
@@ -183,8 +188,7 @@ namespace Private
 				{
 					Below = FMath::Max(Below, S.Snapshot.KnotSize.Y - S.Snapshot.KnotPinOffset.Y + WireClearance);
 				}
-				FloorY = FMath::Max(FloorY, S.PinY(PinIndex) + Below);
-				bHasFloor = true;
+				ForeignRows.Add({ S.PinY(PinIndex), S.PinY(PinIndex) + Below, Pin.bExec });
 			}
 		}
 
@@ -210,9 +214,12 @@ namespace Private
 			// subtree and below the floor, with room for a comment box of its own, title bar included, in both cases.
 			const float Headroom = CommentHeadroom(S, Source, Consumer);
 			float MinTop = j > 0 ? S.SnapUp(PreviousBottom + Footroom + S.P.StackGapY) + Headroom : -TNumericLimits<float>::Max();
-			if (bHasFloor)
+			for (const FForeignRow& Foreign : ForeignRows)
 			{
-				MinTop = FMath::Max(MinTop, FloorY + Headroom);
+				if (!S.P.bRouteWires || Foreign.bExec || Foreign.PinY < S.PinY(Edge.ConsumerPin) - 0.5f)
+				{
+					MinTop = FMath::Max(MinTop, Foreign.Floor + Headroom);
+				}
 			}
 			const float SubtreeTop = S.InputSubtreeBounds(Source).Top;
 			if (SubtreeTop < MinTop)
@@ -298,7 +305,7 @@ namespace Private
 
 		LayoutInputsOf(S, Node);
 
-		const float X = S.SnapDown(MinConsumerX - S.P.InputGapX - S.Node(Node).Size.X);
+		const float X = S.SnapDown(MinConsumerX - SharedInputGapX(S) - S.Node(Node).Size.X);
 		S.TranslateInputSubtree(Node, FVector2f(X, Y) - S.Pos[Node]);
 	}
 
@@ -383,7 +390,7 @@ namespace Private
 				{
 					continue;
 				}
-				const float Left = S.Pos[Consumer].X - S.P.InputGapX - InputChainWidth(S, Shared);
+				const float Left = S.Pos[Consumer].X - SharedInputGapX(S) - InputChainWidth(S, Shared);
 				Reach = FMath::Max(Reach, S.Pos[ExecNode].X - Left);
 			}
 		}

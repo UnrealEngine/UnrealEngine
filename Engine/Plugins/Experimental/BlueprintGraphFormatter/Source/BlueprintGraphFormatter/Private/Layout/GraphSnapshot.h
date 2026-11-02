@@ -92,6 +92,28 @@ struct FFormatNode
 	FString DebugTitle;
 };
 
+/** The graph editor's spline tangent settings, which shape every wire it draws. Defaults match the engine's. */
+struct FSplineTangentSettings
+{
+	float ForwardRangeX = 1000.f;
+	float ForwardRangeY = 1000.f;
+	float BackwardRangeX = 200.f;
+	float BackwardRangeY = 200.f;
+	FVector2f ForwardFromX = FVector2f(1.f, 0.f);
+	FVector2f ForwardFromY = FVector2f(1.f, 0.f);
+	FVector2f BackwardFromX = FVector2f(2.f, 0.f);
+	FVector2f BackwardFromY = FVector2f(1.5f, 0.f);
+
+	FVector2f Tangent(const FVector2f& Start, const FVector2f& End) const
+	{
+		const FVector2f Delta = End - Start;
+		const bool bForward = Delta.X >= 0.f;
+		const float TensionX = FMath::Min(FMath::Abs(Delta.X), bForward ? ForwardRangeX : BackwardRangeX);
+		const float TensionY = FMath::Min(FMath::Abs(Delta.Y), bForward ? ForwardRangeY : BackwardRangeY);
+		return bForward ? TensionX * ForwardFromX + TensionY * ForwardFromY : TensionX * BackwardFromX + TensionY * BackwardFromY;
+	}
+};
+
 struct FGraphSnapshot
 {
 	TArray<FFormatNode> Nodes;
@@ -146,6 +168,9 @@ struct FFormatParams
 	bool bStackEventBlocks = true;
 	bool bSortEventsByCategory = true;
 	bool bRouteWires = true;
+	/** The most nodes one run of planned reroutes may span horizontally. */
+	int32 MaxRerouteSpanNodes = 2;
+	FSplineTangentSettings Spline;
 
 	static FFormatParams FromSettings(const UBlueprintGraphFormatterSettings& Settings);
 };

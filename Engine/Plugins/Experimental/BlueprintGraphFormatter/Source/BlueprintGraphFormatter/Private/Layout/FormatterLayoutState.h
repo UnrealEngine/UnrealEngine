@@ -153,9 +153,11 @@ struct FLayoutState
 		const FFormatNode& N = Snapshot.Nodes[Comment];
 		return (N.bBubbleVisible || P.bShowCommentBubbles) ? N.BubbleHeight : 0.f;
 	}
+	/** True when a shared pure node feeds one of this node's data inputs. */
+	bool HasSharedDataInput(int32 Consumer) const;
 	/**
-	 * Stacked mode everywhere, and in expanded mode the last node of an exec chain: its getters hang below it
-	 * instead of widening a chain that ends there.
+	 * Stacked mode everywhere, and in expanded mode the last node of an exec chain, so its getters hang below it.
+	 * A last node that a shared node also feeds keeps its getters level with their pins instead.
 	 */
 	bool UsesStackedInputs(int32 Consumer) const
 	{
@@ -163,7 +165,7 @@ struct FLayoutState
 		{
 			return true;
 		}
-		return IsExecLike(Consumer) && ExecParent[Consumer] != INDEX_NONE && ExecChildEdges[Consumer].IsEmpty();
+		return IsExecLike(Consumer) && ExecParent[Consumer] != INDEX_NONE && ExecChildEdges[Consumer].IsEmpty() && !HasSharedDataInput(Consumer);
 	}
 
 	// Subtree helpers
@@ -221,6 +223,29 @@ namespace BlueprintGraphFormatter
 	inline float KnotColumnMargin(const FLayoutState& S)
 	{
 		return FMath::Max(S.Snapshot.KnotPinOffset.X, S.Snapshot.KnotSize.X - S.Snapshot.KnotPinOffset.X) + 2.f * WireClearance;
+	}
+	/**
+	 * How far the editor's wire between two pins far apart vertically swings right of the straight line.
+	 * Its tangent runs along the rows, so the swing is up to 0.096 of the clamped vertical delta (1000).
+	 * Invariant: the swing is calibrated to the engine default spline tangents the layout is validated against.
+	 * Custom Graph Editor spline settings change the real swing, so the column spacing assumes those defaults.
+	 */
+	constexpr float ExecDropSwing = 96.f;
+	/**
+	 * Gap between a shared node and the node it sits left of.
+	 * It is as wide as an exec wire bend so a reroute column fits for wires that go on past the node.
+	 */
+	inline float SharedInputGapX(const FLayoutState& S)
+	{
+		return S.P.bRouteWires ? FMath::Max(S.P.InputGapX, ExecElbowGap(S)) : S.P.InputGapX;
+	}
+	/**
+	 * How far apart the first reroute columns of one node's exec outputs sit, the lowest pin nearest the node.
+	 * It holds twice the drop swing because the editor's wire dips left of its reroute column on arrival.
+	 */
+	inline float KnotColumnStep(const FLayoutState& S)
+	{
+		return S.Snapshot.KnotSize.X + 2.f * WireClearance + ExecDropSwing * 2.f;
 	}
 
 	void DiscoverBlocks(FLayoutState& S);

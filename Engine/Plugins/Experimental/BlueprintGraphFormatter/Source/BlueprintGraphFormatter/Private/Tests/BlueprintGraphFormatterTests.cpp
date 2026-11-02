@@ -1566,4 +1566,1663 @@ bool FBlueprintGraphFormatterPinWireOrderTest::RunTest(const FString& Parameters
 // widgets off screen and needs a running Slate application, while these tests feed the layout a fake geometry
 // provider. A fake that answers differently on alternate calls would only test the fake.
 
+namespace
+{
+	/** Nodes of the Secondary Text block of an UpdateFonts event, for the checks that name one. */
+	struct FSecondaryTextGraph
+	{
+		int32 Sequence = INDEX_NONE;
+		int32 IsValid = INDEX_NONE;
+		int32 Get = INDEX_NONE;
+		int32 Branch = INDEX_NONE;
+		int32 SetFontA = INDEX_NONE;
+		int32 SetFontB = INDEX_NONE;
+		int32 SetFontC = INDEX_NONE;
+		int32 MobileA = INDEX_NONE;
+		int32 MobileB = INDEX_NONE;
+		int32 MobileC = INDEX_NONE;
+		int32 SetTransform = INDEX_NONE;
+		int32 SharedTokens = INDEX_NONE;
+		int32 HeaderFont = INDEX_NONE;
+		/** The last Select of the multiplier chain, feeding both MobileA and MobileB. */
+		int32 MultiplierSelect = INDEX_NONE;
+		/** The Text Transform Policy Override getter, feeding SetTransform. */
+		int32 PolicyGetter = INDEX_NONE;
+		/** With split boxes: the Not Equal (Enum) that also reads PolicyGetter and feeds the Branch. */
+		int32 PolicyCompare = INDEX_NONE;
+		/** With split boxes: the Select under Header Font and the enum literal under it, which also feed a Set Font directly. */
+		int32 HeaderSelect = INDEX_NONE;
+		int32 HeaderLiteral = INDEX_NONE;
+		/** With split boxes: the box around the Is Valid chain and the box around the GET chain. */
+		int32 AddSupportBox = INDEX_NONE;
+		int32 SecondaryBox = INDEX_NONE;
+	};
+
+	/**
+	 * The Secondary Text block: a Sequence with an Is Valid chain, a GET row and a Branch row, inputs scattered.
+	 * The shared self Text getter is left out. With bSplitBoxes it gets the editor graph's two comment boxes.
+	 */
+	void BuildSecondaryTextGraph(FSyntheticGraphBuilder& G, FSecondaryTextGraph& N, bool bSplitBoxes = false)
+	{
+		// The editor measures a reroute before the first press, so the plan is made with that size.
+		G.Snapshot.KnotSize = FVector2f(16.f, 16.f);
+		G.Snapshot.KnotPinOffset = G.Snapshot.KnotSize * 0.5f;
+		TArray<int32> All;
+		auto Exec = [&G, &All](float X, float Y, int32 ExecOuts, int32 DataIns, const TCHAR* Title, EFormatNodeKind Kind = EFormatNodeKind::Exec)
+		{
+			const int32 Node = G.AddExecNode(FVector2f(X, Y), ExecOuts, DataIns, 0, Title, Kind);
+			All.Add(Node);
+			return Node;
+		};
+		auto Pure = [&G, &All](float X, float Y, int32 DataIns, const TCHAR* Title)
+		{
+			const int32 Node = G.AddPureNode(FVector2f(X, Y), DataIns, Title);
+			All.Add(Node);
+			return Node;
+		};
+
+		const int32 Entry = Exec(0.f, 100.f, 1, 0, TEXT("UpdateFonts"), EFormatNodeKind::Entry);
+		N.Sequence = Exec(130.f, 100.f, 3, 0, TEXT("Sequence"));
+		N.IsValid = Exec(390.f, 100.f, 2, 1, TEXT("Is Valid"));
+		N.SetFontA = Exec(1200.f, 95.f, 1, 2, TEXT("Set Font"));
+		N.MobileA = Exec(1950.f, 95.f, 1, 2, TEXT("Set Mobile Font Size Multiplier"));
+		N.SetFontB = Exec(1200.f, 210.f, 1, 2, TEXT("Set Font"));
+		N.MobileB = Exec(1950.f, 210.f, 1, 2, TEXT("Set Mobile Font Size Multiplier"));
+		N.Get = Exec(390.f, 200.f, 2, 0, TEXT("GET"));
+		N.SetFontC = Exec(750.f, 185.f, 1, 2, TEXT("Set Font"));
+		N.MobileC = Exec(1000.f, 185.f, 1, 2, TEXT("Set Mobile Font Size Multiplier"));
+		N.Branch = Exec(390.f, 470.f, 2, 1, TEXT("Branch"));
+		N.SetTransform = Exec(620.f, 450.f, 1, 2, TEXT("Set Transform Policy"));
+		G.Snapshot.Nodes[Entry].EventCategory = EEventCategory::Gameplay;
+		G.LinkExec(Entry, 0, N.Sequence);
+		G.LinkExec(N.Sequence, 0, N.IsValid);
+		G.LinkExec(N.Sequence, 1, N.Get);
+		G.LinkExec(N.Sequence, 2, N.Branch);
+		G.LinkExec(N.IsValid, 0, N.SetFontA);
+		G.LinkExec(N.SetFontA, 0, N.MobileA);
+		G.LinkExec(N.IsValid, 1, N.SetFontB);
+		G.LinkExec(N.SetFontB, 0, N.MobileB);
+		G.LinkExec(N.Get, 0, N.SetFontC);
+		G.LinkExec(N.SetFontC, 0, N.MobileC);
+		G.LinkExec(N.Branch, 0, N.SetTransform);
+
+		// Shared Tokens feeds Is Valid and Header Font at Size Of, which feeds both top Set Font nodes.
+		const int32 FirstOfAddSupport = All.Num();
+		N.SharedTokens = Pure(300.f, 130.f, 0, TEXT("Shared Tokens"));
+		N.HeaderFont = Pure(1050.f, 150.f, 2, TEXT("Header Font at Size Of"));
+		G.LinkData(N.SharedTokens, N.IsValid, 0);
+		G.LinkData(N.SharedTokens, N.HeaderFont, 0);
+		G.LinkData(N.HeaderFont, N.SetFontA, 1);
+		G.LinkData(N.HeaderFont, N.SetFontB, 1);
+
+		// Two Selects pick the primary font by button size; the last one sets the size source.
+		const int32 PrimarySmall = Pure(700.f, 170.f, 0, TEXT("Small Primary Font"));
+		const int32 PrimaryMedium = Pure(700.f, 210.f, 0, TEXT("Medium Primary Font"));
+		const int32 PrimaryLarge = Pure(800.f, 260.f, 0, TEXT("Large Primary Font"));
+		const int32 ButtonSizeP1 = Pure(600.f, 300.f, 0, TEXT("Button Size"));
+		const int32 LiteralP1 = Pure(550.f, 350.f, 0, TEXT("Literal enum Medium"));
+		const int32 CompareP1 = Pure(700.f, 320.f, 2, TEXT("=="));
+		const int32 SelectP1 = Pure(800.f, 180.f, 3, TEXT("Select"));
+		const int32 ButtonSizeP2 = Pure(700.f, 400.f, 0, TEXT("Button Size"));
+		const int32 LiteralP2 = Pure(650.f, 430.f, 0, TEXT("Literal enum Large"));
+		const int32 CompareP2 = Pure(850.f, 330.f, 2, TEXT("=="));
+		const int32 SelectP2 = Pure(950.f, 250.f, 3, TEXT("Select"));
+		G.LinkData(ButtonSizeP1, CompareP1, 0);
+		G.LinkData(LiteralP1, CompareP1, 1);
+		G.LinkData(PrimarySmall, SelectP1, 0);
+		G.LinkData(PrimaryMedium, SelectP1, 1);
+		G.LinkData(CompareP1, SelectP1, 2);
+		G.LinkData(ButtonSizeP2, CompareP2, 0);
+		G.LinkData(LiteralP2, CompareP2, 1);
+		G.LinkData(SelectP1, SelectP2, 0);
+		G.LinkData(PrimaryLarge, SelectP2, 1);
+		G.LinkData(CompareP2, SelectP2, 2);
+		G.LinkData(SelectP2, N.HeaderFont, 1);
+		N.HeaderSelect = SelectP2;
+		N.HeaderLiteral = LiteralP2;
+		if (bSplitBoxes)
+		{
+			G.LinkData(SelectP2, N.SetFontB, 0);
+		}
+
+		// The multiplier chain sits below the second row and feeds the Set Mobile Font Size Multiplier of both top rows.
+		const int32 MultiplierSmall = Pure(1500.f, 300.f, 0, TEXT("Mobile Font Size Multiplier Small"));
+		const int32 MultiplierMedium = Pure(1500.f, 340.f, 0, TEXT("Mobile Font Size Multiplier Medium"));
+		const int32 ButtonSizeM1 = Pure(1450.f, 400.f, 0, TEXT("Button Size"));
+		const int32 LiteralM1 = Pure(1400.f, 430.f, 0, TEXT("Literal enum Medium"));
+		const int32 CompareM1 = Pure(1550.f, 380.f, 2, TEXT("=="));
+		const int32 SelectM1 = Pure(1700.f, 280.f, 3, TEXT("Select"));
+		const int32 MultiplierLarge = Pure(1600.f, 500.f, 0, TEXT("Mobile Font Size Multiplier Large"));
+		const int32 ButtonSizeM2 = Pure(1550.f, 560.f, 0, TEXT("Button Size"));
+		const int32 LiteralM2 = Pure(1500.f, 590.f, 0, TEXT("Literal enum Large"));
+		const int32 CompareM2 = Pure(1650.f, 550.f, 2, TEXT("=="));
+		N.MultiplierSelect = Pure(1900.f, 330.f, 3, TEXT("Select"));
+		G.LinkData(ButtonSizeM1, CompareM1, 0);
+		G.LinkData(LiteralM1, CompareM1, 1);
+		G.LinkData(MultiplierSmall, SelectM1, 0);
+		G.LinkData(MultiplierMedium, SelectM1, 1);
+		G.LinkData(CompareM1, SelectM1, 2);
+		G.LinkData(ButtonSizeM2, CompareM2, 0);
+		G.LinkData(LiteralM2, CompareM2, 1);
+		G.LinkData(SelectM1, N.MultiplierSelect, 0);
+		G.LinkData(MultiplierLarge, N.MultiplierSelect, 1);
+		G.LinkData(CompareM2, N.MultiplierSelect, 2);
+		G.LinkData(N.MultiplierSelect, N.MobileA, 1);
+		G.LinkData(N.MultiplierSelect, N.MobileB, 1);
+
+		// The GET row: a font Select for its Set Font and a multiplier Select for its Set Mobile Font Size Multiplier.
+		const int32 FirstOfSecondary = All.Num();
+		const int32 SecondaryLarge = Pure(400.f, 520.f, 0, TEXT("Large Secondary Font"));
+		const int32 SecondaryMedium = Pure(400.f, 560.f, 0, TEXT("Medium Secondary Font"));
+		const int32 SecondarySmall = Pure(400.f, 600.f, 0, TEXT("Small Secondary Font"));
+		const int32 ButtonSizeS = Pure(400.f, 640.f, 0, TEXT("Button Size"));
+		const int32 SelectSecondary = Pure(600.f, 540.f, 4, TEXT("Select"));
+		G.LinkData(SecondaryLarge, SelectSecondary, 0);
+		G.LinkData(SecondaryMedium, SelectSecondary, 1);
+		G.LinkData(SecondarySmall, SelectSecondary, 2);
+		G.LinkData(ButtonSizeS, SelectSecondary, 3);
+		G.LinkData(SelectSecondary, N.SetFontC, 1);
+		const int32 MultiplierSecondaryLarge = Pure(900.f, 700.f, 0, TEXT("Mobile Font Size Multiplier Secondary Large"));
+		const int32 MultiplierSecondarySmall = Pure(900.f, 740.f, 0, TEXT("Mobile Font Size Multiplier Secondary Small"));
+		const int32 ButtonSizeSM = Pure(900.f, 780.f, 0, TEXT("Button Size"));
+		const int32 SelectSM1 = Pure(1100.f, 720.f, 3, TEXT("Select"));
+		const int32 MultiplierSecondaryOverride = Pure(1100.f, 820.f, 0, TEXT("Mobile Font Size Multiplier Secondary Override"));
+		const int32 OverrideDefaultMultiplier = Pure(1100.f, 860.f, 0, TEXT("Override Default Mobile Font Size Multiplier"));
+		const int32 SelectSM2 = Pure(1300.f, 760.f, 3, TEXT("Select"));
+		G.LinkData(MultiplierSecondaryLarge, SelectSM1, 0);
+		G.LinkData(MultiplierSecondarySmall, SelectSM1, 1);
+		G.LinkData(ButtonSizeSM, SelectSM1, 2);
+		G.LinkData(SelectSM1, SelectSM2, 0);
+		G.LinkData(MultiplierSecondaryOverride, SelectSM2, 1);
+		G.LinkData(OverrideDefaultMultiplier, SelectSM2, 2);
+		G.LinkData(SelectSM2, N.MobileC, 1);
+
+		const int32 EndOfSecondary = All.Num();
+
+		// The Branch condition and the policy getter, which the editor leaves at the very bottom.
+		N.PolicyGetter = Pure(400.f, 1500.f, 0, TEXT("Text Transform Policy Override"));
+		if (bSplitBoxes)
+		{
+			// The getter also feeds a Not Equal (Enum) whose result is the Branch condition.
+			N.PolicyCompare = Pure(150.f, 540.f, 2, TEXT("Not Equal (Enum)"));
+			G.LinkData(N.PolicyGetter, N.PolicyCompare, 0);
+			G.LinkData(N.PolicyCompare, N.Branch, 0);
+		}
+		else
+		{
+			const int32 OverrideDefaultPolicy = Pure(150.f, 540.f, 0, TEXT("Override Default Text Transform Policy"));
+			G.LinkData(OverrideDefaultPolicy, N.Branch, 0);
+		}
+		G.LinkData(N.PolicyGetter, N.SetTransform, 1);
+
+		if (!bSplitBoxes)
+		{
+			G.AddComment(FVector2f(-50.f, -100.f), FVector2f(2600.f, 1800.f), All);
+			return;
+		}
+		// Each box starts small and away from every node, so only the nodes it names are inside it.
+		TArray<int32> AddSupport = { N.IsValid, N.SetFontA, N.MobileA, N.SetFontB, N.MobileB };
+		TArray<int32> Secondary = { N.Get, N.SetFontC, N.MobileC };
+		for (int32 i = FirstOfAddSupport; i < FirstOfSecondary; ++i)
+		{
+			AddSupport.Add(All[i]);
+		}
+		for (int32 i = FirstOfSecondary; i < EndOfSecondary; ++i)
+		{
+			Secondary.Add(All[i]);
+		}
+		N.AddSupportBox = G.AddComment(FVector2f(-300.f, -300.f), FVector2f(64.f, 64.f), AddSupport);
+		N.SecondaryBox = G.AddComment(FVector2f(-300.f, 2400.f), FVector2f(64.f, 64.f), Secondary);
+	}
+
+	/** One link drawn as a straight line between two pin centers; a reroute splits a wire into several. */
+	struct FWireSegment
+	{
+		int32 FromPin = INDEX_NONE;
+		int32 ToPin = INDEX_NONE;
+		bool bExec = false;
+		FVector2f A = FVector2f::ZeroVector;
+		FVector2f B = FVector2f::ZeroVector;
+	};
+
+	/** A node a wire can pass behind: placed, and not a comment box, a reroute or an unread node. */
+	bool IsRealNode(const FFormatNode& Node)
+	{
+		const bool bKind = Node.Kind == EFormatNodeKind::Entry || Node.Kind == EFormatNodeKind::Exec || Node.Kind == EFormatNodeKind::Pure;
+		return bKind && Node.Size.X > 0.f;
+	}
+
+	TArray<FWireSegment> WireSegments(const FSyntheticGraphBuilder& G)
+	{
+		TArray<FWireSegment> Segments;
+		for (int32 PinIndex = 0; PinIndex < G.Snapshot.Pins.Num(); ++PinIndex)
+		{
+			const FFormatPin& Pin = G.Snapshot.Pins[PinIndex];
+			if (!Pin.bOutput)
+			{
+				continue;
+			}
+			for (int32 Linked : Pin.LinkedTo)
+			{
+				FWireSegment Segment;
+				Segment.FromPin = PinIndex;
+				Segment.ToPin = Linked;
+				Segment.bExec = Pin.bExec;
+				Segment.A = G.PinPos(PinIndex);
+				Segment.B = G.PinPos(Linked);
+				Segments.Add(Segment);
+			}
+		}
+		return Segments;
+	}
+
+	float Orientation(const FVector2f& Origin, const FVector2f& A, const FVector2f& B)
+	{
+		return (A.X - Origin.X) * (B.Y - Origin.Y) - (A.Y - Origin.Y) * (B.X - Origin.X);
+	}
+
+	/** True when two wires cross each other. Wires that meet at a shared end, a reroute or a pin, only join. */
+	bool WiresCross(const FWireSegment& P, const FWireSegment& Q)
+	{
+		constexpr float JoinTolerance = 0.5f;
+		if (P.A.Equals(Q.A, JoinTolerance) || P.A.Equals(Q.B, JoinTolerance) || P.B.Equals(Q.A, JoinTolerance) || P.B.Equals(Q.B, JoinTolerance))
+		{
+			return false;
+		}
+		const float D1 = Orientation(P.A, P.B, Q.A);
+		const float D2 = Orientation(P.A, P.B, Q.B);
+		const float D3 = Orientation(Q.A, Q.B, P.A);
+		const float D4 = Orientation(Q.A, Q.B, P.B);
+		return ((D1 > 0.f && D2 < 0.f) || (D1 < 0.f && D2 > 0.f)) && ((D3 > 0.f && D4 < 0.f) || (D3 < 0.f && D4 > 0.f));
+	}
+
+	/** True when the segment runs through the rectangle's interior (Liang-Barsky); touching an edge does not count. */
+	bool SegmentThroughRect(const FVector2f& A, const FVector2f& B, const FSlateRect& Rect)
+	{
+		const FVector2f Delta = B - A;
+		const float Direction[4] = { -Delta.X, Delta.X, -Delta.Y, Delta.Y };
+		const float Distance[4] = { A.X - Rect.Left, Rect.Right - A.X, A.Y - Rect.Top, Rect.Bottom - A.Y };
+		float Enter = 0.f;
+		float Leave = 1.f;
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			if (FMath::IsNearlyZero(Direction[Side]))
+			{
+				if (Distance[Side] < 0.f)
+				{
+					return false;
+				}
+				continue;
+			}
+			const float T = Distance[Side] / Direction[Side];
+			if (Direction[Side] < 0.f)
+			{
+				if (T > Leave)
+				{
+					return false;
+				}
+				Enter = FMath::Max(Enter, T);
+			}
+			else
+			{
+				if (T < Enter)
+				{
+					return false;
+				}
+				Leave = FMath::Min(Leave, T);
+			}
+		}
+		return Enter < Leave;
+	}
+
+	/** Wires of one kind that run behind a node they do not start or end at; every one is reported. */
+	int32 CountWiresThroughNodes(FAutomationTestBase& Test, const TCHAR* Label, const FSyntheticGraphBuilder& G, bool bExec)
+	{
+		constexpr float Inset = 2.f;
+		int32 Count = 0;
+		for (const FWireSegment& Wire : WireSegments(G))
+		{
+			if (Wire.bExec != bExec)
+			{
+				continue;
+			}
+			const int32 FromOwner = G.Snapshot.Pins[Wire.FromPin].OwnerNode;
+			const int32 ToOwner = G.Snapshot.Pins[Wire.ToPin].OwnerNode;
+			for (int32 NodeIndex = 0; NodeIndex < G.Snapshot.Nodes.Num(); ++NodeIndex)
+			{
+				if (NodeIndex == FromOwner || NodeIndex == ToOwner || !IsRealNode(G.Snapshot.Nodes[NodeIndex]))
+				{
+					continue;
+				}
+				const FSlateRect Rect = G.RectOf(NodeIndex);
+				const FSlateRect Inner(Rect.Left + Inset, Rect.Top + Inset, Rect.Right - Inset, Rect.Bottom - Inset);
+				if (SegmentThroughRect(Wire.A, Wire.B, Inner))
+				{
+					++Count;
+					Test.AddError(FString::Printf(TEXT("%s: %s wire from '%s' to '%s' runs behind '%s'"), Label, bExec ? TEXT("exec") : TEXT("data"),
+						*G.Snapshot.Nodes[FromOwner].DebugTitle, *G.Snapshot.Nodes[ToOwner].DebugTitle, *G.Snapshot.Nodes[NodeIndex].DebugTitle));
+				}
+			}
+		}
+		return Count;
+	}
+
+	/** Points of every wire into a data input pin, source output first, one path per link, reroutes included. */
+	TArray<TArray<FVector2f>> DataPathsInto(const FSyntheticGraphBuilder& G, int32 ConsumerPin)
+	{
+		TArray<TArray<FVector2f>> Paths;
+		for (int32 Linked : G.Snapshot.Pins[ConsumerPin].LinkedTo)
+		{
+			TArray<FVector2f> Path;
+			Path.Add(G.PinPos(ConsumerPin));
+			int32 Cursor = Linked;
+			for (int32 Depth = 0; Depth <= G.Snapshot.Nodes.Num(); ++Depth)
+			{
+				Path.Insert(G.PinPos(Cursor), 0);
+				const int32 Owner = G.Snapshot.Pins[Cursor].OwnerNode;
+				if (G.Snapshot.Nodes[Owner].Kind != EFormatNodeKind::Knot)
+				{
+					break;
+				}
+				int32 Upstream = INDEX_NONE;
+				for (int32 KnotPin : G.Snapshot.Nodes[Owner].Pins)
+				{
+					if (!G.Snapshot.Pins[KnotPin].bOutput && !G.Snapshot.Pins[KnotPin].LinkedTo.IsEmpty())
+					{
+						Upstream = G.Snapshot.Pins[KnotPin].LinkedTo[0];
+					}
+				}
+				if (Upstream == INDEX_NONE)
+				{
+					break;
+				}
+				Cursor = Upstream;
+			}
+			Paths.Add(MoveTemp(Path));
+		}
+		return Paths;
+	}
+
+	/**
+	 * A wire takes the shortest straight path: it only moves right and stays in the band between
+	 * its source row and its input row.
+	 */
+	bool IsShortestStraightPath(const TArray<FVector2f>& Path)
+	{
+		constexpr float Tolerance = 1.f;
+		const float MinY = FMath::Min(Path[0].Y, Path.Last().Y) - Tolerance;
+		const float MaxY = FMath::Max(Path[0].Y, Path.Last().Y) + Tolerance;
+		for (int32 i = 0; i < Path.Num(); ++i)
+		{
+			if (Path[i].Y < MinY || Path[i].Y > MaxY || (i > 0 && Path[i].X < Path[i - 1].X - Tolerance))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	int32 CountDataWiresNotShortest(FAutomationTestBase& Test, const TCHAR* Label, const FSyntheticGraphBuilder& G)
+	{
+		int32 Count = 0;
+		for (int32 PinIndex = 0; PinIndex < G.Snapshot.Pins.Num(); ++PinIndex)
+		{
+			const FFormatPin& Pin = G.Snapshot.Pins[PinIndex];
+			if (Pin.bOutput || Pin.bExec || !IsRealNode(G.Snapshot.Nodes[Pin.OwnerNode]))
+			{
+				continue;
+			}
+			for (const TArray<FVector2f>& Path : DataPathsInto(G, PinIndex))
+			{
+				if (!IsShortestStraightPath(Path))
+				{
+					++Count;
+					Test.AddError(FString::Printf(TEXT("%s: the wire into '%s' from %s to %s is not a shortest straight path (%d points)"), Label,
+						*G.Snapshot.Nodes[Pin.OwnerNode].DebugTitle, *Path[0].ToString(), *Path.Last().ToString(), Path.Num()));
+				}
+			}
+		}
+		return Count;
+	}
+
+	/** The reroutes of one wire tree: every reroute reachable from another through reroute-to-reroute links. */
+	TArray<TArray<int32>> RerouteRuns(const FSyntheticGraphBuilder& G)
+	{
+		TArray<TArray<int32>> Runs;
+		TSet<int32> Seen;
+		for (int32 Start = 0; Start < G.Snapshot.Nodes.Num(); ++Start)
+		{
+			if (G.Snapshot.Nodes[Start].Kind != EFormatNodeKind::Knot || G.Snapshot.Nodes[Start].Size.X <= 0.f || Seen.Contains(Start))
+			{
+				continue;
+			}
+			TArray<int32>& Chain = Runs.AddDefaulted_GetRef();
+			TArray<int32> Pending = { Start };
+			Seen.Add(Start);
+			while (!Pending.IsEmpty())
+			{
+				const int32 Knot = Pending.Pop();
+				Chain.Add(Knot);
+				for (int32 PinIndex : G.Snapshot.Nodes[Knot].Pins)
+				{
+					for (int32 Linked : G.Snapshot.Pins[PinIndex].LinkedTo)
+					{
+						const int32 Owner = G.Snapshot.Pins[Linked].OwnerNode;
+						if (G.Snapshot.Nodes[Owner].Kind == EFormatNodeKind::Knot && !Seen.Contains(Owner))
+						{
+							Seen.Add(Owner);
+							Pending.Add(Owner);
+						}
+					}
+				}
+			}
+		}
+		return Runs;
+	}
+
+	/**
+	 * Reroutes overlap neither each other nor a node, and a run spans at most MaxSpanNodes real nodes,
+	 * not counting the source and consumers the wire joins itself.
+	 */
+	void CheckReroutes(FAutomationTestBase& Test, const TCHAR* Label, const FSyntheticGraphBuilder& G, int32 MaxSpanNodes)
+	{
+		auto Overlaps = [](const FSlateRect& A, const FSlateRect& B)
+		{
+			return A.Left < B.Right && B.Left < A.Right && A.Top < B.Bottom && B.Top < A.Bottom;
+		};
+		const TArray<TArray<int32>> Runs = RerouteRuns(G);
+		for (int32 RunIndex = 0; RunIndex < Runs.Num(); ++RunIndex)
+		{
+			const TArray<int32>& Chain = Runs[RunIndex];
+			for (int32 i = 0; i < Chain.Num(); ++i)
+			{
+				for (int32 j = i + 1; j < Chain.Num(); ++j)
+				{
+					Test.TestFalse(*FString::Printf(TEXT("%s: reroutes of run %d do not overlap"), Label, RunIndex), Overlaps(G.RectOf(Chain[i]), G.RectOf(Chain[j])));
+				}
+				for (int32 j = RunIndex + 1; j < Runs.Num(); ++j)
+				{
+					for (int32 Other : Runs[j])
+					{
+						Test.TestFalse(*FString::Printf(TEXT("%s: reroutes of runs %d and %d do not overlap"), Label, RunIndex, j), Overlaps(G.RectOf(Chain[i]), G.RectOf(Other)));
+					}
+				}
+				for (int32 NodeIndex = 0; NodeIndex < G.Snapshot.Nodes.Num(); ++NodeIndex)
+				{
+					if (IsRealNode(G.Snapshot.Nodes[NodeIndex]))
+					{
+						Test.TestFalse(*FString::Printf(TEXT("%s: a reroute of run %d does not sit on '%s'"), Label, RunIndex, *G.Snapshot.Nodes[NodeIndex].DebugTitle),
+							Overlaps(G.RectOf(Chain[i]), G.RectOf(NodeIndex)));
+					}
+				}
+			}
+
+			// The run's columns and the rows between its reroutes and the pins they join.
+			float Left = TNumericLimits<float>::Max();
+			float Right = -TNumericLimits<float>::Max();
+			float Top = TNumericLimits<float>::Max();
+			float Bottom = -TNumericLimits<float>::Max();
+			TSet<int32> Joined;
+			for (int32 Knot : Chain)
+			{
+				const FVector2f Center = G.PinPos(G.Snapshot.Nodes[Knot].Pins[0]);
+				Left = FMath::Min(Left, Center.X);
+				Right = FMath::Max(Right, Center.X);
+				Top = FMath::Min(Top, Center.Y);
+				Bottom = FMath::Max(Bottom, Center.Y);
+				for (int32 PinIndex : G.Snapshot.Nodes[Knot].Pins)
+				{
+					for (int32 Linked : G.Snapshot.Pins[PinIndex].LinkedTo)
+					{
+						const int32 Owner = G.Snapshot.Pins[Linked].OwnerNode;
+						if (G.Snapshot.Nodes[Owner].Kind != EFormatNodeKind::Knot)
+						{
+							Joined.Add(Owner);
+							Top = FMath::Min(Top, G.PinPos(Linked).Y);
+							Bottom = FMath::Max(Bottom, G.PinPos(Linked).Y);
+							// The source's other consumers are joined by the same net; the wire does not pass them.
+							for (int32 Sibling : G.Snapshot.Pins[Linked].LinkedTo)
+							{
+								Joined.Add(G.Snapshot.Pins[Sibling].OwnerNode);
+							}
+						}
+					}
+				}
+			}
+			int32 Spanned = 0;
+			FString SpannedNames;
+			if (Right - Left > 0.5f)
+			{
+				for (int32 NodeIndex = 0; NodeIndex < G.Snapshot.Nodes.Num(); ++NodeIndex)
+				{
+					if (!IsRealNode(G.Snapshot.Nodes[NodeIndex]) || Joined.Contains(NodeIndex))
+					{
+						continue;
+					}
+					if (Overlaps(G.RectOf(NodeIndex), FSlateRect(Left, Top, Right, Bottom)))
+					{
+						++Spanned;
+						SpannedNames += FString::Printf(TEXT(" '%s' %s"), *G.Snapshot.Nodes[NodeIndex].DebugTitle, *G.RectOf(NodeIndex).ToString());
+					}
+				}
+			}
+			Test.TestTrue(*FString::Printf(TEXT("%s: reroute run %d spans %d nodes, at most %d allowed:%s in %s"), Label, RunIndex, Spanned, MaxSpanNodes, *SpannedNames, *FSlateRect(Left, Top, Right, Bottom).ToString()), Spanned <= MaxSpanNodes);
+		}
+	}
+
+	/** One press on the Secondary Text block, applied to a copy. */
+	FSyntheticGraphBuilder FormattedSecondaryText(FSecondaryTextGraph& N, const FFormatParams& P, bool bSplitBoxes = false)
+	{
+		FSyntheticGraphBuilder G;
+		BuildSecondaryTextGraph(G, N, bSplitBoxes);
+		FSyntheticGraphBuilder Formatted;
+		Formatted.Snapshot = Applied(G.Snapshot, Run(G, P));
+		return Formatted;
+	}
+
+	/**
+	 * Three presses with the reroutes the editor spawns: 16 by 16, not the 42 by 24 estimate.
+	 * Rounds two and three must be empty.
+	 */
+	void CheckStableRoundsMeasuredReroutes(FAutomationTestBase& Test, const TCHAR* Label, const FSyntheticGraphBuilder& Start, const FFormatParams& P, bool bMeasuredFromStart)
+	{
+		const FVector2f MeasuredSize(16.f, 16.f);
+		FSyntheticGraphBuilder Round;
+		Round.Snapshot = Start.Snapshot;
+		if (!bMeasuredFromStart)
+		{
+			Round.Snapshot.KnotSize = FHeuristicGeometry::KnotSize;
+			Round.Snapshot.KnotPinOffset = FHeuristicGeometry::KnotPinOffset(false);
+		}
+		for (int32 RoundIndex = 1; RoundIndex <= 3; ++RoundIndex)
+		{
+			const FLayoutResult Result = Run(Round, P);
+			if (RoundIndex > 1)
+			{
+				Test.TestTrue(*FString::Printf(TEXT("%s: round %d is empty"), Label, RoundIndex), Result.IsEmpty());
+				Test.TestEqual(*FString::Printf(TEXT("%s: round %d creates no reroutes"), Label, RoundIndex), CountKnots(Result), 0);
+				Test.TestEqual(*FString::Printf(TEXT("%s: round %d removes no reroutes"), Label, RoundIndex), Result.KnotsToRemove.Num(), 0);
+				for (const TPair<int32, FVector2f>& Moved : Result.NewPositions)
+				{
+					Test.AddInfo(FString::Printf(TEXT("%s: round %d moved %s from %s to %s"), Label, RoundIndex, *Round.Snapshot.Nodes[Moved.Key].DebugTitle,
+						*Round.Snapshot.Nodes[Moved.Key].Pos.ToString(), *Moved.Value.ToString()));
+				}
+			}
+			const int32 FirstSpawned = Round.Snapshot.Nodes.Num();
+			Round.Snapshot = Applied(Round.Snapshot, Result);
+			for (int32 NodeIndex = FirstSpawned; NodeIndex < Round.Snapshot.Nodes.Num(); ++NodeIndex)
+			{
+				FFormatNode& Knot = Round.Snapshot.Nodes[NodeIndex];
+				Knot.Size = MeasuredSize;
+				for (int32 PinIndex : Knot.Pins)
+				{
+					Round.Snapshot.Pins[PinIndex].Offset = MeasuredSize * 0.5f;
+				}
+			}
+			// The reroute size in the snapshot stays as measured before the first press, so the plan never changes.
+			// Only the spawned widgets differ from the estimate.
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSequenceExecWiresClearTest, "Editor.BlueprintGraphFormatter.SequenceExecWiresDoNotCross", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSequenceExecWiresClearTest::RunTest(const FString& Parameters)
+{
+	// Each Then output must lead to a chain below the one before it,
+	// and no exec wire may cross another exec wire or a node.
+	FSecondaryTextGraph N;
+	const FSyntheticGraphBuilder Formatted = FormattedSecondaryText(N, TestParams());
+
+	const int32 FirstThen = Formatted.FindPin(N.Sequence, true, true, 0);
+	const int32 SecondThen = Formatted.FindPin(N.Sequence, true, true, 1);
+	const int32 ThirdThen = Formatted.FindPin(N.Sequence, true, true, 2);
+	TestTrue(TEXT("Then 0 leads to a chain above Then 1"), Formatted.PinPos(Formatted.FindPin(N.IsValid, false, true, 0)).Y < Formatted.PinPos(Formatted.FindPin(N.Get, false, true, 0)).Y);
+	TestTrue(TEXT("Then 1 leads to a chain above Then 2"), Formatted.PinPos(Formatted.FindPin(N.Get, false, true, 0)).Y < Formatted.PinPos(Formatted.FindPin(N.Branch, false, true, 0)).Y);
+	TestTrue(TEXT("the Then pins sit top to bottom"), Formatted.PinPos(FirstThen).Y < Formatted.PinPos(SecondThen).Y && Formatted.PinPos(SecondThen).Y < Formatted.PinPos(ThirdThen).Y);
+
+	const TArray<FWireSegment> Wires = WireSegments(Formatted);
+	int32 Crossings = 0;
+	for (int32 i = 0; i < Wires.Num(); ++i)
+	{
+		for (int32 j = i + 1; j < Wires.Num(); ++j)
+		{
+			if (Wires[i].bExec && Wires[j].bExec && WiresCross(Wires[i], Wires[j]))
+			{
+				++Crossings;
+				AddError(FString::Printf(TEXT("exec wire into '%s' crosses exec wire into '%s'"), *Formatted.Snapshot.Nodes[Formatted.Snapshot.Pins[Wires[i].ToPin].OwnerNode].DebugTitle,
+					*Formatted.Snapshot.Nodes[Formatted.Snapshot.Pins[Wires[j].ToPin].OwnerNode].DebugTitle));
+			}
+		}
+	}
+	TestEqual(TEXT("no exec wire crosses another exec wire"), Crossings, 0);
+	TestEqual(TEXT("no exec wire runs behind a node"), CountWiresThroughNodes(*this, TEXT("Secondary Text"), Formatted, true), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSequenceDataWiresShortestTest, "Editor.BlueprintGraphFormatter.SequenceDataWiresTakeShortestPath", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSequenceDataWiresShortestTest::RunTest(const FString& Parameters)
+{
+	// Shared Tokens must reach Header Font at Size Of without a wire behind a node,
+	// each input wire running left to right inside the band between its source row and input row.
+	FSecondaryTextGraph N;
+	const FSyntheticGraphBuilder Formatted = FormattedSecondaryText(N, TestParams());
+	TestEqual(TEXT("every input wire is a shortest straight path"), CountDataWiresNotShortest(*this, TEXT("Secondary Text"), Formatted), 0);
+
+	// Text Transform Policy Override sits beside Set Transform Policy, left of it and about level with its pin.
+	const FSlateRect GetterRect = Formatted.RectOf(N.PolicyGetter);
+	const FSlateRect ConsumerRect = Formatted.RectOf(N.SetTransform);
+	const float GetterY = Formatted.PinPos(Formatted.FindDataPin(N.PolicyGetter, true, 0)).Y;
+	const float PolicyPinY = Formatted.PinPos(Formatted.FindDataPin(N.SetTransform, false, 1)).Y;
+	TestTrue(TEXT("the policy getter sits left of Set Transform Policy"), GetterRect.Right <= ConsumerRect.Left);
+	TestTrue(TEXT("the policy getter sits within a row of the Set Transform Policy pin"), FMath::Abs(GetterY - PolicyPinY) <= 64.f);
+
+	// The multiplier chain sits between the two exec rows it feeds, so its wires meet both pins without crossing.
+	const float RowA = Formatted.PinPos(Formatted.FindPin(N.MobileA, false, true, 0)).Y;
+	const float RowB = Formatted.PinPos(Formatted.FindPin(N.MobileB, false, true, 0)).Y;
+	const float ChainY = Formatted.PinPos(Formatted.FindDataPin(N.MultiplierSelect, true, 0)).Y;
+	TestTrue(TEXT("the first Set Mobile Font Size Multiplier row is above the second"), RowA < RowB);
+	TestTrue(TEXT("the multiplier chain output sits between the two rows"), ChainY > RowA && ChainY < RowB);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSequenceDataWiresClearTest, "Editor.BlueprintGraphFormatter.SequenceDataWiresAvoidUnrelatedNodes", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSequenceDataWiresClearTest::RunTest(const FString& Parameters)
+{
+	// No data wire passes behind a node it is not connected to.
+	FSecondaryTextGraph N;
+	const FSyntheticGraphBuilder Formatted = FormattedSecondaryText(N, TestParams());
+	TestEqual(TEXT("no data wire runs behind a node"), CountWiresThroughNodes(*this, TEXT("Secondary Text"), Formatted, false), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSequenceRerouteRunsTest, "Editor.BlueprintGraphFormatter.SequenceRerouteRunsStayShort", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSequenceRerouteRunsTest::RunTest(const FString& Parameters)
+{
+	// Reroutes do not overlap, and a run of them spans at most two nodes horizontally.
+	FSecondaryTextGraph N;
+	const FSyntheticGraphBuilder Formatted = FormattedSecondaryText(N, TestParams());
+	CheckReroutes(*this, TEXT("Secondary Text"), Formatted, 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSequenceIdempotenceTest, "Editor.BlueprintGraphFormatter.SequenceGraphSecondPressChangesNothing", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSequenceIdempotenceTest::RunTest(const FString& Parameters)
+{
+	for (int32 Mode = 0; Mode < 2; ++Mode)
+	{
+		FFormatParams P = TestParams();
+		P.bStackedInputs = Mode == 1;
+		FSyntheticGraphBuilder G;
+		FSecondaryTextGraph N;
+		BuildSecondaryTextGraph(G, N);
+		const FLayoutResult First = Run(G, P);
+		TestTrue(TEXT("first press changed something"), !First.IsEmpty());
+
+		FSyntheticGraphBuilder Second;
+		Second.Snapshot = Applied(G.Snapshot, First);
+		const FLayoutResult Again = Run(Second, P);
+		TestEqual(FString::Printf(TEXT("second press moves nothing (mode %d): positions"), Mode), Again.NewPositions.Num(), 0);
+		TestEqual(FString::Printf(TEXT("second press moves nothing (mode %d): comments"), Mode), Again.NewCommentBounds.Num(), 0);
+		TestEqual(FString::Printf(TEXT("second press moves nothing (mode %d): new reroutes"), Mode), CountKnots(Again), 0);
+		TestEqual(FString::Printf(TEXT("second press moves nothing (mode %d): merge reroutes"), Mode), Again.NewMergeKnots.Num(), 0);
+		TestEqual(FString::Printf(TEXT("second press moves nothing (mode %d): removed reroutes"), Mode), Again.KnotsToRemove.Num(), 0);
+		TestTrue(FString::Printf(TEXT("second press is empty (mode %d)"), Mode), Again.IsEmpty());
+		for (const TPair<int32, FVector2f>& Moved : Again.NewPositions)
+		{
+			AddInfo(FString::Printf(TEXT("moved again: %s from %s to %s"), *Second.Snapshot.Nodes[Moved.Key].DebugTitle,
+				*Second.Snapshot.Nodes[Moved.Key].Pos.ToString(), *Moved.Value.ToString()));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSequenceMeasuredRoundsTest, "Editor.BlueprintGraphFormatter.SequenceGraphRoundsWithMeasuredReroutes", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSequenceMeasuredRoundsTest::RunTest(const FString& Parameters)
+{
+	// Press three times with 16 by 16 reroutes, as the editor does, not the estimate the plan used.
+	for (int32 Stacked = 0; Stacked < 2; ++Stacked)
+	{
+		FFormatParams P = TestParams();
+		P.bStackedInputs = Stacked == 1;
+		const FString Mode = Stacked == 1 ? TEXT(" (stacked)") : TEXT(" (expanded)");
+		FSyntheticGraphBuilder G;
+		FSecondaryTextGraph N;
+		BuildSecondaryTextGraph(G, N);
+		CheckStableRoundsMeasuredReroutes(*this, *(TEXT("Secondary Text, reroutes measured from the start") + Mode), G, P, true);
+		CheckStableRoundsMeasuredReroutes(*this, *(TEXT("Secondary Text, reroutes measured after the first press") + Mode), G, P, false);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSequenceBoxesClearTest, "Editor.BlueprintGraphFormatter.SequenceChainBoxesDoNotOverlap", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSequenceBoxesClearTest::RunTest(const FString& Parameters)
+{
+	// The Add support and Secondary Text boxes must not overlap and no node may sit in the second box's title.
+	// The Select under Header Font also feeds a Set Font, so the later chain has to clear its tree and box.
+	for (int32 Stacked = 0; Stacked < 2; ++Stacked)
+	{
+		FFormatParams P = TestParams();
+		P.bStackedInputs = Stacked == 1;
+		const FString Mode = Stacked == 1 ? TEXT(" (stacked)") : TEXT(" (expanded)");
+		FSecondaryTextGraph N;
+		FSyntheticGraphBuilder G;
+		BuildSecondaryTextGraph(G, N, true);
+		FSyntheticGraphBuilder Formatted;
+		Formatted.Snapshot = Applied(G.Snapshot, Run(G, P));
+
+		const FSlateRect First = Formatted.RectOf(N.AddSupportBox);
+		const FSlateRect Second = Formatted.RectOf(N.SecondaryBox);
+		const bool bOverlap = First.Left < Second.Right && Second.Left < First.Right && First.Top < Second.Bottom && Second.Top < First.Bottom;
+		TestFalse(*FString::Printf(TEXT("the Add support box %s and the Secondary Text box %s do not overlap%s"), *First.ToString(), *Second.ToString(), *Mode), bOverlap);
+		const FSlateRect Literal = Formatted.RectOf(N.HeaderLiteral);
+		TestTrue(*(TEXT("the enum literal stays inside the Add support box") + Mode), Literal.Left >= First.Left && Literal.Right <= First.Right && Literal.Top >= First.Top && Literal.Bottom <= First.Bottom);
+		TestTrue(*(TEXT("the Secondary Text box sits below the Add support box") + Mode), Second.Top >= First.Bottom);
+
+		FSyntheticGraphBuilder Again;
+		Again.Snapshot = Formatted.Snapshot;
+		TestTrue(*(TEXT("a second press is empty") + Mode), Run(Again, P).IsEmpty());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterSequenceSecondConsumerGetterTest, "Editor.BlueprintGraphFormatter.GetterWithSecondConsumerStaysBesideNearestConsumer", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterSequenceSecondConsumerGetterTest::RunTest(const FString& Parameters)
+{
+	// The policy getter also feeds a Not Equal (Enum) that decides the Branch; it sits beside that consumer,
+	// every wire clear of other nodes and no run of reroutes longer than the span cap.
+	FSecondaryTextGraph N;
+	const FSyntheticGraphBuilder Formatted = FormattedSecondaryText(N, TestParams(), true);
+	const FSlateRect Getter = Formatted.RectOf(N.PolicyGetter);
+	const FSlateRect Compare = Formatted.RectOf(N.PolicyCompare);
+	TestTrue(TEXT("the policy getter sits left of the Not Equal"), Getter.Right <= Compare.Left);
+	TestTrue(TEXT("the policy getter sits beside the Not Equal, one input gap away"), Compare.Left - Getter.Right <= 2.f * TestParams().InputGapX);
+	TestTrue(TEXT("the Not Equal sits left of the Branch"), Compare.Right <= Formatted.RectOf(N.Branch).Left);
+	TestEqual(TEXT("no data wire runs behind a node"), CountWiresThroughNodes(*this, TEXT("Second consumer"), Formatted, false), 0);
+	CheckReroutes(*this, TEXT("Second consumer"), Formatted, 2);
+	return true;
+}
+
+
+namespace
+{
+	/** Node sizes, pin offsets and wires of the recreated graph, as the editor measured them before the first press. */
+
+	struct FRecNode { EFormatNodeKind Kind; float X, Y, W, H; const TCHAR* Title; };
+
+	struct FRecPin { int32 Owner; bool bOut; bool bExec; bool bHidden; int32 Order; float OX, OY; };
+
+	constexpr FRecNode RecNodes[] =
+	{
+
+		{ EFormatNodeKind::Entry, 102.f, 255.f, 140.f, 77.f, TEXT("UpdateFonts") },
+
+		{ EFormatNodeKind::Exec, 323.f, 255.f, 135.f, 156.f, TEXT("Sequence") },
+
+		{ EFormatNodeKind::Exec, 969.f, 255.f, 225.f, 94.f, TEXT("Is Valid") },
+
+		{ EFormatNodeKind::Exec, 969.f, 476.f, 225.f, 94.f, TEXT("Is Valid") },
+
+		{ EFormatNodeKind::Exec, 2981.f, 238.f, 234.f, 137.f, TEXT("Set Font") },
+
+		{ EFormatNodeKind::Exec, 2981.f, 516.f, 234.f, 137.f, TEXT("Set Font") },
+
+		{ EFormatNodeKind::Exec, 1866.f, 459.f, 234.f, 137.f, TEXT("Set Font") },
+
+		{ EFormatNodeKind::Exec, 4879.f, 238.f, 240.f, 137.f, TEXT("Set Mobile Font Size Multiplier") },
+
+		{ EFormatNodeKind::Exec, 4879.f, 516.f, 240.f, 137.f, TEXT("Set Mobile Font Size Multiplier") },
+
+		{ EFormatNodeKind::Exec, 2203.f, 459.f, 240.f, 137.f, TEXT("Set Mobile Font Size Multiplier") },
+
+		{ EFormatNodeKind::Exec, 969.f, 1139.f, 180.f, 94.f, TEXT("Branch") },
+
+		{ EFormatNodeKind::Exec, 1547.f, 1115.f, 234.f, 137.f, TEXT("Set Transform Policy") },
+
+		{ EFormatNodeKind::Pure, 2618.f, 374.f, 251.f, 90.f, TEXT("Header Font at Size Of") },
+
+		{ EFormatNodeKind::Pure, 754.f, 333.f, 136.f, 38.f, TEXT("Get Shared Tokens") },
+
+		{ EFormatNodeKind::Pure, 782.f, 629.f, 172.f, 38.f, TEXT("Get Block Secondary Text") },
+
+		{ EFormatNodeKind::Pure, 1224.f, 397.f, 132.f, 38.f, TEXT("Get Text") },
+
+		{ EFormatNodeKind::Pure, 1244.f, 414.f, 132.f, 38.f, TEXT("Get Text") },
+
+		{ EFormatNodeKind::Pure, 1264.f, 431.f, 132.f, 38.f, TEXT("Get Text") },
+
+		{ EFormatNodeKind::Pure, 1285.f, 448.f, 132.f, 38.f, TEXT("Get Text") },
+
+		{ EFormatNodeKind::Pure, 1305.f, 465.f, 132.f, 38.f, TEXT("Get Text") },
+
+		{ EFormatNodeKind::Pure, 1326.f, 482.f, 132.f, 38.f, TEXT("Get Text") },
+
+		{ EFormatNodeKind::Pure, 1608.f, 544.f, 172.f, 38.f, TEXT("Get Block Secondary Text") },
+
+		{ EFormatNodeKind::Pure, 1309.f, 622.f, 175.f, 38.f, TEXT("Get Large Secondary Font") },
+
+		{ EFormatNodeKind::Pure, 1285.f, 700.f, 187.f, 38.f, TEXT("Get Medium Secondary Font") },
+
+		{ EFormatNodeKind::Pure, 1309.f, 778.f, 174.f, 38.f, TEXT("Get Small Secondary Font") },
+
+		{ EFormatNodeKind::Pure, 1343.f, 856.f, 132.f, 38.f, TEXT("Get ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 1564.f, 595.f, 201.f, 150.f, TEXT("Select") },
+
+		{ EFormatNodeKind::Pure, 1030.f, 1336.f, 292.f, 38.f, TEXT("Get Mobile Font Size Multiplier Secondary Large") },
+
+		{ EFormatNodeKind::Pure, 1030.f, 1414.f, 291.f, 38.f, TEXT("Get Mobile Font Size Multiplier Secondary Small") },
+
+		{ EFormatNodeKind::Pure, 1030.f, 1496.f, 132.f, 38.f, TEXT("Get ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 1448.f, 1326.f, 206.f, 150.f, TEXT("Select") },
+
+		{ EFormatNodeKind::Pure, 1455.f, 1553.f, 305.f, 38.f, TEXT("Get Mobile Font Size Multiplier Secondary Override") },
+
+		{ EFormatNodeKind::Pure, 1455.f, 1635.f, 287.f, 38.f, TEXT("Get Override Default Mobile Font Size Multiplier") },
+
+		{ EFormatNodeKind::Pure, 1890.f, 1326.f, 209.f, 120.f, TEXT("Select") },
+
+		{ EFormatNodeKind::Pure, 1785.f, 1723.f, 159.f, 38.f, TEXT("Get Small Primary Font") },
+
+		{ EFormatNodeKind::Pure, 1785.f, 1802.f, 172.f, 38.f, TEXT("Get Medium Primary Font") },
+
+		{ EFormatNodeKind::Pure, 2023.f, 1689.f, 204.f, 120.f, TEXT("Select") },
+
+		{ EFormatNodeKind::Pure, 2329.f, 1689.f, 204.f, 120.f, TEXT("Select") },
+
+		{ EFormatNodeKind::Pure, 1564.f, 1910.f, 132.f, 38.f, TEXT("Get ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 1710.f, 1910.f, 148.f, 60.f, TEXT("Equal (Enum)") },
+
+		{ EFormatNodeKind::Pure, 1292.f, 1972.f, 363.f, 88.f, TEXT("Literal enum E_UI_ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 2091.f, 2135.f, 160.f, 38.f, TEXT("Get Large Primary Font") },
+
+		{ EFormatNodeKind::Pure, 1863.f, 2233.f, 132.f, 38.f, TEXT("Get ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 2074.f, 2220.f, 148.f, 60.f, TEXT("Equal (Enum)") },
+
+		{ EFormatNodeKind::Pure, 1587.f, 2298.f, 363.f, 88.f, TEXT("Literal enum E_UI_ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 3638.f, 765.f, 231.f, 38.f, TEXT("Get Mobile Font Size Multiplier Small") },
+
+		{ EFormatNodeKind::Pure, 3638.f, 836.f, 244.f, 38.f, TEXT("Get Mobile Font Size Multiplier Medium") },
+
+		{ EFormatNodeKind::Pure, 3984.f, 720.f, 209.f, 120.f, TEXT("Select") },
+
+		{ EFormatNodeKind::Pure, 4284.f, 720.f, 209.f, 120.f, TEXT("Select") },
+
+		{ EFormatNodeKind::Pure, 4579.f, 720.f, 209.f, 120.f, TEXT("Select") },
+
+		{ EFormatNodeKind::Pure, 3587.f, 931.f, 132.f, 38.f, TEXT("Get ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 3740.f, 911.f, 148.f, 60.f, TEXT("Equal (Enum)") },
+
+		{ EFormatNodeKind::Pure, 3247.f, 1009.f, 363.f, 88.f, TEXT("Literal enum E_UI_ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 3944.f, 1156.f, 232.f, 38.f, TEXT("Get Mobile Font Size Multiplier Large") },
+
+		{ EFormatNodeKind::Pure, 3825.f, 1258.f, 132.f, 38.f, TEXT("Get ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 4046.f, 1241.f, 148.f, 60.f, TEXT("Equal (Enum)") },
+
+		{ EFormatNodeKind::Pure, 3536.f, 1326.f, 363.f, 88.f, TEXT("Literal enum E_UI_ButtonSize") },
+
+		{ EFormatNodeKind::Pure, 4226.f, 1479.f, 245.f, 38.f, TEXT("Get Mobile Font Size Multiplier Override") },
+
+		{ EFormatNodeKind::Pure, 4182.f, 1553.f, 287.f, 38.f, TEXT("Get Override Default Mobile Font Size Multiplier") },
+
+		{ EFormatNodeKind::Pure, 584.f, 1217.f, 263.f, 38.f, TEXT("Get Override Default Text Transform Policy") },
+
+		{ EFormatNodeKind::Pure, 1224.f, 2448.f, 221.f, 38.f, TEXT("Get Text Transform Policy Override") },
+
+		{ EFormatNodeKind::Comment, 534.f, 188.f, 4764.f, 2358.f, TEXT("Secondary Text") },
+
+	};
+
+	constexpr FRecPin RecPins[] =
+	{
+
+		{ 0, true, false, false, 0, 140.f, 19.5f },
+
+		{ 0, true, true, false, 1, 140.f, 58.f },
+
+		{ 1, false, true, false, 0, 0.f, 43.f },
+
+		{ 1, true, true, false, 0, 135.f, 43.f },
+
+		{ 1, true, true, false, 1, 135.f, 75.f },
+
+		{ 1, true, true, false, 2, 135.f, 107.f },
+
+		{ 2, false, true, false, 0, 0.f, 43.f },
+
+		{ 2, false, false, false, 1, 0.f, 74.f },
+
+		{ 2, true, true, false, 0, 225.f, 43.f },
+
+		{ 2, true, true, false, 1, 225.f, 75.f },
+
+		{ 3, false, true, false, 0, 0.f, 43.f },
+
+		{ 3, false, false, false, 1, 0.f, 74.f },
+
+		{ 3, true, true, false, 0, 225.f, 43.f },
+
+		{ 3, true, true, false, 1, 225.f, 75.f },
+
+		{ 4, false, true, false, 0, 0.f, 58.f },
+
+		{ 4, true, true, false, 0, 234.f, 58.f },
+
+		{ 4, false, false, false, 1, 0.f, 89.f },
+
+		{ 4, false, false, false, 2, 0.f, 119.f },
+
+		{ 5, false, true, false, 0, 0.f, 58.f },
+
+		{ 5, true, true, false, 0, 234.f, 58.f },
+
+		{ 5, false, false, false, 1, 0.f, 89.f },
+
+		{ 5, false, false, false, 2, 0.f, 119.f },
+
+		{ 6, false, true, false, 0, 0.f, 58.f },
+
+		{ 6, true, true, false, 0, 234.f, 58.f },
+
+		{ 6, false, false, false, 1, 0.f, 89.f },
+
+		{ 6, false, false, false, 2, 0.f, 119.f },
+
+		{ 7, false, true, false, 0, 0.f, 58.f },
+
+		{ 7, true, true, false, 0, 240.f, 58.f },
+
+		{ 7, false, false, false, 1, 0.f, 89.f },
+
+		{ 7, false, false, false, 2, 0.f, 119.f },
+
+		{ 8, false, true, false, 0, 0.f, 58.f },
+
+		{ 8, true, true, false, 0, 240.f, 58.f },
+
+		{ 8, false, false, false, 1, 0.f, 89.f },
+
+		{ 8, false, false, false, 2, 0.f, 119.f },
+
+		{ 9, false, true, false, 0, 0.f, 58.f },
+
+		{ 9, true, true, false, 0, 240.f, 58.f },
+
+		{ 9, false, false, false, 1, 0.f, 89.f },
+
+		{ 9, false, false, false, 2, 0.f, 119.f },
+
+		{ 10, false, true, false, 0, 0.f, 43.f },
+
+		{ 10, false, false, false, 1, 0.f, 74.f },
+
+		{ 10, true, true, false, 0, 180.f, 43.f },
+
+		{ 10, true, true, false, 1, 180.f, 75.f },
+
+		{ 11, false, true, false, 0, 0.f, 58.f },
+
+		{ 11, true, true, false, 0, 234.f, 58.f },
+
+		{ 11, false, false, false, 1, 0.f, 89.f },
+
+		{ 11, false, false, false, 2, 0.f, 119.f },
+
+		{ 12, false, false, true, 0, 0.f, 44.f },
+
+		{ 12, false, false, false, 0, 0.f, 42.f },
+
+		{ 12, false, false, false, 1, 0.f, 72.f },
+
+		{ 12, true, false, false, 0, 251.f, 42.f },
+
+		{ 13, true, false, false, 0, 136.f, 19.f },
+
+		{ 13, false, false, true, 0, 0.f, 19.f },
+
+		{ 14, true, false, false, 0, 172.f, 19.f },
+
+		{ 14, false, false, true, 0, 0.f, 19.f },
+
+		{ 15, true, false, false, 0, 132.f, 19.f },
+
+		{ 15, false, false, true, 0, 0.f, 19.f },
+
+		{ 16, true, false, false, 0, 132.f, 19.f },
+
+		{ 16, false, false, true, 0, 0.f, 19.f },
+
+		{ 17, true, false, false, 0, 132.f, 19.f },
+
+		{ 17, false, false, true, 0, 0.f, 19.f },
+
+		{ 18, true, false, false, 0, 132.f, 19.f },
+
+		{ 18, false, false, true, 0, 0.f, 19.f },
+
+		{ 19, true, false, false, 0, 132.f, 19.f },
+
+		{ 19, false, false, true, 0, 0.f, 19.f },
+
+		{ 20, true, false, false, 0, 132.f, 19.f },
+
+		{ 20, false, false, true, 0, 0.f, 19.f },
+
+		{ 21, true, false, false, 0, 172.f, 19.f },
+
+		{ 21, false, false, true, 0, 0.f, 19.f },
+
+		{ 22, true, false, false, 0, 175.f, 19.f },
+
+		{ 22, false, false, true, 0, 0.f, 19.f },
+
+		{ 23, true, false, false, 0, 187.f, 19.f },
+
+		{ 23, false, false, true, 0, 0.f, 19.f },
+
+		{ 24, true, false, false, 0, 174.f, 19.f },
+
+		{ 24, false, false, true, 0, 0.f, 19.f },
+
+		{ 25, true, false, false, 0, 132.f, 19.f },
+
+		{ 25, false, false, true, 0, 0.f, 19.f },
+
+		{ 26, false, false, false, 0, 0.f, 42.f },
+
+		{ 26, false, false, false, 1, 0.f, 72.f },
+
+		{ 26, false, false, false, 2, 0.f, 102.f },
+
+		{ 26, false, false, false, 3, 0.f, 132.f },
+
+		{ 26, true, false, false, 0, 201.f, 42.f },
+
+		{ 27, true, false, false, 0, 292.f, 19.f },
+
+		{ 27, false, false, true, 0, 0.f, 19.f },
+
+		{ 28, true, false, false, 0, 291.f, 19.f },
+
+		{ 28, false, false, true, 0, 0.f, 19.f },
+
+		{ 29, true, false, false, 0, 132.f, 19.f },
+
+		{ 29, false, false, true, 0, 0.f, 19.f },
+
+		{ 30, false, false, false, 0, 0.f, 42.f },
+
+		{ 30, false, false, false, 1, 0.f, 72.f },
+
+		{ 30, false, false, false, 2, 0.f, 102.f },
+
+		{ 30, false, false, false, 3, 0.f, 132.f },
+
+		{ 30, true, false, false, 0, 206.f, 42.f },
+
+		{ 31, true, false, false, 0, 305.f, 19.f },
+
+		{ 31, false, false, true, 0, 0.f, 19.f },
+
+		{ 32, true, false, false, 0, 287.f, 19.f },
+
+		{ 32, false, false, true, 0, 0.f, 19.f },
+
+		{ 33, false, false, false, 0, 0.f, 42.f },
+
+		{ 33, false, false, false, 1, 0.f, 72.f },
+
+		{ 33, false, false, false, 2, 0.f, 102.f },
+
+		{ 33, true, false, false, 0, 209.f, 42.f },
+
+		{ 34, true, false, false, 0, 159.f, 19.f },
+
+		{ 34, false, false, true, 0, 0.f, 19.f },
+
+		{ 35, true, false, false, 0, 172.f, 19.f },
+
+		{ 35, false, false, true, 0, 0.f, 19.f },
+
+		{ 36, false, false, false, 0, 0.f, 42.f },
+
+		{ 36, false, false, false, 1, 0.f, 72.f },
+
+		{ 36, false, false, false, 2, 0.f, 102.f },
+
+		{ 36, true, false, false, 0, 204.f, 42.f },
+
+		{ 37, false, false, false, 0, 0.f, 42.f },
+
+		{ 37, false, false, false, 1, 0.f, 72.f },
+
+		{ 37, false, false, false, 2, 0.f, 102.f },
+
+		{ 37, true, false, false, 0, 204.f, 42.f },
+
+		{ 38, true, false, false, 0, 132.f, 19.f },
+
+		{ 38, false, false, true, 0, 0.f, 19.f },
+
+		{ 39, true, false, false, 0, 148.f, 30.f },
+
+		{ 39, false, false, false, 0, 0.f, 16.5f },
+
+		{ 39, false, false, false, 1, 0.f, 43.5f },
+
+		{ 40, false, false, false, 0, 0.f, 56.f },
+
+		{ 40, true, false, false, 0, 363.f, 42.f },
+
+		{ 41, true, false, false, 0, 160.f, 19.f },
+
+		{ 41, false, false, true, 0, 0.f, 19.f },
+
+		{ 42, true, false, false, 0, 132.f, 19.f },
+
+		{ 42, false, false, true, 0, 0.f, 19.f },
+
+		{ 43, true, false, false, 0, 148.f, 30.f },
+
+		{ 43, false, false, false, 0, 0.f, 16.5f },
+
+		{ 43, false, false, false, 1, 0.f, 43.5f },
+
+		{ 44, false, false, false, 0, 0.f, 56.f },
+
+		{ 44, true, false, false, 0, 363.f, 42.f },
+
+		{ 45, true, false, false, 0, 231.f, 19.f },
+
+		{ 45, false, false, true, 0, 0.f, 19.f },
+
+		{ 46, true, false, false, 0, 244.f, 19.f },
+
+		{ 46, false, false, true, 0, 0.f, 19.f },
+
+		{ 47, false, false, false, 0, 0.f, 42.f },
+
+		{ 47, false, false, false, 1, 0.f, 72.f },
+
+		{ 47, false, false, false, 2, 0.f, 102.f },
+
+		{ 47, true, false, false, 0, 209.f, 42.f },
+
+		{ 48, false, false, false, 0, 0.f, 42.f },
+
+		{ 48, false, false, false, 1, 0.f, 72.f },
+
+		{ 48, false, false, false, 2, 0.f, 102.f },
+
+		{ 48, true, false, false, 0, 209.f, 42.f },
+
+		{ 49, false, false, false, 0, 0.f, 42.f },
+
+		{ 49, false, false, false, 1, 0.f, 72.f },
+
+		{ 49, false, false, false, 2, 0.f, 102.f },
+
+		{ 49, true, false, false, 0, 209.f, 42.f },
+
+		{ 50, true, false, false, 0, 132.f, 19.f },
+
+		{ 50, false, false, true, 0, 0.f, 19.f },
+
+		{ 51, true, false, false, 0, 148.f, 30.f },
+
+		{ 51, false, false, false, 0, 0.f, 16.5f },
+
+		{ 51, false, false, false, 1, 0.f, 43.5f },
+
+		{ 52, false, false, false, 0, 0.f, 56.f },
+
+		{ 52, true, false, false, 0, 363.f, 42.f },
+
+		{ 53, true, false, false, 0, 232.f, 19.f },
+
+		{ 53, false, false, true, 0, 0.f, 19.f },
+
+		{ 54, true, false, false, 0, 132.f, 19.f },
+
+		{ 54, false, false, true, 0, 0.f, 19.f },
+
+		{ 55, true, false, false, 0, 148.f, 30.f },
+
+		{ 55, false, false, false, 0, 0.f, 16.5f },
+
+		{ 55, false, false, false, 1, 0.f, 43.5f },
+
+		{ 56, false, false, false, 0, 0.f, 56.f },
+
+		{ 56, true, false, false, 0, 363.f, 42.f },
+
+		{ 57, true, false, false, 0, 245.f, 19.f },
+
+		{ 57, false, false, true, 0, 0.f, 19.f },
+
+		{ 58, true, false, false, 0, 287.f, 19.f },
+
+		{ 58, false, false, true, 0, 0.f, 19.f },
+
+		{ 59, true, false, false, 0, 263.f, 19.f },
+
+		{ 59, false, false, true, 0, 0.f, 19.f },
+
+		{ 60, true, false, false, 0, 221.f, 19.f },
+
+		{ 60, false, false, true, 0, 0.f, 19.f },
+
+	};
+
+	/** Output pin, input pin. */
+	constexpr int32 RecLinks[][2] =
+	{
+
+		{ 1, 2 }, { 3, 6 }, { 4, 10 }, { 5, 38 }, { 8, 14 }, { 9, 18 }, { 12, 22 }, { 15, 26 },
+
+		{ 19, 30 }, { 23, 34 }, { 40, 42 }, { 49, 17 }, { 50, 7 }, { 50, 47 }, { 52, 11 }, { 54, 16 },
+
+		{ 56, 20 }, { 58, 28 }, { 60, 32 }, { 62, 36 }, { 64, 44 }, { 66, 24 }, { 68, 76 }, { 70, 77 },
+
+		{ 72, 78 }, { 74, 79 }, { 80, 25 }, { 81, 87 }, { 83, 88 }, { 83, 89 }, { 85, 90 }, { 91, 96 },
+
+		{ 92, 97 }, { 94, 98 }, { 99, 37 }, { 100, 104 }, { 102, 105 }, { 107, 108 }, { 111, 48 }, { 111, 21 },
+
+		{ 112, 115 }, { 114, 106 }, { 118, 116 }, { 119, 109 }, { 121, 124 }, { 123, 110 }, { 127, 125 }, { 128, 132 },
+
+		{ 130, 133 }, { 135, 136 }, { 139, 140 }, { 143, 29 }, { 143, 33 }, { 144, 147 }, { 146, 134 }, { 150, 148 },
+
+		{ 151, 137 }, { 153, 156 }, { 155, 138 }, { 159, 157 }, { 160, 141 }, { 162, 142 }, { 164, 39 }, { 166, 45 },
+
+	};
+
+	constexpr int32 RecCommentNode = 61;
+
+	constexpr float RecCommentTitleBar = 37.f;
+
+	constexpr float RecCommentBubble = 38.f;
+
+	constexpr float RecKnotSize[4] = { 42.f, 24.f, 21.f, 9.5f };
+
+
+	/** Node indices of the recreated graph, named by what the checks read. */
+	struct FRecreated
+	{
+		static constexpr int32 Sequence = 1;
+		static constexpr int32 IsValidA = 2;
+		static constexpr int32 IsValidB = 3;
+		static constexpr int32 SetFontA = 4;
+		static constexpr int32 SetFontB = 5;
+		static constexpr int32 SetFontC = 6;
+		static constexpr int32 MobileA = 7;
+		static constexpr int32 MobileB = 8;
+		static constexpr int32 MobileC = 9;
+		static constexpr int32 Branch = 10;
+		static constexpr int32 SetTransform = 11;
+		static constexpr int32 HeaderFont = 12;
+		static constexpr int32 SharedTokens = 13;
+		static constexpr int32 FirstTextGetter = 15;
+		static constexpr int32 LastTextGetter = 20;
+		static constexpr int32 MultiplierSelect = 49;
+		static constexpr int32 PolicyGetter = 60;
+	};
+
+	/** The graph rebuilt from the editor's own measurements: every node, pin offset and wire as the first press saw them. */
+	void BuildRecreatedGraph(FSyntheticGraphBuilder& G)
+	{
+		G.Snapshot.KnotSize = FVector2f(RecKnotSize[0], RecKnotSize[1]);
+		G.Snapshot.KnotPinOffset = FVector2f(RecKnotSize[2], RecKnotSize[3]);
+		for (const FRecNode& Source : RecNodes)
+		{
+			G.AddNode(Source.Kind, FVector2f(Source.X, Source.Y), FVector2f(Source.W, Source.H), Source.Title);
+		}
+		G.Snapshot.Nodes[0].EventCategory = EEventCategory::Gameplay;
+		for (const FRecPin& Source : RecPins)
+		{
+			FFormatPin Pin;
+			Pin.OwnerNode = Source.Owner;
+			Pin.bOutput = Source.bOut;
+			Pin.bExec = Source.bExec;
+			Pin.bHidden = Source.bHidden;
+			Pin.OrderInDirection = Source.Order;
+			Pin.Offset = FVector2f(Source.OX, Source.OY);
+			G.Snapshot.Nodes[Source.Owner].Pins.Add(G.Snapshot.Pins.Add(Pin));
+		}
+		for (const int32 (&Link)[2] : RecLinks)
+		{
+			G.Link(Link[0], Link[1]);
+		}
+		FFormatNode& Box = G.Snapshot.Nodes[RecCommentNode];
+		Box.TitleBarHeight = RecCommentTitleBar;
+		Box.BubbleHeight = RecCommentBubble;
+		for (int32 Node = 2; Node < RecCommentNode; ++Node)
+		{
+			Box.ContainedNodes.Add(Node);
+		}
+	}
+
+	FSyntheticGraphBuilder FormattedRecreated(FLayoutResult& OutResult, const FFormatParams& P)
+	{
+		FSyntheticGraphBuilder G;
+		BuildRecreatedGraph(G);
+		OutResult = Run(G, P);
+		FSyntheticGraphBuilder Formatted;
+		Formatted.Snapshot = Applied(G.Snapshot, OutResult);
+		return Formatted;
+	}
+
+	/** The curve the editor draws for a wire: a cubic Hermite spline with ComputeSplineTangent tangents. */
+	TArray<FVector2f> DrawnSpline(const FVector2f& Start, const FVector2f& End)
+	{
+		const FVector2f Delta = End - Start;
+		const bool bForward = Delta.X >= 0.f;
+		const float Horizontal = FMath::Min(FMath::Abs(Delta.X), bForward ? 1000.f : 200.f);
+		const float Vertical = FMath::Min(FMath::Abs(Delta.Y), bForward ? 1000.f : 200.f);
+		const float Tangent = bForward ? Horizontal + Vertical : 2.f * Horizontal + 1.5f * Vertical;
+		TArray<FVector2f> Points;
+		constexpr int32 Steps = 48;
+		for (int32 Step = 0; Step <= Steps; ++Step)
+		{
+			const float T = static_cast<float>(Step) / Steps;
+			const float T2 = T * T;
+			const float T3 = T2 * T;
+			const float H00 = 2.f * T3 - 3.f * T2 + 1.f;
+			const float H10 = T3 - 2.f * T2 + T;
+			const float H01 = -2.f * T3 + 3.f * T2;
+			const float H11 = T3 - T2;
+			Points.Add(FVector2f(H00 * Start.X + H10 * Tangent + H01 * End.X + H11 * Tangent, H00 * Start.Y + H01 * End.Y));
+		}
+		return Points;
+	}
+
+	bool CurveThroughRect(const TArray<FVector2f>& Curve, const FSlateRect& Rect)
+	{
+		for (int32 i = 0; i + 1 < Curve.Num(); ++i)
+		{
+			if (SegmentThroughRect(Curve[i], Curve[i + 1], Rect))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The node a wire really comes from: reroutes on the way are followed back to the pin that feeds them. */
+	int32 SourceNodeOfWire(const FSyntheticGraphBuilder& G, int32 FromPin)
+	{
+		int32 Node = G.Snapshot.Pins[FromPin].OwnerNode;
+		for (int32 Depth = 0; G.Snapshot.Nodes[Node].Kind == EFormatNodeKind::Knot && Depth < G.Snapshot.Nodes.Num(); ++Depth)
+		{
+			int32 Upstream = INDEX_NONE;
+			for (int32 KnotPin : G.Snapshot.Nodes[Node].Pins)
+			{
+				if (!G.Snapshot.Pins[KnotPin].bOutput && !G.Snapshot.Pins[KnotPin].LinkedTo.IsEmpty())
+				{
+					Upstream = G.Snapshot.Pins[G.Snapshot.Pins[KnotPin].LinkedTo[0]].OwnerNode;
+				}
+			}
+			if (Upstream == INDEX_NONE)
+			{
+				break;
+			}
+			Node = Upstream;
+		}
+		return Node;
+	}
+
+	/**
+	 * Wires of one kind whose drawn curve runs behind a node they do not join; each is reported.
+	 * A dip of Inset units into a node edge is a pin approach and does not count. With OnlyFrom, only that node's wires.
+	 */
+	int32 CountCurvesThroughNodes(FAutomationTestBase& Test, const TCHAR* Label, const FSyntheticGraphBuilder& G, bool bExec, float Inset, int32 OnlyFrom = INDEX_NONE)
+	{
+		int32 Count = 0;
+		for (const FWireSegment& Wire : WireSegments(G))
+		{
+			if (Wire.bExec != bExec || (OnlyFrom != INDEX_NONE && SourceNodeOfWire(G, Wire.FromPin) != OnlyFrom))
+			{
+				continue;
+			}
+			const int32 FromOwner = G.Snapshot.Pins[Wire.FromPin].OwnerNode;
+			const int32 ToOwner = G.Snapshot.Pins[Wire.ToPin].OwnerNode;
+			const TArray<FVector2f> Curve = DrawnSpline(Wire.A, Wire.B);
+			for (int32 NodeIndex = 0; NodeIndex < G.Snapshot.Nodes.Num(); ++NodeIndex)
+			{
+				if (NodeIndex == FromOwner || NodeIndex == ToOwner || !IsRealNode(G.Snapshot.Nodes[NodeIndex]))
+				{
+					continue;
+				}
+				const FSlateRect Rect = G.RectOf(NodeIndex);
+				if (CurveThroughRect(Curve, FSlateRect(Rect.Left + Inset, Rect.Top + Inset, Rect.Right - Inset, Rect.Bottom - Inset)))
+				{
+					++Count;
+					Test.AddError(FString::Printf(TEXT("%s: %s wire from '%s' (%s) to '%s' (%s) is drawn behind '%s' at %s"), Label, bExec ? TEXT("exec") : TEXT("data"),
+						*G.Snapshot.Nodes[FromOwner].DebugTitle, *Wire.A.ToString(), *G.Snapshot.Nodes[ToOwner].DebugTitle, *Wire.B.ToString(), *G.Snapshot.Nodes[NodeIndex].DebugTitle, *Rect.ToString()));
+				}
+			}
+		}
+		return Count;
+	}
+
+	bool CurvesCross(const TArray<FVector2f>& P, const TArray<FVector2f>& Q)
+	{
+		for (int32 i = 0; i + 1 < P.Num(); ++i)
+		{
+			for (int32 j = 0; j + 1 < Q.Num(); ++j)
+			{
+				FWireSegment A;
+				A.A = P[i];
+				A.B = P[i + 1];
+				FWireSegment B;
+				B.A = Q[j];
+				B.B = Q[j + 1];
+				if (WiresCross(A, B))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** The least distance between two drawn curves, measured from the points of each to the segments of the other. */
+	float CurveClearance(const TArray<FVector2f>& P, const TArray<FVector2f>& Q)
+	{
+		float Least = TNumericLimits<float>::Max();
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const TArray<FVector2f>& Points = Side == 0 ? P : Q;
+			const TArray<FVector2f>& Other = Side == 0 ? Q : P;
+			for (const FVector2f& Point : Points)
+			{
+				for (int32 i = 0; i + 1 < Other.Num(); ++i)
+				{
+					const FVector2f Closest = FMath::ClosestPointOnSegment2D(Point, Other[i], Other[i + 1]);
+					Least = FMath::Min(Least, FVector2f::Distance(Point, Closest));
+				}
+			}
+		}
+		return Least;
+	}
+
+	bool HasNote(const FLayoutResult& Result, const TCHAR* Fragment)
+	{
+		return Result.Notes.ContainsByPredicate([Fragment](const FString& Note) { return Note.Contains(Fragment); });
+	}
+
+	/** Where every real node and reroute ended up, for reading a failed check against the layout. */
+	void ReportRecreatedLayout(FAutomationTestBase& Test, const FSyntheticGraphBuilder& G, const FLayoutResult& Result)
+	{
+		if (!Test.HasAnyErrors())
+		{
+			return;
+		}
+		for (int32 NodeIndex = 0; NodeIndex < G.Snapshot.Nodes.Num(); ++NodeIndex)
+		{
+			const FFormatNode& Node = G.Snapshot.Nodes[NodeIndex];
+			Test.AddInfo(FString::Printf(TEXT("layout %d '%s' at %s size %s"), NodeIndex, *Node.DebugTitle, *Node.Pos.ToString(), *Node.Size.ToString()));
+		}
+		for (const FString& Note : Result.Notes)
+		{
+			Test.AddInfo(FString::Printf(TEXT("note: %s"), *Note));
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterRecreatedSharedTokensTest, "Editor.BlueprintGraphFormatter.RecreatedSharedTokensWireIsClear", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterRecreatedSharedTokensTest::RunTest(const FString& Parameters)
+{
+	// The Shared Tokens wire into Header Font at Size Of may run direct or on a reroute,
+	// but is never drawn behind a node.
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedRecreated(Result, TestParams());
+	TestFalse(TEXT("the router found a clear path for every wire"), HasNote(Result, TEXT("No clear reroute path")));
+	TestEqual(TEXT("the Shared Tokens wires are not drawn behind a node"), CountCurvesThroughNodes(*this, TEXT("Recreated"), Formatted, false, 10.f, FRecreated::SharedTokens), 0);
+	CheckReroutes(*this, TEXT("Recreated"), Formatted, 2);
+	ReportRecreatedLayout(*this, Formatted, Result);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterRecreatedExecWiresTest, "Editor.BlueprintGraphFormatter.RecreatedExecWiresClearNodes", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterRecreatedExecWiresTest::RunTest(const FString& Parameters)
+{
+	// The curve the editor draws, not the straight line between the pins, must clear every node.
+	// The Then pins still run top to bottom.
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedRecreated(Result, TestParams());
+	TestEqual(TEXT("no exec wire is drawn behind a node"), CountCurvesThroughNodes(*this, TEXT("Recreated"), Formatted, true, 8.f), 0);
+	const float Then0 = Formatted.PinPos(Formatted.FindPin(FRecreated::IsValidA, false, true, 0)).Y;
+	const float Then1 = Formatted.PinPos(Formatted.FindPin(FRecreated::IsValidB, false, true, 0)).Y;
+	const float Then2 = Formatted.PinPos(Formatted.FindPin(FRecreated::Branch, false, true, 0)).Y;
+	TestTrue(TEXT("the Sequence outputs lead to chains top to bottom"), Then0 < Then1 && Then1 < Then2);
+	ReportRecreatedLayout(*this, Formatted, Result);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterRecreatedSequenceWiresTest, "Editor.BlueprintGraphFormatter.RecreatedSequenceExecWiresDoNotCross", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterRecreatedSequenceWiresTest::RunTest(const FString& Parameters)
+{
+	// The exec wires leaving the Sequence read left to right and top to bottom and never cross, drawn as the
+	// editor draws them: a long near-vertical drop swings sideways, so straight lines between the pins prove nothing.
+	constexpr float MinWireGap = 16.f;
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedRecreated(Result, TestParams());
+	TArray<TArray<FVector2f>> Curves;
+	TArray<int32> RootPins;
+	TArray<FString> Labels;
+	for (const FWireSegment& Wire : WireSegments(Formatted))
+	{
+		if (!Wire.bExec || SourceNodeOfWire(Formatted, Wire.FromPin) != FRecreated::Sequence)
+		{
+			continue;
+		}
+		// The sequence output pin this wire hangs from, followed back through its reroutes.
+		int32 Root = Wire.FromPin;
+		for (int32 Depth = 0; Formatted.Snapshot.Nodes[Formatted.Snapshot.Pins[Root].OwnerNode].Kind == EFormatNodeKind::Knot && Depth < Formatted.Snapshot.Nodes.Num(); ++Depth)
+		{
+			for (int32 KnotPin : Formatted.Snapshot.Nodes[Formatted.Snapshot.Pins[Root].OwnerNode].Pins)
+			{
+				if (!Formatted.Snapshot.Pins[KnotPin].bOutput && !Formatted.Snapshot.Pins[KnotPin].LinkedTo.IsEmpty())
+				{
+					Root = Formatted.Snapshot.Pins[KnotPin].LinkedTo[0];
+					break;
+				}
+			}
+		}
+		Curves.Add(DrawnSpline(Wire.A, Wire.B));
+		RootPins.Add(Root);
+		Labels.Add(FString::Printf(TEXT("%s to %s"), *Wire.A.ToString(), *Wire.B.ToString()));
+	}
+	TestTrue(TEXT("the Sequence has exec wires to check"), Curves.Num() >= 3);
+	for (int32 First = 0; First < Curves.Num(); ++First)
+	{
+		for (int32 Second = First + 1; Second < Curves.Num(); ++Second)
+		{
+			if (RootPins[First] != RootPins[Second])
+			{
+				TestFalse(*FString::Printf(TEXT("exec wires from different Sequence outputs do not cross: %s and %s"), *Labels[First], *Labels[Second]), CurvesCross(Curves[First], Curves[Second]));
+				// Touching reads as crossing in the editor, so the curves also keep a gap of their own.
+				TestTrue(*FString::Printf(TEXT("exec wires from different Sequence outputs keep clear of each other: %s and %s"), *Labels[First], *Labels[Second]),
+					CurveClearance(Curves[First], Curves[Second]) >= MinWireGap);
+			}
+		}
+	}
+	ReportRecreatedLayout(*this, Formatted, Result);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterRecreatedGettersTest, "Editor.BlueprintGraphFormatter.RecreatedGettersSitBesideConsumers", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterRecreatedGettersTest::RunTest(const FString& Parameters)
+{
+	// Each getter sits left of its consumer within a couple of rows of the pin it feeds,
+	// and no chain wire crosses a getter wire.
+	FLayoutResult Result;
+	const FSyntheticGraphBuilder Formatted = FormattedRecreated(Result, TestParams());
+	for (int32 Getter = FRecreated::FirstTextGetter; Getter <= FRecreated::LastTextGetter; ++Getter)
+	{
+		const int32 OutPin = Formatted.FindDataPin(Getter, true, 0);
+		const int32 InPin = Formatted.Snapshot.Pins[OutPin].LinkedTo[0];
+		const int32 Consumer = Formatted.Snapshot.Pins[InPin].OwnerNode;
+		TestTrue(*FString::Printf(TEXT("the Text getter %d sits left of '%s'"), Getter, *Formatted.Snapshot.Nodes[Consumer].DebugTitle), Formatted.RectOf(Getter).Right <= Formatted.RectOf(Consumer).Left);
+		const float Distance = FMath::Abs(Formatted.PinPos(OutPin).Y - Formatted.PinPos(InPin).Y);
+		TestTrue(*FString::Printf(TEXT("the Text getter %d feeds a pin %.0f units from its own row, at most 192 allowed"), Getter, Distance), Distance <= 192.f);
+	}
+	TArray<TArray<FVector2f>> ChainWires;
+	TArray<TArray<FVector2f>> GetterWires;
+	TArray<int32> ChainTargets;
+	TArray<int32> GetterTargets;
+	for (const FWireSegment& Wire : WireSegments(Formatted))
+	{
+		const int32 FromOwner = Formatted.Snapshot.Pins[Wire.FromPin].OwnerNode;
+		const int32 ToOwner = Formatted.Snapshot.Pins[Wire.ToPin].OwnerNode;
+		if (ToOwner != FRecreated::MobileA && ToOwner != FRecreated::MobileB)
+		{
+			continue;
+		}
+		if (SourceNodeOfWire(Formatted, Wire.FromPin) == FRecreated::MultiplierSelect)
+		{
+			ChainWires.Add(DrawnSpline(Wire.A, Wire.B));
+			ChainTargets.Add(ToOwner);
+		}
+		else if (FromOwner >= FRecreated::FirstTextGetter && FromOwner <= FRecreated::LastTextGetter)
+		{
+			GetterWires.Add(DrawnSpline(Wire.A, Wire.B));
+			GetterTargets.Add(ToOwner);
+		}
+	}
+	TestEqual(TEXT("the multiplier chain reaches both Set Mobile Font Size Multiplier nodes"), ChainWires.Num(), 2);
+	TestFalse(TEXT("the two chain wires do not cross"), ChainWires.Num() == 2 && CurvesCross(ChainWires[0], ChainWires[1]));
+	// A getter wire and a chain wire meeting at one node end on neighboring pins and may touch there;
+	// a getter wire cutting across the other node's chain wire is the long wire to catch.
+	for (int32 GetterIndex = 0; GetterIndex < GetterWires.Num(); ++GetterIndex)
+	{
+		for (int32 ChainIndex = 0; ChainIndex < ChainWires.Num(); ++ChainIndex)
+		{
+			if (GetterTargets[GetterIndex] != ChainTargets[ChainIndex])
+			{
+				TestFalse(TEXT("a Text getter wire does not cross the multiplier chain wire of the other node"), CurvesCross(GetterWires[GetterIndex], ChainWires[ChainIndex]));
+			}
+		}
+	}
+	ReportRecreatedLayout(*this, Formatted, Result);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBlueprintGraphFormatterRecreatedStableTest, "Editor.BlueprintGraphFormatter.RecreatedGraphSecondPressChangesNothing", BGF_TEST_FLAGS)
+bool FBlueprintGraphFormatterRecreatedStableTest::RunTest(const FString& Parameters)
+{
+	// Rounds two and three on the recreated graph are empty.
+	FSyntheticGraphBuilder G;
+	BuildRecreatedGraph(G);
+	CheckStableRoundsMeasuredReroutes(*this, TEXT("Recreated"), G, TestParams(), true);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

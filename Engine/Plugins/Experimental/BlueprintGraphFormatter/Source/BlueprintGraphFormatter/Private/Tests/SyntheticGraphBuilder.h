@@ -88,6 +88,14 @@ struct FSyntheticGraphBuilder
 		return Node;
 	}
 
+	int32 AddComment(const FVector2f& Pos, const FVector2f& Size, const TArray<int32>& Contained)
+	{
+		const int32 Node = AddNode(EFormatNodeKind::Comment, Pos, Size, TEXT("Comment"));
+		Snapshot.Nodes[Node].TitleBarHeight = FHeuristicGeometry::CommentTitleBarHeight;
+		Snapshot.Nodes[Node].ContainedNodes = Contained;
+		return Node;
+	}
+
 	int32 AddPin(int32 Node, bool bOutput, bool bExec, int32 OrderInDirection, bool bHasTitle = true)
 	{
 		FFormatPin Pin;
@@ -112,6 +120,34 @@ struct FSyntheticGraphBuilder
 			}
 		}
 		return INDEX_NONE;
+	}
+
+	/** The Index-th data input or output pin of a node, in pin order. */
+	int32 FindDataPin(int32 Node, bool bOutput, int32 Index) const
+	{
+		int32 Seen = 0;
+		for (int32 PinIndex : Snapshot.Nodes[Node].Pins)
+		{
+			const FFormatPin& Pin = Snapshot.Pins[PinIndex];
+			if (Pin.bOutput == bOutput && !Pin.bExec && Seen++ == Index)
+			{
+				return PinIndex;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/** Where a pin sits on the canvas, from the node's position in the snapshot. */
+	FVector2f PinPos(int32 PinIndex) const
+	{
+		const FFormatPin& Pin = Snapshot.Pins[PinIndex];
+		return Snapshot.Nodes[Pin.OwnerNode].Pos + Pin.Offset;
+	}
+
+	FSlateRect RectOf(int32 Node) const
+	{
+		const FFormatNode& N = Snapshot.Nodes[Node];
+		return FSlateRect(N.Pos.X, N.Pos.Y, N.Pos.X + N.Size.X, N.Pos.Y + N.Size.Y);
 	}
 
 	void Link(int32 FromPin, int32 ToPin)

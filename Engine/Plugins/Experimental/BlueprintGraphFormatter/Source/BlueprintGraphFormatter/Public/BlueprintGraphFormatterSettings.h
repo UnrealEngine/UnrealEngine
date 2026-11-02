@@ -95,6 +95,13 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Features")
 	bool bRouteWiresWithReroutes = true;
 
+	/**
+	 * The most nodes one run of reroutes may span horizontally.
+	 * A wire whose reroutes would span more, or overlap each other, is left direct and reported (WIRE-004).
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Features", meta = (EditCondition = "bRouteWiresWithReroutes", ClampMin = 0, UIMin = 0, UIMax = 8))
+	int32 MaxRerouteSpanNodes = 2;
+
 	/** Horizontal padding between contained nodes and the comment box edge. */
 	UPROPERTY(config, EditAnywhere, Category = "Comment Boxes", meta = (ClampMin = 0, UIMin = 0, UIMax = 16))
 	int32 CommentPaddingX = 2;

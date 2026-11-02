@@ -20,6 +20,120 @@ namespace Private
 		}
 	}
 
+	/**
+	 * How far down the chain under Child must move to clear the nodes, comment boxes and, with bCountWires,
+	 * the exec wire rows of the chains placed before it.
+	 */
+	float LaterChainShift(const FLayoutState& S, int32 Child, const TArray<int32>& PlacedNodes, bool bCountWires)
+	{
+		TArray<int32> OwnNodes;
+		GatherExecSubtreeNodes(S, Child, OwnNodes);
+		// A comment box around this branch alone has its title above those nodes, so the title needs the gap too.
+		// A box that also holds an earlier branch has its title above that branch and adds nothing.
+		TMap<int32, float> BoxAboveByNode;
+		for (const TPair<int32, TArray<int32>>& Comment : S.CommentContents)
+		{
+			bool bOwnOnly = false;
+			for (int32 Own : OwnNodes)
+			{
+				bOwnOnly |= Comment.Value.Contains(Own);
+			}
+			for (int32 Other : PlacedNodes)
+			{
+				bOwnOnly &= !Comment.Value.Contains(Other);
+			}
+			if (!bOwnOnly)
+			{
+				continue;
+			}
+			// The title is measured at the width the box will be fitted to, read from its contents, so the
+			// box's current size plays no part and a second press computes the same shift.
+			FSlateRect Content = FLayoutState::EmptyRect();
+			for (int32 Member : Comment.Value)
+			{
+				if (S.Node(Member).Kind != EFormatNodeKind::Knot)
+				{
+					Content = FLayoutState::Union(Content, S.Rect(Member));
+				}
+			}
+			const float ContentWidth = FLayoutState::IsEmptyRect(Content) ? 0.f : Content.Right - Content.Left;
+			const float BoxTop = S.CommentTitleHeight(Comment.Key, FittedCommentWidth(S, Comment.Key, ContentWidth)) + S.P.CommentPaddingTop;
+			const float Above = BoxTop + S.CommentBubbleHeight(Comment.Key);
+			// Only the nodes inside the box carry its title; a box around an input below the row shifts nothing.
+			for (int32 Own : OwnNodes)
+			{
+				if (Comment.Value.Contains(Own))
+				{
+					BoxAboveByNode.Add(Own, FMath::Max(BoxAboveByNode.FindRef(Own), Above));
+				}
+			}
+		}
+		// The later chain clears the whole chain above it: its highest node, input trees included, is measured
+		// against every earlier node inside the columns the chain spans, not only the node it sits over.
+		float OwnLeft = TNumericLimits<float>::Max();
+		float OwnRight = -TNumericLimits<float>::Max();
+		float OwnTop = TNumericLimits<float>::Max();
+		for (int32 Own : OwnNodes)
+		{
+			const FSlateRect OwnRect = S.Rect(Own);
+			OwnLeft = FMath::Min(OwnLeft, OwnRect.Left);
+			OwnRight = FMath::Max(OwnRight, OwnRect.Right);
+			// The node's comment bubble hangs above it and needs the gap too.
+			OwnTop = FMath::Min(OwnTop, OwnRect.Top - FMath::Max(S.Node(Own).BubbleHeight, BoxAboveByNode.FindRef(Own)));
+		}
+		// A box around the earlier branch ends CommentPaddingBottom below its nodes, so the gap is at least that.
+		const float Gap = FMath::Max(S.P.BranchGapY, S.P.CommentPaddingBottom);
+		float Shift = 0.f;
+		for (int32 Other : PlacedNodes)
+		{
+			const FSlateRect OtherRect = S.Rect(Other);
+			if (OwnLeft < OtherRect.Right && OtherRect.Left < OwnRight)
+			{
+				Shift = FMath::Max(Shift, OtherRect.Bottom + Gap - OwnTop);
+			}
+		}
+		if (bCountWires)
+		{
+			// A box holding an earlier chain node and none of this one ends CommentPaddingBottom below its lowest content.
+			// When it reaches across this chain's columns, the chain clears that content by the same gap as a node.
+			for (const TPair<int32, TArray<int32>>& Comment : S.CommentContents)
+			{
+				bool bHoldsPlaced = false;
+				bool bHoldsOwn = false;
+				FSlateRect Content = FLayoutState::EmptyRect();
+				for (int32 Member : Comment.Value)
+				{
+					bHoldsPlaced |= PlacedNodes.Contains(Member);
+					bHoldsOwn |= OwnNodes.Contains(Member);
+					if (S.Node(Member).Kind != EFormatNodeKind::Knot)
+					{
+						Content = FLayoutState::Union(Content, S.Rect(Member));
+					}
+				}
+				if (!bHoldsPlaced || bHoldsOwn || FLayoutState::IsEmptyRect(Content))
+				{
+					continue;
+				}
+				if (OwnLeft < Content.Right + S.P.CommentPaddingX && Content.Left - S.P.CommentPaddingX < OwnRight)
+				{
+					Shift = FMath::Max(Shift, Content.Bottom + Gap - OwnTop);
+				}
+			}
+			for (const FExecEdge& Edge : S.ExecEdges)
+			{
+				if (!Edge.bTreeEdge || Edge.bLoop || !PlacedNodes.Contains(Edge.TargetNode))
+				{
+					continue;
+				}
+				if (OwnLeft < FMath::Max(S.PinX(Edge.SourcePin), S.PinX(Edge.TargetPin)) && FMath::Min(S.PinX(Edge.SourcePin), S.PinX(Edge.TargetPin)) < OwnRight)
+				{
+					Shift = FMath::Max(Shift, S.PinY(Edge.TargetPin) + Gap - OwnTop);
+				}
+			}
+		}
+		return Shift;
+	}
+
 	/** Places the tree children of one exec node, then recurses. The node itself is already final. */
 	void LayoutExecNode(FLayoutState& S, int32 Node)
 	{
@@ -46,10 +160,10 @@ namespace Private
 		if (S.P.bRouteWires)
 		{
 			// Later siblings sit below their pin row, so their wires bend on a reroute right after the source (WIRE-001).
-			// That reroute drops past the first sibling's row, so its column clears that sibling's input tree too.
+			// That reroute drops past the first sibling's row, and the wire swings right of its column, so that room stays clear.
 			if (ChildEdges.Num() > 1)
 			{
-				Reserve += ExecElbowGap(S) - S.P.ExecGapX;
+				Reserve += ExecElbowGap(S) - S.P.ExecGapX + FMath::Max(0, ChildEdges.Num() - 2) * KnotColumnStep(S) + ExecDropSwing;
 			}
 			// Wires merging into a child meet on a reroute just in front of it.
 			if (bMergeChild)
@@ -75,66 +189,7 @@ namespace Private
 			// stays beside its branch point instead of under everything the first output leads to.
 			if (i > 0)
 			{
-				TArray<int32> OwnNodes;
-				GatherExecSubtreeNodes(S, Child, OwnNodes);
-				// The title bar of a comment box around nodes of this branch alone sits above those nodes and needs the
-				// gap too. A box that also holds an earlier branch has its title above that branch, so it adds nothing;
-				// the test is against every placed node, since the fitted box will enclose whatever lies between them.
-				TMap<int32, float> BoxAboveByNode;
-				for (const TPair<int32, TArray<int32>>& Comment : S.CommentContents)
-				{
-					bool bOwnOnly = false;
-					for (int32 Own : OwnNodes)
-					{
-						bOwnOnly |= Comment.Value.Contains(Own);
-					}
-					for (int32 Other : PlacedNodes)
-					{
-						bOwnOnly &= !Comment.Value.Contains(Other);
-					}
-					if (!bOwnOnly)
-					{
-						continue;
-					}
-					// The title is measured at the width the box will be fitted to, read from its contents, so the
-					// box's current size plays no part and a second press computes the same shift.
-					FSlateRect Content = FLayoutState::EmptyRect();
-					for (int32 Member : Comment.Value)
-					{
-						if (S.Node(Member).Kind != EFormatNodeKind::Knot)
-						{
-							Content = FLayoutState::Union(Content, S.Rect(Member));
-						}
-					}
-					const float ContentWidth = FLayoutState::IsEmptyRect(Content) ? 0.f : Content.Right - Content.Left;
-					const float BoxTop = S.CommentTitleHeight(Comment.Key, FittedCommentWidth(S, Comment.Key, ContentWidth)) + S.P.CommentPaddingTop;
-					const float Above = BoxTop + S.CommentBubbleHeight(Comment.Key);
-					// Only the nodes inside the box carry its title; a box around an input below the row shifts nothing above it.
-					for (int32 Own : OwnNodes)
-					{
-						if (Comment.Value.Contains(Own))
-						{
-							BoxAboveByNode.Add(Own, FMath::Max(BoxAboveByNode.FindRef(Own), Above));
-						}
-					}
-				}
-				float Shift = 0.f;
-				for (int32 Other : PlacedNodes)
-				{
-					const FSlateRect OtherRect = S.Rect(Other);
-					for (int32 Own : OwnNodes)
-					{
-						const FSlateRect OwnRect = S.Rect(Own);
-						if (OwnRect.Left < OtherRect.Right && OtherRect.Left < OwnRect.Right)
-						{
-							// The node's comment bubble hangs above it and needs the gap too, and a comment box around the
-							// earlier branch ends CommentPaddingBottom below its nodes, so the gap is never smaller than that.
-							const float OwnTop = OwnRect.Top - FMath::Max(S.Node(Own).BubbleHeight, BoxAboveByNode.FindRef(Own));
-							const float Gap = FMath::Max(S.P.BranchGapY, S.P.CommentPaddingBottom);
-							Shift = FMath::Max(Shift, OtherRect.Bottom + Gap - OwnTop);
-						}
-					}
-				}
+				const float Shift = LaterChainShift(S, Child, PlacedNodes, false);
 				if (Shift > 0.f)
 				{
 					S.TranslateExecSubtree(Child, FVector2f(0.f, S.SnapUp(Shift)));
