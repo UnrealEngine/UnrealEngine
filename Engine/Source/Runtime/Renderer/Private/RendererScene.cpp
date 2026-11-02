@@ -863,9 +863,6 @@ void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 #if WITH_EDITOR
 	check(Primitives.Num() == PrimitivesSelected.Num());
 #endif
-#if RHI_RAYTRACING
-	check(Primitives.Num() == PrimitiveRayTracingGroupIds.Num());
-#endif
 	check(Primitives.Num() == PrimitivesNeedingStaticMeshUpdate.Num());
 	check(Primitives.Num() == PrimitivesNeedingUniformBufferUpdate.Num());
 	check(Primitives.Num() == PackedToPersistentIndexMap.Num());
@@ -5815,9 +5812,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						#if WITH_EDITOR
 							TBitArraySwapElements(PrimitivesSelected, DestIndex, SourceIndex);
 						#endif
-						#if RHI_RAYTRACING
-							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
-						#endif
 							TBitArraySwapElements(PrimitivesNeedingStaticMeshUpdate, DestIndex, SourceIndex);
 							TBitArraySwapElements(PrimitivesNeedingUniformBufferUpdate, DestIndex, SourceIndex);
 							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
@@ -5873,9 +5867,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			#if WITH_EDITOR
 			PrimitivesSelected.RemoveAt(SourceIndex, RemoveCount);
-			#endif
-			#if RHI_RAYTRACING
-			PrimitiveRayTracingGroupIds.RemoveAt(SourceIndex, RemoveCount);
 			#endif
 			PrimitivesNeedingStaticMeshUpdate.RemoveAt(SourceIndex, RemoveCount);
 			PrimitivesNeedingUniformBufferUpdate.RemoveAt(SourceIndex, RemoveCount);
@@ -6076,9 +6067,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		#if WITH_EDITOR
 			PrimitivesSelected.Reserve(PrimitivesSelected.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		#endif
-		#if RHI_RAYTRACING
-			PrimitiveRayTracingGroupIds.Reserve(PrimitiveRayTracingGroupIds.Num() + AddedLocalPrimitiveSceneInfos.Num());
-		#endif
 			PrimitivesNeedingStaticMeshUpdate.Reserve(PrimitivesNeedingStaticMeshUpdate.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitivesNeedingUniformBufferUpdate.Reserve(PrimitivesNeedingUniformBufferUpdate.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PackedToPersistentIndexMap.Reserve(PackedToPersistentIndexMap.Num() + AddedLocalPrimitiveSceneInfos.Num());
@@ -6113,9 +6101,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					PrimitiveOcclusionBounds.AddUninitialized();
 				#if WITH_EDITOR
 					PrimitivesSelected.Add(PrimitiveSceneInfo->Proxy->WantsEditorEffects() || PrimitiveSceneInfo->Proxy->IsSelected());
-				#endif
-				#if RHI_RAYTRACING
-					PrimitiveRayTracingGroupIds.Add(Experimental::FHashElementId());
 				#endif
 					PrimitivesNeedingStaticMeshUpdate.Add(false);
 					PrimitivesNeedingUniformBufferUpdate.Add(true);
@@ -6220,9 +6205,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							TArraySwapElements(PrimitiveOcclusionBounds, DestIndex, SourceIndex);
 						#if WITH_EDITOR
 							TBitArraySwapElements(PrimitivesSelected, DestIndex, SourceIndex);
-						#endif
-						#if RHI_RAYTRACING
-							TArraySwapElements(PrimitiveRayTracingGroupIds, DestIndex, SourceIndex);
 						#endif
 							TBitArraySwapElements(PrimitivesNeedingStaticMeshUpdate, DestIndex, SourceIndex);
 							TBitArraySwapElements(PrimitivesNeedingUniformBufferUpdate, DestIndex, SourceIndex);

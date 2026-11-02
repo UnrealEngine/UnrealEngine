@@ -14,6 +14,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracingGeometryManagerTypes.h"
+#include "Experimental/Containers/RobinHoodHashTable.h"
 #include "Templates/PimplPtr.h"
 
 class FPrimitiveSceneInfo;
@@ -107,6 +108,11 @@ public:
 	TPrimitiveIdBasedArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
 
 	FScenePrimitiveBitArray RelevantToPathTracing;
+
+	// Cached FHashElementId into FScene::PrimitiveRayTracingGroups, refreshed only when a primitive is added.
+	// That is sufficient because a group entry is destroyed (and its element id recycled) only when its last member primitive is removed,
+	// so no live primitive can hold a recycled id.
+	TPrimitiveIdBasedArray<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;
 
 	/**
 	 * Resizes the per-primitive arrays. Called right after persistent primitive indices are allocated, since FScene::Update reads
