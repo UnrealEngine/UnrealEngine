@@ -5,7 +5,7 @@ import { DescribeResult, PerforceContext, Workspace } from '../common/perforce'
 import { acquireCommitWorkspace } from './backout'
 import { Branch } from './branch-interfaces'
 import { GraphBot } from './graphbot'
-import { checkShelfOwnerName, checkShelfPending, checkUnshelvedShelf, shelfAsUserDescription } from './shelf-submit'
+import { checkShelfOwnerName, checkShelfPending, checkUnshelvedShelf, perforceRefusal, refusedFiles, shelfAsUserDescription } from './shelf-submit'
 import { Status } from './status'
 import { combineMacros, parseDescription } from './targets'
 
@@ -206,25 +206,45 @@ async function unshelveAndSubmit(p4: PerforceContext, botname: string, branch: B
 		}
 
 		// by changelist rather than per path, so a large shelf can't overflow the command line
-		const opened = (await p4.fstat(workspace, ['-Ro', '-e', newCl.toString(), branch.rootPath]) as any[])
-			.map(file => ({ depotFile: file.depotFile, action: file.action, haveRev: file.haveRev, headRev: file.headRev, headAction: file.headAction }))
-		const unresolved = (await p4.fstat(workspace, ['-Ro', '-Ru', '-e', newCl.toString(), branch.rootPath]) as any[])
-			.map(file => file.depotFile as string)
-		const problem = checkUnshelvedShelf({ shelfCl, unresolved, files: opened, shelvedCount: shelf.entries.length })
+		const opened = await p4.fstat(workspace, ['-Ro', '-e', newCl.toString(), branch.rootPath]) as any[]
+		const problem = checkUnshelvedShelf({ shelfCl, unshelvedCount: opened.length, shelvedCount: shelf.entries.length })
 		if (problem) {
 			await cleanup()
 			return { success: false, message: problem }
 		}
 
-		const submitted = await p4.submit(workspace, newCl)
+		// submitted as handed over: Perforce decides whether it's resolved and current, and says why not
+		let submitted = await p4.submit(workspace, newCl, undefined, { reportConflicts: true })
+		if (submitted === 0) {
+			// the changelist is gone, which after a dropped connection usually means the submit went in
+			try {
+				const change: any = await p4.describe(newCl, { summaryOnly: true, originalNumber: true })
+				submitted = change.status === 'submitted' ? Number(change.change) || 0 : 0
+			}
+			catch (err) {
+				logger.warn(sanitizeError(`submit_shelf_as: could not look up changelist ${newCl} by its original number: ${err}`))
+				submitted = 0
+			}
+		}
 		if (typeof submitted !== 'number' || submitted <= 0) {
+			// the files behind a refusal, for the message, before the changelist is cleaned up
+			let refused = {}
+			if (typeof submitted === 'string') {
+				try {
+					const now = await p4.fstat(workspace, ['-Ro', '-e', newCl.toString(), branch.rootPath]) as any[]
+					const unresolved = await p4.fstat(workspace, ['-Ro', '-Ru', '-e', newCl.toString(), branch.rootPath]) as any[]
+					refused = refusedFiles(now, unresolved.map(file => file.depotFile as string))
+				}
+				catch (err) {
+					logger.warn(sanitizeError(`submit_shelf_as: could not list the files behind the refusal of shelf ${shelfCl}: ${err}`))
+				}
+			}
 			await cleanup()
 			if (submitted === 0) {
-				return { success: false, message: `Shelf ${shelfCl} could not be submitted, possibly due to a concurrent change in ${branch.name}. Please try again.` }
+				return { success: false, message: `Perforce did not submit shelf ${shelfCl}: changelist ${newCl} has nothing to submit or no longer exists (see the RoboMerge log)` }
 			}
-			// the p4 error names RoboMerge's workspace and server, so it goes to the log only
 			logger.warn(sanitizeError(`submit_shelf_as: submit of shelf ${shelfCl} in CL ${newCl} failed: ${submitted}`))
-			return { success: false, message: `Submit of shelf ${shelfCl} failed, e.g. a submit trigger or a locked file (see the RoboMerge log)` }
+			return { success: false, message: perforceRefusal(shelfCl, String(submitted), workspace.name, refused) }
 		}
 
 		// Not fatal: the #ROBOMERGE-AUTHOR tag still names the user

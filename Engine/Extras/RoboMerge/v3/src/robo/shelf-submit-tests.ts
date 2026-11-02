@@ -4,7 +4,7 @@ import { ContextualLogger } from '../common/logger'
 import { DescribeResult } from '../common/perforce'
 import { ShelfSubmitResult } from './branch-interfaces'
 import { IPC } from './ipc'
-import { canSubmitShelfAs, checkShelfDescription, checkShelfOwnerName, checkShelfSubmitBlockage, checkUnshelvedShelf, SHELF_SUBMIT_AS_TAG,
+import { canSubmitShelfAs, checkShelfDescription, checkShelfOwnerName, checkShelfSubmitBlockage, checkUnshelvedShelf, perforceRefusal, refusedFiles, SHELF_SUBMIT_AS_TAG,
 	shelfAsMergeDescription, shelfAsUserDescription, shelfSubmitUnavailable } from './shelf-submit'
 import { nodesHolding, nodesParsing } from './shelf-submit-as-user'
 import { parseDescription } from './targets'
@@ -92,32 +92,74 @@ export async function runTests(parentLogger: ContextualLogger) {
 		'the target check ignores case')
 
 	testName = 'the unshelved shelf'
-	const current = [
-		{ depotFile: '//Test/Target/a.txt', action: 'edit', haveRev: 3, headRev: 3, headAction: 'edit' },
-		{ depotFile: '//Test/Target/b.txt', action: 'integrate', haveRev: 7, headRev: 7, headAction: 'edit' },
-		{ depotFile: '//Test/Target/new.txt', action: 'branch' },
-		{ depotFile: '//Test/Target/gone.txt', action: 'delete', haveRev: 2, headRev: 2, headAction: 'edit' },
-		{ depotFile: '//Test/Target/back.txt', action: 'branch', headRev: 4, headAction: 'delete' }
-	]
-	const check = (overrides: any) => checkUnshelvedShelf({ cl: 100, shelfCl: 200, notIntegrated: [], unresolved: [], files: current,
-		shelvedCount: (overrides.files || current).length, ...overrides })
-	const leftOut = check({ shelvedCount: current.length + 2 })
+	const check = (overrides: any) => checkUnshelvedShelf({ cl: 100, shelfCl: 200, notIntegrated: [], unshelvedCount: 5, shelvedCount: 5, ...overrides })
+	const leftOut = check({ shelvedCount: 7 })
 	assert(!!leftOut && /2 file\(s\) in shelf CL 200 could not be unshelved/.test(leftOut), `shelved files the workspace left out are refused: ${leftOut}`)
-	assert(check({}) === null, 'a whole, resolved, current shelf is accepted, including a re-add over a deleted file')
+	assert(check({}) === null, 'a whole shelf that integrates all of the CL is taken: whether it is current is Perforce\'s to say at submit')
 	const notIntegrated = check({ notIntegrated: ['//Test/Target/other.txt'] })
 	assert(!!notIntegrated && /does not integrate all of CL 100/.test(notIntegrated) && notIntegrated.includes('//Test/Target/other.txt'),
 		`a file the shelf did not integrate is named: ${notIntegrated}`)
-	const unresolved = check({ unresolved: ['//Test/Target/a.txt'] })
-	assert(!!unresolved && /still to resolve: \/\/Test\/Target\/a\.txt/.test(unresolved), `a file left to resolve is named: ${unresolved}`)
-	const stale = check({ files: [{ depotFile: '//Test/Target/b.txt', action: 'integrate', haveRev: 6, headRev: 7, headAction: 'edit' }] })
-	assert(!!stale && /out of date/.test(stale) && stale.includes('#6') && stale.includes('#7'), `a shelf against an older revision is refused: ${stale}`)
-	const addedMeanwhile = check({ files: [{ depotFile: '//Test/Target/new.txt', action: 'branch', headRev: 1, headAction: 'add' }] })
-	assert(!!addedMeanwhile && /now exists at #1/.test(addedMeanwhile), `an add of a file added at head since is refused: ${addedMeanwhile}`)
-	const both = check({ notIntegrated: ['x'], unresolved: ['y'] })
+	const both = check({ notIntegrated: ['x'], shelvedCount: 6 })
 	assert(!!both && both.split('\n').length === 2, 'every problem is reported')
 	const many = check({ notIntegrated: Array.from({ length: 25 }, (_, i) => `//Test/Target/f${i}.txt`) })
 	assert(!!many && many.includes('f19.txt') && !many.includes('f20.txt') && many.endsWith('and 5 more'),
 		`a long list is cut short, as it is stored and DM'd: ${many}`)
+
+	testName = "Perforce's refusal, as recorded"
+	const trigger = perforceRefusal(200, [
+		"Submit validation failed -- fix problems then use 'p4 submit -c 4242'.",
+		"'check-includes' validation failed: D:\\RoboMerge\\ws\\ROBOMERGE_X\\Engine\\a.cpp(12): missing copyright header",
+		'  File "/p4/common/bin/triggers/check.py", line 88, in main',
+		'see \\\\buildshare\\triggers\\check.log',
+		'ROBOMERGE_X has a stale lock'
+	].join('\n'), 'ROBOMERGE_X')
+	assert(trigger.startsWith('Perforce refused to submit shelf CL 200:') && trigger.includes('Submit validation failed')
+		&& trigger.includes("'check-includes' validation failed:") && trigger.includes('missing copyright header'),
+		`a trigger's refusal keeps Perforce's words and the trigger's reason: ${trigger}`)
+	assert(trigger.includes("'check-includes' validation failed: [path on RoboMerge's machine](12): missing copyright header"),
+		`a local path is replaced whole, workspace name and all: ${trigger}`)
+	assert(!trigger.includes("p4 submit -c") && !trigger.includes('D:\\') && !trigger.includes('\\\\buildshare') && !trigger.includes('/p4/common'),
+		`p4's resubmit hint and paths on RoboMerge's (or the trigger's) machine are replaced: ${trigger}`)
+	assert(!trigger.includes('ROBOMERGE_X') && trigger.includes("RoboMerge's workspace has a stale lock"), `RoboMerge's workspace isn't named: ${trigger}`)
+	assert(!/sync its files, resolve, reshelve/.test(trigger), `a trigger's refusal isn't mistaken for the target moving on: ${trigger}`)
+
+	// fstat as Perforce gives it: an add's workRev is the revision it would become
+	const files = refusedFiles([
+		{ depotFile: '//Test/Target/b.txt', action: 'edit', workRev: '6', headRev: '7', headAction: 'edit' },
+		{ depotFile: '//Test/Target/same.txt', action: 'edit', workRev: '3', headRev: '3', headAction: 'edit' },
+		{ depotFile: '//Test/Target/kept-deleted.txt', action: 'delete', workRev: '5', headRev: '5', headAction: 'delete' },
+		{ depotFile: '//Test/Target/new.txt', action: 'branch', workRev: '1', headRev: '1', headAction: 'add' },
+		{ depotFile: '//Test/Target/readded.txt', action: 'add', workRev: '4', headRev: '4', headAction: 'add' },
+		{ depotFile: '//Test/Target/fresh.txt', action: 'add', workRev: '1' },
+		{ depotFile: '//Test/Target/back.txt', action: 'add', workRev: '4', headRev: '3', headAction: 'delete' },
+		{ depotFile: '//Test/Target/gone-since.txt', action: 'edit', workRev: '3', headRev: '4', headAction: 'delete' }
+	], ['//Test/Target/c.txt'])
+	assert(files.stale.join('|') === '//Test/Target/b.txt (shelved at #6, target at #7)|//Test/Target/new.txt (now exists at #1)'
+		+ '|//Test/Target/readded.txt (now exists at #4)|//Test/Target/gone-since.txt (shelved at #3, target at #4)',
+		`the files the target moved on from are named; a file kept deleted, a fresh add and a re-add over a delete aren't: ${files.stale.join('|')}`)
+	const stale = perforceRefusal(200, "Out of date files must be resolved or reverted.\nSubmit failed -- fix problems above then use 'p4 submit -c 4242'.", 'ROBOMERGE_X', files)
+	assert(stale.includes('Out of date files must be resolved') && stale.includes('Out of date against the target: //Test/Target/b.txt (shelved at #6, target at #7)')
+		&& stale.includes('Still to resolve: //Test/Target/c.txt') && /sync its files, resolve, reshelve, and ask again/.test(stale)
+		&& !stale.includes('p4 submit -c'), `an out-of-date refusal names the files and says what to do: ${stale}`)
+	const pending = perforceRefusal(200, "Merges still pending -- use 'resolve' to merge files.")
+	assert(pending.includes('Merges still pending') && !pending.includes("use 'resolve'") && /reshelve/.test(pending),
+		`p4's advice about RoboMerge's changelist is replaced by the resolver's: ${pending}`)
+	assert(/no reason RoboMerge can show/.test(perforceRefusal(200, '\n  \n')), 'an empty refusal still says something')
+	const long = perforceRefusal(200, Array.from({ length: 30 }, (_, i) => `//Test/Target/f${i}.txt - locked by someone`).join('\n'))
+	assert(long.includes('f19.txt') && !long.includes('f20.txt') && long.includes('and 10 more line(s)'), `a long refusal is cut short: ${long}`)
+	const huge = perforceRefusal(200, 'x'.repeat(10000))
+	assert(huge.length < 4200 && huge.endsWith('...'), `a huge refusal is capped: ${huge.length}`)
+	const hugeStale = perforceRefusal(200, 'Out of date files must be resolved or reverted. ' + 'x'.repeat(10000), undefined, files)
+	assert(hugeStale.length < 5000 && /sync its files, resolve, reshelve/.test(hugeStale) && hugeStale.includes('b.txt (shelved at #6'),
+		`the cap leaves RoboMerge's own lines in: ${hugeStale.slice(-300)}`)
+	const paths = perforceRefusal(200, [
+		'see https://host/path/x?y=1 and/or 1/2 files',
+		'<D:\\x\\y.cpp> [/opt/x/y] (D:\\x\\z.cpp)',
+		'//ROBOMERGE_X/Engine/a.cpp - locked'
+	].join('\n'), 'ROBOMERGE_X')
+	assert(paths.includes('see https://host/path/x?y=1 and/or 1/2 files'), `URLs and ordinary slashes are left alone: ${paths}`)
+	assert(paths.includes("<[path on RoboMerge's machine]> [[local path]] ([path on RoboMerge's machine])"), `bracketed local paths are replaced: ${paths}`)
+	assert(paths.includes("//RoboMerge's workspace/Engine/a.cpp - locked"), `a client path names the workspace generically: ${paths}`)
 
 	// The submitted CL flows on: its new tags must parse, not raise "Unknown command"
 	testName = 'the resolve tag is a known robomerge tag'
@@ -165,10 +207,10 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	// ---- submit_shelf_as ----
 	testName = 'submit_shelf_as unshelved checks'
-	assert(checkUnshelvedShelf({ shelfCl: 200, unresolved: [], files: current, shelvedCount: current.length }) === null,
+	assert(checkUnshelvedShelf({ shelfCl: 200, unshelvedCount: 5, shelvedCount: 5 }) === null,
 		'with no CL there is nothing to integrate')
-	const asUserUnresolved = checkUnshelvedShelf({ shelfCl: 200, unresolved: ['//Test/Target/a.txt'], files: current, shelvedCount: current.length })
-	assert(!!asUserUnresolved && /still to resolve/.test(asUserUnresolved), `a file left to resolve is still refused: ${asUserUnresolved}`)
+	const asUserLeftOut = checkUnshelvedShelf({ shelfCl: 200, unshelvedCount: 4, shelvedCount: 5 })
+	assert(!!asUserLeftOut && /could not be unshelved/.test(asUserLeftOut), `a shelved file the workspace left out is still refused: ${asUserLeftOut}`)
 
 	testName = 'submit_shelf_as permission and user'
 	assert(canSubmitShelfAs(new Set(['fte', SHELF_SUBMIT_AS_TAG])) && canSubmitShelfAs(new Set(['admin'])), 'the shelfsubmit tag or admin may')
