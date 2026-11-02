@@ -343,6 +343,9 @@ UObject* FSaveContext::GetArchetypeForSave(const UObject* InObject)
 	// GetArchetype caches archetypes itself only under UE_CACHE_ARCHETYPE (UObjectArchetype.cpp: !WITH_EDITORONLY_DATA);
 	// otherwise it takes the UObject hash lock. An archetype depends only on class, name, flags and outer, which don't
 	// change after PreSave.
+	// SavePackage needs only the archetype's package and class. Every lookup records that, so the recorded dependency
+	// does not depend on which lookup reads first when the result is cached.
+	UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
 #if WITH_EDITORONLY_DATA
 	if (bCacheLookups)
 	{
@@ -462,6 +465,7 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 
 	if (IsCooking())
 	{
+		UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
 		// Add the imports, exports, and PreloadDependencies for the CookImportsChecker
 
 		// the package isn't actually in the export map, but that is ok, we add it as export anyway for error checking

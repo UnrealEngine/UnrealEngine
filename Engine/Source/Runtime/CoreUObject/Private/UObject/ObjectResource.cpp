@@ -3,6 +3,8 @@
 #include "UObject/ObjectResource.h"
 
 #include "AutoRTFM.h"
+#include "Cooker/CookDependency.h"
+#include "Misc/PackageAccessTracking.h"
 #include "UObject/Class.h"
 #include "Templates/Casts.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -103,10 +105,14 @@ FObjectExport::FObjectExport( UObject* InObject, bool bInNotAlwaysLoadedForEdito
 		// standard archetype won't find a matching instance in its owner's archetype subobject set,
 		// and thus wouldn't pass the instancing check on load. One example of a non-default instanced
 		// subobject is a Blueprint-added component, whose archetype is owned by the class object.
-		const UObject* Archetype = Object->GetArchetype();
-		if (Archetype->IsDefaultSubobject() && (Archetype->GetOuter() == Object->GetOuter()->GetArchetype()))
 		{
-			bIsInheritedInstance = true;
+			// The check reads only the archetypes' identity, so a cook needs only their package and class.
+			UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
+			const UObject* Archetype = Object->GetArchetype();
+			if (Archetype->IsDefaultSubobject() && (Archetype->GetOuter() == Object->GetOuter()->GetArchetype()))
+			{
+				bIsInheritedInstance = true;
+			}
 		}
 	}
 }

@@ -66,7 +66,7 @@ UE_TRACE_CHANNEL_DEFINE(SaveTimeChannel, "Adds extra cpu timing events that trac
 #include <atomic>
 
 int32 FSavePackageStats::NumPackagesSaved = 0;
-double FSavePackageStats::SavePackageTimeSec = 0.0;
+std::atomic<double> FSavePackageStats::SavePackageTimeSec = 0.0;
 double FSavePackageStats::TagPackageExportsPresaveTimeSec = 0.0;
 double FSavePackageStats::TagPackageExportsTimeSec = 0.0;
 double FSavePackageStats::FullyLoadLoadersTimeSec = 0.0;
@@ -76,10 +76,10 @@ double FSavePackageStats::TagPackageExportsGetObjectsWithMarks = 0.0;
 double FSavePackageStats::SerializeImportsTimeSec = 0.0;
 double FSavePackageStats::SortExportsSeekfreeInnerTimeSec = 0.0;
 double FSavePackageStats::SerializeExportsTimeSec = 0.0;
-double FSavePackageStats::SerializeBulkDataTimeSec = 0.0;
+std::atomic<double> FSavePackageStats::SerializeBulkDataTimeSec = 0.0;
 double FSavePackageStats::AsyncWriteTimeSec = 0.0;
 double FSavePackageStats::MBWritten = 0.0;
-double FSavePackageStats::SoftObjectPathPackageReaderTimeSec = 0.0;
+std::atomic<double> FSavePackageStats::SoftObjectPathPackageReaderTimeSec = 0.0;
 TMap<FName, FArchiveDiffStats> FSavePackageStats::PackageDiffStats;
 int32 FSavePackageStats::NumberOfDifferentPackages= 0;
 
@@ -91,8 +91,9 @@ void FSavePackageStats::AddSavePackageStats(FCookStatsManager::AddStatFuncRef Ad
 	TArray<FCookStatsManager::StringKeyValue> StatsList;
 	StatsList.Empty(16);
 #define ADD_COOK_STAT(Name) StatsList.Emplace(TEXT(#Name), LexToString(Name))
+#define ADD_ATOMIC_COOK_STAT(Name) StatsList.Emplace(TEXT(#Name), LexToString(Name.load(std::memory_order_relaxed)))
 	ADD_COOK_STAT(NumPackagesSaved);
-	ADD_COOK_STAT(SavePackageTimeSec);
+	ADD_ATOMIC_COOK_STAT(SavePackageTimeSec);
 	ADD_COOK_STAT(TagPackageExportsPresaveTimeSec);
 	ADD_COOK_STAT(TagPackageExportsTimeSec);
 	ADD_COOK_STAT(FullyLoadLoadersTimeSec);
@@ -102,10 +103,10 @@ void FSavePackageStats::AddSavePackageStats(FCookStatsManager::AddStatFuncRef Ad
 	ADD_COOK_STAT(SerializeImportsTimeSec);
 	ADD_COOK_STAT(SortExportsSeekfreeInnerTimeSec);
 	ADD_COOK_STAT(SerializeExportsTimeSec);
-	ADD_COOK_STAT(SerializeBulkDataTimeSec);
+	ADD_ATOMIC_COOK_STAT(SerializeBulkDataTimeSec);
 	ADD_COOK_STAT(AsyncWriteTimeSec);
 	ADD_COOK_STAT(MBWritten);
-	ADD_COOK_STAT(SoftObjectPathPackageReaderTimeSec);
+	ADD_ATOMIC_COOK_STAT(SoftObjectPathPackageReaderTimeSec);
 
 	AddStat(TEXT("Package.Save"), StatsList);
 
@@ -168,6 +169,7 @@ void FSavePackageStats::AddSavePackageStats(FCookStatsManager::AddStatFuncRef Ad
 	AddStat(TEXT("Package.DiffTotal"), StatsList);
 
 #undef ADD_COOK_STAT		
+#undef ADD_ATOMIC_COOK_STAT
 	const FString TotalString = "Total";
 }
 
@@ -1564,7 +1566,7 @@ void TryFindNativeClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPa
 		return;
 	}
 
-	COOK_STAT(FScopedDurationTimer ReaderTimer(FSavePackageStats::SoftObjectPathPackageReaderTimeSec));
+	COOK_STAT(FScopedDurationAtomicTimer ReaderTimer(FSavePackageStats::SoftObjectPathPackageReaderTimeSec));
 	if (!InOutStatus->bClassPathDataIsSet)
 	{
 		if (Path.GetLongPackageFName().IsNone())

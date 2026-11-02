@@ -350,16 +350,13 @@ void PreSavePackage(FSaveContext& SaveContext)
 #endif //WITH_EDITOR
 }
 
-ESavePackageResult RoutePresave(FSaveContext& SaveContext)
+ESavePackageResult RoutePresave(FSaveContext& SaveContext, TConstArrayView<UObject*> ObjectsInPackage)
 {
 	SCOPED_SAVETIMER(UPackage_RoutePresave);
 
 	// Just route presave on all objects in the package while skipping unsaveable objects. 
 	// This should be more efficient then trying to restrict to just the actual export, 
 	// objects likely to not be export will probably not care about PreSave and should be mainly noop
-	TArray<UObject*> ObjectsInPackage;
-	GetObjectsWithPackage(SaveContext.GetPackage(), ObjectsInPackage);
-
 	FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
 	for (UObject* Object : ObjectsInPackage)
 	{
@@ -1696,6 +1693,7 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 	// Map Export Indices
 	{
 		SCOPED_SAVETIMER(UPackage_Save_MapExportIndices);
+		UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
 
 		for (FObjectExport& Export : Linker->ExportMap)
 		{
@@ -2023,6 +2021,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 			FObjectExport& Export = Linker->ExportMap[ExportIndex];
 			check(Export.Object);
 			{
+				UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
 				SerializationBeforeCreateDependencies.Reset();
 				IncludeIndexAsDependency(SerializationBeforeCreateDependencies, Export.ClassIndex);
 				UObject* CDO = SaveContext.GetArchetypeForSave(Export.Object);
@@ -2080,6 +2079,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 				}
 				if (Export.Object->IsA(UClass::StaticClass()))
 				{
+					UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
 					// we need to load archetypes of our subobjects before we load the class
 					UObject* CDO = CastChecked<UClass>(Export.Object)->GetDefaultObject();
 					GetSubobjectsOf(CDO, Subobjects);
@@ -3014,7 +3014,7 @@ ESavePackageResult WriteExports(FStructuredArchive::FRecord& StructuredArchiveRo
 
 [[nodiscard]] ESavePackageResult WriteBulkData(FSaveContext& SaveContext, int64& VirtualExportsFileOffset)
 {
-	COOK_STAT(FScopedDurationTimer SaveTimer(FSavePackageStats::SerializeBulkDataTimeSec));
+	COOK_STAT(FScopedDurationAtomicTimer SaveTimer(FSavePackageStats::SerializeBulkDataTimeSec));
 
 	FLinkerSave& Linker = *SaveContext.GetLinker();
 
@@ -3695,6 +3695,43 @@ ESavePackageResult BeginCachePlatformCookedData(FSaveContext& SaveContext)
 }
 
 /**
+ * Sends the PlatformCookDependencies cook event to the saveable objects that BeginSave or SaveConcurrent did not mark
+ * bExistedBeforePreSave. RoutePresave sends it only to the objects that existed before PreSave, so an object created by
+ * another object's PreSave (e.g. a Niagara renderer MIC recreated when the system's compile completes) would otherwise
+ * save without the build dependencies it declares.
+ */
+void HandleObjectsCreatedByPreSave(FSaveContext& SaveContext)
+{
+#if WITH_EDITOR
+	if (!SaveContext.IsCooking())
+	{
+		return;
+	}
+
+	TArray<UObject*> NewObjects;
+	ForEachObjectWithPackage(SaveContext.GetPackage(), [&SaveContext, &NewObjects](UObject* Object)
+		{
+			if (!SaveContext.GetCachedObjectStatus(Object).bExistedBeforePreSave)
+			{
+				NewObjects.Add(Object);
+			}
+			return true;
+		});
+
+	FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
+	TGuardValue<UObject*> RestoreContextObject(ObjectSaveContext.Object, ObjectSaveContext.Object);
+	for (UObject* Object : NewObjects)
+	{
+		if (!SaveContext.IsUnsaveable(Object, SaveContext.GetCachedObjectStatus(Object), false/*bEmitWarning*/))
+		{
+			ObjectSaveContext.Object = Object;
+			UE::SavePackageUtilities::CallCookEventPlatformCookDependencies(Object, ObjectSaveContext);
+		}
+	}
+#endif
+}
+
+/**
  * Archive used during post save serialization.
  * It ignores serialization of primitive types. It is just used to provide a callback hook for UStruct::Serialize and UObject::Serialize to execute custom code.
  */
@@ -4217,12 +4254,22 @@ void BeginSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 	}
 	if (!SaveContext.IsConcurrent())
 	{
+		TArray<UObject*> PreSaveObjects;
+		GetObjectsWithPackage(SaveContext.GetPackage(), PreSaveObjects);
+		if (SaveContext.IsCooking())
+		{
+			for (UObject* Object : PreSaveObjects)
+			{
+				SaveContext.GetCachedObjectStatus(Object).bExistedBeforePreSave = true;
+			}
+		}
+
 		// Route Presave only if not calling concurrently or if the PackageWriter claims already completed, in those case they should be handled separately already
 		IPackageWriter* PackageWriter = SaveContext.GetPackageWriter();
 		if (!PackageWriter || !PackageWriter->IsPreSaveCompleted())
 		{
 			SaveContext.GetObjectSaveContext().ObjectSaveContextPhase = EObjectSaveContextPhase::PreSave;
-			SaveContext.Result = RoutePresave(SaveContext);
+			SaveContext.Result = RoutePresave(SaveContext, PreSaveObjects);
 			if (SaveContext.Result != ESavePackageResult::Success)
 			{
 				return;
@@ -4238,6 +4285,7 @@ void BeginSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 		{
 			return;
 		}
+		HandleObjectsCreatedByPreSave(SaveContext);
 
 		// If we're writing to the existing file call ResetLoaders on the Package so that we drop the handle to the file on disk and can write to it
 		// This might end flushing async loading for this package
@@ -4283,7 +4331,7 @@ void EndSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 
 #define COOK_SAVEPACKAGE_SCOPE(Package) \
 	UE_LOG_CONTEXT("Package", FSoftObjectPath(Package)); \
-	COOK_STAT(FScopedDurationTimer FuncSaveTimer(FSavePackageStats::SavePackageTimeSec)); \
+	COOK_STAT(FScopedDurationAtomicTimer FuncSaveTimer(FSavePackageStats::SavePackageTimeSec)); \
 	UE_SCOPED_COOK_STAT(Package->GetFName(), EPackageEventStatType::SavePackage); \
 	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_Save);
 
@@ -4463,11 +4511,21 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 			}
 
 			// Route Presave
-			SaveContext.Result = RoutePresave(SaveContext);
+			TArray<UObject*> ObjectsInPackage;
+			GetObjectsWithPackage(SaveContext.GetPackage(), ObjectsInPackage);
+			if (SaveContext.IsCooking())
+			{
+				for (UObject* Object : ObjectsInPackage)
+				{
+					SaveContext.GetCachedObjectStatus(Object).bExistedBeforePreSave = true;
+				}
+			}
+			SaveContext.Result = RoutePresave(SaveContext, ObjectsInPackage);
 			if (SaveContext.Result != ESavePackageResult::Success)
 			{
 				continue;
 			}
+			HandleObjectsCreatedByPreSave(SaveContext);
 		}
 	}
 

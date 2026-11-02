@@ -596,8 +596,9 @@ void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext
 	}
 
 	// Harvest its template, if any
+	// IsCooking is tested first so that cooks do not read the CDO, which would record it under the caller's projection.
 	UObject* Template = SaveContext.GetArchetypeForSave(Export);
-	if (Template && (Template != Class->GetDefaultObject() || SaveContext.IsCooking()))
+	if (Template && (SaveContext.IsCooking() || Template != Class->GetDefaultObject()))
 	{
 		*this << Template;
 	}
@@ -1408,19 +1409,10 @@ void FPackageHarvester::ResolveOverrides()
 					checkf(InnerProp, TEXT("Missing InnerProp for ArrayProperty.Name: %s, Type: %s. Package: %s"), *Prop->GetName(), *Prop->GetClass()->GetName(), *GetNameSafe(SaveContext.GetPackage()));
 				}
 
-				// Harvest the name of the property, since it is only made transient for the purpose of the package harvest, it will be needed for the LinkerSave
-				HarvestExportDataName(Prop->GetFName());
-
 				Props.Add(Prop);
 
 				if (Prop != InnerProp)
 				{
-					if (Prop->GetFName() != InnerProp->GetFName())
-					{
-						// Harvest the name of the inner property as well, since it is only made transient for the purpose of the package harvest, it will be needed for the LinkerSave
-						HarvestExportDataName(InnerProp->GetFName());
-					}
-
 					Props.Add(InnerProp);
 				}
 			}

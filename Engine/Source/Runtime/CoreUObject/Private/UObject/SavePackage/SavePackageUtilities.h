@@ -19,6 +19,8 @@
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
 
+#include <atomic>
+
 // This file contains private utilities used by UPackage::Save
 
 class FCbFieldView;
@@ -280,7 +282,8 @@ void TryFindNativeClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPa
 struct FSavePackageStats
 {
 	static int32 NumPackagesSaved;
-	static double SavePackageTimeSec;
+	/** Accumulated from the game thread and save workers. */
+	static std::atomic<double> SavePackageTimeSec;
 	static double TagPackageExportsPresaveTimeSec;
 	static double TagPackageExportsTimeSec;
 	static double FullyLoadLoadersTimeSec;
@@ -290,11 +293,12 @@ struct FSavePackageStats
 	static double SerializeImportsTimeSec;
 	static double SortExportsSeekfreeInnerTimeSec;
 	static double SerializeExportsTimeSec;
-	static double SerializeBulkDataTimeSec;
+	/** Accumulated from the game thread and save workers. */
+	static std::atomic<double> SerializeBulkDataTimeSec;
 	static double AsyncWriteTimeSec;
 	static double MBWritten;
-	/** Time spent reading package headers of soft object paths to calculate their NeedsCook value. */
-	static double SoftObjectPathPackageReaderTimeSec;
+	/** Time spent reading package headers of soft object paths to calculate their NeedsCook value. Accumulated from the game thread and save workers. */
+	static std::atomic<double> SoftObjectPathPackageReaderTimeSec;
 	static TMap<FName, FArchiveDiffStats> PackageDiffStats;
 	static int32 NumberOfDifferentPackages;
 	static FCookStatsManager::FAutoRegisterCallback RegisterCookStats;

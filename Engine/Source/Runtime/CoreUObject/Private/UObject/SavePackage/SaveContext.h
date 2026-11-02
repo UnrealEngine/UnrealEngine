@@ -126,6 +126,7 @@ struct FObjectStatus
 		, bSaveableStatusValid(false), bEditorOnlyValid(false), bEditorOnly(false), bAttemptedExport(false)
 		, bIsInSavePackageValid(false), bIsInSavePackage(false)
 		, bDeclaredSaveBuildDependency(false)
+		, bExistedBeforePreSave(false)
 	{
 	}
 	FObjectStatus(const FObjectStatus&) = default;
@@ -173,6 +174,8 @@ struct FObjectStatus
 	bool bIsInSavePackageValid : 1;
 	bool bIsInSavePackage : 1;
 	bool bDeclaredSaveBuildDependency : 1;
+	/** Set only by cook saves; objects without it were created during PreSave. */
+	bool bExistedBeforePreSave : 1;
 };
 
 /** Properties about why a UObject was marked for export and parameters for how it should be written to disk. */
