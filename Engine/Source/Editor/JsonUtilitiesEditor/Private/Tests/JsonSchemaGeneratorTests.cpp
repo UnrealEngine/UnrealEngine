@@ -15,6 +15,8 @@
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Misc/ScopeExit.h"
 #include "StructUtils/PropertyBag.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/VerseStringProperty.h"
 
 #include <type_traits>
 
@@ -600,6 +602,77 @@ void FJsonSchemaGeneratorSpec::Define()
 					FProperty* Prop = Struct->FindPropertyByName("TestName");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestString(*this, Schema, "TestNameDesc", FString("DefaultName"));
+				});
+
+			It(
+				"Should emit maxLength from MaxLength metadata on string and text properties only when declared",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorMaxLengthStruct::StaticStruct();
+					for (const TCHAR* BoundedName : { TEXT("TestBoundedString"), TEXT("TestBoundedText") })
+					{
+						const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Struct->FindPropertyByName(BoundedName));
+						if (!TestTrue(*FString::Printf(TEXT("%s schema"), BoundedName), Schema.IsValid()))
+						{
+							continue;
+						}
+						int32 MaxLength = 0;
+						TestTrue(*FString::Printf(TEXT("%s has maxLength"), BoundedName), Schema->TryGetNumberField(TEXT("maxLength"), MaxLength));
+						TestEqual(*FString::Printf(TEXT("%s maxLength"), BoundedName), MaxLength, 16);
+						TestEqual(*FString::Printf(TEXT("%s type"), BoundedName), Schema->GetStringField(TEXT("type")), FString(TEXT("string")));
+					}
+
+					const TSharedPtr<FJsonObject> UnboundedSchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Struct->FindPropertyByName("TestUnboundedString"));
+					if (TestTrue("Unbounded string schema", UnboundedSchema.IsValid()))
+					{
+						TestFalse("Unbounded string has no maxLength", UnboundedSchema->HasField(TEXT("maxLength")));
+					}
+
+					const TSharedPtr<FJsonObject> IntSchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Struct->FindPropertyByName("TestBoundedInt"));
+					if (TestTrue("Bounded int schema", IntSchema.IsValid()))
+					{
+						int32 Minimum = 0;
+						int32 Maximum = 0;
+						TestTrue("Bounded int has minimum", IntSchema->TryGetNumberField(TEXT("minimum"), Minimum));
+						TestTrue("Bounded int has maximum", IntSchema->TryGetNumberField(TEXT("maximum"), Maximum));
+						TestEqual("Bounded int minimum", Minimum, -5);
+						TestEqual("Bounded int maximum", Maximum, 5);
+						TestFalse("Bounded int has no maxLength", IntSchema->HasField(TEXT("maxLength")));
+					}
+				});
+
+			// A Verse string member can only be declared from Verse, so these two cases build the property by hand, owned by
+			// the fake class for the tooltip lookup. It must come from the field's own operator new: FField construction is
+			// two-stage, and only the heap path runs the internal constructor that sets the class pointer CastField reads.
+			// The property has no value layout (element size, Inner); the schema path reads only its type and metadata,
+			// which is the precondition these cases rely on.
+			It(
+				"Should generate a string schema without maxLength from a Verse string property without MaxLength",
+				[this]() -> void
+				{
+					const TUniquePtr<FVerseStringProperty> VerseStringProperty(new FVerseStringProperty(FFieldVariant(UJsonSchemaGeneratorFakeClass::StaticClass()), FName("TestVerseString")));
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(VerseStringProperty.Get());
+					if (TestTrue("Verse string schema", Schema.IsValid()))
+					{
+						TestEqual("Verse string type", Schema->GetStringField(TEXT("type")), FString(TEXT("string")));
+						TestFalse("Verse string without MaxLength has no maxLength", Schema->HasField(TEXT("maxLength")));
+					}
+				});
+
+			It(
+				"Should emit maxLength from MaxLength metadata on a Verse string property",
+				[this]() -> void
+				{
+					const TUniquePtr<FVerseStringProperty> VerseStringProperty(new FVerseStringProperty(FFieldVariant(UJsonSchemaGeneratorFakeClass::StaticClass()), FName("TestVerseString")));
+					VerseStringProperty->SetMetaData(TEXT("MaxLength"), TEXT("16"));
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(VerseStringProperty.Get());
+					if (TestTrue("Bounded Verse string schema", Schema.IsValid()))
+					{
+						TestEqual("Bounded Verse string type", Schema->GetStringField(TEXT("type")), FString(TEXT("string")));
+						int32 MaxLength = 0;
+						TestTrue("Bounded Verse string has maxLength", Schema->TryGetNumberField(TEXT("maxLength"), MaxLength));
+						TestEqual("Bounded Verse string maxLength", MaxLength, 16);
+					}
 				});
 
 			It(

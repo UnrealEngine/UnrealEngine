@@ -87,6 +87,24 @@ struct FJsonSchemaGeneratorAutoMaxStruct
 	EJsonSchemaGeneratorAutoMaxEnum TestAutoMaxEnum = EJsonSchemaGeneratorAutoMaxEnum::Red;
 };
 
+USTRUCT()
+struct FJsonSchemaGeneratorMaxLengthStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Main", meta=(MaxLength="16"))
+	FString TestBoundedString;
+
+	UPROPERTY(EditAnywhere, Category="Main", meta=(MaxLength="16"))
+	FText TestBoundedText;
+
+	UPROPERTY(EditAnywhere, Category="Main")
+	FString TestUnboundedString;
+
+	UPROPERTY(EditAnywhere, Category="Main", meta=(ClampMin="-5", ClampMax="5"))
+	int32 TestBoundedInt = 0;
+};
+
 /**
  * TestNestedStructADesc
  */

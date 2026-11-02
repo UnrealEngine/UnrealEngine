@@ -15,6 +15,8 @@
 #include "UObject/StructOnScope.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#include "UObject/Utf8StrProperty.h"
+#include "UObject/VerseStringProperty.h"
 
 namespace UE::JsonSchema::Metadata
 {
@@ -491,10 +493,10 @@ namespace UE::JsonSchema::Metadata
 		}
 	}
 
-	/** @return True for a string, name or text property, or a Verse path, which JSON also reads and writes as a string. */
-	static bool IsStringLikeProperty(const FProperty* Property)
+	bool IsStringLikeProperty(TNotNull<const FProperty*> Property)
 	{
-		if (Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>())
+		if (Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>()
+			|| Property->IsA<FUtf8StrProperty>() || Property->IsA<FVerseStringProperty>())
 		{
 			return true;
 		}
@@ -825,6 +827,15 @@ namespace UE::JsonSchema::Metadata
 			if (NumericProperty->HasMetaData("ClampMax"))
 			{
 				PropertyMetadata->SetNumberField(TEXT("maximum"), NumericProperty->GetDoubleMetaData("ClampMax"));
+			}
+		}
+
+		if (IsStringLikeProperty(Property))
+		{
+			const int32 MaxLength = Property->GetIntMetaData("MaxLength");
+			if (MaxLength > 0)
+			{
+				PropertyMetadata->SetNumberField(TEXT("maxLength"), MaxLength);
 			}
 		}
 #endif
