@@ -2390,19 +2390,6 @@ void FIKRetargetRelativeIKOp::UpdateAttachPinData(const USkeletalMeshComponent& 
 				}
 			}
 		}
-		else
-		{
-			const FBoxSphereBounds Bounds = Component->GetLocalBounds();
-			FRelativeBodyVolumeShape BoundVol{
-				ERelativeBodyVolumeShapeType::Box,
-				RelativeTfm.TransformPosition(Bounds.Origin),
-				RelativeTfm.GetRotation(),
-				Bounds.BoxExtent * RelativeTfm.GetScale3D()
-			};
-			
-			PinBoneData[PinIdx].bUsingBounds = true;
-			PinNodeVolumes.AddNodeElem(BoundVol);
-		}
 	}
 }
 
