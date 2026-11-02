@@ -15,6 +15,7 @@ KeyframedMovement<public> := module:
         Evaluate<native><public>(Input:float):float
 
     @doc("Cubic bezier easing function. See CubicBezierEasingFunctions for some basic easing values.")
+    @ignore_constructor_access_specifier
     cubic_bezier_easing_function<native><public> := class<epic_internal><concrete><computes>(easing_function):
         X0<native><public>:float = 0.0
         Y0<native><public>:float = 0.0
@@ -183,5 +184,6 @@ KeyframedMovement<public> := module:
         OnRep__PendingCommand<native><epic_internal>():void
 
         @replicated("RepNotify")
+        @validator_ignore_access_specifiers
         var _PendingCommand<native><epic_internal>:keyframed_movement_command_data = keyframed_movement_command_data{}
 
