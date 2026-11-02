@@ -163,13 +163,16 @@ namespace UE::SkinningCacheVertexStreamTests
 				.PreviousPosition = FRHIStreamSourceSlot::Create(nullptr),
 			};
 
+			// The elements step per instance so all corners of a draw's triangle read the vertex at the slot offset:
+			// the pixel shader receives the provoking vertex, which is the first corner on some RHIs and the last on others.
 			FVertexDeclarationElementList Elements;
 			{
 				const EVertexElementType TangentType = bHasHighPrecisionTangents ? VET_Short4N : VET_PackedNormal;
-				Elements.Add(FVertexElement(0, 0, VET_Float3, 0, SKINNING_CACHE_NUM_POSITION_BYTES));
-				Elements.Add(FVertexElement(1, 0, TangentType, 1, NumTangentBytes));
-				Elements.Add(FVertexElement(1, NumTangentBytes / 2, TangentType, 2, NumTangentBytes));
-				Elements.Add(FVertexElement(2, 0, VET_Float3, 12, SKINNING_CACHE_NUM_POSITION_BYTES));
+				const bool bUseInstanceIndex = true;
+				Elements.Add(FVertexElement(0, 0, VET_Float3, 0, SKINNING_CACHE_NUM_POSITION_BYTES, bUseInstanceIndex));
+				Elements.Add(FVertexElement(1, 0, TangentType, 1, NumTangentBytes, bUseInstanceIndex));
+				Elements.Add(FVertexElement(1, NumTangentBytes / 2, TangentType, 2, NumTangentBytes, bUseInstanceIndex));
+				Elements.Add(FVertexElement(2, 0, VET_Float3, 12, SKINNING_CACHE_NUM_POSITION_BYTES, bUseInstanceIndex));
 			}
 			FRHIVertexDeclaration* VertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 

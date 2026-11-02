@@ -179,10 +179,37 @@ bool FSkinningDeformationInputsDeferredUploadTest::RunTest(const FString& Parame
 	});
 	FlushRenderingCommands();
 
+	constexpr uint32 MaxReportedMismatches = 8;
 	uint32 NumMismatches = 0;
+	uint32 NumZeroMismatches = 0;
+	uint32 FirstMismatchIndex = 0;
+	uint32 LastMismatchIndex = 0;
 	for (uint32 Index = 0; Index < uint32(ReadValues.Num()); ++Index)
 	{
-		NumMismatches += (ReadValues[Index] != Index * 7 + 3) ? 1 : 0;
+		const uint32 Expected = Index * 7 + 3;
+		if (ReadValues[Index] == Expected)
+		{
+			continue;
+		}
+
+		if (NumMismatches == 0)
+		{
+			FirstMismatchIndex = Index;
+		}
+
+		if (NumMismatches < MaxReportedMismatches)
+		{
+			AddError(FString::Printf(TEXT("Value %u reads %u (0x%08x), expected %u"), Index, ReadValues[Index], ReadValues[Index], Expected));
+		}
+
+		++NumMismatches;
+		NumZeroMismatches += (ReadValues[Index] == 0) ? 1 : 0;
+		LastMismatchIndex = Index;
+	}
+
+	if (NumMismatches > 0)
+	{
+		AddError(FString::Printf(TEXT("%u of %u values differ (%u read zero), indices %u to %u"), NumMismatches, NumValues, NumZeroMismatches, FirstMismatchIndex, LastMismatchIndex));
 	}
 
 	TestEqual(TEXT("Every value a setup task wrote reaches the GPU buffer whose size and data callbacks read it"), int32(ReadValues.Num()), int32(NumValues));
