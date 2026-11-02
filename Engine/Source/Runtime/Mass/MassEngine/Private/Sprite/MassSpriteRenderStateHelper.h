@@ -67,7 +67,6 @@ public:
 	}
 	virtual TNotNull<const UScriptStruct*> GetSceneProxyCreatedTagType() const override;
 	/** Each of these takes the annotation path while the icon renders as an annotation, and the proxy path otherwise. */
-	virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
 	virtual EMassRenderStateApplyResult ApplyChanges(EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context) override;
 	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
 	virtual void InvalidateRenderState(FMassDestroyRenderStateContext* Context) override;
@@ -102,6 +101,11 @@ protected:
 	 * The desc refreshes every time, since every change this kind hears about feeds it.
 	 */
 	virtual void RefreshFromFragments(EMassRenderStateChange Changes) override;
+	/**
+	 * The annotation in place of the proxy while annotations are enabled, retried rather than falling back to the proxy when its creation fails.
+	 * The base create pass has already answered a live annotation through IsRenderStateCreated.
+	 */
+	virtual EMassRenderStateCreateResult CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context) override;
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override;
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;

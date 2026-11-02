@@ -176,15 +176,10 @@ void FMassSpriteRenderStateHelper::WriteAnnotationComponents(const EMassRenderSt
 	}
 }
 
-EMassRenderStateCreateResult FMassSpriteRenderStateHelper::TryCreateRenderState(FMassCreateRenderStateContext& Context)
+EMassRenderStateCreateResult FMassSpriteRenderStateHelper::CreateRenderStateAfterGate(FMassCreateRenderStateContext& Context)
 {
-	if (AnnotationHandle.IsHandleValid())
-	{
-		return EMassRenderStateCreateResult::Done;
-	}
-
 	// The cvar picks the path for render state created from here on; an entity created before a change keeps its proxy until rebuilt.
-	if (!IsRenderStateCreated() && ShouldCreateRenderState() && UE::StateStream::Annotation::IsEnabled())
+	if (UE::StateStream::Annotation::IsEnabled())
 	{
 		UE::StateStream::Annotation::CreateEntity(AnnotationHandle, GetWorld());
 		if (!AnnotationHandle.IsHandleValid())
@@ -203,7 +198,7 @@ EMassRenderStateCreateResult FMassSpriteRenderStateHelper::TryCreateRenderState(
 		return EMassRenderStateCreateResult::Done;
 	}
 
-	return Super::TryCreateRenderState(Context);
+	return Super::CreateRenderStateAfterGate(Context);
 }
 
 EMassRenderStateApplyResult FMassSpriteRenderStateHelper::ApplyChanges(const EMassRenderStateChange Changes, FMassUpdateRenderStateContext& Context)

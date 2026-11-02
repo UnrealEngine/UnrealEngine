@@ -15,6 +15,8 @@
 #include "Mass/EntityView.h"
 #include "Mesh/MassEngineISMGroupUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassPrimitiveRenderStateHelper.h"
+#include "Mesh/MassRenderStateHelper.h"
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
@@ -23,6 +25,8 @@
 #include "SceneInterface.h"
 #include "SphereLightEntityComponent.h"
 #include "Sprite/MassEngineSpriteFragments.h"
+#include "StateStream/Annotation/AnnotationEntity.h"
+#include "StructUtils/StructView.h"
 
 #define UE_TEST_NAME_ROOT "System.Engine.SceneGraph.Mass.Editor"
 
@@ -430,6 +434,82 @@ bool FSceneGraphMassGlobalReregisterReevaluatesGatedOutTest::RunTest(const FStri
 
 	UE::MassEngine::Mesh::DestroyISMGroupEntity(*Fixture.EntityManager, Group);
 	UTEST_TRUE(TEXT("Destroying the world succeeds"), Fixture.WorldWrapper.DestroyTestWorld(false));
+	return true;
+}
+
+namespace SceneGraphMassSceneRecreateTests
+{
+	/**
+	 * The editor sprite's helper on the light's current Mass entity, seen through the primitive base it derives from.
+	 * The sprite's render-state fragment is private to MassEngine, so it is found by name.
+	 */
+	static FMassPrimitiveRenderStateHelper* FindSpriteHelper(FMassEntityManager& EntityManager, verse::entity* LightEntity)
+	{
+		static const UScriptStruct* SpriteFragmentType = FindObject<UScriptStruct>(nullptr, TEXT("/Script/MassEngine.MassEditorSpriteRenderStateFragment"));
+		const FMassEntityHandle Entity = UE::SceneGraphAPI::Mass::GetEntityView(LightEntity).GetEntity();
+		if (SpriteFragmentType == nullptr || !EntityManager.IsEntityValid(Entity))
+		{
+			return nullptr;
+		}
+		const FStructView FragmentView = EntityManager.GetFragmentDataStruct(Entity, SpriteFragmentType);
+		if (!FragmentView.IsValid())
+		{
+			return nullptr;
+		}
+		FMassRenderStateFragmentBase& Fragment = FragmentView.Get<FMassRenderStateFragmentBase>();
+		return Fragment.HasRenderStateHelper() ? &Fragment.GetRenderStateHelper<FMassPrimitiveRenderStateHelper>() : nullptr;
+	}
+}
+
+/**
+ * With scene annotations on, the editor sprite renders as an annotation entity that FMassSpriteRenderStateHelper::CreateRenderStateAfterGate creates.
+ * The base create pass answers a live annotation as created and clears the gated-out and rebuild-pending states before calling that hook,
+ * so the sprite is tagged, with no scene proxy and no rebuild pending, before and after a global sweep releases and recreates it.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassSpriteAnnotationCreateHookTest, UE_TEST_NAME_ROOT ".SpriteAnnotationGoesThroughTheCreateHook"
+	, SceneGraphTestFixtures::EditorWorldTestFlags)
+bool FSceneGraphMassSpriteAnnotationCreateHookTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphMassSceneRecreateTests;
+
+	// NullRHI gates every primitive out before the hook, and the annotation path needs the state stream subsystem a rendering RHI brings.
+	if (!FApp::CanEverRender() || !UE::StateStream::Annotation::IsEnabled() || !FScenario::CarriesSprite())
+	{
+		AddInfo(TEXT("Needs a rendering RHI, r.SceneAnnotations and the editor light icon: skipped"));
+		return true;
+	}
+
+	FScenario Scenario;
+	if (!Scenario.Initialize(*this))
+	{
+		return false;
+	}
+
+	auto CheckAnnotationState = [this, &Scenario](const TCHAR* When)
+	{
+		const FMassPrimitiveRenderStateHelper* Helper = FindSpriteHelper(*Scenario.Fixture.EntityManager, Scenario.LightEntity);
+		const FMassEntityView LightView = UE::SceneGraphAPI::Mass::GetEntityView(Scenario.LightEntity);
+		TestTrue(FString::Printf(TEXT("%s: the light carries a sprite helper"), When), Helper != nullptr);
+		TestTrue(FString::Printf(TEXT("%s: the sprite is tagged"), When), LightView.IsValid() && LightView.HasTag<FMassEditorSpriteSceneProxyCreatedTag>());
+		if (Helper)
+		{
+			TestTrue(FString::Printf(TEXT("%s: the annotation counts as created"), When), Helper->IsRenderStateCreated());
+			TestNull(FString::Printf(TEXT("%s: the annotation path builds no scene proxy"), When), Helper->GetSceneProxy());
+			TestFalse(FString::Printf(TEXT("%s: no rebuild is pending"), When), Helper->IsRenderStateDirty());
+		}
+	};
+
+	Scenario.RunCreatePasses();
+	CheckAnnotationState(TEXT("First create pass"));
+
+	{
+		FGlobalComponentReregisterContext ReregisterContext;
+	}
+	FlushRenderingCommands();
+	Scenario.RunCreatePasses();
+	CheckAnnotationState(TEXT("After a global sweep"));
+
+	UTEST_TRUE(TEXT("Destroying the world succeeds"), Scenario.Fixture.WorldWrapper.DestroyTestWorld(false));
 	return true;
 }
 

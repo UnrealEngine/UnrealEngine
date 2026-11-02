@@ -100,9 +100,9 @@ public:
 	 * DestroyEntity unless HasSomethingToPresent, then waits out a delayed PSO precache,
 	 * Done when the render state exists or ShouldCreateRenderState refuses it, and CreateRenderStateAfterGate otherwise.
 	 * Pending while precaching, or when the creation produced no render state, so the pass retries.
-	 * A kind customizes the creation through the two hooks rather than by overriding this.
+	 * A kind customizes the creation through HasSomethingToPresent and CreateRenderStateAfterGate.
 	 */
-	UE_API virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) override;
+	UE_API virtual EMassRenderStateCreateResult TryCreateRenderState(FMassCreateRenderStateContext& Context) final override;
 	/**
 	 * RefreshFromFragments for the kind, then the in-place updates the live proxy takes:
 	 * transform, and in the editor selection and level-editing state.
