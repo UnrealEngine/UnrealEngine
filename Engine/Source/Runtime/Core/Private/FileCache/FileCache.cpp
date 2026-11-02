@@ -600,6 +600,12 @@ public:
 
 	virtual const void* Read(int64& OutSize, int64 InOffset, int64 InSize) override
 	{
+		if (!ensureMsgf((uint64)InOffset < (uint64)Size, TEXT("Read offset %" INT64_FMT " is outside the stream size %" INT64_FMT), InOffset, Size))
+		{
+			OutSize = 0;
+			return nullptr;
+		}
+
 		const uint8* ResultData = GetReadResults();
 		if (ResultData == nullptr)
 		{
@@ -608,7 +614,6 @@ public:
 			return nullptr;
 		}
 
-		check(InOffset < Size);
 		OutSize = FMath::Min(InSize, Size - InOffset);
 		return ResultData + InOffset;
 	}
@@ -661,6 +666,12 @@ class FMemoryReadStreamCache : public IMemoryReadStream
 public:
 	virtual const void* Read(int64& OutSize, int64 InOffset, int64 InSize) override
 	{
+		if (!ensureMsgf((uint64)InOffset < (uint64)Size, TEXT("Read offset %" INT64_FMT " is outside the stream size %" INT64_FMT), InOffset, Size))
+		{
+			OutSize = 0;
+			return nullptr;
+		}
+
 		FFileCache& Cache = GetCache();
 
 		const int64 Offset = InitialSlotOffset + InOffset;

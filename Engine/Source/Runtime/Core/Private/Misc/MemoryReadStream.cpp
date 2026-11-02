@@ -4,6 +4,7 @@
 
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/AssertionMacros.h"
 
 class FMemoryReadStreamBuffer : public IMemoryReadStream
 {
@@ -12,6 +13,12 @@ public:
 
 	virtual const void* Read(int64& OutSize, int64 InOffset, int64 InSize) override
 	{
+		if (!ensureMsgf(InOffset >= 0, TEXT("Read offset %" INT64_FMT " is negative"), InOffset))
+		{
+			OutSize = 0;
+			return nullptr;
+		}
+
 		const int64 Offset = FMath::Min(InOffset, Size);
 		OutSize = FMath::Min(InSize, Size - Offset);
 		return (int8*)Memory + Offset;
