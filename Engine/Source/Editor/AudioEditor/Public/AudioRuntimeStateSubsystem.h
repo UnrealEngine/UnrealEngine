@@ -133,7 +133,8 @@ struct FAudioListenerFocusScales
 	float NonFocusPriorityScale = 1.0f;
 };
 
-// Read-back of what the running audio engine is doing, for scripts to verify their own changes.
+// Read-back of what the running audio engine is doing, for scripts to verify their own changes, plus the editor's own
+// realtime audio controls.
 UCLASS(MinimalAPI)
 class UAudioRuntimeStateSubsystem : public UEditorSubsystem
 {
@@ -186,6 +187,30 @@ public:
 	// Raises like GetActiveSoundMixes.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Attenuation")
 	UE_API FAudioListenerFocusScales GetGlobalListenerFocusParameters(const UObject* WorldContextObject) const;
+
+	// Whether the level editor's realtime audio is muted, as shown by the volume control in the viewport toolbar. While muted
+	// and no Play In Editor session runs, the editor pauses game sounds such as placed ambient sounds, unless a viewport forces
+	// realtime audio (a cinematic preview, say). UI sounds keep playing, and that includes previews and sounds GameplayStatics
+	// spawns in the editor world.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Editor")
+	UE_API bool IsRealTimeAudioMuted() const;
+
+	// Mutes or unmutes the level editor's realtime audio the way the toolbar volume control does. The editor applies it on its
+	// next tick, and saves it to the user's editor settings like the control does, so put the old value back when done.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Editor")
+	UE_API void SetRealTimeAudioMuted(bool bMuted);
+
+	// The level editor's realtime audio volume, 0 to 1. Unlike the toolbar control, it doesn't drop to 0 while muted.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Editor")
+	UE_API float GetRealTimeAudioVolume() const;
+
+	// Sets the level editor's realtime audio volume, 0 to 1, like the toolbar volume control, but without unmuting. It saves to
+	// the user's editor settings like the control does, so put the old value back when done. The editor applies it as the app
+	// volume on its next tick, but only with no Play In Editor session and while the editor has focus or Allow Background Audio
+	// is on; unfocused, the app volume is 0 whatever this says. Previews, non-realtime audio devices and au.DisableAppVolume 1
+	// ignore it. Raises outside 0 to 1.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Editor")
+	UE_API void SetRealTimeAudioVolume(float Volume);
 };
 
 #undef UE_API

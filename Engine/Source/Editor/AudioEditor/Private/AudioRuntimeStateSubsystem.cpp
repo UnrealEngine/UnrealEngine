@@ -7,8 +7,11 @@
 #include "AudioMixerDevice.h"
 #include "AudioMixerSubmix.h"
 #include "CoreGlobals.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Math/UnrealMathUtility.h"
 #include "Sound/AudioVolume.h"
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundEffectSubmix.h"
@@ -57,6 +60,15 @@ namespace UE::Audio::AudioRuntimeStateSubsystem::Private
 	const FSoundClassProperties& GetDefaultProperties()
 	{
 		return GetDefault<USoundClass>()->Properties;
+	}
+
+	UEditorEngine* FindEditor(const TCHAR* FunctionName)
+	{
+		if (!GEditor)
+		{
+			UE::Audio::EditorScripting::RaiseError(FunctionName, TEXT("needs the editor"));
+		}
+		return GEditor;
 	}
 }
 
@@ -337,4 +349,43 @@ FAudioListenerFocusScales UAudioRuntimeStateSubsystem::GetGlobalListenerFocusPar
 	FocusScales.FocusPriorityScale = FocusSettings.FocusPriorityScale;
 	FocusScales.NonFocusPriorityScale = FocusSettings.NonFocusPriorityScale;
 	return FocusScales;
+}
+
+bool UAudioRuntimeStateSubsystem::IsRealTimeAudioMuted() const
+{
+	const UEditorEngine* Editor = UE::Audio::AudioRuntimeStateSubsystem::Private::FindEditor(TEXT("IsRealTimeAudioMuted"));
+	return Editor ? Editor->IsRealTimeAudioMuted() : true;
+}
+
+void UAudioRuntimeStateSubsystem::SetRealTimeAudioMuted(bool bMuted)
+{
+	if (UEditorEngine* Editor = UE::Audio::AudioRuntimeStateSubsystem::Private::FindEditor(TEXT("SetRealTimeAudioMuted")))
+	{
+		Editor->MuteRealTimeAudio(bMuted);
+	}
+}
+
+float UAudioRuntimeStateSubsystem::GetRealTimeAudioVolume() const
+{
+	const UEditorEngine* Editor = UE::Audio::AudioRuntimeStateSubsystem::Private::FindEditor(TEXT("GetRealTimeAudioVolume"));
+	return Editor ? Editor->GetRealTimeAudioVolume() : 0.0f;
+}
+
+void UAudioRuntimeStateSubsystem::SetRealTimeAudioVolume(float Volume)
+{
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("SetRealTimeAudioVolume");
+
+	// The toolbar control's slider only produces 0 to 1, and the editor multiplies every sound by this value.
+	if (!FMath::IsFinite(Volume) || Volume < 0.0f || Volume > 1.0f)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("Volume must be between 0 and 1, got %f"), Volume));
+		return;
+	}
+
+	if (UEditorEngine* Editor = UE::Audio::AudioRuntimeStateSubsystem::Private::FindEditor(FunctionName))
+	{
+		Editor->SetRealTimeAudioVolume(Volume);
+	}
 }

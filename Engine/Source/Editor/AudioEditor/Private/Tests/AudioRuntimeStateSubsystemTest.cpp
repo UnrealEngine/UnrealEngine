@@ -15,6 +15,7 @@
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "Engine/World.h"
 #include "Factories/ReverbEffectFactory.h"
 #include "Factories/SoundClassFactory.h"
@@ -23,6 +24,8 @@
 #include "Factories/SoundSubmixFactory.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/ScopeExit.h"
@@ -36,6 +39,8 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
+
+#include <limits>
 
 BEGIN_DEFINE_SPEC(
 	FAudioRuntimeStateSubsystemSpec,
@@ -53,6 +58,9 @@ BEGIN_DEFINE_SPEC(
 	// Effect instances only hold weak pointers to their presets, and GC can run while a latent test waits.
 	TArray<TStrongObjectPtr<USoundEffectSubmixPreset>> TransientPresets;
 	TArray<TWeakObjectPtr<UObject>> CreatedAssets;
+	// The realtime audio controls save to the user's editor settings, so each case puts them back.
+	bool bSavedRealTimeAudioMuted = true;
+	float SavedRealTimeAudioVolume = 1.0f;
 
 	// Registers the class with the audio device, as any edit does.
 	USoundClass* NewRegisteredSoundClass(float Volume)
@@ -950,6 +958,87 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			};
 
 			ExpectRaise([this]() { Subsystem->GetGlobalListenerFocusParameters(World); }, TEXT("does not play audio"));
+		});
+	});
+
+	// The raise for running without the editor isn't tested: these tests only run in the editor.
+	Describe(TEXT("RealTimeAudio"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			bSavedRealTimeAudioMuted = GEditor->IsRealTimeAudioMuted();
+			SavedRealTimeAudioVolume = GEditor->GetRealTimeAudioVolume();
+		});
+
+		AfterEach([this]()
+		{
+			GEditor->MuteRealTimeAudio(bSavedRealTimeAudioMuted);
+			GEditor->SetRealTimeAudioVolume(SavedRealTimeAudioVolume);
+		});
+
+		It(TEXT("mutes and unmutes the editor's realtime audio"), [this]()
+		{
+			const FString Raised = CaptureErrors([this]()
+			{
+				Subsystem->SetRealTimeAudioMuted(true);
+				TestTrue(TEXT("Muted after muting"), Subsystem->IsRealTimeAudioMuted());
+				TestTrue(TEXT("Editor sees it muted"), GEditor->IsRealTimeAudioMuted());
+
+				Subsystem->SetRealTimeAudioMuted(false);
+				TestFalse(TEXT("Muted after unmuting"), Subsystem->IsRealTimeAudioMuted());
+				TestFalse(TEXT("Editor sees it muted after unmuting"), GEditor->IsRealTimeAudioMuted());
+			});
+			TestEqual(TEXT("Raised error"), Raised, FString());
+		});
+
+		It(TEXT("sets the editor's realtime audio volume"), [this]()
+		{
+			const FString Raised = CaptureErrors([this]()
+			{
+				Subsystem->SetRealTimeAudioVolume(0.25f);
+				TestEqual(TEXT("Volume"), Subsystem->GetRealTimeAudioVolume(), 0.25f);
+				TestEqual(TEXT("Editor volume"), GEditor->GetRealTimeAudioVolume(), 0.25f);
+			});
+			TestEqual(TEXT("Raised error"), Raised, FString());
+		});
+
+		It(TEXT("leaves mute alone when the volume changes"), [this]()
+		{
+			const FString Raised = CaptureErrors([this]()
+			{
+				Subsystem->SetRealTimeAudioMuted(true);
+				Subsystem->SetRealTimeAudioVolume(0.5f);
+				TestTrue(TEXT("Still muted"), Subsystem->IsRealTimeAudioMuted());
+				TestEqual(TEXT("Volume while muted"), Subsystem->GetRealTimeAudioVolume(), 0.5f);
+			});
+			TestEqual(TEXT("Raised error"), Raised, FString());
+		});
+
+		It(TEXT("accepts the ends of the volume range"), [this]()
+		{
+			const FString Raised = CaptureErrors([this]()
+			{
+				Subsystem->SetRealTimeAudioVolume(0.0f);
+				TestEqual(TEXT("Volume at 0"), Subsystem->GetRealTimeAudioVolume(), 0.0f);
+				Subsystem->SetRealTimeAudioVolume(1.0f);
+				TestEqual(TEXT("Volume at 1"), Subsystem->GetRealTimeAudioVolume(), 1.0f);
+			});
+			TestEqual(TEXT("Raised error"), Raised, FString());
+		});
+
+		It(TEXT("rejects a volume outside 0 to 1 and keeps the old one"), [this]()
+		{
+			Subsystem->SetRealTimeAudioVolume(0.5f);
+
+			const FString Expected(TEXT("SetRealTimeAudioVolume: Volume must be between 0 and 1"));
+			const float Rejected[] = { -0.1f, 1.5f, TNumericLimits<float>::Max(), std::numeric_limits<float>::quiet_NaN() };
+			AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, UE_ARRAY_COUNT(Rejected));
+			for (const float Volume : Rejected)
+			{
+				const FString Raised = CaptureErrors([this, Volume]() { Subsystem->SetRealTimeAudioVolume(Volume); });
+				TestTrue(FString::Printf(TEXT("%f raises '%s'"), Volume, *Raised), Raised.Contains(Expected));
+			}
+			TestEqual(TEXT("Volume kept"), GEditor->GetRealTimeAudioVolume(), 0.5f);
 		});
 	});
 }
