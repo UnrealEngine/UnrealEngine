@@ -6,8 +6,10 @@
 #include "AnimNode/UAFAnimTreeEdGraphSchema.h"
 #include "AnimNode/UAFAnimTreeGraphTypes.h"
 #include "AnimNode/UAFAnimTree_EditorData.h"
+#include "Algo/AllOf.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Logging/TokenizedMessage.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UObject/Class.h"
@@ -339,11 +341,39 @@ void UUAFAnimTreeEdGraphNode::PostEditUndo()
 	Super::PostEditUndo();
 
 	SanitizeChildNodeEntries();
-	MarkGraphModifiedForCompile();
 
 	if (UEdGraph* Graph = GetGraph())
 	{
 		Graph->NotifyGraphChanged();
+	}
+}
+
+void UUAFAnimTreeEdGraphNode::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() != ETransactionObjectEventType::UndoRedo)
+	{
+		return;
+	}
+
+	// An undo that only moved the node leaves the compiled tree as it was. Dragging a comment moves the nodes inside it,
+	// so without this, undoing a comment drag would ask for a compile. Anything else marks, an unrecognised change
+	// included: pins are serialized outside of properties, so a change to links shows as a non-property change.
+	const bool bOnlyMoved =
+		!TransactionEvent.HasNonPropertyChanges()
+		&& !TransactionEvent.HasIdOrPendingKillChanges()
+		&& !TransactionEvent.HasOuterChange()
+		&& TransactionEvent.HasPropertyChanges()
+		&& Algo::AllOf(TransactionEvent.GetChangedProperties(), [](const FName PropertyName)
+			{
+				return PropertyName == GET_MEMBER_NAME_CHECKED(UEdGraphNode, NodePosX)
+					|| PropertyName == GET_MEMBER_NAME_CHECKED(UEdGraphNode, NodePosY);
+			});
+
+	if (!bOnlyMoved)
+	{
+		MarkGraphModifiedForCompile();
 	}
 }
 

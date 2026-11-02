@@ -7,6 +7,8 @@
 #include "Containers/UnrealString.h"
 #include "Math/MathFwd.h"
 
+class FSlateRect;
+class UEdGraph;
 class UEdGraphNode;
 class UObject;
 class UUAFAnimTreeEdGraph;
@@ -29,8 +31,8 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 	UE_API bool SetNodeAsset(UUAFAnimTreeEdGraphNode& Node, UObject* Asset);
 
 	/**
-	 * Serialises the anim tree nodes in Selection, connections between them included, ready for the clipboard.
-	 * Returns an empty string when the selection holds nothing that can be copied.
+	 * Serialises the anim tree nodes and comments in Selection, connections between them included, ready for the
+	 * clipboard. Returns an empty string when the selection holds nothing that can be copied.
 	 */
 	UE_API FString ExportNodesToText(const TSet<UObject*>& Selection);
 
@@ -49,16 +51,42 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 	 */
 	UE_API void RefreshNodeCompilerMessageWidgets(const UUAFAnimTreeEdGraph& Graph);
 
-	/** Arranges every node reachable from the output node, leaves on the left and the output on the right. */
+	/**
+	 * Arranges every node reachable from the output node, leaves on the left and the output on the right.
+	 * Nodes it covers are moved and comment boxes refitted, as for LayoutSubtreeInPlace.
+	 */
 	UE_API void LayoutGraph(UUAFAnimTreeEdGraph& Graph);
 
-	/** Moves Root's top left corner to RootTopLeft, then arranges its subtree out to the left of it. */
+	/**
+	 * Moves Root's top left corner to RootTopLeft, then arranges its subtree out to the left of it.
+	 * For nodes that were just built and put where the user asked: they belong to no comment, so comment boxes are
+	 * left alone, and nodes they land on stay where they are.
+	 */
 	UE_API void LayoutSubtree(UUAFAnimTreeEdGraphNode& Root, const FVector2f& RootTopLeft);
 
 	/**
 	 * Arranges everything feeding Root, leaving Root itself where the user put it.
+	 * Other nodes the arranged ones end up covering, such as a disconnected node, are moved straight up until they
+	 * overlap nothing. They move in groups - nodes linked together, or in the same comment - so a group keeps its shape,
+	 * and a group linked to the arranged nodes, or sharing a comment with them, stays where it is. Every comment box holding a node that moved is then refitted around the nodes it held before,
+	 * keeping the margins it had around them.
 	 */
 	UE_API void LayoutSubtreeInPlace(UEdGraphNode& Root);
+
+	/**
+	 * Records Selection as what is selected in the panel showing Graph, for GetSelectionBounds. Called from the graph
+	 * document's selection changed event, empty selections included, since that event comes from the panel in use.
+	 */
+	UE_API void RecordSelection(const UEdGraph& Graph, const TSet<UObject*>& Selection);
+
+	/** Forgets Graph's recorded selection, for a new panel showing it, which starts with nothing selected. */
+	UE_API void ClearRecordedSelection(const UEdGraph& Graph);
+
+	/**
+	 * The bounds of the nodes last recorded as selected in Graph, padded for a comment box to go around them.
+	 * False when nothing is selected.
+	 */
+	UE_API bool GetSelectionBounds(const UEdGraph& Graph, FSlateRect& OutBounds);
 }
 
 #undef UE_API

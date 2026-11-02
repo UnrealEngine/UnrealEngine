@@ -11,6 +11,7 @@
 #include "Templates/SharedPointer.h"
 
 class FCompilerResultsLog;
+class FSlateRect;
 class IAssetReferenceFilter;
 class UClass;
 class UEdGraph;
@@ -93,6 +94,15 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 		 */
 		static UE_API FLayoutGraph LayoutGraph;
 		static UE_API FLayoutSubtreeInPlace LayoutSubtreeInPlace;
+
+		DECLARE_DELEGATE_RetVal_TwoParams(bool, FGetSelectionBounds, const UEdGraph&, FSlateRect&);
+
+		/**
+		 * The bounds of the nodes selected in the panel showing a graph, padded to suit a comment box around them.
+		 * Selection belongs to the panel, so this lives in the editor module. False when nothing is selected or the
+		 * graph is not open.
+		 */
+		static UE_API FGetSelectionBounds GetSelectionBounds;
 	};
 
 	/**

@@ -10,8 +10,12 @@
 #include "AssetRegistry/AssetData.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraphNode_Comment.h"
 #include "Editor.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/Commands/InputBindingManager.h"
+#include "Framework/Commands/UICommandInfo.h"
+#include "Layout/SlateRect.h"
 #include "ScopedTransaction.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
@@ -54,6 +58,38 @@ UEdGraphNode* FUAFAnimTreeSchemaAction_NewNode::PerformAction(UEdGraph* ParentGr
 	Graph->NotifyGraphChanged();
 
 	return Node;
+}
+
+FUAFAnimTreeSchemaAction_NewComment::FUAFAnimTreeSchemaAction_NewComment()
+	: FEdGraphSchemaAction(FText(), LOCTEXT("AddComment", "Add Comment..."), LOCTEXT("AddCommentTooltip", "Create a resizable comment box around the selected nodes."), /*Grouping*/ 0)
+{
+}
+
+UEdGraphNode* FUAFAnimTreeSchemaAction_NewComment::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
+{
+	using namespace UE::UAF::UncookedOnly::AnimTreeGraph;
+
+	// Checked here rather than by each caller, since not every route to this gates itself: the workspace graph document
+	// maps the Create Comment command with no can-execute check.
+	if (ParentGraph == nullptr || !ParentGraph->bEditable)
+	{
+		return nullptr;
+	}
+
+	UEdGraphNode_Comment* CommentTemplate = NewObject<UEdGraphNode_Comment>();
+
+	FVector2f SpawnLocation = Location;
+	FSlateRect Bounds;
+	if (FUAFAnimTreeGraphEditorHooks::GetSelectionBounds.IsBound() && FUAFAnimTreeGraphEditorHooks::GetSelectionBounds.Execute(*ParentGraph, Bounds))
+	{
+		CommentTemplate->SetBounds(Bounds);
+		SpawnLocation = FVector2f(static_cast<float>(CommentTemplate->NodePosX), static_cast<float>(CommentTemplate->NodePosY));
+	}
+
+	// The template spawn opens a transaction of its own, which this one names. A comment has no effect on the compiled
+	// tree, so the graph is not marked for compile.
+	const FScopedTransaction Transaction(LOCTEXT("AddCommentTransaction", "Add Comment"));
+	return FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(ParentGraph, CommentTemplate, SpawnLocation, bSelectNewNode);
 }
 
 FEdGraphPinType UUAFAnimTreeEdGraphSchema::MakePosePinType()
@@ -215,6 +251,12 @@ void UUAFAnimTreeEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder&
 			/*Grouping*/ 0,
 			DescStruct));
 	}
+
+	// A comment takes no pose, so it has no place at the end of a pin drag
+	if (FromPin == nullptr)
+	{
+		ContextMenuBuilder.AddAction(MakeShared<FUAFAnimTreeSchemaAction_NewComment>());
+	}
 }
 
 namespace UE::UAF::UncookedOnly::AnimTreeGraph::Private
@@ -265,6 +307,20 @@ void UUAFAnimTreeEdGraphSchema::GetContextMenuActions(UToolMenu* Menu, UGraphNod
 		return;
 	}
 	UUAFAnimTreeEdGraph* AnimTreeGraph = const_cast<UUAFAnimTreeEdGraph*>(ConstGraph);
+
+	// The graph editor adds its own Create Comment from Selection entry only for schemas that override
+	// GetNodeSelectionCount, which this one does not; overriding it would bring that entry back alongside this one. The
+	// graph editor's Create Comment command is mapped by the workspace graph document onto the comment action, which
+	// wraps the whole selection, so the entry refers to that like the edit commands above do. The command is looked up
+	// by name because it is declared in GraphEditor, which this module does not depend on.
+	if (const TSharedPtr<FUICommandInfo> CreateCommentCommand = FInputBindingManager::Get().FindCommandInContext("GraphEditor", "CreateComment"))
+	{
+		FToolMenuSection& CommentSection = Menu->FindOrAddSection("UAFAnimTreeNodeComment", LOCTEXT("NodeCommentSection", "Comment"));
+		CommentSection.AddMenuEntry(
+			CreateCommentCommand,
+			LOCTEXT("CreateCommentFromSelection", "Create Comment from Selection"),
+			LOCTEXT("CreateCommentFromSelectionTooltip", "Create a resizable comment box around the selected nodes."));
+	}
 
 	// Laying out children is offered on the output node as well, where it arranges the whole tree.
 	const UUAFAnimTreeEdGraphNode* ClickedNode = Cast<UUAFAnimTreeEdGraphNode>(Context->Node);
