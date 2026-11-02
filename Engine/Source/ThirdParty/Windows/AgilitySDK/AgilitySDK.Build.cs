@@ -9,7 +9,7 @@ using UnrealBuildTool;
 
 public class AgilitySDK : ModuleRules
 {
-	public static string DefaultVersion = "1.619.5";
+	public static string DefaultVersion = "1.620.1";
 
 	private string GetAgilitySDKVersion()
 	{
@@ -85,6 +85,8 @@ public class AgilitySDK : ModuleRules
 			PublicDefinitions.Add("D3D12_SUPPORTS_DEBUG_COMMAND_LIST=1");
 			PublicDefinitions.Add("DXGI_MAX_FACTORY_INTERFACE=7");
 			PublicDefinitions.Add("DXGI_MAX_SWAPCHAIN_INTERFACE=4");
+			PublicDefinitions.Add("D3D12_SUPPORTS_PARTIAL_PROGRAMS=1");
+			PublicDefinitions.Add("D3D12_SUPPORTS_EXPLICIT_PSDBS=1");
 
 			// Shared includes, mainly the linker helper
 			PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Include"));
