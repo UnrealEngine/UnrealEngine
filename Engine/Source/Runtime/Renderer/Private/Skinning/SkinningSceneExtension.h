@@ -403,7 +403,6 @@ private:
 	TOptional<UE::SkinningCache::Views::FViewSnapshots> RenderViews;
 	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
 	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
-	UE::DeformationInputs::FMeshObjectUpdates DeformationInputUpdates;
 
 	/** The skeletal mesh updater's buffer upload (morph target buffers) for this scene update. */
 	UE::Tasks::FTask SkeletalMeshUploadTask;

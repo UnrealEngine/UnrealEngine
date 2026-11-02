@@ -76,14 +76,3 @@ namespace UE::SkinningCache::Views
 
 	using FViewSnapshots = TArray<FViewSnapshot, TInlineAllocator<4>>;
 }
-
-namespace UE::DeformationInputs
-{
-	struct FMeshObjectUpdate
-	{
-		const FSkeletalMeshObject* MeshObject = nullptr;
-		int32 PrimitiveIndex = INDEX_NONE;
-	};
-
-	using FMeshObjectUpdates = TArray<FMeshObjectUpdate, FSceneRenderingArrayAllocator>;
-}

@@ -630,7 +630,7 @@ void FSkinningCache::Plan(
 				// Ray traced entries animate: a BLAS reads them every frame.
 				LODDemand.AnimatedSlots.CombineWithBitwiseOR(LODDemand.RayTraceSlots, EBitwiseOperatorFlags::MaintainSize);
 
-				const FSlotEntries::FResizeResult Resize = LOD.Entries.ResizeEntries(RHICmdList, LODDemand.RasterSlots, LODDemand.RayTraceSlots, *Storage, DeferredReleases);
+				const FSlotEntries::FResizeResult Resize = LOD.Entries.ResizeEntries(LODDemand.RasterSlots, LODDemand.RayTraceSlots, *Storage, DeferredReleases);
 
 				bIsMissingRasterEntries |= Resize.bHasMissingRasterEntries;
 				bAnyMissing |= Resize.bHasMissingAllocations;

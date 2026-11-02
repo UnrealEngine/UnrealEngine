@@ -21,7 +21,7 @@ namespace UE::SkinningCache
 	}
 
 	template <typename BufferTraits>
-	FBlock TStorage<BufferTraits>::AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size)
+	FBlock TStorage<BufferTraits>::AllocateBlock(uint32 Size)
 	{
 		const int32 NumUnits = int32(FMath::DivideAndRoundUp(FMath::Max(Size, 1u), Alignment));
 		const int32 FirstUnit = Allocator.Allocate(NumUnits);

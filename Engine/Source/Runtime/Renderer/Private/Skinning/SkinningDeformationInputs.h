@@ -71,10 +71,19 @@ public:
 
 	void RemovePrimitive(int32 PrimitiveIndex);
 
-	/** Reads the deformation inputs of Updates once Prerequisite completed; Updates must stay alive until the task completed. */
-	void LaunchGather(FRDGBuilder& GraphBuilder, const UE::DeformationInputs::FMeshObjectUpdates& Updates, const UE::Tasks::FTask& Prerequisite);
+	/** Starts this graph's update: AddUpdate records mesh object updates into the returned packet, then Gather decides their ranges. */
+	UE::DeformationInputs::FUpdatePacket& CreateUpdate(FRDGBuilder& GraphBuilder);
 
-	/** The gather launched in this graph; an empty task in other graphs. */
+	/** Records the mesh object's deformation inputs and decides the work they produce; mesh objects without scene deformation inputs record nothing. */
+	void AddUpdate(UE::DeformationInputs::FUpdatePacket& Packet, const FSkeletalMeshObject& MeshObject, int32 PrimitiveIndex) const;
+
+	/** Allocates the ranges of the recorded updates and fills the packet's uploads; runs after the last AddUpdate, in the same task. */
+	void Gather(UE::DeformationInputs::FUpdatePacket& Packet);
+
+	/** Sets the task running Gather on Packet. */
+	void SetGatherTask(UE::DeformationInputs::FUpdatePacket& Packet, const UE::Tasks::FTask& GatherTask);
+
+	/** The task running this graph's Gather; an empty task in other graphs. */
 	static UE::Tasks::FTask GetGatherTask(FRDGBuilder& GraphBuilder);
 
 	/**
@@ -154,7 +163,6 @@ private:
 		float ClothBlendWeight = 0.0f;
 	};
 
-	void Gather(FRHICommandListBase& RHICmdList, const UE::DeformationInputs::FMeshObjectUpdates& Updates, UE::DeformationInputs::FUpdatePacket& Packet);
 	void ReleaseRange(FMorphDeltaRange& Range);
 	void ReleasePrimitive(TUniquePtr<FPrimitive>& Primitive);
 

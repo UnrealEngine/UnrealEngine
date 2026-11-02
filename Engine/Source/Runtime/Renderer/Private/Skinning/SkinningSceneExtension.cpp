@@ -547,7 +547,7 @@ void FSkinningSceneExtension::PerformSkinning(
 			// The uniform buffers bind the mesh objects' morph target buffers, which the skeletal mesh updater's upload writes.
 			ScatterUploadBuilder.AddPrerequisiteTask(SkeletalMeshUploadTask);
 			ScatterUploadBuilder.AddPrerequisiteTask(FSkinningDeformationInputs::GetGatherTask(GraphBuilder));
-			ScatterUploadBuilder.AddFunction([this, bFullUpload, ForEachVertexFactoryHeader, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandList& RHICmdList)
+			ScatterUploadBuilder.AddFunction([this, bFullUpload, ForEachVertexFactoryHeader, TaskVertexFactoryUpdateList = MoveTemp(VertexFactoryUpdateList)] (FRHICommandListBase& RHICmdList)
 			{
 				TArray<FGPUSkinSceneClothPose> ClothPoses;
 
@@ -1472,7 +1472,10 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 	check(SkeletalMeshSubmitData);
 	SkeletalMeshUploadTask = SkeletalMeshSubmitData->GetUploadTask();
 
-	SetTaskHandle(InitUpdateListTask, GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData]
+	FSkinningDeformationInputs* SceneDeformationInputs = SceneData->DeformationInputs.Get();
+	UE::DeformationInputs::FUpdatePacket* DeformationInputsUpdate = SceneDeformationInputs ? &SceneDeformationInputs->CreateUpdate(GraphBuilder) : nullptr;
+
+	SetTaskHandle(InitUpdateListTask, GraphBuilder.AddSetupTask([this, UpdatedSceneInfoList, SkeletalMeshSubmitData, SceneDeformationInputs, DeformationInputsUpdate]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::InitUpdateList);
 
@@ -1544,10 +1547,9 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 					UpdateLambda(*HeaderData, PrimitiveIndex, UpdateEvent.LODIndex, bFlipTransformSlots);
 					HeaderData->UpdateCounter = SceneData->UpdateCounter;
 
-					const FSkeletalMeshObject* MeshObject = UpdateEvent.MeshObject;
-					if (MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
+					if (DeformationInputsUpdate)
 					{
-						DeformationInputUpdates.Add({ .MeshObject = MeshObject, .PrimitiveIndex = PrimitiveIndex });
+						SceneDeformationInputs->AddUpdate(*DeformationInputsUpdate, *UpdateEvent.MeshObject, PrimitiveIndex);
 					}
 				}
 			}
@@ -1629,6 +1631,11 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 
 			INC_DWORD_STAT_BY(STAT_SkinningSceneExtension_NumUpdates, NumUpdates);
 			INC_DWORD_STAT_BY(STAT_SkinningSceneExtension_NumAllocations, NumAllocations);
+
+			if (DeformationInputsUpdate)
+			{
+				SceneDeformationInputs->Gather(*DeformationInputsUpdate);
+			}
 		},
 		MakeArrayView(
 			{
@@ -1641,9 +1648,9 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(
 		bEnableAsync
 	));
 
-	if (SceneData->DeformationInputs)
+	if (DeformationInputsUpdate)
 	{
-		SceneData->DeformationInputs->LaunchGather(GraphBuilder, DeformationInputUpdates, TaskHandles[InitUpdateListTask]);
+		SceneDeformationInputs->SetGatherTask(*DeformationInputsUpdate, TaskHandles[InitUpdateListTask]);
 	}
 
 	// Gets the information needed from the primitive for skinning and allocates the appropriate space in the buffer

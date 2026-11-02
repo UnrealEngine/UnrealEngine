@@ -51,7 +51,7 @@ namespace UE::SkinningCache
 		virtual ~IBlockSource() = default;
 
 		/** Returns an invalid block when no storage is available. */
-		virtual FBlock AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size) = 0;
+		virtual FBlock AllocateBlock(uint32 Size) = 0;
 		virtual void FreeBlock(const FBlock& Block) = 0;
 	};
 
@@ -95,7 +95,7 @@ namespace UE::SkinningCache
 		RENDERER_API explicit TStorage(uint64 InReservedBytes = DefaultReservedBytes, const TCHAR* InName = TEXT("SkinningCache.Vertices"), EBufferUsageFlags InAdditionalUsage = EBufferUsageFlags::None);
 
 		//~ Begin IBlockSource Interface
-		RENDERER_API virtual FBlock AllocateBlock(FRHICommandListBase& RHICmdList, uint32 Size) override;
+		RENDERER_API virtual FBlock AllocateBlock(uint32 Size) override;
 		RENDERER_API virtual void FreeBlock(const FBlock& Block) override;
 		//~ End IBlockSource Interface
 
@@ -330,7 +330,6 @@ namespace UE::SkinningCache
 		/** Each slot gets an entry of Layout::SelectNumPoseHalves halves; a failed allocation keeps the slot's old entry. */
 		template <typename BitAllocatorType>
 		FResizeResult ResizeEntries(
-			FRHICommandListBase& RHICmdList,
 			const TBitArray<BitAllocatorType>& RasterSlots,
 			const TBitArray<BitAllocatorType>& RayTraceSlots,
 			IBlockSource& Source,
@@ -351,7 +350,6 @@ namespace UE::SkinningCache
 
 	template <typename BitAllocatorType>
 	FSlotEntries::FResizeResult FSlotEntries::ResizeEntries(
-		FRHICommandListBase& RHICmdList,
 		const TBitArray<BitAllocatorType>& RasterSlots,
 		const TBitArray<BitAllocatorType>& RayTraceSlots,
 		IBlockSource& Source,
@@ -388,7 +386,7 @@ namespace UE::SkinningCache
 			FBlock Block;
 			if (!bIsDelayed && !Result.bHasMissingAllocations)
 			{
-				Block = Source.AllocateBlock(RHICmdList, Layout::GetNumEntryBytes(NumPoseBytes, NumPoseHalves));
+				Block = Source.AllocateBlock(Layout::GetNumEntryBytes(NumPoseBytes, NumPoseHalves));
 			}
 
 			if (!Block.IsValid())
