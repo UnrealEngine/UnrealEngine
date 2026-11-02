@@ -796,6 +796,14 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 	FAutomationTestFramework::Get().StartTestByName(Message.TestName, Message.RoleIndex, Message.FullTestPath);
 }
 
+// UE59_SECTION_BOUNDARY (5.9 fix, review R5 P20): Section is Path or one of its dotted ancestors. 5.8 used a plain
+// StartsWith, so a sibling whose name extends another's ("X.A" and "X.AB") was taken for the same section and its
+// entering/leaving notifications (spec BeforeAll/AfterAll) were skipped.
+static bool UE59IsWithinSection(const FString& Path, const FString& Section)
+{
+	return Path.StartsWith(Section) && (Path.Len() == Section.Len() || Path[Section.Len()] == TEXT('.'));
+}
+
 void FAutomationWorkerModule::TriggerSectionNotifications()
 {
 	if (FullTestPath.IsEmpty())
@@ -832,7 +840,7 @@ void FAutomationWorkerModule::TriggerSectionNotifications()
 		while (Section.FindLastChar('.', Pos))
 		{
 			Section.LeftInline(Pos);
-			if (ActiveSection.IsEmpty() || !ActiveSection.StartsWith(Section))
+			if (ActiveSection.IsEmpty() || !UE59IsWithinSection(ActiveSection, Section)) // UE59_SECTION_BOUNDARY
 			{
 				NestingSections.Add(Section);
 			}
@@ -850,7 +858,7 @@ void FAutomationWorkerModule::TriggerSectionNotifications()
 		{
 			const FString TargetSection = NestingSections[0];
 			int32 Pos;
-			while (!TargetSection.StartsWith(ActiveSection) && ActiveSection.FindLastChar('.', Pos))
+			while (!UE59IsWithinSection(TargetSection, ActiveSection) && ActiveSection.FindLastChar('.', Pos)) // UE59_SECTION_BOUNDARY
 			{
 				FAutomationTestFramework::Get().TriggerOnLeavingTestSection(ActiveSection);
 				ActiveSection.LeftInline(Pos);

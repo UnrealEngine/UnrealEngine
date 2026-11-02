@@ -14,6 +14,7 @@ public class WorldConditionsToolset : ModuleRules
 			"Engine",
 			"Json",
 			"ToolsetRegistry",
+			"ToolsetRegistryEditor",
 			"UnrealEd",
 			"WorldConditions",
 		});

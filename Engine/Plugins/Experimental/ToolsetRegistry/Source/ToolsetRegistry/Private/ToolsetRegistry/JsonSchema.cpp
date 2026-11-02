@@ -3,8 +3,12 @@
 #include "ToolsetRegistry/JsonSchema.h"
 
 #include "Containers/UnrealString.h"
+#include "JsonSchema/JsonSchemaGenerator.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/Class.h"
+
+#include "ToolsetRegistry/ToolsetReference.h"
 
 namespace UE::ToolsetRegistry::Internal
 {
@@ -59,6 +63,42 @@ namespace UE::ToolsetRegistry::Internal
 		{
 			Schema->SetObjectField(JsonSchemaPropertiesFieldName, Properties);
 		}
+		return Schema;
+	}
+
+	TSharedRef<FJsonObject> CreateReferenceJsonSchema(
+		TNotNull<const UClass*> ClassType, bool bIsClass, bool bRefPathRequired)
+	{
+		TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+		FJsonObject::Duplicate(
+			FJsonSchemaGenerator::UStructToJsonSchemaObject<FToolsetReference>(), Schema);
+		FString TypeInfo = bIsClass ? FString(TEXT("Class@")) : FString();
+		TypeInfo += ClassType->GetPathName();
+		Schema->SetStringField(TEXT("title"), TypeInfo);
+
+		// The Duplicate above carried FToolsetReference's own struct tooltip in as "description",
+		// which in a property's slot shadows what that property documents about itself. Drop it and
+		// let the generator merge the property's own description in; "title" still names the type.
+		Schema->RemoveField(JsonSchemaDescriptionFieldName);
+
+		// Drop the misleading empty-string default; mirror JsonDataToProperty()'s tolerance for an
+		// omitted refPath (instanced edit-in-place, non-function members, Optional params).
+		if (const TSharedPtr<FJsonObject>* PropertiesField;
+			Schema->TryGetObjectField(JsonSchemaPropertiesFieldName, PropertiesField))
+		{
+			if (const TSharedPtr<FJsonObject>* RefPathField;
+				(*PropertiesField)->TryGetObjectField(TEXT("refPath"), RefPathField))
+			{
+				(*RefPathField)->RemoveField(TEXT("default"));
+			}
+			if (bRefPathRequired)
+			{
+				TArray<TSharedPtr<FJsonValue>> Required;
+				Required.Add(MakeShared<FJsonValueString>(TEXT("refPath")));
+				Schema->SetArrayField(TEXT("required"), Required);
+			}
+		}
+
 		return Schema;
 	}
 

@@ -20,6 +20,10 @@ struct FToolsetNiagaraTypeDefinition
 	/** Reference to the UScriptStruct, UEnum, or UClass that defines this Niagara type. */
 	UPROPERTY(EditAnywhere, Category=Variant)
 	TObjectPtr<UObject> ClassStructOrEnum;
+
+	/** True for the static (compile-time) variant of the type, as used by static switches. */
+	UPROPERTY(EditAnywhere, Category=Variant)
+	bool bIsStatic = false;
 };
 
 /**
@@ -36,7 +40,7 @@ public:
 	virtual TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property) override;
 	virtual TSharedPtr<FJsonValue> PropertyToDefault(TNotNull<const FProperty*> Property, const FString& DefaultString) override;
 	virtual TSharedPtr<FJsonValue> PropertyToJsonData(TNotNull<FProperty*> Property, const void* Value) override;
-	virtual bool JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer) override;
+	virtual UE::ToolsetRegistry::FToolsetJsonImportResult JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context) override;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -87,7 +91,7 @@ public:
 	virtual TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*> Property) override;
 	virtual TSharedPtr<FJsonValue> PropertyToDefault(TNotNull<const FProperty*> Property, const FString& DefaultString) override;
 	virtual TSharedPtr<FJsonValue> PropertyToJsonData(TNotNull<FProperty*> Property, const void* Value) override;
-	virtual bool JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer) override;
+	virtual UE::ToolsetRegistry::FToolsetJsonImportResult JsonDataToProperty(const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context) override;
 
 private:
 	/// Discovers all valid struct types using BaseStruct metadata (auto-discovers derived types)

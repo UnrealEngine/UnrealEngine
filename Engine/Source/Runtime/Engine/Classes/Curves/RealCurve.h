@@ -226,11 +226,11 @@ public:
 	float DefaultValue;
 
 	/** Pre-infinity extrapolation state */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	TEnumAsByte<ERichCurveExtrapolation> PreInfinityExtrap;
 
 	/** Post-infinity extrapolation state */
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	TEnumAsByte<ERichCurveExtrapolation> PostInfinityExtrap;
 };
 

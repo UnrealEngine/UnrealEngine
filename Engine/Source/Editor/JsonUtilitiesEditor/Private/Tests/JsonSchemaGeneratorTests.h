@@ -5,12 +5,15 @@
 
 
 #include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+#include "Misc/Variant.h"
 
 #include "JsonSchemaGeneratorTests.generated.h"
 
@@ -24,6 +27,64 @@ enum class EJsonSchemaGeneratorFakeEnum : uint8
 {
 	Zero = 0,
 	One = 1
+};
+
+// Old-style namespaced enum, reflected as an FByteProperty (via TEnumAsByte) rather than the
+// FEnumProperty an "enum class" produces, for the byte-backed enum map-key schema test.
+UENUM()
+namespace EJsonSchemaGeneratorFakeByteEnum
+{
+	enum Type : uint8
+	{
+		Zero = 0,
+		One = 1
+	};
+}
+
+// Enum whose DisplayNames differ meaningfully from the identifiers, for the enum-DisplayName
+// schema-description test. MAX is explicit and not last, with its own DisplayName; Alias follows
+// it, sharing Air's value.
+UENUM()
+enum class EJsonSchemaGeneratorDisplayEnum : uint8
+{
+	Ground UMETA(DisplayName="Walking"),
+	Air UMETA(DisplayName="Flying"),
+	Water UMETA(DisplayName="Swimming", Hidden),
+	MAX UMETA(DisplayName="Sentinel"),
+	Alias = Air,
+};
+
+USTRUCT()
+struct FJsonSchemaGeneratorDisplayStruct
+{
+	GENERATED_BODY()
+
+	/**
+	 * TestDisplayEnumDesc
+	 */
+	UPROPERTY(EditAnywhere, Category="Main")
+	EJsonSchemaGeneratorDisplayEnum TestDisplayEnum = EJsonSchemaGeneratorDisplayEnum::Ground;
+};
+
+UENUM()
+enum class EJsonSchemaGeneratorAutoMaxEnum : uint8
+{
+	Red UMETA(DisplayName="Crimson"),
+	Green,
+	EJsonSchemaGeneratorAutoMaxEnum_MAX UMETA(DisplayName="Sentinel"),
+	Blue,
+};
+
+USTRUCT()
+struct FJsonSchemaGeneratorAutoMaxStruct
+{
+	GENERATED_BODY()
+
+	/**
+	 * TestAutoMaxEnumDesc
+	 */
+	UPROPERTY(EditAnywhere, Category="Main")
+	EJsonSchemaGeneratorAutoMaxEnum TestAutoMaxEnum = EJsonSchemaGeneratorAutoMaxEnum::Red;
 };
 
 /**
@@ -141,6 +202,30 @@ struct FJsonSchemaGeneratorFakeStruct
 	TMap<FName, float> TestNameMap;
 
 	/**
+	 * TestEnumMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<EJsonSchemaGeneratorFakeEnum, float> TestEnumMap;
+
+	/**
+	 * TestTopLevelAssetPathMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<FTopLevelAssetPath, float> TestTopLevelAssetPathMap;
+
+	/**
+	 * TestSoftObjectPathMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<FSoftObjectPath, float> TestSoftObjectPathMap;
+
+	/**
+	 * TestByteEnumMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<TEnumAsByte<EJsonSchemaGeneratorFakeByteEnum::Type>, float> TestByteEnumMap;
+
+	/**
 	 * TestFixedArrayDesc
 	 */
 	UPROPERTY(EditAnywhere, Category = "Main")
@@ -191,6 +276,12 @@ struct FJsonSchemaGeneratorInstancedStructWrapper
 	UPROPERTY()
 	FInstancedStruct InstancedStructField;
 
+	/**
+	 * TestDocumentedInstancedStructDesc
+	 */
+	UPROPERTY()
+	FInstancedStruct DocumentedInstancedStructField;
+
 	UPROPERTY()
 	TOptional<FInstancedStruct> OptionalInstancedStructField;
 };
@@ -224,6 +315,12 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	UPROPERTY(EditAnywhere, Category = "Main", meta = (ClampMin = "-101.0", ClampMax = "102.0"))
 	float TestFloat = 1.0f;
 	
+#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
+	/** Not Blueprint: FVariant is exposed to script only. */
+	UFUNCTION()
+	FVariant TestVariantFunc(const FVariant& VariantParam) { return VariantParam; }
+#endif // UE59 compat
+
 	/**
 	 * TestFuncDesc	 
 	 * @param RequiredParam TestRequiredDesc
@@ -257,6 +354,33 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	}
 
 	/**
+	 * TestOptionalClassDefaultFuncDesc
+	 * @param OptionalClassParam TestOptionalClassDefaultParamDesc
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Main", meta = (OptionalClassParam = "Actor"))
+	void TestOptionalClassDefaultFunc(TOptional<TSubclassOf<AActor>> OptionalClassParam)
+	{
+	}
+
+	/**
+	 * TestOptionalStructFuncDesc
+	 * @param OptionalVectorParam TestOptionalVectorParamDesc
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Main")
+	void TestOptionalStructFunc(TOptional<FVector> OptionalVectorParam)
+	{
+	}
+
+	/**
+	 * TestOptionalStructDefaultFuncDesc
+	 * @param OptionalVectorParam TestOptionalVectorDefaultParamDesc
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Main", meta = (CPP_Default_OptionalVectorParam = "1.000000,2.000000,3.000000"))
+	void TestOptionalStructDefaultFunc(TOptional<FVector> OptionalVectorParam)
+	{
+	}
+
+	/**
 	 * TestEngineStructFuncDesc
 	 * @param Transform TestEngineStructFuncParamTransformDesc
 	 * @return TestEngineStructFuncReturnValueDesc
@@ -284,7 +408,33 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	void TestEngineCustomizedFunc(FSoftClassPath SoftPath)
 	{
 	}
+
+	/**
+	 * TestRuntimeMetadataFuncDesc
+	 * @param RequiredParam TestRuntimeRequiredDesc
+	 * @param SoftClassParam TestRuntimeSoftClassDesc
+	 * @param LimitedParam TestRuntimeLimitedDesc
+	 * @param VectorParam TestRuntimeVectorDesc
+	 * @param OptionalClassParam TestRuntimeOptionalClassDesc
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Main", meta = (CPP_Default_SoftClassParam = "/Script/Engine.Actor", CPP_Default_OptionalClassParam = "/Script/Engine.Actor"))
+	void TestRuntimeMetadataFunc(int32 RequiredParam, FSoftClassPath SoftClassParam, TOptional<TSubclassOf<AActor>> OptionalClassParam, UPARAM(meta = (ClampMin = "1", ClampMax = "1000")) int32 LimitedParam = 1000, FVector VectorParam = FVector(1.f, 2.f, 3.f))
+	{
+	}
 	
+	/**
+	 * TestReservedMetadataFuncDesc
+	 * @param Tooltip TestReservedTooltipDesc
+	 * @param Category TestReservedCategoryDesc
+	 */
+	UFUNCTION(BlueprintCallable, Category="Main")
+	void TestReservedMetadataFunc(const FString& Tooltip, const FString& Category = "cat")
+	{
+		// Both parameter names match a meta-data key this function carries in its own right: Tooltip
+		// from the doc comment above, Category from the UFUNCTION specifier. Neither may be read as
+		// the parameter's declared default, so Tooltip stays required and Category reports "cat".
+	}
+
 	/**
 	 * TestIllegalFuncDesc
 	 * @return TestIllegalFuncReturnValueDesc

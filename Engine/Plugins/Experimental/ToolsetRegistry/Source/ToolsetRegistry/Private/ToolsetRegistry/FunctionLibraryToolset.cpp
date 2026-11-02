@@ -4,14 +4,123 @@
 
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
+#include "Dom/JsonObject.h"
+#include "JsonObjectConverter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/FieldIterator.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtrTemplates.h"
+#include "UObject/UObjectGlobals.h"
 
+#include "ToolsetCore/ToolsetProvider.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
+#include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/ToolsetErrorReporting.h"
+#include "ToolsetRegistry/ToolsetManifestPaths.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
+
+namespace UE::ToolsetRegistry::Private
+{
+	// Hidden tools stay out of the suggestions so they remain indistinguishable from tools that do not exist.
+	static FString DescribeUnknownTool(const FString& ToolsetName, const FString& ToolName, const TMap<FString, TSharedPtr<FObjectFunctionToolCall>>& Tools, const TArray<FName>& HiddenTools)
+	{
+		TArray<FString> Names;
+
+		for (const TPair<FString, TSharedPtr<FObjectFunctionToolCall>>& Pair : Tools)
+		{
+			if (!HiddenTools.Contains(FName(*Pair.Key)))
+			{
+				Names.Add(Pair.Key);
+			}
+		}
+
+		if (Names.IsEmpty())
+		{
+			return FString::Printf(TEXT("Unknown tool %s"), *ToolName);
+		}
+
+		const Internal::FStringSimilaritySummarizer Summarizer(ToolName);
+		const FString HowToList = FString::Printf(TEXT("call describe_toolset %s for all of them"), *ToolsetName);
+		const FString Closest = Summarizer.Summarize(Names, HowToList, 3, 3);
+
+		return FString::Printf(TEXT("Unknown tool %s in toolset %s. Closest tools: %s"), *ToolName, *ToolsetName, *Closest);
+	}
+
+	// Registration only. Registering against an interface costs the compile-time check
+	// TSubclassOf<UToolsetDefinition> used to give, so the diagnostic has to name both halves
+	// for the failure to be actionable.
+	static bool IsToolsetClass(const UClass* InClass, const TCHAR* Verb)
+	{
+		if (!InClass->ImplementsInterface(UToolsetProvider::StaticClass()))
+		{
+			UE_LOGF(LogToolsetRegistry, Error,
+				"Cannot %ls '%ls': it does not implement IToolsetProvider. Derive from "
+				"UToolsetDefinition, or add IToolsetProvider to the class's base list.",
+				Verb, *InClass->GetPathName());
+			return false;
+		}
+
+		// A Blueprint can declare the interface without supplying the C++ half, which satisfies
+		// ImplementsInterface while leaving nothing for the registry to dispatch on.
+		if (Cast<IToolsetProvider>(InClass->GetDefaultObject()) == nullptr)
+		{
+			UE_LOGF(LogToolsetRegistry, Error,
+				"Cannot %ls '%ls': it declares IToolsetProvider in Blueprint only. Derive from "
+				"UToolsetDefinition, or from a C++ class that implements the interface.",
+				Verb, *InClass->GetPathName());
+			return false;
+		}
+
+		return true;
+	}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	// Returns PluginName's manifest from -ToolsetDevManifestDir, or nullptr if there is none.
+	static UToolsetRegistryManifest* LoadDevManifest(FName PluginName)
+	{
+		FString Dir;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("ToolsetDevManifestDir="), Dir))
+		{
+			return nullptr;
+		}
+
+		const FString FilePath = FPaths::Combine(Dir, PluginName.ToString() + TEXT(".json"));
+		FString JsonText;
+		if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
+		{
+			UE_LOGF(LogToolsetRegistry, Log,
+				"No dev manifest for plugin '%ls' at '%ls'; using the cooked manifest", *PluginName.ToString(), *FilePath);
+			return nullptr;
+		}
+
+		TSharedPtr<FJsonObject> Root;
+		UToolsetRegistryManifest* Manifest = NewObject<UToolsetRegistryManifest>(GetTransientPackage());
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<TCHAR>::Create(JsonText), Root) || !Root.IsValid()
+			|| !FJsonObjectConverter::JsonObjectToUStruct(Root.ToSharedRef(), UToolsetRegistryManifest::StaticClass(), Manifest)
+			|| Manifest->PluginName != PluginName)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Dev manifest at '%ls' is not a manifest for plugin '%ls'; using the cooked manifest", *FilePath, *PluginName.ToString());
+			return nullptr;
+		}
+
+		UE_LOGF(LogToolsetRegistry, Display, "Using dev manifest for plugin '%ls' from '%ls'", *PluginName.ToString(), *FilePath);
+		return Manifest;
+	}
+#endif
+}
 
 namespace UE::ToolsetRegistry
 {
@@ -19,15 +128,103 @@ namespace UE::ToolsetRegistry
 	FFunctionLibraryToolset::FFunctionLibraryToolset(FToolsetManifestEntry&& InEntry) :
 		Entry(MoveTemp(InEntry))
 	{
-		UClass* ResolvedClass = Entry.ToolsetClass.TryLoadClass<UToolsetDefinition>();
+		UClass* ResolvedClass = Entry.ToolsetClass.TryLoadClass<UObject>();
 		checkf(ResolvedClass,
-			TEXT("FFunctionLibraryToolset: could not resolve UToolsetDefinition class %ls "
+			TEXT("FFunctionLibraryToolset: could not resolve toolset class %ls "
 				 "from the baked manifest entry. The manifest does not match the running code; "
-				 "re-bake via ToolsetRegistry.BakeManifest (editor) or the bake commandlet (cook)."),
+				 "re-cook to regenerate."),
+			*Entry.ToolsetClass.ToString());
+		// Providers share no base, so the load above is constrained only to UObject and a stale
+		// path can resolve to something that is not a toolset.
+		checkf(ResolvedClass->ImplementsInterface(UToolsetProvider::StaticClass()),
+			TEXT("FFunctionLibraryToolset: manifest class %ls does not implement IToolsetProvider. "
+				 "The manifest does not match the running code; re-cook to regenerate."),
 			*Entry.ToolsetClass.ToString());
 		ToolsetClass = ResolvedClass;
 		ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ResolvedClass);
 		GenerateToolCallObjects();
+	}
+
+	TSharedPtr<FFunctionLibraryToolset> FFunctionLibraryToolset::CreateForClass(
+		TNotNull<UClass*> InToolsetClass)
+	{
+		if (!Private::IsToolsetClass(InToolsetClass, TEXT("register")))
+		{
+			return nullptr;
+		}
+
+		const FString ToolsetName = GetToolsetClassName(InToolsetClass);
+		FToolsetManifestEntry Entry;
+
+#if WITH_METADATA
+		// When GIsEditor is false, python toolsets do not work.
+		// There is a current design decision (bug?) that meta data on renamed objects is orphaned when GIsEditor is false
+		// This means python toolsets do not work (meta data is lost). From what I can tell, this is intentional since it's not really a supported path (-game and very specific commandlets)
+		// As such, the easiest thing to do is just return here silently. Otherwise we get a ton of warning spam about missing meta data.
+		// The other option is to remove the GIsEditor check in Engine/Source/Runtime/CoreUObject/Private/UObject/MetaData.cpp : FMetaDataUtilities::FMoveMetadataHelperContext (but this seems risky)
+		static const FName PythonGeneratedClassName(TEXT("PythonGeneratedClass"));
+		if (!GIsEditor && InToolsetClass->GetClass()->GetFName() == PythonGeneratedClassName)
+		{
+			return nullptr;
+		}
+
+		Entry = BakeEntryForToolsetClass(InToolsetClass);
+#else
+		// Cooked non-editor: UFunction metadata is stripped, use the pre-baked manifest.
+		const FString PackageName = InToolsetClass->GetPackage()->GetName();
+		const FName PluginName = GetOwningPluginNameForClass(InToolsetClass);
+		if (PluginName.IsNone())
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Cannot register Toolset %ls: %ls is not owned by any /Script/ module in an enabled plugin",
+				*ToolsetName, *PackageName);
+			return nullptr;
+		}
+		const FString ManifestObjectPath = GetCookedManifestObjectPath(PluginName);
+		UToolsetRegistryManifest* Manifest = nullptr;
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		Manifest = Private::LoadDevManifest(PluginName);
+#endif
+		if (!Manifest)
+		{
+			Manifest = LoadObject<UToolsetRegistryManifest>(nullptr, *ManifestObjectPath);
+		}
+		if (!Manifest)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Cannot register Toolset %ls: no baked manifest at %ls",
+				*ToolsetName, *ManifestObjectPath);
+			return nullptr;
+		}
+		const FToolsetManifestEntry* EntryPtr = Manifest->Toolsets.Find(FName(*ToolsetName));
+		if (!EntryPtr)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Cannot register Toolset %ls: no entry in baked manifest at %ls "
+				"(is the toolset missing AIRuntimeCallable tools?)",
+				*ToolsetName, *ManifestObjectPath);
+			return nullptr;
+		}
+		// Copy: the manifest UAsset is shared and may be re-consulted (e.g. re-registration
+		// after unregister). Copies of FToolsetManifestEntry are cheap-ish and correct.
+		Entry = *EntryPtr;
+		FilterEntryToRuntimeCallable(Entry, ToolsetName);
+#endif
+
+		if (Entry.Tools.IsEmpty())
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Unable to register Toolset %ls: invalid tool list", *ToolsetName);
+			return nullptr;
+		}
+
+		return MakeShared<FFunctionLibraryToolset>(MoveTemp(Entry));
+	}
+
+	bool FFunctionLibraryToolset::IsValid() const
+	{
+		const TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
+		return Toolset && !Toolset->HasAnyClassFlags(CLASS_NewerVersionExists);
 	}
 
 	FString FFunctionLibraryToolset::GetToolsetVersion() const
@@ -39,13 +236,130 @@ namespace UE::ToolsetRegistry
 			return UnknownVersion;
 		}
 
-		const UToolsetDefinition* ToolsetInterface = Cast<UToolsetDefinition>(Toolset.Get()->GetDefaultObject());
-		if (!ensure(ToolsetInterface))
+		const IToolsetProvider* Definition =
+			Cast<IToolsetProvider>(Toolset.Get()->GetDefaultObject());
+		if (!ensure(Definition))
 		{
 			return UnknownVersion;
 		}
 
-		return ToolsetInterface->GetToolsetVersion();
+		return Definition->GetToolsetVersion();
+	}
+
+	TArray<FName> FFunctionLibraryToolset::GetToolsToHide() const
+	{
+		const TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
+		if (!Toolset)
+		{
+			return {};
+		}
+
+		UObject* CDO = Toolset.Get()->GetDefaultObject();
+		if (!ensure(Cast<IToolsetProvider>(CDO)))
+		{
+			return {};
+		}
+
+		FToolsetRegistry* Registry = FToolsetRegistry::Get();
+		if (Registry == nullptr)
+		{
+			// No registry (cooked / no-editor): nothing registered, so nothing to hide.
+			return {};
+		}
+
+		TArray<FName> Hidden;
+		for (const TScriptInterface<IToolsetPermissionProvider>& Provider : Registry->GetToolsetPermissionProviders())
+		{
+			// Execute_ rather than calling through the interface pointer: these are Blueprint
+			// events, so the generated thunk is what routes to an override.
+			if (IToolsetProvider::Execute_IsToolsetHidden(CDO, Provider))
+			{
+				TArray<FName> EveryTool;
+				Entry.Tools.GenerateKeyArray(EveryTool);
+				return EveryTool;
+			}
+
+			for (const FName& ToolName : IToolsetProvider::Execute_GetToolsToHide(CDO, Provider))
+			{
+				Hidden.AddUnique(ToolName);
+			}
+		}
+		return Hidden;
+	}
+
+	FToolsetJsonSchema FFunctionLibraryToolset::GetJsonSchemaInternal() const
+	{
+		const TArray<FName> Hidden = GetToolsToHide();
+		if (Hidden.IsEmpty())
+		{
+			// Nothing withheld: hand back the baked schema untouched. This is the default state, so
+			// the rebuild below only ever runs for a host that restricts something.
+			return Entry.JsonSchema.Get();
+		}
+
+		const TSharedPtr<FJsonObject>& Object = Entry.JsonSchema.Get().GetJsonObject();
+		const TArray<TSharedPtr<FJsonValue>>* SchemaTools = nullptr;
+		if (!Object.IsValid() || !Object->TryGetArrayField(TEXT("tools"), SchemaTools))
+		{
+			return Entry.JsonSchema.Get();
+		}
+
+		TArray<TSharedPtr<FJsonValue>> VisibleTools;
+		for (const TSharedPtr<FJsonValue>& ToolValue : *SchemaTools)
+		{
+			const TSharedPtr<FJsonObject>* ToolObject = nullptr;
+			FString QualifiedName;
+			if (ToolValue->TryGetObject(ToolObject) &&
+				(*ToolObject)->TryGetStringField(TEXT("name"), QualifiedName))
+			{
+				// Schema entries are named "Toolset.Tool"; GetToolsToHide reports bare UFunction names,
+				// so match on the qualified name ending in ".ToolName" rather than splitting it apart.
+				bool bIsHidden = false;
+				for (const FName& HiddenName : Hidden)
+				{
+					if (QualifiedName.EndsWith(TEXT(".") + HiddenName.ToString(), ESearchCase::IgnoreCase))
+					{
+						bIsHidden = true;
+						break;
+					}
+				}
+				if (bIsHidden)
+				{
+					continue;
+				}
+			}
+			VisibleTools.Add(ToolValue);
+		}
+
+		// Copy so the baked schema keeps every tool for the next caller.
+		TSharedRef<FJsonObject> VisibleSchema = MakeShared<FJsonObject>(*Object);
+		VisibleSchema->SetArrayField(TEXT("tools"), VisibleTools);
+		return FToolsetJsonSchema(VisibleSchema);
+	}
+
+	UObject* FFunctionLibraryToolset::ResolveDispatchTarget() const
+	{
+		const TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
+		if (!Toolset)
+		{
+			return nullptr;
+		}
+
+		UObject* CDO = Toolset.Get()->GetDefaultObject();
+		const IToolsetProvider* Definition = Cast<IToolsetProvider>(CDO);
+		if (!ensure(Definition))
+		{
+			// The constructor rejects a class that does not implement the interface, but that
+			// check is compiled out of shipping. Refuse rather than dispatch tools onto a class
+			// that is not a toolset; the caller reports it as an unresolved target.
+			return nullptr;
+		}
+
+		if (!Definition->UsesInstanceDispatch())
+		{
+			return CDO;
+		}
+		return Definition->ResolveToolDispatchTarget();
 	}
 
 	void FFunctionLibraryToolset::GenerateToolCallObjects()
@@ -58,16 +372,22 @@ namespace UE::ToolsetRegistry
 			return;
 		}
 
-		UObject* CDO = Toolset->GetDefaultObject();
-		check(CDO);
+		UObject* Target = ResolveDispatchTarget();
+		if (!Target)
+		{
+			// Instance dispatch with no instance yet. ExecuteToolInternal retries the
+			// resolution on every call, so this is recoverable rather than fatal.
+			return;
+		}
+		BoundDispatchTarget = Target;
 
 		for (const TPair<FName, FToolsetToolManifestEntry>& Pair : Entry.Tools)
 		{
 			UFunction* Function = Toolset->FindFunctionByName(Pair.Key);
 			if (!Function)
 			{
-				UE_LOG(LogToolsetRegistry, Warning,
-					TEXT("Baked manifest references UFunction '%ls' on toolset '%ls' but the class does not have it. Skipping."),
+				UE_LOGF(LogToolsetRegistry, Warning,
+					"Baked manifest references UFunction '%ls' on toolset '%ls' but the class does not have it. Skipping.",
 					*Pair.Key.ToString(), *ToolsetName);
 				continue;
 			}
@@ -75,14 +395,14 @@ namespace UE::ToolsetRegistry
 			Tools.Add(
 				Function->GetName(),
 				FObjectFunctionToolCall::Create(
-					TNotNull<UObject*>(CDO),
+					TNotNull<UObject*>(Target),
 					TNotNull<UFunction*>(Function),
 					Pair.Value));
 		}
 	}
 
 	TFuture<TValueOrError<FString, FString>> FFunctionLibraryToolset::ExecuteToolInternal(
-		const FString& ToolName, const FString& JsonInput)
+		const FString& ToolName, const FString& JsonInput, FToolCallContext Context)
 	{
 		using namespace UE::ToolsetRegistry::Internal;
 
@@ -92,11 +412,31 @@ namespace UE::ToolsetRegistry
 			return FStringValueOrErrorFuture::MakeError(TEXT("Invalid Toolset Class"));
 		}
 
+		UObject* Target = ResolveDispatchTarget();
+		if (!Target)
+		{
+			return FStringValueOrErrorFuture::MakeError(FString::Printf(
+				TEXT("Toolset %s uses instance dispatch but its dispatch target could not be "
+					 "resolved. The instance does not exist yet, or has been destroyed."),
+				*ToolsetName));
+		}
+		if (Target != BoundDispatchTarget.Get())
+		{
+			GenerateToolCallObjects();
+		}
+
+		// A tool the definition withholds must be indistinguishable from one that does not exist,
+		// so this reports the same error as an unknown name rather than a distinct "hidden" one.
+		const TArray<FName> HiddenTools = GetToolsToHide();
+		if (HiddenTools.Contains(FName(*ToolName)))
+		{
+			return FStringValueOrErrorFuture::MakeError(Private::DescribeUnknownTool(ToolsetName, ToolName, Tools, HiddenTools));
+		}
+
 		const TSharedPtr<FObjectFunctionToolCall>* ToolCallPtr = Tools.Find(ToolName);
 		if (!ToolCallPtr)
 		{
-			return FStringValueOrErrorFuture::MakeError(
-				FString::Printf(TEXT("Unknown tool %s"), *ToolName));
+			return FStringValueOrErrorFuture::MakeError(Private::DescribeUnknownTool(ToolsetName, ToolName, Tools, HiddenTools));
 		}
 
 		TSharedPtr<FObjectFunctionToolCall> ToolCall = *ToolCallPtr;
@@ -111,7 +451,7 @@ namespace UE::ToolsetRegistry
 		ensureAlways(IsInGameThread());
 
 		const FString ToolNameCopy = ToolName;
-		return ToolCall->Execute(JsonParams, ExceptionHandler).Next(
+		return ToolCall->Execute(JsonParams, ExceptionHandler, MoveTemp(Context)).Next(
 			[
 				Toolset,  // Capture to keep alive.
 				ToolCall = ToolCall,

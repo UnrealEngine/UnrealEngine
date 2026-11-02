@@ -15,6 +15,7 @@ public class WidgetAnimationToolset : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UMG",
 				"MovieScene",
 			}
@@ -28,6 +29,7 @@ public class WidgetAnimationToolset : ModuleRules
 				"SlateCore",
 				"UMGEditor",
 				"Kismet",
+				"BlueprintGraph",
 				"MovieSceneTracks",
 			}
 		);

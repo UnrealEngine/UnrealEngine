@@ -12,7 +12,6 @@ public class ModelContextProtocolEngine : ModuleRules
 			new string[]
 			{
 				"Core",
-				"DeveloperSettings",
 				"ModelContextProtocol"
 			});
 

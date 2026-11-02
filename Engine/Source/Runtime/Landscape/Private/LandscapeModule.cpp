@@ -245,7 +245,16 @@ void FLandscapeModule::StartupModule()
 		&WorldDuplicateEventFunction
 	);
 
-	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLandscapeModule::OnPostEngineInit);
+	// A module the Unreal Console host starts on demand, after its post-init broadcast, has missed it (FN 59622360; in a
+	// stock boot FEngineLoop's broadcast is still ahead, as in 5.8)
+	if (FCoreDelegates::HasBroadcastPostEngineInit())
+	{
+		OnPostEngineInit();
+	}
+	else
+	{
+		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FLandscapeModule::OnPostEngineInit);
+	}
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FLandscapeModule::OnEnginePreExit);
 
 	// Bind material events

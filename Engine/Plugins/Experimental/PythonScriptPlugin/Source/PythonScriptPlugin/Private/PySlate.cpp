@@ -51,7 +51,14 @@ FPyDelegateHandle* RegisterSlateTickCallback(FSlateApplication::FSlateTickEvent&
 		InOutPythonCallbackHandles.Add(TickEventDelegateHandle);
 	}
 
-	return FPyDelegateHandle::CreateInstance(TickEventDelegateHandle);
+	FPyDelegateHandle* PyTickEventDelegateHandle = FPyDelegateHandle::CreateInstance(TickEventDelegateHandle);
+	if (!PyTickEventDelegateHandle && TickEventDelegateHandle.IsValid())
+	{
+		// Python would have no way to unregister the callback without its handle
+		InOutPythonCallbackHandles.Remove(TickEventDelegateHandle);
+		InSlateTickEvent.Remove(TickEventDelegateHandle);
+	}
+	return PyTickEventDelegateHandle;
 }
 
 bool UnregisterSlateTickCallback(FSlateApplication::FSlateTickEvent& InSlateTickEvent, TArray<FDelegateHandle>& InOutPythonCallbackHandles, PyObject* InCallbackHandle)
@@ -196,9 +203,9 @@ PyObject* ParentExternalWindowToSlate(PyObject* InSelf, PyObject* InArgs)
 }
 
 PyMethodDef PySlateMethods[] = {
-	{ "register_slate_pre_tick_callback", PyCFunctionCast(&RegisterSlatePreTickCallback), METH_VARARGS, "x.register_slate_pre_tick_callback(callable: Union[Callable[[float], None], DelegateBase]) -> object -- register the given callable (taking a single float) as a pre-tick callback in Slate" },
+	{ "register_slate_pre_tick_callback", PyCFunctionCast(&RegisterSlatePreTickCallback), METH_VARARGS, "x.register_slate_pre_tick_callback(callable: Union[Callable[[float], None], DelegateBase]) -> object -- register the given callable (taking a single float) as a pre-tick callback in Slate, to embed another UI toolkit into Slate's tick loop. DO NOT use for general tick callbacks; see unreal.register_ticker_callback" },
 	{ "unregister_slate_pre_tick_callback", PyCFunctionCast(&UnregisterSlatePreTickCallback), METH_VARARGS, "x.unregister_slate_pre_tick_callback(handle: object) -> None -- unregister the given handle from a previous call to register_slate_pre_tick_callback" },
-	{ "register_slate_post_tick_callback", PyCFunctionCast(&RegisterSlatePostTickCallback), METH_VARARGS, "x.register_slate_post_tick_callback(callable: Union[Callable[[float], None], DelegateBase]) -> object -- register the given callable (taking a single float) as a pre-tick callback in Slate" },
+	{ "register_slate_post_tick_callback", PyCFunctionCast(&RegisterSlatePostTickCallback), METH_VARARGS, "x.register_slate_post_tick_callback(callable: Union[Callable[[float], None], DelegateBase]) -> object -- register the given callable (taking a single float) as a post-tick callback in Slate, to embed another UI toolkit into Slate's tick loop. DO NOT use for general tick callbacks; see unreal.register_ticker_callback" },
 	{ "unregister_slate_post_tick_callback", PyCFunctionCast(&UnregisterSlatePostTickCallback), METH_VARARGS, "x.unregister_slate_post_tick_callback(handle: object) -> None -- unregister the given handle from a previous call to register_slate_post_tick_callback" },
 	{ "parent_external_window_to_slate", PyCFunctionCast(&ParentExternalWindowToSlate), METH_VARARGS, "x.parent_external_window_to_slate(external_window_handle: object, parent_search_method: SlateParentWindowSearchMethod = SlateParentWindowSearchMethod.ACTIVE_WINDOW) -> None -- parent the given OS specific external window handle to a suitable Slate window" },
 	{ nullptr, nullptr, 0, nullptr }

@@ -32,6 +32,6 @@ public:
 	 * Returns information about a UEnum and all its values.
 	 * ALWAYS call this when working with a UEnum type to see valid values.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "")
 	static FString UEnum_Info(UEnum* Enum);
 };

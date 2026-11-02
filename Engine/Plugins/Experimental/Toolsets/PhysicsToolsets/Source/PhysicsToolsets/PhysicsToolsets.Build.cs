@@ -22,9 +22,11 @@ public class PhysicsToolsets : ModuleRules
 			{
 				"AssetRegistry",
 				"CoreUObject",
+				"EditorScriptingUtilities",
 				"Engine",
 				"PhysicsUtilities",
 				"ToolsetRegistry",
+				"ToolsetRegistryEditor",
 				"UnrealEd",
 			}
 		);

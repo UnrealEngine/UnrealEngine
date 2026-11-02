@@ -3918,7 +3918,10 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 								if (Object->IsAsset())
 								{
 									FAssetRegistryModule::AssetCreated(Object);
-									GEditor->BroadcastObjectReimported(Object);
+									if (GEditor != nullptr)
+									{
+										GEditor->BroadcastObjectReimported(Object);
+									}
 								}
 							}
 
@@ -4794,7 +4797,7 @@ bool UAssetToolsImpl::CanExportAssets(const TArray<FAssetData>& AssetsToExport) 
 
 UAssetToolsImpl& UAssetToolsImpl::Get()
 {
-	FAssetToolsModule& Module = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
+	FAssetToolsModule& Module = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
 	return static_cast<UAssetToolsImpl&>(Module.Get());
 }
 
@@ -6168,6 +6171,11 @@ void UAssetToolsImpl::RecursiveGetDependenciesAdvanced(const FName& PackageName,
 void UAssetToolsImpl::FixupReferencers(const TArray<UObjectRedirector*>& Objects, bool bCheckoutDialogPrompt, ERedirectFixupMode FixupMode) const
 {
 	AssetFixUpRedirectors->FixupReferencers(Objects, bCheckoutDialogPrompt, FixupMode);
+}
+
+TOptional<TArray<UObjectRedirector*>> UAssetToolsImpl::FixupReferencersForScript(const TArray<UObjectRedirector*>& Objects, bool bDeleteRedirectors) const
+{
+	return AssetFixUpRedirectors->FixupReferencersForScript(Objects, bDeleteRedirectors);
 }
 
 bool UAssetToolsImpl::IsFixupReferencersInProgress() const

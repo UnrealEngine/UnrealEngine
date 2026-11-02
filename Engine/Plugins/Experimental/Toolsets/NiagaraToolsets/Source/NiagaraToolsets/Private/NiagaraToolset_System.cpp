@@ -6,6 +6,7 @@
 #include "NiagaraExternalSystemEditorUtilities.h"
 #include "NiagaraSystem.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
@@ -13,6 +14,7 @@
 #include "ScopedTransaction.h"
 
 #include "Kismet/KismetSystemLibrary.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonObjectConverter.h"
@@ -46,6 +48,11 @@ UNiagaraSystem* UNiagaraToolset_System::CreateNiagaraSystem(FString AssetName, F
 	if (!FPackageName::IsValidLongPackageName(PackageName))
 	{
 		Error(TEXT("Asset Path and Asset Name do not form a valid package name."));
+		return nullptr;
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(AssetPath))
+	{
 		return nullptr;
 	}
 
@@ -86,29 +93,29 @@ FNiagaraExt_DataInterfaceSchema UNiagaraToolset_System::GetDataInterfaceSchema(T
 	return Schema;
 }
 
-FNiagaraExt_StackInputSchema UNiagaraToolset_System::GetStackInputSchema(const FNiagaraExt_StackItemReference& InputReference)
+FNiagaraExt_StackInputSchema UNiagaraToolset_System::GetStackInputSchema(const FNiagaraExt_StackItemReference& StackInputRef)
 {
-	FNiagaraExternalEditContext Context(InputReference);
+	FNiagaraExternalEditContext Context(StackInputRef);
 	FNiagaraExt_StackInputSchema Schema;
-	UNiagaraExternalEditUtilities::GetStackInputSchema(InputReference, Schema, Context);
+	UNiagaraExternalEditUtilities::GetStackInputSchema(StackInputRef, Schema, Context);
 	Error(Context.Errors);
 	return Schema;
 }
 
-FNiagaraExt_ModuleSchema UNiagaraToolset_System::GetModuleSchema(const FNiagaraExt_StackItemReference& ModuleReference)
+FNiagaraExt_ModuleSchema UNiagaraToolset_System::GetModuleSchema(const FNiagaraExt_StackItemReference& ModuleRef)
 {
-	FNiagaraExternalEditContext Context(ModuleReference);
+	FNiagaraExternalEditContext Context(ModuleRef);
 	FNiagaraExt_ModuleSchema Schema;
-	UNiagaraExternalEditUtilities::GetModuleSchema(ModuleReference, Schema, Context);
+	UNiagaraExternalEditUtilities::GetModuleSchema(ModuleRef, Schema, Context);
 	Error(Context.Errors);
 	return Schema;
 }
 
-FNiagaraExt_DynamicInputSchema UNiagaraToolset_System::GetDynamicInputSchema(const FNiagaraExt_StackItemReference& DynamicInputReference)
+FNiagaraExt_DynamicInputSchema UNiagaraToolset_System::GetDynamicInputSchema(const FNiagaraExt_StackItemReference& StackInputRef)
 {
-	FNiagaraExternalEditContext Context(DynamicInputReference);
+	FNiagaraExternalEditContext Context(StackInputRef);
 	FNiagaraExt_DynamicInputSchema Schema;
-	UNiagaraExternalEditUtilities::GetDynamicInputSchema(DynamicInputReference, Schema, Context);
+	UNiagaraExternalEditUtilities::GetDynamicInputSchema(StackInputRef, Schema, Context);
 	Error(Context.Errors);
 	return Schema;
 }
@@ -293,17 +300,17 @@ void UNiagaraToolset_System::SetSystemData(UNiagaraSystem* System, const FNiagar
 	Error(Context.Errors);
 }
 
-void UNiagaraToolset_System::SetEmitterData(const FNiagaraExt_StackItemReference& Emitter, const FNiagaraExt_EmitterData& EmitterData)
+void UNiagaraToolset_System::SetEmitterData(const FNiagaraExt_StackItemReference& EmitterRef, const FNiagaraExt_EmitterData& EmitterData)
 {
-	FNiagaraExternalEditContext Context(Emitter);
-	UNiagaraExternalEditUtilities::SetEmitterData(Emitter, EmitterData, Context);
+	FNiagaraExternalEditContext Context(EmitterRef);
+	UNiagaraExternalEditUtilities::SetEmitterData(EmitterRef, EmitterData, Context);
 	Error(Context.Errors);
 }
 
-void UNiagaraToolset_System::SetRendererData(const FNiagaraExt_StackItemReference& Renderer, const FNiagaraExt_RendererData& RendererData)
+void UNiagaraToolset_System::SetRendererData(const FNiagaraExt_StackItemReference& RendererRef, const FNiagaraExt_RendererData& RendererData)
 {
-	FNiagaraExternalEditContext Context(Renderer);
-	UNiagaraExternalEditUtilities::SetRendererData(Renderer, RendererData, Context);
+	FNiagaraExternalEditContext Context(RendererRef);
+	UNiagaraExternalEditUtilities::SetRendererData(RendererRef, RendererData, Context);
 	Error(Context.Errors);
 }
 
@@ -316,10 +323,10 @@ FNiagaraExt_EmitterTopology UNiagaraToolset_System::AddEmitter(UNiagaraSystem* S
 	return Topology;
 }
 
-void UNiagaraToolset_System::RemoveEmitter(const FNiagaraExt_StackItemReference& EmitterToRemove)
+void UNiagaraToolset_System::RemoveEmitter(const FNiagaraExt_StackItemReference& EmitterRef)
 {
-	FNiagaraExternalEditContext Context(EmitterToRemove);
-	UNiagaraExternalEditUtilities::RemoveEmitter(EmitterToRemove, Context);
+	FNiagaraExternalEditContext Context(EmitterRef);
+	UNiagaraExternalEditUtilities::RemoveEmitter(EmitterRef, Context);
 	Error(Context.Errors);
 }
 
@@ -332,10 +339,10 @@ FNiagaraExt_RendererRef UNiagaraToolset_System::AddRenderer(const FNiagaraExt_St
 	return Ref;
 }
 
-void UNiagaraToolset_System::RemoveRenderer(const FNiagaraExt_StackItemReference& RendererToRemove)
+void UNiagaraToolset_System::RemoveRenderer(const FNiagaraExt_StackItemReference& RendererRef)
 {
-	FNiagaraExternalEditContext Context(RendererToRemove);
-	UNiagaraExternalEditUtilities::RemoveRenderer(RendererToRemove, Context);
+	FNiagaraExternalEditContext Context(RendererRef);
+	UNiagaraExternalEditUtilities::RemoveRenderer(RendererRef, Context);
 	Error(Context.Errors);
 }
 
@@ -348,10 +355,10 @@ FNiagaraExt_ModuleTopology UNiagaraToolset_System::AddModule(const FNiagaraExt_S
 	return Topology;
 }
 
-void UNiagaraToolset_System::RemoveModule(const FNiagaraExt_StackItemReference& ModuleToRemove)
+void UNiagaraToolset_System::RemoveModule(const FNiagaraExt_StackItemReference& ModuleRef)
 {
-	FNiagaraExternalEditContext Context(ModuleToRemove);
-	UNiagaraExternalEditUtilities::RemoveModule(ModuleToRemove, Context);
+	FNiagaraExternalEditContext Context(ModuleRef);
+	UNiagaraExternalEditUtilities::RemoveModule(ModuleRef, Context);
 	Error(Context.Errors);
 }
 
@@ -392,6 +399,13 @@ void UNiagaraToolset_System::AddUserVariables(UNiagaraSystem* System, const TArr
 	FNiagaraExternalEditContext Context(System);
 	for (const FNiagaraExt_UserVariable& VarToAdd : VariablesToAdd)
 	{
+		// An unresolved type is also zero sized, so it has to be rejected here rather than by the size check below.
+		if (!VarToAdd.Type.IsValid())
+		{
+			Context.Error(FText::Format(LOCTEXT("AddUserVariables_InvalidType", "Cannot add user variable '{0}': its type did not resolve to a script struct, class or enum."), FText::FromName(VarToAdd.Name)));
+			continue;
+		}
+
 		if (!VarToAdd.DefaultValue.IsValid())
 		{
 			const int32 TypeSize = VarToAdd.Type.GetSize();
@@ -431,13 +445,13 @@ void UNiagaraToolset_System::RemoveUserVariables(UNiagaraSystem* System, const T
 	Error(Context.Errors);
 }
 
-FNiagaraExt_StackInputValue UNiagaraToolset_System::SetStackInputData(const FNiagaraExt_StackItemReference& InputItemRef, const FNiagaraExt_StackInputValue& InputData)
+FNiagaraExt_StackInputValue UNiagaraToolset_System::SetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, const FNiagaraExt_StackInputValue& InputData)
 {
-	FNiagaraExternalEditContext Context(InputItemRef);
-	UNiagaraExternalEditUtilities::SetStackInputData(InputItemRef, InputData, Context);
+	FNiagaraExternalEditContext Context(StackInputRef);
+	UNiagaraExternalEditUtilities::SetStackInputData(StackInputRef, InputData, Context);
 	Error(Context.Errors);
 	FNiagaraExt_StackInputValue Result;
-	UNiagaraExternalEditUtilities::GetStackInputData(InputItemRef, Result, Context);
+	UNiagaraExternalEditUtilities::GetStackInputData(StackInputRef, Result, Context);
 	return Result;
 }
 
@@ -447,7 +461,7 @@ FNiagaraExt_StackInputValue UNiagaraToolset_System::SetStackInputData(const FNia
 namespace
 {
 	// Flattens a Context.Errors array into a single newline-delimited FString so it can be
-	// carried through UToolCallAsyncResult::SetError. Empty when there are no errors.
+	// carried through UAsyncFunctionResult::SetError. Empty when there are no errors.
 	FString FormatContextErrors(const TArray<FText>& Errors)
 	{
 		if (Errors.IsEmpty())
@@ -480,6 +494,11 @@ namespace
 		{
 			OnDone(nullptr, TEXT("System is null."));
 			return;
+		}
+
+		if (System->NeedsRequestCompile())
+		{
+			System->RequestCompile(false);
 		}
 
 		const bool bBusy = System->HasActiveCompilations()
@@ -543,13 +562,14 @@ namespace
 
 UNiagaraToolset_AsyncSystemCompileState* UNiagaraToolset_System::GetSystemCompileState(UNiagaraSystem* System)
 {
-	UNiagaraToolset_AsyncSystemCompileState* Result = NewObject<UNiagaraToolset_AsyncSystemCompileState>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (System == nullptr)
 	{
-		Result->SetError(TEXT("System is null."));
-		return Result;
+		return MakeErrorResult<UNiagaraToolset_AsyncSystemCompileState>(TEXT("System is null."));
 	}
+
+	UNiagaraToolset_AsyncSystemCompileState* Result = NewObject<UNiagaraToolset_AsyncSystemCompileState>();
 
 	TStrongObjectPtr<UNiagaraToolset_AsyncSystemCompileState> StrongResult(Result);
 
@@ -579,13 +599,14 @@ UNiagaraToolset_AsyncSystemCompileState* UNiagaraToolset_System::GetSystemCompil
 
 UNiagaraToolset_AsyncStackIssues* UNiagaraToolset_System::GetStackIssues(UNiagaraSystem* System)
 {
-	UNiagaraToolset_AsyncStackIssues* Result = NewObject<UNiagaraToolset_AsyncStackIssues>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (System == nullptr)
 	{
-		Result->SetError(TEXT("System is null."));
-		return Result;
+		return MakeErrorResult<UNiagaraToolset_AsyncStackIssues>(TEXT("System is null."));
 	}
+
+	UNiagaraToolset_AsyncStackIssues* Result = NewObject<UNiagaraToolset_AsyncStackIssues>();
 
 	TStrongObjectPtr<UNiagaraToolset_AsyncStackIssues> StrongResult(Result);
 
@@ -615,13 +636,14 @@ UNiagaraToolset_AsyncStackIssues* UNiagaraToolset_System::GetStackIssues(UNiagar
 
 UNiagaraToolset_AsyncApplyStackIssueFixResult* UNiagaraToolset_System::ApplyStackIssueFix(UNiagaraSystem* System, FString IssueId, FString FixId)
 {
-	UNiagaraToolset_AsyncApplyStackIssueFixResult* Result = NewObject<UNiagaraToolset_AsyncApplyStackIssueFixResult>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (System == nullptr)
 	{
-		Result->SetError(TEXT("System is null."));
-		return Result;
+		return MakeErrorResult<UNiagaraToolset_AsyncApplyStackIssueFixResult>(TEXT("System is null."));
 	}
+
+	UNiagaraToolset_AsyncApplyStackIssueFixResult* Result = NewObject<UNiagaraToolset_AsyncApplyStackIssueFixResult>();
 
 	TStrongObjectPtr<UNiagaraToolset_AsyncApplyStackIssueFixResult> StrongResult(Result);
 

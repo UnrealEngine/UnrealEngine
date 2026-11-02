@@ -6,7 +6,14 @@
 
 // Core
 #include "Features/IModularFeatures.h"
+#include "HAL/IConsoleManager.h"
 #include "Math/NumericLimits.h"
+
+// Editor
+#include "Editor.h"
+#include "Subsystems/SubsystemCollection.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 // GameplayInsights
 #include "IGameplayProvider.h"
@@ -26,6 +33,65 @@
 #include "TraceServices/Model/AnalysisSession.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRewindDebuggerToolset, Log, All);
+
+#if UE59_COMPAT // IGameplayProvider::ProviderName is UE6-only; 5.8 registers the provider as "GameplayProvider"
+#define UE59_GAMEPLAY_PROVIDER_NAME FName(TEXT("GameplayProvider"))
+#else
+#define UE59_GAMEPLAY_PROVIDER_NAME IGameplayProvider::ProviderName
+#endif
+
+static bool bEnableRewindDebuggerToolset = true;
+
+static void OnEnableRewindDebuggerToolsetChanged(IConsoleVariable* Variable)
+{
+	if (!GEditor)
+	{
+		return;
+	}
+
+	if (URewindDebuggerToolset* Toolset = GEditor->GetEditorSubsystem<URewindDebuggerToolset>())
+	{
+		Toolset->SetToolsetEnabled(Variable->GetBool());
+	}
+}
+
+static FAutoConsoleVariableRef CVarEnableRewindDebuggerToolset(
+	TEXT("RewindDebuggerToolset.Enable"),
+	bEnableRewindDebuggerToolset,
+	TEXT("Enable or disable the RewindDebugger toolset registration. When disabled, RewindDebugger tools will not appear in the MCP tool list."),
+	FConsoleVariableDelegate::CreateStatic(&OnEnableRewindDebuggerToolsetChanged),
+	ECVF_Default);
+
+void URewindDebuggerToolset::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Collection.InitializeDependency<UToolsetRegistrySubsystem>();
+	SetToolsetEnabled(bEnableRewindDebuggerToolset);
+}
+
+void URewindDebuggerToolset::Deinitialize()
+{
+	SetToolsetEnabled(false);
+	Super::Deinitialize();
+}
+
+void URewindDebuggerToolset::SetToolsetEnabled(bool bEnabled)
+{
+	// RegisterToolsetClass returns void and can bail without registering, so assuming success
+	// here would latch the flag on and stop the guard below ever retrying.
+	if (bEnabled && !bToolsetRegistered)
+	{
+		UToolsetRegistry::RegisterToolsetClass(URewindDebuggerToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(
+			URewindDebuggerToolset::StaticClass());
+	}
+	else if (!bEnabled && bToolsetRegistered)
+	{
+		UToolsetRegistry::UnregisterToolsetClass(URewindDebuggerToolset::StaticClass());
+		bToolsetRegistered = UToolsetRegistry::IsToolsetClassRegistered(
+			URewindDebuggerToolset::StaticClass());
+	}
+}
 
 static FString SerializeJsonObject(const TSharedRef<FJsonObject>& JsonObject)
 {
@@ -52,7 +118,7 @@ FString URewindDebuggerToolset::GetSessionInfo()
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetSessionInfo: no IRewindDebugger instance"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSessionInfo: no IRewindDebugger instance");
 		Root->SetBoolField(TEXT("IsActive"), false);
 		Root->SetNumberField(TEXT("ScrubTime"), 0.0);
 		Root->SetNumberField(TEXT("RecordingDuration"), 0.0);
@@ -64,7 +130,7 @@ FString URewindDebuggerToolset::GetSessionInfo()
 	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
 	if (!Session)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetSessionInfo: no active analysis session"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSessionInfo: no active analysis session");
 		Root->SetBoolField(TEXT("IsActive"), false);
 		Root->SetNumberField(TEXT("ScrubTime"), 0.0);
 		Root->SetNumberField(TEXT("RecordingDuration"), 0.0);
@@ -91,7 +157,7 @@ FString URewindDebuggerToolset::ListObjects(const FString& ClassName)
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("ListObjects: no IRewindDebugger instance"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "ListObjects: no IRewindDebugger instance");
 		Root->SetArrayField(TEXT("Objects"), ObjectArray);
 		return SerializeJsonObject(Root);
 	}
@@ -99,15 +165,15 @@ FString URewindDebuggerToolset::ListObjects(const FString& ClassName)
 	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
 	if (!Session)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("ListObjects: no active analysis session"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "ListObjects: no active analysis session");
 		Root->SetArrayField(TEXT("Objects"), ObjectArray);
 		return SerializeJsonObject(Root);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(UE59_GAMEPLAY_PROVIDER_NAME);
 	if (!Provider)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("ListObjects: GameplayProvider not available"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "ListObjects: GameplayProvider not available");
 		Root->SetArrayField(TEXT("Objects"), ObjectArray);
 		return SerializeJsonObject(Root);
 	}
@@ -148,7 +214,7 @@ FString URewindDebuggerToolset::GetObjectEvents(int64 ObjectId, double StartTime
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetObjectEvents: no IRewindDebugger instance"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetObjectEvents: no IRewindDebugger instance");
 		Root->SetArrayField(TEXT("Events"), EventArray);
 		return SerializeJsonObject(Root);
 	}
@@ -156,15 +222,15 @@ FString URewindDebuggerToolset::GetObjectEvents(int64 ObjectId, double StartTime
 	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
 	if (!Session)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetObjectEvents: no active analysis session"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetObjectEvents: no active analysis session");
 		Root->SetArrayField(TEXT("Events"), EventArray);
 		return SerializeJsonObject(Root);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(UE59_GAMEPLAY_PROVIDER_NAME);
 	if (!Provider)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetObjectEvents: GameplayProvider not available"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetObjectEvents: GameplayProvider not available");
 		Root->SetArrayField(TEXT("Events"), EventArray);
 		return SerializeJsonObject(Root);
 	}
@@ -196,21 +262,21 @@ FString URewindDebuggerToolset::GetObjectProperties(int64 ObjectId, double Time)
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetObjectProperties: no IRewindDebugger instance"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetObjectProperties: no IRewindDebugger instance");
 		return TEXT("{}");
 	}
 
 	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
 	if (!Session)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetObjectProperties: no active analysis session"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetObjectProperties: no active analysis session");
 		return TEXT("{}");
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(UE59_GAMEPLAY_PROVIDER_NAME);
 	if (!Provider)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetObjectProperties: GameplayProvider not available"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetObjectProperties: GameplayProvider not available");
 		return TEXT("{}");
 	}
 
@@ -259,14 +325,14 @@ FString URewindDebuggerToolset::GetObjectProperties(int64 ObjectId, double Time)
 	return SerializeJsonObject(Root);
 }
 
-FString URewindDebuggerToolset::SelectObject(int64 ObjectId)
+FString URewindDebuggerToolset::GetSelectedObject()
 {
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("SelectObject: no IRewindDebugger instance"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSelectedObject: no IRewindDebugger instance");
 		Root->SetStringField(TEXT("Error"), TEXT("Rewind Debugger is not available."));
 		return SerializeJsonObject(Root);
 	}
@@ -274,15 +340,72 @@ FString URewindDebuggerToolset::SelectObject(int64 ObjectId)
 	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
 	if (!Session)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("SelectObject: no active analysis session"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSelectedObject: no active analysis session");
 		Root->SetStringField(TEXT("Error"), TEXT("No active analysis session."));
 		return SerializeJsonObject(Root);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(UE59_GAMEPLAY_PROVIDER_NAME);
 	if (!Provider)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("SelectObject: GameplayProvider not available"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetSelectedObject: GameplayProvider not available");
+		Root->SetStringField(TEXT("Error"), TEXT("GameplayProvider not available."));
+		return SerializeJsonObject(Root);
+	}
+
+	const TSharedPtr<FDebugObjectInfo> Selected = Debugger->GetSelectedObject();
+	if (!Selected.IsValid())
+	{
+		Root->SetStringField(TEXT("Error"), TEXT("No object is currently selected in the Rewind Debugger."));
+		return SerializeJsonObject(Root);
+	}
+
+	const uint64 ObjectIdU64 = Selected->GetUObjectId();
+	const int64 ObjectId = static_cast<int64>(ObjectIdU64);
+
+	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
+
+		const FObjectInfo* ObjectInfo = Provider->FindObjectInfo(ObjectIdU64);
+		if (!ObjectInfo)
+		{
+			Root->SetStringField(TEXT("Error"), FString::Printf(TEXT("No recorded object with id %lld."), ObjectId));
+			return SerializeJsonObject(Root);
+		}
+
+		const FClassInfo* ClassInfo = Provider->FindClassInfo(ObjectInfo->ClassId);
+		Root->SetNumberField(TEXT("ObjectId"), static_cast<double>(ObjectId));
+		Root->SetStringField(TEXT("Name"), FString(ObjectInfo->Name));
+		Root->SetStringField(TEXT("ClassName"), ClassInfo ? FString(ClassInfo->Name) : FString());
+	}
+
+	return SerializeJsonObject(Root);
+}
+
+FString URewindDebuggerToolset::SelectObject(int64 ObjectId)
+{
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+
+	IRewindDebugger* Debugger = IRewindDebugger::Instance();
+	if (!Debugger)
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "SelectObject: no IRewindDebugger instance");
+		Root->SetStringField(TEXT("Error"), TEXT("Rewind Debugger is not available."));
+		return SerializeJsonObject(Root);
+	}
+
+	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
+	if (!Session)
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "SelectObject: no active analysis session");
+		Root->SetStringField(TEXT("Error"), TEXT("No active analysis session."));
+		return SerializeJsonObject(Root);
+	}
+
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(UE59_GAMEPLAY_PROVIDER_NAME);
+	if (!Provider)
+	{
+		UE_LOGF(LogRewindDebuggerToolset, Log, "SelectObject: GameplayProvider not available");
 		Root->SetStringField(TEXT("Error"), TEXT("GameplayProvider not available."));
 		return SerializeJsonObject(Root);
 	}
@@ -327,14 +450,14 @@ FString URewindDebuggerToolset::SetScrubTime(double Time)
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("SetScrubTime: no IRewindDebugger instance"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "SetScrubTime: no IRewindDebugger instance");
 		Root->SetStringField(TEXT("Error"), TEXT("Rewind Debugger is not available."));
 		return SerializeJsonObject(Root);
 	}
 
 	if (!Debugger->GetAnalysisSession())
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("SetScrubTime: no active analysis session"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "SetScrubTime: no active analysis session");
 		Root->SetStringField(TEXT("Error"), TEXT("No active analysis session."));
 		return SerializeJsonObject(Root);
 	}
@@ -358,14 +481,14 @@ FString URewindDebuggerToolset::CenterView(double Time)
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("CenterView: no IRewindDebugger instance"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "CenterView: no IRewindDebugger instance");
 		Root->SetStringField(TEXT("Error"), TEXT("Rewind Debugger is not available."));
 		return SerializeJsonObject(Root);
 	}
 
 	if (!Debugger->GetAnalysisSession())
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("CenterView: no active analysis session"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "CenterView: no active analysis session");
 		Root->SetStringField(TEXT("Error"), TEXT("No active analysis session."));
 		return SerializeJsonObject(Root);
 	}
@@ -393,21 +516,21 @@ FString URewindDebuggerToolset::ListObjectTraceEvents(
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("ListObjectTraceEvents: no IRewindDebugger instance"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "ListObjectTraceEvents: no IRewindDebugger instance");
 		return SerializeJsonArray(EmptyArray);
 	}
 
 	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
 	if (!Session)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("ListObjectTraceEvents: no active analysis session"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "ListObjectTraceEvents: no active analysis session");
 		return SerializeJsonArray(EmptyArray);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(UE59_GAMEPLAY_PROVIDER_NAME);
 	if (!Provider)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("ListObjectTraceEvents: GameplayProvider not available"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "ListObjectTraceEvents: GameplayProvider not available");
 		return SerializeJsonArray(EmptyArray);
 	}
 
@@ -512,7 +635,7 @@ FString URewindDebuggerToolset::GetTraceEventDetails(const FString& Source, cons
 	IRewindDebugger* Debugger = IRewindDebugger::Instance();
 	if (!Debugger)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetTraceEventDetails: no IRewindDebugger instance"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetTraceEventDetails: no IRewindDebugger instance");
 		Root->SetStringField(TEXT("Error"), TEXT("Rewind Debugger is not available."));
 		return SerializeJsonObject(Root);
 	}
@@ -520,15 +643,15 @@ FString URewindDebuggerToolset::GetTraceEventDetails(const FString& Source, cons
 	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
 	if (!Session)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetTraceEventDetails: no active analysis session"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetTraceEventDetails: no active analysis session");
 		Root->SetStringField(TEXT("Error"), TEXT("No active analysis session."));
 		return SerializeJsonObject(Root);
 	}
 
-	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(UE59_GAMEPLAY_PROVIDER_NAME);
 	if (!Provider)
 	{
-		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetTraceEventDetails: GameplayProvider not available"));
+		UE_LOGF(LogRewindDebuggerToolset, Log, "GetTraceEventDetails: GameplayProvider not available");
 		Root->SetStringField(TEXT("Error"), TEXT("GameplayProvider not available."));
 		return SerializeJsonObject(Root);
 	}
@@ -557,5 +680,10 @@ FString URewindDebuggerToolset::GetTraceEventDetails(const FString& Source, cons
 
 	Root->SetStringField(TEXT("Error"), FString::Printf(TEXT("No event with id '%s' found for source '%s'."), *EventIdString, *Source));
 	return SerializeJsonObject(Root);
+}
+
+bool URewindDebuggerToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
 }
 

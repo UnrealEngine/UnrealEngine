@@ -3,6 +3,8 @@
 
 #include "JsonSchemaGeneratorTests.h"
 
+#include "Features/IModularFeatures.h"
+#include "JsonUtilitiesModularFeature.h"
 #include "Modules/ModuleManager.h"
 
 #if WITH_EDITOR
@@ -11,7 +13,10 @@
 
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "Misc/ScopeExit.h"
 #include "StructUtils/PropertyBag.h"
+
+#include <type_traits>
 
 
 // Expected values.
@@ -32,6 +37,10 @@ void TestBasics(
 	const TOptional<FString>& Title = TOptional<FString>())
 {
 	Test.TestTrue("Valid schema", Schema.IsValid());
+	if (!Schema.IsValid())
+	{
+		return;
+	}
 	FString FieldType;
 	Test.TestEqual("Type", Schema->TryGetStringField(TEXT("type"), FieldType), !Type.IsEmpty());
 	if (!Type.IsEmpty())
@@ -179,41 +188,55 @@ void TestRequired(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Sche
 
 template <typename T>
 void TestNumericProperties(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const TArray<FString>& PropertyNames, const TArray<FString>& PropertyDescriptions,
-	TOptional<T> Min = TOptional<T>(), TOptional<T> Max = TOptional<T>())
+	TOptional<T> Min = TOptional<T>(), TOptional<T> Max = TOptional<T>(), const TArray<TOptional<T>>& PropertyDefaults = TArray<TOptional<T>>())
 {
 	const TSharedPtr<FJsonObject>* Properties = nullptr;
 	Test.TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 	if (Properties)
-	{		
+	{
 		Test.TestEqual("Properties", Properties->Get()->Values.Num(), PropertyNames.Num());
 		for (int PropIndex = 0; PropIndex < PropertyNames.Num(); ++PropIndex)
 		{
 			FString PropertyName = PropertyNames[PropIndex];
 			FString PropertyDescription = PropIndex < PropertyDescriptions.Num() ? PropertyDescriptions[PropIndex] : "";
+			TOptional<T> PropertyDefault = PropIndex < PropertyDefaults.Num() ? PropertyDefaults[PropIndex] : TOptional<T>();
 			const TSharedPtr<FJsonObject>* Property = nullptr;
 			Test.TestTrue("Properties", Properties->Get()->TryGetObjectField(PropertyName, Property));
 			if (Property)
 			{
-				if constexpr (TIsIntegral<T>::Value)
+				if constexpr (std::is_integral_v<T>)
 				{
-					TestInteger(Test, *Property, PropertyDescription, Min, Max);
+					TestInteger(Test, *Property, PropertyDescription, Min, Max, PropertyDefault);
 				}
 				else
 				{
-					TestFloat(Test, *Property, PropertyDescription, Min, Max);
-				}				
+					TestFloat(Test, *Property, PropertyDescription, Min, Max, PropertyDefault);
+				}
 			}
 		}
 	}
 }
 
-void TestVector(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FVector> Default = TOptional<FVector>())
+void TestVector(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, const FString& Description, TOptional<FVector> Default = TOptional<FVector>(), bool bDefaultOverriddenByEnclosingStruct = false)
 {
 	TestBasics(Test, Schema, "object", Description, FString("Vector"));
 	TArray<FString> PropertyNames({ "x", "y", "z" });
-	TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>());
-	TestRequired(Test, Schema, PropertyNames);
-	
+	if (bDefaultOverriddenByEnclosingStruct)
+	{
+		// The enclosing struct defaults the vector to something other than FVector's own default, so a
+		// default-constructed destination holds the enclosing value: x/y/z advertise no default, and stay optional.
+		TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>());
+		TestRequired(Test, Schema, TArray<FString>());
+	}
+	else
+	{
+		// FVector is zero-constructed, so each member's real default-constructed value (0) is now its own
+		// "default", and none of x/y/z are required.
+		TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>(), TOptional<float>(), TOptional<float>(),
+			TArray<TOptional<float>>({ 0.f, 0.f, 0.f }));
+		TestRequired(Test, Schema, TArray<FString>());
+	}
+
 	const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
 	Test.TestEqual("Default", Schema->TryGetObjectField(TEXT("default"), FieldDefault), (bool)Default);
 	if(Default)
@@ -235,8 +258,10 @@ void TestQuat(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema, 
 {
 	TestBasics(Test, Schema, "object", Description, FString("Quat"));
 	TArray<FString> PropertyNames({ "x", "y", "z", "w"});
-	TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>());
-	TestRequired(Test, Schema, PropertyNames);
+	// FQuat's reflected default comes from its ForceInit constructor: identity (0,0,0,1), not zero.
+	TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>(), TOptional<float>(), TOptional<float>(),
+		TArray<TOptional<float>>({ 0.f, 0.f, 0.f, 1.f }));
+	TestRequired(Test, Schema, TArray<FString>());
 
 	const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
 	Test.TestEqual("Default", Schema->TryGetObjectField(TEXT("default"), FieldDefault), (bool)Default);
@@ -280,8 +305,11 @@ void TestRotator(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schem
 			"Pitch (degrees) around Y axis",
 			"Roll (degrees) around X axis"
 		});
-	TestNumericProperties<float>(Test, Schema, PropertyNames, PropertyDescriptions);
-	TestRequired(Test, Schema, PropertyNames);
+	// FRotator is zero-constructed, so each member's real default-constructed value (0) is now its own
+	// "default", and none of yaw/pitch/roll are required.
+	TestNumericProperties<float>(Test, Schema, PropertyNames, PropertyDescriptions, TOptional<float>(), TOptional<float>(),
+		TArray<TOptional<float>>({ 0.f, 0.f, 0.f }));
+	TestRequired(Test, Schema, TArray<FString>());
 
 	const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
 	Test.TestEqual("Default", Schema->TryGetObjectField(TEXT("default"), FieldDefault), (bool)Default);
@@ -315,7 +343,7 @@ void TestTransform(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Sch
 {
 	TestBasics(Test, Schema, "object", Description, FString("Transform"));
 	TArray<FString> PropertyNames({ "translation", "rotation", "scale3D" });
-	TestRequired(Test, Schema, PropertyNames);
+	TestRequired(Test, Schema, TArray<FString>());
 
 	const TSharedPtr<FJsonObject>* Properties = nullptr;
 	Test.TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
@@ -326,21 +354,23 @@ void TestTransform(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Sch
 		Test.TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("translation"), Translation));
 		if (Translation)
 		{
-			TestVector(Test, *Translation, "Translation of this transformation, as a vector.");
+			TestVector(Test, *Translation, "Translation of this transformation, as a vector.", FVector::ZeroVector);
 		}
 
 		const TSharedPtr<FJsonObject>* Quat = nullptr;
 		Test.TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("rotation"), Quat));
 		if (Quat)
 		{
-			TestQuat(Test, *Quat, "Rotation of this transformation, as a quaternion.");
+			// FQuat's reflected default comes from its ForceInit constructor: identity (0,0,0,1), not zero.
+			TestQuat(Test, *Quat, "Rotation of this transformation, as a quaternion.", FQuat(0.0, 0.0, 0.0, 1.0));
 		}
 
 		const TSharedPtr<FJsonObject>* Scale = nullptr;
 		Test.TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("scale3D"), Scale));
 		if (Scale)
 		{
-			TestVector(Test, *Scale, "3D scale (always applied in local space) as a vector.");
+			// An identity FTransform's Scale3D is (1,1,1), not FVector's own default of zero.
+			TestVector(Test, *Scale, "3D scale (always applied in local space) as a vector.", FVector::OneVector, true);
 		}
 	}
 	
@@ -406,8 +436,11 @@ void TestLinearColor(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& S
 {
 	TestBasics(Test, Schema, "object", Description, FString("LinearColor"));
 	TArray<FString> PropertyNames({ "r", "g", "b", "a" });
-	TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>());
-	TestRequired(Test, Schema, PropertyNames);
+	// FLinearColor is zero-constructed, so each member's real default-constructed value (0) is now its
+	// own "default", and none of r/g/b/a are required.
+	TestNumericProperties<float>(Test, Schema, PropertyNames, TArray<FString>(), TOptional<float>(), TOptional<float>(),
+		TArray<TOptional<float>>({ 0.f, 0.f, 0.f, 0.f }));
+	TestRequired(Test, Schema, TArray<FString>());
 
 	const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
 	Test.TestEqual("Default", Schema->TryGetObjectField(TEXT("default"), FieldDefault), (bool)Default);
@@ -445,8 +478,11 @@ void TestColor(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema,
 {
 	TestBasics(Test, Schema, "object", Description, FString("Color"));
 	TArray<FString> PropertyNames({ "r", "g", "b", "a" });
-	TestNumericProperties<int32>(Test, Schema, PropertyNames, TArray<FString>(), 0, 255);
-	TestRequired(Test, Schema, PropertyNames);
+	// FColor is zero-constructed, so each member's real default-constructed value (0) is now its own
+	// "default", and none of r/g/b/a are required.
+	TestNumericProperties<int32>(Test, Schema, PropertyNames, TArray<FString>(), 0, 255,
+		TArray<TOptional<int32>>({ 0, 0, 0, 0 }));
+	TestRequired(Test, Schema, TArray<FString>());
 
 	const TSharedPtr<FJsonObject>* FieldDefault = nullptr;
 	Test.TestEqual("Default", Schema->TryGetObjectField(TEXT("default"), FieldDefault), (bool)Default);
@@ -523,7 +559,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestFloat");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestFloat(*this, Schema, "TestFloatDesc", -101.f, 102.f);
+					TestFloat(*this, Schema, "TestFloatDesc", -101.f, 102.f, 1.0f);
 				});
 
 			It(
@@ -533,7 +569,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestInt");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestInteger(*this, Schema, "TestIntDesc", -201, 202);
+					TestInteger(*this, Schema, "TestIntDesc", -201, 202, 2);
 				});
 
 			It(
@@ -543,7 +579,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestBool");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestBoolean(*this, Schema, "TestBoolDesc");
+					TestBoolean(*this, Schema, "TestBoolDesc", true);
 				});
 
 			It(
@@ -553,7 +589,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestString");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestString(*this, Schema, "TestStringDesc");
+					TestString(*this, Schema, "TestStringDesc", FString("DefaultString"));
 				});
 
 			It(
@@ -563,7 +599,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestName");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestString(*this, Schema, "TestNameDesc");
+					TestString(*this, Schema, "TestNameDesc", FString("DefaultName"));
 				});
 
 			It(
@@ -573,7 +609,54 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestEnum");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestEnum(*this, Schema, "TestEnumDesc", "EJsonSchemaGeneratorFakeEnum", TArray<FString>({"Zero", "One"}));
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					TestEnum(*this, Schema, "TestEnumDesc", "EJsonSchemaGeneratorFakeEnum", TArray<FString>({"Zero", "One"}), FString("One"));
+				});
+
+			It(
+				"Should append meaningfully-different DisplayNames to an enum property description",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorDisplayStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestDisplayEnum");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					// Includes Water's (Hidden) and MAX's DisplayNames too -- this shared layer only
+					// skips the literal "_MAX" suffix, same as the "enum" array below.
+					TestEnum(*this, Schema,
+						"TestDisplayEnumDesc Value display names: Ground = \"Walking\", Air = \"Flying\", "
+						"Water = \"Swimming\", MAX = \"Sentinel\".",
+						"EJsonSchemaGeneratorDisplayEnum",
+						TArray<FString>({"Ground", "Air", "Water", "MAX", "Alias"}), FString("Ground"));
+				});
+
+			It(
+				"Should exclude an auto-generated-style _MAX sentinel from the description",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorAutoMaxStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestAutoMaxEnum");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					// Named "EJsonSchemaGeneratorAutoMaxEnum_MAX" to mimic UHT's auto-generated sentinel
+					// naming; the same literal "_MAX" suffix check the "enum" array below uses also
+					// excludes it here.
+					TestEnum(*this, Schema,
+						"TestAutoMaxEnumDesc Value display names: Red = \"Crimson\".",
+						"EJsonSchemaGeneratorAutoMaxEnum",
+						TArray<FString>({"Red", "Green", "Blue"}), FString("Red"));
 				});
 
 			It(
@@ -583,7 +666,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestObject");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestObjectRef(*this, Schema, "TestObjectDesc", FString(TEXT("Actor")), false);
+					TestObjectRef(*this, Schema, "TestObjectDesc", FString(TEXT("Actor")), true);
 				});
 
 			It(
@@ -593,7 +676,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestSoftObject");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestObjectRef(*this, Schema, "TestSoftObjectDesc", FString(TEXT("Actor")), false);
+					TestObjectRef(*this, Schema, "TestSoftObjectDesc", FString(TEXT("Actor")), true);
 				});
 
 			It(
@@ -603,7 +686,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestClass");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestClassRef(*this, Schema, "TestClassDesc", false);
+					TestClassRef(*this, Schema, "TestClassDesc", true);
 				});
 
 			It(
@@ -613,7 +696,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestSoftClass");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestClassRef(*this, Schema, "TestSoftClassDesc", false);
+					TestClassRef(*this, Schema, "TestSoftClassDesc", true);
 				});
 
 			It(
@@ -632,7 +715,7 @@ void FJsonSchemaGeneratorSpec::Define()
 						TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestNestedStructFloat"), Property));
 						if (Property)
 						{
-							TestFloat(*this, *Property, "TestNestedFloatDesc", -301.f, 302.f);
+							TestFloat(*this, *Property, "TestNestedFloatDesc", -301.f, 302.f, 3.0f);
 							Property = nullptr;
 						}
 					}
@@ -825,6 +908,110 @@ void FJsonSchemaGeneratorSpec::Define()
 				});
 
 			It(
+				"Should generate valid JSON schema from a Map property w/ TopLevelAssetPath key",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestTopLevelAssetPathMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					TestBasics(*this, Schema, "object", "TestTopLevelAssetPathMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					// Like string/name keys, the key is a free-form string, so there is no propertyNames constraint.
+					TestFalse("PropertyNames", Schema->HasField(TEXT("propertyNames")));
+				});
+
+			It(
+				"Should generate valid JSON schema from a Map property w/ SoftObjectPath key",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestSoftObjectPathMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					TestBasics(*this, Schema, "object", "TestSoftObjectPathMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					TestFalse("PropertyNames", Schema->HasField(TEXT("propertyNames")));
+				});
+
+			It(
+				"Should generate valid JSON schema from a Map property w/ Enum key",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestEnumMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					TestBasics(*this, Schema, "object", "TestEnumMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					// Enum keys get a propertyNames constraint, unlike bare string/name keys.
+					const TSharedPtr<FJsonObject>* PropertyNames = nullptr;
+					TestTrue("PropertyNames", Schema->TryGetObjectField(TEXT("propertyNames"), PropertyNames));
+					if (PropertyNames)
+					{
+						TestEnum(*this, *PropertyNames, "", "EJsonSchemaGeneratorFakeEnum",
+							TArray<FString>({"Zero", "One"}));
+					}
+				});
+
+			It(
+				"Should generate valid JSON schema from a Map property w/ byte-backed enum key",
+				[this]() -> void
+				{
+					// TestByteEnumMap's key reflects as an FByteProperty (TEnumAsByte), not the
+					// FEnumProperty TestEnumMap's key does; both must get the same treatment.
+					UStruct* Struct = FJsonSchemaGeneratorFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestByteEnumMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					TestBasics(*this, Schema, "object", "TestByteEnumMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+					const TSharedPtr<FJsonObject>* PropertyNames = nullptr;
+					TestTrue("PropertyNames", Schema->TryGetObjectField(TEXT("propertyNames"), PropertyNames));
+					if (PropertyNames)
+					{
+						TestEnum(*this, *PropertyNames, "", "EJsonSchemaGeneratorFakeByteEnum",
+							TArray<FString>({"Zero", "One"}));
+					}
+				});
+
+			It(
 				"Should generate valid JSON schema from structs",
 				[this]() -> void
 				{
@@ -840,7 +1027,7 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestFloat"), Property));
 							if (Property)
 							{
-								TestFloat(*this, *Property, "TestFloatDesc", -101.f, 102.f);
+								TestFloat(*this, *Property, "TestFloatDesc", -101.f, 102.f, 1.0f);
 							}
 						}
 
@@ -849,7 +1036,7 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestInt"), Property));
 							if (Property)
 							{
-								TestInteger(*this, *Property, "TestIntDesc", -201, 202);
+								TestInteger(*this, *Property, "TestIntDesc", -201, 202, 2);
 							}
 						}
 
@@ -858,7 +1045,7 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestBool"), Property));
 							if (Property)
 							{
-								TestBoolean(*this, *Property, "TestBoolDesc");
+								TestBoolean(*this, *Property, "TestBoolDesc", true);
 							}
 						}
 
@@ -867,7 +1054,7 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestString"), Property));
 							if (Property)
 							{
-								TestString(*this, *Property, "TestStringDesc");
+								TestString(*this, *Property, "TestStringDesc", FString("DefaultString"));
 							}
 						}
 
@@ -876,7 +1063,7 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestName"), Property));
 							if (Property)
 							{
-								TestString(*this, *Property, "TestNameDesc");
+								TestString(*this, *Property, "TestNameDesc", FString("DefaultName"));
 							}
 						}
 
@@ -885,7 +1072,7 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestObject"), Property));
 							if (Property)
 							{
-								TestObjectRef(*this, *Property, "TestObjectDesc", FString(TEXT("Actor")), false);
+								TestObjectRef(*this, *Property, "TestObjectDesc", FString(TEXT("Actor")), true);
 							}
 						}
 
@@ -894,7 +1081,7 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestSoftObject"), Property));
 							if (Property)
 							{
-								TestObjectRef(*this, *Property, "TestSoftObjectDesc", FString(TEXT("Actor")), false);
+								TestObjectRef(*this, *Property, "TestSoftObjectDesc", FString(TEXT("Actor")), true);
 							}
 						}
 
@@ -903,7 +1090,7 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestClass"), Property));
 							if (Property)
 							{
-								TestClassRef(*this, *Property, "TestClassDesc", false);
+								TestClassRef(*this, *Property, "TestClassDesc", true);
 							}
 						}
 
@@ -912,7 +1099,7 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestsoftClass"), Property));
 							if (Property)
 							{
-								TestClassRef(*this, *Property, "TestSoftClassDesc", false);
+								TestClassRef(*this, *Property, "TestSoftClassDesc", true);
 							}
 						}
 
@@ -1158,6 +1345,139 @@ void FJsonSchemaGeneratorSpec::Define()
 				});
 
 			It(
+				"Should preserve editor conversion for an optional class default",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalClassDefaultFunc"));
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalClassParameter = nullptr;
+					if (!TestTrue(TEXT("Schema exists"), Schema.IsValid()) ||
+						!TestTrue(TEXT("Input schema exists"), Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)) ||
+						!TestTrue(TEXT("Optional class parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalClassParam"), OptionalClassParameter)))
+					{
+						return;
+					}
+					TestRequired(*this, *InputSchema, TArray<FString>());
+					TestBasics(*this, *OptionalClassParameter, TEXT("string"), TEXT("TestOptionalClassDefaultParamDesc"), FString(TEXT("Class")));
+					TestEqual(TEXT("Optional class default"), (*OptionalClassParameter)->GetStringField(TEXT("default")), FString(TEXT("/Script/Engine.Actor")));
+				});
+
+			It(
+				"Should advertise an optional struct's own default, and none below it",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalStructDefaultFunc"));
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalVectorParameter = nullptr;
+					const TSharedPtr<FJsonObject>* AxisProperties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalDefault = nullptr;
+					if (!TestTrue(TEXT("Schema exists"), Schema.IsValid()) ||
+						!TestTrue(TEXT("Input schema exists"), Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)) ||
+						!TestTrue(TEXT("Optional vector parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalVectorParam"), OptionalVectorParameter)) ||
+						!TestTrue(TEXT("Axis properties exist"), (*OptionalVectorParameter)->TryGetObjectField(TEXT("properties"), AxisProperties)) ||
+						!TestTrue(TEXT("Optional default is the declared vector"), (*OptionalVectorParameter)->TryGetObjectField(TEXT("default"), OptionalDefault)))
+					{
+						return;
+					}
+
+					// The declared default is on the optional itself, so the axes below it have none of their own.
+					const TCHAR* AxisNames[] = { TEXT("x"), TEXT("y"), TEXT("z") };
+					for (int32 AxisIndex = 0; AxisIndex < UE_ARRAY_COUNT(AxisNames); ++AxisIndex)
+					{
+						TestEqual(*FString::Printf(TEXT("Default %s"), AxisNames[AxisIndex]), (*OptionalDefault)->GetNumberField(AxisNames[AxisIndex]), static_cast<double>(AxisIndex + 1));
+						const TSharedPtr<FJsonObject>* AxisSchema = nullptr;
+						if (TestTrue(AxisNames[AxisIndex], (*AxisProperties)->TryGetObjectField(AxisNames[AxisIndex], AxisSchema)))
+						{
+							TestFalse(*FString::Printf(TEXT("%s has no default"), AxisNames[AxisIndex]), (*AxisSchema)->HasField(TEXT("default")));
+						}
+					}
+				});
+
+			It(
+				"Should leave the required members of a non-immutable struct alone when the import is strict for immutable ones",
+				[this]() -> void
+				{
+					FJsonSchemaPropertyFilter StrictFilter;
+					StrictFilter.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
+					UStruct* Struct = FJsonSchemaGeneratorFakeNestedStruct::StaticStruct();
+					const TSharedPtr<FJsonObject> Lenient = FJsonSchemaGenerator::UStructToJsonSchemaObject(Struct);
+					const TSharedPtr<FJsonObject> Strict = FJsonSchemaGenerator::UStructToJsonSchemaObject(Struct, StrictFilter);
+					if (!TestTrue(TEXT("Schemas exist"), Lenient.IsValid() && Strict.IsValid()))
+					{
+						return;
+					}
+
+					TArray<FString> LenientRequired;
+					TArray<FString> StrictRequired;
+					Lenient->TryGetStringArrayField(TEXT("required"), LenientRequired);
+					Strict->TryGetStringArrayField(TEXT("required"), StrictRequired);
+					TestEqual(TEXT("Required members are unchanged"), StrictRequired, LenientRequired);
+				});
+
+			It(
+				"Should stop an unset optional struct's schema at its null default",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalStructFunc"));
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalVectorParameter = nullptr;
+					const TSharedPtr<FJsonObject>* AxisProperties = nullptr;
+					if (!TestTrue(TEXT("Schema exists"), Schema.IsValid()) ||
+						!TestTrue(TEXT("Input schema exists"), Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)) ||
+						!TestTrue(TEXT("Optional vector parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalVectorParam"), OptionalVectorParameter)) ||
+						!TestTrue(TEXT("Axis properties exist"), (*OptionalVectorParameter)->TryGetObjectField(TEXT("properties"), AxisProperties)))
+					{
+						return;
+					}
+					TestRequired(*this, *InputSchema, TArray<FString>());
+
+					// The optional's own default is null, and nothing below it advertises one.
+					const TSharedPtr<FJsonValue> OptionalDefault = (*OptionalVectorParameter)->TryGetField(TEXT("default"));
+					TestTrue(TEXT("Optional default is null"), OptionalDefault.IsValid() && OptionalDefault->IsNull());
+					for (const FString& Axis : TArray<FString>({ TEXT("x"), TEXT("y"), TEXT("z") }))
+					{
+						const TSharedPtr<FJsonObject>* AxisSchema = nullptr;
+						if (TestTrue(*Axis, (*AxisProperties)->TryGetObjectField(Axis, AxisSchema)))
+						{
+							TestFalse(*(Axis + TEXT(" has no default")), (*AxisSchema)->HasField(TEXT("default")));
+						}
+					}
+				});
+
+			It(
+				"Should require every member of an immutable struct when the import is strict for them",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalStructFunc"));
+					FJsonSchemaPropertyFilter Filter;
+					Filter.ImportFlags = EJsonObjectImportFlags::StrictForImmutableStructs;
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function, Filter);
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalVectorParameter = nullptr;
+					if (!TestTrue(TEXT("Schema exists"), Schema.IsValid()) ||
+						!TestTrue(TEXT("Input schema exists"), Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)) ||
+						!TestTrue(TEXT("Optional vector parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalVectorParam"), OptionalVectorParameter)))
+					{
+						return;
+					}
+
+					// The optional parameter stays optional, but a vector provided for it must be complete.
+					TestRequired(*this, *InputSchema, TArray<FString>());
+					TestRequired(*this, *OptionalVectorParameter, TArray<FString>({ TEXT("x"), TEXT("y"), TEXT("z") }));
+				});
+
+			It(
 				"Should generate JSON schema from a UFunction with custom structs with defaults",
 				[this]() -> void
 				{
@@ -1202,11 +1522,13 @@ void FJsonSchemaGeneratorSpec::Define()
 							TestTrue("Output", Properties->Get()->TryGetObjectField(TEXT("returnValue"), ReturnValue));
 							if (ReturnValue)
 							{
-								TestEqual("Output", ReturnValue->Get()->Values.Num(), 5);
+								// No "required" key: testNestedStructFloat has a default, and an
+								// empty required list is omitted rather than serialized as [].
+								TestEqual("Output", ReturnValue->Get()->Values.Num(), 4);
 								TestBasics(
 									*this, *ReturnValue, "object", "TestEngineStructFuncReturnValueDesc",
 									FString("JsonSchemaGeneratorFakeNestedStruct"));
-								TestRequired(*this, *ReturnValue, TArray<FString>({ "testNestedStructFloat" }));
+								TestRequired(*this, *ReturnValue, TArray<FString>());
 								TestTrue("Output", ReturnValue->Get()->TryGetObjectField(TEXT("properties"), Properties));
 								if (Properties)
 								{
@@ -1215,7 +1537,7 @@ void FJsonSchemaGeneratorSpec::Define()
 									TestTrue("Output", Properties->Get()->TryGetObjectField(TEXT("testNestedStructFloat"), FloatProperty));
 									if (FloatProperty)
 									{
-										TestFloat(*this, *FloatProperty, "TestNestedFloatDesc", -301.f, 302.f);
+										TestFloat(*this, *FloatProperty, "TestNestedFloatDesc", -301.f, 302.f, 3.0f);
 									}
 								}
 							}
@@ -1247,12 +1569,40 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("InstancedStructField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
+					// No description: it would shadow the property's own. The instruction is on _structType.
+					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
 					{
 						TestTrue("Has _structType", Properties->Get()->HasField(TEXT("_structType")));
+					}
+				});
+
+			It(
+				"Should let a documented FInstancedStruct property's own description through",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("DocumentedInstancedStructField");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "object", "TestDocumentedInstancedStructDesc",
+						FString("FInstancedStruct"));
+
+					// The "provide it" instruction moved here, so it survives the parent having none.
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					if (TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties)) &&
+						Properties)
+					{
+						const TSharedPtr<FJsonObject>* StructType = nullptr;
+						if (TestTrue("Has _structType",
+							Properties->Get()->TryGetObjectField(TEXT("_structType"), StructType)) && StructType)
+						{
+							FString Description;
+							TestTrue("_structType described",
+								StructType->Get()->TryGetStringField(TEXT("description"), Description));
+							TestTrue("Says to provide it", Description.Contains(TEXT("Provide it")));
+						}
 					}
 				});
 
@@ -1275,16 +1625,16 @@ void FJsonSchemaGeneratorSpec::Define()
 						TestTrue("FloatValue", Properties->Get()->TryGetObjectField(TEXT("FloatValue"), FloatField));
 						if (FloatField)
 						{
-							TestFloat(*this, *FloatField, "");
+							TestFloat(*this, *FloatField, "", TOptional<float>(), TOptional<float>(), 42.0f);
 						}
 						const TSharedPtr<FJsonObject>* StringField = nullptr;
 						TestTrue("StringValue", Properties->Get()->TryGetObjectField(TEXT("StringValue"), StringField));
 						if (StringField)
 						{
-							TestString(*this, *StringField, "");
+							TestString(*this, *StringField, "", FString(TEXT("hello")));
 						}
 					}
-					TestRequired(*this, Schema, TArray<FString>({"FloatValue", "StringValue"}));
+					TestRequired(*this, Schema, TArray<FString>());
 				});
 
 			It(
@@ -1325,13 +1675,13 @@ void FJsonSchemaGeneratorSpec::Define()
 						TestTrue("TestFloat", Properties->Get()->TryGetObjectField(TEXT("TestFloat"), FloatProp));
 						if (FloatProp)
 						{
-							TestFloat(*this, *FloatProp, "");
+							TestFloat(*this, *FloatProp, "", TOptional<float>(), TOptional<float>(), 0.0f);
 						}
 						const TSharedPtr<FJsonObject>* StringProp = nullptr;
 						TestTrue("TestString", Properties->Get()->TryGetObjectField(TEXT("TestString"), StringProp));
 						if (StringProp)
 						{
-							TestString(*this, *StringProp, "");
+							TestString(*this, *StringProp, "", FString());
 						}
 					}
 				});
@@ -1343,7 +1693,8 @@ void FJsonSchemaGeneratorSpec::Define()
 					UStruct* WrapperStruct = FJsonSchemaGeneratorInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalInstancedStructField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
+					// No description: it would shadow the property's own. The instruction is on _structType.
+					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
@@ -1372,16 +1723,16 @@ void FJsonSchemaGeneratorSpec::Define()
 						TestTrue("FloatValue", Properties->Get()->TryGetObjectField(TEXT("FloatValue"), FloatField));
 						if (FloatField)
 						{
-							TestFloat(*this, *FloatField, "");
+							TestFloat(*this, *FloatField, "", TOptional<float>(), TOptional<float>(), 42.0f);
 						}
 						const TSharedPtr<FJsonObject>* StringField = nullptr;
 						TestTrue("StringValue", Properties->Get()->TryGetObjectField(TEXT("StringValue"), StringField));
 						if (StringField)
 						{
-							TestString(*this, *StringField, "");
+							TestString(*this, *StringField, "", FString(TEXT("hello")));
 						}
 					}
-					TestRequired(*this, Schema, TArray<FString>({"FloatValue", "StringValue"}));
+					TestRequired(*this, Schema, TArray<FString>());
 				});
 
 			It(
@@ -1393,7 +1744,8 @@ void FJsonSchemaGeneratorSpec::Define()
 					TOptional<FInstancedStruct> OptionalField; // not set
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
 						Prop, FJsonSchemaPropertyFilter(), nullptr, &OptionalField);
-					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
+					// No description: it would shadow the property's own. The instruction is on _structType.
+					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
 					const TSharedPtr<FJsonObject>* Properties = nullptr;
 					TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
 					if (Properties)
@@ -1441,13 +1793,13 @@ void FJsonSchemaGeneratorSpec::Define()
 						TestTrue("TestFloat", Properties->Get()->TryGetObjectField(TEXT("TestFloat"), FloatProp));
 						if (FloatProp)
 						{
-							TestFloat(*this, *FloatProp, "");
+							TestFloat(*this, *FloatProp, "", TOptional<float>(), TOptional<float>(), 0.0f);
 						}
 						const TSharedPtr<FJsonObject>* StringProp = nullptr;
 						TestTrue("TestString", Properties->Get()->TryGetObjectField(TEXT("TestString"), StringProp));
 						if (StringProp)
 						{
-							TestString(*this, *StringProp, "");
+							TestString(*this, *StringProp, "", FString());
 						}
 					}
 				});
@@ -1492,6 +1844,209 @@ void FJsonSchemaGeneratorSpec::Define()
 							if (SoftPath)
 							{
 								TestString(*this, *SoftPath, "TestSoftPathDesc", FString("/Engine/StaticMesh.StaticMesh"));
+							}
+						}
+					}
+				});
+
+			It(
+				"Should match editor metadata when the editor provider is absent",
+				[this]() -> void
+				{
+					UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestRuntimeMetadataFunc"));
+					const TSharedPtr<FJsonObject> EditorSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					UFunction* DefaultTypesFunction = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestFunc"));
+					const TSharedPtr<FJsonObject> EditorDefaultTypesSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(DefaultTypesFunction);
+					UFunction* OptionalClassFunction = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestOptionalClassDefaultFunc"));
+					const TSharedPtr<FJsonObject> EditorOptionalClassSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(OptionalClassFunction);
+					UFunction* ReservedMetadataFunction = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestReservedMetadataFunc"));
+					const TSharedPtr<FJsonObject> EditorReservedMetadataSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(ReservedMetadataFunction);
+					FProperty* DisplayEnumProperty = FJsonSchemaGeneratorDisplayStruct::StaticStruct()->FindPropertyByName(TEXT("TestDisplayEnum"));
+					const TSharedPtr<FJsonObject> EditorDisplayEnumSchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(DisplayEnumProperty);
+					FProperty* FilteredProperty = FJsonSchemaGeneratorFakeStruct::StaticStruct()->FindPropertyByName(TEXT("TestFloat"));
+					const FJsonSchemaPropertyFilter ParameterOnlyFilter(CPF_Parm);
+					const TSharedPtr<FJsonObject> EditorFilteredPropertySchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(FilteredProperty, ParameterOnlyFilter);
+					UFunction* EngineStructFunction = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestEngineStructFunc"));
+					FProperty* FilteredCompoundProperty = EngineStructFunction->GetReturnProperty();
+					const FJsonSchemaPropertyFilter ParameterSkippingFilter(CPF_None, CPF_Parm);
+					const TSharedPtr<FJsonObject> EditorFilteredCompoundPropertySchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(FilteredCompoundProperty, ParameterSkippingFilter);
+
+					IJsonUtilitiesModularFeature* ModularFeature = IJsonUtilitiesModularFeature::Get();
+					if (!TestNotNull(TEXT("Editor metadata provider exists"), ModularFeature))
+					{
+						return;
+					}
+					IModularFeatures::Get().UnregisterModularFeature(IJsonUtilitiesModularFeature::Name, ModularFeature);
+					ON_SCOPE_EXIT
+					{
+						IModularFeatures::Get().RegisterModularFeature(IJsonUtilitiesModularFeature::Name, ModularFeature);
+					};
+
+					const TSharedPtr<FJsonObject> RuntimeSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+					const TSharedPtr<FJsonObject> RuntimeDefaultTypesSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(DefaultTypesFunction);
+					const TSharedPtr<FJsonObject> RuntimeOptionalClassSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(OptionalClassFunction);
+					const TSharedPtr<FJsonObject> RuntimeReservedMetadataSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(ReservedMetadataFunction);
+					const TSharedPtr<FJsonObject> RuntimeDisplayEnumSchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(DisplayEnumProperty);
+					const TSharedPtr<FJsonObject> RuntimeFilteredPropertySchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(FilteredProperty, ParameterOnlyFilter);
+					const TSharedPtr<FJsonObject> RuntimeFilteredCompoundPropertySchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(FilteredCompoundProperty, ParameterSkippingFilter);
+					if (!TestTrue(TEXT("Editor schema exists"), EditorSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime schema exists"), RuntimeSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor default types schema exists"), EditorDefaultTypesSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime default types schema exists"), RuntimeDefaultTypesSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor optional class schema exists"), EditorOptionalClassSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime optional class schema exists"), RuntimeOptionalClassSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor reserved metadata schema exists"), EditorReservedMetadataSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime reserved metadata schema exists"), RuntimeReservedMetadataSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor display enum schema exists"), EditorDisplayEnumSchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime display enum schema exists"), RuntimeDisplayEnumSchema.IsValid()) ||
+						!TestTrue(TEXT("Editor filtered property schema exists"), EditorFilteredPropertySchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime filtered property schema exists"), RuntimeFilteredPropertySchema.IsValid()) ||
+						!TestTrue(TEXT("Editor filtered compound property schema exists"), EditorFilteredCompoundPropertySchema.IsValid()) ||
+						!TestTrue(TEXT("Runtime filtered compound property schema exists"), RuntimeFilteredCompoundPropertySchema.IsValid()))
+					{
+						return;
+					}
+
+					const FJsonValueObject EditorSchemaValue(EditorSchema);
+					const FJsonValueObject RuntimeSchemaValue(RuntimeSchema);
+					TestTrue(TEXT("Runtime metadata matches editor metadata"), FJsonValue::CompareEqual(EditorSchemaValue, RuntimeSchemaValue));
+					const FJsonValueObject EditorDefaultTypesSchemaValue(EditorDefaultTypesSchema);
+					const FJsonValueObject RuntimeDefaultTypesSchemaValue(RuntimeDefaultTypesSchema);
+					TestTrue(TEXT("Runtime default conversions match editor conversions"), FJsonValue::CompareEqual(EditorDefaultTypesSchemaValue, RuntimeDefaultTypesSchemaValue));
+					const FJsonValueObject EditorOptionalClassSchemaValue(EditorOptionalClassSchema);
+					const FJsonValueObject RuntimeOptionalClassSchemaValue(RuntimeOptionalClassSchema);
+					TestTrue(TEXT("Runtime optional class metadata matches editor metadata"), FJsonValue::CompareEqual(EditorOptionalClassSchemaValue, RuntimeOptionalClassSchemaValue));
+					const FJsonValueObject EditorReservedMetadataSchemaValue(EditorReservedMetadataSchema);
+					const FJsonValueObject RuntimeReservedMetadataSchemaValue(RuntimeReservedMetadataSchema);
+					TestTrue(TEXT("Runtime reserved metadata handling matches editor handling"), FJsonValue::CompareEqual(EditorReservedMetadataSchemaValue, RuntimeReservedMetadataSchemaValue));
+					const FJsonValueObject EditorDisplayEnumSchemaValue(EditorDisplayEnumSchema);
+					const FJsonValueObject RuntimeDisplayEnumSchemaValue(RuntimeDisplayEnumSchema);
+					TestTrue(TEXT("Runtime enum display metadata matches editor metadata"), FJsonValue::CompareEqual(EditorDisplayEnumSchemaValue, RuntimeDisplayEnumSchemaValue));
+					TestEnum(*this, RuntimeDisplayEnumSchema, "TestDisplayEnumDesc Value display names: Ground = \"Walking\", Air = \"Flying\", Water = \"Swimming\", MAX = \"Sentinel\".", "EJsonSchemaGeneratorDisplayEnum", TArray<FString>({"Ground", "Air", "Water", "MAX", "Alias"}), FString("Ground"));
+					const FJsonValueObject EditorFilteredPropertySchemaValue(EditorFilteredPropertySchema);
+					const FJsonValueObject RuntimeFilteredPropertySchemaValue(RuntimeFilteredPropertySchema);
+					TestTrue(TEXT("Runtime property filter handling matches editor handling"), FJsonValue::CompareEqual(EditorFilteredPropertySchemaValue, RuntimeFilteredPropertySchemaValue));
+					const FJsonValueObject EditorFilteredCompoundPropertySchemaValue(EditorFilteredCompoundPropertySchema);
+					const FJsonValueObject RuntimeFilteredCompoundPropertySchemaValue(RuntimeFilteredCompoundPropertySchema);
+					TestTrue(TEXT("Runtime compound property filter handling matches editor handling"), FJsonValue::CompareEqual(EditorFilteredCompoundPropertySchemaValue, RuntimeFilteredCompoundPropertySchemaValue));
+					const TSharedPtr<FJsonObject>* RuntimeFilteredCompoundPropertyProperties = nullptr;
+					const TSharedPtr<FJsonObject>* RuntimeFilteredNestedPropertySchema = nullptr;
+					if (!TestTrue(TEXT("Runtime filtered compound property properties exist"), RuntimeFilteredCompoundPropertySchema->TryGetObjectField(TEXT("properties"), RuntimeFilteredCompoundPropertyProperties)) ||
+						!TestTrue(TEXT("Runtime filtered nested property schema exists"), (*RuntimeFilteredCompoundPropertyProperties)->TryGetObjectField(TEXT("testNestedStructFloat"), RuntimeFilteredNestedPropertySchema)))
+					{
+						return;
+					}
+					TestFalse(TEXT("Runtime filtered nested property has no description"), (*RuntimeFilteredNestedPropertySchema)->HasField(TEXT("description")));
+					TestFalse(TEXT("Runtime filtered nested property has no minimum"), (*RuntimeFilteredNestedPropertySchema)->HasField(TEXT("minimum")));
+					TestFalse(TEXT("Runtime filtered nested property has no maximum"), (*RuntimeFilteredNestedPropertySchema)->HasField(TEXT("maximum")));
+
+					const TSharedPtr<FJsonObject>* OptionalClassInputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* OptionalClassProperties = nullptr;
+					const TSharedPtr<FJsonObject>* RuntimeOptionalClassParameter = nullptr;
+					if (!TestTrue(TEXT("Optional class input schema exists"), RuntimeOptionalClassSchema->TryGetObjectField(TEXT("inputSchema"), OptionalClassInputSchema)) ||
+						!TestTrue(TEXT("Optional class properties exist"), (*OptionalClassInputSchema)->TryGetObjectField(TEXT("properties"), OptionalClassProperties)) ||
+						!TestTrue(TEXT("Optional class parameter exists"), (*OptionalClassProperties)->TryGetObjectField(TEXT("optionalClassParam"), RuntimeOptionalClassParameter)))
+					{
+						return;
+					}
+					TestRequired(*this, *OptionalClassInputSchema, TArray<FString>());
+					TestEqual(TEXT("Runtime optional class default"), (*RuntimeOptionalClassParameter)->GetStringField(TEXT("default")), FString(TEXT("/Script/Engine.Actor")));
+
+					const TSharedPtr<FJsonObject>* ReservedInputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* ReservedProperties = nullptr;
+					const TSharedPtr<FJsonObject>* TooltipParameter = nullptr;
+					const TSharedPtr<FJsonObject>* CategoryParameter = nullptr;
+					if (!TestTrue(TEXT("Reserved input schema exists"), RuntimeReservedMetadataSchema->TryGetObjectField(TEXT("inputSchema"), ReservedInputSchema)) ||
+						!TestTrue(TEXT("Reserved properties exist"), (*ReservedInputSchema)->TryGetObjectField(TEXT("properties"), ReservedProperties)) ||
+						!TestTrue(TEXT("Tooltip parameter exists"), (*ReservedProperties)->TryGetObjectField(TEXT("tooltip"), TooltipParameter)) ||
+						!TestTrue(TEXT("Category parameter exists"), (*ReservedProperties)->TryGetObjectField(TEXT("category"), CategoryParameter)))
+					{
+						return;
+					}
+					TestRequired(*this, *ReservedInputSchema, TArray<FString>({ TEXT("tooltip") }));
+					TestFalse(TEXT("Tooltip parameter has no default"), (*TooltipParameter)->HasField(TEXT("default")));
+					TestEqual(TEXT("Runtime category default"), (*CategoryParameter)->GetStringField(TEXT("default")), FString(TEXT("cat")));
+
+					const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					if (!TestTrue(TEXT("Input schema exists"), RuntimeSchema->TryGetObjectField(TEXT("inputSchema"), InputSchema)) ||
+						!TestTrue(TEXT("Input properties exist"), (*InputSchema)->TryGetObjectField(TEXT("properties"), Properties)))
+					{
+						return;
+					}
+
+					TestRequired(*this, *InputSchema, { TEXT("requiredParam") });
+
+					const TSharedPtr<FJsonObject>* LimitedParameter = nullptr;
+					if (TestTrue(TEXT("Limited parameter exists"), (*Properties)->TryGetObjectField(TEXT("limitedParam"), LimitedParameter)))
+					{
+						TestInteger(*this, *LimitedParameter, TEXT("TestRuntimeLimitedDesc"), 1, 1000, 1000);
+					}
+
+					const TSharedPtr<FJsonObject>* VectorParameter = nullptr;
+					if (TestTrue(TEXT("Vector parameter exists"), (*Properties)->TryGetObjectField(TEXT("vectorParam"), VectorParameter)))
+					{
+						TestVector(*this, *VectorParameter, TEXT("TestRuntimeVectorDesc"), FVector(1.f, 2.f, 3.f));
+					}
+
+					const TSharedPtr<FJsonObject>* SoftClassParameter = nullptr;
+					const TSharedPtr<FJsonObject>* SoftClassDefault = nullptr;
+					const TSharedPtr<FJsonObject>* AssetPath = nullptr;
+					if (!TestTrue(TEXT("Soft class parameter exists"), (*Properties)->TryGetObjectField(TEXT("softClassParam"), SoftClassParameter)) ||
+						!TestTrue(TEXT("Soft class default exists"), (*SoftClassParameter)->TryGetObjectField(TEXT("default"), SoftClassDefault)) ||
+						!TestTrue(TEXT("Soft class asset path exists"), (*SoftClassDefault)->TryGetObjectField(TEXT("assetPath"), AssetPath)))
+					{
+						return;
+					}
+					TestEqual(TEXT("Soft class package name"), (*AssetPath)->GetStringField(TEXT("packageName")), FString(TEXT("/Script/Engine")));
+					TestEqual(TEXT("Soft class asset name"), (*AssetPath)->GetStringField(TEXT("assetName")), FString(TEXT("Actor")));
+					TestEqual(TEXT("Soft class subpath"), (*SoftClassDefault)->GetStringField(TEXT("subPathString")), FString());
+
+					const TSharedPtr<FJsonObject>* OptionalClassParameter = nullptr;
+					if (TestTrue(TEXT("Optional class parameter exists"), (*Properties)->TryGetObjectField(TEXT("optionalClassParam"), OptionalClassParameter)))
+					{
+						TestEqual(TEXT("Optional class default"), (*OptionalClassParameter)->GetStringField(TEXT("default")), FString(TEXT("/Script/Engine.Actor")));
+					}
+				});
+
+			It(
+				"Should not read a param default from a meta-data key matching the param's name",
+				[this]() -> void
+				{
+					UFunction* FunctionPtr =
+						UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName("TestReservedMetadataFunc");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr);
+					if (TestTrue("Schema", Schema.IsValid()))
+					{
+						TestBasics(*this, Schema, "", "TestReservedMetadataFuncDesc");
+						const TSharedPtr<FJsonObject>* InputSchema = nullptr;
+						TestTrue("Input", Schema->TryGetObjectField(TEXT("inputSchema"), InputSchema));
+						if (InputSchema)
+						{
+							// A param sharing its name with a function meta-data key must not inherit that
+							// key's value, so tooltip has no declared default and stays required.
+							TestRequired(*this, *InputSchema, TArray<FString>({ "tooltip" }));
+							const TSharedPtr<FJsonObject>* Properties = nullptr;
+							TestTrue("Input", InputSchema->Get()->TryGetObjectField(TEXT("properties"), Properties));
+							if (Properties)
+							{
+								{
+									const TSharedPtr<FJsonObject>* Property = nullptr;
+									TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("tooltip"), Property));
+									if (Property)
+									{
+										TestString(*this, *Property, "TestReservedTooltipDesc");
+									}
+								}
+
+								{
+									const TSharedPtr<FJsonObject>* Property = nullptr;
+									TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("category"), Property));
+									if (Property)
+									{
+										TestString(*this, *Property, "TestReservedCategoryDesc", FString("cat"));
+									}
+								}
 							}
 						}
 					}
@@ -1569,6 +2124,58 @@ void FJsonSchemaGeneratorSpec::Define()
 			}
 		});
 	});
+
+#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
+	Describe("FVariant", [this]()
+	{
+		It("Takes any JSON value, and documents _structType for an object", [this]()
+		{
+			UFunction* Function = UJsonSchemaGeneratorFakeClass::StaticClass()->FindFunctionByName(TEXT("TestVariantFunc"));
+			if (!Function)
+			{
+				AddError(TEXT("TestVariantFunc not found."));
+				return;
+			}
+
+			for (FProperty* Property : { Function->FindPropertyByName(TEXT("VariantParam")), Function->GetReturnProperty() })
+			{
+				const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Property);
+				if (!Schema.IsValid())
+				{
+					AddError(TEXT("No schema."));
+					return;
+				}
+				TArray<FString> TypeNames;
+				const TArray<TSharedPtr<FJsonValue>>* Types = nullptr;
+				if (Schema->TryGetArrayField(TEXT("type"), Types) && Types)
+				{
+					for (const TSharedPtr<FJsonValue>& Type : *Types)
+					{
+						TypeNames.Add(Type->AsString());
+					}
+				}
+				for (const TCHAR* Expected : { TEXT("null"), TEXT("boolean"), TEXT("integer"), TEXT("number"), TEXT("string"), TEXT("array"), TEXT("object") })
+				{
+					TestTrue(FString::Printf(TEXT("%s takes %s"), *Property->GetName(), Expected), TypeNames.Contains(Expected));
+				}
+
+				const TSharedPtr<FJsonObject>* Properties = nullptr;
+				const TSharedPtr<FJsonObject>* StructType = nullptr;
+				const TArray<TSharedPtr<FJsonValue>>* StructPaths = nullptr;
+				TestTrue(FString::Printf(TEXT("%s documents _structType"), *Property->GetName()),
+					Schema->TryGetObjectField(TEXT("properties"), Properties) && Properties && (*Properties)->TryGetObjectField(TEXT("_structType"), StructType) && StructType);
+				TestTrue(FString::Printf(TEXT("%s lists the structs a variant can hold"), *Property->GetName()),
+					StructType && (*StructType)->TryGetArrayField(TEXT("enum"), StructPaths) && StructPaths
+					&& StructPaths->ContainsByPredicate([](const TSharedPtr<FJsonValue>& Path) { return Path->AsString() == TBaseStructure<FIntPoint>::Get()->GetPathName(); })
+					&& !StructPaths->ContainsByPredicate([](const TSharedPtr<FJsonValue>& Path) { return Path->AsString() == TBaseStructure<FRandomStream>::Get()->GetPathName(); }));
+				TestTrue(FString::Printf(TEXT("%s documents byte items"), *Property->GetName()), Schema->HasField(TEXT("items")));
+				const TArray<TSharedPtr<FJsonValue>>* Required = nullptr;
+				TestTrue(FString::Printf(TEXT("%s requires _structType on an object"), *Property->GetName()),
+					Schema->TryGetArrayField(TEXT("required"), Required) && Required && Required->Num() == 1 && (*Required)[0]->AsString() == TEXT("_structType"));
+			}
+		});
+	});
+#endif // UE59 compat
 }
 
 #endif

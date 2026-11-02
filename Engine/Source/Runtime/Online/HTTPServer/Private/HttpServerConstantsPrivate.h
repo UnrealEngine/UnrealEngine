@@ -7,6 +7,9 @@
 #define UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH TEXT("content-length")
 #define UE_HTTP_SERVER_HEADER_KEYS_CONNECTION TEXT("connection")
 #define UE_HTTP_SERVER_HEADER_KEYS_KEEP_ALIVE TEXT("keep-alive")
+#define UE_HTTP_SERVER_HEADER_KEYS_TRANSFER_ENCODING TEXT("transfer-encoding")
+
+#define UE_HTTP_SERVER_HEADER_VALUES_CHUNKED TEXT("chunked")
 
 // Connection
 #define UE_HTTP_SERVER_ERROR_STR_SOCKET_CLOSED_FAILURE TEXT("errors.com.epicgames.httpserver.socket_closed_failure")

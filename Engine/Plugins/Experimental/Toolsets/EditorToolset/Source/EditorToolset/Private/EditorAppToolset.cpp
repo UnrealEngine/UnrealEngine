@@ -5,41 +5,37 @@
 #include "Animation/AnimationAsset.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "ContentBrowserModule.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Containers/Ticker.h"
-#include "Dom/JsonObject.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SWindow.h"
 #include "Editor.h"
+#if !UE59_COMPAT // UE6-only header; UE59Compat.h maps its PIE delegates onto FEditorDelegates
+#include "Editor/EditorEngineDelegates.h"
+#endif
 #include "EditorAssetLibrary.h"
+#include "FileHelpers.h"
 #include "EditorModeManager.h"
 #include "FolderTreeItem.h"
 #include "IContentBrowserSingleton.h"
 #include "ILevelEditor.h"
 #include "ISceneOutliner.h"
 #include "SSceneOutliner.h"
-#include "Components/PrimitiveComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/EngineBaseTypes.h"
-#include "Editor/GroupActor.h"
-#include "Engine/LevelBounds.h"
-#include "Engine/LevelScriptActor.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/SphereReflectionCapture.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
-#include "GameFramework/DefaultPhysicsVolume.h"
-#include "GameFramework/Info.h"
 #include "EngineUtils.h"
-#include "HAL/ConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "IAssetViewport.h"
 #include "LevelEditor.h"
@@ -48,36 +44,46 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
-#include "Misc/DefaultValueHelper.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/ObjectThumbnail.inl"
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "PlayInEditorDataTypes.h"
+#include "PIEStartupState.h"
 #include "RenderingThread.h"
 #include "SceneView.h"
 #include "ShowFlags.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Selection.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
+#include "BlueprintEditor.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "Engine/Blueprint.h"
+#include "GraphEditor.h"
+#include "IDetailsView.h"
+#include "IMaterialEditor.h"
+#include "MaterialGraph/MaterialGraph.h"
+#include "Toolkits/AssetEditorToolkit.h"
+#include "Toolkits/IToolkitHost.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditor.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Widget.h"
 #include "Tools/Modes.h"
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImageArray.h"
-#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "UnrealClient.h"
 
-#include "BitmapAnnotation.h"
 
 #include <atomic>
 
@@ -87,6 +93,26 @@ DEFINE_LOG_CATEGORY_STATIC(LogEditorToolset, Log, All);
 
 namespace
 {
+	// Recursively collects descendant widgets whose runtime type name matches TypeName.
+	void FindDescendantWidgetsOfType(
+		TArray<TSharedRef<SWidget>>& OutWidgets, const TSharedRef<SWidget>& Root, const FString& TypeName)
+	{
+		FChildren* Children = Root->GetChildren();
+		if (!Children)
+		{
+			return;
+		}
+		for (int32 Index = 0; Index < Children->Num(); ++Index)
+		{
+			TSharedRef<SWidget> Child = Children->GetChildAt(Index);
+			if (Child->GetTypeAsString() == TypeName)
+			{
+				OutWidgets.Add(Child);
+			}
+			FindDescendantWidgetsOfType(OutWidgets, Child, TypeName);
+		}
+	}
+
 	// Accept either object paths (/Game/Foo.Foo) or package paths (/Game/Foo). For the
 	// latter, synthesize the asset name from the package leaf so downstream APIs that
 	// require a complete object path can find the entry. Unparseable inputs (folder
@@ -415,154 +441,43 @@ namespace
 	};
 }
 
-FString UEditorAppToolset::SearchCVars(const FString& Name)
-{
-	TSharedPtr<FJsonObject> Results = MakeShared<FJsonObject>();
-	const auto OnConsoleVariable = [&Results](const TCHAR* Name, IConsoleObject* CVar)
-	{
-		if (TSharedPtr<FJsonObject> CVarJson = CVarToJson(CVar->AsVariable()))
-		{
-			Results->SetObjectField(Name, CVarJson);
-		}
-	};
-	IConsoleManager& ConsoleManager = IConsoleManager::Get();
-	ConsoleManager.ForEachConsoleObjectThatContains(FConsoleObjectVisitor::CreateLambda(OnConsoleVariable), *Name);
-	FString JsonString;
-	TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> JsonWriter =
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&JsonString);
-	FJsonSerializer::Serialize(Results.ToSharedRef(), JsonWriter);
-	return JsonString;
-}
-
-FString UEditorAppToolset::GetCVarValue(const FString& Name)
-{
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Name);
-	if (!CVar || !CVar->IsEnabled())
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Console variable not found: %s"), *Name));
-		return FString();
-	}
-	return CVar->GetString();
-}
-
-void UEditorAppToolset::SetCVarValue(const FString& Name, const FString& Value)
-{
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Name);
-	if (!CVar || !CVar->IsEnabled())
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Console variable not found: %s"), *Name));
-		return;
-	}
-	if ((CVar->GetFlags() & ECVF_ReadOnly) != 0)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Console variable is read-only: %s"), *Name));
-		return;
-	}
-
-	// Type-check the input against the cvar's declared type before letting Set()
-	// silently coerce (e.g. "abc" -> 0 on an int).
-	const TCHAR* ExpectedType = nullptr;
-	if (CVar->IsVariableBool())
-	{
-		bool Parsed; if (!FDefaultValueHelper::ParseBool(Value, Parsed)) ExpectedType = TEXT("bool");
-	}
-	else if (CVar->IsVariableInt())
-	{
-		int32 Parsed; if (!FDefaultValueHelper::ParseInt(Value, Parsed)) ExpectedType = TEXT("int");
-	}
-	else if (CVar->IsVariableFloat())
-	{
-		float Parsed; if (!FDefaultValueHelper::ParseFloat(Value, Parsed)) ExpectedType = TEXT("float");
-	}
-	else
-	{
-		// string / other: accept any input.
-	}
-
-	if (ExpectedType)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Expected %s value for %s, got '%s'."), ExpectedType, *Name, *Value));
-		return;
-	}
-
-	CVar->Set(*Value, ECVF_SetByConsole);
-}
-
-TSharedPtr<FJsonObject> UEditorAppToolset::CVarToJson(IConsoleObject* CVar)
-{
-	if (!CVar || !CVar->IsEnabled())
-	{
-		return nullptr;
-	}
-
-	TSharedPtr<FJsonObject> CVarData = MakeShared<FJsonObject>();
-	CVarData->SetStringField(FString(TEXT("help")), CVar->GetHelp());
-	if (IConsoleVariable* Variable = CVar->AsVariable())
-	{
-		if (Variable->IsVariableBool())
-		{
-			CVarData->SetBoolField(
-				FString(TEXT("value")), Variable->GetBool());
-		}
-		else if (Variable->IsVariableInt())
-		{
-			CVarData->SetNumberField(
-				FString(TEXT("value")), Variable->GetInt());
-		}
-		else if (Variable->IsVariableFloat())
-		{
-			CVarData->SetNumberField(
-				FString(TEXT("value")), Variable->GetFloat());
-		}
-		else if (Variable->IsVariableString())
-		{
-			CVarData->SetStringField(
-				FString(TEXT("value")), Variable->GetString());
-		}
-		else
-		{
-			CVarData->SetStringField(TEXT("value"), Variable->GetDefaultValue());
-		}
-	}
-	return CVarData;
-}
 
 UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& AssetPath)
 {
-	TObjectPtr<UToolCallAsyncResultImage> Result = NewObject<UToolCallAsyncResultImage>();
+	using namespace UE::AsyncFunctionResult;
+
 	const FString ObjectPath = NormalizeAssetPath(AssetPath).ToString();
+	// UE59 (tools-4): a loaded level that was never saved (no asset registry entry) is still a level.
+	if (UPackage* LoadedPackage = FindPackage(nullptr, *FSoftObjectPath(ObjectPath).GetLongPackageName());
+		LoadedPackage && UWorld::FindWorldInPackage(LoadedPackage))
+	{
+		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(
+			TEXT("CaptureAssetImage does not support levels; use SceneCaptureToolset.CaptureEditorViewport for the current level: %s"),
+			*ObjectPath));
+	}
 	const FAssetData AssetData =
 		IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
 	if (!AssetData.IsValid())
 	{
-		Result->SetError(FString::Printf(TEXT("Asset not found: %s"), *ObjectPath));
-		return Result.Get();
+		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(TEXT("Asset not found: %s"), *ObjectPath));
 	}
-	else if (AssetData.IsInstanceOf<UWorld>())
+	if (AssetData.IsInstanceOf<UWorld>())
 	{
-		Result->SetError(FString::Printf(
-			TEXT("CaptureAssetImage does not support levels; use CaptureViewport for the current level: %s"),
+		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(
+			TEXT("CaptureAssetImage does not support levels; use SceneCaptureToolset.CaptureEditorViewport for the current level: %s"),
 			*ObjectPath));
 	}
-	else if (!AssetData.IsInstanceOf<UAnimationAsset>() &&
+	if (!AssetData.IsInstanceOf<UAnimationAsset>() &&
 		!AssetData.IsInstanceOf<USkeleton>() &&
 		!AssetData.IsInstanceOf<UStaticMesh>() &&
 		!AssetData.IsInstanceOf<USkeletalMesh>() &&
 		!AssetData.IsInstanceOf<UTexture>() &&
 		!AssetData.IsInstanceOf<UMaterialInterface>())
 	{
-		Result->SetError(FString::Printf(
+		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(
 			TEXT("Asset type does not support image capture: %s"), *ObjectPath));
 	}
-	else
-	{
-		Result = FAssetThumbnailCapture::Start(ObjectPath).Get();
-	}
-	return Result.Get();
+	return FAssetThumbnailCapture::Start(ObjectPath).Get();
 }
 
 UToolCallAsyncResultImageArray* UEditorAppToolset::GetAssetThumbnails(const TArray<FString>& AssetPaths)
@@ -586,6 +501,215 @@ TArray<AActor*> UEditorAppToolset::GetSelectedActors()
 		}
 	}
 	return Result;
+}
+
+FAssetEditorSelection UEditorAppToolset::GetAssetEditorSelection(UObject* Asset)
+{
+	FAssetEditorSelection Result;
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset is null."));
+		return Result;
+	}
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return Result;
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (!AssetEditorSubsystem)
+	{
+		return Result;
+	}
+
+	// Null when the asset is not open in an editor, so there is no editor selection to report.
+	IAssetEditorInstance* Editor = AssetEditorSubsystem->FindEditorForAsset(Asset, /*bFocusIfOpen=*/false);
+	if (!Editor)
+	{
+		return Result;
+	}
+
+	// Graph and widget selection per editor type. Blueprint, Widget, and Material editors derive from
+	// FAssetEditorToolkit, so these downcasts from IAssetEditorInstance are valid. Toolkit is set only
+	// in these branches; it stays null for editor instances that are not FAssetEditorToolkit (e.g.
+	// UAssetEditor-based editors), guarding the details-panel cast below.
+	FGraphPanelSelectionSet SelectedNodes;
+	FAssetEditorToolkit* Toolkit = nullptr;
+	if (Cast<UWidgetBlueprint>(Asset))
+	{
+		FWidgetBlueprintEditor* WidgetEditor = static_cast<FWidgetBlueprintEditor*>(Editor);
+		Toolkit = WidgetEditor;
+		Result.FocusedGraph = WidgetEditor->GetFocusedGraph();
+		SelectedNodes = WidgetEditor->GetSelectedNodes();
+		for (const FWidgetReference& Ref : WidgetEditor->GetSelectedWidgets())
+		{
+			if (Ref.IsValid())
+			{
+				if (UWidget* Template = Ref.GetTemplate())
+				{
+					Result.SelectedObjects.Add(Template);
+				}
+			}
+		}
+	}
+	else if (Asset->IsA<UBlueprint>())
+	{
+		FBlueprintEditor* BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
+		Toolkit = BlueprintEditor;
+		Result.FocusedGraph = BlueprintEditor->GetFocusedGraph();
+		SelectedNodes = BlueprintEditor->GetSelectedNodes();
+	}
+	else if (UMaterial* Material = Cast<UMaterial>(Asset))
+	{
+		IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(Editor);
+		Toolkit = MaterialEditor;
+		Result.FocusedGraph = Material->MaterialGraph.Get();
+		SelectedNodes = MaterialEditor->GetSelectedNodes();
+	}
+	for (UObject* Node : SelectedNodes)
+	{
+		if (UEdGraphNode* GraphNode = Cast<UEdGraphNode>(Node))
+		{
+			Result.SelectedObjects.Add(GraphNode);
+		}
+	}
+
+	// Objects shown in the editor's details panels (captures selections the graph query misses, e.g.
+	// components picked in a Blueprint's components panel).
+	if (Toolkit)
+	{
+		TArray<TSharedRef<SWidget>> DetailsViewWidgets;
+		FindDescendantWidgetsOfType(DetailsViewWidgets, Toolkit->GetToolkitHost()->GetParentWidget(), TEXT("SDetailsView"));
+		for (const TSharedRef<SWidget>& DetailsWidget : DetailsViewWidgets)
+		{
+			TSharedRef<IDetailsView> DetailsView = StaticCastSharedRef<IDetailsView>(DetailsWidget);
+			for (const TWeakObjectPtr<UObject>& WeakObj : DetailsView->GetSelectedObjects())
+			{
+				if (UObject* Obj = WeakObj.Get())
+				{
+					Result.SelectedObjects.AddUnique(Obj);
+				}
+			}
+		}
+	}
+
+	return Result;
+}
+
+void UEditorAppToolset::SelectAssetEditorObjects(UObject* Asset, const TArray<UObject*>& Objects)
+{
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset is null."));
+		return;
+	}
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (!AssetEditorSubsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset editor subsystem not found."));
+		return;
+	}
+
+	IAssetEditorInstance* Editor = AssetEditorSubsystem->FindEditorForAsset(Asset, /*bFocusIfOpen=*/false);
+	if (!Editor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset is not open in an editor."));
+		return;
+	}
+
+	// Blueprint and Widget editors derive from FBlueprintEditor. The downcasts from IAssetEditorInstance
+	// are valid because both derive from FAssetEditorToolkit (see GetAssetEditorSelection).
+	FBlueprintEditor* BlueprintEditor = nullptr;
+	FWidgetBlueprintEditor* WidgetEditor = nullptr;
+	if (Cast<UWidgetBlueprint>(Asset))
+	{
+		WidgetEditor = static_cast<FWidgetBlueprintEditor*>(Editor);
+		BlueprintEditor = WidgetEditor;
+	}
+	else if (Asset->IsA<UBlueprint>())
+	{
+		BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
+	}
+	else if (Cast<UMaterial>(Asset))
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Setting selection is not supported for material editors."));
+		return;
+	}
+	else
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Setting selection is not supported for this asset editor."));
+		return;
+	}
+
+	// Objects are validated and partitioned before anything is applied, so a bad object leaves the
+	// existing selection untouched rather than half-replaced.
+	TSet<FWidgetReference> WidgetRefs;
+	TArray<UEdGraphNode*> GraphNodes;
+	for (UObject* Object : Objects)
+	{
+		if (UWidget* Widget = Cast<UWidget>(Object); Widget && WidgetEditor)
+		{
+			WidgetRefs.Add(WidgetEditor->GetReferenceFromTemplate(Widget));
+		}
+		else if (UEdGraphNode* Node = Cast<UEdGraphNode>(Object))
+		{
+			if (!BlueprintEditor->IsGraphInCurrentBlueprint(Node->GetGraph()))
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("Node '%s' is not in the blueprint open in this editor."), *Node->GetName()));
+				return;
+			}
+			GraphNodes.Add(Node);
+		}
+		else
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Cannot select '%s' in a %s editor; expected %s."),
+				Object ? *Object->GetName() : TEXT("null"),
+				WidgetEditor ? TEXT("widget") : TEXT("blueprint"),
+				WidgetEditor ? TEXT("a widget or graph node") : TEXT("a graph node")));
+			return;
+		}
+	}
+
+	// Opened before the selection changes: opening a graph can leave Designer mode, and a failure must
+	// not disturb the existing selection.
+	TMap<UEdGraph*, TSharedRef<SGraphEditor>> GraphEditors;
+	for (UEdGraphNode* Node : GraphNodes)
+	{
+		UEdGraph* Graph = Node->GetGraph();
+		if (GraphEditors.Contains(Graph))
+		{
+			continue;
+		}
+		TSharedPtr<SGraphEditor> GraphEditor = BlueprintEditor->OpenGraphAndBringToFront(Graph, /*bSetFocus=*/false);
+		if (!GraphEditor.IsValid())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Could not open a graph editor for graph '%s'."), *Graph->GetName()));
+			return;
+		}
+		GraphEditors.Add(Graph, GraphEditor.ToSharedRef());
+	}
+
+	if (WidgetEditor)
+	{
+		WidgetEditor->SelectWidgets(WidgetRefs, /*bAppendOrToggle=*/false);
+	}
+	BlueprintEditor->ClearSelectionStateFor(FBlueprintEditor::SelectionState_Graph);
+	for (UEdGraphNode* Node : GraphNodes)
+	{
+		GraphEditors.FindChecked(Node->GetGraph())->SetNodeSelection(Node, /*bSelect=*/true);
+	}
 }
 
 TArray<FString> UEditorAppToolset::GetSelectedOutlinerFolders()
@@ -738,20 +862,28 @@ FTransform UEditorAppToolset::GetCameraTransform()
 		GCurrentLevelEditingViewportClient->GetViewLocation());
 }
 
-void UEditorAppToolset::SetCameraTransform(const FTransform& Transform)
+void UEditorAppToolset::SetCameraTransform(TOptional<FVector> Translation, TOptional<FRotator> Rotation)
 {
 	if (!GCurrentLevelEditingViewportClient)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("There is no current level camera."));
 		return;
 	}
+	if (!Translation.IsSet() && !Rotation.IsSet())
+	{
+		return;
+	}
 	// TransitionToLocation with bInstant=true sets the position AND cancels any
 	// in-flight camera lerp (e.g. from a recent FocusOnActors call) — without this,
 	// the next tick's UpdateTransition would keep moving the camera toward the
-	// previous focus target.
+	// previous focus target. It's done even when only the rotation is set, with the
+	// current position, so that still holds.
 	GCurrentLevelEditingViewportClient->GetViewTransform().TransitionToLocation(
-		Transform.GetLocation(), nullptr, /*bInstant=*/true);
-	GCurrentLevelEditingViewportClient->SetViewRotation(Transform.Rotator());
+		Translation.Get(GCurrentLevelEditingViewportClient->GetViewLocation()), nullptr, /*bInstant=*/true);
+	if (Rotation.IsSet())
+	{
+		GCurrentLevelEditingViewportClient->SetViewRotation(Rotation.GetValue());
+	}
 }
 
 void UEditorAppToolset::FocusOnActors(const TArray<AActor*>& Actors)
@@ -768,6 +900,26 @@ void UEditorAppToolset::FocusOnActors(const TArray<AActor*>& Actors)
 	}
 
 	GEditor->MoveViewportCamerasToActor(Actors, true);
+}
+
+FVector UEditorAppToolset::GetPivotLocation()
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return FVector::ZeroVector;
+	}
+	return GEditor->GetPivotLocation();
+}
+
+void UEditorAppToolset::SetPivotLocation(const FVector& Location, bool bSnapToGrid)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+	GEditor->SetPivot(Location, bSnapToGrid, /*bIgnoreAxis=*/true, /*bAssignPivot=*/false);
 }
 
 TArray<AActor*> UEditorAppToolset::GetVisibleActors()
@@ -895,9 +1047,9 @@ TArray<FString> UEditorAppToolset::GetSelectedAssets()
 	return Result;
 }
 
-UToolCallAsyncResultVoid* UEditorAppToolset::SelectAssets(const TArray<FString>& AssetPaths)
+UAsyncFunctionResultVoid* UEditorAppToolset::SelectAssets(const TArray<FString>& AssetPaths)
 {
-	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	TSet<FName> ExpectedPackages;
@@ -918,7 +1070,7 @@ UToolCallAsyncResultVoid* UEditorAppToolset::SelectAssets(const TArray<FString>&
 
 	// Selection is applied asynchronously by the content browser. Poll each tick
 	// until all expected assets appear in the selection or the timeout elapses.
-	TStrongObjectPtr<UToolCallAsyncResultVoid> StrongResult(Result);
+	TStrongObjectPtr<UAsyncFunctionResultVoid> StrongResult(Result);
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
 		[StrongResult, ExpectedPackages, StartTime = FPlatformTime::Seconds()](float) mutable -> bool
 		{
@@ -996,6 +1148,16 @@ void UEditorAppToolset::OpenEditorForAsset(const FString& AssetPath)
 			FString::Printf(TEXT("%s is not a valid asset path."), *AssetPath));
 		return;
 	}
+	// Opening a World reloads the level from disk via a full MAP LOAD. When it is already the
+	// current editor world, that reload silently discards unsaved changes and can fatally fail the
+	// map-load GC leak check if anything still references the outgoing world, so treat it as a no-op.
+	// This guard lives here rather than in UAssetEditorSubsystem::OpenEditorForAsset on purpose: that
+	// method also backs Content Browser activation, whose reload-on-double-click of the open world is
+	// intended behavior. Guarding the subsystem regressed that path, so keep the no-op local to this tool.
+	if (const UWorld* World = Cast<UWorld>(Asset); World && World == GEditor->GetEditorWorldContext().World())
+	{
+		return;
+	}
 	UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	check(Subsystem);
 	if (!Subsystem->OpenEditorForAsset(Asset))
@@ -1003,6 +1165,54 @@ void UEditorAppToolset::OpenEditorForAsset(const FString& AssetPath)
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Failed to open editor for asset: %s"), *AssetPath));
 	}
+}
+
+int32 UEditorAppToolset::CloseEditorForAsset(
+	const FString& AssetPath, const EEditorCloseUnsavedChanges UnsavedChanges)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return 0;
+	}
+	const FString ObjectPath = NormalizeAssetPath(AssetPath).ToString();
+	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *ObjectPath);
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("%s is not a valid asset path."), *AssetPath));
+		return 0;
+	}
+	UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	check(Subsystem);
+	if (Subsystem->FindEditorsForAssetAndSubObjects(Asset).IsEmpty())
+	{
+		return 0;
+	}
+
+	// Resolve unsaved changes before closing so a failure leaves the editor open.
+	if (Asset->GetPackage()->IsDirty())
+	{
+		switch (UnsavedChanges)
+		{
+		case EEditorCloseUnsavedChanges::Fail:
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s has unsaved changes. Choose Save or Discard to close its editor."), *AssetPath));
+			return 0;
+		case EEditorCloseUnsavedChanges::Save:
+			if (!UEditorAssetLibrary::SaveLoadedAsset(Asset, /*bOnlyIfIsDirty=*/ true))
+			{
+				UKismetSystemLibrary::RaiseScriptError(
+					FString::Printf(TEXT("Failed to save %s, so its editor was not closed."), *AssetPath));
+				return 0;
+			}
+			break;
+		case EEditorCloseUnsavedChanges::Discard:
+			break;
+		}
+	}
+
+	return Subsystem->CloseAllEditorsForAsset(Asset);
 }
 
 TArray<FString> UEditorAppToolset::GetOpenAssets()
@@ -1222,8 +1432,49 @@ void UEditorAppToolset::RemoveAssetsFromCollection(const FContentBrowserCollecti
 	}
 }
 
+/**
+ * Re-renders every visible editor viewport so a subsequent capture reflects current scene state.
+ *
+ * Slate's screenshot path redraws the window, but that only recomposites each viewport's existing
+ * render target - the 3D scene itself is only re-rendered by UpdateSingleViewportClient. Without
+ * this, a capture taken while the editor is backgrounded (or of a non-realtime viewport) returns
+ * whatever was last drawn, which can be arbitrarily stale.
+ */
+static void RedrawVisibleEditorViewports()
+{
+	if (!GEditor)
+	{
+		return;
+	}
+
+	// GetAllViewportClients() returns a reference to the live array; UpdateSingleViewportClient can
+	// tick level streaming and so mutate it, so iterate a copy.
+	TArray<FEditorViewportClient*> ViewportClients = GEditor->GetAllViewportClients();
+	for (FEditorViewportClient* ViewportClient : ViewportClients)
+	{
+		if (!ViewportClient || !ViewportClient->Viewport || !ViewportClient->IsVisible())
+		{
+			continue;
+		}
+
+		constexpr bool bForceChildViewportRedraw = false;
+		constexpr bool bInvalidateHitProxies = false;
+		ViewportClient->Invalidate(bForceChildViewportRedraw, bInvalidateHitProxies);
+
+		constexpr bool bAllowNonRealtimeViewportToDraw = true;
+		constexpr bool bLinkedOrthoMovement = false;
+		GEditor->UpdateSingleViewportClient(ViewportClient, bAllowNonRealtimeViewportToDraw, bLinkedOrthoMovement);
+	}
+
+	// UpdateSingleViewportClient enqueues render commands; the screenshot reads back the render
+	// target, so the scene draws must have landed before Slate's readback is issued.
+	FlushRenderingCommands();
+}
+
 FToolsetImage UEditorAppToolset::CaptureEditorImage()
 {
+	RedrawVisibleEditorViewports();
+
 	// Capture every visible Slate window (main window, asset editors, detached panels, etc.)
 	// back-to-front, then composite them into a single image using their screen positions.
 	struct FCapturedWindow
@@ -1312,9 +1563,10 @@ FToolsetImage UEditorAppToolset::CaptureEditorImage()
 		Dimensions = Scaled;
 	}
 
+	constexpr bool bForceOpaque = true;
 	FToolsetImage Image;
 	const TArray<FColor>& Final = ScaledPixels.Num() > 0 ? ScaledPixels : Canvas;
-	if (!Image.SetFromImageView(FImageView(Final.GetData(), Dimensions.X, Dimensions.Y)))
+	if (!Image.SetFromImageView(FImageView(Final.GetData(), Dimensions.X, Dimensions.Y), bForceOpaque))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode editor screenshot."));
 		return FToolsetImage{};
@@ -1322,32 +1574,85 @@ FToolsetImage UEditorAppToolset::CaptureEditorImage()
 	return Image;
 }
 
+UE::EditorToolset::EPIEStartupStatus UE::EditorToolset::FPIEStartupState::Tick(double Now, bool bHasSession, bool bHasWorld)
+{
+	// Phase changes must not extend the deadline.
+	if (Now - RequestTime > TimeoutSeconds)
+	{
+		return EPIEStartupStatus::TimedOut;
+	}
+
+	// Queued requests may have no session or world yet.
+	if (!bPostStarted)
+	{
+		return EPIEStartupStatus::Waiting;
+	}
+
+	// Require a live session through startup, login, and warmup.
+	if (!bHasSession)
+	{
+		return EPIEStartupStatus::Ended;
+	}
+
+	// Local worlds normally exist here; online login can defer creation.
+	if (!bHasWorld)
+	{
+		return EPIEStartupStatus::Waiting;
+	}
+
+	// Warmup excludes time spent waiting for a world.
+	if (!WarmupStartTime.IsSet())
+	{
+		WarmupStartTime = Now;
+	}
+
+	return Now - WarmupStartTime.GetValue() < WarmupSeconds
+		? EPIEStartupStatus::Waiting : EPIEStartupStatus::Ready;
+}
+
 namespace
 {
-	// Waits for PostPIEStarted to fire (signalling BeginPlay has been called),
-	// then waits an additional warmup period before completing. The warmup is a
-	// heuristic: agents use it to let game-level initialization (services,
-	// authentication, plugin warmup) settle before inspecting state or logs.
+	/**
+	 * Completes StartPIE after startup and warmup. Local single-player worlds normally exist
+	 * at OnPostStarted; deferred online login adds a wait for world creation.
+	 * The core ticker works without a world and owns this watcher until completion.
+	 * The watcher retains the result; its weak startup binding is removed on destruction.
+	 */
 	class FPIEStartupWatcher : public TSharedFromThis<FPIEStartupWatcher>
 	{
 	public:
-		static void Start(TNotNull<UToolCallAsyncResultVoid*> InResult, double InWarmupSeconds, double InTimeoutSeconds)
+		FPIEStartupWatcher(double RequestTime, double WarmupSeconds, double TimeoutSeconds)
+			: StartupState(RequestTime, WarmupSeconds, TimeoutSeconds)
 		{
-			TSharedRef<FPIEStartupWatcher> Watcher = MakeShared<FPIEStartupWatcher>();
-			Watcher->Result = TStrongObjectPtr<UToolCallAsyncResultVoid>(InResult);
-			Watcher->WarmupSeconds = InWarmupSeconds;
-			Watcher->TimeoutSeconds = InTimeoutSeconds;
-			Watcher->RequestTime = FPlatformTime::Seconds();
+		}
+
+		static void Start(TNotNull<UAsyncFunctionResultVoid*> InResult, double InWarmupSeconds, double InTimeoutSeconds)
+		{
+			TSharedRef<FPIEStartupWatcher> Watcher = MakeShared<FPIEStartupWatcher>(FPlatformTime::Seconds(), InWarmupSeconds, InTimeoutSeconds);
+			Watcher->Result = TStrongObjectPtr<UAsyncFunctionResultVoid>(InResult);
+			Watcher->PIEFailedHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+				UE::Editor::PIE::OnStartupFailed,
+				UE::Editor::PIE::OnStartupFailed.AddLambda(
+					[WeakWatcher = Watcher->AsWeak()](const FText& FailureReason)
+					{
+						if (TSharedPtr<FPIEStartupWatcher> Pinned = WeakWatcher.Pin())
+						{
+							if (Pinned->StartupFailure.IsEmpty())
+							{
+								Pinned->StartupFailure = FailureReason.ToString();
+							}
+						}
+					}));
 
 			// Subscribe before kicking the play request to avoid missing the event.
 			Watcher->PIEStartedHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
-				FEditorDelegates::PostPIEStarted,
-				FEditorDelegates::PostPIEStarted.AddLambda(
+				UE::Editor::PIE::OnPostStarted,
+				UE::Editor::PIE::OnPostStarted.AddLambda(
 					[WeakWatcher = Watcher->AsWeak()](const bool /*bIsSimulating*/) mutable
 					{
 						if (TSharedPtr<FPIEStartupWatcher> Pinned = WeakWatcher.Pin())
 						{
-							Pinned->PIEStartedTime = FPlatformTime::Seconds();
+							Pinned->StartupState.OnPostStarted();
 						}
 					}));
 
@@ -1364,47 +1669,45 @@ namespace
 		}
 
 	private:
-		// Returns true to keep ticking, false when done.
+		// Completes the tool result; false releases ticker ownership.
 		bool OnTick()
 		{
-			const double Now = FPlatformTime::Seconds();
-
-			if (Now - RequestTime > TimeoutSeconds)
+			// Complete after the engine has unwound its failed startup.
+			if (!StartupFailure.IsEmpty())
 			{
+				Result->SetError(StartupFailure);
+				return false;
+			}
+
+			const UE::EditorToolset::EPIEStartupStatus Status = StartupState.Tick(
+				FPlatformTime::Seconds(), GEditor && GEditor->IsPlayingSessionInEditor(), GEditor && GEditor->PlayWorld);
+			switch (Status)
+			{
+			case UE::EditorToolset::EPIEStartupStatus::TimedOut:
 				Result->SetError(TEXT("Timed out waiting for PIE to start."));
 				return false;
-			}
-
-			// PostPIEStarted hasn't fired yet — keep waiting.
-			if (!PIEStartedTime.IsSet())
-			{
-				return true;
-			}
-
-			// PIE started, then ended before warmup completed.
-			if (!GEditor || !GEditor->PlayWorld)
-			{
+			case UE::EditorToolset::EPIEStartupStatus::Ended:
 				Result->SetError(TEXT("PIE ended before warmup completed."));
 				return false;
-			}
-
-			if (Now - PIEStartedTime.GetValue() < WarmupSeconds)
-			{
+			case UE::EditorToolset::EPIEStartupStatus::Ready:
+				Result->SetCompleted();
+				return false;
+			case UE::EditorToolset::EPIEStartupStatus::Waiting:
 				return true;
 			}
 
-			Result->SetCompleted();
-			return false;
+			checkNoEntry();
+			return true;
 		}
 
 	private:
-		// The result object passed in externally. We hold a strong ref to it so it doesn't get GC'd.
-		TStrongObjectPtr<UToolCallAsyncResultVoid> Result;
+		// Keeps the pending result alive through GC.
+		TStrongObjectPtr<UAsyncFunctionResultVoid> Result;
+		// Unsubscribes when the watcher is released.
 		UE::ToolsetRegistry::FDelegateHandleRaii PIEStartedHandle;
-		double RequestTime = 0.0;
-		TOptional<double> PIEStartedTime;
-		double WarmupSeconds = 0.0;
-		double TimeoutSeconds = 30.0;
+		UE::ToolsetRegistry::FDelegateHandleRaii PIEFailedHandle;
+		FString StartupFailure;
+		UE::EditorToolset::FPIEStartupState StartupState;
 	};
 
 	// Waits for ShutdownPIE to fire (PIE session has completely shutdown - the
@@ -1412,17 +1715,17 @@ namespace
 	class FPIEShutdownWatcher : public TSharedFromThis<FPIEShutdownWatcher>
 	{
 	public:
-		static void Start(TNotNull<UToolCallAsyncResultVoid*> InResult, double InTimeoutSeconds)
+		static void Start(TNotNull<UAsyncFunctionResultVoid*> InResult, double InTimeoutSeconds)
 		{
 			TSharedRef<FPIEShutdownWatcher> Watcher = MakeShared<FPIEShutdownWatcher>();
-			Watcher->Result = TStrongObjectPtr<UToolCallAsyncResultVoid>(InResult);
+			Watcher->Result = TStrongObjectPtr<UAsyncFunctionResultVoid>(InResult);
 			Watcher->TimeoutSeconds = InTimeoutSeconds;
 			Watcher->RequestTime = FPlatformTime::Seconds();
 
 			// Subscribe before kicking the end request to avoid missing the event.
 			Watcher->ShutdownHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
-				FEditorDelegates::ShutdownPIE,
-				FEditorDelegates::ShutdownPIE.AddLambda(
+				UE::Editor::PIE::OnShutdown,
+				UE::Editor::PIE::OnShutdown.AddLambda(
 					[WeakWatcher = Watcher->AsWeak()](const bool /*bIsSimulating*/) mutable
 					{
 						if (TSharedPtr<FPIEShutdownWatcher> Pinned = WeakWatcher.Pin())
@@ -1452,17 +1755,25 @@ namespace
 				Result->SetCompleted();
 				return false;
 			}
+
 			if (FPlatformTime::Seconds() - RequestTime > TimeoutSeconds)
 			{
 				Result->SetError(TEXT("Timed out waiting for PIE to stop."));
 				return false;
 			}
+
+			// Stop requests need a world; retry if online login delayed its creation.
+			if (GEditor && GEditor->PlayWorld)
+			{
+				GEditor->RequestEndPlayMap();
+			}
+
 			return true;
 		}
 
 	private:
 		// The result object passed in externally. We hold a strong ref to it so it doesn't get GC'd.
-		TStrongObjectPtr<UToolCallAsyncResultVoid> Result;
+		TStrongObjectPtr<UAsyncFunctionResultVoid> Result;
 		UE::ToolsetRegistry::FDelegateHandleRaii ShutdownHandle;
 		double RequestTime = 0.0;
 		double TimeoutSeconds = 30.0;
@@ -1470,10 +1781,10 @@ namespace
 	};
 
 	// Shared setup for StartPIE. Assumes the caller has verified GEditor is valid
-	// and no session is active. The watcher subscribes to FEditorDelegates::PostPIEStarted,
+	// and no session is active. The watcher subscribes to UE::Editor::PIE::OnPostStarted,
 	// which fires for in-process PIE only, so out-of-process editor play modes
 	// are downgraded to in-viewport with a warning.
-	void StartPlaySession(TNotNull<UToolCallAsyncResultVoid*> Result, const FPIESessionOptions& Options)
+	void StartPlaySession(TNotNull<UAsyncFunctionResultVoid*> Result, const FPIESessionOptions& Options)
 	{
 		FPIEStartupWatcher::Start(Result, /*WarmupSeconds=*/FMath::Max(0.f, Options.WarmupSeconds), /*TimeoutSeconds=*/30.0);
 
@@ -1511,8 +1822,8 @@ namespace
 		case PlayMode_InMobilePreview:
 		case PlayMode_InVR:
 		case PlayMode_QuickLaunch:
-			UE_LOG(LogEditorToolset, Warning, TEXT("Requested play mode is out-of-process and incompatible with ")
-				TEXT("this tool (the watcher needs in-process PIE). Falling back to Play In Viewport."));
+			UE_LOGF(LogEditorToolset, Warning, "Requested play mode is out-of-process and incompatible with "
+				"this tool (the watcher needs in-process PIE). Falling back to Play In Viewport.");
 			// fall through to attach to viewport
 		default:
 			if (ActiveLevelViewport.IsValid())
@@ -1526,38 +1837,39 @@ namespace
 	}
 }
 
-UToolCallAsyncResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& Options)
+UAsyncFunctionResultVoid* UEditorAppToolset::StartPIE(const FPIESessionOptions& Options)
 {
-	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	using namespace UE::AsyncFunctionResult;
+
 	if (!GEditor)
 	{
-		Result->SetError(TEXT("Editor not found."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Editor not found."));
 	}
-	if (GEditor->PlayWorld)
+	// Reject duplicates during active and queued startup.
+	if (GEditor->IsPlaySessionInProgress())
 	{
-		Result->SetError(TEXT("A play session is already running."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("A play session is already running."));
 	}
 
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	StartPlaySession(Result, Options);
 	return Result;
 }
 
-UToolCallAsyncResultVoid* UEditorAppToolset::StopPIE()
+UAsyncFunctionResultVoid* UEditorAppToolset::StopPIE()
 {
-	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+	using namespace UE::AsyncFunctionResult;
+
 	if (!GEditor)
 	{
-		Result->SetError(TEXT("Editor not found."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Editor not found."));
 	}
-	if (!GEditor->PlayWorld)
+	if (!GEditor->IsPlayingSessionInEditor())
 	{
-		Result->SetError(TEXT("A play session is not currently running."));
-		return Result;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("A play session is not currently running."));
 	}
 
+	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	FPIEShutdownWatcher::Start(Result, /*TimeoutSeconds=*/30.0);
 	GEditor->RequestEndPlayMap();
 	return Result;
@@ -1565,374 +1877,9 @@ UToolCallAsyncResultVoid* UEditorAppToolset::StopPIE()
 
 bool UEditorAppToolset::IsPIERunning()
 {
-	return GEditor && GEditor->PlayWorld != nullptr;
+	// Includes active play and online login before world creation.
+	return GEditor && GEditor->IsPlayingSessionInEditor();
 }
-
-namespace
-{
-	using namespace UE::ToolsetRegistry::BitmapAnnotation;
-
-	/**
-	 * Build the view-projection matrix for the given viewport client using the
-	 * engine-accurate FSceneView::ViewMatrices.GetWorldToClip() so projected points
-	 * match exactly what the user sees on screen.
-	 *
-	 * Returns an empty optional if no scene is available (typically headless / no
-	 * rendering): a captured framebuffer with overlay labels projected against a
-	 * fabricated matrix would be misleading to a vision agent, so callers should
-	 * surface that as a tool error rather than draw garbage.
-	 */
-	TOptional<FMatrix> GetAnnotationViewProjectionMatrix(FEditorViewportClient* ViewportClient)
-	{
-		if (!ViewportClient || !ViewportClient->Viewport || !ViewportClient->GetScene())
-		{
-			return {};
-		}
-
-		FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(
-			ViewportClient->Viewport, ViewportClient->GetScene(), ViewportClient->EngineShowFlags));
-		FSceneView* SceneView = ViewportClient->CalcSceneView(&ViewFamily);
-		if (!SceneView)
-		{
-			return {};
-		}
-		// Copy out while SceneView and ViewFamily are still alive.
-		return SceneView->ViewMatrices.GetWorldToClip();
-	}
-
-	/**
-	 * Returns true for actors that exist in most levels but aren't meaningful to label
-	 * for a vision agent: world settings, nav data, game mode, game session, light /
-	 * physics / volume markers, etc.
-	 *
-	 * The strategy is layered so renames of individual engine classes don't silently
-	 * fall through:
-	 *   1. AInfo subclasses are conceptually "info" / management actors (WorldSettings,
-	 *      GameMode, GameState, PlayerState, GameSession, GameNetworkManager,
-	 *      NavigationSystemBase, etc.) — Epic groups these explicitly.
-	 *   2. Actors with no UPrimitiveComponent have nothing to look at — pure logic /
-	 *      data actors (LevelScriptActor, AtmosphericFog, etc.).
-	 *   3. A small explicit allow-list catches stragglers that have primitives but
-	 *      are still uninteresting to the agent (level bounds, default physics volume,
-	 *      reflection captures, group actors).
-	 */
-	bool IsManagementActor(AActor* Actor)
-	{
-		if (!Actor)
-		{
-			return true;
-		}
-
-		if (Actor->IsA<AInfo>())
-		{
-			return true;
-		}
-
-		TArray<UPrimitiveComponent*> Primitives;
-		Actor->GetComponents<UPrimitiveComponent>(Primitives);
-		if (Primitives.IsEmpty())
-		{
-			return true;
-		}
-
-		static const UClass* const ManagementClasses[] = {
-			ALevelBounds::StaticClass(),
-			ADefaultPhysicsVolume::StaticClass(),
-			ASphereReflectionCapture::StaticClass(),
-			AGroupActor::StaticClass(),
-			ALevelScriptActor::StaticClass(), // Designer could attach a primitive; never user-meaningful regardless.
-		};
-		for (const UClass* ManagementClass : ManagementClasses)
-		{
-			if (Actor->IsA(ManagementClass))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-}
-
-FViewportCapture UEditorAppToolset::CaptureViewport(
-	TOptional<FTransform> CaptureTransform,
-	TOptional<FViewportAnnotationConfig> Annotations,
-	bool bShowUI)
-{
-	using namespace UE::ToolsetRegistry::BitmapAnnotation;
-
-	FViewportCapture Out;
-
-	// --- 1. Find the active level viewport and capture its framebuffer ----------------------
-	// Use GCurrentLevelEditingViewportClient to match the idiom used elsewhere in this
-	// toolset (GetCameraTransform / GetVisibleActors) — it's the currently-focused level
-	// editing viewport client, which is what the user actually sees.
-	FEditorViewportClient* ViewportClient = GCurrentLevelEditingViewportClient;
-	if (!ViewportClient || !ViewportClient->Viewport)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("There is no current level camera."));
-		return Out;
-	}
-
-	FViewport* Viewport = ViewportClient->Viewport;
-	const FIntPoint Size = Viewport->GetSizeXY();
-	if (Size.X <= 0 || Size.Y <= 0)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Viewport has zero size."));
-		return Out;
-	}
-
-	// Save the viewport state we may modify (camera pose + UI show flags). We use the
-	// low-level SetViewLocation / SetViewRotation rather than SetViewLocationForOrbiting so
-	// the orbit pivot isn't disturbed — restore is then a clean round-trip. ON_SCOPE_EXIT
-	// guarantees restoration on every return path, including failures.
-	const FVector SavedLocation = ViewportClient->GetViewLocation();
-	const FRotator SavedRotation = ViewportClient->GetViewRotation();
-	const bool bSavedModeWidgets = ViewportClient->EngineShowFlags.ModeWidgets != 0;
-	const bool bSavedSelectionOutline = ViewportClient->EngineShowFlags.SelectionOutline != 0;
-	const bool bSavedSelection = ViewportClient->EngineShowFlags.Selection != 0;
-
-	const bool bModifyTransform = CaptureTransform.IsSet();
-	const bool bModifyShowFlags = !bShowUI;
-
-	if (bModifyTransform)
-	{
-		ViewportClient->SetViewLocation(CaptureTransform->GetLocation());
-		ViewportClient->SetViewRotation(CaptureTransform->Rotator());
-	}
-	if (bModifyShowFlags)
-	{
-		ViewportClient->EngineShowFlags.SetModeWidgets(false);
-		ViewportClient->EngineShowFlags.SetSelectionOutline(false);
-		ViewportClient->EngineShowFlags.SetSelection(false);
-	}
-
-	ON_SCOPE_EXIT
-	{
-		if (bModifyTransform)
-		{
-			ViewportClient->SetViewLocation(SavedLocation);
-			ViewportClient->SetViewRotation(SavedRotation);
-		}
-		if (bModifyShowFlags)
-		{
-			ViewportClient->EngineShowFlags.SetModeWidgets(bSavedModeWidgets);
-			ViewportClient->EngineShowFlags.SetSelectionOutline(bSavedSelectionOutline);
-			ViewportClient->EngineShowFlags.SetSelection(bSavedSelection);
-		}
-	};
-
-	// GetViewportScreenShot reads the *current* framebuffer, so any modification to camera
-	// pose or show flags requires a synchronous redraw before the read.
-	if (bModifyTransform || bModifyShowFlags)
-	{
-		Viewport->Draw();
-	}
-
-	TArray<FColor> Bitmap;
-	if (!GetViewportScreenShot(Viewport, Bitmap))
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to capture viewport framebuffer."));
-		return Out;
-	}
-
-	// GetViewportScreenShot returns pixels with varying alpha; force opaque so the PNG output
-	// is a normal RGB image rather than something with transparent holes.
-	constexpr bool bForceOpaque = true;
-
-	// Camera fields reflect the capture pose, not the (about-to-be-restored) live pose.
-	Out.CameraLocation = ViewportClient->GetViewLocation();
-	Out.CameraRotation = ViewportClient->GetViewRotation();
-	Out.CameraFOV      = ViewportClient->ViewFOV;
-
-	// Plain capture: skip annotation overlay, encode the framebuffer as-is, and return.
-	if (!Annotations.IsSet())
-	{
-		if (!Out.Image.SetFromImageView(FImageView(Bitmap.GetData(), Size.X, Size.Y), bForceOpaque))
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode viewport screenshot."));
-		}
-		return Out;
-	}
-
-	const FViewportAnnotationConfig& Config = Annotations.GetValue();
-	Out.Grid.SpacingCm = Config.GridSpacing;
-	Out.Grid.ExtentCm = Config.GridExtent;
-	Out.Grid.Height = Config.GridHeight;
-
-	// Wrap the framebuffer in a canvas so drawing primitives don't need to re-thread
-	// Bitmap + Size through every call.
-	FBitmapCanvas Canvas(Bitmap, Size);
-
-	// --- 2. Build the view-projection matrix used for all overlay projections ---------------
-	// Bail out cleanly if there's no usable scene (typically headless): rendering overlay
-	// labels against a fabricated VP matrix would produce a confusing "almost-right" image.
-	const TOptional<FMatrix> ViewProjOpt = GetAnnotationViewProjectionMatrix(ViewportClient);
-	if (!ViewProjOpt.IsSet())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Annotated viewport capture requires a renderable scene; none is available."));
-		return Out;
-	}
-	const FMatrix& ViewProj = ViewProjOpt.GetValue();
-	const FVector CamLoc = Out.CameraLocation;
-	const FVector CamFwd = Out.CameraRotation.Vector();
-
-	// --- 3. Draw the multi-LOD 3D grid ------------------------------------------------------
-	// GridSpacing <= 0 disables the grid entirely.
-	if (Config.GridSpacing > 0.f)
-	{
-		DrawWorldGrid(Canvas, ViewProj, CamLoc, CamFwd,
-			Config.GridSpacing, Config.GridExtent, Config.GridHeight, Config.MaxLabelDistance);
-	}
-
-	// --- 4. Collect labeled actors and lay out their text ----------------------------------
-	// MaxLabelDistance <= 0 disables actor labels entirely.
-	if (Config.MaxLabelDistance > 0.f)
-	{
-		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-		if (World)
-		{
-			// Collect candidates from the actor iterator. FActorEntry is intentionally a
-			// superset of BitmapAnnotation::FActorLabelCandidate: the renderer only needs
-			// what's drawn (text + screen pos + scale), while we also need Name/Class/
-			// WorldPos/Distance to populate the public FViewportLabel output. Keeping
-			// the rendering struct minimal lets it stay decoupled from FViewportLabel.
-			struct FActorEntry
-			{
-				FString Name;
-				FString DisplayLabel;
-				UClass* Class = nullptr;
-				FVector WorldPos = FVector::ZeroVector;
-				int32 ScreenX = 0;
-				int32 ScreenY = 0;
-				float Distance = 0.f;
-				int32 TextScale = 1;
-			};
-			TArray<FActorEntry> Entries;
-
-			for (TActorIterator<AActor> It(World); It; ++It)
-			{
-				AActor* Actor = *It;
-				if (!Actor || Actor->IsPendingKillPending() || Actor->IsHiddenEd())
-				{
-					continue;
-				}
-				if (Actor->HasAnyFlags(RF_Transient))
-				{
-					continue;
-				}
-
-				UClass* ActorClass = Actor->GetClass();
-
-				if (Config.ClassFilter && !ActorClass->IsChildOf(Config.ClassFilter))
-				{
-					continue;
-				}
-				if (IsManagementActor(Actor))
-				{
-					continue;
-				}
-
-				const FVector ActorLocation = Actor->GetActorLocation();
-				const float Distance = FVector::Dist(CamLoc, ActorLocation);
-				if (Distance > Config.MaxLabelDistance)
-				{
-					continue;
-				}
-
-				int32 ScreenX, ScreenY;
-				if (!ProjectWorldToScreen(ActorLocation, ViewProj, Size, ScreenX, ScreenY))
-				{
-					continue;
-				}
-				// Allow a small off-screen margin so partially-off labels can still anchor.
-				if (ScreenX < -100 || ScreenX >= Size.X + 100 || ScreenY < -50 || ScreenY >= Size.Y + 50)
-				{
-					continue;
-				}
-
-				// Preserve the canonical (level-unique) name as identity; the drawn label
-				// uses the friendlier GetActorLabel if available, but that isn't unique so
-				// we don't rely on it for reference.
-				const FString ActorName = Actor->GetName();
-				FString DisplayLabel = Actor->GetActorLabel();
-				if (DisplayLabel.IsEmpty())
-				{
-					DisplayLabel = ActorName;
-				}
-				if (DisplayLabel.Len() > 30)
-				{
-					DisplayLabel = DisplayLabel.Left(27) + TEXT("...");
-				}
-
-				const FString PosStr = FString::Printf(TEXT(" @(%d,%d,%d)"),
-					FMath::RoundToInt32(ActorLocation.X / 100.0),
-					FMath::RoundToInt32(ActorLocation.Y / 100.0),
-					FMath::RoundToInt32(ActorLocation.Z / 100.0));
-
-				FActorEntry Entry;
-				Entry.Name         = ActorName;
-				Entry.DisplayLabel = DisplayLabel + PosStr;
-				Entry.Class        = ActorClass;
-				Entry.WorldPos     = ActorLocation;
-				Entry.ScreenX      = ScreenX;
-				Entry.ScreenY      = ScreenY;
-				Entry.Distance     = Distance;
-				Entry.TextScale    = (Distance < 2000.f) ? 2 : 1;
-				Entries.Add(MoveTemp(Entry));
-			}
-
-			// Nearest actors get first dibs on label placement.
-			Entries.Sort([](const FActorEntry& A, const FActorEntry& B)
-			{
-				return A.Distance < B.Distance;
-			});
-
-			// Cap labels to keep the image readable and bound the layout work.
-			// Caller can override via Config.MaxLabels; <= 0 disables the cap.
-			if (Config.MaxLabels > 0 && Entries.Num() > Config.MaxLabels)
-			{
-				Entries.SetNum(Config.MaxLabels);
-			}
-
-			// Build candidate list for the rendering pass and emit public output entries.
-			TArray<FActorLabelCandidate> Candidates;
-			Candidates.Reserve(Entries.Num());
-			Out.LabeledActors.Reserve(Out.LabeledActors.Num() + Entries.Num());
-
-			for (const FActorEntry& Entry : Entries)
-			{
-				FActorLabelCandidate Cand;
-				Cand.DisplayLabel = Entry.DisplayLabel;
-				Cand.ScreenX      = Entry.ScreenX;
-				Cand.ScreenY      = Entry.ScreenY;
-				Cand.TextScale    = Entry.TextScale;
-				Candidates.Add(MoveTemp(Cand));
-
-				FViewportLabel OutLabel;
-				OutLabel.Name           = Entry.Name;
-				OutLabel.Label          = Entry.DisplayLabel;
-				OutLabel.Class          = Entry.Class;
-				OutLabel.ScreenPosition = FIntPoint(Entry.ScreenX, Entry.ScreenY);
-				OutLabel.WorldLocation  = Entry.WorldPos;
-				OutLabel.DistanceCm     = Entry.Distance;
-				Out.LabeledActors.Add(MoveTemp(OutLabel));
-			}
-
-			DrawActorLabels(Canvas, Candidates);
-		}
-	}
-
-	// --- 5. Encode result -------------------------------------------------------------------
-	if (!Out.Image.SetFromImageView(FImageView(Bitmap.GetData(), Size.X, Size.Y), bForceOpaque))
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode annotated viewport screenshot."));
-		return Out;
-	}
-
-	return Out;
-}
-
 
 void UEditorAppToolset::ShowNotification(const FString& Message, EEditorNotificationState State, float ExpireDuration)
 {
@@ -2113,4 +2060,57 @@ void UEditorAppToolset::SetEditorMode(const FString& ModeId)
 	}
 
 	ModeTools.ActivateMode(Mode, /*bToggle=*/false);
+}
+
+void UEditorAppToolset::ExitEditor(bool bDiscardUnsavedChanges)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+
+	if (!bDiscardUnsavedChanges)
+	{
+		TArray<UPackage*> DirtyPackages;
+		FEditorFileUtils::GetDirtyWorldPackages(DirtyPackages);
+		FEditorFileUtils::GetDirtyContentPackages(DirtyPackages);
+		if (!DirtyPackages.IsEmpty())
+		{
+			TArray<FString> Names;
+			for (const UPackage* Package : DirtyPackages)
+			{
+				Names.Add(Package->GetName());
+			}
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%d package(s) have unsaved changes, so the editor was not exited: %s. Save them or pass bDiscardUnsavedChanges."),
+				Names.Num(), *FString::Join(Names, TEXT(", "))));
+			return;
+		}
+	}
+
+	// Deferred so the tool call can return its result before the process goes away.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		[](float) -> bool
+		{
+			FPlatformMisc::RequestExit(/*Force=*/false, TEXT("UEditorAppToolset::ExitEditor"));
+			return false;
+		}));
+}
+
+TArray<FName> UEditorAppToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	if (Provider->IsRestricted() || Provider->GetGrantedRoles().Contains(TEXT("VKCreateUGC")))
+	{
+		// A restricted host, or any Valkyrie session, runs the game its own way (Fortnite's Valkyrie
+		// editor plays via PIC and disables PIE outright), so driving editor PIE underneath it does not
+		// produce a session the agent can reason about.
+		return {
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StartPIE),
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, StopPIE),
+			GET_FUNCTION_NAME_CHECKED(UEditorAppToolset, IsPIERunning)
+		};
+	}
+
+	return {};
 }

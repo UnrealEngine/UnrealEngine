@@ -5,10 +5,15 @@
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
+#include "ModelContextProtocolSettings.h"
+#include "ModelContextProtocolUE59.h" // UE59 (MCP-14)
 
 #include "AnalyticsEventAttribute.h"
+#include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "IAnalyticsProviderET.h"
+#include "Misc/CoreDelegates.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -40,7 +45,7 @@ namespace UE::ModelContextProtocol::Private
 					const int32 ParsedPort = FCString::Atoi(*Args[0]);
 					if (ParsedPort >= 1 && ParsedPort <= 65535)
 					{
-						Module->StartServer(static_cast<uint32>(ParsedPort));
+						Module->StartServer(static_cast<uint32>(ParsedPort), UE::ModelContextProtocol::GetServerUrlPath());
 					}
 					else
 					{
@@ -49,7 +54,7 @@ namespace UE::ModelContextProtocol::Private
 				}
 				else
 				{
-					Module->StartServer();
+					Module->StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
 				}
 			}
 		}),
@@ -147,6 +152,21 @@ void FModelContextProtocolModule::RefreshTools()
 	OnRefreshToolsDelegate.Broadcast();
 }
 
+TArray<FString> FModelContextProtocolModule::GatherInstructions() const
+{
+	TArray<FString> Instructions;
+	OnGatherInstructionsDelegate.Broadcast(Instructions);
+	if (const UModelContextProtocolProjectSettings* Settings = GetDefault<UModelContextProtocolProjectSettings>(); Settings && !Settings->Instructions.IsEmpty())
+	{
+		Instructions.Add(Settings->Instructions);
+	}
+	if (const UModelContextProtocolSettings* Settings = GetDefault<UModelContextProtocolSettings>(); Settings && !Settings->Instructions.IsEmpty())
+	{
+		Instructions.Add(Settings->Instructions);
+	}
+	return Instructions;
+}
+
 const TArray<TSharedRef<IModelContextProtocolResourceProvider>>& FModelContextProtocolModule::GetResourceProviders() const
 {
 	return ResourceProviders;
@@ -220,7 +240,7 @@ void FModelContextProtocolModule::StartServer(uint32 Port, const FString& UrlPat
 		Server = MakeUnique<FModelContextProtocolServer>();
 		OnRefreshToolsDelegateHandle = OnRefreshToolsDelegate.AddRaw(Server.Get(), &FModelContextProtocolServer::ScheduleToolsListChangedBroadcast);
 	}
-	Server->StartServer(Port, UrlPath);
+	Server->Start(Port, UrlPath);
 }
 
 void FModelContextProtocolModule::StopServer()
@@ -229,7 +249,7 @@ void FModelContextProtocolModule::StopServer()
 	{
 		OnRefreshToolsDelegate.Remove(OnRefreshToolsDelegateHandle);
 		OnRefreshToolsDelegateHandle.Reset();
-		Server->StopServer();
+		Server->Stop();
 		Server.Reset();
 	}
 }
@@ -238,11 +258,51 @@ void FModelContextProtocolModule::StartupModule()
 {
 	check(Tools.IsEmpty());
 	check(ResourceProviders.IsEmpty());
+
+	ToolsetRegistryAdapterManager.Initialize();
+
+	// Commandlets have no external startup flow and must still honor explicit command-line startup.
+	if (GetDefault<UModelContextProtocolSettings>()->bAutoStartServerExternallyManaged && !IsRunningCommandlet())
+	{
+		UE_LOGF(LogModelContextProtocol, Log, "MCP auto-start is externally managed; waiting for AutoStartServer().");
+		return;
+	}
+
+	if (GIsRunning)
+	{
+		AutoStartServer();
+	}
+	else
+	{
+		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FModelContextProtocolModule::AutoStartServer);
+	}
+}
+
+void FModelContextProtocolModule::AutoStartServer()
+{
+	if ((Server && Server->IsRunning()) || !UE::ModelContextProtocol::ShouldAutoStartServer())
+	{
+		return;
+	}
+
+	// UE59 (MCP-14): a server started by the editor default (not asked for) requires the bearer token.
+	UE::ModelContextProtocol::UE59::SetAutoStarting(true);
+	StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
+	UE::ModelContextProtocol::UE59::SetAutoStarting(false);
 }
 
 void FModelContextProtocolModule::ShutdownModule()
 {
+	if (PostEngineInitHandle.IsValid())
+	{
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		PostEngineInitHandle.Reset();
+	}
+
 	StopServer();
+
+	ToolsetRegistryAdapterManager.Shutdown();
+
 	Tools.Reset();
 	ResourceProviders.Reset();
 	{

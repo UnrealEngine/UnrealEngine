@@ -16,6 +16,47 @@
 
 namespace UE::ModelContextProtocol
 {
+	TSharedPtr<FJsonObject> GetToolInputJsonSchema(UFunction* Function, const FModelContextProtocolFunctionMetaData* FunctionMetaData)
+	{
+		// Build property filter — skip WorldContext param as we auto-set it, and skip return/out params
+		TOptional<TSet<FString>> SkipPropertyMemberPaths;
+		if (FunctionMetaData && !FunctionMetaData->WorldContext.IsEmpty())
+		{
+			SkipPropertyMemberPaths.Emplace();
+			SkipPropertyMemberPaths->Add(FunctionMetaData->WorldContext);
+		}
+
+		FJsonSchemaPropertyFilter PropertyFilter(
+			/*CheckFlags*/CPF_Parm | CPF_ConstParm,
+			/*SkipFlags*/CPF_ReturnParm | CPF_OutParm,
+			/*RequiredPropertyMemberPaths*/{},
+			SkipPropertyMemberPaths);
+
+		// Convert cookable metadata to engine format for schema generation
+		TOptional<FJsonSchemaEditorMetadata> CachedEditorMetadata;
+		if (FunctionMetaData)
+		{
+			CachedEditorMetadata = UE::ModelContextProtocol::ConvertToCachedEditorMetadata(*FunctionMetaData);
+		}
+
+		TSharedPtr<FJsonObject> SchemaResult = FJsonSchemaGenerator::UStructToJsonSchemaObject(
+			Function, PropertyFilter, CachedEditorMetadata.IsSet() ? &CachedEditorMetadata.GetValue() : nullptr);
+
+		// UStructToJsonSchemaObject returns JSON-RPC wrapper for UFunctions: {inputSchema, outputSchema}
+		// Extract inputSchema
+		TSharedPtr<FJsonObject> InputSchema;
+		if (SchemaResult.IsValid())
+		{
+			const TSharedPtr<FJsonObject>* InputSchemaField;
+			if (SchemaResult->TryGetObjectField(TEXT("inputSchema"), InputSchemaField))
+			{
+				InputSchema = *InputSchemaField;
+			}
+		}
+
+		return InputSchema;
+	}
+
 	EModelContextProtocolToolResultType GetToolResultType(FProperty* Property, const FModelContextProtocolFunctionMetaData* MetaData, TSharedPtr<FJsonObject>& OutSchema)
 	{
 		OutSchema.Reset();

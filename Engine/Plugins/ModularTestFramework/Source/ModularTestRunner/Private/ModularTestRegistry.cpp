@@ -1,0 +1,90 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ModularTestRegistry.h"
+
+#if WITH_MODULAR_TEST_RUNNER
+
+#include "ModularTest.h"
+#include "ModularTestLog.h"
+
+FModularTestRegistry& FModularTestRegistry::Get()
+{
+	static FModularTestRegistry Instance;
+	return Instance;
+}
+
+const TMap<FString, FModularTestRegistration>& FModularTestRegistry::GetAllRegistrations() const
+{
+	return Registrations;
+}
+
+void FModularTestRegistry::AddDiscoveredTest(const FString& PluginName, const FString& TestCompanion, TSubclassOf<UModularTest> TestClass)
+{
+	if (!TestClass)
+	{
+		return;
+	}
+
+	if (TestCompanion.IsEmpty())
+	{
+		UE_LOGF(LogModularTest, Error, "[ModularTestRegistry] AddDiscoveredTest called with empty TestCompanion for parent '%ls'; ignoring.", *PluginName);
+		return;
+	}
+
+	FModularTestRegistration& Registration = Registrations.FindOrAdd(PluginName);
+	Registration.PluginName = PluginName;
+
+	UClass* RawClass = TestClass.Get();
+	for (const FRegisteredTestClass& Existing : Registration.TestClasses)
+	{
+		if (Existing.TestClass.Get() == RawClass && Existing.TestCompanion == TestCompanion)
+		{
+			return;
+		}
+	}
+
+	FRegisteredTestClass NewEntry;
+	NewEntry.TestCompanion = TestCompanion;
+	NewEntry.TestClass = TStrongObjectPtr<UClass>(RawClass);
+	Registration.TestClasses.Add(MoveTemp(NewEntry));
+}
+
+const FModularTestRegistration* FModularTestRegistry::FindRegistration(const FString& PluginName) const
+{
+	return Registrations.Find(PluginName);
+}
+
+void FModularTestRegistry::Clear()
+{
+	Registrations.Empty();
+	PluginDependencies.Empty();
+	CompanionDependencies.Empty();
+}
+
+bool FModularTestRegistry::HasPythonFileChanged(const FString& PyFile, const FPythonFileFingerprint& Current) const
+{
+	const FPythonFileFingerprint* Prior = PythonFileFingerprints.Find(PyFile);
+	if (!Prior)
+	{
+		return true;
+	}
+
+	return *Prior != Current;
+}
+
+void FModularTestRegistry::RecordPythonFile(const FString& PyFile, const FPythonFileFingerprint& Current)
+{
+	PythonFileFingerprints.Add(PyFile, Current);
+}
+
+void FModularTestRegistry::ForgetPythonFile(const FString& PyFile)
+{
+	PythonFileFingerprints.Remove(PyFile);
+}
+
+void FModularTestRegistry::GetTrackedPythonFiles(TArray<FString>& OutFiles) const
+{
+	PythonFileFingerprints.GetKeys(OutFiles);
+}
+
+#endif // WITH_MODULAR_TEST_RUNNER

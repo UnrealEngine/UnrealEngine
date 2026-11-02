@@ -4,8 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "JsonObjectConverter.h"
+#include "JsonSchema/JsonSchemaGenerator.h"
+#include "Math/TwoVectors.h"
 #include "Misc/AutomationTest.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
+#include "UObject/StructOnScope.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -23,6 +27,46 @@
 // parked the new subobject under GetTransientPackage() and the inline-ownership contract
 // is broken.
 //
+namespace
+{
+	template <typename StructType>
+	TSharedRef<FJsonObject> ExportOmittingDefaults(
+		FAutomationTestBase& Test,
+		const StructType& Source,
+		const FJsonObjectConverter::CustomExportCallback* ExportCb = nullptr)
+	{
+		TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+		Test.TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(
+			StructType::StaticStruct(), &Source, Json, 0, 0, ExportCb,
+			EJsonObjectConversionFlags::OmitStructMemberDefaults));
+		return Json;
+	}
+
+	/** The object at Path below Root, or null. */
+	TSharedPtr<FJsonObject> FindObject(const TSharedPtr<FJsonObject>& Root, TArrayView<const TCHAR* const> Path)
+	{
+		TSharedPtr<FJsonObject> Current = Root;
+		for (const TCHAR* Field : Path)
+		{
+			const TSharedPtr<FJsonObject>* Child = nullptr;
+			if (!Current || !Current->TryGetObjectField(Field, Child))
+			{
+				return nullptr;
+			}
+			Current = *Child;
+		}
+		return Current;
+	}
+
+	/** Whether a schema object lists Name as required. */
+	bool IsRequired(const TSharedPtr<FJsonObject>& Schema, const TCHAR* Name)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Required = nullptr;
+		return Schema && Schema->TryGetArrayField(TEXT("required"), Required) &&
+			Required->ContainsByPredicate([Name](const TSharedPtr<FJsonValue>& Value) { return Value->AsString() == Name; });
+	}
+}
+
 BEGIN_DEFINE_SPEC(FJsonObjectConverterSpec,
 	"System.Engine.JsonUtilities.JsonObjectConverter",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -182,6 +226,66 @@ void FJsonObjectConverterSpec::Define()
 			TestEqual("Value for 'Bar'", Target.TestNameMap.FindRef(FName(TEXT("Bar"))), 200);
 		});
 
+		It("TMap<FTopLevelAssetPath, int32> round-trips with keys saved as strings", [this]()
+		{
+			const FTopLevelAssetPath PathA(TEXT("/Game/Foo"), TEXT("Alpha"));
+			const FTopLevelAssetPath PathB(TEXT("/Script/Engine"), TEXT("Beta"));
+
+			FJsonObjectConverterContainers Source;
+			Source.TestTopLevelAssetPathMap.Add(PathA, 100);
+			Source.TestTopLevelAssetPathMap.Add(PathB, 200);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			const TSharedPtr<FJsonObject>* MapJson = nullptr;
+			if (TestTrue("Map exported as object", Json->TryGetObjectField(TEXT("testTopLevelAssetPathMap"), MapJson)))
+			{
+				TestTrue("Key A is the path string", (*MapJson)->HasField(TEXT("/Game/Foo.Alpha")));
+				TestTrue("Key B is the path string", (*MapJson)->HasField(TEXT("/Script/Engine.Beta")));
+			}
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestEqual("Map size", Target.TestTopLevelAssetPathMap.Num(), 2))
+			{
+				return;
+			}
+			TestEqual("Value for PathA", Target.TestTopLevelAssetPathMap.FindRef(PathA), 100);
+			TestEqual("Value for PathB", Target.TestTopLevelAssetPathMap.FindRef(PathB), 200);
+		});
+
+		It("TMap<FSoftObjectPath, int32> round-trips with keys saved as strings", [this]()
+		{
+			const FSoftObjectPath PathA(TEXT("/Game/Foo.Alpha"));
+			const FSoftObjectPath PathB(TEXT("/Script/Engine.Beta:SubObject"));
+
+			FJsonObjectConverterContainers Source;
+			Source.TestSoftObjectPathMap.Add(PathA, 100);
+			Source.TestSoftObjectPathMap.Add(PathB, 200);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			const TSharedPtr<FJsonObject>* MapJson = nullptr;
+			if (TestTrue("Map exported as object", Json->TryGetObjectField(TEXT("testSoftObjectPathMap"), MapJson)))
+			{
+				TestTrue("Key A is the path string", (*MapJson)->HasField(TEXT("/Game/Foo.Alpha")));
+				TestTrue("Key B is the path string", (*MapJson)->HasField(TEXT("/Script/Engine.Beta:SubObject")));
+			}
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestEqual("Map size", Target.TestSoftObjectPathMap.Num(), 2))
+			{
+				return;
+			}
+			TestEqual("Value for PathA", Target.TestSoftObjectPathMap.FindRef(PathA), 100);
+			TestEqual("Value for PathB", Target.TestSoftObjectPathMap.FindRef(PathB), 200);
+		});
+
 		It("TOptional<int32> with a set value round-trips", [this]()
 		{
 			FJsonObjectConverterContainers Source;
@@ -209,6 +313,146 @@ void FJsonObjectConverterSpec::Define()
 			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
 
 			TestFalse("Unset optional is absent from JSON", Json->HasField(TEXT("testOptionalInt")));
+		});
+
+		It("TOptional<TArray<FString>> with values round-trips", [this]()
+		{
+			// An optional wrapping a container is detected via its wrapped value property, not
+			// the FOptionalProperty wrapper itself. Multiple elements pin that every element gets
+			// converted, not just the first.
+			FJsonObjectConverterContainers Source;
+			Source.TestOptionalStringArray = TArray<FString>{ TEXT("alpha"), TEXT("beta") };
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestTrue("Optional is set on target", Target.TestOptionalStringArray.IsSet()))
+			{
+				return;
+			}
+			TestTrue("Array matches Source", Target.TestOptionalStringArray.GetValue() == Source.TestOptionalStringArray.GetValue());
+		});
+
+		It("TOptional<TArray<FString>> explicitly set to empty round-trips as set", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			Source.TestOptionalStringArray = TArray<FString>{};
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestTrue("Optional is set on target", Target.TestOptionalStringArray.IsSet()))
+			{
+				return;
+			}
+			TestEqual("Array is empty", Target.TestOptionalStringArray.GetValue().Num(), 0);
+		});
+
+		It("TOptional<TArray<FString>> left unset is omitted from JSON", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			// TestOptionalStringArray left unset.
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			TestFalse("Unset optional is absent from JSON", Json->HasField(TEXT("testOptionalStringArray")));
+
+			FJsonObjectConverterContainers Target;
+			Target.TestOptionalStringArray = TArray<FString>{ TEXT("preset") }; // pre-populate so we can confirm import leaves it untouched
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+			TestTrue("Missing field leaves the existing value untouched", Target.TestOptionalStringArray.IsSet());
+		});
+
+		It("TOptional<TArray<FString>> explicit JSON null clears a previously-set value", [this]()
+		{
+			// JsonObjectToUStruct skips null fields entirely, so this calls JsonValueToUProperty
+			// directly to reach the null-vs-array dispatch.
+			FProperty* Property = FJsonObjectConverterContainers::StaticStruct()->FindPropertyByName(TEXT("TestOptionalStringArray"));
+			if (!TestNotNull("Property found", Property))
+			{
+				return;
+			}
+
+			FJsonObjectConverterContainers Target;
+			Target.TestOptionalStringArray = TArray<FString>{ TEXT("preset") }; // pre-populate so we can confirm null clears it
+			void* ValuePtr = Property->ContainerPtrToValuePtr<void>(&Target);
+
+			TestTrue("Import", FJsonObjectConverter::JsonValueToUProperty(MakeShared<FJsonValueNull>(), Property, ValuePtr));
+			TestFalse("Explicit null unsets the optional", Target.TestOptionalStringArray.IsSet());
+		});
+
+		It("TOptional<TSet<FString>> with values round-trips", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			Source.TestOptionalStringSet = TSet<FString>{ TEXT("alpha"), TEXT("beta") };
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestTrue("Optional is set on target", Target.TestOptionalStringSet.IsSet()))
+			{
+				return;
+			}
+			if (!TestEqual("Set size", Target.TestOptionalStringSet.GetValue().Num(), 2))
+			{
+				return;
+			}
+			TestTrue("Contains alpha", Target.TestOptionalStringSet.GetValue().Contains(TEXT("alpha")));
+			TestTrue("Contains beta", Target.TestOptionalStringSet.GetValue().Contains(TEXT("beta")));
+		});
+
+		It("TOptional<TSet<FString>> explicit JSON null clears a previously-set value", [this]()
+		{
+			// See the TOptional<TArray<FString>> null test above for why this goes through
+			// JsonValueToUProperty directly rather than JsonObjectToUStruct.
+			FProperty* Property = FJsonObjectConverterContainers::StaticStruct()->FindPropertyByName(TEXT("TestOptionalStringSet"));
+			if (!TestNotNull("Property found", Property))
+			{
+				return;
+			}
+
+			FJsonObjectConverterContainers Target;
+			Target.TestOptionalStringSet = TSet<FString>{ TEXT("preset") }; // pre-populate so we can confirm null clears it
+			void* ValuePtr = Property->ContainerPtrToValuePtr<void>(&Target);
+
+			TestTrue("Import", FJsonObjectConverter::JsonValueToUProperty(MakeShared<FJsonValueNull>(), Property, ValuePtr));
+			TestFalse("Explicit null unsets the optional", Target.TestOptionalStringSet.IsSet());
+		});
+
+		It("TOptional<TMap<FString, int32>> with values round-trips", [this]()
+		{
+			// A map's JSON representation is an object, never a JSON array, so it was never routed
+			// through the array/set dispatch that TOptional<TArray>/TOptional<TSet> hit. This pins
+			// that the already-correct behavior stays correct.
+			FJsonObjectConverterContainers Source;
+			Source.TestOptionalStringMap = TMap<FString, int32>{ { TEXT("one"), 1 }, { TEXT("two"), 2 } };
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestTrue("Optional is set on target", Target.TestOptionalStringMap.IsSet()))
+			{
+				return;
+			}
+			if (!TestEqual("Map size", Target.TestOptionalStringMap.GetValue().Num(), 2))
+			{
+				return;
+			}
+			TestEqual("Value for 'one'", Target.TestOptionalStringMap.GetValue().FindRef(TEXT("one")), 1);
+			TestEqual("Value for 'two'", Target.TestOptionalStringMap.GetValue().FindRef(TEXT("two")), 2);
 		});
 	});
 
@@ -261,6 +505,125 @@ void FJsonObjectConverterSpec::Define()
 			TestEqual("Value preserved", TargetPayload.Value, 99);
 			TestEqual("Tag preserved", TargetPayload.Tag, FString(TEXT("payload")));
 		});
+
+		It("Import of another _structType replaces a held struct with that type, from its defaults", [this]()
+		{
+			FJsonObjectConverterInstancedStructHolder Target;
+			Target.Instance.InitializeAs<FJsonObjectConverterInstancedPayload>();
+			Target.Instance.GetMutable<FJsonObjectConverterInstancedPayload>().Value = 5;
+
+			TSharedRef<FJsonObject> Instance = MakeShared<FJsonObject>();
+			Instance->SetStringField(TEXT("_structType"), FJsonObjectConverterOtherInstancedPayload::StaticStruct()->GetPathName());
+			Instance->SetStringField(TEXT("label"), TEXT("swapped"));
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("instance"), Instance);
+
+			// UE59 compat (R5 P9): re-typing a held struct is opt-in (StrictImport) in 5.9.
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target,
+				0, 0, false, nullptr, nullptr, nullptr, EJsonObjectImportFlags::StrictImport));
+			if (!TestTrue("Holds the named type", Target.Instance.GetScriptStruct() == FJsonObjectConverterOtherInstancedPayload::StaticStruct()))
+			{
+				return;
+			}
+			const FJsonObjectConverterOtherInstancedPayload& Swapped = Target.Instance.Get<FJsonObjectConverterOtherInstancedPayload>();
+			TestEqual("Field from the JSON", Swapped.Label, FString(TEXT("swapped")));
+			TestEqual("Field the JSON leaves out keeps the new type's default", Swapped.Count, 7);
+		});
+
+		It("Without StrictImport a _structType naming another type leaves a held struct and its data, as in 5.8", [this]()
+		{
+			FJsonObjectConverterInstancedStructHolder Target;
+			Target.Instance.InitializeAs<FJsonObjectConverterInstancedPayload>();
+			Target.Instance.GetMutable<FJsonObjectConverterInstancedPayload>().Value = 5;
+
+			TSharedRef<FJsonObject> Instance = MakeShared<FJsonObject>();
+			Instance->SetStringField(TEXT("_structType"), FJsonObjectConverterOtherInstancedPayload::StaticStruct()->GetPathName());
+			Instance->SetStringField(TEXT("tag"), TEXT("applied"));
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("instance"), Instance);
+
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target));
+			if (!TestTrue("Keeps the held type", Target.Instance.GetScriptStruct() == FJsonObjectConverterInstancedPayload::StaticStruct()))
+			{
+				return;
+			}
+			const FJsonObjectConverterInstancedPayload& Payload = Target.Instance.Get<FJsonObjectConverterInstancedPayload>();
+			TestEqual("Field from the JSON applied to the held type", Payload.Tag, FString(TEXT("applied")));
+			TestEqual("Held data kept", Payload.Value, 5);
+
+			// An unknown type is ignored for a held struct too (5.8 read _structType only for an empty instance).
+			Instance->SetStringField(TEXT("_structType"), TEXT("/Script/NoSuchModule.NoSuchStruct"));
+			TestTrue("Unknown type ignored", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target));
+			TestTrue("Still the held type", Target.Instance.GetScriptStruct() == FJsonObjectConverterInstancedPayload::StaticStruct());
+		});
+
+		It("Import naming the held _structType keeps the fields the JSON leaves out", [this]()
+		{
+			FJsonObjectConverterInstancedStructHolder Target;
+			Target.Instance.InitializeAs<FJsonObjectConverterInstancedPayload>();
+			Target.Instance.GetMutable<FJsonObjectConverterInstancedPayload>().Value = 5;
+
+			TSharedRef<FJsonObject> Instance = MakeShared<FJsonObject>();
+			Instance->SetStringField(TEXT("_structType"), FJsonObjectConverterInstancedPayload::StaticStruct()->GetPathName());
+			Instance->SetStringField(TEXT("tag"), TEXT("kept"));
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("instance"), Instance);
+
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target));
+			const FJsonObjectConverterInstancedPayload& Payload = Target.Instance.Get<FJsonObjectConverterInstancedPayload>();
+			TestEqual("Field from the JSON", Payload.Tag, FString(TEXT("kept")));
+			TestEqual("Field the JSON leaves out", Payload.Value, 5);
+		});
+
+		It("Import of a _structType outside a TInstancedStruct's base fails and leaves the held struct", [this]()
+		{
+			FJsonObjectConverterTypedInstancedStructHolder Target;
+			Target.Typed.InitializeAs<FJsonObjectConverterInstancedDerived>();
+
+			TSharedRef<FJsonObject> Typed = MakeShared<FJsonObject>();
+			Typed->SetStringField(TEXT("_structType"), FJsonObjectConverterInstancedPayload::StaticStruct()->GetPathName());
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("typed"), Typed);
+
+			AddExpectedError(TEXT("is not a"), EAutomationExpectedErrorFlags::Contains, 0);
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			FText FailReason;
+			TestFalse("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target,
+				0, 0, false, &FailReason, nullptr, nullptr, EJsonObjectImportFlags::StrictImport)); // UE59 compat (R5 P9)
+			TestTrue(FString::Printf(TEXT("Reason names the base: %s"), *FailReason.ToString()),
+				FailReason.ToString().Contains(FJsonObjectConverterInstancedBase::StaticStruct()->GetAuthoredName()));
+			TestTrue("Held struct unchanged", Target.Typed.GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
+		});
+
+		It("Import of a _structType derived from a TInstancedStruct's base switches to it, in an array element too", [this]()
+		{
+			FJsonObjectConverterTypedInstancedStructHolder Target;
+			Target.Typed.InitializeAs<FJsonObjectConverterInstancedBase>();
+
+			TSharedRef<FJsonObject> Derived = MakeShared<FJsonObject>();
+			Derived->SetStringField(TEXT("_structType"), FJsonObjectConverterInstancedDerived::StaticStruct()->GetPathName());
+			Derived->SetStringField(TEXT("extra"), TEXT("more"));
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("typed"), Derived);
+			Json->SetArrayField(TEXT("typedArray"), { MakeShared<FJsonValueObject>(Derived) });
+
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target,
+				0, 0, false, nullptr, nullptr, nullptr, EJsonObjectImportFlags::StrictImport)); // UE59 compat (R5 P9)
+			TestTrue("Holds the derived type",Target.Typed.GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
+			TestEqual("Derived field", Target.Typed.Get<FJsonObjectConverterInstancedDerived>().Extra, FString(TEXT("more")));
+			TestTrue("Element holds the derived type", Target.TypedArray.Num() == 1
+				&& Target.TypedArray[0].GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
+
+			TSharedRef<FJsonObject> Outside = MakeShared<FJsonObject>();
+			Outside->SetStringField(TEXT("_structType"), FJsonObjectConverterInstancedPayload::StaticStruct()->GetPathName());
+			TSharedRef<FJsonObject> ElementJson = MakeShared<FJsonObject>();
+			ElementJson->SetArrayField(TEXT("typedArray"), { MakeShared<FJsonValueObject>(Outside) });
+			AddExpectedError(TEXT("is not a"), EAutomationExpectedErrorFlags::Contains, 0);
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			TestFalse("An element outside the base fails", FJsonObjectConverter::JsonObjectToUStruct(ElementJson,
+				FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target,
+				0, 0, false, nullptr, nullptr, nullptr, EJsonObjectImportFlags::StrictImport)); // UE59 compat (R5 P9)
+		});
 	});
 
 	Describe("FInstancedPropertyBag", [this]()
@@ -271,7 +634,8 @@ void FJsonObjectConverterSpec::Define()
 		//      because the bag's UPropertyBag composition isn't designed to be reconstructed from JSON.
 		//   2) Import requires the target bag to be PRE-INITIALIZED with a UPropertyBag. There is no
 		//      discriminator to read, so an invalid bag has no schema for the converter to map JSON
-		//      fields into and the per-property import returns false. Note that the converter does NOT
+		//      fields into and the per-property import returns false, unless the JSON object is empty
+		//      as the invalid bag's own export is. Note that the converter does NOT
 		//      check the bag's schema against the JSON: missing JSON fields leave bag values untouched
 		//      and extra JSON fields are silently ignored, same as for any other UStruct import.
 
@@ -445,6 +809,16 @@ void FJsonObjectConverterSpec::Define()
 			FJsonObjectConverterPropertyBag Target;
 			TestFalse("Import fails", FJsonObjectConverter::JsonObjectToUStruct(Root, FJsonObjectConverterPropertyBag::StaticStruct(), &Target));
 			TestFalse("Target bag is still invalid", Target.Bag.IsValid());
+		});
+
+		It("Import of an empty object into a bag with no schema succeeds and leaves it empty", [this]()
+		{
+			TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetObjectField(TEXT("bag"), MakeShared<FJsonObject>());
+
+			FJsonObjectConverterPropertyBag Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Root, FJsonObjectConverterPropertyBag::StaticStruct(), &Target));
+			TestFalse("Target bag is still empty", Target.Bag.IsValid());
 		});
 
 		It("Missing JSON field for a bag property leaves the existing bag value untouched", [this]()
@@ -1073,6 +1447,990 @@ void FJsonObjectConverterSpec::Define()
 			TestEqual("Target class path matches source", Target.TestSoftClassPath.ToString(), ExpectedPath);
 		});
 	});
+
+	Describe("Import diagnostics (OutDiagnostics)", [this]()
+	{
+		// FJsonObjectConverter can collect structured diagnostics into an optional out-array without
+		// changing what it imports: unmatched JSON keys and scalar type mismatches are reported while
+		// the destination is still written exactly as before. A null sink (the default) is covered by
+		// every other test in this spec.
+		It("Collects no diagnostics for a fully-valid import", [this]()
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("testInt32"), 7);
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics));
+
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+			TestEqual("Value applied", Target.TestInt32, 7);
+		});
+
+		It("Emits an UnmatchedKey diagnostic for a JSON key with no FProperty", [this]()
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("testInt32"), 7);
+			Json->SetStringField(TEXT("bogusKey"), TEXT("x"));
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics);
+
+			int32 UnmatchedCount = 0;
+			FString FoundKey;
+			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+			{
+				if (Diagnostic.Kind == EJsonImportDiagnosticKind::UnmatchedKey)
+				{
+					++UnmatchedCount;
+					FoundKey = Diagnostic.JsonKey;
+				}
+			}
+			TestEqual("One unmatched key", UnmatchedCount, 1);
+			TestEqual("The unmatched key", FoundKey, FString(TEXT("bogusKey")));
+			TestEqual("Matched value still applied", Target.TestInt32, 7);
+		});
+
+		It("Skips reserved underscore keys when collecting unmatched keys", [this]()
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("testInt32"), 7);
+			Json->SetStringField(TEXT("_structType"), TEXT("/Script/Whatever"));
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics);
+
+			TestEqual("Reserved key produces no diagnostic", Diagnostics.Num(), 0);
+		});
+
+		It("Emits a TypeMismatch diagnostic when a scalar is given the wrong JSON type", [this]()
+		{
+			// A bool given an object: AsBool() logs and returns the default (unchanged behavior); the
+			// new diagnostic is layered on top.
+			AddExpectedError(TEXT("used as a"), EAutomationExpectedErrorFlags::Contains, 0);
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("testBool"), MakeShared<FJsonObject>());
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics);
+
+			int32 TypeMismatchCount = 0;
+			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+			{
+				if (Diagnostic.Kind == EJsonImportDiagnosticKind::TypeMismatch)
+				{
+					++TypeMismatchCount;
+				}
+			}
+			TestEqual("One type mismatch", TypeMismatchCount, 1);
+		});
+
+		It("Does not flag an accepted coercion (numeric string to int)", [this]()
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetStringField(TEXT("testInt32"), TEXT("42"));
+
+			FJsonObjectConverterPrimitives Target;
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterPrimitives::StaticStruct(), &Target, 0, 0, false, nullptr, nullptr, &Diagnostics);
+
+			TestEqual("No diagnostics", Diagnostics.Num(), 0);
+			TestEqual("String parsed to int", Target.TestInt32, 42);
+		});
+	});
+
+	Describe("String import into integer and bool properties", [this]()
+	{
+		// Imports {"<Field>": "<Text>"} into Target. Returns the converter's result and reports how many
+		// TypeMismatch diagnostics it collected and the fail reason it set.
+		// UE59 compat (R5 P6/P7): UE6's strict parse is opt-in in 5.9, so these cases pass StrictImport; the
+		// "without StrictImport" cases below check 5.8's lenient results.
+		auto ImportString = [](const TCHAR* Field, const TCHAR* Text, FJsonObjectConverterStrictScalars& Target, int32& OutMismatches, FText& OutFailReason,
+			EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::StrictImport)
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetStringField(Field, Text);
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			const bool bImported = FJsonObjectConverter::JsonObjectToUStruct(
+				Json, FJsonObjectConverterStrictScalars::StaticStruct(), &Target, 0, 0, false, &OutFailReason, nullptr, &Diagnostics, ImportFlags);
+			OutMismatches = 0;
+			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+			{
+				if (Diagnostic.Kind == EJsonImportDiagnosticKind::TypeMismatch)
+				{
+					++OutMismatches;
+				}
+			}
+			return bImported;
+		};
+
+		// Every rejection logs from the scalar branch and again from the struct loop.
+		auto ExpectRejectionLogs = [this]()
+		{
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+		};
+
+		It("Accepts a decimal string with an optional sign and surrounding whitespace", [this, ImportString]()
+		{
+			FJsonObjectConverterStrictScalars Target;
+			int32 Mismatches = 0;
+			FText FailReason;
+			TestTrue("\"42\"", ImportString(TEXT("testInt32"), TEXT("42"), Target, Mismatches, FailReason));
+			TestEqual("\"42\" value", Target.TestInt32, 42);
+			TestTrue("\" 5 \"", ImportString(TEXT("testInt32"), TEXT(" 5 "), Target, Mismatches, FailReason));
+			TestEqual("\" 5 \" value", Target.TestInt32, 5);
+			TestTrue("\"+7\"", ImportString(TEXT("testInt32"), TEXT("+7"), Target, Mismatches, FailReason));
+			TestEqual("\"+7\" value", Target.TestInt32, 7);
+			TestTrue("\"-7\"", ImportString(TEXT("testInt32"), TEXT("-7"), Target, Mismatches, FailReason));
+			TestEqual("\"-7\" value", Target.TestInt32, -7);
+			TestTrue("\"010\" is decimal", ImportString(TEXT("testInt32"), TEXT("010"), Target, Mismatches, FailReason));
+			TestEqual("\"010\" value", Target.TestInt32, 10);
+			TestEqual("No mismatch", Mismatches, 0);
+		});
+
+		It("Accepts the full unsigned range for a uint64 and the full signed range for an int64", [this, ImportString]()
+		{
+			FJsonObjectConverterStrictScalars Target;
+			int32 Mismatches = 0;
+			FText FailReason;
+			TestTrue("Above INT64_MAX into uint64", ImportString(TEXT("testUInt64"), TEXT("18446744073709551615"), Target, Mismatches, FailReason));
+			TestTrue("uint64 value", Target.TestUInt64 == MAX_uint64);
+			TestTrue("INT64_MIN into int64", ImportString(TEXT("testInt64"), TEXT("-9223372036854775808"), Target, Mismatches, FailReason));
+			TestTrue("int64 value", Target.TestInt64 == MIN_int64);
+			TestEqual("No mismatch", Mismatches, 0);
+		});
+
+		It("Rejects text that is not a whole decimal number and leaves the property untouched", [this, ImportString, ExpectRejectionLogs]()
+		{
+			ExpectRejectionLogs();
+			const TCHAR* Rejected[] = { TEXT("lots"), TEXT(""), TEXT(" "), TEXT("-"), TEXT("+"), TEXT("0x10"), TEXT("1.5"), TEXT("5 apples"), TEXT("Alpha") };
+			for (const TCHAR* Text : Rejected)
+			{
+				FJsonObjectConverterStrictScalars Target;
+				Target.TestInt32 = 99;
+				int32 Mismatches = 0;
+				FText FailReason;
+				TestFalse(FString::Printf(TEXT("\"%s\" rejected"), Text), ImportString(TEXT("testInt32"), Text, Target, Mismatches, FailReason));
+				TestEqual(FString::Printf(TEXT("\"%s\" leaves the value"), Text), Target.TestInt32, 99);
+				TestEqual(FString::Printf(TEXT("\"%s\" one mismatch"), Text), Mismatches, 1);
+				TestFalse(FString::Printf(TEXT("\"%s\" fail reason set"), Text), FailReason.IsEmpty());
+			}
+		});
+
+		It("Rejects a number the property cannot hold", [this, ImportString, ExpectRejectionLogs]()
+		{
+			ExpectRejectionLogs();
+			FJsonObjectConverterStrictScalars Target;
+			Target.TestUInt8 = 9;
+			Target.TestInt8 = 9;
+			Target.TestUInt64 = 9;
+			Target.TestInt64 = 9;
+			int32 Mismatches = 0;
+			FText FailReason;
+			TestFalse("\"300\" into uint8", ImportString(TEXT("testUInt8"), TEXT("300"), Target, Mismatches, FailReason));
+			TestEqual("uint8 untouched", (int32)Target.TestUInt8, 9);
+			TestFalse("\"-1\" into uint8", ImportString(TEXT("testUInt8"), TEXT("-1"), Target, Mismatches, FailReason));
+			TestEqual("uint8 untouched by -1", (int32)Target.TestUInt8, 9);
+			TestFalse("\"128\" into int8", ImportString(TEXT("testInt8"), TEXT("128"), Target, Mismatches, FailReason));
+			TestEqual("int8 untouched", (int32)Target.TestInt8, 9);
+			TestFalse("\"-1\" into uint64", ImportString(TEXT("testUInt64"), TEXT("-1"), Target, Mismatches, FailReason));
+			TestTrue("uint64 untouched", Target.TestUInt64 == 9);
+			TestFalse("Above UINT64_MAX into uint64", ImportString(TEXT("testUInt64"), TEXT("99999999999999999999"), Target, Mismatches, FailReason));
+			TestTrue("uint64 untouched by overflow", Target.TestUInt64 == 9);
+			TestFalse("Above INT64_MAX into int64", ImportString(TEXT("testInt64"), TEXT("9223372036854775808"), Target, Mismatches, FailReason));
+			TestTrue("int64 untouched", Target.TestInt64 == 9);
+			TestEqual("Last rejection reported one mismatch", Mismatches, 1);
+		});
+
+		It("Accepts the bool words and integers FString::ToBool recognizes, case-insensitive", [this, ImportString]()
+		{
+			// Same answers ToBool gives for these: the word spellings, and anything its Atoi reads as non-zero,
+			// which is why "1.5" counts as true here while the integer branch refuses it.
+			FJsonObjectConverterStrictScalars Target;
+			int32 Mismatches = 0;
+			FText FailReason;
+			const TCHAR* TrueSpellings[] = { TEXT("true"), TEXT("TRUE"), TEXT("Yes"), TEXT("on"), TEXT("1"), TEXT("2"), TEXT("-1"), TEXT("1.5"), TEXT(" true ") };
+			for (const TCHAR* Text : TrueSpellings)
+			{
+				Target.TestBool = false;
+				TestTrue(FString::Printf(TEXT("\"%s\" accepted"), Text), ImportString(TEXT("testBool"), Text, Target, Mismatches, FailReason));
+				TestTrue(FString::Printf(TEXT("\"%s\" is true"), Text), Target.TestBool);
+			}
+			const TCHAR* FalseSpellings[] = { TEXT("false"), TEXT("False"), TEXT("no"), TEXT("OFF"), TEXT("0"), TEXT(" 0 ") };
+			for (const TCHAR* Text : FalseSpellings)
+			{
+				Target.TestBool = true;
+				TestTrue(FString::Printf(TEXT("\"%s\" accepted"), Text), ImportString(TEXT("testBool"), Text, Target, Mismatches, FailReason));
+				TestFalse(FString::Printf(TEXT("\"%s\" is false"), Text), Target.TestBool);
+			}
+			TestEqual("No mismatch", Mismatches, 0);
+		});
+
+		It("Rejects bool text ToBool could not parse and leaves the property untouched", [this, ImportString, ExpectRejectionLogs]()
+		{
+			// ToBool answered false to all of these; they are the bool counterpart of "lots" into an int. Only a
+			// plain "0" is kept as a false integer, so "000" and "-0" fall in here too.
+			ExpectRejectionLogs();
+			const TCHAR* Rejected[] = { TEXT("maybe"), TEXT("true x"), TEXT(""), TEXT("0.5"), TEXT("000"), TEXT("-0"), TEXT("yes please") };
+			for (const TCHAR* Text : Rejected)
+			{
+				FJsonObjectConverterStrictScalars Target;
+				Target.TestBool = true;
+				int32 Mismatches = 0;
+				FText FailReason;
+				TestFalse(FString::Printf(TEXT("\"%s\" rejected"), Text), ImportString(TEXT("testBool"), Text, Target, Mismatches, FailReason));
+				TestTrue(FString::Printf(TEXT("\"%s\" leaves the value"), Text), Target.TestBool);
+				TestEqual(FString::Printf(TEXT("\"%s\" one mismatch"), Text), Mismatches, 1);
+				TestFalse(FString::Printf(TEXT("\"%s\" fail reason set"), Text), FailReason.IsEmpty());
+			}
+		});
+
+		// UE59 compat (R5 P6/P7): without StrictImport the import gives 5.8's results (FCString::Atoi64, FString::ToBool)
+		// and reports the text UE6 would refuse as one TypeMismatch.
+		It("Without StrictImport imports integer text as 5.8 did, with a mismatch for text that is not a whole number", [this, ImportString]()
+		{
+			struct FCase { const TCHAR* Text; int32 Expected; int32 Mismatches; };
+			const FCase Cases[] = { { TEXT("12"), 12, 0 }, { TEXT(" 7 "), 7, 0 }, { TEXT("12.0"), 12, 1 }, { TEXT("5 apples"), 5, 1 },
+				{ TEXT(""), 0, 1 }, { TEXT("lots"), 0, 1 } };
+			for (const FCase& Case : Cases)
+			{
+				FJsonObjectConverterStrictScalars Target;
+				Target.TestInt32 = 99;
+				int32 Mismatches = 0;
+				FText FailReason;
+				TestTrue(FString::Printf(TEXT("\"%s\" accepted"), Case.Text), ImportString(TEXT("testInt32"), Case.Text, Target, Mismatches, FailReason, EJsonObjectImportFlags::None));
+				TestEqual(FString::Printf(TEXT("\"%s\" value"), Case.Text), Target.TestInt32, Case.Expected);
+				TestEqual(FString::Printf(TEXT("\"%s\" mismatches"), Case.Text), Mismatches, Case.Mismatches);
+				TestTrue(FString::Printf(TEXT("\"%s\" no fail reason"), Case.Text), FailReason.IsEmpty());
+			}
+			FJsonObjectConverterStrictScalars Target;
+			int32 Mismatches = 0;
+			FText FailReason;
+			TestTrue("\"300\" into uint8 accepted", ImportString(TEXT("testUInt8"), TEXT("300"), Target, Mismatches, FailReason, EJsonObjectImportFlags::None));
+			TestEqual("\"300\" truncates as in 5.8", (int32)Target.TestUInt8, 300 & 0xFF);
+		});
+
+		It("Without StrictImport imports bool text as 5.8 did, with a mismatch for text that is not a bool word", [this, ImportString]()
+		{
+			struct FCase { const TCHAR* Text; bool bExpected; int32 Mismatches; };
+			const FCase Cases[] = { { TEXT("true"), true, 0 }, { TEXT("Yes"), true, 0 }, { TEXT("no"), false, 0 }, { TEXT("0"), false, 0 },
+				{ TEXT("maybe"), false, 1 }, { TEXT(""), false, 1 }, { TEXT("yes please"), false, 1 } };
+			for (const FCase& Case : Cases)
+			{
+				FJsonObjectConverterStrictScalars Target;
+				Target.TestBool = !Case.bExpected;
+				int32 Mismatches = 0;
+				FText FailReason;
+				TestTrue(FString::Printf(TEXT("\"%s\" accepted"), Case.Text), ImportString(TEXT("testBool"), Case.Text, Target, Mismatches, FailReason, EJsonObjectImportFlags::None));
+				TestEqual(FString::Printf(TEXT("\"%s\" value"), Case.Text), Target.TestBool, Case.bExpected);
+				TestEqual(FString::Printf(TEXT("\"%s\" mismatches"), Case.Text), Mismatches, Case.Mismatches);
+			}
+		});
+	});
+
+	//
+	// EJsonObjectConversionFlags::OmitStructMemberDefaults
+	//
+	// Omitting a member must be equivalent to the schema's "default" for it, so these tests also
+	// check the data against what JsonSchemaGenerator advertises.
+	//
+	Describe("OmitStructMemberDefaults", [this]()
+	{
+		It("Without the flag every member is exported", [this]()
+		{
+			const FJsonObjectConverterDefaultsOuter Source;
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterDefaultsOuter::StaticStruct(), &Source, Json));
+
+			TestTrue("testCount present", Json->HasField(TEXT("testCount")));
+			TestTrue("testLabel present", Json->HasField(TEXT("testLabel")));
+			TestTrue("testInner present", Json->HasField(TEXT("testInner")));
+			TestTrue("testInnerArray present", Json->HasField(TEXT("testInnerArray")));
+		});
+
+		It("A default-constructed struct exports as an empty object", [this]()
+		{
+			TestEqual("No members", ExportOmittingDefaults(*this, FJsonObjectConverterDefaultsOuter())->Values.Num(), 0);
+		});
+
+		It("Only members that differ from the default are exported", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestCount = 6;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			TestEqual("One member", Json->Values.Num(), 1);
+			int32 Count = 0;
+			TestTrue("testCount present", Json->TryGetNumberField(TEXT("testCount"), Count));
+			TestEqual("testCount", Count, 6);
+		});
+
+		It("A member set to zero is exported because its default is non-zero", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestCount = 0;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			int32 Count = -1;
+			TestTrue("testCount present", Json->TryGetNumberField(TEXT("testCount"), Count));
+			TestEqual("testCount", Count, 0);
+		});
+
+		It("A member explicitly set to its default is omitted", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestCount = 5;
+			Source.TestLabel = TEXT("Default");
+
+			TestEqual("No members", ExportOmittingDefaults(*this, Source)->Values.Num(), 0);
+		});
+
+		It("A nested struct exports only its members that differ", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestInner.TestA = 9;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			TestEqual("Only the nested struct", Json->Values.Num(), 1);
+			const TSharedPtr<FJsonObject>* Inner = nullptr;
+			TestTrue("testInner present", Json->TryGetObjectField(TEXT("testInner"), Inner));
+			if (Inner)
+			{
+				TestEqual("Only testA", (*Inner)->Values.Num(), 1);
+				int32 A = 0;
+				TestTrue("testA present", (*Inner)->TryGetNumberField(TEXT("testA"), A));
+				TestEqual("testA", A, 9);
+			}
+		});
+
+		It("Struct elements of an array are pruned individually", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestInnerArray.AddDefaulted();
+			Source.TestInnerArray[0].TestA = 9;
+			Source.TestInnerArray.AddDefaulted();
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
+			TestTrue("testInnerArray present", Json->TryGetArrayField(TEXT("testInnerArray"), Array));
+			if (Array && TestEqual("Both elements kept", Array->Num(), 2))
+			{
+				const TSharedPtr<FJsonObject> First = (*Array)[0]->AsObject();
+				TestTrue("First is an object", First.IsValid());
+				if (First)
+				{
+					TestEqual("First has only testA", First->Values.Num(), 1);
+				}
+				const TSharedPtr<FJsonObject> Second = (*Array)[1]->AsObject();
+				TestTrue("Second is an object", Second.IsValid());
+				if (Second)
+				{
+					TestEqual("Second is empty", Second->Values.Num(), 0);
+				}
+			}
+		});
+
+		It("A set optional is exported even when its value is zero", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestOptionalInt = 0;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			int32 Value = -1;
+			TestTrue("testOptionalInt present", Json->TryGetNumberField(TEXT("testOptionalInt"), Value));
+			TestEqual("testOptionalInt", Value, 0);
+		});
+
+		It("Importing the pruned JSON onto a default-constructed struct restores the source", [this]()
+		{
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestCount = 6;
+			Source.TestInner.TestB = 7;
+			Source.TestInnerArray.AddDefaulted();
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			FJsonObjectConverterDefaultsOuter Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOuter::StaticStruct(), &Target));
+			TestEqual("TestCount", Target.TestCount, 6);
+			TestEqual("TestLabel is the default", Target.TestLabel, FString(TEXT("Default")));
+			TestEqual("TestInner.TestA is the default", Target.TestInner.TestA, 1);
+			TestEqual("TestInner.TestB", Target.TestInner.TestB, 7);
+			if (TestEqual("TestInnerArray", Target.TestInnerArray.Num(), 1))
+			{
+				TestEqual("Element TestA is the default", Target.TestInnerArray[0].TestA, 1);
+			}
+		});
+
+		It("Defaults are derived through the export callback", [this]()
+		{
+			// An export callback that respells strings: a default must be respelled the same way to compare equal.
+			FJsonObjectConverter::CustomExportCallback ExportCb;
+			ExportCb.BindLambda([](FProperty* Property, const void* Value) -> TSharedPtr<FJsonValue>
+			{
+				if (const FStrProperty* StringProperty = CastField<FStrProperty>(Property))
+				{
+					return MakeShared<FJsonValueString>(StringProperty->GetPropertyValue(Value).ToUpper());
+				}
+				return nullptr;
+			});
+
+			TestEqual("A default-constructed struct omits everything", ExportOmittingDefaults(*this, FJsonObjectConverterDefaultsOuter(), &ExportCb)->Values.Num(), 0);
+
+			FJsonObjectConverterDefaultsOuter Source;
+			Source.TestLabel = TEXT("other");
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source, &ExportCb);
+			FString Label;
+			TestTrue("testLabel present", Json->TryGetStringField(TEXT("testLabel"), Label));
+			TestEqual("testLabel is respelled", Label, FString(TEXT("OTHER")));
+		});
+
+		It("Omitted values equal the defaults the schema advertises", [this]()
+		{
+			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FJsonObjectConverterDefaultsOuter::StaticStruct());
+			const TSharedPtr<FJsonObject> Properties = FindObject(Schema, { TEXT("properties") });
+			if (!TestTrue("Schema has properties", Properties.IsValid()))
+			{
+				return;
+			}
+			TestFalse("No member is required", Schema->HasField(TEXT("required")));
+
+			// The default-constructed value of every member, as the unflagged converter exports it.
+			const FJsonObjectConverterDefaultsOuter Source;
+			TSharedRef<FJsonObject> FullJson = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterDefaultsOuter::StaticStruct(), &Source, FullJson));
+
+			for (const auto& Member : FullJson->Values)
+			{
+				const TSharedPtr<FJsonObject>* MemberSchema = nullptr;
+				if (TestTrue(FString::Printf(TEXT("%s has a schema"), *Member.Key), Properties->TryGetObjectField(Member.Key.ToView(), MemberSchema)))
+				{
+					const TSharedPtr<FJsonValue> Default = (*MemberSchema)->TryGetField(TEXT("default"));
+					if (TestTrue(FString::Printf(TEXT("%s advertises a default"), *Member.Key), Default.IsValid()))
+					{
+						TestTrue(FString::Printf(TEXT("%s default matches its data"), *Member.Key), FJsonValue::CompareEqual(*Default, *Member.Value));
+					}
+				}
+			}
+		});
+	});
+
+	//
+	// A nested struct's own defaults do not apply where an enclosing struct defaults it to something else:
+	// importing leaves omitted members at the destination's value, so they take the enclosing default.
+	//
+	Describe("Nested struct defaults overridden by an enclosing struct", [this]()
+	{
+		It("The schema advertises no defaults inside an overridden struct member", [this]()
+		{
+			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FJsonObjectConverterDefaultsOverride::StaticStruct());
+			const TSharedPtr<FJsonObject> Inner = FindObject(Schema, { TEXT("properties"), TEXT("testInner") });
+			if (!TestTrue("testInner schema", Inner.IsValid())) return;
+
+			// The member's own default is the enclosing struct's value.
+			const TSharedPtr<FJsonObject> Default = FindObject(Inner, { TEXT("default") });
+			if (TestTrue("testInner advertises a default", Default.IsValid()))
+			{
+				double A = 0;
+				TestTrue("testInner default holds the override", Default->TryGetNumberField(TEXT("testA"), A) && A == 9);
+			}
+
+			const TSharedPtr<FJsonObject> InnerA = FindObject(Inner, { TEXT("properties"), TEXT("testA") });
+			if (TestTrue("testA schema", InnerA.IsValid()))
+			{
+				TestFalse("testA advertises no default", InnerA->HasField(TEXT("default")));
+			}
+			TestFalse("testA is not required", IsRequired(Inner, TEXT("testA")));
+			TestFalse("testB is not required", IsRequired(Inner, TEXT("testB")));
+		});
+
+		It("The schema advertises no defaults inside overridden fixed-size and TArray elements", [this]()
+		{
+			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FJsonObjectConverterDefaultsOverride::StaticStruct());
+			const TSharedPtr<FJsonObject> StaticItems = FindObject(Schema, { TEXT("properties"), TEXT("testStaticInners"), TEXT("items") });
+			if (TestTrue("testStaticInners items schema", StaticItems.IsValid()))
+			{
+				const TSharedPtr<FJsonObject> StaticA = FindObject(StaticItems, { TEXT("properties"), TEXT("testA") });
+				if (TestTrue("Static array element testA schema", StaticA.IsValid()))
+				{
+					TestFalse("Static array element testA advertises no default", StaticA->HasField(TEXT("default")));
+				}
+				TestFalse("Static array element testA is not required", IsRequired(StaticItems, TEXT("testA")));
+			}
+			const TSharedPtr<FJsonObject> ArrayItems = FindObject(Schema, { TEXT("properties"), TEXT("testInnerArray"), TEXT("items") });
+			if (TestTrue("testInnerArray items schema", ArrayItems.IsValid()))
+			{
+				const TSharedPtr<FJsonObject> ArrayA = FindObject(ArrayItems, { TEXT("properties"), TEXT("testA") });
+				if (TestTrue("Array element testA schema", ArrayA.IsValid()))
+				{
+					TestFalse("Array element testA advertises no default", ArrayA->HasField(TEXT("default")));
+				}
+				TestFalse("Array element testA is not required", IsRequired(ArrayItems, TEXT("testA")));
+			}
+		});
+
+		It("The schema still advertises defaults inside a member that is not overridden", [this]()
+		{
+			const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FJsonObjectConverterDefaultsOuter::StaticStruct());
+			const TSharedPtr<FJsonObject> InnerA = FindObject(Schema, { TEXT("properties"), TEXT("testInner"), TEXT("properties"), TEXT("testA") });
+			if (TestTrue("testA schema", InnerA.IsValid()))
+			{
+				TestTrue("testA advertises its default", InnerA->HasField(TEXT("default")));
+			}
+		});
+
+		It("A default-constructed struct exports as an empty object", [this]()
+		{
+			TestEqual("No members", ExportOmittingDefaults(*this, FJsonObjectConverterDefaultsOverride())->Values.Num(), 0);
+		});
+
+		It("An overridden struct member is exported in full, so its members are not lost on import", [this]()
+		{
+			FJsonObjectConverterDefaultsOverride Source;
+			Source.TestInner.TestA = 1; // FJsonObjectConverterDefaultsInner's own default, but not the enclosing one
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+			const TSharedPtr<FJsonObject>* Inner = nullptr;
+			if (TestTrue("testInner present", Json->TryGetObjectField(TEXT("testInner"), Inner)))
+			{
+				TestTrue("testA present", (*Inner)->HasField(TEXT("testA")));
+				TestTrue("testB present", (*Inner)->HasField(TEXT("testB")));
+			}
+
+			FJsonObjectConverterDefaultsOverride Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOverride::StaticStruct(), &Target));
+			TestEqual("TestInner.TestA", Target.TestInner.TestA, 1);
+		});
+
+		It("Overridden fixed-size array elements round-trip", [this]()
+		{
+			FJsonObjectConverterDefaultsOverride Source;
+			Source.TestStaticInners[1].TestA = 1;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			FJsonObjectConverterDefaultsOverride Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOverride::StaticStruct(), &Target));
+			TestEqual("TestStaticInners[0].TestA", Target.TestStaticInners[0].TestA, 1);
+			TestEqual("TestStaticInners[1].TestA", Target.TestStaticInners[1].TestA, 1);
+		});
+
+		It("Overridden TArray elements round-trip", [this]()
+		{
+			FJsonObjectConverterDefaultsOverride Source;
+			Source.TestInnerArray[0].TestA = 1;
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+
+			FJsonObjectConverterDefaultsOverride Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOverride::StaticStruct(), &Target));
+			if (TestEqual("TestInnerArray", Target.TestInnerArray.Num(), 1))
+			{
+				TestEqual("TestInnerArray[0].TestA", Target.TestInnerArray[0].TestA, 1);
+			}
+		});
+
+		It("Nothing is omitted below an object root, as its constructor can override nested defaults", [this]()
+		{
+			UJsonObjectConverterDefaultsObject* Source = NewObject<UJsonObjectConverterDefaultsObject>(GetTransientPackage());
+			Source->TestInner.TestA = 1; // FJsonObjectConverterDefaultsInner's own default, but not the object's
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(
+				UJsonObjectConverterDefaultsObject::StaticClass(), Source, Json, 0, 0, nullptr,
+				EJsonObjectConversionFlags::OmitStructMemberDefaults));
+
+			const TSharedPtr<FJsonObject> Inner = FindObject(Json, { TEXT("testInner") });
+			if (TestTrue("testInner present", Inner.IsValid()))
+			{
+				TestTrue("testA present", Inner->HasField(TEXT("testA")));
+				TestTrue("testB present", Inner->HasField(TEXT("testB")));
+			}
+		});
+
+		It("TMap values are still pruned, as they are rebuilt from default-constructed values", [this]()
+		{
+			FJsonObjectConverterDefaultsOverride Source;
+			Source.TestInnerMap.Add(TEXT("Key"));
+
+			TSharedRef<FJsonObject> Json = ExportOmittingDefaults(*this, Source);
+			const TSharedPtr<FJsonObject> Value = FindObject(Json, { TEXT("testInnerMap"), TEXT("Key") });
+			if (TestTrue("Map value present", Value.IsValid()))
+			{
+				TestEqual("Map value is pruned", Value->Values.Num(), 0);
+			}
+
+			FJsonObjectConverterDefaultsOverride Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterDefaultsOverride::StaticStruct(), &Target));
+			const FJsonObjectConverterDefaultsInner* Imported = Target.TestInnerMap.Find(TEXT("Key"));
+			if (TestNotNull("Map value imported", Imported))
+			{
+				TestEqual("TestInnerMap[Key].TestA", Imported->TestA, 1);
+			}
+		});
+	});
+
+	Describe("StrictForImmutableStructs", [this]()
+	{
+		// {"x": 2} into an FVector, with the given import flags. Y and Z start as 8 and 9.
+		auto ImportPartialVector = [](EJsonObjectImportFlags ImportFlags, FVector& OutVector, FText& OutFailReason)
+		{
+			OutVector = FVector(7.0, 8.0, 9.0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("x"), 2.0);
+			return FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TBaseStructure<FVector>::Get(), &OutVector, 0, 0, false, &OutFailReason, nullptr, nullptr, ImportFlags);
+		};
+
+		It("Keeps the members that are missing from an immutable struct by default", [this, ImportPartialVector]()
+		{
+			FVector Vector;
+			FText FailReason;
+			TestTrue("Imported", ImportPartialVector(EJsonObjectImportFlags::None, Vector, FailReason));
+			TestEqual("Only X is overwritten", Vector, FVector(2.0, 8.0, 9.0));
+		});
+
+		It("Fails on a missing member of an immutable struct when asked to", [this, ImportPartialVector]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			FVector Vector;
+			FText FailReason;
+			TestFalse("Rejected", ImportPartialVector(EJsonObjectImportFlags::StrictForImmutableStructs, Vector, FailReason));
+			TestTrue("Names the missing member", FailReason.ToString().Contains(TEXT("Missing JSON value named")));
+		});
+
+		It("Fails on an empty object for an immutable struct when asked to", [this]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			FVector Vector(7.0, 8.0, 9.0);
+			FText FailReason;
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				MakeShared<FJsonObject>(), TBaseStructure<FVector>::Get(), &Vector, 0, 0, false, &FailReason, nullptr, nullptr,
+				EJsonObjectImportFlags::StrictForImmutableStructs));
+			TestEqual("Value untouched", Vector, FVector(7.0, 8.0, 9.0));
+		});
+
+		It("Fails on an incomplete immutable struct nested inside another one", [this]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+			// FTwoVectors is itself immutable, and its V2 is incomplete.
+			const TSharedRef<FJsonObject> V1 = MakeShared<FJsonObject>();
+			V1->SetNumberField(TEXT("x"), 1.0);
+			V1->SetNumberField(TEXT("y"), 2.0);
+			V1->SetNumberField(TEXT("z"), 3.0);
+			const TSharedRef<FJsonObject> V2 = MakeShared<FJsonObject>();
+			V2->SetNumberField(TEXT("x"), 4.0);
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetObjectField(TEXT("v1"), V1);
+			Json->SetObjectField(TEXT("v2"), V2);
+
+			const UScriptStruct* TwoVectorsStruct = FindObject<UScriptStruct>(nullptr, TEXT("/Script/CoreUObject.TwoVectors"));
+			if (!TestNotNull("FTwoVectors is reflected", TwoVectorsStruct))
+			{
+				return;
+			}
+			FTwoVectors Value;
+			FText FailReason;
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TwoVectorsStruct, &Value, 0, 0, false, &FailReason, nullptr, nullptr,
+				EJsonObjectImportFlags::StrictForImmutableStructs));
+
+			V2->SetNumberField(TEXT("y"), 5.0);
+			V2->SetNumberField(TEXT("z"), 6.0);
+			TestTrue("Accepted once complete", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TwoVectorsStruct, &Value, 0, 0, false, &FailReason, nullptr, nullptr,
+				EJsonObjectImportFlags::StrictForImmutableStructs));
+			TestEqual("V2 imported", Value.v2, FVector(4.0, 5.0, 6.0));
+		});
+
+		It("Leaves a struct that is not immutable lenient", [this]()
+		{
+			FJsonObjectConverterStrictScalars Target;
+			FText FailReason;
+			TestTrue("Empty object accepted", FJsonObjectConverter::JsonObjectToUStruct(
+				MakeShared<FJsonObject>(), FJsonObjectConverterStrictScalars::StaticStruct(), &Target, 0, 0, false,
+				&FailReason, nullptr, nullptr, EJsonObjectImportFlags::StrictForImmutableStructs));
+		});
+	});
+
+	Describe("bStrictMode missing members", [this]()
+	{
+		It("Fails when a member after the last present key is missing", [this]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			// X is the only key and the first member, so Y and Z used to go unchecked.
+			FVector Vector(7.0, 8.0, 9.0);
+			FText FailReason;
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("x"), 2.0);
+			// UE59 compat (R5 P8): the every-member rule for bStrictMode is opt-in (StrictImport) in 5.9.
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, &FailReason, nullptr, nullptr, EJsonObjectImportFlags::StrictImport));
+			TestTrue("Names the missing member", FailReason.ToString().Contains(TEXT("Missing JSON value named")));
+		});
+
+		It("Fails on an empty object", [this]()
+		{
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			FVector Vector(7.0, 8.0, 9.0);
+			FText FailReason;
+			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				MakeShared<FJsonObject>(), TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, &FailReason, nullptr, nullptr, EJsonObjectImportFlags::StrictImport));
+		});
+
+		It("Without StrictImport keeps 5.8's checks: an empty object and trailing members after the last key pass", [this]()
+		{
+			FVector Vector(7.0, 8.0, 9.0);
+			TestTrue("Empty object accepted", FJsonObjectConverter::JsonObjectToUStruct(
+				MakeShared<FJsonObject>(), TBaseStructure<FVector>::Get(), &Vector, 0, 0, true));
+			TestEqual("Empty object leaves the value", Vector, FVector(7.0, 8.0, 9.0));
+
+			// X is the first member and the only key: 5.8 stopped once it was matched, with or without diagnostics.
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("x"), 2.0);
+			TestTrue("Trailing members unchecked", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true));
+			TArray<FJsonImportDiagnostic> Diagnostics;
+			TestTrue("Trailing members unchecked when collecting diagnostics", FJsonObjectConverter::JsonObjectToUStruct(
+				Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, nullptr, nullptr, &Diagnostics));
+			TestEqual("Imported", Vector, FVector(2.0, 8.0, 9.0));
+
+			// A member before an unmatched key is still required, as in 5.8.
+			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
+			const TSharedRef<FJsonObject> OnlyZ = MakeShared<FJsonObject>();
+			OnlyZ->SetNumberField(TEXT("z"), 3.0);
+			TestFalse("Missing member before a later key rejected", FJsonObjectConverter::JsonObjectToUStruct(
+				OnlyZ, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true));
+		});
+
+		It("Accepts an object with every member", [this]()
+		{
+			FVector Vector;
+			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetNumberField(TEXT("x"), 1.0);
+			Json->SetNumberField(TEXT("y"), 2.0);
+			Json->SetNumberField(TEXT("z"), 3.0);
+			TestTrue("Accepted", FJsonObjectConverter::JsonObjectToUStruct(Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true));
+			TestEqual("Imported", Vector, FVector(1.0, 2.0, 3.0));
+		});
+	});
+
+#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
+	Describe("FVariant", [this]()
+	{
+		// Exports a variant member and returns its JSON value
+		auto Export = [](const FVariant& Value) -> TSharedPtr<FJsonValue>
+		{
+			FJsonObjectConverterVariant Source;
+			Source.TestVariant = Value;
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterVariant::StaticStruct(), &Source, Json);
+			return Json->TryGetField(TEXT("testVariant"));
+		};
+
+		// Imports a JSON value into a variant member that held "previous"
+		auto Import = [](const TSharedPtr<FJsonValue>& Value, FVariant& OutVariant) -> bool
+		{
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetField(TEXT("testVariant"), Value);
+			FJsonObjectConverterVariant Target;
+			Target.TestVariant = FString(TEXT("previous"));
+			const bool bImported = FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterVariant::StaticStruct(), &Target);
+			OutVariant = Target.TestVariant;
+			return bImported;
+		};
+
+		It("Exports the held value as a plain JSON value", [this, Export]()
+		{
+			TSharedPtr<FJsonValue> Json = Export(FVariant());
+			TestTrue("Empty is null", Json.IsValid() && Json->Type == EJson::Null);
+
+			Json = Export(FVariant(FString(TEXT("NVDEC"))));
+			TestTrue("String", Json.IsValid() && Json->Type == EJson::String && Json->AsString() == TEXT("NVDEC"));
+
+			Json = Export(FVariant(int32(7)));
+			TestTrue("int32", Json.IsValid() && Json->Type == EJson::Number && Json->AsNumber() == 7.0);
+
+			Json = Export(FVariant(MAX_int64));
+			int64 LargeValue = 0;
+			TestTrue("int64 stays exact", Json.IsValid() && Json->TryGetNumber(LargeValue) && LargeValue == MAX_int64);
+
+			Json = Export(FVariant(true));
+			TestTrue("bool", Json.IsValid() && Json->Type == EJson::Boolean && Json->AsBool());
+
+			Json = Export(FVariant(TArray<uint8>({ 1, 255 })));
+			TestTrue("Byte array is an array", Json.IsValid() && Json->Type == EJson::Array && Json->AsArray().Num() == 2);
+
+			Json = Export(FVariant(FIntPoint(8, 5)));
+			const TSharedPtr<FJsonObject> Object = Json.IsValid() && Json->Type == EJson::Object ? Json->AsObject() : nullptr;
+			if (TestTrue("IntPoint is an object", Object.IsValid()))
+			{
+				TestEqual("_structType", Object->GetStringField(TEXT("_structType")), TBaseStructure<FIntPoint>::Get()->GetPathName());
+				TestEqual("x", static_cast<int32>(Object->GetNumberField(TEXT("x"))), 8);
+				TestEqual("y", static_cast<int32>(Object->GetNumberField(TEXT("y"))), 5);
+			}
+		});
+
+		It("Fails to export a variant type that has no JSON form", [this]()
+		{
+			AddExpectedError(TEXT("has no JSON form"), EAutomationExpectedErrorFlags::Contains, 2);
+			AddExpectedError(TEXT("Unhandled property type"), EAutomationExpectedErrorFlags::Contains, 2);
+
+			// An enum variant holds only the underlying byte, not the enum type its name would come from
+			const FVariant NoJsonForm[] = { FVariant(FNetworkGUID::CreateFromIndex(1, false)), FVariant(TEnumAsByte<ESearchCase::Type>(ESearchCase::IgnoreCase)) };
+			for (const FVariant& Value : NoJsonForm)
+			{
+				FJsonObjectConverterVariant Source;
+				Source.TestVariant = Value;
+				TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+				TestFalse("Export fails", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterVariant::StaticStruct(), &Source, Json));
+			}
+		});
+
+		It("Converts a UFUNCTION's FVariant argument and return value", [this]()
+		{
+			UFunction* Function = UJsonObjectConverterVariantFunctionObject::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UJsonObjectConverterVariantFunctionObject, EchoVariant));
+			if (!Function)
+			{
+				AddError(TEXT("EchoVariant not found"));
+				return;
+			}
+			UJsonObjectConverterVariantFunctionObject* Object = NewObject<UJsonObjectConverterVariantFunctionObject>();
+
+			const TSharedRef<FJsonObject> IntPointJson = MakeShared<FJsonObject>();
+			IntPointJson->SetStringField(TEXT("_structType"), TBaseStructure<FIntPoint>::Get()->GetPathName());
+			IntPointJson->SetNumberField(TEXT("x"), 8);
+			IntPointJson->SetNumberField(TEXT("y"), 5);
+			const TSharedPtr<FJsonValue> Arguments[] =
+			{
+				MakeShared<FJsonValueNull>(),
+				MakeShared<FJsonValueBoolean>(true),
+				MakeShared<FJsonValueNumber>(7.0),
+				MakeShared<FJsonValueNumber>(2.5),
+				MakeShared<FJsonValueNumberString>(TEXT("9223372036854775807")),
+				MakeShared<FJsonValueString>(TEXT("NVDEC")),
+				MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>({ MakeShared<FJsonValueNumber>(1.0), MakeShared<FJsonValueNumber>(255.0) })),
+				MakeShared<FJsonValueObject>(IntPointJson),
+			};
+			for (const TSharedPtr<FJsonValue>& Argument : Arguments)
+			{
+				FString ArgumentText;
+				FJsonSerializer::Serialize(Argument, FString(), TJsonWriterFactory<>::Create(&ArgumentText));
+
+				const TSharedRef<FJsonObject> Call = MakeShared<FJsonObject>();
+				Call->SetField(TEXT("inVariant"), Argument);
+				FStructOnScope Parameters(Function);
+				TestTrue(*FString::Printf(TEXT("%s imports as the argument"), *ArgumentText),
+					FJsonObjectConverter::JsonObjectToUStruct(Call, Function, Parameters.GetStructMemory()));
+
+				Object->ProcessEvent(Function, Parameters.GetStructMemory());
+
+				const TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+				TestTrue(*FString::Printf(TEXT("%s: the return value exports"), *ArgumentText),
+					FJsonObjectConverter::UStructToJsonObject(Function, Parameters.GetStructMemory(), Result, CPF_ReturnParm));
+				const TSharedPtr<FJsonValue> Returned = Result->TryGetField(TEXT("returnValue"));
+				TestTrue(*FString::Printf(TEXT("%s is returned"), *ArgumentText), Returned.IsValid() && FJsonValue::CompareEqual(*Returned, *Argument));
+			}
+		});
+
+		It("Imports null, booleans, numbers and strings", [this, Import]()
+		{
+			// As for any member, a null member value is skipped and leaves the variant as it was
+			FVariant Value;
+			TestTrue("null member", Import(MakeShared<FJsonValueNull>(), Value));
+			TestTrue("null member leaves the value", Value.GetType() == EVariantTypes::String && Value.GetValue<FString>() == TEXT("previous"));
+
+			// Imported directly, null empties the variant
+			FJsonObjectConverterVariant Direct;
+			Direct.TestVariant = FString(TEXT("previous"));
+			FProperty* Property = FJsonObjectConverterVariant::StaticStruct()->FindPropertyByName(TEXT("TestVariant"));
+			TestTrue("null value", Property && FJsonObjectConverter::JsonValueToUProperty(MakeShared<FJsonValueNull>(), Property, &Direct.TestVariant));
+			TestTrue("null value empties", Direct.TestVariant.IsEmpty());
+
+			TestTrue("bool", Import(MakeShared<FJsonValueBoolean>(true), Value));
+			TestTrue("bool type", Value.GetType() == EVariantTypes::Bool && Value.GetValue<bool>());
+
+			TestTrue("whole number", Import(MakeShared<FJsonValueNumber>(42.0), Value));
+			TestTrue("whole number is Int64", Value.GetType() == EVariantTypes::Int64 && Value.GetValue<int64>() == 42);
+
+			TestTrue("uint64 max", Import(MakeShared<FJsonValueNumberString>(TEXT("18446744073709551615")), Value));
+			TestTrue("uint64 max is an exact UInt64", Value.GetType() == EVariantTypes::UInt64 && Value.GetValue<uint64>() == MAX_uint64);
+
+			// The edges of the int64 range, where the integer parsers saturate
+			TestTrue("int64 max", Import(MakeShared<FJsonValueNumberString>(TEXT("9223372036854775807")), Value));
+			TestTrue("int64 max is an exact Int64", Value.GetType() == EVariantTypes::Int64 && Value.GetValue<int64>() == MAX_int64);
+			TestTrue("just above int64", Import(MakeShared<FJsonValueNumberString>(TEXT("9223372036854775808")), Value));
+			TestTrue("just above int64 is an exact UInt64", Value.GetType() == EVariantTypes::UInt64 && Value.GetValue<uint64>() == static_cast<uint64>(MAX_int64) + 1);
+			TestTrue("int64 min", Import(MakeShared<FJsonValueNumberString>(TEXT("-9223372036854775808")), Value));
+			TestTrue("int64 min is an exact Int64", Value.GetType() == EVariantTypes::Int64 && Value.GetValue<int64>() == MIN_int64);
+			TestTrue("just below int64", Import(MakeShared<FJsonValueNumberString>(TEXT("-9223372036854775809")), Value));
+			TestTrue("just below int64 is a Double", Value.GetType() == EVariantTypes::Double);
+
+			TestTrue("fraction", Import(MakeShared<FJsonValueNumber>(2.5), Value));
+			TestTrue("fraction is Double", Value.GetType() == EVariantTypes::Double && Value.GetValue<double>() == 2.5);
+
+			TestTrue("string", Import(MakeShared<FJsonValueString>(TEXT("text")), Value));
+			TestTrue("string type", Value.GetType() == EVariantTypes::String && Value.GetValue<FString>() == TEXT("text"));
+		});
+
+		It("Imports back what it exports, including byte arrays and core structs", [this, Export, Import]()
+		{
+			const TArray<FVariant> Values = {
+				FVariant(FString(TEXT("NVDEC"))),
+				FVariant(true),
+				FVariant(MAX_int64),
+				FVariant(2.5),
+				FVariant(TArray<uint8>({ 0, 7, 255 })),
+				FVariant(FIntPoint(8, 5)),
+				FVariant(FVector(1.0, 2.5, -3.0)),
+			};
+			for (const FVariant& Source : Values)
+			{
+				FVariant RoundTrip;
+				const FString What = FString::Printf(TEXT("Variant type %d"), static_cast<int32>(Source.GetType()));
+				TestTrue(*(What + TEXT(" imports")), Import(Export(Source), RoundTrip));
+				const bool bSame = RoundTrip == Source;
+				TestTrue(*(What + TEXT(" comes back unchanged")), bSame);
+			}
+		});
+
+		It("Refuses JSON that has no variant form", [this, Import]()
+		{
+			AddExpectedErrorPlain(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
+
+			TSharedRef<FJsonObject> NoType = MakeShared<FJsonObject>();
+			NoType->SetNumberField(TEXT("x"), 1);
+			FVariant Value;
+			TestFalse("Object without _structType", Import(MakeShared<FJsonValueObject>(NoType), Value));
+
+			TSharedRef<FJsonObject> NotCore = MakeShared<FJsonObject>();
+			NotCore->SetStringField(TEXT("_structType"), FJsonObjectConverterPrimitives::StaticStruct()->GetPathName());
+			TestFalse("Object whose _structType a variant cannot hold", Import(MakeShared<FJsonValueObject>(NotCore), Value));
+
+			TArray<TSharedPtr<FJsonValue>> NotBytes = { MakeShared<FJsonValueNumber>(256.0) };
+			TestFalse("Array with a value above 255", Import(MakeShared<FJsonValueArray>(NotBytes), Value));
+
+			TArray<TSharedPtr<FJsonValue>> Fractions = { MakeShared<FJsonValueNumber>(1.4) };
+			TestFalse("Array with a fraction", Import(MakeShared<FJsonValueArray>(Fractions), Value));
+		});
+	});
+#endif // UE59 compat
 }
 
 #endif

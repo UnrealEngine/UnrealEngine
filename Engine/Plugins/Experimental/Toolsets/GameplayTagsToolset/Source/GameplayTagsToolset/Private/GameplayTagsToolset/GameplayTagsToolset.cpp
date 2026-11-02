@@ -9,6 +9,7 @@
 #include "GameplayTagsSettings.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayTagsToolset)
@@ -47,6 +48,30 @@ namespace
 			Parts.Add(Error.ToString());
 		}
 		UKismetSystemLibrary::RaiseScriptError(FString::Join(Parts, TEXT("\n")));
+	}
+
+	FGameplayTagSourceInfo MakeSourceInfo(const FGameplayTagSource& Source)
+	{
+		FGameplayTagSourceInfo Info;
+		Info.Name = Source.SourceName.ToString();
+		Info.SourceType = Source.SourceType;
+		Info.ConfigFileName = Source.GetConfigFileName();
+		return Info;
+	}
+
+	// The sources the editor's Add New Gameplay Tag dialog offers for a non-restricted tag.
+	TArray<FString> GetTagListSourceNames()
+	{
+		TArray<const FGameplayTagSource*> Sources;
+		UGameplayTagsManager::Get().FindTagSourcesWithType(EGameplayTagSourceType::DefaultTagList, Sources);
+		UGameplayTagsManager::Get().FindTagSourcesWithType(EGameplayTagSourceType::TagList, Sources);
+		TArray<FString> Names;
+		for (const FGameplayTagSource* Source : Sources)
+		{
+			Names.Add(Source->SourceName.ToString());
+		}
+		Names.Sort();
+		return Names;
 	}
 }
 
@@ -106,7 +131,7 @@ FGameplayTagInfo UGameplayTagsToolset::GetTagInfo(const FString& TagName)
 }
 
 void UGameplayTagsToolset::AddTag(
-	const FString& TagName, const FString& Comment, const FString& TagSource)
+	const FString& TagName, const FString& DevComment, const FString& TagSource)
 {
 	if (TagName.IsEmpty())
 	{
@@ -130,14 +155,129 @@ void UGameplayTagsToolset::AddTag(
 	else
 	{
 		SourceName = FName(*TagSource);
+		// AddNewGameplayTagToINI would create a missing source in the project's Config/Tags, which the editor's
+		// Add New Gameplay Tag dialog never does: it only offers existing sources.
+		if (!UGameplayTagsManager::Get().FindTagSource(SourceName))
+		{
+			FString Message = FString::Printf(TEXT("Tag source '%s' does not exist."), *TagSource);
+			const FString WithIni = TagSource + TEXT(".ini");
+			if (!TagSource.EndsWith(TEXT(".ini")) && UGameplayTagsManager::Get().FindTagSource(FName(*WithIni)))
+			{
+				Message += FString::Printf(TEXT(" Did you mean '%s'?"), *WithIni);
+			}
+			Message += FString::Printf(TEXT(" Existing tag sources: %s. Use AddTagSource to create a new one."),
+				*FString::Join(GetTagListSourceNames(), TEXT(", ")));
+			UKismetSystemLibrary::RaiseScriptError(Message);
+			return;
+		}
 	}
 
 	TArray<FText> Errors;
-	if (!GetModule().AddNewGameplayTagToINI(TagName, Comment, SourceName, false, true, &Errors))
+#if UE59_COMPAT // 5.8's IGameplayTagsEditorModule has no OutErrors parameter (the message stays generic)
+	// UE6's AddNewGameplayTagToINI refuses non-ini sources; 5.8 writes them into the class default config file
+	if (const FGameplayTagSource* TargetSource = UGameplayTagsManager::Get().FindTagSource(SourceName);
+		TargetSource && TargetSource->SourceType != EGameplayTagSourceType::DefaultTagList
+		&& TargetSource->SourceType != EGameplayTagSourceType::TagList
+		&& TargetSource->SourceType != EGameplayTagSourceType::RestrictedTagList)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add gameplay tag %s, %s is not a writable tag source! "
+			"Tags can only be added to DefaultTagList, TagList and RestrictedTagList sources."), *TagName, *SourceName.ToString()));
+		return;
+	}
+	if (!GetModule().AddNewGameplayTagToINI(TagName, DevComment, SourceName, false, true))
+#else
+	if (!GetModule().AddNewGameplayTagToINI(TagName, DevComment, SourceName, false, true, &Errors))
+#endif
 	{
 		RaiseScriptErrorFromModule(Errors,
 			FString::Printf(TEXT("Failed to add gameplay tag '%s'."), *TagName));
 	}
+}
+
+TArray<FGameplayTagSourceInfo> UGameplayTagsToolset::ListTagSources()
+{
+	TArray<FGameplayTagSourceInfo> Result;
+	for (const EGameplayTagSourceType SourceType : TEnumRange<EGameplayTagSourceType>())
+	{
+		TArray<const FGameplayTagSource*> Sources;
+		UGameplayTagsManager::Get().FindTagSourcesWithType(SourceType, Sources);
+		for (const FGameplayTagSource* Source : Sources)
+		{
+			Result.Add(MakeSourceInfo(*Source));
+		}
+	}
+	Result.Sort([](const FGameplayTagSourceInfo& A, const FGameplayTagSourceInfo& B) { return A.Name < B.Name; });
+	return Result;
+}
+
+TArray<FString> UGameplayTagsToolset::ListTagSourceRoots()
+{
+	TArray<FString> Roots;
+	UGameplayTagsManager::Get().GetTagSourceSearchPaths(Roots);
+	for (FString& Root : Roots)
+	{
+		Root = FPaths::ConvertRelativePathToFull(Root);
+	}
+	Roots.Sort();
+	return Roots;
+}
+
+FGameplayTagSourceInfo UGameplayTagsToolset::AddTagSource(const FString& SourceName, const FString& TagRoot)
+{
+	if (SourceName.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SourceName cannot be empty."));
+		return FGameplayTagSourceInfo();
+	}
+
+	UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+	FString RootDirectory;
+	if (!TagRoot.IsEmpty())
+	{
+		// The editor's Add New Gameplay Tag Source dialog only offers the registered search paths.
+		TArray<FString> Roots;
+		Manager.GetTagSourceSearchPaths(Roots);
+		const FString* MatchingRoot = Roots.FindByPredicate(
+			[&TagRoot](const FString& Root) { return FPaths::IsSamePath(Root, TagRoot); });
+		if (!MatchingRoot)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("'%s' is not a tag source directory. Use one of: %s."),
+				*TagRoot, *FString::Join(ListTagSourceRoots(), TEXT(", "))));
+			return FGameplayTagSourceInfo();
+		}
+		RootDirectory = *MatchingRoot;
+	}
+
+	const FString SourceFileName = SourceName.EndsWith(TEXT(".ini")) ? SourceName : SourceName + TEXT(".ini");
+	// The engine builds the source's file path as <root>/<name>, so a name with path components would escape the root.
+	if (FPaths::GetCleanFilename(SourceFileName) != SourceFileName || SourceFileName.Contains(TEXT("..")))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SourceName must be a file name, not a path: '%s'."), *SourceName));
+		return FGameplayTagSourceInfo();
+	}
+	if (const FGameplayTagSource* Existing = Manager.FindTagSource(FName(*SourceFileName)))
+	{
+		const FString ExpectedDirectory = RootDirectory.IsEmpty() ? FPaths::SourceConfigDir() / TEXT("Tags") : RootDirectory;
+		if (Existing->SourceType != EGameplayTagSourceType::TagList
+			|| !FPaths::IsSamePath(FPaths::GetPath(Existing->GetConfigFileName()), ExpectedDirectory))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("A tag source named '%s' already exists (%s, '%s')."), *SourceFileName,
+				*UEnum::GetDisplayValueAsText(Existing->SourceType).ToString(), *Existing->GetConfigFileName()));
+			return FGameplayTagSourceInfo();
+		}
+		return MakeSourceInfo(*Existing);
+	}
+
+	if (!GetModule().AddNewGameplayTagSource(SourceFileName, RootDirectory))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add tag source '%s'."), *SourceFileName));
+		return FGameplayTagSourceInfo();
+	}
+	const FGameplayTagSource* Added = Manager.FindTagSource(FName(*SourceFileName));
+	return Added ? MakeSourceInfo(*Added) : FGameplayTagSourceInfo();
 }
 
 void UGameplayTagsToolset::RemoveTag(const FString& TagName)
@@ -151,7 +291,11 @@ void UGameplayTagsToolset::RemoveTag(const FString& TagName)
 		return;
 	}
 	TArray<FText> Errors;
+#if UE59_COMPAT
+	if (!GetModule().DeleteTagFromINI(TagNode))
+#else
 	if (!GetModule().DeleteTagFromINI(TagNode, &Errors))
+#endif
 	{
 		RaiseScriptErrorFromModule(Errors,
 			FString::Printf(TEXT("Failed to remove gameplay tag '%s'."), *TagName));
@@ -174,7 +318,11 @@ void UGameplayTagsToolset::RenameTag(const FString& OldTagName, const FString& N
 	}
 
 	TArray<FText> Errors;
+#if UE59_COMPAT
+	if (!GetModule().RenameTagInINI(OldTagName, NewTagName, true))
+#else
 	if (!GetModule().RenameTagInINI(OldTagName, NewTagName, true, &Errors))
+#endif
 	{
 		RaiseScriptErrorFromModule(Errors, FString::Printf(
 			TEXT("Failed to rename gameplay tag '%s' to '%s'."), *OldTagName, *NewTagName));
@@ -199,8 +347,43 @@ FGameplayTagsMoveResult UGameplayTagsToolset::MoveTags(
 	}
 
 	TArray<FText> Errors;
+#if UE59_COMPAT // 5.8's MoveTagsBetweenINI has no OutErrors: turn its false result and failed tags into errors
+	// 5.8 logs an unknown target or a missing tag as LogGameplayTags errors; UE6 reports them through OutErrors.
+	// Check both first and report them as UE6 does, and hand 5.8 only the tags that exist.
+	if (!UGameplayTagsManager::Get().FindTagSource(FName(*TargetTagSource)))
+	{
+		RaiseScriptErrorFromModule({ FText::FromString(FString::Printf(TEXT("Target tag source '%s' could not be found."), *TargetTagSource)) },
+			FString::Printf(TEXT("Failed to move one or more gameplay tags to '%s'."), *TargetTagSource));
+		return Result;
+	}
+	TArray<FString> ExistingTags;
+	for (const FString& Tag : TagsToMove)
+	{
+		if (UGameplayTagsManager::Get().FindTagNode(FName(*Tag)).IsValid())
+		{
+			ExistingTags.Add(Tag);
+		}
+		else
+		{
+			Result.FailedToMoveTags.Add(Tag);
+		}
+	}
+	TArray<FString> Moved, Failed;
+	if (ExistingTags.Num() > 0 && !GetModule().MoveTagsBetweenINI(
+		ExistingTags, FName(*TargetTagSource), Moved, Failed))
+	{
+		Errors.Add(FText::FromString(FString::Printf(TEXT("Could not move tags to '%s' (unknown or unsupported tag source)."), *TargetTagSource)));
+	}
+	Result.TagsMoved.Append(Moved);
+	Result.FailedToMoveTags.Append(Failed);
+	for (const FString& FailedTag : Result.FailedToMoveTags)
+	{
+		Errors.Add(FText::FromString(FString::Printf(TEXT("Could not move tag '%s'."), *FailedTag)));
+	}
+#else
 	GetModule().MoveTagsBetweenINI(
 		TagsToMove, FName(*TargetTagSource), Result.TagsMoved, Result.FailedToMoveTags, &Errors);
+#endif
 
 	if (Errors.Num() > 0)
 	{
@@ -282,4 +465,22 @@ TArray<FString> UGameplayTagsToolset::FindReferencersByTag(const FString& TagNam
 		}
 	}
 	return Result;
+}
+
+TArray<FName> UGameplayTagsToolset::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	if (Provider->IsRestricted())
+	{
+		// Each tag mutator rewrites a project tag-source INI, which is outside the content a restricted
+		// host lets its user author. The reads stay available.
+		return {
+			GET_FUNCTION_NAME_CHECKED(UGameplayTagsToolset, AddTag),
+			GET_FUNCTION_NAME_CHECKED(UGameplayTagsToolset, AddTagSource),
+			GET_FUNCTION_NAME_CHECKED(UGameplayTagsToolset, RemoveTag),
+			GET_FUNCTION_NAME_CHECKED(UGameplayTagsToolset, RenameTag),
+			GET_FUNCTION_NAME_CHECKED(UGameplayTagsToolset, MoveTags)
+		};
+	}
+
+	return {};
 }

@@ -2,9 +2,13 @@
 
 #pragma once
 
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "EditorSubsystem.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "ToolsetRegistry/ToolsetPermissionProvider.h"
 
 #include "RewindDebuggerToolset.generated.h"
+
+class FSubsystemCollectionBase;
 
 /**
  * Rewind Debugger recording inspection toolset.
@@ -17,7 +21,8 @@
  *
  * Typical workflow:
  *   1. GetSessionInfo() to confirm a session is active and get the time range.
- *   2. ListObjects() to find objects by class name and get their ObjectIds.
+ *   2. GetSelectedObject() to check whether the user already has an object focused in the
+ *      outliner. If not, call ListObjects() to find objects by class name and get their ObjectIds.
  *   3. GetObjectEvents() / ListObjectTraceEvents() to see what events fired on an object
  *      in a time range. GetObjectEvents reads the generic gameplay-event channel;
  *      ListObjectTraceEvents aggregates typed trace producers that register an
@@ -33,17 +38,23 @@
  * engine-allocated ids stay well below that range.
  */
 UCLASS(BlueprintType, MinimalAPI)
-class URewindDebuggerToolset : public UToolsetDefinition
+class URewindDebuggerToolset : public UEditorSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
 public:
 
+	REWINDDEBUGGERTOOLSET_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	REWINDDEBUGGERTOOLSET_API virtual void Deinitialize() override;
+
+	/** Register or unregister the toolset at runtime. */
+	void SetToolsetEnabled(bool bEnabled);
+
 	/** Returns the current Rewind Debugger session state.
 	 * Call this first to confirm a session is active before querying object data.
 	 * Always returns all fields; IsActive is false when no session is loaded.
 	 * @return JSON object: {"IsActive", "ScrubTime", "RecordingDuration", "TraceRangeStart", "TraceRangeEnd"} */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetSessionInfo();
 
 	/** Lists all objects recorded in the current session, optionally filtered by class name.
@@ -51,7 +62,7 @@ public:
 	 * Returns {"Objects": []} when no session is active or no objects match the filter.
 	 * @param ClassName  Case-insensitive substring filter on class name. Empty returns all objects.
 	 * @return JSON object: {"Objects": [{"ObjectId", "Name", "ClassName", "LifetimeStart", "LifetimeEnd"}]} */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString ListObjects(const FString& ClassName = TEXT(""));
 
 	/** Returns all events that fired on a recorded object within a time range.
@@ -61,7 +72,7 @@ public:
 	 * @param StartTime  Start of the time range in seconds (trace time).
 	 * @param EndTime    End of the time range in seconds (trace time).
 	 * @return JSON object: {"Events": [{"Time", "Name"}]} */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetObjectEvents(int64 ObjectId, double StartTime, double EndTime);
 
 	/** Returns the recorded property state of an object at or before a given time.
@@ -70,8 +81,15 @@ public:
 	 * @param ObjectId  Object identifier returned by ListObjects.
 	 * @param Time      Point in time to query in seconds (trace time).
 	 * @return JSON object: {"ProfileTime", "ElapsedTime", "Properties": [{"Name", "Value", "ParentId"}]} */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetObjectProperties(int64 ObjectId, double Time);
+
+	/** Returns the object currently selected in the Rewind Debugger outliner, if any.
+	 * @return JSON object: {"ObjectId", "Name", "ClassName"} when an object is selected and
+	 *         resolved successfully, or {"Error": "..."} when no session is active or the
+	 *         object is not recorded. */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
+	static REWINDDEBUGGERTOOLSET_API FString GetSelectedObject();
 
 	/** Selects a recorded object in the Rewind Debugger panel and opens the details panel so
 	 * its state and timelines are visible to the user.
@@ -79,7 +97,7 @@ public:
 	 * @param ObjectId  Object identifier returned by ListObjects.
 	 * @return JSON object: {"ObjectId", "Name", "ClassName"} on success,
 	 *         or {"Error": "..."} when no session is active or the object is not recorded. */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString SelectObject(int64 ObjectId);
 
 	/** Moves the Rewind Debugger scrub cursor to a specific recording time. The engine clamps
@@ -87,7 +105,7 @@ public:
 	 * Does not re-centre the visible view range; pair with CenterView to do that.
 	 * @param Time  Recording time in seconds. Must be finite (NaN/Inf are rejected).
 	 * @return JSON object: {"ScrubTime"} on success, or {"Error": "..."} on invalid input or no session. */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString SetScrubTime(double Time);
 
 	/** Re-centres the Rewind Debugger visible view range on Time, preserving the current view width.
@@ -95,7 +113,7 @@ public:
 	 * and bring it into the centre of the visible timeline.
 	 * @param Time  Recording time in seconds to centre the view on. Must be finite.
 	 * @return JSON object: {"ViewRangeStart","ViewRangeEnd"} on success, or {"Error": "..."} on invalid input or no session. */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString CenterView(double Time);
 
 	/** Lists trace events attributed to ObjectId within [StartTime, EndTime], aggregated across
@@ -113,7 +131,7 @@ public:
 	 * @return JSON array sorted by RecordingTime ascending. Each entry has "Source" (string),
 	 *         "EventId" (string-encoded uint64), "EventName" (string), "RecordingTime" (double),
 	 *         plus any decoder-specific additional fields merged at the top level. */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString ListObjectTraceEvents(
 		int64 ObjectId,
 		double StartTime,
@@ -128,8 +146,16 @@ public:
 	 * @param Source   Source identifier from ListObjectTraceEvents (e.g. "ChatCompletion").
 	 * @param EventId  Event identifier from ListObjectTraceEvents (string-encoded uint64).
 	 * @return The decoder-defined JSON object verbatim, or {"Error": "..."} on lookup failure. */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetTraceEventDetails(
 		const FString& Source,
 		const FString& EventId);
+
+	//~ Begin IToolsetProvider Interface
+	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
+	//~ End IToolsetProvider Interface
+
+private:
+
+	bool bToolsetRegistered = false;
 };

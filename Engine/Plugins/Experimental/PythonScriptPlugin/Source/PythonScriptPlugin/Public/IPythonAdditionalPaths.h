@@ -21,29 +21,42 @@ public:
 	 * 
 	 * @param Path				The path to add to sys.path; this must be an absolute path that exists on disk!
 	 * @param Owner				An optional name to identify what owns this path (eg, the plugin or system name).
-	 * @param MountPointRoot	An optional and valid FPackageName root mount point (eg, "/MyPlugin/Python/AdditionalStuff") to allow types generated from this additional path to have stable names 
+	 *							If omitted, the caller must release the registration with RemoveAdditionalPath.
+	 * @param MountPointRoot	An optional and valid FPackageName root mount point (eg, "/MyPlugin/Python/AdditionalStuff") to allow types generated from this additional path to have stable names
 	 *							(eg, "/MyPlugin/Python/AdditionalStuff/MyPythonClass_PY.MyPythonClass"), rather than unstable names (eg, "/Engine/PythonTypes.MyPythonClass_0x12345678")
 	 * 
-	 * @return True if the path was added, or false if it was invalid or already existed on sys.path.
+	 * Registering an additional path does not create a content mount or run startup scripts.
+	 *
+	 * When Owner identifies a plugin and MountPointRoot is within that plugin's /<Plugin>/Python
+	 * subtree, generated types are automatically purged when the plugin's content mount is dismounted.
+	 * This cleanup is skipped during shutdown or engine exit, and while another registration or
+	 * content mount still uses an overlapping root. Managed Python content modules perform their own cleanup.
+	 *
+	 * Removing an additional-path registration alone does not unload imported modules or purge generated types.
+	 * If a managed Python content module shares this path, unloading that module still performs its
+	 * normal cleanup, but preserves the sys.path entry until the additional-path registration is removed.
+	 *
+	 * @return True if the path was added; false if invalid or already on sys.path.
 	 */
 	virtual bool AddAdditionalPath(const FString& Path, const FName Owner = NAME_None, const FString& MountPointRoot = FString()) = 0;
 
 	/**
-	 * Remove the given path from sys.path.
+	 * Release the additional-path registration without unloading modules or generated types.
+	 * A path also managed by a content mount stays in sys.path until that mount releases it.
 	 *
 	 * @param Path	The path to remove from sys.path, as was previously passed to AddAdditionalPath.
 	 * @param Owner An optional name to identify what owns this path, as was previously passed to AddAdditionalPath.
 	 *
-	 * @return True if the path was removed, or false if it wasn't registered.
+	 * @return True if the registration was removed, or false if it was not registered.
 	 */
 	virtual bool RemoveAdditionalPath(const FString& Path, const FName Owner = NAME_None) = 0;
 
 	/**
-	 * Remove all paths associated with the given owner.
+	 * Release all additional paths associated with the given owner. Content-managed search paths remain in sys.path.
 	 * 
 	 * @param Owner	The name of what owns the paths to remove.
 	 * 
-	 * @return True if the owner existed and we attempted to remove its paths, or false if the owner wasn't registered.
+	 * @return True if the owner existed and its registrations were removed, or false if unregistered.
 	 */
 	virtual bool RemoveAdditionalPaths(const FName Owner) = 0;
 

@@ -2,14 +2,14 @@
 
 #pragma once
 
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 
 #include "ToolCallAsyncResultImage.generated.h"
 
 // Async tool call result that completes with a ToolsetImage.
 UCLASS(BlueprintType)
-class UToolCallAsyncResultImage : public UToolCallAsyncResult
+class UToolCallAsyncResultImage : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 

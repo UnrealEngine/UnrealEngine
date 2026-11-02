@@ -5,8 +5,12 @@
 #include "IPythonScriptPlugin.h"
 #include "PyCore.h"
 #include "PyConversion.h"
+#include "PyGenUtil.h"
 #include "PyGIL.h"
 #include "PythonAdditionalPaths.h"
+#include "PythonScriptPlugin.h"
+#include "PythonScriptTypes.h"
+#include "PyWriteScope.h"
 
 #include "PyWrapperObject.h"
 #include "PyWrapperStruct.h"
@@ -21,14 +25,15 @@
 #include "PyWrapperFieldPath.h"
 #include "PyWrapperTypeRegistry.h"
 
+#include "Blueprint/BlueprintExceptionInfo.h"
 #include "HAL/FileManager.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
-#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Templates/Casts.h"
@@ -36,6 +41,7 @@
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/Script.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
@@ -43,6 +49,8 @@
 
 #if WITH_EDITOR
 #include "EditorSubsystem.h"
+#include "PropertyAccessCheck.h"
+#include "PyEditor.h"
 #endif // WITH_EDITOR
 
 DEFINE_LOG_CATEGORY(LogPython);
@@ -56,10 +64,464 @@ namespace UE::Python::Private
 
 bool GIsRunningUserScript = false;
 
+// RaiseScriptError only ever broadcasts and returns; it never fails its own caller. A call whose
+// direct target is RaiseScriptError itself must not react to the broadcast it just caused.
+UFunction* GetRaiseScriptErrorFunction()
+{
+	static UFunction* CachedFunction = UKismetSystemLibrary::StaticClass()->FindFunctionByName(
+		GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, RaiseScriptError));
+	return CachedFunction;
+}
+
+// Game thread only (FScriptExceptionScope enforces this), so a plain pointer needs no locking.
+// Only the innermost scope is ever consulted, so a nested call's broadcast is never mistaken for
+// an outer, already-returned-from call's.
+FScriptExceptionScope* GActiveScriptExceptionScope = nullptr;
+
+void HandleScriptException(const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
+{
+	// A Bind scope shadows any outer capture: its Python execution is independent of the outer call
+	FScriptExceptionScope* Scope = GActiveScriptExceptionScope;
+	if (!Scope ||
+		Scope->Mode != FScriptExceptionScope::EMode::Capture ||
+		FBlueprintCoreDelegates::GetScriptExceptionClaimDepth() > Scope->ClaimDepthAtInstall)
+	{
+		return;
+	}
+
+	const TCHAR* TypeName = LexBlueprintExceptionType(Info.GetType());
+	if (!TypeName)
+	{
+		// Debugging-only signal, not a real error.
+		return;
+	}
+
+	const FText& Description = Info.GetDescription();
+	Scope->Message = Description.IsEmpty() ? FString(TypeName) : Description.ToString();
+	Scope->bCaught = true;
+}
+
+FScriptExceptionScope::FScriptExceptionScope(EMode InMode)
+	: Mode(InMode)
+{
+	// OnScriptException is only broadcast on the game thread, and isn't safe to bind from elsewhere
+	if (!ensure(IsInGameThread()))
+	{
+		return;
+	}
+
+	Outer = GActiveScriptExceptionScope;
+	if (!Outer)
+	{
+		OnScriptExceptionHandle = FBlueprintCoreDelegates::OnScriptException.AddStatic(&HandleScriptException);
+	}
+	if (Mode == EMode::Capture)
+	{
+		ClaimDepthAtInstall = FBlueprintCoreDelegates::GetScriptExceptionClaimDepth();
+	}
+	GActiveScriptExceptionScope = this;
+}
+
+FScriptExceptionScope::~FScriptExceptionScope()
+{
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	check(GActiveScriptExceptionScope == this);
+	GActiveScriptExceptionScope = Outer;
+	if (OnScriptExceptionHandle.IsValid())
+	{
+		FBlueprintCoreDelegates::OnScriptException.Remove(OnScriptExceptionHandle);
+	}
+}
+
+// Table pointers of one type, kept to restore them if the rebase fails
+struct FPyTypeTables
+{
+	PyTypeObject* PyType = nullptr;
+	PyAsyncMethods* AsyncMethods = nullptr;
+	PyNumberMethods* NumberMethods = nullptr;
+	PySequenceMethods* SequenceMethods = nullptr;
+	PyMappingMethods* MappingMethods = nullptr;
+};
+
+// Swap the tables InPyType and its static subclasses borrowed from the old base for the new base's
+bool RepointBorrowedTables(PyTypeObject* InPyType, PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType, TArray<FPyTypeTables>& OutOldTables)
+{
+	const FPyTypeTables TypeTables =
+		{
+			InPyType,
+			InPyType->tp_as_async,
+			InPyType->tp_as_number,
+			InPyType->tp_as_sequence,
+			InPyType->tp_as_mapping
+		};
+
+	bool bBorrowed = false;
+	if (InPyType->tp_as_async == InOldBasePyType->tp_as_async)
+	{
+		InPyType->tp_as_async = InNewBasePyType->tp_as_async;
+		bBorrowed = true;
+	}
+	if (InPyType->tp_as_number == InOldBasePyType->tp_as_number)
+	{
+		InPyType->tp_as_number = InNewBasePyType->tp_as_number;
+		bBorrowed = true;
+	}
+	if (InPyType->tp_as_sequence == InOldBasePyType->tp_as_sequence)
+	{
+		InPyType->tp_as_sequence = InNewBasePyType->tp_as_sequence;
+		bBorrowed = true;
+	}
+	if (InPyType->tp_as_mapping == InOldBasePyType->tp_as_mapping)
+	{
+		InPyType->tp_as_mapping = InNewBasePyType->tp_as_mapping;
+		bBorrowed = true;
+	}
+
+	// Subclasses borrow from this type, so if it borrowed nothing from the old base none of them did either
+	if (!bBorrowed)
+	{
+		return true;
+	}
+	OutOldTables.Add(TypeTables);
+
+	FPyObjectPtr SubPyTypes = FPyObjectPtr::StealReference(PyObject_CallMethod((PyObject*)InPyType, "__subclasses__", nullptr));
+	if (!SubPyTypes)
+	{
+		return false;
+	}
+
+	for (Py_ssize_t SubIndex = 0; SubIndex < PyList_GET_SIZE(SubPyTypes.Get()); ++SubIndex)
+	{
+		PyTypeObject* SubPyType = (PyTypeObject*)PyList_GET_ITEM(SubPyTypes.Get(), SubIndex);
+
+		// Classes declared in Python own their tables, so neither they nor their subclasses share the old base's
+		if (!!PyType_HasFeature(SubPyType, Py_TPFLAGS_HEAPTYPE))
+		{
+			continue;
+		}
+
+		if (!RepointBorrowedTables(SubPyType, InOldBasePyType, InNewBasePyType, OutOldTables))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// Put back the table pointers saved by RepointBorrowedTables
+void RestoreTables(const TArray<FPyTypeTables>& InOldTables)
+{
+	for (const FPyTypeTables& TypeTables : InOldTables)
+	{
+		TypeTables.PyType->tp_as_async = TypeTables.AsyncMethods;
+		TypeTables.PyType->tp_as_number = TypeTables.NumberMethods;
+		TypeTables.PyType->tp_as_sequence = TypeTables.SequenceMethods;
+		TypeTables.PyType->tp_as_mapping = TypeTables.MappingMethods;
+	}
+}
+
+// Copy of the bases of InPyType with the old base swapped for the new one
+FPyObjectPtr GenerateNewBases(PyTypeObject* InPyType, PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType)
+{
+	const Py_ssize_t NumBases = PyTuple_GET_SIZE(InPyType->tp_bases);
+	FPyObjectPtr NewBases = FPyObjectPtr::StealReference(PyTuple_New(NumBases));
+	if (!NewBases)
+	{
+		return NewBases;
+	}
+
+	for (Py_ssize_t BaseIndex = 0; BaseIndex < NumBases; ++BaseIndex)
+	{
+		PyObject* BasePyObj = PyTuple_GET_ITEM(InPyType->tp_bases, BaseIndex);
+		if (BasePyObj == (PyObject*)InOldBasePyType)
+		{
+			BasePyObj = (PyObject*)InNewBasePyType;
+		}
+		Py_INCREF(BasePyObj);
+		PyTuple_SET_ITEM(NewBases.Get(), BaseIndex, BasePyObj);
+	}
+	return NewBases;
+}
+
+// Whether InBasePyType is one of the bases of InPyType
+bool HasBase(PyTypeObject* InPyType, PyTypeObject* InBasePyType)
+{
+	for (Py_ssize_t BaseIndex = 0; BaseIndex < PyTuple_GET_SIZE(InPyType->tp_bases); ++BaseIndex)
+	{
+		if (PyTuple_GET_ITEM(InPyType->tp_bases, BaseIndex) == (PyObject*)InBasePyType)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// The pending Python error of a failed rebase, or InFallbackError when the setter left none
+FString FetchRebaseError(const FString& InFallbackError)
+{
+	FPyObjectPtr ErrorType;
+	FPyObjectPtr ErrorValue;
+	FPyObjectPtr ErrorTraceback;
+	PyErr_Fetch(&ErrorType.Get(), &ErrorValue.Get(), &ErrorTraceback.Get());
+	return ErrorValue ? PyUtil::PyObjectToUEString(ErrorValue) : InFallbackError;
+}
+
+// Python declared classes own their base reference and tables, so only the base in __bases__ needs replacing
+bool RebaseHeapPythonType(PyTypeObject* InPyType, PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType, FString& OutError)
+{
+	if (!HasBase(InPyType, InOldBasePyType))
+	{
+		OutError = TEXT("the old base is not one of its bases");
+		return false;
+	}
+
+	FPyObjectPtr NewBases = GenerateNewBases(InPyType, InOldBasePyType, InNewBasePyType);
+	if (!NewBases)
+	{
+		PyErr_Clear();
+		OutError = TEXT("failed to allocate the new bases");
+		return false;
+	}
+
+	// The setter keeps our tuple unless a re-entrant mro() replaced it, and CPython picks the primary base from it
+	const bool bSetterSucceeded = PyObject_SetAttrString((PyObject*)InPyType, "__bases__", NewBases) == 0;
+	const bool bSuccess = bSetterSucceeded && InPyType->tp_bases == NewBases.Get();
+	if (!bSuccess)
+	{
+		OutError = FetchRebaseError(TEXT("the base was changed by another rebase during the call"));
+	}
+	return bSuccess;
+}
+
+// Generated types have a single base, borrow its tables and own no reference to it, so the setter is wrapped for that
+bool RebaseStaticPythonType(PyTypeObject* InPyType, PyTypeObject* InNewBasePyType, FString& OutError)
+{
+	PyTypeObject* OldBasePyType = InPyType->tp_base;
+
+	FPyObjectPtr NewBases = GenerateNewBases(InPyType, OldBasePyType, InNewBasePyType);
+	if (!NewBases)
+	{
+		PyErr_Clear();
+		OutError = TEXT("failed to allocate the new bases");
+		return false;
+	}
+
+	// Borrowed tables must follow the new base, here and in subclasses, as the setter writes through them
+	const bool bTablesChange =
+		OldBasePyType->tp_as_async != InNewBasePyType->tp_as_async
+		|| OldBasePyType->tp_as_number != InNewBasePyType->tp_as_number
+		|| OldBasePyType->tp_as_sequence != InNewBasePyType->tp_as_sequence
+		|| OldBasePyType->tp_as_mapping != InNewBasePyType->tp_as_mapping;
+
+	TArray<FPyTypeTables> OldTables;
+	if (bTablesChange && !RepointBorrowedTables(InPyType, OldBasePyType, InNewBasePyType, OldTables))
+	{
+		RestoreTables(OldTables);
+		OutError = FetchRebaseError(TEXT("failed to repoint the subclasses tables"));
+		return false;
+	}
+
+	// The setter assumes a heap type, which owns its base reference, so one is faked around the call for this static type
+	Py_INCREF(OldBasePyType);
+
+	// Static types are immutable, which the setter refuses
+	const bool bWasImmutable = !!PyType_HasFeature(InPyType, Py_TPFLAGS_IMMUTABLETYPE);
+	InPyType->tp_flags &= ~Py_TPFLAGS_IMMUTABLETYPE;
+	const bool bSetterSucceeded = PyObject_SetAttrString((PyObject*)InPyType, "__bases__", NewBases) == 0;
+
+	// Restore the immutable flag cleared for the __bases__ setter
+	if (bWasImmutable)
+	{
+		InPyType->tp_flags |= Py_TPFLAGS_IMMUTABLETYPE;
+	}
+
+	// The setter can fail after already switching the base, so the cleanup follows the base it ended on
+	const bool bBaseSwitched = InPyType->tp_base == InNewBasePyType;
+	const bool bSuccess = bSetterSucceeded && bBaseSwitched;
+
+	// Drop the extra reference the setter left on the current base, which a static type does not own
+	Py_DECREF(InPyType->tp_base);
+
+	if (!bSuccess)
+	{
+		// Only restore the tables if the base was not switched, so they keep matching it
+		if (!bBaseSwitched)
+		{
+			RestoreTables(OldTables);
+		}
+		OutError = FetchRebaseError(TEXT("the base was changed by another rebase during the call"));
+	}
+	return bSuccess;
+}
+
+/** Buffer layout of a container element. The element is ItemsPerElement consecutive items of one numeric type. */
+struct FBufferElementLayout
+{
+	const char* Format = nullptr;
+	Py_ssize_t ItemSize = 0;
+	Py_ssize_t ItemsPerElement = 0;
+};
+
+/** @return the Python buffer format character for a numeric property, or null if it isn't numeric */
+const char* GetNumericBufferFormat(const FProperty* InProp)
+{
+	if (InProp->IsA<FDoubleProperty>())
+	{
+		return "d";
+	}
+	if (InProp->IsA<FFloatProperty>())
+	{
+		return "f";
+	}
+	if (InProp->IsA<FInt8Property>())
+	{
+		return "b";
+	}
+	if (const FByteProperty* ByteProp = CastField<FByteProperty>(InProp))
+	{
+		// Writes through a view bypass the range check that conversion applies to enum values
+		return ByteProp->Enum ? nullptr : "B";
+	}
+	if (InProp->IsA<FInt16Property>())
+	{
+		return "h";
+	}
+	if (InProp->IsA<FUInt16Property>())
+	{
+		return "H";
+	}
+	if (InProp->IsA<FIntProperty>())
+	{
+		return "i";
+	}
+	if (InProp->IsA<FUInt32Property>())
+	{
+		return "I";
+	}
+	if (InProp->IsA<FInt64Property>())
+	{
+		return "q";
+	}
+	if (InProp->IsA<FUInt64Property>())
+	{
+		return "Q";
+	}
+	return nullptr;
+}
+
+/**
+ * Gets the buffer layout of an element that is a number, or a struct made only of numbers of one type (eg, FVector, FIntPoint, FLinearColor).
+ * @return false for any other element
+ */
+bool GetBufferElementLayout(const FProperty* InElementProp, FBufferElementLayout& OutLayout)
+{
+	if (const char* NumericFormat = GetNumericBufferFormat(InElementProp))
+	{
+		OutLayout = { NumericFormat, InElementProp->GetElementSize(), 1 };
+		return true;
+	}
+
+	const FStructProperty* StructProp = CastField<FStructProperty>(InElementProp);
+	// Non-native structs can be purged and reinstanced while a view of their memory exists
+	if (!StructProp || !(StructProp->Struct->StructFlags & STRUCT_Native))
+	{
+		return false;
+	}
+
+	// A view reads and writes the struct as raw memory, bypassing its copy and assignment
+	if (!(StructProp->Struct->StructFlags & STRUCT_IsPlainOldData))
+	{
+		return false;
+	}
+
+	constexpr int32 MaxItemsPerElement = 32;
+	uint64 CoveredItems = 0;
+	const char* Format = nullptr;
+	int32 ItemSize = 0;
+	int32 ItemCount = 0;
+	for (TFieldIterator<FProperty> PropIt(StructProp->Struct); PropIt; ++PropIt)
+	{
+		const FProperty* Prop = *PropIt;
+		const char* PropFormat = GetNumericBufferFormat(Prop);
+		if (!PropFormat || (Format && *PropFormat != *Format))
+		{
+			return false;
+		}
+
+		// Only expose items that script can already set through struct initialization parameters
+		if (!PyGenUtil::ShouldExportProperty(Prop) || PyGenUtil::IsDeprecatedProperty(Prop))
+		{
+			return false;
+		}
+		Format = PropFormat;
+		ItemSize = Prop->GetElementSize();
+
+		const int32 Offset = Prop->GetOffset_ForInternal();
+		if (Offset % ItemSize != 0)
+		{
+			return false;
+		}
+
+		const int32 FirstItemIndex = Offset / ItemSize;
+		const int32 PropItemCount = Prop->GetSize() / ItemSize;
+		for (int32 ItemIndex = FirstItemIndex; ItemIndex < FirstItemIndex + PropItemCount; ++ItemIndex)
+		{
+			if (ItemIndex >= MaxItemsPerElement || (CoveredItems & (1ull << ItemIndex)))
+			{
+				return false;
+			}
+			CoveredItems |= 1ull << ItemIndex;
+			++ItemCount;
+		}
+	}
+
+	// Reject structs with memory that isn't exposed as a property
+	if (!Format || CoveredItems != (1ull << ItemCount) - 1 || StructProp->Struct->GetStructureSize() != ItemCount * ItemSize)
+	{
+		return false;
+	}
+
+	OutLayout = { Format, ItemSize, ItemCount };
+	return true;
+}
+
 }
 
 namespace PyUtil
 {
+
+bool IsValidPythonContentModuleName(const FString& InName)
+{
+	return !InName.IsEmpty() && !InName.StartsWith(TEXT("/")) && !InName.EndsWith(TEXT("/")) && !InName.Contains(TEXT("\\"));
+}
+
+bool NormalizePythonPath(FString& InOutPath)
+{
+	FPaths::NormalizeFilename(InOutPath);
+	const bool bIsNetworkPath = InOutPath.StartsWith(TEXT("//"));
+	FPaths::RemoveDuplicateSlashes(InOutPath);
+	if (bIsNetworkPath)
+	{
+		InOutPath.InsertAt(0, TEXT('/'));
+	}
+	return FPaths::CollapseRelativeDirectories(InOutPath);
+}
+
+bool DoPythonContentModulePathsOverlap(FStringView InPathA, FStringView InPathB)
+{
+	return FPathViews::IsParentPathOf(InPathA, InPathB) || FPathViews::IsParentPathOf(InPathB, InPathA);
+}
+
+bool DoPythonContentModulesConflict(const FPythonContentModuleInfo& InContentModule, const FPythonContentModuleInfo& InOtherContentModule)
+{
+	return InOtherContentModule.Name.Equals(InContentModule.Name, ESearchCase::IgnoreCase)
+		|| DoPythonContentModulePathsOverlap(InOtherContentModule.PackageRoot, InContentModule.PackageRoot)
+		|| DoPythonContentModulePathsOverlap(InOtherContentModule.PythonPath, InContentModule.PythonPath);
+}
 
 const FName DefaultPythonPropertyName = "TransientPythonProperty";
 
@@ -280,40 +742,40 @@ bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
 	// eg) To pass "unreal.Map" rather than "unreal.Map(int, str)"
 	// This tests for that case and emits a suitable error
 	{
-		if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperArrayType) == 1)
+		if (PyType_IsSubtype(InPyType, &PyWrapperArrayType))
 		{
 			SetPythonError(PyExc_TypeError, InPyType, TEXT("Cannot create a property definition from 'Array' directly! It must be an instance specifying the element type, eg) 'Array(int)'."));
 			return false;
 		}
 
-		if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperSetType) == 1)
+		if (PyType_IsSubtype(InPyType, &PyWrapperSetType))
 		{
 			SetPythonError(PyExc_TypeError, InPyType, TEXT("Cannot create a property definition from 'Set' directly! It must be an instance specifying the element type, eg) 'Set(int)'."));
 			return false;
 		}
 
-		if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperMapType) == 1)
+		if (PyType_IsSubtype(InPyType, &PyWrapperMapType))
 		{
 			SetPythonError(PyExc_TypeError, InPyType, TEXT("Cannot create a property definition from 'Map' directly! It must be an instance specifying the key and value types, eg) 'Map(int, str)'."));
 			return false;
 		}
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperObjectType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperObjectType))
 	{
 		OutPropertyDef.PropertyClass = FObjectProperty::StaticClass();
 		OutPropertyDef.PropertySubType = (UObject*)FPyWrapperObjectMetaData::GetClass(InPyType);
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperStructType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperStructType))
 	{
 		OutPropertyDef.PropertyClass = FStructProperty::StaticClass();
 		OutPropertyDef.PropertySubType = (UObject*)FPyWrapperStructMetaData::GetStruct(InPyType);
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperEnumType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperEnumType))
 	{
 		UEnum* EnumType = FPyWrapperEnumMetaData::GetEnum(InPyType);
 		if (EnumType && EnumType->GetCppForm() == UEnum::ECppForm::EnumClass)
@@ -328,57 +790,57 @@ bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperDelegateType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperDelegateType))
 	{
 		OutPropertyDef.PropertyClass = FDelegateProperty::StaticClass();
 		OutPropertyDef.PropertySubType = ConstCast(FPyWrapperDelegateMetaData::GetDelegateSignature(InPyType).Func);
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperMulticastDelegateType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperMulticastDelegateType))
 	{
 		OutPropertyDef.PropertyClass = FMulticastDelegateProperty::StaticClass();
 		OutPropertyDef.PropertySubType = ConstCast(FPyWrapperMulticastDelegateMetaData::GetDelegateSignature(InPyType).Func);
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperNameType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperNameType))
 	{
 		OutPropertyDef.PropertyClass = FNameProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperTextType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperTextType))
 	{
 		OutPropertyDef.PropertyClass = FTextProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyWrapperFieldPathType) == 1)
+	if (PyType_IsSubtype(InPyType, &PyWrapperFieldPathType))
 	{
 		OutPropertyDef.PropertyClass = FFieldPathProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyUnicode_Type) == 1)
+	if (PyType_IsSubtype(InPyType, &PyUnicode_Type))
 	{
 		OutPropertyDef.PropertyClass = FStrProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyBool_Type) == 1)
+	if (PyType_IsSubtype(InPyType, &PyBool_Type))
 	{
 		OutPropertyDef.PropertyClass = FBoolProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyLong_Type) == 1)
+	if (PyType_IsSubtype(InPyType, &PyLong_Type))
 	{
 		OutPropertyDef.PropertyClass = FIntProperty::StaticClass();
 		return true;
 	}
 
-	if (PyObject_IsSubclass((PyObject*)InPyType, (PyObject*)&PyFloat_Type) == 1)
+	if (PyType_IsSubtype(InPyType, &PyFloat_Type))
 	{
 		OutPropertyDef.PropertyClass = FFloatProperty::StaticClass();
 		return true;
@@ -389,7 +851,29 @@ bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
 
 bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 {
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperArrayType) == 1)
+	if (!InPyObj)
+	{
+		return false;
+	}
+
+	// unreal.uproperty(Type, meta=...) carries meta-data alongside its wrapped type, including
+	// when it's the non-None side of an Optional (T, None) tuple below. Resolve through to the
+	// wrapped type here so callers don't have to choose between meta-data and Optional.
+	//
+	// The wrapped type must be concrete, not another def: PropType is null until __init__ runs
+	// (see FPyFPropertyDef::New), and allowing it to reference a def (including itself, via a
+	// second __init__ call from Python) would let a def cycle recurse forever.
+	if (PyObject_TypeCheck(InPyObj, &PyFPropertyDefType))
+	{
+		PyObject* PropType = ((FPyFPropertyDef*)InPyObj)->PropType;
+		if (!PropType || PyObject_TypeCheck(PropType, &PyFPropertyDefType))
+		{
+			return false;
+		}
+		return CalculatePropertyDef(PropType, OutPropertyDef);
+	}
+
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
 	{
 		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
 		OutPropertyDef.PropertyClass = PyArray->ArrayProp->GetClass();
@@ -397,7 +881,7 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 		return true;
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperSetType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
 	{
 		FPyWrapperSet* PySet = (FPyWrapperSet*)InPyObj;
 		OutPropertyDef.PropertyClass = PySet->SetProp->GetClass();
@@ -405,7 +889,7 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 		return true;
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperMapType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
 	{
 		FPyWrapperMap* PyMap = (FPyWrapperMap*)InPyObj;
 		OutPropertyDef.PropertyClass = PyMap->MapProp->GetClass();
@@ -607,12 +1091,22 @@ void ImportDefaultValue(const FProperty* InProp, void* InPropValue, const FStrin
 bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBaseParamsAddr, const TCHAR* InErrorCtxt)
 {
 	// FEditorScriptExecutionGuard isn't thread-safe and most function calls might also not be thread-safe.
-	// Python editor code that creates threads and interact with the Unreal API will always hit this case 
+	// Python editor code that creates threads and interact with the Unreal API will always hit this case
 	// Instead of crashing, raise a Python Exception to alert the user
 	if (!IsInGameThread())
 	{
 		FPyScopedGIL GIL;
 		SetPythonError(PyExc_RuntimeError, InErrorCtxt, TEXT("Attempted to access Unreal API from outside the main game thread."));
+		return false;
+	}
+
+	// A method stored before its object's class was reparented must not run on an object that no longer has it
+	const UClass* FuncOwnerClass = InFunc->GetOwnerClass();
+	if (FuncOwnerClass && !InObj->IsA(FuncOwnerClass) &&
+		!(FuncOwnerClass->HasAnyClassFlags(CLASS_Interface) && InObj->GetClass()->ImplementsInterface(FuncOwnerClass)))
+	{
+		FPyScopedGIL GIL;
+		SetPythonError(PyExc_RuntimeError, InErrorCtxt, *FString::Printf(TEXT("Function '%s' was invalidated by its object no longer being a '%s'. You must refresh this reference from its original source before using it"), *InFunc->GetName(), *FuncOwnerClass->GetName()));
 		return false;
 	}
 
@@ -637,15 +1131,39 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 		else
 		{
 #if !NO_LOGGING
+#if UE59_COMPAT // UE::Logging::DynamicLog is UE6-only (57461579); 5.8's plugin logged this way
 			FMsg::Logf_Internal(__FILE__, __LINE__, LogPython.GetCategoryName(), Verbosity, TEXT("%s"), ExceptionMessage);
+#else
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogPython, Verbosity, /*ProgramCounter*/ nullptr, "%ls", ExceptionMessage);
+#endif
 #endif
 		}
 	});
 
-	FEditorScriptExecutionGuard ScriptGuard;
+	// Separate from FScriptExceptionHandler above: this is what RaiseScriptError and native VM
+	// exceptions broadcast on. Recorded here, raised only after ProcessEvent returns, since
+	// raising immediately can corrupt a nested, excluded RaiseScriptError call still in flight.
+	// A call to RaiseScriptError itself gets no scope, so any outer capture stays active. Binds
+	// the handler for just this call when no coarser scope (tick, exec) is already live.
+	TOptional<UE::Python::Private::FScriptExceptionScope> ScriptExceptionScope;
+	if (InFunc != UE::Python::Private::GetRaiseScriptErrorFunction())
+	{
+		ScriptExceptionScope.Emplace(UE::Python::Private::FScriptExceptionScope::EMode::Capture);
+	}
+
+	FEditorScriptExecutionGuard ScriptGuard(EEditorScriptExecutionGuardCallspacePolicy::AllowNetCallspace);
 	Py_BEGIN_ALLOW_THREADS
 	InObj->ProcessEvent((UFunction*)InFunc, InBaseParamsAddr);
 	Py_END_ALLOW_THREADS
+
+	// bThrewException may already be set by the FScopedScriptExceptionHandler lambda above (a
+	// different, non-overlapping exception channel); don't clobber whichever fired first.
+	if (ScriptExceptionScope.IsSet() && ScriptExceptionScope->bCaught && !bThrewException)
+	{
+		FPyScopedGIL GIL;
+		SetPythonError(PyExc_RuntimeError, InErrorCtxt, *ScriptExceptionScope->Message);
+		bThrewException = true;
+	}
 
 	return !bThrewException;
 }
@@ -682,7 +1200,7 @@ bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<
 				// Get the names
 				for (int32 ArgNameIndex = 0; ArgNameIndex < NumArgNames; ++ArgNameIndex)
 				{
-					PyObject* PyArgName = PySequence_GetItem(PyFuncArgNames, ArgNameIndex);
+					FPyObjectPtr PyArgName = FPyObjectPtr::StealReference(PySequence_GetItem(PyFuncArgNames, ArgNameIndex));
 					OutArgNames.Emplace(PyObjectToUEString(PyArgName));
 				}
 
@@ -692,8 +1210,7 @@ bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<
 					OutArgDefaults->AddDefaulted(NumArgNames - NumArgDefaults);
 					for (int32 ArgDefaultIndex = 0; ArgDefaultIndex < NumArgDefaults; ++ArgDefaultIndex)
 					{
-						PyObject* PyArgDefault = PySequence_GetItem(PyFuncArgDefaults, ArgDefaultIndex);
-						OutArgDefaults->Emplace(FPyObjectPtr::NewReference(PyArgDefault));
+						OutArgDefaults->Emplace(FPyObjectPtr::StealReference(PySequence_GetItem(PyFuncArgDefaults, ArgDefaultIndex)));
 					}
 				}
 
@@ -708,9 +1225,9 @@ bool InspectFunctionArgs(PyObject* InFunc, TArray<FString>& OutArgNames, TArray<
 
 int ValidateContainerTypeParam(PyObject* InPyObj, FPropertyDef& OutPropDef, const char* InPythonArgName, const TCHAR* InErrorCtxt)
 {
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperArrayType) == 1 ||
-		PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperSetType) == 1 ||
-		PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperMapType) == 1
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType) ||
+		PyObject_TypeCheck(InPyObj, &PyWrapperSetType) ||
+		PyObject_TypeCheck(InPyObj, &PyWrapperMapType)
 		)
 	{
 		SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("'%s' (%s) cannot be a container element type (directly nested containers are not supported - consider using an intermediary struct instead)"), UTF8_TO_TCHAR(InPythonArgName), *GetFriendlyTypename(InPyObj)));
@@ -746,15 +1263,31 @@ int ValidateContainerTypeParam(PyObject* InPyObj, FPropertyDef& OutPropDef, cons
 
 int ValidateContainerLenParam(PyObject* InPyObj, int32 &OutLen, const char* InPythonArgName, const TCHAR* InErrorCtxt)
 {
-	if (!PyConversion::Nativize(InPyObj, OutLen))
+	const FPyConversionResult ConversionResult = PyConversion::Nativize(InPyObj, OutLen);
+	if (!ConversionResult)
 	{
-		SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert '%s' (%s) to 'int32'"), UTF8_TO_TCHAR(InPythonArgName), *GetFriendlyTypename(InPyObj)));
+		// An out-of-range length has already raised OverflowError
+		if (!ConversionResult.IsOutOfRange())
+		{
+			SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert '%s' (%s) to 'int32'"), UTF8_TO_TCHAR(InPythonArgName), *GetFriendlyTypename(InPyObj)));
+		}
 		return -1;
 	}
 
 	if (OutLen < 0)
 	{
 		SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("'%s' must be positive"), UTF8_TO_TCHAR(InPythonArgName)));
+		return -1;
+	}
+
+	return 0;
+}
+
+int ValidateContainerLen(const int64 InLen, const TCHAR* InErrorCtxt)
+{
+	if (InLen < 0 || InLen > MAX_int32)
+	{
+		SetPythonError(PyExc_OverflowError, InErrorCtxt, *FString::Printf(TEXT("Length %lld is out-of-range for an Unreal container, which is int32 sized"), (long long)InLen));
 		return -1;
 	}
 
@@ -775,6 +1308,61 @@ int ValidateContainerIndexParam(const Py_ssize_t InIndex, const Py_ssize_t InLen
 Py_ssize_t ResolveContainerIndexParam(const Py_ssize_t InIndex, const Py_ssize_t InLen)
 {
 	return InIndex < 0 ? InIndex + InLen : InIndex;
+}
+
+int FillContainerBufferView(PyObject* InExporter, const FProperty* InElementProp, void* InData, const int32 InElementCount, const bool bInReadOnly, Py_buffer* OutView, const int InFlags)
+{
+	OutView->obj = nullptr;
+
+	UE::Python::Private::FBufferElementLayout Layout;
+	if (!UE::Python::Private::GetBufferElementLayout(InElementProp, Layout))
+	{
+		SetPythonError(PyExc_BufferError, InExporter, *FString::Printf(TEXT("Element property '%s' (%s) is not numeric, or a struct of numeric items, so cannot provide a buffer view"), *InElementProp->GetName(), *InElementProp->GetClass()->GetName()));
+		return -1;
+	}
+
+	const int32 NumDims = Layout.ItemsPerElement > 1 ? 2 : 1;
+
+	// Rows of struct items are only Fortran-contiguous when there are fewer than two of them
+	if ((InFlags & PyBUF_F_CONTIGUOUS) == PyBUF_F_CONTIGUOUS && Layout.ItemsPerElement > 1 && InElementCount > 1)
+	{
+		SetPythonError(PyExc_BufferError, InExporter, TEXT("Can only provide a C-contiguous buffer view"));
+		return -1;
+	}
+
+	// Shape followed by strides, freed by ReleaseContainerBufferView
+	Py_ssize_t* ShapeAndStrides = (Py_ssize_t*)FMemory::Malloc(2 * NumDims * sizeof(Py_ssize_t));
+	Py_ssize_t* Shape = ShapeAndStrides;
+	Py_ssize_t* Strides = ShapeAndStrides + NumDims;
+	Shape[0] = InElementCount;
+	Strides[NumDims - 1] = Layout.ItemSize;
+	if (NumDims == 2)
+	{
+		Shape[1] = Layout.ItemsPerElement;
+		Strides[0] = Layout.ItemsPerElement * Layout.ItemSize;
+	}
+
+	// Point empty views at valid memory, as an empty container may have no allocation
+	static uint64 EmptyBufferData = 0;
+
+	Py_INCREF(InExporter);
+	OutView->obj = InExporter;
+	OutView->buf = InElementCount > 0 ? InData : (void*)&EmptyBufferData;
+	OutView->len = InElementCount * Layout.ItemsPerElement * Layout.ItemSize;
+	OutView->readonly = bInReadOnly ? 1 : 0;
+	OutView->itemsize = Layout.ItemSize;
+	OutView->format = (InFlags & PyBUF_FORMAT) ? const_cast<char*>(Layout.Format) : nullptr;
+	OutView->ndim = (InFlags & PyBUF_ND) ? NumDims : 1;
+	OutView->shape = (InFlags & PyBUF_ND) ? Shape : nullptr;
+	OutView->strides = ((InFlags & PyBUF_STRIDES) == PyBUF_STRIDES) ? Strides : nullptr;
+	OutView->suboffsets = nullptr;
+	OutView->internal = ShapeAndStrides;
+	return 0;
+}
+
+void ReleaseContainerBufferView(Py_buffer* InView)
+{
+	FMemory::Free(InView->internal);
 }
 
 UObject* NewObject(UClass* InObjClass, UObject* InObjectOuter, const FName InObjectName, UClass* InBaseClass, const TCHAR* InErrorCtxt)
@@ -866,16 +1454,38 @@ UObject* GetOwnerObject(PyObject* InPyObj)
 	{
 		PyObject* PyObj = OwnerContext.GetOwnerObject();
 
-		if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperObjectType) == 1)
+		if (PyObject_TypeCheck(PyObj, &PyWrapperObjectType))
 		{
 			// Found an object, this is the end of the chain
 			return ((FPyWrapperObject*)PyObj)->ObjectInstance;
 		}
 
-		if (PyObject_IsInstance(PyObj, (PyObject*)&PyWrapperStructType) == 1)
+		if (PyObject_TypeCheck(PyObj, &PyWrapperStructType))
 		{
 			// Found a struct, recurse up the chain
 			OwnerContext = ((FPyWrapperStruct*)PyObj)->OwnerContext;
+			continue;
+		}
+
+		// Found a container (the owner of a copy of one of its elements), recurse up the chain
+		if (PyObject_TypeCheck(PyObj, &PyWrapperArrayType))
+		{
+			OwnerContext = ((FPyWrapperArray*)PyObj)->OwnerContext;
+			continue;
+		}
+		if (PyObject_TypeCheck(PyObj, &PyWrapperFixedArrayType))
+		{
+			OwnerContext = ((FPyWrapperFixedArray*)PyObj)->OwnerContext;
+			continue;
+		}
+		if (PyObject_TypeCheck(PyObj, &PyWrapperSetType))
+		{
+			OwnerContext = ((FPyWrapperSet*)PyObj)->OwnerContext;
+			continue;
+		}
+		if (PyObject_TypeCheck(PyObj, &PyWrapperMapType))
+		{
+			OwnerContext = ((FPyWrapperMap*)PyObj)->OwnerContext;
 			continue;
 		}
 
@@ -886,76 +1496,75 @@ UObject* GetOwnerObject(PyObject* InPyObj)
 	return nullptr;
 }
 
-PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt)
-{
-	if (InStruct && InProp && ensureAlways(InStructData))
-	{
-		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanGetPropertyValue(InProp);
-		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
-		{
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::AccessProtected))
-		{
-			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' is protected and cannot be read"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-			return nullptr;
-		}
-
-			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' cannot be read"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-			return nullptr;
-		}
-
-		PyObject* PyPropObj = nullptr;
-		if (!PyConversion::PythonizeProperty_InContainer(InProp, InStructData, 0, PyPropObj, EPyConversionMethod::Reference, InOwnerPyObject))
-		{
-			SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert property '%s' (%s) for attribute '%s' on '%s'"), *InProp->GetName(), *InProp->GetClass()->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-			return nullptr;
-		}
-		return PyPropObj;
-	}
-
-	Py_RETURN_NONE;
-}
-
 /** Get the owner context of the given wrapped value (a struct, container or delegate), or null if it isn't one, along with whether it's a copy (it owns its memory) */
 static FPyWrapperOwnerContext* GetWrappedValueOwnerContext(PyObject* InPyObj, bool& bOutIsCopy)
 {
-	FPyWrapperOwnerContext* OwnerContext = nullptr;
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperStructType))
 	{
-		OwnerContext = &((FPyWrapperStruct*)InPyObj)->OwnerContext;
+		FPyWrapperStruct* PyStruct = (FPyWrapperStruct*)InPyObj;
+		bOutIsCopy = PyStruct->bOwnsStructInstance;
+		return &PyStruct->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
 	{
-		OwnerContext = &((FPyWrapperArray*)InPyObj)->OwnerContext;
+		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
+		bOutIsCopy = PyArray->bOwnsArrayInstance;
+		return &PyArray->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperFixedArrayType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperFixedArrayType))
 	{
-		OwnerContext = &((FPyWrapperFixedArray*)InPyObj)->OwnerContext;
+		FPyWrapperFixedArray* PyFixedArray = (FPyWrapperFixedArray*)InPyObj;
+		bOutIsCopy = PyFixedArray->bOwnsArrayInstance;
+		return &PyFixedArray->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
 	{
-		OwnerContext = &((FPyWrapperSet*)InPyObj)->OwnerContext;
+		FPyWrapperSet* PySet = (FPyWrapperSet*)InPyObj;
+		bOutIsCopy = PySet->bOwnsSetInstance;
+		return &PySet->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
 	{
-		OwnerContext = &((FPyWrapperMap*)InPyObj)->OwnerContext;
+		FPyWrapperMap* PyMap = (FPyWrapperMap*)InPyObj;
+		bOutIsCopy = PyMap->bOwnsMapInstance;
+		return &PyMap->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperDelegateType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperDelegateType))
 	{
 		// Delegate copies are held in the internal instance
 		FPyWrapperDelegate* PyDelegate = (FPyWrapperDelegate*)InPyObj;
 		bOutIsCopy = PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance;
 		return &PyDelegate->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperMulticastDelegateType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperMulticastDelegateType))
 	{
-		FPyWrapperMulticastDelegate* PyDelegate = (FPyWrapperMulticastDelegate*)InPyObj;
-		bOutIsCopy = PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance;
+		FPyWrapperMulticastDelegateBase* PyDelegate = reinterpret_cast<FPyWrapperMulticastDelegateBase*>(InPyObj);
+		bOutIsCopy = FPyWrapperMulticastDelegateBase::IsOwned(PyDelegate);
 		return &PyDelegate->OwnerContext;
 	}
 
-	// Structs and containers only reference memory (rather than owning it) when they have an owner
-	bOutIsCopy = OwnerContext && !OwnerContext->HasOwner();
-	return OwnerContext;
+	bOutIsCopy = false;
+	return nullptr;
+}
+
+void ResetCopyOwner(PyObject* InPyObj)
+{
+	bool bIsCopy = false;
+	FPyWrapperOwnerContext* OwnerContext = GetWrappedValueOwnerContext(InPyObj, bIsCopy);
+	if (OwnerContext && bIsCopy)
+	{
+		OwnerContext->Reset();
+	}
+}
+
+void SetCopyOwner(PyObject* InPyObj, const FPyWrapperOwnerContext& InOwnerContext)
+{
+	bool bIsCopy = false;
+	FPyWrapperOwnerContext* OwnerContext = GetWrappedValueOwnerContext(InPyObj, bIsCopy);
+	if (OwnerContext && bIsCopy)
+	{
+		*OwnerContext = InOwnerContext;
+	}
 }
 
 bool IsWrappedCopy(PyObject* InPyObj)
@@ -986,7 +1595,97 @@ bool IsWrappedValueMemoryValid(PyObject* InPyObj)
 	return true;
 }
 
-int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData)
+namespace
+{
+
+// Raise "Property 'X' for attribute 'Y' on 'Z' <Reason>".
+void SetPropertyAccessError(const UStruct* InStruct, const FProperty* InProp, const char* InAttributeName, const TCHAR* InErrorCtxt, const TCHAR* InReason)
+{
+	SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' %s"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), InReason));
+}
+
+} // namespace
+
+bool ShouldEnforceEditorPropertyAccess()
+{
+#if WITH_EDITOR
+	// The CVar goes first, so the Python context is only consulted when enforcing
+	return UE::PropertyEditor::ShouldEnforceEditorPropertyAccess() && !PyEditor::IsLegacyPropertyAccessActive();
+#else
+	return false;
+#endif // WITH_EDITOR
+}
+
+bool ValidateCanGetPropertyValue(const UStruct* InStruct, const FProperty* InProp, const char* InAttributeName, const TCHAR* InErrorCtxt)
+{
+	// Signal failure with a reason from SetPropertyAccessError.
+	auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> bool
+	{
+		SetPropertyAccessError(InStruct, InProp, InAttributeName, InErrorCtxt, Reason);
+		return false;
+	};
+
+	// The property flags would reject a property exposed only by Python meta-data as protected
+	const bool bPythonMetaDataOnly = PyGenUtil::IsPythonMetaDataOnlyProperty(InProp);
+
+#if WITH_EDITOR
+	if (ShouldEnforceEditorPropertyAccess())
+	{
+		const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
+			UE::PropertyEditor::CheckCanGetProperty(InStruct, InProp, bPythonMetaDataOnly);
+		if (!AccessCheck.IsAllowed())
+		{
+			using UE::PropertyEditor::EPropertyAccessDenial;
+			switch (AccessCheck.Denial)
+			{
+			case EPropertyAccessDenial::AccessProtected:
+				return Fail(TEXT("is protected and cannot be read"));
+			case EPropertyAccessDenial::PermissionListFiltered:
+				return Fail(TEXT("is not permitted by the active property allow-list"));
+			default:
+				return Fail(TEXT("cannot be read"));
+			}
+		}
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		const EPropertyAccessResultFlags AccessResult = bPythonMetaDataOnly ? EPropertyAccessResultFlags::Success : PropertyAccessUtil::CanGetPropertyValue(InProp);
+		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+		{
+			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::AccessProtected))
+			{
+				return Fail(TEXT("is protected and cannot be read"));
+			}
+			return Fail(TEXT("cannot be read"));
+		}
+	}
+
+	return true;
+}
+
+PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt)
+{
+	if (InStruct && InProp && ensureAlways(InStructData))
+	{
+		if (!ValidateCanGetPropertyValue(InStruct, InProp, InAttributeName, InErrorCtxt))
+		{
+			return nullptr;
+		}
+
+		PyObject* PyPropObj = nullptr;
+		if (!PyConversion::PythonizeProperty_InContainer(InProp, InStructData, 0, PyPropObj, EPyConversionMethod::Reference, InOwnerPyObject))
+		{
+			SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert property '%s' (%s) for attribute '%s' on '%s'"), *InProp->GetName(), *InProp->GetClass()->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
+			return nullptr;
+		}
+		return PyPropObj;
+	}
+
+	Py_RETURN_NONE;
+}
+
+int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind)
 {
 	if (!InValue)
 	{
@@ -996,40 +1695,34 @@ int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InVa
 
 	if (InStruct && InProp && ensureAlways(InStructData))
 	{
-		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanSetPropertyValue(InProp, InReadOnlyFlags, InOwnerIsTemplate);
-		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+		// Signal failure with a reason from SetPropertyAccessError.
+		auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> int
 		{
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::AccessProtected))
-			{
-				SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' is protected and cannot be set"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-				return -1;
-			}
-
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::CannotEditTemplate))
-			{
-				SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' cannot be edited on templates"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-				return -1;
-			}
-
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::CannotEditInstance))
-			{
-				SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' cannot be edited on instances"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-				return -1;
-			}
-
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::ReadOnly))
-			{
-				SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' is read-only and cannot be set"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-				return -1;
-			}
-
-			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' cannot be set"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
+			SetPropertyAccessError(InStruct, InProp, InAttributeName, InErrorCtxt, Reason);
 			return -1;
+		};
+
+		// Decides whether the write is allowed, and checks the references the conversion below stores.
+		FWriteScope WriteScope(InStruct, InStructData, InProp, InOwnerObject, InReadOnlyFlags, InOwnerIsTemplate, InWriteKind);
+		if (WriteScope.IsDenied())
+		{
+			return Fail(*WriteScope.GetDenial());
 		}
 
-		if (!PyConversion::NativizeProperty_InContainer(InValue, InProp, InStructData, 0, InArchetypeInstStructData, InChangeNotify))
+		const FPyConversionResult ConversionResult = PyConversion::NativizeProperty_InContainer(InValue, InProp, InStructData, 0, InArchetypeInstStructData, InChangeNotify);
+		if (!ConversionResult)
 		{
-			SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert type '%s' to property '%s' (%s) for attribute '%s' on '%s'"), *GetFriendlyTypename(InValue), *InProp->GetName(), *InProp->GetClass()->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
+			// A denied reference write is the cause of the failure, so report that rather than a type error
+			if (WriteScope.IsDenied())
+			{
+				return Fail(*WriteScope.GetDenial());
+			}
+
+			// An out-of-range value has already raised OverflowError
+			if (!ConversionResult.IsOutOfRange())
+			{
+				SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert type '%s' to property '%s' (%s) for attribute '%s' on '%s'"), *GetFriendlyTypename(InValue), *InProp->GetName(), *InProp->GetClass()->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
+			}
 			return -1;
 		}
 	}
@@ -1037,9 +1730,134 @@ int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InVa
 	return 0;
 }
 
+bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, const FProperty* InProp, const char *InAttributeName, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind)
+{
+	const FWriteScope WriteScope(InStruct, InStructData, InProp, InOwnerObject, InReadOnlyFlags, InOwnerIsTemplate, InWriteKind);
+	if (WriteScope.IsDenied())
+	{
+		SetPropertyAccessError(InStruct, InProp, InAttributeName, InErrorCtxt, *WriteScope.GetDenial());
+		return false;
+	}
+
+	return true;
+}
+
+const UStruct* GetObjectPropertyOwnerStruct(const UObject* InObject, const FProperty* InProp)
+{
+	// If the owner class isn't set then this property is from the sparse class data
+	UClass* Class = InObject->GetClass();
+	return InProp->GetOwnerClass() ? (const UStruct*)Class : Class->GetSparseClassDataStruct();
+}
+
+void* GetObjectPropertyContainer(UObject* InObject, const FProperty* InProp, const bool bInCreate)
+{
+	// If the owner class isn't set then this property is from the sparse class data
+	if (InProp->GetOwnerClass())
+	{
+		return InObject;
+	}
+
+	UClass* Class = InObject->GetClass();
+	return bInCreate ? Class->GetOrCreateSparseClassData() : const_cast<void*>(Class->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull));
+}
+
+bool ResolveOwnerPropertyContainer(const FPyWrapperOwnerContext& InOwnerContext, const UStruct*& OutOwnerStruct, void*& OutOwnerData)
+{
+	OutOwnerStruct = nullptr;
+	OutOwnerData = nullptr;
+
+	PyObject* OwnerPyObj = InOwnerContext.GetOwnerObject();
+	const FProperty* OwnerProp = InOwnerContext.GetOwnerProperty();
+	if (!OwnerPyObj || !OwnerProp)
+	{
+		return false;
+	}
+
+	if (PyObject_TypeCheck(OwnerPyObj, &PyWrapperObjectType))
+	{
+		UObject* OwnerObjectInstance = ((FPyWrapperObject*)OwnerPyObj)->ObjectInstance;
+		if (!OwnerObjectInstance)
+		{
+			return false;
+		}
+
+		// The sparse class data isn't created if it doesn't exist, as a property within it can't be being edited if it doesn't exist (it is created when read)
+		OutOwnerStruct = GetObjectPropertyOwnerStruct(OwnerObjectInstance, OwnerProp);
+		OutOwnerData = GetObjectPropertyContainer(OwnerObjectInstance, OwnerProp, /*bInCreate*/false);
+	}
+	else if (PyObject_TypeCheck(OwnerPyObj, &PyWrapperStructType))
+	{
+		FPyWrapperStruct* OwnerStruct = (FPyWrapperStruct*)OwnerPyObj;
+		OutOwnerStruct = OwnerStruct->ScriptStruct;
+		OutOwnerData = OwnerStruct->StructInstance;
+	}
+
+	if (!OutOwnerStruct || !OutOwnerData)
+	{
+		OutOwnerStruct = nullptr;
+		OutOwnerData = nullptr;
+		return false;
+	}
+	return true;
+}
+
+bool ValidateCanEditOwnerProperty(const FPyWrapperOwnerContext& InOwnerContext, const TCHAR* InErrorCtxt)
+{
+	const UStruct* OwnerStruct = nullptr;
+	void* OwnerStructData = nullptr;
+	if (!ResolveOwnerPropertyContainer(InOwnerContext, OwnerStruct, OwnerStructData))
+	{
+		return true;
+	}
+
+	// The template state is resolved from the object that owns the property, which for a struct is the object that owns the struct (if any), matching FPyWrapperStruct::SetPropertyValue
+	const UObject* OwnerObject = GetOwnerObject(InOwnerContext.GetOwnerObject());
+	const bool bOwnerIsTemplate = OwnerObject && PropertyAccessUtil::IsObjectTemplate(OwnerObject);
+
+	const FProperty* OwnerProp = InOwnerContext.GetOwnerProperty();
+	const FString OwnerPropPythonName = PyGenUtil::GetPropertyPythonName(OwnerProp);
+	return ValidateCanSetPropertyValue(OwnerStruct, OwnerStructData, OwnerProp, TCHAR_TO_UTF8(*OwnerPropPythonName), PropertyAccessUtil::EditorReadOnlyFlags, bOwnerIsTemplate, InErrorCtxt, OwnerObject);
+}
+
+void GetArchetypeInstancesInheritingOwnerPropertyValue(const FPyWrapperOwnerContext& InOwnerContext, const void* InOwnerValue, TArray<void*>& OutArchetypeInstValues)
+{
+	OutArchetypeInstValues.Reset();
+
+	// Only properties directly on an object are propagated, as for set_editor_property (FPyWrapperStruct::SetPropertyValue doesn't propagate)
+	PyObject* OwnerPyObj = InOwnerContext.GetOwnerObject();
+	const FProperty* OwnerProp = InOwnerContext.GetOwnerProperty();
+	if (!OwnerPyObj || !OwnerProp || !PyObject_TypeCheck(OwnerPyObj, &PyWrapperObjectType))
+	{
+		return;
+	}
+
+	UObject* OwnerObjectInstance = ((FPyWrapperObject*)OwnerPyObj)->ObjectInstance;
+	if (!OwnerObjectInstance || !PropertyAccessUtil::IsObjectTemplate(OwnerObjectInstance))
+	{
+		return;
+	}
+
+	const void* OwnerContainerData = GetObjectPropertyContainer(OwnerObjectInstance, OwnerProp, /*bInCreate*/false);
+
+	// A value that doesn't belong to the owner (eg, sparse class data read from the archetype as the class doesn't have its own yet) must not be propagated from
+	if (!OwnerContainerData || OwnerProp->ContainerPtrToValuePtr<void>(OwnerContainerData) != InOwnerValue)
+	{
+		return;
+	}
+
+	TArray<void*> ArchetypeInstContainers;
+	PropertyAccessUtil::GetArchetypeInstancesInheritingPropertyValue_AsContainerData(OwnerProp, OwnerObjectInstance, ArchetypeInstContainers);
+
+	OutArchetypeInstValues.Reserve(ArchetypeInstContainers.Num());
+	for (void* ArchetypeInstContainer : ArchetypeInstContainers)
+	{
+		OutArchetypeInstValues.Add(OwnerProp->ContainerPtrToValuePtr<void>(ArchetypeInstContainer));
+	}
+}
+
 bool HasLength(PyObject* InObj)
 {
-	return HasLength(Py_TYPE(InObj)) && PyObject_Length(InObj) != -1;
+	return HasLength(Py_TYPE(InObj));
 }
 
 bool HasLength(PyTypeObject* InType)
@@ -1373,6 +2191,353 @@ TArray<FString> GetSystemPaths()
 	return Paths;
 }
 
+static TArray<FString> ModulePathsBeingPurged;
+static FPyObjectPtr BlockImportsCallable;
+static FPyObjectPtr PurgeModulesCallable;
+
+bool InitializeContentLifecycle()
+{
+	{
+		FPyScopedGIL GIL;
+		if (BlockImportsCallable && PurgeModulesCallable)
+		{
+			return true;
+		}
+
+		FPyObjectPtr Module = FPyObjectPtr::StealReference(PyImport_ImportModule("_unreal_content_lifecycle"));
+		if (!Module)
+		{
+			LogPythonError();
+			return false;
+		}
+
+		FPyObjectPtr BlockImports = FPyObjectPtr::StealReference(PyObject_GetAttrString(Module, "_ue_block_imports"));
+		if (!BlockImports)
+		{
+			LogPythonError();
+			return false;
+		}
+		FPyObjectPtr PurgeModules = FPyObjectPtr::StealReference(PyObject_GetAttrString(Module, "_ue_purge_modules"));
+		if (!PurgeModules)
+		{
+			LogPythonError();
+			return false;
+		}
+		if (!PyCallable_Check(BlockImports) || !PyCallable_Check(PurgeModules))
+		{
+			PyErr_SetString(PyExc_TypeError, "Python content lifecycle helpers must be callable");
+			LogPythonError();
+			return false;
+		}
+
+		// Strong function references also retain their globals if sys.modules loses the helper module.
+		BlockImportsCallable = MoveTemp(BlockImports);
+		PurgeModulesCallable = MoveTemp(PurgeModules);
+	}
+	return true;
+}
+
+void ShutdownContentLifecycle()
+{
+	FPyScopedGIL GIL;
+	BlockImportsCallable.Reset();
+	PurgeModulesCallable.Reset();
+}
+
+FScopedModuleImportBlocker::FScopedModuleImportBlocker(TConstArrayView<FString> InPaths)
+{
+	{
+		FPyScopedGIL GIL;
+		if (!BlockImportsCallable)
+		{
+			return;
+		}
+		FPyObjectPtr PythonPaths = FPyObjectPtr::StealReference(PyList_New(0));
+		if (!PythonPaths)
+		{
+			LogPythonError();
+			return;
+		}
+		for (const FString& Path : InPaths)
+		{
+			FPyObjectPtr PythonPath = FPyObjectPtr::StealReference(PyConversion::Pythonize(Path));
+			if (!PythonPath || PyList_Append(PythonPaths, PythonPath) != 0)
+			{
+				LogPythonError();
+				return;
+			}
+		}
+		Blocker = FPyObjectPtr::StealReference(PyObject_CallFunctionObjArgs(BlockImportsCallable.Get(), PythonPaths.Get(), nullptr));
+		if (!Blocker)
+		{
+			LogPythonError();
+			return;
+		}
+		Paths.Append(InPaths.GetData(), InPaths.Num());
+		ModulePathsBeingPurged.Append(Paths);
+	}
+}
+
+FScopedModuleImportBlocker::~FScopedModuleImportBlocker()
+{
+	{
+		FPyScopedGIL GIL;
+		if (Blocker)
+		{
+			FPyObjectPtr Result = FPyObjectPtr::StealReference(PyObject_CallMethod(Blocker, "close", nullptr));
+			if (!Result)
+			{
+				LogPythonError();
+			}
+			Blocker.Reset();
+			for (const FString& Path : Paths)
+			{
+				ModulePathsBeingPurged.RemoveSingle(Path);
+			}
+		}
+	}
+}
+
+bool IsTypeGenerationAllowed(PyTypeObject* InPyType)
+{
+	if (ModulePathsBeingPurged.IsEmpty())
+	{
+		return true;
+	}
+	const auto IsBlockedFilename = [](PyObject* Filename)
+	{
+		if (!Filename || !PyUnicode_Check(Filename))
+		{
+			return false;
+		}
+		const FString Path = PyObjectToUEString(Filename);
+		return ModulePathsBeingPurged.ContainsByPredicate([&Path](const FString& Root)
+		{
+			return FPaths::IsUnderDirectory(Path, Root);
+		});
+	};
+	const auto IsBlockedGlobals = [&IsBlockedFilename](PyObject* Globals)
+	{
+		if (IsBlockedFilename(PyDict_GetItemString(Globals, "__file__")))
+		{
+			return true;
+		}
+
+		PyObject* Spec = PyDict_GetItemString(Globals, "__spec__");
+		if (Spec && Spec != Py_None)
+		{
+			FPyObjectPtr Origin = FPyObjectPtr::StealReference(PyObject_GetAttrString(Spec, "origin"));
+			if (Origin)
+			{
+				return IsBlockedFilename(Origin);
+			}
+			PyErr_Clear();
+		}
+		return false;
+	};
+	bool bBlocked = false;
+	FPyObjectPtr ModuleName = FPyObjectPtr::StealReference(PyObject_GetAttrString(reinterpret_cast<PyObject*>(InPyType), "__module__"));
+	if (ModuleName)
+	{
+		PyObject* Module = PyDict_GetItem(PyImport_GetModuleDict(), ModuleName);
+		if (Module && PyModule_Check(Module))
+		{
+			bBlocked = IsBlockedGlobals(PyModule_GetDict(Module));
+		}
+	}
+	else
+	{
+		PyErr_Clear();
+	}
+	FPyObjectPtr Frame = FPyObjectPtr::StealReference(reinterpret_cast<PyObject*>(PyThreadState_GetFrame(PyThreadState_Get())));
+	while (Frame && !bBlocked)
+	{
+		PyFrameObject* PythonFrame = reinterpret_cast<PyFrameObject*>(Frame.Get());
+		FPyObjectPtr Code = FPyObjectPtr::StealReference(reinterpret_cast<PyObject*>(PyFrame_GetCode(PythonFrame)));
+		PyObject* Filename = reinterpret_cast<PyCodeObject*>(Code.Get())->co_filename;
+		bBlocked = IsBlockedFilename(Filename);
+		if (!bBlocked && PyObjectToUEString(Filename).StartsWith(TEXT("<")))
+		{
+			FPyObjectPtr Globals = FPyObjectPtr::StealReference(PyFrame_GetGlobals(PythonFrame));
+			bBlocked = IsBlockedGlobals(Globals);
+		}
+		Frame = FPyObjectPtr::StealReference(reinterpret_cast<PyObject*>(PyFrame_GetBack(PythonFrame)));
+	}
+	if (bBlocked)
+	{
+		SetPythonError(PyExc_RuntimeError, InPyType, TEXT("Cannot generate an Unreal type while its Python content module is unloading"));
+	}
+	return !bBlocked;
+}
+
+bool PurgeImportedModulesUnderPaths(
+	TConstArrayView<FString> InPaths,
+	TConstArrayView<PyObject*> InNamespacesToScrub,
+	TArray<FPurgedModulesUnderPath>& OutResults,
+	TConstArrayView<FPurgedModulesUnderPath> InPreviousResults)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(PyUtil::PurgeImportedModulesUnderPaths)
+
+	FScopedModuleImportBlocker ImportBlocker(InPaths);
+	if (!ImportBlocker.IsActive())
+	{
+		return false;
+	}
+
+	FPyObjectPtr PyPaths = FPyObjectPtr::StealReference(PyList_New(0));
+	if (!PyPaths)
+	{
+		LogPythonError();
+		return false;
+	}
+	for (const FString& Path : InPaths)
+	{
+		FPyObjectPtr PyPath;
+		if (!PyConversion::Pythonize(Path, PyPath.Get(), PyConversion::ESetErrorState::Yes))
+		{
+			LogPythonError();
+			return false;
+		}
+		if (PyList_Append(PyPaths, PyPath) != 0)
+		{
+			LogPythonError();
+			return false;
+		}
+	}
+
+	FPyObjectPtr PyNamespaces = FPyObjectPtr::StealReference(PyList_New(0));
+	if (!PyNamespaces)
+	{
+		LogPythonError();
+		return false;
+	}
+	for (PyObject* PyNamespace : InNamespacesToScrub)
+	{
+		if (PyNamespace && PyDict_Check(PyNamespace))
+		{
+			if (PyList_Append(PyNamespaces, PyNamespace) != 0)
+			{
+				LogPythonError();
+				return false;
+			}
+		}
+	}
+
+	check(InPreviousResults.IsEmpty() || InPreviousResults.Num() == InPaths.Num());
+	FPyObjectPtr PyPreviouslyPurged = FPyObjectPtr::StealReference(PyList_New(0));
+	if (!PyPreviouslyPurged)
+	{
+		LogPythonError();
+		return false;
+	}
+	for (const FPurgedModulesUnderPath& PreviousResult : InPreviousResults)
+	{
+		FPyObjectPtr PyNames = FPyObjectPtr::StealReference(PyList_New(0));
+		if (!PyNames)
+		{
+			LogPythonError();
+			return false;
+		}
+		for (const FString& Name : PreviousResult.PurgedModules)
+		{
+			FPyObjectPtr PyName;
+			if (!PyConversion::Pythonize(Name, PyName.Get(), PyConversion::ESetErrorState::Yes))
+			{
+				LogPythonError();
+				return false;
+			}
+			if (PyList_Append(PyNames, PyName) != 0)
+			{
+				LogPythonError();
+				return false;
+			}
+		}
+		if (PyList_Append(PyPreviouslyPurged, PyNames) != 0)
+		{
+			LogPythonError();
+			return false;
+		}
+	}
+	FPyObjectPtr PyResults = FPyObjectPtr::StealReference(PyObject_CallFunctionObjArgs(PurgeModulesCallable.Get(), PyPaths.Get(), PyNamespaces.Get(), PyPreviouslyPurged.Get(), nullptr));
+	if (!PyResults)
+	{
+		LogPythonError();
+		return false;
+	}
+
+	const auto InvalidResult = []()
+	{
+		PyErr_SetString(PyExc_TypeError, "Unexpected result from Python content module purge helper");
+		LogPythonError();
+		return false;
+	};
+	if (!PyList_Check(PyResults.Get()) || PyList_Size(PyResults.Get()) != InPaths.Num())
+	{
+		return InvalidResult();
+	}
+
+	const auto AppendStrings = [](PyObject* InPyList, TArray<FString>& OutStrings)
+	{
+		if (!PyList_Check(InPyList))
+		{
+			return false;
+		}
+		const Py_ssize_t PyListLen = PyList_Size(InPyList);
+		for (Py_ssize_t PyListIndex = 0; PyListIndex < PyListLen; ++PyListIndex)
+		{
+			PyObject* PyString = PyList_GetItem(InPyList, PyListIndex);
+			if (!PyUnicode_Check(PyString))
+			{
+				return false;
+			}
+			OutStrings.Add(PyObjectToUEString(PyString));
+		}
+		return true;
+	};
+	TArray<FPurgedModulesUnderPath> Results;
+	Results.SetNum(InPaths.Num());
+	for (int32 PathIndex = 0; PathIndex < InPaths.Num(); ++PathIndex)
+	{
+		PyObject* PyResult = PyList_GetItem(PyResults, PathIndex);
+		if (!PyTuple_Check(PyResult) || PyTuple_Size(PyResult) != 2)
+		{
+			return InvalidResult();
+		}
+		if (!AppendStrings(PyTuple_GetItem(PyResult, 0), Results[PathIndex].PurgedModules))
+		{
+			return InvalidResult();
+		}
+		PyObject* PyLeakedModules = PyTuple_GetItem(PyResult, 1);
+		if (!PyList_Check(PyLeakedModules))
+		{
+			return InvalidResult();
+		}
+		const Py_ssize_t LeakedModuleCount = PyList_Size(PyLeakedModules);
+		for (Py_ssize_t LeakedModuleIndex = 0; LeakedModuleIndex < LeakedModuleCount; ++LeakedModuleIndex)
+		{
+			PyObject* PyLeakedModule = PyList_GetItem(PyLeakedModules, LeakedModuleIndex);
+			if (!PyTuple_Check(PyLeakedModule) || PyTuple_Size(PyLeakedModule) != 3
+				|| !PyUnicode_Check(PyTuple_GetItem(PyLeakedModule, 0))
+				|| !PyUnicode_Check(PyTuple_GetItem(PyLeakedModule, 1))
+				|| !PyBool_Check(PyTuple_GetItem(PyLeakedModule, 2)))
+			{
+				return InvalidResult();
+			}
+			FLeakedPythonModule& LeakedModule = Results[PathIndex].LeakedModules.AddDefaulted_GetRef();
+			LeakedModule.Name = PyObjectToUEString(PyTuple_GetItem(PyLeakedModule, 0));
+			LeakedModule.ReferrerSummary = PyObjectToUEString(PyTuple_GetItem(PyLeakedModule, 1));
+			LeakedModule.bStillReferenced = PyTuple_GetItem(PyLeakedModule, 2) == Py_True;
+		}
+	}
+	if (PyErr_Occurred())
+	{
+		LogPythonError();
+		return false;
+	}
+	OutResults = MoveTemp(Results);
+	return true;
+}
+
 FString GetDocString(PyObject* InPyObj)
 {
 	FString DocString;
@@ -1431,6 +2596,65 @@ FString GetFriendlyPropertyValue(const FProperty* InProp, const void* InPropValu
 	return FriendlyPropertyValue;
 }
 
+bool RebasePythonType(PyTypeObject* InPyType, PyTypeObject* InNewBasePyType, FString& OutError, PyTypeObject* InOldBasePyType)
+{
+	FPyScopedGIL GIL;
+
+	PyTypeObject* OldBasePyType = InOldBasePyType ? InOldBasePyType : InPyType->tp_base;
+	if (OldBasePyType == InNewBasePyType)
+	{
+		return true;
+	}
+
+	if (!!PyType_HasFeature(InPyType, Py_TPFLAGS_HEAPTYPE))
+	{
+		return UE::Python::Private::RebaseHeapPythonType(InPyType, OldBasePyType, InNewBasePyType, OutError);
+	}
+
+	// A generated type only has its primary base
+	if (!ensureMsgf(OldBasePyType == InPyType->tp_base, TEXT("'%s' is a generated type and only its primary base can be replaced"), *GetFriendlyTypename(InPyType)))
+	{
+		OutError = TEXT("a generated type can only replace its primary base");
+		return false;
+	}
+	return UE::Python::Private::RebaseStaticPythonType(InPyType, InNewBasePyType, OutError);
+}
+
+void RebasePythonSubclasses(PyTypeObject* InOldBasePyType, PyTypeObject* InNewBasePyType)
+{
+	FPyScopedGIL GIL;
+
+	// A copy of the direct subclasses, as each rebase removes one from the old base
+	FPyObjectPtr SubPyTypes = FPyObjectPtr::StealReference(PyObject_CallMethod((PyObject*)InOldBasePyType, "__subclasses__", nullptr));
+	if (!SubPyTypes)
+	{
+		LogPythonError();
+		return;
+	}
+
+	for (Py_ssize_t SubIndex = 0; SubIndex < PyList_GET_SIZE(SubPyTypes.Get()); ++SubIndex)
+	{
+		PyTypeObject* SubPyType = (PyTypeObject*)PyList_GET_ITEM(SubPyTypes.Get(), SubIndex);
+
+		// Only classes declared in Python, generated ones are rebased by their own regeneration
+		if (!PyType_HasFeature(SubPyType, Py_TPFLAGS_HEAPTYPE))
+		{
+			continue;
+		}
+
+		// The old base can be any of its bases, not only the primary one
+		FString RebaseError;
+		if (!RebasePythonType(SubPyType, InNewBasePyType, RebaseError, InOldBasePyType))
+		{
+			const FString SubPyTypeName = GetFriendlyTypename(SubPyType);
+			UE_LOGF(LogPython, Warning,
+				"Could not rebase Python type '%ls' onto '%ls' after its parent type was replaced (%ls). "
+				"Define '%ls' again in Python to bring it back in sync.",
+				*SubPyTypeName, *GetFriendlyTypename(InNewBasePyType), *RebaseError, *SubPyTypeName);
+		}
+	}
+}
+
 FString GetFriendlyTypename(PyTypeObject* InPyType)
 {
 	return UTF8_TO_TCHAR(InPyType->tp_name);
@@ -1438,28 +2662,28 @@ FString GetFriendlyTypename(PyTypeObject* InPyType)
 
 FString GetFriendlyTypename(PyObject* InPyObj)
 {
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperArrayType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
 	{
 		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
 		const FString PropTypeName = PyArray->ArrayProp->Inner ? PyArray->ArrayProp->Inner->GetClass()->GetName() : FString();
 		return FString::Printf(TEXT("%s (%s)"), UTF8_TO_TCHAR(Py_TYPE(InPyObj)->tp_name), *PropTypeName);
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperFixedArrayType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperFixedArrayType))
 	{
 		FPyWrapperFixedArray* PyFixedArray = (FPyWrapperFixedArray*)InPyObj;
 		const FString PropTypeName = PyFixedArray->ArrayProp ? PyFixedArray->ArrayProp->GetClass()->GetName() : FString();
 		return FString::Printf(TEXT("%s (%s)"), UTF8_TO_TCHAR(Py_TYPE(InPyObj)->tp_name), *PropTypeName);
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperSetType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
 	{
 		FPyWrapperSet* PySet = (FPyWrapperSet*)InPyObj;
 		const FString PropTypeName = PySet->SetProp ? PySet->SetProp->ElementProp->GetClass()->GetName() : FString();
 		return FString::Printf(TEXT("%s (%s)"), UTF8_TO_TCHAR(Py_TYPE(InPyObj)->tp_name), *PropTypeName);
 	}
 
-	if (PyObject_IsInstance(InPyObj, (PyObject*)&PyWrapperMapType) == 1)
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
 	{
 		FPyWrapperMap* PyMap = (FPyWrapperMap*)InPyObj;
 		const FString PropKeyName = PyMap->MapProp ? PyMap->MapProp->KeyProp->GetClass()->GetName() : FString();
@@ -1527,51 +2751,61 @@ void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FS
 	}
 
 	// Normalize the found path for consistency (as the absolute path may vary)
+	FString TypePackageName;
 	if (!TypeFilename.IsEmpty())
 	{
-		FString TypePackageName;
-
 		FPaths::NormalizeFilename(TypeFilename);
-		if (!FPackageName::TryConvertFilenameToLongPackageName(TypeFilename, TypePackageName))
+		// An unmapped absolute filename can come back as a "package name" that is just the filename without its extension (a drive colon rejects it on Windows, but nothing does on other platforms), so require that the result is under a mounted root
+		if (!FPackageName::TryConvertFilenameToLongPackageName(TypeFilename, TypePackageName) || FPackageName::GetPackageMountPoint(TypePackageName).IsNone())
 		{
-			if (FPaths::IsUnderDirectory(TypeFilename, FPaths::EngineDir()))
+			TypePackageName.Reset();
+			if (!FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(TypeFilename, TypePackageName))
 			{
-				FPaths::MakePathRelativeTo(TypeFilename, *FPaths::EngineDir());
-				TypePackageName = FPaths::Combine(TEXTVIEW("/Engine"), TypeFilename);
-			}
-			else if (FPaths::IsUnderDirectory(TypeFilename, FPaths::ProjectDir()))
-			{
-				FPaths::MakePathRelativeTo(TypeFilename, *FPaths::ProjectDir());
-				TypePackageName = FPaths::Combine(TEXTVIEW("/Game"), TypeFilename);
-			}
-			else
-			{
-				FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(TypeFilename, TypePackageName);
+				if (FPaths::IsUnderDirectory(TypeFilename, FPaths::EngineDir()))
+				{
+					FPaths::MakePathRelativeTo(TypeFilename, *FPaths::EngineDir());
+					TypePackageName = FPaths::Combine(TEXTVIEW("/Engine"), TypeFilename);
+				}
+				else if (FPaths::IsUnderDirectory(TypeFilename, FPaths::ProjectDir()))
+				{
+					FPaths::MakePathRelativeTo(TypeFilename, *FPaths::ProjectDir());
+					TypePackageName = FPaths::Combine(TEXTVIEW("/Game"), TypeFilename);
+				}
 			}
 		}
-			
-		if (TypePackageName.IsEmpty())
-		{
-			// This filename is something we can't resolve into a stable package path
-			// Just hash it into the type name to try and keep things unique
-			TypeFilename.ToLowerInline(); // To produce a case-insensitive hash
-			OutName += TStringBuilder<12>().Appendf(TEXT("_0x%08X"), FCrc::StrCrc32(*TypeFilename));
-		}
-		else
-		{
-			// Remove any remaining extension and add the "_PY" suffix
-			TypePackageName = FPaths::ChangeExtension(TypePackageName, TEXT(""));
-			TypePackageName += TEXTVIEW("_PY");
+	}
 
-			// This filename resolved into a stable package path, so put the generated type in that package
-			UPackage* TypePackage = FindObject<UPackage>(nullptr, *TypePackageName);
-			if (!TypePackage)
-			{
-				TypePackage = NewObject<UPackage>(nullptr, *TypePackageName, RF_Public | RF_Transient);
-				TypePackage->SetPackageFlags(PKG_ContainsScript);
-			}
-			OutOuter = TypePackage;
+	if (TypePackageName.IsEmpty() && !TypeFilename.IsEmpty())
+	{
+		// Unmapped files still need distinct names when they share a content module's cleanup root.
+		TypeFilename.ToLowerInline();
+		OutName += TStringBuilder<12>().Appendf(TEXT("_0x%08X"), FCrc::StrCrc32(*TypeFilename));
+	}
+
+	if (TypePackageName.IsEmpty())
+	{
+		// A file that resolves to no mount (or no file at all) declared while a content module's start-up script runs still
+		// belongs to that content module, and is placed under it so that unloading the content module purges it
+		if (const FPythonContentModuleInfo* ActiveContentModule = FPythonScriptPlugin::Get()->GetActiveContentModule())
+		{
+			TypePackageName = ActiveContentModule->PackageRoot / TEXT("_UnresolvedTypes") / OutName;
 		}
+	}
+
+	if (!TypePackageName.IsEmpty())
+	{
+		// Remove any remaining extension and add the "_PY" suffix
+		TypePackageName = FPaths::ChangeExtension(TypePackageName, TEXT(""));
+		TypePackageName += TEXTVIEW("_PY");
+
+		// This filename resolved into a stable package path, so put the generated type in that package
+		UPackage* TypePackage = FindObject<UPackage>(nullptr, *TypePackageName);
+		if (!TypePackage)
+		{
+			TypePackage = NewObject<UPackage>(nullptr, *TypePackageName, RF_Public | RF_Transient);
+			TypePackage->SetPackageFlags(PKG_ContainsScript);
+		}
+		OutOuter = TypePackage;
 	}
 }
 
@@ -1640,6 +2874,17 @@ void SetPythonError(PyObject* InException, const TCHAR* InErrorContext, const TC
 	}
 
 	PyErr_SetString(InException, TCHAR_TO_UTF8(*FinalException));
+}
+
+bool ClearFailedCastError()
+{
+	if (PyErr_Occurred() && (!PyErr_ExceptionMatches(PyExc_Exception) || PyErr_ExceptionMatches(PyExc_MemoryError)))
+	{
+		return false;
+	}
+
+	PyErr_Clear();
+	return true;
 }
 
 int SetPythonWarning(PyObject* InException, PyTypeObject* InErrorContext, const TCHAR* InErrorMsg)
@@ -1770,7 +3015,7 @@ bool FetchPythonError(FString& OutError)
 			OutError = FString::Printf(TEXT("%s: %s"), PyExceptionTypeName ? *PyObjectToUEString(PyExceptionTypeName) : *PyObjectToUEString(PyExceptionType), *PyObjectToUEString(PyExceptionValue));
 
 			// Syntax errors require special handling to get the extended error information out of them (their str() only returns the error message and not the context info)
-			if (PyObject_IsInstance(PyExceptionValue, PyExc_SyntaxError))
+			if (PyObject_TypeCheck(PyExceptionValue, (PyTypeObject*)PyExc_SyntaxError))
 			{
 				FPyObjectPtr PySyntaxErrorText = FPyObjectPtr::StealReference(PyObject_GetAttrString(PyExceptionValue, "text"));
 				FPyObjectPtr PySyntaxErrorOffset = FPyObjectPtr::StealReference(PyObject_GetAttrString(PyExceptionValue, "offset"));
@@ -1908,7 +3153,8 @@ bool CanTickPython()
 	}
 
 	// Do not tick into Python when it may not be safe to call back into C++
-	if (UE::IsSavingPackage() || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
+	// Note: IsInAsyncLoadingThread() also includes running loader tasks on the GT, where calling back into Python may trigger a recursive load request
+	if (UE::IsSavingPackage() || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad || IsInAsyncLoadingThread())
 	{
 		return false;
 	}

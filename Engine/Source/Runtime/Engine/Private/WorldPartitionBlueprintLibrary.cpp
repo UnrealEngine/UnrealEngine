@@ -7,6 +7,8 @@
 
 #if WITH_EDITOR
 #include "Subsystems/UnrealEditorSubsystem.h"
+#include "Engine/World.h" // UWorld::GetWorldPartition()
+#include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterActorList.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
@@ -25,6 +27,20 @@ FActorDesc::FActorDesc()
 FActorDesc::FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc)
 {
 	Guid = InActorDesc.GetGuid();
+
+	const UActorDescContainerInstance* ContainerInstance = InActorDesc.GetContainerInstance();
+	InstanceGuid = ContainerInstance ? ContainerInstance->GetContainerID().GetActorGuid(Guid) : Guid;
+
+	// Always recorded: an invalid guid means the actor is not inside a level instance. A level instance's
+	// container has no parent container instance when the world isn't World Partition, and its owner is then in
+	// the main container.
+	ParentInstanceGuid = FGuid();
+	if (ContainerInstance && ContainerInstance->GetContainerActorGuid().IsValid())
+	{
+		const UActorDescContainerInstance* ParentContainerInstance = ContainerInstance->GetParentContainerInstance();
+		ParentInstanceGuid = (ParentContainerInstance ? ParentContainerInstance->GetContainerID() : FActorContainerID())
+			.GetActorGuid(ContainerInstance->GetContainerActorGuid());
+	}
 
 	NativeClass = InActorDesc.GetActorNativeClass();
 

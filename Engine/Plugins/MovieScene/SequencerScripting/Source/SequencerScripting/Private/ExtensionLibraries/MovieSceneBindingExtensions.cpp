@@ -219,6 +219,17 @@ UMovieSceneTrack* UMovieSceneBindingExtensions::AddTrack(const FMovieSceneBindin
 	UMovieScene* MovieScene   = InBinding.GetMovieScene();
 	UClass*      DesiredClass = TrackType.Get();
 
+#if UE59_ADDTRACK_CLASS_CHECK
+	// UE 5.9 (MCP-6): NewObject on an abstract, deprecated or null class is a fatal error; refuse it as a script error,
+	// as UE6's AddTrack does (58995072). Agents reach this through Python and MCP.
+	if (!DesiredClass || !DesiredClass->IsChildOf(UMovieSceneTrack::StaticClass())
+		|| DesiredClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		FFrame::KismetExecutionMessage(TEXT("AddTrack requires a concrete movie scene track class"), ELogVerbosity::Error);
+		return nullptr;
+	}
+#endif
+
 	if (MovieScene)
 	{
 		const bool bBindingExists = MovieScene->FindBinding(InBinding.BindingID) != nullptr;

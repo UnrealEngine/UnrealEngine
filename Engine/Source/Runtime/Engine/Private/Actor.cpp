@@ -5503,14 +5503,22 @@ void AActor::SetNetDriverName(FName NewNetDriverName)
 //
 int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 {
+	UWorld* World = GetWorld();
 	if (GAllowActorScriptExecutionInEditor)
 	{
-		// Call local, this global is only true when we know it's being called on an editor-placed object
-		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace ScriptExecutionInEditor: %s"), *Function->GetName());
-		return FunctionCallspace::Local;
+		// Under EEditorScriptExecutionGuardCallspacePolicy::ForceLocal, guarded calls execute locally.
+		// Under EEditorScriptExecutionGuardCallspacePolicy::AllowNetCallspace, RPCs in game worlds (including PIE)
+		// use normal routing; other functions and editor/preview worlds execute locally.
+		const bool bUseNetCallspace = FEditorScriptExecutionGuard::GetCurrentPolicy() == EEditorScriptExecutionGuardCallspacePolicy::AllowNetCallspace
+			&& Function->HasAnyFunctionFlags(FUNC_Net) && World && World->IsGameWorld();
+		if (!bUseNetCallspace)
+		{
+			DEBUG_CALLSPACE(TEXT("GetFunctionCallspace ScriptExecutionInEditor: %s"), *Function->GetName());
+			return FunctionCallspace::Local;
+		}
 	}
 
-	if ((Function->FunctionFlags & FUNC_Static) || (GetWorld() == nullptr))
+	if ((Function->FunctionFlags & FUNC_Static) || (World == nullptr))
 	{
 		// Use the same logic as function libraries for static/CDO called functions, will try to use the global context to check authority only/cosmetic
 		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Static: %s"), *Function->GetName());

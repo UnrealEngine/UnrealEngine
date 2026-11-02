@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Containers/UnrealString.h"
+
+namespace UE::AIAssistant
+{
+	struct FConfig;
+
+	extern const FString ExternalAgentModeUrlParameter;
+
+	// Parameter presence enables the mode except for "0" and case-insensitive "false".
+	// Keep this contract aligned with the page's isExternalAgentModeRequested function.
+	bool IsExternalAgentModeRequested(const FString& MainUrl);
+
+	bool IsAgentProcessHostEnabled(const FConfig& Config);
+
+	enum class EMainFrameNavigation : uint8
+	{
+		// Load the URL in the panel.
+		Allow,
+		// Keep the panel where it is and open the URL in the user's browser.
+		OpenInSystemBrowser,
+		// Keep the panel where it is and do nothing else.
+		Refuse,
+	};
+
+	// Permanent bindings are replayed across navigation, so a bridged panel must stay on its
+	// configured origin. Allow about:blank, launch external HTTP(S) and mailto links in the
+	// system browser, and reject other schemes. Unbridged panels retain their navigation policy.
+	EMainFrameNavigation GetMainFrameNavigation(const FConfig& Config, const FString& Url);
+}

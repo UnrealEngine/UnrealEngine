@@ -78,31 +78,38 @@ public:
 	 *
 	 * @param Path				The path to add to sys.path; this must be an absolute path that exists on disk!
 	 * @param Owner				An optional name to identify what owns this path (eg, the plugin or system name).
-	 * @param MountPointRoot	An optional and valid FPackageName root mount point (eg, "/MyPlugin/Python/AdditionalStuff") to allow types generated from this additional path to have stable names
-	 *							(eg, "/MyPlugin/Python/AdditionalStuff/MyPythonClass_PY.MyPythonClass"), rather than unstable names (eg, "/Engine/PythonTypes.MyPythonClass_0x12345678")
+	 * @param MountPointRoot	An optional and valid FPackageName root mount point (eg, "/MyPlugin/AdditionalPython") to allow types generated from this additional path to have stable names
+	 *							(eg, "/MyPlugin/AdditionalPython/MyPythonClass_PY.MyPythonClass"), rather than unstable names (eg, "/Engine/PythonTypes.MyPythonClass_0x12345678")
 	 *
-	 * @return True if the path was added, or false if it was invalid or already existed on sys.path.
+	 * MountPointRoot controls naming only; it does not create a content mount or a managed Python Content Module.
+	 * This API does not run startup scripts or automatically unload imported modules. The caller normally owns type cleanup.
+	 * During normal editor operation, if Owner matches a plugin name and MountPointRoot is under that plugin's
+	 * /<Plugin>/Python subtree, dismounting the original content mount purges those generated types and clears instance
+	 * references unless an overlapping active producer still owns the root. This cleanup is skipped during shutdown
+	 * or engine exit. Roots outside that subtree remain caller-owned.
+	 *
+	 * @return True if the path was added; false if invalid or already on sys.path.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Python|Paths")
 	static bool AddAdditionalPath(const FString& Path, const FName Owner = NAME_None, const FString& MountPointRoot = FString());
 
 	/**
-	 * Remove the given path from sys.path.
+	 * Remove an additional path from sys.path without unloading modules or types. Paths managed by a content mount raise a Python RuntimeError without changing state.
 	 *
 	 * @param Path	The path to remove from sys.path, as was previously passed to AddAdditionalPath.
 	 * @param Owner An optional name to identify what owns this path, as was previously passed to AddAdditionalPath.
 	 *
-	 * @return True if the path was removed, or false if it wasn't registered.
+	 * @return True if the path was removed; false if unregistered or removal was rejected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Python|Paths")
 	static bool RemoveAdditionalPath(const FString& Path, const FName Owner = NAME_None);
 
 	/**
-	 * Remove all paths associated with the given owner.
+	 * Remove all additional paths for the owner without unloading modules or types. If a content mount manages any path, reject the whole request with a Python RuntimeError.
 	 *
 	 * @param Owner	The name of what owns the paths to remove.
 	 *
-	 * @return True if the owner existed and we attempted to remove its paths, or false if the owner wasn't registered.
+	 * @return True if the owner existed and its paths were removed; false if unregistered or removal was rejected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Python|Paths")
 	static bool RemoveAdditionalPaths(const FName Owner);
@@ -127,7 +134,7 @@ public:
 	static bool GetAdditionalPaths(const FName Owner, TArray<FString>& OutPaths);
 
 	/**
-	 * Give a filename under an additional path (eg, "D:/AdditionalPath/Foo/Bar.py"), attempt to convert it to the equivalent mount point path (eg, "/MyPlugin/Python/AdditionalStuff/Foo/Bar").
+	 * Give a filename under an additional path (eg, "D:/AdditionalPath/Foo/Bar.py"), attempt to convert it to the equivalent mount point path (eg, "/MyPlugin/AdditionalPython/Foo/Bar").
 	 * @note This only works for additional paths that specified a MountPointRoot during AddAdditionalPath, and works in the same way as FPackageName::TryConvertFilenameToLongPackageName.
 	 *
 	 * @param Filename		The filename to attempt to convert to mount path form; this must be an absolute filename!

@@ -4,24 +4,61 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#if WITH_EDITOR
 #include "Engine/Blueprint.h"
+#include "PropertyAccessCheck.h"
+#endif
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
-#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringOutputDevice.h"
+#include "UObject/Class.h"
 
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/JsonSchema.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
 namespace
 {
+	using UE::ToolsetRegistry::FToolsetJsonImportResult;
+
 	bool StringMeansNull(const FString& String)
 	{
 		return String.IsEmpty() || String.Equals("None", ESearchCase::IgnoreCase) || String.Equals("null", ESearchCase::IgnoreCase);
+	}
+
+	// Property may itself be the FOptionalProperty, or the transient inner value property it
+	// wraps (see GetPropertyDisplayName); check both for the owning param.
+	bool IsRequiredNonNullableParam(const FProperty* Property)
+	{
+		const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(Property);
+		if (!OptionalProperty)
+		{
+			OptionalProperty = CastField<const FOptionalProperty>(Property->Owner.ToField());
+		}
+		if (OptionalProperty)
+		{
+			return false;
+		}
+		const UFunction* OwningFunction = Cast<UFunction>(Property->Owner.ToUObject());
+		return OwningFunction && !UE::ToolsetRegistry::IsBakedParamNullable(OwningFunction, Property->GetFName());
+	}
+
+	// Returns true iff Property is owned by a UFunction and isn't Optional-wrapped. Approximates
+	// IsRequiredNonNullableParam() without its IsBakedParamNullable() lookup, which asserts when
+	// called during schema generation (the toolset's manifest entry isn't stored yet at that point).
+	bool IsPlainRequiredFunctionParam(const FProperty* Property)
+	{
+		if (CastField<const FOptionalProperty>(Property) ||
+			CastField<const FOptionalProperty>(Property->Owner.ToField()))
+		{
+			return false;
+		}
+		return Cast<UFunction>(Property->Owner.ToUObject()) != nullptr;
 	}
 
 	// Returns the display name for a property in error messages.
@@ -40,22 +77,11 @@ namespace
 		return Property->GetName();
 	}
 
-	// Raises a script error with the given message and returns false, so each rejection site
-	// in JsonDataToProperty collapses to `return RejectWith(FString::Printf(...));` instead of
-	// a three-line RaiseScriptError + return pair. Takes a pre-built FString because
-	// FString::Printf's format-string parameter must be a literal — forwarding it through a
-	// template won't compile.
-	bool RejectWith(const FString& Message)
-	{
-		UKismetSystemLibrary::RaiseScriptError(Message);
-		return false;
-	}
-
 	// Rejects a path that resolved to a destroyed object, reported apart from a bad path so the caller
 	// re-queries rather than looking for a typo.
-	bool RejectDestroyed(const FString& RefPath, const FProperty* Property)
+	FToolsetJsonImportResult RejectDestroyed(const FString& RefPath, const FProperty* Property)
 	{
-		return RejectWith(FString::Printf(
+		return FToolsetJsonImportResult::Rejected(FString::Printf(
 			TEXT("%s has been destroyed and cannot be used for property '%s'; query for a current ")
 			TEXT("object instead of reusing this path."),
 			*RefPath, *GetPropertyDisplayName(Property)));
@@ -106,6 +132,41 @@ namespace
 
 		return true;
 	}
+
+	// Checks whether Outer may reference ReferencedObject (or RefPath, if unresolved): a class must
+	// pass the class filter, and the asset the project's asset-reference policy. Returns why the
+	// reference is refused, or an unset optional when it's allowed. Permissive when we can't tell
+	// either way; a later validation pass catches real violations.
+	TOptional<FString> FindReferenceRejection(
+		const UObject* Outer, const FString& RefPath, const FProperty* Property,
+		const UObject* ReferencedObject = nullptr)
+	{
+#if WITH_EDITOR
+		if (const UClass* ReferencedClass = Cast<UClass>(ReferencedObject))
+		{
+			if (!UE::PropertyEditor::IsClassAllowed(ReferencedClass))
+			{
+				return FString::Printf(
+					TEXT("%s is not an allowed class for property '%s': excluded by the project's class filter. ")
+					TEXT("To place an actor of a class the filter hides, use LevelToolset.AddToSceneFromAsset with the class path (ending in _C) as assetPath"),
+					*RefPath, *GetPropertyDisplayName(Property));
+			}
+		}
+
+		const FSoftObjectPath ReferencedPath = ReferencedObject ? FSoftObjectPath(ReferencedObject) : FSoftObjectPath(RefPath);
+		if (UE::PropertyEditor::CanReferenceAsset(Outer, ReferencedPath))
+		{
+			return {};
+		}
+
+		return FString::Printf(
+			TEXT("%s is not allowed to be referenced by property '%s': refused by the project's asset ")
+			TEXT("reference policy"),
+			*RefPath, *GetPropertyDisplayName(Property));
+#else
+		return {};
+#endif
+	}
 }
 
 namespace UE::ToolsetRegistry
@@ -144,9 +205,6 @@ namespace UE::ToolsetRegistry
 	TSharedPtr<FJsonObject> FToolsetReferenceConverter::PropertyToJsonSchema(
 		TNotNull<const FProperty*> Property)
 	{
-		TSharedPtr<FJsonObject> Schema = MakeShared< FJsonObject>();
-		FJsonObject::Duplicate(
-			FJsonSchemaGenerator::UStructToJsonSchemaObject<FToolsetReference>(), Schema);
 		UClass* ClassType = nullptr;
 		bool IsClass = false;
 		if (const FClassProperty* ClassProperty = CastField<FClassProperty>(Property))
@@ -176,10 +234,10 @@ namespace UE::ToolsetRegistry
 			check(false);
 		}
 		check(ClassType);
-		FString TypeInfo = IsClass ? FString(TEXT("Class@")) : FString();
-		TypeInfo += ClassType->GetPathName();
-		Schema->SetStringField(TEXT("title"), TypeInfo);
-		return Schema;
+
+		const bool bRefPathRequired =
+			!Property->HasAnyPropertyFlags(CPF_PersistentInstance) && IsPlainRequiredFunctionParam(Property);
+		return Internal::CreateReferenceJsonSchema(ClassType, IsClass, bRefPathRequired);
 	}
 
 	TSharedPtr<FJsonValue> FToolsetReferenceConverter::PropertyToDefault(
@@ -203,7 +261,21 @@ namespace UE::ToolsetRegistry
 		TNotNull<FProperty*> Property, const void* Value)
 	{
 		FToolsetReference Reference;
-		if (auto MaybeObject = Internal::PropertyValueAsObject<UObject>(Property, Value);
+		if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
+		{
+			// A soft reference keeps its target path whether or not the asset is loaded.
+			// Read the path straight from the FSoftObjectPtr instead of routing through
+			// PropertyValueAsObject, whose GetObjectPropertyValue returns null for an
+			// unloaded target. That null would collapse the reference to JSON null and
+			// drop the path. Also covers FSoftClassProperty, which derives from this type.
+			const FSoftObjectPtr* SoftObjectPtr = static_cast<const FSoftObjectPtr*>(Value);
+			if (SoftObjectPtr->IsNull())
+			{
+				return MakeShared<FJsonValueNull>();
+			}
+			Reference.RefPath = SoftObjectPtr->ToString();
+		}
+		else if (auto MaybeObject = Internal::PropertyValueAsObject<UObject>(Property, Value);
 			MaybeObject.IsSet())
 		{
 			if (*MaybeObject)
@@ -225,12 +297,12 @@ namespace UE::ToolsetRegistry
 			const UScriptStruct* ScriptStruct = StructProperty->Struct;
 			if (ScriptStruct == FSoftObjectPath::StaticStruct())
 			{
-				const FSoftObjectPath* SoftObjectPath = reinterpret_cast<const FSoftObjectPath*>(Value);
+				const FSoftObjectPath* SoftObjectPath = static_cast<const FSoftObjectPath*>(Value);
 				Reference.RefPath = SoftObjectPath->ToString();
 			}
 			else if (ScriptStruct == FSoftClassPath::StaticStruct())
 			{
-				const FSoftClassPath* SoftClassPath = reinterpret_cast<const FSoftClassPath*>(Value);
+				const FSoftClassPath* SoftClassPath = static_cast<const FSoftClassPath*>(Value);
 				Reference.RefPath = SoftClassPath->ToString();
 			}
 			else
@@ -245,9 +317,9 @@ namespace UE::ToolsetRegistry
 		return MakeShared<FJsonValueObject>(FJsonObjectConverter::UStructToJsonObject(Reference));
 	}
 
-	bool FToolsetReferenceConverter::JsonDataToProperty(
+	FToolsetJsonImportResult FToolsetReferenceConverter::JsonDataToProperty(
 		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
-		void* OutValue, UObject* Outer)
+		void* OutValue, const FToolsetJsonImportContext& Context)
 	{
 		FString RefPath;
 		if (JsonValue->Type == EJson::Object)
@@ -270,25 +342,68 @@ namespace UE::ToolsetRegistry
 
 		if (IsNull)
 		{
-			// Raise error if null property is a function param and is not either 1) explicitly a
-			// FOptionalProperty, or 2) a reference with a default value of null.
-
-			// For FOptionalProperty, check both the property and its owner: Python optional params work by
-			// generating a transient value property for the value owned by the optional property.
-			const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(Property);
-			if (!OptionalProperty)
+			// refPath's presence, not just its value, carries meaning here: absent means edit
+			// what's already there, present-and-null-ish means clear.
+			if (const FObjectProperty* InstancedProperty = CastField<const FObjectProperty>(Property);
+				InstancedProperty && InstancedProperty->HasAnyPropertyFlags(CPF_PersistentInstance) &&
+				JsonValue->Type == EJson::Object)
 			{
-				OptionalProperty = CastField<const FOptionalProperty>(Property->Owner.ToField());
+				const TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
+				const bool bHasConfigFields =
+					JsonObject->Values.Num() > (JsonObject->HasField(TEXT("refPath")) ? 1 : 0);
+				if (bHasConfigFields)
+				{
+					if (JsonObject->HasField(TEXT("refPath")))
+					{
+						return FToolsetJsonImportResult::Rejected(FString::Printf(
+							TEXT("instanced property '%s' has a null-ish \"refPath\" (clearing it) ")
+							TEXT("alongside other fields to configure it, which is contradictory. Omit ")
+							TEXT("\"refPath\" entirely to edit the existing instance in place, or give a ")
+							TEXT("non-null \"refPath\" naming the class to create."),
+							*GetPropertyDisplayName(Property)));
+					}
+
+					if (UObject* Existing = InstancedProperty->GetObjectPropertyValue(OutValue))
+					{
+						// Patching an already-referenced object needs no Outer, unlike attaching
+						// or constructing one.
+						if (Context.Outer && !Existing->IsIn(Context.Outer))
+						{
+							return FToolsetJsonImportResult::Rejected(FString::Printf(
+								TEXT("instanced property '%s' currently references %s, which is not a ")
+								TEXT("subobject of the property owner; provide a \"refPath\" to repoint ")
+								TEXT("it explicitly."),
+								*GetPropertyDisplayName(Property), *Existing->GetPathName()));
+						}
+						FText FailReason;
+						if (ToolsetJsonDataToStruct(
+							JsonObject.ToSharedRef(), Existing->GetClass(), Existing, Context.OutDiagnostics,
+							Context.Outer, EJsonObjectImportFlags::None, &FailReason))
+						{
+							return FToolsetJsonImportResult::Imported();
+						}
+						return FToolsetJsonImportResult::Rejected(FailReason.ToString());
+					}
+
+					return FToolsetJsonImportResult::Rejected(FString::Printf(
+						TEXT("instanced property '%s' has no existing instance to edit; give it a ")
+						TEXT("\"refPath\" naming the class to create (e.g. {\"refPath\": ")
+						TEXT("\"/Script/Module.ClassName\", ...}). Valid classes derive from %s."),
+						*GetPropertyDisplayName(Property), *InstancedProperty->PropertyClass->GetPathName()));
+				}
+				else if (!JsonObject->HasField(TEXT("refPath")) && !IsRequiredNonNullableParam(Property))
+				{
+					// Required params instead fall through to the rejection below.
+					return FToolsetJsonImportResult::Imported();
+				}
 			}
 
-			if (!OptionalProperty)
+			// Raise error if null property is a function param and is not either 1) explicitly a
+			// FOptionalProperty, or 2) a reference with a default value of null.
+			if (IsRequiredNonNullableParam(Property))
 			{
-				if (const UFunction* OwningFunction = Cast<UFunction>(Property->Owner.ToUObject());
-					OwningFunction && !IsBakedParamNullable(OwningFunction, Property->GetFName()))
-				{
-					return RejectWith(FString::Printf(TEXT("%s is not valid value for property '%s'"),
-						*RefPath, *GetPropertyDisplayName(Property)));
-				}
+				return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not valid value for property '%s'"),
+					*RefPath, *GetPropertyDisplayName(Property)));
 			}
 		}
 		else
@@ -298,7 +413,7 @@ namespace UE::ToolsetRegistry
 			// type-specific branches below which perform their own validation.
 			if (FPackageName::ObjectPathToPathWithinPackage(RefPath).IsEmpty())
 			{
-				return RejectWith(FString::Printf(TEXT("%s is not a valid object path for property '%s'"),
+				return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not a valid object path for property '%s'"),
 					*RefPath, *GetPropertyDisplayName(Property)));
 			}
 
@@ -322,13 +437,17 @@ namespace UE::ToolsetRegistry
 				}
 				if (!Object || !Object->IsA(UClass::StaticClass()))
 				{
-					return RejectWith(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
+					return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
 						*RefPath, *UClass::StaticClass()->GetName(), *GetPropertyDisplayName(Property)));
 				}
 				else if (MetaClass && !Cast<UClass>(Object)->IsChildOf(MetaClass))
 				{
-					return RejectWith(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
+					return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
 						*RefPath, *MetaClass->GetName(), *GetPropertyDisplayName(Property)));
+				}
+				if (TOptional<FString> Rejection = FindReferenceRejection(Context.Outer, RefPath, Property, Object))
+				{
+					return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
 				}
 
 				// Set property value directly via FSoftObjectPath resolution.
@@ -344,15 +463,15 @@ namespace UE::ToolsetRegistry
 				}
 				else
 				{
-					// FSoftClassProperty — fall through to ImportText_Direct
+					// FSoftClassProperty: fall through to ImportText_Direct
 					FStringOutputDevice ImportError;
 					Property->ImportText_Direct(*RefPath, OutValue, nullptr, 0, &ImportError);
 					if (!ImportError.IsEmpty())
 					{
-						return RejectWith(ImportError);
+						return FToolsetJsonImportResult::Rejected(ImportError);
 					}
 				}
-				return true;
+				return FToolsetJsonImportResult::Imported();
 			}
 			else if (ObjectProperty)
 			{
@@ -381,13 +500,15 @@ namespace UE::ToolsetRegistry
 					}
 					if (!SubClass || !SubClass->IsChildOf(ObjectProperty->PropertyClass))
 					{
-						return RejectWith(FString::Printf(TEXT("%s is not a valid subclass of %s for property '%s'"),
+						return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not a valid subclass of %s for property '%s'"),
 							*RefPath, *ObjectProperty->PropertyClass->GetName(),
 							*GetPropertyDisplayName(Property)));
 					}
 					// Back-calculating from GetOffset_ForInternal() is UB for struct member properties
 					// (the offset is relative to the struct, not a UObject), so we never do it.
-					UObject* ImportOuter = Outer;
+					UObject* ImportOuter = Context.Outer;
+					UObject* Target = nullptr;
+					bool bCreateNew = false;
 					if (ResolvedObj)
 					{
 						// Subobject path: verify the resolved object is within the outer's hierarchy.
@@ -395,27 +516,66 @@ namespace UE::ToolsetRegistry
 						// transitively-owned subobjects (e.g. sub-sub-objects) are also accepted.
 						if (!ImportOuter || !ResolvedObj->IsIn(ImportOuter))
 						{
-							return RejectWith(FString::Printf(
+							return FToolsetJsonImportResult::Rejected(FString::Printf(
 								TEXT("%s is not a subobject of the property owner for instanced property '%s'"),
 								*RefPath, *GetPropertyDisplayName(Property)));
 						}
-						ObjectProperty->SetObjectPropertyValue(OutValue, ResolvedObj);
-						return true;
+						Target = ResolvedObj;
 					}
-					// Class path -- create a new instance with the correct outer.
-					if (!ImportOuter)
+					else
 					{
-						return RejectWith(FString::Printf(
-							TEXT("no outer provided for instanced property '%s' — cannot create new object"),
-							*GetPropertyDisplayName(Property)));
+						// Class path -- create a new instance with the correct outer.
+						if (!ImportOuter)
+						{
+							return FToolsetJsonImportResult::Rejected(FString::Printf(
+								TEXT("no outer provided for instanced property '%s', cannot create new object"),
+								*GetPropertyDisplayName(Property)));
+						}
+						UObject* Existing = ObjectProperty->GetObjectPropertyValue(OutValue);
+						bCreateNew = !Existing || Existing->GetClass() != SubClass || !Existing->IsIn(ImportOuter);
+						if (bCreateNew)
+						{
+							// A brand-new instance of SubClass makes ImportOuter's package hard-reference
+							// SubClass's package, same as any other reference write - unlike reusing
+							// Existing, which was already owned (and already checked) before this call.
+							if (TOptional<FString> Rejection = FindReferenceRejection(ImportOuter, RefPath, Property, SubClass))
+							{
+								return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
+							}
+						}
+						Target = bCreateNew ? NewObject<UObject>(ImportOuter, SubClass) : Existing;
 					}
-					UObject* Existing = ObjectProperty->GetObjectPropertyValue(OutValue);
-					if (!Existing || Existing->GetClass() != SubClass)
+
+					// "refPath" is the selector, not a member, so it's stripped to avoid a spurious
+					// unmatched-key error. Passes Target as Outer so nested reference fields (e.g.
+					// another object/class reference inside these inline fields) are still checked
+					// against the asset-reference and class-viewer filters.
+					if (JsonValue->Type == EJson::Object)
 					{
-						Existing = NewObject<UObject>(ImportOuter, SubClass);
-						ObjectProperty->SetObjectPropertyValue(OutValue, Existing);
+						TSharedRef<FJsonObject> InlineFields = MakeShared<FJsonObject>();
+						InlineFields->Values = JsonValue->AsObject()->Values;
+						InlineFields->Values.Remove(TEXT("refPath"));
+						FText FailReason;
+						if (InlineFields->Values.Num() > 0 &&
+							!ToolsetJsonDataToStruct(
+								InlineFields, Target->GetClass(), Target, Context.OutDiagnostics, Target,
+								EJsonObjectImportFlags::None, &FailReason))
+						{
+							// On failure the property is left untouched, so a freshly created instance
+							// is now unreferenced; mark it garbage rather than orphan it under the
+							// outer. A reused or resolved instance isn't ours to destroy: it existed
+							// before this call and stays referenced elsewhere regardless of whether
+							// the property ends up repointed to it.
+							if (bCreateNew)
+							{
+								Target->MarkAsGarbage();
+							}
+							return FToolsetJsonImportResult::Rejected(FailReason.ToString());
+						}
 					}
-					return true;
+
+					ObjectProperty->SetObjectPropertyValue(OutValue, Target);
+					return FToolsetJsonImportResult::Imported();
 				}
 				else
 				{
@@ -430,15 +590,19 @@ namespace UE::ToolsetRegistry
 					}
 					if (!Object || !Object->IsA(ObjectProperty->PropertyClass))
 					{
-						return RejectWith(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
+						return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
 							*RefPath, *ObjectProperty->PropertyClass->GetName(),
 							*GetPropertyDisplayName(Property)));
 					}
+					if (TOptional<FString> Rejection = FindReferenceRejection(Context.Outer, RefPath, Property, Object))
+					{
+						return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
+					}
 
-					// Set property value directly — bypasses ImportText_Direct's broken
-					// tokenizer which truncates paths at '[' bracket characters.
+					// Set property value directly: bypasses ImportText_Direct's broken
+					// tokenizer, which truncates paths at '[' bracket characters.
 					ObjectProperty->SetObjectPropertyValue(OutValue, Object);
-					return true;
+					return FToolsetJsonImportResult::Imported();
 				}
 			}
 			// Validate soft references using Asset Registry
@@ -447,8 +611,12 @@ namespace UE::ToolsetRegistry
 				FString ErrorMessage;
 				if (!ValidateSoftReferenceType(RefPath, SoftObjectProperty->PropertyClass, ErrorMessage))
 				{
-					return RejectWith(FString::Printf(TEXT("%s '%s'"),
+					return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s '%s'"),
 						*ErrorMessage, *GetPropertyDisplayName(Property)));
+				}
+				if (TOptional<FString> Rejection = FindReferenceRejection(Context.Outer, RefPath, Property))
+				{
+					return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
 				}
 			}
 			else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
@@ -458,8 +626,12 @@ namespace UE::ToolsetRegistry
 				FString ErrorMessage;
 				if (!ValidateSoftReferenceType(RefPath, WeakObjectProperty->PropertyClass, ErrorMessage))
 				{
-					return RejectWith(FString::Printf(TEXT("%s '%s'"),
+					return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s '%s'"),
 						*ErrorMessage, *GetPropertyDisplayName(Property)));
+				}
+				if (TOptional<FString> Rejection = FindReferenceRejection(Context.Outer, RefPath, Property))
+				{
+					return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
 				}
 			}
 			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
@@ -481,6 +653,10 @@ namespace UE::ToolsetRegistry
 							   "Soft reference path '%ls' not found in Asset Registry for property '%ls'",
 							   *RefPath, *GetPropertyDisplayName(Property));
 					}
+					if (TOptional<FString> Rejection = FindReferenceRejection(Context.Outer, RefPath, Property))
+					{
+						return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
+					}
 				}
 				else if (ScriptStruct == FSoftClassPath::StaticStruct())
 				{
@@ -492,13 +668,45 @@ namespace UE::ToolsetRegistry
 					if (AssetData.IsValid())
 					{
 						UClass* AssetClass = AssetData.GetClass();
-						if (AssetClass &&
-							!AssetClass->IsChildOf(UClass::StaticClass()) &&
-							!AssetClass->IsChildOf(UBlueprint::StaticClass()))
+						// Native class assets pass the direct UClass check. UBlueprint-backed
+						// class assets are editor-only content -- in cooked builds BPs are baked
+						// to UBlueprintGeneratedClass (which IS-A UClass), so the direct check
+						// covers them there. The UBlueprint branch is only reachable in editor,
+						// where Engine is linked (see ToolsetRegistry.Build.cs).
+						const bool bIsValidClassAsset = AssetClass && (
+							AssetClass->IsChildOf(UClass::StaticClass())
+#if WITH_EDITOR
+							|| AssetClass->IsChildOf(UBlueprint::StaticClass())
+#endif
+						);
+						if (AssetClass && !bIsValidClassAsset)
 						{
-							return RejectWith(FString::Printf(TEXT("%s is not a valid class for property '%s'"),
+							return FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("%s is not a valid class for property '%s'"),
 								*RefPath, *GetPropertyDisplayName(Property)));
 						}
+
+						// Best-effort: only checked when the class is already resolvable without
+						// loading, matching this branch's no-forced-load stance for soft references.
+						UObject* ResolvedObject = FSoftObjectPath(RefPath).ResolveObject();
+						UClass* ReferencedClass = Cast<UClass>(ResolvedObject);
+#if WITH_EDITOR
+						if (!ReferencedClass)
+						{
+							if (UBlueprint* Blueprint = Cast<UBlueprint>(ResolvedObject))
+							{
+								ReferencedClass = Blueprint->GeneratedClass;
+							}
+						}
+#endif
+						if (TOptional<FString> Rejection =
+							FindReferenceRejection(Context.Outer, RefPath, Property, ReferencedClass))
+						{
+							return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
+						}
+					}
+					else if (TOptional<FString> Rejection = FindReferenceRejection(Context.Outer, RefPath, Property))
+					{
+						return FToolsetJsonImportResult::Rejected(MoveTemp(*Rejection));
 					}
 				}
 			}
@@ -509,8 +717,8 @@ namespace UE::ToolsetRegistry
 		Property->ImportText_Direct(*RefPath, OutValue, nullptr, 0, &ImportError);
 		if (!ImportError.IsEmpty())
 		{
-			return RejectWith(ImportError);
+			return FToolsetJsonImportResult::Rejected(ImportError);
 		}
-		return true;
+		return FToolsetJsonImportResult::Imported();
 	}
 }

@@ -10,6 +10,7 @@
 #include "HttpServerRequest.h"
 #include "HttpServerResponse.h"
 #include "HttpPath.h"
+#include "HttpConnectionRequestReadContext.h"
 #include "HttpRequestHandlerRegistrar.h"
 #include "HttpRequestHandlerIterator.h"
 #include "HttpConnectionResponseWriteContext.h"
@@ -25,6 +26,9 @@ bool FHttpServerIntegrationTest::RunTest(const FString& Parameters)
 	const uint32 HttpRouterPort = 8888;
 	const uint32 InvalidHttpRouterPort = TNumericLimits<uint16>::Max() + 1; // 65536
 	const FHttpPath HttpPath(TEXT("/TestHttpServer"));
+
+	// The invalid-port checks below assume router creation precedes listener startup.
+	FHttpServerModule::Get().StopAllListeners();
 
 	// Ensure router creation
 	TSharedPtr<IHttpRouter> HttpRouter = FHttpServerModule::Get().GetHttpRouter(HttpRouterPort);
@@ -170,6 +174,60 @@ bool FHttpServerPathParametersTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerRequestHandlerLifetimeTest, "System.Online.HttpServer.RequestHandlerLifetime", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerRequestHandlerLifetimeTest::RunTest(const FString& Parameters)
+{
+	int32 ExecutionCount = 0;
+	FHttpRouter Router;
+	FHttpRouteOptions Options;
+	Options.bDetectClientDisconnect = true;
+	const FHttpPath Path(TEXT("/IteratorLifetime"));
+	FHttpRouteHandle Route = Router.BindRoute(Path, EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&ExecutionCount](const FHttpServerRequest&, const FHttpResultCallback&)
+	{
+		++ExecutionCount;
+		return true;
+	}), Options);
+	const TWeakPtr<const FHttpRouteHandleInternal> WeakRoute = Route;
+	const TSharedRef<FHttpServerRequest> Request = MakeShared<FHttpServerRequest>();
+	Request->RelativePath = Path;
+	Request->Verb = EHttpServerRequestVerbs::VERB_GET;
+	FHttpRequestHandlerIterator Iterator = Router.CreateRequestHandlerIterator(Request);
+	const FHttpRequestHandler* Handler = Iterator.Next();
+	if (!TestNotNull(TEXT("The iterator matches the registered handler"), Handler))
+	{
+		return false;
+	}
+	Router.UnbindRoute(Route);
+	Route.Reset();
+	if (!TestTrue(TEXT("The iterator retains the unbound route before execution"), WeakRoute.IsValid()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The retained handler executes after its route is unbound"), Handler->Execute(*Request, FHttpResultCallback()));
+	TestEqual(TEXT("The handler executes once"), ExecutionCount, 1);
+	TestTrue(TEXT("The matched disconnect option survives unbinding"), Iterator.GetMatchedRouteOptions().bDetectClientDisconnect);
+	TestNull(TEXT("The unbound route does not match again"), Iterator.Next());
+	TestFalse(TEXT("Advancing releases the previous matched route"), WeakRoute.IsValid());
+	TestFalse(TEXT("An unmatched iteration restores default options"), Iterator.GetMatchedRouteOptions().bDetectClientDisconnect);
+
+	bool bRetainedDuringExecution = false;
+	FHttpRouteHandle SelfUnbindingRoute;
+	TWeakPtr<const FHttpRouteHandleInternal> WeakSelfUnbindingRoute;
+	SelfUnbindingRoute = Router.BindRoute(Path, EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&Router, &SelfUnbindingRoute, &WeakSelfUnbindingRoute, &bRetainedDuringExecution](const FHttpServerRequest&, const FHttpResultCallback&)
+	{
+		Router.UnbindRoute(SelfUnbindingRoute);
+		SelfUnbindingRoute.Reset();
+		bRetainedDuringExecution = WeakSelfUnbindingRoute.IsValid();
+		return true;
+	}), Options);
+	WeakSelfUnbindingRoute = SelfUnbindingRoute;
+	Request->RelativePath = Path;
+	TestTrue(TEXT("The router executes the self-unbinding handler"), Router.Query(Request, FHttpResultCallback()));
+	TestTrue(TEXT("The route stays alive until its handler returns"), bRetainedDuringExecution);
+	TestFalse(TEXT("Destroying the router's iterator releases the unbound route"), WeakSelfUnbindingRoute.IsValid());
 	return true;
 }
 
@@ -395,30 +453,42 @@ namespace HttpServerTestHelpers
 		}
 	};
 
-	// Read all available data from socket with a small wait
-	static FString ReadAllFromSocket(FSocket* Socket, float WaitSeconds = 0.5f)
+	// Read all available data from socket with a small wait. With ExpectedText, keep reading until it arrives, no data is readable after WaitSeconds, or the peer closes the socket or fails, because loopback can make the segments of one response readable microseconds apart.
+	static FString ReadAllFromSocket(FSocket* Socket, float WaitSeconds = 0.5f, const TCHAR* ExpectedText = nullptr)
 	{
-		// Wait for data to arrive
-		Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(WaitSeconds));
+		const double DeadlineSeconds = FPlatformTime::Seconds() + WaitSeconds;
 
 		TArray<uint8> Buffer;
+		FString Output;
 		uint8 ReadBuf[4096];
 		int32 BytesRead = 0;
+		bool bRecvSuccess = true;
 
-		while (Socket->Recv(ReadBuf, sizeof(ReadBuf), BytesRead))
+		do
 		{
-			if (BytesRead > 0)
-			{
-				Buffer.Append(ReadBuf, BytesRead);
-			}
-			else
+			// Wait for data to arrive
+			if (!Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(FMath::Max(DeadlineSeconds - FPlatformTime::Seconds(), 0.0))))
 			{
 				break;
 			}
-		}
 
-		FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), Buffer.Num());
-		return FString(Converter.Length(), Converter.Get());
+			while (true)
+			{
+				// `Recv` returns true with no bytes when the socket would block, and false when the peer closes or on an error.
+				bRecvSuccess = Socket->Recv(ReadBuf, sizeof(ReadBuf), BytesRead);
+				if (!bRecvSuccess || BytesRead <= 0)
+				{
+					break;
+				}
+				Buffer.Append(ReadBuf, BytesRead);
+			}
+
+			FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), Buffer.Num());
+			Output = FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
+		}
+		while (bRecvSuccess && ExpectedText && !Output.Contains(ExpectedText));
+
+		return Output;
 	}
 
 	// Drive WriteStream in a loop until Done or max iterations
@@ -435,6 +505,73 @@ namespace HttpServerTestHelpers
 		}
 		return LastState;
 	}
+
+	static EHttpConnectionContextState ReadRequestFromSocket(FAutomationTestBase& Test, const FLoopbackSocketPair& Sockets, FHttpConnectionRequestReadContext& ReadContext, const FString& RequestText)
+	{
+		ReadContext.ResetContext();
+		const FTCHARToUTF8 RequestUtf8(*RequestText);
+		int32 BytesSent = 0;
+		const bool bSent = Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent);
+		Test.TestTrue(TEXT("Request sent"), bSent);
+		Test.TestEqual(TEXT("Complete request sent"), BytesSent, RequestUtf8.Length());
+		if (!bSent || BytesSent != RequestUtf8.Length())
+		{
+			return EHttpConnectionContextState::Error;
+		}
+
+		EHttpConnectionContextState State = EHttpConnectionContextState::Continue;
+		const double DeadlineSeconds = FPlatformTime::Seconds() + 2.0;
+		while (State == EHttpConnectionContextState::Continue && FPlatformTime::Seconds() < DeadlineSeconds)
+		{
+			if (Sockets.ServerSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(10)))
+			{
+				State = ReadContext.ReadStream(0.0f);
+			}
+		}
+		return State;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerSplitHeaderLineEndingTest, "System.Online.HttpServer.Request.SplitHeaderLineEnding", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerSplitHeaderLineEndingTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpServerTestHelpers;
+
+	FLoopbackSocketPair Sockets;
+	if (!TestTrue(TEXT("Socket pair created"), Sockets.Create()))
+	{
+		return false;
+	}
+
+	FHttpConnectionRequestReadContext ReadContext(Sockets.ServerSocket);
+	const FTCHARToUTF8 FirstPart(TEXT("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r"));
+	int32 BytesSent = 0;
+	if (!TestTrue(TEXT("First part sent"), Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(FirstPart.Get()), FirstPart.Length(), BytesSent)) || !TestEqual(TEXT("First part complete"), BytesSent, FirstPart.Length()))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("First part readable"), Sockets.ServerSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(2.0))))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Split carriage return waits for its line feed"), ReadContext.ReadStream(0.0f) == EHttpConnectionContextState::Continue);
+
+	const FTCHARToUTF8 SecondPart(TEXT("\n\r\n\n"));
+	if (!TestTrue(TEXT("Second part sent"), Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(SecondPart.Get()), SecondPart.Length(), BytesSent)) || !TestEqual(TEXT("Second part complete"), BytesSent, SecondPart.Length()))
+	{
+		return false;
+	}
+	EHttpConnectionContextState State = EHttpConnectionContextState::Continue;
+	const double DeadlineSeconds = FPlatformTime::Seconds() + 2.0;
+	while (State == EHttpConnectionContextState::Continue && FPlatformTime::Seconds() < DeadlineSeconds)
+	{
+		if (Sockets.ServerSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromMilliseconds(10)))
+		{
+			State = ReadContext.ReadStream(0.0f);
+		}
+	}
+	TestTrue(TEXT("Split header and bare line feed in body complete"), State == EHttpConnectionContextState::Done);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerWriteContextStreamingTest, "System.Online.HttpServer.SSE.WriteContextStreaming", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -463,7 +600,7 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("A: WriteStream returns Done"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("hello"));
 		TestTrue(TEXT("A: Response contains content-length"), Output.Contains(TEXT("content-length: 5")));
 		TestTrue(TEXT("A: Response contains body"), Output.Contains(TEXT("hello")));
 	}
@@ -490,7 +627,7 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("B: WriteStream returns Done"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 		TestFalse(TEXT("B: No content-length header for stream"), Output.Contains(TEXT("content-length")));
 		TestTrue(TEXT("B: Body present"), Output.Contains(TEXT("event: ping")));
 	}
@@ -525,7 +662,7 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("C: WriteStream returns Done"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 		TestFalse(TEXT("C: No content-length for queue-based streaming"), Output.Contains(TEXT("content-length")));
 		TestTrue(TEXT("C: Body present"), Output.Contains(TEXT("data: only")));
 	}
@@ -548,11 +685,23 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		FTCHARToUTF8 ChunkUtf8(*ChunkStr);
 		Response->Body.Append(reinterpret_cast<const uint8*>(ChunkUtf8.Get()), ChunkUtf8.Length());
 
+		// A SkipHeaderWrite continuation inherits its framing from the response that opened the
+		// stream. Seed that framing with an opener ResetContext (MWS|HAW, empty body) exactly as the
+		// open->mid->final lifecycle does in production; the opener's unsent headers are cleared by
+		// the continuation's ResetContext below, so only the continuation body reaches the wire.
+		{
+			TUniquePtr<FHttpServerResponse> Opener = MakeUnique<FHttpServerResponse>();
+			Opener->Code = EHttpServerResponseCodes::Ok;
+			Opener->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Opener->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			WriteContext.ResetContext(MoveTemp(Opener));
+		}
+
 		WriteContext.ResetContext(MoveTemp(Response));
 		EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("D: WriteStream returns Done"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 		TestFalse(TEXT("D: No HTTP status line"), Output.StartsWith(TEXT("HTTP/")));
 		TestTrue(TEXT("D: Body content present"), Output.Contains(TEXT("data: chunk2")));
 	}
@@ -619,7 +768,7 @@ bool FHttpServerWriteContextStreamingTest::RunTest(const FString& Parameters)
 		State = DriveWriteStream(WriteContext);
 		TestEqual(TEXT("E: Done after completion signaled"), State, EHttpConnectionContextState::Done);
 
-		FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+		const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 		TestTrue(TEXT("E: Contains event1"), Output.Contains(TEXT("data: event1")));
 		TestTrue(TEXT("E: Contains event2"), Output.Contains(TEXT("data: event2")));
 	}
@@ -729,7 +878,7 @@ bool FHttpServerConnectionSSEStateTransitionTest::RunTest(const FString& Paramet
 			// Pre-write AwaitingProcessing happens before we enter Writing.
 			// Post-write AwaitingProcessing is the SSE re-invocation state.
 			// We detect this by checking if the client received response data.
-			FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.05f);
+			const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.05f);
 			if (Output.Contains(TEXT("data: sse-event")))
 			{
 				bReachedExpectedState = true;
@@ -743,7 +892,7 @@ bool FHttpServerConnectionSSEStateTransitionTest::RunTest(const FString& Paramet
 			// But only check after we've had time to process
 			if (i > 100)
 			{
-				FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.05f);
+				const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.05f);
 				if (Output.Contains(TEXT("data: sse-event")))
 				{
 					AddError(TEXT("Connection returned to AwaitingRead instead of AwaitingProcessing after SSE write"));
@@ -812,7 +961,7 @@ bool FHttpServerSSEOpenStreamHeadersOnlyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("HasAdditionalWrites() returns true with MWS|HAW"), WriteContext.HasAdditionalWrites());
 	TestTrue(TEXT("IsMultipleWriteStream() returns true"), WriteContext.IsMultipleWriteStream());
 
-	const FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+	const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n\r\n"));
 	TestTrue(TEXT("Starts with HTTP/1.1 200"), Output.StartsWith(TEXT("HTTP/1.1 200")));
 	TestTrue(TEXT("Content-Type: text/event-stream on wire"), Output.Contains(TEXT("content-type: text/event-stream")));
 	TestTrue(TEXT("Connection: keep-alive on wire"), Output.Contains(TEXT("connection: keep-alive")));
@@ -845,12 +994,24 @@ bool FHttpServerSSEMidStreamEventTest::RunTest(const FString& Parameters)
 	FTCHARToUTF8 EventUtf8(*EventStr);
 	Response->Body.Append(reinterpret_cast<const uint8*>(EventUtf8.Get()), EventUtf8.Length());
 
+	// A SkipHeaderWrite continuation inherits its framing from the response that opened the
+	// stream. Seed that framing with an opener ResetContext (MWS|HAW, empty body) exactly as the
+	// open->mid->final lifecycle does in production; the opener's unsent headers are cleared by
+	// the continuation's ResetContext below, so only the continuation body reaches the wire.
+	{
+		TUniquePtr<FHttpServerResponse> Opener = MakeUnique<FHttpServerResponse>();
+		Opener->Code = EHttpServerResponseCodes::Ok;
+		Opener->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Opener->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		WriteContext.ResetContext(MoveTemp(Opener));
+	}
+
 	WriteContext.ResetContext(MoveTemp(Response));
 	EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 	TestEqual(TEXT("WriteStream returns Done for mid-stream event"), State, EHttpConnectionContextState::Done);
 	TestTrue(TEXT("HasAdditionalWrites() returns true"), WriteContext.HasAdditionalWrites());
 
-	const FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+	const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("data: mid-chunk"));
 	TestFalse(TEXT("No HTTP status line for SkipHeaderWrite"), Output.StartsWith(TEXT("HTTP/")));
 	TestFalse(TEXT("No content-type header for SkipHeaderWrite"), Output.Contains(TEXT("content-type")));
 	TestFalse(TEXT("No content-length for SkipHeaderWrite"), Output.Contains(TEXT("content-length")));
@@ -882,6 +1043,18 @@ bool FHttpServerSSEFinalFrameTest::RunTest(const FString& Parameters)
 	FTCHARToUTF8 EventUtf8(*EventStr);
 	Response->Body.Append(reinterpret_cast<const uint8*>(EventUtf8.Get()), EventUtf8.Length());
 
+	// A SkipHeaderWrite continuation inherits its framing from the response that opened the
+	// stream. Seed that framing with an opener ResetContext (MWS|HAW, empty body) exactly as the
+	// open->mid->final lifecycle does in production; the opener's unsent headers are cleared by
+	// the continuation's ResetContext below, so only the continuation body reaches the wire.
+	{
+		TUniquePtr<FHttpServerResponse> Opener = MakeUnique<FHttpServerResponse>();
+		Opener->Code = EHttpServerResponseCodes::Ok;
+		Opener->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Opener->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		WriteContext.ResetContext(MoveTemp(Opener));
+	}
+
 	WriteContext.ResetContext(MoveTemp(Response));
 	EHttpConnectionContextState State = DriveWriteStream(WriteContext);
 	TestEqual(TEXT("WriteStream returns Done for final frame"), State, EHttpConnectionContextState::Done);
@@ -890,7 +1063,7 @@ bool FHttpServerSSEFinalFrameTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("HasAdditionalWrites() returns false without HAW flag"), WriteContext.HasAdditionalWrites());
 	TestTrue(TEXT("IsMultipleWriteStream() still true"), WriteContext.IsMultipleWriteStream());
 
-	const FString Output = ReadAllFromSocket(Sockets.ClientSocket);
+	const FString Output = ReadAllFromSocket(Sockets.ClientSocket, 0.5f, TEXT("\r\n0\r\n\r\n"));
 	TestFalse(TEXT("No HTTP status line for SkipHeaderWrite"), Output.StartsWith(TEXT("HTTP/")));
 	TestTrue(TEXT("Body emitted verbatim"), Output.Contains(TEXT("data: final-chunk")));
 
@@ -971,7 +1144,7 @@ bool FHttpServerSSECallbackReinvocationTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	FString OpenOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f);
+	const FString OpenOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f, TEXT("\r\n\r\n"));
 	TestTrue(TEXT("Open: has HTTP status"), OpenOutput.StartsWith(TEXT("HTTP/1.1 200")));
 	TestTrue(TEXT("Open: has text/event-stream content-type"), OpenOutput.Contains(TEXT("content-type: text/event-stream")));
 	TestTrue(TEXT("Open: has keep-alive"), OpenOutput.Contains(TEXT("connection: keep-alive")));
@@ -998,7 +1171,7 @@ bool FHttpServerSSECallbackReinvocationTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	FString MidOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f);
+	const FString MidOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f, TEXT("data: mid-chunk"));
 	TestFalse(TEXT("Mid: no HTTP status line"), MidOutput.StartsWith(TEXT("HTTP/")));
 	TestTrue(TEXT("Mid: body present on wire"), MidOutput.Contains(TEXT("data: mid-chunk")));
 
@@ -1017,7 +1190,7 @@ bool FHttpServerSSECallbackReinvocationTest::RunTest(const FString& Parameters)
 	const bool bReachedAwaitingRead = TickUntil(EHttpConnectionState::AwaitingRead, TEXT("Final"));
 	TestTrue(TEXT("Final: connection returned to AwaitingRead after non-HAW write"), bReachedAwaitingRead);
 
-	FString FinalOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f);
+	const FString FinalOutput = ReadAllFromSocket(Sockets.ClientSocket, 0.1f, TEXT("\r\n0\r\n\r\n"));
 	TestFalse(TEXT("Final: no HTTP status line"), FinalOutput.StartsWith(TEXT("HTTP/")));
 	TestTrue(TEXT("Final: body present on wire"), FinalOutput.Contains(TEXT("data: final-chunk")));
 
@@ -1122,6 +1295,278 @@ bool FHttpServerSSECallbackSyncReentryAfterDestroyTest::RunTest(const FString& P
 	TestTrue(TEXT("Connection ended in Destroyed state"), bReachedDestroyed);
 
 	Router->UnbindRoute(RouteHandle);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerConnectionLivenessTest, "System.Online.HttpServer.ConnectionLiveness", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerConnectionLivenessTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpServerTestHelpers;
+
+	FLoopbackSocketPair Sockets;
+	if (!TestTrue(TEXT("Socket pair created"), Sockets.Create()))
+	{
+		return false;
+	}
+
+	TSharedPtr<FHttpRouter> Router = MakeShared<FHttpRouter>();
+	TSharedPtr<FHttpConnection> Connection = MakeShared<FHttpConnection>(Sockets.ServerSocket, Router, 0, 0);
+	// Prevent the socket-pair destructor from double-destroying the server socket now owned by the connection.
+	Sockets.ServerSocket = nullptr;
+
+	// The handler copies the token exactly as a real consumer must: at dispatch, never read back off the request.
+	TWeakPtr<const FHttpConnectionLiveness> CapturedLiveness;
+	bool bHandlerInvoked = false;
+	bool bLivenessSetDuringDispatch = false;
+	bool bLivenessValidDuringDispatch = false;
+
+	FHttpRouteHandle RouteHandle = Router->BindRoute(FHttpPath(TEXT("/liveness")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&CapturedLiveness, &bHandlerInvoked, &bLivenessSetDuringDispatch, &bLivenessValidDuringDispatch](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+	{
+		bLivenessSetDuringDispatch = Request.ConnectionLiveness.IsSet();
+		if (bLivenessSetDuringDispatch)
+		{
+			CapturedLiveness = Request.ConnectionLiveness.GetValue();
+		}
+		bLivenessValidDuringDispatch = CapturedLiveness.IsValid();
+		bHandlerInvoked = true;
+
+		// Park the request the way a long-running tool call does, so the token outlives the handler's return.
+		TUniquePtr<FHttpServerResponse> Open = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+		Open->Code = EHttpServerResponseCodes::Ok;
+		Open->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Open->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		OnComplete(MoveTemp(Open));
+
+		return true;
+	}));
+	TestTrue(TEXT("Route handle valid"), RouteHandle.IsValid());
+
+	const FString HttpRequest = TEXT("GET /liveness HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+	FTCHARToUTF8 RequestUtf8(*HttpRequest);
+	int32 BytesSent = 0;
+	Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent);
+
+	for (int32 Index = 0; Index < 5000 && !bHandlerInvoked; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+
+	TestTrue(TEXT("Handler was invoked"), bHandlerInvoked);
+	TestTrue(TEXT("A connection-backed request carries a set token, not merely a valid one"), bLivenessSetDuringDispatch);
+	TestTrue(TEXT("Token is valid while the request is dispatched"), bLivenessValidDuringDispatch);
+	TestTrue(TEXT("Token stays valid while the request is parked"), CapturedLiveness.IsValid());
+	TestEqual(TEXT("Connection is parked awaiting further writes"), Connection->GetState(), EHttpConnectionState::AwaitingProcessing);
+
+	// Holding the connection object proves that token expiry follows teardown before object reclamation.
+	Connection->RequestDestroy(false);
+
+	TestEqual(TEXT("Connection is destroyed"), Connection->GetState(), EHttpConnectionState::Destroyed);
+	TestFalse(TEXT("Token expires on Destroy, before the connection object is reclaimed"), CapturedLiveness.IsValid());
+	// `RequestDestroy` above already released the socket, which `~FHttpConnection` asserts at scope exit.
+
+	Router->UnbindRoute(RouteHandle);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerClientDisconnectWhileAwaitingProcessingTest, "System.Online.HttpServer.ClientDisconnectWhileAwaitingProcessing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerClientDisconnectWhileAwaitingProcessingTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpServerTestHelpers;
+
+	FLoopbackSocketPair Sockets;
+	if (!TestTrue(TEXT("Socket pair created"), Sockets.Create()))
+	{
+		return false;
+	}
+
+	TSharedPtr<FHttpRouter> Router = MakeShared<FHttpRouter>();
+	TSharedPtr<FHttpConnection> Connection = MakeShared<FHttpConnection>(Sockets.ServerSocket, Router, 0, 0);
+	// Prevent the socket-pair destructor from double-destroying the server socket now owned by the connection.
+	Sockets.ServerSocket = nullptr;
+
+	// Park the request without answering, standing in for a tool that is still running.
+	TWeakPtr<const FHttpConnectionLiveness> CapturedLiveness;
+	bool bHandlerInvoked = false;
+
+	FHttpRouteOptions RouteOptions;
+	RouteOptions.bDetectClientDisconnect = true;
+
+	FHttpRouteHandle RouteHandle = Router->BindRoute(FHttpPath(TEXT("/park")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&CapturedLiveness, &bHandlerInvoked](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+	{
+		CapturedLiveness = Request.ConnectionLiveness.Get(TWeakPtr<const FHttpConnectionLiveness>());
+		bHandlerInvoked = true;
+		return true;
+	}), RouteOptions);
+	TestTrue(TEXT("Route handle valid"), RouteHandle.IsValid());
+	// Plain guard rather than the `TestTrue` above, which the MSVC analyzer cannot introspect for C6011.
+	if (RouteHandle.IsValid())
+	{
+		TestTrue(TEXT("The binding recorded the opt-in, which is what the tick reads"), RouteHandle->Options.bDetectClientDisconnect);
+	}
+
+	const FString HttpRequest = TEXT("GET /park HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+	FTCHARToUTF8 RequestUtf8(*HttpRequest);
+	int32 BytesSent = 0;
+	Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent);
+
+	for (int32 Index = 0; Index < 5000 && !bHandlerInvoked; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+
+	TestTrue(TEXT("Handler was invoked"), bHandlerInvoked);
+	TestEqual(TEXT("Connection parks awaiting the handler's response"), Connection->GetState(), EHttpConnectionState::AwaitingProcessing);
+
+	// No response is written, so these ticks test whether the peer probe preserves an idle connection.
+	for (int32 Index = 0; Index < 10; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+	TestEqual(TEXT("A live parked connection survives being ticked"), Connection->GetState(), EHttpConnectionState::AwaitingProcessing);
+	TestTrue(TEXT("Token still valid while the client is connected"), CapturedLiveness.IsValid());
+
+	// The disconnect under test. Cleared so the fixture destructor does not double-destroy it.
+	Sockets.SocketSubsystem->DestroySocket(Sockets.ClientSocket);
+	Sockets.ClientSocket = nullptr;
+
+	bool bReachedDestroyed = false;
+	for (int32 Index = 0; Index < 5000; ++Index)
+	{
+		Connection->Tick(0.016f);
+		if (Connection->GetState() == EHttpConnectionState::Destroyed)
+		{
+			bReachedDestroyed = true;
+			break;
+		}
+	}
+
+	TestTrue(TEXT("Client close tears down the parked connection without any write"), bReachedDestroyed);
+	TestFalse(TEXT("Token expires, so a handler holding it observes the disconnect"), CapturedLiveness.IsValid());
+
+	// Release any remaining socket so failed detection produces a test failure instead of a destructor assertion.
+	if (Connection->GetState() != EHttpConnectionState::Destroyed)
+	{
+		Connection->RequestDestroy(false);
+	}
+
+	Router->UnbindRoute(RouteHandle);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerClientDisconnectNotDetectedWithoutOptInTest, "System.Online.HttpServer.ClientDisconnectNotDetectedWithoutOptIn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerClientDisconnectNotDetectedWithoutOptInTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpServerTestHelpers;
+
+	FLoopbackSocketPair Sockets;
+	if (!TestTrue(TEXT("Socket pair created"), Sockets.Create()))
+	{
+		return false;
+	}
+
+	TSharedPtr<FHttpRouter> Router = MakeShared<FHttpRouter>();
+	TSharedPtr<FHttpConnection> Connection = MakeShared<FHttpConnection>(Sockets.ServerSocket, Router, 0, 0);
+	// Prevent the socket-pair destructor from double-destroying the server socket now owned by the connection.
+	Sockets.ServerSocket = nullptr;
+
+	bool bHandlerInvoked = false;
+
+	// The default binding, standing in for every route in the engine that never opted in.
+	FHttpRouteHandle RouteHandle = Router->BindRoute(FHttpPath(TEXT("/park")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&bHandlerInvoked](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+	{
+		bHandlerInvoked = true;
+		return true;
+	}));
+	TestTrue(TEXT("Route handle valid"), RouteHandle.IsValid());
+	// Plain guard rather than the `TestTrue` above, which the MSVC analyzer cannot introspect for C6011.
+	if (RouteHandle.IsValid())
+	{
+		TestFalse(TEXT("Detection is off by default"), RouteHandle->Options.bDetectClientDisconnect);
+	}
+
+	const FString HttpRequest = TEXT("GET /park HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+	FTCHARToUTF8 RequestUtf8(*HttpRequest);
+	int32 BytesSent = 0;
+	Sockets.ClientSocket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent);
+
+	for (int32 Index = 0; Index < 5000 && !bHandlerInvoked; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+	TestTrue(TEXT("Handler was invoked"), bHandlerInvoked);
+
+	Sockets.SocketSubsystem->DestroySocket(Sockets.ClientSocket);
+	Sockets.ClientSocket = nullptr;
+
+	// Default routes must keep waiting for their handlers when the client closes without a response write.
+	for (int32 Index = 0; Index < 200; ++Index)
+	{
+		Connection->Tick(0.016f);
+	}
+
+	TestEqual(TEXT("Without opt-in the parked connection is left alone"), Connection->GetState(), EHttpConnectionState::AwaitingProcessing);
+
+	// The connection deliberately survives the ticks, so release its socket before the destructor checks ownership.
+	Connection->RequestDestroy(false);
+
+	Router->UnbindRoute(RouteHandle);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerResponseForcesConnectionCloseTest, "System.Online.HttpServer.SSE.ResponseForcesConnectionClose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FHttpServerResponseForcesConnectionCloseTest::RunTest(const FString& Parameters)
+{
+	using namespace HttpVersion;
+
+	// Truth table for the framing decision the `BeginWrite` <-> `ResetContext` coupling derives from.
+	// Each row pins one cell of `(HttpVersion, MultipleWriteStream, StreamingBodyQueue)` against the
+	// expected `ResponseForcesConnectionClose` answer. Together they prove:
+	//   - HTTP/1.1 streaming stays keep-alive-eligible (the chunked terminator handles EOM).
+	//   - HTTP/1.0 streaming forces the connection close (no `Transfer-Encoding: chunked` per
+	//     RFC 9112 §7.1; close-delimited per RFC 9112 §6.3 case 7 needs the socket to actually close).
+	//   - HTTP_VERSION_UNKNOWN streaming follows the conservative HTTP/1.0 path.
+	//   - Non-streaming responses (single-shot `Content-Length`) never force the close, regardless of
+	//     version.
+	struct FRow
+	{
+		const TCHAR* Label;
+		EHttpServerHttpVersion HttpVersion;
+		EHttpServerResponseFlags Flags;
+		bool bHasStreamingQueue;
+		bool bExpectedForcesClose;
+	};
+
+	const FRow Rows[] = {
+		{ TEXT("HTTP/1.1 single-shot"),            EHttpServerHttpVersion::HTTP_VERSION_1_1,     EHttpServerResponseFlags::None,                                                                       false, false },
+		{ TEXT("HTTP/1.1 MultipleWriteStream"),    EHttpServerHttpVersion::HTTP_VERSION_1_1,     EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites,        false, false },
+		{ TEXT("HTTP/1.1 StreamingBodyQueue"),     EHttpServerHttpVersion::HTTP_VERSION_1_1,     EHttpServerResponseFlags::None,                                                                       true,  false },
+		{ TEXT("HTTP/1.0 single-shot"),            EHttpServerHttpVersion::HTTP_VERSION_1_0,     EHttpServerResponseFlags::None,                                                                       false, false },
+		{ TEXT("HTTP/1.0 MultipleWriteStream"),    EHttpServerHttpVersion::HTTP_VERSION_1_0,     EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites,        false, true  },
+		{ TEXT("HTTP/1.0 StreamingBodyQueue"),     EHttpServerHttpVersion::HTTP_VERSION_1_0,     EHttpServerResponseFlags::None,                                                                       true,  true  },
+		{ TEXT("HTTP/1.0 MWS + SkipHeaderWrite"),  EHttpServerHttpVersion::HTTP_VERSION_1_0,     EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite,             false, true  },
+		{ TEXT("UNKNOWN single-shot"),             EHttpServerHttpVersion::HTTP_VERSION_UNKNOWN, EHttpServerResponseFlags::None,                                                                       false, false },
+		{ TEXT("UNKNOWN MultipleWriteStream"),     EHttpServerHttpVersion::HTTP_VERSION_UNKNOWN, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites,        false, true  },
+	};
+
+	for (const FRow& Row : Rows)
+	{
+		FHttpServerResponse Response;
+		Response.HttpVersion = Row.HttpVersion;
+		Response.Code = EHttpServerResponseCodes::Ok;
+		Response.Flags = Row.Flags;
+		if (Row.bHasStreamingQueue)
+		{
+			Response.StreamingBodyQueue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+			Response.StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+		}
+
+		const bool bActual = FHttpConnectionResponseWriteContext::ResponseForcesConnectionClose(Response);
+		TestEqual(Row.Label, bActual, Row.bExpectedForcesClose);
+	}
 
 	return true;
 }

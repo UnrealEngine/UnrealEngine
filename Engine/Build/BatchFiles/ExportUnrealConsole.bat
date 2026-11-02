@@ -7,8 +7,16 @@ rem ##
 rem ## This script is expecting to exist in the /Engine/Build/BatchFiles directory.
 rem ##
 rem ##     %1 is the output directory path
-rem ##     %2 (optional) is the path to UnrealConsole.exe; defaults to Engine/Binaries/Win64/UnrealConsole.exe
-rem ##     -force (optional, any position) deletes the output directory even if the marker file check fails
+rem ##
+rem ##   The UnrealConsole.exe to package is located from -project=:
+rem ##     -project=<uproject> -> <ProjectDir>\Binaries\Win64\UnrealConsole.exe
+rem ##     (no -project)       -> Engine\Binaries\Win64\UnrealConsole.exe
+rem ##
+rem ##   Options (any position):
+rem ##     -build                 Build UnrealConsole (Win64 Development) before exporting.
+rem ##     -project=<path.uproject>  Build/locate against a project. Also determines where the
+rem ##                            built exe lands: <ProjectDir>\Binaries\Win64\UnrealConsole.exe.
+rem ##     -force                 Delete the output directory even if the marker file check fails.
 
 rem Capture the script directory BEFORE any `shift` runs. `shift` in
 rem ParseArgs below shifts all positional parameters INCLUDING %0 — so by
@@ -18,41 +26,85 @@ rem %0 == "C:\foo" and %~dp0 == "C:\", and ENGINEROOT becomes "C:\".
 set "SCRIPT_DIR=%~dp0"
 
 set "FORCE=0"
+set "BUILD=0"
+set "PROJECT="
 set "POS1="
-set "POS2="
+set "_WANT_PROJECT="
 :ParseArgs
 if "%~1" == "" goto :ArgsDone
-if /I "%~1" == "-force" (
+set "ARG=%~1"
+rem cmd treats '=' as an argument delimiter, so an unquoted `-project=X` arrives
+rem as two params (`-project` then `X`). Handle `-project` as a flag that
+rem consumes the NEXT token (covers `-project X` and the split `-project=X`),
+rem and keep an inline `-project=` branch for the quoted `"-project=X"` form.
+if defined _WANT_PROJECT (
+    set "PROJECT=%ARG%"
+    set "_WANT_PROJECT="
+    shift
+    goto :ParseArgs
+)
+if /I "%ARG%" == "-force" (
     set "FORCE=1"
-) else if /I "%~1" == "/force" (
+) else if /I "%ARG%" == "/force" (
     set "FORCE=1"
-) else if /I "%~1" == "--force" (
+) else if /I "%ARG%" == "--force" (
     set "FORCE=1"
+) else if /I "%ARG%" == "-build" (
+    set "BUILD=1"
+) else if /I "%ARG%" == "/build" (
+    set "BUILD=1"
+) else if /I "%ARG%" == "--build" (
+    set "BUILD=1"
+) else if /I "%ARG%" == "-project" (
+    set "_WANT_PROJECT=1"
+) else if /I "%ARG%" == "--project" (
+    set "_WANT_PROJECT=1"
+) else if /I "%ARG%" == "/project" (
+    set "_WANT_PROJECT=1"
+) else if /I "%ARG:~0,9%" == "-project=" (
+    set "PROJECT=%ARG:~9%"
+) else if /I "%ARG:~0,10%" == "--project=" (
+    set "PROJECT=%ARG:~10%"
+) else if /I "%ARG:~0,9%" == "/project=" (
+    set "PROJECT=%ARG:~9%"
 ) else if not defined POS1 (
-    set "POS1=%~1"
-) else if not defined POS2 (
-    set "POS2=%~1"
+    set "POS1=%ARG%"
 ) else (
-    echo ERROR: Unexpected argument: %~1
+    echo ERROR: Unexpected argument: "%~1"
     exit /B 1
 )
 shift
 goto :ParseArgs
 :ArgsDone
 
-if not defined POS1 (
-    echo Usage: ExportUnrealConsole.bat ^<OutputDirectory^> [UnrealConsole.exe] [-force]
+if defined _WANT_PROJECT (
+    echo ERROR: -project requires a value ^(path to a .uproject^). 1>&2
     exit /B 1
 )
+
+if not defined POS1 (
+    echo Usage: ExportUnrealConsole.bat ^<OutputDirectory^> [-build] [-project=^<path.uproject^>] [-force]
+    exit /B 1
+)
+
+rem Normalize the project path to absolute (used for both the build invocation
+rem and to derive the exe output location).
+if defined PROJECT for %%F in ("%PROJECT%") do set "PROJECT=%%~fF"
 
 for %%F in ("%POS1%") do set "OUTDIR=%%~fF"
 for %%F in ("%SCRIPT_DIR%..\..") do set "ENGINEROOT=%%~fF"
 
-if not defined POS2 (
-    set "UNREALCONSOLE_EXE=%ENGINEROOT%\Binaries\Win64\UnrealConsole.exe"
+rem Resolve where UnrealConsole.exe lives (and where -build will output it):
+rem -project= -> <ProjectDir>\Binaries\Win64; otherwise the engine default.
+rem Delayed expansion so the exe path can reference the project dir set on the line above.
+setlocal EnableDelayedExpansion
+if defined PROJECT (
+    for %%F in ("!PROJECT!") do set "_PDIR=%%~dpF"
+    set "_EXE=!_PDIR!Binaries\Win64\UnrealConsole.exe"
 ) else (
-    for %%F in ("%POS2%") do set "UNREALCONSOLE_EXE=%%~fF"
+    set "_EXE=!ENGINEROOT!\Binaries\Win64\UnrealConsole.exe"
 )
+endlocal & set "UNREALCONSOLE_EXE=%_EXE%"
 
 rem Refuse if OUTDIR overlaps the engine tree in either direction:
 rem   (a) OUTDIR equals or is an ancestor of ENGINEROOT — rmdir wipes the engine
@@ -111,6 +163,25 @@ if /I "%_OutPrefix%"=="%_EngNorm%" (
 )
 set "_EngPrefix=" & set "_OutPrefix=" & set "_OutNorm=" & set "_EngNorm="
 
+rem --- Optional build (before preflight, so the freshly-built exe exists) ---
+rem Build.bat lives beside this script. A -project= build outputs to the
+rem project's Binaries\Win64 (already reflected in UNREALCONSOLE_EXE above);
+rem an engine-only build outputs to Engine\Binaries\Win64.
+if "%BUILD%" == "1" (
+    echo.
+    if defined PROJECT (
+        echo === Building UnrealConsole ^(Win64 Development^) against "%PROJECT%" ===
+        call "%SCRIPT_DIR%Build.bat" UnrealConsole Win64 Development -project="%PROJECT%"
+    ) else (
+        echo === Building UnrealConsole ^(Win64 Development, engine-only^) ===
+        call "%SCRIPT_DIR%Build.bat" UnrealConsole Win64 Development
+    )
+    if errorlevel 1 (
+        echo ERROR: UnrealConsole build failed. Aborting export. 1>&2
+        exit /B 1
+    )
+)
+
 rem Preflight: validate all source inputs exist BEFORE we touch %OUTDIR%. The
 rem destructive rmdir below would otherwise wipe a previously-working export
 rem and leave the user with a half-populated replacement once a copy fails.
@@ -151,7 +222,7 @@ if exist "%OUTDIR%" (
     )
 )
 
-echo Copying UnrealConsole files to: %OUTDIR%
+echo Copying UnrealConsole files to: "%OUTDIR%"
 
 mkdir "%OUTDIR%" 2>nul
 (echo !*.py[cod] & echo !*.pak) > "%OUTDIR%\.gitignore"

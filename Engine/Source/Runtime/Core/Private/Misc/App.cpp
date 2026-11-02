@@ -33,6 +33,7 @@ FGuid FApp::SessionId = ToGuid(FApp::GetSessionObjectId());
 FString FApp::SessionName = FString();
 FString FApp::SessionOwner = FString();
 FString FApp::GraphicsRHI = FString();
+std::atomic<int8> FApp::NullRHIRequestedOverride = -1;
 TArray<FString> FApp::SessionUsers = TArray<FString>();
 bool FApp::Standalone = true;
 bool FApp::bIsBenchmarking = false;
@@ -172,6 +173,12 @@ FString FApp::GetGraphicsRHI()
 void FApp::SetGraphicsRHI(FString RHIString)
 {
 	GraphicsRHI = RHIString;
+}
+
+void FApp::SetNullRHIRequested(bool bRequested)
+{
+	check(IsInGameThread());
+	NullRHIRequestedOverride.store(bRequested ? 1 : 0, std::memory_order_relaxed);
 }
 
 void FApp::InitializeSession()

@@ -132,7 +132,7 @@ int32 USoundCueGraphNode::EstimateNodeWidth() const
 {
 	const int32 EstimatedCharWidth = 6;
 	FString NodeTitle = GetNodeTitle(ENodeTitleType::FullTitle).ToString();
-	UFont* Font = GetDefault<UEditorEngine>()->EditorFont;
+	const UFont* Font = UEditorEngine::GetEditorFont();
 	int32 Result = NodeTitle.Len()*EstimatedCharWidth;
 
 	if (Font)

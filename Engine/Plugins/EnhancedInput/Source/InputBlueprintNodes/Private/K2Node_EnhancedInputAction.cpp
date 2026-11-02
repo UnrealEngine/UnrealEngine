@@ -17,6 +17,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "KismetCompiler.h"
 #include "Misc/PackageName.h"
+#include "UObject/Package.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
@@ -36,6 +37,54 @@ static const FName ActionValuePinName = TEXT("ActionValue");
 
 namespace UE::Input
 {
+	// The package for an asset named after it, else the full object path, which LoadReferencedInputAction resolves back to the asset.
+	static FString InputActionReferenceIdentity(const UInputAction& Action)
+	{
+		const FString Package = Action.GetOutermost()->GetName();
+		return Action.GetName() == FPackageName::GetShortName(Package) ? Package : Action.GetPathName();
+	}
+
+	static const UInputAction* LoadReferencedInputAction(const FString& Identity)
+	{
+		// An object path splits into names, which cannot be as long as the identity can be typed.
+		if (!Identity.StartsWith(TEXT("/")) || Identity.Len() >= NAME_SIZE)
+		{
+			return nullptr;
+		}
+		const FString ObjectPath = Identity.Contains(TEXT(".")) ? Identity : FString::Printf(TEXT("%s.%s"), *Identity, *FPackageName::GetShortName(Identity));
+		return LoadObject<UInputAction>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	// The palette lists the InputAction assets the asset registry reports under a mounted path.
+	static bool IsOfferedInputActionPackage(const FName PackageName)
+	{
+		return FPackageName::GetPackageMountPoint(PackageName.ToString()) != NAME_None;
+	}
+
+	// The action Identity names, when the palette lists it; null with OutError otherwise.
+	static const UInputAction* LoadOfferedInputAction(const FString& Family, const FString& Identity, FString& OutError)
+	{
+		if (!Identity.StartsWith(Family, ESearchCase::CaseSensitive))
+		{
+			OutError = FString::Printf(TEXT("\"%s\" does not start with \"%s\"."), *Identity, *Family);
+			return nullptr;
+		}
+		const UInputAction* Action = LoadReferencedInputAction(Identity.Mid(Family.Len()));
+		if (!Action)
+		{
+			OutError = FString::Printf(TEXT("\"%s\" names no InputAction asset; spell %s/Game/Path/IA_Name."), *Identity, *Family);
+			return nullptr;
+		}
+		// The asset registry reports only objects that are assets, which leaves out transient and embedded actions.
+		if (!Action->IsAsset() || !IsOfferedInputActionPackage(Action->GetPackage()->GetFName()))
+		{
+			OutError = FString::Printf(TEXT("\"%s\" is not an InputAction asset the palette lists; only assets in a mounted content folder are offered, not transient or embedded objects."),
+				*Identity);
+			return nullptr;
+		}
+		return Action;
+	}
+
 	static bool bShouldWarnOnUnsupportedInputPin = false;
 	static FAutoConsoleVariableRef CVarShouldWarnOnUnsupportedInputPin(
 		TEXT("enhancedInput.bp.bShouldWarnOnUnsupportedInputPin"),
@@ -502,7 +551,7 @@ void UK2Node_EnhancedInputAction::GetMenuActions(FBlueprintActionDatabaseRegistr
 		AssetRegistry.GetAssetsByClass(UInputAction::StaticClass()->GetClassPathName(), ActionAssets, true);
 		for (const FAssetData& ActionAsset : ActionAssets)
 		{
-			if (FPackageName::GetPackageMountPoint(ActionAsset.PackageName.ToString()) != NAME_None)
+			if (UE::Input::IsOfferedInputActionPackage(ActionAsset.PackageName))
 			{
 				if (const UInputAction* Action = Cast<const UInputAction>(ActionAsset.GetAsset()))
 				{
@@ -551,6 +600,34 @@ TSharedPtr<FEdGraphSchemaAction> UK2Node_EnhancedInputAction::GetEventNodeAction
 	TSharedPtr<FEdGraphSchemaAction_K2InputAction> EventNodeAction = MakeShareable(new FEdGraphSchemaAction_K2InputAction(ActionCategory, GetNodeTitle(ENodeTitleType::EditableTitle), GetTooltipText(), 0));
 	EventNodeAction->NodeTemplate = this;
 	return EventNodeAction;
+}
+
+FString UK2Node_EnhancedInputAction::GetReferenceFamily() const
+{
+	return TEXT("EnhancedInput|");
+}
+
+FString UK2Node_EnhancedInputAction::GetReferenceIdentity() const
+{
+	return InputAction ? GetReferenceFamily() + UE::Input::InputActionReferenceIdentity(*InputAction) : FString();
+}
+
+bool UK2Node_EnhancedInputAction::InitializeFromReferenceIdentity(const FString& Identity, FString& OutError)
+{
+	const UInputAction* Action = UE::Input::LoadOfferedInputAction(GetReferenceFamily(), Identity, OutError);
+	if (!Action)
+	{
+		return false;
+	}
+	InputAction = Action;
+	return true;
+}
+
+// Resolves the asset, so every spelling of it (package path, object path, another case) is one identity.
+FString UK2Node_EnhancedInputAction::CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const
+{
+	const UInputAction* Action = UE::Input::LoadOfferedInputAction(GetReferenceFamily(), Identity, OutError);
+	return Action ? GetReferenceFamily() + UE::Input::InputActionReferenceIdentity(*Action) : FString();
 }
 
 bool UK2Node_EnhancedInputAction::HasAnyConnectedEventPins() const

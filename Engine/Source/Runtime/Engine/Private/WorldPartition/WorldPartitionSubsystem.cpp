@@ -461,9 +461,18 @@ TMap<FActorContainerID, TSet<FGuid>> UWorldPartitionSubsystem::GetFilteredActors
 
 bool UWorldPartitionSubsystem::IsRunningConvertWorldPartitionCommandlet()
 {
-	static UClass* WorldPartitionConvertCommandletClass = FindObject<UClass>(nullptr, TEXT("/Script/UnrealEd.WorldPartitionConvertCommandlet"), EFindObjectFlags::ExactClass);
-	check(WorldPartitionConvertCommandletClass);
-	return GetRunningCommandletClass() && GetRunningCommandletClass()->IsChildOf(WorldPartitionConvertCommandletClass);
+	// Nothing to compare against outside a commandlet, and the lookup below is the expensive half. Not cached in a
+	// static: a host can run several commandlets back to back, so a class resolved once would both go stale and risk
+	// outliving the module that defines it.
+	const UClass* RunningCommandletClass = GetRunningCommandletClass();
+	if (!RunningCommandletClass)
+	{
+		return false;
+	}
+
+	// UnrealEd defines the commandlet in 5.9 (WorldPartitionEditor in UE6), so a host without it cannot be running it.
+	const UClass* ConvertCommandletClass = FindObject<UClass>(nullptr, TEXT("/Script/UnrealEd.WorldPartitionConvertCommandlet"), EFindObjectFlags::ExactClass);
+	return ConvertCommandletClass && RunningCommandletClass->IsChildOf(ConvertCommandletClass);
 }
 
 #endif

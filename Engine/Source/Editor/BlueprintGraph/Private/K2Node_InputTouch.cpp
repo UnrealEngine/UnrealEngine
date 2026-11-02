@@ -295,3 +295,28 @@ void UK2Node_InputTouch::ExpandNode(FKismetCompilerContext& CompilerContext, UEd
 	// Widget blueprints require the bAutomaticallyRegisterInputOnConstruction to be set to true in order to receive callbacks
 	CompilerContext.SetAutomaticallyRegisterInputEvents(true);
 }
+
+FString UK2Node_InputTouch::GetReferenceFamily() const
+{
+	return TEXT("InputTouch");
+}
+
+FString UK2Node_InputTouch::GetReferenceIdentity() const
+{
+	return GetReferenceFamily();
+}
+
+bool UK2Node_InputTouch::InitializeFromReferenceIdentity(const FString& Identity, FString& OutError)
+{
+	return !CanonicalizeReferenceIdentity(Identity, OutError).IsEmpty();
+}
+
+FString UK2Node_InputTouch::CanonicalizeReferenceIdentity(const FString& Identity, FString& OutError) const
+{
+	if (!Identity.Equals(GetReferenceFamily(), ESearchCase::CaseSensitive))
+	{
+		OutError = FString::Printf(TEXT("\"%s\" is not %s; an input touch event has no value after its name."), *Identity, *GetReferenceFamily());
+		return FString();
+	}
+	return Identity;
+}

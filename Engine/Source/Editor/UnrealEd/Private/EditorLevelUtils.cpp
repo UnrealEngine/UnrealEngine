@@ -52,6 +52,7 @@ EditorLevelUtils.cpp: Editor-specific level management routines
 #include "IAssetTools.h"
 #include "AssetToolsModule.h"
 #include "Dialogs/Dialogs.h"
+#include "Framework/Application/SlateApplication.h"
 
 #include "Algo/AnyOf.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -62,6 +63,17 @@ EditorLevelUtils.cpp: Editor-specific level management routines
 DEFINE_LOG_CATEGORY(LogLevelTools);
 
 #define LOCTEXT_NAMESPACE "EditorLevelUtils"
+
+namespace UE::EditorLevelUtils::Private
+{
+	// The level editor mode manager only exists alongside a Slate application. Commandlets have none, and neither does
+	// a host that runs editor code without Slate (UnrealConsole), where GLevelEditorModeTools() would ensure and create
+	// one, loading LevelEditor and MainFrame with it. Without a mode manager there are no modes to deactivate.
+	bool HasLevelEditorModeTools()
+	{
+		return !IsRunningCommandlet() && FSlateApplication::IsInitialized();
+	}
+}
 
 UEditorLevelUtils::FCanMoveActorToLevelDelegate UEditorLevelUtils::CanMoveActorToLevelDelegate;
 UEditorLevelUtils::FOnMoveActorsToLevelEvent UEditorLevelUtils::OnMoveActorsToLevelEvent;
@@ -350,7 +362,7 @@ ULevel* UEditorLevelUtils::AddLevelsToWorld(UWorld* InWorld, TArray<FString> Pac
 		}
 	}
 
-	if (!IsRunningCommandlet())
+	if (UE::EditorLevelUtils::Private::HasLevelEditorModeTools())
 	{
 		// For safety
 		if (GLevelEditorModeTools().IsModeActive(FBuiltinEditorModes::EM_Landscape))
@@ -416,7 +428,7 @@ ULevelStreaming* UEditorLevelUtils::AddLevelToWorld(UWorld* InWorld, const FAddL
 		}
 	}
 
-	if (!IsRunningCommandlet())
+	if (UE::EditorLevelUtils::Private::HasLevelEditorModeTools())
 	{
 		// For safety
 		if (GLevelEditorModeTools().IsModeActive(FBuiltinEditorModes::EM_Landscape))
@@ -739,17 +751,18 @@ ULevelStreaming* UEditorLevelUtils::CreateNewStreamingLevelForWorld(UWorld& InWo
 
 ULevelStreaming* UEditorLevelUtils::CreateNewStreamingLevelForWorld(UWorld& InWorld,  const FCreateNewStreamingLevelForWorldParams& InCreateParams)
 {
+	using namespace UE::EditorLevelUtils::Private;
+
 	// Editor modes cannot be active when any level saving occurs.
-	if (!IsRunningCommandlet())
+	if (HasLevelEditorModeTools())
 	{
 		GLevelEditorModeTools().DeactivateAllModes();
 	}
-	using namespace UE::EditorLevelUtils::Private;
 
 	// Make sure we reenable the default mode on exit
 	ON_SCOPE_EXIT
 	{
-		if (!IsRunningCommandlet())
+		if (HasLevelEditorModeTools())
 		{
 			GLevelEditorModeTools().ActivateDefaultMode();
 		}

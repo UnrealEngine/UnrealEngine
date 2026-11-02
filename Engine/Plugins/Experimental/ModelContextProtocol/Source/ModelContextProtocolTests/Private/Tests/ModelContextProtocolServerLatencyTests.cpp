@@ -3,7 +3,6 @@
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 
@@ -21,43 +20,44 @@
 // FModelContextProtocolServerLatencyTests
 //
 // A non-progress `tools/call` is answered with a single application/json
-// response, which `FHttpServerResponse::Create` frames with a Content-Length.
-// That framing is what lets a standards-conformant HTTP/1.1 client (curl,
-// libcurl, browser fetch) detect end-of-message and return immediately.
+// response, framed by `FHttpServerResponse::Create` with a Content-Length, so a
+// standards-conformant HTTP/1.1 client (curl, libcurl, browser fetch) detects
+// end-of-message and returns immediately.
 //
-// The alternative shape - an SSE (`MultipleWriteStream`) response - carries no
-// Content-Length, and the engine HTTP server has no chunked-transfer path
-// (`FHttpConnectionResponseWriteContext::ResetContext` omits Content-Length for
-// `MultipleWriteStream` responses). A client cannot detect end-of-body on such a
-// body and, with `Connection: keep-alive` asserted, idles until the HttpServer
-// keep-alive timeout (`FHttpConnection::ConnectionKeepAliveTimeout`, currently
-// 15s) closes the socket, even when the JSON-RPC result was delivered in
-// milliseconds.
+// The progress (`MultipleWriteStream`) path is framed by the engine HTTP server
+// with `Transfer-Encoding: chunked` and a `0\r\n\r\n` terminator on the final
+// write, so HTTP/1.1 clients detect end-of-message without waiting for the
+// socket to close. A regression that drops either framing - or reintroduces the
+// older unframed shape - reverts to the ~15s keep-alive-timeout stall the
+// `MaxAcceptableCallSeconds` threshold below catches.
 //
 // This test exercises the full happy path - initialize, notifications/initialized,
 // tools/call against a synchronous mock tool - and asserts the client observes
-// the call completing well under that keep-alive timeout, so an unframed-body
+// the call completing well under the keep-alive timeout, so an unframed-body
 // response that masked delivery behind the timeout would fail the test.
 // ---------------------------------------------------------------------------
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests,
-	"AIAssistant.ModelContextProtocol.Server.Latency",
-	EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests, "AIAssistant.ModelContextProtocol.Server.Latency", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 
 	FString SessionId;
-	FString ServerBaseUrl;
+	TUniquePtr<UE::ModelContextProtocol::Tests::FModelContextProtocolServerGuard> ServerGuard;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 
-	// Body delivery on a healthy local stack is well under 500ms; an unframed-body response
+	// Body delivery on a healthy local stack is well under 500ms; an unframed-body regression
 	// stretches the observed round-trip to the ~15s keep-alive timeout. The threshold is
 	// generous to absorb CI jitter while still catching that keep-alive-timeout signature.
 	static constexpr double MaxAcceptableCallSeconds = 5.0;
 
 	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
 	{
+		if (ServerGuard->GetUrl().IsEmpty())
+		{
+			OnComplete(nullptr, false);
+			return;
+		}
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
-		HttpRequest->SetURL(ServerBaseUrl);
+		HttpRequest->SetURL(ServerGuard->GetUrl());
 		HttpRequest->SetVerb(TEXT("POST"));
 		HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 		HttpRequest->SetHeader(TEXT("Accept"), TEXT("application/json, text/event-stream"));
@@ -119,7 +119,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerLatencyTests,
 
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> DeleteRequest = HttpModule.CreateRequest();
-		DeleteRequest->SetURL(ServerBaseUrl);
+		DeleteRequest->SetURL(ServerGuard->GetUrl());
 		DeleteRequest->SetVerb(TEXT("DELETE"));
 		DeleteRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 		DeleteRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr, bool)
@@ -138,26 +138,15 @@ void FModelContextProtocolServerLatencyTests::Define()
 
 	BeforeEach([this]()
 	{
+		ServerGuard = MakeUnique<FModelContextProtocolServerGuard>();
+
 		MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockTool->Name = TEXT("test_latency_probe");
 		MockTool->Description = TEXT("Synchronous no-op tool used to time tools/call delivery");
 
-		ServerBaseUrl.Reset();
 		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 		{
 			Module->AddTool(MockTool.ToSharedRef());
-
-			// Resolve the live server's actual port rather than assuming the default.
-			// Editors started with -ModelContextProtocolPort=N (or with the port overridden
-			// in project settings) will not be listening on UE::ModelContextProtocol::DefaultServerPort.
-			if (FModelContextProtocolServer* Server = Module->GetServer())
-			{
-				const uint32 ActivePort = Server->GetServerPort();
-				if (ActivePort != 0)
-				{
-					ServerBaseUrl = FString::Printf(TEXT("http://127.0.0.1:%u%s"), ActivePort, UE::ModelContextProtocol::DefaultServerUrlPath);
-				}
-			}
 		}
 		SessionId.Reset();
 	});
@@ -172,18 +161,17 @@ void FModelContextProtocolServerLatencyTests::Define()
 			}
 		}
 		MockTool.Reset();
+		ServerGuard.Reset();
 	});
 
-	LatentIt("tools/call should complete promptly after the tool result is produced",
-		FTimespan::FromSeconds(30.0),
-		[this](const FDoneDelegate& Done)
+	LatentIt("tools/call should complete promptly after the tool result is produced", FTimespan::FromSeconds(30.0), [this](const FDoneDelegate& Done)
 		{
-			if (!TestFalse(TEXT("Live MCP server URL should resolve from IModelContextProtocolModule::GetServer()->GetServerPort() - is the server running?"), ServerBaseUrl.IsEmpty()))
+			if (!TestFalse(TEXT("MCP server should be running - FModelContextProtocolServerGuard failed to resolve a live URL"), ServerGuard->GetUrl().IsEmpty()))
 			{
 				Done.Execute();
 				return;
 			}
-			AddInfo(FString::Printf(TEXT("Hitting MCP server at %s"), *ServerBaseUrl));
+			AddInfo(FString::Printf(TEXT("Hitting MCP server at %s"), *ServerGuard->GetUrl()));
 
 			InitializeSession([this, Done](bool bReady)
 			{
@@ -216,14 +204,10 @@ void FModelContextProtocolServerLatencyTests::Define()
 						// end-of-message, which is the prompt completion timed below. Asserting the
 						// content type here distinguishes a framing failure from a slow tool: a
 						// text/event-stream body would also explain a near-timeout elapsed time.
-						TestTrue(TEXT("non-progress tools/call should be application/json, not text/event-stream"),
-							Response->GetContentType().Contains(TEXT("application/json")));
+						TestTrue(TEXT("non-progress tools/call should be application/json, not text/event-stream"), Response->GetContentType().Contains(TEXT("application/json")));
 					}
 
-					TestTrue(
-						FString::Printf(TEXT("tools/call should complete within %.1fs (actual %.3fs). A value near the HttpServer keep-alive timeout (~15s) indicates the SSE response is unframed: no Content-Length and no Transfer-Encoding: chunked while Connection: keep-alive is asserted."),
-							MaxAcceptableCallSeconds, ElapsedSeconds),
-						ElapsedSeconds < MaxAcceptableCallSeconds);
+					TestTrue(FString::Printf(TEXT("tools/call should complete within %.1fs (actual %.3fs). A value near the HttpServer keep-alive timeout (~15s) indicates the SSE response is unframed: no Content-Length and no Transfer-Encoding: chunked while Connection: keep-alive is asserted."), MaxAcceptableCallSeconds, ElapsedSeconds), ElapsedSeconds < MaxAcceptableCallSeconds);
 
 					CleanupSession(Done);
 				}, SessionId);

@@ -23,6 +23,28 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Image")
 	FString Data;
 
+	/// World-space camera position at capture time.
+	/// Present in camera-rendered images (RenderLevelActors, RenderLevelPOVs).
+	UPROPERTY(BlueprintReadOnly, Category = "Image")
+	TOptional<FVector> CameraPosition;
+
+	/// Camera rotation at capture time.
+	/// Present in camera-rendered images (RenderLevelActors, RenderLevelPOVs).
+	UPROPERTY(BlueprintReadOnly, Category = "Image")
+	TOptional<FRotator> CameraRotation;
+
+	/// Horizontal field of view in degrees at capture time.
+	/// Present for camera-captured images; absent for procedurally generated images
+	/// and asset thumbnails (which use ThumbnailTools::RenderThumbnail with no exposed FOV).
+	UPROPERTY(BlueprintReadOnly, Category = "Image")
+	TOptional<float> FOVDegrees;
+
+	/// Optional short identifier for the image. Producers that group images into
+	/// labelled sets (manifests, pair indices, named slots) can populate this so
+	/// downstream code or models can refer to a specific image by name.
+	UPROPERTY(BlueprintReadOnly, Category = "Image")
+	TOptional<FString> Label;
+
 	/// Populates the ToolsetImage based on a raw color image.
 	/// Format controls the channel layout of Bitmap in memory (default BGRA matches FColor on LE).
 	UE_DEPRECATED(5.9, "Use SetFromImageView instead")

@@ -14,20 +14,17 @@ public class ToolsetRegistry : ModuleRules
 
 		PublicDefinitions.Add("WITH_AIASSISTANT_EPIC_INTERNAL=1");
 
-
-		PublicIncludePaths.AddRange(
-			new string[] {
-			}
-			);
-
-
 		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private"));
 
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"Core",
+				"CoreUObject",
+				"JsonUtilities",
+				"ToolsetCore",
 			}
 			);
 
@@ -36,30 +33,27 @@ public class ToolsetRegistry : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
-				"CoreUObject",
 				"DeveloperSettings",
-				"EditorFramework",
-				"EditorScriptingUtilities",
-				"EditorSubsystem",
-				"Engine",
 				"ImageCore",
 				"ImageWrapper",
 				"Json",
-				"JsonUtilities",
-				"JsonUtilitiesEditor",
-				"Kismet",
 				"Projects",
-				"PythonScriptPlugin",
-				"UnrealEd",
-				"FileSandboxCore",
 			}
 			);
 
-
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
-			}
-			);
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"ClassViewer",
+					"EditorScriptingUtilities",
+					"Engine",
+					"JsonUtilitiesEditor",
+					"PropertyEditor",
+					"UnrealEd",
+				}
+				);
+		}
 	}
 }

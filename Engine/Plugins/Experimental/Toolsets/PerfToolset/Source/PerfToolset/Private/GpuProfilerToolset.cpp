@@ -3,10 +3,13 @@
 #include "GpuProfilerToolset.h"
 
 #include "Async/Async.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#if WITH_EDITOR
 #include "Editor.h"
+#endif
 #include "GPUProfiler.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/UnrealMathUtility.h"
@@ -221,7 +224,7 @@ namespace
 		}
 	};
 
-#if WITH_PROFILEGPU
+#if WITH_PROFILEGPU && !UE59_COMPAT // UE6 RHI UE::RHI::GPUProfiler::SetProfileCaptureCallback/ProfileNextFrame (52974165) are not in 5.8: the GPU profile tool is left out
 	// Number of rendered frames to wait before arming the next-frame capture.
 	// An agent driving this tool can stall the game thread around the call
 	// (LLM response, blocking IO in the assistant UI, etc.); deferring past
@@ -273,10 +276,12 @@ namespace
 		// in the console: the viewport has focus and is being repainted.
 		void OnEndFrame()
 		{
+#if WITH_EDITOR
 			if (GEditor)
 			{
 				GEditor->RedrawLevelEditingViewports(/*bInvalidateHitProxies=*/false);
 			}
+#endif
 
 			if (--FramesUntilArm > 0)
 			{
@@ -314,10 +319,10 @@ namespace
 
 UGpuProfileResult* UGpuProfilerToolset::TriggerGPUProfile(float MinInclusiveMs)
 {
+#if WITH_PROFILEGPU && !UE59_COMPAT // UE6 RHI UE::RHI::GPUProfiler::SetProfileCaptureCallback/ProfileNextFrame (52974165) are not in 5.8: the GPU profile tool is left out
 	UGpuProfileResult* Result = NewObject<UGpuProfileResult>();
 	TStrongObjectPtr<UGpuProfileResult> StrongResult(Result);
 
-#if WITH_PROFILEGPU
 	// Suppress the ProfileGPU visualizer pop-up for our capture. The CVar is
 	// restored when the guard's last reference dies — held by the query state
 	// below, so it survives across deferred frames and retries.
@@ -333,16 +338,17 @@ UGpuProfileResult* UGpuProfilerToolset::TriggerGPUProfile(float MinInclusiveMs)
 	// by a few rendered frames, then deletes itself once the async result
 	// is filled in.
 	new FGpuQueryState(MoveTemp(StrongResult), MoveTemp(ShowUIGuard), FMath::Max(0.f, MinInclusiveMs));
-#else
-	// Preserve the async-result contract: resolve on the next game-thread
-	// tick rather than synchronously inside this call.
-	AsyncTask(ENamedThreads::GameThread,
-		[StrongResult]() mutable
-		{
-			StrongResult->SetValue(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>()));
-			StrongResult.Reset();
-		});
-#endif // WITH_PROFILEGPU
 
 	return Result;
+#else
+	using namespace UE::AsyncFunctionResult;
+
+	// Preserve the async-result contract: resolve on the next game-thread
+	// tick rather than synchronously inside this call.
+	return RunOnNextTick<UGpuProfileResult>(
+		[](const TStrongObjectPtr<UGpuProfileResult>& StrongResult)
+		{
+			StrongResult->SetValue(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>()));
+		});
+#endif // WITH_PROFILEGPU
 }
