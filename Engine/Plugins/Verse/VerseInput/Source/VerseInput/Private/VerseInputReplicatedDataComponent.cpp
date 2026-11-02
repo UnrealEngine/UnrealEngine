@@ -16,6 +16,7 @@
 #include "EnhancedInputSubsystemInterface.h"
 #include "EnhancedInputSubsystems.h"
 #include "ExecutionEngine.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/InputDeviceSubsystem.h"
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerController.h"
@@ -109,7 +110,14 @@ namespace VerseInputReplicatedDataComponent_Internal
 		// mouse generate touch events for the whole session. They do not change the preview platform, so
 		// IsPlayInMobilePreview() does not see them.
 		const UGameViewportClient* ViewportClient = World->GetGameViewport();
-		return ViewportClient && ViewportClient->GetUseMouseForTouch();
+		if (ViewportClient && ViewportClient->GetUseMouseForTouch())
+		{
+			return true;
+		}
+
+		// Client builds fake touch through Slate instead (e.g. UEFN Mobile Session, -faketouches, -simmobile).
+		// Read the raw flag: IsFakingTouchEvents() drops out while CommonInput holds faking off for gamepad or KBM.
+		return FSlateApplication::IsInitialized() && FSlateApplication::Get().GetIsFakeTouch();
 	}
 #endif
 
