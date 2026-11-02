@@ -56,10 +56,9 @@ void FAnimNode_SequenceEvaluatorBase::PostExposedInputsUpdateAssetPlayer(const F
 					case ESequenceEvalReinit::StartPosition: InternalTimeAccumulator = GetStartPosition(); break;
 					case ESequenceEvalReinit::ExplicitTime: InternalTimeAccumulator = CurrentExplicitTime; break;
 				}
-
-				InternalTimeAccumulator = FMath::Clamp(InternalTimeAccumulator, 0.f, CurrentSequence->GetPlayLength());
 			}
 
+			InternalTimeAccumulator = FMath::Clamp(InternalTimeAccumulator, 0.f, CurrentSequence->GetPlayLength());
 			const float TimeJump = GetEffectiveDeltaTime(CurrentExplicitTime, InternalTimeAccumulator);
 
 			// if you jump from front to end or end to front, your time jump is 0.f, so nothing moves

@@ -45,8 +45,8 @@ FTransform FAnimSequenceRootTrack::ExtractRootMotion(float StartPosition, float 
 
 	FRootMotionMovementParams RootMotionParams;
 	const bool bPlayingBackwards = DeltaPosition < 0.0f;
-	float PreviousPosition = StartPosition;
-	float CurrentPosition = StartPosition;
+	float PreviousPosition = bLooping ? FMath::Wrap(StartPosition, 0.f, PlayLength) : StartPosition;
+	float CurrentPosition = PreviousPosition;
 	float DesiredDeltaMove = DeltaPosition;
 
 	const int32 MaxIterations = 2 + FMath::CeilToInt32(FMath::Abs(DeltaPosition) / PlayLength);
