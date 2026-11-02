@@ -113,7 +113,7 @@ FAutoConsoleVariableRef CVarLumenRadianceCacheDownsampleDistanceFromCamera(
 
 static TAutoConsoleVariable<float> CVarLumenRadianceCacheMaxFramesAccumulated(
 	TEXT("r.Lumen.RadianceCache.MaxFramesAccumulated"),
-	4.0f,
+	1.0f,
 	TEXT("Radiance probe temporal history length. High values smooth out lighting change but can increase lag significantly. A value <= 1 disables temporal accumulation."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
