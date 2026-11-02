@@ -33,6 +33,7 @@
 #include "UObject/UObjectSerializeContext.h"
 #include "Misc/PackageName.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PathViews.h"
 #include "Misc/PreloadableFile.h"
@@ -5608,6 +5609,21 @@ void FLinkerLoad::Preload( UObject* Object )
 
 			SCOPE_CYCLE_COUNTER(STAT_LinkerPreload);
 			FScopeCycleCounterUObject PreloadScope(Object, GET_STATID(STAT_LinkerPreload));
+
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+			// Reads made while serializing this export are recorded on its own package, not on the package whose load
+			// preloaded it. Preloads outside any tracking scope stay untracked.
+			TOptional<PackageAccessTracking_Private::FPackageAccessRefScope> OwnPackageAccessScope;
+			if (const PackageAccessTracking_Private::FTrackedData* Accumulated =
+				PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData())
+			{
+				const FName OwnPackageName = Object->GetPackage()->GetFName();
+				if (Accumulated->PackageName != OwnPackageName)
+				{
+					OwnPackageAccessScope.Emplace(OwnPackageName, PackageAccessTrackingOps::NAME_PreLoad);
+				}
+			}
+#endif
 
 			// If this is a struct, make sure that its parent struct is completely loaded
 			if( UStruct* Struct = dynamic_cast<UStruct*>(Object) )
