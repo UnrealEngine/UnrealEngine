@@ -7398,6 +7398,14 @@ static bool IsTestDisabled(const CUTF8StringView& SourceFilePath)
     bRet |= SourceFilePath.EndsWith("FORT-779858-CrashDeltaSerializingAgainstUninitializedDynamicallyTypedValue.versetest");
 #endif
 
+    if (!FPlatformProperties::HasEditorOnlyData())
+    {
+        // These query the compiled package registry for module-scoped instances and editable classes, which it only
+        // tracks with editor-only data.
+        bRet |= SourceFilePath.EndsWith("ModuleScopedInstances.versetest");
+        bRet |= SourceFilePath.EndsWith("EditableClasses.versetest");
+    }
+
     // Allocates 4 GiB.
     bRet |= SourceFilePath.EndsWith("FORT-555213-DontSignedInt32OverflowInArrayBytes.versetest") &&
             FPlatformMemory::GetConstants().TotalPhysical < (uint64(8) << 30);
@@ -8565,6 +8573,10 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 #if WITH_EDITORONLY_DATA
     GIsEditor = true;
+#else
+    // Without editor-only data, new objects get fast-path unique names with very large numbers; tests such as
+    // ToDiagnostic check the desktop names.
+    GFastPathUniqueNameGeneration = false;
 #endif
 
     // Suppress AssetRegistry file system scan on init.
