@@ -123,9 +123,10 @@ static FProcHandle CreateWorkerProc(const TCHAR* WorkerPath, const TCHAR* Params
 	}
 #endif
 
-	const bool bLaunchDetached = false;
-	const bool bLaunchHidden = false;
-	const bool bLaunchReallyHidden = false;
+	// Detached is needed to avoid opening a console window on Windows but affects process reaping on other platforms.
+	const bool bLaunchDetached = PLATFORM_WINDOWS;
+	const bool bLaunchHidden = true;
+	const bool bLaunchReallyHidden = true;
 	const int PriorityModifier = 0;
 	return FPlatformProcess::CreateProc(
 		WorkerPath,
