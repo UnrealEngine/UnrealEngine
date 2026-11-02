@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Component.h"  // verse::component::StaticClass() for the class-discovery specs
+#include "Component.h"
 #include "Containers/UnrealString.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
-#include "Entity.h"  // verse::entity::StaticClass() for the lifecycle round-trip
-#include "EntityPrefab.h"  // UEntityPrefab, for the prefab-template fixture
-#include "LevelEntity.h"  // verse::level_entity + ALevelEntity for the root-entity specs
+#include "Entity.h"
+#include "EntityPrefab.h"
+#include "LevelEntity.h"
 #include "Math/Rotator.h"
 #include "Math/Transform.h"
 #include "Misc/AutomationTest.h"
@@ -14,9 +14,10 @@
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
 #include "SceneGraph/SceneGraphInspectionUtil.h"
-#include "SceneGraphUtil.h"  // a nested root for the root specs; CreateEmptyPrefab for the template fixture
-#include "SimulationEntity.h"  // verse::simulation_entity: the nested-root fixture
-#include "TagComponent.h"  // verse::tag_component: an @hide_in_editor component AddComponent must refuse
+#include "SceneGraphUtil.h"
+#include "SimulationEntity.h"
+#include "SphereLightEntityComponent.h"
+#include "TagComponent.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/SceneGraphEditorSubsystemTestUtils.h"
@@ -1031,6 +1032,139 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			DeleteScratchEntity(Entity);
 			ExpectNoException();
+		});
+	});
+
+	Describe(TEXT("GetEntityBounds"), [this]()
+	{
+		It(TEXT("Raises on a null entity"), [this]()
+		{
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->GetEntityBounds(nullptr); });
+		});
+
+		It(TEXT("Reports no bounds for an entity without geometry"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+
+			FSceneGraphEntityBounds Bounds;
+			RaisedErrors->CaptureErrorsIn([this, &Bounds, Entity]() { Bounds = Subsystem->GetEntityBounds(Entity); });
+			ExpectNoException();
+			TestFalse(TEXT("No bounds"), Bounds.bHasBounds);
+			TestTrue(TEXT("Zero box"), Bounds.Min.IsZero() && Bounds.Max.IsZero() && Bounds.Extent.IsZero());
+		});
+
+		It(TEXT("Falls back to the transform location when asked"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+
+			const FVector Location(100.0, 200.0, 300.0);
+			FSceneGraphEntityBounds Bounds;
+			RaisedErrors->CaptureErrorsIn([this, &Bounds, Entity, &Location]()
+			{
+				Subsystem->SetEntityTransform(Entity, FTransform(Location));
+				Bounds = Subsystem->GetEntityBounds(Entity, true, true);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Has bounds"), Bounds.bHasBounds);
+			TestTrue(TEXT("Min is the location"), Bounds.Min.Equals(Location));
+			TestTrue(TEXT("Max is the location"), Bounds.Max.Equals(Location));
+			TestTrue(TEXT("Zero extent"), Bounds.Extent.IsZero());
+		});
+
+		It(TEXT("Bounds a sphere light by its attenuation radius around the entity"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ExpectNoException();
+			if (!Entity)
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { DeleteScratchEntity(Entity); };
+
+			// A sphere light's box is its attenuation radius, 1000 by default, around its entity.
+			const FVector Location(100.0, 200.0, 300.0);
+			const FVector Radius(1000.0, 1000.0, 1000.0);
+			FSceneGraphEntityBounds Bounds;
+			RaisedErrors->CaptureErrorsIn([this, &Bounds, Entity, &Location]()
+			{
+				Subsystem->SetEntityTransform(Entity, FTransform(Location));
+				Subsystem->AddComponent(Entity, verse::sphere_light_component::StaticClass());
+				Bounds = Subsystem->GetEntityBounds(Entity, false);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Has bounds"), Bounds.bHasBounds);
+			TestTrue(TEXT("Min"), Bounds.Min.Equals(Location - Radius));
+			TestTrue(TEXT("Max"), Bounds.Max.Equals(Location + Radius));
+			TestTrue(TEXT("Center"), Bounds.Center.Equals(Location));
+			TestTrue(TEXT("Extent"), Bounds.Extent.Equals(Radius));
+		});
+
+		It(TEXT("Includes a child's geometry only with descendants, following the parent's transform"), [this]()
+		{
+			UBaseEntity* Parent = CreateScratchEntity();
+			ExpectNoException();
+			if (!Parent)
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { DeleteScratchEntity(Parent); };
+
+			const FVector ParentLocation(1000.0, 0.0, 0.0);
+			const FVector ChildOffset(0.0, 500.0, 0.0);
+			FSceneGraphEntityBounds OwnBounds;
+			FSceneGraphEntityBounds SubtreeBounds;
+			FSceneGraphEntityBounds MovedBounds;
+			RaisedErrors->CaptureErrorsIn([this, &OwnBounds, &SubtreeBounds, &MovedBounds, Parent, &ParentLocation, &ChildOffset]()
+			{
+				Subsystem->SetEntityTransform(Parent, FTransform(ParentLocation));
+				const FSceneGraphEntityInfo Child = Subsystem->CreateEntity(
+					verse::entity::StaticClass(), FTransform(ParentLocation + ChildOffset), TEXT("BoundsChild"), Parent);
+				Subsystem->AddComponent(Child.Entity, verse::sphere_light_component::StaticClass());
+				OwnBounds = Subsystem->GetEntityBounds(Parent, false);
+				SubtreeBounds = Subsystem->GetEntityBounds(Parent, true);
+				Subsystem->SetEntityTransform(Parent, FTransform(ParentLocation * 2.0));
+				MovedBounds = Subsystem->GetEntityBounds(Parent, true);
+			});
+			ExpectNoException();
+			TestFalse(TEXT("The parent alone has no geometry"), OwnBounds.bHasBounds);
+			TestTrue(TEXT("The subtree has the child's geometry"), SubtreeBounds.bHasBounds);
+			TestTrue(TEXT("Centered on the child"), SubtreeBounds.Center.Equals(ParentLocation + ChildOffset));
+			TestTrue(TEXT("The child's box follows the moved parent"), MovedBounds.Center.Equals(ParentLocation * 2.0 + ChildOffset));
+		});
+
+		It(TEXT("Reports prefab contents relative to the prefab root"), [this]()
+		{
+			UEntityPrefab* Prefab = nullptr;
+			UBaseEntity* Root = CreateScratchPrefab(Prefab);
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab); };
+			if (!TestNotNull(TEXT("Scratch prefab"), Root))
+			{
+				return;
+			}
+
+			const FVector RelativeLocation(10.0, 20.0, 30.0);
+			FSceneGraphEntityBounds Bounds;
+			RaisedErrors->CaptureErrorsIn([this, &Bounds, Root, &RelativeLocation]()
+			{
+				const FSceneGraphEntityInfo Child = Subsystem->CreateEntity(
+					verse::entity::StaticClass(), FTransform(RelativeLocation), TEXT("BoundsChild"), Root);
+				Bounds = Subsystem->GetEntityBounds(Child.Entity, true, true);
+			});
+			ExpectNoException();
+			TestTrue(TEXT("Has bounds"), Bounds.bHasBounds);
+			TestTrue(TEXT("At the relative location"), Bounds.Min.Equals(RelativeLocation));
 		});
 	});
 

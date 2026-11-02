@@ -174,6 +174,19 @@ public:
 	FTransform GetEntityTransform(UBaseEntity* Entity) const;
 
 	/**
+	 * Get the axis-aligned bounds of a Verse entity from every component of it that reports bounds, and from its descendants' when asked.
+	 *
+	 * @param Entity The target entity.
+	 * @param bIncludeDescendants Grow the box with every entity owned under it. Off measures the entity's own components only.
+	 * @param bIncludeTransformLocations Also grow the box with the location of every transform component counted, so a
+	 *        hierarchy without geometry still reports where its entities sit.
+	 * @return The box in the space of the entity's hierarchy root. bHasBounds is false and the box is zero when nothing contributed.
+	 *         (Including every entity of a saved prefab asset: its components are never initialized)
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FSceneGraphEntityBounds GetEntityBounds(UBaseEntity* Entity, bool bIncludeDescendants = true, bool bIncludeTransformLocations = false) const;
+
+	/**
 	 * Set a Verse entity's world transform (adds a transform component if it has none).
 	 *
 	 * @param Entity The target entity.

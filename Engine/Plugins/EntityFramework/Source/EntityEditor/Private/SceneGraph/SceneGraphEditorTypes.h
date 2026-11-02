@@ -51,6 +51,30 @@ struct FSceneGraphEntityComponentInfo
 	TSubclassOf<UBaseComponent> ComponentClass;
 };
 
+/** The axis-aligned bounds of an entity's geometry. */
+USTRUCT(BlueprintType)
+struct FSceneGraphEntityBounds
+{
+	GENERATED_BODY()
+
+	/** False when nothing contributed a box or (if asked) a location. The box is then zero. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bHasBounds = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FVector Min = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FVector Max = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FVector Center = FVector::ZeroVector;
+
+	/** Half-size on each axis. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FVector Extent = FVector::ZeroVector;
+};
+
 /** A Verse Scene Graph class that can be instantiated: either an entity class or a component class. */
 USTRUCT(BlueprintType)
 struct FSceneGraphEntityClassInfo

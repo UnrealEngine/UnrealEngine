@@ -20,6 +20,8 @@
 #include "Kismet2/BlueprintEditorBridge.h"
 #include "Kismet2/BlueprintGraphBridge.h"
 #include "LevelEntity.h"
+#include "Math/Box.h"
+#include "Math/BoxSphereBounds.h"
 #include "Misc/NotNull.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
@@ -1118,6 +1120,36 @@ FTransform USceneGraphEditorSubsystem::GetEntityTransform(UBaseEntity* Entity) c
 		return FTransform::Identity;
 	}
 	return UE::SceneGraphAPI::GetGlobalFTransform(TNotNull<const verse::entity*>(VerseEntity));
+}
+
+FSceneGraphEntityBounds USceneGraphEditorSubsystem::GetEntityBounds(UBaseEntity* Entity, bool bIncludeDescendants,
+	bool bIncludeTransformLocations) const
+{
+	using namespace UE::SceneGraphEditorSubsystem::Private;
+
+	FSceneGraphEntityBounds Out;
+	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
+	if (!VerseEntity)
+	{
+		return Out;
+	}
+
+	UE::SceneGraphUtil::FGetEntityBoundsOptions Options;
+	Options.bIncludeOwnedEntities = bIncludeDescendants;
+	Options.bIncludeTransformComponents = bIncludeTransformLocations;
+	FBoxSphereBounds Bounds(ForceInitToZero);
+	if (!UE::SceneGraphUtil::GetEntityBounds(TNotNull<const verse::entity*>(VerseEntity), Bounds, Options))
+	{
+		return Out;
+	}
+
+	const FBox Box = Bounds.GetBox();
+	Out.bHasBounds = true;
+	Out.Min = Box.Min;
+	Out.Max = Box.Max;
+	Out.Center = Bounds.Origin;
+	Out.Extent = Bounds.BoxExtent;
+	return Out;
 }
 
 void USceneGraphEditorSubsystem::SetEntityTransform(UBaseEntity* Entity, const FTransform& Transform)
