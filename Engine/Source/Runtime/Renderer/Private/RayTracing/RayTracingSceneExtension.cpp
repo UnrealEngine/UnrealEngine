@@ -32,6 +32,18 @@ static bool IsRelevantToPathTracing(const FRayTracingSceneExtension::FPrimitiveR
 		&& SceneProxy->ShouldRenderInMainPass();
 }
 
+static Experimental::FHashElementId GetSceneRayTracingGroupId(const FScene& Scene, const FPrimitiveSceneProxy* SceneProxy)
+{
+	Experimental::FHashElementId SceneRayTracingGroupId;
+	const int32 RayTracingGroupId = SceneProxy->GetRayTracingGroupId();
+	if (RayTracingGroupId != -1)
+	{
+		SceneRayTracingGroupId = Scene.PrimitiveRayTracingGroups.FindId(RayTracingGroupId);
+	}
+
+	return SceneRayTracingGroupId;
+}
+
 #if DO_CHECK
 
 void FRayTracingSceneExtension::CheckPrimitiveRayTracingData(FPersistentPrimitiveIndex ScenePrimitiveId, const FPrimitiveSceneProxy* SceneProxy) const
@@ -49,6 +61,8 @@ void FRayTracingSceneExtension::CheckPrimitiveRayTracingData(FPersistentPrimitiv
 	check(PrimitiveRayTracingData.ProxyGeometryType == SceneProxy->GetRayTracingProxyType());
 
 	check(RelevantToPathTracing[ScenePrimitiveId] == IsRelevantToPathTracing(PrimitiveRayTracingData, SceneProxy));
+
+	check(PrimitiveRayTracingGroupIds[ScenePrimitiveId] == GetSceneRayTracingGroupId(Scene, SceneProxy));
 }
 
 #endif // DO_CHECK
@@ -94,6 +108,8 @@ public:
 			// Persistent ids are reused, so clear the flags left behind by the previous occupant of this slot.
 			Extension.PrimitiveRayTracingFlags[ScenePrimitiveId] = ERayTracingPrimitiveFlags::None;
 
+			Extension.PrimitiveRayTracingGroupIds[ScenePrimitiveId] = GetSceneRayTracingGroupId(Extension.Scene, SceneProxy);
+
 			const bool bIsRelevantToPathTracing = IsRelevantToPathTracing(PrimitiveRayTracingData, SceneProxy);
 			Extension.RelevantToPathTracing[ScenePrimitiveId] = bIsRelevantToPathTracing;
 			bNeedPathTracedInvalidation |= bIsRelevantToPathTracing;
@@ -134,6 +150,7 @@ void FRayTracingSceneExtension::SetMaxPersistentPrimitiveIndex(int32 MaxPersiste
 	PrimitiveRayTracingDatas.SetNum(MaxPersistentPrimitiveIndex, EAllowShrinking::No);
 	PrimitiveRayTracingFlags.SetNum(MaxPersistentPrimitiveIndex, EAllowShrinking::No);
 	RelevantToPathTracing.SetNum(MaxPersistentPrimitiveIndex, false);
+	PrimitiveRayTracingGroupIds.SetNum(MaxPersistentPrimitiveIndex, EAllowShrinking::No);
 }
 
 void FRayTracingSceneExtension::UpdateDrawInGame(FPersistentPrimitiveIndex ScenePrimitiveId, const FPrimitiveSceneProxy* SceneProxy)
