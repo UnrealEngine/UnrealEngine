@@ -9,6 +9,7 @@
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMExecutionContext.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMUHTNativeLoader.h"
 #include "VerseVM/VVMVerse.h"
@@ -170,20 +171,28 @@ void UVerseStruct::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #endif
 }
 
+#if !WITH_EDITORONLY_DATA
+extern bool CVar_UseAuthoredNameNonEditor; // Verse.UseAuthoredNameNonEditor, in VVMVerseClass.cpp
+#endif
+
 FString UVerseStruct::GetAuthoredNameForField(const FField* Field) const
 {
-#if WITH_EDITORONLY_DATA
-
 	if (Field)
 	{
+#if WITH_EDITORONLY_DATA
 		static const FName NAME_DisplayName("DisplayName");
 		if (const FString* NativeDisplayName = Field->FindMetaData(NAME_DisplayName))
 		{
 			return *NativeDisplayName;
 		}
-	}
-
+#else
+		// There's no DisplayName metadata without editor-only data; unmangle the property name, as UVerseClass does.
+		if (CVar_UseAuthoredNameNonEditor)
+		{
+			return Verse::Names::UEPropToVerseName(Field->GetName());
+		}
 #endif
+	}
 
 	return Super::GetAuthoredNameForField(Field);
 }

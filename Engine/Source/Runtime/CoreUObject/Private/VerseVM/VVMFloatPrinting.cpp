@@ -13,8 +13,20 @@
 #define PLATFORM_COMPILER_IWYU 0
 #endif
 
-// TODO: replace the not-yet-implemented-everywhere std::to_chars with a portable implementation.
-#define HAS_FP_CHARCONV (PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_COMPILER_IWYU)
+// PS4's standard library predates <version>; it has no floating-point to_chars either.
+#if __has_include(<version>)
+#include <version>
+#endif
+
+// Use floating-point std::to_chars wherever the standard library provides it. libc++ declares it where its runtime
+// has it, but doesn't define __cpp_lib_to_chars yet, so ask its availability macro instead.
+#if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_COMPILER_IWYU || defined(__cpp_lib_to_chars)
+#define HAS_FP_CHARCONV 1
+#elif defined(_LIBCPP_VERSION) && defined(_LIBCPP_AVAILABILITY_HAS_TO_CHARS_FLOATING_POINT)
+#define HAS_FP_CHARCONV _LIBCPP_AVAILABILITY_HAS_TO_CHARS_FLOATING_POINT
+#else
+#define HAS_FP_CHARCONV 0
+#endif
 
 #if HAS_FP_CHARCONV
 #include <charconv>
