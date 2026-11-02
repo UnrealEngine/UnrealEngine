@@ -13,6 +13,7 @@
 #include "RenderResource.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Math/DoubleFloat.h"
+#include "SceneRenderingAllocator.h"
 #include "SceneView.h"
 
 class FGraphicsPipelineStateInitializer;
@@ -122,14 +123,100 @@ struct FBatchedElementsHDROutput
 	ENGINE_API bool IsST2084() const;
 };
 
+template <typename AllocatorType>
+class TBatchedElements;
+
+namespace UE::BatchedElements::Internal
+{
+	struct FBatchedPoint
+	{
+		FVector Position;
+		float Size;
+		FColor Color;
+		FColor HitProxyColor;
+	};
+
+	struct FBatchedWireTris
+	{
+		float DepthBias;
+	};
+
+	struct FBatchedThickLines
+	{
+		FVector Start;
+		FVector End;
+		float Thickness;
+		FLinearColor Color;
+		FColor HitProxyColor;
+		float DepthBias;
+		uint32 bScreenSpace;
+	};
+
+	struct FBatchedSprite
+	{
+		FVector Position;
+		float SizeX;
+		float SizeY;
+		const FTexture* Texture;
+		FLinearColor Color;
+		FColor HitProxyColor;
+		float U;
+		float UL;
+		float V;
+		float VL;
+		float OpacityMaskRefVal;
+		uint8 BlendMode;
+	};
+
+	struct FBatchedMeshElement
+	{
+		/** starting index in vertex buffer for this batch */
+		uint32 MinVertex;
+		/** largest vertex index used by this batch */
+		uint32 MaxVertex;
+		/** index buffer for triangles */
+		TArray<uint16> Indices;
+		/** all triangles in this batch draw with the same texture */
+		const FTexture* Texture;
+		/** Parameters for this batched element */
+		TRefCountPtr<FBatchedElementParameters> BatchedElementParameters;
+		/** all triangles in this batch draw with the same blend mode */
+		ESimpleElementBlendMode BlendMode;
+		/** all triangles in this batch draw with the same depth field glow (depth field blend modes only) */
+		FDepthFieldGlowInfo GlowInfo;
+	};
+
+	class FAllocationInfo
+	{
+	public:
+		FAllocationInfo() = default;
+
+	private:
+		int32 NumLineVertices = 0;
+		int32 NumPoints = 0;
+		int32 NumWireTris = 0;
+		int32 NumWireTriVerts = 0;
+		int32 NumThickLines = 0;
+		int32 NumSprites = 0;
+		int32 NumMeshElements = 0;
+		int32 NumMeshVertices = 0;
+
+		template <typename AllocatorType>
+		friend class ::TBatchedElements;
+	};
+}
+
 /** Batched elements for later rendering. */
-class FBatchedElements
+template <typename AllocatorType>
+class TBatchedElements
 {
 public:
+	using FAllocationInfo = UE::BatchedElements::Internal::FAllocationInfo;
+
 	/**
 	 * Constructor 
 	 */
-	ENGINE_API FBatchedElements();
+	ENGINE_API TBatchedElements();
 
 	/** Adds a line to the batch. Note only SE_BLEND_Opaque will be used for batched line rendering. */
 	ENGINE_API void AddLine(const FVector& Start,const FVector& End,const FLinearColor& Color,FHitProxyId HitProxyId, float Thickness = 0.0f, float DepthBias = 0.0f, bool bScreenSpace = false);
@@ -270,24 +357,6 @@ public:
 	UE_DEPRECATED(5.4, "EnableMobileHDREncoding is no longer supported")
 	void EnableMobileHDREncoding(bool bInEnableHDREncoding) {}
 
-	class FAllocationInfo
-	{
-	public:
-		FAllocationInfo() = default;
-
-	private:
-		int32 NumLineVertices = 0;
-		int32 NumPoints = 0;
-		int32 NumWireTris = 0;
-		int32 NumWireTriVerts = 0;
-		int32 NumThickLines = 0;
-		int32 NumSprites = 0;
-		int32 NumMeshElements = 0;
-		int32 NumMeshVertices = 0;
-
-		friend FBatchedElements;
-	};
-
 	/** Accumulates allocation info for use calling Reserve. */
 	ENGINE_API void AddAllocationInfo(FAllocationInfo& AllocationInfo) const;
 
@@ -295,9 +364,14 @@ public:
 	ENGINE_API void Reserve(const FAllocationInfo& AllocationInfo);
 
 	/** Appends contents of another batched elements into this one and clears the other one. */
-	ENGINE_API void Append(FBatchedElements& Other);
+	ENGINE_API void Append(TBatchedElements& Other);
 
 private:
+	using FBatchedPoint = UE::BatchedElements::Internal::FBatchedPoint;
+	using FBatchedWireTris = UE::BatchedElements::Internal::FBatchedWireTris;
+	using FBatchedThickLines = UE::BatchedElements::Internal::FBatchedThickLines;
+	using FBatchedSprite = UE::BatchedElements::Internal::FBatchedSprite;
+	using FBatchedMeshElement = UE::BatchedElements::Internal::FBatchedMeshElement;
 
 	/**
 	 * Draws points
@@ -310,79 +384,20 @@ private:
 	 */
 	ENGINE_API void DrawPointElements(FRHICommandList& RHICmdList, const FMatrix& Transform, const uint32 ViewportSizeX, const uint32 ViewportSizeY, const FVector& CameraX, const FVector& CameraY, const uint32 NumInstances) const;
 
-	TArray<FSimpleElementVertex> LineVertices;
-
-	struct FBatchedPoint
-	{
-		FVector Position;
-		float Size;
-		FColor Color;
-		FColor HitProxyColor;
-	};
-	TArray<FBatchedPoint> Points;
-
-	struct FBatchedWireTris
-	{
-		float DepthBias;
-	};
-	TArray<FBatchedWireTris> WireTris;
-
+	TArray<FSimpleElementVertex, AllocatorType> LineVertices;
+	TArray<FBatchedPoint, AllocatorType> Points;
+	TArray<FBatchedWireTris, AllocatorType> WireTris;
 	mutable TResourceArray<FSimpleElementVertex> WireTriVerts;
-
-	struct FBatchedThickLines
-	{
-		FVector Start;
-		FVector End;
-		float Thickness;
-		FLinearColor Color;
-		FColor HitProxyColor;
-		float DepthBias;
-		uint32 bScreenSpace;
-	};
-	TArray<FBatchedThickLines> ThickLines;
-
-	struct FBatchedSprite
-	{
-		FVector Position;
-		float SizeX;
-		float SizeY;
-		const FTexture* Texture;
-		FLinearColor Color;
-		FColor HitProxyColor;
-		float U;
-		float UL;
-		float V;
-		float VL;
-		float OpacityMaskRefVal;
-		uint8 BlendMode;
-	};
-	TArray<FBatchedSprite> Sprites;
-
-	struct FBatchedMeshElement
-	{
-		/** starting index in vertex buffer for this batch */
-		uint32 MinVertex;
-		/** largest vertex index used by this batch */
-		uint32 MaxVertex;
-		/** index buffer for triangles */
-		TArray<uint16> Indices;
-		/** all triangles in this batch draw with the same texture */
-		const FTexture* Texture;
-		/** Parameters for this batched element */
-		TRefCountPtr<FBatchedElementParameters> BatchedElementParameters;
-		/** all triangles in this batch draw with the same blend mode */
-		ESimpleElementBlendMode BlendMode;
-		/** all triangles in this batch draw with the same depth field glow (depth field blend modes only) */
-		FDepthFieldGlowInfo GlowInfo;
-	};
+	TArray<FBatchedThickLines, AllocatorType> ThickLines;
+	TArray<FBatchedSprite, AllocatorType> Sprites;
 
 	/** Max number of mesh index entries that will fit in a DrawPriUP call */
 	int32 MaxMeshIndicesAllowed;
 	/** Max number of mesh vertices that will fit in a DrawPriUP call */
 	int32 MaxMeshVerticesAllowed;
 
-	TArray<FBatchedMeshElement> MeshElements;
-	TArray<FSimpleElementVertex> MeshVertices;
+	TArray<FBatchedMeshElement, AllocatorType> MeshElements;
+	TArray<FSimpleElementVertex, AllocatorType> MeshVertices;
 
 	/**
 	 * Sets the appropriate vertex and pixel shader.
@@ -405,3 +420,10 @@ private:
 		) const;
 };
 
+/** Batched elements on the default heap. */
+class FBatchedElements : public TBatchedElements<FDefaultAllocator>
+{ };
+
+/** Batched elements allocated with SceneRenderingAllocator, for elements that live for a scene render. */
+class FRendererBatchedElements : public TBatchedElements<SceneRenderingAllocator>
+{ };

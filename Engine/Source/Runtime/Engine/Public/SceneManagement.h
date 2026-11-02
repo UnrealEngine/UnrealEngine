@@ -1322,12 +1322,13 @@ public:
 
 
 /** Primitive draw interface implementation used to store primitives requested to be drawn when gathering dynamic mesh elements. */
-class FSimpleElementCollector : public FPrimitiveDrawInterface
+template <typename AllocatorType>
+class TSimpleElementCollector : public FPrimitiveDrawInterface
 {
 public:
 
-	ENGINE_API FSimpleElementCollector();
-	ENGINE_API ~FSimpleElementCollector();
+	ENGINE_API TSimpleElementCollector();
+	ENGINE_API ~TSimpleElementCollector();
 
 	ENGINE_API virtual void SetHitProxy(HHitProxy* HitProxy) override;
 	virtual void AddReserveLines(uint8 DepthPriorityGroup, int32 NumLines, bool bDepthBiased = false, bool bThickLines = false) override {}
@@ -1412,11 +1413,11 @@ public:
 		FAllocationInfo() = default;
 
 	private:
-		FBatchedElements::FAllocationInfo BatchedElements;
-		FBatchedElements::FAllocationInfo TopBatchedElements;
+		UE::BatchedElements::Internal::FAllocationInfo BatchedElements;
+		UE::BatchedElements::Internal::FAllocationInfo TopBatchedElements;
 		uint32 NumDynamicResources = 0;
 
-		friend FSimpleElementCollector;
+		friend TSimpleElementCollector;
 	};
 
 	/** Accumulates allocation info for use calling Reserve. */
@@ -1426,7 +1427,7 @@ public:
 	ENGINE_API void Reserve(const FAllocationInfo& AllocationInfo);
 
 	/** Appends contents of another batched elements into this one and clears the other one. */
-	ENGINE_API void Append(FSimpleElementCollector& Other);
+	ENGINE_API void Append(TSimpleElementCollector& Other);
 
 	bool HasAnyPrimitives() const
 	{
@@ -1449,8 +1450,8 @@ public:
 	}
 
 	/** The batched simple elements. */
-	FBatchedElements BatchedElements;
-	FBatchedElements TopBatchedElements;
+	TBatchedElements<AllocatorType> BatchedElements;
+	TBatchedElements<AllocatorType> TopBatchedElements;
 
 private:
 	FHitProxyId HitProxyId;
@@ -1459,6 +1460,16 @@ private:
 	TArray<FDynamicPrimitiveResource*,SceneRenderingAllocator> DynamicResources;
 
 	friend class FMeshElementCollector;
+};
+
+/** Simple element collector with batched elements on the default heap. */
+class FSimpleElementCollector : public TSimpleElementCollector<FDefaultAllocator>
+{
+};
+
+/** Simple element collector with batched elements allocated with SceneRenderingAllocator, for collectors that live for a scene render. */
+class FRendererSimpleElementCollector : public TSimpleElementCollector<SceneRenderingAllocator>
+{
 };
 
 
