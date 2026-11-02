@@ -29,6 +29,11 @@ FMegaMeshCustomPreviewSceneProxy::FMegaMeshCustomPreviewSceneProxy(UPreviewMeshC
 	, VertexFactory(GetScene().GetFeatureLevel(), "MegaMeshCustomPreviewVertexFactory")
 	, MaterialRelevance(InComponent->GetMaterialRelevance(GetScene().GetShaderPlatform()))
 {
+#if RHI_RAYTRACING
+	// Building the ray tracing geometry reads the index buffer as a compute SRV.
+	EnumAddFlags(IndexBuffer.UsageFlags, EBufferUsageFlags::ShaderResource);
+#endif // RHI_RAYTRACING
+
 	if (ensure(InComponent->GetMeshData()->VertexCount() > 0))
 	{
 		InitResources(*InComponent->GetMeshData());
