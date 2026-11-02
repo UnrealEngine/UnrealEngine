@@ -93,10 +93,25 @@ public:
 	ENTITY_API static bool IsPackageMainAsset(FName AssetName, FName PackageName);
 
 	/**
-	 * Objects saved in this prefab's package that belong to another prefab: other blueprint assets, and generated classes
-	 * that are neither this prefab's generated nor its skeleton class.
+	 * Objects saved in this prefab's package that belong to another prefab: other entity prefabs, and generated classes
+	 * whose prefab is another one or is gone.
 	 */
 	ENTITY_API TArray<UObject*> FindStrayPackageObjects() const;
+
+	/**
+	 * Entity prefabs and generated classes already in the package of that name, loaded or recorded on disk, that are neither
+	 * the prefab named AssetName nor InPrefab. A prefab created or renamed into such a package under that name would share
+	 * its file with them. Returns their names.
+	 */
+	ENTITY_API static TArray<FString> FindOtherPrefabObjectsInPackage(FName PackageName, FName AssetName, const UBlueprint* InPrefab = nullptr);
+
+	/**
+	 * Moves the stray objects, and the default objects of stray classes, out of this prefab's package into the transient package
+	 * so a save no longer writes them. Returns how many were moved. A package holding them is invalid content, so nothing puts
+	 * them back if the save then fails: they stay in the transient package for the session and the file keeps them until a save
+	 * goes through.
+	 */
+	ENTITY_API int32 RemoveStrayPackageObjects();
 
 	// Add extra required flags for prefabs
 	ENTITY_API virtual EBlueprintCompileOptions GetDefaultCompileOptions() const override;
@@ -124,7 +139,6 @@ private:
 
 	/** The value bIsConcreteAtLastSave had before the save in progress, put back if that save fails. */
 	TOptional<bool> IsConcreteBeforeSave;
-
 #endif // WITH_EDITOR
 
 };

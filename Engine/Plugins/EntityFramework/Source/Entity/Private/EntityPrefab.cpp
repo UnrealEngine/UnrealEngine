@@ -26,8 +26,11 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectHash.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityPrefab)
@@ -300,6 +303,39 @@ namespace EntityPrefabInternal
 		bDetectStrayPackageObjectsOnLoad,
 		TEXT("Whether a loading entity prefab looks for other prefabs and generated classes embedded in its package and warns about them."));
 
+	static bool bRemoveStrayPackageObjectsOnSave = true;
+	static FAutoConsoleVariableRef CVarRemoveStrayPackageObjectsOnSave(
+		TEXT("EntityPrefab.RemoveStrayPackageObjectsOnSave"),
+		bRemoveStrayPackageObjectsOnSave,
+		TEXT("Whether saving an entity prefab moves other prefabs and generated classes embedded in its package out of it, so the file no longer carries them."));
+
+	// A generated class whose blueprint is gone would collide with the class the owner compiles to
+	static bool IsForeignPrefabObject(const UObject* Object, FName OwnerName, const UBlueprint* Owner)
+	{
+		auto IsOwner = [OwnerName, Owner](const UBlueprint* Blueprint)
+		{
+			return Blueprint == Owner || Blueprint->GetFName() == OwnerName;
+		};
+		if (const UEntityPrefab* Prefab = Cast<UEntityPrefab>(Object))
+		{
+			return !IsOwner(Prefab);
+		}
+		if (const UBlueprintGeneratedClass* GeneratedClass = Cast<UBlueprintGeneratedClass>(Object))
+		{
+			// A class whose blueprint is gone counts even if that blueprint was not a prefab: a prefab package is not meant to carry other blueprint classes
+			const UBlueprint* GeneratedBy = Cast<UBlueprint>(GeneratedClass->ClassGeneratedBy);
+			return GeneratedBy == nullptr || (GeneratedBy->IsA<UEntityPrefab>() && !IsOwner(GeneratedBy));
+		}
+		return false;
+	}
+
+	static const TCHAR* GetStrayPackageObjectRepairHint()
+	{
+		return bRemoveStrayPackageObjectsOnSave
+			? TEXT("Save this prefab to remove it from the file.")
+			: TEXT("Use the fix action on this error in the project validation window to remove it.");
+	}
+
 	static void WarnAboutStrayPackageObjects(const UEntityPrefab& Prefab)
 	{
 		if (!bDetectStrayPackageObjectsOnLoad)
@@ -309,8 +345,8 @@ namespace EntityPrefabInternal
 
 		for (const UObject* StrayObject : Prefab.FindStrayPackageObjects())
 		{
-			UE_LOGF(LogEntity, Warning, "Prefab '%ls' package contains stray object '%ls' of class '%ls', which can break cooking and loading of the project. To fix it, duplicate this prefab, delete the original, then rename the duplicate back to the original name.",
-				*Prefab.GetPathName(), *StrayObject->GetName(), *StrayObject->GetClass()->GetName());
+			UE_LOGF(LogEntity, Warning, "Prefab '%ls' package contains stray object '%ls' of class '%ls', which can break cooking and loading of the project. %ls",
+				*Prefab.GetPathName(), *StrayObject->GetName(), *StrayObject->GetClass()->GetName(), GetStrayPackageObjectRepairHint());
 		}
 	}
 }
@@ -358,9 +394,7 @@ TArray<UObject*> UEntityPrefab::FindStrayPackageObjects() const
 	GetObjectsWithPackage(Package, PackageObjects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
 	for (UObject* Object : PackageObjects)
 	{
-		const bool bIsOtherBlueprint = Object != this && Object->IsA<UBlueprint>();
-		const bool bIsOtherGeneratedClass = Object != GeneratedClass.Get() && Object != SkeletonGeneratedClass.Get() && Object->IsA<UBlueprintGeneratedClass>();
-		if (bIsOtherBlueprint || bIsOtherGeneratedClass)
+		if (EntityPrefabInternal::IsForeignPrefabObject(Object, GetFName(), this))
 		{
 			StrayObjects.Add(Object);
 		}
@@ -368,6 +402,94 @@ TArray<UObject*> UEntityPrefab::FindStrayPackageObjects() const
 	return StrayObjects;
 }
 
+TArray<FString> UEntityPrefab::FindOtherPrefabObjectsInPackage(FName PackageName, FName AssetName, const UBlueprint* InPrefab)
+{
+	TArray<FString> OtherObjectNames;
+	if (PackageName.IsNone())
+	{
+		return OtherObjectNames;
+	}
+
+	// A package deleted this session can outlive its file when something still references its objects
+	if (const UPackage* Package = FindPackage(nullptr, *PackageName.ToString()))
+	{
+		TArray<UObject*> PackageObjects;
+		GetObjectsWithPackage(Package, PackageObjects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
+		for (const UObject* Object : PackageObjects)
+		{
+			// The prefab already under the requested name is replaced in place by a reimport or an overwrite
+			if (EntityPrefabInternal::IsForeignPrefabObject(Object, AssetName, InPrefab))
+			{
+				OtherObjectNames.AddUnique(Object->GetName());
+			}
+		}
+	}
+
+	// A file copied or renamed outside the editor keeps the asset it was copied from, under the old name
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		TArray<FAssetData> Assets;
+		AssetRegistry->GetAssetsByPackageName(PackageName, Assets, /*bIncludeOnlyOnDiskAssets*/ true);
+		for (const FAssetData& Asset : Assets)
+		{
+			const bool bOwnsPackage = Asset.AssetName == AssetName || (InPrefab != nullptr && Asset.GetSoftObjectPath() == FSoftObjectPath(InPrefab));
+			if (Asset.IsInstanceOf(UEntityPrefab::StaticClass()) && !bOwnsPackage)
+			{
+				OtherObjectNames.AddUnique(Asset.AssetName.ToString());
+			}
+		}
+	}
+	return OtherObjectNames;
+}
+
+int32 UEntityPrefab::RemoveStrayPackageObjects()
+{
+	TArray<UObject*> StrayObjects = FindStrayPackageObjects();
+
+	// A class default object sits beside its class in the package rather than inside it
+	TArray<UObject*> StrayDefaultObjects;
+	for (const UObject* StrayObject : StrayObjects)
+	{
+		if (const UClass* StrayClass = Cast<UClass>(StrayObject))
+		{
+			if (UObject* DefaultObject = StrayClass->GetDefaultObject(/*bCreateIfNeeded*/ false))
+			{
+				StrayDefaultObjects.AddUnique(DefaultObject);
+			}
+		}
+	}
+	StrayObjects.Append(StrayDefaultObjects);
+
+	UPackage* Package = GetPackage();
+	UPackage* TransientPackage = GetTransientPackage();
+	if (!StrayObjects.IsEmpty())
+	{
+		// The file keeps the strays until a save goes through, so a dirty-only Save All must not skip the package if this one fails
+		Package->MarkPackageDirty();
+	}
+	// Renaming a blueprint or a class takes its generated classes or default object along, so the names are reported before any move
+	for (const UObject* StrayObject : StrayObjects)
+	{
+		UE_LOGF(LogEntity, Warning, "Prefab '%ls' package: stray object '%ls' of class '%ls' is left out of the save. It stays loaded for this session but is no longer written to the file.",
+			*GetPathName(), *StrayObject->GetName(), *StrayObject->GetClass()->GetName());
+	}
+
+	for (UObject* StrayObject : StrayObjects)
+	{
+		if (StrayObject->GetOuter() == Package)
+		{
+			// The transient package already holds same-named leftovers of the stray's own compiles: a REINST_ class keeps its Default__ object's name
+			const FName NewName = MakeUniqueObjectName(TransientPackage, StrayObject->GetClass(), *FString::Printf(TEXT("STRAY_%s"), *StrayObject->GetName()));
+			StrayObject->Rename(*NewName.ToString(), TransientPackage, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		}
+		if (StrayObject->IsIn(TransientPackage))
+		{
+			StrayObject->ClearFlags(RF_Public | RF_Standalone);
+			StrayObject->SetFlags(RF_Transient);
+		}
+	}
+	return StrayObjects.Num();
+}
 
 bool UEntityPrefab::IsConcrete() const
 {
@@ -407,6 +529,12 @@ void UEntityPrefab::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 		// Set before the exports serialize so the file and its header tag carry the same value
 		IsConcreteBeforeSave = bIsConcreteAtLastSave;
 		bIsConcreteAtLastSave = EntityPrefabInternal::IsGeneratedClassConcrete(*this);
+
+		// A package holding stray objects is invalid content, so they are not put back if this save fails
+		if (EntityPrefabInternal::bRemoveStrayPackageObjectsOnSave)
+		{
+			RemoveStrayPackageObjects();
+		}
 
 		// Update thumbnail in content browser
 		if (GetOutermost()->IsDirty())

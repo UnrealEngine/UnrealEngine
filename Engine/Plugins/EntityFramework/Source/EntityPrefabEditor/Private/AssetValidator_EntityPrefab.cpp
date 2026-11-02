@@ -6,6 +6,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "DataValidationFixers.h"
 #include "EntityPrefab.h"
+#include "FileHelpers.h"
 #include "IAssetTools.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/PackageName.h"
@@ -43,6 +44,27 @@ namespace AssetValidator_EntityPrefab
 			{
 				return FFixResult::Failure(FText::Format(LOCTEXT("AccessFixer.NoAsset", "Could not load asset to update: {0}"), AssetPath));
 			}
+		});
+	}
+
+	TSharedRef<UE::DataValidation::IFixer> CreateStrayObjectsFixer(FAssetData InAssetData)
+	{
+		return UE::DataValidation::MakeFix([AssetData = MoveTemp(InAssetData)]()
+		{
+			const FText AssetPath = FText::AsCultureInvariant(IAssetTools::Get().GetUserFacingPathName(AssetData));
+
+			UEntityPrefab* Prefab = Cast<UEntityPrefab>(AssetData.GetAsset());
+			if (Prefab == nullptr)
+			{
+				return FFixResult::Failure(FText::Format(LOCTEXT("StrayFixer.NoAsset", "Could not load prefab to repair: {0}"), AssetPath));
+			}
+
+			const int32 NumRemoved = Prefab->RemoveStrayPackageObjects();
+			if (!UEditorLoadingAndSavingUtils::SavePackages({ Prefab->GetPackage() }, /*bOnlyDirty*/ false))
+			{
+				return FFixResult::Failure(FText::Format(LOCTEXT("StrayFixer.SaveFailed", "Could not save {0}. Its stray objects are already out of the package in memory, so saving it later writes the repaired file."), AssetPath));
+			}
+			return FFixResult::Success(FText::Format(LOCTEXT("StrayFixer.Success", "{0} saved without its {1} stray object(s)"), AssetPath, FText::AsNumber(NumRemoved)));
 		});
 	}
 }
@@ -125,16 +147,25 @@ EDataValidationResult UAssetValidator_EntityPrefab::ValidateLoadedAsset_Implemen
 		if (!UEntityPrefab::IsPackageMainAsset(InAssetData.AssetName, InAssetData.PackageName))
 		{
 			AssetMessage(InAssetData, EMessageSeverity::Error, FText::Format(
-				LOCTEXT("EmbeddedPrefabError", "Prefab is embedded in the package of prefab '{0}', which can break cooking and loading of the project. To fix it, duplicate prefab '{0}', delete the original, then rename the duplicate back to the original name."),
+				LOCTEXT("EmbeddedPrefabError", "Prefab is embedded in the package of prefab '{0}', which can break cooking and loading of the project. Validate '{0}' and apply its fix to remove this prefab from the file. To keep its content first, duplicate it under a different name and point references to the duplicate."),
 				FText::AsCultureInvariant(FPackageName::GetShortName(InAssetData.PackageName))));
 		}
 		else
 		{
-			for (const UObject* StrayObject : CastChecked<UEntityPrefab>(InAsset)->FindStrayPackageObjects())
+			const TArray<UObject*> StrayObjects = CastChecked<UEntityPrefab>(InAsset)->FindStrayPackageObjects();
+			if (!StrayObjects.IsEmpty())
 			{
-				AssetMessage(InAssetData, EMessageSeverity::Error, FText::Format(
-					LOCTEXT("StrayPackageObjectError", "Prefab package contains stray object '{0}' of class '{1}', which can break cooking and loading of the project. To fix it, duplicate this prefab, delete the original, then rename the duplicate back to the original name."),
-					FText::AsCultureInvariant(StrayObject->GetName()), FText::AsCultureInvariant(StrayObject->GetClass()->GetName())));
+				TArray<FString> StrayNames;
+				StrayNames.Reserve(StrayObjects.Num());
+				for (const UObject* StrayObject : StrayObjects)
+				{
+					StrayNames.Add(StrayObject->GetName());
+				}
+
+				TSharedRef<FTokenizedMessage> Error = AssetMessage(InAssetData, EMessageSeverity::Error, FText::Format(
+					LOCTEXT("StrayPackageObjectsError", "Prefab package contains stray objects ({0}), which can break cooking and loading of the project."),
+					FText::AsCultureInvariant(FString::Join(StrayNames, TEXT(", ")))));
+				Error->AddToken(AssetValidator_EntityPrefab::CreateStrayObjectsFixer(InAssetData)->CreateToken(LOCTEXT("StrayFixer.Action", "Remove stray objects and save")));
 			}
 		}
 	}

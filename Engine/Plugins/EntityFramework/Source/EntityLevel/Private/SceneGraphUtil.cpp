@@ -764,6 +764,16 @@ bool UE::SceneGraphUtil::PrefabIsReferencedBy(TNotNull<const UClass*> SearchFor,
 UEntityPrefab* UE::SceneGraphUtil::CreatePrefabOfType(const TSubclassOf<verse::entity> PrefabBaseType, FStringView ClassName, const FString& PackagePath)
 {
 #if WITH_EDITOR
+	const TArray<FString> OtherPrefabObjects = UEntityPrefab::FindOtherPrefabObjectsInPackage(FName(*PackagePath), FName(ClassName));
+	if (!OtherPrefabObjects.IsEmpty())
+	{
+		const FText Message = FText::Format(
+			LOCTEXT("PrefabPackageOccupied", "Cannot create prefab '{0}' in package '{1}': it already contains prefab object '{2}'. If that object belongs to a prefab deleted or renamed in this session, restart the editor; otherwise choose a different name."),
+			FText::FromStringView(ClassName), FText::AsCultureInvariant(PackagePath), FText::AsCultureInvariant(OtherPrefabObjects[0]));
+		UE_LOGF(LogSceneGraph, Error, "%ls", *Message.ToString());
+		return nullptr;
+	}
+
 	UEntityPrefab* Prefab = nullptr;
 	UPackage* Package = CreatePackage(*PackagePath);
 	if (Package)

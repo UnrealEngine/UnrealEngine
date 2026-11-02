@@ -22,6 +22,7 @@
 #include "Containers/VersePath.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -65,6 +66,51 @@ private:
 
 namespace UE::EntityPrefabEditorModule::Local
 {
+	static const FName PrefabPackageGuardOwner("EntityPrefabEditor");
+
+	static FText DescribeOccupiedPrefabPackage(const FString& PackageName, const TArray<FString>& OtherPrefabObjects)
+	{
+		return FText::Format(
+			LOCTEXT("PrefabPackageOccupied", "The package '{0}' already contains prefab object '{1}', so '{2}' cannot be created there without sharing its file. If that object belongs to a prefab deleted or renamed in this session, restart the editor; otherwise choose a different name."),
+			FText::AsCultureInvariant(PackageName), FText::AsCultureInvariant(OtherPrefabObjects[0]), FText::AsCultureInvariant(FPackageName::GetShortName(PackageName)));
+	}
+
+	// Asset creation and duplication ask through IAssetTools::IsObjectPathAllowed with the destination package name only, so this also
+	// refuses a non-prefab asset into a package holding a foreign prefab; accepted, since that would produce the same two-asset file
+	static bool IsPrefabPackageAvailable(const FString& PackageName, FText* OutErrorMessage)
+	{
+		const TArray<FString> OtherPrefabObjects = UEntityPrefab::FindOtherPrefabObjectsInPackage(FName(*PackageName), FPackageName::GetShortFName(*PackageName));
+		if (OtherPrefabObjects.IsEmpty())
+		{
+			return true;
+		}
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = DescribeOccupiedPrefabPackage(PackageName, OtherPrefabObjects);
+		}
+		return false;
+	}
+
+	static bool OnAssetPreRename(TConstArrayView<FAssetRenameData> Assets, TArrayView<bool> /*NeedsRedirector*/)
+	{
+		for (const FAssetRenameData& RenameData : Assets)
+		{
+			const UEntityPrefab* Prefab = Cast<UEntityPrefab>(RenameData.Asset.Get());
+			if (Prefab == nullptr)
+			{
+				continue;
+			}
+			const FString NewPackageName = RenameData.NewPackagePath / RenameData.NewName;
+			const TArray<FString> OtherPrefabObjects = UEntityPrefab::FindOtherPrefabObjectsInPackage(FName(*NewPackageName), FName(*RenameData.NewName), Prefab);
+			if (!OtherPrefabObjects.IsEmpty())
+			{
+				FMessageDialog::Open(EAppMsgType::Ok, DescribeOccupiedPrefabPackage(NewPackageName, OtherPrefabObjects));
+				return false;
+			}
+		}
+		return true;
+	}
+
 	static bool bEnablePrefabThumbnails = true;
 
 	// CVar to enable prefab thumbnail rendering
@@ -120,6 +166,11 @@ void FEntityPrefabEditorModule::StartupModule()
 	// delegation, injecting entity/prefab specific logic without modifying default BPGCs
 	EntityClassTypeActions = MakeShared<FEntityClassTypeActions>();
 	IAssetTools::Get().RegisterClassTypeActions(EntityClassTypeActions.ToSharedRef());
+
+	IAssetTools::Get().RegisterIsObjectPathAllowedDelegate(UE::EntityPrefabEditorModule::Local::PrefabPackageGuardOwner,
+		FIsObjectPathAllowed::CreateStatic(&UE::EntityPrefabEditorModule::Local::IsPrefabPackageAvailable));
+	IAssetTools::Get().RegisterOnAssetPreRenameDelegate(UE::EntityPrefabEditorModule::Local::PrefabPackageGuardOwner,
+		FAssetPreRenameEvent::CreateStatic(&UE::EntityPrefabEditorModule::Local::OnAssetPreRename));
 }
 
 void FEntityPrefabEditorModule::ShutdownModule()
@@ -129,10 +180,15 @@ void FEntityPrefabEditorModule::ShutdownModule()
 		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "EntityPrefabEditor");
 	}
 
-	if (EntityClassTypeActions && FModuleManager::Get().IsModuleLoaded("AssetTools"))
+	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
 	{
-		IAssetTools::Get().UnregisterClassTypeActions(EntityClassTypeActions.ToSharedRef());
-		EntityClassTypeActions.Reset();
+		IAssetTools::Get().UnregisterIsObjectPathAllowedDelegate(UE::EntityPrefabEditorModule::Local::PrefabPackageGuardOwner);
+		IAssetTools::Get().UnregisterOnAssetPreRenameDelegate(UE::EntityPrefabEditorModule::Local::PrefabPackageGuardOwner);
+		if (EntityClassTypeActions)
+		{
+			IAssetTools::Get().UnregisterClassTypeActions(EntityClassTypeActions.ToSharedRef());
+			EntityClassTypeActions.Reset();
+		}
 	}
 
 	UnregisterThumbnailRenderer();
