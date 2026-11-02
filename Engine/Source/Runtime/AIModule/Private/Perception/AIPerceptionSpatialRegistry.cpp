@@ -278,9 +278,10 @@ bool UAIPerceptionSpatialRegistry::RegisterDetector(const FPerceptionTarget& Tar
 	Row.EmitterType = EmitterType;
 	Row.bSwept = bSwept;
 	Row.MatchingSegments.Reset();
-	for (const TPair<TObjectPtr<UClass>, int32>& Interned : EmitterClassIds)
+	for (const TPair<TWeakObjectPtr<UClass>, int32>& Interned : EmitterClassIds)
 	{
-		if (Interned.Key && Interned.Key->IsChildOf(EmitterType))
+		const UClass* InternedClass = Interned.Key.Get();
+		if (InternedClass && InternedClass->IsChildOf(EmitterType))
 		{
 			Row.MatchingSegments.Add(Interned.Value);
 		}
@@ -385,6 +386,10 @@ void UAIPerceptionSpatialRegistry::PruneDeadRows()
 		{
 			Dead.Add(Row.Target.GetId());
 		}
+		// A live detector holds its own emitter type, so a stale one with its owner still alive is an engine bug.
+		ensureMsgf(!Row.EmitterType.IsStale() || !Row.Owner.ResolveObjectPtr(),
+			TEXT("Perception: detector %s outlived its emitter type and can no longer match any emitter."),
+			*GetNameSafe(Row.Owner.ResolveObjectPtr()));
 	}
 	for (const FPerceptionTargetId& TargetId : Dead)
 	{
@@ -419,6 +424,54 @@ void UAIPerceptionSpatialRegistry::PruneDeadRows()
 				"open detection(s) they owed an end.",
 				Dead.Num(), DiscardedOwedEnd.Num());
 		}
+	}
+
+	RetireDeadEmitterClasses();
+}
+
+void UAIPerceptionSpatialRegistry::RetireDeadEmitterClasses()
+{
+	TArray<int32> Retired;
+	for (auto It = EmitterClassIds.CreateIterator(); It; ++It)
+	{
+		if (It.Key().IsStale())
+		{
+			Retired.Add(It.Value());
+			It.RemoveCurrent();
+		}
+	}
+	if (Retired.Num() == 0)
+	{
+		return;
+	}
+
+	TArray<FPerceptionTargetId> Orphaned;
+	for (const int32 SegmentId : Retired)
+	{
+		if (EmitterSegments.IsValidIndex(SegmentId))
+		{
+			for (const FPerceptionSpatialEmitterRow& Row : EmitterSegments[SegmentId].Rows)
+			{
+				Orphaned.Add(Row.Target.GetId());
+			}
+		}
+	}
+	if (Orphaned.Num() > 0)
+	{
+		TArray<FPerceptionTarget> DiscardedOwedEnd;
+		for (const FPerceptionTargetId& TargetId : Orphaned)
+		{
+			RemoveEmitterRow(TargetId, DiscardedOwedEnd);
+		}
+		UE_LOGF(LogAIPerceptionSpatial, Warning,
+			"Retired %d emitter row(s) filed under an emitter class that unloaded, dropping %d "
+			"open detection(s) they owed an end.",
+			Orphaned.Num(), DiscardedOwedEnd.Num());
+	}
+
+	for (FPerceptionSpatialDetectorRow& Det : DetectorRows)
+	{
+		Det.MatchingSegments.RemoveAll([&Retired](int32 SegmentId) { return Retired.Contains(SegmentId); });
 	}
 }
 
@@ -690,7 +743,8 @@ void UAIPerceptionSpatialRegistry::QueryDetectorsForRegion(
 		{
 			return;
 		}
-		if (!Row.EmitterType || !EmitterClass->IsChildOf(Row.EmitterType))
+		const UClass* DetType = Row.EmitterType.Get();
+		if (!DetType || !EmitterClass->IsChildOf(DetType))
 		{
 			return;
 		}
@@ -766,18 +820,20 @@ void UAIPerceptionSpatialRegistry::QueryDetectorsForRegion(
 
 int32 UAIPerceptionSpatialRegistry::InternEmitterClass(UClass* Class)
 {
-	if (const int32* Found = EmitterClassIds.Find(Class))
+	const TWeakObjectPtr<UClass> Key(Class);
+	if (const int32* Found = EmitterClassIds.Find(Key))
 	{
 		return *Found;
 	}
 
 	const int32 SegmentId = EmitterSegments.AddDefaulted();
-	EmitterClassIds.Add(Class, SegmentId);
+	EmitterClassIds.Add(Key, SegmentId);
 
 	// Interning extends every detector whose EmitterType the new class satisfies.
 	for (FPerceptionSpatialDetectorRow& Det : DetectorRows)
 	{
-		if (Det.EmitterType && Class->IsChildOf(Det.EmitterType))
+		const UClass* DetType = Det.EmitterType.Get();
+		if (DetType && Class->IsChildOf(DetType))
 		{
 			Det.MatchingSegments.Add(SegmentId);
 		}

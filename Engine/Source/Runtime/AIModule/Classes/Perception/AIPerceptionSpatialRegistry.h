@@ -15,7 +15,7 @@
 #include "Perception/AIPerceptionTypes.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/ObjectKey.h"
-#include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "AIPerceptionSpatialRegistry.generated.h"
 
@@ -283,9 +283,8 @@ struct FPerceptionSpatialDetectorRow : public FPerceptionSpatialRow
 {
 	GENERATED_BODY()
 
-	/** Resolved emitter type this detector pairs with, so a hearing listener is not offered touch emitters. */
-	UPROPERTY(Transient)
-	TObjectPtr<UClass> EmitterType = nullptr;
+	/** Resolved emitter type this detector pairs with. Weak, so a reloadable class (a project Verse class) can unload. */
+	TWeakObjectPtr<UClass> EmitterType;
 
 	/** Emitter segment ids matching EmitterType, extended as emitter classes intern. The sweep visits only these. */
 	TArray<int32> MatchingSegments;
@@ -462,7 +461,7 @@ public:
 	static AIMODULE_API bool ComputeRegion(const FPerceptionTarget& Target, float Radius, FSenseRegion& OutRegion);
 
 private:
-	/** Detector rows, kept dense by swap-remove. UPROPERTY(Transient) so GC keeps each row's EmitterType alive; a row's Target is weak, and whoever registered it keeps that alive. */
+	/** Detector rows, kept dense by swap-remove. */
 	UPROPERTY(Transient)
 	TArray<FPerceptionSpatialDetectorRow> DetectorRows;
 
@@ -471,14 +470,13 @@ private:
 
 	/**
 	 * Indexed by a dense emitter-class id (== segment id). Growable: the emitter class count is
-	 * content-authored. Segments are never removed, so an interned id never goes stale.
+	 * content-authored. A segment whose class unloads is retired empty, never reused, so an id never names another class.
 	 */
 	UPROPERTY(Transient)
 	TArray<FPerceptionSpatialEmitterSegment> EmitterSegments;
 
-	/** Interned emitter classes, held reflected so the collector keeps them alive and no interned id goes stale. */
-	UPROPERTY(Transient)
-	TMap<TObjectPtr<UClass>, int32> EmitterClassIds;
+	/** Interned emitter classes. */
+	TMap<TWeakObjectPtr<UClass>, int32> EmitterClassIds;
 
 	/** Emitter target id -> (segment id, row-in-segment). Patched on swap-remove. */
 	TMap<FPerceptionTargetId, FIntPoint> EmitterRows;
@@ -503,6 +501,9 @@ private:
 
 	/** Drop any row whose target was destroyed without unregistering. */
 	void PruneDeadRows();
+
+	/** Retire the segment of every interned class that has unloaded, dropping any rows still filed under it. */
+	void RetireDeadEmitterClasses();
 
 	/** Rebuild every row's region, scope and cached region source from live target state. */
 	void RefreshRows();
