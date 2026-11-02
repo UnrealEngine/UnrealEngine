@@ -336,11 +336,9 @@ namespace RayTracing
 
 	struct FRelevantCachedPrimitive
 	{
-		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
-		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
-		int32 SBTAllocationUniqueId = INDEX_NONE;
-		uint32 MainRayTracingInstanceIndex = UINT32_MAX;
-		uint32 DecalRayTracingInstanceIndex = UINT32_MAX;
+		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingData;
+		int32 ShaderBindingDataId = INDEX_NONE;
+		uint32 RayTracingInstanceIndex = UINT32_MAX;
 #if DO_CHECK
 		FRHIRayTracingGeometry* RayTracingGeometry = nullptr;
 #endif
@@ -353,7 +351,6 @@ namespace RayTracing
 		TConstArrayView<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
 		int32 PrimitiveIndex = -1;
-		int32 SBTAllocationUniqueId = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
 		uint8 LightingChannelMask : 3 = GetDefaultLightingChannelMask();
@@ -1576,36 +1573,43 @@ namespace RayTracing
 						// masking of segments is done using "hidden" hitgroups
 						// TODO: Debug Visualization to highlight primitives using this?
 
-						FRelevantCachedPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantCachedPrimitive();
-						RelevantPrimitive->CachedShaderBindingDataBase = RTInstanceData.CachedShaderBindingDataBase;
-						RelevantPrimitive->CachedShaderBindingDataDecal = RTInstanceData.CachedShaderBindingDataDecal;
-						RelevantPrimitive->SBTAllocationUniqueId = RTInstanceData.SBTAllocationUniqueId;
-						RelevantPrimitive->MainRayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexMain;
-						RelevantPrimitive->DecalRayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexDecal;
+						if (RTInstanceData.RayTracingInstanceIndexMain != UINT32_MAX)
+						{
+							FRelevantCachedPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantCachedPrimitive();
+							RelevantPrimitive->CachedShaderBindingData = RTInstanceData.CachedShaderBindingDataBase;
+							RelevantPrimitive->ShaderBindingDataId = RTInstanceData.InstanceContributionToHitGroupIndexBase;
+							RelevantPrimitive->RayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexMain;
 #if DO_CHECK
-						if (!bUsingNaniteRayTracing)
-						{
-							// Currently RTInstanceData.RayTracingGeometry is only available for non-nanite geometries
-							RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry->GetRHI();
-						}
+							if (!bUsingNaniteRayTracing)
+							{
+								// Currently RTInstanceData.RayTracingGeometry is only available for non-nanite geometries
+								RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry->GetRHI();
+							}
 #endif
+							Context.NumCachedStaticVisibleShaderBindings += RTInstanceData.CachedShaderBindingDataBase.Num();
 
-						Context.NumCachedStaticVisibleShaderBindings += RTInstanceData.CachedShaderBindingDataBase.Num();
-						Context.NumCachedStaticVisibleShaderBindings += RTInstanceData.CachedShaderBindingDataDecal.Num();
-
-#if DO_GUARD_SLOW
-						if (RTInstanceData.CachedShaderBindingDataBase.Num() > 0)
-						{
 							checkSlow(RTInstanceData.SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Base));
 							checkSlow(RTInstanceData.CachedShaderBindingDataBase.Num() <= RTInstanceData.SBTAllocation->GetSegmentCount());
 						}
 
-						if (RTInstanceData.CachedShaderBindingDataDecal.Num() > 0)
+						if (RTInstanceData.RayTracingInstanceIndexDecal != UINT32_MAX && !bExcludeDecals)
 						{
+							FRelevantCachedPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantCachedPrimitive();
+							RelevantPrimitive->CachedShaderBindingData = RTInstanceData.CachedShaderBindingDataDecal;
+							RelevantPrimitive->ShaderBindingDataId = RTInstanceData.InstanceContributionToHitGroupIndexDecal;
+							RelevantPrimitive->RayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexDecal;
+#if DO_CHECK
+							if (!bUsingNaniteRayTracing)
+							{
+								// Currently RTInstanceData.RayTracingGeometry is only available for non-nanite geometries
+								RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry->GetRHI();
+							}
+#endif
+							Context.NumCachedStaticVisibleShaderBindings += RTInstanceData.CachedShaderBindingDataDecal.Num();
+
 							checkSlow(RTInstanceData.SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Decals));
 							checkSlow(RTInstanceData.CachedShaderBindingDataDecal.Num() <= RTInstanceData.SBTAllocation->GetSegmentCount());
 						}
-#endif // DO_GUARD_SLOW
 					}
 				}
 				else if (ensureMsgf(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::Skip),
@@ -1685,7 +1689,6 @@ namespace RayTracing
 						FRelevantPrimitive* RelevantPrimitive = new (Context.StaticPrimitives) FRelevantPrimitive();
 						RelevantPrimitive->PrimitiveIndex = PrimitiveIndex;
 						RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry;
-						RelevantPrimitive->SBTAllocationUniqueId = RTInstanceData.SBTAllocationUniqueId;
 						RelevantPrimitive->CachedMeshCommandFlags = RTInstanceData.CachedMeshCommandFlags;
 						RelevantPrimitive->InstanceContributionToHitGroupIndexBase = RTInstanceData.InstanceContributionToHitGroupIndexBase;
 						RelevantPrimitive->InstanceContributionToHitGroupIndexDecal = RTInstanceData.InstanceContributionToHitGroupIndexDecal;
@@ -1969,43 +1972,26 @@ namespace RayTracing
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_AddVisibleCachedInstances);
 
-		const bool bExcludeDecals = ShouldExcludeDecals();
-
-		TBitArray<> ProcessedSBTAllocations(false, RayTracingSBT.GetNumGeometrySegments() * RAY_TRACING_NUM_SHADER_SLOTS);
+		TBitArray<> ProcessedShaderBindingData(false, RayTracingSBT.GetNumGeometrySegments() * RAY_TRACING_NUM_SHADER_SLOTS);
 		for (const FRelevantCachedPrimitive& RelevantPrimitive : RelevantCachedPrimitives)
 		{
 			// Need to call MarkInstanceVisible from single threaded loop
 			// to avoid race conditions with multiple threads trying to change bits on the same word
 
-			if (RelevantPrimitive.MainRayTracingInstanceIndex != UINT32_MAX)
-			{
 #if DO_CHECK
-				check(RelevantPrimitive.RayTracingGeometry == nullptr || RayTracingScene.GetCachedInstanceGeometry(RelevantPrimitive.MainRayTracingInstanceIndex) == RelevantPrimitive.RayTracingGeometry);
+			check(RelevantPrimitive.RayTracingGeometry == nullptr || RayTracingScene.GetCachedInstanceGeometry(RelevantPrimitive.RayTracingInstanceIndex) == RelevantPrimitive.RayTracingGeometry);
 #endif
-				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.MainRayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
-			}
+			RayTracingScene.MarkInstanceVisible(RelevantPrimitive.RayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
 
-			if (RelevantPrimitive.DecalRayTracingInstanceIndex != UINT32_MAX && !bExcludeDecals)
-			{
-#if DO_CHECK
-				check(RelevantPrimitive.RayTracingGeometry == nullptr || RayTracingScene.GetCachedInstanceGeometry(RelevantPrimitive.DecalRayTracingInstanceIndex) == RelevantPrimitive.RayTracingGeometry);
-#endif
-				RayTracingScene.MarkInstanceVisible(RelevantPrimitive.DecalRayTracingInstanceIndex, View.GetRayTracingSceneViewHandle());
-			}
-
-			FBitReference BitReference = ProcessedSBTAllocations[RelevantPrimitive.SBTAllocationUniqueId];
+			check(RelevantPrimitive.ShaderBindingDataId != INDEX_NONE);
+			FBitReference BitReference = ProcessedShaderBindingData[RelevantPrimitive.ShaderBindingDataId];
 			if (BitReference)
 			{
 				continue;
 			}
 			BitReference = true;
 
-			VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataBase);
-
-			if (!bExcludeDecals)
-			{
-				VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingDataDecal);
-			}
+			VisibleShaderBindingData.Append(RelevantPrimitive.CachedShaderBindingData);
 		}
 	}
 
