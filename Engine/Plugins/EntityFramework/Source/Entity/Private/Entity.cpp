@@ -28,6 +28,7 @@
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphContext.h"
 #include "SceneGraphScope.h"
+#include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "SimulationEntity.h"
 #include "SpatialMath/Transform.h" // Needed by Entity.gen.ipp
 #include "UObject/FortniteSeasonBranchObjectVersion.h"
@@ -1460,6 +1461,8 @@ void entity::BeginDestroy()
 
 	Super::BeginDestroy();
 }
+
+IMPLEMENT_FSTRUCTUREDARCHIVE_SERIALIZER(entity)
 
 void entity::Serialize(FArchive& Ar)
 {

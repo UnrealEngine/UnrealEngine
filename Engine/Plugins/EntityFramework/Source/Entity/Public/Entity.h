@@ -228,6 +228,7 @@ public:
 
 	ENTITY_API virtual void BeginDestroy() override;
 	ENTITY_API virtual void Serialize(FArchive& Ar) override;
+	DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER(entity, ENTITY_API)
 	ENTITY_API virtual void PostLoad() override;
 	ENTITY_API virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
 	ENTITY_API virtual bool IsAsset() const override;
