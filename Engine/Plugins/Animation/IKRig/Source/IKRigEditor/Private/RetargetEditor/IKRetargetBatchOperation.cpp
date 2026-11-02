@@ -142,6 +142,7 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 	// re-generate lists of selected and referenced assets
 	AnimationAssetsToRetarget.Reset();
 	AnimBlueprintsToRetarget.Reset();
+	SkippedAssets.Reset();
 
 	// an Anim Blueprint without a compiled class (ie, its parent class or a dependency is missing) cannot be duplicated, retargeted or compiled
 	auto AddAnimBlueprint = [this](UAnimBlueprint* InAnimBlueprint)
@@ -149,6 +150,7 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 		if (InAnimBlueprint->GetAnimBlueprintGeneratedClass() == nullptr)
 		{
 			UE_LOGF(LogTemp, Warning, "Batch retarget skipped Anim Blueprint %ls. It has no compiled class, its parent class or an asset it depends on may be missing.", *InAnimBlueprint->GetPathName());
+			RecordSkippedAsset(InAnimBlueprint, TEXT("It is an Animation Blueprint with no compiled class; its parent class or an asset it depends on may be missing."));
 			return;
 		}
 		AnimBlueprintsToRetarget.AddUnique(InAnimBlueprint);
@@ -203,6 +205,10 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 			}
 				
 			AddAnimBlueprint(AnimBlueprint);
+		}
+		else
+		{
+			RecordSkippedAsset(Asset, TEXT("It is not an animation asset or an Animation Blueprint."));
 		}
 	}
 
@@ -999,11 +1005,100 @@ void FAdditiveRetargetSettings::RestoreOnAsset() const
 
 TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetarget(const FIKRetargetBatchOperationInputs& Inputs)
 {
+	return RunBatchRetargetInternal(Inputs, TEXT("RunBatchRetarget"), nullptr);
+}
+
+TArray<FIKRetargetBatchAssetResult> UIKRetargetBatchOperation::RunBatchRetargetWithResults(const FIKRetargetBatchOperationInputs& Inputs)
+{
+	TArray<FIKRetargetBatchAssetResult> Results;
+	RunBatchRetargetInternal(Inputs, TEXT("RunBatchRetargetWithResults"), &Results);
+	return Results;
+}
+
+void UIKRetargetBatchOperation::RecordSkippedAsset(const UObject* InAsset, const FString& InReason)
+{
+	if (!SkippedAssets.ContainsByPredicate([InAsset](const FBatchAssetRecord& Record) { return Record.Asset == InAsset; }))
+	{
+		SkippedAssets.Add({ InAsset, FAssetData(InAsset), InReason });
+	}
+}
+
+void UIKRetargetBatchOperation::GetAssetResults(TArray<TPair<const UObject*, FIKRetargetBatchAssetResult>>& OutResults) const
+{
+	// the requested assets first, then the ones the batch took in because they are referenced
+	TArray<const FBatchAssetRecord*> Handled;
+	auto AddRecord = [&Handled](const FBatchAssetRecord& Record)
+	{
+		if (!Handled.ContainsByPredicate([&Record](const FBatchAssetRecord* Other) { return Other->Asset == Record.Asset; }))
+		{
+			Handled.Add(&Record);
+		}
+	};
+	for (const FBatchAssetRecord& Record : RequestedAssets)
+	{
+		AddRecord(Record);
+	}
+	const int32 NumRequested = Handled.Num();
+	for (const FBatchAssetRecord& Record : SourceAssets)
+	{
+		AddRecord(Record);
+	}
+	for (const FBatchAssetRecord& Record : SkippedAssets)
+	{
+		AddRecord(Record);
+	}
+
+	for (int32 Index = 0; Index < Handled.Num(); ++Index)
+	{
+		const FBatchAssetRecord& Record = *Handled[Index];
+		FIKRetargetBatchAssetResult Result;
+		Result.SourceAsset = Record.Data;
+		Result.bWasRequested = Index < NumRequested;
+
+		// the source is only compared: an overwrite in the source folder may have deleted it
+		const FBatchAssetRecord* Skipped = SkippedAssets.FindByPredicate([&Record](const FBatchAssetRecord& Entry) { return Entry.Asset == Record.Asset; });
+		const UObject* Copy = nullptr;
+		for (const TPair<UAnimationAsset*, UAnimationAsset*>& Pair : DuplicatedAnimAssets)
+		{
+			Copy = Pair.Key == Record.Asset ? Pair.Value : Copy;
+		}
+		for (const TPair<UAnimBlueprint*, UAnimBlueprint*>& Pair : DuplicatedBlueprints)
+		{
+			Copy = Pair.Key == Record.Asset ? Pair.Value : Copy;
+		}
+
+		if (Skipped)
+		{
+			Result.Status = EIKRetargetBatchAssetStatus::Skipped;
+			Result.Reason = Skipped->SkipReason;
+		}
+		else if (Copy)
+		{
+			Result.Status = EIKRetargetBatchAssetStatus::Retargeted;
+			Result.RetargetedAsset = FAssetData(Copy);
+		}
+		else
+		{
+			Result.Status = EIKRetargetBatchAssetStatus::Failed;
+			Result.Reason = TEXT("It could not be duplicated.");
+		}
+		OutResults.Emplace(Record.Asset, MoveTemp(Result));
+	}
+}
+
+TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
+	const FIKRetargetBatchOperationInputs& Inputs,
+	const TCHAR* InFunctionName,
+	TArray<FIKRetargetBatchAssetResult>* OutResults)
+{
 	// fill the context with all the data needed to run a batch retarget
 	FIKRetargetBatchOperationContext Context;
+	TArray<const UObject*> InputObjects;
 	for (const FAssetData& Asset : Inputs.AssetsToRetarget)
 	{
-		if (UObject* Object = Asset.GetAsset())
+		UObject* Object = Asset.GetAsset();
+		InputObjects.Add(Object);
+		if (Object)
 		{
 			Context.AssetsToRetarget.Add(Object);
 		}
@@ -1043,7 +1138,7 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetarget(const FIKRetarget
 	{
 		const FString EmptyList = FString::Join(EmptyAnimations, TEXT("; "));
 		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. These animations would come out empty: %ls. Remove them from the batch and run it again.", *EmptyList);
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunBatchRetarget: Nothing was retargeted, because these animations would come out empty: %s. Remove them from the batch and run it again."), *EmptyList));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: Nothing was retargeted, because these animations would come out empty: %s. Remove them from the batch and run it again."), InFunctionName, *EmptyList));
 		BatchOperation->RemoveFromRoot();
 		return TArray<FAssetData>();
 	}
@@ -1063,7 +1158,7 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetarget(const FIKRetarget
 		if (!Blocker.IsEmpty())
 		{
 			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. The IK Retargeter, %ls, cannot retarget anything because %ls.", *Inputs.IKRetargetAsset->GetName(), *Blocker);
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RunBatchRetarget: The IK Retargeter, %s, cannot retarget anything because %s."), *Inputs.IKRetargetAsset->GetName(), *Blocker));
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: The IK Retargeter, %s, cannot retarget anything because %s."), InFunctionName, *Inputs.IKRetargetAsset->GetName(), *Blocker));
 			BatchOperation->RemoveFromRoot();
 			return TArray<FAssetData>();
 		}
@@ -1089,13 +1184,56 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetarget(const FIKRetarget
 	TArray<UObject*> NewAssets;
 	BatchOperation->GetNewAssets(NewAssets);
 
+	// the result for each asset, in the order the inputs gave them (matched by the loaded asset, so a redirector input keeps its place, and an
+	// asset given twice gets one result), the ones that could not be loaded included, then the referenced ones
+	if (OutResults && !NewAssets.IsEmpty())
+	{
+		TArray<TPair<const UObject*, FIKRetargetBatchAssetResult>> Handled;
+		BatchOperation->GetAssetResults(Handled);
+		TSet<const UObject*> Reported;
+		TSet<FSoftObjectPath> ReportedNotLoaded;
+		for (int32 InputIndex = 0; InputIndex < Inputs.AssetsToRetarget.Num(); ++InputIndex)
+		{
+			const UObject* Object = InputObjects[InputIndex];
+			if (!Object)
+			{
+				bool bAlreadyReported = false;
+				ReportedNotLoaded.Add(Inputs.AssetsToRetarget[InputIndex].GetSoftObjectPath(), &bAlreadyReported);
+				if (bAlreadyReported)
+				{
+					continue;
+				}
+				FIKRetargetBatchAssetResult& Result = OutResults->AddDefaulted_GetRef();
+				Result.SourceAsset = Inputs.AssetsToRetarget[InputIndex];
+				Result.Status = EIKRetargetBatchAssetStatus::Skipped;
+				Result.Reason = TEXT("It could not be loaded.");
+				continue;
+			}
+			const TPair<const UObject*, FIKRetargetBatchAssetResult>* Entry = Handled.FindByPredicate(
+				[Object](const TPair<const UObject*, FIKRetargetBatchAssetResult>& Candidate) { return Candidate.Key == Object; });
+			if (Entry && !Reported.Contains(Object))
+			{
+				OutResults->Add(Entry->Value);
+				Reported.Add(Object);
+			}
+		}
+		for (const TPair<const UObject*, FIKRetargetBatchAssetResult>& Entry : Handled)
+		{
+			if (!Reported.Contains(Entry.Key))
+			{
+				OutResults->Add(Entry.Value);
+				Reported.Add(Entry.Key);
+			}
+		}
+	}
+
 	BatchOperation->RemoveFromRoot();
 
 	// a run that created nothing has usually logged why (no assets, no retargeter, no mesh, cancelled), so a script is told too
 	// instead of getting back an empty result that looks like a run that had nothing to do
 	if (NewAssets.IsEmpty())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("RunBatchRetarget: No animations were retargeted. The Output Log may say why."));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: No animations were retargeted. The Output Log may say why."), InFunctionName));
 	}
 
 	return Results;
@@ -1137,9 +1275,29 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Context)
 {
 	Reset();
-	
+
+	// record the requested assets and the assets the lists hold, while they are all loaded, for the per-asset results
+	RequestedAssets.Reset();
+	SourceAssets.Reset();
+	for (const TWeakObjectPtr<UObject>& Asset : Context.AssetsToRetarget)
+	{
+		const UObject* Object = Asset.Get();
+		if (Object && !RequestedAssets.ContainsByPredicate([Object](const FBatchAssetRecord& Record) { return Record.Asset == Object; }))
+		{
+			RequestedAssets.Add({ Object, FAssetData(Object) });
+		}
+	}
+
 	// validate animation assets were provided
 	const int32 NumAssets = GenerateAssetLists(Context);
+	for (UAnimationAsset* Asset : AnimationAssetsToRetarget)
+	{
+		SourceAssets.Add({ Asset, FAssetData(Asset) });
+	}
+	for (UAnimBlueprint* Blueprint : AnimBlueprintsToRetarget)
+	{
+		SourceAssets.Add({ Blueprint, FAssetData(Blueprint) });
+	}
 	if (NumAssets == 0)
 	{
 		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No animation assets were specified.");
