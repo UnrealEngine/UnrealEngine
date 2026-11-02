@@ -123,6 +123,15 @@ namespace Gauntlet
 		void InstallBuild(UnrealAppConfig AppConfiguration);
 
 		/// <summary>
+		/// Installs the requested DLC onto the build already installed on the device
+		/// </summary>
+		/// <param name="AppConfiguration">The configuration containing the requested DLC</param>
+		public void InstallDLC(UnrealAppConfig AppConfiguration)
+		{
+			throw new AutomationException("{0} does not support installing DLC separately from the build", Platform);
+		}
+
+		/// <summary>
 		/// Create an IAppInstall that is configured by the provided AppConfiguration
 		/// </summary>
 		/// <param name="AppConfiguration">The configuration used to create the IAppInstall</param>

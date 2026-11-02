@@ -1207,6 +1207,10 @@ namespace Gauntlet
 		{
 			if(Globals.Params.ParseParam("LegacyLaunchSession"))
 			{
+				if (DLCRequest.InstallOnlyDLC)
+				{
+					throw new AutomationException("-InstallDLCOnly is not supported with -LegacyLaunchSession");
+				}
 				return Legacy_LaunchSession();
 			}
 
@@ -2134,6 +2138,11 @@ namespace Gauntlet
 						AppConfig.CommandLineParams.AddUnique("DeviceTag", Device.Name);
 						RolesToConfigs.Add(Role, AppConfig);
 
+						if (DLCRequest.InstallOnlyDLC && AppConfig.FullClean)
+						{
+							throw new AutomationException("-InstallDLCOnly requires the build to already be installed on {0}, but a full clean has been requested. No base build will be installed.", Device.Name);
+						}
+
 						if (AppConfig.FullClean)
 						{
 							Log.Info("Fully cleaning device before install...");
@@ -2145,7 +2154,19 @@ namespace Gauntlet
 							Device.CleanArtifacts(AppConfig);
 						}
 
-						if (AppConfig.SkipInstall)
+						if (DLCRequest.InstallOnlyDLC)
+						{
+							if (AppConfig.RequestedDLC.Any())
+							{
+								Log.Info("Installing DLC {DLCNames} to {DeviceName}, skipping the build install due to InstallDLCOnly", string.Join(", ", AppConfig.RequestedDLC), Device.Name);
+								Device.InstallDLC(AppConfig);
+							}
+							else
+							{
+								Log.Info("Skipping install for {0}, InstallDLCOnly was set but no DLC was requested for this role.", Role);
+							}
+						}
+						else if (AppConfig.SkipInstall)
 						{
 							Log.Info("Skipping install due to SkipInstall");
 						}
@@ -2227,6 +2248,10 @@ namespace Gauntlet
 					{
 						// See the install path above: a transfer that ran out of budget says nothing about device health.
 						UnrealDeviceReservation.MarkProblemDevice(Device, Message, bReportToService: Ex is not DeviceTransferTimeoutException);
+					}
+					else if (Ex is DLCRequestException)
+					{
+						Log.Error(EventType, Message);
 					}
 					else
 					{
