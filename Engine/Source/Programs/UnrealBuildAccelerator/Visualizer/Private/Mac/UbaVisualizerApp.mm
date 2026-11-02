@@ -847,7 +847,7 @@ namespace uba
 				else if (x >= m_tooltipBounds.left && x < m_tooltipBounds.right && y >= m_tooltipBounds.top && y < m_tooltipBounds.bottom) [[NSCursor IBeamCursor] set];
 				else [[NSCursor arrowCursor] set];
 			}
-			else if (m_buttonSelected != ~0u || m_traceButtonSelected != ~0u || m_sessionCollapseSelected || m_sessionInfoSelected || m_errorsSelected || !m_hyperLinkSelected.empty()) [[NSCursor pointingHandCursor] set];
+			else if (IsClickableHovered()) [[NSCursor pointingHandCursor] set];
 			else [[NSCursor arrowCursor] set];
 		}
 
@@ -891,9 +891,7 @@ namespace uba
 			}
 			else if (!m_hyperLinkSelected.empty())
 			{
-				NSString* s = [NSString stringWithUTF8String:m_hyperLinkSelected.c_str()];
-				if (NSURL* url = [NSURL URLWithString:s])
-					[[NSWorkspace sharedWorkspace] openURL:url];
+				OpenSelectedHyperLink();
 			}
 			else if (m_timelineSelected != 0 && !m_client)
 			{
@@ -955,6 +953,12 @@ namespace uba
 				Sleep(500);
 			}
 			return true;
+		}
+
+		bool OpenHyperLink(const TString& link) override
+		{
+			NSURL* url = [NSURL URLWithString:[NSString stringWithUTF8String:link.c_str()]];
+			return url && [[NSWorkspace sharedWorkspace] openURL:url];
 		}
 
 		bool OpenSourceFile(const SourceLocation& source) override

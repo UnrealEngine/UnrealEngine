@@ -336,12 +336,17 @@ namespace uba
 					if (valueIt != m_traceView.statusMap.end() && u32(valueIt->first >> 32) == row && u32(valueIt->first) <= 9 && !valueIt->second.text.empty())
 						r.right = Min(int(r.right), statusValueX - Max(4, m_defaultFont.height / 4));
 				}
-				context.TextInBar(x, r, status.text, &r);
+				bool linkHovered = false;
 				if (!status.link.empty())
 				{
-					r.right = Min(int(r.right), x + int(context.GetTextSize(status.text).cx));
-					m_statusLinks.push_back({r, status.link});
+					RECT link = r;
+					link.right = Min(int(r.right), x + int(context.GetTextSize(status.text).cx));
+					if ((linkHovered = BeginStatusLink(context, link, status.link)))
+						context.SetFont(m_defaultFont, true);
 				}
+				context.TextInBar(x, r, status.text, &r);
+				if (linkHovered)
+					context.SetFont(m_defaultFont);
 			}
 		}
 		context.SetPen(m_separatorPen);
@@ -379,6 +384,43 @@ namespace uba
 			for (auto& info : m_traceView.sessions[index].infos)
 				if (!info.hyperlink.empty()) return ToView(info.hyperlink);
 		return {};
+	}
+
+	// Links come from trace text, so only web links reach the platform opener.
+	bool Visualizer::OpenSelectedHyperLink()
+	{
+		const TString& url = m_hyperLinkSelected;
+		if (url.compare(0, 7, TC("http://")) != 0 && url.compare(0, 8, TC("https://")) != 0)
+			return false;
+		return OpenHyperLink(url);
+	}
+
+	// HitTest marks the entire session header as a collapse target, except
+	// its info/link buttons, which are clickable in their own right.
+	bool Visualizer::IsClickableHovered() const
+	{
+		return m_buttonSelected != ~0u || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u ||
+			m_sessionInfoSelected || m_sessionCollapseSelected || m_errorsSelected;
+	}
+
+	void Visualizer::HitTestStatusLinks(HitTestResult& outResult, const POINT& pos) const
+	{
+		for (auto& link : m_statusLinks)
+			if (pos.x >= link.rect.left && pos.x < link.rect.right && pos.y >= link.rect.top && pos.y < link.rect.bottom)
+				outResult.hyperLink = link.link;
+	}
+
+	// Records the link's hit rectangle for HitTest and, while it is hovered,
+	// paints the trace-button highlight behind it. Returns true when hovered so
+	// the caller can underline the text it draws next.
+	bool Visualizer::BeginStatusLink(PaintContext& context, const RECT& rect, const TString& link)
+	{
+		m_statusLinks.push_back({rect, link});
+		if (m_contextMenuOpen || link != m_hyperLinkSelected)
+			return false;
+		context.FillRect(rect, m_traceButtonSelectedBrush);
+		context.SetTextColor(m_textColor);
+		return true;
 	}
 
 	void Visualizer::PaintSessionInfoButton(PaintContext& context, u32 index, int top)

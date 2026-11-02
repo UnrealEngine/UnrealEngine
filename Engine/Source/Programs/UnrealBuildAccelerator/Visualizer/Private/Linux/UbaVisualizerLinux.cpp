@@ -20,7 +20,9 @@
 #include <memory>
 #include <vector>
 #include <poll.h>
+#include <spawn.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace uba
@@ -52,6 +54,7 @@ namespace uba
 			void PaintEmptyScreen(PaintContext& context) override;
 			void ExecutePlatformMenuCommand(u32 command) override;
 			void MarkSettingsDirty() override;
+			bool OpenHyperLink(const TString& url) override;
 			bool OpenFile(const char* path, u32 replay);
 			bool Click(POINT point, bool doubleClick);
 			void Key(xkb_keysym_t key, const char* utf8, bool control, bool shift);
@@ -85,11 +88,13 @@ namespace uba
 			// at each corner that resizes in both directions.
 			static constexpr int ResizeBorder = 8, ResizeCorner = 20;
 			// Pointer shapes indexed by ResizeCursorIndex: the arrow, then the
-			// eight resize handles row by row from the top-left corner. Each has
+			// eight resize handles row by row from the top-left corner, then the
+			// hand shown over links and buttons. Each has
 			// its core X cursor glyph, its _NET_WM_MOVERESIZE direction and the
 			// X11-style and CSS-style names cursor themes use for it.
 			struct CursorShape { unsigned xShape; long direction; const char* names[2]; };
-			static constexpr CursorShape CursorShapes[9] = {
+			static constexpr int HandCursorIndex = 9;
+			static constexpr CursorShape CursorShapes[10] = {
 				{XC_left_ptr,XMoveResizeMove,{"left_ptr","default"}},
 				{XC_top_left_corner,XMoveResizeSizeTopLeft,{"top_left_corner","nw-resize"}},
 				{XC_top_side,XMoveResizeSizeTop,{"top_side","n-resize"}},
@@ -98,7 +103,8 @@ namespace uba
 				{XC_right_side,XMoveResizeSizeRight,{"right_side","e-resize"}},
 				{XC_bottom_left_corner,XMoveResizeSizeBottomLeft,{"bottom_left_corner","sw-resize"}},
 				{XC_bottom_side,XMoveResizeSizeBottom,{"bottom_side","s-resize"}},
-				{XC_bottom_right_corner,XMoveResizeSizeBottomRight,{"bottom_right_corner","se-resize"}}};
+				{XC_bottom_right_corner,XMoveResizeSizeBottomRight,{"bottom_right_corner","se-resize"}},
+				{XC_hand2,XMoveResizeMove,{"hand2","pointer"}}};
 			const VisualizerLinuxOptions& options;
 			VisualizerLinuxLibraries libraries; // Outlives every desktop object below.
 			LoggerWithWriter logger{g_consoleLogWriter};
@@ -136,7 +142,7 @@ namespace uba
 			Display* xDisplay = nullptr;
 			XWindow xWindow = 0;
 			XColormap xColormap = 0;
-			XCursor xCursors[9] = {};
+			XCursor xCursors[10] = {};
 			int xCursorIndex = -1, waylandCursorIndex = -1;
 			u32 pointerEnterSerial = 0;
 			XVisualInfo* xVisual = nullptr;
@@ -337,7 +343,9 @@ namespace uba
 			{
 				if(dragging||leftDragPending||(view&&view->m_vScrollDragging))return 0;
 				u32 edge=ResizeEdgeAt(surfaceX,surfaceY);
-				return OverVerticalScrollbar(edge)?0:ResizeCursorIndex(edge);
+				if(OverVerticalScrollbar(edge))return 0;
+				if(int index=ResizeCursorIndex(edge))return index;
+				return view&&view->m_mouseOverWindow&&view->IsClickableHovered()?HandCursorIndex:0;
 			}
 			void UpdateHoverCursor()
 			{
@@ -1439,6 +1447,37 @@ namespace uba
 				control=false;view->EndScrollZoomGesture();RenderView();
 				if(!require(view->m_config.fontSize==uiSize+1&&view->m_popupFont.height==view->m_defaultFont.height,
 					"Ctrl-wheel UI zoom must also update the timeline readout font"))return false;
+				auto pixel=[&](POINT p)
+				{
+					u8 rgb[3]={};EGLint physicalHeight=0;eglQuerySurface(eglDisplay,eglSurface,EGL_HEIGHT,&physicalHeight);
+					glPixelStorei(GL_PACK_ALIGNMENT,1);
+					glReadPixels(int(float(p.x)*scale),physicalHeight-1-int(float(p.y+TitleHeight)*scale),1,1,GL_RGB,GL_UNSIGNED_BYTE,rgb);
+					return RGB(rgb[0],rgb[1],rgb[2]);
+				};
+				// A Horde status line, as UBT writes it, links only its painted value.
+				if(view->m_config.showStatus)
+				{
+					const u64 key=(10ull<<32)|6;
+					auto& statusMap=view->m_traceView.statusMap;
+					bool hadStatus=statusMap.count(key)!=0;
+					auto savedStatus=statusMap[key];
+					auto restoreStatus=MakeGuard([&](){if(hadStatus)statusMap[key]=savedStatus;else statusMap.erase(key);RenderView();});
+					statusMap[key].text=TC("Running. 55 agents");statusMap[key].link=TC("https://example.invalid/horde");
+					RenderView();
+					if(!require(view->m_statusLinks.size()==1,"The Horde status line must record one link target"))return false;
+					RECT status=view->m_statusLinks[0].rect;
+					COLORREF statusIdle=pixel({status.left+1,status.top+1});
+					move({(status.left+status.right)/2,(status.top+status.bottom)/2});RenderView();
+					if(!require(view->m_hyperLinkSelected==statusMap[key].link,"Hovering the Horde value must select its link"))return false;
+					if(!require(HoverCursorIndex()==HandCursorIndex,"Status link hover must show the hand cursor"))return false;
+					if(!require(pixel({status.left+1,status.top+1})!=statusIdle,"Status link hover must be highlighted"))return false;
+					if(!capture("-status-link"))return false;
+					move({status.right+40,(status.top+status.bottom)/2});RenderView();
+					if(!require(view->m_hyperLinkSelected.empty(),"The link must end with its painted text"))return false;
+					statusMap[key].link=TC("file:///etc/passwd");RenderView();
+					move({(status.left+status.right)/2,(status.top+status.bottom)/2});RenderView();
+					if(!require(!view->m_hyperLinkSelected.empty()&&!view->OpenSelectedHyperLink(),"Only http(s) links may be opened"))return false;
+				}
 				// Reproduce a long helper name next to the external-link button.
 				if(view->m_traceView.sessions.size()>1 && view->GetSessionLink(1).count)
 				{
@@ -1457,19 +1496,13 @@ namespace uba
 					backend->DeleteContext(c);
 					if(!require(top>=0,"Linked helper header must be visible"))return false;
 					RECT link=view->GetSessionLinkRect(1,top),info=view->GetSessionInfoRect(top);
-					auto pixel=[&](POINT p)
-					{
-						u8 rgb[3]={};EGLint physicalHeight=0;eglQuerySurface(eglDisplay,eglSurface,EGL_HEIGHT,&physicalHeight);
-						glPixelStorei(GL_PACK_ALIGNMENT,1);
-						glReadPixels(int(float(p.x)*scale),physicalHeight-1-int(float(p.y+TitleHeight)*scale),1,1,GL_RGB,GL_UNSIGNED_BYTE,rgb);
-						return RGB(rgb[0],rgb[1],rgb[2]);
-					};
 					move({(info.left+info.right)/2,(info.top+info.bottom)/2});RenderView();
 					COLORREF infoHighlight=pixel({info.left+1,info.top+1});
 					COLORREF linkIdle=pixel({link.left+1,link.top+1});
 					move({(link.left+link.right)/2,(link.top+link.bottom)/2});RenderView();
 					if(!require(view->m_sessionSelectedIndex==1&&!view->m_hyperLinkSelected.empty()&&!view->m_sessionInfoSelected,
 						"Link hover must select the link, not Info or collapse"))return false;
+					if(!require(HoverCursorIndex()==HandCursorIndex,"Link hover must show the hand cursor"))return false;
 					if(!require(pixel({link.left+1,link.top+1})==infoHighlight && infoHighlight!=linkIdle,
 						"Link and Info must use the same hover highlight"))return false;
 					if(!capture("-link"))return false;
@@ -1882,6 +1915,18 @@ namespace uba
 		void LinuxView::SchedulePanelAnimation(bool){host.dirty=true;}
 		void LinuxView::CopyTextToClipboard(const TString& text){host.SetClipboard(text);}
 		void LinuxView::MarkSettingsDirty(){host.QueueSettingsSave();}
+		bool LinuxView::OpenHyperLink(const TString& url)
+		{
+			// xdg-open can wait on the browser, so a shell backgrounds it and
+			// exits at once; the URL is passed as $1, never parsed by the shell.
+			const char* argv[]={"/bin/sh","-c","xdg-open \"$1\" >/dev/null 2>&1 &","sh",url.c_str(),nullptr};
+			pid_t pid=0;
+			if(posix_spawn(&pid,"/bin/sh",nullptr,nullptr,const_cast<char* const*>(argv),environ)!=0)
+			{m_logger.Warning(TC("Failed to start xdg-open for %s"),url.c_str());return false;}
+			int status=0;
+			while(waitpid(pid,&status,0)<0&&errno==EINTR){}
+			return true;
+		}
 		void LinuxView::PaintEmptyScreen(PaintContext& c)
 		{
 			StringBuffer<> lines[3];
@@ -1988,6 +2033,7 @@ namespace uba
 			if(p.x>=m_filterCompactRect.left&&p.x<m_filterCompactRect.right&&p.y>=m_filterCompactRect.top&&p.y<m_filterCompactRect.bottom)
 			{ToggleFilterCompactView();return true;}
 			if(m_sessionCollapseSelected){ToggleSession(m_sessionSelectedIndex);return true;}
+			if(!m_hyperLinkSelected.empty()){OpenSelectedHyperLink();return true;}
 			if(m_timelineSelected!=0){Seek(MsToTime(u64(std::max(0.f,m_timelineSelected)*1000)));return true;}
 			if(doubleClick && (m_processSelected||m_workSelected||m_sessionInfoSelected||m_errorsSelected||m_statsSelected||m_activeProcessGraphSelected))
 			{m_selectionPinned=true;m_tooltipAnchor=p;m_tooltipScroll=0;Redraw(false);return true;}

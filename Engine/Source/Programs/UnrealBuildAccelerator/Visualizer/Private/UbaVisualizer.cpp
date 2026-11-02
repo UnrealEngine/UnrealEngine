@@ -745,9 +745,7 @@ namespace uba
 				if (pos.x >= r.left && pos.x < r.right && pos.y >= r.top && pos.y < r.bottom)
 					outResult.buttonSelected = button;
 			}
-			for (auto& link : m_statusLinks)
-				if (pos.x >= link.rect.left && pos.x < link.rect.right && pos.y >= link.rect.top && pos.y < link.rect.bottom)
-					outResult.hyperLink = link.link;
+			HitTestStatusLinks(outResult, pos);
 			return;
 		}
 
@@ -798,6 +796,10 @@ namespace uba
 
 		if (!IsCompactView() && m_config.showStatus && !m_traceView.statusMap.empty())
 		{
+			HitTestStatusLinks(outResult, pos);
+			if (!outResult.hyperLink.empty())
+				return;
+
 			u32 lastRow = ~0u;
 			u32 row = ~0u;
 			for (auto& kv : m_traceView.statusMap)
@@ -809,15 +811,6 @@ namespace uba
 				if (lastRow != ~0u && lastRow != row)
 					posY += activeFont.height + 2;
 				lastRow = row;
-
-				if (!kv.second.link.empty())
-				{
-					if (pos.y >= posY && pos.y < posY + activeFont.height && pos.x > 20 && pos.x < 80) // TODO: x is just hard coded to fit horde for now
-					{
-						outResult.hyperLink = kv.second.link;
-						return;
-					}
-				}
 			}
 			if (row != ~0u)
 				posY += activeFont.height + 2;
@@ -1278,6 +1271,9 @@ namespace uba
 				drawStatusText(text, type, posX, clientRect.right, moveY, underlined);
 			};
 
+		if (!IsCompactView())
+			m_statusLinks.clear();
+
 		if (!IsCompactView() && m_config.showStatus && !m_traceView.title.empty())
 			drawIndentedText(m_traceView.title, LogEntryType_Info, 1, true);
 
@@ -1400,7 +1396,15 @@ namespace uba
 				u32 column = u32(kv.first & ~0u);
 				if (row == 1 && column == 6 && NeedsCacheStatusHeading())
 					drawIndentedText(TCV("Cache"), LogEntryType_Info, 1, false);
-				drawIndentedText(status.text, status.type, column, false, !status.link.empty());
+				LogEntryType type = status.type;
+				if (!status.link.empty())
+				{
+					int posX = 5 + int(column)*m_defaultFont.height;
+					RECT link{posX, posY, Min(int(clientRect.right), posX + int(context.GetTextSize(status.text).cx)), posY + activeFont.height + 2};
+					if (BeginStatusLink(context, link, status.link))
+						type = LogEntryType_Info;
+				}
+				drawIndentedText(status.text, type, column, false, !status.link.empty());
 			}
 			if (row != ~0u)
 				posY += activeFont.height + 2;

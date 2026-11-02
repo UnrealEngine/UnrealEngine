@@ -276,7 +276,7 @@ namespace uba
 	inline constexpr unsigned XShiftMask=1<<0, XControlMask=1<<2, XButton1Mask=1<<8;
 	// Core cursor font glyphs, from X11/cursorfont.h.
 	inline constexpr unsigned XC_left_ptr=68, XC_left_side=70, XC_right_side=96, XC_top_side=138, XC_bottom_side=16;
-	inline constexpr unsigned XC_top_left_corner=134, XC_top_right_corner=136, XC_bottom_left_corner=12, XC_bottom_right_corner=14;
+	inline constexpr unsigned XC_top_left_corner=134, XC_top_right_corner=136, XC_bottom_left_corner=12, XC_bottom_right_corner=14, XC_hand2=60;
 	// _NET_WM_MOVERESIZE directions and _NET_WM_STATE actions, from the EWMH spec.
 	inline constexpr long XMoveResizeSizeTopLeft=0, XMoveResizeSizeTop=1, XMoveResizeSizeTopRight=2;
 	inline constexpr long XMoveResizeSizeRight=3, XMoveResizeSizeBottomRight=4, XMoveResizeSizeBottom=5;

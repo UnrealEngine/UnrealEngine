@@ -50,6 +50,11 @@ namespace uba
 	extern bool g_isInAssertMessageBox;
 #endif
 
+	bool VisualizerWin::OpenHyperLink(const TString& url)
+	{
+		return INT_PTR(ShellExecuteW(m_hwnd, L"open", url.c_str(), NULL, NULL, SW_SHOW)) > 32;
+	}
+
 	bool VisualizerWin::OpenSourceFile(const SourceLocation& source)
 	{
 		if (!IsSourceFilePath(source.path)) return false;
@@ -951,10 +956,7 @@ namespace uba
 			InflateRect(&start, 180, 40);
 			return PtInRect(&start, point) ? IDC_HAND : IDC_ARROW;
 		}
-		// HitTest marks the entire session header as a collapse target, except
-		// its info/link buttons, which are clickable in their own right.
-		if (m_buttonSelected != ~0u || !m_hyperLinkSelected.empty() || m_traceButtonSelected != ~0u ||
-			m_sessionInfoSelected || m_sessionCollapseSelected || m_errorsSelected) return IDC_HAND;
+		if (IsClickableHovered()) return IDC_HAND;
 		if (m_sessionSelectedIndex < m_traceView.sessions.size())
 			for (auto& info : m_traceView.sessions[m_sessionSelectedIndex].infos)
 				if (!info.hyperlink.empty()) return IDC_HAND;
@@ -1385,7 +1387,7 @@ namespace uba
 			}
 			else if (!m_hyperLinkSelected.empty())
 			{
-				ShellExecuteW(NULL, L"open", m_hyperLinkSelected.c_str(), NULL, NULL, SW_SHOW);
+				OpenSelectedHyperLink();
 			}
 			else
 			{

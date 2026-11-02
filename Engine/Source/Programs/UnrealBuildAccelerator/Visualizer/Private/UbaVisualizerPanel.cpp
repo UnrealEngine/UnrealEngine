@@ -315,8 +315,7 @@ namespace uba
 			auto rect = GetSummaryButtonRect(button);
 			if (point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom) result.buttonSelected = button;
 		}
-		for (auto& link : m_statusLinks)
-			if (point.x >= link.rect.left && point.x < link.rect.right && point.y >= link.rect.top && point.y < link.rect.bottom) result.hyperLink = link.link;
+		HitTestStatusLinks(result, point);
 		if (point.y >= m_clientHeight - GetTimelineHeight())
 		{
 			result.section = 3;
@@ -406,8 +405,18 @@ namespace uba
 		{
 			value.Clear().Append(TCV("Horde  ")).Append(horde->second.text);
 			RECT line{10, y, m_clientWidth - 10, y + m_defaultFont.height + 3};
-			context.SetTextColor(m_mutedColor); context.Text(10, y, value, &line);
-			if (!horde->second.link.empty()) m_statusLinks.push_back({line, horde->second.link});
+			context.SetTextColor(m_mutedColor);
+			bool linkHovered = false;
+			if (!horde->second.link.empty())
+			{
+				RECT link = line;
+				link.right = Min(int(line.right), 10 + int(context.GetTextSize(value).cx));
+				if ((linkHovered = BeginStatusLink(context, link, horde->second.link)))
+					context.SetFont(m_defaultFont, true);
+			}
+			context.Text(10, y, value, &line);
+			if (linkHovered)
+				context.SetFont(m_defaultFont);
 		}
 		RECT body{16, header, m_clientWidth, Max(header, m_clientHeight - GetTimelineHeight())};
 		PaintPanelWatermark(context, body);

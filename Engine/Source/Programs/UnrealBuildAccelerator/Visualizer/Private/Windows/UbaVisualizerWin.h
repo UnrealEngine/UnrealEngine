@@ -44,6 +44,7 @@ namespace uba
 		void CaptureWindowedPlacement();
 		void ShowLayersMenu();
 		bool OpenSourceFile(const SourceLocation& source) override;
+		bool OpenHyperLink(const TString& url) override;
 
 		void ChangeFontSize(int offset);
 		virtual void GetFontMetrics(int& outFh, int& outOffset, int height) override;

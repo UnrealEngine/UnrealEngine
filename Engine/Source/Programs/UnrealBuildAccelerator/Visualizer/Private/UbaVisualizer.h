@@ -144,6 +144,11 @@ namespace uba
 		virtual void CopyTextToClipboard(const TString&) {}
 		virtual void MarkSettingsDirty() {}
 		virtual void ExecutePlatformMenuCommand(u32) {}
+		virtual bool OpenHyperLink(const TString& url) { return false; }
+		bool OpenSelectedHyperLink();
+		bool IsClickableHovered() const;
+		void HitTestStatusLinks(HitTestResult& outResult, const POINT& pos) const;
+		bool BeginStatusLink(PaintContext& context, const RECT& rect, const TString& link);
 		void PaintTooltipReport(PaintContext& context, TooltipReport& report);
 		bool LayoutErrorReport(PaintContext& context, TooltipReport& report);
 		void PaintSessionHeader(PaintContext& context, TraceView::Session& session, u32 index, int top);
