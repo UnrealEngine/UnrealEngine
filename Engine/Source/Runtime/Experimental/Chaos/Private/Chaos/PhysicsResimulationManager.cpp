@@ -20,6 +20,12 @@ namespace Chaos
 		TEXT("Externally driven resim only. When a resimulated step re-pushes a proxy from the game thread, drop that proxy's recorded writes for the step so the resim is its only source of state.\n")
 		TEXT("0 restores the old behaviour, where the recorded pass's transform and velocity are applied first and survive wherever the resim dirtied fewer properties."));
 
+#if !UE_BUILD_SHIPPING
+	static float DebugSimulateLatencyMs = 0.0f;
+	static FAutoConsoleVariableRef CVarDebugSimulateLatencyMs(TEXT("p.Resim.Debug.SimulateLatencyMs"), DebugSimulateLatencyMs,
+		TEXT("Forces resimulations of at least this much latency in ms (network + input buffer), for CPU perf testing only, not for measuring desync. 0 disables."));
+#endif
+
 	template <typename FuncType>
 	void FPhysicsResimulationManager::RunInPhysicsThreadContext(FuncType&& Func)
 	{
@@ -1124,6 +1130,20 @@ namespace Chaos
 		if(!Solver.IsShuttingDown() && Solver.ShouldApplyRewindCallbacks() && !Solver.GetEvolution()->IsResimming())
 		{
 			const int32 LastStep = Solver.MRewindData->CurrentFrame() - 1;
+
+#if !UE_BUILD_SHIPPING
+			const FReal StepSeconds = Solver.GetAsyncDeltaTime();
+			if (DebugSimulateLatencyMs > 0.0f && StepSeconds > 0.0)
+			{
+				const int32 NumLatencySteps = FMath::CeilToInt32(DebugSimulateLatencyMs / (StepSeconds * 1000.0));
+				const int32 LatencyResimFrame = Solver.MRewindData->CurrentFrame() - NumLatencySteps;
+				if (LatencyResimFrame >= 0)
+				{
+					Solver.MRewindData->RequestResimulationAttributedToFrame(LatencyResimFrame, LastStep);
+				}
+			}
+#endif
+
 			const int32 ResimStep = Solver.MRewindCallback->TriggerRewindIfNeeded_Internal(LastStep);
 			const int32 NumResimSteps = Solver.MRewindData->CurrentFrame() - ResimStep;
 
