@@ -163,7 +163,9 @@ public:
 	static void UnloadActors(const TArray<FActorDesc>& Actors);
 
 	/**
-	 * Creates a new instance of the specified Actor class at the specified transform.
+	 * Creates a new instance of the specified Actor class at the specified transform. A class the project's class filter hides is refused.
+	 * An actor of that class may still be placeable through an asset the project exposes that spawns it, with AddToSceneFromAsset,
+	 * and a project toolset may offer the lookup from the class to that asset.
 	 * @param ActorType The Actor class to instantiate.
 	 * @param Name The name of the actor instance.
 	 * @param Xform The transform for the new actor. Parent-local when Parent is set; world-space
@@ -182,7 +184,7 @@ public:
 		AActor* Parent = nullptr, bool bSnapToGround = false, bool bAllowSingletonDuplicate = false);
 
 	/**
-	 * Creates a new actor in the scene from an asset.
+	 * Creates a new actor in the scene from an asset. An asset the project's permissions hide is refused like a missing one.
 	 * @param AssetPath The path to the asset to spawn (e.g. "/Game/Blueprints/MyActor").
 	 * @param Name The name of the actor instance.
 	 * @param Xform The transform for the new actor. Parent-local when Parent is set; world-space
