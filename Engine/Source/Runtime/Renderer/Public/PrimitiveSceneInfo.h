@@ -679,7 +679,6 @@ public:
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
 		int32 BaseCachedMeshCommandIndex = INDEX_NONE;
 		int32 NumCachedMeshCommands = 0;
-		int32 SBTAllocationUniqueId = -1;
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
 
