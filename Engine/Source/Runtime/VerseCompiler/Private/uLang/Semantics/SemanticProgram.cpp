@@ -1110,7 +1110,7 @@ void CSemanticProgram::PopulateCoreAPI()
     _readsClass            = MakeEffectAttributeClass("reads");
     _writesClass           = MakeEffectAttributeClass("writes");
     _allocatesClass        = MakeEffectAttributeClass("allocates");
-    _predictsClass         = MakeEffectAttributeClass("predicts", SAccessLevel::EKind::EpicInternal);
+    _predictsClass         = MakeEffectAttributeClass("predicts");
 
     _publicClass       = MakeAccessLevelAttributeClass("public");
     _privateClass      = MakeAccessLevelAttributeClass("private");

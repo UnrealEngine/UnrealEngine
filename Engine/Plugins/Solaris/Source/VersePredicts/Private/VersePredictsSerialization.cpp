@@ -2,6 +2,7 @@
 
 #include "VersePredictsSerialization.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/VerseStringProperty.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 #include "VerseNativeCVars.h"
@@ -386,6 +387,10 @@ static void PredictsSerializeValue(FValueRef& Value, FRepContext& RepContext)
 	else if (CastField<FInt64Property>(Value.Prop))
 	{
 		PredictsSerializePrimitiveValue<int64>(Value, RepContext);
+	}
+	else if (CastField<FVerseStringProperty>(Value.Prop))
+	{
+		PredictsSerializePrimitiveValue<Verse::FNativeString>(Value, RepContext);
 	}
 	else if (CastField<FDoubleProperty>(Value.Prop))
 	{

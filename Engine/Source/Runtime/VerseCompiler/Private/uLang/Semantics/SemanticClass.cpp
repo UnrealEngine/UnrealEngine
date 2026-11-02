@@ -567,6 +567,30 @@ EComparability CClass::GetComparability() const
     return GetComparability(VisitSet);
 }
 
+bool CClass::CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const
+{
+    if (!IsStruct())
+    {
+        return true;
+    }
+
+    // Only the <predicts> members of a struct are replicated, so only their types matter.
+    for (const CDataDefinition* DataMember : GetDefinitionsOfKind<CDataDefinition>())
+    {
+        if (!DataMember->HasPredictsAttribute())
+        {
+            continue;
+        }
+
+        if (!DataMember->GetType() || !DataMember->GetType()->GetNormalType().CanBePredictsVarDataType(DataDefinition))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 EComparability CClass::GetComparability(CVisitSet& VisitSet) const
 {
     const CSemanticProgram& Program = GetProgram();

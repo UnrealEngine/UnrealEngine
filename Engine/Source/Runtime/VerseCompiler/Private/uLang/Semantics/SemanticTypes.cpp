@@ -15,6 +15,7 @@
 #include "uLang/Common/Templates/References.h"
 #include "uLang/Common/Templates/Invoke.h"
 #include "uLang/Semantics/AvailableAttributeUtils.h"
+#include "uLang/Semantics/DataDefinition.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
 #include "uLang/Semantics/SemanticFunction.h"
@@ -376,6 +377,33 @@ bool CFunctionType::CanBeCalledFromPredicts() const
 {
     const SEffectSet Effects = GetEffects();
     return !Effects[EEffect::dictates];
+}
+
+//=======================================================================================
+// CArrayType
+//=======================================================================================
+
+bool CArrayType::CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const
+{
+    if (IsStringType())
+    {
+        return true;
+    }
+
+    return DataDefinition._EnclosingScope.CanAccessEpicInternal()
+        && GetElementType()->GetNormalType().CanBePredictsVarDataType(DataDefinition);
+}
+
+//=======================================================================================
+// CMapType
+//=======================================================================================
+
+bool CMapType::CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const
+{
+    return !_bWeak
+        && DataDefinition._EnclosingScope.CanAccessEpicInternal()
+        && _KeyType->GetNormalType().CanBePredictsVarDataType(DataDefinition)
+        && _ValueType->GetNormalType().CanBePredictsVarDataType(DataDefinition);
 }
 
 //=======================================================================================

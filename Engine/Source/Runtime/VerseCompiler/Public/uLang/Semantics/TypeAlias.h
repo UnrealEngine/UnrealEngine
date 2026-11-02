@@ -37,7 +37,10 @@ public:
     }
 
     virtual bool CanBeCustomAccessorDataType() const override { return _AliasedType->CanBeCustomAccessorDataType(); }
-    virtual bool CanBePredictsVarDataType() const override { return _AliasedType->CanBePredictsVarDataType(); }
+    virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override
+    {
+        return _AliasedType->CanBePredictsVarDataType(DataDefinition);
+    }
 
     virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override
     {

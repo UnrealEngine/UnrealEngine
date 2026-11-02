@@ -160,7 +160,7 @@ public:
 
     virtual bool CanBeCustomAccessorDataType() const = 0;
 
-    virtual bool CanBePredictsVarDataType() const { return false; }
+    virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const { return false; }
 
     /**
      * Converts this class into its source code string equivalent, for use in error messages.
@@ -370,7 +370,7 @@ public:
             ETypeKind::Char32>;
     }
 
-    virtual bool CanBePredictsVarDataType() const override
+    virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override
     {
         return Kind == ETypeKind::Logic;
     }
@@ -790,7 +790,10 @@ public:
     }
 
     virtual bool CanBeCustomAccessorDataType() const override { return GetValueType()->GetNormalType().CanBeCustomAccessorDataType(); }
-    virtual bool CanBePredictsVarDataType() const override { return GetValueType()->GetNormalType().CanBePredictsVarDataType(); }
+    virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override
+    {
+        return GetValueType()->GetNormalType().CanBePredictsVarDataType(DataDefinition);
+    }
 
     // CNormalType interface.
     virtual EComparability GetComparability() const override { return _ValueType->GetNormalType().GetComparability(); }
@@ -825,7 +828,7 @@ public:
         return CUTF8String("[]%s", GetElementType()->AsCodeRecursive(ETypeSyntaxPrecedence::Call, VisitedFlowTypes, bLinkable, Flag).AsCString());
     }
     virtual bool CanBeCustomAccessorDataType() const override { return _ValueType->CanBeCustomAccessorDataType(); }
-    virtual bool CanBePredictsVarDataType() const override { return GetElementType()->GetNormalType().CanBePredictsVarDataType(); }
+    UE_API virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override;
 
     // CNormalType interface.
     virtual EComparability GetComparability() const override
@@ -956,12 +959,7 @@ public:
         return false;
     }
 
-    virtual bool CanBePredictsVarDataType() const override
-    {
-        return !_bWeak
-            && _KeyType->GetNormalType().CanBePredictsVarDataType()
-            && _ValueType->GetNormalType().CanBePredictsVarDataType();
-    }
+    UE_API virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override;
 
     // CTypeBase interface.
     virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override
@@ -1436,7 +1434,7 @@ public:
     virtual bool IsExplicitlyConcrete() const override { return false; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
-    virtual bool CanBePredictsVarDataType() const override { return true; }
+    virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override { return true; }
 
     struct Key final
     {
@@ -1513,7 +1511,7 @@ public:
     virtual bool IsExplicitlyConcrete() const override { return false; }
 
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
-    virtual bool CanBePredictsVarDataType() const override { return true; }
+    virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override { return true; }
 
     struct Key final
     {

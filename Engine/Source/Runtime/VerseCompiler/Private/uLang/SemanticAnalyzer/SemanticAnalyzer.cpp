@@ -8393,9 +8393,22 @@ private:
         }
     }
 
+    // User code (anything that cannot access <epic_internal>) gets a reduced <predicts> feature set.
+    bool IsUserPredictsContext(const SAllowedEffects& AllowedEffects) const
+    {
+        return !AllowedEffects[EEffect::dictates] && !_Context._Scope->CanAccessEpicInternal();
+    }
+
     SEffectSet GetAndValidateClassEffectsFromAttributes(CExpressionBase& AttributedNode, EClassKind ClassKind)
     {
         SEffectSet Effects = GetEffectsFromAttributes(AttributedNode, EffectSets::ClassAndInterfaceDefault);
+
+        if (ClassKind != EClassKind::Struct && !Effects[EEffect::dictates] && !_Context._Scope->CanAccessEpicInternal())
+        {
+            AppendGlitch(AttributedNode,
+                         EDiagnostic::ErrSemantic_InvalidEffectDeclaration,
+                         "The <predicts> effect is only allowed on structs.");
+        }
 
         // Don't allow any class to have the converges effect.
         if (!Effects[EEffect::diverges])
@@ -16152,12 +16165,23 @@ private:
 
         {
             CUTF8String InvocationDesc("invocation calls a function that");
-            if (const CExprIdentifierFunction* CalleeFunctionExpr = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee()))
+            const CExprIdentifierFunction* CalleeFunctionExpr = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee());
+            if (CalleeFunctionExpr)
             {
                 InvocationDesc = CUTF8String("invocation calls a function (`%s`) that",
                     GetQualifiedNameString(CalleeFunctionExpr->_Function).AsCString());
             }
             RequireEffects(*Invocation, FunctionType->GetEffects(), AllowedEffects, InvocationDesc.AsCString());
+            if (CalleeFunctionExpr
+                && !FunctionType->GetEffects()[EEffect::dictates]
+                && CalleeFunctionExpr->_Function.GetPrototypeDefinition()->IsConstructor()
+                && IsUserPredictsContext(ExprCtx.AllowedEffects))
+            {
+                AppendGlitch(*Invocation,
+                             EDiagnostic::ErrSemantic_EffectNotAllowed,
+                             CUTF8String("Constructor `%s` cannot be called in a <predicts> context.",
+                                         GetQualifiedNameString(CalleeFunctionExpr->_Function).AsCString()));
+            }
         }
 
         // Type check the invocation's argument subexpressions.
@@ -18852,6 +18876,13 @@ private:
                     {
                         // Require that the class's constructor effects are allowed in the current context.
                         RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects.AllowedConstructorEffects, "archetype instantiation constructs a class that");
+                        if (!Class->IsStruct() && !Class->_ConstructorEffects[EEffect::dictates] && IsUserPredictsContext(ExprCtx.AllowedEffects))
+                        {
+                            AppendGlitch(*InstantiationAst,
+                                         EDiagnostic::ErrSemantic_EffectNotAllowed,
+                                         CUTF8String("Class `%s` cannot be instantiated in a <predicts> context; only structs can.",
+                                                     Class->AsCode().AsCString()));
+                        }
 
                         SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
                         AnalyzeArchetypeInstantiation(*InstantiationAst, Class, DataMemberIndex, ExprCtx, ExprArgs);
@@ -19472,6 +19503,12 @@ private:
             RequiredEffects |= EffectSets::NoRollback;
         }
         RequireEffects(MacroCallAst, RequiredEffects, ExprCtx.AllowedEffects, "'spawn' macro");
+        if (IsUserPredictsContext(ExprCtx.AllowedEffects))
+        {
+            AppendGlitch(MacroCallAst,
+                         EDiagnostic::ErrSemantic_EffectNotAllowed,
+                         "'spawn' is not allowed in a <predicts> context.");
+        }
         TSRef<CExprSpawn> ResultAst = TSRef<CExprSpawn>::New();
         CScope* Scope;
         if (VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(_Context._Package->_UploadedAtFNVersion))
@@ -21169,7 +21206,7 @@ private:
                     const CTypeBase* DataType =
                         SemanticTypeUtils::RemovePointer(&DataDefAst->_DataMember->GetType()->GetNormalType(),
                                                          ETypePolarity::Positive);
-                    if (!DataType->CanBePredictsVarDataType())
+                    if (!DataType->CanBePredictsVarDataType(*DataDefAst->_DataMember))
                     {
                         AppendGlitch(*DataDefAst,
                                      EDiagnostic::ErrSemantic_Unimplemented,

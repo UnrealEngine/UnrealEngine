@@ -94,7 +94,7 @@ public:
     virtual bool IsExplicitlyCastable() const override { return false; }
     virtual bool IsExplicitlyConcrete() const override { return false; }
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
-    virtual bool CanBePredictsVarDataType() const override { return false; }
+    virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override { return false; }
     virtual const CDefinition* Definition() const override { return this; }
 
     bool IsOpen() const { return GetOpenness() == EUnionOpenness::Open; }
