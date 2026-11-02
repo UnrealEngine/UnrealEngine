@@ -297,6 +297,9 @@ private:
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UCascadeConvEmitterContext>> EmitterNameToConversionContextMap;
 
+	// Each Cascade emitter name to the Niagara name it converted to, so lookups by Cascade name resolve after renames.
+	TMap<FName, FName> CascadeToEmitterName;
+
 	// User.* parameters gathered from parameter distributions during conversion, added to the system in Finalize.
 	TMap<FName, FCascadeConvUserParam> CollectedUserParams;
 

@@ -451,6 +451,12 @@ FName UNiagaraEditApiLightweight::CreateLightweightEmitter(UNiagaraSystem* Syste
 		OutError = TEXT("System is null.");
 		return NAME_None;
 	}
+	FText NameError;
+	if (!RequestedName.IsNone() && !UE::Niagara::AssetOperations::ValidateEmitterName(RequestedName, NameError))
+	{
+		OutError = NameError.ToString();
+		return NAME_None;
+	}
 	const FGuid AddedEmitterHandleId = UE::Niagara::AssetOperations::AddStatelessEmitter(*System, RequestedName);
 	const FNiagaraEmitterHandle* AddedHandle = FindHandle(*System, AddedEmitterHandleId);
 	if (!AddedHandle)
@@ -473,6 +479,12 @@ FName UNiagaraEditApiLightweight::CopyEmitterHandle(UNiagaraSystem* SourceSystem
 	if (!FindHandle(*SourceSystem, SourceEmitterHandleId))
 	{
 		OutError = FString::Printf(TEXT("No emitter handle %s on '%s'."), *SourceEmitterHandleId.ToString(), *SourceSystem->GetPathName());
+		return NAME_None;
+	}
+	FText NameError;
+	if (!RequestedName.IsNone() && !UE::Niagara::AssetOperations::ValidateEmitterName(RequestedName, NameError))
+	{
+		OutError = NameError.ToString();
 		return NAME_None;
 	}
 	const FGuid NewEmitterHandleId = UE::Niagara::AssetOperations::CopyEmitterHandle(*SourceSystem, SourceEmitterHandleId, *TargetSystem, RequestedName);

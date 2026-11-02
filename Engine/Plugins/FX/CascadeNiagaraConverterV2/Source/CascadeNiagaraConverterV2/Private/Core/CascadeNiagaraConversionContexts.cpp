@@ -58,6 +58,21 @@ namespace CascadeConv
 	}
 }
 
+namespace CascadeNiagaraConversionContextsPrivate
+{
+	/** A Cascade name Niagara reserves (e.g. "System") would leave the emitter on its template name, so suffix it instead. */
+	FName MakeAllowedEmitterName(FName RequestedName)
+	{
+		const FName AllowedName = FNiagaraEditorUtilities::MakeAllowedEmitterName(RequestedName);
+		if (AllowedName != RequestedName)
+		{
+			UE_LOGF(LogFXConverterV2, Warning, "Cascade emitter \"%ls\" can't keep its name in Niagara; converting it as \"%ls\".", *RequestedName.ToString(), *AllowedName.ToString());
+		}
+		return AllowedName;
+	}
+}
+
+
 void UCascadeConvSystemContext::RegisterUserParameter(const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> DefaultData)
 {
 	const FName Key(*UserName);
@@ -941,16 +956,20 @@ UCascadeConvEmitterContext* UCascadeConvSystemContext::AddEmptyEmitter(FString N
 
 UCascadeConvEmitterContext* UCascadeConvSystemContext::AddTemplateEmitter(FString NewEmitterNameString, FString Template)
 {
-	FName NewEmitterName = FNiagaraEditorUtilities::GetUniqueObjectName(System, UNiagaraEmitter::StaticClass(), NewEmitterNameString);
+	using namespace CascadeNiagaraConversionContextsPrivate;
+
+	const FName RequestedName = FNiagaraEditorUtilities::GetUniqueObjectName(System, UNiagaraEmitter::StaticClass(), NewEmitterNameString);
 	UNiagaraEmitter* NewEmitter = CastChecked<UNiagaraEmitter>(StaticLoadObject(UNiagaraEmitter::StaticClass(), nullptr, *Template));
 
 	const TSharedPtr<FNiagaraEmitterHandleViewModel>& NewEmitterHandleViewModel = SystemViewModel->AddEmitter(*NewEmitter, NewEmitter->GetExposedVersion().VersionGuid);
-	NewEmitterHandleViewModel->SetName(NewEmitterName);
-	NewEmitterName = NewEmitterHandleViewModel->GetName();
+	NewEmitterHandleViewModel->SetName(MakeAllowedEmitterName(RequestedName));
+	const FName NewEmitterName = NewEmitterHandleViewModel->GetName();
 
 	UCascadeConvEmitterContext* EmitterConversionContext = NewObject<UCascadeConvEmitterContext>();
 	EmitterConversionContext->Init(NewEmitterHandleViewModel->GetEmitterHandle()->GetInstance(), NewEmitterHandleViewModel);
 	EmitterNameToConversionContextMap.Add(NewEmitterName, EmitterConversionContext);
+	// Event sources look emitters up by their Cascade name; the first emitter keeps a duplicated one.
+	CascadeToEmitterName.FindOrAdd(FName(*NewEmitterNameString), NewEmitterName);
 	return EmitterConversionContext;
 }
 
@@ -962,8 +981,10 @@ UNiagaraStatelessEmitter* UCascadeConvSystemContext::AddStatelessEmitter(FString
 		return nullptr;
 	}
 
-	NewEmitterHandleViewModel->SetName(FName(NewEmitterNameString));
+	NewEmitterHandleViewModel->SetName(CascadeNiagaraConversionContextsPrivate::MakeAllowedEmitterName(FName(NewEmitterNameString)));
 	NewEmitterHandleViewModel->SetIsEnabled(bEnabled, /*bRequestRecompile*/ false);
+	// Registered so a source naming this emitter resolves to it (no stateful context) rather than another emitter's Niagara name.
+	CascadeToEmitterName.FindOrAdd(FName(NewEmitterNameString), NewEmitterHandleViewModel->GetName());
 
 	FNiagaraEmitterHandle* EmitterHandle = NewEmitterHandleViewModel->GetEmitterHandle();
 	UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle ? EmitterHandle->GetStatelessEmitter() : nullptr;
@@ -1051,6 +1072,8 @@ void UCascadeConvSystemContext::Finalize()
 
 UCascadeConvEmitterContext* UCascadeConvSystemContext::FindEmitterConversionContextByName(const FName& EmitterName)
 {
-	TObjectPtr<UCascadeConvEmitterContext>* FoundContext = EmitterNameToConversionContextMap.Find(EmitterName);
+	// Callers pass Cascade names, and every converted emitter registers its own, so there is no fallback to Niagara names.
+	const FName* ConvertedName = CascadeToEmitterName.Find(EmitterName);
+	TObjectPtr<UCascadeConvEmitterContext>* FoundContext = ConvertedName ? EmitterNameToConversionContextMap.Find(*ConvertedName) : nullptr;
 	return FoundContext ? FoundContext->Get() : nullptr;
 }

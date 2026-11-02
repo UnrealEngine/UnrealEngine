@@ -181,6 +181,69 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		OnEmitterRenamed().Remove(RenameDelegateHandle);
 	});
 
+	It("Reserved namespaces and empty names are refused by every requested-name operation", [this]()
+	{
+		int32 NotificationCount = 0;
+		RenameDelegateHandle = OnEmitterRenamed().AddLambda([&NotificationCount](UNiagaraSystem&, FGuid) { ++NotificationCount; });
+		const int32 NumHandles = System->GetEmitterHandles().Num();
+		for (const TCHAR* Refused : {TEXT("Particles"), TEXT("particles"), TEXT("System"), TEXT("Emitter"), TEXT("User"), TEXT("StackContext"), TEXT(""), TEXT("   ")})
+		{
+			FText Reason;
+			TestFalse(FString::Printf(TEXT("'%s' fails validation"), Refused), ValidateEmitterName(FName(Refused), Reason));
+			TestFalse(FString::Printf(TEXT("'%s' gives a reason"), Refused), Reason.IsEmpty());
+			TestFalse(FString::Printf(TEXT("'%s' rename is refused"), Refused), RenameEmitter(*System, EmitterId, FName(Refused)));
+		}
+		TestFalse(TEXT("Lightweight add refuses a reserved name"), AddStatelessEmitter(*System, TEXT("Particles")).IsValid());
+		TestFalse(TEXT("Copy refuses a reserved name"), CopyEmitterHandle(*System, EmitterId, *System, TEXT("System")).IsValid());
+		TestEqual(TEXT("Refused renames keep the name"), System->GetEmitterHandle(0).GetName(), OriginalName);
+		TestEqual(TEXT("Refused adds add nothing"), System->GetEmitterHandles().Num(), NumHandles);
+		TestEqual(TEXT("No undo entry for refused names"), Transactions->GetQueueLength(), 0);
+		TestEqual(TEXT("No event for refused names"), NotificationCount, 0);
+		OnEmitterRenamed().Remove(RenameDelegateHandle);
+
+		FText Reason;
+		TestTrue(TEXT("A name containing a namespace word is allowed"), ValidateEmitterName(TEXT("ParticlesTrail"), Reason));
+		TestTrue(TEXT("Lightweight add with no name still uses its default"), AddStatelessEmitter(*System, NAME_None).IsValid());
+	});
+
+	It("Names picked for the caller are never reserved", [this]()
+	{
+		FText Reason;
+		TestEqual(TEXT("Allowed names are kept"), MakeAllowedEmitterName(TEXT("Dots")), FName(TEXT("Dots")));
+		TestEqual(TEXT("Reserved names are suffixed"), MakeAllowedEmitterName(TEXT("System")), FName(TEXT("System_Emitter")));
+		TestTrue(TEXT("An empty name gets an allowed default"), ValidateEmitterName(MakeAllowedEmitterName(NAME_None), Reason));
+		TestTrue(TEXT("A maximum-length blank name gets an allowed default"), ValidateEmitterName(MakeAllowedEmitterName(FName(*FString::ChrN(NAME_SIZE - 1, TEXT(' ')))), Reason));
+
+		System->GetEmitterHandles()[0].SetName(TEXT("System"), *System);
+		const FGuid CopiedId = CopyEmitterHandle(*System, EmitterId, *System, NAME_None);
+		const FNiagaraEmitterHandle* Copied = System->GetEmitterHandles().FindByPredicate([&CopiedId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == CopiedId; });
+		TestTrue(TEXT("Copying a legacy reserved name without a request picks an allowed name"), Copied != nullptr && ValidateEmitterName(Copied->GetName(), Reason));
+
+		TStrongObjectPtr<UNiagaraEmitter> ReservedAsset(DuplicateObject<UNiagaraEmitter>(Emitter.Get(), GetTransientPackage(), TEXT("Particles")));
+		const FGuid AddedId = AddEmitter(*System, *ReservedAsset, ReservedAsset->GetExposedVersion().VersionGuid);
+		const FNiagaraEmitterHandle* Added = System->GetEmitterHandles().FindByPredicate([&AddedId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == AddedId; });
+		TestTrue(TEXT("Adding an emitter asset with a reserved name picks an allowed name"), Added != nullptr && ValidateEmitterName(Added->GetName(), Reason));
+
+		const FGuid LightweightId = AddStatelessEmitter(*System, NAME_None);
+		const FNiagaraEmitterHandle* Lightweight = System->GetEmitterHandles().FindByPredicate([&LightweightId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == LightweightId; });
+		TestTrue(TEXT("A default lightweight name is allowed"), Lightweight != nullptr && ValidateEmitterName(Lightweight->GetName(), Reason));
+	});
+
+	It("The editor's name check uses the shared rule", [this]()
+	{
+		TSharedRef<FNiagaraEmitterHandleViewModel> Handle = CreateView(*System);
+		FText Message;
+		TestFalse(TEXT("UI refuses System, which its old list allowed"), Handle->VerifyNameTextChanged(FText::FromString(TEXT("System")), Message));
+		TestFalse(TEXT("UI refuses an empty name"), Handle->VerifyNameTextChanged(FText::GetEmpty(), Message));
+		TestTrue(TEXT("UI accepts an ordinary name"), Handle->VerifyNameTextChanged(FText::FromString(TEXT("Dots")), Message));
+		TestFalse(TEXT("UI refuses text too long for a name without making one"), Handle->VerifyNameTextChanged(FText::FromString(FString::ChrN(NAME_SIZE, TEXT('a'))), Message));
+		TestFalse(TEXT("Over-long text gives a reason"), Message.IsEmpty());
+
+		System->GetEmitterHandles()[0].SetName(TEXT("System"), *System);
+		TestTrue(TEXT("UI accepts committing a legacy reserved name unchanged"), Handle->VerifyNameTextChanged(FText::FromString(TEXT("System")), Message));
+		TestTrue(TEXT("UI still allows renaming away from it"), Handle->VerifyNameTextChanged(FText::FromString(TEXT("Dots")), Message));
+	});
+
 	It("Native sanitization still notifies when the setter is invoked", [this]()
 	{
 		TSharedRef<FNiagaraEmitterHandleViewModel> Handle = CreateView(*System);

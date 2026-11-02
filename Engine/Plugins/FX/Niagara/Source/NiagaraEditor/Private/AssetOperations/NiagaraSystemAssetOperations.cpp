@@ -5,6 +5,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Math/Vector.h"
 #include "NiagaraCommon.h"
+#include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
@@ -63,7 +64,7 @@ namespace Private
 		{
 			ExistingNames.Add(Handle.GetName());
 		}
-		FName UniqueName = FNiagaraUtilities::GetUniqueName(BaseName, ExistingNames);
+		FName UniqueName = FNiagaraUtilities::GetUniqueName(MakeAllowedEmitterName(BaseName), ExistingNames);
 		while (FindObjectFast<UObject>(&System, UniqueName))
 		{
 			UniqueName.SetNumber(UniqueName.GetNumber() + 1);
@@ -124,7 +125,7 @@ FGuid AddEmitter(UNiagaraSystem& System, UNiagaraEmitter& Emitter, FGuid Emitter
 		// FNiagaraUtilities::GetUniqueName will produce a unique emitter name (i.e. Empty -> Empty001 -> Empty002, etc)
 		// but it will not produce a unique number so if that UObject is already taken by another object type we need to find a unique number
 		// The number is not important to the stack / emitter name as it's not displayed but is important to avoid colliding between UNiagaraEmitter and UNiagaraStatelessEmitter types
-		FName EmitterName = FNiagaraUtilities::GetUniqueName(Emitter.GetFName(), EmitterHandleNames);
+		FName EmitterName = FNiagaraUtilities::GetUniqueName(MakeAllowedEmitterName(Emitter.GetFName()), EmitterHandleNames);
 		while (FindObjectFast<UObject>(&System, EmitterName))
 		{
 			EmitterName.SetNumber(EmitterName.GetNumber() + 1);
@@ -176,6 +177,74 @@ void DeleteEmitters(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds,
 	FinishEmitterListChange(System);
 }
 
+bool ValidateEmitterName(FName Name, FText& OutError)
+{
+	const FString NameString = Name.ToString();
+	if (Name.IsNone() || NameString.TrimStartAndEnd().IsEmpty())
+	{
+		OutError = LOCTEXT("EmitterNameEmpty", "Emitter names can't be empty.");
+		return false;
+	}
+
+	static const FName ReservedNamespaces[] =
+	{
+		FNiagaraConstants::ArrayNamespace,
+		FName(PARAM_MAP_RAPID_ITERATION_BASE_STR),
+		FNiagaraConstants::DataInstanceNamespace,
+		FNiagaraConstants::EmitterNamespace,
+		FNiagaraConstants::EngineNamespace,
+		FNiagaraConstants::InitialNamespace,
+		FNiagaraConstants::LocalNamespace,
+		FNiagaraConstants::ModuleNamespace,
+		FNiagaraConstants::OutputNamespace,
+		FNiagaraConstants::OwnerNamespace,
+		FNiagaraConstants::ParameterCollectionNamespace,
+		FNiagaraConstants::ParticleAttributeNamespace,
+		FNiagaraConstants::PreviousNamespace,
+		FNiagaraConstants::SharedNamespace,
+		FNiagaraConstants::StackContextNamespace,
+		FNiagaraConstants::StaticSwitchNamespace,
+		FNiagaraConstants::SystemNamespace,
+		FNiagaraConstants::TransientNamespace,
+		FNiagaraConstants::UserNamespace
+	};
+	// The handle stores the sanitized name, so check that form too.
+	const FName SanitizedName(*FNiagaraUtilities::SanitizeNameForObjectsAndPackages(NameString));
+	for (const FName ReservedNamespace : ReservedNamespaces)
+	{
+		if (Name == ReservedNamespace || SanitizedName == ReservedNamespace)
+		{
+			OutError = FText::Format(LOCTEXT("EmitterNameReserved", "\"{0}\" is a reserved parameter namespace; an emitter's own parameters are named after the emitter, so it can't use this name."), FText::FromName(Name));
+			return false;
+		}
+	}
+
+	OutError = FText::GetEmpty();
+	return true;
+}
+
+bool ValidateEmitterNameString(const FString& Name, FText& OutError)
+{
+	if (Name.Len() >= NAME_SIZE)
+	{
+		OutError = FText::Format(LOCTEXT("EmitterNameTooLong", "Emitter names must be shorter than {0} characters."), FText::AsNumber(NAME_SIZE));
+		return false;
+	}
+	return ValidateEmitterName(FName(*Name), OutError);
+}
+
+FName MakeAllowedEmitterName(FName BaseName)
+{
+	FText Unused;
+	if (ValidateEmitterName(BaseName, Unused))
+	{
+		return BaseName;
+	}
+	const FString BaseString = BaseName.IsNone() ? FString() : BaseName.ToString().TrimStartAndEnd();
+	const FString Suffix(TEXT("_Emitter"));
+	return BaseString.IsEmpty() ? FName(TEXT("NewEmitter")) : FName(*(BaseString.Left(NAME_SIZE - 1 - Suffix.Len()) + Suffix));
+}
+
 bool SetEmitterEnabled(UNiagaraSystem& System, const FGuid& EmitterHandleId, bool bEnabled, bool bRequestRecompile, bool bShouldTransact)
 {
 	for (FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
@@ -198,6 +267,12 @@ bool SetEmitterEnabled(UNiagaraSystem& System, const FGuid& EmitterHandleId, boo
 
 bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName NewName, bool bShouldTransact)
 {
+	FText NameError;
+	if (!ValidateEmitterName(NewName, NameError))
+	{
+		return false;
+	}
+
 	for (FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
 	{
 		if (EmitterHandle.GetId() == EmitterHandleId)
@@ -218,6 +293,12 @@ bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName N
 
 FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bShouldTransact)
 {
+	FText NameError;
+	if (!RequestedName.IsNone() && !ValidateEmitterName(RequestedName, NameError))
+	{
+		return FGuid();
+	}
+
 	// Kill all system instances before modifying the emitter handle list to prevent accessing deleted data.
 	FNiagaraEditorUtilities::KillSystemInstances(System);
 
@@ -252,7 +333,8 @@ FGuid AddStatelessEmitter(UNiagaraSystem& System, FName RequestedName, bool bSho
 FGuid CopyEmitterHandle(UNiagaraSystem& SourceSystem, const FGuid& SourceEmitterHandleId, UNiagaraSystem& TargetSystem, FName RequestedName, bool bShouldTransact, bool bFinishListChange)
 {
 	const FNiagaraEmitterHandle* FoundHandle = Private::FindHandle(SourceSystem, SourceEmitterHandleId);
-	if (FoundHandle == nullptr)
+	FText NameError;
+	if (FoundHandle == nullptr || (!RequestedName.IsNone() && !ValidateEmitterName(RequestedName, NameError)))
 	{
 		return FGuid();
 	}

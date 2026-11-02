@@ -14,7 +14,6 @@
 #include "NiagaraScriptSource.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraScriptOutputCollectionViewModel.h"
-#include "Algo/Find.h"
 #include "ViewModels/Stack/NiagaraStackRoot.h"
 #include "ViewModels/Stack/NiagaraStackRenderItemGroup.h"
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
@@ -269,30 +268,9 @@ void FNiagaraEmitterHandleViewModel::OnNameTextComitted(const FText& InText, ETe
 
 bool FNiagaraEmitterHandleViewModel::VerifyNameTextChanged(const FText& NewText, FText& OutErrorMessage)
 {
-	static const FString ReservedNames[] =
-	{
-		TEXT("Particles"),
-		TEXT("Local"),
-		TEXT("Engine"),
-		TEXT("Transient"),
-		TEXT("User"),
-		TEXT("Emitter"),
-		TEXT("Module"),
-		TEXT("NPC")
-	};
-
-	FString NewString = NewText.ToString();
-	if (NewText.IsEmptyOrWhitespace())
-	{
-		OutErrorMessage = NSLOCTEXT("NiagaraEmitterEditor", "NiagaraInputNameEmptyWarn", "Cannot have empty name!");
-		return false;
-	}
-	else if (Algo::Find(ReservedNames, NewString) != nullptr)
-	{
-		OutErrorMessage = FText::Format(NSLOCTEXT("NiagaraEmitterEditor", "NiagaraInputNameReservedWarn", "Cannot use reserved name \"{0}\"!"), NewText);
-		return false;
-	}
-	return true;
+	// Committing an unchanged name is a no-op, even for a name that predates the reserved-name rule.
+	const FString NewName = NewText.ToString();
+	return NewName.Equals(GetName().ToString(), ESearchCase::CaseSensitive) || UE::Niagara::AssetOperations::ValidateEmitterNameString(NewName, OutErrorMessage);
 }
 
 bool FNiagaraEmitterHandleViewModel::GetIsEnabled() const

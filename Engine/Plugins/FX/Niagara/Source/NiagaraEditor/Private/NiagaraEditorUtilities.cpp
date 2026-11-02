@@ -3307,6 +3307,11 @@ void FNiagaraEditorUtilities::InfoWithToastAndLog(FText InfoMessage, float Toast
 	UE_LOGF(LogNiagaraEditor, Log, "%ls", *InfoMessage.ToString());
 }
 
+FName FNiagaraEditorUtilities::MakeAllowedEmitterName(FName BaseName)
+{
+	return UE::Niagara::AssetOperations::MakeAllowedEmitterName(BaseName);
+}
+
 FName FNiagaraEditorUtilities::GetUniqueObjectName(UObject* Outer, UClass* ObjectClass, const FString& CandidateName)
 {
 	if (StaticFindObject(ObjectClass, Outer, *CandidateName) == nullptr)
