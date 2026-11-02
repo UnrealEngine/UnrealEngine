@@ -40,6 +40,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTSROutlineParameters, )
 	SHADER_PARAMETER(float, MovingSilhouetteThreshold)
 	SHADER_PARAMETER(float, RotationErrorMultiplier)
 	SHADER_PARAMETER(float, SlopeMultiplier)
+	SHADER_PARAMETER(int32, Quality)
+	SHADER_PARAMETER(int32, SlopeSource)
+	SHADER_PARAMETER(float, InvWeightClampingPixelSpeed)
+	SHADER_PARAMETER(float, HistoryHisteresis)
 	SHADER_PARAMETER(int32, bValidPrevDepth)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTexture)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PrevDepthHistoryTexture)
@@ -64,6 +68,12 @@ FRDGTextureRef CreateOutlineSideOutput(FRDGBuilder& GraphBuilder, FIntPoint Exte
 /** r.TSR.Outline.MovingSilhouetteThreshold. */
 float GetTSROutlineMovingSilhouetteThreshold();
 
+/** r.TSR.Outline.Quality: 0 = outline history at rendering resolution, 1 = at the TSR color history resolution. */
+int32 GetTSROutlineQuality();
+
+/** r.TSR.Outline.SlopeSource: 0 = depth taps in DecimateHistory, 1 = slope written by DilateVelocity. */
+int32 GetTSROutlineSlopeSource();
+
 float GetTSROutlineHistorySampleCount();
 float GetTSROutlineVelocityWeightClampingSampleCount();
 
@@ -72,6 +82,7 @@ void SetupTSROutlineParameters(
 	const FOutlineMaterialConstants& Constants,
 	float ColorHistorySampleCount,
 	float ColorHistoryHisteresis,
+	float InvWeightClampingPixelSpeed,
 	bool bValidPrevDepth,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef PrevDepthHistoryTexture,

@@ -32,6 +32,7 @@ uint ReprojectionVectorOutputIndex;
 #if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
 uint ThinGeometryTextureIndex;
 #endif
+int OutlineSlopeTextureIndex;
 
 Texture2D<float> SceneDepthTexture;
 Texture2D<float4> SceneVelocityTexture;
@@ -172,6 +173,7 @@ void DilateVelocityCS(
 	bool bDisableAnimationAA;
 	bool bHasReprojectionOffset;
 	tsr_half ReprojectionEdge;
+	uint OutlineEncodedSlope;
 	BRANCH
 	if (bReprojectionField)
 	{
@@ -181,6 +183,12 @@ void DilateVelocityCS(
 		ISOLATE
 		{
 			FetchDepthVelocity3x3(SceneDepthTexture, SceneVelocityTexture, InputPixelPos, /* out */ DevizeZNeighborhood, /* out */ VelocityNeighborhood);
+			OutlineEncodedSlope = 0;
+			BRANCH
+			if (OutlineSlopeTextureIndex >= 0)
+			{
+				OutlineEncodedSlope = OutlineEncodeDepthSlope(AccessNeighborhoodCenter(DevizeZNeighborhood), OutlineDepthSlope(DevizeZNeighborhood));
+			}
 		}
 
 		// Convert velocities to pixel velocities to take down register pressure.
@@ -274,6 +282,12 @@ void DilateVelocityCS(
 		ISOLATE
 		{
 			FetchDepth3x3(SceneDepthTexture, InputPixelPos, /* out */ DevizeZNeighborhood);
+			OutlineEncodedSlope = 0;
+			BRANCH
+			if (OutlineSlopeTextureIndex >= 0)
+			{
+				OutlineEncodedSlope = OutlineEncodeDepthSlope(AccessNeighborhoodCenter(DevizeZNeighborhood), OutlineDepthSlope(DevizeZNeighborhood));
+			}
 		}
 		
 		tsr_short2 ReprojectionOffset;
@@ -388,6 +402,12 @@ void DilateVelocityCS(
 
 		R8Output[uint3(OutputPixelPos, 0)] = uint(round(ReprojectionEdge * 127.0)) | select(bHasReprojectionOffset, 0x80u, 0x00u);
 		R8Output[uint3(OutputPixelPos, 1)] = EncodedDeviceZError;
+
+		BRANCH
+		if (OutlineSlopeTextureIndex >= 0)
+		{
+			R8Output[uint3(OutputPixelPos, uint(OutlineSlopeTextureIndex))] = OutlineEncodedSlope;
+		}
 
         #if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
 		    R8Output[uint3(OutputPixelPos, ThinGeometryTextureIndex)] = EncodedReprojectionBoundary & 0x0fu;

@@ -47,6 +47,7 @@ float OutputToHistoryResolutionFractionSquare;
 float FlickeringFramePeriod;
 float ExposureOffsetFactor;
 uint bOutlineVisualize;
+uint bOutlineInputHistory;
 float OutlineMovingSilhouetteThreshold;
 float OutlineFocusFadeRadius;
 
@@ -69,6 +70,8 @@ Texture2D<tsr_half4_resource> MoireHistoryTexture;
 Texture2D<tsr_ushort_resource> AntiAliasMaskTexture;
 Texture2D<tsr_half4_resource> HistoryMetadataTexture;
 Texture2DArray<tsr_half2_resource> HistoryOutlineTexture;
+Texture2DArray<tsr_half2_resource> OutlineAccumulatedTexture;
+Texture2DArray<tsr_half_resource> OutlineAccumulatedValidityTexture;
 Texture2DArray<tsr_half_resource> HistoryOutlineValidityTexture;
 Texture2D<uint>      OutlineInputTexture;
 Texture2DArray<tsr_half_resource> PrevHistoryOutlineValidityTexture;
@@ -262,7 +265,9 @@ tsr_half3 DisplayOutlineHistory(FContext Ctx)
 	}
 	float2 HistoryUV = ApplyScreenTransform(Ctx.ScreenPos, ScreenPosToHistoryUV);
 	HistoryUV = fastClamp(HistoryUV, HistoryInfo_UVViewportBilinearMin, HistoryInfo_UVViewportBilinearMax);
-	tsr_half M = tsr_half(HistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(HistoryUV, 0.0), 0).x);
+	tsr_half M = bOutlineInputHistory != 0
+		? tsr_half(OutlineAccumulatedTexture[uint3(uint2(Ctx.InputPixelPos - tsr_short2(InputInfo_ViewportMin)), 0)].x)
+		: tsr_half(HistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(HistoryUV, 0.0), 0).x);
 	if (OutlineFocusFadeRadius > 0.0)
 	{
 		float SceneDepth = ConvertFromDeviceZ(OutlineDepthTexture[uint3(uint2(Ctx.InputPixelPos), 0)]);
@@ -305,8 +310,12 @@ tsr_half3 DisplayOutlineValidityFlip(FContext Ctx)
 	}
 	float2 HistoryUV = ApplyScreenTransform(Ctx.ScreenPos, ScreenPosToHistoryUV);
 	HistoryUV = fastClamp(HistoryUV, HistoryInfo_UVViewportBilinearMin, HistoryInfo_UVViewportBilinearMax);
-	tsr_half CurrentM = tsr_half(HistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(HistoryUV, 0.0), 0).x);
-	tsr_half Validity = tsr_half(HistoryOutlineValidityTexture.SampleLevel(GlobalBilinearClampedSampler, float3(HistoryUV, 0.0), 0).x);
+	tsr_half CurrentM = bOutlineInputHistory != 0
+		? tsr_half(OutlineAccumulatedTexture[uint3(uint2(Ctx.InputPixelPos - tsr_short2(InputInfo_ViewportMin)), 0)].x)
+		: tsr_half(HistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(HistoryUV, 0.0), 0).x);
+	tsr_half Validity = bOutlineInputHistory != 0
+		? tsr_half(OutlineAccumulatedValidityTexture[uint3(uint2(Ctx.InputPixelPos - tsr_short2(InputInfo_ViewportMin)), 0)].x)
+		: tsr_half(HistoryOutlineValidityTexture.SampleLevel(GlobalBilinearClampedSampler, float3(HistoryUV, 0.0), 0).x);
 	FReprojectionFieldSample Reprojection = SampleReprojectionField(Ctx);
 	float2 PrevHistoryUV = ApplyScreenTransform(Reprojection.PrevScreenPos, ScreenPosToPrevHistoryBufferUV);
 	PrevHistoryUV = fastClamp(PrevHistoryUV, PrevHistoryInfo_UVViewportBilinearMin, PrevHistoryInfo_UVViewportBilinearMax);

@@ -64,6 +64,9 @@ Texture2D<tsr_half4_resource> ReprojectedHistoryMoireTexture;
 #if CONFIG_OUTLINE
 Texture2D<tsr_half4_resource> DecimateMaskTexture;
 Texture2D<uint> OutlineInputTexture;
+Texture2D<tsr_half2_resource> OutlineReprojectedTexture;
+RWTexture2DArray<tsr_half2_resource> HistoryOutlineInputOutput;
+RWTexture2DArray<tsr_half_resource> HistoryOutlineInputValidityOutput;
 #else
 Texture2D<tsr_half2_resource> DecimateMaskTexture;
 #endif
@@ -883,6 +886,26 @@ void RejectShadingCS(
 		{
 			OutlineRejectionMask = OutlineComputeHistoryFlags(ComputePixelPos(), InputUncertainty, bHasPixelAnimation);
 		}
+
+		tsr_half2 OutlinePrevMC[SIMD_SIZE];
+		tsr_half2 OutlinePrevValiditySpeed[SIMD_SIZE];
+		UNROLL_N(SIMD_SIZE)
+		for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+		{
+			OutlinePrevMC[ElementIndex] = tsr_half2(1.0, 0.0);
+			OutlinePrevValiditySpeed[ElementIndex] = tsr_half2(0.0, 0.0);
+		}
+		BRANCH
+		if (Outline_Quality == 0)
+		{
+			tsr_tensor_short2 OutlineOutputPixelPos;
+			UNROLL_N(SIMD_SIZE)
+			for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+			{
+				OutlineOutputPixelPos.SetElement(ElementIndex, ComputeElementOutputPixelPos(ElementIndex));
+			}
+			OutlineFetchReprojected(OutlineOutputPixelPos, /* out */ OutlinePrevMC, /* out */ OutlinePrevValiditySpeed);
+		}
 	#endif
 
 	// Output data.
@@ -935,6 +958,33 @@ void RejectShadingCS(
 		}
 	}
 	
+	#if CONFIG_OUTLINE
+		BRANCH
+		if (Outline_Quality == 0)
+		PLATFORM_SPECIFIC_ISOLATE
+		{
+			tsr_tensor_half OutlineValidity;
+			bool bOutlineTileHasLine;
+			tsr_tensor_half2 OutlineAccumulated = OutlineAccumulateInputHistory(ComputePixelPos(), OutlineRejectionMask, OutlinePrevMC, OutlinePrevValiditySpeed, /* out */ OutlineValidity, /* out */ bOutlineTileHasLine);
+
+			UNROLL_N(SIMD_SIZE)
+			for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+			{
+				const tsr_short2 OutputPixelPos = ComputeElementOutputPixelPos(ElementIndex);
+				const tsr_short2 OutputHistoryPixelPos = OutputPixelPos - tsr_short2(InputInfo_ViewportMin);
+				uint Random = Rand3DPCG16(int3(OutputPixelPos, View.StateFrameIndexMod8)).y;
+				tsr_half E = tsr_half(Rand16ToFloat(Random));
+				// Clean tiles keep the (1, 0) DecimateHistory wrote in place.
+				BRANCH
+				if (bOutlineTileHasLine)
+				{
+					HistoryOutlineInputOutput[tsr_short3(OutputHistoryPixelPos, 0)] = OutlineQuantize8(OutlineAccumulated.GetElement(ElementIndex), E);
+				}
+				HistoryOutlineInputValidityOutput[tsr_short3(OutputHistoryPixelPos, 0)] = OutlineValidity.GetElement(ElementIndex);
+			}
+		}
+	#endif
+
 	#if DEBUG_OUTPUT
 	{
 		// Mark the top left corner of the tile for debugging purposes.

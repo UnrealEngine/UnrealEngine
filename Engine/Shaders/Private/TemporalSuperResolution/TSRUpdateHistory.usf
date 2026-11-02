@@ -102,6 +102,7 @@
 #define TILE_SIZE 8
 
 #define CONFIG_OUTLINE (DIM_OUTLINE)
+#define CONFIG_OUTLINE_INPUT_HISTORY (DIM_OUTLINE >= 2)
 #define OUTLINE_UPDATE_HISTORY 1
 // The outline flags travel as one packed tsr_ushort2 (HistoryRejection.a bits plus the ring-follow bit below).
 #define OUTLINE_FLAG_RING_FOLLOWS 0x80
@@ -166,6 +167,7 @@ float WeightClampingPixelSpeedAmplitude;
 	Texture2DArray<tsr_half_resource> PrevHistoryOutlineValidityTexture;
 	RWTexture2DArray<tsr_half2_resource> HistoryOutlineOutput;
 	RWTexture2DArray<tsr_half_resource> HistoryOutlineValidityOutput;
+	Texture2DArray<tsr_half2_resource> OutlineAccumulatedTexture;
 #endif
 float InvWeightClampingPixelSpeed;
 float InputToHistoryFactor;
@@ -1056,7 +1058,7 @@ void UpdateHistoryCS(
 
 					RawHighFrequency[i][PixelId] = tsr_halfC(BilinearSampleColorHistory(PrevHistoryColorTexture, float3(SampleUV, FrameIndex)));
 					RawMetadata[i][PixelId]      = tsr_halfM(PrevHistoryMetadataTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, FrameIndex), 0));
-					#if CONFIG_OUTLINE
+					#if CONFIG_OUTLINE && !CONFIG_OUTLINE_INPUT_HISTORY
 					{
 						tsr_half2 RawOutlineMC = tsr_half2(PrevHistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, 0.0), 0).xy);
 						tsr_half RawOutlineValidity = tsr_half(PrevHistoryOutlineValidityTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, 0.0), 0).x);
@@ -1144,7 +1146,11 @@ void UpdateHistoryCS(
 			#else
 				PrevHistoryValidity = AccumulateMetadata[0];
 			#endif
-			#if CONFIG_OUTLINE
+			#if CONFIG_OUTLINE_INPUT_HISTORY
+				PrevOutlineValidity = tsr_half(0.0);
+				PrevOutlineM = tsr_half(1.0);
+				PrevOutlineC = tsr_half(0.0);
+			#elif CONFIG_OUTLINE
 				PrevOutlineValidity = AccumulateOutline[0];
 				PrevOutlineM = AccumulateOutline[1];
 				PrevOutlineC = AccumulateOutline[2];
@@ -1174,9 +1180,30 @@ void UpdateHistoryCS(
 		tsr_half2x2 OutlineInputKO;
 		tsr_half2 OutlineKernelInputToHistoryFactor;
 
+		#if CONFIG_OUTLINE_INPUT_HISTORY
+			// Position of the output pixel on the unjittered input grid.
+			float2x2 OutlineInputPPCo = InputPPCo - dpv_interleave_mono_registers(InputJitter);
+			tsr_short2x2 OutlineInputPixelPos = ClampPixelOffset(
+				tsr_short2x2(OutlineInputPPCo),
+				InputPixelPosMin, InputPixelPosMax);
+			tsr_half2x2 OutlineInputKOUnjittered = tsr_half2x2(OutlineInputPPCo - (floor(OutlineInputPPCo) + 0.5));
+		#endif
+
 		// First vote: no line near the kernel and a clean reprojected history.
 		{
-			bool2 bOutlinePixelClean = and(and(PrevOutlineM > tsr_half(254.5 / 255.0), PrevOutlineC < tsr_half(0.5 / 255.0)), !OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_LINE_NEAR));
+			#if CONFIG_OUTLINE_INPUT_HISTORY
+				tsr_half2x2 AccumulatedCenter;
+				UNROLL_N(DPV_PIXEL_PER_LANE)
+				for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
+				{
+					tsr_half2 MC = tsr_half2(OutlineAccumulatedTexture[uint3(uint2(dpv_access_pixel(OutlineInputPixelPos, PixelId) - tsr_short2(InputInfo_ViewportMin)), 0)].xy);
+					AccumulatedCenter[0][PixelId] = MC.x;
+					AccumulatedCenter[1][PixelId] = MC.y;
+				}
+				bool2 bOutlinePixelClean = and(and(AccumulatedCenter[0] > tsr_half(254.5 / 255.0), AccumulatedCenter[1] < tsr_half(0.5 / 255.0)), !OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_LINE_NEAR));
+			#else
+				bool2 bOutlinePixelClean = and(and(PrevOutlineM > tsr_half(254.5 / 255.0), PrevOutlineC < tsr_half(0.5 / 255.0)), !OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_LINE_NEAR));
+			#endif
 			bOutlineWaveHasLine = OutlineWaveAny(!all(bOutlinePixelClean));
 		}
 	#endif
@@ -1265,7 +1292,10 @@ void UpdateHistoryCS(
 				tsr_half2 KernelInputToHistoryAlignmentFactor = lerp(tsr_half(1.0).xx, tsr_half(InputToHistoryFactor), KernelInputToHistoryLerp);
 			
 				InputPixelAlignement = ComputeSampleWeigth(KernelInputToHistoryAlignmentFactor, dInputKO, /* MinimalContribution = */ float(0.0));
-				#if CONFIG_OUTLINE
+				#if CONFIG_OUTLINE_INPUT_HISTORY
+					OutlineInputKO = OutlineInputKOUnjittered;
+					OutlineKernelInputToHistoryFactor = KernelInputToHistoryFactor;
+				#elif CONFIG_OUTLINE
 					OutlineInputKO = dInputKO;
 					OutlineKernelInputToHistoryFactor = KernelInputToHistoryFactor;
 				#endif
@@ -1274,7 +1304,10 @@ void UpdateHistoryCS(
 				PrevWeight = min(select(CurrentWeight > tsr_half(0.0), CurrentWeight, CoarseCurrentContribution) * ComputePrevWeightMultiplier(MinRejectionBlendFactor), ClampedPrevHistoryValidity);
 				PrevWeight = min(PrevWeight, MaxWeight - CurrentWeight);	
 
-				#if CONFIG_OUTLINE
+				#if CONFIG_OUTLINE_INPUT_HISTORY
+				OutlineCurrentWeight = tsr_half(0.0);
+				OutlinePrevWeight = tsr_half(0.0);
+				#elif CONFIG_OUTLINE
 				{
 					const tsr_half2 K = tsr_half(Outline_SampleCountMultiplier).xx;
 					const bool2 bOutlineHistoryValid = OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_VALID);
@@ -1292,6 +1325,168 @@ void UpdateHistoryCS(
 				}
 				#endif
 			}
+
+			#if CONFIG_OUTLINE && !CONFIG_OUTLINE_INPUT_HISTORY
+			tsr_short2x2 OutlineInputPixelPos = InputPixelPos;
+
+			// Second vote on the side output taps (display resolution history only).
+			BRANCH
+			if (bOutlineWaveHasLine)
+			PLATFORM_SPECIFIC_ISOLATE
+			{
+				{
+					bool2 bOutlinePixelClean = and(PrevOutlineM > tsr_half(254.5 / 255.0), PrevOutlineC < tsr_half(0.5 / 255.0));
+					UNROLL_N(CONFIG_SAMPLES_COUNT)
+					for (uint SampleId = 0; SampleId < CONFIG_SAMPLES_COUNT; SampleId++)
+					{
+						tsr_short2x2 InputSamplePixelPos;
+						tsr_half2x2 InputPixelOffset;
+						bool2 bIsDuplicatedSample;
+						bool2 bIsDisabledSample;
+						ComputeInputKernelSamplePosition(
+							OutlineInputPixelPos, OutlineInputKO, SampleId,
+							InputPixelPosMin, InputPixelPosMax,
+							/* out */ InputSamplePixelPos,
+							/* out */ InputPixelOffset,
+							/* out */ bIsDuplicatedSample,
+							/* out */ bIsDisabledSample);
+						uint RawOutlineInput[DPV_PIXEL_PER_LANE];
+						UNROLL_N(DPV_PIXEL_PER_LANE)
+						for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
+						{
+							RawOutlineInput[PixelId] = OutlineInputTexture[dpv_access_pixel(InputSamplePixelPos, PixelId)];
+						}
+						bOutlinePixelClean = and(bOutlinePixelClean, OutlineIsPackedEmpty(dpv_interleave_registers_array(RawOutlineInput)));
+					}
+					bOutlineWaveHasLine = OutlineWaveAny(!all(bOutlinePixelClean));
+				}
+			}
+			#endif
+
+			#if CONFIG_OUTLINE
+			BRANCH
+			if (bOutlineWaveHasLine)
+			PLATFORM_SPECIFIC_ISOLATE
+			{
+				tsr_half2 FilteredOutlineWeight = tsr_half(0.0);
+				tsr_half2x2 OutlineMCCenter;
+				tsr_half2x2 OutlineInputMinMC;
+				tsr_half2x2 OutlineInputMaxMC;
+				bool2 bOutlineResponsive;
+				FilteredOutlineM = tsr_half(0.0);
+				FilteredOutlineC = tsr_half(0.0);
+
+				UNROLL_N(CONFIG_SAMPLES_COUNT)
+				for (uint SampleId = 0; SampleId < CONFIG_SAMPLES_COUNT; SampleId++)
+				{
+					tsr_short2x2 InputSamplePixelPos;
+					tsr_half2x2 InputPixelOffset;
+					bool2 bIsDuplicatedSample;
+					bool2 bIsDisabledSample;
+					ComputeInputKernelSamplePosition(
+						OutlineInputPixelPos, OutlineInputKO, SampleId,
+						InputPixelPosMin, InputPixelPosMax,
+						/* out */ InputSamplePixelPos,
+						/* out */ InputPixelOffset,
+						/* out */ bIsDuplicatedSample,
+						/* out */ bIsDisabledSample);
+
+					tsr_half2x2 dPP = InputPixelOffset - OutlineInputKO;
+					tsr_half2 SampleSpatialWeight = ComputeSampleWeigth(OutlineKernelInputToHistoryFactor, dPP, /* MinimalContribution = */ float(0.005));
+					SampleSpatialWeight = select(bIsDuplicatedSample, tsr_half(0.0), SampleSpatialWeight);
+
+					tsr_halfC RawInputColor[DPV_PIXEL_PER_LANE];
+					UNROLL_N(DPV_PIXEL_PER_LANE)
+					for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
+					{
+						RawInputColor[PixelId] = tsr_halfC(InputSceneColorTexture[dpv_access_pixel(InputSamplePixelPos, PixelId)]);
+					}
+					tsr_halfCx2 InputColor = dpv_force_interleave_registers_array(RawInputColor);
+
+					#if CONFIG_OUTLINE_INPUT_HISTORY
+						// The accumulated (m, c) already carry the opaque share and the responsive clamp.
+						tsr_half2x2 OutlineMC;
+						UNROLL_N(DPV_PIXEL_PER_LANE)
+						for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
+						{
+							tsr_short2 TapPixelPos = dpv_access_pixel(InputSamplePixelPos, PixelId);
+							tsr_half2 MC = tsr_half2(OutlineAccumulatedTexture[uint3(uint2(TapPixelPos - tsr_short2(InputInfo_ViewportMin)), 0)].xy);
+							OutlineMC[0][PixelId] = MC.x;
+							OutlineMC[1][PixelId] = MC.y;
+						}
+						const bool2 bTapResponsive = false;
+					#else
+					uint RawOutlineInput[DPV_PIXEL_PER_LANE];
+					UNROLL_N(DPV_PIXEL_PER_LANE)
+					for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
+					{
+						RawOutlineInput[PixelId] = OutlineInputTexture[dpv_access_pixel(InputSamplePixelPos, PixelId)];
+					}
+
+					// Opaque share of the tap under the after-DOF translucency.
+					tsr_half2 OutlineShare = tsr_half(1.0);
+					BRANCH
+					if (bOutlineTranslucency)
+					{
+						tsr_half3 RawTranslucency[DPV_PIXEL_PER_LANE];
+						UNROLL_N(DPV_PIXEL_PER_LANE)
+						for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
+						{
+							float2 TranslucencyUV = fastClamp(ApplyScreenTransform(float2(dpv_access_pixel(InputSamplePixelPos, PixelId)), OutlineInputPixelPosToTranslucencyUV), OutlineTranslucencyUVMin, OutlineTranslucencyUVMax);
+							RawTranslucency[PixelId] = tsr_half3(OutlineTranslucencyTexture.SampleLevel(GlobalBilinearClampedSampler, TranslucencyUV, 0).rgb);
+						}
+						OutlineShare = OutlineOpaqueShare(InputColor, dpv_interleave_registers_array(RawTranslucency));
+					}
+
+					bool2 bTapResponsive;
+					tsr_half2x2 OutlineMC = OutlineAttenuate(OutlineUnpackInput(dpv_interleave_registers_array(RawOutlineInput), /* out */ bTapResponsive), OutlineShare);
+					#endif
+					tsr_half2 OutlineWeight = SampleSpatialWeight * OutlineToneWeight(OutlineMC[0], OutlineMC[1], InputColor);
+					FilteredOutlineM      += OutlineWeight * OutlineMC[0];
+					FilteredOutlineC      += OutlineWeight * OutlineMC[1];
+					FilteredOutlineWeight += OutlineWeight;
+
+					if (SampleId == 0)
+					{
+						bOutlineResponsive = bTapResponsive;
+						OutlineMCCenter = OutlineMC;
+						OutlineInputMinMC = OutlineMC;
+						OutlineInputMaxMC = OutlineMC;
+					}
+					else
+					{
+						tsr_half2x2 OutlineBoxSample;
+						OutlineBoxSample[0] = select(bIsDisabledSample, OutlineMCCenter[0], OutlineMC[0]);
+						OutlineBoxSample[1] = select(bIsDisabledSample, OutlineMCCenter[1], OutlineMC[1]);
+						OutlineInputMinMC = min(OutlineInputMinMC, OutlineBoxSample);
+						OutlineInputMaxMC = max(OutlineInputMaxMC, OutlineBoxSample);
+					}
+				}
+
+				tsr_half2 InvOutlineWeight = rcp(max(FilteredOutlineWeight, SmallestNormalNumber));
+				FilteredOutlineM *= InvOutlineWeight;
+				FilteredOutlineC *= InvOutlineWeight;
+
+				#if CONFIG_OUTLINE_INPUT_HISTORY
+					OutlineStability = tsr_half(0.0);
+				#else
+				// Responsive: the history is clamped to the current frame's taps.
+				bOutlineResponsive = or(bOutlineResponsive, OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_RESPONSIVE));
+				// Lines next to a depth silhouette keep the full history.
+				bool2 bClampToInput = and(bOutlineResponsive, !OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_SILHOUETTE));
+				PrevOutlineM = select(bClampToInput, fastClamp(PrevOutlineM, OutlineInputMinMC[0], OutlineInputMaxMC[0]), PrevOutlineM);
+				PrevOutlineC = select(bClampToInput, fastClamp(PrevOutlineC, OutlineInputMinMC[1], OutlineInputMaxMC[1]), PrevOutlineC);
+				OutlineStability = tsr_half2(abs(FilteredOutlineM - PrevOutlineM) * tsr_half2(SafeRcp(float2(max(FilteredOutlineM, PrevOutlineM)))));
+				#endif
+			}
+			else
+			{
+				// Clean wave: the history is written as (1, 0) below; nothing here is read.
+				FilteredOutlineM = tsr_half(1.0);
+				FilteredOutlineC = tsr_half(0.0);
+				OutlineStability = tsr_half(0.0);
+			}
+			#endif
 
 			UNROLL_N(CONFIG_SAMPLES_COUNT)
 			for (uint SampleId = 0; SampleId < CONFIG_SAMPLES_COUNT; SampleId++)
@@ -1369,141 +1564,6 @@ void UpdateHistoryCS(
 			#endif
 		}
 		#endif
-
-		#if CONFIG_OUTLINE
-		BRANCH
-		if (bOutlineWaveHasLine)
-		PLATFORM_SPECIFIC_ISOLATE
-		{
-			// Second vote on the packed taps themselves.
-			{
-				bool2 bOutlinePixelClean = and(PrevOutlineM > tsr_half(254.5 / 255.0), PrevOutlineC < tsr_half(0.5 / 255.0));
-				UNROLL_N(CONFIG_SAMPLES_COUNT)
-				for (uint SampleId = 0; SampleId < CONFIG_SAMPLES_COUNT; SampleId++)
-				{
-					tsr_short2x2 InputSamplePixelPos;
-					tsr_half2x2 InputPixelOffset;
-					bool2 bIsDuplicatedSample;
-					bool2 bIsDisabledSample;
-					ComputeInputKernelSamplePosition(
-						InputPixelPos, OutlineInputKO, SampleId,
-						InputPixelPosMin, InputPixelPosMax,
-						/* out */ InputSamplePixelPos,
-						/* out */ InputPixelOffset,
-						/* out */ bIsDuplicatedSample,
-						/* out */ bIsDisabledSample);
-					uint RawOutlineInput[DPV_PIXEL_PER_LANE];
-					UNROLL_N(DPV_PIXEL_PER_LANE)
-					for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
-					{
-						RawOutlineInput[PixelId] = OutlineInputTexture[dpv_access_pixel(InputSamplePixelPos, PixelId)];
-					}
-					bOutlinePixelClean = and(bOutlinePixelClean, OutlineIsPackedEmpty(dpv_interleave_registers_array(RawOutlineInput)));
-				}
-				bOutlineWaveHasLine = OutlineWaveAny(!all(bOutlinePixelClean));
-			}
-		}
-
-		BRANCH
-		if (bOutlineWaveHasLine)
-		PLATFORM_SPECIFIC_ISOLATE
-		{
-			tsr_half2 FilteredOutlineWeight = tsr_half(0.0);
-			tsr_half2x2 OutlineMCCenter;
-			tsr_half2x2 OutlineInputMinMC;
-			tsr_half2x2 OutlineInputMaxMC;
-			bool2 bOutlineResponsive;
-			FilteredOutlineM = tsr_half(0.0);
-			FilteredOutlineC = tsr_half(0.0);
-
-			UNROLL_N(CONFIG_SAMPLES_COUNT)
-			for (uint SampleId = 0; SampleId < CONFIG_SAMPLES_COUNT; SampleId++)
-			{
-				tsr_short2x2 InputSamplePixelPos;
-				tsr_half2x2 InputPixelOffset;
-				bool2 bIsDuplicatedSample;
-				bool2 bIsDisabledSample;
-				ComputeInputKernelSamplePosition(
-					InputPixelPos, OutlineInputKO, SampleId,
-					InputPixelPosMin, InputPixelPosMax,
-					/* out */ InputSamplePixelPos,
-					/* out */ InputPixelOffset,
-					/* out */ bIsDuplicatedSample,
-					/* out */ bIsDisabledSample);
-
-				tsr_half2x2 dPP = InputPixelOffset - OutlineInputKO;
-				tsr_half2 SampleSpatialWeight = ComputeSampleWeigth(OutlineKernelInputToHistoryFactor, dPP, /* MinimalContribution = */ float(0.005));
-				SampleSpatialWeight = select(bIsDuplicatedSample, tsr_half(0.0), SampleSpatialWeight);
-
-				uint RawOutlineInput[DPV_PIXEL_PER_LANE];
-				tsr_halfC RawInputColor[DPV_PIXEL_PER_LANE];
-				UNROLL_N(DPV_PIXEL_PER_LANE)
-				for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
-				{
-					RawOutlineInput[PixelId] = OutlineInputTexture[dpv_access_pixel(InputSamplePixelPos, PixelId)];
-					RawInputColor[PixelId] = tsr_halfC(InputSceneColorTexture[dpv_access_pixel(InputSamplePixelPos, PixelId)]);
-				}
-				tsr_halfCx2 InputColor = dpv_force_interleave_registers_array(RawInputColor);
-
-				// Opaque share of the tap under the after-DOF translucency.
-				tsr_half2 OutlineShare = tsr_half(1.0);
-				BRANCH
-				if (bOutlineTranslucency)
-				{
-					tsr_half3 RawTranslucency[DPV_PIXEL_PER_LANE];
-					UNROLL_N(DPV_PIXEL_PER_LANE)
-					for (uint PixelId = 0; PixelId < DPV_PIXEL_PER_LANE; PixelId++)
-					{
-						float2 TranslucencyUV = fastClamp(ApplyScreenTransform(float2(dpv_access_pixel(InputSamplePixelPos, PixelId)), OutlineInputPixelPosToTranslucencyUV), OutlineTranslucencyUVMin, OutlineTranslucencyUVMax);
-						RawTranslucency[PixelId] = tsr_half3(OutlineTranslucencyTexture.SampleLevel(GlobalBilinearClampedSampler, TranslucencyUV, 0).rgb);
-					}
-					OutlineShare = OutlineOpaqueShare(InputColor, dpv_interleave_registers_array(RawTranslucency));
-				}
-
-				bool2 bTapResponsive;
-				tsr_half2x2 OutlineMC = OutlineAttenuate(OutlineUnpackInput(dpv_interleave_registers_array(RawOutlineInput), /* out */ bTapResponsive), OutlineShare);
-				tsr_half2 OutlineWeight = SampleSpatialWeight * OutlineToneWeight(OutlineMC[0], OutlineMC[1], InputColor);
-				FilteredOutlineM      += OutlineWeight * OutlineMC[0];
-				FilteredOutlineC      += OutlineWeight * OutlineMC[1];
-				FilteredOutlineWeight += OutlineWeight;
-
-				if (SampleId == 0)
-				{
-					bOutlineResponsive = bTapResponsive;
-					OutlineMCCenter = OutlineMC;
-					OutlineInputMinMC = OutlineMC;
-					OutlineInputMaxMC = OutlineMC;
-				}
-				else
-				{
-					tsr_half2x2 OutlineBoxSample;
-					OutlineBoxSample[0] = select(bIsDisabledSample, OutlineMCCenter[0], OutlineMC[0]);
-					OutlineBoxSample[1] = select(bIsDisabledSample, OutlineMCCenter[1], OutlineMC[1]);
-					OutlineInputMinMC = min(OutlineInputMinMC, OutlineBoxSample);
-					OutlineInputMaxMC = max(OutlineInputMaxMC, OutlineBoxSample);
-				}
-			}
-
-			tsr_half2 InvOutlineWeight = rcp(max(FilteredOutlineWeight, SmallestNormalNumber));
-			FilteredOutlineM *= InvOutlineWeight;
-			FilteredOutlineC *= InvOutlineWeight;
-
-			// Responsive: the history is clamped to the current frame's taps.
-			bOutlineResponsive = or(bOutlineResponsive, OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_RESPONSIVE));
-			// Lines next to a depth silhouette keep the full history.
-			bool2 bClampToInput = and(bOutlineResponsive, !OUTLINE_BIT(OutlineBits, OUTLINE_REJECTION_SILHOUETTE));
-			PrevOutlineM = select(bClampToInput, fastClamp(PrevOutlineM, OutlineInputMinMC[0], OutlineInputMaxMC[0]), PrevOutlineM);
-			PrevOutlineC = select(bClampToInput, fastClamp(PrevOutlineC, OutlineInputMinMC[1], OutlineInputMaxMC[1]), PrevOutlineC);
-			OutlineStability = tsr_half2(abs(FilteredOutlineM - PrevOutlineM) * tsr_half2(SafeRcp(float2(max(FilteredOutlineM, PrevOutlineM)))));
-		}
-		else
-		{
-			// Clean wave: the history is written as (1, 0) below; nothing here is read.
-			FilteredOutlineM = tsr_half(1.0);
-			FilteredOutlineC = tsr_half(0.0);
-			OutlineStability = tsr_half(0.0);
-		}
-		#endif
 	}
 		
 	// Contribute current frame input into the predictor for next frame.
@@ -1546,7 +1606,12 @@ void UpdateHistoryCS(
 
 		tsr_half2 OutputValidity = CurrentWeight + PrevWeight;
 
-		#if CONFIG_OUTLINE
+		#if CONFIG_OUTLINE_INPUT_HISTORY
+		FinalOutlineM = FilteredOutlineM;
+		FinalOutlineC = FilteredOutlineC;
+		FinalOutlineValidity = tsr_half(0.0);
+		#endif
+		#if CONFIG_OUTLINE && !CONFIG_OUTLINE_INPUT_HISTORY
 		{
 			const tsr_half2 K = tsr_half(Outline_SampleCountMultiplier).xx;
 
@@ -1700,7 +1765,7 @@ void UpdateHistoryCS(
 			{
 				HistoryColorOutput[tsr_short3(dpv_lo(LocalHistoryPixelPos), HistoryArrayIndices_HighFrequency)] = dpv_lo(FinalHighFrequencyColor);
 				HistoryMetadataOutput[tsr_short3(dpv_lo(LocalHistoryPixelPos), 0)]  = dpv_lo(FinalMetadata);
-				#if CONFIG_OUTLINE
+				#if CONFIG_OUTLINE && !CONFIG_OUTLINE_INPUT_HISTORY
 					HistoryOutlineOutput[tsr_short3(dpv_lo(LocalHistoryPixelPos), 0)] = dpv_lo(FinalOutlineMC);
 					HistoryOutlineValidityOutput[tsr_short3(dpv_lo(LocalHistoryPixelPos), 0)] = dpv_lo(FinalOutlineValidity);
 				#endif
@@ -1711,7 +1776,7 @@ void UpdateHistoryCS(
 			{
 				HistoryColorOutput[tsr_short3(dpv_hi(LocalHistoryPixelPos), HistoryArrayIndices_HighFrequency)] = dpv_hi(FinalHighFrequencyColor);
 				HistoryMetadataOutput[tsr_short3(dpv_hi(LocalHistoryPixelPos), 0)] = dpv_hi(FinalMetadata);
-				#if CONFIG_OUTLINE
+				#if CONFIG_OUTLINE && !CONFIG_OUTLINE_INPUT_HISTORY
 					HistoryOutlineOutput[tsr_short3(dpv_hi(LocalHistoryPixelPos), 0)] = dpv_hi(FinalOutlineMC);
 					HistoryOutlineValidityOutput[tsr_short3(dpv_hi(LocalHistoryPixelPos), 0)] = dpv_hi(FinalOutlineValidity);
 				#endif

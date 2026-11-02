@@ -21,6 +21,20 @@ TAutoConsoleVariable<int32> CVarTSROutline(
 	TEXT(" 1: on."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarTSROutlineQuality(
+	TEXT("r.TSR.Outline.Quality"), 1,
+	TEXT("Quality of the TSR outline.\n")
+	TEXT(" 0: the outline history is kept at rendering resolution; lines are about one input pixel wide, cheaper at high upscale ratios;\n")
+	TEXT(" 1: the outline history is kept at the resolution of the TSR color history; sharpest lines (default)."),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarTSROutlineSlopeSource(
+	TEXT("r.TSR.Outline.SlopeSource"), 1,
+	TEXT("Where the depth slope of the outline geometric validation comes from.\n")
+	TEXT(" 0: four scene depth taps in DecimateHistory;\n")
+	TEXT(" 1: 8-bit slope written by DilateVelocity from the 3x3 it already loads (default)."),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<float> CVarTSROutlineHistorySampleCount(
 	TEXT("r.TSR.Outline.HistorySampleCount"), 16.0f,
 	TEXT("Samples the outline history accumulates per output pixel on static content (color: r.TSR.History.SampleCount).\n")
@@ -187,6 +201,16 @@ float GetTSROutlineMovingSilhouetteThreshold()
 	return CVarTSROutlineMovingSilhouetteThreshold.GetValueOnRenderThread();
 }
 
+int32 GetTSROutlineQuality()
+{
+	return CVarTSROutlineQuality.GetValueOnRenderThread() != 0 ? 1 : 0;
+}
+
+int32 GetTSROutlineSlopeSource()
+{
+	return CVarTSROutlineSlopeSource.GetValueOnRenderThread() != 0 ? 1 : 0;
+}
+
 float GetTSROutlineHistorySampleCount()
 {
 	return CVarTSROutlineHistorySampleCount.GetValueOnRenderThread();
@@ -202,6 +226,7 @@ void SetupTSROutlineParameters(
 	const FOutlineMaterialConstants& Constants,
 	float ColorHistorySampleCount,
 	float ColorHistoryHisteresis,
+	float InvWeightClampingPixelSpeed,
 	bool bValidPrevDepth,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef PrevDepthHistoryTexture,
@@ -221,6 +246,10 @@ void SetupTSROutlineParameters(
 	OutParameters.MovingSilhouetteThreshold = CVarTSROutlineMovingSilhouetteThreshold.GetValueOnRenderThread();
 	OutParameters.RotationErrorMultiplier = FMath::Max(CVarTSROutlineRotationErrorMultiplier.GetValueOnRenderThread(), 0.0f);
 	OutParameters.SlopeMultiplier = FMath::Max(CVarTSROutlineSlopeTolerance.GetValueOnRenderThread(), 0.0f);
+	OutParameters.Quality = GetTSROutlineQuality();
+	OutParameters.SlopeSource = GetTSROutlineSlopeSource();
+	OutParameters.InvWeightClampingPixelSpeed = InvWeightClampingPixelSpeed;
+	OutParameters.HistoryHisteresis = ColorHistoryHisteresis;
 	OutParameters.bValidPrevDepth = bValidPrevDepth ? 1 : 0;
 	OutParameters.SceneDepthTexture = SceneDepthTexture;
 	OutParameters.PrevDepthHistoryTexture = PrevDepthHistoryTexture;

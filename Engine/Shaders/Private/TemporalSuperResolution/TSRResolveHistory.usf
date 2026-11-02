@@ -47,6 +47,7 @@
 #define KERNEL_SIZE 4
 
 #define CONFIG_OUTLINE (DIM_OUTLINE)
+#define CONFIG_OUTLINE_INPUT_HISTORY (DIM_OUTLINE == 2)
 #define OUTLINE_RESOLVE_HISTORY 1
 
 #define CONFIG_CLAMP 1
@@ -145,6 +146,10 @@ RWTexture2D<tsr_halfC_resource> SceneColorOutputMip1;
 #if CONFIG_OUTLINE
 	Texture2DArray<tsr_half2_resource> HistoryOutlineTexture;
 	Texture2DArray<float> OutlineDepthTexture;
+	Texture2DArray<tsr_half2_resource> OutlineAccumulatedTexture;
+	FScreenTransform OutlineViewportUVToAccumulatedUV;
+	float2 OutlineAccumulatedUVMin;
+	float2 OutlineAccumulatedUVMax;
 #endif
 
 #include "TSROutline.ush"
@@ -185,7 +190,11 @@ void ResolveHistoryCS(
 			Colors.SetElement(SimdIndex, tsr_halfC(UpdateHistoryOutputTexture[PixelPos]));
 			#if CONFIG_OUTLINE
 			{
-				tsr_half2 MC = tsr_half2(HistoryOutlineTexture[uint3(uint2(PixelPos), 0)].xy);
+				#if CONFIG_OUTLINE_INPUT_HISTORY
+					tsr_half2 MC = OutlineSampleAccumulatedAtHistoryUV((float2(PixelPos) + 0.5) * HistoryInfo_ExtentInverse);
+				#else
+					tsr_half2 MC = tsr_half2(HistoryOutlineTexture[uint3(uint2(PixelPos), 0)].xy);
+				#endif
 				tsr_half OutlineWeight = OutlineToneWeight(MC.x, MC.y, Colors.GetElement(SimdIndex));
 				OutlineLDR.SetElement(SimdIndex, tsr_half3(MC * OutlineWeight, OutlineWeight));
 			}
@@ -396,7 +405,11 @@ void ResolveHistoryCS(
 				ColorWeight += (kernelWeight * SampleHdrWeight);
 				#if CONFIG_OUTLINE
 				{
-					tsr_half2 MC = tsr_half2(HistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, 0.0), 0).xy);
+					#if CONFIG_OUTLINE_INPUT_HISTORY
+						tsr_half2 MC = OutlineSampleAccumulatedAtHistoryUV(SampleUV);
+					#else
+						tsr_half2 MC = tsr_half2(HistoryOutlineTexture.SampleLevel(GlobalBilinearClampedSampler, float3(SampleUV, 0.0), 0).xy);
+					#endif
 					tsr_half OutlineWeight = kernelWeight * OutlineToneWeight(MC.x, MC.y, SampleColor);
 					OutlineMCW += tsr_half3(MC * OutlineWeight, OutlineWeight);
 				}

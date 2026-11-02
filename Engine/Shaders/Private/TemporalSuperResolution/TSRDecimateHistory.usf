@@ -83,6 +83,12 @@ RWTexture2D<tsr_half2_resource> DecimateMaskOutput;
 
 #if CONFIG_OUTLINE
 	RWTexture2DArray<float> DepthHistoryOutput;
+	Texture2DArray<tsr_half2_resource> PrevHistoryOutlineInputTexture;
+	Texture2DArray<tsr_half_resource> PrevHistoryOutlineInputValidityTexture;
+	RWTexture2DArray<tsr_half2_resource> HistoryOutlineInputOutput;
+	RWTexture2D<tsr_half2_resource> OutlineReprojectedOutput;
+	Texture2D<uint> OutlineSlopeTexture;
+	Texture2D<uint> OutlineInputTexture;
 #endif
 
 #include "TSROutline.ush"
@@ -296,6 +302,7 @@ void DecimateHistoryCS(
 	#if CONFIG_OUTLINE
 		float OutlineMaxDeltaV = 0.0;
 		float OutlineObjectMotionPx = 0.0;
+		float OutlineClosestDeviceZ = 0.0;
 	#endif
 	ISOLATE
 	{
@@ -322,11 +329,14 @@ void DecimateHistoryCS(
 				#endif
 			#else
 				#if CONFIG_OUTLINE
-					float DeviceZAndPrevDeviceZ = ClosestDepthTexture[InputPixelPos].r;
+					float2 DeviceZAndPrevDeviceZ = ClosestDepthTexture[InputPixelPos];
 				#else
 					float DeviceZAndPrevDeviceZ = ClosestDepthTexture[InputPixelPos];
 				#endif
 				DeviceZ = 0.0;
+			#endif
+			#if CONFIG_OUTLINE
+				OutlineClosestDeviceZ = abs(DeviceZAndPrevDeviceZ.g);
 			#endif
 			
 			bHasReprojectionOffset = (EncodedDilateMask & 0x80u) != 0u;
@@ -512,33 +522,62 @@ void DecimateHistoryCS(
 		select(bIsResurrectionOffScreen, tsr_ushort(0x10), tsr_ushort(0x0));
 
 	#if CONFIG_OUTLINE
+	ISOLATE
 	{
 		tsr_ushort2 InputPixelPos = (
 			Map8x8Tile2x2Lane(GroupThreadIndex) +
 			(tsr_ushort2(InputInfo_ViewportMin) + tsr_ushort2(GroupId) * tsr_ushort2(TILE_SIZE, TILE_SIZE)));
 
 		float2 ScreenPos = ApplyScreenTransform(float2(InputPixelPos), InputPixelPosToScreenPos);
-		float2 ScreenVelocity = DecodeReprojectionVector(GeometryEncodedReprojectionVector);
-		float ClosestDeviceZ = abs(ClosestDepthTexture[InputPixelPos].g);
+		#if CONFIG_MANUAL_LDS_SPILL
+			float2 ScreenVelocity = DecodeReprojectionVector(SharedArray0[GroupThreadIndex]);
+		#else
+			float2 ScreenVelocity = DecodeReprojectionVector(GeometryEncodedReprojectionVector);
+		#endif
+		tsr_short2 OutlinePixelPos = InvalidateOutputPixelPos(InputPixelPos, InputInfo_ViewportMax);
 
-		bool bGeometryInvalid;
-		bool bDilationMark;
-		OutlineGeometricValidation(
-			InputPixelPos, ScreenPos, ScreenVelocity, PrevDeviceZ, ClosestDeviceZ, DeviceZError,
-			bIsOffScreen, bIsParallaxDisocclusion,
-			/* out */ bGeometryInvalid,
-			/* out */ bDilationMark);
+		float Z = Outline_SceneDepthTexture[InputPixelPos];
+		DepthHistoryOutput[uint3(uint2(OutlinePixelPos), 0)] = Z;
 
-		DecimateBitMask |=
-			select(bGeometryInvalid, tsr_ushort(OUTLINE_DECIMATE_INVALID), tsr_ushort(0x0)) |
-			select(bDilationMark,    tsr_ushort(OUTLINE_DECIMATE_MARK),    tsr_ushort(0x0));
-
+		// Vote: a line in the tile or its one pixel border, or a reprojected history that is not clean, runs the geometric tests for the tile.
+		bool bOutlineNeedsValidation = true;
+		BRANCH
+		if (Outline_Quality == 0)
 		{
+			tsr_half4 OutlineReprojected = OutlineReprojectInputHistory(InputPixelPos, ScreenVelocity, bIsOffScreen);
+			HistoryOutlineInputOutput[tsr_short3(OutlinePixelPos - tsr_short2(InputInfo_ViewportMin), 0)] = OutlineReprojected.xy;
+			OutlineReprojectedOutput[OutlinePixelPos] = OutlineReprojected.zw;
+
+			bool bPrevClean = OutlineReprojected.x > tsr_half(254.5 / 255.0) && OutlineReprojected.y < tsr_half(0.5 / 255.0);
+			uint2 TileOrigin = InputInfo_ViewportMin + GroupId * uint2(TILE_SIZE, TILE_SIZE);
+			// TODO: drop the side output reads so this pass no longer depends on the outline material pass; async compute would then overlap it again.
+			uint SideOwn = OutlineInputTexture[InputPixelPos];
+			uint SideBorder = OutlineInputTexture[OutlineTileBorderPixelPos(TileOrigin, min(GroupThreadIndex, 35u))];
+			bOutlineNeedsValidation = OutlineSideHasLine(SideOwn) || OutlineSideHasLine(SideBorder) || !bPrevClean;
+		}
+		const bool bOutlineTileHasLine = OutlineTileAny(bOutlineNeedsValidation, GroupThreadIndex);
+
+		bool bGeometryInvalid = false;
+		bool bDilationMark = false;
+		BRANCH
+		if (bOutlineTileHasLine)
+		{
+			float ClosestDeviceZ = OutlineClosestDeviceZ;
+			OutlineGeometricValidation(
+				InputPixelPos, ScreenPos, ScreenVelocity, PrevDeviceZ, ClosestDeviceZ, DeviceZError,
+				bIsOffScreen, bIsParallaxDisocclusion, Z,
+				/* out */ bGeometryInvalid,
+				/* out */ bDilationMark);
+
 			float4 PrevClip = mul(float4(ScreenPos, ClosestDeviceZ, 1.0), View.ClipToPrevClip);
 			float2 StaticPrevScreenPos = PrevClip.xy / PrevClip.w;
 			float2 ObjectMotion = ((ScreenPos - ScreenVelocity) - StaticPrevScreenPos) * (0.5 * InputInfo_ViewportSize);
 			OutlineObjectMotionPx = length(ObjectMotion);
 		}
+
+		DecimateBitMask |=
+			select(bGeometryInvalid, tsr_ushort(OUTLINE_DECIMATE_INVALID), tsr_ushort(0x0)) |
+			select(bDilationMark,    tsr_ushort(OUTLINE_DECIMATE_MARK),    tsr_ushort(0x0));
 	}
 	#endif
 

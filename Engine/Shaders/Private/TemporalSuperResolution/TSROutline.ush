@@ -13,6 +13,10 @@
 
 #include "../TSROutlinePacking.ush"
 
+#ifndef OUTLINE_USE_GATHER
+	#define OUTLINE_USE_GATHER 1
+#endif
+
 // Smallest normal number in a half, the counterpart of LargestNormalNumber.
 static const tsr_half SmallestNormalNumber = tsr_half(6.103515625e-5);
 
@@ -31,11 +35,16 @@ float Outline_MovingObjectPixels;
 float Outline_MovingSilhouetteThreshold;
 float Outline_RotationErrorMultiplier;
 float Outline_SlopeMultiplier;
+int Outline_Quality;
+int Outline_SlopeSource;
+float Outline_InvWeightClampingPixelSpeed;
+float Outline_HistoryHisteresis;
 int Outline_bValidPrevDepth;
 float2 Outline_PrevDepthInfo_ScreenPosToViewportScale;
 float2 Outline_PrevDepthInfo_ScreenPosToViewportBias;
 uint2 Outline_PrevDepthInfo_ViewportMin;
 uint2 Outline_PrevDepthInfo_ViewportMax;
+float2 Outline_PrevDepthInfo_ExtentInverse;
 Texture2D<float> Outline_SceneDepthTexture;
 Texture2DArray<float> Outline_PrevDepthHistoryTexture;
 
@@ -130,6 +139,55 @@ tsr_half2 OutlineQuantize8(tsr_half2 X, tsr_half E)
 	return floor(X * tsr_half(255.0) + E) * rcp(tsr_half(255.0));
 }
 
+/** (m, c) of one packed side output texel. */
+tsr_half2 OutlineUnpackTexel(uint Packed)
+{
+	return tsr_half2(tsr_half(Packed & OUTLINE_SIDE_M_MASK) * rcp(tsr_half(255.0)), tsr_half((Packed >> OUTLINE_SIDE_C_SHIFT) & OUTLINE_SIDE_C_MASK) * rcp(tsr_half(127.0)));
+}
+
+/** Previous history samples the (m, c) blend keeps at this pixel: validity x K under the velocity cap and the responsive cap. */
+tsr_half OutlineHistoryWeight(tsr_half Validity, bool bValid, bool bResponsive, tsr_half Speed, tsr_half CurrentWeight)
+{
+	const tsr_half K = tsr_half(Outline_SampleCountMultiplier);
+	tsr_half PrevWeight = bValid ? min(Validity * K, K - CurrentWeight) : tsr_half(0.0);
+	tsr_half MaxValidity = Outline_WeightClampingPixelSpeedAmplitude >= 0.0
+		? K - (K - (tsr_half(1.0) - tsr_half(Outline_WeightClampingPixelSpeedAmplitude))) * Speed
+		: K;
+	FLATTEN
+	if (Outline_ResponsiveSampleCount > 0.0)
+	{
+		PrevWeight = bResponsive ? min(PrevWeight, K * tsr_half(Outline_ResponsiveSampleCount) * tsr_half(Outline_HistoryHisteresis)) : PrevWeight;
+	}
+	return min(PrevWeight, MaxValidity);
+}
+
+/** Blend of the previous and current (m, c) with the composite luma tone weights. */
+tsr_half2 OutlineBlend(tsr_half2 Prev, tsr_half PrevWeight, tsr_half2 Current, tsr_half CurrentWeight, tsr_half3 S)
+{
+	float BlendPrev    = float(PrevWeight) * float(OutlineToneWeight(Prev.x, Prev.y, S));
+	float BlendCurrent = float(CurrentWeight) * float(OutlineToneWeight(Current.x, Current.y, S));
+	float TotalWeight = BlendPrev + BlendCurrent;
+	float CommonWeight = SafeRcp(TotalWeight);
+	tsr_half2 Blended = tsr_half2(float2(Prev) * (CommonWeight * BlendPrev) + float2(Current) * (CommonWeight * BlendCurrent));
+	return TotalWeight > 0.0 ? Blended : Current;
+}
+
+/** Tone weight from the scene luma pair (Luma4, luminance) instead of the color. */
+tsr_half OutlineToneWeightLuma(tsr_half M, tsr_half C, tsr_half2 YG)
+{
+	return HdrWeightY(M * YG.x + C * tsr_half(Outline_LineScaleMax) * OutlineDesaturateLuma4(YG.x, YG.y));
+}
+
+tsr_half2 OutlineBlendLuma(tsr_half2 Prev, tsr_half PrevWeight, tsr_half2 Current, tsr_half CurrentWeight, tsr_half2 YG)
+{
+	float BlendPrev    = float(PrevWeight) * float(OutlineToneWeightLuma(Prev.x, Prev.y, YG));
+	float BlendCurrent = float(CurrentWeight) * float(OutlineToneWeightLuma(Current.x, Current.y, YG));
+	float TotalWeight = BlendPrev + BlendCurrent;
+	float CommonWeight = SafeRcp(TotalWeight);
+	tsr_half2 Blended = tsr_half2(float2(Prev) * (CommonWeight * BlendPrev) + float2(Current) * (CommonWeight * BlendCurrent));
+	return TotalWeight > 0.0 ? Blended : Current;
+}
+
 
 //------------------------------------------------------- DECIMATE HISTORY
 
@@ -160,49 +218,172 @@ void OutlineGeometricValidation(
 	float DeviceZError,
 	bool bIsOffScreen,
 	bool bIsParallaxDisocclusion,
+	float Z,
 	out bool bGeometryInvalid,
 	out bool bDilationMark)
 {
 	int2 P = int2(InputPixelPos);
-	float Z = Outline_SceneDepthTexture[P];
 
 	float2 PrevViewportPos = Outline_PrevDepthInfo_ScreenPosToViewportScale * (ScreenPos - ScreenVelocity) + Outline_PrevDepthInfo_ScreenPosToViewportBias;
-	int2 P0 = int2(floor(PrevViewportPos - 0.5));
+
+	uint EncodedSlope = 0u;
+	BRANCH
+	if (Outline_SlopeSource != 0)
+	{
+		EncodedSlope = OutlineSlopeTexture[P];
+	}
 
 	float PrevDepth = 1.0;
 	BRANCH
 	if (Outline_bValidPrevDepth != 0)
 	{
-		UNROLL
-		for (int j = 0; j < 2; j++)
-		{
+		#if OUTLINE_USE_GATHER
+			// Min of the 2x2 footprint, clamped to the previous viewport.
+			int2 P0 = clamp(int2(floor(PrevViewportPos - 0.5)), int2(Outline_PrevDepthInfo_ViewportMin), int2(Outline_PrevDepthInfo_ViewportMax) - 2);
+			float2 PrevUV = (float2(P0) + 1.0) * Outline_PrevDepthInfo_ExtentInverse;
+			float4 PrevDepth4 = Outline_PrevDepthHistoryTexture.GatherRed(GlobalPointClampedSampler, float3(PrevUV, 0.0));
+			PrevDepth = min(min(PrevDepth4.x, PrevDepth4.y), min(PrevDepth4.z, PrevDepth4.w));
+		#else
+			int2 P0 = int2(floor(PrevViewportPos - 0.5));
 			UNROLL
-			for (int i = 0; i < 2; i++)
+			for (int j = 0; j < 2; j++)
 			{
-				int2 PrevPixelPos = clamp(P0 + int2(i, j), int2(Outline_PrevDepthInfo_ViewportMin), int2(Outline_PrevDepthInfo_ViewportMax) - 1);
-				PrevDepth = min(PrevDepth, Outline_PrevDepthHistoryTexture[uint3(uint2(PrevPixelPos), 0)]);
+				UNROLL
+				for (int i = 0; i < 2; i++)
+				{
+					int2 PrevPixelPos = clamp(P0 + int2(i, j), int2(Outline_PrevDepthInfo_ViewportMin), int2(Outline_PrevDepthInfo_ViewportMax) - 1);
+					PrevDepth = min(PrevDepth, Outline_PrevDepthHistoryTexture[uint3(uint2(PrevPixelPos), 0)]);
+				}
 			}
-		}
+		#endif
 	}
 
-	float ZRight = Outline_SceneDepthTexture[OutlineClampPixelPos(P + int2( 1, 0))];
-	float ZLeft  = Outline_SceneDepthTexture[OutlineClampPixelPos(P + int2(-1, 0))];
-	float ZDown  = Outline_SceneDepthTexture[OutlineClampPixelPos(P + int2( 0, 1))];
-	float ZUp    = Outline_SceneDepthTexture[OutlineClampPixelPos(P + int2( 0,-1))];
-	float SlopeX = min(abs(ZRight - Z), abs(Z - ZLeft));
-	float SlopeY = min(abs(ZDown - Z), abs(Z - ZUp));
+	float Slope;
+	BRANCH
+	if (Outline_SlopeSource != 0)
+	{
+		Slope = OutlineDecodeDepthSlope(Z, EncodedSlope);
+	}
+	else
+	{
+		float ZRight = Outline_SceneDepthTexture[OutlineClampPixelPos(P + int2( 1, 0))];
+		float ZLeft  = Outline_SceneDepthTexture[OutlineClampPixelPos(P + int2(-1, 0))];
+		float ZDown  = Outline_SceneDepthTexture[OutlineClampPixelPos(P + int2( 0, 1))];
+		float ZUp    = Outline_SceneDepthTexture[OutlineClampPixelPos(P + int2( 0,-1))];
+		float SlopeX = min(abs(ZRight - Z), abs(Z - ZLeft));
+		float SlopeY = min(abs(ZDown - Z), abs(Z - ZUp));
+		Slope = SlopeX + SlopeY;
+	}
 
 	float Tolerance = DeviceZError
 		+ Outline_RotationErrorMultiplier * ComputePixelDeviceZError(PrevDeviceZ)
-		+ Outline_SlopeMultiplier * (SlopeX + SlopeY);
+		+ Outline_SlopeMultiplier * Slope;
 
 	bool bRotation = (PrevDepth - PrevDeviceZ) > max(Tolerance, 2.0 * OutlineHalfUlp(PrevDeviceZ));
 
 	bGeometryInvalid = bIsOffScreen || bIsParallaxDisocclusion || bRotation || (Outline_bValidPrevDepth == 0);
 	bDilationMark = (ClosestDeviceZ - Z) > max(Tolerance, 2.0 * OutlineHalfUlp(ClosestDeviceZ));
+}
 
-	tsr_short2 OutputPixelPos = InvalidateOutputPixelPos(InputPixelPos, InputInfo_ViewportMax);
-	DepthHistoryOutput[uint3(uint2(OutputPixelPos), 0)] = Z;
+groupshared uint OutlineTileVote;
+bool OutlineTileAny(bool X, uint GroupThreadIndex)
+{
+	#if COMPILER_SUPPORTS_WAVE_VOTE
+		// One wave holds the whole 8x8 tile.
+		if (WaveGetLaneCount() >= TILE_SIZE * TILE_SIZE)
+		{
+			return WaveActiveAnyTrue(X);
+		}
+	#endif
+	if (GroupThreadIndex == 0u)
+	{
+		OutlineTileVote = 0u;
+	}
+	GroupMemoryBarrierWithGroupSync();
+	#if COMPILER_SUPPORTS_WAVE_VOTE
+		if (WaveActiveAnyTrue(X) && WaveIsFirstLane())
+		{
+			OutlineTileVote = 1u;
+		}
+	#else
+		if (X)
+		{
+			InterlockedOr(OutlineTileVote, 1u);
+		}
+	#endif
+	GroupMemoryBarrierWithGroupSync();
+	return OutlineTileVote != 0u;
+}
+
+/** Position of tile border texel BorderIndex (0 to 35): the one pixel ring around the 8x8 tile, top row, bottom row, left column, right column. */
+int2 OutlineTileBorderPixelPos(uint2 TileOrigin, uint BorderIndex)
+{
+	int2 Border;
+	if (BorderIndex < 10)
+	{
+		Border = int2(int(BorderIndex) - 1, -1);
+	}
+	else if (BorderIndex < 20)
+	{
+		Border = int2(int(BorderIndex) - 11, TILE_SIZE);
+	}
+	else if (BorderIndex < 28)
+	{
+		Border = int2(-1, int(BorderIndex) - 20);
+	}
+	else
+	{
+		Border = int2(TILE_SIZE, int(BorderIndex) - 28);
+	}
+	return clamp(int2(TileOrigin) + Border, InputPixelPosMin, InputPixelPosMax);
+}
+
+/** Whether a packed side output texel holds a line. */
+bool OutlineSideHasLine(uint Side)
+{
+	return (Side & OUTLINE_SIDE_LINE_MASK) != OUTLINE_SIDE_OUTPUT_CLEAR;
+}
+
+
+/** Previous input resolution (m, c) and validity at this pixel's previous position: (m, c, validity, saturate(speed / clamping speed)). */
+tsr_half4 OutlineReprojectInputHistory(tsr_ushort2 InputPixelPos, float2 ScreenVelocity, bool bIsOffScreen)
+{
+	float2 OutputScreenPos = ApplyScreenTransform(float2(InputPixelPos), InputPixelPosToReprojectScreenPos);
+	float2 PrevOutputScreenPos = OutputScreenPos - ScreenVelocity;
+
+	tsr_half2 MC = tsr_half(0.0);
+	tsr_half Validity = tsr_half(0.0);
+	{
+		FCatmullRomSamples Samples = GetBicubic2DCatmullRomSamples_Stubbe(
+			ApplyScreenTransform(PrevOutputScreenPos, ScreenPosToPrevHistoryGuideBufferUV), PrevGuideInfo_Extent, PrevGuideInfo_ExtentInverse);
+		UNROLL_N(BICUBIC_CATMULL_ROM_SAMPLES)
+		for (uint i = 0; i < BICUBIC_CATMULL_ROM_SAMPLES; i++)
+		{
+			Samples.UV[i] = fastClamp(Samples.UV[i], PrevGuideInfo_UVViewportBilinearMin, PrevGuideInfo_UVViewportBilinearMax);
+		}
+		ISOLATE
+		{
+			UNROLL_N(BICUBIC_CATMULL_ROM_SAMPLES)
+			for (uint i = 0; i < BICUBIC_CATMULL_ROM_SAMPLES; i++)
+			{
+				MC += tsr_half2(PrevHistoryOutlineInputTexture.SampleLevel(GlobalBilinearClampedSampler, float3(Samples.UV[i], 0.0), 0).xy) * tsr_half(Samples.Weight[i]);
+			}
+			MC = saturate(MC);
+		}
+		ISOLATE
+		{
+			UNROLL_N(BICUBIC_CATMULL_ROM_SAMPLES)
+			for (uint i = 0; i < BICUBIC_CATMULL_ROM_SAMPLES; i++)
+			{
+				Validity += tsr_half(PrevHistoryOutlineInputValidityTexture.SampleLevel(GlobalBilinearClampedSampler, float3(Samples.UV[i], 0.0), 0).x) * tsr_half(Samples.Weight[i]);
+			}
+			Validity = saturate(Validity);
+		}
+	}
+	tsr_half Speed = saturate(tsr_half(length(ScreenVelocity * HistoryInfo_ViewportSize)) * tsr_half(Outline_InvWeightClampingPixelSpeed));
+	MC = bIsOffScreen ? tsr_half2(1.0, 0.0) : MC;
+	Validity = bIsOffScreen ? tsr_half(0.0) : Validity;
+	return tsr_half4(MC, Validity, Speed);
 }
 
 /** Delta-v: largest neighbor difference of the dilated pixel velocity, input px/frame. */
@@ -328,6 +509,157 @@ tsr_tensor_ushort OutlineComputeHistoryFlags(
 	return OutMask;
 }
 
+/** Reprojected (m, c) and (validity, speed) of the group's own output pixels, as loaded (one register per texel); padding lanes
+ *  (negative OutputPixelPos) get a clean texel. */
+void OutlineFetchReprojected(
+	tsr_tensor_short2 OutputPixelPos,
+	out tsr_half2 OutPrevMC[SIMD_SIZE],
+	out tsr_half2 OutPrevValiditySpeed[SIMD_SIZE])
+{
+	UNROLL_N(SIMD_SIZE)
+	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	{
+		tsr_short2 P = OutputPixelPos.GetElement(ElementIndex);
+		OutPrevMC[ElementIndex] = tsr_half2(1.0, 0.0);
+		OutPrevValiditySpeed[ElementIndex] = tsr_half2(0.0, 0.0);
+		if (all(P >= tsr_short(0)))
+		{
+			OutPrevMC[ElementIndex] = tsr_half2(HistoryOutlineInputOutput[uint3(uint2(P - tsr_short2(InputInfo_ViewportMin)), 0)].xy);
+			OutPrevValiditySpeed[ElementIndex] = tsr_half2(OutlineReprojectedTexture[P]);
+		}
+	}
+}
+
+/** (m, c) accumulated at rendering resolution: the side output resampled onto the unjittered input grid blended with the
+ *  reprojected input resolution history under the reprojected validity (Outline_Quality 0). */
+CALL_SITE_DEBUGLOC
+tsr_tensor_half2 OutlineAccumulateInputHistory(
+	tsr_tensor_short2 PixelPos,
+	tsr_tensor_ushort Bits,
+	tsr_half2 PrevMCRaw[SIMD_SIZE],
+	tsr_half2 PrevValiditySpeedRaw[SIMD_SIZE],
+	out tsr_tensor_half OutValidity,
+	out bool bOutTileHasLine)
+{
+	tsr_tensor_half2 PrevMCAll;
+	tsr_tensor_half2 PrevValiditySpeed;
+	UNROLL_N(SIMD_SIZE)
+	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	{
+		PrevMCAll.SetElement(ElementIndex, PrevMCRaw[ElementIndex]);
+		PrevValiditySpeed.SetElement(ElementIndex, PrevValiditySpeedRaw[ElementIndex]);
+	}
+
+	// Vote: no line near any pixel and a clean reprojected history skips the accumulation for the thread group.
+	bool bAnyLine = false;
+	UNROLL_N(SIMD_SIZE)
+	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	{
+		tsr_half2 PrevMC = PrevMCAll.GetElement(ElementIndex);
+		tsr_ushort Mask = Bits.GetElement(ElementIndex);
+		bool bLineNear = (Mask & tsr_ushort(OUTLINE_REJECTION_LINE_NEAR)) != tsr_ushort(0);
+		bool bPrevClean = PrevMC.x > tsr_half(254.5 / 255.0) && PrevMC.y < tsr_half(0.5 / 255.0);
+		bAnyLine = bAnyLine || bLineNear || !bPrevClean;
+	}
+	const bool bTileHasLine = AnyThread(bAnyLine);
+	bOutTileHasLine = bTileHasLine;
+
+	tsr_tensor_half2 Current = tsr_tensor_half2::Const(tsr_half2(1.0, 0.0));
+	tsr_tensor_half2 SceneLuma = tsr_tensor_half2::Const(tsr_half2(0.0, 0.0));
+	tsr_tensor_bool bTapResponsive = tsr_tensor_bool::Const(false);
+	tsr_tensor_half2 PrevClamped = Current;
+	BRANCH
+	if (bTileHasLine)
+	{
+		UNROLL_N(SIMD_SIZE)
+		for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+		{
+			tsr_short2 P = PixelPos.GetElement(ElementIndex);
+			float2 SamplePos = float2(P) + InputJitter;
+			float2 Base = floor(SamplePos);
+			tsr_half2 F = tsr_half2(SamplePos - Base);
+			#if OUTLINE_USE_GATHER
+				// 2x2 footprint at Base, clamped to the input viewport.
+				int2 P0 = clamp(int2(Base), InputPixelPosMin, InputPixelPosMax - 1);
+				F = tsr_half2(saturate(SamplePos - float2(P0)));
+				float2 SampleUV = (float2(P0) + 1.0) * InputInfo_ExtentInverse;
+				uint4 T = OutlineInputTexture.GatherRed(GlobalPointClampedSampler, SampleUV);
+				uint T00 = T.w;
+				uint T10 = T.z;
+				uint T01 = T.x;
+				uint T11 = T.y;
+			#else
+				int2 P0 = clamp(int2(Base), InputPixelPosMin, InputPixelPosMax);
+				int2 P1 = clamp(int2(Base) + 1, InputPixelPosMin, InputPixelPosMax);
+				uint T00 = OutlineInputTexture[int2(P0.x, P0.y)];
+				uint T10 = OutlineInputTexture[int2(P1.x, P0.y)];
+				uint T01 = OutlineInputTexture[int2(P0.x, P1.y)];
+				uint T11 = OutlineInputTexture[int2(P1.x, P1.y)];
+			#endif
+			tsr_half2 MC = lerp(
+				lerp(OutlineUnpackTexel(T00), OutlineUnpackTexel(T10), F.x),
+				lerp(OutlineUnpackTexel(T01), OutlineUnpackTexel(T11), F.x), F.y);
+			bTapResponsive.SetElement(ElementIndex, ((T00 | T10 | T01 | T11) & OUTLINE_SIDE_RESPONSIVE_BIT) != 0u);
+
+			// Scene color under the after-DOF translucency and the opaque share, per pixel.
+			float2 TranslucencyTextureUV = ApplyScreenTransform(float2(P), InputPixelPosToTranslucencyTextureUV);
+			TranslucencyTextureUV = fastClamp(TranslucencyTextureUV, TranslucencyTextureUVMin, TranslucencyTextureUVMax);
+			tsr_half3 Opaque = tsr_half3(InputTexture[P].rgb);
+			tsr_half4 Translucency = tsr_half4(InputSceneTranslucencyTexture.SampleLevel(GlobalBilinearClampedSampler, TranslucencyTextureUV, 0));
+			tsr_half3 S = min(Opaque * Translucency.a + Translucency.rgb, LargestSceneColorRGB);
+			tsr_half3 Lw = tsr_half3(Outline_LuminanceFactors);
+			tsr_half YS = dot(S, Lw);
+			tsr_half YT = dot(Translucency.rgb, Lw);
+			tsr_half Share = saturate((YS - YT) * tsr_half(SafeRcp(float(YS))));
+			Current.SetElement(ElementIndex, tsr_half2(tsr_half(1.0) - Share * (tsr_half(1.0) - MC.x), Share * MC.y));
+			SceneLuma.SetElement(ElementIndex, tsr_half2(Luma4(S), YS));
+		}
+
+		tsr_tensor_half2 BoxMin;
+		tsr_tensor_half2 BoxMax;
+		MinMax3x3(Current, /* out */ BoxMin, /* out */ BoxMax);
+
+		// Responsive pixels: the reprojected history is clamped to the box of the current taps.
+		UNROLL_N(SIMD_SIZE)
+		for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+		{
+			tsr_ushort Mask = Bits.GetElement(ElementIndex);
+			bool bResponsive = ((Mask & tsr_ushort(OUTLINE_REJECTION_RESPONSIVE)) != tsr_ushort(0)) || bool(bTapResponsive.GetElement(ElementIndex).x);
+			bool bSilhouette = (Mask & tsr_ushort(OUTLINE_REJECTION_SILHOUETTE)) != tsr_ushort(0);
+			tsr_half2 PrevMC = PrevMCAll.GetElement(ElementIndex);
+			PrevClamped.SetElement(ElementIndex, (bResponsive && !bSilhouette) ? fastClamp(PrevMC, BoxMin.GetElement(ElementIndex), BoxMax.GetElement(ElementIndex)) : PrevMC);
+		}
+	}
+
+	tsr_tensor_half2 Accumulated;
+	UNROLL_N(SIMD_SIZE)
+	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	{
+		tsr_half2 ValiditySpeed = PrevValiditySpeed.GetElement(ElementIndex);
+		tsr_ushort Mask = Bits.GetElement(ElementIndex);
+		bool bValid = (Mask & tsr_ushort(OUTLINE_REJECTION_VALID)) != tsr_ushort(0);
+		bool bResponsive = ((Mask & tsr_ushort(OUTLINE_REJECTION_RESPONSIVE)) != tsr_ushort(0)) || bool(bTapResponsive.GetElement(ElementIndex).x);
+
+		tsr_half CurrentWeight = tsr_half(Outline_HistoryHisteresis);
+		tsr_half PrevWeight = OutlineHistoryWeight(ValiditySpeed.x, bValid, bResponsive, ValiditySpeed.y, CurrentWeight);
+
+		BRANCH
+		if (bTileHasLine)
+		{
+			Accumulated.SetElement(ElementIndex, OutlineBlendLuma(PrevClamped.GetElement(ElementIndex), PrevWeight, Current.GetElement(ElementIndex), CurrentWeight, SceneLuma.GetElement(ElementIndex)));
+		}
+		else
+		{
+			Accumulated.SetElement(ElementIndex, tsr_half2(1.0, 0.0));
+		}
+
+		bool bRing = (Mask & tsr_ushort(OUTLINE_REJECTION_RING)) != tsr_ushort(0);
+		tsr_half Validity = ceil(tsr_half(255.0) * saturate((PrevWeight + CurrentWeight) * rcp(tsr_half(Outline_SampleCountMultiplier)))) * rcp(tsr_half(255.0));
+		OutValidity.SetElement(ElementIndex, bRing ? tsr_half(0.0) : Validity);
+	}
+	return Accumulated;
+}
+
 #endif // CONFIG_OUTLINE && OUTLINE_REJECT_SHADING
 
 
@@ -363,6 +695,16 @@ tsr_half3 OutlineCompositeAtViewportUV(tsr_half M, tsr_half C, tsr_half3 S, floa
 }
 
 #if defined(OUTLINE_RESOLVE_HISTORY)
+#if CONFIG_OUTLINE_INPUT_HISTORY
+/** Accumulated (m, c) of the input grid under a history texture UV. */
+tsr_half2 OutlineSampleAccumulatedAtHistoryUV(float2 HistoryUV)
+{
+	float2 ViewportUV = (HistoryUV * HistoryInfo_Extent - float2(HistoryInfo_ViewportMin)) * HistoryInfo_ViewportSizeInverse;
+	float2 UV = fastClamp(ApplyScreenTransform(ViewportUV, OutlineViewportUVToAccumulatedUV), OutlineAccumulatedUVMin, OutlineAccumulatedUVMax);
+	return tsr_half2(OutlineAccumulatedTexture.SampleLevel(GlobalBilinearClampedSampler, float3(UV, 0.0), 0).xy);
+}
+#endif
+
 /** Composite at an output pixel of the ResolveHistory pass. */
 tsr_half3 OutlineCompositeAt(tsr_half M, tsr_half C, tsr_half3 S, tsr_short2 OutputPixelPos)
 {

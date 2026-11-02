@@ -480,6 +480,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTSRHistoryTextures, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, CoverageArray)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, DepthArray)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineArray)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineInputArray)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineInputValidityArray)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineValidityArray)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -496,6 +498,7 @@ enum class ETSRHistoryFormatBits : uint32
 	Moire = 1 << 0,
 	AlphaChannel = 1 << 1,
 	Outline = 1 << 2,
+	OutlineInputHistory = 1 << 3,
 };
 ENUM_CLASS_FLAGS(ETSRHistoryFormatBits);
 
@@ -866,6 +869,7 @@ class FTSRDilateVelocityCS : public FTSRShader
 		SHADER_PARAMETER(int32, bOutputIsMovingTexture)
 		SHADER_PARAMETER(int32, ReprojectionVectorOutputIndex)
 		SHADER_PARAMETER(int32, ThinGeometryTextureIndex)
+		SHADER_PARAMETER(int32, OutlineSlopeTextureIndex)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneVelocityTexture)
@@ -924,6 +928,12 @@ class FTSRDecimateHistoryCS : public FTSRShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PrevAtomicTextureArray)
 		SHADER_PARAMETER_STRUCT(FTSROutlineParameters, Outline)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, DepthHistoryOutput)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PrevHistoryOutlineInputTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PrevHistoryOutlineInputValidityTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, OutlineSlopeTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OutlineInputTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryOutlineInputOutput)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutlineReprojectedOutput)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRPrevHistoryParameters, PrevHistoryParameters)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevHistoryGuide)
@@ -1041,6 +1051,9 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ThinGeometryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ClosestDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OutlineInputTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OutlineReprojectedTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryOutlineInputOutput)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryOutlineInputValidityOutput)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryGuideOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryGuideUncertaintyOutput)
@@ -1325,7 +1338,7 @@ class FTSRUpdateHistoryCS : public FTSRShader
 
 	class FQualityDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_UPDATE_QUALITY", EQuality);
 
-	class FOutlineDim : SHADER_PERMUTATION_BOOL("DIM_OUTLINE");
+	class FOutlineDim : SHADER_PERMUTATION_INT("DIM_OUTLINE", 3);
 
 	using FPermutationDomain = TShaderPermutationDomain<FQualityDim, FTSRShader::F16BitVALUDim, FTSRShader::FAlphaChannelDim, FOutlineDim>;
 
@@ -1346,6 +1359,7 @@ class FTSRUpdateHistoryCS : public FTSRShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, PrevHistoryOutlineValidityTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryOutlineOutput)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, HistoryOutlineValidityOutput)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineAccumulatedTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputSceneColorTexture)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HistoryRejectionTexture)
@@ -1428,7 +1442,7 @@ class FTSRResolveHistoryCS : public FTSRShader
 
 	class FNyquistDim : SHADER_PERMUTATION_SPARSE_INT("DIM_NYQUIST_WAVE_SIZE", 0, 16, 32);
 
-	class FOutlineDim : SHADER_PERMUTATION_BOOL("DIM_OUTLINE");
+	class FOutlineDim : SHADER_PERMUTATION_INT("DIM_OUTLINE", 3);
 
 	using FPermutationDomain = TShaderPermutationDomain<FNyquistDim, FTSRShader::F16BitVALUDim, FTSRShader::FAlphaChannelDim, FOutlineDim>;
 
@@ -1444,6 +1458,10 @@ class FTSRResolveHistoryCS : public FTSRShader
 		SHADER_PARAMETER_STRUCT(FTSROutlineParameters, Outline)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HistoryOutlineTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineDepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineAccumulatedTexture)
+		SHADER_PARAMETER(FScreenTransform, OutlineViewportUVToAccumulatedUV)
+		SHADER_PARAMETER(FVector2f, OutlineAccumulatedUVMin)
+		SHADER_PARAMETER(FVector2f, OutlineAccumulatedUVMax)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, SceneColorOutputMip0)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, SceneColorOutputMip1)
@@ -1552,10 +1570,13 @@ class FTSRVisualizeCS : public FTSRShader
 		SHADER_PARAMETER(float, FlickeringFramePeriod)
 		SHADER_PARAMETER(float, ExposureOffsetFactor)
 		SHADER_PARAMETER(int32, bOutlineVisualize)
+		SHADER_PARAMETER(int32, bOutlineInputHistory)
 		SHADER_PARAMETER(float, OutlineMovingSilhouetteThreshold)
 		SHADER_PARAMETER(float, OutlineFocusFadeRadius)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HistoryOutlineTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineAccumulatedTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, OutlineAccumulatedValidityTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HistoryOutlineValidityTexture)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PrevDistortingDisplacementTexture)
@@ -2077,6 +2098,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	const bool bSupportsAlpha = PassConfig.AlphaChannel >= 0 ? (PassConfig.AlphaChannel > 0) : IsPostProcessingWithAlphaChannelSupported();
 
 	const bool bOutline = !bSupportsAlpha && IsTSROutlineEnabled(View) && PassInputs.Outline.IsValid();
+	const bool bOutlineInputHistory = bOutline && GetTSROutlineQuality() == 0;
 
 	const float RefreshRateToFrameRateCap = (View.Family->Time.GetDeltaRealTimeSeconds() > 0.0f && PassConfig.ShadingRejectionFlickeringAdjustToFrameRate)
 		? View.Family->Time.GetDeltaRealTimeSeconds() * PassConfig.ShadingRejectionFlickeringFrameRateCap : 1.0f;
@@ -2111,6 +2133,11 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		if (bOutline)
 		{
 			HistoryFormatBits |= ETSRHistoryFormatBits::Outline;
+		}
+
+		if (bOutlineInputHistory)
+		{
+			HistoryFormatBits |= ETSRHistoryFormatBits::OutlineInputHistory;
 		}
 	}
 	FTSRHistoryArrayIndices HistoryArrayIndices = TranslateHistoryFormatBitsToArrayIndices(HistoryFormatBits);
@@ -2252,6 +2279,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		}
 	}
 	float OutputToHistoryResolutionFraction = float(HistorySize.X) / float(OutputRect.Width());
+	const float OutlineInvWeightClampingPixelSpeed = 1.0f / (PassConfig.VelocityWeightClampingPixelSpeed * OutputToHistoryResolutionFraction);
 	float OutputToHistoryResolutionFractionSquare = OutputToHistoryResolutionFraction * OutputToHistoryResolutionFraction;
 
 	float InputToHistoryResolutionFraction = float(HistorySize.X) / float(InputRect.Width());
@@ -2382,9 +2410,25 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 				FClearValueBinding::None,
 				TexCreate_ShaderResource | TexCreate_UAV,
 				/* ArraySize = */ 1);
-			History.OutlineArray = GraphBuilder.CreateTexture(Desc, TEXT("TSR.History.Outline"));
+			if (!bOutlineInputHistory)
+			{
+				History.OutlineArray = GraphBuilder.CreateTexture(Desc, TEXT("TSR.History.Outline"));
+				Desc.Format = PF_R8;
+				History.OutlineValidityArray = GraphBuilder.CreateTexture(Desc, TEXT("TSR.History.OutlineValidity"));
+			}
+		}
+
+		if (bOutlineInputHistory)
+		{
+			FRDGTextureDesc Desc = FRDGTextureDesc::Create2DArray(
+				HistoryGuideExtent,
+				PF_R8G8,
+				FClearValueBinding::None,
+				TexCreate_ShaderResource | TexCreate_UAV,
+				/* ArraySize = */ 1);
+			History.OutlineInputArray = GraphBuilder.CreateTexture(Desc, TEXT("TSR.History.OutlineInput"));
 			Desc.Format = PF_R8;
-			History.OutlineValidityArray = GraphBuilder.CreateTexture(Desc, TEXT("TSR.History.OutlineValidity"));
+			History.OutlineInputValidityArray = GraphBuilder.CreateTexture(Desc, TEXT("TSR.History.OutlineInputValidity"));
 		}
 
 		if (bOutline)
@@ -2478,6 +2522,8 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PrevHistory.CoverageArray = BlackArrayDummy;
 		PrevHistory.DepthArray = BlackArrayDummy;
 		PrevHistory.OutlineArray = BlackArrayDummy;
+		PrevHistory.OutlineInputArray = BlackArrayDummy;
+		PrevHistory.OutlineInputValidityArray = BlackArrayDummy;
 		PrevHistory.OutlineValidityArray = BlackArrayDummy;
 
 		if (HistorySliceSequence.GetRollingIndexCount() > 1)
@@ -2515,6 +2561,12 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			: BlackArrayDummy;
 		PrevHistory.OutlineArray = InputHistory.OutlineArray.IsValid()
 			? GraphBuilder.RegisterExternalTexture(InputHistory.OutlineArray)
+			: BlackArrayDummy;
+		PrevHistory.OutlineInputArray = InputHistory.OutlineInputArray.IsValid()
+			? GraphBuilder.RegisterExternalTexture(InputHistory.OutlineInputArray)
+			: BlackArrayDummy;
+		PrevHistory.OutlineInputValidityArray = InputHistory.OutlineInputValidityArray.IsValid()
+			? GraphBuilder.RegisterExternalTexture(InputHistory.OutlineInputValidityArray)
 			: BlackArrayDummy;
 		PrevHistory.OutlineValidityArray = InputHistory.OutlineValidityArray.IsValid()
 			? GraphBuilder.RegisterExternalTexture(InputHistory.OutlineValidityArray)
@@ -2653,6 +2705,8 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	FRDGTextureRef R8OutputTexture = nullptr;
 	FVelocityFlattenTextures VelocityFlattenTextures;
 	int32 ThinGeometryTextureIndex = 2;
+	FRDGTextureSRVRef OutlineSlopeTexture = nullptr;
+	int32 OutlineSlopeTextureIndex = -1;
 	{
 		const bool bOutputIsMovingTexture = FlickeringFramePeriod > 0.0f;
 
@@ -2681,7 +2735,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 				PF_R8_UINT,
 				FClearValueBinding::None,
 				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV,
-				/* ArraySize = */ bOutputIsMovingTexture ? 4 : 3);
+				/* ArraySize = */ (bOutputIsMovingTexture ? 4 : 3) + (bOutline ? 1 : 0));
 
 			R8OutputTexture = GraphBuilder.CreateTexture(Desc, TEXT("TSR.DilateR8"));
 			DilateMaskTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(R8OutputTexture, 0));
@@ -2695,6 +2749,11 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			else
 			{
 				ThinGeometryTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(R8OutputTexture, 2));
+			}
+			if (bOutline)
+			{
+				OutlineSlopeTextureIndex = bOutputIsMovingTexture ? 4 : 3;
+				OutlineSlopeTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(R8OutputTexture, OutlineSlopeTextureIndex));
 			}
 		}
 
@@ -2745,6 +2804,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->bReprojectionField = bReprojectionField;
 		PassParameters->bOutputIsMovingTexture = bOutputIsMovingTexture;
 		PassParameters->ThinGeometryTextureIndex = ThinGeometryTextureIndex;
+		PassParameters->OutlineSlopeTextureIndex = (bOutline && GetTSROutlineSlopeSource() != 0) ? OutlineSlopeTextureIndex : -1;
 
 		PassParameters->SceneDepthTexture = PassInputs.SceneDepth.Texture;
 		PassParameters->SceneVelocityTexture = PassInputs.SceneVelocity.Texture;
@@ -2815,7 +2875,18 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	FRDGTextureRef ReprojectedHistoryCoverageTexture = nullptr;
 
 	FRDGTextureRef DecimateMaskTexture = nullptr;
+	FRDGTextureRef OutlineReprojectedTexture = nullptr;
 	{
+		if (bOutlineInputHistory)
+		{
+			FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
+				InputExtent,
+				PF_R8G8,
+				FClearValueBinding::None,
+				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV);
+			OutlineReprojectedTexture = GraphBuilder.CreateTexture(Desc, TEXT("TSR.Outline.Reprojected"));
+		}
+
 		{
 			// Outline on: .b delta-v and .a object motion for RejectShading.
 			FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
@@ -2951,11 +3022,21 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 				!bCameraCut &&
 				PrevHistory.DepthArray != BlackArrayDummy &&
 				PrevHistory.DepthArray->Desc.Extent == InputExtent;
-			SetupTSROutlineParameters(PassParameters->Outline, PassInputs.Outline.Constants, MaxHistorySampleCount, 1.0f / MaxHistorySampleCount, bValidPrevDepth,
+			SetupTSROutlineParameters(PassParameters->Outline, PassInputs.Outline.Constants, MaxHistorySampleCount, 1.0f / MaxHistorySampleCount, OutlineInvWeightClampingPixelSpeed, bValidPrevDepth,
 				PassInputs.SceneDepth.Texture, PrevHistory.DepthArray, InputHistory.InputViewportRect);
 			PassParameters->DepthHistoryOutput = (bOutline && History.DepthArray)
 				? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(History.DepthArray))
 				: CreateDummyUAVArray(GraphBuilder, PF_R16F);
+			PassParameters->PrevHistoryOutlineInputTexture = PrevHistory.OutlineInputArray;
+			PassParameters->PrevHistoryOutlineInputValidityTexture = PrevHistory.OutlineInputValidityArray;
+			PassParameters->OutlineSlopeTexture = OutlineSlopeTexture ? OutlineSlopeTexture : DepthErrorTexture;
+			PassParameters->OutlineInputTexture = bOutline ? PassInputs.Outline.SideOutput.Texture : BlackUintDummy;
+			PassParameters->HistoryOutlineInputOutput = History.OutlineInputArray
+				? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(History.OutlineInputArray))
+				: CreateDummyUAVArray(GraphBuilder, PF_R8G8);
+			PassParameters->OutlineReprojectedOutput = OutlineReprojectedTexture
+				? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(OutlineReprojectedTexture))
+				: CreateDummyUAV(GraphBuilder, PF_R8G8);
 		}
 		PassParameters->DebugOutput = CreateDebugUAV(InputExtent, TEXT("Debug.TSR.DecimateHistory"));
 
@@ -3301,9 +3382,16 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->IsMovingMaskTexture = IsMovingMaskTexture ? IsMovingMaskTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
 		PassParameters->ThinGeometryTexture = PassConfig.ThinGeometryDetectionEnable ? ThinGeometryTexture : GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackUintDummy));
 		PassParameters->ClosestDepthTexture = ClosestDepthTexture;
-		SetupTSROutlineParameters(PassParameters->Outline, PassInputs.Outline.Constants, MaxHistorySampleCount, 1.0f / MaxHistorySampleCount, false,
+		SetupTSROutlineParameters(PassParameters->Outline, PassInputs.Outline.Constants, MaxHistorySampleCount, 1.0f / MaxHistorySampleCount, OutlineInvWeightClampingPixelSpeed, false,
 			PassInputs.SceneDepth.Texture, PrevHistory.DepthArray, InputHistory.InputViewportRect);
 		PassParameters->OutlineInputTexture = bOutline ? PassInputs.Outline.SideOutput.Texture : BlackUintDummy;
+		PassParameters->OutlineReprojectedTexture = OutlineReprojectedTexture ? OutlineReprojectedTexture : BlackDummy;
+		PassParameters->HistoryOutlineInputOutput = History.OutlineInputArray
+			? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(History.OutlineInputArray))
+			: CreateDummyUAVArray(GraphBuilder, PF_R8G8);
+		PassParameters->HistoryOutlineInputValidityOutput = History.OutlineInputValidityArray
+			? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(History.OutlineInputValidityArray))
+			: CreateDummyUAVArray(GraphBuilder, PF_R8);
 
 		// Outputs
 		{
@@ -3485,10 +3573,11 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->HistoryHisteresis = 1.0f / PassParameters->HistorySampleCount;
 		PassParameters->WeightClampingRejection = 1.0f - (PassConfig.HistoryRejectionSampleCount / OutputToHistoryResolutionFractionSquare) * PassParameters->HistoryHisteresis;
 		PassParameters->WeightClampingPixelSpeedAmplitude = FMath::Clamp(1.0f - PassConfig.VelocityWeightClampingSampleCount * PassParameters->HistoryHisteresis, 0.0f, 1.0f);
-		SetupTSROutlineParameters(PassParameters->Outline, PassInputs.Outline.Constants, PassParameters->HistorySampleCount, PassParameters->HistoryHisteresis, false,
+		SetupTSROutlineParameters(PassParameters->Outline, PassInputs.Outline.Constants, PassParameters->HistorySampleCount, PassParameters->HistoryHisteresis, OutlineInvWeightClampingPixelSpeed, false,
 			PassInputs.SceneDepth.Texture, PrevHistory.DepthArray, InputHistory.InputViewportRect);
 		PassParameters->OutlineInputTexture = bOutline ? PassInputs.Outline.SideOutput.Texture : BlackDummy;
 		PassParameters->OutlineDilatedReprojectionVectorTexture = DilatedReprojectionVectorTexture;
+		PassParameters->OutlineAccumulatedTexture = History.OutlineInputArray ? History.OutlineInputArray : BlackArrayDummy;
 		{
 			// The after-DOF translucency, for the opaque share of each tap.
 			const bool bTranslucency = bOutline && PassInputs.PostDOFTranslucencyResources.IsValid();
@@ -3673,7 +3762,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 
 		FTSRUpdateHistoryCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FTSRUpdateHistoryCS::FQualityDim>(UpdateHistoryQuality);
-		PermutationVector.Set<FTSRUpdateHistoryCS::FOutlineDim>(bOutline);
+		PermutationVector.Set<FTSRUpdateHistoryCS::FOutlineDim>(bOutline ? (bOutlineInputHistory ? 2 : 1) : 0);
 		PermutationVector.Set<FTSRShader::F16BitVALUDim>(bUse16BitVALU);
 		PermutationVector.Set<FTSRShader::FAlphaChannelDim>(bSupportsAlpha);
 
@@ -3718,10 +3807,18 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->HistoryValidityMultiply = float(HistorySize.X * HistorySize.Y) / float(OutputRect.Width() * OutputRect.Height());
 
 		PassParameters->UpdateHistoryOutputTexture = UpdateHistoryTextureSRV;
-		SetupTSROutlineParameters(PassParameters->Outline, PassInputs.Outline.Constants, MaxHistorySampleCount, 1.0f / MaxHistorySampleCount, false,
+		SetupTSROutlineParameters(PassParameters->Outline, PassInputs.Outline.Constants, MaxHistorySampleCount, 1.0f / MaxHistorySampleCount, OutlineInvWeightClampingPixelSpeed, false,
 			PassInputs.SceneDepth.Texture, PrevHistory.DepthArray, InputHistory.InputViewportRect);
 		PassParameters->HistoryOutlineTexture = (bOutline && History.OutlineArray) ? History.OutlineArray : BlackArrayDummy;
 		PassParameters->OutlineDepthTexture = (bOutline && History.DepthArray) ? History.DepthArray : BlackArrayDummy;
+		{
+			FRDGTextureRef AccumulatedTexture = History.OutlineInputArray ? History.OutlineInputArray : BlackArrayDummy;
+			const FScreenPassTextureViewport AccumulatedViewport(AccumulatedTexture->Desc.Extent, History.OutlineInputArray ? FIntRect(FIntPoint(0, 0), InputRect.Size()) : FIntRect(0, 0, 1, 1));
+			PassParameters->OutlineAccumulatedTexture = AccumulatedTexture;
+			PassParameters->OutlineViewportUVToAccumulatedUV = FScreenTransform::ChangeTextureBasisFromTo(AccumulatedViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
+			PassParameters->OutlineAccumulatedUVMin = GetScreenPassTextureViewportParameters(AccumulatedViewport).UVViewportBilinearMin;
+			PassParameters->OutlineAccumulatedUVMax = GetScreenPassTextureViewportParameters(AccumulatedViewport).UVViewportBilinearMax;
+		}
 		
 		FRDGTextureRef SceneColorOutputTexture;
 		{
@@ -3768,7 +3865,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PermutationVector.Set<FTSRResolveHistoryCS::FNyquistDim>(bNyquistHistory ? SelectWaveSize(View.GetShaderPlatform(), { 16, 32 }) : 0);
 		PermutationVector.Set<FTSRShader::F16BitVALUDim>(bUse16BitVALU);
 		PermutationVector.Set<FTSRShader::FAlphaChannelDim>(bSupportsAlpha);
-		PermutationVector.Set<FTSRResolveHistoryCS::FOutlineDim>(bOutline);
+		PermutationVector.Set<FTSRResolveHistoryCS::FOutlineDim>(bOutline ? (bOutlineInputHistory ? 2 : 1) : 0);
 		PermutationVector = FTSRResolveHistoryCS::RemapPermutation(PermutationVector);
 
 		TShaderMapRef<FTSRResolveHistoryCS> ComputeShader(View.ShaderMap, PermutationVector);
@@ -3824,6 +3921,14 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		if (bOutline && History.DepthArray)
 		{
 			GraphBuilder.QueueTextureExtraction(History.DepthArray, &OutputHistory.DepthArray);
+		}
+		if (bOutline && History.OutlineInputArray)
+		{
+			GraphBuilder.QueueTextureExtraction(History.OutlineInputArray, &OutputHistory.OutlineInputArray);
+		}
+		if (bOutline && History.OutlineInputValidityArray)
+		{
+			GraphBuilder.QueueTextureExtraction(History.OutlineInputValidityArray, &OutputHistory.OutlineInputValidityArray);
 		}
 		if (bOutline && History.OutlineArray)
 		{
@@ -4005,6 +4110,9 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			PassParameters->AntiAliasMaskTexture = AntiAliasMaskTexture ? AntiAliasMaskTexture : BlackUintDummy;
 			PassParameters->HistoryMetadataTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(History.MetadataArray, CurrentFrameSliceIndex));
 			PassParameters->bOutlineVisualize = bOutline ? 1 : 0;
+			PassParameters->bOutlineInputHistory = bOutlineInputHistory ? 1 : 0;
+			PassParameters->OutlineAccumulatedTexture = History.OutlineInputArray ? History.OutlineInputArray : BlackArrayDummy;
+			PassParameters->OutlineAccumulatedValidityTexture = History.OutlineInputValidityArray ? History.OutlineInputValidityArray : BlackArrayDummy;
 			PassParameters->HistoryOutlineTexture = (bOutline && History.OutlineArray) ? History.OutlineArray : BlackArrayDummy;
 			PassParameters->HistoryOutlineValidityTexture = (bOutline && History.OutlineValidityArray) ? History.OutlineValidityArray : BlackArrayDummy;
 			PassParameters->OutlineInputTexture = bOutline ? PassInputs.Outline.SideOutput.Texture : BlackUintDummy;

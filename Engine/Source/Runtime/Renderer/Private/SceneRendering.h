@@ -834,6 +834,8 @@ struct FTSRHistory
 	TRefCountPtr<IPooledRenderTarget> CoverageArray;
 	TRefCountPtr<IPooledRenderTarget> DepthArray;
 	TRefCountPtr<IPooledRenderTarget> OutlineArray;
+	TRefCountPtr<IPooledRenderTarget> OutlineInputArray;
+	TRefCountPtr<IPooledRenderTarget> OutlineInputValidityArray;
 	TRefCountPtr<IPooledRenderTarget> OutlineValidityArray;
 
 	// Frame's input and output resolution.
