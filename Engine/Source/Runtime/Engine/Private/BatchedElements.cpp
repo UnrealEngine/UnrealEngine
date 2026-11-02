@@ -124,8 +124,7 @@ EBlendModeFilter::Type GetBlendModeFilter(ESimpleElementBlendMode BlendMode)
 	}
 }
 
-template <typename AllocatorType>
-TBatchedElements<AllocatorType>::TBatchedElements()
+FBatchedElements::FBatchedElements()
 	: WireTriVerts(/*InNeedsCPUAccess*/true) // Keep vertices on buffer creation
 	, MaxMeshIndicesAllowed(GDrawUPIndexCheckCount / sizeof(int32))
 	// the index buffer is 2 bytes, so make sure we only address 0xFFFF vertices in the index buffer
@@ -133,8 +132,7 @@ TBatchedElements<AllocatorType>::TBatchedElements()
 {
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddLine(const FVector& Start, const FVector& End, const FLinearColor& Color, FHitProxyId HitProxyId, float Thickness, float DepthBias, bool bScreenSpace)
+void FBatchedElements::AddLine(const FVector& Start, const FVector& End, const FLinearColor& Color, FHitProxyId HitProxyId, float Thickness, float DepthBias, bool bScreenSpace)
 {
 	// Ensure the line isn't masked out.  Some legacy code relies on Color.A being ignored.
 	FLinearColor OpaqueColor(Color);
@@ -170,8 +168,7 @@ void TBatchedElements<AllocatorType>::AddLine(const FVector& Start, const FVecto
 	}
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddTranslucentLine(const FVector& Start, const FVector& End, const FLinearColor& Color, FHitProxyId HitProxyId, float Thickness, float DepthBias, bool bScreenSpace)
+void FBatchedElements::AddTranslucentLine(const FVector& Start, const FVector& End, const FLinearColor& Color, FHitProxyId HitProxyId, float Thickness, float DepthBias, bool bScreenSpace)
 {
 	if (Thickness == 0.0f)
 	{
@@ -204,8 +201,7 @@ void TBatchedElements<AllocatorType>::AddTranslucentLine(const FVector& Start, c
 	}
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddPoint(const FVector& Position,float Size,const FLinearColor& Color,FHitProxyId HitProxyId)
+void FBatchedElements::AddPoint(const FVector& Position,float Size,const FLinearColor& Color,FHitProxyId HitProxyId)
 {
 	// Ensure the point isn't masked out.  Some legacy code relies on Color.A being ignored.
 	FLinearColor OpaqueColor(Color);
@@ -218,16 +214,14 @@ void TBatchedElements<AllocatorType>::AddPoint(const FVector& Position,float Siz
 	Point.HitProxyColor = HitProxyId.GetColor();
 }
 
-template <typename AllocatorType>
-int32 TBatchedElements<AllocatorType>::AddVertex(const FVector4& InPosition, const FVector2D& InTextureCoordinate, const FLinearColor& InColor, FHitProxyId HitProxyId)
+int32 FBatchedElements::AddVertex(const FVector4& InPosition, const FVector2D& InTextureCoordinate, const FLinearColor& InColor, FHitProxyId HitProxyId)
 {
 	int32 VertexIndex = MeshVertices.Num();
 	MeshVertices.Emplace(InPosition, InTextureCoordinate, InColor, HitProxyId);
 	return VertexIndex;
 }
 
-template <typename AllocatorType>
-int32 TBatchedElements<AllocatorType>::AddVertexf(const FVector4f& InPosition,const FVector2f& InTextureCoordinate,const FLinearColor& InColor,FHitProxyId HitProxyId)
+int32 FBatchedElements::AddVertexf(const FVector4f& InPosition,const FVector2f& InTextureCoordinate,const FLinearColor& InColor,FHitProxyId HitProxyId)
 {
 	int32 VertexIndex = MeshVertices.Num();
 	MeshVertices.Emplace(InPosition,InTextureCoordinate,InColor,HitProxyId);
@@ -235,8 +229,7 @@ int32 TBatchedElements<AllocatorType>::AddVertexf(const FVector4f& InPosition,co
 }
 
 /** Adds a triangle to the batch. */
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddTriangle(int32 V0,int32 V1,int32 V2,const FTexture* Texture,EBlendMode BlendMode)
+void FBatchedElements::AddTriangle(int32 V0,int32 V1,int32 V2,const FTexture* Texture,EBlendMode BlendMode)
 {
 	ESimpleElementBlendMode SimpleElementBlendMode = SE_BLEND_Opaque;
 	switch (BlendMode)
@@ -264,22 +257,19 @@ void TBatchedElements<AllocatorType>::AddTriangle(int32 V0,int32 V1,int32 V2,con
 	AddTriangle(V0,V1,V2,Texture,SimpleElementBlendMode);
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddTriangle(int32 V0, int32 V1, int32 V2, const FTexture* Texture, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo)
+void FBatchedElements::AddTriangle(int32 V0, int32 V1, int32 V2, const FTexture* Texture, ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo)
 {
 	AddTriangleExtensive( V0, V1, V2, NULL, Texture, BlendMode, GlowInfo );
 }
 
 	
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddTriangle(int32 V0,int32 V1,int32 V2,FBatchedElementParameters* BatchedElementParameters,ESimpleElementBlendMode BlendMode)
+void FBatchedElements::AddTriangle(int32 V0,int32 V1,int32 V2,FBatchedElementParameters* BatchedElementParameters,ESimpleElementBlendMode BlendMode)
 {
 	AddTriangleExtensive( V0, V1, V2, BatchedElementParameters, GWhiteTexture, BlendMode );
 }
 
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddTriangleExtensive(int32 V0,int32 V1,int32 V2,FBatchedElementParameters* BatchedElementParameters,const FTexture* Texture,ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo)
+void FBatchedElements::AddTriangleExtensive(int32 V0,int32 V1,int32 V2,FBatchedElementParameters* BatchedElementParameters,const FTexture* Texture,ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo)
 {
 	check(Texture);
 
@@ -349,14 +339,12 @@ void TBatchedElements<AllocatorType>::AddTriangleExtensive(int32 V0,int32 V1,int
 * @param Texture - used to find the mesh element entry
 * @param BlendMode - used to find the mesh element entry
 */
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddReserveVertices(int32 NumMeshVerts)
+void FBatchedElements::AddReserveVertices(int32 NumMeshVerts)
 {
 	MeshVertices.Reserve( MeshVertices.Num() + NumMeshVerts );
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::ReserveVertices(int32 NumMeshVerts)
+void FBatchedElements::ReserveVertices(int32 NumMeshVerts)
 {
 	MeshVertices.Reserve( NumMeshVerts );
 }
@@ -368,8 +356,7 @@ void TBatchedElements<AllocatorType>::ReserveVertices(int32 NumMeshVerts)
  * @param bDepthBiased - whether reserving depth-biased lines or non-biased lines
  * @param bThickLines - whether reserving regular lines or thick lines
  */
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddReserveLines(int32 NumLines, bool bDepthBiased, bool bThickLines)
+void FBatchedElements::AddReserveLines(int32 NumLines, bool bDepthBiased, bool bThickLines)
 {
 	if (!bThickLines)
 	{
@@ -396,8 +383,7 @@ void TBatchedElements<AllocatorType>::AddReserveLines(int32 NumLines, bool bDept
 * @param Texture - used to find the mesh element entry
 * @param BlendMode - used to find the mesh element entry
 */
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddReserveTriangles(int32 NumMeshTriangles,const FTexture* Texture,ESimpleElementBlendMode BlendMode)
+void FBatchedElements::AddReserveTriangles(int32 NumMeshTriangles,const FTexture* Texture,ESimpleElementBlendMode BlendMode)
 {
 	for(int32 MeshIndex = 0;MeshIndex < MeshElements.Num();MeshIndex++)
 	{
@@ -413,8 +399,7 @@ void TBatchedElements<AllocatorType>::AddReserveTriangles(int32 NumMeshTriangles
 	}	
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::ReserveTriangles(int32 NumMeshTriangles, const FTexture* Texture, ESimpleElementBlendMode BlendMode)
+void FBatchedElements::ReserveTriangles(int32 NumMeshTriangles, const FTexture* Texture, ESimpleElementBlendMode BlendMode)
 {
 	for (int32 MeshIndex = 0; MeshIndex < MeshElements.Num(); MeshIndex++)
 	{
@@ -430,8 +415,7 @@ void TBatchedElements<AllocatorType>::ReserveTriangles(int32 NumMeshTriangles, c
 	}
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddSprite(
+void FBatchedElements::AddSprite(
 	const FVector& Position,
 	float SizeX,
 	float SizeY,
@@ -603,8 +587,7 @@ static void SetSimpleElementPSParameters(FRHICommandList& RHICmdList, const TSha
 /**
  * Sets the appropriate vertex and pixel shader.
  */
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::PrepareShaders(
+void FBatchedElements::PrepareShaders(
 	FRHICommandList& RHICmdList,
 	FGraphicsPipelineStateInitializer& GraphicsPSOInit,
 	uint32 StencilRef,
@@ -886,8 +869,7 @@ void TBatchedElements<AllocatorType>::PrepareShaders(
 	}
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::DrawPointElements(FRHICommandList& RHICmdList, const FMatrix& Transform, const uint32 ViewportSizeX, const uint32 ViewportSizeY, const FVector& CameraX, const FVector& CameraY, const uint32 NumInstances) const
+void FBatchedElements::DrawPointElements(FRHICommandList& RHICmdList, const FMatrix& Transform, const uint32 ViewportSizeX, const uint32 ViewportSizeY, const FVector& CameraX, const FVector& CameraY, const uint32 NumInstances) const
 {
 	// Draw the point elements.
 	if( Points.Num() > 0 )
@@ -941,8 +923,7 @@ void TBatchedElements<AllocatorType>::DrawPointElements(FRHICommandList& RHICmdL
 	}
 }
 
-template <typename AllocatorType>
-FSceneView TBatchedElements<AllocatorType>::CreateProxySceneView(const FMatrix& ProjectionMatrix, const FIntRect& ViewRect, EShaderPlatform InShaderPlatform)
+FSceneView FBatchedElements::CreateProxySceneView(const FMatrix& ProjectionMatrix, const FIntRect& ViewRect, EShaderPlatform InShaderPlatform)
 {
 	FSceneViewInitOptions ProxyViewInitOptions;
 	ProxyViewInitOptions.SetViewRectangle(ViewRect);
@@ -954,14 +935,12 @@ FSceneView TBatchedElements<AllocatorType>::CreateProxySceneView(const FMatrix& 
 	return FSceneView(ProxyViewInitOptions);
 }
 
-template <typename AllocatorType>
-FSceneView TBatchedElements<AllocatorType>::CreateProxySceneView(const FMatrix& ProjectionMatrix, const FIntRect& ViewRect)
+FSceneView FBatchedElements::CreateProxySceneView(const FMatrix& ProjectionMatrix, const FIntRect& ViewRect)
 {
 	return CreateProxySceneView(ProjectionMatrix, ViewRect, GMaxRHIShaderPlatform);
 }
 
-template <typename AllocatorType>
-bool TBatchedElements<AllocatorType>::HasTranslucentPrimsToDraw() const
+bool FBatchedElements::HasTranslucentPrimsToDraw() const
 {
 	const bool bHasTranslucentSprite = Sprites.ContainsByPredicate([](const FBatchedSprite& Sprite)
 	{
@@ -974,14 +953,12 @@ bool TBatchedElements<AllocatorType>::HasTranslucentPrimsToDraw() const
 	});
 }
 
-template <typename AllocatorType>
-bool TBatchedElements<AllocatorType>::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma /* = 1.0f */, EBlendModeFilter::Type Filter /* = EBlendModeFilter::All */, uint32 NumInstances /* = 1 */, bool bWriteAlphaCoverage /* = false */) const
+bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma /* = 1.0f */, EBlendModeFilter::Type Filter /* = EBlendModeFilter::All */, uint32 NumInstances /* = 1 */, bool bWriteAlphaCoverage /* = false */) const
 {
 	return Draw(RHICmdList, DrawRenderState, View, bHitTesting, Gamma, Filter, NumInstances, FBatchedElementsHDROutput(), bWriteAlphaCoverage);
 }
 
-template <typename AllocatorType>
-bool TBatchedElements<AllocatorType>::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma, EBlendModeFilter::Type Filter, uint32 NumInstances, const FBatchedElementsHDROutput& HDROutput, bool bWriteAlphaCoverage /* = false */) const
+bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma, EBlendModeFilter::Type Filter, uint32 NumInstances, const FBatchedElementsHDROutput& HDROutput, bool bWriteAlphaCoverage /* = false */) const
 {
 	const FViewMatrices& ViewMatrices = View.ViewMatrices;
 	const FIntRect& UnscaledViewRect = View.UnscaledViewRect;
@@ -1403,7 +1380,7 @@ bool TBatchedElements<AllocatorType>::Draw(FRHICommandList& RHICmdList, const FM
 			{
 				explicit FCompareSprite(EBlendModeFilter::Type InFilter) : ValidBlendFilter(InFilter) {}
 
-				FORCEINLINE bool operator()( const UE::BatchedElements::Internal::FBatchedSprite& SpriteA, const UE::BatchedElements::Internal::FBatchedSprite& SpriteB ) const
+				FORCEINLINE bool operator()( const FBatchedElements::FBatchedSprite& SpriteA, const FBatchedElements::FBatchedSprite& SpriteB ) const
 				{
 					if (SpriteA.BlendMode != SpriteB.BlendMode)
 					{
@@ -1418,7 +1395,7 @@ bool TBatchedElements<AllocatorType>::Draw(FRHICommandList& RHICmdList, const FM
 				EBlendModeFilter::Type ValidBlendFilter;
 			};
 
-			TArray<FBatchedSprite, AllocatorType> SortedSprites = Sprites;
+			TArray<FBatchedSprite> SortedSprites = Sprites;
 
 			SortedSprites.Sort(FCompareSprite(Filter));
 
@@ -1562,14 +1539,12 @@ bool TBatchedElements<AllocatorType>::Draw(FRHICommandList& RHICmdList, const FM
 	}
 }
 
-template <typename AllocatorType>
-bool TBatchedElements<AllocatorType>::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, ERHIFeatureLevel::Type FeatureLevel, const FSceneView& View, bool bHitTesting, float Gamma /* = 1.0f */, EBlendModeFilter::Type Filter /* = EBlendModeFilter::All */, uint32 NumInstances /* = 1 */) const
+bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, ERHIFeatureLevel::Type FeatureLevel, const FSceneView& View, bool bHitTesting, float Gamma /* = 1.0f */, EBlendModeFilter::Type Filter /* = EBlendModeFilter::All */, uint32 NumInstances /* = 1 */) const
 {
 	return Draw(RHICmdList, DrawRenderState, View, bHitTesting, Gamma, Filter, NumInstances);
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::Clear()
+void FBatchedElements::Clear()
 {
 	LineVertices.Empty();
 	Points.Empty();
@@ -1581,8 +1556,7 @@ void TBatchedElements<AllocatorType>::Clear()
 	MeshVertices.Empty();
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::AddAllocationInfo(FAllocationInfo& AllocationInfo) const
+void FBatchedElements::AddAllocationInfo(FAllocationInfo& AllocationInfo) const
 {
 	AllocationInfo.NumLineVertices += LineVertices.Num();
 	AllocationInfo.NumPoints += Points.Num();
@@ -1594,8 +1568,7 @@ void TBatchedElements<AllocatorType>::AddAllocationInfo(FAllocationInfo& Allocat
 	AllocationInfo.NumMeshVertices += MeshVertices.Num();
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::Reserve(const FAllocationInfo& AllocationInfo)
+void FBatchedElements::Reserve(const FAllocationInfo& AllocationInfo)
 {
 	LineVertices.Reserve(AllocationInfo.NumLineVertices);
 	Points.Reserve(AllocationInfo.NumPoints);
@@ -1607,8 +1580,7 @@ void TBatchedElements<AllocatorType>::Reserve(const FAllocationInfo& AllocationI
 	MeshVertices.Reserve(AllocationInfo.NumMeshVertices);
 }
 
-template <typename AllocatorType>
-void TBatchedElements<AllocatorType>::Append(TBatchedElements& Other)
+void FBatchedElements::Append(FBatchedElements& Other)
 {
 	LineVertices.Append(Other.LineVertices);
 	Points.Append(Other.Points);
@@ -1620,6 +1592,3 @@ void TBatchedElements<AllocatorType>::Append(TBatchedElements& Other)
 	MeshVertices.Append(Other.MeshVertices);
 	Other.Clear();
 }
-
-template class TBatchedElements<FDefaultAllocator>;
-template class TBatchedElements<SceneRenderingAllocator>;

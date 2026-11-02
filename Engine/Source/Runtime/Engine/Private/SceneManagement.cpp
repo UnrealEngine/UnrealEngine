@@ -119,13 +119,11 @@ void FDefaultWorkingColorSpaceUniformBuffer::Update(FRHICommandListBase& RHICmdL
 TGlobalResource<FDefaultWorkingColorSpaceUniformBuffer> GDefaultWorkingColorSpaceUniformBuffer;
 
 
-template <typename AllocatorType>
-TSimpleElementCollector<AllocatorType>::TSimpleElementCollector() :
+FSimpleElementCollector::FSimpleElementCollector() :
 	FPrimitiveDrawInterface(nullptr)
 {}
 
-template <typename AllocatorType>
-TSimpleElementCollector<AllocatorType>::~TSimpleElementCollector()
+FSimpleElementCollector::~FSimpleElementCollector()
 {
 	// Cleanup the dynamic resources.
 	for(int32 ResourceIndex = 0;ResourceIndex < DynamicResources.Num();ResourceIndex++)
@@ -135,8 +133,7 @@ TSimpleElementCollector<AllocatorType>::~TSimpleElementCollector()
 	}
 }
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::SetHitProxy(HHitProxy* HitProxy)
+void FSimpleElementCollector::SetHitProxy(HHitProxy* HitProxy)
 {
 	if (HitProxy)
 	{
@@ -148,8 +145,7 @@ void TSimpleElementCollector<AllocatorType>::SetHitProxy(HHitProxy* HitProxy)
 	}
 }
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::DrawSprite(
+void FSimpleElementCollector::DrawSprite(
 	const FVector& Position,
 	float SizeX,
 	float SizeY,
@@ -164,7 +160,7 @@ void TSimpleElementCollector<AllocatorType>::DrawSprite(
 	float OpacityMaskRefVal
 	)
 {
-	TBatchedElements<AllocatorType>& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
+	FBatchedElements& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
 
 	Elements.AddSprite(
 		Position,
@@ -182,8 +178,7 @@ void TSimpleElementCollector<AllocatorType>::DrawSprite(
 		);
 }
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::DrawLine(
+void FSimpleElementCollector::DrawLine(
 	const FVector& Start,
 	const FVector& End,
 	const FLinearColor& Color,
@@ -193,7 +188,7 @@ void TSimpleElementCollector<AllocatorType>::DrawLine(
 	bool bScreenSpace/* = false*/
 	)
 {
-	TBatchedElements<AllocatorType>& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
+	FBatchedElements& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
 
 	Elements.AddLine(
 		Start,
@@ -207,8 +202,7 @@ void TSimpleElementCollector<AllocatorType>::DrawLine(
 }
 
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::DrawTranslucentLine(
+void FSimpleElementCollector::DrawTranslucentLine(
 	const FVector& Start,
 	const FVector& End,
 	const FLinearColor& Color,
@@ -218,7 +212,7 @@ void TSimpleElementCollector<AllocatorType>::DrawTranslucentLine(
 	bool bScreenSpace/* = false*/
 )
 {
-	TBatchedElements<AllocatorType>& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
+	FBatchedElements& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
 
 	Elements.AddTranslucentLine(
 		Start,
@@ -232,15 +226,14 @@ void TSimpleElementCollector<AllocatorType>::DrawTranslucentLine(
 }
 
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::DrawPoint(
+void FSimpleElementCollector::DrawPoint(
 	const FVector& Position,
 	const FLinearColor& Color,
 	float PointSize,
 	uint8 DepthPriorityGroup
 	)
 {
-	TBatchedElements<AllocatorType>& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
+	FBatchedElements& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
 
 	Elements.AddPoint(
 		Position,
@@ -250,8 +243,7 @@ void TSimpleElementCollector<AllocatorType>::DrawPoint(
 		);
 }
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource)
+void FSimpleElementCollector::RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource)
 {
 	// Add the dynamic resource to the list of resources to cleanup on destruction.
 	DynamicResources.Add(DynamicResource);
@@ -260,10 +252,9 @@ void TSimpleElementCollector<AllocatorType>::RegisterDynamicResource(FDynamicPri
 	DynamicResource->InitPrimitiveResource(FRHICommandListImmediate::Get());
 }
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::DrawBatchedElements(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& InView, EBlendModeFilter::Type Filter, ESceneDepthPriorityGroup DepthPriorityGroup, uint32 NumInstances, bool bWriteAlphaCoverage) const
+void FSimpleElementCollector::DrawBatchedElements(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& InView, EBlendModeFilter::Type Filter, ESceneDepthPriorityGroup DepthPriorityGroup, uint32 NumInstances, bool bWriteAlphaCoverage) const
 {
-	const TBatchedElements<AllocatorType>& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
+	const FBatchedElements& Elements = DepthPriorityGroup == SDPG_World ? BatchedElements : TopBatchedElements;
 
 	// Draw the batched elements.
 	Elements.Draw(
@@ -278,33 +269,27 @@ void TSimpleElementCollector<AllocatorType>::DrawBatchedElements(FRHICommandList
 		);
 }
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::AddAllocationInfo(FAllocationInfo& AllocationInfo) const
+void FSimpleElementCollector::AddAllocationInfo(FAllocationInfo& AllocationInfo) const
 {
 	BatchedElements.AddAllocationInfo(AllocationInfo.BatchedElements);
 	TopBatchedElements.AddAllocationInfo(AllocationInfo.TopBatchedElements);
 	AllocationInfo.NumDynamicResources += DynamicResources.Num();
 }
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::Reserve(const FAllocationInfo& AllocationInfo)
+void FSimpleElementCollector::Reserve(const FAllocationInfo& AllocationInfo)
 {
 	BatchedElements.Reserve(AllocationInfo.BatchedElements);
 	TopBatchedElements.Reserve(AllocationInfo.TopBatchedElements);
 	DynamicResources.Reserve(AllocationInfo.NumDynamicResources);
 }
 
-template <typename AllocatorType>
-void TSimpleElementCollector<AllocatorType>::Append(TSimpleElementCollector& Other)
+void FSimpleElementCollector::Append(FSimpleElementCollector& Other)
 {
 	BatchedElements.Append(Other.BatchedElements);
 	TopBatchedElements.Append(Other.TopBatchedElements);
 	DynamicResources.Append(Other.DynamicResources);
 	Other.DynamicResources.Empty();
 }
-
-template class TSimpleElementCollector<FDefaultAllocator>;
-template class TSimpleElementCollector<SceneRenderingAllocator>;
 
 FMeshBatchAndRelevance::FMeshBatchAndRelevance(const FMeshBatch& InMesh, const FPrimitiveSceneProxy* InPrimitiveSceneProxy, ERHIFeatureLevel::Type FeatureLevel) :
 	Mesh(&InMesh),

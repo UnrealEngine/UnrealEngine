@@ -1322,13 +1322,12 @@ public:
 
 
 /** Primitive draw interface implementation used to store primitives requested to be drawn when gathering dynamic mesh elements. */
-template <typename AllocatorType>
-class TSimpleElementCollector : public FPrimitiveDrawInterface
+class FSimpleElementCollector : public FPrimitiveDrawInterface
 {
 public:
 
-	ENGINE_API TSimpleElementCollector();
-	ENGINE_API ~TSimpleElementCollector();
+	ENGINE_API FSimpleElementCollector();
+	ENGINE_API ~FSimpleElementCollector();
 
 	ENGINE_API virtual void SetHitProxy(HHitProxy* HitProxy) override;
 	virtual void AddReserveLines(uint8 DepthPriorityGroup, int32 NumLines, bool bDepthBiased = false, bool bThickLines = false) override {}
@@ -1413,11 +1412,11 @@ public:
 		FAllocationInfo() = default;
 
 	private:
-		UE::BatchedElements::Internal::FAllocationInfo BatchedElements;
-		UE::BatchedElements::Internal::FAllocationInfo TopBatchedElements;
+		FBatchedElements::FAllocationInfo BatchedElements;
+		FBatchedElements::FAllocationInfo TopBatchedElements;
 		uint32 NumDynamicResources = 0;
 
-		friend TSimpleElementCollector;
+		friend FSimpleElementCollector;
 	};
 
 	/** Accumulates allocation info for use calling Reserve. */
@@ -1427,7 +1426,7 @@ public:
 	ENGINE_API void Reserve(const FAllocationInfo& AllocationInfo);
 
 	/** Appends contents of another batched elements into this one and clears the other one. */
-	ENGINE_API void Append(TSimpleElementCollector& Other);
+	ENGINE_API void Append(FSimpleElementCollector& Other);
 
 	bool HasAnyPrimitives() const
 	{
@@ -1450,8 +1449,8 @@ public:
 	}
 
 	/** The batched simple elements. */
-	TBatchedElements<AllocatorType> BatchedElements;
-	TBatchedElements<AllocatorType> TopBatchedElements;
+	FBatchedElements BatchedElements;
+	FBatchedElements TopBatchedElements;
 
 private:
 	FHitProxyId HitProxyId;
@@ -1460,19 +1459,6 @@ private:
 	TArray<FDynamicPrimitiveResource*,SceneRenderingAllocator> DynamicResources;
 
 	friend class FMeshElementCollector;
-};
-
-extern template class TSimpleElementCollector<FDefaultAllocator>;
-extern template class TSimpleElementCollector<SceneRenderingAllocator>;
-
-/** Simple element collector with batched elements on the default heap. */
-class FSimpleElementCollector : public TSimpleElementCollector<FDefaultAllocator>
-{
-};
-
-/** Simple element collector with batched elements allocated with SceneRenderingAllocator, for collectors that live for a scene render. */
-class FRendererSimpleElementCollector : public TSimpleElementCollector<SceneRenderingAllocator>
-{
 };
 
 
