@@ -40,7 +40,14 @@ public:
 	void CreateShaderObject(FVulkanShader& VulkanShader);
 	void CreateLinkedShaderObjects(FVulkanGraphicsPipelineState& PSO, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
+	// Queues linking regardless of r.Vulkan.ShaderObject.LinkedShaders and blocks until the linked shader objects of the PSO are available.
+	// Linking tasks run one at a time, so this can also wait on every linking task queued before it.
+	void WaitForLinkedShaderObjects(FVulkanGraphicsPipelineState& PSO);
+
 	bool ShouldLinkShaderObjects(FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
+
+	// Debug mode driven by r.Vulkan.ShaderObject.LinkedShadersOnly, graphics PSOs never bind individual shader objects.
+	bool UseLinkedShadersOnly() const;
 
 	// Per cache type toggle driven by r.Vulkan.ShaderObject.BinaryCache.Mode. Files of
 	// disabled types are neither loaded nor deleted, switching modes keeps their data.
@@ -100,6 +107,9 @@ private:
 	bool CreateFromBinaries(EVulkanShaderObjectCacheType CacheType, TConstArrayView<EShaderFrequency> ShaderFrequencies, const FShaderObjectCacheKey& CacheKey, TConstArrayView<VkShaderCreateInfoEXT> CreateInfos, TArrayView<VkShaderEXT> OutShaderObjects);
 	// Retrieves the binaries of freshly created shader objects and stores each in its stage's cache.
 	void CaptureBinaries(EVulkanShaderObjectCacheType CacheType, TConstArrayView<EShaderFrequency> ShaderFrequencies, const FShaderObjectCacheKey& CacheKey, TConstArrayView<VkShaderEXT> ShaderObjects);
+
+	// Dispatches the linking task of a PSO unless one was already queued for it, without checking ShouldLinkShaderObjects().
+	void QueueLinkedShaderObjects(FVulkanGraphicsPipelineState& PSO);
 
 	// Picks the shard holding a key from the stage key of the cache's frequency, so all variants of a shader share a shard.
 	int32 GetShardIndex(EShaderFrequency Frequency, EVulkanShaderObjectCacheType CacheType, const FShaderObjectCacheKey& CacheKey) const;

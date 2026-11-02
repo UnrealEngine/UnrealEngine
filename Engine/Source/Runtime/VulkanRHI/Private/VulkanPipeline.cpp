@@ -164,6 +164,8 @@ static FAutoConsoleVariableRef GVulkanReleaseShaderModuleWhenEvictingPSOCVar(
 	,ECVF_RenderThreadSafe
 );
 
+DECLARE_DWORD_COUNTER_STAT(TEXT("Unlinked ShaderObject Binds (per frame)"), STAT_VulkanUnlinkedShaderObjectBinds, STATGROUP_VulkanPSO);
+
 
 template <typename TRHIType, typename TVulkanType>
 static inline FShaderHash GetShaderHash(TRHIType* RHIShader)
@@ -3245,7 +3247,13 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 	if (Device.SupportsShaderObjects() && UsesBindless())
 	{
 		// Use the link shaders if they're ready
-		const ELinkedShaderObjectState CurrentLinkState = LinkedShaderObjectState.load(std::memory_order_acquire);
+		ELinkedShaderObjectState CurrentLinkState = LinkedShaderObjectState.load(std::memory_order_acquire);
+		if ((CurrentLinkState != ELinkedShaderObjectState::Available) && Device.GetShaderObjectManager()->UseLinkedShadersOnly())
+		{
+			Device.GetShaderObjectManager()->WaitForLinkedShaderObjects(*this);
+			CurrentLinkState = ELinkedShaderObjectState::Available;
+		}
+
 		if (CurrentLinkState == ELinkedShaderObjectState::Available)
 		{
 			CommandBuffer.BindGraphicsShaderObjects(ShaderObjects, ShaderObjectStages);
@@ -3302,6 +3310,7 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 			AddStage(ShaderStage::Pixel, VK_SHADER_STAGE_FRAGMENT_BIT);
 
 			CommandBuffer.BindGraphicsShaderObjects(ShaderObjectHandles, ShaderStages);
+			INC_DWORD_STAT(STAT_VulkanUnlinkedShaderObjectBinds);
 
 			// Potentially create a linked shader object now that we know this pipeline gets bound
 			if (CurrentLinkState == ELinkedShaderObjectState::NotAvailable)

@@ -7,6 +7,7 @@
 #include "VulkanPipeline.h"
 #include "VulkanBindlessDescriptorManager.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeRWLock.h"
@@ -34,6 +35,17 @@ FAutoConsoleVariableRef CVarVulkanShaderObjectAllowLinkedShaders(
 	TEXT("2: Skip Precached, do not link shader objects for precached pipelines (default)\n"),
 	ECVF_ReadOnly
 );
+
+static int32 GVulkanShaderObjectLinkedShadersOnly = 0;
+static FAutoConsoleVariableRef CVarVulkanShaderObjectLinkedShadersOnly(
+	TEXT("r.Vulkan.ShaderObject.LinkedShadersOnly"),
+	GVulkanShaderObjectLinkedShadersOnly,
+	TEXT("For debugging purposes only, causes severe hitches. Graphics pipelines only ever bind linked shader objects, never individual shader objects.\n")
+	TEXT("Binding a pipeline whose linked shader objects are not ready queues their creation (even when r.Vulkan.ShaderObject.LinkedShaders is 0)\n")
+	TEXT("and blocks until they are available. Helps isolate issues specific to individual or linked shader objects. (default: 0)"),
+	ECVF_RenderThreadSafe
+);
+
 static int32 GVulkanShaderObjectCacheMode = (int32)EVulkanShaderObjectCacheMode::IndividualOnly;
 static FAutoConsoleVariableRef CVarVulkanShaderObjectCacheMode(
 	TEXT("r.Vulkan.ShaderObject.BinaryCache.Mode"),
@@ -97,6 +109,7 @@ static FAutoConsoleVariableRef CVarVulkanShaderObjectFreeComputeSource(
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("ShaderObject Cache Hits"), STAT_VulkanShaderObjectCacheHits, STATGROUP_VulkanPSO);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("ShaderObject Cache Misses"), STAT_VulkanShaderObjectCacheMisses, STATGROUP_VulkanPSO);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("ShaderObject Cache Evictions"), STAT_VulkanShaderObjectCacheEvictions, STATGROUP_VulkanPSO);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("ShaderObject Linking Tasks In Flight"), STAT_VulkanShaderObjectLinkingTasksInFlight, STATGROUP_VulkanPSO);
 
 
 #define VKSO_ENABLE_DETAILED_STATS 1
@@ -131,6 +144,11 @@ bool FVulkanShaderObjectManager::ShouldLinkShaderObjects(FGraphicsPipelineStateI
 	{
 		return PSOCompileType == FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
 	}
+}
+
+bool FVulkanShaderObjectManager::UseLinkedShadersOnly() const
+{
+	return (GVulkanShaderObjectLinkedShadersOnly != 0);
 }
 
 
@@ -905,17 +923,49 @@ void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& Vulka
 
 void FVulkanShaderObjectManager::CreateLinkedShaderObjects(FVulkanGraphicsPipelineState& GraphicsPipelineState, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
 {
-	if (!ShouldLinkShaderObjects(PSOCompileType))
+	if (ShouldLinkShaderObjects(PSOCompileType))
 	{
-		return;
+		QueueLinkedShaderObjects(GraphicsPipelineState);
 	}
+}
 
+void FVulkanShaderObjectManager::WaitForLinkedShaderObjects(FVulkanGraphicsPipelineState& GraphicsPipelineState)
+{
+	VKSO_SCOPED_NAMED_EVENT_TEXT("VulkanSO_WaitForLinkedShaderObjects");
+
+	QueueLinkedShaderObjects(GraphicsPipelineState);
+
+	// Linking tasks form a serial chain, so the completion of the last task covers every task queued before it. Another thread
+	// can flag the PSO as queued before it dispatches its task, keep polling until that task shows up in the chain.
+	while (GraphicsPipelineState.LinkedShaderObjectState.load(std::memory_order_acquire) != FVulkanGraphicsPipelineState::ELinkedShaderObjectState::Available)
+	{
+		FGraphEventRef LastTask;
+		{
+			FScopeLock Lock(&LinkingTaskCS);
+			LastTask = LastLinkedShaderTask;
+		}
+
+		if (LastTask.IsValid() && !LastTask->IsComplete())
+		{
+			LastTask->Wait();
+		}
+		else
+		{
+			FPlatformProcess::Yield();
+		}
+	}
+}
+
+void FVulkanShaderObjectManager::QueueLinkedShaderObjects(FVulkanGraphicsPipelineState& GraphicsPipelineState)
+{
 	// Make sure we only queue once
 	FVulkanGraphicsPipelineState::ELinkedShaderObjectState ExpectedState = FVulkanGraphicsPipelineState::ELinkedShaderObjectState::NotAvailable;
 	if (!GraphicsPipelineState.LinkedShaderObjectState.compare_exchange_strong(ExpectedState, FVulkanGraphicsPipelineState::ELinkedShaderObjectState::Queued))
 	{
 		return;
 	}
+
+	INC_DWORD_STAT(STAT_VulkanShaderObjectLinkingTasksInFlight);
 
 	// Keep resources alive for the duration of the async task
 	TRefCountPtr<FVulkanGraphicsPipelineState> PipelineStateRef = &GraphicsPipelineState;
@@ -1044,6 +1094,7 @@ void FVulkanShaderObjectManager::CreateLinkedShaderObjects(FVulkanGraphicsPipeli
 			// Indicate that this pipeline can start using linked shader objects
 			PipelineStateRef->LinkedShaderObjectState = FVulkanGraphicsPipelineState::ELinkedShaderObjectState::Available;
 
+			DEC_DWORD_STAT(STAT_VulkanShaderObjectLinkingTasksInFlight);
 		}, TStatId(), &Prerequisites, ENamedThreads::AnyBackgroundThreadNormalTask);
 
 
