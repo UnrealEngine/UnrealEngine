@@ -118,6 +118,7 @@ public:
 	/**
 	 * Destroys the proxy within the calling frame and clears the created tag,
 	 * then raises RenderStateDirty so the dirty pass re-arms the PSO precache.
+	 * Also acts without a proxy on a primitive the create pass gated out, so the next create pass runs ShouldCreateRenderState again.
 	 * Deferring the destruction is not safe:
 	 * dirty can mean the proxy's cached material state (e.g. the raw MaterialUB captured in its Nanite shading pipelines)
 	 * already references a uniform buffer released by a shader recompile,
@@ -285,6 +286,11 @@ protected:
 
 	EProxyCreationState ProxyState = EProxyCreationState::None;
 	bool bRenderStateDirty = false;
+	/**
+	 * Set when the create pass tagged the entity without a proxy because ShouldCreateRenderState refused it, so an invalidation re-runs the gate.
+	 * Cleared by DestroyRenderState, whose callers clear the tag or release the helper, and by a create pass that gets past the gate.
+	 */
+	bool bCreateGatedOut = false;
 
 private:
 	bool UsePSOPrecacheFallbackMaterial() const;

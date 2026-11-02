@@ -285,6 +285,10 @@ void FMassPrimitiveRenderStateHelper::OnReleased()
 void FMassPrimitiveRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
 {
 	//FWriteScopeLock WriteLock(*Lock.Get());
+	// Every caller either clears the created tag, so the next create pass runs the gate again, or releases the helper.
+	// A released helper must not keep the gated-out state, which would let a late PSO callback reach its dead entity.
+	bCreateGatedOut = false;
+
 	if (GetSceneProxy())
 	{
 		FSceneInterface* Scene = GetScene();
@@ -348,10 +352,18 @@ EMassRenderStateCreateResult FMassPrimitiveRenderStateHelper::TryCreateRenderSta
 		DestroyRenderState(nullptr);
 	}
 
-	if (IsRenderStateCreated() || !ShouldCreateRenderState())
+	if (IsRenderStateCreated())
 	{
 		return EMassRenderStateCreateResult::Done;
 	}
+	if (!ShouldCreateRenderState())
+	{
+		// The gate reads state that can change behind the entity's back, r.DetailMode for one, and only an invalidation re-runs it.
+		bCreateGatedOut = true;
+		bRenderStateDirty = false;
+		return EMassRenderStateCreateResult::Done;
+	}
+	bCreateGatedOut = false;
 
 	// Must run before CreateRenderState, whose precache-strategy branch depends on this job set.
 	// Both calls are no-ops on a retry or once precached.
@@ -401,15 +413,16 @@ EMassRenderStateApplyResult FMassPrimitiveRenderStateHelper::ApplyChanges(const 
 
 void FMassPrimitiveRenderStateHelper::InvalidateRenderState(FMassDestroyRenderStateContext* Context)
 {
-	// Nothing without a live or pending proxy: this also runs from a PSO callback that may land after the entity died,
+	// Nothing without a live or pending proxy or a gated-out creation: this also runs from a PSO callback that may land after the entity died,
 	// and from inside the create pass, where a tag removal would cancel the tag the pass is adding.
-	if ((IsRenderStateCreated() || IsRenderStateDelayed()) && !bRenderStateDirty)
+	if ((IsRenderStateCreated() || IsRenderStateDelayed() || bCreateGatedOut) && !bRenderStateDirty)
 	{
 		check(IsInGameThread());
 
 		// Destroying within the notifying frame guarantees no further dispatch through the stale material state.
 		// The rebuild lands on the next create pass,
 		// the same one-frame proxy gap the RenderStateDirty signal path always had.
+		// The destroy also clears the gated-out state, so the next create pass runs the gate again.
 		DestroyRenderState(Context);
 		// Set after the destroy call, which resets the flag:
 		// dirty means "destroyed, rebuild pending" until the create path clears it.
@@ -519,7 +532,9 @@ void FMassPrimitiveRenderStateHelper::DestroyRenderState()
 	// Not every engine sweep pairs this teardown with a CreateRenderState (UStaticMesh::PreEditChange for one),
 	// and a static mesh kind leaves the editor's mesh-to-component lookup with its proxy, so no later sweep finds it.
 	// A sweep that recreates the proxy itself gets that proxy rebuilt once more by the passes.
-	if (IsRenderStateCreated())
+	// A gated-out primitive goes through the invalidation too: a bare destroy would drop the gated-out state and keep the created tag,
+	// so no later sweep would run its gate again.
+	if (IsRenderStateCreated() || bCreateGatedOut)
 	{
 		InvalidateRenderState(nullptr);
 	}
@@ -630,8 +645,13 @@ void FMassPrimitiveRenderStateHelper::OnPrecacheFinished(int32 JobSetThatJustCom
 		return;
 	}
 
-	// Fallback-material case: a real proxy exists and must rebuild with its final materials.
-	MarkRenderStateDirty();
+	// Fallback-material case: a real proxy must rebuild with its final materials.
+	// Without one there is nothing to rebuild: the proxy went with a rebuild whose create pass gated the entity out,
+	// or with the entity itself, whose helper only waits in the release queue.
+	if (IsRenderStateCreated())
+	{
+		MarkRenderStateDirty();
+	}
 }
 
 void FMassPrimitiveRenderStateHelper::RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents)
@@ -663,8 +683,8 @@ void FMassPrimitiveRenderStateHelper::RequestRecreateRenderStateWhenPSOPrecacheF
 				, &PSOPrecacheCompileEvents
 				, ENamedThreads::GameThread);
 		}
-		// Inert on every reachable path: PrecachePSOs runs pre-proxy, so the state is None
-		// and the dirty guard passes on nothing here.
+		// Inert on every reachable path: PrecachePSOs runs pre-proxy, so the state is None,
+		// and TryCreateRenderState clears the gated-out state before it precaches, so the dirty guard passes on nothing here.
 		// The inertness is load-bearing - removing this call lets the create pass's own precache
 		// re-raise RenderStateDirty on every rebuild.
 		MarkRenderStateDirty();

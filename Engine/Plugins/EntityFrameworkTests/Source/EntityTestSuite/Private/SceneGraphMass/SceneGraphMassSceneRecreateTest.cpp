@@ -6,12 +6,14 @@
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "ComponentReregisterContext.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
 #include "Light/MassEngineLightFragments.h"
 #include "LightEntityComponent.h"
 #include "Mass/EntityView.h"
+#include "Mesh/MassEngineISMGroupUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
@@ -37,6 +39,49 @@ namespace SceneGraphMassSceneRecreateTests
 {
 	using namespace SceneGraphTestFixtures;
 
+	/**
+	 * The render-state passes, driven through the executor rather than world ticks: the test world does not tick.
+	 * The dirty pass is optional, and created up front so it is subscribed before anything signals the entities.
+	 */
+	struct FRenderStatePasses
+	{
+		UMassProcessor* SetupProcessor = nullptr;
+		UMassProcessor* DirtyUpdateProcessor = nullptr;
+		UMassProcessor* CreateProcessor = nullptr;
+
+		/** Reports and returns false when a processor cannot be created. */
+		bool Initialize(FAutomationTestBase& Test, FSceneGraphGameWorldFixture& Fixture, const bool bWithDirtyPass)
+		{
+			SetupProcessor = CreateProcessorByPath(Test, Fixture, TEXT("/Script/MassEngine.MassSetupRenderStateProcessor"));
+			if (bWithDirtyPass)
+			{
+				// Outered to the test world, unlike CreateProcessorByPath, so its subscription targets the world's signal subsystem.
+				if (UClass* DirtyUpdateClass = FindObject<UClass>(nullptr, TEXT("/Script/MassEngine.MassRenderStateDirtyUpdateProcessor")))
+				{
+					DirtyUpdateProcessor = NewObject<UMassProcessor>(Fixture.WorldWrapper.GetTestWorld(), DirtyUpdateClass, NAME_None, RF_Transient);
+					DirtyUpdateProcessor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
+				}
+				else
+				{
+					Test.AddError(TEXT("Processor class /Script/MassEngine.MassRenderStateDirtyUpdateProcessor was not found"));
+				}
+			}
+			CreateProcessor = CreateProcessorByPath(Test, Fixture, TEXT("/Script/MassEngine.MassCreateRenderStateProcessor"));
+			return SetupProcessor != nullptr && CreateProcessor != nullptr && (!bWithDirtyPass || DirtyUpdateProcessor != nullptr);
+		}
+
+		/** The production order of the Apply stage: setup, then the dirty pass, then the create pass. */
+		void Run(FSceneGraphGameWorldFixture& Fixture) const
+		{
+			RunProcessor(Fixture, SetupProcessor);
+			if (DirtyUpdateProcessor != nullptr)
+			{
+				RunProcessor(Fixture, DirtyUpdateProcessor);
+			}
+			RunProcessor(Fixture, CreateProcessor);
+		}
+	};
+
 	/** One entity per kind of render state the binding table drives: a static mesh primitive, and a sphere light carrying the editor sprite. */
 	struct FScenario
 	{
@@ -45,8 +90,7 @@ namespace SceneGraphMassSceneRecreateTests
 		FScopedBoolCVar AutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, false};
 		FScopedBoolCVar MassLights{UE::SceneGraphConfig::MassLightsRenderingEnabledCVarName, true};
 		FSceneGraphGameWorldFixture Fixture;
-		UMassProcessor* SetupProcessor = nullptr;
-		UMassProcessor* CreateProcessor = nullptr;
+		FRenderStatePasses Passes;
 		verse::entity* MeshEntity = nullptr;
 		verse::entity* LightEntity = nullptr;
 
@@ -72,10 +116,7 @@ namespace SceneGraphMassSceneRecreateTests
 				return false;
 			}
 
-			// Driven through the executor rather than world ticks: the test world does not tick.
-			SetupProcessor = CreateProcessorByPath(Test, Fixture, TEXT("/Script/MassEngine.MassSetupRenderStateProcessor"));
-			CreateProcessor = CreateProcessorByPath(Test, Fixture, TEXT("/Script/MassEngine.MassCreateRenderStateProcessor"));
-			if (SetupProcessor == nullptr || CreateProcessor == nullptr)
+			if (!Passes.Initialize(Test, Fixture, /*bWithDirtyPass*/false))
 			{
 				return false;
 			}
@@ -95,8 +136,7 @@ namespace SceneGraphMassSceneRecreateTests
 
 		void RunCreatePasses()
 		{
-			RunProcessor(Fixture, SetupProcessor);
-			RunProcessor(Fixture, CreateProcessor);
+			Passes.Run(Fixture);
 		}
 
 		/** Whether the light carries the editor sprite. */
@@ -147,7 +187,8 @@ namespace SceneGraphMassSceneRecreateTests
 		/**
 		 * Whether the pre-recreate sweep cleared the tags it can clear on the captured Mass entities.
 		 * The light kind clears its tag whether or not a proxy existed.
-		 * The primitive kinds clear theirs only when a proxy was destroyed, which NullRHI never creates.
+		 * The primitive kinds clear theirs when a proxy was destroyed or when the create pass gated the primitive out,
+		 * which is every primitive under NullRHI, so the check holds under any RHI.
 		 */
 		bool SweepClearedTags(const FMassHandles& Handles) const
 		{
@@ -156,10 +197,6 @@ namespace SceneGraphMassSceneRecreateTests
 			if (!MeshView.IsSet() || !LightView.IsSet() || LightView.HasTag<FMassLightSceneProxyCreatedTag>())
 			{
 				return false;
-			}
-			if (!FApp::CanEverRender())
-			{
-				return true;
 			}
 			return !MeshView.HasTag<FMassSceneProxyCreatedTag>()
 				&& (!CarriesSprite() || !LightView.HasTag<FMassEditorSpriteSceneProxyCreatedTag>());
@@ -324,6 +361,75 @@ bool FSceneGraphMassGlobalReregisterTearsDownOnEntryTest::RunTest(const FString&
 	UTEST_TRUE(TEXT("Every kind's create pass ran again after the sweep"), Scenario.HasCreatedTags());
 
 	UTEST_TRUE(TEXT("Destroying the world succeeds"), Scenario.Fixture.WorldWrapper.DestroyTestWorld(false));
+	return true;
+}
+
+/**
+ * A primitive the create gate refuses is tagged without a proxy, while the gate reads state that changes behind it, r.DetailMode for one.
+ * A global sweep must therefore return it to the create pass like a primitive with a proxy.
+ * Hidden here, which the gate refuses under any RHI, on an ISM group, which no component sweep recreates.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassGlobalReregisterReevaluatesGatedOutTest, UE_TEST_NAME_ROOT ".GlobalReregisterContextReevaluatesGatedOutPrimitive"
+	, SceneGraphTestFixtures::EditorWorldTestFlags)
+bool FSceneGraphMassGlobalReregisterReevaluatesGatedOutTest::RunTest(const FString& Parameters)
+{
+	using namespace SceneGraphTestFixtures;
+	using namespace SceneGraphMassSceneRecreateTests;
+
+	FSceneGraphGameWorldFixture Fixture;
+	if (!Fixture.Initialize(*this, EWorldType::Editor))
+	{
+		return false;
+	}
+	// With the dirty pass, so the sweep's RenderStateDirty signal takes the production route to the create pass.
+	FRenderStatePasses Passes;
+	if (!Passes.Initialize(*this, Fixture, /*bWithDirtyPass*/true))
+	{
+		return false;
+	}
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, CubeMeshAssetPath);
+	UTEST_NOT_NULL(TEXT("The cube mesh loads"), Mesh);
+
+	UE::MassEngine::Mesh::FMassISMGroupCreationParams Params;
+	Params.StaticMesh = Mesh;
+	Params.SetInstanceTransforms({FTransform::Identity});
+	const FMassEntityHandle Group = UE::MassEngine::Mesh::CreateISMGroupEntity(*Fixture.EntityManager, MoveTemp(Params));
+	UTEST_TRUE(TEXT("The group is built"), Fixture.EntityManager->IsEntityBuilt(Group));
+	FMassRenderPrimitiveFragment* RenderPrimitiveFragment = Fixture.EntityManager->GetFragmentDataPtr<FMassRenderPrimitiveFragment>(Group);
+	UTEST_NOT_NULL(TEXT("The group carries a render primitive fragment"), RenderPrimitiveFragment);
+	RenderPrimitiveFragment->bIsVisible = false;
+
+	auto HasCreatedTag = [&Fixture, Group]()
+	{
+		return FMassEntityView(*Fixture.EntityManager, Group).HasTag<FMassSceneProxyCreatedTag>();
+	};
+
+	Passes.Run(Fixture);
+	UTEST_TRUE(TEXT("The create pass tags the hidden group without a proxy"), HasCreatedTag());
+
+	{
+		FGlobalComponentReregisterContext ReregisterContext;
+		UTEST_FALSE(TEXT("Entering the reregister context returned the gated-out group to the create pass"), HasCreatedTag());
+	}
+	FlushRenderingCommands();
+
+	Passes.Run(Fixture);
+	UTEST_TRUE(TEXT("The dirty and create passes tag the still hidden group again"), HasCreatedTag());
+
+	// The second refusal must end the rebuild-pending state the first sweep left,
+	// or the next sweep, r.DetailMode raised again for one, finds the primitive dirty and does nothing.
+	// Only a refusal sets the gated-out state again, so this also shows the second create pass ran the gate.
+	{
+		FGlobalComponentReregisterContext ReregisterContext;
+		UTEST_FALSE(TEXT("A second sweep returns the group refused again to the create pass"), HasCreatedTag());
+	}
+	FlushRenderingCommands();
+
+	Passes.Run(Fixture);
+	UTEST_TRUE(TEXT("The passes tag the group after the second sweep"), HasCreatedTag());
+
+	UE::MassEngine::Mesh::DestroyISMGroupEntity(*Fixture.EntityManager, Group);
+	UTEST_TRUE(TEXT("Destroying the world succeeds"), Fixture.WorldWrapper.DestroyTestWorld(false));
 	return true;
 }
 
