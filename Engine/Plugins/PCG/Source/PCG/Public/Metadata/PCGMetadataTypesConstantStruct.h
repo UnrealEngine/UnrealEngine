@@ -44,8 +44,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bAllowsTypeChange", EditConditionHides, HideEditConditionToggle, ValidEnumValues = "Float, Double, Integer32, Integer64, Vector2, Vector, Vector4, Quaternion, Transform, String, Boolean, Rotator, Name, SoftObjectPath, SoftClassPath"))
 	EPCGMetadataTypes Type = EPCGMetadataTypes::Double;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	EPCGMetadataTypesConstantStructStringMode StringMode_DEPRECATED = EPCGMetadataTypesConstantStructStringMode::String;
+#endif // WITH_EDITORONLY_DATA
 
 	// All different types
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Type == EPCGMetadataTypes::Float", EditConditionHides))

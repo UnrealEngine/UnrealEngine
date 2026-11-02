@@ -21,6 +21,8 @@ public:
 	virtual UMovieSceneSection* CreateNewSection() override;
 
 private:
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bIsSlateColor_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 };

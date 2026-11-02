@@ -314,11 +314,11 @@ protected:
 
 protected:
 
-	/** The last widget path under the hit result. */
-	FWeakWidgetPath LastWidgetPath;
-
 	/** The modifier keys to simulate during key presses. */
 	FModifierKeysState ModifierKeys;
+
+	/** The last widget path under the hit result. */
+	FWeakWidgetPath LastWidgetPath;
 	
 	/** The current set of pressed keys we maintain the state of. */
 	TSet<FKey> PressedKeys;
@@ -336,9 +336,12 @@ protected:
 	FVector2D LastLocalHitLocation;
 
 	/** DEPRECATED - Use WeakHoveredWidgetComponent instead */
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Property deprecated, please use WeakHoveredWidgetComponent instead.")
 	UPROPERTY(Transient)
 	TObjectPtr<UWidgetComponent> HoveredWidgetComponent = nullptr;
+#endif // WITH_EDITORONLY_DATA
 
 	/** The widget component we're currently hovering over. */
 	UPROPERTY(Transient)

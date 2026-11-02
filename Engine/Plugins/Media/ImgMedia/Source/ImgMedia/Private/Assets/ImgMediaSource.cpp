@@ -51,8 +51,12 @@ namespace UE::ImgMediaSource::Private
  *****************************************************************************/
 
 UImgMediaSource::UImgMediaSource()
+#if WITH_EDITORONLY_DATA
 	: IsPathRelativeToProjectRoot_DEPRECATED(false)
 	, FrameRateOverride(0, 0)
+#else
+	: FrameRateOverride(0, 0)
+#endif // WITH_EDITORONLY_DATA
 	, LayerName(FString())
 	, bFillGapsInSequence(true)
 	, NativeSourceColorSettings(MakeShared<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>())

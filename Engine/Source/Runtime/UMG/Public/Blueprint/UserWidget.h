@@ -1492,17 +1492,21 @@ public:
 	UPROPERTY(Transient)
 	TArray<FQueuedWidgetAnimationTransition> QueuedWidgetAnimationTransitions;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Please use ActiveAnimations")
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UUMGSequencePlayer>> ActiveSequencePlayers;
+#endif
 	
 	/** Global tick manager for running widget animations */
 	UPROPERTY(Transient)
 	TObjectPtr<UUMGSequenceTickManager> AnimationTickManager;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Please use ActiveAnimations")
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UUMGSequencePlayer>> StoppedSequencePlayers;
+#endif
 
 private:
 

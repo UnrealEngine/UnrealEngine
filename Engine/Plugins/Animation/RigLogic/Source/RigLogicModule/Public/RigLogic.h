@@ -349,9 +349,11 @@ struct FRigLogicConfiguration
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	ERigLogicRotationType RotationType;
 	
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "The value is read from the DNA instead.")
 	UPROPERTY(meta = (IgnoreForMemberInitializationTest, DeprecatedProperty, DeprecationMessage = "The value is read from the DNA instead."))
 	ERigLogicRotationOrder RotationOrder_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	ERigLogicScaleType ScaleType;

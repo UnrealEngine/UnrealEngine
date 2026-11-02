@@ -248,17 +248,23 @@ struct FStaticTerrainLayerWeightParameter
 	FStaticTerrainLayerWeightParameter& operator=(FStaticTerrainLayerWeightParameter&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(all, "ParameterInfo_DEPRECATED remains in the code for backwards-compatibility reasons but shall not be used")
 	UPROPERTY()
 	FMaterialParameterInfo ParameterInfo_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "ExpressionGUID_DEPRECATED is now unused and will be removed in a future version")
 	UPROPERTY()
 	FGuid ExpressionGUID_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(all, "bOverride_DEPRECATED remains in the code for backwards-compatibility reasons but shall not be used")
 	UPROPERTY()
 	bool bOverride_DEPRECATED = true;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	FName LayerName;
@@ -433,8 +439,10 @@ struct FStaticParameterSetEditorOnlyData
 	GENERATED_BODY()
 
 	/** An array of static switch parameters in this set */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FStaticSwitchParameter> StaticSwitchParameters_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** An array of static component mask parameters in this set */
 	UPROPERTY()

@@ -41,6 +41,13 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_CustomProperty
 	UPROPERTY(BlueprintReadWrite, transient, Category = Settings, meta=(PinShownByDefault))
 	TWeakObjectPtr<USkeletalMeshComponent> SourceMeshComponent = nullptr;
 	
+private:
+
+	// the a.IKRetarget.ScalabilityTier cvar, captured on the game thread in PreUpdate (the cvar is read on the game thread)
+	int32 ScalabilityTierFromCVar = INDEX_NONE;
+
+public:
+
 	// Retarget asset to use. Must define a Source and Target IK Rig compatible with the SourceMeshComponent and current anim instance.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(PinHiddenByDefault))
 	TObjectPtr<UIKRetargeter> IKRetargeterAsset = nullptr;
@@ -83,8 +90,10 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_CustomProperty
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (NeverAsPin))
 	bool bSuppressWarnings = false;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bUseAttachedParent_DEPRECATED = true;
+#endif // WITH_EDITORONLY_DATA
 	
 	// FAnimNode_Base interface
 	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
@@ -116,6 +125,9 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_CustomProperty
 
 private:
 	
+	// used to determine when to look for a parent component (prevents constantly searching component hierarchy)
+	bool bSearchedForParentComponent = false;
+
 	// the runtime storage for variable values
 	UPROPERTY(Transient)
 	FInstancedPropertyBag RuntimeVariables;
@@ -127,6 +139,9 @@ private:
 	// the names of all curves bound to property overrides, rebuilt when the override version changes
 	TArray<FName> BoundCurveNames;
 	int32 CachedOverrideVersion = INDEX_NONE;
+
+	// the delta time this tick
+	float DeltaTime;
 
 	// pulls runtime values of variables out of anim instance and stores in RuntimeVariables
 	void CopyInputPropertiesToVariables(const UObject* InSourceInstance);
@@ -140,9 +155,6 @@ private:
 	// the runtime processor used to run the retarget and generate new poses
 	FIKRetargetProcessor Processor;
 
-	// the a.IKRetarget.ScalabilityTier cvar, captured on the game thread in PreUpdate (the cvar is read on the game thread)
-	int32 ScalabilityTierFromCVar = INDEX_NONE;
-
 	// cached transforms, copied on the game thread
 	TArray<FTransform> PoseToRetargetFromComponentSpace;
 
@@ -152,12 +164,6 @@ private:
 	// mapping from required compact bone indices to target mesh bones expected by the retargeter
 	TArray< TPair<int32, int32> > CompactToTargetBoneIndexMap;
 	
-	// the delta time this tick
-	float DeltaTime;
-
-	// used to determine when to look for a parent component (prevents constantly searching component hierarchy)
-	bool bSearchedForParentComponent = false;
-
 #if WITH_EDITOR
 	double AverageExecutionTime;
 #endif

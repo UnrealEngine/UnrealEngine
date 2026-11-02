@@ -53,8 +53,10 @@ private:
 	UPROPERTY()
 	bool bIsAsset;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TSubclassOf<UFoliageType_InstancedStaticMesh> Type_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 };
 
 #if WITH_EDITORONLY_DATA

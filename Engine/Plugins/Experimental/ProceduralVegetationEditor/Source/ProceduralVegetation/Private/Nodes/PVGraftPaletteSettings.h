@@ -39,9 +39,11 @@ protected:
 public:
 	virtual void PostLoad() override;
 	
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use GraftInfos instead")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use GraftInfos instead"))
 	TArray<FPVDistributionConditions> GrafterInfos;
+#endif // WITH_EDITORONLY_DATA
 	
 	UPROPERTY(EditAnywhere, Category = "Graft Skeletons", Meta = (ShowOnlyInnerProperties, FullyExpand="true", Tooltip="List of graft slots — one input pin per entry.\n\nEach entry creates an input pin on this node where a pre-grown plant skeleton (graft) can be connected. The entry's Attributes set the placement conditions the Graft Distributor uses to decide which graft goes onto which attachment point."))
 	TArray<FPVGraftInfo> GraftInfos;

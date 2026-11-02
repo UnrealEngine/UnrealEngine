@@ -986,6 +986,7 @@ class ARecastNavMesh : public ANavigationData
 	 * process of duplicating the navmesh for PIE
 	 */
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(all, "Use NavMeshResolutionParams to set CellSize for the different resolutions instead")
 	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "Use NavMeshResolutionParams to set CellSize for the different resolutions instead"))
 	float CellSize;
@@ -997,6 +998,7 @@ class ARecastNavMesh : public ANavigationData
 	UE_DEPRECATED(all, "Use NavMeshResolutionParams to set AgentMaxStepHeight for the different resolutions instead")
 	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "Use NavMeshResolutionParams to set AgentMaxStepHeight for the different resolutions instead"))
 	float AgentMaxStepHeight;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Resolution params 
 	 * If using multiple resolutions, it's recommended to choose the highest resolution first and 
@@ -1027,9 +1029,12 @@ class ARecastNavMesh : public ANavigationData
 	/** Maximum vertical deviation between raw contour points to allowing merging (in voxel).
 	 * Use a low value (2-5) depending on CellHeight, AgentMaxStepHeight and AgentMaxSlope, to allow more precise contours (also see SimplificationElevationRatio).
 	 * Use very high value to deactivate (Recast behavior). */
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "Not used anymore, the behavior is now binded to SimplificationElevationRatio.")
 	UPROPERTY(config)
 	int MaxVerticalMergeError;
+#endif // WITH_EDITORONLY_DATA
 	
 	/** How much navigable shapes can get simplified - the higher the value the more freedom */
 	UPROPERTY(EditAnywhere, Category = Generation, config, meta = (ClampMin = "0.0"))
@@ -1188,6 +1193,11 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category = Generation, config, AdvancedDisplay)
 	uint8 InvokerTilePriorityBumpIncrease = 1;
 
+private:
+
+	/** @returns true if there were no tiles when the navmesh was loaded. */
+	bool bHasNoTileData : 1 = false;
+
 protected:
 #if WITH_EDITORONLY_DATA
 	/** World partitioned navmesh are only allowed in partitioned worlds. */
@@ -1209,8 +1219,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TArray<FNavLinkGenerationJumpConfig> NavLinkJumpConfigs;
 
 private:
-	/** @returns true if there were no tiles when the navmesh was loaded. */
-	bool bHasNoTileData : 1 = false;
 	
 	/** Cache rasterized voxels instead of just collision vertices/indices in navigation octree */
 	UPROPERTY(config)
@@ -2063,12 +2071,6 @@ private:
 	/** Backing store for GetTileStateGridGroundHeights. Debug-draw only; never saved. */
 	mutable TMap<FIntPoint, FVector::FReal> TileStateGridGroundHeights;
 #endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
-
-#if RECAST_ASYNC_REBUILDING
-	/** batch query counter */
-	mutable int32 BatchQueryCounter;
-
-#endif // RECAST_ASYNC_REBUILDING
 
 private:
 	static NAVIGATIONSYSTEM_API const FRecastQueryFilter* NamedFilters[ERecastNamedFilter::NamedFiltersCount];

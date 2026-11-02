@@ -27,9 +27,12 @@ class UTexture2D : public UTexture
 public:
 
 	/** keep track of first mip level used for ResourceMem creation */
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(6.0, "FirstResourceMemMip will be removed as ResourceMem no longer exists.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "FirstResourceMemMip will be removed as ResourceMem no longer exists."))
 	int32 FirstResourceMemMip;
+#endif // WITH_EDITORONLY_DATA
 
 public:
 	/**

@@ -208,21 +208,29 @@ struct FInterchangePipelineMeshesUtilitiesContext
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
 	bool bIgnoreGeometryCaches = false;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use bConvertStaticsInBoneHierarchyToSkeletals instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use bConvertStaticsInBoneHierarchyToSkeletals instead."))
 	bool bImportMeshesInBoneHierarchy_DEPRECATED = true;
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))
 	bool bConvertStaticMeshToSkeletalMesh_DEPRECATED = false;
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))
 	bool bConvertSkeletalMeshToStaticMesh_DEPRECATED = false;
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))
 	bool bIgnoreStaticMeshes_DEPRECATED = false;
+#endif // WITH_EDITORONLY_DATA
 
 	bool IsStaticMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer);
 	bool IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer);

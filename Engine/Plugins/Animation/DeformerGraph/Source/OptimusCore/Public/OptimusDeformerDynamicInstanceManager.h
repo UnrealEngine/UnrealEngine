@@ -70,9 +70,11 @@ public:
 	UPROPERTY()
 	TObjectPtr<UOptimusDeformerInstance> DefaultInstance;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "This property is going to be deleted and replaced by the private member GuidToInstanceMap")
 	UPROPERTY()
 	TMap<FGuid, TObjectPtr<UOptimusDeformerInstance>> GuidToRigDeformerInstanceMap;
+#endif // WITH_EDITORONLY_DATA
 
 private:
 

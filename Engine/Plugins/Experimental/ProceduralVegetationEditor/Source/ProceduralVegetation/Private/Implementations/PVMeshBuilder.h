@@ -42,8 +42,10 @@ struct FPVMeshBuilderParams
 	FPVMeshBuilderProfileDetailParams ProfileDetails;
 
 	/** Replaced by FPVMeshBuilderLODChainParams. */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty))
 	FPVMeshBuilderMeshDetailParams MeshDetails_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Category="Material Details", meta=(PCG_NotOverridable))
 	FPVMaterialSettings MaterialDetails;

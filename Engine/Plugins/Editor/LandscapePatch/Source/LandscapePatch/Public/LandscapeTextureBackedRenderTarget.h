@@ -83,9 +83,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = DebugData)
 	int32 SizeY = 32;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.9, "Internal Texture Only mode has been deprecated, it was synonimous with certain unneeded assumptions wrt heightmaps that led to precision issues. Use a UTexture2D instead")
 	UPROPERTY()
 	bool bUseInternalTextureOnly = false;
+#endif // WITH_EDITORONLY_DATA
 
 protected:
 	UPROPERTY()
@@ -130,9 +132,11 @@ public:
 		return bWasBuiltFromLandscapeNativeFormat;
 	}
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.9, "ConversionParams was only ever useful for converting from landscape native height format back and forth to other formats, but now that all RT types can be converted losslessly, this is not neede anymore, except for the (one-time) data conversion from the old format to the new")
 	UPROPERTY()
 	FLandscapeHeightPatchConvertToNativeParams ConversionParams_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 protected:
 	virtual ETextureSourceFormat GetInternalTextureFormat() override;

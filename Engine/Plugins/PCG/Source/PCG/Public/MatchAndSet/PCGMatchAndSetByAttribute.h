@@ -68,8 +68,10 @@ public:
 	EPCGMetadataTypes MatchSourceType = EPCGMetadataTypes::Double;
 
 	/** String type of the attribute to match against (if required). */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	EPCGMetadataTypesConstantStructStringMode MatchSourceStringMode_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Lookup entries (key-value pairs) */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MatchAndSet)

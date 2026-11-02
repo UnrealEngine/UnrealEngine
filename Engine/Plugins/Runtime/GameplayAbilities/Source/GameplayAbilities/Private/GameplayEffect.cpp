@@ -200,7 +200,9 @@ UGameplayEffect::UGameplayEffect(const FObjectInitializer& ObjectInitializer)
 	DurationPolicy = EGameplayEffectDurationType::Instant;
 	bExecutePeriodicEffectOnApplication = true;
 	PeriodicInhibitionPolicy = EGameplayEffectPeriodInhibitionRemovedPolicy::NeverReset;
+#if WITH_EDITORONLY_DATA
 	ChanceToApplyToTarget_DEPRECATED.SetValue(1.f);
+#endif // WITH_EDITORONLY_DATA
 	StackingType = EGameplayEffectStackingType::None;
 	StackLimitCount = 0;
 	StackDurationRefreshPolicy = EGameplayEffectStackingDurationPolicy::RefreshOnSuccessfulApplication;

@@ -69,9 +69,11 @@ struct FCommonAnalogCursorSettings
 
 public:
 	/** The registration priority of the analog cursor preprocessor. */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "PreprocessorPriority is deprecated, please use PreprocessorRegistrationInfo from now on.")
 	UPROPERTY(EditAnywhere, Config, Category = General)
 	int32 PreprocessorPriority = 2;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Config, Category = General)
 	FInputPreprocessorRegistrationKey PreprocessorRegistrationInfo = FInputPreprocessorRegistrationKey{ EInputPreProcessorType::Game, 2 };

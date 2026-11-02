@@ -67,9 +67,12 @@ class UReverbEffect : public UObject
 	float		Gain;
 
 	/** Room Rolloff - 0.0 < 0.0 < 10.0 - multiplies the attenuation due to distance */
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED("4.26", "RoomRolloffFactor is no longer used")
 	UPROPERTY(meta=(ClampMin = "0.0", ClampMax = "10.0"))
 	float		RoomRolloffFactor;
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITORONLY_DATA
 	/** Transient property used to trigger real-time updates of the reverb for real-time editor previewing */

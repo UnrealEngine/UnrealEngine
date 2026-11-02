@@ -73,9 +73,11 @@ protected:
 	UPROPERTY(Transient)
 	TArray<FVector> CachedSplinePoints;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Not filled anymore, use CachedPolygon2D")
 	UPROPERTY(Transient)
 	TArray<FVector2D> CachedSplinePoints2D;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Cached polygon given by the spline. */
 	UE::Geometry::FPolygon2d CachedPolygon2D;

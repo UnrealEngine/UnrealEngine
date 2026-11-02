@@ -43,7 +43,11 @@ UInputSettings::UInputSettings(const FObjectInitializer& ObjectInitializer)
 	, bFilterInputByPlatformUser(false)
 	, bShouldFlushPressedKeysOnViewportFocusLost(true)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+#if WITH_EDITORONLY_DATA
 	, bEnableDynamicComponentInputBinding(true)
+#endif // WITH_EDITORONLY_DATA
+
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bEnabledLegacyMappingDeprecationWarnings(true)
 	, bEnablePreferredInputAPIPreferences(false)

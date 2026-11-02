@@ -129,6 +129,7 @@ struct FMovieSceneEditorData
 	UPROPERTY(Transient)
 	double WorkEnd;
 
+#if WITH_EDITORONLY_DATA
 	/** Deprecated */
 	UPROPERTY()
 	TSet<FFrameNumber> MarkedFrames_DEPRECATED;
@@ -136,6 +137,7 @@ struct FMovieSceneEditorData
 	FFloatRange WorkingRange_DEPRECATED;
 	UPROPERTY()
 	FFloatRange ViewRange_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Saved Sequence Navigator state to restore */
 	UPROPERTY()

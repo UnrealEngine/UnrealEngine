@@ -163,8 +163,10 @@ struct FLandscapeSplineMeshEntry
 	FVector Scale;
 
 	/** Orientation of the spline mesh, X=Up or Y=Up */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TEnumAsByte<LandscapeSplineMeshOrientation> Orientation_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Chooses the forward axis for the spline mesh orientation */
 	UPROPERTY(EditAnywhere, Category=LandscapeSplineMeshEntry)

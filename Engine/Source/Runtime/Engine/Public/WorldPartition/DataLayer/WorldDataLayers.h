@@ -278,14 +278,18 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UDataLayerInstance>> TransientDataLayerInstances;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "DeprecatedDataLayerNameToDataLayerInstance Property is no longer used.")
 	UPROPERTY(meta=(DeprecatedProperty))
 	TMap<FName, TWeakObjectPtr<UDataLayerInstance>> DeprecatedDataLayerNameToDataLayerInstance_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(all, "Convert Data layers to DataLayerInstances and DataLayerAssets using DataLayerToAsset CommandLet and use DataLayerInstances instead.")
 	UPROPERTY()
 	TSet<TObjectPtr<class UDEPRECATED_DataLayer>> WorldDataLayers_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(Transient, Replicated, ReplicatedUsing=OnRep_ActiveDataLayerNames)

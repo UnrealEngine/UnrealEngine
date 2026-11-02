@@ -56,8 +56,10 @@ public:
 	UPROPERTY()
 	FString NumThreadsExpression;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FOptimusConstantIdentifier ExecutionDomainConstantIdentifier_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 	
 protected:	
 	static UE_API const TCHAR* TemplateFilePath;

@@ -36,9 +36,11 @@ public:
 	UPROPERTY(Category = Actor, EditAnywhere, AdvancedDisplay)
 	EPhysicsReplicationMode StaticMeshPhysicsReplicationMode;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.0, "Unused property. The actor will use the DefaultGeometryGatheringMode set in FNavigationOctree (see virtual ENavDataGatheringMode GetGeometryGatheringMode()).")
 	UPROPERTY(EditAnywhere, Category = Navigation, AdvancedDisplay)
 	ENavDataGatheringMode NavigationGeometryGatheringMode;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Function to change mobility type */
 	UFUNCTION(BlueprintCallable, Category = Mobility)

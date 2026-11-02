@@ -75,6 +75,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (DeprecatedProperty, DeprecationMessage = "StaticMeshComponentPropertyOverrides has been deprecated. Use ComponentPropertyOverrides instead."))
 	TArray<FPCGObjectPropertyOverrideDescription> StaticMeshComponentPropertyOverrides;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(6.0, "Use InstancePackerType instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use InstancePackerType instead."))
 	TSubclassOf<UPCGInstanceDataPackerBase> InstanceDataPackerType;
@@ -82,6 +83,7 @@ public:
 	UE_DEPRECATED(6.0, "Use InstancePackerParameters instead.")
 	UPROPERTY(Instanced, meta = (DeprecatedProperty, DeprecationMessage = "Use InstancePackerParameters instead."))
 	TObjectPtr<UPCGInstanceDataPackerBase> InstanceDataPackerParameters;
+#endif // WITH_EDITORONLY_DATA
 };
 
 class UE_DEPRECATED(6.0, "Use FPCGMeshSpawnerElementBase instead.") FPCGStaticMeshSpawnerElement : public FPCGMeshSpawnerElementBase {};

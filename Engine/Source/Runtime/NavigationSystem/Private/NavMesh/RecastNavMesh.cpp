@@ -687,7 +687,11 @@ ARecastNavMesh::ARecastNavMesh(const FObjectInitializer& ObjectInitializer)
 	, AverageLayersPerTile(3)
 	, bMinimizeLinkPoolSize(true)
 	, bEnableProgressiveBuild(false)
+
+#if WITH_EDITORONLY_DATA
 	, MaxVerticalMergeError(INT_MAX) // By default, ignore vertical error
+#endif // WITH_EDITORONLY_DATA
+
 	, MaxSimplificationError(1.3f)	// from RecastDemo
 	, SimplificationElevationRatio(0.f)	// By default, ignore contour simplification from elevation
 	, DefaultMaxSearchNodes(RECAST_MAX_SEARCH_NODES)

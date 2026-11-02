@@ -11,7 +11,7 @@
 #include "Materials/MaterialTranslatorProfile.h"
 #include "StaticParameterSet.h"
 #include "MaterialDomain.h"
-#include "MaterialExpression.h"
+#include "Materials/MaterialExpression.h"
 #include "MaterialFunction.generated.h"
 
 class UMaterial;
@@ -55,9 +55,12 @@ class UMaterialFunction : public UMaterialFunctionInterface
 #endif // WITH_EDITORONLY_DATA
 
 	/** Legacy description retained for C++ and serialized asset compatibility. */
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(6.0, "Use GetDescriptionText() and SetDescriptionText() instead.")
 	UPROPERTY()
 	FString Description;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Name of the function to be displayed on the node within the material editor instead of the asset name. */
 	UPROPERTY(EditAnywhere, Category=MaterialFunction, AssetRegistrySearchable)

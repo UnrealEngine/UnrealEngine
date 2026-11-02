@@ -72,9 +72,12 @@ struct FRuntimePartitionDesc
 	FName Name;
 
 	/** Partition class */
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "This property is replaced by MainLayer")
 	UPROPERTY()
 	TSubclassOf<URuntimePartition> Class;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Main partition object */
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Instanced, Meta = (DisplayName = "Main Partition", NoResetToDefault))

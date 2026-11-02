@@ -210,9 +210,11 @@ public:
 	FInstancedStruct VersionStruct;
 #endif
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Moved to Mesh Component Node")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage="Moved to Mesh Component Node"))
 	FMutableLODSettings LODSettings;
+#endif // WITH_EDITORONLY_DATA
 	
 	/** true to use the Reference Skeletal Mesh as a placeholder while the Generated Skeletal Mesh is not ready.
 	  * If false, a null mesh will be used to replace the discarded mesh due to 'ReplaceDiscardedWithReferenceMesh' being enabled. */

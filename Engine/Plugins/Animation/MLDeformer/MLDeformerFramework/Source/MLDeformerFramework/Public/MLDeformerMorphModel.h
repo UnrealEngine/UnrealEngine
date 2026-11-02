@@ -273,8 +273,10 @@ private:
 	TArray<FVector3f> MorphTargetDeltas;
 
 	/** The number of morph targets. */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	int32 NumMorphTargets_DEPRECATED = 0;
+#endif // WITH_EDITORONLY_DATA
 
 	/** The compressed memory usage of the morph targets. This is approximately what this MLD asset will use in your packaged project. */
 	UPROPERTY()
@@ -296,8 +298,10 @@ private:
 	TArray<float> MorphTargetErrors;
 
 	/** The maximum absolute weight values of the morph targets, during training. One value for each morph target. */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<float> MaxMorphWeights_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** 
 	 * The minimum and maximum weight values that the morph targets weights have seen during training.
@@ -314,8 +318,10 @@ private:
 	 * The number in each quality level represents the number of active morph targets for that quality level.
 	 * These numbers will be clamped internally to be within valid ranges in case they go beyond the amount of morphs that exist.
 	 */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FMLDeformerMorphModelQualityLevel> QualityLevels_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * Include vertex normals in the morph targets?

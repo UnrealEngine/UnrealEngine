@@ -365,16 +365,20 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired=true))
 	bool bMobileAllowDitheredLODTransition;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint32 bMobileVirtualTextures_DEPRECATED : 1; // Deprecated: override bVirtualTextures in per platform .ini files instead.
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(config, EditAnywhere, Category = Materials, meta = (
 		ConsoleVariable = "r.DiscardUnusedQuality", DisplayName = "Game Discards Unused Material Quality Levels",
 		ToolTip = "When running in game mode, whether to keep shaders for all quality levels in memory or only those needed for the current quality level.\nUnchecked: Keep all quality levels in memory allowing a runtime quality level change. (default)\nChecked: Discard unused quality levels when loading content for the game, saving some memory."))
 	uint32 bDiscardUnusedQualityLevels : 1;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TEnumAsByte<EShaderCompressionFormat::Type> ShaderCompressionFormat_DEPRECATED;	// we now force oodle
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(config, EditAnywhere, Category=Culling, meta=(
 		ConsoleVariable="r.AllowOcclusionQueries",DisplayName="Occlusion Culling",
@@ -688,8 +692,10 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true))
 		uint32 bGenerateRayTracingProxies : 1;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 		uint32 bEnableRayTracingSkylight_DEPRECATED : 1;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(config, EditAnywhere, Category = HardwareRayTracing, meta = (
 		ConsoleVariable = "r.RayTracing.UseTextureLod", DisplayName = "Texture LOD",
@@ -838,12 +844,14 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Default Value for auto exposure bias."))
 	float DefaultFeatureAutoExposureBias;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(4.26, "Extend Default Luminance Range is deprecated, and is forced to ON at all times in new projects.")
 	UPROPERTY(config, EditAnywhere, Category = DefaultSettings, meta = (
 		ConsoleVariable = "r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange", DisplayName = "Extend default luminance range in Auto Exposure settings",
 		ToolTip = "Whether the default values for AutoExposure should support an extended range of scene luminance. Also changes the exposure settings to be expressed in EV100. Having this setting disabled is deprecated and can only be done manually using r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange.",
 		ConfigRestartRequired=true))
 	uint32 bExtendDefaultLuminanceRangeInAutoExposureSettings : 1;
+#endif
 
 	UPROPERTY(config, EditAnywhere, Category = DefaultSettings, meta = (
 		ConsoleVariable = "r.DefaultFeature.LocalExposure.HighlightContrastScale", DisplayName = "Local Exposure Highlight Contrast",
@@ -934,6 +942,7 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip="Whether to use a depth only pass to initialize Z culling for the base pass."))
 	TEnumAsByte<EEarlyZPass::Type> EarlyZPass;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "This option will be removed, and its behavior always enabled in a future release.")
 	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
 		EditCondition = "EarlyZPass == EEarlyZPass::OpaqueAndMasked",
@@ -941,6 +950,7 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Whether to compute materials' mask opacity only in early Z pass. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	uint32 bEarlyZPassOnlyMaterialMasking : 1;
+#endif
 
 	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
 		ConsoleVariable = "r.Shadow.CSMCaching", DisplayName = "Enable CSM Caching",
@@ -1442,6 +1452,7 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true))
 		uint32 bMobileAllowMovableSpotlightShadows : 1;
 
+#if WITH_EDITORONLY_DATA
 	// Deprecated 5.8: All platforms now support 16-bit bone indices. 8-bit indices are still used automatically for sections with fewer than 256 bones.
 	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
 		ConsoleVariable = "r.GPUSkin.Support16BitBoneIndex", DisplayName = "Support 16-bit Bone Index",
@@ -1449,6 +1460,7 @@ class URendererSettings : public UDeveloperSettings
 		DeprecatedProperty, DeprecationMessage = "All platforms now support 16-bit bone indices.",
 		ConfigRestartRequired = true))
 		uint32 bSupport16BitBoneIndex : 1;
+#endif
 
 	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
 		ConsoleVariable = "r.GPUSkin.Limit2BoneInfluences", DisplayName = "Limit GPU skinning to 2 bones influence",
@@ -1547,9 +1559,11 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Default behavior for whether skeletal meshes use the skin cache. If Support Ray Tracing is enabled on a mesh, the skin cache will be used for Ray Tracing updates on that mesh regardless of this setting."))
 	ESkinCacheDefaultBehavior DefaultSkinCacheBehavior;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "MobilePlanarReflectionMode is deprecated. The screen space reflections on mobile is supported and the pixel projected reflection is removed.")
 	UPROPERTY()
 	uint8 MobilePlanarReflectionMode;
+#endif
 
 	UPROPERTY(config, EditAnywhere, Category = Nanite, meta = (
 		ConsoleVariable = "r.Nanite.Foliage", DisplayName = "Nanite Foliage (Experimental)",

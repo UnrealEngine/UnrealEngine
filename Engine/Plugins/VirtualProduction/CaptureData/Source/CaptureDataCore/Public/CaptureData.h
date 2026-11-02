@@ -235,8 +235,10 @@ public:
 
 public:
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Views are deprecated. Please use Image and Depth sequences instead."))
 	TArray<FFootageCaptureView> Views_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Capture")
 	TArray<TObjectPtr<class UImgMediaSource>> ImageSequences;

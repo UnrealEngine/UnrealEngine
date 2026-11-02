@@ -270,9 +270,11 @@ public:
 	UPROPERTY(EditAnywhere, Category=Actor)
 	bool bNetAddressableName;
 
+#if WITH_EDITORONLY_DATA
 	// Property has been deprecated- 'Dynamic Bindings' are now handled by UMovieSceneReplaceableDirectorBlueprintBinding and the custom binding system
 	UPROPERTY()
 	FMovieSceneDynamicBinding DynamicBinding_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 private:
 

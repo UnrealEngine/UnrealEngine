@@ -1034,9 +1034,11 @@ public:
 	FPlasticDeformationEventSignature OnPlasticDeformation;
 
 	/** Class of the object responsible for  */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "This property will be removed since the ClothingSimulationFactory is no longer set per component.")
 	UPROPERTY()
 	TSubclassOf<class UClothingSimulationFactory> ClothingSimulationFactory;
+#endif // WITH_EDITORONLY_DATA
 
 	struct FPendingRadialForces
 	{

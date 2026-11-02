@@ -38,7 +38,9 @@ AGeometryCollectionActor::AGeometryCollectionActor(const FObjectInitializer& Obj
 	GeometryCollectionComponent = CreateDefaultSubobject<UGeometryCollectionComponent>(TEXT("GeometryCollectionComponent0"));
 	RootComponent = GeometryCollectionComponent;
 
+#if WITH_EDITORONLY_DATA
 	GeometryCollectionDebugDrawComponent_DEPRECATED = nullptr;
+#endif // WITH_EDITORONLY_DATA
 
 	PrimaryActorTick.bCanEverTick = true;
 

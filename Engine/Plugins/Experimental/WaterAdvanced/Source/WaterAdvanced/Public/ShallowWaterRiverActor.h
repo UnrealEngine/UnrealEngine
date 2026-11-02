@@ -183,8 +183,10 @@ public:
 	/** DEPRECATED: legacy separate foam texture. Foam now rides in BakedWaterSurfaceTexture's alpha; this is
 	 *  retained (same name, no redirect) only so legacy bakes still deserialize and can be migrated to the packed
 	 *  layout - it is read once during migration and then cleared. */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty))
 	TObjectPtr<UTexture2D> BakedFoamTexture;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Ceiling on BakedDepthMax, in cm. The deepest texel sets the 8-bit quantization step (~BakedDepthMax/255) for
 	 *  the whole river, so one deep hole would terrace the shoreline. Depth past this saturates, as it already does
@@ -578,6 +580,7 @@ private:
 	bool bIsInitialized;
 	bool bRenderStateTickInitialize;
 	bool bCollisionBuiltThisSession;
+	bool bHeightfieldPhysicsActive = false;
 
 	UPROPERTY()
 	TSet <TSoftObjectPtr<AWaterBody>> AllWaterBodies;
@@ -606,7 +609,6 @@ private:
 	TObjectPtr<UBodySetup> HeightfieldBodySetup;
 
 	FBodyInstance HeightfieldBodyInstance;
-	bool bHeightfieldPhysicsActive = false;
 
 	/** Build CachedHeightField geometry from BakedSim data at the given resolution multiplier. */
 	void BuildHeightfieldGeometry(float ResolutionMultiplier);

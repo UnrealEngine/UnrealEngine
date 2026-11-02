@@ -21,6 +21,7 @@ public:
 
 	UE_API UControlRigPoseMirrorSettings();
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "This property is no longer used, instead we use the MirrorFindExpressions defined in UAnimationSettings")
 	UPROPERTY()
 	FString RightSide;
@@ -28,6 +29,7 @@ public:
 	UE_DEPRECATED(5.7, "This property is no longer used, instead we use the MirrorFindExpressions defined in UAnimationSettings")
 	UPROPERTY()
 	FString LeftSide;
+#endif
 
 	// the axis to mirror translations against
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Mirror Settings", meta = (ToolTip = "Axis to Mirror Translations"))

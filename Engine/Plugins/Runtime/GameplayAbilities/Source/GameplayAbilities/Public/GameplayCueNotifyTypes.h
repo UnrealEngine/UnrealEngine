@@ -395,8 +395,10 @@ struct FGameplayCueNotify_SoundInfo final
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = GameplayCueNotify)
 	TObjectPtr<USoundBase> Sound;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.0 - SoundCue is deprecated. Instead use the Sound property. The type is USoundBase not USoundCue."))
 	TObjectPtr<USoundBase> SoundCue;
+#endif // WITH_EDITORONLY_DATA
 
 	// How long it should take to fade out.  Only used on looping gameplay cues.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = GameplayCueNotify)

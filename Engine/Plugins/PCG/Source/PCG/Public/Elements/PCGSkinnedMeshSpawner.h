@@ -71,6 +71,7 @@ public:
 	TArray<FPCGObjectPropertyOverrideDescription> SkinnedMeshComponentPropertyOverrides;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(6.0, "Use InstancePackerType instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use InstancePackerType instead."))
 	TSubclassOf<UPCGSkinnedMeshInstanceDataPackerBase> InstanceDataPackerType;
@@ -78,6 +79,7 @@ public:
 	UE_DEPRECATED(6.0, "Use InstancePackerParameters instead.")
 	UPROPERTY(Instanced, meta = (DeprecatedProperty, DeprecationMessage = "Use InstancePackerParameters instead."))
 	TObjectPtr<UPCGSkinnedMeshInstanceDataPackerBase> InstanceDataPackerParameters;
+#endif // WITH_EDITORONLY_DATA
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 

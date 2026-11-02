@@ -3096,7 +3096,9 @@ FLandscapeSplineMeshEntry::FLandscapeSplineMeshEntry() :
 	bScaleToWidth(true),
 	bNoZScaling(false),
 	Scale(1,1,1),
+#if WITH_EDITORONLY_DATA
 	Orientation_DEPRECATED(LSMO_YUp),
+#endif // WITH_EDITORONLY_DATA
 	ForwardAxis(ESplineMeshAxis::X),
 	UpAxis(ESplineMeshAxis::Z)
 {

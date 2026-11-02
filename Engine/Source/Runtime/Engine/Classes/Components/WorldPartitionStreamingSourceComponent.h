@@ -68,11 +68,15 @@ class UWorldPartitionStreamingSourceComponent : public UActorComponent, public I
 	FColor DebugColor;
 
 	/** Optional target HLODLayers affected by the streaming source. */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use TargetGrids instead."))
 	TArray<TObjectPtr<const UHLODLayer>> TargetHLODLayers_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use TargetHLODLayers instead."))
 	TObjectPtr<const UHLODLayer> TargetHLODLayer_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Optional aggregated shape list used to build a custom shape for the streaming source. When empty, fallbacks sphere shape with a radius equal to grid's loading range. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Streaming")

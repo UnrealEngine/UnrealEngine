@@ -149,8 +149,10 @@ class UParticleModuleTypeDataMesh : public UParticleModuleTypeDataBase
 	 *		CameraFacing_YUp			Y-axis of the mesh should attempt to point up.
 	 *		CameraFacing_NegativeYUp	Y-axis of the mesh should attempt to point down.
 	 */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TEnumAsByte<enum EMeshCameraFacingUpAxis> CameraFacingUpAxisOption_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 *	The camera facing option to use:

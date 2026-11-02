@@ -114,14 +114,18 @@ public:
 	FChaosSolverConfiguration Properties;
 
 	/** Deprecated solver properties (moved to FChaosSolverConfiguration)*/
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float TimeStepMultiplier_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 	UPROPERTY()
 	int32 CollisionIterations_DEPRECATED;
 	UPROPERTY()
 	int32 PushOutIterations_DEPRECATED;
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	int32 PushOutPairIterations_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float ClusterConnectionFactor_DEPRECATED;
 	UPROPERTY()
@@ -138,8 +142,10 @@ public:
 	bool DoGenerateTrailingData_DEPRECATED;
 	UPROPERTY()
 	FSolverTrailingFilterSettings TrailingFilterSettings_DEPRECATED;
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float MassScale_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 	/** End deprecated properties */
 	
 	UPROPERTY(EditAnywhere, Category = Settings)

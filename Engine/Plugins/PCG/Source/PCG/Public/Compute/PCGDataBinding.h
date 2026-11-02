@@ -76,9 +76,12 @@ struct FPCGDataToDebug
 	UPROPERTY()
 	TSet<FString> Tags;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use Tags field instead")
 	UPROPERTY()
 	TSet<FString> AdditionalTags;
+#endif // WITH_EDITORONLY_DATA
+
 };
 
 UCLASS(MinimalAPI, Transient, Category = PCG)

@@ -396,10 +396,14 @@ public:
 	void Initialize(UWorld* InWorld, const FBox& InBounds = FBox(EForceInit::ForceInit)) {}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use GetWorld() instead")
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UWorld> World = nullptr;
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use OriginatingObject instead")
 	UPROPERTY()
 	TWeakObjectPtr<UPCGComponent> OriginatingComponent = nullptr;
@@ -407,6 +411,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "Use GetObjectFilter methods instead")
 	UPROPERTY()
 	FPCGWorldQueryActorFilterCache ActorFilter;
+#endif // WITH_EDITORONLY_DATA
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
@@ -487,10 +492,14 @@ public:
 	void Initialize(UWorld* InWorld, const FTransform& InTransform, const FBox& InBounds = FBox(EForceInit::ForceInit), const FBox& InLocalBounds = FBox(EForceInit::ForceInit)) {}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use GetWorld() instead")
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UWorld> World = nullptr;
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use OriginatingObject instead")
 	UPROPERTY()
 	TWeakObjectPtr<UPCGComponent> OriginatingComponent = nullptr;
@@ -498,5 +507,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "Use ObjectFilter instead")
 	UPROPERTY()
 	FPCGWorldQueryActorFilterCache ActorFilter;
+#endif // WITH_EDITORONLY_DATA
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

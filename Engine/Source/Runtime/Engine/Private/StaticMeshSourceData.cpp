@@ -31,7 +31,11 @@ FStaticMeshSourceModel::FStaticMeshSourceModel()
 #if WITH_EDITOR
 	RawMeshBulkData = new FRawMeshBulkData();
 #endif // #if WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
 	LODDistance_DEPRECATED = 0.0f;
+#endif // WITH_EDITORONLY_DATA
+
 	ScreenSize.Default = 0.0f;
 #if WITH_EDITORONLY_DATA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -97,7 +101,11 @@ FStaticMeshSourceModel& FStaticMeshSourceModel::operator=(FStaticMeshSourceModel
 
 	BuildSettings = MoveTemp(Other.BuildSettings);
 	ReductionSettings = MoveTemp(Other.ReductionSettings);
+
+#if WITH_EDITORONLY_DATA
 	LODDistance_DEPRECATED = Other.LODDistance_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
+
 	ScreenSize = MoveTemp(Other.ScreenSize);
 	SourceImportFilename = MoveTemp(Other.SourceImportFilename);
 

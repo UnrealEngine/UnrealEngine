@@ -37,8 +37,11 @@ UIKRetargeter::UIKRetargeter(const FObjectInitializer& ObjectInitializer)
 	GlobalSettings_DEPRECATED = CreateDefaultSubobject<UIKRetargetGlobalSettings>(TEXT("GlobalSettings"));
 	GlobalSettings_DEPRECATED->SetFlags(RF_Transactional);
 	
+#if WITH_EDITORONLY_DATA
 	OpStack_DEPRECATED = CreateDefaultSubobject<URetargetOpStack>(TEXT("PostSettings"));
 	OpStack_DEPRECATED->SetFlags(RF_Transactional);
+#endif // WITH_EDITORONLY_DATA
+
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// we need this to ensure that new retargeters always have a default retarget pose

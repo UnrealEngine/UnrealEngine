@@ -126,8 +126,10 @@ protected:
 
 	// Deprecated fields.
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(BlueprintGetter=GetCameraPose, BlueprintSetter=SetCameraPose, Category="Evaluation", meta=(DeprecatedProperty, DeprecationMessage="Please use CameraData, or GetCurrentCameraPose and SetCurrentCameraPose"))
 	FBlueprintCameraPose CameraPose;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(BlueprintReadOnly, Category="Evaluation", meta=(DeprecatedProperty, DeprecationMessage="Please use CameraData"))
 	FBlueprintCameraEvaluationDataRef VariableTable;

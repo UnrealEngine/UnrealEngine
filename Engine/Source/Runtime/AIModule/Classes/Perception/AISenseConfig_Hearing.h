@@ -30,9 +30,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", meta = (UIMin = 0.0, ClampMin = 0.0, Units="Centimeters", EditCondition = "bUseLoSHearing"))
 	float LoSHearingRange;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.2, "bUseLoSHearing is deprecated.")
 	UPROPERTY(EditAnywhere, Category = "Sense", meta = (InlineEditConditionToggle))
 	uint32 bUseLoSHearing : 1;
+#endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sense", config)
 	FAISenseAffiliationFilter DetectionByAffiliation;

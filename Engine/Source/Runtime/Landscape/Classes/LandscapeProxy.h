@@ -630,6 +630,9 @@ public:
 	UPROPERTY(EditAnywhere, Category=Landscape, meta = (LandscapeOverridable))
 	float StreamingDistanceMultiplier;
 
+	/** Frame offset for tick interval*/
+	uint32 FrameOffsetForTickInterval;
+
 	/** Combined material used to render the landscape */
 	UPROPERTY(EditAnywhere, BlueprintSetter=EditorSetLandscapeMaterial, Category=Landscape, meta=(LandscapeOverridable))
 	TObjectPtr<UMaterialInterface> LandscapeMaterial;
@@ -719,9 +722,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(transient, duplicatetransient)
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> FoliageComponents;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(all, "NaniteComponent has been deprecated, use NaniteComponents instead.")
 	UPROPERTY()
 	TObjectPtr<ULandscapeNaniteComponent> NaniteComponent_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(NonTransactional, TextExportTransient, NonPIEDuplicateTransient)
 	TArray<TObjectPtr<ULandscapeNaniteComponent>> NaniteComponents;
@@ -730,8 +735,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FCachedLandscapeFoliage FoliageCache;
 	/** A transient data structure for tracking the grass tasks*/
 	TArray<FAsyncTask<FAsyncGrassTask>* > AsyncFoliageTasks;
-	/** Frame offset for tick interval*/
-	uint32 FrameOffsetForTickInterval;
 
 	// Only used outside of the editor (e.g. in cooked builds) - this value is no longer authoritative TODO [chris.tchou] remove
 	// Cached grass max discard distance for all grass types in all landscape components with landscape grass configured
@@ -750,7 +753,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool bHasAnyGrass = true;
 		double MaxInstanceDiscardDistance = DBL_MAX;
 	};
-	FGrassTypeSummary GrassTypeSummary;
 	inline bool IsGrassTypeSummaryValid() { return LandscapeComponents.Num() == GrassTypeSummary.LandscapeComponentCount; }
 	inline void InvalidateGrassTypeSummary() { GrassTypeSummary.LandscapeComponentCount = -1; }
 	void UpdateGrassTypeSummary();
@@ -783,6 +785,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	UPROPERTY(EditAnywhere, Category=Lighting, meta = (LandscapeOverridable))
 	float StaticLightingResolution;
+
+	FGrassTypeSummary GrassTypeSummary;
 
 	/** Controls whether the primitive component should cast a shadow or not. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Lighting, meta = (LandscapeOverridable))
@@ -961,6 +965,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True when this Proxy is registered with the ULandscapeSubsystem */
 	bool bIsRegisteredWithSubsystem : 1 = false;
 
+	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
+	TOptional<bool> HadLayersContentAtPostLoadTime;
+
 	/** Used to detect incorrect registration/unregistration behavior */
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TObjectPtr<ULandscapeSubsystem> RegisteredToSubsystem;
@@ -1021,12 +1028,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	int32 HLODMeshSourceLOD;
 #endif
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	UPROPERTY()
 	bool bHasLayersContent_DEPRECATED = false;
-
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
-	TOptional<bool> HadLayersContentAtPostLoadTime;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Strip Physics/collision components when cooked for client */
 	UPROPERTY(EditAnywhere, Category = Landscape, AdvancedDisplay, meta = (LandscapeOverridable))
@@ -1727,6 +1733,9 @@ protected:
 #endif // WITH_EDITOR
 private:
 	
+	/** True if this proxy's first component has edit layer data on load. When false, proxy has no components or is part of a legacy non-edit layer landscape and needs to be auto-converted */
+	bool bHasEditLayersOnLoad = false;
+
 	UPROPERTY(Category = "Target Layers", VisibleAnywhere, meta = (NoResetToDefault, LandscapeInherited) )
 	TMap<FName, FLandscapeTargetLayerSettings> TargetLayers;
 	
@@ -1785,9 +1794,6 @@ private:
 	/** Offset in quads from global components grid origin (in quads) **/
 	UPROPERTY()
 	FIntPoint SectionBase = FIntPoint::ZeroValue;
-
-	/** True if this proxy's first component has edit layer data on load. When false, proxy has no components or is part of a legacy non-edit layer landscape and needs to be auto-converted */
-	bool bHasEditLayersOnLoad = false;
 
 #if WITH_EDITOR
 	static constexpr TCHAR const* LandscapeInheritedTag = TEXT("LandscapeInherited");

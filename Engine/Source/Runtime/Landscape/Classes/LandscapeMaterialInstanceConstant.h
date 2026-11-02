@@ -34,8 +34,10 @@ class ULandscapeMaterialInstanceConstant : public UMaterialInstanceConstant
 	UPROPERTY()
 	uint32 bIsLayerThumbnail:1;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint32 bDisableTessellation_DEPRECATED:1;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	uint32 bMobile:1;

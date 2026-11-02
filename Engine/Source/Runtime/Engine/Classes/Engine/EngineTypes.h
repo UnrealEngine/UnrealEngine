@@ -3003,8 +3003,10 @@ struct FMeshBuildSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BuildSettings, meta=(DisplayName="Destination Lightmap Index"))
 	int32 DstLightmapIndex;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float BuildScale_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** The local scale applied when building the mesh */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BuildSettings, meta=(DisplayName="Build Scale"))
@@ -3051,7 +3053,9 @@ struct FMeshBuildSettings
 		, MinLightmapResolution(64)
 		, SrcLightmapIndex(0)
 		, DstLightmapIndex(1)
+#if WITH_EDITORONLY_DATA
 		, BuildScale_DEPRECATED(1.0f)
+#endif // WITH_EDITORONLY_DATA
 		, BuildScale3D(1.0f, 1.0f, 1.0f)
 		, DistanceFieldResolutionScale(1.0f)
 #if WITH_EDITORONLY_DATA

@@ -2207,7 +2207,9 @@ UParticleModuleTypeDataMesh::UParticleModuleTypeDataMesh(const FObjectInitialize
 	DoCollisions = false;
 	MeshAlignment = PSMA_MeshFaceCameraWithRoll;
 	AxisLockOption = EPAL_NONE;
+#if WITH_EDITORONLY_DATA
 	CameraFacingUpAxisOption_DEPRECATED = CameraFacing_NoneUP;
+#endif // WITH_EDITORONLY_DATA
 	CameraFacingOption = XAxisFacing_NoUp;
 	bCollisionsConsiderPartilceSize = true;
 	bUseStaticMeshLODs = true;

@@ -660,9 +660,11 @@ public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 protected:
 	/** Controls how distance field is computed */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Dynamic Mesh distance field support has been deprecated"))
 	EDynamicMeshComponentDistanceFieldMode DistanceFieldMode_DEPRECATED = EDynamicMeshComponentDistanceFieldMode::NoDistanceField;
+#endif // WITH_EDITORONLY_DATA
 
 public:
 	/**

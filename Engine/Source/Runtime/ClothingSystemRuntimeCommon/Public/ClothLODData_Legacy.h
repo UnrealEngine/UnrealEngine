@@ -34,12 +34,16 @@ struct FClothParameterMask_Legacy
 	EWeightMapTargetCommon CurrentTarget;
 
 	/** The maximum value currently in the mask value array */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float MaxValue_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** The maximum value currently in the mask value array */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float MinValue_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** The actual values stored in the mask */
 	UPROPERTY()

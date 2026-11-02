@@ -846,9 +846,11 @@ public:
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** List of previously (or currently if nothing changed last tick) focused actor data per connection */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.2, "Please use PastRelevantActorMap instead")
 	UPROPERTY()
 	TArray<FAlwaysRelevantActorInfo> PastRelevantActors;
+#endif // WITH_EDITORONLY_DATA
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	template<typename KeyType, typename ValueType>

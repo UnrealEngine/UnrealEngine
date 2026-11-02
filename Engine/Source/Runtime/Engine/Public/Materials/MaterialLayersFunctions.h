@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Materials/MaterialParameters.h"
-#include "MaterialExpression.h"
+#include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
 #include "MaterialLayersFunctions.generated.h"
@@ -389,6 +389,7 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 	}
 
 private:
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<bool> LayerStates_DEPRECATED;
 
@@ -409,6 +410,7 @@ private:
 
 	UPROPERTY()
 	TArray<FGuid> DeletedParentLayerGuids_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 
 	// Don't allowing comparing a full FMaterialLayersFunctions against partial RuntimeData

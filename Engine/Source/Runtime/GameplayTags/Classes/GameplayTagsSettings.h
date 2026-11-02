@@ -112,9 +112,11 @@ class UGameplayTagsSettings : public UGameplayTagsList
 	UPROPERTY(config, EditAnywhere, Category = GameplayTags, meta = (ConfigRestartRequired = true))
 	bool WarnOnInvalidTags;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "We never clear invalid tags when reading saved tag references as the loading order of native tags is not guaranteed.")
 	UPROPERTY(config)
 	bool ClearInvalidTags = false;
+#endif // WITH_EDITORONLY_DATA
 
 	/** If true, will allow unloading of tags in the editor when plugins are removed */
 	UPROPERTY(config, EditAnywhere, Category = "Advanced Gameplay Tags")

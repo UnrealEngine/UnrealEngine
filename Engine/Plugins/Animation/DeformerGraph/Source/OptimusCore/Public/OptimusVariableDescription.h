@@ -87,8 +87,10 @@ public:
 private:
 
 	// Deprecated 
+#if WITH_EDITORONLY_DATA
     UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use CachedShaderValue instead"))
     TArray<uint8> ValueData_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	// Deprecated 
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "use DefaultValueStruct instead"))

@@ -18,9 +18,11 @@ class DMXRUNTIME_API UDMXEntityUniverseManaged
 	GENERATED_BODY()
 public:
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(4.27, "UDMXEntityUniverseManaged is deprecated. Use Ports instead.")
 	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "Controllers are no longer in use. Use Ports instead."))
 	FDMXProtocolName DeviceProtocol;
+#endif // WITH_EDITORONLY_DATA
 };
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Leave it to the base class (UDMXEntityUniverseManaged) to raise deprecation warnings
@@ -33,6 +35,7 @@ class DMXRUNTIME_API UDMXEntityController
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 public:
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(4.27, "UDMXEntityController is deprecated. Use Ports instead.")
 	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "Controllers are no longer in use. Use Ports instead."))
 	EDMXCommunicationType CommunicationMode;
@@ -48,6 +51,7 @@ public:
 	UE_DEPRECATED(4.27, "UDMXEntityController is deprecated. Use Ports instead.")
 	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "Controllers are no longer in use. Use Ports instead."))
 	int32 UniverseLocalEnd;
+#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * Offsets the Universe IDs range on this Controller before communication with other devices.
@@ -65,14 +69,17 @@ public:
 	 * First Universe ID on this Controller's range that is sent over the network.
 	 * Universe Start + Remote Offset
 	 */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(4.27, "UDMXEntityController is deprecated. Use Ports instead.")
 	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "Controllers are no longer in use. Use Ports instead."))
 	int32 UniverseRemoteStart;
+#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * Last Universe ID in this Controller's range that is sent over the network.
 	 * Universe End + Remote Offset
 	 */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(4.27, "UDMXEntityController is deprecated. Use Ports instead.")
 	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "Controllers are no longer in use. Use Ports instead."))
 	int32 UniverseRemoteEnd;
@@ -80,4 +87,5 @@ public:
 	UE_DEPRECATED(4.27, "UDMXEntityController is deprecated. Use Ports instead.")
 	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "Controllers are no longer in use. Use Ports instead."))
 	TArray<FString> AdditionalUnicastIPs;
+#endif // WITH_EDITORONLY_DATA
 };

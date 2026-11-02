@@ -47,6 +47,11 @@ public:
 	UFUNCTION(BlueprintSetter)
 	CINEMATICCAMERA_API void SetLensSettings(const FCameraLensSettings& NewLensSettings);
 
+protected:
+	/** Most recent calculated focus distance. Used for interpolation. */
+	float LastFocusDistance;
+
+public:
 	/** Controls the camera's focus. */
 	UPROPERTY(EditAnywhere, BlueprintSetter = SetFocusSettings, BlueprintReadWrite, Category = "Current Camera Settings")
 	FCameraFocusSettings FocusSettings;
@@ -174,9 +179,6 @@ public:
 
 protected:
 
-	/** Most recent calculated focus distance. Used for interpolation. */
-	float LastFocusDistance;
-
 	/** Set to true to skip any interpolations on the next update. Resets to false automatically. */
 	uint8 bResetInterpolation : 1;
 
@@ -216,6 +218,7 @@ protected:
 	CINEMATICCAMERA_API virtual void ResetProxyMeshTransform() override;
 #endif
 
+#if WITH_EDITORONLY_DATA
 	/** List of available filmback presets */
 	UE_DEPRECATED(5.1, "This property is now located on the UCineCameraSettings object")
 	UPROPERTY(config)
@@ -225,12 +228,14 @@ protected:
 	UE_DEPRECATED(5.1, "This property is now located on the UCineCameraSettings object")
 	UPROPERTY(config)
 	TArray<FNamedLensPreset> LensPresets;
+#endif
 
 	/** Deprecated. See DefaultFilmbackPreset */
 	UE_DEPRECATED(5.1, "This property has been removed and fully replaced by DefaultFilmbackPreset on the UCineCameraSettings object")
 	UPROPERTY(config)
 	FString DefaultFilmbackPresetName_DEPRECATED;
 
+#if WITH_EDITORONLY_DATA
 	/** Name of the default filmback preset */
 	UE_DEPRECATED(5.1, "This property is now located on the UCineCameraSettings object")
 	UPROPERTY(config)
@@ -250,6 +255,7 @@ protected:
 	UE_DEPRECATED(5.1, "This property is now located on the UCineCameraSettings object")
 	UPROPERTY(config)
 	float DefaultLensFStop;
+#endif
 
 	CINEMATICCAMERA_API virtual void UpdateCameraLens(float DeltaTime, FMinimalViewInfo& DesiredView);
 

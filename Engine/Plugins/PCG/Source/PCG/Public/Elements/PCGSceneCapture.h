@@ -106,9 +106,13 @@ public:
 	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
 
 	// Deprecated section
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecatedMessage = "bSkipReadbackToCPU has been removed. CPU readback is now always deferred."))
 	bool bSkipReadbackToCPU = false;
+#endif // WITH_EDITORONLY_DATA
+
 };
 
 struct FPCGSceneCaptureContext : public FPCGContext

@@ -705,6 +705,7 @@ private:
 
 	// Deprecated section
 public:
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use RadiusUnbounded instead"))
 	double GenerationRadius = 0.0;
 
@@ -740,6 +741,7 @@ public:
 
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use CleanupRadiusScalar instead"))
 	double CleanupRadiusMultiplier = 0.0;
+#endif // WITH_EDITORONLY_DATA
 };
 
 template<>

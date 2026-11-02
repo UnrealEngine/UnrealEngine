@@ -244,19 +244,25 @@ private:
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
 	/** Whether to blend positions between the skinned/simulated transitions of the cloth render mesh. Only used when not overridden in Dataflow by the ProxyDeformer node. */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.4, "Superseded by the ProxyDeformer node.")
 	UPROPERTY()
 	bool bSmoothTransition_DEPRECATED = true;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Whether to use multiple triangle influences on the proxy wrap deformer to help smoothe deformations. Only used when not overridden in Dataflow by the ProxyDeformer node. */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.4, "Superseded by the ProxyDeformer node.")
 	UPROPERTY()
 	bool bUseMultipleInfluences_DEPRECATED = false;
+#endif // WITH_EDITORONLY_DATA
 
 	/** The radius from which to get the multiple triangle influences from the simulated proxy mesh. Only used when not overridden in Dataflow with the ProxyDeformer node. */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.4, "Superseded by the ProxyDeformer node.")
 	UPROPERTY()
 	float SkinningKernelRadius_DEPRECATED = 30.f;
+#endif // WITH_EDITORONLY_DATA
 
 	/** A unique identifier as used by the section rendering code. */
 	UPROPERTY()

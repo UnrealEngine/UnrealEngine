@@ -63,9 +63,11 @@ protected:
 	UPROPERTY(Transient, DuplicateTransient)
     TObjectPtr<ADaySequenceActor> DaySequenceActor;
 	
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Replaced with CachedPlayer")
 	UPROPERTY(Transient, DuplicateTransient, meta = (DeprecatedProperty, DeprecationMessage = "Replaced with CachedPlayer"))
 	TObjectPtr<APlayerController> CachedPlayerController;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UPlayer> CachedPlayer;

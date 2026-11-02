@@ -42,8 +42,10 @@ public:
 	TObjectPtr<UAudioBus> AudioBus;
 
 	/** Stop the source bus when the volume goes to zero. */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty))
 	uint32 bAutoDeactivateWhenSilent:1;
+#endif // WITH_EDITORONLY_DATA
 
 	//~ Begin UObject Interface.
 	ENGINE_API virtual void PostLoad() override;

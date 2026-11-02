@@ -21,6 +21,7 @@ public:
 	UE_API virtual void PostLoad() override;
 	// ~End UObject interface
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(PCGNoHash))
 	FName InboundLabel_DEPRECATED = NAME_None;
 
@@ -32,6 +33,7 @@ public:
 
 	UPROPERTY(meta = (PCGNoHash))
 	TObjectPtr<UPCGNode> OutboundNode_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Pin at upstream end of edge. */
 	UPROPERTY(BlueprintReadOnly, Category = Properties)

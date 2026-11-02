@@ -200,9 +200,11 @@ public:
 	TMap<FIntPoint, FLandscapeAddCollision> XYtoAddCollisionMap;
 #endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "StreamingProxies rely on a sorted state and should not be modified outside of ULandscapeInfo. Use GetSortedStreamingProxies instead.")
 	UPROPERTY()
 	TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> StreamingProxies_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 private:
 #if WITH_EDITORONLY_DATA

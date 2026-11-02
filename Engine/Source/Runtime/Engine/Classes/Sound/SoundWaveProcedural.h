@@ -29,14 +29,8 @@ class USoundWaveProcedural : public USoundWave
 	GENERATED_BODY()
 
 private:
-	// A thread safe queue for queuing audio to be consumed on audio thread
-	TQueue<TArray<uint8>> QueuedAudio;
-
 	// The amount of bytes queued and not yet consumed
 	FThreadSafeCounter AvailableByteCount;
-
-	// The actual audio buffer that can be consumed. QueuedAudio is fed to this buffer. Accessed only audio thread.
-	TArray<uint8> AudioBuffer;
 
 	// Flag to reset the audio buffer
 	FThreadSafeBool bReset;
@@ -92,4 +86,11 @@ public:
 
 	/** Size in bytes of a single sample of audio in the procedural audio buffer. */
 	int32 SampleByteSize;
+
+private:
+	// A thread safe queue for queuing audio to be consumed on audio thread
+	TQueue<TArray<uint8>> QueuedAudio;
+
+	// The actual audio buffer that can be consumed. QueuedAudio is fed to this buffer. Accessed only audio thread.
+	TArray<uint8> AudioBuffer;
 };

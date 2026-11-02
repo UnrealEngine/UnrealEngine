@@ -3347,10 +3347,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshEditorData> MeshEditorDataObject_DEPRECATED;
 
-#endif //WITH_EDITORONLY_DATA
 	
 	UPROPERTY()
 	TArray<FSkeletalMeshLODInfo> LODInfo_DEPRECATED;
+#endif //WITH_EDITORONLY_DATA
 	
 };
 

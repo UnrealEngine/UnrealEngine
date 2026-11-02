@@ -284,6 +284,7 @@ public:
 
 private:
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Uses separate translation/rotation offset modes")
 	UPROPERTY()
 	bool bMaintainOffset_DEPRECATED = true;
@@ -291,6 +292,7 @@ private:
 	UE_DEPRECATED(5.6, "Uses separate translate/rotate/scale checkboxes")
 	UPROPERTY()
 	EPinBoneType PinType_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 };
 
 //

@@ -20,8 +20,10 @@ public:
 	UPROPERTY(NonPIEDuplicateTransient)
 	TObjectPtr<UStaticMeshComponent> LakeMeshComp;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<UBoxComponent> LakeCollisionComp_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(NonPIEDuplicateTransient)
 	TObjectPtr<ULakeCollisionComponent> LakeCollision;

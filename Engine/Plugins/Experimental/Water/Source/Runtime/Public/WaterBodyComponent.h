@@ -48,7 +48,9 @@ struct FUnderwaterPostProcessSettings
 		, Priority(0)
 		, BlendRadius(100.f)
 		, BlendWeight(1.0f)
+#if WITH_EDITORONLY_DATA
 		, UnderwaterPostProcessMaterial_DEPRECATED(nullptr)
+#endif // WITH_EDITORONLY_DATA
 	{}
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Rendering)
@@ -70,8 +72,10 @@ struct FUnderwaterPostProcessSettings
 	FPostProcessSettings PostProcessSettings;
 
 	/** This is the parent post process material for the PostProcessSettings */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> UnderwaterPostProcessMaterial_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 };
 
 // ----------------------------------------------------------------------------------

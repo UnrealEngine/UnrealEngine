@@ -83,6 +83,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SceneCapture)
 	TEnumAsByte<enum ESceneCaptureCompositeMode> CompositeMode;
 
+	/** Which tile to render of the orthographic view (ignored in Perspective mode) */
+	int32 TileID = 0;
+
+	/** Transient pointer set during calls to UpdateSceneCaptureContents from UpdateDeferredCaptures */
+	const FSceneViewFamily* MainViewFamily = nullptr;
+
 	UPROPERTY(interp, Category=PostProcessVolume, meta=(ShowOnlyInnerProperties))
 	struct FPostProcessSettings PostProcessSettings;
 
@@ -107,8 +113,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, AdvancedDisplay, Category = Projection)
 	FMatrix CustomProjectionMatrix;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.4 - bUseFauxOrthoViewPos has been deprecated alongside updates to Orthographic camera fixes"))
 	bool bUseFauxOrthoViewPos = false;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Render the scene in n frames (i.e TileCount) - Ignored in Perspective mode, works only in Orthographic mode when CaptureSource uses SceneColor (not FinalColor)
 	* If CaptureSource uses FinalColor, tiling will be ignored and a Warning message will be logged	*/
@@ -239,12 +247,6 @@ public:
 
 	/** Array of scene view extensions specifically to apply to this scene capture */
 	TArray< TWeakPtr<ISceneViewExtension, ESPMode::ThreadSafe> > SceneViewExtensions;
-
-	/** Which tile to render of the orthographic view (ignored in Perspective mode) */
-	int32 TileID = 0;
-
-	/** Transient pointer set during calls to UpdateSceneCaptureContents from UpdateDeferredCaptures */
-	const FSceneViewFamily* MainViewFamily = nullptr;
 
 	//~ Begin UActorComponent Interface
 	ENGINE_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;

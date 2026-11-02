@@ -74,9 +74,11 @@ struct FInertializationRequest
 
 // if ANIM_TRACE_ENABLED - these properties are only used for debugging when ANIM_TRACE_ENABLED == 1
 	
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.4, "Use DescriptionString instead.")
 	UPROPERTY(Transient, meta = (DeprecatedProperty, DeprecationMessage = "Use DescriptionString instead."))
 	FText Description_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	// Description of the request
 	UPROPERTY(Transient)

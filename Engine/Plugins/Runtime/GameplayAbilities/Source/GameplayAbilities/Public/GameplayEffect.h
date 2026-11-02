@@ -1421,6 +1421,9 @@ struct FActiveGameplayEffect : public FFastArraySerializerItem
 	UPROPERTY(NotReplicated, Transient)
 	FActiveGameplayEffectHandle Handle;
 
+	/** Last StackCount that the client had. Used to tell if the stackcount has changed in PostReplicatedChange */
+	int32 ClientCachedStackCount = 0;
+
 	UPROPERTY()
 	FGameplayEffectSpec Spec;
 
@@ -1451,9 +1454,6 @@ struct FActiveGameplayEffect : public FFastArraySerializerItem
 	mutable bool bPendingRepWhileActiveGC = false;
 
 	bool IsPendingRemove = false;
-
-	/** Last StackCount that the client had. Used to tell if the stackcount has changed in PostReplicatedChange */
-	int32 ClientCachedStackCount = 0;
 
 	FTimerHandle PeriodHandle;
 	FTimerHandle DurationHandle;
@@ -2295,6 +2295,7 @@ public:
 	TArray<FGameplayEffectExecutionDefinition> Executions;
 
 	/** Probability that this gameplay effect will be applied to the target actor (0.0 for never, 1.0 for always) */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.3, "Chance To Apply To Target is deprecated. Use the UChanceToApplyGameplayEffectComponent instead.")
 	UPROPERTY(meta = (GameplayAttribute = "True", DeprecatedProperty))
 	FScalableFloat ChanceToApplyToTarget_DEPRECATED;
@@ -2302,6 +2303,7 @@ public:
 	UE_DEPRECATED(5.3, "Application Requirements is deprecated. Use the UCustomCanApplyGameplayEffectComponent instead.")
 	UPROPERTY(meta = (DisplayName = "Application Requirement", DeprecatedProperty))
 	TArray<TSubclassOf<UGameplayEffectCustomApplicationRequirement> > ApplicationRequirements_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** other gameplay effects that will be applied to the target of this effect if this effect applies */
 	UE_DEPRECATED(5.3, "Conditional Gameplay Effects is deprecated. Use the UAdditionalEffectsGameplayEffectComponent instead.")

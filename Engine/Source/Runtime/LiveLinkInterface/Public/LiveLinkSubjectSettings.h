@@ -128,7 +128,9 @@ private:
 	TStrongObjectPtr<ULiveLinkSubjectRemapper> RemapperBeingReset;
 
 	/** Allows settings to dictate whether the rebroadcast flag is editable. */
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Not used anymore.")
 	UPROPERTY()
 	bool bAllowModifyingRebroadcast_DEPRECATED = true;
+#endif // WITH_EDITORONLY_DATA
 };

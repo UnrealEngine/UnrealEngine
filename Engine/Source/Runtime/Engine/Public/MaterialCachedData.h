@@ -152,8 +152,10 @@ struct FMaterialCachedExpressionEditorOnlyData
 	UPROPERTY()
 	FMaterialCachedParameterEditorEntry EditorEntries[NumMaterialParameterTypes];
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<bool> StaticSwitchValues_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	TArray<FStaticComponentMaskValue> StaticComponentMaskValues;

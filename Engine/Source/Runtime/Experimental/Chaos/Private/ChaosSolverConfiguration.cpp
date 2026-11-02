@@ -21,7 +21,9 @@ FChaosSolverConfiguration::FChaosSolverConfiguration()
 	, bGenerateTrailingData(false)
 	, Iterations_DEPRECATED(Chaos::FPBDRigidsEvolutionGBF::DefaultNumPositionIterations)
 	, PushOutIterations_DEPRECATED(Chaos::FPBDRigidsEvolutionGBF::DefaultNumVelocityIterations)
+#if WITH_EDITORONLY_DATA
 	, bGenerateContactGraph_DEPRECATED(true)
+#endif // WITH_EDITORONLY_DATA
 {
 }
 

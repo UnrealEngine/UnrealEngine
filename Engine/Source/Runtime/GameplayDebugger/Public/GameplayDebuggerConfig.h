@@ -252,9 +252,11 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = GameplayDebugger, meta = (UIMin = 0, ClampMin = 0, UIMax = 180, ClampMax = 180, Units = deg))
 	float MaxViewAngle = 45.f;
 
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(6.0, "EnabledCategories moved to UGameplayDebuggerRuntimeSettings so it persists in cooked builds.")
 	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "Use UGameplayDebuggerRuntimeSettings::EnabledCategories."))
 	TSet<FName> EnabledCategories;
+#endif // WITH_EDITORONLY_DATA
 
 protected:
 	/** Font Size used by Gameplay Debugger */

@@ -59,9 +59,11 @@ public:
 	* 
 	* If this is empty, then the key mapping will not be filtered out based on the current profile.
 	*/
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Use SupportedKeyProfileIds instead")
 	UPROPERTY()
 	FGameplayTagContainer SupportedKeyProfiles;
+#endif // WITH_EDITORONLY_DATA
 
 	/** 
 	* If this key mapping should only be added when a specific key profile is equipped, then set those here.

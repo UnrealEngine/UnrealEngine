@@ -490,7 +490,9 @@ FPostProcessSettings::FPostProcessSettings()
 	AmbientCubemapTint = FLinearColor(1, 1, 1);
 	CameraShutterSpeed = 60.f;
 	CameraISO = 100.f;
+#if WITH_EDITORONLY_DATA
 	AutoExposureCalibrationConstant_DEPRECATED = 16.f;
+#endif // WITH_EDITORONLY_DATA
 	// next value might get overwritten by r.DefaultFeature.AutoExposure.Method
 	AutoExposureMethod = AEM_Histogram;
 	AutoExposureLowPercent = 10.0f;
@@ -546,8 +548,10 @@ FPostProcessSettings::FPostProcessSettings()
 	VignetteSize = FVector2f(1.0f, 1.0f);
 	VignetteSoftness = 5.0f;
 	Sharpen = 0.0f;
+#if WITH_EDITORONLY_DATA
 	GrainIntensity_DEPRECATED = 0.0f;
 	GrainJitter_DEPRECATED = 0.0f;
+#endif // WITH_EDITORONLY_DATA
 
 	// Film Grain
 	FilmGrainIntensity = 0.0f;
@@ -647,11 +651,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	MotionBlurAmount = 0.5f;
 	MotionBlurMax = 5.0f;
 	MotionBlurTargetFPS = 30;
+#if WITH_EDITORONLY_DATA
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionBlurPerObjectSize = 0.f;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITORONLY_DATA
 	ScreenPercentage_DEPRECATED = 100.0f;
+#endif // WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA
 	ReflectionsType_DEPRECATED = EReflectionsType::RayTracing;
+#endif // WITH_EDITORONLY_DATA
 
 	ReflectionMethod = EReflectionMethod::Lumen;
 	LumenReflectionQuality = 1;

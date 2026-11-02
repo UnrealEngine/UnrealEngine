@@ -109,8 +109,10 @@ class UAvoidanceManager : public UObject, public FSelfRegisteringExec
 	float ArtificialRadiusExpansion;
 
 	/** Deprecated - use HeightCheckMargin, generally a much smaller value. */
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float TestHeightDifference_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Allowable height margin between obstacles and agents. This is over and above the difference in agent heights. */
 	UPROPERTY(EditAnywhere, Category="Avoidance", config, meta=(ClampMin = "0.0"))

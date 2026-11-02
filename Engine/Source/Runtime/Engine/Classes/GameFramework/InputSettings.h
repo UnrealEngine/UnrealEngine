@@ -93,9 +93,12 @@ class UInputSettings
 	 * Should components that are dynamically added via the 'AddComponent' function at runtime have input delegates bound to them?
 	 * @see AActor::FinishAddComponent
 	 */
+
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "bEnableDynamicComponentInputBinding is deprecated.")
 	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "bEnableDynamicComponentInputBinding is deprecated, it will be treated as always being true."))
 	uint8 bEnableDynamicComponentInputBinding:1;
+#endif // WITH_EDITORONLY_DATA
 	
 	/** Should the touch input interface be shown always, or only when the platform has a touch screen? */
 	UPROPERTY(config, EditAnywhere, Category="Mobile")
