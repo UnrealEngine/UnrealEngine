@@ -106,6 +106,18 @@ namespace UnrealBuildTool
 
 		public IReadOnlyList<string> DisablePlugins => Inner.DisablePlugins;
 
+		/// <summary>
+		/// UE59 GAP-36: the "Plugin:Referenced" pairs that ShouldIgnorePluginDependency dropped while UBT resolved this target's
+		/// plugins (filled during plugin setup, so read it from module rules, which UBT creates afterwards)
+		/// </summary>
+		public IReadOnlySet<string> IgnoredPluginDependencyPairs => Inner.IgnoredPluginDependencyPairs;
+
+		internal void AddIgnoredPluginDependencyPair(string pair) => Inner.IgnoredPluginDependencyPairs.Add(pair);
+
+		public bool bSupportDelayedCompiledInTypes => Inner.bSupportDelayedCompiledInTypes;
+
+		public IReadOnlyDictionary<string, IEnumerable<string>> DisablePluginModules =>Inner.DisablePluginModules.ToDictionary(k => k.Key, v => v.Value.AsEnumerable(), StringComparer.OrdinalIgnoreCase);
+
 		public IReadOnlyList<string> OptionalPlugins => Inner.OptionalPlugins;
 
 		public bool bAllowEnginePluginsEnabledByDefault => Inner.bAllowEnginePluginsEnabledByDefault;
@@ -380,6 +392,10 @@ namespace UnrealBuildTool
 		public IReadOnlySet<string> EnableDebugInfoModules => Inner.EnableDebugInfoModules;
 
 		public IReadOnlySet<string> DisableDebugInfoPlugins => Inner.DisableDebugInfoPlugins;
+		public IReadOnlySet<string> EnableDebugInfoPlugins => Inner.EnableDebugInfoPlugins;
+
+		public IReadOnlySet<string> EnableDebugInfoModules => Inner.EnableDebugInfoModules;
+
 		public IReadOnlySet<string> EnableDebugInfoPlugins => Inner.EnableDebugInfoPlugins;
 
 		public DebugInfoMode DebugInfoLineTablesOnly => Inner.DebugInfoLineTablesOnly;

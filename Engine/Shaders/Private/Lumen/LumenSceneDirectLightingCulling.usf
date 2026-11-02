@@ -323,7 +323,13 @@ uint GetGroupMax(uint GroupThreadIndex, uint Value)
 {
 	uint WaveLaneCount = 1;
 
-#if WAVE_OP_WAVE_SIZE > 0
+#if WEBGPU_PROFILE_SM5
+	// w177: on WebGPU the result decides BuildLightTilesCS's merge loop, whose next GetGroupMax has barriers: WGSL wants that
+	// loop's condition provably uniform. The groupshared reduction ends in barrier; load of SharedScratchMemory[0], which Tint's
+	// WGSL raise makes a workgroupUniformLoad (a subgroupMax result is not uniform to it). The first barrier keeps this call's
+	// writes from racing the previous call's reads of SharedScratchMemory[0].
+	GroupMemoryBarrierWithGroupSync();
+#elif WAVE_OP_WAVE_SIZE > 0
 	WaveLaneCount = WaveGetLaneCount();
 	Value = WaveActiveMax(Value);
 #endif
@@ -478,6 +484,31 @@ void BuildLightTilesCS(
 			uint NumPackedLightSamples = 0;
 			uint PackedSampleIndex = 0;
 
+		#if WEBGPU_PROFILE_SM5
+			// w177: a fixed trip count, so GetGroupMax's barriers stay in uniform control flow for WGSL (the loop below leaves on a
+			// value read from groupshared memory, which WGSL cannot prove uniform); the same samples, merged in the same order
+			bool bMergeDone = false;
+			for (uint MergeIteration = 0; MergeIteration < MAX_LIGHT_SAMPLES; ++MergeIteration)
+			{
+				uint PackedSample = 0;
+				if (PackedSampleIndex < MAX_LIGHT_SAMPLES)
+				{
+					PackedSample = LightSampleAccumulator.PackedSamples[PackedSampleIndex];
+				}
+
+				uint SelectedPackedSample = GetGroupMax(GroupThreadId.x, bMergeDone ? 0 : PackedSample);
+				if (bMergeDone || SelectedPackedSample == 0)
+				{
+					bMergeDone = true;
+				}
+				else
+				{
+					PackedSampleIndex += SelectedPackedSample == PackedSample ? 1 : 0;
+					MergedLightSampleAccumulator.PackedSamples[NumPackedLightSamples] = SelectedPackedSample;
+					++NumPackedLightSamples;
+				}
+			}
+		#else
 			while (NumPackedLightSamples < MAX_LIGHT_SAMPLES)
 			{
 				uint PackedSample = 0;
@@ -496,6 +527,7 @@ void BuildLightTilesCS(
 				MergedLightSampleAccumulator.PackedSamples[NumPackedLightSamples] = SelectedPackedSample;
 				++NumPackedLightSamples;
 			}
+		#endif
 
 			LightSampleAccumulator = MergedLightSampleAccumulator;
 

@@ -79,6 +79,18 @@ void FPrimaryAssetTypeInfo::FillRuntimeData(bool& bIsValid, bool& bBaseClassWasL
 		AssetBaseClassLoaded = AssetBaseClass.LoadSynchronous();
 	}
 
+#if !WITH_EDITOR
+	// UE 5.9 (GAP-32): a native base class whose module this game was built without (the editor's GameFeatures plugin writes
+	// the GameFeatureData rule into the project's DefaultGame.ini, and a game without the plugin then ensured at every start).
+	// The type is skipped, as before; a warning instead of the ensure.
+	if (!AssetBaseClassLoaded && AssetBaseClass.ToSoftObjectPath().GetLongPackageName().StartsWith(TEXT("/Script/")))
+	{
+		UE_LOG(LogAssetManager, Warning, TEXT("Primary Asset Type %s skipped: its class %s is not in this build (a scan rule for a module the target does not include)"), *PrimaryAssetType.ToString(), *AssetBaseClass.ToString());
+		bBaseClassWasLoaded = false;
+		return;
+	}
+#endif
+
 	if (!ensureMsgf(AssetBaseClassLoaded, TEXT("Failed to load class %s for Primary Asset Type %s!"), *AssetBaseClass.ToString(), *PrimaryAssetType.ToString()))
 	{
 		bBaseClassWasLoaded = false;

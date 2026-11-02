@@ -383,6 +383,17 @@ namespace AutomationToolDriver
 			Log.AddStartupTraceListener();
 			Logger.LogInformation("Starting AutomationTool...");
 
+			// UE59 AIX-9: an argument a shell mangled is a warning, and in agent mode (UE_AGENT_MODE=1) an error
+			if (MangledArguments.Find(Arguments) is (string MangledArgument, string MangledReason))
+			{
+				if (MangledArguments.IsAgentMode())
+				{
+					Logger.LogError("UE_RUN ERROR mangled argument {Argument}: {Reason}", MangledArgument, MangledReason);
+					return (int)ExitCode.Error_Arguments;
+				}
+				Logger.LogWarning("Argument {Argument} looks mangled by the shell: {Reason}", MangledArgument, MangledReason);
+			}
+
 			// Populate AutomationToolCommandLine and CommandsToExecute
 			try
 			{
