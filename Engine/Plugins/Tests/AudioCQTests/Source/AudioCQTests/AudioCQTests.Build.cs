@@ -24,6 +24,10 @@ public class AudioCQTests : ModuleRules
 					"CoreUObject",
 					"CQTest",
 					"Engine",
+					"MetasoundEngine",
+					"MetasoundFrontend",
+					"MetasoundGenerator",
+					"MetasoundGraphCore",
 					"SignalProcessing",
 					"SoundFieldRendering",
 				 }
