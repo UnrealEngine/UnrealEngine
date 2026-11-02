@@ -239,9 +239,10 @@ void VisualizeRadianceCachePS(
 
 			#define DEBUG_VISUALIZE_INVALID_PROBES 1
 			#if DEBUG_VISUALIZE_INVALID_PROBES
-			if (SampleProbeValid(ProbeIndex) < 1.0f)
+			float ProbeValid = SampleProbeValid(ProbeIndex);
+			if (ProbeValid < 1.0f)
 			{
-				Lighting = float3(1, 0, 0);
+				Lighting = lerp(float3(1, 0, 0), Lighting, ProbeValid);
 			}
 			#endif
 

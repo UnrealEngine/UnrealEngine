@@ -150,7 +150,7 @@ class FVisualizeRadianceCachePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVisualizeRadianceCacheCommonParameters, VisualizeCommonParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeAdaptiveIndices)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, ProbeValid)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:

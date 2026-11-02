@@ -341,7 +341,9 @@ void TraceRadianceCacheProbeTexel(
 			TraceHitDistance = DecodeProbeDepth(EncodedProbeDepth).HitDistance;	
 		}
 
-		float2 ProbeTexelCenter = float2(0.5, 0.5);
+		// Trace towards top-left texel center instead of quad center when downsampled. When the probe traces again at normal
+		// resolution, a quarter of the texels will have matching values. It gives smoother transition from half to full res
+		float2 ProbeTexelCenter = TraceResolution < RadianceCache.ProbeResolution ? float2(0.25, 0.25) : float2(0.5, 0.5);
 		float2 ProbeUV = (ProbeTexelCoord + ProbeTexelCenter) / float(TraceResolution);
 		float3 WorldConeDirection = EquiAreaSphericalMapping(ProbeUV);
 

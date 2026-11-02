@@ -555,7 +555,15 @@ void AllocateProbeTraces(int PriorityBucketIndex, uint ProbeTraceCost, uint Prob
 		if (TraceIndex < MaxProbesToTrace)
 		{
 			float3 ProbeTranslatedWorldPosition = GetProbeTranslatedWorldPositionNoOffset(ProbeCoord, ClipmapIndex);
-			RWProbeTraceData[TraceIndex] = PackProbeTraceData(ProbeTranslatedWorldPosition, ClipmapIndex, ProbeIndex, bForceDownsampleProbe);
+
+			FProbeTraceData TraceData;
+			TraceData.ProbeTranslatedWorldCenter = ProbeTranslatedWorldPosition;
+			TraceData.ClipmapIndex = ClipmapIndex;
+			TraceData.ProbeIndex = ProbeIndex;
+			TraceData.bForceDownsample = bForceDownsampleProbe;
+			TraceData.bFirstTrace = PriorityBucketIndex == 0;
+
+			RWProbeTraceData[TraceIndex] = PackProbeTraceData(TraceData);
 			RWProbeLastTracedFrame[ProbeIndex] = FrameNumber;
 		}
 	}
