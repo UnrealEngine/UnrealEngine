@@ -118,6 +118,12 @@ struct FNaniteAssemblyData
 		Ar << bValid;
 		if (bValid)
 		{
+			// Bump to rebuild only Nanite assemblies when their built data changes (e.g. FResources assembly part layout).
+			// Changing NANITE_DERIVEDDATA_VER instead would rebuild every Nanite mesh.
+			static const FGuid AssemblyBuildVersion(TEXT("6B0E2D9A-4F3C-4E71-9A58-2C1D7B8E4F06"));
+			FGuid Version = AssemblyBuildVersion;
+			Ar << Version;
+
 			for (FNaniteAssemblyPart& Part : Parts)
 			{
 				FString Path = Part.MeshObjectPath.ToString();

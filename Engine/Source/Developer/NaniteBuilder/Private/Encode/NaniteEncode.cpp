@@ -15,6 +15,7 @@
 #include "NaniteEncodeMaterial.h"
 #include "NaniteEncodeFixup.h"
 #include "NaniteEncodeSkinning.h"
+#include "NaniteEncodeAssemblies.h"
 #include "NaniteEncodePageAssignment.h"
 #include "NaniteEncodeGeometryData.h"
 #include "NaniteEncodeVertReuseBatch.h"
@@ -1153,54 +1154,6 @@ static uint32 CalculateMaxRootPages(uint32 TargetResidencyInKB)
 	return (uint32)FMath::Clamp((SizeInBytes + NANITE_ROOT_PAGE_GPU_SIZE - 1u) >> NANITE_ROOT_PAGE_GPU_SIZE_BITS, 1llu, (uint64)MAX_uint32);
 }
 
-static void EncodeAssemblyData(const FClusterDAG& ClusterDAG, FResources& Resources)
-{
-	const int32 NumTransforms = ClusterDAG.AssemblyInstanceData.Num();
-	if (NumTransforms > 0)
-	{
-		// Encode the transforms into 4x3 transposed
-		// TODO: Nanite-Assemblies - Remove shear here by making matrices orthogonal?
-		check(NumTransforms <= NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS); // should have been handled already
-		Resources.AssemblyTransforms.SetNumUninitialized(NumTransforms);
-		for( int i = 0; i < NumTransforms; i++ )
-		{
-			TransposeTransform( Resources.AssemblyTransforms[i], ClusterDAG.AssemblyInstanceData[i].Transform );
-		}
-
-		if (ClusterDAG.AssemblyBoneInfluences.Num() > 0)
-		{
-			// Build a look up table and influence data for each instance
-			Resources.AssemblyBoneAttachmentData.Reserve(NumTransforms + ClusterDAG.AssemblyBoneInfluences.Num());
-			Resources.AssemblyBoneAttachmentData.SetNumUninitialized(NumTransforms);
-			for (int i = 0; i < NumTransforms; i++)
-			{
-				const FAssemblyInstanceData& InstanceData = ClusterDAG.AssemblyInstanceData[i];
-
-				uint32 PackedHeader = InstanceData.NumBoneInfluences << 24u;
-				if (InstanceData.NumBoneInfluences == 1)
-				{
-					// Encode the only bone influence into the lookup entry directly to avoid an unnecessary dependent load in the shader
-					const FVector2f& BoneInfluence = ClusterDAG.AssemblyBoneInfluences[InstanceData.FirstBoneInfluence];
-					PackedHeader |= (uint32(BoneInfluence.X) & 0xFFFFFFu);
-				}
-				else if (InstanceData.NumBoneInfluences > 1)
-				{
-					const uint32 InfluenceOffset = Resources.AssemblyBoneAttachmentData.Num() - NumTransforms;
-					PackedHeader |= (InfluenceOffset & 0xFFFFFu);
-					
-					for (uint32 InfluenceIndex = 0; InfluenceIndex < InstanceData.NumBoneInfluences; ++ InfluenceIndex)
-					{
-						const FVector2f& BoneInfluence = ClusterDAG.AssemblyBoneInfluences[InstanceData.FirstBoneInfluence + InfluenceIndex];
-						Resources.AssemblyBoneAttachmentData.Emplace((uint32(BoneInfluence.X) << 8u) | (uint32(BoneInfluence.Y) & 0xFFu));
-					}
-				}
-
-				Resources.AssemblyBoneAttachmentData[i] = PackedHeader;
-			}
-		}
-	}
-}
-
 struct FCachedPos
 {
 	FVector3f Position;
@@ -1630,6 +1583,11 @@ bool Encode(
 			return false;
 		}
 		Resources.NumRootPages = FMath::Min((uint32)Pages.Num(), MaxRootPages);
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::Build::EncodeAssemblyPartLayout);
+		EncodeAssemblyPartLayout(ClusterDAG, Pages, GroupParts, Resources);
 	}
 
 	{
