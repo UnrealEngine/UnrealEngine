@@ -574,6 +574,13 @@ FReply SDetailsView::OnOpenRawPropertyEditorClicked()
 	{
 		RawSelectedObjects.Add(Object.Get());
 	}
+
+	// The open-matrix delegate is bound by the PropertyEditorToolkit module's StartupModule, and nothing guarantees
+	// that module has been loaded yet. Load it by name so PropertyEditor needn't link against it.
+	if (!PropertyEditorModule.OnOpenPropertyEditorToolkit().IsBound())
+	{
+		FModuleManager::Get().LoadModule(TEXT("PropertyEditorToolkit"));
+	}
 	PropertyEditorModule.OnOpenPropertyEditorToolkit().ExecuteIfBound(TSharedPtr<IToolkitHost>(), RawSelectedObjects );
 
 	return FReply::Handled();
