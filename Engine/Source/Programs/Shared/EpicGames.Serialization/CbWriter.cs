@@ -908,9 +908,12 @@ namespace EpicGames.Serialization
 			}
 			else
 			{
-				int length = VarInt.MeasureUnsigned((ulong)-value);
+				// Negative integers are stored as the ones' complement magnitude (~value, i.e. -value - 1), so -1 is
+				// stored as 0. Readers decode with magnitude ^ ~0; storing -value instead would read back one lower.
+				ulong magnitude = ~(ulong)value;
+				int length = VarInt.MeasureUnsigned(magnitude);
 				Span<byte> data = writer.WriteField(CbFieldType.IntegerNegative, name, length);
-				VarInt.WriteUnsigned(data, (ulong)-value);
+				VarInt.WriteUnsigned(data, magnitude);
 			}
 		}
 

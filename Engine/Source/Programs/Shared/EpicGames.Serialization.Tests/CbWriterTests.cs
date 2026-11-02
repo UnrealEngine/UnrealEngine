@@ -249,5 +249,58 @@ namespace EpicGames.Serialization.Tests
 				Assert.AreEqual(0, data[1]);
 			}
 		}
+
+		[TestMethod]
+		[DataRow(0L)]
+		[DataRow(1L)]
+		[DataRow(-1L)]
+		[DataRow(-2L)]
+		[DataRow(-127L)]
+		[DataRow(-128L)]
+		[DataRow(-129L)]
+		[DataRow((long)Int32.MinValue)]
+		[DataRow(Int64.MinValue)]
+		[DataRow(Int64.MaxValue)]
+		public void IntegerRoundTrip(long value)
+		{
+			CbWriter writer = new();
+			writer.BeginObject();
+			writer.WriteInteger("Value", value);
+			writer.EndObject();
+			CbObject obj = writer.ToObject();
+
+			Assert.AreEqual(value, obj["Value"].AsInt64());
+		}
+
+		[TestMethod]
+		[DataRow(-1)]
+		[DataRow(-2)]
+		[DataRow(Int32.MinValue)]
+		public void Int32NegativeRoundTrip(int value)
+		{
+			CbWriter writer = new();
+			writer.BeginObject();
+			writer.WriteInteger("Value", value);
+			writer.EndObject();
+			CbObject obj = writer.ToObject();
+
+			Assert.AreEqual(value, obj["Value"].AsInt32());
+		}
+
+		[TestMethod]
+		public void NegativeIntegerEncoding()
+		{
+			// Negative integers store the ones' complement magnitude: -1 -> 0, -128 -> 127, -129 -> 128 (two-byte varint).
+			Assert.IsTrue(new byte[] { (byte)CbFieldType.IntegerNegative, 0x00 }.SequenceEqual(WriteRootInteger(-1)));
+			Assert.IsTrue(new byte[] { (byte)CbFieldType.IntegerNegative, 0x7f }.SequenceEqual(WriteRootInteger(-128)));
+			Assert.IsTrue(new byte[] { (byte)CbFieldType.IntegerNegative, 0x80, 0x80 }.SequenceEqual(WriteRootInteger(-129)));
+		}
+
+		private static byte[] WriteRootInteger(long value)
+		{
+			CbWriter writer = new();
+			writer.WriteIntegerValue(value);
+			return writer.ToByteArray();
+		}
 	}
 }

@@ -35,6 +35,11 @@ namespace AutomationScripts.Oplog
 		private const string PluginContainerName = "plugin";
 		private const string OnDemandContainerName = "pluginondemand";
 
+		// The containers are not pak chunks: their names don't resolve to a chunk index at runtime, so they must not
+		// claim one (a claimed id would be written into the pak trailer and make the pak count as part of that chunk).
+		// -1 is INDEX_NONE; the pak trailer and IoStore both treat it as "no chunk".
+		private const int NoChunkId = -1;
+
 		// One global IAS source: the [ValkyrieContentWorker] EnableIAS config switch, read in Configure().
 		private bool _configIASEnabled = false;
 
@@ -63,13 +68,13 @@ namespace AutomationScripts.Oplog
 
 			var pluginContainer = new ContainerChunk
 			{
-				ContainerChunkId = 0,
+				ContainerChunkId = NoChunkId,
 				Name             = PluginContainerName,
 			};
 
 			var onDemandContainer = new ContainerChunk
 			{
-				ContainerChunkId = 0,
+				ContainerChunkId = NoChunkId,
 				Name             = OnDemandContainerName,
 				IsOnDemand       = true,
 				Compress         = true,
