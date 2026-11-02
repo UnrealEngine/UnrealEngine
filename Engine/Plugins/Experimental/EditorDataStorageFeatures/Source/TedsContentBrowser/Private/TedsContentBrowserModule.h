@@ -74,6 +74,16 @@ namespace UE::Editor::ContentBrowser
 
 		DataStorage::RowHandle GetRowFromAssetViewItem(const TSharedPtr<FAssetViewItem>& Item);
 
+	public:
+		/** Name area total height */
+		static constexpr float TedsTileViewTypeNameHeight = 67.f;
+
+		/** Vertical padding for the TileViewItem */
+		static constexpr int32 TedsTileViewHeightPadding = 9;
+
+		/** Horizontal padding for the TileViewItem */
+		static constexpr int32 TedsTileViewWidthPadding = 8;
+
 	protected:
 		// Update the table viewer used by the integration to use a list view
 		void CreateListView();
@@ -136,15 +146,6 @@ namespace UE::Editor::ContentBrowser
 
 		/** Whether the thumbnail edit mode is enabled */
 		bool IsThumbnailEditMode = false;
-
-		/** Name area total height */
-		static constexpr float TedsTileViewTypeNameHeight = 67.f;
-
-		/** Vertical padding for the TileViewItem */
-		static constexpr int32 TedsTileViewHeightPadding = 9;
-
-		/** Horizontal padding for the TileViewItem */
-		static constexpr int32 TedsTileViewWidthPadding = 8;
 
 		/** Vertical padding for the ListViewItem */
 		static constexpr int32 TedsListViewHeightPadding = 2;

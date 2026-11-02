@@ -92,7 +92,7 @@ private:
 	FOptionalSize GetNameAreaMaxDesiredHeight() const;
 
 	/** Gets the visibility of the asset class label in thumbnails */
-	EVisibility GetAssetClassLabelVisibility(bool bIsAsset) const;
+	EVisibility GetAssetClassLabelVisibility(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
 
 	/** Gets the color and opacity of the asset class type */
 	FSlateColor GetAssetClassLabelTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const;
@@ -105,7 +105,4 @@ private:
 
 	/** Create the item type widget through TEDS */
 	TSharedPtr<SWidget> CreateItemTypeWidget(FTedsTileViewCommonArguments InTedsTileViewCommonArguments, UE::Editor::DataStorage::RowHandle& OutItemTypeWidgetRowHandle) const;
-
-	/** Get the ItemType columns */
-	TArray<TWeakObjectPtr<const UScriptStruct>> GetItemTypeColumns() const;
 };

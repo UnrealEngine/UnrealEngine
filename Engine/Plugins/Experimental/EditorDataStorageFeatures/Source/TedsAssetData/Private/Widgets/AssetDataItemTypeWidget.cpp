@@ -174,12 +174,19 @@ FName FAssetDataItemTypeTooltipWidgetConstructor::GetStyleName() const
 void UAssetDataItemTypeWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
+	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
+
 	DataStorageUi.RegisterWidgetFactory<FAssetDataItemTypeTooltipWidgetConstructor>(
 		UE::TedsAssetData::AssetWidgetFactoryHelper::FindTooltipPurpose(DataStorageUi),
 		TColumn<FAssetClassColumn>() || TColumn<FFolderTag>());
+
 	DataStorageUi.RegisterWidgetFactory<FAssetDataItemTypeWidgetConstructor>(
 		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
+		TColumn<FAssetClassColumn>() || TColumn<FFolderTag>());
+
+	DataStorageUi.RegisterWidgetFactory<FAssetDataItemTypeWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "ItemType", NAME_None).GeneratePurposeID()),
 		TColumn<FAssetClassColumn>() || TColumn<FFolderTag>());
 }
 

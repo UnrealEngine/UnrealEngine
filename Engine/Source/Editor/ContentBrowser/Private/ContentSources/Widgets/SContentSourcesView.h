@@ -66,11 +66,15 @@ namespace UE::Editor::ContentBrowser
 		TSharedRef<SWidget> CreateSourceBar();
 		void OnContentSourcesChanged();
 		void UpdateContentSourcesList();
+		void OnEnginePreExit();
 		
 	private:
 
 		// List of currently known content sources
 		TArray<TSharedRef<IContentSource>> ContentSources;
+
+		// The handle of the factory that made each known content source, by name
+		TMap<FName, FDelegateHandle> ContentSourceFactoryHandles;
 
 		// Currently active content source
 		TSharedPtr<IContentSource> ActiveContentSource;

@@ -52,6 +52,11 @@ void UContentBrowserTileViewWidgetFactory::RegisterWidgetPurposes(UE::Editor::Da
 		IUiProvider::FPurposeInfo(Purpose::GetPurposeNamespace(), Purpose::GetPurposeName(), NAME_None,
 		IUiProvider::EPurposeType::UniqueByNameAndColumn,
 		LOCTEXT("ContentBrowserTileViewWidget_PurposeDescription", "Widget that display a Tile in the Content Browser")));
+
+	DataStorageUi.RegisterWidgetPurpose(
+		IUiProvider::FPurposeInfo("ContentBrowser", "ItemType", NAME_None,
+		IUiProvider::EPurposeType::UniqueByNameAndColumn,
+		LOCTEXT("ContentBrowserItemTypeWidget_PurposeDescription", "Widget that displays the item type in a Content Browser tile.")));
 }
 
 void UContentBrowserTileViewWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
@@ -427,9 +432,9 @@ FOptionalSize FContentBrowserTileViewWidgetConstructor::GetNameAreaMaxDesiredHei
 	return MaxHeightNameArea;
 }
 
-EVisibility FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelVisibility(bool bIsAsset) const
+EVisibility FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelVisibility(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
 {
-	return !bIsAsset ? EVisibility::Collapsed : EVisibility::Visible;
+	return InTedsTileViewCommonArguments.DataStorage->HasColumns<FFolderTag>(InTedsTileViewCommonArguments.TargetRow) ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 FSlateColor FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
@@ -538,6 +543,13 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateThumbnailWid
 			// Parent widget row
 			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutThumbnailWidgetRowHandle, FTableRowParentColumn{ .Parent = InTedsTileViewCommonArguments.ParentWidgetRowHandle });
 
+			// Parent the thumbnail to WidgetRow so the tile size can be found
+			const FHierarchyHandle WidgetHierarchy = InTedsTileViewCommonArguments.DataStorage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+			if (InTedsTileViewCommonArguments.DataStorage->IsValidHierarchyHandle(WidgetHierarchy))
+			{
+				InTedsTileViewCommonArguments.DataStorage->SetParentRow(WidgetHierarchy, OutThumbnailWidgetRowHandle, InTedsTileViewCommonArguments.WidgetRow);
+			}
+
 			// Padding
 			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutThumbnailWidgetRowHandle, FWidgetPaddingColumn_Experimental{ .Padding = InTedsTileViewCommonArguments.bIsAsset ? FMargin(0.f) : FMargin(5.f) });
 
@@ -576,10 +588,16 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidg
 		return false;
 	};
 
-	TArray<TWeakObjectPtr<const UScriptStruct>> ItemTypeColumns = GetItemTypeColumns();
+	TArray<TWeakObjectPtr<const UScriptStruct>> ItemTypeColumns;
+	InTedsTileViewCommonArguments.DataStorage->ListColumns(InTedsTileViewCommonArguments.TargetRow, [&ItemTypeColumns](const UScriptStruct& ColumnType)
+		{
+			ItemTypeColumns.Emplace(&ColumnType);
+			return true;
+		});
 
-	const RowHandle DefaultPurposeRowHandle = InTedsTileViewCommonArguments.DataStorageUi->FindPurpose(InTedsTileViewCommonArguments.DataStorageUi->GetGeneralWidgetPurposeID());
-	InTedsTileViewCommonArguments.DataStorageUi->CreateWidgetConstructors(DefaultPurposeRowHandle, IUiProvider::EMatchApproach::ExactMatch, ItemTypeColumns, FMetaDataView(), AssignItemTypeWidgetToColumn);
+	const IUiProvider::FPurposeID ItemTypePurposeID = IUiProvider::FPurposeInfo("ContentBrowser", "ItemType", NAME_None).GeneratePurposeID();
+	const RowHandle ItemTypePurposeRowHandle = InTedsTileViewCommonArguments.DataStorageUi->FindPurpose(ItemTypePurposeID);
+	InTedsTileViewCommonArguments.DataStorageUi->CreateWidgetConstructors(ItemTypePurposeRowHandle, IUiProvider::EMatchApproach::LongestMatch, ItemTypeColumns, FMetaDataView(), AssignItemTypeWidgetToColumn);
 
 	TSharedPtr<SWidget> ItemTypeWidget = SNullWidget::NullWidget;
 	if (OutItemTypeWidgetConstructorPtr)
@@ -594,7 +612,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidg
 			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutItemTypeWidgetRowHandle, FFontStyleColumn_Experimental{ .FontInfo = FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewClassNameFont") });
 
 			// Adding the visibility to use
-			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutItemTypeWidgetRowHandle, FWidgetVisibilityColumn_Experimental{ .Visibility = GetAssetClassLabelVisibility(InTedsTileViewCommonArguments.bIsAsset) });
+			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutItemTypeWidgetRowHandle, FWidgetVisibilityColumn_Experimental{ .Visibility = GetAssetClassLabelVisibility(InTedsTileViewCommonArguments) });
 
 			// Adding the OverflowPolicy to use
 			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutItemTypeWidgetRowHandle, FTextOverflowPolicyColumn_Experimental{ .OverflowPolicy = ETextOverflowPolicy::Ellipsis });
@@ -613,12 +631,6 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidg
 		}
 	}
 	return ItemTypeWidget;
-}
-
-TArray<TWeakObjectPtr<const UScriptStruct>> FContentBrowserTileViewWidgetConstructor::GetItemTypeColumns() const
-{
-	static TArray<TWeakObjectPtr<const UScriptStruct>> ItemTypeColumns({ TWeakObjectPtr(FAssetClassColumn::StaticStruct()), TWeakObjectPtr(FFolderTag::StaticStruct()) });
-	return ItemTypeColumns;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -82,6 +82,7 @@ namespace UE::Editor::DataStorage
 			, _GenerateRowToolTip(false)
 			, _AllowDragToScroll(false)
 			, _IsReadOnly(false)
+			, _HeaderRowVisibility(EVisibility::Visible)
 		{
 
 		}
@@ -157,6 +158,9 @@ namespace UE::Editor::DataStorage
 
 		// When true, rows are dimmed, drag/drop is refused, and columns report non-editable. Can be updated via SetReadOnly() to change after construction.
 		SLATE_ARGUMENT(bool, IsReadOnly)
+
+		// Whether to show the column header row above the rows
+		SLATE_ATTRIBUTE(EVisibility, HeaderRowVisibility)
 
 		SLATE_END_ARGS()
 

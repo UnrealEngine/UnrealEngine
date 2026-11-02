@@ -97,7 +97,8 @@ namespace UE::Editor::DataStorage
 		SetTableViewerIdentifier(InArgs._TableViewerIdentifier);
 		
 		HeaderRowWidget = SNew( SHeaderRow )
-							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn);
+			.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn)
+			.Visibility(InArgs._HeaderRowVisibility);
 		
 		TedsWidget = StorageUi->CreateContainerTedsWidget(InvalidRowHandle);
 			

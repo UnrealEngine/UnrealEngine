@@ -2,12 +2,22 @@
 
 #pragma once
 
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "DataStorage/Handles.h"
+#include "DataStorage/MapKey.h"
+#include "DataStorage/Queries/Conditions.h"
 #include "DataStorage/Queries/Description.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "Internationalization/Text.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/NameTypes.h"
+
+class SWidget;
 
 namespace UE::Editor::ContentBrowser
 {
@@ -16,7 +26,33 @@ namespace UE::Editor::ContentBrowser
 	 */
 	struct FTableViewerInitParams
 	{
-		// Query description to populate the rows of the table viewer
+		using FOnItemDoubleClicked = TFunction<void(UE::Editor::DataStorage::RowHandle Row)>;
+
+		using FOnItemsContextMenuOpening = TFunction<TSharedPtr<SWidget>(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows)>;
+
+		struct FHierarchyParams
+		{
+			// The relation that links a row to its parent row. Must be valid. Register it with bEnableSubjectChangedColumn,
+			// so the navigation tree updates when a row moves to a new parent
+			DataStorage::RelationTypeHandle NavigationHierarchy = DataStorage::InvalidRelationTypeHandle;
+
+			// The conditions that determine what rows are navigable. The navigation tree shows them, and
+			// a double-click on one opens it. Must not be empty
+			DataStorage::Queries::FConditions NavigableConditions;
+
+			// The mapping domain of RootLocationKey
+			FName RootLocationDomain;
+
+			// The key of the root row whose content is shown. The tree does not show this row, and the user
+			// cannot navigate above it. Must be mapped
+			DataStorage::FMapKey RootLocationKey;
+
+			// The heading shown above the navigation tree. No heading if left empty
+			FText TreeTitle;
+		};
+
+		// The query that populates the table viewer. With a hierarchy, the table viewer shows the rows of this query
+		// that are children of the current navigable row. Include the navigable rows in this query to show them too.
 		DataStorage::FQueryDescription QueryDescription;
 
 		// The columns shown in the table viewer
@@ -27,6 +63,17 @@ namespace UE::Editor::ContentBrowser
 
 		// The table view type to use, currently only supports list and tile
 		ETableViewMode::Type TableViewMode = ETableViewMode::Type::List;
+
+		// The navigation tree shown beside the table viewer. The table viewer is flat when this is unset.
+		TOptional<FHierarchyParams> Hierarchy;
+
+		// Runs when a row is double-clicked, unless Hierarchy is set and the row is navigable. A double-click on a
+		// navigable row navigates to it.
+		FOnItemDoubleClicked OnItemDoubleClicked;
+
+		// Builds the right-click menu from the rows selected at the moment of the click, navigable rows
+		// included. Return null for no menu.
+		FOnItemsContextMenuOpening OnContextMenuOpening;
 	};
 
 	/*
