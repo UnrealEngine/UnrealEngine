@@ -2,14 +2,11 @@
 
 #include "MetaSoundToolsetLibrary.h"
 
-#include "Dom/JsonObject.h"
 #include "EdGraph/EdGraph.h"
 #include "Editor.h"
-#include "IMetasoundEngineModule.h"
-#include "MetasoundAssetSubsystem.h"
-#include "Modules/ModuleManager.h"
 #include "MetasoundAssetKey.h"
 #include "MetasoundAssetManager.h"
+#include "MetasoundEditorLiteralValue.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentBuilder.h"
@@ -17,24 +14,9 @@
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundSettings.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
 
 namespace UE::MetaSoundToolset::Private
 {
-	// Shortest form that reads back as the same value. Not LexToString: its fixed six decimals are
-	// noisy ("0.500000") and lossy (anything under 1e-6 renders "0.000000"), and these strings
-	// round-trip through the caller, so a narrowing comes back as a deliberate edit.
-	static FString FormatFloatRoundTrip(float Value)
-	{
-		const FString Shortest = FString::Printf(TEXT("%.6g"), Value);
-		if (FCString::Atof(*Shortest) == Value)
-		{
-			return Shortest;
-		}
-		return FString::Printf(TEXT("%.9g"), Value);
-	}
-
 	static const FMetasoundFrontendClass* FindClassForNode(const FMetasoundFrontendNode& Node,
 		const TArray<FMetasoundFrontendClass>& Dependencies)
 	{
@@ -357,58 +339,6 @@ namespace UE::MetaSoundToolset::Private
 		return true;
 	}
 
-	// The accessors, not Metadata.Description: vertex text is private with Transient twins, and
-	// GenerateClassMetadata switches natively defined classes to those twins, so a direct read
-	// yields empty for exactly the engine C++ nodes.
-	static FMetaSoundToolsetClassPin ProjectClassVertex(const FMetasoundFrontendClassVertex& Vertex)
-	{
-		FMetaSoundToolsetClassPin Pin;
-		Pin.Name = Vertex.Name;
-		Pin.TypeName = Vertex.TypeName;
-		Pin.Description = Vertex.Metadata.GetDescription().ToString();
-		Pin.AccessType = Vertex.AccessType;
-		return Pin;
-	}
-
-	/**
-	 * The default a class input declares. Empty when it declares none.
-	 *
-	 * Not page-scoped: paged defaults are only ever written onto a graph's own inputs, so a node
-	 * class carries one, and a caller's page has no bearing on what a class declares anyway.
-	 */
-	static FString FindClassVertexDefault(const FMetasoundFrontendClassInput& Input)
-	{
-		const FMetasoundFrontendLiteral* Literal = Input.FindConstDefault(Metasound::Frontend::DefaultPageID);
-		return Literal ? Library::GetLiteralValueString(*Literal) : FString();
-	}
-
-	/** Outputs declare no default. Overload so the projection template needs no branch on direction. */
-	static FString FindClassVertexDefault(const FMetasoundFrontendClassOutput&)
-	{
-		return FString();
-	}
-
-	static FMetaSoundToolsetNodeInterface ProjectClassInterface(const FMetasoundFrontendClassInterface& Interface)
-	{
-		FMetaSoundToolsetNodeInterface Result;
-
-		Result.Inputs.Reserve(Interface.Inputs.Num());
-		for (const FMetasoundFrontendClassInput& Input : Interface.Inputs)
-		{
-			FMetaSoundToolsetClassPin Pin = ProjectClassVertex(Input);
-			Pin.Default = FindClassVertexDefault(Input);
-			Result.Inputs.Add(MoveTemp(Pin));
-		}
-
-		Result.Outputs.Reserve(Interface.Outputs.Num());
-		for (const FMetasoundFrontendClassOutput& Output : Interface.Outputs)
-		{
-			Result.Outputs.Add(ProjectClassVertex(Output));
-		}
-
-		return Result;
-	}
-
 	/**
 	 * Which vertices carry an edge, for the whole page in one pass.
 	 *
@@ -519,114 +449,11 @@ namespace UE::MetaSoundToolset::Private
 		return Pin;
 	}
 
-	// Highest minor of the requested major. FindClassesWithName documents that it sorts but not in
-	// which direction, so the pick is explicit rather than an index into the result.
-	/**
-	 * The highest version among the candidates, or null when there are none.
-	 *
-	 * No version is asked for anywhere on this surface: the class listing reports only the highest of
-	 * each class, so the newest is the only one a caller can have been told about, and it is the one
-	 * to add. Pinning an older major would mean naming a version nothing can show you.
-	 */
-	static const FMetasoundFrontendClass* FindHighestClass(
-		const TArray<FMetasoundFrontendClass>& Candidates)
-	{
-		const FMetasoundFrontendClass* Best = nullptr;
-		for (const FMetasoundFrontendClass& Candidate : Candidates)
-		{
-			if (!Best || Best->Metadata.GetVersion() < Candidate.Metadata.GetVersion())
-			{
-				Best = &Candidate;
-			}
-		}
-
-		return Best;
-	}
-
-	/**
-	 * Loads and registers the asset behind an unregistered class. False when there is none.
-	 *
-	 * Keyed off the listing rather than the name: an asset key needs a version, and the listing is
-	 * the only place pairing one with a name.
-	 */
-	static bool TryRegisterUnloadedAssetClass(const FMetasoundFrontendClassName& ClassName)
-	{
-		using namespace Metasound::Frontend;
-
-		const TArray<FMetaSoundClassInfo> Listed = ISearchEngine::Get().FindAllClasses(
-			ISearchEngine::EResultVersion::Highest, /*bIncludeUnloadedAssets*/ true);
-
-		const FMetaSoundClassInfo* Match = Listed.FindByPredicate(
-			[&ClassName](const FMetaSoundClassInfo& Info) { return Info.ClassName == ClassName; });
-		if (!Match || !FMetaSoundAssetKey::IsValidType(Match->ClassType))
-		{
-			return false;
-		}
-
-		FMetasoundAssetBase* Asset = IMetaSoundAssetManager::GetChecked()
-			.TryLoadAssetFromKey(FMetaSoundAssetKey(Match->ToRegistryKey()));
-		if (!Asset)
-		{
-			return false;
-		}
-
-		UObject* OwningAsset = Asset->GetOwningAsset();
-		UMetaSoundEditorSubsystem* EditorSubsystem = GEditor
-			? GEditor->GetEditorSubsystem<UMetaSoundEditorSubsystem>() : nullptr;
-		if (!OwningAsset || !EditorSubsystem)
-		{
-			return false;
-		}
-
-		EditorSubsystem->RegisterGraphWithFrontend(*OwningAsset);
-		return true;
-	}
-
-	/** Registered classes of that name, loading an unloaded asset first. Only on the miss. */
-	static TArray<FMetasoundFrontendClass> FindClassesRegisteringAsset(
-		const FMetasoundFrontendClassName& ClassName)
-	{
-		using namespace Metasound::Frontend;
-
-		TArray<FMetasoundFrontendClass> Matches = ISearchEngine::Get().FindClassesWithName(
-			ClassName, /*bInSortByVersion*/ false);
-		if (!Matches.IsEmpty() || !TryRegisterUnloadedAssetClass(ClassName))
-		{
-			return Matches;
-		}
-
-		return ISearchEngine::Get().FindClassesWithName(ClassName, /*bInSortByVersion*/ false);
-	}
 } // namespace UE::MetaSoundToolset::Private
 
 // ---------------------------------------------------------------------------
 // Registry lookups
 // ---------------------------------------------------------------------------
-
-TArray<Metasound::Frontend::FMetaSoundClassInfo> UE::MetaSoundToolset::Library::GetNodeClasses()
-{
-	using namespace Metasound::Frontend;
-
-	// Passed through as the engine builds it: FMetaSoundClassInfo already carries the search text and
-	// the pin lists in InterfaceInfo, so a second per-class registry lookup would recompute them.
-	// Unloaded assets come from their tags, which carry the pin lists and access flags too, so the
-	// filters here read the same either way.
-	return ISearchEngine::Get().FindAllClasses(
-		ISearchEngine::EResultVersion::Highest, /*bIncludeUnloadedAssets*/ true);
-}
-
-bool UE::MetaSoundToolset::Library::TryPrimeNodeClasses()
-{
-	using namespace Metasound::Engine;
-
-	FModuleManager::GetModuleChecked<IMetasoundEngineModule>("MetasoundEngine").PrimeAssetManager();
-
-	// The sweep defers while the scan runs, and loads assets whose tags predate serialization, so
-	// neither being settled means the listing is short.
-	const FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
-	return AssetManager.IsInitialAssetScanComplete()
-		&& AssetManager.GetActiveAsyncLoadRequestCount() == 0;
-}
 
 FTopLevelAssetPath UE::MetaSoundToolset::Library::FindAssetPathForClass(
 	const FMetasoundFrontendClassMetadata& Metadata)
@@ -635,36 +462,7 @@ FTopLevelAssetPath UE::MetaSoundToolset::Library::FindAssetPathForClass(
 	{
 		return FTopLevelAssetPath();
 	}
-
-	// GetChecked: no caller here exists without MetasoundEngine having installed the manager.
-	return Metasound::Frontend::IMetaSoundAssetManager::GetChecked()
-		.FindAssetPath(FMetaSoundAssetKey(Metadata));
-}
-
-FTopLevelAssetPath UE::MetaSoundToolset::Library::FindAssetPathForClass(
-	const Metasound::Frontend::FMetaSoundClassInfo& ClassInfo)
-{
-	if (!FMetaSoundAssetKey::IsValidType(ClassInfo.ClassType))
-	{
-		return FTopLevelAssetPath();
-	}
-
-	return Metasound::Frontend::IMetaSoundAssetManager::GetChecked()
-		.FindAssetPath(FMetaSoundAssetKey(ClassInfo.ToRegistryKey()));
-}
-
-FString UE::MetaSoundToolset::Library::GetClassDisplayName(
-	const Metasound::Frontend::FMetaSoundClassInfo& ClassInfo)
-{
-	FString Declared = ClassInfo.InterfaceInfo.SearchInfo.ClassDisplayName.ToString();
-	if (!Declared.IsEmpty())
-	{
-		return Declared;
-	}
-
-	// IsValid, not an empty test: GetAssetName on a null path renders "None".
-	const FTopLevelAssetPath Path = FindAssetPathForClass(ClassInfo);
-	return Path.IsValid() ? Path.GetAssetName().ToString() : FString();
+	return Metasound::Frontend::IMetaSoundAssetManager::GetChecked().FindAssetPath(FMetaSoundAssetKey(Metadata));
 }
 
 TArray<FMetasoundFrontendVersion> UE::MetaSoundToolset::Library::GetInterfaces()
@@ -849,10 +647,10 @@ TArray<UE::MetaSoundToolset::FMetaSoundToolsetNodeInstance> UE::MetaSoundToolset
 	return Results;
 }
 
-UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UE::MetaSoundToolset::Library::GetClassInterfaceForNode(
+FMetaSoundNodeClassPins UE::MetaSoundToolset::Library::GetClassInterfaceForNode(
 	UMetaSoundBuilderBase* Builder, const FGuid& NodeId, const FGuid& PageId)
 {
-	FMetaSoundToolsetNodeInterface Result;
+	FMetaSoundNodeClassPins Result;
 	if (!Builder || !NodeId.IsValid())
 	{
 		return Result;
@@ -863,37 +661,14 @@ UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UE::MetaSoundToolset::Libra
 	{
 		return Result;
 	}
-	return Private::ProjectClassInterface(*Lookup.ClassInterface);
-}
-
-UE::MetaSoundToolset::FMetaSoundToolsetNodeInterface UE::MetaSoundToolset::Library::GetNodeClassInterface(
-	const FMetasoundFrontendClassName& ClassName, EMetaSoundBuilderResult& OutResult)
-{
-	using namespace Metasound::Frontend;
-
-	OutResult = EMetaSoundBuilderResult::Failed;
-
-	const TArray<FMetasoundFrontendClass> Matches = Private::FindClassesRegisteringAsset(ClassName);
-
-	const FMetasoundFrontendClass* Match = Private::FindHighestClass(Matches);
-	if (!Match)
-	{
-		return FMetaSoundToolsetNodeInterface();
-	}
-
-	OutResult = EMetaSoundBuilderResult::Succeeded;
-	return Private::ProjectClassInterface(Match->GetDefaultInterface());
+	return FMetaSoundNodeClassPins(*Lookup.ClassInterface);
 }
 
 FMetasoundFrontendVersionNumber UE::MetaSoundToolset::Library::GetHighestClassVersion(
 	const FMetasoundFrontendClassName& ClassName)
 {
-	using namespace Metasound::Frontend;
-
-	const TArray<FMetasoundFrontendClass> Matches = Private::FindClassesRegisteringAsset(ClassName);
-
-	const FMetasoundFrontendClass* Match = Private::FindHighestClass(Matches);
-	return Match ? Match->Metadata.GetVersion() : FMetasoundFrontendVersionNumber();
+	const TOptional<FMetasoundFrontendClass> Match = UMetaSoundEditorSubsystem::GetConstChecked().FindOrRegisterHighestClass(ClassName);
+	return Match.IsSet() ? Match->Metadata.GetVersion() : FMetasoundFrontendVersionNumber();
 }
 
 TArray<UE::MetaSoundToolset::FMetaSoundToolsetGraphMember> UE::MetaSoundToolset::Library::GetGraphInputs(
@@ -1434,124 +1209,7 @@ bool UE::MetaSoundToolset::Library::AreLiteralsEqual(const FMetasoundFrontendLit
 
 FString UE::MetaSoundToolset::Library::GetLiteralValueString(const FMetasoundFrontendLiteral& Literal)
 {
-	using namespace Metasound;
-
-	// Arrays as JSON because a bare rendering cannot express them unambiguously; scalars bare,
-	// matching what a caller writes, so a read value can be written straight back.
-	auto SerializeArray = [](const TArray<TSharedPtr<FJsonValue>>& Items)
-	{
-		FString Json;
-		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
-		FJsonSerializer::Serialize(Items, Writer);
-		return Json;
-	};
-
-	switch (static_cast<ELiteralType>(Literal.GetType()))
-	{
-		case ELiteralType::Boolean:
-		{
-			bool Parsed = false;
-			return Literal.TryGet(Parsed) ? (Parsed ? TEXT("true") : TEXT("false")) : FString();
-		}
-		case ELiteralType::Integer:
-		{
-			int32 Parsed = 0;
-			return Literal.TryGet(Parsed) ? LexToString(Parsed) : FString();
-		}
-		case ELiteralType::Float:
-		{
-			float Parsed = 0.0f;
-			return Literal.TryGet(Parsed) ? Private::FormatFloatRoundTrip(Parsed) : FString();
-		}
-		case ELiteralType::String:
-		{
-			FString Parsed;
-			return Literal.TryGet(Parsed) ? Parsed : FString();
-		}
-		case ELiteralType::UObjectProxy:
-		{
-			// An object literal legitimately holds null — an unset WaveAsset pin, for instance — and
-			// that reads as empty, the same string that clears one.
-			UObject* Parsed = nullptr;
-			return (Literal.TryGet(Parsed) && Parsed) ? Parsed->GetPathName() : FString();
-		}
-		case ELiteralType::BooleanArray:
-		{
-			TArray<bool> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			TArray<TSharedPtr<FJsonValue>> Items;
-			for (bool Item : Parsed)
-			{
-				Items.Add(MakeShared<FJsonValueBoolean>(Item));
-			}
-			return SerializeArray(Items);
-		}
-		case ELiteralType::IntegerArray:
-		{
-			TArray<int32> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			TArray<TSharedPtr<FJsonValue>> Items;
-			for (int32 Item : Parsed)
-			{
-				Items.Add(MakeShared<FJsonValueNumber>(Item));
-			}
-			return SerializeArray(Items);
-		}
-		case ELiteralType::FloatArray:
-		{
-			TArray<float> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			// Hand-built rather than routed through FJsonValueNumber, which stores a double: widening
-			// each float first renders 0.1f as 0.10000000149011612.
-			TArray<FString> Items;
-			Items.Reserve(Parsed.Num());
-			for (float Item : Parsed)
-			{
-				Items.Add(Private::FormatFloatRoundTrip(Item));
-			}
-			return FString::Printf(TEXT("[%s]"), *FString::Join(Items, TEXT(", ")));
-		}
-		case ELiteralType::StringArray:
-		{
-			TArray<FString> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			TArray<TSharedPtr<FJsonValue>> Items;
-			for (const FString& Item : Parsed)
-			{
-				Items.Add(MakeShared<FJsonValueString>(Item));
-			}
-			return SerializeArray(Items);
-		}
-		case ELiteralType::UObjectProxyArray:
-		{
-			TArray<UObject*> Parsed;
-			if (!Literal.TryGet(Parsed))
-			{
-				return FString();
-			}
-			TArray<TSharedPtr<FJsonValue>> Items;
-			for (UObject* Item : Parsed)
-			{
-				Items.Add(MakeShared<FJsonValueString>(Item ? Item->GetPathName() : FString()));
-			}
-			return SerializeArray(Items);
-		}
-		default:
-			// None, NoneArray and Invalid all mean "carries no value".
-			return FString();
-	}
+	return Metasound::Editor::FormatLiteralValue(Literal);
 }
 
 EMetasoundFrontendLiteralType UE::MetaSoundToolset::Library::GetLiteralType(

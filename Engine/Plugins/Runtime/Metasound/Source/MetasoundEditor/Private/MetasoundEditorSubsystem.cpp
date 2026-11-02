@@ -2,11 +2,15 @@
 #include "MetasoundEditorSubsystem.h"
 
 #include "Algo/Transform.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "AudioEditorScriptingUtils.h"
 #include "AudioPropertiesSheetAssetBase.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MetasoundDataReference.h"
+#include "MetasoundAssetKey.h"
+#include "MetasoundAssetManager.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditorGraph.h"
@@ -15,14 +19,18 @@
 #include "MetasoundEditorGraphSchema.h"
 #include "MetasoundEditorGraphMemberDefaults.h"
 #include "MetasoundEditorModule.h"
+#include "MetasoundEditorNodeClassSearch.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundFactory.h"
 #include "MetasoundFrontendLiteral.h"
+#include "MetasoundFrontendQuery.h"
+#include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundSettings.h"
 #include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
 #include "MetasoundWave.h"
 #include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
 #include "Sound/SoundSourceBusSend.h"
@@ -757,6 +765,123 @@ bool UMetaSoundEditorSubsystem::SetWaveAssetInputDefault(UMetaSoundSource& InMet
 	}
 
 	return Builder.SetGraphInputDefault(Input->Name, MoveTemp(WaveLiteral));
+}
+
+namespace Metasound::Editor::SubsystemPrivate
+{
+	// Checked here, not only via toolset visibility, which Python bypasses.
+	static bool IsRestrictedMode()
+	{
+		return FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName).IsRestrictedMode();
+	}
+
+	constexpr const TCHAR* RestrictedModeError = TEXT("Node classes are unavailable in restricted (preset-only) mode.");
+
+	/**
+	 * Loads and registers the asset behind an unregistered class. Via the listing: only it pairs a
+	 * name with the version an asset key needs.
+	 */
+	static bool TryRegisterUnloadedAssetClass(const UMetaSoundEditorSubsystem& EditorSubsystem,
+		const FMetasoundFrontendClassName& ClassName)
+	{
+		using namespace Metasound::Frontend;
+
+		const TArray<FMetaSoundClassInfo> Listed = ISearchEngine::Get().FindAllClasses(
+			ISearchEngine::EResultVersion::Highest, /*bIncludeUnloadedAssets*/ true);
+
+		const FMetaSoundClassInfo* Match = Listed.FindByPredicate(
+			[&ClassName](const FMetaSoundClassInfo& Info) { return Info.ClassName == ClassName; });
+		if (!Match || !FMetaSoundAssetKey::IsValidType(Match->ClassType))
+		{
+			return false;
+		}
+
+		FMetasoundAssetBase* Asset = IMetaSoundAssetManager::GetChecked()
+			.TryLoadAssetFromKey(FMetaSoundAssetKey(Match->ToRegistryKey()));
+		if (!Asset)
+		{
+			return false;
+		}
+
+		UObject* OwningAsset = Asset->GetOwningAsset();
+		if (!OwningAsset)
+		{
+			return false;
+		}
+
+		EditorSubsystem.RegisterGraphWithFrontend(*OwningAsset);
+		return true;
+	}
+}
+
+UMetaSoundNodeClassSearchAsyncResult* UMetaSoundEditorSubsystem::FindNodeClasses(
+	const FString& Pattern,
+	const TArray<FString>& Inputs,
+	const TArray<FString>& Outputs,
+	bool bIncludeNonAddable,
+	int32 MaxResults,
+	int32 FirstResult,
+	int32 MaxPerGroup) const
+{
+	using namespace Metasound::Editor;
+
+	if (SubsystemPrivate::IsRestrictedMode())
+	{
+		return UE::AsyncFunctionResult::MakeErrorResult<UMetaSoundNodeClassSearchAsyncResult>(
+			FString::Printf(TEXT("FindNodeClasses: %s"), SubsystemPrivate::RestrictedModeError));
+	}
+
+	NodeClass::FSearchArgs Args;
+	Args.Pattern = Pattern;
+	Args.Inputs = Inputs;
+	Args.Outputs = Outputs;
+	Args.bIncludeNonAddable = bIncludeNonAddable;
+	Args.MaxResults = MaxResults;
+	Args.FirstResult = FirstResult;
+	Args.MaxPerGroup = MaxPerGroup;
+	return NodeClass::StartSearch(MoveTemp(Args));
+}
+
+TOptional<FMetasoundFrontendClass> UMetaSoundEditorSubsystem::FindOrRegisterHighestClass(
+	const FMetasoundFrontendClassName& InClassName) const
+{
+	using namespace Metasound::Frontend;
+
+	// Highest only: the listing reports nothing older.
+	FMetasoundFrontendClass Class;
+	if (ISearchEngine::Get().FindClassWithHighestVersion(InClassName, Class))
+	{
+		return Class;
+	}
+	if (Metasound::Editor::SubsystemPrivate::TryRegisterUnloadedAssetClass(*this, InClassName)
+		&& ISearchEngine::Get().FindClassWithHighestVersion(InClassName, Class))
+	{
+		return Class;
+	}
+	return {};
+}
+
+FMetaSoundNodeClassPins UMetaSoundEditorSubsystem::DescribeNodeClass(const FMetasoundFrontendClassName& ClassName) const
+{
+	using namespace Metasound::Editor;
+
+	if (SubsystemPrivate::IsRestrictedMode())
+	{
+		UE::Audio::EditorScripting::RaiseError(TEXT("DescribeNodeClass"), SubsystemPrivate::RestrictedModeError);
+		return FMetaSoundNodeClassPins();
+	}
+
+	const TOptional<FMetasoundFrontendClass> Match = FindOrRegisterHighestClass(ClassName);
+	if (!Match.IsSet())
+	{
+		UE::Audio::EditorScripting::RaiseError(TEXT("DescribeNodeClass"), FString::Printf(
+			TEXT("No registered MetaSound class '%s.%s.%s'. Call FindNodeClasses to discover the exact ")
+			TEXT("class triple."),
+			*NodeClass::SegmentName(ClassName.Namespace), *NodeClass::SegmentName(ClassName.Name),
+			*NodeClass::SegmentName(ClassName.Variant)));
+		return FMetaSoundNodeClassPins();
+	}
+	return FMetaSoundNodeClassPins(Match->GetDefaultInterface());
 }
 
 #undef LOCTEXT_NAMESPACE // "MetaSoundEditor"
