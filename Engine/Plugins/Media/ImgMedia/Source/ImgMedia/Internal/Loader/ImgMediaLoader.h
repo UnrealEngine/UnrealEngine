@@ -253,6 +253,13 @@ public:
 	}
 
 	/**
+	 * Get the format of the image sequence, as the reader currently plays it.
+	 *
+	 * @return Format and compression, ex: "EXR, PIZ".
+	 */
+	FString GetSequenceFormat() const;
+
+	/**
 	 * Get the total duration of the image sequence.
 	 *
 	 * @return Duration.
@@ -678,6 +685,12 @@ private:
 
 	/** Width and height of the image sequence (in pixels) .*/
 	FIntPoint SequenceDim;
+
+	/** Format read from the first frame of the image sequence. */
+	FString SequenceFormatName;
+
+	/** Compression read from the first frame of the image sequence. Empty if the format has none. */
+	FString SequenceCompressionName;
 
 	/** Total length of the image sequence. */
 	FTimespan SequenceDuration;

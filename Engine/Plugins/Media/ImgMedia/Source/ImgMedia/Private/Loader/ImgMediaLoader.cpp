@@ -410,6 +410,13 @@ const FString& FImgMediaLoader::GetSourcePath() const
 }
 
 
+FString FImgMediaLoader::GetSequenceFormat() const
+{
+	const TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> CurrentReader = Reader;
+	return CurrentReader.IsValid() ? CurrentReader->GetFormatName(SequenceFormatName, SequenceCompressionName) : SequenceFormatName;
+}
+
+
 void FImgMediaLoader::ResetFetchLogic()
 {
 	QueuedSampleFetch.LoopIndex = 0;
@@ -1140,6 +1147,8 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	MinimumMipLevelToUpscale = -1;
 
 	SequenceDim = FirstFrameInfo.Dim;
+	SequenceFormatName = FirstFrameInfo.FormatName;
+	SequenceCompressionName = FirstFrameInfo.CompressionName;
 
 	if (FrameRateOverride.IsValid() && (FrameRateOverride.Numerator > 0))
 	{

@@ -206,6 +206,13 @@ FVariant FImgMediaPlayer::GetMediaInfo(FName InfoName) const
 			Variant = TileNum;
 		}
 	}
+	else if (InfoName == UMediaPlayer::MediaInfoNameVideoDecoderProvider.Resolve())
+	{
+		if (Loader.IsValid() && Loader->IsReaderValid())
+		{
+			Variant = Loader->GetReader()->GetDecoderName();
+		}
+	}
 	// Delegate remaining queries to the reader (e.g., container metadata like timecode).
 	else if (Loader.IsValid() && Loader->IsReaderValid())
 	{
@@ -969,7 +976,7 @@ bool FImgMediaPlayer::GetVideoTrackFormat(int32 TrackIndex, int32 FormatIndex, F
 	OutFormat.Dim = Loader->GetSequenceDim();
 	OutFormat.FrameRate = Loader->GetSequenceFrameRate().AsDecimal();
 	OutFormat.FrameRates = TRange<float>(OutFormat.FrameRate);
-	OutFormat.TypeName = TEXT("Image"); // @todo gmp: fix me (should be image type)
+	OutFormat.TypeName = Loader->GetSequenceFormat();
 
 	return true;
 }

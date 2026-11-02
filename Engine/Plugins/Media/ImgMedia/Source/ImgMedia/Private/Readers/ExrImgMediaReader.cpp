@@ -365,13 +365,18 @@ TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> FExrImgMediaReader::GetReader(c
 		return nullptr;
 	}
 
-	const bool bIsOptimizedForGpu = Info.FormatName.Equals(TEXT("EXR GPU"));
+	const auto IsOptimizedForGpu = [&FirstImageInSequencePath]()
+	{
+		const FOpenExrHeaderReader HeaderReader(FirstImageInSequencePath);
+		return HeaderReader.HasInputFile() && HeaderReader.IsOptimizedForGpu();
+	};
+
 	// Check GetCompressionName of OpenExrWrapper for other compression names.
 	// todo: Add and test Vulkan support
 	if (GDynamicRHI && GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::D3D12
 		&& Info.CompressionName == "Uncompressed"
 		&& CVarEnableUncompressedExrGpuReader.GetValueOnAnyThread()
-		&& bIsOptimizedForGpu
+		&& IsOptimizedForGpu()
 		)
 	{
 		TSharedRef<FExrImgMediaReaderGpu, ESPMode::ThreadSafe> GpuReader =
@@ -587,16 +592,7 @@ bool FExrImgMediaReader::GetInfo(const FString& FilePath, FImgMediaFrameInfo& Ou
 	}
 	else
 	{
-		// Can GPU reader be utilized to read this EXR file.
-		if (HeaderReader.IsOptimizedForGpu())
-		{
-			OutInfo.FormatName = TEXT("EXR GPU");
-		}
-		else
-		{
-			OutInfo.FormatName = TEXT("EXR");
-		}
-
+		OutInfo.FormatName = TEXT("EXR");
 		OutInfo.bHasTiles = HeaderReader.GetTileSize(OutInfo.TileDimensions);
 		OutInfo.TileBorder = 0;
 	}
