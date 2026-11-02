@@ -179,7 +179,7 @@ namespace UnrealToolbox.Tests
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 			cancellation.Cancel();
 			MethodInfo runCommand = typeof(ToolCatalog).GetMethod("RunCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-			Task<int> result = Assert.IsAssignableFrom<Task<int>>(runCommand.Invoke(catalog, new object[] { item, command, _tempRoot.FullName, elevated, true, cancellation.Token }));
+			Task<int> result = Assert.IsAssignableFrom<Task<int>>(runCommand.Invoke(catalog, new object[] { item, command, _tempRoot.FullName, elevated, true, null!, cancellation.Token }));
 
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => result);
 			Assert.Null(runner.AwaitableLaunch);

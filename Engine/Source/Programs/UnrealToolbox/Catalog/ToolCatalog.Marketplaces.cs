@@ -112,6 +112,8 @@ namespace UnrealToolbox
 				{
 					updateTask = _updateEvent.Task;
 					refreshRequests = _refreshRequests.ToArray();
+					_refreshPassStartsAutomaticUpdates = !_mcpRefreshRequested;
+					_mcpRefreshRequested = false;
 				}
 				BeginCatalogRefresh();
 
@@ -198,6 +200,7 @@ namespace UnrealToolbox
 				// A new request may supersede a poll before its cancellation continuation executes.
 				if (updateTask.IsCompleted || cancellationToken.IsCancellationRequested || _stopTask != null)
 				{
+					KeepMcpOriginForNextPassLocked();
 					return;
 				}
 				notify = SetRefreshStateLocked(new ToolCatalogRefreshState(false, result, SignInRequired: GetRequiredSignIns(result)));
@@ -212,6 +215,13 @@ namespace UnrealToolbox
 			}
 		}
 
+		// A superseded pass leaves its requests pending for the next pass, which must not start automatic updates for an MCP request either.
+		// Called under _lifecycleLockObject, in the same decision that leaves the requests pending.
+		void KeepMcpOriginForNextPassLocked()
+		{
+			_mcpRefreshRequested |= !_refreshPassStartsAutomaticUpdates;
+		}
+
 		void CompleteCancelledRefresh(Task? updateTask = null, IReadOnlyList<TaskCompletionSource<ToolCatalogRefreshResult>>? requests = null)
 		{
 			bool notify;
@@ -219,6 +229,7 @@ namespace UnrealToolbox
 			{
 				if (updateTask?.IsCompleted == true)
 				{
+					KeepMcpOriginForNextPassLocked();
 					return;
 				}
 				notify = _refreshState.IsRefreshing && SetRefreshStateLocked(new ToolCatalogRefreshState(false, IsCancelled: true));
@@ -272,7 +283,11 @@ namespace UnrealToolbox
 				}
 			}
 
-			SetMarketplaceTools(marketplaceTools, prunableSources, prunableSourceKinds);
+			// Cancellation runs asynchronously, so serialize pending MCP checks with automatic-update queueing.
+			lock (_lifecycleLockObject)
+			{
+				SetMarketplaceTools(marketplaceTools, prunableSources, prunableSourceKinds, _refreshPassStartsAutomaticUpdates && !_mcpRefreshRequested);
+			}
 			await RefreshExternalInstallationsAsync(cancellationToken);
 			InjectLocalTools();
 			bool initialRefreshCompleted = _initialRefreshCompletion.Task.IsCompleted;
@@ -520,7 +535,7 @@ namespace UnrealToolbox
 		internal void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceInfo> prunableSources)
 			=> SetMarketplaceTools(marketplaceTools, prunableSources, null);
 
-		void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds)
+		void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds, bool startAutomaticUpdates = true)
 		{
 			lock (_workerThreadLockObject)
 			{
@@ -740,7 +755,7 @@ namespace UnrealToolbox
 				// Unavailable locations require an explicit recheck so storage timeouts cannot stall refresh.
 				foreach (Item item in _items.Values)
 				{
-					if (IsAutomaticUpdateEnabled(item) && item._state.Current != null && !item._state.LifecycleTransitionBlocked
+					if (startAutomaticUpdates && IsAutomaticUpdateEnabled(item) && item._state.Current != null && !item._state.LifecycleTransitionBlocked
 						&& String.IsNullOrWhiteSpace(item._state.LifecycleError) && !IsMsiLifecycleBlocked(item._state))
 					{
 						bool canAutomaticallyUpdate = item._state.IsManifestMsi
@@ -750,6 +765,7 @@ namespace UnrealToolbox
 							&& item._state.LatestMarketplace != null
 							&& !item._state.LatestMarketplace.IsCached
 							&& item._state.LatestMarketplace.Id != item._state.Current.Id
+							&& item._state.RefusedDeploymentId != item._state.LatestMarketplace.Id
 							&& !HasObservedLatestVersion(item._state))
 						{
 							UpdateMarketplaceDeployment(item, item._state.LatestMarketplace, isAutomaticUpdate: true);

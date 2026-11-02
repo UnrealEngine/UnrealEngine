@@ -551,6 +551,8 @@ namespace UnrealToolbox.Tests
 			string? stagingPath = null;
 			MarketplaceToolDeployment latest = managed.LatestDeployment! with
 			{
+				// No MSI is involved, so the plain extraction below is the one Toolbox runs.
+				ExtractWithMsiHashesAsync = null,
 				ExtractAsync = async (directory, _) =>
 				{
 					stagingPath = directory.FullName;
@@ -904,6 +906,8 @@ namespace UnrealToolbox.Tests
 			}
 			MarketplaceToolDeployment next = managed.LatestDeployment! with
 			{
+				// No MSI is involved, so the plain extraction below is the one Toolbox runs.
+				ExtractWithMsiHashesAsync = null,
 				ExtractAsync = (directory, _) =>
 				{
 					ToolManifestJson.Save(new FileReference(Path.Combine(directory.FullName, "Toolbox.json")), nextConfig);

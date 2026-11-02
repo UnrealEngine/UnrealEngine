@@ -96,6 +96,32 @@ namespace UnrealToolbox
 		Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
 			=> Task.FromException(new NotSupportedException("This installation cannot be forgotten."));
 
+		/// <summary>Whether an interrupted installation can be discarded because Toolbox can neither verify its package nor download that release again.</summary>
+		bool CanDiscardInterruptedInstallation => false;
+
+		/// <summary>Forgets the interrupted installation without running its installer, so the current release can be installed. Only the Toolbox UI offers this, after the user confirms.</summary>
+		Task DiscardInterruptedInstallationAsync()
+			=> Task.FromException(new NotSupportedException("This tool has no interrupted installation to discard."));
+
+		/// <summary>Whether the interrupted installation's kept package changed or went missing since Toolbox verified it, rather than being unverifiable from the start.</summary>
+		bool IsInterruptedInstallationPackageChanged => false;
+
+		/// <summary>Whether the current deployment can be removed without its uninstall command, because the msiexec rule refused that command.</summary>
+		bool CanRemoveWithoutUninstallCommand => false;
+
+		/// <summary>
+		/// The argument of the current deployment's uninstall command that the msiexec rule refuses, for the confirmation text. Null when the command
+		/// is not refused, or when it is refused for lacking an uninstall by product code rather than for one argument.
+		/// </summary>
+		string? RefusedUninstallArgument => null;
+
+		/// <summary>
+		/// Removes the current deployment's files and record without running its refused uninstall command. Completes once the removal is queued.
+		/// Only the Toolbox UI offers this, after the user confirms.
+		/// </summary>
+		Task RemoveWithoutUninstallCommandAsync(CurrentToolDeploymentInfo expectedDeployment)
+			=> Task.FromException(new NotSupportedException("This tool cannot be removed without its uninstall command."));
+
 		/// <summary>
 		/// Version reported by the installed tool through an opt-in version probe, if available.
 		/// This does not change Toolbox's recorded deployment.
@@ -119,6 +145,10 @@ namespace UnrealToolbox
 
 		/// <summary>Requests owner setup or confirmed removal. Removal requires the snapshot key the user confirmed. An uncertain earlier handoff requires its current operation ID as explicit retry confirmation.</summary>
 		Task<bool> RequestOwnerOperationAsync(ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation = null, bool confirmedRemoval = false, string? expectedSnapshotKey = null, CancellationToken cancellationToken = default)
+			=> Task.FromResult(false);
+
+		/// <summary>Requests owner setup for an MCP client. Only the owner's setup page opens. An owner install command is refused without starting.</summary>
+		Task<bool> RequestOwnerSetupFromMcpAsync(string expectedRevision, Guid? confirmedPreviousOperation, string? expectedSnapshotKey, CancellationToken cancellationToken = default)
 			=> Task.FromResult(false);
 
 		/// <summary>
@@ -190,6 +220,22 @@ namespace UnrealToolbox
 		/// Start uninstalling this tool
 		/// </summary>
 		void Uninstall();
+
+		/// <summary>
+		/// Whether Toolbox already knows that installing, updating or removing this tool runs a Windows installer or an elevated process.
+		/// MCP requests for those operations are refused, so the user runs them in Toolbox.
+		/// </summary>
+		bool RunsWindowsInstallerOrElevates => false;
+
+		/// <summary>
+		/// Starts <see cref="Install"/> for an MCP client. The operation fails before anything starts if it would run a Windows installer or an elevated process.
+		/// </summary>
+		void InstallFromMcp() => throw new NotSupportedException("This tool does not accept installation requests through MCP.");
+
+		/// <summary>
+		/// Starts <see cref="Uninstall"/> for an MCP client. The operation fails before anything starts if it would run a Windows installer or an elevated process.
+		/// </summary>
+		void UninstallFromMcp() => throw new NotSupportedException("This tool does not accept removal requests through MCP.");
 
 		/// <summary>The installation identity used by a confirmed removal, or null when unsupported.</summary>
 		ToolRemovalSnapshot? RemovalSnapshot => null;
@@ -310,6 +356,16 @@ namespace UnrealToolbox
 		{
 			error = null;
 			return RunProfile(profileId);
+		}
+
+		/// <summary>
+		/// Runs the profile for an MCP request. Toolbox refuses a command that starts msiexec directly, in any form, including product-code removal.
+		/// A source that cannot apply that rule refuses every MCP launch.
+		/// </summary>
+		bool RunProfileFromMcp(ToolLaunchProfileId profileId, out string? error)
+		{
+			error = "This tool source does not support launch through MCP. Launch it in Unreal Toolbox.";
+			return false;
 		}
 
 		/// <summary>Requests one detached terminal handoff, not proof that the native child has started.</summary>

@@ -129,7 +129,7 @@ namespace UnrealToolbox
 			{
 				_logger.LogWarning(exception, "Unable to launch popup action for {ToolId} source {Source} revision {Revision}", item.Id,
 					context.Identity.ExternalIdentity?.Source, context.Identity.ExternalIdentity?.Revision);
-				error = "The popup action could not start. Use Show Log or the owner's guidance.";
+				error = IsExpectedRefusal(exception) ? exception.Message : "The popup action could not start. Use Show Log or the owner's guidance.";
 				return false;
 			}
 		}
@@ -143,16 +143,23 @@ namespace UnrealToolbox
 			return menu?.Command is ToolCommand command ? new[] { command } : Array.Empty<ToolCommand>();
 		}
 
-		void LaunchContextCommand(ToolLaunchContext context, ToolCommand command, IReadOnlyList<string> additionalArguments)
+		// A local tool's launcher is written by its user, so its refusal does not send them to a tool maintainer.
+		static string GetMsiexecRefusalMessage(ToolId toolId)
+			=> toolId.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase) ? MsiexecLauncherRefusalMessage : MsiexecCommandRefusalMessage;
+
+		// Every launch applies the msiexec rule to the resolved executable and the final arguments. See ThrowIfCommandRunsMsiexec.
+		void LaunchContextCommand(ToolLaunchContext context, ToolCommand command, IReadOnlyList<string> additionalArguments, bool requestedByMcp = false)
 		{
 			if (context.ExternalExecutablePath == null)
 			{
+				// Checked on the resolved executable before either launch below, so a local tool cannot skip it.
+				ProcessStartInfo startInfo = command.CreateStartInfo(context.ApplicationDirectory.FullName, additionalArguments);
+				ThrowIfCommandRunsMsiexec(command.FileName, startInfo.FileName, startInfo.ArgumentList, requestedByMcp, GetMsiexecRefusalMessage(context.ToolId), _logger);
 				if (context.ToolId.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
 				{
-					command.Launch(context.ApplicationDirectory.FullName, additionalArguments);
+					Process.Start(startInfo)?.Dispose();
 					return;
 				}
-				ProcessStartInfo startInfo = command.CreateStartInfo(context.ApplicationDirectory.FullName, additionalArguments);
 				LaunchLeasedContext(context, new CapturedLaunch(startInfo.FileName, startInfo.ArgumentList.ToArray(), new DirectoryReference(startInfo.WorkingDirectory))
 				{
 					CreateNoWindow = startInfo.CreateNoWindow,
@@ -161,8 +168,11 @@ namespace UnrealToolbox
 				});
 				return;
 			}
+			// An owner command arrives with its executable already resolved.
+			string[] arguments = (command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments).ToArray();
+			ThrowIfCommandRunsMsiexec(command.FileName, null, arguments, requestedByMcp, logger: _logger);
 			string directory = ToolCommand.ResolveWorkingDirectory(context.ApplicationDirectory.FullName, command.WorkingDirectory);
-			_processRunner.Start(new DetachedLaunch(command.FileName, (command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments).ToArray(), new DirectoryReference(directory)));
+			_processRunner.Start(new DetachedLaunch(command.FileName, arguments, new DirectoryReference(directory)));
 		}
 
 		void LaunchLeasedContext(ToolLaunchContext context, CapturedLaunch launch)

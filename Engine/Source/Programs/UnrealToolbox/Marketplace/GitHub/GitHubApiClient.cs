@@ -249,5 +249,11 @@ namespace UnrealToolbox
 
 		[JsonPropertyName("url")]
 		public string Url { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Digest GitHub computed for the asset, such as "sha256:&lt;hex&gt;". Older servers and assets have none.
+		/// </summary>
+		[JsonPropertyName("digest")]
+		public string? Digest { get; set; }
 	}
 }

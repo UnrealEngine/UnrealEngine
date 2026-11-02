@@ -519,7 +519,7 @@
 											</ToolTip.Tip>
 										</TextBlock>
 										<local:ToolInfoButton Context="{Binding $parent[local:ToolsView].((local:ToolsWindowViewModel)DataContext).MetadataContext}" Item="{Binding}" HorizontalAlignment="Left" FontSize="11" Padding="6 1" MinHeight="0" MinWidth="0" Margin="0 2 0 0"/>
-										<Button Classes="ToolNotice" IsVisible="{Binding ShowNotice}" Click="OnToolNoticeClickAsync" HorizontalAlignment="Left" Padding="4 1" ToolTip.Tip="{Binding NoticeTitle}" AutomationProperties.Name="Read tool notice">
+										<Button Classes="ToolNotice" IsVisible="{Binding ShowNotice}" Click="OnToolNoticeClickAsync" HorizontalAlignment="Left" Padding="4 1" ToolTip.Tip="{Binding NoticeTitle}" AutomationProperties.Name="{Binding Name, StringFormat='Read {0} notice'}">
 											<TextBlock Text="{Binding NoticeTitle}" FontSize="11" TextTrimming="CharacterEllipsis" MaxLines="1"/>
 										</Button>
 										<TextBlock Text="{Binding Status}" FontSize="11" Foreground="{Binding StatusBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowStatusText}">
@@ -543,7 +543,7 @@
 										</StackPanel>
 
 										<!-- Run the selected profile or open the profile selector -->
-										<Button Grid.Column="3" Classes="InstallActionButton" IsEnabled="{Binding CanInstall}" Command="{Binding AddAsync}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding InstallActionTooltip}" AutomationProperties.Name="Install tool">
+										<Button Grid.Column="3" Classes="InstallActionButton" IsEnabled="{Binding CanInstall}" Command="{Binding AddAsync}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding InstallActionTooltip}" AutomationProperties.Name="{Binding Name, StringFormat='Install {0}'}">
 											<Button.IsVisible>
 												<MultiBinding Converter="{x:Static BoolConverters.And}">
 													<Binding Path="ShowAdd"/>
@@ -552,7 +552,7 @@
 											</Button.IsVisible>
 											<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource InstallIconTemplate}"/>
 										</Button>
-										<Button Grid.Column="3" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="Run tool">
+										<Button Grid.Column="3" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="{Binding Name, StringFormat='Run {0}'}">
 											<Button.IsVisible>
 												<MultiBinding Converter="{x:Static BoolConverters.And}">
 													<Binding Path="ShowPlay"/>
@@ -561,7 +561,7 @@
 											</Button.IsVisible>
 											<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
 										</Button>
-										<Button Grid.Column="3" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}" AutomationProperties.Name="Open tool folder">
+										<Button Grid.Column="3" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}" AutomationProperties.Name="{Binding Name, StringFormat='Open folder for {0}'}">
 											<Button.IsVisible>
 												<MultiBinding Converter="{x:Static BoolConverters.And}">
 													<Binding Path="ShowOpenFolder"/>
@@ -575,7 +575,7 @@
 										<ui:FAProgressRing Grid.Column="3" Width="16" Height="16" IsVisible="{Binding IsBusy}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4 0"/>
 
 										<!-- Overflow menu -->
-									<Button Grid.Column="4" Classes="OverflowButton" VerticalAlignment="Center" Margin="4 0 0 0" Content="&#x22EF;" AutomationProperties.Name="Manage tool">
+									<Button Grid.Column="4" Classes="OverflowButton" VerticalAlignment="Center" Margin="4 0 0 0" Content="&#x22EF;" AutomationProperties.Name="{Binding Name, StringFormat='Manage {0}'}">
 											<Button.Flyout>
 												<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
@@ -594,6 +594,8 @@
 													<MenuItem Header="Retry saving" Command="{Binding RetrySavingAsync}" IsVisible="{Binding ShowRetrySaving}"/>
 													<MenuItem Header="Recheck location" Command="{Binding RecheckLocationAsync}" IsVisible="{Binding ShowRecheckLocation}"/>
 													<MenuItem Header="Forget installation..." Click="OnForgetInstallationClickAsync" IsVisible="{Binding ShowForgetInstallation}"/>
+													<MenuItem Header="Discard interrupted installation..." Click="OnDiscardInterruptedInstallationClickAsync" IsVisible="{Binding ShowDiscardInterruptedInstallation}"/>
+													<MenuItem Header="Remove without running its uninstall command..." Click="OnRemoveWithoutUninstallCommandClickAsync" IsVisible="{Binding ShowRemoveWithoutUninstallCommand}"/>
 													<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
 													<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
 													<MenuItem Header="Additional Arguments..." Click="OnAdditionalArgumentsClickAsync" IsVisible="{Binding ShowAdditionalArguments}" ToolTip.Tip="Add arguments to every launch profile"/>
@@ -644,6 +646,8 @@
 									<MenuItem Header="Retry saving" Command="{Binding RetrySavingAsync}" IsVisible="{Binding ShowRetrySaving}"/>
 									<MenuItem Header="Recheck location" Command="{Binding RecheckLocationAsync}" IsVisible="{Binding ShowRecheckLocation}"/>
 									<MenuItem Header="Forget installation..." Click="OnForgetInstallationClickAsync" IsVisible="{Binding ShowForgetInstallation}"/>
+									<MenuItem Header="Discard interrupted installation..." Click="OnDiscardInterruptedInstallationClickAsync" IsVisible="{Binding ShowDiscardInterruptedInstallation}"/>
+									<MenuItem Header="Remove without running its uninstall command..." Click="OnRemoveWithoutUninstallCommandClickAsync" IsVisible="{Binding ShowRemoveWithoutUninstallCommand}"/>
 									<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
 									<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
 									<MenuItem Header="Additional Arguments..." Click="OnAdditionalArgumentsClickAsync" IsVisible="{Binding ShowAdditionalArguments}" ToolTip.Tip="Add arguments to every launch profile"/>
@@ -678,7 +682,7 @@
 									</StackPanel>
 									<Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0 0 0 8">
 										<TextBlock Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-										<Button Grid.Column="1" Classes="ToolNotice" Content="Notice" FontSize="10" Height="18" MinHeight="0" Padding="4 0" Margin="4 0 0 0" IsVisible="{Binding ShowNotice}" Click="OnToolNoticeClickAsync" ToolTip.Tip="{Binding NoticeTitle}" AutomationProperties.Name="Read tool notice"/>
+										<Button Grid.Column="1" Classes="ToolNotice" Content="Notice" FontSize="10" Height="18" MinHeight="0" Padding="4 0" Margin="4 0 0 0" IsVisible="{Binding ShowNotice}" Click="OnToolNoticeClickAsync" ToolTip.Tip="{Binding NoticeTitle}" AutomationProperties.Name="{Binding Name, StringFormat='Read {0} notice'}"/>
 									</Grid>
 									<Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto">
 										<Button Grid.Column="0" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommandAsync}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" AutomationProperties.HelpText="{Binding InstallActionTooltip}" HorizontalAlignment="Left">
@@ -687,13 +691,13 @@
 											</ToolTip.Tip>
 											<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="10" FontWeight="SemiBold" ToolTip.Tip="{Binding StatusTooltip}"/>
 										</Button>
-										<Button Grid.Column="1" Classes="InstallActionButton" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" Command="{Binding AddAsync}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding InstallActionTooltip}" AutomationProperties.Name="Install tool">
+										<Button Grid.Column="1" Classes="InstallActionButton" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" Command="{Binding AddAsync}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding InstallActionTooltip}" AutomationProperties.Name="{Binding Name, StringFormat='Install {0}'}">
 											<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource InstallIconTemplate}"/>
 										</Button>
-										<Button Grid.Column="1" IsVisible="{Binding ShowPlay}" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="Run tool">
+										<Button Grid.Column="1" IsVisible="{Binding ShowPlay}" Click="OnToolPlayClick" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding PlayTooltip}" AutomationProperties.Name="{Binding Name, StringFormat='Run {0}'}">
 											<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
 										</Button>
-										<Button Grid.Column="2" Classes="OverflowButton" Margin="6 0 0 0" Content="&#x22EF;" AutomationProperties.Name="Manage tool">
+										<Button Grid.Column="2" Classes="OverflowButton" Margin="6 0 0 0" Content="&#x22EF;" AutomationProperties.Name="{Binding Name, StringFormat='Manage {0}'}">
 											<Button.Flyout>
 												<MenuFlyout Opening="OnToolMenuOpening" FlyoutPresenterClasses="ToolMenu">
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
@@ -712,6 +716,8 @@
 													<MenuItem Header="Retry saving" Command="{Binding RetrySavingAsync}" IsVisible="{Binding ShowRetrySaving}"/>
 													<MenuItem Header="Recheck location" Command="{Binding RecheckLocationAsync}" IsVisible="{Binding ShowRecheckLocation}"/>
 													<MenuItem Header="Forget installation..." Click="OnForgetInstallationClickAsync" IsVisible="{Binding ShowForgetInstallation}"/>
+													<MenuItem Header="Discard interrupted installation..." Click="OnDiscardInterruptedInstallationClickAsync" IsVisible="{Binding ShowDiscardInterruptedInstallation}"/>
+													<MenuItem Header="Remove without running its uninstall command..." Click="OnRemoveWithoutUninstallCommandClickAsync" IsVisible="{Binding ShowRemoveWithoutUninstallCommand}"/>
 													<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
 													<Separator IsVisible="{Binding ShowAdditionalArguments}"/>
 													<MenuItem Header="Additional Arguments..." Click="OnAdditionalArgumentsClickAsync" IsVisible="{Binding ShowAdditionalArguments}" ToolTip.Tip="Add arguments to every launch profile"/>

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.Input;
@@ -33,12 +34,12 @@ namespace UnrealToolbox.Plugins.Tools
 		public IToolCatalog ToolCatalog => _toolCatalog;
 
 		public ToolsPlugin(IToolboxPluginHost host, IToolCatalog toolCatalog, IProcessRunner processRunner, ILogger<ToolsPlugin> logger)
-			: this(host, toolCatalog, logger, (command, workingDirectory) => LaunchCommand(processRunner, command, workingDirectory))
+			: this(host, toolCatalog, logger, (command, workingDirectory) => LaunchCommand(processRunner, command, workingDirectory, logger))
 		{
 		}
 
 		public ToolsPlugin(IToolboxPluginHost host, IToolCatalog toolCatalog, ILogger<ToolsPlugin> logger)
-			: this(host, toolCatalog, logger, static (command, workingDirectory) => command.Launch(workingDirectory))
+			: this(host, toolCatalog, logger, (command, workingDirectory) => LaunchCommandDirectly(command, workingDirectory, logger))
 		{
 		}
 
@@ -310,13 +311,26 @@ namespace UnrealToolbox.Plugins.Tools
 			catch (Exception ex)
 			{
 				_logger.LogWarning(ex, "Failed to launch popup menu item {Label} for tool {ToolId}", label, tool.Id);
+				if (UnrealToolbox.ToolCatalog.IsExpectedRefusal(ex))
+				{
+					_host.ShowWindow(new TextBlock { Text = ex.Message, TextWrapping = TextWrapping.Wrap, MaxWidth = 480 }, $"Unable to launch {tool.Name}");
+				}
 			}
 		}
 
-		static void LaunchCommand(IProcessRunner processRunner, ToolCommand command, string deploymentDirectory)
+		static void LaunchCommandDirectly(ToolCommand command, string deploymentDirectory, ILogger? logger)
+		{
+			ProcessStartInfo startInfo = command.CreateStartInfo(deploymentDirectory, null);
+			UnrealToolbox.ToolCatalog.ThrowIfCommandRunsMsiexec(command.FileName, startInfo.FileName, startInfo.ArgumentList, requestedByMcp: false, logger: logger);
+			Process.Start(startInfo)?.Dispose();
+		}
+
+		static void LaunchCommand(IProcessRunner processRunner, ToolCommand command, string deploymentDirectory, ILogger? logger)
 		{
 			string workingDirectory = ToolCommand.ResolveWorkingDirectory(deploymentDirectory, command.WorkingDirectory);
 			string fileName = ToolCommand.ResolveExecutablePath(deploymentDirectory, workingDirectory, command.FileName);
+			// Tray actions come from the user, so only msiexec forms that run a package are refused.
+			UnrealToolbox.ToolCatalog.ThrowIfCommandRunsMsiexec(command.FileName, fileName, command.Arguments, requestedByMcp: false, logger: logger);
 			processRunner.Start(new DetachedLaunch(fileName, command.Arguments ?? new List<string>(), new EpicGames.Core.DirectoryReference(workingDirectory)));
 		}
 

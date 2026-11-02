@@ -5,8 +5,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Security.Claims;
 using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using EpicGames.Horde.Acls;
 using EpicGames.Horde;
 using EpicGames.Horde.Artifacts;
@@ -88,7 +91,16 @@ namespace UnrealToolbox.Tests
 				Version = version;
 				State = state;
 				ContentMarker = contentMarker;
-				Content = new ThrowingBlobRef(contentMarker);
+				Content = new ThrowingBlobRef(new InvalidOperationException(contentMarker));
+			}
+
+			public FakeToolDeployment(string id, IBlobRef<DirectoryNode> content)
+			{
+				Id = ToolDeploymentId.Parse(id);
+				Version = "1.0";
+				State = ToolDeploymentState.Complete;
+				ContentMarker = String.Empty;
+				Content = content;
 			}
 
 			public Task<IToolDeployment?> UpdateAsync(ToolDeploymentState state, CancellationToken cancellationToken = default) => throw new NotImplementedException();
@@ -97,18 +109,40 @@ namespace UnrealToolbox.Tests
 
 		sealed class ThrowingBlobRef : IBlobRef<DirectoryNode>
 		{
-			readonly string _contentMarker;
+			readonly Exception _exception;
 
 			public BlobSerializerOptions? SerializerOptions => null;
 			public IBlobRef Innermost => this;
 
-			public ThrowingBlobRef(string contentMarker)
+			public ThrowingBlobRef(Exception exception)
 			{
-				_contentMarker = contentMarker;
+				_exception = exception;
 			}
 
 			public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
-			public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default) => throw new InvalidOperationException(_contentMarker);
+			public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default) => throw _exception;
+			public bool TryGetLocator(out BlobLocator locator)
+			{
+				locator = default;
+				return false;
+			}
+		}
+
+		// Stands in for a blob whose bytes do not match its address. The reader reports that as a raw InvalidDataException rather than wrapping it.
+		sealed class CorruptBlobRef : IHashedBlobRef<DirectoryNode>
+		{
+			public IoHash Hash { get; } = IoHash.Compute(Encoding.UTF8.GetBytes("published directory"));
+			public BlobSerializerOptions? SerializerOptions => null;
+			public IBlobRef Innermost => this;
+			public bool ReadAttempted { get; private set; }
+
+			public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+			public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default)
+			{
+				ReadAttempted = true;
+				throw new InvalidDataException("Blob data does not match its hash.");
+			}
+
 			public bool TryGetLocator(out BlobLocator locator)
 			{
 				locator = default;
@@ -277,6 +311,226 @@ namespace UnrealToolbox.Tests
 				new FakeToolDeployment("000000000000000000000032", "3.0", ToolDeploymentState.Cancelled, "cancelled"));
 
 			Assert.Null(tool.LatestDeployment);
+		}
+
+		// Extraction checks each file against the content-addressed tree, so the MSI hashes the catalog checks later come from verified bytes.
+		[Fact]
+		public async Task DeploymentExtractsVerifiedContentAndHashesEachMsi()
+		{
+			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			DirectoryNode packages = new DirectoryNode();
+			packages.AddFile("LaunchIt.msi", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, Encoding.UTF8.GetBytes("package")));
+			DirectoryNode root = new DirectoryNode();
+			root.AddFile("Toolbox.json", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, Encoding.UTF8.GetBytes("{}")));
+			root.AddDirectory(new DirectoryEntry("Packages", packages.Length, await blobWriter.WriteBlobAsync(packages)));
+			MarketplaceToolDeployment candidate = Assert.IsType<MarketplaceToolDeployment>(
+				(await GetMarketplaceToolAsync(new FakeToolDeployment("000000000000000000000040", await blobWriter.WriteBlobAsync(root)))).LatestDeployment);
+			DirectoryInfo target = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(HordeToolMarketplaceTests), Guid.NewGuid().ToString("N")));
+			try
+			{
+				Assert.NotNull(candidate.ExtractWithMsiHashesAsync);
+				IReadOnlyDictionary<string, string> hashes = await candidate.ExtractWithMsiHashesAsync(target, CancellationToken.None);
+
+				KeyValuePair<string, string> package = Assert.Single(hashes);
+				Assert.Equal(Path.Combine("Packages", "LaunchIt.msi"), package.Key);
+				Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("package"))), package.Value);
+				Assert.Equal("{}", File.ReadAllText(Path.Combine(target.FullName, "Toolbox.json")));
+			}
+			finally
+			{
+				target.Delete(recursive: true);
+			}
+		}
+
+		[Fact]
+		public async Task DeploymentRefusesSubstitutedDirectoryBeforeReturningMsiHashes()
+		{
+			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			IHashedBlobRef<DirectoryNode> published = await blobWriter.WriteBlobAsync(new DirectoryNode());
+			DirectoryNode packages = new DirectoryNode();
+			packages.AddFile("LaunchIt.msi", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, Encoding.UTF8.GetBytes("substituted package")));
+			IHashedBlobRef<DirectoryNode> substituted = await blobWriter.WriteBlobAsync(packages);
+			DirectoryNode root = new DirectoryNode();
+			root.AddDirectory(new DirectoryEntry("Packages", packages.Length, HashedBlobRef.Create<DirectoryNode>(published.Hash, substituted)));
+			MarketplaceToolDeployment candidate = Assert.IsType<MarketplaceToolDeployment>(
+				(await GetMarketplaceToolAsync(new FakeToolDeployment("000000000000000000000045", await blobWriter.WriteBlobAsync(root)))).LatestDeployment);
+			DirectoryInfo target = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(HordeToolMarketplaceTests), Guid.NewGuid().ToString("N")));
+			try
+			{
+				// File verification alone accepts a substituted directory that supplies matching file hashes.
+				await candidate.ExtractAsync(target, CancellationToken.None);
+				Assert.Equal("substituted package", File.ReadAllText(Path.Combine(target.FullName, "Packages", "LaunchIt.msi")));
+
+				DownloadVerificationException exception = await Assert.ThrowsAsync<DownloadVerificationException>(() => candidate.ExtractWithMsiHashesAsync!(target, CancellationToken.None));
+				Assert.IsType<InvalidDataException>(exception.InnerException);
+				Assert.Equal(ToolboxTelemetryErrorKind.DownloadHashMismatch, ToolCatalog.ClassifyErrorKind(exception));
+			}
+			finally
+			{
+				target.Delete(recursive: true);
+			}
+		}
+
+		// A tree entry whose content does not match its recorded hash must stop the extraction instead of being installed.
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeploymentRefusesContentThatDoesNotMatchItsTree(bool withMsiHashes)
+		{
+			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			byte[] delivered = Encoding.UTF8.GetBytes("substituted package");
+			ChunkedData data = await ChunkedData.CreateAsync(blobWriter, delivered);
+			DirectoryNode root = new DirectoryNode();
+			root.AddFile(new FileEntry("LaunchIt.msi", FileEntryFlags.None, delivered.Length, IoHash.Compute(Encoding.UTF8.GetBytes("published package")), data.Root));
+			IHashedBlobRef<DirectoryNode> content = await blobWriter.WriteBlobAsync(root);
+			MarketplaceToolDeployment candidate = Assert.IsType<MarketplaceToolDeployment>(
+				(await GetMarketplaceToolAsync(new FakeToolDeployment("000000000000000000000041", content))).LatestDeployment);
+			DirectoryInfo target = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(HordeToolMarketplaceTests), Guid.NewGuid().ToString("N")));
+			DirectoryInfo unverified = Directory.CreateDirectory(target.FullName + "-unverified");
+			try
+			{
+				// Without verification the same tree extracts cleanly, so the refusal below comes from the verified extraction.
+				await content.ExtractAsync(unverified, new ExtractOptions(), NullLogger.Instance, CancellationToken.None);
+				Assert.Equal("substituted package", File.ReadAllText(Path.Combine(unverified.FullName, "LaunchIt.msi")));
+
+				DownloadVerificationException exception = await Assert.ThrowsAsync<DownloadVerificationException>(() => withMsiHashes
+					? candidate.ExtractWithMsiHashesAsync!(target, CancellationToken.None)
+					: candidate.ExtractAsync(target, CancellationToken.None));
+				Assert.IsType<InvalidDataException>(Assert.IsType<StorageException>(exception.InnerException).InnerException);
+				Assert.Equal(ToolboxTelemetryErrorKind.DownloadHashMismatch, ToolCatalog.ClassifyErrorKind(exception));
+				Assert.Equal(exception.Message, ToolCatalog.GetDeploymentFailureMessage("Test Tool", exception));
+			}
+			finally
+			{
+				target.Delete(recursive: true);
+				unverified.Delete(recursive: true);
+			}
+		}
+
+		// A corrupt root fails before extraction starts and keeps its verification error and user guidance.
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeploymentRefusesARootBlobThatDoesNotMatchItsAddress(bool withMsiHashes)
+		{
+			CorruptBlobRef content = new CorruptBlobRef();
+			MarketplaceToolDeployment candidate = Assert.IsType<MarketplaceToolDeployment>(
+				(await GetMarketplaceToolAsync(new FakeToolDeployment("000000000000000000000042", content))).LatestDeployment);
+			DirectoryInfo target = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(HordeToolMarketplaceTests), Guid.NewGuid().ToString("N")));
+			try
+			{
+				DownloadVerificationException exception = await Assert.ThrowsAsync<DownloadVerificationException>(() => withMsiHashes
+					? candidate.ExtractWithMsiHashesAsync!(target, CancellationToken.None)
+					: candidate.ExtractAsync(target, CancellationToken.None));
+				Assert.True(content.ReadAttempted);
+				Assert.IsType<InvalidDataException>(exception.InnerException);
+				Assert.Equal(ToolboxTelemetryErrorKind.DownloadHashMismatch, ToolCatalog.ClassifyErrorKind(exception));
+				Assert.Equal(exception.Message, ToolCatalog.GetDeploymentFailureMessage("Test Tool", exception));
+			}
+			finally
+			{
+				target.Delete(recursive: true);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeploymentRefusesAnImmediatelyCorruptChildBlob(bool withMsiHashes)
+		{
+			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			CorruptBlobRef corruptChild = new CorruptBlobRef();
+			DirectoryNode root = new DirectoryNode();
+			root.AddFile("Toolbox.json", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, Encoding.UTF8.GetBytes("{}")));
+			root.AddDirectory(new DirectoryEntry("Packages", 7, corruptChild));
+			MarketplaceToolDeployment candidate = Assert.IsType<MarketplaceToolDeployment>(
+				(await GetMarketplaceToolAsync(new FakeToolDeployment("000000000000000000000043", await blobWriter.WriteBlobAsync(root)))).LatestDeployment);
+			DirectoryInfo target = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(HordeToolMarketplaceTests), Guid.NewGuid().ToString("N")));
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			try
+			{
+				Exception? exception = await Record.ExceptionAsync(() => withMsiHashes
+					? candidate.ExtractWithMsiHashesAsync!(target, cancellation.Token)
+					: candidate.ExtractAsync(target, cancellation.Token));
+				Assert.True(corruptChild.ReadAttempted);
+				Assert.False(cancellation.IsCancellationRequested);
+				// AsyncPipeline can hide its saved corruption behind internal cancellation, which must still report a failed download.
+				if (exception is DownloadVerificationException verification)
+				{
+					Assert.IsType<InvalidDataException>(verification.InnerException);
+				}
+				else
+				{
+					IOException failure = Assert.IsType<IOException>(exception);
+					Assert.IsAssignableFrom<OperationCanceledException>(failure.InnerException);
+					Assert.Equal(ToolboxTelemetryErrorKind.Io, ToolCatalog.ClassifyErrorKind(failure));
+				}
+			}
+			finally
+			{
+				target.Delete(recursive: true);
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DeploymentDistinguishesInternalCancellationFromCallerCancellation(bool withMsiHashes, bool callerCancelled)
+		{
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			if (callerCancelled)
+			{
+				cancellation.Cancel();
+			}
+			OperationCanceledException cause = new OperationCanceledException(cancellation.Token);
+			MarketplaceToolDeployment candidate = Assert.IsType<MarketplaceToolDeployment>(
+				(await GetMarketplaceToolAsync(new FakeToolDeployment("000000000000000000000044", new ThrowingBlobRef(cause)))).LatestDeployment);
+			Task ExtractAsync() => withMsiHashes
+				? candidate.ExtractWithMsiHashesAsync!(new DirectoryInfo("."), cancellation.Token)
+				: candidate.ExtractAsync(new DirectoryInfo("."), cancellation.Token);
+
+			if (callerCancelled)
+			{
+				Assert.Same(cause, await Assert.ThrowsAsync<OperationCanceledException>(ExtractAsync));
+			}
+			else
+			{
+				IOException failure = await Assert.ThrowsAsync<IOException>(ExtractAsync);
+				Assert.Same(cause, failure.InnerException);
+				Assert.Equal(ToolboxTelemetryErrorKind.Io, ToolCatalog.ClassifyErrorKind(failure));
+				Assert.Contains("failed", ToolCatalog.GetDeploymentFailureMessage("Test Tool", failure), StringComparison.Ordinal);
+			}
+		}
+
+		// Extracted files stay writable after extraction checks them, so a package replaced or added before hashing must be refused instead of hashed.
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MsiHashingRefusesAPackageChangedAfterExtraction(bool addPackage)
+		{
+			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			DirectoryNode packages = new DirectoryNode();
+			packages.AddFile("LaunchIt.msi", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, Encoding.UTF8.GetBytes("package")));
+			DirectoryNode root = new DirectoryNode();
+			root.AddDirectory(new DirectoryEntry("Packages", packages.Length, await blobWriter.WriteBlobAsync(packages)));
+			IHashedBlobRef<DirectoryNode> content = await blobWriter.WriteBlobAsync(root);
+			DirectoryInfo target = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(HordeToolMarketplaceTests), Guid.NewGuid().ToString("N")));
+			try
+			{
+				await content.ExtractAsync(target, new ExtractOptions { VerifyOutput = true }, NullLogger.Instance, CancellationToken.None);
+				KeyValuePair<string, string> package = Assert.Single(await HordeToolMarketplace.ComputeMsiHashesAsync(root, target, CancellationToken.None));
+				Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("package"))), package.Value);
+
+				File.WriteAllText(Path.Combine(target.FullName, addPackage ? "Added.msi" : package.Key), "replaced");
+
+				await Assert.ThrowsAsync<InvalidDataException>(() => HordeToolMarketplace.ComputeMsiHashesAsync(root, target, CancellationToken.None));
+			}
+			finally
+			{
+				target.Delete(recursive: true);
+			}
 		}
 
 		[Fact]

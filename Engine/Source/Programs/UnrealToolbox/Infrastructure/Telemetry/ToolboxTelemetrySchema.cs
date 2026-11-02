@@ -5,6 +5,9 @@ namespace UnrealToolbox
 	static class ToolboxTelemetrySchema
 	{
 		public const int SchemaVersion = 1;
+
+		// Set on Toolbox.ToolUninstallCompleted when the user removed a tool without running its uninstall command, which the msiexec rule refused.
+		public const string UninstallCommandSkippedProperty = "uninstallCommandSkipped";
 	}
 
 	static partial class ToolboxTelemetryEventNames
@@ -55,6 +58,9 @@ namespace UnrealToolbox
 		Unknown,
 		Io,
 		MsiHashMismatch,
+		MsiHashUnavailable,
+		DownloadHashMismatch,
+		McpInstallerRefused,
 	}
 
 	enum ToolboxTelemetryFailureStage

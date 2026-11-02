@@ -17,6 +17,13 @@ namespace UnrealToolbox
 			public bool PostInstallPending { get; init; }
 			public bool? AutoUpdateOverride { get; init; }
 			public RuntimeObservation? RuntimeObservation { get; init; }
+			// Not persisted. See RememberRefusal.
+			public ToolDeploymentId? McpRefusedDeploymentId { get; init; }
+			public ToolDeploymentId? RefusedDeploymentId { get; init; }
+			// Not persisted. See RememberRejectedRetainedMsiPackage.
+			public MsiLifecycleIntent? RejectedRetainedMsiIntent { get; init; }
+			// Not persisted. The reason SetMsiLifecycleBlocked last gave, so discarding an interrupted installation can keep a block set for something else.
+			public string? MsiLifecycleBlockReason { get; init; }
 		}
 
 		[DebuggerDisplay("{Id}")]
@@ -80,6 +87,9 @@ namespace UnrealToolbox
 
 			public Task<bool> RequestOwnerOperationAsync(ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation = null, bool confirmedRemoval = false, string? expectedSnapshotKey = null, CancellationToken cancellationToken = default)
 				=> _catalog.RequestExternalOperationAsync(this, kind, expectedRevision, confirmedPreviousOperation, confirmedRemoval, expectedSnapshotKey).WaitAsync(cancellationToken);
+
+			public Task<bool> RequestOwnerSetupFromMcpAsync(string expectedRevision, Guid? confirmedPreviousOperation, string? expectedSnapshotKey, CancellationToken cancellationToken = default)
+				=> _catalog.RequestExternalOperationAsync(this, ExternalToolOperationKind.Install, expectedRevision, confirmedPreviousOperation, false, expectedSnapshotKey, requestedByMcp: true).WaitAsync(cancellationToken);
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
 			byte[]? IToolCatalogItem.MarketplaceIcon => _mainThreadState.MarketplaceIcon;
@@ -236,6 +246,22 @@ namespace UnrealToolbox
 			public Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
 				=> _catalog.ForgetInstallationAsync(this, expectedDeployment);
 
+			bool IToolCatalogItem.CanDiscardInterruptedInstallation => CanDiscardInterruptedInstallation(_mainThreadState);
+
+			bool IToolCatalogItem.IsInterruptedInstallationPackageChanged
+				=> _mainThreadState.MsiLifecycleIntent != null && _mainThreadState.RejectedRetainedMsiIntent == _mainThreadState.MsiLifecycleIntent;
+
+			bool IToolCatalogItem.CanRemoveWithoutUninstallCommand => CanRemoveWithoutUninstallCommand(Id, _mainThreadState) && _mainThreadRequiredByNames.Count == 0;
+
+			string? IToolCatalogItem.RefusedUninstallArgument
+				=> _mainThreadState.Current is CurrentToolDeploymentInfo current && IsUninstallCommandRefusedByName(current, out string? disallowedArgument) ? disallowedArgument : null;
+
+			public Task RemoveWithoutUninstallCommandAsync(CurrentToolDeploymentInfo expectedDeployment)
+				=> _catalog.RemoveWithoutUninstallCommandAsync(this, expectedDeployment);
+
+			public Task DiscardInterruptedInstallationAsync()
+				=> _catalog.DiscardInterruptedInstallationAsync(this);
+
 			public Task RetrySavingAsync()
 				=> _catalog.RetrySavingAsync(this);
 
@@ -262,6 +288,22 @@ namespace UnrealToolbox
 
 			public void Uninstall()
 				=> _catalog.QueueUninstall(this);
+
+			bool IToolCatalogItem.RunsWindowsInstallerOrElevates => RunsWindowsInstallerOrElevates(_mainThreadState, _catalog._isWindows());
+
+			void IToolCatalogItem.InstallFromMcp()
+			{
+				// Owner setup does not use the managed deployment path, and through MCP it only opens the owner's setup page.
+				if (_mainThreadState.ToolOwnedIntegration is ToolOwnedIntegration integration)
+				{
+					_ = _catalog.RequestExternalOperationAsync(this, ExternalToolOperationKind.Install, integration.Revision, null, false, integration.ProfileIdentity.SnapshotKey, requestedByMcp: true);
+					return;
+				}
+				_catalog.QueueMarketplaceDeployment(this, null, requestedByMcp: true);
+			}
+
+			void IToolCatalogItem.UninstallFromMcp()
+				=> _catalog.QueueUninstall(this, requestedByMcp: true);
 
 			ToolRemovalSnapshot? IToolCatalogItem.RemovalSnapshot => CreateRemovalSnapshot(Id, _mainThreadState);
 
@@ -294,6 +336,9 @@ namespace UnrealToolbox
 
 			public bool RunProfile(ToolLaunchProfileId profileId, out string? error)
 				=> _catalog.RunToolProfile(this, profileId, false, null, out error);
+
+			public bool RunProfileFromMcp(ToolLaunchProfileId profileId, out string? error)
+				=> _catalog.RunToolProfile(this, profileId, false, null, out error, requestedByMcp: true);
 
 			public TerminalLaunchResult RunProfileInTerminal(ToolLaunchProfileId profileId, string? workingDirectory)
 			{

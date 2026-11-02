@@ -12,6 +12,114 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
+		// The messages are shown to users unchanged. Each says what the user can do from where the command was refused.
+		internal const string MsiexecCommandRefusalMessage = "This command starts Windows Installer (msiexec) for more than removing a product by its product code, so Toolbox did not start it. Toolbox runs an installer package only from a tool manifest's installer declaration, after checking its hash. Ask the tool maintainer to declare the package there.";
+		// A local tool's launcher is written by its user, so there is no maintainer to ask.
+		internal const string MsiexecLauncherRefusalMessage = "Toolbox doesn't start Windows Installer (msiexec) from a launcher for more than removing a product by its product code. Run the installer yourself.";
+
+		// The installed version's own uninstall command cannot be fixed by a new release, so the message names the argument that broke the rule and
+		// the way out. A tool that others require cannot be removed, so it names them first. The message reaches the Toolbox UI, the local log and
+		// MCP clients, never telemetry or Sentry. See ToolCommand.DescribeWindowsInstallerRefusal.
+		internal static string GetMsiexecUninstallRefusalMessage(string? disallowedArgument, IReadOnlyList<string> requiredBy)
+			=> $"Toolbox can't remove or update this tool because its uninstall command {ToolCommand.DescribeWindowsInstallerRefusal(disallowedArgument)}. "
+				+ (requiredBy.Count == 0
+					? "To remove the tool, choose Remove without running its uninstall command. If the tool installed a Windows program, remove that from Windows Settings > Apps."
+					: $"It is required by {String.Join(", ", requiredBy)}. Remove those tools before using Remove without running its uninstall command.");
+
+		// An expected refusal: logged as a warning, reported as refused, and kept out of Sentry. It carries the argument that broke the rule for the user.
+		internal sealed class MsiexecCommandException(string message = MsiexecCommandRefusalMessage, string? disallowedArgument = null) : Exception(message)
+		{
+			public string? DisallowedArgument { get; } = disallowedArgument;
+		}
+
+		/// <summary>
+		/// Applies the msiexec rule where a command starts, using its expanded file name, resolved path and expanded arguments.
+		/// Outside MCP, msiexec runs only to uninstall a product by its braced product code, because Toolbox verifies a package only through
+		/// the installer declaration. Through MCP every msiexec form is refused, product-code removal included, because MCP never starts
+		/// Windows Installer. The rule covers msiexec started directly by Toolbox. A wrapper such as cmd /c msiexec runs as the manifest author wrote it.
+		/// </summary>
+		internal static void ThrowIfCommandRunsMsiexec(string? fileName, string? resolvedFileName, IEnumerable<string?>? arguments, bool requestedByMcp,
+			string refusalMessage = MsiexecCommandRefusalMessage, ILogger? logger = null)
+		{
+			if (!ToolCommand.IsWindowsInstallerExecutable(fileName) && !ToolCommand.IsWindowsInstallerExecutable(resolvedFileName))
+			{
+				return;
+			}
+			if (requestedByMcp)
+			{
+				throw new McpInstallerRefusedException();
+			}
+			if (!ToolCommand.IsProductCodeUninstall(arguments, out string? disallowedArgument))
+			{
+				// Written to the local log only, so the refusal can be diagnosed. Arguments can name user paths, so they stay out of Sentry and telemetry,
+				// and they come from a manifest, so they are cleaned like the user-facing text. The log keeps a longer bound, so a full path stays readable.
+				logger?.LogWarning("Refused to start {FileName}: {Argument} is not part of an uninstall by braced product code",
+					Path.GetFileName((resolvedFileName ?? fileName)?.Trim().Trim('"')),
+					disallowedArgument != null ? ToolCommand.SanitizeRefusedArgument(disallowedArgument, maxLength: 1024) : "no /x or /uninstall argument");
+				throw new MsiexecCommandException(refusalMessage, disallowedArgument);
+			}
+		}
+
+		// Checks a command from a release before anything starts, expanded and resolved as the runner will start it from the deployment folder.
+		// The resolved path matters here because an update can remove the current version before the runner's own check refuses the command.
+		void ThrowIfCommandRunsMsiexec(ToolCommand? command, string workingDir, bool requestedByMcp)
+		{
+			if (command != null)
+			{
+				(string expandedFileName, string fileName, List<string> arguments, _) = PrepareCommand(command, workingDir, _resolveExecutablePath);
+				ThrowIfCommandRunsMsiexec(expandedFileName, fileName, arguments, requestedByMcp, logger: _logger);
+			}
+		}
+
+		// Expands $(ToolDir) in a command's file name and arguments, as the runner does. Pure string work, with no file system access.
+		static (string FileName, List<string> Arguments) ExpandCommand(ToolCommand command, string workingDir)
+		{
+			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["ToolDir"] = workingDir };
+			List<string> argumentList = command.Arguments?.ConvertAll(x => StringUtils.ExpandProperties(x, properties)) ?? new List<string>();
+			return (StringUtils.ExpandProperties(command.FileName, properties), argumentList);
+		}
+
+		// Expands and resolves a command the way the runner starts it, so the msiexec rule sees the same file name and arguments wherever it is applied.
+		// Resolution reads the file system, PATH and App Paths, so it runs only where an install or a command is about to start.
+		static (string ExpandedFileName, string FileName, List<string> Arguments, string WorkingDirectory) PrepareCommand(ToolCommand command, string workingDir, ToolExecutableResolver resolveExecutablePath)
+		{
+			(string expandedFileName, List<string> argumentList) = ExpandCommand(command, workingDir);
+			string effectiveWorkingDir = workingDir;
+			if (!String.IsNullOrEmpty(command.WorkingDirectory))
+			{
+				string expandedWorkingDir = StringUtils.ExpandProperties(command.WorkingDirectory, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["ToolDir"] = workingDir });
+				effectiveWorkingDir = ToolCommand.ResolveWorkingDirectory(workingDir, expandedWorkingDir);
+			}
+			return (expandedFileName, resolveExecutablePath(workingDir, effectiveWorkingDir, expandedFileName), argumentList, effectiveWorkingDir);
+		}
+
+		/// <summary>
+		/// Whether the msiexec rule refuses this deployment's own uninstall command, judged by name with no file system access: the expanded
+		/// declared file name is msiexec and the expanded arguments break the rule. This decides whether Remove without running its uninstall
+		/// command is offered. It errs one way only: the runner also refuses by declared name, so the offer never appears for a command that would run.
+		/// Accepted gap: a declared name that is not msiexec but resolves to it through PATH or App Paths is refused when it runs but gets no offer.
+		/// That is unrealistic, and Forget installation and deleting the folder still remain. The removal repeats this check before skipping.
+		/// </summary>
+		internal static bool IsUninstallCommandRefusedByName(CurrentToolDeploymentInfo current, out string? disallowedArgument)
+		{
+			disallowedArgument = null;
+			try
+			{
+				if (current.Config.UninstallCommand is not ToolCommand command || current.Dir == null)
+				{
+					return false;
+				}
+				(string fileName, List<string> arguments) = ExpandCommand(command, current.Dir.FullName);
+				return ToolCommand.IsWindowsInstallerExecutable(fileName) && !ToolCommand.IsProductCodeUninstall(arguments, out disallowedArgument);
+			}
+			catch (Exception)
+			{
+				// Only an offer depends on this, so anything unexpected withholds it.
+				disallowedArgument = null;
+				return false;
+			}
+		}
+
 		static int? FindToolProcessId(string directory)
 		{
 			string normalizedDirectory;
@@ -63,13 +171,40 @@ namespace UnrealToolbox
 		{
 			ItemState stateBeforeInstall = GetItemStateSnapshot(item);
 			ThrowIfLifecycleTransitionBlocked(stateBeforeInstall);
-			ToolConfig toolConfig = LoadToolConfig(toolDir, deploymentInfo.Version);
+			ToolConfig toolConfig;
+			try
+			{
+				toolConfig = LoadToolConfig(toolDir, deploymentInfo.Version);
+			}
+			catch (InvalidDataException ex) when (CanReuseRetainedMsiPackage(stateBeforeInstall, deploymentInfo.Id))
+			{
+				// The kept files were checked when they were downloaded, so a manifest that no longer resolves its package means they changed or went missing.
+				throw new RetainedMsiPackageChangedException(ex);
+			}
 			// Refuse before an update removes the current version.
+			if (operationContext.RequestedByMcp && InstallRunsWindowsInstallerOrElevates(toolConfig, stateBeforeInstall, _isWindows()))
+			{
+				throw new McpInstallerRefusedException();
+			}
+			// Checked before any change so a release whose later removal would be refused is never installed.
+			foreach (ToolCommand? command in new[] { toolConfig.InstallCommand, toolConfig.UpdateCommand, toolConfig.UninstallCommand, toolConfig.PostInstallCommand })
+			{
+				ThrowIfCommandRunsMsiexec(command, toolDir.FullName, operationContext.RequestedByMcp);
+			}
 			if (toolConfig.RequiresElevation)
 			{
 				ThrowIfOtherUsersCanChangeElevatedFiles(item, toolDir.FullName);
 			}
-			MsiInstallerDeclaration? manifestInstaller = LoadManifestMsiInstaller(toolDir);
+			MsiInstallerDeclaration? manifestInstaller;
+			try
+			{
+				manifestInstaller = LoadManifestMsiInstaller(toolDir);
+			}
+			catch (InvalidDataException ex) when (CanReuseRetainedMsiPackage(stateBeforeInstall, deploymentInfo.Id))
+			{
+				// The kept files were checked when they were downloaded, so a declaration that no longer resolves means they changed or went missing.
+				throw new RetainedMsiPackageChangedException(ex);
+			}
 			if (stateBeforeInstall.MsiLifecycleIntent?.InstallHandoff != null && manifestInstaller == null)
 			{
 				throw new InvalidDataException("The retained installation handoff requires its original MSI manifest.");
@@ -127,6 +262,7 @@ namespace UnrealToolbox
 				&& toolConfig.InstallCommand == null
 				&& isLegacyMsi)
 			{
+				ThrowIfRequestedByMcp(operationContext);
 				legacyMsiFile = DirectoryReference.EnumerateFiles(toolDir, "*.msi").FirstOrDefault();
 				if (legacyMsiFile == null)
 				{
@@ -136,14 +272,13 @@ namespace UnrealToolbox
 				}
 			}
 
-			// Hold the package with read-only sharing until msiexec exits, so the hashed bytes are the bytes msiexec reads.
-			using FileStream? legacyMsiLease = legacyMsiFile == null ? null : new FileStream(legacyMsiFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
+			using MsiPackageLease? legacyMsiLease = legacyMsiFile == null ? null : OpenMsiPackageLease(legacyMsiFile);
 			string? legacyMsiSha256 = null;
 			if (legacyMsiFile != null && legacyMsiLease != null)
 			{
-				legacyMsiSha256 = await VerifyMsiPackageAsync(item, legacyMsiLease, legacyMsiFile, toolDir, extractedMsiSha256, null, cancellationToken);
+				legacyMsiSha256 = await VerifyMsiPackageAsync(item, legacyMsiLease.Stream, legacyMsiFile, toolDir, extractedMsiSha256, null, cancellationToken);
 				string expectedProductCode = legacyMsiProductId ?? throw new InvalidOperationException("Legacy MSI ProductCode was not captured before installation.");
-				if (!_msiPackageIdentityReader(legacyMsiFile, out MsiPackageIdentityInfo? packageIdentity)
+				if (!_msiPackageIdentityReader(legacyMsiLease.PackageFile, out MsiPackageIdentityInfo? packageIdentity)
 					|| packageIdentity == null
 					|| !String.Equals(packageIdentity.ProductCode, expectedProductCode, StringComparison.Ordinal))
 				{
@@ -163,7 +298,7 @@ namespace UnrealToolbox
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
 
 				exitCode = await RunCommandAsync(item, updateCommand, toolDir.FullName,
-					toolConfig.RequiresElevation, toolConfig.Hidden, cancellationToken);
+					toolConfig.RequiresElevation, toolConfig.Hidden, operationContext, cancellationToken);
 				operationContext.ExitCode = exitCode;
 				installerProcessStarted = true;
 				if (exitCode != 0)
@@ -193,7 +328,7 @@ namespace UnrealToolbox
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
 
 				exitCode = await RunCommandAsync(item, toolConfig.InstallCommand, toolDir.FullName,
-					toolConfig.RequiresElevation, toolConfig.Hidden, cancellationToken);
+					toolConfig.RequiresElevation, toolConfig.Hidden, operationContext, cancellationToken);
 				operationContext.ExitCode = exitCode;
 				if (exitCode != 0)
 				{
@@ -205,7 +340,7 @@ namespace UnrealToolbox
 			else if (isLegacyMsi)
 			{
 				string expectedProductCode = legacyMsiProductId ?? throw new InvalidOperationException("Legacy MSI ProductCode was not captured before installation.");
-				FileReference msiFile = legacyMsiFile ?? throw new InvalidOperationException("Legacy MSI package validation did not run before installation.");
+				FileReference msiFile = legacyMsiLease?.PackageFile ?? throw new InvalidOperationException("Legacy MSI package validation did not run before installation.");
 				await PersistMsiInstallIntentAsync(item, deploymentInfo, expectedProductCode, null, isUpdate: stateBeforeInstall.Current != null, expectedPackageSha256: legacyMsiSha256);
 
 				PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
@@ -303,9 +438,19 @@ namespace UnrealToolbox
 				["usesCustomManagedRoot"] = usesCustomManagedRoot,
 			};
 
-			if (!result.Success && result.FailureStage.HasValue)
+			if (result.Refused)
+			{
+				// A policy refusal, such as an MCP request that needs a Windows installer. Success rates exclude it.
+				properties["refused"] = true;
+			}
+			else if (!result.Success && result.FailureStage.HasValue)
 			{
 				properties["failureStage"] = result.FailureStage.Value;
+			}
+			if (result.UninstallCommandSkipped)
+			{
+				// The user removed the tool without running its uninstall command, which the msiexec rule refused.
+				properties[ToolboxTelemetrySchema.UninstallCommandSkippedProperty] = true;
 			}
 
 			eventName ??= isUpdate ? ToolboxTelemetryEventNames.ToolUpdateCompleted : ToolboxTelemetryEventNames.ToolInstallCompleted;
@@ -390,6 +535,11 @@ namespace UnrealToolbox
 				{
 					throw new UnrealGameSyncCommandException("Elevated UGS removal cannot be observed safely. Use the standard UGS-managed installation.");
 				}
+				// `ugs tools -Uninstall` runs the uninstall action the tool defines, which can start an installer.
+				if (isUgs)
+				{
+					ThrowIfRequestedByMcp(operationContext);
+				}
 				// Removal is confirmed through the UGS source by the tool's GUID, so never remove a tool whose removal could not be verified
 				// afterwards. Saved UGS tools stay listed while the UGS source is turned off.
 				Guid ugsToolGuid = Guid.Empty;
@@ -397,7 +547,19 @@ namespace UnrealToolbox
 				{
 					throw new UnrealGameSyncCommandException("UGS removal cannot be verified because the UGS source or the tool identity is unavailable. Nothing was removed.");
 				}
-				if (current.Config.UninstallCommand != null && (current.Dir != null || item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync))
+				if (operationContext.SkipsRefusedUninstallCommand)
+				{
+					// Only a command the runner would refuse is skipped. The offer exists only when the name check refuses, and a refusal by declared name
+					// holds whatever the executable resolves to, so the same uncached name check confirms it here. A resolution error cannot veto the
+					// confirmed action. Anything else keeps its normal removal. The caller clears the record after checking the confirmed snapshot,
+					// as it does for a tool without an uninstall command.
+					if (isUgs || !IsUninstallCommandRefusedByName(current, out _))
+					{
+						throw new InstallationChangedException();
+					}
+					_logger.LogInformation("{ToolId}> Removing version {Version} without running its refused uninstall command", item.Id, current.Version);
+				}
+				else if (current.Config.UninstallCommand != null && (current.Dir != null || item._state.MarketplaceSource?.Kind == ToolSourceKind.UnrealGameSync))
 				{
 					PendingToolDeploymentInfo? pending = new PendingToolDeploymentInfo(false, $"Removing {current.Version}", null);
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
@@ -412,8 +574,16 @@ namespace UnrealToolbox
 							Interlocked.CompareExchange(ref ugsFailure, failure, null);
 						}
 					} : null;
-					exitCode = await RunCommandWithOutputAsync(item, current.Config.UninstallCommand, current.Dir?.FullName ?? AppContext.BaseDirectory,
-						current.Config.RequiresElevation, current.Config.Hidden, observeOutput, operationContext.ExpectedRemoval, cancellationToken);
+					try
+					{
+						exitCode = await RunCommandWithOutputAsync(item, current.Config.UninstallCommand, current.Dir?.FullName ?? AppContext.BaseDirectory,
+							current.Config.RequiresElevation, current.Config.Hidden, observeOutput, operationContext, cancellationToken);
+					}
+					catch (MsiexecCommandException ex) when (!isUgs)
+					{
+						// A new release cannot change the recorded command, so the message names the way out. See CanRemoveWithoutUninstallCommand.
+						throw new MsiexecCommandException(GetMsiexecUninstallRefusalMessage(ex.DisallowedArgument, GetCurrentDependentNames(item.Id)), ex.DisallowedArgument);
+					}
 					operationContext.ExitCode = exitCode;
 					if (exitCode != 0)
 					{
@@ -440,6 +610,7 @@ namespace UnrealToolbox
 				}
 				else if (_isWindows() && IsLegacyMsi(item._state))
 				{
+					ThrowIfRequestedByMcp(operationContext);
 					MsiProductResolution preUninstallResolution = ResolveLegacyMsiRegistration(item);
 					ReconcileLegacyMsiResolution(item, preUninstallResolution, clearWhenNotInstalled: false);
 					if (preUninstallResolution.Status == MsiProductResolutionStatus.NotInstalled)
@@ -524,28 +695,23 @@ namespace UnrealToolbox
 			await marketplace.Interop.VerifyToolUninstalledAsync(toolGuid, cancellationToken);
 		}
 
-		Task<int> RunCommandAsync(Item item, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, CancellationToken cancellationToken)
-			=> RunCommandWithOutputAsync(item, command, workingDir, elevateProcess, hidden, null, null, cancellationToken);
+		Task<int> RunCommandAsync(Item item, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, ToolOperationContext? operationContext, CancellationToken cancellationToken)
+			=> RunCommandWithOutputAsync(item, command, workingDir, elevateProcess, hidden, null, operationContext, cancellationToken);
 
-		async Task<int> RunCommandWithOutputAsync(Item item, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, Action<string>? observeOutput, ToolRemovalSnapshot? expectedRemoval, CancellationToken cancellationToken)
+		async Task<int> RunCommandWithOutputAsync(Item item, ToolCommand command, string workingDir, bool elevateProcess, bool hidden, Action<string>? observeOutput, ToolOperationContext? operationContext, CancellationToken cancellationToken)
 		{
+			ToolRemovalSnapshot? expectedRemoval = operationContext?.ExpectedRemoval;
 			string toolName = item.Id.ToString();
-			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-			properties.Add("ToolDir", workingDir);
-
-			List<string> argumentList = command.Arguments?.ConvertAll(x => StringUtils.ExpandProperties(x, properties)) ?? new List<string>();
+			(string expandedFileName, string fileName, List<string> argumentList, string effectiveWorkingDir) = PrepareCommand(command, workingDir, _resolveExecutablePath);
 			string arguments = CommandLineArguments.Join(argumentList);
-
-			string effectiveWorkingDir = workingDir;
-			if (!String.IsNullOrEmpty(command.WorkingDirectory))
-			{
-				string expandedWorkingDir = StringUtils.ExpandProperties(command.WorkingDirectory, properties);
-				effectiveWorkingDir = ToolCommand.ResolveWorkingDirectory(workingDir, expandedWorkingDir);
-			}
-
-			string expandedFileName = StringUtils.ExpandProperties(command.FileName, properties);
-			string fileName = ToolCommand.ResolveExecutablePath(workingDir, effectiveWorkingDir, expandedFileName);
 			DirectoryReference workingDirRef = new DirectoryReference(effectiveWorkingDir);
+			// The resolved path also catches msiexec found through PATH or App Paths.
+			ThrowIfCommandRunsMsiexec(expandedFileName, fileName, argumentList, operationContext?.RequestedByMcp == true, logger: _logger);
+			if (elevateProcess)
+			{
+				// Checked where the elevated launch is built, so no path can elevate for MCP.
+				ThrowIfRequestedByMcp(operationContext);
+			}
 			
 			_logger.LogInformation("{ToolName}> Running {FileName} {Arguments}", toolName, CommandLineArguments.Quote(fileName), arguments);
 
@@ -603,7 +769,10 @@ namespace UnrealToolbox
 		{
 			for (Exception? current = exception; current != null; current = current.InnerException)
 			{
-				if (current is InstallHandoffProbeException || current is SharedManagedRootException)
+				if (current is InstallHandoffProbeException || current is SharedManagedRootException || current is McpInstallerRefusedException
+					|| current is MsiPackageHashUnavailableException || current is MsiPackageHashMismatchException || current is DownloadVerificationException
+					|| current is MsiexecCommandException || current is RetainedMsiPackageChangedException || current is MsiPackageLeaseException
+					|| current is InstallationChangedException || current is ToolInUseException)
 				{
 					return current.Message;
 				}
@@ -670,7 +839,19 @@ namespace UnrealToolbox
 			{
 				return ToolboxTelemetryErrorKind.MsiHashMismatch;
 			}
-			if (ex is InvalidDataException or JsonException)
+			if (ex is MsiPackageHashUnavailableException)
+			{
+				return ToolboxTelemetryErrorKind.MsiHashUnavailable;
+			}
+			if (ex is DownloadVerificationException)
+			{
+				return ToolboxTelemetryErrorKind.DownloadHashMismatch;
+			}
+			if (ex is McpInstallerRefusedException)
+			{
+				return ToolboxTelemetryErrorKind.McpInstallerRefused;
+			}
+			if (ex is MsiexecCommandException or MsiPackageLeaseException or RetainedMsiPackageChangedException or InvalidDataException or JsonException)
 			{
 				return ToolboxTelemetryErrorKind.InvalidManifest;
 			}

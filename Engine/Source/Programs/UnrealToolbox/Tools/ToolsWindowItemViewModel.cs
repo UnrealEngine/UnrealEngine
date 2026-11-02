@@ -241,6 +241,12 @@ namespace UnrealToolbox
 		bool _showForgetInstallation;
 
 		[ObservableProperty]
+		bool _showDiscardInterruptedInstallation;
+
+		[ObservableProperty]
+		bool _showRemoveWithoutUninstallCommand;
+
+		[ObservableProperty]
 		bool _showRetrySaving;
 
 		[ObservableProperty]
@@ -420,6 +426,8 @@ namespace UnrealToolbox
 			ShowRemove = false;
 			ShowRepair = false;
 			ShowForgetInstallation = false;
+			ShowDiscardInterruptedInstallation = false;
+			ShowRemoveWithoutUninstallCommand = false;
 			ShowRetrySaving = false;
 			ShowRecheckLocation = false;
 			ShowRun = false;
@@ -465,6 +473,8 @@ namespace UnrealToolbox
 			ShowRepair = false;
 			ShowRemove = false;
 			ShowForgetInstallation = false;
+			ShowDiscardInterruptedInstallation = false;
+			ShowRemoveWithoutUninstallCommand = false;
 			ShowRetrySaving = false;
 			ShowRecheckLocation = false;
 			ShowAdditionalArguments = false;
@@ -618,6 +628,15 @@ namespace UnrealToolbox
 			return runtimeTooltip;
 		}
 
+		// Recovery for a missing deployment or an interrupted installation. Each action asks the user to confirm first.
+		void UpdateInstallationRecovery()
+		{
+			ShowForgetInstallation = _item.CanForgetInstallation;
+			ShowDiscardInterruptedInstallation = _item.CanDiscardInterruptedInstallation;
+			// Offered only where Remove itself is, so a confirmed removal cannot then fail because Remove was never available.
+			ShowRemoveWithoutUninstallCommand = ShowRemove && _item.CanRemoveWithoutUninstallCommand;
+		}
+
 		void UpdateFromModel()
 		{
 			UpdateNotice();
@@ -694,7 +713,7 @@ namespace UnrealToolbox
 			ShowStatusText = (pending?.Failed == true || !String.IsNullOrWhiteSpace(lifecycleError)) && !String.IsNullOrWhiteSpace(Status);
 			ShowRepair = _item.CanRepair;
 			ShowRemove = current != null && (String.IsNullOrWhiteSpace(lifecycleError) || IsOwnedRemoveRetry);
-			ShowForgetInstallation = _item.CanForgetInstallation;
+			UpdateInstallationRecovery();
 			ShowRetrySaving = _item.CanRetrySaving;
 			ShowRecheckLocation = _item.CanRecheckLocation;
 			IReadOnlyList<string> requiredBy = _item.RequiredByNames;
@@ -1366,6 +1385,42 @@ namespace UnrealToolbox
 
 		public Task ForgetInstallationAsync(CurrentToolDeploymentInfo expectedDeployment)
 			=> AreActionsEnabled ? _item.ForgetInstallationAsync(expectedDeployment) : Task.CompletedTask;
+
+		// Call only after the user confirms. MCP has no equivalent.
+		public Task DiscardInterruptedInstallationAsync()
+			=> AreActionsEnabled && ShowDiscardInterruptedInstallation ? _item.DiscardInterruptedInstallationAsync() : Task.CompletedTask;
+
+		/// <summary>Confirmation text shown before discarding an interrupted installation. It names why the kept package cannot be used.</summary>
+		public string DiscardInterruptedInstallationPrompt
+			=> (_item.IsInterruptedInstallationPackageChanged
+				? $"The package kept from the interrupted installation of {Name} changed or is missing since Toolbox checked it, and Toolbox runs no other package for that installation."
+				: $"Toolbox can no longer verify the package kept from the interrupted installation of {Name}, and that version is not available to download again.")
+				+ " Discarding forgets the interrupted installation without running its installer, so you can install the current version. Part of the application may already be installed. Its own installer can repair or remove it.";
+
+		// Call only after the user confirms. MCP has no equivalent.
+		// Does nothing while actions are disabled, as the other actions do. A withdrawn offer is reported, because the user confirmed a dialog that
+		// no longer applies.
+		public Task RemoveWithoutUninstallCommandAsync(CurrentToolDeploymentInfo expectedDeployment)
+			=> !AreActionsEnabled ? Task.CompletedTask
+				: ShowRemoveWithoutUninstallCommand ? _item.RemoveWithoutUninstallCommandAsync(expectedDeployment)
+				: Task.FromException(new ToolCatalog.InstallationChangedException());
+
+		/// <summary>Confirmation text shown before removing a tool without running its refused uninstall command.</summary>
+		public string RemoveWithoutUninstallCommandPrompt
+			=> $"Toolbox doesn't run the uninstall command of {Name}, because it {ToolCommand.DescribeWindowsInstallerRefusal(_item.RefusedUninstallArgument)}. "
+				+ $"This deletes the tool's files and Toolbox's record of it without running that command. If {Name} installed a Windows program, remove that from Windows Settings > Apps.";
+
+		/// <summary>
+		/// Error text for a recovery action that failed. A tool process still running has its own close-and-retry guidance, and a changed or still
+		/// needed installation says so.
+		/// </summary>
+		public string GetRecoveryFailureMessage(Exception exception)
+			=> exception switch
+			{
+				ToolCatalog.ToolProcessRunningException => $"A {Name} process is still running from the tool's folder. Close it, then try again.",
+				ToolCatalog.InstallationChangedException or ToolCatalog.ToolRequiredByException => exception.Message,
+				_ => "The installation changed or the record could not be saved. Refresh the tool list and try again.",
+			};
 
 		public Task RetrySavingAsync() => AreActionsEnabled ? _item.RetrySavingAsync() : Task.CompletedTask;
 

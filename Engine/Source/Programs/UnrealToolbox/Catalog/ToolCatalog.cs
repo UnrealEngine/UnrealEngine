@@ -20,6 +20,8 @@ namespace UnrealToolbox
 	internal delegate bool MsiWindowsPredicate();
 	internal delegate string MsiExecutablePathResolver();
 	internal delegate int? ToolProcessIdProbe(string directory);
+	// Resolves a command's executable from the tool folder, its working directory, PATH and App Paths. Reads the file system and registry.
+	internal delegate string ToolExecutableResolver(string workingDir, string effectiveWorkingDir, string fileName);
 
 	partial class ToolCatalog : IToolCatalog, IToolCatalogRefreshState, IWorkspaceProfileLoading, IAsyncDisposable
 	{
@@ -30,7 +32,13 @@ namespace UnrealToolbox
 			{
 			}
 		}
-		sealed class ToolProcessRunningException : Exception
+		// The Toolbox UI shows these messages unchanged when a recovery action finds its target changed or still needed.
+		internal sealed class InstallationChangedException() : InvalidOperationException("The installation changed. Refresh and try again.");
+		internal sealed class ToolRequiredByException(IReadOnlyList<string> dependentNames)
+			: InvalidOperationException($"This tool is required by {String.Join(", ", dependentNames)}. Remove those tools first, then try again.");
+
+		// The Toolbox UI shows its own close-and-retry guidance for this exception.
+		internal sealed class ToolProcessRunningException : Exception
 		{
 			public ToolProcessRunningException(int processId)
 				: base($"A tool process with PID {processId} is still running.")
@@ -54,10 +62,15 @@ namespace UnrealToolbox
 			}
 		}
 
-		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool InstallerProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null, ToolboxTelemetryFailureStage? FailureStage = null);
+		// Refused marks an expected policy refusal, which telemetry reports apart from failures.
+		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool InstallerProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null, ToolboxTelemetryFailureStage? FailureStage = null, bool Refused = false, bool UninstallCommandSkipped = false);
 		sealed class ToolOperationContext
 		{
 			public ToolRemovalSnapshot? ExpectedRemoval { get; init; }
+			// An MCP request fails before it would start a Windows installer or an elevated process.
+			public bool RequestedByMcp { get; init; }
+			// Set only by the Toolbox UI action that removes a tool whose own uninstall command the msiexec rule refused. See RemoveWithoutUninstallCommandAsync.
+			public bool SkipsRefusedUninstallCommand { get; init; }
 			public ToolboxTelemetryInstallKind InstallKind { get; set; } = ToolboxTelemetryInstallKind.Unknown;
 			public bool RequiresElevation { get; set; }
 			public int? ExitCode { get; set; }
@@ -112,10 +125,15 @@ namespace UnrealToolbox
 		readonly ManagedToolPathProbe _managedToolPathProbe;
 		readonly ManagedToolWritableProbe _managedToolWritableProbe;
 		readonly ToolProcessIdProbe _toolProcessIdProbe;
+		readonly ToolExecutableResolver _resolveExecutablePath;
 		readonly JsonConfig<GeneralSettings>? _generalSettings;
 		readonly CancellationTokenSource _projectContextRefreshCancellationSource = new CancellationTokenSource();
 		readonly object _lifecycleLockObject = new object();
 		readonly List<TaskCompletionSource<ToolCatalogRefreshResult>> _refreshRequests = new List<TaskCompletionSource<ToolCatalogRefreshResult>>();
+		// Guarded by _lifecycleLockObject. The next refresh pass consumes it.
+		bool _mcpRefreshRequested;
+		// Set by the refresh loop for the pass it runs. A pass requested through MCP does not start automatic updates.
+		bool _refreshPassStartsAutomaticUpdates = true;
 		readonly object _disposeLockObject = new object();
 		readonly TaskCompletionSource<ToolCatalogRefreshSummary> _initialRefreshCompletion = new TaskCompletionSource<ToolCatalogRefreshSummary>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -134,6 +152,8 @@ namespace UnrealToolbox
 
 		IReadOnlyDictionary<ToolId, Item> _items;
 		readonly HashSet<ToolId> _unavailableToolIds = new HashSet<ToolId>();
+		// Tools whose missing MSI hash was already sent to Sentry this session. Guarded by itself.
+		readonly HashSet<ToolId> _missingMsiHashReported = new HashSet<ToolId>();
 		Task? _projectContextInitializationTask;
 		Task? _projectContextPreparationTask;
 		Task? _projectContextRefreshTask;
@@ -265,7 +285,24 @@ namespace UnrealToolbox
 		}
 
 		/// <inheritdoc/>
-		public async Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+		public Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken)
+			=> RequestUpdateCoreAsync(requestedByMcp: false, cancellationToken);
+
+		/// <inheritdoc/>
+		public Task<ToolCatalogRefreshResult> RequestUpdateFromMcpAsync(CancellationToken cancellationToken)
+			=> RequestUpdateCoreAsync(requestedByMcp: true, cancellationToken);
+
+		// A pass requested through MCP refreshes the catalog without starting automatic updates. The next timer pass still starts them.
+		void RequestRefreshPass(bool requestedByMcp)
+		{
+			lock (_lifecycleLockObject)
+			{
+				_mcpRefreshRequested |= requestedByMcp;
+				_updateEvent.Pulse();
+			}
+		}
+
+		async Task<ToolCatalogRefreshResult> RequestUpdateCoreAsync(bool requestedByMcp, CancellationToken cancellationToken)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			TaskCompletionSource<ToolCatalogRefreshResult> completion = new TaskCompletionSource<ToolCatalogRefreshResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -276,6 +313,7 @@ namespace UnrealToolbox
 					throw new OperationCanceledException("The tool catalog is stopping.", cancellationToken);
 				}
 				_refreshRequests.Add(completion);
+				_mcpRefreshRequested |= requestedByMcp;
 				_updateEvent.Pulse();
 			}
 
@@ -297,7 +335,7 @@ namespace UnrealToolbox
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null, Func<MsiProductInstance, string?>? msiProductPackageCodeReader = null, string? ownedMsiStateDirectory = null, Func<CurrentToolDeploymentInfo, CancellationToken, Task>? ugsUninstallVerifier = null, Func<string, FileAttributes>? externalFileAttributesReader = null, WindowsInstalledVersion.PeFileVersionReader? peProductVersionReader = null, TimeSpan? externalObservationTimeout = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? prepareLaunchRegistration = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? completeLaunchRegistration = null, Action<string>? removeLaunchRegistration = null, ToolActivityStore? activity = null, ToolProcessSnapshot? processSnapshot = null, ToolRuntimeProbe? runtimeProbe = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null, ToolboxSentry? sentry = null, Func<MsiProductInstance, string?>? msiProductPackageCodeReader = null, string? ownedMsiStateDirectory = null, Func<CurrentToolDeploymentInfo, CancellationToken, Task>? ugsUninstallVerifier = null, Func<string, FileAttributes>? externalFileAttributesReader = null, WindowsInstalledVersion.PeFileVersionReader? peProductVersionReader = null, TimeSpan? externalObservationTimeout = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? prepareLaunchRegistration = null, Action<string, IReadOnlyDictionary<string, ToolLauncher>?>? completeLaunchRegistration = null, Action<string>? removeLaunchRegistration = null, ToolActivityStore? activity = null, ToolProcessSnapshot? processSnapshot = null, ToolRuntimeProbe? runtimeProbe = null, ToolExecutableResolver? executablePathResolver = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
@@ -361,6 +399,7 @@ namespace UnrealToolbox
 			_managedToolPathProbe = managedToolPathProbe ?? ManagedToolStorage.ProbePath;
 			_managedToolWritableProbe = managedToolWritableProbe ?? ProbeManagedToolWritable;
 			_toolProcessIdProbe = toolProcessIdProbe ?? FindToolProcessId;
+			_resolveExecutablePath = executablePathResolver ?? ToolCommand.ResolveExecutablePath;
 			_generalSettings = generalSettings;
 			_mainThreadSynchronizationContext = SynchronizationContext.Current;
 			_msiSemaphore = new SemaphoreSlim(1);
@@ -777,18 +816,64 @@ namespace UnrealToolbox
 			}
 		}
 
-		void CaptureOperationFailure(Exception exception, string operation)
+		void CaptureOperationFailure(Exception exception, string operation, ToolId? toolId = null)
 		{
-			if (exception is not OperationCanceledException && exception is not ToolProcessRunningException
+			// A missing MSI hash is refused like other policy outcomes, but it can mean a source stopped supplying hashes.
+			// Report it once per tool and session so the signal is kept without one event per retry or automatic update.
+			// A report without a tool cannot be matched to earlier ones, so it is always sent.
+			if (exception is MsiPackageHashUnavailableException)
+			{
+				bool firstReport;
+				lock (_missingMsiHashReported)
+				{
+					firstReport = toolId == null || _missingMsiHashReported.Add(toolId.Value);
+				}
+				if (firstReport)
+				{
+					_sentry.CaptureException(exception, operation);
+				}
+				return;
+			}
+			if (exception is not OperationCanceledException && exception is not ToolProcessRunningException && !IsExpectedRefusal(exception)
 				&& ClassifyErrorKind(exception) is not (ToolboxTelemetryErrorKind.Auth or ToolboxTelemetryErrorKind.Network or ToolboxTelemetryErrorKind.Timeout))
 			{
 				_sentry.CaptureException(exception, operation);
 			}
 		}
 
+		// A refusal is an expected outcome, so its span is not marked as an error.
+		static void FailSentryOperation(ToolboxSentry.Operation? operation, Exception exception)
+		{
+			if (IsExpectedRefusal(exception))
+			{
+				operation?.SetOutcome("refused", Sentry.SpanStatus.FailedPrecondition);
+			}
+			else
+			{
+				operation?.Fail(exception, capture: false);
+			}
+		}
+
+		void LogDeploymentFailure(Item item, ToolDeploymentInfo deploymentInfo, Exception exception, string errorMessage)
+		{
+			if (exception is McpInstallerRefusedException)
+			{
+				_logger.LogInformation("Refused an MCP request for {ToolId} version {Version}: {Message}", item.Id, deploymentInfo.Version, exception.Message);
+			}
+			else if (IsExpectedRefusal(exception))
+			{
+				_logger.LogWarning("Refused {ToolId} version {Version}: {Message}", item.Id, deploymentInfo.Version, exception.Message);
+			}
+			else
+			{
+				_logger.LogError(exception, "{ErrorMessage}: {Message}", errorMessage, exception.Message);
+			}
+		}
+
 		static void CompleteSentryToolOperation(ToolboxSentry.Operation? operation, ToolOperationResult result)
 		{
-			operation?.SetOutcome(result.Success ? "success" : result.ErrorKind.ToString(), result.Success ? Sentry.SpanStatus.Ok
+			operation?.SetOutcome(result.Success ? "success" : result.Refused ? "refused" : result.ErrorKind.ToString(), result.Success ? Sentry.SpanStatus.Ok
+				: result.Refused ? Sentry.SpanStatus.FailedPrecondition
 				: result.ErrorKind == ToolboxTelemetryErrorKind.Cancelled ? Sentry.SpanStatus.Cancelled : Sentry.SpanStatus.InternalError);
 			operation?.SetTag("install.kind", result.InstallKind.ToString());
 			if (result.FailureStage != null)
@@ -797,7 +882,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		void RecordToolLaunch(Item item, CurrentToolDeploymentInfo? deploymentInfo, bool success, long durationMs, ToolboxTelemetryErrorKind errorKind)
+		void RecordToolLaunch(Item item, CurrentToolDeploymentInfo? deploymentInfo, bool success, long durationMs, ToolboxTelemetryErrorKind errorKind, bool refused = false)
 		{
 			Dictionary<string, object?> properties = new Dictionary<string, object?>
 			{
@@ -809,6 +894,10 @@ namespace UnrealToolbox
 				["errorKind"] = errorKind,
 				["launchKind"] = deploymentInfo?.Config.RunCommand != null ? ToolboxTelemetryLaunchKind.Command : ToolboxTelemetryLaunchKind.Manual,
 			};
+			if (refused)
+			{
+				properties["refused"] = true;
+			}
 
 			_telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.ToolLaunchHandoffCompleted, properties));
 		}

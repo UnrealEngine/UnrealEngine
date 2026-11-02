@@ -397,6 +397,94 @@ namespace UnrealToolbox
 			flyout.Items.Insert(profileIndex, separator);
 		}
 
+		async void OnDiscardInterruptedInstallationClickAsync(object? sender, RoutedEventArgs e)
+		{
+			if (sender is not MenuItem { DataContext: ToolsWindowItemViewModel item }
+				|| !item.ShowDiscardInterruptedInstallation
+				|| TopLevel.GetTopLevel(this) is not Window owner)
+			{
+				return;
+			}
+
+			try
+			{
+				FAContentDialog dialog = new FAContentDialog
+				{
+					Title = $"Discard the interrupted {item.Name} installation?",
+					Content = item.DiscardInterruptedInstallationPrompt,
+					PrimaryButtonText = "Discard installation",
+					CloseButtonText = "Cancel",
+				};
+				if (await dialog.ShowAsync(owner) == FAContentDialogResult.Primary)
+				{
+					await item.DiscardInterruptedInstallationAsync();
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger?.LogWarning(ex, "Unable to discard the interrupted installation of {ToolId}", item.Item.Id);
+				FAContentDialog errorDialog = new FAContentDialog
+				{
+					Title = "Unable to discard the interrupted installation",
+					Content = item.GetRecoveryFailureMessage(ex),
+					CloseButtonText = "Close",
+				};
+				try
+				{
+					await errorDialog.ShowAsync(owner);
+				}
+				catch (Exception dialogException)
+				{
+					_logger?.LogWarning(dialogException, "Unable to show the installation recovery error dialog");
+				}
+			}
+		}
+
+		async void OnRemoveWithoutUninstallCommandClickAsync(object? sender, RoutedEventArgs e)
+		{
+			if (sender is not MenuItem { DataContext: ToolsWindowItemViewModel item }
+				|| item.Item.Current is not CurrentToolDeploymentInfo expectedDeployment
+				|| !item.ShowRemoveWithoutUninstallCommand
+				|| TopLevel.GetTopLevel(this) is not Window owner)
+			{
+				return;
+			}
+
+			try
+			{
+				FAContentDialog dialog = new FAContentDialog
+				{
+					Title = $"Remove {item.Name} without running its uninstall command?",
+					Content = item.RemoveWithoutUninstallCommandPrompt,
+					PrimaryButtonText = "Remove",
+					CloseButtonText = "Cancel",
+					DefaultButton = FAContentDialogButton.Close,
+				};
+				if (await dialog.ShowAsync(owner) == FAContentDialogResult.Primary)
+				{
+					await item.RemoveWithoutUninstallCommandAsync(expectedDeployment);
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger?.LogWarning(ex, "Unable to remove {ToolId} without its uninstall command", item.Item.Id);
+				FAContentDialog errorDialog = new FAContentDialog
+				{
+					Title = "Unable to remove the tool",
+					Content = item.GetRecoveryFailureMessage(ex),
+					CloseButtonText = "Close",
+				};
+				try
+				{
+					await errorDialog.ShowAsync(owner);
+				}
+				catch (Exception dialogException)
+				{
+					_logger?.LogWarning(dialogException, "Unable to show the installation recovery error dialog");
+				}
+			}
+		}
+
 		async void OnForgetInstallationClickAsync(object? sender, RoutedEventArgs e)
 		{
 			if (sender is not MenuItem { DataContext: ToolsWindowItemViewModel item }

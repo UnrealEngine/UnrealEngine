@@ -503,6 +503,7 @@ namespace UnrealToolbox.Tests
 				catalog.UpdateMainThread();
 				Assert.Equal(first.Id, item.Current?.Id);
 				Assert.True(Assert.IsType<PendingToolDeploymentInfo>(item.Pending).Failed);
+				Assert.Equal("This tool is in use. Close it and retry.", Assert.IsType<PendingToolDeploymentInfo>(item.Pending).Message);
 				Assert.Equal(0, extractions);
 			}
 			finally

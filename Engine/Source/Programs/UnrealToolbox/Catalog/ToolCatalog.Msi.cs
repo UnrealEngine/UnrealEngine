@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using EpicGames.Core;
+using Microsoft.Win32.SafeHandles;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging;
@@ -229,12 +231,12 @@ namespace UnrealToolbox
 				return true;
 			}
 
-			SetMsiLifecycleBlocked(item, item._state.LifecycleError ?? "MSI lifecycle recovery is required.");
+			SetMsiLifecycleBlocked(item, item._state.LifecycleError ?? MsiLifecycleRecoveryRequiredMessage);
 			return false;
 		}
 
 		void SetMsiLifecycleBlocked(Item item, string error)
-			=> UpdateStateAndNotify(item, state => state with { LifecycleError = error, ObservedVersion = null, MsiLifecycleBlocked = true });
+			=> UpdateStateAndNotify(item, state => state with { LifecycleError = error, ObservedVersion = null, MsiLifecycleBlocked = true, MsiLifecycleBlockReason = error });
 
 		static MsiInstallerDeclaration? LoadManifestMsiInstaller(DirectoryReference toolDir)
 		{
@@ -256,6 +258,7 @@ namespace UnrealToolbox
 
 		async Task<ToolOperationResult> InstallManifestMsiAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, MsiInstallerDeclaration declaration, ToolboxTelemetryInstallKind installKind, ToolOperationContext operationContext, IReadOnlyDictionary<string, string>? extractedMsiSha256, CancellationToken cancellationToken)
 		{
+			ThrowIfRequestedByMcp(operationContext);
 			if (!_isWindows())
 			{
 				throw new PlatformNotSupportedException("MSI installer declarations require Windows.");
@@ -265,9 +268,15 @@ namespace UnrealToolbox
 				RejectRetiredToolboxOwnedMsi(item);
 			}
 
-			// Hold the package with read-only sharing until the installer exits, so the hashed bytes are the bytes msiexec reads.
-			using FileStream packageLease = new FileStream(declaration.PackageFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
-			if (!_msiPackageIdentityReader(declaration.PackageFile, out MsiPackageIdentityInfo? packageIdentity)
+			// The hash is checked on the lease before msi.dll reads the package, so Windows Installer never parses unverified bytes. A kept package that
+			// changed then fails as a hash mismatch, which offers Discard. The identity is read from the same leased file, and msiexec runs under the lease.
+			using MsiPackageLease packageLease = OpenMsiPackageLease(declaration.PackageFile);
+			MsiLifecycleIntent? previousIntent = item._state.MsiLifecycleIntent;
+			// Only a hash saved for this deployment can vouch for its kept package. Another deployment's intent is refused below.
+			string? retainedSha256 = previousIntent?.DeploymentId == deploymentInfo.Id ? previousIntent.ExpectedPackageSha256 : null;
+			string packageSha256 = await VerifyMsiPackageAsync(item, packageLease.Stream, declaration.PackageFile, toolDir, extractedMsiSha256, retainedSha256, cancellationToken);
+			// A verified file whose identity does not match its declaration means the manifest is wrong, not the file.
+			if (!_msiPackageIdentityReader(packageLease.PackageFile, out MsiPackageIdentityInfo? packageIdentity)
 				|| packageIdentity == null
 				|| !String.Equals(packageIdentity.ProductCode, declaration.ProductCode, StringComparison.Ordinal)
 				|| (declaration.UpgradeCode != null && !String.Equals(packageIdentity.UpgradeCode, declaration.UpgradeCode, StringComparison.Ordinal)))
@@ -284,7 +293,6 @@ namespace UnrealToolbox
 			{
 				throw new InvalidOperationException("A Toolbox-owned MSI cannot be replaced by an unowned package.");
 			}
-			MsiLifecycleIntent? previousIntent = item._state.MsiLifecycleIntent;
 			if (previousIntent != null && (!CanResumeInstallHandoff(item._state, deploymentInfo.Id)
 				|| previousIntent.ExpectedProductCode != declaration.ProductCode
 				|| previousIntent.DeclaredUpgradeCode != declaration.UpgradeCode
@@ -292,7 +300,11 @@ namespace UnrealToolbox
 			{
 				throw new InvalidDataException("The retained install handoff does not match this package.");
 			}
-			string? packageSha256 = await VerifyMsiPackageAsync(item, packageLease, declaration.PackageFile, toolDir, extractedMsiSha256, previousIntent?.ExpectedPackageSha256, cancellationToken);
+			if (previousIntent != null && previousIntent.ExpectedPackageSha256 == null)
+			{
+				// The retained intent had no hash, so the package was downloaded again. Save its hash so a later retry can reuse this package.
+				await PersistMsiLifecycleIntentAsync(item, previousIntent with { ExpectedPackageSha256 = packageSha256 });
+			}
 			bool useInstallHandoff = declaration.InstallHandoff != null
 				&& (previousIntent != null || await RequiresInstallHandoffAsync(item, declaration, declaration.InstallHandoff, cancellationToken));
 			if (previousIntent == null)
@@ -302,13 +314,13 @@ namespace UnrealToolbox
 			}
 			PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
 			PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
-			ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", declaration.PackageFile.FullName, "/norestart" }, declaration.Config.RequiresElevation, declaration.Config.Hidden);
+			ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", packageLease.PackageFile.FullName, "/norestart" }, declaration.Config.RequiresElevation, declaration.Config.Hidden);
 			if (useInstallHandoff && declaration.InstallHandoff != null)
 			{
 				startInfo.FileName = declaration.InstallHandoff.FullName;
 				startInfo.ArgumentList.Clear();
 				startInfo.ArgumentList.Add("--toolbox-install");
-				startInfo.ArgumentList.Add(declaration.PackageFile.FullName);
+				startInfo.ArgumentList.Add(packageLease.PackageFile.FullName);
 				startInfo.ArgumentList.Add("--product-code");
 				startInfo.ArgumentList.Add(declaration.ProductCode);
 			}
@@ -448,34 +460,209 @@ namespace UnrealToolbox
 			}
 		}
 
-		// Call after the package lease opens. The lease blocks renames of the package and its folders, but a link in its path can still be retargeted.
+		internal sealed class MsiPackageLease : IDisposable
+		{
+			readonly IReadOnlyList<SafeFileHandle> _directories;
+
+			internal FileStream Stream { get; }
+			internal FileReference PackageFile { get; }
+
+			internal MsiPackageLease(FileStream stream, FileReference packageFile, IReadOnlyList<SafeFileHandle> directories)
+			{
+				Stream = stream;
+				PackageFile = packageFile;
+				_directories = directories;
+			}
+
+			public void Dispose()
+			{
+				try
+				{
+					Stream.Dispose();
+				}
+				finally
+				{
+					foreach (SafeFileHandle directory in _directories)
+					{
+						directory.Dispose();
+					}
+				}
+			}
+		}
+
+		// Keep the file and every directory in its native path open without delete sharing through the native operation.
+		// Resolve drive aliases from the held file, then verify that the pinned path still names that file.
+		internal static MsiPackageLease OpenMsiPackageLease(FileReference packageFile)
+		{
+			ThrowIfMsiPackagePathHasLink(packageFile);
+			FileStream stream = new FileStream(packageFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
+			List<SafeFileHandle> directories = new List<SafeFileHandle>();
+			try
+			{
+				ThrowIfMsiPackagePathHasLink(packageFile);
+				FileReference nativePackageFile = packageFile;
+				if (OperatingSystem.IsWindows())
+				{
+					nativePackageFile = ReadMsiPackagePath(stream.SafeFileHandle);
+					for (string? path = Path.GetDirectoryName(nativePackageFile.FullName); path != null; path = Path.GetDirectoryName(path))
+					{
+						// FILE_LIST_DIRECTORY participates in sharing checks. Metadata-only access does not.
+						SafeFileHandle directory = CreateFileW(path, 1, FileShare.ReadWrite, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+						directories.Add(directory);
+						if (directory.IsInvalid || !GetFileInformationByHandle(directory, out ByHandleFileInformation information))
+						{
+							throw new IOException("The MSI package directory could not be held open.", new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
+						}
+						if (((FileAttributes)information.FileAttributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+						{
+							throw new MsiPackageLeaseException("The MSI package path contains a link.");
+						}
+					}
+				}
+				ThrowIfLeaseIsNotPackage(stream, nativePackageFile);
+				return new MsiPackageLease(stream, nativePackageFile, directories);
+			}
+			catch
+			{
+				try
+				{
+					stream.Dispose();
+				}
+				finally
+				{
+					foreach (SafeFileHandle directory in directories)
+					{
+						directory.Dispose();
+					}
+				}
+				throw;
+			}
+		}
+
+		static FileReference ReadMsiPackagePath(SafeFileHandle file)
+		{
+			char[] buffer = new char[32768];
+			uint length = GetFinalPathNameByHandleW(file, buffer, (uint)buffer.Length, 0);
+			if (length == 0 || length >= buffer.Length)
+			{
+				throw new IOException("The MSI package's final path could not be read.", new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
+			}
+			string path = new string(buffer, 0, (int)length);
+			// Windows Installer package opening requires ordinary DOS or UNC syntax.
+			if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+			{
+				path = @"\\" + path[8..];
+			}
+			else if (path.Length >= 7 && path.StartsWith(@"\\?\", StringComparison.Ordinal) && path[5] == ':' && path[6] == '\\')
+			{
+				path = path[4..];
+			}
+			return new FileReference(path);
+		}
+
 		static void ThrowIfMsiPackagePathHasLink(FileReference packageFile)
 		{
 			for (string? path = packageFile.FullName; path != null; path = Path.GetDirectoryName(path))
 			{
 				if (ManagedToolStorage.IsReparsePoint(path))
 				{
-					throw new InvalidDataException("The MSI package path contains a link.");
+					throw new MsiPackageLeaseException("The MSI package path contains a link.");
 				}
 			}
 		}
 
+		// A link swapped in while the lease opened and swapped back before the link check would leave the leased file different from the one at the path.
+		// Tests pass an identity reader to reach the mismatch branch on any platform. Production reads the Windows file ID and does nothing elsewhere.
+		internal static void ThrowIfLeaseIsNotPackage(FileStream lease, FileReference packageFile, Func<SafeFileHandle, (ulong Volume, UInt128 Index)>? readFileIdentity = null)
+		{
+			if (readFileIdentity == null)
+			{
+				if (!OperatingSystem.IsWindows())
+				{
+					return;
+				}
+				readFileIdentity = ReadWindowsFileIdentity;
+			}
+			using FileStream atPath = new FileStream(packageFile.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+			if (readFileIdentity(lease.SafeFileHandle) != readFileIdentity(atPath.SafeFileHandle))
+			{
+				throw new MsiPackageLeaseException("The MSI package at its path is not the file Toolbox opened.");
+			}
+		}
+
+		static (ulong Volume, UInt128 Index) ReadWindowsFileIdentity(SafeFileHandle file)
+		{
+			if (!GetFileInformationByHandleEx(file, 18, out FileIdInformation information, (uint)Marshal.SizeOf<FileIdInformation>()))
+			{
+				throw new IOException("The MSI package's file identity could not be read.", new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()));
+			}
+			return (information.VolumeSerialNumber, ((UInt128)information.FileIdHigh << 64) | information.FileIdLow);
+		}
+
+		// FILE_ID_INFO preserves the full file identity on ReFS as well as NTFS.
+		[StructLayout(LayoutKind.Sequential)]
+		readonly struct FileIdInformation
+		{
+			public readonly ulong VolumeSerialNumber;
+			public readonly ulong FileIdLow;
+			public readonly ulong FileIdHigh;
+		}
+
+		// BY_HANDLE_FILE_INFORMATION. Only the native call writes it.
+		[StructLayout(LayoutKind.Sequential)]
+		readonly struct ByHandleFileInformation
+		{
+			public readonly uint FileAttributes;
+			public readonly System.Runtime.InteropServices.ComTypes.FILETIME CreationTime;
+			public readonly System.Runtime.InteropServices.ComTypes.FILETIME LastAccessTime;
+			public readonly System.Runtime.InteropServices.ComTypes.FILETIME LastWriteTime;
+			public readonly uint VolumeSerialNumber;
+			public readonly uint FileSizeHigh;
+			public readonly uint FileSizeLow;
+			public readonly uint NumberOfLinks;
+			public readonly uint FileIndexHigh;
+			public readonly uint FileIndexLow;
+		}
+
+		[DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+		[return: MarshalAs(UnmanagedType.Bool)]
+		static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleFileInformation information);
+
+		[DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+		[return: MarshalAs(UnmanagedType.Bool)]
+		static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int informationClass, out FileIdInformation information, uint size);
+
+		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+		static extern SafeFileHandle CreateFileW(string path, uint access, FileShare share, IntPtr security, uint creation, uint flags, IntPtr template);
+
+		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+		static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint length, uint flags);
+
 		// A separate type lets telemetry count these refusals apart from malformed manifests.
 		sealed class MsiPackageHashMismatchException(string message) : Exception(message);
 
-		async Task<string?> VerifyMsiPackageAsync(Item item, FileStream packageLease, FileReference packageFile, DirectoryReference toolDir, IReadOnlyDictionary<string, string>? extractedMsiSha256, string? retainedSha256, CancellationToken cancellationToken)
+		// The package at its path is not a file Toolbox can lease as itself: reached through a link, or swapped while the lease opened.
+		// Telemetry counts it like other untrusted package content. A separate type lets an interrupted installation tell it apart from other refusals.
+		internal sealed class MsiPackageLeaseException(string message) : Exception(message);
+
+		// The message is shown to users unchanged. A separate type lets telemetry count packages that had no hash to check.
+		sealed class MsiPackageHashUnavailableException(string message = "Toolbox could not verify this MSI package against its download, so it did not run it. Install the tool again in Toolbox to download a verified copy.") : Exception(message);
+
+		// Every MSI run needs the hash of a verified download: from this extraction, or saved with the retained package.
+		internal static string GetExpectedMsiSha256(IReadOnlyDictionary<string, string>? extractedMsiSha256, string packageKey, string? retainedSha256)
 		{
-			ThrowIfMsiPackagePathHasLink(packageFile);
 			string? expectedSha256 = retainedSha256;
-			if (extractedMsiSha256 != null && !extractedMsiSha256.TryGetValue(Path.GetRelativePath(toolDir.FullName, packageFile.FullName), out expectedSha256))
+			if (extractedMsiSha256 != null && !extractedMsiSha256.TryGetValue(packageKey, out expectedSha256))
 			{
 				throw new MsiPackageHashMismatchException("The MSI package was not in the verified download. Toolbox did not run it.");
 			}
-			if (expectedSha256 == null)
-			{
-				_logger.LogInformation("Running MSI package {PackageFile} for {ToolId} without a hash check because Toolbox has no verified hash for it", packageFile.FullName, item.Id);
-				return null;
-			}
+			return expectedSha256 ?? throw new MsiPackageHashUnavailableException();
+		}
+
+		// The lease must come from OpenMsiPackageLease.
+		async Task<string> VerifyMsiPackageAsync(Item item, FileStream packageLease, FileReference packageFile, DirectoryReference toolDir, IReadOnlyDictionary<string, string>? extractedMsiSha256, string? retainedSha256, CancellationToken cancellationToken)
+		{
+			string expectedSha256 = GetExpectedMsiSha256(extractedMsiSha256, MsiPackageHashes.GetKey(toolDir.FullName, packageFile.FullName), retainedSha256);
 			string actualSha256 = Convert.ToHexString(await SHA256.HashDataAsync(packageLease, cancellationToken));
 			if (!String.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
 			{
@@ -757,6 +944,7 @@ namespace UnrealToolbox
 
 		async Task<ToolUninstallResult> UninstallManifestMsiAsync(Item item, CurrentToolDeploymentInfo current, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
+			ThrowIfRequestedByMcp(operationContext);
 			if (!_isWindows())
 			{
 				throw new PlatformNotSupportedException("MSI installer declarations require Windows.");
@@ -1033,6 +1221,15 @@ namespace UnrealToolbox
 
 		async Task<MsiProcessResult> RunMsiCommandWithSemaphoreHeldAsync(Item item, PendingToolDeploymentInfo running, ProcessStartInfo startInfo, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
+			// Every msiexec and install handoff start passes here. Nothing started, so a plain intent this operation recorded is cleared.
+			if (operationContext.RequestedByMcp)
+			{
+				if (item._state.MsiLifecycleIntent?.InstallHandoff == null && item._state.MsiLifecycleIntent?.ToolboxOperationId == null)
+				{
+					await ClearMsiLifecycleIntentAsync(item);
+				}
+				throw new McpInstallerRefusedException();
+			}
 			UpdateStateAndNotify(item, state => state with { Pending = running });
 			MsiLifecycleIntent? intent = GetItemStateSnapshot(item).MsiLifecycleIntent;
 			MsiProductResolution? preInstallResolution = intent is { Operation: MsiLifecycleOperation.Install or MsiLifecycleOperation.Update, DeclaredUpgradeCode: not null, InstallHandoff: null, ToolboxOperationId: null }

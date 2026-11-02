@@ -28,9 +28,11 @@ namespace UnrealToolbox
 				ExtractAsync = (_, _) => throw new InvalidOperationException("Setup must retry from the active package."),
 			};
 
+		sealed class ToolInUseException() : IOException("This tool is in use. Close it and retry.");
+
 		IDisposable AcquireToolMutation(string toolId)
 			=> ToolLaunchLease.TryAcquireMutation(LaunchDataDirectory, toolId)
-				?? throw new IOException("The tool is running. Close it and retry.");
+				?? throw new ToolInUseException();
 
 		sealed class PortableActivationWriteException(Exception inner) : IOException("The new deployment could not be saved. Retry the update.", inner);
 
@@ -48,7 +50,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task<ToolOperationResult> CompletePostInstallationAsync(Item item, ToolOperationResult result, CancellationToken cancellationToken)
+		async Task<ToolOperationResult> CompletePostInstallationAsync(Item item, ToolOperationResult result, ToolOperationContext operationContext, CancellationToken cancellationToken)
 		{
 			ItemState committed = GetItemStateSnapshot(item);
 			if (!committed.PostInstallPending || committed.Current is not { Dir: not null } current)
@@ -63,7 +65,7 @@ namespace UnrealToolbox
 				if (current.Config.PostInstallCommand is ToolCommand command)
 				{
 					int exitCode = await RunCommandAsync(item, command, current.Dir.FullName,
-						current.Config.RequiresElevation, current.Config.Hidden, cancellationToken);
+						current.Config.RequiresElevation, current.Config.Hidden, operationContext, cancellationToken);
 					result = result with { ExitCode = exitCode, InstallerProcessStarted = true };
 					if (exitCode != 0)
 					{
@@ -83,12 +85,17 @@ namespace UnrealToolbox
 			catch (Exception exception)
 			{
 				_logger.LogWarning(exception, "Unable to finish setup for {ToolId}", item.Id);
-				SetPostInstallationFailure(item, current, "The installed version is available, but setup needs a retry. " + exception.Message);
-				return result with { Success = false, ErrorKind = ClassifyErrorKind(exception), FailureStage = ToolboxTelemetryFailureStage.DeploymentApplication };
+				bool refused = IsExpectedRefusal(exception);
+				if (refused)
+				{
+					RememberRefusal(item, current.Id, exception);
+				}
+				SetPostInstallationFailure(item, current, "The installed version is available, but setup needs a retry. " + exception.Message, showLogLink: !refused);
+				return result with { Success = false, ErrorKind = ClassifyErrorKind(exception), FailureStage = ToolboxTelemetryFailureStage.DeploymentApplication, Refused = refused };
 			}
 		}
 
-		void SetPostInstallationFailure(Item item, CurrentToolDeploymentInfo current, string message)
+		void SetPostInstallationFailure(Item item, CurrentToolDeploymentInfo current, string message, bool showLogLink = true)
 		{
 			try
 			{
@@ -103,7 +110,7 @@ namespace UnrealToolbox
 			{
 				Current = current,
 				PostInstallPending = true,
-				Pending = new PendingToolDeploymentInfo(true, message, new ToolDeploymentInfo(current.Id, current.Version), ShowLogLink: true),
+				Pending = new PendingToolDeploymentInfo(true, message, new ToolDeploymentInfo(current.Id, current.Version), ShowLogLink: showLogLink),
 			});
 		}
 	}

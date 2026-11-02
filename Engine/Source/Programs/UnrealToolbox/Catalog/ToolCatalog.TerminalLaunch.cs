@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
@@ -20,7 +21,7 @@ namespace UnrealToolbox
 			return Path.GetFullPath(directory);
 		}
 
-		internal static DetachedLaunch CreateTerminalLaunch(ToolCommand command, string deploymentDirectory, string? selectedDirectory, IReadOnlyList<string> additionalArguments, string toolboxDirectory)
+		internal static DetachedLaunch CreateTerminalLaunch(ToolCommand command, string deploymentDirectory, string? selectedDirectory, IReadOnlyList<string> additionalArguments, string toolboxDirectory, bool requestedByMcp = false, ILogger? logger = null)
 		{
 			if (!OperatingSystem.IsWindows())
 			{
@@ -33,8 +34,10 @@ namespace UnrealToolbox
 			string directory = ResolveTerminalWorkingDirectory(command, deploymentDirectory, selectedDirectory);
 			string executable = ToolCommand.ResolveExistingExecutable(deploymentDirectory, directory, command.FileName)
 				?? throw new FileNotFoundException("The native executable could not be found. Check the tool installation.");
-			TerminalLaunchCommand launch = new TerminalLaunchCommand(executable, directory,
-				(command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments).ToArray());
+			string[] commandArguments = (command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments).ToArray();
+			// The helper starts the resolved executable, so the msiexec rule is applied to it here.
+			ThrowIfCommandRunsMsiexec(command.FileName, executable, commandArguments, requestedByMcp, logger: logger);
+			TerminalLaunchCommand launch = new TerminalLaunchCommand(executable, directory, commandArguments);
 			IReadOnlyList<string> arguments = launch.ToHelperArguments();
 			string helper = Path.Combine(toolboxDirectory, "cli", "UnrealToolbox.Cli.exe");
 			if (!Path.IsPathFullyQualified(helper) || !File.Exists(helper))

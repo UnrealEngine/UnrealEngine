@@ -41,7 +41,8 @@ namespace UnrealToolbox
 		bool RunToolProfile(Item item, ToolLaunchProfileId profileId)
 			=> RunToolProfile(item, profileId, false, null, out _);
 
-		bool RunToolProfile(Item item, ToolLaunchProfileId profileId, bool forceTerminal, string? workingDirectory, out string? error)
+		// An MCP request refuses every command that starts msiexec directly. Every origin refuses msiexec forms that run a package.
+		bool RunToolProfile(Item item, ToolLaunchProfileId profileId, bool forceTerminal, string? workingDirectory, out string? error, bool requestedByMcp = false)
 		{
 			error = "The tool or selected profile is no longer available, or an install/uninstall is in progress.";
 			using ToolboxSentry.Operation? operation = _sentry.StartOperation("tool.launch");
@@ -93,9 +94,11 @@ namespace UnrealToolbox
 						}
 						ToolCommand command = context.ExternalExecutablePath == null ? profile.Command
 							: ResolveExternalLaunchCommand(context, profile.Command, useTerminal, workingDirectory);
+						// The declared command is checked before either branch, and each branch checks its resolved executable again.
+						ThrowIfCommandRunsMsiexec(command.FileName, null, (command.Arguments ?? Enumerable.Empty<string>()).Concat(additionalArguments), requestedByMcp, GetMsiexecRefusalMessage(context.ToolId), _logger);
 						if (useTerminal)
 						{
-							DetachedLaunch terminal = CreateTerminalLaunch(command, context.ApplicationDirectory.FullName, workingDirectory, additionalArguments, AppContext.BaseDirectory);
+							DetachedLaunch terminal = CreateTerminalLaunch(command, context.ApplicationDirectory.FullName, workingDirectory, additionalArguments, AppContext.BaseDirectory, requestedByMcp, _logger);
 							if (context.ExternalExecutablePath == null && !context.ToolId.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
 							{
 								LaunchLeasedContext(context, new CapturedLaunch(terminal.Executable, terminal.Arguments, terminal.WorkingDirectory)
@@ -111,13 +114,13 @@ namespace UnrealToolbox
 						}
 						else
 						{
-							LaunchContextCommand(context, command, additionalArguments);
+							LaunchContextCommand(context, command, additionalArguments, requestedByMcp);
 						}
 						handoff?.SetOutcome(useTerminal ? "terminal_handoff_accepted" : "success");
 					}
 					catch (Exception ex)
 					{
-						handoff?.Fail(ex, capture: false);
+						FailSentryOperation(handoff, ex);
 						throw;
 					}
 				}
@@ -128,11 +131,13 @@ namespace UnrealToolbox
 			}
 			catch (Exception ex)
 			{
-				operation?.Fail(ex, capture: false);
+				// A refusal explains itself through its message and stays out of Sentry.
+				bool refused = IsExpectedRefusal(ex);
+				FailSentryOperation(operation, ex);
 				CaptureOperationFailure(ex, "tool.launch");
 				error = ex is ProcessStartException ? "The terminal helper could not start. Check the Toolbox installation and command-line length." : ex.Message;
 				_logger.LogWarning(ex, "Failed to launch tool {ToolId} profile: {Message}", item.Id, ex.Message);
-				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.ProcessFailed);
+				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), refused ? ClassifyErrorKind(ex) : ToolboxTelemetryErrorKind.ProcessFailed, refused);
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 				return false;
 			}

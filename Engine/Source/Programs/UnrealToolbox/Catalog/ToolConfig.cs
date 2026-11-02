@@ -2,7 +2,9 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.Versioning;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Win32;
@@ -473,6 +475,189 @@ namespace UnrealToolbox
 		/// </summary>
 		public static string ResolveExecutablePath(string workingDir, string effectiveWorkingDir, string fileName)
 			=> ResolveExistingExecutable(workingDir, effectiveWorkingDir, fileName) ?? fileName;
+
+		/// <summary>
+		/// Whether a file name or resolved path names Windows Installer (msiexec), with either path separator, surrounding quotes and any case.
+		/// Only msiexec started directly is recognized. A wrapper such as cmd /c msiexec is the tool author's responsibility.
+		/// </summary>
+		public static bool IsWindowsInstallerExecutable(string? path)
+		{
+			if (String.IsNullOrWhiteSpace(path))
+			{
+				return false;
+			}
+			// Windows ignores trailing periods and spaces in file names.
+			string name = path.Trim().Trim('"', '\'').Split('/', '\\')[^1].TrimEnd('.', ' ');
+			return String.Equals(name, "msiexec", StringComparison.OrdinalIgnoreCase) || String.Equals(name, "msiexec.exe", StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// Whether msiexec started directly does anything other than uninstall a product by its braced product code. Outside MCP, that uninstall
+		/// is the only msiexec form Toolbox starts from a command, because a package must use the manifest's installer declaration, which Toolbox
+		/// verifies first. Only msiexec started directly is recognized, so a wrapper such as cmd /c msiexec is not checked.
+		/// </summary>
+		public static bool RunsWindowsInstallerPackage(string? fileName, IEnumerable<string?>? arguments)
+			=> IsWindowsInstallerExecutable(fileName) && !IsProductCodeUninstall(arguments, out _);
+
+		/// <summary>
+		/// Whether msiexec arguments only uninstall a product by its braced product code. See the overload that reports the first argument that breaks the rule.
+		/// </summary>
+		public static bool IsProductCodeUninstall(IEnumerable<string?>? arguments)
+			=> IsProductCodeUninstall(arguments, out _);
+
+		/// <summary>
+		/// Whether msiexec arguments only uninstall a product by its braced product code: exactly one /x or /uninstall followed by the code, either as
+		/// the next argument or joined to the option, plus optional quiet, restart and logging options and a few properties that only affect how the
+		/// uninstall runs. Each argument is one msiexec token. .NET quotes arguments with C runtime rules and msiexec parses the command line again,
+		/// so a quote or space inside an argument could split it into another option. Quotes are refused everywhere, and spaces everywhere except in
+		/// the log file path.
+		/// </summary>
+		/// <param name="arguments">The expanded arguments, as Toolbox passes them.</param>
+		/// <param name="disallowedArgument">The first argument that breaks the rule, or null when none does but no uninstall by product code was given.</param>
+		public static bool IsProductCodeUninstall(IEnumerable<string?>? arguments, out string? disallowedArgument)
+		{
+			string?[] tokens = (arguments ?? Enumerable.Empty<string?>()).ToArray();
+			bool uninstall = false;
+			for (int index = 0; index < tokens.Length; index++)
+			{
+				string? token = tokens[index];
+				if (!IsPlainMsiexecToken(token) || NamesWindowsInstallerPackage(token))
+				{
+					disallowedArgument = token ?? String.Empty;
+					return false;
+				}
+				if (token[0] is '/' or '-')
+				{
+					string option = token[1..].ToUpperInvariant();
+					if (option.Length == 0)
+					{
+						disallowedArgument = token;
+						return false;
+					}
+					bool separateCode = option is "X" or "UNINSTALL";
+					string? productCode = separateCode ? (index + 1 < tokens.Length ? tokens[++index] : null)
+						: option.StartsWith('X') ? token[2..]
+						: option.StartsWith("UNINSTALL", StringComparison.Ordinal) ? token[10..]
+						: null;
+					if (separateCode || productCode != null)
+					{
+						// Exactly one uninstall, by a braced product code. msiexec reads an unbraced value as a package path.
+						if (uninstall || !IsPlainMsiexecToken(productCode) || !Guid.TryParseExact(productCode, "B", out _))
+						{
+							disallowedArgument = uninstall || productCode == null ? token : productCode;
+							return false;
+						}
+						uninstall = true;
+						continue;
+					}
+					if (IsQuietOrRestartOption(option))
+					{
+						continue;
+					}
+					if (option == "LOG" || (option[0] == 'L' && option.Skip(1).All(flag => "IWEAROUMCPVX+!*".Contains(flag, StringComparison.Ordinal))))
+					{
+						// The log file path may contain spaces, but not quotes or control characters, and it cannot be an option or a package.
+						string? logFile = index + 1 < tokens.Length ? tokens[++index] : null;
+						if (String.IsNullOrEmpty(logFile) || logFile[0] is '/' or '-' || logFile.Any(character => character == '"' || Char.IsControl(character))
+							|| NamesWindowsInstallerPackage(logFile))
+						{
+							disallowedArgument = logFile ?? token;
+							return false;
+						}
+						continue;
+					}
+					// Repair and reinstall by product code are refused too. They can read from the product's source list rather than the cached package.
+					disallowedArgument = token;
+					return false;
+				}
+				int equals = token.IndexOf('=', StringComparison.Ordinal);
+				string name = equals < 0 ? String.Empty : token[..equals];
+				// Values are plain words, numbers and comma-separated feature lists, so a value cannot carry a path or an option such as /iC:\p.bin.
+				if (!s_allowedUninstallProperties.Contains(name) || !Char.IsAsciiLetter(name[0]) || !name.All(character => Char.IsAsciiLetterOrDigit(character) || character is '_' or '.')
+					|| !token[(equals + 1)..].All(character => Char.IsAsciiLetterOrDigit(character) || character is '_' or '.' or ','))
+				{
+					disallowedArgument = token;
+					return false;
+				}
+			}
+			disallowedArgument = null;
+			return uninstall;
+		}
+
+		/// <summary>
+		/// Describes why the msiexec rule refused a command, for the user, naming the argument that broke it. The argument comes from a manifest and
+		/// can name a user path. The text reaches the Toolbox UI, the local log, and MCP clients through the pending message, never telemetry or
+		/// Sentry. Agents already see manifest-controlled descriptions, so the argument is shown there too, but it is cleaned and cut to a bounded
+		/// length first (see <see cref="SanitizeRefusedArgument"/>).
+		/// </summary>
+		public static string DescribeWindowsInstallerRefusal(string? disallowedArgument)
+			=> disallowedArgument != null
+				? $"uses '{SanitizeRefusedArgument(disallowedArgument)}', which Toolbox doesn't allow with msiexec"
+				: "starts msiexec without removing a product by its braced product code";
+
+		const int MaxRefusedArgumentLength = 80;
+
+		/// <summary>
+		/// Cleans an argument from a manifest before it is shown or logged. Control and format characters (line breaks, tabs, bidirectional overrides)
+		/// and line or paragraph separators become spaces, so the argument cannot add lines to, or reorder, a dialog, log or message. Text longer than
+		/// <paramref name="maxLength"/> UTF-16 characters is cut and ends with an ellipsis. The cut falls between whole characters, because JSON
+		/// writers reject half a surrogate pair and the pending message is serialized for MCP clients.
+		/// </summary>
+		public static string SanitizeRefusedArgument(string argument, int maxLength = MaxRefusedArgumentLength)
+		{
+			StringBuilder text = new StringBuilder();
+			foreach (Rune rune in argument.EnumerateRunes())
+			{
+				if (text.Length + rune.Utf16SequenceLength > maxLength)
+				{
+					return text.Append('\u2026').ToString();
+				}
+				text.Append(Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+					? " " : rune.ToString());
+			}
+			return text.ToString();
+		}
+
+		// Only properties that change how the uninstall restarts, prompts or which features it removes. Every other property is refused, because
+		// some apply transforms or patches, change the product's source list, or turn the uninstall into an install, repair or advertisement.
+		static readonly HashSet<string> s_allowedUninstallProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+		{
+			"REBOOT", "REBOOTPROMPT", "MSIRESTARTMANAGERCONTROL", "MSIDISABLERMRESTART", "MSIRMSHUTDOWN", "ALLUSERS", "REMOVE",
+		};
+
+		// An option, product code or property is a single token with no quotes or whitespace, so msiexec cannot split it into more tokens.
+		static bool IsPlainMsiexecToken([NotNullWhen(true)] string? token)
+			=> !String.IsNullOrEmpty(token) && !token.Any(character => character == '"' || Char.IsWhiteSpace(character) || Char.IsControl(character));
+
+		static bool IsQuietOrRestartOption(string option)
+		{
+			if (option is "QUIET" or "PASSIVE" or "NORESTART" or "FORCERESTART" or "PROMPTRESTART")
+			{
+				return true;
+			}
+			if (option[0] != 'Q')
+			{
+				return false;
+			}
+			// /q with an optional UI level and + or -. Only the basic UI can also hide its cancel button with !.
+			string level = option[1..];
+			if (level.StartsWith('B') && level.EndsWith('!'))
+			{
+				level = level[..^1];
+			}
+			if (level.EndsWith('+') || level.EndsWith('-'))
+			{
+				level = level[..^1];
+			}
+			return level is "" or "N" or "B" or "R" or "F";
+		}
+
+		// Windows ignores trailing periods and spaces in file names.
+		static bool NamesWindowsInstallerPackage(string value)
+		{
+			string name = value.TrimEnd('.', ' ');
+			return name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".msp", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mst", StringComparison.OrdinalIgnoreCase);
+		}
 
 		internal static string ResolveExecutablePath(string workingDir, string effectiveWorkingDir, string fileName, PathEnvironmentReader pathEnvironmentReader, AppPathValueReader appPathValueReader)
 			=> ResolveExistingExecutable(workingDir, effectiveWorkingDir, fileName, pathEnvironmentReader, appPathValueReader) ?? fileName;

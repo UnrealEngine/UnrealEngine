@@ -11,16 +11,17 @@ namespace UnrealToolbox
 
 	partial class ToolCatalog
 	{
+		// Repair reruns the retained package, so it needs the hash Toolbox saved when it verified that package.
 		static bool CanRepairMsi(ItemState state)
 			=> state.Current != null && state.IsManifestMsi && state.HasValidManifestMsiPolicy
-				&& !state.CurrentMsiRequiresToolbox
+				&& !state.CurrentMsiRequiresToolbox && state.CurrentMsiPackageSha256 != null
 				&& state.CurrentMsiProductCode != null && state.CurrentMsiInstallContext != null
 				&& (state.Current.Config.Installer?.InstallHandoff == null || state.Current.Config.Installer.NativeRepair)
 				&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
 				&& state.SaveRecovery == null && state.Pending is not { Failed: false }
 				&& !IsMsiLifecycleBlocked(state);
 
-		void QueueMsiRepair(Item item)
+		void QueueMsiRepair(Item item, bool requestedByMcp = false)
 		{
 			lock (_workerThreadLockObject)
 			{
@@ -33,7 +34,7 @@ namespace UnrealToolbox
 				bool customRoot = !ManagedToolStorage.IsSamePath(item._state.ManagedToolsRoot ?? _toolsDir.FullName, _toolsDir.FullName);
 				item._deploymentTask = new DeploymentTask(deployment,
 					CreateManagedActivity(item, deployment, ToolActivityKind.Repair, ToolActivityOrigin.User,
-						token => RepairMsiAsync(item, current, deployment, token)), item._deploymentTask, customRoot);
+						token => RepairMsiAsync(item, current, deployment, requestedByMcp, token)), item._deploymentTask, customRoot);
 				UpdateStateAndNotify(item, state => state with
 				{
 					Pending = new PendingToolDeploymentInfo(false, "Waiting to repair...", deployment),
@@ -42,7 +43,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task RepairMsiAsync(Item item, CurrentToolDeploymentInfo expectedCurrent, MsiRepairDeploymentInfo deployment, CancellationToken cancellationToken)
+		async Task RepairMsiAsync(Item item, CurrentToolDeploymentInfo expectedCurrent, MsiRepairDeploymentInfo deployment, bool requestedByMcp, CancellationToken cancellationToken)
 		{
 			bool semaphoreHeld = false;
 			ItemState previousState = GetItemStateSnapshot(item);
@@ -84,10 +85,14 @@ namespace UnrealToolbox
 				}
 
 				// Keep the validated package read-only for the native operation. Repair never extracts Latest.
-				using FileStream packageLease = new FileStream(declaration.PackageFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
-				await VerifyMsiPackageAsync(item, packageLease, declaration.PackageFile, toolDir, null, state.CurrentMsiPackageSha256, cancellationToken);
+				if (state.CurrentMsiPackageSha256 == null)
+				{
+					throw new MsiPackageHashUnavailableException("Toolbox has no verified hash for this installation's MSI package, so it cannot run Repair. Remove the tool and install it again to enable Repair.");
+				}
+				using MsiPackageLease packageLease = OpenMsiPackageLease(declaration.PackageFile);
+				await VerifyMsiPackageAsync(item, packageLease.Stream, declaration.PackageFile, toolDir, null, state.CurrentMsiPackageSha256, cancellationToken);
 				if (declaration.ProductCode != state.CurrentMsiProductCode || declaration.UpgradeCode != state.CurrentMsiUpgradeCode
-					|| !_msiPackageIdentityReader(declaration.PackageFile, out MsiPackageIdentityInfo? identity) || identity == null
+					|| !_msiPackageIdentityReader(packageLease.PackageFile, out MsiPackageIdentityInfo? identity) || identity == null
 					|| identity.ProductCode != state.CurrentMsiProductCode || identity.UpgradeCode != state.CurrentMsiUpgradeCode
 					|| (declaration.Config.InstalledVersion?.WindowsMsiProductVersion == true
 						&& (!MsiProductVersion.IsValid(identity.ProductVersion) || identity.ProductVersion != expectedCurrent.Version))
@@ -106,9 +111,9 @@ namespace UnrealToolbox
 					expectedCurrent.Id, expectedCurrent.Version, declaration.ProductCode, declaration.ProductCode,
 					declaration.UpgradeCode, state.CurrentMsiInstallContext, state.CurrentMsiUserSid, ExpectedPackageCode: packageCode,
 					ExpectedPackageSha256: state.CurrentMsiPackageSha256);
-				ToolOperationContext context = new ToolOperationContext();
+				ToolOperationContext context = new ToolOperationContext { RequestedByMcp = requestedByMcp };
 				ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName,
-					new[] { "/favums", declaration.PackageFile.FullName, "/norestart" }, state.CurrentMsiRequiresElevation, declaration.Config.Hidden);
+					new[] { "/favums", packageLease.PackageFile.FullName, "/norestart" }, state.CurrentMsiRequiresElevation, declaration.Config.Hidden);
 				await PersistMsiLifecycleIntentAsync(item, intent);
 				MsiProcessResult result = await RunMsiCommandWithSemaphoreHeldAsync(item,
 					new PendingToolDeploymentInfo(false, "Repairing installed version...", deployment), startInfo, context, cancellationToken);

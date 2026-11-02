@@ -150,7 +150,7 @@ namespace UnrealToolbox
 								_logger.LogWarning(exception, "Deferred update of tool {ToolId} could not wait for application exit", item.Id);
 								return;
 							}
-							await UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedRoot, customRoot, null, cancellationToken);
+							await UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedRoot, customRoot, null, requestedByMcp: false, cancellationToken);
 							// Validation can return before replacing the wait state. Preserve later MSI recovery states.
 							UpdateStateAndNotify(item, current => ReferenceEquals(current.Pending, waitingForExit)
 								? current with { Pending = waitingForExit with { Failed = true, Message = current.LifecycleError ?? "The update could not start. Check Toolbox and retry." } }

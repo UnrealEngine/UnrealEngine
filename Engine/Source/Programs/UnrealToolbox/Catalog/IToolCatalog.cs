@@ -41,6 +41,11 @@ namespace UnrealToolbox
 		Task<ToolCatalogRefreshResult> RequestUpdateAsync(CancellationToken cancellationToken);
 
 		/// <summary>
+		/// Requests a source check for an MCP client and waits for its result. That pass does not start automatic updates.
+		/// </summary>
+		Task<ToolCatalogRefreshResult> RequestUpdateFromMcpAsync(CancellationToken cancellationToken) => RequestUpdateAsync(cancellationToken);
+
+		/// <summary>
 		/// Current user-safe source recovery guidance, or null when none is available.
 		/// </summary>
 		string? RefreshError => null;

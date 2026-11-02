@@ -12,4 +12,15 @@ namespace UnrealToolbox
 		{
 		}
 	}
+
+	/// <summary>
+	/// A download that did not match the hash its source published, such as a GitHub asset digest or a Horde content tree.
+	/// The message is shown to users unchanged. Keep diagnostics in the log or the inner exception.
+	/// </summary>
+	sealed class DownloadVerificationException : Exception
+	{
+		public DownloadVerificationException(string message, Exception? innerException = null) : base(message, innerException)
+		{
+		}
+	}
 }

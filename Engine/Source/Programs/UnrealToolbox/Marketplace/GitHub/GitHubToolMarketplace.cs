@@ -346,16 +346,16 @@ namespace UnrealToolbox
 			ToolDeploymentId deploymentId = SynthesizeDeploymentId(toolEntry.Repo, release.TagName);
 
 			// Capture values for the closure
-			int capturedAssetId = matchedAsset.Id;
+			GitHubReleaseAsset capturedAsset = matchedAsset;
 			string? capturedServerUrl = entry.ServerUrl;
 			string capturedToken = token;
 
 			MarketplaceToolDeployment deployment = new MarketplaceToolDeployment(deploymentId, release.TagName)
 			{
-				ExtractAsync = async (DirectoryInfo targetDir, CancellationToken ct) =>
-				{
-					await DownloadAndExtractAssetAsync(capturedServerUrl, capturedToken, toolOwner, toolRepo, capturedAssetId, targetDir, ct);
-				}
+				ExtractAsync = (DirectoryInfo targetDir, CancellationToken ct) =>
+					DownloadAndExtractAssetAsync(capturedServerUrl, capturedToken, toolOwner, toolRepo, capturedAsset, targetDir, ct),
+				ExtractWithMsiHashesAsync = (DirectoryInfo targetDir, CancellationToken ct) =>
+					DownloadAndExtractAssetAsync(capturedServerUrl, capturedToken, toolOwner, toolRepo, capturedAsset, targetDir, ct),
 			};
 
 			return new MarketplaceTool(toolId, toolEntry.Name, toolEntry.Description, toolEntry.MsiProductId, deployment, source, IconData: iconData);
@@ -464,17 +464,61 @@ namespace UnrealToolbox
 			return new ToolDeploymentId(new BinaryId(hash.AsSpan(0, BinaryId.NumBytes)));
 		}
 
-		static async Task DownloadAndExtractAssetAsync(string? serverUrl, string token, string owner, string repo, int assetId, DirectoryInfo targetDir, CancellationToken cancellationToken)
+		/// <summary>
+		/// Gets the SHA-256 that GitHub published for a release asset as "sha256:&lt;hex&gt;", or null when it published none.
+		/// A digest in another algorithm counts as none. A malformed SHA-256 digest is refused.
+		/// </summary>
+		internal static byte[]? ParseSha256Digest(string? digest)
 		{
+			const string Prefix = "sha256:";
+			if (String.IsNullOrEmpty(digest) || !digest.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+			{
+				return null;
+			}
+			string hex = digest.Substring(Prefix.Length);
+			if (hex.Length != SHA256.HashSizeInBytes * 2 || !hex.All(Uri.IsHexDigit))
+			{
+				throw new DownloadVerificationException("GitHub published a malformed SHA-256 digest for this release download, so Toolbox did not install it. Ask the tool maintainer to check the release.");
+			}
+			return Convert.FromHexString(hex);
+		}
+
+		async Task<IReadOnlyDictionary<string, string>> DownloadAndExtractAssetAsync(string? serverUrl, string token, string owner, string repo, GitHubReleaseAsset asset, DirectoryInfo targetDir, CancellationToken cancellationToken)
+		{
+			byte[]? expectedSha256 = ParseSha256Digest(asset.Digest);
 			string tempFile = Path.Combine(Path.GetTempPath(), $"toolbox-gh-{Guid.NewGuid():N}.zip");
 			try
 			{
-				using (GitHubApiClient client = new GitHubApiClient(serverUrl, token))
+				using (GitHubApiClient client = _clientFactory(serverUrl, token))
 				{
-					await client.DownloadReleaseAssetAsync(owner, repo, assetId, tempFile, cancellationToken);
+					await client.DownloadReleaseAssetAsync(owner, repo, asset.Id, tempFile, cancellationToken);
 				}
 
-				await ZipFile.ExtractToDirectoryAsync(tempFile, targetDir.FullName, overwriteFiles: true, cancellationToken);
+				// Hold the download with read-only sharing while it is checked and extracted, so the checked bytes are the extracted bytes.
+				await using (FileStream download = new FileStream(tempFile, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true))
+				{
+					if (expectedSha256 != null)
+					{
+						byte[] actualSha256 = await SHA256.HashDataAsync(download, cancellationToken);
+						if (!actualSha256.AsSpan().SequenceEqual(expectedSha256))
+						{
+							_logger.LogWarning("GitHub release asset {AssetName} in {Owner}/{Repo} has SHA-256 {ActualSha256}, but GitHub published {ExpectedSha256}", asset.Name, owner, repo, Convert.ToHexString(actualSha256), Convert.ToHexString(expectedSha256));
+							throw new DownloadVerificationException("The download does not match the SHA-256 digest GitHub published for this release, so Toolbox did not install it. Retry, and if it fails again, ask the tool maintainer to check the release.");
+						}
+						download.Position = 0;
+					}
+
+					await ZipFile.ExtractToDirectoryAsync(download, targetDir.FullName, overwriteFiles: true, cancellationToken);
+
+					// Hash the MSI packages from the held download, not the extracted copies, which another process could replace before they are read.
+					download.Position = 0;
+					IReadOnlyDictionary<string, string> msiSha256 = await MsiPackageHashes.ComputeFromArchiveAsync(download, targetDir, cancellationToken);
+					if (expectedSha256 == null && msiSha256.Count > 0)
+					{
+						_logger.LogInformation("MSI hash recorded from the download (no GitHub digest) for release asset {AssetName} in {Owner}/{Repo}", asset.Name, owner, repo);
+					}
+					return msiSha256;
+				}
 			}
 			finally
 			{

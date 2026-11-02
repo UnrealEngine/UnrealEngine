@@ -366,7 +366,8 @@ namespace UnrealToolbox.Tests
 			MsiProductVersionReader? msiProductVersionReader = null,
 			ManagedToolRootProbe? managedToolRootProbe = null,
 			ManagedToolPathProbe? managedToolPathProbe = null,
-			IToolboxTelemetry? telemetry = null, ToolboxSentry? sentry = null, IProcessRunner? processRunner = null, ILogger<ToolCatalog>? logger = null)
+			IToolboxTelemetry? telemetry = null, ToolboxSentry? sentry = null, IProcessRunner? processRunner = null, ILogger<ToolCatalog>? logger = null,
+			ToolProcessIdProbe? toolProcessIdProbe = null)
 		{
 			IToolboxTelemetry telemetrySink = telemetry ?? new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetrySink.SessionId, "unknown", "unknown");
@@ -391,7 +392,7 @@ namespace UnrealToolbox.Tests
 				isWindows: isWindows,
 				msiExecutablePath: msiExecutablePath,
 				managedToolRootProbe: managedToolRootProbe,
-				managedToolPathProbe: managedToolPathProbe, sentry: sentry, processRunner: processRunner, toolProcessIdProbe: _ => null);
+				managedToolPathProbe: managedToolPathProbe, sentry: sentry, processRunner: processRunner, toolProcessIdProbe: toolProcessIdProbe ?? (_ => null));
 		}
 
 		ToolCatalog CreateCatalogWithManagedToolProbes(ManagedToolRootProbe rootProbe, ManagedToolPathProbe pathProbe, DirectoryReference? toolsDir = null)
@@ -8182,6 +8183,7 @@ namespace UnrealToolbox.Tests
 				DependencyIds: deps);
 		}
 
+		// Like every production source, the extraction also reports each MSI's hash so the catalog can check it before msiexec runs.
 		static MarketplaceToolDeployment MakeMarketplaceDeployment(string id = "000000000000000000000002", string version = "1.0", Action<DirectoryInfo>? extract = null)
 			=> new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse(id)), version)
 			{
@@ -8189,6 +8191,11 @@ namespace UnrealToolbox.Tests
 				{
 					extract?.Invoke(directory);
 					return Task.CompletedTask;
+				},
+				ExtractWithMsiHashesAsync = (directory, cancellationToken) =>
+				{
+					extract?.Invoke(directory);
+					return MsiPackageHashes.ComputeAsync(directory, cancellationToken);
 				},
 			};
 
@@ -9519,6 +9526,7 @@ namespace UnrealToolbox.Tests
 					null!,
 					false,
 					null!,
+					false,
 					CancellationToken.None
 				})!;
 				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9541,6 +9549,7 @@ namespace UnrealToolbox.Tests
 					null!,
 					false,
 					null!,
+					false,
 					CancellationToken.None
 				})!;
 				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9585,6 +9594,7 @@ namespace UnrealToolbox.Tests
 					null!,
 					false,
 					null!,
+					false,
 					CancellationToken.None
 				})!;
 				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9607,6 +9617,7 @@ namespace UnrealToolbox.Tests
 					null!,
 					false,
 					null!,
+					false,
 					CancellationToken.None
 				})!;
 				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9644,6 +9655,7 @@ namespace UnrealToolbox.Tests
 				null!,
 				false,
 				null!,
+				false,
 				CancellationToken.None
 			})!;
 			await updateTask;
@@ -9675,6 +9687,7 @@ namespace UnrealToolbox.Tests
 					null!,
 					false,
 					null!,
+					false,
 					CancellationToken.None
 				})!;
 
@@ -10125,6 +10138,7 @@ namespace UnrealToolbox.Tests
 				null!,
 				false,
 				null!,
+				false,
 				CancellationToken.None
 			})!;
 			await update.WaitAsync(TimeSpan.FromSeconds(30));
@@ -10590,7 +10604,7 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			MethodInfo runCommandMethod = typeof(ToolCatalog).GetMethod("RunCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { item, command, packageDir, false, true, CancellationToken.None })!;
+			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { item, command, packageDir, false, true, null!, CancellationToken.None })!;
 			int exitCode = await runTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 			Assert.Equal(0, exitCode);
@@ -10611,7 +10625,7 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			MethodInfo runCommandMethod = typeof(ToolCatalog).GetMethod("RunCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { item, command, _tempRoot.FullName, false, hidden, CancellationToken.None })!;
+			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { item, command, _tempRoot.FullName, false, hidden, null!, CancellationToken.None })!;
 
 			Assert.Equal(0, await runTask);
 			CapturedLaunch launch = Assert.IsType<CapturedLaunch>(processRunner.AwaitableLaunch);
@@ -11360,7 +11374,7 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			MethodInfo runCommandMethod = typeof(ToolCatalog).GetMethod("RunCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { item, command, packageDir, false, true, CancellationToken.None })!;
+			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { item, command, packageDir, false, true, null!, CancellationToken.None })!;
 			int exitCode = await runTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 			Assert.Equal(0, exitCode);
@@ -11391,6 +11405,7 @@ namespace UnrealToolbox.Tests
 				_tempRoot.FullName,
 				false,
 				true,
+				null!,
 				CancellationToken.None
 			})!;
 

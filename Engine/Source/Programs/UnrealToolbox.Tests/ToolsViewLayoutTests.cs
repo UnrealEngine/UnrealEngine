@@ -51,7 +51,7 @@ namespace UnrealToolbox.Tests
 				window = ShowWindow(toolsView);
 				Button button = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
 					candidate => candidate.Classes.Contains("InstallActionButton") && candidate.IsEffectivelyVisible);
-				Assert.Equal("Install tool", AutomationProperties.GetName(button));
+				Assert.Equal("Install " + toolItem.Name, AutomationProperties.GetName(button));
 				Assert.Equal("Install", ToolTip.GetTip(button));
 				Assert.True(button.IsEnabled);
 				ContentControl iconHost = Assert.IsType<ContentControl>(button.Content);
@@ -673,8 +673,8 @@ namespace UnrealToolbox.Tests
 				AssertCardHoverBrightens(gridWindow, gridCard);
 				Button listOverflowButton = Assert.Single(listCard.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("OverflowButton"));
 				Button gridOverflowButton = Assert.Single(gridCard.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("OverflowButton"));
-				Assert.Equal("Manage tool", AutomationProperties.GetName(listOverflowButton));
-				Assert.Equal("Manage tool", AutomationProperties.GetName(gridOverflowButton));
+				Assert.Equal("Manage " + listItem.Name, AutomationProperties.GetName(listOverflowButton));
+				Assert.Equal("Manage " + gridItem.Name, AutomationProperties.GetName(gridOverflowButton));
 				MenuFlyout[] menus =
 				[
 					Assert.IsType<MenuFlyout>(listOverflowButton.Flyout),
@@ -1461,11 +1461,11 @@ namespace UnrealToolbox.Tests
 				Assert.False(toolItem.ShowRun);
 				Assert.True(toolItem.ShowPlay);
 				Button play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+					button => button.IsEffectivelyVisible && HasRowActionName(button, "Run"));
 				Assert.Equal("Choose a profile", ToolTip.GetTip(play));
 				Tap(window, play);
 				Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+					button => button.IsEffectivelyVisible && HasRowActionName(button, "Manage"));
 				MenuFlyout menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
 				Assert.True(menu.IsOpen);
 				MenuItem[] choices = menu.Items.OfType<MenuItem>().Where(choice => choice.ToggleType == MenuItemToggleType.Radio).ToArray();
@@ -1489,7 +1489,7 @@ namespace UnrealToolbox.Tests
 				viewModel.IsGridView = !gridView;
 				window.UpdateLayout();
 				overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+					button => button.IsEffectivelyVisible && HasRowActionName(button, "Manage"));
 				Tap(window, overflow);
 				menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
 				choices = menu.Items.OfType<MenuItem>().Where(choice => choice.ToggleType == MenuItemToggleType.Radio).ToArray();
@@ -1508,7 +1508,7 @@ namespace UnrealToolbox.Tests
 				Assert.Equal(item.AvailableProfiles[0].Id, item.SelectedProfile?.Id);
 				Assert.Equal("Run First profile", Assert.Single(restoredViewModel.FilteredItems).PlayTooltip);
 				play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+					button => button.IsEffectivelyVisible && HasRowActionName(button, "Run"));
 				Tap(window, play);
 				Assert.Equal(1, item.RunCalls);
 				Assert.Equal(1, item.RunProfileCalls);
@@ -1574,7 +1574,7 @@ namespace UnrealToolbox.Tests
 				else
 				{
 					Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-						button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+						button => button.IsEffectivelyVisible && HasRowActionName(button, "Manage"));
 					menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
 					menu.ShowAt(overflow);
 				}
@@ -1655,7 +1655,7 @@ namespace UnrealToolbox.Tests
 					else
 					{
 						Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-							button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+							button => button.IsEffectivelyVisible && HasRowActionName(button, "Manage"));
 						menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
 						menu.ShowAt(overflow);
 					}
@@ -1671,7 +1671,7 @@ namespace UnrealToolbox.Tests
 					menu.Hide();
 
 					Button play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-						button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+						button => button.IsEffectivelyVisible && HasRowActionName(button, "Run"));
 					Tap(window, play);
 					Assert.Equal(1, item.RunCalls);
 					Assert.Equal(profile.Id, item.LastRunProfileId);
@@ -1730,10 +1730,10 @@ namespace UnrealToolbox.Tests
 				window = ShowWindow(toolsView);
 				Assert.False(Assert.Single(viewModel.FilteredItems).ShowRun);
 				Button play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+					button => button.IsEffectivelyVisible && HasRowActionName(button, "Run"));
 				Tap(window, play);
 				Button overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+					button => button.IsEffectivelyVisible && HasRowActionName(button, "Manage"));
 				MenuFlyout menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
 				Assert.True(menu.IsOpen);
 				MenuItem choice = Assert.Single(menu.Items.OfType<MenuItem>(), menuItem => menuItem.ToggleType == MenuItemToggleType.Radio);
@@ -1747,10 +1747,10 @@ namespace UnrealToolbox.Tests
 				item.RaiseChanged();
 				window.UpdateLayout();
 				play = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+					button => button.IsEffectivelyVisible && HasRowActionName(button, "Run"));
 				Tap(window, play);
 				overflow = Assert.Single(toolsView.GetVisualDescendants().OfType<Button>(),
-					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Manage tool");
+					button => button.IsEffectivelyVisible && HasRowActionName(button, "Manage"));
 				menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
 				Assert.True(menu.IsOpen);
 				Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), menuItem => menuItem.ToggleType == MenuItemToggleType.Radio);
@@ -1767,7 +1767,7 @@ namespace UnrealToolbox.Tests
 				Assert.True(Assert.Single(viewModel.FilteredItems).ShowOpenFolder);
 				Assert.False(Assert.Single(viewModel.FilteredItems).ShowPlay);
 				Assert.DoesNotContain(toolsView.GetVisualDescendants().OfType<Button>(),
-					button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Run tool");
+					button => button.IsEffectivelyVisible && HasRowActionName(button, "Run"));
 				Assert.True(item.HasSavedProfileSelection);
 			}
 			finally
@@ -1777,6 +1777,42 @@ namespace UnrealToolbox.Tests
 				{
 					Directory.Delete(settingsDirectory, recursive: true);
 				}
+			}
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RowActionNamesSayWhichToolTheyActOn(bool gridView)
+		{
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000102")), "2.0", new DirectoryReference(Path.GetTempPath()),
+				new ToolConfig { RunCommand = new ToolCommand { FileName = "layout-tool.exe" } });
+			using ToolsWindowItemViewModel sprocket = new ToolsWindowItemViewModel(
+				new LayoutToolCatalogItem { Id = new ToolId("layout-sprocket"), Name = "Sprocket", Description = "Tool card description.", Current = current }, new LayoutToolCatalog());
+			using ToolsWindowItemViewModel gizmo = new ToolsWindowItemViewModel(
+				new LayoutToolCatalogItem { Id = new ToolId("layout-gizmo"), Name = "Gizmo", Description = "Tool card description.", Current = current }, new LayoutToolCatalog());
+			using ToolsView toolsView = new ToolsView();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = gridView };
+			viewModel.FilteredItems.Add(sprocket);
+			viewModel.FilteredItems.Add(gizmo);
+			toolsView.DataContext = viewModel;
+			Window? window = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				// Screen readers and UI automation find a row action by name alone, so the name must identify its tool.
+				Button[] buttons = toolsView.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+				foreach (string name in new[] { "Sprocket", "Gizmo" })
+				{
+					Assert.Single(buttons, button => AutomationProperties.GetName(button) == "Run " + name);
+					Assert.Single(buttons, button => AutomationProperties.GetName(button) == "Manage " + name);
+				}
+			}
+			finally
+			{
+				window?.Close();
 			}
 		}
 
@@ -1809,7 +1845,7 @@ namespace UnrealToolbox.Tests
 				Assert.True(installed.ShowRun);
 				Assert.All(cards, card => Assert.DoesNotContain(card.GetVisualDescendants().OfType<Button>(),
 					button => button.IsVisible && AutomationProperties.GetName(button) == "Show profiles"));
-				Button runButton = Assert.Single(cards[1].GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Run tool");
+				Button runButton = Assert.Single(cards[1].GetVisualDescendants().OfType<Button>(), button => HasRowActionName(button, "Run"));
 				Assert.True(runButton.IsVisible);
 
 				Button installPill = cards[0].GetVisualDescendants().OfType<Button>()
@@ -2117,6 +2153,11 @@ namespace UnrealToolbox.Tests
 				.OfType<Border>()
 				.Where(border => border.Classes.Contains("ToolTile") && border.IsVisible && border.Bounds.Height > 0)
 				.ToList();
+		}
+
+		static bool HasRowActionName(Button button, string action)
+		{
+			return button.DataContext is ToolsWindowItemViewModel row && AutomationProperties.GetName(button) == action + " " + row.Name;
 		}
 
 		static void AssertDescriptionTooltip(Border card, string description)

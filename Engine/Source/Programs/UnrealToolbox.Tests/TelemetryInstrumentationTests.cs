@@ -458,14 +458,7 @@ namespace UnrealToolbox.Tests
 			ToolId toolId = new ToolId("update-msi-uninstall");
 			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
 			Directory.CreateDirectory(current.Dir!.FullName);
-			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
-			{
-				ExtractAsync = (directory, _) =>
-				{
-					File.WriteAllText(Path.Combine(directory.FullName, "installer.msi"), "test installer");
-					return Task.CompletedTask;
-				},
-			};
+			MarketplaceToolDeployment latest = MakeHashedDeployment(directory => File.WriteAllText(Path.Combine(directory.FullName, "installer.msi"), "test installer"));
 			catalog.SetMarketplaceTools(new[]
 			{
 				new MarketplaceTool(toolId, "MSI update", "MSI update", ProductCode, latest, null, current),
@@ -794,18 +787,14 @@ namespace UnrealToolbox.Tests
 				msiProductRegistrationQuery: _ => false,
 				isWindows: () => true,
 				msiPackageIdentityReader: identityReader);
-			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			MarketplaceToolDeployment latest = MakeHashedDeployment(directory =>
 			{
-				ExtractAsync = (directory, _) =>
-				{
-					File.WriteAllBytes(Path.Combine(directory.FullName, "installer.msi"), Array.Empty<byte>());
-					string manifest = isManifestMsi
-						? """{"installer":{"type":"msi","path":"installer.msi","productCode":"01234567-89AB-CDEF-0123-456789ABCDEF"},"runCommand":{"fileName":"Tool.exe"}}"""
-						: "{}";
-					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), manifest);
-					return Task.CompletedTask;
-				},
-			};
+				File.WriteAllBytes(Path.Combine(directory.FullName, "installer.msi"), Array.Empty<byte>());
+				string manifest = isManifestMsi
+					? """{"installer":{"type":"msi","path":"installer.msi","productCode":"01234567-89AB-CDEF-0123-456789ABCDEF"},"runCommand":{"fileName":"Tool.exe"}}"""
+					: "{}";
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), manifest);
+			});
 			catalog.SetMarketplaceTools(new[] { new MarketplaceTool(new ToolId("intent-write-failure"), "Intent Write Failure", "Intent Write Failure", isManifestMsi ? null : ProductCode, latest, null) });
 			catalog.UpdateMainThread();
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
@@ -907,14 +896,7 @@ namespace UnrealToolbox.Tests
 				msiPackageIdentityReader: identityReader);
 			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
 			DirectoryReference.CreateDirectory(current.Dir!);
-			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
-			{
-				ExtractAsync = (directory, _) =>
-				{
-					File.WriteAllBytes(Path.Combine(directory.FullName, "installer.msi"), Array.Empty<byte>());
-					return Task.CompletedTask;
-				},
-			};
+			MarketplaceToolDeployment latest = MakeHashedDeployment(directory => File.WriteAllBytes(Path.Combine(directory.FullName, "installer.msi"), Array.Empty<byte>()));
 			catalog.SetMarketplaceTools(new[] { new MarketplaceTool(new ToolId("new-msi-intent-failure"), "New MSI Intent Failure", "New MSI Intent Failure", ProductCode, latest, null, current) });
 			catalog.UpdateMainThread();
 
@@ -1198,6 +1180,18 @@ namespace UnrealToolbox.Tests
 				CurrentDeployment: current,
 				DependencyIds: null);
 		}
+
+		// Like every production source, the extraction also reports each MSI's hash so the catalog can check it before msiexec runs.
+		static MarketplaceToolDeployment MakeHashedDeployment(Action<DirectoryInfo> extract)
+			=> new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = (_, _) => throw new InvalidOperationException("Toolbox must use the hashed extraction when the source provides it."),
+				ExtractWithMsiHashesAsync = (directory, cancellationToken) =>
+				{
+					extract(directory);
+					return MsiPackageHashes.ComputeAsync(directory, cancellationToken);
+				},
+			};
 
 		CurrentToolDeploymentInfo MakeCurrent(ToolConfig config)
 		{

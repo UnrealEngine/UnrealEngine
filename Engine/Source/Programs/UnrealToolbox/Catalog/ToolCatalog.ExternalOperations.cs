@@ -70,7 +70,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		Task<bool> RequestExternalOperationAsync(Item item, ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation, bool confirmedRemoval, string? expectedSnapshotKey = null)
+		Task<bool> RequestExternalOperationAsync(Item item, ExternalToolOperationKind kind, string expectedRevision, Guid? confirmedPreviousOperation, bool confirmedRemoval, string? expectedSnapshotKey = null, bool requestedByMcp = false)
 		{
 			Task<bool> task;
 			lock (_workerThreadLockObject)
@@ -91,6 +91,12 @@ namespace UnrealToolbox
 				ToolOwnedToolDescriptor descriptor = integration.ReadDescriptor();
 				if (kind == ExternalToolOperationKind.Install ? descriptor.InstallCommand == null && descriptor.ExternalInstallation!.SetupUrl == null : descriptor.UninstallCommand == null)
 				{
+					return Task.FromResult(false);
+				}
+				// Through MCP only the owner's setup page opens. Owner commands can run installers as administrator, so the user runs them in Toolbox.
+				if (requestedByMcp && (kind != ExternalToolOperationKind.Install || descriptor.InstallCommand != null))
+				{
+					_logger.LogInformation("Refused an MCP request for owner operation {Intent} on {ToolId} because it runs an owner command", kind, item.Id);
 					return Task.FromResult(false);
 				}
 				ExternalToolOperation operation = new ExternalToolOperation(Guid.NewGuid(), kind, integration.Revision,
@@ -159,6 +165,8 @@ namespace UnrealToolbox
 				ToolCommand expanded = ExpandExternalCommand(command);
 				string workingDirectory = ToolCommand.ResolveWorkingDirectory(commandDirectory, expanded.WorkingDirectory);
 				string executable = ToolCommand.ResolveExecutablePath(commandDirectory, workingDirectory, expanded.FileName);
+				// MCP never reaches an owner command, so only the every-origin package rule applies here.
+				ThrowIfCommandRunsMsiexec(expanded.FileName, executable, expanded.Arguments, requestedByMcp: false, logger: _logger);
 				CapturedLaunch launch = new CapturedLaunch(executable, expanded.Arguments?.ToArray() ?? Array.Empty<string>(), new DirectoryReference(workingDirectory))
 				{
 					CreateNoWindow = false,
@@ -208,8 +216,10 @@ namespace UnrealToolbox
 			}
 			catch (Exception exception)
 			{
-				SetExternalOperation(item, operation.Id, started ? ExternalToolOperationStatus.Unknown : ExternalToolOperationStatus.Failed,
-					started ? "The handoff outcome could not be confirmed. Refresh status and use Show Log or the owner's guidance." : "Owner handoff could not start. Refresh status and use Show Log or the owner's guidance.");
+				// A refusal explains itself, so its message replaces the generic one.
+				string message = started ? "The handoff outcome could not be confirmed. Refresh status and use Show Log or the owner's guidance."
+					: IsExpectedRefusal(exception) ? exception.Message : "Owner handoff could not start. Refresh status and use Show Log or the owner's guidance.";
+				SetExternalOperation(item, operation.Id, started ? ExternalToolOperationStatus.Unknown : ExternalToolOperationStatus.Failed, message);
 				_logger.LogWarning(exception, "Owner handoff failed for {ToolId} source {Source} revision {Revision} intent {Intent} operation {OperationId}, started {Started}",
 					item.Id, integration.Source, operation.Revision, operation.Kind, operation.Id, started);
 				await SaveStateInBackgroundAsync();

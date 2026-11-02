@@ -3,11 +3,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -520,6 +525,106 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[Theory]
+		[InlineData(null, null)]
+		[InlineData("", null)]
+		[InlineData("sha512:0123456789abcdef", null)]
+		[InlineData("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF")]
+		[InlineData("SHA256:0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF", "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF")]
+		public void AssetDigestParsingReadsOnlySha256(string? digest, string? expected)
+		{
+			byte[]? sha256 = GitHubToolMarketplace.ParseSha256Digest(digest);
+
+			Assert.Equal(expected, sha256 == null ? null : Convert.ToHexString(sha256));
+		}
+
+		[Theory]
+		[InlineData("sha256:")]
+		[InlineData("sha256:0123456789abcdef")]
+		[InlineData("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg")]
+		[InlineData("sha256: 123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")]
+		public void MalformedSha256AssetDigestIsRefusedWithItsMessage(string digest)
+		{
+			DownloadVerificationException exception = Assert.Throws<DownloadVerificationException>(() => GitHubToolMarketplace.ParseSha256Digest(digest));
+
+			Assert.Equal(exception.Message, ToolCatalog.GetDeploymentFailureMessage("Good Tool", exception));
+		}
+
+		// The download is checked against the digest GitHub published before anything is extracted, then each extracted MSI is hashed.
+		[Theory]
+		[InlineData("match", true)]
+		[InlineData("mismatch", true)]
+		[InlineData("none", true)]
+		[InlineData("none", false)]
+		public async Task ReleaseDownloadIsCheckedAgainstTheGitHubDigestBeforeExtraction(string digest, bool containsMsi)
+		{
+			byte[] archive = containsMsi ? CreateZip(("Toolbox.json", "{}"), ("pkg/LaunchIt.msi", "package")) : CreateZip(("Toolbox.json", "{}"));
+			string digestProperty = digest switch
+			{
+				"match" => $",\"digest\":\"sha256:{Convert.ToHexString(SHA256.HashData(archive)).ToLowerInvariant()}\"",
+				"mismatch" => $",\"digest\":\"sha256:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("another release"))).ToLowerInvariant()}\"",
+				_ => String.Empty,
+			};
+			GitHubTokenResolver resolver = new GitHubTokenResolver(
+				CreateTokenStore(),
+				NullLogger<GitHubTokenResolver>.Instance,
+				(hostname, allowInteractive, cancellationToken) => Task.FromResult<string?>("resolved-token"));
+			FileReference configFile = FileReference.Combine(new DirectoryReference(Path.GetTempPath()), $"GitHubMarketplaceTests-{Guid.NewGuid():N}.json");
+			ListLogger<GitHubToolMarketplace> logger = new ListLogger<GitHubToolMarketplace>();
+			GitHubToolMarketplace marketplace = new GitHubToolMarketplace(resolver, configFile, logger, (serverUrl, token) => CreateGitHubApiClient(request =>
+			{
+				string path = request.RequestUri?.AbsolutePath ?? String.Empty;
+				return path switch
+				{
+					"/repos/index-owner/index-repo/contents/tools" => CreateJsonResponse("[{\"name\":\"good-tool.json\",\"path\":\"tools/good-tool.json\",\"type\":\"file\"}]"),
+					"/repos/index-owner/index-repo/contents/tools/good-tool.json" => CreateJsonResponse("{\"name\":\"Good Tool\",\"repo\":\"tool-owner/good-repo\",\"assetPattern\":\"tool.zip\"}"),
+					"/repos/tool-owner/good-repo/releases/latest" => CreateJsonResponse($"{{\"tag_name\":\"v1\",\"assets\":[{{\"id\":7,\"name\":\"tool.zip\"{digestProperty}}}]}}"),
+					"/repos/tool-owner/good-repo/releases/assets/7" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) },
+					_ => new HttpResponseMessage(HttpStatusCode.NotFound),
+				};
+			}));
+			GitHubMarketplaceSettings settings = new GitHubMarketplaceSettings();
+			settings.Marketplaces.Add(new GitHubMarketplaceEntry { Name = "Test", ServerUrl = "https://github.example", IndexRepo = "index-owner/index-repo" });
+			marketplace.UpdateSettings(settings);
+			DirectoryInfo target = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(GitHubMarketplaceTests), Guid.NewGuid().ToString("N")));
+			try
+			{
+				MarketplaceToolDeployment deployment = Assert.IsType<MarketplaceToolDeployment>(Assert.Single(await marketplace.GetToolsAsync(CancellationToken.None)).LatestDeployment);
+				Assert.NotNull(deployment.ExtractWithMsiHashesAsync);
+
+				if (digest == "mismatch")
+				{
+					DownloadVerificationException exception = await Assert.ThrowsAsync<DownloadVerificationException>(() => deployment.ExtractWithMsiHashesAsync(target, CancellationToken.None));
+					Assert.Empty(target.EnumerateFileSystemInfos());
+					Assert.Equal(exception.Message, ToolCatalog.GetDeploymentFailureMessage("Good Tool", exception));
+					Assert.Equal(ToolboxTelemetryErrorKind.DownloadHashMismatch, ToolCatalog.ClassifyErrorKind(exception));
+					return;
+				}
+
+				IReadOnlyDictionary<string, string> hashes = await deployment.ExtractWithMsiHashesAsync(target, CancellationToken.None);
+
+				Assert.Equal("{}", File.ReadAllText(Path.Combine(target.FullName, "Toolbox.json")));
+				// Only a download that carries an MSI says its hash came from the download alone.
+				Assert.Equal(digest == "none" && containsMsi, logger.Entries.Any(entry => entry.Level == LogLevel.Information && entry.Message.StartsWith("MSI hash recorded from the download (no GitHub digest)", StringComparison.Ordinal)));
+				if (!containsMsi)
+				{
+					Assert.Empty(hashes);
+					return;
+				}
+				KeyValuePair<string, string> package = Assert.Single(hashes);
+				Assert.Equal(Path.Combine("pkg", "LaunchIt.msi"), package.Key);
+				Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("package"))), package.Value);
+			}
+			finally
+			{
+				target.Delete(recursive: true);
+				if (File.Exists(configFile.FullName))
+				{
+					File.Delete(configFile.FullName);
+				}
+			}
+		}
+
 		static GitHubTokenStore CreateTokenStore()
 		{
 			string fileName = $"GitHubMarketplaceTests-{Guid.NewGuid():N}.dat";
@@ -554,6 +659,48 @@ namespace UnrealToolbox.Tests
 			{
 				Content = new StringContent(json)
 			};
+		}
+
+		static byte[] CreateZip(params (string Name, string Contents)[] entries)
+		{
+			using MemoryStream stream = new MemoryStream();
+			using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+			{
+				foreach ((string name, string contents) in entries)
+				{
+					using StreamWriter writer = new StreamWriter(archive.CreateEntry(name).Open());
+					writer.Write(contents);
+				}
+			}
+			return stream.ToArray();
+		}
+
+		sealed class ListLogger<T> : ILogger<T>
+		{
+			readonly List<(LogLevel Level, string Message)> _entries = new List<(LogLevel Level, string Message)>();
+
+			public IReadOnlyList<(LogLevel Level, string Message)> Entries
+			{
+				get
+				{
+					lock (_entries)
+					{
+						return _entries.ToArray();
+					}
+				}
+			}
+
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => true;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+			{
+				lock (_entries)
+				{
+					_entries.Add((logLevel, formatter(state, exception)));
+				}
+			}
 		}
 
 		sealed class ResponseHandler : HttpMessageHandler

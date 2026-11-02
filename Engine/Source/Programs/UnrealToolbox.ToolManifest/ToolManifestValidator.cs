@@ -60,10 +60,56 @@ namespace UnrealToolbox
 			ValidateLaunchHelpers(config.InstallCommand, "installCommand", false, result);
 			ValidateLaunchHelpers(config.UpdateCommand, "updateCommand", false, result);
 			ValidateLaunchHelpers(config.UninstallCommand, "uninstallCommand", false, result);
+			ValidateNoMsiexec(config, result);
 			ValidateManagedLaunchers(config, result);
 			ValidateMenuLaunchHelpers(config.PopupMenu, "popupMenu", result);
 			ValidateExtensions(config.ToolExtensions, packageDir, result);
 			return result;
+		}
+
+		// Wherever Toolbox would start msiexec from a command, of any kind, it runs it only to uninstall a product by its braced product code.
+		// A warning keeps already installed tools loadable so their other commands still work. MCP refuses every msiexec form, product-code
+		// removal included. Only msiexec started directly is recognized. A tool-owned descriptor is validated through the same path.
+		static void ValidateNoMsiexec(ToolConfig config, ToolManifestValidationResult result)
+		{
+			foreach ((ToolCommand? command, string path) in new[] { (config.InstallCommand, "installCommand"), (config.UpdateCommand, "updateCommand"), (config.UninstallCommand, "uninstallCommand"), (config.PostInstallCommand, "postInstallCommand"), (config.RunCommand, "runCommand") })
+			{
+				WarnIfCommandRunsMsiexecPackage(command, path, result);
+			}
+			WarnIfMenuRunsMsiexecPackage(config.PopupMenu, "popupMenu", result);
+			foreach ((string id, ToolLauncher? launcher) in config.Launchers ?? new Dictionary<string, ToolLauncher>())
+			{
+				WarnIfCommandRunsMsiexecPackage(launcher?.Command, $"launchers.{id}.command", result);
+			}
+		}
+
+		static void WarnIfCommandRunsMsiexecPackage(ToolCommand? command, string path, ToolManifestValidationResult result)
+		{
+			if (command == null)
+			{
+				return;
+			}
+			if (ToolCommand.IsWindowsInstallerExecutable(command.FileName) && !ToolCommand.IsProductCodeUninstall(command.Arguments, out string? disallowedArgument))
+			{
+				result.AddWarning($"{path}.fileName", $"This command {ToolCommand.DescribeWindowsInstallerRefusal(disallowedArgument)}. Toolbox starts msiexec from a command only to uninstall a product by its braced product code, for example msiexec /x {{ProductCode}} /qn, with optional quiet, restart and logging options and the REBOOT, REBOOTPROMPT, MSIRESTARTMANAGERCONTROL, MSIDISABLERMRESTART, MSIRMSHUTDOWN, ALLUSERS and REMOVE properties. Arguments may not contain quotes, or spaces except in a log file path. Declare an MSI in installer so Toolbox can verify the package before Windows Installer runs it.");
+			}
+			for (int index = 0; index < (command.Children?.Count ?? 0); index++)
+			{
+				WarnIfCommandRunsMsiexecPackage(command.Children![index], $"{path}[{index}]", result);
+			}
+		}
+
+		static void WarnIfMenuRunsMsiexecPackage(ToolMenuItem? menu, string path, ToolManifestValidationResult result)
+		{
+			if (menu == null)
+			{
+				return;
+			}
+			WarnIfCommandRunsMsiexecPackage(menu.Command, $"{path}.command", result);
+			for (int index = 0; index < (menu.Children?.Count ?? 0); index++)
+			{
+				WarnIfMenuRunsMsiexecPackage(menu.Children![index], $"{path}.children[{index}]", result);
+			}
 		}
 
 		static void ValidateManagedLaunchers(ToolConfig config, ToolManifestValidationResult result)

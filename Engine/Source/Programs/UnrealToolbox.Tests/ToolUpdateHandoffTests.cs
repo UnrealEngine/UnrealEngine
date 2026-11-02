@@ -164,6 +164,12 @@ namespace UnrealToolbox.Tests
 						Interlocked.Increment(ref _downloadCalls);
 						return extract?.Invoke(directory, cancellationToken) ?? throw new InvalidOperationException("No download was authorized.");
 					},
+					ExtractWithMsiHashesAsync = async (directory, cancellationToken) =>
+					{
+						Interlocked.Increment(ref _downloadCalls);
+						await (extract?.Invoke(directory, cancellationToken) ?? throw new InvalidOperationException("No download was authorized."));
+						return await MsiPackageHashes.ComputeAsync(directory, cancellationToken);
+					},
 				}, new ToolSourceInfo(ToolSourceKind.Horde, "Test"));
 
 		static ToolUpdateRequest UpdateRequest() => new ToolUpdateRequest("update", ToolName, LatestId, new[] { 1234 });

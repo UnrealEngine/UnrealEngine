@@ -30,6 +30,16 @@ namespace UnrealToolbox
 				WorkingDirectory = workingDirectory,
 			};
 			IEnumerable<string> fixedArguments = command.Arguments ?? Enumerable.Empty<string>();
+			// Toolbox runs a Windows Installer package only from a manifest's installer declaration, after checking its hash, so msiexec started
+			// here may only uninstall a product by its product code. Only msiexec started directly is recognized. A wrapper such as cmd /c msiexec
+			// runs as the manifest author wrote it. Raw arguments count as one token, so anything but a plain uninstall is refused. They reach msiexec
+			// unquoted, so whitespace in them is refused too. msiexec would split them into more arguments than the check saw.
+			IEnumerable<string> finalArguments = fixedArguments.Concat(!String.IsNullOrEmpty(rawArguments) ? new[] { rawArguments } : arguments);
+			bool startsMsiexec = ToolCommand.IsWindowsInstallerExecutable(command.FileName) || ToolCommand.IsWindowsInstallerExecutable(startInfo.FileName);
+			if (startsMsiexec && (!ToolCommand.IsProductCodeUninstall(finalArguments) || rawArguments?.Any(Char.IsWhiteSpace) == true))
+			{
+				throw new InvalidDataException("This launcher starts Windows Installer (msiexec) for more than removing a product by its product code, so Toolbox did not start it. Toolbox runs an installer package only from a tool manifest's installer declaration, after checking its hash.");
+			}
 			if (rawArguments != null)
 			{
 				if (!OperatingSystem.IsWindows())
