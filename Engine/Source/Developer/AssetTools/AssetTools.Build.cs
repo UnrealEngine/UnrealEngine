@@ -26,6 +26,7 @@ public class AssetTools : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"ContentBrowserData",
 				"AssetDefinition",
 				"Engine",
                 "InputCore",

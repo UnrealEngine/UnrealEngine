@@ -711,6 +711,9 @@ COREUOBJECT_API void ProcessNewlyLoadedUObjects(FName InModuleName = NAME_None, 
  */
 COREUOBJECT_API void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate);
 
+/** Current value of the SetPreCreateCompiledInClassDefaultObjects setting (see above). */
+COREUOBJECT_API bool GetPreCreateCompiledInClassDefaultObjects();
+
 #if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Helper class to perform registration of object information.  It blindly forwards a call to RegisterCompiledInInfo

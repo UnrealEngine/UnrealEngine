@@ -279,15 +279,15 @@ bool FAIAssistantWebApiTestIsAvailable::RunTest(const FString& UnusedParameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestCreateConversation,
-	"AIAssistant.Assistant.WebApi.CreateConversation",
+	"AIAssistant.Assistant.WebApi.CreateConversation.DefaultOptions",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestCreateConversation::RunTest(const FString& UnusedParameters)
 {
 	FFakeWebApiContainer WebApi;
-	auto Result = WebApi->CreateConversation();
+	auto Result = WebApi->CreateConversation(FCreateConversationOptions{});
 	return WebApi->TestExpectAsyncFunctionCallAndComplete(
-		*this, nullptr, TEXT("createConversation"), TEXT(""), Result, TEXT(""), false);
+		*this, nullptr, TEXT("createConversation"), TEXT("{}"), Result, TEXT(""), false);
 }
 
 BEGIN_DEFINE_SPEC(FAIAssistantWebApiTest, "AIAssistant.Assistant.WebApi", AIAssistantTest::Flags);
@@ -324,7 +324,7 @@ void FAIAssistantWebApiTest::Define()
 			It(TEXT("Should cancel callbacks on broadcast"), [this]
 				{
 					FFakeWebApiContainer WebApi;
-					auto Result = WebApi->CreateConversation();
+					auto Result = WebApi->CreateConversation(FCreateConversationOptions{});
 					WebApi.UnbindDelegate.Broadcast();
 					auto NothingOrError = Result.Consume();
 					if (!TestTrue(TEXT("HasError"), NothingOrError.HasError())) return;
@@ -332,8 +332,97 @@ void FAIAssistantWebApiTest::Define()
 						TEXT("Canceled"), NothingOrError.GetError(),
 						UAIAssistantWebJavaScriptResultDelegate::CanceledError);
 				});
+
+			It(TEXT("Should cancel calls made after the broadcast"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					WebApi.UnbindDelegate.Broadcast();
+					auto Result = WebApi->AddAgentEnvironment(FAgentEnvironment{});
+					TestTrue(
+						TEXT("NothingDispatchedToJavaScript"),
+						WebApi->ExecutedAsyncFunctions.IsEmpty());
+					if (!TestTrue(TEXT("ResultIsReady"), Result.IsReady()))
+					{
+						return;
+					}
+					auto HandleOrError = Result.Consume();
+					if (!TestTrue(TEXT("HasError"), HandleOrError.HasError()))
+					{
+						return;
+					}
+					TestEqual(
+						TEXT("Canceled"), HandleOrError.GetError(),
+						UAIAssistantWebJavaScriptResultDelegate::CanceledError);
+				});
+
+			It(TEXT("Should cancel event callback registration after the broadcast"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					WebApi.UnbindDelegate.Broadcast();
+					auto Result = WebApi->RegisterOnConversationUpdate(
+						[](FConversationUpdateEvent Event)
+						{
+							return UAIAssistantWebJavaScriptResultDelegate::
+								EHandlerStatus::Unregister;
+						});
+					TestTrue(
+						TEXT("NothingDispatchedToJavaScript"),
+						WebApi->ExecutedAsyncFunctions.IsEmpty());
+					if (!TestTrue(TEXT("ResultIsReady"), Result.IsReady()))
+					{
+						return;
+					}
+					auto HandleOrError = Result.Consume();
+					if (!TestTrue(TEXT("HasError"), HandleOrError.HasError()))
+					{
+						return;
+					}
+					TestEqual(
+						TEXT("Canceled"), HandleOrError.GetError(),
+						UAIAssistantWebJavaScriptResultDelegate::CanceledError);
+				});
 		}
 	);
+
+	Describe(TEXT("CreateConversation"), [this]
+		{
+			It(TEXT("serializes the system prompt into the options object"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					FCreateConversationOptions Options;
+					Options.SystemPrompt = TEXT("Be helpful");
+					auto Result = WebApi->CreateConversation(Options);
+					(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("createConversation"),
+						TEXT(R"json({"systemPrompt":"Be helpful"})json"),
+						Result, TEXT(""), false);
+				});
+
+			It(TEXT("embeds dev options as raw JSON in the options object"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					FCreateConversationOptions Options;
+					Options.DevOptionsRawJson = TEXT(R"json({"model":"x"})json");
+					auto Result = WebApi->CreateConversation(Options);
+					(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("createConversation"),
+						TEXT(R"json({"devOptions":{"model":"x"}})json"),
+						Result, TEXT(""), false);
+				});
+
+			It(TEXT("serializes both fields with the system prompt first"), [this]
+				{
+					FFakeWebApiContainer WebApi;
+					FCreateConversationOptions Options;
+					Options.SystemPrompt = TEXT("Be helpful");
+					Options.DevOptionsRawJson = TEXT(R"json({"model":"x"})json");
+					auto Result = WebApi->CreateConversation(Options);
+					(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("createConversation"),
+						TEXT(R"json({"systemPrompt":"Be helpful","devOptions":{"model":"x"}})json"),
+						Result, TEXT(""), false);
+				});
+		});
 
 	Describe("UpdatePendingFileList", [this]
 	{
@@ -497,6 +586,428 @@ void FAIAssistantWebApiTest::Define()
 			TestEqual(TEXT("UnregisterOnPendingFileDecision_CallCount"), CallCount, 1);
 		});
 	});
+
+	Describe(TEXT("RegisterOnNotificationCounts"), [this]
+	{
+		It(TEXT("delivers the counts the frontend reports"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int32 ActualUnread = -1;
+			int32 ActualAttention = -1;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnNotificationCounts(
+				[&ActualUnread, &ActualAttention, &CallCount](FOnNotificationCountsOptions Options)
+				{
+					ActualUnread = Options.UnreadConversationCount;
+					ActualAttention = Options.AttentionConversationCount;
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnNotificationCounts"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "unreadConversationCount": 3, "attentionConversationCount": 1 })js"),
+				false);
+			TestEqual(TEXT("RegisterOnNotificationCounts_Unread"), ActualUnread, 3);
+			TestEqual(TEXT("RegisterOnNotificationCounts_Attention"), ActualAttention, 1);
+			TestEqual(TEXT("RegisterOnNotificationCounts_CallCount"), CallCount, 1);
+		});
+
+		It(TEXT("stops delivering after UnregisterOnNotificationCounts"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnNotificationCounts(
+				[&CallCount](FOnNotificationCountsOptions Options)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnNotificationCounts"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "unreadConversationCount": 1, "attentionConversationCount": 0 })js"),
+				false);
+
+			WebApi->UnregisterOnNotificationCounts(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnNotificationCounts"),
+				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "unreadConversationCount": 2, "attentionConversationCount": 0 })js"),
+				false);
+			TestEqual(TEXT("UnregisterOnNotificationCounts_CallCount"), CallCount, 1);
+		});
+	});
+
+	Describe(TEXT("SetHostActive"), [this]
+	{
+		It(TEXT("tells the frontend the host is active"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			WebApi->SetHostActive(true);
+			TestTrue(
+				TEXT("Expected setHostActive call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("setHostActive"), TEXT("true")).IsValid());
+		});
+
+		It(TEXT("tells the frontend the host is not active"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			WebApi->SetHostActive(false);
+			TestTrue(
+				TEXT("Expected setHostActive call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("setHostActive"), TEXT("false")).IsValid());
+		});
+	});
+
+	Describe(TEXT("ConsumeDragAndDropPayload"), [this]
+	{
+		// The expected JSON is spelled out rather than derived from Payload.ToJson(), so
+		// this pins the key names the frontend actually reads (AssetReference in
+		// interfaces/unreal_asset.ts). Comparing against the serializer under test would
+		// pass no matter what those keys were called.
+		It(TEXT("calls consumeDragAndDropPayload with the dropped assets"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FDragAndDropPayload Payload;
+			FAssistantAssetRef& Asset = Payload.Assets.AddDefaulted_GetRef();
+			Asset.Name = TEXT("MyMaterial");
+			Asset.Path = TEXT("/Game/Materials/MyMaterial.MyMaterial");
+			Asset.AssetType = TEXT("Material");
+
+			WebApi->ConsumeDragAndDropPayload(Payload);
+			TestTrue(TEXT("Expected consumeDragAndDropPayload call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("consumeDragAndDropPayload"),
+					TEXT(R"json({"assets":[{"name":"MyMaterial",)json")
+					TEXT(R"json("path":"/Game/Materials/MyMaterial.MyMaterial",)json")
+					TEXT(R"json("assetType":"Material"}]})json")).IsValid());
+		});
+
+		It(TEXT("preserves the order of multiple dropped assets"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FDragAndDropPayload Payload;
+			FAssistantAssetRef& First = Payload.Assets.AddDefaulted_GetRef();
+			First.Name = TEXT("A");
+			First.Path = TEXT("/Game/A.A");
+			First.AssetType = TEXT("Material");
+			FAssistantAssetRef& Second = Payload.Assets.AddDefaulted_GetRef();
+			Second.Name = TEXT("B");
+			Second.Path = TEXT("/Game/B.B");
+			Second.AssetType = TEXT("Texture2D");
+
+			WebApi->ConsumeDragAndDropPayload(Payload);
+			TestTrue(TEXT("Expected consumeDragAndDropPayload call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("consumeDragAndDropPayload"),
+					TEXT(R"json({"assets":[)json")
+					TEXT(R"json({"name":"A","path":"/Game/A.A","assetType":"Material"},)json")
+					TEXT(R"json({"name":"B","path":"/Game/B.B","assetType":"Texture2D"}]})json"))
+					.IsValid());
+		});
+	});
+
+	Describe(TEXT("RegisterOnAssetOpen"), [this]
+	{
+		It(TEXT("registers the callback without invoking it"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Future = WebApi->RegisterOnAssetOpen(
+				[&CallCount](FString AssetPath)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetOpen"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("RegisterOnAssetOpen_NoCalls"), CallCount, 0);
+		});
+
+		It(TEXT("delivers the asset path when the callback is invoked"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FString ActualAssetPath;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnAssetOpen(
+				[&ActualAssetPath, &CallCount](FString AssetPath)
+				{
+					ActualAssetPath = MoveTemp(AssetPath);
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetOpen"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			// The frontend wraps the path in an object so it parses as FOnAssetOpenOptions.
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({"fullPath":"/Game/Materials/MyMaterial.MyMaterial"})js"),
+				false);
+			TestEqual(
+				TEXT("RegisterOnAssetOpen_AssetPath"),
+				ActualAssetPath,
+				FString(TEXT("/Game/Materials/MyMaterial.MyMaterial")));
+			TestEqual(TEXT("RegisterOnAssetOpen_CallCount"), CallCount, 1);
+		});
+
+		It(TEXT("stops delivering after UnregisterOnAssetOpen"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnAssetOpen(
+				[&CallCount](FString AssetPath)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetOpen"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"fullPath":"/Game/A.A"})js"), false);
+
+			WebApi->UnregisterOnAssetOpen(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnAssetOpen"),
+				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"fullPath":"/Game/B.B"})js"), false);
+			TestEqual(TEXT("UnregisterOnAssetOpen_CallCount"), CallCount, 1);
+		});
+	});
+
+	Describe(TEXT("SetHostSignInState"), [this]
+	{
+		// The expected JSON is spelled out so this pins the key names the frontend reads.
+		It(TEXT("calls setHostSignInState with the state"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FHostSignInState State;
+			State.bIsSignedIn = true;
+			State.bCanSignIn = false;
+			auto Result = WebApi->SetHostSignInState(State);
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("setHostSignInState"),
+				TEXT(R"json({"isSignedIn":true,"canSignIn":false})json"),
+				Result, TEXT(""), false);
+		});
+
+		It(TEXT("reports an error when the frontend fails to take the state"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FHostSignInState State;
+			State.bCanSignIn = true;
+			auto Result = WebApi->SetHostSignInState(State);
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("setHostSignInState"),
+				TEXT(R"json({"isSignedIn":false,"canSignIn":true})json"),
+				Result, TEXT("window.eda.setHostSignInState is not a function"), true);
+		});
+	});
+
+	Describe(TEXT("RegisterOnHostSignInRequest"), [this]
+	{
+		It(TEXT("registers the callback without invoking it"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Future = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("RegisterOnHostSignInRequest_NoCalls"), CallCount, 0);
+		});
+
+		It(TEXT("invokes the callback when the frontend passes an object"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(HandlerId, TEXT("{}"), false);
+			TestEqual(TEXT("RegisterOnHostSignInRequest_CallCount"), CallCount, 1);
+		});
+
+		It(TEXT("ignores fields it does not know"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(HandlerId, TEXT(R"js({"source":"createAccount"})js"), false);
+			TestEqual(TEXT("RegisterOnHostSignInRequest_CallCount"), CallCount, 1);
+		});
+
+		// This is why the frontend must call callback({}) and not callback(): JSON.stringify of
+		// a missing argument is not an object, and a payload that is not one drops the
+		// registration for the rest of the page.
+		It(TEXT("drops the registration when the frontend passes something other than an object"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			AddExpectedMessage(TEXT("Failed to parse Json"), ELogVerbosity::Warning);
+			AddExpectedMessage(TEXT("Javascript Error running callback"), ELogVerbosity::Error);
+			WebApi->InvokeCallback(HandlerId, TEXT(""), false);
+			WebApi->InvokeCallback(HandlerId, TEXT("{}"), false);
+			TestEqual(TEXT("RegisterOnHostSignInRequest_CallCount"), CallCount, 0);
+		});
+
+		It(TEXT("stops delivering after UnregisterOnHostSignInRequest"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnHostSignInRequest(
+				[&CallCount]()
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnHostSignInRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(HandlerId, TEXT("{}"), false);
+
+			WebApi->UnregisterOnHostSignInRequest(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnHostSignInRequest"),
+				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(HandlerId, TEXT("{}"), false);
+			TestEqual(TEXT("UnregisterOnHostSignInRequest_CallCount"), CallCount, 1);
+		});
+	});
+
 }
 
 

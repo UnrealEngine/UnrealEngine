@@ -6,6 +6,7 @@
 
 class FProperty;
 class UScriptStruct;
+class UStruct;
 
 namespace EditConditionEvaluator
 {
@@ -25,6 +26,13 @@ namespace EditConditionEvaluator
 	 *
 	 * Function-call conditions (e.g. "SomeFunction()") are not supported and fail open.
 	 */
+	UE_EXPERIMENTAL(5.8, "The behavior of IsPropertyEditable may be subject to change in the future")
+	PROPERTYEDITOR_API bool IsPropertyEditable(
+		const FProperty* Property,
+		const UStruct* Struct,
+		const void* Memory);
+
+	/** UE59 (5.9 compat, review R5 P27): 5.8's signature, kept so modules built against 5.8 still link; forwards to the UStruct overload. */
 	UE_EXPERIMENTAL(5.8, "The behavior of IsPropertyEditable may be subject to change in the future")
 	PROPERTYEDITOR_API bool IsPropertyEditable(
 		const FProperty* Property,

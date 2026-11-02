@@ -18,6 +18,7 @@ public class DataRegistryToolset : ModuleRules
 			"GameplayTags",
 			"Json",
 			"ToolsetRegistry",
+			"ToolsetRegistryEditor",
 		});
 	}
 }

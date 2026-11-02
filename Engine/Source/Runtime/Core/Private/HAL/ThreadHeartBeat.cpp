@@ -19,6 +19,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Misc/App.h"
 #include "Misc/Fork.h"
+#include "Misc/RunResult.h"
 #include "AutoRTFM.h"
 
 // When enabled, the heart beat thread will call abort() when a hang
@@ -476,6 +477,10 @@ void FThreadHeartBeat::HeartBeat(bool bReadConfig)
 
 void FThreadHeartBeat::HeartBeat()
 {
+	if (IsInGameThread())
+	{
+		UE::RunResult::NoteGameThreadHeartBeat(); // UE59 AIX-4: the agent-mode hang check (any build type)
+	}
 #if USE_HANG_DETECTION
 	// disable on platforms that don't start the thread
 	if (FPlatformMisc::AllowThreadHeartBeat() == false)
@@ -782,6 +787,10 @@ void FThreadHeartBeat::KillHeartBeat()
 
 void FThreadHeartBeat::SuspendHeartBeat(bool bAllThreads)
 {
+	if (bAllThreads || IsInGameThread())
+	{
+		UE::RunResult::SuspendHangCheck(); // UE59 AIX-4
+	}
 #if USE_HANG_DETECTION	
 	{
 		FScopeLock HeartBeatLock(&HeartBeatCritical);
@@ -822,6 +831,10 @@ void FThreadHeartBeat::SuspendHeartBeat(bool bAllThreads)
 
 void FThreadHeartBeat::ResumeHeartBeat(bool bAllThreads)
 {
+	if (bAllThreads || IsInGameThread())
+	{
+		UE::RunResult::ResumeHangCheck(); // UE59 AIX-4
+	}
 #if USE_HANG_DETECTION	
 	bool bLastThreadResumed = false;
 	{

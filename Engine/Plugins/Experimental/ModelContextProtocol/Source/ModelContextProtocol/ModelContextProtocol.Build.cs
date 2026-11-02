@@ -7,13 +7,16 @@ public class ModelContextProtocol : ModuleRules
 	public ModelContextProtocol(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		bAllowUETypesInNamespaces = true;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
+				"CoreUObject",
 				"Analytics",
 				"AnalyticsET",
+				"DeveloperSettings",
 				"HTTPServer",
 				"JsonUtilities",
 				"Json"
@@ -22,7 +25,15 @@ public class ModelContextProtocol : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CoreUObject"
+				"ImageWrapper",
+				"Sockets", // UE59 (MCP-11): free-port probe for -ModelContextProtocolPort=auto
+				"ToolsetRegistry"
 			});
+
+		// UE59 (MCP-14): BCryptGenRandom for the bearer token.
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		{
+			PublicSystemLibraries.Add("bcrypt.lib");
+		}
 	}
 }

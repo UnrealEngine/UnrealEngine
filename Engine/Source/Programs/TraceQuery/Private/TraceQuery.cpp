@@ -79,18 +79,45 @@ IMPLEMENT_APPLICATION(TraceQuery, "TraceQuery");
 
 using EQueryRule = TraceServices::IAllocationsProvider::EQueryRule;
 
-static const EQueryRule* FindQueryRule(const FString& RuleName)
+// Rule name case is meaningful: lowercase a/f are alloc/free events, uppercase A-D are time
+// markers, in time order -- aAf (live at A) and Aaf (allocated after A) are different queries.
+
+static constexpr uint32 MaxRuleTimeMarkers = 4;
+
+// NumTimeMarkers restricts to rules taking that many markers; 0 means all.
+static FString JoinRuleNames(uint32 NumTimeMarkers = 0)
 {
-	static const TMap<FString, EQueryRule> RuleMap = {
-		{ TEXT("aAf"),   EQueryRule::aAf   }, { TEXT("afA"),   EQueryRule::afA   },
-		{ TEXT("Aaf"),   EQueryRule::Aaf   }, { TEXT("aAfB"),  EQueryRule::aAfB  },
-		{ TEXT("AaBf"),  EQueryRule::AaBf  }, { TEXT("AfB"),   EQueryRule::AfB   },
-		{ TEXT("AaB"),   EQueryRule::AaB   }, { TEXT("AafB"),  EQueryRule::AafB  },
-		{ TEXT("aABf"),  EQueryRule::aABf  },
-		{ TEXT("AaBCf"), EQueryRule::AaBCf }, { TEXT("AaBfC"), EQueryRule::AaBfC },
-		{ TEXT("aABfC"), EQueryRule::aABfC }, { TEXT("AaBCfD"),EQueryRule::AaBCfD},
-	};
-	return RuleMap.Find(RuleName);
+	FString Result;
+	TraceServices::EnumerateQueryRules([&Result, NumTimeMarkers](EQueryRule Rule)
+	{
+		if (NumTimeMarkers != 0 && TraceServices::GetQueryRuleNumTimeMarkers(Rule) != NumTimeMarkers)
+		{
+			return;
+		}
+		if (!Result.IsEmpty())
+		{
+			Result += TEXT(", ");
+		}
+		Result += LexToString(Rule);
+	});
+	return Result;
+}
+
+static const FString& GetValidRuleNames()
+{
+	static const FString RuleNames = JoinRuleNames();
+	return RuleNames;
+}
+
+static bool FindQueryRule(const FString& RuleName, EQueryRule& OutRule)
+{
+	return TraceServices::ParseQueryRule(RuleName, OutRule);
+}
+
+static bool FindQueryRule(const FString& RuleName)
+{
+	EQueryRule ParsedRule = EQueryRule::aAf;
+	return FindQueryRule(RuleName, ParsedRule);
 }
 
 static bool ValidateQueryFileRules(const FString& FilePath)
@@ -137,8 +164,8 @@ static bool ValidateQueryFileRules(const FString& FilePath)
 		}
 		if (!FindQueryRule(RuleStr))
 		{
-			fprintf(stderr, "Error: Unknown rule '%s' in query '%s'. Valid rules: aAf, afA, Aaf, aAfB, AaBf, AfB, AaB, AafB, aABf, AaBCf, AaBfC, aABfC, AaBCfD\n",
-				TCHAR_TO_ANSI(*RuleStr), TCHAR_TO_ANSI(*IdStr));
+			fprintf(stderr, "Error: Unknown rule '%s' in query '%s'. Rule names are case-sensitive. Valid rules: %s\n",
+				TCHAR_TO_ANSI(*RuleStr), TCHAR_TO_ANSI(*IdStr), TCHAR_TO_ANSI(*GetValidRuleNames()));
 			return false;
 		}
 		++EntryIdx;
@@ -173,10 +200,18 @@ static void PrintUsage()
 	fprintf(stderr, "                        Array of objects: [{\"id\":\"<str>\",\"rule\":\"<rule>\",\n");
 	fprintf(stderr, "                          \"timeA\":<sec>,\"timeB\":<sec>,\"timeC\":<sec>,\"timeD\":<sec>},...]\n");
 	fprintf(stderr, "                        Required fields: id, rule. Optional: timeA/startTime, timeB/endTime, timeC, timeD\n");
-	fprintf(stderr, "                        Valid rules (1-marker): aAf, afA, Aaf\n");
-	fprintf(stderr, "                        Valid rules (2-marker): aAfB, AaBf, AfB, AaB, AafB, aABf\n");
-	fprintf(stderr, "                        Valid rules (3-marker): AaBCf, AaBfC, aABfC  (use timeC)\n");
-	fprintf(stderr, "                        Valid rules (4-marker): AaBCfD  (use timeC and timeD)\n");
+	fprintf(stderr, "                        Rule names are case-sensitive.\n");
+	static const char* const MarkerHints[] = { "", "", "  (use timeC)", "  (use timeC and timeD)" };
+	static_assert(UE_ARRAY_COUNT(MarkerHints) == MaxRuleTimeMarkers, "One hint per marker count.");
+	for (uint32 NumMarkers = 1; NumMarkers <= MaxRuleTimeMarkers; ++NumMarkers)
+	{
+		const FString Names = JoinRuleNames(NumMarkers);
+		if (!Names.IsEmpty())
+		{
+			fprintf(stderr, "                        Valid rules (%u-marker): %s%s\n",
+				NumMarkers, TCHAR_TO_ANSI(*Names), MarkerHints[NumMarkers - 1]);
+		}
+	}
 	fprintf(stderr, "                        Runs all queries in one pass; ignores -timeA/-timeB\n");
 	fprintf(stderr, "\n");
 	fprintf(stderr, "Memory loggers (for .utrace memory captures):\n");
@@ -187,7 +222,7 @@ static void PrintUsage()
 	fprintf(stderr, "  -logger=Memory          MemoryTags + MemoryTimeline + MemoryAssets + MemoryPackages\n");
 	fprintf(stderr, "\n");
 	fprintf(stderr, "Other loggers:\n");
-	fprintf(stderr, "  -logger=Log         Emit log_msg records (UE_LOG output captured in trace)\n");
+	fprintf(stderr, "  -logger=Log         Emit log_msg records (UE_LOGF output captured in trace)\n");
 	fprintf(stderr, "  -logger=CsvFrames   Emit csv_frame_number records (CSV frame counter per game frame)\n");
 	fprintf(stderr, "\n");
 	fprintf(stderr, "Output: JSONL on stdout (one JSON object per line)\n");
@@ -292,8 +327,8 @@ static bool ParseArgs(int32 ArgC, TCHAR const* const* ArgV, FTraceQueryOptions& 
 
 	if (!OutOptions.ExplicitRule.IsEmpty() && !FindQueryRule(OutOptions.ExplicitRule))
 	{
-		fprintf(stderr, "Error: Unknown -rule value '%s'. Valid rules: aAf, afA, Aaf, aAfB, AaBf, AfB, AaB, AafB, aABf, AaBCf, AaBfC, aABfC, AaBCfD\n",
-			TCHAR_TO_ANSI(*OutOptions.ExplicitRule));
+		fprintf(stderr, "Error: Unknown -rule value '%s'. Rule names are case-sensitive. Valid rules: %s\n",
+			TCHAR_TO_ANSI(*OutOptions.ExplicitRule), TCHAR_TO_ANSI(*GetValidRuleNames()));
 		return false;
 	}
 
@@ -361,14 +396,10 @@ static TArray<FPackageMemoryQuery> ParseQueryFile(const FString& FilePath, bool&
 			bOutError = true;
 			return Queries;
 		}
-		if (const EQueryRule* Found = FindQueryRule(RuleStr))
+		if (!FindQueryRule(RuleStr, Query.Rule))
 		{
-			Query.Rule = *Found;
-		}
-		else
-		{
-			fprintf(stderr, "Error: Unknown rule '%s' in query '%s'. Valid rules: aAf, afA, Aaf, aAfB, AaBf, AfB, AaB, AafB, aABf, AaBCf, AaBfC, aABfC, AaBCfD\n",
-				TCHAR_TO_ANSI(*RuleStr), TCHAR_TO_ANSI(*Query.Id));
+			fprintf(stderr, "Error: Unknown rule '%s' in query '%s'. Rule names are case-sensitive. Valid rules: %s\n",
+				TCHAR_TO_ANSI(*RuleStr), TCHAR_TO_ANSI(*Query.Id), TCHAR_TO_ANSI(*GetValidRuleNames()));
 			bOutError = true;
 			return Queries;
 		}
@@ -572,14 +603,12 @@ static int32 TraceQueryMain(int32 ArgC, TCHAR const* const* ArgV)
 							FPackageMemoryQuery Query;
 							if (!Options.ExplicitRule.IsEmpty())
 							{
-								const EQueryRule* Found = FindQueryRule(Options.ExplicitRule);
-								if (!Found)
+								if (!FindQueryRule(Options.ExplicitRule, Query.Rule))
 								{
-									fprintf(stderr, "Error: Unknown rule '%s'. Valid rules: aAf, afA, Aaf, aAfB, AaBf, AfB, AaB, AafB, aABf, AaBCf, AaBfC, aABfC, AaBCfD\n",
-										TCHAR_TO_ANSI(*Options.ExplicitRule));
+									fprintf(stderr, "Error: Unknown rule '%s'. Rule names are case-sensitive. Valid rules: %s\n",
+										TCHAR_TO_ANSI(*Options.ExplicitRule), TCHAR_TO_ANSI(*GetValidRuleNames()));
 									return (int32)ETraceQueryExit::BadArgs;
 								}
-								Query.Rule  = *Found;
 								Query.TimeA = (Options.TimeA >= 0.0) ? Options.TimeA : 0.0;
 								Query.TimeB = (Options.TimeB >= 0.0) ? Options.TimeB : 0.0;
 								Query.TimeC = Options.TimeC;

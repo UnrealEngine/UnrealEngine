@@ -1,0 +1,290 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AIAssistantAgentProcessHost.h"
+
+#include "Containers/StringConv.h"
+#include "Misc/Base64.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/Object.h"
+
+#include "AIAssistantAgentProcessDelegate.h"
+#include "AIAssistantLog.h"
+#include "AIAssistantWebApi.h"
+
+namespace UE::AIAssistant
+{
+	namespace
+	{
+		const FString OpenedKind(TEXT("opened"));
+		const FString OutputKind(TEXT("output"));
+		const FString ExitedKind(TEXT("exited"));
+		const FString ErrorKind(TEXT("error"));
+		const FString EnvironmentKind(TEXT("environment"));
+		const FString NoMcpServers(TEXT("[]"));
+		// Batch output on the game-thread ticker to reduce calls across the browser bridge.
+		const float FlushIntervalInSeconds = 0.016f;
+	}
+
+	const int32 FAgentProcessHost::MaxOutputBytesPerFlush = 256 * 1024;
+	const int32 FAgentProcessHost::MaxOpenChannels = 16;
+	const FString FAgentProcessHost::OnAgentProcessEventFunctionName(
+		TEXT("onAgentProcessEvent"));
+
+	FAgentProcessHost::FAgentProcessHost(
+		IWebJavaScriptExecutor& InWebJavaScriptExecutor,
+		IWebJavaScriptDelegateBinder& InWebJavaScriptDelegateBinder,
+		FConfig InConfig,
+		FAgentProcessFactory InProcessFactory,
+		FSimpleMulticastDelegate& UnbindDelegate,
+		FEditorMcpServersFinder InFindEditorMcpServers) :
+		WebJavaScriptExecutor(InWebJavaScriptExecutor),
+		Config(MoveTemp(InConfig)),
+		ProcessFactory(MoveTemp(InProcessFactory)),
+		FindEditorMcpServers(MoveTemp(InFindEditorMcpServers)),
+		AgentProcessDelegate(NewObject<UAIAssistantAgentProcessDelegate>())
+	{
+		AgentProcessDelegate->OnEnvironment =
+			[this](const FString& RequestId) -> void
+			{
+				HandleEnvironment(RequestId);
+			};
+		AgentProcessDelegate->OnOpen =
+			[this](const FString& RequestId) -> void
+			{
+				HandleOpen(RequestId);
+			};
+		AgentProcessDelegate->OnWrite =
+			[this](const FString& ChannelId, const FString& Payload) -> void
+			{
+				HandleWrite(ChannelId, Payload);
+			};
+		AgentProcessDelegate->OnClose =
+			[this](const FString& ChannelId) -> void
+			{
+				HandleClose(ChannelId);
+			};
+		AgentProcessDelegate->Bind(InWebJavaScriptDelegateBinder);
+		UnbindDelegateHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+			UnbindDelegate, UnbindDelegate.AddRaw(this, &FAgentProcessHost::Shutdown));
+
+		FlushTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			TEXT("AI assistant agent output"),
+			FlushIntervalInSeconds,
+			[this](float UnusedDeltaTime) -> bool
+			{
+				FlushOutput();
+				return true;
+			});
+	}
+
+	FAgentProcessHost::~FAgentProcessHost()
+	{
+		Shutdown();
+	}
+
+	void FAgentProcessHost::Shutdown()
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(FlushTickerHandle);
+		FlushTickerHandle.Reset();
+		// Clear page callbacks before closing channels so they cannot call this host during shutdown.
+		if (AgentProcessDelegate.IsValid())
+		{
+			AgentProcessDelegate->Unbind();
+			AgentProcessDelegate.Reset();
+		}
+		CloseAllChannels();
+	}
+
+	void FAgentProcessHost::CloseAllChannels()
+	{
+		for (TPair<FString, TSharedRef<IAgentProcess>>& Channel : ChannelsById)
+		{
+			Channel.Value->Close();
+		}
+		ChannelsById.Empty();
+	}
+
+	void FAgentProcessHost::HandleEnvironment(const FString& RequestId)
+	{
+		FAgentProcessEvent Event;
+		Event.Kind = EnvironmentKind;
+		Event.RequestId = RequestId;
+		// The agent can start in a different working directory, so send an absolute project path.
+		Event.WorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+		Event.McpServersRawJson = GetMcpServersRawJson();
+		PushEvent(Event);
+	}
+
+	FString FAgentProcessHost::GetMcpServersRawJson()
+	{
+		// An empty list in configuration is a choice, so only a missing one falls back.
+		if (!Config.McpServersRawJson.IsEmpty())
+		{
+			return Config.McpServersRawJson;
+		}
+		const TOptional<FString> EditorMcpServers =
+			FindEditorMcpServers ? FindEditorMcpServers() : TOptional<FString>();
+		if (!bLoggedMcpServers)
+		{
+			bLoggedMcpServers = true;
+			if (EditorMcpServers.IsSet())
+			{
+				UE_LOGF(
+					LogAIAssistant, Display,
+					"The agent is given the editor's MCP server: %ls",
+					*EditorMcpServers.GetValue());
+			}
+			else
+			{
+				UE_LOGF(
+					LogAIAssistant, Warning,
+					"The agent has no editor tools, because this host has no MCP server. List MCP "
+					"servers under \"mcp_servers\" in the assistant configuration.");
+			}
+		}
+		return EditorMcpServers.Get(NoMcpServers);
+	}
+
+	void FAgentProcessHost::HandleOpen(const FString& RequestId)
+	{
+		if (!Config.Agent.IsSet())
+		{
+			UE_LOGF(
+				LogAIAssistant, Error,
+				"The assistant web page asked for an agent, and none is configured.");
+			FAgentProcessEvent Event;
+			Event.Kind = ErrorKind;
+			Event.RequestId = RequestId;
+			Event.Message = TEXT("No agent is configured.");
+			PushEvent(Event);
+			return;
+		}
+
+		if (ChannelsById.Num() >= MaxOpenChannels)
+		{
+			UE_LOGF(
+				LogAIAssistant, Warning,
+				"Refused to open an agent, because %d are already open.", ChannelsById.Num());
+			FAgentProcessEvent Event;
+			Event.Kind = ErrorKind;
+			Event.RequestId = RequestId;
+			Event.Message = TEXT("Too many agents are open. Close one and try again.");
+			PushEvent(Event);
+			return;
+		}
+
+		TValueOrError<TSharedRef<IAgentProcess>, FString> Process =
+			ProcessFactory(*Config.Agent);
+		if (Process.HasError())
+		{
+			UE_LOGF(LogAIAssistant, Error, "Could not open the agent: %ls", *Process.GetError());
+			// Launch errors can include local paths. Send the page a fixed message.
+			FAgentProcessEvent Event;
+			Event.Kind = ErrorKind;
+			Event.RequestId = RequestId;
+			Event.Message =
+				TEXT("The configured agent could not be started. The editor log says why.");
+			PushEvent(Event);
+			return;
+		}
+
+		// Write and Close accept calls from every frame. Random channel IDs prevent
+		// a frame from deriving the IDs of other channels.
+		const FString ChannelId = FGuid::NewGuid().ToString(EGuidFormats::DigitsLower);
+		ChannelsById.Add(ChannelId, Process.StealValue());
+
+		FAgentProcessEvent Event;
+		Event.Kind = OpenedKind;
+		Event.RequestId = RequestId;
+		Event.ChannelId = ChannelId;
+		PushEvent(Event);
+	}
+
+	void FAgentProcessHost::HandleWrite(const FString& ChannelId, const FString& Payload)
+	{
+		TSharedRef<IAgentProcess>* Process = ChannelsById.Find(ChannelId);
+		if (Process == nullptr)
+		{
+			// The page controls how often it writes to a closed channel, so log at Verbose.
+			UE_LOGF(
+				LogAIAssistant, Verbose,
+				"Discarded a write to agent channel \"%ls\", which is not open.",
+				*ChannelId.Left(32));
+			return;
+		}
+
+		const auto PayloadUtf8 = StringCast<UTF8CHAR>(*Payload, Payload.Len());
+		if (!(*Process)->Write(
+				TConstArrayView<uint8>(
+					reinterpret_cast<const uint8*>(PayloadUtf8.Get()), PayloadUtf8.Length())))
+		{
+			// The process logs input overflow. An ordinary write after exit needs only Verbose.
+			UE_LOGF(
+				LogAIAssistant, Verbose,
+				"Discarded a write to agent channel \"%ls\", whose agent has ended.", *ChannelId);
+		}
+	}
+
+	void FAgentProcessHost::HandleClose(const FString& ChannelId)
+	{
+		TSharedRef<IAgentProcess>* Process = ChannelsById.Find(ChannelId);
+		if (Process == nullptr)
+		{
+			return;
+		}
+		(*Process)->Close();
+		// Explicit closure discards pending output and suppresses further events for this channel.
+		ChannelsById.Remove(ChannelId);
+	}
+
+	void FAgentProcessHost::FlushOutput()
+	{
+		for (auto ChannelIterator = ChannelsById.CreateIterator();
+			ChannelIterator;
+			++ChannelIterator)
+		{
+			if (FlushChannel(ChannelIterator.Key(), *ChannelIterator.Value()))
+			{
+				ChannelIterator.RemoveCurrent();
+			}
+		}
+	}
+
+	bool FAgentProcessHost::FlushChannel(
+		const FString& ChannelId, IAgentProcess& Process)
+	{
+		TArray<uint8> Bytes;
+		const TOptional<int32> ExitCode = Process.ReadOutput(MaxOutputBytesPerFlush, Bytes);
+		if (!Bytes.IsEmpty())
+		{
+			FAgentProcessEvent Event;
+			Event.Kind = OutputKind;
+			Event.ChannelId = ChannelId;
+			Event.Base64 = FBase64::Encode(Bytes);
+			PushEvent(Event);
+		}
+		if (!ExitCode.IsSet())
+		{
+			return false;
+		}
+
+		FAgentProcessEvent Event;
+		Event.Kind = ExitedKind;
+		Event.ChannelId = ChannelId;
+		Event.Code = ExitCode.GetValue();
+		PushEvent(Event);
+		return true;
+	}
+
+	void FAgentProcessHost::PushEvent(const FAgentProcessEvent& Event)
+	{
+		// The receiving page can be loading and have no event handler registered.
+		WebJavaScriptExecutor.ExecuteJavaScript(FString::Printf(
+			TEXT("%s?.%s?.(%s);"),
+			*FWebApi::WebApiObjectName,
+			*OnAgentProcessEventFunctionName,
+			*Event.ToJson(false /* bPrettyPrint */)));
+	}
+}

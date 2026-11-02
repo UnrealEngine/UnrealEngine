@@ -120,8 +120,8 @@ void FStructReinstancer::CollectObjects()
 			}
 		}
 
-		// Handle CDO
-		if (UObject* CDO = Class->GetDefaultObject())
+		// Handle CDO; don't force creation, it may assert on a class mid-registration
+		if (UObject* CDO = Class->GetDefaultObject(false))
 		{
 			Collector.AddPropertyReferencesWithStructARO(Class, CDO);
 

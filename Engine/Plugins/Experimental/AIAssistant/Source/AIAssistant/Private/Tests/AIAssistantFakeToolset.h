@@ -10,6 +10,7 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -26,9 +27,10 @@ public:
 	virtual ~FFakeToolset();
 
 	TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-		const FString& ToolName, const FString& JsonInput) override;
+		const FString& ToolName, const FString& JsonInput,
+		UE::ToolsetRegistry::FToolCallContext Context) override;
 
-	FString GetJsonSchemaInternal() const override;
+	UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override;
 
 	FString GetToolsetName() const override;
 
@@ -43,6 +45,11 @@ public:
 public:
 	// Tool results by tool name.
 	TMap<FString, TArray<TValueOrError<FString, FString>>> ToolResultsByName;
+	TMap<FString, int32> ToolExecutionCountsByName;
+
+	// The context handed to the most recent ExecuteToolInternal call, so a test can assert what the
+	// dispatch path passed down.
+	UE::ToolsetRegistry::FToolCallContext LastToolCallContext;
 
 private:
 	FString Name;

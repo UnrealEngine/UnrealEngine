@@ -25,6 +25,12 @@
 			"Name": "PythonScriptPlugin",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name": "PythonScriptPluginTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"TargetAllowList": ["Editor"]
 		}
 	],
 	"Plugins": [

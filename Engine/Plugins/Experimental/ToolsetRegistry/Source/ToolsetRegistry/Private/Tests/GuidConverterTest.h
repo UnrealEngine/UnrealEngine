@@ -26,4 +26,10 @@ struct FGuidConverterTest
 public:
 	UPROPERTY()
 	FGuid TestGuid;
+
+	/**
+	 * TestDocumentedGuidDesc
+	 */
+	UPROPERTY()
+	FGuid TestDocumentedGuid;
 };

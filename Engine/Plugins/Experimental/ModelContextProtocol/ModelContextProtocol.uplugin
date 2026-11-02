@@ -20,12 +20,14 @@
 		{
 			"Name": "ModelContextProtocol",
 			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		},
 		{
 			"Name": "ModelContextProtocolEngine",
 			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		},
 		{
 			"Name": "ModelContextProtocolEditor",

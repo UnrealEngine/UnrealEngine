@@ -11,12 +11,14 @@ struct FMockModelContextProtocolResourceProvider : IModelContextProtocolResource
 	TMap<FString, FModelContextProtocolResource> Resources;
 
 	bool bListResourcesCalled = false;
+	int32 ListResourcesCallCount = 0;
 	bool bReadResourceCalled = false;
 	FString LastReadUri;
 
 	virtual void ListResources(FModelContextProtocolResourceDescriptorList& OutResourceDescriptors) const override
 	{
 		const_cast<FMockModelContextProtocolResourceProvider*>(this)->bListResourcesCalled = true;
+		++const_cast<FMockModelContextProtocolResourceProvider*>(this)->ListResourcesCallCount;
 		for (const FModelContextProtocolResourceDescriptor& Descriptor : Descriptors)
 		{
 			OutResourceDescriptors.Add(Descriptor, ConstCastSharedRef<const IModelContextProtocolResourceProvider>(this->AsShared()));

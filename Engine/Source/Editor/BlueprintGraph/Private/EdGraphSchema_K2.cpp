@@ -223,6 +223,7 @@ const FName FBlueprintMetadata::MD_AllowPrivateAccess(TEXT("AllowPrivateAccess")
 const FName FBlueprintMetadata::MD_ExposeFunctionCategories(TEXT("ExposeFunctionCategories"));
 
 const FName FBlueprintMetadata::MD_CannotImplementInterfaceInBlueprint(TEXT("CannotImplementInterfaceInBlueprint"));
+const FName FBlueprintMetadata::MD_CannotGenerateMessageNodes(TEXT("CannotGenerateMessageNodes"));
 const FName FBlueprintMetadata::MD_ProhibitedInterfaces(TEXT("ProhibitedInterfaces"));
 
 const FName FBlueprintMetadata::MD_FunctionKeywords(TEXT("Keywords"));
@@ -7058,7 +7059,7 @@ float UEdGraphSchema_K2::EstimateNodeWidth( const UEdGraphNode* Node )
 
 		FString NodeTitle = Node->GetNodeTitle( ENodeTitleType::FullTitle ).ToString();
 
-		if ( const UFont* Font = GetDefault<UEditorEngine>()->EditorFont )
+		if ( const UFont* Font = UEditorEngine::GetEditorFont() )
 		{
 			WidthEstimate = FMath::Max( BaseNodeWidth, (float)Font->GetStringSize( *NodeTitle ) );
 		}

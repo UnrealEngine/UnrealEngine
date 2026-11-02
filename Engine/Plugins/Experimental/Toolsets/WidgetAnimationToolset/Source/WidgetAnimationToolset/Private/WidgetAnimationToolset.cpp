@@ -9,11 +9,12 @@
 #include "Components/Widget.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetNameValidators.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "MovieScene.h"
 #include "MovieScenePossessable.h"
 #include "ScopedTransaction.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
 
@@ -446,6 +447,14 @@ FMovieSceneBindingProxy UWidgetAnimationToolset::AddWidgetToAnimation(
 		return FMovieSceneBindingProxy();
 	}
 
+	if (!UToolsetLibrary::IsClassAllowed(ObjectToBind->GetClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
+			"AddWidgetToAnimation: '%s' is not permitted in this project."),
+			*ObjectToBind->GetClass()->GetName()));
+		return FMovieSceneBindingProxy();
+	}
+
 	// Bindings resolve by name against the live UUserWidget's WidgetTree at runtime
 	// (UWidgetAnimation::LocateBoundObjects), so binding a widget from another blueprint
 	// produces a binding entry that will never resolve. The Designer's picker scopes to its
@@ -538,6 +547,12 @@ bool UWidgetAnimationToolset::RemoveWidgetBinding(UWidgetAnimation* Animation, F
 	UMovieScene* MovieScene = Animation->GetMovieScene();
 	if (!MovieScene)
 	{
+		return false;
+	}
+	if (!MovieScene->FindPossessable(BindingGuid))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT(
+			"RemoveWidgetBinding: BindingGuid does not match an existing binding on this animation."));
 		return false;
 	}
 

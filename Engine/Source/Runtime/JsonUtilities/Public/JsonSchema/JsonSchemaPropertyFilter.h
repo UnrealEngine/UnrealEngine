@@ -61,6 +61,13 @@ struct FJsonSchemaPropertyFilter
 	EJsonObjectConversionFlags ConversionFlags = EJsonObjectConversionFlags::None;
 
 	/**
+	 * If passed, ensures generated schema describes JSON that FJsonObjectConverter accepts when importing with the
+	 * same flags. With StrictForImmutableStructs, the members of immutable structs (FVector, FRotator, ...) are
+	 * all listed as required, as an import rejects an object missing any of them.
+	 */
+	EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::None;
+
+	/**
 	 * If passed, allows for custom property handling.
 	 */
 	FJsonSchemaPropertyFilter::CustomCallback* CustomCb = nullptr;

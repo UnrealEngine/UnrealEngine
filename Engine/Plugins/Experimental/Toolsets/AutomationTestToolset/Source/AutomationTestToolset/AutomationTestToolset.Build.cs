@@ -8,7 +8,10 @@ namespace UnrealBuildTool.Rules
 		{
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
+					"AsyncFunctionResult",
+					"ToolsetCore",
 					"ToolsetRegistry",
+					"ToolsetRegistryEditor",
 				}
 			);
 
@@ -20,7 +23,6 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"EditorSubsystem",
 					"Engine",
-					"Json",
 					"SessionServices",
 					"UnrealEd",
 				}

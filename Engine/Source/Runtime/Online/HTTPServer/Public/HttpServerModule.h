@@ -55,12 +55,29 @@ public:
 	HTTPSERVER_API TSharedPtr<IHttpRouter> GetHttpRouter(uint32 Port, bool bFailOnBindFailure = false);
 
 	/**
+	 * UE59 (MCP-14): pins the bind address of the listener on Port over [HTTPServer.Listeners] in the ini (for example
+	 * "127.0.0.1" for a server that must stay loopback-only whatever DefaultBindAddress says). Applies to listeners
+	 * created afterwards. An empty address removes the pin. Game thread only.
+	 */
+	HTTPSERVER_API void SetListenerBindAddress(uint32 Port, const FString& BindAddress);
+
+	/**
 	 * FTSTicker callback
 	 * 
 	 * @param DeltaTime  The time in seconds since the last tick
 	 * @return           false if no longer needs ticking, true otherwise
 	 */
 	 bool Tick(float DeltaTime) override;
+
+	 /**
+	  * Ticks only the listener on Port, for use while the core ticker is stalled (e.g. a modal loop).
+	  * Every handler on this port's router may run, including other modules'; the caller must ensure that is safe.
+	  * Game thread only. Runs in addition to the module tick.
+	  *
+	  * @param Port       The listener's bound port
+	  * @param DeltaTime  The time in seconds since the last tick
+	  */
+	 HTTPSERVER_API void TickListener(uint32 Port, float DeltaTime);
 
 	 /**
 	  * Starts all listeners

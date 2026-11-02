@@ -3,6 +3,7 @@
 #include "SlateInspectorToolsetTestPanel.h"
 
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -21,7 +22,7 @@ void SSlateInspectorToolsetTestPanel::Construct(const FArguments& InArgs)
 		// Primary button
 		+ SVerticalBox::Slot().AutoHeight().Padding(4)
 		[
-			SNew(SButton)
+			SAssignNew(TestButton, SButton)
 			.Text(FText::FromString(TEXT("Test Button")))
 			.OnClicked_Lambda([this]()
 			{
@@ -38,6 +39,19 @@ void SSlateInspectorToolsetTestPanel::Construct(const FArguments& InArgs)
 			.OnClicked_Lambda([this]()
 			{
 				++SecondButtonClickCount;
+				return FReply::Handled();
+			})
+		]
+
+		// Precise button: clicks on release without ever capturing the mouse
+		+ SVerticalBox::Slot().AutoHeight().Padding(4)
+		[
+			SAssignNew(PreciseButton, SButton)
+			.Text(FText::FromString(TEXT("Precise Button")))
+			.ClickMethod(EButtonClickMethod::PreciseClick)
+			.OnClicked_Lambda([this]()
+			{
+				++PreciseButtonClickCount;
 				return FReply::Handled();
 			})
 		]
@@ -121,5 +135,63 @@ void SSlateInspectorToolsetTestPanel::Construct(const FArguments& InArgs)
 			SNew(STextBlock)
 			.Text(FText::FromString(TEXT("Static Label")))
 		]
+
+		// Scroll box and input recorder side by side, so the panel stays within the test window height
+		+ SVerticalBox::Slot().AutoHeight().Padding(4)
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot().FillWidth(1.0f)
+			[
+				SNew(SBox)
+				.HeightOverride(ScrollBoxHeight)
+				[
+					SAssignNew(ScrollBox, SScrollBox)
+				]
+			]
+
+			+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 0, 0).VAlign(VAlign_Top)
+			[
+				SNew(SBox)
+				.WidthOverride(InputRecorderSize)
+				.HeightOverride(InputRecorderSize)
+				[
+					SNew(SBorder)
+					[
+						SAssignNew(InputRecorder, SSlateInspectorToolsetInputRecorder)
+					]
+				]
+			]
+
+		]
 	];
+
+	for (int32 RowIndex = 1; RowIndex <= RowCount; ++RowIndex)
+	{
+		ScrollBox->AddSlot()
+		[
+			SNew(SButton)
+			.Text(FText::FromString(FString::Printf(TEXT("Row %d"), RowIndex)))
+		];
+	}
+}
+
+TSharedPtr<SButton> SSlateInspectorToolsetTestPanel::GetTestButton() const
+{
+	return TestButton;
+}
+
+TSharedPtr<SButton> SSlateInspectorToolsetTestPanel::GetPreciseButton() const
+{
+	return PreciseButton;
+}
+
+TSharedPtr<SScrollBox> SSlateInspectorToolsetTestPanel::GetScrollBox() const
+{
+	return ScrollBox;
+}
+
+TSharedPtr<SSlateInspectorToolsetInputRecorder> SSlateInspectorToolsetTestPanel::GetInputRecorder() const
+{
+	return InputRecorder;
 }

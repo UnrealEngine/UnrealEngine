@@ -6,84 +6,46 @@ public class AIAssistant : ModuleRules
 {
 	public AIAssistant(ReadOnlyTargetRules Target) : base(Target)
 	{
-		// For IWYU audits..
-		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs; // ..keep
-		IWYUSupport = IWYUSupport.Full;  // ..keep, can be None/Minimal/Full
-		bUseUnity = true; // ..toggle as needed, use false for IWYU audit
+		// UE59 compat (MCP-27): headers that UE6 has in engine modules and 5.8 lacks, shipped in the plugin.
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private", "UE59Compat"));
 
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		IWYUSupport = IWYUSupport.Full;
 
-		PublicDefinitions.Add("WITH_AIASSISTANT_EPIC_INTERNAL=1"); 
+		PublicDefinitions.Add("WITH_AIASSISTANT_EPIC_INTERNAL=1");
 
-		
-		PublicIncludePaths.AddRange(
-			new string[] {
-				ModuleDirectory + "/Public",
-			}
-			);
-				
-		
-		PrivateIncludePaths.AddRange(
-			new string[] {
-			}
-			);
-			
-		
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
+				"CoreUObject",
+				"Json",
+				"JsonUtilities",
+				"Slate",
+				"SlateCore",
 				"ToolsetRegistry",
+				"WebBrowser",
 			}
-			);
-			
-		
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Projects",
-				"InputCore",
-				"EditorFramework",
-				"UnrealEd",
-				"ToolMenus",
-				"CoreUObject",
-				"Engine",
-				"DeveloperSettings",
-				"Json",
-				"JsonUtilities",
-				"JsonUtilitiesEditor",
-				"EditorSubsystem",
-				"HTTP",
-                "EditorScriptingUtilities",
-                "Kismet",
-                "KismetCompiler",
-                "BlueprintGraph",
-                "GraphEditor",
-                "PropertyEditor",
-				"UMG",
-				"UMGEditor",
-				"ContentBrowser",
-				"AssetRegistry",
-				"LevelEditor",
-				"StatusBar",
-				// For Python execution -
-				"PythonScriptPlugin",
-				// For Slate input -
-				"Slate",
-				"SlateCore",
-				// For clipboard actions -
 				"ApplicationCore",
-				// For web browser -
-				"WebBrowser",
-				// For sandbox integration -
-				"FileSandboxCore",
+				"HTTP",
+				"InputCore",
+				"Projects",
 			}
+		);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"UnrealEd",
+				}
 			);
-		
-		
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
-			}
-			);
+		}
 	}
 }

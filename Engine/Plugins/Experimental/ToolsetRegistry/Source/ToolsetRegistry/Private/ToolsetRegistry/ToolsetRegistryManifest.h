@@ -3,7 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Misc/NotNull.h"
+#include "Misc/Optional.h"
+#include "UObject/Object.h"
+
+#include "ToolsetRegistry/ToolAccessMode.h"
+#include "ToolsetRegistry/ToolsetJsonSchemaProperty.h"
 
 #include "ToolsetRegistryManifest.generated.h"
 
@@ -18,12 +23,27 @@ struct FToolsetToolManifestEntry
 
 	// Per-function JSON schema (the {name, description, inputSchema, outputSchema} object).
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
-	FString JsonSchema;
+	FToolsetJsonSchemaProperty JsonSchema;
 
 	// Parameter names whose C++ default is null/None/empty. Dispatch lets the agent pass
 	// null for these without raising a converter error.
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
 	TSet<FName> NullableParams;
+
+	// True when the source function carries meta=(AIRuntimeCallable). Tools without this
+	// flag are editor-only and must not be registered when loading the manifest at cooked
+	// runtime.
+	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
+	bool bRuntimeCallable = false;
+
+	// Authority the tool exercises, from meta=(AIAccessMode=...).
+	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
+	EToolAccessMode AccessMode = EToolAccessMode::Execute;
+
+	// True when the tool runs on the object its "instance" argument names rather than on the
+	// toolset's dispatch target (see IToolsetProvider::UsesInstanceArgument).
+	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
+	bool bTakesInstanceArgument = false;
 };
 
 USTRUCT()
@@ -39,9 +59,9 @@ struct FToolsetManifestEntry
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
 	FString Description;
 
-	// Toolset-level schema text (what the agent sees as the catalog entry for this toolset).
+	// Toolset-level schema (what the agent sees as the catalog entry for this toolset).
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
-	FString JsonSchema;
+	FToolsetJsonSchemaProperty JsonSchema;
 
 	// Keyed by UFunction name.
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
@@ -49,7 +69,7 @@ struct FToolsetManifestEntry
 };
 
 UCLASS(MinimalAPI)
-class UToolsetRegistryManifest : public UDataAsset
+class UToolsetRegistryManifest : public UObject
 {
 	GENERATED_BODY()
 
@@ -60,10 +80,24 @@ public:
 	// Keyed by FToolset::GetToolsetName.
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
 	TMap<FName, FToolsetManifestEntry> Toolsets;
+
+#if WITH_EDITOR
+	//~ Begin UObject Interface
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+	//~ End UObject Interface
+#endif
 };
 
 namespace UE::ToolsetRegistry
 {
 	/// Returns whether ParamName on OwningFunction is allowed to receive null at dispatch.
 	bool IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
+
+	/// Returns the enabled-plugin name that owns ToolsetClass's /Script/ module, or NAME_None
+	/// if the class is not in a /Script/ package or no enabled plugin owns the module.
+	FName GetOwningPluginNameForClass(TNotNull<const UClass*> ToolsetClass);
+
+	/// Removes tools without bRuntimeCallable from Entry and rewrites its catalog JSON to
+	/// match. ToolsetName is the qualified "QualifierName.ClassName" the catalog uses.
+	TOOLSETREGISTRY_API void FilterEntryToRuntimeCallable(FToolsetManifestEntry& Entry, const FString& ToolsetName);
 }

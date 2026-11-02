@@ -14,6 +14,9 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "AsyncFunctionResult/AsyncFunctionResultBool.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeaturesToolset)
 
@@ -52,36 +55,68 @@ namespace UE::GameFeaturesToolset::Private
 				TEXT("GameFeaturesToolset: %s"), *Message));
 	}
 
-	static UGameFeaturesSubsystem* GetGameFeaturesSubsystem()
+	// Reports why resolution failed instead of raising, so a caller that already has a failure
+	// channel of its own does not report the same problem twice.
+	static FString ResolvePluginURL(const FString& PluginName,
+		UGameFeaturesSubsystem*& OutSubsystem,
+		FString& OutError)
 	{
-		UGameFeaturesSubsystem* Subsystem =	GEngine ?
+		OutSubsystem = GEngine ?
 			GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>() : nullptr;
-		if (!Subsystem)
-		{
-			RaiseError(TEXT("GameFeaturesSubsystem not available. Ensure GameFeatures "
-					"plugin is enabled."));
-		}
-		return Subsystem;
-	}
-
-
-	FString ResolvePluginURLOrRaise(const FString& PluginName,
-		UGameFeaturesSubsystem*& OutSubsystem)
-	{
-		OutSubsystem = GetGameFeaturesSubsystem();
 		if (!OutSubsystem)
 		{
+			OutError = TEXT("GameFeaturesSubsystem not available. Ensure GameFeatures "
+					"plugin is enabled.");
 			return FString();
 		}
 
 		FString PluginURL;
 		if (!OutSubsystem->GetPluginURLByName(PluginName, PluginURL))
 		{
-			RaiseError(FString::Printf(TEXT("GFP not found: %s"), *PluginName));
+			OutError = FString::Printf(TEXT("GFP not found: %s"), *PluginName);
 			return FString();
 		}
 
 		return PluginURL;
+	}
+
+	FString ResolvePluginURLOrRaise(const FString& PluginName,
+		UGameFeaturesSubsystem*& OutSubsystem)
+	{
+		FString Error;
+		FString PluginURL = ResolvePluginURL(PluginName, OutSubsystem, Error);
+		if (!Error.IsEmpty())
+		{
+			RaiseError(Error);
+		}
+
+		return PluginURL;
+	}
+
+	// Completes a pending tool-call result from a plugin state transition. A transition may finish
+	// after the tool call has already returned, and a raised script error only reaches the caller
+	// while its frame is on the stack, so the pending result is the only channel covering both
+	// timings. Verb names the transition for the error text, e.g. "Activate".
+	static FGameFeaturePluginChangeStateComplete MakeTransitionCompleteDelegate(
+		const FString& Verb,
+		const FString& PluginName,
+		const TStrongObjectPtr<UAsyncFunctionResultBool>& Result)
+	{
+		return FGameFeaturePluginChangeStateComplete::CreateLambda(
+			[Verb, PluginName, StrongResult = Result](
+				const UE::GameFeatures::FResult& TransitionResult)
+			{
+				if (!TransitionResult.HasError())
+				{
+					StrongResult->SetValue(true);
+					return;
+				}
+
+				const FString Message = FString::Printf(TEXT("%s GFP '%s' failed: %s"),
+					*Verb, *PluginName, *TransitionResult.GetError());
+				UE_LOGF(LogGameFeaturesToolset, Error, "%ls", *Message);
+				StrongResult->SetError(Message);
+			});
 	}
 
 	// Find an IPlugin by name and confirm it is a Game Feature Plugin. Raises on
@@ -102,6 +137,11 @@ namespace UE::GameFeaturesToolset::Private
 		return Plugin;
 	}
 
+#if UE59_COMPAT // EBuiltInAutoState::Count is UE6-only; 5.8 has the same five values ending at Active
+#define UE59_BUILTIN_AUTOSTATE_COUNT ((uint8)EBuiltInAutoState::Active + 1)
+#else
+#define UE59_BUILTIN_AUTOSTATE_COUNT EBuiltInAutoState::Count
+#endif
 	static EPluginToolsetGFPAutoState ToToolsetAutoState(EBuiltInAutoState State)
 	{
 		switch (State)
@@ -120,7 +160,7 @@ namespace UE::GameFeaturesToolset::Private
 			checkNoEntry();
 			return EPluginToolsetGFPAutoState::Invalid;
 		}
-		static_assert((uint8)EBuiltInAutoState::Count == 5, "Update ToToolsetAutoState to include new EBuiltInAutoState");
+		static_assert((uint8)UE59_BUILTIN_AUTOSTATE_COUNT == 5, "Update ToToolsetAutoState to include new EBuiltInAutoState");
 	}
 
 	static EBuiltInAutoState ToEngineAutoState(EPluginToolsetGFPAutoState State)
@@ -141,7 +181,7 @@ namespace UE::GameFeaturesToolset::Private
 			checkNoEntry();
 			return EBuiltInAutoState::Invalid;
 		}
-		static_assert((uint8)EBuiltInAutoState::Count == 5, "Update ToEngineAutoState to include new EBuiltInAutoState");
+		static_assert((uint8)UE59_BUILTIN_AUTOSTATE_COUNT == 5, "Update ToEngineAutoState to include new EBuiltInAutoState");
 	}
 
 	// Serialise a single FJsonValue to its JSON literal text form. Wraps in a
@@ -262,10 +302,23 @@ namespace UE::GameFeaturesToolset::Private
 
 TArray<FString> UGameFeaturesToolset::ListEnabledGameFeaturePlugins()
 {
+	using namespace UE::GameFeaturesToolset::Private;
+	UGameFeaturesSubsystem* Subsystem = GEngine ?
+		GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>() : nullptr;
+	if (!Subsystem)
+	{
+		RaiseError(TEXT("GameFeaturesSubsystem not available. Ensure GameFeatures plugin is enabled."));
+		return TArray<FString>();
+	}
+
 	TArray<FString> Names;
 	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
 	{
-		if (UGameFeaturesSubsystem::IsGameFeaturePlugin(Plugin))
+		// The project policy can disallow an enabled plugin, and the subsystem never registers a
+		// plugin it disallows, so none of the other tools could resolve it by name.
+		FString UnusedURL;
+		if (UGameFeaturesSubsystem::IsGameFeaturePlugin(Plugin)
+			&& Subsystem->GetPluginURLByName(Plugin->GetName(), UnusedURL))
 		{
 			Names.Add(Plugin->GetName());
 		}
@@ -332,64 +385,92 @@ UGameFeaturesToolset::GetGameFeatureState(const FString& PluginName)
 	return ToGFPState(State);
 }
 
-bool UGameFeaturesToolset::RequestActivateGameFeature(const FString& PluginName)
+UAsyncFunctionResultBool* UGameFeaturesToolset::RequestActivateGameFeature(const FString& PluginName)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::GameFeaturesToolset::Private;
 	UGameFeaturesSubsystem* Subsystem = nullptr;
-	FString PluginURL = ResolvePluginURLOrRaise(PluginName, Subsystem);
+	FString ResolveError;
+	FString PluginURL = ResolvePluginURL(PluginName, Subsystem, ResolveError);
 	if (PluginURL.IsEmpty())
 	{
-		return false;
+		return MakeErrorResult<UAsyncFunctionResultBool>(ResolveError);
 	}
 	check(Subsystem);
 
+	TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
 	Subsystem->LoadAndActivateGameFeaturePlugin(
 		PluginURL,
-		FGameFeaturePluginLoadComplete::CreateLambda(
-			[PluginName](
-				const UE::GameFeatures::FResult& Result)
-			{
-				if (Result.HasError())
-				{
-					UE_LOG(LogGameFeaturesToolset, Error,
-						TEXT("Activate GFP '%s' failed: %s"),
-						*PluginName,
-						*Result.GetError());
-				}
-			}));
+		MakeTransitionCompleteDelegate(TEXT("Activate"), PluginName, Result));
 
-	return true;
+	return Result.Get();
 }
 
-bool UGameFeaturesToolset::RequestDeactivateGameFeature(
-	const FString& PluginName)
+UAsyncFunctionResultBool* UGameFeaturesToolset::RequestLoadGameFeature(const FString& PluginName)
 {
+	using namespace UE::AsyncFunctionResult;
 	using namespace UE::GameFeaturesToolset::Private;
 	UGameFeaturesSubsystem* Subsystem = nullptr;
-	FString PluginURL = ResolvePluginURLOrRaise(PluginName, Subsystem);
+	FString ResolveError;
+	FString PluginURL = ResolvePluginURL(PluginName, Subsystem, ResolveError);
 	if (PluginURL.IsEmpty())
 	{
-		return false;
+		return MakeErrorResult<UAsyncFunctionResultBool>(ResolveError);
 	}
 	check(Subsystem);
 
+	TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
+	Subsystem->LoadGameFeaturePlugin(
+		PluginURL,
+		MakeTransitionCompleteDelegate(TEXT("Load"), PluginName, Result));
+
+	return Result.Get();
+}
+
+UAsyncFunctionResultBool* UGameFeaturesToolset::RequestDeactivateGameFeature(
+	const FString& PluginName)
+{
+	using namespace UE::AsyncFunctionResult;
+	using namespace UE::GameFeaturesToolset::Private;
+	UGameFeaturesSubsystem* Subsystem = nullptr;
+	FString ResolveError;
+	FString PluginURL = ResolvePluginURL(PluginName, Subsystem, ResolveError);
+	if (PluginURL.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultBool>(ResolveError);
+	}
+	check(Subsystem);
+
+	TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
 	Subsystem->DeactivateGameFeaturePlugin(
 		PluginURL,
-		FGameFeaturePluginDeactivateComplete::
-		CreateLambda(
-			[PluginName](
-				const UE::GameFeatures::FResult& Result)
-			{
-				if (Result.HasError())
-				{
-					UE_LOG(LogGameFeaturesToolset, Error,
-						TEXT("Deactivate GFP '%s' failed: %s"),
-						*PluginName,
-						*Result.GetError());
-				}
-			}));
+		MakeTransitionCompleteDelegate(TEXT("Deactivate"), PluginName, Result));
 
-	return true;
+	return Result.Get();
+}
+
+UAsyncFunctionResultBool* UGameFeaturesToolset::RequestUnloadGameFeature(
+	const FString& PluginName,
+	bool bKeepRegistered)
+{
+	using namespace UE::AsyncFunctionResult;
+	using namespace UE::GameFeaturesToolset::Private;
+	UGameFeaturesSubsystem* Subsystem = nullptr;
+	FString ResolveError;
+	FString PluginURL = ResolvePluginURL(PluginName, Subsystem, ResolveError);
+	if (PluginURL.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncFunctionResultBool>(ResolveError);
+	}
+	check(Subsystem);
+
+	TStrongObjectPtr<UAsyncFunctionResultBool> Result(NewObject<UAsyncFunctionResultBool>());
+	Subsystem->UnloadGameFeaturePlugin(
+		PluginURL,
+		MakeTransitionCompleteDelegate(TEXT("Unload"), PluginName, Result),
+		bKeepRegistered);
+
+	return Result.Get();
 }
 
 FGameFeaturePluginDetailsToolsetInfo
@@ -483,4 +564,9 @@ UGameFeaturesToolset::RemoveGameFeaturePluginMetadataValue(const FString& Plugin
 		Descriptor.AdditionalFieldsToWrite.Remove(Key);
 		Descriptor.AdditionalFieldsToRemove.Add(Key);
 	});
+}
+
+bool UGameFeaturesToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
 }

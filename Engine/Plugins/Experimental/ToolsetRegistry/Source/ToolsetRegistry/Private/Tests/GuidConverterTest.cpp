@@ -14,7 +14,7 @@
 #include "Tests/ToolCallTestHelpers.h"
 #include "UObject/Class.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 namespace
 {
@@ -32,6 +32,43 @@ void FToolsetGuidConverterSpec::Define()
 	using namespace UE::ToolsetRegistry::Internal;
 	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
 
+	It("Leaves an FGuid property's description to the property itself", [this]()
+	{
+		UStruct* Struct = FGuidConverterTest::StaticStruct();
+
+		// Undocumented: no prose stand-in, since "pattern" already states the format.
+		const TSharedPtr<FJsonObject> Undocumented =
+			PropertyToJsonSchema(Struct->FindPropertyByName("TestGuid"));
+		if (!TestTrue("Schema", Undocumented.IsValid()))
+		{
+			return;
+		}
+		TestFalse("No description", Undocumented->HasField(TEXT("description")));
+		TestTrue("Has pattern", Undocumented->HasField(TEXT("pattern")));
+
+		// Documented: the authored text reaches the schema instead of being shadowed.
+		const TSharedPtr<FJsonObject> Documented =
+			StructToJsonSchema(FGuidConverterTest::StaticStruct(), false);
+		if (!TestTrue("Struct schema", Documented.IsValid()))
+		{
+			return;
+		}
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		if (!(TestTrue("properties", Documented->TryGetObjectField(TEXT("properties"), Properties)) &&
+			Properties))
+		{
+			return;
+		}
+		const TSharedPtr<FJsonObject>* DocumentedGuid = nullptr;
+		if (TestTrue("testDocumentedGuid",
+			(*Properties)->TryGetObjectField(TEXT("testDocumentedGuid"), DocumentedGuid)) && DocumentedGuid)
+		{
+			FString Description;
+			TestTrue("Has description", (*DocumentedGuid)->TryGetStringField(TEXT("description"), Description));
+			TestEqual("Description", Description, FString(TEXT("TestDocumentedGuidDesc")));
+		}
+	});
+
 	It("Publishes a string-typed schema for FGuid properties", [this]()
 	{
 		UStruct* Struct = FGuidConverterTest::StaticStruct();
@@ -48,9 +85,8 @@ void FToolsetGuidConverterSpec::Define()
 
 		TestFalse("NoProperties", Schema->HasField(TEXT("properties")));
 
-		FString Description;
-		TestTrue("Description", Schema->TryGetStringField(TEXT("description"), Description));
-		TestFalse("DescriptionNonEmpty", Description.IsEmpty());
+		// No "description": the pattern below already states the format machine-readably.
+		TestFalse("NoDescription", Schema->HasField(TEXT("description")));
 
 		FString Pattern;
 		TestTrue("Pattern", Schema->TryGetStringField(TEXT("pattern"), Pattern));
@@ -118,6 +154,10 @@ void FToolsetGuidConverterSpec::Define()
 			TEXT(R"({"testGuid": 42})"));
 
 		TestTrue("Should have error", Result.HasError());
+
+		FProperty* Property = FGuidConverterTest::StaticStruct()->FindPropertyByName("TestGuid");
+		FGuidConverterTest TestOut;
+		TestFalse("Import is rejected", JsonDataToProperty(MakeShared<FJsonValueNumber>(42), Property, &TestOut.TestGuid));
 	});
 
 	It("Rejects malformed string input", [this]()
@@ -128,6 +168,10 @@ void FToolsetGuidConverterSpec::Define()
 			TEXT(R"({"testGuid": "not-a-guid"})"));
 
 		TestTrue("Should have error", Result.HasError());
+
+		FProperty* Property = FGuidConverterTest::StaticStruct()->FindPropertyByName("TestGuid");
+		FGuidConverterTest TestOut;
+		TestFalse("Import is rejected", JsonDataToProperty(MakeShared<FJsonValueString>(TEXT("not-a-guid")), Property, &TestOut.TestGuid));
 	});
 
 	It("Accepts canonical hyphenated GUID via tool call", [this]()

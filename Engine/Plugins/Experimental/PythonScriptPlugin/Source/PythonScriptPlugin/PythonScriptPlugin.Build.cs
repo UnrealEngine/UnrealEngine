@@ -7,8 +7,12 @@ namespace UnrealBuildTool.Rules
 	{
 		public PythonScriptPlugin(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// UE59 compat: selects the 5.9 side of the plugin's compat hunks (UE59_COMPAT; ports/python.md)
+			PrivateDefinitions.Add("UE59_COMPAT=1");
+
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
+					"AsyncFunctionResult",
 					"Core",
 					"CoreUObject",
 					"Engine",
@@ -33,6 +37,10 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildEditor == true)
 			{
+				PrivateIncludePathModuleNames.AddRange([
+					"MainFrame", // IMainFrameModule
+				]);
+
 				PublicDependencyModuleNames.AddRange(
 					new string[] {
 						"ToolMenus"
@@ -45,9 +53,10 @@ namespace UnrealBuildTool.Rules
 						"LevelEditor",
 						"EditorFramework",
 						"UnrealEd",
+						"PropertyEditor",
 						"EditorSubsystem",
 						"BlueprintGraph",
-						"KismetCompiler",
+						"KismetCompiler", // UE59 compat: UE6 deleted the module (55683557); 5.9 still has it
 						"AssetTools",
 						"ContentBrowserData",
 						"ContentBrowserFileDataSource",

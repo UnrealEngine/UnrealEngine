@@ -1,0 +1,201 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AIAssistantHostServices.h"
+
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "ContentBrowserDataDragDropOp.h"
+#include "ContentBrowserItem.h"
+#include "CoreGlobals.h"
+#include "DragAndDrop/AssetDragDropOp.h"
+#include "Editor.h"
+#include "EditorScriptingHelpers.h"
+#include "Engine/World.h"
+#include "FileHelpers.h"
+#include "HAL/IConsoleManager.h"
+#include "IContentBrowserSingleton.h"
+#include "IModelContextProtocolModule.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "ModelContextProtocol.h"
+#include "ModelContextProtocolServer.h"
+#include "ModelContextProtocolSettings.h"
+#include "PlatformHttp.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/SoftObjectPath.h"
+
+#include "AIAssistantAgentUndoStagingBackend.h"
+#include "AIAssistantEditorHostSignIn.h"
+#include "AIAssistantLog.h"
+#include "AIAssistantSandboxManager.h"
+#include "AIAssistantToolset.h"
+
+namespace UE::AIAssistant
+{
+	namespace
+	{
+		TOptional<TArray<FAssistantAssetRef>> GetDroppedAssets(const FDragDropEvent& DragDropEvent)
+		{
+			TArray<FAssetData> AssetData;
+			if (TSharedPtr<FContentBrowserDataDragDropOp> ContentOperation = DragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>())
+			{
+				for (const FContentBrowserItem& Item : ContentOperation->GetDraggedFiles())
+				{
+					FAssetData Data;
+					if (Item.Legacy_TryGetAssetData(Data))
+					{
+						AssetData.Add(MoveTemp(Data));
+					}
+				}
+			}
+			else if (TSharedPtr<FAssetDragDropOp> AssetOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>())
+			{
+				AssetData = AssetOperation->GetAssets();
+			}
+			else
+			{
+				return TOptional<TArray<FAssistantAssetRef>>();
+			}
+
+			TArray<FAssistantAssetRef> Assets;
+			Assets.Reserve(AssetData.Num());
+			for (const FAssetData& Data : AssetData)
+			{
+				FAssistantAssetRef& Asset = Assets.AddDefaulted_GetRef();
+				Asset.Name = Data.AssetName.ToString();
+				Asset.Path = Data.GetSoftObjectPath().ToString();
+				Asset.AssetType = Data.AssetClassPath.GetAssetName().ToString();
+			}
+			return Assets;
+		}
+
+		void ShowObjectPath(const FSoftObjectPath& LinkedPath)
+		{
+			IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+			// A link can name an asset that has since been renamed or moved.
+			const FSoftObjectPath ObjectPath = AssetRegistry.GetRedirectedObjectPath(LinkedPath);
+			const FAssetData Data = AssetRegistry.GetAssetByObjectPath(ObjectPath.GetWithoutSubPath());
+			if (!Data.IsValid())
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Asset not found at path: %ls", *ObjectPath.ToString());
+				return;
+			}
+			// Opening a map reloads the level without asking to save it, so a map is only revealed, as a plain asset is.
+			if (ObjectPath.GetSubPathString().IsEmpty() || Data.IsInstanceOf<UWorld>())
+			{
+				// SyncBrowserToAssets works from FAssetData, so revealing does not load the asset.
+				IContentBrowserSingleton::Get().SyncBrowserToAssets({ Data });
+				return;
+			}
+			// Opening the editor loads the asset, so the subobject can be resolved.
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ObjectPath);
+			if (const UObject* Subobject = ObjectPath.ResolveObject())
+			{
+				// Focuses a Blueprint graph or node, as a Find in Blueprints result does. Other assets ignore it.
+				FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(Subobject);
+			}
+			else
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Subobject not found, so only its asset is open: %ls", *ObjectPath.ToString());
+			}
+		}
+
+		void RevealAsset(const FString& AssetPath)
+		{
+			// Agents emit short package paths and full object paths, optionally with a subobject such as a Blueprint
+			// graph or node. They percent-encode spaces in names, which a markdown link cannot contain.
+			FString FailureReason;
+			const FSoftObjectPath ObjectPath(EditorScriptingHelpers::ConvertAnyPathToSubObjectPath(AssetPath, FailureReason));
+			if (ObjectPath.IsNull())
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Can't reveal asset: %ls", *FailureReason);
+				return;
+			}
+			// Only the subobject is decoded, after the conversion, which rejects a path that contains a space.
+			ShowObjectPath(FSoftObjectPath(ObjectPath.GetAssetPath(), FPlatformHttp::UrlDecode(ObjectPath.GetSubPathString())));
+		}
+	}
+
+	FWebHostServices CreateEditorWebApplicationHostServices()
+	{
+		FWebHostServices HostServices;
+		HostServices.GetDefaultToolAccessPreference = []() { return GetDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference; };
+		HostServices.CreateStagingBackend = [](const FString& DevOptionsRawJson) -> TSharedPtr<IAgentStagingBackend>
+		{
+			bool bEnableSandbox = false;
+			bool bEnableAgentUndoQueue = false;
+			TSharedPtr<FJsonObject> DevOptions;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(DevOptionsRawJson);
+			if (FJsonSerializer::Deserialize(Reader, DevOptions) && DevOptions.IsValid())
+			{
+				DevOptions->TryGetBoolField(TEXT("EnableSandbox"), bEnableSandbox);
+				DevOptions->TryGetBoolField(TEXT("EnableAgentUndoQueue"), bEnableAgentUndoQueue);
+			}
+
+			TSharedPtr<IAgentStagingBackend> StagingBackend;
+			if (bEnableSandbox)
+			{
+				StagingBackend = MakeShared<FAgentSandboxManager>();
+			}
+			if (bEnableAgentUndoQueue)
+			{
+				StagingBackend = MakeShared<FAgentUndoStagingBackend>(StagingBackend);
+			}
+			return StagingBackend;
+		};
+		HostServices.PrepareSuccessfulToolCompletion = []()
+		{
+			// Suppress the checkout/save-conflict dialogs SaveDirtyPackages can otherwise show;
+			// bPromptUserToSave=false only skips the "which packages to save" prompt, not those.
+			TGuardValue<bool> SuppressModalDialogs(GIsRunningUnattendedScript, true);
+			const bool bSaved = FEditorFileUtils::SaveDirtyPackages(false, true, true);
+			if (!bSaved)
+			{
+				UE_LOGF(LogAIAssistant, Warning, "SaveDirtyPackages returned false before staging attribution; some changes may not be attributed to this tool call");
+			}
+		};
+		HostServices.GetDroppedAssets = GetDroppedAssets;
+		HostServices.RevealAsset = RevealAsset;
+		HostServices.HostSignIn = MakeShared<FEditorHostSignIn>();
+		HostServices.FindEditorMcpServers = FindEditorMcpServersRawJson;
+		return HostServices;
+	}
+
+	TOptional<FString> FindEditorMcpServersRawJson()
+	{
+		IModelContextProtocolModule* const Module = IModelContextProtocolModule::Get();
+		if (Module == nullptr)
+		{
+			return {};
+		}
+		// A running server can listen on a port other than the configured one. When it is
+		// stopped, use the configured endpoint, as the plugin's Generate Client Config does.
+		const FModelContextProtocolServer* const Server = Module->GetServer();
+		FString Url = Server != nullptr ? Server->GetUrl() : FString();
+		if (Url.IsEmpty())
+		{
+			Url = UE::ModelContextProtocol::FormatServerUrl(
+				UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
+		}
+
+		FString RawJson;
+		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
+			TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&RawJson);
+		Writer->WriteArrayStart();
+		Writer->WriteObjectStart();
+		Writer->WriteValue(TEXT("name"), UE::ModelContextProtocol::DefaultServerName);
+		Writer->WriteValue(TEXT("type"), TEXT("http"));
+		Writer->WriteValue(TEXT("url"), Url);
+		// ACP requires the headers array for an HTTP server, including when the array is empty.
+		Writer->WriteArrayStart(TEXT("headers"));
+		Writer->WriteArrayEnd();
+		Writer->WriteObjectEnd();
+		Writer->WriteArrayEnd();
+		Writer->Close();
+		return RawJson;
+	}
+}

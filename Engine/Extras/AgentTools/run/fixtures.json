@@ -1,0 +1,45 @@
+{
+ "about": "The engine's generic run fixtures (UE 5.9 harness, INF-11/POL-50). Projects add or override fixtures with --fixtures <file.json> in the same shape. Placeholders: {harness}, {frame_log}, {marker_log}, {exit_after_ready:<s>} expand from 'switches'; {project} is the stage's project name. Switch names confirmed by POL-10 (A7, WORKLOG 2026-10-31 08:05Z): on HTML5 the UE_RUN lines are always printed, the page passes -UERunTimeOrigin itself (so the web harness drops {time_origin}) and the bridge honours -UERunExitAfterReady; -UERunMarkerLog, -UERunFrameLog and -ResultFile are native-runner outputs (HTML5 ignores them; the self-test page reads them). native_run.py fills {time_origin} with the launch time. Until a build reads a switch, UE ignores it and the run is ended by the harness's stop rules (stop_after_ready, stop_after, timeout).",
+ "switches": {
+  "harness": "-UERunHarness",
+  "time_origin": "-UERunTimeOrigin={epoch_ms}",
+  "frame_log": "-UERunFrameLog={path}",
+  "marker_log": "-UERunMarkerLog={path}",
+  "exit_after_ready": "-UERunExitAfterReady={seconds}",
+  "result_file": "-ResultFile={path}"
+ },
+ "saved": {
+  "web": "/{project}/Saved/Web/",
+  "frame_log": "framelog.csv",
+  "marker_log": "markers.txt"
+ },
+ "fixtures": {
+  "boot": {"about": "load to READY, then 10 s (start-up: cold, warm, pair; the boot gate)",
+           "args": "-log {harness} {time_origin} {frame_log} {marker_log} {exit_after_ready:10}", "stop_after_ready": 15, "stop_after": 0,
+           "timeout": 300, "expect": {"ready": true}, "frames": false, "net": "300mbit"},
+  "idle": {"about": "60 s standing still after READY (frame-time baseline without gameplay load)",
+           "args": "-log {harness} {time_origin} {frame_log} {marker_log} {exit_after_ready:60} -dpcvars=t.MaxFPS=0,r.VSync=0",
+           "stop_after_ready": 65, "stop_after": 0, "timeout": 400, "expect": {"ready": true}, "frames": true},
+  "perf": {"about": "the project's perf view: 10 s warm-up, then 30 s measured (frame time, hitches)",
+           "args": "-log {harness} {time_origin} {frame_log} {marker_log} {exit_after_ready:40} -dpcvars=t.MaxFPS=0,r.VSync=0",
+           "stop_after_ready": 45, "stop_after": 0, "timeout": 400, "expect": {"ready": true, "warmup_s": 10}, "frames": true},
+  "soak": {"about": "30 minutes after READY with memory samples every 10 s (POL-51's weekly soak)",
+           "args": "-log {harness} {time_origin} {frame_log} {marker_log} {exit_after_ready:1800}", "stop_after_ready": 1810,
+           "stop_after": 0, "timeout": 2100, "expect": {"ready": true}, "frames": true, "mem_every": 10, "stall_s": 600},
+  "page": {"about": "a page without engine markers, ended by --stop-on <regex> or the timeout (shells, loaders)",
+           "args": "", "stop_after_ready": 0, "stop_after": 0, "timeout": 120, "expect": {}, "frames": false},
+  "reload": {"about": "load to READY, then a hard reload 3 s later (shift-reload: an active service worker that does not control the page, QA-0057); passes when the reloaded page reaches READY",
+             "args": "-log {harness} {time_origin} {frame_log} {marker_log}", "stop_after_ready": 10, "stop_after": 0, "timeout": 300,
+             "page": ["--input-anchor", "READY", "--input", "3:reload=hard"],
+             "expect": {"ready": true, "reload_ready": true}, "frames": false, "net": "300mbit"},
+  "look": {"about": "POL-51/REN-22: the project's start view, three page shots 6, 8 and 10 s after READY (look_a, look_b for the A/A spread, look), no input, 60 Hz cap; compare with Engine/Extras/AgentTools/look/compare.py",
+           "args": "-log {harness} {time_origin} {frame_log} {marker_log} -dpcvars=t.MaxFPS=60", "stop_after_ready": 14, "stop_after": 0,
+           "timeout": 300, "page": ["--input-anchor", "READY", "--input", "6:shot=look_a;8:shot=look_b;10:shot=look"],
+           "expect": {"ready": true}, "frames": false, "net": "none"},
+  "smoke": {"about": "an HTML5 test program (HTML5Smoke, WebGPUHello, HTML5RuntimeTest): WEBSMOKE/WEBGPUHELLO PASS, then exit",
+            "args": "-log", "stop_after_ready": 0, "stop_after": 0, "timeout": 180, "expect": {"smoke": true}, "frames": false}
+ },
+ "native_fixtures": {
+  "boot": {"timeout": 300}, "idle": {"timeout": 400}, "perf": {"timeout": 400}, "soak": {"timeout": 2100}, "smoke": {"timeout": 180}
+ }
+}

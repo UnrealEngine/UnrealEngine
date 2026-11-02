@@ -39,6 +39,11 @@ public:
 		return ICURegexPattern.Pin();
 	}
 
+	bool IsValid() const
+	{
+		return ICURegexPattern.IsValid();
+	}
+
 private:
 	TWeakPtr<const icu::RegexPattern> ICURegexPattern;
 };
@@ -169,6 +174,12 @@ FRegexPattern::FRegexPattern(const FString& SourceString, ERegexPatternFlags Fla
 {
 }
 
+bool FRegexPattern::IsValid() const
+{
+	// ICU returns no pattern when the expression fails to compile.
+	return Implementation->IsValid();
+}
+
 
 FRegexMatcher::FRegexMatcher(const FRegexPattern& SourcePattern, const FString& InputString)
 	: Pattern(SourcePattern)
@@ -180,6 +191,11 @@ FRegexMatcher::FRegexMatcher(FRegexPattern&& SourcePattern, const FString& Input
 	: Pattern(MoveTemp(SourcePattern))
 	, Implementation(MakeShared<FRegexMatcherImplementation>(Pattern.Implementation.Get(), InputString))
 {
+}
+
+bool FRegexMatcher::IsValid() const
+{
+	return Implementation->GetInternalRegexMatcher().IsValid();
 }
 
 bool FRegexMatcher::FindNext()

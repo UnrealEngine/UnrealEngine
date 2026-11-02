@@ -19,6 +19,10 @@ public:
 	UPROPERTY(Instanced)
 	TArray<TObjectPtr<UReferenceConverterTestObject>> TestInstancedArray;
 
+	/// Plain field used to verify inline properties are applied when creating an instanced sub-object.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ReferenceConverterTest")
+	int32 TestValue = 0;
+
 	UFUNCTION(BlueprintCallable, Category="ReferenceConverterTest")
 	void TestOptionalObject(UObject* TestObject = nullptr) {}
 
@@ -57,6 +61,12 @@ struct FReferenceConverterTest
 public:
 	UPROPERTY()
 	TObjectPtr<UReferenceConverterTestObject> TestObject;
+
+	/**
+	 * TestDocumentedObjectDesc
+	 */
+	UPROPERTY()
+	TObjectPtr<UReferenceConverterTestObject> TestDocumentedObject;
 
 	UPROPERTY()
 	FSoftObjectPath TestObjectPath;

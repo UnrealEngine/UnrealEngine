@@ -90,6 +90,7 @@ FPyConstantDescrObject* FPyConstantDescrObject::New(const FPyConstantDef* InCons
 	{
 		Self->ConstantName = PyUnicode_FromString(InConstantDef->ConstantName);
 		Self->ConstantDef = InConstantDef;
+		InConstantDef->NumPythonReferences++;
 	}
 	return Self;
 }
@@ -99,6 +100,10 @@ void FPyConstantDescrObject::Free(FPyConstantDescrObject* InSelf)
 	Py_XDECREF(InSelf->ConstantName);
 	InSelf->ConstantName = nullptr;
 
+	if (InSelf->ConstantDef)
+	{
+		InSelf->ConstantDef->NumPythonReferences--;
+	}
 	InSelf->ConstantDef = nullptr;
 
 	Py_TYPE(InSelf)->tp_free((PyObject*)InSelf);

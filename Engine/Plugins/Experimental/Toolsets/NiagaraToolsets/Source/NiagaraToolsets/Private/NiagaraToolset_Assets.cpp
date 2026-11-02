@@ -373,4 +373,16 @@ FNiagaraExt_SetScriptMetadataResult UNiagaraToolset_Assets::SetNiagaraScriptDesc
 	return Result;
 }
 
+TArray<FName> UNiagaraToolset_Assets::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	if (Provider->IsRestricted())
+	{
+		// SetNiagaraScriptDescription writes metadata onto whatever script it is pointed at, including
+		// engine and plugin scripts outside any content folder a restricted host confines its user to.
+		return { GET_FUNCTION_NAME_CHECKED(UNiagaraToolset_Assets, SetNiagaraScriptDescription) };
+	}
+
+	return {};
+}
+
 #undef LOCTEXT_NAMESPACE

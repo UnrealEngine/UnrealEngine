@@ -1,0 +1,29 @@
+﻿{
+	"Version": 1,
+	"Name":
+	[
+		{
+			"Language": "en",
+			"Text": "Agent-Ready (C++)"
+		}
+	],
+	"Description":
+	[
+		{
+			"Language": "en",
+			"Text": "An empty C++ project set up for coding agents: AGENTS.md, an MCP client config, a headless smoke test and run scripts."
+		}
+	],
+	"AssetTypes": [],	
+	"SearchTags": [],
+	"ClassTypes": "",
+	"Category": "",
+	"FocusAsset": "",
+	"Thumbnail": "TP_AgentReady.png",
+	"Screenshots":
+	[
+		"TP_AgentReady_Preview.png"
+	],
+	"SortKey": "_2",
+	"AdditionalFeaturePacks": []
+}

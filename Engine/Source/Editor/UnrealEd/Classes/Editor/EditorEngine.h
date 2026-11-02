@@ -59,6 +59,7 @@ class UAudioComponent;
 class UBrushBuilder;
 class UFoliageType;
 class UFbxImportUI;
+class UFont;
 class UGameViewportClient;
 class ULevelEditorPlaySettings;
 class ULocalPlayer;
@@ -67,6 +68,7 @@ class UPrimitiveComponent;
 class USkeleton;
 class USoundBase;
 class USoundNode;
+class UTexture2D;
 class UTextureRenderTarget2D;
 class UTransactor;
 class FTransactionObjectEvent;
@@ -415,13 +417,26 @@ public:
 	UPROPERTY()
 	TObjectPtr<class UTransactor> Trans;
 
-	// Textures.
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "Bad is no longer loaded and is always null. Use UEditorEngine::GetBadTexture, which loads it on first use.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UEditorEngine::GetBadTexture"))
 	TObjectPtr<class UTexture2D> Bad;
 
-	// Font used by Canvas-based editors
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorFont is no longer loaded and is always null. Use UEditorEngine::GetEditorFont, which loads it on first use.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UEditorEngine::GetEditorFont"))
 	TObjectPtr<class UFont> EditorFont;
+
+	/**
+	 * Texture that editor previews draw in place of an invalid texture, loaded on first use. Game thread only.
+	 * Returns null while the process can't render (FApp::CanEverRender) and when the texture can't be loaded.
+	 */
+	static UNREALED_API UTexture2D* GetBadTexture();
+
+	/**
+	 * Font used by Canvas-based editors, loaded on first use. Game thread only.
+	 * Returns null while there is no Slate font cache to measure or draw it with (commandlets, hosts without a Slate
+	 * renderer) and when the font can't be loaded. Callers should fall back to an estimate when it's null.
+	 */
+	static UNREALED_API UFont* GetEditorFont();
 
 	// Audio
 	UPROPERTY(transient)
@@ -430,17 +445,20 @@ public:
 	UPROPERTY(transient)
 	TObjectPtr<class UAudioComponent> PreviewAudioComponent;
 
-	// Used in UnrealEd for showing materials
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorCube is no longer loaded and is always null. Use UThumbnailManager::EditorCube.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorCube"))
 	TObjectPtr<class UStaticMesh> EditorCube;
 
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorSphere is no longer loaded and is always null. Use UThumbnailManager::EditorSphere.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorSphere"))
 	TObjectPtr<class UStaticMesh> EditorSphere;
 
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorPlane is no longer loaded and is always null. Use UThumbnailManager::EditorPlane.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorPlane"))
 	TObjectPtr<class UStaticMesh> EditorPlane;
 
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorCylinder is no longer loaded and is always null. Use UThumbnailManager::EditorCylinder.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorCylinder"))
 	TObjectPtr<class UStaticMesh> EditorCylinder;
 
 	// Toggles.
@@ -634,6 +652,17 @@ protected:
 private:
 	/** Cached state of whether or not we have locked items in the selection*/
 	bool bHasSelectedMovementLockedItems = false;
+
+	/** Caches for GetBadTexture and GetEditorFont, held on the class default object so they stay referenced */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> LoadedBadTexture;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UFont> LoadedEditorFont;
+
+	/** Set once a load has been tried, so a missing asset isn't looked up again on every call */
+	bool bTriedLoadingBadTexture = false;
+	bool bTriedLoadingEditorFont = false;
 
 	// Don't use these handles directly. Prefer the getters in case the queries are moved
 	//  out to a shared location.
@@ -3387,7 +3416,8 @@ public:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		checkSlow(IsThisNotNull(this, "UEditorEngine::GetEditorSubsystemBase"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return EditorSubsystemCollection.GetSubsystem<UEditorSubsystem>(SubsystemClass);
+		UEditorSubsystem* Subsystem = EditorSubsystemCollection.GetSubsystem<UEditorSubsystem>(SubsystemClass);
+		return Subsystem ? Subsystem : HandleMissingEditorSubsystem(SubsystemClass);
 	}
 
 	/**
@@ -3399,8 +3429,27 @@ public:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		checkSlow(IsThisNotNull(this, "UEditorEngine::GetEditorSubsystem"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return EditorSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
+		TSubsystemClass* Subsystem = EditorSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
+		return Subsystem ? Subsystem : Cast<TSubsystemClass>(HandleMissingEditorSubsystem(TSubsystemClass::StaticClass()));
 	}
+
+protected:
+	/**
+	 * Called when a lookup finds no editor subsystem of the given class. Returns nullptr here; a subclass can override it to
+	 * supply one, e.g. by creating it on first request. Only reached on a miss, so lookups that succeed cost nothing extra.
+	 * Although the lookups are const, an override may create and initialize a subsystem here. Lookups happen on any thread,
+	 * inside ForEachSubsystem and inside other subsystems' Initialize, so an override that creates subsystems must return
+	 * nullptr off the game thread, while the collection is iterating or populating (IsIteratingSubsystems, IsPopulating),
+	 * and once the engine starts tearing its collections down (which those can't detect).
+	 * Creating one on the game thread changes the collection the same way a module starting does, so lookups from other
+	 * threads are no more synchronized against it than they already were against module loads.
+	 */
+	virtual UEditorSubsystem* HandleMissingEditorSubsystem(UClass* SubsystemClass) const
+	{
+		return nullptr;
+	}
+
+public:
 
 	/**
 	 * Get all Subsystems of specified type, this is only necessary for interfaces that can have multiple implementations instanced at a time.
@@ -3423,8 +3472,11 @@ public:
 		}, TSubsystemClass::StaticClass());
 	}
 
-private:
+protected:
+	/** Protected rather than private to match UEngine::EngineSubsystemCollection, so a subclass can have more direct control of the subsystems */
 	FObjectSubsystemCollection<UEditorSubsystem> EditorSubsystemCollection;
+
+private:
 
 	void BeginEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);
 	void EndEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);

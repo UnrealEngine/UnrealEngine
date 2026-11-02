@@ -2,6 +2,9 @@
 
 #include "AIAssistantWebApi.h"
 
+#include "AIAssistantEnum.h"
+#include "AIAssistantJsonVariantSerializer.h"
+
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AssertionMacros.h"
@@ -14,11 +17,58 @@
 
 namespace UE::AIAssistant
 {
+	namespace
+	{
+		// Asset the the editor was requested to open.
+		struct FOnAssetOpenOptions : public FJsonSerializable
+		{
+			// Object path of the asset (the FSoftObjectPath string).
+			FString FullPath;
+
+			operator const FString&() const { return FullPath; }
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE("fullPath", FullPath);
+			END_JSON_SERIALIZER
+		};
+
+		// Argument of a host sign-in request. It carries nothing yet, but the frontend must pass
+		// an object, because anything that does not parse as one unregisters the callback. Fields
+		// a later frontend adds are ignored.
+		struct FOnHostSignInRequestOptions : public FJsonSerializable
+		{
+			BEGIN_JSON_SERIALIZER
+			END_JSON_SERIALIZER
+		};
+	}
+
+	void FMessageContent::Serialize(FJsonSerializerBase& Serializer, bool bFlatObject)
+	{
+		if (!bFlatObject)
+		{
+			Serializer.StartObject();
+		}
+		UE_JSON_SERIALIZE_ENUM_VARIANT_BEGIN("contentType", ContentType, "content", Content);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Unknown, FUnknownMessageContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Text, FTextMessageContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolCall, FToolCallContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolResponse, FToolResponseContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Image, FImageMessageContent);
+		UE_JSON_SERIALIZE_ENUM_VARIANT_END();
+		JSON_SERIALIZE_WITHDEFAULT("visibleToUser", bVisibleToUser, true);
+		if (!bFlatObject)
+		{
+			Serializer.EndObject();
+		}
+	}
+
 	UE_ENUM_METADATA_DEFINE(EMessageRole, UE_AI_ASSISTANT_MESSAGE_ROLE_ENUM);
 	UE_ENUM_METADATA_DEFINE(EMessageContentType, UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM);
 	UE_ENUM_METADATA_DEFINE(EPendingFileStatus, UE_AI_ASSISTANT_PENDING_FILE_STATUS_ENUM);
 	UE_ENUM_METADATA_DEFINE(
 		EAIAssistantConversationUpdateType, UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM);
+	UE_ENUM_METADATA_DEFINE(
+		EAIAssistantToolAccessPreference, UE_AI_ASSISTANT_TOOL_ACCESS_PREFERENCE_ENUM);
 
 	const FString FWebApi::WebApiObjectName =
 		UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME TEXT(".")
@@ -103,9 +153,18 @@ try {
 			*WebApiObjectName, TEXT("addMessageToConversation"), Options);
 	}
 
-	TFuture<TValueOrError<void, FString>> FWebApi::CreateConversation()
+	TFuture<TValueOrError<void, FString>> FWebApi::CreateConversation(
+		const FCreateConversationOptions& Options)
 	{
-		return ExecutionFunctionParseJson<void>(*WebApiObjectName, TEXT("createConversation"));
+		return ExecutionFunctionParseJson<void>(
+			*WebApiObjectName, TEXT("createConversation"), Options);
+	}
+
+	TFuture<TValueOrError<void, FString>> FWebApi::SelectConversation(
+		const FConversationId& ConversationId)
+	{
+		return ExecutionFunctionParseJson<void>(
+			*WebApiObjectName, TEXT("selectConversation"), ConversationId);
 	}
 
 	TFuture<TValueOrError<FConversation, FString>> FWebApi::GetConversation(
@@ -136,12 +195,14 @@ try {
 			*WebApiObjectName, TEXT("setAgentEnvironment"), AgentEnvironmentId);
 	}
 
+#if WITH_DEV_AUTOMATION_TESTS
 	void FWebApi::BypassSignInRequirement(bool bBypass)
 	{
 		(void)ExecuteFunction(
 			*WebApiObjectName, TEXT("bypassSignInRequirement"),
 			bBypass ? TEXT("true") : TEXT("false"));
 	}
+#endif
 
 	void FWebApi::UpdateGlobalLocale(const FString& LocaleString)
 	{
@@ -173,6 +234,12 @@ try {
 			*WebApiObjectName, TEXT("updatePendingFileList"), Options);
 	}
 
+	void FWebApi::ConsumeDragAndDropPayload(const FDragAndDropPayload& Payload)
+	{
+		(void)ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("consumeDragAndDropPayload"), Payload);
+	}
+
 	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
 		FWebApi::RegisterOnPendingFileDecision(
 		FOnPendingFileDecisionCallback OnPendingFileDecision)
@@ -189,6 +256,70 @@ try {
 	void FWebApi::UnregisterOnPendingFileDecision(const FEventCallbackHandle& Handle)
 	{
 		UnregisterEventCallback(TEXT("unregisterOnPendingFileDecision"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnNotificationCounts(
+		FOnNotificationCountsCallback OnNotificationCounts)
+	{
+		return RegisterEventCallback<FOnNotificationCountsOptions>(
+			TEXT("registerOnNotificationCounts"),
+			[OnNotificationCounts = MoveTemp(OnNotificationCounts)](
+				const FOnNotificationCountsOptions& Options) {
+				OnNotificationCounts(Options);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnNotificationCounts(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnNotificationCounts"), Handle);
+	}
+
+	void FWebApi::SetHostActive(bool bActive)
+	{
+		// A frontend without this function simply keeps counting every conversation as seen.
+		ExecuteFunction(
+			*WebApiObjectName, TEXT("setHostActive"), bActive ? TEXT("true") : TEXT("false"));
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnAssetOpen(FOnAssetOpenCallback OnAssetOpen)
+	{
+		return RegisterEventCallback<FOnAssetOpenOptions>(
+			TEXT("registerOnAssetOpen"),
+			[OnAssetOpen = MoveTemp(OnAssetOpen)](const FOnAssetOpenOptions& AssetPath) {
+				OnAssetOpen(AssetPath);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnAssetOpen(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnAssetOpen"), Handle);
+	}
+
+	TFuture<TValueOrError<void, FString>> FWebApi::SetHostSignInState(const FHostSignInState& State)
+	{
+		return ExecutionFunctionParseJson<void>(
+			*WebApiObjectName, TEXT("setHostSignInState"), State);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnHostSignInRequest(FOnHostSignInRequestCallback OnHostSignInRequest)
+	{
+		return RegisterEventCallback<FOnHostSignInRequestOptions>(
+			TEXT("registerOnHostSignInRequest"),
+			[OnHostSignInRequest = MoveTemp(OnHostSignInRequest)](
+				const FOnHostSignInRequestOptions& UnusedOptions) {
+				OnHostSignInRequest();
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnHostSignInRequest(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnHostSignInRequest"), Handle);
 	}
 
 	void FWebApi::UnregisterEventCallback(
@@ -253,6 +384,11 @@ try {
 	TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> FWebApi::ExecuteFunction(
 		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments)
 	{
+		if (!WebJavaScriptResultDelegate.IsValid())
+		{
+			return MakeFulfilledPromise<UAIAssistantWebJavaScriptResultDelegate::FResult>(
+				UAIAssistantWebJavaScriptResultDelegate::CanceledError, true).GetFuture();
+		}
 		auto HandlerIdAndFuture = WebJavaScriptResultDelegate->RegisterResultHandlerForFuture();
 		ExecuteAsyncFunction(InstanceName, FunctionName, Arguments, *HandlerIdAndFuture.Key);
 		return MoveTemp(HandlerIdAndFuture.Value);
@@ -262,6 +398,10 @@ try {
 		TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(
 			UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback)
 	{
+		if (!WebJavaScriptResultDelegate.IsValid())
+		{
+			return FString();
+		}
 		return WebJavaScriptResultDelegate->RegisterResultHandlerForCallback(Callback);
 	}
 

@@ -6,11 +6,11 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedTemporaryDirectory.h"
 #include "Templates/Function.h"
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantCurrentConfig.h"
-#include "AIAssistantTemporaryDirectory.h"
 #include "AIAssistantTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -21,8 +21,14 @@ using namespace UE::AIAssistant;
 class FEditorIniFile
 {
 public:
-	FEditorIniFile(bool bEnableAssistant) {
-		Filename = FPaths::Combine(*Directory, TEXT("Editor.ini"));
+	FEditorIniFile(bool bEnableAssistant)
+	{
+		if (!Directory.IsValid())
+		{
+			return;
+		}
+
+		Filename = FPaths::Combine(Directory.GetPath(), TEXT("Editor.ini"));
 		if (!FFileHelper::SaveStringToFile(
 			FString::Printf(
 				TEXT(
@@ -41,7 +47,7 @@ public:
 	}
 
 private:
-	FTemporaryDirectory Directory;
+	UE::FScopedTemporaryDirectory Directory;
 	FString Filename;
 };
 
@@ -113,9 +119,9 @@ void AIAssistantCurrentConfig::Define()
 					FEditorIniFile EditorIniFile(true);
 					EditorIniFile.With(
 						*this,
-						[this](const FString& EditorIniFilename) -> void {
+						[this](const FString& ConfigIniFilename) -> void {
 							FCurrentConfig::FConstructorArgs ConstructorArgs;
-							ConstructorArgs.EditorIniFilename = EditorIniFilename;
+							ConstructorArgs.ConfigIniFilename = ConfigIniFilename;
 							FCurrentConfig CurrentConfig(ConstructorArgs);
 							(void)TestTrue(
 								TEXT("Assistant is enabled"), CurrentConfig.IsEnabled());
@@ -127,9 +133,9 @@ void AIAssistantCurrentConfig::Define()
 					FEditorIniFile EditorIniFile(false);
 					EditorIniFile.With(
 						*this,
-						[this](const FString& EditorIniFilename) -> void {
+						[this](const FString& ConfigIniFilename) -> void {
 							FCurrentConfig::FConstructorArgs ConstructorArgs;
-							ConstructorArgs.EditorIniFilename = EditorIniFilename;
+							ConstructorArgs.ConfigIniFilename = ConfigIniFilename;
 							FCurrentConfig CurrentConfig(ConstructorArgs);
 							(void)TestFalse(
 								TEXT("Assistant is disable"), CurrentConfig.IsEnabled());

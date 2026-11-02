@@ -2,56 +2,22 @@
 
 #include "UserDefinedStructToolset.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetToolsModule.h"
 #include "BlueprintEditorLibrary.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "Factories/StructureFactory.h"
-#include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/StructureEditorUtils.h"
-#include "Modules/ModuleManager.h"
 #include "StructUtils/UserDefinedStruct.h"
-#include "UObject/SoftObjectPath.h"
-#include "UObject/TopLevelAssetPath.h"
+#include "ToolsetRegistry/AssetHelpers.h"
 #include "UserDefinedStructure/UserDefinedStructEditorData.h"
 
 UUserDefinedStruct* UUserDefinedStructToolset::Create(
 	const FString& FolderPath, const FString& AssetName)
 {
-	if (FolderPath.IsEmpty() || AssetName.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("FolderPath and AssetName must not be empty."));
-		return nullptr;
-	}
-
-	const FSoftObjectPath ObjectPath(
-		FTopLevelAssetPath(FName(*(FolderPath / AssetName)), FName(*AssetName)));
-
-	const FAssetRegistryModule& AssetRegistryModule =
-		FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	if (AssetRegistryModule.Get().GetAssetByObjectPath(ObjectPath).IsValid())
-	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("An asset already exists at %s."), *ObjectPath.ToString()));
-		return nullptr;
-	}
-
-	IAssetTools& AssetTools =
-		FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 	UStructureFactory* Factory = NewObject<UStructureFactory>();
-	UObject* NewAsset =
-		AssetTools.CreateAsset(AssetName, FolderPath, UUserDefinedStruct::StaticClass(), Factory);
-
-	UUserDefinedStruct* Struct = Cast<UUserDefinedStruct>(NewAsset);
-	if (!Struct)
-	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("Failed to create user-defined struct at %s."), *ObjectPath.ToString()));
-		return nullptr;
-	}
-	return Struct;
+	return Cast<UUserDefinedStruct>(
+		UE::ToolsetRegistry::CreateAsset(FolderPath, AssetName, UUserDefinedStruct::StaticClass(), Factory));
 }
 
 FString UUserDefinedStructToolset::GetTooltip(UUserDefinedStruct* Struct)
@@ -556,4 +522,9 @@ void UUserDefinedStructToolset::AddVariableWithSpec(
 	{
 		return;
 	}
+}
+
+bool UUserDefinedStructToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
 }

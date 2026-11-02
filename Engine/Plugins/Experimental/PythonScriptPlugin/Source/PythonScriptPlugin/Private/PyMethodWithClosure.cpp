@@ -233,6 +233,7 @@ FPyCFunctionWithClosureObject* FPyCFunctionWithClosureObject::New(FPyMethodWithC
 	if (Self)
 	{
 		Self->MethodDef = InMethod;
+		InMethod->NumPythonReferences++;
 
 		Py_XINCREF(InSelf);
 		Self->SelfArg = InSelf;
@@ -266,6 +267,10 @@ void FPyCFunctionWithClosureObject::Free(FPyCFunctionWithClosureObject* InSelf)
 	}
 #endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
 
+	if (InSelf->MethodDef)
+	{
+		InSelf->MethodDef->NumPythonReferences--;
+	}
 	InSelf->MethodDef = nullptr;
 
 	Py_XDECREF(InSelf->SelfArg);
@@ -329,6 +334,7 @@ FPyMethodWithClosureDescrObject* FPyMethodWithClosureDescrObject::NewImpl(PyType
 		Self->MethodName = PyUnicode_FromString(InMethod->MethodName);
 
 		Self->MethodDef = InMethod;
+		InMethod->NumPythonReferences++;
 
 		PyObject_GC_Track(Self);
 	}
@@ -345,6 +351,10 @@ void FPyMethodWithClosureDescrObject::Free(FPyMethodWithClosureDescrObject* InSe
 	Py_XDECREF(InSelf->MethodName);
 	InSelf->MethodName = nullptr;
 
+	if (InSelf->MethodDef)
+	{
+		InSelf->MethodDef->NumPythonReferences--;
+	}
 	InSelf->MethodDef = nullptr;
 
 	PyObject_GC_Del(InSelf);
@@ -420,7 +430,7 @@ PyTypeObject InitializePyCFunctionWithClosureType()
 				return Py_NotImplemented;
 			}
 
-			if (PyObject_IsInstance(InOther, (PyObject*)&PyCFunctionWithClosureType) != 1)
+			if (!PyObject_TypeCheck(InOther, &PyCFunctionWithClosureType))
 			{
 				Py_INCREF(Py_NotImplemented);
 				return Py_NotImplemented;
@@ -602,7 +612,7 @@ PyTypeObject InitializePyMethodWithClosureDescrType()
 			}
 
 			PyObject* Self = PyTuple_GET_ITEM(InArgs, 0);
-			if (PyObject_IsSubclass((PyObject*)Py_TYPE(Self), (PyObject*)InSelf->OwnerType) != 1)
+			if (!PyType_IsSubtype(Py_TYPE(Self), InSelf->OwnerType))
 			{
 				PyErr_Format(PyExc_TypeError, "descriptor '%s' requires a '%s' object but received a '%s'", TCHAR_TO_UTF8(*FPyMethodWithClosureDescrObject::GetMethodName(InSelf)), InSelf->OwnerType->tp_name, Self->ob_type->tp_name);
 				return nullptr;

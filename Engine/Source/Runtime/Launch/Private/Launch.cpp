@@ -2,6 +2,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
+#include "Misc/RunResult.h" // UE59 R4 A1
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
@@ -118,6 +119,17 @@ AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 
 	BootTimingPoint("DefaultMain");
 
+	// run the editor binaries in UnrealConsole mode - a custom boot path that is very fast and can perform a lot of
+	// asset operations without the expense of booting the world. Editor-only: the curated boot hands off to the
+	// UnrealEd-coupled UnrealConsoleRuntime plugin, so RunUnrealConsoleBoot is compiled only under WITH_EDITOR.
+#if WITH_EDITOR
+	if (FParse::Param(CmdLine, TEXT("unrealconsole")))
+	{
+		extern int32 RunUnrealConsoleBoot(const TCHAR* InCmdLine);
+		return RunUnrealConsoleBoot(CmdLine);
+	}
+#endif
+
 	// Super early init code. DO NOT MOVE THIS ANYWHERE ELSE!
 	FCoreDelegates::GetPreMainInitDelegate().Broadcast();
 
@@ -149,6 +161,10 @@ AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 	// exit if PreInit failed.
 	if ( ErrorLevel != 0 || IsEngineExitRequested() )
 	{
+		if (ErrorLevel != 0)
+		{
+			UE::RunResult::NoteExitRequest(ErrorLevel, TEXT("GuardedMain: EnginePreInit or the commandlet")); // UE59 R4 A1: a commandlet's ErrorLevel reaches the run result
+		}
 		return ErrorLevel;
 	}
 
@@ -202,6 +218,10 @@ AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 		EditorExit();
 	}
 #endif
+	if (ErrorLevel != 0)
+	{
+		UE::RunResult::NoteExitRequest(ErrorLevel, TEXT("GuardedMain")); // UE59 R4 A1
+	}
 	return ErrorLevel;
 }
 

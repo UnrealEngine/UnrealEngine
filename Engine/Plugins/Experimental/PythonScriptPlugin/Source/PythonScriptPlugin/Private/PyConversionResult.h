@@ -11,6 +11,8 @@ enum class EPyConversionResultState : uint8
 {
 	/** Conversion failed */
 	Failure,
+	/** Conversion failed, as the value is out of range for the type being converted to */
+	FailureOutOfRange,
 	/** Conversion succeeded */
 	Success,
 	/** Conversion succeeded, but type coercion occurred */
@@ -39,6 +41,12 @@ public:
 		return FPyConversionResult(EPyConversionResultState::Failure);
 	}
 
+	/** Factory for a result set to the FailureOutOfRange state */
+	FORCEINLINE static FPyConversionResult FailureOutOfRange()
+	{
+		return FPyConversionResult(EPyConversionResultState::FailureOutOfRange);
+	}
+
 	/** Factory for a result set to the Success state */
 	FORCEINLINE static FPyConversionResult Success()
 	{
@@ -60,13 +68,19 @@ public:
 	/** Is this result in a successful state? */
 	bool Succeeded() const
 	{
-		return State != EPyConversionResultState::Failure;
+		return State == EPyConversionResultState::Success || State == EPyConversionResultState::SuccessWithCoercion;
 	}
 
 	/** Is this result in a failure state? */
 	bool Failed() const
 	{
-		return State == EPyConversionResultState::Failure;
+		return !Succeeded();
+	}
+
+	/** Is this result in a failure state because the value is out of range for the type being converted to? */
+	bool IsOutOfRange() const
+	{
+		return State == EPyConversionResultState::FailureOutOfRange;
 	}
 
 	/** Get the current result state */

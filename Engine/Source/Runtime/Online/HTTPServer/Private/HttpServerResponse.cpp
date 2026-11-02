@@ -27,7 +27,7 @@ TUniquePtr<FHttpServerResponse> FHttpServerResponse::Create(const FUtf8String& T
 	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
 	Response->Code = EHttpServerResponseCodes::Ok;
 
-	const uint8* Utf8Bytes = (reinterpret_cast<const uint8*>(Text.GetCharArray().GetData()));
+	const uint8* Utf8Bytes = (reinterpret_cast<const uint8*>(*Text));
 	Response->Body.Append(Utf8Bytes, Text.Len()); // exclude null terminator
 
 	FString Utf8CharsetContentType = FString::Printf(TEXT("%s;charset=utf-8"), *ContentType);
@@ -42,6 +42,8 @@ TUniquePtr<FHttpServerResponse> FHttpServerResponse::Create(FUtf8String&& Text, 
 	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
 	Response->Code = EHttpServerResponseCodes::Ok;
 
+	// UE59 compat: 5.8 Core has no UE::Core::Private::StealBufferFromStringAsArray (UE6 55994013, FUtf8String SSO);
+	// 5.8's FUtf8String always owns a heap TArray, so moving it out is the same operation.
 	Response->Body = TArray<uint8>(MoveTemp(Text.GetCharArray()));
 	Text.Empty();
 

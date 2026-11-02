@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Windows/WindowsPlatformMisc.h"
+#include "Misc/AgentMode.h" // UE59 AIX-1/AIX-2
+#include "Misc/RunResult.h" // UE59 AIX-3
 #include "Misc/DateTime.h"
 #include "Misc/AssertionMacros.h"
 #include "Logging/LogMacros.h"
@@ -137,6 +139,14 @@ namespace UE::Core::Private
 		TEXT("If this is true, no MessageBox will be displayed and calls to MessageBoxExt will return EAppReturnType::Cancel by default."),
 		ECVF_Default);
 	
+	// UE59 AIX-2 (deliberate change from 5.8): a modal box in an unattended run is always a hang, so -unattended suppresses
+	// MessageBoxExt too (default answer, logged at Error). False restores 5.8 (boxes under -unattended); agent mode always suppresses.
+	static TAutoConsoleVariable<bool> CVarSuppressMessageBoxWhenUnattended(
+		TEXT("WindowsPlatform.SuppressMessageBoxWhenUnattended"),
+		true,
+		TEXT("If true (default), MessageBoxExt shows nothing under -unattended: it returns the default answer and logs an Error. False restores 5.8's behaviour. Agent mode always suppresses."),
+		ECVF_Default);
+
 	static TAutoConsoleVariable<bool> CVarWindowsRaiseExceptionsOnFaultTermination(
 		TEXT("WindowsPlatform.RaiseExceptionOnFaultTermination"),
 		false,
@@ -1475,6 +1485,7 @@ void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, c
 {
 	UE_LOGF(LogWindows, Log, "FPlatformMisc::RequestExitWithStatus(%i, %i, %ls)", Force, ReturnCode,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
+	UE::RunResult::NoteExitRequest(ReturnCode, CallSite); // UE59 AIX-3 (no-op unless the run result is on)
 
 #if ENABLE_PGO_PROFILE && !defined(__clang__) && !defined(__INTEL_LLVM_COMPILER)
 	// save current PGO profiling data and terminate immediately
@@ -1512,6 +1523,7 @@ void FWindowsPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, c
 			}
 		}
 
+		UE::RunResult::Write(ReturnCode, GIsCriticalError ? TEXT("fatal") : TEXT("exit_request_forced")); // UE59 AIX-3: no OnExit after TerminateProcess
 		TerminateProcess(GetCurrentProcess(), ReturnCode);
 	}
 	else
@@ -2120,6 +2132,22 @@ EAppReturnType::Type FWindowsPlatformMisc::MessageBoxExt( EAppMsgType::Type MsgT
 	{
 		UE_LOGF(LogWindows, Warning, "FWindowsPlatformMisc::MessageBoxExt: A popup creation was auto-cancelled (%ls)", Caption);
 		return EAppReturnType::Cancel;
+	}
+
+	// UE59 AIX-2: in agent mode, and under -unattended unless WindowsPlatform.SuppressMessageBoxWhenUnattended is false, no dialog
+	// is shown; the default answer is taken, logged and recorded in the run result
+	if (UE::AgentMode::IsEnabled() || (FCommandLine::IsInitialized() && FApp::IsUnattended() && UE::Core::Private::CVarSuppressMessageBoxWhenUnattended.GetValueOnAnyThread()))
+	{
+		EAppReturnType::Type Answer = EAppReturnType::Cancel;
+		switch (MsgType)
+		{
+		case EAppMsgType::Ok: Answer = EAppReturnType::Ok; break;
+		case EAppMsgType::YesNo: case EAppMsgType::YesNoYesAllNoAll: case EAppMsgType::YesNoYesAll: Answer = EAppReturnType::No; break;
+		default: Answer = EAppReturnType::Cancel; break;
+		}
+		UE_LOGF(LogWindows, Error, "DIALOG_SUPPRESSED caption=\"%ls\" answer=%ls text=\"%ls\"", Caption ? Caption : TEXT(""), LexToString(Answer), Text ? Text : TEXT(""));
+		UE::RunResult::NoteSuppressedDialog(Caption, Text, LexToString(Answer));
+		return Answer;
 	}
 
 	FSlowHeartBeatScope SuspendHeartBeat;

@@ -73,7 +73,7 @@ struct FTraceQueryOptions
 	bool bWantRegions = false;          // emit region records (TRACE_BEGIN_REGION / TRACE_END_REGION)
 
 	// Log logger flag
-	bool bWantLog = false;              // emit log_msg records (UE_LOG output captured in trace)
+	bool bWantLog = false;              // emit log_msg records (UE_LOGF output captured in trace)
 
 	// CsvFrames logger flag
 	bool bWantCsvFrameNumbers = false;  // emit csv_frame_number records (CSV frame counter per game frame)

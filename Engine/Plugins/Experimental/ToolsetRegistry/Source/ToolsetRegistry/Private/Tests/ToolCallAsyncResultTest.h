@@ -13,17 +13,18 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 
-#include "ToolsetRegistry/ToolCallAsyncResult.h"
-#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
-#include "ToolsetRegistry/ToolCallAsyncResultJson.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
-#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResultString.h"
+#include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "ToolCallAsyncResultTest.generated.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+// Base spec for a UToolCallAsyncResult subclass that isn't one of the leaf value types owned by
+// the AsyncFunctionResult module (see AsyncFunctionResultTest.h there for those). Still needed
+// here by the domain-specific ToolsetRegistry results (Image, ImageArray, Images).
 BEGIN_DEFINE_SPEC(
 	FToolCallAsyncResultBaseSpec,
 	"AIAssistant.ToolsetRegistry.ToolCallAsyncResult.Base",
@@ -37,9 +38,9 @@ BEGIN_DEFINE_SPEC(
 	// This *must* be set to execute the tests.
 	TSharedPtr<FJsonValue> ExpectedJsonValue;
 	// Called by before each test case to create the result.
-	TFunction<TObjectPtr<UToolCallAsyncResult>()> CreateResult;
+	TFunction<TObjectPtr<UAsyncFunctionResult>()> CreateResult;
 	// Result operated on in each test.
-	TObjectPtr<UToolCallAsyncResult> Result;
+	TObjectPtr<UAsyncFunctionResult> Result;
 
 	// Set the CreateResult function to create an AsyncResultT instance.
 	template<typename AsyncResultT>
@@ -47,7 +48,7 @@ BEGIN_DEFINE_SPEC(
 	{
 		CreateResult = [this]()
 			{
-				return TObjectPtr<UToolCallAsyncResult>(NewObject<AsyncResultT>());
+				return TObjectPtr<UAsyncFunctionResult>(NewObject<AsyncResultT>());
 			};
 	}
 
@@ -74,7 +75,7 @@ BEGIN_DEFINE_SPEC(
 
 // Create a test case for a async result with a value type that can be initialized on construction
 // from a constant.
-// 
+//
 // @param AsyncResultValueShortName is the short name of the test case, this is typically the type
 //   under test.
 // @param AsyncResultType is the type of the UToolCallAsyncResult subclass being tested.
@@ -92,6 +93,7 @@ BEGIN_DEFINE_SPEC(
 	public:                                                                                        \
 		using BaseSpec::BaseSpec;                                                                  \
 	                                                                                               \
+		AUTORTFM_DISABLE                                                                           \
 		virtual void Define() override                                                             \
 		{                                                                                          \
 			Setup<AsyncResultType, ValueType>(JsonValueFactory, ValueFactory);                     \
@@ -119,23 +121,7 @@ BEGIN_DEFINE_SPEC(
 
 #endif  // WITH_DEV_AUTOMATION_TESTS
 
-// Concrete UToolCallAsyncResultJson subclass for tests. Pins a recognizable
-// schema so spec assertions can verify it flows through GetValueJsonSchema.
-UCLASS(BlueprintType, Hidden)
-class UToolCallAsyncResultJsonTestStub : public UToolCallAsyncResultJson
-{
-	GENERATED_BODY()
-
-public:
-	virtual TSharedRef<FJsonObject> MakeJsonSchema() const override
-	{
-		TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
-		Schema->SetStringField(TEXT("type"), TEXT("string"));
-		return Schema;
-	}
-};
-
-// Used to test matching UFunction that returns UToolCallAsyncResult.
+// Used to test matching UFunction that returns UAsyncFunctionResult.
 UCLASS(BlueprintType, Hidden)
 class UToolCallAsyncResultReturnPropertyTest : public UToolsetDefinition
 {
@@ -144,10 +130,10 @@ class UToolCallAsyncResultReturnPropertyTest : public UToolsetDefinition
 public:
 	// Async function that returns a result that resolves to a greeting.
 	UFUNCTION()
-	static UToolCallAsyncResultString* SlowGreeting(const FString& Subject, float DelayInSeconds)
+	static UAsyncFunctionResultString* SlowGreeting(const FString& Subject, float DelayInSeconds)
 	{
-		TObjectPtr<UToolCallAsyncResultString> Result =
-			NewObject<UToolCallAsyncResultString>();
+		TObjectPtr<UAsyncFunctionResultString> Result =
+			NewObject<UAsyncFunctionResultString>();
 		RunAfterDelay(
 			[Result = TStrongObjectPtr(Result.Get()), Subject = FString(Subject)]() -> void
 			{
@@ -159,10 +145,10 @@ public:
 
 	// Async function that return a result that resolves to an error.
 	UFUNCTION()
-	static UToolCallAsyncResultVoid* SlowError(const FString& Error, float DelayInSeconds)
+	static UAsyncFunctionResultVoid* SlowError(const FString& Error, float DelayInSeconds)
 	{
-		TObjectPtr<UToolCallAsyncResultVoid> Result =
-			NewObject<UToolCallAsyncResultVoid>();
+		TObjectPtr<UAsyncFunctionResultVoid> Result =
+			NewObject<UAsyncFunctionResultVoid>();
 		RunAfterDelay(
 			[Result = TStrongObjectPtr(Result.Get()), Error = FString(Error)]() -> void
 			{
@@ -174,7 +160,7 @@ public:
 
 	// Broken async function that doesn't return a result instance.
 	UFUNCTION()
-	static UToolCallAsyncResultVoid* Broken()
+	static UAsyncFunctionResultVoid* Broken()
 	{
 		return nullptr;
 	}

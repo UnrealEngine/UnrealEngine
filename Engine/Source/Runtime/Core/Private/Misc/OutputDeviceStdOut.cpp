@@ -205,6 +205,34 @@ FOutputDeviceStdOutput::FOutputDeviceStdOutput()
 	}
 }
 
+FOutputDeviceStdOutput::FOutputDeviceStdOutput(const TCHAR* JsonFilePath)
+{
+	// UE59 AIX-5: JSON records into a file (-JsonLog=<path>); every verbosity, like the file log
+	bIsJsonOutput = true;
+	AllowedLogVerbosity = ELogVerbosity::NoLogging;
+	if (JsonFilePath && *JsonFilePath)
+	{
+#if PLATFORM_WINDOWS
+		JsonFile = _wfsopen(JsonFilePath, L"wb", 0x20 /* _SH_DENYWR */);
+#else
+		JsonFile = fopen(TCHAR_TO_UTF8(JsonFilePath), "wb");
+#endif
+		if (JsonFile)
+		{
+			AllowedLogVerbosity = ELogVerbosity::All;
+		}
+	}
+}
+
+FOutputDeviceStdOutput::~FOutputDeviceStdOutput()
+{
+	if (JsonFile)
+	{
+		fclose(JsonFile);
+		JsonFile = nullptr;
+	}
+}
+
 void FOutputDeviceStdOutput::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time)
 {
 	if (Verbosity <= AllowedLogVerbosity)
@@ -337,6 +365,15 @@ FORCENOINLINE void FOutputDeviceStdOutput::WriteAsJson(const FCbWriter& Writer)
 		Line.AppendChar('\n');
 		return Line;
 	};
+
+	if (JsonFile) // UE59 AIX-5: -JsonLog=<path>
+	{
+		TUtf8StringBuilder<512> Line;
+		FormatLine(Object, Line);
+		fwrite(Line.GetData(), 1, Line.Len(), JsonFile);
+		fflush(JsonFile);
+		return;
+	}
 
 #if PLATFORM_WINDOWS
 	if (bIsConsoleOutput)

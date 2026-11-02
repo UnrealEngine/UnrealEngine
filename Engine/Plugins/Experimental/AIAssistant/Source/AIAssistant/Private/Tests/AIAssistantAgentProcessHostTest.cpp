@@ -1,0 +1,836 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Ticker.h"
+#include "Containers/UnrealString.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Base64.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Optional.h"
+#include "Misc/Paths.h"
+#include "Templates/Casts.h"
+#include "Templates/UniquePtr.h"
+#include "Templates/UnrealTemplate.h"
+
+#include "AIAssistantAgentProcessDelegate.h"
+#include "AIAssistantAgentProcessHost.h"
+#include "AIAssistantConfig.h"
+#include "AIAssistantWebApi.h"
+#include "Tests/AIAssistantAgentProcessDelegateAccessor.h"
+#include "Tests/AIAssistantFakeAgentProcess.h"
+#include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
+#include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
+#include "Tests/AIAssistantTestFlags.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+using namespace UE::AIAssistant;
+
+namespace
+{
+	const FString ConfiguredCommand(TEXT("run-agent"));
+
+	// One field makes JSON text comparisons independent of object field order.
+	const FString ConfiguredMcpServers(TEXT("[{\"name\":\"unreal\"}]"));
+
+	// A distinct server name distinguishes editor discovery from explicit configuration.
+	const FString EditorMcpServersRawJson(TEXT("[{\"name\":\"unreal-mcp\"}]"));
+
+	// The euro sign takes three UTF-8 bytes and one TCHAR.
+	const uint32 MultiByteCharacter = 0x20AC;
+	const uint8 MultiByteCharacterFirstByte = 0xE2;
+	const uint8 MultiByteCharacterSecondByte = 0x82;
+	const uint8 MultiByteCharacterThirdByte = 0xAC;
+
+	FString OrEmpty(const TOptional<FString>& Value)
+	{
+		return Value.Get(FString());
+	}
+
+	// Decode an output event's base64 and read the bytes as UTF-8 text.
+	FString DecodedOutput(const FAgentProcessEvent& Event)
+	{
+		TArray<uint8> Bytes;
+		if (!Event.Base64.IsSet() || !FBase64::Decode(Event.Base64.GetValue(), Bytes))
+		{
+			return FString();
+		}
+		return FString::ConstructFromPtrSize(
+			reinterpret_cast<const UTF8CHAR*>(Bytes.GetData()), Bytes.Num());
+	}
+}
+
+BEGIN_DEFINE_SPEC(FAIAssistantAgentProcessHostTest,
+	"AIAssistant.Assistant.AgentProcessHost",
+	AIAssistantTest::Flags)
+
+	// Host harness with fake processes and JavaScript execution.
+	class FHarness
+	{
+	public:
+		// To omit the configured agent, pass false. InEditorMcpServers stands in for the editor's
+		// MCP server. When it is unset, the host gets no finder, as in a host without an editor.
+		explicit FHarness(
+			const FString& McpServersRawJson = FString(),
+			bool bConfigureAgent = true,
+			TOptional<FString> InEditorMcpServers = {}) :
+			EditorMcpServers(MoveTemp(InEditorMcpServers))
+		{
+			FConfig Config;
+			if (bConfigureAgent)
+			{
+				Config.Agent.Emplace().Command = ConfiguredCommand;
+			}
+			Config.McpServersRawJson = McpServersRawJson;
+
+			FEditorMcpServersFinder FindEditorMcpServers;
+			if (EditorMcpServers.IsSet())
+			{
+				FindEditorMcpServers = [this]() -> TOptional<FString>
+				{
+					++NumFindEditorMcpServersCalls;
+					return EditorMcpServers;
+				};
+			}
+			Host = MakeUnique<FAgentProcessHost>(
+				Executor, Binder, MoveTemp(Config), ProcessFactory.Get(), UnbindDelegate,
+				MoveTemp(FindEditorMcpServers));
+
+			if (const FFakeWebJavaScriptDelegateBinder::BoundObject* Bound =
+					Binder.BoundObjects.Find(UAIAssistantAgentProcessDelegate::Name))
+			{
+				PageObject = Cast<UAIAssistantAgentProcessDelegate>(Bound->Object.Get());
+			}
+		}
+
+		// Check PageObject before invoking the page's delegate methods.
+		void Environment(const FString& RequestId)
+		{
+			FAgentProcessDelegateAccessor::CallEnvironment(*PageObject, RequestId);
+		}
+
+		void Open(const FString& RequestId)
+		{
+			FAgentProcessDelegateAccessor::CallOpen(*PageObject, RequestId);
+		}
+
+		void Write(const FString& ChannelId, const FString& Payload)
+		{
+			FAgentProcessDelegateAccessor::CallWrite(*PageObject, ChannelId, Payload);
+		}
+
+		void Close(const FString& ChannelId)
+		{
+			FAgentProcessDelegateAccessor::CallClose(*PageObject, ChannelId);
+		}
+
+		TArray<FString> EventJsons() const
+		{
+			const FString Prefix = FString::Printf(
+				TEXT("%s?.%s?.("),
+				*FWebApi::WebApiObjectName,
+				*FAgentProcessHost::OnAgentProcessEventFunctionName);
+			TArray<FString> Jsons;
+			for (const FString& JavaScriptText : Executor.ExecutedJavaScriptText)
+			{
+				FString& EventJson = Jsons.Add_GetRef(JavaScriptText);
+				verify(EventJson.RemoveFromStart(Prefix));
+				verify(EventJson.RemoveFromEnd(TEXT(");")));
+			}
+			return Jsons;
+		}
+
+		TArray<FAgentProcessEvent> Events() const
+		{
+			TArray<FAgentProcessEvent> ParsedEvents;
+			for (const FString& EventJson : EventJsons())
+			{
+				verify(ParsedEvents.AddDefaulted_GetRef().FromJson(EventJson));
+			}
+			return ParsedEvents;
+		}
+
+		TArray<FAgentProcessEvent> EventsOfKind(const FString& Kind) const
+		{
+			return Events().FilterByPredicate(
+				[&Kind](const FAgentProcessEvent& Event) -> bool { return Event.Kind == Kind; });
+		}
+
+		// Declare dependencies before Host so they remain alive during its destructor.
+		FFakeWebJavaScriptExecutor Executor;
+		FFakeWebJavaScriptDelegateBinder Binder;
+		FSimpleMulticastDelegate UnbindDelegate;
+		FFakeAgentProcessFactory ProcessFactory;
+		TOptional<FString> EditorMcpServers;
+		int32 NumFindEditorMcpServersCalls = 0;
+		TUniquePtr<FAgentProcessHost> Host;
+
+		// Null if the host did not bind the delegate.
+		UAIAssistantAgentProcessDelegate* PageObject = nullptr;
+	};
+END_DEFINE_SPEC(FAIAssistantAgentProcessHostTest)
+
+
+void FAIAssistantAgentProcessHostTest::Define()
+{
+	Describe(TEXT("Unbind delegate"), [this]() -> void
+	{
+		It(TEXT("Binds the page object permanently, so it outlives page navigation"), [this]() -> void
+		{
+			FHarness Harness;
+			const FFakeWebJavaScriptDelegateBinder::BoundObject* Bound =
+				Harness.Binder.BoundObjects.Find(UAIAssistantAgentProcessDelegate::Name);
+			if (TestNotNull(TEXT("Bound"), Bound))
+			{
+				TestTrue(TEXT("IsPermanent"), Bound->bIsPermanent);
+			}
+		});
+
+		It(TEXT("Unbinds the page object and ends every agent before the host is destroyed"),
+			[this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+
+			Harness.UnbindDelegate.Broadcast();
+			TestFalse(
+				TEXT("IsBound"),
+				Harness.Binder.BoundObjects.Contains(UAIAssistantAgentProcessDelegate::Name));
+			TestEqual(TEXT("NumCloseCalls"), Agent.NumCloseCalls, 1);
+
+			// A page call that arrives after shutdown must not reach the host.
+			Harness.Open(TEXT("8"));
+			TestEqual(TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), 1);
+			Harness.Environment(TEXT("9"));
+			TestEqual(
+				TEXT("NumEnvironmentEvents"), Harness.EventsOfKind(TEXT("environment")).Num(), 0);
+
+			// Exercise destruction after the explicit shutdown callback has released the binding.
+			Harness.Host.Reset();
+			TestEqual(TEXT("NumCloseCallsAfterDestruction"), Agent.NumCloseCalls, 1);
+		});
+	});
+
+	Describe(TEXT("Environment"), [this]() -> void
+	{
+		It(TEXT("Answers with the project directory and the configured MCP servers"),
+			[this]() -> void
+		{
+			FHarness Harness{ConfiguredMcpServers, /*bConfigureAgent=*/true, EditorMcpServersRawJson};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Environment(TEXT("7"));
+
+			const TArray<FAgentProcessEvent> Events = Harness.EventsOfKind(TEXT("environment"));
+			if (!TestEqual(TEXT("NumEvents"), Events.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("requestId"), OrEmpty(Events[0].RequestId), TEXT("7"));
+			TestEqual(
+				TEXT("workingDirectory"),
+				OrEmpty(Events[0].WorkingDirectory),
+				FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+			// The page reads this key, and reading it back through the same struct would hide a rename.
+			TestTrue(
+				TEXT("NamesWorkingDirectory"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(TEXT("\"workingDirectory\":")));
+
+			// The serializer does not read mcpServers back from its raw array, so inspect the text.
+			TestTrue(
+				TEXT("CarriesOnlyConfiguredMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(
+					TEXT("\"mcpServers\":") + ConfiguredMcpServers));
+			// The editor branch logs its descriptor, so configured servers must never reach it.
+			TestEqual(TEXT("NumFinderCalls"), Harness.NumFindEditorMcpServersCalls, 0);
+		});
+
+		It(TEXT("Answers with no MCP server when configuration lists none on purpose"),
+			[this]() -> void
+		{
+			FHarness Harness{TEXT("[]"), /*bConfigureAgent=*/true, EditorMcpServersRawJson};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Environment(TEXT("7"));
+
+			if (!TestEqual(
+					TEXT("NumEvents"), Harness.Executor.ExecutedJavaScriptText.Num(), 1))
+			{
+				return;
+			}
+			TestTrue(
+				TEXT("CarriesEmptyMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(TEXT("\"mcpServers\":[]")));
+			TestEqual(TEXT("NumFinderCalls"), Harness.NumFindEditorMcpServersCalls, 0);
+		});
+
+		It(TEXT("Answers with the editor's MCP server when configuration names none"),
+			[this]() -> void
+		{
+			FHarness Harness{FString(), /*bConfigureAgent=*/true, EditorMcpServersRawJson};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("given the editor's MCP server"),
+				ELogVerbosity::Display, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+
+			Harness.Environment(TEXT("7"));
+			Harness.Environment(TEXT("8"));
+
+			if (!TestEqual(
+					TEXT("NumEvents"), Harness.Executor.ExecutedJavaScriptText.Num(), 2))
+			{
+				return;
+			}
+			const FString ExpectedMcpServers = TEXT("\"mcpServers\":") + EditorMcpServersRawJson;
+			TestTrue(
+				TEXT("FirstCarriesEditorMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(ExpectedMcpServers));
+			TestTrue(
+				TEXT("SecondCarriesEditorMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[1].Contains(ExpectedMcpServers));
+		});
+
+		It(TEXT("Answers with an empty list and warns once when the host has no MCP server"),
+			[this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("has no editor tools"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+
+			Harness.Environment(TEXT("7"));
+			Harness.Environment(TEXT("8"));
+
+			if (!TestEqual(
+					TEXT("NumEvents"), Harness.Executor.ExecutedJavaScriptText.Num(), 2))
+			{
+				return;
+			}
+			TestTrue(
+				TEXT("FirstCarriesEmptyMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(TEXT("\"mcpServers\":[]")));
+			TestTrue(
+				TEXT("SecondCarriesEmptyMcpServers"),
+				Harness.Executor.ExecutedJavaScriptText[1].Contains(TEXT("\"mcpServers\":[]")));
+		});
+	});
+
+	Describe(TEXT("Open"), [this]() -> void
+	{
+		It(TEXT("Pushes opened with the request id for a configured agent"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+
+			const TArray<FAgentProcessEvent> Events = Harness.Events();
+			if (!TestEqual(TEXT("NumEvents"), Events.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("kind"), Events[0].Kind, TEXT("opened"));
+			TestEqual(TEXT("requestId"), OrEmpty(Events[0].RequestId), TEXT("7"));
+			TestTrue(TEXT("HasChannelId"), Events[0].ChannelId.IsSet());
+			if (!TestEqual(
+					TEXT("NumRequestedCommands"),
+					Harness.ProcessFactory.RequestedCommands.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("RequestedCommand"),
+				Harness.ProcessFactory.RequestedCommands[0], ConfiguredCommand);
+		});
+
+		It(TEXT("Preserves script text in a request ID during JSON serialization"), [this]() -> void
+		{
+			const FString RequestId(TEXT("\");alert(1);(\"</script>\\"));
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(RequestId);
+
+			const TArray<FAgentProcessEvent> Events = Harness.Events();
+			if (!TestEqual(TEXT("NumEvents"), Events.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("requestId"), OrEmpty(Events[0].RequestId), RequestId);
+		});
+
+		It(TEXT("Rejects an open request when no agent is configured"), [this]() -> void
+		{
+			FHarness Harness{FString(), /*bConfigureAgent=*/false};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("none is configured"),
+				ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+
+			Harness.Open(TEXT("7"));
+
+			TestEqual(
+				TEXT("NumRequestedCommands"), Harness.ProcessFactory.RequestedCommands.Num(), 0);
+
+			const TArray<FAgentProcessEvent> Events = Harness.Events();
+			if (!TestEqual(TEXT("NumEvents"), Events.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("kind"), Events[0].Kind, TEXT("error"));
+			TestEqual(TEXT("requestId"), OrEmpty(Events[0].RequestId), TEXT("7"));
+			TestFalse(TEXT("HasChannelId"), Events[0].ChannelId.IsSet());
+			TestTrue(TEXT("HasMessage"), !OrEmpty(Events[0].Message).IsEmpty());
+		});
+
+		It(TEXT("Reports launch failure with the request ID and a fixed error message"),
+			[this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.ProcessFactory.LaunchError = FString(TEXT("no such executable"));
+			AddExpectedMessage(
+				TEXT("Could not open the agent"),
+				ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+
+			Harness.Open(TEXT("7"));
+
+			const TArray<FAgentProcessEvent> Events = Harness.Events();
+			if (!TestEqual(TEXT("NumEvents"), Events.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("kind"), Events[0].Kind, TEXT("error"));
+			TestEqual(TEXT("requestId"), OrEmpty(Events[0].RequestId), TEXT("7"));
+			const FString Message = OrEmpty(Events[0].Message);
+			TestFalse(TEXT("MessageIsEmpty"), Message.IsEmpty());
+			TestFalse(
+				TEXT("MessageHasDetail"), Message.Contains(TEXT("no such executable")));
+		});
+
+		It(TEXT("Rejects additional agents at the channel limit until one is closed"),
+			[this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			for (int32 Index = 0; Index < FAgentProcessHost::MaxOpenChannels; ++Index)
+			{
+				Harness.Open(FString::FromInt(Index));
+			}
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.EventsOfKind(TEXT("opened"));
+			if (!TestEqual(
+					TEXT("NumOpenEvents"), OpenEvents.Num(), FAgentProcessHost::MaxOpenChannels))
+			{
+				return;
+			}
+			AddExpectedMessage(
+				TEXT("Refused to open an agent"),
+				ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains,
+				/*Occurrences=*/1, /*IsRegex=*/false);
+
+			Harness.Open(TEXT("over"));
+
+			TestEqual(
+				TEXT("NumLaunched"),
+				Harness.ProcessFactory.LaunchedProcesses.Num(), FAgentProcessHost::MaxOpenChannels);
+			const TArray<FAgentProcessEvent> ErrorEvents = Harness.EventsOfKind(TEXT("error"));
+			if (!TestEqual(TEXT("NumErrorEvents"), ErrorEvents.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("requestId"), OrEmpty(ErrorEvents[0].RequestId), TEXT("over"));
+			TestFalse(TEXT("HasChannelId"), ErrorEvents[0].ChannelId.IsSet());
+
+			Harness.Close(OrEmpty(OpenEvents[0].ChannelId));
+			Harness.Open(TEXT("after close"));
+			const TArray<FAgentProcessEvent> Reopened = Harness.EventsOfKind(TEXT("opened"));
+			if (!TestEqual(TEXT("NumOpenEventsAfterClose"), Reopened.Num(),
+					FAgentProcessHost::MaxOpenChannels + 1))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("requestIdAfterClose"), OrEmpty(Reopened.Last().RequestId), TEXT("after close"));
+		});
+	});
+
+	Describe(TEXT("Write"), [this]() -> void
+	{
+		It(TEXT("Reaches the agent byte for byte"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			const TArray<FAgentProcessEvent> Events = Harness.Events();
+			if (!TestEqual(TEXT("NumEvents"), Events.Num(), 1))
+			{
+				return;
+			}
+
+			Harness.Write(
+				OrEmpty(Events[0].ChannelId),
+				FString(TEXT("a")) + FString::Chr(static_cast<TCHAR>(MultiByteCharacter)) + TEXT("b"));
+
+			const TArray<uint8>& WrittenBytes = Harness.ProcessFactory.LastLaunched().WrittenBytes;
+			const TArray<uint8> ExpectedBytes = {
+				uint8('a'),
+				MultiByteCharacterFirstByte,
+				MultiByteCharacterSecondByte,
+				MultiByteCharacterThirdByte,
+				uint8('b') };
+			TestTrue(TEXT("WrittenBytes"), WrittenBytes == ExpectedBytes);
+		});
+
+		It(TEXT("Ignores channel ids the page was not given"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			Harness.Open(TEXT("8"));
+			const TArray<FAgentProcessEvent> Events = Harness.EventsOfKind(TEXT("opened"));
+			if (!TestEqual(TEXT("NumOpenEvents"), Events.Num(), 2))
+			{
+				return;
+			}
+			TestNotEqual(
+				TEXT("DistinctChannelIds"),
+				OrEmpty(Events[0].ChannelId), OrEmpty(Events[1].ChannelId));
+
+			for (const TCHAR* GuessedChannelId : {TEXT(""), TEXT("0"), TEXT("1"), TEXT("2")})
+			{
+				Harness.Write(GuessedChannelId, TEXT("guessed"));
+			}
+			for (const TSharedRef<FFakeAgentProcess>& Agent :
+				Harness.ProcessFactory.LaunchedProcesses)
+			{
+				TestTrue(TEXT("WrittenBytes"), Agent->WrittenBytes.IsEmpty());
+			}
+		});
+	});
+
+	Describe(TEXT("FlushOutput"), [this]() -> void
+	{
+		It(TEXT("Delivers bytes that are not text unchanged"), [this]() -> void
+		{
+			// Cover NUL, invalid UTF-8, and an incomplete multi-byte character.
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			const TArray<uint8> Produced{
+				'a', 0x00, 0xFF, MultiByteCharacterFirstByte, MultiByteCharacterSecondByte};
+			Harness.ProcessFactory.LastLaunched().PushOutput(Produced);
+
+			Harness.Host->FlushOutput();
+
+			const TArray<FAgentProcessEvent> OutputEvents = Harness.EventsOfKind(TEXT("output"));
+			if (!TestEqual(TEXT("NumOutputEvents"), OutputEvents.Num(), 1))
+			{
+				return;
+			}
+			TArray<uint8> Delivered;
+			TestTrue(
+				TEXT("Decoded"), FBase64::Decode(OrEmpty(OutputEvents[0].Base64), Delivered));
+			TestTrue(TEXT("Unchanged"), Delivered == Produced);
+		});
+
+		It(TEXT("Delivers output produced several times as one event"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Agent.PushOutputText(TEXT("one"));
+			Agent.PushOutputText(TEXT("two"));
+			Agent.PushOutputText(TEXT("three"));
+			Harness.Host->FlushOutput();
+
+			TestEqual(
+				TEXT("NumExecuteJavaScriptCalls"), Harness.Executor.ExecutedJavaScriptText.Num(), 2);
+			const TArray<FAgentProcessEvent> OutputEvents = Harness.EventsOfKind(TEXT("output"));
+			if (!TestEqual(TEXT("NumOutputEvents"), OutputEvents.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("base64"), DecodedOutput(OutputEvents[0]), TEXT("onetwothree"));
+
+			Harness.Host->FlushOutput();
+			TestEqual(
+				TEXT("NumExecuteJavaScriptCallsAfterIdleFlush"),
+				Harness.Executor.ExecutedJavaScriptText.Num(), 2);
+		});
+
+		It(TEXT("Delivers no more than the per-flush cap at once, and the rest in order"),
+			[this]() -> void
+		{
+			// Distinct bytes per block make reordering across flushes observable.
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			const int32 NumBlocks = 3;
+			FString Produced;
+			for (int32 Block = 0; Block < NumBlocks; ++Block)
+			{
+				Produced += FString::ChrN(
+					FAgentProcessHost::MaxOutputBytesPerFlush,
+					static_cast<TCHAR>(TEXT('a') + Block));
+			}
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Agent.PushOutputText(Produced);
+			Agent.PushExit(3);
+
+			Harness.Host->FlushOutput();
+			TestEqual(
+				TEXT("NumOutputEventsAfterOneFlush"),
+				Harness.EventsOfKind(TEXT("output")).Num(),
+				1);
+			TestEqual(
+				TEXT("NumExitedEventsAfterOneFlush"),
+				Harness.EventsOfKind(TEXT("exited")).Num(),
+				0);
+			for (int32 Flush = 1; Flush < NumBlocks; ++Flush)
+			{
+				Harness.Host->FlushOutput();
+			}
+
+			FString Delivered;
+			for (const FAgentProcessEvent& Event : Harness.EventsOfKind(TEXT("output")))
+			{
+				const FString Text = DecodedOutput(Event);
+				TestEqual(
+					TEXT("NumBytesInEvent"), Text.Len(), FAgentProcessHost::MaxOutputBytesPerFlush);
+				Delivered += Text;
+			}
+			TestTrue(TEXT("InOrder"), Delivered == Produced);
+			const TArray<FAgentProcessEvent> Events = Harness.Events();
+			TestEqual(TEXT("LastKind"), Events.Last().Kind, TEXT("exited"));
+		});
+
+		It(TEXT("Pushes exited with the return code and drops the channel"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.Events();
+			if (!TestEqual(TEXT("NumOpenEvents"), OpenEvents.Num(), 1))
+			{
+				return;
+			}
+			const FString ChannelId = OrEmpty(OpenEvents[0].ChannelId);
+
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Agent.PushOutputText(TEXT("last words"));
+			Agent.PushExit(3);
+			Harness.Host->FlushOutput();
+
+			// Compare JSON text because the page reads these field names.
+			const TArray<FString> EventJsons = Harness.EventJsons();
+			if (!TestEqual(TEXT("NumEvents"), EventJsons.Num(), 3))
+			{
+				return;
+			}
+			TestEqual(
+				TEXT("Output"),
+				EventJsons[1],
+				FString::Printf(
+					TEXT("{\"kind\":\"output\",\"channelId\":\"%s\",\"base64\":\"bGFzdCB3b3Jkcw==\"}"),
+					*ChannelId));
+			TestEqual(
+				TEXT("Exited"),
+				EventJsons[2],
+				FString::Printf(
+					TEXT("{\"kind\":\"exited\",\"channelId\":\"%s\",\"code\":3}"), *ChannelId));
+
+			Harness.Write(ChannelId, TEXT("too late"));
+			TestTrue(TEXT("WrittenAfterExit"), Agent.WrittenBytes.IsEmpty());
+
+			Agent.PushOutputText(TEXT("ignored"));
+			Harness.Host->FlushOutput();
+			TestEqual(TEXT("NumEventsAfterExit"), Harness.Events().Num(), 3);
+		});
+
+		It(TEXT("Delivers every open agent's output in one flush"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			Harness.Open(TEXT("8"));
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.Events();
+			if (!TestEqual(TEXT("NumOpenEvents"), OpenEvents.Num(), 2))
+			{
+				return;
+			}
+			Harness.ProcessFactory.LaunchedProcesses[0]->PushOutputText(TEXT("first"));
+			Harness.ProcessFactory.LaunchedProcesses[1]->PushOutputText(TEXT("second"));
+
+			Harness.Host->FlushOutput();
+
+			TMap<FString, FString> OutputByChannel;
+			for (const FAgentProcessEvent& Event : Harness.EventsOfKind(TEXT("output")))
+			{
+				OutputByChannel.Add(OrEmpty(Event.ChannelId), DecodedOutput(Event));
+			}
+			TestEqual(TEXT("NumChannelsWithOutput"), OutputByChannel.Num(), 2);
+			TestEqual(
+				TEXT("First"),
+				OutputByChannel.FindRef(OrEmpty(OpenEvents[0].ChannelId)),
+				TEXT("first"));
+			TestEqual(
+				TEXT("Second"),
+				OutputByChannel.FindRef(OrEmpty(OpenEvents[1].ChannelId)),
+				TEXT("second"));
+		});
+
+		It(TEXT("Flushes on the core ticker until the host is destroyed"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			for (const TCHAR* Text : {TEXT("one"), TEXT("two")})
+			{
+				Agent.PushOutputText(Text);
+				FTSTicker::GetCoreTicker().Tick(1.0f);
+			}
+			TestEqual(TEXT("NumOutputEvents"), Harness.EventsOfKind(TEXT("output")).Num(), 2);
+
+			Harness.Host.Reset();
+			Agent.PushOutputText(TEXT("after destruction"));
+			FTSTicker::GetCoreTicker().Tick(1.0f);
+			TestEqual(
+				TEXT("NumOutputEventsAfterDestruction"),
+				Harness.EventsOfKind(TEXT("output")).Num(),
+				2);
+		});
+	});
+
+	Describe(TEXT("Close"), [this]() -> void
+	{
+		It(TEXT("Ends the agent and delivers nothing further"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.Events();
+			if (!TestEqual(TEXT("NumOpenEvents"), OpenEvents.Num(), 1))
+			{
+				return;
+			}
+
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Harness.Close(OrEmpty(OpenEvents[0].ChannelId));
+			TestEqual(TEXT("NumCloseCalls"), Agent.NumCloseCalls, 1);
+
+			Agent.PushOutputText(TEXT("ignored"));
+			Agent.PushExit(0);
+			Harness.Host->FlushOutput();
+			TestEqual(TEXT("NumEventsAfterClose"), Harness.Events().Num(), 1);
+		});
+	});
+
+	Describe(TEXT("CloseAllChannels"), [this]() -> void
+	{
+		It(TEXT("Ends every agent, reports nothing, and keeps the page able to open another"),
+			[this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			Harness.Open(TEXT("8"));
+			if (!TestEqual(
+					TEXT("NumLaunched"), Harness.ProcessFactory.LaunchedProcesses.Num(), 2))
+			{
+				return;
+			}
+			FFakeAgentProcess& First = Harness.ProcessFactory.LaunchedProcesses[0].Get();
+			FFakeAgentProcess& Second = Harness.ProcessFactory.LaunchedProcesses[1].Get();
+
+			Harness.Host->CloseAllChannels();
+			TestEqual(TEXT("NumCloseCalls[0]"), First.NumCloseCalls, 1);
+			TestEqual(TEXT("NumCloseCalls[1]"), Second.NumCloseCalls, 1);
+
+			First.PushOutputText(TEXT("ignored"));
+			First.PushExit(0);
+			Harness.Host->FlushOutput();
+			TestEqual(TEXT("NumEventsAfterCloseAll"), Harness.Events().Num(), 2);
+
+			Harness.Open(TEXT("9"));
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.EventsOfKind(TEXT("opened"));
+			if (!TestEqual(TEXT("NumOpenEvents"), OpenEvents.Num(), 3))
+			{
+				return;
+			}
+			TestEqual(TEXT("requestId[2]"), OrEmpty(OpenEvents[2].RequestId), TEXT("9"));
+			TestEqual(
+				TEXT("NumCloseCallsOnNewAgent"),
+				Harness.ProcessFactory.LastLaunched().NumCloseCalls, 0);
+		});
+	});
+}
+
+#endif  // WITH_DEV_AUTOMATION_TESTS

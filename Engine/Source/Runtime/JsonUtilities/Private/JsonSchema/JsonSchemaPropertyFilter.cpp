@@ -26,6 +26,7 @@ FJsonSchemaPropertyFilter::FJsonSchemaPropertyFilter(const FJsonSchemaPropertyFi
 	RequiredPropertyMemberPaths = Other.RequiredPropertyMemberPaths;
 	SkipPropertyMemberPaths = Other.SkipPropertyMemberPaths;
 	ConversionFlags = Other.ConversionFlags;
+	ImportFlags = Other.ImportFlags;
 	CustomCb = Other.CustomCb;
 }
 

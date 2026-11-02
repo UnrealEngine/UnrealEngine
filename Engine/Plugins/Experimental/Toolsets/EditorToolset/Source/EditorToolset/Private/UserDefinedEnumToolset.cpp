@@ -2,51 +2,17 @@
 
 #include "UserDefinedEnumToolset.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetToolsModule.h"
 #include "Engine/UserDefinedEnum.h"
 #include "Factories/EnumFactory.h"
-#include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/EnumEditorUtils.h"
-#include "Modules/ModuleManager.h"
-#include "UObject/SoftObjectPath.h"
-#include "UObject/TopLevelAssetPath.h"
+#include "ToolsetRegistry/AssetHelpers.h"
 
 UUserDefinedEnum* UUserDefinedEnumToolset::Create(const FString& FolderPath, const FString& AssetName)
 {
-	if (FolderPath.IsEmpty() || AssetName.IsEmpty())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("FolderPath and AssetName must not be empty."));
-		return nullptr;
-	}
-
-	const FTopLevelAssetPath AssetPath(FName(*(FolderPath / AssetName)), FName(*AssetName));
-	const FSoftObjectPath ObjectPath(AssetPath);
-
-	const FAssetRegistryModule& AssetRegistryModule =
-		FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	if (AssetRegistryModule.Get().GetAssetByObjectPath(ObjectPath).IsValid())
-	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("An asset already exists at %s."), *ObjectPath.ToString()));
-		return nullptr;
-	}
-
-	IAssetTools& AssetTools =
-		FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 	UEnumFactory* Factory = NewObject<UEnumFactory>();
-	UObject* NewAsset =
-		AssetTools.CreateAsset(AssetName, FolderPath, UUserDefinedEnum::StaticClass(), Factory);
-
-	UUserDefinedEnum* Enum = Cast<UUserDefinedEnum>(NewAsset);
-	if (!Enum)
-	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("Failed to create user-defined enum at %s."), *ObjectPath.ToString()));
-		return nullptr;
-	}
-	return Enum;
+	return Cast<UUserDefinedEnum>(
+		UE::ToolsetRegistry::CreateAsset(FolderPath, AssetName, UUserDefinedEnum::StaticClass(), Factory));
 }
 
 TArray<FUserDefinedEnumerator> UUserDefinedEnumToolset::GetEnumerators(UUserDefinedEnum* Enum)
@@ -203,4 +169,9 @@ FUserDefinedEnumerator UUserDefinedEnumToolset::MakeEntry(const UUserDefinedEnum
 	Entry.Value = Enum->GetValueByIndex(Index);
 	Entry.DisplayName = Enum->GetDisplayNameTextByIndex(Index).ToString();
 	return Entry;
+}
+
+bool UUserDefinedEnumToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	return Provider->IsRestricted();
 }
