@@ -67,7 +67,8 @@ void SetPropertyValuePreInitializeInternal(UObject* Owner, const void* Field)
 		{
 			if (const FProperty* Property = GetOwnerPropertyInternal(Owner, Field))
 			{
-				if (GIsAutomaticPropertyEventSuspended == 0)
+				// Transient values are never saved, so changing one is never an override
+				if (GIsAutomaticPropertyEventSuspended == 0 && !Property->HasAnyPropertyFlags(CPF_Transient))
 				{
 					UE::SendPreOverridePropertyEvent(Owner, FPropertyVisitorPath(FPropertyVisitorInfo(Property)));
 				}
@@ -86,7 +87,7 @@ void SetPropertyValueInitializedInternal(UObject* Owner, const void* Field)
 		{
 			if (const FProperty* Property = GetOwnerPropertyInternal(Owner, Field))
 			{
-				if (GIsAutomaticPropertyEventSuspended == 0)
+				if (GIsAutomaticPropertyEventSuspended == 0 && !Property->HasAnyPropertyFlags(CPF_Transient))
 				{
 					UE::SendPostOverridePropertyEvent(Owner, FPropertyVisitorPath(FPropertyVisitorInfo(Property)));
 				}
