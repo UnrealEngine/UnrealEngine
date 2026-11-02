@@ -38,6 +38,7 @@ public:
 	// End of SWidget interface
 
 	// SGraphNode interface
+	UE_API virtual void UpdateGraphNode() override;
 	UE_API virtual bool IsNameReadOnly() const override;
 	// End of SGraphNode interface
 
@@ -57,7 +58,13 @@ private:
 	FReply OnLockButtonClicked();
 	const FSlateBrush* GetLockBrush() const;
 
+	/** Title wrap width. Leaves room for the title bar additional content */
+	float GetTitleWrapAt() const;
+
 	UMaterialGraphNode_Comment* CommentNode;
+
+	/** Widget returned by CreateTitleBarAdditionalContent*/
+	TSharedPtr<SWidget> TitleBarAdditionalContent;
 
 	/** Dimmed copy of the resize handle brush, shown when locked */
 	mutable FSlateBrush LockedHandleBrush;

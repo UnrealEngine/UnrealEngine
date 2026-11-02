@@ -21,6 +21,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SGraphNodeMaterialComment"
 
@@ -86,6 +87,24 @@ FCursorReply SGraphNodeMaterialComment::OnCursorQuery(const FGeometry& MyGeometr
 	return SGraphNodeComment::OnCursorQuery(MyGeometry, CursorEvent);
 }
 
+void SGraphNodeMaterialComment::UpdateGraphNode()
+{
+	SGraphNodeComment::UpdateGraphNode();
+
+	// The base wrap width doesn't account for the lock button, so the title would wrap underneath it.
+	if (InlineEditableText.IsValid())
+	{
+		InlineEditableText->SetWrapTextAt(TAttribute<float>::CreateSP(this, &SGraphNodeMaterialComment::GetTitleWrapAt));
+	}
+}
+
+float SGraphNodeMaterialComment::GetTitleWrapAt() const
+{
+	// Matches the 32px margin used by SGraphNodeComment::GetWrapAt.
+	const float AdditionalContentWidth = TitleBarAdditionalContent.IsValid() ? TitleBarAdditionalContent->GetDesiredSize().X : 0.0f;
+	return UserSize.X - 32.0f - AdditionalContentWidth;
+}
+
 bool SGraphNodeMaterialComment::IsNameReadOnly() const
 {
 	if (CommentNode && CommentNode->bLocked)
@@ -97,7 +116,7 @@ bool SGraphNodeMaterialComment::IsNameReadOnly() const
 
 TSharedRef<SWidget> SGraphNodeMaterialComment::CreateTitleBarAdditionalContent()
 {
-	return SNew(SHorizontalBox)
+	return SAssignNew(TitleBarAdditionalContent, SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
