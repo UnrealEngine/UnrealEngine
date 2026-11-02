@@ -6,12 +6,15 @@
 
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
+#include "Memory/LinearAllocator.h"
 
 /** Global UObjectBase allocator							*/
 COREUOBJECT_API FUObjectAllocator GUObjectAllocator;
 
 // We cannot use the persistent allocator with merged modular builds, because every object can be removed eventually.
-#if UE_MERGED_MODULES
+// w161: without virtual memory (HTML5) the persistent allocator is a block allocator with no extents, so FreeUObject could
+// not tell its objects from heap ones: allocate UObjects from the heap there.
+#if UE_MERGED_MODULES || !UE_ENABLE_LINEAR_VIRTUAL_ALLOCATOR
 static bool GPersistentAllocatorIsDisabled = true;
 #else
 static bool GPersistentAllocatorIsDisabled = false;

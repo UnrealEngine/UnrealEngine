@@ -250,6 +250,8 @@ public:
 	FIoBuffer CreatePackageBuffer(const FPackageStorePackage* Package, const FIoBuffer& CookedExportsBuffer) const;
 	FPackageStoreEntryResource CreatePackageStoreEntry(const FPackageStorePackage* Package, const FPackageStorePackage* OptionalSegmentPackage) const;
 	IOSTOREUTILITIES_API FIoBuffer CreateScriptObjectsBuffer() const;
+	/** UE59 xweb (Excavator w187 Z4): a ScriptObjects chunk with no names and no entries (-ScriptObjectsEmpty) */
+	static FIoBuffer CreateEmptyScriptObjectsBuffer();
 	void LoadScriptObjectsBuffer(const FIoBuffer& ScriptObjectsBuffer);
 
 	IOSTOREUTILITIES_API static void FindScriptObjects(TMap<FPackageObjectIndex, FScriptObjectData>& OutScriptObjectsMap);

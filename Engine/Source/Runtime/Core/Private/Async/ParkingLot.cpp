@@ -70,6 +70,8 @@ static struct
 	{
 		return AnsiMalloc(Size, Alignment);
 	}
+	// w161: the callers use the TNoDestroy pointer syntax; never compiled before (every other platform has virtual memory)
+	auto* operator->() { return this; }
 } ParkingLotPermanentAllocator;
 #endif
 
@@ -716,7 +718,7 @@ uint32 FTable::HashAddress(const void* Address)
 	constexpr uint64 A = 0xdc2b17dc9d2fbc29;
 	constexpr uint64 B = 0xcb1014192cb2c5fc;
 	constexpr uint64 C = 0x5b12db9242bd7ce7;
-	const UPTRINT Value = UPTRINT(Address);
+	const uint64 Value = uint64(UPTRINT(Address)); // w161: 64-bit math on wasm32 too
 	return uint32(((A * (Value >> 32)) + (B * (Value & 0xffffffff)) + C) >> 32);
 }
 

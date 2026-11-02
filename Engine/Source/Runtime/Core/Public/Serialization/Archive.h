@@ -2180,8 +2180,15 @@ private:
 #if PLATFORM_COMPILER_DISTINGUISHES_INT_AND_LONG
 	FArchive& SerializeByteOrderSwapped(unsigned long& Value)
 	{
-		static_assert(sizeof(unsigned long) == sizeof(uint64), "Wrong unsigned long size assuption.");
-		return SerializeByteOrderSwapped(reinterpret_cast<uint64&>(Value));
+		if constexpr (sizeof(unsigned long) == sizeof(uint32)) // w161: wasm32
+		{
+			return SerializeByteOrderSwapped(reinterpret_cast<uint32&>(Value));
+		}
+		else
+		{
+			static_assert(sizeof(unsigned long) == sizeof(uint64) || sizeof(unsigned long) == sizeof(uint32), "Wrong unsigned long size assuption.");
+			return SerializeByteOrderSwapped(reinterpret_cast<uint64&>(Value));
+		}
 	}
 #endif
 

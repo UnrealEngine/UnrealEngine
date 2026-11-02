@@ -938,6 +938,8 @@ public:
 	static constexpr uint32 KernelAddressBit = 63;
 #elif defined(__aarch64__) || defined(_M_ARM64)
 	static constexpr uint32 KernelAddressBit = 55;
+#elif defined(__wasm64__) // w161: Memory64 heaps stay far below 2^63
+	static constexpr uint32 KernelAddressBit = 63;
 #endif
 
 protected:
