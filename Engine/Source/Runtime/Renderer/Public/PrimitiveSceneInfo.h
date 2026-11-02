@@ -48,7 +48,6 @@ struct FNaniteRasterBin;
 struct FNaniteShadingBin;
 struct FRayTracingInstance;
 struct FRayTracingSBTAllocation;
-struct FRayTracingMaskAndFlags;
 
 template<typename ElementType,typename OctreeSemantics> class TOctree2;
 
@@ -660,9 +659,12 @@ public:
 	struct FDynamicRayTracingInstanceCachedData
 	{
 		uint8 Mask = 0;
+		ERayTracingInstanceFlags Flags = ERayTracingInstanceFlags::None;
+		UE_DEPRECATED(6.0, "Use Flags instead of manually deriving from bForceOpaque.")
 		uint8 bForceOpaque : 1 = false;
+		UE_DEPRECATED(6.0, "Use Flags instead of manually deriving from bDoubleSided.")
 		uint8 bDoubleSided : 1 = false;
-		UE_DEPRECATED(6.0, "Reverse culling for ray tracing is derived from FPrimitiveSceneProxy::IsCullingReversedByComponent().")
+		UE_DEPRECATED(6.0, "Use Flags instead of manually deriving from bReverseCulling.")
 		uint8 bReverseCulling : 1 = false;
 		uint8 bAnySegmentsDecal : 1 = false;
 		uint8 bAllSegmentsDecal : 1 = false;
@@ -676,6 +678,7 @@ public:
 
 		FRayTracingSBTAllocation* SBTAllocation = nullptr;
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
+		FRayTracingInstanceMaskAndFlags MaskAndFlags;
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
 		int32 BaseCachedMeshCommandIndex = INDEX_NONE;
@@ -798,7 +801,7 @@ private:
 	/** Removes cached ray tracing representations for all meshes. */
 	void RemoveCachedRayTracingPrimitives();
 
-	static void SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, FRayTracingGeometryInstance& OutCachedRayTracingInstance, uint32& OutSegmentCount);
+	static void SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, const FRayTracingInstanceMaskAndFlags& MaskAndFlags, FRayTracingGeometryInstance& OutCachedRayTracingInstance, uint32& OutSegmentCount);
 #endif
 
 public:

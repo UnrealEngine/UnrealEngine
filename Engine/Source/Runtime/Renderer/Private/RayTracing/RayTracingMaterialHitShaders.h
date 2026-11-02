@@ -60,7 +60,7 @@ private:
 
 		FRayTracingMeshCommand SharedCommand;
 
-		SetupRayTracingMeshCommandMaskAndStatus(SharedCommand, MeshBatch, PrimitiveSceneProxy, MaterialResource, RayTracingType);
+		SetupRayTracingMeshCommand(SharedCommand, MeshBatch, MaterialResource);
 
 		if (GRHISupportsRayTracingShaders)
 		{

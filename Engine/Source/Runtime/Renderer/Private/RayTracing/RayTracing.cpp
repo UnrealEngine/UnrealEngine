@@ -354,22 +354,22 @@ namespace RayTracing
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
 		uint8 LightingChannelMask : 3 = GetDefaultLightingChannelMask();
-		uint8 bReverseCulling : 1 = false;
+		FRayTracingInstanceMaskAndFlags MaskAndFlags;
 
 		uint64 InstancingKey() const
 		{
 			uint64 Key = CachedMeshCommandFlags.CachedMeshCommandHash;
-			Key ^= uint64(CachedMeshCommandFlags.InstanceMask) << 32;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsOpaque ? 0x1ull << 40 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsCastShadow ? 0x1ull << 41 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAnySegmentsCastShadow ? 0x1ull << 42 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAnySegmentsDecal ? 0x1ull << 43 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsDecal ? 0x1ull << 44 : 0x0;
-			Key ^= CachedMeshCommandFlags.bTwoSided ? 0x1ull << 45 : 0x0;
-			Key ^= CachedMeshCommandFlags.bIsSky ? 0x1ull << 46 : 0x0;
-			Key ^= CachedMeshCommandFlags.bAllSegmentsTranslucent ? 0x1ull << 47 : 0x0;
-			Key ^= bReverseCulling ? 0x1ull << 48 : 0x0;
-			Key ^= uint64(LightingChannelMask) << 49;
+			Key ^= uint64(MaskAndFlags.Mask) << 32;
+			Key ^= uint64(MaskAndFlags.Flags) << 40;
+			Key ^= CachedMeshCommandFlags.bAllSegmentsOpaque ? 0x1ull << 48 : 0x0;
+			Key ^= CachedMeshCommandFlags.bAllSegmentsCastShadow ? 0x1ull << 49 : 0x0;
+			Key ^= CachedMeshCommandFlags.bAnySegmentsCastShadow ? 0x1ull << 50 : 0x0;
+			Key ^= CachedMeshCommandFlags.bAnySegmentsDecal ? 0x1ull << 51 : 0x0;
+			Key ^= CachedMeshCommandFlags.bAllSegmentsDecal ? 0x1ull << 52 : 0x0;
+			Key ^= CachedMeshCommandFlags.bTwoSided ? 0x1ull << 53 : 0x0;
+			Key ^= CachedMeshCommandFlags.bIsSky ? 0x1ull << 54 : 0x0;
+			Key ^= CachedMeshCommandFlags.bAllSegmentsTranslucent ? 0x1ull << 55 : 0x0;
+			Key ^= uint64(LightingChannelMask) << 56;
 			return Key ^ reinterpret_cast<uint64>(RayTracingGeometry->GetRHI());
 		}
 	};
@@ -997,6 +997,8 @@ namespace RayTracing
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_AddDynamicInstancesToScene);
 
+		const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
+
 		const bool bParallelMeshBatchSetup = GRayTracingParallelMeshBatchSetup && FApp::ShouldUseThreadingForPerformance();
 		const float LastRenderTimeUpdateDistance = CVarRayTracingDynamicGeometryLastRenderTimeUpdateDistance.GetValueOnRenderThread();
 		const uint32 RayTracingParallelMeshBatchSize = GRayTracingParallelMeshBatchSize;
@@ -1090,22 +1092,37 @@ namespace RayTracing
 
 					if (Instance.bInstanceMaskAndFlagsDirty || SceneInfo->bDynamicRayTracingInstanceCachedDataDirty)
 					{
-						// Build InstanceMaskAndFlags since the data in SceneInfo is not up to date
+						// TODO: Should move the logic below to DispatchRayTracingMeshBatchTask using actual material instead of using incomplete fallback here
 
-						FRayTracingMaskAndFlags InstanceMaskAndFlags;
+						FRayTracingCachedMeshCommandFlags CombinedFlags;
+						FRayTracingMeshCommand MeshCommand; // hack: declared here to avoid constructing inside the loop
 
-						InstanceMaskAndFlags = BuildRayTracingInstanceMaskAndFlags(Instance, *SceneProxy);
+						for (const FMeshBatch& MeshBatch : Instance.GetMaterials())
+						{
+							// Mesh Batches can "null" when they have zero triangles.  Check the MaterialRenderProxy before accessing.
+							if (MeshBatch.bUseForMaterial && MeshBatch.MaterialRenderProxy)
+							{
+								const FMaterial& Material = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
 
-						SceneInfo->DynamicRayTracingInstanceCachedData.Mask = InstanceMaskAndFlags.Mask;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bForceOpaque = InstanceMaskAndFlags.bForceOpaque;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bDoubleSided = InstanceMaskAndFlags.bDoubleSided;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bAnySegmentsDecal = InstanceMaskAndFlags.bAnySegmentsDecal;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsDecal = InstanceMaskAndFlags.bAllSegmentsDecal;
-						SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsTranslucent = InstanceMaskAndFlags.bAllSegmentsTranslucent;
+								SetupRayTracingMeshCommand(MeshCommand, MeshBatch, Material);
+
+								MeshCommand.UpdateFlags(CombinedFlags);
+							}
+						}
+
+						const bool bNaniteRayTracing = false;
+						const bool bIsHairStrands = Instance.bThinGeometry;
+						const FRayTracingInstanceMaskAndFlags MaskAndFlags = ComputeRayTracingInstanceMaskAndFlags(CombinedFlags, bNaniteRayTracing, bIsHairStrands, *SceneProxy, Scene.CachedRayTracingMeshCommandsType);
+
+						SceneInfo->DynamicRayTracingInstanceCachedData.Mask = MaskAndFlags.Mask;
+						SceneInfo->DynamicRayTracingInstanceCachedData.Flags = MaskAndFlags.Flags;
+						SceneInfo->DynamicRayTracingInstanceCachedData.bAnySegmentsDecal = CombinedFlags.bAnySegmentsDecal;
+						SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsDecal = CombinedFlags.bAllSegmentsDecal;
+						SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsTranslucent = CombinedFlags.bAllSegmentsTranslucent;
 						SceneInfo->bDynamicRayTracingInstanceCachedDataDirty = false;
 					}
 
-					if (!ViewSceneOptions[InstanceAndViewIndex.ViewIndex]->bTranslucentGeometry && SceneInfo->DynamicRayTracingInstanceCachedData.bAllSegmentsTranslucent)
+					if (!ViewSceneOptions[InstanceAndViewIndex.ViewIndex]->bTranslucentGeometry && IsInstanceMaskTranslucent(SceneInfo->DynamicRayTracingInstanceCachedData.Mask, Scene.CachedRayTracingMeshCommandsType))
 					{
 						continue;
 					}
@@ -1140,18 +1157,7 @@ namespace RayTracing
 					RayTracingInstance.bIncrementUserDataPerInstance = true;
 					RayTracingInstance.LightingChannelMask = PrimitiveRayTracingData.LightingChannelMask;
 					RayTracingInstance.Mask = SceneInfo->DynamicRayTracingInstanceCachedData.Mask;
-					if (SceneInfo->DynamicRayTracingInstanceCachedData.bForceOpaque)
-					{
-						RayTracingInstance.Flags |= ERayTracingInstanceFlags::ForceOpaque;
-					}
-					if (SceneInfo->DynamicRayTracingInstanceCachedData.bDoubleSided)
-					{
-						RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
-					}
-					if (PrimitiveRayTracingData.bReverseCulling)
-					{
-						RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
-					}
+					RayTracingInstance.Flags = SceneInfo->DynamicRayTracingInstanceCachedData.Flags;
 
 					if (!Instance.GetPrimitiveInstanceIndices().IsEmpty())
 					{
@@ -1690,12 +1696,12 @@ namespace RayTracing
 						RelevantPrimitive->PrimitiveIndex = PrimitiveIndex;
 						RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry;
 						RelevantPrimitive->CachedMeshCommandFlags = RTInstanceData.CachedMeshCommandFlags;
+						RelevantPrimitive->MaskAndFlags = RTInstanceData.MaskAndFlags;
 						RelevantPrimitive->InstanceContributionToHitGroupIndexBase = RTInstanceData.InstanceContributionToHitGroupIndexBase;
 						RelevantPrimitive->InstanceContributionToHitGroupIndexDecal = RTInstanceData.InstanceContributionToHitGroupIndexDecal;
 						RelevantPrimitive->CachedShaderBindingDataBase = RTInstanceData.CachedShaderBindingDataBase;
 						RelevantPrimitive->CachedShaderBindingDataDecal = RTInstanceData.CachedShaderBindingDataDecal;
 						RelevantPrimitive->LightingChannelMask = PrimitiveRayTracingData.LightingChannelMask;
-						RelevantPrimitive->bReverseCulling = PrimitiveRayTracingData.bReverseCulling;
 					}
 				}
 			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
@@ -1832,7 +1838,7 @@ namespace RayTracing
 				continue;
 			}
 
-			if (!SceneOptions.bTranslucentGeometry && RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsTranslucent)
+			if (!SceneOptions.bTranslucentGeometry && IsInstanceMaskTranslucent(RelevantPrimitive.MaskAndFlags.Mask, Scene.CachedRayTracingMeshCommandsType))
 			{
 				continue;
 			}
@@ -1909,21 +1915,8 @@ namespace RayTracing
 					RayTracingInstance.bIncrementUserDataPerInstance = true;
 				}
 
-				RayTracingInstance.Mask = RelevantPrimitive.CachedMeshCommandFlags.InstanceMask; // When no cached command is found, InstanceMask == 0 and the instance is effectively filtered out
-
-				// Run AHS for alpha masked and meshes with only some sections casting shadows, which require per mesh section filtering in AHS
-				if (RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsOpaque && (RelevantPrimitive.CachedMeshCommandFlags.bAllSegmentsCastShadow || !RelevantPrimitive.CachedMeshCommandFlags.bAnySegmentsCastShadow))
-				{
-					RayTracingInstance.Flags |= ERayTracingInstanceFlags::ForceOpaque;
-				}
-				if (RelevantPrimitive.CachedMeshCommandFlags.bTwoSided)
-				{
-					RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
-				}
-				if (RelevantPrimitive.bReverseCulling)
-				{
-					RayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
-				}
+				RayTracingInstance.Mask = RelevantPrimitive.MaskAndFlags.Mask; // When no cached command is found, InstanceMask == 0 and the instance is effectively filtered out
+				RayTracingInstance.Flags = RelevantPrimitive.MaskAndFlags.Flags;
 
 				InstanceBatch.InstanceHandle = FRayTracingScene::INVALID_INSTANCE_HANDLE;
 

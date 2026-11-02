@@ -1230,7 +1230,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 				Contexts,
 				SceneInfos.Num(),
 				[Scene](int32 ContextIndex, int32 NumContexts) { return Scene; },
-				[&SceneInfos, &RayTracingSceneExtension](FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>& Context, int32 Index)
+				[Scene, &SceneInfos, &RayTracingSceneExtension](FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>& Context, int32 Index)
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 
@@ -1289,11 +1289,15 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 
 								RayTracingInstanceData.RayTracingGeometry = RayTracingInstance.Geometry;
 
-								CacheRayTracingMeshCommands(RayTracingInstance.GetMaterials(), SceneInfo->Proxy, LODIndex, RayTracingInstanceData, DeferredInstanceData, Context.Commands, Context.CommandContext, Context.RayTracingMeshProcessor);
+								CacheRayTracingMeshCommands(RayTracingInstance.GetMaterials(), SceneProxy, LODIndex, RayTracingInstanceData, DeferredInstanceData, Context.Commands, Context.CommandContext, Context.RayTracingMeshProcessor);
+
+								const bool bNaniteRayTracing = Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && SceneProxy->IsNaniteMesh();
+								const bool bIsHairStrands = RayTracingInstance.bThinGeometry;
+								RayTracingInstanceData.MaskAndFlags = ComputeRayTracingInstanceMaskAndFlags(RayTracingInstanceData.CachedMeshCommandFlags, bNaniteRayTracing, bIsHairStrands, *SceneProxy, Scene->CachedRayTracingMeshCommandsType);
 
 								if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))
 								{
-									FPrimitiveSceneInfo::SetupCachedRayTracingInstance(SceneInfo, RayTracingInstance, DeferredInstanceData.Instance, DeferredInstanceData.SegmentCount);
+									FPrimitiveSceneInfo::SetupCachedRayTracingInstance(SceneInfo, RayTracingInstance, RayTracingInstanceData.MaskAndFlags, DeferredInstanceData.Instance, DeferredInstanceData.SegmentCount);
 									DeferredInstanceData.bCacheInstance = true;
 								}
 
@@ -1379,7 +1383,12 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 	}
 }
 
-void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, FRayTracingGeometryInstance& OutCachedRayTracingInstance, uint32& OutSegmentCount)
+void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(
+	FPrimitiveSceneInfo* SceneInfo,
+	const FRayTracingInstance& RayTracingInstance,
+	const FRayTracingInstanceMaskAndFlags& MaskAndFlags,
+	FRayTracingGeometryInstance& OutCachedRayTracingInstance,
+	uint32& OutSegmentCount)
 {
 	checkf(RayTracingInstance.InstanceTransforms.IsEmpty() && RayTracingInstance.InstanceTransformsView.IsEmpty(),
 		TEXT("Primitives with ERayTracingPrimitiveFlags::CacheInstances get instances transforms from GPUScene"));
@@ -1421,44 +1430,8 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* Sce
 	OutCachedRayTracingInstance.bIncrementUserDataPerInstance = true;
 
 	OutCachedRayTracingInstance.LightingChannelMask = SceneProxy->GetLightingChannelMask();
-
-	OutCachedRayTracingInstance.Flags = ERayTracingInstanceFlags::None;
-
-	FRayTracingMaskAndFlags InstanceMaskAndFlags;
-
-	// TODO: Check CachedRayTracingInstance.bInstanceMaskAndFlagsDirty?
-
-	if (RayTracingInstance.GetMaterials().IsEmpty())
-	{
-		// If the material list is empty, explicitly set the mask to 0 so it will not be added in the raytracing scene
-		InstanceMaskAndFlags.Mask = 0;
-	}
-	else
-	{
-		InstanceMaskAndFlags = BuildRayTracingInstanceMaskAndFlags(RayTracingInstance, *SceneProxy);
-	}
-
-	OutCachedRayTracingInstance.Mask = InstanceMaskAndFlags.Mask;
-
-	if (InstanceMaskAndFlags.bForceOpaque)
-	{
-		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::ForceOpaque;
-	}
-
-	if (InstanceMaskAndFlags.bDoubleSided)
-	{
-		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullDisable;
-	}
-
-	if (SceneProxy->IsCullingReversedByComponent())
-	{
-		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
-	}
-
-	if (Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && SceneProxy->IsNaniteMesh())
-	{
-		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::NaniteRayTracing;
-	}
+	OutCachedRayTracingInstance.Flags = MaskAndFlags.Flags;
+	OutCachedRayTracingInstance.Mask = MaskAndFlags.Mask;
 }
 
 void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI, uint32 SegmentCount)
