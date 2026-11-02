@@ -586,8 +586,17 @@ FReply SAudioPropertiesSheetBuilderWidget::OnMakePropertySheetClicked()
 
 	AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType ParsingType = bSourceIsPropertySheet ? AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType::PropertySheet : AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType::UObject;
 	
-	FAudioPropertiesSheetAssetBuilder::BuildPropertySheetFromPropertyDataArray(SourceObject, ParentPtr, PropertyRequests, ParsingType);
-		
+	const UAudioPropertiesSheetAsset* NewSheet = FAudioPropertiesSheetAssetBuilder::BuildPropertySheetFromPropertyDataArray(SourceObject, ParentPtr, PropertyRequests, ParsingType);
+
+	//The builder closes its own window once the sheet exists, and stays open when the user cancels
+	if (NewSheet)
+	{
+		if (const TSharedPtr<SWindow> BuilderWindow = FSlateApplication::Get().FindWidgetWindow(AsShared()))
+		{
+			BuilderWindow->RequestDestroyWindow();
+		}
+	}
+
 	return FReply::Handled();
 }
 

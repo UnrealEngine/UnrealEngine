@@ -35,7 +35,12 @@ namespace UnrealBuildTool.Rules
 				new string[] 
 				{
 					"AssetDefinition",
-					"AudioEditor"
+					"AssetRegistry",
+					"AudioEditor",
+					"BlueprintGraph",
+					"EditorFramework",
+					"SourceControl",
+					"WorkspaceMenuStructure"
 				}
 			);
 		}

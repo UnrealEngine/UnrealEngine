@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "AudioPropertiesSheetBuilderWidget"
 
-void FAudioPropertiesSheetAssetBuilder::BuildPropertySheetFromPropertyDataArray(const UObject* SourceObject, const UAudioPropertiesSheetAsset* ParentSheet, TArrayView<AudioPropertiesSheetAssetBuilder::FPropertyRequestPtr> InPropertyData, AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType ParsingType /*= AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType::UObject*/)
+UAudioPropertiesSheetAsset* FAudioPropertiesSheetAssetBuilder::BuildPropertySheetFromPropertyDataArray(const UObject* SourceObject, const UAudioPropertiesSheetAsset* ParentSheet, TArrayView<AudioPropertiesSheetAssetBuilder::FPropertyRequestPtr> InPropertyData, AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType ParsingType /*= AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType::UObject*/)
 {
 	const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
 
@@ -28,7 +28,7 @@ void FAudioPropertiesSheetAssetBuilder::BuildPropertySheetFromPropertyDataArray(
 
 	if (NewAssetDialog->ShowModal() == EAppReturnType::Cancel)
 	{
-		return;
+		return nullptr;
 	}
 
 	const FString PackageName = NewAssetDialog->GetFullAssetPath().ToString();
@@ -46,7 +46,7 @@ void FAudioPropertiesSheetAssetBuilder::BuildPropertySheetFromPropertyDataArray(
 
 	if (!NewPropertySheetObject)
 	{
-		return;
+		return nullptr;
 	}
 
 	// Copy selected properties
@@ -54,7 +54,7 @@ void FAudioPropertiesSheetAssetBuilder::BuildPropertySheetFromPropertyDataArray(
 
 	if (!NewPropertySheetAsset)
 	{
-		return;
+		return nullptr;
 	}
 
 	NewPropertySheetAsset->PropertiesSheet.Parent = ParentSheet;
@@ -134,6 +134,8 @@ void FAudioPropertiesSheetAssetBuilder::BuildPropertySheetFromPropertyDataArray(
 	FAssetRegistryModule::AssetCreated(NewPropertySheetObject);
 
 	Package->GetOutermost()->MarkPackageDirty();
+
+	return NewPropertySheetAsset;
 }
 
 #undef LOCTEXT_NAMESPACE

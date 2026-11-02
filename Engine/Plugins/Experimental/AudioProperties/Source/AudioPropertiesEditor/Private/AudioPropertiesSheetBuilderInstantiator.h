@@ -13,8 +13,10 @@ class FAudioPropertiesSheetBuilderInstantiator : public TSharedFromThis<FAudioPr
 public:
 	void ExtendContentBrowserSelectionMenu();
 
+	//Opens one builder window per source object, after the object loads
+	void CreateBuilderWidget(TArrayView<TSoftObjectPtr<UObject>> SourceObjects);
+
 private:
 	void ExecuteCreateBuilderWidget(const FToolMenuContext& MenuContext);
-	void CreateBuilderWidget(TArrayView<TSoftObjectPtr<UObject>> SourceObjects);
 	void SourceObjectAsyncLoadComplete(TSoftObjectPtr<UObject> LoadedObject);
 };

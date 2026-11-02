@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "AudioPropertiesEditorLogCategory.h"
+#include "AudioPropertiesEditorMenus.h"
 #include "AudioPropertiesSheet.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetDefinition_AudioPropertiesSheetAsset.h"
@@ -13,6 +14,7 @@
 #include "Engine/StreamableManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SAudioPropertiesSheetBuilderWidget.h"
+#include "Styling/AppStyle.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
@@ -32,6 +34,8 @@ void FAudioPropertiesSheetBuilderInstantiator::ExtendContentBrowserSelectionMenu
 		return;
 	}
 	
+	FToolMenuOwnerScoped OwnerScoped(AudioPropertiesEditorMenus::MenuOwnerName);
+
 	const UAssetDefinitionRegistry* DefRegistry = UAssetDefinitionRegistry::Get();
 	check(DefRegistry);
 
@@ -40,16 +44,15 @@ void FAudioPropertiesSheetBuilderInstantiator::ExtendContentBrowserSelectionMenu
 	{
 		if (UAssetDefinition_SoundBase* SoundAssetDef = Cast<UAssetDefinition_SoundBase>(AssetDef.Get()))
 		{
-			FToolMenuSection* Section = SoundAssetDef->FindSoundContextMenuSection("Sound");
-			check(Section);
+			FToolMenuSection& Section = AudioPropertiesEditorMenus::FindOrAddSoundToolsSection(*SoundAssetDef);
 
-			Section->AddDynamicEntry("AudioPropertiesSheet_CreatePropertiesSheetBuilder", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
+			Section.AddDynamicEntry("AudioPropertiesSheet_CreatePropertiesSheetBuilder", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
 			{
 				if (const UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
 				{
 					const TAttribute<FText> Label = LOCTEXT("AudioPropertiesSheetBuilderMenu_Label", "Open Property Sheet Builder");
 					const TAttribute<FText> ToolTip = LOCTEXT("AudioPropertiesSheetBuilderMenu_Tooltip", "Opens a utility for creating property sheets with properties from the selected objects.");
-					const FSlateIcon Icon = FSlateIcon();
+					const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Adjust");
 					const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateSP(this, &FAudioPropertiesSheetBuilderInstantiator::ExecuteCreateBuilderWidget);
 		
 					InSection.AddMenuEntry("AudioPropertiesSheetBuilderMenu_Label", Label, ToolTip, Icon, UIAction);
@@ -70,7 +73,7 @@ void FAudioPropertiesSheetBuilderInstantiator::ExtendContentBrowserSelectionMenu
 					{
 						const TAttribute<FText> Label = LOCTEXT("AudioPropertiesSheetChildBuilderMenu_Label", "Open Property Sheet Child Builder");
 						const TAttribute<FText> ToolTip = LOCTEXT("AudioPropertiesSheetChildBuilderMenu_Tooltip", "Opens a utility for creating a child of this property sheet");
-						const FSlateIcon Icon = FSlateIcon();
+						const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Adjust");
 						const FToolMenuExecuteAction UIAction = FToolMenuExecuteAction::CreateSP(this, &FAudioPropertiesSheetBuilderInstantiator::ExecuteCreateBuilderWidget);
 	
 						InSection.AddMenuEntry("AudioPropertiesSheetBuilderMenu_Label", Label, ToolTip, Icon, UIAction);

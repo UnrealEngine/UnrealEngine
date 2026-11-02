@@ -2,8 +2,8 @@
 
 #include "AssetDefinition_AudioPropertiesSheetAsset.h"
 
+#include "AudioPropertiesSheetEditorToolkit.h"
 #include "ContentBrowserMenuContexts.h"
-#include "Toolkits/SimpleAssetEditor.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 
@@ -22,11 +22,13 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_AudioPropertiesSheetAsset::
 
 EAssetCommandResult UAssetDefinition_AudioPropertiesSheetAsset::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	for (UAudioPropertiesSheetAsset* PropertySheetAsset : OpenArgs.LoadObjects<UAudioPropertiesSheetAsset>())
+	//One property sheet editor per sheet. The asset editor subsystem brings up the open editor of a sheet instead of calling this again
+	for (UAudioPropertiesSheetAsset* Sheet : OpenArgs.LoadObjects<UAudioPropertiesSheetAsset>())
 	{
-		FSimpleAssetEditor::CreateEditor(EToolkitMode::Standalone, OpenArgs.ToolkitHost, PropertySheetAsset);
+		const TSharedRef<FAudioPropertiesSheetEditorToolkit> SheetEditor = MakeShared<FAudioPropertiesSheetEditorToolkit>();
+		SheetEditor->InitEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, Sheet);
 	}
-	
+
 	return EAssetCommandResult::Handled;
 }
 
@@ -53,7 +55,7 @@ TArray<FToolMenuSection*> UAssetDefinition_AudioPropertiesSheetAsset::RebuildCon
 	check(Menu);
 
 	FToolMenuSection& SoundSection = Menu->FindOrAddSection("Builder");
-	SoundSection.Label = LOCTEXT("AudioPropertiesSheetAssetActions_Label", "Builder");
+	SoundSection.Label = LOCTEXT("AudioPropertiesSheetAssetActions_Label", "Audio Properties Tools");
 
 	Sections.Add(&SoundSection);
 

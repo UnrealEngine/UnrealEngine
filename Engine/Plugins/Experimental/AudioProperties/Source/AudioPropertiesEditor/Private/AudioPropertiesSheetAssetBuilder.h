@@ -37,5 +37,6 @@ namespace AudioPropertiesSheetAssetBuilder
 class FAudioPropertiesSheetAssetBuilder
 {
 public:
-	static void BuildPropertySheetFromPropertyDataArray(const UObject* SourceObject, const UAudioPropertiesSheetAsset* ParentSheet, TArrayView<AudioPropertiesSheetAssetBuilder::FPropertyRequestPtr> InPropertyData, AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType ParsingType = AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType::UObject);
+	//Returns the new sheet, or nullptr when the user cancels the asset path dialog or the sheet cannot be created
+	static UAudioPropertiesSheetAsset* BuildPropertySheetFromPropertyDataArray(const UObject* SourceObject, const UAudioPropertiesSheetAsset* ParentSheet, TArrayView<AudioPropertiesSheetAssetBuilder::FPropertyRequestPtr> InPropertyData, AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType ParsingType = AudioPropertiesSheetAssetBuilder::ESourceObjectParsingType::UObject);
 };
