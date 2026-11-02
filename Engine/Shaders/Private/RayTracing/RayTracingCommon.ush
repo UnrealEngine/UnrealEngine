@@ -793,6 +793,11 @@ FMaterialClosestHitPayload UnpackRayTracingPayload(FPackedMaterialClosestHitPayl
 
 #else // SUBSTRATE_GBUFFER_FORMAT==1
 
+bool MaterialClosestHitPayloadHasAnisotropy(float Anisotropy)
+{
+	return abs(Anisotropy) >= 0.001f;
+}
+
 struct FMaterialClosestHitPayload : FMinimalPayload
 {
 										// Unpacked  Packed
@@ -837,7 +842,7 @@ struct FMaterialClosestHitPayload : FMinimalPayload
 	FRayCone GetRayCone() { return RayCone; }
 	void SetRayCone(FRayCone NewRayCone) { RayCone = NewRayCone; }
 
-	bool HasAnisotropy() { return abs(Anisotropy) >= 0.001f; }
+	bool HasAnisotropy() { return MaterialClosestHitPayloadHasAnisotropy(Anisotropy); }
 };
 
 struct FPackedMaterialClosestHitPayload : FMinimalPayload
@@ -930,6 +935,7 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 		Result.x = f16tof32(RadianceAndNormal[1] >> 16);
 		Result.y = f16tof32(RadianceAndNormal[2]);
 		Result.z = f16tof32(RadianceAndNormal[2] >> 16);
+		Result = normalize(Result);
 		return Result;
 	}
 
@@ -959,6 +965,8 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 		Result.x = f16tof32(WorldTangentAndAnisotropy[0]);
 		Result.y = f16tof32(WorldTangentAndAnisotropy[0] >> 16);
 		Result.z = f16tof32(WorldTangentAndAnisotropy[1]);
+		// Guarded because the hit shader leaves WorldTangent at zero for materials without anisotropy. DecodeGBufferData() gates the same way.
+		Result = HasAnisotropy() ? normalize(Result) : Result;
 		return Result;
 	}
 
@@ -985,7 +993,8 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	bool IsTwoSided()		 { return (GetFlags() & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_TWO_SIDED) != 0; }
 	bool IsFrontFace()		 { return (GetFlags() & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE) != 0; }
 	uint GetPrimitiveLightingChannelMask() { return (IorAndShadingModelIDAndBlendingModeAndPrimitiveLightingChannelMask >> 29) & 0x7; }
-	float GetAnisotropy()    { return f16tof32(WorldTangentAndAnisotropy[1] >> 16); }
+	float GetAnisotropy()    { return IsLumenPayload() ? 0.0f : f16tof32(WorldTangentAndAnisotropy[1] >> 16); }
+	bool HasAnisotropy()     { return MaterialClosestHitPayloadHasAnisotropy(GetAnisotropy()); }
 	bool IsValid()			 { return GetShadingModelID() != SHADINGMODELID_UNLIT; }
 
 	float3 GetDiffuseColor() { return GetBaseColor() - GetBaseColor() * GetMetallic(); }
