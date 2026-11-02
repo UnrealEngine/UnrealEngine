@@ -87,9 +87,9 @@ public:
     /// Lambda returns true to continue visiting, false to terminate search
     /// Returns true if all modules have been visited, false if search was terminated early
     template<typename FunctionType>
-    bool VisitAll(FunctionType&& Lambda) const;
+    AUTORTFM_INFER bool VisitAll(FunctionType&& Lambda) const;
     template<typename FunctionType>
-    bool VisitAll(FunctionType&& Lambda); // non-const version
+    AUTORTFM_INFER bool VisitAll(FunctionType&& Lambda); // non-const version
 
     /// For lookup by name
     bool operator==(const CUTF8StringView& Name) const { return _Name == Name; }

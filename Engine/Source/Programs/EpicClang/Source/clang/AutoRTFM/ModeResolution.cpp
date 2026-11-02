@@ -262,6 +262,12 @@ bool DeclOrEnclosingHasMayDisable(const Decl* D) {
 // enclosing such a virtual carries AutoRTFMOverrideMayDisable. The opt-in
 // is therefore inherited down the override chain: a multi-level hierarchy
 // only needs the attribute on the topmost permitting base.
+//
+// A virtual in the std:: namespace is treated as carrying the attribute,
+// because the standard library cannot be annotated. Its overrides include
+// type-erased holders (a shared_ptr control block, a std::function target)
+// instantiated with types whose members are disabled, and classes in disabled
+// code deriving from std::exception or a stream buffer.
 bool BaseChainPermitsDisable(const CXXMethodDecl* MD) {
     if (!MD) {
         return false;
@@ -274,7 +280,7 @@ bool BaseChainPermitsDisable(const CXXMethodDecl* MD) {
         if (!Cur || !Visited.insert(Cur).second) {
             continue;
         }
-        if (DeclOrEnclosingHasMayDisable(Cur)) {
+        if (DeclOrEnclosingHasMayDisable(Cur) || IsInStdNamespace(Cur)) {
             return true;
         }
         for (const CXXMethodDecl* Up : Cur->overridden_methods()) {
@@ -2780,6 +2786,14 @@ void ModeTracker::Impl::ValidateDisabledCalls() {
         if (CallerMode != autortfm_mode_enable) {
             continue;
         }
+        // A caller that is enabled only because its file's module default is
+        // undeclared may well be disabled once the build system describes the
+        // file. The undeclared-mode diagnostic already reports the file, so
+        // where asked to, its calls are not judged against a guess.
+        if (S.getLangOpts().AutoRTFMSkipUndeclaredDefaultModeErrors &&
+            ModeRestsOnUndeclaredDefault(CallerFD)) {
+            continue;
+        }
         for (const auto& Edge : Entry.Callees) {
             if (Edge.GuaranteedOpen || !Edge.Callee) {
                 continue;
@@ -2883,6 +2897,13 @@ void ModeTracker::Impl::ValidateVirtualOverrideModes() {
             }
             // Caller-side opt-in: callers must guard the lookup themselves.
             if (BaseChainPermitsDisable(BaseMD)) {
+                continue;
+            }
+            // A mode that rests on an undeclared module default is a guess,
+            // and the undeclared-mode diagnostic already reports its file.
+            if (S.getLangOpts().AutoRTFMSkipUndeclaredDefaultModeErrors &&
+                (ModeRestsOnUndeclaredDefault(OverrideMD) ||
+                 ModeRestsOnUndeclaredDefault(BaseMD))) {
                 continue;
             }
 

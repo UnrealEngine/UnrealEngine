@@ -85,22 +85,6 @@ void ForEachEnclosingDecl(const Decl* D, Func F) {
   }
 }
 
-// Returns true if the declaration is in the std:: namespace (or a nested
-// namespace within std::, such as std::__1:: used by libc++).
-bool IsInStdNamespace(const Decl* D) {
-  bool Found = false;
-  ForEachEnclosingDecl(D, [&](const Decl* Cur) {
-    if (const auto* NS = dyn_cast<NamespaceDecl>(Cur)) {
-      if (NS->isStdNamespace()) {
-        Found = true;
-        return false;
-      }
-    }
-    return true;
-  });
-  return Found;
-}
-
 // Returns true if the function is a template instantiation or is defined inside
 // a template context (class template member, local struct inside a template
 // function, hidden friend defined inline in a class template, etc.). Such
@@ -288,6 +272,36 @@ const Decl* GetExplicitAutoRTFMNoSanitizeAttrDecl(const Decl* D) {
 
 } // anonymous namespace
 
+// Returns true if the declaration is in the std:: namespace (or a nested
+// namespace within std::, such as std::__1:: used by libc++).
+bool IsInStdNamespace(const Decl* D) {
+  bool Found = false;
+  ForEachEnclosingDecl(D, [&](const Decl* Cur) {
+    if (const auto* NS = dyn_cast<NamespaceDecl>(Cur)) {
+      if (NS->isStdNamespace()) {
+        Found = true;
+        return false;
+      }
+    }
+    return true;
+  });
+  return Found;
+}
+
+bool ModeRestsOnUndeclaredDefault(const Decl* D) {
+  if (!D || !IsModuleDefaultUndeclared(D)) {
+    return false;
+  }
+  // Any attribute counts, whatever its condition evaluates to. Treating a
+  // conditionally-false one as an answer only means its errors stay reported.
+  bool bHasAttr = false;
+  ForEachEnclosingDecl(D, [&](const Decl* Cur) {
+    bHasAttr = Cur->hasAttr<AutoRTFMAttr>();
+    return !bHasAttr;
+  });
+  return !bHasAttr;
+}
+
 // Returns true if D is a non-call method of a lambda closure type.
 // A closure type's implicit special members (copy/move constructor,
 // destructor, copy/move assignment, conversion-to-function-pointer) are
@@ -324,24 +338,27 @@ bool IsNonCallMethodOfLambdaClosure(const Decl* D) {
 //      behaviour depends entirely on the captures, and the user has no
 //      way to annotate them.
 //
-//   2. AutoRTFMAttr on the function or any enclosing declaration (class,
-//      etc.). These DO propagate to nested lambdas/local functions.
+//   2. An AutoRTFMAttr written directly on the function. If there is one, it
+//      is the function's mode. This step ignores attributes on enclosing
+//      declarations (a class, or an outer function). Those are used later as
+//      the outer mode (steps 3 and 4), which is how an attribute on a class or
+//      function also reaches the lambdas and local functions inside it.
 //
 //   3. Template/std heuristic: template instantiations and std:: functions
-//      with available bodies default to infer so their mode adapts to the
-//      types they're instantiated with. An explicit specialization is not a
-//      template context, so it falls through to the module default (see
-//      IsInTemplateContext). Exception: functions shared across
-//      TUs via `extern template` or a dll interface default to enable, so the
-//      providing TU agrees with consuming TUs that cannot see the body (see
-//      IsExternTemplateOrDLLInterface). If the body has not yet been
-//      instantiated the mode cannot be determined - return nullopt so the
-//      caller knows to defer or be conservative, rather than silently
-//      falling through to enable.
+//      with available bodies infer their mode where the outer mode is enable,
+//      so their mode adapts to the types they're instantiated with. Inference
+//      could only move a function from there towards disable, so any other
+//      outer mode is taken as it is. An explicit specialization is not a
+//      template context, so it takes the outer mode (see IsInTemplateContext).
+//      Exception: functions shared across TUs via `extern template` or a dll
+//      interface default to enable, so the providing TU agrees with consuming
+//      TUs that cannot see the body (see IsExternTemplateOrDLLInterface). If
+//      the body has not yet been instantiated the mode cannot be determined,
+//      so return nullopt and let the caller defer or be conservative.
 //
-//   4. The module default for the file the declaration was written in, which
-//      the build system publishes through -autortfm-module-defaults. It sits
-//      below the template heuristic deliberately.
+//   4. The outer mode: the nearest enclosing AutoRTFMAttr, or failing that the
+//      module default for the file the declaration was written in, which the
+//      build system publishes through -autortfm-module-defaults.
 //      See ModuleDefaults.h.
 //
 std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSourceDecl,
@@ -364,19 +381,50 @@ std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSou
     return autortfm_mode_infer;
   }
 
-  // 2. AutoRTFMAttr on the function or enclosing declarations.
+  // 2. An AutoRTFMAttr on the function itself decides its mode outright. One
+  // on an enclosing declaration (class, function, etc.) gives the outer mode,
+  // which also reaches nested lambdas and local functions.
   bool bError = false;
-  if (auto Mode = GetExplicitAutoRTFMAttrMode(D, EAttrModeQuery::Applicable,
-                                              &bError, ModeSourceDecl)) {
-    return Mode;
-  }
+  const Decl* AttrSourceDecl = nullptr;
+  const std::optional<autortfm_mode> AttrMode = GetExplicitAutoRTFMAttrMode(
+      D, EAttrModeQuery::Applicable, &bError, &AttrSourceDecl);
   if (bError) {
     return std::nullopt;
   }
+  if (AttrMode && AttrSourceDecl == D) {
+    if (ModeSourceDecl) {
+      *ModeSourceDecl = AttrSourceDecl;
+    }
+    return AttrMode;
+  }
 
-  // 3. Template/std heuristic.
+  // The outer mode is what the function takes when nothing on the function
+  // itself decides: the nearest enclosing attribute, or failing that the
+  // module default for the file the declaration was written in.
+  auto OuterMode = [&](bool bDiagnose) {
+    if (AttrMode) {
+      if (ModeSourceDecl) {
+        *ModeSourceDecl = AttrSourceDecl;
+      }
+      return *AttrMode;
+    }
+    return GetModuleDefaultMode(D, bDiagnose);
+  };
+
+  // 3. Template/std heuristic. An unannotated function in a template context
+  // infers its mode where the outer mode is enable. Inference could only move
+  // it from there towards disable, so any other outer mode is taken as it is.
   if (const auto* FD = dyn_cast<FunctionDecl>(D)) {
     if (IsInStdNamespace(FD) || IsInTemplateContext(FD)) {
+      // The undeclared-mode diagnostic is left to declarations the module
+      // default decides outright.
+      const autortfm_mode Outer = OuterMode(/*bDiagnose=*/false);
+      if (Outer != autortfm_mode_enable) {
+        return Outer;
+      }
+      if (ModeSourceDecl) {
+        *ModeSourceDecl = nullptr;
+      }
       // Functions shared across TUs via `extern template` or a dll interface
       // default to enable, not infer: a consuming TU sees only a declaration
       // and defaults to enable, so the TU that provides the body must agree or
@@ -385,7 +433,11 @@ std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSou
       if (IsExternTemplateOrDLLInterface(FD)) {
         return autortfm_mode_enable;
       }
-      if (!FD->doesThisDeclarationHaveABody()) {
+      // The body may sit on any redeclaration, not just FD. Mode resolution
+      // queries the canonical declaration, and for a class-scope explicit
+      // specialization instantiated with its class that is a bodiless
+      // declaration synthesized by template argument deduction.
+      if (!FD->hasBody()) {
         // Template/std member without a body in this TU. The mode will
         // eventually default to infer (when the body is instantiated) or to
         // enable (if the body never lands here), but we can't say which yet.
@@ -396,8 +448,8 @@ std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSou
     }
   }
 
-  // 4. The module default for the file this declaration was written in.
-  return GetModuleDefaultMode(D, bDiagnoseUndeclared);
+  // 4. Anything else takes the outer mode.
+  return OuterMode(bDiagnoseUndeclared);
 }
 
 bool BodyIsNeededForModeResolution(const Decl* D) {

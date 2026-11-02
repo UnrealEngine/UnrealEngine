@@ -3,14 +3,14 @@ Subject: AutoRTFM core
 ---
  clang/include/clang/AST/ASTContext.h          | 19 ++++
  clang/include/clang/AST/Stmt.h                |  2 +-
- clang/include/clang/Basic/Attr.td             | 93 +++++++++++++++++++
+ clang/include/clang/Basic/Attr.td             | 93 ++++++++++++++++++
  .../include/clang/Basic/DiagnosticASTKinds.td | 22 +++++
  .../clang/Basic/DiagnosticFrontendKinds.td    |  4 +
  clang/include/clang/Basic/DiagnosticGroups.td |  9 ++
- .../clang/Basic/DiagnosticSemaKinds.td        | 93 +++++++++++++++++++
+ .../clang/Basic/DiagnosticSemaKinds.td        | 96 +++++++++++++++++++
  clang/include/clang/Basic/Features.def        |  3 +
  clang/include/clang/Basic/LangOptions.def     |  1 +
- clang/include/clang/Basic/LangOptions.h       | 14 +++
+ clang/include/clang/Basic/LangOptions.h       | 22 +++++
  clang/include/clang/Basic/Sanitizers.def      |  3 +
  clang/include/clang/Basic/TokenKinds.def      |  4 +
  clang/include/clang/Driver/Options.td         | 17 ++++
@@ -57,7 +57,7 @@ Subject: AutoRTFM core
  .../Transforms/Instrumentation/CMakeLists.txt | 11 +++
  .../Instrumentation/MemorySanitizer.cpp       |  2 +-
  llvm/lib/Transforms/Utils/CodeExtractor.cpp   |  2 +
- 56 files changed, 813 insertions(+), 21 deletions(-)
+ 56 files changed, 824 insertions(+), 21 deletions(-)
 
 diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTContext.h
 --- a/clang/include/clang/AST/ASTContext.h
@@ -281,7 +281,7 @@ diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang
 diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
 --- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
-@@ -12908,4 +12908,97 @@ def err_acc_update_as_body
+@@ -12908,4 +12908,100 @@ def err_acc_update_as_body
  // AMDGCN builtins diagnostics
  def err_amdgcn_global_load_lds_size_invalid_value : Error<"invalid size value">;
  def note_amdgcn_global_load_lds_size_valid_value : Note<"size must be %select{1, 2, or 4|1, 2, 4, 12 or 16}0">;
@@ -343,6 +343,9 @@ diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/cl
 +  InGroup<AutoRTFMUndeclaredDefaultMode>, DefaultError;
 +def note_autortfm_undeclared_default_mode_fixit : Note<
 +  "this file is not part of any known module definition">;
++def note_autortfm_undeclared_default_mode_suppresses : Note<
++  "mode errors that depend on the AutoRTFM default mode of this file are "
++  "not reported">;
 +
 +def err_autortfm_override_mode_mismatch : Error<
 +  "%select{function|lambda|default constructor|copy constructor|move constructor|"
@@ -405,7 +408,7 @@ diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Bas
 diff --git a/clang/include/clang/Basic/LangOptions.h b/clang/include/clang/Basic/LangOptions.h
 --- a/clang/include/clang/Basic/LangOptions.h
 +++ b/clang/include/clang/Basic/LangOptions.h
-@@ -534,6 +534,20 @@ public:
+@@ -534,6 +534,28 @@ public:
    /// (files, functions) should or should not be instrumented.
    std::vector<std::string> ProfileListFiles;
  
@@ -422,6 +425,14 @@ diff --git a/clang/include/clang/Basic/LangOptions.h b/clang/include/clang/Basic
 +  /// the LLVM AutoRTFM passes read the mode CodeGen resolved from this and
 +  /// stamped, never the file.
 +  std::vector<std::string> AutoRTFMModuleDefaultsFiles;
++
++  /// When true, AutoRTFM does not report a mode error that rests on the stand-in
++  /// default of a file no module default declares, and the undeclared-mode
++  /// diagnostic says so. Such a file is already reported by that diagnostic, and
++  /// a tool that routinely parses a header under another module's command line
++  /// sets this so the stand-in does not produce errors a build would not. It has
++  /// no command-line spelling.
++  bool AutoRTFMSkipUndeclaredDefaultModeErrors = false;
 +
    clang::ObjCRuntime ObjCRuntime;
  

@@ -80,9 +80,21 @@ class FModuleDefaults {
   // header, the undeclared-mode diagnostic is emitted. The answer is remembered
   // per FileID, so a file is reported once for each time the translation unit
   // enters it, which include guards make once in practice.
+  //
+  // `bModeErrorsSkipped` adds a note to that diagnostic saying that the mode
+  // errors resting on the file's stand-in default are not reported, which is
+  // true when LangOptions::AutoRTFMSkipUndeclaredDefaultModeErrors is set.
   [[nodiscard]] std::optional<FModuleDefault> Lookup(SourceManager& SM,
                                                      SourceLocation Loc,
-                                                     DiagnosticsEngine* Diags);
+                                                     DiagnosticsEngine* Diags,
+                                                     bool bModeErrorsSkipped = false);
+
+  // True when `Loc` sits in a file that no declared directory contains and that
+  // is not a system header, which is exactly the file Lookup reports with the
+  // undeclared-mode diagnostic. The default resolved for a declaration there is
+  // the overall default standing in for an answer the build system did not
+  // give, so a mode resting on it is a guess.
+  [[nodiscard]] bool IsUndeclared(SourceManager& SM, SourceLocation Loc);
 
   // Sets the directory that a relative path is resolved against, which is the
   // compiler's working directory. Call it before adding any directory, since
@@ -188,5 +200,12 @@ FModuleDefaults& GetModuleDefaults(ASTContext& Context);
 // inside the note that explains another error puts it in the wrong place.
 [[nodiscard]] autortfm_mode GetModuleDefaultMode(const Decl* D,
                                                  bool bDiagnoseUndeclared = true);
+
+// True when the module default for D is undeclared in the sense of
+// FModuleDefaults::IsUndeclared, so GetModuleDefaultMode answers with the overall
+// default in place of a mode the build system did not publish. False for a
+// compilation without module defaults, for a system header and for a
+// declaration with no file of its own. Emits no diagnostic.
+[[nodiscard]] bool IsModuleDefaultUndeclared(const Decl* D);
 
 }  // namespace clang::AutoRTFM

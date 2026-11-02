@@ -196,7 +196,8 @@ void FModuleDefaults::AddBuffer(std::unique_ptr<llvm::MemoryBuffer> Buffer) {
 }
 
 std::optional<FModuleDefault> FModuleDefaults::Lookup(
-    SourceManager& SM, SourceLocation Loc, DiagnosticsEngine* Diags) {
+    SourceManager& SM, SourceLocation Loc, DiagnosticsEngine* Diags,
+    bool bModeErrorsSkipped) {
   if (Loc.isInvalid()) {
     return std::nullopt;
   }
@@ -244,8 +245,18 @@ std::optional<FModuleDefault> FModuleDefaults::Lookup(
     Diags->Report(Loc, diag::warn_autortfm_undeclared_default_mode)
         << SM.getFilename(Loc);
     Diags->Report(Loc, diag::note_autortfm_undeclared_default_mode_fixit);
+    if (bModeErrorsSkipped) {
+      Diags->Report(Loc, diag::note_autortfm_undeclared_default_mode_suppresses);
+    }
   }
   return std::nullopt;
+}
+
+bool FModuleDefaults::IsUndeclared(SourceManager& SM, SourceLocation Loc) {
+  if (Loc.isInvalid() || !SM.getFileEntryRefForID(SM.getFileID(Loc))) {
+    return false;
+  }
+  return !Lookup(SM, Loc, /*Diags=*/nullptr) && !SM.isInSystemHeader(Loc);
 }
 
 llvm::Expected<std::shared_ptr<FModuleDefaults>> ParseModuleDefaults(
@@ -357,38 +368,62 @@ FModuleDefaults& GetModuleDefaults(ASTContext& Context) {
   return *Context.AutoRTFMModuleDefaults;
 }
 
-std::optional<FModuleDefault> GetModuleDefault(const Decl* D,
-                                               bool bDiagnoseUndeclared) {
+namespace {
+
+// The active module defaults table and the location whose file decides D's
+// default, or nullptr when no table applies to D. That is the case for a
+// compilation without -fautortfm or without usable defaults files, and for a
+// compiler builtin, which belongs to no module. The location is the first
+// declaration's, so a header's answer and its .cpp's agree.
+FModuleDefaults* GetDefaultsForDecl(const Decl* D, SourceLocation& OutLoc) {
   if (!D) {
-    return std::nullopt;
+    return nullptr;
   }
   ASTContext& Context = D->getASTContext();
   if (!Context.getLangOpts().AutoRTFM) {
-    return std::nullopt;
+    return nullptr;
   }
   FModuleDefaults& Defaults = GetModuleDefaults(Context);
   if (!Defaults.IsActive()) {
-    return std::nullopt;
+    return nullptr;
   }
 
-  SourceManager& SM = Context.getSourceManager();
   const Decl* Canonical = D->getCanonicalDecl();
-
-  // A compiler builtin belongs to no module.
   if (const auto* FD = dyn_cast<FunctionDecl>(Canonical);
       FD && FD->isImplicit() && FD->hasAttr<BuiltinAttr>()) {
-    return std::nullopt;
+    return nullptr;
   }
 
-  const SourceLocation Loc = SM.getFileLoc(Canonical->getLocation());
-  return Defaults.Lookup(SM, Loc,
-                         bDiagnoseUndeclared ? &Context.getDiagnostics()
-                                            : nullptr);
+  OutLoc = Context.getSourceManager().getFileLoc(Canonical->getLocation());
+  return &Defaults;
+}
+
+}  // namespace
+
+std::optional<FModuleDefault> GetModuleDefault(const Decl* D,
+                                               bool bDiagnoseUndeclared) {
+  SourceLocation Loc;
+  FModuleDefaults* Defaults = GetDefaultsForDecl(D, Loc);
+  if (!Defaults) {
+    return std::nullopt;
+  }
+  ASTContext& Context = D->getASTContext();
+  return Defaults->Lookup(Context.getSourceManager(), Loc,
+                          bDiagnoseUndeclared ? &Context.getDiagnostics()
+                                              : nullptr,
+                          Context.getLangOpts().AutoRTFMSkipUndeclaredDefaultModeErrors);
 }
 
 autortfm_mode GetModuleDefaultMode(const Decl* D, bool bDiagnoseUndeclared) {
   const std::optional<FModuleDefault> Default = GetModuleDefault(D, bDiagnoseUndeclared);
   return Default ? Default->Mode : autortfm_mode_enable;
+}
+
+bool IsModuleDefaultUndeclared(const Decl* D) {
+  SourceLocation Loc;
+  FModuleDefaults* Defaults = GetDefaultsForDecl(D, Loc);
+  return Defaults &&
+         Defaults->IsUndeclared(D->getASTContext().getSourceManager(), Loc);
 }
 
 }  // namespace clang::AutoRTFM

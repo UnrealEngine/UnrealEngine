@@ -1,12 +1,26 @@
 Subject: AutoRTFM clangd
 
 ---
+ clang-tools-extra/clangd/Compiler.cpp       |  3 +++
  clang-tools-extra/clangd/Hover.cpp          | 15 +++++++++++++++
  clang-tools-extra/clangd/Hover.h            |  2 ++
  clang-tools-extra/clangd/InlayHints.cpp     | 13 +++++++++++++
  clang-tools-extra/clangd/ModulesBuilder.cpp |  2 +-
- 4 files changed, 31 insertions(+), 1 deletion(-)
+ 5 files changed, 34 insertions(+), 1 deletion(-)
 
+diff --git a/clang-tools-extra/clangd/Compiler.cpp b/clang-tools-extra/clangd/Compiler.cpp
+--- a/clang-tools-extra/clangd/Compiler.cpp
++++ b/clang-tools-extra/clangd/Compiler.cpp
+@@ -120,6 +120,9 @@ buildCompilerInvocation(const ParseInputs &Inputs, clang::DiagnosticConsumer &D,
+   CI->getFrontendOpts().DisableFree = false;
+   CI->getLangOpts().CommentOpts.ParseAllComments = true;
+   CI->getLangOpts().RetainCommentsFromSystemHeaders = true;
++  // A header is routinely parsed under the command line of a module whose
++  // AutoRTFM module defaults do not describe it.
++  CI->getLangOpts().AutoRTFMSkipUndeclaredDefaultModeErrors = true;
+ 
+   disableUnsupportedOptions(*CI);
+   return CI;
 diff --git a/clang-tools-extra/clangd/Hover.cpp b/clang-tools-extra/clangd/Hover.cpp
 --- a/clang-tools-extra/clangd/Hover.cpp
 +++ b/clang-tools-extra/clangd/Hover.cpp

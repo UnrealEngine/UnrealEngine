@@ -79,22 +79,29 @@ full, the mode of a declaration is settled by the first of these that applies:
 
 1. A lambda's compiler-synthesized special members, which are always
    [AutoRTFM-inferred](ModesAndAttributes.md#autortfm-inferred).
-2. An `AUTORTFM_*` attribute on the declaration or on an enclosing class,
-   function or namespace.
+2. An `AUTORTFM_*` attribute on the declaration itself.
 3. The template and `std::` heuristic, which makes an unannotated function in a
    template context
    [AutoRTFM-inferred](ModesAndAttributes.md#autortfm-inferred) so that its mode
-   follows the types it was instantiated with.
-4. **The module default.**
+   follows the types it was instantiated with. It applies only where the outer
+   mode, the mode rule 4 would give, is enable.
+4. **The outer mode**, which is the mode of an `AUTORTFM_*` attribute on the
+   nearest enclosing class, function or namespace, or **the module default**
+   where there is none.
 
-Rule 3 sitting above rule 4 is deliberate. A template's mode is a property of its
-arguments rather than of where it was written, so a template in a `Disabled`
-module still infers, and still lands on disabled wherever it reaches one of that
-module's own defaulted functions.
+Inference can only move a function from its outer mode towards disable, so it
+has nothing to offer where the outer mode is already disable. A template written
+in a `Disabled` module is disabled like the rest of the module's code, whatever
+it is instantiated with, unless it or an enclosing class or function says
+otherwise. A template written in a module that defaults to `Enabled`, or in the
+standard library, still infers its mode from the types it is instantiated with,
+and so lands on disabled wherever it reaches a disabled function. So does a
+template member of a class marked `AUTORTFM_ENABLE` in a `Disabled` module,
+because the class gives it an enabled outer mode.
 
 An explicit specialization (`template<> ...`) is the exception, because it is
 written for one concrete set of arguments and has nothing to adapt to. Rule 3
-does not apply to it, so an unannotated one takes the default of its module like
+does not apply to it, so an unannotated one takes its outer mode like
 any other code. The same goes for the members of an explicitly specialized class
 and for an explicitly specialized member of a class template. This also keeps
 the mode identical in every translation unit, since an explicit specialization
@@ -144,6 +151,10 @@ not in it, which almost always means a module dependency is missing from a
 owns it. `CppCompileWarningSettings.AutoRTFMUndeclaredDefaultModeWarningLevel`
 controls the severity, on a target or on an individual module, and
 `-Wno-autortfm-undeclared-default-mode` switches the diagnostic off.
+
+A declaration in such a file still needs a mode, and it takes the `Enabled`
+default as a stand-in. A build reports the mode errors that follow from it along
+with the undeclared file, since the file is the fault to fix.
 
 Toolchain headers and the platform SDK reach the compiler through `-isystem` or
 `/imsvc`, so they are system headers, belong to no module, and are exempt. A
@@ -232,7 +243,13 @@ The database lowers the undeclared-mode diagnostic to a warning, because a heade
 can still be compiled under a command that cannot see it, as above. The diagnostic
 gives up its other job here, since the target's file cannot tell which modules a
 given translation unit is allowed to see, so a missing `.Build.cs` dependency is
-only reported by a real build.
+only reported by a real build. A mode error that rests on the stand-in default
+says nothing about the code in that case, so Clangd does not report it, and the
+diagnostic carries a note saying so. That covers a call to a
+disabled function from a function the stand-in enables, and a virtual override
+check where either side's mode is the stand-in. A mode written as an
+`AUTORTFM_*` attribute on the declaration or an enclosing one is not a stand-in,
+and is checked as usual.
 
 ## Targets that have not enabled module defaults
 

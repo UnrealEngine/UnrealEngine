@@ -83,6 +83,18 @@ namespace clang::AutoRTFM {
 // source code (e.g. "AUTORTFM_DISABLE", "AUTORTFM_OPEN").
 const char* ModeAttributeName(autortfm_mode Mode);
 
+// Returns true if the declaration is in the std:: namespace, or in a namespace
+// nested within it such as libc++'s std::__1::.
+[[nodiscard]] bool IsInStdNamespace(const Decl* D);
+
+// Returns true when D's mode comes from a module default that the build system
+// did not publish, because no AutoRTFM attribute is written on D or on anything
+// enclosing it and D's file falls under the undeclared-mode diagnostic. Such a
+// mode is the overall default standing in for a real answer. The validators skip
+// the errors that rest on it when LangOptions::AutoRTFMSkipUndeclaredDefaultModeErrors
+// is set.
+[[nodiscard]] bool ModeRestsOnUndeclaredDefault(const Decl* D);
+
 // Returns the mode that an explicit [[clang::autortfm(mode)]] attribute with no
 // condition establishes on D or an enclosing declaration, following the same
 // lexical+semantic ancestry walk as GetDeclaredMode. Returns nullopt when no

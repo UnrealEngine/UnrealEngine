@@ -224,25 +224,31 @@ The no-sanitize property is carried separately, by
 
 `GetDeclaredMode()` in `AutoRTFM.cpp` reports the mode a *declaration*
 establishes, walking the union of lexical and semantic parents so a mode on an
-enclosing class reaches nested lambdas and local functions. The order it checks
-the possible sources of a mode in is documented at the function. It returns `std::nullopt` when the answer is not
+enclosing class reaches nested lambdas and local functions. An attribute on the
+declaration itself decides its mode. An attribute on an enclosing declaration,
+or failing that the module default, gives the *outer mode* instead, which a
+function in a template context replaces with `infer` when it is `enable`. The
+order it checks the possible sources of a mode in is documented at the
+function. It returns `std::nullopt` when the answer is not
 yet determinable, which is distinct from `enable`. It knows nothing of `infer`
 resolution or of an external `disable` mapping, so it is not the mode a function
 ends up with. `ModeTracker::ResolveMode` answers that, and the LLVM-side
 `GetStampedMode` reads back what CodeGen wrote from it.
 
-The last source it checks is the module default, described next.
+The last source of an outer mode is the module default, described next.
 
 ### Module Default Modes
 
 Most code carries no `AUTORTFM_*` attribute, so the mode it ends up with is a
 default. Which default is a property of the module the code was written in, which
 the build system publishes to every module that can include its headers.
-`ModuleDefaults.h` owns the mechanism. `GetDeclaredMode` checks it last, below
-the template heuristic, because a template's mode is a property of its
-arguments rather than of where it was written. An explicit specialization is
-not a template context for that heuristic (see `IsInTemplateContext`), so it
-reaches the module default like non-template code.
+`ModuleDefaults.h` owns the mechanism. `GetDeclaredMode` consults it for the
+outer mode of a declaration that neither it nor an enclosing declaration
+annotates. The template heuristic infers only where that outer mode is enable,
+since inference can only move a function towards disable, so a template written
+in a `Disabled` module is disabled whatever it is instantiated with. An explicit
+specialization is not a template context for that heuristic (see
+`IsInTemplateContext`), so it takes its outer mode like non-template code.
 
 `-autortfm-module-defaults <path>` accepts one or more `.adm` files and stores
 them in `LangOpts.AutoRTFMModuleDefaultsFiles`, alongside the `.aem` mapping
@@ -306,6 +312,19 @@ than having to describe the whole target.
 severity. `-Mode=GenerateClangDatabase` lowers it to a warning and has every
 command name one `.adm` covering every module in its target, because a language
 server routinely compiles a header under some other module's command line.
+
+A declaration in such a file still answers with `enable`, as a stand-in. A
+build reports the mode errors that follow from it, but Clangd routinely compiles
+a header under a command that cannot see it, so there those errors are noise.
+`LangOptions::AutoRTFMSkipUndeclaredDefaultModeErrors`, which has no
+command-line spelling and which Clangd's `buildCompilerInvocation` sets, asks
+for them to be skipped. `ModeRestsOnUndeclaredDefault` recognizes a mode that is
+nothing more than the stand-in, meaning no attribute is written on the
+declaration or an enclosing one and `IsModuleDefaultUndeclared` holds for its
+file. With the option set, `ValidateDisabledCalls` skips a caller whose mode
+rests on it, `ValidateVirtualOverrideModes` skips a pair where either side's
+mode does, and the undeclared-mode diagnostic carries a note saying those errors
+are not reported.
 
 A system header is exempt rather than missing. The toolchain headers and the
 platform SDK arrive through `-isystem` or `/imsvc` and belong to no module. The
@@ -452,6 +471,8 @@ the translation unit that defines it validates it there.
 `autortfm_override_may_disable` opts a base virtual out of the check, on the
 contract that every call site of the base is guarded, and the opt-in is
 inherited through the override chain and through enclosing class declarations.
+A virtual in the `std::` namespace is treated as opted out, as though it
+carried the attribute, because the standard library cannot be annotated.
 `Lit/AutoRTFM/VirtualOverride/` has a test per combination.
 
 Unlike the disabled-call validator, a call-site guard does not exempt a

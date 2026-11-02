@@ -33,7 +33,7 @@ diff --git a/clang/include/clang/Basic/DiagnosticGroups.td b/clang/include/clang
 diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
 --- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
-@@ -13001,4 +13001,21 @@ def note_autortfm_caller_must_be_enabled_fixit : Note<
+@@ -13004,4 +13004,21 @@ def note_autortfm_caller_must_be_enabled_fixit : Note<
    "to fix, either mark the caller AUTORTFM_ENABLE or do not call this function "
    "from a AutoRTFM-open or AutoRTFM-disabled function">;
  

@@ -137,6 +137,16 @@ site of the base virtual is guarded with `AutoRTFM::UnreachableIfClosed()`,
 an `IsClosed()` check, or equivalent before the dispatch. The runtime
 behavior is unchanged; the annotation only relaxes the compile-time check.
 
+A virtual function in the `std::` namespace behaves as if it carried
+`AUTORTFM_OVERRIDE_MAY_DISABLE`, because the standard library cannot be
+annotated. Any override of it may therefore be
+[AutoRTFM-disabled](#autortfm-disabled), whether it is a standard library
+type-erased holder (such as a `std::shared_ptr` control block or a
+`std::function` target) instantiated with a type whose members are disabled, or
+a class in disabled code deriving from `std::exception` or a stream buffer. A
+closed call that reaches such an override fails at runtime as a missing closed
+function.
+
 `AUTORTFM_OVERRIDE_MAY_DISABLE` is propagated two ways:
 
 1. **Through the override chain.** A base virtual marked with the attribute
@@ -344,6 +354,13 @@ The mode used is determined by the following rules, starting with the highest pr
    types they are instantiated with. For example, `std::vector<DisabledType>::push_back()`
    will infer to [AutoRTFM-disabled](#autortfm-disabled) because it calls the
    disabled copy/move constructor. \
+   This rule applies only where the function's outer mode is
+   [AutoRTFM-enabled](#autortfm-enabled). The outer mode is the mode rules 4, 5,
+   6 or 8 would give it, from an enclosing function or class or from its module.
+   Where it is enabled, this rule takes precedence over them, so a template
+   member of an `AUTORTFM_ENABLE` class infers its mode. Where the outer mode is
+   anything else, such as [AutoRTFM-disabled](#autortfm-disabled), the function
+   takes the outer mode, since inference could only move it towards enabled. \
    Note: Functions with explicit AutoRTFM attributes (rule 2) are never
    affected by this heuristic. AutoRTFM runtime functions that intentionally
    accept disabled functors (e.g. `AutoRTFM::Open`, `AutoRTFM::OnCommit`)
@@ -353,7 +370,7 @@ The mode used is determined by the following rules, starting with the highest pr
    Note: functions shared across translation units via `extern template` (both
    the `extern template` declaration and its explicit instantiation definition)
    or a dll interface (`dllimport` / `dllexport`) default to
-   [AutoRTFM-enabled](#autortfm-enabled) instead. A consuming TU sees only a
+   [AutoRTFM-enabled](#autortfm-enabled) instead of inferring. A consuming TU sees only a
    declaration, cannot analyze the body, and so defaults to enable; the TU that
    provides the body must agree, otherwise a method inferred to a non-enable
    mode (e.g. [AutoRTFM-disabled](#autortfm-disabled)) would emit no closed
@@ -363,27 +380,23 @@ The mode used is determined by the following rules, starting with the highest pr
    explicitly specialized member of a class template, and the members of an
    explicitly specialized class template, along with anything defined inside
    them. Such code is written for one concrete set of template arguments and has
-   nothing to adapt to, so when unannotated it falls through to rule 8 like
+   nothing to adapt to, so when unannotated it takes its outer mode like
    non-template code.
    This also keeps its mode identical in every TU, since an explicit
    specialization is often declared in a header and defined in a single `.cpp`.
 8. Anything none of the rules above decides uses the default mode published by the
    module the declaration was written in, which is set by `AutoRTFM.DefaultMode` in
    that module's `.Build.cs` and is [AutoRTFM-enabled](#autortfm-enabled) unless
-   the module says otherwise. See [ModuleDefaults.md](ModuleDefaults.md). \
-   Note that rule 7 sits above this one, so a template in a module that defaults
-   to [AutoRTFM-disabled](#autortfm-disabled) still infers its mode rather than
-   taking the module default. It generally infers to
-   [AutoRTFM-disabled](#autortfm-disabled) anyway, as soon as it reaches one of
-   that module's own defaulted functions.
+   the module says otherwise. See [ModuleDefaults.md](ModuleDefaults.md).
 
 Perhaps a simpler way to describe these rules is:
 > With exception of the `AUTORTFM_IMPLICIT_ENABLE` and `AUTORTFM_IMPLICIT_DISABLE`
 parameter attributes, **the AutoRTFM mode used by a function is the mode taken
 from the closest enclosing scope with an unconditional or conditionally-true
-AutoRTFM attribute**. If no such attribute exists and the function is in a
-template context, it defaults to [AutoRTFM-inferred](#autortfm-inferred), and
-otherwise it takes the default mode of its module.
+AutoRTFM attribute**, or the default mode of its module if there is none. The
+one exception is a function in a template context with no attribute of its own.
+It defaults to [AutoRTFM-inferred](#autortfm-inferred) where that enclosing or
+module mode is [AutoRTFM-enabled](#autortfm-enabled).
 A lambda's synthesized non-`operator()` members always default to
 [AutoRTFM-inferred](#autortfm-inferred) regardless of enclosing scope.
 
