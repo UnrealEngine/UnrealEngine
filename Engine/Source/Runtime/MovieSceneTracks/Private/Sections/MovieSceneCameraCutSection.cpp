@@ -11,6 +11,7 @@
 #include "Evaluation/MovieSceneEvalTemplate.h"
 #include "Evaluation/MovieSceneSequenceHierarchy.h"
 #include "EntitySystem/MovieSceneEntityManager.h"
+#include "Misc/Optional.h"
 #include "EntitySystem/MovieSceneEntityBuilder.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
@@ -118,24 +119,24 @@ void UMovieSceneCameraCutSection::ImportEntityImpl(UMovieSceneEntitySystemLinker
 	);
 }
 
-void UMovieSceneCameraCutSection::ComputeInitialCameraCutTransform()
+namespace UE::MovieScene::Private
 {
-	using namespace UE::MovieScene;
 
-	// Clear the compiled transform value.
-	bHasInitialCameraCutTransform = false;
-
+/** Evaluates the bound camera's world transform at the section's start time, if it has a transform track. */
+TOptional<FTransform> EvaluateInitialCameraCutTransform(const UMovieSceneCameraCutSection& Section)
+{
 	// Is there even an initial time for us to compute a transform?
-	if (!GetRange().HasLowerBound())
+	if (!Section.GetRange().HasLowerBound())
 	{
-		return;
+		return {};
 	}
 
 	// Find the transform track for our bound camera.
 	UMovieScene3DTransformTrack* CameraTransformTrack = nullptr;
+	const FMovieSceneObjectBindingID& CameraBindingID = Section.GetCameraBindingID();
 	if (CameraBindingID.IsValid())
 	{
-		UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+		UMovieScene* MovieScene = Section.GetTypedOuter<UMovieScene>();
 		check(MovieScene);
 
 		if (const FMovieSceneBinding* Binding = MovieScene->FindBinding(CameraBindingID.GetGuid()))
@@ -154,7 +155,7 @@ void UMovieSceneCameraCutSection::ComputeInitialCameraCutTransform()
 	// Does the bound camera have a transform track?
 	if (CameraTransformTrack == nullptr)
 	{
-		return;
+		return {};
 	}
 
 	// Ok, let's evaluate the transform track at our start time.
@@ -164,7 +165,7 @@ void UMovieSceneCameraCutSection::ComputeInitialCameraCutTransform()
 
 	Interrogator.ImportTrack(CameraTransformTrack, FInterrogationChannel::Default());
 
-	Interrogator.AddInterrogation(GetTrueRange().GetLowerBoundValue());
+	Interrogator.AddInterrogation(Section.GetTrueRange().GetLowerBoundValue());
 
 	Interrogator.Update();
 
@@ -173,9 +174,26 @@ void UMovieSceneCameraCutSection::ComputeInitialCameraCutTransform()
 
 	if (TempTransforms.Num() > 0)
 	{
-		// Store it so we can place it on our imported entities.
-		InitialCameraCutTransform = TempTransforms[0];
-		bHasInitialCameraCutTransform = true;
+		return TempTransforms[0];
+	}
+	return {};
+}
+
+} // namespace UE::MovieScene::Private
+
+void UMovieSceneCameraCutSection::ComputeInitialCameraCutTransform()
+{
+	// A parent sequence recompiling this section's sequence (for example from its PreSave) can run this while this package is
+	// being saved on another thread, so the properties are only written when the computed value differs. The flag is set
+	// last so it never advertises a transform that hasn't been written yet.
+	const TOptional<FTransform> NewInitialTransform = UE::MovieScene::Private::EvaluateInitialCameraCutTransform(*this);
+	if (NewInitialTransform.IsSet() && !InitialCameraCutTransform.Equals(NewInitialTransform.GetValue(), 0.0))
+	{
+		InitialCameraCutTransform = NewInitialTransform.GetValue();
+	}
+	if (bHasInitialCameraCutTransform != NewInitialTransform.IsSet())
+	{
+		bHasInitialCameraCutTransform = NewInitialTransform.IsSet();
 	}
 }
 
