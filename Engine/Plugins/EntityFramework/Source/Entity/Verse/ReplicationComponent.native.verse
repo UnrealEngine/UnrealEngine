@@ -13,12 +13,16 @@ replication_component<native><epic_internal> := class<final_super>(component):
     
     @doc("Internal only - Flag to enable or disable replication")
 	@category("Epic Internal")
-    @editable
+    @editable:
+        EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     EnableReplication<epic_internal><native>:logic = true
 
     @doc("Internal only - Flag to make this entity always relevant for replication to clients")
 	@category("Epic Internal")
-    @editable
+    @editable:
+        EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     AlwaysRelevant<epic_internal><native>:logic = false
 
 	var NetCullDistance<epic_internal><getter(GetNetCullDistance)><setter(SetNetCullDistance)>:float = external{}
