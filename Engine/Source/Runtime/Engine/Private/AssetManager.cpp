@@ -5384,8 +5384,89 @@ bool UAssetManager::VerifyCanCookPackage(UE::Cook::ICookInfo* CookInfo, FName Pa
 	return bRetVal;
 }
 
+#if WITH_EDITOR
+namespace UE::AssetManager::Private
+{
+	// UE59 TRIM-8a: package -> chunk from UAssetManagerSettings::PackageChunkListFiles, read once per settings value
+	static bool FindListedPackageChunk(FName PackageName, int32& OutChunkId)
+	{
+		static FCriticalSection Lock;
+		static TMap<FName, int32> Map;
+		static FString LoadedKey;
+		const UAssetManagerSettings& Settings = *GetDefault<UAssetManagerSettings>();
+		if (Settings.PackageChunkListFiles.IsEmpty())
+		{
+			return false;
+		}
+		FScopeLock ScopeLock(&Lock);
+		FString Key;
+		for (const FPackageChunkListFile& Entry : Settings.PackageChunkListFiles)
+		{
+			Key += FString::Printf(TEXT("%d=%s;"), Entry.ChunkId, *Entry.File);
+		}
+		if (Key != LoadedKey)
+		{
+			LoadedKey = Key;
+			Map.Reset();
+			for (const FPackageChunkListFile& Entry : Settings.PackageChunkListFiles)
+			{
+				if (Entry.ChunkId == INDEX_NONE || Entry.File.IsEmpty())
+				{
+					continue;
+				}
+				const FString Path = FPaths::IsRelative(Entry.File) ? FPaths::Combine(FPaths::ProjectDir(), Entry.File) : Entry.File;
+				TArray<FString> Lines;
+				if (!FFileHelper::LoadFileToStringArray(Lines, *Path))
+				{
+					UE_LOGF(LogAssetManager, Error, "PackageChunkListFiles: cannot read %ls", *Path);
+					continue;
+				}
+				int32 NumListed = 0;
+				for (FString& Line : Lines)
+				{
+					int32 CommentIndex = INDEX_NONE;
+					if (Line.FindChar(TEXT('#'), CommentIndex))
+					{
+						Line.LeftInline(CommentIndex);
+					}
+					Line.TrimStartAndEndInline();
+					if (!Line.IsEmpty())
+					{
+						Map.Add(FName(*Line), Entry.ChunkId);
+						++NumListed;
+					}
+				}
+				UE_LOGF(LogAssetManager, Display, "PackageChunkListFiles: %d packages to chunk %d from %ls", NumListed, Entry.ChunkId, *Path);
+			}
+		}
+		if (const int32* Found = Map.Find(PackageName))
+		{
+			OutChunkId = *Found;
+			return true;
+		}
+		return false;
+	}
+}
+#endif
+
 bool UAssetManager::GetPackageChunkIds(FName PackageName, const ITargetPlatform* TargetPlatform, TArrayView<const int32> ExistingChunkList, TArray<int32>& OutChunkList, TArray<int32>* OutOverrideChunkList) const
 {
+#if WITH_EDITOR
+	// UE59 TRIM-8a: a package in a PackageChunkListFiles list goes to that chunk only (empty setting: nothing changes)
+	int32 ListedChunkId = INDEX_NONE;
+	if (UE::AssetManager::Private::FindListedPackageChunk(PackageName, ListedChunkId))
+	{
+		OutChunkList.Reset();
+		OutChunkList.Add(ListedChunkId);
+		if (OutOverrideChunkList)
+		{
+			OutOverrideChunkList->Reset();
+			OutOverrideChunkList->Add(ListedChunkId);
+		}
+		return true;
+	}
+#endif
+
 	// Include preset chunks
 	OutChunkList.Append(ExistingChunkList.GetData(), ExistingChunkList.Num());
 	if (OutOverrideChunkList)
