@@ -123,6 +123,12 @@ namespace AutomationUtils.GDK
 			return !File.Exists(CompanionAppxManifestPath);
 		}
 
+		protected bool CanComparePackages(bool bOtherPackageIsMSIXVC2)
+		{
+			// preview of MSIXVC2 in 2604 could not compare MSIXVC1 vs MSIXVC2 packages
+			return (UseMSIXVC2 == bOtherPackageIsMSIXVC2) || (GDKEdition >= 261000);
+		}
+
 
 		protected string GetPackagingEncryptionOptions(ProjectParams Params)
 		{
@@ -516,14 +522,14 @@ namespace AutomationUtils.GDK
 					ReleasePackagePath = FindPackageFile(ReleaseVersionPath);
 					if (!String.IsNullOrEmpty(ReleasePackagePath))
 					{
-						if (UseMSIXVC2 == IsMSIXVC2Package(ReleasePackagePath)) // priorpackage cannot handle cross-versioning
+						if (CanComparePackages(IsMSIXVC2Package(ReleasePackagePath)))
 						{
 							Logger.LogDebug("{Text}", String.Format("Found base package for delta patching {0}", ReleasePackagePath));
 							PackageCommandline += String.Format(" /priorpackage \"{0}\"", ReleasePackagePath);
 						}
 						else
 						{
-							Logger.LogDebug("{Text}", String.Format("Base package for delta patching {0} is not the same package version (MSIXVC1 vs MSIXVC2)", ReleasePackagePath));
+							Logger.LogDebug("{Text}", String.Format("Base package for delta patching {0} is not the same package version (MSIXVC1 vs MSIXVC2) and this GDK does not support cross-format patching", ReleasePackagePath));
 						}
 						break;
 					}
@@ -577,15 +583,17 @@ namespace AutomationUtils.GDK
 				{
 					GDKGameConfigInfo ReleasePackageInfo = new(Path.GetFileNameWithoutExtension(ReleasePackagePath));
 					GDKGameConfigInfo PatchPackageInfo = new(Path.GetFileNameWithoutExtension(PatchPackagePath));
-					if (UseMSIXVC2 != IsMSIXVC2Package(ReleasePackagePath))
+					if (!CanComparePackages(IsMSIXVC2Package(ReleasePackagePath)))
 					{
-						Logger.LogWarning("Cannot patch compare MSIXVC1 against MSIXVC2 for release package {ReleasePackagePath} - skipping patch size estimate.", ReleasePackagePath);
+						Logger.LogWarning("Cannot patch compare MSIXVC1 against MSIXVC2 for release package {ReleasePackagePath} on this GDK - skipping patch size estimate.", ReleasePackagePath);
 					}
 					else if (Version.Parse(ReleasePackageInfo.Version) <= Version.Parse(PatchPackageInfo.Version))
 					{
 						string ReleasePackageEncryptionOptions = GetPackageEncryptionOptions(ReleasePackagePath);
 						string PatchPackageEncryptionOptions = GetPackageEncryptionOptions(PatchPackagePath);
-						if (GetPackagingEncryptionOptions(Params) != "/l" && ReleasePackageEncryptionOptions == PatchPackageEncryptionOptions)
+						bool bHasCompatibleEncryptionOptions = GetPackagingEncryptionOptions(Params) != "/l" && ReleasePackageEncryptionOptions == PatchPackageEncryptionOptions;
+						bool bEitherPackageIsMSIXVC2 = IsMSIXVC2Package(ReleasePackagePath) || IsMSIXVC2Package(PatchPackagePath);						
+						if (bHasCompatibleEncryptionOptions || bEitherPackageIsMSIXVC2)
 						{
 							Logger.LogDebug("Found patch package for patch size estimate {releasepath}", ReleasePackagePath);
 
