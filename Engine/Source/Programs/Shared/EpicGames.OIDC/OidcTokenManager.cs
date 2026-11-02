@@ -675,34 +675,47 @@ namespace EpicGames.OIDC
 			}
 			else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 			{
-				List<string> browsers = ["xdg-open"];
-				bool isWsl = IsRunningWsl();
-				if (isWsl)
+				ProcessStartInfo startInfo = new("/bin/sh")
 				{
-					browsers.Add("wslview");
+					ArgumentList =
+					{
+						"-c",
+						// Opens the URL in $1 with xdg-open, or wslview under WSL, without the browser inheriting our
+						// stdin/stdout/stderr, which whoever launched us may be parsing.  Keep in sync with
+						// UnixPlatformProcess.cpp
+						"exec </dev/null >/dev/null 2>&1\n" +
+							"command -v xdg-open && exec xdg-open \"$1\"\n" +
+							"exec wslview \"$1\"\n",
+						"sh", url
+					}
+				};
+				Process? process;
+				try
+				{
+					process = Process.Start(startInfo);
+				}
+				catch (Exception e)
+				{
+					_logger?.LogDebug(e, "Failed to launch /bin/sh to open a browser");
+					return null;
+				}
+				if (process == null)
+				{
+					return null;
 				}
 
-				foreach (string browser in browsers)
+				// Checked from Exited rather than waited for, as a generic xdg-open may not return until the browser is
+				// closed.
+				process.EnableRaisingEvents = true;
+				process.Exited += (sender, _) =>
 				{
-					try
+					if (((Process)sender!).ExitCode == 127)
 					{
-						return Process.Start(browser, url);
+						_logger?.LogInformation("Did not find a browser, install {PackageName}.",
+							IsRunningWsl() ? "wslu" : "xdg-utils");
 					}
-					catch (Exception e)
-					{
-						_logger?.LogDebug("Failed to launch {Browser}", e);
-					}
-				}
-
-				if (isWsl)
-				{
-					_logger?.LogInformation("Did not find a browser, use 'sudo apt install xdg-utils' or 'sudo apt install wslu'.");
-				}
-				else
-				{
-					_logger?.LogInformation("Did not find a browser, use 'sudo apt install xdg-utils'.");
-				}
-				return null;
+				};
+				return process;
 			}
 			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
 			{

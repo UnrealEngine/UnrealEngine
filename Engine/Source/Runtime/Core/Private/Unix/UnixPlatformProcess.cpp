@@ -693,8 +693,49 @@ bool FUnixPlatformProcess::CanLaunchURL(const TCHAR* URL)
 	return URL != nullptr;
 }
 
+namespace UnixPlatformProcessPrivate
+{
+namespace
+{
+	/**
+	 * Initializes posix_spawn attributes so the child starts with a clean signal state in its own process group.
+	 *
+	 * @return the spawn flags matching the attributes set; callers may add more before posix_spawnattr_setflags()
+	 */
+	short int InitChildSpawnAttributes(posix_spawnattr_t& SpawnAttr)
+	{
+		short int SpawnFlags = 0;
+
+		// unmask all signals and set realtime signals to default for children
+		// the latter is particularly important for mono, which otherwise will crash attempting to find usable signals
+		// (NOTE: setting all signals to default fails)
+		sigset_t EmptySignalSet;
+		sigemptyset(&EmptySignalSet);
+		posix_spawnattr_setsigmask(&SpawnAttr, &EmptySignalSet);
+		SpawnFlags |= POSIX_SPAWN_SETSIGMASK;
+
+		sigset_t SetToDefaultSignalSet;
+		sigemptyset(&SetToDefaultSignalSet);
+		for (int SigNum = SIGRTMIN; SigNum <= SIGRTMAX; ++SigNum)
+		{
+			sigaddset(&SetToDefaultSignalSet, SigNum);
+		}
+		posix_spawnattr_setsigdefault(&SpawnAttr, &SetToDefaultSignalSet);
+		SpawnFlags |= POSIX_SPAWN_SETSIGDEF;
+
+		// Makes spawned processes have its own unique group id so we can kill the entire group without killing the
+		// parent
+		SpawnFlags |= POSIX_SPAWN_SETPGROUP;
+
+		return SpawnFlags;
+	}
+} // namespace
+} // namespace UnixPlatformProcessPrivate
+
 void FUnixPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error)
 {
+	using namespace UnixPlatformProcessPrivate;
+
 	if (FCoreDelegates::ShouldLaunchUrl.IsBound() && !FCoreDelegates::ShouldLaunchUrl.Execute(URL))
 	{
 		if (Error)
@@ -704,12 +745,53 @@ void FUnixPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FStri
 		return;
 	}
 
-	// @todo This ignores params and error; mostly a stub
-	pid_t pid = fork();
+	// @todo This ignores Parms
 	UE_LOGF(LogHAL, Verbose, "FUnixPlatformProcess::LaunchURL: '%ls'", URL);
-	if (pid == 0)
+
+	const FTCHARToUTF8 UrlUTF8(URL);
+	// Opens the URL in $1 with xdg-open, or wslview under WSL, without the browser inheriting our stdin/stdout/stderr,
+	// which whoever launched us may be parsing.
+	// Keep in sync with OidcTokenManager.cs
+	// The outer shell only starts that script in the background and exits, so it can be reaped right here and init reaps
+	// the orphaned opener; a fire-and-forget FProcState would leak a waiter thread per launch instead.
+	char* const Argv[] =
 	{
-		exit(execl("/usr/bin/xdg-open", "xdg-open", TCHAR_TO_UTF8(URL), (char *)0));
+		const_cast<char*>("sh"),
+		const_cast<char*>("-c"),
+		const_cast<char*>("\"$@\" &"),
+		const_cast<char*>("sh"), // $0 of the outer shell
+		const_cast<char*>("/bin/sh"),
+		const_cast<char*>("-c"),
+		const_cast<char*>("exec </dev/null >/dev/null 2>&1\n"
+			"command -v xdg-open && exec xdg-open \"$1\"\n"
+			"exec wslview \"$1\"\n"),
+		const_cast<char*>("sh"), // $0 of the opener script
+		const_cast<char*>(UrlUTF8.Get()),
+		nullptr
+	};
+
+	extern char ** environ;	// provided by libc
+	pid_t ChildPid = -1;
+
+	posix_spawnattr_t SpawnAttr;
+	posix_spawnattr_init(&SpawnAttr);
+	posix_spawnattr_setflags(&SpawnAttr, InitChildSpawnAttributes(SpawnAttr) | POSIX_SPAWN_USEVFORK);
+	const int PosixSpawnErrNo = posix_spawn(&ChildPid, "/bin/sh", nullptr, &SpawnAttr, Argv, environ);
+	posix_spawnattr_destroy(&SpawnAttr);
+
+	if (PosixSpawnErrNo != 0)
+	{
+		UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::LaunchURL: posix_spawn() failed (%d, %s)", PosixSpawnErrNo, strerror(PosixSpawnErrNo));
+		if (Error)
+		{
+			*Error = FString::Printf(TEXT("posix_spawn() failed (%d, %s)"), PosixSpawnErrNo, UTF8_TO_TCHAR(strerror(PosixSpawnErrNo)));
+		}
+		return;
+	}
+
+	// Returns as soon as the outer shell has started the opener in the background
+	while (waitpid(ChildPid, nullptr, 0) == -1 && errno == EINTR)
+	{
 	}
 }
 
@@ -932,6 +1014,7 @@ static bool ParseCmdLineToken(const TCHAR* token, bool& OutIsInString, bool& Out
 
 FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild, bool bInheritHandles)
 {
+	using namespace UnixPlatformProcessPrivate;
 	// @TODO bLaunchHidden bLaunchReallyHidden are not handled
 
 	FString ProcessPath = URL;
@@ -1042,27 +1125,7 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 
 	posix_spawnattr_t SpawnAttr;
 	posix_spawnattr_init(&SpawnAttr);
-	short int SpawnFlags = 0;
-
-	// unmask all signals and set realtime signals to default for children
-	// the latter is particularly important for mono, which otherwise will crash attempting to find usable signals
-	// (NOTE: setting all signals to default fails)
-	sigset_t EmptySignalSet;
-	sigemptyset(&EmptySignalSet);
-	posix_spawnattr_setsigmask(&SpawnAttr, &EmptySignalSet);
-	SpawnFlags |= POSIX_SPAWN_SETSIGMASK;
-
-	sigset_t SetToDefaultSignalSet;
-	sigemptyset(&SetToDefaultSignalSet);
-	for (int SigNum = SIGRTMIN; SigNum <= SIGRTMAX; ++SigNum)
-	{
-		sigaddset(&SetToDefaultSignalSet, SigNum);
-	}
-	posix_spawnattr_setsigdefault(&SpawnAttr, &SetToDefaultSignalSet);
-	SpawnFlags |= POSIX_SPAWN_SETSIGDEF;
-
-	// Makes spawned processes have its own unique group id so we can kill the entire group with out killing the parent
-	SpawnFlags |= POSIX_SPAWN_SETPGROUP;
+	short int SpawnFlags = InitChildSpawnAttributes(SpawnAttr);
 
 	int PosixSpawnErrNo = -1;
 	if (PipeWriteChild || PipeReadChild || PipeStdErrChild)
