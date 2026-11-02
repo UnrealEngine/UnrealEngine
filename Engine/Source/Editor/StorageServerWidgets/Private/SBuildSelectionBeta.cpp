@@ -16,6 +16,8 @@
 #include "Misc/Timespan.h"
 #include "Misc/UProjectInfo.h"
 #include "Modules/BuildVersion.h"
+#include "BuildDownloadSpaceEstimator.h"
+#include "SBuildDownloadPreview.h"
 #include "SBuildTransferFilters.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
@@ -316,29 +318,37 @@ void SBuildSelectionBeta::SetUserSelectedDestination(const FStringView InDestina
 
 FString SBuildSelectionBeta::GetUserSelectedDestination() const
 {
-	EBuildType BuildType = GetSelectedBuildType();
+	return GetUserSelectedDestination(GetSelectedBuildType());
+}
+
+FString SBuildSelectionBeta::GetUserSelectedDestination(EBuildType BuildType) const
+{
 	int BuildTypeIndex = (int)BuildType;
 	return BuildType == EBuildType::Oplog ? SanitizeForZenId(UserSelectedDestinations[BuildTypeIndex]) : SanitizeForPath(UserSelectedDestinations[BuildTypeIndex]);
 }
 
 FString SBuildSelectionBeta::GetDefaultDestination() const
 {
-	EBuildType BuildType = GetSelectedBuildType();
+	return GetDefaultDestination(GetSelectedBuildType(), SelectedProject.IsValid() ? *SelectedProject : FString());
+}
+
+FString SBuildSelectionBeta::GetDefaultDestination(EBuildType BuildType, const FString& Project) const
+{
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	FString ProjectFilename;
-	if (SelectedProject.IsValid())
+	if (!Project.IsEmpty())
 	{
-		ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
+		ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(*Project);
 
 		if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
 		{
-			ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
+			ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(*Project);
 		}
 
 		if (ProjectFilename.IsEmpty() && FallbackProjectDictionary)
 		{
-			ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
+			ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(*Project);
 		}
 	}
 
@@ -346,9 +356,9 @@ FString SBuildSelectionBeta::GetDefaultDestination() const
 	{
 		if (BuildType == EBuildType::Oplog)
 		{
-			if (SelectedProject.IsValid())
+			if (!Project.IsEmpty())
 			{
-				return *SelectedProject;
+				return Project;
 			}
 			else
 			{
@@ -402,8 +412,13 @@ FString SBuildSelectionBeta::ComputeDestinationForProjectFile(EBuildType BuildTy
 
 FString SBuildSelectionBeta::GetEffectiveDestination() const
 {
-	FString UserSelectedDestination = GetUserSelectedDestination();
-	return UserSelectedDestination.IsEmpty() ? GetDefaultDestination() : UserSelectedDestination;
+	return GetEffectiveDestination(GetSelectedBuildType(), SelectedProject.IsValid() ? *SelectedProject : FString());
+}
+
+FString SBuildSelectionBeta::GetEffectiveDestination(EBuildType BuildType, const FString& Project) const
+{
+	FString UserSelectedDestination = GetUserSelectedDestination(BuildType);
+	return UserSelectedDestination.IsEmpty() ? GetDefaultDestination(BuildType, Project) : UserSelectedDestination;
 }
 
 TArray<TPair<FString, FString>> SBuildSelectionBeta::GetOplogDestinationPresets() const
@@ -864,7 +879,7 @@ void SBuildSelectionBeta::EnforceTargetedBuildActionOnGroup()
 
 				if (Action == SBuildSelection::EBuildArtifactAction::HighlightAndDownload)
 				{
-					DownloadItem(*BuildGroup, NamedArtifact.Key, NamedArtifact.Value);
+					DownloadItem(*BuildGroup, NamedArtifact.Key, NamedArtifact.Value, GetSelectedBuildType(), SelectedProject.IsValid() ? *SelectedProject : FString(), GetActiveBuildGroups().Num() > 1);
 				}
 
 				{
@@ -1333,7 +1348,7 @@ void SBuildSelectionBeta::Construct(const FArguments& InArgs)
 				.Visibility_Lambda([this]()
 				{
 					TArray<FBuildSelectionBuildGroupPtr> Selected = BuildGroupListView->GetSelectedItems();
-					return (!CheckedBuildGroups.IsEmpty() || !Selected.IsEmpty())
+					return (!CheckedBuildGroups.IsEmpty() || !Selected.IsEmpty() || !DownloadQueue.IsEmpty())
 						? EVisibility::Visible
 						: EVisibility::Collapsed;
 				})
@@ -1956,7 +1971,7 @@ TSharedRef<SWidget> SBuildSelectionBeta::CreateArtifactContextMenu(const FString
 					if (ButtonIndex == 0 && ViewerPtr->HasMarkedFiles())
 					{
 						FDownloadSpec Spec = ViewerPtr->ComposeDownloadSpec();
-						DownloadItem(*CapturedGroup, CapturedArtifactName, *CapturedArtifact, MoveTemp(Spec.SpecJSON), MoveTemp(Spec.FullyMarkedPartNames));
+						DownloadItem(*CapturedGroup, CapturedArtifactName, *CapturedArtifact, GetSelectedBuildType(), SelectedProject.IsValid() ? *SelectedProject : FString(), GetActiveBuildGroups().Num() > 1, MoveTemp(Spec.SpecJSON), MoveTemp(Spec.FullyMarkedPartNames));
 					}
 				})
 		),
@@ -1997,6 +2012,14 @@ void SBuildSelectionBeta::RefreshMergedArtifactPanel()
 	TArray<FBuildSelectionBuildGroupPtr> ActiveGroups = GetActiveBuildGroups();
 	if (ActiveGroups.IsEmpty())
 	{
+		// Keep the queue reachable after a stream, project or build type change cleared the selection
+		MergedArtifactPanel->AddSlot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Top)
+			.Padding(0.0f, 4.0f, 0.0f, 0.0f)
+			[
+				MakeDownloadQueueBar()
+			];
 		return;
 	}
 
@@ -2488,36 +2511,7 @@ void SBuildSelectionBeta::RefreshMergedArtifactPanel()
 		.AutoHeight()
 		.Padding(0.0f, 4.0f, 0.0f, 0.0f)
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("PreviewButton", "Preview"))
-				.ToolTipText(LOCTEXT("PreviewButtonTooltip", "Show the builds, build parts and destinations that will be downloaded"))
-				.IsEnabled(this, &SBuildSelectionBeta::CanDownloadCheckedArtifacts)
-				.OnClicked_Lambda([this]()
-				{
-					ShowDownloadPreview();
-					return FReply::Handled();
-				})
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SButton)
-				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
-				.Text(LOCTEXT("DownloadButton", "Download"))
-				.IsEnabled(this, &SBuildSelectionBeta::CanDownloadCheckedArtifacts)
-				.OnClicked_Lambda([this]()
-				{
-					DownloadCheckedArtifacts();
-					return FReply::Handled();
-				})
-			]
+			MakeDownloadQueueBar()
 		];
 
 	// Assemble horizontal layout with resizable splitter
@@ -2799,9 +2793,72 @@ void SBuildSelectionBeta::OnBuildPartsRetrieved(const FCbObjectId& BuildId, TArr
 	RefreshBuildPartList();
 }
 
-bool SBuildSelectionBeta::CanDownloadCheckedArtifacts() const
+TSharedRef<SWidget> SBuildSelectionBeta::MakeDownloadQueueBar()
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+		[
+			SNew(STextBlock)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Text_Lambda([this]()
+			{
+				return FText::Format(LOCTEXT("QueuedCountFormat", "Queued: {0}"), FText::AsNumber(DownloadQueue.Num()));
+			})
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+		[
+			SNew(SButton)
+			.Text(LOCTEXT("AddToQueueButton", "Add to Queue"))
+			.ToolTipText(LOCTEXT("AddToQueueButtonTooltip", "Add the current selection to the download queue. The queue is kept when you change stream, project or build type."))
+			.IsEnabled(this, &SBuildSelectionBeta::HasPlannedDownloads)
+			.OnClicked_Lambda([this]()
+			{
+				AddPlannedDownloadsToQueue();
+				return FReply::Handled();
+			})
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+		[
+			SNew(SButton)
+			.Text(LOCTEXT("PreviewButton", "Preview"))
+			.ToolTipText(LOCTEXT("PreviewButtonTooltip", "Show the builds, build parts and destinations that will be downloaded"))
+			.IsEnabled(this, &SBuildSelectionBeta::CanDownloadCheckedArtifacts)
+			.OnClicked_Lambda([this]()
+			{
+				ShowDownloadPreview();
+				return FReply::Handled();
+			})
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+			.Text(LOCTEXT("DownloadButton", "Download"))
+			.IsEnabled(this, &SBuildSelectionBeta::CanDownloadCheckedArtifacts)
+			.OnClicked_Lambda([this]()
+			{
+				DownloadCheckedArtifacts();
+				return FReply::Handled();
+			})
+		];
+}
+
+bool SBuildSelectionBeta::HasPlannedDownloads() const
 {
 	return !SelectedArtifacts.IsEmpty() && !GetEffectiveDestination().IsEmpty() && !bBuildPartsLoading && !GatherPlannedDownloads().IsEmpty();
+}
+
+bool SBuildSelectionBeta::CanDownloadCheckedArtifacts() const
+{
+	return !bDownloadPreparing && (!DownloadQueue.IsEmpty() || HasPlannedDownloads());
 }
 
 TArray<SBuildSelectionBeta::FPlannedDownload> SBuildSelectionBeta::GatherPlannedDownloads() const
@@ -2853,98 +2910,53 @@ TArray<SBuildSelectionBeta::FPlannedDownload> SBuildSelectionBeta::GatherPlanned
 	return PlannedDownloads;
 }
 
+bool SBuildSelectionBeta::IsAlreadyQueued(const FQueuedDownload& Candidate) const
+{
+	return DownloadQueue.ContainsByPredicate([&Candidate](const FQueuedDownload& Existing)
+	{
+		return Existing.BuildId == Candidate.BuildId
+			&& Existing.ArtifactName == Candidate.ArtifactName
+			&& Existing.BuildType == Candidate.BuildType
+			&& Existing.PartNames == Candidate.PartNames;
+	});
+}
+
+SBuildSelectionBeta::FQueuedDownload SBuildSelectionBeta::MakeQueuedDownload(FPlannedDownload&& Planned) const
+{
+	FQueuedDownload Entry;
+	Entry.Group = Planned.Group;
+	Entry.ArtifactName = MoveTemp(Planned.ArtifactName);
+	Entry.BuildId = Planned.Artifact->BuildRecord.BuildId;
+	Entry.PartNames = MoveTemp(Planned.PartNames);
+	Entry.BuildType = GetSelectedBuildType();
+	Entry.Stream = SelectedStream ? *SelectedStream : FString();
+	Entry.Project = SelectedProject ? *SelectedProject : FString();
+	return Entry;
+}
+
+int32 SBuildSelectionBeta::AddPlannedDownloadsToQueue()
+{
+	int32 NumAdded = 0;
+	for (FPlannedDownload& Planned : GatherPlannedDownloads())
+	{
+		FQueuedDownload Entry = MakeQueuedDownload(MoveTemp(Planned));
+		if (!IsAlreadyQueued(Entry))
+		{
+			DownloadQueue.Add(MoveTemp(Entry));
+			++NumAdded;
+		}
+	}
+	return NumAdded;
+}
+
 void SBuildSelectionBeta::ShowDownloadPreview()
 {
-	const bool bIsOplog = GetSelectedBuildType() == EBuildType::Oplog;
-	TArray<FPlannedDownload> PlannedDownloads = GatherPlannedDownloads();
-
-	TSharedRef<SVerticalBox> PreviewList = SNew(SVerticalBox);
-	for (const FPlannedDownload& Download : PlannedDownloads)
+	if (!SpaceEstimator)
 	{
-		FString Destination;
-		FString OplogId;
-		GetDownloadDestination(*Download.Group, Download.ArtifactName, *Download.Artifact, Destination, OplogId);
-
-		FText PartsText;
-		if (bIsOplog)
-		{
-			PartsText = LOCTEXT("PreviewPartsOplog", "Not applicable to cook snapshots");
-		}
-		else if (Download.PartNames.IsEmpty())
-		{
-			PartsText = LOCTEXT("PreviewPartsAll", "All parts");
-		}
-		else
-		{
-			PartsText = FText::FromString(FString::Join(Download.PartNames, TEXT(", ")));
-		}
-
-		const FText DestinationText = bIsOplog
-			? FText::Format(LOCTEXT("PreviewOplogDestination", "Zen project '{0}', oplog '{1}'"), FText::FromString(Destination), FText::FromString(OplogId))
-			: FText::FromString(Destination);
-
-		auto MakeLabel = [](const FText& Label)
-		{
-			return SNew(STextBlock)
-				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
-				.Text(Label);
-		};
-
-		PreviewList->AddSlot()
-			.AutoHeight()
-			.Padding(0.0f, 0.0f, 0.0f, 10.0f)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(STextBlock)
-					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
-					.Text(FText::Format(LOCTEXT("PreviewBuildName", "{0} - {1}"), FText::FromString(Download.Group->DisplayName), FText::FromString(Download.ArtifactName)))
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(12.0f, 2.0f, 0.0f, 0.0f)
-				[
-					SNew(SGridPanel)
-					.FillColumn(1, 1.0f)
-					+ SGridPanel::Slot(0, 0)
-					.Padding(0.0f, 1.0f, 8.0f, 1.0f)
-					[
-						MakeLabel(LOCTEXT("PreviewPartsLabel", "Build parts:"))
-					]
-					+ SGridPanel::Slot(1, 0)
-					.Padding(0.0f, 1.0f)
-					[
-						SNew(STextBlock)
-						.AutoWrapText(true)
-						.Text(PartsText)
-					]
-					+ SGridPanel::Slot(0, 1)
-					.Padding(0.0f, 1.0f, 8.0f, 1.0f)
-					[
-						MakeLabel(LOCTEXT("PreviewDestinationLabel", "Destination:"))
-					]
-					+ SGridPanel::Slot(1, 1)
-					.Padding(0.0f, 1.0f)
-					[
-						SNew(STextBlock)
-						.AutoWrapText(true)
-						.Text(DestinationText)
-					]
-				]
-			];
+		SpaceEstimator = MakeShared<FBuildDownloadSpaceEstimator>();
 	}
 
-	if (PlannedDownloads.IsEmpty())
-	{
-		PreviewList->AddSlot()
-			.AutoHeight()
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("PreviewNothingToDownload", "None of the checked builds are available in the selected build groups."))
-			];
-	}
+	TWeakPtr<SBuildSelectionBeta> WeakThis = StaticCastSharedRef<SBuildSelectionBeta>(AsShared());
 
 	if (!FDialogCommands::IsRegistered())
 	{
@@ -2953,29 +2965,59 @@ void SBuildSelectionBeta::ShowDownloadPreview()
 
 	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
 		.Title(LOCTEXT("PreviewTitle", "Download Preview"))
-		.ClientSize(FVector2D(800, 500))
+		.ClientSize(FVector2D(800, 560))
 		.UseScrollBox(false)
 		.HAlignContent(HAlign_Fill)
 		.VAlignContent(VAlign_Fill)
 		.Content()
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0.0f, 0.0f, 0.0f, 8.0f)
-			[
-				SNew(STextBlock)
-				.Text(FText::Format(LOCTEXT("PreviewSummary", "{0} {0}|plural(one=build,other=builds) will be downloaded:"), PlannedDownloads.Num()))
-			]
-			+ SVerticalBox::Slot()
-			.FillHeight(1.0f)
-			[
-				SNew(SScrollBox)
-				+ SScrollBox::Slot()
-				[
-					PreviewList
-				]
-			]
+			SNew(SBuildDownloadPreview)
+			.SpaceEstimator(SpaceEstimator)
+			.BuildServiceInstance(BuildServiceInstance.Get())
+			.OnGatherRows_Lambda([WeakThis]()
+			{
+				TSharedPtr<SBuildSelectionBeta> This = WeakThis.Pin();
+				return This ? This->GatherDownloadPreviewRows() : TArray<FBuildDownloadPreviewRow>();
+			})
+			.CanRemoveRows_Lambda([WeakThis]()
+			{
+				// The queue is being downloaded, so it can no longer be edited
+				TSharedPtr<SBuildSelectionBeta> This = WeakThis.Pin();
+				return This && !This->bDownloadPreparing;
+			})
+			.DestinationHintText_Lambda([WeakThis]() { TSharedPtr<SBuildSelectionBeta> This = WeakThis.Pin(); return This ? FText::FromString(This->GetDefaultDestination()) : FText(); })
+			.DestinationText_Lambda([WeakThis]() { TSharedPtr<SBuildSelectionBeta> This = WeakThis.Pin(); return This ? FText::FromString(This->GetUserSelectedDestination()) : FText(); })
+			.OnDestinationCommitted_Lambda([WeakThis](const FText& NewText, ETextCommit::Type)
+			{
+				TSharedPtr<SBuildSelectionBeta> This = WeakThis.Pin();
+				if (This && This->GetUserSelectedDestination() != NewText.ToString())
+				{
+					This->SetUserSelectedDestination(NewText.ToString());
+				}
+			})
+			.BrowseVisibility_Lambda([WeakThis]()
+			{
+				TSharedPtr<SBuildSelectionBeta> This = WeakThis.Pin();
+				return This && This->GetSelectedBuildType() != EBuildType::Oplog ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.OnBrowse_Lambda([WeakThis]()
+			{
+				TSharedPtr<SBuildSelectionBeta> This = WeakThis.Pin();
+				IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+				if (This && DesktopPlatform)
+				{
+					FString SelectedDir;
+					if (DesktopPlatform->OpenDirectoryDialog(
+						FSlateApplication::Get().FindBestParentWindowHandleForDialogs(This.ToSharedRef()),
+						LOCTEXT("BrowseDestTitle", "Select Download Destination").ToString(),
+						This->GetEffectiveDestination(),
+						SelectedDir))
+					{
+						This->SetUserSelectedDestination(SelectedDir);
+						This->RefreshMergedArtifactPanel();
+					}
+				}
+			})
 		]
 		.Buttons({
 			SCustomDialog::FButton(LOCTEXT("PreviewClose", "Close"))
@@ -2984,48 +3026,408 @@ void SBuildSelectionBeta::ShowDownloadPreview()
 	Dialog->Show();
 }
 
+TArray<FBuildDownloadPreviewRow> SBuildSelectionBeta::GatherDownloadPreviewRows()
+{
+	// The queue first, then the selected builds that have not been queued
+	TArray<FQueuedDownload> Downloads = DownloadQueue;
+	const int32 NumQueued = Downloads.Num();
+	for (FPlannedDownload& Planned : GatherPlannedDownloads())
+	{
+		FQueuedDownload Entry = MakeQueuedDownload(MoveTemp(Planned));
+		if (!IsAlreadyQueued(Entry))
+		{
+			Downloads.Add(MoveTemp(Entry));
+		}
+	}
+
+	TSet<const SBuildSelection::FBuildGroup*> Groups;
+	for (const FQueuedDownload& Download : Downloads)
+	{
+		Groups.Add(Download.Group.Get());
+	}
+	const bool bSeparateGroups = Groups.Num() > 1;
+
+	TWeakPtr<SBuildSelectionBeta> WeakThis = StaticCastSharedRef<SBuildSelectionBeta>(AsShared());
+
+	TArray<FBuildDownloadPreviewRow> Rows;
+	Rows.Reserve(Downloads.Num());
+	for (int32 Index = 0; Index < Downloads.Num(); ++Index)
+	{
+		const FQueuedDownload& Download = Downloads[Index];
+		const bool bIsOplog = Download.BuildType == EBuildType::Oplog;
+		const UE::BuildSelection::Internal::FArtifact* Artifact = Download.Group->NamedArtifacts.Find(Download.ArtifactName);
+
+		FString Destination;
+		FString OplogId;
+		if (Artifact)
+		{
+			GetDownloadDestination(*Download.Group, Download.ArtifactName, *Artifact, Download.BuildType, Download.Project, bSeparateGroups, Destination, OplogId);
+		}
+
+		FBuildDownloadPreviewRow& Row = Rows.AddDefaulted_GetRef();
+		Row.Title = FText::Format(LOCTEXT("PreviewBuildName", "{0} - {1}"), FText::FromString(Download.Group->DisplayName), FText::FromString(Download.ArtifactName));
+		if (bIsOplog)
+		{
+			Row.PartsText = LOCTEXT("PreviewPartsOplog", "Not applicable to cook snapshots");
+		}
+		else if (Download.PartNames.IsEmpty())
+		{
+			Row.PartsText = LOCTEXT("PreviewPartsAll", "All parts");
+		}
+		else
+		{
+			Row.PartsText = FText::FromString(FString::Join(Download.PartNames, TEXT(", ")));
+		}
+		Row.DestinationText = bIsOplog
+			? FText::Format(LOCTEXT("PreviewOplogDestination", "Zen project '{0}', oplog '{1}'"), FText::FromString(Destination), FText::FromString(OplogId))
+			: FText::FromString(Destination);
+		Row.DestinationPath = bIsOplog ? FString() : Destination;
+		Row.bIsOplog = bIsOplog;
+		Row.bIsAvailable = Artifact != nullptr;
+		Row.Namespace = Download.Group->Namespace;
+		Row.Bucket = Artifact ? Artifact->BuildRecord.BucketId : FString();
+		Row.BuildId = Download.BuildId;
+		Row.PartNames = Download.PartNames;
+
+		if (Index < NumQueued)
+		{
+			Row.RemoveFromQueue = [WeakThis, RowKey = Download]()
+			{
+				if (TSharedPtr<SBuildSelectionBeta> This = WeakThis.Pin())
+				{
+					This->DownloadQueue.RemoveAll([&RowKey](const FQueuedDownload& Queued)
+					{
+						return Queued.BuildId == RowKey.BuildId
+							&& Queued.ArtifactName == RowKey.ArtifactName
+							&& Queued.BuildType == RowKey.BuildType
+							&& Queued.PartNames == RowKey.PartNames;
+					});
+				}
+			};
+		}
+	}
+	return Rows;
+}
+
 void SBuildSelectionBeta::DownloadCheckedArtifacts()
 {
-	if (!BuildServiceInstance.Get())
+	if (bDownloadPreparing || !BuildServiceInstance.Get())
 	{
 		return;
 	}
 
-	TArray<FPlannedDownload> PlannedDownloads = GatherPlannedDownloads();
-	if (PlannedDownloads.IsEmpty())
+	// The queue is what gets downloaded; selected builds that were never queued are offered separately
+	TArray<FQueuedDownload> Entries = DownloadQueue;
+	TArray<FQueuedDownload> Unqueued;
+	if (HasPlannedDownloads())
+	{
+		for (FPlannedDownload& Planned : GatherPlannedDownloads())
+		{
+			FQueuedDownload Entry = MakeQueuedDownload(MoveTemp(Planned));
+			if (!IsAlreadyQueued(Entry))
+			{
+				Unqueued.Add(MoveTemp(Entry));
+			}
+		}
+	}
+
+	if (!Unqueued.IsEmpty())
+	{
+		if (!FDialogCommands::IsRegistered())
+		{
+			FDialogCommands::Register();
+		}
+
+		TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+			.Title(LOCTEXT("UnqueuedTitle", "Selected Builds Not Queued"))
+			.Content()
+			[
+				SNew(STextBlock)
+				.AutoWrapText(true)
+				.Text(FText::Format(LOCTEXT("UnqueuedMessage", "{0} selected {0}|plural(one=build is,other=builds are) not in the download queue. Add {0}|plural(one=it,other=them) to the queue and download, or download only the {1} already queued?"), Unqueued.Num(), DownloadQueue.Num()))
+			]
+			.Buttons({
+				SCustomDialog::FButton(LOCTEXT("UnqueuedAdd", "Add and Download")).SetPrimary(true),
+				SCustomDialog::FButton(LOCTEXT("UnqueuedSkip", "Skip Them")).SetIsEnabled(!DownloadQueue.IsEmpty()),
+				SCustomDialog::FButton(LOCTEXT("UnqueuedCancel", "Cancel"), FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel)
+			});
+
+		const int32 Choice = Dialog->ShowModal();
+		if (Choice == 0)
+		{
+			for (const FQueuedDownload& Entry : Unqueued)
+			{
+				DownloadQueue.Add(Entry);
+			}
+			Entries.Append(MoveTemp(Unqueued));
+		}
+		else if (Choice != 1)
+		{
+			return;
+		}
+	}
+
+	if (Entries.IsEmpty())
 	{
 		return;
 	}
 
-	UE_LOGF(LogBuildSelection, Log, "Beta Download - Stream: %ls, Project: %ls, BuildType: %ls",
-		SelectedStream.IsValid() ? **SelectedStream : TEXT("(none)"),
-		SelectedProject.IsValid() ? **SelectedProject : TEXT("(none)"),
-		SelectedBuildType.IsValid() ? **SelectedBuildType : TEXT("(none)"));
-	UE_LOGF(LogBuildSelection, Log, "Beta Download - Destination: %ls", *GetEffectiveDestination());
-	UE_LOGF(LogBuildSelection, Log, "Beta Download - %d build(s) to download", PlannedDownloads.Num());
+	CheckSpaceAndDownloadQueue(MoveTemp(Entries));
+}
 
-	for (FPlannedDownload& Download : PlannedDownloads)
+void SBuildSelectionBeta::CheckSpaceAndDownloadQueue(TArray<FQueuedDownload>&& Entries)
+{
+	using namespace UE::Zen::Build;
+
+	TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get();
+	if (!ServiceInstance)
 	{
-		UE_LOGF(LogBuildSelection, Log, "Beta Download -   Downloading artifact '%ls' from group '%ls' (CL %ls), parts: %ls",
-			*Download.ArtifactName, *Download.Group->DisplayName, *Download.Group->CommitIdentifier,
-			Download.PartNames.IsEmpty() ? TEXT("all") : *FString::Join(Download.PartNames, TEXT(", ")));
-		DownloadItem(*Download.Group, Download.ArtifactName, *Download.Artifact, FString(), MoveTemp(Download.PartNames));
+		return;
+	}
+	if (!SpaceEstimator)
+	{
+		SpaceEstimator = MakeShared<FBuildDownloadSpaceEstimator>();
+	}
+
+	// Shared by the per-entry estimate callbacks, which all run on the game thread
+	struct FEstimateState
+	{
+		TArray<FQueuedDownload> Entries;
+		TArray<uint64> Sizes;
+		int32 NumPending = 0;
+		int32 NumFailed = 0;
+	};
+	TSharedRef<FEstimateState> State = MakeShared<FEstimateState>();
+	State->Entries = MoveTemp(Entries);
+	State->Sizes.SetNumZeroed(State->Entries.Num());
+	State->NumPending = State->Entries.Num();
+
+	// Blocks a second Download until this one has started its downloads or been cancelled
+	bDownloadPreparing = true;
+
+	TWeakPtr<SBuildSelectionBeta> WeakThis = StaticCastSharedRef<SBuildSelectionBeta>(AsShared());
+
+	auto OnAllEstimated = [WeakThis, State]()
+	{
+		TSharedPtr<SBuildSelectionBeta> This = WeakThis.Pin();
+		if (!This)
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { This->bDownloadPreparing = false; };
+
+		TSet<const SBuildSelection::FBuildGroup*> Groups;
+		for (const FQueuedDownload& Entry : State->Entries)
+		{
+			Groups.Add(Entry.Group.Get());
+		}
+		const bool bSeparateGroups = Groups.Num() > 1;
+
+		// Expected bytes per destination volume. Oplogs are not sized, so they are left out.
+		struct FVolumeNeed
+		{
+			uint64 ExpectedBytes = 0;
+			uint64 FreeBytes = 0;
+		};
+		TMap<FString, FVolumeNeed> VolumeNeeds;
+		for (int32 Index = 0; Index < State->Entries.Num(); ++Index)
+		{
+			const FQueuedDownload& Entry = State->Entries[Index];
+			const UE::BuildSelection::Internal::FArtifact* Artifact = Entry.Group->NamedArtifacts.Find(Entry.ArtifactName);
+			if (!Artifact || Entry.BuildType == EBuildType::Oplog)
+			{
+				continue;
+			}
+
+			FString Destination;
+			FString OplogId;
+			This->GetDownloadDestination(*Entry.Group, Entry.ArtifactName, *Artifact, Entry.BuildType, Entry.Project, bSeparateGroups, Destination, OplogId);
+
+			FDestinationDiskSpace Space;
+			if (!FBuildDownloadSpaceEstimator::GetDestinationDiskSpace(Destination, Space))
+			{
+				continue;
+			}
+			FVolumeNeed& Need = VolumeNeeds.FindOrAdd(FBuildDownloadSpaceEstimator::GetVolumeKey(Space.ResolvedPath));
+			Need.ExpectedBytes += State->Sizes[Index];
+			Need.FreeBytes = Space.FreeBytes;
+		}
+
+		TArray<FString> ShortageLines;
+		for (const TPair<FString, FVolumeNeed>& Volume : VolumeNeeds)
+		{
+			if (Volume.Value.ExpectedBytes > Volume.Value.FreeBytes)
+			{
+				ShortageLines.Add(FText::Format(LOCTEXT("SpaceShortageLine", "{0}  -  {1} free, about {2} needed"),
+					FText::FromString(Volume.Key),
+					FText::FromString(FBuildDownloadSpaceEstimator::FormatSize(Volume.Value.FreeBytes)),
+					FText::FromString(FBuildDownloadSpaceEstimator::FormatSize(Volume.Value.ExpectedBytes))).ToString());
+			}
+		}
+
+		if (!ShortageLines.IsEmpty())
+		{
+			if (!FDialogCommands::IsRegistered())
+			{
+				FDialogCommands::Register();
+			}
+
+			FText Message = FText::Format(LOCTEXT("SpaceShortageMessage", "There may not be enough free disk space for this download:\n\n{0}\n\nDownloads can reuse files that are already on disk, so the real requirement may be lower."),
+				FText::FromString(FString::Join(ShortageLines, TEXT("\n"))));
+			if (State->NumFailed > 0)
+			{
+				Message = FText::Format(LOCTEXT("SpaceShortageWithFailures", "{0}\n\nThe size of {1} {1}|plural(one=build,other=builds) could not be determined and is not included."), Message, State->NumFailed);
+			}
+
+			TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+				.Title(LOCTEXT("SpaceShortageTitle", "Low Disk Space"))
+				.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor"))
+				.Content()
+				[
+					SNew(STextBlock)
+					.AutoWrapText(true)
+					.Text(Message)
+				]
+				.Buttons({
+					SCustomDialog::FButton(LOCTEXT("SpaceShortageContinue", "Download Anyway")),
+					SCustomDialog::FButton(LOCTEXT("SpaceShortageCancel", "Cancel"), FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel).SetPrimary(true)
+				});
+			if (Dialog->ShowModal() != 0)
+			{
+				return;
+			}
+		}
+
+		TArray<FQueuedDownload> Failed;
+		const TArray<FQueuedDownload> StartedEntries = This->StartQueuedDownloads(State->Entries, Failed);
+
+		// Only what was started is no longer pending; the rest stays queued
+		This->DownloadQueue.RemoveAll([&StartedEntries](const FQueuedDownload& Queued)
+		{
+			return StartedEntries.ContainsByPredicate([&Queued](const FQueuedDownload& Started)
+			{
+				return Started.BuildId == Queued.BuildId
+					&& Started.ArtifactName == Queued.ArtifactName
+					&& Started.BuildType == Queued.BuildType
+					&& Started.PartNames == Queued.PartNames;
+			});
+		});
+
+		if (!Failed.IsEmpty())
+		{
+			TArray<FString> FailedNames;
+			for (const FQueuedDownload& Entry : Failed)
+			{
+				FailedNames.Add(FString::Printf(TEXT("%s - %s"), *Entry.Group->DisplayName, *Entry.ArtifactName));
+			}
+
+			if (!FDialogCommands::IsRegistered())
+			{
+				FDialogCommands::Register();
+			}
+			TSharedRef<SCustomDialog> FailedDialog = SNew(SCustomDialog)
+				.Title(LOCTEXT("DownloadsNotStartedTitle", "Downloads Not Started"))
+				.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor"))
+				.Content()
+				[
+					SNew(STextBlock)
+					.AutoWrapText(true)
+					.Text(FText::Format(LOCTEXT("DownloadsNotStartedMessage", "{0} {0}|plural(one=download,other=downloads) could not be started and {0}|plural(one=was,other=were) left in the queue:\n\n{1}"),
+						Failed.Num(), FText::FromString(FString::Join(FailedNames, TEXT("\n")))))
+				]
+				.Buttons({
+					SCustomDialog::FButton(LOCTEXT("DownloadsNotStartedOk", "OK"))
+				});
+			FailedDialog->ShowModal();
+		}
+	};
+
+	// Counting the unissued entries as pending keeps OnAllEstimated from firing before every entry has been looked at
+	auto CompleteOne = [State, OnAllEstimated]()
+	{
+		if (--State->NumPending == 0)
+		{
+			OnAllEstimated();
+		}
+	};
+
+	for (int32 Index = 0; Index < State->Entries.Num(); ++Index)
+	{
+		const FQueuedDownload& Entry = State->Entries[Index];
+		const UE::BuildSelection::Internal::FArtifact* Artifact = Entry.Group->NamedArtifacts.Find(Entry.ArtifactName);
+		// Oplog storage is deduplicated, so a size estimate is slow to produce and says little about the space needed
+		if (!Artifact || Entry.BuildType == EBuildType::Oplog)
+		{
+			CompleteOne();
+			continue;
+		}
+
+		SpaceEstimator->EstimateDownloadSize(ServiceInstance, Entry.Group->Namespace, Artifact->BuildRecord.BucketId, Entry.BuildId, Entry.PartNames,
+			[State, Index, CompleteOne](bool bSuccess, uint64 SizeBytes)
+			{
+				if (bSuccess)
+				{
+					State->Sizes[Index] = SizeBytes;
+				}
+				else
+				{
+					++State->NumFailed;
+				}
+				CompleteOne();
+			});
 	}
 }
 
-void SBuildSelectionBeta::GetDownloadDestination(const SBuildSelection::FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString& OutDestination, FString& OutOplogId) const
+TArray<SBuildSelectionBeta::FQueuedDownload> SBuildSelectionBeta::StartQueuedDownloads(const TArray<FQueuedDownload>& Entries, TArray<FQueuedDownload>& OutFailed)
+{
+	TArray<FQueuedDownload> Started;
+	TSet<const SBuildSelection::FBuildGroup*> Groups;
+	for (const FQueuedDownload& Entry : Entries)
+	{
+		Groups.Add(Entry.Group.Get());
+	}
+	const bool bSeparateGroups = Groups.Num() > 1;
+
+	UE_LOGF(LogBuildSelection, Log, "Beta Download - %d queued build(s) to download", Entries.Num());
+
+	for (const FQueuedDownload& Entry : Entries)
+	{
+		const UE::BuildSelection::Internal::FArtifact* Artifact = Entry.Group->NamedArtifacts.Find(Entry.ArtifactName);
+		if (!Artifact)
+		{
+			UE_LOGF(LogBuildSelection, Warning, "Beta Download -   Artifact '%ls' is no longer available in group '%ls', skipping",
+				*Entry.ArtifactName, *Entry.Group->DisplayName);
+			OutFailed.Add(Entry);
+			continue;
+		}
+
+		UE_LOGF(LogBuildSelection, Log, "Beta Download -   Downloading artifact '%ls' from group '%ls' (CL %ls), stream: %ls, project: %ls, parts: %ls",
+			*Entry.ArtifactName, *Entry.Group->DisplayName, *Entry.Group->CommitIdentifier, *Entry.Stream, *Entry.Project,
+			Entry.PartNames.IsEmpty() ? TEXT("all") : *FString::Join(Entry.PartNames, TEXT(", ")));
+		if (DownloadItem(*Entry.Group, Entry.ArtifactName, *Artifact, Entry.BuildType, Entry.Project, bSeparateGroups, FString(), TArray<FString>(Entry.PartNames)))
+		{
+			Started.Add(Entry);
+		}
+		else
+		{
+			OutFailed.Add(Entry);
+		}
+	}
+	return Started;
+}
+
+void SBuildSelectionBeta::GetDownloadDestination(const SBuildSelection::FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, EBuildType BuildType, const FString& Project, bool bSeparateGroups, FString& OutDestination, FString& OutOplogId) const
 {
 	const FString DestinationPlatformName = GetBuildDestinationPlatformName(Artifact.BuildRecord, ArtifactName);
-	const EBuildType BuildType = GetSelectedBuildType();
 	const bool bAppendBuildNameToDestination = bAppendBuildNameToDestinations[(int)BuildType];
 
 	OutOplogId.Reset();
 	if (BuildType == EBuildType::Oplog)
 	{
-		OutDestination = GetEffectiveDestination();
+		OutDestination = GetEffectiveDestination(BuildType, Project);
 		OutOplogId = DestinationPlatformName;
 		// Keep builds from different groups in separate oplogs when downloading more than one group at a time
-		if (bAppendBuildNameToDestination || GetActiveBuildGroups().Num() > 1)
+		if (bAppendBuildNameToDestination || bSeparateGroups)
 		{
 			OutOplogId = FString::Printf(TEXT("%s.%s"), *OutOplogId, *SanitizeForZenId(Group.DisplayName));
 		}
@@ -3033,19 +3435,19 @@ void SBuildSelectionBeta::GetDownloadDestination(const SBuildSelection::FBuildGr
 	else
 	{
 		// Keep builds from different groups apart when downloading more than one group at a time
-		if (bAppendBuildNameToDestination || GetActiveBuildGroups().Num() > 1)
+		if (bAppendBuildNameToDestination || bSeparateGroups)
 		{
-			OutDestination = FPaths::Combine(GetEffectiveDestination(), SanitizeForPath(Group.DisplayName), DestinationPlatformName);
+			OutDestination = FPaths::Combine(GetEffectiveDestination(BuildType, Project), SanitizeForPath(Group.DisplayName), DestinationPlatformName);
 		}
 		else
 		{
-			OutDestination = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
+			OutDestination = FPaths::Combine(GetEffectiveDestination(BuildType, Project), DestinationPlatformName);
 		}
 		FPaths::MakePlatformFilename(OutDestination);
 	}
 }
 
-bool SBuildSelectionBeta::DownloadItem(const SBuildSelection::FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString&& DownloadSpecJSONContents, TArray<FString>&& PartNames)
+bool SBuildSelectionBeta::DownloadItem(const SBuildSelection::FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, EBuildType BuildType, const FString& Project, bool bSeparateGroups, FString&& DownloadSpecJSONContents, TArray<FString>&& PartNames)
 {
 	using namespace UE::Zen::Build;
 
@@ -3061,14 +3463,13 @@ bool SBuildSelectionBeta::DownloadItem(const SBuildSelection::FBuildGroup& Group
 		TargetPlatformName = FName(PlatformField.AsString());
 	}
 
-	EBuildType BuildType = GetSelectedBuildType();
 	int BuildTypeIndex = (int)BuildType;
 
 	FString TransferName = FString::Printf(TEXT("%s-%s"), *Group.DisplayName, *GetBuildDestinationPlatformName(Artifact.BuildRecord, ArtifactName));
 
 	FString Destination;
 	FString DestinationOplogId;
-	GetDownloadDestination(Group, ArtifactName, Artifact, Destination, DestinationOplogId);
+	GetDownloadDestination(Group, ArtifactName, Artifact, BuildType, Project, bSeparateGroups, Destination, DestinationOplogId);
 
 	if (BuildType == EBuildType::Oplog)
 	{
@@ -3077,18 +3478,18 @@ bool SBuildSelectionBeta::DownloadItem(const SBuildSelection::FBuildGroup& Group
 		FString EngineDir = FPaths::EngineDir();
 		FString ProjectFilename;
 
-		if (SelectedProject.IsValid())
+		if (!Project.IsEmpty())
 		{
-			ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
+			ProjectFilename = FUProjectDictionary::GetDefault().GetProjectPathForGame(*Project);
 		}
 
 		if (ProjectFilename.IsEmpty() && UserSelectedProjectDictionary)
 		{
 			RootDir = UserSelectedProjectDictionaryRootDir;
 			EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
-			if (SelectedProject.IsValid())
+			if (!Project.IsEmpty())
 			{
-				ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(**SelectedProject);
+				ProjectFilename = UserSelectedProjectDictionary->GetProjectPathForGame(*Project);
 			}
 		}
 
@@ -3096,9 +3497,9 @@ bool SBuildSelectionBeta::DownloadItem(const SBuildSelection::FBuildGroup& Group
 		{
 			RootDir = FallbackProjectDictionaryRootDir;
 			EngineDir = FPaths::Combine(RootDir, TEXT("Engine"));
-			if (SelectedProject.IsValid())
+			if (!Project.IsEmpty())
 			{
-				ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(**SelectedProject);
+				ProjectFilename = FallbackProjectDictionary->GetProjectPathForGame(*Project);
 			}
 		}
 

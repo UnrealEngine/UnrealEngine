@@ -16,6 +16,8 @@
 
 #define UE_API STORAGESERVERWIDGETS_API
 
+class FBuildDownloadSpaceEstimator;
+struct FBuildDownloadPreviewRow;
 class FUProjectDictionary;
 class SBuildGroupBetaTableRow;
 class SBox;
@@ -141,17 +143,54 @@ private:
 		TArray<FString> PartNames; // Empty for cook snapshots, which have no parts
 	};
 	TArray<FPlannedDownload> GatherPlannedDownloads() const;
+
+	// A download the user queued with 'Add to Queue'. Holds the group by shared pointer so it survives
+	// build list regeneration and stream/project/build type changes; the artifact is looked up by name
+	// in the group when needed.
+	struct FQueuedDownload
+	{
+		FBuildSelectionBuildGroupPtr Group;
+		FString ArtifactName;
+		FCbObjectId BuildId;
+		TArray<FString> PartNames;
+		EBuildType BuildType = EBuildType::Count;
+		FString Stream;
+		FString Project;
+	};
+	// Appends the currently planned downloads to DownloadQueue, skipping ones already queued. Returns the number added.
+	int32 AddPlannedDownloadsToQueue();
+	bool IsAlreadyQueued(const FQueuedDownload& Candidate) const;
+	FQueuedDownload MakeQueuedDownload(FPlannedDownload&& Planned) const;
+	// Lists the queue plus selected builds that are not queued, with sizes against free disk space
 	void ShowDownloadPreview();
+	// Rows for the preview: the queue first, then selected builds that are not queued
+	TArray<FBuildDownloadPreviewRow> GatherDownloadPreviewRows();
+	// True when the current selection yields something to download or queue
+	bool HasPlannedDownloads() const;
+	// True when there is a selection to download or a non-empty queue
 	bool CanDownloadCheckedArtifacts() const;
-	void GetDownloadDestination(const SBuildSelection::FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString& OutDestination, FString& OutOplogId) const;
+	// BuildType and Project are those of the entry being downloaded, not the current selection. bSeparateGroups
+	// keeps builds from different groups apart (set when the download spans more than one group).
+	void GetDownloadDestination(const SBuildSelection::FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, EBuildType BuildType, const FString& Project, bool bSeparateGroups, FString& OutDestination, FString& OutOplogId) const;
 	void SetSelectedConfiguration(const TSharedPtr<FString> InSelectedConfiguration);
+	// Downloads the queue. Offers to add selected builds that are not queued yet, then checks free disk space.
 	void DownloadCheckedArtifacts();
-	bool DownloadItem(const SBuildSelection::FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString&& DownloadSpecJSONContents = FString(), TArray<FString>&& PartNames = TArray<FString>());
+	void CheckSpaceAndDownloadQueue(TArray<FQueuedDownload>&& Entries);
+	// Returns the entries whose download was started; the rest are added to OutFailed
+	TArray<FQueuedDownload> StartQueuedDownloads(const TArray<FQueuedDownload>& Entries, TArray<FQueuedDownload>& OutFailed);
+	// Queued count and the Add to Queue, Preview and Download buttons
+	TSharedRef<SWidget> MakeDownloadQueueBar();
+	// True from clicking Download until the queued downloads have been started or cancelled
+	bool bDownloadPreparing = false;
+	bool DownloadItem(const SBuildSelection::FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, EBuildType BuildType, const FString& Project, bool bSeparateGroups, FString&& DownloadSpecJSONContents = FString(), TArray<FString>&& PartNames = TArray<FString>());
 
 	void SetUserSelectedDestination(const FStringView InDestination);
 	FString GetUserSelectedDestination() const;
+	FString GetUserSelectedDestination(EBuildType BuildType) const;
 	FString GetDefaultDestination() const;
+	FString GetDefaultDestination(EBuildType BuildType, const FString& Project) const;
 	FString GetEffectiveDestination() const;
+	FString GetEffectiveDestination(EBuildType BuildType, const FString& Project) const;
 	static FString ComputeDestinationForProjectFile(EBuildType BuildType, const FString& ProjectFilename);
 	TArray<TPair<FString, FString>> GetOplogDestinationPresets() const;
 	TArray<TPair<FString, FString>> GetNonOplogDestinationPresets() const;
@@ -201,6 +240,12 @@ private:
 	TSet<FBuildSelectionBuildGroupPtr> CheckedBuildGroups;
 	TSet<FString> SelectedArtifacts; // Checked artifact names in the bottom left panel
 	TSet<FString> SelectedBuildParts; // Checked build part names in the bottom right panel
+
+	// Persistent across stream/project/build type changes and build list regeneration; only the user removes entries
+	TArray<FQueuedDownload> DownloadQueue;
+
+	// Sizes the queue before downloading; created on first use
+	TSharedPtr<FBuildDownloadSpaceEstimator> SpaceEstimator;
 
 	TSharedPtr<FString> SelectedStream;
 	TSharedPtr<FString> SelectedProject;
