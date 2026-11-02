@@ -59,6 +59,7 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "EntitySystem/MovieSceneSequenceInstance.h"
 #include "IMovieScenePlayer.h"
 #include "TrackEditors/TransformTrackEditor.h"
 #include "Tracks/MovieSceneCinematicShotTrack.h"
@@ -5785,6 +5786,31 @@ static void GetNonSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovi
 	}
 }
 
+/** True when the root sequence was last evaluated at the time Sequencer's ForceEvaluate evaluates, including its playback warps. */
+static bool IsEvaluatedAtCurrentTime(ISequencer* Sequencer)
+{
+	const UE::MovieScene::FSequenceInstance* RootInstance = Sequencer->GetEvaluationTemplate().GetRootInstance();
+	if (!RootInstance || !RootInstance->HasEverUpdated())
+	{
+		return false;
+	}
+
+	const FQualifiedFrameTime GlobalTime = Sequencer->GetGlobalTime();
+	FMovieSceneEvaluationRange CurrentRange(GlobalTime.Time, GlobalTime.Rate);
+	const FMovieSceneSequenceTransform PlaybackWarpTransform = Sequencer->GetGlobalPlaybackWarpTransform();
+	if (!PlaybackWarpTransform.IsIdentity())
+	{
+		CurrentRange = FMovieSceneEvaluationRange(PlaybackWarpTransform.ComputeTraversedHull(CurrentRange.GetRange()), CurrentRange.GetFrameRate(), CurrentRange.GetDirection());
+	}
+	if (const IMovieScenePlaybackClient* PlaybackClient = Sequencer->GetPlaybackClient())
+	{
+		PlaybackClient->WarpEvaluationRange(CurrentRange);
+	}
+
+	const FMovieSceneContext& LastContext = RootInstance->GetContext();
+	return LastContext.GetFrameRate() == CurrentRange.GetFrameRate() && LastContext.GetTime() == CurrentRange.GetTime();
+}
+
 void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const FActorForWorldTransforms& ActorSelection, const TArray<FFrameNumber>& Frames, TArray<FTransform>& OutWorldTransforms)
 {
 	FMovieSceneSequenceIDRef Template = Sequencer->GetFocusedTemplateID();
@@ -5795,6 +5821,8 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const
 		if (Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(ObjectHandle))
 		{
 			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+			// Puts the scene back at the current time after sampling.
+			Sequencer->ForceEvaluate();
 			return;
 		}
 	}
@@ -5805,17 +5833,23 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const
 		if (Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(ObjectHandle))
 		{
 			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+			Sequencer->ForceEvaluate();
 			return;
 		}
 	}
 	if (bAvoidEvaluates)
 	{
+		if (!IsEvaluatedAtCurrentTime(Sequencer))
+		{
+			Sequencer->ForceEvaluate();
+		}
 		TArray<FFrameNumber> NoFrame; //this will make sure we don't evaluate
 		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, NoFrame, OutWorldTransforms);
 	}
 	else
 	{
 		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+		Sequencer->ForceEvaluate();
 	}
 }
 
