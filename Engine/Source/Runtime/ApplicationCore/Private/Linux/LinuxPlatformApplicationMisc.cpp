@@ -411,6 +411,17 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 			}
 		}
 
+		// The app ID becomes the Wayland app_id and X11 WM_CLASS that desktops match against .desktop files.
+		// SDL defaults it to the executable name, which carries a -Linux-<Config> suffix outside Development,
+		// so strip that to keep one identity per executable (UnrealEditor, UnrealInsights, <Project>Client...).
+		{
+			const FString AppIdentifier = FApp::GetName();
+			if (!AppIdentifier.IsEmpty())
+			{
+				SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, TCHAR_TO_UTF8(*AppIdentifier));
+			}
+		}
+
 		// For editor builds, prevent SDL from requesting the X11 window manager to bypass
 		// compositing. Bypassing is good for fullscreen games (less latency) but breaks
 		// desktop compositors like KDE Plasma, causing rendering glitches in the editor UI.

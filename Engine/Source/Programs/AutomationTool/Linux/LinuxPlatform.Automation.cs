@@ -92,6 +92,23 @@ public abstract class BaseLinuxPlatform : Platform
 			SC.StageFile(StagedFileType.NonUFS, SplashImage);
 		}
 
+		// FLinuxWindow hands the window icon path straight to SDL, so it must be loose on disk, not in a pak.
+		// Stage every candidate it may fall back through (all small): the project's Build/Linux/Application,
+		// the legacy Content/Splash/Icon, and the engine default.
+		FileReference[] WindowIcons =
+		{
+			FileReference.Combine(SC.ProjectRoot, "Build", "Linux", "Application.png"),
+			FileReference.Combine(SC.ProjectRoot, "Build", "Linux", "Application.bmp"),
+			FileReference.Combine(SC.ProjectRoot, "Content", "Splash", "Icon.png"),
+			FileReference.Combine(SC.ProjectRoot, "Content", "Splash", "Icon.bmp"),
+			FileReference.Combine(SC.EngineRoot, "Content", "Splash", "IconDefault.png"),
+			FileReference.Combine(SC.EngineRoot, "Content", "Splash", "IconDefault.bmp"),
+		};
+		foreach (FileReference WindowIcon in WindowIcons.Where(FileReference.Exists))
+		{
+			SC.StageFile(StagedFileType.NonUFS, WindowIcon);
+		}
+
 		// Stage the bootstrap executable
 		if (!Params.NoBootstrapExe)
 		{

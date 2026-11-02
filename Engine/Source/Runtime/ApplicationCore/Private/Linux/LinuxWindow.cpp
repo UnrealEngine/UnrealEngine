@@ -28,6 +28,27 @@ namespace
 	constexpr int DefaultMinWindowHeight = 50;
 }
 
+namespace UE::ApplicationCore::Private
+{
+	/** Loads BasePath.png, or BasePath.bmp if there is no usable PNG. Returns nullptr if neither loads. */
+	static SDL_Surface* LoadLinuxWindowIcon(const FString& BasePath)
+	{
+		for (const TCHAR* Extension : { TEXT(".png"), TEXT(".bmp") })
+		{
+			const FString IconPath = FPaths::ConvertRelativePathToFull(BasePath + Extension);
+			if (IFileManager::Get().FileSize(*IconPath) != -1)
+			{
+				if (SDL_Surface* IconImage = SDL_LoadSurface(TCHAR_TO_UTF8(*IconPath)))
+				{
+					return IconImage;
+				}
+				UE_LOGF(LogLinuxWindow, Warning, "Could not load window icon '%ls': %s", *IconPath, SDL_GetError());
+			}
+		}
+		return nullptr;
+	}
+}
+
 FLinuxWindow::~FLinuxWindow()
 {
 	// NOTE: The HWnd is invalid here!
@@ -458,45 +479,26 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 	if (Definition->AppearsInTaskbar)
 	{
 		// Try to find an icon for the window
-		const FText GameName = FText::FromString(FApp::GetProjectName());
-		FString Iconpath;
 		SDL_Surface *IconImage = nullptr;
 
-		if (!GameName.IsEmpty())
+		if (FApp::HasProjectName())
 		{
-			if (GIsEditor)
+			// Build/Linux/Application mirrors Build/Windows/Application.ico; like on Windows, it is not used by the editor.
+			if (!GIsEditor)
 			{
-				Iconpath = FPaths::ProjectContentDir() / TEXT("Splash/EdIcon.bmp");
-			}
-			else
-			{
-				Iconpath = FPaths::ProjectContentDir() / TEXT("Splash/Icon.bmp");
+				IconImage = UE::ApplicationCore::Private::LoadLinuxWindowIcon(FPaths::ProjectDir() / TEXT("Build/Linux/Application"));
 			}
 
-			Iconpath = FPaths::FPaths::ConvertRelativePathToFull(Iconpath);
-			if (IFileManager::Get().FileSize(*Iconpath) != -1)
+			if (IconImage == nullptr)
 			{
-				IconImage = SDL_LoadBMP(TCHAR_TO_UTF8(*Iconpath));
+				IconImage = UE::ApplicationCore::Private::LoadLinuxWindowIcon(FPaths::ProjectContentDir() / (GIsEditor ? TEXT("Splash/EdIcon") : TEXT("Splash/Icon")));
 			}
 		}
 
 		if (IconImage == nullptr)
 		{
 			// no game specified or there's no custom icons for the game. use default icons.
-			if (GIsEditor)
-			{
-				Iconpath = FPaths::EngineContentDir() / TEXT("Splash/EdIconDefault.bmp");
-			}
-			else
-			{
-				Iconpath = FPaths::EngineContentDir() / TEXT("Splash/IconDefault.bmp");
-			}
-
-			Iconpath = FPaths::FPaths::ConvertRelativePathToFull(Iconpath);
-			if (IFileManager::Get().FileSize(*Iconpath) != -1)
-			{
-				IconImage = SDL_LoadBMP(TCHAR_TO_UTF8(*Iconpath));
-			}
+			IconImage = UE::ApplicationCore::Private::LoadLinuxWindowIcon(FPaths::EngineContentDir() / (GIsEditor ? TEXT("Splash/EdIconDefault") : TEXT("Splash/IconDefault")));
 		}
 
 		if (IconImage != nullptr)
