@@ -3671,6 +3671,123 @@ void FToolsetLibrarySpec::Define()
 			TestEqual(TEXT("string parsed to int"), Obj->IntField, 42);
 		});
 
+		It(TEXT("refuses a number a byte property cannot hold, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->ByteField = 7;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"byteField": 300})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set byteField, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("byteField")));
+			TestEqual(TEXT("value left untouched"), static_cast<int32>(Obj->ByteField), 7);
+		});
+
+		It(TEXT("accepts the largest number a byte property can hold."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"byteField": 255})json")));
+			TestEqual(TEXT("value written"), static_cast<int32>(Obj->ByteField), 255);
+		});
+
+		It(TEXT("refuses a negative number for a byte property, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->ByteField = 7;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"byteField": -1})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set byteField, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("byteField")));
+			TestEqual(TEXT("value left untouched"), static_cast<int32>(Obj->ByteField), 7);
+		});
+
+		It(TEXT("refuses a number with a fractional part for an int scalar, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntField = 5;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intField": 3.000001})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set intField, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("intField")));
+			TestEqual(TEXT("value left untouched"), Obj->IntField, 5);
+		});
+
+		It(TEXT("refuses a number just below a whole number for an int scalar, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntField = 5;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intField": 2.99999999})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set intField, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("intField")));
+			TestEqual(TEXT("value left untouched"), Obj->IntField, 5);
+		});
+
+		It(TEXT("accepts a whole number written with a fractional part for an int scalar."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intField": 3.0})json")));
+			TestEqual(TEXT("value written"), Obj->IntField, 3);
+		});
+
+		It(TEXT("refuses a number for a bool property, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"boolFlag": 1})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set boolFlag, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("boolFlag")));
+			TestFalse(TEXT("value left untouched"), Obj->BoolFlag);
+		});
+
+		It(TEXT("refuses a boolean for a string field inside a struct, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->StructProp.Name = TEXT("kept");
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"structProp": {"name": true}})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set structProp.name, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("structProp.name")));
+			TestEqual(TEXT("value left untouched"), Obj->StructProp.Name, FString(TEXT("kept")));
+		});
+
 		// The parsing rules live in FJsonObjectConverter and are covered by the JsonUtilities spec. These two only
 		// check that its refusal reaches the caller as a could-not-set error naming the property, with the value kept.
 		It(TEXT("reports a string the converter refuses for an int scalar via could-not-set."), [this]()

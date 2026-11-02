@@ -579,7 +579,15 @@ bool LeafShapeFits(const FProperty& Property, const FJsonValue& Value, FString& 
 			return false;
 		}
 
-		return !NumericProperty->IsInteger() || FMath::IsNearlyZero(FMath::Frac(Value.AsNumber()));
+		if (!NumericProperty->IsInteger())
+		{
+			return true;
+		}
+
+		OutExpected = FString::Printf(TEXT("an integer %s can hold"), *Property.GetCPPType());
+
+		// The importer writes a number the property cannot hold as a different integer instead of refusing it.
+		return NumericProperty->CanHoldValue(Value.AsNumber());
 	}
 
 	if (Property.IsA<FStrProperty>() || Property.IsA<FNameProperty>())

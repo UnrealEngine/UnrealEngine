@@ -219,6 +219,51 @@ namespace UE::ToolsetRegistry
 		}
 
 		/**
+		  * Checks that no value nested inside a parameter was the wrong shape for the property it
+		  * landed on (e.g. an object where a number belongs). The converters report these as
+		  * TypeMismatch diagnostics and leave the property at its default, so without this check the
+		  * call succeeds having silently ignored the value.
+		  * @param FunctionDebugName Name of function, for error messages.
+		  * @param Diagnostics The diagnostics collected by the conversion.
+		  * @param OutErrorString Error naming each refused value, its property and what arrived.
+		  * @return Whether every nested value converted.
+		  */
+		bool AreAllNestedFunctionInputValuesConvertible(
+			const FString& FunctionDebugName,
+			const TArray<FJsonImportDiagnostic>& Diagnostics,
+			FString* OutErrorString = nullptr)
+		{
+			TArray<FString> Lines;
+
+			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
+			{
+				if (Diagnostic.Kind != EJsonImportDiagnosticKind::TypeMismatch)
+				{
+					continue;
+				}
+
+				const FString Where = Diagnostic.Path.IsEmpty() ? TEXT("(unknown)") : Diagnostic.Path;
+				const FString Expected = Diagnostic.Property ? Diagnostic.Property->GetCPPType() : TEXT("(unknown)");
+
+				Lines.AddUnique(FString::Printf(TEXT("'%s' expects %s"), *Where, *Expected));
+			}
+
+			if (Lines.IsEmpty())
+			{
+				return true;
+			}
+
+			if (OutErrorString)
+			{
+				*OutErrorString = FString::Printf(TEXT("Function \"%s\" was called with value(s) inside its parameters that do not fit the property, which would be ignored: %s. Retry with corrected value types."),
+					*FunctionDebugName,
+					*FString::Join(Lines, TEXT("; ")));
+			}
+
+			return false;
+		}
+
+		/**
 		  * Checks that every key in the call's input params names a property of the input schema.
 		  * FJsonObjectConverter silently drops unknown keys, so this must run before conversion.
 		  * Names match case-insensitively, like the converter: schema "inFloat" accepts "InFloat".
@@ -662,6 +707,13 @@ namespace UE::ToolsetRegistry
 		// A key dropped from inside a parameter would otherwise run on the default value.
 		if (FString ErrorString;
 			!AreAllNestedFunctionInputKeysRecognized(FunctionName, LiveFunction, ConversionDiagnostics, &ErrorString))
+		{
+			return FJsonValueOrErrorFuture::MakeError(MoveTemp(ErrorString));
+		}
+
+		// A nested value the converter refused would otherwise run on the property's default value.
+		if (FString ErrorString;
+			!AreAllNestedFunctionInputValuesConvertible(FunctionName, ConversionDiagnostics, &ErrorString))
 		{
 			return FJsonValueOrErrorFuture::MakeError(MoveTemp(ErrorString));
 		}

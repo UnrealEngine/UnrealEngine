@@ -3594,6 +3594,49 @@ void FLevelToolsetSpec::Define()
 			TestTrue(TEXT("Raises a load failure"), Error.Contains(TEXT("Failed to load actor")));
 			TestNull(TEXT("The loadable actor was not loaded either"), FindObject<AActor>(nullptr, *Path));
 		});
+
+		It(TEXT("an actor destroyed earlier in the session is not reported as unloaded"), [this]()
+		{
+			AddExpectedErrorPlain(TEXT("Failed to open database"), EAutomationExpectedErrorFlags::Contains, -1);
+			const FString LevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("WPDestroyed"));
+			if (!TestTrue(TEXT("Level created"),
+				CreateSavedWPLevelWithActor(LevelPath, TEXT("DestroyedActor"), TEXT("Destroyed/Folder"), FVector(5000000, 5000000, 0))))
+			{
+				return;
+			}
+
+			FActorSearchFilter Filter;
+			Filter.Name = TEXT("DestroyedActor");
+			const TArray<FActorDesc> Found = ULevelToolset::FindActors(Filter);
+			if (!TestEqual(TEXT("Found before removal"), Found.Num(), 1))
+			{
+				return;
+			}
+			const FString Path = Found[0].ActorPath.ToString();
+
+			AActor* Actor = FindObject<AActor>(nullptr, *Path);
+			if (!TestNotNull(TEXT("Resident before removal"), Actor))
+			{
+				return;
+			}
+			if (!TestTrue(TEXT("Removed"), ULevelToolset::RemoveFromScene(Actor)))
+			{
+				return;
+			}
+
+			// The branch under test recognises the actor by the object, so the object has to still be
+			// there and invalid. Asserting it keeps this case from passing through the package branch.
+			AActor* Stale = FindObject<AActor>(nullptr, *Path);
+			TestNotNull(TEXT("Still resident after removal"), Stale);
+			TestFalse(TEXT("Resident but invalid"), IsValid(Stale));
+
+			// The saved descriptor outlives the actor until the emptied package is saved.
+			TestEqual(TEXT("FindActors skips it"), ULevelToolset::FindActors(Filter).Num(), 0);
+
+			TSet<FString> FolderPaths;
+			for (const FActorDesc& Desc : ULevelToolset::GetActorsInFolder(TEXT("Destroyed/Folder"))) { FolderPaths.Add(Desc.ActorPath.ToString()); }
+			TestFalse(TEXT("GetActorsInFolder skips it"), FolderPaths.Contains(Path));
+		});
 	});
 
 	Describe(TEXT("PIE guard"), [this]()
