@@ -12,6 +12,7 @@
 #include "PythonScriptTypes.h"
 #include "PyWriteScope.h"
 
+#include "PyWrapperBase.h"
 #include "PyWrapperObject.h"
 #include "PyWrapperStruct.h"
 #include "PyWrapperEnum.h"
@@ -34,6 +35,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Templates/Casts.h"
@@ -487,6 +489,81 @@ bool GetBufferElementLayout(const FProperty* InElementProp, FBufferElementLayout
 
 	OutLayout = { Format, ItemSize, ItemCount };
 	return true;
+}
+
+/** Category of a numeric buffer item, like numpy's dtype.kind. Together with the item size, it identifies the item type. */
+enum class ENumericBufferKind : uint8
+{
+	Signed,
+	Unsigned,
+	Float,
+};
+
+/**
+ * Parses a buffer format describing a single numeric item, with an optional byte order prefix.
+ * @return false for any other format, including a byte order other than the platform's
+ */
+bool ParseNumericBufferFormat(const char* InFormat, ENumericBufferKind& OutKind, Py_ssize_t& OutSize)
+{
+	// A null format means unsigned bytes
+	if (!InFormat)
+	{
+		OutKind = ENumericBufferKind::Unsigned;
+		OutSize = 1;
+		return true;
+	}
+
+	// '@' uses native sizes, while '=' and the platform's explicit byte order use standard sizes
+	bool bNativeSizes = true;
+	const char Prefix = InFormat[0];
+	if (Prefix == '@' || Prefix == '=' || Prefix == (PLATFORM_LITTLE_ENDIAN ? '<' : '>'))
+	{
+		bNativeSizes = Prefix == '@';
+		++InFormat;
+	}
+
+	// Accept exactly one format character
+	if (InFormat[0] == '\0' || InFormat[1] != '\0')
+	{
+		return false;
+	}
+
+	// Format characters of Python's struct module
+	struct FFormatInfo
+	{
+		char Code;
+		ENumericBufferKind Kind;
+		Py_ssize_t NativeSize;
+		// 0 for formats that are only valid with native sizes
+		Py_ssize_t StandardSize;
+	};
+	static constexpr FFormatInfo Formats[] = {
+		{ 'b', ENumericBufferKind::Signed, sizeof(signed char), 1 },
+		{ 'B', ENumericBufferKind::Unsigned, sizeof(unsigned char), 1 },
+		{ 'h', ENumericBufferKind::Signed, sizeof(short), 2 },
+		{ 'H', ENumericBufferKind::Unsigned, sizeof(unsigned short), 2 },
+		{ 'i', ENumericBufferKind::Signed, sizeof(int), 4 },
+		{ 'I', ENumericBufferKind::Unsigned, sizeof(unsigned int), 4 },
+		{ 'l', ENumericBufferKind::Signed, sizeof(long), 4 },
+		{ 'L', ENumericBufferKind::Unsigned, sizeof(unsigned long), 4 },
+		{ 'q', ENumericBufferKind::Signed, sizeof(long long), 8 },
+		{ 'Q', ENumericBufferKind::Unsigned, sizeof(unsigned long long), 8 },
+		{ 'n', ENumericBufferKind::Signed, sizeof(Py_ssize_t), 0 },
+		{ 'N', ENumericBufferKind::Unsigned, sizeof(size_t), 0 },
+		{ 'f', ENumericBufferKind::Float, sizeof(float), 4 },
+		{ 'd', ENumericBufferKind::Float, sizeof(double), 8 },
+	};
+
+	for (const FFormatInfo& Format : Formats)
+	{
+		if (Format.Code == InFormat[0])
+		{
+			OutKind = Format.Kind;
+			OutSize = bNativeSizes ? Format.NativeSize : Format.StandardSize;
+			return OutSize != 0;
+		}
+	}
+	return false;
 }
 
 }
@@ -1359,6 +1436,78 @@ int FillContainerBufferView(PyObject* InExporter, const FProperty* InElementProp
 void ReleaseContainerBufferView(Py_buffer* InView)
 {
 	FMemory::Free(InView->internal);
+}
+
+int CopyMatchingBufferToContainer(PyObject* InPyObject, const FPropertyDef& InElementDef, TFunctionRef<bool(int32 InElementCount, TConstArrayView64<uint8> InElementData)> InCopyToContainer, const TCHAR* InErrorCtxt)
+{
+	if (!PyObject_CheckBuffer(InPyObject))
+	{
+		return 0;
+	}
+
+	// Only copy an unreal type's buffer if it's a known container with the same element type. Structs with the same layout aren't interchangeable (eg, FRotator and FVector).
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperBaseType))
+	{
+		const FProperty* SourceElementProp = nullptr;
+		if (PyObject_TypeCheck(InPyObject, &PyWrapperArrayType))
+		{
+			const FArrayProperty* SourceArrayProp = ((FPyWrapperArray*)InPyObject)->ArrayProp;
+			SourceElementProp = SourceArrayProp ? SourceArrayProp->Inner : nullptr;
+		}
+		else if (PyObject_TypeCheck(InPyObject, &PyWrapperFixedArrayType))
+		{
+			SourceElementProp = ((FPyWrapperFixedArray*)InPyObject)->ArrayProp;
+		}
+
+		if (!SourceElementProp || FPropertyDef(SourceElementProp) != InElementDef)
+		{
+			return 0;
+		}
+	}
+
+	FPropOnScope ElementProp = FPropOnScope::OwnedReference(CreateProperty(InElementDef));
+	UE::Python::Private::FBufferElementLayout Layout;
+	if (!ElementProp || !UE::Python::Private::GetBufferElementLayout(ElementProp, Layout))
+	{
+		return 0;
+	}
+
+	Py_buffer View;
+	if (PyObject_GetBuffer(InPyObject, &View, PyBUF_RECORDS_RO) != 0)
+	{
+		return ClearFailedCastError() ? 0 : -1;
+	}
+	ON_SCOPE_EXIT
+	{
+		PyBuffer_Release(&View);
+	};
+
+	const bool bShapeMatches = Layout.ItemsPerElement == 1 ? View.ndim == 1 : (View.ndim == 2 && View.shape[1] == Layout.ItemsPerElement);
+	UE::Python::Private::ENumericBufferKind SourceKind = UE::Python::Private::ENumericBufferKind::Signed;
+	UE::Python::Private::ENumericBufferKind ElementKind = UE::Python::Private::ENumericBufferKind::Signed;
+	Py_ssize_t SourceSize = 0;
+	Py_ssize_t ElementSize = 0;
+	if (!bShapeMatches
+		|| !UE::Python::Private::ParseNumericBufferFormat(View.format, SourceKind, SourceSize)
+		|| !UE::Python::Private::ParseNumericBufferFormat(Layout.Format, ElementKind, ElementSize)
+		|| SourceKind != ElementKind || SourceSize != ElementSize || View.itemsize != ElementSize
+		|| !PyBuffer_IsContiguous(&View, 'C'))
+	{
+		return 0;
+	}
+
+	const Py_ssize_t ElementCount = View.shape[0];
+	if (ValidateContainerLen(ElementCount, InErrorCtxt) != 0)
+	{
+		return -1;
+	}
+
+	if (View.len != ElementCount * Layout.ItemsPerElement * Layout.ItemSize)
+	{
+		return 0;
+	}
+
+	return InCopyToContainer((int32)ElementCount, TConstArrayView64<uint8>((const uint8*)View.buf, View.len)) ? 1 : -1;
 }
 
 UObject* NewObject(UClass* InObjClass, UObject* InObjectOuter, const FName InObjectName, UClass* InBaseClass, const TCHAR* InErrorCtxt)

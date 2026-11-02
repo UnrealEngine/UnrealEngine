@@ -212,6 +212,13 @@ int FPyWrapperFixedArray::Init(FPyWrapperFixedArray* InSelf, const PyUtil::FProp
 		return -1;
 	}
 
+	// A property's total size is an int32
+	if ((int64)ArrayProp->GetElementSize() * InLen > MAX_int32)
+	{
+		PyUtil::SetPythonError(PyExc_OverflowError, InSelf, *FString::Printf(TEXT("Fixed array of %d elements is too large"), InLen));
+		return -1;
+	}
+
 	void* ArrayValue = FMemory::Malloc(ArrayProp->GetSize(), ArrayProp->GetMinAlignment());
 	ArrayProp->InitializeValue(ArrayValue);
 
@@ -423,6 +430,38 @@ FPyWrapperFixedArray* FPyWrapperFixedArray::CastPyObject(PyObject* InPyObject, P
 
 		SetOptionalPyConversionResult(FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 		return NewArray.Release();
+	}
+
+	// Attempt a direct copy from a buffer (eg, a numpy array) whose items match the element layout
+	{
+		FPyWrapperFixedArrayPtr NewArray;
+		const int CopyResult = PyUtil::CopyMatchingBufferToContainer(InPyObject, InPropDef, [InType, &InPropDef, &NewArray](const int32 InElementCount, TConstArrayView64<uint8> InElementData) -> bool
+		{
+			if (InElementCount == 0)
+			{
+				PyUtil::SetPythonError(PyExc_ValueError, InType, TEXT("Cannot create a fixed array from an empty buffer"));
+				return false;
+			}
+
+			NewArray = FPyWrapperFixedArrayPtr::StealReference(FPyWrapperFixedArray::New(InType));
+			if (FPyWrapperFixedArray::Init(NewArray, InPropDef, InElementCount) != 0)
+			{
+				return false;
+			}
+
+			FMemory::Memcpy(NewArray->ArrayInstance, InElementData.GetData(), InElementData.Num());
+			return true;
+		}, *PyUtil::GetErrorContext(InType));
+
+		if (CopyResult < 0)
+		{
+			return nullptr;
+		}
+		if (CopyResult > 0)
+		{
+			SetOptionalPyConversionResult(FPyConversionResult::SuccessWithCoercion(), OutCastResult);
+			return NewArray.Release();
+		}
 	}
 
 	// Attempt conversion from any iterable sequence type that has a defined length

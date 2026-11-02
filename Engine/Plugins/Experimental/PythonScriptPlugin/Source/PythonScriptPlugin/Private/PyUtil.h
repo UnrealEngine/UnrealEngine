@@ -540,6 +540,14 @@ namespace PyUtil
 	void ReleaseContainerBufferView(Py_buffer* InView);
 
 	/**
+	 * Copy a buffer (eg, a numpy array) into a new container when its items exactly match the layout of InElementDef elements.
+	 * The buffer must be C-contiguous, with shape (N) for elements of one item, or (N, items per element) for structs of several.
+	 * InCopyToContainer creates a container of N elements and copies the buffer's data into it, or returns false with an error set.
+	 * @return 1 if copied, 0 if the object isn't a matching buffer and should be converted element by element, or -1 with an error set
+	 */
+	int CopyMatchingBufferToContainer(PyObject* InPyObject, const FPropertyDef& InElementDef, TFunctionRef<bool(int32 InElementCount, TConstArrayView64<uint8> InElementData)> InCopyToContainer, const TCHAR* InErrorCtxt);
+
+	/**
 	 * A NewObject wrapper for Python which catches some internal check conditions and raises them as Python exceptions instead.
 	 *
 	 * @param InObjClass The class type to create an instance of.
