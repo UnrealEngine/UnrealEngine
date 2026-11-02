@@ -23,6 +23,8 @@ class URetargetChainSettings;
 class UIKRigDefinition;
 class UIKRetargeter;
 class USkeletalMesh;
+class UPoseAsset;
+class UAnimSequence;
 class UIKRigStructViewer;
 
 struct FEdGraphPinType;
@@ -577,6 +579,47 @@ public:
 	 * @return The global-space translation offset of the pelvis bone */
 	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
 	UE_API FVector GetRetargetPoseRootOffset(const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	/** Create a retarget pose from a pose in a Pose Asset, the same way the retarget editor's Import Retarget Pose does, and make it the current pose.
+	 * Each bone whose rotation differs from the preview mesh's reference pose gets a rotation offset, and the pelvis gets the translation offset.
+	 * Raises a script error, and creates nothing, if the Pose Asset is missing, has no pose with that name or uses a skeleton that is not
+	 * compatible with the preview mesh's, or if that side has no preview mesh or no IK Rig (which names the pelvis).
+	 * @param PoseAsset The Pose Asset to read the pose from
+	 * @param PoseName The name of the pose in the Pose Asset
+	 * @param SourceOrTarget Specifies whether to create the pose for the source or target skeleton
+	 * @param NewRetargetPoseName The name of the new retarget pose (made unique); if None, the Pose Asset's name, as in the editor
+	 * @return The name of the new retarget pose, or None if nothing was imported */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName ImportRetargetPoseFromPoseAsset(UPoseAsset* PoseAsset, const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget, const FName NewRetargetPoseName = NAME_None) const;
+
+	/** Create a retarget pose from a frame of an animation sequence, the same way the retarget editor's Import Retarget Pose from Sequence does,
+	 * and make it the current pose. The frame is evaluated on the preview mesh; each bone whose rotation differs from the reference pose gets a
+	 * rotation offset, and the pelvis gets the translation offset.
+	 * Raises a script error, and creates nothing, if the sequence is missing, has no frames, does not have that frame or uses a skeleton that is
+	 * not compatible with the preview mesh's, or if that side has no preview mesh.
+	 * @param Sequence The animation sequence to read the pose from
+	 * @param Frame The frame to read, from 0 to the number of frames minus one
+	 * @param SourceOrTarget Specifies whether to create the pose for the source or target skeleton
+	 * @param NewRetargetPoseName The name of the new retarget pose (made unique); if None, ImportedRetargetPose, as in the editor
+	 * @return The name of the new retarget pose, or None if nothing was imported */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName ImportRetargetPoseFromAnimSequence(UAnimSequence* Sequence, const int32 Frame, const ERetargetSourceOrTarget SourceOrTarget, const FName NewRetargetPoseName = NAME_None) const;
+
+	/** Create a Pose Asset holding a retarget pose, like the retarget editor's Export Retarget Pose. The asset is created in memory and not saved,
+	 * as in the editor; save it with the editor asset library. It uses the preview mesh's skeleton and holds one pose with a unique name (read it
+	 * with the Pose Asset's get_pose_names). The pose is the preview mesh's reference pose with the retarget pose's offsets applied as the retargeter
+	 * applies them, except that bone scales are kept (the retargeter's own pose drops them). ImportRetargetPoseFromPoseAsset gives the same
+	 * retarget pose back for offsets of 0.05 degrees or more on the pelvis and the bones below it; an offset on a bone above the pelvis comes back
+	 * folded into the pelvis offset.
+	 * Raises a script error, and creates nothing, if there is no retarget pose with that name, that side has no preview mesh, the asset path is
+	 * not a valid long package path (for example /Game/Poses/PA_RetargetPose), the folder is not writable (the project's writable folder
+	 * permissions, which UEFN restricts) or an asset already exists there.
+	 * @param RetargetPoseName The name of the retarget pose to export
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @param AssetPath The long package path of the new Pose Asset, or its virtual path as the Content Browser shows it
+	 * @return The new Pose Asset, or None if nothing was exported */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API UPoseAsset* ExportRetargetPoseToPoseAsset(const FName RetargetPoseName, const ERetargetSourceOrTarget SourceOrTarget, const FString& AssetPath) const;
 
 	//
 	// RETARGET POSE C++ ONLY API

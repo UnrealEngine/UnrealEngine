@@ -3,6 +3,17 @@
 #include "RetargetEditor/IKRetargeterController.h"
 
 #include "ScopedTransaction.h"
+#include "AnimationRuntime.h"
+#include "AnimPose.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/PoseAsset.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "ContentBrowserDataSubsystem.h"
+#include "IContentBrowserDataModule.h"
+#include "Misc/PackageName.h"
 #include "Engine/SkeletalMesh.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/OutputDeviceNull.h"
@@ -1982,6 +1993,307 @@ FVector UIKRetargeterController::GetRetargetPoseRootOffset(const FName PoseName,
 	}
 
 	return Pose->GetRootTranslationDelta();
+}
+
+FName UIKRetargeterController::ImportRetargetPoseFromPoseAsset(
+	UPoseAsset* PoseAsset,
+	const FName PoseName,
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const FName NewRetargetPoseName) const
+{
+	using namespace IKRetargeterControllerPrivate;
+	static const TCHAR* FunctionName = TEXT("ImportRetargetPoseFromPoseAsset");
+	FScopeLock Lock(&ControllerLock);
+
+	if (!PoseAsset)
+	{
+		RefuseScriptCall(FunctionName, TEXT("No Pose Asset was given."));
+		return NAME_None;
+	}
+	const int32 PoseIndex = PoseAsset->GetPoseIndexByName(PoseName);
+	if (PoseIndex == INDEX_NONE)
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Pose Asset %s has no pose named %s."), *PoseAsset->GetName(), *PoseName.ToString()));
+		return NAME_None;
+	}
+	USkeletalMesh* Mesh = GetPreviewMesh(SourceOrTarget);
+	if (!Mesh || !Mesh->GetSkeleton())
+	{
+		RefuseScriptCall(FunctionName, TEXT("There is no preview mesh to import the pose onto."));
+		return NAME_None;
+	}
+	const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget);
+	if (!IKRig)
+	{
+		RefuseScriptCall(FunctionName, TEXT("There is no IK Rig, which names the pelvis bone the pose's translation offset is read from."));
+		return NAME_None;
+	}
+	if (!Mesh->GetSkeleton()->IsCompatibleForEditor(FAssetData(PoseAsset)))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Pose Asset %s uses a skeleton that is not compatible with the preview mesh's skeleton."), *PoseAsset->GetName()));
+		return NAME_None;
+	}
+
+	TArray<FTransform> LocalBoneTransformFromPose;
+	PoseAsset->GetFullPose(PoseIndex, LocalBoneTransformFromPose);
+
+	FScopedTransaction Transaction(LOCTEXT("ImportRetargetPose", "Import Retarget Pose"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+
+	// create a new retarget pose to store the data from the selected pose
+	const FName NewPoseName = CreateRetargetPose(NewRetargetPoseName.IsNone() ? FName(PoseAsset->GetName()) : NewRetargetPoseName, SourceOrTarget);
+	FIKRetargetPose& NewPose = GetRetargetPoses(SourceOrTarget)[NewPoseName];
+
+	// iterate over all bones in the reference skeleton and compare against bone in the pose asset
+	// store sparse set of deltas in the new retarget pose
+	const FName PelvisBoneName = IKRig->GetPelvis();
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetNum(); ++BoneIndex)
+	{
+		const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
+		const int32 PoseTrackIndex = PoseAsset->GetTrackIndexByName(BoneName);
+		if (PoseTrackIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		// record a global space translation offset for the root bone
+		if (BoneName == PelvisBoneName)
+		{
+			const FTransform GlobalRefTransform = FAnimationRuntime::GetComponentSpaceTransform(RefSkeleton, RefPose, BoneIndex);
+			const FTransform GlobalImportedTransform = PoseAsset->GetComponentSpaceTransform(BoneName, LocalBoneTransformFromPose);
+			NewPose.SetRootTranslationDelta(GlobalImportedTransform.GetLocation() - GlobalRefTransform.GetLocation());
+		}
+
+		// record a local space delta rotation (if there is one)
+		const FTransform& LocalRefTransform = RefPose[BoneIndex];
+		const FTransform& LocalImportedTransform = LocalBoneTransformFromPose[PoseTrackIndex];
+		const FQuat DeltaRotation = LocalRefTransform.GetRotation().Inverse() * LocalImportedTransform.GetRotation();
+		const double DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
+		constexpr double MinAngleThreshold = 0.05;
+		if (DeltaAngle >= MinAngleThreshold)
+		{
+			NewPose.SetDeltaRotationForBone(BoneName, DeltaRotation);
+		}
+	}
+
+	return NewPoseName;
+}
+
+FName UIKRetargeterController::ImportRetargetPoseFromAnimSequence(
+	UAnimSequence* Sequence,
+	const int32 Frame,
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const FName NewRetargetPoseName) const
+{
+	using namespace IKRetargeterControllerPrivate;
+	static const TCHAR* FunctionName = TEXT("ImportRetargetPoseFromAnimSequence");
+	FScopeLock Lock(&ControllerLock);
+
+	if (!Sequence)
+	{
+		RefuseScriptCall(FunctionName, TEXT("No animation sequence was given."));
+		return NAME_None;
+	}
+	const int32 NumFrames = Sequence->GetNumberOfSampledKeys();
+	if (NumFrames <= 0)
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Animation sequence %s has no frames."), *Sequence->GetName()));
+		return NAME_None;
+	}
+	if (Frame < 0 || Frame >= NumFrames)
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Animation sequence %s has no frame %d. Its frames are 0 to %d."), *Sequence->GetName(), Frame, NumFrames - 1));
+		return NAME_None;
+	}
+	USkeletalMesh* Mesh = GetPreviewMesh(SourceOrTarget);
+	if (!Mesh || !Mesh->GetSkeleton())
+	{
+		RefuseScriptCall(FunctionName, TEXT("There is no preview mesh to import the pose onto."));
+		return NAME_None;
+	}
+	if (!Mesh->GetSkeleton()->IsCompatibleForEditor(FAssetData(Sequence)))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Animation sequence %s uses a skeleton that is not compatible with the preview mesh's skeleton."), *Sequence->GetName()));
+		return NAME_None;
+	}
+
+	// ensure we evaluate the source animation using the skeletal mesh proportions that were evaluated in the viewport
+	FAnimPoseEvaluationOptions EvaluationOptions = FAnimPoseEvaluationOptions();
+	EvaluationOptions.OptionalSkeletalMesh = Mesh;
+
+	// evaluate the sequence at the desired frame
+	FAnimPose ImportedPose;
+	UAnimPoseExtensions::GetAnimPoseAtFrame(Sequence, Frame, EvaluationOptions, ImportedPose);
+
+	FScopedTransaction Transaction(LOCTEXT("ImportRetargetPoseFromSequence", "Import Retarget Pose from Sequence"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+
+	// create a new retarget pose to hold imported data
+	const FName NewPoseName = CreateRetargetPose(NewRetargetPoseName.IsNone() ? FName(TEXT("ImportedRetargetPose")) : NewRetargetPoseName, SourceOrTarget);
+	FIKRetargetPose& ImportedRetargetPose = GetRetargetPoses(SourceOrTarget)[NewPoseName];
+
+	// get all imported bone transforms and record them in the retarget pose
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	const int32 NumBones = RefSkeleton.GetNum();
+	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget);
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
+	{
+		const FName& BoneName = RefSkeleton.GetBoneName(BoneIndex);
+
+		// if this is the pelvis, we want to record the translation delta as well
+		if (BoneName == PelvisBoneName)
+		{
+			const FTransform GlobalTransformImported = UAnimPoseExtensions::GetBonePose(ImportedPose, BoneName, EAnimPoseSpaces::World);
+			const FTransform GlobalTransformReference = UAnimPoseExtensions::GetRefBonePose(ImportedPose, BoneName, EAnimPoseSpaces::World);
+			const FVector TranslationDelta = GlobalTransformImported.GetLocation() - GlobalTransformReference.GetLocation();
+			ImportedRetargetPose.SetRootTranslationDelta(TranslationDelta);
+
+			// rotation offsets are interpreted as relative to the parent (local), but in the case of the pelvis bone,
+			// when we generate the retarget pose, it's parents will be left at ref pose, so we need to generate a local
+			// rotation offset relative to the ref pose parent, NOT the (potentially) posed parent transform from the animation.
+			FTransform GlobalParentTransformInRefPose = FTransform::Identity;
+			const int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
+			if (ParentIndex != INDEX_NONE)
+			{
+				const FName& ParentBoneName = RefSkeleton.GetBoneName(ParentIndex);
+				GlobalParentTransformInRefPose = UAnimPoseExtensions::GetRefBonePose(ImportedPose, ParentBoneName, EAnimPoseSpaces::World);
+			}
+
+			// this is a bit crazy, but we have to generate a delta rotation in the local space of the pelvis
+			// bone while treating the root bone as being in global space since the retarget pose does not consider any
+			// bones above it.
+			const FQuat GlobalDeltaRotation = GlobalTransformImported.GetRotation() * GlobalTransformReference.GetRotation().Inverse();
+			const FQuat BoneGlobalOrig = GlobalTransformReference.GetRotation();
+			const FQuat BoneGlobalPlusOffset = GlobalDeltaRotation * BoneGlobalOrig;
+			const FQuat ParentInv = GlobalParentTransformInRefPose.GetRotation().Inverse();
+			const FQuat BoneLocal = ParentInv * BoneGlobalOrig;
+			const FQuat BoneLocalPlusOffset = ParentInv * BoneGlobalPlusOffset;
+			const FQuat BoneLocalOffset = BoneLocal * BoneLocalPlusOffset.Inverse();
+
+			ImportedRetargetPose.SetDeltaRotationForBone(BoneName, BoneLocalOffset.Inverse());
+		}
+		else
+		{
+			// record the delta rotation
+			const FTransform LocalTransformImported = UAnimPoseExtensions::GetBonePose(ImportedPose, BoneName, EAnimPoseSpaces::Local);
+			const FTransform LocalTransformReference = RefPose[BoneIndex];
+			const FQuat DeltaRotation = LocalTransformReference.GetRotation().Inverse() * LocalTransformImported.GetRotation();
+			// only if it's different than the ref pose
+			const double DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
+			constexpr double MinAngleThreshold = 0.05;
+			if (DeltaAngle >= MinAngleThreshold)
+			{
+				ImportedRetargetPose.SetDeltaRotationForBone(BoneName, DeltaRotation);
+			}
+		}
+	}
+
+	return NewPoseName;
+}
+
+UPoseAsset* UIKRetargeterController::ExportRetargetPoseToPoseAsset(
+	const FName RetargetPoseName,
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const FString& AssetPath) const
+{
+	using namespace IKRetargeterControllerPrivate;
+	static const TCHAR* FunctionName = TEXT("ExportRetargetPoseToPoseAsset");
+	FScopeLock Lock(&ControllerLock);
+
+	const FIKRetargetPose* RetargetPose = GetRetargetPoses(SourceOrTarget).Find(RetargetPoseName);
+	if (!RetargetPose)
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Retarget pose does not exist: %s."), *RetargetPoseName.ToString()));
+		return nullptr;
+	}
+	USkeletalMesh* Mesh = GetPreviewMesh(SourceOrTarget);
+	if (!Mesh || !Mesh->GetSkeleton())
+	{
+		RefuseScriptCall(FunctionName, TEXT("There is no preview mesh to export the pose from."));
+		return nullptr;
+	}
+	// a virtual path, as the Content Browser shows it, is converted to the package path it stands for
+	FString InternalAssetPath = AssetPath;
+	if (const IContentBrowserDataModule* ContentBrowserDataModule = IContentBrowserDataModule::GetPtr())
+	{
+		if (const UContentBrowserDataSubsystem* ContentBrowserData = ContentBrowserDataModule->GetSubsystem())
+		{
+			FString ConvertedPath;
+			if (ContentBrowserData->TryConvertVirtualPath(AssetPath, ConvertedPath) == EContentBrowserPathType::Internal)
+			{
+				InternalAssetPath = ConvertedPath;
+			}
+		}
+	}
+	const FString PackageName = FPackageName::ObjectPathToPackageName(InternalAssetPath);
+	FText InvalidReason;
+	if (!FPackageName::IsValidLongPackageName(PackageName, false, &InvalidReason))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Not a valid asset path: %s (%s). Use a long package path such as /Game/Poses/PA_RetargetPose."), *AssetPath, *InvalidReason.ToString()));
+		return nullptr;
+	}
+	const FString PackagePath = FPackageName::GetLongPackagePath(PackageName);
+	if (!FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().AllPassWritableFolderFilter({ PackagePath }))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Cannot create assets in %s: the folder is not writable."), *PackagePath));
+		return nullptr;
+	}
+	const FString AssetName = FPackageName::GetLongPackageAssetName(PackageName);
+	if (FindObject<UObject>(nullptr, *(PackageName + TEXT(".") + AssetName)) || FPackageName::DoesPackageExist(PackageName))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("An asset already exists at %s."), *PackageName));
+		return nullptr;
+	}
+
+	// the retarget pose as the retarget processor builds it: the reference pose, the pelvis moved by the translation offset in component space,
+	// then each bone's local rotation offset (reference scales are kept, so the pelvis translation reads back the same on scaled bones)
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	TArray<FTransform> LocalPose = RefPose;
+	TArray<FTransform> ComponentSpacePose;
+	FAnimationRuntime::FillUpComponentSpaceTransforms(RefSkeleton, LocalPose, ComponentSpacePose);
+	const int32 PelvisIndex = RefSkeleton.FindBoneIndex(GetPelvisBone(SourceOrTarget));
+	if (PelvisIndex != INDEX_NONE)
+	{
+		FTransform PelvisTransform = ComponentSpacePose[PelvisIndex];
+		PelvisTransform.AddToTranslation(RetargetPose->GetRootTranslationDelta());
+		const int32 ParentIndex = RefSkeleton.GetParentIndex(PelvisIndex);
+		LocalPose[PelvisIndex] = ParentIndex == INDEX_NONE ? PelvisTransform : PelvisTransform.GetRelativeTransform(ComponentSpacePose[ParentIndex]);
+	}
+	for (const TTuple<FName, FQuat>& BoneDelta : RetargetPose->GetAllDeltaRotations())
+	{
+		const int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneDelta.Key);
+		if (BoneIndex != INDEX_NONE)
+		{
+			LocalPose[BoneIndex].SetRotation(RefPose[BoneIndex].GetRotation() * BoneDelta.Value);
+		}
+	}
+	FAnimationRuntime::FillUpComponentSpaceTransforms(RefSkeleton, LocalPose, ComponentSpacePose);
+
+	// create new pose asset, as the editor's Export Retarget Pose does
+	UPackage* Package = CreatePackage(*PackageName);
+	UPoseAsset* NewPoseAsset = NewObject<UPoseAsset>(Package, UPoseAsset::StaticClass(), FName(AssetName), RF_Public | RF_Standalone);
+	NewPoseAsset->SetSkeleton(const_cast<USkeleton*>(Mesh->GetSkeleton()));
+	NewPoseAsset->SetPreviewMesh(Mesh);
+
+	// fill it through the same Pose Asset function the editor uses, from a mesh component that holds the pose; the component is never
+	// registered, so it needs no world, and with double buffering off the pose written here is the one the Pose Asset reads
+	USkeletalMeshComponent* PoseComponent = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	PoseComponent->SetSkeletalMeshAsset(Mesh);
+	PoseComponent->SetComponentSpaceTransformsDoubleBuffering(false);
+	PoseComponent->GetEditableComponentSpaceTransforms() = ComponentSpacePose;
+	NewPoseAsset->AddPoseWithUniqueName(PoseComponent);
+	PoseComponent->MarkAsGarbage();
+
+	// mark asset dirty
+	FAssetRegistryModule::AssetCreated(NewPoseAsset);
+	NewPoseAsset->MarkPackageDirty();
+	return NewPoseAsset;
 }
 
 FName UIKRetargeterController::MakePoseNameUnique(const FString& PoseName, const ERetargetSourceOrTarget SourceOrTarget) const
