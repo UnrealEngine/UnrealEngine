@@ -8,6 +8,10 @@
 #include "PipelineStateCache.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHIStaticStates.h"
+#include "Stats/Stats.h"
+
+DECLARE_CYCLE_STAT(TEXT("NDIMedia Converter Convert"), STAT_NDIMedia_ConverterConvert, STATGROUP_Media);
+DECLARE_CYCLE_STAT(TEXT("NDIMedia Converter Update Input Textures"), STAT_NDIMedia_ConverterUpdateInputTextures, STATGROUP_Media);
 
 namespace UE::NDIMediaTextureSampleConverter
 {
@@ -51,6 +55,7 @@ uint32 FNDIMediaTextureSampleConverter::GetConverterInfoFlags() const
 bool FNDIMediaTextureSampleConverter::Convert(FRHICommandListImmediate& InRHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& InHints)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaTextureSampleConverter::Convert);
+	SCOPE_CYCLE_COUNTER(STAT_NDIMedia_ConverterConvert);
 
 	TSharedPtr<FNDIMediaTextureSample> Sample = SampleWeak.Pin();
 	if (!Sample || !Sample->GetBuffer())
@@ -285,6 +290,7 @@ void FNDIMediaTextureSampleConverter::DrawFieldStretch(FRHICommandListImmediate&
 bool FNDIMediaTextureSampleConverter::UpdateInputTextures(FRHICommandList& InRHICmdList, const TSharedPtr<FNDIMediaTextureSample>& InSample)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaTextureSampleConverter::UpdateInputTextures);
+	SCOPE_CYCLE_COUNTER(STAT_NDIMedia_ConverterUpdateInputTextures);
 
 	const uint8* Buffer = static_cast<const uint8*>(InSample->GetBuffer());
 	

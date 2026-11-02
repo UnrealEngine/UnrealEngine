@@ -89,7 +89,7 @@ namespace UE::NDIMedia::TimeDelay::Tests
 		TArray<FLinearColor> Pixels;
 		FIntPoint Size = FIntPoint::ZeroValue;
 		OutNumber = ReadBack(InRun.Playback.MediaTexture.Get(), Pixels, Size) ? ReadFrameNumber(Pixels, Size) : INDEX_NONE;
-		return OutNumber != INDEX_NONE && InRun.Playback.Source.DeliveryTimes[OutNumber] > 0.0;
+		return OutNumber != INDEX_NONE && InRun.Playback.Source.GetDeliveryTime(OutNumber) > 0.0;
 	}
 }
 
@@ -159,7 +159,7 @@ bool FNDIMediaTimeDelayTest::RunTest(const FString& Parameters)
 			int32 Number = INDEX_NONE;
 			if (ReadDisplayedFrame(*Run, Number))
 			{
-				Run->Ages.Add(FPlatformTime::Seconds() - Run->Playback.Source.DeliveryTimes[Number]);
+				Run->Ages.Add(FPlatformTime::Seconds() - Run->Playback.Source.GetDeliveryTime(Number));
 			}
 			return Run->Ages.Num() >= NumMeasurements;
 		},

@@ -4,7 +4,10 @@
 
 #include "MediaIOCoreTextureSampleBase.h"
 
+#include <atomic>
+
 class FNDIMediaTextureSampleConverter;
+class FNDIReceivedVideoFrame;
 struct NDIlib_video_frame_v2_t;
 
 /**
@@ -77,9 +80,10 @@ public:
 	 * @param InVideoFrame Received Video frame data from NDI.
 	 * @param InSourceColorSettings Information about the texture color encoding and color space.
 	 * @param InTime Current playback time of the sample.
+	 * @param InReceivedFrame If set, the received frame InVideoFrame is, which the sample keeps and shows instead of a copy.
 	 * @return true if the sample was correctly initialized, false otherwise.
 	 */
-	bool Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FTimespan& InTime, const TOptional<FTimecode>& InTimecode);
+	bool Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FTimespan& InTime, const TOptional<FTimecode>& InTimecode, const TSharedPtr<FNDIReceivedVideoFrame>& InReceivedFrame = nullptr);
 
 	/**
 	 * Initialize the sample with one frame made from its two fields, taking the time and timecode of the first field.
@@ -111,8 +115,23 @@ public:
 		return FIntPoint(Width, Height);
 	}
 
+	/** The sample's pixels, in its own buffer or in the received frame it keeps. */
+	const uint8* GetPixels() const
+	{
+		return static_cast<const uint8*>(ExternalBuffer ? ExternalBuffer : Buffer.GetData());
+	}
+
+	/** Size in bytes of the pixels returned by GetPixels. */
+	int64 GetPixelsSize() const
+	{
+		return ExternalBuffer ? ReceivedFrameSize : Buffer.Num();
+	}
+
 	/** What the buffer holds. */
 	EFieldLayout FieldLayout = EFieldLayout::Progressive;
+
+	/** Set when Just-In-Time Rendering picks the sample to render, on the render thread. */
+	std::atomic<bool> bPickedToRender = false;
 
 	/** Needs a custom conversion. */
 	bool bIsCustomFormat = false;
@@ -124,6 +143,10 @@ public:
 	TSharedPtr<FNDIMediaTextureSampleConverter> CustomConverter;
 
 private:
+	/** The received frame the sample shows the buffers of, given back to the runtime when the sample is freed. */
+	TSharedPtr<FNDIReceivedVideoFrame> ReceivedFrame;
+	int64 ReceivedFrameSize = 0;
+
 	/** Selects the custom converter path, keeping the converter the sample already had. */
 	void CommitConversionMode(ECustomConversionMode InMode, const TSharedPtr<FNDIMediaTextureSampleConverter>& InConverterBackup);
 };

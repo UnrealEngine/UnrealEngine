@@ -65,6 +65,15 @@ namespace UE::NDIMedia::VideoFormat::Tests
 	constexpr int32 FrozenTicks = 6;
 	constexpr double FrozenSeconds = 0.1;
 
+	/**
+	 * BothFieldsShown: alternations watched, and the share of the frames delivered meanwhile that must show both fields.
+	 * Not all of them, as the engine does not tick exactly at the field rate. Only checked when the engine ticked at
+	 * least BothFieldsMinTicksPerFrame times per frame: slower, as on a busy machine, it cannot show every field.
+	 */
+	constexpr int32 BothFieldsAlternations = 16;
+	constexpr double BothFieldsMinShare = 0.7;
+	constexpr double BothFieldsMinTicksPerFrame = 1.8;
+
 	/** 100% bars, so the expected values are the same before and after an sRGB transfer function. */
 	const FLinearColor Bars[] =
 	{
@@ -128,9 +137,10 @@ namespace UE::NDIMedia::VideoFormat::Tests
 		EveryFrameDrawn,
 		/** The source is PQ encoded, so its white decodes far above 1: the output must keep it, not clip it. */
 		HdrNotClipped,
-		/** Interleaved frames arrive on every engine tick, which runs faster than the source: the samples must keep the
-		    order of their times, newest first, which the samples are picked by. With bScanSwitch, the source keeps changing
-		    between progressive and interleaved frames, so the order must also hold across the changes. */
+		/** Interleaved frames arrive as fast as the player asks for them, faster than the source's frame rate, as when they
+		    queued up: the samples must keep the order of their times, newest first, which the samples are picked by. With
+		    bScanSwitch, the source keeps changing between progressive and interleaved frames, so the order must also hold
+		    across the changes. */
 		SampleTimesInOrder,
 	};
 
@@ -145,6 +155,8 @@ namespace UE::NDIMedia::VideoFormat::Tests
 		ECheck Check = ECheck::Picture;
 		/** The source keeps changing between progressive frames and fields, or interleaved frames with bInterleaved. */
 		bool bScanSwitch = false;
+		/** The receiver also captures at the end of each render thread frame, as a timecode provider sharing it does. */
+		bool bSharedReceiver = false;
 	};
 
 	const FScan Scans[] =
@@ -164,6 +176,7 @@ namespace UE::NDIMedia::VideoFormat::Tests
 		{ TEXT("InterleavedWeave"), EScan::Weave, false, true },
 		{ TEXT("BlendDistantFields"), EScan::Blend, false, false, ECheck::NoFrameFromDistantFields },
 		{ TEXT("InterleavedBobLatest"), EScan::Bob, false, true, ECheck::BothFieldsShown },
+		{ TEXT("InterleavedBobLatestSharedReceiver"), EScan::Bob, false, true, ECheck::BothFieldsShown, false, true },
 		{ TEXT("ScanSwitch"), EScan::Bob, false, false, ECheck::EveryFrameDrawn },
 		{ TEXT("HdrProgressive"), EScan::Progressive, false, false, ECheck::HdrNotClipped },
 		{ TEXT("HdrBob"), EScan::Bob, false, false, ECheck::HdrNotClipped },
@@ -573,6 +586,10 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 			Source.TimecodeStep = Scan->Check == ECheck::NoFrameFromDistantFields ? 3 * FieldTicks : FieldTicks;
 		}
 	}
+	if (Scan->Check == ECheck::SampleTimesInOrder)
+	{
+		Source.FrameInterval = 0.0;
+	}
 	if (Scan->Check == ECheck::BothFieldsShown || Scan->Check == ECheck::EveryFrameDrawn)
 	{
 		// Frames at the frame rate, so each field stays the latest sample for a while.
@@ -583,6 +600,10 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 	Source.Width = Width;
 	Source.Height = Scan->bInterleaved && !Scan->bScanSwitch ? 2 * Height : Height;
 	Source.NDITimecode = SourceNDITimecode;
+	if (Scan->bSharedReceiver)
+	{
+		Playback->ReceiverCaptureMode = FNDIStreamReceiver::ECaptureMode::OnEndFrameRT;
+	}
 
 	const ECheck Check = Scan->Check;
 	const EOpenResult OpenResult = OpenFakeSource(*this, *Playback, [bJustInTimeRendering, bBurnIn, ScanType, Check](UNDIMediaSource& InMediaSource)
@@ -647,7 +668,7 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 		const TSharedRef<FOrder> Order = MakeShared<FOrder>();
 		Order->StartSeconds = FPlatformTime::Seconds();
 
-		// Uncapped, so that the engine ticks faster than the 30 fps source, as after a hitch, when frames queue up.
+		// Uncapped, so that the engine ticks faster than the 30 fps source when it receives the frames itself.
 		IConsoleVariable* MaxFPS = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
 		if (MaxFPS)
 		{
@@ -723,9 +744,10 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 						}
 						Playback->Failures.Reset();
 						// The engine ticks faster than the source: count each delivered picture once.
-						if (Playback->Source.Timestamp != *LastCountedDelivery)
+						const int64 Deliveries = Playback->Source.GetDeliveries();
+						if (Deliveries != *LastCountedDelivery)
 						{
-							*LastCountedDelivery = Playback->Source.Timestamp;
+							*LastCountedDelivery = Deliveries;
 							++*Pictures;
 						}
 					}
@@ -760,8 +782,14 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 			bool bField0 = false;
 			bool bField1 = false;
 			bool bFrame = false;
-			/** Times field 1 was shown after field 0. */
+			/** Times field 1 was shown after field 0, and the frames delivered between the first time and the last. */
 			int32 Alternations = 0;
+			int64 FirstAlternationDelivery = 0;
+			int64 AlternationDeliveries = 0;
+			/** Ticks that showed a picture, and those between the first alternation and the last. */
+			int32 Ticks = 0;
+			int32 FirstAlternationTick = 0;
+			int32 AlternationTicks = 0;
 			int32 LastField = INDEX_NONE;
 			float PreviousMaxFPS = 0.0f;
 			/** The gray shown, since when and for how many ticks, and whether it stayed long enough to be a frozen output. */
@@ -800,7 +828,7 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 						Observed->WatchFromSeconds = Now + ScanSwitchTimeDelay;
 					}
 					Observed->LastTickSeconds = Now;
-					const bool bWatching = Playback->Source.Timestamp > ScanSwitchDeliveries && Now >= Observed->WatchFromSeconds;
+					const bool bWatching = Playback->Source.GetDeliveries() > ScanSwitchDeliveries && Now >= Observed->WatchFromSeconds;
 					if (bWatching && Observed->GrayTicks > 0 && FMath::Abs(Gray - Observed->Gray) < 0.02f)
 					{
 						++Observed->GrayTicks;
@@ -819,9 +847,17 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 					const int32 Field = Value > 0.9f ? 0 : Value < 0.1f ? 1 : INDEX_NONE;
 					Observed->bField0 |= Field == 0;
 					Observed->bField1 |= Field == 1;
+					++Observed->Ticks;
 					if (Field == 1 && Observed->LastField == 0)
 					{
-						++Observed->Alternations;
+						const int64 Deliveries = Playback->Source.GetDeliveries();
+						if (Observed->Alternations++ == 0)
+						{
+							Observed->FirstAlternationDelivery = Deliveries;
+							Observed->FirstAlternationTick = Observed->Ticks;
+						}
+						Observed->AlternationDeliveries = Deliveries - Observed->FirstAlternationDelivery;
+						Observed->AlternationTicks = Observed->Ticks - Observed->FirstAlternationTick;
 					}
 					if (Field != INDEX_NONE)
 					{
@@ -831,13 +867,13 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 
 				if (Check == ECheck::BothFieldsShown)
 				{
-					return Observed->Alternations >= 3;
+					return Observed->Alternations >= BothFieldsAlternations;
 				}
 
 				// Each kind of frame twice, and the time delay after the last change.
 				if (Check == ECheck::EveryFrameDrawn)
 				{
-					return Observed->bFroze || Playback->Source.Timestamp >= 5 * ScanSwitchDeliveries;
+					return Observed->bFroze || Playback->Source.GetDeliveries() >= 5 * ScanSwitchDeliveries;
 				}
 
 				// No frame may appear: watch for a while.
@@ -870,6 +906,22 @@ bool FNDIMediaVideoFormatTest::RunTest(const FString& Parameters)
 			if (Check == ECheck::NoFrameFromDistantFields && Observed->bFrame)
 			{
 				AddError(TEXT("Blend combined two fields three field periods apart, which belong to different frames."));
+			}
+			if (Check == ECheck::BothFieldsShown && Observed->Alternations >= BothFieldsAlternations)
+			{
+				// Each alternation after the first one completes a frame shown with both fields.
+				const int64 Frames = FMath::Max<int64>(Observed->AlternationDeliveries, 1);
+				const double Share = static_cast<double>(Observed->Alternations - 1) / Frames;
+				const double TicksPerFrame = static_cast<double>(Observed->AlternationTicks) / Frames;
+				AddInfo(FString::Printf(TEXT("%d of %lld frames showed both fields, in %d ticks."), Observed->Alternations - 1, Observed->AlternationDeliveries, Observed->AlternationTicks));
+				if (TicksPerFrame < BothFieldsMinTicksPerFrame)
+				{
+					AddInfo(FString::Printf(TEXT("The engine ticked %.1f times per frame, too slowly to show every field: the share is not checked."), TicksPerFrame));
+				}
+				else if (Share < BothFieldsMinShare)
+				{
+					AddError(FString::Printf(TEXT("Only %d of %lld frames showed both fields: the first field of the others was never shown."), Observed->Alternations - 1, Observed->AlternationDeliveries));
+				}
 			}
 			return true;
 		}));

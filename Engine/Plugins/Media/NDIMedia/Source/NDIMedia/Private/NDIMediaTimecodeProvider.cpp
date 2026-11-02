@@ -63,7 +63,7 @@ bool UNDIMediaTimecodeProvider::Initialize(UEngine* InEngine)
 	Receiver->SetSyncTimecodeToSource(/* bInSyncTimecodeToSource*/true);
 	Receiver->Initialize(SourceSettings, FNDIStreamReceiver::ECaptureMode::OnEndFrameRT);
 
-	VideoFrameReceivedHandle = Receiver->OnVideoFrameReceived.AddLambda([this](FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTimecode)
+	VideoFrameReceivedHandle = Receiver->OnVideoFrameReceived.AddLambda([this](FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTimecode, const TSharedPtr<FNDIReceivedVideoFrame>&)
 	{
 		FScopeLock Lock(&StateSyncContext);
 		State = ETimecodeProviderSynchronizationState::Synchronized;

@@ -91,6 +91,36 @@ namespace UE::NDIStreamReceiver::Private
 	}
 }
 
+FNDIReceiveInstance::FNDIReceiveInstance(const TSharedPtr<FNDIMediaRuntimeLibrary>& InNdiLib, NDIlib_recv_instance_t InInstance)
+	: NdiLib(InNdiLib)
+	, Instance(InInstance)
+{
+}
+
+FNDIReceiveInstance::~FNDIReceiveInstance()
+{
+	// The runtime is unloaded last, at shutdown, and its instances go with it.
+	if (Instance && UE::NDIStreamReceiver::Private::IsLibraryLoaded(NdiLib))
+	{
+		NdiLib->Lib->recv_destroy(Instance);
+	}
+}
+
+FNDIReceivedVideoFrame::FNDIReceivedVideoFrame(const TSharedRef<FNDIReceiveInstance>& InInstance, const NDIlib_video_frame_v2_t& InFrame)
+	: Instance(InInstance)
+	, Frame(InFrame)
+{
+}
+
+FNDIReceivedVideoFrame::~FNDIReceivedVideoFrame()
+{
+	FNDIMediaRuntimeLibrary* NdiLib = Instance->GetNdiLib();
+	if (NdiLib && NdiLib->IsLoaded())
+	{
+		NdiLib->Lib->recv_free_video_v2(Instance->Get(), &Frame);
+	}
+}
+
 FNDIStreamReceiver::FNDIStreamReceiver(const TSharedPtr<FNDIMediaRuntimeLibrary>& InNdiLib)
 	: Resolution(0, 0)
 	, bUseFrameSync(CVarNDIUseFrameSync.GetValueOnAnyThread())
@@ -119,7 +149,7 @@ bool FNDIStreamReceiver::Initialize(const FNDISourceSettings& InSourceSettings, 
 		ReceiveSettings.bandwidth = NDIlib_recv_bandwidth_highest;
 		ReceiveSettings.color_format = UE::NDIStreamReceiver::Private::GetNDIRecvColorFormat();
 
-		ReceiveInstance = NdiLib->Lib->recv_create_v3(&ReceiveSettings);
+		SetReceiveInstance(NdiLib->Lib->recv_create_v3(&ReceiveSettings));
 		
 		if (!ReceiveInstance)
 		{
@@ -209,7 +239,7 @@ bool FNDIStreamReceiver::StartConnection()
 		StopConnection();
 
 		// set the receiver to the new connection
-		ReceiveInstance = NewReceiveInstance;
+		SetReceiveInstance(NewReceiveInstance);
 
 		// create a new frame sync instance
 		if (bUseFrameSync)
@@ -237,11 +267,7 @@ void FNDIStreamReceiver::StopConnection()
 	}
 
 	// Free the receiver
-	if (ReceiveInstance != nullptr)
-	{
-		NdiLib->Lib->recv_destroy(ReceiveInstance);
-		ReceiveInstance = nullptr;
-	}
+	ReleaseReceiveInstance();
 }
 
 bool FNDIStreamReceiver::ChangeConnection(const FNDISourceSettings& InSourceSettings)
@@ -366,8 +392,7 @@ void FNDIStreamReceiver::Shutdown()
 				FrameSyncInstance = nullptr;
 			}
 
-			NdiLib->Lib->recv_destroy(ReceiveInstance);
-			ReceiveInstance = nullptr;
+			ReleaseReceiveInstance();
 		}
 	}
 
@@ -379,15 +404,14 @@ void FNDIStreamReceiver::Shutdown()
 	{
 		FScopeLock Lock(&TimecodeSyncContext);
 		FrameRate = FFrameRate(60, 1);
+		Resolution = FIntPoint(0, 0);
+		Timecode = FTimecode(0, FFrameRate(60, 1), true, true);
 	}
-	Resolution = FIntPoint(0, 0);
-	Timecode = FTimecode(0, FFrameRate(60, 1), true, true);
 }
 
 bool FNDIStreamReceiver::FetchVideo(const FTimespan& InTime)
 {
-	// This function can either be called from the game thread or rendering thread.
-	// todo: dedicated thread for the frame copy.
+	// This function can be called from the game thread, the rendering thread or a player's capture thread.
 
 	// Ensure thread safety
 	FScopeLock Lock(&RenderSyncContext);
@@ -400,6 +424,8 @@ bool FNDIStreamReceiver::FetchVideo(const FTimespan& InTime)
 
 	NDIlib_video_frame_v2_t VideoFrame;
 
+	// Without frame sync, the frame can outlive this call: it goes back to the runtime with the last reference to it.
+	TSharedPtr<FNDIReceivedVideoFrame> ReceivedFrame;
 	if (bUseFrameSync && FrameSyncInstance)
 	{
 		NdiLib->Lib->framesync_capture_video(FrameSyncInstance, &VideoFrame, NDIlib_frame_format_type_progressive);
@@ -411,6 +437,7 @@ bool FNDIStreamReceiver::FetchVideo(const FTimespan& InTime)
 		{
 			return false;
 		}
+		ReceivedFrame = MakeShared<FNDIReceivedVideoFrame>(ReceiveInstanceOwner.ToSharedRef(), VideoFrame);
 	}
 
 	// Update our Performance Metrics
@@ -429,11 +456,13 @@ bool FNDIStreamReceiver::FetchVideo(const FTimespan& InTime)
 			FrameRate = FFrameRate(VideoFrame.frame_rate_N, VideoFrame.frame_rate_D);
 		}
 
-		// Update the Resolution
-		Resolution.X = VideoFrame.xres;
-		Resolution.Y = VideoFrame.yres;
-
-		Timecode = ConvertTimecode(VideoFrame.timecode);
+		// Converted with the frame rate just set, before taking the lock again, as the conversion takes it.
+		const FTimecode FrameTimecode = ConvertTimecode(VideoFrame.timecode);
+		{
+			FScopeLock TimecodeLock(&TimecodeSyncContext);
+			Resolution = FIntPoint(VideoFrame.xres, VideoFrame.yres);
+			Timecode = FrameTimecode;
+		}
 
 		// Redraw if:
 		// - timestamp is undefined, or
@@ -448,7 +477,7 @@ bool FNDIStreamReceiver::FetchVideo(const FTimespan& InTime)
 			LastFrameTimestamp = VideoFrame.timestamp;
 			LastFrameFormatType = VideoFrame.frame_format_type;
 
-			OnVideoFrameReceived.Broadcast(this, VideoFrame, InTime);
+			OnVideoFrameReceived.Broadcast(this, VideoFrame, InTime, ReceivedFrame);
 
 			if (VideoFrame.p_metadata)
 			{
@@ -458,14 +487,10 @@ bool FNDIStreamReceiver::FetchVideo(const FTimespan& InTime)
 		}
 	}
 
-	// Release the video. You could keep the frame if you want and release it later.
+	// Release the video, unless a listener kept it.
 	if (bUseFrameSync && FrameSyncInstance)
 	{
 		NdiLib->Lib->framesync_free_video(FrameSyncInstance, &VideoFrame);
-	}
-	else
-	{
-		NdiLib->Lib->recv_free_video_v2(ReceiveInstance, &VideoFrame);
 	}
 	
 	return bFrameReceived;
@@ -604,6 +629,23 @@ void FNDIStreamReceiver::SetIsCurrentlyConnected(bool bInConnected, bool bInDela
 	}
 }
 
+void FNDIStreamReceiver::SetReceiveInstance(NDIlib_recv_instance_t InInstance)
+{
+	ReceiveInstance = InInstance;
+	ReceiveInstanceOwner = InInstance ? MakeShared<FNDIReceiveInstance>(NdiLib, InInstance).ToSharedPtr() : nullptr;
+}
+
+void FNDIStreamReceiver::ReleaseReceiveInstance()
+{
+	// Frames still in use keep the instance alive: it stops receiving now.
+	if (ReceiveInstance && ReceiveInstanceOwner && !ReceiveInstanceOwner.IsUnique())
+	{
+		NdiLib->Lib->recv_connect(ReceiveInstance, nullptr);
+	}
+	ReceiveInstance = nullptr;
+	ReceiveInstanceOwner.Reset();
+}
+
 void FNDIStreamReceiver::GatherPerformanceMetrics()
 {
 	// provide references to store the values
@@ -643,8 +685,9 @@ const FNDISourceSettings& FNDIStreamReceiver::GetCurrentSourceSettings() const
 	return SourceSettings;
 }
 
-const FTimecode& FNDIStreamReceiver::GetCurrentTimecode() const
+FTimecode FNDIStreamReceiver::GetCurrentTimecode() const
 {
+	FScopeLock Lock(&TimecodeSyncContext);
 	return Timecode;
 }
 
@@ -677,7 +720,8 @@ FFrameRate FNDIStreamReceiver::GetCurrentFrameRate() const
 	return FrameRate;
 }
 
-const FIntPoint& FNDIStreamReceiver::GetCurrentResolution() const
+FIntPoint FNDIStreamReceiver::GetCurrentResolution() const
 {
+	FScopeLock Lock(&TimecodeSyncContext);
 	return Resolution;
 }

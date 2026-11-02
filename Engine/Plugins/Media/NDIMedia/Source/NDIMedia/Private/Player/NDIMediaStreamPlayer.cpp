@@ -21,10 +21,15 @@
 #include "NDISourceName.h"
 #include "NDIStreamReceiver.h"
 #include "NDIStreamReceiverManager.h"
+#include "OpenColorIORendering.h"
 #include "Containers/StaticArray.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/ThreadSafeCounter64.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Stats/Stats.h"
 #include "UObject/SoftObjectPath.h"
 #include "XmlFile.h"
 
@@ -35,6 +40,23 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "NDIMediaPlayer"
+
+DECLARE_CYCLE_STAT(TEXT("NDIMedia Player Receive Video Frame"), STAT_NDIMedia_PlayerReceiveVideoFrame, STATGROUP_Media);
+DECLARE_CYCLE_STAT(TEXT("NDIMedia Player Receive Audio Frame"), STAT_NDIMedia_PlayerReceiveAudioFrame, STATGROUP_Media);
+
+static TAutoConsoleVariable<bool> CVarNDIUseCaptureThread(
+	TEXT("NDIMediaReceiver.UseCaptureThread"),
+	true,
+	TEXT("Receive NDI video, audio and metadata on a thread of each player instead of the game thread. Not used with frame sync. ")
+	TEXT("Note: need to restart the streams for this cvar to take effect."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<bool> CVarNDIUseRuntimeFrameBuffers(
+	TEXT("NDIMediaReceiver.UseRuntimeFrameBuffers"),
+	true,
+	TEXT("Show received NDI video frames from the buffers the NDI runtime delivered them in, instead of copies. ")
+	TEXT("Frame sync, Burn Frame Timecode and fields of interleaved frames always copy."),
+	ECVF_Default);
 
 class FNDIMediaTextureSamplePool : public TMediaObjectPool<FNDIMediaTextureSample>
 {};
@@ -68,6 +90,15 @@ namespace UE::NDIMediaStreamPlayer::Private
 #if NDI_MEDIA_HDR_VALIDATION_TEST
 	static FThreadSafeCounter64 GHdrValidationFrameCounter(0);
 #endif
+
+	/** Records that Just-In-Time Rendering picked InSample, which releases a second field held back after it. */
+	void MarkPickedToRender(const TSharedPtr<FMediaIOCoreTextureSampleBase>& InSample)
+	{
+		if (InSample)
+		{
+			static_cast<FNDIMediaTextureSample*>(InSample.Get())->bPickedToRender = true;
+		}
+	}
 
 	const FXmlNode* FindNodeByTagRecursive(const FXmlNode* InNode, const FString& InTag)
 	{
@@ -283,6 +314,9 @@ bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	{
 		return false;
 	}
+	FrameEvaluationType = EvaluationType;
+	// Before the frame handlers are bound: a receiver shared with another object may already be capturing.
+	UpdateOCIOResources();
 
 #if WITH_EDITOR
 	if (!bIsReopening)
@@ -326,9 +360,10 @@ bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 		FScopeLock PendingFieldLock(&PendingFieldSyncContext);
 		PendingFirstField.Reset();
 		DeferredField.Reset();
+		DeferredFirstField.Reset();
 		LastVideoSampleTime = FTimespan::MinValue();
 	}
-	bReceivingFields = false;
+	ReceivedFrameDim = FIntPoint::ZeroValue;
 
 	// Setup our different supported channels based on source settings
 	SetupSampleChannels();
@@ -406,11 +441,20 @@ bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	Receiver->SetSyncTimecodeToSource(InOptions->GetMediaOption(UE::NDIMediaSourceOptions::SyncTimecodeToSource, true));
 
 	// Start up the receiver under the player's control.
-	return Receiver->Initialize(SourceSettings, FNDIStreamReceiver::ECaptureMode::Manual);
+	if (!Receiver->Initialize(SourceSettings, FNDIStreamReceiver::ECaptureMode::Manual))
+	{
+		return false;
+	}
+
+	StartCaptureThread();
+	return true;
 }
 
 void FNDIMediaStreamPlayer::Close()
 {
+	// Before anything the frame handlers use goes away.
+	StopCaptureThread();
+
 	NDIPlayerState = EMediaState::Closed;
 
 #if WITH_EDITOR
@@ -440,6 +484,7 @@ void FNDIMediaStreamPlayer::Close()
 		FScopeLock PendingFieldLock(&PendingFieldSyncContext);
 		PendingFirstField.Reset();
 		DeferredField.Reset();
+		DeferredFirstField.Reset();
 		LastVideoSampleTime = FTimespan::MinValue();
 	}
 	TextureSamplePool->Reset();
@@ -523,6 +568,7 @@ bool FNDIMediaStreamPlayer::PickedSampleHasCustomConverter_RenderThread(FMediaIO
 		FrameInformation.EvaluationOffset = InProxySample.GetEvaluationOffsetInSeconds();
 
 		PickedSample = Super::PickSampleToRender_RenderThread(FrameInformation);
+		UE::NDIMediaStreamPlayer::Private::MarkPickedToRender(PickedSample);
 		PickedSampleFrame = GFrameCounterRenderThread;
 		PickedSampleProxy = &InProxySample;
 
@@ -546,7 +592,9 @@ TSharedPtr<FMediaIOCoreTextureSampleBase> FNDIMediaStreamPlayer::PickSampleToRen
 	{
 		return MoveTemp(PickedSample);
 	}
-	return Super::PickSampleToRender_RenderThread(InFrameInformation);
+	TSharedPtr<FMediaIOCoreTextureSampleBase> Sample = Super::PickSampleToRender_RenderThread(InFrameInformation);
+	UE::NDIMediaStreamPlayer::Private::MarkPickedToRender(Sample);
+	return Sample;
 }
 
 void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
@@ -555,10 +603,12 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 
 	if (CurrentState == EMediaState::Preparing || CurrentState == EMediaState::Playing)
 	{
+		UpdateOCIOResources();
 		ReleaseDeferredField(false);
 
-		if (Receiver != nullptr)
+		if (Receiver != nullptr && !CaptureThread.IsJoinable())
 		{
+			TGuardValue FetchingGuard(bFetchingInTickFetch, true);
 			if (bCaptureAudio)
 			{
 				Receiver->FetchAudio(InTime);
@@ -589,8 +639,7 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 			//VideoTrackFormat.TypeName = Configuration.Configuration.MediaMode.GetModeName().ToString();
 
 			// Detect changes in video format.
-			const FIntPoint ReceivedResolution = Receiver->GetCurrentResolution();
-			const FIntPoint FrameResolution = bReceivingFields ? FIntPoint(ReceivedResolution.X, ReceivedResolution.Y * 2) : ReceivedResolution;
+			const FIntPoint FrameResolution = ReceivedFrameDim.load();
 			if (VideoTrackFormat.Dim != FrameResolution)
 			{
 				VideoTrackFormat.Dim = FrameResolution;
@@ -618,9 +667,10 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 	}
 }
 
-void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& /*InTime*/)
+void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& /*InTime*/, const TSharedPtr<FNDIReceivedVideoFrame>& InReceivedFrame)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaStreamPlayer::HandleVideoFrameReceived);
+	SCOPE_CYCLE_COUNTER(STAT_NDIMedia_PlayerReceiveVideoFrame);
 
 	const double ArrivalSeconds = FPlatformTime::Seconds();
 
@@ -635,6 +685,8 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 	{
 		return;
 	}
+
+	const TSharedPtr<FNDIReceivedVideoFrame> ReceivedFrame = CVarNDIUseRuntimeFrameBuffers.GetValueOnAnyThread() ? InReceivedFrame : nullptr;
 
 #if NDI_MEDIA_HDR_VALIDATION_TEST
 	const int64 FrameIndex = UE::NDIMediaStreamPlayer::Private::GHdrValidationFrameCounter.Increment();
@@ -656,14 +708,16 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 
 	UpdateNdiColorSettings();
 
-	bReceivingFields = InVideoFrame.frame_format_type == NDIlib_frame_format_type_field_0 || InVideoFrame.frame_format_type == NDIlib_frame_format_type_field_1;
+	// One value, so that the game thread never pairs a field's height with a frame's.
+	const bool bField = InVideoFrame.frame_format_type == NDIlib_frame_format_type_field_0 || InVideoFrame.frame_format_type == NDIlib_frame_format_type_field_1;
+	ReceivedFrameDim = FIntPoint(InVideoFrame.xres, bField ? 2 * InVideoFrame.yres : InVideoFrame.yres);
 
 	FTimecode SourceTimecode = InReceiver->GetCurrentTimecode();
 
 	// Samples are stamped on the clock the player plays against, whichever thread fetched them.
 	FTimespan SampleTime = FTimespan::FromSeconds(GetPlatformSeconds());
 
-	if (EvaluationType == EMediaIOSampleEvaluationType::Timecode)
+	if (FrameEvaluationType == EMediaIOSampleEvaluationType::Timecode)
 	{
 		SampleTime = SourceTimecode.ToTimespan(InReceiver->GetCurrentFrameRate());
 	}
@@ -681,7 +735,7 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 		{
 			NDIlib_video_frame_v2_t WovenFrame = InVideoFrame;
 			WovenFrame.frame_format_type = NDIlib_frame_format_type_progressive;
-			AddVideoFrame(WovenFrame, OrderVideoSampleTime(SampleTime), SourceTimecode);
+			AddVideoFrame(WovenFrame, OrderVideoSampleTime(SampleTime), SourceTimecode, ReceivedFrame);
 			return;
 		}
 
@@ -691,29 +745,35 @@ void FNDIMediaStreamPlayer::HandleVideoFrameReceived(FNDIStreamReceiver* InRecei
 		const FFrameRate FrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D);
 		const FTimespan FieldDuration = InVideoFrame.frame_rate_N > 0 && InVideoFrame.frame_rate_D > 0 ? FTimespan::FromSeconds(0.5 * FrameRate.AsInterval()) : FTimespan::Zero();
 		const int32 FirstField = InterlaceFieldOrder == EMediaIOInterlaceFieldOrder::TopFieldFirst ? 0 : 1;
+		TSharedPtr<FNDIMediaTextureSample> FirstFieldSample;
 		for (int32 Index = 0; Index < 2; ++Index)
 		{
 			NDIlib_video_frame_v2_t Field;
 			if (FNDIMediaTextureSample::ExtractField(InVideoFrame, Index == 0 ? FirstField : 1 - FirstField, InterleavedFieldBuffer, Field))
 			{
 				// Bob shows each field on its own: the second one is held back, or players that show the latest sample would
-				// never show the first. It goes out at the first tick half a field after the frame arrived, so that a player
-				// ticking at the field rate shows each field for one tick.
+				// never show the first. It goes out at the first tick half a field after the frame arrived and after the first
+				// one was shown, so that a player ticking at the field rate shows each field for one tick.
 				const bool bDefer = Index == 1 && DeinterlaceMode == EDeinterlaceMode::Bob;
 				const FTimespan FieldTime = OrderVideoSampleTime(SampleTime + FieldDuration * (Index - 0.5));
-				AddVideoFrame(Field, FieldTime, SourceTimecode, bDefer ? ArrivalSeconds + 0.5 * FieldDuration.GetTotalSeconds() : 0.0);
+				TSharedPtr<FNDIMediaTextureSample> Sample = AddVideoFrame(Field, FieldTime, SourceTimecode, nullptr, bDefer ? ArrivalSeconds + 0.5 * FieldDuration.GetTotalSeconds() : 0.0);
+				if (Index == 0)
+				{
+					FirstFieldSample = MoveTemp(Sample);
+				}
 			}
 		}
+		DeferredFirstField = DeferredField ? MoveTemp(FirstFieldSample) : nullptr;
 		return;
 	}
 
-	AddVideoFrame(InVideoFrame, OrderVideoSampleTime(SampleTime), SourceTimecode);
+	AddVideoFrame(InVideoFrame, OrderVideoSampleTime(SampleTime), SourceTimecode, ReceivedFrame);
 }
 
 FTimespan FNDIMediaStreamPlayer::OrderVideoSampleTime(FTimespan InTime)
 {
 	// Only just after the last one, so that a backlog does not delay what follows it.
-	if (EvaluationType == EMediaIOSampleEvaluationType::Timecode)
+	if (FrameEvaluationType == EMediaIOSampleEvaluationType::Timecode)
 	{
 		return InTime;
 	}
@@ -725,19 +785,22 @@ FTimespan FNDIMediaStreamPlayer::OrderVideoSampleTime(FTimespan InTime)
 	return InTime;
 }
 
-void FNDIMediaStreamPlayer::AddVideoFrame(const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime, const FTimecode& InTimecode, double InReleaseSeconds)
+TSharedPtr<FNDIMediaTextureSample> FNDIMediaStreamPlayer::AddVideoFrame(const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime, const FTimecode& InTimecode, const TSharedPtr<FNDIReceivedVideoFrame>& InReceivedFrame, double InReleaseSeconds)
 {
+	// Burn Frame Timecode writes into the frame, which the other players sharing the receiver would see if it wasn't a copy.
+	const bool bBurnIn = bEncodeTimecodeInTexel && InVideoFrame.frame_format_type == NDIlib_frame_format_type_progressive;
+
 	TSharedRef<FNDIMediaTextureSample> TextureSample = TextureSamplePool->AcquireShared();
-	if (TextureSample->Initialize(InVideoFrame, NdiColorSettings, InTime, InTimecode))
+	if (TextureSample->Initialize(InVideoFrame, NdiColorSettings, InTime, InTimecode, bBurnIn ? nullptr : InReceivedFrame))
 	{
 		if (TextureSample->CustomConverter)
 		{
 			TextureSample->CustomConverter->Setup(TextureSample);
 		}
 
-		TextureSample->SetColorConversionSettings(OCIOSettings);
+		SetSampleColorConversion(*TextureSample);
 
-		if (bEncodeTimecodeInTexel && InVideoFrame.frame_format_type == NDIlib_frame_format_type_progressive)
+		if (bBurnIn)
 		{
 			EMediaIOCoreEncodePixelFormat EncodePixelFormat;
 			bool bEncodeSupported = true;
@@ -780,21 +843,47 @@ void FNDIMediaStreamPlayer::AddVideoFrame(const NDIlib_video_frame_v2_t& InVideo
 			FScopeLock PendingFieldLock(&PendingFieldSyncContext);
 			DeferredField = TextureSample;
 			DeferredFieldReleaseSeconds = InReleaseSeconds;
-			return;
+			// Received in TickFetch, the first field is fetched in this tick. Received anywhere else, the next tick fetches it.
+			bDeferredFieldTicked = IsInGameThread() && bFetchingInTickFetch;
+			return TextureSample;
 		}
 
 		AddVideoSampleOrField(TextureSample, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D), InVideoFrame.timecode);
+		return TextureSample;
 	}
+	return nullptr;
 }
 
 void FNDIMediaStreamPlayer::ReleaseDeferredField(bool bInNow)
 {
 	// Held while publishing, so that no newer sample can be published between taking the field and publishing it.
 	FScopeLock PendingFieldLock(&PendingFieldSyncContext);
-	if (!DeferredField || (!bInNow && FPlatformTime::Seconds() < DeferredFieldReleaseSeconds))
+	if (!DeferredField)
 	{
 		return;
 	}
+	if (!bInNow)
+	{
+		// The first field stays the newest sample until it has been shown, or Latest evaluation would never show it. Just-In-Time
+		// Rendering picks it on the render thread, at any time after the tick; otherwise the media texture fetches it in a tick.
+		if (IsJustInTimeRenderingEnabled())
+		{
+			if (DeferredFirstField && !DeferredFirstField->bPickedToRender)
+			{
+				return;
+			}
+		}
+		else if (!bDeferredFieldTicked)
+		{
+			bDeferredFieldTicked = true;
+			return;
+		}
+		if (FPlatformTime::Seconds() < DeferredFieldReleaseSeconds)
+		{
+			return;
+		}
+	}
+	DeferredFirstField.Reset();
 	TSharedPtr<FNDIMediaTextureSample> Field = MoveTemp(DeferredField);
 	AddVideoSample(Field.ToSharedRef());
 }
@@ -867,13 +956,16 @@ void FNDIMediaStreamPlayer::AddVideoSampleOrField(const TSharedRef<FNDIMediaText
 			FrameSample->CustomConverter->Setup(FrameSample);
 		}
 
-		FrameSample->SetColorConversionSettings(OCIOSettings);
+		SetSampleColorConversion(*FrameSample);
 		AddVideoSample(FrameSample);
 	}
 }
 
 void FNDIMediaStreamPlayer::HandleAudioFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_audio_frame_v2_t& InAudioFrame, const FTimespan& /*InTime*/)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaStreamPlayer::HandleAudioFrameReceived);
+	SCOPE_CYCLE_COUNTER(STAT_NDIMedia_PlayerReceiveAudioFrame);
+
 	if (!InReceiver)
 	{
 		return;
@@ -910,7 +1002,7 @@ void FNDIMediaStreamPlayer::HandleAudioFrameReceived(FNDIStreamReceiver* InRecei
 		
 		// Stamped like video and metadata: by the frame's timecode for timecode evaluation, on the player's clock otherwise.
 		const FTimecode Timecode = InReceiver->ConvertTimecode(InAudioFrame.timecode);
-		const FTimespan SampleTime = EvaluationType == EMediaIOSampleEvaluationType::Timecode
+		const FTimespan SampleTime = FrameEvaluationType == EMediaIOSampleEvaluationType::Timecode
 			? Timecode.ToTimespan(InReceiver->GetCurrentFrameRate())
 			: FTimespan::FromSeconds(GetPlatformSeconds());
 
@@ -949,7 +1041,7 @@ void FNDIMediaStreamPlayer::HandleMetadataFrameReceived(FNDIStreamReceiver* InRe
 
 	const FFrameRate FrameRate = InReceiver->GetCurrentFrameRate();
 	const FTimecode Timecode = InReceiver->ConvertTimecode(InMetadataFrame.timecode);
-	const FTimespan SampleTime = EvaluationType == EMediaIOSampleEvaluationType::Timecode ? Timecode.ToTimespan(FrameRate) : FTimespan::FromSeconds(GetPlatformSeconds());
+	const FTimespan SampleTime = FrameEvaluationType == EMediaIOSampleEvaluationType::Timecode ? Timecode.ToTimespan(FrameRate) : FTimespan::FromSeconds(GetPlatformSeconds());
 
 	AddNdiMetadataSample(InMetadataFrame.p_data, SampleTime, Timecode, FrameRate);
 }
@@ -1032,21 +1124,107 @@ void FNDIMediaStreamPlayer::VerifyFrameDropCount()
 	// todo
 }
 
-void FNDIMediaStreamPlayer::UpdateNdiColorSettings()
+void FNDIMediaStreamPlayer::StartCaptureThread()
 {
-	if (!NdiColorSettings)
+	StopCaptureThread();
+
+	// Frame sync is meant to be asked for a frame each time one is shown.
+	if (!Receiver || !CVarNDIUseCaptureThread.GetValueOnGameThread() || !FPlatformProcess::SupportsMultithreading() || Receiver->IsUsingFrameSync()
+		|| (!bCaptureVideo && !bCaptureAudio && !bCaptureAncillary))
 	{
-		NdiColorSettings = MakeShared<FNativeMediaSourceColorSettings>();
+		return;
 	}
 
+	CaptureStopEvent->Reset();
+
+	// The thread is joined before the player closes, so it may use the player.
+	CaptureThread = FThread(TEXT("NDIMediaCapture"), [this, CaptureReceiver = Receiver, bVideo = bCaptureVideo, bAudio = bCaptureAudio, bAncillary = bCaptureAncillary]()
+	{
+		// Bounded, so that a flood of audio or metadata can neither starve video nor keep the thread from stopping.
+		constexpr int32 MaxFramesPerPass = 16;
+
+		// The runtime's own wait would hold the receiver's lock, so with nothing received, it waits here before asking again.
+		uint32 WaitMilliseconds = 0;
+		while (!CaptureStopEvent->Wait(WaitMilliseconds))
+		{
+			const FTimespan Time = FTimespan::FromSeconds(FPlatformTime::Seconds());
+			bool bReceived = false;
+
+			if (bAudio)
+			{
+				for (int32 Count = 0; Count < MaxFramesPerPass && CaptureReceiver->FetchAudio(Time); ++Count)
+				{
+					bReceived = true;
+				}
+			}
+			if (bVideo)
+			{
+				bReceived |= CaptureReceiver->FetchVideo(Time);
+			}
+			if (bAncillary)
+			{
+				for (int32 Count = 0; Count < MaxFramesPerPass && CaptureReceiver->FetchMetadata(Time); ++Count)
+				{
+					bReceived = true;
+				}
+			}
+
+			WaitMilliseconds = bReceived ? 0 : 1;
+		}
+	});
+}
+
+void FNDIMediaStreamPlayer::StopCaptureThread()
+{
+	if (CaptureThread.IsJoinable())
+	{
+		CaptureStopEvent->Trigger();
+		CaptureThread.Join();
+	}
+}
+
+void FNDIMediaStreamPlayer::UpdateOCIOResources()
+{
+	TSharedPtr<FOpenColorIORenderPassResources> Resources;
+	if (OCIOSettings && OCIOSettings->IsValid())
+	{
+		Resources = MakeShared<FOpenColorIORenderPassResources>(FOpenColorIORendering::GetRenderPassResources(*OCIOSettings, GMaxRHIFeatureLevel));
+	}
+
+	FScopeLock Lock(&OCIOResourcesSyncContext);
+	OCIOResources = MoveTemp(Resources);
+}
+
+void FNDIMediaStreamPlayer::SetSampleColorConversion(FNDIMediaTextureSample& InSample)
+{
+	// The sample would otherwise cache them on the game thread later, after it may already have been rendered.
+	if (IsInGameThread())
+	{
+		InSample.SetColorConversionSettings(OCIOSettings);
+		return;
+	}
+
+	TSharedPtr<FOpenColorIORenderPassResources> Resources;
+	{
+		FScopeLock Lock(&OCIOResourcesSyncContext);
+		Resources = OCIOResources;
+	}
+	InSample.SetColorConversionSettings(OCIOSettings, MoveTemp(Resources));
+}
+
+void FNDIMediaStreamPlayer::UpdateNdiColorSettings()
+{
+	// Samples keep the settings they were made with while the renderer reads them, so new settings go in a new object.
+	const TSharedRef<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> Settings = MakeShared<FNativeMediaSourceColorSettings>();
+
 	// First, we default to SDR as a fallback
-	NdiColorSettings->SetEncodingOverride(UE::Color::EEncoding::sRGB);
-	NdiColorSettings->SetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
-	NdiColorSettings->SetReferenceWhiteOverride(UE::Color::EReferenceWhite::None);
+	Settings->SetEncodingOverride(UE::Color::EEncoding::sRGB);
+	Settings->SetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+	Settings->SetReferenceWhiteOverride(UE::Color::EReferenceWhite::None);
 
 #if NDI_MEDIA_HDR_VALIDATION_TEST
-	const UE::Color::EEncoding PreSourceEncoding = NdiColorSettings->GetEncodingOverride();
-	const UE::Color::FColorSpace PreSourceColorSpace = NdiColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+	const UE::Color::EEncoding PreSourceEncoding = Settings->GetEncodingOverride();
+	const UE::Color::FColorSpace PreSourceColorSpace = Settings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
 #endif
 
 	// Next, we apply metadata read from the NDI stream
@@ -1055,27 +1233,29 @@ void FNDIMediaStreamPlayer::UpdateNdiColorSettings()
 
 		if (StreamEncodingOverride != UE::Color::EEncoding::None)
 		{
-			NdiColorSettings->SetEncodingOverride(StreamEncodingOverride);
+			Settings->SetEncodingOverride(StreamEncodingOverride);
 		}
 
 		if (StreamColorSpaceOverride.IsSet())
 		{
-			NdiColorSettings->SetColorSpaceOverride(StreamColorSpaceOverride.GetValue());
+			Settings->SetColorSpaceOverride(StreamColorSpaceOverride.GetValue());
 		}
 	}
 
 	// Finally, we optionally apply user overrides
 	if (SourceColorSettings)
 	{
-		if (SourceColorSettings->HasEncodingOverride())
+		// Copied under the settings' lock: the media source updates them on the game thread while frames arrive here.
+		const FNativeMediaSourceColorSettings SourceSettings(*SourceColorSettings);
+		if (SourceSettings.HasEncodingOverride())
 		{
-			NdiColorSettings->SetEncodingOverride(SourceColorSettings->GetEncodingOverride());
+			Settings->SetEncodingOverride(SourceSettings.GetEncodingOverride());
 			// Reference white is only meaningful paired with an explicit encoding override.
-			NdiColorSettings->SetReferenceWhiteOverride(SourceColorSettings->GetReferenceWhiteOverride());
+			Settings->SetReferenceWhiteOverride(SourceSettings.GetReferenceWhiteOverride());
 		}
-		if (SourceColorSettings->HasColorSpaceOverride())
+		if (SourceSettings.HasColorSpaceOverride())
 		{
-			NdiColorSettings->SetColorSpaceOverride(SourceColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB()));
+			Settings->SetColorSpaceOverride(SourceSettings.GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB()));
 		}
 	}
 
@@ -1101,6 +1281,8 @@ void FNDIMediaStreamPlayer::UpdateNdiColorSettings()
 		bSourceHasColorSpaceOverride ? *UE::NDIMediaStreamPlayer::Private::ColorSpaceToString(SourceColorSpace) : TEXT("N/A"));
 
 #endif
+
+	NdiColorSettings = Settings;
 }
 
 bool FNDIMediaStreamPlayer::IsHardwareReady() const
@@ -1218,18 +1400,27 @@ void FNDIMediaStreamPlayer::GetAnalyticsEventAttributes(const FString& EventName
 	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
 	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), Receiver->GetCurrentFrameRate().ToPrettyText().ToString()));
 
-	if (StreamColorSpaceOverride.IsSet())
+	// The frame handlers can update these on the capture thread.
+	TOptional<UE::Color::FColorSpace> ColorSpaceOverride;
+	UE::Color::EEncoding EncodingOverride = UE::Color::EEncoding::None;
 	{
-		const UE::Color::FColorSpace& ColorSpace = StreamColorSpaceOverride.GetValue();
+		FScopeLock Lock(&MetadataColorSyncContext);
+		ColorSpaceOverride = StreamColorSpaceOverride;
+		EncodingOverride = StreamEncodingOverride;
+	}
+
+	if (ColorSpaceOverride.IsSet())
+	{
+		const UE::Color::FColorSpace& ColorSpace = ColorSpaceOverride.GetValue();
 		FVector2d Red, Green, Blue, White;
 		ColorSpace.GetChromaticities(Red, Green, Blue, White);
 		const FString ColorSpaceStr = FString::Format(TEXT("R:{0} G:{1} B:{2} W:{3}"), { Red.ToString(), Green.ToString(), Blue.ToString(), White.ToString() });
 		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ColorSpaceOverride"), ColorSpaceStr));
 	}
 
-	if (StreamEncodingOverride != UE::Color::EEncoding::None)
+	if (EncodingOverride != UE::Color::EEncoding::None)
 	{
-		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)StreamEncodingOverride)));
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)EncodingOverride)));
 	}
 
 	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesOCIO"), OCIOSettings.IsValid() && OCIOSettings->IsValid() ? TEXT("Yes") : TEXT("No")));
@@ -1237,6 +1428,12 @@ void FNDIMediaStreamPlayer::GetAnalyticsEventAttributes(const FString& EventName
 #endif
 
 //~ ITimedDataInput interface
+void FNDIMediaStreamPlayer::SetEvaluationType(ETimedDataInputEvaluationType InEvaluation)
+{
+	Super::SetEvaluationType(InEvaluation);
+	FrameEvaluationType = EvaluationType;
+}
+
 #if WITH_EDITOR
 const FSlateBrush* FNDIMediaStreamPlayer::GetDisplayIcon() const
 {

@@ -9,7 +9,59 @@
 #include "NDIMediaReceiverPerformanceData.h"
 #include "Templates/SharedPointer.h"
 
+#include <atomic>
+
 class FNDIMediaRuntimeLibrary;
+
+/**
+ * An NDI receive instance, destroyed once neither its receiver nor any video frame received from it still uses it.
+ */
+class FNDIReceiveInstance
+{
+public:
+	FNDIReceiveInstance(const TSharedPtr<FNDIMediaRuntimeLibrary>& InNdiLib, NDIlib_recv_instance_t InInstance);
+	~FNDIReceiveInstance();
+
+	FNDIReceiveInstance(const FNDIReceiveInstance&) = delete;
+	FNDIReceiveInstance& operator=(const FNDIReceiveInstance&) = delete;
+
+	NDIlib_recv_instance_t Get() const
+	{
+		return Instance;
+	}
+
+	FNDIMediaRuntimeLibrary* GetNdiLib() const
+	{
+		return NdiLib.Get();
+	}
+
+private:
+	TSharedPtr<FNDIMediaRuntimeLibrary> NdiLib;
+	NDIlib_recv_instance_t Instance = nullptr;
+};
+
+/**
+ * A video frame received from the NDI runtime, whose buffers can be used for as long as the frame is referenced. The
+ * frame goes back to the runtime when the last reference goes, on whichever thread that is.
+ */
+class FNDIReceivedVideoFrame
+{
+public:
+	FNDIReceivedVideoFrame(const TSharedRef<FNDIReceiveInstance>& InInstance, const NDIlib_video_frame_v2_t& InFrame);
+	~FNDIReceivedVideoFrame();
+
+	FNDIReceivedVideoFrame(const FNDIReceivedVideoFrame&) = delete;
+	FNDIReceivedVideoFrame& operator=(const FNDIReceivedVideoFrame&) = delete;
+
+	const NDIlib_video_frame_v2_t& Get() const
+	{
+		return Frame;
+	}
+
+private:
+	TSharedRef<FNDIReceiveInstance> Instance;
+	NDIlib_video_frame_v2_t Frame;
+};
 
 /**
  * A Media object representing the NDI Receiver for being able to receive Audio, Video, and Metadata over an NDI stream.
@@ -27,7 +79,6 @@ public:
 		Manual,	
 		/** The receiver automatically captures frames every engine render frame (in the render thread) */
 		OnEndFrameRT,
-		// todo: CaptureThread - Fetch from a separate thread that doesn't impact the main or render threads.
 	};
 
 	/**
@@ -87,10 +138,10 @@ public:
 	FFrameRate GetCurrentFrameRate() const;
 
 	/** Returns the current resolution of the connected source */
-	const FIntPoint& GetCurrentResolution() const;
+	FIntPoint GetCurrentResolution() const;
 
 	/** Returns the current timecode of the connected source */
-	const FTimecode& GetCurrentTimecode() const;
+	FTimecode GetCurrentTimecode() const;
 
 	/** Converts an NDI frame timecode, in 100 ns intervals, the same way the timecode of received video frames is converted. */
 	FTimecode ConvertTimecode(int64 InNdiTimecode) const;
@@ -103,6 +154,12 @@ public:
 
 	/** Returns a value indicating whether this object is currently connected to the sender source */
 	bool GetIsCurrentlyConnected() const;
+
+	/** Whether video and audio are captured with the NDI frame sync, which expects to be called at the rate frames are shown. */
+	bool IsUsingFrameSync() const
+	{
+		return bUseFrameSync;
+	}
 
 	/** Returns the current reference to the ndi runtime library used to create the receiver */
 	FNDIMediaRuntimeLibrary* GetNdiLib() const
@@ -124,8 +181,11 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDisconnected, FNDIStreamReceiver*)
 	FOnDisconnected OnDisconnected;
 
-	/** Delegate called when a video frame is received. */
-	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnVideoFrameReceived, FNDIStreamReceiver*, const NDIlib_video_frame_v2_t&, const FTimespan&)
+	/**
+	 * Delegate called when a video frame is received. The last parameter, when set, can be kept to use the frame's buffers
+	 * after the call; otherwise they are only valid during it.
+	 */
+	DECLARE_TS_MULTICAST_DELEGATE_FourParams(FOnVideoFrameReceived, FNDIStreamReceiver*, const NDIlib_video_frame_v2_t&, const FTimespan&, const TSharedPtr<FNDIReceivedVideoFrame>&)
 	FOnVideoFrameReceived OnVideoFrameReceived;
 
 	/** Delegate called when an audio frame is received. */
@@ -150,6 +210,12 @@ private:
 
 	/** Gathers the performance metrics of the connection to the remote source. */
 	void GatherPerformanceMetrics();
+
+	/** Makes InInstance the receive instance, destroyed once no frame received from it is still used. */
+	void SetReceiveInstance(NDIlib_recv_instance_t InInstance);
+
+	/** Disconnects and lets go of the receive instance. */
+	void ReleaseReceiveInstance();
 
 private:
 	/** The current frame count, seconds, minutes, and hours in time-code notation */
@@ -182,14 +248,17 @@ private:
 	/** Keep track of the last AudioFrame's num audio channel received. */
 	int32 LastNumAudioChannels = 0;
 
-	/** Keep track of the current connection status with the source. */
-	bool bIsCurrentlyConnected = false;
+	/** Keep track of the current connection status with the source. Read without ConnectionSyncContext before taking it. */
+	std::atomic<bool> bIsCurrentlyConnected = false;
 
 	/** Reference to the ndi runtime library used to create the receiver and frame sync instances. */
 	TSharedPtr<FNDIMediaRuntimeLibrary> NdiLib;
 
 	/** NDI receiver instance */
 	NDIlib_recv_instance_t ReceiveInstance = nullptr;
+
+	/** Owns ReceiveInstance, shared with the frames received from it that are still used. */
+	TSharedPtr<FNDIReceiveInstance> ReceiveInstanceOwner;
 
 	/** NDI FrameSync instance */
 	NDIlib_framesync_instance_t FrameSyncInstance = nullptr;
@@ -207,8 +276,8 @@ private:
 	FCriticalSection ConnectionSyncContext;
 
 	/**
-	 * Critical section for FrameRate and bSyncTimecodeToSource, which video and metadata processing read on different threads.
-	 * Never held while taking another lock.
+	 * Critical section for FrameRate, bSyncTimecodeToSource, Timecode and Resolution, which are read on other threads than
+	 * the one receiving video. Never held while taking another lock.
 	 */
 	mutable FCriticalSection TimecodeSyncContext;
 

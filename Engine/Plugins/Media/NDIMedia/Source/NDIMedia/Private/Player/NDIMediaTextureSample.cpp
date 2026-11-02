@@ -9,6 +9,11 @@
 #include "NDIMediaAPI.h"
 #include "NDIMediaTextureSampleConverter.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Stats/Stats.h"
+
+DECLARE_CYCLE_STAT(TEXT("NDIMedia Sample Initialize"), STAT_NDIMedia_SampleInitialize, STATGROUP_Media);
+DECLARE_CYCLE_STAT(TEXT("NDIMedia Sample Initialize From Fields"), STAT_NDIMedia_SampleInitializeFromFields, STATGROUP_Media);
+DECLARE_CYCLE_STAT(TEXT("NDIMedia Sample Extract Field"), STAT_NDIMedia_SampleExtractField, STATGROUP_Media);
 
 namespace UE::NDIMediaTextureSample::Private
 {
@@ -70,9 +75,10 @@ namespace UE::NDIMediaTextureSample::Private
 	}
 }
 
-bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FTimespan& InTime, const TOptional<FTimecode>& InTimecode)
+bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFrame, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FTimespan& InTime, const TOptional<FTimecode>& InTimecode, const TSharedPtr<FNDIReceivedVideoFrame>& InReceivedFrame)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaTextureSample::Initialize);
+	SCOPE_CYCLE_COUNTER(STAT_NDIMedia_SampleInitialize);
 
 	bIsCustomFormat = false;
 	CustomConversionMode = ECustomConversionMode::None;
@@ -176,16 +182,39 @@ bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFr
 	// Custom converter is recycled. We keep a backup to avoid it being reset by FreeSample (called by the base class's Initialize).
 	TSharedPtr<FNDIMediaTextureSampleConverter> ConverterBackup = CustomConverter;
 
-	const bool bInitSuccess = Super::Initialize(FrameBuffer
-		, FrameBufferSize
-		, FrameStride
-		, InVideoFrame.xres
-		, InVideoFrame.yres
-		, FrameSampleFormat
-		, InTime
-		, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D)
-		, InTimecode
-		, InSourceColorSettings);
+	bool bInitSuccess = false;
+	if (InReceivedFrame)
+	{
+		// Shown from the received frame's buffers, without a copy.
+		FreeSample();
+		bInitSuccess = SetProperties(FrameStride
+			, InVideoFrame.xres
+			, InVideoFrame.yres
+			, FrameSampleFormat
+			, InTime
+			, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D)
+			, InTimecode
+			, InSourceColorSettings);
+		if (bInitSuccess)
+		{
+			SetBuffer(InVideoFrame.p_data);
+			ReceivedFrame = InReceivedFrame;
+			ReceivedFrameSize = FrameBufferSize;
+		}
+	}
+	else
+	{
+		bInitSuccess = Super::Initialize(FrameBuffer
+			, FrameBufferSize
+			, FrameStride
+			, InVideoFrame.xres
+			, InVideoFrame.yres
+			, FrameSampleFormat
+			, InTime
+			, FFrameRate(InVideoFrame.frame_rate_N, InVideoFrame.frame_rate_D)
+			, InTimecode
+			, InSourceColorSettings);
+	}
 
 	if (bInitSuccess)
 	{
@@ -202,6 +231,7 @@ bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFr
 bool FNDIMediaTextureSample::InitializeFromFields(const FNDIMediaTextureSample& InFirstField, const FNDIMediaTextureSample& InSecondField, bool bInBlend, TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings, const FFrameRate& InFrameRate)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaTextureSample::InitializeFromFields);
+	SCOPE_CYCLE_COUNTER(STAT_NDIMedia_SampleInitializeFromFields);
 
 	auto IsField = [](EFieldLayout InLayout)
 	{
@@ -211,7 +241,7 @@ bool FNDIMediaTextureSample::InitializeFromFields(const FNDIMediaTextureSample& 
 	if (!IsField(InFirstField.FieldLayout) || !IsField(InSecondField.FieldLayout) || InFirstField.FieldLayout == InSecondField.FieldLayout
 		|| InFirstField.CustomConversionMode != InSecondField.CustomConversionMode || InFirstField.SampleFormat != InSecondField.SampleFormat
 		|| InFirstField.Stride != InSecondField.Stride || InFirstField.Width != InSecondField.Width || InFirstField.Height != InSecondField.Height
-		|| InFirstField.Buffer.Num() != InSecondField.Buffer.Num())
+		|| InFirstField.GetPixelsSize() != InSecondField.GetPixelsSize())
 	{
 		return false;
 	}
@@ -219,7 +249,7 @@ bool FNDIMediaTextureSample::InitializeFromFields(const FNDIMediaTextureSample& 
 	const FNDIMediaTextureSample& Field0 = InFirstField.FieldLayout == EFieldLayout::Field0 ? InFirstField : InSecondField;
 	const FNDIMediaTextureSample& Field1 = InFirstField.FieldLayout == EFieldLayout::Field0 ? InSecondField : InFirstField;
 	const ECustomConversionMode FieldMode = InFirstField.CustomConversionMode;
-	const int32 FieldBufferSize = Field0.Buffer.Num();
+	const int64 FieldBufferSize = Field0.GetPixelsSize();
 	const uint32 FieldHeight = InFirstField.Height;
 	const uint32 FrameHeight = 2 * FieldHeight;
 
@@ -234,7 +264,7 @@ bool FNDIMediaTextureSample::InitializeFromFields(const FNDIMediaTextureSample& 
 	auto GetFrameRow = [&Field0, &Field1](const FPlane& InPlane, uint32 InRow)
 	{
 		const FNDIMediaTextureSample& Field = (InRow & 1) ? Field1 : Field0;
-		return Field.Buffer.GetData() + InPlane.Offset + (InRow / 2) * InPlane.Pitch;
+		return Field.GetPixels() + InPlane.Offset + (InRow / 2) * InPlane.Pitch;
 	};
 
 	// The base path handles whole frames of the formats that only need the custom converter as fields.
@@ -242,8 +272,13 @@ bool FNDIMediaTextureSample::InitializeFromFields(const FNDIMediaTextureSample& 
 
 	TSharedPtr<FNDIMediaTextureSampleConverter> ConverterBackup = CustomConverter;
 
+	if (2 * FieldBufferSize > TNumericLimits<uint32>::Max())
+	{
+		return false;
+	}
+
 	// The frame is written straight into the sample's buffer, which keeps its allocation while the sample is pooled.
-	uint8* const FrameBuffer = static_cast<uint8*>(RequestBuffer(2 * FieldBufferSize));
+	uint8* const FrameBuffer = static_cast<uint8*>(RequestBuffer(static_cast<uint32>(2 * FieldBufferSize)));
 	const bool b16Bit = FieldMode == ECustomConversionMode::P216 || FieldMode == ECustomConversionMode::PA16;
 	for (const FPlane& Plane : Planes)
 	{
@@ -297,6 +332,7 @@ bool FNDIMediaTextureSample::InitializeFromFields(const FNDIMediaTextureSample& 
 bool FNDIMediaTextureSample::ExtractField(const NDIlib_video_frame_v2_t& InFrame, int32 InFieldIndex, TArray<uint8>& OutBuffer, NDIlib_video_frame_v2_t& OutField)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNDIMediaTextureSample::ExtractField);
+	SCOPE_CYCLE_COUNTER(STAT_NDIMedia_SampleExtractField);
 
 	if (!InFrame.p_data || InFrame.xres <= 0 || InFrame.yres < 2 || (InFrame.yres & 1) || InFrame.line_stride_in_bytes <= 0)
 	{
@@ -420,5 +456,10 @@ void FNDIMediaTextureSample::FreeSample()
 
 	// A pooled sample may come back as a JITR proxy, sized to the whole frame, before any frame is copied into it.
 	FieldLayout = EFieldLayout::Progressive;
+	bPickedToRender = false;
+
+	// The frame goes back to the runtime, from whichever thread releases the sample.
+	ReceivedFrame.Reset();
+	ReceivedFrameSize = 0;
 	FMediaIOCoreTextureSampleBase::FreeSample();
 }
