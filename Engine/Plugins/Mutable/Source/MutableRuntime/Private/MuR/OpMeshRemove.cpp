@@ -729,10 +729,19 @@ namespace UE::Mutable::Private
     	check(Result->ClothSections.Num() == 1); // Check that we are only clipping meshes with one section.
     	
     	const uint32 NumClothVertices = Result->ClothSections[0].Data.Num();
-    	if (Result->ClothSections[0].IsValid() && NumClothVertices)
+
+		if (!NumVerticesRemaining)
+		{
+			// Invalidate clothing if all vertices are removed.
+			Result->ClothSections[0] = FCloth();
+		}
+		else if (NumClothVertices)
     	{
+    		// Compacted regardless of IsValid(). Invalid cloth could still carry data that later ops size against the vertex count.
+    		check(NumClothVertices % NumVertices == 0);
+
     		uint8* BufferData = reinterpret_cast<uint8*>(Result->ClothSections[0].Data.GetData());
-    		const int32 NumInfluences = NumVerticesRemaining ? NumClothVertices / NumVerticesRemaining : 0;
+    		const int32 NumInfluences = NumClothVertices / NumVertices;
     		const uint32 ElemSize = sizeof(FMeshToMeshVertData) * NumInfluences;
 
     		RemoveBufferUnusedElems(BufferData, ElemSize, NumVertices, UsedVertices);

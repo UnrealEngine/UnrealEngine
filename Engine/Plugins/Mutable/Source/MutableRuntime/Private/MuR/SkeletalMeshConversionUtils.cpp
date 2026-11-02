@@ -1030,59 +1030,54 @@ namespace SkeletalMeshConversionUtils
 			DataSize += MutableMesh.ClothSections[SectionIndex].Data.Num();
 		}
 
-		if (DataSize)
+		TArray<FMeshToMeshVertData> Data;
+		Data.Reserve(DataSize);
+
+		const int32 NumRenderSections = LODResource.RenderSections.Num();
+
+		TArray<FClothBufferIndexMapping> Mappings;
+		Mappings.SetNumZeroed(NumRenderSections);
+
+		check(!RenderToMutableSectionIndexMap || RenderToMutableSectionIndexMap->Num() == NumRenderSections);
+		for (int32 SectionIndex = 0; SectionIndex < NumRenderSections; ++SectionIndex)
 		{
-			TArray<FMeshToMeshVertData> Data;
-			Data.Reserve(DataSize);
-
-			for (const UE::Mutable::Private::FCloth& Cloth : MutableMesh.ClothSections)
+			int32 MutableSectionIndex = SectionIndex;
+			if (RenderToMutableSectionIndexMap)
 			{
-				Data.Append(Cloth.Data);
+				MutableSectionIndex = (*RenderToMutableSectionIndexMap)[SectionIndex];
 			}
 
-			int32 NumRenderSections = LODResource.RenderSections.Num();
+			FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
 
-			TArray<FClothBufferIndexMapping> Mappings;
-			Mappings.SetNumZeroed(NumRenderSections);
+			// If MutableSectionIndex is INDEX_NONE, the section has been removed from this LOD entirely and CopyMutableIndexBuffers left a 0-vertex placeholder.
+			const UE::Mutable::Private::FCloth* Cloth = MutableSectionIndex != INDEX_NONE ? &MutableMesh.ClothSections[MutableSectionIndex] : nullptr;
+			const int32 NumClothVertices = Cloth ? Cloth->Data.Num() : 0;
 
-			check(!RenderToMutableSectionIndexMap || RenderToMutableSectionIndexMap->Num() == NumRenderSections);
-			uint32 VertexOffset = 0;
-			for (int32 SectionIndex = 0; SectionIndex < NumRenderSections; ++SectionIndex)
+			if (Cloth && Cloth->IsValid() && NumClothVertices)
 			{
-				int32 MutableSectionIndex = SectionIndex;
-				if (RenderToMutableSectionIndexMap)
-				{
-					MutableSectionIndex = (*RenderToMutableSectionIndexMap)[SectionIndex];
-				}
-
-				if (MutableSectionIndex == INDEX_NONE)
-				{
-					continue;
-				}
-
-				const UE::Mutable::Private::FCloth& Cloth = MutableMesh.ClothSections[MutableSectionIndex];
-				const uint32 BaseVertexIndex = LODResource.RenderSections[SectionIndex].BaseVertexIndex;
-
 				FClothBufferIndexMapping& Mapping = Mappings[SectionIndex];
+				Mapping.BaseVertexIndex = RenderSection.BaseVertexIndex;
+				Mapping.MappingOffset = static_cast<uint32>(Data.Num());
+				Mapping.LODBiasStride = NumClothVertices;
 
-				const int32 NumClothVertices = Cloth.Data.Num();
-				if (Cloth.IsValid() && NumClothVertices)
-				{
-					Mapping.BaseVertexIndex = BaseVertexIndex;
-					Mapping.MappingOffset = VertexOffset;
-					Mapping.LODBiasStride = VertexOffset;
+				Data.Append(Cloth->Data);
 
-					VertexOffset += NumClothVertices;
-
-					// Cloth hack. This data should not be used.
-					FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
-					RenderSection.ClothMappingDataLODs.SetNum(1, EAllowShrinking::No);
-					RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
-					FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], Cloth.Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
-				}
-				// else we need to add zeros to the Mapping, already done by the initialization.
+				// Cloth hack. This data should not be used.
+				RenderSection.ClothMappingDataLODs.SetNum(1, EAllowShrinking::No);
+				RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
+				FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], Cloth->Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
 			}
+			else
+			{
+				// A section without cloth must not keep the (dummy) clothing data. The vertex factory setup computes the number
+				// of cloth influences per vertex from it, which for a removed section's 0-vertex placeholder would divide by zero.
+				// The Mapping is already zeroed by the initialization.
+				RenderSection.ClothMappingDataLODs.Reset();
+			}
+		}
 
+		if (!Data.IsEmpty() || LODResource.ClothVertexBuffer.GetNumVertices() > 0)
+		{
 			LODResource.ClothVertexBuffer.Init(Data, Mappings);
 		}
 	}
@@ -3416,7 +3411,7 @@ namespace SkeletalMeshConversionUtils
 
 		// Clothing
 		{
-			if (SkeletalMeshConversionInfo.NumMeshToMeshVertexData > 0)
+			if (SkeletalMeshConversionInfo.NumMeshToMeshVertexData > 0 || LODResource.ClothVertexBuffer.GetNumVertices() > 0)
 			{
 				TArray<FMeshToMeshVertData> ClothData;
 				ClothData.Reserve(SkeletalMeshConversionInfo.NumMeshToMeshVertexData);
@@ -3425,6 +3420,9 @@ namespace SkeletalMeshConversionUtils
 
 				TArray<FClothBufferIndexMapping> Mappings;
 				Mappings.SetNumZeroed(NumRenderSections);
+
+				const TArray<FClothBufferIndexMapping>& PrevMapping = LODResource.ClothVertexBuffer.GetClothIndexMapping();
+				bool bClothLayoutChanged = false;
 
 				uint32 VertexOffset = 0;
 				for (int32 SectionIndex = 0; SectionIndex < NumRenderSections; ++SectionIndex)
@@ -3447,12 +3445,16 @@ namespace SkeletalMeshConversionUtils
 
 							Mapping.BaseVertexIndex = BaseVertexIndex;
 							Mapping.MappingOffset = VertexOffset;
-							Mapping.LODBiasStride = VertexOffset;
+							Mapping.LODBiasStride = NumClothVertices;
 
 							VertexOffset += NumClothVertices;
 
 							// Cloth hack. This data should not be used.
 							FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
+
+							bClothLayoutChanged |= !RenderSection.ClothMappingDataLODs.IsValidIndex(0) 
+									|| RenderSection.ClothMappingDataLODs[0].Num() != NumClothVertices;
+
 							RenderSection.ClothMappingDataLODs.SetNum(1, EAllowShrinking::No);
 							RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
 							FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], Cloth.Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
@@ -3465,13 +3467,27 @@ namespace SkeletalMeshConversionUtils
 					// bound, so a section that resolves to no cloth here must stop advertising clothing data.
 					if (!bSectionHasClothData)
 					{
-						LODResource.RenderSections[SectionIndex].ClothMappingDataLODs.Reset();
+						FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
+						bClothLayoutChanged |= !RenderSection.ClothMappingDataLODs.IsEmpty();
+						RenderSection.ClothMappingDataLODs.Reset();
 					}
 				}
 
+				bool bSameMapping = false;
+				if (PrevMapping.Num() == Mappings.Num())
+				{	
+					static_assert(std::has_unique_object_representations_v<FClothBufferIndexMapping>, "FClothBufferIndexMapping can not be compared with Memcmp. Add a equal operator and loop to fix.");
+					bSameMapping = FMemory::Memcmp(PrevMapping.GetData(), Mappings.GetData(), Mappings.Num()*sizeof(FClothBufferIndexMapping)) == 0;
+				}
+
+				bClothLayoutChanged |= !bSameMapping;
+				
+				bOutMarkRenderStateDirty |= bClothLayoutChanged;
+				
 				LODResource.ClothVertexBuffer.Init(ClothData, Mappings);
 			}
 		}
+
 
 		// Skin Weight Profiles
 		InitSkinWeightProfiles(OutSkeletalMesh, LODResource, *LOD.Get(), LODIndex, SkeletalMeshConversionInfo.NumBoneInfluences, SkeletalMeshConversionInfo.bUse16BitBoneIndex, SkeletalMeshConversionInfo.bUse16BitBoneWeight, SkeletalMeshConversionInfo.bIsDescriptor);
