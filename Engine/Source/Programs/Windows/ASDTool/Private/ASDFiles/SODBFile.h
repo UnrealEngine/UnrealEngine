@@ -244,6 +244,9 @@ bool WriteSharedSODBSplit(
 /** Read PSO entries from an SODB via direct SQLite. Compressed SODBs are decompressed in
  *  place first; idempotent across re-runs. */
 bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries);
+/** Create an empty SODB at Path through the D3D12 runtime, so the schema, user_version and
+ *  application_id always match the runtime that later parses the file. The file must not exist. */
+bool CreateEmptySODB(const FString& Path);
 
 /** Write a subset of SODB entries (by index) to an SODB file.
  *  Uses SQLite directly. Opens the file, writes the selected entries, and closes.

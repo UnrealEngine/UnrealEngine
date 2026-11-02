@@ -133,4 +133,10 @@ ASDCORE_API bool RegisterASDApplication(
 	const FString& PSDBDir,
 	EASDAutoRegisterMode Mode);
 
+/** Tells the D3D12 runtime which application this process is. Explicit PSDBs need it, because no
+ *  registration provides it; next to a registration it changes nothing. Must run before the D3D12
+ *  device is created. Returns false when the Agility SDK in this build has no application identity
+ *  API or the runtime rejects the call. */
+ASDCORE_API bool SetD3D12ApplicationIdentity(const FApplicationDesc& Desc);
+
 } // namespace ASDCore

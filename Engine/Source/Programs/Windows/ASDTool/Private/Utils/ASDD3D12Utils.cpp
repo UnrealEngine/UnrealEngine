@@ -733,7 +733,7 @@ bool FPartialProgramDesc::Build(const FSODBEntry& Entry)
 	check(NumSubobjects <= UE_ARRAY_COUNT(Subobjects));
 	return true;
 #else
-	UE_LOGF(LogASDTool, Error, "Partial program '%ls': ASDTool was built without D3D12_SUPPORTS_PARTIAL_PROGRAMS (needs the preview Agility SDK).",
+	UE_LOGF(LogASDTool, Error, "Partial program '%ls': ASDTool was built without D3D12_SUPPORTS_PARTIAL_PROGRAMS (needs Agility SDK 1.620.1 or newer).",
 		*Entry.PartialProgramName);
 	return false;
 #endif

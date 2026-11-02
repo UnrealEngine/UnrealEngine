@@ -1585,6 +1585,15 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 				}
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+				{
+					D3D12_FEATURE_DATA_EXPLICIT_PSDBS ExplicitPSDBsData = {};
+					bSupportsExplicitPSDBs = SUCCEEDED(RootDevice->CheckFeatureSupport(D3D12_FEATURE_EXPLICIT_PSDBS,
+						&ExplicitPSDBsData, sizeof(ExplicitPSDBsData))) && ExplicitPSDBsData.ExplicitPsdbsSupported;
+					UE_LOGF(LogD3D12RHI, Log, "Explicit PSDBs are %ls", bSupportsExplicitPSDBs ? TEXT("supported") : TEXT("not supported"));
+				}
+#endif // D3D12RHI_USE_EXPLICIT_PSDBS
+
 				GRHIGlobals.SupportsShaderTimestamp = IsRHIDeviceNVIDIA();
 			}
 #endif // PLATFORM_WINDOWS
@@ -2111,6 +2120,67 @@ bool FD3D12Adapter::TryGetASDDeviceStatistics(D3D12_STATE_OBJECT_STATISTICS& Out
 	return false;
 }
 #endif // PLATFORM_WINDOWS
+
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+bool FD3D12Adapter::SetExplicitPSDB(const FString& PSDBPath)
+{
+	check(IsInGameThread());
+	if (!ensureMsgf(!ExplicitPSDBSessionOwner.IsValid(), TEXT("Explicit PSDB '%s' ignored: an explicit PSDB is already set"), *PSDBPath))
+	{
+		return false;
+	}
+
+	if (!bSupportsExplicitPSDBs)
+	{
+		UE_LOGF(LogD3D12RHI, Warning, "Explicit PSDB '%ls' ignored: the device does not support explicit PSDBs", *PSDBPath);
+		return false;
+	}
+
+	TRefCountPtr<ID3D12Device16> Device16;
+	if (FAILED(RootDevice->QueryInterface(IID_PPV_ARGS(Device16.GetInitReference()))))
+	{
+		UE_LOGF(LogD3D12RHI, Warning, "Explicit PSDB '%ls' ignored: ID3D12Device16 is not available", *PSDBPath);
+		return false;
+	}
+
+	const FString FullPath = FPaths::ConvertRelativePathToFull(PSDBPath);
+	const int64 FileSize = IFileManager::Get().FileSize(*FullPath);
+	if (FileSize <= 0)
+	{
+		UE_LOGF(LogD3D12RHI, Warning, "Explicit PSDB '%ls' ignored: the file is missing or empty", *FullPath);
+		return false;
+	}
+
+	D3D12_CACHE_FILE_DESC FileDesc = {};
+	FileDesc.Types = D3D12_CACHE_VALUE_TYPE_FLAGS_OBJECT_CODE | D3D12_CACHE_VALUE_TYPE_FLAGS_METADATA;
+	FileDesc.MaximumSizeBytes = static_cast<UINT64>(FileSize);
+	FileDesc.pPath = *FullPath;
+
+	D3D12_SHADER_CACHE_SESSION_DESC1 SessionDesc = {};
+	SessionDesc.Mode = D3D12_SHADER_CACHE_MODE_FILE;
+	SessionDesc.File.pDescs = &FileDesc;
+	SessionDesc.File.NumDescs = 1;
+	SessionDesc.File.Flags = D3D12_SHADER_CACHE_SESSION_FILE_FLAG_READ_ONLY | D3D12_SHADER_CACHE_SESSION_FILE_FLAG_OPEN_EXISTING_ONLY;
+
+	TRefCountPtr<ID3D12ShaderCacheSession1> Session;
+	const HRESULT Result = Device16->CreateShaderCacheSession1(&SessionDesc, IID_PPV_ARGS(Session.GetInitReference()));
+	if (FAILED(Result))
+	{
+		UE_LOGF(LogD3D12RHI, Warning, "Explicit PSDB '%ls': CreateShaderCacheSession1 failed (hr=0x%08X)", *FullPath, static_cast<uint32>(Result));
+		return false;
+	}
+
+	ExplicitPSDBSessionOwner = MoveTemp(Session);
+	ExplicitPSDBSession.store(ExplicitPSDBSessionOwner.GetReference(), std::memory_order_release);
+
+	// Objects created before this point do not use the PSDB.
+	D3D12_STATE_OBJECT_STATISTICS Statistics;
+	TryGetASDDeviceStatistics(Statistics);
+	UE_LOGF(LogD3D12RHI, Display, "Explicit PSDB set: '%ls' (%lld bytes, after %u PSOs and %u state objects)",
+		*FullPath, FileSize, Statistics.PipelineStateObjectStatistics.NumCreated, Statistics.StateObjectStatistics.NumCreated);
+	return true;
+}
+#endif // D3D12RHI_USE_EXPLICIT_PSDBS
 
 const FRHIMemoryStats& FD3D12Adapter::CollectMemoryStats()
 {

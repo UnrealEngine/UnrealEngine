@@ -184,7 +184,7 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 #if !D3D12_SUPPORTS_PARTIAL_PROGRAMS
 	if (OutArgs.bAllPartial)
 	{
-		UE_LOGF(LogASDTool, Error, "-AllPartial: ASDTool was built without D3D12_SUPPORTS_PARTIAL_PROGRAMS (needs the preview Agility SDK)");
+		UE_LOGF(LogASDTool, Error, "-AllPartial: ASDTool was built without D3D12_SUPPORTS_PARTIAL_PROGRAMS (needs Agility SDK 1.620.1 or newer)");
 		return false;
 	}
 #endif

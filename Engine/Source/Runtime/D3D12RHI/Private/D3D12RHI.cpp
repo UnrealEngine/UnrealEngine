@@ -825,6 +825,15 @@ FRHIViewport* FD3D12DynamicRHI::RHIGetSingletonViewport() const
 		: nullptr;
 }
 
+bool FD3D12DynamicRHI::RHISetExplicitPSDB(const FString& PSDBPath)
+{
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	return ChosenAdapter.IsValid() && ChosenAdapter->SetExplicitPSDB(PSDBPath);
+#else
+	return false;
+#endif
+}
+
 DXGI_FORMAT FD3D12DynamicRHI::RHIGetSwapChainFormat(EPixelFormat InFormat) const
 {
 	const DXGI_FORMAT PlatformFormat = UE::DXGIUtilities::FindDepthStencilFormat(static_cast<DXGI_FORMAT>(GPixelFormats[InFormat].PlatformFormat));

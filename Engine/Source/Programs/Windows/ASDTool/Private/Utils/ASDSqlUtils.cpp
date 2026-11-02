@@ -19,11 +19,6 @@
 
 #include "IncludeSQLite.h"
 
-// The SODB schema must match the D3D12 runtime the compiler loads, which is the Agility SDK this
-// tool is built against: the preview SDK (partial programs) writes schema v3 with the feature
-// tables, the release SDK writes v2.
-#define ASD_SQL_SODB_SCHEMA_V3 D3D12_SUPPORTS_PARTIAL_PROGRAMS
-
 namespace ASDTool
 {
 
@@ -658,14 +653,15 @@ bool FSqlSODBFile::PrepareWriteStatements()
 	return true;
 }
 
-bool FSqlSODBFile::BeginWrite(const FString& Path, bool bCreateSchema)
+bool FSqlSODBFile::BeginWrite(const FString& Path)
 {
 	bWriteFailed = false;
 	bWriteFinalized = false;
 	const int32 Result = sqlite3_open(TCHAR_TO_UTF8(*Path), &DB);
 	if (Result != SQLITE_OK || !DB)
 	{
-		UE_LOGF(LogASDTool, Error, "Failed to open SQLite database '%ls': %s", *Path, sqlite3_errmsg(DB));
+		// DB is null when SQLite could not allocate the connection.
+		UE_LOGF(LogASDTool, Error, "Failed to open SQLite database '%ls': %s", *Path, DB ? sqlite3_errmsg(DB) : sqlite3_errstr(Result));
 		Close();
 		return false;
 	}
@@ -700,85 +696,13 @@ bool FSqlSODBFile::BeginWrite(const FString& Path, bool bCreateSchema)
 		return false;
 	}
 
-	// Version and application id are stamped only when creating the schema; WriteExisting inserts into
-	// a template that already carries them, so relabeling it could misdescribe its tables.
-	if ((bCreateSchema &&
-			(!SqlExec(DB, ASD_SQL_SODB_SCHEMA_V3 ? "PRAGMA user_version = 3" : "PRAGMA user_version = 2") ||
-			 !SqlExec(DB, "PRAGMA application_id = 222122203") || // 0xD3D50DB
-			 !CreateSchema())) ||
-		!PrepareWriteStatements())
+	if (!PrepareWriteStatements())
 	{
 		bWriteFailed = true;
 		Close();
 		return false;
 	}
 	return true;
-}
-
-bool FSqlSODBFile::CreateSchema()
-{
-	// Schema DDL must match D3D12StateObjectDatabase EXACTLY (including whitespace)
-	// because D3D12StateObjectCompiler parses sqlite_master DDL literally.
-	// Reference: https://microsoft.github.io/DirectX-Specs/d3d/StateObjectDatabase.html (SQL Database Schema section)
-	bool bSucceeded = true;
-	bSucceeded &= SqlExec(DB, "CREATE TABLE root_signatures (Key BLOB NOT NULL PRIMARY KEY , value BLOB NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE input_element_descs (Key BLOB NOT NULL PRIMARY KEY , SemanticName TEXT NOT NULL ,SemanticIndex INTEGER NOT NULL ,Format INTEGER NOT NULL ,InputSlot INTEGER NOT NULL ,AlignedByteOffset INTEGER NOT NULL ,InputSlotClass INTEGER NOT NULL ,InstanceDataStepRate INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE state_objects (Key BLOB NOT NULL PRIMARY KEY , Type INTEGER  ,NodeMask INTEGER  ,Flags INTEGER  ,AddToStateObjectParent BLOB  ,FOREIGN KEY(AddToStateObjectParent) REFERENCES state_objects(Key))");
-#if ASD_SQL_SODB_SCHEMA_V3
-	bSucceeded &= SqlExec(DB, "CREATE TABLE features (Key INTEGER NOT NULL PRIMARY KEY , feature_id TEXT NOT NULL ,version INTEGER NOT NULL ,policy INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE pipeline_state_features (PipelineStateKey BLOB NOT NULL ,FeatureKey INTEGER NOT NULL ,FOREIGN KEY(PipelineStateKey) REFERENCES pipeline_states(Key),FOREIGN KEY(FeatureKey) REFERENCES features(Key),UNIQUE(PipelineStateKey, FeatureKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE state_object_features (StateObjectKey BLOB NOT NULL ,FeatureKey INTEGER NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(FeatureKey) REFERENCES features(Key),UNIQUE(StateObjectKey, FeatureKey))");
-#endif
-	bSucceeded &= SqlExec(DB, "CREATE TABLE shader_bytecode (Key BLOB NOT NULL PRIMARY KEY , Type TEXT  ,Bytecode BLOB  )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE exports (Key BLOB NOT NULL PRIMARY KEY , Name TEXT NOT NULL ,ExportToRename TEXT  ,Flags INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE depth_stencil_op_descs (Key BLOB NOT NULL PRIMARY KEY , StencilFailOp INTEGER NOT NULL ,StencilDepthFailOp INTEGER NOT NULL ,StencilPassOp INTEGER NOT NULL ,StencilFunc INTEGER NOT NULL ,StencilReadMask INTEGER NOT NULL ,StencilWriteMask INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE depth_stencil_descs (Key BLOB NOT NULL PRIMARY KEY , DepthEnable INTEGER NOT NULL ,DepthWriteMask INTEGER NOT NULL ,DepthFunc INTEGER NOT NULL ,StencilEnable INTEGER NOT NULL ,FrontFace BLOB NOT NULL ,BackFace BLOB NOT NULL ,DepthBoundsTestEnable INTEGER NOT NULL ,FOREIGN KEY(FrontFace) REFERENCES depth_stencil_op_descs(Key),FOREIGN KEY(BackFace) REFERENCES depth_stencil_op_descs(Key))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE render_target_formats (Key BLOB NOT NULL PRIMARY KEY , RTFormat0 INTEGER NOT NULL ,RTFormat1 INTEGER NOT NULL ,RTFormat2 INTEGER NOT NULL ,RTFormat3 INTEGER NOT NULL ,RTFormat4 INTEGER NOT NULL ,RTFormat5 INTEGER NOT NULL ,RTFormat6 INTEGER NOT NULL ,RTFormat7 INTEGER NOT NULL ,NumRenderTargets INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE render_target_blend_descs (Key BLOB NOT NULL PRIMARY KEY , BlendEnable INTEGER NOT NULL ,LogicOpEnable INTEGER NOT NULL ,SrcBlend INTEGER NOT NULL ,DestBlend INTEGER NOT NULL ,BlendOp INTEGER NOT NULL ,SrcBlendAlpha INTEGER NOT NULL ,DestBlendAlpha INTEGER NOT NULL ,BlendOpAlpha INTEGER NOT NULL ,LogicOp INTEGER NOT NULL ,RenderTargetWriteMask INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE blend_descs (Key BLOB NOT NULL PRIMARY KEY , AlphaToCoverageEnable INTEGER NOT NULL ,IndependentBlendEnable INTEGER NOT NULL ,RenderTarget0 BLOB  ,RenderTarget1 BLOB  ,RenderTarget2 BLOB  ,RenderTarget3 BLOB  ,RenderTarget4 BLOB  ,RenderTarget5 BLOB  ,RenderTarget6 BLOB  ,RenderTarget7 BLOB  ,FOREIGN KEY(RenderTarget0) REFERENCES render_target_blend_descs(Key),FOREIGN KEY(RenderTarget1) REFERENCES render_target_blend_descs(Key),FOREIGN KEY(RenderTarget2) REFERENCES render_target_blend_descs(Key),FOREIGN KEY(RenderTarget3) REFERENCES render_target_blend_descs(Key),FOREIGN KEY(RenderTarget4) REFERENCES render_target_blend_descs(Key),FOREIGN KEY(RenderTarget5) REFERENCES render_target_blend_descs(Key),FOREIGN KEY(RenderTarget6) REFERENCES render_target_blend_descs(Key),FOREIGN KEY(RenderTarget7) REFERENCES render_target_blend_descs(Key))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE rasterizer_descs (Key BLOB NOT NULL PRIMARY KEY , FillMode INTEGER NOT NULL ,CullMode INTEGER NOT NULL ,FrontCounterClockwise INTEGER NOT NULL ,DepthBias REAL NOT NULL ,DepthBiasClamp REAL NOT NULL ,SlopeScaledDepthBias REAL NOT NULL ,DepthClipEnable INTEGER NOT NULL ,LineRasterizationMode INTEGER NOT NULL ,ForcedSampleCount INTEGER NOT NULL ,ConservativeRaster INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE view_instancing_descs (Key BLOB NOT NULL PRIMARY KEY , ViewInstanceCount INTEGER NOT NULL ,RenderFlags INTEGER NOT NULL ,ViewportArrayIndex0 INTEGER  ,RenderTargetArrayIndex0 INTEGER  ,ViewportArrayIndex1 INTEGER  ,RenderTargetArrayIndex1 INTEGER  ,ViewportArrayIndex2 INTEGER  ,RenderTargetArrayIndex2 INTEGER  ,ViewportArrayIndex3 INTEGER  ,RenderTargetArrayIndex3 INTEGER  )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_declarations (Key BLOB NOT NULL PRIMARY KEY , Stream INTEGER NOT NULL ,SemanticName TEXT NOT NULL ,SemanticIndex INTEGER NOT NULL ,StartComponent INTEGER NOT NULL ,ComponentCount INTEGER NOT NULL ,OutputSlot INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE stream_out_descs (Key BLOB NOT NULL PRIMARY KEY , BufferStride0 INTEGER NOT NULL ,BufferStride1 INTEGER NOT NULL ,BufferStride2 INTEGER NOT NULL ,BufferStride3 INTEGER NOT NULL ,NumStrides INTEGER NOT NULL ,RasterizedStream INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE rt_hit_groups (Key BLOB NOT NULL PRIMARY KEY , HitGroupExport TEXT NOT NULL ,Type INTEGER NOT NULL ,AnyHitShaderImport TEXT  ,ClosestHitShaderImport TEXT  ,IntersectionShaderImport TEXT  )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE rt_shader_config (Key BLOB NOT NULL PRIMARY KEY , MaxPayloadSizeInBytes INTEGER NOT NULL ,MaxAttributeSizeInBytes INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE rt_pipeline_config (Key BLOB NOT NULL PRIMARY KEY , MaxTraceRecursionDepth INTEGER NOT NULL ,Flags INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE dxil_subobject_to_exports_associations (Key BLOB NOT NULL PRIMARY KEY , SubobjectToAssociate TEXT NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE subobject_to_exports_associations (Key BLOB NOT NULL PRIMARY KEY , SubobjectType INTEGER NOT NULL ,SubobjectKey BLOB NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE generic_programs (Key BLOB NOT NULL PRIMARY KEY , ProgramName TEXT  ,InputLayout BLOB  ,DepthStencilDesc BLOB  ,RenderTargetFormats BLOB  ,BlendDesc BLOB  ,RasterizerDesc BLOB  ,ViewInstancingDesc BLOB  ,StreamOutDesc BLOB  ,SampleDesc_Count INTEGER  ,SampleDesc_Quality INTEGER  ,SampleMask INTEGER  ,IBStripCutValue INTEGER  ,PrimitiveTopology INTEGER  ,DSVFormat INTEGER  ,NodeMask INTEGER  ,Flags INTEGER  ,FOREIGN KEY(DepthStencilDesc) REFERENCES depth_stencil_descs(Key),FOREIGN KEY(RenderTargetFormats) REFERENCES render_target_formats(Key),FOREIGN KEY(BlendDesc) REFERENCES blend_descs(Key),FOREIGN KEY(RasterizerDesc) REFERENCES rasterizer_descs(Key),FOREIGN KEY(ViewInstancingDesc) REFERENCES view_instancing_descs(Key),FOREIGN KEY(StreamOutDesc) REFERENCES stream_out_descs(Key))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE pipeline_states (Key BLOB NOT NULL PRIMARY KEY , RootSignature BLOB  ,InputLayout BLOB  ,ByteCode_VS BLOB  ,ByteCode_PS BLOB  ,ByteCode_HS BLOB  ,ByteCode_DS BLOB  ,ByteCode_GS BLOB  ,ByteCode_AS BLOB  ,ByteCode_MS BLOB  ,ByteCode_CS BLOB  ,DepthStencilDesc BLOB  ,RenderTargetFormats BLOB  ,BlendDesc BLOB  ,RasterizerDesc BLOB  ,ViewInstancingDesc BLOB  ,StreamOutDesc BLOB  ,SampleDesc_Count INTEGER  ,SampleDesc_Quality INTEGER  ,SampleMask INTEGER  ,IBStripCutValue INTEGER  ,PrimitiveTopology INTEGER  ,DSVFormat INTEGER  ,NodeMask INTEGER  ,Flags INTEGER  ,FOREIGN KEY(RootSignature) REFERENCES root_signatures(Key),FOREIGN KEY(ByteCode_VS) REFERENCES shader_bytecode(Key),FOREIGN KEY(ByteCode_PS) REFERENCES shader_bytecode(Key),FOREIGN KEY(ByteCode_HS) REFERENCES shader_bytecode(Key),FOREIGN KEY(ByteCode_DS) REFERENCES shader_bytecode(Key),FOREIGN KEY(ByteCode_GS) REFERENCES shader_bytecode(Key),FOREIGN KEY(ByteCode_AS) REFERENCES shader_bytecode(Key),FOREIGN KEY(ByteCode_MS) REFERENCES shader_bytecode(Key),FOREIGN KEY(ByteCode_CS) REFERENCES shader_bytecode(Key),FOREIGN KEY(DepthStencilDesc) REFERENCES depth_stencil_descs(Key),FOREIGN KEY(RenderTargetFormats) REFERENCES render_target_formats(Key),FOREIGN KEY(BlendDesc) REFERENCES blend_descs(Key),FOREIGN KEY(RasterizerDesc) REFERENCES rasterizer_descs(Key),FOREIGN KEY(ViewInstancingDesc) REFERENCES view_instancing_descs(Key),FOREIGN KEY(StreamOutDesc) REFERENCES stream_out_descs(Key))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE work_graphs (Key BLOB NOT NULL PRIMARY KEY , ProgramName TEXT NOT NULL ,Flags INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE node_ids (Key BLOB NOT NULL PRIMARY KEY , Name TEXT NOT NULL ,ArrayIndex INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE node_output_overrides (Key BLOB NOT NULL PRIMARY KEY , OutputIndex INTEGER NOT NULL ,NewName BLOB  ,AllowSparseNodes INTEGER  ,MaxRecords INTEGER  ,MaxRecordsSharedWithOutputIndex INTEGER  ,FOREIGN KEY(NewName) REFERENCES node_ids(Key))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE shader_nodes (Key BLOB NOT NULL PRIMARY KEY , ShaderOrProgram TEXT NOT NULL ,NodeType INTEGER NOT NULL ,OverridesType INTEGER NOT NULL ,LocalRootArgumentsTableIndex INTEGER  ,ProgramEntry INTEGER  ,NewName BLOB  ,ShareInputOf BLOB  ,DispatchGridX INTEGER  ,DispatchGridY INTEGER  ,DispatchGridZ INTEGER  ,MaxDispatchGridX INTEGER  ,MaxDispatchGridY INTEGER  ,MaxDispatchGridZ INTEGER  ,MaxInputRecordsPerGraphEntryRecord_RecordCount INTEGER  ,MaxInputRecordsPerGraphEntryRecord_bCountSharedAcrossNodeArray INTEGER  ,FOREIGN KEY(NewName) REFERENCES node_ids(Key),FOREIGN KEY(ShareInputOf) REFERENCES node_ids(Key))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE input_layout_to_input_element_associations (InputLayoutKey BLOB NOT NULL ,InputElementKey BLOB NOT NULL ,FOREIGN KEY(InputElementKey) REFERENCES input_element_descs(Key),UNIQUE(InputLayoutKey, InputElementKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE stream_output_desc_to_stream_output_decl_associations (StreamOutDescKey BLOB NOT NULL ,StreamOutDeclKey BLOB NOT NULL ,FOREIGN KEY(StreamOutDescKey) REFERENCES stream_out_descs(Key),FOREIGN KEY(StreamOutDeclKey) REFERENCES so_declarations(Key),UNIQUE(StreamOutDescKey, StreamOutDeclKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_global_rs_associations (StateObjectKey BLOB NOT NULL ,RootSignatureKey BLOB NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(RootSignatureKey) REFERENCES root_signatures(Key),UNIQUE(StateObjectKey, RootSignatureKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_local_rs_associations (StateObjectKey BLOB NOT NULL ,RootSignatureKey BLOB NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(RootSignatureKey) REFERENCES root_signatures(Key),UNIQUE(StateObjectKey, RootSignatureKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_dxil_lib_associations (StateObjectKey BLOB NOT NULL ,DxilLibKey BLOB NOT NULL ,ExportKey BLOB  ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(DxilLibKey) REFERENCES shader_bytecode(Key),FOREIGN KEY(ExportKey) REFERENCES exports(Key),UNIQUE(StateObjectKey, DxilLibKey, ExportKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_existing_so_associations (StateObjectKey BLOB NOT NULL ,ExistingStateObjectKey BLOB NOT NULL ,ExportKey BLOB  ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(ExistingStateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(ExportKey) REFERENCES exports(Key),UNIQUE(StateObjectKey, ExistingStateObjectKey, ExportKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_hit_group_associations (StateObjectKey BLOB NOT NULL ,HitGroupKey BLOB NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(HitGroupKey) REFERENCES rt_hit_groups(Key),UNIQUE(StateObjectKey, HitGroupKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_rt_shader_config_associations (StateObjectKey BLOB NOT NULL ,ShaderConfigKey BLOB NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(ShaderConfigKey) REFERENCES rt_shader_config(Key),UNIQUE(StateObjectKey, ShaderConfigKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_rt_pipeline_config_associations (StateObjectKey BLOB NOT NULL ,PipelineConfigKey BLOB NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(PipelineConfigKey) REFERENCES rt_pipeline_config(Key),UNIQUE(StateObjectKey, PipelineConfigKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_dxil_subobject_to_exports_associations (StateObjectKey BLOB NOT NULL ,DxilSubobjectToExportsAssociationKey BLOB NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(DxilSubobjectToExportsAssociationKey) REFERENCES dxil_subobject_to_exports_associations(Key),UNIQUE(StateObjectKey, DxilSubobjectToExportsAssociationKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_subobject_to_exports_associations (StateObjectKey BLOB NOT NULL ,SubobjectToExportsAssociationKey BLOB NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(SubobjectToExportsAssociationKey) REFERENCES subobject_to_exports_associations(Key),UNIQUE(StateObjectKey, SubobjectToExportsAssociationKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_generic_program_associations (StateObjectKey BLOB NOT NULL ,GenericProgramKey BLOB NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(GenericProgramKey) REFERENCES generic_programs(Key),UNIQUE(StateObjectKey, GenericProgramKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE so_to_work_graph_associations (StateObjectKey BLOB NOT NULL ,WorkGraphKey BLOB NOT NULL ,FOREIGN KEY(StateObjectKey) REFERENCES state_objects(Key),FOREIGN KEY(WorkGraphKey) REFERENCES work_graphs(Key),UNIQUE(StateObjectKey, WorkGraphKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE work_graph_to_entrypoint_node_id_associations (WorkGraphKey BLOB NOT NULL ,NodeIDKey BLOB NOT NULL ,FOREIGN KEY(WorkGraphKey) REFERENCES work_graphs(Key),FOREIGN KEY(NodeIDKey) REFERENCES node_ids(Key),UNIQUE(WorkGraphKey, NodeIDKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE workgraph_node_to_node_output_overrides_associations (WorkGraphNodeKey BLOB NOT NULL ,NodeOutputOverridesKey BLOB NOT NULL ,FOREIGN KEY(WorkGraphNodeKey) REFERENCES shader_nodes(Key),FOREIGN KEY(NodeOutputOverridesKey) REFERENCES node_output_overrides(Key),UNIQUE(WorkGraphNodeKey, NodeOutputOverridesKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE work_graph_to_work_graph_node_associations (WorkGraphKey BLOB NOT NULL ,WorkGraphNodeKey BLOB NOT NULL ,FOREIGN KEY(WorkGraphKey) REFERENCES work_graphs(Key),FOREIGN KEY(WorkGraphNodeKey) REFERENCES shader_nodes(Key),UNIQUE(WorkGraphKey, WorkGraphNodeKey))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE string_associations (OwningTableKey BLOB  ,Value TEXT NOT NULL ,UNIQUE(OwningTableKey, Value))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE groups (Key BLOB NOT NULL PRIMARY KEY , Version INTEGER NOT NULL ,PSOKey BLOB  ,SOKey BLOB  ,FOREIGN KEY(PSOKey) REFERENCES pipeline_states(Key),FOREIGN KEY(SOKey) REFERENCES state_objects(Key))");
-	bSucceeded &= SqlExec(DB, "CREATE TABLE app_id (id INTEGER NOT NULL PRIMARY KEY , exe TEXT NOT NULL ,app_name TEXT NOT NULL ,engine_name TEXT  ,app_version INTEGER NOT NULL ,engine_version INTEGER NOT NULL )");
-	bSucceeded &= SqlExec(DB, "CREATE UNIQUE INDEX so_to_dxil_lib_associations_partial_index ON so_to_dxil_lib_associations(StateObjectKey,DxilLibKey) WHERE ExportKey IS NULL");
-	bSucceeded &= SqlExec(DB, "CREATE UNIQUE INDEX so_to_existing_so_associations_partial_index ON so_to_existing_so_associations(StateObjectKey,ExistingStateObjectKey) WHERE ExportKey IS NULL");
-	bSucceeded &= SqlExec(DB, "CREATE UNIQUE INDEX string_associations_partial_index ON string_associations(Value) WHERE OwningTableKey IS NULL");
-#if ASD_SQL_SODB_SCHEMA_V3
-	bSucceeded &= SqlExec(DB, "CREATE UNIQUE INDEX features_unique_index ON features(feature_id, version)");
-	bSucceeded &= SqlExec(DB, "CREATE INDEX groups_psokey_idx ON groups(PSOKey) WHERE PSOKey IS NOT NULL");
-	bSucceeded &= SqlExec(DB, "CREATE INDEX groups_sokey_idx  ON groups(SOKey)  WHERE SOKey  IS NOT NULL");
-#endif
-	return bSucceeded;
 }
 
 void FSqlSODBFile::Cleanup()
@@ -834,7 +758,15 @@ bool FSqlSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 			return false;
 		}
 
-		return BeginWrite(Path, /*bCreateSchema=*/ Mode == ESODBOpenMode::Write);
+		// The D3D12 runtime parses the schema DDL literally and changes it between Agility SDK
+		// versions, so it creates the empty file and only the inserts go through SQLite.
+		if (Mode == ESODBOpenMode::Write && !CreateEmptySODB(Path))
+		{
+			UE_LOGF(LogASDTool, Error, "FSqlSODBFile::Open: failed to create empty SODB through D3D12: %ls", *Path);
+			return false;
+		}
+
+		return BeginWrite(Path);
 	}
 
 	{
@@ -846,7 +778,8 @@ bool FSqlSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 			SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nullptr);
 		if (Result != SQLITE_OK || !DB)
 		{
-			UE_LOGF(LogASDTool, Error, "Failed to open SQLite database '%ls': %s", *Path, sqlite3_errmsg(DB));
+			// DB is null when SQLite could not allocate the connection.
+		UE_LOGF(LogASDTool, Error, "Failed to open SQLite database '%ls': %s", *Path, DB ? sqlite3_errmsg(DB) : sqlite3_errstr(Result));
 			if (DB)
 			{
 				sqlite3_close(DB);
@@ -1510,17 +1443,11 @@ bool FSqlSODBFile::FinalizeWrite()
 	Cleanup();
 
 	// Write app_id using cached desc
+	// The D3D12 runtime stores the raw union value; repacking VersionParts reverses their order and
+	// gives SQL-written batches a different identity than D3D12-written ones.
 	const D3D12_APPLICATION_DESC& AppDesc = CachedAppDesc;
-	uint64 AppVersion =
-		((uint64)AppDesc.Version.VersionParts[0] << 48) |
-		((uint64)AppDesc.Version.VersionParts[1] << 32) |
-		((uint64)AppDesc.Version.VersionParts[2] << 16) |
-		 (uint64)AppDesc.Version.VersionParts[3];
-	uint64 EngineVersion =
-		((uint64)AppDesc.EngineVersion.VersionParts[0] << 48) |
-		((uint64)AppDesc.EngineVersion.VersionParts[1] << 32) |
-		((uint64)AppDesc.EngineVersion.VersionParts[2] << 16) |
-		 (uint64)AppDesc.EngineVersion.VersionParts[3];
+	const uint64 AppVersion = AppDesc.Version.Version;
+	const uint64 EngineVersion = AppDesc.EngineVersion.Version;
 
 	sqlite3_stmt* AppStmt = nullptr;
 	SqlPrepare(DB, "INSERT OR REPLACE INTO app_id (id, exe, app_name, engine_name, app_version, engine_version) VALUES (0, ?, ?, ?, ?, ?)", &AppStmt);

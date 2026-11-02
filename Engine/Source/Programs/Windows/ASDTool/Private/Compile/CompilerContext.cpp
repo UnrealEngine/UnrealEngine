@@ -10,6 +10,10 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 
+#ifndef D3D12_SUPPORTS_EXPLICIT_PSDBS
+#define D3D12_SUPPORTS_EXPLICIT_PSDBS 0
+#endif
+
 namespace ASDTool
 {
 
@@ -506,7 +510,7 @@ FCompileLoopStats RunCompileLoop(
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutputPSDBPath), /*Tree=*/true);
 
 	// Optional D3D12 debug layer pass per PSO (repro/debugging workflows). Initialized before the
-	// compiler session so its process-global experimental opt-in precedes any IHV plugin device.
+	// compiler session so its debug-layer device precedes any IHV plugin device.
 	FPSODebugCompiler DebugCompiler;
 	if (bDebug && !DebugCompiler.Init())
 	{
@@ -522,12 +526,24 @@ FCompileLoopStats RunCompileLoop(
 		return Stats;
 	}
 
-	// Compiler-returned E_INVALIDARG is treated as an unsupported target feature, not a failure.
+	// Explicit-PSDB-capable Agility SDKs report unsupported targets with DXGI_ERROR_UNSUPPORTED.
 	auto ClassifyCompileResult = [](HRESULT Hr)
 	{
-		return SUCCEEDED(Hr)
-			? ECompileOutcome::Succeeded
-			: Hr == E_INVALIDARG ? ECompileOutcome::SkippedUnsupported : ECompileOutcome::CompilerFailure;
+		if (SUCCEEDED(Hr))
+		{
+			return ECompileOutcome::Succeeded;
+		}
+
+#if D3D12_SUPPORTS_EXPLICIT_PSDBS
+		if (Hr == DXGI_ERROR_UNSUPPORTED)
+#else
+		if (Hr == E_INVALIDARG)
+#endif
+		{
+			return ECompileOutcome::SkippedUnsupported;
+		}
+
+		return ECompileOutcome::CompilerFailure;
 	};
 
 	FCompileItem Item;

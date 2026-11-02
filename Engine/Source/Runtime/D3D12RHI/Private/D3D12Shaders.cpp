@@ -234,11 +234,12 @@ static bool CreatePartialProgramStateObject(
 	const TCHAR* ShaderName,
 	EShaderFrequency Frequency,
 	const FString& EntryPointName,
-	ID3D12Device9* Device9,
+	FD3D12Adapter& Adapter,
 	const FD3D12RootSignature* InRootSignature)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreatePartialProgramStateObject);
 
+	ID3D12Device9* Device9 = Adapter.GetD3DDevice9();
 	check(Device9);
 	check(InRootSignature);
 
@@ -376,6 +377,15 @@ static bool CreatePartialProgramStateObject(
 	PartialDesc.NumSubobjects = NumPartialSubobjects;
 	PartialDesc.ppSubobjects  = PartialSubobjects;
 
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	ID3D12ShaderCacheSession1* const PSDBSession = Adapter.GetExplicitPSDBSession();
+	const D3D12_SHADER_CACHE_SESSION_SUBOBJECT_DESC PSDBDesc = { PSDBSession, D3D12_SHADER_CACHE_SESSION_SUBOBJECT_FLAG_NONE };
+	if (PSDBSession != nullptr)
+	{
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PSDB, &PSDBDesc };
+	}
+#endif // D3D12RHI_USE_EXPLICIT_PSDBS
+
 	check(NumSubobjects <= MaxSubobjects);
 
 	D3D12_STATE_OBJECT_DESC SODesc = {};
@@ -435,7 +445,7 @@ FVertexShaderRHIRef FD3D12DynamicRHI::RHICreateVertexShader(const FRHICreateShad
 		const FD3D12RootSignature* RootSig = GetPartialProgramRootSignature(Adapter, *Shader);
 		if (RootSig)
 		{
-			CreatePartialProgramStateObject(*Shader, Shader->GetShaderName(), SF_Vertex, Shader->EntryPoint, Adapter.GetD3DDevice9(), RootSig);
+			CreatePartialProgramStateObject(*Shader, Shader->GetShaderName(), SF_Vertex, Shader->EntryPoint, Adapter, RootSig);
 		}
 	}
 #endif
@@ -469,7 +479,7 @@ FPixelShaderRHIRef FD3D12DynamicRHI::RHICreatePixelShader(const FRHICreateShader
 				Shader->GetShaderName(),
 				(EShaderFrequency)FD3D12PixelShader::StaticFrequency,
 				Shader->EntryPoint,
-				GetAdapter().GetD3DDevice9(),
+				Adapter,
 				RootSig);
 		}
 	}

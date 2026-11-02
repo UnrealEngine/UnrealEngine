@@ -788,6 +788,37 @@ static HRESULT CreatePipelineStateFromStream(ID3D12PipelineState*& PSO, ID3D12De
 	return hr;
 }
 
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+// Every stream subobject is pointer aligned, so the PSDB subobject can directly follow the base stream.
+template<typename TStream>
+struct TExplicitPSDBPipelineStateStream
+{
+	TStream Stream;
+	CD3DX12_PIPELINE_STATE_STREAM_PSDB PSDB;
+};
+#endif // D3D12RHI_USE_EXPLICIT_PSDBS
+
+// Creates the PSO from Stream, adding the adapter's explicit PSDB session when one is set.
+template<typename TStream>
+static HRESULT CreatePipelineStateFromTypedStream(ID3D12PipelineState*& PSO, FD3D12Adapter* Adapter, TStream& Stream, ID3D12PipelineLibrary1* Library, const TCHAR* Name)
+{
+	ID3D12Device2* const Device2 = Adapter->GetD3DDevice2();
+
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	if (ID3D12ShaderCacheSession1* const PSDBSession = Adapter->GetExplicitPSDBSession())
+	{
+		TExplicitPSDBPipelineStateStream<TStream> PSDBStream;
+		PSDBStream.Stream = Stream;
+		PSDBStream.PSDB = D3D12_SHADER_CACHE_SESSION_SUBOBJECT_DESC{ PSDBSession, D3D12_SHADER_CACHE_SESSION_SUBOBJECT_FLAG_NONE };
+		const D3D12_PIPELINE_STATE_STREAM_DESC PSDBStreamDesc = { sizeof(PSDBStream), &PSDBStream };
+		return CreatePipelineStateFromStream(PSO, Device2, &PSDBStreamDesc, Library, Name);
+	}
+#endif // D3D12RHI_USE_EXPLICIT_PSDBS
+
+	const D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = { sizeof(Stream), &Stream };
+	return CreatePipelineStateFromStream(PSO, Device2, &StreamDesc, Library, Name);
+}
+
 static inline void FastHashName(wchar_t Name[17], uint64 Hash)
 {
 	for (int32 i = 0; i < 16; i++)
@@ -818,8 +849,7 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 	if (CreationArgs->Desc.UsesMeshShaders())
 	{
 		FD3D12_MESH_PIPELINE_STATE_STREAM Stream = CreationArgs->Desc.Desc.MeshPipelineStateStream();
-		const D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = { sizeof(Stream), &Stream };
-		HRESULT hr = CreatePipelineStateFromStream(*PSO, pDevice2, &StreamDesc, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
+		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
 		if (FAILED(hr))
 		{
 			// Always dump the graphics PSO state - internal driver compiler error can still return DXGI_ERROR_DEVICE_REMOVED
@@ -836,8 +866,7 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 #endif // PLATFORM_SUPPORTS_MESH_SHADERS
 	{
 		FD3D12_GRAPHICS_PIPELINE_STATE_STREAM Stream = CreationArgs->Desc.Desc.PipelineStateStream();
-		const D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = { sizeof(Stream), &Stream };
-		HRESULT hr = CreatePipelineStateFromStream(*PSO, pDevice2, &StreamDesc, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
+		HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
 		if (FAILED(hr))
 		{
 			// Always dump the graphics PSO state - internal driver compiler error can still return DXGI_ERROR_DEVICE_REMOVED
@@ -867,9 +896,8 @@ static void CreatePipelineStateWrapper(ID3D12PipelineState** PSO, FD3D12Adapter*
 	check(pDevice2);
 
 	FD3D12_COMPUTE_PIPELINE_STATE_STREAM Stream = CreationArgs->Desc.Desc.PipelineStateStream();
-	const D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = { sizeof(Stream), &Stream };
 
-	HRESULT hr = CreatePipelineStateFromStream(*PSO, pDevice2, &StreamDesc, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
+	HRESULT hr = CreatePipelineStateFromTypedStream(*PSO, Adapter, Stream, static_cast<ID3D12PipelineLibrary1*>(CreationArgs->Library), Name);	// Static cast to ID3D12PipelineLibrary1 since we already checked for ID3D12Device2.
 	if (FAILED(hr))
 	{
 		// First check if D3D device removed, hung or out of memory and handle that separately 
@@ -1464,6 +1492,16 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT, &PartialInputLayout };
 		GenericSubobjectPtrs[NumGenericSubobjects++] = &Subobjects[NumSubobjects - 1];
 	}
+
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	// Given to the executable as well as the collections: inheriting it from collections is not documented.
+	ID3D12ShaderCacheSession1* const PSDBSession = Adapter->GetExplicitPSDBSession();
+	const D3D12_SHADER_CACHE_SESSION_SUBOBJECT_DESC PSDBDesc = { PSDBSession, D3D12_SHADER_CACHE_SESSION_SUBOBJECT_FLAG_NONE };
+	if (PSDBSession != nullptr)
+	{
+		Subobjects[NumSubobjects++] = { D3D12_STATE_SUBOBJECT_TYPE_PSDB, &PSDBDesc };
+	}
+#endif // D3D12RHI_USE_EXPLICIT_PSDBS
 
 	// ---- Generic program ----
 	const wchar_t* Exports[] = { PreRasterName, PSName };

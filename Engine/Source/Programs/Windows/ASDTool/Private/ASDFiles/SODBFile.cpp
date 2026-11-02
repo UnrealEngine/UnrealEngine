@@ -10,9 +10,12 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformAtomics.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/SecureHash.h"
 
@@ -21,15 +24,11 @@
 namespace ASDTool
 {
 
-/*
 #if defined(__ID3D12StateObjectDatabase1_FWD_DEFINED__)
 	#define ASD_HAS_SODB_V2 1
 #else
 	#define ASD_HAS_SODB_V2 0
 #endif
-*/
-
-#define ASD_HAS_SODB_V2 0
 
 //--------------------------------------------------------------------------------------------------
 // FSODBGroup
@@ -194,6 +193,60 @@ FSODBFactory::~FSODBFactory()
 	}
 }
 
+static bool IsRunningUnderWine()
+{
+	const HMODULE NtDll = GetModuleHandleW(L"ntdll.dll");
+	return NtDll && GetProcAddress(NtDll, "wine_get_version");
+}
+
+// Wine loads its builtin d3d12core.dll in place of any native DLL with that name, even when given a
+// full path, and its D3D12GetInterface is an unimplemented stub (e.g. on Linux UBA agents). A copy
+// under a name Wine does not know is loaded as the native DLL. Keep one copy per process so concurrent
+// factories can load it, then remove it when the application exits.
+static FCriticalSection GD3D12CoreLoadPathMutex;
+static FString GD3D12CoreTempCopyPath;
+
+static void CleanupD3D12CoreTempCopy()
+{
+	FString TempCopyPath;
+	{
+		FScopeLock Lock(&GD3D12CoreLoadPathMutex);
+		TempCopyPath = MoveTemp(GD3D12CoreTempCopyPath);
+	}
+
+	if (!TempCopyPath.IsEmpty()
+		&& !IFileManager::Get().Delete(*TempCopyPath, /*RequireExists=*/false, /*EvenReadOnly=*/true, /*Quiet=*/true))
+	{
+		UE_LOGF(LogASDTool, Warning, "Could not remove the Wine D3D12Core copy '%ls' at process exit", *TempCopyPath);
+	}
+}
+
+static FString GetD3D12CoreLoadPath(const FString& D3D12CorePath)
+{
+	if (!IsRunningUnderWine())
+	{
+		return D3D12CorePath;
+	}
+
+	FScopeLock Lock(&GD3D12CoreLoadPathMutex);
+	if (!GD3D12CoreTempCopyPath.IsEmpty())
+	{
+		return GD3D12CoreTempCopyPath;
+	}
+
+	const FString CopyPath = FPaths::Combine(FPlatformProcess::UserTempDir(),
+		FString::Printf(TEXT("ASD_D3D12Core_%s.dll"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	if (IFileManager::Get().Copy(*CopyPath, *D3D12CorePath) != COPY_OK)
+	{
+		UE_LOGF(LogASDTool, Error, "Failed to copy D3D12Core.dll to '%ls' for loading under Wine.", *CopyPath);
+		return FString();
+	}
+
+	GD3D12CoreTempCopyPath = CopyPath;
+	FCoreDelegates::OnExit.AddStatic(&CleanupD3D12CoreTempCopy);
+	return GD3D12CoreTempCopyPath;
+}
+
 bool FSODBFactory::Initialize()
 {
 	const FString D3D12CorePath = FindAgilitySDKFile(TEXT("D3D12Core.dll"));
@@ -203,10 +256,16 @@ bool FSODBFactory::Initialize()
 		return false;
 	}
 
-	D3D12Module = LoadLibrary(*D3D12CorePath);
+	const FString LoadPath = GetD3D12CoreLoadPath(D3D12CorePath);
+	if (LoadPath.IsEmpty())
+	{
+		return false;
+	}
+
+	D3D12Module = LoadLibrary(*LoadPath);
 	if (!D3D12Module)
 	{
-		UE_LOGF(LogASDTool, Error, "Failed to load D3D12Core.dll from: %ls", *D3D12CorePath);
+		UE_LOGF(LogASDTool, Error, "Failed to load D3D12Core.dll from: %ls", *LoadPath);
 		return false;
 	}
 
@@ -441,8 +500,8 @@ bool FD3D12SODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 	bool bAllSucceeded = true;
 	for (const FSODBEntry& Entry : Entries)
 	{
-		// Partial programs need the preview Agility SDK, which always provides the V2 interface.
-		// Reaching here means the runtime refused it, so fail instead of using the V1 store.
+		// Partial programs can only be stored through ID3D12StateObjectDatabase1. Reaching here means
+		// the runtime did not provide it, so fail instead of using the V1 store.
 		if (Entry.EntryType == ESODBEntryType::Partial)
 		{
 			bAllSucceeded = false;
@@ -960,6 +1019,32 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 	UE_LOGF(LogASDTool, Verbose, "  Read %d entries via direct SQLite in %.3fs: %ls",
 		OutEntries.Num(), FPlatformTime::Seconds() - StartTime, *Filename);
 	DirectFile.Close();
+	return true;
+}
+
+bool CreateEmptySODB(const FString& Path)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(CreateEmptySODB);
+
+	// The runtime would open an existing file instead of creating an empty one.
+	if (IFileManager::Get().FileExists(*Path))
+	{
+		UE_LOGF(LogASDTool, Error, "CreateEmptySODB: '%ls' already exists", *Path);
+		return false;
+	}
+
+	FSODBFactory Factory;
+	if (!Factory.Initialize())
+	{
+		return false;
+	}
+
+	ID3D12StateObjectDatabase* Database = Factory.CreateDatabase(Path, /*bReadOnly=*/false);
+	if (!Database)
+	{
+		return false;
+	}
+	Database->Release();
 	return true;
 }
 

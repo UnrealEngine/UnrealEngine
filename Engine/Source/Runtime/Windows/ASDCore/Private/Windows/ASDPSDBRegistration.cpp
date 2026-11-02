@@ -15,6 +15,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
@@ -24,6 +25,10 @@ THIRD_PARTY_INCLUDES_START
 #include <d3dshadercacheregistration.h>
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
+
+// After the Windows block: COMPointer.h includes <Unknwn.h> directly, which would otherwise pull in
+// windows.h unwrapped and leak the MemoryBarrier macro into later engine headers.
+#include "Microsoft/COMPointer.h"
 
 namespace ASDCore
 {
@@ -688,6 +693,69 @@ bool RegisterASDApplication(
 		bRegistered ? TEXT("succeeded") : TEXT("no PSDBs registered"),
 		*Desc.AppName, *Desc.EngineName, static_cast<unsigned long long>(Desc.EngineVersion));
 	return bRegistered;
+}
+
+bool SetD3D12ApplicationIdentity(const FApplicationDesc& Desc)
+{
+#if defined(D3D12_SUPPORTS_EXPLICIT_PSDBS) && D3D12_SUPPORTS_EXPLICIT_PSDBS
+	void* D3D12DllHandle = FPlatformProcess::GetDllHandle(TEXT("d3d12.dll"));
+	if (!D3D12DllHandle)
+	{
+		UE_LOGF(LogASDCore, Warning, "ASD application identity: failed to load d3d12.dll");
+		return false;
+	}
+
+	typedef HRESULT(WINAPI* FD3D12GetInterface)(REFCLSID, REFIID, void**);
+	FD3D12GetInterface D3D12GetInterfaceFnPtr = reinterpret_cast<FD3D12GetInterface>(
+		FPlatformProcess::GetDllExport(D3D12DllHandle, TEXT("D3D12GetInterface")));
+	if (!D3D12GetInterfaceFnPtr)
+	{
+		FPlatformProcess::FreeDllHandle(D3D12DllHandle);
+		UE_LOGF(LogASDCore, Warning, "ASD application identity: D3D12GetInterface not found in d3d12.dll");
+		return false;
+	}
+
+	TComPtr<ID3D12ApplicationIdentity> Identity;
+	HRESULT Result = D3D12GetInterfaceFnPtr(CLSID_D3D12ApplicationIdentity, IID_PPV_ARGS(&Identity));
+	if (FAILED(Result))
+	{
+		Identity.Reset();
+		FPlatformProcess::FreeDllHandle(D3D12DllHandle);
+		UE_LOGF(LogASDCore, Warning, "ASD application identity: D3D12GetInterface(ApplicationIdentity) failed (hr=0x%08X)", static_cast<uint32>(Result));
+		return false;
+	}
+
+	D3D12_APPLICATION_DESC AppDesc = {};
+	AppDesc.pExeFilename          = *Desc.ExeFilename;
+	AppDesc.pName                 = *Desc.AppName;
+	AppDesc.Version.Version       = Desc.AppVersion;
+	AppDesc.pEngineName           = *Desc.EngineName;
+	AppDesc.EngineVersion.Version = Desc.EngineVersion;
+
+	// The runtime rejects a null GUID. Derive a stable one from the app name until projects
+	// carry an assigned GUID that ASDTool can also write into the SODB.
+	FTCHARToUTF8 AppNameUtf8(*Desc.AppName);
+	FMD5 Md5;
+	Md5.Update(reinterpret_cast<const uint8*>(AppNameUtf8.Get()), AppNameUtf8.Length());
+	uint8 Digest[16];
+	Md5.Final(Digest);
+	GUID AppId;
+	static_assert(sizeof(AppId) == sizeof(Digest));
+	FMemory::Memcpy(&AppId, Digest, sizeof(AppId));
+	Result = Identity->SetApplicationIdentity(&AppDesc, AppId);
+	Identity.Reset();
+	FPlatformProcess::FreeDllHandle(D3D12DllHandle);
+	if (FAILED(Result))
+	{
+		UE_LOGF(LogASDCore, Warning, "ASD application identity: SetApplicationIdentity failed (hr=0x%08X)", static_cast<uint32>(Result));
+		return false;
+	}
+
+	UE_LOGF(LogASDCore, Log, "ASD application identity: set (app='%ls', exe='%ls')", *Desc.AppName, *Desc.ExeFilename);
+	return true;
+#else
+	return false;
+#endif
 }
 
 } // namespace ASDCore

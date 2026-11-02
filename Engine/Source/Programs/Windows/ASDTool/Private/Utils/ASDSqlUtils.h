@@ -62,9 +62,9 @@ private:
 	sqlite3_stmt* StmtInputLayoutAssoc  = nullptr;  // input_layout_to_input_element_associations
 
 	void Cleanup();
-	bool CreateSchema();
 	bool PrepareWriteStatements();
-	bool BeginWrite(const FString& Path, bool bCreateSchema);
+	/** Opens an existing SODB (created by CreateEmptySODB or copied from a template) for insert. */
+	bool BeginWrite(const FString& Path);
 
 	// Helper: insert all graphics state sub-table rows and return their FK keys.
 	// Private member so it can access all statement members directly.

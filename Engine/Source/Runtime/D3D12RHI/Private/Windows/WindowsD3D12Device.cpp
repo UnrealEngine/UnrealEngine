@@ -106,14 +106,6 @@ static TAutoConsoleVariable<int32> CVarExperimentalShaderModels(
 	TEXT("Controls whether D3D12 experimental shader models should be allowed. Not available in shipping builds. (default = 0)."),
 	ECVF_ReadOnly
 );
-
-static TAutoConsoleVariable<int32> CVarExperimentalStateObjects(
-	TEXT("r.D3D12.ExperimentalStateObjects"),
-	1,
-	TEXT("Controls whether D3D12 experimental state objects (partial programs) should be enabled.\n")
-	TEXT("Requires the 1.720.0-preview Agility SDK. Not available in shipping builds. (default = 1)."),
-	ECVF_ReadOnly
-);
 #endif // !UE_BUILD_SHIPPING
 
 // See https://microsoft.github.io/DirectX-Specs/d3d/BackgroundProcessing.html.

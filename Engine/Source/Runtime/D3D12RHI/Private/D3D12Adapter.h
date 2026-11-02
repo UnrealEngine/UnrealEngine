@@ -481,6 +481,15 @@ public:
 #if PLATFORM_WINDOWS
 	bool TryGetASDDeviceStatistics(D3D12_STATE_OBJECT_STATISTICS& OutStatistics) const;
 #endif
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	/** Opens PSDBPath as a read-only FILE shader-cache session that every PSO and state object created
+	 *  afterwards is given. Objects created earlier do not use it. Game thread only, and at most once per
+	 *  adapter: a second call ensures and returns false. */
+	bool SetExplicitPSDB(const FString& PSDBPath);
+
+	/** Current explicit PSDB session, or null. Stays valid until the adapter is destroyed. */
+	ID3D12ShaderCacheSession1* GetExplicitPSDBSession() const { return ExplicitPSDBSession.load(std::memory_order_acquire); }
+#endif
 	FORCEINLINE const FRHIMemoryStats& GetMemoryStats() const { return MemoryStats; }
 	FORCEINLINE uint64 GetMemoryStatsUpdateFrame() const { return MemoryStatsUpdateFrame; }
 
@@ -573,6 +582,13 @@ protected:
 	TRefCountPtr<ID3D12Device> RootDevice;
 #if PLATFORM_WINDOWS
 	TRefCountPtr<ID3D12DeviceStatistics> RootDeviceStatistics;
+#endif
+#if D3D12RHI_USE_EXPLICIT_PSDBS
+	// Declared after RootDevice so the session is released before the device. Set at most once and
+	// never replaced, so PSO creation can read ExplicitPSDBSession without a lock or a reference.
+	TRefCountPtr<ID3D12ShaderCacheSession1> ExplicitPSDBSessionOwner;
+	std::atomic<ID3D12ShaderCacheSession1*> ExplicitPSDBSession = nullptr;
+	bool bSupportsExplicitPSDBs = false;
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 1
 	TRefCountPtr<ID3D12Device1> RootDevice1;
