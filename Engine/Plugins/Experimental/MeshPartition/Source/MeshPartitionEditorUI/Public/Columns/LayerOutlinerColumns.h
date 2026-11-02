@@ -225,6 +225,13 @@ struct FMegaMeshBuildUpToThisLayerColumn final : public FEditorDataStorageColumn
 	bool Enabled = true;
 };
 
+/** Marks modifier rows that show the enabled-state switch. The widget reads the state straight off the modifier. */
+USTRUCT(meta = (DisplayName = "Enabled State"))
+struct FMeshPartitionModifierEnabledStateColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+};
+
 /** Whether bounds are drawn. On a grouping row this is derived: true if any child's flag is. */
 USTRUCT(meta = (DisplayName = "Draw Bounds"))
 struct FMegaMeshDrawBoundsColumn final : public FEditorDataStorageColumn

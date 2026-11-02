@@ -603,6 +603,11 @@ public:
 	UE_API void SetIsDisabledFlag(const bool bInIsDisabled);
 
 	/**
+	* @param bInIsTemporarilyDisabled Sets the temporarily-disabled-in-editor flag for the modifier.
+	*/
+	UE_API void SetIsTemporarilyDisabledInEditor(const bool bInIsTemporarilyDisabled);
+
+	/**
 	* @return True if the modifier should be processed.
 	*/
 	bool IsDisabled() const { return GetIsDisabledFlag() || IsTemporarilyDisabledInEditor(); }

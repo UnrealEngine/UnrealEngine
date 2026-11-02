@@ -36,6 +36,7 @@
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 
 #include "UI/MeshPartitionLayerVisibilityWidget.h"
+#include "UI/MeshPartitionModifierEnabledStateWidget.h"
 #include "UI/MeshPartitionLayerBuildWidget.h"
 #include "UI/MeshPartitionHierarchyWidget.h"
 #include "UI/MeshPartitionLayerNameWidget.h"
@@ -289,7 +290,7 @@ void UMegaMeshTedsFactory::RegisterTables(Editor::DataStorage::ICoreProvider& Da
 		FIsMegaMeshModifierTag, FMegaMeshLayerNameColumn, FMegaMeshRowParentColumn,
 		FMegaMeshReferenceColumn, FMegaMeshModifierTiming, FMegaMeshPriorityColumn,
 		FMegaMeshBuildUpToThisLayerColumn, FMegaMeshModifierSortColumn, FParentActorRefColumn,
-		FMegaMeshDrawBoundsColumn, FMeshPartitionGroupedClusterColumn>(
+		FMegaMeshDrawBoundsColumn, FMeshPartitionGroupedClusterColumn, FMeshPartitionModifierEnabledStateColumn>(
 			UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesModifiersTableName,
 			FTableRegistrationOptions{ .SourceTable = ModifierSourceTable });
 
@@ -1034,6 +1035,10 @@ void UMegaMeshTedsFactory::RegisterWidgetConstructors(Editor::DataStorage::ICore
 	DataStorageUi.RegisterWidgetFactory<FMegaMeshVisibilityWidgetHeaderConstructor>(
 		DataStorageUi.FindPurpose(HeaderPurpose.GeneratePurposeID()), TColumn<FMegaMeshDrawBoundsColumn>());
 	DataStorageUi.RegisterWidgetFactory<FMegaMeshVisibilityFlagWidget>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FMegaMeshDrawBoundsColumn>());
+
+	DataStorageUi.RegisterWidgetFactory<FMeshPartitionModifierEnabledStateHeaderConstructor>(
+		DataStorageUi.FindPurpose(HeaderPurpose.GeneratePurposeID()), TColumn<FMeshPartitionModifierEnabledStateColumn>());
+	DataStorageUi.RegisterWidgetFactory<FMeshPartitionModifierEnabledStateWidgetConstructor>(DataStorageUi.FindPurpose(OutlinerPurpose.GeneratePurposeID()), TColumn<FMeshPartitionModifierEnabledStateColumn>());
 	
 	DataStorageUi.RegisterWidgetFactory<FMegaMeshLayerBuildWidgetHeaderConstructor>(
 		DataStorageUi.FindPurpose(HeaderPurpose.GeneratePurposeID()), TColumn<FMegaMeshBuildUpToThisLayerColumn>());

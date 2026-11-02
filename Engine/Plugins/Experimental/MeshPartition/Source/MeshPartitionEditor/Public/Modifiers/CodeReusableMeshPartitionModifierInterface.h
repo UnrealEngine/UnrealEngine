@@ -40,6 +40,11 @@ public:
 	virtual void SetDisabledByCode(bool bDisabledIn) = 0;
 
 	/**
+	* @return True while the modifier is deactivated via SetDisabledByCode.
+	*/
+	virtual bool IsDisabledByCode() const = 0;
+
+	/**
 	* Called to prep the modifier for reinitializing with entirely different data.
 	*/
 	virtual void ResetForReuse() = 0;

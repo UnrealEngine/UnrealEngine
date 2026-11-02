@@ -815,6 +815,16 @@ void UModifierComponent::SetIsDisabledFlag(const bool bInIsDisabled)
 	}
 }
 
+void UModifierComponent::SetIsTemporarilyDisabledInEditor(const bool bInIsTemporarilyDisabled)
+{
+	if (bIsTemporarilyDisabledInEditor != bInIsTemporarilyDisabled)
+	{
+		bIsTemporarilyDisabledInEditor = bInIsTemporarilyDisabled;
+		// The flag is transient, matching the transient-property path in PostEditChangeProperty.
+		OnChanged(ComputeBounds(), EChangeType::TransientStateChange);
+	}
+}
+
 FGuid UModifierComponent::UpdateCacheKey(bool bInChangeCacheKey)
 {
 	const int32 MegaMeshClassVersion = GetMegaMeshClassVersion();

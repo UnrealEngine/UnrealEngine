@@ -33,6 +33,7 @@ public:
 
 	// ICodeReusableModifier
 	UE_API virtual void SetDisabledByCode(bool bDisabledByCode) override;
+	virtual bool IsDisabledByCode() const override { return bDisabledByCode; }
 	UE_API virtual void ResetForReuse() override;
 	UE_API virtual bool IsUsed() const override;
 

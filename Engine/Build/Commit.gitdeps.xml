@@ -90619,6 +90619,7 @@
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModelingSphere.svg" Hash="ccee5aec11ca6a6a852072edb1da21658f2767dd" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModifierBoolean_16.svg" Hash="87582c67b43024bdcbc8bdf690c38f8aa6160218" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModifierBounds_16.svg" Hash="3670407de48fadba900893f5e100f87c24f963e4" />
+    <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModifierDisabled_16.svg" Hash="39b3e9b95d4f13f3d7eb62e46dc0e6b41b7dc690" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModifierLattice_16.svg" Hash="e73b2f2c50959c6ca397f2b6ab37526b7987f1db" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModifierNoise_16.svg" Hash="c9a0fbff376e2af198e29b1903f8e38aacddf809" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/Icons/ModifierPatchInstance_16.svg" Hash="246072e23773d783dedc82caa23fcf617d752d4e" />

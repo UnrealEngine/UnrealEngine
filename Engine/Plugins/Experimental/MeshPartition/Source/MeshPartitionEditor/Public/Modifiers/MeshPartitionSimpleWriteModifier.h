@@ -74,6 +74,7 @@ public:
 
 	// ICodeReusableModifier
 	virtual void SetDisabledByCode(bool bDisabledIn) override;
+	virtual bool IsDisabledByCode() const override { return bDisabledByCode; }
 	virtual void ResetForReuse() override;
 	virtual bool IsUsed() const override;
 

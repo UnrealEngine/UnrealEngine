@@ -798,11 +798,14 @@ TSharedRef<SSceneOutliner> SMegaMeshSettingsWidget::CreateOutlinerWidget()
 	{
 		{ FMegaMeshBuildUpToThisLayerColumn::StaticStruct(),
 			FTedsOutlinerColumnParams(FTedsOutlinerColumnParams::EColumnPriorityGroup::Left) },
+		{ FMeshPartitionModifierEnabledStateColumn::StaticStruct(),
+			FTedsOutlinerColumnParams(FTedsOutlinerColumnParams::EColumnPriorityGroup::Left) },
 		{ FTypedElementPackageReference::StaticStruct(),
 			FTedsOutlinerColumnParams(FTedsOutlinerColumnParams::EColumnPriorityGroup::Right) }
 	};
 	const FTedsOutlinerColumnDescription ColumnDescription ({
 		FMegaMeshBuildUpToThisLayerColumn::StaticStruct(),
+		FMeshPartitionModifierEnabledStateColumn::StaticStruct(),
 		FTypedElementLabelColumn::StaticStruct(),
 		FParentActorRefColumn::StaticStruct(),
 		FMegaMeshDrawBoundsColumn::StaticStruct(),
@@ -985,6 +988,7 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 			.AllNodeProvider(FinalNode)
 			.Columns({
 				FMegaMeshBuildUpToThisLayerColumn::StaticStruct(),
+				FMeshPartitionModifierEnabledStateColumn::StaticStruct(),
 				FTypedElementLabelColumn::StaticStruct(),
 				FParentActorRefColumn::StaticStruct(),
 				FMegaMeshDrawBoundsColumn::StaticStruct(),
