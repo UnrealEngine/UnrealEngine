@@ -45,6 +45,7 @@ FStylusPacket MakePacket(const StylusInput::FStylusInputPacket& InPacket, bool b
 			.Position = { InPacket.X, InPacket.Y },
 			.Pressure = Pressure,
 			.bTouchingSurface = IsTouchingSurface(InPacket),
+			.bBarrelButtonPressed = EnumHasAnyFlags(InPacket.PenStatus, StylusInput::EPenStatus::BarrelButtonPressed),
 			.Time = FPlatformTime::Seconds(),
 		};
 }

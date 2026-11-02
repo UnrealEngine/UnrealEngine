@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DoodleView.h"
+#include "Misc/Optional.h"
 #include "Templates/FunctionFwd.h"
 #include "UObject/ObjectKey.h"
 #include "Widgets/SUserWidget.h"
@@ -35,6 +36,7 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnBeginMoveSelection)
 		SLATE_EVENT(FSimpleDelegate, OnEndMoveSelection)
 		SLATE_ATTRIBUTE(FDoodleViewBox, ViewBox)
+		SLATE_ATTRIBUTE(TOptional<FViewRect>, ViewRect)
 		SLATE_ATTRIBUTE(FVector2f, DesiredSize);
 		SLATE_ATTRIBUTE(ESizeMode, SizeMode);
 		SLATE_ATTRIBUTE(FLinearColor, SelectionColor)

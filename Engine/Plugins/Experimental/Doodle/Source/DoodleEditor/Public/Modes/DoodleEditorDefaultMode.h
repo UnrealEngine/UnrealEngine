@@ -221,6 +221,9 @@ private:
 
 	/** Whether the draw canvas was in cinematic mode before a capture switched it on */
 	bool bWasCinematicModeBeforeCapture = false;
+
+	/** True during a capture. A capture places the drawings over the whole captured image. */
+	bool bCapturing = false;
 };
 
 template<>

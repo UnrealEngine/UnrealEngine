@@ -12,6 +12,7 @@
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Input/Events.h"
+#include "InputCoreTypes.h"
 #include "Math/IntPoint.h"
 #include "Modes/DoodleEditorContext.h"
 #include "Modes/DoodleEditorDefaultMode.h"
@@ -48,10 +49,26 @@ bool IsPassThroughCommandKey(const FKeyEvent& InKeyEvent)
 		});
 }
 
-/** Context for overlays without a host, like the debug tab */
+/** Returns true if the button pans the drawings */
+bool IsPanButton(const FKey& InButton)
+{
+	return InButton == EKeys::RightMouseButton || InButton == EKeys::MiddleMouseButton;
+}
+
+/** The context for an overlay with no host, such as the debug tab. The overlay zooms and pans its drawings itself. */
 class FDefaultContext : public IEditorContext
 {
 public:
+	FDefaultContext()
+		: ViewRect(MakeShared<FViewRect>())
+	{
+	}
+
+	TSharedRef<FViewRect> GetDefaultViewRect() const
+	{
+		return ViewRect;
+	}
+
 	//~ Begin IEditorContext
 	virtual UObject* GetProviderScope() const override
 	{
@@ -60,6 +77,10 @@ public:
 	virtual ESizeMode GetSizeMode() const override
 	{
 		return ESizeMode::Fit;
+	}
+	virtual TOptional<FViewRect> GetViewRect() const override
+	{
+		return *ViewRect;
 	}
 	virtual TOptional<FIntPoint> GetCaptureSize() const override
 	{
@@ -82,6 +103,10 @@ protected:
 		return nullptr;
 	}
 	//~ End IEditorContext
+
+private:
+	/** The rect the drawings are placed in. Zoom and pan change it. */
+	TSharedRef<FViewRect> ViewRect;
 };
 
 } // Anonymous namespace
@@ -118,7 +143,9 @@ void SEditorOverlayImpl::Construct(const FArguments& InArgs)
 	}
 	else
 	{
-		OverlayContext = MakeShared<Private::FDefaultContext>();
+		TSharedRef<Private::FDefaultContext> DefaultContext = MakeShared<Private::FDefaultContext>();
+		DefaultViewRectWeak = DefaultContext->GetDefaultViewRect();
+		OverlayContext = MoveTemp(DefaultContext);
 	}
 	OnRequestExitDelegate = InArgs._OnRequestExit;
 
@@ -342,27 +369,71 @@ FReply SEditorOverlayImpl::OnAnalogValueChanged(const FGeometry& InGeometry, con
 
 FReply SEditorOverlayImpl::OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return GetDefaultReply();
+	if (DefaultViewRectWeak.IsValid() && Private::IsPanButton(InMouseEvent.GetEffectingButton()))
+	{
+		LastPanPosition = FVector2f(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
+		return FReply::Handled().CaptureMouse(SharedThis(this));
+	}
+
+	return ShouldPassMouseEvent(InMouseEvent)
+		? FReply::Unhandled()
+		: GetDefaultReply();
 }
 
 FReply SEditorOverlayImpl::OnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return GetDefaultReply();
+	if (DefaultViewRectWeak.IsValid() && Private::IsPanButton(InMouseEvent.GetEffectingButton()))
+	{
+		return OnMouseButtonDown(InGeometry, InMouseEvent);
+	}
+
+	return ShouldPassMouseEvent(InMouseEvent)
+		? FReply::Unhandled()
+		: GetDefaultReply();
 }
 
 FReply SEditorOverlayImpl::OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return GetDefaultReply();
+	if (DefaultViewRectWeak.IsValid() && LastPanPosition.IsSet() && HasMouseCapture())
+	{
+		PanDefaultView(InGeometry, InMouseEvent);
+		return FReply::Handled();
+	}
+
+	return ShouldPassMouseEvent(InMouseEvent)
+		? FReply::Unhandled()
+		: GetDefaultReply();
 }
 
 FReply SEditorOverlayImpl::OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return GetDefaultReply();
+	if (DefaultViewRectWeak.IsValid() && LastPanPosition.IsSet() && Private::IsPanButton(InMouseEvent.GetEffectingButton()))
+	{
+		LastPanPosition.Reset();
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
+	return ShouldPassMouseEvent(InMouseEvent)
+		? FReply::Unhandled()
+		: GetDefaultReply();
 }
 
 FReply SEditorOverlayImpl::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	return GetDefaultReply();
+	if (DefaultViewRectWeak.IsValid())
+	{
+		ZoomDefaultView(MyGeometry, MouseEvent);
+		return FReply::Handled();
+	}
+
+	return OverlayContext->ShouldPassNavigationInput()
+		? FReply::Unhandled()
+		: GetDefaultReply();
+}
+
+void SEditorOverlayImpl::OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent)
+{
+	LastPanPosition.Reset();
 }
 
 FReply SEditorOverlayImpl::OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent)
@@ -405,6 +476,62 @@ FReply SEditorOverlayImpl::GetDefaultReply() const
 	return ActiveMode.IsValid()
 		? ActiveMode->GetDefaultReply()
 		: FReply::Unhandled();
+}
+
+bool SEditorOverlayImpl::ShouldPassMouseEvent(const FPointerEvent& InMouseEvent) const
+{
+	if (!OverlayContext->ShouldPassNavigationInput())
+	{
+		return false;
+	}
+
+	const bool bPanButton = Private::IsPanButton(InMouseEvent.GetEffectingButton());
+	const bool bPanning = InMouseEvent.IsMouseButtonDown(EKeys::RightMouseButton) || InMouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+
+	return bPanButton || bPanning;
+}
+
+void SEditorOverlayImpl::ZoomDefaultView(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	const TSharedPtr<FViewRect> ViewRect = DefaultViewRectWeak.Pin();
+	if (!ViewRect.IsValid())
+	{
+		return;
+	}
+
+	const FVector2f LocalSize(InGeometry.GetLocalSize());
+	if (LocalSize.X <= 0.f || LocalSize.Y <= 0.f)
+	{
+		return;
+	}
+
+	constexpr float ZoomStep = 1.1f;
+	constexpr float MinScale = 0.1f;
+	constexpr float MaxScale = 50.f;
+
+	const float Scale = ViewRect->Size.X;
+	const float NewScale = FMath::Clamp(Scale * FMath::Pow(ZoomStep, InMouseEvent.GetWheelDelta()), MinScale, MaxScale);
+	const float Factor = NewScale / Scale;
+
+	const FVector2f Cursor = FVector2f(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition())) / LocalSize;
+	ViewRect->Position = Cursor - (Cursor - ViewRect->Position) * Factor;
+	ViewRect->Size *= Factor;
+}
+
+void SEditorOverlayImpl::PanDefaultView(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	const FVector2f Position(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
+
+	if (const TSharedPtr<FViewRect> ViewRect = DefaultViewRectWeak.Pin())
+	{
+		const FVector2f LocalSize(InGeometry.GetLocalSize());
+		if (LocalSize.X > 0.f && LocalSize.Y > 0.f)
+		{
+			ViewRect->Position += (Position - *LastPanPosition) / LocalSize;
+		}
+	}
+
+	LastPanPosition = Position;
 }
 
 } // UE::Doodle

@@ -164,7 +164,8 @@ void FStylusStrokeProcessor::ProcessPackets()
 			if (bBeganStroke)
 			{
 				// Only take the stroke if under the canvas, as the packets cover the entire window, not only the canvas.
-				if (Canvas->IsHovered())
+				// A touch with the pen's side button held does not draw. It is usually a right click.
+				if (Canvas->IsHovered() && !InPacket.bBarrelButtonPressed)
 				{
 					BeginStroke(Point);
 				}

@@ -4,6 +4,8 @@
 
 #include "Containers/Map.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Math/Vector2D.h"
+#include "Misc/Optional.h"
 #include "Widgets/SDoodleEditorOverlay.h"
 
 class FUICommandList;
@@ -13,6 +15,7 @@ namespace UE::Doodle
 {
 
 class FEditorToolbox;
+struct FViewRect;
 
 /** Implementation of the SEditorOverlay */
 class SEditorOverlayImpl : public SEditorOverlay
@@ -49,6 +52,7 @@ public:
 	virtual FReply OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent) override;
 	virtual FReply OnTouchGesture(const FGeometry& MyGeometry, const FPointerEvent& GestureEvent) override;
 	virtual FReply OnTouchStarted(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent) override;
 	virtual FReply OnTouchMoved(const FGeometry& InGeometry, const FPointerEvent& InTouchEvent) override;
@@ -61,6 +65,15 @@ public:
 private:
 	/** Returns the reply of the active mode for unhandled inputs */
 	FReply GetDefaultReply() const;
+
+	/** Returns true if the event is pan input and the context asks to let it through */
+	bool ShouldPassMouseEvent(const FPointerEvent& InMouseEvent) const;
+
+	/** Zooms the drawings around the cursor by the wheel event. Does nothing when the overlay has a host. */
+	void ZoomDefaultView(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
+
+	/** Moves the drawings as far as the cursor moved since the last pan event. Does nothing when the overlay has a host. */
+	void PanDefaultView(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
 	/** Exits the active mode, then shows the content, commands and toolbox of the given mode and enters it */
 	void SetActiveMode(TSharedRef<FMode> InMode);
@@ -88,6 +101,12 @@ private:
 
 	/** Host of the overlay, handed to every mode */
 	TSharedPtr<IEditorContext> OverlayContext;
+
+	/** The rect of the overlay's own context. The context owns it. It is null when the overlay has a host. */
+	TWeakPtr<FViewRect> DefaultViewRectWeak;
+
+	/** The cursor position at the last pan event, in local space. It is unset when no pan is in progress. */
+	TOptional<FVector2f> LastPanPosition;
 
 	/** Mode providing the content and tools of the overlay */
 	TSharedPtr<FMode> ActiveMode;

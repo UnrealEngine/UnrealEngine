@@ -98,6 +98,10 @@ void FDefaultMode::OnInitialize(TSharedRef<IEditorContext> InContext)
 			{
 				return OverlayContext->GetViewBox().Get(SSlateCanvas::GetDefaultViewBox());
 			}))
+		.ViewRect(TAttribute<TOptional<FViewRect>>::CreateSPLambda(this, [this]
+			{
+				return bCapturing ? TOptional<FViewRect>() : OverlayContext->GetViewRect();
+			}))
 		.SizeMode(InContext, &IEditorContext::GetSizeMode)
 		.OnBeginMoveSelection(FSimpleDelegate::CreateSPLambda(this, [this]
 			{
@@ -246,6 +250,8 @@ TOptional<FReply> FDefaultMode::OnGetDefaultReply() const
 
 void FDefaultMode::OnBeginCapture()
 {
+	bCapturing = true;
+
 	if (DrawCanvas.IsValid())
 	{
 		bWasCinematicModeBeforeCapture = DrawCanvas->IsCinematicMode();
@@ -255,6 +261,8 @@ void FDefaultMode::OnBeginCapture()
 
 void FDefaultMode::OnEndCapture()
 {
+	bCapturing = false;
+
 	if (DrawCanvas.IsValid())
 	{
 		DrawCanvas->SetCinematicMode(bWasCinematicModeBeforeCapture);

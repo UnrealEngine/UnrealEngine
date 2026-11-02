@@ -28,14 +28,6 @@ namespace Private
 namespace
 {
 
-FViewport MakeViewport(const FGeometry& InGeometry)
-{
-	return {
-		.Position = FVector2f::ZeroVector,
-		.Size = FVector2f(InGeometry.GetLocalSize())
-	};
-}
-
 FBox2f GeometryBoxToLocal(const FSlateSceneDrawParams& InDrawParams, const FBox2f& InBox)
 {
 	if (InBox.bIsValid)
@@ -386,6 +378,7 @@ void SSlateCanvasImpl::Construct(const FArguments& InArgs)
 	DesiredSize          = InArgs._DesiredSize;
 	SizeMode             = InArgs._SizeMode;
 	ViewBoxAttribute     = InArgs._ViewBox;
+	ViewRect             = InArgs._ViewRect;
 	SelectionColor       = InArgs._SelectionColor;
 
 	ResetDrawOrder();
@@ -908,11 +901,24 @@ FDoodleViewBox SSlateCanvasImpl::GetViewBox() const
 	return ViewBoxAttribute.Get(GetDefaultViewBox());
 }
 
+FViewport SSlateCanvasImpl::MakeViewport(const FGeometry& InGeometry) const
+{
+	const FVector2f LocalSize(InGeometry.GetLocalSize());
+
+	const TOptional<FViewRect> Rect = ViewRect.Get(TOptional<FViewRect>());
+	if (!Rect.IsSet())
+	{
+		return { .Position = FVector2f::ZeroVector, .Size = LocalSize };
+	}
+
+	return { .Position = Rect->Position * LocalSize, .Size = Rect->Size * LocalSize };
+}
+
 FViewTransform SSlateCanvasImpl::MakeViewTransform(const FGeometry& InGeometry) const
 {
 	return FViewTransform({
 		.ViewBox  = GetViewBox(),
-		.Viewport = Private::MakeViewport(InGeometry),
+		.Viewport = MakeViewport(InGeometry),
 		.SizeMode = GetSizeMode(),
 	});
 }
@@ -974,7 +980,7 @@ FSlateSceneDrawParams SSlateCanvasImpl::MakeDrawParams(const FGeometry& InGeomet
 	FSlateSceneDrawParams DrawParams;
 	DrawParams.CanvasRect   = ToIntRect(LayoutRect);
 	DrawParams.ClippingRect = ToIntRect(ClippedRect);
-	DrawParams.Viewport     = Private::MakeViewport(InGeometry);
+	DrawParams.Viewport     = MakeViewport(InGeometry);
 	DrawParams.SizeMode     = GetSizeMode();
 	DrawParams.DPIScale     = InGeometry.Scale;
 

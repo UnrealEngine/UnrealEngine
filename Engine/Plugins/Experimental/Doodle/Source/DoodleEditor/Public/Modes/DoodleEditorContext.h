@@ -49,6 +49,18 @@ public:
 		return {};
 	}
 
+	/** Returns the rect of the overlay that the drawings are placed in. Return unset to use the whole overlay. This is called every frame. */
+	virtual TOptional<FViewRect> GetViewRect() const
+	{
+		return {};
+	}
+
+	/** Returns whether the overlay should let the mouse wheel and the right and middle mouse buttons pass through, to be handled by other widgets */
+	virtual bool ShouldPassNavigationInput() const
+	{
+		return false;
+	}
+
 	/** Size of the pixels a capture puts under the drawings (e.g. the viewport). Unset if the host has none, zero if it cannot read them now. */
 	virtual TOptional<FIntPoint> GetCaptureSize() const = 0;
 

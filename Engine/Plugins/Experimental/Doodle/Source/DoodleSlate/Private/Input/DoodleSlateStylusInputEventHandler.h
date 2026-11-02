@@ -26,6 +26,9 @@ struct FStylusPacket
 
 	bool bTouchingSurface = false;
 
+	/** True if the button on the side of the pen is held. Some platforms do not report it. */
+	bool bBarrelButtonPressed = false;
+
 	/** When the packet was delivered, in FPlatformTime::Seconds */
 	double Time = 0.0;
 };

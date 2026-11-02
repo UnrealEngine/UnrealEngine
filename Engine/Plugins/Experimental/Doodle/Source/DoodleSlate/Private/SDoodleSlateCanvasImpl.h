@@ -154,6 +154,9 @@ private:
 	/** Gets the view box of the canvas */
 	FDoodleViewBox GetViewBox() const;
 
+	/** Returns the area that the view box is placed in, in the geometry's local space */
+	FViewport MakeViewport(const FGeometry& InGeometry) const;
+
 	/** Transform mapping the view box of the scene the canvas draws into the given geometry's local space */
 	FViewTransform MakeViewTransform(const FGeometry& InGeometry) const;
 
@@ -189,6 +192,9 @@ private:
 
 	/** Space the points of every scene shown are in */
 	TAttribute<FDoodleViewBox> ViewBoxAttribute;
+
+	/** The rect of the canvas that the view box is placed in. If it is unset, the view box uses the whole canvas. */
+	TAttribute<TOptional<FViewRect>> ViewRect;
 
 	/** Color of the selection outline */
 	TAttribute<FLinearColor> SelectionColor;

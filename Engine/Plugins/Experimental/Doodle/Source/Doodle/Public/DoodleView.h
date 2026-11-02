@@ -27,6 +27,16 @@ struct FViewport
 	FVector2f Size = FVector2f(100.f, 100.f);
 };
 
+/**
+ * A rect inside an area, given as fractions of the area's size.
+ * (0, 0) is the top left corner of the area. (1, 1) is the bottom right corner.
+ */
+struct FViewRect
+{
+	FVector2f Position = FVector2f::ZeroVector;
+	FVector2f Size = FVector2f::UnitVector;
+};
+
 USTRUCT()
 struct FDoodleViewBox
 {
