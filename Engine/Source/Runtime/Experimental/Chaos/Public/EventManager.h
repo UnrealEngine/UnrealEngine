@@ -11,6 +11,7 @@
 #include "Chaos/PBDRigidsEvolutionFwd.h"
 #include "Misc/ScopeLock.h"
 #include "Chaos/Defines.h"
+#include "EventsData.h" // UE59 (XPHYS-1): IsEventDataEmpty and GetProxyToIndexMap, called from the templates below
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TVariant.h"
@@ -20,7 +21,8 @@ namespace Chaos
 {
 	namespace Private
 	{
-		extern bool bEventManagerDispatchEmptyEvents;
+		// UE59 (XPHYS-1): exported, as TEventContainer::DispatchConsumerData below reads it in every module that registers an event
+		extern CHAOS_API bool bEventManagerDispatchEmptyEvents;
 	}
 
 	//#todo : need to enable disable events, or not register them if disabled.
