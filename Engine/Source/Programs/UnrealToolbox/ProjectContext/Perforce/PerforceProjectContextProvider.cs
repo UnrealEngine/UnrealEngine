@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.ComponentModel;
 using System.Text.Json;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
@@ -9,6 +10,7 @@ namespace UnrealToolbox
 	class PerforceProjectContextProvider : IProjectContextProvider
 	{
 		internal const string ProviderName = "perforce";
+		const int FileNotFoundErrorCode = 2;
 
 		readonly IPerforceProjectContextSource _source;
 		readonly ILogger<PerforceProjectContextProvider> _logger;
@@ -88,6 +90,16 @@ namespace UnrealToolbox
 			{
 				_logger.LogWarning("Perforce discovery timed out on {Server}", entry.ServerAndPort);
 				return ConnectionFailure(entry, "Discovery timed out. Check the connection and refresh workspaces.") with { TimedOut = true };
+			}
+			// EpicGames.Perforce runs p4 as a child process. Windows and POSIX both report a missing executable as code 2.
+			catch (Win32Exception ex) when (ex.NativeErrorCode == FileNotFoundErrorCode)
+			{
+				_logger.LogWarning(ex, "Perforce command-line client not found while discovering {Server}", entry.ServerAndPort);
+				// Apps started from Finder do not get the shell PATH. Name the writable folders that PerforceChildProcess.GetExecutable checks first.
+				string message = OperatingSystem.IsMacOS()
+					? "Perforce command-line client (p4) not found. Install it in /opt/homebrew/bin or /usr/local/bin, then refresh workspaces."
+					: "Perforce command-line client (p4) not found. Install it or add it to PATH, then restart Unreal Toolbox.";
+				return ConnectionFailure(entry, message);
 			}
 			catch (Exception ex)
 			{

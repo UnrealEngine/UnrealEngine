@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -163,9 +164,35 @@ namespace UnrealToolbox.Tests
 			Assert.Contains("timed out", status.Message);
 		}
 
+		[Fact]
+		public async Task MissingCommandLineClientIsReportedInsteadOfConnectionGuidance()
+		{
+			ProjectContextDiscoveryResult discovery = await CreateFailingProvider(new Win32Exception(2)).DiscoverAsync(default);
+
+			ProjectContextDiscoveryStatus status = Assert.Single(discovery.Statuses);
+			Assert.False(status.Succeeded);
+			Assert.Contains("command-line client (p4) not found", status.Message);
+			Assert.DoesNotContain("Check the server", status.Message);
+		}
+
+		[Fact]
+		public async Task OtherProcessStartFailureKeepsConnectionGuidance()
+		{
+			ProjectContextDiscoveryResult discovery = await CreateFailingProvider(new Win32Exception(5)).DiscoverAsync(default);
+
+			ProjectContextDiscoveryStatus status = Assert.Single(discovery.Statuses);
+			Assert.False(status.Succeeded);
+			Assert.Contains("Check the server", status.Message);
+		}
+
 		static PerforceProjectContextProvider CreateProvider(PerforceDiscoveryResult result)
 		{
 			return new PerforceProjectContextProvider(new FakeSource(result), NullLogger<PerforceProjectContextProvider>.Instance);
+		}
+
+		static PerforceProjectContextProvider CreateFailingProvider(Exception exception)
+		{
+			return new PerforceProjectContextProvider(new FailingSource(exception), NullLogger<PerforceProjectContextProvider>.Instance);
 		}
 
 		static PerforceDiscoveryResult CreateDiscovery(params PerforceProjectCandidate[] projects)
@@ -215,6 +242,21 @@ namespace UnrealToolbox.Tests
 			public Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken timeoutToken, CancellationToken cancellationToken)
 			{
 				return Task.FromResult(_result);
+			}
+		}
+
+		sealed class FailingSource : IPerforceProjectContextSource
+		{
+			readonly Exception _exception;
+
+			public FailingSource(Exception exception)
+			{
+				_exception = exception;
+			}
+
+			public Task<PerforceDiscoveryResult> DiscoverAsync(PerforceSettings settings, CancellationToken timeoutToken, CancellationToken cancellationToken)
+			{
+				return Task.FromException<PerforceDiscoveryResult>(_exception);
 			}
 		}
 	}
