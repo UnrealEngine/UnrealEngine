@@ -1567,7 +1567,7 @@ public:
 		if (bIsDirectory == false)
 		{
 			FString Filename(FilenameOrDirectory);
-			if (Filename.MatchesWildcard(TEXT("*.pak")) && !FoundFiles.Contains(Filename))
+			if (FPakFileExt::IsPakFile(*Filename) && !FoundFiles.Contains(Filename))
 			{
 				FoundFiles.Add(Filename);
 			}

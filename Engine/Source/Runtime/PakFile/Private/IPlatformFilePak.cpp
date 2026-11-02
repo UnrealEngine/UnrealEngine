@@ -5921,19 +5921,12 @@ bool FDefaultPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdL
 	bSigned &= !FParse::Param(FCommandLine::Get(), TEXT("fileopenlog"));
 #endif
 
-	FString StartupPaksWildcard = GMountStartupPaksWildCard;
 #if !UE_BUILD_SHIPPING
-	FParse::Value(FCommandLine::Get(), TEXT("StartupPaksWildcard="), StartupPaksWildcard);
-
-	FString SkipStartupPaksWildCard;
-	if (FParse::Value(FCommandLine::Get(), TEXT("SkipStartupPaksWildCard="), SkipStartupPaksWildCard))
-	{
-		SetSkipStartupPaksWildCard(SkipStartupPaksWildCard);
-	}
-
 	// initialize the bLookLooseFirst setting
 	bLookLooseFirst = FParse::Param(FCommandLine::Get(), TEXT("LookLooseFirst"));
 #endif
+
+	ConfigureStartupWildcards(FCommandLine::Get());
 
 	if (FIoDispatcher::IsInitialized())
 	{
@@ -5995,7 +5988,7 @@ bool FDefaultPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdL
 	// Find and mount pak files from the specified directories.
 	TArray<FString> PakFolders;
 	GetPakFolders(FCommandLine::Get(), PakFolders);
-	MountAllPakFiles(PakFolders, StartupPaksWildcard);
+	MountAllPakFiles(PakFolders, GMountStartupPaksWildCard);
 
 #if !UE_BUILD_SHIPPING
 	GPakExec = MakeUnique<FPakExec>(*this);
@@ -6318,7 +6311,7 @@ bool FDefaultPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* O
 					}
 				}
 
-				const FString UtocPath = FPaths::ChangeExtension(InPakFilename, TEXT(".utoc"));
+				const FString UtocPath = FPaths::ChangeExtension(InPakFilename, FPakFileExt::ContainerToc);
 				if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*UtocPath))
 				{
 					FIoDispatcherInternal::MountContainerMeta(UtocPath);
@@ -6492,7 +6485,7 @@ bool FDefaultPakPlatformFile::MountContainerPatch(const FPakMountArgs& MountArgs
 		return false;
 	}
 
-	if (LowerLevel->FileExists(*FPaths::ChangeExtension(FilePath, TEXT(".pak"))))
+	if (LowerLevel->FileExists(*FPaths::ChangeExtension(FilePath, FPakFileExt::Pak)))
 	{
 		return false;
 	}
@@ -6804,24 +6797,18 @@ int32 FDefaultPakPlatformFile::MountAllPakFiles(const TArray<FString>& PakFolder
 	return NumPakFilesMounted;
 }
 
-TArray<FString> FPakPlatformFile::GetStartupMountPakFiles(IPlatformFile* LowLevelFile, const TCHAR* CmdLine, const TCHAR* Extension)
+TArray<FString> FPakPlatformFile::GetStartupMountPakFiles(IPlatformFile* LowLevelFile, const TCHAR* CmdLine)
 {
-	FString WildCard = GMountStartupPaksWildCard;
-#if !UE_BUILD_SHIPPING
-	FParse::Value(CmdLine, TEXT("StartupPaksWildcard="), WildCard);
-#endif
-	WildCard = FPaths::ChangeExtension(WildCard, Extension);
-
 	TArray<FString> PakFolders;
 	GetPakFolders(CmdLine, PakFolders);
 
 	TArray<FString> PakFiles;
-	FindAllPakFiles(LowLevelFile, PakFolders, WildCard, PakFiles);
+	FindAllPakFiles(LowLevelFile, PakFolders, GMountStartupPaksWildCard, PakFiles);
 
 	// Same as MountAllPakFiles, fall back to mounting everything if no files match the wildcard
 	if (PakFiles.IsEmpty())
 	{
-		FindAllPakFiles(LowLevelFile, PakFolders, FPaths::ChangeExtension(TEXT(ALL_PAKS_WILDCARD), Extension), PakFiles);
+		FindAllPakFiles(LowLevelFile, PakFolders, FPaths::ChangeExtension(TEXT(ALL_PAKS_WILDCARD), FPakFileExt::Pak), PakFiles);
 	}
 
 	PakFiles.Sort(TGreater<FString>());
@@ -7157,6 +7144,26 @@ bool FPakPlatformFile::IsSkippedStartupPakFile(const FString& PakFilename)
 		}
 	}
 	return false;
+}
+
+void FPakPlatformFile::ConfigureStartupWildcards(const TCHAR* CmdLine)
+{
+	FString MountStartupPaksWildCard = GMountStartupPaksWildCard;
+	FString SkipStartupPaksWildCard = GSkipStartupPaksWildCard;
+#if !UE_BUILD_SHIPPING
+	FParse::Value(CmdLine, TEXT("StartupPaksWildcard="), MountStartupPaksWildCard);
+	FParse::Value(CmdLine, TEXT("SkipStartupPaksWildCard="), SkipStartupPaksWildCard);
+#endif
+
+	SetMountStartupPaksWildCard(FPaths::ChangeExtension(MountStartupPaksWildCard, FPakFileExt::Pak));
+
+	TArray<FString> SkipWildCards;
+	SkipStartupPaksWildCard.ParseIntoArray(SkipWildCards, TEXT("+"), true);
+	for (FString& WildCard : SkipWildCards)
+	{
+		WildCard = FPaths::ChangeExtension(WildCard, FPakFileExt::Pak);
+	}
+	SetSkipStartupPaksWildCard(FString::Join(SkipWildCards, TEXT("+")));
 }
 
 

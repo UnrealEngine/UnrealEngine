@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IGDKPackageManifestModule.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -282,7 +283,7 @@ private:
 				// build pak file lookup table
 				for (const FString& Filename : Chunk.Files)
 				{
-					if (Filename.EndsWith(TEXT(".pak")) || Filename.EndsWith(TEXT(".uondemandtoc")))
+					if (FPakFileExt::IsPakFile(*Filename) || FPakFileExt::IsOnDemandContainerToc(*Filename))
 					{
 						FString CleanFilename = FPaths::GetCleanFilename(Filename).ToLower();
 						ManifestInfo.PakToChunkMap.Add(MoveTemp(CleanFilename), Chunk.Data.UnrealChunkID);

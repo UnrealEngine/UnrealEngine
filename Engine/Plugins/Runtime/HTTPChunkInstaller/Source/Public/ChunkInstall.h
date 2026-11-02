@@ -72,7 +72,7 @@ public:
 				if (bIsDirectory == false)
 				{
 					FString Filename(FilenameOrDirectory);
-					if (FPaths::GetExtension(Filename) == TEXT("pak"))
+					if (FPakFileExt::IsPakFile(*Filename))
 					{
 						FoundPakFiles.Add(Filename);
 					}

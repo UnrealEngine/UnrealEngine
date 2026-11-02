@@ -1420,14 +1420,14 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 			{
 				// We only need to keep track of the pak paths for unmounting so 
 				// lets save a little memory
-				if (ContentPath.EndsWith(TEXTVIEW(".pak")))
+				if (FPakFileExt::IsPakFile(*ContentPath))
 				{
 					BundleInfo.ContentPaths.ContentPaths.Emplace(MoveTemp(ContentPath), ResultInfo.MountOptions);
 				}
 
 				// If the bundle source did not supply OnDemandMountArgs, create them now.
 				// This assumes that the bundle source has already correctly setup ondemand hostgroups.
-				if (ResultInfo.OnDemandMountArgs.IsEmpty() && ContentPath.EndsWith(TEXTVIEW(".uondemandtoc")))
+				if (ResultInfo.OnDemandMountArgs.IsEmpty() && FPakFileExt::IsOnDemandContainerToc(*ContentPath))
 				{
 					TUniquePtr<UE::IoStore::FOnDemandMountArgs> MountArgs = MakeUnique<UE::IoStore::FOnDemandMountArgs>();
 					MountArgs->MountId = Request->BundleName.ToString();
@@ -1483,7 +1483,7 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 	{
 		const FString& ContentPath = Pair.Key;
 		BundleInfo.ContentPaths.bContainsChunks = 
-			ContentPath.EndsWith(TEXTVIEW(".pak")) &&
+			FPakFileExt::IsPakFile(*ContentPath) &&
 			FPlatformMisc::GetPakchunkIndexFromPakFile(ContentPath) != INDEX_NONE;
 		if (BundleInfo.ContentPaths.bContainsChunks)
 		{

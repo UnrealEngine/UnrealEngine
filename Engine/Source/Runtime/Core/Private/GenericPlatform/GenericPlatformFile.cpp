@@ -19,6 +19,22 @@
 #include "Async/ParallelFor.h"
 #include "Misc/ScopeRWLock.h"
 
+const TCHAR* FPakFileExt::Pak							= TEXT(".pak");
+const TCHAR* const FPakFileExt::PakSig					= TEXT(".sig");
+const TCHAR* const FPakFileExt::ContainerToc			= TEXT(".utoc");
+const TCHAR* const FPakFileExt::ContainerData			= TEXT(".ucas");
+const TCHAR* const FPakFileExt::OnDemandContainerToc	= TEXT(".uondemandtoc");
+
+bool FPakFileExt::IsPakFile(const TCHAR* Filename)
+{
+	return FStringView(Filename).EndsWith(Pak, ESearchCase::IgnoreCase);
+}
+
+bool FPakFileExt::IsOnDemandContainerToc(const TCHAR* Filename)
+{
+	return FStringView(Filename).EndsWith(OnDemandContainerToc, ESearchCase::IgnoreCase);
+}
+
 class FGenericBaseRequest;
 class FGenericAsyncReadFileHandle;
 
@@ -253,7 +269,7 @@ public:
 		, bAllowWrite(bInAllowWrite)
 	{
 #if !WITH_EDITOR
-		if (GCacheHandleForPakFilesOnly && !Filename.EndsWith(TEXT(".pak")))
+		if (GCacheHandleForPakFilesOnly && !FPakFileExt::IsPakFile(*Filename))
 		{
 			bDisableHandleCaching = true; // Closing files can be slow, so we want to do that on the thread and not on the calling thread. Pak files are rarely, if ever, closed and that is where the handle caching saves.
 		}

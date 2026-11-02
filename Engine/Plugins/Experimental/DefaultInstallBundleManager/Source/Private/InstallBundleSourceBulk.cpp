@@ -286,23 +286,11 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 
 			virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 			{
-				const FStringView FileExtensions[] = { TEXTVIEW(".pak"), TEXTVIEW(".uondemandtoc") };
-
 				if (!bIsDirectory)
 				{
-					bool bFound = !bOnlyGatherPaksInBulkData;
-					if (!bFound)
-					{
-						FStringView PathExtension = FPathViews::GetExtension(FilenameOrDirectory, true);
-						for (FStringView Extension : FileExtensions)
-						{
-							if (PathExtension == Extension)
-							{
-								bFound = true;
-								break;
-							}
-						}
-					}
+					const bool bFound = !bOnlyGatherPaksInBulkData
+						|| FPakFileExt::IsPakFile(FilenameOrDirectory)
+						|| FPakFileExt::IsOnDemandContainerToc(FilenameOrDirectory);
 
 					if (bFound)
 					{
@@ -649,7 +637,7 @@ void FInstallBundleSourceBulk::AsyncInit_QueryBundleInfo(FInstallBundleSourceQue
 			if (TArray<FString>* FileList = BulkBuildBundles.Find(BundleInfo.BundleName))
 			{
 				BundleInfo.bContainsIoStoreOnDemandToc = Algo::AnyOf(
-					*FileList, [](FStringView File) { return File.EndsWith(TEXTVIEW(".uondemandtoc")); });
+					*FileList, [](const FString& File) { return FPakFileExt::IsOnDemandContainerToc(*File); });
 			}
 
 			FName BundleName = BundleInfo.BundleName;

@@ -795,8 +795,8 @@ TArray<FString> FInstallBundleSourcePlatformDLC::GetContentPathsForDLC( FName DL
 				for (const FString& PakSearchDir : PakSearchDirs)
 				{
 					FString AbsSearchDir = FPaths::Combine(DLCRoot, PakSearchDir);
-					IPlatformFile::GetPlatformPhysical().FindFilesRecursively(DLCFiles, *AbsSearchDir, TEXT(".pak"));
-					IPlatformFile::GetPlatformPhysical().FindFilesRecursively(DLCFiles, *AbsSearchDir, TEXT(".uondemandtoc"));
+					IPlatformFile::GetPlatformPhysical().FindFilesRecursively(DLCFiles, *AbsSearchDir, FPakFileExt::Pak);
+					IPlatformFile::GetPlatformPhysical().FindFilesRecursively(DLCFiles, *AbsSearchDir, FPakFileExt::OnDemandContainerToc);
 				}
 
 				// find the ones that should go into this bundle
@@ -827,7 +827,7 @@ TArray<FString> FInstallBundleSourcePlatformDLC::GetContentPathsForDLC( FName DL
 
 				// sanity check hard-coded hack now we have the files available
 				bool bContainsIoStoreOnDemandToc = Algo::AnyOf(
-					BundleInfo->FilePaths, [](FStringView File) { return File.EndsWith(TEXTVIEW(".uondemandtoc")); });
+					BundleInfo->FilePaths, [](const FString& File) { return FPakFileExt::IsOnDemandContainerToc(*File); });
 				checkf(bContainsIoStoreOnDemandToc == BundleInfo->bContainsIoStoreOnDemandToc, TEXT("configuration mismatch - please update [InstallBundleDefinition %s]:ContainsIoStoreOnDemandToc=%s for this platform"), *BundleName.ToString(), *LexToString(bContainsIoStoreOnDemandToc));
 
 				// don't look up again

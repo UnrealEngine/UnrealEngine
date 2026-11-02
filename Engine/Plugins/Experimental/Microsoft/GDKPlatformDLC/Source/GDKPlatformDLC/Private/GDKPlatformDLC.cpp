@@ -754,7 +754,7 @@ void FGDKPlatformDLC::Mount_MountPlugin_GameThread( TSharedPtr<FPackageData> Pac
 	{
 		// mount all available pak files. NOTE: intelligent delivery is not supported for DLC at the moment - only what is currently installed will be mounted
 		TArray<FString> PakFileNames;
-		IPlatformFile::GetPlatformPhysical().FindFilesRecursively(PakFileNames, *Package->MountPath, TEXT(".pak") );
+		IPlatformFile::GetPlatformPhysical().FindFilesRecursively(PakFileNames, *Package->MountPath, FPakFileExt::Pak );
 		for (const FString& PakFileName : PakFileNames)
 		{
 			if (IGDKPackageManifestModule::Get().IsPakFileInstalled(Package->DLCHandle, PakFileName))
@@ -895,7 +895,7 @@ bool FGDKPlatformDLC::Unmount( FName DLCName )
 		if (bAutoMountPakFiles)
 		{
 			TArray<FString> PakFileNames;
-			IPlatformFile::GetPlatformPhysical().FindFilesRecursively(PakFileNames, *Package->MountPath, TEXT(".pak") );
+			IPlatformFile::GetPlatformPhysical().FindFilesRecursively(PakFileNames, *Package->MountPath, FPakFileExt::Pak );
 			for (const FString& PakFileName : PakFileNames)
 			{
 				if (IGDKPackageManifestModule::Get().IsPakFileInstalled(Package->DLCHandle, PakFileName))

@@ -393,7 +393,7 @@ bool FInstallBundleSourcePlatformChunkInstall::QueryPersistentBundleInfo(FInstal
 	}
 
 	SourceBundleInfo.bContainsIoStoreOnDemandToc = Algo::AnyOf(
-		BundleInfo->FilePaths, [](FStringView File) { return File.EndsWith(TEXTVIEW(".uondemandtoc")); });
+		BundleInfo->FilePaths, [](const FString& File) { return FPakFileExt::IsOnDemandContainerToc(*File); });
 
 	// assume the startup bundle is installed. It cannot be uninstalled
 	if (SourceBundleInfo.bIsStartup)

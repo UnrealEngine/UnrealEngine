@@ -144,7 +144,7 @@ bool UMobileInstalledContent::Mount(int32 InPakOrder, const FString& InMountPoin
 		TArray<FString> InstalledFileNames = InstalledManifest->GetBuildFileList();
 		for (const FString& FileName : InstalledFileNames)
 		{
-			if (FPaths::GetExtension(FileName) == TEXT("pak"))
+			if (FPakFileExt::IsPakFile(*FileName))
 			{
 				FString PakFullName = InstallDir / FileName;
 				if (PakFileMgr->Mount(*PakFullName, PakOrder, MountPount))

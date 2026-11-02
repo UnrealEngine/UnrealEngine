@@ -64,7 +64,7 @@ public:
 	FChunkSetupTask()
 		: BPSModule(nullptr)
 		, CurrentMountPaks(nullptr)
-		, PakVisitor(TEXT("*.pak"), FoundPaks)
+		, PakVisitor(FString(TEXT("*")) + FPakFileExt::Pak, FoundPaks)
 		, ManifestVisitor(TEXT("*.manifest"), FoundManifests)
 	{
 		CompleteEvent = FPlatformProcess::GetSynchEventFromPool(true);
@@ -217,7 +217,7 @@ public:
 	FChunkMountTask()
 		: BPSModule(nullptr)
 		, CurrentMountPaks(nullptr)
-		, PakVisitor(TEXT("*.pak"), FoundPaks)
+		, PakVisitor(FString(TEXT("*")) + FPakFileExt::Pak, FoundPaks)
 		, ManifestVisitor(TEXT("*.manifest"), FoundManifests)
 	{
 		CompleteEvent = FPlatformProcess::GetSynchEventFromPool(true);

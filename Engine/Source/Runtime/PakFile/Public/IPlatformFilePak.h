@@ -2320,8 +2320,10 @@ protected:
 	/** Returns the read order increase for patch pak files and containers (*_P) based on the patch version, 0 for other files */
 	PAKFILE_API static uint32 GetPatchPakOrderOffset(FStringView PakFilename);
 
-	/** Returns the files to mount at startup from the known pak folders, using the startup paks wildcard with its extension replaced by Extension (e.g. ".utoc") */
-	PAKFILE_API static TArray<FString> GetStartupMountPakFiles(IPlatformFile* LowLevelFile, const TCHAR* CmdLine, const TCHAR* Extension);
+	/** Returns the files to mount at startup from the known pak folders, using the startup paks wildcard */
+	PAKFILE_API static TArray<FString> GetStartupMountPakFiles(IPlatformFile* LowLevelFile, const TCHAR* CmdLine);
+
+	PAKFILE_API static void ConfigureStartupWildcards(const TCHAR* CmdLine);
 };
 
 inline const TCHAR* FPakPlatformFile::GetTypeName()

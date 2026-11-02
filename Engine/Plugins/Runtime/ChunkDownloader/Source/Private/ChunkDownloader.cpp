@@ -5,6 +5,7 @@
 #include "ChunkDownloaderLog.h"
 #include "Async/AsyncWork.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFile.h"
 #include "HttpModule.h"
 #include "Misc/CoreDelegates.h"
 #include "Interfaces/IHttpRequest.h"
@@ -435,7 +436,7 @@ void FChunkDownloader::Initialize(const FString& InPlatformName, int32 TargetDow
 
 	// enumerate the caches dir and delete anything not in the local manifest
 	TArray<FString> StrayFiles;
-	FileManager.FindFiles(StrayFiles, *CacheFolder, TEXT("*.pak"));
+	FileManager.FindFiles(StrayFiles, *CacheFolder, FPakFileExt::Pak);
 
 	// load the LocalManifest to see what we've got on disk
 	TArray<FPakFileEntry> LocalManifest = ParseManifest(CacheFolder / LOCAL_MANIFEST);

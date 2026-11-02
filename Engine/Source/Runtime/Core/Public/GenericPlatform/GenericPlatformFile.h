@@ -896,6 +896,19 @@ struct FPakMountOptions
 };
 ENUM_CLASS_FLAGS(FPakMountOptions::EMountFlags);
 
+/** PAK file system file extensions. */
+struct FPakFileExt
+{
+	CORE_API static const TCHAR*		Pak;
+	CORE_API static const TCHAR* const	PakSig;
+	CORE_API static const TCHAR* const	ContainerToc;
+	CORE_API static const TCHAR* const	ContainerData;
+	CORE_API static const TCHAR* const	OnDemandContainerToc;
+
+	CORE_API static bool IsPakFile(const TCHAR* Filename);
+	CORE_API static bool IsOnDemandContainerToc(const TCHAR* Filename);
+};
+
 inline uint32 GetTypeHash(const FFileJournalFileHandle& A)
 {
 	constexpr uint32 Mult = 103;

@@ -405,7 +405,7 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 		if (bDeleteFile)
 		{
 			// ignore pak files they won't be mounted anyway 
-			if (FCString::Stricmp(*FPaths::GetExtension(Filename), TEXT("pak")) != 0)
+			if (!FPakFileExt::IsPakFile(*Filename))
 			{
 				InnerPlatformFile->DeleteFile(*Filename);
 				++NumDeleted;

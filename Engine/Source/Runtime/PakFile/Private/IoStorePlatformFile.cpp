@@ -814,6 +814,7 @@ private:
 	mutable FMountedContainers		MountedContainers;
 	mutable FDeferredContainers		DeferredContainers;
 	IPlatformFile*					LowerLevel = nullptr;
+	const TCHAR*					PreviousPakExt = nullptr;
 	FSharedIoDispatcherBackend		IoDispatcherBackend;
 	FSharedPackageStoreBackend		PackageStoreBackend;
 	FDelegateHandle					OnKeyAddedHandle;
@@ -1005,6 +1006,7 @@ FIoStorePlatformFile::~FIoStorePlatformFile()
 {
 	if (bInitialized)
 	{
+		FPakFileExt::Pak = PreviousPakExt;
 		FCoreDelegates::MountPak.Unbind();
 		FCoreDelegates::OnMountAllPakFiles.Unbind();
 		FCoreDelegates::OnUnmountPak.Unbind();
@@ -1290,7 +1292,13 @@ bool FIoStorePlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine
 
 	bInitialized = true;
 
-	MountContainers(GetStartupMountPakFiles(LowerLevel, CmdLine, TEXT(".utoc")));
+	//HACK: Components such as the install bundle manager and chunk installers find mountable files by the .pak extension.
+	// Without .pak files the .utoc is the mountable file, so swap the extension until this platform file is destroyed.
+	PreviousPakExt = FPakFileExt::Pak;
+	FPakFileExt::Pak = FPakFileExt::ContainerToc;
+
+	ConfigureStartupWildcards(CmdLine);
+	MountContainers(GetStartupMountPakFiles(LowerLevel, CmdLine));
 
 	FCoreDelegates::MountPak.BindRaw(this, &FIoStorePlatformFile::OnMountContainer);
 	FCoreDelegates::OnMountAllPakFiles.BindRaw(this, &FIoStorePlatformFile::OnMountAllContainers);
@@ -1874,8 +1882,8 @@ TIoStatusOr<IPakFile*> FIoStorePlatformFile::MountContainer(const FString& Path,
 		return static_cast<IPakFile*>(Container.GetReference());
 	}
 
-	const FString UTocPath = FPaths::ChangeExtension(Path, TEXT(".utoc"));
-	const FString UCasPath = FPaths::ChangeExtension(Path, TEXT(".ucas"));
+	const FString UTocPath = FPaths::ChangeExtension(Path, FPakFileExt::ContainerToc);
+	const FString UCasPath = FPaths::ChangeExtension(Path, FPakFileExt::ContainerData);
 
 	if (!LowerLevel->FileExists(*UTocPath))
 	{
@@ -1935,7 +1943,7 @@ TIoStatusOr<IPakFile*> FIoStorePlatformFile::MountContainer(
 {
 	LLM_SCOPE(ELLMTag::FileSystem);
 
-	const FString UTocPath = FPaths::ChangeExtension(Path, TEXT(".utoc"));
+	const FString UTocPath = FPaths::ChangeExtension(Path, FPakFileExt::ContainerToc);
 
 	TUniquePtr<FIoDirectoryIndexReader> DirectoryIndex = MakeUnique<FIoDirectoryIndexReader>();
 	if (EnumHasAnyFlags(Toc->Header.ContainerFlags, EIoContainerFlags::Indexed) && !Toc->DirectoryIndexBuffer.IsEmpty())
@@ -1995,7 +2003,7 @@ bool FIoStorePlatformFile::UnmountContainer(const FString& Path)
 		{
 			PackageStoreBackend->Unmount(Container->ContainerHeader.Get());
 		}
-		IoDispatcherBackend->Unmount(*FPaths::ChangeExtension(Container->Path, TEXT(".utoc")));
+		IoDispatcherBackend->Unmount(*FPaths::ChangeExtension(Container->Path, FPakFileExt::ContainerToc));
 		MountedContainers.Remove(Container);
 
 		return true;
@@ -2007,7 +2015,7 @@ bool FIoStorePlatformFile::UnmountContainer(const FString& Path)
 int32 FIoStorePlatformFile::MountAllContainers(const TArray<FString>& Directories, const FString& WildCard)
 {
 	TArray<FString> ContainerFiles;
-	FindAllPakFiles(LowerLevel, Directories, FPaths::ChangeExtension(WildCard, TEXT(".utoc")), ContainerFiles);
+	FindAllPakFiles(LowerLevel, Directories, FPaths::ChangeExtension(WildCard, FPakFileExt::ContainerToc), ContainerFiles);
 
 	return MountContainers(ContainerFiles);
 }
