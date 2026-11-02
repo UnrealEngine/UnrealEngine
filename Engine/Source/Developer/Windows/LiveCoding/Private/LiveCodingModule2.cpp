@@ -63,7 +63,6 @@ namespace
 	constexpr const TCHAR* BrokerExecutableName = TEXT("LPP_Broker.exe");
 	constexpr DWORD BrokerStartupTimeoutMs = 15000;
 	constexpr DWORD ListenerShutdownTimeoutMs = 20000;
-	constexpr uint32 LiveCodingActivateMessage = WM_APP + 0x31a;
 
 	bool BeginCompileRequest()
 	{
@@ -774,30 +773,45 @@ static BOOL CALLBACK ShowBrokerWindow(HWND Window, LPARAM BrokerPid)
 	return true;
 }
 
-unsigned long STDCALL FLiveCodingModule::HookThread(void* ModulePtr)
+unsigned long STDCALL FLiveCodingModule::ListenerThreadProc(void* ModulePtr)
 {
 	FLiveCodingModule& Module = *(FLiveCodingModule*)ModulePtr;
-	WNDCLASSA wc = { };
-	wc.lpfnWndProc   = DefWindowProcA;
-	wc.hInstance     = hInstance;
-	wc.lpszClassName = "LiveCodingHiddenWindow";
-	RegisterClassA(&wc);
-	ON_SCOPE_EXIT{ UnregisterClassA("LiveCodingHiddenWindow", hInstance); };
 
-	HWND hwnd = CreateWindowExA(0, "LiveCodingHiddenWindow", "RawInputListener", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
-	if (!hwnd)
+	// The hot key is optional and Broker activation below does not depend on it.
+	HWND hwnd = nullptr;
+	if (Module.bListenForHotKey)
 	{
-		UE_LOGF(LogLiveCoding, Error, "CreateWindowEx failed when setting up listener for hot key");
-		return 0;
-	}
-	ON_SCOPE_EXIT{ DestroyWindow(hwnd); };
+		WNDCLASSA wc = { };
+		wc.lpfnWndProc = DefWindowProcA;
+		wc.hInstance = hInstance;
+		wc.lpszClassName = "LiveCodingHiddenWindow";
+		RegisterClassA(&wc);
 
-	RAWINPUTDEVICE rid { 0x01, 0x06, RIDEV_INPUTSINK, hwnd };
-	if (!RegisterRawInputDevices(&rid, 1, sizeof(rid)))
-	{
-		UE_LOGF(LogLiveCoding, Error, "RegisterRawInputDevices failed when setting up listener for hot key");
-		return 1;
+		hwnd = CreateWindowExA(0, "LiveCodingHiddenWindow", "RawInputListener", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+		if (!hwnd)
+		{
+			UE_LOGF(LogLiveCoding, Warning, "CreateWindowEx failed when setting up listener for hot key (error %u); the hot key is unavailable.", GetLastError());
+		}
+		else
+		{
+			RAWINPUTDEVICE rid { 0x01, 0x06, RIDEV_INPUTSINK, hwnd };
+			if (!RegisterRawInputDevices(&rid, 1, sizeof(rid)))
+			{
+				UE_LOGF(LogLiveCoding, Warning, "RegisterRawInputDevices failed when setting up listener for hot key (error %u); the hot key is unavailable.", GetLastError());
+			}
+		}
 	}
+	ON_SCOPE_EXIT
+	{
+		if (hwnd)
+		{
+			DestroyWindow(hwnd);
+		}
+		if (Module.bListenForHotKey)
+		{
+			UnregisterClassA("LiveCodingHiddenWindow", hInstance);
+		}
+	};
 
 	auto ProcessBrokerActivation = [&Module]()
 	{
@@ -818,21 +832,27 @@ unsigned long STDCALL FLiveCodingModule::HookThread(void* ModulePtr)
 		Module.bBrokerStartupInProgress = false;
 	};
 
-	Module.bListenerReady = true;
-	ProcessBrokerActivation();
-
+	// Shutdown comes first so it wins when both are signaled.
+	const HANDLE WaitHandles[] = { static_cast<HANDLE>(Module.ListenerShutdownEvent), static_cast<HANDLE>(Module.ListenerActivateEvent) };
 	bool bQuit = false;
 	while (!bQuit)
 	{
-		const HANDLE ShutdownEvent = static_cast<HANDLE>(Module.ListenerShutdownEvent);
-		const DWORD WaitResult = MsgWaitForMultipleObjects(1, &ShutdownEvent, false, INFINITE, QS_ALLINPUT);
+		// Messages are only pumped while the hot key window exists; when the hot key is not wanted, the thread makes no USER32 calls.
+		const DWORD WaitResult = hwnd
+			? MsgWaitForMultipleObjects(UE_ARRAY_COUNT(WaitHandles), WaitHandles, false, INFINITE, QS_ALLINPUT)
+			: WaitForMultipleObjects(UE_ARRAY_COUNT(WaitHandles), WaitHandles, false, INFINITE);
 		if (WaitResult == WAIT_OBJECT_0)
 		{
 			break;
 		}
-		if (WaitResult != WAIT_OBJECT_0 + 1)
+		if (WaitResult == WAIT_OBJECT_0 + 1)
 		{
-			UE_LOGF(LogLiveCoding, Error, "The Live Coding listener message wait failed (result %u, error %u).", WaitResult, GetLastError());
+			ProcessBrokerActivation();
+			continue;
+		}
+		if (!hwnd || WaitResult != WAIT_OBJECT_0 + UE_ARRAY_COUNT(WaitHandles))
+		{
+			UE_LOGF(LogLiveCoding, Error, "The Live Coding listener wait failed (result %u, error %u).", WaitResult, GetLastError());
 			break;
 		}
 
@@ -844,11 +864,6 @@ unsigned long STDCALL FLiveCodingModule::HookThread(void* ModulePtr)
 				bQuit = true;
 				break;
 			}
-			if (Message.message == LiveCodingActivateMessage)
-			{
-				ProcessBrokerActivation();
-				continue;
-			}
 
 			TranslateMessage(&Message);
 			DispatchMessage(&Message);
@@ -858,7 +873,6 @@ unsigned long STDCALL FLiveCodingModule::HookThread(void* ModulePtr)
 			}
 		}
 	}
-	Module.bListenerReady = false;
 	return 0;
 }
 
@@ -883,34 +897,46 @@ void FLiveCodingModule::StartupModule()
 	bShuttingDown = false;
 	GLiveCodingModule = this;
 
-	// Commandlets (cook, PIE-cook, etc.) often run without an interactive window station, where CreateWindowExA in
-	// HookThread fails and its logged Error turns an otherwise successful commandlet into a reported failure
-	// (see LaunchEngineLoop.cpp's ErrorLevel-from-GWarn-errors promotion).
-	// HookThread is not only the hotkey listener: it also starts the Live++ Broker for Activate(), and Activate()
-	// fails without it, so skipping it here disables Live Coding entirely (Compile() returns NotStarted).
-	// Commandlets that recompile themselves while running can opt in with -LiveCoding.
-	if (IsRunningCommandlet() && !FParse::Param(FCommandLine::Get(), TEXT("LiveCoding")))
+	// The hot key needs the listener running from startup.
+	// Commandlets opt in with -LiveCoding, since they often run without an interactive window station and cannot create its window.
+	// Without the hot key, Activate() starts the listener on first use, so processes that never use Live Coding pay nothing for it.
+	// A failure here is retried by the next Activate().
+	bListenForHotKey = !IsRunningCommandlet() || FParse::Param(FCommandLine::Get(), TEXT("LiveCoding"));
+	if (bListenForHotKey)
 	{
-		return;
+		StartListenerThread();
+	}
+}
+
+bool FLiveCodingModule::StartListenerThread()
+{
+	LLM_SCOPE_BYTAG(LiveCoding);
+	check(IsInGameThread());
+
+	auto CreateListenerEvent = [](void*& Event, const bool bManualReset)
+	{
+		if (!Event)
+		{
+			Event = CreateEventW(nullptr, bManualReset, false, nullptr);
+			if (!Event)
+			{
+				UE_LOGF(LogLiveCoding, Error, "CreateEventW failed when setting up the Live Coding listener (error %u).", GetLastError());
+			}
+		}
+		return Event != nullptr;
+	};
+	if (!CreateListenerEvent(ListenerShutdownEvent, true) || !CreateListenerEvent(ListenerActivateEvent, false))
+	{
+		return false;
 	}
 
-	ListenerShutdownEvent = CreateEventW(nullptr, true, false, nullptr);
-	if (!ListenerShutdownEvent)
+	ListenerThread = CreateThread(NULL, 0, &FLiveCodingModule::ListenerThreadProc, this, 0, NULL);
+	if (!ListenerThread)
 	{
-		GLiveCodingModule = nullptr;
-		UE_LOGF(LogLiveCoding, Error, "CreateEventW failed when setting up the Live Coding listener (error %u).", GetLastError());
-		return;
-	}
-
-	ListenKeyPressThread = CreateThread(NULL, 0, &FLiveCodingModule::HookThread, this, 0, NULL);
-	if (!ListenKeyPressThread)
-	{
-		GLiveCodingModule = nullptr;
-		CloseHandle(static_cast<HANDLE>(ListenerShutdownEvent));
-		ListenerShutdownEvent = nullptr;
 		UE_LOGF(LogLiveCoding, Error, "CreateThread failed when setting up the Live Coding listener (error %u).", GetLastError());
-		return;
+		return false;
 	}
+	return true;
 }
 
 void FLiveCodingModule::ShutdownModule()
@@ -924,9 +950,9 @@ void FLiveCodingModule::ShutdownModule()
 		SetEvent(static_cast<HANDLE>(ListenerShutdownEvent));
 	}
 
-	if (ListenKeyPressThread)
+	if (ListenerThread)
 	{
-		const DWORD WaitResult = WaitForSingleObject(ListenKeyPressThread, ListenerShutdownTimeoutMs);
+		const DWORD WaitResult = WaitForSingleObject(ListenerThread, ListenerShutdownTimeoutMs);
 		if (WaitResult != WAIT_OBJECT_0)
 		{
 			// Continuing module teardown would leave the listener with a dangling module
@@ -934,8 +960,8 @@ void FLiveCodingModule::ShutdownModule()
 			// this guard indicates a broken invariant rather than a recoverable timeout.
 			UE_LOGF(LogLiveCoding, Fatal, "Timed out shutting down the Live Coding listener thread (result %u).", WaitResult);
 		}
-		CloseHandle(ListenKeyPressThread);
-		ListenKeyPressThread = nullptr;
+		CloseHandle(ListenerThread);
+		ListenerThread = nullptr;
 	}
 
 	if (ListenerShutdownEvent)
@@ -943,9 +969,13 @@ void FLiveCodingModule::ShutdownModule()
 		CloseHandle(static_cast<HANDLE>(ListenerShutdownEvent));
 		ListenerShutdownEvent = nullptr;
 	}
+	if (ListenerActivateEvent)
+	{
+		CloseHandle(static_cast<HANDLE>(ListenerActivateEvent));
+		ListenerActivateEvent = nullptr;
+	}
 
-	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
-	EndFrameDelegateHandle = {};
+	StopTicking();
 	bEnableRequested = false;
 	bEnabledForSession = false;
 	if (Agent)
@@ -1074,8 +1104,20 @@ bool FLiveCodingModule::IsCompiling() const
 bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 {
 	check(IsInGameThread());
-	if (bShuttingDown.Load() || !ListenKeyPressThread || !ListenerShutdownEvent)
+	if (bShuttingDown.Load())
 	{
+		return false;
+	}
+
+	if (!ListenerThread && !StartListenerThread())
+	{
+		return false;
+	}
+
+	// Checked before any request state is published, so activating a listener that already exited fails instead of leaving the request pending.
+	if (WaitForSingleObject(static_cast<HANDLE>(ListenerThread), 0) == WAIT_OBJECT_0)
+	{
+		UE_LOGF(LogLiveCoding, Error, "The Live Coding listener thread is not running.");
 		return false;
 	}
 
@@ -1098,19 +1140,8 @@ bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 	bPendingBrokerActivation = true;
 	EnsureTicking();
 
-	if (WaitForSingleObject(static_cast<HANDLE>(ListenKeyPressThread), 0) == WAIT_OBJECT_0)
-	{
-		FailCompileRequest(TEXT("The Live Coding listener thread is not running."));
-		return false;
-	}
-
-	// The listener sets bListenerReady only after its message queue and raw-input
-	// window exist. An early request is picked up by its initial pending-work check.
-	if (bListenerReady.Load() && !PostThreadMessage(GetThreadId(static_cast<HANDLE>(ListenKeyPressThread)), LiveCodingActivateMessage, 0, 0))
-	{
-		FailCompileRequest(TEXT("Could not queue Live Coding Broker activation."));
-		return false;
-	}
+	// The event is owned by this module and only closed at shutdown, so signaling it cannot fail.
+	verify(SetEvent(static_cast<HANDLE>(ListenerActivateEvent)));
 
 	OnActivatedDelegate.Broadcast();
 
@@ -1120,10 +1151,30 @@ bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
 void FLiveCodingModule::EnsureTicking()
 {
 	check(IsInGameThread());
-	if (!EndFrameDelegateHandle.IsValid())
+	if (IsRunningCommandlet())
+	{
+		// Commandlets never broadcast OnEndFrame, but CommandletHelpers::TickEngine ticks the core ticker.
+		if (!CoreTickerHandle.IsValid())
+		{
+			CoreTickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("LiveCoding"), 0.0f, [this](float)
+			{
+				Tick();
+				return true;
+			});
+		}
+	}
+	else if (!EndFrameDelegateHandle.IsValid())
 	{
 		EndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveCodingModule::Tick);
 	}
+}
+
+void FLiveCodingModule::StopTicking()
+{
+	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
+	EndFrameDelegateHandle = {};
+	FTSTicker::RemoveTicker(CoreTickerHandle);
+	CoreTickerHandle.Reset();
 }
 
 void FLiveCodingModule::ProcessBrokerActivationResults()
@@ -1182,8 +1233,7 @@ void FLiveCodingModule::Tick()
 	{
 		if (!bPendingBrokerActivation.Load() && !bBrokerStartupInProgress.Load() && BrokerActivationResults.IsEmpty())
 		{
-			FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
-			EndFrameDelegateHandle = {};
+			StopTicking();
 		}
 		return;
 	}
@@ -1192,7 +1242,7 @@ void FLiveCodingModule::Tick()
 	{
 		// The Broker shuts down after an idle delay. It can do so between StartBroker() and the Agent handshake,
 		// in which case starting it again lets the handshake succeed.
-		if (!bRetriedAgentCreation && bListenerReady.Load())
+		if (!bRetriedAgentCreation && WaitForSingleObject(static_cast<HANDLE>(ListenerThread), 0) == WAIT_TIMEOUT)
 		{
 			bRetriedAgentCreation = true;
 			UE_LOGF(LogLiveCoding, Display, "Could not connect to the LiveCoding Broker, starting it again.");
@@ -1203,18 +1253,14 @@ void FLiveCodingModule::Tick()
 				bPendingShowBroker = true;
 			}
 			bPendingBrokerActivation = true;
-			if (PostThreadMessage(GetThreadId(static_cast<HANDLE>(ListenKeyPressThread)), LiveCodingActivateMessage, 0, 0))
-			{
-				return;
-			}
-			bPendingBrokerActivation = false;
+			verify(SetEvent(static_cast<HANDLE>(ListenerActivateEvent)));
+			return;
 		}
 
 		bRetriedAgentCreation = false;
 		bEnabledForSession = false;
 		FailCompileRequest(TEXT("Failed to create the Live Coding agent."));
-		FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
-		EndFrameDelegateHandle = {};
+		StopTicking();
 		return;
 	}
 	bRetriedAgentCreation = false;

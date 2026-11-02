@@ -7,6 +7,7 @@
 #include "ILiveCodingModule.h"
 #include "LiveCodingSettings.h"
 #include "Containers/Queue.h"
+#include "Containers/Ticker.h"
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleManager.h"
 #include "Internationalization/Text.h"
@@ -52,10 +53,12 @@ private:
 		bool bShowBroker = false;
 	};
 
-	static unsigned long STDCALL HookThread(void* ModulePtr);
+	static unsigned long STDCALL ListenerThreadProc(void* ModulePtr);
 	void OnHotKeyPressed();
+	bool StartListenerThread();
 	bool Activate(bool bRequestReload, bool bShowBroker);
 	void EnsureTicking();
+	void StopTicking();
 	void ProcessBrokerActivationResults();
 	void FailCompileRequest(const TCHAR* Reason);
 	bool CreateAgent();
@@ -63,6 +66,7 @@ private:
 
 	FText EnableErrorText;
 	FDelegateHandle EndFrameDelegateHandle;
+	FTSTicker::FDelegateHandle CoreTickerHandle;
 	FOnPatchCompleteDelegate OnPatchCompleteDelegate;
 	FOnActivatedDelegate OnActivatedDelegate;
 	FOnCompileFinishedDelegate OnCompileFinishedDelegate;
@@ -71,12 +75,12 @@ private:
 	bool bEnabledByDefault = true;
 	bool bEnabledForSession = false;
 	bool bEnableRequested = false;
+	bool bListenForHotKey = false;
 
 	TAtomic<bool> bPendingBrokerActivation = false;
 	TAtomic<bool> bPendingReloadRequest = false;
 	TAtomic<bool> bPendingShowBroker = false;
 	TAtomic<bool> bBrokerStartupInProgress = false;
-	TAtomic<bool> bListenerReady = false;
 	TAtomic<bool> bShuttingDown = false;
 	TQueue<FBrokerActivationResult, EQueueMode::Spsc> BrokerActivationResults;
 
@@ -87,8 +91,9 @@ private:
 	/** Set when the last Broker activation showed the Broker window, so that the Broker restarted for the retry is shown too. */
 	bool bLastActivationShowedBroker = false;
 
-	void* ListenKeyPressThread = nullptr;
+	void* ListenerThread = nullptr;
 	void* ListenerShutdownEvent = nullptr;
+	void* ListenerActivateEvent = nullptr;
 	void* LiveCodingMutex = nullptr;
 };
 
