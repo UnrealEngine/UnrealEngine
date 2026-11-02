@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "SceneRendering.h"
+#include "RenderBroker.h"
 #include "CoreMinimal.h"
 #include "AmbientLightingVolumeRendering.h"
 #include "Annotations/AnnotationSceneExtension.h"
@@ -2760,6 +2761,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 :	FSceneRendererBase(*CheckPointer(CheckPointer(CheckPointer(InViewFamily)->Scene)->GetRenderScene()))
 ,	DepthPass(GetDepthPassInfo(Scene))
 ,	ViewFamily(*InViewFamily)
+,	RenderBroker(MakeUnique<UE::Renderer::Requests::FBroker>(ViewFamily))
 ,	VirtualShadowMapArray(*Scene)
 ,	bHasRequestedToggleFreeze(false)
 ,	bUsedPrecomputedVisibility(false)
@@ -4954,6 +4956,38 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 	}
 
 	FTaskGraphInterface::Get().WaitUntilTasksComplete(TasksToWait, ENamedThreads::GetRenderThread_Local());
+
+	for (const FViewInfo& View : Views)
+	{
+		static const FText FinalColorDescription = NSLOCTEXT("Renderer", "FinalColorDescription", "The view's final image as written to the view family output, after post processing and upscaling");
+		
+		if (const UE::Renderer::Requests::FRequest* Request = RenderBroker->OfferOne(View, { .EndpointName = TEXT("FinalColor"), .PrimaryOutput = TEXT("Color"), .Description = FinalColorDescription }))
+		{
+			if (!ViewFamilyTexture)
+			{
+				RenderBroker->Fail(*Request, UE::Renderer::Requests::EResultCode::Unavailable, NSLOCTEXT("Renderer", "FinalColorNoOutput", "This render has no view family output."));
+			}
+			else if (!ViewFamily.bResolveScene)
+			{
+				RenderBroker->Fail(*Request, UE::Renderer::Requests::EResultCode::Unavailable, NSLOCTEXT("Renderer", "FinalColorNotResolved", "This render doesn't resolve the scene into its view family output."));
+			}
+			else
+			{
+				// See FScreenPassRenderTarget::CreateViewFamilyOutput
+				const FIntRect ViewRect = View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::RawOutput ? View.ViewRect : View.UnscaledViewRect;
+				
+				UE::Renderer::Requests::FResponseBuilder Response;
+				Response.Textures.Add({ TEXT("Color"), FScreenPassTexture(ViewFamilyTexture, ViewRect) });
+				RenderBroker->Respond(GraphBuilder, *Request, MoveTemp(Response));
+			}
+		}
+	}
+
+	// The renderer outlives the graph.
+	GraphBuilder.AddPostExecuteCallback([this]
+	{
+		RenderBroker->Finish();
+	});
 }
 
 void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type BasePassDepthStencilAccess, FViewCommands& ViewCommands, FInstanceCullingManager& InstanceCullingManager)

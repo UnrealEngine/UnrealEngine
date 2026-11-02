@@ -1,0 +1,38 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// Point resamples a region of a texture into a region of another by loading texels, so it works for formats that can't
+// be sampled or rendered to: integer and depth textures. Used by the render request broker to apply output transforms.
+
+#include "Common.ush"
+
+#if VALUE_TYPE == 0
+	#define FValue float4
+#elif VALUE_TYPE == 1
+	#define FValue uint4
+#else
+	#define FValue int4
+#endif
+
+Texture2D<FValue> SourceTexture;
+RWTexture2D<FValue> OutputTexture;
+
+int2 SourceMin;
+int2 SourceSize;
+int2 OutputMin;
+int2 OutputSize;
+
+[numthreads(8, 8, 1)]
+void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 OutputPixel = int2(DispatchThreadId);
+	if (any(OutputPixel >= OutputSize))
+	{
+		return;
+	}
+
+	// The source texel under the output pixel's center.
+	const float2 UV = (float2(OutputPixel) + 0.5f) / float2(OutputSize);
+	const int2 SourcePixel = SourceMin + min(int2(UV * float2(SourceSize)), SourceSize - 1);
+
+	OutputTexture[OutputMin + OutputPixel] = SourceTexture.Load(int3(SourcePixel, 0));
+}

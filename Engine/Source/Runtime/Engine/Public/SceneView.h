@@ -37,6 +37,10 @@ class FVolumetricFogViewResources;
 class ISceneRenderer;
 class ISpatialUpscaler;
 struct FMinimalViewInfo;
+namespace UE::Renderer::Requests
+{
+	class FRequest;
+}
 namespace UE::RenderViewportFeedback
 {
 	class FCollector;
@@ -2375,6 +2379,12 @@ public:
 	/** The render target which the views are being rendered to. */
 	const FRenderTarget* RenderTarget;
 	const FRenderTarget* RenderTargetDepth;
+	
+	/** Requests for render resources, answered by this render into each request's response queue. See RenderRequest.h. */
+	TArray<TSharedRef<const UE::Renderer::Requests::FRequest>> RenderRequests;
+
+	/** Indicates the purpose of the rendering of this viewfamily, e.g. "HitProxy". Default is none. */
+	FName RenderContext;
 
 	/** Snapshot to avoid render-thread reads of mutable viewport state. */
 	float RenderTargetMaximumLuminanceInNits;

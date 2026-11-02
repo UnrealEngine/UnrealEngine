@@ -1,0 +1,338 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "Containers/SpscQueue.h"
+#include "Internationalization/Text.h"
+#include "Math/Box2D.h"
+#include "Math/IntRect.h"
+#include "Math/Vector2D.h"
+#include "Misc/Optional.h"
+#include "RenderGraphResources.h"
+#include "RendererInterface.h"
+#include "StructUtils/InstancedStruct.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+/**
+ * Render resource requests: clients ask the renderer for named resources (endpoints) of a view, and producers inside
+ * the renderer answer them.
+ *
+ * 1. The client creates an FRequest and adds it to FSceneViewFamily::RenderRequests of every render that should answer it.
+ *    In editor builds, FindEndpoints lists the endpoints renders offered recently, with their context and parameter schema.
+ *    The request's response pool bounds the responses in flight; clients that want the outputs drawn into their own
+ *    textures fill it with responses holding those textures with SetResponsePool.
+ * 2. The scene renderer's FBroker takes the family's requests whose context matches the family's RenderContext.
+ * 3. While rendering a view, systems in the renderer offer endpoints to the scene renderer's FBroker.
+ *    The broker makes note of the endpoint specification and returns the matching requests for that endpoint, if any.
+ *    Requests whose parameters don't match the offered type are answered with BadRequest instead.
+ * 4. The producer renders and responds with RDG resources, or fails the request with a result code and reason. The
+ *    broker applies each output's transform and draws it into the request's texture, or a texture it allocates, unless the producer did so itself.
+ * 5. Once the render graph has executed, the broker handles the requests nobody answered, turns resources into pooled handles,
+ *    pushes each response into its request's queue and publishes the offered endpoints for FindEndpoints.
+ * 6. The client dequeues the response on its own thread with FRequest::DequeueResponse. Responses of one render share a
+ *    FrameNumber. Destroying the returned handle returns the response to the pool.
+ */
+
+#ifndef UE_WITH_RENDER_ENDPOINT_DISCOVERY
+#define UE_WITH_RENDER_ENDPOINT_DISCOVERY (WITH_EDITOR && !UE_BUILD_SHIPPING)
+#endif
+
+
+namespace UE::Renderer::Requests
+{
+	enum class EResultCode : uint16
+	{
+		Ok = 0,
+
+		/**
+		 * The producer served one request for this endpoint and view, and it wasn't this one. The response holds the outputs of the
+		 * request that was served, see FResponse::RequestParameters; whether they're still useful is up to the client.
+		 */
+		Limited = 100,
+
+		/**
+		 * Answered, but the producer didn't produce every output the client asked for with an output transform or a texture.
+		 * The client's textures for those outputs come back with an empty Transform.Viewport: they hold no output. A Limited
+		 * response reports Limited instead.
+		 */
+		Partial,
+
+		/** Malformed: parameter type doesn't match the offer, target doesn't fit, view index out of range, ... */
+		BadRequest = 200,
+		/** No system offered this endpoint for this view. */
+		NotFound,
+		/** Valid, but incompatible with another request this frame. */
+		Conflict,
+
+		/** The renderer failed, e.g. the endpoint was offered but the request was never answered. */
+		InternalError = 300,
+		/** The request is valid, but can't be served because it is not implemented. For example, the endpoint doesn't support cropping output. */
+		NotImplemented,
+		/** Offered, but can't be served by this render: feature disabled, budget, platform, build or project settings, ... */
+		Unavailable,
+	};
+
+	inline bool IsRequestError(EResultCode Status)
+	{
+		return uint16(Status) >= 200 && uint16(Status) < 300;
+	}
+
+	inline bool IsRendererError(EResultCode Status)
+	{
+		return uint16(Status) >= 300;
+	}
+
+	inline bool IsError(EResultCode Status)
+	{
+		return IsRequestError(Status) || IsRendererError(Status);
+	}
+
+	/**
+	 * How a texture output is drawn: crop is applied first, then scale to fit the viewport, clamped to [MinScale, MaxScale].
+	 * The result is drawn at the top-left of the viewport and clipped to it, dropping whole source pixels so the scale stays
+	 * exact. The defaults return the source unchanged. A crop that selects no pixels, or MinScale above MaxScale, fails
+	 * the request with BadRequest.
+	 * Scaling point samples; clients that want filtering request a higher scale and downsample themselves. Any format that
+	 * can be loaded in a shader can be scaled; depth outputs the broker allocates are R32F.
+	 * The broker applies it to the outputs a producer returns, unless the producer applied it itself, e.g. to render only
+	 * the cropped region; see FBroker::MapOutputTexture.
+	 */
+	struct FOutputTransform
+	{
+		/** Region of the source to keep, as fractions of the output's view rect: (0, 0) - (1, 1) is the whole view. */
+		FBox2f Crop = FBox2f(FVector2f::ZeroVector, FVector2f::UnitVector);
+
+		/** Lower limit on the scale applied to the cropped region. */
+		float MinScale = 0.0f;
+
+		/** Upper limit on the scale applied to the cropped region. Without a viewport, this is the scale that is used. */
+		float MaxScale = 1.0f;
+
+		/**
+		 * The region to draw into. Empty means unbounded.
+		 * With no target texture set, a non-empty size allocates the output at that size.
+		 */
+		FIntRect Viewport;
+
+		bool operator==(const FOutputTransform& Other) const
+		{
+			return Crop.Min == Other.Crop.Min && Crop.Max == Other.Crop.Max && MinScale == Other.MinScale && MaxScale == Other.MaxScale
+				&& Viewport == Other.Viewport;
+		}
+	};
+
+	/**
+	 * A texture output of a response. Transform is the transform as it was actually applied:
+	 * Transform.Viewport is the region of Texture that holds the output, and empty if it holds none.
+	 * If the client allocated the texture (and passed it along with FRequest::SetResponsePool), Name and Texture select the texture an output is drawn into.
+	 */
+	struct FResponseTexture
+	{
+		FName Name;
+		TRefCountPtr<IPooledRenderTarget> Texture;
+
+		FOutputTransform Transform;
+
+		/** Set by the renderer on textures it allocated itself. Keep false on textures provided by the client. */
+		bool bRendererOwned = false;
+	};
+
+	struct FResponseBuffer
+	{
+		FName Name;
+		TRefCountPtr<FRDGPooledBuffer> Buffer;
+	};
+
+	/** Answers a request for one rendered frame. */
+	struct FResponse
+	{
+		/** Frame index of the render as counted by FSceneViewFamily::FrameCounter. */
+		uint64 FrameNumber = 0;
+
+		EResultCode ResultCode = EResultCode::NotFound;
+		FText Reason;
+
+		TArray<FResponseTexture, TInlineAllocator<1>> Textures;
+		TArray<FResponseBuffer, TInlineAllocator<1>> Buffers;
+
+		/** Additional CPU-side data. */
+		FInstancedStruct Data;
+
+		/**
+		 * The parameters of the request the response was produced for: the request's own, or for Limited, those of the
+		 * request that was served.
+		 */
+		FInstancedStruct RequestParameters;
+	};
+
+	/**
+	 * Keep this handle alive for as long as the contents of the textures in the response must not be overwritten.
+	 * Destroying it returns the response to the response pool, after which a later render may draw into those textures again. 
+	 * Rendering commands that read the textures must be enqueued before the handle is destroyed: it's returned on the rendering
+	 * thread, after the commands enqueued before. To pass the response on, move the handle.
+	 */
+	class FResponseHandle
+	{
+	public:
+		FResponseHandle() = default;
+
+		FResponseHandle(FResponseHandle&& Other)
+			: Pool(MoveTemp(Other.Pool))
+			, Response(MoveTemp(Other.Response))
+		{
+			Other.Response.Reset();
+		}
+
+		RENDERCORE_API FResponseHandle& operator=(FResponseHandle&& Other);
+
+		FResponseHandle(const FResponseHandle&) = delete;
+		FResponseHandle& operator=(const FResponseHandle&) = delete;
+
+		RENDERCORE_API ~FResponseHandle();
+
+		explicit operator bool() const
+		{
+			return Response.IsSet();
+		}
+
+		const FResponse& operator*() const
+		{
+			return Response.GetValue();
+		}
+
+		const FResponse* operator->() const
+		{
+			return &Response.GetValue();
+		}
+
+	private:
+		friend class FRequest;
+
+		FResponseHandle(TSharedPtr<TSpscQueue<FResponse>> InPool, FResponse&& InResponse)
+			: Pool(MoveTemp(InPool))
+			, Response(MoveTemp(InResponse))
+		{
+		}
+
+		void RecycleResponse();
+
+		TSharedPtr<TSpscQueue<FResponse>> Pool;
+		TOptional<FResponse> Response;
+	};
+
+	class FRequest;
+
+	namespace Private
+	{
+		/** Pushes a response taken from the pool into the queue. Called by the renderer at the end of each render. */
+		RENDERCORE_API void EnqueueResponse(const FRequest& Request, FResponse&& Response);
+
+		/** Takes a response from the request's response pool, if any is left. Called by the renderer, on the rendering thread. */
+		RENDERCORE_API TOptional<FResponse> TakePoolEntry(const FRequest& Request);
+	}
+
+	/**
+	 * A request for one endpoint of a view. Sent with every render that should answer it.
+	 * Modifying the request parameters requires a new request.
+	 */
+	class FRequest
+	{
+	public:
+		FName Endpoint;
+
+		/** Set this to select endpoints from a render that is not the main render, e.g. the HitProxy pass. */
+		FName Context = NAME_None;
+
+		/** The view in the family this request is for. */
+		int32 ViewIndex = 0;
+
+		/** Must match the parameter type the endpoint is offered with. Empty means defaults. */
+		FInstancedStruct Parameters;
+
+		/**
+		 * Optional: how texture outputs are returned, by output name as in the response. The None key maps to the endpoint's
+		 * primary output (FEndpointAdvertisement::PrimaryOutput). Outputs without a transform are returned unchanged. A
+		 * transform for an output the producer doesn't produce makes the response Partial.
+		 */
+		TMap<FName, FOutputTransform> OutputTransforms;
+
+		/** The default maximum number of responses in flight: one for the client to read while the renderer draws the next. */
+		static constexpr int32 DefaultMaxResponsesInFlight = 2;
+
+		RENDERCORE_API FRequest();
+
+		/**
+		 * Dequeues the oldest response, if any. Clients must keep dequeuing: each render answering the request takes a
+		 * response from the pool, and the handle returns it when destroyed; with none left, renders skip the request.
+		 * Call from one thread at a time.
+		 */
+		RENDERCORE_API FResponseHandle DequeueResponse() const;
+
+		/**
+		 * Replaces the response pool with Count responses without pre-allocated textures: the renderer draws outputs into 
+		 * renderer-owned textures, and at most Count responses are in flight. Do not call after request is submitted.
+		 */
+		RENDERCORE_API void CreateDefaultResponsePool(int32 Count = DefaultMaxResponsesInFlight);
+
+		/**
+		 * Replaces the response pool with these slots, holding the client's textures the outputs are drawn into, matched
+		 * to outputs by name. Outputs without a client texture get a renderer-owned one. 
+		 * The number of responses in the array determines the maximum number of responses in flight. 
+		 * Do not call after request is submitted.
+		 */
+		RENDERCORE_API void SetResponsePool(TArray<FResponse>&& PoolResponses);
+
+	private:
+		void EmptyResponsePool();
+
+		friend void Private::EnqueueResponse(const FRequest& Request, FResponse&& Response);
+		friend TOptional<FResponse> Private::TakePoolEntry(const FRequest& Request);
+
+		TSharedRef<TSpscQueue<FResponse>> Responses = MakeShared<TSpscQueue<FResponse>>();
+
+		/** After the request is submitted, only accessed on the rendering thread. */
+		TSharedRef<TSpscQueue<FResponse>> ResponsePool = MakeShared<TSpscQueue<FResponse>>();
+	};
+
+	/** An endpoint a producer offered, for discovery. */
+	struct FEndpointAdvertisement
+	{
+		FName Endpoint;
+
+		/** The render context it was offered in; see FRequest::Context. */
+		FName Context;
+
+		/** Schema of the request parameters, or null if the endpoint takes none. */
+		TWeakObjectPtr<const UScriptStruct> ParametersType;
+
+		/** 
+		 * The default texture output. If no name is provided, e.g. for OutputTransforms or for output textures, this one is used. 
+		 * None means the output returned without a name.
+		 */
+		FName PrimaryOutput;
+
+		/** What the endpoint provides and what its outputs and data represent. */
+		FText Description;
+
+		/** Most recent endpoint offering. */
+		uint64 FrameNumber = 0;
+	};
+
+	/**
+	 * The endpoints offered in the last few seconds.
+	 * This list is no guarantee on availability. The list of endpoints, and their specification may change over frames.
+	 * Replaces the contents of OutEndpoints. Returns the number of endpoints.
+	 */
+	RENDERCORE_API int32 FindEndpoints(TArray<FEndpointAdvertisement>& OutEndpoints);
+}
+
+namespace UE::Renderer::Requests::Private
+{
+	/** Records the endpoints a render offered. Called by the renderer at the end of each render. */
+	RENDERCORE_API void PublishOffers(TConstArrayView<FEndpointAdvertisement> Offers);
+}
+

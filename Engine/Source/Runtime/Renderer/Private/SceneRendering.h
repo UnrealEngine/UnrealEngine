@@ -108,6 +108,11 @@
 #include "RayTracing/RayTracingScene.h"
 #endif // RHI_RAYTRACING
 
+namespace UE::Renderer::Requests
+{
+	class FBroker;
+}
+
 // Forward declarations.
 class FScene;
 class FSceneViewState;
@@ -2160,6 +2165,9 @@ public:
 
 	/** The view family being rendered.  This references the Views array. */
 	FViewFamilyInfo ViewFamily;
+
+	/** Answers the view family's render requests. */
+	TUniquePtr<UE::Renderer::Requests::FBroker> RenderBroker;
 
 	/** Information of a custom render pass that renders as part of the main renderer. */
 	struct FCustomRenderPassInfo

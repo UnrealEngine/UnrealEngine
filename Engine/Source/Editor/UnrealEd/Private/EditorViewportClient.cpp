@@ -4678,6 +4678,9 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	if (Canvas->IsHitTesting())
 	{
 		ViewFamily.EngineShowFlags.SetHitProxies(1);
+
+		// Keeps requests meant for the viewport's main render from being answered by its hit proxy render too.
+		ViewFamily.RenderContext = TEXT("HitProxy");
 	}
 
 	// Setup the screen percentage and upscaling method for the view family.
