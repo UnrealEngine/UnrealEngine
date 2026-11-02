@@ -54,6 +54,10 @@ public:
 	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
 	virtual FShaderHash GetShaderMapHash() const override;
 	virtual bool IsResolved() const override;
+	virtual bool IsOrphaned() const override
+	{
+		return bOrphaned.load(std::memory_order_acquire);
+	}
 
 	// Assigns this resource to the new shader library with its new shadermap index. See FShaderLibrariesCollection::MoveShaderMapResourceOwnership().
 	// False, with the resource unchanged, if the new library's chunks can't be pinned.
@@ -86,6 +90,9 @@ private:
 
 	/** True after a successful whole-map preload. This suppresses later per-slot acquisition requests. */
 	std::atomic<bool> bEntireShaderMapPreloaded{ false };
+
+	/** Set on the render thread when ReleaseRHI runs while the resource is still referenced. Read on the game thread when a new shader map looks for an existing one to share. */
+	std::atomic<bool> bOrphaned{ false };
 
 	/**
 	 * One bit per shader slot, set while this resource holds a preload reference on that shader. Accessed from

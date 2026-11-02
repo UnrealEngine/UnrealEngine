@@ -424,6 +424,8 @@ void FShaderMapResource_SharedCode::ReleaseRHI()
 
 		// Invoke delegate to notify shader map resource needs to be forced released
 		OnSharedShaderMapResourceExplicitRelease.ExecuteIfBound(this);
+
+		bOrphaned.store(true, std::memory_order_release);
 	}
 
 	// on assumption that we aren't going to get resurrected

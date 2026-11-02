@@ -3259,6 +3259,11 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 			// Note: in the case of an inlined shader map, the shadermap Id will not be valid because we stripped some editor-only data needed to create it
 			// Get the shadermap Id from the shadermap that was inlined into the package, if it exists
 			ExistingShaderMap = FMaterialShaderMap::FindId(GameThreadShaderMap->GetShaderMapId(), GetShaderPlatform());
+			if (ExistingShaderMap && ExistingShaderMap->HasOrphanedResource())
+			{
+				UE_LOGF(LogMaterial, Log, "Material '%ls' is not reusing the cached shader map because its shader library resource was orphaned by a library close, the inlined shader map is registered instead", *GetFriendlyName());
+				ExistingShaderMap = nullptr;
+			}
 		}
 
 		// Re-use an identical shader map in memory if possible, removing the reference to the inlined shader map

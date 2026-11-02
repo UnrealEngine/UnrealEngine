@@ -481,6 +481,12 @@ public:
 		return true;
 	}
 
+	/** True once a shader library close left this resource without a library while it was still referenced. It can no longer create shaders and must not be shared with new shader maps. */
+	virtual bool IsOrphaned() const
+	{
+		return false;
+	}
+
 	inline bool ContainsAtLeastOneRHIShaderCreated() const
 	{
 		return bAtLeastOneRHIShaderCreated;
@@ -2780,6 +2786,7 @@ public:
 
 	inline FShaderMapResource* GetResource() const { return Resource; }
 	inline FShaderMapResource* GetResourceChecked() const { check(Resource); return Resource; }
+	inline bool HasOrphanedResource() const { return Resource && Resource->IsOrphaned(); }
 	inline const FShaderMapPointerTable& GetPointerTable() const { check(PointerTable); return *PointerTable; }
 	inline const FShaderMapContent* GetContent() const { return Content.Object; }
 	inline FShaderMapContent* GetMutableContent()

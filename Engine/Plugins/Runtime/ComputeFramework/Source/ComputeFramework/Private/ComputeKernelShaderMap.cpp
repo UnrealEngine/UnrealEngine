@@ -595,6 +595,13 @@ void FComputeKernelShaderMap::Register(EShaderPlatform InShaderPlatform)
 		bRegistered = true;
 	}
 	FComputeKernelShaderMap* Existing = GIdToComputeKernelShaderMap[GetShaderPlatform()].FindRef(GetContent()->ShaderMapId);
+	if (Existing != nullptr && Existing != this && Existing->HasOrphanedResource())
+	{
+		// The cached map can no longer create shaders, take its place so new kernels share this map instead
+		Existing->bRegistered = false;
+		DEC_DWORD_STAT(STAT_Shaders_NumShaderMaps);
+		Existing = nullptr;
+	}
 	checkf(Existing == nullptr || Existing == this, TEXT("ComputeKernel shader map collision for id %s"), *FriendlyName);
 
 	GIdToComputeKernelShaderMap[GetShaderPlatform()].Add(GetContent()->ShaderMapId, this);

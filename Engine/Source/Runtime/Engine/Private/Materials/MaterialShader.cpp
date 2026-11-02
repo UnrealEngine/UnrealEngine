@@ -3932,6 +3932,19 @@ void FMaterialShaderMap::Register(EShaderPlatform InShaderPlatform)
 			GIdToMaterialShaderMap[GetShaderPlatform()].Add(ShaderMapId,this);
 			bRegistered = true;
 		}
+		else if (CachedMap != this && CachedMap->HasOrphanedResource())
+		{
+			// The cached map can no longer create shaders, take its place so new materials share this map instead
+			GIdToMaterialShaderMap[GetShaderPlatform()].Remove(ShaderMapId);
+			CachedMap->bRegistered = false;
+			DEC_DWORD_STAT(STAT_Shaders_NumShaderMaps);
+#if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
+			TCsvPersistentCustomStat<int>* CsvStatNumShaderMapsReplaced = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("NumShaderMaps"), CSV_CATEGORY_INDEX(Shaders));
+			CsvStatNumShaderMapsReplaced->Sub(1);
+#endif
+			GIdToMaterialShaderMap[GetShaderPlatform()].Add(ShaderMapId, this);
+			bRegistered = true;
+		}
 		else
 		{
 			// Sanity check - We did not register so either bRegistered is false or this item is already in the map
