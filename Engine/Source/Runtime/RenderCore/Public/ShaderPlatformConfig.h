@@ -62,6 +62,24 @@ public:
 			return bEnableNaniteBindlessPixelProgrammable;
 		}
 
+		/** Whether runtime virtual textures compile a compress shader that reads the BCn quality from a uniform (r.VT.RVT.DynamicCompressQuality), instead of using a fixed quality. */
+		bool GetRuntimeVirtualTextureCompressDynamicQuality() const
+		{
+			return bRuntimeVirtualTextureCompressDynamicQuality;
+		}
+
+		/** Realtime BCn encoder quality (0-2) used by runtime virtual textures when not using dynamic quality. */
+		uint32 GetRuntimeVirtualTextureCompressQuality() const
+		{
+			return RuntimeVirtualTextureCompressQuality;
+		}
+
+		/** Realtime BCn encoder quality (0-2) used by virtual texture adapters and texture collections. */
+		uint32 GetVirtualTextureAdapterCompressQuality() const
+		{
+			return VirtualTextureAdapterCompressQuality;
+		}
+
 		bool IsValid() const
 		{
 			return bValidShaderPlatform;
@@ -77,6 +95,9 @@ public:
 		bool bEnableNaniteBindlessShading = false;
 		bool bEnableNaniteBindlessRasterization = false;
 		bool bEnableNaniteBindlessPixelProgrammable = false;
+		bool bRuntimeVirtualTextureCompressDynamicQuality = false;
+		uint32 RuntimeVirtualTextureCompressQuality{};
+		uint32 VirtualTextureAdapterCompressQuality{};
 
 	protected:
 		bool bValidShaderPlatform = false;
@@ -131,6 +152,28 @@ public:
 		check(IsValid(Platform));
 		return PlatformConfigs[Platform].GetEnableNaniteBindlessPixelProgrammable();
 	}
+
+	/** Whether runtime virtual textures compile a compress shader that reads the BCn quality from a uniform (r.VT.RVT.DynamicCompressQuality), instead of using a fixed quality. */
+	static FORCEINLINE_DEBUGGABLE const bool GetRuntimeVirtualTextureCompressDynamicQuality(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return PlatformConfigs[Platform].GetRuntimeVirtualTextureCompressDynamicQuality();
+	}
+
+	/** Realtime BCn encoder quality (0-2) used by runtime virtual textures when not using dynamic quality. */
+	static FORCEINLINE_DEBUGGABLE const uint32 GetRuntimeVirtualTextureCompressQuality(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return PlatformConfigs[Platform].GetRuntimeVirtualTextureCompressQuality();
+	}
+
+	/** Realtime BCn encoder quality (0-2) used by virtual texture adapters and texture collections. */
+	static FORCEINLINE_DEBUGGABLE const uint32 GetVirtualTextureAdapterCompressQuality(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return PlatformConfigs[Platform].GetVirtualTextureAdapterCompressQuality();
+	}
+
 
 	static FORCEINLINE_DEBUGGABLE const bool IsValid(const FStaticShaderPlatform Platform)
 	{

@@ -904,6 +904,26 @@ namespace UnrealBuildTool
 		public List<string> DisablePlugins = [];
 
 		/// <summary>
+		/// UE59 GAP-36: "Plugin:Referenced" pairs that ShouldIgnorePluginDependency dropped while UBT resolved the plugins. UBT fills
+		/// it; the Projects module compiles it in (UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES), so the run-time plugin set matches the
+		/// modules UBT built.
+		/// </summary>
+		internal HashSet<string> IgnoredPluginDependencyPairs { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+		/// <summary>
+		/// Mapping of plugin name to set of modules to disable. Can be used to disable individual modules in a target that otherwise
+		/// needs the rest of the plugin.
+		/// </summary>
+		public Dictionary<string, HashSet<string>> DisablePluginModules { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+		/// <summary>
+		/// UE59 CON-2: UE6's switch for monolithic targets that register a module's reflected types only when the module loads
+		/// (UnrealConsole.Target.cs sets it). Accepted so UE6 rules files compile unchanged; UBT does not implement it yet (CON-10)
+		/// and warns when a target sets it.
+		/// </summary>
+		public bool bSupportDelayedCompiledInTypes { get; set; }
+
+		/// <summary>
 		/// Additional plugins that should be included for this target if they are found.
 		/// </summary>
 		[CommandLine("-OptionalPlugins=", ListSeparator = '+')]
@@ -3167,11 +3187,8 @@ namespace UnrealBuildTool
 			return LinkType == TargetLinkType.Monolithic || BuildEnvironment == TargetBuildEnvironment.Unique || bAllowSDKOverrideModulesWithSharedEnvironment;
 		}
 
-		/// <summary>
-		/// Checks if a plugin should be programmatically allowed in the build
-		/// </summary>
-		/// <returns>true if the plugin is allowed</returns>
-		public virtual bool ShouldIgnorePluginDependency(PluginInfo parentInfo, PluginReferenceDescriptor descriptor) => false;
+		// UE59 TRIM-4a: ShouldIgnorePluginDependency moved to TargetRules.Trim.cs (same signature; its default honours
+		// bDisabledPluginsOverrideDependencies, false by default, so stock targets keep 5.8's result)
 
 		/// <summary>
 		/// Validate that the merged modules setup is appropriate

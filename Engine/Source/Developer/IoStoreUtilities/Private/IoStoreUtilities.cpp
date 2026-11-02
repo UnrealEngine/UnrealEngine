@@ -5359,6 +5359,39 @@ static void LoadAllChunksInfoMap(const FString& Filename, TMap<FPackageId, TPair
 	FFileHelper::LoadFileToStringWithLineVisitor(*Filename, Visitor);
 }
 
+// UE59 TRIM-8a (FN Main CL 56533759, UE-383242, #okforgithub public): -csv=<path> -PackageDepsCsv writes each package's direct
+// dependencies (hard, optional-segment and soft references, by package id) for the trim skill's closure tools. Off unless asked.
+static void WritePackageDependencyExport(
+	const FString& OutputPath,
+	const TArray<FCookedPackage*>& Packages)
+{
+	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*OutputPath));
+	if (!Ar)
+	{
+		UE_LOGF(LogIoStore, Warning, "Unable to open package dependency export file %ls", *OutputPath);
+		return;
+	}
+
+	Ar->Logf(TEXT("PackageId,DepPackageId,DepType"));
+
+	for (const FCookedPackage* Package : Packages)
+	{
+		const FPackageStoreEntryResource& Entry = Package->PackageStoreEntry;
+
+		auto EmitDeps = [&Ar, PackageId = Package->GlobalPackageId](const TArray<FPackageId>& DepIds, const TCHAR* DepType)
+		{
+			for (const FPackageId& DepPackageId : DepIds)
+			{
+				Ar->Logf(TEXT("0x%s,0x%s,%s"), *LexToString(PackageId), *LexToString(DepPackageId), DepType);
+			}
+		};
+		EmitDeps(Entry.ImportedPackageIds, TEXT("Hard"));
+		EmitDeps(Entry.OptionalSegmentImportedPackageIds, TEXT("OptionalSegment"));
+		EmitDeps(Entry.SoftPackageReferences, TEXT("Soft"));
+	}
+	UE_LOGF(LogIoStore, Display, "Wrote package dependency export to %ls", *OutputPath);
+}
+
 static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWriterSettings& GeneralIoWriterSettings)
 {
 	IOSTORE_CPU_SCOPE(CreateTarget);
@@ -5723,7 +5756,12 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	if (GlobalIoStoreWriter)
 	{
 		IOSTORE_CPU_SCOPE(WriteScriptObjects);
-		FIoBuffer ScriptObjectsBuffer = PackageStoreOptimizer.CreateScriptObjectsBuffer();
+		// UE59 xweb (Excavator w187 Z4): -ScriptObjectsEmpty writes the chunk with no entries (a Shipping target never reads it, see
+		// CreateEmptyScriptObjectsBuffer). The packages' imports were already checked against the table above.
+		const bool bScriptObjectsEmpty = FParse::Param(FCommandLine::Get(), TEXT("ScriptObjectsEmpty"));
+		FIoBuffer ScriptObjectsBuffer = bScriptObjectsEmpty ? FPackageStoreOptimizer::CreateEmptyScriptObjectsBuffer() : PackageStoreOptimizer.CreateScriptObjectsBuffer();
+		UE_CLOGF(bScriptObjectsEmpty, LogIoStore, Display, "script objects: chunk written empty (-ScriptObjectsEmpty); %llu objects were checked against imports",
+			PackageStoreOptimizer.GetTotalScriptObjectCount());
 		InitialLoadSize = ScriptObjectsBuffer.DataSize();
 		FIoWriteOptions WriteOptions;
 		WriteOptions.DebugName = TEXT("ScriptObjects");
@@ -5963,11 +6001,21 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 			LoadAllChunksInfoMap(AllChunksInfoFilename, CsvAllChunksInfoMap);
 		}
 
-		WriteCsvFileTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Arguments, &IoStoreWriters, &IoStoreWriterResults, &CsvAllChunksInfoMap, MaxPartitionSize = GeneralIoWriterSettings.MaxPartitionSize]()
+		WriteCsvFileTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Arguments, &IoStoreWriters, &IoStoreWriterResults, &CsvAllChunksInfoMap, &Packages, MaxPartitionSize = GeneralIoWriterSettings.MaxPartitionSize]()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(WriteCsvFiles);
 
-			bool bPerContainerCsvFiles = FPaths::DirectoryExists(Arguments.CsvPath);
+			// UE59 TRIM-8a (FN Main CL 56533759): the package dependency export, only with -PackageDepsCsv
+			const bool bCsvPathIsDirectory = FPaths::DirectoryExists(Arguments.CsvPath);
+			if (FParse::Param(FCommandLine::Get(), TEXT("PackageDepsCsv")))
+			{
+				const FString DepsCsvPath = bCsvPathIsDirectory
+					? (Arguments.CsvPath / TEXT("packages.deps.csv"))
+					: (Arguments.CsvPath + TEXT(".deps.csv"));
+				WritePackageDependencyExport(DepsCsvPath, Packages);
+			}
+
+			bool bPerContainerCsvFiles = bCsvPathIsDirectory;
 			FChunkEntryCsv AllContainersOutCsvFile;
 			AllContainersOutCsvFile.SetPartitionSize(MaxPartitionSize);
 			FChunkEntryCsv* Out = &AllContainersOutCsvFile;

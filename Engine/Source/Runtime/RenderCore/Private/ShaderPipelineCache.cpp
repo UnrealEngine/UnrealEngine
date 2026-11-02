@@ -1769,6 +1769,12 @@ bool FShaderPipelineCache::ReadyForAutoSave() const
 {
 	bool bAutoSave = false;
 	uint32 SaveAfterNum = CVarPSOFileCacheSaveAfterPSOsLogged.GetValueOnAnyThread();
+	// UE59 GAP-21 (Excavator 0086): with autosave off (SaveAfterNum 0, the default) the answer is false whatever the count,
+	// and NumPSOsLogged walks every new PSO under the file cache lock; IsTickable asks every render-thread frame.
+	if (SaveAfterNum == 0)
+	{
+		return false;
+	}
 	uint32 NumLogged = FPipelineFileCacheManager::NumPSOsLogged();
 
 	const double TimeSinceSave = FPlatformTime::Seconds() - LastAutoSaveTime;

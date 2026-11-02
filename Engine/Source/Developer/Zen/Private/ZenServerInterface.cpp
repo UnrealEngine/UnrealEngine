@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Experimental/ZenServerInterface.h"
+#include "Misc/PortFromPath.h" // UE59 GAP-31
 
 #include "ZenBackendUtils.h"
 #include "ZenSerialization.h"
@@ -1545,6 +1546,32 @@ FServiceSettings::ReadFromConfig()
 			GConfig->GetString(AutoLaunchConfigSection, TEXT("ExtraArgs"), AutoLaunchSettings.ExtraArgs, GEngineIni);
 
 			ReadUInt16FromConfig(AutoLaunchConfigSection, TEXT("DesiredPort"), AutoLaunchSettings.DesiredPort, GEngineIni);
+			// UE59 GAP-31: with [Zen.AutoLaunch] bDesiredPortFromDataPath=True a non-default data path gets its own port (8560-8999), so
+			// editors, cooks and stages of different projects or engines on one machine stop shutting each other's servers down
+			// ("different data directory"). Off by default: 5.8's single DesiredPort.
+			bool bDesiredPortFromDataPath = false;
+			GConfig->GetBool(AutoLaunchConfigSection, TEXT("bDesiredPortFromDataPath"), bDesiredPortFromDataPath, GEngineIni);
+			if (bDesiredPortFromDataPath && !AutoLaunchSettings.bIsDefaultDataPath && !AutoLaunchSettings.DataPath.IsEmpty())
+			{
+				AutoLaunchSettings.DesiredPort = UE::PortFromPath(AutoLaunchSettings.DataPath, 8560, 8999);
+				// UE59 R4 G4: two data paths can hash to one port, and AutoLaunch shuts down a server on its desired port that uses another
+				// data directory. Reuse the port of a server already on our data path; otherwise skip ports another server holds.
+				uint16 RunningOnOurPath = 0;
+				if (IsLocalServiceRunning(*AutoLaunchSettings.DataPath, &RunningOnOurPath) && RunningOnOurPath != 0)
+				{
+					AutoLaunchSettings.DesiredPort = RunningOnOurPath;
+				}
+				else
+				{
+					const ZenServerState PortState(/*ReadOnly*/ true);
+					for (int32 Probe = 0; Probe < 440 && PortState.LookupByDesiredListenPort(AutoLaunchSettings.DesiredPort) != nullptr; ++Probe)
+					{
+						UE_LOGF(LogZenServiceInstance, Log, "Port %u from the data path is held by another zenserver; trying the next one", AutoLaunchSettings.DesiredPort);
+						AutoLaunchSettings.DesiredPort = uint16(AutoLaunchSettings.DesiredPort >= 8999 ? 8560 : AutoLaunchSettings.DesiredPort + 1);
+					}
+				}
+				UE_LOGF(LogZenServiceInstance, Log, "Desired port %u from data path %ls (bDesiredPortFromDataPath)", AutoLaunchSettings.DesiredPort, *AutoLaunchSettings.DataPath);
+			}
 			AutoLaunchSettings.Plugins.Empty();
 			TArray<FString> PluginNames;
 			GConfig->GetArray(AutoLaunchConfigSection, TEXT("Plugins"), PluginNames, GEngineIni);

@@ -858,6 +858,11 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	default: GpuPreference = DXGI_GPU_PREFERENCE_UNSPECIFIED; break;
 	}
 
+	// Excavator patch 0010 (w86, w88): with r.D3D12.ProbeCandidateAdaptersOnly (WindowsD3D.cpp, read there from Engine.ini
+	// [ConsoleVariables] since this runs before that section is applied) only the adapter ChooseD3D12Adapter chose is tested here
+	// (from its cached device); the others are logged and skipped, since only the chosen LUID can become ChosenAdapter.
+	const bool bProbeChosenOnly = AdapterLuid != 0 && FWindowsD3D::ShouldProbeCandidateAdaptersOnly();
+
 	// Enumerate the DXGIFactory's adapters.
 	for (uint32 AdapterIndex = 0; FD3D12AdapterDesc::EnumAdapters(AdapterIndex, GpuPreference, DXGIFactory4, DXGIFactory6, TempAdapter.GetInitReference()) != DXGI_ERROR_NOT_FOUND; ++AdapterIndex)
 	{
@@ -867,6 +872,12 @@ void FD3D12DynamicRHIModule::FindAdapter()
 			FD3D12DeviceBasicInfo DeviceInfo;
 			DXGI_ADAPTER_DESC AdapterDesc{};
 			VERIFYD3D12RESULT(TempAdapter->GetDesc(&AdapterDesc));
+
+			if (bProbeChosenOnly && FMemory::Memcmp(&AdapterLuid, &AdapterDesc.AdapterLuid, sizeof(LUID)) != 0)
+			{
+				UE_LOGF(LogD3D12RHI, Log, "Skipped D3D12 adapter %u: %ls (not the chosen adapter; r.D3D12.ProbeCandidateAdaptersOnly)", AdapterIndex, AdapterDesc.Description);
+				continue;
+			}
 
 			if (SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc, DeviceInfo))
 			{

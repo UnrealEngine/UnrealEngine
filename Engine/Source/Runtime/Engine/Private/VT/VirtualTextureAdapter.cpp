@@ -11,6 +11,7 @@
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
 #include "ShaderParameterStruct.h"
+#include "ShaderPlatformConfig.h"
 #include "TextureResource.h"
 #include "VirtualTextureEnum.h"
 #include "VirtualTexturing.h"
@@ -18,6 +19,13 @@
 #include "VT/VirtualTextureBuildSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VirtualTextureAdapter)
+
+void FCopyCompressCS::ModifyCompilationEnvironment(FGlobalShaderPermutationParameters const& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+	OutEnvironment.SetDefine(TEXT("BCN_COMPRESS_QUALITY"), FShaderPlatformConfig::GetVirtualTextureAdapterCompressQuality(Parameters.Platform));
+}
 
 IMPLEMENT_GLOBAL_SHADER(FCopyCompressCS, "/Engine/Private/VirtualTextureAdapter.usf", "CopyCompressCS", SF_Compute);
 

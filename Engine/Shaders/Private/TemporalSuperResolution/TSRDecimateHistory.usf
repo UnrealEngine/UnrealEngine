@@ -35,7 +35,11 @@ Texture2D<uint> DilatedReprojectionVectorTexture;
 #endif
 Texture2D<uint> DilateMaskTexture;
 Texture2D<uint> DepthErrorTexture;
+#if TSR_PREV_ATOMICS_IN_BUFFER
+StructuredBuffer<uint> PrevAtomicBuffer;
+#else
 Texture2DArray<uint> PrevAtomicTextureArray;
+#endif
 
 Texture2DArray<tsr_half4_resource> PrevHistoryGuide;
 #if CONFIG_SCENE_COLOR_ALPHA
@@ -167,7 +171,11 @@ void ReprojectAllPrevTextures(
 		float2 ScreenPos = ApplyScreenTransform(float2(InputPixelPos), InputPixelPosToScreenPos);
 		float2 PrevScreenPos = ScreenPos - DecodeReprojectionVector(EncodedReprojectionVector);
 		LoadPrevAtomicTexturesSamples(
+			#if TSR_PREV_ATOMICS_IN_BUFFER
+			PrevAtomicBuffer,
+			#else
 			PrevAtomicTextureArray,
+			#endif
 			PrevScreenPos,
 			/* out */ HistoryClosestDeviceZSamples0,
 			/* out */ HistoryClosestDeviceZSamples1);

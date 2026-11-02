@@ -22,6 +22,9 @@ void FShaderPlatformConfig::FPlatformConfig::SetDefaultValues()
 	bEnableNaniteBindlessShading = false;
 	bEnableNaniteBindlessRasterization = false;
 	bEnableNaniteBindlessPixelProgrammable = false;
+	bRuntimeVirtualTextureCompressDynamicQuality = false;
+	RuntimeVirtualTextureCompressQuality = 0;
+	VirtualTextureAdapterCompressQuality = 2;
 }
 
 static void SetupBindlessConfiguration(EShaderPlatform ShaderPlatform, FStringView InString, ERHIBindlessConfiguration& OutBindlessConfiguration)
@@ -65,6 +68,13 @@ void FShaderPlatformConfig::FPlatformConfig::InitializeProperties(const FConfigS
 
 	GET_CONFIG_UINT(SubstrateMaxClosuresPerPixel);
 	GET_CONFIG_BINDLESS_CONFIGURATION(BindlessConfiguration);
+
+	// Realtime BCn encoders have quality levels 0-2.
+	GET_CONFIG_BOOL(bRuntimeVirtualTextureCompressDynamicQuality);
+	GET_CONFIG_UINT(RuntimeVirtualTextureCompressQuality);
+	RuntimeVirtualTextureCompressQuality = FMath::Min(RuntimeVirtualTextureCompressQuality, 2u);
+	GET_CONFIG_UINT(VirtualTextureAdapterCompressQuality);
+	VirtualTextureAdapterCompressQuality = FMath::Min(VirtualTextureAdapterCompressQuality, 2u);
 
 	// These Nanite Bindless Shading/Rasterization settings should only be set when Bindless is enabled.
 	if (IsBindlessEnabledForAnyGraphics(BindlessConfiguration))

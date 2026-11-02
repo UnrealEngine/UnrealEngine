@@ -30,4 +30,8 @@ public:
 	static WINDOWSD3D_API ID3D12Device* FindCachedD3D12AdapterDevice(uint64 AdapterLuid);
 	static WINDOWSD3D_API void CacheD3D12AdapterDevice(uint64 AdapterLuid, TRefCountPtr<ID3D12Device>&& Device);
 	static WINDOWSD3D_API void ReleaseCachedAdapterDevices();
+
+	/** Excavator engine patch 0010: r.D3D12.ProbeCandidateAdaptersOnly, its Engine.ini [ConsoleVariables] value (read through GConfig:
+	    the adapter probe runs before that section is applied) or -D3D12ProbeCandidateAdaptersOnly. */
+	static WINDOWSD3D_API bool ShouldProbeCandidateAdaptersOnly();
 };

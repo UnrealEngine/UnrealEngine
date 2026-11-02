@@ -31,6 +31,8 @@ namespace UnrealBuildBase
 		/// <param name="useTasks">Use tasks or threads</param>
 		public static void ForEach<TSource>(IEnumerable<TSource> source, Action<TSource> body, int helperCount = -1, bool useTasks = true)
 		{
+			ArgumentOutOfRangeException.ThrowIfLessThan(helperCount, -1);
+
 			using ManualResetEventSlim Handle = new(initialState: false, spinCount: 20);
 
 			ForEachContext<TSource> context = new() { Enumerator = source.GetEnumerator(), Handle = Handle };
@@ -87,19 +89,20 @@ namespace UnrealBuildBase
 
 			if (helperCount == -1)
 			{
-				helperCount = MaxHelperCount - 1;
+				helperCount = MaxHelperCount;
 			}
 
 			if (helperCount > 0 && source.TryGetNonEnumeratedCount(out int count))
 			{
-				helperCount = Math.Min(count, helperCount);
-				if (helperCount > 0)
+				if (count == 0)
 				{
-					--helperCount;
+					return;
 				}
+
+				helperCount = Math.Min(count - 1, helperCount);
 			}
 
-			for (int i = 0; i != helperCount; ++i)
+			for (int i = 0; i < helperCount; ++i)
 			{
 				if (useTasks)
 				{
@@ -128,6 +131,8 @@ namespace UnrealBuildBase
 		/// <param name="useTasks">Use tasks or threads</param>
 		public static void For(int from, int to, Action<int> body, int helperCount = -1, bool useTasks = true)
 		{
+			ArgumentOutOfRangeException.ThrowIfLessThan(helperCount, -1);
+
 			int distance = to - from;
 			if (distance <= 1)
 			{
@@ -171,19 +176,15 @@ namespace UnrealBuildBase
 
 			if (helperCount == -1)
 			{
-				helperCount = MaxHelperCount - 1;
+				helperCount = MaxHelperCount;
 			}
 
 			if (helperCount > 0)
 			{
-				helperCount = Math.Min(distance, helperCount);
-				if (helperCount > 0)
-				{
-					--helperCount;
-				}
+				helperCount = Math.Min(distance - 1, helperCount);
 			}
 
-			for (int i = 0; i != helperCount; ++i)
+			for (int i = 0; i < helperCount; ++i)
 			{
 				if (useTasks)
 				{
@@ -255,12 +256,14 @@ namespace UnrealBuildBase
 		/// <param name="useTasks">Use tasks or threads</param>
 		public void Drain(int helperCount = -1, bool useTasks = true)
 		{
+			ArgumentOutOfRangeException.ThrowIfLessThan(helperCount, -1);
+
 			if (_queue.IsEmpty)
 			{
 				return;
 			}
 
-			_helperCount = helperCount == -1 ? MaxHelperCount - 1 : helperCount;
+			_helperCount = helperCount == -1 ? MaxHelperCount : helperCount;
 			_workerCount = _helperCount + 1;
 
 			void WorkerLoop()
@@ -302,7 +305,7 @@ namespace UnrealBuildBase
 				}
 			}
 
-			for (int i = 0; i != _helperCount; ++i)
+			for (int i = 0; i < _helperCount; ++i)
 			{
 				if (useTasks)
 				{

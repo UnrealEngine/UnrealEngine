@@ -686,7 +686,8 @@ namespace EpicGames.UHT.Types
 
 			// If true, we need to echo the default values into the meta data
 			bool storeCppDefaultValueInMetaData = 
-				FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec) || MetaData.ContainsKey("AICallable");
+				// UE59 PY-5 (UE6 59011801): PythonCallable-only functions keep their C++ default parameter values, as BlueprintCallable ones do
+				FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec) || MetaData.ContainsKey("AICallable") || MetaData.ContainsKey("PythonCallable");
 
 			switch (phase)
 			{

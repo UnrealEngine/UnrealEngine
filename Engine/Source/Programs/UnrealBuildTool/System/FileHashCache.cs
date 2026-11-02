@@ -227,8 +227,11 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					List<KeyValuePair<FileItem, FileEntry>> files = new(partition.Files);
-					files.Sort(static (a, b) => a.Key.Location.CompareTo(b.Key.Location));
+					// UE59 GAP-42: ConcurrentDictionary.ToArray() is an atomic snapshot. Copying through ICollection.CopyTo (the List
+					// constructor) threw "destination array is not long enough" when worker threads were still adding entries (after an
+					// earlier UBT exception), which hid the real error; the count written below now matches the entries written.
+					KeyValuePair<FileItem, FileEntry>[] files = partition.Files.ToArray();
+					Array.Sort(files, static (a, b) => a.Key.Location.CompareTo(b.Key.Location));
 
 					try
 					{
@@ -236,7 +239,7 @@ namespace UnrealBuildTool
 						using FileStream stream = File.Open(partition.Location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
 						using BinaryWriter writer = new(stream, Encoding.Default, leaveOpen: false);
 						writer.Write(Partition.CurrentVersion);
-						writer.Write(partition.Files.Count);
+						writer.Write(files.Length);
 
 						string lastFullName = String.Empty;
 
