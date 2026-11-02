@@ -9,6 +9,7 @@
 #include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #include "CustomizableObjectProjectSettings.h"
+#include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/TextureLODSettings.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
@@ -39,6 +40,7 @@
 #include "MuCOE/CustomizableObjectSkeletalMeshThumbnailRenderer.h"
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
 #include "MuCOE/Nodes/CONodeMaterialModify.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshObjectMake.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPinDetails.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
@@ -1065,6 +1067,11 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 		{
 			AddObjectSoft(TextureParameterNode->DefaultValue);
 			AddObjectSoft(TextureParameterNode->ReferenceValue);
+		}
+
+		else if (UCONodeSkeletalMeshObjectMake* ObjectMakeNode = Cast<UCONodeSkeletalMeshObjectMake>(&Node))
+		{
+			AddObject(ObjectMakeNode->LODSettings_V2.Get());
 		}
 
 		else if (UCustomizableObjectNodeMaterialParameter* MaterialParamNode = Cast<UCustomizableObjectNodeMaterialParameter>(&Node))
