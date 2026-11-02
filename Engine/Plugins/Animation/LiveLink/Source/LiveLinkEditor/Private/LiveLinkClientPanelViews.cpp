@@ -1334,6 +1334,7 @@ void FLiveLinkSourcesView::CreateSourcesListView(const TSharedPtr<FUICommandList
 			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 			.Text(LOCTEXT("AddSource", "Add Source"))
 			.ToolTipText(LOCTEXT("AddSource_ToolTip", "Add a new Live Link source"))
+			.IsEnabled_Lambda([this]() { return !bReadOnly.Get(); })
 		]
 	]
 	+SVerticalBox::Slot()
@@ -1829,6 +1830,7 @@ TSharedRef<SWidget> FLiveLinkSubjectsView::GetWidget()
 					.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 					.Text(LOCTEXT("AddButtonLabel", "Add"))
 					.ToolTipText(LOCTEXT("AddButton_ToolTip", "Add a new Live Link data device."))
+					.IsEnabled_Lambda([this]() { return !bReadOnly.Get(); })
 			]
 			+ SHorizontalBox::Slot()
 			.Padding(FMargin(4.0, 2.0))

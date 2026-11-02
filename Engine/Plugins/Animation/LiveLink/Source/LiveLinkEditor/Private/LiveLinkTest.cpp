@@ -2,7 +2,11 @@
 
 #include "LiveLinkTest.h"
 #include "InterpolationProcessor/LiveLinkBasicFrameInterpolateProcessor.h"
+#include "LiveLinkClientPanelViews.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Misc/AutomationTest.h"
+#include "Widgets/SWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkTest)
 
@@ -143,6 +147,67 @@ bool FLiveLinkInterpolationTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace UE::LiveLink::Private
+{
+	/** Depth-first search for the first widget of the given type. */
+	TSharedPtr<SWidget> FindWidgetByType(const TSharedRef<SWidget>& InRoot, const FName InType)
+	{
+		if (InRoot->GetType() == InType)
+		{
+			return InRoot;
+		}
+
+		TSharedPtr<SWidget> Result;
+		InRoot->GetChildren()->ForEachWidget([&Result, InType](SWidget& InChild)
+			{
+				if (!Result)
+				{
+					Result = FindWidgetByType(InChild.AsShared(), InType);
+				}
+			});
+		return Result;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLiveLinkSubjectsViewAddButtonReadOnlyTest, "System.Engine.Animation.LiveLink.SubjectsViewAddButtonReadOnly", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** The Add button must follow the live read-only attribute of the view. */
+bool FLiveLinkSubjectsViewAddButtonReadOnlyTest::RunTest(const FString& Parameters)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddInfo(TEXT("Slate is not initialized, skipping."));
+		return true;
+	}
+
+	bool bReadOnly = false;
+
+	FLiveLinkSubjectsView::FSubjectsViewArgs Args;
+	Args.bInReadOnly = TAttribute<bool>::CreateLambda([&bReadOnly]() { return bReadOnly; });
+
+	const TSharedRef<FLiveLinkSubjectsView> SubjectsView = MakeShared<FLiveLinkSubjectsView>(FLiveLinkSubjectsView::FOnSubjectSelectionChanged(), MakeShared<FUICommandList>(), Args);
+	const TSharedRef<SWidget> ViewWidget = SubjectsView->GetWidget();
+
+	const TSharedPtr<SWidget> AddButton = UE::LiveLink::Private::FindWidgetByType(ViewWidget, TEXT("SPositiveActionButton"));
+	if (!TestNotNull(TEXT("Add button found"), AddButton.Get()))
+	{
+		return false;
+	}
+
+	// Bound Slate attributes are cached and refreshed by the Slate tick, which does not run here, so refresh them explicitly.
+	AddButton->UpdateAllAttributes();
+	TestTrue(TEXT("Add button is enabled when not read-only"), AddButton->IsEnabled());
+
+	bReadOnly = true;
+	AddButton->UpdateAllAttributes();
+	TestFalse(TEXT("Add button is disabled when read-only"), AddButton->IsEnabled());
+
+	bReadOnly = false;
+	AddButton->UpdateAllAttributes();
+	TestTrue(TEXT("Add button is enabled again when read-only is cleared"), AddButton->IsEnabled());
+
+	return true;
+}
 
 #endif //WITH_DEV_AUTOMATION_TESTS
 
