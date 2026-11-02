@@ -45,6 +45,30 @@ void FRDGParameterStruct::EnumerateBuffers(FunctionType Function) const
 }
 
 template <typename FunctionType>
+void FRDGParameterStruct::EnumerateOutputs(FunctionType Function) const
+{
+	checkf(Metadata, TEXT("Enumerating outputs requires shader parameter metadata for Layout '%s'."), *Layout->GetDebugName());
+
+	const TConstArrayView<FRHIUniformBufferResource> Outputs = Metadata->GetGraphOutputs();
+
+	for (uint32 Index = 0, Count = Outputs.Num(); Index < Count; ++Index)
+	{
+		const FRDGParameter Parameter = GetParameterInternal(Outputs, Index);
+
+		if (Parameter.GetType() != UBMT_RDG_UNIFORM_BUFFER)
+		{
+			Function(Parameter);
+			continue;
+		}
+
+		if (FRDGUniformBufferBinding UniformBuffer = Parameter.GetAsUniformBuffer())
+		{
+			UniformBuffer->GetParameters().EnumerateOutputs(Function);
+		}
+	}
+}
+
+template <typename FunctionType>
 void FRDGParameterStruct::EnumerateUniformBuffers(FunctionType Function) const
 {
 	for (uint32 Index = 0, Count = Layout->GraphUniformBuffers.Num(); Index < Count; ++Index)

@@ -1574,6 +1574,16 @@ inline bool IsRDGResourceAccessType(EUniformBufferBaseType BaseType)
 		BaseType == UBMT_RDG_BUFFER_ACCESS_ARRAY;
 }
 
+/** Returns whether the shader parameter type may write an RDG resource. */
+inline bool IsRDGOutputShaderParameterType(EUniformBufferBaseType BaseType)
+{
+	return
+		BaseType == UBMT_RDG_TEXTURE_UAV ||
+		BaseType == UBMT_RDG_BUFFER_UAV ||
+		BaseType == UBMT_RENDER_TARGET_BINDING_SLOTS ||
+		IsRDGResourceAccessType(BaseType);
+}
+
 /** Returns whether the shader parameter type is a reference onto a RDG resource. */
 inline bool IsRDGResourceReferenceShaderParameterType(EUniformBufferBaseType BaseType)
 {

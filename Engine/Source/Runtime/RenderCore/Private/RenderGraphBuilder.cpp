@@ -2411,7 +2411,7 @@ void FRDGBuilder::MarkResourcesAsProduced(FRDGPass* Pass)
 		}
 	};
 
-	Pass->GetParameters().Enumerate([&](FRDGParameter Parameter)
+	Pass->GetParameters().EnumerateOutputs([&](FRDGParameter Parameter)
 	{
 		switch (Parameter.GetType())
 		{

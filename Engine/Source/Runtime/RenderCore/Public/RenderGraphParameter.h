@@ -271,6 +271,13 @@ public:
 	template <typename FunctionType>
 	void EnumerateBuffers(FunctionType Function) const;
 
+	/** Same as Enumerate, but only parameters that may write a resource (UAVs, resource accesses and render target binding slots)
+	 *  are included. Graph uniform buffers are traversed only if their struct contains such parameters, and are not included.
+	 *  Requires the struct to have metadata.
+	 */
+	template <typename FunctionType>
+	void EnumerateOutputs(FunctionType Function) const;
+
 	/** Enumerates all non-null uniform buffers. Expected function signature: void(FRDGUniformBufferBinding). */
 	template <typename FunctionType>
 	void EnumerateUniformBuffers(FunctionType Function) const;

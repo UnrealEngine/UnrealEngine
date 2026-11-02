@@ -617,6 +617,43 @@ void FShaderParametersMetadata::Append(FShaderKeyGenerator& KeyGen) const
 
 #endif // WITH_EDITOR
 
+namespace UE::ShaderParameterMetadata::Private
+{
+	/** Returns whether a struct may contain render graph outputs, directly or through nested structs and render graph uniform buffers. */
+	static bool MayHaveGraphOutputs(const FShaderParametersMetadata* Struct)
+	{
+		if (!Struct)
+		{
+			return true;
+		}
+
+		if (Struct->IsLayoutInitialized())
+		{
+			return !Struct->GetGraphOutputs().IsEmpty();
+		}
+
+		for (const FShaderParametersMetadata::FMember& Member : Struct->GetMembers())
+		{
+			const EUniformBufferBaseType BaseType = Member.GetBaseType();
+
+			if (IsRDGOutputShaderParameterType(BaseType))
+			{
+				return true;
+			}
+
+			const bool bIsNestedStruct = BaseType == UBMT_NESTED_STRUCT || BaseType == UBMT_INCLUDED_STRUCT;
+			const bool bIsGraphUniformBuffer = BaseType == UBMT_RDG_UNIFORM_BUFFER;
+
+			if ((bIsNestedStruct || bIsGraphUniformBuffer) && MayHaveGraphOutputs(Member.GetStructMetadata()))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
+
 void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitializer* OutLayoutInitializer)
 {
 	check(!IsLayoutInitialized());
@@ -877,6 +914,15 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 
 				LayoutInitializer.Resources.Add(ResourceParameter);
 
+				const bool bIsGraphOutput = IsRDGOutputShaderParameterType(BaseType);
+				const bool bIsGraphUniformBuffer = BaseType == UBMT_RDG_UNIFORM_BUFFER;
+				const bool bIsGraphUniformBufferWithOutputs = bIsGraphUniformBuffer && UE::ShaderParameterMetadata::Private::MayHaveGraphOutputs(ChildStruct);
+
+				if (bIsGraphOutput || bIsGraphUniformBufferWithOutputs)
+				{
+					GraphOutputs.Add(FRHIUniformBufferResource{ ResourceParameter.MemberOffset, BaseType });
+				}
+
 				if (IsRDGTextureReferenceShaderParameterType(BaseType) || BaseType == UBMT_RENDER_TARGET_BINDING_SLOTS)
 				{
 					LayoutInitializer.GraphResources.Add(ResourceParameter);
@@ -944,6 +990,11 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 	LayoutInitializer.GraphBuffers.Sort(ByTypeThenMemberOffset);
 	LayoutInitializer.GraphUniformBuffers.Sort(ByMemberOffset);
 	LayoutInitializer.UniformBuffers.Sort(ByMemberOffset);
+
+	GraphOutputs.Sort([](const FRHIUniformBufferResource& A, const FRHIUniformBufferResource& B)
+	{
+		return A.MemberOffset < B.MemberOffset;
+	});
 
 	// Compute the hash of the RHI layout.
 	LayoutInitializer.ComputeHash();

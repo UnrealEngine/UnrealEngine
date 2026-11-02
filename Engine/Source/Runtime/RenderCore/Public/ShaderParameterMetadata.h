@@ -406,6 +406,15 @@ public:
 	}
 	const TArray<FMember>& GetMembers() const { return Members; }
 
+	/** Returns the render graph parameters that may write a resource, sorted by offset: UAVs, resource accesses,
+	 *  render target binding slots, and render graph uniform buffers whose struct contains any of these.
+	 */
+	TConstArrayView<FRHIUniformBufferResource> GetGraphOutputs() const
+	{
+		check(IsLayoutInitialized());
+		return GraphOutputs;
+	}
+
 #if WITH_EDITOR
 	inline bool IsUniformBufferDeclarationInitialized() const { return UniformBufferDeclaration.IsValid(); }
 	FThreadSafeSharedStringPtr GetUniformBufferDeclarationPtr() const { return UniformBufferDeclaration; }
@@ -518,6 +527,9 @@ private:
 	
 	/** List of all members. */
 	TArray<FMember> Members;
+
+	/** Render graph parameters that may write a resource. */
+	TArray<FRHIUniformBufferResource> GraphOutputs;
 
 #if WITH_EDITOR
 	/** Uniform buffer declaration, created once */
