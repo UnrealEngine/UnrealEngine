@@ -99,6 +99,7 @@ struct FRuntimeSkinWeightProfileData
 
 	void ApplyOverrides(FSkinWeightVertexBuffer* OverrideBuffer) const;	
 	void ApplyDefaultOverride(FSkinWeightVertexBuffer* Buffer) const;
+	void ApplyOverridesToVariableLayout(FSkinWeightVertexBuffer& Buffer) const;
 
 #if WITH_EDITORONLY_DATA
 	/** Per skin weight offset into Weights array and number of weights stored */
@@ -124,11 +125,17 @@ struct FSkinWeightReadbackData
 
 	TUniquePtr<FRHIGPUBufferReadback> BufferReadback;
 	TArray<uint8> ReadbackData;
+
+	// Read back with the weights when the base buffer has variable bones per vertex.
+	TUniquePtr<FRHIGPUBufferReadback> LookupBufferReadback;
+	TArray<uint8> LookupReadbackData;
+
 	uint32 ReadbackFinishedFrameIndex = std::numeric_limits<uint32>::max();
 
 	// Source VB size snapshotted at EnqueueCopy; mismatch vs ReadbackData.Num() means LOD restreamed mid-readback.
 	// 0 = no readback in flight.
 	uint32 CapturedSize = 0;
+	uint32 CapturedLookupSize = 0;
 
 	// Debug: incremented each time a readback was skipped + retried due to size mismatch; logged on next successful readback.
 	uint32 RetryCount = 0;
@@ -230,7 +237,7 @@ private:
 	void InitialiseProfileBuffer(const FSkinWeightProfileStack& InProfileStack);
 	void ReleaseBuffer(const FSkinWeightProfileStack& InProfileStack, bool bForceRelease = false);
 
-	void ApplyOverrideProfileStack(const FSkinWeightProfileStack& InProfileStack, FSkinWeightVertexBuffer* OverrideBuffer, const uint8* BaseBufferData = nullptr);
+	void ApplyOverrideProfileStack(const FSkinWeightProfileStack& InProfileStack, FSkinWeightVertexBuffer* OverrideBuffer, const uint8* BaseBufferData = nullptr, const uint8* BaseLookupData = nullptr);
 	bool IsPendingReadback() const;
 	void EnqueueGPUReadback();
 	bool IsGPUReadbackFinished() const;

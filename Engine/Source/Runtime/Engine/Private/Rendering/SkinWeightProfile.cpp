@@ -172,6 +172,44 @@ static FAutoConsoleVariableRef CVarSkinWeightProfileDeferredCleanUp(
 	ECVF_Default
 );
 
+namespace UE::SkinWeightProfile::Private
+{
+	/** Enqueues the weight readback and, for variable bones per vertex, the lookup readback. Returns false when a source buffer isn't streamed in yet. */
+	static bool EnqueueReadbackCopies(FRHICommandListImmediate& RHICmdList, FSkinWeightReadbackData& Data, const FSkinWeightVertexBuffer& SkinWeightBuffer)
+	{
+		static const FName ReadbackName("ReadbackSkinWeightBuffer");
+		static const FName LookupReadbackName("ReadbackSkinWeightLookupBuffer");
+
+		const bool bHasVariableBonesPerVertex = SkinWeightBuffer.GetVariableBonesPerVertex();
+		FRHIBuffer* VB = SkinWeightBuffer.GetDataVertexBuffer()->VertexBufferRHI;
+		FRHIBuffer* LookupVB = bHasVariableBonesPerVertex ? SkinWeightBuffer.GetLookupVertexBuffer()->VertexBufferRHI.GetReference() : nullptr;
+
+		const bool bHasWeights = VB && VB->GetSize();
+		const bool bHasLookup = !bHasVariableBonesPerVertex || (LookupVB && LookupVB->GetSize());
+		if (!bHasWeights || !bHasLookup)
+		{
+			Data.CapturedSize = 0;
+			Data.CapturedLookupSize = 0;
+			return false;
+		}
+
+		Data.BufferReadback.Reset(new FRHIGPUBufferReadback(ReadbackName));
+		Data.BufferReadback->EnqueueCopy(RHICmdList, VB);
+		Data.CapturedSize = VB->GetSize();
+
+		Data.LookupBufferReadback.Reset();
+		Data.CapturedLookupSize = 0;
+		if (bHasVariableBonesPerVertex)
+		{
+			Data.LookupBufferReadback.Reset(new FRHIGPUBufferReadback(LookupReadbackName));
+			Data.LookupBufferReadback->EnqueueCopy(RHICmdList, LookupVB);
+			Data.CapturedLookupSize = LookupVB->GetSize();
+		}
+
+		return true;
+	}
+}
+
 /** Redirection for old CVars **/
 
 static FAutoConsoleVariableDeprecated CVarHandleDelayedLoadsDeprecated(
@@ -884,29 +922,14 @@ void FSkinWeightProfilesData::EnqueueGPUReadback()
 	{
 		if (BaseBuffer && BaseBuffer->GetDataVertexBuffer()->GetVertexDataSize())
 		{
-			static const FName ReadbackName("ReadbackSkinWeightBuffer");
 			ENQUEUE_RENDER_COMMAND(FSkinWeightProfilesData_EnqueueGPUReadback)(
 				[&Data=ReadbackData, SkinWeightBuffer=BaseBuffer, &Status = ReadbackStatus](FRHICommandListImmediate& RHICmdList)
 			{
 				FScopeLock Lock(&Data.Mutex);
-					
-				FRHIBuffer* VB = SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI;
-				if (VB && VB->GetSize())
-				{
-					// Only set up the readback buffer if we have a vertex buffer to read from. It's possible we're still waiting for
-					// the mesh to be streamed in.
-					Data.BufferReadback.Reset(new FRHIGPUBufferReadback(ReadbackName));
-					Data.BufferReadback->EnqueueCopy(RHICmdList, VB);
-					Data.CapturedSize = VB->GetSize();
-					Status.Store((uint32)EReadbackStatus::GPUReadbackEnqueued);
-				}
-				else
-				{
-					// If the mesh has not been streamed in, reset status
-					// so that callee knows to try readback again.
-					Data.CapturedSize = 0;
-					Status.Store((uint32)EReadbackStatus::None);
-				}
+
+				// If the mesh has not been streamed in, reset status so that callee knows to try readback again.
+				const bool bIsEnqueued = UE::SkinWeightProfile::Private::EnqueueReadbackCopies(RHICmdList, Data, *SkinWeightBuffer);
+				Status.Store((uint32)(bIsEnqueued ? EReadbackStatus::GPUReadbackEnqueued : EReadbackStatus::None));
 			});
 		}
 	}
@@ -914,25 +937,13 @@ void FSkinWeightProfilesData::EnqueueGPUReadback()
 	{
 		if (BaseBuffer && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid() && BaseBuffer->GetDataVertexBuffer()->GetVertexDataSize())
 		{
-			static const FName ReadbackName("ReadbackSkinWeightBuffer");
 			ENQUEUE_RENDER_COMMAND(FSkinWeightProfilesData_EnqueueGPUReadback)(
 				[&Data=ReadbackData, SkinWeightBuffer=BaseBuffer, &Status = ReadbackStatus](FRHICommandListImmediate& RHICmdList)
 			{
 				FScopeLock Lock(&Data.Mutex);
-			
-				Data.BufferReadback.Reset(new FRHIGPUBufferReadback(ReadbackName));
-				FRHIBuffer* VB = SkinWeightBuffer->GetDataVertexBuffer()->VertexBufferRHI;
-				if (Data.BufferReadback.IsValid() && VB && VB->GetSize())
-				{
-					Data.BufferReadback->EnqueueCopy(RHICmdList, VB);
-					Data.CapturedSize = VB->GetSize();
-					Status.Store((uint32)EReadbackStatus::GPUReadbackEnqueued);
-				}
-				else
-				{
-					Data.CapturedSize = 0;
-					Status.Store((uint32)EReadbackStatus::None);
-				}
+
+				const bool bIsEnqueued = UE::SkinWeightProfile::Private::EnqueueReadbackCopies(RHICmdList, Data, *SkinWeightBuffer);
+				Status.Store((uint32)(bIsEnqueued ? EReadbackStatus::GPUReadbackEnqueued : EReadbackStatus::None));
 			});
 		}
 	}
@@ -942,7 +953,8 @@ bool FSkinWeightProfilesData::IsGPUReadbackFinished() const
 {
 	FScopeLock Lock(&ReadbackData.Mutex);
 
-	return !IsPendingReadback() && ReadbackData.BufferReadback->IsReady();
+	const bool bIsLookupReady = !ReadbackData.LookupBufferReadback.IsValid() || ReadbackData.LookupBufferReadback->IsReady();
+	return !IsPendingReadback() && ReadbackData.BufferReadback->IsReady() && bIsLookupReady;
 }
 
 void FSkinWeightProfilesData::EnqueueDataReadback()
@@ -963,7 +975,10 @@ void FSkinWeightProfilesData::EnqueueDataReadback()
 	if ( BaseBuffer )
 	{
 		SetReadbackStatus(EReadbackStatus::DataReadbackEnqueued);
-		ReadbackData.ReadbackData.SetNumZeroed(BaseBuffer->GetVertexDataSize());
+		ReadbackData.ReadbackData.SetNumZeroed(BaseBuffer->GetDataVertexBuffer()->GetVertexDataSize());
+
+		const uint32 LookupDataSize = BaseBuffer->GetVariableBonesPerVertex() ? BaseBuffer->GetLookupVertexBuffer()->GetVertexDataSize() : 0;
+		ReadbackData.LookupReadbackData.SetNumZeroed(LookupDataSize);
 
 		ENQUEUE_RENDER_COMMAND(FSkinWeightProfilesData_EnqueueDataReadback)(
 				[&Data=ReadbackData, &Status = ReadbackStatus](FRHICommandListImmediate& )
@@ -974,7 +989,9 @@ void FSkinWeightProfilesData::EnqueueDataReadback()
 			{
 				const uint32 CapturedSize = Data.CapturedSize;
 				const uint32 ExpectedSize = static_cast<uint32>(Data.ReadbackData.Num());
-				if (CapturedSize != ExpectedSize)
+				const uint32 ExpectedLookupSize = static_cast<uint32>(Data.LookupReadbackData.Num());
+				const bool bHasLookupSizeMismatch = Data.CapturedLookupSize != ExpectedLookupSize;
+				if (CapturedSize != ExpectedSize || bHasLookupSizeMismatch)
 				{
 					// Source VertexBufferRHI re-init'd between EnqueueGPUReadback and here.
 					UE_LOGF(LogSkeletalMesh, Verbose, "SkinWeight readback size mismatch: expected %u, captured %u - %ls.", ExpectedSize, CapturedSize, GResetReadbackOnSizeMismatch ? TEXT("retrying") : TEXT("zeroing dst"));
@@ -984,12 +1001,16 @@ void FSkinWeightProfilesData::EnqueueDataReadback()
 						Data.BufferReadback.Reset();
 						Data.ReadbackData.Empty();
 						Data.CapturedSize = 0;
+						Data.LookupBufferReadback.Reset();
+						Data.LookupReadbackData.Empty();
+						Data.CapturedLookupSize = 0;
 						Data.ReadbackFinishedFrameIndex = INDEX_NONE;
 						Status.Store((uint32)EReadbackStatus::None);
 					}
 					else
 					{
 						FMemory::Memzero(Data.ReadbackData.GetData(), Data.ReadbackData.Num());
+						FMemory::Memzero(Data.LookupReadbackData.GetData(), Data.LookupReadbackData.Num());
 						Data.ReadbackFinishedFrameIndex = GFrameNumberRenderThread;
 						Status.Store((uint32)EReadbackStatus::DataReadbackFinished);
 					}
@@ -1000,6 +1021,14 @@ void FSkinWeightProfilesData::EnqueueDataReadback()
 					const void* BufferPtr = Data.BufferReadback->Lock(Data.ReadbackData.Num());
 					FMemory::Memcpy(Data.ReadbackData.GetData(), BufferPtr, Data.ReadbackData.Num());
 					Data.BufferReadback->Unlock();
+
+					if (Data.LookupBufferReadback.IsValid())
+					{
+						ensure(Data.LookupBufferReadback->IsReady());
+						const void* LookupBufferPtr = Data.LookupBufferReadback->Lock(Data.LookupReadbackData.Num());
+						FMemory::Memcpy(Data.LookupReadbackData.GetData(), LookupBufferPtr, Data.LookupReadbackData.Num());
+						Data.LookupBufferReadback->Unlock();
+					}
 
 					if (Data.RetryCount > 0)
 					{
@@ -1037,6 +1066,9 @@ void FSkinWeightProfilesData::ResetGPUReadback()
 	ReadbackData.BufferReadback.Reset();
 	ReadbackData.ReadbackData.Empty();
 	ReadbackData.CapturedSize = 0;
+	ReadbackData.LookupBufferReadback.Reset();
+	ReadbackData.LookupReadbackData.Empty();
+	ReadbackData.CapturedLookupSize = 0;
 	ReadbackData.RetryCount = 0;
 	ReadbackData.ReadbackFinishedFrameIndex = INDEX_NONE;
 	SetReadbackStatus(EReadbackStatus::None);
@@ -1135,6 +1167,7 @@ void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileSt
 	if (BaseBuffer)
 	{
 		const uint8* BaseBufferData;
+		const uint8* BaseLookupData;
 
 		const bool bIsCPUData =
 			(FSkinWeightProfileManager::AllowCPU() && FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid()) ||
@@ -1145,6 +1178,7 @@ void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileSt
 		if (bIsCPUData)
 		{
 			BaseBufferData = BaseBuffer->GetDataVertexBuffer()->GetWeightData();
+			BaseLookupData = BaseBuffer->GetLookupVertexBuffer()->GetLookupData();
 		}
 		else
 		{
@@ -1152,9 +1186,11 @@ void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileSt
 			ReadbackData.Mutex.Lock();
 			ensure(IsDataReadbackFinished());
 			BaseBufferData = ReadbackData.ReadbackData.GetData();
+			BaseLookupData = ReadbackData.LookupReadbackData.GetData();
 		}
-		
-		if (ensure(BaseBufferData))
+
+		const bool bHasLookupData = !BaseBuffer->GetVariableBonesPerVertex() || BaseLookupData != nullptr;
+		if (ensure(BaseBufferData && bHasLookupData))
 		{
 			FSkinWeightVertexBuffer* OverrideBuffer = new FSkinWeightVertexBuffer();
 			OverrideBuffer->SetNeedsCPUAccess(BaseBuffer->GetNeedsCPUAccess());
@@ -1166,7 +1202,7 @@ void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileSt
 			{
 				UE::TWriteScopeLock Lock(ProfileBufferMapLock);
 				ProfileStackToBuffer.Add(InProfileStack, OverrideBuffer);
-				ApplyOverrideProfileStack(InProfileStack, OverrideBuffer, BaseBufferData);
+				ApplyOverrideProfileStack(InProfileStack, OverrideBuffer, BaseBufferData, BaseLookupData);
 				SetReadbackStatus(EReadbackStatus::BufferInitialized);
 			}
 
@@ -1195,16 +1231,18 @@ void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileSt
 void FSkinWeightProfilesData::ApplyOverrideProfileStack(
 	const FSkinWeightProfileStack& InProfileStack,
 	FSkinWeightVertexBuffer* OverrideBuffer,
-	const uint8* BaseBufferData
+	const uint8* BaseBufferData,
+	const uint8* BaseLookupData
 	)
 {
 	if (!BaseBufferData)
 	{
 		BaseBufferData = BaseBuffer->GetDataVertexBuffer()->GetWeightData();
+		BaseLookupData = BaseBuffer->GetLookupVertexBuffer()->GetLookupData();
 	}
 	
 	OverrideBuffer->CopyMetaData(*BaseBuffer);
-	OverrideBuffer->CopySkinWeightRawDataFromBuffer(BaseBufferData, BaseBuffer->GetNumVertices());
+	OverrideBuffer->CopySkinWeightRawDataFromBuffer(BaseBufferData, BaseLookupData, BaseBuffer->GetNumVertices());
 	
 	for (int32 LayerIndex = 0; LayerIndex < FSkinWeightProfileStack::MaxLayerCount; ++LayerIndex)
 	{
@@ -1263,6 +1301,12 @@ void FSkinWeightProfilesData::ReleaseRHIForStreaming(FRHIResourceReplaceBatcher&
 
 void FRuntimeSkinWeightProfileData::ApplyOverrides(FSkinWeightVertexBuffer* OverrideBuffer) const
 {
+	if (OverrideBuffer && OverrideBuffer->GetVariableBonesPerVertex())
+	{
+		ApplyOverridesToVariableLayout(*OverrideBuffer);
+		return;
+	}
+
 	if (OverrideBuffer)
 	{
 		uint8* TargetSkinWeightData = OverrideBuffer->GetDataVertexBuffer()->GetWeightData();
@@ -1304,6 +1348,12 @@ void FRuntimeSkinWeightProfileData::ApplyOverrides(FSkinWeightVertexBuffer* Over
 
 void FRuntimeSkinWeightProfileData::ApplyDefaultOverride(FSkinWeightVertexBuffer* Buffer) const
 {
+	if (Buffer && Buffer->GetVariableBonesPerVertex())
+	{
+		ApplyOverridesToVariableLayout(*Buffer);
+		return;
+	}
+
 	if (Buffer)
 	{
 		const int32 ExpectedNumVerts = Buffer->GetNumVertices();
@@ -1344,4 +1394,62 @@ void FRuntimeSkinWeightProfileData::ApplyDefaultOverride(FSkinWeightVertexBuffer
 			}
 		}
 	}
+}
+
+void FRuntimeSkinWeightProfileData::ApplyOverridesToVariableLayout(FSkinWeightVertexBuffer& Buffer) const
+{
+	const uint32 BoneIndexByteSize = Buffer.GetBoneIndexByteSize();
+	const uint32 BoneWeightByteSize = Buffer.GetBoneWeightByteSize();
+
+	if (!ensureMsgf(BoneWeights.IsEmpty() || BoneIDs.Num() * BoneWeightByteSize == BoneWeights.Num() * BoneIndexByteSize,
+		TEXT("Stale skin weight profile: BoneIDs packed at a different bone-index width than the runtime buffer (%u bytes). Skipping override."),
+		BoneIndexByteSize))
+	{
+		return;
+	}
+
+	// An override can change a vertex's influence count, so the weights are decoded, overridden and packed again.
+	TArray<FSkinWeightInfo> VertexWeights;
+	Buffer.GetSkinWeights(VertexWeights);
+
+	const int32 NumInfluences = FMath::Min<int32>(NumWeightsPerVertex, MAX_TOTAL_INFLUENCES);
+	for (const TPair<uint32, uint32>& VertexIndexOverridePair : VertexIndexToInfluenceOffset)
+	{
+		const int32 VertexIndex = static_cast<int32>(VertexIndexOverridePair.Key);
+		if (!VertexWeights.IsValidIndex(VertexIndex))
+		{
+			continue;
+		}
+
+		FSkinWeightInfo& Weights = VertexWeights[VertexIndex];
+		FMemory::Memzero(Weights);
+
+		const uint32 FirstInfluence = VertexIndexOverridePair.Value * NumWeightsPerVertex;
+		for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+		{
+			const uint8* BoneID = &BoneIDs[(FirstInfluence + InfluenceIndex) * BoneIndexByteSize];
+			const uint8* BoneWeight = &BoneWeights[(FirstInfluence + InfluenceIndex) * BoneWeightByteSize];
+
+			if (BoneIndexByteSize == sizeof(FBoneIndexType))
+			{
+				FMemory::Memcpy(&Weights.InfluenceBones[InfluenceIndex], BoneID, sizeof(FBoneIndexType));
+			}
+			else
+			{
+				Weights.InfluenceBones[InfluenceIndex] = *BoneID;
+			}
+
+			// 8-bit weights expand to 16 bits the same way the buffer reads them, so packing restores them exactly.
+			if (BoneWeightByteSize == sizeof(uint16))
+			{
+				FMemory::Memcpy(&Weights.InfluenceWeights[InfluenceIndex], BoneWeight, sizeof(uint16));
+			}
+			else
+			{
+				Weights.InfluenceWeights[InfluenceIndex] = static_cast<uint16>((*BoneWeight << 8) | *BoneWeight);
+			}
+		}
+	}
+
+	Buffer = VertexWeights;
 }
