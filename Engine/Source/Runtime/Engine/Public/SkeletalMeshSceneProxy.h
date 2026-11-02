@@ -280,10 +280,6 @@ protected:
 	/** Lumen cards data */
 	class FCardRepresentationData* CardRepresentationData = nullptr;
 
-#if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
-#endif
-
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 	/** The color we draw this component in if drawing debug bones */
 	TOptional<FLinearColor> DebugDrawColor;
