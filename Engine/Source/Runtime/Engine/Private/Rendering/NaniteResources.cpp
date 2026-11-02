@@ -1020,7 +1020,8 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 		MaterialSection.bHasCurves = NaniteCurvesSupported() && Resources->NumInputCurves > 0;
 		bool bHasAssemblies = NaniteAssembliesSupported() && Resources->NumAssemblyTransforms > 0;
 
-		UMaterialInterface* ShadingMaterial = nullptr;
+		UMaterialInterface* ShadingMaterial = nullptr;			// Source asset, for usage checks
+		IMaterial* ShadingRuntimeMaterial = nullptr;			// Runtime rendered asset (may differ from ShadingMaterial for MIDs)
 		if (!MaterialSection.bHidden)
 		{
 			// Get the shading material
@@ -1059,15 +1060,28 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 			{
 				ShadingMaterial = nullptr;
 			}
+
+			// If the usage checks passed, and audit returns a valid result (points to ShadingMaterial, as opposed to a fallback),
+			// set ShadingRuntimeMaterial.
+			if (ShadingMaterial)
+			{
+				IMaterial* RuntimeMaterial = ProxyDesc.GetMaterial(MaterialSection.MaterialIndex, /*bDoingNaniteMaterialAudit*/ true);
+				if (RuntimeMaterial && RuntimeMaterial->GetSourceAsset() == ShadingMaterial)
+				{
+					ShadingRuntimeMaterial = RuntimeMaterial;
+				}
+			}
 		}
 
 		if (ShadingMaterial == nullptr || ProxyDesc.UsePSOPrecacheFallbackMaterial())
 		{
 			UMaterialInterface* FallbackMaterial = (ProxyDesc.UsePSOPrecacheFallbackMaterial() && UPSOPrecacheSettingsManager::GetFallbackMaterial()) ? UPSOPrecacheSettingsManager::GetFallbackMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
 			ShadingMaterial = MaterialSection.bHidden ? GEngine->NaniteHiddenSectionMaterial.Get() : FallbackMaterial;
+			ShadingRuntimeMaterial = nullptr;
 		}
 
-		MaterialSection.ShadingMaterialProxy = ShadingMaterial->GetRenderProxy();
+		FMaterialRenderProxy* ShadingMaterialProxy = ShadingRuntimeMaterial ? ShadingRuntimeMaterial->GetRenderProxy() : nullptr;
+		MaterialSection.ShadingMaterialProxy = ShadingMaterialProxy ? ShadingMaterialProxy : ShadingMaterial->GetRenderProxy();
 		MaterialSection.bTranslucent = MaterialAudit.HasTranslucency(MaterialSection.MaterialIndex);
 	}
 
