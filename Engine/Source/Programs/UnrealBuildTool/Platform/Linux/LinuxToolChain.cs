@@ -48,6 +48,9 @@ namespace UnrealBuildTool
 
 		protected LinuxToolChainInfo LinuxInfo => (Info as LinuxToolChainInfo)!;
 
+		/// <inheritdoc/>
+		protected override int? DwarfVersion => 4;
+
 		public LinuxToolChain(UnrealArch inArchitecture, LinuxPlatformSDK inSDK, ClangToolChainOptions inOptions, ILogger inLogger)
 			: base(inOptions, inLogger)
 		{
@@ -423,23 +426,11 @@ namespace UnrealBuildTool
 			// bCreateDebugInfo is normally set for all configurations, including Shipping - this is needed to enable callstack in Shipping builds (proper resolution: UEPLAT-205, separate files with debug info)
 			if (compileEnvironment.CreateDebugInfo)
 			{
-				arguments.Add("-gdwarf-4");
-
 				if (GdbIndexSection)
 				{
 					// Generate .debug_pubnames and .debug_pubtypes sections in a format suitable for conversion into a
 					// GDB index. This option is only useful with a linker that can produce GDB index version 7.
 					arguments.Add("-ggnu-pubnames");
-				}
-
-				if (Options.HasFlag(ClangToolChainOptions.TuneDebugInfoForLLDB))
-				{
-					arguments.Add("-glldb");
-				}
-
-				if (compileEnvironment.DebugLineTablesOnly)
-				{
-					arguments.Add("-gline-tables-only");
 				}
 			}
 

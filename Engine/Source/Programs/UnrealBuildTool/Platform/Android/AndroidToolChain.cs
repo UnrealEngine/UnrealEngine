@@ -89,6 +89,9 @@ namespace UnrealBuildTool
 		private static int s_clangVersionMinor = -1;
 		private static int s_clangVersionPatch = -1;
 
+		/// <inheritdoc/>
+		protected override int? DwarfVersion => 4;
+
 		public static string GetClangVersionString()
 		{
 			return String.Format("{0}.{1}.{2}", s_clangVersionMajor, s_clangVersionMinor, s_clangVersionPatch);
@@ -576,18 +579,6 @@ namespace UnrealBuildTool
 		protected override void GetCompileArguments_Debugging(CppCompileEnvironment compileEnvironment, List<string> arguments)
 		{
 			base.GetCompileArguments_Debugging(compileEnvironment, arguments);
-
-			// debug info
-			if (compileEnvironment.CreateDebugInfo)
-			{
-				arguments.Add("-g2");
-				arguments.Add("-gdwarf-4");
-
-				if (compileEnvironment.DebugLineTablesOnly)
-				{
-					arguments.Add("-gline-tables-only");
-				}
-			}
 
 			if (!DisableStackProtector())
 			{

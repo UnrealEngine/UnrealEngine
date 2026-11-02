@@ -84,6 +84,10 @@ namespace UnrealBuildTool
 		// Platform identifier for Apple OSS headers when compiling without the real SDK
 		protected abstract string XnuPlatformDefine { get; }
 
+		/// <inheritdoc/>
+		/// <remarks>DWARF 5 places __debug_names after __debug_info in the dSYM, and dsymutil refuses to write a section that starts past 4 GB</remarks>
+		protected override int? DwarfVersion => 4;
+
 		public AppleToolChain(ReadOnlyTargetRules? target, Func<AppleToolChainSettings> inCreateSettings, ClangToolChainOptions inOptions, ILogger inLogger) : base(inOptions, inLogger)
 		{
 			Target = target;
@@ -522,23 +526,6 @@ namespace UnrealBuildTool
 			else
 			{
 				arguments.Add("-O0");
-			}
-		}
-
-		/// <inheritdoc/>
-		protected override void GetCompileArguments_Debugging(CppCompileEnvironment compileEnvironment, List<string> arguments)
-		{
-			base.GetCompileArguments_Debugging(compileEnvironment, arguments);
-
-			// Create DWARF format debug info if wanted,
-			if (compileEnvironment.CreateDebugInfo)
-			{
-				arguments.Add("-gdwarf-4");
-
-				if (compileEnvironment.DebugLineTablesOnly)
-				{
-					arguments.Add("-gline-tables-only");
-				}
 			}
 		}
 

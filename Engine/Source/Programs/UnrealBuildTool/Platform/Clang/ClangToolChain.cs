@@ -230,6 +230,11 @@ namespace UnrealBuildTool
 
 		protected bool OptimizeForDebugging => Options.HasFlag(ClangToolChainOptions.OptimizeForDebugging);
 
+		/// <summary>
+		/// DWARF version to generate debug info with, or null to use the compiler's default
+		/// </summary>
+		protected virtual int? DwarfVersion => null;
+
 		// Dummy define to work around clang compilation related to the windows maximum path length limitation
 		private const string DummyStart = "-D \"DUMMY_DEFINE";
 		private const string DummyEnd = "\"";
@@ -1041,6 +1046,11 @@ namespace UnrealBuildTool
 
 			if (compileEnvironment.CreateDebugInfo)
 			{
+				if (DwarfVersion != null)
+				{
+					arguments.Add($"-gdwarf-{DwarfVersion}");
+				}
+
 				if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
 				{
 					arguments.Add("-gz=zlib");
@@ -1055,6 +1065,14 @@ namespace UnrealBuildTool
 				{
 					arguments.Add("-gsimple-template-names");
 				}
+
+				if (Options.HasFlag(ClangToolChainOptions.TuneDebugInfoForLLDB))
+				{
+					arguments.Add("-glldb");
+				}
+
+				// Must come after the other -g options, clang takes the debug info kind from the last one
+				arguments.Add(compileEnvironment.DebugLineTablesOnly ? "-gline-tables-only" : "-g");
 			}
 		}
 
