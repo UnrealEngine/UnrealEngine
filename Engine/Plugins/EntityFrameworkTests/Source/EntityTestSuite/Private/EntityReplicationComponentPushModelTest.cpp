@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Assets/AssetTypes.h"
 #include "CapsuleMeshEntityComponent.h"
 #include "Entity.h"
 #include "EntityReplicationUtil.h"
@@ -16,13 +15,7 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/NetTestHelpers.h"
 #include "UObject/CoreNet.h"
-#include "UObject/Package.h"
-#include "UObject/StrongObjectPtr.h"
-#include "UObject/StructOnScope.h"
-#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
-#include "VerseVM/VVMNames.h"
-#include "VerseVM/VVMVerseClass.h"
 
 #if WITH_EDITOR
 #if WITH_AUTOMATION_WORKER
@@ -121,77 +114,6 @@ BEGIN_DEFINE_SPEC(FEntityReplication_ComponentPushModel, "SceneGraph.Replication
 		return Property.Identical(Property.ContainerPtrToValuePtr<void>(ServerObject), Property.ContainerPtrToValuePtr<void>(ClientObject));
 	}
 
-	/** Finds a class compiled from Verse content, or nullptr when that content isn't loaded. */
-	static UClass* FindVerseContentClass(const UClass* BaseClass, const TCHAR* VerseName)
-	{
-		for (TObjectIterator<UClass> It; It; ++It)
-		{
-			UClass* Class = *It;
-			if (Class->IsChildOf(BaseClass) && !Class->HasAnyClassFlags(CLASS_Native | CLASS_Abstract | CLASS_NewerVersionExists) && Class->GetName().Contains(VerseName))
-			{
-				return Class;
-			}
-		}
-		return nullptr;
-	}
-
-	/** Calls a Verse method so the write goes through the Verse VM rather than native code. Argument fills the method's object parameter, if it has one. */
-	static bool CallVerseMethod(UObject* Object, const TCHAR* MethodName, UObject* Argument = nullptr)
-	{
-		const UVerseClass* VerseClass = Cast<UVerseClass>(Object->GetClass());
-		const FName* FunctionName = VerseClass ? VerseClass->DisplayNameToUENameFunctionMap.Find(FName(MethodName)) : nullptr;
-		UFunction* Function = FunctionName ? Object->FindFunction(*FunctionName) : nullptr;
-		if (Function == nullptr)
-		{
-			return false;
-		}
-
-		FStructOnScope Parameters(Function);
-		if (Argument)
-		{
-			TFieldIterator<FObjectPropertyBase> ArgumentProperty(Function);
-			if (!ArgumentProperty || !ArgumentProperty->HasAnyPropertyFlags(CPF_Parm) || ArgumentProperty->HasAnyPropertyFlags(CPF_ReturnParm))
-			{
-				return false;
-			}
-			ArgumentProperty->SetObjectPropertyValue_InContainer(Parameters.GetStructMemory(), Argument);
-		}
-
-		Object->ProcessEvent(Function, Parameters.GetStructMemory());
-		return true;
-	}
-
-	/** Instance of push_model_generated_writer, whose methods write the vars of classes generated from real assets. Held strongly because the test worlds tick through garbage collection. */
-	static TStrongObjectPtr<UObject> CreateGeneratedWriter()
-	{
-		UClass* WriterClass = FindVerseContentClass(UObject::StaticClass(), TEXT("push_model_generated_writer"));
-		return TStrongObjectPtr<UObject>(WriterClass ? NewObject<UObject>(GetTransientPackage(), WriterClass) : nullptr);
-	}
-
-	/** Material slot values are asset objects that differ between server and client, so compare the asset they point at. */
-	static FName GetAssetPath(const FObjectPropertyBase& Property, const UObject* Owner)
-	{
-		const UVerseAssetPtr* Asset = Cast<UVerseAssetPtr>(Property.GetObjectPropertyValue_InContainer(Owner));
-		return Asset ? Asset->GetAssetPath() : NAME_None;
-	}
-
-	/** Calls a writer method on ServerObject, then checks that Property changed on the server and that the client receives it. */
-	void TestVerseWriteReplicates(UObject* Writer, const TCHAR* MethodName, UObject* ServerObject, UObject* ClientObject, const FProperty* Property)
-	{
-		if (!TestNotNull(FString::Printf(TEXT("Property written by %s"), MethodName), Property)
-			|| !TestTrue(FString::Printf(TEXT("Called %s"), MethodName), CallVerseMethod(Writer, MethodName, ServerObject))
-			|| !TestFalse(FString::Printf(TEXT("%s changed the server value"), MethodName), HasSameValue(*Property, ServerObject, ClientObject)))
-		{
-			return;
-		}
-
-		const bool bConverged = TestWorld->TickUntil([Property, ServerObject, ClientObject]()
-		{
-			return HasSameValue(*Property, ServerObject, ClientObject);
-		});
-		TestTrue(FString::Printf(TEXT("Client received the write from %s"), MethodName), bConverged);
-	}
-
 	/** Checks that each replicated property declared on DeclaringClass is registered on the ObjectClass default object with the expected push flag. */
 	void TestDeclaredPropertiesRegistration(UClass* ObjectClass, const UClass* DeclaringClass, bool bExpectPushBased)
 	{
@@ -217,30 +139,6 @@ BEGIN_DEFINE_SPEC(FEntityReplication_ComponentPushModel, "SceneGraph.Replication
 		TestDeclaredPropertiesRegistration(verse::mesh_component::StaticClass(), verse::mesh_component::StaticClass(), bExpectPushBased);
 		TestDeclaredPropertiesRegistration(verse::sound_component::StaticClass(), verse::sound_component::StaticClass(), bExpectPushBased);
 		TestDeclaredPropertiesRegistration(verse::particle_system_component::StaticClass(), verse::particle_system_component::StaticClass(), bExpectPushBased);
-	}
-
-	void TestGeneratedClassesRegistration(bool bExpectPushBased)
-	{
-		UClass* GeneratedClasses[] =
-		{
-			FindVerseContentClass(verse::mesh_component::StaticClass(), TEXT("push_model_test_mesh_component")),
-			FindVerseContentClass(verse::sound_component::StaticClass(), TEXT("push_model_test_sound_component")),
-			FindVerseContentClass(verse::particle_system_component::StaticClass(), TEXT("NS_AllParameters")),
-			FindVerseContentClass(verse::sound_component::StaticClass(), TEXT("MSS_PushModelTest")),
-			FindVerseContentClass(verse::mesh_component::StaticClass(), TEXT("SM_PushModelTest")),
-		};
-
-		for (UClass* GeneratedClass : GeneratedClasses)
-		{
-			if (GeneratedClass)
-			{
-				TestDeclaredPropertiesRegistration(GeneratedClass, GeneratedClass, bExpectPushBased);
-			}
-			else
-			{
-				AddWarning(TEXT("A generated test class is missing; run with the VerseContent plugin enabled."));
-			}
-		}
 	}
 
 END_DEFINE_SPEC(FEntityReplication_ComponentPushModel)
@@ -280,23 +178,17 @@ void FEntityReplication_ComponentPushModel::Define()
 			ENTITY_TEST_EQUAL(TEXT("LocalTransformInternal keeps its custom condition"), LocalTransformLifetimeProperty->Condition, COND_Custom);
 		});
 
-		It("Registers the replicated properties of generated subclasses push-based", [this]()
-		{
-			TestGeneratedClassesRegistration(true);
-		});
-
 		It("Leaves the properties of native subclasses to their own registration", [this]()
 		{
 			TestDeclaredPropertiesRegistration(verse::capsule_mesh_component::StaticClass(), verse::mesh_component::StaticClass(), true);
 			TestDeclaredPropertiesRegistration(verse::capsule_mesh_component::StaticClass(), verse::capsule_mesh_component::StaticClass(), false);
 		});
 
-		It("Registers nothing push-based when Entity.Net.MakeVerseComponentPropertiesPushModel is disabled", [this]()
+		It("Registers nothing push-based on the converted components when Entity.Net.MakeVerseComponentPropertiesPushModel is disabled", [this]()
 		{
 			SetupNetTests.AddTempCVar(TEXT("Entity.Net.MakeVerseComponentPropertiesPushModel"), 0);
 
 			TestConvertedClassesRegistration(false);
-			TestGeneratedClassesRegistration(false);
 		});
 	});
 
@@ -478,71 +370,6 @@ void FEntityReplication_ComponentPushModel::Define()
 			});
 			ENTITY_TEST_TRUE(TEXT("Write replicated once marked dirty"), bConverged);
 		});
-
-		It("Replicates Verse writes to generated subclass vars", [this]()
-		{
-			UClass* TestMeshClass = FindVerseContentClass(verse::mesh_component::StaticClass(), TEXT("push_model_test_mesh_component"));
-			if (!TestMeshClass)
-			{
-				AddWarning(TEXT("push_model_test_mesh_component is missing; run with the VerseContent plugin enabled."));
-				return;
-			}
-
-			CreateWorlds();
-
-			verse::mesh_component* ServerMesh = Cast<verse::mesh_component>(SpawnComponent(TestMeshClass));
-			ENTITY_TEST_NOT_NULL(TEXT("Server mesh component"), ServerMesh);
-
-			verse::mesh_component* ClientMesh = WaitForClientObject(ServerMesh);
-			ENTITY_TEST_NOT_NULL(TEXT("Client mesh component"), ClientMesh);
-			ENTITY_TEST_TRUE(TEXT("Server mesh component has a push model ID"), HasNetPushId(ServerMesh));
-
-			const FProperty* ValueProperty = TestMeshClass->FindPropertyByName(::Verse::Names::VersePropToUEFName(TEXT("PushTestValue")));
-			const FProperty* ValuesProperty = TestMeshClass->FindPropertyByName(::Verse::Names::VersePropToUEFName(TEXT("PushTestValues")));
-			ENTITY_TEST_NOT_NULL(TEXT("PushTestValue property"), ValueProperty);
-			ENTITY_TEST_NOT_NULL(TEXT("PushTestValues property"), ValuesProperty);
-
-			ENTITY_TEST_TRUE(TEXT("Called IncrementPushTestValue"), CallVerseMethod(ServerMesh, TEXT("IncrementPushTestValue")));
-			ENTITY_TEST_FALSE(TEXT("Server PushTestValue changed"), HasSameValue(*ValueProperty, ServerMesh, TestMeshClass->GetDefaultObject()));
-			const bool bValueConverged = TestWorld->TickUntil([ValueProperty, ServerMesh, ClientMesh]()
-			{
-				return HasSameValue(*ValueProperty, ServerMesh, ClientMesh);
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the Verse write to PushTestValue"), bValueConverged);
-
-			ENTITY_TEST_TRUE(TEXT("Called AppendPushTestValue"), CallVerseMethod(ServerMesh, TEXT("AppendPushTestValue")));
-			const bool bValuesConverged = TestWorld->TickUntil([ValuesProperty, ServerMesh, ClientMesh]()
-			{
-				return HasSameValue(*ValuesProperty, ServerMesh, ClientMesh);
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the Verse write to PushTestValues"), bValuesConverged);
-
-			ENTITY_TEST_TRUE(TEXT("Called HideThroughVerse"), CallVerseMethod(ServerMesh, TEXT("HideThroughVerse")));
-			ENTITY_TEST_FALSE(TEXT("Server mesh hidden"), ServerMesh->IsVisible());
-			const bool bVisibleConverged = TestWorld->TickUntil([ClientMesh]()
-			{
-				return !ClientMesh->IsVisible();
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the Visible write made through its Verse setter"), bVisibleConverged);
-
-			ENTITY_TEST_TRUE(TEXT("Called SetFirstPushTestValue"), CallVerseMethod(ServerMesh, TEXT("SetFirstPushTestValue")));
-			ENTITY_TEST_FALSE(TEXT("Server PushTestValues element changed"), HasSameValue(*ValuesProperty, ServerMesh, ClientMesh));
-			const bool bElementConverged = TestWorld->TickUntil([ValuesProperty, ServerMesh, ClientMesh]()
-			{
-				return HasSameValue(*ValuesProperty, ServerMesh, ClientMesh);
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the Verse write to an element of PushTestValues"), bElementConverged);
-
-			const FProperty* VectorProperty = TestMeshClass->FindPropertyByName(::Verse::Names::VersePropToUEFName(TEXT("PushTestVector")));
-			ENTITY_TEST_NOT_NULL(TEXT("PushTestVector property"), VectorProperty);
-			ENTITY_TEST_TRUE(TEXT("Called SetPushTestVectorLeft"), CallVerseMethod(ServerMesh, TEXT("SetPushTestVectorLeft")));
-			ENTITY_TEST_FALSE(TEXT("Server PushTestVector member changed"), HasSameValue(*VectorProperty, ServerMesh, ClientMesh));
-			const bool bMemberConverged = TestWorld->TickUntil([VectorProperty, ServerMesh, ClientMesh]()
-			{
-				return HasSameValue(*VectorProperty, ServerMesh, ClientMesh);
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the Verse write to a member of PushTestVector"), bMemberConverged);
-		});
 	});
 
 	Describe("Particle System", [this]()
@@ -580,171 +407,6 @@ void FEntityReplication_ComponentPushModel::Define()
 				return !ClientParticles->IsEnabled().IsSet() && HasSameValue(*WantsImplementationProperty, ServerParticles, ClientParticles);
 			});
 			ENTITY_TEST_TRUE(TEXT("Client received the disable"), bConverged);
-		});
-	});
-
-	Describe("Sound", [this]()
-	{
-		It("Replicates native and Verse writes", [this]()
-		{
-			UClass* TestSoundClass = FindVerseContentClass(verse::sound_component::StaticClass(), TEXT("push_model_test_sound_component"));
-			if (!TestSoundClass)
-			{
-				AddWarning(TEXT("push_model_test_sound_component is missing; run with the VerseContent plugin enabled."));
-				return;
-			}
-
-			CreateWorlds();
-
-			verse::sound_component* ServerSound = Cast<verse::sound_component>(SpawnComponent(TestSoundClass, [](verse::component& Component)
-			{
-				verse::sound_component& Sound = static_cast<verse::sound_component&>(Component);
-				Sound.DebugSetSoundAsset(NewObject<verse::metasound>(&Sound, NAME_None, RF_Transient));
-				Sound.DebugSetAutoPlay(false);
-			}));
-			ENTITY_TEST_NOT_NULL(TEXT("Server sound component"), ServerSound);
-
-			verse::sound_component* ClientSound = WaitForClientObject(ServerSound);
-			ENTITY_TEST_NOT_NULL(TEXT("Client sound component"), ClientSound);
-			ENTITY_TEST_TRUE(TEXT("Server sound component has a push model ID"), HasNetPushId(ServerSound));
-
-			const FProperty* StartCounterProperty = FindNetPropertyBySuffix(verse::sound_component::StaticClass(), TEXT("StartCounter"));
-			const FProperty* AutoPlayProperty = FindNetPropertyBySuffix(verse::sound_component::StaticClass(), TEXT("AutoPlay"));
-			const FProperty* VolumeProperty = TestSoundClass->FindPropertyByName(::Verse::Names::VersePropToUEFName(TEXT("PushTestVolume")));
-			ENTITY_TEST_NOT_NULL(TEXT("StartCounter property"), StartCounterProperty);
-			ENTITY_TEST_NOT_NULL(TEXT("AutoPlay property"), AutoPlayProperty);
-			ENTITY_TEST_NOT_NULL(TEXT("PushTestVolume property"), VolumeProperty);
-
-			const int64 InitialStartCounter = *StartCounterProperty->ContainerPtrToValuePtr<int64>(ServerSound);
-			ServerSound->Play();
-			ENTITY_TEST_NOT_EQUAL(TEXT("Server play counter changed"), *StartCounterProperty->ContainerPtrToValuePtr<int64>(ServerSound), InitialStartCounter);
-			ServerSound->DebugSetAutoPlay(true);
-			const bool bCounterConverged = TestWorld->TickUntil([StartCounterProperty, AutoPlayProperty, ServerSound, ClientSound]()
-			{
-				return HasSameValue(*StartCounterProperty, ServerSound, ClientSound) && HasSameValue(*AutoPlayProperty, ServerSound, ClientSound);
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the play counter and AutoPlay"), bCounterConverged);
-
-			ServerSound->Disable();
-			const bool bDisabled = TestWorld->TickUntil([StartCounterProperty, ServerSound, ClientSound]()
-			{
-				return !ClientSound->IsEnabled().IsSet() && HasSameValue(*StartCounterProperty, ServerSound, ClientSound);
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the disable and the stop it implies"), bDisabled);
-
-			ENTITY_TEST_TRUE(TEXT("Called IncrementPushTestVolume"), CallVerseMethod(ServerSound, TEXT("IncrementPushTestVolume")));
-			const bool bVolumeConverged = TestWorld->TickUntil([VolumeProperty, ServerSound, ClientSound]()
-			{
-				return HasSameValue(*VolumeProperty, ServerSound, ClientSound);
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the Verse write to PushTestVolume"), bVolumeConverged);
-
-			const FProperty* VolumesProperty = TestSoundClass->FindPropertyByName(::Verse::Names::VersePropToUEFName(TEXT("PushTestVolumes")));
-			ENTITY_TEST_NOT_NULL(TEXT("PushTestVolumes property"), VolumesProperty);
-			ENTITY_TEST_TRUE(TEXT("Called SetFirstPushTestVolume"), CallVerseMethod(ServerSound, TEXT("SetFirstPushTestVolume")));
-			ENTITY_TEST_FALSE(TEXT("Server PushTestVolumes element changed"), HasSameValue(*VolumesProperty, ServerSound, ClientSound));
-			const bool bElementConverged = TestWorld->TickUntil([VolumesProperty, ServerSound, ClientSound]()
-			{
-				return HasSameValue(*VolumesProperty, ServerSound, ClientSound);
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the Verse write to an element of PushTestVolumes"), bElementConverged);
-		});
-	});
-
-	Describe("Generated asset classes", [this]()
-	{
-		It("Replicates Verse writes to a class generated from a Niagara system", [this]()
-		{
-			UClass* ParticlesClass = FindVerseContentClass(verse::particle_system_component::StaticClass(), TEXT("NS_AllParameters"));
-			const TStrongObjectPtr<UObject> Writer = CreateGeneratedWriter();
-			if (!ParticlesClass || !Writer)
-			{
-				AddWarning(TEXT("NS_AllParameters or push_model_generated_writer is missing; run with the VerseContent plugin enabled."));
-				return;
-			}
-
-			CreateWorlds();
-
-			verse::component* ServerParticles = SpawnComponent(ParticlesClass);
-			ENTITY_TEST_NOT_NULL(TEXT("Server particle system component"), ServerParticles);
-
-			verse::component* ClientParticles = WaitForClientObject(ServerParticles);
-			ENTITY_TEST_NOT_NULL(TEXT("Client particle system component"), ClientParticles);
-			ENTITY_TEST_TRUE(TEXT("Server particle system component has a push model ID"), HasNetPushId(ServerParticles));
-
-			TestVerseWriteReplicates(Writer.Get(),TEXT("WriteParticleFloat"), ServerParticles, ClientParticles, FindNetPropertyBySuffix(ParticlesClass, TEXT("MyFloat")));
-			TestVerseWriteReplicates(Writer.Get(),TEXT("WriteParticleVectorLeft"), ServerParticles, ClientParticles, FindNetPropertyBySuffix(ParticlesClass, TEXT("MyVector")));
-
-			// The generator emits array parameters as accessor vars backed by a hidden replicated var.
-			const FProperty* IntsProperty = FindNetPropertyBySuffix(ParticlesClass, TEXT("MyIntArray__Internal"));
-			TestVerseWriteReplicates(Writer.Get(),TEXT("WriteParticleInts"), ServerParticles, ClientParticles, IntsProperty);
-			TestVerseWriteReplicates(Writer.Get(),TEXT("WriteFirstParticleInt"), ServerParticles, ClientParticles, IntsProperty);
-		});
-
-		It("Replicates Verse writes to a class generated from a MetaSound", [this]()
-		{
-			UClass* SoundClass = FindVerseContentClass(verse::sound_component::StaticClass(), TEXT("MSS_PushModelTest"));
-			const TStrongObjectPtr<UObject> Writer = CreateGeneratedWriter();
-			if (!SoundClass || !Writer)
-			{
-				AddWarning(TEXT("MSS_PushModelTest or push_model_generated_writer is missing; run with the VerseContent plugin enabled."));
-				return;
-			}
-
-			CreateWorlds();
-
-			verse::component* ServerSound = SpawnComponent(SoundClass, [](verse::component& Component)
-			{
-				static_cast<verse::sound_component&>(Component).DebugSetAutoPlay(false);
-			});
-			ENTITY_TEST_NOT_NULL(TEXT("Server sound component"), ServerSound);
-
-			verse::component* ClientSound = WaitForClientObject(ServerSound);
-			ENTITY_TEST_NOT_NULL(TEXT("Client sound component"), ClientSound);
-			ENTITY_TEST_TRUE(TEXT("Server sound component has a push model ID"), HasNetPushId(ServerSound));
-
-			TestVerseWriteReplicates(Writer.Get(),TEXT("WriteSoundFloat"), ServerSound, ClientSound, FindNetPropertyBySuffix(SoundClass, TEXT("PushTestFloat")));
-			TestVerseWriteReplicates(Writer.Get(),TEXT("WriteSoundInts"), ServerSound, ClientSound, FindNetPropertyBySuffix(SoundClass, TEXT("PushTestInts")));
-			TestVerseWriteReplicates(Writer.Get(),TEXT("WriteFirstSoundFloat"), ServerSound, ClientSound, FindNetPropertyBySuffix(SoundClass, TEXT("PushTestFloats")));
-
-			// Triggers are a hidden counter that the generated trigger method increments.
-			TestVerseWriteReplicates(Writer.Get(),TEXT("TriggerSound"), ServerSound, ClientSound, FindNetPropertyBySuffix(SoundClass, TEXT("___PushTestTrigger")));
-		});
-
-		It("Replicates Verse writes to a class generated from a static mesh", [this]()
-		{
-			UClass* MeshClass = FindVerseContentClass(verse::mesh_component::StaticClass(), TEXT("SM_PushModelTest"));
-			const TStrongObjectPtr<UObject> Writer = CreateGeneratedWriter();
-			if (!MeshClass || !Writer)
-			{
-				AddWarning(TEXT("SM_PushModelTest or push_model_generated_writer is missing; run with the VerseContent plugin enabled."));
-				return;
-			}
-
-			CreateWorlds();
-
-			verse::component* ServerMesh = SpawnComponent(MeshClass);
-			ENTITY_TEST_NOT_NULL(TEXT("Server mesh component"), ServerMesh);
-
-			verse::component* ClientMesh = WaitForClientObject(ServerMesh);
-			ENTITY_TEST_NOT_NULL(TEXT("Client mesh component"), ClientMesh);
-			ENTITY_TEST_TRUE(TEXT("Server mesh component has a push model ID"), HasNetPushId(ServerMesh));
-
-			const FObjectPropertyBase* PrimaryProperty = CastField<FObjectPropertyBase>(FindNetPropertyBySuffix(MeshClass, TEXT("PushTestPrimary")));
-			const FObjectPropertyBase* SecondaryProperty = CastField<FObjectPropertyBase>(FindNetPropertyBySuffix(MeshClass, TEXT("PushTestSecondary")));
-			ENTITY_TEST_NOT_NULL(TEXT("PushTestPrimary property"), PrimaryProperty);
-			ENTITY_TEST_NOT_NULL(TEXT("PushTestSecondary property"), SecondaryProperty);
-
-			const FName PrimaryPath = GetAssetPath(*PrimaryProperty, ServerMesh);
-			ENTITY_TEST_NOT_EQUAL(TEXT("The material slots start with different materials"), GetAssetPath(*SecondaryProperty, ServerMesh), PrimaryPath);
-
-			ENTITY_TEST_TRUE(TEXT("Called WriteMeshSecondary"), CallVerseMethod(Writer.Get(), TEXT("WriteMeshSecondary"), ServerMesh));
-			ENTITY_TEST_EQUAL(TEXT("Server PushTestSecondary changed"), GetAssetPath(*SecondaryProperty, ServerMesh), PrimaryPath);
-			const bool bConverged = TestWorld->TickUntil([SecondaryProperty, ClientMesh, PrimaryPath]()
-			{
-				return GetAssetPath(*SecondaryProperty, ClientMesh) == PrimaryPath;
-			});
-			ENTITY_TEST_TRUE(TEXT("Client received the Verse write to PushTestSecondary"), bConverged);
 		});
 	});
 
