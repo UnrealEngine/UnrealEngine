@@ -77,6 +77,13 @@ namespace verse {
 
 	static TMap<FName, mesh_component::FImplementationFactory> GMeshEntityComponentImplementationsMap;
 	FDelegateHandle mesh_component::OnScalabilityChangedHandle;
+	static mesh_component::FMaterialSlotClassResolver GMaterialSlotClassResolver;
+
+	void mesh_component::SetMaterialSlotClassResolver(FMaterialSlotClassResolver InResolver)
+	{
+		checkf(!GMaterialSlotClassResolver.IsBound() || !InResolver.IsBound(), TEXT("The material slot class resolver is already bound; clear it before binding another owner"));
+		GMaterialSlotClassResolver = MoveTemp(InResolver);
+	}
 
 	template<typename TFunc>
 	static void ForEachMaterialProperty(verse::mesh_component* InComponent, TFunc&& Visitor)
@@ -799,6 +806,26 @@ namespace verse {
 		UE::Net::EntityReplicationUtil::MarkPropertyDirty(*this, &bWantsImplementation);
 	}
 
+	void mesh_component::RelinkMaterialReplication(material* OldMaterial, material* NewMaterial)
+	{
+		if (IsSimulating() && UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
+		{
+			replication_component* RepComp = Entity->GetOrCreateComponentByType<replication_component>();
+			if (RepComp && RepComp->IsReplicationEnabled())
+			{
+				if (OldMaterial)
+				{
+					OldMaterial->RemoveReplicationLink(Entity);
+				}
+
+				if (NewMaterial)
+				{
+					NewMaterial->CreateReplicationLink(Entity);
+				}
+			}
+		}
+	}
+
 	void mesh_component::SetMaterial(const TObjectPtr<material>& InMaterial, int32 Index)
 	{
 		if (!IsValid(InMaterial) || !Materials.IsValidIndex(Index))
@@ -833,22 +860,7 @@ namespace verse {
 			);
 		}
 
-		if (IsSimulating() && UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
-		{
-			replication_component* RepComp = Entity->GetOrCreateComponentByType<replication_component>();
-			if (RepComp && RepComp->IsReplicationEnabled())
-			{
-				if (OldMaterial)
-				{
-					OldMaterial->RemoveReplicationLink(Entity);
-				}
-
-				if (InMaterial)
-				{
-					InMaterial->CreateReplicationLink(Entity);
-				}
-			}
-		}
+		RelinkMaterialReplication(OldMaterial, InMaterial);
 
 		OnMaterialsChanging();
 		Materials[Index] = InMaterial;
@@ -1408,8 +1420,9 @@ namespace verse {
 			NewMaterials = Materials;
 			NewMaterials.SetNum(Impl->GetNumMaterials());
 
+			const bool bResolveSlotClasses = !IsTemplate() && GMaterialSlotClassResolver.IsBound();
 			ForEachMaterialProperty(this,
-				[this, &NewMaterials](const FObjectProperty* MaterialProperty)
+				[this, &NewMaterials, bResolveSlotClasses](const FObjectProperty* MaterialProperty)
 				{
 					if (MaterialProperty == nullptr || !Impl)
 					{
@@ -1417,10 +1430,25 @@ namespace verse {
 					}
 
 					const int32 SlotIndex = Impl->GetMaterialSlotIndex(Verse::Names::UEPropToVerseFName(MaterialProperty->GetFName()));
-					if (NewMaterials.IsValidIndex(SlotIndex))
+					if (!NewMaterials.IsValidIndex(SlotIndex))
 					{
-						NewMaterials[SlotIndex] = Cast<material>(MaterialProperty->GetObjectPropertyValue_InContainer(this));
+						return;
 					}
+
+					material* Slot = Cast<material>(MaterialProperty->GetObjectPropertyValue_InContainer(this));
+					if (Slot && bResolveSlotClasses)
+					{
+						if (UClass* NewClass = GMaterialSlotClassResolver.Execute(Slot); NewClass && NewClass != Slot->GetClass())
+						{
+							material* Replacement = NewObject<material>(this, NewClass, MakeUniqueObjectName(this, NewClass, TEXT("ResolvedMaterial")));
+							Replacement->SetAssetPath(Slot->GetSoftObjectPtr().ToString());
+							RelinkMaterialReplication(Slot, Replacement);
+							MaterialProperty->SetObjectPropertyValue_InContainer(this, Replacement);
+							MARK_PROPERTY_DIRTY(this, MaterialProperty);
+							Slot = Replacement;
+						}
+					}
+					NewMaterials[SlotIndex] = Slot;
 				}
 			);
 		}

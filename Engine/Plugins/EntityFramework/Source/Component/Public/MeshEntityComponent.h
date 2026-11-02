@@ -223,6 +223,10 @@ namespace verse {
 
 		UE_API void SetWantsImplementation(bool bWants);
 
+		/** Given a slot's wrapper, the class a replacement should be instantiated with, or null to keep it. Bound by one owner at a time: pass an unbound delegate to clear. */
+		using FMaterialSlotClassResolver = TDelegate<UClass*(TNotNull<material*>)>;
+		UE_API static void SetMaterialSlotClassResolver(FMaterialSlotClassResolver InResolver);
+
 		DECLARE_MULTICAST_DELEGATE_OneParam(FMeshEntityComponentEvent, mesh_component&)
 		FMeshEntityComponentEvent& GetOnMaterialChangedDelegate() const
 		{
@@ -504,6 +508,9 @@ namespace verse {
 		// Shared by the Collidable/Queryable/CanAffectNavigation setters and their OnRep handlers, so a replicated
 		// change on a client re-gates the bodies an implementation owns the same way a local change does.
 		void NotifyCollisionSettingsChanged();
+
+		// Moves the root object replication link of a slot from one wrapper to another while simulating on the server
+		void RelinkMaterialReplication(material* OldMaterial, material* NewMaterial);
 
 		void RefreshMaterialCache();
 		bool HasMeshParts();
