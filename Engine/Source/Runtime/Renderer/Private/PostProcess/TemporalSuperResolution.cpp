@@ -1123,6 +1123,11 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 			Parameters,
 			PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>(),
 			OutEnvironment);
+
+		if (PermutationVector.Get<FOutlineDim>())
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+		}
 	}
 
 	static EShaderCompileJobPriority GetOverrideJobPriority()
