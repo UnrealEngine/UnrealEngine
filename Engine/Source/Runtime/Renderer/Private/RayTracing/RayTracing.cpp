@@ -2302,20 +2302,25 @@ namespace RayTracing
 
 	void WaitForDynamicBindings(FGatherInstancesTaskData& TaskData)
 	{
+		// Wait for AddDynamicInstancesToRayTracingScene to complete since populates AddDynamicRayTracingMeshBatchTaskList
+		// and it also allocates dynamic ranges in the SBT (increasing MaxNumDynamicGeometrySegments).
+		TaskData.AddDynamicInstancesTask.Wait();
+
 		for (FViewInfo* View : TaskData.Views)
 		{
 			UE::Tasks::Wait(View->AddDynamicRayTracingMeshBatchTaskList);
 			View->AddDynamicRayTracingMeshBatchTaskList.Empty();
 		}
-
-		// Wait for AddDynamicInstancesToRayTracingScene to complete since
-		// it also allocates dynamic ranges in the SBT (increasing MaxNumDynamicGeometrySegments).
-		TaskData.AddDynamicInstancesTask.Wait();
 	}
 
 	bool FinishGatherVisibleShaderBindings(FGatherInstancesTaskData& TaskData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_FinishGatherVisibleShaderBindings);
+
+		for (FViewInfo* View : TaskData.Views)
+		{
+			checkf(View->AddDynamicRayTracingMeshBatchTaskList.IsEmpty(), TEXT("WaitForDynamicBindings(...) must been called before FinishGatherVisibleShaderBindings(...)."));
+		}
 
 		TaskData.VisibleRayTracingShaderBindingsFinalizeTask.Wait();
 
