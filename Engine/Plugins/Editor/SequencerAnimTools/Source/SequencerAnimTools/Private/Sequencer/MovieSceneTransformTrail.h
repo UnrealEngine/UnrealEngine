@@ -267,6 +267,9 @@ public:
 	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
 	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap);
 
+	/** Sockets have no keys: INDEX_NONE keeps the key tool off the owner's track channels. */
+	virtual int32 GetChannelOffset() const override { return INDEX_NONE; }
+
 
 private:
 	// Begin FMovieSceneTransformTrail interface
