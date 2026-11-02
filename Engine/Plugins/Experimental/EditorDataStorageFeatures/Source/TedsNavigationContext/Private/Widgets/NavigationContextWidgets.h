@@ -8,8 +8,10 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Layout/Children.h"
+#include "Widgets/NavigationBar.h"
 #include "Widgets/NavigationBarStyle.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SlidingPanelArea.h"
 #include "Widgets/SPanel.h"
 
 #include "NavigationContextWidgets.generated.h"
@@ -37,6 +39,7 @@ protected:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments
 	) override;
 };
+
 
 
 /**
@@ -109,40 +112,51 @@ private:
 	RowHandle ContextRow = InvalidRowHandle;
 };
 
-class SNavigationBar : public SCompoundWidget
+/**
+ * Header of a navigation content panel. Shows the path of the panel's target row, running vertically.
+ */
+class SNavigationPanelHeader : public SCompoundWidget
 {
 public:
-
-	SLATE_BEGIN_ARGS(SNavigationBar)
-		: _DataStorage(nullptr)
-		, _Row(InvalidRowHandle)
+	SLATE_BEGIN_ARGS(SNavigationPanelHeader)
+		: _TargetRow(InvalidRowHandle)
 		, _Style(nullptr)
 	{}
-		SLATE_ARGUMENT(ICoreProvider*, DataStorage)
-		SLATE_ARGUMENT(RowHandle, Row)
+		SLATE_ARGUMENT(RowHandle, TargetRow)
+		/** The directory portion of the path, shown before the name. */
+		SLATE_ARGUMENT(FText, Directory)
+		/** The final segment of the path. */
+		SLATE_ARGUMENT(FText, Name)
+		/** Colors the directory and name to match the breadcrumbs. */
 		SLATE_STYLE_ARGUMENT(FNavigationBarStyle, Style)
-
+		/** Whether the panel currently fills the area. Drives the full width toggle's checked state and tooltip. */
+		SLATE_ATTRIBUTE(bool, IsFull)
+		/** Called when the full width toggle is clicked. */
+		SLATE_EVENT(FSimpleDelegate, OnToggleFull)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 
+	RowHandle GetTargetRow() const
+	{
+		return TargetRow;
+	}
+
+	void SetIsCurrent(bool bInIsCurrent);
+
 private:
+	const FNavigationBreadcrumbStyle& GetCrumbStyle() const;
+	FSlateColor GetDirectoryColor() const;
+	FSlateColor GetNameColor() const;
 
-	bool CanGoBack() const;
-	bool CanGoForward() const;
-	FReply OnGoBack();
-	FReply OnGoForward();
-
-	void OnSelectedBreadcrumbChanged(const TSharedPtr<SBreadcrumb>& InBreadcrumb);
-
-	ICoreProvider* DataStorage = nullptr;
-	RowHandle ContextRow = InvalidRowHandle;
-	
+	RowHandle TargetRow = InvalidRowHandle;
 	const FNavigationBarStyle* Style = nullptr;
-
-	TSharedPtr<SScrollBox> BreadcrumbScrollBox;
+	bool bIsCurrent = false;
 };
 
+/**
+ * Displays the widgets for the targets displayed by the sub-scope.
+ */
 class SNavigationContent : public SCompoundWidget
 {
 public:
@@ -163,8 +177,23 @@ public:
 	void Construct(const FArguments& InArgs);
 	
 private:
+	using SContentPanelArea = SSlidingPanelArea<SNavigationPanelHeader, SWidget>;
+
 	void OnChanged(RowHandle Handle);
-	TSharedRef<SWidget> GetContentForCurrentScope();
+	void OnPanelActivated(int32 PanelIndex);
+
+	/**
+	 * Matches the panels to the shown targets of the current view scope, then reveals the current target. The previous
+	 * view scope helps decide which side new panels come in from.
+	 */
+	void UpdatePanels(RowHandle PreviousViewScopeRow);
+	TSharedRef<SNavigationPanelHeader> MakeHeader(RowHandle TargetRow);
+	TSharedRef<SWidget> GetContentForTarget(RowHandle TargetRow);
+
+	/** @return the index of the panel showing the target, or INDEX_NONE. */
+	int32 FindPanelForTarget(RowHandle TargetRow) const;
+	bool IsPanelFull(RowHandle TargetRow) const;
+	void TogglePanelFull(RowHandle TargetRow);
 
 	ICoreProvider* DataStorage = nullptr;
 	IUiProvider* DataStorageUi = nullptr;
@@ -172,8 +201,21 @@ private:
 	
 	RowHandle CurrentViewScopeRow = InvalidRowHandle;
 	
+	struct FViewWidget
+	{
+		RowHandle TargetRow = InvalidRowHandle;
+		/** The TEDS row of the widget, removed along with it. */
+		RowHandle WidgetRow = InvalidRowHandle;
+		TSharedPtr<SWidget> Widget;
+	};
+
+	/** Drops the widgets of targets this context no longer views. @see FNavigationController::CloseTarget */
+	void PruneViewWidgets();
+
 	/** Generated widgets keyed from view rows */
-	TMap<RowHandle, TSharedPtr<SWidget>> ViewWidgets;
+	TMap<RowHandle, FViewWidget> ViewWidgets;
+
+	TSharedPtr<SContentPanelArea> PanelArea;
 };
 
 }

@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
+#include "Misc/Attribute.h"
 #include "Misc/Optional.h"
 // Both are needed by SLATE_STYLE_ARGUMENT, which calls into them from within a template.
 #include "Styling/ISlateStyle.h"
@@ -30,11 +31,11 @@ struct FSlidingPanelAreaSettings
 	/** Whether the header is shown when the area holds a single panel. When hidden, the content fills the whole panel. */
 	bool bSinglePanelShowsHeader = false;
 
-	/** Width given to panels the user hasn't resized, when there is room for it. */
-	float PreferredPanelWidth = 800.0f;
+	/** Width given to panels the user hasn't resized, when there is room for it. Panels ease to it when it changes. */
+	TAttribute<float> PreferredPanelWidth = 800.0f;
 
-	/** Smallest width a user can resize a panel to. */
-	float MinPanelWidth = 400.0f;
+	/** Smallest width a user can resize a panel to. When it grows, resized panels left narrower than it ease out to it. */
+	TAttribute<float> MinPanelWidth = 400.0f;
 
 	/**
 	 * Width of the resize zone along the left edge of each header (except the first). When the panel covers its left
@@ -75,6 +76,9 @@ public:
 	 */
 	UE_API void RevealPanel(int32 PanelIndex);
 	UE_API void RevealPanel(const TSharedRef<SWidget>& WidgetInPanel);	
+
+	/** Jumps straight to the layout on the next tick, including any pending reveal, instead of animating to it. */
+	UE_API void SkipNextAnimation();
 
 	/** @return the index of the most recently revealed panel, or INDEX_NONE. */
 	UE_API int32 GetRevealedPanelIndex() const;
@@ -252,6 +256,8 @@ private:
 	{
 		FPanelSizing TargetSizing;
 		float TargetSizingAreaWidth = 0.0f;
+		float TargetSizingMinPanelWidth = 0.0f;
+		float TargetSizingPreferredPanelWidth = 0.0f;
 		uint32 TargetSizingPanelsVersion = 0;
 		bool bIsTargetSizingValid = false;
 
@@ -271,6 +277,11 @@ private:
 	 * final widths. The returned sizing is only valid until the next layout query.
 	 */
 	const FPanelSizing& GetTargetSizing(float AreaWidth) const;
+
+	/** The current minimum panel width, never narrower than a header. */
+	float GetMinPanelWidth() const;
+	/** The current preferred panel width, never narrower than the minimum. */
+	float GetPreferredPanelWidth() const;
 	/** Sizing as currently shown. The returned sizing is only valid until the next layout query. */
 	const FPanelSizing& GetPanelSizing(float AreaWidth) const;
 	/** The returned placements are only valid until the next layout query. */
@@ -333,6 +344,9 @@ private:
 	TOptional<double> LastMotionUpdateTime;
 	/** The panel list version as of the last motion update. */
 	uint32 LastPanelListVersion = 0;
+	/** The minimum and preferred panel widths as of the last motion update. Unset until the first one. */
+	TOptional<float> LastMinPanelWidth;
+	TOptional<float> LastPreferredPanelWidth;
 	
 	/**
 	 * True while panels are easing to new widths.
@@ -342,6 +356,8 @@ private:
 	TOptional<uint32> RevealedPanelId;
 	/** Set when the scroll target for the revealed panel still has to be worked out on the next tick. */
 	bool bIsRevealPending = false;
+	/** Set when the next tick should jump to the layout rather than animate. @see SkipNextAnimation */
+	bool bIsSnapPending = false;
 
 	FResizeZoneHit HoveredZone;
 	TOptional<FResizeDrag> ActiveDrag;
@@ -385,8 +401,8 @@ public:
 		/** Whether the header is shown when the area holds a single panel. */
 		SLATE_ARGUMENT(bool, SinglePanelShowsHeader)
 
-		SLATE_ARGUMENT(float, PreferredPanelWidth)
-		SLATE_ARGUMENT(float, MinPanelWidth)
+		SLATE_ATTRIBUTE(float, PreferredPanelWidth)
+		SLATE_ATTRIBUTE(float, MinPanelWidth)
 		SLATE_ARGUMENT(float, ResizeZoneWidth)
 		SLATE_STYLE_ARGUMENT(FSlidingPanelAreaStyle, Style)
 

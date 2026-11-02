@@ -12,7 +12,7 @@
 #include "NavigationBarStyle.generated.h"
 
 USTRUCT(BlueprintType)
-struct FNavigationBreadcrumbStyle
+struct TEDSNAVIGATIONCONTEXT_API FNavigationBreadcrumbStyle
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -131,7 +131,7 @@ struct FNavigationBreadcrumbStyle
  * Represents the appearance of an SNavigationBar and the SBreadcrumb widgets it lays out.
  */
 USTRUCT(BlueprintType)
-struct FNavigationBarStyle : public FSlateWidgetStyle
+struct TEDSNAVIGATIONCONTEXT_API FNavigationBarStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -160,6 +160,11 @@ struct FNavigationBarStyle : public FSlateWidgetStyle
 	FSlateBrush ForwardHistoryBrush;
 	FNavigationBarStyle& SetForwardHistoryBrush(const FSlateBrush& InBrush) { ForwardHistoryBrush = InBrush; return *this; }
 
+	/** The size every icon in the bar is drawn at, whatever the size of its brush. Includes anything put in its side slots that asks for it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FVector2D IconSize;
+	FNavigationBarStyle& SetIconSize(const FVector2D& InIconSize) { IconSize = InIconSize; return *this; }
+
 	/** The style of the buttons that navigate backward and forward through history. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FButtonStyle HistoryButtonStyle;
@@ -169,6 +174,16 @@ struct FNavigationBarStyle : public FSlateWidgetStyle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateBrush NavigationJumpBrush;
 	FNavigationBarStyle& SetNavigationJumpBrush(const FSlateBrush& InBrush) { NavigationJumpBrush = InBrush; return *this; }
+
+	/** The color of the underline beneath the crumbs in each of the current view scope's sub-scopes. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FSlateColor SubScopeColor;
+	FNavigationBarStyle& SetSubScopeColor(const FSlateColor& InColor) { SubScopeColor = InColor; return *this; }
+
+	/** The color of the underline beneath the crumbs in the sub-scope the selected crumb is in. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FSlateColor ActiveSubScopeColor;
+	FNavigationBarStyle& SetActiveSubScopeColor(const FSlateColor& InColor) { ActiveSubScopeColor = InColor; return *this; }
 
 	/** The default style of a crumb. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -203,6 +218,8 @@ struct FNavigationBarStyle : public FSlateWidgetStyle
 		ForwardHistoryBrush.UnlinkColors();
 		HistoryButtonStyle.UnlinkColors();
 		NavigationJumpBrush.UnlinkColors();
+		SubScopeColor.Unlink();
+		ActiveSubScopeColor.Unlink();
 
 		NormalCrumb.UnlinkColors();
 		SelectedCrumb.UnlinkColors();

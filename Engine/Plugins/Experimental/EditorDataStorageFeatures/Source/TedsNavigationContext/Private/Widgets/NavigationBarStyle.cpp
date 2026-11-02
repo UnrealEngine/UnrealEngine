@@ -33,6 +33,10 @@ const FName FNavigationBarStyle::TypeName(TEXT("FNavigationBarStyle"));
 
 FNavigationBarStyle::FNavigationBarStyle()
 	: BackgroundBrush(FSlateColorBrush(FStyleColors::Background))
+	, IconSize(16.0f, 16.0f)
+	// Inactive sub-scopes are the same color as the background of a selected crumb. The active one stands out from them.
+	, SubScopeColor(FStyleColors::Secondary)
+	, ActiveSubScopeColor(FStyleColors::Hover)
 {
 	SelectedCrumb
 		.SetNormalBrush(FSlateRoundedBoxBrush(FStyleColors::Secondary, 2.0f, FStyleColors::Secondary, 2.0f))

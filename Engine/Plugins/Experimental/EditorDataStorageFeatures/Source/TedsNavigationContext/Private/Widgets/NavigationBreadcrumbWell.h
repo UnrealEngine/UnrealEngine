@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "NavigationBarStyle.h"
+#include "Widgets/NavigationBarStyle.h"
+#include "TedsNavigationContextColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Widgets/SPanel.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -51,6 +52,10 @@ public:
 	virtual FChildren* GetChildren() override;
 	// End of SPanel interface
 
+	// SWidget interface
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	// End of SWidget interface
+
 private:
 
 	void OnChanged(RowHandle ChangedHandle);
@@ -61,6 +66,12 @@ private:
 	RowHandle CurrentViewScopeRow = InvalidRowHandle;
 
 	TSlotlessChildren<SBreadcrumb> Breadcrumbs;
+
+	/** Inclusive ranges of breadcrumbs in the current view scope's sub-scopes, in order. */
+	TArray<FNavigationSubScopeItem> SubScopes;
+
+	/** The index in SubScopes of the sub-scope the selected breadcrumb is in, or INDEX_NONE when there is none. */
+	int32 ActiveSubScope = INDEX_NONE;
 
 	const FNavigationBarStyle* Style = nullptr;
 

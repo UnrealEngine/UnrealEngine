@@ -47,6 +47,11 @@ void UTedsNavigationContextFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 
 	Super::RegisterQueries(DataStorage);
 
+	NavigationContextQuery = DataStorage.RegisterQuery(
+		Select()
+			.ReadOnly<FNavigationHistoryColumn>()
+		.Compile());
+
 	// Walking a view scope chain means reading link columns on rows other than the one a callback is
 	// iterating, which is only possible through a subquery.
 	const QueryHandle ViewScopeLinkQuery = DataStorage.RegisterQuery(

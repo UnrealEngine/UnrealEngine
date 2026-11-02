@@ -8,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
+#include "HAL/IConsoleManager.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/Guid.h"
 #include "Templates/UniquePtr.h"
@@ -31,6 +32,25 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 		TArray<RowHandle> TargetRows;
 
+		/** Navigation contexts made by a test on top of ContextRow. */
+		TArray<RowHandle> ExtraContextRows;
+
+		/** Gives ContextRow a config column and lets the test fill it in. */
+		void SetConfig(TFunctionRef<void(FNavigationContextConfigColumn&)> Configure)
+		{
+			FNavigationContextConfigColumn Config;
+			Configure(Config);
+			DataStorage->AddColumn(ContextRow, MoveTemp(Config));
+		}
+
+		/** Adds another navigation context, removed after the test. */
+		RowHandle AddContext()
+		{
+			const RowHandle Row = DataStorage->AddRow(DataStorage->FindTable(NavigationContextTableName));
+			ExtraContextRows.Add(Row);
+			return Row;
+		}
+
 		/** Frames a latent test waits for deferred work to land before giving up. */
 		static constexpr int32 MaxFramesToWait = 10;
 
@@ -42,6 +62,44 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 		 * path space to keep one test's targets from being handed to the next one.
 		 */
 		FGuid RunId;
+
+		static constexpr const TCHAR* DefaultScopeBehaviorCVarName = TEXT("TEDS.NavigationContext.DefaultScopeBehavior");
+		static constexpr const TCHAR* InternalScopeBehaviorCVarName = TEXT("TEDS.NavigationContext.InternalScopeBehavior");
+		static constexpr const TCHAR* ExternalScopeBehaviorCVarName = TEXT("TEDS.NavigationContext.ExternalScopeBehavior");
+		static constexpr const TCHAR* BreadcrumbScopeBehaviorCVarName = TEXT("TEDS.NavigationContext.BreadcrumbScopeBehavior");
+
+		/** The values the scope behavior console variables take. */
+		static constexpr int32 CVarUnset = 0;
+		static constexpr int32 CVarAppend = 1;
+		static constexpr int32 CVarReplace = 2;
+
+		/** The scope behavior console variables' values before the test pinned them, restored afterwards. */
+		TMap<FString, int32> SavedScopeBehaviorCVars;
+
+		/** Set with console priority so it wins over whatever the editor session has set. */
+		static void SetCVar(const TCHAR* Name, int32 Value)
+		{
+			if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name))
+			{
+				CVar->Set(Value, ECVF_SetByConsole);
+			}
+		}
+
+		static void SetDefaultScopeBehavior(int32 Value)
+		{
+			SetCVar(DefaultScopeBehaviorCVarName, Value);
+		}
+
+		/** Records the console variable's value for restoring after the test, then pins it. */
+		void PinCVar(const TCHAR* Name, int32 Value)
+		{
+			if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name))
+			{
+				SavedScopeBehaviorCVars.Add(Name, CVar->GetInt());
+				CVar->Set(Value, ECVF_SetByConsole);
+			}
+		}
+
 
 		FString MakePath(const TCHAR* Name) const
 		{
@@ -115,6 +173,41 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 			}
 		}
 
+		static FNavigationSubScopeItem Range(int32 Start, int32 End)
+		{
+			return FNavigationSubScopeItem{ .Start = Start, .End = End };
+		}
+
+		void TestSubScopes(const TCHAR* What, RowHandle ViewScopeRow, TConstArrayView<FNavigationSubScopeItem> Expected)
+		{
+			const FNavigationSubScopeColumn* SubScopes = DataStorage->GetColumn<FNavigationSubScopeColumn>(ViewScopeRow);
+			if (Expected.IsEmpty())
+			{
+				TestNull(*FString::Printf(TEXT("%s: sub-scope column"), What), SubScopes);
+			}
+			else if (TestNotNull(*FString::Printf(TEXT("%s: sub-scope column"), What), SubScopes)
+				&& TestEqual(*FString::Printf(TEXT("%s: number of sub-scopes"), What), SubScopes->Items.Num(), Expected.Num()))
+			{
+				for (int32 Index = 0; Index < Expected.Num(); ++Index)
+				{
+					TestEqual(*FString::Printf(TEXT("%s: start of sub-scope %i"), What, Index), SubScopes->Items[Index].Start, Expected[Index].Start);
+					TestEqual(*FString::Printf(TEXT("%s: end of sub-scope %i"), What, Index), SubScopes->Items[Index].End, Expected[Index].End);
+				}
+			}
+		}
+
+		/** Navigates through four new targets, leaving the last one current. Returns them in order. */
+		TArray<RowHandle> NavigateToFourTargets()
+		{
+			TArray<RowHandle> Result;
+			for (const TCHAR* Name : { TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D") })
+			{
+				Result.Add(AddTarget(Name));
+				Controller->NavigateTo({ .TargetRow = Result.Last() });
+			}
+			return Result;
+		}
+
 	END_DEFINE_SPEC(FNavigationControllerSpec)
 
 	void FNavigationControllerSpec::Define()
@@ -122,6 +215,13 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 		BeforeEach([this]
 		{
 			RunId = FGuid::NewGuid();
+
+			// Tests assume the shipping default unless they say otherwise: keep the scope, and select or add targets within it.
+			// Pinned so whatever the editor session has set can't change the results.
+			PinCVar(DefaultScopeBehaviorCVarName, CVarAppend);
+			PinCVar(InternalScopeBehaviorCVarName, CVarUnset);
+			PinCVar(ExternalScopeBehaviorCVarName, CVarUnset);
+			PinCVar(BreadcrumbScopeBehaviorCVarName, CVarUnset);
 
 			DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			if (!TestNotNull(TEXT("Editor data storage"), DataStorage))
@@ -155,12 +255,26 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 
 			Controller.Reset();
 
+			for (const TPair<FString, int32>& Saved : SavedScopeBehaviorCVars)
+			{
+				SetCVar(*Saved.Key, Saved.Value);
+			}
+			SavedScopeBehaviorCVars.Reset();
+
 			if (DataStorage)
 			{
 				// Removing the history row takes the view scopes and view relationships it owns with it.
 				if (DataStorage->IsRowAvailable(ContextRow))
 				{
 					DataStorage->RemoveRow(ContextRow);
+				}
+
+				for (RowHandle Row : ExtraContextRows)
+				{
+					if (DataStorage->IsRowAvailable(Row))
+					{
+						DataStorage->RemoveRow(Row);
+					}
 				}
 
 				for (RowHandle Row : TargetRows)
@@ -170,6 +284,7 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 			}
 
 			TargetRows.Reset();
+			ExtraContextRows.Reset();
 			ContextRow = InvalidRowHandle;
 			TargetTable = InvalidTableHandle;
 			DataStorage = nullptr;
@@ -405,6 +520,772 @@ namespace UE::Editor::DataStorage::NavigationContext::Tests
 				TestEqual(TEXT("Returned view scope"),
 					Controller->NavigateTo({ .TargetPath = MakePath(TEXT("NothingLivesHere")) }), InvalidRowHandle);
 				TestEqual(TEXT("History length"), GetHistoryLength(), 0);
+			});
+		});
+
+		Describe("Scope behavior", [this]
+		{
+			It("Appends when every console variable is unset", [this]
+			{
+				SetDefaultScopeBehavior(CVarUnset);
+				TestTrue(TEXT("Default"), GetDefaultScopeBehavior() == EScopeBehavior::Append);
+				TestTrue(TEXT("Internal"), GetInternalScopeBehavior() == EScopeBehavior::Append);
+				TestTrue(TEXT("External"), GetExternalScopeBehavior() == EScopeBehavior::Append);
+				TestFalse(TEXT("Breadcrumb is set"), GetBreadcrumbScopeBehavior().IsSet());
+
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("View scope"), Controller->NavigateTo({ .TargetRow = B }), { A, B });
+			});
+
+			It("Falls back to the default for the internal and external behaviors", [this]
+			{
+				TestTrue(TEXT("Internal follows Append"), GetInternalScopeBehavior() == EScopeBehavior::Append);
+				TestTrue(TEXT("External follows Append"), GetExternalScopeBehavior() == EScopeBehavior::Append);
+
+				SetDefaultScopeBehavior(CVarReplace);
+				TestTrue(TEXT("Internal follows Replace"), GetInternalScopeBehavior() == EScopeBehavior::Replace);
+				TestTrue(TEXT("External follows Replace"), GetExternalScopeBehavior() == EScopeBehavior::Replace);
+			});
+
+			It("Prefers the internal and external behaviors over the default", [this]
+			{
+				SetDefaultScopeBehavior(CVarReplace);
+				SetCVar(InternalScopeBehaviorCVarName, CVarAppend);
+				SetCVar(ExternalScopeBehaviorCVarName, CVarAppend);
+
+				TestTrue(TEXT("Internal"), GetInternalScopeBehavior() == EScopeBehavior::Append);
+				TestTrue(TEXT("External"), GetExternalScopeBehavior() == EScopeBehavior::Append);
+			});
+
+			It("Replaces the scope with just the target when asked to", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				const RowHandle C = AddTarget(TEXT("C"));
+
+				Controller->NavigateTo({ .TargetRow = A });
+				const RowHandle Previous = Controller->NavigateTo({ .TargetRow = B });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = C,
+					.ScopeBehavior = EScopeBehavior::Replace
+				});
+
+				TestTargets(TEXT("View scope"), ViewScope, { C });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), C);
+				TestEqual(TEXT("History length"), GetHistoryLength(), 3);
+
+				// The replaced scope is still in the history.
+				TestEqual(TEXT("Go back"), Controller->GoBack(), Previous);
+				TestTargets(TEXT("Previous view scope"), Previous, { A, B });
+			});
+
+			It("Ignores RelativeTo and Direction when replacing", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+
+				Controller->NavigateTo({ .TargetRow = A });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = B,
+					.RelativeTo = A,
+					.Direction = EViewDirection::Left,
+					.ScopeBehavior = EScopeBehavior::Replace
+				});
+
+				TestTargets(TEXT("View scope"), ViewScope, { B });
+			});
+
+			It("Uses the internal behavior for a target already in the scope", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				SetCVar(InternalScopeBehaviorCVarName, CVarReplace);
+
+				Controller->NavigateTo({ .TargetRow = A });
+				Controller->NavigateTo({ .TargetRow = B });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = A });
+
+				TestTargets(TEXT("View scope"), ViewScope, { A });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), A);
+			});
+
+			It("Uses the external behavior for a target outside the scope", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				const RowHandle C = AddTarget(TEXT("C"));
+				SetCVar(ExternalScopeBehaviorCVarName, CVarReplace);
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("External"), Controller->NavigateTo({ .TargetRow = B }), { B });
+
+				// Internal still appends, so a target that is now in the scope is just selected.
+				Controller->NavigateTo({ .TargetRow = C, .ScopeBehavior = EScopeBehavior::Append });
+				TestTargets(TEXT("Internal"), Controller->NavigateTo({ .TargetRow = B }), { B, C });
+			});
+
+			It("Takes console variable changes on the very next navigation", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				const RowHandle C = AddTarget(TEXT("C"));
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("Before the change"), Controller->NavigateTo({ .TargetRow = B }), { A, B });
+
+				SetDefaultScopeBehavior(CVarReplace);
+				TestTargets(TEXT("After the change"), Controller->NavigateTo({ .TargetRow = C }), { C });
+			});
+
+			It("Collapses the scope when replacing with the current target", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+
+				Controller->NavigateTo({ .TargetRow = A });
+				const RowHandle Previous = Controller->NavigateTo({ .TargetRow = B });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = B,
+					.ScopeBehavior = EScopeBehavior::Replace
+				});
+
+				TestNotEqual(TEXT("A new view scope"), ViewScope, Previous);
+				TestTargets(TEXT("View scope"), ViewScope, { B });
+
+				// Once collapsed, replacing again changes nothing.
+				TestEqual(TEXT("Repeated replace"), Controller->NavigateTo({
+					.TargetRow = B,
+					.ScopeBehavior = EScopeBehavior::Replace
+				}), ViewScope);
+			});
+
+			It("Drops the sub-scopes when replacing", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({
+					.TargetRow = Targets[1],
+					.RelativeTo = Targets[0],
+					.SubScopeMode = ESubScopeMode::Set
+				});
+
+				const RowHandle Outside = Controller->NavigateTo({
+					.TargetRow = AddTarget(TEXT("E")),
+					.ScopeBehavior = EScopeBehavior::Replace
+				});
+				TestSubScopes(TEXT("Replaced with an outside target"), Outside, {});
+
+				Controller->GoBack();
+				const RowHandle Inside = Controller->NavigateTo({
+					.TargetRow = Targets[0],
+					.ScopeBehavior = EScopeBehavior::Replace
+				});
+				TestSubScopes(TEXT("Replaced with a target from the sub-scope"), Inside, {});
+			});
+
+			It("Prefers the navigation's behavior over the console variables", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				const RowHandle C = AddTarget(TEXT("C"));
+				SetCVar(InternalScopeBehaviorCVarName, CVarReplace);
+				SetCVar(ExternalScopeBehaviorCVarName, CVarReplace);
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("External"), Controller->NavigateTo({
+					.TargetRow = B,
+					.ScopeBehavior = EScopeBehavior::Append
+				}), { A, B });
+
+				Controller->NavigateTo({ .TargetRow = C, .ScopeBehavior = EScopeBehavior::Append });
+				TestTargets(TEXT("Internal"), Controller->NavigateTo({
+					.TargetRow = A,
+					.ScopeBehavior = EScopeBehavior::Append
+				}), { A, B, C });
+			});
+
+			It("Reads the breadcrumb behavior from its own console variable", [this]
+			{
+				SetCVar(BreadcrumbScopeBehaviorCVarName, CVarReplace);
+				const TOptional<EScopeBehavior> Breadcrumb = GetBreadcrumbScopeBehavior();
+				TestTrue(TEXT("Breadcrumb behavior is Replace"), Breadcrumb.IsSet() && Breadcrumb.GetValue() == EScopeBehavior::Replace);
+				TestTrue(TEXT("Internal is unaffected"), GetInternalScopeBehavior() == EScopeBehavior::Append);
+				TestTrue(TEXT("External is unaffected"), GetExternalScopeBehavior() == EScopeBehavior::Append);
+
+				SetCVar(BreadcrumbScopeBehaviorCVarName, CVarUnset);
+				TestFalse(TEXT("Breadcrumb behavior is set after unsetting"), GetBreadcrumbScopeBehavior().IsSet());
+			});
+
+			It("Warns about and ignores an unknown console variable value", [this]
+			{
+				AddExpectedMessagePlain(TEXT("Unknown TEDS.NavigationContext.ExternalScopeBehavior"),
+					ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				SetCVar(ExternalScopeBehaviorCVarName, 7);
+
+				TestTrue(TEXT("External falls back to the default"), GetExternalScopeBehavior() == EScopeBehavior::Append);
+			});
+		});
+
+		Describe("Context configuration", [this]
+		{
+			It("Uses the context's internal and external behaviors over the console variables", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				const RowHandle C = AddTarget(TEXT("C"));
+				SetCVar(InternalScopeBehaviorCVarName, CVarAppend);
+				SetCVar(ExternalScopeBehaviorCVarName, CVarAppend);
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.InternalScopeBehavior = EScopeBehavior::Replace;
+					Config.ExternalScopeBehavior = EScopeBehavior::Replace;
+				});
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("External"), Controller->NavigateTo({ .TargetRow = B }), { B });
+
+				Controller->NavigateTo({ .TargetRow = C, .ScopeBehavior = EScopeBehavior::Append });
+				TestTargets(TEXT("Internal"), Controller->NavigateTo({ .TargetRow = B }), { B });
+			});
+
+			It("Uses the context's default over the console variables", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				SetCVar(ExternalScopeBehaviorCVarName, CVarAppend);
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.DefaultScopeBehavior = EScopeBehavior::Replace;
+				});
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("View scope"), Controller->NavigateTo({ .TargetRow = B }), { B });
+			});
+
+			It("Prefers the context's specific behavior over its default", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.DefaultScopeBehavior = EScopeBehavior::Replace;
+					Config.ExternalScopeBehavior = EScopeBehavior::Append;
+				});
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("View scope"), Controller->NavigateTo({ .TargetRow = B }), { A, B });
+			});
+
+			It("Falls back to the console variables for anything left unset", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				SetCVar(ExternalScopeBehaviorCVarName, CVarReplace);
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.InternalScopeBehavior = EScopeBehavior::Append;
+				});
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("View scope"), Controller->NavigateTo({ .TargetRow = B }), { B });
+			});
+
+			It("Prefers the navigation's behavior over the context's", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.DefaultScopeBehavior = EScopeBehavior::Replace;
+					Config.ExternalScopeBehavior = EScopeBehavior::Replace;
+				});
+
+				Controller->NavigateTo({ .TargetRow = A });
+				TestTargets(TEXT("View scope"), Controller->NavigateTo({
+					.TargetRow = B,
+					.ScopeBehavior = EScopeBehavior::Append
+				}), { A, B });
+			});
+
+			It("Resolves the breadcrumb behavior from the context, then the console variable", [this]
+			{
+				TestFalse(TEXT("Unset everywhere"), Controller->ResolveBreadcrumbScopeBehavior().IsSet());
+
+				SetCVar(BreadcrumbScopeBehaviorCVarName, CVarAppend);
+				const TOptional<EScopeBehavior> FromCVar = Controller->ResolveBreadcrumbScopeBehavior();
+				TestTrue(TEXT("From the console variable"), FromCVar.IsSet() && FromCVar.GetValue() == EScopeBehavior::Append);
+
+				SetConfig([](FNavigationContextConfigColumn& Config)
+				{
+					Config.BreadcrumbScopeBehavior = EScopeBehavior::Replace;
+				});
+				const TOptional<EScopeBehavior> FromContext = Controller->ResolveBreadcrumbScopeBehavior();
+				TestTrue(TEXT("From the context"), FromContext.IsSet() && FromContext.GetValue() == EScopeBehavior::Replace);
+			});
+		});
+
+		Describe("Sub-scopes", [this]
+		{
+			It("Has none until one is set", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = Targets[1] });
+				TestSubScopes(TEXT("Re-selected scope"), ViewScope, {});
+			});
+
+			It("Sets a sub-scope from the target and RelativeTo", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = Targets[1],
+					.RelativeTo = Targets[0],
+					.SubScopeMode = ESubScopeMode::Set
+				});
+
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 1) });
+				TestTargets(TEXT("View scope"), ViewScope, Targets);
+			});
+
+			It("Does nothing when setting the sub-scope that is already set", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				const FNavigateArgs Args = {
+					.TargetRow = Targets[1],
+					.RelativeTo = Targets[0],
+					.SubScopeMode = ESubScopeMode::Set
+				};
+				const RowHandle ViewScope = Controller->NavigateTo(Args);
+				const int32 HistoryLength = GetHistoryLength();
+
+				TestEqual(TEXT("Repeated navigation"), Controller->NavigateTo(Args), ViewScope);
+				TestEqual(TEXT("History length"), GetHistoryLength(), HistoryLength);
+			});
+
+			It("Keeps every sub-scope that a new one doesn't intersect", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 0), Range(3, 3) });
+			});
+
+			It("Replaces the sub-scopes that a new one intersects", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = Targets[2],
+					.RelativeTo = Targets[3],
+					.SubScopeMode = ESubScopeMode::Set
+				});
+
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 0), Range(2, 3) });
+			});
+
+			It("Keeps a sub-scope when leaving it", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[1], .RelativeTo = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = Targets[3] });
+
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), Targets[3]);
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 1) });
+			});
+
+			It("Keeps a sub-scope when branching away from it", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[3] });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("X")) });
+
+				TestTargets(TEXT("View scope"), ViewScope, { Targets[0], Targets[1], Targets[2], Targets[3], GetCurrentTarget(ViewScope) });
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 0) });
+			});
+
+			It("Extends a sub-scope to a target branched from inside it", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[1], .RelativeTo = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = AddTarget(TEXT("X")),
+					.RelativeTo = Targets[1]
+				});
+
+				TestTargets(TEXT("View scope"), ViewScope, { Targets[0], Targets[1], GetCurrentTarget(ViewScope) });
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 2) });
+			});
+
+			It("Extends only the sub-scope the target is branched from", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = AddTarget(TEXT("X")),
+					.RelativeTo = Targets[0],
+					.Direction = EViewDirection::Left
+				});
+
+				TestTargets(TEXT("View scope"), ViewScope, { GetCurrentTarget(ViewScope), Targets[0], Targets[1], Targets[2], Targets[3] });
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 1), Range(4, 4) });
+			});
+
+			It("Clips a sub-scope to where the targets are truncated", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[1], .RelativeTo = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("X")) });
+
+				TestTargets(TEXT("View scope"), ViewScope, { Targets[0], Targets[1], GetCurrentTarget(ViewScope) });
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(1, 1) });
+			});
+
+			It("Drops a sub-scope when all of its targets are truncated", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[2] });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("X")) });
+
+				TestTargets(TEXT("View scope"), ViewScope, { Targets[0], Targets[1], Targets[2], GetCurrentTarget(ViewScope) });
+				TestSubScopes(TEXT("View scope"), ViewScope, {});
+			});
+
+			It("Grows a sub-scope when a target is inserted inside it", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0], .RelativeTo = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[2] });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = AddTarget(TEXT("X")),
+					.Direction = EViewDirection::Left
+				});
+
+				TestTargets(TEXT("View scope"), ViewScope, { Targets[0], Targets[1], GetCurrentTarget(ViewScope), Targets[2], Targets[3] });
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 4) });
+			});
+
+			It("Shifts a sub-scope when a target is inserted before it", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[2], .RelativeTo = Targets[1], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[1] });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = AddTarget(TEXT("X")),
+					.Direction = EViewDirection::Left
+				});
+
+				TestTargets(TEXT("View scope"), ViewScope, { Targets[0], GetCurrentTarget(ViewScope), Targets[1], Targets[2], Targets[3] });
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(2, 3) });
+			});
+
+			It("Extends a sub-scope to a target inserted before it from inside it", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[2], .RelativeTo = Targets[1], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[1] });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = AddTarget(TEXT("X")),
+					.RelativeTo = Targets[1],
+					.Direction = EViewDirection::Left
+				});
+
+				TestTargets(TEXT("View scope"), ViewScope, { Targets[0], GetCurrentTarget(ViewScope), Targets[1], Targets[2], Targets[3] });
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(1, 3) });
+			});
+
+			It("Creates a sub-scope from the current target when extending without one", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = Targets[1], .SubScopeMode = ESubScopeMode::SetOrExtend });
+
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(1, 3) });
+			});
+
+			It("Extends the sub-scope of the current target, merging those it overlaps", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+
+				// Adjacent sub-scopes stay apart.
+				RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = Targets[1], .SubScopeMode = ESubScopeMode::SetOrExtend });
+				TestSubScopes(TEXT("Adjacent"), ViewScope, { Range(0, 0), Range(1, 3) });
+
+				// Overlapping sub-scopes merge.
+				ViewScope = Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::SetOrExtend });
+				TestSubScopes(TEXT("Overlapping"), ViewScope, { Range(0, 3) });
+			});
+
+			It("Merges the sub-scopes that extending from RelativeTo overlaps", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0], .RelativeTo = Targets[1], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+
+				// Extending {0,1} to include 3 overlaps {3,3}.
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = Targets[3],
+					.RelativeTo = Targets[1]
+				});
+
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 3) });
+			});
+
+			It("Extends from RelativeTo instead of the current target when extending", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				// Move the current target out of the sub-scope.
+				Controller->NavigateTo({ .TargetRow = Targets[3] });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = Targets[2],
+					.RelativeTo = Targets[0],
+					.SubScopeMode = ESubScopeMode::SetOrExtend
+				});
+
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 2) });
+			});
+
+			It("Shifts every sub-scope when a target is inserted before them", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[1], .RelativeTo = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[3], .RelativeTo = Targets[2], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({
+					.TargetRow = AddTarget(TEXT("X")),
+					.RelativeTo = Targets[0],
+					.Direction = EViewDirection::Left
+				});
+
+				// X is placed before A, which extends the first sub-scope.
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 2), Range(3, 4) });
+			});
+
+			It("Clears only the sub-scope containing the target", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::Clear });
+
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(3, 3) });
+			});
+
+			It("Clears nothing when the target is not in a sub-scope", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				Controller->NavigateTo({ .TargetRow = Targets[3], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = Targets[2], .SubScopeMode = ESubScopeMode::Clear });
+
+				TestSubScopes(TEXT("View scope"), ViewScope, { Range(0, 0), Range(3, 3) });
+			});
+
+			It("Clears the last sub-scope", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[1], .RelativeTo = Targets[0], .SubScopeMode = ESubScopeMode::Set });
+				const RowHandle ViewScope = Controller->NavigateTo({ .TargetRow = Targets[1], .SubScopeMode = ESubScopeMode::Clear });
+
+				TestSubScopes(TEXT("View scope"), ViewScope, {});
+			});
+
+			It("Keeps each history item's own sub-scopes", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				const RowHandle WithSubScope = Controller->NavigateTo({
+					.TargetRow = Targets[1],
+					.RelativeTo = Targets[0],
+					.SubScopeMode = ESubScopeMode::Set
+				});
+				const RowHandle Cleared = Controller->NavigateTo({ .TargetRow = Targets[1], .SubScopeMode = ESubScopeMode::Clear });
+
+				TestSubScopes(TEXT("Cleared"), Cleared, {});
+
+				TestEqual(TEXT("Go back"), Controller->GoBack(), WithSubScope);
+				TestSubScopes(TEXT("Went back"), WithSubScope, { Range(0, 1) });
+
+				TestEqual(TEXT("Go forward"), Controller->GoForward(), Cleared);
+				TestSubScopes(TEXT("Went forward"), Cleared, {});
+			});
+		});
+
+		Describe("Closing targets", [this]
+		{
+			It("Removes a target that isn't current, keeping the current one", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				const RelationTypeHandle ViewedBy = DataStorage->FindRelationType(ViewedByRelationName);
+				GetViewRelationshipRowForTarget(DataStorage, ContextRow, Targets[1]);
+
+				const RowHandle ViewScope = Controller->CloseTarget(Targets[1]);
+
+				TestTargets(TEXT("View scope"), ViewScope, { Targets[0], Targets[2], Targets[3] });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), Targets[3]);
+				TestEqual(TEXT("History length"), GetHistoryLength(), 5);
+				TestFalse(TEXT("Still viewed"), DataStorage->HasRelation(ViewedBy, Targets[1], ContextRow));
+			});
+
+			It("Moves to the target on the left when closing the current one", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[2] });
+
+				const RowHandle ViewScope = Controller->CloseTarget(Targets[2]);
+
+				TestTargets(TEXT("View scope"), ViewScope, { Targets[0], Targets[1], Targets[3] });
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), Targets[1]);
+			});
+
+			It("Moves to the next target when closing the current first one", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({ .TargetRow = Targets[0] });
+
+				const RowHandle ViewScope = Controller->CloseTarget(Targets[0]);
+
+				TestEqual(TEXT("Current target"), GetCurrentTarget(ViewScope), Targets[1]);
+			});
+
+			It("Leaves an empty scope when closing the last target, which navigation replaces", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				Controller->NavigateTo({ .TargetRow = A });
+
+				const RowHandle Empty = Controller->CloseTarget(A);
+				TestTargets(TEXT("Empty scope"), Empty, {});
+				TestEqual(TEXT("Current target"), GetCurrentTarget(Empty), InvalidRowHandle);
+
+				TestTargets(TEXT("After navigating"), Controller->NavigateTo({ .TargetRow = B }), { B });
+			});
+
+			It("Can be undone by going back", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				const RowHandle Before = Controller->GetCurrentViewScopeRow();
+
+				Controller->CloseTarget(Targets[1]);
+
+				TestEqual(TEXT("Go back"), Controller->GoBack(), Before);
+				TestTargets(TEXT("Restored scope"), Before, Targets);
+			});
+
+			It("Shifts the sub-scopes past the closed target", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				Controller->NavigateTo({
+					.TargetRow = Targets[2],
+					.RelativeTo = Targets[1],
+					.SubScopeMode = ESubScopeMode::Set
+				});
+
+				TestSubScopes(TEXT("Closing before it"), Controller->CloseTarget(Targets[0]), { Range(0, 1) });
+				TestSubScopes(TEXT("Closing inside it"), Controller->CloseTarget(Targets[1]), { Range(0, 0) });
+			});
+
+			It("Only drops the relation of a target that isn't in the scope", [this]
+			{
+				const TArray<RowHandle> Targets = NavigateToFourTargets();
+				const RowHandle Outside = AddTarget(TEXT("Outside"));
+				const RelationTypeHandle ViewedBy = DataStorage->FindRelationType(ViewedByRelationName);
+				GetViewRelationshipRowForTarget(DataStorage, ContextRow, Outside);
+				const RowHandle Before = Controller->GetCurrentViewScopeRow();
+
+				TestEqual(TEXT("View scope"), Controller->CloseTarget(Outside), Before);
+				TestEqual(TEXT("History length"), GetHistoryLength(), 4);
+				TestFalse(TEXT("Still viewed"), DataStorage->HasRelation(ViewedBy, Outside, ContextRow));
+			});
+		});
+
+		Describe("Observed targets", [this]
+		{
+			It("Lists a target once for each accepted context viewing it", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				const RowHandle Other = AddContext();
+
+				GetViewRelationshipRowForTarget(DataStorage, ContextRow, A);
+				GetViewRelationshipRowForTarget(DataStorage, ContextRow, B);
+				GetViewRelationshipRowForTarget(DataStorage, Other, B);
+
+				const TArray<FObservedTarget> Observed = FindObservedTargets(DataStorage,
+					[this, Other](RowHandle Context) { return Context == ContextRow || Context == Other; },
+					[](RowHandle) { return true; });
+
+				auto Contains = [&Observed](RowHandle Target, RowHandle Context)
+				{
+					return Observed.ContainsByPredicate([Target, Context](const FObservedTarget& Entry)
+					{
+						return Entry.Target == Target && Entry.Context == Context;
+					});
+				};
+
+				TestEqual(TEXT("Number of entries"), Observed.Num(), 3);
+				TestTrue(TEXT("A viewed by the context"), Contains(A, ContextRow));
+				TestTrue(TEXT("B viewed by the context"), Contains(B, ContextRow));
+				TestTrue(TEXT("B viewed by the other context"), Contains(B, Other));
+			});
+
+			It("Skips contexts the context filter rejects", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle Rejected = AddContext();
+				GetViewRelationshipRowForTarget(DataStorage, Rejected, A);
+
+				const TArray<FObservedTarget> Observed = FindObservedTargets(DataStorage,
+					[Rejected](RowHandle Context) { return Context != Rejected; },
+					[](RowHandle) { return true; });
+
+				TestFalse(TEXT("Includes the rejected context's target"), Observed.ContainsByPredicate(
+					[A](const FObservedTarget& Entry) { return Entry.Target == A; }));
+			});
+
+			It("Skips targets the target filter rejects", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				const RowHandle B = AddTarget(TEXT("B"));
+				GetViewRelationshipRowForTarget(DataStorage, ContextRow, A);
+				GetViewRelationshipRowForTarget(DataStorage, ContextRow, B);
+
+				const TArray<FObservedTarget> Observed = FindObservedTargets(DataStorage,
+					[this](RowHandle Context) { return Context == ContextRow; },
+					[B](RowHandle Target) { return Target != B; });
+
+				if (TestEqual(TEXT("Number of entries"), Observed.Num(), 1))
+				{
+					TestEqual(TEXT("Target"), Observed[0].Target, A);
+				}
+			});
+
+			It("Doesn't count targets that are only in the history", [this]
+			{
+				Controller->NavigateTo({ .TargetRow = AddTarget(TEXT("A")) });
+
+				const TArray<FObservedTarget> Observed = FindObservedTargets(DataStorage,
+					[this](RowHandle Context) { return Context == ContextRow; },
+					[](RowHandle) { return true; });
+
+				TestTrue(TEXT("No observed targets"), Observed.IsEmpty());
+			});
+
+			It("Drops a target once its relation is gone", [this]
+			{
+				const RowHandle A = AddTarget(TEXT("A"));
+				GetViewRelationshipRowForTarget(DataStorage, ContextRow, A);
+				DataStorage->DestroyRelation(DataStorage->FindRelationType(ViewedByRelationName), A, ContextRow);
+
+				const TArray<FObservedTarget> Observed = FindObservedTargets(DataStorage,
+					[this](RowHandle Context) { return Context == ContextRow; },
+					[](RowHandle) { return true; });
+
+				TestTrue(TEXT("No observed targets"), Observed.IsEmpty());
 			});
 		});
 

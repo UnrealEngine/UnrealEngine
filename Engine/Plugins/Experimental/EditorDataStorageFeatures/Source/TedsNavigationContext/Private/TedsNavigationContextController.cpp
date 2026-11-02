@@ -9,12 +9,161 @@
 #include "TedsNavigationContextModule.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TedsSlateMetaData.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "HAL/IConsoleManager.h"
 #include "TedsTypeInfo/Public/Elements/Columns/TedsTypeInfoColumns.h"
 #include "Widgets/SWidget.h"
 
 
 namespace UE::Editor::DataStorage::NavigationContext
 {
+
+namespace
+{
+	/** The values the scope behavior console variables take. */
+	enum EScopeBehaviorCVarValue : int32
+	{
+		ScopeBehaviorCVar_Unset = 0,
+		ScopeBehaviorCVar_Append = 1,
+		ScopeBehaviorCVar_Replace = 2,
+	};
+
+	TAutoConsoleVariable<int32> CVarDefaultScopeBehavior(
+		TEXT("TEDS.NavigationContext.DefaultScopeBehavior"),
+		ScopeBehaviorCVar_Unset,
+		TEXT("The scope behavior navigations fall back to when nothing more specific applies.\n")
+		TEXT("  0: Unset. Append.\n")
+		TEXT("  1: Append. Keep the current scope, adding the target beside the anchor if it isn't already there.\n")
+		TEXT("  2: Replace. Start a new scope containing only the target."));
+
+	TAutoConsoleVariable<int32> CVarInternalScopeBehavior(
+		TEXT("TEDS.NavigationContext.InternalScopeBehavior"),
+		ScopeBehaviorCVar_Unset,
+		TEXT("How navigating to a target already in the current scope behaves.\n")
+		TEXT("  0: Unset. Use TEDS.NavigationContext.DefaultScopeBehavior.\n")
+		TEXT("  1: Append. Keep the scope and select the target.\n")
+		TEXT("  2: Replace. Start a new scope containing only the target."));
+
+	TAutoConsoleVariable<int32> CVarExternalScopeBehavior(
+		TEXT("TEDS.NavigationContext.ExternalScopeBehavior"),
+		ScopeBehaviorCVar_Unset,
+		TEXT("How navigating to a target outside the current scope behaves.\n")
+		TEXT("  0: Unset. Use TEDS.NavigationContext.DefaultScopeBehavior.\n")
+		TEXT("  1: Append. Keep the current scope up to the anchor and add the target beside it.\n")
+		TEXT("  2: Replace. Start a new scope containing only the target."));
+
+	TAutoConsoleVariable<int32> CVarBreadcrumbScopeBehavior(
+		TEXT("TEDS.NavigationContext.BreadcrumbScopeBehavior"),
+		ScopeBehaviorCVar_Unset,
+		TEXT("The scope behavior requested when clicking a parent step in a breadcrumb's path.\n")
+		TEXT("  0: Unset. Request nothing, leaving it to the internal / external behaviors.\n")
+		TEXT("  1: Append. Keep the current scope, adding the step beside the crumb if it isn't already there.\n")
+		TEXT("  2: Replace. Start a new scope containing only the step."));
+
+	/** Reads a scope behavior console variable. Unset and unrecognized values are both unset. */
+	TOptional<EScopeBehavior> ParseScopeBehavior(const TAutoConsoleVariable<int32>& CVar, const TCHAR* Name)
+	{
+		const int32 Value = CVar.GetValueOnGameThread();
+		switch (Value)
+		{
+		case ScopeBehaviorCVar_Unset:
+			return {};
+		case ScopeBehaviorCVar_Append:
+			return EScopeBehavior::Append;
+		case ScopeBehaviorCVar_Replace:
+			return EScopeBehavior::Replace;
+		default:
+			UE_LOGF(LogTedsNavigationContext, Warning, "Unknown %ls %d. Treating it as 0 (Unset).", Name, Value);
+			return {};
+		}
+	}
+
+	/**
+	 * Applies a sub-scope mode to a navigation. All indices are into the targets of the scope being navigated to.
+	 * @param Mode How the navigation affects the sub-scopes.
+	 * @param Existing The current sub-scopes, re-expressed against the next targets.
+	 * @param TargetIndex Where the navigation's target is.
+	 * @param RelativeToIndex Where the navigation's RelativeTo target is, or INDEX_NONE when there is none.
+	 * @param CurrentTargetIndex Where the current target is, or INDEX_NONE when there is none or it was dropped.
+	 * @param NumTargets The number of targets in the scope being navigated to.
+	 * @return The normalized sub-scopes of the next view scope. Navigating away from a sub-scope never removes it.
+	 */
+	FNavigationSubScopeColumn ResolveSubScope(ESubScopeMode Mode, const FNavigationSubScopeColumn& Existing, int32 TargetIndex, int32 RelativeToIndex, int32 CurrentTargetIndex, int32 NumTargets)
+	{
+		FNavigationSubScopeColumn Result;
+		switch (Mode)
+		{
+		case ESubScopeMode::Default:
+			Result = Existing;
+			if (const int32 ItemIndex = Result.FindItemContaining(RelativeToIndex); ItemIndex != INDEX_NONE)
+			{
+				Result.Items[ItemIndex].Include(TargetIndex);
+			}
+			break;
+		case ESubScopeMode::SetOrExtend:
+			{
+				Result = Existing;
+				const int32 AnchorIndex = RelativeToIndex != INDEX_NONE ? RelativeToIndex : CurrentTargetIndex;
+				if (const int32 ItemIndex = Result.FindItemContaining(AnchorIndex); ItemIndex != INDEX_NONE)
+				{
+					Result.Items[ItemIndex].Include(TargetIndex);
+				}
+				else
+				{
+					FNavigationSubScopeItem& NewItem = Result.Items.AddDefaulted_GetRef();
+					NewItem.Include(AnchorIndex);
+					NewItem.Include(TargetIndex);
+				}
+			}
+			break;
+		case ESubScopeMode::Set:
+			{
+				FNavigationSubScopeItem NewItem;
+				NewItem.Include(TargetIndex);
+				NewItem.Include(RelativeToIndex);
+
+				Result = Existing;
+				Result.Items.RemoveAll([&NewItem](const FNavigationSubScopeItem& Item) { return Item.Intersects(NewItem); });
+				Result.Items.Add(NewItem);
+			}
+			break;
+		case ESubScopeMode::Clear:
+			Result = Existing;
+			if (const int32 ItemIndex = Result.FindItemContaining(TargetIndex); ItemIndex != INDEX_NONE)
+			{
+				Result.Items.RemoveAt(ItemIndex);
+			}
+			break;
+		default:
+			break;
+		}
+		Result.Normalize(NumTargets);
+		return Result;
+	}
+}
+
+EScopeBehavior GetDefaultScopeBehavior()
+{
+	return ParseScopeBehavior(CVarDefaultScopeBehavior, TEXT("TEDS.NavigationContext.DefaultScopeBehavior"))
+		.Get(EScopeBehavior::Append);
+}
+
+EScopeBehavior GetInternalScopeBehavior()
+{
+	return ParseScopeBehavior(CVarInternalScopeBehavior, TEXT("TEDS.NavigationContext.InternalScopeBehavior"))
+		.Get(GetDefaultScopeBehavior());
+}
+
+EScopeBehavior GetExternalScopeBehavior()
+{
+	return ParseScopeBehavior(CVarExternalScopeBehavior, TEXT("TEDS.NavigationContext.ExternalScopeBehavior"))
+		.Get(GetDefaultScopeBehavior());
+}
+
+TOptional<EScopeBehavior> GetBreadcrumbScopeBehavior()
+{
+	return ParseScopeBehavior(CVarBreadcrumbScopeBehavior, TEXT("TEDS.NavigationContext.BreadcrumbScopeBehavior"));
+}
 
 bool FPathInfo::IsValid() const
 {
@@ -161,39 +310,102 @@ RowHandle GetViewRelationshipRowForTarget(ICoreProvider* DataStorage, RowHandle 
 	if (RelationRow == InvalidRowHandle)
 	{
 		RelationRow = DataStorage->CreateRelation(RelationType, TargetRow, ContextRow);
+		DataStorage->AddColumn(RelationRow, FNavigationViewTag::StaticStruct());
 	}
 	
 	return RelationRow;
 }
 
-RowHandle FindNavigationContext(const TSharedRef<SWidget>& SourceWidget)
+bool FFindNavigationContextResult::IsValid(const ICoreProvider& DataStorage) const
+{
+	return DataStorage.IsRowAvailable(NavigationContext);
+}
+
+FFindNavigationContextResult FindNavigationContext(const TSharedRef<SWidget>& SourceWidget)
 {
 	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
 		return FindNavigationContext(Storage, SourceWidget);
 	}
-	return InvalidRowHandle;
+	return {};
 }
 
-RowHandle FindNavigationContext(ICoreProvider* DataStorage, const TSharedRef<SWidget>& SourceWidget)
+FFindNavigationContextResult FindNavigationContext(ICoreProvider* DataStorage, const TSharedRef<SWidget>& SourceWidget)
 {
+	FFindNavigationContextResult Result;
+
 	RelationTypeHandle RelationHandle = DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName);
 	if (!DataStorage->IsValidRelationType(RelationHandle))
 	{
-		return InvalidRowHandle;
+		return Result;
 	}
 
-	return FindTedsMetadata(*DataStorage, SourceWidget, [DataStorage, RelationHandle](RowHandle WidgetRow)
+	FindTedsMetadata(*DataStorage, SourceWidget, [DataStorage, RelationHandle, &Result](RowHandle WidgetRow)
 	{
 		const RowHandle ScopeRow = DataStorage->GetRelationObject(RelationHandle, WidgetRow);
-		UE_LOGF(LogTedsNavigationContext, Log, "Found scope: %llu", ScopeRow.AsNumber());
-		if (DataStorage->HasColumns<FNavigationHistoryColumn>(ScopeRow))
+		if (DataStorage->HasColumns<FNavigationViewTag>(ScopeRow))
 		{
+			// This is a relationship established by a navigation context row to a target row.
+			FResolvedRelationResult Resolved = DataStorage->ResolveRelation(ScopeRow);
+			if (Resolved.IsValid())
+			{
+				if (DataStorage->HasColumns<FNavigationHistoryColumn>(Resolved.Object))
+				{
+					Result.NavigationContext = Resolved.Object;
+					Result.Target = Resolved.Subject;
+					Result.NavigationView = ScopeRow;
+					return ScopeRow;
+				}
+			}
+		}
+		else if (DataStorage->HasColumns<FNavigationHistoryColumn>(ScopeRow))
+		{
+			// A NavigationContext was found without a view. The widget exists outside of the view hierarchy.
+			Result.NavigationContext = ScopeRow;
 			return ScopeRow;
 		}
-		UE_LOGF(LogTedsNavigationContext, Warning, "No history!");
 		return InvalidRowHandle;
 	});
+	
+	return Result;
+}
+
+TArray<FObservedTarget> FindObservedTargets(ICoreProvider* DataStorage, TFunctionRef<bool(RowHandle ContextRow)> ContextFilter, TFunctionRef<bool(RowHandle TargetRow)> TargetFilter)
+{
+	TArray<FObservedTarget> Result;
+
+	const UTedsNavigationContextFactory* Factory = DataStorage ? DataStorage->FindFactory<UTedsNavigationContextFactory>() : nullptr;
+	const RelationTypeHandle ViewedBy = DataStorage ? DataStorage->FindRelationType(ViewedByRelationName) : InvalidRelationTypeHandle;
+	if (!Factory || ViewedBy == InvalidRelationTypeHandle)
+	{
+		return Result;
+	}
+
+	// Collected first, so the filters are free to read the rows and the relations can be walked.
+	TArray<RowHandle> ContextRows;
+	DataStorage->RunQuery(Factory->GetNavigationContextQuery(), Queries::CreateDirectQueryCallbackBinding(
+		[&ContextRows](RowHandle Row, const FNavigationHistoryColumn&)
+		{
+			ContextRows.Add(Row);
+		}));
+
+	for (const RowHandle Context : ContextRows)
+	{
+		if (!ContextFilter(Context))
+		{
+			continue;
+		}
+
+		DataStorage->ForEachRelationByObject(ViewedBy, Context, [DataStorage, Context, &TargetFilter, &Result](RowHandle, RowHandle Target)
+		{
+			if (DataStorage->IsRowAvailable(Target) && TargetFilter(Target))
+			{
+				Result.Add({ .Target = Target, .Context = Context });
+			}
+		});
+	}
+
+	return Result;
 }
 
 RowHandle NavigateTo(const TSharedRef<SWidget>& SourceWidget, const FNavigateArgs& NavigationArgs)
@@ -207,10 +419,16 @@ RowHandle NavigateTo(const TSharedRef<SWidget>& SourceWidget, const FNavigateArg
 
 RowHandle NavigateTo(ICoreProvider* DataStorage, const TSharedRef<SWidget>& SourceWidget, const FNavigateArgs& NavigationArgs)
 {
-	RowHandle ContextRow = FindNavigationContext(DataStorage, SourceWidget);
-	if (DataStorage->IsRowAvailable(ContextRow))
+	FFindNavigationContextResult Result = FindNavigationContext(DataStorage, SourceWidget);
+	if (Result.IsValid(*DataStorage))
 	{
-		FNavigationController Controller(DataStorage, ContextRow);
+		FNavigationController Controller(DataStorage, Result.NavigationContext);
+		if (NavigationArgs.RelativeTo == InvalidRowHandle && DataStorage->IsRowAvailable(Result.Target))
+		{
+			FNavigateArgs CustomizedArgs(NavigationArgs);
+			CustomizedArgs.RelativeTo = Result.Target;
+			return Controller.NavigateTo(CustomizedArgs);
+		}
 		return Controller.NavigateTo(NavigationArgs);
 	}
 	
@@ -292,80 +510,177 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 	
 	UE_LOGF(LogTedsNavigationContext, Verbose, "Navigating to target: %llu", TargetRow.AsNumber());
 	
+	const RowHandle CurrentScopeRow = GetCurrentViewScopeRow();
 	const FNavigationViewScopeColumn* CurrentScope = GetCurrentViewScope();
-	
-	TOptional<FNavigationViewScopeColumn> NextScope;
-	
-	if (CurrentScope)
+
+	const FNavigationSubScopeColumn CurrentSubScope = [this, CurrentScope, CurrentScopeRow]
 	{
-		if (CurrentScope->CurrentTarget == TargetRow)
-		{
-			UE_LOGF(LogTedsNavigationContext, Verbose, "  Target already selected.");
-			// No need to do anything, that view is already selected
-			return History->Current;
-		}
-		
-		const int32 ExistingIndex = CurrentScope->Targets.IndexOfByPredicate([TargetRow](const FTedsRowHandle& Handle) { return Handle == TargetRow; });
-		if (ExistingIndex >= 0)
-		{
-			NextScope = FNavigationViewScopeColumn {
-				.Targets = CurrentScope->Targets,
-				.CurrentTarget = { TargetRow }
-			};
-		}
-	}
-	
-	if (!NextScope.IsSet())
-	{
+		FNavigationSubScopeColumn Result;
 		if (CurrentScope)
 		{
-			const FTedsRowHandle RelativeTarget = [&Args, CurrentScope]
+			if (const FNavigationSubScopeColumn* SubScopeColumn = DataStorage->GetColumn<FNavigationSubScopeColumn>(CurrentScopeRow))
 			{
-				FTedsRowHandle RelativeHandle = { Args.RelativeTo };
-				if (RelativeHandle != FTedsRowHandle{} && CurrentScope->Targets.Contains(RelativeHandle))
-				{
-					return RelativeHandle;
-				}
-				return CurrentScope->CurrentTarget;
-			}();
-			
-			const int32 TargetIndex = CurrentScope->Targets.Find(RelativeTarget);
-			if (!ensure(TargetIndex != INDEX_NONE))
-			{
-				return InvalidRowHandle;
-			}
-			
-			TArray<FTedsRowHandle> Rows;
-			
-			NextScope = FNavigationViewScopeColumn {
-				.CurrentTarget = { TargetRow }
-			};
-			
-			switch (Args.Direction)
-			{
-			// TODO: the rest
-			case EViewDirection::Left:
-				NextScope->Targets.Reserve(CurrentScope->Targets.Num() + 1);
-				NextScope->Targets.Append(CurrentScope->Targets);
-				NextScope->Targets.Insert(FTedsRowHandle(TargetRow), TargetIndex);
-				break;
-			case EViewDirection::Right:
-			default:
-				NextScope->Targets.Reserve(TargetIndex + 2);
-				NextScope->Targets.Append(CurrentScope->Targets.GetData(), TargetIndex + 1);
-				NextScope->Targets.Add(FTedsRowHandle(TargetRow));
-				break;
+				Result = *SubScopeColumn;
+				Result.Normalize(CurrentScope->Targets.Num());
 			}
 		}
-		else
+		return Result;
+	}();
+
+	TOptional<FNavigationViewScopeColumn> NextScope;
+
+	// The target new targets are placed next to. Truncating the targets keeps everything up to it.
+	FTedsRowHandle AnchorTarget;
+
+	const bool bTargetInScope = CurrentScope && CurrentScope->Targets.Contains(FTedsRowHandle(TargetRow));
+	// A scope can be left empty by closing its last target. There is nothing to add the target beside then.
+	const bool bReplaceScope = !CurrentScope || CurrentScope->Targets.IsEmpty()
+		|| ResolveScopeBehavior(Args, bTargetInScope) == EScopeBehavior::Replace;
+
+	if (bReplaceScope)
+	{
+		// Either there is no scope yet or it is being replaced.
+		NextScope = FNavigationViewScopeColumn {
+			.Targets = { FTedsRowHandle(TargetRow) },
+			.CurrentTarget = { TargetRow }
+		};
+	}
+	else if (bTargetInScope)
+	{
+		NextScope = FNavigationViewScopeColumn {
+			.Targets = CurrentScope->Targets,
+			.CurrentTarget = { TargetRow }
+		};
+	}
+	else
+	{
+		AnchorTarget = [&Args, CurrentScope]
 		{
-			NextScope = FNavigationViewScopeColumn {
-				.Targets = { FTedsRowHandle(TargetRow) },
-				.CurrentTarget = { TargetRow }
-			};
+			FTedsRowHandle RelativeHandle = { Args.RelativeTo };
+			if (RelativeHandle != FTedsRowHandle{} && CurrentScope->Targets.Contains(RelativeHandle))
+			{
+				return RelativeHandle;
+			}
+			return CurrentScope->CurrentTarget;
+		}();
+
+		const int32 AnchorIndex = CurrentScope->Targets.Find(AnchorTarget);
+		if (!ensure(AnchorIndex != INDEX_NONE))
+		{
+			return InvalidRowHandle;
+		}
+
+		NextScope = FNavigationViewScopeColumn {
+			.CurrentTarget = { TargetRow }
+		};
+
+		switch (Args.Direction)
+		{
+		// TODO: the rest
+		case EViewDirection::Left:
+			NextScope->Targets.Reserve(CurrentScope->Targets.Num() + 1);
+			NextScope->Targets.Append(CurrentScope->Targets);
+			NextScope->Targets.Insert(FTedsRowHandle(TargetRow), AnchorIndex);
+			break;
+		case EViewDirection::Right:
+		default:
+			NextScope->Targets.Reserve(AnchorIndex + 2);
+			NextScope->Targets.Append(CurrentScope->Targets.GetData(), AnchorIndex + 1);
+			NextScope->Targets.Add(FTedsRowHandle(TargetRow));
+			break;
 		}
 	}
-	
+
+	auto FindNextIndex = [&NextScope](const FTedsRowHandle& Row) -> int32
+	{
+		return Row != FTedsRowHandle{} ? NextScope->Targets.Find(Row) : INDEX_NONE;
+	};
+
+	// Sub-scopes are carried over by target rather than index so they can be found again after the targets are updated.
+	// A replaced scope starts without any.
+	const FNavigationSubScopeColumn ExistingSubScope = !bReplaceScope
+		? CurrentSubScope.Remapped(CurrentScope->Targets, NextScope->Targets, AnchorTarget)
+		: FNavigationSubScopeColumn();
+
+	const int32 TargetIndex = FindNextIndex(FTedsRowHandle(TargetRow));
+	const int32 RelativeToIndex = FindNextIndex(FTedsRowHandle(Args.RelativeTo));
+	const int32 CurrentTargetIndex = CurrentScope ? FindNextIndex(CurrentScope->CurrentTarget) : INDEX_NONE;
+
+	const FNavigationSubScopeColumn NextSubScope = ResolveSubScope(Args.SubScopeMode, ExistingSubScope, TargetIndex, RelativeToIndex, CurrentTargetIndex, NextScope->Targets.Num());
+
+	if (CurrentScope && CurrentScope->CurrentTarget == TargetRow && CurrentScope->Targets == NextScope->Targets
+		&& NextSubScope == CurrentSubScope)
+	{
+		UE_LOGF(LogTedsNavigationContext, Verbose, "  Target already selected.");
+		// No need to do anything, that view is already selected
+		return History->Current;
+	}
+
+	return PushViewScope(MoveTemp(NextScope.GetValue()), NextSubScope);
+}
+
+RowHandle FNavigationController::CloseTarget(RowHandle TargetRow)
+{
+	if (!DataStorage)
+	{
+		UE_LOGF(LogTedsNavigationContext, Error, "Navigation Controller has no data storage!");
+		return InvalidRowHandle;
+	}
+
+	// Dropped first, so anything refreshing from the change below already finds it gone.
+	if (const RelationTypeHandle ViewedBy = DataStorage->FindRelationType(ViewedByRelationName); ViewedBy != InvalidRelationTypeHandle)
+	{
+		DataStorage->DestroyRelation(ViewedBy, TargetRow, Row);
+	}
+
+	const FNavigationViewScopeColumn* CurrentScope = GetCurrentViewScope();
+	const int32 RemovedIndex = CurrentScope ? CurrentScope->Targets.Find(FTedsRowHandle(TargetRow)) : INDEX_NONE;
+	if (RemovedIndex == INDEX_NONE)
+	{
+		// Nothing shown changes, but anything listing what the context views does.
+		BroadcastChange();
+		return GetCurrentViewScopeRow();
+	}
+
+	FNavigationViewScopeColumn NextScope = {
+		.Targets = CurrentScope->Targets,
+		.CurrentTarget = CurrentScope->CurrentTarget
+	};
+	NextScope.Targets.RemoveAt(RemovedIndex);
+
+	if (NextScope.CurrentTarget == TargetRow)
+	{
+		// The target to the left takes over, or the one that moved into its place when it was first.
+		NextScope.CurrentTarget = NextScope.Targets.IsEmpty()
+			? FTedsRowHandle()
+			: NextScope.Targets[FMath::Max(RemovedIndex - 1, 0)];
+	}
+
+	// Each sub-scope loses the removed target and shifts past it.
+	FNavigationSubScopeColumn NextSubScope;
+	if (const FNavigationSubScopeColumn* SubScope = DataStorage->GetColumn<FNavigationSubScopeColumn>(GetCurrentViewScopeRow()))
+	{
+		for (FNavigationSubScopeItem Item : SubScope->Items)
+		{
+			Item.Start -= RemovedIndex < Item.Start ? 1 : 0;
+			Item.End -= RemovedIndex <= Item.End ? 1 : 0;
+			NextSubScope.Items.Add(Item);
+		}
+		NextSubScope.Normalize(NextScope.Targets.Num());
+	}
+
+	return PushViewScope(MoveTemp(NextScope), NextSubScope);
+}
+
+RowHandle FNavigationController::PushViewScope(FNavigationViewScopeColumn&& NextScope, const FNavigationSubScopeColumn& NextSubScope)
+{
+	FNavigationHistoryColumn* History = GetHistory();
+	if (!History)
+	{
+		UE_LOGF(LogTedsNavigationContext, Error, "No history column found!");
+		return InvalidRowHandle;
+	}
+
 	const TableHandle ViewScopeTable = DataStorage->FindTable(ViewScopeTableName);
 	if (ViewScopeTable == InvalidTableHandle)
 	{
@@ -376,9 +691,14 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 	RowHandle NewViewScopeRow = DataStorage->AddRow(ViewScopeTable);
 	if (FNavigationViewScopeColumn* ViewScope = DataStorage->GetColumn<FNavigationViewScopeColumn>(NewViewScopeRow))
 	{
-		*ViewScope = NextScope.GetValue();
+		*ViewScope = MoveTemp(NextScope);
 		
 		UE_LOGF(LogTedsNavigationContext, VeryVerbose, "Creating view scope %llu. Current: %llu", NewViewScopeRow.AsNumber(), ViewScope->CurrentTarget.AsNumber());
+	}
+
+	if (!NextSubScope.Items.IsEmpty())
+	{
+		DataStorage->AddColumn(NewViewScopeRow, FNavigationSubScopeColumn(NextSubScope));
 	}
 	
 	const RowHandle PreviousViewScopeRow = History->Current;
@@ -426,6 +746,45 @@ RowHandle FNavigationController::NavigateTo(const FNavigateArgs& Args)
 	BroadcastChange();
 	
 	return NewViewScopeRow;
+}
+
+EScopeBehavior FNavigationController::ResolveScopeBehavior(const FNavigateArgs& Args, bool bTargetInScope) const
+{
+	if (Args.ScopeBehavior.IsSet())
+	{
+		return Args.ScopeBehavior.GetValue();
+	}
+
+	if (const FNavigationContextConfigColumn* Config = DataStorage->GetColumn<FNavigationContextConfigColumn>(Row))
+	{
+		const TOptional<EScopeBehavior>& Specific = bTargetInScope ? Config->InternalScopeBehavior : Config->ExternalScopeBehavior;
+		if (Specific.IsSet())
+		{
+			return Specific.GetValue();
+		}
+		if (Config->DefaultScopeBehavior.IsSet())
+		{
+			return Config->DefaultScopeBehavior.GetValue();
+		}
+	}
+
+	return bTargetInScope ? GetInternalScopeBehavior() : GetExternalScopeBehavior();
+}
+
+TOptional<EScopeBehavior> FNavigationController::ResolveBreadcrumbScopeBehavior() const
+{
+	if (DataStorage)
+	{
+		if (const FNavigationContextConfigColumn* Config = DataStorage->GetColumn<FNavigationContextConfigColumn>(Row))
+		{
+			if (Config->BreadcrumbScopeBehavior.IsSet())
+			{
+				return Config->BreadcrumbScopeBehavior;
+			}
+		}
+	}
+
+	return GetBreadcrumbScopeBehavior();
 }
 
 bool FNavigationController::CanGoBack() const

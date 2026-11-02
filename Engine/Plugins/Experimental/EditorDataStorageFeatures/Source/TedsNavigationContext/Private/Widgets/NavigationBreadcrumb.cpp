@@ -14,6 +14,24 @@ namespace UE::Editor::DataStorage::NavigationContext
 // How long the mouse must dwell over a crumb before its directory steps become individually targetable.
 static constexpr float PierceDwellSeconds = 1.0f;
 
+// Chooses how a click on a crumb or one of its directory steps affects the sub-scope.
+static ESubScopeMode GetSubScopeMode(const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.IsAltDown())
+	{
+		// Alt drops any sub-scope the crumb is in.
+		return ESubScopeMode::Clear;
+	}
+
+	if (MouseEvent.IsShiftDown())
+	{
+		// Shift extends the sub-scope from the current target to the clicked one.
+		return ESubScopeMode::SetOrExtend;
+	}
+
+	return ESubScopeMode::Default;
+}
+
 FPathRelation GetRelation(const SBreadcrumb* Context, const SBreadcrumb* Other)
 {
 	if (!Context || !Other)
@@ -144,7 +162,8 @@ FReply SBreadcrumb::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 		{
 			FNavigationController Controller(DataStorage, NavigationContextRow);
 			Controller.NavigateTo({
-				.TargetRow = TargetRow
+				.TargetRow = TargetRow,
+				.SubScopeMode = GetSubScopeMode(MouseEvent)
 			});
 			
 			bIsPressed = true;
@@ -215,13 +234,16 @@ void SBreadcrumb::SetPierceMode(bool bInPierceMode)
 	}
 }
 
-void SBreadcrumb::OnDirectoryStepClicked(const FString& TargetPath)
+void SBreadcrumb::OnDirectoryStepClicked(const FString& TargetPath, ESubScopeMode SubScopeMode)
 {
 	FNavigationController Controller(DataStorage, NavigationContextRow);
 	Controller.NavigateTo({
 		.TargetPath = TargetPath,
 		.RelativeTo = TargetRow,
 		.Direction = EViewDirection::Left,
+		.SubScopeMode = SubScopeMode,
+		// Parent path steps can force a behavior. When they don't, the usual internal / external rules apply.
+		.ScopeBehavior = Controller.ResolveBreadcrumbScopeBehavior(),
 	});
 }
 
@@ -255,6 +277,7 @@ void SBreadcrumb::OnPreviousChanged()
 		SeparatorSlot->AttachWidget(
 			SNew(SImage)
 			.Image(&Style->NavigationJumpBrush)
+			.DesiredSizeOverride(Style->IconSize)
 			.ColorAndOpacity(Style->DelimiterText.ColorAndOpacity)
 		);
 	}
@@ -447,7 +470,7 @@ FReply SBreadcrumbStep::OnMouseButtonUp(const FGeometry& MyGeometry, const FPoin
 		const bool bReleasedOverStep = MyGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition());
 		if (TSharedPtr<SBreadcrumb> Owner = OwnerCrumb.Pin(); bReleasedOverStep && Owner)
 		{
-			Owner->OnDirectoryStepClicked(TargetPath);
+			Owner->OnDirectoryStepClicked(TargetPath, GetSubScopeMode(MouseEvent));
 		}
 
 		return FReply::Handled().ReleaseMouseCapture();

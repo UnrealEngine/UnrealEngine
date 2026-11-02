@@ -97,9 +97,8 @@ SSlidingPanelAreaBase::~SSlidingPanelAreaBase() = default;
 void SSlidingPanelAreaBase::ConstructBase(const FSlidingPanelAreaSettings& InSettings)
 {
 	Settings = InSettings;
+	// The panel widths can change at any time, so they are clamped as they are read. @see GetMinPanelWidth
 	Settings.HeaderWidth = FMath::Max(Settings.HeaderWidth, 0.0f);
-	Settings.MinPanelWidth = FMath::Max(Settings.MinPanelWidth, Settings.HeaderWidth);
-	Settings.PreferredPanelWidth = FMath::Max(Settings.PreferredPanelWidth, Settings.MinPanelWidth);
 	Settings.ResizeZoneWidth = FMath::Max(Settings.ResizeZoneWidth, 0.0f);
 	if (!Settings.Style)
 	{
@@ -169,6 +168,12 @@ void SSlidingPanelAreaBase::RevealPanel(const TSharedRef<SWidget>& WidgetInPanel
 	RevealPanel(FindPanelContaining(WidgetInPanel));
 }
 
+void SSlidingPanelAreaBase::SkipNextAnimation()
+{
+	bIsSnapPending = true;
+	Invalidate(EInvalidateWidgetReason::Layout);
+}
+
 int32 SSlidingPanelAreaBase::GetRevealedPanelIndex() const
 {
 	return RevealedPanelId.IsSet() ? EntryToPanelIndex(FindEntryIndexById(RevealedPanelId.GetValue())) : INDEX_NONE;
@@ -229,7 +234,7 @@ void SSlidingPanelAreaBase::SetPanelWidthOverride(int32 PanelIndex, TOptional<fl
 
 	if (InWidth.IsSet())
 	{
-		InWidth = FMath::Max(InWidth.GetValue(), Settings.MinPanelWidth);
+		InWidth = FMath::Max(InWidth.GetValue(), GetMinPanelWidth());
 	}
 
 	GetMutableEntryState(GetEntryIndex(PanelIndex)).WidthOverride = InWidth;
@@ -259,14 +264,32 @@ void SSlidingPanelAreaBase::SetScrollPosition(float InScrollPosition)
 const SSlidingPanelAreaBase::FPanelSizing& SSlidingPanelAreaBase::GetTargetSizing(float AreaWidth) const
 {
 	const uint32 PanelsVersion = GetPanelsVersion();
-	if (!LayoutCache.bIsTargetSizingValid || LayoutCache.TargetSizingAreaWidth != AreaWidth || LayoutCache.TargetSizingPanelsVersion != PanelsVersion)
+	const float MinPanelWidth = GetMinPanelWidth();
+	const float PreferredPanelWidth = GetPreferredPanelWidth();
+	if (!LayoutCache.bIsTargetSizingValid
+		|| LayoutCache.TargetSizingAreaWidth != AreaWidth
+		|| LayoutCache.TargetSizingMinPanelWidth != MinPanelWidth
+		|| LayoutCache.TargetSizingPreferredPanelWidth != PreferredPanelWidth
+		|| LayoutCache.TargetSizingPanelsVersion != PanelsVersion)
 	{
 		ComputeTargetSizing(AreaWidth, LayoutCache.TargetSizing);
 		LayoutCache.TargetSizingAreaWidth = AreaWidth;
+		LayoutCache.TargetSizingMinPanelWidth = MinPanelWidth;
+		LayoutCache.TargetSizingPreferredPanelWidth = PreferredPanelWidth;
 		LayoutCache.TargetSizingPanelsVersion = PanelsVersion;
 		LayoutCache.bIsTargetSizingValid = true;
 	}
 	return LayoutCache.TargetSizing;
+}
+
+float SSlidingPanelAreaBase::GetMinPanelWidth() const
+{
+	return FMath::Max(Settings.MinPanelWidth.Get(), Settings.HeaderWidth);
+}
+
+float SSlidingPanelAreaBase::GetPreferredPanelWidth() const
+{
+	return FMath::Max(Settings.PreferredPanelWidth.Get(), GetMinPanelWidth());
 }
 
 const SSlidingPanelAreaBase::FPanelSizing& SSlidingPanelAreaBase::GetPanelSizing(float AreaWidth) const
@@ -319,7 +342,9 @@ void SSlidingPanelAreaBase::ComputeTargetSizing(float AreaWidth, FPanelSizing& O
 
 		// A full panel covers everything except the headers of the other panels.
 		const float FullWidth = FMath::Max(HeaderWidth, AreaWidth - HeaderOverhead + HeaderWidth);
-		const float DefaultWidth = FMath::Max(HeaderWidth, FMath::Min(Settings.PreferredPanelWidth, AreaWidth - HeaderOverhead));
+		const float DefaultWidth = FMath::Max(HeaderWidth, FMath::Min(GetPreferredPanelWidth(), AreaWidth - HeaderOverhead));
+		// Overrides are clamped when set, but the minimum may have grown since.
+		const float MinPanelWidth = GetMinPanelWidth();
 
 		float TotalWidth = 0.0f;
 		int32 NumOverriddenPanels = 0;
@@ -338,7 +363,7 @@ void SSlidingPanelAreaBase::ComputeTargetSizing(float AreaWidth, FPanelSizing& O
 
 			const float Width = State.bFull
 				? FullWidth
-				: FMath::Min(State.WidthOverride.Get(DefaultWidth), FullWidth);
+				: FMath::Min(State.WidthOverride.IsSet() ? FMath::Max(State.WidthOverride.GetValue(), MinPanelWidth) : DefaultWidth, FullWidth);
 
 			OutWidths[EntryIndex] = Width;
 			TotalWidth += Width;
@@ -453,7 +478,8 @@ void SSlidingPanelAreaBase::UpdateMotions(float AreaWidth, double CurrentTime, f
 
 	// A struggling editor would only show a few choppy steps of each animation, so the layout jumps there instead.
 	const bool bIsRunningSmoothly = FSlateApplication::IsInitialized() && FSlateApplication::Get().IsRunningAtTargetFrameRate();
-	const bool bSnap = !LastMotionUpdateTime.IsSet() || !bIsRunningSmoothly || CurrentTime - LastMotionUpdateTime.GetValue() > MaxAnimatedTickGap;
+	const bool bSnap = bIsSnapPending || !LastMotionUpdateTime.IsSet() || !bIsRunningSmoothly || CurrentTime - LastMotionUpdateTime.GetValue() > MaxAnimatedTickGap;
+	bIsSnapPending = false;
 	bool bHasChanged = bSnap;
 	bool bIsSettled = true;
 
@@ -465,6 +491,17 @@ void SSlidingPanelAreaBase::UpdateMotions(float AreaWidth, double CurrentTime, f
 		bAreWidthsEasing = !bSnap;
 		LastPanelListVersion = PanelListVersion;
 	}
+
+	// A new minimum or preferred width is a sudden jump for every panel it applies to, so ease into it.
+	const float MinPanelWidth = GetMinPanelWidth();
+	const float PreferredPanelWidth = GetPreferredPanelWidth();
+	if ((LastMinPanelWidth.IsSet() && LastMinPanelWidth.GetValue() != MinPanelWidth)
+		|| (LastPreferredPanelWidth.IsSet() && LastPreferredPanelWidth.GetValue() != PreferredPanelWidth))
+	{
+		bAreWidthsEasing = !bSnap;
+	}
+	LastMinPanelWidth = MinPanelWidth;
+	LastPreferredPanelWidth = PreferredPanelWidth;
 
 	auto Step = [DeltaTime, bSnap, &bHasChanged, &bIsSettled](FSpringValue& Spring, float Target, float Tolerance, bool bAnimate)
 	{
@@ -596,7 +633,7 @@ void SSlidingPanelAreaBase::UpdateRevealTarget(int32 EntryIndex)
 	TargetScrollPosition = FMath::Clamp(TargetScrollPosition, 0.0f, MaxScrollPosition);
 
 	// While nothing has been shown yet, animating would visibly slide the area in from its initial position.
-	if (!AreMotionsInitialized())
+	if (!AreMotionsInitialized() || bIsSnapPending)
 	{
 		Scroll.Snap(TargetScrollPosition);
 		Invalidate(EInvalidateWidgetReason::Layout);

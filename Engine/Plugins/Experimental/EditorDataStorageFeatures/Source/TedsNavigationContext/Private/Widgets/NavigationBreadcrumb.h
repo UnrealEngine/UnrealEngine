@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "NavigationBarStyle.h"
+#include "Widgets/NavigationBarStyle.h"
 #include "TedsNavigationContextController.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SBoxPanel.h"
@@ -76,7 +76,7 @@ private:
 	EActiveTimerReturnType OnDwellElapsed(double InCurrentTime, float InDeltaTime);
 
 	void SetPierceMode(bool bInPierceMode);
-	void OnDirectoryStepClicked(const FString& TargetPath);
+	void OnDirectoryStepClicked(const FString& TargetPath, ESubScopeMode SubScopeMode);
 	const FNavigationBreadcrumbStyle& GetCurrentCrumbStyle() const;
 	const FSlateBrush* GetBackgroundBrush() const;
 	FSlateColor GetDirectoryColor() const;
