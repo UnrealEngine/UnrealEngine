@@ -90,6 +90,29 @@ namespace WorldPartitionMeshPartitionBuilderLocals
 		UE_LOGF(LogMegaMeshEditor, Display, "[%i / %i] Building compiled sections...", InTotalSectionNumber, InTotalNumberOfSectionsToBuild);
 	}
 
+	/**
+	 * Releases what the builder can release on demand: the modifier graph and mesh builder caches, then
+	 * unreferenced objects and allocator caches. Must only be called while no build pipeline is in flight.
+	 */
+	void ReclaimMemory(UWorld* InWorld)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(WorldPartitionMeshPartitionBuilderLocals::ReclaimMemory);
+
+		constexpr double BytesToGB = 1.0 / (1024.0 * 1024.0 * 1024.0);
+		const FPlatformMemoryStats MemStatsBefore = FPlatformMemory::GetStats();
+
+		UMeshPartitionEditorSubsystem::ClearCaches();
+
+		// Tick first so engine/render resources queued for deletion are processed before the GC.
+		FWorldPartitionHelpers::FakeEngineTick(InWorld);
+		FWorldPartitionHelpers::DoCollectGarbage();
+		FMemory::Trim();
+
+		const FPlatformMemoryStats MemStatsAfter = FPlatformMemory::GetStats();
+		UE_LOGF(LogMegaMeshEditor, Display, "Memory limit exceeded: cleared build caches and collected garbage (used physical %.2f GB -> %.2f GB). Building one section at a time until memory is available.",
+			MemStatsBefore.UsedPhysical * BytesToGB, MemStatsAfter.UsedPhysical * BytesToGB);
+	}
+
 	TNotNull<const UMeshPartitionDefinition*> ResolveDefinitionOrDefault(const AMeshPartition* InMeshPartition)
 	{
 		if (const UMeshPartitionDefinition* Definition = InMeshPartition->GetMeshPartitionDefinition())
@@ -735,6 +758,38 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 
 	int NumTasksInFlight = 0;
 
+	// Set once memory has been reclaimed under memory pressure, cleared when a build completes
+	// (the only point where reclaiming again can free anything new).
+	bool bReclaimedSinceLastBuild = false;
+
+	auto CanStartTask = [&]() -> bool
+	{
+		if (NumTasksInFlight >= MaxTasksInFlight)
+		{
+			return false;
+		}
+
+		if (!FWorldPartitionHelpers::HasExceededMaxMemory())
+		{
+			return true;
+		}
+
+		// Over the memory limit: wait for in-flight builds to finish
+		if (NumTasksInFlight > 0)
+		{
+			return false;
+		}
+
+		if (!bReclaimedSinceLastBuild)
+		{
+			WorldPartitionMeshPartitionBuilderLocals::ReclaimMemory(InWorld);
+			bReclaimedSinceLastBuild = true;
+		}
+
+		// Never refuse when nothing is in flight, otherwise the build simply stalls forever
+		return true;
+	};
+
 	while (!AllTaskCompleted)
 	{
 		AllTaskCompleted = true;
@@ -744,7 +799,7 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 			switch (Task.State)
 			{
 				case ETaskState::Ready:
-					if (NumTasksInFlight < MaxTasksInFlight && !FWorldPartitionHelpers::HasExceededMaxMemory())
+					if (CanStartTask())
 					{
 						Task.ReuseCompiledSectionActorDescGuid.Invalidate();
 
@@ -893,7 +948,10 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 					}
 
 					Task.State = ETaskState::Completed;
+					// Release the finished pipeline
+					Task.BuildPipeline.Reset();
 					NumTasksInFlight--;
+					bReclaimedSinceLastBuild = false;
 
 					break;
 				}

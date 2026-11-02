@@ -51,22 +51,7 @@ TAutoConsoleVariable<int32> CVarGCThresholdMB(TEXT("MeshPartition.Preview.GCThre
 static FAutoConsoleCommand CmdClearCache(
 	TEXT("MegaMesh.Cache.Clear"),
 	TEXT("Clears all data stored in the MegaMesh build caches"),
-	FConsoleCommandDelegate::CreateLambda([]()
-		{
-			if (MeshPartition::FModifierGraphCache* Cache = UMeshPartitionEditorSubsystem::GetGraphCache())
-			{
-				UE_LOGF(LogMegaMeshEditor, Log, "Freed %.3lf MB from the MegaMesh Preview build cache", Cache->GetTotalMemoryUsageMB());
-				Cache->Clear();
-				ensure(Cache->GetTotalMemoryUsageMB() == 0.);
-			}
-
-			if (MeshPartition::FMeshBuilder* Builder = UMeshPartitionEditorSubsystem::GetMeshBuilder())
-			{
-				UE_LOGF(LogMegaMeshEditor, Log, "Freed %.3lf MB from the MegaMesh Builder cache", Builder->GetCacheTotalMemoryUsageMB());
-				Builder->ClearCache();
-				ensure(Builder->GetCacheTotalMemoryUsageMB() == 0.);
-			}
-		})
+	FConsoleCommandDelegate::CreateStatic(&UMeshPartitionEditorSubsystem::ClearCaches)
 );
 
 static FAutoConsoleCommand CmdCacheLogUsage(
@@ -86,6 +71,23 @@ static FAutoConsoleCommand CmdCacheLogUsage(
 			}
 		})
 );
+
+void UMeshPartitionEditorSubsystem::ClearCaches()
+{
+	UMeshPartitionEditorSubsystem* Instance = UMeshPartitionEditorSubsystem::Get();
+	if (!Instance)
+	{
+		return;
+	}
+
+	UE_LOGF(LogMegaMeshEditor, Log, "Freed %.3lf MB from the MegaMesh Preview build cache", Instance->GraphCache.GetTotalMemoryUsageMB());
+	Instance->GraphCache.Clear();
+	ensure(Instance->GraphCache.GetTotalMemoryUsageMB() == 0.);
+
+	UE_LOGF(LogMegaMeshEditor, Log, "Freed %.3lf MB from the MegaMesh Builder cache", Instance->MeshBuilder.GetCacheTotalMemoryUsageMB());
+	Instance->MeshBuilder.ClearCache();
+	ensure(Instance->MeshBuilder.GetCacheTotalMemoryUsageMB() == 0.);
+}
 
 UMeshPartitionEditorSubsystem::UMeshPartitionEditorSubsystem()
 {

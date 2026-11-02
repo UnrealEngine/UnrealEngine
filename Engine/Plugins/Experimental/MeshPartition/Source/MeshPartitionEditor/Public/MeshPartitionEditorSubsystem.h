@@ -102,6 +102,8 @@ public:
 		return Instance ? &Instance->MeshBuilder : nullptr;
 	}
 
+	static UE_API void ClearCaches();
+
 	static MeshPartition::FModifierDescriptorCache* GetDescriptorCache()
 	{
 		UMeshPartitionEditorSubsystem* Instance = UMeshPartitionEditorSubsystem::Get();
