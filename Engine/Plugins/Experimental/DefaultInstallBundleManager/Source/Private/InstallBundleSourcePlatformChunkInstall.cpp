@@ -104,7 +104,7 @@ void FInstallBundleSourcePlatformChunkInstall::TickUpdateChunkOrder()
 				{
 					for (FName NamedChunk : PriorityNamedChunks)
 					{
-						PlatformChunkInstall->PrioritizeNamedChunk( NamedChunk, EChunkPriority::High );
+						PlatformChunkInstall->PrioritizeNamedChunk( NamedChunk, EChunkPriority::Immediate );
 					}
 				},
 				[this]()
