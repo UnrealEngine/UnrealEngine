@@ -8,11 +8,13 @@ import dashboard from "horde/backend/Dashboard";
 import { CheckListOption, CheckListOptionSmall, getPhaseSessionStatusColor, ICheckListOption, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, PhaseValues, StreamSelector, styles, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { getEventStyling } from "./testAutomationEvents";
+import { MetaTabStrip } from "./metaTabStrip";
 import { MetaSelectorContext, PhaseStatusGroup, MetadataItem } from "./phaseGrid";
-import { TestIssuesModal } from "./testAutomationIssue";
 import { KnownTestIssueHoverCard, testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
+import { TestIssuesTrackerButton } from "./testIssuesTrackerButton";
 import { getSessionHref } from "./testAutomationLinks";
+import { getTrackerUrl, ISSUES_PARAM, ISSUE_PARAM } from "./testAutomationTracker";
 
 const metaWidth = 20;
 const phaseRowHeight = 44;
@@ -73,7 +75,13 @@ const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelect
                                 onClick={() => onClick(group.phase.key, m)}
                                 >                                    
                                     { !!knownIssue &&
-                                        <KnownTestIssueHoverCard issue={knownIssue} streamId={handler.stream} triggerStyle={{ height: 30, width: metaWidth, top: -4, left: -4 }} />
+                                        <KnownTestIssueHoverCard issue={knownIssue} streamId={handler.stream} triggerStyle={{ height: 30, width: metaWidth, top: -4, left: -4 }}
+                                            trackerHref={context.test ? getTrackerUrl({ testId: context.test.id, issueKey: knownIssue.key }) : undefined}
+                                            onOpenTracker={() => {
+                                                if (!context.test) return;
+                                                handler.setSearchParam(ISSUES_PARAM, context.test.id);
+                                                handler.setSearchParam(ISSUE_PARAM, knownIssue.key);
+                                            }} />
                                     }
                                     { !!status && <FontIcon style={{ fontSize: 12 * (iconSizeFactor + 1), color: iconColor }} iconName="Square" /> }
                                     { !!status && !!knownIssue && <FontIcon style={{ fontSize: 8, color: testIssueColor(), position: 'absolute', bottom: 25, left: 0 }} iconName="StatusCircleOuter" /> }
@@ -382,31 +390,22 @@ const MetaSelector: React.FC<{ onClickMeta?: (meta?: MetadataItem) => void, stat
     stateContext.subscribeFilteredPhases();
     stateContext.subscribeSelectedMeta();
     
-    const eventStyles = getEventStyling();
     const forkingMetaKey = stateContext.forkingMetaKey;
     const phaseStatus = useMemo(() => new Map(stateContext.metas.map(m => [m.meta, stateContext.filteredPhases.map(p => p.getMetadataStatus(m)).filter(s => !!s)])), [stateContext.metas, stateContext.filteredPhases]);
 
-    const metaBackgroundColor = dashboard.darktheme ? "#1F2223" : "#f3f2f1";
+    const byId = (key: string) => stateContext.metas.find(m => m.meta.id === key);
 
-    return <Stack verticalAlign="start" horizontal style={{paddingTop: 1, anchorName: '--meta-values'}} >
-                {!!stateContext.metas &&
-                    stateContext.metas.filter(m => m.visible).map(m => {
-                        return <Stack key={`meta-${m.meta.id}`} verticalAlign="start"
-                                    style={{ backgroundColor: stateContext.selectedMeta?.meta === m.meta ? metaBackgroundColor : undefined, cursor: onClickMeta ? 'pointer' : 'default' }}
-                                    className={`${stateContext.selectedMeta?.meta === m.meta ? eventStyles.highlighted : undefined} ${getMetaCellClassName(m.meta.id)}`}
-                                    onMouseOver={() => stateContext.onMetaHovered?.(m)}
-                                    onMouseLeave={() => stateContext.onMetaHovered?.(undefined)}
-                                    onClick={() => stateContext.selectedMeta?.meta === m.meta ? onClickMeta?.(undefined) : onClickMeta?.(m)}
-                               >
-                                    <Stack                                        
-                                        verticalAlign="start"
-                                        horizontalAlign="center"
-                                        style={{ width: metaWidth, height: 24, padding: 2, background: !!forkingMetaKey ? stateContext.metaValueColors?.get(m.meta.getValue(forkingMetaKey), "60") : undefined }}
-                                    >{PhasesStatusPie(phaseStatus.get(m.meta)!, 9)}</Stack>
-                                </Stack>
-                    })
-                }
-            </Stack>
+    const items = stateContext.metas.filter(m => m.visible).map(m => ({
+        key: m.meta.id,
+        selected: stateContext.selectedMeta?.meta === m.meta,
+        color: !!forkingMetaKey ? stateContext.metaValueColors?.get(m.meta.getValue(forkingMetaKey), "60") : undefined,
+        className: getMetaCellClassName(m.meta.id),
+        content: PhasesStatusPie(phaseStatus.get(m.meta)!, 9)
+    }));
+
+    return <MetaTabStrip style={{ anchorName: '--meta-values' }} items={items}
+        onHover={(key) => stateContext.onMetaHovered?.(key ? byId(key) : undefined)}
+        onClick={(key, selected) => selected ? onClickMeta?.(undefined) : onClickMeta?.(byId(key))} />
 });
 
 const headerStyles = {
@@ -543,7 +542,6 @@ const getPhaseColumn = (context: MetaSelectorContext, handler: TestDataHandler, 
 }
 
 export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHandler, onDismiss: () => void }> = observer(({ testId, handler, onDismiss }) => {
-    const openTestIssues = !!handler.getSearchParam('issues');
 
     const listBoundaryRef = useRef<HTMLDivElement | null>(null);
     const listRef = useRef<List>();
@@ -566,6 +564,12 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
 
     const columns = useMemo(() => getPhaseColumn(metaSelectorContext, handler, onPhaseNameRender, onMetaStatusRender, onHistoryRender)
     , [metaSelectorContext, handler, onPhaseNameRender, onMetaStatusRender, onHistoryRender, metaSelectorContext.filteredPhasesUpdated]);
+
+    const filterRefresh = phaseFiltersContext.refresh;
+    useEffect(() => {
+        if (!metaSelectorContext.phaseGroups.length) return;
+        metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
+    }, [filterRefresh, metaSelectorContext, testId]);
 
     const onPhaseNameHeaderRender = useCallback((column: PhaseColumn) => {
         const handler = column.handler!;
@@ -783,18 +787,6 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
 
     return <Stack style={{width: '100%', height: '100%'}} styles={localListStyles}>
                 <Stack grow style={{height: '100%'}}>
-                    {openTestIssues && !!testStatus && 
-                        <TestIssuesModal
-                            handler={handler}
-                            status={testStatus}
-                            onDismiss={() => handler.removeSearchParam('issues')}
-                            onFilterChange={(testId: string, filters: string[]) => {
-                                phaseFiltersContext.setFilters(testId, filters);
-                                metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
-                                phaseFiltersContext.forceRefresh();
-                            }}
-                        />
-                    }
                     <Stack horizontal verticalAlign="start" tokens={{childrenGap: 10}}>
                         <Stack style={{ paddingLeft: 8, minWidth: 550 }} tokens={{childrenGap: 5}}>
                             <Text style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: "default" }}>{test?.name ?? testId}{!!metaSelectorContext.commonMetaString && ` - ${metaSelectorContext.commonMetaString}`}</Text>
@@ -884,26 +876,7 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                         {(failureEnabled || interruptedEnabled) &&
                             <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
                                 <Stack horizontal verticalAlign='center' style={{}}>
-                                    <TooltipHost content={`Open test issue tracker (${` ${unacknowledgedCount > 0 ? unacknowledgedCount + ' new ':''}`}${knownIssueCount > 0? knownIssueCount + ' known ':''})`}>
-                                        <Stack key={`ts-${knownIssueCount}-${unacknowledgedCount}`} horizontal verticalAlign='center'
-                                            style={{ height: 28, borderRadius: 4, overflow: 'hidden', cursor: 'pointer' }}
-                                            onClick={() => { handler.setSearchParam('issues', '1') }}>
-                                            <Stack horizontalAlign='center' verticalAlign='center' style={{ width: 28, height: 28, color: failureButtonTextColor, backgroundColor: testIssueColor(unacknowledgedCount > 0) }}>
-                                                <FontIcon style={{ fontSize: 19 }} iconName='Bug' />
-                                            </Stack>
-                                            {/* one chip split vertically: new on top, known at the bottom */}
-                                            {(!!knownIssueCount || !!unacknowledgedCount) &&
-                                                <Stack style={{ width: 24 }}>
-                                                    {[{ count: unacknowledgedCount, isNew: true }, { count: knownIssueCount, isNew: false }].map(({ count, isNew }) =>
-                                                        <Stack key={isNew ? 'new' : 'known'} horizontalAlign='center' verticalAlign='center'
-                                                            style={{ height: 14, backgroundColor: count > 0 ? testIssueColor(isNew) : (dashboard.darktheme ? '#ffffff0f' : '#0000000f') }}>
-                                                            <Text style={{ fontSize: 10, lineHeight: '14px', fontWeight: 600, color: count > 0 ? failureButtonTextColor : undefined, opacity: count > 0 ? 1 : 0.5 }}>{count}</Text>
-                                                        </Stack>
-                                                    )}
-                                                </Stack>
-                                            }
-                                        </Stack>
-                                    </TooltipHost>
+                                    <TestIssuesTrackerButton knownIssueCount={knownIssueCount} unacknowledgedCount={unacknowledgedCount} onClick={() => handler.setSearchParam('issues', testId)} />
                                 </Stack>
                             </Stack>
                         }

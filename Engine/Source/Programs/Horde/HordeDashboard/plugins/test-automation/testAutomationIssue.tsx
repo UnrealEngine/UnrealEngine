@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { IconButton, Modal, Stack, Text } from "@fluentui/react";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { IconButton, Modal, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestMetaStatus } from "./testData";
+import { buildTrackerFocus, ENV_PARAM, ENV_STREAM_PARAM, ISSUE_PARAM, initialIssueKeyFor, ISSUES_PARAM, TrackerFocus, trackerFocusFromParams, trackerHostKind } from "./testAutomationTracker";
+import { phaseFiltersContext, StreamSelector } from "./testAutomationCommon";
 import { TestIssueType } from "./testIssue";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { TestIssueContext } from "./testAutomationIssueContext";
@@ -10,12 +13,13 @@ import { TestIssuesView, NavigateToIssueFn } from "./testAutomationIssueList";
 import { TestIssueDetailsPanel } from "./testAutomationIssueDetails";
 import { getHordeTheme } from "horde/styles/theme";
 import { useWindowSize } from "horde/base/utilities/hooks";
+import { projectStore } from "horde/backend/ProjectStore";
 
 const defaultDetailsHeightRatio = 0.6;
 const minDetailsHeight = 200;
 const minListHeight = 200;
 
-export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, heightStorageKey: string, onDismiss?: () => void, onFilterChange?: (testId: string, filters: string[]) => void }> = ({ handler, status, sessionId, heightStorageKey, onDismiss, onFilterChange }) => {
+export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, heightStorageKey: string, focus?: TrackerFocus, selectedIssueKey?: string, onSelectedIssueChange?: (key?: string) => void, onDismiss?: () => void, onFilterChange?: (testId: string, filters: string[]) => void }> = ({ handler, status, heightStorageKey, focus, selectedIssueKey, onSelectedIssueChange, onDismiss, onFilterChange }) => {
     // each embedding context (modal, pivot tab, ...) persists its own pane height
     const detailsHeightStorageKey = StoreKey.IssueDetailsHeight(heightStorageKey);
     const [selectedState, setSelectedState] = useState<{issue?: TestIssueType, context?: TestIssueContext}>({});
@@ -78,11 +82,16 @@ export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: 
         }
     }, []);
 
+    // the last key this panel sent to the URL, until the URL catches up
+    const emittedKeyRef = useRef<string | undefined>(undefined);
+    useEffect(() => { if (selectedIssueKey === emittedKeyRef.current) emittedKeyRef.current = undefined }, [selectedIssueKey]);
+
     // deselecting stops any active drag too, so a background poll dismissing the issue can't leave a drag hanging
     const dismissSelection = useCallback(() => {
         stopDragRef.current?.();
         setSelectedState({});
-    }, []);
+        onSelectedIssueChange?.(undefined);
+    }, [onSelectedIssueChange]);
 
     // drag the divider to resize the details pane; pointer capture keeps tracking it off-element
     const onResizerPointerDown = useCallback((downEvent: React.PointerEvent<HTMLDivElement>) => {
@@ -122,14 +131,15 @@ export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: 
 
     return <div ref={containerRef} style={{display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0}}>
                 <Stack style={{flex: '1 1 auto', minHeight: 0}}>
-                    <TestIssuesView status={status} sessionId={sessionId} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}
+                    <TestIssuesView status={status} focus={focus} initialIssueKey={initialIssueKeyFor({ urlKey: selectedIssueKey, selectedKey: selectedState.issue?.key, emittedKey: emittedKeyRef.current })} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}
                         navigateRef={navigateRef}
                         onSelect={(issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => {
-                            setSelectedState((current) => {
-                                if (!force && current.issue === issue) return {};
-                                if (issue && !context) console.error("Test Issue Context was not specified!");
-                                return {issue: issue, context: context ?? current.context};
-                            });
+                            const current = selectedStateRef.current;
+                            if (issue && !context) console.error("Test Issue Context was not specified!");
+                            const next = (!force && current.issue === issue) ? {} : { issue, context: context ?? current.context };
+                            setSelectedState(next);
+                            emittedKeyRef.current = next.issue?.key;
+                            onSelectedIssueChange?.(next.issue?.key);
                         }}/>
                 </Stack>
                 { !!selectedState.issue && !!selectedState.context && <>
@@ -149,12 +159,13 @@ export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: 
             </div>
 }
 
-export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onDismiss: () => void, onFilterChange: (testId: string, filters: string[]) => void }> = ({ handler, status, sessionId, onDismiss, onFilterChange }) => {
-    const title = status.test.name;
+export const TestIssuesModal: React.FC<{ handler: TestDataHandler, title?: string, status?: TestMetaStatus, loading?: boolean, noDataText?: string, streams?: string[], selectedStream?: string, onStreamChange?: (streamId: string) => void, focus?: TrackerFocus, selectedIssueKey?: string, onSelectedIssueChange?: (key?: string) => void, onDismiss: () => void, onFilterChange?: (testId: string, filters: string[]) => void }> = ({ handler, title, status, loading, noDataText, streams, selectedStream, onStreamChange, focus, selectedIssueKey, onSelectedIssueChange, onDismiss, onFilterChange }) => {
+    const titleText = title ?? status?.test.name ?? '';
     return <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 4, width: 'calc(100vw - 300px)', hasBeenOpened: false, top: "80px" } }} onDismiss={() => onDismiss()} >
             <Stack grow>
                 <Stack horizontal verticalAlign="center">
-                    <Stack><Text style={{ paddingLeft: 8, fontSize: 16, fontWeight: 600 }}>Test Issues - {title}</Text></Stack>
+                    <Stack><Text style={{ paddingLeft: 8, fontSize: 16, fontWeight: 600 }}>Test Issues - {titleText}</Text></Stack>
+                    { !!streams && <Stack style={{ paddingLeft: 12 }}><StreamSelector streams={streams.filter(s => s !== selectedStream)} selected={selectedStream} onClick={(s) => onStreamChange?.(s)} /></Stack> }
                     <Stack grow />
                     <Stack className="Close">
                         <IconButton
@@ -165,8 +176,72 @@ export const TestIssuesModal: React.FC<{ handler: TestDataHandler, status: TestM
                     </Stack>
                 </Stack>
                 <Stack tokens={{ childrenGap: 1 }} style={{ padding: '4px 8px', overflow: "auto", height: 'calc(100vh - 150px)'} }>
-                    <TestIssuesSplitPanel status={status} sessionId={sessionId} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss} heightStorageKey="modal"/>
+                    { status
+                        ? <TestIssuesSplitPanel status={status} handler={handler} focus={focus} selectedIssueKey={selectedIssueKey} onSelectedIssueChange={onSelectedIssueChange} onFilterChange={onFilterChange} onDismiss={onDismiss} heightStorageKey="modal"/>
+                        : loading ? <Spinner size={SpinnerSize.medium} /> : <Text>{noDataText}</Text> }
                 </Stack>
             </Stack>
         </Modal>
 }
+
+export const TestIssuesTrackerHost: React.FC<{ handler: TestDataHandler }> = observer(({ handler }) => {
+    // read so the observer re-renders on URL and load changes
+    const searchUpdated = handler.searchUpdated;
+    const queryLoading = handler.queryLoading;
+    const subQueryLoading = handler.subQueryLoading;
+    const testDataQueryLoading = handler.testDataQueryLoading;
+    const testId = handler.getSearchParam(ISSUES_PARAM) as string | undefined;
+    const issueKey = handler.getSearchParam(ISSUE_PARAM) as string | undefined;
+    const sessionId = handler.getSearchParam('session') as string | undefined;
+    const details = sessionId ? handler.testTestData.get(sessionId) : undefined;
+    const [sessionPending, setSessionPending] = useState(() => !!sessionId && details === undefined);
+    const kind = trackerHostKind({ sessionId, sessionLoaded: !!details, sessionMatchesTest: !!details && details.test?.id === testId, grid: !!handler.getSearchParam('grid') });
+    const sessionHost = kind === 'session';
+    const gridHost = kind === 'grid';
+    const hasDetails = details !== undefined;
+    // the host requests the session itself, the call is cached so a repeat is cheap
+    useEffect(() => {
+        if (!sessionId || hasDetails) { setSessionPending(false); return }
+        let cancelled = false;
+        setSessionPending(true);
+        handler.queryTestData(sessionId).catch(() => undefined).finally(() => { if (!cancelled) setSessionPending(false) });
+        return () => { cancelled = true };
+    }, [sessionId, handler, hasDetails]);
+    const envKey = handler.getSearchParam(ENV_PARAM) as string | undefined;
+    const envStreamId = handler.getSearchParam(ENV_STREAM_PARAM) as string | undefined;
+    const envFocused = !!envKey && !!envStreamId;
+    const streamId = envFocused ? envStreamId : details && sessionHost ? details.streamId : handler.stream;
+    const test = details && sessionHost ? details.test : (testId ? handler.findTestById(testId) : undefined);
+    const status = !sessionPending && test && streamId ? handler.getStatusStream(streamId)?.tests.get(test) : undefined;
+    const envMetas = envFocused && test ? handler.getStatusStream(envStreamId!)?.tests.get(test)?.getMetadata() : undefined;
+    const focus = useMemo(
+        () => (envMetas ? trackerFocusFromParams(envKey, envStreamId, envMetas) : undefined) ?? (sessionHost && details ? buildTrackerFocus(details) : undefined),
+        [sessionHost, details, envKey, envStreamId, envMetas]);
+
+    if (!testId) {
+        return null;
+    }
+
+    const streams = !envFocused && !sessionHost && !gridHost && test ? handler.getStreamsWithTest(test) : undefined;
+    const onFilterChange = gridHost ? (id: string, filters: string[]) => {
+        phaseFiltersContext.setFilters(id, filters);
+        phaseFiltersContext.forceRefresh();
+    } : undefined;
+    const onDismiss = () => {
+        handler.removeSearchParam(ISSUE_PARAM);
+        handler.removeSearchParam(ENV_PARAM);
+        handler.removeSearchParam(ENV_STREAM_PARAM);
+        handler.removeSearchParam(ISSUES_PARAM);
+    };
+    const onSelectedIssueChange = (key?: string) => key ? handler.setSearchParam(ISSUE_PARAM, key, true) : handler.removeSearchParam(ISSUE_PARAM, true);
+    const loading = queryLoading || subQueryLoading || testDataQueryLoading || sessionPending;
+
+    // searchUpdated is only read to subscribe
+    void searchUpdated;
+
+    return <TestIssuesModal handler={handler} title={test?.name ?? testId} status={status} loading={loading}
+        noDataText={`No results for this test in ${projectStore.streamById(streamId ?? '')?.fullname ?? streamId}`}
+        streams={streams} selectedStream={handler.stream} onStreamChange={(s) => handler.selectStream(s)}
+        focus={focus} selectedIssueKey={issueKey} onSelectedIssueChange={onSelectedIssueChange}
+        onDismiss={onDismiss} onFilterChange={onFilterChange} />;
+});

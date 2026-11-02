@@ -5,7 +5,8 @@ import { useState, useEffect, useCallback, useRef, memo, useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestSessionDetails, TestPhaseStatus, MetadataRef, TestNameRef } from "./testData";
 import { TestPhaseOutcome } from './api';
-import { getSessionHref } from "./testAutomationLinks";
+import { getSessionHref, handleLinkClick } from "./testAutomationLinks";
+import { getSummaryUrl, getTrackerUrl, ISSUES_PARAM, ISSUE_PARAM } from "./testAutomationTracker";
 import dashboard from "horde/backend/Dashboard";
 import { ChangeButton } from "horde/components/ChangeButton";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
@@ -20,6 +21,7 @@ import { comparisonContext, PhaseComparisonPane } from "./testAutomationPhaseCom
 import { EventEntry } from "./testEventsModel";
 import { KnownTestIssueHoverCard, testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
+import { TestIssuesTrackerButton } from "./testIssuesTrackerButton";
 
 const PhaseHistoryPane: React.FC<{ test: TestNameRef, meta?: MetadataRef, phaseKey: string, streamId?: string, sessionId?: string, handler: TestDataHandler, onClickCompare: () => void }> = memo(observer(({test, meta, phaseKey, streamId, sessionId, handler, onClickCompare}) => {
 
@@ -125,7 +127,7 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
             </Stack>
 }));
 
-const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, toggleView: (phaseKey: string) => void, onNext?: () => void, onBack?: () => void }> = memo(observer(({ phase, expanded, toggleView, onNext, onBack }) => {
+const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, toggleView: (phaseKey: string) => void, onNext?: () => void, onBack?: () => void, onOpenTracker?: (issueKey: string) => void }> = memo(observer(({ phase, expanded, toggleView, onNext, onBack, onOpenTracker }) => {
     const onClick = useCallback(() => {
         toggleView(phase.key);
     }, [phase]);
@@ -148,9 +150,11 @@ const TestPhaseHeader: React.FC<{ phase: TestPhaseStatus, expanded: boolean, tog
                     </Stack>
                     <Stack horizontal verticalAlign="center">
                         <Stack style={{ paddingLeft: 5, paddingRight: 4, position: 'relative' }}>
-                            { !!knownIssue && <KnownTestIssueHoverCard issue={knownIssue} streamId={phase.streamId} triggerStyle={{ height: 20, width: 20, top: -4, left: 1 }} /> }
+                            { !!knownIssue && <KnownTestIssueHoverCard issue={knownIssue} streamId={phase.streamId} triggerStyle={{ height: 20, width: 20, top: -4, left: 1 }}
+                                trackerHref={phase.test ? getTrackerUrl({ testId: phase.test.id, issueKey: knownIssue.key, sessionId: phase.testDataId }) : undefined}
+                                onOpenTracker={() => onOpenTracker?.(knownIssue.key)} /> }
                             <FontIcon style={{ fontSize: 12, color: color }} iconName="Square" />
-                            { !!knownIssue && <FontIcon style={{ fontSize: 8, color: testIssueColor(), position: 'absolute', bottom: -4, left: 5 }} iconName="StatusCircleOuter" /> }
+                            { !!knownIssue && <FontIcon style={{ fontSize: 8, color: testIssueColor(), position: 'absolute', top: -3, left: 1 }} iconName="StatusCircleOuter" /> }
                         </Stack>
                         <Text style={{fontSize: 11}}>{phase.outcome}</Text>
                         {!!phase.tags &&
@@ -197,7 +201,12 @@ const TestPhaseSection: React.FC<{ phase: TestPhaseStatus, handler: TestDataHand
 
     const borderColor = dashboard.darktheme ? "#4D4C4B" : "#6D6C6B";
     return <Stack style={{ borderTopWidth: 1, borderTopColor: borderColor, borderTopStyle: 'solid', height: '100%', paddingTop: 3}}>
-                <TestPhaseHeader phase={phase} expanded={true} toggleView={toggleView} onNext={onNext} onBack={onBack} />
+                <TestPhaseHeader phase={phase} expanded={true} toggleView={toggleView} onNext={onNext} onBack={onBack}
+                    onOpenTracker={(key) => {
+                        if (!phase.test) return;
+                        handler.setSearchParam(ISSUES_PARAM, phase.test.id);
+                        handler.setSearchParam(ISSUE_PARAM, key);
+                    }} />
                 <TestPhaseExpandPane phase={phase} handler={handler}/>
             </Stack>
 }
@@ -368,6 +377,14 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
 
     const jobContext : JobContext | undefined = useMemo(() => sessionDetails ? getJobParams(sessionDetails, handler) : undefined, [sessionDetails, sessionDetails?.session]);
 
+    testIssueHandler.subscribeToIndexUpdate();
+
+    const trackerCounts = (() => {
+        if (!sessionDetails?.test) return { knownIssueCount: 0, unacknowledgedCount: 0 };
+        const { knownIssues, unacknowledged } = testIssueHandler.matchLatestSessions(sessionDetails.test.id, sessionDetails.session ? [sessionDetails.session] : []);
+        return { knownIssueCount: knownIssues.length, unacknowledgedCount: unacknowledged.length };
+    })();
+
     const onPagesUpdated = useCallback(() => {
         if (!focusPhase) return;
         const phaseIndex = filteredPhases.findIndex((phase) => phase.key === focusPhase);
@@ -449,8 +466,18 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                         <Stack horizontal verticalAlign="start" tokens={{childrenGap: 10}}>
                             <Stack style={{ paddingLeft: 8}} tokens={{childrenGap: 5}}>
                                 <Text style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{`${sessionDetails.name} - ${metaString}`}</Text>
-                                <Stack style={{ paddingLeft: 8 }} horizontal tokens={{childrenGap: 8}}>
-                                    <Text>{projectStore.streamById(sessionDetails.streamId)?.fullname ?? sessionDetails.streamId}</Text>
+                                <Stack style={{ paddingLeft: 8 }} horizontal verticalAlign="center" tokens={{childrenGap: 8}}>
+                                    <a href={getSummaryUrl(sessionDetails.streamId)} title="Open the summary for this stream" style={{ textDecoration: 'none', color: 'inherit' }}
+                                        onClick={(ev) => handleLinkClick(ev, () => {
+                                            handler.setSearchParam('view', TestViewType.Summary);
+                                            handler.setSearchParam('stream', sessionDetails.streamId);
+                                            handler.removeSearchParam('phase');
+                                            handler.removeSearchParam('session');
+                                        })}>
+                                        <Stack style={{ ...styles.streamBadge, width: 'auto', cursor: 'pointer' }} horizontalAlign="center" verticalAlign="center">
+                                            <Text style={{ fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>{projectStore.streamById(sessionDetails.streamId)?.fullname ?? sessionDetails.streamId}</Text>
+                                        </Stack>
+                                    </a>
                                     <ChangeButton job={jobContext?.job} rangeCL={jobContext?.rangeCL} />
                                     <Link href={`/job/${jobContext?.job?.id}?step=${jobContext?.step?.id}`} target="_blank"><Text style={{ fontSize: 12, whiteSpace: 'nowrap', color: hordeTheme.semanticColors.link }}>View Job</Text></Link>
                                     <Text style={{whiteSpace: 'nowrap'}}><span style={styles.labelSmall}>Run on: </span><span>{getShortNiceTime(sessionDetails.start, true, true, true)}</span></Text>
@@ -527,6 +554,14 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                             iconProps={{ iconName: 'ChevronUp' }}
                                             onClick={() => interruptedCursor.current && handler.setSearchParam('phase', interruptedCursor.current.back())} />
                                     </TooltipHost>
+                                </Stack>
+                            }
+
+                            {!!sessionDetails.test && (failureEnabled || interruptedEnabled) &&
+                                <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
+                                    <Stack horizontal verticalAlign='center' style={{}}>
+                                        <TestIssuesTrackerButton knownIssueCount={trackerCounts.knownIssueCount} unacknowledgedCount={trackerCounts.unacknowledgedCount} href={getTrackerUrl({ testId: sessionDetails.test.id, sessionId: testDataId })} onClick={() => handler.setSearchParam(ISSUES_PARAM, sessionDetails.test!.id)} />
+                                    </Stack>
                                 </Stack>
                             }
 

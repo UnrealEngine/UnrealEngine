@@ -14,6 +14,7 @@ import { TestSummary } from "./testAutomationSummary";
 import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, PhaseViewLink, SessionStatusBar, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { getPhaseViewUrl } from "./testAutomationLinks";
 import { TestPhasesView } from "./testAutomationPhaseView";
+import { TestIssuesTrackerHost } from "./testAutomationIssue";
 import { JobStepTestDataItem } from "./api";
 
 import { TestDataV2 } from "./testDataV2Fetcher";
@@ -738,6 +739,7 @@ export const TestAutomationView: React.FC = () => {
 
     const testDataId = searchParams.get('session');
     const testId = searchParams.get('grid');
+    const issuesTestId = searchParams.get('issues');
     const jobId = searchParams.get('job');
     const stepId = searchParams.get('step');
 
@@ -769,6 +771,9 @@ export const TestAutomationView: React.FC = () => {
                 <Stack grow style={{ padding: 12, backgroundColor: modeColors.background, height: 'calc(100vh - 136px)', overflow: 'auto'} } horizontalAlign='center'>
                     {initialized && !!jobId && !!stepId &&
                         <JobStepTestsSelectionModal jobId={jobId} stepId={stepId} />
+                    }
+                    {initialized && !!issuesTestId && !!handler.stream && (!!testDataId || !!testId || (searchParams.get('view') ?? TestViewType.Summary) === TestViewType.Summary) &&
+                        <TestIssuesTrackerHost handler={handler} />
                     }
                     {initialized && !!testDataId &&
                         <TestPhasesView testDataId={testDataId} handler={handler} />

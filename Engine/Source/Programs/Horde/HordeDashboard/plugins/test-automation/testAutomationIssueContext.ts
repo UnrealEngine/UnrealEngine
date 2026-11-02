@@ -13,6 +13,7 @@ import { EventLevel } from "./testEventsModel";
 import { PollBase } from "horde/backend/PollBase";
 import { getHordeTheme } from "horde/styles/theme";
 import { getHordeStyling } from "horde/styles/Styles";
+import { ISSUE_PARAM, ISSUES_PARAM, focusSeedIds, isFocusedMeta, metaLabelOf, savedFilterValues, TrackerFocus } from "./testAutomationTracker";
 
 export const issueListHeaderHeight = 42;
 const maxNumberOfErrorEvents = 5;
@@ -189,6 +190,7 @@ export const issueFilterDefs: IssueFilterDef[] = [
         id: 'platform', label: 'Platforms', kind: 'multiselect', needsOutcomes: true,
         getValues: (issue, ctx) => ctx.getIssueMetadata(issue).map(m => m.getValue('Platform')).filter((p): p is string => !!p)
     },
+    { id: 'metadata', label: 'Envs', kind: 'multiselect', needsOutcomes: true, getValues: (issue, ctx) => ctx.getIssueMetadata(issue).map(m => metaLabelOf(m.getValues())) },
     {
         id: 'stream', label: 'Streams', kind: 'multiselect', needsOutcomes: true, pinnedValue: (ctx) => ctx.stream,
         getValues: (issue, ctx) => ctx.getIssueStreamIds(issue),
@@ -321,6 +323,54 @@ export class TestIssueContext extends PollBase {
 
     setSession(sessionId: string, meta: MetadataRef) {
         this._selectedSession = this.testStatus.sessions.get(meta)?.history.find(s => s.id == sessionId)
+    }
+
+    get focus(): TrackerFocus | undefined { return this._focus }
+
+    setFocus(focus?: TrackerFocus) {
+        if (focus === this._focus) return;
+        this._focus = focus;
+        // seeded ids remember their pre-seed value, restored on clear and saved meanwhile
+        if (focus) {
+            ['metadata', 'stream'].filter(id => !this._seededFilters.has(id)).forEach(id => this._preSeedValues.set(id, this._filterValues.get(id)));
+            this._filterValues.set('metadata', new Set([focus.label]));
+            this._filterValues.set('stream', new Set([focus.streamId]));
+            this._seededFilters = new Set(['metadata', 'stream']);
+        } else {
+            this._seededFilters.forEach(id => {
+                const previous = this._preSeedValues.get(id);
+                if (previous) this._filterValues.set(id, previous); else this._filterValues.delete(id);
+            });
+            this._seededFilters.clear();
+            this._preSeedValues.clear();
+        }
+        this.setUpdated();
+    }
+
+    // drops the metadata and stream seeds that hide the issue the tracker opened on, true once decided
+    relaxFocusForIssue(issueKey: string): boolean {
+        if (!this._seededFilters.has('metadata') && !this._seededFilters.has('stream')) return true;
+        const issue = this.sidebarScopedIssues.find(i => i.key === issueKey);
+        if (this.outcomesPending || !issue) return false;
+        const selected = this._filterValues.get('metadata');
+        const selectedStreams = this._filterValues.get('stream');
+        const hidden = {
+            metadata: this._seededFilters.has('metadata') && !!selected && !this.getIssueMetadata(issue).some(m => selected.has(metaLabelOf(m.getValues()))),
+            stream: this._seededFilters.has('stream') && !!selectedStreams && selectedStreams.size > 0 && !this.getIssueStreamIds(issue).some(v => selectedStreams.has(v))
+        };
+        const keep = focusSeedIds(hidden);
+        Array.from(this._seededFilters).filter(id => !keep.includes(id as 'metadata' | 'stream')).forEach(id => {
+            const previous = this._preSeedValues.get(id);
+            if (previous) this._filterValues.set(id, previous); else this._filterValues.delete(id);
+            this._seededFilters.delete(id);
+            this._preSeedValues.delete(id);
+        });
+        this.setUpdated();
+        return true;
+    }
+
+    isFocusedPhase(phase: TestPhaseStatus): boolean {
+        return !!this._focus && phase.testSession?.streamId === this._focus.streamId && !!phase.testMetadata && isFocusedMeta(this._focus, phase.testMetadata.getValues());
     }
 
     walkAllLatestPhaseOutcomes(callback: (phaseChain: TestPhaseOutcomeChain, chainEntry: TestPhaseOutcomeEntry) => void, phaseIds: string[], streamId?: string) {
@@ -720,6 +770,9 @@ export class TestIssueContext extends PollBase {
     }
 
     openPhaseView(phase: TestPhaseStatus) {
+        // the tracker dialog would otherwise stay over the phase view
+        this._dataHandler.removeSearchParam(ISSUE_PARAM);
+        this._dataHandler.removeSearchParam(ISSUES_PARAM);
         this._dataHandler.setSearchParam('session', phase.testDataId);
         this._dataHandler.setSearchParam('phase', phase.key);
     }
@@ -908,6 +961,8 @@ export class TestIssueContext extends PollBase {
 
     setFilterValues(filterId: string, values: string[]) {
         this._filterValues.set(filterId, new Set(values));
+        this._seededFilters.delete(filterId);
+        this._preSeedValues.delete(filterId);
         this.saveFilterState();
         this.setUpdated();
     }
@@ -928,13 +983,15 @@ export class TestIssueContext extends PollBase {
         this._filterValues.clear();
         this._filterText.clear();
         this._showResolved = false;
+        this._seededFilters.clear();
+        this._preSeedValues.clear();
         this.saveFilterState();
         this.setUpdated();
     }
 
     // in-memory only: kept across navigation, lost on full refresh
     private saveFilterState() {
-        const values = new Map(Array.from(this._filterValues, ([id, v]) => [id, new Set(v)] as [string, Set<string>]));
+        const values = savedFilterValues(this._filterValues, this._seededFilters, this._preSeedValues);
         userStorage.setItem(StoreKey.IssueFilterState, { values, text: new Map(this._filterText), showResolved: this._showResolved });
     }
     get hasActiveFilters() {
@@ -1050,6 +1107,9 @@ export class TestIssueContext extends PollBase {
     private _filterText: Map<string, string>;
     private _showResolved: boolean;
     private _pinnedKeys = new Set<string>();
+    private _focus?: TrackerFocus;
+    private _seededFilters = new Set<string>();
+    private _preSeedValues = new Map<string, Set<string> | undefined>();
     private _summaryRequested = new Set<string>();
     private _summaryAttempts = new Map<string, number>();
     private _prefetchedTokens = new Set<string>();

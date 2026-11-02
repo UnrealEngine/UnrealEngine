@@ -6,6 +6,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { MetadataRef, TestDataHandler, TestMetaStatus } from "./testData";
 import { MapSet, TestIssue, TestIssueProxy, TestIssueType, testIssueHandler } from "./testIssue";
 import { TestPhaseOutcome } from "./api";
+import { TrackerFocus } from "./testAutomationTracker";
+import { handleLinkClick } from "./testAutomationLinks";
 import backend from "horde/backend";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getPhaseOutcomeColor, getStatusColors, TestPhaseOutcomeResult } from "./testAutomationCommon";
@@ -190,7 +192,7 @@ const IssueMultiSelectFilter: React.FC<{ def: IssueFilterDef, statusContext: Tes
 
     return <TooltipHost content={noMatch ? `${def.label.toLowerCase()} value(s) missing in this test` : undefined} directionalHint={DirectionalHint.rightCenter}>
       <TagPicker
-        styles={{ root: { width: 180, border: `1px solid ${noMatch ? getStatusColors().get(StatusColor.Failure) : "transparent"}` }, input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
+        styles={{ root: { width: 320, border: `1px solid ${noMatch ? getStatusColors().get(StatusColor.Failure) : "transparent"}` }, input: { height: 28, width: 40 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
         inputProps={{ placeholder: "Select..." }}
         onRenderItem={onRenderFilterItem}
         onRenderSuggestionsItem={onRenderFilterSuggestionsItem}
@@ -274,7 +276,7 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
                 isBeakVisible={false}
                 directionalHint={DirectionalHint.bottomLeftEdge}
             >
-                <Stack tokens={{ childrenGap: 10 }} style={{ margin: '10px 12px', minWidth: 260 }}>
+                <Stack tokens={{ childrenGap: 10 }} style={{ margin: '10px 12px', minWidth: 400 }}>
                     {statusContext.hasActiveFilters &&
                         <DefaultButton
                             iconProps={{ iconName: "ClearFilter" }}
@@ -284,10 +286,10 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
                         />
                     }
                     {issueFilterDefs.map(def =>
-                        <Stack key={def.id} horizontal verticalAlign="center" tokens={{ childrenGap: 8 }}>
-                            <Label style={{ width: 60, fontSize: 12, padding: 0 }}>{def.label}</Label>
+                        <Stack key={def.id} horizontal verticalAlign="start" tokens={{ childrenGap: 8 }}>
+                            <Label style={{ width: 60, fontSize: 12, padding: 0, paddingTop: 6 }}>{def.label}</Label>
                             {def.kind === 'text'
-                                ? <SearchBox styles={{ root: { width: 180 } }} placeholder="Search..."
+                                ? <SearchBox styles={{ root: { width: 320 } }} placeholder="Search..."
                                     value={statusContext.getFilterText(def.id)}
                                     onChange={(_, value) => statusContext.setFilterText(def.id, value ?? '')} />
                                 : <IssueMultiSelectFilter def={def} statusContext={statusContext} values={valuesByDef.get(def.id) ?? []} />
@@ -307,7 +309,7 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
     </>;
 });
 
-export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: (testId: string, filters: string[]) => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void, navigateRef?: React.MutableRefObject<NavigateToIssueFn | undefined> }> = observer(({handler, status, sessionId, onFilterChange, onDismiss, onSelect, navigateRef}) => {
+export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, focus?: TrackerFocus, initialIssueKey?: string, onFilterChange?: (testId: string, filters: string[]) => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void, navigateRef?: React.MutableRefObject<NavigateToIssueFn | undefined> }> = observer(({handler, status, focus, initialIssueKey, onFilterChange, onDismiss, onSelect, navigateRef}) => {
     const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
     const [selectionCount, setSelectedCount] = useState<number>(0);
     const [disbandableCount, setDisbandableCount] = useState<number>(0);
@@ -322,6 +324,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
     const focusIssueRef = useRef<string | undefined>(undefined);
     // keep honoring the focus target until this time, so a post-select split-screen resize can still recover the scroll
     const focusUntilRef = useRef<number>(0);
+    const consumedInitialKeyRef = useRef<string | undefined>();
 
     statusContext.setOnFilterChangeCallback(onFilterChange);
     statusContext.setOnDismissCallback(onDismiss);
@@ -419,9 +422,18 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
 
     // arm a period out, PollBase.start polls straight away
     useEffect(() => {
+        consumedInitialKeyRef.current = undefined;
         const armId = setTimeout(() => statusContext.start(), testIssueRefreshTime);
         return () => { clearTimeout(armId); statusContext.dispose(); };
     }, [statusContext]);
+
+    useEffect(() => { statusContext.setFocus(focus) }, [statusContext, focus]);
+
+    // the opener's issue key waits for outcomes before the metadata seed is judged
+    const relaxKeyRef = useRef<string | undefined>(undefined);
+    useEffect(() => {
+        if (relaxKeyRef.current && statusContext.relaxFocusForIssue(relaxKeyRef.current)) relaxKeyRef.current = undefined;
+    }, [statusContext, statusContext.updated, statusContext.knownIssues]);
 
     // hold the pulse while submitting or a dialog is open
     const listBusy = state.submitting || !!disbandTargets?.length || !!externalAssociationFor;
@@ -443,27 +455,31 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
         if (statusContext.knownIssues !== undefined) {
             // check if there is an issue nav info and if it is, force select the issue to focus
             const issueNavInfo = userStorage.getItem(StoreKey.IssueNavInfo);
-            if (!!issueNavInfo) {
+            if (!!issueNavInfo || !!initialIssueKey) {
                 const findIssue = (key?: string) => statusContext.knownIssues!.find(i => i.key === key) ?? statusContext.unAcknowlegeIssues.find(i => i.key === key);
                 // restore the rest of the selection first, the focused issue anchors it below
                 selection.setChangeEvents(false);
-                const restored = (issueNavInfo.selectedKeys ?? []).map(findIssue).filter((i): i is TestIssueType => !!i);
+                const restored = (issueNavInfo?.selectedKeys ?? []).map(findIssue).filter((i): i is TestIssueType => !!i);
                 // hidden stale issues need their row pinned first, the pending effect selects them
                 const hidden = restored.filter(i => !statusContext.isIssueLoadable(i));
                 if (statusContext.pinIssues(hidden)) pendingSelectRef.current = hidden;
                 restored.forEach(i => { if (!hidden.includes(i)) selection.setKeySelected(i.key, true, false) });
                 selection.setChangeEvents(true);
-                const issue = findIssue(issueNavInfo.issueKey);
+                const initialKey = initialIssueKey !== consumedInitialKeyRef.current ? initialIssueKey : undefined;
+                const focusKey = initialKey ?? issueNavInfo?.issueKey;
+                const issue = findIssue(focusKey);
                 // skip hidden stale issues
                 if (!!issue && statusContext.isIssueLoadable(issue)) {
                     onSelect?.(issue, statusContext, true);
                     scrollToIssue(issue);
-                    selection.setKeySelected(issueNavInfo.issueKey!, true, true);
+                    selection.setKeySelected(focusKey!, true, true);
+                    consumedInitialKeyRef.current = initialIssueKey;
+                    if (initialKey) relaxKeyRef.current = initialKey;
                 }
                 userStorage.setItem(StoreKey.IssueNavInfo, undefined);
             }
         }
-    }, [statusContext, statusContext.updated, onSelect, scrollToIssue]);
+    }, [statusContext, statusContext.updated, onSelect, scrollToIssue, initialIssueKey]);
 
     statusContext.subscribeUpdate();
 
@@ -868,7 +884,7 @@ export const TestIssueSummarySimple: React.FC<{ issue: TestIssueType }> = observ
             </Stack>
 });
 
-const KnownTestIssueStatusCard: React.FC<{ issue: TestIssueType, streamId?: string }> = observer(({ issue, streamId }) => {
+const KnownTestIssueStatusCard: React.FC<{ issue: TestIssueType, streamId?: string, trackerHref?: string, onOpenTracker?: () => void }> = observer(({ issue, streamId, trackerHref, onOpenTracker }) => {
     useEffect(() => {
         if (!issue.externalIssueKey || !streamId || !dashboard.externalIssueService) return;
         testIssueHandler.queryExternalIssues(streamId, [issue.externalIssueKey])
@@ -876,6 +892,7 @@ const KnownTestIssueStatusCard: React.FC<{ issue: TestIssueType, streamId?: stri
     }, [issue, streamId]);
 
     return <Stack tokens={{childrenGap: 5}} style={{paddingRight: 10}} horizontal verticalAlign="center">
+                {!!trackerHref && <Link href={trackerHref} title="Open in tracker" onClick={(ev) => handleLinkClick(ev, () => onOpenTracker?.())} style={{ display: 'flex', alignItems: 'center', paddingLeft: 3 }} styles={{ root: { textDecoration: 'none', selectors: { ':hover': { textDecoration: 'none' }, ':active': { textDecoration: 'none' } } } }}><FontIcon iconName="Bug" style={{ fontSize: 14 }} /></Link>}
                 <Stack style={{minWidth: 45, paddingLeft: 3}}><TestIssueStatus issue={issue}/></Stack>
                 <TestIssueDisplayNameSimple issue={issue}/>
                 <TestIssueSummarySimple issue={issue}/>
@@ -883,14 +900,15 @@ const KnownTestIssueStatusCard: React.FC<{ issue: TestIssueType, streamId?: stri
 });
 
 // hover trigger overlaid on a known-issue status indicator, showing the matched issue's status/name/summary
-export const KnownTestIssueHoverCard: React.FC<{ issue: TestIssueType, streamId?: string, directionalHint?: DirectionalHint, triggerStyle?: React.CSSProperties }> = ({ issue, streamId, directionalHint, triggerStyle }) => {
+export const KnownTestIssueHoverCard: React.FC<{ issue: TestIssueType, streamId?: string, directionalHint?: DirectionalHint, triggerStyle?: React.CSSProperties, trackerHref?: string, onOpenTracker?: () => void }> = ({ issue, streamId, directionalHint, triggerStyle, trackerHref, onOpenTracker }) => {
+    const theme = getHordeTheme();
     return <HoverCard
                 plainCardProps={{
-                    onRenderPlainCard: () => <KnownTestIssueStatusCard issue={issue} streamId={streamId}/>,
+                    onRenderPlainCard: () => <KnownTestIssueStatusCard issue={issue} streamId={streamId} trackerHref={trackerHref} onOpenTracker={onOpenTracker}/>,
                     directionalHint: directionalHint ?? DirectionalHint.topLeftEdge,
-                    calloutProps: { isBeakVisible: false }
+                    calloutProps: { isBeakVisible: false, styles: { root: { border: `1px solid ${theme.palette.neutralTertiaryAlt}` } } }
                 }}
-                type={HoverCardType.plain} cardOpenDelay={150} sticky={false} styles={{host: {width: '100%'}}}
+                type={HoverCardType.plain} cardOpenDelay={150} cardDismissDelay={trackerHref ? 300 : 100} sticky={false} styles={{host: {width: '100%'}}}
             >
                 <div style={{ position: 'absolute', zIndex: 100, ...triggerStyle }}/>
             </HoverCard>

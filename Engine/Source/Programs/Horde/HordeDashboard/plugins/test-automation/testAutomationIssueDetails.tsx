@@ -500,6 +500,7 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
     },[issue, phaseGroups]);
 
     let count = 0;
+    const focusedKey = phaseGroups?.find(g => g.some(p => statusContext.isFocusedPhase(p)))?.[0]?.key;
 
     return <Stack style={{ overflow: 'hidden' }}>
                 {!!confirmForkingShown &&
@@ -573,7 +574,7 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                                             issue={issue}
                                             phases={filteredPhases}
                                             context={statusContext}
-                                            expanded={!(count++)}
+                                            expanded={focusedKey ? firstPhase.key === focusedKey : !(count++)}
                                             onClick={(phase) => statusContext.openPhaseView(phase)}
                                             onFork={canFork? (phase) => setConfirmForkingShown(phase) : undefined}
                                         />
@@ -685,13 +686,16 @@ const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatu
 
 const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssueType, context: TestIssueContext, expanded?: boolean, onClick?: (phase: TestPhaseStatus) => void, onFork?: (phase: TestPhaseStatus) => void }> = observer(({phases, issue, context, expanded, onClick, onFork}) => {
     const [eventExpanded, setEventExpanded] = useState<boolean>(!!expanded);
-    const [selectedMeta, setSelectedMeta] = useState<TestPhaseStatus>(phases.find(p => p.testSession? p.testSession.streamId === context.stream : true) ?? phases.at(0)!);
+
+    // Apply the expanded prop when it changes, since the focus may resolve after mount.
+    useEffect(() => { setEventExpanded(!!expanded); }, [expanded]);
+    const [selectedMeta, setSelectedMeta] = useState<TestPhaseStatus>(phases.find(p => context.isFocusedPhase(p)) ?? phases.find(p => p.testSession? p.testSession.streamId === context.stream : true) ?? phases.at(0)!);
 
     // Re-pick once a query/subquery settles, since phases' streamId may only resolve after loading.
     useEffect(() => {
         // defer it to let other dependencies to have a change to be updated
         requestAnimationFrame(() => {
-            setSelectedMeta(phases.find(p => p.testSession? p.testSession.streamId === context.stream : true) ?? phases.at(0)!);
+            setSelectedMeta(phases.find(p => context.isFocusedPhase(p)) ?? phases.find(p => p.testSession? p.testSession.streamId === context.stream : true) ?? phases.at(0)!);
         });
     }, [context.queryLoading, context.subQueryLoading]);
 

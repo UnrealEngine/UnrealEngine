@@ -12,6 +12,7 @@ import { ITestIssueData, TestIssue, TestIssueProxy, TestPhaseOutcomeChain } from
 import type { ITestTeamData, TestTeam, TestTeamProxy } from './testTeam';
 import { StoreKey, userStorage } from './testAutomationUserStorage';
 import { hasSessionDeepLink } from './testAutomationLinks';
+import { resolveIssuesParam } from './testAutomationTracker';
 
 export const defaultQueryWeeks = 2;
 // volume safety net for the Test Health list's whole-stream fetch, not a statistical sample size
@@ -1297,6 +1298,7 @@ export class TestDataHandler {
         const original = search;
         search = this.applySavedFilter(search);
         this.filterState = this.filterFromSearch(search);
+        if (this.normalizeIssuesParam()) this.queueHistoryReplace();
         this.searchCallback = searchCallback;
         this.filterRestored = search !== original;
         if (this.filterRestored) {
@@ -1325,6 +1327,10 @@ export class TestDataHandler {
         if (search != this.search.toString()) {
             const prevFilterState = testDataStateToString(this.filterState);
             this.filterState = this.filterFromSearch(search);
+            if (this.normalizeIssuesParam()) {
+                this.queueHistoryReplace();
+                this.checkSearchCallback(search);
+            }
             if (prevFilterState !== testDataStateToString(this.filterState)) {
                 this.setFilterUpdated();
             }
@@ -1333,6 +1339,19 @@ export class TestDataHandler {
         if (this.streamQueryDeferred && !hasSessionDeepLink(this.search)) {
             this.queryStreamUnlessDeferred(this.filterState.stream);
         }
+    }
+
+    private normalizeIssuesParam(): boolean {
+        const first = (value: string | string[] | null | undefined) => Array.isArray(value) ? value[0] : value ?? undefined;
+        const { issues, changed } = resolveIssuesParam(first(this.getSearchParam('issues')), first(this.getSearchParam('grid')));
+        if (changed) {
+            if (issues !== undefined) {
+                this.search.set('issues', null, issues);
+            } else {
+                this.search.delete('issues');
+            }
+        }
+        return changed;
     }
 
     private checkSearchCallback(previous: string): boolean {
@@ -1756,6 +1775,14 @@ export class TestDataHandler {
 
         const lowerTags = state.tags.map(t => t.toLowerCase());
         return testStreamRef!.getMatchingTags(lowerTags).keys().toArray().sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    findTestById(testId: string): TestNameRef | undefined {
+        for (const testStream of this.testStreams.values()) {
+            const test = testStream.tests.find(t => t.id === testId);
+            if (test) return test;
+        }
+        return undefined;
     }
 
     getStreamsWithTest(test: TestNameRef): StreamId[] {

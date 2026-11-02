@@ -515,9 +515,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                         <Stack className={getHoverClass()} style={{ borderRadius: 4, overflow: 'hidden', cursor: 'pointer', userSelect: 'none' }}
                             onClick={(ev) => {
                                 ev.stopPropagation();
-                                // open the phase grid view on its test issues
-                                handler.setSearchParam('grid', test.id);
-                                handler.setSearchParam('issues', '1');
+                                // open the test issue tracker
+                                handler.setSearchParam('issues', test.id);
                             }}
                             title={`Issues:\n${unacknowledgedFingerprints.length} New\n${knownIssues.length} Known`}>
                             {renderIssueHalf(unacknowledgedFingerprints.length, testIssueColor(true))}

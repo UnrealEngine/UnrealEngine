@@ -10,6 +10,7 @@ import { projectStore } from "horde/backend/ProjectStore";
 import { getHordeStyling } from "horde/styles/Styles";
 
 import { GetUserResponse } from "horde/backend/Api";
+import { action, makeObservable, observable } from "mobx";
 import { UserSelect } from "horde/components/UserSelect";
 import { Markdown } from "horde/base/components/Markdown";
 import { useNavigate } from "react-router-dom";
@@ -684,6 +685,7 @@ class PhaseFiltersContext {
         this._names = new Map();
         this._tags = new Map();
         this._fingerprints = new Map();
+        makeObservable(this);
     }
 
     get outcomeOptions() {
@@ -766,14 +768,14 @@ class PhaseFiltersContext {
         }
     }
 
-    forceRefresh() { this._refreshed++ }
+    @action forceRefresh() { this._refreshed++ }
     get refresh() { return this._refreshed }
 
     private _outcomeOptions: ICheckListOption[];
     private _names: Map<string, string[]>;
     private _tags: Map<string, string[]>;
     private _fingerprints: Map<string, string[]>;
-    private _refreshed: number = 0;
+    @observable private _refreshed: number = 0;
 }
 export const phaseFiltersContext = new PhaseFiltersContext();
 
