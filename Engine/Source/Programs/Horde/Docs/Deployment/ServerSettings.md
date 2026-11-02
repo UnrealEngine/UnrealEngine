@@ -55,6 +55,7 @@ Name | Description
 `extendedJwtExpiryTimeHours` | `integer`<br>Length of time before extended JWT tokens expire, in hours, defaults to 1 week
 `adminClaimType` | `string`<br>The claim type for administrators
 `adminClaimValue` | `string`<br>Value of the claim type for administrators
+`externalIssuers` | [ExternalIssuerConfig](#externalissuerconfig)`[]`<br>External OIDC issuers whose bearer tokens are accepted, for example for service accounts managed outside Horde. Principals from these issuers receive an external subject claim, and any external roles listed for them in the global config. The global config does not load if a role would give them the admin claim.
 `corsEnabled` | `boolean`<br>Whether to enable Cors, generally for development purposes
 `corsOrigin` | `string`<br>Allowed Cors origin
 `enableDebugEndpoints` | `boolean`<br>Whether to enable debug/administrative REST API endpoints
@@ -102,6 +103,24 @@ Name | Description
 `OpenIdConnect` | Generic OpenID Connect authentication, recommended for most
 `Horde` | Authenticate using username and password credentials stored in Horde OpenID Connect (OIDC) is first and foremost recommended. But if you have a small installation (less than ~10 users) or lacking an OIDC provider, this is an option.
 
+## ExternalIssuerConfig
+
+An external OIDC issuer whose RS256 bearer tokens are accepted by the server
+
+Name | Description
+---- | -----------
+`name` | `string`<br>Unique name for this issuer. Used to name the authentication scheme, and as the default subject prefix.
+`issuer` | `string`<br>Expected value of the "iss" claim. Also used as the OIDC authority to fetch signing keys, unless is set.
+`audience` | `string`<br>Expected value of the "aud" claim
+`metadataAddress` | `string`<br>Optional URL of the OIDC discovery document. Defaults to {Issuer}/.well-known/openid-configuration.
+`subjectPrefix` | `string`<br>Prefix for subjects from this issuer. A token with "sub" equal to "foo" authenticates as the Horde user "{SubjectPrefix}:foo", which is also the value of the external subject claim. Defaults to .
+`subjectPattern` | `string`<br>Regular expression that the whole token subject ("sub") must match. Checked before a Horde user is created for the subject, so it bounds which of the issuer's principals can reach Horde at all. For an issuer that names accounts "{org}.{name}", where the name has no dots, "acme\.[a-z0-9_-]+" accepts only accounts of the org "acme". A plain prefix check would also accept an org called "acme.ops". When empty, any subject is accepted.
+`requiredClaims` | `string` `->` `string`<br>Claims that a token must carry, with their required values (compared case-insensitively; a claim that occurs more than once is accepted if any one of its values matches). For example, { "account_type": "service" } only accepts service accounts. An issuer that mints tokens of more than one type should also pin the type, since a token meant for another service has the same subject and audience.
+`maxTokenAge` | `string`<br>Maximum time since a token was issued ("iat"), regardless of its expiry time. Required. Tokens without an "iat" claim are rejected. Horde never asks the issuer whether a token has been revoked, so this bounds how long a token stays usable after its credential is revoked by the issuer.
+`nameClaims` | `string[]`<br>Claims to check, in order, for the display name of a principal from this issuer. When empty, "name" and then "preferred_username" are used.
+`authenticationScheme` | `string`<br>Name of the authentication scheme registered for this issuer
+`effectiveSubjectPrefix` | `string`<br>Prefix applied to subjects from this issuer
+
 ## FeatureFlagSettings
 
 Feature flags to aid rollout of new features.
@@ -145,10 +164,10 @@ Name | Description
 `compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
 `exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
-`secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
-`storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
 `symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
+`secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
+`storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
 
 ## AnalyticsServerConfig
 
@@ -396,74 +415,6 @@ Name | Description
 ---- | -----------
 `enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
-## SecretsServerConfig
-
-Static configuration for the secrets plugin
-
-Name | Description
----- | -----------
-`withAws` | `boolean`<br>Whether to enable Amazon Web Services (AWS) specific features
-`enabled` | `boolean`<br>Whether the plugin should be enabled or not
-
-## StorageServerConfig
-
-Static settings for the storage system
-
-Name | Description
----- | -----------
-`bundleCacheDir` | `string`<br>Directory to use for the coarse-grained backend cache. This caches full bundles downloaded from the upstream object store.
-`bundleCacheSize` | `string`<br>Maximum size of the storage cache on disk. Accepts standard binary suffixes (kb, mb, gb, tb, etc...)
-`bundleCacheSizeBytes` | `integer`<br>Accessor for the bundle cache size in bytes
-`backends` | [BackendConfig](#backendconfig)`[]`<br>Overridden settings for storage backends. Useful for running against a production server with custom backends.
-`enabled` | `boolean`<br>Whether the plugin should be enabled or not
-
-## BackendConfig
-
-Common settings object for different providers
-
-Name | Description
----- | -----------
-`id` | `string`<br>The storage backend ID
-`base` | `string`<br>Base backend to copy default settings from
-`secondary` | `string`<br>Specifies another backend to read from if an object is not found in this one. Can be used when migrating data from one backend to another.
-`type` | [StorageBackendType](#storagebackendtype-enum)<br>
-`baseDir` | `string`<br>
-`awsBucketName` | `string`<br>Name of the bucket to use
-`awsBucketPath` | `string`<br>Base path within the bucket
-`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>Type of credentials to use
-`awsRole` | `string`<br>ARN of a role to assume
-`awsProfile` | `string`<br>The AWS profile to read credentials form
-`awsRegion` | `string`<br>Region to connect to
-`azureConnectionString` | `string`<br>Connection string for Azure
-`azureContainerName` | `string`<br>Name of the container
-`relayServer` | `string`<br>
-`relayToken` | `string`<br>
-`gcsBucketName` | `string`<br>Name of the GCS bucket to use
-`gcsBucketPath` | `string`<br>Base path within the bucket
-
-## StorageBackendType (Enum)
-
-Types of storage backend to use
-
-Name | Description
----- | -----------
-`FileSystem` | Local filesystem
-`Aws` | AWS S3
-`Azure` | Azure blob store
-`Gcs` | Google Cloud Storage
-`Memory` | In-memory only (for testing)
-
-## AwsCredentialsType (Enum)
-
-Credentials to use for AWS
-
-Name | Description
----- | -----------
-`Default` | Use default credentials from the AWS SDK
-`Profile` | Read credentials from the  profile in the AWS config file
-`AssumeRole` | Assume a particular role. Should specify ARN in
-`AssumeRoleWebIdentity` | Assume a particular role using the current environment variables.
-
 ## PluginServerConfig
 
 Base class for plugin server config objects
@@ -550,3 +501,71 @@ Name | Description
 `actions` | `string[]`<br>Actions to include
 `excludeActions` | `string[]`<br>Actions to exclude from the inherited actions
 `extends` | `string[]`<br>Other profiles to extend from
+
+## SecretsServerConfig
+
+Static configuration for the secrets plugin
+
+Name | Description
+---- | -----------
+`withAws` | `boolean`<br>Whether to enable Amazon Web Services (AWS) specific features
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## StorageServerConfig
+
+Static settings for the storage system
+
+Name | Description
+---- | -----------
+`bundleCacheDir` | `string`<br>Directory to use for the coarse-grained backend cache. This caches full bundles downloaded from the upstream object store.
+`bundleCacheSize` | `string`<br>Maximum size of the storage cache on disk. Accepts standard binary suffixes (kb, mb, gb, tb, etc...)
+`bundleCacheSizeBytes` | `integer`<br>Accessor for the bundle cache size in bytes
+`backends` | [BackendConfig](#backendconfig)`[]`<br>Overridden settings for storage backends. Useful for running against a production server with custom backends.
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
+
+## BackendConfig
+
+Common settings object for different providers
+
+Name | Description
+---- | -----------
+`id` | `string`<br>The storage backend ID
+`base` | `string`<br>Base backend to copy default settings from
+`secondary` | `string`<br>Specifies another backend to read from if an object is not found in this one. Can be used when migrating data from one backend to another.
+`type` | [StorageBackendType](#storagebackendtype-enum)<br>
+`baseDir` | `string`<br>
+`awsBucketName` | `string`<br>Name of the bucket to use
+`awsBucketPath` | `string`<br>Base path within the bucket
+`awsCredentials` | [AwsCredentialsType](#awscredentialstype-enum)<br>Type of credentials to use
+`awsRole` | `string`<br>ARN of a role to assume
+`awsProfile` | `string`<br>The AWS profile to read credentials form
+`awsRegion` | `string`<br>Region to connect to
+`azureConnectionString` | `string`<br>Connection string for Azure
+`azureContainerName` | `string`<br>Name of the container
+`relayServer` | `string`<br>
+`relayToken` | `string`<br>
+`gcsBucketName` | `string`<br>Name of the GCS bucket to use
+`gcsBucketPath` | `string`<br>Base path within the bucket
+
+## StorageBackendType (Enum)
+
+Types of storage backend to use
+
+Name | Description
+---- | -----------
+`FileSystem` | Local filesystem
+`Aws` | AWS S3
+`Azure` | Azure blob store
+`Gcs` | Google Cloud Storage
+`Memory` | In-memory only (for testing)
+
+## AwsCredentialsType (Enum)
+
+Credentials to use for AWS
+
+Name | Description
+---- | -----------
+`Default` | Use default credentials from the AWS SDK
+`Profile` | Read credentials from the  profile in the AWS config file
+`AssumeRole` | Assume a particular role. Should specify ARN in
+`AssumeRoleWebIdentity` | Assume a particular role using the current environment variables.

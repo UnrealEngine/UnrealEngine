@@ -16,6 +16,7 @@ Name | Description
 `parameters` | `object`<br>General parameters for other tools. Can be queried through the api/v1/parameters endpoint.
 `resolveSecrets` | `boolean`<br>Whether to enable resolving secrets in config properties
 `acl` | [AclConfig](#aclconfig)<br>Access control list
+`externalRoles` | [ExternalRoleConfig](#externalroleconfig)`[]`<br>Roles granted to principals from external issuers (see the ExternalIssuers server setting). ACL entries match a role through the http://epicgames.com/ue/horde/external-role claim.
 
 ## ConfigInclude
 
@@ -113,10 +114,10 @@ Name | Description
 `compute` | [ComputeConfig](#computeconfig)<br>Configuration for the compute plugin
 `exampleplugin` | [ExamplePluginConfig](#examplepluginconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalConfig](#experimentalconfig)<br>Configuration for the experimental plugin
-`secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
-`storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
 `symbols` | [SymbolsConfig](#symbolsconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsConfig](#toolsconfig)<br>Configuration for the tools plugin
+`secrets` | [SecretsConfig](#secretsconfig)<br>Configuration for the secrets plugin
+`storage` | [StorageConfig](#storageconfig)<br>Configuration for the storage plugin
 
 ## AnalyticsConfig
 
@@ -537,6 +538,55 @@ Name | Description
 ---- | -----------
 `notifications` | [NotificationConfig](Notification.md)`[]`<br>Notifications to be sent on the Horde server
 
+## SymbolsConfig
+
+Configuration for the tools system
+
+Name | Description
+---- | -----------
+`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>List of symbol stores
+
+## SymbolStoreConfig
+
+Configuration for a symbol store
+
+Name | Description
+---- | -----------
+`id` | `string`<br>Identifier for this store
+`namespaceId` | `string`<br>Configuration for the symbol store backend
+`public` | `boolean`<br>Whether to make this store available without auth
+`acl` | [AclConfig](#aclconfig)<br>Access to the symbol store
+
+## ToolsConfig
+
+Configuration for the tools system
+
+Name | Description
+---- | -----------
+`tools` | [ToolConfig](#toolconfig)`[]`<br>Tool configurations
+
+## ToolConfig
+
+Options for configuring a tool
+
+Name | Description
+---- | -----------
+`id` | `string`<br>Unique identifier for the tool
+`name` | `string`<br>Name of the tool
+`description` | `string`<br>Description for the tool
+`category` | `string`<br>Category for the tool. Will cause the tool to be shown in a different tab in the dashboard.
+`group` | `string`<br>Grouping key for different variations of the same tool. The dashboard will show these together.
+`platforms` | `string[]`<br>Platforms for this tool. Takes the form of a NET RID (https://learn.microsoft.com/en-us/dotnet/core/rid-catalog).
+`public` | `boolean`<br>Whether this tool should be exposed for download on a public endpoint without authentication
+`showInUgs` | `boolean`<br>Whether to show this tool for download in the UGS tools menu
+`showInDashboard` | `boolean`<br>Whether to show this tool for download in the dashboard
+`showInToolbox` | `boolean`<br>Whether to show this tool for download in Unreal Toolbox
+`metadata` | `string` `->` `string`<br>Metadata for this tool
+`namespaceId` | `string`<br>Default namespace for new deployments of this tool
+`maxDeployments` | `integer`<br>Maximum number of ready deployments to retain for this tool. When exceeded, the oldest deployments are removed once they are no longer needed to serve any client.
+`maxStagedDeployments` | `integer`<br>Maximum number of deployments which may be waiting to be prepared (or have failed to be) at once. These are not counted against , so that uploading a new deployment never removes one which clients are still using. Further uploads are rejected until a staged deployment becomes ready or is cancelled.
+`acl` | [AclConfig](#aclconfig)<br>Permissions for the tool
+
 ## SecretsConfig
 
 Configuration for the secrets system
@@ -713,51 +763,14 @@ Name | Description
 `enableAliases` | `boolean`<br>Support querying exports by their aliases
 `acl` | [AclConfig](#aclconfig)<br>Access list for this namespace
 
-## SymbolsConfig
+## ExternalRoleConfig
 
-Configuration for the tools system
-
-Name | Description
----- | -----------
-`stores` | [SymbolStoreConfig](#symbolstoreconfig)`[]`<br>List of symbol stores
-
-## SymbolStoreConfig
-
-Configuration for a symbol store
+A role that grants claims to principals authenticated by an external issuer. ACL entries match the role through the http://epicgames.com/ue/horde/external-role claim, whose value is the role id.
 
 Name | Description
 ---- | -----------
-`id` | `string`<br>Identifier for this store
-`namespaceId` | `string`<br>Configuration for the symbol store backend
-`public` | `boolean`<br>Whether to make this store available without auth
-`acl` | [AclConfig](#aclconfig)<br>Access to the symbol store
-
-## ToolsConfig
-
-Configuration for the tools system
-
-Name | Description
----- | -----------
-`tools` | [ToolConfig](#toolconfig)`[]`<br>Tool configurations
-
-## ToolConfig
-
-Options for configuring a tool
-
-Name | Description
----- | -----------
-`id` | `string`<br>Unique identifier for the tool
-`name` | `string`<br>Name of the tool
-`description` | `string`<br>Description for the tool
-`category` | `string`<br>Category for the tool. Will cause the tool to be shown in a different tab in the dashboard.
-`group` | `string`<br>Grouping key for different variations of the same tool. The dashboard will show these together.
-`platforms` | `string[]`<br>Platforms for this tool. Takes the form of a NET RID (https://learn.microsoft.com/en-us/dotnet/core/rid-catalog).
-`public` | `boolean`<br>Whether this tool should be exposed for download on a public endpoint without authentication
-`showInUgs` | `boolean`<br>Whether to show this tool for download in the UGS tools menu
-`showInDashboard` | `boolean`<br>Whether to show this tool for download in the dashboard
-`showInToolbox` | `boolean`<br>Whether to show this tool for download in Unreal Toolbox
-`metadata` | `string` `->` `string`<br>Metadata for this tool
-`namespaceId` | `string`<br>Default namespace for new deployments of this tool
-`maxDeployments` | `integer`<br>Maximum number of ready deployments to retain for this tool. When exceeded, the oldest deployments are removed once they are no longer needed to serve any client.
-`maxStagedDeployments` | `integer`<br>Maximum number of deployments which may be waiting to be prepared (or have failed to be) at once. These are not counted against , so that uploading a new deployment never removes one which clients are still using. Further uploads are rejected until a staged deployment becomes ready or is cancelled.
-`acl` | [AclConfig](#aclconfig)<br>Permissions for the tool
+`id` | `string`<br>Unique identifier for the role
+`description` | `string`<br>Description of what the role is for
+`owner` | `string`<br>Team or person accountable for the role and its members
+`claims` | [AclClaimConfig](#aclclaimconfig)`[]`<br>Additional claims granted to members, for example the claims of a service account being migrated. Of Horde's own claim types only role, group, perforce-user and service-account are allowed, since Horde reads the others directly. Neither the admin claim nor a claim that an ACL entry uses to grant one of  is allowed.
+`members` | `string[]`<br>External subjects that hold this role, in the form "{prefix}:{subject}" (see )
