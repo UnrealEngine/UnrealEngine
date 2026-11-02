@@ -2744,6 +2744,12 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 					
 					// Add Exposed Pins
 					{
+						// Read each default from the library node's pin, which AddExposedPin writes, so the rebuilt argument keeps the stored default
+						const auto GetArgumentDefaultValue = [LibraryNode](const URigVMPin* InInterfacePin) -> FString
+						{
+							const URigVMPin* LibraryPin = LibraryNode->FindPin(InInterfacePin->GetName());
+							return LibraryPin ? LibraryPin->GetDefaultValue() : InInterfacePin->GetDefaultValue();
+						};
 
 						bool bHitFirstExecute = false;
 						bool bRenamedExecute = false;
@@ -2780,7 +2786,7 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 									*RigVMPythonUtils::EnumValueToPythonString<ERigVMPinDirection>((int64)ERigVMPinDirection::Input),
 									*Pin->GetCPPType(),
 									Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT(""),
-									*RigVMPythonUtils::StringToPythonString(Pin->GetDefaultValue())));
+									*RigVMPythonUtils::StringToPythonString(GetArgumentDefaultValue(Pin))));
 						}
 
 						bHitFirstExecute = false;
@@ -2817,7 +2823,19 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 									*RigVMPythonUtils::EnumValueToPythonString<ERigVMPinDirection>((int64)ERigVMPinDirection::Output),
 									*Pin->GetCPPType(),
 									Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT(""),
-									*RigVMPythonUtils::StringToPythonString(Pin->GetDefaultValue())));
+									*RigVMPythonUtils::StringToPythonString(GetArgumentDefaultValue(Pin))));
+
+							// When the Return pin is unlinked, its default is the output value, so write it when it differs from the library node's
+							const FString ReturnDefaultValue = Pin->GetDefaultValue();
+							const bool bDefinesOutputValue = Pin->GetSourceLinks(false).IsEmpty() && ReturnDefaultValue != GetArgumentDefaultValue(Pin);
+							if (bDefinesOutputValue)
+							{
+								InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s', %s)"),
+									*ControllerExpression,
+									*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetPinDefaultValue),
+									*Controller->GetSchema()->GetSanitizedPinPath(Pin->GetPinPath()),
+									*RigVMPythonUtils::StringToPythonString(ReturnDefaultValue)));
+							}
 						}
 					}
 				}
