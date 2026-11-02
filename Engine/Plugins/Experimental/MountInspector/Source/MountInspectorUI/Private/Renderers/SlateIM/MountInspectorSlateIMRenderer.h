@@ -7,6 +7,7 @@
 #if UE_WITH_IODISPATCHER_DEBUG_INFO
 
 #include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
@@ -38,10 +39,14 @@ private:
 	void DrawBundleTable();
 	void DrawOptions();
 	void DrawDetails();
+	/** The key hints below the details strip. */
+	void DrawFooter();
 
 	TSharedPtr<FMountInspectorViewModel> ViewModel;
 	TSharedPtr<SWidget> RootWidget;
 	FSlateColorBrush BackgroundBrush;
+	FSlateRoundedBoxBrush DetailsBrush;
+	FSlateColorBrush DetailsHeaderBrush;
 	/** The state filters the combo box lists, and their names. Rebuilt when the available filters change. */
 	TArray<EMountInspectorStateFilter> StateFilters;
 	TArray<FString> StateFilterItems;

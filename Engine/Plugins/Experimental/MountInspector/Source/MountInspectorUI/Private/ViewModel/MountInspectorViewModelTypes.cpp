@@ -114,6 +114,35 @@ FString MakeDisplayDirectory(const FString& Directory, bool bFullPaths)
 	return Directory;
 }
 
+bool IsSplitPairCause(const FMountInspectorContainer& Container, FName OwningBundle, bool bNeededForMount)
+{
+	if (!bNeededForMount || !EnumHasAnyFlags(Container.BundleWarnings, EMountInspectorBundleWarnings::SplitPair))
+	{
+		return false;
+	}
+
+	// Files are visited in the order the bundle gatherer computes the warning in, so the file it compares the others with is never a cause.
+	for (uint8 FileTypeIndex = 0; FileTypeIndex < static_cast<uint8>(EMountInspectorFileType::Num); ++FileTypeIndex)
+	{
+		const EMountInspectorFileType FileType = static_cast<EMountInspectorFileType>(FileTypeIndex);
+		const TOptional<FMountInspectorFileEntry>& File = Container.GetFile(FileType);
+		if (File.IsSet() && (FileType == EMountInspectorFileType::Pak || FileType == EMountInspectorFileType::Utoc))
+		{
+			return File->OwningBundle != OwningBundle;
+		}
+	}
+
+	for (const FMountInspectorCompanionFile& CompanionFile : Container.CompanionFiles)
+	{
+		if (!CompanionFile.bEditorOptional)
+		{
+			return CompanionFile.OwningBundle != OwningBundle;
+		}
+	}
+
+	return false;
+}
+
 } // namespace UE::MountInspector::Private
 
 const TCHAR* LexToString(EMountInspectorStateFilter Filter)

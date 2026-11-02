@@ -104,6 +104,11 @@ const FString& FMountInspectorBundlesViewModel::GetBundleSummary(int32 BundleInd
 	return BundleSummaries.IsValidIndex(BundleIndex) ? BundleSummaries[BundleIndex] : NoSummary;
 }
 
+int32 FMountInspectorBundlesViewModel::GetNumContainersWithWarnings(int32 BundleIndex) const
+{
+	return NumContainersWithWarnings.IsValidIndex(BundleIndex) ? NumContainersWithWarnings[BundleIndex] : 0;
+}
+
 const FString& FMountInspectorBundlesViewModel::GetUnbundledGroupSummary() const
 {
 	return UnbundledGroupSummary;
@@ -111,14 +116,19 @@ const FString& FMountInspectorBundlesViewModel::GetUnbundledGroupSummary() const
 
 const FMountInspectorBundle* FMountInspectorBundlesViewModel::GetSelectedBundle() const
 {
+	const int32 BundleIndex = GetSelectedBundleIndex();
+	return BundleIndex != INDEX_NONE ? &GetSnapshot().Bundles[BundleIndex] : nullptr;
+}
+
+int32 FMountInspectorBundlesViewModel::GetSelectedBundleIndex() const
+{
 	if (!Rows.IsValidIndex(SelectedRow) || Rows[SelectedRow].Kind != EMountInspectorBundleRowKind::Bundle)
 	{
-		return nullptr;
+		return INDEX_NONE;
 	}
 
-	const TArray<FMountInspectorBundle>& Bundles = GetSnapshot().Bundles;
 	const int32 BundleIndex = Rows[SelectedRow].BundleIndex;
-	return Bundles.IsValidIndex(BundleIndex) ? &Bundles[BundleIndex] : nullptr;
+	return GetSnapshot().Bundles.IsValidIndex(BundleIndex) ? BundleIndex : INDEX_NONE;
 }
 
 const FMountInspectorContainer* FMountInspectorBundlesViewModel::GetSelectedContainer() const
@@ -242,9 +252,11 @@ void FMountInspectorBundlesViewModel::RebuildBundleSummaries()
 	const FMountInspectorSnapshot& Snapshot = GetSnapshot();
 
 	BundleSummaries.Reset(Snapshot.Bundles.Num());
+	NumContainersWithWarnings.Reset(Snapshot.Bundles.Num());
 	for (const FMountInspectorBundle& Bundle : Snapshot.Bundles)
 	{
 		int32 NumContainers = 0;
+		int32& NumWithWarnings = NumContainersWithWarnings.Add_GetRef(0);
 		int32 LastContainerIndex = INDEX_NONE;
 		uint8 FileTypeMask = 0;
 		for (const FMountInspectorBundleFileRef& FileRef : Bundle.Files)
@@ -253,6 +265,10 @@ void FMountInspectorBundlesViewModel::RebuildBundleSummaries()
 			{
 				++NumContainers;
 				LastContainerIndex = FileRef.ContainerIndex;
+				if (Snapshot.Containers[FileRef.ContainerIndex].BundleWarnings != EMountInspectorBundleWarnings::None)
+				{
+					++NumWithWarnings;
+				}
 			}
 			FileTypeMask |= static_cast<uint8>(1 << static_cast<uint8>(FileRef.FileType));
 		}

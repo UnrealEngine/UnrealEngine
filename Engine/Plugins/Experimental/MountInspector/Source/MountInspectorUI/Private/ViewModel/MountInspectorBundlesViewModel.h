@@ -96,11 +96,17 @@ public:
 	/** A short description of what the bundle owns, such as "2 containers - pak utoc". BundleIndex is into FMountInspectorSnapshot::Bundles. */
 	const FString& GetBundleSummary(int32 BundleIndex) const;
 
+	/** The number of containers the bundle owns files in that have an EMountInspectorBundleWarnings. BundleIndex is into FMountInspectorSnapshot::Bundles. */
+	int32 GetNumContainersWithWarnings(int32 BundleIndex) const;
+
 	/** A short description of the UnbundledGroup row, such as "12 containers - 9 mounted". */
 	const FString& GetUnbundledGroupSummary() const;
 
 	/** The bundle of the selected Bundle row. Null for any other row. */
 	const FMountInspectorBundle* GetSelectedBundle() const;
+
+	/** Index into FMountInspectorSnapshot::Bundles of the selected Bundle row. INDEX_NONE for any other row. */
+	int32 GetSelectedBundleIndex() const;
 
 	/** The container of the selected Container row. Null for any other row. */
 	const FMountInspectorContainer* GetSelectedContainer() const;
@@ -130,6 +136,8 @@ private:
 	TArray<FMountInspectorBundleRow> Rows;
 	/** Parallel to FMountInspectorSnapshot::Bundles. */
 	TArray<FString> BundleSummaries;
+	/** Parallel to FMountInspectorSnapshot::Bundles. */
+	TArray<int32> NumContainersWithWarnings;
 	FString UnbundledGroupSummary;
 	FMountInspectorBundlesSummary Summary;
 	TSet<FName> ExpandedBundles;

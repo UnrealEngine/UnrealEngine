@@ -8,6 +8,7 @@
 
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "UObject/NameTypes.h"
 
 struct FMountInspectorContainer;
 struct FMountInspectorSnapshot;
@@ -74,6 +75,13 @@ uint8 GetUnbundledFileTypeMask(const FMountInspectorContainer& Container);
 
 /** Directory text for a row, relative to the root directory (the one that holds the Engine and game folders) unless bFullPaths. */
 FString MakeDisplayDirectory(const FString& Directory, bool bFullPaths);
+
+/**
+ * True if a file of the container is one cause of its SplitPair warning: the mount needs the file, and its owner differs from
+ * the owner of the first file the mount needs. bNeededForMount is true for the .pak, the .utoc and the companions that aren't
+ * editor optional.
+ */
+bool IsSplitPairCause(const FMountInspectorContainer& Container, FName OwningBundle, bool bNeededForMount);
 
 } // namespace UE::MountInspector::Private
 
