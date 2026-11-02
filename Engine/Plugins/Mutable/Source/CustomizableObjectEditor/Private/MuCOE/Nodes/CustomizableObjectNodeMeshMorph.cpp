@@ -14,6 +14,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshape.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMeshMorph)
 
@@ -165,7 +166,11 @@ void UCustomizableObjectNodeMeshMorph::SetPinEditableName(const UEdGraphPin& Pin
 {
 	if (CanRenamePin(Pin))
 	{
+		FScopedTransaction LocalTransaction(LOCTEXT("CustomizableObjectNodeMeshMorph_SetMorphTargetNameTransaction", "Change Morph Target Name"));
+		Modify();
+
 		MorphTargetName = Value.ToString();
+		PinEditableNameChangedDelegate.Broadcast(Pin, Value);
 	}
 }
 
