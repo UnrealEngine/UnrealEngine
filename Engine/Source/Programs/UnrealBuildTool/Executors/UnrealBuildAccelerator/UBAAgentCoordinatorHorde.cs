@@ -346,7 +346,10 @@ namespace UnrealBuildTool
 
 							queueWeight -= queuedCores;
 
-							bool isSatisfied = queueWeight <= queueThreshold || (activeCores + queuedCores) >= hordeConfig.HordeMaxCores || _cancellationToken.IsCancellationRequested;
+							bool isSatisfied = queueWeight <= queueThreshold
+								|| (activeCores + queuedCores) >= hordeConfig.HordeMaxCores
+								|| (activeAgents + queuedAgents) >= hordeConfig.HordeMaxWorkers
+								|| _cancellationToken.IsCancellationRequested;
 
 							hordeSession.UpdateHordeStatus(isSatisfied ? " - Requests paused" : $" - Requesting agent{("...."[..(requestCounter++ % 4)])}");
 

@@ -21,7 +21,7 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 	/// <inheritdoc />
 	public async Task<ActionResult?> LoadResultAsync(LinkedAction action, CancellationToken cancellationToken)
 	{
-		IoHash actionHash = GetActionHash(action);
+		IoHash actionHash = ActionHasher.GetActionHash(action);
 		return await LoadResultImplAsync(actionHash, cancellationToken);
 	}
 
@@ -50,7 +50,7 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 	/// <inheritdoc />
 	public async Task StoreResultAsync(LinkedAction action, ActionResult result, CancellationToken cancellationToken)
 	{
-		IoHash actionHash = GetActionHash(action);
+		IoHash actionHash = ActionHasher.GetActionHash(action);
 		await using Stream stream = storageProvider.CreateWriter(actionHash, cancellationToken);
 		await JsonSerializer.SerializeAsync(stream, result, _jsonSerializerOptions, cancellationToken);
 
@@ -94,15 +94,6 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 		}
 
 		return await JsonSerializer.DeserializeAsync<ActionResult>(stream, _jsonSerializerOptions, cancellationToken);
-	}
-
-	private static IoHash GetActionHash(LinkedAction action)
-	{
-		using Blake3.Hasher hasher = Blake3.Hasher.New();
-		hasher.Update(action.CommandPath.FullName.AsSpan());
-		hasher.Update(action.CommandArguments.AsSpan());
-		hasher.Update(action.CommandVersion.AsSpan());
-		return IoHash.FromBlake3(hasher);
 	}
 
 	private IoHash GetTargetHash(OriginalTargetDescriptor targetDescriptor)
