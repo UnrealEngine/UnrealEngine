@@ -65,6 +65,9 @@ public:
 	 */
 	GEOMETRYCORE_API bool StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<void(int, TArray<int32>&)> CopyIsland);
 
+	/** @return Largest GutterSize that StandardPack accepts at TextureResolution. StandardPack clamps larger values with a warning. */
+	static GEOMETRYCORE_API float GetMaxStandardPackGutterSize(int32 TextureResolution);
+
 	/// Version of StandardPack that takes an array of arrays instead of a TFunctionRef, for convenience
 	bool StandardPack(IUVMeshView* Mesh, const TArray<TArray<int>>& UVIslands)
 	{

@@ -923,8 +923,26 @@ void FStandardChartPacker::RasterizeChart(const FUVIsland& Chart, uint32 RectW, 
 }
 
 
+// Clamp resolution to what the packer can handle --
+// Lower bound of 2 b/c the rebalance step uses MaxChartEdge = TextureResolution - 1
+// Upper bound of 16384 as the largest plausible texture the UVs could address (to avoid OOM; inspired by RHI limits)
+constexpr int32 MaxTextureResolution = 16384;
+int32 ClampStandardPackResolution(int32 TextureResolution)
+{
+	return FMath::Clamp(TextureResolution, 2, MaxTextureResolution);
+}
+
 }} // namespace UE::InternalUVPacking
 
+
+float FUVPacker::GetMaxStandardPackGutterSize(int32 TextureResolution)
+{
+	// A gutter large relative to the resolution cannot fit any charts; past that point the scale
+	// search collapses charts to degenerate rasters and commits them overlapping. Keep the gutter
+	// within a feasible fraction of the atlas (and above the conservative-rasterization floor).
+	const int32 ClampedResolution = UE::InternalUVPacking::ClampStandardPackResolution(TextureResolution);
+	return FMath::Min(256.0f, FMath::Max(0.5f, (float)ClampedResolution / 8.0f));
+}
 
 bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<void(int, TArray<int32>&)> CopyIsland)
 {
@@ -935,11 +953,7 @@ bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<voi
 
 	Packer.Mesh = Mesh;
 
-	// Clamp resolution to what the packer can handle --
-	// Lower bound of 2 b/c the rebalance step uses MaxChartEdge = TextureResolution - 1
-	// Upper bound of 16384 as the largest plausible texture the UVs could address (to avoid OOM; inspired by RHI limits)
-	const int32 MaxTextureResolution = 16384;
-	const int32 ClampedResolution = FMath::Clamp(this->TextureResolution, 2, MaxTextureResolution);
+	const int32 ClampedResolution = ClampStandardPackResolution(this->TextureResolution);
 	if (ClampedResolution != this->TextureResolution)
 	{
 		UE_LOGF(LogGeometry, Warning,
@@ -948,10 +962,7 @@ bool FUVPacker::StandardPack(IUVMeshView* Mesh, int NumIslands, TFunctionRef<voi
 	}
 	Packer.TextureResolution = ClampedResolution;
 
-	// A gutter large relative to the resolution cannot fit any charts; past that point the scale
-	// search collapses charts to degenerate rasters and commits them overlapping. Keep the gutter
-	// within a feasible fraction of the atlas (and above the conservative-rasterization floor).
-	const float MaxGutter = FMath::Min(256.0f, FMath::Max(0.5f, (float)ClampedResolution / 8.0f));
+	const float MaxGutter = GetMaxStandardPackGutterSize(ClampedResolution);
 	const float ClampedGutter = FMath::Clamp(this->GutterSize, 0.5f, MaxGutter);
 	if (this->GutterSize > MaxGutter)
 	{

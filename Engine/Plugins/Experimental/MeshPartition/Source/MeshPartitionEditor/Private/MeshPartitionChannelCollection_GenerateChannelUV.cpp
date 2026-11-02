@@ -18,6 +18,7 @@
 #include "DynamicMesh/DynamicMeshTriangleAttribute.h"
 #include "Parameterization/DynamicMeshUVEditor.h"
 #include "Parameterization/MeshUVPacking.h"
+#include "Parameterization/UVPacking.h"
 #include "MeshQueries.h"
 
 #include "VEUV/VEUVOptimizer.h"
@@ -390,19 +391,21 @@ namespace MegaMeshChannelCollectionLocals
 	void PackUVOverlayPreservingScale(Geometry::FDynamicMeshUVOverlay* UVOverlay, const FSectionDomainMapping& InSectionDomainMapping)
 	{
 		const int32 EffectiveRes = FMath::Min(InSectionDomainMapping.MinImageResolution, InSectionDomainMapping.MaxImageResolution);
-		// Pack at the minimum atlas resolution. The final resolution is never lower, so gutters keep at least GutterTexelCount texels.
+		// Pack at the minimum atlas resolution. The final resolution is never lower, so gutters keep at least GutterTexelCount texels, up to StandardPack's cap.
 		// Clamp to a minimum of 2: we need at least 2x2 pixels to have any chance of usefully packing.
 		const int32 PackTargetRes = FMath::Max(2, EffectiveRes);
 
 		UVOverlay->SplitBowties();
 		Geometry::FDynamicMeshUVPacker Packer(UVOverlay);
 		Packer.TextureResolution = PackTargetRes;
-		Packer.GutterSize = FMath::Max(1.0f, InSectionDomainMapping.GetGutterTexelCount());
+		Packer.GutterSize = FMath::Min(FMath::Max(1.0f, InSectionDomainMapping.GetGutterTexelCount()), Geometry::FUVPacker::GetMaxStandardPackGutterSize(PackTargetRes));
 		Packer.bAllowFlips = false;
 		Packer.bPreserveScale = true;
 		if (!Packer.StandardPack())
 		{
-			UE_LOGF(LogMegaMeshEditor, Warning, "Failed to pack channel UV islands; channel textures may show overlapping islands.");
+			// TODO: Islands that don't fit at the atlas resolution keep the overlapping box-projection layout.
+			// Fall back to a layout that keeps them apart, and restore this to a warning?
+			UE_LOGF(LogMegaMeshEditor, Log, "Failed to pack channel UV islands into a %dx%d atlas; channel textures may show overlapping islands.", PackTargetRes, PackTargetRes);
 		}
 	}
 
