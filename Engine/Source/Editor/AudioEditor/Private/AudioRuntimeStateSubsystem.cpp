@@ -164,3 +164,82 @@ FAudioSubmixEffectChain UAudioRuntimeStateSubsystem::GetSubmixEffectChain(const 
 
 	return SubmixEffectChain;
 }
+
+FAudioFadingScale UAudioRuntimeStateSubsystem::GetGlobalPitchModulation(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+	FAudioFadingScale PitchModulation;
+
+	FAudioDevice* AudioDevice = FindAudioDevice(TEXT("GetGlobalPitchModulation"), WorldContextObject);
+	if (!AudioDevice)
+	{
+		return PitchModulation;
+	}
+
+	const FDynamicParameter& PitchScale = AudioDevice->GetGlobalPitchScale();
+	PitchModulation.Value = PitchScale.GetValue();
+	PitchModulation.TargetValue = PitchScale.GetTargetValue();
+	return PitchModulation;
+}
+
+FAudioFadingScale UAudioRuntimeStateSubsystem::GetSoundClassDistanceScale(const UObject* WorldContextObject, USoundClass* SoundClass) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioFadingScale DistanceScale;
+
+	const TCHAR* FunctionName = TEXT("GetSoundClassDistanceScale");
+	if (!SoundClass)
+	{
+		RaiseError(FunctionName, TEXT("SoundClass must not be None"));
+		return DistanceScale;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, SoundClass))
+	{
+		return DistanceScale;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return DistanceScale;
+	}
+
+	const FSoundClassDynamicProperties* DynamicProperties = AudioDevice->GetSoundClassDynamicProperties(SoundClass);
+	if (!DynamicProperties)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(SoundClass)));
+		return DistanceScale;
+	}
+
+	DistanceScale.Value = DynamicProperties->AttenuationScaleParam.GetValue();
+	DistanceScale.TargetValue = DynamicProperties->AttenuationScaleParam.GetTargetValue();
+	return DistanceScale;
+}
+
+FAudioListenerFocusScales UAudioRuntimeStateSubsystem::GetGlobalListenerFocusParameters(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+	FAudioListenerFocusScales FocusScales;
+
+	FAudioDevice* AudioDevice = FindAudioDevice(TEXT("GetGlobalListenerFocusParameters"), WorldContextObject);
+	if (!AudioDevice)
+	{
+		return FocusScales;
+	}
+
+	const FGlobalFocusSettings& FocusSettings = AudioDevice->GetGlobalFocusSettings();
+	FocusScales.FocusAzimuthScale = FocusSettings.FocusAzimuthScale;
+	FocusScales.NonFocusAzimuthScale = FocusSettings.NonFocusAzimuthScale;
+	FocusScales.FocusDistanceScale = FocusSettings.FocusDistanceScale;
+	FocusScales.NonFocusDistanceScale = FocusSettings.NonFocusDistanceScale;
+	FocusScales.FocusVolumeScale = FocusSettings.FocusVolumeScale;
+	FocusScales.NonFocusVolumeScale = FocusSettings.NonFocusVolumeScale;
+	FocusScales.FocusPriorityScale = FocusSettings.FocusPriorityScale;
+	FocusScales.NonFocusPriorityScale = FocusSettings.NonFocusPriorityScale;
+	return FocusScales;
+}

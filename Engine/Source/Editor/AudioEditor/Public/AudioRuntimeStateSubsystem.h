@@ -53,6 +53,51 @@ struct FAudioSubmixEffectChain
 	bool bIsOverrideActive = false;
 };
 
+// A scale set with a fade time, such as GameplayStatics.set_global_pitch_modulation's.
+USTRUCT(meta = (PythonType))
+struct FAudioFadingScale
+{
+	GENERATED_BODY()
+
+	// The scale playback uses now. Moves towards TargetValue as the audio device updates.
+	UPROPERTY(meta = (PythonReadOnly))
+	float Value = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float TargetValue = 1.0f;
+};
+
+// The scales GameplayStatics.set_global_listener_focus_parameters sets, after it clamps them to zero or more.
+USTRUCT(meta = (PythonType))
+struct FAudioListenerFocusScales
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float FocusAzimuthScale = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float NonFocusAzimuthScale = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float FocusDistanceScale = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float NonFocusDistanceScale = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float FocusVolumeScale = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float NonFocusVolumeScale = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float FocusPriorityScale = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float NonFocusPriorityScale = 1.0f;
+};
+
 // Read-back of what the running audio engine is doing, for scripts to verify their own changes.
 UCLASS(MinimalAPI)
 class UAudioRuntimeStateSubsystem : public UEditorSubsystem
@@ -78,6 +123,22 @@ public:
 	// GetActiveSoundMixes, and if the audio device hasn't registered Submix.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Effects")
 	UE_API FAudioSubmixEffectChain GetSubmixEffectChain(const UObject* WorldContextObject, USoundSubmix* Submix) const;
+
+	// The pitch scale GameplayStatics.set_global_pitch_modulation applies to every sound. A fade only moves while the game
+	// ticks, so outside PIE it stalls unless Real Time Audio is on. Raises like GetActiveSoundMixes.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Pitch")
+	UE_API FAudioFadingScale GetGlobalPitchModulation(const UObject* WorldContextObject) const;
+
+	// SoundClass's attenuation distance scale: its authored AttenuationDistanceScale until
+	// GameplayStatics.set_sound_class_distance_scale changes it, and again once the class is edited. Sound Mixes don't affect it, so it's apart from
+	// GetSoundClassCurrentProperties. Raises like GetSoundClassCurrentProperties.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Class")
+	UE_API FAudioFadingScale GetSoundClassDistanceScale(const UObject* WorldContextObject, USoundClass* SoundClass) const;
+
+	// The focus scales GameplayStatics.set_global_listener_focus_parameters applies on top of every attenuation's own.
+	// Raises like GetActiveSoundMixes.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Attenuation")
+	UE_API FAudioListenerFocusScales GetGlobalListenerFocusParameters(const UObject* WorldContextObject) const;
 };
 
 #undef UE_API

@@ -531,6 +531,169 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			ExpectRaise([this, Submix]() { Subsystem->GetSubmixEffectChain(World, Submix); }, TEXT("does not play audio"));
 		});
 	});
+
+	// Global overrides outlive the test on the editor's audio device, so each test puts back what it changes.
+	Describe(TEXT("GetGlobalPitchModulation"), [this]()
+	{
+		It(TEXT("reports a pitch set without a fade straight away"), [this]()
+		{
+			const float PreviousPitch = AudioDevice->GetGlobalPitchScale().GetTargetValue();
+			ON_SCOPE_EXIT
+			{
+				UGameplayStatics::SetGlobalPitchModulation(World, PreviousPitch, 0.0f);
+			};
+			UGameplayStatics::SetGlobalPitchModulation(World, 0.5f, 0.0f);
+
+			FAudioFadingScale PitchModulation;
+			const FString Raised = CaptureErrors([this, &PitchModulation]() { PitchModulation = Subsystem->GetGlobalPitchModulation(World); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Value"), PitchModulation.Value, 0.5f);
+			TestEqual(TEXT("Target value"), PitchModulation.TargetValue, 0.5f);
+		});
+
+		It(TEXT("reports where a fade ends before the device updates"), [this]()
+		{
+			const float PreviousPitch = AudioDevice->GetGlobalPitchScale().GetTargetValue();
+			ON_SCOPE_EXIT
+			{
+				UGameplayStatics::SetGlobalPitchModulation(World, PreviousPitch, 0.0f);
+			};
+			UGameplayStatics::SetGlobalPitchModulation(World, 1.0f, 0.0f);
+			UGameplayStatics::SetGlobalPitchModulation(World, 0.5f, 10.0f);
+
+			FAudioFadingScale PitchModulation;
+			const FString Raised = CaptureErrors([this, &PitchModulation]() { PitchModulation = Subsystem->GetGlobalPitchModulation(World); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Value"), PitchModulation.Value, 1.0f);
+			TestEqual(TEXT("Target value"), PitchModulation.TargetValue, 0.5f);
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetGlobalPitchModulation(nullptr); }, TEXT("GetGlobalPitchModulation: WorldContextObject must not be None"));
+		});
+
+		It(TEXT("rejects a world that does not play audio"), [this]()
+		{
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this]() { Subsystem->GetGlobalPitchModulation(World); }, TEXT("does not play audio"));
+		});
+	});
+
+	Describe(TEXT("GetSoundClassDistanceScale"), [this]()
+	{
+		It(TEXT("reports the authored distance scale until one is set"), [this]()
+		{
+			USoundClass* SoundClass = NewRegisteredSoundClass(1.0f);
+			SoundClass->Properties.AttenuationDistanceScale = 2.0f;
+			AudioDevice->RegisterSoundClass(SoundClass);
+
+			FAudioFadingScale DistanceScale;
+			const FString Raised = CaptureErrors([this, SoundClass, &DistanceScale]() { DistanceScale = Subsystem->GetSoundClassDistanceScale(World, SoundClass); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Value"), DistanceScale.Value, 2.0f);
+			TestEqual(TEXT("Target value"), DistanceScale.TargetValue, 2.0f);
+		});
+
+		It(TEXT("reports a scale set through GameplayStatics"), [this]()
+		{
+			USoundClass* SoundClass = NewRegisteredSoundClass(1.0f);
+			UGameplayStatics::SetSoundClassDistanceScale(World, SoundClass, 3.0f, 0.0f);
+
+			FAudioFadingScale DistanceScale;
+			const FString Raised = CaptureErrors([this, SoundClass, &DistanceScale]() { DistanceScale = Subsystem->GetSoundClassDistanceScale(World, SoundClass); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Value"), DistanceScale.Value, 3.0f);
+			TestEqual(TEXT("Target value"), DistanceScale.TargetValue, 3.0f);
+		});
+
+		It(TEXT("reports where a fade ends before the device updates"), [this]()
+		{
+			USoundClass* SoundClass = NewRegisteredSoundClass(1.0f);
+			UGameplayStatics::SetSoundClassDistanceScale(World, SoundClass, 3.0f, 10.0f);
+
+			FAudioFadingScale DistanceScale;
+			const FString Raised = CaptureErrors([this, SoundClass, &DistanceScale]() { DistanceScale = Subsystem->GetSoundClassDistanceScale(World, SoundClass); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Value"), DistanceScale.Value, 1.0f);
+			TestEqual(TEXT("Target value"), DistanceScale.TargetValue, 3.0f);
+		});
+
+		It(TEXT("rejects a null sound class"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetSoundClassDistanceScale(World, nullptr); }, TEXT("GetSoundClassDistanceScale: SoundClass must not be None"));
+		});
+
+		It(TEXT("rejects a sound class the audio device has not registered"), [this]()
+		{
+			USoundClass* SoundClass = NewObject<USoundClass>();
+			ExpectRaise([this, SoundClass]() { Subsystem->GetSoundClassDistanceScale(World, SoundClass); }, TEXT("the audio device doesn't know"));
+		});
+
+		It(TEXT("rejects a sound class the user cannot see"), [this]()
+		{
+			USoundClass* SoundClass = NewAsset<USoundClass, USoundClassFactory>(TEXT("SC"));
+
+			DenyAssetFolder([this, SoundClass]()
+			{
+				ExpectRaise([this, SoundClass]() { Subsystem->GetSoundClassDistanceScale(World, SoundClass); }, TEXT("is not accessible"));
+			});
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			USoundClass* SoundClass = NewRegisteredSoundClass(1.0f);
+			ExpectRaise([this, SoundClass]() { Subsystem->GetSoundClassDistanceScale(nullptr, SoundClass); }, TEXT("GetSoundClassDistanceScale: WorldContextObject must not be None"));
+		});
+	});
+
+	Describe(TEXT("GetGlobalListenerFocusParameters"), [this]()
+	{
+		It(TEXT("reports the scales GameplayStatics set, clamped to zero or more"), [this]()
+		{
+			const FGlobalFocusSettings PreviousFocusSettings = AudioDevice->GetGlobalFocusSettings();
+			ON_SCOPE_EXIT
+			{
+				AudioDevice->SetGlobalFocusSettings(PreviousFocusSettings);
+			};
+			UGameplayStatics::SetGlobalListenerFocusParameters(World, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, -1.0f);
+
+			FAudioListenerFocusScales FocusScales;
+			const FString Raised = CaptureErrors([this, &FocusScales]() { FocusScales = Subsystem->GetGlobalListenerFocusParameters(World); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Focus azimuth scale"), FocusScales.FocusAzimuthScale, 0.1f);
+			TestEqual(TEXT("Non-focus azimuth scale"), FocusScales.NonFocusAzimuthScale, 0.2f);
+			TestEqual(TEXT("Focus distance scale"), FocusScales.FocusDistanceScale, 0.3f);
+			TestEqual(TEXT("Non-focus distance scale"), FocusScales.NonFocusDistanceScale, 0.4f);
+			TestEqual(TEXT("Focus volume scale"), FocusScales.FocusVolumeScale, 0.5f);
+			TestEqual(TEXT("Non-focus volume scale"), FocusScales.NonFocusVolumeScale, 0.6f);
+			TestEqual(TEXT("Focus priority scale"), FocusScales.FocusPriorityScale, 0.7f);
+			TestEqual(TEXT("Non-focus priority scale"), FocusScales.NonFocusPriorityScale, 0.0f);
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetGlobalListenerFocusParameters(nullptr); }, TEXT("GetGlobalListenerFocusParameters: WorldContextObject must not be None"));
+		});
+
+		It(TEXT("rejects a world that does not play audio"), [this]()
+		{
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this]() { Subsystem->GetGlobalListenerFocusParameters(World); }, TEXT("does not play audio"));
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
