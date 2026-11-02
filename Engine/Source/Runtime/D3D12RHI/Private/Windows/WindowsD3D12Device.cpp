@@ -175,6 +175,9 @@ static D3D_SHADER_MODEL FindHighestShaderModel(ID3D12Device* Device)
 	const D3D_SHADER_MODEL ShaderModelsToCheck[] =
 	{
 #if D3D12_CORE_ENABLED
+		D3D_SHADER_MODEL_6_10,
+		D3D_SHADER_MODEL_6_9,
+		D3D_SHADER_MODEL_6_8,
 		D3D_SHADER_MODEL_6_7,
 		D3D_SHADER_MODEL_6_6,
 #endif
@@ -185,6 +188,9 @@ static D3D_SHADER_MODEL FindHighestShaderModel(ID3D12Device* Device)
 		D3D_SHADER_MODEL_6_1,
 		D3D_SHADER_MODEL_6_0,
 	};
+#if D3D12_CORE_ENABLED && (D3D12_SDK_VERSION >= 619)
+	static_assert(D3D_HIGHEST_SHADER_MODEL == D3D_SHADER_MODEL_6_10, "Update ShaderModelsToCheck for the new SDK shader models.");
+#endif
 
 	D3D12_FEATURE_DATA_SHADER_MODEL FeatureShaderModel{};
 	for (const D3D_SHADER_MODEL ShaderModelToCheck : ShaderModelsToCheck)
