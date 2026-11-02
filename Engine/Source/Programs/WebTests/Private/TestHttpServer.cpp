@@ -1584,6 +1584,27 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes an idle keep
 	CHECK(HasServerClosed(ClientSocket));
 }
 
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes an idle keep-alive connection as soon as the client closes it", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
+
+	FSocket* ClientSocket = ConnectTestClient();
+
+	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
+	REQUIRE(KeepAliveTimeout > 0.0f);
+	REQUIRE(Liveness->IsValid());
+
+	// Kept until the keep-alive timeout instead, the client's socket stays half-closed that long, and a client that
+	// opens many connections runs out of sockets.
+	REQUIRE(ClientSocket->Shutdown(ESocketShutdownMode::Write));
+	TickUntil(HttpServerModule, TickFrequency, 60, [&Liveness]() { return !Liveness->IsValid(); });
+	CHECK(!Liveness->IsValid());
+}
+
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server serves a keep-alive request that arrives in the frame its timeout expires", HTTP_TAG)
 {
 	using namespace SseTestHelpers;

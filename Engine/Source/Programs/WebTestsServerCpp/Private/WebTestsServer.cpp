@@ -58,6 +58,11 @@ int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV)
 	// Bind to 0.0.0.0 so remote test devices can reach the server via LAN IP
 	GConfig->SetString(TEXT("HTTPServer.Listeners"), TEXT("DefaultBindAddress"), TEXT("any"), GEngineIni);
 
+	// Tests open many short-lived connections in quick succession. With the defaults (a backlog of 16 and
+	// one accept per tick) the backlog can fill up between ticks, and the OS then refuses new connections.
+	GConfig->SetInt(TEXT("HTTPServer.Listeners"), TEXT("DefaultConnectionsBacklogSize"), 1024, GEngineIni);
+	GConfig->SetInt(TEXT("HTTPServer.Listeners"), TEXT("DefaultMaxConnectionsAcceptPerFrame"), 256, GEngineIni);
+
 	StartHttpServer(8000);
 	StartWebSocketServer(8001);
 

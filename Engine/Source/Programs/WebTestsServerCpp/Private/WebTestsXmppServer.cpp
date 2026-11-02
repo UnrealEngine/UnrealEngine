@@ -179,7 +179,7 @@ static void HandleAuth(IWebSocketClientConnection& Connection, FSession& Session
 			if (Index == Payload.Num() || Payload[Index] == 0)
 			{
 				const FUTF8ToTCHAR Part(reinterpret_cast<const UTF8CHAR*>(Payload.GetData() + PartStart), Index - PartStart);
-				Credentials.Emplace(Part.Length(), Part.Get());
+				Credentials.Add(FString::ConstructFromPtrSize(Part.Get(), Part.Length()));
 				PartStart = Index + 1;
 			}
 		}

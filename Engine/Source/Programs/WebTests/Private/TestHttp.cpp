@@ -1080,6 +1080,9 @@ public:
 
 	~FPerfAsyncEventLoopNotifierHttpFixture()
 	{
+		// Shut the http module down while the pool can still run queued notifies: the pool abandons queued work
+		// when destroyed, and the event loop's notifier then waits forever for that notify while shutting down.
+		ShutdownModule();
 		GIOThreadPool->Destroy();
 		GIOThreadPool = nullptr;
 	}

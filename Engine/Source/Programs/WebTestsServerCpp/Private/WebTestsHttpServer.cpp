@@ -385,7 +385,7 @@ static bool HandlePostGzipEchoBody(const FHttpServerRequest& Request, const FHtt
 	if (!bIsGzipEncoded)
 	{
 		FString ErrorMsg = TEXT("Content-Encoding: gzip header is required");
-		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(*ErrorMsg, TEXT("text/plain"));
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(ErrorMsg, TEXT("text/plain"));
 		Response->Code = EHttpServerResponseCodes::BadRequest;
 		LogRequest(Request, 400);
 		OnComplete(MoveTemp(Response));
@@ -410,7 +410,7 @@ static bool HandlePostGzipEchoBody(const FHttpServerRequest& Request, const FHtt
 		if (UncompressedSize <= 0 || UncompressedSize > 100 * 1024 * 1024) // Safety check: max 100MB
 		{
 			FString ErrorMsg = FString::Printf(TEXT("Invalid gzip ISIZE: %d bytes"), UncompressedSize);
-			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(*ErrorMsg, TEXT("text/plain"));
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(ErrorMsg, TEXT("text/plain"));
 			Response->Code = EHttpServerResponseCodes::BadRequest;
 			LogRequest(Request, 400);
 			OnComplete(MoveTemp(Response));
@@ -425,7 +425,7 @@ static bool HandlePostGzipEchoBody(const FHttpServerRequest& Request, const FHtt
 		{
 			// If decompression fails, return error
 			FString ErrorMsg = FString::Printf(TEXT("Failed to decompress gzip body (compressed size: %d bytes, expected decompressed size: %d bytes)"), Request.Body.Num(), UncompressedSize);
-			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(*ErrorMsg, TEXT("text/plain"));
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(ErrorMsg, TEXT("text/plain"));
 			Response->Code = EHttpServerResponseCodes::BadRequest;
 			LogRequest(Request, 400);
 			OnComplete(MoveTemp(Response));

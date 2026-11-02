@@ -14,9 +14,10 @@ namespace LowLevelTests
 	public class WebTestsLowLevelTestsExtension : ILowLevelTestsExtension
 	{
 		// Set to true to use the C++ server (WebTestsServerCpp), false to use the Python server (WebTestsServerPy).
-		private static readonly bool bUseCppServer = false;
+		private static readonly bool bUseCppServer = true;
 
 		private Process ServerProcess;
+		private StreamWriter ServerLogWriter;
 
 		public bool IsSupported(UnrealTargetPlatform InPlatform, string InTestApp)
 		{
@@ -115,17 +116,50 @@ namespace LowLevelTests
 
 			Console.WriteLine($"Launching web server: {Binary} (platform: {PlatformName()}, exists: {File.Exists(Binary)})");
 
+			// The server logs errors and warnings for client sockets the tests close or cancel on purpose, which
+			// would be reported as errors of the test step if they went to its log, so it writes its log to the
+			// saved logs instead (flushed on a crash, unlike its console output), and its console output is kept
+			// out of the step log too. -unattended keeps a crash from waiting on a dialog.
+			string ServerLogFile = WebTestsServerCppLogFile();
+			Directory.CreateDirectory(Path.GetDirectoryName(ServerLogFile));
+
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
 			StartInfo.FileName = Binary;
-			StartInfo.Arguments = "";
+			StartInfo.Arguments = $"-abslog=\"{ServerLogFile}\" -unattended";
 			StartInfo.UseShellExecute = false;
 			StartInfo.CreateNoWindow = true;
 
+			// Read asynchronously so the server never blocks on a full pipe
+			StartInfo.RedirectStandardOutput = true;
+			StartInfo.RedirectStandardError = true;
+
+			ServerLogWriter = new StreamWriter(Path.ChangeExtension(ServerLogFile, null) + "-Output.log") { AutoFlush = true };
+			StreamWriter LogWriter = ServerLogWriter;
+			DataReceivedEventHandler WriteServerLog = (Sender, Args) =>
+			{
+				if (Args.Data != null)
+				{
+					lock (LogWriter)
+					{
+						LogWriter.WriteLine(Args.Data);
+					}
+				}
+			};
+
 			ServerProcess = new Process();
 			ServerProcess.StartInfo = StartInfo;
+			ServerProcess.OutputDataReceived += WriteServerLog;
+			ServerProcess.ErrorDataReceived += WriteServerLog;
 			ServerProcess.Start();
+			ServerProcess.BeginOutputReadLine();
+			ServerProcess.BeginErrorReadLine();
 
-			Console.WriteLine($"Web server process started (PID {ServerProcess.Id}).");
+			Console.WriteLine($"Web server process started (PID {ServerProcess.Id}), logging to {ServerLogFile}.");
+		}
+
+		private string WebTestsServerCppLogFile()
+		{
+			return Path.Combine(Unreal.EngineDirectory.FullName, "Programs", "AutomationTool", "Saved", "Logs", "WebTestsServerCpp.log");
 		}
 
 		// -----------------------------------------------------------------------
@@ -275,7 +309,11 @@ namespace LowLevelTests
 			{
 				// Kill the whole tree: the Python launcher spawns a child process that owns the listening
 				// sockets, so CloseMainWindow() left both running and kept 8000/8001 bound after the run.
-				if (!ServerProcess.HasExited)
+				if (ServerProcess.HasExited)
+				{
+					Console.WriteLine($"Web server had already exited with code {ServerProcess.ExitCode} before the tests finished.");
+				}
+				else
 				{
 					ServerProcess.Kill(true);
 				}
@@ -283,6 +321,15 @@ namespace LowLevelTests
 				ServerProcess = null;
 
 				Console.WriteLine("Web server killed.");
+			}
+
+			if (ServerLogWriter != null)
+			{
+				lock (ServerLogWriter)
+				{
+					ServerLogWriter.Dispose();
+				}
+				ServerLogWriter = null;
 			}
 		}
 	}
