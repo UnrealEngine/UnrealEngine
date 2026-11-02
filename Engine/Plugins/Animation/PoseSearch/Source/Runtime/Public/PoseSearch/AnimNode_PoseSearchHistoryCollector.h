@@ -31,8 +31,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Settings)
 	TArray<FName> CollectedCurves;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bInitializeWithRefPose_DEPRECATED = false;
+#endif // WITH_EDITORONLY_DATA
 
 	// Reset the pose history if it has become relevant to the graph after not being updated on previous frames.
 	UPROPERTY(EditAnywhere, Category = Settings)
@@ -41,6 +43,8 @@ public:
 	// if true pose scales will be cached, otherwise implied to be unitary scales
 	UPROPERTY(EditAnywhere, Category = Settings)
 	bool bStoreScales = false;
+
+	bool bCacheBones = false;
 
 	// time in seconds to recover to the reference skeleton root bone transform by RootBoneTranslationRecoveryRatio and RootBoneRotationRecoveryRatio
 	// from any eventual root bone modification. if zero the behaviour will be disabled
@@ -102,8 +106,6 @@ public:
 	// if bGenerateTrajectory is true, TrajectoryData contains the tuning parameters to generate the trajectory
 	UPROPERTY(EditAnywhere, Category = Experimental, meta=(EditCondition="bGenerateTrajectory", EditConditionHides))
 	FPoseSearchTrajectoryData TrajectoryData;
-
-	bool bCacheBones = false;
 
 	// FAnimNode_Base interface
 	virtual bool NeedsOnInitializeAnimInstance() const override { return true; }
