@@ -60,6 +60,9 @@ public:
 	/** Items currently exposed to the list view. */
 	const TArray<TSharedPtr<FConstraintListItem>>& GetListItems() const { return ListItems; }
 
+	/** Whether the current world has any constraint at all, regardless of the show-constraints filter. */
+	bool HasAnyConstraints() const;
+
 	/** Returns the items the view should select (e.g. freshly created or a just-reordered constraint); empty when there is none. */
 	TArray<TSharedPtr<FConstraintListItem>> GetItemsToSelect() const;
 
