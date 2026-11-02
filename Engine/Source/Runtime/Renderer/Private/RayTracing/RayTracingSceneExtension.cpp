@@ -6,7 +6,9 @@
 
 #include "ScenePrimitiveUpdates.h"
 #include "ScenePrivate.h"
+#include "Nanite/NaniteRayTracing.h"
 #include "RayTracingDynamicGeometryUpdateManager.h"
+#include "Rendering/RayTracingGeometryManager.h"
 #include "RenderUtils.h"
 
 IMPLEMENT_SCENE_EXTENSION(FRayTracingSceneExtension);
@@ -20,6 +22,7 @@ static void FillPrimitiveRayTracingData(FRayTracingSceneExtension::FPrimitiveRay
 	OutPrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly = SceneProxy->IsVisibleInSceneCaptureOnly();
 	OutPrimitiveRayTracingData.bReverseCulling = SceneProxy->IsCullingReversedByComponent();
 	OutPrimitiveRayTracingData.LightingChannelMask = SceneProxy->GetLightingChannelMask();
+	OutPrimitiveRayTracingData.bHasRayTracingRepresentation = SceneProxy->HasRayTracingRepresentation();
 	OutPrimitiveRayTracingData.RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
 	OutPrimitiveRayTracingData.ProxyGeometryType = SceneProxy->GetRayTracingProxyType();
 }
@@ -58,6 +61,7 @@ void FRayTracingSceneExtension::CheckPrimitiveRayTracingData(FPersistentPrimitiv
 	check(PrimitiveRayTracingData.bIsVisibleInSceneCapturesOnly == SceneProxy->IsVisibleInSceneCaptureOnly());
 	check(PrimitiveRayTracingData.bReverseCulling == SceneProxy->IsCullingReversedByComponent());
 	check(PrimitiveRayTracingData.LightingChannelMask == SceneProxy->GetLightingChannelMask());
+	check(PrimitiveRayTracingData.bHasRayTracingRepresentation == SceneProxy->HasRayTracingRepresentation());
 	check(PrimitiveRayTracingData.ProxyGeometryType == SceneProxy->GetRayTracingProxyType());
 
 	check(RelevantToPathTracing[ScenePrimitiveId] == IsRelevantToPathTracing(PrimitiveRayTracingData, SceneProxy));
@@ -81,8 +85,14 @@ public:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingSceneExtensionUpdater::PreSceneUpdate);
 
-		for (FPersistentPrimitiveIndex ScenePrimitiveId : ChangeSet.RemovedPrimitiveIds)
+		check(ChangeSet.RemovedPrimitiveIds.Num() == ChangeSet.RemovedPrimitiveSceneInfos.Num());
+
+		for (int32 Index = 0; Index < ChangeSet.RemovedPrimitiveIds.Num(); ++Index)
 		{
+			const FPersistentPrimitiveIndex ScenePrimitiveId = ChangeSet.RemovedPrimitiveIds[Index];
+
+			UnregisterRemovedPrimitive(ChangeSet.RemovedPrimitiveSceneInfos[Index], Extension.PrimitiveRayTracingDatas[ScenePrimitiveId]);
+
 			if (Extension.RelevantToPathTracing[ScenePrimitiveId])
 			{
 				bNeedPathTracedInvalidation = true;
@@ -105,6 +115,8 @@ public:
 			FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = Extension.PrimitiveRayTracingDatas[ScenePrimitiveId];
 			FillPrimitiveRayTracingData(PrimitiveRayTracingData, SceneProxy);
 
+			RegisterAddedPrimitive(PrimitiveSceneInfo, PrimitiveRayTracingData);
+
 			// Persistent ids are reused, so clear the flags left behind by the previous occupant of this slot.
 			Extension.PrimitiveRayTracingFlags[ScenePrimitiveId] = ERayTracingPrimitiveFlags::None;
 
@@ -122,6 +134,50 @@ public:
 	}
 
 private:
+	void RegisterAddedPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData)
+	{
+		if (!PrimitiveRayTracingData.bHasRayTracingRepresentation)
+		{
+			return;
+		}
+
+		FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
+
+		if (!PrimitiveRayTracingData.RayTracingGeometryGroupHandle.IsNull())
+		{
+			// TODO: investigate registering proxy when data is actually cached (for example, in FPrimitiveSceneInfo::CacheRayTracingPrimitives(...))
+			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->RegisterProxyWithCachedRayTracingState(SceneProxy, PrimitiveRayTracingData.RayTracingGeometryGroupHandle);
+		}
+
+		if (SceneProxy->IsNaniteMesh())
+		{
+			Nanite::GRayTracingManager.Add(PrimitiveSceneInfo);
+		}
+	}
+
+	void UnregisterRemovedPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo, const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData)
+	{
+		FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
+
+		ensureMsgf(PrimitiveRayTracingData.bHasRayTracingRepresentation == SceneProxy->HasRayTracingRepresentation(),
+			TEXT("Stale bHasRayTracingRepresentation detected. Primitive might have missed requests to update cached ray tracing state."));
+
+		if (!PrimitiveRayTracingData.bHasRayTracingRepresentation)
+		{
+			return;
+		}
+
+		if (!PrimitiveRayTracingData.RayTracingGeometryGroupHandle.IsNull())
+		{
+			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->UnregisterProxyWithCachedRayTracingState(SceneProxy, PrimitiveRayTracingData.RayTracingGeometryGroupHandle);
+		}
+
+		if (SceneProxy->IsNaniteMesh())
+		{
+			Nanite::GRayTracingManager.Remove(PrimitiveSceneInfo);
+		}
+	}
+
 	FRayTracingSceneExtension& Extension;
 
 	bool bNeedPathTracedInvalidation = false;

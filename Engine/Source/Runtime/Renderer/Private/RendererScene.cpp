@@ -5909,22 +5909,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				LumenRemovePrimitive(PrimitiveSceneInfo, PrimitiveIndex);
 
 #if RHI_RAYTRACING
-				ensureMsgf(PrimitiveSceneInfo->bHasRayTracingRepresentation == SceneProxy->HasRayTracingRepresentation(),
-					TEXT("Stale bHasRayTracingRepresentation detected. Primitive might have missed requests to update cached ray tracing state."));
-				if (PrimitiveSceneInfo->bHasRayTracingRepresentation)
-				{
-					const RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
-					if (!RayTracingGeometryGroupHandle.IsNull())
-					{
-						((FRayTracingGeometryManager*)GRayTracingGeometryManager)->UnregisterProxyWithCachedRayTracingState(SceneProxy, RayTracingGeometryGroupHandle);
-					}
-
-					if (SceneProxy->IsNaniteMesh())
-					{
-						Nanite::GRayTracingManager.Remove(PrimitiveSceneInfo);
-					}
-				}
-
 				if (FRayTracingSceneExtension* RayTracingSceneExtension = GetExtensionPtr<FRayTracingSceneExtension>())
 				{
 					// The persistent index is freed below and can be reused by a primitive added later.
@@ -6244,24 +6228,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
 				LumenAddPrimitive(PrimitiveSceneInfo);
-
-#if RHI_RAYTRACING
-				PrimitiveSceneInfo->bHasRayTracingRepresentation = SceneProxy->HasRayTracingRepresentation();
-				if (PrimitiveSceneInfo->bHasRayTracingRepresentation)
-				{
-					// TODO: investigate registering proxy when data is actually cached (for example, in FPrimitiveSceneInfo::CacheRayTracingPrimitives(...))
-					const RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
-					if (!RayTracingGeometryGroupHandle.IsNull())
-					{
-						((FRayTracingGeometryManager*)GRayTracingGeometryManager)->RegisterProxyWithCachedRayTracingState(SceneProxy, RayTracingGeometryGroupHandle);
-					}
-
-					if (SceneProxy->IsNaniteMesh())
-					{
-						Nanite::GRayTracingManager.Add(PrimitiveSceneInfo);
-					}
-				}
-#endif
 
 				QueueFlushRuntimeVirtualTexture(PrimitiveSceneInfo);
 				QueueAddToScene(PrimitiveSceneInfo);
