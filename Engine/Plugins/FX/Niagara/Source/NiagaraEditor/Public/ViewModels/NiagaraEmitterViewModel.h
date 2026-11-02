@@ -157,6 +157,8 @@ private:
 
 	void OnEmitterPropertiesChanged();
 
+	void OnSimulationStageListChanged(const FVersionedNiagaraEmitter& ChangedEmitter);
+
 	void OnSummaryViewHierarchyChanged(const TInstancedStruct<FHierarchyChangedPayload>& Payload);
 
 	void UpdateSelectionOnSummaryViewStateChanged() const;

@@ -2,6 +2,7 @@
 
 #include "ViewModels/Stack/NiagaraStackRoot.h"
 
+#include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
@@ -43,6 +44,7 @@ void UNiagaraStackRoot::Initialize(FRequiredEntryData InRequiredEntryData, bool 
 	if (bInIncludeEmitterInformation && GetEmitterViewModel())
 	{
 		GetEmitterViewModel()->GetEditorData().OnSummaryViewStateChanged().AddUObject(this, &UNiagaraStackRoot::OnSummaryViewStateChanged);
+		UE::Niagara::AssetOperations::OnSimulationStageListChanged().AddUObject(this, &UNiagaraStackRoot::OnSimulationStageListChanged);
 	}
 }
 
@@ -53,7 +55,8 @@ void UNiagaraStackRoot::FinalizeInternal()
 	if (bIncludeEmitterInformation && GetEmitterViewModel() && GetEmitterViewModel()->GetEmitter().GetEmitterData())
 	{
 		GetEmitterViewModel()->GetEditorData().OnSummaryViewStateChanged().RemoveAll(this);
-	}	
+	}
+	UE::Niagara::AssetOperations::OnSimulationStageListChanged().RemoveAll(this);
 	Super::FinalizeInternal();
 }
 
@@ -101,7 +104,8 @@ void UNiagaraStackRoot::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*
 		}
 		else
 		{
-			bool bShouldShowSummaryView = GetEmitterViewModel() ? GetEmitterViewModel()->GetEditorData().ShouldShowSummaryView() : false;
+			// Data-processing views are never displayed, and the summary view hides the script groups their callers address.
+			bool bShouldShowSummaryView = !GetSystemViewModel()->GetIsForDataProcessingOnly() && GetEmitterViewModel() && GetEmitterViewModel()->GetEditorData().ShouldShowSummaryView();
 			if (bShouldShowSummaryView)
 			{
 				RefreshEmitterSummaryChildren(CurrentChildren, NewChildren);
@@ -443,13 +447,28 @@ UNiagaraStackEntry* UNiagaraStackRoot::CreateSimulationStageScriptGroup(
 		FExecutionCategoryNames::Particle, FExecutionSubcategoryNames::SimulationStage,
 		InStackEditorData);
 	SimulationStageGroup->Initialize(RequiredEntryData, InScriptViewModel, InSimulationStage);
-	SimulationStageGroup->SetOnModifiedSimulationStages(UNiagaraStackSimulationStageGroup::FOnModifiedSimulationStages::CreateUObject(this, &UNiagaraStackRoot::EmitterArraysChanged));
 	return SimulationStageGroup;
 }
 
 void UNiagaraStackRoot::EmitterArraysChanged()
 {
 	RefreshChildren();
+}
+
+void UNiagaraStackRoot::OnSimulationStageListChanged(const FVersionedNiagaraEmitter& ChangedEmitter)
+{
+	if (!IsFinalized() && GetEmitterViewModel() && GetEmitterViewModel()->GetEmitter() == ChangedEmitter)
+	{
+		// Data-processing views aren't ticked, so a deferred refresh would never run.
+		if (GetSystemViewModel()->GetIsForDataProcessingOnly())
+		{
+			RefreshChildren();
+		}
+		else
+		{
+			OnRequestFullRefreshDeferred().Broadcast();
+		}
+	}
 }
 
 void UNiagaraStackRoot::OnSummaryViewStateChanged()

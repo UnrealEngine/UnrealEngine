@@ -449,7 +449,6 @@ void UNiagaraStackSummaryViewCollection::RefreshChildrenInternal(const TArray<UN
 						FExecutionCategoryNames::Particle, FExecutionSubcategoryNames::SimulationStage,
 						GetEmitterViewModel()->GetEditorData().GetStackEditorData());
 					SimStageGroup->Initialize(RequiredEntryData, GetEmitterViewModel()->GetSharedScriptViewModel(), *MatchingSimStage);
-					SimStageGroup->SetOnModifiedSimulationStages(UNiagaraStackSimulationStageGroup::FOnModifiedSimulationStages::CreateUObject(this, &UNiagaraStackEntry::RefreshChildren));
 				}
 			
 				NewChildren.Add(SimStageGroup);	
