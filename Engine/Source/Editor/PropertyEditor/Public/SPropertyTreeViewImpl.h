@@ -41,6 +41,7 @@ public:
 		, _AllowSearch( true )
 		, _ShowTopLevelNodes( true )
 		, _CreateCategoryNodes( true )
+		, _InlineUncategorizedProperties( false )
 		, _NotifyHook( NULL )
 		, _NameColumnWidth( 0.20f )
 		, _OnPropertySelectionChanged()
@@ -55,6 +56,7 @@ public:
 		SLATE_ARGUMENT( bool, AllowSearch )
 		SLATE_ARGUMENT( bool, ShowTopLevelNodes )
 		SLATE_ARGUMENT( bool, CreateCategoryNodes )
+		SLATE_ARGUMENT( bool, InlineUncategorizedProperties )
 		SLATE_ARGUMENT( FNotifyHook*, NotifyHook )
 		SLATE_ARGUMENT( float, NameColumnWidth )
 		SLATE_EVENT( FOnPropertySelectionChanged, OnPropertySelectionChanged )
@@ -360,6 +362,8 @@ private:
 	bool bShowTopLevelPropertyNodes;
 	/** Whether or not this tree groups properties under category nodes */
 	bool bCreateCategoryNodes;
+	/** Whether or not properties without a category are added directly under the root instead of under a category node named "None" */
+	bool bInlineUncategorizedProperties;
 	/** Callback to send when the property view changes */
 	FOnObjectArrayChanged OnObjectArrayChanged;
 	/** Callback when property selection changes. */

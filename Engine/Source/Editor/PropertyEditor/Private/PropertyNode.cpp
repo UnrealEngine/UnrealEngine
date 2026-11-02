@@ -301,11 +301,13 @@ void FPropertyNode::InitNode(const FPropertyNodeInitParams& InitParams)
 		SetNodeFlags(EPropertyNodeFlags::IsAdvanced, ParentNode->HasNodeFlags(EPropertyNodeFlags::IsAdvanced) || bAdvanced );
 
 		SetNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects, ParentNode->HasNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects));
+		SetNodeFlags(EPropertyNodeFlags::InlineUncategorizedProperties, ParentNode->HasNodeFlags(EPropertyNodeFlags::InlineUncategorizedProperties));
 	}
 	else
 	{
 		SetNodeFlags(EPropertyNodeFlags::ShowCategories, InitParams.bCreateCategoryNodes );
 		SetNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects, InitParams.bResolveInstanceDataObjects );
+		SetNodeFlags(EPropertyNodeFlags::InlineUncategorizedProperties, InitParams.bInlineUncategorizedProperties );
 	}
 
 	SetNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties, InitParams.bForceHiddenPropertyVisibility);

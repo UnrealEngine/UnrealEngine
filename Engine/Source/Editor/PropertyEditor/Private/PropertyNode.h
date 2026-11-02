@@ -96,6 +96,9 @@ namespace EPropertyNodeFlags
 	inline const Type   ArrayElementsVirtualized		= 1 << 30;  /** This array is too large to build a node per element, so its elements are shown by a virtualized view.
 																		Element counts must be read from the live array because the child nodes no longer describe it. */
 
+	inline const Type	InlineUncategorizedProperties	= 1 << 31;	/** True if properties without a category should be added directly to this node
+																		instead of under a category node named "None" if ShowCategories is set */
+	
 	inline const Type 	NoFlags							= 0;
 
 };
@@ -260,7 +263,9 @@ struct FPropertyNodeInitParams
 	bool bCreateDisableEditOnInstanceNodes;
 	/** Resolve Objects to their IDOs */
 	bool bResolveInstanceDataObjects;
-	
+	/** Whether or not properties without a category should be added directly to this node instead of under a category node */
+	bool bInlineUncategorizedProperties;
+
 	/** Whether or not this property is sparse data */
 	EIsSparseDataProperty IsSparseProperty;
 
@@ -274,6 +279,7 @@ struct FPropertyNodeInitParams
 		, bCreateCategoryNodes( true )
 		, bCreateDisableEditOnInstanceNodes( true )
 		, bResolveInstanceDataObjects(false)
+		, bInlineUncategorizedProperties(false)
 		, IsSparseProperty( EIsSparseDataProperty::Inherit )
 	{}
 };

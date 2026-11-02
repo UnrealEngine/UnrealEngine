@@ -690,9 +690,11 @@ void FObjectPropertyNode::InternalInitChildNodes( FName SinglePropertyName )
 
 	//////////////////////////////////////////
 	// Add the category headers and the child items that belong inside of them.
+	const bool bShowingCategories = HasNodeFlags(EPropertyNodeFlags::ShowCategories);
+	bool bInlineUncategorizedProperties = false;
 
 	// Only show category headers if this is the top level object window and the parent window allows headers.
-	if( HasNodeFlags(EPropertyNodeFlags::ShowCategories) )
+	if( bShowingCategories )
 	{
 		FString CategoryDelimiterString;
 		CategoryDelimiterString.AppendChar( FPropertyNodeConstants::CategoryDelimiterChar );
@@ -701,6 +703,12 @@ void FObjectPropertyNode::InternalInitChildNodes( FName SinglePropertyName )
 
 		for( const FName& FullCategoryPath : SortedCategories )
 		{
+			if (FullCategoryPath == NAME_None && HasNodeFlags(EPropertyNodeFlags::InlineUncategorizedProperties))
+			{
+				bInlineUncategorizedProperties = true;
+				continue;
+			}
+
 			// Figure out the nesting level for this category
 			TArray< FString > FullCategoryPathStrings;
 			FullCategoryPath.ToString().ParseIntoArray( FullCategoryPathStrings, *CategoryDelimiterString, true );
@@ -763,9 +771,23 @@ void FObjectPropertyNode::InternalInitChildNodes( FName SinglePropertyName )
 			}
 		}
 	}
-	else
+	
+	// Individual nodes not showing under a category; leftover properties without a category 
+	// can be created here so they aren't just put under a category labeled 'None'
+	if( !bShowingCategories || bInlineUncategorizedProperties )
 	{
 		TArray<FProperty*> SortedProperties;
+		static const FName Name_bShowOnlyWhenTrue("bShowOnlyWhenTrue");
+		auto PassesShowOnlyWhenTrue = [bShouldShowHiddenProperties](const FProperty* Prop)
+		{
+			bool bMetaDataAllowVisible = true;
+			const FString& ShowOnlyWhenTrueString = Prop->GetMetaData(Name_bShowOnlyWhenTrue);
+			if (!bShouldShowHiddenProperties && ShowOnlyWhenTrueString.Len())
+			{
+				GConfig->GetBool(TEXT("UnrealEd.PropertyFilters"), *ShowOnlyWhenTrueString, bMetaDataAllowVisible, GEditorPerProjectIni);
+			}
+			return bMetaDataAllowVisible;
+		};
 
 		// Iterate over all fields, creating items.
 		for( TFieldIterator<FProperty> It(BaseClass.Get()); It; ++It )
@@ -773,7 +795,8 @@ void FObjectPropertyNode::InternalInitChildNodes( FName SinglePropertyName )
 			FProperty* CurProp = *It;
 
 			// if a SinglePropertyName was provided, bypass the 'property visibility check' and always include it
-			if ((SinglePropertyName == NAME_None && PropertyEditorHelpers::ShouldBeVisible(*this, CurProp)) || CurProp->GetFName() == SinglePropertyName)
+			if (((!bShowingCategories || (FObjectEditorUtils::GetCategoryFName(CurProp) == NAME_None && PassesShowOnlyWhenTrue(CurProp))) 
+				&& SinglePropertyName == NAME_None && PropertyEditorHelpers::ShouldBeVisible(*this, CurProp)) || CurProp->GetFName() == SinglePropertyName)
 			{
 				SortedProperties.Add(CurProp);
 
