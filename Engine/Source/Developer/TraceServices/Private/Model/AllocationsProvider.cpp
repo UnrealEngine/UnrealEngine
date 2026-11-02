@@ -3429,48 +3429,6 @@ const IAllocationsProvider* ReadAllocationsProvider(const IAnalysisSession& Sess
 	return Session.ReadProvider<IAllocationsProvider>(GetAllocationsProviderName());
 }
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// UE59 AIX-12 (from UE6/Main 59938331, for TraceQuery): query-rule helpers. Same rules and names as UE6; the name lookup is
-// a case-sensitive scan of the enum's names instead of UE6's map (16 entries).
-
-void EnumerateQueryRules(TFunctionRef<void(IAllocationsProvider::EQueryRule Rule)> Callback)
-{
-	using EQueryRule = IAllocationsProvider::EQueryRule;
-
-	Callback(EQueryRule::aAf);
-	Callback(EQueryRule::afA);
-	Callback(EQueryRule::Aaf);
-	Callback(EQueryRule::aAfB);
-	Callback(EQueryRule::AaBf);
-	Callback(EQueryRule::aAfaBf);
-	Callback(EQueryRule::AfB);
-	Callback(EQueryRule::AaB);
-	Callback(EQueryRule::AafB);
-	Callback(EQueryRule::aABf);
-	Callback(EQueryRule::AaBCf);
-	Callback(EQueryRule::AaBfC);
-	Callback(EQueryRule::aABfC);
-	Callback(EQueryRule::AaBCfD);
-	Callback(EQueryRule::AoB);
-	Callback(EQueryRule::AiB);
-}
-
-bool ParseQueryRule(const FStringView& InRuleName, IAllocationsProvider::EQueryRule& OutRule)
-{
-	bool bFound = false;
-	EnumerateQueryRules([&InRuleName, &OutRule, &bFound](IAllocationsProvider::EQueryRule Rule)
-	{
-		if (!bFound && InRuleName.Equals(FStringView(::LexToString(Rule)), ESearchCase::CaseSensitive))
-		{
-			OutRule = Rule;
-			bFound = true;
-		}
-	});
-	return bFound;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 template <typename ValueType>
 struct FCaseSensitiveStringViewKeyFuncs : BaseKeyFuncs<TPair<FStringView, ValueType>, FStringView, /*bInAllowDuplicateKeys*/ false>
 {

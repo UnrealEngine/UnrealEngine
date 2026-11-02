@@ -3120,7 +3120,7 @@ private:
 
 DECLARE_DELEGATE(FDoneDelegate);
 
-class FAutomationSpecBase 
+class FAutomationSpecBase
 	: public FAutomationTestBase
 	, public TSharedFromThis<FAutomationSpecBase>
 {
@@ -3442,6 +3442,11 @@ private:
 		TArray<TSharedRef<IAutomationLatentCommand>> AfterEach;
 
 		TArray<TSharedRef<FSpecDefinitionScope>> Children;
+
+		// Empty unless BeforeAll()/AfterAll() was called on this scope, which keeps the feature
+		// a no-op everywhere else.
+		TArray<TFunction<void()>> BeforeAll;
+		TArray<TFunction<void()>> AfterAll;
 	};
 
 	struct FSpec
@@ -3466,6 +3471,11 @@ public:
 		, bHasBeenDefined(false)
 	{
 		DefinitionScopeStack.Push(RootDefinitionScope.ToSharedRef());
+	}
+
+	virtual ~FAutomationSpecBase() override
+	{
+		UnbindAllHooks();
 	}
 
 	virtual bool RunTest(const FString& InParameters) override
@@ -3583,10 +3593,19 @@ public:
 			DefinitionScopeStack.Push(NewScope);
 			PushDescription(InDescriptions[It]);
 			DoWork(It);
+
+			// A scope without BeforeAll/AfterAll costs just these two Num() reads, no call. A
+			// pruned scope (no executable Its) shouldn't bind either - nothing would reach it.
+			const bool bScopeIsEmpty = NewScope->It.Num() == 0 && NewScope->Children.Num() == 0;
+			if (!bScopeIsEmpty && (NewScope->BeforeAll.Num() > 0 || NewScope->AfterAll.Num() > 0))
+			{
+				BindAllHooks(NewScope);
+			}
+
 			PopDescription(InDescriptions[It]);
 			DefinitionScopeStack.Pop();
 
-			if (NewScope->It.Num() == 0 && NewScope->Children.Num() == 0)
+			if (bScopeIsEmpty)
 			{
 				ParentScope->Children.Remove(NewScope);
 			}
@@ -3932,6 +3951,20 @@ public:
 		CurrentScope->AfterEach.Push(MakeShareable(new FAsyncUntilDoneLatentCommand(this, Execution, DoWork, Timeout)));
 	}
 
+	/** Like BeforeEach, but once per scope - on whichever covered It runs first. */
+	void BeforeAll(TFunction<void()> DoWork)
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+		CurrentScope->BeforeAll.Push(MoveTemp(DoWork));
+	}
+
+	/** Like AfterEach, but once per scope, after every enabled It it covers finishes. */
+	void AfterAll(TFunction<void()> DoWork)
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+		CurrentScope->AfterAll.Push(MoveTemp(DoWork));
+	}
+
 protected:
 
 	/* The timespan for how long a block should be allowed to execute before giving up and failing the test */
@@ -3951,8 +3984,93 @@ protected:
 
 	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void Define() = 0;
 
+private:
+
+	/** Binds Scope's BeforeAll/AfterAll to the named test section the real dispatch loop
+	 *  already tracks. Callers must confirm Scope has such work before calling. */
+	void BindAllHooks(const TSharedRef<FSpecDefinitionScope>& Scope)
+	{
+		// An empty Description contributes nothing to the section path, silently colliding with
+		// an ancestor's section - only the true root is allowed to have none of its own. Skip
+		// rather than bind at the wrong granularity.
+		if (!ensureMsgf(&Scope.Get() == RootDefinitionScope.Get() || !Scope->Description.IsEmpty(),
+			TEXT("BeforeAll/AfterAll on a Describe with an empty description collapses into its ")
+			TEXT("parent's section - skipping rather than firing at the wrong granularity.")))
+		{
+			return;
+		}
+
+		// Root-level BeforeAll/AfterAll has no Description pushed for it - its section is just
+		// the spec class's own beautified name.
+		const FString ScopeDescription = GetDescription();
+		const FString SectionName = ScopeDescription.IsEmpty() ? GetBeautifiedTestName() : GetBeautifiedTestName() + TEXT(".") + ScopeDescription;
+
+		// Binding anyway would alias this scope's fixtures with whichever other scope already
+		// claimed this section - skip rather than let both fire for each other's Its.
+		if (!ensureMsgf(!BoundSectionNames.Contains(SectionName),
+			TEXT("Another scope already bound BeforeAll/AfterAll to section \"%s\" - skipping this ")
+			TEXT("one rather than aliasing its fixtures with the other scope's."), *SectionName))
+		{
+			return;
+		}
+		BoundSectionNames.Add(SectionName);
+
+		if (Scope->BeforeAll.Num() > 0)
+		{
+			const TArray<TFunction<void()>> Work = Scope->BeforeAll;
+			const FDelegateHandle Handle = FAutomationTestFramework::Get().GetOnEnteringTestSection(SectionName).AddLambda([Work](const FString&)
+			{
+				for (const TFunction<void()>& DoWork : Work)
+				{
+					DoWork();
+				}
+			});
+			EnteringHandles.Add(TPair<FString, FDelegateHandle>(SectionName, Handle));
+		}
+
+		if (Scope->AfterAll.Num() > 0)
+		{
+			const TArray<TFunction<void()>> Work = Scope->AfterAll;
+			const FDelegateHandle Handle = FAutomationTestFramework::Get().GetOnLeavingTestSection(SectionName).AddLambda([Work](const FString&)
+			{
+				for (int32 Index = Work.Num() - 1; Index >= 0; --Index)
+				{
+					Work[Index]();
+				}
+			});
+			LeavingHandles.Add(TPair<FString, FDelegateHandle>(SectionName, Handle));
+		}
+	}
+
+	/** Unbinds every hook BindAllHooks registered for this instance. */
+	void UnbindAllHooks()
+	{
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+		for (const TPair<FString, FDelegateHandle>& NameAndHandle : EnteringHandles)
+		{
+			Framework.GetOnEnteringTestSection(NameAndHandle.Key).Remove(NameAndHandle.Value);
+		}
+		for (const TPair<FString, FDelegateHandle>& NameAndHandle : LeavingHandles)
+		{
+			Framework.GetOnLeavingTestSection(NameAndHandle.Key).Remove(NameAndHandle.Value);
+		}
+		EnteringHandles.Empty();
+		LeavingHandles.Empty();
+		BoundSectionNames.Empty();
+	}
+
+protected:
+
 	void PostDefine()
 	{
+		// Root-level BeforeAll/AfterAll never goes through Describe(), so it's bound here
+		// instead, guarded the same way: no hooks, or nothing to cover, means no dead registration.
+		if ((RootDefinitionScope->BeforeAll.Num() > 0 || RootDefinitionScope->AfterAll.Num() > 0)
+			&& (RootDefinitionScope->It.Num() > 0 || RootDefinitionScope->Children.Num() > 0))
+		{
+			BindAllHooks(RootDefinitionScope.ToSharedRef());
+		}
+
 		TArray<TSharedRef<FSpecDefinitionScope>> Stack;
 		Stack.Push(RootDefinitionScope.ToSharedRef());
 
@@ -3977,6 +4095,7 @@ protected:
 				Spec->Description = It->Description;
 				Spec->Filename = It->Filename;
 				Spec->LineNumber = It->LineNumber;
+
 				Spec->Commands.Append(BeforeEach);
 				Spec->Commands.Add(It->Command);
 
@@ -4039,6 +4158,7 @@ protected:
 		RootDefinitionScope.Reset();
 		DefinitionScopeStack.Empty();
 		bHasBeenDefined = false;
+		UnbindAllHooks();
 
 		RootDefinitionScope = MakeShareable(new FSpecDefinitionScope());
 		DefinitionScopeStack.Push(RootDefinitionScope.ToSharedRef());
@@ -4133,6 +4253,14 @@ private:
 	TSharedPtr<FSpecDefinitionScope> RootDefinitionScope;
 	TArray<TSharedRef<FSpecDefinitionScope>> DefinitionScopeStack;
 	bool bHasBeenDefined;
+
+	// Every GetOnEnteringTestSection()/GetOnLeavingTestSection() hook this instance has bound,
+	// for UnbindAllHooks to remove by name.
+	TArray<TPair<FString, FDelegateHandle>> EnteringHandles;
+	TArray<TPair<FString, FDelegateHandle>> LeavingHandles;
+
+	// Section names already bound this pass, so BindAllHooks can catch two scopes aliasing.
+	TSet<FString> BoundSectionNames;
 };
 
 

@@ -2,11 +2,8 @@
 
 #include "FileSystemToolset.h"
 #include "FileSystemToolsetAsync.h"
-#if UE59_COMPAT // UE6's HTTP client API wraps the receiver pointer in TNotNull; 5.8's passes a raw pointer
-#define UE59_NOTNULL(...) __VA_ARGS__
-#else
+// UE 5.9's HTTP client API wraps the receiver pointer in TNotNull, as UE6's does (5.8's passed a raw pointer)
 #define UE59_NOTNULL(...) TNotNull<__VA_ARGS__>
-#endif
 #include "FileSystemToolsetUtils.h"
 
 #include "AddressInfoTypes.h"
