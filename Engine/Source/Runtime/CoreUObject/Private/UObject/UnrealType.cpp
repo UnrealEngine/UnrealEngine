@@ -348,18 +348,18 @@ FPropertyChangeEventContainerKey::FPropertyChangeEventContainerKey(const FProper
 
 	UE::FPropertyTypeNameBuilder Builder;
 	Property->SaveTypeName(Builder);
-	TStringBuilder<256> TypeName;
-	TypeName << Builder.Build();
 
-	Key = FString::Format(TEXT("{0}|{1}"), { Property->GetName(), TypeName.ToString() });
+	// "Name|Type", built directly: FString::Format parses its pattern on every call and this runs for every property event
+	TStringBuilder<256> KeyBuilder;
+	KeyBuilder << Property->GetFName() << TEXT('|') << Builder.Build();
+	Key = KeyBuilder.ToView();
 }
 
 FPropertyChangeEventContainerKey::FPropertyChangeEventContainerKey(const FString& ContainerName, const UE::FPropertyTypeName& ContainerType)
 {
-	TStringBuilder<256> TypeName;
-	TypeName << ContainerType;
-
-	Key = FString::Format(TEXT("{0}|{1}"), { ContainerName, TypeName.ToString() });
+	TStringBuilder<256> KeyBuilder;
+	KeyBuilder << ContainerName << TEXT('|') << ContainerType;
+	Key = KeyBuilder.ToView();
 }
 
 FStringView FPropertyChangeEventContainerKey::GetContainerName() const
