@@ -49,7 +49,7 @@ FAutoConsoleVariableRef CVarUseRepeatingForAudioSections(
 	ECVF_Default);
 
 // Enables the new bPlayUntilFinished UI/runtime path, hides the legacy "When Finished" (CompletionMode) dropdown, and switches UpdateCompletionMode() to always RestoreState.
-static bool bUsePlayUntilFinishedForAudioSectionsCVar = false;
+static bool bUsePlayUntilFinishedForAudioSectionsCVar = true;
 
 void UMovieSceneAudioSection::OnUsePlayUntilFinishedCVarChanged(IConsoleVariable*)
 {
