@@ -1302,16 +1302,31 @@ namespace Chaos
 
 		RemoveDirtyProxy(SuspensionProxy);
 
+		// As before, set to null, but deliberately NOT freed
+		// There are situations where the there are tasks/jobs in flight already which can
+		// can access the memory we previously tore down, specifically 
+		// UChaosWheeledVehicleSimulation::ApplySuspensionForces. 
 		GTConstraint->SetProxy(static_cast<FSuspensionConstraintPhysicsProxy*>(nullptr));
 
-		FParticlesType* InParticles = &GetParticles();
-		SuspensionProxy->DestroyOnGameThread();	//destroy the game thread portion of the proxy
+		int32 DelayDestroyFrames = 0;
+		if (MRewindData && bResimDelayDestroyObject)
+		{
+			DelayDestroyFrames = MRewindData->Capacity();
+		}
 
 		// Finish registration on the physics thread...
-		EnqueueCommandImmediate([InParticles, SuspensionProxy, this]()
+		EnqueueCommandImmediate([SuspensionProxy, DelayDestroyFrames, this]()
 			{
+				// Take the constraint out of the solver straight away so it stops contributing
+				// forces for a vehicle that no longer exists. This also clears Constraint_PT, so
+				// UpdateTargetOnPhysicsThread's own guard starts failing safely too.
 				SuspensionProxy->DestroyOnPhysicsThread(this);
-				delete SuspensionProxy;
+
+				// Copy similar logic to the ClusterUnion and Single particle above.
+				// Open question around if we just delay it by a few frames, or by the networking
+				// resimulation range
+				PendingDestroySuspensionConstraintProxy.Add(
+					FPendingProxyDestroyInfo<FSuspensionConstraintPhysicsProxy>{ SuspensionProxy, GetCurrentFrame() + DelayDestroyFrames });
 			});
 	}
 
@@ -1411,8 +1426,29 @@ namespace Chaos
 
 	void FPBDRigidsSolver::DestroyPendingProxies_Internal()
 	{
+		// Suspension constraints retired by UnregisterObject. DestroyOnPhysicsThread has already
+		// run for these; all that is left is to free the memory, now that the proxy is out of
+		// rewind history and no resimulated step can reach the constraint through a stale handle.
+		for (int32 Idx = PendingDestroySuspensionConstraintProxy.Num() - 1; Idx >= 0; --Idx)
+		{
+			FPendingProxyDestroyInfo<FSuspensionConstraintPhysicsProxy>& Info = PendingDestroySuspensionConstraintProxy[Idx];
+
+			// Are we on or after the frame where we want to destroy the proxy
+			// Note: GetCurrentFrame() - 1 because this happens at the end of the physics frame after frame number has been incremented already
+			if (Info.DestroyOnStep <= (GetCurrentFrame() - 1) || IsShuttingDown())
+			{
+				if (Info.Proxy != nullptr)
+				{
+					Info.Proxy->DestroyOnGameThread();	//frees the game thread FSuspensionConstraint
+					delete Info.Proxy;
+				}
+
+				PendingDestroySuspensionConstraintProxy.RemoveAtSwap(Idx, EAllowShrinking::No);
+			}
+		}
+
 		MarshallingManager.GetCurrentPullData_Internal()->DirtyClusterUnions.Reset();
-		
+
 		for (int32 Idx = PendingDestroyClusterUnionProxy.Num() - 1; Idx >= 0; --Idx)
 		{
 			FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>& Info = PendingDestroyClusterUnionProxy[Idx];
