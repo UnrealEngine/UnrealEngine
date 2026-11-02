@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
@@ -100,11 +101,13 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(new[] { "working" }, registered);
 		}
 
-		[Fact]
-		public void RevealLaunchSelectsFilesWithoutOpeningThem()
+		[Theory]
+		[InlineData("artifact.txt")]
+		[InlineData("artifact with spaces.txt")]
+		public void RevealLaunchSelectsFilesWithoutOpeningThem(string fileName)
 		{
 			DirectoryInfo directory = Directory.CreateTempSubdirectory("UnrealToolbox-Reveal-");
-			string file = Path.Combine(directory.FullName, "artifact.txt");
+			string file = Path.Combine(directory.FullName, fileName);
 			File.WriteAllText(file, "test");
 			try
 			{
@@ -113,7 +116,7 @@ namespace UnrealToolbox.Tests
 				DetachedLaunch linuxFile = App.CreateRevealLaunch(file, isWindows: false, isMacOS: false);
 
 				Assert.Equal("explorer.exe", windowsFile.Executable);
-				Assert.Equal(new[] { $"/select,{file}" }, windowsFile.Arguments);
+				Assert.Equal(new[] { "/select,", file }, windowsFile.Arguments);
 				Assert.Equal("open", macFile.Executable);
 				Assert.Equal(new[] { "-R", file }, macFile.Arguments);
 				Assert.Equal("xdg-open", linuxFile.Executable);
@@ -127,6 +130,44 @@ namespace UnrealToolbox.Tests
 			{
 				directory.Delete(recursive: true);
 			}
+		}
+
+		[AvaloniaFact]
+		public void AboutLogLinkRevealsFileInBrowser()
+		{
+			NullToolboxPluginHost host = new NullToolboxPluginHost();
+			using ServiceProvider services = new ServiceCollection()
+				.AddSingleton<IToolboxPluginHost>(host)
+				.BuildServiceProvider();
+			AboutPage page = new AboutPage(new SettingsContext(null, services));
+			HyperlinkButton logLink = Assert.IsType<HyperlinkButton>(page.FindControl<HyperlinkButton>("_logFileButton"));
+
+			logLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+			Assert.Equal(Program.LogFile.FullName, logLink.Content);
+			Assert.Equal(Program.LogFile.FullName, host.RevealedPath);
+		}
+
+		[AvaloniaFact]
+		public void AboutLogRevealFailureIsShownAndCanBeRetried()
+		{
+			NullToolboxPluginHost host = new NullToolboxPluginHost { FailReveal = true };
+			using ServiceProvider services = new ServiceCollection().AddSingleton<IToolboxPluginHost>(host).BuildServiceProvider();
+			AboutPage page = new AboutPage(new SettingsContext(null, services));
+			HyperlinkButton logLink = Assert.IsType<HyperlinkButton>(page.FindControl<HyperlinkButton>("_logFileButton"));
+			TextBlock error = Assert.IsType<TextBlock>(page.FindControl<TextBlock>("_logFileErrorText"));
+
+			logLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+			Assert.True(error.IsVisible);
+			Assert.Equal("The log file could not be shown. Check that the file still exists.", error.Text);
+			Assert.Null(host.RevealedPath);
+			host.FailReveal = false;
+
+			logLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+			Assert.False(error.IsVisible);
+			Assert.Equal(Program.LogFile.FullName, host.RevealedPath);
 		}
 
 		[AvaloniaFact]
@@ -241,6 +282,9 @@ namespace UnrealToolbox.Tests
 
 		sealed class NullToolboxPluginHost : IToolboxPluginHost
 		{
+			public string? RevealedPath { get; private set; }
+			public bool FailReveal { get; set; }
+
 			public void UpdateStatus()
 			{
 			}
@@ -262,6 +306,11 @@ namespace UnrealToolbox.Tests
 
 			public void RevealInFileBrowser(string path)
 			{
+				if (FailReveal)
+				{
+					throw new FileNotFoundException("The fixture log is missing.", path);
+				}
+				RevealedPath = path;
 			}
 
 			public void ExitApplication()

@@ -1,0 +1,52 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:UnrealToolbox"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             x:Class="UnrealToolbox.BugReportView"
+             x:DataType="local:BugReportViewModel"
+             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+
+	<UserControl.Styles>
+		<StyleInclude Source="/Styles.axaml" />
+		<Style Selector="TextBlock.report-length-error">
+			<Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+		</Style>
+	</UserControl.Styles>
+
+	<ScrollViewer>
+		<StackPanel Margin="24" Spacing="16" MaxWidth="700">
+			<TextBlock Text="Report bug" Theme="{StaticResource SubtitleTextBlockStyle}" />
+			<TextBlock Text="{Binding Destination}" TextWrapping="Wrap" />
+			<StackPanel Spacing="6">
+				<TextBlock Text="What happened?" />
+				<TextBox Name="_descriptionBox" Text="{Binding Description, Mode=TwoWay}"
+					AcceptsReturn="True" TextWrapping="Wrap" MinHeight="160"
+					TextChanged="OnDescriptionTextChanged"
+					IsReadOnly="{Binding !CanEditDescription}"
+					AutomationProperties.Name="Bug description" />
+				<TextBlock Name="_descriptionLengthText" Text="{Binding DescriptionLengthText}"
+					IsVisible="{Binding ShowDescriptionLength}" Classes.report-length-error="{Binding IsDescriptionTooLong}"
+					AutomationProperties.Name="Description length" />
+				<TextBlock Name="_descriptionErrorText" Text="{Binding DescriptionError}"
+					IsVisible="{Binding IsDescriptionTooLong}" Classes="report-length-error" TextWrapping="Wrap"
+					AutomationProperties.LiveSetting="Polite" />
+			</StackPanel>
+			<StackPanel Spacing="4">
+				<TextBlock Text="Log.txt will be attached to your Sentry report. The log can include local paths and tool output."
+					TextWrapping="Wrap" />
+				<HyperlinkButton Content="Show log file in its folder" Command="{Binding ShowLogCommand}"
+					HorizontalAlignment="Left" />
+			</StackPanel>
+			<Expander Header="Included diagnostics">
+				<TextBox Text="{Binding Diagnostics}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+					AutomationProperties.Name="Included diagnostics" />
+			</Expander>
+			<StackPanel Orientation="Horizontal" Spacing="12">
+				<Button Name="_sendButton" Content="{Binding SendLabel}" Command="{Binding SendCommand}" />
+				<ui:FAProgressRing Width="24" Height="24" IsActive="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+			</StackPanel>
+			<TextBlock Name="_statusText" Text="{Binding Status}" TextWrapping="Wrap"
+				AutomationProperties.LiveSetting="Polite" />
+		</StackPanel>
+	</ScrollViewer>
+</UserControl>

@@ -77,7 +77,7 @@ namespace UnrealToolbox
 		partial void AddTrayPanelMenuItems(NativeMenu menu);
 		partial void ComposeTrayPanelStatus(ref WindowIcon? icon, List<string> messages);
 
-		// A Restricted build can send Tools requests to an opt-in Tools UI window. Without an implementation the call
+		// A Restricted build can send Tools requests to the optional Tools UI window. Without an implementation the call
 		// compiles out and the Settings window handles every request.
 		partial void TryOpenRestrictedTools(ToolSourceKind? source, IToolCatalogItem? item, ref bool handled);
 
@@ -112,6 +112,11 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<IToolboxTelemetry>(sp => ToolboxTelemetryFactory.Create(deployConfig.Current.Telemetry, sp.GetRequiredService<ILoggerFactory>()));
 			serviceCollection.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, GetAppVersion(), deployConfig.Current.Telemetry.BuildChannel));
 			serviceCollection.AddSingleton<ToolboxDiagnosticsInfoProvider>();
+			if (diagnostics.CanReportBugs)
+			{
+				serviceCollection.AddSingleton<IBugReportSender>(diagnostics);
+				serviceCollection.AddSingleton<BugReportPresenter>();
+			}
 			serviceCollection.AddSingleton<IHordeClientProvider, HordeClientProvider>();
 			serviceCollection.AddSingleton(deployConfig.Current.ToolExtensions);
 			serviceCollection.AddSingleton(sp => ToolExtensionHostRegistry.Create(sp.GetRequiredService<ToolExtensionsDeploySettings>()));
@@ -1343,7 +1348,8 @@ namespace UnrealToolbox
 			}
 			if (isWindows)
 			{
-				return new DetachedLaunch(fileBrowser, new[] { $"/select,{target}" });
+				// Keep the switch separate so .NET quotes only the path for Explorer's command-line parser.
+				return new DetachedLaunch(fileBrowser, new[] { "/select,", target });
 			}
 			if (isMacOS)
 			{

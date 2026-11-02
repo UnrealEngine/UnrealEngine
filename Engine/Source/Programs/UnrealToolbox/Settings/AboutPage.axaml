@@ -40,10 +40,14 @@
 				<!-- Values column -->
 				<TextBlock Grid.Row="0" Grid.Column="1" Name="_versionText" VerticalAlignment="Center" Padding="11,5,11,6" />
 				<HyperlinkButton Grid.Column="1" Grid.Row="1" FontSize="14" VerticalAlignment="Center" Name="_settingsDirButton"/>
-				<HyperlinkButton Grid.Column="1" Grid.Row="2" FontSize="14" VerticalAlignment="Center" Name="_logFileButton"/>
+				<HyperlinkButton Grid.Column="1" Grid.Row="2" FontSize="14" VerticalAlignment="Center" Name="_logFileButton"
+					ToolTip.Tip="Show log file in its folder"/>
 				<TextBlock Grid.Row="3" Grid.Column="1" Name="_telemetrySessionText" VerticalAlignment="Center" Padding="11,5,11,6" />
 				<Button Grid.Row="4" Grid.Column="1" Name="_copyDiagnosticsInfoButton" HorizontalAlignment="Left" Content="Copy diagnostics info" />
 			</Grid>
+			<TextBlock Name="_logFileErrorText" IsVisible="False" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+				Text="The log file could not be shown. Check that the file still exists." AutomationProperties.LiveSetting="Polite" />
+			<Button Name="_reportBugButton" Content="Report bug" HorizontalAlignment="Left" IsVisible="False" />
 			<Button Name="_updateAndRestartButton" Content="Update and Restart"
 				HorizontalAlignment="Left"
 				IsVisible="{Binding IsUpdateAvailable, FallbackValue=False}"

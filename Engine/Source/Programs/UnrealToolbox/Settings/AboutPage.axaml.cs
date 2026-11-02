@@ -32,12 +32,29 @@ namespace UnrealToolbox
 			string settingsDir = Program.DataDir.FullName;
 			_settingsDirButton.Click += (sender, args) => OpenFolder(settingsDir);
 			_settingsDirButton.Content = settingsDir;
+			IToolboxPluginHost? host = context.ServiceProvider.GetService<IToolboxPluginHost>();
 
-			if (Program.LogFile != null)
+			string logFile = Program.LogFile.FullName;
+			_logFileButton.Click += (sender, args) =>
 			{
-				string logFile = Program.LogFile.FullName;
-				_logFileButton.Click += (sender, args) => OpenFile(logFile);
-				_logFileButton.Content = logFile;
+				_logFileErrorText.IsVisible = false;
+				try
+				{
+					host?.RevealInFileBrowser(logFile);
+				}
+				catch (Exception exception)
+				{
+					_logger?.LogWarning(exception, "Unable to reveal the Toolbox log");
+					_logFileErrorText.IsVisible = true;
+				}
+			};
+			_logFileButton.Content = logFile;
+
+			BugReportPresenter? bugReports = context.ServiceProvider.GetService<BugReportPresenter>();
+			if (bugReports != null)
+			{
+				_reportBugButton.IsVisible = true;
+				_reportBugButton.Click += (sender, args) => bugReports.Open();
 			}
 		}
 
@@ -67,22 +84,6 @@ namespace UnrealToolbox
 			if (OperatingSystem.IsWindows())
 			{
 				Process.Start("explorer.exe", path);
-			}
-			else if (OperatingSystem.IsLinux())
-			{
-				Process.Start("xdg-open", path);
-			}
-			else if (OperatingSystem.IsMacOS())
-			{
-				Process.Start("open", path);
-			}
-		}
-
-		private static void OpenFile(string path)
-		{
-			if (OperatingSystem.IsWindows())
-			{
-				Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 			}
 			else if (OperatingSystem.IsLinux())
 			{

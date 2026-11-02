@@ -116,6 +116,7 @@ namespace UnrealToolbox
 			options.DisableAppDomainProcessExitFlush();
 			options.TracePropagationTargets.Clear();
 			options.SetBeforeSend(FilterEvent);
+			options.SetBeforeSendFeedback(FilterFeedbackEvent);
 			options.SetBeforeSendTransaction(transaction => FilterTransaction(transaction, tracingEnabled));
 			if (settings.DryRun)
 			{
