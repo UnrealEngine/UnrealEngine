@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
-using UnrealBuildBase;
 using UnrealBuildTool;
 
 
@@ -110,32 +109,6 @@ public class LiveLinkHubTarget : TargetRules
 		if (Platform == UnrealTargetPlatform.Win64)
 		{
 			OutputFile += ".exe";
-		}
-
-		// Copy the target receipt into the project binaries directory.
-		// Prevents "Would you like to build the editor?" prompt on startup when running with project context.
-		//
-		// TODO?: If instead we moved the .uproject out of Engine/Source/Programs and into Engine/Programs, UBT
-		// would correctly(?) pass `-Project=` in the build command. However, in addition to the .target file,
-		// this also results in the executable and a _subset_ of the dependent DLLs ending up ending up in the
-		// project Binaries directory. So for now, we'll keep splitting the difference like this.
-		DirectoryReference ReceiptSrcDir = Unreal.EngineDirectory;
-		DirectoryReference ReceiptDestDir = DirectoryReference.Combine(
-			Unreal.EngineDirectory, "Source", "Programs", "LiveLinkHub");
-
-		FileReference ReceiptSrcPath = TargetReceipt.GetDefaultPath(ReceiptSrcDir, BaseExeName, Platform, Configuration, Architectures);
-		FileReference ReceiptDestPath = TargetReceipt.GetDefaultPath(ReceiptDestDir, BaseExeName, Platform, Configuration, Architectures);
-		DirectoryReference.CreateDirectory(ReceiptDestPath.Directory);
-
-		PostBuildSteps.Add($"echo Copying \"{ReceiptSrcPath}\" to \"{ReceiptDestPath}\"");
-
-		if (Platform == UnrealTargetPlatform.Win64)
-		{
-			PostBuildSteps.Add($"copy /Y \"{ReceiptSrcPath}\" \"{ReceiptDestPath}\"");
-		}
-		else
-		{
-			PostBuildSteps.Add($"cp -a \"{ReceiptSrcPath}\" \"{ReceiptDestPath}\"");
 		}
 	}
 }

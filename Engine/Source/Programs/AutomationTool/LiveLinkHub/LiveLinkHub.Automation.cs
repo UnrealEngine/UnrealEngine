@@ -50,23 +50,17 @@ namespace AutomationTool
 			string PlatName = SC.StageTargetPlatform.PlatformType.ToString();
 			string ExeExtension = Platform.GetExeExtension(SC.StageTargetPlatform.PlatformType);
 
-			// Copy Zen binaries
-			SC.FilesToStage.NonUFSFiles.Add(
-				new StagedFileReference($"Engine/Binaries/{PlatName}/zen{ExeExtension}"),
-				new FileReference($"Engine/Binaries/{PlatName}/zen{ExeExtension}"));
+			// Copy Zen binaries. CommonLaunchExtensions already stages them as runtime dependencies on some platforms.
+			SC.FilesToStage.NonUFSFiles[new StagedFileReference($"Engine/Binaries/{PlatName}/zen{ExeExtension}")] =
+				new FileReference($"Engine/Binaries/{PlatName}/zen{ExeExtension}");
 
-			SC.FilesToStage.NonUFSFiles.Add(
-				new StagedFileReference($"Engine/Binaries/{PlatName}/zenserver{ExeExtension}"),
-				new FileReference($"Engine/Binaries/{PlatName}/zenserver{ExeExtension}"));
+			SC.FilesToStage.NonUFSFiles[new StagedFileReference($"Engine/Binaries/{PlatName}/zenserver{ExeExtension}")] =
+				new FileReference($"Engine/Binaries/{PlatName}/zenserver{ExeExtension}");
 
-			// Copy .target receipt to project and engine bin
+			// Copy .target receipt to project bin, where startup looks for it
 			SC.FilesToStage.NonUFSFiles.Add(
 				new StagedFileReference($"{Context.ProjectName}/Binaries/{PlatName}/{Context.ProjectName}.target"),
-				new FileReference($"Engine/Binaries/{PlatName}/{Context.ProjectName}.target"));
-
-			SC.FilesToStage.NonUFSFiles.Add(
-				new StagedFileReference($"Engine/Binaries/{PlatName}/{Context.ProjectName}.target"),
-				new FileReference($"Engine/Binaries/{PlatName}/{Context.ProjectName}.target"));
+				new FileReference($"Engine/Source/Programs/{Context.ProjectName}/Binaries/{PlatName}/{Context.ProjectName}.target"));
 
 			// Stage TargetInfo and target script. Necessary to avoid "Running incorrect executable for target (...)"
 			SC.FilesToStage.NonUFSFiles.Add(

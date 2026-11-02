@@ -579,6 +579,22 @@ namespace UnrealBuildTool
 								.Where(x => x.GetFileNameWithoutAnyExtensions().Equals(targetName, StringComparison.OrdinalIgnoreCase))
 								.FirstOrDefault();
 						}
+						// An engine target that no native project claims can still have its own project. Its target file is in the project's
+						// Source folder, so the .uproject is in the folder above.
+						if (targetProjectFile == null)
+						{
+							FileReference? targetFile = RulesCompiler.CreateEngineRulesAssembly(usePrecompiled, skipRulesCompile, forceRulesCompile, logger).GetTargetFileName(targetName);
+							DirectoryReference? projectDirectory = targetFile?.Directory.ParentDirectory;
+							if (projectDirectory != null)
+							{
+								List<FileReference> projectFiles = [.. DirectoryLookupCache.EnumerateFiles(projectDirectory).Where(x => x.HasExtension(".uproject"))];
+								if (projectFiles.Count == 1)
+								{
+									targetProjectFile = projectFiles[0];
+									logger.LogDebug("Found project file for {TargetName} above its target file - {ProjectFile}", targetName, targetProjectFile);
+								}
+							}
+						}
 
 						// make a temp target for hybrid content-as-code projects
 						if (targetProjectFile != null)

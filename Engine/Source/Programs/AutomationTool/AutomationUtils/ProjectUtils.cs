@@ -397,8 +397,8 @@ namespace AutomationTool
 				}
 
 				// there is a special case of Programs, where the uproject doesn't align with the Source directory, so we redirect to where
-				// the program's target.cs file(s) are
-				if (FullProjectPath.Contains("/Programs/"))
+				// the program's target.cs file(s) are. A uproject already under Source/Programs has its target.cs file(s) beside it.
+				if (FullProjectPath.Contains("/Programs/") && !FullProjectPath.Contains("/Source/Programs/"))
 				{
 					FullProjectPath = FullProjectPath.Replace("/Programs/", "/Source/Programs/");
 				}
