@@ -73,38 +73,48 @@ namespace EntitySyncQueriesLocals
 
 		uint32 NumberOfUninitialized = 0;
 
-		// Components contain cycles in their property references. Keep track of already visited properties
-		TSet<const FProperty*> VisitedProperties;
-
-		// Explicitly add our component's owning entity to our visited node early. As we'd just loop back to self via the Entity's components property
-		static FName MangledEntityName = Verse::Names::VersePropToUEFName(TEXT("Entity"));
-		const FProperty* EntityProperty = verse::component::StaticClass()->FindPropertyByName(MangledEntityName);
-		VisitedProperties.Emplace(EntityProperty);
-
+		// Objects inside the component can reference each other. Keep track of the ones already visited
+		TSet<const UObject*> VisitedObjects;
 
 		// Use PropertyVisitor API to walk all properties in component
-		Component->GetClass()->Visit(Component, [&VisitedProperties, &NumberOfUninitialized](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
+		Component->GetClass()->Visit(Component, [Component, &VisitedObjects, &NumberOfUninitialized](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
 		{
 			const FPropertyVisitorPath& Path = Context.Path;
 			const FPropertyVisitorData& Data = Context.Data;
 			const FProperty* Property = Path.Top().Property;
-			if (!Property || VisitedProperties.Contains(Property))
+			if (!Property)
 			{
 				// Move onto the next property
 				return EPropertyVisitorControlFlow::StepOver;
 			}
-			VisitedProperties.Emplace(Property);
+
+			// Only step into objects inside the component, once each. Anything else (owning entity, assets, classes) can't hold its uninitialized properties
+			EPropertyVisitorControlFlow ContinueFlow = EPropertyVisitorControlFlow::StepInto;
+			if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+			{
+				if (const UObject* Object = ObjectProperty->GetObjectPropertyValue(Data.PropertyData))
+				{
+					if (!Object->IsIn(Component) || VisitedObjects.Contains(Object))
+					{
+						ContinueFlow = EPropertyVisitorControlFlow::StepOver;
+					}
+					else
+					{
+						VisitedObjects.Add(Object);
+					}
+				}
+			}
 
 			// Only track Editable properties (Edit) that could be in a state of being uninitialized (RequiredParm)
 			if (!Property->HasAllPropertyFlags(CPF_Edit | CPF_RequiredParm))
 			{
-				return EPropertyVisitorControlFlow::StepInto;
+				return ContinueFlow;
 			}
 
 			const UStruct* ParentType = Path.Top().ParentStructType;
 			if (!ParentType || !ParentType->IsChildOf<UObject>())
 			{
-				return EPropertyVisitorControlFlow::StepInto;
+				return ContinueFlow;
 			}
 
 			// We need the owning instance for FInitializedPropertyValueState
@@ -118,7 +128,7 @@ namespace EntitySyncQueriesLocals
 			}
 
 			// Even if we didn't visit a verse type we want to step in to check for sub properties. We could be a container of verse types for example
-			return EPropertyVisitorControlFlow::StepInto;
+			return ContinueFlow;
 		});
 
 		return NumberOfUninitialized;
