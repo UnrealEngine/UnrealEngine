@@ -79,9 +79,9 @@ TArray<UStaticMesh*> FFarFieldTransformer::CreateStaticMeshes(MeshPartition::FTr
 		   	
 	for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
 	{
-		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+		AActor* Section = MeshPartition::ResolveSection(TransformerUnit);
 
-		if (!ensure(TransformerUnit.MeshData.IsValid()) || !ensure(TransformerUnit.MeshData->VertexCount() != 0) || !ensure(Section != nullptr))
+		if (!ensure(TransformerUnit.MeshData.IsValid()) || !ensure(TransformerUnit.MeshData->VertexCount() != 0) || (Section == nullptr))
 		{
 			// Still add nullptr to preserve 1-1 num between TransformerUnits and StaticMeshes
 			Results.Add(nullptr);
@@ -157,7 +157,7 @@ void FFarFieldTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerConte
 	for (int32 Index = 0; Index < InTransformerContext.TransformerUnits.Num(); ++Index)
 	{
 		const MeshPartition::FTransformerUnit& TransformerUnit = InTransformerContext.TransformerUnits[Index];
-		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+		AActor* Section = MeshPartition::ResolveSection(TransformerUnit);
 
 		if ((Section == nullptr) || !ensure(Index < FarFieldMeshes.Num()))
 		{

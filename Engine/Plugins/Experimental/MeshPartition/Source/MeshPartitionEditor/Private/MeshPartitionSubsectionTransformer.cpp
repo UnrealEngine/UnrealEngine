@@ -11,7 +11,7 @@ namespace UE::MeshPartition
 
 namespace MeshPartitionSubsectionTransformerLocals
 {
-	void AddSubSections(const MeshPartition::FTransformerUnit& InTransformerUnit, AActor* InSection, const uint32 InSubSectionSize, TArray<MeshPartition::FTransformerUnit>& OutResults)
+	void AddSubSections(const MeshPartition::FTransformerUnit& InTransformerUnit, const uint32 InSubSectionSize, TArray<MeshPartition::FTransformerUnit>& OutResults)
 	{
 		const MeshPartition::FMeshData& MeshData = *InTransformerUnit.MeshData;
 
@@ -30,9 +30,9 @@ namespace MeshPartitionSubsectionTransformerLocals
 
 		for (MeshPartition::FMeshData& SubSection : SubSections)
 		{
-			OutResults.Add(MeshPartition::MakeTransformerUnit(InSection,
-															  MakeShared<const MeshPartition::FMeshData>(MoveTemp(SubSection)),
-															  InTransformerUnit.bShouldRecomputeNormals,
+			OutResults.Add(MeshPartition::MakeTransformerUnit(InTransformerUnit.Section,
+														   MakeShared<const MeshPartition::FMeshData>(MoveTemp(SubSection)),
+														   InTransformerUnit.bShouldRecomputeNormals,
 															  InTransformerUnit.bShouldRecomputeTangents));
 		}
 	}
@@ -47,14 +47,7 @@ UE::Tasks::FTask FSubsectionTransformer::Launch(MeshPartition::FTransformerConte
 
 			for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
 			{
-				AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
-
-				if (Section == nullptr)
-				{
-					continue;
-				}
-
-				MeshPartitionSubsectionTransformerLocals::AddSubSections(TransformerUnit, Section, SubSectionSize, Results);
+				MeshPartitionSubsectionTransformerLocals::AddSubSections(TransformerUnit, SubSectionSize, Results);
 			}
 
 			if (!Results.IsEmpty())

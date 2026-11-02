@@ -35,10 +35,13 @@ struct FTransformerUnit
 };
 
 /** Construct a transformer unit from a section actor and its mesh data. */
-UE_API FTransformerUnit MakeTransformerUnit(AActor* InSection, TSharedPtr<const FMeshData> InMesh, bool bInRecomputeNormals = true, bool bInRecomputeTangents = true);
+UE_API FTransformerUnit MakeTransformerUnit(TWeakObjectPtr<AActor> InSection, TSharedPtr<const FMeshData> InMesh, bool bInRecomputeNormals = true, bool bInRecomputeTangents = true);
 
-/** Resolve the section actor from a transformer unit. */
-UE_API AActor* GetSectionChecked(const FTransformerUnit& InTransformerUnit);
+/**
+ * Resolve the section actor from a transformer unit.
+ * May return nullptr: the section can be destroyed while transformers are still running.
+ */
+UE_API AActor* ResolveSection(const FTransformerUnit& InTransformerUnit);
 
 struct FTransformerContext
 {

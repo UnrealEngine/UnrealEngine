@@ -287,7 +287,7 @@ Collision::FMeshToCollisionSettings FCollisionTransformer::MakeCollisionSettings
 	Settings.bDisableActiveEdgePrecompute = bDisableActiveEdgePrecompute;
 	Settings.PhysicalMaterialChannels = PhysicalMaterialChannels;
 	Settings.DefaultPhysicalMaterial = DefaultPhysicalMaterial;
-	Settings.LocalToWorld = MeshPartitionCollisionTransformerLocals::GetSectionLocalToWorld(MeshPartition::GetSectionChecked(InTransformerUnit));
+	Settings.LocalToWorld = MeshPartitionCollisionTransformerLocals::GetSectionLocalToWorld(MeshPartition::ResolveSection(InTransformerUnit));
 
 	return Settings;
 }
@@ -313,6 +313,11 @@ UE::Tasks::FTask FCollisionTransformer::StartCollisionDataBuild(const MeshPartit
 	const MeshPartition::FTransformerUnit& TransformerUnit = InTransformerContext.TransformerUnits[InEntryIndex];
 
 	if (!ensureMsgf(TransformerUnit.MeshData != nullptr, TEXT("Cannot get MeshData")))
+	{
+		return {};
+	}
+
+	if (MeshPartition::ResolveSection(TransformerUnit) == nullptr)
 	{
 		return {};
 	}
@@ -413,7 +418,7 @@ void FCollisionTransformer::FinalizeCollisionData(const MeshPartition::FTransfor
 	{
 		const MeshPartition::FTransformerUnit& TransformerUnit = InTransformerContext.TransformerUnits[Index];
 
-		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+		AActor* Section = MeshPartition::ResolveSection(TransformerUnit);
 
 		if (Section == nullptr)
 		{

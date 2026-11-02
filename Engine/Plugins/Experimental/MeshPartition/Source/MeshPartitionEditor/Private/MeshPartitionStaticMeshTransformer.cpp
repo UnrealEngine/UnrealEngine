@@ -365,7 +365,7 @@ TArray<UStaticMesh*> FStaticMeshTransformer::CreateStaticMeshes(MeshPartition::F
 		   	
 	for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
 	{
-		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+		AActor* Section = MeshPartition::ResolveSection(TransformerUnit);
 
 		if (!ensure(TransformerUnit.MeshData.IsValid()) || !ensure(TransformerUnit.MeshData->VertexCount() != 0) || (Section == nullptr))
 		{
@@ -800,7 +800,7 @@ void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerCon
 	for (int32 Index = 0; Index < InTransformerContext.TransformerUnits.Num(); ++Index)
 	{
 		const MeshPartition::FTransformerUnit& TransformerUnit = InTransformerContext.TransformerUnits[Index];
-		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+		AActor* Section = MeshPartition::ResolveSection(TransformerUnit);
 
 		if ((Section == nullptr) || !ensure(Index < StaticMeshes.Num()))
 		{
