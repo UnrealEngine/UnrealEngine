@@ -187,7 +187,7 @@ protected:
 		FDeferredDeviceConnectionChanges() = default;
 
 		/** The GameInput device that has changed */
-		IGameInputDevice* Device = nullptr;
+		TComPtr<IGameInputDevice> Device;
 		
 		/** Timestamp of when the connection state change happened */
 		uint64 Timestamp = 0;

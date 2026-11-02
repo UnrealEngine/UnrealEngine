@@ -485,7 +485,7 @@ void IGameInputDeviceInterface::OnDeviceConnectionChanged(GameInputCallbackToken
 	Event.CurrentStatus = CurrentStatus;
 	Event.PreviousStatus = PreviousStatus;
 
-	DeferredDeviceConnectionChanges.Emplace(Event);
+	DeferredDeviceConnectionChanges.Emplace(MoveTemp(Event));
 
 	UE_LOGF(LogGameInput, Log, "%ls : Device Connection Changed from '%ls' to '%ls', deferring event processing to next game thread tick",
 		*UE::GameInput::LexToString(Device) ,*UE::GameInput::LexToString(PreviousStatus), *UE::GameInput::LexToString(CurrentStatus));
