@@ -4008,22 +4008,45 @@ void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 	}
 }
 
-class FCopyStencilToLightingChannelsPS : public FGlobalShader
+class FCopyStencilToLightingChannelsCS : public FGlobalShader
 {
 public:
-	DECLARE_GLOBAL_SHADER(FCopyStencilToLightingChannelsPS);
-	SHADER_USE_PARAMETER_STRUCT(FCopyStencilToLightingChannelsPS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCopyStencilToLightingChannelsCS);
+	SHADER_USE_PARAMETER_STRUCT(FCopyStencilToLightingChannelsCS, FGlobalShader);
 
 	class FNaniteCompositeDim : SHADER_PERMUTATION_BOOL("NANITE_COMPOSITE");
 	using FPermutationDomain = TShaderPermutationDomain<FNaniteCompositeDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, bStencilHasCastShadowBit)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, SceneStencilTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, NaniteShadingMask)
-		SHADER_PARAMETER(uint32, bStencilHasCastShadowBit)
-		RENDER_TARGET_BINDING_SLOTS()
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightingChannels)
 	END_SHADER_PARAMETER_STRUCT()
+
+	static FIntPoint GetGroupSize(EShaderPlatform ShaderPlatform)
+	{
+		switch (FDataDrivenShaderPlatformInfo::GetThreadGroupSizeMode(ShaderPlatform))
+		{
+		default:
+		case 0:
+			return FIntPoint(8, 8);
+		case 1:
+			return FIntPoint(16, 8);
+		}
+	}
+
+	static FIntPoint GetTexelsPerThread(const FIntPoint& GroupSize)
+	{
+		return FIntPoint(2, GroupSize.X / GroupSize.Y * 2);
+	}
+
+	static FIntPoint GetTileSize(EShaderPlatform ShaderPlatform)
+	{
+		const FIntPoint GroupSize = GetGroupSize(ShaderPlatform);
+		return GroupSize * GetTexelsPerThread(GroupSize);
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -4040,12 +4063,18 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		const FIntPoint GroupSize = GetGroupSize(Parameters.Platform);
+		const FIntPoint TexelsPerThread = GetTexelsPerThread(GroupSize);
 		OutEnvironment.SetDefine(TEXT("STENCIL_LIGHTING_CHANNELS_SHIFT"), STENCIL_LIGHTING_CHANNELS_BIT_ID);
-		OutEnvironment.SetRenderTargetOutputFormat(0, PF_R16_UINT);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_X"), GroupSize.X);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), GroupSize.Y);
+		OutEnvironment.SetDefine(TEXT("TEXELS_PER_THREAD_X"), TexelsPerThread.X);
+		OutEnvironment.SetDefine(TEXT("TEXELS_PER_THREAD_Y"), TexelsPerThread.Y);
 	}
 };
 
-IMPLEMENT_GLOBAL_SHADER(FCopyStencilToLightingChannelsPS, "/Engine/Private/DownsampleDepthPixelShader.usf", "CopyStencilToLightingChannelsPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCopyStencilToLightingChannelsCS, "/Engine/Private/DownsampleDepthPixelShader.usf", "CopyStencilToLightingChannelsCS", SF_Compute);
 
 FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTexture(
 	FRDGBuilder& GraphBuilder,
@@ -4072,21 +4101,22 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 		{
 			check(SceneStencilTexture && SceneStencilTexture->Desc.Texture);
 			const FIntPoint TextureExtent = SceneStencilTexture->Desc.Texture->Desc.Extent;
-			const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(TextureExtent, PF_R8_UINT, FClearValueBinding::None, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+			const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(TextureExtent, PF_R8_UINT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
 			LightingChannelsTexture = GraphBuilder.CreateTexture(Desc, TEXT("LightingChannels"));
 		}
 
-		const ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
-
+		FRDGTextureUAVRef LightingChannelsUAV = GraphBuilder.CreateUAV(LightingChannelsTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		const bool bNaniteComposite = NaniteShadingMasks.Num() == Views.Num();
 
 		for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
 		{
 			const FViewInfo& View = Views[ViewIndex];
-			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
-			auto* PassParameters = GraphBuilder.AllocParameters<FCopyStencilToLightingChannelsPS::FParameters>();
-			PassParameters->RenderTargets[0] = FRenderTargetBinding(LightingChannelsTexture, View.DecayLoadAction(LoadAction));
+			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, ViewCount > 1, "View%d", ViewIndex);
+
+			auto* PassParameters = GraphBuilder.AllocParameters<FCopyStencilToLightingChannelsCS::FParameters>();
+			PassParameters->RWLightingChannels = LightingChannelsUAV;
 			PassParameters->SceneStencilTexture = SceneStencilTexture;
 			PassParameters->NaniteShadingMask = bNaniteComposite ? NaniteShadingMasks[ViewIndex] : nullptr;
 			PassParameters->View = View.GetShaderParameters();
@@ -4095,13 +4125,16 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 			const static bool bSubstrateDGufferPassEnabled = Substrate::IsSubstrateEnabled() && Substrate::IsDBufferPassEnabled(GShaderPlatformForFeatureLevel[FeatureLevel]);
 			PassParameters->bStencilHasCastShadowBit = bSubstrateDGufferPassEnabled ? 0 : 1;
 
-			const FScreenPassTextureViewport Viewport(LightingChannelsTexture, View.ViewRect);
+			FCopyStencilToLightingChannelsCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FCopyStencilToLightingChannelsCS::FNaniteCompositeDim>(PassParameters->NaniteShadingMask != nullptr);
+			TShaderMapRef<FCopyStencilToLightingChannelsCS> ComputeShader(View.ShaderMap, PermutationVector);
 
-			FCopyStencilToLightingChannelsPS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FCopyStencilToLightingChannelsPS::FNaniteCompositeDim>(PassParameters->NaniteShadingMask != nullptr);
-			TShaderMapRef<FCopyStencilToLightingChannelsPS> PixelShader(View.ShaderMap, PermutationVector);
-
-			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CopyStencilToLightingChannels View%d", ViewIndex), View, Viewport, Viewport, PixelShader, PassParameters);
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("CopyStencilToLightingChannels ShadingMask=%d", PassParameters->NaniteShadingMask ? 1 : 0),
+				ComputeShader,
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FCopyStencilToLightingChannelsCS::GetTileSize(View.GetShaderPlatform())));
 		}
 	}
 
