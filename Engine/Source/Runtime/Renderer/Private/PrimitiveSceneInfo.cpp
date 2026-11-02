@@ -1232,7 +1232,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 				Contexts,
 				SceneInfos.Num(),
 				[Scene](int32 ContextIndex, int32 NumContexts) { return Scene; },
-				[Scene, &SceneInfos, &RayTracingSceneExtension](FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>& Context, int32 Index)
+				[&SceneInfos, &RayTracingSceneExtension](FCacheRayTracingPrimitivesContext<FTempRayTracingMeshCommandStorage>& Context, int32 Index)
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 
@@ -1244,22 +1244,8 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 					const FRayTracingSceneExtension::FPrimitiveRayTracingData& PrimitiveRayTracingData = RayTracingSceneExtension.PrimitiveRayTracingDatas[ScenePrimitiveId];
 
 #if DO_CHECK
-					{
-						const int32 PrimitiveIndex = SceneInfo->GetIndex();
-
-						check(SceneInfo->GetRayTracingLODDataNum() == 0);
-
-						Experimental::FHashElementId SceneRayTracingGroupId;
-						const int32 RayTracingGroupId = SceneProxy->GetRayTracingGroupId();
-						if (RayTracingGroupId != -1)
-						{
-							SceneRayTracingGroupId = Scene->PrimitiveRayTracingGroups.FindId(RayTracingGroupId);
-						}
-
-						check(Scene->PrimitiveRayTracingGroupIds[PrimitiveIndex] == SceneRayTracingGroupId);
-
-						RayTracingSceneExtension.CheckPrimitiveRayTracingData(ScenePrimitiveId, SceneProxy);
-					}
+					check(SceneInfo->GetRayTracingLODDataNum() == 0);
+					RayTracingSceneExtension.CheckPrimitiveRayTracingData(ScenePrimitiveId, SceneProxy);
 #endif
 
 					ERayTracingPrimitiveFlags& Flags = RayTracingSceneExtension.PrimitiveRayTracingFlags[ScenePrimitiveId];
@@ -1274,8 +1260,6 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 
 					if (!EnumHasAnyFlags(Flags, DisableCacheFlags))
 					{
-						check(SceneInfo->GetRayTracingLODDataNum() == 0);
-
 						FStaticRayTracingInstances StaticRayTracingInstances;
 						SceneProxy->GetStaticRayTracingInstances(StaticRayTracingInstances);
 
@@ -1962,15 +1946,6 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene, TArrayView<FPrimitiveSceneIn
 			// Store the component.
 			Scene->PrimitiveComponentIds[PackedIndex] = SceneInfo->PrimitiveComponentId;
 			Scene->PrimitiveComponentIdToInfoMap.Add(SceneInfo->PrimitiveComponentId, SceneInfo);
-
-#if RHI_RAYTRACING
-			// Set group id
-			const int32 RayTracingGroupId = SceneInfo->Proxy->GetRayTracingGroupId();
-			if (RayTracingGroupId != -1)
-			{
-				Scene->PrimitiveRayTracingGroupIds[PackedIndex] = Scene->PrimitiveRayTracingGroups.FindId(RayTracingGroupId);
-			}
-#endif
 
 			INC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*SceneInfo) + SceneInfo->StaticMeshes.GetAllocatedSize() + SceneInfo->StaticMeshRelevances.GetAllocatedSize() + Proxy->GetMemoryFootprint());
 		}
