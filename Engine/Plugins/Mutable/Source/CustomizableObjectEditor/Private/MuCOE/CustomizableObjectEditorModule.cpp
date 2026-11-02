@@ -10,9 +10,12 @@
 #include "Cooker/CookEvents.h"
 #include "CustomizableObjectProjectSettings.h"
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "Engine/Texture.h"
 #include "Engine/TextureLODSettings.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
+#include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialInterface.h"
 #include "MessageLogModule.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageAccessTracking.h"
@@ -39,6 +42,7 @@
 #include "MuCOE/CustomizableObjectNodeObjectGroupDetails.h"
 #include "MuCOE/CustomizableObjectSkeletalMeshThumbnailRenderer.h"
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
+#include "MuCOE/Nodes/CONodeMaterialConstant.h"
 #include "MuCOE/Nodes/CONodeMaterialModify.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshObjectMake.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
@@ -1005,6 +1009,51 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 		Result.Emplace(SoftPath.GetLongPackageFName(), PackageGuid);
 	};
 	
+	// Material Constant nodes can bake in values from textures, materials and material functions
+	// in the entire instance chain of materials/material functions, so we need to walk that chain
+	// and add each of them to the set of things included in the DDC key.
+	auto VisitMaterialChain = [&AssetRegistry, &AddObjectSoft](const FSoftObjectPath& MaterialPath)
+	{
+		TSet<FName> Visited;
+		TArray<FName> Pending = { MaterialPath.GetLongPackageFName() };
+		while (!Pending.IsEmpty())
+		{
+			const FName PackageName = Pending.Pop(EAllowShrinking::No);
+			bool bAlreadyVisited = false;
+			Visited.Add(PackageName, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				continue;
+			}
+
+			TArray<FName> Dependencies;
+			AssetRegistry.GetDependencies(PackageName, Dependencies);
+			for (FName Dependency : Dependencies)
+			{
+				TArray<FAssetData> Assets;
+				AssetRegistry.GetAssetsByPackageName(Dependency, Assets, IsRunningCookCommandlet());
+				for (const FAssetData& Asset : Assets)
+				{
+					const UClass* AssetClass = Asset.GetClass(EResolveClass::Yes);
+					if (!AssetClass)
+					{
+						continue;
+					}
+
+					const bool bIsMaterialChain = AssetClass->IsChildOf<UMaterialInterface>() || AssetClass->IsChildOf<UMaterialFunctionInterface>();
+					if (bIsMaterialChain || AssetClass->IsChildOf<UTexture>())
+					{
+						AddObjectSoft(Asset.GetSoftObjectPath());
+					}
+					if (bIsMaterialChain)
+					{
+						Pending.Add(Dependency);
+					}
+				}
+			}
+		}
+	};
+
 	auto Visit = [&](UCustomizableObjectNode& Node)
 	{
 		if (UCustomizableObjectNodeObject* NodeObject = Cast<UCustomizableObjectNodeObject>(&Node))
@@ -1072,6 +1121,13 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 		else if (UCONodeSkeletalMeshObjectMake* ObjectMakeNode = Cast<UCONodeSkeletalMeshObjectMake>(&Node))
 		{
 			AddObject(ObjectMakeNode->LODSettings_V2.Get());
+		}
+
+		else if (UCONodeMaterialConstant* MaterialConstantNode = Cast<UCONodeMaterialConstant>(&Node))
+		{
+			const FSoftObjectPath MaterialPath = MaterialConstantNode->Material.ToSoftObjectPath();
+			AddObjectSoft(MaterialPath);
+			VisitMaterialChain(MaterialPath);
 		}
 
 		else if (UCustomizableObjectNodeMaterialParameter* MaterialParamNode = Cast<UCustomizableObjectNodeMaterialParameter>(&Node))
