@@ -4556,6 +4556,19 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				throw new BuildException("Called MakeApk without first calling SetAndroidPluginData");
 			}
 
+			// a Windows-style GRADLE_USER_HOME (e.g. "$(RootDir)\gradle" from a shared build machine config) breaks Gradle on other hosts:
+			// it creates the literal backslash directory but launches its daemon from the forward-slash path, which fails with error=2
+			if (!OperatingSystem.IsWindows())
+			{
+				string? gradleUserHome = Environment.GetEnvironmentVariable("GRADLE_USER_HOME");
+				if (gradleUserHome != null && gradleUserHome.Contains('\\', StringComparison.Ordinal))
+				{
+					string normalizedGradleUserHome = gradleUserHome.Replace('\\', '/');
+					Logger.LogInformation("Replacing backslashes in GRADLE_USER_HOME: {GradleUserHome} -> {NormalizedGradleUserHome}", gradleUserHome, normalizedGradleUserHome);
+					Environment.SetEnvironmentVariable("GRADLE_USER_HOME", normalizedGradleUserHome);
+				}
+			}
+
 			// we do not need to really build an engine UnrealGame.apk so short-circuit it
 			if (!FastIterate &&
 				!ForceAPKGeneration &&
