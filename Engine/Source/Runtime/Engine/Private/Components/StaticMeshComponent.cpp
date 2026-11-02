@@ -10,6 +10,7 @@
 #include "Materials/Material.h"
 #include "Misc/ConfigCacheIni.h"
 #include "RenderUtils.h"
+#include "RenderingThread.h"
 #include "UObject/ObjectSaveContext.h"
 #include "SceneInterface.h"
 #include "UObject/Package.h"
@@ -4122,7 +4123,9 @@ FArchive& operator<<(FArchive& Ar,FStaticMeshComponentLODInfo& I)
 					delete I.OverrideVertexColors;
 					I.OverrideVertexColors = nullptr;
 				}
-				else
+				// Off the game thread with no rendering thread, the command is deferred to the game-thread task queue and can
+				// outlive the buffer; PostLoad initializes it in order on the game thread instead.
+				else if (GIsThreadedRendering || IsInGameThread())
 				{
 					BeginInitResource(I.OverrideVertexColors);
 				}
