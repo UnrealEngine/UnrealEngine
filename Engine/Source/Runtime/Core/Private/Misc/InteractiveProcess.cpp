@@ -116,6 +116,17 @@ namespace UE::Private::InteractiveProcess
 		return FString::ConstructFromPtrSize(
 			reinterpret_cast<const UTF8CHAR*>(Bytes.GetData()), Bytes.Num());
 	}
+
+	// FGenericPlatformProcess::ClosePipe logs a fatal error, even for null handles. Without this
+	// check, MSVC finds no path through ~FInteractiveProcess that returns on a platform without
+	// pipes, and raises C4722.
+	void ClosePipeIfOpen(void* ReadPipe, void* WritePipe)
+	{
+		if (ReadPipe != nullptr || WritePipe != nullptr)
+		{
+			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+		}
+	}
 }
 
 void UE::Private::FInteractiveProcessOutputQueue::Append(TConstArrayView<uint8> Bytes)
@@ -212,9 +223,9 @@ struct FInteractiveProcess::FImpl
 
 	void CloseChildPipes()
 	{
-		FPlatformProcess::ClosePipe(nullptr, OutputWritePipeChild);
-		FPlatformProcess::ClosePipe(InputReadPipeChild, nullptr);
-		FPlatformProcess::ClosePipe(nullptr, ErrorWritePipeChild);
+		UE::Private::InteractiveProcess::ClosePipeIfOpen(nullptr, OutputWritePipeChild);
+		UE::Private::InteractiveProcess::ClosePipeIfOpen(InputReadPipeChild, nullptr);
+		UE::Private::InteractiveProcess::ClosePipeIfOpen(nullptr, ErrorWritePipeChild);
 		OutputWritePipeChild = nullptr;
 		InputReadPipeChild = nullptr;
 		ErrorWritePipeChild = nullptr;
@@ -223,8 +234,8 @@ struct FInteractiveProcess::FImpl
 	void ClosePipes()
 	{
 		CloseChildPipes();
-		FPlatformProcess::ClosePipe(OutputReadPipe, InputWritePipe);
-		FPlatformProcess::ClosePipe(ErrorReadPipe, nullptr);
+		UE::Private::InteractiveProcess::ClosePipeIfOpen(OutputReadPipe, InputWritePipe);
+		UE::Private::InteractiveProcess::ClosePipeIfOpen(ErrorReadPipe, nullptr);
 		OutputReadPipe = nullptr;
 		InputWritePipe = nullptr;
 		ErrorReadPipe = nullptr;
