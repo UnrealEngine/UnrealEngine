@@ -2,8 +2,9 @@
 
 #include "Compute/PCGComputeCommon.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGGraphExecutionInspection.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeGraph.h"

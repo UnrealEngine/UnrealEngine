@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 #include "PCGComponent.h"
 #include "PCGEdge.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGInputOutputSettings.h"
 #include "PCGModule.h"
 #include "PCGNode.h"
@@ -3046,20 +3047,20 @@ void UPCGGraphInstance::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeTy
 
 bool UPCGGraphInstance::CanEditChange(const FProperty* InProperty) const
 {
-	UPCGComponent* Component = Cast<UPCGComponent>(GetOuter());
-	AActor* ComponentOwner = Component ? Component->GetOwner() : nullptr;
+	IPCGGraphExecutionSource* ExecutionSource = Cast<IPCGGraphExecutionSource>(GetOuter());
+	AActor* TargetActor = ExecutionSource ? ExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 		
-	if(ComponentOwner && ComponentOwner->IsInLevelInstance() && !ComponentOwner->IsInEditLevelInstance())
+	if (TargetActor && TargetActor->IsInLevelInstance() && !TargetActor->IsInEditLevelInstance())
 	{
 		return false;
 	}
 
-	// Graph can only be changed if it is not in a local PCGComponent
+	// Local sources inherit their graph from the original source.
 	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, Graph))
 	{
-		if (Component)
+		if (ExecutionSource)
 		{
-			return !Component->IsLocalComponent();
+			return !ExecutionSource->GetExecutionState().IsLocalSource();
 		}
 	}
 
