@@ -113,13 +113,22 @@ public:
 
 	// Graph Instance Params --------------------------------------------------------------------------------------------
 	/**
-	 * Executes the graph instance and returns any issues encountered during execution.
+	 * Schedules generation. Allow editor ticks until the returned result is complete, then inspect Error and Value (captured node diagnostics).
+	 * Returns an error if the source is already generating.
 	 *
-	 * @param PCGVolume - The PCG Volume whose graph instance to execute.
-	 * @return Array of messages emitted while executing the graph instance (empty on success with no issues)
+	 * @param ExecutionSource - Object implementing PCGGraphExecutionSource, such as a PCG component.
+	 * @return Async result. Node errors can appear in Value even when Error is empty.
 	 */
 	UFUNCTION(meta = (AICallable, NonTransactableToolCall, AIAccessMode = "Execute"), Category = "PCG|GraphInstanceParams")
-	static UPCGExecuteGraphInstanceAsyncResult* ExecuteGraphInstance(const APCGVolume* PCGVolume); // @todo_pcg: Running on a PCG Volume isn't ideal long term
+	static UPCGExecuteGraphInstanceAsyncResult* ExecuteGraphInstance(UObject* ExecutionSource);
+
+	/**
+	 * Returns an async result for the source's current generation, without starting or restarting it. Returns an error if no generation is active.
+	 * Inspect Error and Value as with ExecuteGraphInstance once the result completes.
+	 * @param ExecutionSource - Object implementing PCGGraphExecutionSource, such as a PCG component.
+	 */
+	UFUNCTION(meta = (AICallable, NonTransactableToolCall, AIAccessMode = "Read"), Category = "PCG|GraphInstanceParams")
+	static UPCGExecuteGraphInstanceAsyncResult* WaitForGraphInstance(UObject* ExecutionSource);
 
 	/**
 	 * Gets the graph instance params of a specific actor, actor MUST have a graph instance

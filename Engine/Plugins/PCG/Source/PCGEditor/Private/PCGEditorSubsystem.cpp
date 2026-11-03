@@ -1878,6 +1878,8 @@ void UPCGEditorSubsystem::Deinitialize()
 
 namespace PCGEditorScriptingAsync::Private
 {
+	UPCGExecuteGraphInstanceAsyncResult* TrackGraphExecution(IPCGGraphExecutionSource* Source, FPCGTaskId TaskId);
+
 	void TriggerSelectionUpdate()
 	{
 		if (GEditor && GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
@@ -1892,31 +1894,57 @@ namespace PCGEditorScriptingAsync::Private
 	}
 } // namespace PCGEditorScriptingAsync::Private
 
-UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(const APCGVolume* PCGVolume)
+UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(UObject* ExecutionSource)
 {
 	using namespace UE::AsyncFunctionResult;
 
-	if (!PCGVolume)
+	IPCGGraphExecutionSource* Source = Cast<IPCGGraphExecutionSource>(ExecutionSource);
+	if (!Source)
 	{
-		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: PCGVolume is null"));
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: ExecutionSource must implement PCGGraphExecutionSource"));
 	}
 
-	UPCGComponentBase* Component = PCGVolume->GetPCGComponentBase();
-	if (!Component)
+	IPCGGraphExecutionState& ExecutionState = Source->GetExecutionState();
+	if (ExecutionState.IsGenerating())
 	{
-		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: No PCG Component found"));
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: Execution source is already generating."));
 	}
 
 	IPCGGraphExecutionState::FGenerateParams Params =
 	{
 		.bEvenIfAlreadyGenerated = true
 	};
-	
-	FPCGTaskId TaskId = Component->GetExecutionState().Generate(Params);
+
+	const FPCGTaskId TaskId = ExecutionState.Generate(Params);
+	return PCGEditorScriptingAsync::Private::TrackGraphExecution(Source, TaskId);
+}
+
+UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::WaitForGraphInstance(UObject* ExecutionSource)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	IPCGGraphExecutionSource* Source = Cast<IPCGGraphExecutionSource>(ExecutionSource);
+	if (!Source)
+	{
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: ExecutionSource must implement PCGGraphExecutionSource"));
+	}
+
+	IPCGGraphExecutionState& ExecutionState = Source->GetExecutionState();
+	if (!ExecutionState.IsGenerating())
+	{
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: Execution source is not currently generating."));
+	}
+
+	return PCGEditorScriptingAsync::Private::TrackGraphExecution(Source, ExecutionState.GetGenerationTaskId());
+}
+
+UPCGExecuteGraphInstanceAsyncResult* PCGEditorScriptingAsync::Private::TrackGraphExecution(IPCGGraphExecutionSource* Source, FPCGTaskId TaskId)
+{
+	using namespace UE::AsyncFunctionResult;
 
 	if (TaskId != InvalidPCGTaskId)
 	{
-		if (UPCGSubsystem* PCGSubsystem = Component->GetSubsystem())
+		if (IPCGBaseSubsystem* PCGSubsystem = Source->GetExecutionState().GetSubsystem())
 		{
 			// Executor teardown can discard tasks without invoking their abort callbacks.
 			struct FPendingExecutionResult : public FGCObject
@@ -1948,15 +1976,15 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(c
 			};
 
 			const TSharedRef<FPendingExecutionResult> PendingResult = MakeShared<FPendingExecutionResult>();
-			const FPCGTaskId CompletionTaskId = PCGSubsystem->ScheduleGeneric([Component = TWeakObjectPtr<UPCGComponentBase>(Component), PendingResult]()
+			FPCGScheduleGenericParams CompletionParams([WeakSource = TWeakInterfacePtr<IPCGGraphExecutionSource>(Source), PendingResult](FPCGContext*)
 			{
-				if (!Component.IsValid())
+				if (!WeakSource.IsValid())
 				{
-					PendingResult->Result->SetError(TEXT("PCG Component was no longer valid."));
+					PendingResult->Result->SetError(TEXT("Execution source was no longer valid."));
 					return true;
 				}
 
-				const PCGUtils::FExtraCapture& Capture = Component->GetExecutionState().GetExtraCapture();
+				const PCGUtils::FExtraCapture& Capture = WeakSource->GetExecutionState().GetExtraCapture();
 				const TMap<TWeakObjectPtr<const UPCGNode>, TArray<PCGUtils::FCapturedMessage>>& NodeToMessageMap = Capture.GetCapturedMessages();
 
 				TArray<FPCGNodeExecutionMessage> Messages;
@@ -1980,10 +2008,12 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(c
 
 				PendingResult->Result->SetValue(MoveTemp(Messages));
 				return true;
-			}, [PendingResult]()
+			}, [PendingResult](FPCGContext*)
 			{
 				PendingResult->Result->SetError(TEXT("Graph generation was cancelled or aborted."));
-			}, Component, {TaskId});
+			}, Source, {TaskId});
+
+			const FPCGTaskId CompletionTaskId = PCGSubsystem->ScheduleGeneric(CompletionParams);
 
 			if (CompletionTaskId == InvalidPCGTaskId)
 			{
@@ -1994,7 +2024,7 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(c
 		}
 	}
 
-	return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(FString::Format(TEXT("Failed to call Execute on instance {0}."), { PCGVolume->GetName() }));
+	return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Failed to schedule or track graph generation."));
 }
 
 UAsyncFunctionResultVoid* UPCGEditorSubsystem::DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline)
