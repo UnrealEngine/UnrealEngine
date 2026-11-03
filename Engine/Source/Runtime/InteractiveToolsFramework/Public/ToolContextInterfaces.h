@@ -100,8 +100,6 @@ struct FViewCameraState
 	double DPIScale = 1.0;
 	/** Near clip plane distance of the view, if the context provided it. Only relevant if bIsOrthographic is false. */
 	TOptional<float> NearClipPlane;
-	/** Pixel size of the viewport this state was captured from, if the context provided it. Screen positions in device rays are coordinates in this space. */
-	TOptional<FIntPoint> ViewportSize;
 
 	/** @return "right"/horizontal direction in camera plane */
 	FVector Right() const { return Orientation.GetAxisY(); }
