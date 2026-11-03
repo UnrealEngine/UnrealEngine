@@ -4,6 +4,7 @@
 
 #include "Math/Transform.h"
 #include "Math/Vector2D.h"
+#include "MetaHumanIdentityPose.h"
 
 #include "MetaHumanAnimatorScriptingTypes.generated.h"
 
@@ -87,6 +88,59 @@ struct FMetaHumanPerformanceExportCapabilities
 	/** A Level Sequence export can include the camera's lens distortion (footage input with a camera calibration). */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Animator")
 	bool bCanExportLensDistortion = false;
+};
+
+/** A part of a MetaHuman Identity, as its parts tree lists it. */
+UENUM(BlueprintType)
+enum class EMetaHumanAnimatorIdentityPart : uint8
+{
+	Face,
+	Body
+};
+
+/**
+ * A marker curve, or a single key point, on a promoted frame of a MetaHuman Identity pose: what tracking found and
+ * the conforming (solve) uses, as the Identity editor's markers outliner lists it.
+ */
+USTRUCT(BlueprintType)
+struct FMetaHumanIdentityMarkerCurve
+{
+	GENERATED_BODY()
+
+	/** The curve's name, as SetMarkerCurveState and SetMarkerCurvePoints take it, e.g. "crv_lip_upper_outer_l". */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Animator")
+	FString Name;
+
+	/** Whether the curve is used for conforming. A key point is active when any curve that starts or ends at it is. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Animator")
+	bool bActive = false;
+
+	/** Whether the curve is shown in the editor's viewport. A key point is visible when any curve that starts or ends at it is. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Animator")
+	bool bVisible = false;
+
+	/** Whether this is a single key point (one control point) rather than a curve. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Animator")
+	bool bIsKeyPoint = false;
+
+	/** The key point the curve starts at; empty for a key point and for curves without one. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Animator")
+	FString StartKeyPoint;
+
+	/** The key point the curve ends at; empty for a key point and for curves without one. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Animator")
+	FString EndKeyPoint;
+
+	/**
+	 * The points a user drags in the editor, in image pixels, excluding the start and end key points (each a curve of
+	 * its own). SetMarkerCurvePoints takes the same number of positions.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Animator")
+	TArray<FVector2D> ControlPoints;
+
+	/** Whether the curve was edited by hand since it was last tracked. */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Animator")
+	bool bManuallyModified = false;
 };
 
 /**

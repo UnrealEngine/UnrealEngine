@@ -3,9 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MetaHumanAnimatorScriptingTypes.h"
 #include "MetaHumanIdentityPose.h"
 #include "ToolsetRegistry/ToolsetImage.h"
-#include "MetaHumanAnimatorIdentityTypes.generated.h"
+#include "MetaHumanAnimatorScriptingIdentityTypes.generated.h"
 
 class UMetaHumanIdentity;
 
@@ -24,7 +25,7 @@ class UMetaHumanIdentity;
  * precondition instead of inferring one from the order of these entries.
  */
 UENUM(BlueprintType)
-enum class EIdentityGateStage : uint8
+enum class EMetaHumanIdentityGateStage : uint8
 {
 	/** Face component and a neutral pose with valid source data exist. Produced by CreateIdentityFromFootage. */
 	Components,
@@ -59,13 +60,13 @@ enum class EIdentityGateStage : uint8
  * resume an identity that was partially built by a previous session or by the editor UI.
  */
 USTRUCT(BlueprintType)
-struct FIdentityGate
+struct FMetaHumanIdentityGate
 {
 	GENERATED_BODY()
 
 	/** The pipeline stage this row describes. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
-	EIdentityGateStage Stage = EIdentityGateStage::Components;
+	EMetaHumanIdentityGateStage Stage = EMetaHumanIdentityGateStage::Components;
 
 	/** True when this stage is complete on the inspected asset. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
@@ -92,7 +93,7 @@ struct FIdentityGate
  * return this payload alongside an error.
  */
 USTRUCT(BlueprintType)
-struct FIdentityMutationResult
+struct FMetaHumanIdentityMutationResult
 {
 	GENERATED_BODY()
 
@@ -118,7 +119,7 @@ struct FIdentityMutationResult
 	 * its own blocking precondition and the exact verb that clears it, so act on BlockingReason rather than on position.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
-	TArray<FIdentityGate> GateLedger;
+	TArray<FMetaHumanIdentityGate> GateLedger;
 
 	/**
 	 * Empty on a clean success.
@@ -136,7 +137,7 @@ struct FIdentityMutationResult
  * What an identity's face was built from.
  */
 UENUM(BlueprintType)
-enum class EIdentitySourceKind : uint8
+enum class EMetaHumanIdentitySourceKind : uint8
 {
 	/** No face component or no pose yet, so the source is not established. */
 	None,
@@ -151,7 +152,7 @@ enum class EIdentitySourceKind : uint8
 
 /** One pose on the inspected identity, with the frame counts that decide whether it has enough data to solve. */
 USTRUCT(BlueprintType)
-struct FIdentityPoseSummary
+struct FMetaHumanIdentityPoseSummary
 {
 	GENERATED_BODY()
 
@@ -180,7 +181,7 @@ struct FIdentityPoseSummary
  * for resuming an identity this session did not build, since every other verb reports a ledger only after mutating.
  */
 USTRUCT(BlueprintType)
-struct FIdentityInspectionResult
+struct FMetaHumanIdentityInspectionResult
 {
 	GENERATED_BODY()
 
@@ -189,15 +190,15 @@ struct FIdentityInspectionResult
 	 * AutoRigged; act on each row's BlockingReason, which names the unmet precondition and the exact verb that clears it.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
-	TArray<FIdentityGate> GateLedger;
+	TArray<FMetaHumanIdentityGate> GateLedger;
 
 	/** What the face was built from. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
-	EIdentitySourceKind SourceKind = EIdentitySourceKind::None;
+	EMetaHumanIdentitySourceKind SourceKind = EMetaHumanIdentitySourceKind::None;
 
 	/** One row per pose on the face component, in the order the asset holds them. Empty when no face component exists. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
-	TArray<FIdentityPoseSummary> Poses;
+	TArray<FMetaHumanIdentityPoseSummary> Poses;
 };
 
 /**
@@ -206,7 +207,7 @@ struct FIdentityInspectionResult
  * Pass {} to use defaults. Never substitute 0 for an omitted numeric field; zero may be meaningful or invalid.
  */
 USTRUCT(BlueprintType)
-struct FFrameTrackingOutputOptions
+struct FMetaHumanIdentityFrameTrackingOptions
 {
 	GENERATED_BODY()
 
@@ -225,13 +226,13 @@ struct FFrameTrackingOutputOptions
 
 /** Outcome of a successful PromoteAndTrackFrame call. */
 USTRUCT(BlueprintType)
-struct FIdentityFrameResult
+struct FMetaHumanIdentityFrameResult
 {
 	GENERATED_BODY()
 
 	/** The shared mutation payload, including the recomputed gate ledger. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
-	FIdentityMutationResult Base;
+	FMetaHumanIdentityMutationResult Base;
 
 	/** The source footage frame number supplied by the caller. This is not an index into the promoted-frame array. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
@@ -266,17 +267,3 @@ struct FIdentityFrameResult
 	bool bHasValidContourData = false;
 };
 
-/** Destination package path and asset name for generated Identity assets. Pass {} or empty strings to use documented defaults. */
-USTRUCT(BlueprintType)
-struct FMetaHumanIdentityOutputLocation
-{
-	GENERATED_BODY()
-
-	/** Content folder for the Identity asset, as a long package path. Default: empty, which saves beside the source footage asset. Use the default unless the user specifies an override; otherwise ask before choosing another folder. Invalid explicit values fail [InvalidParams:PackagePath]. */
-	UPROPERTY(BlueprintReadWrite, Category="MetaHuman Identity")
-	FString PackagePath;
-
-	/** Name of the Identity asset. Default: empty, which derives ID_<FootageName> from the source footage asset, with a numeric suffix added if that name is taken. Use the default unless the user specifies an override; otherwise ask before choosing another name. A supplied name is treated as exact, so it is rejected with [InvalidParams:AssetNameInUse] rather than silently renamed if something already occupies it. */
-	UPROPERTY(BlueprintReadWrite, Category="MetaHuman Identity")
-	FString AssetName;
-};

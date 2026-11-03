@@ -4,7 +4,10 @@
 
 #include "CoreMinimal.h"
 
-#include "MetaHumanAnimatorIdentityTypes.h"
+#include "MetaHumanAnimatorScriptingIdentityTypes.h"
+
+enum class EIdentityErrorCode : uint8;
+class UMetaHumanIdentityFace;
 
 class UMetaHumanIdentity;
 
@@ -15,7 +18,7 @@ class UMetaHumanIdentity;
  * reply and has to report that outcome exactly as the verbs do. Every other helper in this namespace stays file-local
  * to whichever translation unit uses it.
  */
-namespace MetaHumanAnimatorToolsetPrivate
+namespace UE::MetaHumanAnimatorScripting::Private
 {
 
 /**
@@ -30,9 +33,21 @@ FString MakeIdentityError(const TCHAR* InLabel, const FString& InCondition, cons
  * Nothing here is read from stored workflow state, so an identity partially built by the editor UI or by an earlier
  * session produces the same ledger as one built entirely through these verbs.
  */
-TArray<FIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity);
+TArray<FMetaHumanIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity);
 
 /** Populate the shared mutation payload for a successful operation. */
-FIdentityMutationResult MakeMutationResult(UMetaHumanIdentity* InIdentity, const FString& InAssetPath);
+FMetaHumanIdentityMutationResult MakeMutationResult(UMetaHumanIdentity* InIdentity, const FString& InAssetPath);
+
+/** Stable caller-facing name for an identity error code: the reflected enum name, not the engine's localized message. */
+FString GetIdentityErrorCodeName(EIdentityErrorCode InErrorCode);
+
+/** True when an identity error code means the step actually failed, rather than completed with a warning-only code. */
+bool IsIdentityStepFailure(EIdentityErrorCode InErrorCode);
+
+/** Warning text for a step that completed with a non-fatal code, or empty when the code is clean. */
+FString MakeIdentityStepWarning(const FString& InStepDescription, EIdentityErrorCode InErrorCode);
+
+/** Why the teeth of InFace cannot be fitted, naming the first missing precondition, and the call that adds it. */
+void GetCannotFitTeethReason(const UMetaHumanIdentityFace* InFace, FString& OutCondition, FString& OutRecovery);
 
 }

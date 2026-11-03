@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanAnimatorIdentityAsyncResult.h"
+#include "MetaHumanAnimatorScriptingIdentityAsyncResult.h"
 
-#include "MetaHumanAnimatorIdentityInternal.h"
+#include "MetaHumanAnimatorScriptingIdentityInternal.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanPredictiveSolversTask.h"
@@ -15,9 +15,9 @@
 #include "Features/IModularFeatures.h"
 #include "HAL/PlatformProcess.h"
 #include "UObject/StrongObjectPtr.h"
-#include "Utils/MetaHumanToolsetNotifier.h"
+#include "CaptureProgressNotifier.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAnimatorIdentityAsyncResult)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAnimatorScriptingIdentityAsyncResult)
 
 void UMetaHumanIdentityAsyncResultBase::AttachIdentity(UMetaHumanIdentity* InIdentity)
 {
@@ -33,7 +33,7 @@ void UMetaHumanIdentityAsyncResultBase::ReleaseRetainedObjects()
 	RemoveFromRoot();
 }
 
-void UMetaHumanIdentityMutationAsyncResult::Complete(FIdentityMutationResult InValue)
+void UMetaHumanIdentityMutationAsyncResult::Complete(FMetaHumanIdentityMutationResult InValue)
 {
 	if (bFinished)
 	{
@@ -57,7 +57,7 @@ void UMetaHumanIdentityAsyncResultBase::Fail(const FString& InError)
 	ReleaseRetainedObjects();
 }
 
-void UMetaHumanIdentityFrameAsyncResult::CompleteFrame(FIdentityFrameResult InValue)
+void UMetaHumanIdentityFrameAsyncResult::CompleteFrame(FMetaHumanIdentityFrameResult InValue)
 {
 	if (bFinished)
 	{
@@ -72,6 +72,22 @@ void UMetaHumanIdentityFrameAsyncResult::CompleteFrame(FIdentityFrameResult InVa
 void UMetaHumanIdentityRigAsyncResult::BeginWaitForAutoRig()
 {
 	AutoRigFinishedHandle = Identity->OnAutoRigServiceFinishedDelegate.AddUObject(this, &UMetaHumanIdentityRigAsyncResult::HandleAutoRigServiceFinished);
+	CancelTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UMetaHumanIdentityRigAsyncResult::TickCancel), 0.1f);
+}
+
+bool UMetaHumanIdentityRigAsyncResult::TickCancel(float InDeltaTime)
+{
+	if (!bFinished && ShouldCancel())
+	{
+		// The call settles now, but the service request cannot be stopped and its callbacks use the identity, so the
+		// identity stays retained, and this result bound, until the service replies.
+		bFinished = true;
+		bReleaseOnServiceReply = true;
+		SetError(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("Canceled"),
+			TEXT("Stopped waiting for the rig. The AutoRig service request itself cannot be stopped, so if it still succeeds the identity gets the rig anyway."),
+			TEXT("Call InspectIdentity before retrying: if AutoRigged is satisfied, do not generate the rig again.")));
+	}
+	return !bFinished;
 }
 
 void UMetaHumanIdentityRigAsyncResult::ReleaseRetainedObjects()
@@ -82,6 +98,8 @@ void UMetaHumanIdentityRigAsyncResult::ReleaseRetainedObjects()
 		Identity->OnAutoRigServiceFinishedDelegate.Remove(AutoRigFinishedHandle);
 	}
 	AutoRigFinishedHandle.Reset();
+	FTSTicker::RemoveTicker(CancelTickerHandle);
+	CancelTickerHandle.Reset();
 
 	UMetaHumanIdentityAsyncResultBase::ReleaseRetainedObjects();
 }
@@ -90,12 +108,17 @@ void UMetaHumanIdentityRigAsyncResult::HandleAutoRigServiceFinished(bool bInSucc
 {
 	if (bFinished)
 	{
+		if (bReleaseOnServiceReply)
+		{
+			bReleaseOnServiceReply = false;
+			ReleaseRetainedObjects();
+		}
 		return;
 	}
 
 	if (!IsValid(Identity))
 	{
-		Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:IdentityDiscarded"),
+		Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:IdentityDiscarded"),
 			TEXT("The identity was destroyed while the AutoRig request was in flight."),
 			TEXT("Reload the identity asset and retry. Do not delete the asset while a tool call is in flight.")));
 		return;
@@ -103,7 +126,7 @@ void UMetaHumanIdentityRigAsyncResult::HandleAutoRigServiceFinished(bool bInSucc
 
 	if (!bInSuccess)
 	{
-		Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("ServiceError:AutoRigFailed"),
+		Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("ServiceError:AutoRigFailed"),
 			TEXT("The AutoRig service did not return a rig for this identity."),
 			TEXT("Check the editor log for the service response. Confirm the user's MetaHuman session is still valid and that the conformed face is well formed, then retry.")));
 		return;
@@ -112,7 +135,7 @@ void UMetaHumanIdentityRigAsyncResult::HandleAutoRigServiceFinished(bool bInSucc
 	UMetaHumanIdentityFace* Face = Identity->FindPartOfClass<UMetaHumanIdentityFace>();
 	if (Face == nullptr)
 	{
-		Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:NoFacePart"),
+		Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:NoFacePart"),
 			TEXT("The identity's Face component was removed while the AutoRig request was in flight."),
 			TEXT("Reload the identity asset and retry.")));
 		return;
@@ -120,13 +143,13 @@ void UMetaHumanIdentityRigAsyncResult::HandleAutoRigServiceFinished(bool bInSucc
 
 	Identity->MarkPackageDirty();
 
-	Complete(MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Identity, Identity->GetPathName()));
+	Complete(UE::MetaHumanAnimatorScripting::Private::MakeMutationResult(Identity, Identity->GetPathName()));
 }
 
 
-#define LOCTEXT_NAMESPACE "MetaHumanIdentityPreparation"
+#define LOCTEXT_NAMESPACE "MetaHumanAnimatorScriptingIdentityPreparation"
 
-struct UMetaHumanIdentityPreparationResult::FPreparationState
+struct UMetaHumanIdentityPreparationAsyncResult::FPreparationState
 {
 	FPreparationState(UMetaHumanIdentity* InIdentity, UMetaHumanIdentityFace* InFace)
 		: Identity(InIdentity)
@@ -150,11 +173,11 @@ struct UMetaHumanIdentityPreparationResult::FPreparationState
 	TStrongObjectPtr<UMetaHumanIdentityFace> Face;
 	TStrongObjectPtr<USkeletalMeshComponent> RigComponent;
 	TStrongObjectPtr<USkeletalMesh> RigMesh;
-	TSharedPtr<FMetaHumanToolsetNotifier> Notifier;
+	TSharedPtr<FCaptureProgressNotifier> Notifier;
 	bool bCancelRequested = false;
 };
 
-void UMetaHumanIdentityPreparationResult::Start(UMetaHumanIdentityFace* InFace)
+void UMetaHumanIdentityPreparationAsyncResult::Start(UMetaHumanIdentityFace* InFace)
 {
 	check(IsInGameThread());
 	check(!State.IsValid());
@@ -189,12 +212,12 @@ void UMetaHumanIdentityPreparationResult::Start(UMetaHumanIdentityFace* InFace)
 	}
 
 	FOnPredictiveSolversProgress OnProgress = FOnPredictiveSolversProgress::CreateUObject(
-		this, &UMetaHumanIdentityPreparationResult::UpdateTrainingProgress);
+		this, &UMetaHumanIdentityPreparationAsyncResult::UpdateTrainingProgress);
 	// The engine's completion wrapper uses the face through a raw pointer after this delegate runs, and the task stores
 	// this delegate until the task is removed. The face payload keeps it alive for that whole interval even if this
 	// result settles early and is collected.
 	FOnPredictiveSolversCompleted OnPreparingCompleted = FOnPredictiveSolversCompleted::CreateUObject(
-		this, &UMetaHumanIdentityPreparationResult::ReceiveTrainingResult, TStrongObjectPtr<UMetaHumanIdentityFace>(InFace));
+		this, &UMetaHumanIdentityPreparationAsyncResult::ReceiveTrainingResult, TStrongObjectPtr<UMetaHumanIdentityFace>(InFace));
 
 	if (!InFace->RunAsyncPredictiveSolverTraining(MoveTemp(OnProgress), MoveTemp(OnPreparingCompleted)))
 	{
@@ -204,37 +227,63 @@ void UMetaHumanIdentityPreparationResult::Start(UMetaHumanIdentityFace* InFace)
 		return;
 	}
 
-	FMetaHumanToolsetNotifier::FButtonInfo CancelButton;
+	FCaptureProgressNotifier::FButtonInfo CancelButton;
 	CancelButton.Text = LOCTEXT("Cancel", "Cancel Process");
-	CancelButton.Delegate = FSimpleDelegate::CreateUObject(this, &UMetaHumanIdentityPreparationResult::RequestCancel);
-	FMetaHumanToolsetNotifier::FFormatConfig Format;
+	CancelButton.Delegate = FSimpleDelegate::CreateUObject(this, &UMetaHumanIdentityPreparationAsyncResult::RequestCancel);
+	FCaptureProgressNotifier::FFormatConfig Format;
 	Format.ProgressRatioFormat = LOCTEXT("Progress", "Training: {0}%");
-	State->Notifier = FMetaHumanToolsetNotifier::Attach(
+	State->Notifier = FCaptureProgressNotifier::Attach(
 		FText::Format(LOCTEXT("Preparing", "Preparing {0} for Performance"), FText::FromString(State->Identity->GetName())),
 		MoveTemp(CancelButton), Format);
 	State->Notifier->SetTotal(100.0f);
+	TrainingTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UMetaHumanIdentityPreparationAsyncResult::TickTraining), 0.1f);
 }
 
-void UMetaHumanIdentityPreparationResult::ReleaseRetainedObjects()
+bool UMetaHumanIdentityPreparationAsyncResult::TickTraining(float InDeltaTime)
+{
+	if (!State.IsValid() || State->bCancelRequested || !State->Face.IsValid())
+	{
+		return State.IsValid();
+	}
+
+	float TrainingProgress = 0.0f;
+	if (State->Face->PollAsyncPredictiveSolverTrainingProgress(TrainingProgress))
+	{
+		UpdateTrainingProgress(TrainingProgress);
+	}
+	if (ShouldCancel())
+	{
+		RequestCancel();
+	}
+	return true;
+}
+
+void UMetaHumanIdentityPreparationAsyncResult::ReleaseRetainedObjects()
 {
 	if (State.IsValid())
 	{
 		RequestCancel();
 	}
+	FTSTicker::RemoveTicker(TrainingTickerHandle);
+	TrainingTickerHandle.Reset();
 
 	Super::ReleaseRetainedObjects();
 }
 
-void UMetaHumanIdentityPreparationResult::UpdateTrainingProgress(float InProgress)
+void UMetaHumanIdentityPreparationAsyncResult::UpdateTrainingProgress(float InProgress)
 {
 	check(IsInGameThread());
-	if (State.IsValid() && State->Notifier && !State->bCancelRequested)
+	if (State.IsValid() && !State->bCancelRequested)
 	{
-		State->Notifier->UpdateProgress(FMath::Clamp(InProgress, 0.0f, 1.0f) * 100.0f);
+		GetProgressState()->Raise(InProgress);
+		if (State->Notifier)
+		{
+			State->Notifier->UpdateProgress(FMath::Clamp(InProgress, 0.0f, 1.0f) * 100.0f);
+		}
 	}
 }
 
-void UMetaHumanIdentityPreparationResult::RequestCancel()
+void UMetaHumanIdentityPreparationAsyncResult::RequestCancel()
 {
 	check(IsInGameThread());
 	if (!State.IsValid() || State->bCancelRequested || !State->Face.IsValid())
@@ -250,7 +299,7 @@ void UMetaHumanIdentityPreparationResult::RequestCancel()
 	}
 }
 
-void UMetaHumanIdentityPreparationResult::ReceiveTrainingResult(const FPredictiveSolversResult& InResult,
+void UMetaHumanIdentityPreparationAsyncResult::ReceiveTrainingResult(const FPredictiveSolversResult& InResult,
 	TStrongObjectPtr<UMetaHumanIdentityFace> InTrainedFace)
 {
 	check(IsInGameThread());
@@ -281,8 +330,15 @@ void UMetaHumanIdentityPreparationResult::ReceiveTrainingResult(const FPredictiv
 			TEXT("Reload the identity asset and retry. Do not delete the asset while a tool call is in flight."));
 		return;
 	}
+	if (Op.Identity->FindPartOfClass<UMetaHumanIdentityFace>() != Op.Face.Get())
+	{
+		FailPreparation(Op, TEXT("InvalidState:IdentityDiscarded"),
+			TEXT("The identity's Face was removed during preparation. No trained solver results were applied."),
+			TEXT("Re-create the Face, then retry. Do not remove the Face while a tool call is in flight."));
+		return;
+	}
 	Op.bCancelRequested |= Op.Face->IsAsyncPredictiveSolverTrainingCancelling();
-	if (Op.bCancelRequested || IsCanceled())
+	if (Op.bCancelRequested || ShouldCancel())
 	{
 		FailPreparation(Op, TEXT("Canceled"), TEXT("Preparation was cancelled. No trained solver results were applied."),
 			TEXT("Retry preparation when the editor is available and you want to continue."));
@@ -306,22 +362,23 @@ void UMetaHumanIdentityPreparationResult::ReceiveTrainingResult(const FPredictiv
 	{
 		EndCaptureStep();
 	}
+	GetProgressState()->Set(1.0f);
 	if (Op.Notifier)
 	{
 		Op.Notifier->UpdateProgress(100.0f);
 		Op.Notifier->FinishSuccess(LOCTEXT("Completed", "Preparing for Performance completed."));
 	}
-	Complete(MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Op.Identity.Get(), Op.Identity->GetPathName()));
+	Complete(UE::MetaHumanAnimatorScripting::Private::MakeMutationResult(Op.Identity.Get(), Op.Identity->GetPathName()));
 }
 
-void UMetaHumanIdentityPreparationResult::FailPreparation(FPreparationState& InState, const TCHAR* InCode,
+void UMetaHumanIdentityPreparationAsyncResult::FailPreparation(FPreparationState& InState, const TCHAR* InCode,
 	const TCHAR* InMessage, const TCHAR* InRecovery)
 {
 	if (InState.Notifier)
 	{
 		InState.Notifier->FinishFailure(FText::FromString(InMessage));
 	}
-	Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(InCode, InMessage, InRecovery));
+	Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(InCode, InMessage, InRecovery));
 }
 
 #undef LOCTEXT_NAMESPACE

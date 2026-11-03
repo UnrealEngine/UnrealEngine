@@ -1665,6 +1665,12 @@ bool UMetaHumanIdentityFace::IsAsyncPredictiveSolverTrainingCancelling() const
 	return CurrentPredictiveSolversTask && CurrentPredictiveSolversTask->WasCancelled();
 }
 
+bool UMetaHumanIdentityFace::IsAsyncPredictiveSolverTrainingPending() const
+{
+	// The completion callback clears the task, so it is set until the callback has run.
+	return CurrentPredictiveSolversTask != nullptr;
+}
+
 void UMetaHumanIdentityFace::CancelAsyncPredictiveSolverTraining()
 {
 	if (IsAsyncPredictiveSolverTrainingActive())

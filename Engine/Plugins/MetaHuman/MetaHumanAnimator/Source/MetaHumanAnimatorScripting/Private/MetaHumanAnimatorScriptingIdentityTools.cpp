@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanAnimatorIdentityTools.h"
+#include "MetaHumanAnimatorScriptingSubsystem.h"
 
-#include "MetaHumanAnimatorIdentityInternal.h"
-#include "Results/MetaHumanAnimatorIdentityAsyncResult.h"
+#include "MetaHumanAnimatorScriptingIdentityInternal.h"
+#include "MetaHumanAnimatorScriptingIdentityAsyncResult.h"
+#include "MetaHumanAnimatorScriptingUtils.h"
 
 #include "AssetToolsModule.h"
 #include "CaptureData.h"
@@ -19,12 +20,13 @@
 #include "MetaHumanIdentityPromotedFrames.h"
 #include "Misc/PackageName.h"
 #include "PromotedFrameUtils.h"
+#include "ScopedTransaction.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanAnimatorTools"
+#define LOCTEXT_NAMESPACE "MetaHumanAnimatorScriptingIdentityTools"
 
-namespace MetaHumanAnimatorToolsetPrivate
+namespace UE::MetaHumanAnimatorScripting::Private
 {
 
 /**
@@ -36,9 +38,8 @@ namespace MetaHumanAnimatorToolsetPrivate
  * deferring them to the editor's next-tick message queue. That is what allows the tracked contour data to be read
  * immediately after the call returns.
  *
- * Two costs are accepted deliberately. The tracker runs on the game thread, so the editor is unresponsive for the
- * duration, and the engine's completion handler raises its failure and depth-diagnostics message dialogs from inside
- * this scope, so a tool call can block on a human dismissing them.
+ * One cost is accepted deliberately: the tracker runs on the game thread, so the editor is unresponsive for the duration.
+ * The outcome is broadcast through UMetaHumanIdentity::OnFrameTrackingFinishedDelegate, also from inside this scope.
  *
  * The flag is restored because it is in-memory state on the shared identity, and the identity editor's own tracking
  * path depends on it being false to keep its asynchronous progress reporting.
@@ -141,8 +142,8 @@ static bool ResolveAssetDestination(const FString& InPackagePath, const FString&
 		OutAssetName = TEXT("ID_") + (IsValid(InSourceAsset) ? InSourceAsset->GetName() : TEXT("Identity"));
 	}
 
-	// Validating the composed path catches an asset name carrying path separators or characters a package name cannot hold.
-	if (!FPackageName::IsValidLongPackageName(OutPackagePath / OutAssetName, false))
+	// Both checks: the composed path alone accepts a name with slashes, which AssetTools then rejects with a modal dialog.
+	if (!FName::IsValidXName(OutAssetName, FString(INVALID_OBJECTNAME_CHARACTERS)) || !FPackageName::IsValidLongPackageName(OutPackagePath / OutAssetName, false))
 	{
 		OutError = MakeIdentityError(TEXT("InvalidParams:AssetName"),
 			FString::Printf(TEXT("'%s' is not a usable asset name in folder '%s'."), *OutAssetName, *OutPackagePath),
@@ -328,7 +329,7 @@ static void PlotOverlayLine(TArrayView64<FColor> InPixels, FIntPoint InSize, con
  * than before, so markers stay crisp and a constant size instead of being blurred out by the resample filter.
  */
 static bool BuildTrackedPointOverlay(const TArray<FColor>& InImageSamples, FIntPoint InImageSize,
-	const FFrameTrackingContourData& InContourData, const FFrameTrackingOutputOptions& InOptions,
+	const FFrameTrackingContourData& InContourData, const FMetaHumanIdentityFrameTrackingOptions& InOptions,
 	FToolsetImage& OutOverlay, FString& OutReason)
 {
 	const int64 RequiredSamples = static_cast<int64>(InImageSize.X) * InImageSize.Y;
@@ -340,7 +341,7 @@ static bool BuildTrackedPointOverlay(const TArray<FColor>& InImageSamples, FIntP
 
 	if (InOptions.MaxOverlayPixels <= 0)
 	{
-		OutReason = TEXT("MaxOverlayPixels must be positive. Pass {} for the default of 2073600, which is 1920x1080.");
+		OutReason = TEXT("MaxOverlayPixels must be positive. The frame is promoted and tracked, but cannot be promoted again for an overlay; for the next frames, pass {} for the default of 2073600, which is 1920x1080.");
 		return false;
 	}
 
@@ -440,7 +441,7 @@ static bool BuildTrackedPointOverlay(const TArray<FColor>& InImageSamples, FIntP
 	if (OutOverlay.Data.Len() > InOptions.MaxOverlayEncodedBytes)
 	{
 		OutReason = FString::Printf(
-			TEXT("The encoded overlay is %d bytes, which exceeds MaxOverlayEncodedBytes of %d. Lower MaxOverlayPixels and retry."),
+			TEXT("The encoded overlay is %d bytes, which exceeds MaxOverlayEncodedBytes of %d. The frame is promoted and tracked, but cannot be promoted again for an overlay; lower MaxOverlayPixels for the next frames."),
 			OutOverlay.Data.Len(), InOptions.MaxOverlayEncodedBytes);
 		OutOverlay = FToolsetImage();
 		return false;
@@ -449,21 +450,6 @@ static bool BuildTrackedPointOverlay(const TArray<FColor>& InImageSamples, FIntP
 	return true;
 }
 
-/**
- * Stable caller-facing name for an identity error code.
- *
- * The reflected enum name is used rather than the engine's own message text for the code, because that text is localized
- * and free to be reworded, which would silently change the error labels this toolset promises.
- */
-static FString GetIdentityErrorCodeName(EIdentityErrorCode InErrorCode)
-{
-	if (const UEnum* ErrorEnum = StaticEnum<EIdentityErrorCode>())
-	{
-		return ErrorEnum->GetNameStringByValue(static_cast<int64>(InErrorCode));
-	}
-
-	return FString::FromInt(static_cast<int32>(InErrorCode));
-}
 
 /**
  * Resolve the Face component every identity mutation verb operates on.
@@ -480,6 +466,13 @@ static UMetaHumanIdentityFace* ResolveFaceForMutation(UMetaHumanIdentity* InIden
 			TEXT("Ask the user which MetaHuman Identity asset to act on; do not guess a path."));
 		return nullptr;
 	}
+	const FString AccessError = GetAssetAccessError(InIdentity, true);
+	if (!AccessError.IsEmpty())
+	{
+		OutError = MakeIdentityError(TEXT("InvalidParams:Identity"), AccessError,
+			TEXT("Use an Identity the user can edit, or ask the user which Identity to use."));
+		return nullptr;
+	}
 
 	UMetaHumanIdentityFace* Face = InIdentity->FindPartOfClass<UMetaHumanIdentityFace>();
 	if (Face == nullptr)
@@ -493,33 +486,21 @@ static UMetaHumanIdentityFace* ResolveFaceForMutation(UMetaHumanIdentity* InIden
 	return Face;
 }
 
-/**
- * True when an identity error code means the step actually failed.
- *
- * The engine reports its warning-only codes through the same return channel as real failures, so treating any non-None
- * code as fatal would reject a step that completed successfully.
- */
-static bool IsIdentityStepFailure(EIdentityErrorCode InErrorCode)
-{
-	return InErrorCode != EIdentityErrorCode::None && !IsIdentityErrorCodeWarningOnly(InErrorCode);
-}
 
-/** Warning text for a step that completed with a non-fatal code, or empty when the code is clean. */
-static FString MakeIdentityStepWarning(const FString& InStepDescription, EIdentityErrorCode InErrorCode)
-{
-	if (InErrorCode == EIdentityErrorCode::None)
-	{
-		return FString();
-	}
-
-	return FString::Printf(TEXT("%s completed with warning '%s'. The result was produced and is usable, so continue the pipeline."), *InStepDescription, *GetIdentityErrorCodeName(InErrorCode));
-}
 
 /**
  * Fit the teeth and classify the outcome for the explicit FitIdentityTeeth verb.
  *
  * Returns true when the final DNA was produced.
  */
+/** The [InvalidState:CannotFitTeeth] error for a Face whose teeth cannot be fitted, naming the first missing precondition. */
+static FString MakeCannotFitTeethError(const UMetaHumanIdentityFace* InFace)
+{
+	FString Condition;
+	FString Recovery;
+	GetCannotFitTeethReason(InFace, Condition, Recovery);
+	return MakeIdentityError(TEXT("InvalidState:CannotFitTeeth"), Condition, Recovery);
+}
 static bool TryFitTeeth(UMetaHumanIdentityFace* InFace, FString& OutError, FString& OutWarning)
 {
 	const EIdentityErrorCode TeethError = InFace->FitTeeth();
@@ -686,15 +667,22 @@ static FString ResolvePoseCamera(const UMetaHumanIdentityPose* InPose, UFootageC
 
 }
 
-UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose, FMetaHumanIdentityOutputLocation OutputLocation)
+UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose, FMetaHumanAnimatorOutputLocation OutputLocation)
 {
 	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
 
 	if (!IsValid(CaptureData))
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidParams:CaptureData"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:CaptureData"),
 			TEXT("CaptureData is null or pending destruction."),
 			TEXT("Pass an existing UFootageCaptureData asset; this parameter is required.")));
+		return Result;
+	}
+	const FString CaptureDataAccessError = UE::MetaHumanAnimatorScripting::Private::GetAssetAccessError(CaptureData, false);
+	if (!CaptureDataAccessError.IsEmpty())
+	{
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:CaptureData"), CaptureDataAccessError,
+			TEXT("Use footage the user can access, or ask the user which footage to use.")));
 		return Result;
 	}
 
@@ -703,7 +691,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateId
 	{
 		// The lower-layer text is appended as bounded diagnostic detail rather than forming the condition itself, so the
 		// model-facing contract does not change when engine wording does.
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InputUnavailable"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InputUnavailable"),
 			FString::Printf(TEXT("The supplied footage capture data failed verification and cannot be used to create an identity. Engine detail: %s"), *VerifyResult.GetError()),
 			TEXT("Re-ingest or repair the footage asset, then retry.")));
 		return Result;
@@ -713,7 +701,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateId
 	FString ResolvedAssetName;
 	bool bNameIsExplicit = false;
 	FString DestinationError;
-	if (!MetaHumanAnimatorToolsetPrivate::ResolveAssetDestination(OutputLocation.PackagePath, OutputLocation.AssetName, CaptureData,
+	if (!UE::MetaHumanAnimatorScripting::Private::ResolveAssetDestination(OutputLocation.PackagePath, OutputLocation.AssetName, CaptureData,
 		ResolvedPackagePath, ResolvedAssetName, bNameIsExplicit, DestinationError))
 	{
 		Result->Fail(DestinationError);
@@ -722,7 +710,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateId
 
 	FString IdentityAssetPath;
 	FString FinalAssetName;
-	UMetaHumanIdentity* Identity = MetaHumanAnimatorToolsetPrivate::CreateIdentityAsset(Result, ResolvedPackagePath,
+	UMetaHumanIdentity* Identity = UE::MetaHumanAnimatorScripting::Private::CreateIdentityAsset(Result, ResolvedPackagePath,
 		ResolvedAssetName, bNameIsExplicit, IdentityAssetPath, FinalAssetName);
 	if (Identity == nullptr)
 	{
@@ -732,21 +720,21 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateId
 	TArray<UObject*> AssetsToDiscardOnFailure;
 	AssetsToDiscardOnFailure.Add(Identity);
 
-	if (!MetaHumanAnimatorToolsetPrivate::PopulateIdentityComponents(Result, Identity, CaptureData, bAddTeethPose, AssetsToDiscardOnFailure))
+	if (!UE::MetaHumanAnimatorScripting::Private::PopulateIdentityComponents(Result, Identity, CaptureData, bAddTeethPose, AssetsToDiscardOnFailure))
 	{
 		return Result;
 	}
 
-	Result->Complete(MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Identity, IdentityAssetPath));
+	Result->Complete(UE::MetaHumanAnimatorScripting::Private::MakeMutationResult(Identity, IdentityAssetPath));
 	return Result;
 }
 
-UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdentityTeethPose(UMetaHumanIdentity* Identity)
+UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::AddIdentityTeethPose(UMetaHumanIdentity* Identity)
 {
 	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
 
 	FString ResolveError;
-	UMetaHumanIdentityFace* Face = MetaHumanAnimatorToolsetPrivate::ResolveFaceForMutation(Identity, ResolveError);
+	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
 		Result->Fail(ResolveError);
@@ -757,7 +745,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 
 	if (Face->FindPoseByType(EIdentityPoseType::Teeth) != nullptr)
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(
 			TEXT("InvalidState:TeethPoseAlreadyExists"),
 			FString::Printf(TEXT("The identity '%s' already has a Teeth pose."), *Identity->GetName()),
 			TEXT("Do not call AddIdentityTeethPose again. To use the existing teeth pose, call PromoteAndTrackFrame with PoseType Teeth.")));
@@ -766,7 +754,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 
 	if (!Identity->CanAddPoseOfClass(UMetaHumanIdentityPose::StaticClass(), EIdentityPoseType::Teeth))
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(
 			TEXT("InvalidState:CannotAddTeethPose"),
 			TEXT("The identity cannot accept a Teeth pose in its current state."),
 			TEXT("Inspect the identity asset in the MetaHuman Identity editor.")));
@@ -777,7 +765,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 	UFootageCaptureData* ResolvedCaptureData = NeutralPose != nullptr ? Cast<UFootageCaptureData>(NeutralPose->GetCaptureData()) : nullptr;
 	if (!IsValid(ResolvedCaptureData))
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(
 			TEXT("InvalidState:NoNeutralPose"),
 			TEXT("Cannot inherit capture data because the identity has no Neutral pose holding footage capture data."),
 			TEXT("Re-create the identity with CreateIdentityFromFootage using valid footage capture data.")));
@@ -788,7 +776,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 	UFootageCaptureData::FVerifyResult InheritedVerifyResult = ResolvedCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
 	if (InheritedVerifyResult.HasError())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(
 			TEXT("InputUnavailable"),
 			FString::Printf(TEXT("The Neutral pose footage failed verification and cannot be inherited. Engine detail: %s"), *InheritedVerifyResult.GetError()),
 			TEXT("Re-ingest or repair the Neutral footage asset, then retry.")));
@@ -802,7 +790,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 	UFootageCaptureData::PopulateCameraNames(ResolvedCaptureData, ResolvedCamera, NeutralCameras);
 	if (NeutralCameras.IsEmpty() || ResolvedCamera.IsEmpty())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(
 			TEXT("InputUnavailable"),
 			TEXT("The inherited neutral footage exposes no named camera view to read frames from."),
 			TEXT("Re-ingest or repair the footage asset, then retry.")));
@@ -811,7 +799,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 
 	if (!NeutralPose->Camera.IsEmpty() && ResolvedCamera != NeutralPose->Camera)
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(
 			TEXT("InputUnavailable"),
 			FString::Printf(TEXT("The Neutral pose camera '%s' is not a camera view of its footage."), *NeutralPose->Camera),
 			TEXT("Select a valid camera on the Neutral pose in the MetaHuman Identity editor, then retry.")));
@@ -820,7 +808,8 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 
 	// All prerequisite and asset validation is complete above this point. Defensive checks below verify successful
 	// pose construction and attachment. bFitEyes keeps its constructor default, as in the editor's add-pose path;
-	// the engine only reads it on the Neutral pose.
+	// the engine only reads it on the Neutral pose. Adding the pose is one undo step.
+	const FScopedTransaction Transaction(UMetaHumanIdentity::IdentityTransactionContext, LOCTEXT("AddIdentityTeethPose", "Add Teeth Pose to MetaHuman Identity"), Identity);
 	Face->Modify();
 
 	UMetaHumanIdentityPose* NewTeethPose = NewObject<UMetaHumanIdentityPose>(Face, UMetaHumanIdentityPose::StaticClass(), NAME_None, RF_Transactional);
@@ -828,7 +817,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 
 	if (Face->FindPoseByType(EIdentityPoseType::Teeth) != NewTeethPose)
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(
 			TEXT("ComponentCreationFailed"),
 			TEXT("The Teeth pose could not be attached to the Face component."),
 			TEXT("Inspect the identity asset in the MetaHuman Identity editor.")));
@@ -841,19 +830,26 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 
 	Identity->MarkPackageDirty();
 
-	Result->Complete(MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Identity, Identity->GetPathName()));
+	Result->Complete(UE::MetaHumanAnimatorScripting::Private::MakeMutationResult(Identity, Identity->GetPathName()));
 	return Result;
 }
 
-UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, FFrameTrackingOutputOptions Options)
+UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorScriptingSubsystem::PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, FMetaHumanIdentityFrameTrackingOptions Options)
 {
 	UMetaHumanIdentityFrameAsyncResult* Result = NewObject<UMetaHumanIdentityFrameAsyncResult>();
 
 	if (!IsValid(Identity))
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidParams:Identity"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:Identity"),
 			TEXT("Identity is null or pending destruction."),
 			TEXT("Pass the identity returned by CreateIdentityFromFootage; this parameter is required.")));
+		return Result;
+	}
+	const FString AccessError = UE::MetaHumanAnimatorScripting::Private::GetAssetAccessError(Identity, true);
+	if (!AccessError.IsEmpty())
+	{
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:Identity"), AccessError,
+			TEXT("Use an Identity the user can edit, or ask the user which Identity to use.")));
 		return Result;
 	}
 
@@ -861,7 +857,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 
 	if (PoseType != EIdentityPoseType::Neutral && PoseType != EIdentityPoseType::Teeth)
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidParams:PoseType"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:PoseType"),
 			TEXT("PoseType must be Neutral or Teeth."),
 			TEXT("Use Neutral for the primary face solve.")));
 		return Result;
@@ -870,7 +866,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 	UMetaHumanIdentityFace* FacePart = Identity->FindPartOfClass<UMetaHumanIdentityFace>();
 	if (FacePart == nullptr)
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:NoFacePart"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:NoFacePart"),
 			TEXT("The identity has no Face component."),
 			TEXT("Call CreateIdentityFromFootage first.")));
 		return Result;
@@ -883,7 +879,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 			? TEXT("Call AddIdentityTeethPose to add a teeth pose to the identity, then retry.")
 			: TEXT("Recreate the identity from footage with the required pose, then retry.");
 
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:NoPose"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:NoPose"),
 			FString::Printf(TEXT("The identity has no %s pose."), *UMetaHumanIdentityPose::PoseTypeAsString(PoseType)),
 			Recovery));
 		return Result;
@@ -892,7 +888,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 	UFootageCaptureData* Footage = Cast<UFootageCaptureData>(Pose->GetCaptureData());
 	if (!IsValid(Footage))
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("Unsupported:SourceData"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("Unsupported:SourceData"),
 			TEXT("The pose source does not provide footage frames that can be promoted."),
 			TEXT("Use an identity created from verified footage.")));
 		return Result;
@@ -900,7 +896,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 
 	if (FrameNumber < 0)
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidParams:FrameNumber"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:FrameNumber"),
 			FString::Printf(TEXT("FrameNumber %d is negative."), FrameNumber),
 			TEXT("Ask the user which footage frame to promote; do not guess.")));
 		return Result;
@@ -908,23 +904,23 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 
 	if (FFrameRange::ContainsFrame(FrameNumber, Pose->GetRateMatchingExcludedFrameRanges()))
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidParams:FrameExcluded"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:FrameExcluded"),
 			FString::Printf(TEXT("Frame %d cannot be promoted because it has no matching depth data due to differing RGB and depth frame rates."), FrameNumber),
 			TEXT("Ask the user to pick an adjacent or different frame that has corresponding depth data, then retry.")));
 		return Result;
 	}
 
-	const FString ValidityError = MetaHumanAnimatorToolsetPrivate::ClassifyFrameValidity(Pose->GetIsFrameValid(FrameNumber), FrameNumber);
+	const FString ValidityError = UE::MetaHumanAnimatorScripting::Private::ClassifyFrameValidity(Pose->GetIsFrameValid(FrameNumber), FrameNumber);
 	if (!ValidityError.IsEmpty())
 	{
 		Result->Fail(ValidityError);
 		return Result;
 	}
 
-	const FString Camera = MetaHumanAnimatorToolsetPrivate::ResolvePoseCamera(Pose, Footage);
+	const FString Camera = UE::MetaHumanAnimatorScripting::Private::ResolvePoseCamera(Pose, Footage);
 	if (Camera.IsEmpty())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InputUnavailable"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InputUnavailable"),
 			TEXT("The footage exposes no named camera view to read frames from."),
 			TEXT("Re-ingest or repair the footage asset, then retry.")));
 		return Result;
@@ -946,7 +942,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 
 	if (ExistingFrameIndex != INDEX_NONE)
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:FrameAlreadyPromoted"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:FrameAlreadyPromoted"),
 			FString::Printf(TEXT("Frame %d is already promoted on the %s pose at index %d."),
 				FrameNumber,
 				*UMetaHumanIdentityPose::PoseTypeAsString(PoseType),
@@ -962,7 +958,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 	TArray<FColor> ImageSamples;
 	if (!UPromotedFrameUtils::GetPromotedFrameAsPixelArrayFromDisk(ImagePath, ImageSize, ImageSamples))
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InputUnavailable"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InputUnavailable"),
 			FString::Printf(TEXT("The image for frame %d could not be read from '%s'."), FrameNumber, *ImagePath),
 			TEXT("Verify the footage's image sequence is present on disk, then retry.")));
 		return Result;
@@ -970,19 +966,30 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 
 	if (Identity->IsFrameTrackingPipelineProcessing())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:TrackingAlreadyRunning"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:TrackingAlreadyRunning"),
 			TEXT("The identity is already running a frame tracking pipeline, and it supports only one at a time."),
 			TEXT("Wait for the in-flight tracking to finish, then retry.")));
 		return Result;
 	}
 
+	// A promoted frame takes its contour tracker from the pose, and tracking without one would dereference null.
+	if (!Pose->IsDefaultTrackerValid())
+	{
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:NoContourTracker"),
+			FString::Printf(TEXT("The %s pose has no default contour tracker that can process, so its frames cannot be tracked."), *StaticEnum<EIdentityPoseType>()->GetNameStringByValue(static_cast<int64>(PoseType))),
+			TEXT("Set a valid Default Tracker on the pose in the MetaHuman Identity asset editor, then retry.")));
+		return Result;
+	}
+
+	// Promoting and tracking the frame is one undo step.
+	const FScopedTransaction Transaction(UMetaHumanIdentity::IdentityTransactionContext, LOCTEXT("PromoteAndTrackFrame", "Promote and Track Frame"), Identity);
 	Pose->Modify();
 
 	int32 PromotedFrameIndex = INDEX_NONE;
 	UMetaHumanIdentityPromotedFrame* PromotedFrame = Pose->AddNewPromotedFrame(PromotedFrameIndex);
 	if (PromotedFrame == nullptr)
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("FramePromotionFailed"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("FramePromotionFailed"),
 			FString::Printf(TEXT("A promoted frame could not be created on the %s pose."), *UMetaHumanIdentityPose::PoseTypeAsString(PoseType)),
 			TEXT("Inspect the identity in the editor; this indicates the pose is misconfigured.")));
 		return Result;
@@ -995,7 +1002,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 	if (FootageFrame == nullptr)
 	{
 		Pose->RemovePromotedFrame(PromotedFrame);
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("Unsupported:SourceData"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("Unsupported:SourceData"),
 			TEXT("The promoted frame type does not provide footage frame data."),
 			TEXT("Use an identity created from verified footage.")));
 		return Result;
@@ -1004,27 +1011,77 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 	FootageFrame->FrameNumber = FrameNumber;
 	UPromotedFrameUtils::InitializeContourDataForFootageFrame(Pose, FootageFrame);
 
-	FIdentityFrameResult FrameResult;
+	FMetaHumanIdentityFrameResult FrameResult;
 	FrameResult.FrameNumber = FrameNumber;
 	FrameResult.PromotedFrameIndex = PromotedFrameIndex;
 
 	// Tracking is driven to completion here so the whole operation resolves inside this one call. See
 	// FScopedBlockingTracking for why the contour data below is readable immediately, and what this costs.
+	bool bTrackingSucceeded = true;
+	FString TrackingErrorMessage;
+	FText TrackingDiagnosticsWarning;
+	bool bDepthDiagnosticsUnavailable = false;
 	{
-		const MetaHumanAnimatorToolsetPrivate::FScopedBlockingTracking BlockingTracking(Identity);
+		const FDelegateHandle TrackingFinishedHandle = Identity->OnFrameTrackingFinishedDelegate.AddLambda(
+			[PromotedFrame, &bTrackingSucceeded, &TrackingErrorMessage, &TrackingDiagnosticsWarning, &bDepthDiagnosticsUnavailable](UMetaHumanIdentityPromotedFrame* InPromotedFrame,
+				bool bInSucceeded, const FString& InErrorMessage, const FText& InDiagnosticsWarning, bool bInDepthDiagnosticsUnavailable)
+			{
+				if (InPromotedFrame == PromotedFrame)
+				{
+					bTrackingSucceeded = bInSucceeded;
+					TrackingErrorMessage = InErrorMessage;
+					TrackingDiagnosticsWarning = InDiagnosticsWarning;
+					bDepthDiagnosticsUnavailable = bInDepthDiagnosticsUnavailable;
+				}
+			});
+		const UE::MetaHumanAnimatorScripting::Private::FScopedBlockingTracking BlockingTracking(Identity);
 		Identity->StartFrameTrackingPipeline(ImageSamples, ImageSize.X, ImageSize.Y, DepthFramePath, Pose, PromotedFrame, false);
+		Identity->OnFrameTrackingFinishedDelegate.Remove(TrackingFinishedHandle);
 	}
 
-	FrameResult.Base = MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Identity, Identity->GetPathName());
+	FrameResult.Base = UE::MetaHumanAnimatorScripting::Private::MakeMutationResult(Identity, Identity->GetPathName());
 	FrameResult.bHasValidContourData = PromotedFrame->FrameContoursContainActiveData();
 
+	// The pipeline writes contours as frames complete and reports its exit status afterwards, so contours alone do not
+	// mean tracking succeeded.
+	if (!bTrackingSucceeded)
+	{
+		Pose->RemovePromotedFrame(PromotedFrame);
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("TrackingFailed"),
+			FString::Printf(TEXT("Tracking frame %d at index %d failed%s, so the frame was not promoted."), FrameNumber, PromotedFrameIndex,
+				TrackingErrorMessage.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(": %s"), *TrackingErrorMessage)),
+			TEXT("Ask the user for a frame where the face is clearly visible and unoccluded, then retry.")));
+		return Result;
+	}
 	if (!FrameResult.bHasValidContourData)
 	{
 		Pose->RemovePromotedFrame(PromotedFrame);
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("TrackingProducedNoContours"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("TrackingProducedNoContours"),
 			FString::Printf(TEXT("Frame %d at index %d produced no valid contour data from tracking, so the frame cannot contribute to the solve."), FrameNumber, PromotedFrameIndex),
 			TEXT("Ask the user for a frame where the face is clearly visible and unoccluded, then retry.")));
 		return Result;
+	}
+
+	// As the editor's Front View toggle does, one frame of the pose is the front view.
+	if (bIsFrontView)
+	{
+		for (UMetaHumanIdentityPromotedFrame* OtherFrame : Pose->PromotedFrames)
+		{
+			if (OtherFrame && OtherFrame != PromotedFrame && OtherFrame->bIsFrontView)
+			{
+				OtherFrame->Modify();
+				OtherFrame->bIsFrontView = false;
+			}
+		}
+	}
+
+	if (!TrackingDiagnosticsWarning.IsEmpty())
+	{
+		FrameResult.Base.Warning = FString::Printf(TEXT("Frame contour tracking diagnostics found a potential issue with the data: %s"), *TrackingDiagnosticsWarning.ToString());
+	}
+	else if (bDepthDiagnosticsUnavailable)
+	{
+		FrameResult.Base.Warning = TEXT("Depth footage is present but depth diagnostics could not be performed. The camera calibration may be missing its depth calibration entry, so depth-related quality checks were skipped.");
 	}
 
 	// OverlayImage is left unset on every path except a fully rendered overlay, and is never assigned a
@@ -1043,7 +1100,7 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 		{
 			FrameResult.OverlayReason = TEXT("The promoted frame exposed no tracked contour data, so no overlay could be rendered. The tracking result itself is unaffected.");
 		}
-		else if (MetaHumanAnimatorToolsetPrivate::BuildTrackedPointOverlay(ImageSamples, ImageSize, *ContourData, Options, OverlayImage, OverlayReason))
+		else if (UE::MetaHumanAnimatorScripting::Private::BuildTrackedPointOverlay(ImageSamples, ImageSize, *ContourData, Options, OverlayImage, OverlayReason))
 		{
 			FrameResult.OverlayImage = MoveTemp(OverlayImage);
 		}
@@ -1062,13 +1119,13 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 	return Result;
 }
 
-UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::ConformIdentityFace(UMetaHumanIdentity* Identity)
+UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::ConformIdentityFace(UMetaHumanIdentity* Identity)
 {
 	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
 	Result->AttachIdentity(Identity);
 
 	FString ResolveError;
-	UMetaHumanIdentityFace* Face = MetaHumanAnimatorToolsetPrivate::ResolveFaceForMutation(Identity, ResolveError);
+	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
 		Result->Fail(ResolveError);
@@ -1077,7 +1134,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::ConformI
 
 	if (!Face->CanConform())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:NotReadyToConform"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:NotReadyToConform"),
 			TEXT("The face cannot be solved because its neutral pose has no promoted frame carrying valid tracked contour data."),
 			TEXT("Call PromoteAndTrackFrame with a frame number supplied by the user, then retry.")));
 		return Result;
@@ -1086,30 +1143,30 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::ConformI
 	Identity->Modify();
 
 	const EIdentityErrorCode ConformResult = Face->Conform(EConformType::Solve);
-	if (MetaHumanAnimatorToolsetPrivate::IsIdentityStepFailure(ConformResult))
+	if (UE::MetaHumanAnimatorScripting::Private::IsIdentityStepFailure(ConformResult))
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("ConformFailed"),
-			FString::Printf(TEXT("Fitting the template mesh to the tracked neutral frames failed. The solver reported '%s'."), *MetaHumanAnimatorToolsetPrivate::GetIdentityErrorCodeName(ConformResult)),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("ConformFailed"),
+			FString::Printf(TEXT("Fitting the template mesh to the tracked neutral frames failed. The solver reported '%s'."), *UE::MetaHumanAnimatorScripting::Private::GetIdentityErrorCodeName(ConformResult)),
 			TEXT("Check that the tracked contours on the promoted frames follow the face, promote a clearer frame if they do not, then retry.")));
 		return Result;
 	}
 
 	Identity->MarkPackageDirty();
 
-	FIdentityMutationResult Value = MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Identity, Identity->GetPathName());
-	Value.Warning = MetaHumanAnimatorToolsetPrivate::MakeIdentityStepWarning(TEXT("The face solve"), ConformResult);
+	FMetaHumanIdentityMutationResult Value = UE::MetaHumanAnimatorScripting::Private::MakeMutationResult(Identity, Identity->GetPathName());
+	Value.Warning = UE::MetaHumanAnimatorScripting::Private::MakeIdentityStepWarning(TEXT("The face solve"), ConformResult);
 
 	Result->Complete(MoveTemp(Value));
 	return Result;
 }
 
-UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorIdentityTools::GenerateIdentityRig(UMetaHumanIdentity* Identity)
+UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorScriptingSubsystem::GenerateIdentityRig(UMetaHumanIdentity* Identity)
 {
 	UMetaHumanIdentityRigAsyncResult* Result = NewObject<UMetaHumanIdentityRigAsyncResult>();
 	Result->AttachIdentity(Identity);
 
 	FString ResolveError;
-	UMetaHumanIdentityFace* Face = MetaHumanAnimatorToolsetPrivate::ResolveFaceForMutation(Identity, ResolveError);
+	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
 		Result->Fail(ResolveError);
@@ -1118,7 +1175,7 @@ UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorIdentityTools::GenerateIdent
 
 	if (Identity->IsAutoRiggingInProgress())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:AutoRiggingAlreadyRunning"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:AutoRiggingAlreadyRunning"),
 			TEXT("A rig request for this identity is already in flight with the AutoRig service, and it supports only one at a time."),
 			TEXT("Wait for the in-flight request to finish, then retry.")));
 		return Result;
@@ -1126,7 +1183,7 @@ UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorIdentityTools::GenerateIdent
 
 	if (!Face->CanSubmitToAutorigging())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:NotConformed"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:NotConformed"),
 			TEXT("The face has not been conformed, or its neutral pose has no valid source data, so there is no solved geometry to rig."),
 			TEXT("Call ConformIdentityFace first, then retry.")));
 		return Result;
@@ -1137,7 +1194,7 @@ UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorIdentityTools::GenerateIdent
 	// still be expired, which surfaces later as a service failure.
 	if (!Identity->IsLoggedInToService())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("ServiceError:NotLoggedIn"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("ServiceError:NotLoggedIn"),
 			TEXT("No MetaHuman service session is stored, and rig generation runs on the AutoRig cloud service."),
 			TEXT("Ask the user to sign in to the MetaHuman service in the editor. The caller cannot sign in on their behalf.")));
 		return Result;
@@ -1151,20 +1208,21 @@ UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorIdentityTools::GenerateIdent
 	// Rig type and expression refinement are deliberately not caller-controlled. The editor keeps both behind a disabled
 	// CVar and submits JointsOnly without refinement, so this matches the shipped default rather than exposing a choice
 	// whose cost lands on the user's cloud quota.
-	constexpr bool bLogOnly = false;
+	// Log only: script and AI callers can't dismiss the engine's modal success and error dialogs.
+	constexpr bool bLogOnly = true;
 	constexpr bool bRefineExpressions = false;
 	Identity->CreateDNAForIdentity(bLogOnly, EMetaHumanAutoRigType::JointsOnly, bRefineExpressions);
 
 	return Result;
 }
 
-UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::FitIdentityTeeth(UMetaHumanIdentity* Identity)
+UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::FitIdentityTeeth(UMetaHumanIdentity* Identity)
 {
 	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
 	Result->AttachIdentity(Identity);
 
 	FString ResolveError;
-	UMetaHumanIdentityFace* Face = MetaHumanAnimatorToolsetPrivate::ResolveFaceForMutation(Identity, ResolveError);
+	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
 		Result->Fail(ResolveError);
@@ -1173,9 +1231,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::FitIdent
 
 	if (!Face->CanFitTeeth())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:CannotFitTeeth"),
-			TEXT("Teeth cannot be fitted because the identity has no generated rig, or no teeth pose with valid tracked data."),
-			TEXT("Call GenerateIdentityRig first. If the identity has no teeth pose, call AddIdentityTeethPose and track a teeth frame.")));
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeCannotFitTeethError(Face));
 		return Result;
 	}
 
@@ -1183,7 +1239,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::FitIdent
 
 	FString TeethError;
 	FString TeethWarning;
-	if (!MetaHumanAnimatorToolsetPrivate::TryFitTeeth(Face, TeethError, TeethWarning))
+	if (!UE::MetaHumanAnimatorScripting::Private::TryFitTeeth(Face, TeethError, TeethWarning))
 	{
 		Result->Fail(TeethError);
 		return Result;
@@ -1191,20 +1247,20 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::FitIdent
 
 	Identity->MarkPackageDirty();
 
-	FIdentityMutationResult Value = MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Identity, Identity->GetPathName());
+	FMetaHumanIdentityMutationResult Value = UE::MetaHumanAnimatorScripting::Private::MakeMutationResult(Identity, Identity->GetPathName());
 	Value.Warning = MoveTemp(TeethWarning);
 
 	Result->Complete(MoveTemp(Value));
 	return Result;
 }
 
-UMetaHumanIdentityPreparationResult* UMetaHumanAnimatorIdentityTools::PrepareIdentityForPerformance(UMetaHumanIdentity* Identity)
+UMetaHumanIdentityPreparationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::PrepareIdentityForPerformance(UMetaHumanIdentity* Identity)
 {
-	UMetaHumanIdentityPreparationResult* Result = NewObject<UMetaHumanIdentityPreparationResult>();
+	UMetaHumanIdentityPreparationAsyncResult* Result = NewObject<UMetaHumanIdentityPreparationAsyncResult>();
 	Result->AttachIdentity(Identity);
 
 	FString ResolveError;
-	UMetaHumanIdentityFace* Face = MetaHumanAnimatorToolsetPrivate::ResolveFaceForMutation(Identity, ResolveError);
+	UMetaHumanIdentityFace* Face = UE::MetaHumanAnimatorScripting::Private::ResolveFaceForMutation(Identity, ResolveError);
 	if (Face == nullptr)
 	{
 		Result->Fail(ResolveError);
@@ -1213,7 +1269,7 @@ UMetaHumanIdentityPreparationResult* UMetaHumanAnimatorIdentityTools::PrepareIde
 
 	if (!Face->bIsAutoRigged || Face->RigComponent == nullptr)
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:NotAutoRigged"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:NotAutoRigged"),
 			TEXT("Predictive solver training needs a generated rig, and this identity has none."),
 			TEXT("Call GenerateIdentityRig first, then retry.")));
 		return Result;
@@ -1223,7 +1279,7 @@ UMetaHumanIdentityPreparationResult* UMetaHumanAnimatorIdentityTools::PrepareIde
 	// because the two would write the same solver buffers on the face.
 	if (Face->IsAsyncPredictiveSolverTrainingActive() || Face->IsAsyncPredictiveSolverTrainingCancelling())
 	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:TrainingAlreadyRunning"),
+		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidState:TrainingAlreadyRunning"),
 			TEXT("Predictive solver training is already running or cancelling for this identity."),
 			TEXT("Wait for the in-flight training to finish, then retry.")));
 		return Result;
@@ -1233,22 +1289,29 @@ UMetaHumanIdentityPreparationResult* UMetaHumanAnimatorIdentityTools::PrepareIde
 	return Result;
 }
 
-FIdentityInspectionResult UMetaHumanAnimatorIdentityTools::InspectIdentity(UMetaHumanIdentity* Identity)
+FMetaHumanIdentityInspectionResult UMetaHumanAnimatorScriptingSubsystem::InspectIdentity(UMetaHumanIdentity* Identity)
 {
-	FIdentityInspectionResult Result;
+	FMetaHumanIdentityInspectionResult Result;
 
 	if (!IsValid(Identity))
 	{
 		// This verb returns its payload directly, so it has no async result to fail. A raised script error is what the
 		// tool call machinery turns into the call's classified error, keeping the failure shape identical to the other
 		// verbs even though the success shape differs.
-		UKismetSystemLibrary::RaiseScriptError(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidParams:Identity"),
+		UKismetSystemLibrary::RaiseScriptError(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:Identity"),
 			TEXT("Identity is null or pending destruction."),
 			TEXT("Pass an existing MetaHuman Identity asset; this parameter is required.")));
 		return Result;
 	}
+	const FString AccessError = UE::MetaHumanAnimatorScripting::Private::GetAssetAccessError(Identity, false);
+	if (!AccessError.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("InvalidParams:Identity"), AccessError,
+			TEXT("Use an Identity the user can access, or ask the user which Identity to use.")));
+		return Result;
+	}
 
-	Result.GateLedger = MetaHumanAnimatorToolsetPrivate::BuildGateLedger(Identity);
+	Result.GateLedger = UE::MetaHumanAnimatorScripting::Private::BuildGateLedger(Identity);
 
 	const UMetaHumanIdentityFace* Face = Identity->FindPartOfClass<UMetaHumanIdentityFace>();
 	if (Face == nullptr)
@@ -1265,7 +1328,7 @@ FIdentityInspectionResult UMetaHumanAnimatorIdentityTools::InspectIdentity(UMeta
 			continue;
 		}
 
-		FIdentityPoseSummary& Summary = Result.Poses.AddDefaulted_GetRef();
+		FMetaHumanIdentityPoseSummary& Summary = Result.Poses.AddDefaulted_GetRef();
 		Summary.PoseType = Pose->PoseType;
 		Summary.PromotedFrameCount = Pose->PromotedFrames.Num();
 		Summary.TrackedFrameCount = Pose->GetAllPromotedFramesWithValidContourData().Num();
@@ -1273,17 +1336,17 @@ FIdentityInspectionResult UMetaHumanAnimatorIdentityTools::InspectIdentity(UMeta
 		// The source is taken from the first pose that has capture data. Every pose on one face shares a source kind, so
 		// the first one that can answer is authoritative and a pose still missing its capture data is skipped rather than
 		// reported as Unknown.
-		if (Result.SourceKind == EIdentitySourceKind::None)
+		if (Result.SourceKind == EMetaHumanIdentitySourceKind::None)
 		{
 			if (const UCaptureData* CaptureData = Pose->GetCaptureData())
 			{
 				if (CaptureData->IsA<UFootageCaptureData>())
 				{
-					Result.SourceKind = EIdentitySourceKind::Footage;
+					Result.SourceKind = EMetaHumanIdentitySourceKind::Footage;
 				}
 				else
 				{
-					Result.SourceKind = EIdentitySourceKind::Unknown;
+					Result.SourceKind = EMetaHumanIdentitySourceKind::Unknown;
 				}
 			}
 		}

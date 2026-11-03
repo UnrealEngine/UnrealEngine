@@ -11,10 +11,6 @@
 	"EnabledByDefault": false,
 	"Plugins": [
 		{
-			"Name": "MetaHumanAnimatorToolset",
-			"Enabled": true
-		},
-		{
 			"Name": "MetaHumanCalibrationProcessing",
 			"Enabled": true
 		},

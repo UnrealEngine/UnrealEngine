@@ -311,6 +311,8 @@ bool FMetaHumanAnimatorScriptingPerformance_ApiContract::RunTest(const FString& 
 	TestTrue(TEXT("The subsystem is a toolset provider"), SubsystemClass->ImplementsInterface(UToolsetProvider::StaticClass()));
 
 	for (const TCHAR* FunctionName : { TEXT("GetProcessingReadiness"), TEXT("GetHeadPoses"), TEXT("GetExportCapabilities"), TEXT("GetAnimationCurveNames"), TEXT("GetCurvesMissingFromSkeleton"),
+		TEXT("RemovePart"), TEXT("ResetTemplateMesh"), TEXT("GetMarkerCurves"), TEXT("SetMarkerCurveState"), TEXT("SetMarkerCurvePoints"),
+		TEXT("CreateIdentityFromFootage"), TEXT("AddIdentityTeethPose"), TEXT("PromoteAndTrackFrame"), TEXT("ConformIdentityFace"), TEXT("InspectIdentity"), TEXT("GenerateIdentityRig"), TEXT("FitIdentityTeeth"), TEXT("PrepareIdentityForPerformance"),
 		TEXT("InspectFootageForPerformance"), TEXT("GenerateAnimationFromFootage"), TEXT("GenerateAnimationFromAudio"), TEXT("ProcessPerformance"), TEXT("ExportPerformanceAnimationSequence") })
 	{
 		const UFunction* Function = SubsystemClass->FindFunctionByName(FunctionName);
