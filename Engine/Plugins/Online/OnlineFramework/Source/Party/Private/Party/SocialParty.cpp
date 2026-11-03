@@ -1553,6 +1553,11 @@ TArray<UPartyMember*> USocialParty::GetLocalPartyMembersForJoinInProgress() cons
 	return { &GetOwningLocalMember() };
 }
 
+bool USocialParty::ShouldForwardJoinInProgressCrossplayPreference(const FOnlineSessionSettings& SessionSettings) const
+{
+	return false;
+}
+
 void USocialParty::HandlePartyStateChanged(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, EPartyState PartyState, EPartyState PreviousPartyState)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_SocialParty_HandlePartyStateChanged);
@@ -1594,6 +1599,7 @@ void USocialParty::ConnectToReservationBeacon()
 				const FName PartyGameSessionName = GetGameSessionName();
 				if (FNamedOnlineSession* Session = SessionInterface->GetNamedSession(PartyGameSessionName))
 				{
+					bReservationBeaconForwardsCrossplayPreference = ShouldForwardJoinInProgressCrossplayPreference(Session->SessionSettings);
 					FString URL;
 					if (ensure(SessionInterface->GetResolvedConnectString(PartyGameSessionName, URL, NAME_BeaconPort)))
 					{
@@ -1624,9 +1630,13 @@ void USocialParty::ConnectToReservationBeacon()
 										const ECrossplayPreference CrossplayPreference = GetCrossplayPreferenceFromJoinData(*MemberInfo.JoinData);
 										Reservation.bAllowCrossplay = (CrossplayPreference == ECrossplayPreference::OptedIn);
 									}
+									else if (NextApproval.bIsJIPApproval && !NextApproval.bIsPlayerRemoval && bReservationBeaconForwardsCrossplayPreference)
+									{
+										Reservation.bAllowCrossplay = (MemberInfo.CrossplayPreference == ECrossplayPreference::OptedIn);
+									}
 									else
 									{
-										Reservation.bAllowCrossplay = true; // This will not matter since we are JIP, and the session already has crossplay set.
+										Reservation.bAllowCrossplay = true;
 									}
 								}
 
@@ -1725,10 +1735,12 @@ void USocialParty::PumpApprovalQueue()
 					ECrossplayPreference CrossplayPreference = GetCrossplayPreferenceFromJoinData(*MemberInfo.JoinData);
 					NewPlayerRes.bAllowCrossplay = (CrossplayPreference == ECrossplayPreference::OptedIn);
 				}
+				else if (NextApproval.bIsJIPApproval && !NextApproval.bIsPlayerRemoval && bReservationBeaconForwardsCrossplayPreference)
+				{
+					NewPlayerRes.bAllowCrossplay = (MemberInfo.CrossplayPreference == ECrossplayPreference::OptedIn);
+				}
 				else
 				{
-					// This is a request from a party member to join a JIP game.
-					// This doesn't matter, since the crossplay state of the match has already been set.
 					NewPlayerRes.bAllowCrossplay = true;
 				}
 			}
@@ -1803,6 +1815,7 @@ void USocialParty::HandleReservationRequestComplete(EPartyReservationResult::Typ
 
 void USocialParty::CleanupReservationBeacon()
 {
+	bReservationBeaconForwardsCrossplayPreference = false;
 	if (APartyBeaconClient* LocalReservationBeaconClient = ReservationBeaconClient.Get())
 	{
 		UE_LOGF(LogParty, Verbose, "Party reservation beacon cleanup while in state %ls, pending approvals: %ls", ToString(LocalReservationBeaconClient->GetConnectionState()), !PendingApprovals.IsEmpty() ? TEXT("true") : TEXT("false"));
@@ -2124,7 +2137,9 @@ void USocialParty::HandleJoinInProgressDataRequestChanged(const FPartyMemberJoin
 	UE_LOGF(LogParty, Log, "HandleJoinInProgressDataRequestChanged: Received request Requester=%ls Time=%lld", *Member->GetPrimaryNetId().ToDebugString(), Request.Time);
 	FPendingMemberApproval PendingApproval;
 	PendingApproval.RecipientId = OwningLocalUserId;
-	PendingApproval.Members.Emplace(Member->GetPrimaryNetId(), Member->GetRepData().GetPlatformDataPlatform());
+	FPendingMemberApproval::FMemberInfo& MemberInfo = PendingApproval.Members.Emplace_GetRef(
+		Member->GetPrimaryNetId(), Member->GetRepData().GetPlatformDataPlatform());
+	MemberInfo.CrossplayPreference = Member->GetRepData().GetCrossplayPreference();
 	PendingApproval.bIsJIPApproval = true;
 	PendingApproval.JoinInProgressRequestTime = Request.Time;
 	PendingApprovals.Enqueue(MoveTemp(PendingApproval));

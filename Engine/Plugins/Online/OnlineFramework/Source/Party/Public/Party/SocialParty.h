@@ -341,6 +341,9 @@ protected:
 	/** The list of party members to send the request for joining in progress. */
 	UE_API virtual TArray<UPartyMember*> GetLocalPartyMembersForJoinInProgress() const;
 
+	/** Whether this session's JIP reservations should carry the requester's published cross-play preference. */
+	UE_API virtual bool ShouldForwardJoinInProgressCrossplayPreference(const FOnlineSessionSettings& SessionSettings) const;
+
 	/** Override in child classes to provide extra invite metadata. */
 	UE_API virtual FString GetInviteMetadata(const FString& ExistingMetadata);
 
@@ -466,6 +469,8 @@ private:
 			FUniqueNetIdRepl MemberId;
 			FUserPlatform Platform;
 			TSharedPtr<const FOnlinePartyData> JoinData;
+			/** Cross-play preference published by the requester when this approval was queued. */
+			ECrossplayPreference CrossplayPreference = ECrossplayPreference::NoSelection;
 		};
 
 		FUniqueNetIdRepl RecipientId;
@@ -489,6 +494,8 @@ private:
 	/** Reservation beacon client instance while getting approval for new party members*/
 	UPROPERTY()
 	TWeakObjectPtr<APartyBeaconClient> ReservationBeaconClient = nullptr;
+
+	bool bReservationBeaconForwardsCrossplayPreference = false;
 	
 	/**
 	* Last known spectator beacon client net driver name
