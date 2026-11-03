@@ -29,6 +29,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/IConsoleManager.h"
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
@@ -55,6 +56,7 @@
 #include "TedsAssetDataWidgetColumns.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Textures/SlateIcon.h"
@@ -81,6 +83,7 @@
 #include "Widgets/Pickers/VerseTypePicker/SVerseTypePickerContext.h"
 #include "Widgets/Pickers/VerseTypePicker/VerseAssetSelectionUtils.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SEverythingPicker.h"
 #include "Widgets/SNullWidget.h"
@@ -258,6 +261,8 @@ namespace UE::Editor::DataStorage::Private
 		void RefreshAssetWidgets(RowHandle AssetRow);
 		TSharedRef<SWidget> ConstructThumbnailWidget(RowHandle AssetRow);
 		TSharedRef<SWidget> MakeEmptyThumbnail() const;
+		TSharedRef<SWidget> MakeNoneThumbnail();
+		const FSlateBrush* GetThumbnailBorderBrush() const;
 		void ReleaseThumbnailRow();
 		FReply OnThumbnailDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
@@ -298,7 +303,9 @@ namespace UE::Editor::DataStorage::Private
 		IUiProvider* DataStorageUi = nullptr;
 
 		TSharedPtr<SComboButton> AssetComboButton;
+		TSharedPtr<SBorder> ThumbnailBorder;
 		TSharedPtr<SBox> ThumbnailBox;
+		TSharedPtr<FAssetThumbnail> NoneThumbnail;
 		// Owns the row the nested Content Browser widgets read their display settings from.
 		TSharedPtr<ITedsWidget> HostWidget;
 		RowHandle ThumbnailWidgetRow = InvalidRowHandle;
@@ -965,7 +972,7 @@ namespace UE::Editor::DataStorage::Private
 			.VAlign(VAlign_Center)
 			.Padding(0.0f, 3.0f, 5.0f, 0.0f)
 			[
-				SNew(SBorder)
+				SAssignNew(ThumbnailBorder, SBorder)
 				.Padding(0.0f)
 				.BorderImage(FStyleDefaults::GetNoBrush())
 				.OnMouseDoubleClick(this, &SVerseAssetPropertyWidget::OnThumbnailDoubleClick)
@@ -1072,7 +1079,7 @@ namespace UE::Editor::DataStorage::Private
 		ReleaseThumbnailRow();
 
 		const bool bHasAssetRow = DataStorage->IsRowAvailable(AssetRow);
-		ThumbnailBox->SetContent(bHasAssetRow ? ConstructThumbnailWidget(AssetRow) : MakeEmptyThumbnail());
+		ThumbnailBox->SetContent(bHasAssetRow ? ConstructThumbnailWidget(AssetRow) : MakeNoneThumbnail());
 
 		// Without an asset row the value text doubles as the tooltip.
 		const RowHandle HostRow = HostWidget ? HostWidget->GetRowHandle() : InvalidRowHandle;
@@ -1145,6 +1152,51 @@ namespace UE::Editor::DataStorage::Private
 				.WidthOverride(static_cast<float>(ThumbnailSize))
 				.HeightOverride(static_cast<float>(ThumbnailSize))
 			];
+	}
+
+	TSharedRef<SWidget> SVerseAssetPropertyWidget::MakeNoneThumbnail()
+	{
+		if (!NoneThumbnail)
+		{
+			NoneThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), ThumbnailSize, ThumbnailSize, UThumbnailManager::Get().GetSharedThumbnailPool());
+		}
+
+		static const IConsoleVariable* NewStyleCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle"));
+		const bool bNewStyle = NewStyleCVar && NewStyleCVar->GetBool();
+
+		FAssetThumbnailConfig ThumbnailConfig;
+		if (bNewStyle)
+		{
+			ThumbnailConfig.BorderPadding = FMargin(1.0f);
+			ThumbnailConfig.AssetBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SVerseAssetPropertyWidget::GetThumbnailBorderBrush);
+		}
+		const TSharedRef<SWidget> ThumbnailWidget = NoneThumbnail->MakeThumbnailWidget(ThumbnailConfig);
+
+		ThumbnailWidget->SetToolTip(TSharedPtr<IToolTip>());
+
+		return SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				SNew(SBox)
+				.WidthOverride(static_cast<float>(ThumbnailSize))
+				.HeightOverride(static_cast<float>(ThumbnailSize))
+				[
+					ThumbnailWidget
+				]
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SImage)
+				.Image(this, &SVerseAssetPropertyWidget::GetThumbnailBorderBrush)
+				.Visibility(bNewStyle ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible)
+			];
+	}
+
+	const FSlateBrush* SVerseAssetPropertyWidget::GetThumbnailBorderBrush() const
+	{
+		static const FName HoveredBorderName("PropertyEditor.AssetThumbnailBorderHovered");
+		static const FName RegularBorderName("PropertyEditor.AssetThumbnailBorder");
+		return ThumbnailBorder && ThumbnailBorder->IsHovered() ? FAppStyle::Get().GetBrush(HoveredBorderName) : FAppStyle::Get().GetBrush(RegularBorderName);
 	}
 
 	void SVerseAssetPropertyWidget::ReleaseThumbnailRow()
@@ -1507,7 +1559,8 @@ namespace UE::Editor::DataStorage::Private
 		case EValueState::MultipleValues:
 			return LOCTEXT("MultipleValues", "Multiple Values");
 		default:
-			return LOCTEXT("Unavailable", "Unavailable");
+			// Like the stock asset picker, a value that cannot be resolved reads as None.
+			return LOCTEXT("None", "None");
 		}
 	}
 
