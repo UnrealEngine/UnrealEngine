@@ -16,6 +16,7 @@
 #include "DSP/FloatArrayMath.h"
 #include "DSP/SpectrumAnalyzer.h"
 #include "Engine/World.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Quartz/AudioMixerClockHandle.h"
 #include "Sound/SampleBufferIO.h"
 #include "Sound/SoundEffectPreset.h"
@@ -175,6 +176,13 @@ void UAudioMixerBlueprintLibrary::RemoveSubmixEffectPreset(const UObject* WorldC
 
 void UAudioMixerBlueprintLibrary::RemoveSubmixEffect(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, USoundEffectSubmixPreset* InSubmixEffectPreset)
 {
+	if (!InSubmixEffectPreset)
+	{
+		UE_LOGF(LogAudioMixer, Warning, "RemoveSubmixEffect was passed invalid submix effect preset");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveSubmixEffect: SubmixEffectPreset must not be None"));
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		uint32 SubmixPresetUniqueId = InSubmixEffectPreset->GetUniqueID();
