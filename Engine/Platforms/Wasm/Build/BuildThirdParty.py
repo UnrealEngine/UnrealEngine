@@ -172,6 +172,21 @@ def libpng(arch: str, env: dict, emsdk: Path) -> Path:
                            arch, env, emsdk)
 
 
+def zlib(arch: str, env: dict, emsdk: Path) -> Path:
+    """zlib 1.3 (the engine's copy) with the minizip sources the engine's CMake patch adds (zip, unzip, ioapi), as the other
+    platforms' zlibstatic. Prebuilt rather than the emscripten port: the port builds itself during the first link, which
+    fails inside UBA (it refuses the port's half-unpacked sources) and needs a download. No SIMD: zlib 1.3 has none"""
+    root = THIRD_PARTY / "zlib" / "1.3"
+    names = ["adler32.c", "compress.c", "crc32.c", "deflate.c", "gzclose.c", "gzlib.c", "gzread.c", "gzwrite.c", "infback.c",
+             "inffast.c", "inflate.c", "inftrees.c", "trees.c", "uncompr.c", "zutil.c"]
+    minizip = root / "contrib" / "minizip"
+    sources = [root / n for n in names] + [minizip / n for n in ("zip.c", "ioapi.c", "unzip.c")]
+    # MINIZIP_FOPEN_NO_64: minizip's file callbacks use fopen/ftello/fseeko, which take emscripten's 64-bit off_t on both
+    # architectures (not USE_FILE32API's ftell/fseek, whose long is 32-bit on wasm32 and would break ZIP64 offsets)
+    return build_c_library("zlib", sources, [root, minizip], ["NDEBUG", "HAVE_UNISTD_H", "HAVE_STDARG_H", "MINIZIP_FOPEN_NO_64", "NOCRYPT"],
+                           arch, env, emsdk, base_flags=["-O3", "-pthread", "-fvisibility=hidden"], out_name="z")
+
+
 def libopus(arch: str, env: dict, emsdk: Path) -> Path:
     """UE 5.9: libOpus 1.1 (the engine's copy) with BuildForUE/opus/CMakeLists.txt's float source list and
     defines; Voice (OnlineSubsystemUtils, a default plugin) links it. No speex resampler: nothing on Wasm uses it"""
@@ -207,7 +222,7 @@ def oodle_net_stub(arch: str, env: dict, emsdk: Path) -> Path:
     return build_c_library("OodleNetStub", [HERE / "ThirdPartySource" / "OodleNetStub" / "OodleNetStubWasm.cpp"], [include], [], arch, env, emsdk)
 
 
-LIBRARIES = {"ports": ports, "BLAKE3": blake3, "emdawnwebgpu": emdawnwebgpu,"OodleStub": oodle_stub, "OodleData": oodle_data, "OodleNetStub": oodle_net_stub, "BinkAudio": binka, "FreeType2": freetype, "libPNG": libpng, "libOpus": libopus}
+LIBRARIES = {"ports": ports, "BLAKE3": blake3, "emdawnwebgpu": emdawnwebgpu,"OodleStub": oodle_stub, "OodleData": oodle_data, "OodleNetStub": oodle_net_stub, "BinkAudio": binka, "FreeType2": freetype, "libPNG": libpng, "libOpus": libopus, "zlib": zlib}
 
 
 def main(argv=None) -> int:
