@@ -48,6 +48,9 @@ namespace UE::ApvMedia
 
 		/** OpenApv metadata container */
 		oapvm_t mid = nullptr;
+
+		/** Size of the bitstream buffer an access unit needs: its worst case, capped by UApvMediaSettings::MaxEncoderBitStreamBufferSize. */
+		int32 MaxBitStreamBytes = 0;
 		
 		/** Contains the frame buffers the encoder will read from. */
 		FApvFrames Frames;

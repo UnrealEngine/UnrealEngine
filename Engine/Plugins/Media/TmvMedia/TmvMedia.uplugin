@@ -43,6 +43,12 @@
 			"Type" : "Runtime",
 			"LoadingPhase" : "PostEngineInit",
 			"PlatformAllowList" : [ "Win64" ]
+		},
+		{
+			"Name" : "TmvMediaWmf",
+			"Type" : "Runtime",
+			"LoadingPhase" : "PostEngineInit",
+			"PlatformAllowList" : [ "Win64" ]
 		}
 	],
 	"Plugins" :

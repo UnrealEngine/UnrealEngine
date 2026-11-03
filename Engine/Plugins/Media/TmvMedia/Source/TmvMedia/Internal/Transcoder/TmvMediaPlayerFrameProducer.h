@@ -4,16 +4,18 @@
 
 #include "Math/Range.h"
 #include "Misc/Optional.h"
+#include "RenderCommandFence.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
+#include "Transcoder/TmvMediaTranscodeJob.h"
 
 #include "TmvMediaPlayerFrameProducer.generated.h"
 
 class FTmvMediaPlayerFrameProducerResource;
-namespace UE::TmvMedia::Private { class FSamplesWithoutPixelsSink; }
+namespace UE::TmvMedia::Private { class FDeliveredSamplesSink; }
 class IMediaTextureSample;
 class UMediaPlayer;
 class UMediaSource;
-class UMediaTexture;
+class UTmvMediaTranscodeMediaTexture;
 enum class EMediaEvent;
 struct FRHITextureDesc;
 struct FTmvMediaFrameTimeInfo;
@@ -24,6 +26,10 @@ struct FTmvMediaFrameTimeInfo;
  * This will control the player using block on range in order to produce each frame of the sequence.
  * It also uses the media texture rendering callback to capture the rendered media samples and
  * feed it to the following transcoder stage (which should be the converter).
+ *
+ * The media clock ticks the player and the media texture once per engine frame, so on its own the job reads one frame
+ * per tick. For a player whose facade picks one sample per block range (V2 timing), the producer drives both itself
+ * within each tick (see PumpFrames), and reads as fast as the player decodes.
  *
  * Refactor notes:
  * - The player controller aspect could be made into its own class to be more reusable.
@@ -44,7 +50,58 @@ public:
 
 protected:
 	/** Sub-Tick function that handles the "playing" state. */
-	void HandlePlaying(UTmvMediaTranscodeJob* InParentJob, float InDeltaTime);
+	void HandlePlaying(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaTranscodeJobTime& InTime, float InDeltaTime);
+
+	/**
+	 * Within a time budget, fetches the frame of the block range through the player facade, has the media texture render
+	 * it, and moves the block range on, frame after frame, instead of waiting for the media clock's next tick. Render
+	 * commands run in order, so each frame is captured before the next one replaces it in the media texture.
+	 */
+	void PumpFrames(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaTranscodeJobTime& InTime);
+
+	/**
+	 * Moves the block range to the frame after the one at InSampleTime and reports progress, or completes the media at
+	 * the end of the playback range.
+	 * @return false once the media is completed.
+	 */
+	bool MoveToNextFrame(UTmvMediaTranscodeJob* InParentJob, const FTimespan& InSampleTime, const FTimespan& InFrameDuration);
+
+	/** Ends frame production on the player side: the remaining frames finish in the later stages. */
+	void CompleteMedia();
+
+	/** Opens the media player on MediaSource, showing its frames in MediaTexture. */
+	bool OpenMediaPlayer();
+
+	/** Opens the job's overlay: a still is uploaded once, a video gets a player of its own. */
+	bool StartOverlay(UTmvMediaTranscodeJob* InParentJob);
+
+	/**
+	 * Whether the video overlay delivered its first frame, which is then drawn over the first frame. Fails the job if the
+	 * overlay's player can't be stepped (see StepOverlay).
+	 */
+	bool TryReadyOverlay(UTmvMediaTranscodeJob* InParentJob);
+
+	/**
+	 * Fetches the video overlay's block range frame through its facade and renders it, as PumpFrames does. Needs a player
+	 * with V2 timing: with V1, the facade delivers samples only on the media clock's tick.
+	 */
+	void StepOverlay();
+
+	/**
+	 * Has the video overlay's media texture show its frame at InOutputTime (from the start of the output), by the
+	 * overlay's end behaviour. Called when the block range moves to the frame at that time, before the player can
+	 * deliver it, so the overlay renders before the frame it is drawn over.
+	 */
+	void SyncOverlay(const FTimespan& InOutputTime);
+
+	/** Shows or hides the overlay on the frames captured from now on. */
+	void SetOverlayVisible(bool bInVisible);
+
+	/** The video overlay player's failure to open. */
+	void HandleOverlayMediaEvent(EMediaEvent InEvent);
+
+	/** Releases the overlay's player and texture. */
+	void CloseOverlay();
 
 	/**
 	 * Caps MaxProcessingFrames to what memory can hold, from the per-frame readback footprint. No-op
@@ -54,7 +111,7 @@ protected:
 	 * once the job is running reads its own footprint back as external pressure and ratchets the
 	 * ceiling down. See the comment on the definition.
 	 */
-	void TryApplyMemoryAwareConcurrencyLimit();
+	void TryApplyMemoryAwareConcurrencyLimit(UTmvMediaTranscodeJob* InParentJob);
 
 	/**
 	 * When the player delivered a sample without pixels newer than the last rendered one (an image sequence's filled
@@ -139,11 +196,23 @@ protected:
 
 	/** Media Texture for the player. */
 	UPROPERTY()
-	TObjectPtr<UMediaTexture> MediaTexture;
+	TObjectPtr<UTmvMediaTranscodeMediaTexture> MediaTexture;
 
 	/** Source for the player. */
 	UPROPERTY()
 	TObjectPtr<UMediaSource> MediaSource;
+
+	/** A video overlay's player, stepped by SyncOverlay to each frame's time. */
+	UPROPERTY()
+	TObjectPtr<UMediaPlayer> OverlayPlayer;
+
+	/** Media texture the video overlay's player renders into. */
+	UPROPERTY()
+	TObjectPtr<UTmvMediaTranscodeMediaTexture> OverlayTexture;
+
+	/** Source for the overlay's player. */
+	UPROPERTY()
+	TObjectPtr<UMediaSource> OverlaySource;
 
 	/** Render Resource for the frame producer. */
 	TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource;
@@ -157,7 +226,10 @@ protected:
 	/** The job's frame rate override, which the frames are output at instead of MediaFrameRate. */
 	TOptional<FFrameRate> FrameRateOverride;
 
-	/** Playback range of the media. */
+	/** Copy of the job's settings, taken when the stage starts. */
+	FTmvMediaTranscodeJobSettings JobSettings;
+
+	/** Part of the media the job reads: its playback range, narrowed to the job's trim window. */
 	TRange<FTimespan> MediaPlaybackRange;
 
 	/** What we consider to be the start time of the media (derived from the first decoded sample). */
@@ -169,8 +241,56 @@ protected:
 	/** Keep track of the previous tick's rendered sample time to detect when new frames are rendered. */
 	FTimespan PreviousRenderedSampleTime;
 
-	/** Records the delivered samples without pixels (see TryCaptureHeldFrame). */
-	TSharedPtr<UE::TmvMedia::Private::FSamplesWithoutPixelsSink, ESPMode::ThreadSafe> SamplesWithoutPixelsSink;
+	/** Records the samples the player delivers: the last one, and the last one without pixels (see TryCaptureHeldFrame). */
+	TSharedPtr<UE::TmvMedia::Private::FDeliveredSamplesSink, ESPMode::ThreadSafe> DeliveredSamplesSink;
+
+	/**
+	 * Whether the player reported its end. The media duration can run past the last video frame (a longer audio track
+	 * sets a container's duration), so the playback range alone would wait for a frame that never comes.
+	 */
+	bool bMediaEndReached = false;
+
+	/**
+	 * Whether PumpFrames may drive the player: it uses V2 timing and the pump is enabled. The pump starts once the player
+	 * can block on a fetch, which it may not while it buffers at the first frame.
+	 */
+	bool bCanPumpFrames = false;
+
+	/** Whether PumpFrames drives the player. */
+	bool bPumpFrames = false;
+
+	/** Time of the last sample moved on to the next frame, by PumpFrames or one frame per tick. */
+	FTimespan LastMovedSampleTime = FTimespan::MinValue();
+
+	/** Times of the samples PumpFrames had rendered that the render thread has not captured yet. */
+	TArray<FTimespan> PumpedSampleTimesInFlight;
+
+	/** Records the samples the overlay's player delivers. */
+	TSharedPtr<UE::TmvMedia::Private::FDeliveredSamplesSink, ESPMode::ThreadSafe> OverlaySamplesSink;
+
+	/** Time of the video overlay's first frame, which plays at the start of the output. */
+	FTimespan OverlayStartTime = FTimespan::Zero();
+
+	/**
+	 * Where the video overlay ends, from its first frame: its duration, until the player finds no frame before that (a
+	 * longer sound track sets a container's duration).
+	 */
+	FTimespan OverlayEnd = FTimespan::MaxValue();
+
+	/** Output time the looping overlay's current repetition started at. */
+	FTimespan OverlayLoopStart = FTimespan::Zero();
+
+	/** Samples the overlay's player had delivered when it last seeked: the ones after are from the new position. */
+	uint64 OverlaySeekCount = 0;
+
+	/** Whether the player delivered the overlay's last frame. */
+	bool bOverlayEndFound = false;
+
+	/** Whether the overlay is ready to draw: a still, or a video that delivered its first frame. The player opens after. */
+	bool bOverlayReady = true;
+
+	/** Whether the overlay shows on the frames captured from now on, as last sent to the render thread. */
+	bool bOverlayVisible = true;
 
 	/** Time of the last sample without pixels a held frame was captured for. */
 	FTimespan HeldFrameSampleTime = FTimespan::MinValue();
@@ -192,6 +312,12 @@ protected:
 	 * we are waiting on before the job is completed (other stages).
 	 */
 	int32 LastSubmittedCount = 0;
+
+	/**
+	 * Passed once the render thread has run what was enqueued before the media completed. PumpFrames completes the media
+	 * as soon as it has enqueued the last frame's render, and a frame counts as submitted only once that render ran.
+	 */
+	FRenderCommandFence MediaCompletedFence;
 
 	/** Enum for the frame producer's states. */
 	enum class EState

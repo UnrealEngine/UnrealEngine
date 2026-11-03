@@ -32,6 +32,8 @@ public:
 		ITmvMediaEncoderAccessUnit& InAccessUnit,
 		TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
 		FTmvMediaMessageContext* OutMessageContext) override;
+
+	virtual void SetThreadBudget(int32 InNumThreads) override;
 	//~ End ITmvMediaEncoder
 
 private:
@@ -43,4 +45,10 @@ private:
 
 	/** Temporary bitstream buffer for encoding. Note: encoders are already pooled, no need to pool this buffer. */
 	TArray64<uint8_t> BitStreamBuffer;
+
+	/** See SetThreadBudget. Used when EncoderOptions.NumThreads is 0. */
+	int32 ThreadBudget = 0;
+
+	/** Thread count EncoderContext was created with (0: OpenApv default). */
+	int32 EncoderContextNumThreads = 0;
 };

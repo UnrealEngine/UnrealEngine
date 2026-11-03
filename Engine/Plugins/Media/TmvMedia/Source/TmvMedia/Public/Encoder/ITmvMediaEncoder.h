@@ -160,4 +160,15 @@ public:
 		ITmvMediaEncoderAccessUnit& InAccessUnit,
 		TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
 		FTmvMediaMessageContext* OutMessageContext) = 0;
+
+	/**
+	 * Sets how many threads the following Encode calls may use, given the other frames encoded at the same time.
+	 * An encoder that runs its own threads should use this when its options leave the thread count automatic.
+	 * Called before each Encode; it changes rarely, typically once early in a job.
+	 *
+	 * @param InNumThreads Thread budget for one frame, or 0 when the caller has none and the encoder's default applies.
+	 */
+	virtual void SetThreadBudget(int32 InNumThreads)
+	{
+	}
 };
