@@ -62,20 +62,6 @@ struct FScratchArrayTestPlain
 	int32 Value = 0;
 };
 
-/**
- * Alignment far above what the allocator hands out by default. FScratchStructArray has to pass the struct's minimum alignment
- * to Malloc, and dropping that argument produces memory that still works on x64 for most types, so only an over-aligned type
- * turns the mistake into a visible failure.
- */
-USTRUCT()
-struct alignas(64) FScratchArrayTestOverAligned
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	int32 Value = 0;
-};
-
 /** Owns a heap allocation, so writing through one element and reading back another proves the stride is right. */
 USTRUCT()
 struct FScratchArrayTestString

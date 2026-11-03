@@ -6,6 +6,10 @@
 #include "Sorting/ScratchStructArray.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "UObject/Class.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
 
 FScratchArrayTestLifetime::FScratchArrayTestLifetime()
 	: Value(UE::Editor::DataStorage::Testing::ScratchLifetimeConstructedValue)
@@ -30,6 +34,22 @@ namespace UE::Editor::DataStorage::Testing
 	{
 		// Long enough that FString allocates rather than staying inline, so a wrong address corrupts a pointer instead of a byte.
 		return FString::Printf(TEXT("Element %i with enough characters to force an allocation"), Index);
+	}
+
+	/**
+	 * Alignment far above what the allocator hands out by default. FScratchStructArray has to pass the struct's minimum alignment
+	 * to Malloc, and dropping that argument produces memory that still works on x64 for most types, so only an over-aligned type
+	 * turns the mistake into a visible failure.
+	 */
+	static UScriptStruct* MakeOverAlignedStruct()
+	{
+		// Built at runtime rather than as a USTRUCT: Ness skips compiled-in structs aligned above 16 bytes and warns about each one.
+		UScriptStruct* Struct = NewObject<UScriptStruct>(GetTransientPackageAsObject(), NAME_None, RF_Transient);
+		Struct->AddCppProperty(new FIntProperty(Struct, "Value"));
+		Struct->StaticLink(/*bRelinkExistingProperties*/ true);
+		// Linking derives the alignment from the members, so it's increased afterwards. GetStructureSize rounds the stride up to it.
+		Struct->MinAlignment = 64;
+		return Struct;
 	}
 } // namespace UE::Editor::DataStorage::Testing
 
@@ -165,10 +185,11 @@ TEST_CASE_NAMED(TEDS_QueryStack_ScratchStructArray_Tests, "Editor::DataStorage::
 	SECTION("Every element honors the struct's minimum alignment")
 	{
 		constexpr int32 Count = 8;
+		TStrongObjectPtr<UScriptStruct> OverAlignedStruct(MakeOverAlignedStruct());
 		FScratchStructArray Array;
-		Array.Initialize(FScratchArrayTestOverAligned::StaticStruct(), Count);
+		Array.Initialize(OverAlignedStruct.Get(), Count);
 
-		const int32 MinAlignment = FScratchArrayTestOverAligned::StaticStruct()->GetMinAlignment();
+		const int32 MinAlignment = OverAlignedStruct->GetMinAlignment();
 		// Guards the test itself: without an over-aligned type this section would pass on any allocation the allocator returns.
 		REQUIRE(MinAlignment >= 64);
 
