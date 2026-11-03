@@ -12,6 +12,7 @@
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "EdMode.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "Tools/StandardToolModeCommands.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "IPersonaEditorModeManager.h"
@@ -341,6 +342,14 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 		ToolTargetManager->AddTargetFactory(SKMDynaMeshFactory);
 		ToolTargetManager->AddTargetFactory( NewObject<USkeletalMeshReadOnlyToolTargetFactory>(ToolTargetManager) );	
 	
+	}
+
+	// Tools here are hotkey driven (brush size, edit mode, ...), so let the viewport pick up the
+	// keyboard focus on hover rather than requiring a click after every details panel interaction.
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
+	{
+		constexpr bool bEnablePendingFocus = true;
+		PersonaModeManagerContext->EnablePendingFocusInViewport(bEnablePendingFocus);
 	}
 
 #if ENABLE_STYLUS_SUPPORT
@@ -816,9 +825,16 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
 		ModeManagerInteractiveToolsContext->PostBuildViewportInteractions().RemoveAll(this);
 	}
-	
+
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
+	{
+		constexpr bool bDisablePendingFocus = false;
+		PersonaModeManagerContext->EnablePendingFocusInViewport(bDisablePendingFocus);
+	}
+
 	// The toolbar extension is shared with other skeletal mesh editors, so rebuild rather than unregister it
 	RefreshSkeletalMeshEditorViewportToolbar();
+
 
 
 	SelectionTransformTweaker->Shutdown();
@@ -1690,18 +1706,32 @@ void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolMana
 
 bool USkeletalMeshModelingToolsEditorMode::MouseEnter(FEditorViewportClient* /*ViewportClient*/, FViewport* /*Viewport*/, int32 /*X*/, int32 /*Y*/)
 {
-	// Don't steal focus while a popup menu is open — moving the cursor between menu items can briefly
-	// cross into the viewport and would dismiss the menu otherwise.
+	// Leave no pending focus while a popup menu is open: the cursor can cross the viewport on its way
+	// between menu items, and the next key press would then dismiss the menu instead of reaching it.
 	if (FSlateApplication::Get().AnyMenusVisible())
 	{
 		return false;
 	}
 
-	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>())
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
 	{
-		PersonaModeManagerContext->SetFocusInViewport();
+		PersonaModeManagerContext->SetPendingFocusInViewport();
 	}
 	return false;
+}
+
+bool USkeletalMeshModelingToolsEditorMode::MouseLeave(FEditorViewportClient* /*ViewportClient*/, FViewport* /*Viewport*/)
+{
+	if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetPersonaModeManagerContext())
+	{
+		PersonaModeManagerContext->ResetPendingFocusInViewport();
+	}
+	return false;
+}
+
+UPersonaEditorModeManagerContext* USkeletalMeshModelingToolsEditorMode::GetPersonaModeManagerContext() const
+{
+	return GetInteractiveToolsContext()->ContextObjectStore->FindContext<UPersonaEditorModeManagerContext>();
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool,
@@ -1891,6 +1921,25 @@ void USkeletalMeshModelingToolsEditorMode::DrawHUD(FEditorViewportClient* Viewpo
 	DrawActiveToolHotkeyHints(Viewport, Canvas);
 }
 
+namespace UE::SkeletalMeshModelingTools::Private
+{
+	/** Returns the command a standard-ID action shares across tools, or null for an action ID this function does not name. */
+	TSharedPtr<const FUICommandInfo> FindStandardActionCommand(const int32 InActionID)
+	{
+		switch (static_cast<EStandardToolActions>(InActionID))
+		{
+		case EStandardToolActions::IncreaseBrushSize:
+			return FStandardToolModeCommands::Get().FindStandardCommand(EStandardToolModeCommands::IncreaseBrushSize);
+		case EStandardToolActions::DecreaseBrushSize:
+			return FStandardToolModeCommands::Get().FindStandardCommand(EStandardToolModeCommands::DecreaseBrushSize);
+		case EStandardToolActions::ToggleWireframe:
+			return FStandardToolModeCommands::Get().FindStandardCommand(EStandardToolModeCommands::ToggleWireframe);
+		default:
+			return nullptr;
+		}
+	}
+}
+
 void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* Viewport, FCanvas* Canvas) const
 {
 	if (Canvas == nullptr || Viewport == nullptr)
@@ -1924,7 +1973,40 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 		{
 			if (const IHotkeyHintProvider* Provider = Cast<IHotkeyHintProvider>(ActiveTool))
 			{
+				const FName ContextName = Provider->GetHotkeyCommandContextName();
+				if (!ContextName.IsNone())
+				{
+					if (FInteractiveToolActionSet* ToolActionSet = ActiveTool->GetActionSet())
+					{
+						TArray<FInteractiveToolAction> ToolActions;
+						ToolActionSet->CollectActions(ToolActions);
+						for (const FInteractiveToolAction& Action : ToolActions)
+						{
+							const FName ActionName(Action.ActionName);
+
+							// A standard-ID action shares its command across tools via
+							// FStandardToolModeCommands, rather than through ContextName.
+							const bool bIsStandardAction = Action.ActionID < static_cast<int32>(EStandardToolActions::BaseClientDefinedActionID);
+							const TSharedPtr<const FUICommandInfo> Command = bIsStandardAction
+								? UE::SkeletalMeshModelingTools::Private::FindStandardActionCommand(Action.ActionID)
+								: FInputBindingManager::Get().FindCommandInContext(ContextName, ActionName);
+
+							// ActiveToolCommandList filters to commands the tool actually
+							// bound, so an unbound action produces no hint here.
+							if (IHotkeyHintProvider::TryAppendCommandHint(Hints, Command, ActiveToolCommandList))
+							{
+								Hints.Last().ActionName = ActionName;
+							}
+						}
+					}
+				}
+
+				Provider->CustomizeHotkeyHints(Hints);
+
+				// Supports a tool that has not migrated off the deprecated GetHotkeyHints yet.
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Provider->GetHotkeyHints(Hints);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
@@ -2051,7 +2133,7 @@ void USkeletalMeshModelingToolsEditorMode::DrawActiveToolHotkeyHints(FViewport* 
 	}
 }
 
-void USkeletalMeshModelingToolsEditorMode::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+void USkeletalMeshModelingToolsEditorMode::GetHotkeyHints(TArray<IHotkeyHintProvider::FHotkeyHint>& OutHints) const
 {
 	const FSkeletalMeshModelingToolsCommands& ModeCommands = FSkeletalMeshModelingToolsCommands::Get();
 	const TSharedPtr<FUICommandList> ToolkitCommandList = Toolkit.IsValid() ? Toolkit->GetToolkitCommands().ToSharedPtr(): nullptr;

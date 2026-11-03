@@ -1,0 +1,67 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Math/Transform.h"
+#include "RenderGraphFwd.h"
+#include "Selection/DynamicMeshSelectables.h"
+#include "Selection/DynamicMeshSelectionTriangleVisibilityPass.h"
+#include "Selection/GeometrySelectionVisualizer.h"
+
+class FSceneView;
+
+namespace UE::Geometry
+{
+
+struct FDynamicMeshSelectableOverlayInputs
+{
+	FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
+	FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
+	FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights;
+
+	FTransform LocalToWorld = FTransform::Identity;
+	FGeometrySelectionVisualizerStyle Style;
+
+	FDynamicMeshSelectionVisibilityBuffer VisibilityBuffer;
+	FRDGBufferRef VisibleSelectableMask = nullptr;
+
+	FRDGTextureRef SceneDepth = nullptr;
+};
+
+enum class EDynamicMeshSelectableLineSelectionRule : uint8
+{
+	AnySelectable,
+	AllSelectables
+};
+
+float GetDynamicMeshSelectableMaxPointSizePixels();
+
+void AddDynamicMeshSelectablePointOverlayPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
+	FRDGTextureRef InOutOverlayLayer,
+	FRDGBufferRef InVertexPositionPerPoint);
+
+void AddDynamicMeshSelectableLineOverlayPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
+	FRDGTextureRef InOutOverlayLayer,
+	FRDGBufferRef InVertexPositionPairPerLine,
+	FRDGBufferRef InVertexIDPairPerLine,
+	bool bInSelectableIndexIsLineIndex,
+	FRDGBufferRef InSelectablesPerLine,
+	uint32 InNumSelectablesPerLine,
+	EDynamicMeshSelectableLineSelectionRule InSelectionRule);
+
+void AddDynamicMeshSelectableTriangleOverlayPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
+	FRDGTextureRef InOutOverlayLayer,
+	FRDGBufferRef InVertexPositionsPerTriangleCorner,
+	bool bInSelectableFaceIndexIsTriangleIndex,
+	FRDGBufferRef InSelectableFacePerTriangle);
+
+}

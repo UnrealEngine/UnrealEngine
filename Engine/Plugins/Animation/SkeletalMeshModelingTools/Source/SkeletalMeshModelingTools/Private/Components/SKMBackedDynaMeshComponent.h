@@ -95,6 +95,10 @@ public:
 	EMeshLODIdentifier GetLOD() const;
 	bool CommitToSkeletalMesh();
 
+	// Shows the opaque white the skinned renderer does when the asset has no vertex colors.
+	// Render-only, so it does not override the skeletal mesh data.
+	static void ApplySkinnedVertexColorParity(UDynamicMeshComponent& InComponent, const USkeletalMesh& InSkeletalMesh);
+
 	void DiscardChanges();
 
 	void MarkDirty();

@@ -1,0 +1,102 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "DynamicMeshSelectionTriangleVisibility.ush"
+#include "DynamicMeshSelectableOcclusion.ush"
+
+int2 RegionMin;
+int2 RegionSize;
+
+uint NumPoints;
+uint NumSelectables;
+
+Buffer<float> VertexPositionPerPoint;
+
+Texture2D<uint> VisibilityTriangleIndex;
+
+RWStructuredBuffer<uint> OutVisibleSelectableMask;
+
+static const int OccluderSearchRadius = 1;
+static const uint MaxOccluderCandidates = 9u;
+
+float3 LoadPointPosition(uint InPointIndex)
+{
+	const uint Offset = InPointIndex * 3u;
+	return float3(VertexPositionPerPoint[Offset], VertexPositionPerPoint[Offset + 1u], VertexPositionPerPoint[Offset + 2u]);
+}
+
+bool IsPointVisible(float3 InPosition, float2 InPixelPosition, int2 InCenterPosition)
+{
+	uint TestedTriangles[MaxOccluderCandidates];
+	uint NumTestedTriangles = 0u;
+
+	for (int OffsetY = -OccluderSearchRadius; OffsetY <= OccluderSearchRadius; ++OffsetY)
+	{
+		for (int OffsetX = -OccluderSearchRadius; OffsetX <= OccluderSearchRadius; ++OffsetX)
+		{
+			const int2 SamplePosition = InCenterPosition + int2(OffsetX, OffsetY);
+			if (any(SamplePosition < 0) || any(SamplePosition >= int2(Occlusion_ViewSize)))
+			{
+				continue;
+			}
+
+			const uint TriangleIndex = UnpackTriangleIndex(VisibilityTriangleIndex.Load(int3(SamplePosition, 0)));
+			if (TriangleIndex == NoTriangle)
+			{
+				continue;
+			}
+
+			bool bTested = false;
+			for (uint TestedIndex = 0u; TestedIndex < NumTestedTriangles; ++TestedIndex)
+			{
+				bTested = bTested || TestedTriangles[TestedIndex] == TriangleIndex;
+			}
+			if (bTested)
+			{
+				continue;
+			}
+			TestedTriangles[NumTestedTriangles++] = TriangleIndex;
+
+			if (IsOccludedByTriangle(TriangleIndex, InPosition, InPixelPosition))
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+[numthreads(THREAD_GROUP_SIZE, 1, 1)]
+void SelectableVertexVisibilityCS(uint3 InDispatchThreadId : SV_DispatchThreadID)
+{
+	const uint PointIndex = InDispatchThreadId.x;
+	if (PointIndex >= NumPoints)
+	{
+		return;
+	}
+
+	const uint SelectableIndex = PointIndex;
+	if (SelectableIndex >= NumSelectables)
+	{
+		return;
+	}
+
+	const float3 Position = LoadPointPosition(PointIndex);
+	float2 PixelPosition;
+	if (!TryProjectToViewPixelPosition(Position, PixelPosition))
+	{
+		return;
+	}
+
+	const int2 CenterPosition = int2(floor(PixelPosition));
+	if (any(CenterPosition < RegionMin) || any(CenterPosition >= RegionMin + RegionSize))
+	{
+		return;
+	}
+
+	if (IsPointVisible(Position, PixelPosition, CenterPosition))
+	{
+		InterlockedOr(OutVisibleSelectableMask[SelectableIndex >> 5u], 1u << (SelectableIndex & 31u));
+	}
+}
