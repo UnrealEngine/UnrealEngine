@@ -12,7 +12,6 @@
     <NoWarn>$(NoWarn);1701;1702;CS1998;CS0649</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-    <SatelliteResourceLanguages>en</SatelliteResourceLanguages> <!-- remove non english resource languages -->
   </PropertyGroup>
 
   <ItemGroup>

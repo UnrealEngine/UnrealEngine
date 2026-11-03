@@ -596,8 +596,8 @@
 			</ForEach>
 			<Tag Files="$(RedistAutomationToolPaths)" Filter="*.csproj" Except="*.Tests.csproj" With="#RedistUATProjects"/>
 
-			<!-- Compile all the tools -->
-			<CsCompile Project="#RedistUATProjects" Configuration="Development" Platform="AnyCPU" Tag="#Build Tools CS Binaries;#Sign Binaries" TagReferences="#Build Tools CS Binaries"/>
+			<!-- Compile all the tools. The Windows installed build also runs on Arm, so script modules copy the native libraries for both architectures. -->
+			<CsCompile Project="#RedistUATProjects" Configuration="Development" Platform="AnyCPU" Arguments="/p:UnrealRuntimeIdentifiers=win-x64%3Bwin-arm64" Tag="#Build Tools CS Binaries;#Sign Binaries" TagReferences="#Build Tools CS Binaries"/>
 			<!-- TODO: needs to be updated to dotnet8 or deleted
 			<Do If="'$(HostPlatform)' == 'Win64'">
 				<CsCompile Project="$(CsToolsDir)/Engine/Source/Programs/UnrealSwarm/SwarmCoordinator/SwarmCoordinator.csproj" Configuration="Development" Platform="AnyCPU" UseSystemCompiler="true" Tag="#Build Tools CS Binaries;#Sign Binaries" TagReferences="#Build Tools CS Binaries"/>
