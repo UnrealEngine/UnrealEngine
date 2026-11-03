@@ -183,7 +183,7 @@ public:
 	virtual bool IsSceneOpened() const = 0;
 
 	/** Deprecated. Use GetRenderFeatures().IsICVFXEnabled() instead. */
-	UE_DEPRECATED(6.0, "This function is deprecated. Use GetRenderFeatures() instead.")
+	UE_DEPRECATED(5.9, "This function is deprecated. Use GetRenderFeatures() instead.")
 	virtual bool IsICVFXEnabled() const
 	{ return GetRenderFeatures().IsICVFXEnabled(); };
 

@@ -616,7 +616,7 @@ public:
 		return false;
 	}
 
-	//////////// UE_DEPRECATED 6.0 ////////////
+	//////////// UE_DEPRECATED 5.9 ////////////
 
 	/**
 	* Override copying 'InternalRenderTargetResource' to 'InputShaderResource' for all contexts.
@@ -633,7 +633,7 @@ public:
 	*
 	* @return - true, if copying is overridden.
 	*/
-	UE_DEPRECATED(6.0, "Override the ResolveInternalRenderTargetResource_RenderThread() overload that takes an InContextNum argument instead.")
+	UE_DEPRECATED(5.9, "Override the ResolveInternalRenderTargetResource_RenderThread() overload that takes an InContextNum argument instead.")
 	virtual bool ResolveInternalRenderTargetResource_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportProxy* InViewportProxy, const IDisplayClusterViewportProxy* InSourceViewportProxy)
 	{
 		return false;
