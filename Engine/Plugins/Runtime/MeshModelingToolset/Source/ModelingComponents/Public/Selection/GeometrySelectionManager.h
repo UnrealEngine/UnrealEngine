@@ -377,8 +377,8 @@ public:
 public:
 
 	/**
-	 * Update the active preview selection from a World-space ray, eg for hover-highlighting.
-	 * @return true if the preview selection is non-empty
+	 * Update the hover preview from a World-space ray, eg for hover-highlighting.
+	 * @return true if the ray hits the active target
 	 */
 	UE_DEPRECATED(5.9, "Use the UpdateSelectionPreviewViaRaycast overload that takes a FInputDeviceRay, so the 2D device position reaches the Selector.")
 	UE_API virtual bool UpdateSelectionPreviewViaRaycast(
@@ -386,8 +386,8 @@ public:
 	);
 
 	/**
-	 * Update the active preview selection from an input device ray, eg for hover-highlighting.
-	 * @return true if the preview selection is non-empty
+	 * Update the hover preview from an input device ray, eg for hover-highlighting.
+	 * @return true if the ray hits the active target
 	 */
 	UE_API virtual bool UpdateSelectionPreviewViaRaycast(
 		const FInputDeviceRay& DeviceRay
@@ -397,6 +397,29 @@ public:
 	 * Resets the active preview selection and invalidates its associated cached render elements.
 	 */
 	UE_API virtual void ClearSelectionPreview();
+
+	/**
+	 * Update the active marquee preview from an in-progress rectangle marquee, presenting the selection
+	 * UpdateSelectionViaRectangleMarquee would produce with the same UpdateConfig.
+	 */
+	UE_API virtual void UpdateSelectionPreviewViaRectangleMarquee(
+		const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		const FGeometrySelectionUpdateConfig& UpdateConfig
+	);
+
+	/**
+	 * Update the active marquee preview from an in-progress poly lasso marquee, presenting the selection
+	 * UpdateSelectionViaPolyLassoMarquee would produce with the same UpdateConfig.
+	 */
+	UE_API virtual void UpdateSelectionPreviewViaPolyLassoMarquee(
+		const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		const FGeometrySelectionUpdateConfig& UpdateConfig
+	);
+
+	/**
+	 * Resets the active marquee preview.
+	 */
+	UE_API virtual void ClearMarqueeSelectionPreview();
 
 	
 	//
@@ -551,6 +574,9 @@ public:
 	UE_API void SetHitBackFaces(bool bInHitBackFaces);
 	bool GetHitBackFaces() const { return bHitBackFaces; }
 
+	UE_API void SetIncludeOccluded(bool bInIncludeOccluded);
+	bool GetIncludeOccluded() const { return bIncludeOccluded; }
+
 	// Soft Selection
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API void SetSoftSelectionEnabled(bool bEnable);
@@ -574,6 +600,7 @@ public:
 
 protected:
 	bool bHitBackFaces = true;
+	bool bIncludeOccluded = false;
 	
 	// ITF references
 
@@ -711,7 +738,11 @@ private:
 	// Pushed to a visualizer when it is created and when it changes
 	UE::Geometry::FGeometrySelectionVisualizerStyle CachedVisualizerStyle;
 
-	FGeometrySelection ActivePreviewSelection;
+	TOptional<IGeometrySelector::FInputDeviceRayQueryInfo> ActiveHoverRay;
+
+	TOptional<IGeometrySelector::FRectangleMarqueeQueryInfo> ActiveRectangleMarqueePreview;
+	TOptional<IGeometrySelector::FPolyLassoMarqueeQueryInfo> ActivePolyLassoMarqueePreview;
+	FGeometrySelectionUpdateConfig ActiveMarqueePreviewUpdateConfig;
 
 	UE_API void CreateVisualizerForTarget();
 	UE_API void DestroyActiveVisualizer();

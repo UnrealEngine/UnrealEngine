@@ -35,6 +35,31 @@ IMPLEMENT_GLOBAL_SHADER(
 	"DeriveLineOverlayAttributesCS", SF_Compute);
 
 IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableApplyMarqueePreviewCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableMarqueePreview.usf",
+	"ApplyMarqueePreviewCS", SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectionFindNearestSurfaceDistanceCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionSurfaceHit.usf",
+	"FindNearestSurfaceDistanceCS", SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectionFindNearestSurfacePixelCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionSurfaceHit.usf",
+	"FindNearestSurfacePixelCS", SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectionWriteSurfaceHitCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionSurfaceHit.usf",
+	"WriteSurfaceHitCS", SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableMarkHoveredSelectableCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableHoverMask.usf",
+	"MarkHoveredSelectableCS", SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(
 	FDynamicMeshSelectableLineOverlayVS,
 	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableLineOverlay.usf",
 	"LineOverlayVS", SF_Vertex);
@@ -97,6 +122,86 @@ void FDynamicMeshSelectableDeriveLineOverlayAttributesCS::ModifyCompilationEnvir
 	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
 
 	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+}
+
+bool FDynamicMeshSelectableApplyMarqueePreviewCS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectableApplyMarqueePreviewCS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+}
+
+bool FDynamicMeshSelectionFindNearestSurfaceDistanceCS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectionFindNearestSurfaceDistanceCS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+}
+
+bool FDynamicMeshSelectionFindNearestSurfacePixelCS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectionFindNearestSurfacePixelCS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+}
+
+bool FDynamicMeshSelectionWriteSurfaceHitCS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectableMarkHoveredSelectableCS::SetPickStageDefines(FShaderCompilerEnvironment& OutEnvironment)
+{
+	auto SetUintDefine = [&OutEnvironment](const TCHAR* InName, uint32 InValue)
+	{
+		OutEnvironment.SetDefine(InName, *FString::Printf(TEXT("0x%08Xu"), InValue));
+	};
+
+	SetUintDefine(TEXT("PICK_STAGE_MIN_DISTANCE_WORD"), MinDistanceWord);
+	SetUintDefine(TEXT("PICK_STAGE_NEAREST_SELECTABLE_WORD"), NearestSelectableWord);
+	SetUintDefine(TEXT("PICK_STAGE_CLEAR_VALUE"), PickStageClearValue);
+	SetUintDefine(TEXT("PICK_STAGE_WRAPPED_FLAG"), PickStageWrappedFlag);
+	SetUintDefine(TEXT("PICK_STAGE_NOT_PREFERRED_FLAG"), PickStageNotPreferredFlag);
+	SetUintDefine(TEXT("PICK_STAGE_SELECTABLE_INDEX_MASK"), PickStageSelectableIndexMask);
+	SetUintDefine(TEXT("PICK_STAGE_NO_CYCLE_START_INDEX"), NoCycleStartSelectableIndex);
+	SetUintDefine(TEXT("PICK_STAGE_FIND_MIN_DISTANCE"), (uint32)EDynamicMeshSelectablePickStage::FindMinDistance);
+	SetUintDefine(TEXT("PICK_STAGE_FIND_NEAREST_SELECTABLE"), (uint32)EDynamicMeshSelectablePickStage::FindNearestSelectable);
+}
+
+bool FDynamicMeshSelectableMarkHoveredSelectableCS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectableMarkHoveredSelectableCS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	SetPickStageDefines(OutEnvironment);
 }
 
 bool FDynamicMeshSelectableLineOverlayVS::ShouldCompilePermutation(
@@ -308,6 +413,7 @@ void FDynamicMeshSelectableVertexRegionTestCS::ModifyCompilationEnvironment(
 	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
 
 	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+	FDynamicMeshSelectableMarkHoveredSelectableCS::SetPickStageDefines(OutEnvironment);
 }
 
 bool FDynamicMeshSelectableEdgeRegionTestVS::ShouldCompilePermutation(
@@ -320,6 +426,14 @@ bool FDynamicMeshSelectableEdgeRegionTestPS::ShouldCompilePermutation(
 	const FGlobalShaderPermutationParameters& InParameters)
 {
 	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectableEdgeRegionTestPS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	FDynamicMeshSelectableMarkHoveredSelectableCS::SetPickStageDefines(OutEnvironment);
 }
 
 bool FDynamicMeshSelectableFaceRegionTestTriangleVS::ShouldCompilePermutation(
@@ -338,6 +452,14 @@ bool FDynamicMeshSelectableFaceRegionTestPS::ShouldCompilePermutation(
 	const FGlobalShaderPermutationParameters& InParameters)
 {
 	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectableFaceRegionTestPS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	FDynamicMeshSelectableMarkHoveredSelectableCS::SetPickStageDefines(OutEnvironment);
 }
 
 FRHIVertexDeclaration* GetDynamicMeshSelectionTriangleVertexDeclaration()

@@ -81,7 +81,6 @@ bool TryExpandLineQuadVertex(
 	float3 InLineStartPosition,
 	float3 InLineEndPosition,
 	float4x4 InLocalToClip,
-	float2 InUnscaledViewSize,
 	float2 InViewSize,
 	float InLineWidthPixels,
 	out FLineQuadVertex OutVertex)
@@ -98,8 +97,8 @@ bool TryExpandLineQuadVertex(
 		return false;
 	}
 
-	const float2 StartPixels = ClipToViewPixelPosition(StartClip, InUnscaledViewSize);
-	const float2 EndPixels = ClipToViewPixelPosition(EndClip, InUnscaledViewSize);
+	const float2 StartPixels = ClipToViewPixelPosition(StartClip, InViewSize);
+	const float2 EndPixels = ClipToViewPixelPosition(EndClip, InViewSize);
 	const float2 LineDelta = EndPixels - StartPixels;
 	const float LineLengthSquared = dot(LineDelta, LineDelta);
 	const float2 LineDirection = LineLengthSquared > 1e-8f ? LineDelta * rsqrt(LineLengthSquared) : float2(1.0f, 0.0f);
@@ -107,13 +106,12 @@ bool TryExpandLineQuadVertex(
 
 	const bool bEnd = (InQuadVertexIndex & 2u) != 0u;
 	const bool bPositiveSide = (InQuadVertexIndex & 1u) != 0u;
-	const float2 PixelScale = InUnscaledViewSize / InViewSize;
-	const float HalfSizePixels = InLineWidthPixels * 0.5f + max(PixelScale.x, PixelScale.y);
+	const float HalfSizePixels = InLineWidthPixels * 0.5f + 1.0f;
 	const float2 OffsetPixels = HalfSizePixels
 		* (LineDirection * (bEnd ? 1.0f : -1.0f) + AcrossLine * (bPositiveSide ? 1.0f : -1.0f));
 
 	OutVertex.Position = bEnd ? EndClip : StartClip;
-	OutVertex.Position.xy += OffsetPixels * float2(2.0f, -2.0f) / InUnscaledViewSize * OutVertex.Position.w;
+	OutVertex.Position.xy += OffsetPixels * float2(2.0f, -2.0f) / InViewSize * OutVertex.Position.w;
 	OutVertex.LineStartAndEndPixels = float4(StartPixels, EndPixels);
 	OutVertex.LineStartAndEndDepth = float2(StartClip.z / StartClip.w, EndClip.z / EndClip.w);
 	OutVertex.LineStartLocalPosition = StartLocal;
@@ -129,25 +127,22 @@ FLineFragment EvaluateLineFragment(
 	float2 InLineStartAndEndClipW,
 	float3 InLineStartLocalPosition,
 	float3 InLineEndLocalPosition,
-	float2 InUnscaledViewSize,
-	float2 InViewSize,
 	float InLineWidthPixels)
 {
-	const float2 FragmentPixels = InFragmentPosition * InUnscaledViewSize / InViewSize;
 	const float2 StartPixels = InLineStartAndEndPixels.xy;
 	const float2 LineDelta = InLineStartAndEndPixels.zw - StartPixels;
 	const float LineLengthSquared = dot(LineDelta, LineDelta);
 	const float LineParameter = LineLengthSquared > 1e-8f
-		? saturate(dot(FragmentPixels - StartPixels, LineDelta) / LineLengthSquared) : 0.0f;
+		? saturate(dot(InFragmentPosition - StartPixels, LineDelta) / LineLengthSquared) : 0.0f;
 	const float2 LinePixelPosition = StartPixels + LineParameter * LineDelta;
-	const float DistancePixels = length(FragmentPixels - LinePixelPosition);
+	const float DistancePixels = length(InFragmentPosition - LinePixelPosition);
 	const float HalfLineWidthPixels = InLineWidthPixels * 0.5f;
 	const float2 LineDirection = LineLengthSquared > 1e-8f ? LineDelta * rsqrt(LineLengthSquared) : float2(1.0f, 0.0f);
 	const float2 AcrossLine = float2(-LineDirection.y, LineDirection.x);
 	const bool bOnLineSegment = LineParameter > 0.0f && LineParameter < 1.0f;
 	const float2 DistanceDirection = bOnLineSegment || DistancePixels <= 1e-5f
-		? AcrossLine : (FragmentPixels - LinePixelPosition) / DistancePixels;
-	const float2 ProjectedPixelSize = abs(DistanceDirection) * InUnscaledViewSize / InViewSize;
+		? AcrossLine : (InFragmentPosition - LinePixelPosition) / DistancePixels;
+	const float2 ProjectedPixelSize = abs(DistanceDirection);
 
 	FLineFragment Fragment;
 	Fragment.Coverage = saturate(
@@ -165,12 +160,11 @@ FLineFragment EvaluateLineFragment(
 bool IsLineFragmentOccluded(
 	float2 InLinePixelPosition,
 	float3 InLineLocalPosition,
-	float2 InUnscaledViewSize,
 	float2 InViewSize,
 	float2 InJitterPixels,
 	Texture2D<uint> InVisibilityTriangleIndex)
 {
-	const float2 PixelPosition = InLinePixelPosition * InViewSize / InUnscaledViewSize - InJitterPixels;
+	const float2 PixelPosition = InLinePixelPosition - InJitterPixels;
 	const int2 SamplePosition = int2(floor(PixelPosition));
 	if (any(SamplePosition < 0) || any(SamplePosition >= int2(InViewSize)))
 	{

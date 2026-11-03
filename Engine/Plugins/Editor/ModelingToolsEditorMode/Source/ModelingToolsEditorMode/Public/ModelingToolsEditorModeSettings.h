@@ -400,6 +400,9 @@ public:
 	UPROPERTY(config)
 	bool bMeshSelectionHitBackFaces = true;
 
+	UPROPERTY(config)
+	bool bMeshSelectionIncludeOccluded = false;
+
 public:
 
 	// saved-state for various mode settings that does not persist between editor runs

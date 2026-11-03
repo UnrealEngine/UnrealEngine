@@ -110,6 +110,11 @@ bool UDynamicMeshSelectionVisualizer::IsHoverDirty() const
 	return IsPresented() && EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Hover);
 }
 
+bool UDynamicMeshSelectionVisualizer::IsMarqueePreviewDirty() const
+{
+	return IsPresented() && EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+}
+
 void UDynamicMeshSelectionVisualizer::SetLocalToWorld(const FTransform& InLocalToWorld)
 {
 	if (ViewExtension.IsValid())
@@ -151,34 +156,25 @@ void UDynamicMeshSelectionVisualizer::SetSelection(
 	EnumRemoveFlags(DirtyFlags, SelectionServedFlags);
 }
 
-void UDynamicMeshSelectionVisualizer::SetHover(
-	const FGeometrySelection& InHoverPreview, const FGeometrySelection& InCurrentSelection,
-	FDynamicMeshSelectables& InOutSelectables)
+void UDynamicMeshSelectionVisualizer::SetHover(FDynamicMeshSelectableBitMaskGPUPtr InHoverMask)
 {
 	if (ViewExtension.IsValid())
 	{
-		const FDynamicMeshSelectables::FSelectionMode SelectionMode(InCurrentSelection);
-		FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
-		if (FDynamicMeshSelectables::IsModeSupported(SelectionMode))
-		{
-			const bool bHoverMatchesMode = InHoverPreview.IsEmpty() == false
-				&& FDynamicMeshSelectables::FSelectionMode(InHoverPreview) == SelectionMode;
-			if (bHoverMatchesMode)
-			{
-				HoverMask = InOutSelectables.MakeMask(InHoverPreview);
-			}
-			else
-			{
-				FGeometrySelection EmptyHover;
-				EmptyHover.InitializeTypes(SelectionMode.ElementType, SelectionMode.TopologyType);
-				HoverMask = InOutSelectables.MakeMask(EmptyHover);
-			}
-		}
-
-		ViewExtension->SetHover(MoveTemp(HoverMask));
+		ViewExtension->SetHover(MoveTemp(InHoverMask));
 	}
 
 	EnumRemoveFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Hover);
+}
+
+void UDynamicMeshSelectionVisualizer::SetMarqueePreview(
+	FDynamicMeshSelectableBitMaskGPUPtr InSelectableInRegionMask, EGeometrySelectionChangeType InChangeType)
+{
+	if (ViewExtension.IsValid())
+	{
+		ViewExtension->SetMarqueePreview(MoveTemp(InSelectableInRegionMask), InChangeType);
+	}
+
+	EnumRemoveFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
 }
 
 void UDynamicMeshSelectionVisualizer::SetSelectable(

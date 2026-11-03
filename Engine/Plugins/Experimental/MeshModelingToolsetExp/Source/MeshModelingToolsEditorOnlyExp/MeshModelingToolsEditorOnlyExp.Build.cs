@@ -58,6 +58,7 @@ public class MeshModelingToolsEditorOnlyExp : ModuleRules
 				"AdvancedPreviewScene",
 				"SceneOutliner",
 				"Slate",
+				"SlateCore",
 				"Json",
 				"ApplicationCore"
 				// ... add private dependencies that you statically link with here ...	

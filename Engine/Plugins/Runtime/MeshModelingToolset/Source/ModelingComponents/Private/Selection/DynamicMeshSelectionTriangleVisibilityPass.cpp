@@ -58,6 +58,7 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 	check(InVertexPositionsPerTriangleCorner->GetSize() % (3u * sizeof(FVector3f)) == 0);
 
 	Result.VertexPositionsPerTriangleCorner = InVertexPositionsPerTriangleCorner;
+	Result.LocalToWorld = InVisibilityInputs.LocalToWorld;
 	Result.LocalToClip = InVisibilityInputs.LocalToClip;
 	Result.LocalViewOrigin = InVisibilityInputs.LocalViewOrigin;
 	Result.LocalViewDirection = InVisibilityInputs.LocalViewDirection;
