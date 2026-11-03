@@ -86334,6 +86334,8 @@
     <File Name="Engine/Platforms/Wasm/Build/Tools/deploy/templates/nginx.conf" Hash="49cd7c0d8b8a865a46ff985fa9f21c51aed3c693" />
     <File Name="Engine/Platforms/Wasm/Content/Editor/Slate/Launcher/Platform_Wasm_128x.png" Hash="4e94f7598a2de793deebaf02bc95445b3f1d63a9" />
     <File Name="Engine/Platforms/Wasm/Content/Editor/Slate/Launcher/Platform_Wasm_24x.png" Hash="2d58fdec52022e0aa036b0c05ae935a7409d3c61" />
+    <File Name="Engine/Platforms/Wasm/Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint" Hash="26f0d08383bc604222d0c44c9968df4d54c36bc5" IsExecutable="true" />
+    <File Name="Engine/Platforms/Wasm/Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint-sm5" Hash="40111f719eec5a54d134ceb650b531a1d87df9d2" IsExecutable="true" />
     <File Name="Engine/Platforms/Wasm/Source/ThirdParty/WebGPU/lib/Win64/tint-sm5.exe" Hash="824e3fd125d0b60ac3a19da9e6e410300d625f37" IsExecutable="true" />
     <File Name="Engine/Platforms/Wasm/Source/ThirdParty/WebGPU/lib/Win64/tint.exe" Hash="78c9fedb7b904dc7bc93b2877cc6a505490b26e4" IsExecutable="true" />
     <File Name="Engine/Platforms/Wasm/Source/ThirdParty/WebGPU/lib/Win64/webgpu_dawn.dll" Hash="924f27cecf6b4352f56115b1b342034528984492" />
@@ -148322,6 +148324,7 @@
     <Blob Hash="26ef958dcf767022732ddeaeebf546a522004a7c" Size="16813" PackHash="87f146ad95e35fa2aedae2f465e657d5eae67da7" PackOffset="1795034" />
     <Blob Hash="26f0054c285dca528c84f0fe1738e89c96c09d02" Size="15942" PackHash="c1773ef210e572128eebe856e718c8d22ab51bac" PackOffset="1432407" />
     <Blob Hash="26f0ce37e9c03c5b0398e38c36f8a1077c9bc4db" Size="30846" PackHash="a7e39986796087a4d42c19e1721ef09dea05d42c" PackOffset="956528" />
+    <Blob Hash="26f0d08383bc604222d0c44c9968df4d54c36bc5" Size="8829416" PackHash="90b723d61bbcd600c4009e419f40cd46f5014adf" PackOffset="8" />
     <Blob Hash="26f134644023a2d0da4c8997c54e36c053aa1060" Size="186" PackHash="254f0e75ca25ca1b01645ed9d74410afc33f063d" PackOffset="138809" />
     <Blob Hash="26f2cfc1aee76488f27a9e0c558a5f644ce296b2" Size="24848" PackHash="27eee4e7a9ed162c2c9d4e0707db0e665d13399a" PackOffset="1470912" />
     <Blob Hash="26f31b5ebd072caea9a22e0f9a49f527c4798b3b" Size="2153899" PackHash="55970a70020216ea0460cc73970863981bfbd484" PackOffset="8" />
@@ -156943,6 +156946,7 @@
     <Blob Hash="400f500696484e5d2a6910ff815305772ba1b9ab" Size="2053831" PackHash="391bd67b7bc029b2580e9fe3c3be50070be5460d" PackOffset="8" />
     <Blob Hash="400f5f8201bc8b9d057e9b3586ef6be0a527310b" Size="11552" PackHash="16e421c9204b08586edd8de93b93b19fb10644ea" PackOffset="1251920" />
     <Blob Hash="400fb2edc1f1bae7445e03ff3fd79d785e3a4d77" Size="6996" PackHash="3a7bacdfd69b3a03a742b1c28d44aa0005d1f353" PackOffset="260267" />
+    <Blob Hash="40111f719eec5a54d134ceb650b531a1d87df9d2" Size="8829560" PackHash="e0e475a72dd21f4c765517165d755cc5586228ac" PackOffset="8" />
     <Blob Hash="4011d633db1ad81e6234e3f99f8dc44a9a50d0a6" Size="20744" PackHash="95f77576d8bf776b9abeb1efdcd5585d27c9d371" PackOffset="1589784" />
     <Blob Hash="401217f0f69945ada13f593681d8f13a368bcf94" Size="2526" PackHash="5de66bb7c2516ca89b472980b0a58ed9e0bfae1b" PackOffset="1605693" />
     <Blob Hash="4012a6aac9ee874c5d6a149144bc8097f7c837b1" Size="914" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="780700" />
@@ -230307,6 +230311,7 @@
     <Pack Hash="90a93747bd41638f1dda59cf694a0670ab6d8b41" Size="48307743" CompressedSize="48177417" RemotePath="UnrealEngine-41788634" />
     <Pack Hash="90ae38b07bdcd8e7f7766ede9cdf3ddb64d88c2c" Size="23637286" CompressedSize="3557366" RemotePath="UnrealEngine-42824616" />
     <Pack Hash="90b6f0dfc5ed1f707ee442bfd39565252e03baab" Size="1448" CompressedSize="712" RemotePath="UnrealEngine-31697423" />
+    <Pack Hash="90b723d61bbcd600c4009e419f40cd46f5014adf" Size="8829424" CompressedSize="2411717" RemotePath="UnrealEngine-60059298" />
     <Pack Hash="90bb2fa4550e470c3ae4ce93403c52743c9bbbf6" Size="13249544" CompressedSize="3536189" RemotePath="UnrealEngine-49034334" />
     <Pack Hash="90c009cb54e9f5d50d6bc530ca129ecd8bab667d" Size="11115786" CompressedSize="3358034" RemotePath="UnrealEngine-41828546" />
     <Pack Hash="90c2fd41fc467ef21cfa55eb816a903afaa2e080" Size="2090784" CompressedSize="644554" RemotePath="UnrealEngine-53565776" />
@@ -233937,6 +233942,7 @@
     <Pack Hash="e0d3f4cd49bd6fe9ffb7e4d98ac090c7b51bf574" Size="2087922" CompressedSize="552157" RemotePath="UnrealEngine-47454999" />
     <Pack Hash="e0d470ca9449bb232d9f834e7258a1fddfa1531c" Size="467907788" CompressedSize="52512606" RemotePath="UnrealEngine-43736161" />
     <Pack Hash="e0d991c7ad2f9c9acb18007381ba3bd0d43d9958" Size="2097142" CompressedSize="641192" RemotePath="UnrealEngine-48322403" />
+    <Pack Hash="e0e475a72dd21f4c765517165d755cc5586228ac" Size="8829568" CompressedSize="2411478" RemotePath="UnrealEngine-60059298" />
     <Pack Hash="e0e998696b602cf26453b529c7237f1178ddf6a2" Size="2077576" CompressedSize="672994" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="e0fa3a0078eea4761dd5e4b9c11acfb5845eee41" Size="2095512" CompressedSize="1023395" RemotePath="UnrealEngine-53566873" />
     <Pack Hash="e0ff822a6d209c92778310f6510b428518bbe425" Size="9501888" CompressedSize="1086922" RemotePath="UnrealEngine-48172573" />

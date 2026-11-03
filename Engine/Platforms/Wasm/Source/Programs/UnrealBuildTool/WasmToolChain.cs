@@ -108,8 +108,14 @@ namespace UnrealBuildTool
 			DirectoryReference? Python = WasmPlatformSDK.GetBundledToolDir("python");
 			if (Python != null)
 			{
-				Environment.SetEnvironmentVariable("EMSDK_PYTHON", FileReference.Combine(Python, "python" + ExeSuffix).FullName);
-				PathAdds.Add(Python.FullName);
+				// Windows emsdk Python is <ver>/python.exe; Mac and Linux are <ver>/bin/python3
+				FileReference PythonExe = FileReference.Combine(Python, "bin", "python3");
+				if (!FileReference.Exists(PythonExe))
+				{
+					PythonExe = FileReference.Combine(Python, "python" + ExeSuffix);
+				}
+				Environment.SetEnvironmentVariable("EMSDK_PYTHON", PythonExe.FullName);
+				PathAdds.Add(PythonExe.Directory.FullName);
 			}
 			string CurrentPath = Environment.GetEnvironmentVariable("PATH") ?? "";
 			Environment.SetEnvironmentVariable("PATH", String.Join(Path.PathSeparator, PathAdds) + Path.PathSeparator + CurrentPath);
