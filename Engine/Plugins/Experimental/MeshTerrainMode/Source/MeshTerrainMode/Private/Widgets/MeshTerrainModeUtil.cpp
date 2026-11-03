@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MeshTerrainModeUtil.h"
+#include "Widgets/MeshTerrainModeUtil.h"
 
 #include "MeshVertexSculptTool.h"
 #include "MeshTerrainModeStyle.h"

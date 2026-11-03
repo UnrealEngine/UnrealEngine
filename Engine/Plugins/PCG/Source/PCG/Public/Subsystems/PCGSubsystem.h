@@ -224,6 +224,12 @@ public:
 	 *  Defer variant for events that may fire many times in quick succession (e.g. viewport resize). */
 	PCG_API void DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None, ERuntimeGenRefreshReason Reason = ERuntimeGenRefreshReason::UserRequested);
 
+	/** Pause the runtime gen scheduler, preventing new generation and ticking only to allow cleanup. Returns true if the pause was successful. */
+	PCG_API bool PauseRuntimeGeneration();
+
+	/** Release a pause request taken by a successful PauseRuntimeGeneration(). Runtime generation resumes after the final request is released. */
+	PCG_API void ResumeRuntimeGeneration();
+
 #if WITH_EDITOR
 	/** Refresh all components selected by the filter (runtime generated or otherwise). */
 	PCG_API void RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType = EPCGChangeType::None);

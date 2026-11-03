@@ -1121,6 +1121,25 @@ void UPCGSubsystem::DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType, E
 	DirtyRuntimeGenReason |= Reason;
 }
 
+bool UPCGSubsystem::PauseRuntimeGeneration()
+{
+	if (!RuntimeGenScheduler)
+	{
+		return false;
+	}
+
+	RuntimeGenScheduler->PauseGeneration();
+	return true;
+}
+
+void UPCGSubsystem::ResumeRuntimeGeneration()
+{
+	if (RuntimeGenScheduler)
+	{
+		RuntimeGenScheduler->ResumeGeneration();
+	}
+}
+
 #if WITH_EDITOR
 void UPCGSubsystem::RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType)
 {
