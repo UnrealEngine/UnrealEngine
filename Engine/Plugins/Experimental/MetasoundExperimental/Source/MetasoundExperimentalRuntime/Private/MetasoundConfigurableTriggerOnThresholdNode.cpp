@@ -64,7 +64,8 @@ namespace Metasound::Experimental
 		{
 			using ThresholdType = typename TThresholdType<ValueType>::Type;
 
-			constexpr ThresholdType DefaultThreshold = std::is_same_v<ThresholdType, int32> ? static_cast<ThresholdType>(1) : static_cast<ThresholdType>(0.85f);
+			// A float literal for every type, as UE.TriggerOnThreshold declared it.
+			constexpr float DefaultThreshold = std::is_same_v<ThresholdType, int32> ? 1.f : 0.85f;
 
 			// An audio input cannot take a default.
 			auto CreateValueVertex = []()
@@ -79,11 +80,24 @@ namespace Metasound::Experimental
 				}
 			};
 
+			// UE.TriggerOnThreshold's audio pairing declared no default, leaving the enum's own.
+			auto CreateTypeVertex = []()
+			{
+				if constexpr (std::is_same_v<ValueType, FAudioBuffer>)
+				{
+					return TInputDataVertex<FEnumBufferTriggerType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerType));
+				}
+				else
+				{
+					return TInputDataVertex<FEnumBufferTriggerType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerType), static_cast<int32>(EBufferTriggerType::RisingEdge));
+				}
+			};
+
 			return FVertexInterface(
 				FInputVertexInterface(
 					CreateValueVertex(),
 					TInputDataVertex<ThresholdType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputThreshold), DefaultThreshold),
-					TInputDataVertex<FEnumBufferTriggerType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerType), static_cast<int32>(EBufferTriggerType::RisingEdge))
+					CreateTypeVertex()
 				),
 				FOutputVertexInterface(
 					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputTrigger))

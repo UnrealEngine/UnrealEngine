@@ -1190,6 +1190,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (const FMetasoundFrontendClassInterface* InterfaceOverridePtr = InterfaceOverride.GetPtr())
 				{
 					VertexInterface = GraphBuilderPrivate::CreateVertexInterfaceFromClassInterface(*InterfaceOverridePtr);
+
+					// The conversion is structural only, so carry over each input's default as the graph builder does.
+					for (const FMetasoundFrontendClassInput& ClassInput : InterfaceOverridePtr->Inputs)
+					{
+						const FMetasoundFrontendLiteral* Default = ClassInput.FindConstDefault(Metasound::Frontend::DefaultPageID);
+						FInputDataVertex* InputVertex = VertexInterface.GetInputInterface().Find(ClassInput.Name);
+						if (Default && Default->IsValid() && InputVertex)
+						{
+							InputVertex->SetDefaultLiteral(Default->ToLiteral(ClassInput.TypeName));
+						}
+					}
 				}
 				else
 				{
