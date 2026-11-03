@@ -632,18 +632,9 @@ void Attributes::MirrorAttributes(FStackAttributeContainer& CustomAttributes, co
 
 ECustomAttributeBlendType Attributes::GetAttributeBlendType(const FName& InName)
 {
-#if WITH_EDITOR
-	// Settings are editable in the editor, so always query live
 	const UAnimationSettings* Settings = UAnimationSettings::Get();
 	const ECustomAttributeBlendType* ModePtr = Settings->AttributeBlendModes.Find(InName);
 	return ModePtr ? *ModePtr : Settings->DefaultAttributeBlendMode;
-#else
-	// Blend modes are fixed once settings load outside the editor; snapshot on first use (later hotfixes to the mode map will not apply)
-	static const TMap<FName, ECustomAttributeBlendType> CachedModes = UAnimationSettings::Get()->AttributeBlendModes;
-	static const ECustomAttributeBlendType CachedDefaultMode = UAnimationSettings::Get()->DefaultAttributeBlendMode;
-	const ECustomAttributeBlendType* ModePtr = CachedModes.Find(InName);
-	return ModePtr ? *ModePtr : CachedDefaultMode;
-#endif
 }
 
 ECustomAttributeBlendType Attributes::GetAttributeBlendType(const FAttributeId& Info)
