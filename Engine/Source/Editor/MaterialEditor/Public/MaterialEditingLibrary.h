@@ -430,9 +430,23 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<UMaterialExpression*> GetInputsForMaterialFunctionExpression(UMaterialFunction* MaterialFunction, UMaterialExpression* MaterialExpression);
 
-	/** Get the output name of input node connected to MaterialExpression from an active material editor */
+	/**
+	 * Get the name of the InputNode output wired into MaterialExpression. If InputNode feeds several input pins of
+	 * MaterialExpression, this reports the first of them only; GetInputNodeOutputNamesForMaterialExpression reports every pin.
+	 * Returns false if InputNode feeds no input pin of MaterialExpression.
+	 */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API bool GetInputNodeOutputNameForMaterialExpression(UMaterialExpression* MaterialExpression, UMaterialExpression* InputNode, FString& OutputName);
+
+	/**
+	 * Returns, for each input pin of MaterialExpression, the name of the source output wired into it, in the order of
+	 * GetMaterialExpressionInputNames and GetInputsForMaterialExpression. Each name is one GetMaterialExpressionOutputNames
+	 * lists for the source. An unwired pin gives "", and so does a pin wired to an output that has no name, such as a
+	 * Constant's only output; GetInputsForMaterialExpression tells the two apart. Works for nodes in a Material or a
+	 * MaterialFunction.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API TArray<FString> GetInputNodeOutputNamesForMaterialExpression(UMaterialExpression* MaterialExpression);
 
 	/** Get the position of the MaterialExpression node. */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
