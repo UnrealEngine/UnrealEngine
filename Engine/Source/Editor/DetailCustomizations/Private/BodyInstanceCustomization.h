@@ -13,12 +13,14 @@
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "IPropertyTypeCustomization.h"
+#include "Input/Reply.h"
 #include "Internationalization/Text.h"
 #include "Layout/Visibility.h"
 #include "Misc/Optional.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "Serialization/Archive.h"
 #include "Styling/SlateTypes.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
@@ -180,6 +182,14 @@ private:
 	TOptional<float> OnGetBodyMaxAngularVelocity() const;
 
 	bool IsMaxAngularVelocityReadOnly() const;
+	FReply OnSuggestMaxAngularVelocityClicked();
+	FText GetSuggestMaxAngularVelocityToolTip() const;
+	bool IsMaxAngularVelocityEditable() const;
+	ECheckBoxState GetOverrideMaxAngularVelocityState() const;
+	void OnOverrideMaxAngularVelocityChanged(ECheckBoxState NewState);
+	void SetOverrideMaxAngularVelocity(bool bNewValue, TFunctionRef<bool(int32 ObjectIndex)> ShouldChangeObject);
+	bool IsMaxAngularVelocityResetVisible(TSharedPtr<IPropertyHandle> PropertyHandle) const;
+	void ResetMaxAngularVelocity(TSharedPtr<IPropertyHandle> PropertyHandle);
 	EVisibility IsDOFMode(EDOFMode::Type Mode) const;
 
 private:
@@ -200,6 +210,8 @@ private:
 	bool bDisplayMaxAngularVelocity;
 
 	TSharedPtr<IPropertyHandle> MassInKgOverrideHandle;
+	TSharedPtr<IPropertyHandle> BodyInstanceStructHandle;
+	TSharedPtr<IPropertyHandle> MaxAngularVelocityHandle;
 	TSharedPtr<IPropertyHandle> DOFModeProperty;
 	TArray<TWeakObjectPtr<UObject>> ObjectsCustomized;
 };

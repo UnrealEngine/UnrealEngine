@@ -15,6 +15,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Framework/Text/TextLayout.h"
 #include "Framework/Views/TableViewTypeTraits.h"
 #include "IDetailChildrenBuilder.h"
@@ -29,6 +30,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
 #include "ObjectEditorUtils.h"
+#include "Physics/BodyAngularVelocityLimit.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "PropertyEditorModule.h"
@@ -43,9 +45,11 @@
 #include "UObject/ReflectedTypeAccessors.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
@@ -1631,38 +1635,309 @@ void FBodyInstanceCustomizationHelper::AddMassInKg(IDetailCategoryBuilder& Physi
 	}
 }
 
+namespace
+{
+	// A point on the body may move this fraction of its thinnest shape in one step. Half would be the most that keeps
+	// a point short of the far surface; 0.4 keeps a margin under that
+	constexpr float SuggestedMaxAngularVelocityExtentFraction = 0.4f;
+
+	// The editor builds its solver from these settings. Without async physics the step is the frame time, so the
+	// largest step the project allows is the conservative choice. A project that caps nothing has no largest step;
+	// 30 Hz stands in and the tooltip says so
+	float GetPhysicsStepSecondsForSuggestion()
+	{
+		const UPhysicsSettings* Settings = UPhysicsSettings::Get();
+		float Step = Settings->AsyncFixedTimeStepSize;
+		if (!Settings->bTickPhysicsAsync)
+		{
+			Step = Settings->bSubstepping ? Settings->MaxSubstepDeltaTime : Settings->MaxPhysicsDeltaTime;
+		}
+		return (Step > UE_SMALL_NUMBER) ? Step : (1.0f / 30.0f);
+	}
+
+	// A registered component carries its composed scale. A template is not registered, so the relative scales of its
+	// attach parents are composed by hand. A component added in a Blueprint has no attach parent on its template, so
+	// scale inherited there is missing until the actor is placed
+	FVector GetComponentScaleForSuggestion(const UPrimitiveComponent& Component)
+	{
+		if (Component.IsRegistered())
+		{
+			return Component.GetComponentTransform().GetScale3D();
+		}
+
+		FVector Scale = Component.GetRelativeScale3D();
+		for (const USceneComponent* Child = &Component; !Child->IsUsingAbsoluteScale() && Child->GetAttachParent() != nullptr; Child = Child->GetAttachParent())
+		{
+			Scale *= Child->GetAttachParent()->GetRelativeScale3D();
+		}
+		return Scale;
+	}
+
+	// Degrees per second for the body setup behind a customized object; 0 when it has no shapes with physics
+	// collision. A skeletal mesh component's body instance does not reach its physics asset bodies; those are set per
+	// body in the Physics Asset editor through the same button
+	float SuggestMaxAngularVelocityDegrees(UObject* Object, float Dt)
+	{
+		if (Object == nullptr || Object->IsA<USkeletalMeshComponent>())
+		{
+			return 0.0f;
+		}
+
+		const UBodySetup* BodySetup = nullptr;
+		FVector Scale3D = FVector::OneVector;
+		if (UPrimitiveComponent* Component = Cast<UPrimitiveComponent>(Object))
+		{
+			BodySetup = Component->GetBodySetup();
+			Scale3D = GetComponentScaleForSuggestion(*Component);
+		}
+		else
+		{
+			BodySetup = Cast<UBodySetup>(Object);
+		}
+
+		if (BodySetup == nullptr)
+		{
+			return 0.0f;
+		}
+
+		return FMath::RadiansToDegrees(UE::Physics::EstimateSafeMaxAngularVelocityInRadians(BodySetup->AggGeom, Scale3D, Dt, SuggestedMaxAngularVelocityExtentFraction));
+	}
+
+}
+
+// The field's own handle reports read-only while the override is off, so the struct's state is the one to follow
+bool FBodyInstanceCustomizationHelper::IsMaxAngularVelocityEditable() const
+{
+	return BodyInstanceStructHandle.IsValid() && !BodyInstanceStructHandle->IsEditConst();
+}
+
+ECheckBoxState FBodyInstanceCustomizationHelper::GetOverrideMaxAngularVelocityState() const
+{
+	TArray<const void*> RawData;
+	BodyInstanceStructHandle->AccessRawData(RawData);
+	bool bAnyOn = false;
+	bool bAnyOff = false;
+	for (const void* Data : RawData)
+	{
+		if (const FBodyInstance* BodyInstance = static_cast<const FBodyInstance*>(Data))
+		{
+			if (BodyInstance->bOverrideMaxAngularVelocity)
+			{
+				bAnyOn = true;
+			}
+			else
+			{
+				bAnyOff = true;
+			}
+		}
+	}
+
+	if (bAnyOn && bAnyOff)
+	{
+		return ECheckBoxState::Undetermined;
+	}
+	return bAnyOn ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+// bOverrideMaxAngularVelocity is an inline edit condition toggle, which the property tree hides, so it has no handle
+// of its own. It is written the way the engine toggle writes it: on the struct behind each object, inside the field's
+// own change notifications, with instances of a template following while they still hold the template's old value
+void FBodyInstanceCustomizationHelper::SetOverrideMaxAngularVelocity(bool bNewValue, TFunctionRef<bool(int32 ObjectIndex)> ShouldChangeObject)
+{
+	TArray<UObject*> Objects;
+	BodyInstanceStructHandle->GetOuterObjects(Objects);
+	TArray<void*> RawData;
+	BodyInstanceStructHandle->AccessRawData(RawData);
+	if (RawData.Num() != Objects.Num())
+	{
+		return;
+	}
+
+	// Instances are reached through the struct's offset in the class, which only a direct class member has
+	const FStructProperty* StructProperty = CastField<FStructProperty>(BodyInstanceStructHandle->GetProperty());
+	const bool bCanReachInstances = StructProperty != nullptr && StructProperty->GetOwner<UClass>() != nullptr;
+
+	MaxAngularVelocityHandle->NotifyPreChange();
+	for (int32 Index = 0; Index < Objects.Num(); ++Index)
+	{
+		FBodyInstance* BodyInstance = static_cast<FBodyInstance*>(RawData[Index]);
+		if (BodyInstance == nullptr || (BodyInstance->bOverrideMaxAngularVelocity != 0) == bNewValue || !ShouldChangeObject(Index))
+		{
+			continue;
+		}
+
+		if (bCanReachInstances && Objects[Index] != nullptr && Objects[Index]->IsTemplate())
+		{
+			TArray<UObject*> Instances;
+			Objects[Index]->GetArchetypeInstances(Instances);
+			for (UObject* Instance : Instances)
+			{
+				FBodyInstance* InstanceBody = StructProperty->ContainerPtrToValuePtr<FBodyInstance>(Instance);
+				if ((InstanceBody->bOverrideMaxAngularVelocity != 0) != bNewValue)
+				{
+					Instance->Modify();
+					InstanceBody->bOverrideMaxAngularVelocity = bNewValue;
+				}
+			}
+		}
+		BodyInstance->bOverrideMaxAngularVelocity = bNewValue;
+	}
+	MaxAngularVelocityHandle->NotifyPostChange(EPropertyChangeType::ToggleEditable);
+	MaxAngularVelocityHandle->NotifyFinishedChangingProperties();
+}
+
+void FBodyInstanceCustomizationHelper::OnOverrideMaxAngularVelocityChanged(ECheckBoxState NewState)
+{
+	const FScopedTransaction Transaction(LOCTEXT("ToggleOverrideMaxAngularVelocity", "Override Max Angular Velocity"));
+	SetOverrideMaxAngularVelocity(NewState == ECheckBoxState::Checked, [](int32) { return true; });
+}
+
+bool FBodyInstanceCustomizationHelper::IsMaxAngularVelocityResetVisible(TSharedPtr<IPropertyHandle> PropertyHandle) const
+{
+	return MaxAngularVelocityHandle.IsValid() && MaxAngularVelocityHandle->DiffersFromDefault();
+}
+
+void FBodyInstanceCustomizationHelper::ResetMaxAngularVelocity(TSharedPtr<IPropertyHandle> PropertyHandle)
+{
+	if (MaxAngularVelocityHandle.IsValid())
+	{
+		MaxAngularVelocityHandle->ResetToDefault();
+	}
+}
+
+FReply FBodyInstanceCustomizationHelper::OnSuggestMaxAngularVelocityClicked()
+{
+	if (!MaxAngularVelocityHandle.IsValid() || !BodyInstanceStructHandle.IsValid())
+	{
+		return FReply::Handled();
+	}
+
+	TArray<UObject*> Objects;
+	MaxAngularVelocityHandle->GetOuterObjects(Objects);
+	TArray<FString> Values;
+	if (MaxAngularVelocityHandle->GetPerObjectValues(Values) != FPropertyAccess::Success || Values.Num() != Objects.Num())
+	{
+		return FReply::Handled();
+	}
+
+	const float Dt = GetPhysicsStepSecondsForSuggestion();
+	TArray<bool> bHasEstimate;
+	bHasEstimate.Init(false, Objects.Num());
+	bool bAnyEstimate = false;
+	for (int32 Index = 0; Index < Objects.Num(); ++Index)
+	{
+		// Whole degrees, rounded down so the suggestion stays under the estimate; an estimate under one degree is
+		// written as it is, since zero would stop all rotation
+		const float RawDegrees = SuggestMaxAngularVelocityDegrees(Objects[Index], Dt);
+		const float Degrees = (RawDegrees >= 1.0f) ? FMath::FloorToFloat(RawDegrees) : RawDegrees;
+		if (Degrees > 0.0f)
+		{
+			// Same text format FPropertyHandleFloat::SetValue writes
+			Values[Index] = FString::Printf(TEXT("%f"), Degrees);
+			bHasEstimate[Index] = true;
+			bAnyEstimate = true;
+		}
+	}
+
+	if (!bAnyEstimate)
+	{
+		FNotificationInfo Info(LOCTEXT("SuggestMaxAngularVelocityNoEstimate", "No Max Angular Velocity suggestion: the selection has no collision shapes with physics, or is a lone sphere or a skeletal mesh component."));
+		Info.ExpireDuration = 5.0f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+		return FReply::Handled();
+	}
+
+	// The field is ignored unless the override is on, so both change in one undo step
+	const FScopedTransaction Transaction(LOCTEXT("SuggestMaxAngularVelocityTransaction", "Suggest Max Angular Velocity"));
+	SetOverrideMaxAngularVelocity(true, [&bHasEstimate](int32 ObjectIndex) { return bHasEstimate[ObjectIndex]; });
+	MaxAngularVelocityHandle->SetPerObjectValues(Values);
+
+	return FReply::Handled();
+}
+
+FText FBodyInstanceCustomizationHelper::GetSuggestMaxAngularVelocityToolTip() const
+{
+	return FText::Format(LOCTEXT("SuggestMaxAngularVelocityToolTip",
+		"Suggest Max Angular Velocity: fills the field with an estimate of a safe limit, the speed at which no point of the body would move more than {0} of its thinnest collision shape in one physics step. Staying under it reduces the chance that a fast spin carries the body through other geometry between collision checks.\n"
+		"Estimated from the collision shapes, the component scale (unit scale for a body setup; a Blueprint component that is not placed yet may miss scale inherited from its parents) and the physics step in the project settings (a 30 Hz step is assumed when the project does not cap it). Turns on Override Max Angular Velocity.\n"
+		"Treat the value as a starting point and adjust it: raise it if the body tumbles too slowly, lower it if it still passes through thin geometry. Skeletal mesh components are skipped; set their bodies in the Physics Asset editor."),
+		FText::AsPercent(SuggestedMaxAngularVelocityExtentFraction));
+}
+
 void FBodyInstanceCustomizationHelper::AddMaxAngularVelocity(IDetailCategoryBuilder& PhysicsCategory, TSharedRef<IPropertyHandle> BodyInstanceHandler)
 {
-	TSharedRef<IPropertyHandle> MaxAngularVelocityHandle = BodyInstanceHandler->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBodyInstance, MaxAngularVelocity)).ToSharedRef();
-	
-	PhysicsCategory.AddProperty(MaxAngularVelocityHandle).CustomWidget()
+	BodyInstanceStructHandle = BodyInstanceHandler;
+	MaxAngularVelocityHandle = BodyInstanceHandler->GetChildHandle(GET_MEMBER_NAME_CHECKED(FBodyInstance, MaxAngularVelocity));
+	MaxAngularVelocityHandle->MarkHiddenByCustomization();
+
+	// A property row disables everything but its edit condition toggle while the override is off, which would also
+	// disable the Suggest button. This custom row carries its own override toggle instead.
+	const FProperty* OverrideProperty = FBodyInstance::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBodyInstance, bOverrideMaxAngularVelocity));
+	PhysicsCategory.AddCustomRow(MaxAngularVelocityHandle->GetPropertyDisplayName(), /*bForAdvanced=*/true)
+	.PropertyHandleList({ MaxAngularVelocityHandle })
+	.OverrideResetToDefault(FResetToDefaultOverride::Create(
+		FIsResetToDefaultVisible::CreateSP(this, &FBodyInstanceCustomizationHelper::IsMaxAngularVelocityResetVisible),
+		FResetToDefaultHandler::CreateSP(this, &FBodyInstanceCustomizationHelper::ResetMaxAngularVelocity)))
 	.NameContent()
 	[
-		MaxAngularVelocityHandle->CreatePropertyNameWidget()
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+		[
+			SNew(SCheckBox)
+			.IsEnabled(this, &FBodyInstanceCustomizationHelper::IsMaxAngularVelocityEditable)
+			.IsChecked(this, &FBodyInstanceCustomizationHelper::GetOverrideMaxAngularVelocityState)
+			.OnCheckStateChanged(this, &FBodyInstanceCustomizationHelper::OnOverrideMaxAngularVelocityChanged)
+			.ToolTipText(OverrideProperty ? OverrideProperty->GetToolTipText() : FText::GetEmpty())
+		]
+		+ SHorizontalBox::Slot()
+		.VAlign(VAlign_Center)
+		[
+			MaxAngularVelocityHandle->CreatePropertyNameWidget()
+		]
 	]
 	.ValueContent()
 	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.VAlign(VAlign_Center)
-		[
-			SNew(SNumericEntryBox<float>)
-			.IsEnabled(false)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.Value(this, &FBodyInstanceCustomizationHelper::OnGetBodyMaxAngularVelocity)
-			.Visibility(this, &FBodyInstanceCustomizationHelper::IsMaxAngularVelocityVisible, false)
-		]
-
-		+ SVerticalBox::Slot()
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SVerticalBox)
-			.Visibility(this, &FBodyInstanceCustomizationHelper::IsMaxAngularVelocityVisible, true)
 			+ SVerticalBox::Slot()
-			.AutoHeight()
+			.VAlign(VAlign_Center)
 			[
-				MaxAngularVelocityHandle->CreatePropertyValueWidget()
+				SNew(SNumericEntryBox<float>)
+				.IsEnabled(false)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Value(this, &FBodyInstanceCustomizationHelper::OnGetBodyMaxAngularVelocity)
+				.Visibility(this, &FBodyInstanceCustomizationHelper::IsMaxAngularVelocityVisible, false)
 			]
+
+			+ SVerticalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				.Visibility(this, &FBodyInstanceCustomizationHelper::IsMaxAngularVelocityVisible, true)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MaxAngularVelocityHandle->CreatePropertyValueWidget()
+				]
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+		[
+			SNew(SButton)
+			.IsEnabled(this, &FBodyInstanceCustomizationHelper::IsMaxAngularVelocityEditable)
+			.Text(LOCTEXT("SuggestMaxAngularVelocity", "Suggest"))
+			.ToolTipText(this, &FBodyInstanceCustomizationHelper::GetSuggestMaxAngularVelocityToolTip)
+			.OnClicked(this, &FBodyInstanceCustomizationHelper::OnSuggestMaxAngularVelocityClicked)
 		]
 	];
 }
