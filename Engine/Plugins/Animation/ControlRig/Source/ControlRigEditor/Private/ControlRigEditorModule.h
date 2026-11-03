@@ -27,6 +27,7 @@ class FControlRigAssetReferencePinFactory;
 class FPropertySection;
 class FPropertyEditorModule;
 class IControlRigEditorAssetInterface;
+struct FControlRigAssetStrongReference;
 
 class FControlRigEditorModule : public IControlRigEditorModule
 {
@@ -56,7 +57,9 @@ public:
 	void ToggleIsDrivenByLevelSequence(UAnimSequence* AnimSequence)const;
 	bool IsDrivenByLevelSequence(UAnimSequence* AnimSequence)const;
 	void EditWithFKControlRig(UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh, USkeleton* InSkeleton);
+	UE_DEPRECATED(5.9, "Use the BakeToControlRig overload that takes an FControlRigAssetStrongReference instead.")
 	CONTROLRIGEDITOR_API void BakeToControlRig(UClass* InClass,UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh,USkeleton* InSkeleton);
+	CONTROLRIGEDITOR_API void BakeToControlRig(const FControlRigAssetStrongReference& InAssetReference, UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh, USkeleton* InSkeleton);
 	static void OpenLevelSequence(UAnimSequence* AnimSequence);
 	static void UnLinkLevelSequence(UAnimSequence* AnimSequence);
 	static void ModifyLevelSequenceLinkSettings(UAnimSequence* AnimSequence);

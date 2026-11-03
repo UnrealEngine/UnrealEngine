@@ -28,8 +28,11 @@ class UModularRigController : public UObject
 	FModularRigModifiedEvent ModifiedEvent;
 	bool bSuspendNotifications;
 
+	UE_DEPRECATED(5.9, "Use AddModuleFromAssetReference instead.")
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules", meta=(DeprecatedFunction, DeprecationMessage="Use AddModuleFromAssetReference"))
 	UE_API FName AddModule(const FName& InModuleName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, bool bSetupUndo = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
 	UE_API FName AddModuleFromAssetReference(const FName& InModuleName, FControlRigAssetStrongReference InHandle, const FName& InParentModuleName, bool bSetupUndo = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Modules")
@@ -95,11 +98,13 @@ class UModularRigController : public UObject
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
 	UE_API FName MirrorModule(const FName& InModuleName, const FRigVMMirrorSettings& InSettings, bool bSetupUndo = true);
 
+	UE_DEPRECATED(5.9, "Use SwapModuleSource instead.")
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules", meta=(DeprecatedFunction, DeprecationMessage="Use SwapModuleSource"))
 	UE_API bool SwapModuleClass(const FName& InModuleName, TSubclassOf<UControlRig> InNewClass, bool bSetupUndo = true);
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
 	UE_API bool SwapModuleSource(const FName& InModuleName, FControlRigAssetStrongReference InNewSource, bool bSetupUndo = true);
 
+	UE_DEPRECATED(5.9, "Use SwapModulesWithSource instead.")
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules", meta=(DeprecatedFunction, DeprecationMessage="Use SwapModulesWithSource"))
 	UE_API bool SwapModulesOfClass(TSubclassOf<UControlRig> InOldClass, TSubclassOf<UControlRig> InNewClass, bool bSetupUndo = true);
 	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")

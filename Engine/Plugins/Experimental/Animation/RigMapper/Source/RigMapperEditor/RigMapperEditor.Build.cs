@@ -13,7 +13,8 @@ public class RigMapperEditor : ModuleRules
 				"UnrealEd",
 				"GraphEditor",
 				"Engine",
-				"RigMapper"
+				"RigMapper",
+				"ControlRig"
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -23,7 +24,6 @@ public class RigMapperEditor : ModuleRules
 				"CoreUObject",
 				"AnimGraph",
 				"BlueprintGraph",
-				"ControlRig",
 				"ControlRigDeveloper",
 				"LevelSequence",
 				"MovieScene",

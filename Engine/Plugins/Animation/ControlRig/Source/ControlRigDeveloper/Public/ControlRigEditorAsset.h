@@ -228,7 +228,7 @@ public:
 
 	virtual void SetupPinRedirectorsForBackwardsCompatibility();
 
-	static TArray<FControlRigAssetInterfacePtr> GetCurrentlyOpenRigAssets();
+	UE_API static TArray<FControlRigAssetInterfacePtr> GetCurrentlyOpenRigAssets();
 
 #if WITH_EDITORONLY_DATA
 	virtual TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() = 0;

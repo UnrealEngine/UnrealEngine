@@ -90,19 +90,7 @@ namespace UE::ControlRigEditor
 
 	FName FModularRigHierarchyViewModel::AddModule(UClass* Class, const FName& InParentModuleName)
 	{
-		if (UModularRigController* Controller = GetModularRigController())
-		{
-			FString ClassName = Class->GetName();
-			ClassName.RemoveFromEnd(TEXT("_C"));
-
-			const FRigName Name = Controller->GetSafeNewName(FRigName(ClassName));
-
-			const FName NewModuleName = Controller->AddModule(Name, Class, InParentModuleName);
-
-			return NewModuleName;
-		}
-
-		return NAME_None;
+		return AddModule(FControlRigAssetStrongReference(Class), InParentModuleName);
 	}
 
 	FName FModularRigHierarchyViewModel::AddModule(const FControlRigAssetStrongReference& InSource, const FName& InParentModuleName)
