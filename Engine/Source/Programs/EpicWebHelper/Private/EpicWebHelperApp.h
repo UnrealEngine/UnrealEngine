@@ -38,6 +38,8 @@ private:
 
 	virtual void OnBrowserCreated(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefDictionaryValue> ExtraInfo) override;
 
+	virtual void OnBrowserDestroyed(CefRefPtr<CefBrowser> Browser) override;
+
 #if !PLATFORM_LINUX
 	virtual void OnFocusedNodeChanged(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefRefPtr<CefDOMNode> Node) override;
 #endif
