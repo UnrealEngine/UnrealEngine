@@ -54,7 +54,7 @@ FName UModularRigController::AddModule(const FName& InModuleName, TSubclassOf<UC
 #endif 
 
 	const FName SanitizedName = GetSafeNewName(InModuleName);
-	Model->Modules.Add(FRigModuleReference(SanitizedName, TSoftClassPtr<UControlRig>(InClass), InParentModuleName, Model));
+	Model->Modules.Add(FRigModuleReference(SanitizedName, InClass, InParentModuleName, Model));
 	FRigModuleReference* NewModule = &Model->Modules.Last();
 
 	Model->UpdateCachedChildren();
@@ -92,7 +92,7 @@ FName UModularRigController::AddModuleFromAssetReference(const FName& InModuleNa
 #endif 
 
     const FName SanitizedName = GetSafeNewName(InModuleName);
-    Model->Modules.Add(FRigModuleReference(SanitizedName, InHandle.Get(), InParentModuleName, Model));
+    Model->Modules.Add(FRigModuleReference(SanitizedName, InHandle, InParentModuleName, Model));
     FRigModuleReference* NewModule = &Model->Modules.Last();
 
     Model->UpdateCachedChildren();
@@ -132,7 +132,7 @@ TArray<FRigElementKey> UModularRigController::GetConnectorsForModule(FName InMod
 	const FString ModuleNameString = InModuleName.ToString();
 	if(const FRigModuleReference* Module = FindModule(InModuleName))
 	{
-		const TArray<FRigModuleConnector>& ExposedConnectors = Module->ControlRigAssetReference.LoadStrongReference().GetRigModuleSettings().ExposedConnectors;
+		const TArray<FRigModuleConnector>& ExposedConnectors = Module->GetModuleAsset().GetRigModuleSettings().ExposedConnectors;
 		for(const FRigModuleConnector& ExposedConnector : ExposedConnectors)
 		{
 			ConnectorsForModule.Emplace(FRigHierarchyModulePath(ModuleNameString, ExposedConnector.Name).GetPathFName(), ERigElementType::Connector);
@@ -168,7 +168,7 @@ bool UModularRigController::CanConnectConnectorToElements(const FRigElementKey& 
 		return false;
 	}
 	
-	const FControlRigAssetStrongReference ModuleAssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference ModuleAssetReference = Module->GetModuleAsset();
 	const FRigModuleConnector* ModuleConnector = ModuleAssetReference.GetRigModuleSettings().ExposedConnectors.FindByPredicate(
 		[&ConnectorModulePath](FRigModuleConnector& Connector)
 		{
@@ -566,14 +566,14 @@ bool UModularRigController::DisconnectConnector_Internal(FRigElementKey InConnec
 	}
 
 	const FName ConnectorName = ConnectorModulePath.GetElementFName();
-	const FRigModuleConnector* ModuleConnector = Module->ControlRigAssetReference.LoadStrongReference().GetRigModuleSettings().ExposedConnectors.FindByPredicate(
+	const FRigModuleConnector* ModuleConnector = Module->GetModuleAsset().GetRigModuleSettings().ExposedConnectors.FindByPredicate(
 		[ConnectorName](FRigModuleConnector& Connector)
 		{
 			return Connector.Name == ConnectorName;
 		});
 	if (!ModuleConnector)
 	{
-		UE_LOGF(LogControlRig, Error, "Could not find connector %ls in class %ls", *ConnectorName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Could not find connector %ls in class %ls", *ConnectorName.ToString(), *Module->GetModuleAsset().GetPathName());
 		return false;
 	}
 
@@ -951,13 +951,13 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 		return false;
 	}
 
-	if (!Module->ControlRigAssetReference.IsValid())
+	if (!Module->GetModuleAsset().IsValid())
 	{
 		UE_LOGF(LogControlRig, Error, "Class defined in module %ls is not valid", *InModuleName.ToString());
 		return false;
 	}
 
-	const FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference AssetReference = Module->GetModuleAsset();
 	const FControlRigOverrideValue OverrideValue(AssetReference.GetOverrideRootPath() + InVariableName.ToString(),
 		AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory(), InValue, Module->Name);
 	return SetConfigValueInModule(InModuleName, OverrideValue, bSetupUndo);
@@ -972,7 +972,7 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 		return false;
 	}
 
-	if (!Module->ControlRigAssetReference.IsValid())
+	if (!Module->GetModuleAsset().IsValid())
 	{
 		UE_LOGF(LogControlRig, Error, "Class defined in module %ls is not valid", *InModuleName.ToString());
 		return false;
@@ -990,7 +990,7 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 	// so for example you can't override Color.R if Color itself has been overridden already.
 	if(Module->ConfigOverrides.ContainsParentPathOf(InValue))
 	{
-		UE_LOGF(LogControlRig, Error, "Cannot set a config value for '%ls' for the module instance class %ls since there's a value on a parent already.", *Path, *Module->ControlRigAssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Cannot set a config value for '%ls' for the module instance class %ls since there's a value on a parent already.", *Path, *Module->GetModuleAsset().GetPathName());
 		return false;
 	}
 
@@ -999,14 +999,14 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 	// URigVMRuntimeAsset, and a blueprint variable can be inherited from a parent blueprint. A record
 	// still rooted on the module's property bag is accepted too: it is legacy data on its way to being
 	// re-rooted by FRigModuleReference::PatchModelsOnLoad, and dropping it here would lose it first.
-	const FControlRigAssetStrongReference ModuleAsset = Module->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference ModuleAsset= Module->GetModuleAsset();
 	const UStruct* OverrideOwnerStruct = ModuleAsset.GetOverrideOwnerStruct();
 	const UStruct* RootOwnerStruct = InValue.GetRootProperty()->GetOwnerStruct();
 	const bool bIsRootedOnAsset = OverrideOwnerStruct && RootOwnerStruct && OverrideOwnerStruct->IsChildOf(RootOwnerStruct);
 	const bool bIsRootedOnVariables = RootOwnerStruct && RootOwnerStruct == ModuleAsset.GetVariablesStruct();
 	if(!bIsRootedOnAsset && !bIsRootedOnVariables)
 	{
-		UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *Path, *Module->ControlRigAssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *Path, *Module->GetModuleAsset().GetPathName());
 		return false;
 	}
 
@@ -1062,7 +1062,7 @@ bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, 
 		return false;
 	}
 
-	if (!Module->ControlRigAssetReference.IsValid())
+	if (!Module->GetModuleAsset().IsValid())
 	{
 		UE_LOGF(LogControlRig, Error, "Class defined in module %ls is not valid", *InModuleName.ToString());
 		return false;
@@ -1074,7 +1074,7 @@ bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, 
 		return false;
 	}
 
-	const FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference AssetReference = Module->GetModuleAsset();
 	const FControlRigOverrideValue DefaultValue(InPath, AssetReference.GetOverrideOwnerStruct(), AssetReference.GetOverrideSubjectMemory());
 	if(!DefaultValue.IsValid())
 	{
@@ -1134,12 +1134,12 @@ TArray<FString> UModularRigController::GetPossibleBindings(const FName& InModule
 		return PossibleBindings;
 	}
 
-	if (!Module->ControlRigAssetReference.IsValid())
+	if (!Module->GetModuleAsset().IsValid())
 	{
 		return PossibleBindings;
 	}
 
-	const FProperty* TargetProperty = Module->ControlRigAssetReference.LoadStrongReference().FindVariablePropertyByName(InVariableName);
+	const FProperty* TargetProperty = Module->GetModuleAsset().FindVariablePropertyByName(InVariableName);
 	if (!TargetProperty)
 	{
 		return PossibleBindings;
@@ -1172,7 +1172,7 @@ TArray<FString> UModularRigController::GetPossibleBindings(const FName& InModule
 		const FName CurModuleName = InModule->Name;
 		if (InModuleName != CurModuleName)
 		{
-			FControlRigAssetStrongReference AssetReference = InModule->ControlRigAssetReference.LoadStrongReference();
+			const FControlRigAssetStrongReference AssetReference = InModule->GetModuleAsset();
 			if (AssetReference.IsValid())
 			{
 				TArray<FRigVMExternalVariable> Variables = AssetReference.GetExternalVariables();
@@ -1202,7 +1202,7 @@ bool UModularRigController::CanBindModuleVariable(const FName& InModuleName, con
 		return false;
 	}
 
-	FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference AssetReference = Module->GetModuleAsset();
 	if (!AssetReference.IsValid())
 	{
 		OutErrorMessage = FText::FromString(FString::Printf(TEXT("Class defined in module %s is not valid"), *InModuleName.ToString()));
@@ -1249,7 +1249,7 @@ bool UModularRigController::CanBindModuleVariable(const FName& InModuleName, con
 	const FProperty* SourceProperty = nullptr;
 	if (SourceModule)
 	{
-		SourceProperty = SourceModule->ControlRigAssetReference.LoadStrongReference().FindVariablePropertyByName(*SourceVariableName);
+		SourceProperty = SourceModule->GetModuleAsset().FindVariablePropertyByName(*SourceVariableName);
 	}
 	else
 	{
@@ -1286,7 +1286,7 @@ bool UModularRigController::BindModuleVariable(const FName& InModuleName, const 
 	}
 	
 	FRigModuleReference* Module = FindModule(InModuleName);
-	const FProperty* TargetProperty = Module->ControlRigAssetReference.LoadStrongReference().FindVariablePropertyByName(InVariableName);
+	const FProperty* TargetProperty = Module->GetModuleAsset().FindVariablePropertyByName(InVariableName);
 
 	FString SourceModuleName, SourceVariableName = InSourcePath;
 	(void)FRigHierarchyModulePath(InSourcePath).Split(&SourceModuleName, &SourceVariableName);
@@ -1827,7 +1827,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 	using namespace UE::ControlRig::Private;
 
 	FRigModuleReference* OriginalModule = FindModule(InModuleName);
-	if (!OriginalModule || !OriginalModule->ControlRigAssetReference.IsValid())
+	if (!OriginalModule || !OriginalModule->GetModuleAsset().IsValid())
 	{
 		return NAME_None;
 	}
@@ -1843,7 +1843,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 	const FRigElementKeyRedirector::FKeyMap OriginalConnectionMap = Model->Connections.GetModuleConnectionMap(InModuleName);
 	const FName OriginalModuleName = OriginalModule->Name;
 	const TMap<FName, FString> OriginalBindings = OriginalModule->Bindings;
-	const FControlRigAssetStrongReference OriginalSource = OriginalModule->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference OriginalSource = OriginalModule->GetModuleAsset();
 	const FName OriginalParentName = OriginalModule->ParentModuleName;
 	const FControlRigOverrideContainer OriginalConfigValues = OriginalModule->ConfigOverrides;
 
@@ -2009,7 +2009,7 @@ bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControl
 		return false;
 	}
 
-	if (Module->ControlRigAssetReference.Get() == InNewSource.Get())
+	if (Module->GetModuleAsset().Get() == InNewSource.Get())
 	{
 		// Nothing to do here
 		return true;
@@ -2034,7 +2034,7 @@ bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControl
 	}
 #endif
 
-	Module->ControlRigAssetReference = InNewSource.Get();
+	Module->SetModuleAsset(InNewSource);
 
 	// Remove invalid connectors/connections
 	{
@@ -2112,7 +2112,7 @@ bool UModularRigController::SwapModulesWithSource(FControlRigAssetStrongReferenc
 	
 	Model->ForEachModule([this, &InOldSource, &InNewSource, bSetupUndo](const FRigModuleReference* Module) -> bool
 	{
-		if (Module->ControlRigAssetReference.Get() == InOldSource.Get())
+		if (Module->GetModuleAsset().Get() == InOldSource.Get())
 		{
 			SwapModuleSource(Module->Name, InNewSource, bSetupUndo);
 		}
@@ -2221,11 +2221,11 @@ bool UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 	}
 
 	// avoid dead class pointers
-	const FControlRigAssetStrongReference ModuleSource = InModule->ControlRigAssetReference.LoadStrongReference();
+	const FControlRigAssetStrongReference ModuleSource = InModule->GetModuleAsset();
 	if(!ModuleSource.IsValid())
 	{
 		UE_LOGF(LogControlRig, Verbose, "Cannot refresh variables for module %ls: its source %ls is not loaded, so its overrides are still bound to whatever they referenced before.",
-			*InModule->Name.ToString(), *InModule->ControlRigAssetReference.GetPathName());
+			*InModule->Name.ToString(), *InModule->GetModuleAsset().GetPathName());
 		return false;
 	}
 
@@ -2314,7 +2314,7 @@ bool UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 			// Warning where someone can act on it, Display in a cook where nobody can. At Display
 			// everywhere - as this was - a swap could shed values without anything reading as a problem.
 			const FString Message = FString::Printf(TEXT("Dropping override '%ls' on module '%ls' of rig '%ls': it does not resolve against the module's current source %ls."),
-				*Override.GetPath(), *ModuleName.ToString(), *GetPathNameSafe(GetOuter()), *Module->ControlRigAssetReference.GetPathName());
+				*Override.GetPath(), *ModuleName.ToString(), *GetPathNameSafe(GetOuter()), *Module->GetModuleAsset().GetPathName());
 			if (IsRunningCookCommandlet())
 			{
 				UE_LOGF(LogControlRig, Display, "%ls", *Message);
@@ -2391,17 +2391,17 @@ FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModu
 				continue;
 			}
 			
-			const FControlRigAssetStrongReference AssetReference = Module->ControlRigAssetReference.LoadStrongReference();
+			const FControlRigAssetStrongReference AssetReference = Module->GetModuleAsset();
 			const UStruct* ControlRigClass = AssetReference.GetVariablesStruct();
 			if(!ControlRigClass)
 			{
-				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->GetModuleAsset().GetPathName());
 				return FString();
 			}
 
 			FModularRigModuleSettingsForClipboard& Settings = Content.Settings.Add(ModuleName);
 			
-			Settings.ModuleClass = Module->ControlRigAssetReference.ToSoftObjectPath();
+			Settings.ModuleClass = Module->GetModuleAsset().ToSoftObjectPath();
 
 			// store the overrides as configured by the user
 			for(const FControlRigOverrideValue& Override : Module->ConfigOverrides)
@@ -2509,15 +2509,14 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 				continue;
 			}
 
-			const FControlRigAssetSoftReference ControlRigSoftClass = Module->ControlRigAssetReference;
-			const FControlRigAssetStrongReference ControlRigClass = ControlRigSoftClass.LoadStrongReference();
+			const FControlRigAssetStrongReference ControlRigClass = Module->GetModuleAsset();
 			if(!ControlRigClass.IsValid())
 			{
-				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->GetModuleAsset().GetPathName());
 				return false;
 			}
 			
-			if(Module->ControlRigAssetReference.ToSoftObjectPath() != Content.Settings.FindChecked(ModuleName).ModuleClass)
+			if(Module->GetModuleAsset().ToSoftObjectPath() != Content.Settings.FindChecked(ModuleName).ModuleClass)
 			{
 				UE_LOGF(LogControlRig, Warning, "Classes for Module '%ls' don't match between the current rig and the clipboard content. Still attempting to apply settings.", *ModuleName.ToString());
 			}

@@ -293,7 +293,7 @@ void UModularRig::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 
 	ModularRigModel.ForEachModule([&OutDeps](const FRigModuleReference* Module) -> bool
 	{
-		OutDeps.AddUnique(Module->ControlRigAssetReference.Get());
+		OutDeps.AddUnique(Module->GetModuleAsset().Get());
 		return true;
 	});
 }
@@ -391,12 +391,12 @@ void UModularRig::UpdateModuleHierarchyFromCDO()
 		Model.ForEachModule([this, &Model](const FRigModuleReference* InModuleReference) -> bool
 		{
 			check(InModuleReference);
-			FControlRigAssetStrongReference AssetReference = InModuleReference->ControlRigAssetReference.Get();
-			if (IsInGameThread() && !AssetReference.IsValid())
-			{
-				AssetReference = InModuleReference->ControlRigAssetReference.LoadStrongReference(/*bForceLoad=*/true);
-			}
-			
+			// Only the game thread may load; elsewhere take what is already in memory
+			constexpr bool bForceLoad = true;
+			const FControlRigAssetStrongReference AssetReference = IsInGameThread()
+				? InModuleReference->GetModuleAsset(bForceLoad)
+				: FControlRigAssetStrongReference(InModuleReference->GetModuleAssetPath().ResolveObject());
+
 			if (AssetReference.IsValid())
 			{
 				(void)AddModuleInstance(
