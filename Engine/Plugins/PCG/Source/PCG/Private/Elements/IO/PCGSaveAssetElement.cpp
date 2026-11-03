@@ -65,6 +65,12 @@ FPCGElementPtr UPCGSaveDataAssetSettings::CreateElement() const
 
 bool FPCGSaveDataAssetElement::ExecuteInternal(FPCGContext* Context) const
 {
+	check(Context);
+	return static_cast<FPCGAssetExportContext*>(Context)->ExecuteExport(&ExecuteExportInternal);
+}
+
+bool FPCGSaveDataAssetElement::ExecuteExportInternal(FPCGContext* Context)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSaveDataAssetElement::Execute);
 	check(Context);
 	const UPCGSaveDataAssetSettings* Settings = Context->GetInputSettings<UPCGSaveDataAssetSettings>();

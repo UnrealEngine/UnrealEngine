@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGAssetExporter.h"
+#include "PCGAssetExporterUtils.h"
 #include "PCGContext.h"
 #include "PCGSettings.h"
 #include "PixelFormat.h"
@@ -41,7 +42,7 @@ public:
 	FPCGAssetExporterParameters ExporterParams;
 };
 
-struct FPCGSaveTextureToAssetContext : public FPCGContext
+struct FPCGSaveTextureToAssetContext : public FPCGAssetExportContext
 {
 public:
 	virtual ~FPCGSaveTextureToAssetContext();
@@ -72,5 +73,6 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 
-	bool ReadbackInputTexture(FPCGSaveTextureToAssetContext* InContext) const;
+	static bool ExecuteExportInternal(FPCGContext* InContext);
+	static bool ReadbackInputTexture(FPCGSaveTextureToAssetContext* InContext);
 };
