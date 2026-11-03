@@ -729,7 +729,7 @@ void FSkeletalMeshEditingCacheSelector::GetSelectionFrame(
 // ============================================================================
 
 void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& SelectionEditor,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut)
@@ -765,7 +765,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast(
 		FGeometrySelectionEditor TempEditor;
 		TempEditor.Initialize(&TempSelection, true);
 
-		FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.WorldRay);
+		FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.DeviceRay.WorldRay);
 		FGeometrySelectionUpdateResult TempResult;
 		UpdateGroupSelectionViaRaycast(
 			GetColliderMesh(), FBaseDynamicMeshSelector::GetGroupTopology(), &TempEditor,
@@ -788,7 +788,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast(
 }
 
 void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_MeshTopology(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& SelectionEditor,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut)
@@ -806,7 +806,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_MeshTopology(
 	FGeometrySelectionEditor TempEditor;
 	TempEditor.Initialize(&TempSelection, false);
 
-	FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.WorldRay);
+	FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.DeviceRay.WorldRay);
 	FGeometrySelectionUpdateResult TempResult;
 	UpdateTriangleSelectionViaRaycast(GetColliderMesh(), &TempEditor, LocalRay, UpdateConfig, TempResult);
 
@@ -858,7 +858,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_MeshTopology(
 }
 
 void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_GroupEdges(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& SelectionEditor,
 	const FGeometrySelectionUpdateConfig& UpdateConfig,
 	FGeometrySelectionUpdateResult& ResultOut)
@@ -895,7 +895,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_GroupEdges(
 }
 
 void FSkeletalMeshEditingCacheSelector::GetSelectionPreviewForRaycast(
-	const FWorldRayQueryInfo& RayInfo,
+	const FInputDeviceRayQueryInfo& RayInfo,
 	FGeometrySelectionEditor& PreviewEditor)
 {
 	if (IsLockable() && IsLocked())

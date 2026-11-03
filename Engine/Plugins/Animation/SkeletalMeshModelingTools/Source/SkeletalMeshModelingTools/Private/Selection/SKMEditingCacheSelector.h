@@ -124,13 +124,13 @@ public:
 	// --- Raycast overrides (hit preview mesh, emit editing-mesh IDs) ---
 
 	UE_API virtual void UpdateSelectionViaRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
 	UE_API virtual void GetSelectionPreviewForRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor) override;
 
 	UE_API virtual void UpdateSelectionViaShape(
@@ -148,13 +148,13 @@ protected:
 	// --- Raycast sub-method overrides ---
 
 	UE_API virtual void UpdateSelectionViaRaycast_MeshTopology(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
 	UE_API virtual void UpdateSelectionViaRaycast_GroupEdges(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
