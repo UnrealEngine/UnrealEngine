@@ -73,7 +73,7 @@ namespace UE::AIAssistant
 	const FString FConfig::DefaultFilename("AIAssistant.json");
 
 	const FString FConfig::DefaultMainUrl(
-		TEXT("https://dev.epicgames.com/community/assistant/embedded"));
+		TEXT("https://dev.epicgames.com/embed-view/assistant/"));
 
 	const float FConfig::DefaultLoadTimeoutInSeconds = 10.0f;
 
@@ -190,4 +190,4 @@ namespace UE::AIAssistant
 #endif
 		return Config;
 	}
-}
+}

@@ -90,7 +90,7 @@ namespace UE
 				return ParentWindow;
 			}
 
-			TArray<UStatusBarSubsystem::FTabIdAndButtonLabel> CreatePanelDrawerSummonsData(const TSharedRef<SDockTab>& InParentDockTab, UStatusBarSubsystem::FRegisterPanelDrawerSummonDelegate& InPanelDrawerSummonsDelegate)
+			TArray<UStatusBarSubsystem::FPanelDrawerSummonButton> CreatePanelDrawerSummonsData(const TSharedRef<SDockTab>& InParentDockTab, UStatusBarSubsystem::FRegisterPanelDrawerSummonDelegate& InPanelDrawerSummonsDelegate, UStatusBarSubsystem::FRegisterPanelDrawerSummonButtonsDelegate& InPanelDrawerSummonButtonsDelegate)
 			{
 				// Not great but that will do it as quick toggle to turn off the feature in 5.7 if needed
 				if (TConsoleVariableData<bool>* EnablePanelDrawer = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("EnablePanelDrawer")))
@@ -101,8 +101,21 @@ namespace UE
 					}
 				}
 
-				TArray<UStatusBarSubsystem::FTabIdAndButtonLabel> PanelDrawerSummons;
-				InPanelDrawerSummonsDelegate.Broadcast(PanelDrawerSummons, InParentDockTab);
+				// Label-only registrations come first, as RegisterPanelDrawerSummon documents.
+				TArray<UStatusBarSubsystem::FTabIdAndButtonLabel> TabIdsAndLabels;
+				InPanelDrawerSummonsDelegate.Broadcast(TabIdsAndLabels, InParentDockTab);
+
+				TArray<UStatusBarSubsystem::FPanelDrawerSummonButton> PanelDrawerSummons;
+				PanelDrawerSummons.Reserve(TabIdsAndLabels.Num());
+				for (UStatusBarSubsystem::FTabIdAndButtonLabel& TabIdAndLabel : TabIdsAndLabels)
+				{
+					UStatusBarSubsystem::FPanelDrawerSummonButton& SummonButton =
+						PanelDrawerSummons.AddDefaulted_GetRef();
+					SummonButton.TabId = TabIdAndLabel.Key;
+					SummonButton.Label = MoveTemp(TabIdAndLabel.Value);
+				}
+
+				InPanelDrawerSummonButtonsDelegate.Broadcast(PanelDrawerSummons, InParentDockTab);
 				return PanelDrawerSummons;
 			}
 
@@ -284,9 +297,9 @@ TWeakPtr<SWindow> SNewUserTipNotification::ParentWindow;
 
 TSharedRef<SWidget> UStatusBarSubsystem::CreateDockAreaStatusBar(FName StatusBarName, const TSharedRef<SDockTab>& InMajorTab, UE::Slate::FStatusBarPanelDrawerArgs InPanelDrawer, UE::Slate::StatusBarCreationOptions InStatusBarCreationOptions)
 {
-	TArray<FTabIdAndButtonLabel> SummonableTabs = UE::StatusBarSubsystem::Private::CreatePanelDrawerSummonsData(InMajorTab, RegisteredPanelDrawerSummons);
+	TArray<FPanelDrawerSummonButton> SummonButtons = UE::StatusBarSubsystem::Private::CreatePanelDrawerSummonsData(InMajorTab, RegisteredPanelDrawerSummons, RegisteredPanelDrawerSummonButtons);
 	const UE::Editor::Toolbars::ECreateStatusBarOptions CreationOptions = static_cast<UE::Editor::Toolbars::ECreateStatusBarOptions>(InStatusBarCreationOptions);
-	return MakeStatusBarWidget(StatusBarName, InMajorTab, MoveTemp(InPanelDrawer), MoveTemp(SummonableTabs), CreationOptions);
+	return MakeStatusBarWidget(StatusBarName, InMajorTab, MoveTemp(InPanelDrawer), MoveTemp(SummonButtons), CreationOptions);
 }
 
 void UStatusBarSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -507,10 +520,24 @@ bool UStatusBarSubsystem::TriggerContentBrowser(EDrawerTriggerMode DrawerTrigger
 TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions)
 {
 	// Back-compatible overload: no panel-drawer hooks and no summonable tabs, so the bar has no summon button.
-	return MakeStatusBarWidget(StatusBarName, InParentTab, UE::Slate::FStatusBarPanelDrawerArgs{}, {}, CreateStatusBarOptions);
+	return MakeStatusBarWidget(StatusBarName, InParentTab, UE::Slate::FStatusBarPanelDrawerArgs{}, TArray<FPanelDrawerSummonButton>(), CreateStatusBarOptions);
 }
 
 TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<FTabIdAndButtonLabel>&& InSummonableTabs, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions)
+{
+	// Label-only tabs become plain summon buttons.
+	TArray<FPanelDrawerSummonButton> SummonButtons;
+	SummonButtons.Reserve(InSummonableTabs.Num());
+	for (FTabIdAndButtonLabel& TabIdAndLabel : InSummonableTabs)
+	{
+		FPanelDrawerSummonButton& SummonButton = SummonButtons.AddDefaulted_GetRef();
+		SummonButton.TabId = TabIdAndLabel.Key;
+		SummonButton.Label = MoveTemp(TabIdAndLabel.Value);
+	}
+	return MakeStatusBarWidget(StatusBarName, InParentTab, MoveTemp(InPanelDrawer), MoveTemp(SummonButtons), CreateStatusBarOptions);
+}
+
+TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<FPanelDrawerSummonButton>&& InSummonButtons, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions)
 {
 	using namespace UE::Editor::Toolbars;
 
@@ -519,7 +546,7 @@ TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName
 	CreateContentBrowserIfNeeded();
 
 	TSharedRef<SStatusBar> StatusBar =
-		SNew(SStatusBar, StatusBarName, InParentTab, MoveTemp(InPanelDrawer), MoveTemp(InSummonableTabs))
+		SNew(SStatusBar, StatusBarName, InParentTab, MoveTemp(InPanelDrawer), MoveTemp(InSummonButtons))
 		.CreateSourceControlSection(!EnumHasAnyFlags(CreateStatusBarOptions, ECreateStatusBarOptions::HideSourceControl));
 
 	// Ids of the drawers registered on this bar so far. SWidgetDrawer adds one button per unique drawer id, so this
@@ -837,9 +864,17 @@ FDelegateHandle UStatusBarSubsystem::RegisterPanelDrawerSummon(FRegisterPanelDra
 {
 	return RegisteredPanelDrawerSummons.Add(MoveTemp(InRegistrationCallback));
 }
-void UStatusBarSubsystem::UnregisterPanelDrawerSummon(FDelegateHandle InHandle)
+
+FDelegateHandle UStatusBarSubsystem::RegisterPanelDrawerSummon(FRegisterPanelDrawerSummonButtonsDelegate::FDelegate&& InRegistrationCallback)
 {
-	RegisteredPanelDrawerSummons.Remove(InHandle);
+	return RegisteredPanelDrawerSummonButtons.Add(MoveTemp(InRegistrationCallback));
+}
+
+void UStatusBarSubsystem::UnregisterPanelDrawerSummon(FDelegateHandle RegistrationHandle)
+{
+	// The list that does not own the handle ignores it.
+	RegisteredPanelDrawerSummons.Remove(RegistrationHandle);
+	RegisteredPanelDrawerSummonButtons.Remove(RegistrationHandle);
 }
 
 void UStatusBarSubsystem::StartProgressNotification(FProgressNotificationHandle Handle, FText DisplayText, int32 TotalWorkToDo)

@@ -1,0 +1,128 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
+#include "Internationalization/Text.h"
+#include "Misc/Paths.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
+
+#include "AIAssistantConversationTypes.h"
+#include "AIAssistantCurrentConfig.h"
+
+class UAIAssistantContextUser;
+
+namespace UE::AIAssistant
+{
+	// The editor services and project directory used to resolve and approve settings agents.
+	struct FExternalAgentEnvironment
+	{
+		// Returns the full path of a program name found on PATH, or an empty string.
+		TFunction<FString(const FString&)> FindProgram;
+		// Returns whether the user approved the command line with this approval key.
+		TFunction<bool(const FString&)> IsApproved;
+		// Asks the user to approve the agent, whose command is a full path, under the approval key
+		// for the project directory.
+		TFunction<void(const FExternalAgentLaunch&, const FString&, const FString&)> RequestApproval;
+		// The agent's session starts here and reads the project's own agent configuration, so an
+		// approval covers one project.
+		FString ProjectDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	};
+
+	// Returns the selected preset or Custom command. Custom commands have surrounding whitespace
+	// trimmed, and Custom arguments exclude empty entries. Returns unset when the mode is off or
+	// the Custom command is blank.
+	TOptional<FExternalAgentLaunch> GetSelectedExternalAgent(const UAIAssistantContextUser& Settings);
+
+	// Returns an approval key for the program path, arguments, and project directory.
+	FString GetExternalAgentApprovalKey(const FExternalAgentLaunch& Agent, const FString& ProjectDirectory);
+
+	// Returns the approval notification's detail: the command line, the project, and what the page
+	// can make the agent do, escaped for the notification's rich text.
+	FText GetExternalAgentApprovalDetail(const FExternalAgentLaunch& Agent, const FString& ProjectDirectory);
+
+	// Returns the selected agent with a full program path when the user approved that command
+	// line. Otherwise asks for approval when the program exists, and returns unset.
+	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(
+		const UAIAssistantContextUser& Settings, const FExternalAgentEnvironment& Environment);
+
+	// Uses the current settings and the editor's environment.
+	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent();
+
+	// Compares the program and arguments case-sensitively, matching the approval key.
+	bool IsSameExternalAgent(const TOptional<FExternalAgentLaunch>& A, const TOptional<FExternalAgentLaunch>& B);
+
+	// Broadcasts after the user approves a command line and the editor saves the approval.
+	FSimpleMulticastDelegate& OnExternalAgentApproved();
+
+	// Returns whether an approval notification raised for this selection waits for the
+	// user's answer. A request for an agent the settings no longer select does not count.
+	bool IsExternalAgentApprovalPending(const TOptional<FExternalAgentLaunch>& SelectedAgent);
+
+	// Returns whether a refresh replaces the panel's browser with one that runs LoadedAgent. The
+	// page stays while no panel is open, while it already runs that agent, and while the selected
+	// agent's approval notification is pending and the configuration resolves no agent.
+	bool ShouldReplaceExternalAgentBrowser(
+		bool bHasBrowser,
+		const TOptional<FExternalAgentLaunch>& LoadedAgent,
+		const TOptional<FExternalAgentLaunch>& BrowserAgent,
+		bool bSelectedAgentApprovalPending);
+
+	// Turns external-agent mode off when the settings still select the agent the user declined,
+	// and reports the change to the settings' listeners. Returns whether the settings changed.
+	bool TurnOffDeclinedExternalAgent(UAIAssistantContextUser& Settings, const TOptional<FExternalAgentLaunch>& DeclinedAgent);
+
+	// Searches the absolute directories in PathVariable for the program. On Windows, a name
+	// without an extension also matches each extension in PathExtVariable, as cmd.exe does,
+	// so an npm .cmd shim resolves. On Mac and Linux, only a file with execute permission matches.
+	FString FindProgramOnPath(
+		const FString& Name, const FString& PathVariable, const FString& PathExtVariable);
+
+	// Approval notifications waiting for the user's answer, each with the selection that raised it.
+	class FExternalAgentApprovalRequests
+	{
+	public:
+		bool Contains(const FString& ApprovalKey) const;
+		void Add(const FString& ApprovalKey, const TOptional<FExternalAgentLaunch>& SelectedAgent);
+		void Remove(const FString& ApprovalKey);
+		// Returns whether a request raised for this selection is pending.
+		bool IsPendingFor(const TOptional<FExternalAgentLaunch>& SelectedAgent) const;
+
+	private:
+		TMap<FString, TOptional<FExternalAgentLaunch>> Requests;
+	};
+
+	// Delays browser replacement while a turn runs. Rebuilding during a turn can discard the
+	// reply to the tool call that changed the agent settings.
+	class FExternalAgentSwitchWait
+	{
+	public:
+		// The page can report Complete between model rounds while tool work continues.
+		static constexpr double NextRoundWaitSeconds = 3.0;
+		// The wait expires after this interval without conversation events, starting no earlier
+		// than the most recent switch request, even if a turn is unfinished.
+		static constexpr double MaxWaitSeconds = 120.0;
+
+		void HandleConversationUpdated(const FConversationUpdateEvent& Event, double NowSeconds);
+
+		// Each request restarts the timeout, so an older request cannot cut a later one short.
+		void HandleSwitchRequested(double NowSeconds);
+
+		// Returns whether the requested switch still waits at NowSeconds.
+		bool ShouldWait(double NowSeconds) const;
+
+		// Forgets every turn, for a new page.
+		void Reset();
+
+	private:
+		// Conversations the page reported started and not yet complete or stopped.
+		TSet<FConversationId> GeneratingConversations;
+		TOptional<double> LastCompleteSeconds;
+		TOptional<double> LastEventSeconds;
+		double RequestedSeconds = 0.0;
+	};
+}

@@ -36,9 +36,9 @@ namespace UE::AIAssistant
 				}
 			}
 
-			virtual void SetTaskbarBadgeCount(int32 /*Count*/) override
+			virtual void SetTaskbarBadgeCount(int32 Count) override
 			{
-				// UE59 compat: 5.8 has no FPlatformMisc::SetBadgeCount (UE6), so the taskbar shows no count.
+				FPlatformMisc::SetBadgeCount(Count);
 			}
 
 			virtual void PlayNotificationSound(const FSoftObjectPath& SoundAsset) override

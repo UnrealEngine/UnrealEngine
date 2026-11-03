@@ -5,9 +5,8 @@
 #include "Delegates/Delegate.h"
 #include "Editor.h"
 #include "IPythonScriptPlugin.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/App.h" // UE59 compat
-#include "UE59AIAssistantCompat.h" // UE59 compat (MCP-27)
 #include "PythonScriptTypes.h"
 #include "Templates/SharedPointer.h"
 
@@ -243,13 +242,12 @@ void FAIAssistantEndToEndTest::Define()
 	{
 		return;
 	}
-#if UE59_COMPAT
-	// UE59 compat: they need a rendering process with a web browser; a headless (-nullrhi) run skips them.
+
+	// UE 5.9: they need a rendering process with a web browser; a headless (-nullrhi) run skips them.
 	if (!FApp::CanEverRender())
 	{
 		return;
 	}
-#endif
 
 	Describe(TEXT("SendMessage"), [this]
 	{

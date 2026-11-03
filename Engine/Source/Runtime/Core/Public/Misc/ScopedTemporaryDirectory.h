@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// UE59 compat (MCP-27): copy of //UE6/Main/Engine/Source/Runtime/Core/Public/Misc/ScopedTemporaryDirectory.h@59938331, a header 5.8 lacks;
-// shipped inside the plugin (lead: no new engine files). Remove when the engine has it.
 #pragma once
 
 #include "Containers/UnrealString.h"

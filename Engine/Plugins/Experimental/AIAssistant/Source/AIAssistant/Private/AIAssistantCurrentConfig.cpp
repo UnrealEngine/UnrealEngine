@@ -3,6 +3,7 @@
 #include "AIAssistantCurrentConfig.h"
 
 #include "AIAssistantConfig.h"
+#include "AIAssistantExternalAgentResolution.h"
 
 #include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
@@ -15,7 +16,8 @@ namespace UE::AIAssistant
 		OnPreExitDelegateHandle(
 			UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 				OnPreExitDelegate,
-				OnPreExitDelegate.AddRaw(this, &FCurrentConfig::OnPreExitHandler)))
+				OnPreExitDelegate.AddRaw(this, &FCurrentConfig::OnPreExitHandler))),
+		FindApprovedExternalAgent(Args.FindApprovedExternalAgent)
 	{
 		GConfig->GetBool(
 			TEXT("AIAssistant"), TEXT("bIsEnabled"), bIsEnabled, Args.ConfigIniFilename);
@@ -23,7 +25,14 @@ namespace UE::AIAssistant
 
 	TSharedPtr<const FConfig> FCurrentConfig::Load()
 	{
-		auto LoadedConfig = MakeShared<const FConfig>(FConfig::Load());
+		FConfig FileConfig = FConfig::Load();
+		TOptional<FExternalAgentLaunch> SettingsAgent;
+		if (!FileConfig.Agent.IsSet() && FindApprovedExternalAgent)
+		{
+			SettingsAgent = FindApprovedExternalAgent();
+		}
+		TSharedRef<const FConfig> LoadedConfig = MakeShared<const FConfig>(
+			ResolveExternalAgent(MoveTemp(FileConfig), SettingsAgent));
 		Config = LoadedConfig;
 		return LoadedConfig;
 	}
@@ -33,6 +42,15 @@ namespace UE::AIAssistant
 		auto LoadedConfig = Config;
 		if (LoadedConfig) return LoadedConfig;
 		return Load();
+	}
+
+	TOptional<FExternalAgentLaunch> FCurrentConfig::GetLoadedExternalAgent() const
+	{
+		if (!Config.IsValid() || !Config->Agent.IsSet())
+		{
+			return {};
+		}
+		return FExternalAgentLaunch{Config->Agent->Command, Config->Agent->Arguments};
 	}
 
 	void FCurrentConfig::OnPreExitHandler() { bIsExiting.store(true); }
