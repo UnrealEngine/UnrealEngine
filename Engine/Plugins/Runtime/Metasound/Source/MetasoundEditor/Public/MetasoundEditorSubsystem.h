@@ -22,6 +22,7 @@ class UMetaSoundBuilderBase;
 class UMetaSoundEditorBuilderListener;
 class UMetasoundEditorGraphMember;
 class UMetasoundEditorGraphMemberDefaultLiteral;
+class UMetasoundGeneratorHandle;
 class UMetaSoundSource;
 class USoundWave;
 
@@ -208,6 +209,16 @@ public:
 	// Assigns the sound waves to the MetaSound's WaveAsset array graph input (or the first wave to a single WaveAsset input), found by type rather than name.
 	// Returns false when the view is empty, the graph exposes neither input type, or setting the input default fails.
 	UE_INTERNAL UE_API bool SetWaveAssetInputDefault(UMetaSoundSource& InMetaSound, TConstArrayView<USoundWave*> InSoundWaves) const;
+
+	/**
+	 * Returns a generator handle for the MetaSound the editor preview voice is playing, for example to read its CPU
+	 * usage (GetCPUCoreUtilization) or watch its outputs. Returns None when nothing is previewing, the preview isn't a
+	 * MetaSound, or the MetaSound is in a folder the current user can't see. The handle follows the preview voice into
+	 * later previews, so get a new one for each preview and keep it while polling. ApplyParameterPack on the handle
+	 * doesn't check names or types the way AudioPreviewSubsystem's SetPreview*Parameter functions do.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Preview")
+	UE_API UMetasoundGeneratorHandle* GetPreviewMetaSoundGeneratorHandle() const;
 
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();

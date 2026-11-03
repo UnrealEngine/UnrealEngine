@@ -5,6 +5,8 @@
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AudioEditorScriptingUtils.h"
 #include "AudioPropertiesSheetAssetBase.h"
+#include "Components/AudioComponent.h"
+#include "Editor.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -25,6 +27,7 @@
 #include "MetasoundFrontendLiteral.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendSearchEngine.h"
+#include "MetasoundGeneratorHandle.h"
 #include "MetasoundSettings.h"
 #include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
@@ -315,6 +318,30 @@ TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> UMetaSoundEditorSubsystem
 		LiteralClass = UMetasoundEditorGraphMemberDefaultLiteral::StaticClass();
 	}
 	return LiteralClass;
+}
+
+UMetasoundGeneratorHandle* UMetaSoundEditorSubsystem::GetPreviewMetaSoundGeneratorHandle() const
+{
+	UAudioComponent* PreviewComponent = GEditor ? GEditor->GetPreviewAudioComponent() : nullptr;
+	if (!PreviewComponent || !PreviewComponent->IsPlaying())
+	{
+		return nullptr;
+	}
+
+	// A hidden MetaSound stays hidden: a handle would confirm what's playing.
+	const UMetaSoundSource* MetaSound = Cast<UMetaSoundSource>(PreviewComponent->Sound);
+	if (!MetaSound || !UE::Audio::EditorScripting::CanReadAsset(MetaSound))
+	{
+		return nullptr;
+	}
+
+	UMetasoundGeneratorHandle* Handle = UMetasoundGeneratorHandle::CreateMetaSoundGeneratorHandle(PreviewComponent);
+	if (Handle)
+	{
+		// A new handle turns render timing off on its generator, which would also zero the MetaSound editor's CPU readout.
+		Handle->EnableRuntimeRenderTiming(true);
+	}
+	return Handle;
 }
 
 UMetaSoundEditorSubsystem& UMetaSoundEditorSubsystem::GetChecked()
