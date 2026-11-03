@@ -18,9 +18,12 @@
 #include "Dom/JsonValue.h"
 #include "EdGraph/EdGraphNode.h"
 #include "Elements/PCGAttributeNoise.h"
+#include "Helpers/PCGSubgraphHelpers.h"
 #include "Metadata/PCGMetadataCommon.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
@@ -32,12 +35,56 @@
 #include "Templates/SharedPointer.h"
 #include "Tests/PCGEditorScriptingTestFixture.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
+#include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/TextProperty.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
-#include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+namespace PCGEditorScriptingTest
+{
+	// Asset-path tests need named packages, but no mounted directories or saved files.
+	class FScopedGraphTestPackage
+	{
+	public:
+		explicit FScopedGraphTestPackage(const TCHAR* InAssetName)
+			: AssetName(InAssetName)
+			, Package(CreatePackage(*((TEXT("/Game/PCGGraphTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)) / AssetName)))
+		{
+		}
+
+		~FScopedGraphTestPackage()
+		{
+			if (UPCGGraph* Graph = FindObject<UPCGGraph>(Package.Get(), *AssetName))
+			{
+				FAssetRegistryModule::AssetDeleted(Graph);
+				Graph->ClearFlags(RF_Public | RF_Standalone);
+				Graph->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+			}
+
+			FAssetRegistryModule::GetRegistry().RemovePath(Folder());
+			Package->SetDirtyFlag(false);
+			Package->SetFlags(RF_Transient);
+		}
+
+		FString Folder() const { return FPackageName::GetLongPackagePath(Package->GetName()); }
+		FSoftObjectPath ObjectPath() const { return FSoftObjectPath(Package->GetName() + TEXT(".") + AssetName); }
+
+		UPCGGraph* CreateGraph()
+		{
+			UPCGGraph* Graph = NewObject<UPCGGraph>(Package.Get(), FName(*AssetName), RF_Public | RF_Standalone | RF_Transactional);
+			FAssetRegistryModule::AssetCreated(Graph);
+			return Graph;
+		}
+
+	private:
+		FString AssetName;
+		TStrongObjectPtr<UPackage> Package;
+	};
+}
 
 BEGIN_DEFINE_SPEC(FPCGEditorScriptingGraphSpec, "Plugins.PCG.Editor.Scripting.Graph", PCGEditorScriptingTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
@@ -447,7 +494,6 @@ void FPCGEditorScriptingGraphSpec::Define()
 
 		It(TEXT("moves nested and overlapping comments while retaining mixed and empty comments"), [this]()
 		{
-			FTestAssetSandbox Sandbox(TEXT("PCGCollapseComments"));
 			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
 			UPCGAttributeNoiseSettings* SettingsA = nullptr;
 			UPCGAttributeNoiseSettings* SettingsB = nullptr;
@@ -484,8 +530,8 @@ void FPCGEditorScriptingGraphSpec::Define()
 			const FPCGGraphCommentNodeData IncludesInputOutput = MakeComment(-50, 1700);
 			Graph->SetCommentNodes({Inner, Outer, Overlapping, Mixed, Empty, IncludesInputOutput});
 
-			UPCGGraph* Collapsed = PCGEditorScriptingTest::GetSubsystem().CollapseNodesToSubgraph(Graph, {A, B}, TEXT("Comments"), Sandbox.Folder());
-			TestNotNull(TEXT("Collapsed asset"), Collapsed);
+			UPCGGraph* Collapsed = PCGEditorScriptingTest::GetSubsystem().CollapseNodesToSubgraph(Graph, {A, B}, TEXT("Comments"));
+			TestNotNull(TEXT("Collapsed graph"), Collapsed);
 			if (Collapsed == nullptr)
 			{
 				return;
@@ -682,7 +728,7 @@ void FPCGEditorScriptingGraphSpec::Define()
 
 		It(TEXT("returns native failure details without raising a script error and discards the new asset"), [this]()
 		{
-			FTestAssetSandbox Sandbox(TEXT("PCGCollapseFailure"));
+			PCGEditorScriptingTest::FScopedGraphTestPackage Destination(TEXT("RejectedCollapse"));
 			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
 			UPCGAttributeNoiseSettings* SettingsA = nullptr;
 			UPCGAttributeNoiseSettings* SettingsB = nullptr;
@@ -700,7 +746,7 @@ void FPCGEditorScriptingGraphSpec::Define()
 
 			Graph->AddEdge(A, FName("Out"), B, FName("In"));
 			Graph->AddEdge(B, FName("Out"), C, FName("In"));
-			const FSoftObjectPath AssetPath(Sandbox.Folder() / TEXT("RejectedCollapse.RejectedCollapse"));
+			const FSoftObjectPath AssetPath = Destination.ObjectPath();
 			FText FailReason;
 			ExceptionHandler->CaptureErrorsIn([this, Graph, A, C, &AssetPath, &FailReason]()
 			{
@@ -717,9 +763,10 @@ void FPCGEditorScriptingGraphSpec::Define()
 
 		It(TEXT("rejects collapse from a read-only folder without an open editor"), [this]()
 		{
-			FTestAssetSandbox Sandbox(TEXT("PCGCollapseReadOnly"));
+			PCGEditorScriptingTest::FScopedGraphTestPackage Source(TEXT("Source"));
+			PCGEditorScriptingTest::FScopedGraphTestPackage Destination(TEXT("Rejected"));
 			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
-			UPCGGraph* Graph = Subsystem.CreateGraph(TEXT("Source"), Sandbox.Folder());
+			UPCGGraph* Graph = Source.CreateGraph();
 			TestNotNull(TEXT("Source graph"), Graph);
 			if (Graph == nullptr)
 			{
@@ -740,10 +787,10 @@ void FPCGEditorScriptingGraphSpec::Define()
 			TestNull(TEXT("No editor graph is open"), Graph->GetEditorGraph());
 			const FName PermissionOwner("PCGCollapseReadOnlyTest");
 			TSharedRef<FPathPermissionList> WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
-			WritableFolders->AddDenyListItem(PermissionOwner, Sandbox.Folder());
+			WritableFolders->AddDenyListItem(PermissionOwner, Source.Folder());
 			ON_SCOPE_EXIT { WritableFolders->UnregisterOwner(PermissionOwner); };
 
-			for (const FString& AssetPath : {FString(), Sandbox.Folder()})
+			for (const FString& AssetPath : {FString(), Destination.Folder()})
 			{
 				ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 				ExceptionHandler->CaptureErrorsIn([this, &Subsystem, Graph, A, B, &AssetPath]()
@@ -756,20 +803,20 @@ void FPCGEditorScriptingGraphSpec::Define()
 				TestTrue(TEXT("No embedded destination created"), Graph->GetEmbeddedSubgraphs().IsEmpty());
 			}
 
-			const FSoftObjectPath DestinationPath(Sandbox.Folder() / TEXT("Rejected.Rejected"));
+			const FSoftObjectPath DestinationPath = Destination.ObjectPath();
 			TestNull(TEXT("No destination asset created"), DestinationPath.ResolveObject());
 			TestFalse(TEXT("No destination registered"), FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(DestinationPath).IsValid());
 		});
 
 		It(TEXT("rejects an existing destination asset without changing either graph"), [this]()
 		{
-			FTestAssetSandbox Sandbox(TEXT("PCGCollapseExistingAsset"));
+			PCGEditorScriptingTest::FScopedGraphTestPackage Destination(TEXT("Existing"));
 			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
 			UPCGAttributeNoiseSettings* SettingsA = nullptr;
 			UPCGAttributeNoiseSettings* SettingsB = nullptr;
 			UPCGNode* A = Graph->AddNodeOfType(SettingsA);
 			UPCGNode* B = Graph->AddNodeOfType(SettingsB);
-			UPCGGraph* ExistingAsset = PCGEditorScriptingTest::GetSubsystem().CreateGraph(TEXT("Existing"), Sandbox.Folder());
+			UPCGGraph* ExistingAsset = Destination.CreateGraph();
 			TestNotNull(TEXT("Node A"), A);
 			TestNotNull(TEXT("Node B"), B);
 			TestNotNull(TEXT("Existing asset"), ExistingAsset);
@@ -831,12 +878,18 @@ void FPCGEditorScriptingGraphSpec::Define()
 			}
 		});
 
-		It(TEXT("copies embedded dependencies when collapsing into a separate graph asset"), [this]()
+		It(TEXT("copies embedded dependencies when collapsing into a separate transient graph"), [this]()
 		{
-			FTestAssetSandbox Sandbox(TEXT("PCGCollapseAsset"));
 			UPCGGraph* Root = PCGEditorScriptingTest::MakeTransientGraph();
 			UPCGGraph* Source = Root->AddNewEmbeddedSubgraph();
 			UPCGGraph* Dependency = Root->AddNewEmbeddedSubgraph();
+			TestNotNull(TEXT("Source"), Source);
+			TestNotNull(TEXT("Dependency"), Dependency);
+			if (Source == nullptr || Dependency == nullptr)
+			{
+				return;
+			}
+
 			UPCGSubgraphSettings* SubgraphSettings = nullptr;
 			UPCGAttributeNoiseSettings* NoiseSettings = nullptr;
 			UPCGNode* Caller = Source->AddNodeOfType(SubgraphSettings);
@@ -850,14 +903,19 @@ void FPCGEditorScriptingGraphSpec::Define()
 			}
 
 			SubgraphSettings->SetSubgraph(Dependency);
-			UPCGGraph* Collapsed = PCGEditorScriptingTest::GetSubsystem().CollapseNodesToSubgraph(Source, {Caller, Noise}, TEXT("Collapsed"), Sandbox.Folder());
-			TestNotNull(TEXT("Collapsed graph asset"), Collapsed);
+			UPCGGraph* Destination = PCGEditorScriptingTest::MakeTransientGraph();
+			FText FailReason;
+			UPCGGraph* Collapsed = FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(Source, {Caller, Noise}, {}, FailReason, Destination);
+			TestTrue(TEXT("Collapse succeeds without an error"), FailReason.IsEmpty());
+			TestNotNull(TEXT("Collapsed graph"), Collapsed);
 			if (Collapsed == nullptr)
 			{
 				return;
 			}
 
-			TestFalse(TEXT("Standalone graph asset"), Collapsed->IsEmbeddedSubgraph());
+			TestEqual(TEXT("Uses supplied destination"), Collapsed, Destination);
+			TestEqual(TEXT("Destination stays in memory"), Collapsed->GetPackage(), GetTransientPackage());
+			TestFalse(TEXT("Separate root graph"), Collapsed->IsEmbeddedSubgraph());
 			TestEqual(TEXT("One dependency copied"), Collapsed->GetEmbeddedSubgraphs().Num(), 1);
 			bool bFoundCopiedDependency = false;
 			for (const UPCGNode* Node : Collapsed->GetNodes())
@@ -872,7 +930,7 @@ void FPCGEditorScriptingGraphSpec::Define()
 					}
 
 					TestNotEqual(TEXT("Dependency is independent of original"), CopiedDependency, static_cast<const UPCGGraph*>(Dependency));
-					TestEqual(TEXT("Dependency owned by new asset"), CopiedDependency->GetEmbeddedParentGraph(), Collapsed);
+					TestEqual(TEXT("Dependency owned by new graph"), CopiedDependency->GetEmbeddedParentGraph(), Collapsed);
 					bFoundCopiedDependency = true;
 				}
 			}
@@ -932,11 +990,11 @@ void FPCGEditorScriptingGraphSpec::Define()
 	{
 		It(TEXT("creates an unsaved asset at the requested path"), [this]()
 		{
-			FTestAssetSandbox Sandbox(TEXT("PCGEditorScriptingTest"));
+			PCGEditorScriptingTest::FScopedGraphTestPackage Destination(TEXT("AutoTestCreate"));
 			UPCGGraph* Graph = nullptr;
-			ExceptionHandler->CaptureErrorsIn([&]()
+			ExceptionHandler->CaptureErrorsIn([&Graph, &Destination]()
 			{
-				Graph = PCGEditorScriptingTest::GetSubsystem().CreateGraph(TEXT("AutoTestCreate"), Sandbox.Folder());
+				Graph = PCGEditorScriptingTest::GetSubsystem().CreateGraph(TEXT("AutoTestCreate"), Destination.Folder());
 			});
 			TestNotNull(TEXT("Graph created"), Graph);
 			if (Graph == nullptr)
@@ -944,10 +1002,10 @@ void FPCGEditorScriptingGraphSpec::Define()
 				return;
 			}
 
-			if (Graph)
-			{
-				TestEqual(TEXT("Asset name"), Graph->GetName(), TEXT("AutoTestCreate"));
-			}
+			TestEqual(TEXT("Asset name"), Graph->GetName(), TEXT("AutoTestCreate"));
+			TestEqual(TEXT("Requested object path"), FSoftObjectPath(Graph), Destination.ObjectPath());
+			TestTrue(TEXT("Asset registered"), FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(Destination.ObjectPath()).IsValid());
+			TestFalse(TEXT("Package remains unsaved"), FPackageName::DoesPackageExist(Graph->GetPackage()->GetName()));
 		});
 	});
 
@@ -1115,9 +1173,9 @@ void FPCGEditorScriptingGraphSpec::Define()
 
 		It(TEXT("rejects mutations in nonwritable folders without an editor"), [this]()
 		{
-			FTestAssetSandbox Sandbox(TEXT("PCGEmbeddedReadOnly"));
+			PCGEditorScriptingTest::FScopedGraphTestPackage Source(TEXT("Source"));
 			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
-			UPCGGraph* Root = Subsystem.CreateGraph(TEXT("Source"), Sandbox.Folder());
+			UPCGGraph* Root = Source.CreateGraph();
 			TestNotNull(TEXT("Root graph"), Root);
 			if (Root == nullptr)
 			{
@@ -1125,10 +1183,16 @@ void FPCGEditorScriptingGraphSpec::Define()
 			}
 
 			UPCGGraph* Embedded = Root->AddNewEmbeddedSubgraph();
+			TestNotNull(TEXT("Embedded graph"), Embedded);
+			if (Embedded == nullptr)
+			{
+				return;
+			}
+
 			const FText OriginalTitle = Embedded->Title;
 			const FName PermissionOwner("PCGEmbeddedReadOnlyTest");
 			TSharedRef<FPathPermissionList> WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
-			WritableFolders->AddDenyListItem(PermissionOwner, Sandbox.Folder());
+			WritableFolders->AddDenyListItem(PermissionOwner, Source.Folder());
 			ON_SCOPE_EXIT { WritableFolders->UnregisterOwner(PermissionOwner); };
 			ExceptionHandler->CaptureErrorsIn([this, &Subsystem, Embedded]()
 			{
@@ -1142,9 +1206,8 @@ void FPCGEditorScriptingGraphSpec::Define()
 
 		It(TEXT("supports undo and redo of rename and referenced deletion"), [this]()
 		{
-			FTestAssetSandbox Sandbox(TEXT("PCGEmbeddedUndo"));
 			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
-			UPCGGraph* Root = Subsystem.CreateGraph(TEXT("Source"), Sandbox.Folder());
+			UPCGGraph* Root = NewObject<UPCGGraph>(GetTransientPackage(), NAME_None, RF_Transactional);
 			TestNotNull(TEXT("Root graph"), Root);
 			if (Root == nullptr)
 			{
@@ -1152,6 +1215,12 @@ void FPCGEditorScriptingGraphSpec::Define()
 			}
 
 			UPCGGraph* Embedded = Root->AddNewEmbeddedSubgraph();
+			TestNotNull(TEXT("Embedded graph"), Embedded);
+			if (Embedded == nullptr)
+			{
+				return;
+			}
+
 			const FText OriginalTitle = Embedded->Title;
 			UPCGSubgraphSettings* Settings = nullptr;
 			Root->AddNodeOfType(Settings);
@@ -1171,6 +1240,11 @@ void FPCGEditorScriptingGraphSpec::Define()
 			TestTrue(TEXT("Delete succeeds"), Subsystem.DeleteEmbeddedSubgraph(Embedded, true));
 			TestTrue(TEXT("Undo deletion"), GEditor->UndoTransaction());
 			TestTrue(TEXT("Graph valid after undo"), IsValid(Embedded));
+			if (!IsValid(Embedded))
+			{
+				return;
+			}
+
 			TestTrue(TEXT("Ownership restored"), Root->ContainsEmbeddedSubgraph(Embedded));
 			TestEqual(TEXT("Parent restored"), Embedded->GetEmbeddedParentGraph(), Root);
 			TestEqual(TEXT("Reference restored"), Settings->GetSubgraph(), Embedded);
@@ -1184,7 +1258,8 @@ void FPCGEditorScriptingGraphSpec::Define()
 	{
 		It(TEXT("reflects nodes and edges added through the PCG graph API"), [this]()
 		{
-			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph(TEXT("StructureGraph"));
+			const FName GraphName = MakeUniqueObjectName(GetTransientPackage(), UPCGGraph::StaticClass(), FName("StructureGraph"));
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph(GraphName);
 			Graph->Description = FText::FromString(TEXT("test desc"));
 
 			UPCGSettings* IgnoredA = nullptr;
@@ -1230,7 +1305,7 @@ void FPCGEditorScriptingGraphSpec::Define()
 				Structure = PCGEditorScriptingTest::GetSubsystem().GetGraphStructure(Graph);
 			});
 
-			TestEqual(TEXT("Name"), Structure.Name, TEXT("StructureGraph"));
+			TestEqual(TEXT("Name"), Structure.Name, GraphName.ToString());
 			TestEqual(TEXT("Description"), Structure.Description, TEXT("test desc"));
 
 			// Two user nodes plus the synthetic Input/Output nodes.
@@ -1479,14 +1554,15 @@ void FPCGEditorScriptingGraphSpec::Define()
 
 		It(TEXT("returns the graph name"), [this]()
 		{
-			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph(TEXT("SchemaGraph"));
+			const FName GraphName = MakeUniqueObjectName(GetTransientPackage(), UPCGGraph::StaticClass(), FName("SchemaGraph"));
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph(GraphName);
 
 			FPCGGraphSchema Schema;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
 				Schema = PCGEditorScriptingTest::GetSubsystem().GetGraphSchema(Graph);
 			});
-			TestEqual(TEXT("Name"), Schema.Name, TEXT("SchemaGraph"));
+			TestEqual(TEXT("Name"), Schema.Name, GraphName.ToString());
 		});
 	});
 
@@ -1523,26 +1599,19 @@ void FPCGEditorScriptingGraphSpec::Define()
 
 	Describe(TEXT("ListAvailableSubgraphs"), [this]()
 	{
-		It(TEXT("returns paths that resolve to UPCGGraph assets"), [this]()
+		It(TEXT("does not list unsaved graph assets"), [this]()
 		{
+			PCGEditorScriptingTest::FScopedGraphTestPackage Unsaved(TEXT("Unsaved"));
+			Unsaved.CreateGraph();
+			TestTrue(TEXT("Unsaved graph is registered"), FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(Unsaved.ObjectPath()).IsValid());
+
 			TArray<FString> Subgraphs;
-			ExceptionHandler->CaptureErrorsIn([&]()
+			ExceptionHandler->CaptureErrorsIn([&Subgraphs, &Unsaved]()
 			{
-				Subgraphs = PCGEditorScriptingTest::GetSubsystem().ListAvailableSubgraphs({FName("/PCGPrimitives/Primitives")});
+				Subgraphs = PCGEditorScriptingTest::GetSubsystem().ListAvailableSubgraphs({FName(*Unsaved.Folder())});
 			});
 
-			/* In a bare test environment the list is often empty; the loop earns its keep
-			 * when subgraphs are configured (CI with content, project-level test).
-			 */
-			const IAssetRegistry& Registry =
-				FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-			const FTopLevelAssetPath GraphClass = UPCGGraph::StaticClass()->GetClassPathName();
-			for (const FString& Path : Subgraphs)
-			{
-				const FAssetData Data = Registry.GetAssetByObjectPath(FSoftObjectPath(Path));
-				TestEqual(*FString::Printf(TEXT("'%s' asset class"), *Path),
-					Data.AssetClassPath, GraphClass);
-			}
+			TestTrue(TEXT("Only saved assets are available as subgraphs"), Subgraphs.IsEmpty());
 		});
 	});
 }
