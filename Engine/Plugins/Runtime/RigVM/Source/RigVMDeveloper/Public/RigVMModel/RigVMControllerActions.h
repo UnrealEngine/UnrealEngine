@@ -1314,6 +1314,9 @@ public:
 	
 	UPROPERTY()
 	FString DefaultValue;
+
+	UPROPERTY()
+	bool bIsInputVariable;
 };
 
 /**
@@ -1350,6 +1353,9 @@ public:
 
 	UPROPERTY()
 	int32 PinIndex;
+
+	UPROPERTY()
+	bool bIsInputVariable;
 };
 
 /**

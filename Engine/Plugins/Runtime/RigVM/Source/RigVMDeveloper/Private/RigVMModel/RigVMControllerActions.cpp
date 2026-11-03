@@ -1920,6 +1920,7 @@ bool FRigVMRenameNodeAction::Redo()
 FRigVMAddExposedPinAction::FRigVMAddExposedPinAction()
 : FRigVMBaseAction(nullptr)
 , Direction(ERigVMPinDirection::Input)
+, bIsInputVariable(false)
 {
 }
 
@@ -1930,6 +1931,7 @@ FRigVMAddExposedPinAction::FRigVMAddExposedPinAction(URigVMController* InControl
 , CPPType(InPin->GetCPPType())
 , CPPTypeObjectPath()
 , DefaultValue(InPin->GetDefaultValue())
+, bIsInputVariable(InPin->IsDefinedAsInputVariable())
 {
 	if (UObject* CPPTypeObject = InPin->GetCPPTypeObject())
 	{
@@ -1943,6 +1945,8 @@ bool FRigVMAddExposedPinAction::Undo()
 	{
 		return false;
 	}
+	// A pin added for a variable the graph started reading - the reader is undone by its own action.
+	TGuardValue<bool> KeepVariableNodes(GetController()->bKeepVariableNodesOnExposedPinRemoval, bIsInputVariable);
 	return GetController()->RemoveExposedPin(*PinName, false);
 }
 
@@ -1952,7 +1956,7 @@ bool FRigVMAddExposedPinAction::Redo()
 	{
 		return false;
 	}
-	if (!GetController()->AddExposedPin(*PinName, Direction, CPPType, *CPPTypeObjectPath, DefaultValue, false).IsNone())
+	if (!GetController()->AddExposedPin(*PinName, Direction, CPPType, *CPPTypeObjectPath, DefaultValue, false, false, bIsInputVariable).IsNone())
 	{
 		return FRigVMBaseAction::Redo();
 	}
@@ -1963,6 +1967,7 @@ FRigVMRemoveExposedPinAction::FRigVMRemoveExposedPinAction()
 : FRigVMBaseAction(nullptr)
 , Direction(ERigVMPinDirection::Input)
 , PinIndex(INDEX_NONE)
+, bIsInputVariable(false)
 {
 }
 
@@ -1974,6 +1979,7 @@ FRigVMRemoveExposedPinAction::FRigVMRemoveExposedPinAction(URigVMController* InC
 , CPPTypeObjectPath()
 , DefaultValue(InPin->GetDefaultValue())
 , PinIndex(InPin->GetPinIndex())
+, bIsInputVariable(InPin->IsDefinedAsInputVariable())
 {
 	if (UObject* CPPTypeObject = InPin->GetCPPTypeObject())
 	{
@@ -1987,7 +1993,7 @@ bool FRigVMRemoveExposedPinAction::Undo()
 	{
 		return false;
 	}
-	if(!GetController()->AddExposedPin(*PinName, Direction, CPPType, *CPPTypeObjectPath, DefaultValue, false).IsNone())
+	if(!GetController()->AddExposedPin(*PinName, Direction, CPPType, *CPPTypeObjectPath, DefaultValue, false, false, bIsInputVariable).IsNone())
 	{
 		if (GetController()->SetExposedPinIndex(*PinName, PinIndex, false))
 		{
