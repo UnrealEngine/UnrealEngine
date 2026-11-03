@@ -14,10 +14,8 @@
 #include "HAL/IConsoleManager.h"
 #include "IVersePredictsModule.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/CString.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
-#include "Tests/EnsureScope.h"
 #include "Tests/NetTestHelpers.h"
 #include "TickEvents.h"
 #include "TransformEntityComponent.h"
@@ -159,13 +157,6 @@ BEGIN_DEFINE_CADENCE_SPEC(FPredictsTickEventsTest, UE::Cadence::Tests::FWorldsSp
 		{
 			ClientProbe->OnForwardPostRun = nullptr;
 		}
-		// Shutting the worlds down cancels the probe's subscriptions outside a server GWorld scope,
-		// so Predicts ensures IsServerWorld(GWorld) in ServerUnregisterPredictsFunc once per <predicts> subscription
-		// (see PredictsInputDispatchTest).
-		FEnsureScope IgnoreTeardownUnregisterEnsure([](const FEnsureHandlerArgs& Args)
-		{
-			return FCStringAnsi::Strstr(Args.Expression, "IsServerWorld(GWorld)") != nullptr;
-		});
 		ServerProbe = nullptr;
 		ClientProbe = nullptr;
 		ServerProbeEntity = nullptr;

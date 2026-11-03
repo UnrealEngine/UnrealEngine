@@ -2699,10 +2699,12 @@ FVersePredictsID IVersePredictsModule::ServerRegisterPredictsFuncInternal(FVerse
 
 void IVersePredictsModule::ServerUnregisterPredictsFunc(FVersePredictsID FuncID)
 {
-	RETURN_UNLESS(IsRunnable());
-	ENSURE_OR_RETURN(IsServerWorld(GWorld));
+	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread());
+	ENSURE_OR_RETURN(!verse::GetTLSPredictsClientContextNodeID().IsClient());
+	// Only the server allocates function IDs, so FuncID identifies its owner whatever GWorld is.
+	RETURN_UNLESS(_Server);
 
-	Server()->UnregisterPredictsFunc(FuncID);
+	_Server->UnregisterPredictsFunc(FuncID);
 }
 
 TOptional<FVersePredictsFunction> IVersePredictsModule::ClientPredictsFuncFromNetID(
