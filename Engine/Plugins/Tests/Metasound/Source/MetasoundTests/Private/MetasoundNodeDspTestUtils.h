@@ -391,6 +391,48 @@ namespace MetasoundNodeTestsPrivate
 				}
 			}
 
+			// Crossfade shipped under namespace "Crossfade" with the operator name "Trigger Route (<Type>, N)" v1, for float and
+			// audio and two to eight inputs, onto the configurable node's Type variant and Inputs sub-interface. Crossfade Value and
+			// Out keep their names, so only the indexed inputs are remapped.
+			constexpr int32 MinCrossfadeInputs = 2;
+			constexpr int32 MaxCrossfadeInputs = 8;
+
+			// AudioInputVertex is not owned by the case, so the per-count names have to outlive it.
+			static const TCHAR* const CrossfadeInputNames[] = { TEXT("In 0"), TEXT("In 1"), TEXT("In 2"), TEXT("In 3"), TEXT("In 4"), TEXT("In 5"), TEXT("In 6"), TEXT("In 7") };
+			static_assert(UE_ARRAY_COUNT(CrossfadeInputNames) == MaxCrossfadeInputs);
+
+			struct FCrossfadeTypeRow { const TCHAR* DataTypeName; EEquivalenceInput Input; };
+			constexpr FCrossfadeTypeRow CrossfadeTypeRows[] =
+			{
+				{ TEXT("Float"), EEquivalenceInput::Fuzz },
+				{ TEXT("Audio"), EEquivalenceInput::GeneratedSine },
+			};
+
+			for (const FCrossfadeTypeRow& TypeRow : CrossfadeTypeRows)
+			{
+				for (int32 NumInputs = MinCrossfadeInputs; NumInputs <= MaxCrossfadeInputs; ++NumInputs)
+				{
+					FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+					Case.Description = FString::Printf(TEXT("Crossfade%s%d"), TypeRow.DataTypeName, NumInputs);
+
+					// Both the type and the count are in the class Name, and the type is the Variant as well.
+					Case.OldNode = AtVersion({ "Crossfade", FName{ *FString::Printf(TEXT("Trigger Route (%s, %d)"), TypeRow.DataTypeName, NumInputs) }, TypeRow.DataTypeName }, 1, 0);
+
+					Case.NewNode = WithVariant(AtHighestVersion({ "UE", "Crossfade", "" }), TEXT("Type"), TypeRow.DataTypeName);
+					Case.NewNode.SubInterfaceCounts.Add(TEXT("Inputs"), static_cast<uint32>(NumInputs));
+					Case.VertexRemap.Inputs = MakeIndexedVertexRemap(TEXT("In {0}"), TEXT("In"), NumInputs);
+
+					// A fuzzed Crossfade Value is almost always clamped to one end, which hears a single input. Halfway between the
+					// last two blends the pair a wrong count or remap loses first, and the audio rows put the sine on one of them.
+					Case.PinnedInputs.Add({ TEXT("Crossfade Value"), Metasound::FLiteral{ static_cast<float>(NumInputs) - 1.5f } });
+
+					static_assert(MinCrossfadeInputs >= 2);
+
+					Case.Input = TypeRow.Input;
+					Case.AudioInputVertex = CrossfadeInputNames[NumInputs - 2];
+				}
+			}
+
 			return Result;
 		}();
 
