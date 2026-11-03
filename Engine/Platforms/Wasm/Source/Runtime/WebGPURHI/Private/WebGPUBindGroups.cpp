@@ -1724,6 +1724,17 @@ namespace UE::WebGPU
 		GVolatileDirtyHi = FMath::Max(GVolatileDirtyHi, Align(Offset + Size, uint64(4)));
 	}
 
+	void VolatileArenaCopy(uint64 SrcOffset, uint64 DstOffset, uint64 Size)
+	{
+		if (!GVolatileArena || Size == 0 || SrcOffset + Size > VolatileArenaSize || DstOffset + Size > VolatileArenaSize)
+		{
+			return;
+		}
+		FMemory::Memmove(GVolatileShadow.GetData() + DstOffset, GVolatileShadow.GetData() + SrcOffset, Size);
+		GVolatileDirtyLo = FMath::Min(GVolatileDirtyLo, DstOffset & ~uint64(3));
+		GVolatileDirtyHi = FMath::Max(GVolatileDirtyHi, Align(DstOffset + Size, uint64(4)));
+	}
+
 	void RingFlushAndReset()
 	{
 		GUniformRingSinceSubmit = 0;

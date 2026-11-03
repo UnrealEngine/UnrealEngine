@@ -494,6 +494,16 @@ void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdLis
 			WebGPUNoteBufferWrite(Keep.GetReference());   // ue59 web-6: an expanded twin refills
 			if (Keep->bArena)
 			{
+				// The arena uploads once per submit, before it, so draws already encoded this submission would read this write
+				// too. A rewrite gets a fresh range instead (Volatile contents only last until the next lock), and a range
+				// held by a pooled buffer is no longer aliased by newer buffers once the arena wraps.
+				const uint64 PreviousOffset = Keep->ArenaOffset;
+				WGPUBuffer Arena = nullptr;
+				VolatileArenaAllocate(Keep->AllocatedSize, Arena, Keep->ArenaOffset);
+				if (Offset != 0 || uint64(Data.Num()) < Keep->AllocatedSize)
+				{
+					VolatileArenaCopy(PreviousOffset, Keep->ArenaOffset, Keep->AllocatedSize);
+				}
 				VolatileArenaWrite(Keep->ArenaOffset + Offset, Data.GetData(), Data.Num());
 				return;
 			}
