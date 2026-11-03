@@ -14,7 +14,6 @@
 #include "EngineLogs.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Engine/CollisionProfile.h"
-#include "Math/ScaleMatrix.h"
 #include "Math/ScaleRotationTranslationMatrix.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -4959,7 +4958,6 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 				// If the mesh is built via the FastBuild path, just build it each time here instead of using the DDC as a cache.
 				const int32 NumSourceModels = Owner->GetNumSourceModels();
 				AllocateLODResources(NumSourceModels);
-				FBoxSphereBounds::Builder BoundsBuilder;
 				for (int32 LodIndex = 0; LodIndex < NumSourceModels; LodIndex++)
 				{
 					if (Owner->IsMeshDescriptionValid(LodIndex))
@@ -4969,9 +4967,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 							return;
 						}
 
-						const FMeshDescription& MeshDescription = *Owner->GetMeshDescription(LodIndex);
-						Owner->BuildFromMeshDescription(MeshDescription, LODResources[LodIndex]);
-						BoundsBuilder += MeshDescription.GetBounds();
+						Owner->BuildFromMeshDescription(*Owner->GetMeshDescription(LodIndex), LODResources[LodIndex]);
 					}
 					else
 					{
@@ -4979,8 +4975,8 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 					}
 				}
 
-				// This assumes LOD0 has a valid mesh description, so the builder is never empty
-				Bounds = FBoxSphereBounds(BoundsBuilder);
+				// Safe to call since checked above, init bounds
+				Bounds = Owner->GetMeshDescription(0)->GetBounds();
 
 #if RHI_RAYTRACING
 				if (Owner->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform))
@@ -7485,14 +7481,16 @@ void UStaticMesh::CommitMeshDescription(int32 LodIndex, const FCommitMeshDescrip
 	FStaticMeshSourceModel& SourceModel = GetSourceModel(LodIndex);
 	SourceModel.CommitMeshDescription(Params.bUseHashAsGuid);
 
-	// Provisional bounds from the committed LOD0 so the next build can publish them early. This assumes the build result replaces them.
-	// Nanite Assembly bounds must come from Nanite build
-	// Skipped off the game thread, assuming bounds-changed listeners (e.g. HISM tree builds) must run on the game thread
-	if (LodIndex == 0 && !IsNaniteAssembly() && IsInGameThread())
+	if (LodIndex == 0)
 	{
-		if (const FMeshDescription* MeshDescription = SourceModel.GetCachedMeshDescription())
+		// For LOD0, cache the bounds of the mesh description in the static mesh for quick access
+		if (IsNaniteAssembly())
 		{
-			SetExtendedBounds(GetBoundsWithExtensions(MeshDescription->GetBounds().TransformBy(FScaleMatrix(SourceModel.BuildSettings.BuildScale3D))));
+			CachedMeshDescriptionBounds.Reset(); // Nanite Assembly bounds must come from Nanite build
+		}
+		else if (SourceModel.GetCachedMeshDescription())
+		{
+			CachedMeshDescriptionBounds = SourceModel.GetCachedMeshDescription()->GetBounds();
 		}
 	}
 
@@ -7969,9 +7967,22 @@ void UStaticMesh::PrepareDerivedDataForActiveTargetPlatforms()
 
 #endif // #if WITH_EDITORONLY_DATA
 
-FBoxSphereBounds UStaticMesh::GetBoundsWithExtensions(const FBoxSphereBounds& InBounds) const
+void UStaticMesh::CalculateExtendedBounds()
 {
-	FBoxSphereBounds Bounds = InBounds;
+	FBoxSphereBounds Bounds(ForceInit);
+#if WITH_EDITOR
+	if (CachedMeshDescriptionBounds.IsSet())
+	{
+		Bounds = CachedMeshDescriptionBounds.GetValue();
+	}
+	else
+#endif // #if WITH_EDITOR
+	{
+		if (GetRenderData())
+		{
+			Bounds = GetRenderData()->Bounds;
+		}
+	}
 
 	// Only apply bound extension if necessary, as it will result in a larger bounding sphere radius than retrieved from the render data
 	if (!GetNegativeBoundsExtension().IsZero() || !GetPositiveBoundsExtension().IsZero())
@@ -7988,18 +7999,7 @@ FBoxSphereBounds UStaticMesh::GetBoundsWithExtensions(const FBoxSphereBounds& In
 		Bounds.SphereRadius = Bounds.BoxExtent.Size();
 	}
 
-	return Bounds;
-}
-
-void UStaticMesh::CalculateExtendedBounds()
-{
-	FBoxSphereBounds Bounds(ForceInit);
-	if (GetRenderData())
-	{
-		Bounds = GetRenderData()->Bounds;
-	}
-
-	SetExtendedBounds(GetBoundsWithExtensions(Bounds));
+	SetExtendedBounds(Bounds);
 }
 
 FName UStaticMesh::GetLODPathName(const UStaticMesh* Mesh, int32 LODIndex)
@@ -8894,6 +8894,10 @@ void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 	{
 		// Generate and cache render data
 		CacheDerivedData();
+		if (IsNaniteAssembly())
+		{
+			CalculateExtendedBounds(); // in case of changes due to references
+		}
 	}
 
 	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
@@ -9355,26 +9359,6 @@ void UStaticMesh::CheckForMissingShaderModels()
 }
 #endif
 
-#if WITH_EDITOR
-// Saved bounds are acceptable when they enclose the computed bounds without exceeding them by more than a tolerance
-// relative to the mesh size, so they are never smaller than the geometry and only slightly larger.
-static bool AreSavedBoundsWithinTolerance(const FBoxSphereBounds& SavedBounds, const FBoxSphereBounds& ComputedBounds)
-{
-	const double Tolerance = FMath::Max(ComputedBounds.SphereRadius * 1.0e-3, 0.01);
-
-	const FBox SavedBox = SavedBounds.GetBox();
-	const FBox ComputedBox = ComputedBounds.GetBox();
-	if (!SavedBox.IsInsideOrOn(ComputedBox) || !ComputedBox.ExpandBy(Tolerance).IsInsideOrOn(SavedBox))
-	{
-		return false;
-	}
-
-	const double OriginDistance = FVector::Dist(SavedBounds.Origin, ComputedBounds.Origin);
-	const double MinSphereRadius = OriginDistance + ComputedBounds.SphereRadius;
-	return SavedBounds.SphereRadius >= MinSphereRadius && SavedBounds.SphereRadius <= MinSphereRadius + Tolerance;
-}
-#endif // WITH_EDITOR
-
 void UStaticMesh::FinishPostLoadInternal(FStaticMeshPostLoadContext& Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMesh::FinishPostLoad);
@@ -9399,19 +9383,6 @@ void UStaticMesh::FinishPostLoadInternal(FStaticMeshPostLoadContext& Context)
 #endif
 		ReleaseAsyncProperty(EStaticMeshAsyncProperties::RenderData);
 	}
-
-#if WITH_EDITOR
-	// Refresh saved extended bounds here on the game thread, assuming BeginPostLoadInternal may have released them early to other readers.
-	// Keep them when they already enclose the render data's bounds within tolerance to avoid needless cooked data changes.
-	if (!Context.bIsCookedForEditor && !Context.bShouldComputeExtendedBounds && GetRenderData() && GetRenderData()->LODResources.Num() > 0)
-	{
-		const FBoxSphereBounds Bounds = GetBoundsWithExtensions(GetRenderData()->Bounds);
-		if (!AreSavedBoundsWithinTolerance(GetExtendedBounds(), Bounds))
-		{
-			SetExtendedBounds(Bounds);
-		}
-	}
-#endif
 
 	ReleaseAsyncProperty();
 }
@@ -9819,10 +9790,6 @@ bool UStaticMesh::BuildFromMeshDescriptions(const TArray<const FMeshDescription*
 		for (int32 LODIndex = 0; LODIndex < NewNumLODs; LODIndex++)
 		{
 			FMeshBuildSettings& LODBuildSettings = GetSourceModel(LODIndex).BuildSettings;
-			if (Params.bFastBuild)
-			{
-				LODBuildSettings.BuildScale3D = FVector::OneVector;
-			}
 			if (Params.PerLODOverrides.IsValidIndex(LODIndex))
 			{
 				const FBuildMeshDescriptionsLODParams& LODParams = Params.PerLODOverrides[LODIndex];
@@ -9883,12 +9850,7 @@ bool UStaticMesh::BuildFromMeshDescriptions(const TArray<const FMeshDescription*
 		InitResources();
 
 		// Set up RenderData bounds and LOD data
-		FBoxSphereBounds::Builder BoundsBuilder;
-		for (int32 LODIndex = 0; LODIndex < NewNumLODs; LODIndex++)
-		{
-			BoundsBuilder += MeshDescriptions[LODIndex]->GetBounds();
-		}
-		GetRenderData()->Bounds = FBoxSphereBounds(BoundsBuilder);
+		GetRenderData()->Bounds = MeshDescriptions[0]->GetBounds();
 		CalculateExtendedBounds();
 
 		for (int32 LOD = 0; LOD < NewNumLODs; ++LOD)

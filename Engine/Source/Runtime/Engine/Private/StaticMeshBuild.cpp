@@ -454,13 +454,30 @@ void UStaticMesh::BeginBuildInternal(FStaticMeshBuildContext* Context)
 		FStaticMeshAsyncBuildScope AsyncBuildScope(this);
 
 		// Extended bounds are super important to avoid many stalls since a lot of different
-		// systems rely on mesh bounds. Release the current bounds as an approximation while
-		// the build runs. This assumes components using this mesh don't render until it completes,
-		// and that FinishBuildInternal replaces them with the build result.
-		// Nanite Assembly bounds must come from Nanite build
-		if (!IsNaniteAssembly())
+		// systems rely on mesh bounds. If mesh description is available and doesn't require being
+		// loaded, compute bounds right now so we can unlock the property before going async.
+		if (IsNaniteAssembly())
 		{
+			CachedMeshDescriptionBounds.Reset(); // Nanite Assembly bounds must come from Nanite build
+		}
+		else if (IsSourceModelValid(0) && GetSourceModel(0).GetCachedMeshDescription() != nullptr)
+		{
+			CachedMeshDescriptionBounds = GetSourceModel(0).GetCachedMeshDescription()->GetBounds();
+		}
+
+		// CommitMeshDescription will also fill out CachedMeshDescriptionBounds
+		// so the bounds might be available even if ClearMeshDescriptions has been called.
+		if (CachedMeshDescriptionBounds.IsSet())
+		{
+			CalculateExtendedBounds();
+			Context->bShouldComputeExtendedBounds = false;
+
+			// Release the property now that it contains valid values to avoid game-thread stalls while we do the rest async
 			ReleaseAsyncProperty(EStaticMeshAsyncProperties::ExtendedBounds);
+		}
+		else
+		{
+			Context->bShouldComputeExtendedBounds = true;
 		}
 	}
 }
@@ -651,7 +668,7 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 	return bHasRenderDataChanged;
 }
 
-void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged)
+void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bShouldComputeExtendedBounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMesh::PostBuildInternal);
 
@@ -668,10 +685,14 @@ void UStaticMesh::FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAff
 		Component->OnMeshRebuild(bHasRenderDataChanged);
 	}
 
-	// Extended bounds published early in PreBuild are approximate, always replace them with the build result.
-	// Writing them after their early release assumes bounds are only read off the game thread for meshes that have finished compiling.
-	CalculateExtendedBounds();
-
+	// If extended bounds were already calculated in the PreBuild step and are unlocked, 
+	// we will only validate here to avoid modifying the value while another thread could read it.
+	if (bShouldComputeExtendedBounds)
+	{
+		// Calculate extended bounds
+		CalculateExtendedBounds();
+	}
+	
 	// Async build is finished, we can unlock everything now.
 	ReleaseAsyncProperty();
 
