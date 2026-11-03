@@ -4,24 +4,19 @@
 
 #include "Containers/Array.h"
 #include "CoreTypes.h"
-// Defines WITH_SLATE_DEBUGGING, which gates the paint hook below, so it must be included unconditionally,
-// never from inside the guard it defines.
-#include "Debugging/SlateDebugging.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Templates/SharedPointer.h"
 
 class SWidget;
-class FPaintArgs;
-struct FGeometry;
-class FSlateWindowElementList;
+struct FSlateEndWindowPaintArgs;
 
 namespace UE::WidgetFinder::Private
 {
 	/**
 	 * Draws a debug border around the selected widgets in the live UI, as the Widget Reflector visualizes a
-	 * picked widget. Every method is a no-op where Slate debugging is compiled out.
+	 * picked widget.
 	 *
-	 * Hooks FSlateDebugging::PaintDebugElements and outlines each selection's cached geometry whenever its
+	 * Hooks FSlateCoreDelegates::OnEndWindowPaint and outlines each selection's cached geometry whenever its
 	 * owning window paints. The selection is weak, so a destroyed widget simply stops being drawn.
 	 */
 	class FHighlighter
@@ -46,14 +41,8 @@ namespace UE::WidgetFinder::Private
 		void ClearSelection();
 
 	private:
-#if WITH_SLATE_DEBUGGING
-		void HandlePaintDebugElements(
-			const FPaintArgs& Args,
-			const FGeometry& AllottedGeometry,
-			FSlateWindowElementList& OutDrawElements,
-			int32& LayerId);
+		void HandleEndWindowPaint(const FSlateEndWindowPaintArgs& Args);
 		FDelegateHandle PaintHandle;
-#endif
 
 		TArray<TWeakPtr<const SWidget>> SelectedWidgetsWeak;
 	};

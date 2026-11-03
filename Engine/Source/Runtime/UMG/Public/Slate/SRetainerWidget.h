@@ -90,9 +90,7 @@ public:
 
 	//~ SWidget interface
 	UMG_API virtual FChildren* GetChildren() override;
-#if WITH_SLATE_DEBUGGING
 	UMG_API virtual FChildren* Debug_GetChildrenForReflector() override;
-#endif
 
 	UMG_API void SetWorld(UWorld* World);
 
