@@ -1205,10 +1205,13 @@ void UGameUserSettings::EnableHDRDisplayOutputInternal(bool bEnable, int32 Displ
 			CVarHDROutputEnabled->Set(0, bFromUserSettings ? ECVF_SetByGameSetting : ECVF_SetByCode);
 		}
 
-		// Update final requested state for saved config
 #if !PLATFORM_USES_FIXED_HDR_SETTING
 		// Do not override the user setting on console (we rely on the OS setting)
-		bUseHDRDisplayOutput = bEnable;
+		// Preserve the user's preference while HDR is disallowed
+		if (IsHDRAllowed())
+		{
+			bUseHDRDisplayOutput = bEnable;
+		}
 #endif
 		HDRDisplayOutputNits = DisplayNits;
 	}
