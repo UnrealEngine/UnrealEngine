@@ -189,20 +189,6 @@ static TAutoConsoleVariable<int32> CVarLumenPTDebug(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenPTDebugCursorX(
-	TEXT("r.LumenPT.Debug.CursorX"),
-	-1,
-	TEXT("Override default debug visualization cursor position."),
-	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarLumenPTDebugCursorY(
-	TEXT("r.LumenPT.Debug.CursorY"),
-	-1,
-	TEXT("Override default debug visualization cursor position."),
-	ECVF_RenderThreadSafe
-);
-
 namespace LumenPT
 {
 	void ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment)
@@ -708,15 +694,6 @@ TSharedPtr<FLumenPTFrameTemporaries> LumenPT::InitFrameTemporaries(FRDGBuilder& 
 					}
 
 					LumenPTParameters.DebugMode = CVarLumenPTDebug.GetValueOnRenderThread();
-					LumenPTParameters.DebugCursorPosition.X = CVarLumenPTDebugCursorX.GetValueOnRenderThread();
-					LumenPTParameters.DebugCursorPosition.Y = CVarLumenPTDebugCursorY.GetValueOnRenderThread();
-
-					// If editor is disabled then we don't have a valid cursor position and have to force it to the center of the screen
-					if (!GIsEditor && (LumenPTParameters.DebugCursorPosition.X < 0 || LumenPTParameters.DebugCursorPosition.Y < 0))
-					{
-						LumenPTParameters.DebugCursorPosition.X = View.ViewRect.Min.X + View.ViewRect.Width() / 2;
-						LumenPTParameters.DebugCursorPosition.Y = View.ViewRect.Min.Y + View.ViewRect.Height() / 2;
-					}
 				}
 			}
 		}

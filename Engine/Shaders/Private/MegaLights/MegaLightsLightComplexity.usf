@@ -309,7 +309,7 @@ void MegaLightsSortLightsForDisplayCS(
 		bool bDoPrint = GroupThreadId.x == 0;
 
 		FShaderPrintContext WidgetContext = InitShaderPrintContext(bDoPrint, TooltipStartViewUV);
-		Print(WidgetContext, TEXT("Tip: \"r.FreezeMouseCursor 1\" before adjusting depth"));
+		Print(WidgetContext, TEXT("Tip: \"r.DebugCursor.Freeze 1\" before adjusting depth"));
 		
 		WidgetContext = InitShaderPrintContext(bDoPrint, LatchDepthViewUV);
 		bool bLatchDepth = AddCheckbox(WidgetContext, LATCH_DEPTH_CHKBOX_NAME, false /*bDefault*/, GetDefaultFontColor());
@@ -863,8 +863,10 @@ void MegaLightsIntersectDisplayedLightsCS(
 {
 	FShaderPrintContext Context = InitShaderPrintContext(false, GLightListPrintStartPos);
 
-	// Use ShaderPrint cursor pos instead of GetDebugScreenCoord() so that light selection continues to work when View.CursorPosition is fixed
-	uint2 ScreenCoord = all(DebugCursorPosition >= 0) ? DebugCursorPosition : GetCursorPos(Context) * View.ViewResolutionFraction;
+	// Use the live mouse cursor from ShaderPrint instead of GetDebugScreenCoord() so that light selection continues to work when the debug cursor is frozen or overridden
+	const int2 LiveCursorPosition = GetCursorPos(Context);
+	const int2 CursorPos = all(LiveCursorPosition >= 0) ? LiveCursorPosition : View.CursorPosition;
+	int2 ScreenCoord = all(CursorPos >= 0) ? int2(CursorPos * View.ViewResolutionFraction) : -1;
 	
 	float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 	float2 ViewportUV = (ScreenCoord - View.ViewRectMinAndSize.xy + 0.5f) * View.ViewSizeAndInvSize.zw;

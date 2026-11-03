@@ -289,7 +289,7 @@ void LumenReflectionDenoiserTemporalCS(
 	FDebug Debug;
 
 #if PERMUTATION_DEBUG
-	int2 DebugScreenCoord = View.CursorPosition.x >= 0 ? View.CursorPosition * View.ViewResolutionFraction : -1;
+	int2 DebugScreenCoord = all(View.CursorPosition >= 0) ? int2(View.CursorPosition * View.ViewResolutionFraction) : -1;
 	Debug.bActive = all(Coord.SvPosition == DebugScreenCoord);
 	Debug.Context = InitShaderPrintContext(true, float2(0.7, 0.05));
 #endif

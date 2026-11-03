@@ -128,20 +128,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebug(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDebugCursorX(
-	TEXT("r.MegaLights.Debug.CursorX"),
-	-1,
-	TEXT("Override default debug visualization cursor position."),
-	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarMegaLightsDebugCursorY(
-	TEXT("r.MegaLights.Debug.CursorY"),
-	-1,
-	TEXT("Override default debug visualization cursor position."),
-	ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarMegaLightsDebugVolumeSliceIndex(
 	TEXT("r.MegaLights.Debug.VolumeSliceIndex"),
 	-1,
@@ -1685,8 +1671,6 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.MinSampleWeightEstimate = MegaLights::GetMinSampleWeightEstimate();
 		MegaLightsParameters.TileDataStride = TileDataStride;
 		MegaLightsParameters.DownsampledTileDataStride = DownsampledTileDataStride;
-		MegaLightsParameters.DebugCursorPosition.X = CVarMegaLightsDebugCursorX.GetValueOnRenderThread();
-		MegaLightsParameters.DebugCursorPosition.Y = CVarMegaLightsDebugCursorY.GetValueOnRenderThread();
 		MegaLightsParameters.DebugLightId = InvalidDebugLightId;
 		MegaLightsParameters.DebugVisualizeLight = CVarMegaLightsDebugVisualizeLight.GetValueOnRenderThread();
 		MegaLightsParameters.DebugVisualizeTraces = CVarMegaLightsDebugVisualizeTraces.GetValueOnRenderThread();
@@ -1709,13 +1693,6 @@ void FMegaLightsViewContext::SetupStageOne(
 			MegaLightsParameters.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, nullptr, View, nullptr, MegaLightsParameters.CloudShadow);
 			MegaLightsParameters.SelectedForwardDirectionalLightIndex = INDEX_NONE;
 			MegaLightsParameters.bDirectionalLightPerPixelTransmittanceEnabled = 0;
-		}
-
-		// If editor is disabled then we don't have a valid cursor position and have to force it to the center of the screen
-		if (!GIsEditor && (MegaLightsParameters.DebugCursorPosition.X < 0 || MegaLightsParameters.DebugCursorPosition.Y < 0))
-		{		
-			MegaLightsParameters.DebugCursorPosition.X = View.ViewRect.Min.X + View.ViewRect.Width() / 2;
-			MegaLightsParameters.DebugCursorPosition.Y = View.ViewRect.Min.Y + View.ViewRect.Height() / 2;
 		}
 
 		// screen traces use ClosestHZB, volume sampling/shading uses FurthestHZB
