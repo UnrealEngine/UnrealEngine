@@ -225,10 +225,51 @@ namespace verse
 		return false;
 	}
 
+	static void EnqueuePhysicsCommand(
+		Chaos::FSingleParticlePhysicsProxy* Proxy,
+		UWorld* World,
+		TFunction<void(Chaos::FPBDRigidParticleHandle*)> Command);
+
 	void has_ue_physics_properties_impl::SetGravityEnabledImpl(bool In)
 	{
+		// Always keep the replicated value current: it is what late joiners, OnRep and the pending replays below read.
 		GravityEnabledInternal.Set(In, this);
-		OnRep_GravityEnabledInternal();
+
+		if (IsValid(Owner) == false || Owner->GetOwner() == nullptr)
+		{
+			// Not initialized yet. Applied in OnInitializedInternal.
+			OnRep_GravityEnabledInternal();
+			return;
+		}
+
+		for (FMeshPartPhysicsAssociation::FPerBodyAccessor PerRigidBody : FMeshPartPhysicsAssociation::GetBodies(Owner))
+		{
+			if (FVerseRigidBody* Body = PerRigidBody.RigidBody)
+			{
+				FBodyInstance& BodyInstance = Body->GetBodyInstance();
+				if (Chaos::FSingleParticlePhysicsProxy* Proxy = BodyInstance.GetPhysicsActor())
+				{
+					// Keep GetGravityEnabledImpl consistent.
+					BodyInstance.bEnableGravity = In;
+
+					// Gravity is a control flag in the proxy's game-thread dynamic-misc data, and nothing syncs it back from the solver.
+					// Without this write, a later dynamic-misc push (linear ether drag, for example) copies the stale flag over the command below.
+					Proxy->GetGameThreadAPI().SetGravityEnabled(In);
+
+					//Someone triggered a verse mechanic that needs synchronization on a predicts callstack on a client
+					EnqueuePhysicsCommand(Proxy, Owner->GetOwner()->GetWorld(),
+						[In](Chaos::FPBDRigidParticleHandle* Rigid)
+						{
+							Rigid->SetGravityEnabled(In);
+						});
+				}
+				else
+				{
+					// No physics actor yet, so there is nothing to record. Applied from GravityEnabledInternal in OnBeginSimulationInternal.
+					bPendingGravityEnabledPhysicsActor = true;
+				}
+			}
+		}
 	}
 
 	void has_ue_physics_properties_impl::OnRep_GravityEnabledInternal()

@@ -45,7 +45,8 @@ has_ue_physics_properties<epic_internal><native> := interface<epic_internal>:
             return Part.HasUEPhysicsPropertiesImpl.GetGravityEnabledImpl()
         return false
 
-    SetGravityEnabled<native_callable><epic_internal>(In:logic):void = 
+    @doc("Enables or disables gravity on the physics body and records the change in the resim buffer. Safe to call from a <predicts> context")
+    SetGravityEnabled<native_callable><epic_internal>(In:logic)<predicts><transacts>:void =
         if:
             Part := mesh_part[Self]
         then:
@@ -198,7 +199,7 @@ has_ue_physics_properties<epic_internal><native> := interface<epic_internal>:
 @available{MinUploadedAtFNVersion := 4100}
 has_ue_physics_properties_impl<epic_internal><native> := class<final><predicts>():
     GetGravityEnabledImpl<epic_internal><native>()<reads>:logic
-    SetGravityEnabledImpl<epic_internal><native>(In:logic):void
+    SetGravityEnabledImpl<epic_internal><native>(In:logic)<predicts><transacts>:void
     GetGravityGroupIndexImpl<epic_internal><native>()<reads>:int
     SetGravityGroupIndexImpl<epic_internal><native>(In:int):void
     GetCollisionProfileNameImpl<epic_internal><native>()<reads>:string
