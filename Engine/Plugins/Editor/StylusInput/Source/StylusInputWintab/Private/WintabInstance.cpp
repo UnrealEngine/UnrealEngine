@@ -1034,10 +1034,15 @@ namespace UE::StylusInput::Wintab
 
 	void FWintabInstance::UpdateWindowRect()
 	{
-		if (!ensure(WintabAPI.GetWindowRect(OSWindowHandle, &WindowRect)))
+		RECT ClientRect = {};
+		POINT ClientOrigin = {};
+		if (!ensure(WintabAPI.GetClientRect(OSWindowHandle, &ClientRect) && WintabAPI.ClientToScreen(OSWindowHandle, &ClientOrigin)))
 		{
-			LogError(LOG_PREAMBLE, "Could not retrieve window rectangle; coordinates mapping will be incorrect!");
+			LogError(LOG_PREAMBLE, "Could not retrieve client rectangle; coordinate mapping will be incorrect.");
+			return;
 		}
+
+		WindowRect = {ClientOrigin.x, ClientOrigin.y, ClientOrigin.x + ClientRect.right, ClientOrigin.y + ClientRect.bottom};
 	}
 
 	void FWintabInstance::ProcessCursorChange(uint32 TabletContextID, const PACKET& WintabPacket)

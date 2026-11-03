@@ -57,8 +57,11 @@ namespace UE::StylusInput::Wintab
 
 		void UpdateNumberOfDevices() const;
 
-		using FFuncGetWindowRect = BOOL(HWND, LPRECT);
-		FFuncGetWindowRect* GetWindowRect = nullptr;
+		using FFuncGetClientRect = BOOL(HWND, LPRECT);
+		FFuncGetClientRect* GetClientRect = nullptr;
+
+		using FFuncClientToScreen = BOOL(HWND, LPPOINT);
+		FFuncClientToScreen* ClientToScreen = nullptr;
 
 		using FFuncGetSystemMetrics = int(int);
 		FFuncGetSystemMetrics* GetSystemMetrics = nullptr;
