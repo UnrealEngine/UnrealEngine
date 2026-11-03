@@ -26,6 +26,7 @@ EListOpResultCode UnaryListToListOp(const ListType1& List1, ListTypeOut& OutputL
 {
 	if (List1.List.IsValid() == false)
 	{
+		OutputList.Reset();
 		return EListOpResultCode::DifferentSizes;
 	}
 
@@ -58,6 +59,7 @@ EListOpResultCode BinaryListToListOp(const ListType1& List1, const ListType2& Li
 {
 	if (List1.List.IsValid() == false || List2.List.IsValid() == false || List1.List->Num() != List2.List->Num() )
 	{
+		OutputList.Reset();
 		return EListOpResultCode::DifferentSizes;
 	}
 
