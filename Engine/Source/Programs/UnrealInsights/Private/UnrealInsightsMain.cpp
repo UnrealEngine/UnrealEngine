@@ -27,7 +27,8 @@ FString GetTraceFileFromCmdLine(const TCHAR* CommandLine)
 	FilenameBuffer[0] = 0;
 
 	// Try getting the trace file from the -OpenTraceFile= parameter first.
-	if (FParse::Value(CommandLine, TEXT("-OpenTraceFile="), FilenameBuffer, MaxPath, true))
+	// Allow separator token in value to support file names containing "," for example.
+	if (FParse::Value(CommandLine, TEXT("-OpenTraceFile="), FilenameBuffer, MaxPath, false))
 	{
 		FString TraceFile(FilenameBuffer);
 		delete[] FilenameBuffer;
