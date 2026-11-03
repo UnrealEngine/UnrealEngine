@@ -5,6 +5,7 @@
 #include "WebGPUBindGroups.h"
 #include "WebGPUStats.h"
 #include "WebGPUDebugDump.h"
+#include "WebGPUDepthAspectCopy.h"
 #include "RHIStaticStates.h"
 #include "Misc/Crc.h"
 #include "Hash/CityHash.h"
@@ -849,6 +850,18 @@ namespace UE::WebGPU
 				if (Texture && Binding.Kind == EWebGPUBindingKind::SampledTexture
 					&& (GWebGPU.bPerAspectUsage ? (bStencilView ? bStencilConflict : bDepthConflict) : (bDepthConflict || bStencilConflict)))
 				{
+					// Where usage is tracked for the whole texture and the pass writes only the other aspect, the copy of this aspect
+					// made before the pass binds (WebGPUDepthAspectCopy.h), as the texture itself does where usage is per aspect
+					if (!GWebGPU.bPerAspectUsage && !(bStencilView ? bStencilConflict : bDepthConflict)
+						&& DepthAspectCopyView(Texture, Bound, Binding, bStencilView, R.View, R.Type))
+					{
+						const WGPUTextureSampleType CopySampleType = LayoutSampleType(Binding.SampleType, R.Type);
+						if (CopySampleType == WGPUTextureSampleType_UnfilterableFloat || CopySampleType == WGPUTextureSampleType_Uint || CopySampleType == WGPUTextureSampleType_Sint)
+						{
+							UnfilterableBindings.Add(Binding.Binding);
+						}
+						continue;
+					}
 					static int32 Logged = 0;
 					if (Logged++ < 4)
 					{

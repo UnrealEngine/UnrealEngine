@@ -10,6 +10,7 @@ extern std::atomic<int32> GDrawsSkippedPending;
 #include "WebGPUStats.h"
 #include "WebGPUQueries.h"
 #include "WebGPUDebugDump.h"
+#include "WebGPUDepthAspectCopy.h"
 #include "RHICommandList.h"
 #include "RHIStaticStates.h"
 #include "PipelineStateCache.h"
@@ -795,6 +796,9 @@ namespace
 		EmitPendingClears();
 		EndComputePass();
 		EnsureEncoder();
+		// Where usage is tracked for the whole texture, the copy of the depth target's other aspect that this pass's draws
+		// sample is made before the pass (WebGPUDepthAspectCopy.h)
+		CopyDepthAspectForPass(Lazy.DepthWritten, Lazy.StencilWritten);
 		WGPURenderPassDescriptor PassDesc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
 		PassDesc.colorAttachmentCount = Lazy.Colors.Num();
 		PassDesc.colorAttachments = Lazy.Colors.GetData();
@@ -1238,6 +1242,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 			// QA-0052: per aspect; WebGPU checks a sampled depth-stencil view against the attachment aspect by aspect
 			DepthWritten = !DepthAttachment.depthReadOnly ? Depth.GetReference() : nullptr;
 			StencilWritten = (Format.bStencil && !DepthAttachment.stencilReadOnly) ? Depth.GetReference() : nullptr;
+			NoteDepthStencilWrites(DepthWritten, StencilWritten);   // copies of the written aspects are stale from here on
 			if (Colors.Num() == 0)
 			{
 				S.PassWidth = Desc.Extent.X;

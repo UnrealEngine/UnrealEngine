@@ -348,6 +348,15 @@ public:
 	class FWebGPUViewport* Viewport = nullptr;
 	/** w169: the bytes counted in the RHI memory stats */
 	uint64 StatsSize = 0;
+	/** Depth-stencil textures (WebGPUDepthAspectCopy.cpp): the writes of each aspect by passes and copies, and the copy that
+	 *  draws sample where the implementation tracks usage for the whole texture, with the writes it holds; executor */
+	uint32 DepthWrites = 1;
+	uint32 StencilWrites = 1;
+	WGPUTexture AspectCopy = nullptr;
+	uint32 AspectCopyDepthWrites = 0;
+	uint32 AspectCopyStencilWrites = 0;
+	uint8 AspectCopiesWanted = 0;
+	TMap<uint64, WGPUTextureView> AspectCopyViews;
 
 	WGPUTextureView GetView(uint32 MipIndex, uint32 NumMips, uint32 ArraySlice, uint32 NumSlices, WGPUTextureViewDimension Dimension, WGPUTextureAspect Aspect = WGPUTextureAspect_All, bool bStorage = false);
 	WGPUTexture GetTexture();

@@ -595,13 +595,16 @@ FWebGPUTexture::~FWebGPUTexture()
 	TArray<WGPUTextureView> AllViews;
 	Views.GenerateValueArray(AllViews);
 	if (DefaultView) { AllViews.Add(DefaultView); }
-	if (Handle || AllViews.Num())
+	for (const TPair<uint64, WGPUTextureView>& CopyView : AspectCopyViews) { AllViews.Add(CopyView.Value); }   // WebGPUDepthAspectCopy.cpp
+	WGPUTexture CopyHandle = AspectCopy;
+	if (Handle || CopyHandle || AllViews.Num())
 	{
 		const bool bBackBuffer = bIsBackBuffer;
-		GWebGPUExecutor.Enqueue([Handle, bBackBuffer, AllViews = MoveTemp(AllViews)]()
+		GWebGPUExecutor.Enqueue([Handle, CopyHandle, bBackBuffer, AllViews = MoveTemp(AllViews)]()
 		{
 			EndPassIfHeld();   // w167: a held pass keyed by these views must not take a new texture whose view reuses the handle
 			for (WGPUTextureView View : AllViews) { ForgetBindGroupsUsing(View); wgpuTextureViewRelease(View); }
+			if (CopyHandle) { WebGPUDeferDestroy(CopyHandle); }
 			if (Handle) { UntrackTexture(Handle); if (bBackBuffer) { wgpuTextureRelease(Handle); } else { WebGPUDeferDestroy(Handle); } }
 		});
 	}
