@@ -29,6 +29,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "Streaming/LevelStreamingDelegates.h"
+#include "UObject/UObjectBaseUtility.h"
 #include "UObject/UObjectGlobals.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "WorldPartition/WorldPartition.h"
@@ -448,7 +449,7 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 
 	// Update and grab unique generation sources.
 	GenSources.Empty(GenSources.Num());
-	if (Context.bAnyRuntimeGenSourcesExist)
+	if (Context.bAnyRuntimeGenSourcesExist && !IsGenerationPaused())
 	{
 		GenSourceManager->Tick();
 		GenSourceManager->GetUniqueGenSources(Context, GenSources);
@@ -523,6 +524,36 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
 	PCGRuntimeGenSchedulerHelpers::Stats.EndTick(*this, GenSources);
 #endif
+}
+
+void FPCGRuntimeGenScheduler::PauseGeneration()
+{
+	++GenerationPauseCount;
+	UE_LOGF(LogPCG, Verbose, "Runtime generation pause requested in world '%ls' (pause count: %d).", *GetNameSafe(Context.World), GenerationPauseCount);
+	SourcesToGenerate.Reset();
+	TimeToNextTick = 0.0;
+}
+
+void FPCGRuntimeGenScheduler::ResumeGeneration()
+{
+	if (!ensureMsgf(GenerationPauseCount > 0, TEXT("Runtime generation resume requested without a matching pause in world '%s' (pause count: %d)."), *GetNameSafe(Context.World), GenerationPauseCount))
+	{
+		return;
+	}
+
+	if (--GenerationPauseCount == 0)
+	{
+		ChangeDetector.FlushCachedState();
+		bContextDirty = true;
+		TimeToNextTick = 0.0;
+	}
+
+	UE_LOGF(LogPCG, Verbose, "Runtime generation resume requested in world '%ls' (pause count: %d).", *GetNameSafe(Context.World), GenerationPauseCount);
+}
+
+bool FPCGRuntimeGenScheduler::IsGenerationPaused() const
+{
+	return GenerationPauseCount > 0;
 }
 
 bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)

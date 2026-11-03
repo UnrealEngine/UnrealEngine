@@ -45,6 +45,7 @@
 #include "AssetEditorMode/Tools/PCGAssetEditorInteractiveTool.h"
 #include "ChangeTracking/PCGActorTracker.h"
 #include "ChangeTracking/PCGComponentChangeHandler.h"
+#include "ChangeTracking/PCGEditorToolTracker.h"
 #include "ChangeTracking/PCGLandscapeTracker.h"
 #include "ChangeTracking/PCGMiscTracker.h"
 #include "ChangeTracking/PCGRuntimeGenChangeHandler.h"
@@ -132,6 +133,9 @@ namespace PCGEditorGraphSwitches
 namespace PCGEditorModule
 {
 	static const FName PCGBuildType(TEXT("PCG"));
+
+	static const TCHAR* EditorToolTrackerError = TEXT("Editor modes can't be registered for tool tracking before the module is loaded."
+		"Registration must be deferred until module startup, and the registering module must depend on PCGEditor.");
 }
 
 void FPCGEditorModule::StartupModule()
@@ -196,6 +200,8 @@ void FPCGEditorModule::ShutdownModule()
 	LoadDataAssetChangeTracker.Reset();
 
 	ManualEditPanelManager.Reset();
+
+	EditorToolTracker.DetachFromLevelEditor();
 
 	UnregisterTrackerFactories();
 	UnregisterDeltaViewportExtensions();
@@ -344,6 +350,8 @@ void FPCGEditorModule::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEdit
 		if (!IsRunningCommandlet())
 		{
 			ManualEditPanelManager = MakeUnique<FPCGManualEditPanelManager>();
+
+			EditorToolTracker.AttachToLevelEditor(InLevelEditor.ToSharedRef());
 		}
 	}
 }
@@ -1155,6 +1163,18 @@ const FPCGDeltaViewportExtensionRegistry& FPCGEditorModule::GetConstDeltaViewpor
 FPCGDeltaViewportExtensionRegistry& FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry()
 {
 	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaViewportExtensionRegistry;
+}
+
+const FPCGEditorToolTracker& FPCGEditorModule::GetConstEditorToolTracker()
+{
+	checkf(FModuleManager::Get().IsModuleLoaded("PCGEditor"), TEXT("%s"), PCGEditorModule::EditorToolTrackerError);
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").EditorToolTracker;
+}
+
+FPCGEditorToolTracker& FPCGEditorModule::GetMutableEditorToolTracker()
+{
+	checkf(FModuleManager::Get().IsModuleLoaded("PCGEditor"), TEXT("%s"), PCGEditorModule::EditorToolTrackerError);
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").EditorToolTracker;
 }
 
 void FPCGEditorModule::RegisterTrackerFactories()

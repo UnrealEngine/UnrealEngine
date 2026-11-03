@@ -6,10 +6,14 @@
 #include "Data/PCGMeshTerrainSectionData.h"
 #include "Visualizations/PCGMeshTerrainSectionDataVisualization.h"
 
+#include "PCGEditorModule.h"
 #include "PCGModule.h"
+#include "ChangeTracking/PCGEditorToolTracker.h"
 #include "Data/Registry/PCGDataTypeRegistry.h"
 #include "PCGDataVisualizationRegistry.h"
 
+#include "MeshTerrainMode.h"
+#include "ModelingToolsEditorMode.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
@@ -21,6 +25,7 @@ void FPCGMegaMeshInteropEditorModule::StartupModule()
 {
 	RegisterPinColors();
 	RegisterDataVisualizations();
+	RegisterEditorToolTracking();
 
 	// Register onto the PreExit, because we need the class to be still valid to remove them from the mapping
 	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGMegaMeshInteropEditorModule::PreExit);
@@ -39,6 +44,7 @@ void FPCGMegaMeshInteropEditorModule::ShutdownModule()
 
 void FPCGMegaMeshInteropEditorModule::PreExit()
 {
+	UnregisterEditorToolTracking();
 	UnregisterDataVisualizations();
 	UnregisterPinColors();
 }
@@ -71,4 +77,20 @@ void FPCGMegaMeshInteropEditorModule::UnregisterDataVisualizations()
 		FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetMutablePCGDataVisualizationRegistry();
 		DataVisRegistry.UnregisterPCGDataVisualization(UE::MeshPartition::UPCGMeshTerrainSectionData::StaticClass());
 	}
+}
+
+void FPCGMegaMeshInteropEditorModule::RegisterEditorToolTracking()
+{
+	FPCGEditorToolTracker& ToolTracker = FPCGEditorModule::GetMutableEditorToolTracker();
+
+	ToolTracker.RegisterMode(UE::MeshTerrain::UMeshTerrainMode::EM_MeshTerrainEditorModeId);
+	ToolTracker.RegisterMode(UModelingToolsEditorMode::EM_ModelingToolsEditorModeId);
+}
+
+void FPCGMegaMeshInteropEditorModule::UnregisterEditorToolTracking()
+{
+	FPCGEditorToolTracker& ToolTracker = FPCGEditorModule::GetMutableEditorToolTracker();
+
+	ToolTracker.UnregisterMode(UE::MeshTerrain::UMeshTerrainMode::EM_MeshTerrainEditorModeId);
+	ToolTracker.UnregisterMode(UModelingToolsEditorMode::EM_ModelingToolsEditorModeId);
 }
