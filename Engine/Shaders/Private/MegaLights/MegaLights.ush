@@ -80,6 +80,7 @@ bool IsTexturedLightTileType(uint TileType)
 	};
 #endif
 
+#include "../LightCulling.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
 
 #if !PLATFORM_SUPPORTS_REAL_TYPES
@@ -387,20 +388,6 @@ uint2 SampleCoordToScreenCoord(uint2 SampleCoord)
 {
 	uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
 	return DownsampledScreenCoord * GetDownsampleFactor() + GetSampleScreenCoordJitter(DownsampledScreenCoord);
-}
-
-// Smooth blend out of X values below Treshold to 0
-float SmoothFalloffMask(float X, float Treshold)
-{
-	float Mask = 1.0;
-
-	if (X > 0.0)
-	{
-		float NormalizedX = Pow4(Treshold / X);
-		Mask = Pow2(saturate(1.0 - NormalizedX));
-	}
-
-	return Mask;
 }
 
 groupshared uint SharedGroupDword;

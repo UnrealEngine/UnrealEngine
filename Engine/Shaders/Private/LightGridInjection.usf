@@ -17,7 +17,7 @@
 
 
 #include "/Engine/Shared/LightGridDefinitions.h"
-#include "MegaLights/MegaLightsEstimateLight.ush"
+#include "LightCulling.ush"
 
 RWStructuredBuffer<uint> RWNumCulledLightsGrid;
 
@@ -258,7 +258,7 @@ bool OverlapsLight(uint LocalLightIndex, FCellBounds CellBounds, out bool bIsRec
 				1.0f / LightRadius,	
 				LightFalloffExponent);
 
-			bPassEstimatedWeightTest = EstimatedWeight > MinSampleWeightEstimate;
+			bPassEstimatedWeightTest = EstimatedWeight >= MinSampleWeightEstimate;
 		}
 
 		bool bPassSpotLightTest = true;
