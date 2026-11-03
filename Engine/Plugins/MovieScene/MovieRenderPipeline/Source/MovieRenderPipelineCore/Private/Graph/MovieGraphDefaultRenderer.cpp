@@ -477,6 +477,13 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 
 	for (const TObjectPtr<UMovieGraphRenderPassNode>& RenderPass : RenderPassesInUse)
 	{
+		// A pass can request a shutdown while resolving its camera. The frame is then left incomplete in the output
+		// merger, so none of it is written; the remaining passes would only cost GPU time.
+		if (GetOwningGraph()->IsShutdownRequested())
+		{
+			break;
+		}
+
 		// Pass in a copy of the traversal context so the renderer can decide what to do with it.
 		RenderPass->Render(CurrentTraversalContext, InTimeStepData);
 	}
@@ -687,6 +694,18 @@ UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCame
 	// If we're not rendering all cameras, InCameraIndex is -1.
 	const bool bRenderAllCameras = InCameraIndex >= 0;
 	TArray<UE::MovieGraph::FMinimalCameraInfo> MinimalCameraInfos = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()], bRenderAllCameras);
+	if (GetOwningGraph()->IsShutdownRequested())
+	{
+		return CameraInfo;
+	}
+
+	// Warm-up output is discarded, and a spawnable camera's spawn section can begin after the warm-up range, so a data
+	// source may have no camera yet without that being an error.
+	if (MinimalCameraInfos.IsEmpty() && CurrentShot->ShotInfo.State == EMovieRenderShotState::WarmingUp)
+	{
+		return CameraInfo;
+	}
+
 	if (!ensureAlways(MinimalCameraInfos.IsValidIndex(LocalArrayIndex)))
 	{
 		return CameraInfo;
@@ -701,6 +720,7 @@ UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCame
 
 	CameraInfo.ViewInfo = MinimalCameraInfos[LocalArrayIndex].ViewInfo;
 	CameraInfo.ViewActor = MinimalCameraInfos[LocalArrayIndex].ViewActor.Get();
+	CameraInfo.bUseCameraManagerPostProcess = MinimalCameraInfos[LocalArrayIndex].bUseCameraManagerPostProcess;
 
 	return CameraInfo;
 }

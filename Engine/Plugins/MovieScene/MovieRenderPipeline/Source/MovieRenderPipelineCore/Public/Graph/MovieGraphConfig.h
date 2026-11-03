@@ -21,6 +21,9 @@ class UMovieGraphSubgraphNode;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieGraphVariableChanged, class UMovieGraphMember*);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieGraphInputChanged, class UMovieGraphMember*);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMovieGraphOutputChanged, class UMovieGraphMember*);
+
+	// Declared in the module's Internal headers (Graph/IMovieGraphEditorBridge.h); see UMovieGraphConfig::SetEditorBridge()
+	class IMovieGraphEditorBridge;
 #endif
 
 UCLASS(MinimalAPI, Abstract)
@@ -41,13 +44,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	FString GetMemberName() const { return Name; }
 
-	/** Sets the name of this member. Returns true if the rename was successful, else false. */
+	/**
+	 * Sets the name of this member. Returns true if the rename was successful, else false. If the rename isn't possible, also raises a
+	 * script error with the reason (see CanRename()).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API virtual bool SetMemberName(const FString& InNewName);
 
 	/**
 	 * Determines if this member can be renamed to the specified name. If the rename is not possible, returns false
 	 * and OutError is populated with the reason, else returns true.
+	 *
+	 * Python scripting: if the rename is possible, returns an empty Text; otherwise, returns None. The reason isn't returned, so in most
+	 * cases call SetMemberName() directly instead; it raises an error with the reason if the rename isn't possible.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	UE_API virtual bool CanRename(const FText& InNewName, FText& OutError) const;
@@ -317,6 +326,43 @@ struct FMovieGraphEvaluatedSettingsStack
 	TArray<TObjectPtr<UMovieGraphNode>> NodeInstances;
 };
 
+/** A comment box in a graph. Comment boxes annotate the graph in the editor and have no effect on evaluation. */
+USTRUCT(BlueprintType)
+struct FMovieGraphCommentBox
+{
+	GENERATED_BODY()
+
+	/** Identifies the comment box within its graph. Assigned when the comment box is added to a graph. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	FGuid Id;
+
+	/** The text shown in the comment box's title bar. */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	FString Text;
+
+	/**
+	 * Position of the comment box's top-left corner, in graph units. Rounded to whole units when applied, and must be within the range of a
+	 * 32-bit integer.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	FVector2D Position = FVector2D::ZeroVector;
+
+	/**
+	 * Width and height of the comment box, in graph units. Both must be at least 1 and within the range of a 32-bit integer. Rounded to whole
+	 * units when applied.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	FVector2D Size = FVector2D(400.0, 100.0);
+
+	/** Color of the comment box's title bar and background. */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	FLinearColor Color = FLinearColor::White;
+
+	/** Font size of the comment box's text, from 1 to 1000. */
+	UPROPERTY(BlueprintReadWrite, Category = "Movie Graph")
+	int32 FontSize = 18;
+};
+
 /**
 * A flattened list of configuration values for a given Graph Branch. For named branches, this includes the "Globals"
 * branch (for any value not also overridden by the named branch).
@@ -481,6 +527,12 @@ public:
  		return OutKeys;
 	}
 
+	/**
+	 * Gets the first setting node of type InClass (or a subclass, unless bExactMatch is true) in the given branch.
+	 *
+	 * If the branch has no such node and bIncludeCDOs is true (the default), returns the class default object rather than
+	 * nullptr, so a non-null result does not mean the setting is in the branch. Pass bIncludeCDOs=false to get nullptr instead.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UMovieGraphSettingNode* GetSettingForBranch(UClass* InClass, const FName InBranchName, bool bIncludeCDOs = true, bool bExactMatch = false) const
 	{
@@ -493,6 +545,12 @@ public:
 		return nullptr;
 	}
 
+	/**
+	 * Gets all setting nodes of type InClass (or a subclass, unless bExactMatch is true) in the given branch.
+	 *
+	 * If the branch has no such nodes and bIncludeCDOs is true (the default), returns an array containing only the class default
+	 * object rather than an empty array. Pass bIncludeCDOs=false to get an empty array instead.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	TArray<UMovieGraphSettingNode*> GetSettingsForBranch(UClass* InClass, const FName InBranchName, bool bIncludeCDOs = true, bool bExactMatch = false) const
 	{
@@ -744,6 +802,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API bool RemoveNodes(TArray<UMovieGraphNode*> InNodes);
 
+	/**
+	 * Copies the given nodes into this graph. The nodes must all belong to one graph, which may be this graph (duplicate) or
+	 * another graph (copy/paste). Each copy is independent of its source, including any subobjects such as collections and
+	 * modifiers, and gets a new GUID. Edges between the given nodes are recreated between the copies; edges to nodes outside
+	 * the set are not. Copies keep their source positions, shifted by InOffsetX/InOffsetY.
+	 *
+	 * Raises a script error, and changes nothing, if any node is null, is listed more than once, is not part of a graph, is the
+	 * Inputs or Outputs node, or is rejected by its CanBeCopiedToGraph() (for example, a variable node from another graph).
+	 *
+	 * Returns the copies in the same order as InNodes.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API TArray<UMovieGraphNode*> DuplicateNodes(const TArray<UMovieGraphNode*>& InNodes, const int32 InOffsetX = 0, const int32 InOffsetY = 0);
+
 	/** Gets the automatically generated "Inputs" node in the Graph. */
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	UMovieGraphNode* GetInputNode() const { return InputNode; }
@@ -752,7 +824,33 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	UMovieGraphNode* GetOutputNode() const { return OutputNode; }
 
+	/** Gets every node in the graph except the Inputs and Outputs nodes (see GetInputNode and GetOutputNode). */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API TArray<UMovieGraphNode*> GetAllNodes() const;
+
+	/**
+	 * Gets every node in the graph except the Inputs and Outputs nodes (see GetInputNode and GetOutputNode).
+	 * The same as GetAllNodes(); GetAllNodes() is just a newer PythonCallable version.
+	 */
 	const TArray<TObjectPtr<UMovieGraphNode>>& GetNodes() const { return AllNodes; }
+
+	/**
+	 * Gets a text snapshot of the whole graph, including the Inputs and Outputs nodes and any nodes that are disconnected
+	 * from the Outputs node. Mostly intended for AI models to consume; scripts that need to act on individual nodes should
+	 * use GetAllNodes(), GetInputNode() and GetOutputNode() instead.
+	 *
+	 * The snapshot starts with the graph path and its branch names. Each node follows as a line in the form
+	 * "[Display Name] {ObjectName} (ClassPath)", with " [DISCONNECTED FROM OUTPUT]" appended if the node cannot be reached
+	 * by traversing upstream from the Outputs node. Below each node are its input and output pins and the
+	 * "[Display Name] {ObjectName}.PinLabel" endpoints they connect to. Unnamed pins are shown as "(default)".
+	 *
+	 * Display names are included only in editor builds when bIncludeNodeTitles is true. Otherwise, the "[Display Name] "
+	 * prefix is omitted from both node lines and connected endpoints. All other topology information is available at runtime.
+	 *
+	 * The ObjectName can be passed to unreal.find_object(graph, object_name) to get the node from Python.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API FString GetGraphTopology(const bool bIncludeNodeTitles = true) const;
 
 	/** Returns an array of the branch names for the OutputNode on this Graph. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
@@ -896,6 +994,49 @@ public:
 
 	/** Sets the editor-only nodes in this graph. */
 	UE_API void SetEditorOnlyNodes(const TArray<TObjectPtr<const UObject>>& InNodes);
+
+	/**
+	 * Adds a comment box to the graph, the same as adding one in the graph editor, and returns it with its ID assigned (any ID in
+	 * InCommentBox is ignored). Works whether or not the graph is open in the editor.
+	 *
+	 * Raises a script error, and adds nothing, if the position or size is invalid (see FMovieGraphCommentBox), the font size is outside 1-1000,
+	 * or the graph's asset is in a folder that can't be written to.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API FMovieGraphCommentBox AddCommentBox(const FMovieGraphCommentBox& InCommentBox);
+
+	/** Gets every comment box in the graph. */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API TArray<FMovieGraphCommentBox> GetCommentBoxes() const;
+
+	/**
+	 * Changes an existing comment box's text, position, size, color and font size to the values in InCommentBox. InCommentBox's ID selects
+	 * which comment box to change, so start from a comment box returned by GetCommentBoxes() or AddCommentBox(), edit its values, and pass it
+	 * here.
+	 *
+	 * Raises a script error, and changes nothing, if the graph has no comment box with that ID, the position or size is invalid (see
+	 * FMovieGraphCommentBox), the font size is outside 1-1000, or the graph's asset is in a folder that can't be written to.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API void UpdateCommentBox(const FMovieGraphCommentBox& InCommentBox);
+
+	/**
+	 * Removes the comment box with the given ID. The nodes inside it are not removed.
+	 *
+	 * Raises a script error, and removes nothing, if the graph has no comment box with that ID or the graph's asset is in a folder that can't
+	 * be written to.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API void RemoveCommentBox(const FGuid& InCommentBoxId);
+
+	/**
+	 * Gets the nodes inside the comment box with the given ID, including the Inputs and Outputs nodes. A node is inside if its position (its
+	 * top-left corner, see UMovieGraphNode::GetNodePosX() and GetNodePosY()) is on or within the comment box's bounds.
+	 *
+	 * Raises a script error if the graph has no comment box with that ID.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API TArray<UMovieGraphNode*> GetNodesInCommentBox(const FGuid& InCommentBoxId) const;
 #endif
 
 	/**
@@ -1077,6 +1218,14 @@ private:
 
 	/** Adds members to the graph that should always be available. */
 	UE_API void AddDefaultMembers();
+
+#if WITH_EDITOR
+	// Only the editor module may register the bridge to the graph's editor representation
+	friend class FMovieRenderPipelineEditorModule;
+
+	/** Sets the bridge to the graph's editor representation. Called by the editor module on startup and shutdown. */
+	static UE_API void SetEditorBridge(TSharedPtr<IMovieGraphEditorBridge> InEditorBridge);
+#endif
 
 private:
 	/** All user (not global) variables which are available for use in the graph. */

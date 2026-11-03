@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Graph/MovieGraphEditorExecutor.h"
 #include "LevelSequenceEditorModule.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
@@ -164,7 +165,7 @@ void UMoviePipelineQueueSubsystem::RenderQueueWithExecutorInstance(UMoviePipelin
 
 void UMoviePipelineQueueSubsystem::OnSequencerContextBinding(bool& bAllowBinding)
 {
-	if (ActiveExecutor && ActiveExecutor->IsRendering())
+	if (ActiveExecutor && ActiveExecutor->IsRendering() && !ActiveExecutor->IsA<UMovieGraphEditorExecutor>())
 	{
 		bAllowBinding = false;
 	}
@@ -172,7 +173,7 @@ void UMoviePipelineQueueSubsystem::OnSequencerContextBinding(bool& bAllowBinding
 
 void UMoviePipelineQueueSubsystem::OnExecutorFinished(UMoviePipelineExecutorBase* InPipelineExecutor, bool bSuccess)
 {
-	ILevelSequenceEditorModule* LevelSequenceEditorModule = FModuleManager::GetModulePtr<ILevelSequenceEditorModule>("LevelSequenceEditorModule");
+	ILevelSequenceEditorModule* LevelSequenceEditorModule = FModuleManager::GetModulePtr<ILevelSequenceEditorModule>("LevelSequenceEditor");
 	if (LevelSequenceEditorModule)
 	{
 		LevelSequenceEditorModule->OnComputePlaybackContext().RemoveAll(this);

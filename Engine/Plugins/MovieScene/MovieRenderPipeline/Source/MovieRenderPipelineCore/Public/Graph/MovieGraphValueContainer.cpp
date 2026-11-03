@@ -51,6 +51,19 @@ FName UMovieGraphValueContainer::GetPropertyName() const
 	return PropertyName;
 }
 
+#if WITH_EDITOR
+bool UMovieGraphValueContainer::Modify(bool bAlwaysMarkDirty)
+{
+	bool bSavedToTransactionBuffer = Super::Modify(bAlwaysMarkDirty);
+	if (MultiValueContainer)
+	{
+		bSavedToTransactionBuffer |= MultiValueContainer->Modify(bAlwaysMarkDirty);
+	}
+
+	return bSavedToTransactionBuffer;
+}
+#endif
+
 void UMovieGraphValueContainer::PostLoad()
 {
 	Super::PostLoad();

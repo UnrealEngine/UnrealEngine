@@ -217,6 +217,13 @@ public:
 	/** Gets the name of the property that the value container holds. */
 	UE_API FName GetPropertyName() const;
 
+#if WITH_EDITOR
+	//~ Begin UObject interface
+	/** Also records the held value, which is stored in a subobject, so changes made through this container can be undone. */
+	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+	//~ End UObject interface
+#endif
+
 private:
 	virtual void PostLoad() override;
 	

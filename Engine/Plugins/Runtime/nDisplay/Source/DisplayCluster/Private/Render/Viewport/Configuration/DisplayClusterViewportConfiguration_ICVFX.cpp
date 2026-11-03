@@ -108,9 +108,14 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 		GetAndUpdateStageCameras(&TargetViewports);
 	}
 
-	// If not all viewports disable lightcard
+	// If light cards are enabled for this frame and not all viewports disable lightcard
 	if (!EnumHasAnyFlags(TargetViewportsFlags, EDisplayClusterViewportICVFXFlags::DisableLightcard))
 	{
+		// RenderFeatures can turn off light card viewports for this configuration (e.g. MRQ renders without light cards).
+		// Only regular light cards are gated here. The UV light card flag (bEnableICVFXUVLightCards) is applied
+		// by IsUVLightCardEnabled() below, through FDisplayClusterViewportLightCardManager::GetUVLightCardRenderMode().
+		const bool bEnableICVFXLightCards = Configuration.GetRenderFeatures().bEnableICVFXLightCards;
+
 		// UVLightCard must be enabled in LC manager
 		const bool bUVLightCardOverEnabled = ViewportManager->LightCardManager->IsUVLightCardEnabled(EDisplayClusterUVLightCardType::Over);
 		const bool bUVLightCardUnderEnabled = ViewportManager->LightCardManager->IsUVLightCardEnabled(EDisplayClusterUVLightCardType::Under);
@@ -129,12 +134,12 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 			// only for support targets
 			if (TargetIt.IsValid() && !EnumHasAnyFlags(TargetIt->GetRenderSettingsICVFX().Flags, EDisplayClusterViewportICVFXFlags::DisableLightcard))
 			{
-				if (bLightCardOverEnabled && bUseLightCard)
+				if (bLightCardOverEnabled && bUseLightCard && bEnableICVFXLightCards)
 				{
 					CreateLightcardViewport(*TargetIt, true);
 				}
 				
-				if (bLightCardUnderEnabled && bUseLightCard)
+				if (bLightCardUnderEnabled && bUseLightCard && bEnableICVFXLightCards)
 				{
 					CreateLightcardViewport(*TargetIt, false);
 				}
@@ -297,6 +302,10 @@ void FDisplayClusterViewportConfiguration_ICVFX::GetAndUpdateStageCameras(const 
 	{
 		const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration.GetStageSettings();
 
+		// When chromakey is disabled for this frame, the targets keep the 'Disabled' chromakey source:
+		// no chromakey viewport is created and no chromakey is applied (neither layers nor frame color).
+		const bool bEnableICVFXChromakey = Configuration.GetRenderFrameSettings().RenderFeatures.bEnableICVFXChromakey;
+
 		// Collect visible targets for cameras:
 		if (InTargetViewports && StageSettings)
 		{
@@ -317,10 +326,12 @@ void FDisplayClusterViewportConfiguration_ICVFX::GetAndUpdateStageCameras(const 
 							FDisplayClusterViewportConfiguration_ICVFXCamera::FTargetViewport TargetViewport(TargetIt.ToSharedRef());
 
 							// Update per-viewport chromakey for this ICVFX camera
-							if (const UDisplayClusterConfigurationViewport* ViewportCfg = TargetIt->GetViewportConfigurationData())
+							const UDisplayClusterConfigurationViewport* ViewportCfg = TargetIt->GetViewportConfigurationData();
+							if (ViewportCfg)
 							{
-								TargetViewport.ChromakeySource =
-									ViewportCfg->GetViewportChromakeyType(*StageSettings, StageCameraIt.GetCameraUniqueId(), StageCameraIt.GetCameraSettings());
+								TargetViewport.ChromakeySource = bEnableICVFXChromakey
+									? ViewportCfg->GetViewportChromakeyType(*StageSettings, StageCameraIt.GetCameraUniqueId(), StageCameraIt.GetCameraSettings())
+									: EDisplayClusterShaderParametersICVFX_ChromakeySource::Disabled;
 							}
 
 							StageCameraIt.TargetViewports.Add(TargetViewport);
@@ -350,6 +361,12 @@ bool FDisplayClusterViewportConfiguration_ICVFX::ImplGetStageCameras()
 {
 	// Clear stage cameras unconditionally to prevent stale data
 	StageCameras.Empty();
+
+	// InnerFrustum rendering is disabled for this configuration (e.g. MRP render without ICVFX cameras), so no stage cameras are used.
+	if (!Configuration.GetRenderFeatures().bEnableICVFXInnerFrustum)
+	{
+		return false;
+	}
 
 	ADisplayClusterRootActor* SceneRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Scene);
 	ADisplayClusterRootActor* ConfigurationRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Configuration);

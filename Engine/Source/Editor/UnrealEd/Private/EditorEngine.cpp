@@ -107,6 +107,8 @@
 #include "PlatformInfo.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Interfaces/ITargetPlatformSettings.h"
 #include "Misc/AutomationTest.h"
 #include "ActorFolder.h"
 #include "Materials/MaterialInterface.h"
@@ -6929,6 +6931,12 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 {
 	// Get the requested preview platform, make sure it is valid.
 	EShaderPlatform ShaderPlatform = NewPreviewPlatform.ShaderPlatform;
+	if (ShaderPlatform != GMaxRHIShaderPlatform && NewPreviewPlatform.PreviewShaderFormatName != NAME_None && !HasTargetPlatformSettingsForShaderFormat(NewPreviewPlatform.PreviewShaderFormatName))
+	{
+		UE_LOGF(LogEditor, Warning, "Ignoring Preview Platform %ls: no loaded target platform settings expose shader format %ls", *NewPreviewPlatform.GetFriendlyName().ToString(), *NewPreviewPlatform.PreviewShaderFormatName.ToString());
+		return;
+	}
+
 	if (ShaderPlatform == GMaxRHIShaderPlatform)
 	{
 		UE_LOGF(LogEditor, Display, "Disable Preview Platform");
@@ -7116,6 +7124,32 @@ bool UEditorEngine::IsPreviewPlatformEnabled() const
 bool UEditorEngine::IsPreviewPlatformActive() const
 {
  	return PreviewPlatform.bPreviewShaderPlatformActive;
+}
+
+bool UEditorEngine::HasTargetPlatformSettingsForShaderFormat(FName ShaderFormat)
+{
+	// Checked before the static so a missing manager can never lock in an empty cache.
+	ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager(false);
+	if (TargetPlatformManager == nullptr)
+	{
+		return false;
+	}
+
+	// Gathered once, like RenderUtilsInit which initializes the platform masks from the same settings only at startup.
+	static const TSet<FName> CachedShaderFormats = [TargetPlatformManager]()
+	{
+		TSet<FName> ShaderFormats;
+		TArray<FName> PossibleShaderFormats;
+		for (const ITargetPlatformSettings* TargetPlatformSettings : TargetPlatformManager->GetTargetPlatformSettings())
+		{
+			PossibleShaderFormats.Reset();
+			TargetPlatformSettings->GetAllPossibleShaderFormats(PossibleShaderFormats);
+			ShaderFormats.Append(PossibleShaderFormats);
+		}
+		return ShaderFormats;
+	}();
+
+	return CachedShaderFormats.Contains(ShaderFormat);
 }
 
 EShaderPlatform UEditorEngine::GetActiveShaderPlatform() const

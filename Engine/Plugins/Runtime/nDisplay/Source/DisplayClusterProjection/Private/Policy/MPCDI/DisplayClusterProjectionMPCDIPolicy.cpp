@@ -368,13 +368,22 @@ void FDisplayClusterProjectionMPCDIPolicy::ApplyWarpBlend_RenderThread(FRHIComma
 	}
 
 	const FDisplayClusterViewport_RenderSettingsICVFX& SettingsICVFX = InViewportProxy->GetRenderSettingsICVFX_RenderThread();
+
 	// ICVFX use custom rendering logic.
-	const bool bRenderICVFX = EnumHasAllFlags(SettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Target)
-							&& InViewportProxy->GetConfigurationProxy().IsICVFXEnabled_RenderThread();
-	if (bRenderICVFX)
+	const bool bEnableICVFXCompositing = EnumHasAllFlags(SettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Target)
+									  && InViewportProxy->GetConfigurationProxy().IsICVFXCompositingEnabled_RenderThread();
+	if (bEnableICVFXCompositing)
 	{
 		// This viewport used as the target of ICVFX.
 		FDisplayClusterShaderParameters_ICVFX ShaderICVFX(SettingsICVFX.ICVFX);
+
+		// Remove references to viewports excluded from rendering and ICVFX (e.g. filtered out by MRP).
+		ShaderICVFX.RemoveViewportReferencesByPredicate([ViewportManagerProxyPtr](const FString& InViewportId)
+		{
+			const IDisplayClusterViewportProxy* SrcViewportProxy = ViewportManagerProxyPtr->FindViewport_RenderThread(InViewportId);
+
+			return SrcViewportProxy && SrcViewportProxy->GetRenderSettings_RenderThread().bExcludeFromRenderingAndICVFX;
+		});
 
 		// Iterate over all warped viewport contexts (support for stereo views).
 		for (int32 ContextNum = 0; ContextNum < InputTextures.Num(); ContextNum++)
@@ -468,7 +477,7 @@ void FDisplayClusterProjectionMPCDIPolicy::ApplyWarpBlend_RenderThread(FRHIComma
 		return;
 	}
 	
-	// Mesh warp:
+	// Apply default warp blend logic.
 	for (int32 ContextNum = 0; ContextNum < InputTextures.Num(); ContextNum++)
 	{
 		// Initialize shader input data

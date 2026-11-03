@@ -175,9 +175,12 @@ void UMovieGraphSubgraphNode::PostEditChangeProperty(FPropertyChangedEvent& Prop
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	const bool bIsSubgraphAssetChange = PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphSubgraphNode, SubgraphAsset);
+
 	// Prevent circular subgraph references. This won't catch everything, but it will at least catch the common case interactively. Other cases will
-	// be caught when the graph is fully evaluated.
-	if (GetTypedOuter<UMovieGraphConfig>() == SubgraphAsset)
+	// be caught when the graph is fully evaluated. Only an explicit change to the asset is reverted: pasting also calls PostEditChange(), and the
+	// self-reference has to survive until CanBeCopiedToGraph() rejects the paste.
+	if (bIsSubgraphAssetChange && (GetTypedOuter<UMovieGraphConfig>() == SubgraphAsset))
 	{
 		SubgraphAsset = nullptr;
 
@@ -197,7 +200,7 @@ void UMovieGraphSubgraphNode::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	}
 
 	// Update pins when the subgraph asset is changed
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphSubgraphNode, SubgraphAsset))
+	if (bIsSubgraphAssetChange)
 	{
 		UpdatePins();
 	}
@@ -232,6 +235,20 @@ void UMovieGraphSubgraphNode::SetSubGraphAsset(const TSoftObjectPtr<UMovieGraphC
 {
 	SubgraphAsset = InSubgraphAsset;
 	UpdatePins();
+}
+
+bool UMovieGraphSubgraphNode::CanBeCopiedToGraph(const UMovieGraphConfig* InSourceGraph, const UMovieGraphConfig* InTargetGraph, FText& OutReason) const
+{
+	// Only a direct self-reference is caught here; deeper cycles are reported when the graph is evaluated
+	if (InTargetGraph && (SubgraphAsset.ToSoftObjectPath() == FSoftObjectPath(InTargetGraph)))
+	{
+		OutReason = FText::Format(
+			LOCTEXT("SubgraphNodeCannotBeCopiedCircularReference", "Subgraph node references {0}, so copying it there would create a circular reference."),
+			FText::FromString(InTargetGraph->GetPathName()));
+		return false;
+	}
+
+	return true;
 }
 
 UMovieGraphConfig* UMovieGraphSubgraphNode::GetSubgraphAsset() const

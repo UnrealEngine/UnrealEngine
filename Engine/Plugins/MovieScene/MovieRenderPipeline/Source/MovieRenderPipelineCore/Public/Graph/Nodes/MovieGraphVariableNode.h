@@ -24,6 +24,7 @@ public:
 	UE_API virtual void PostEditImport() override;
 	//~ End UObject interface
 
+	UE_API virtual bool CanBeCopiedToGraph(const UMovieGraphConfig* InSourceGraph, const UMovieGraphConfig* InTargetGraph, FText& OutReason) const override;
 	UE_API virtual TArray<FMovieGraphPinProperties> GetOutputPinProperties() const override;
 	UE_API virtual FString GetResolvedValueForOutputPin(const FName& InPinName, const FMovieGraphTraversalContext* InContext) const override;
 	UE_API virtual bool GetResolvedValueForOutputPin(const FName& InPinName, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieGraphValueContainer>& OutValueContainer) const override;

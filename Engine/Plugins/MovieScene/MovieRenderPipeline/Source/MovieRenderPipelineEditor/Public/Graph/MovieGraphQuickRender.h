@@ -210,7 +210,7 @@ private:
 
 	/** The temporary executor that drives the quick render. */
 	UPROPERTY(Transient)
-	TObjectPtr<UMoviePipelinePIEExecutor> TemporaryExecutor = nullptr;
+	TObjectPtr<UMoviePipelineExecutorBase> TemporaryExecutor = nullptr;
 
 	/** The temporary graph that is used by quick render. Usually a duplicate of a graph created outside of quick render, but will be modified by quick render. */
 	UPROPERTY(Transient)

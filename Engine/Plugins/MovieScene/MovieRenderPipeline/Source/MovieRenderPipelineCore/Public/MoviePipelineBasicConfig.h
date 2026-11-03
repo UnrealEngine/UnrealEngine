@@ -63,11 +63,25 @@ public:
 #if WITH_EDITOR
 	virtual UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	/** Save InConfig as the user's default Basic config (persisted to a local uasset in the project). */
+	/**
+	 * Save InConfig as the user's default Basic config (persisted to a local uasset in the project), which jobs pick up
+	 * from SetupBasicConfiguration(). InConfig is duplicated and shot-only bOverride_* flags are cleared on the copy;
+	 * InConfig itself is not modified.
+	 * Exception: passing the object returned by GetSavedDefault() writes its current values to disk without duplicating
+	 * it, so its shot-only flags are cleared in place. That in-memory change remains, and is seen by jobs set up afterwards,
+	 * even if the save fails.
+	 * Raises a script error if InConfig is null or the save fails.
+	 */
+	UFUNCTION(meta = (PythonCallable))
 	static UE_API void SaveAsDefault(const UMoviePipelineBasicConfig* InConfig);
 #endif
 
-	/** Return the user's saved default Basic config, or nullptr if none exists. */
+	/**
+	 * Returns the user's saved default Basic config, or nullptr if none has been saved (new jobs then start from the class defaults).
+	 * This is the live default object, not a copy: jobs set up afterwards via SetupBasicConfiguration() see any changes
+	 * made to it, but those changes are not written to disk until it is passed to SaveAsDefault().
+	 */
+	UFUNCTION(meta = (PythonCallable))
 	static UE_API const UMoviePipelineBasicConfig* GetSavedDefault();
 
 public:

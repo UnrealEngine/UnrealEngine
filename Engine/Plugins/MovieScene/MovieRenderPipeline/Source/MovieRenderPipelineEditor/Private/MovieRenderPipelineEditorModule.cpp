@@ -42,7 +42,9 @@
 #include "Customizations/MoviePipelineNameEditSinks.h"
 #include "LevelSequence.h"
 #include "ToolMenus.h"
+#include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphEditorBridge.h"
 #include "Graph/MovieGraphNamedResolution.h"
 #include "Graph/MovieGraphPinFactory.h"
 
@@ -137,11 +139,20 @@ class FMovieRenderPipelineRenderer : public IMovieRendererInterface
 			}
 		}
 
+		// Creating the job (if needed) and updating its shots is a single undoable action
+		FScopedTransaction Transaction(ActiveJob
+			? LOCTEXT("ModifyJob_Transaction", "Modifying shots in existing job")
+			: FText::Format(LOCTEXT("CreateJob_Transaction", "Add {0}|plural(one=Job, other=Jobs)"), 1));
+
 		if (!ActiveJob)
 		{
-			GEditor->BeginTransaction(FText::Format(LOCTEXT("CreateJob_Transaction", "Add {0}|plural(one=Job, other=Jobs)"), 1));
-				
 			ActiveJob = UMoviePipelineEditorBlueprintLibrary::CreateJobFromSequence(ActiveQueue, Cast<ULevelSequence>(InSequence));
+			if (!ActiveJob)
+			{
+				Transaction.Cancel();
+				return;
+			}
+
 			UMoviePipelineEditorBlueprintLibrary::ApplyDefaultConfigurationTypeToJob(ActiveJob);
 		}
 
@@ -152,11 +163,6 @@ class FMovieRenderPipelineRenderer : public IMovieRendererInterface
 			{
 				SequenceNames.Add(ShotSection->GetSequence()->GetName());
 			}
-		}
-
-		if (!GEditor->IsTransactionActive())
-		{
-			GEditor->BeginTransaction(LOCTEXT("ModifyJob_Transaction", "Modifying shots in existing job"));
 		}
 
 		ActiveJob->Modify();
@@ -183,11 +189,6 @@ class FMovieRenderPipelineRenderer : public IMovieRendererInterface
 					}
 				}
 			}
-		}
-
-		if (GEditor->IsTransactionActive())
-		{
-			GEditor->EndTransaction();
 		}
 
 		FGlobalTabmanager::Get()->TryInvokeTab(IMovieRenderPipelineEditorModule::MoviePipelineQueueTabName);
@@ -265,6 +266,8 @@ void FMovieRenderPipelineEditorModule::StartupModule()
 	GraphPanelPinFactory = MakeShared<FMovieGraphPanelPinFactory>();
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
+	UMovieGraphConfig::SetEditorBridge(MakeShared<FMovieGraphEditorBridge>());
+
 	// Register Object Name sinks for the job/shot so their title appearance is customized in the details panel.
 	const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
 	JobNameEditSink = MakeShared<FMoviePipelineJobNameEditSink>();
@@ -280,7 +283,9 @@ void FMovieRenderPipelineEditorModule::ShutdownModule()
 	UnregisterTypeCustomizations();
 	UnregisterSettings();
 	FMoviePipelineCommands::Unregister();
-	
+
+	UMovieGraphConfig::SetEditorBridge(nullptr);
+
 	if (GraphPanelPinFactory.IsValid())
 	{
 		FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);

@@ -25,6 +25,9 @@ public:
 	/** Returns true if ICVFX rendering can be used. */
 	virtual bool IsICVFXEnabled_RenderThread() const = 0;
 
+	/** Returns true if ICVFX viewports can be composited into the outer viewports. */
+	virtual bool IsICVFXCompositingEnabled_RenderThread() const = 0;
+
 	/** Return current render mode. */
 	virtual EDisplayClusterRenderFrameMode GetRenderMode_RenderThread() const = 0;
 

@@ -1099,7 +1099,7 @@ public:
 	* The amount of screen-space shift used to replace TAA Projection Jitter, modified for each spatial sample
 	* of the render.
 	*/
-	FVector2D ProjectionMatrixJitterAmount;
+	FVector2D ProjectionMatrixJitterAmount = FVector2D::ZeroVector;
 
 	/**
 	* Any additional texture mip map bias that should be added when rendering. Can be used to force extra sharpness. A more negative number means more likely to use a higher quality mip map.
@@ -1496,9 +1496,10 @@ struct FMoviePipelineOutputData
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "Movie Pipeline")
 	TObjectPtr<class UMoviePipelineBase> Pipeline;
 	
-	/** 
-	* Job the data is for. Job may still be in progress (if a shot callback) so be careful about modifying properties on it 
-	* When using the Movie Render Graph this will point to the duplicated job created during execution.
+	/**
+	* Job the data is for. Job may still be in progress (if a shot callback) so be careful about modifying properties on it.
+	* When using the Movie Render Graph, pipeline callbacks (such as per-shot callbacks) point to the duplicated job created
+	* during execution, while an executor's job-finished callback points to the job in the queue that was executed.
 	*/
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "Movie Pipeline")
 	TObjectPtr<UMoviePipelineExecutorJob> Job;

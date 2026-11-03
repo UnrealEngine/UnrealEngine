@@ -4,111 +4,187 @@
 
 #include "DisplayClusterConfigurationTypes.h"
 #include "Render/Viewport/IDisplayClusterViewport.h"
+#include "Tokens/DisplayClusterMoviePipelineTokenRegistry.h"
 
-#include "MoviePipelineUtils.h"
+#include "HAL/IConsoleManager.h"
+
+static int32 GDisplayClusterMoviePipelineShortICVFXNames = 1;
+static FAutoConsoleVariableRef CVarDisplayClusterMoviePipelineShortICVFXNames(
+	TEXT("nDisplay.MoviePipeline.ShortICVFXNames"),
+	GDisplayClusterMoviePipelineShortICVFXNames,
+	TEXT("...\n"),
+	ECVF_Default
+);
 
 namespace UE::DisplayClusterMoviePipeline
 {
-	/**
-	 * Collects cluster node info for the given viewport.
-	 * @param InViewport  Viewport whose cluster node ID and configuration data are queried.
-	 */
-	static FClusterNodeInfo GetClusterNodeInfo(const TSharedRef<IDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport)
-	{
-		FClusterNodeInfo ClusterNodeInfo;
-		ClusterNodeInfo.Id = InViewport->GetClusterNodeId();
+/**
+* Collects info about every cluster node in the configuration data, keyed by cluster node ID.
+* @param InCfgData  Configuration data that owns the cluster.
+*/
+static TMap<FString, TSharedRef<const FClusterNodeInfo>> GetClusterNodes(const UDisplayClusterConfigurationData& InCfgData)
+{
+	TMap<FString, TSharedRef<const FClusterNodeInfo>> OutClusterNodes;
 
-		if (const UDisplayClusterConfigurationData* CfgData = InViewport->GetConfiguration().GetConfigurationData())
-		{
-			if(const UDisplayClusterConfigurationClusterNode* GetClusterNodeCfg = CfgData->GetNode(InViewport->GetClusterNodeId()))
-			{
-				ClusterNodeInfo.Host = GetClusterNodeCfg->Host;
-			}
-		}
-		
-		return ClusterNodeInfo;
+	const UDisplayClusterConfigurationCluster* Cluster = InCfgData.Cluster;
+	if (!Cluster)
+	{
+		return OutClusterNodes;
 	}
 
-	/**
-	 * Returns the stereo eye name for the given context.
-	 * Returns "left" (context 0) or "right" (context 1+) for stereo, or "" for mono.
-	 * 
-	 * @param ContextNum        Stereo context index (0 = left eye, 1 = right eye).
-	 * @param bStereoRendering  True if the viewport is rendering in stereo.
-	 */
-	static constexpr auto GetStereoEyeNameImpl(const int32 ContextNum, const bool bStereoRendering)
+	OutClusterNodes.Reserve(Cluster->Nodes.Num());
+
+	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& NodeIt : Cluster->Nodes)
 	{
-		if (bStereoRendering)
+		// A node key can outlive its object; there is nothing to describe for a missing node.
+		if (!NodeIt.Value)
 		{
-			// Stereo
-			return !ContextNum ? TEXT("left") : TEXT("right");
+			continue;
 		}
 
-		return TEXT("");
+		OutClusterNodes.Add(NodeIt.Key, MakeShared<FClusterNodeInfo>(NodeIt.Key, *NodeIt.Value));
 	}
 
-	/**
-	 * Builds a unique camera name for the given viewport context.
-	 * 
-	 * @param InRenderSettings Render settings (multi-layer EXR output requires a distinct extended name format.)
-	 * @param InClusterInfo    Cluster-level info; its topology selects the name layout ({node}_{viewport} for PerNode, {viewport} otherwise).
-	 * @param InViewport       Viewport supplying the node ID and base viewport ID segments.
-	 * @param InContextNum     Stereo context index (0 = mono/left eye, 1 = right eye).
-	 */
-	static FString MakeUniqueCameraName(
-		const FRenderSettings& InRenderSettings,
-		const FClusterInfo& InClusterInfo,
-		const TSharedRef<IDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport,
-		const int32 InContextNum)
-	{
-		// TODO: Use InRenderSettings to generate the extended camera name format required for multi-layer EXR output nodes (not yet implemented).
-
-		FString OutCameraName;
-		switch (InClusterInfo.ClusterTopology)
-		{
-		case EClusterTopology::PerNode: // {node}_{viewport}
-			OutCameraName = FString::Printf(TEXT("%s_%s"), *InViewport->GetClusterNodeId(), *InViewport->GetBaseId());
-			break;
-
-		case EClusterTopology::PerViewport:  // viewport name can be used as a camera name
-		case EClusterTopology::None:
-		default:
-			OutCameraName = InViewport->GetBaseId();
-			break;
-		}
-
-		const bool bStereoRendering = InViewport->GetContexts().Num() > 1;
-		if (bStereoRendering)
-		{
-			// ..._{eye}
-			OutCameraName += TEXT("_");
-			OutCameraName += GetStereoEyeNameImpl(InContextNum, bStereoRendering);
-		}
-
-		return OutCameraName;
-	}
-
-} // namespace UE::DisplayClusterMoviePipeline
+	return OutClusterNodes;
+}
 
 //////////////////////////////////////////////////////////////////////////
-// UE::DisplayClusterMoviePipeline::FViewportCameraInfo
+// FClusterNodeInfo
 
-UE::DisplayClusterMoviePipeline::FViewportCameraInfo::FViewportCameraInfo(
-	const FRenderSettings& InRenderSettings,
-	const UE::DisplayClusterMoviePipeline::FClusterInfo& InClusterInfo,
+FClusterNodeInfo::FClusterNodeInfo(
+	const FString& InClusterNodeId,
+	const UDisplayClusterConfigurationClusterNode& InClusterNodeCfg)
+	: Id(InClusterNodeId)
+	, Host(InClusterNodeCfg.Host)
+	, WindowRect(InClusterNodeCfg.WindowRect.ToRect())
+{ }
+
+FClusterInfo::FClusterInfo(const UDisplayClusterConfigurationData& InCfgData)
+	// Read the CVars once, so the names stay the same for the whole render.
+	: bShortICVFXNames(GDisplayClusterMoviePipelineShortICVFXNames != 0)
+	, ClusterNodes(GetClusterNodes(InCfgData))
+{ }
+
+/** Register DC Viewport in this structure; collect statistics and topology data. */
+void FClusterInfo::RegisterViewport(const IDisplayClusterViewport& InViewport)
+{
+	// Count total num of viewport in cluster.
+	NumClusterViewports++;
+
+	// Collect stat from all viewports of all nodes
+	const EDisplayClusterViewportFlags ViewportFlags = InViewport.GetViewportFlags();
+	if (EnumHasAllFlags(ViewportFlags,
+		EDisplayClusterViewportFlags::ICVFX_LightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderUnderInnerFrustum))
+	{
+		bHasLightCardUnder = true;
+	}
+	else if (EnumHasAllFlags(ViewportFlags,
+		EDisplayClusterViewportFlags::ICVFX_LightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderOverInnerFrustum))
+	{
+		bHasLightCardOver = true;
+	}
+	else if (EnumHasAllFlags(ViewportFlags,
+		EDisplayClusterViewportFlags::ICVFX_UVLightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderUnderInnerFrustum))
+	{
+		bHasUVLightCardUnder = true;
+	}
+	else if (EnumHasAllFlags(ViewportFlags,
+		EDisplayClusterViewportFlags::ICVFX_UVLightCard | EDisplayClusterViewportFlags::ICVFX_Modifier_RenderOverInnerFrustum))
+	{
+		bHasUVLightCardOver = true;
+	}
+}
+
+FString FClusterInfo::GetChromakeyCardFilenameSuffix() const
+{
+	return TEXT("ChromakeyCard");
+}
+
+FString FClusterInfo::GetLightCardFilenameSuffix(const bool bOverInnerFrustum) const
+{
+	// True if light cards are rendered in both layers, under and over the inner frustum.
+	const bool bHasBothLightCardLayers = bHasLightCardUnder && bHasLightCardOver;
+	if(!bHasBothLightCardLayers && bShortICVFXNames)
+	{
+		// entire cluster has only one layer of Light Card - use shorter name.
+		return TEXT("LightCard");
+	}
+
+	// return full ICVFX name
+	return bOverInnerFrustum ? TEXT("LightCardOver") : TEXT("LightCardUnder");
+}
+
+FString FClusterInfo::GetUVLightCardFilenameSuffix(const bool bOverInnerFrustum) const
+{
+	// True if UV light cards are rendered in both layers, under and over the inner frustum.
+	const bool bHasBothUVLightCardLayers = bHasUVLightCardUnder && bHasUVLightCardOver;
+	if(!bHasBothUVLightCardLayers && bShortICVFXNames)
+	{
+		// entire cluster has only one layer of UV Light Card - use shorter name.
+		return TEXT("UVLightCard");
+	}
+
+	// return full ICVFX name
+	return bOverInnerFrustum ? TEXT("UVLightCardOver") : TEXT("UVLightCardUnder");
+}
+
+bool FClusterInfo::IsNodeTokenEnabled() const
+{
+	return GetClusterTopology() == EClusterTopology::PerNode;
+}
+
+EClusterTopology FClusterInfo::GetClusterTopology() const
+{
+	// By default always include node as a part of topology
+	return EClusterTopology::PerNode;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// FViewportCameraInfo
+
+FViewportCameraInfo::FViewportCameraInfo(
+	const TSharedRef<const FRenderSettings>& InRenderSettings,
+	const TSharedRef<const FClusterInfo>& InClusterInfo,
 	const TSharedRef<IDisplayClusterViewport,
 	ESPMode::ThreadSafe>& InViewport,
 	const int32 InContextNum)
 	: ClusterInfo(InClusterInfo)
-	, ClusterNodeInfo(GetClusterNodeInfo(InViewport))
-	, CameraName(UE::DisplayClusterMoviePipeline::MakeUniqueCameraName(
-		InRenderSettings, InClusterInfo, InViewport, InContextNum))
+	, ClusterNodeInfo(InClusterInfo->GetClusterNodeInfo(InViewport->GetClusterNodeId()))
+	, RenderSettings(InRenderSettings)
 	, ViewportId(InViewport->GetId())
+	, ViewportBaseId(InViewport->GetBaseId())
+	, ViewportFlags(InViewport->GetViewportFlags())
 	, ContextNum(InContextNum)
 	, bStereoRendering(InViewport->GetContexts().Num() > 1)
-{ }
-
-const FString UE::DisplayClusterMoviePipeline::FViewportCameraInfo::GetStereoEyeName() const
+	, bVisibleInFinalOutput(InViewport->GetRenderSettings().bVisible)
 {
-	return UE::DisplayClusterMoviePipeline::GetStereoEyeNameImpl(ContextNum, bStereoRendering);
+	// Make unique camera name from filename tokens; the {camera_name} token values joined with '_'.
+	for (const TSharedRef<const IToken>& CameraNameToken : FTokenRegistry::Get().GetCameraNameTokens())
+	{
+		if (!CameraNameToken->IsFilenameToken() || !CameraNameToken->IsTokenEnabled(*this))
+		{
+			continue;
+		}
+
+		const FString TokenValue = CameraNameToken->GetTokenValue(*this);
+		if (TokenValue.IsEmpty())
+		{
+			continue;
+		}
+
+		if (!UniqueCameraName.IsEmpty())
+		{
+			UniqueCameraName += TEXT("_");
+		}
+
+		UniqueCameraName += TokenValue;
+	}
+
+	// Defensive: the viewport ID is unique across the cluster.
+	if (UniqueCameraName.IsEmpty())
+	{
+		UniqueCameraName = ViewportId;
+	}
 }
+
+} // namespace UE::DisplayClusterMoviePipeline

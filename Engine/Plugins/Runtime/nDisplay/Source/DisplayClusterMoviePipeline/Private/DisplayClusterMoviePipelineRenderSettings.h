@@ -6,27 +6,13 @@
 
 #include "DisplayClusterMoviePipelineEnums.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameEnums.h"
+#include "Render/Viewport/Containers/DisplayClusterViewport_RenderFeatures.h"
 
 namespace UE::DisplayClusterMoviePipeline
 {
-	/** Settings captured from the render pass node during Initialize(). */
-	struct FRenderSettings
+	/** Settings for render frame. */
+	struct FRenderFrameSettings
 	{
-		/** Render frame mode (mono or stereo) captured from the render pass node during Initialize(). */
-		EDisplayClusterRenderFrameMode RenderMode = EDisplayClusterRenderFrameMode::Unknown;
-
-		/** Whether overscan comes from MRP (Default) or from each nDisplay viewport's own overscan setting. */
-		EDisplayClusterMoviePipelineOverscanMode OverscanMode = EDisplayClusterMoviePipelineOverscanMode::Default;
-
-		/** Uniform scale applied to the render resolution of all viewports [0..1]. */
-		float RenderResolutionScale = 1.f;
-
-		/** When non-zero, overrides the viewport output resolution. */
-		FIntPoint OutputResolutionOverride = FIntPoint::ZeroValue;
-
-		/** True when the output node is a multi-layer EXR. */
-		bool bIsMultiLayerEXROutput = false;
-
 		/**
 		 * Controls whether external overscan is applied and what fraction to pass to SetExternalOverscan().
 		 * - Default mode: bActive is true. If UMovieGraphCameraSettingNode overrides OverscanPercentage,
@@ -42,14 +28,80 @@ namespace UE::DisplayClusterMoviePipeline
 			/** Overscan fraction [0..1] to forward; unset means fall back to FMinimalViewInfo.GetOverscan(). */
 			TOptional<float> Fraction;
 		};
-		
-		/** External overscan state captured from the render pass node during Initialize(). */
+
+		/** External overscan state settings. */
 		FExternalOverscan ExternalOverscan;
 
-		/** Controls how warp-blend is applied and composited for this pass. */
-		EDisplayClusterMoviePipelineWarpBlendMode WarpBlendMode = EDisplayClusterMoviePipelineWarpBlendMode::WarpBlend;
+		/** Optional frame number override value.*/
+		TOptional<uint32> FrameNumber;
+	};
 
-		/** Ensures the warp-blend unavailability warning is logged only once per initialization. */
-		mutable bool bEnabledWarpBlendErrorMsgShowOnce = false;
+	/** Settings captured from the render pass node during Initialize(). */
+	struct FRenderSettings
+	{
+		inline bool IsTilingEnabled() const
+		{
+			return TileCount.X > 1 || TileCount.Y > 1;
+		}
+
+		/** Returns the rendering features for the nDisplay viewport configuration. */
+		inline FDisplayClusterViewport_RenderFeatures GetRenderFeatures() const
+		{
+			FDisplayClusterViewport_RenderFeatures RenderFeatures;
+
+			// Override nDisplay ICVFX InnerFrustum viewports.
+			RenderFeatures.bEnableICVFXInnerFrustum = bIncludeICVFXCameras;
+
+			// Override nDisplay ICVFX LightCard viewports.
+			// Light cards render on the outer viewports and do not require InnerFrustum.
+			RenderFeatures.bEnableICVFXLightCards = bIncludeLightCardsAndChromakey;
+
+			// Override nDisplay ICVFX Chromakey viewports.
+			RenderFeatures.bEnableICVFXChromakey = bIncludeLightCardsAndChromakey
+				// Chromakey viewport requires InnerFrustum as a base.
+				&& RenderFeatures.bEnableICVFXInnerFrustum;
+
+			// UV LightCards not implemented yet. Always exclude UVLC viewports.
+			RenderFeatures.bEnableICVFXUVLightCards = false;
+
+			// Override nDisplay WarpBlend
+			RenderFeatures.bEnableWarpBlend = bApplyWarpBlend;
+
+			// Override nDisplay OCIO
+			RenderFeatures.bEnableOCIO = bIncludeOCIO;
+
+			return RenderFeatures;
+		}
+
+	public:
+		/** Render frame mode (mono or stereo) captured from the render pass node during Initialize(). */
+		EDisplayClusterRenderFrameMode RenderMode = EDisplayClusterRenderFrameMode::Unknown;
+
+		/** Whether overscan comes from MRP (Default) or from each nDisplay viewport's own overscan setting. */
+		EDisplayClusterMoviePipelineOverscanMode OverscanMode = EDisplayClusterMoviePipelineOverscanMode::Default;
+
+		/** Uniform scale applied to the render resolution of all viewports [0..1]. */
+		float RenderResolutionScale = 1.f;
+
+		/** When non-zero, overrides the viewport output resolution. */
+		FIntPoint OutputResolutionOverride = FIntPoint::ZeroValue;
+
+		/** Number of high-res tiles, from the render pass node GetTileCount(); captured during Initialize(). */
+		FIntPoint TileCount = FIntPoint(1, 1);
+
+		/** True when the output node is a multi-layer EXR. */
+		bool bIsMultiLayerEXROutput = false;
+
+		/** Apply warp-blend to the viewports output. */
+		bool bApplyWarpBlend = true;
+
+		/** Render the ICVFX cameras (inner frustum). */
+		bool bIncludeICVFXCameras = true;
+
+		/** Render the ICVFX light cards and chromakey. Chromakey also requires bIncludeICVFXCameras; light cards do not. */
+		bool bIncludeLightCardsAndChromakey = true;
+
+		/** Apply OpenColorIO to the viewports. */
+		bool bIncludeOCIO = false;
 	};
 } // namespace UE::DisplayClusterMoviePipeline

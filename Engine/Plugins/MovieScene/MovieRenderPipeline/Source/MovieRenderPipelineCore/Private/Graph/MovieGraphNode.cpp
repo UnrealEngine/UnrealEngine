@@ -2,6 +2,7 @@
 
 #include "Graph/MovieGraphNode.h"
 
+#include "Graph/IMovieGraphEditorBridge.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
 #include "UObject/TextProperty.h"
@@ -537,7 +538,17 @@ bool UMovieGraphNode::CanBeDisabled() const
 
 void UMovieGraphNode::SetDisabled(const bool bNewDisableState)
 {
+	if (bIsDisabled == bNewDisableState)
+	{
+		return;
+	}
+
+	Modify();
 	bIsDisabled = bNewDisableState;
+
+#if WITH_EDITOR
+	OnNodePresentationChangedDelegate.Broadcast(this);
+#endif
 }
 
 bool UMovieGraphNode::IsDisabled() const
@@ -552,6 +563,77 @@ bool UMovieGraphNode::GetNodeValidationErrors(const FName& InBranchName, const U
 }
 
 #if WITH_EDITOR
+void UMovieGraphNode::SetNodePosX(const int32 InNodePosX)
+{
+	if (NodePosX != InNodePosX)
+	{
+		Modify();
+		NodePosX = InNodePosX;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetNodePosY(const int32 InNodePosY)
+{
+	if (NodePosY != InNodePosY)
+	{
+		Modify();
+		NodePosY = InNodePosY;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetNodeComment(const FString& InNodeComment)
+{
+	// Case-sensitive, so a change in case alone still counts as an edit
+	if (!NodeComment.Equals(InNodeComment, ESearchCase::CaseSensitive))
+	{
+		Modify();
+		NodeComment = InNodeComment;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetIsCommentBubblePinned(const uint8 bIsPinned)
+{
+	// Normalized because assigning any value other than 0 or 1 to the bitfield would truncate it
+	const bool bNewIsPinned = bIsPinned != 0;
+	if (bIsCommentBubblePinned != bNewIsPinned)
+	{
+		Modify();
+		bIsCommentBubblePinned = bNewIsPinned;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetIsCommentBubbleVisible(uint8 bIsVisible)
+{
+	// Normalized because assigning any value other than 0 or 1 to the bitfield would truncate it
+	const bool bNewIsVisible = bIsVisible != 0;
+	if (bIsCommentBubbleVisible != bNewIsVisible)
+	{
+		Modify();
+		bIsCommentBubbleVisible = bNewIsVisible;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetCommentBubblePinned(const bool bInIsPinned)
+{
+	if (UE::MovieGraph::Private::CheckGraphIsWritableForScript(GetGraph(), __FUNCTION__))
+	{
+		SetIsCommentBubblePinned(bInIsPinned);
+	}
+}
+
+void UMovieGraphNode::SetCommentBubbleVisible(const bool bInIsVisible)
+{
+	if (UE::MovieGraph::Private::CheckGraphIsWritableForScript(GetGraph(), __FUNCTION__))
+	{
+		SetIsCommentBubbleVisible(bInIsVisible);
+	}
+}
+
 FLinearColor UMovieGraphNode::GetNodeTitleColor() const
 {
 	return FLinearColor::Black;
@@ -583,6 +665,15 @@ void UMovieGraphNode::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 	// New graphs are typically created by duplicating a template. Make sure the nodes in the template have their delegates registered.
 	RegisterDelegates();
+}
+
+void UMovieGraphNode::PostEditImport()
+{
+	Super::PostEditImport();
+
+	// Text import is how the editor pastes nodes, and the paste buffer carries the source's GUID. Nodes such as SetCVarValue use the
+	// GUID as their identity when the graph is flattened, so a pasted node needs its own.
+	CreateNewGuid();
 }
 
 bool UMovieGraphNode::SetDynamicPropertyValue(const FName PropertyName, const FString& InNewValue)
@@ -763,6 +854,11 @@ TArray<UMovieGraphPin*> UMovieGraphNode::EvaluatePinsToFollow(FMovieGraphEvaluat
 	}
 	
 	return PinsToFollow;
+}
+
+void UMovieGraphNode::CreateNewGuid()
+{
+	Guid = FGuid::NewGuid();
 }
 
 TArray<FMovieGraphPinProperties> UMovieGraphSettingNode::GetInputPinProperties() const

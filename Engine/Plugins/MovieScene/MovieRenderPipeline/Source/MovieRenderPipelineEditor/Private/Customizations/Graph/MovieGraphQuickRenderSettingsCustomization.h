@@ -494,6 +494,7 @@ protected:
 	void AddApplyViewportLookProperties(IDetailLayoutBuilder& InDetailBuilder) const
 	{
 		IDetailCategoryBuilder& QuickRenderCategory = InDetailBuilder.EditCategory("Quick Render", LOCTEXT("QuickRenderCategory", "Quick Render"));
+		QuickRenderCategory.AddProperty(InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, ExecutionMode)));
 
 		const TSharedRef<IPropertyHandle> FlagsProperty =
 			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, ViewportLookFlags), UMovieGraphQuickRenderModeSettings::StaticClass());
