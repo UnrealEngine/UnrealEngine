@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Nodes/PVGrowerSettings.h"
+#include "PVGrowerSettings.h"
 
 #include "ProceduralVegetationModule.h"
 #include "PVCommon.h"
@@ -12,7 +12,6 @@
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "DataTypes/PVGrowerParamsData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Implementations/PVGrower.h"
 #include "Implementations/PVSeedGenerator.h"
 #include "Implementations/PVLightDetection.h"
 #include "Helpers/PCGSettingsHelpers.h"
@@ -396,25 +395,13 @@ TArray<FPCGPinProperties> UPVGrowerSettings::OutputPinProperties() const
 
 FPCGDataTypeIdentifier UPVGrowerSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
 
 FPCGDataTypeIdentifier UPVGrowerSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
-}
-
-FPCGDataTypeIdentifier UPVGrowerSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
-{
-	// Only the default (skeleton) output pin mirrors the skeleton-family input type. The Params output pin
-	// (and every input pin) keeps its own declared type, so restrict the base dynamic-pin behaviour to that one pin.
-	if (InPin && InPin->IsOutputPin() && InPin->Properties.Label == PCGPinConstants::DefaultOutputLabel)
-	{
-		return Super::GetCurrentPinTypesID(InPin);
-	}
-
-	return InPin ? InPin->Properties.AllowedTypes : FPCGDataTypeIdentifier{};
 }
 
 FPCGElementPtr UPVGrowerSettings::CreateElement() const
@@ -566,15 +553,11 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 		FManagedArrayCollection OutCollection;
 		bool bHasCollection = false;
 
-		// Kept so the input's mesh payload can carry forward: the Grower preserves existing BudNumbers and only
-		// appends new ones, so the mesh's BudNumber binding stays valid and only the grown suffix gets tube.
-		const UPVData* SourceGrowthData = nullptr;
-
 		const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-
+		
 		if (Inputs.IsValidIndex(0))
 		{
-			if (const UPVData* InputData = Cast<UPVData>(Inputs[0].Data))
+			if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
 			{
 				const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
 
@@ -586,7 +569,6 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 
 				FPVGrower::Grow(SkeletonCollection, GrowerParams, OutCollection, Settings->bUseSplitPoints);
 				bHasCollection = true;
-				SourceGrowthData = InputData;
 			}
 			else
 			{
@@ -601,21 +583,12 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 
 		// Emit growth data on the default pin (owns the collection via move).
-		UPVData* OutGrowthData = nullptr;
-
+		UPVGrowthData* OutGrowthData = nullptr;
+		
 		if (bHasCollection)
 		{
-			if (SourceGrowthData)
-			{
-				// The default output pin mirrors this concrete input type - see GetCurrentPinTypesID.
-				OutGrowthData = SourceGrowthData->CloneWithCollection(InContext, MoveTemp(OutCollection));
-			}
-			else
-			{
-				UPVGrowthData* NewGrowthData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-				NewGrowthData->Initialize(MoveTemp(OutCollection));
-				OutGrowthData = NewGrowthData;
-			}
+			OutGrowthData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			OutGrowthData->Initialize(MoveTemp(OutCollection));
 
 			FPCGTaggedData& GrowthOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 			GrowthOutput.Data = OutGrowthData;

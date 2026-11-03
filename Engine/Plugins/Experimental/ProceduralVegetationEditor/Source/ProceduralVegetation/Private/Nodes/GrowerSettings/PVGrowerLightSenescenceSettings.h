@@ -2,7 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Nodes/GrowerSettings/PVGrowerBaseSettings.h"
+#include "PVGrowerBaseSettings.h"
 #include "DataTypes/PVGrowerParams.h"
 #include "Nodes/PVBaseSettings.h"
 #include "PVGrowerLightSenescenceSettings.generated.h"

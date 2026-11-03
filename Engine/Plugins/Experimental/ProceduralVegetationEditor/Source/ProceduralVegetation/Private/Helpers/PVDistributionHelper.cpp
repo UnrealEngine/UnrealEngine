@@ -1,13 +1,6 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Helpers/PVDistributionHelper.h"
-
-#include "Algo/Sort.h"
-
-#include "Async/ParallelFor.h"
-
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-
 #include "Utils/PVAttributes.h"
 
 namespace PV::DistributionConditionUtils
@@ -91,11 +84,11 @@ namespace PV::DistributionConditionUtils
 		const FNormalizationInputs& Options,
 		FNormalizedPointCaches& OutCaches)
 	{
-		const PV::FBudLightDetectedAttributeConstView PointBudLightDetectedAttribute = PV::FBudLightDetectedAttribute::GetAttribute(Collection);
-		const PV::FPointScaleAttributeConstView PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(Collection);
-		const PV::FBudHormoneLevelsAttributeConstView PointBudHormoneLevelsAttribute = PV::FBudHormoneLevelsAttribute::GetAttribute(Collection);
-		const PV::FBudDevelopmentAttributeConstView PointBudDevelopmentAttribute = PV::FBudDevelopmentAttribute::GetAttribute(Collection);
-		const PV::FPointPositionAttributeConstView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(Collection);
+		auto PointBudLightDetectedAttribute = PV::FBudLightDetectedAttribute::GetAttribute(Collection);
+		auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(Collection);
+		auto PointBudHormoneLevelsAttribute = PV::FBudHormoneLevelsAttribute::GetAttribute(Collection);
+		auto PointBudDevelopmentAttribute = PV::FBudDevelopmentAttribute::GetAttribute(Collection);
+		auto PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(Collection);
 
 		const int32 NumOfPoints = PointScaleAttribute.Num();
 		OutCaches.Reset(NumOfPoints);
@@ -437,7 +430,7 @@ static FQuat4f MakeRotationBetweenVectors(const FVector3f& From, const FVector3f
 FQuat4f PV::DistributionVectorUtils::FetchAimTarget(const EPVAimVectorType Type, const FVector3f& InputVector, const FPointVectorData& Point, const FVector3f VectorAxis, const float BlendAmount)
 {
 	const FQuat4f BaseQuat = FQuat4f::Identity;
-	FQuat4f AimQuat;
+	FQuat4f AimQuat = FQuat4f::Identity;
 	
 	switch (Type)
 	{
@@ -466,7 +459,7 @@ FQuat4f PV::DistributionVectorUtils::FetchAimTarget(const EPVAimVectorType Type,
 FQuat4f PV::DistributionVectorUtils::FetchFaceTarget(const EPVFaceVectorType Type, const FVector3f& InputVector, const FPointVectorData& Point, const FVector3f VectorAxis, const float BlendAmount)
 {
 	const FQuat4f BaseQuat = FQuat4f::Identity;
-	FQuat4f AimQuat;
+	FQuat4f AimQuat = FQuat4f::Identity;
 	
 	switch (Type)
 	{
@@ -576,8 +569,8 @@ void PV::DistributionVectorUtils::ApplyRollPitchYaw(const FPVDistributionRollPit
 		const uint32 SeedHash = HashCombine(GetTypeHash(InstanceIndex), GetTypeHash(Entry.RandomSeed));
 		FRandomStream Stream(SeedHash);
 		const float Random01 = Stream.FRand();
-
-		const float RotationAngle = FMath::Lerp(Entry.MinStrength, Entry.MaxStrength, Random01) * UE_PI;
+		
+		float RotationAngle = FMath::Lerp(Entry.MinStrength, Entry.MaxStrength, Random01) * UE_PI;
 		
 		FVector3f RotationAxis;
 		switch (Entry.Mode)
@@ -623,252 +616,4 @@ void PV::DistributionVectorUtils::ApplyVectorSettings(const FPVDistributionVecto
 	AdjustAimVectors(InVectorSettings.AimVectorSettings, InPointData, InOutUpVector, InOutUpVector, InOutNormalVector);
 	AdjustFaceVectors(InVectorSettings.FaceVectorSettings, InPointData, InOutNormalVector, InOutNormalVector);
 	ApplyRollPitchYaw(InVectorSettings.RollPitchYawSettings, InstanceIndex, InOutUpVector, InOutNormalVector);
-}
-
-namespace PV::DistributionHelper
-{
-namespace Internal
-{
-	constexpr int32 MinParallelArcBatchSize = 32;
-	constexpr int32 MinParallelPivotBatchSize = 256;
-
-	int32 FindSegment(const TConstArrayView<int32> InArc, FPointLengthFromRootAttributeConstView InPointLengthsFromRoot,
-	                  const float InLengthFromRoot, float& OutAlpha)
-	{
-		check(InArc.Num() >= 2);
-
-		int32 Low = 0;
-		int32 High = InArc.Num() - 2;
-		while (Low < High)
-		{
-			const int32 Mid = Low + (High - Low + 1) / 2;
-			if (InPointLengthsFromRoot[InArc[Mid]] <= InLengthFromRoot)
-			{
-				Low = Mid;
-			}
-			else
-			{
-				High = Mid - 1;
-			}
-		}
-
-		const float LengthAtLow = InPointLengthsFromRoot[InArc[Low]];
-		const float Span = InPointLengthsFromRoot[InArc[Low + 1]] - LengthAtLow;
-		OutAlpha = Span > UE_KINDA_SMALL_NUMBER
-			? FMath::Clamp((InLengthFromRoot - LengthAtLow) / Span, 0.0f, 1.0f)
-			: 0.0f;
-
-		return Low;
-	}
-
-	FVector3f SampleArc(const TConstArrayView<int32> InArc, FPointPositionAttributeConstView InPointPositions,
-	                    FPointLengthFromRootAttributeConstView InPointLengthsFromRoot, const float InLengthFromRoot)
-	{
-		float Alpha = 0.0f;
-		const int32 Segment = FindSegment(InArc, InPointLengthsFromRoot, InLengthFromRoot, Alpha);
-
-		return FMath::Lerp(InPointPositions[InArc[Segment]], InPointPositions[InArc[Segment + 1]], Alpha);
-	}
-
-	void BuildArcTable(const FManagedArrayCollection& InCollection, const TBitArray<>* InPointsToKeep, FBranchArcTable& OutTable)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PV::DistributionHelper::BuildBranchArcTable);
-
-		OutTable.PointIndices.Reset();
-		OutTable.BranchOffsets.Reset();
-
-		const FBranchPointsAttributeConstView BranchPointsAttribute = FBranchPointsAttribute::FindAttribute(InCollection);
-		const FPointLengthFromRootAttributeConstView PointLengthsFromRoot = FPointLengthFromRootAttribute::FindAttribute(InCollection);
-		if (!BranchPointsAttribute.IsValid() || !PointLengthsFromRoot.IsValid())
-		{
-			return;
-		}
-
-		const int32 NumBranches = BranchPointsAttribute.Num();
-		OutTable.BranchOffsets.SetNumUninitialized(NumBranches + 1);
-
-		int32 Offset = 0;
-		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
-		{
-			OutTable.BranchOffsets[BranchIndex] = Offset;
-
-			const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
-			if (!InPointsToKeep)
-			{
-				Offset += BranchPoints.Num();
-				continue;
-			}
-
-			for (const int32 PointIndex : BranchPoints)
-			{
-				Offset += InPointsToKeep->IsValidIndex(PointIndex) && (*InPointsToKeep)[PointIndex] ? 1 : 0;
-			}
-		}
-		OutTable.BranchOffsets[NumBranches] = Offset;
-
-		OutTable.PointIndices.SetNumUninitialized(Offset);
-
-		ParallelForTemplate(
-			TEXT("PV::DistributionHelper::BuildBranchArcTable"),
-			NumBranches,
-			MinParallelArcBatchSize,
-			[&BranchPointsAttribute, &PointLengthsFromRoot, InPointsToKeep, &OutTable](const int32 BranchIndex)
-				{
-					const int32 ArcStart = OutTable.BranchOffsets[BranchIndex];
-					int32 WriteIndex = ArcStart;
-					for (const int32 PointIndex : BranchPointsAttribute[BranchIndex])
-					{
-						if (!InPointsToKeep || (InPointsToKeep->IsValidIndex(PointIndex) && (*InPointsToKeep)[PointIndex]))
-						{
-							OutTable.PointIndices[WriteIndex++] = PointIndex;
-						}
-					}
-
-					const TArrayView<int32> Arc(OutTable.PointIndices.GetData() + ArcStart, WriteIndex - ArcStart);
-					Algo::Sort(Arc, [&PointLengthsFromRoot](const int32 InPointA, const int32 InPointB)
-						{
-							return PointLengthsFromRoot[InPointA] < PointLengthsFromRoot[InPointB];
-						});
-				},
-			EParallelForFlags::Unbalanced);
-	}
-}
-
-void FReprojectionStats::Count(const EReprojectResult InResult)
-{
-	switch (InResult)
-	{
-	case EReprojectResult::Exact:
-		++NumExact;
-		break;
-	case EReprojectResult::ClampedToRoot:
-	case EReprojectResult::ClampedToTip:
-		++NumClamped;
-		break;
-	case EReprojectResult::Degenerate:
-		++NumDegenerate;
-		break;
-	case EReprojectResult::MissingBranch:
-		++NumMissingBranch;
-		break;
-	}
-}
-
-void FReprojectionStats::Accumulate(const FReprojectionStats& InOther)
-{
-	NumExact += InOther.NumExact;
-	NumClamped += InOther.NumClamped;
-	NumDegenerate += InOther.NumDegenerate;
-	NumMissingBranch += InOther.NumMissingBranch;
-}
-
-void BuildBranchArcTable(const FManagedArrayCollection& InCollection, FBranchArcTable& OutTable)
-{
-	Internal::BuildArcTable(InCollection, nullptr, OutTable);
-}
-
-void BuildBranchArcTable(const FManagedArrayCollection& InCollection, const TBitArray<>& InPointsToKeep, FBranchArcTable& OutTable)
-{
-	Internal::BuildArcTable(InCollection, &InPointsToKeep, OutTable);
-}
-
-EReprojectResult ReprojectPivot(
-	FPointPositionAttributeConstView InPointPositions,
-	FPointLengthFromRootAttributeConstView InPointLengthsFromRoot,
-	const TConstArrayView<int32> InSourceArc,
-	const TConstArrayView<int32> InTargetArc,
-	const float InLengthFromRoot,
-	FVector3f& InOutPivot)
-{
-	if (InSourceArc.Num() < 2 || InTargetArc.Num() < 2)
-	{
-		return EReprojectResult::Degenerate;
-	}
-
-	const FVector3f SourcePosition = Internal::SampleArc(InSourceArc, InPointPositions, InPointLengthsFromRoot, InLengthFromRoot);
-	const FVector3f TargetPosition = Internal::SampleArc(InTargetArc, InPointPositions, InPointLengthsFromRoot, InLengthFromRoot);
-
-	InOutPivot += TargetPosition - SourcePosition;
-
-	if (InLengthFromRoot < InPointLengthsFromRoot[InTargetArc[0]])
-	{
-		return EReprojectResult::ClampedToRoot;
-	}
-
-	if (InLengthFromRoot > InPointLengthsFromRoot[InTargetArc.Last()])
-	{
-		return EReprojectResult::ClampedToTip;
-	}
-
-	return EReprojectResult::Exact;
-}
-
-FReprojectionStats ReprojectFoliagePivots(FManagedArrayCollection& InOutCollection, const FBranchArcTable& InSourceArcs,
-                                          const FBranchArcTable& InTargetArcs, const int32 InFirstIndex,
-                                          const int32 InNumEntries)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(PV::DistributionHelper::ReprojectFoliagePivots);
-
-	FReprojectionStats Stats;
-
-	const FManagedArrayCollection& ReadOnlyCollection = InOutCollection;
-	const FPointPositionAttributeConstView PointPositions = FPointPositionAttribute::FindAttribute(ReadOnlyCollection);
-	const FPointLengthFromRootAttributeConstView PointLengthsFromRoot = FPointLengthFromRootAttribute::FindAttribute(ReadOnlyCollection);
-	const FFoliageBranchIDAttributeConstView InstanceBranchIds = FFoliageBranchIDAttribute::FindAttribute(ReadOnlyCollection);
-	const FFoliageLengthFromRootAttributeConstView InstanceLengthsFromRoot = FFoliageLengthFromRootAttribute::FindAttribute(ReadOnlyCollection);
-	const FFoliagePivotPointAttributeView InstancePivots = FFoliagePivotPointAttribute::FindAttribute(InOutCollection);
-
-	if (!PointPositions.IsValid() || !PointLengthsFromRoot.IsValid() || !InstanceBranchIds.IsValid()
-		|| !InstanceLengthsFromRoot.IsValid() || !InstancePivots.IsValid())
-	{
-		return Stats;
-	}
-
-	const int32 NumInstances = InstancePivots.Num();
-	const int32 FirstIndex = FMath::Clamp(InFirstIndex, 0, NumInstances);
-	const int32 NumEntries = InNumEntries == INDEX_NONE
-		? NumInstances - FirstIndex
-		: FMath::Clamp(InNumEntries, 0, NumInstances - FirstIndex);
-
-	ensureMsgf(InSourceArcs.NumBranches() == InTargetArcs.NumBranches(),
-		TEXT("Source and target arc tables describe %d and %d branches"), InSourceArcs.NumBranches(), InTargetArcs.NumBranches());
-
-	const int32 NumBranches = FMath::Min(InSourceArcs.NumBranches(), InTargetArcs.NumBranches());
-
-	TArray<FReprojectionStats> TaskStats;
-	ParallelForWithTaskContext(
-		TEXT("PV::DistributionHelper::ReprojectFoliagePivots"),
-		TaskStats,
-		NumEntries,
-		Internal::MinParallelPivotBatchSize,
-		[&PointPositions, &PointLengthsFromRoot, &InstanceBranchIds, &InstanceLengthsFromRoot, &InstancePivots,
-			&InSourceArcs, &InTargetArcs, FirstIndex, NumBranches](FReprojectionStats& InOutTaskStats, const int32 InRunIndex)
-			{
-				const int32 InstanceIndex = FirstIndex + InRunIndex;
-
-				const int32 BranchIndex = InstanceBranchIds[InstanceIndex];
-				if (BranchIndex < 0 || BranchIndex >= NumBranches)
-				{
-					InOutTaskStats.Count(EReprojectResult::MissingBranch);
-					return;
-				}
-
-				const EReprojectResult Result = ReprojectPivot(
-					PointPositions,
-					PointLengthsFromRoot,
-					InSourceArcs.GetArc(BranchIndex),
-					InTargetArcs.GetArc(BranchIndex),
-					InstanceLengthsFromRoot[InstanceIndex],
-					InstancePivots[InstanceIndex]);
-
-				InOutTaskStats.Count(Result);
-			});
-
-	for (const FReprojectionStats& TaskStat : TaskStats)
-	{
-		Stats.Accumulate(TaskStat);
-	}
-
-	return Stats;
-}
 }

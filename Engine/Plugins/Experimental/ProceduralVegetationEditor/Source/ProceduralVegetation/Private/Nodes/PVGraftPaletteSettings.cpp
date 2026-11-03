@@ -2,21 +2,16 @@
 
 #include "PVGraftPaletteSettings.h"
 
-#include "PVCommon.h"
-#include "PVCustomVersion.h"
-
-#include "Data/PCGBasePointData.h"
-
+#include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrafterPaletteData.h"
+#include "Data/PCGBasePointData.h"
 #include "DataTypes/PVGrowthData.h"
-
 #include "Facades/PVMetaInfoFacade.h"
-
 #include "GeometryCollection/ManagedArrayCollection.h"
-
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVDistributionHelper.h"
+#include "PVCommon.h"
 
 #define LOCTEXT_NAMESPACE "PVGraftPaletteSettings"
 
@@ -84,7 +79,7 @@ FPCGDataTypeIdentifier UPVGraftPaletteSettings::GetOutputPinTypeIdentifier() con
 
 FPCGDataTypeIdentifier UPVGraftPaletteSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};;
 }
 
 FPCGElementPtr UPVGraftPaletteSettings::CreateElement() const
@@ -96,25 +91,20 @@ void UPVGraftPaletteSettings::PostLoad()
 {
 	Super::PostLoad();
 
-#if WITH_EDITORONLY_DATA
-	if (UserDataVersion < FPVCustomVersion::PaletteDeprecationsVersionGated)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+ 
+	if (GrafterInfos.Num())
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-		if (!GrafterInfos.IsEmpty())
+		GraftInfos.Empty();
+		for (int32 i = 0; i < GrafterInfos.Num(); i++)
 		{
-			GraftInfos.Empty(GrafterInfos.Num());
-			for (const FPVDistributionConditions& GrafterInfo : GrafterInfos)
-			{
-				GraftInfos.Emplace(false, GrafterInfo);
-			}
+			GraftInfos.Emplace(false, GrafterInfos[i]);
 		}
-
-		GrafterInfos.Empty();
-
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-#endif
+	
+	GrafterInfos.Empty();
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
@@ -126,7 +116,7 @@ bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPVGraftPaletteSettings* Settings = InContext->GetInputSettings<UPVGraftPaletteSettings>();
 	check(Settings);
 
-	TArray<TObjectPtr<UPVData>> GrowthDataElements;
+	TArray<TObjectPtr<UPVGrowthData>> GrowthDataElements;
 
 	const TArray<FPCGPinProperties> InputPins = Settings->AllInputPinProperties();
 	const int32 NumOfInputPins = InputPins.Num();
@@ -137,19 +127,19 @@ bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (Settings->GraftInfos.IsValidIndex(PinIndex))
 		{
+			UPVGrowthData* NewGrowthDataElement = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			
 			FManagedArrayCollection OutCopy;
 			PV::Facades::FMetaInfoFacade Facade(OutCopy);
 
 			const FPVGraftInfo& GrafterInfo = Settings->GraftInfos[PinIndex];
-
-			// The graft accepts the whole skeleton family (Growth / ImportedMesh / ImportedMeshLOD).
-			const UPVData* InGraftData = Inputs.IsValidIndex(0) ? Cast<UPVData>(Inputs[0].Data) : nullptr;
-			const bool bIsRealGraft = !GrafterInfo.bUseAsMask && InGraftData;
-			if (bIsRealGraft)
+			
+			const UPVGrowthData* InGrowthData = Inputs.IsValidIndex(0) ? Cast<UPVGrowthData>(Inputs[0].Data) : nullptr;
+			if (!GrafterInfo.bUseAsMask && InGrowthData)
 			{
-				if (PV::Utilities::IsValidGrowthData(InGraftData->GetCollection()))
+				if (PV::Utilities::IsValidGrowthData(InGrowthData->GetCollection()))
 				{
-					InGraftData->GetCollection().CopyTo(&OutCopy);
+					InGrowthData->GetCollection().CopyTo(&OutCopy);
 				}
 				else
 				{
@@ -157,33 +147,20 @@ bool FPVGraftPaletteElement::ExecuteInternal(FPCGContext* InContext) const
 					return true;
 				}
 			}
-			else if (!GrafterInfo.bUseAsMask && !InGraftData)
+			else if (!GrafterInfo.bUseAsMask && !InGrowthData)
 			{
 				PCGLog::InputOutput::LogInvalidInputDataError(InContext);
 				return true;
 			}
-			else if (GrafterInfo.bUseAsMask && InGraftData)
+			else if (GrafterInfo.bUseAsMask && InGrowthData)
 			{
 				PCGLog::LogWarningOnGraph(LOCTEXT("MaskPinWithGrowthData", "A mask pin is connected to growth data. It will be ignored"), InContext);
 			}
-
+			
 			Facade.SetGraftAttributes(GrafterInfo);
-
-			// A real graft clones its concrete input type so an imported mesh carries its geometry (a separate mesh
-			// entry) through to the Graft Distributor to deform. A mask entry has no geometry, so a bare skeleton does.
-			UPVData* NewGraftElement;
-			if (bIsRealGraft)
-			{
-				NewGraftElement = InGraftData->CloneWithCollection(InContext, MoveTemp(OutCopy));
-			}
-			else
-			{
-				UPVGrowthData* NewGrowthDataElement = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-				NewGrowthDataElement->Initialize(MoveTemp(OutCopy));
-				NewGraftElement = NewGrowthDataElement;
-			}
-
-			GrowthDataElements.Add(NewGraftElement);
+			
+			NewGrowthDataElement->Initialize(MoveTemp(OutCopy));
+			GrowthDataElements.Add(NewGrowthDataElement);
 		}
 	}
 

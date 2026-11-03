@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #include "SPVExportSelectionDialog.h"
 
 #include "Editor.h"
+#include "IStructureDetailsView.h"
 #include "ProceduralVegetation.h"
 #include "PropertyEditorModule.h"
+#include "SEnumCombo.h"
 #include "SPrimaryButton.h"
 
 #include "Algo/AnyOf.h"
@@ -12,6 +14,7 @@
 #include "Nodes/PVExportSettings.h"
 
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 
@@ -29,7 +32,7 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView)
 	{
 		Item = InArgs._Item;
-		SMultiColumnTableRow::Construct(FSuperRowType::FArguments(), OwnerTableView);
+		SMultiColumnTableRow<TSharedPtr<FStatType>>::Construct(FSuperRowType::FArguments(), OwnerTableView);
 	}
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
@@ -44,7 +47,7 @@ public:
 			return SNew(STextBlock)
 				.Text(Item->Key);
 		}
-		if (ColumnName == "Count")
+		else if (ColumnName == "Count")
 		{
 			return SNew(STextBlock)
 				.Justification(ETextJustify::Right)
@@ -288,49 +291,39 @@ void SPVExportSelectionDialog::SetupCurrentExportEntryStats()
 {
 	check(CurrentlySelectedEntry);
 	CurrentExportEntryStats.Empty();
-
-	const FPVOutputEntryStats& Stats = CurrentlySelectedEntry->Stats;
-	const bool bShowFoliage = CurrentlySelectedEntry->bExportFoliage;
-
-	const auto AddStat = [this](const FString& InName, const int32 InValue)
-		{
-			if (InValue > -1)
-			{
-				CurrentExportEntryStats.Emplace(MakeShared<FStatType>(FText::FromString(InName), InValue));
-			}
-		};
-
-	AddStat(TEXT("Points"), Stats.NumPoints);
-	AddStat(TEXT("Branches"), Stats.NumBranches);
-	AddStat(TEXT("Bones"), Stats.NumBones);
-
-	if (Stats.LODStats.Num() > 0)
+	if (CurrentlySelectedEntry->Stats.NumPoints > -1)
 	{
-		AddStat(TEXT("LODs"), Stats.LODStats.Num());
+		CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Points"), CurrentlySelectedEntry->Stats.NumPoints));
 	}
-
-	for (const FPVOutputLODStats& LODStat : Stats.LODStats)
+	if (CurrentlySelectedEntry->Stats.NumBranches > -1)
 	{
-		const FString Prefix = FString::Printf(TEXT("LOD %d "), LODStat.LODIndex);
-
-		AddStat(Prefix + TEXT("Vertices (Trunk)"), LODStat.NumVertices);
-		AddStat(Prefix + TEXT("Triangles (Trunk)"), LODStat.NumTris);
-
-		if (bShowFoliage)
+		CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Branches"), CurrentlySelectedEntry->Stats.NumBranches));
+	}
+	if (CurrentlySelectedEntry->Stats.NumVertices > -1)
+	{
+		CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Vertices (Trunk)"),
+			CurrentlySelectedEntry->Stats.NumVertices));
+	}
+	if (CurrentlySelectedEntry->Stats.NumTris > -1)
+	{
+		CurrentExportEntryStats.Emplace(
+			MakeShared<TPair<FText, int32>>(FText::FromString("Triangles (Trunk)"), CurrentlySelectedEntry->Stats.NumTris));
+	}
+	if (CurrentlySelectedEntry->Stats.NumBones > -1)
+	{
+		CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Bones"), CurrentlySelectedEntry->Stats.NumBones));
+	}
+	if (CurrentlySelectedEntry->bExportFoliage)
+	{
+		if (CurrentlySelectedEntry->Stats.NumFoliage > -1)
 		{
-			AddStat(Prefix + TEXT("Unique Foliage"), LODStat.NumFoliage);
-			AddStat(Prefix + TEXT("Foliage Instances"), LODStat.NumFoliageInstances);
+			CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Unique Foliage"),
+				CurrentlySelectedEntry->Stats.NumFoliage));
 		}
-	}
-
-	if (Stats.LODStats.Num() > 1)
-	{
-		AddStat(TEXT("Total Vertices"), Stats.TotalNumVertices);
-		AddStat(TEXT("Total Triangles"), Stats.TotalNumTris);
-
-		if (bShowFoliage)
+		if (CurrentlySelectedEntry->Stats.NumFoliageInstances > -1)
 		{
-			AddStat(TEXT("Total Foliage Instances"), Stats.TotalNumFoliageInstances);
+			CurrentExportEntryStats.Emplace(MakeShared<TPair<FText, int32>>(FText::FromString("Num Foliage Instances"),
+				CurrentlySelectedEntry->Stats.NumFoliageInstances));
 		}
 	}
 }

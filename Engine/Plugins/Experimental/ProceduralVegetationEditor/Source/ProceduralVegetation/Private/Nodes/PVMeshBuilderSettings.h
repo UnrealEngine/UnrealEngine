@@ -1,20 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
 #include "CoreMinimal.h"
-
-#include "DataTypes/PVMeshBuilderParams.h"
-
-#include "Implementations/PVBoneBuilder.h"
 #include "Implementations/PVMeshBuilder.h"
-
+#include "Implementations/PVMaterialSettings.h"
 #include "Nodes/PVBaseSettings.h"
-
 #include "PVMeshBuilderSettings.generated.h"
 
 class UMaterialInterface;
-class UPCGPin;
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
 class UPVMeshBuilderSettings : public UPVBaseSettings
@@ -29,19 +22,11 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetCategoryOverride() const override;
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::Mesh }; }
-	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override
-	{
-		return TArray{ EPVRenderType::PointData, EPVRenderType::Mesh, EPVRenderType::Bones, EPVRenderType::FoliageAttachments,
-			EPVRenderType::MeshImportedOnly, EPVRenderType::MeshGeneratedOnly, EPVRenderType::MeshBlendOnly, EPVRenderType::MeshPartsDebugColor };
-	}
+	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray{ EPVRenderType::PointData, EPVRenderType::Mesh, EPVRenderType::FoliageAttachments }; }
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	virtual void PostLoad() override;
-
-	/** Renames the old MeshDetails input pin to LODs. */
-	virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InInputPins,
-		TArray<TObjectPtr<UPCGPin>>& InOutputPins) override;
 #endif
 
 protected:
@@ -54,20 +39,9 @@ protected:
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 
-public:
-	//~ Never fill LODs from a constructor: an empty array is what the load migration looks for.
-	UPROPERTY(EditAnywhere, Category = "LODs", meta = (ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVMeshBuilderLODChainParams LODSettings;
-
+public:	
 	UPROPERTY(EditAnywhere, Category = "Mesh", meta = (ShowOnlyInnerProperties, PCG_Overridable))
 	FPVMeshBuilderParams MesherSettings;
-
-	UPROPERTY(EditAnywhere, Category = "Bones", meta = (Tooltip=
-		"Build the bone hierarchy and skin every LOD after meshing.\n\nTurn off when a later node builds its own."))
-	bool bCreateBones = true;
-
-	UPROPERTY(EditAnywhere, Category = "Bones", meta = (ShowOnlyInnerProperties))
-	FPVBoneBuilderParams BoneParams;
 
 	UPROPERTY()
 	FString DisplacementWarnings;

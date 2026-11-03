@@ -40,7 +40,7 @@ FText UPVScaleSettings::GetNodeTooltipText() const
 
 FPCGDataTypeIdentifier UPVScaleSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
 FPCGDataTypeIdentifier UPVScaleSettings::GetOutputPinTypeIdentifier() const
@@ -64,13 +64,15 @@ bool FPVScaleElement::ExecuteInternal(FPCGContext* InContext) const
 	
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		if(const UPVData* InputData = Cast<UPVData>(Input.Data))
+		if(const UPVGrowthData* InputData = Cast<UPVGrowthData>(Input.Data))
 		{
 			FManagedArrayCollection OutCollection = InputData->GetCollection();
-
+		
+			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			
 			FPVScale::ApplyScale(Settings->Scale, OutCollection);
-
-			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, MoveTemp(OutCollection));
+			
+			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
 		else

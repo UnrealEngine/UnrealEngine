@@ -29,7 +29,7 @@ FText UPVManualEditSettings::GetNodeTooltipText() const
 	return LOCTEXT("NodeTooltip",
 		"Hand-edit individual skeleton points and branches in the viewport."
 		"\n\n"
-		"Provides interactive editing of a grown plant: translate/rotate selected points, uniformly scale their pscale, or remove branches by clicking them. Useful for fine artistic adjustments that procedural rules can't easily express. Edits are stored as transforms on top of the original skeleton, so the source is non-destructively preserved."
+		"Provides interactive editing of a grown plant: translate/rotate selected points, or remove branches by clicking them. Useful for fine artistic adjustments that procedural rules can't easily express. Edits are stored as transforms on top of the original skeleton, so the source is non-destructively preserved."
 	);
 }
 
@@ -47,7 +47,7 @@ FText UPVManualEditSettings::GetCategoryOverride() const
 
 FPCGDataTypeIdentifier UPVManualEditSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
 }
 
 FPCGDataTypeIdentifier UPVManualEditSettings::GetOutputPinTypeIdentifier() const
@@ -59,7 +59,6 @@ FPCGDataTypeIdentifier UPVManualEditSettings::GetOutputPinTypeIdentifier() const
 void UPVManualEditSettings::ClearTranformations()
 {
 	ManualEditSettings.RelativeOffsets.Init(FVector3f::ZeroVector, ManualEditSettings.RelativeOffsets.Num());
-	ManualEditSettings.RelativeScales.Init(1.0f, ManualEditSettings.RelativeScales.Num());
 	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::ExternalModification);
 }
 
@@ -87,7 +86,7 @@ bool FPVManualEditElement::ExecuteInternal(FPCGContext* InContext) const
 	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	if (!Inputs.IsEmpty())
 	{
-		if (const UPVData* InputData = Cast<UPVData>(Inputs[0].Data))
+		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
 		{
 			FManagedArrayCollection OutCollection = InputData->GetCollection();
 
@@ -164,31 +163,6 @@ bool FPVManualEditElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 
 				PV::AttributesHelper::ComputeLengthFromRoot(OutCollection);
-			}
-
-			const TArray<float>& RelativeScales = InputSettings->ManualEditSettings.RelativeScales;
-
-			if (MaxBudNumber && RelativeScales.Num() >= *MaxBudNumber + 1)
-			{
-				TManagedArray<float>& PointScales = PointFacade.ModifyPointScales();
-
-				for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
-				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					// A non-trunk branch shares its root point with the parent branch, so scaling it here would square the multiplier
-					for (int32 BranchPointIndex = !BranchFacade.IsTrunk(BranchIndex); BranchPointIndex < BranchPoints.Num(); BranchPointIndex++)
-					{
-						const int32 PointIndex = BranchPoints[BranchPointIndex];
-						const int32 PointBudNumber = PointFacade.GetBudNumber(PointIndex);
-						if (RelativeScales.IsValidIndex(PointBudNumber))
-						{
-							PointScales[PointIndex] = PV::ManualEdit::ApplyRelativeScale(
-								PointScales[PointIndex],
-								RelativeScales[PointBudNumber]
-							);
-						}
-					}
-				}
 			}
 
 			TArray<bool> RemovedPoints = InputSettings->ManualEditSettings.RemovedPoints;
@@ -277,7 +251,8 @@ bool FPVManualEditElement::ExecuteInternal(FPCGContext* InContext) const
 				);
 			}
 
-			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, MoveTemp(OutCollection));
+			UPVData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
 	}

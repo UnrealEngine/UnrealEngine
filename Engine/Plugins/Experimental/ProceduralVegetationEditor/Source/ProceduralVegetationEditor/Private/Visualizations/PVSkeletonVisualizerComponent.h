@@ -1,8 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MeshDescriptionAdapter.h"
 #include "PVLineBatchComponent.h"
 
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
@@ -26,14 +27,8 @@ class UPVSkeletonVisualizerComponent : public UPVLineBatchComponent
 public:
 	UPVSkeletonVisualizerComponent();
 
-	const TSharedPtr<const FManagedArrayCollection>& GetCollection() const;
-
-	/**
-	 * Points the visualizer at a skeleton and rebuilds. Shared, because this component outlives the data the
-	 * skeleton came from.
-	 * @param InSkeletonCollection The skeleton to draw. Ignored when null.
-	 */
-	void SetCollection(const TSharedPtr<const FManagedArrayCollection>& InSkeletonCollection);
+	const FManagedArrayCollection* GetCollection() const;
+	void SetCollection(const FManagedArrayCollection* const InSkeletonCollection);
 
 	void RebuildSkeleton();
 
@@ -55,8 +50,7 @@ public:
 
 	TArray<FLinearColor> GetVisualizationColors() const;
 
-	/** Lets a tool offset and rescale a point before it is drawn. Returning false skips the point and the rest of its branch. */
-	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnDrawPoint, const int32, FVector&, float&);
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnDrawPoint, const int32, FVector&);
 	FOnDrawPoint OnDrawPoint;
 	
 protected:
@@ -71,8 +65,8 @@ protected:
 	TUniquePtr<PV::Visualizations::FPVEdgeMeshGenerator> EdgeMeshGenerator;
 
 private:
-	TSharedPtr<const FManagedArrayCollection> SkeletonCollection;
-
+	const FManagedArrayCollection* SkeletonCollection = nullptr;
+	
 	TArray<TPair<int32, int32>> InstanceToPointData;
 	ESkeletonVisualizationModes CurrentVisualizationMode = ESkeletonVisualizationModes::None;
 	bool bUseMeshPreview = false;

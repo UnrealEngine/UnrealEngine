@@ -292,7 +292,6 @@ void FPVFloatRampCustomization::CustomizeHeader(
 				)
 				.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 				.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
-				.IsEnabled(TAttribute<bool>::CreateLambda([Handle = PropertyHandle]{ return Handle->IsEditable(); }))
 			];
 	}
 	else
@@ -332,7 +331,6 @@ void FPVFloatRampCustomization::CustomizeChildren(
 
 	ChildBuilder
 		.AddCustomRow(FText::FromName(FloatRampOwner->GetCurveName()))
-		.IsEnabled(TAttribute<bool>::CreateLambda([Handle = PropertyHandle]{ return Handle->IsEditable(); }))
 		.WholeRowContent()
 		.HAlign(HAlign_Fill)
 		.MinDesiredWidth(300)

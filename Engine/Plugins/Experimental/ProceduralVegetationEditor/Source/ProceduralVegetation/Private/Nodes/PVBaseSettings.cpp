@@ -1,14 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Nodes/PVBaseSettings.h"
-
 #include "PCGContext.h"
-#include "PCGData.h"
-#include "PVCustomVersion.h"
-
-#include "DataTypes/PVData.h"
-
 #include "Helpers/PCGHelpers.h"
+#include "DataTypes/PVData.h"
+#include "PCGData.h"
 #include "Helpers/PVAnalyticsHelper.h"
 
 UPVBaseSettings::UPVBaseSettings()
@@ -62,11 +58,6 @@ FPCGDataTypeIdentifier UPVBaseSettings::GetOutputPinTypeIdentifier() const
 	return FPCGDataTypeIdentifier{ EPCGDataType::Any };
 }
 
-FGuid UPVBaseSettings::GetUserCustomVersionGuid()
-{
-	return FPVCustomVersion::GUID;
-}
-
 #if WITH_EDITOR
 void UPVBaseSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -79,13 +70,6 @@ void UPVBaseSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 			PV::Analytics::SendNodeTweakedEvent(Class->GetName(), PropertyChangedEvent.Property);
 		}
 	}
-}
-
-void UPVBaseSettings::ApplyDeprecation(UPCGNode* InOutNode)
-{
-	Super::ApplyDeprecation(InOutNode);
-
-	UserDataVersion = FPVCustomVersion::LatestVersion;
 }
 
 #endif

@@ -29,7 +29,7 @@ struct FPVDataTypeInfoDistributionParametricSettings : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
@@ -55,7 +55,7 @@ struct FPVDataTypeInfoDistributionHormoneBasedSettings : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
@@ -81,7 +81,7 @@ struct FPVDataTypeInfoDistributionVectorSettings : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
@@ -107,7 +107,7 @@ struct FPVDataTypeInfoDistributionConditionSettings : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	virtual bool Hidden() const override { return true; };
