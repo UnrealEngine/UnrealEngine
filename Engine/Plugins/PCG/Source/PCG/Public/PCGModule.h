@@ -14,6 +14,7 @@
 #include "Utils/PCGLogErrors.h"
 
 #include "Containers/Ticker.h"
+#include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 
@@ -54,10 +55,14 @@ public:
 
 	PCG_API static void SetEditorOnlyGeneration(bool bEnabled);
 	PCG_API static bool IsEditorOnlyGeneration();
+
+	/** Returns the PCG plugin base directory, or an empty string if the plugin cannot be found. */
+	PCG_API static FString GetPluginBaseDir();
 #endif
 
 	PCG_API static FPCGModule& GetPCGModuleChecked();
 	PCG_API static FPCGModule* GetPCGModule();
+
 	static const FPCGGetDataFunctionRegistry& ConstGetDataFunctionRegistry() { return GetPCGModuleChecked().GetDataFunctionRegistry; }
 	static FPCGGetDataFunctionRegistry& MutableGetDataFunctionRegistry() { return GetPCGModuleChecked().GetDataFunctionRegistry; }
 
