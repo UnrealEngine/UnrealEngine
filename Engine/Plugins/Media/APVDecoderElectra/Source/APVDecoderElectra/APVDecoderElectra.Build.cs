@@ -19,7 +19,9 @@ namespace UnrealBuildTool.Rules
                     "MP4Utilities"
                 });
 
-            if (Target.Platform == UnrealTargetPlatform.Win64)// || Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Linux)
+            if (Target.Platform == UnrealTargetPlatform.Win64 ||
+				Target.Platform == UnrealTargetPlatform.Mac ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
             {
 				PrivateDependencyModuleNames.Add("UEOpenAPV");
 			}

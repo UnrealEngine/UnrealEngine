@@ -298,6 +298,7 @@ void FElectraMediaAPVDecoder::Startup()
 	FModuleManager::Get().LoadModule(TEXT("ElectraCodecFactory"));
 
 	// Create an instance of the factory, which is also the modular feature.
+	// Called once from StartupModule; the module doesn't support dynamic reloading.
 	check(!FAPVVideoDecoderElectraFactory::Self.IsValid());
 	FAPVVideoDecoderElectraFactory::Self = MakeShared<FAPVVideoDecoderElectraFactory, ESPMode::ThreadSafe>();
 	// Register as modular feature.

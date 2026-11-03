@@ -48,10 +48,6 @@ FTmvSharedTilePool::FTmvSharedTilePool(const FKey& InKey, int32 InInitialCapacit
 	// many owners) sees the ready state without per-caller re-arming.
 	GpuReadyEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/true);
 
-	// Auto-reset for grow completion. Each grow fires Trigger() once per
-	// blocked waiter (tracked via GrowWaiters). See WaitForGrowComplete.
-	GrowDoneEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/false);
-
 	UE_LOGF(LogTmvMedia, Verbose,
 		"FTmvSharedTilePool: created key{bytes=%d planes=%d} capacity=%d (%.2f MB) [async alloc pending]",
 		Key.PerTileBytes, Key.NumPlanes, Capacity,
@@ -93,20 +89,9 @@ FTmvSharedTilePool::~FTmvSharedTilePool()
 		GpuReadyEvent = nullptr;
 	}
 
-	if (GrowDoneEvent)
-	{
-		// Same shutdown courtesy as GpuReadyEvent: wake any parked waiters
-		// before we drop the event. Trigger once per known waiter (we don't
-		// know the exact count post-destruction race window, but spamming
-		// triggers on an auto-reset event is harmless once no waiters remain).
-		const int32 WaiterCount = GrowWaiters.load(std::memory_order_relaxed);
-		for (int32 i = 0; i < WaiterCount + 1; ++i)
-		{
-			GrowDoneEvent->Trigger();
-		}
-		FPlatformProcess::ReturnSynchEventToPool(GrowDoneEvent);
-		GrowDoneEvent = nullptr;
-	}
+	// Same shutdown courtesy as GpuReadyEvent for threads parked in WaitForGrowComplete.
+	bGrowing.store(false, std::memory_order_seq_cst);
+	GrowDoneEvent.Notify();
 }
 
 // =====================================================================
@@ -210,31 +195,21 @@ void FTmvSharedTilePool::WaitForGrowComplete()
 	{
 		return;
 	}
-	if (!GrowDoneEvent)
-	{
-		return; // pool teardown
-	}
-
-	// Register as a waiter, then re-check bGrowing. The increment and this load
-	// MUST be seq_cst, and the grow-completion paths' matching
-	// bGrowing.store(false) / GrowWaiters.load() are seq_cst too. That single
-	// total order rules out a lost-wakeup deadlock: if this load still observes
-	// bGrowing==true, then in the total order our increment precedes the
-	// completion's GrowWaiters read, so the completion is guaranteed to Trigger
-	// for us. Under weaker acquire/release a StoreLoad reorder could let the
-	// completion read GrowWaiters (missing us) before our increment is visible
-	// while we read a stale bGrowing==true - parking us with no Trigger coming.
-	GrowWaiters.fetch_add(1, std::memory_order_seq_cst);
 	const double WaitStartT = FPlatformTime::Seconds();
 
-	// Loop: a stale auto-reset signal from a prior grow can wake us early, and
-	// the next grow's waiters must not be released by the previous grow.
-	while (bGrowing.load(std::memory_order_seq_cst))
+	// Take the token before re-checking bGrowing: Wait() returns at once if a Notify() came after PrepareWait(), so a
+	// grow that completes between the check and the wait isn't missed. Loop because another grow can start before we
+	// wake up.
+	for (;;)
 	{
-		GrowDoneEvent->Wait();
+		const UE::FEventCountToken Token = GrowDoneEvent.PrepareWait();
+		if (!bGrowing.load(std::memory_order_seq_cst))
+		{
+			break;
+		}
+		GrowDoneEvent.Wait(Token);
 	}
 
-	GrowWaiters.fetch_sub(1, std::memory_order_acq_rel);
 	const double WaitMs = (FPlatformTime::Seconds() - WaitStartT) * 1000.0;
 	if (WaitMs > 50.0)
 	{
@@ -558,20 +533,10 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 		UE_LOGF(LogTmvMedia, Error,
 			"FTmvSharedTilePool.Grow: target size %llu exceeds 4 GB RHI limit; staying at capacity %d.",
 			static_cast<uint64>(NewAllocSize), OldCapacity);
-		// seq_cst (with the seq_cst GrowWaiters.load below) so a concurrent
-		// WaitForGrowComplete can't be lost to a StoreLoad reorder - see that
-		// function's comment.
 		bGrowing.store(false, std::memory_order_seq_cst);
 		// Wake any waiters parked in WaitForGrowComplete - they'd otherwise
 		// sleep until the next (potentially-never) grow.
-		if (GrowDoneEvent)
-		{
-			const int32 N = GrowWaiters.load(std::memory_order_seq_cst);
-			for (int32 i = 0; i < N; ++i)
-			{
-				GrowDoneEvent->Trigger();
-			}
-		}
+		GrowDoneEvent.Notify();
 		return false;
 	}
 
@@ -718,21 +683,11 @@ bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 			// 5) Release in-flight flag; decoders are free to re-trigger
 			// future grows now. seq_cst (>= release) so any worker that
 			// observes bGrowing==false also sees the swapped pool pointers
-			// (UploadBufferRef / etc.) written above, AND so the matching
-			// seq_cst GrowWaiters.load below can't miss a concurrent waiter to
-			// a StoreLoad reorder (see WaitForGrowComplete's comment).
+			// (UploadBufferRef / etc.) written above.
 			Self->bGrowing.store(false, std::memory_order_seq_cst);
 
-			// Wake threads parked in WaitForGrowComplete. Auto-reset event:
-			// fire one Trigger() per known waiter so each gets unblocked.
-			if (Self->GrowDoneEvent)
-			{
-				const int32 N = Self->GrowWaiters.load(std::memory_order_seq_cst);
-				for (int32 i = 0; i < N; ++i)
-				{
-					Self->GrowDoneEvent->Trigger();
-				}
-			}
+			// Wake every thread parked in WaitForGrowComplete.
+			Self->GrowDoneEvent.Notify();
 
 			const double GrowDoneT = FPlatformTime::Seconds();
 			UE_LOGF(LogTmvMedia, Verbose,
