@@ -39,7 +39,7 @@ public:
 	float Power = 1.f;
 	
 	/**  */
-	UPROPERTY(EditAnywhere, Category = Remap)
+	UPROPERTY(EditAnywhere, Category = Remap, meta = (DataflowInput))
 	bool bClamp = false;
 
 	/**  */
