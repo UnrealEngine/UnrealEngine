@@ -12,8 +12,10 @@ public class AudioInsightsEditor : ModuleRules
 		(
 			new string[]
 			{
+				"AudioInsights",
 				"AudioMixerCore",
 				"Core",
+				"EditorSubsystem",
 			}
 		);	
 		
@@ -21,7 +23,7 @@ public class AudioInsightsEditor : ModuleRules
 		(
 			new string[]
 			{
-				"AudioInsights",
+				"AsyncFunctionResult",
 				"AudioMixer",
 				"AudioWidgets",
 				"AudioWidgetsCore",

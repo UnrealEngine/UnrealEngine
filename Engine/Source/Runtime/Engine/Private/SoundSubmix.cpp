@@ -122,6 +122,15 @@ void USoundSubmix::StopRecordingOutput(const UObject* WorldContextObject, EAudio
 {
 	if (FAudioDevice* AudioDevice = GetAudioDeviceFrom(WorldContextObject))
 	{
+		// Name and Path come from Blueprint, so the file has to stay in the bounce folder.
+		if (ExportType == EAudioRecordingExportType::WavFile && !Audio::CanWriteBouncedWavFile(Name, Path))
+		{
+			float SampleRate = 0.0f;
+			float ChannelCount = 0.0f;
+			AudioDevice->StopRecording(this, ChannelCount, SampleRate);
+			return;
+		}
+
 		StopRecordingOutput(AudioDevice, ExportType, Name, Path, ExistingSoundWaveToOverwrite);
 	}
 }
@@ -737,6 +746,8 @@ void USoundSubmixBase::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 void USoundSubmixBase::PreEditChange(FProperty* PropertyAboutToChange)
 {
+	Super::PreEditChange(PropertyAboutToChange);
+
 	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(USoundSubmixBase, ChildSubmixes))
 	{
 		// Take a copy of the current state of child classes
@@ -1406,19 +1417,13 @@ ENGINE_API void SubmixUtils::RefreshEditorForSubmix(const USoundSubmixBase* InSu
 
 	TWeakObjectPtr<USoundSubmixBase> WeakSubmix = TWeakObjectPtr<USoundSubmixBase>(const_cast<USoundSubmixBase*>(InSubmix));
 
-	// Since we may be in the middle of a PostEditProperty call,
-	// Dispatch a command to close and reopen the editor window next tick.
+	// Deferred because we may be inside PostEditChangeProperty. Only brings an open editor forward: it relinks its own
+	// graph, and scripted edits shouldn't open editors.
 	AsyncTask(ENamedThreads::GameThread, [WeakSubmix]
 	{
-			if (WeakSubmix.IsValid())
+			UAssetEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+			if (EditorSubsystem && WeakSubmix.IsValid() && !EditorSubsystem->FindEditorsForAsset(WeakSubmix.Get()).IsEmpty())
 			{
-				UAssetEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-				TArray<IAssetEditorInstance*> SubmixEditors = EditorSubsystem->FindEditorsForAsset(WeakSubmix.Get());
-				for (IAssetEditorInstance* Editor : SubmixEditors)
-				{
-					Editor->CloseWindow(EAssetEditorCloseReason::EditorRefreshRequested);
-				}
-
 				EditorSubsystem->OpenEditorForAsset(WeakSubmix.Get());
 			}
 	});

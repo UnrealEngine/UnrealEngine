@@ -209,6 +209,19 @@ public:
 	  * prior to being removed from a concurrency group.
 	  */
 	ENGINE_API bool IsEvictionSupported() const;
+
+	/** Compares every saved property; deprecated and transient ones are ignored. */
+	ENGINE_API bool Identical(const FSoundConcurrencySettings* Other, uint32 PortFlags) const;
+	ENGINE_API bool operator==(const FSoundConcurrencySettings& Other) const;
+};
+
+template<>
+struct TStructOpsTypeTraits<FSoundConcurrencySettings> : public TStructOpsTypeTraitsBase2<FSoundConcurrencySettings>
+{
+	enum
+	{
+		WithIdentical = true
+	};
 };
 
 

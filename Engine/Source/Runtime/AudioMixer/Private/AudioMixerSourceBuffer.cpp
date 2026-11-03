@@ -3,6 +3,7 @@
 #include "AudioMixerSourceBuffer.h"
 #include "AudioMixerSourceDecode.h"
 #include "ContentStreaming.h"
+#include "AudioStreamingCache.h"
 #include "AudioDecompress.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
@@ -134,6 +135,7 @@ namespace Audio
 		, bProcedural(InArgs.SoundWave->bProcedural)
 		, bIsBus(InArgs.SoundWave->bIsSourceBus)
 		, bForceSyncDecode(InArgs.bForceSyncDecode)
+		, bBlockForChunkLoads(InArgs.bBlockForChunkLoads)
 		, bHasError(false)
 		, bHasWarnedProceduralRenderClaim(false)
 	{
@@ -153,6 +155,7 @@ namespace Audio
 			InitParams.InstanceID = InArgs.InstanceID;
 			InitParams.bIsPreviewSound = InArgs.bIsPreviewSound;
 			InitParams.StartTime = InArgs.StartTime;
+			InitParams.RenderMode = InArgs.RenderMode;
 
 			SoundGenerator = InArgs.SoundWave->CreateSoundGenerator(InitParams, MoveTemp(InDefaultParams));
 
@@ -324,6 +327,10 @@ namespace Audio
 		FScopeDecodeTimer Timer(&ProceduralResult.CPUDuration);
 #endif // if ENABLE_AUDIO_DEBUG
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Procedural);
+
+		// Generators can stream waves themselves (a MetaSound wave player, for example).
+		FScopedBlockForChunkLoads BlockForChunkLoads(bBlockForChunkLoads);
+
 		if (ProceduralTaskData.SoundGenerator.IsValid())
 		{
 			// Generators are responsible to zero memory in case they can't generate the requested amount of samples
@@ -539,6 +546,7 @@ namespace Audio
 		NewTaskData.NumFramesToDecode = MONO_PCM_BUFFER_SAMPLES;
 		NewTaskData.NumPrecacheFrames = NumPrecacheFrames;
 		NewTaskData.bForceSyncDecode = bForceSyncDecode;
+		NewTaskData.bBlockForChunkLoads = bBlockForChunkLoads;
 
 		AsyncTaskStartTimeInCycles = FPlatformTime::Cycles64();
 		FScopeLock Lock(&DecodeTaskCritSec);

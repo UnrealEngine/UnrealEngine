@@ -20,6 +20,9 @@ namespace WaveformAudioAnalysis
 		check(NumChannels > 0);
 		check(SampleRate > 0.f);
 
+		// Meter values are linear, so the gate is too
+		const float LinearNoiseFloor = Audio::ConvertToLinear(NoiseFloor);
+
 		const float AudioLengthSeconds = InputAudio.Num() / NumChannels / SampleRate;
 		const float RMSAnalysisPeriod = 0.3f;
 		const bool bAnalyzeAsSingleBuffer = RMSAnalysisPeriod > AudioLengthSeconds;
@@ -38,9 +41,9 @@ namespace WaveformAudioAnalysis
 
 			if (MeterValue)
 			{
-				if (*MeterValue < NoiseFloor)
+				if (*MeterValue < LinearNoiseFloor)
 				{
-					return DbMin;
+					return 0.f;
 				}
 
 				return *MeterValue;
@@ -54,7 +57,7 @@ namespace WaveformAudioAnalysis
 
 			if (AnalyzerWorker == nullptr)
 			{
-				return DbMin;
+				return 0.f;
 			}
 
 			AnalyzerWorker->Analyze(MakeArrayView(InputAudio), Result.Get());
@@ -71,9 +74,9 @@ namespace WaveformAudioAnalysis
 
 				if (MeterEntry)
 				{
-					if (MeterEntry->MeterValue < NoiseFloor)
+					if (MeterEntry->MeterValue < LinearNoiseFloor)
 					{
-						return DbMin;
+						return 0.f;
 					}
 
 					return MeterEntry->MeterValue;
@@ -81,7 +84,7 @@ namespace WaveformAudioAnalysis
 			}
 		}
 
-		return DbMin;
+		return 0.f;
 	}
 
 	float GetLoudnessPeak(const Audio::FAlignedFloatBuffer& InputAudio, float SampleRate, int32 NumChannels)

@@ -5,6 +5,7 @@
 #include "AudioDefines.h"
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
+#include "Engine/TimerHandle.h"
 #include "GraphEditor.h"
 #include "ISoundClassEditor.h"
 #include "Toolkits/IToolkitHost.h"
@@ -71,12 +72,30 @@ public:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
+	/** @return The top class of the tree being shown, which follows the edited class when it is re-parented */
+	USoundClass* GetRootSoundClass() const
+	{
+		return SoundClass;
+	}
+
 private:
 	TSharedRef<SDockTab> SpawnTab_GraphCanvas(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Properties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Find(const FSpawnTabArgs& Args);
 
 private:
+	/** Makes InRootSoundClass the root of the graph, creating and rebuilding its graph */
+	void SetRootSoundClass(USoundClass* InRootSoundClass);
+
+	/** Selects and frames the node for InSoundClass, returning false if the graph has none */
+	bool SelectSoundClassNode(const USoundClass* InSoundClass);
+
+	/** Queues a root check for next tick, since a parent change may still be mid-edit when it is broadcast */
+	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+
+	/** Re-roots the graph if the top class the editor opened on has gained a parent, or lost the one it gained */
+	void RefreshRootSoundClass();
+
 	/** Creates all internal widgets for the tabs to point at */
 	void CreateInternalWidgets();
 
@@ -121,11 +140,21 @@ private:
 	void ShowFindInSoundClassGraph();
 
 private:
-	/** The SoundClass asset being inspected */
+	/** The root of the graph being shown */
 	TObjectPtr<USoundClass> SoundClass;
+
+	/** The top class when the editor opened. SoundClass is the top of its chain, which changes as it gains or loses parents. */
+	TWeakObjectPtr<USoundClass> OpenedRootSoundClass;
 
 	/** Graph Editor */
 	TSharedPtr<SGraphEditor> GraphEditor;
+
+	/** Tabs whose content is replaced when the graph is re-rooted */
+	TWeakPtr<SDockTab> GraphCanvasTab;
+	TWeakPtr<SDockTab> FindTab;
+
+	/** Next-tick root check, so a burst of sound class edits in one frame checks once */
+	FTimerHandle RootRefreshTimer;
 
 	/** Property View */
 	TSharedPtr<class IDetailsView> DetailsView;

@@ -5,6 +5,10 @@
 #include "AudioInsightsModule.h"
 #include "Async/ParallelFor.h"
 #include "Cache/AudioInsightsCacheManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/AudioInsightsMixQueryUtils.h"
+#include "Queries/AudioInsightsQueryUtils.h"
+#include "UObject/SoftObjectPath.h"
 
 #if WITH_EDITOR
 #include "AudioDevice.h"
@@ -41,6 +45,27 @@ namespace UE::Audio::Insights
 			return Entry;
 		}
 #endif // WITH_EDITOR
+
+		// Same derivation as FSubmixDashboardEntry::GetDisplayName, so history and live results name a submix alike.
+		FString MakeSubmixDisplayName(const FString& InName)
+		{
+			return FSoftObjectPath(InName).GetAssetName();
+		}
+
+		FAudioInsightsSubmix MakeSubmix(const FSubmixDashboardEntry& InEntry, const ::Audio::FDeviceId InDeviceId, const FString& InDisplayName)
+		{
+			return FAudioInsightsSubmix{
+				.SubmixId                 = static_cast<int64>(InEntry.SubmixId),
+				.DeviceId                 = static_cast<int64>(InDeviceId),
+				.AssetPath                = InEntry.Name,
+				.DisplayName              = InDisplayName,
+				.bIsMainSubmix            = InEntry.IsMainSubmix(),
+				.NumChannels              = InEntry.AudioMeterInfo->NumChannels,
+				.bHasInputActivity        = InEntry.bHasInputActivity,
+				.bHasActivity             = InEntry.bHasActivity,
+				.bEnvelopeFollowerEnabled = InEntry.bEnvelopeFollowerEnabled,
+				.Envelope                 = InEntry.AudioMeterInfo->EnvelopeValues };
+		}
 	}
 
 	FSubmixTraceProvider::FSubmixTraceProvider()
@@ -429,6 +454,93 @@ namespace UE::Audio::Insights
 		bAssetsUpdated = true;
 	}
 #endif // WITH_EDITOR
+
+	TArray<FAudioInsightsSubmix> FSubmixTraceProvider::Find(const FAudioInsightsSubmixFilter& InFilter) const
+	{
+		using namespace FSubmixTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmixTraceProvider::Find);
+
+		TArray<FAudioInsightsSubmix> Submixes;
+
+		const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId);
+		if (DeviceData == nullptr)
+		{
+			return Submixes;
+		}
+
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		for (const auto& [SubmixId, SubmixEntry] : *DeviceData)
+		{
+			if (!SubmixEntry.IsValid())
+			{
+				continue;
+			}
+
+			const FString DisplayName = MakeSubmixDisplayName(SubmixEntry->Name);
+			if (MatchesSubmixFilter(InFilter, SubmixEntry->Name, DisplayName, static_cast<int64>(SubmixId)))
+			{
+				Submixes.Add(MakeSubmix(*SubmixEntry, DeviceId, DisplayName));
+			}
+		}
+
+		return Submixes;
+	}
+
+	TArray<FAudioInsightsHistorySeries> FSubmixTraceProvider::GetHistory(const FAudioInsightsSubmixFilter& InFilter, TConstArrayView<EAudioInsightsSubmixParameter> InParameters, const double InStartTime, const double InEndTime) const
+	{
+		using namespace FSubmixTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmixTraceProvider::GetHistory);
+
+		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+		FMixHistoryBuilder Builder(IsHistoryTruncated(CacheManager, InStartTime));
+
+		// Alive pings arrive once a second; looking back two seconds also finds submixes that were already loaded when the window starts
+		constexpr double AlivePingLookbackSeconds = 2.0;
+		const double ResolveStartTime = InStartTime - AlivePingLookbackSeconds;
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		auto AddSubmix = [DeviceId, &InFilter, &Builder](const FSubmixLoadedMessage& InMessage)
+		{
+			if (InMessage.DeviceId != DeviceId || !Builder.MarkSeen(InMessage.SubmixId))
+			{
+				return;
+			}
+
+			const FString DisplayName = MakeSubmixDisplayName(InMessage.Name);
+			if (MatchesSubmixFilter(InFilter, InMessage.Name, DisplayName, static_cast<int64>(InMessage.SubmixId)))
+			{
+				Builder.AddEntry(InMessage.SubmixId, InMessage.Name, DisplayName);
+			}
+		};
+
+		CacheManager.IterateOverRange<FSubmixLoadedMessage>(SubmixMessageNames::Loaded, ResolveStartTime, InEndTime, AddSubmix);
+		CacheManager.IterateOverRange<FSubmixAlivePingMessage>(SubmixMessageNames::IsAlivePing, ResolveStartTime, InEndTime, AddSubmix);
+
+		for (const EAudioInsightsSubmixParameter Parameter : GetUniqueParameters(InParameters))
+		{
+			const FName ParameterName = GetParameterName(Parameter);
+
+			switch (Parameter)
+			{
+				case EAudioInsightsSubmixParameter::HasInputActivity:
+					AddDeviceHistoryValues<FSubmixHasInputActivityMessage>(CacheManager, SubmixMessageNames::HasInputActivity, DeviceId, ParameterName, InStartTime, InEndTime, [](const FSubmixHasInputActivityMessage& InMessage) { return InMessage.bHasInputActivity ? 1.0f : 0.0f; }, Builder);
+					break;
+				case EAudioInsightsSubmixParameter::HasActivity:
+					AddDeviceHistoryValues<FSubmixHasActivityMessage>(CacheManager, SubmixMessageNames::HasActivity, DeviceId, ParameterName, InStartTime, InEndTime, [](const FSubmixHasActivityMessage& InMessage) { return InMessage.bHasActivity ? 1.0f : 0.0f; }, Builder);
+					break;
+				case EAudioInsightsSubmixParameter::Envelope:
+					AddDeviceHistoryEnvelopes<FSubmixEnvelopeValuesMessage>(CacheManager, SubmixMessageNames::EnvelopeValues, DeviceId, ParameterName, InStartTime, InEndTime, Builder);
+					break;
+			}
+		}
+
+		return Builder.Build();
+	}
 
 	void FSubmixTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{

@@ -9,16 +9,16 @@ public class AudioModulationInsights : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AudioInsights",
 				"Core",
+				"CoreUObject",
 			}
 		);
 		
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AudioInsights",
 				"AudioMixerCore",
-				"CoreUObject",
 				"InputCore",
 				"Projects",
 				"Slate",

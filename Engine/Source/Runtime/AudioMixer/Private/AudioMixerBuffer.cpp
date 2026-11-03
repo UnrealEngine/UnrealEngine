@@ -369,6 +369,7 @@ namespace Audio
 			FHeaderParseAudioTaskData NewTaskData;
 			NewTaskData.MixerBuffer = Buffer;
 			NewTaskData.SoundWave = InWave;
+			NewTaskData.bForceSyncDecode = ShouldForceSyncDecode(*AudioDevice);
 
 			check(Buffer->RealtimeAsyncHeaderParseTask == nullptr);
 			Buffer->RealtimeAsyncHeaderParseTask = CreateAudioTask(AudioDevice->DeviceID, NewTaskData);

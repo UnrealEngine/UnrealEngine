@@ -52,6 +52,10 @@ protected:
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
+	// True when an editor script is changing the asset, so a settings change is saved with it rather than only reaching
+	// running effects.
+	ENGINE_API bool ShouldUpdateSavedSettings() const;
+
 	using TSoundEffectWeakPtr = TWeakPtr<FSoundEffectBase, ESPMode::ThreadSafe>;
 
 	// Array of instances which are using this preset
