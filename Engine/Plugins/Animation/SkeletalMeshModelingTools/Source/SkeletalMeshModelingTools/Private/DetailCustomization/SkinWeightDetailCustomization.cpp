@@ -418,8 +418,14 @@ void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuil
 	[
 		SNew(SSpinBox<float>)
 		.MinValue(0.f)
-		.MaxValue(1.0f)
-		.MaxSliderValue(1.0f)
+		.MaxValue_Lambda([this]()
+		{
+			return ToolSettings.IsValid() ? ToolSettings->GetBrushModeValueMax() : 1.f;
+		})
+		.MaxSliderValue_Lambda([this]()
+		{
+			return ToolSettings.IsValid() ? ToolSettings->GetBrushModeValueMax() : 1.f;
+		})
 		.Value(1.0f)
 		.Value_Lambda([this]()
 		{
