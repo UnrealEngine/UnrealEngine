@@ -100,6 +100,7 @@ void ALandscapeProxy::EditorSetLandscapeMaterial(UMaterialInterface* NewLandscap
 #if WITH_EDITOR
 	if (!GetWorld()->IsGameWorld())
 	{
+		Modify();
 		LandscapeMaterial = NewLandscapeMaterial;
 		FPropertyChangedEvent PropertyChangedEvent(FindFieldChecked<FProperty>(GetClass(), FName("LandscapeMaterial")));
 		PostEditChangeProperty(PropertyChangedEvent);

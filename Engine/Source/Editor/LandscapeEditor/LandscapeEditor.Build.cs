@@ -46,6 +46,7 @@ public class LandscapeEditor : ModuleRules
 				"NavigationSystem",
 				"VirtualTexturingEditor",
 				"EditorInteractiveToolsFramework",
+				"AssetTools",
 			}
 			);
 
@@ -54,7 +55,6 @@ public class LandscapeEditor : ModuleRules
 			new string[] {
 				"MainFrame",
 				"DesktopPlatform",
-                "AssetTools",
 				"LevelEditor"
 			}
 			);
