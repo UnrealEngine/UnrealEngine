@@ -95,7 +95,7 @@ void ULandscapeLayerInfoObject::SetLayerName(const FName& InLayerName, bool bInM
 #endif // WITH_EDITOR
 }
 
-void ULandscapeLayerInfoObject::SetPhysicalMaterial(TObjectPtr<UPhysicalMaterial> InPhysicalMaterial, bool bInModify)
+void ULandscapeLayerInfoObject::SetPhysicalMaterial(UPhysicalMaterial* InPhysicalMaterial, bool bInModify)
 {
 	const bool bHasValueChanged = (InPhysicalMaterial != PhysMaterial);
 	if (bHasValueChanged)
@@ -164,31 +164,31 @@ void ULandscapeLayerInfoObject::SetMinimumCollisionRelevanceWeight(float InMinim
 	BroadcastOnLayerInfoObjectDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, MinimumCollisionRelevanceWeight), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, InChangeType);
 }
 
-void ULandscapeLayerInfoObject::SetSplineFalloffModulationTexture(TObjectPtr<UTexture2D> InSplineFalloffModulationTexture, bool bInModify)
+void ULandscapeLayerInfoObject::SetSplineFalloffModulationTexture(UTexture2D* InTexture, bool bInModify)
 {
-	const bool bHasValueChanged = (InSplineFalloffModulationTexture != SplineFalloffModulationTexture);
+	const bool bHasValueChanged = (InTexture != SplineFalloffModulationTexture);
 	if (bHasValueChanged)
 	{
 		if (bInModify)
 		{
 			Modify();
 		}
-		SplineFalloffModulationTexture = InSplineFalloffModulationTexture;
+		SplineFalloffModulationTexture = InTexture;
 	}
 
 	BroadcastOnLayerInfoObjectDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationTexture), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
 }
 
-void ULandscapeLayerInfoObject::SetSplineFalloffModulationColorMask(ESplineModulationColorMask InSplineFalloffModulationColorMask, bool bInModify)
+void ULandscapeLayerInfoObject::SetSplineFalloffModulationColorMask(ESplineModulationColorMask InColorMask, bool bInModify)
 {
-	const bool bHasValueChanged = (InSplineFalloffModulationColorMask != SplineFalloffModulationColorMask);
+	const bool bHasValueChanged = (InColorMask != SplineFalloffModulationColorMask);
 	if (bHasValueChanged)
 	{
 		if (bInModify)
 		{
 			Modify();
 		}
-		SplineFalloffModulationColorMask = InSplineFalloffModulationColorMask;
+		SplineFalloffModulationColorMask = InColorMask;
 	}
 
 	BroadcastOnLayerInfoObjectDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationColorMask), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
