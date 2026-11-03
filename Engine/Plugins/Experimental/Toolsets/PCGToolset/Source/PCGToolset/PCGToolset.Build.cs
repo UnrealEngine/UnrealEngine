@@ -23,5 +23,8 @@ public class PCGToolset : ModuleRules
 			);
 
 		PrivateDependencyModuleNames.Add("UnrealEd");
+
+		// Agents read linked skill documents directly from disk, so preserve them as loose files.
+		RuntimeDependencies.Add("$(EngineDir)/Plugins/PCG/Skills/...", StagedFileType.NonUFS);
 	}
 }
