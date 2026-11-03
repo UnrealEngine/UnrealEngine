@@ -4,6 +4,7 @@
 
 #include "NessBindBatch.h"
 #include "NessSpecify.h"
+#include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Misc/EnumClassFlags.h"
 #include "Templates/UnrealTemplate.h"
@@ -11,7 +12,6 @@
 #include "UObject/ObjectPtr.h"
 
 ////////////////////////////////////////////////////////////////////////////////
-class FLinker;
 class FLinkerLoad;
 class FLinkerSave;
 class UPropertyBag;
@@ -45,9 +45,9 @@ ENUM_CLASS_FLAGS(EObjectPayloadType);
 
 ////////////////////////////////////////////////////////////////////////////////
 
-// TLinkerBatchTable, holds values that are de-duplicated while saving, and referenced by index when loading.
+// TDedupTable, holds values that are de-duplicated while saving, and referenced by index when loading.
 template<typename T>
-class TLinkerBatchTable
+class TDedupTable
 {
 public:
 	template<typename U>
@@ -56,17 +56,22 @@ public:
 		return Values.Emplace(Forward<U>(Value)).AsInteger();
 	}
 
-	const T* At(int32 Idx) const
-	{
-		const FSetElementId Id = FSetElementId::FromInteger(Idx);
-		return Values.IsValidId(Id) ? &Values[Id] : nullptr;
-	}
-
 	const TSet<T>&	GetValues() const	{ return Values; }
-	int32			Num() const			{ return Values.Num(); }
 
 private:
 	TSet<T>			Values;
+};
+
+struct FLinkerPropertyBatchSaveState
+{
+	const FLinkerSave&						Linker;
+	TDedupTable<const UPropertyBag*>		PropertyBags;
+};
+
+struct FLinkerPropertyBatchLoadState
+{
+	FLinkerLoad&							Linker;
+	TArray<const UPropertyBag*>				PropertyBags;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -77,8 +82,8 @@ struct FLinkerPropertyBatch
 	template<typename T> using Tag = TId<T>;
 
 	explicit FLinkerPropertyBatch() = default;
-	explicit FLinkerPropertyBatch(const FLinkerSave& InLinkerSave);
-	explicit FLinkerPropertyBatch(FLinkerLoad& InLinkerLoad);
+	explicit FLinkerPropertyBatch(FLinkerPropertyBatchSaveState& InSaveState);
+	explicit FLinkerPropertyBatch(FLinkerPropertyBatchLoadState& InLoadState);
 
 	static FSoleMemberSpec Spec(Tag<FLazyObjectPtr>, FDeclId Id);
 	static FSoleMemberSpec Spec(Tag<FName>, FDeclId Id);
@@ -104,21 +109,14 @@ struct FLinkerPropertyBatch
 	void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx);
 	void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx);
 
-	// Ness de-duplicated table for property bags, they are never saved as exports by the linker. 
-	TLinkerBatchTable<const UPropertyBag*>	PropertyBags;
-
 private:
 	int32					MapObject(const UObject* Object) const;
 	UObject*				ResolveObject(int32 Idx) const;
 	int32					MapPropertyBag(const UPropertyBag* PropertyBag);
 	const UPropertyBag*		ResolvePropertyBag(int32 Idx) const;
 
-	union
-	{
-		const FLinkerSave* LinkerSave = nullptr;
-		FLinkerLoad* LinkerLoad;
-		const FLinker* Linker;
-	};
+	FLinkerPropertyBatchSaveState*	SaveState = nullptr;
+	FLinkerPropertyBatchLoadState*	LoadState = nullptr;
 };
 
 struct FLinkerPropertyBindings : TCustomPropertyBindings<FLinkerPropertyBatch>

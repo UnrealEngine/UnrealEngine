@@ -54,8 +54,7 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket InPacket, FState&& State)
 
 FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch, FState&& State)
 : Packet(MoveTemp(InPacket))
-, BatchCustoms(GUE.Customs, State.LinkerLoad)
-, BatchLoader(BatchCustoms, MoveTemp(InBatch), Packet)
+, BatchLoader(State.LinkerLoad, GUE.Customs, MoveTemp(InBatch), Packet)
 {
 	GetUObjectLoadStats().NumHookedPackages.fetch_add(1, std::memory_order_relaxed);
 }
@@ -191,7 +190,7 @@ bool ShouldUseHooks(FArchive& Archive, const UObject* Object)
 static bool MatchBatchSchemas(FUObjectBatch& Batch, const FUObjectPacket& Packet, FLinkerLoad& Linker)
 {
 	// Check against the same custom-binding overlay the loader will use
-	FLinkerPropertyBindings CheckCustoms(GUE.Customs, Linker);
+	FLinkerPropertyBindings CheckCustoms(GUE.Customs);
 
 	if (!MatchBatchSchemas(Batch.GetTranslatedSchemas(), Batch.GetLoadStructIds(), CheckCustoms.Overlay))
 	{

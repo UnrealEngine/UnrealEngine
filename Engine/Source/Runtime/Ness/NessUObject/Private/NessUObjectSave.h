@@ -92,6 +92,7 @@ private:
 	void Write(const FWriter&, FUObjectPacketBuilder& Builder) const;
 
 	mutable FScratchAllocator					Scratch;
+	FLinkerPropertyBatchSaveState				SaveState;
 	FLinkerPropertyBindings						Customs;	// Wraps InCustoms
 	FBindings									Bindings;	// Wraps Customs.Overlay
 	FSaveContext								DeltaCtx;	// Wraps Bindings

@@ -102,7 +102,8 @@ void FUnsupportedStructCache::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBind
 FLinkerBatchSaver::~FLinkerBatchSaver() = default;
 
 FLinkerBatchSaver::FLinkerBatchSaver(const FLinkerSave& InLinkerSave, const FCustomBindings& InCustoms, const IDynamicIds& InDynamicIds)
-: Customs(InCustoms, InLinkerSave)
+: SaveState{InLinkerSave}
+, Customs(InCustoms, SaveState)
 , Bindings(GUE.Schemas, Customs.Overlay)
 , DeltaCtx{FBindContext{Bindings, InDynamicIds}, Scratch, &GUE.Defaults}
 {
@@ -216,7 +217,7 @@ void FLinkerBatchSaver::FinalizeSave()
 
 void FLinkerBatchSaver::SavePropertyBags()
 {
-	const TSet<const UPropertyBag*>& PropertyBags = Customs.Serializer.PropertyBags.GetValues();
+	const TSet<const UPropertyBag*>& PropertyBags = SaveState.PropertyBags.GetValues();
 	SavedPropertyBags.Reserve(PropertyBags.Num());
 	for (const UPropertyBag* Bag : PropertyBags)
 	{

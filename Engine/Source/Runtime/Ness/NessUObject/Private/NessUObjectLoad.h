@@ -73,7 +73,7 @@ class FLinkerBatchLoader
 {
 public:
 	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews/PropertyBagViews are byte views into it.
-	FLinkerBatchLoader(FLinkerPropertyBindings& InBatchCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
+	FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
 	~FLinkerBatchLoader();
 	void Prepare();
 	EObjectPayloadType GetObjectPayloadType(int32 ObjectIndex) const { return ObjectPayloadTypes[ObjectIndex]; }
@@ -95,7 +95,8 @@ private:
 	const FStructView* GetDefaultInstanceView(int32 ObjectIndex) const;
 
 	const FUObjectBatch								Batch;
-	FLinkerPropertyBindings&						BatchCustoms;
+	FLinkerPropertyBatchLoadState					LoadState;
+	FLinkerPropertyBindings							BatchCustoms;
 	FBindings										Bindings;
 	TArray<FStructView>								Objects;
 	TConstArrayView<uint32>							ObjectMap;

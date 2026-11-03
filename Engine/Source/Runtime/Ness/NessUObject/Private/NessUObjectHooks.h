@@ -6,7 +6,6 @@
 
 #if UE_WITH_NESS
 
-#include "NessLinker.h"
 #include "NessBindUECore.h"
 #include "NessUObjectLoad.h"
 #include "NessUObjectPacketInternal.h"
@@ -34,7 +33,6 @@ public:
 
 private:
 	FUObjectPacket			Packet;
-	FLinkerPropertyBindings	BatchCustoms;
 	FLinkerBatchLoader		BatchLoader;
 
 private:

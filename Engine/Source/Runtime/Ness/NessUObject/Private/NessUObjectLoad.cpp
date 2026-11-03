@@ -184,10 +184,11 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 	return Upgrader.MatchSchemas(Declarations, ExclusionFilter);
 }
 
-FLinkerBatchLoader::FLinkerBatchLoader(FLinkerPropertyBindings& InBatchCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet)
+FLinkerBatchLoader::FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet)
 : Batch(MoveTemp(InBatch))
-, BatchCustoms(InBatchCustoms)
-, Bindings(GUE.Schemas, InBatchCustoms.Overlay)
+, LoadState{InLinkerLoad}
+, BatchCustoms(InCustoms, LoadState)
+, Bindings(GUE.Schemas, BatchCustoms.Overlay)
 {
 	// Read objects
 	{
@@ -348,7 +349,7 @@ void FLinkerBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructS
 void FLinkerBatchLoader::LoadAndBindPropertyBags()
 {
 	bool bBoundAny = false;
-	[[maybe_unused]] int32 ExpectedIndex = 0;
+	LoadState.PropertyBags.Reserve(PropertyBagViews.Num());
 	for (const FStructView& PropertyBagView : PropertyBagViews)
 	{
 		FPropertyBagMeta Meta;
@@ -356,8 +357,7 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags()
 		GetUObjectLoadStats().NumLoadedPropertyBags.fetch_add(1, std::memory_order_relaxed);
 
 		const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(Meta.Descs);
-		const int32 Index = BatchCustoms.Serializer.PropertyBags.FindOrAdd(PropertyBag);
-		check(Index == ExpectedIndex++);
+		LoadState.PropertyBags.Add(PropertyBag);
 
 		const FBindId BindId = GIds.Indexer.IndexBindId(IndexType(PropertyBag));
 		if (!GUE.Schemas.FindStruct(BindId))

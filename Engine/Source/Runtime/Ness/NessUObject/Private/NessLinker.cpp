@@ -22,13 +22,13 @@ COREUOBJECT_API UObject* ResolveResource(FLinkerLoad&, FPackageIndex);
 namespace Ness::UE
 {
 
-FLinkerPropertyBatch::FLinkerPropertyBatch(const FLinkerSave& InLinkerSave)
-: LinkerSave(&InLinkerSave)
+FLinkerPropertyBatch::FLinkerPropertyBatch(FLinkerPropertyBatchSaveState& InSaveState)
+: SaveState(&InSaveState)
 {
 }
 
-FLinkerPropertyBatch::FLinkerPropertyBatch(FLinkerLoad& InLinkerLoad)
-: LinkerLoad(&InLinkerLoad)
+FLinkerPropertyBatch::FLinkerPropertyBatch(FLinkerPropertyBatchLoadState& InLoadState)
+: LoadState(&InLoadState)
 {
 }
 
@@ -40,7 +40,7 @@ FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FName>, FDeclId Id)
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, FName In, const FSaveContext&)
 {
 	// see FLinkerSave::MapName
-	int32 Index = LinkerSave->NameIndices.FindRef(In.GetDisplayIndex(), INDEX_NONE);
+	int32 Index = SaveState->Linker.NameIndices.FindRef(In.GetDisplayIndex(), INDEX_NONE);
 	int32 Number = In.GetNumber();
 	uint64 Id;
 	if (Index == INDEX_NONE)
@@ -63,7 +63,7 @@ void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
 	{
 		int32 Index = Id & 0xFFFFFFFF;
 		int32 Number = Id >> 32;
-		FNameEntryId Entry = LinkerLoad->NameMap[Index];
+		FNameEntryId Entry = LoadState->Linker.NameMap[Index];
 		FName Name = FName::CreateFromDisplayId(Entry, Number);
 		Out = Name;
 	}
@@ -81,11 +81,11 @@ FSoleMemberSpec FLinkerPropertyBatch::Spec(Tag<FObjectHandle>, FDeclId Id)
 int32 FLinkerPropertyBatch::MapObject(const UObject* Object) const
 {
 	// see FLinkerSave::MapObject
-	FPackageIndex Index = LinkerSave->ObjectIndicesMap.FindRef(Object);
+	FPackageIndex Index = SaveState->Linker.ObjectIndicesMap.FindRef(Object);
 	int32 Idx = *reinterpret_cast<int32*>(&Index);
 	if (Object && Index.IsNull())
 	{
-		if (!::UE::Private::Serialization::IsUnsaveable(*LinkerSave, Object))
+		if (!::UE::Private::Serialization::IsUnsaveable(SaveState->Linker, Object))
 		{
 			UE_LOGFMT(LogNessUObject, Warning, "UObject '{Object}' reference has not been harvested during save.", Object->GetFullName());
 			Idx = 9999999; // temp: make these objects easy to identify when looking at text output
@@ -104,9 +104,9 @@ UObject* FLinkerPropertyBatch::ResolveObject(int32 Idx) const
 	}
 
 	UObject* Object = PackageIdx.IsImport()
-		? LinkerLoad->ImportMap[PackageIdx.ToImport()].XObject
-		: LinkerLoad->ExportMap[PackageIdx.ToExport()].Object;
-	return Object ? Object : ::UE::Private::Serialization::ResolveResource(*LinkerLoad, PackageIdx);
+		? LoadState->Linker.ImportMap[PackageIdx.ToImport()].XObject
+		: LoadState->Linker.ExportMap[PackageIdx.ToExport()].Object;
+	return Object ? Object : ::UE::Private::Serialization::ResolveResource(LoadState->Linker, PackageIdx);
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
@@ -123,17 +123,14 @@ void FLinkerPropertyBatch::Load(FObjectHandle& Out, FStructLoadView In)
 
 int32 FLinkerPropertyBatch::MapPropertyBag(const UPropertyBag* PropertyBag)
 {
-	return PropertyBags.FindOrAdd(PropertyBag);
+	return SaveState->PropertyBags.FindOrAdd(PropertyBag);
 }
 
 const UPropertyBag* FLinkerPropertyBatch::ResolvePropertyBag(int32 Idx) const
 {
-	if (const UPropertyBag* const* PropertyBag = PropertyBags.At(Idx))
-	{
-		return *PropertyBag;
-	}
-	checkf(false, TEXT("Ness PropertyBag index %d out of range (%d)."), Idx, PropertyBags.Num());
-	return nullptr;
+	const TArray<const UPropertyBag*>& PropertyBags = LoadState->PropertyBags;
+	checkf(PropertyBags.IsValidIndex(Idx), TEXT("Ness PropertyBag index %d out of range (%d)."), Idx, PropertyBags.Num());
+	return PropertyBags[Idx];
 }
 
 FStructSpec FLinkerPropertyBatch::Spec(Tag<TObjectPtr<const UScriptStruct>>, FDeclId Id)
@@ -193,7 +190,7 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPath& In, 
 	// We assume IsUsingSoftObjectPathTable and call GetIndexInSoftObjectPathTable without checking for
 	// it, which will assert if not valid. LinkerSaves not configured to use IsUsingSoftObjectPathTable
 	// are not yet supported.
-	int32 Idx = LinkerSave->GetIndexInSoftObjectPathTable(In);
+	int32 Idx = SaveState->Linker.GetIndexInSoftObjectPathTable(In);
 	if (Idx == INDEX_NONE)
 	{
 		UE_LOGFMT(LogNessUObject, Warning, "SoftObjectPath {Path} is not mapped.", In);
@@ -207,8 +204,8 @@ void FLinkerPropertyBatch::Load(FSoftObjectPath& Out, FStructLoadView In)
 	LoadSole<int32>(&Idx, In);
 	if (Idx != INDEX_NONE)
 	{
-		check(Idx < LinkerLoad->SoftObjectPathList.Num());
-		Out = LinkerLoad->SoftObjectPathList[Idx];
+		check(Idx < LoadState->Linker.SoftObjectPathList.Num());
+		Out = LoadState->Linker.SoftObjectPathList[Idx];
 	}
 	else
 	{

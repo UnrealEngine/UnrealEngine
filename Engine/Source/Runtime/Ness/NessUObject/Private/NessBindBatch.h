@@ -108,21 +108,20 @@ using TOptionalCustomPropertyBinding =
 
 // TCustomPropertyBindings, owns its batch custom property serializer
 // and overlays the property types it specifies on top of the shared custom bindings.
-// The Serializer may hold de-dupliced state like lookup tables.
 template<class BatchType>
 struct TCustomPropertyBindings
 {
 	template<typename... Ts>
-	explicit TCustomPropertyBindings(const FCustomBindings& Customs, Ts&&... SerializerArgs)
-	: Serializer(Forward<Ts>(SerializerArgs)...)
+	explicit TCustomPropertyBindings(const FCustomBindings& Customs, Ts&&... BatchArgs)
+	: Batch(Forward<Ts>(BatchArgs)...)
 	, Overlay(Customs)
-	, Name(Serializer)
-	, ObjectPtr(Serializer)
-	, ScriptStructPtr(Serializer)
-	, SoftObjectPath(Serializer)
-	, SoftObjectPtr(Serializer)
-	, WeakObjectPtr(Serializer)
-	, LazyObjectPtr(Serializer)
+	, Name(Batch)
+	, ObjectPtr(Batch)
+	, ScriptStructPtr(Batch)
+	, SoftObjectPath(Batch)
+	, SoftObjectPtr(Batch)
+	, WeakObjectPtr(Batch)
+	, LazyObjectPtr(Batch)
 	{
 		Bind(GIds.Structs.Name, Name);
 		Bind(GIds.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
@@ -134,7 +133,7 @@ struct TCustomPropertyBindings
 		Bind(GIds.Structs.LazyObjectPtr, LazyObjectPtr);
 	}
 
-	BatchType				Serializer;
+	BatchType				Batch;
 	FCustomBindingsOverlay	Overlay;
 
 private:
