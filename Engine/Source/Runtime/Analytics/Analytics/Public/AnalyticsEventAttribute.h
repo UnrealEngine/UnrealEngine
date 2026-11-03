@@ -11,12 +11,16 @@ namespace UE::Analytics
 {
 	struct FJsonNull
 	{
+		/**
+		 * Defined as a hidden friend so only argument-dependent lookup can find it. Declaring it as a
+		 * namespace-scope function would hide the global LexToString overloads (int32, float, etc.)
+		 * from unqualified calls made inside UE::Analytics.
+		 */
+		friend const TCHAR* LexToString(FJsonNull)
+		{
+			return TEXT("null");
+		}
 	};
-
-	inline const TCHAR* LexToString(FJsonNull)
-	{
-		return TEXT("null");
-	}
 }
 
 using FJsonNull UE_DEPRECATED(6.0, "FJsonNull has been moved into the UE::Analytics namespace. Use UE::Analytics::FJsonNull instead.") = UE::Analytics::FJsonNull;
