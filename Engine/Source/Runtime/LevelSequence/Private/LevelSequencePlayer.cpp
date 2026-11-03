@@ -410,4 +410,5 @@ void ULevelSequencePlayer::RewindForReplay()
 	NetSyncProps.LastKnownStatus = EMovieScenePlayerStatus::Stopped;
 	NetSyncProps.LastKnownNumLoops = 0;
 	NetSyncProps.LastKnownSerialNumber = 0;
+	NetSyncSequencePath.Reset();
 }
