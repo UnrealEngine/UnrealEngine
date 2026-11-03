@@ -232,6 +232,7 @@ namespace LumenPT
 			&& IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6)
 			&& RHISupportsWaveOperations(ShaderPlatform)
 			&& RHISupportsRayTracing(ShaderPlatform)
+			&& ShouldCompileRayTracingShadersForProject(ShaderPlatform)
 			&& FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(ShaderPlatform);
 	}
 
@@ -362,6 +363,12 @@ namespace LumenPT
 			if (!RHISupportsRayTracing(ShaderPlatform))
 			{
 				static const FText Message = NSLOCTEXT("Renderer", "LumenPTCantVisualizeDueToPlatformRayTracing", "- Shader platform doesn't support ray tracing.");
+				Writer->DrawLine(Message);
+			}
+
+			if (!ShouldCompileRayTracingShadersForProject(ShaderPlatform))
+			{
+				static const FText Message = NSLOCTEXT("Renderer", "LumenPTCantVisualizeDueToRayTracingMode", "- Set the target platform 'RayTracingMode' to 'Full'.");
 				Writer->DrawLine(Message);
 			}
 
