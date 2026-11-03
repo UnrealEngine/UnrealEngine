@@ -38,6 +38,17 @@ namespace BuildGraph.Tasks
 		[TaskParameter(Optional = true)]
 		public bool UseRadSym { get; set; } = false;
 
+		/// <summary>
+		/// Overrides the .psym filename and MODULE name. Requires exactly one symbol source.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string ModuleName { get; set; }
+
+		/// <summary>
+		/// Directory to write the symbol files to. Defaults to the directory of each source file.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public DirectoryReference OutputDir { get; set; }
 }
 
 	/// <summary>
@@ -140,8 +151,38 @@ namespace BuildGraph.Tasks
 				throw new AutomationException("Symbol generation failed: Unknown platform {0}", BuildHostPlatform.Current.Platform);
 			}
 
+			string moduleName = String.IsNullOrEmpty(_parameters.ModuleName) ? null : _parameters.ModuleName;
+			if (moduleName != null)
+			{
+				if (moduleName.IndexOfAny(new char[] { '/', '\\' }) >= 0 || moduleName.Any(Char.IsControl) || Path.IsPathRooted(moduleName))
+				{
+					throw new AutomationException("Symbol generation failed: ModuleName '{0}' must be a plain file name", moduleName);
+				}
+				if (bUseRadSym)
+				{
+					throw new AutomationException("Symbol generation failed: ModuleName is not supported with UseRadSym");
+				}
+				if (symbolSourceFiles.Length != 1)
+				{
+					throw new AutomationException("Symbol generation failed: ModuleName '{0}' requires exactly one symbol source file, but found {1}: {2}", moduleName, symbolSourceFiles.Length, String.Join(", ", symbolSourceFiles.Select(x => x.FullName)));
+				}
+			}
+			if (_parameters.OutputDir != null)
+			{
+				// Sources from different directories must not map to the same symbol file (eg. A/Foo.pdb and B/Foo.pdb). Use UAT's shared path comparer.
+				foreach (IGrouping<string, FileReference> group in symbolSourceFiles.GroupBy(x => GetSymbolFileName(x, moduleName), FileSystemReference.Comparer))
+				{
+					if (group.Select(x => x.Directory).Distinct().Count() > 1)
+					{
+						throw new AutomationException("Symbol generation failed: Multiple symbol source files map to {0}: {1}", group.Key, String.Join(", ", group.Select(x => x.FullName)));
+					}
+				}
+
+				DirectoryReference.CreateDirectory(_parameters.OutputDir);
+			}
+
 			// Remove any existing symbol files
-			foreach (string fileName in symbolSourceFiles.Select(x => Path.ChangeExtension(x.FullName, ".psym")))
+			foreach (string fileName in symbolSourceFiles.Select(x => GetSymbolFileName(x, moduleName)))
 			{
 				if (File.Exists(fileName))
 				{
@@ -166,8 +207,8 @@ namespace BuildGraph.Tasks
 
 			Parallel.ForEach(symbolSourceFiles, (sourceFile) =>
 			{
-				string symbolFileName = Path.ChangeExtension(sourceFile.FullName, ".psym");
-				string radSymbolTemp = Path.ChangeExtension(sourceFile.FullName, ".radpsym");
+				string symbolFileName = GetSymbolFileName(sourceFile, moduleName);
+				string radSymbolTemp = Path.ChangeExtension(symbolFileName, ".radpsym");
 
 				// Check if higher priority debug file or binary already created symbols 
 				if (File.Exists(symbolFileName))
@@ -184,7 +225,7 @@ namespace BuildGraph.Tasks
 					sourceFile.GetExtension() == ".pdb")
 				{
 					symbolDumperExeForFile = radSymDymperExecuable;
-					dumpSymsArgs = $"--breakpad {sourceFile.FullName} -out:{radSymbolTemp}";
+					dumpSymsArgs = $"--breakpad \"{sourceFile.FullName}\" -out:\"{radSymbolTemp}\"";
 				}
 				else
 				{
@@ -211,7 +252,7 @@ namespace BuildGraph.Tasks
 					if (bUseRadSym)
 					{
 						// rad dumper outputs to a file, we thunk to a custom exe to do symbol munging for speed.
-						CommandUtils.Run(radProcessSymExecuable, radSymbolTemp + " " + Unreal.RootDirectory.FullName, null, CommandUtils.ERunOptions.AppMustExist, null, FilterSpew, null, workingDirectory);
+						CommandUtils.Run(radProcessSymExecuable, $"\"{radSymbolTemp}\" \"{Unreal.RootDirectory.FullName}\"", null, CommandUtils.ERunOptions.AppMustExist, null, FilterSpew, null, workingDirectory);
 
 						File.Move(radSymbolTemp, symbolFileName);
 						symbolFiles.Add(new FileReference(symbolFileName));
@@ -229,7 +270,7 @@ namespace BuildGraph.Tasks
 								{
 									using (StreamWriter writer = new StreamWriter(symbolFileName))
 									{
-										ProcessSymbols(reader, writer);
+										ProcessSymbols(reader, writer, moduleName);
 										symbolFiles.Add(new FileReference(symbolFileName));
 									}
 								}
@@ -268,10 +309,26 @@ namespace BuildGraph.Tasks
 		}
 
 		/// <summary>
+		/// Gets the portable symbol file name for a symbol source file
+		/// </summary>
+		/// <param name="sourceFile">The symbol source file (eg. a .pdb or .dSYM)</param>
+		/// <param name="moduleName">If set, the module name to name the symbol file after, instead of the source file</param>
+		string GetSymbolFileName(FileReference sourceFile, string moduleName)
+		{
+			if (moduleName == null && _parameters.OutputDir == null)
+			{
+				return Path.ChangeExtension(sourceFile.FullName, ".psym");
+			}
+
+			DirectoryReference outputDir = _parameters.OutputDir ?? sourceFile.Directory;
+			return FileReference.Combine(outputDir, (moduleName ?? sourceFile.GetFileNameWithoutExtension()) + ".psym").FullName;
+		}
+
+		/// <summary>
 		/// Processes the raw symbol dump
 		/// </summary>
 
-		static bool ProcessSymbols(StringBuilderReader reader, TextWriter writer)
+		static bool ProcessSymbols(StringBuilderReader reader, TextWriter writer, string moduleName)
 		{
 			char[] fieldSeparator = { ' ' };
 			string rootDirectory = CommandUtils.ConvertSeparators(PathSeparator.Slash, Unreal.RootDirectory.FullName).TrimEnd('/');
@@ -293,6 +350,18 @@ namespace BuildGraph.Tasks
 					}
 
 					bSawModule = true;
+
+					// Preserve OS, architecture and debug ID; replace only the module name.
+					if (moduleName != null)
+					{
+						string[] moduleFields = lineSpan.ToString().Split(fieldSeparator, 5);
+						if (moduleFields.Length != 5)
+						{
+							throw new AutomationException("Symbol generation failed: Unexpected MODULE record: {0}", lineSpan.ToString());
+						}
+						writer.WriteLine(String.Format("MODULE {0} {1} {2} {3}", moduleFields[1], moduleFields[2], moduleFields[3], moduleName));
+						continue;
+					}
 				}
 
 				// Process source reference FILE blocks
@@ -387,6 +456,8 @@ namespace BuildScripts.Automation
 		{
 			BuildGraph.Tasks.SymGenTaskParameters symGenParams = new BuildGraph.Tasks.SymGenTaskParameters();
 			symGenParams.Files = ParseRequiredStringParam("Files");
+			symGenParams.ModuleName = ParseOptionalStringParam("ModuleName");
+			symGenParams.OutputDir = ParseOptionalDirectoryReferenceParam("OutputDir");
 
 			BuildGraph.Tasks.SymGenTask symGenTask = new BuildGraph.Tasks.SymGenTask(symGenParams);
 			symGenTask.ExecuteAsync(null, new HashSet<FileReference>(), new Dictionary<string, HashSet<FileReference>>()).GetAwaiter().GetResult();
