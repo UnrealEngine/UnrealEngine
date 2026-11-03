@@ -634,6 +634,24 @@ private:
 	/** Used to convert a FPointerEvent to a CefMouseEvent */
 	CefMouseEvent GetCefMouseEvent(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bIsPopup);
 
+	/**
+	 * Records a touch press that Slate delivered as a mouse button press. Only the first touch is kept while it is
+	 * down; a press from a non-touch pointer forgets it.
+	 */
+	void TrackPointerPress(const FPointerEvent& MouseEvent);
+
+	/** Forgets the recorded touch press when its own pointer is released. */
+	void ReleaseTouchPress(const FPointerEvent& MouseEvent);
+
+	/**
+	 * Forgets the recorded touch press if a move from another pointer shows it ended without its release reaching
+	 * this browser.
+	 */
+	void ForgetEndedTouchPress(const FPointerEvent& MouseEvent);
+
+	/** Whether the event comes from the recorded touch press. */
+	bool IsFromPressedTouch(const FPointerEvent& MouseEvent) const;
+
 	/** Specifies whether or not a point falls within any tagged drag regions that are draggable. */
 	bool IsInDragRegion(const FIntPoint& Point);
 
@@ -779,6 +797,20 @@ private:
 	
 	/** Tracks whether or not the user initiated a window drag by clicking on a page's drag region. */
 	bool bDraggingWindow;
+
+	struct FPressedTouch
+	{
+		uint32 UserIndex;
+		uint32 PointerIndex;
+	};
+
+	/**
+	 * A touch (or a pen, which the Windows application layer delivers as touch) pressed in this browser. The OS
+	 * cursor does not follow such a pointer, so while it is down Slate's synthetic cursor moves report the parked
+	 * cursor position. Forwarding those would make every drag in the page jump back and forth between the two
+	 * positions.
+	 */
+	TOptional<FPressedTouch> PressedTouch;
 
 	/** Used for unhandled key events forwarding*/
 	TOptional<FKeyEvent> PreviousKeyDownEvent;
