@@ -680,12 +680,12 @@ namespace EpicGames.OIDC
 					ArgumentList =
 					{
 						"-c",
-						// Opens the URL in $1 with xdg-open, or wslview under WSL, without the browser inheriting our
-						// stdin/stdout/stderr, which whoever launched us may be parsing.  Keep in sync with
-						// UnixPlatformProcess.cpp
+						// Opens the URL in $1 with wslview or else xdg-open, without the browser inheriting
+						// stdin/stdout/stderr.  Exits 127 if neither exists.  Keep in sync with UnixPlatformProcess.cpp
 						"exec </dev/null >/dev/null 2>&1\n" +
+							"command -v wslview && exec wslview \"$1\"\n" +
 							"command -v xdg-open && exec xdg-open \"$1\"\n" +
-							"exec wslview \"$1\"\n",
+							"exit 127\n",
 						"sh", url
 					}
 				};

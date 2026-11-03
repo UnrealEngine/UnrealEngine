@@ -749,11 +749,11 @@ void FUnixPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FStri
 	UE_LOGF(LogHAL, Verbose, "FUnixPlatformProcess::LaunchURL: '%ls'", URL);
 
 	const FTCHARToUTF8 UrlUTF8(URL);
-	// Opens the URL in $1 with xdg-open, or wslview under WSL, without the browser inheriting our stdin/stdout/stderr,
-	// which whoever launched us may be parsing.
+	// Opens the URL in $1 with wslview or else xdg-open, without the browser inheriting stdin/stdout/stderr.  Exits 127
+	// if neither exists.
 	// Keep in sync with OidcTokenManager.cs
-	// The outer shell only starts that script in the background and exits, so it can be reaped right here and init reaps
-	// the orphaned opener; a fire-and-forget FProcState would leak a waiter thread per launch instead.
+	// The outer shell only starts that script in the background and exits, so it can be reaped right here and init
+	// reaps the orphaned opener; a fire-and-forget FProcState would leak a waiter thread per launch instead.
 	char* const Argv[] =
 	{
 		const_cast<char*>("sh"),
@@ -763,8 +763,9 @@ void FUnixPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FStri
 		const_cast<char*>("/bin/sh"),
 		const_cast<char*>("-c"),
 		const_cast<char*>("exec </dev/null >/dev/null 2>&1\n"
+			"command -v wslview && exec wslview \"$1\"\n"
 			"command -v xdg-open && exec xdg-open \"$1\"\n"
-			"exec wslview \"$1\"\n"),
+			"exit 127\n"),
 		const_cast<char*>("sh"), // $0 of the opener script
 		const_cast<char*>(UrlUTF8.Get()),
 		nullptr
