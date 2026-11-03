@@ -12,6 +12,7 @@
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "MobileBasePassRendering.h"
 #include "ScreenSpaceRayTracing.h"
 #include "PostProcess/PostProcessMotionBlur.h"
 #include "UnrealEngine.h"
@@ -823,7 +824,9 @@ ETextureCreateFlags FVelocityRendering::GetCreateFlags(EShaderPlatform ShaderPla
 {
 	const ETextureCreateFlags FastVRamFlag = BasePassCanOutputVelocity(ShaderPlatform) ? GFastVRamConfig.GBufferVelocity : TexCreate_None;
 	const ETextureCreateFlags Atomic64CompatibleFlag = (NeedVelocityDepth(ShaderPlatform) && SupportsTranslucentClippedDepth(ShaderPlatform)) ? ETextureCreateFlags::Atomic64Compatible : TexCreate_None;
-	return TexCreate_RenderTargetable | TexCreate_UAV | TexCreate_ShaderResource | FastVRamFlag | Atomic64CompatibleFlag;
+	const ETextureCreateFlags UAVFlag = IsMobilePlatform(ShaderPlatform) ? TexCreate_None : TexCreate_UAV;
+
+	return TexCreate_RenderTargetable | UAVFlag | TexCreate_ShaderResource | FastVRamFlag | Atomic64CompatibleFlag;
 }
 
 FRDGTextureDesc FVelocityRendering::GetRenderTargetDesc(EShaderPlatform ShaderPlatform, FIntPoint Extent, const bool bRequireMultiView)
@@ -1279,32 +1282,13 @@ bool FVelocityMeshProcessor::Process(
 	
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && EarlyZPassMode == DDM_AllOpaqueNoVelocity)
 	{
-		extern TOptional<uint32> GetOptionalDitheringFlag(
-			const FSceneView * SceneView,
-			const FMeshBatch & RESTRICT Mesh,
-			int32 StaticMeshId);
+		MobileBasePass::SetPrepassDepthStencilState(
+			PassDrawRenderState,
+			MeshBatch,
+			PrimitiveSceneProxy,
+			MaterialResource,
+			GetOptionalDitheringFlag(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId));
 
-		extern void SetMobileBasePassDepthState(
-			FMeshPassProcessorRenderState& DrawRenderState, 
-			const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-			const FMaterial& Material, 
-			FMaterialShadingModelField ShadingModels, 
-			bool bUsesDeferredShading,
-			TOptional<uint32> DitheringFlag, 
-			bool bKeepStencilDither);
-
-		// *Don't* get shading models from MaterialResource since it's for a default material
-		FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
-		bool bUsesDeferredShading = IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
-		SetMobileBasePassDepthState(
-			PassDrawRenderState, 
-			PrimitiveSceneProxy, 
-			MaterialResource, 
-			ShadingModels, 
-			bUsesDeferredShading, 
-			GetOptionalDitheringFlag(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId),
-			true);
-			
 		bAllowDither = true;
 	}
 
@@ -1384,10 +1368,16 @@ bool FVelocityMeshProcessor::CollectPSOInitializersInternal(
 			ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, RenderTargetsInfo);
 	}
 
+	FMeshPassProcessorRenderState DrawRenderState(PassDrawRenderState);
+	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && EarlyZPassMode == DDM_AllOpaqueNoVelocity)
+	{
+		MobileBasePass::SetPrepassDepthStencilStateForPSOCollection(DrawRenderState, MaterialResource);
+	}
+
 	AddGraphicsPipelineStateInitializer(
 		VertexFactoryData,
 		MaterialResource,
-		PassDrawRenderState,
+		DrawRenderState,
 		RenderTargetsInfo,
 		VelocityPassShaders,
 		MeshFillMode,
