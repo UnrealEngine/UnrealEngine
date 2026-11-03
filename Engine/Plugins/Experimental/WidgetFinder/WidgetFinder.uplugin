@@ -19,6 +19,12 @@
 			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
 		},
 		{
+			"Name": "WidgetFinderTEDS",
+			"Type": "DeveloperTool",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping", "Test" ]
+		},
+		{
 			"Name": "WidgetFinder",
 			"Type": "DeveloperTool",
 			"LoadingPhase": "Default",
@@ -30,5 +36,12 @@
 			"LoadingPhase": "Default",
 			"TargetAllowList": [ "Editor" ]
 		},
+	],
+	"Plugins": [
+		{
+			"Name": "EditorDataStorage",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		}
 	]
 }
