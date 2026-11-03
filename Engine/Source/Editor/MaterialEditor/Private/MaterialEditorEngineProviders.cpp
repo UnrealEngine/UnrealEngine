@@ -116,6 +116,11 @@ public:
 		CastChecked<UMaterialGraphNode_Comment>(GraphNode)->MoveMode = bInGroupMode ? ECommentBoxMode::GroupMovement : ECommentBoxMode::NoGroupMovement;
 	}
 
+	virtual void SetMaterialCommentNodeLocked(UEdGraphNode* GraphNode, bool bInLocked) const override
+	{
+		CastChecked<UMaterialGraphNode_Comment>(GraphNode)->bLocked = bInLocked;
+	}
+
 	virtual void RenameMaterialCompositeBoundGraph(UEdGraphNode* GraphNode, const FString& NewName) const override
 	{
 		if (UMaterialGraphNode_Composite* CompositeNode = Cast<UMaterialGraphNode_Composite>(GraphNode))

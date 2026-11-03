@@ -72,6 +72,9 @@ public:
 	/** Sets UMaterialGraphNode_Comment::MoveMode to GroupMovement (true) or NoGroupMovement (false). */
 	virtual void SetMaterialCommentNodeGroupMode(UEdGraphNode* GraphNode, bool bInGroupMode) const = 0;
 
+	/** Sets UMaterialGraphNode_Comment::bLocked. */
+	virtual void SetMaterialCommentNodeLocked(UEdGraphNode* GraphNode, bool bInLocked) const = 0;
+
 	/** Renames a UMaterialGraphNode_Composite::BoundGraph to NewName if it differs (no-op for non-composite nodes). */
 	virtual void RenameMaterialCompositeBoundGraph(UEdGraphNode* GraphNode, const FString& NewName) const = 0;
 

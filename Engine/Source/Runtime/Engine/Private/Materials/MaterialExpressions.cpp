@@ -12015,6 +12015,14 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 			MaterialGraphProvider->SetMaterialCommentNodeGroupMode(GraphNode, bGroupMode);
 		}
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bLocked))
+	{
+		if (GraphNode)
+		{
+			GraphNode->Modify();
+			MaterialGraphProvider->SetMaterialCommentNodeLocked(GraphNode, bLocked);
+		}
+	}
 
 	// Don't need to update preview after changing comments
 	bNeedToUpdatePreview = false;
