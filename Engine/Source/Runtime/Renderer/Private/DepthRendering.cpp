@@ -20,6 +20,7 @@
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "MobileBasePassRendering.h"
 #include "OneColorShader.h"
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
@@ -807,26 +808,7 @@ bool FDepthPassMeshProcessor::Process(
 		// Use StencilMask for DecalOutput on mobile
 		if (FeatureLevel == ERHIFeatureLevel::ES3_1)
 		{
-			extern void SetMobileBasePassDepthState(
-				FMeshPassProcessorRenderState & DrawRenderState,
-				const FPrimitiveSceneProxy * PrimitiveSceneProxy,
-				const FMaterial & Material,
-				FMaterialShadingModelField ShadingModels,
-				bool bUsesDeferredShading,
-				TOptional<uint32> DitheringFlag,
-				bool bKeepStencilDither);
-
-			// *Don't* get shading models from MaterialResource since it's for a default material
-			FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
-			bool bUsesDeferredShading = IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
-			SetMobileBasePassDepthState(
-				DrawRenderState,
-				PrimitiveSceneProxy,
-				MaterialResource,
-				ShadingModels,
-				bUsesDeferredShading,
-				DitheringFlag,
-				true);
+			MobileBasePass::SetPrepassDepthStencilState(DrawRenderState, MeshBatch, PrimitiveSceneProxy, MaterialResource, DitheringFlag);
 		}
 		else if (DitheringFlag.IsSet())
 		{
@@ -889,10 +871,17 @@ void FDepthPassMeshProcessor::CollectPSOInitializersInternal(
 
 	FMeshPassProcessorRenderState DrawRenderState(PassDrawRenderState);
 
-	// If bDitheredLODTransition option is set, then swap to that depth stencil state (see logic in SetDepthPassDitheredLODTransitionState())
-	if (!bDitheredLODFadingOutMaskPass && !bShadowProjection && bDitheredLODTransition)
+	if (!bDitheredLODFadingOutMaskPass && !bShadowProjection)
 	{
-		DrawRenderState.SetDepthStencilState(GetDitheredLODTransitionDepthStencilState());
+		if (FeatureLevel == ERHIFeatureLevel::ES3_1)
+		{
+			MobileBasePass::SetPrepassDepthStencilStateForPSOCollection(DrawRenderState, MaterialResource);
+		}
+		// If bDitheredLODTransition option is set, then swap to that depth stencil state (see logic in SetDepthPassDitheredLODTransitionState())
+		else if (bDitheredLODTransition)
+		{
+			DrawRenderState.SetDepthStencilState(GetDitheredLODTransitionDepthStencilState());
+		}
 	}
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;

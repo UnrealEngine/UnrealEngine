@@ -179,6 +179,12 @@ bool GetDepthPassShaders(
 	TShaderRef<FDepthOnlyPS>& PixelShader,
 	FShaderPipelineRef& ShaderPipeline);
 
+/** Stencil value marking the mesh as fading in or out of a dithered LOD transition, unset when it is not transitioning. */
+TOptional<uint32> GetOptionalDitheringFlag(
+	const FSceneView* SceneView,
+	const FMeshBatch& RESTRICT Mesh,
+	int32 StaticMeshId);
+
 class FDepthPassMeshProcessor : public FSceneRenderingAllocatorObject<FDepthPassMeshProcessor>, public FMeshPassProcessor
 {
 public:
