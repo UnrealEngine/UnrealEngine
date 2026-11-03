@@ -646,11 +646,14 @@ void UE::WebGPU::ReportOcclusion(uint32 Frame, uint32 Frames)
 	}
 	auto PerFrame = [&](EOcclusionStat Stat) { return double(V[uint8(Stat)]) / Frames; };
 	const uint64 Maps = V[uint8(EOcclusionStat::Maps)];
+	// The share of the renderer's reads that found no result yet (read as visible): above 0, raise r.NumBufferedOcclusionQueries
+	const uint64 Reads = V[uint8(EOcclusionStat::Read)] + V[uint8(EOcclusionStat::NotReady)];
 	UE_LOGF(LogWebGPU, Display,
 		"WEBGPU_OCCLUSION frame=%u frames=%u begun=%.1f measured=%.1f no_pass=%.1f no_set=%.1f nested=%.1f full=%.1f"
-		" resolved=%.1f resolved_zero=%.1f stale=%.1f map_failed=%.1f read=%.1f read_zero=%.1f not_ready=%.1f maps=%.1f map_mean_ms=%.2f",
+		" resolved=%.1f resolved_zero=%.1f stale=%.1f map_failed=%.1f read=%.1f read_zero=%.1f not_ready=%.1f not_ready_pct=%.1f maps=%.1f map_mean_ms=%.2f",
 		Frame, Frames, PerFrame(EOcclusionStat::Begun), PerFrame(EOcclusionStat::Measured), PerFrame(EOcclusionStat::NoPass), PerFrame(EOcclusionStat::NoSet),
 		PerFrame(EOcclusionStat::Nested), PerFrame(EOcclusionStat::Full), PerFrame(EOcclusionStat::Resolved), PerFrame(EOcclusionStat::ResolvedZero),
 		PerFrame(EOcclusionStat::Stale), PerFrame(EOcclusionStat::MapFailed), PerFrame(EOcclusionStat::Read), PerFrame(EOcclusionStat::ReadZero),
-		PerFrame(EOcclusionStat::NotReady), PerFrame(EOcclusionStat::Maps), Maps ? double(V[uint8(EOcclusionStat::MapMicros)]) / 1000.0 / Maps : 0.0);
+		PerFrame(EOcclusionStat::NotReady), Reads ? 100.0 * double(V[uint8(EOcclusionStat::NotReady)]) / double(Reads) : 0.0,
+		PerFrame(EOcclusionStat::Maps), Maps ? double(V[uint8(EOcclusionStat::MapMicros)]) / 1000.0 / Maps : 0.0);
 }
