@@ -209,9 +209,9 @@ FString FFabCatalogClient::GetApiHost()
 {
 	const UFabSettings* const Settings = GetDefault<UFabSettings>();
 
-	// In Prod the agents routes go to the live origin rather than www.fab.com. It takes the Prod
-	// sign-in, so the environment - and with it the Fab tab and EOS - stays as it is.
-	if (Settings->Environment == EFabEnvironment::Prod)
+	// McpTest sends only the agents routes to the live origin. It takes the Prod sign-in, so the
+	// Fab tab, EOS and the /e/ routes stay on Prod.
+	if (Settings->Environment == EFabEnvironment::McpTest)
 	{
 		return TEXT("https://fab.daec.live.use1a.on.epicgames.com");
 	}
