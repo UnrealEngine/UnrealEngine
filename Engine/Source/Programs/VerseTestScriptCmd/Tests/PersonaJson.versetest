@@ -479,31 +479,44 @@ assert:
     Logger.IntData = 19
     Logger.FloatData = 13.0
 
-# Field names that aren't indices of the list of types
+# Field names that aren't indices of the list of types are skipped
 assert:
-    not FromJson["\{\"2\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X := FromJson["\{\"2\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
 
 assert:
-    not FromJson["\{\"-1\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X := FromJson["\{\"-1\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
 
 assert:
-    not FromJson["\{\"4294967295\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X := FromJson["\{\"4294967295\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
 
-# Field names that a strtoull-style parse would alias to an index of the list
+# Field names that a strtoull-style parse would alias to an index of the list are skipped
 assert:
-    not FromJson["\{\"-18446744073709551615\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
-
-assert:
-    not FromJson["\{\"+1\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
-
-assert:
-    not FromJson["\{\"0x1\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X := FromJson["\{\"-18446744073709551615\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
 
 assert:
-    not FromJson["\{\" 1\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X := FromJson["\{\"+1\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
 
 assert:
-    not FromJson["\{\"\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X := FromJson["\{\"0x1\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
+
+assert:
+    X := FromJson["\{\" 1\":\{\"(/Verse.org/VerseTests/float_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
+
+assert:
+    X := FromJson["\{\"\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
+
+# A skipped field name doesn't stop the fields after it from being parsed
+assert:
+    X := FromJson["\{\"x\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":1\},\"0\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (option{int_wrapper{Data := 42}}, false)
 
 # Field names with leading zeros are decimal, not octal: "0010" is index 10, not 8
 assert:
@@ -515,11 +528,13 @@ assert:
 
 # Non-ASCII digits (here U+0663, Arabic-Indic three) aren't indices
 assert:
-    not FromJson["\{\"٣\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X := FromJson["\{\"٣\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":42\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
 
-# Two names for one index are an error, not a silent overwrite
+# Two names for one index leave it unset, since either value would depend on map iteration order
 assert:
-    not FromJson["\{\"0\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":1\},\"00\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":2\}\}", (int_wrapper, float_wrapper)]
+    X := FromJson["\{\"0\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":1\},\"00\":\{\"(/Verse.org/VerseTests/int_wrapper:)Data\":2\}\}", (int_wrapper, float_wrapper)]
+    X = (false, false)
 
 # Recursive types
 int_cons := class<concrete>:
