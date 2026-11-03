@@ -386,7 +386,8 @@ void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffse
 
 	// We special-case the single-instance (i.e., regular primitives) as they don't need culling (again), except where explicitly specified.
 	// In actual fact this is not 100% true because dynamic path primitives may not have been culled.
-	EBatchProcessingMode Mode = (NumInstances == 1 && !bForceInstanceCulling) ? SingleInstanceProcessingMode : EBatchProcessingMode::Generic;
+	// Order-preserving items stay Generic so that the single-instance permutation never needs compaction support.
+	EBatchProcessingMode Mode = (NumInstances == 1 && !bForceInstanceCulling && !bPreserveInstanceOrder) ? SingleInstanceProcessingMode : EBatchProcessingMode::Generic;
 	LoadBalancers[uint32(Mode)]->Add(uint32(InstanceDataOffset), NumInstances, Payload);
 	TotalInstances += NumInstances;
 }
@@ -575,6 +576,12 @@ public:
 		// Current behavior is that instance culling coerces the WPO disable distance check, so don't compile permutations
 		// that include the former and exclude the latter
 		if (PermutationVector.Get<FCullInstancesDim>() && !PermutationVector.Get<FAllowWPODisableDim>())
+		{
+			return false;
+		}
+
+		// Order-preserving items are never routed to the single-instance bucket
+		if (PermutationVector.Get<FSingleInstanceModeDim>() && PermutationVector.Get<FInstanceCompactionDim>())
 		{
 			return false;
 		}
@@ -1000,7 +1007,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 			PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FOcclusionCullInstancesDim>(bOcclusionCullInstances);
 			PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FStereoModeDim>(InstanceCullingMode == EInstanceCullingMode::Stereo);
 			PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FBatchedDim>(false);
-			PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FInstanceCompactionDim>(bOrderPreservationEnabled);
+			PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FInstanceCompactionDim>(bOrderPreservationEnabled && EBatchProcessingMode(Mode) != EBatchProcessingMode::UnCulled);
 
 			auto ComputeShader = ShaderMap->GetShader<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs>(PermutationVector);
 
@@ -1399,7 +1406,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 		PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FCullInstancesDim>(bCullInstances && CurrentBatchProcessingMode != EBatchProcessingMode::UnCulled);
 		PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FAllowWPODisableDim>(bAllowWPODisable);
 		PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FOcclusionCullInstancesDim>(bOcclusionCullInstances);
-		PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FInstanceCompactionDim>(bEnableInstanceCompaction);
+		PermutationVector.Set<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FInstanceCompactionDim>(bEnableInstanceCompaction && CurrentBatchProcessingMode != EBatchProcessingMode::UnCulled);
 
 		auto ComputeShader = ShaderMap->GetShader<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs>(PermutationVector);
 
@@ -1773,7 +1780,10 @@ void FInstanceCullingContext::SetupDrawCommands(
 			{
 				EnumAddFlags(InstanceFlags, EInstanceFlags::ForceInstanceCulling);
 			}
-			if (bPreserveInstanceOrder)
+			// A single-instance draw has no instance order to preserve
+			const bool bCompactDrawInstances = bPreserveInstanceOrder && (VisibleMeshDrawCommand.RunArray != nullptr
+				|| (bFetchInstanceCountFromScene ? Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId]->GetNumInstanceSceneDataEntries() > 1 : MeshDrawCommand->NumInstances > 1));
+			if (bCompactDrawInstances)
 			{
 				EnumAddFlags(InstanceFlags, EInstanceFlags::PreserveInstanceOrder);
 			}
@@ -1849,7 +1859,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 			}
 
 			const uint32 NumInstancesAdded = TotalInstances - InstanceOffset;
-			if (bPreserveInstanceOrder && NumInstancesAdded > 0)
+			if (bCompactDrawInstances && NumInstancesAdded > 0)
 			{
 				const uint32 CompactionDataIndex = uint32(DrawCommandCompactionData.Num());
 				DrawCommandCompactionData.Emplace(
