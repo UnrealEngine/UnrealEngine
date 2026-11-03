@@ -559,16 +559,18 @@ namespace UE::RunResult
 			}
 			FState& S = State();
 			S.ResultPath = ResultPath;
-			// the default path gets the no-allocation crash record too; it is armed again once the engine has
-			// started, when the project (and so the log folder) is final
-			ArmCrashRecord(ResultPath.IsEmpty() ? DefaultResultPath() : ResultPath);
-			if (ResultPath.IsEmpty())
+			// This runs inside FCommandLine::Set, before the command line counts as initialized, so nothing here may resolve
+			// a path through FPaths (ProjectLogDir reads the command line and fatals that early). An explicit -ResultFile= is
+			// armed as given; the default path gets the no-allocation crash record once the engine has started, when the
+			// project (and so the log folder) is final.
+			if (!ResultPath.IsEmpty())
 			{
-				FCoreDelegates::GetOnPostEngineInit().AddStatic([]()
-				{
-					ArmCrashRecord(DefaultResultPath());
-				});
+				FCStringAnsi::Strncpy(GCrashRecordPath, TCHAR_TO_UTF8(*ResultPath), UE_ARRAY_COUNT(GCrashRecordPath)); // R4 A6
 			}
+			FCoreDelegates::GetOnPostEngineInit().AddStatic([]()
+			{
+				ArmCrashRecord(State().ResultPath.IsEmpty() ? DefaultResultPath() : State().ResultPath);
+			});
 			FParse::Value(CommandLine, TEXT("UERunMarkerLog="), S.MarkerLogPath);
 			S.CommandLine.Reset(); // R4 A9: never the raw line (FCommandLine::GetForLogging() is read when the file is written)
 			S.StartUtc = FDateTime::UtcNow();
