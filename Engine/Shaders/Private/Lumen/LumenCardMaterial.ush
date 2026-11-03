@@ -41,6 +41,8 @@ FLumenCardMaterial GetLumenCardMaterial(FPixelMaterialInputs PixelMaterialInputs
 		UnlitSurfaceTransmittancePreCoverage,
 		UnlitSurfaceNormal);
 
+	WorldNormal = UnlitSurfaceNormal;
+
   #else // SUBSTRATE_OPTIMIZED_UNLIT
 	SubstratePixelHeader.IrradianceAO.MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
 	
@@ -119,6 +121,13 @@ FLumenCardMaterial GetLumenCardMaterial(FPixelMaterialInputs PixelMaterialInputs
 	EnvBRDFApproxFullyRough(DiffuseColor, SpecularColor);
 
 	uint ShadingModel = GetMaterialShadingModel(PixelMaterialInputs);
+
+#if MATERIAL_SHADINGMODEL_UNLIT
+	if (ShadingModel == SHADINGMODELID_UNLIT)
+	{
+		DiffuseColor = 0.0f;
+	}
+#endif
 
 	float3 SubsurfaceColor = 0.0f;
 	// Match the logic in BasePassPixelShader.usf. MATERIAL_SHADINGMODEL_SUBSURFACE_PROFILE and MATERIAL_SHADINGMODEL_EYE 
