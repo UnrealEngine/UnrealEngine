@@ -197,6 +197,48 @@ UPCGGraph* UPCGEditorSubsystem::CollapseNodesToSubgraph(UPCGGraph* Graph, const 
 	return NewGraph;
 }
 
+TArray<UPCGGraph*> UPCGEditorSubsystem::ListEmbeddedSubgraphs(UPCGGraph* Graph)
+{
+	if (!IsValid(Graph))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Supply a valid PCG graph."));
+		return {};
+	}
+
+	UPCGGraph* RootGraph = Graph->IsEmbeddedSubgraph() ? Graph->GetEmbeddedParentGraph() : Graph;
+	TArray<UPCGGraph*> Result;
+	for (UPCGGraph* EmbeddedGraph : RootGraph->GetEmbeddedSubgraphs())
+	{
+		Result.Add(EmbeddedGraph);
+	}
+
+	return Result;
+}
+
+bool UPCGEditorSubsystem::RenameEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, const FString& Name)
+{
+	FText FailReason;
+	if (!PCGEditorUtils::RenameEmbeddedSubgraph(EmbeddedGraph, FText::AsCultureInvariant(Name), FailReason))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FailReason.ToString());
+		return false;
+	}
+
+	return true;
+}
+
+bool UPCGEditorSubsystem::DeleteEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, bool bAllowReferenced)
+{
+	FText FailReason;
+	if (!PCGEditorUtils::DeleteEmbeddedSubgraph(EmbeddedGraph, FailReason, bAllowReferenced))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FailReason.ToString());
+		return false;
+	}
+
+	return true;
+}
+
 void UPCGEditorSubsystem::SetGraphAutomaticRegenerationPaused(UPCGGraph* Graph, bool bPaused)
 {
 	if (!Graph)

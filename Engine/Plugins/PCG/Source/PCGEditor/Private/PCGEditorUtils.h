@@ -32,6 +32,18 @@ namespace PCGEditorUtils
 	 */
 	UPCGGraph* CollapseNodesToSubgraph(UPCGGraph* Graph, const TArray<UPCGNode*>& Nodes, TArray<UObject*> ExtraNodesToCollapse, FText& OutFailReason, const FString& AssetPath = FString(), const FText& NewGraphTitle = FText());
 
+	/** Checks editability and sibling display names before renaming an embedded graph, returning a failure reason on rejection. */
+	bool CanRenameEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, const FText& Name, FText& OutFailReason);
+
+	/** Renames an embedded graph's display title in a transaction, returning a failure reason on rejection. */
+	bool RenameEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, const FText& Name, FText& OutFailReason);
+
+	/** Finds references within the owning package, excluding the graph's ownership hierarchy. */
+	TArray<UObject*> GetEmbeddedSubgraphReferencers(UPCGGraph* EmbeddedGraph);
+
+	/** Deletes an embedded graph in a transaction; optionally clears references. Returns a failure reason without displaying dialogs. */
+	bool DeleteEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, FText& OutFailReason, bool bAllowReferenced = false);
+
 	/** Methods related to visiting asset data. Ends early if InFunc returns false */
 	void ForEachAssetData(const FARFilter& Filter, TFunctionRef<bool(const FAssetData&)> InFunc);
 
