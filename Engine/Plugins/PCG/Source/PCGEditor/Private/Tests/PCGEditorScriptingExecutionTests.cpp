@@ -27,8 +27,11 @@
 #include "Subsystems/PCGSubsystem.h"
 #include "Tests/PCGEditorScriptingTestFixture.h"
 #include "UObject/Class.h"
+#include "UObject/GCObject.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 #include "RuntimeGen/SchedulingPolicies/PCGSchedulingPolicyDistanceAndDirection.h"
 
@@ -320,6 +323,88 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			TestFalse(TEXT("Result error populated"), Result->Error.IsEmpty());
 			TestTrue(TEXT("Error message mentions PCGVolume"),
 				Result->Error.Contains(TEXT("PCGVolume")));
+		});
+
+		It(TEXT("retains a pending token through GC and completes after component post-processing"), [this]()
+		{
+			if (World.Get() == nullptr || Volume.Get() == nullptr)
+			{
+				AddError(TEXT("Missing test world or volume."));
+				return;
+			}
+
+			UPCGComponent* Component = Volume->PCGComponent;
+			TestNotNull(TEXT("Component"), Component);
+			if (Component == nullptr)
+			{
+				return;
+			}
+
+			const TWeakObjectPtr<UPCGExecuteGraphInstanceAsyncResult> PendingResult = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get());
+			CollectGarbage(RF_NoFlags);
+
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PendingResult.Get());
+			TestNotNull(TEXT("Result"), Result.Get());
+			if (Result.Get() == nullptr)
+			{
+				return;
+			}
+
+			FString ReferencerName;
+			TestTrue(TEXT("Pending result has a GC referencer"), FGCObject::GGCObjectReferencer->GetReferencerName(Result.Get(), ReferencerName));
+			TestEqual(TEXT("GC reports the pending result owner and member"), ReferencerName, FString(TEXT("PCGEditorSubsystem::FPendingExecutionResult:Result")));
+
+			TestFalse(TEXT("Returns before generation completes"), Result->bIsComplete);
+			TestTrue(TEXT("Completes when the world ticks"), ExecutionTestHelpers::WaitForAsyncResult(Result.Get(), World.Get()));
+			TestTrue(TEXT("No execution error"), Result->Error.IsEmpty());
+			TestTrue(TEXT("Component post-processing finished"), Component->bGenerated);
+			TestFalse(TEXT("Generation is no longer in progress"), Component->IsGenerating());
+		});
+
+		It(TEXT("completes a cancelled generation with an error"), [this]()
+		{
+			if (Volume.Get() == nullptr)
+			{
+				AddError(TEXT("Missing test volume."));
+				return;
+			}
+
+			UPCGComponent* Component = Volume->PCGComponent;
+			TestNotNull(TEXT("Component"), Component);
+			if (Component == nullptr)
+			{
+				return;
+			}
+
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get()));
+			TestNotNull(TEXT("Result"), Result.Get());
+			if (Result.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Initially pending"), Result->bIsComplete);
+			Component->CancelGeneration();
+			TestTrue(TEXT("Cancellation completes the result"), Result->bIsComplete);
+			TestTrue(TEXT("Reports cancellation"), Result->Error.Contains(TEXT("cancelled")));
+		});
+
+		It(TEXT("completes pending results when their world is destroyed"), [this]()
+		{
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get()));
+			TestNotNull(TEXT("Result"), Result.Get());
+			if (Result.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Initially pending"), Result->bIsComplete);
+			TestWorld.Reset();
+			Volume.Reset();
+			World.Reset();
+
+			TestTrue(TEXT("World destruction completes the result"), Result->bIsComplete);
+			TestFalse(TEXT("Reports failure"), Result->Error.IsEmpty());
 		});
 	});
 

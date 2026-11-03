@@ -144,10 +144,12 @@ public:
 
 	// Graph Instance Params --------------------------------------------------------------------------------------------
 	/**
-	 * Executes the graph instance and returns any issues encountered during execution.
+	 * Schedules generation and returns immediately. The editor must continue ticking for generation to progress.
+	 * Completion includes generation post-processing. Error reports invalid input, scheduling failure, cancellation or abandonment.
+	 * Value contains captured node messages, which can include errors even when Error is empty.
 	 *
 	 * @param PCGVolume - The PCG Volume whose graph instance to execute.
-	 * @return Array of messages emitted while executing the graph instance (empty on success with no issues)
+	 * @return Async result to retain until bIsComplete is true, when Error and Value are available.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, NonTransactableToolCall, AIAccessMode = "Execute"), Category = "PCG|GraphInstanceParams")
 	PCGEDITOR_API UPCGExecuteGraphInstanceAsyncResult* ExecuteGraphInstance(const APCGVolume* PCGVolume); // @todo_pcg: Running on a PCG Volume isn't ideal long term
