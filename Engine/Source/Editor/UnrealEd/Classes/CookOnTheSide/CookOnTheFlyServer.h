@@ -1335,16 +1335,6 @@ private:
 	 */
 	bool ContainsMap(const FName& PackageName) const;
 
-
-	/** 
-	 * Returns true if this package contains a redirector, and fills in paths
-	 *
-	 * @param PackageName to return if it contains a redirector
-	 * @param RedirectedPaths map of original to redirected object paths
-	 * @return true if the Package contains a redirector false otherwise
-	 */
-	bool ContainsRedirector(const FName& PackageName, TMap<FSoftObjectPath, FSoftObjectPath>& RedirectedPaths) const;
-	
 	/**
 	 * Prepares save by calling BeginCacheForCookedPlatformData on all UObjects in the package. 
 	 * Also splits the package if an object of this package has its class registered to a corresponding 

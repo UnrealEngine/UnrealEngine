@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/RedirectCollector.h"
-#include "Algo/Transform.h"
 #include "Misc/CoreDelegates.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/UObjectGlobals.h"
@@ -87,9 +86,14 @@ void FRedirectCollector::OnSoftObjectPathLoaded(const FSoftObjectPath& ObjectPat
 	FTopLevelAssetPath AssetPath = ObjectPath.GetAssetPath();
 
 	FScopeLock ScopeLock(&CriticalSection);
+	if (!ShouldTrackSoftObjectPaths())
+	{
+		return;
+	}
+
 	if (UE::SoftObjectPath::IsCollectable(CollectType))
 	{
-		// Add this reference to the soft object inclusion list for the cook's iterative traversal of the soft dependency graph
+		// Add this reference to the soft object inclusion list for the cooker and commandlets that want to load SoftObjectPaths.
 		FSoftObjectPathProperty SoftObjectPathProperty(FSoftObjectPath(AssetPath, {}), PropertyName, bReferencedByEditorOnlyProperty);
 		SoftObjectPathMap.FindOrAdd(PackageName).Add(SoftObjectPathProperty);
 	}
@@ -107,18 +111,6 @@ void FRedirectCollector::OnSoftObjectPathLoaded(const FSoftObjectPath& ObjectPat
 			ExistingCollectType = FMath::Max(ExistingCollectType, CollectType);
 		}
 	}
-}
-
-void FRedirectCollector::CollectSavedSoftPackageReferences(FName ReferencingPackage, const TSet<FName>& PackageNames, bool bEditorOnlyReferences)
-{
-	TArray<FSoftObjectPathProperty, TInlineAllocator<4>> SoftObjectPathArray;
-	Algo::Transform(PackageNames, SoftObjectPathArray, [ReferencingPackage, bEditorOnlyReferences](const FName& PackageName)
-		{
-			return FSoftObjectPathProperty(FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath(PackageName, NAME_None)), NAME_None, bEditorOnlyReferences);
-		});
-
-	FScopeLock ScopeLock(&CriticalSection);
-	SoftObjectPathMap.FindOrAdd(ReferencingPackage).Append(SoftObjectPathArray);
 }
 
 void FRedirectCollector::ResolveAllSoftObjectPaths(FName FilterPackage)
@@ -249,9 +241,14 @@ bool FRedirectCollector::RemoveAndCopySoftObjectPathExclusions(FName PackageName
 
 void FRedirectCollector::OnStartupPackageLoadComplete()
 {
-	// When startup packages are done loading, we never track any more regardless whether we were before
+	// When startup packages are done loading, our advanced callers call this function to mark that we should
+	// no longer track softobjectpaths. May be called more than once, later calls are a noop.
 	FScopeLock ScopeLock(&CriticalSection);
 	TrackingReferenceTypesState = ETrackingReferenceTypesState::Disabled;
+	if (IsRunningCookCommandlet())
+	{
+		bTrackingSoftObjectPaths = false;
+	}
 }
 
 void FRedirectCollector::GetAllSourcePathsForTargetPath(const FSoftObjectPath& TargetPath, TArray<FSoftObjectPath>& OutSourcePaths) const
@@ -386,6 +383,12 @@ const FSoftObjectPath& FRedirectCollector::TraverseToFinalTarget(const FSoftObje
 	} while (NextRedirect);
 
 	return CurrentRedirect->GetFirstTarget();
+}
+
+bool FRedirectCollector::ShouldTrackSoftObjectPaths() const
+{
+	// Called from within CriticalSection
+	return bTrackingSoftObjectPaths;
 }
 
 bool FRedirectCollector::ShouldTrackPackageReferenceTypes()

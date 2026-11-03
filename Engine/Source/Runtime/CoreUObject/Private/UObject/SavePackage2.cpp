@@ -3813,15 +3813,6 @@ void PostSavePackage(FSaveContext& SaveContext)
 	}
 	SaveContext.SerializedPackageFlags = SerializedPackageFlags;
 
-	// Notify the soft reference collector about our harvested soft references during save. 
-	// This is currently needed only for cooking which does not require editor-only references 
-#if WITH_EDITOR
-	if (SaveContext.IsCooking())
-	{
-		GRedirectCollector.CollectSavedSoftPackageReferences(Package->GetFName(), SaveContext.GetSoftPackagesUsedInGame(), false);
-	}
-#endif
-
 	// update data on the Package about its disk data (path, savedhash, etc) if we're saving to a valid mounted path
 	// and we aren't currently cooking
 	const FPackagePath& PackagePath = SaveContext.GetTargetPackagePath();

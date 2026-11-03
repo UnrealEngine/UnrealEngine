@@ -171,7 +171,6 @@
 #include "UnrealEdGlobals.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/Class.h"
-#include "UObject/ConstructorHelpers.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerLoadImportBehavior.h"
@@ -1152,85 +1151,6 @@ bool UCookOnTheFlyServer::ContainsMap(const FName& PackageName) const
 		}
 	}
 	return false;
-}
-
-bool UCookOnTheFlyServer::ContainsRedirector(const FName& PackageName, TMap<FSoftObjectPath, FSoftObjectPath>& RedirectedPaths) const
-{
-	bool bFoundRedirector = false;
-	TArray<FAssetData> Assets;
-	ensure(AssetRegistry->GetAssetsByPackageName(PackageName, Assets, true /* IncludeOnlyDiskAssets */));
-
-	for (const FAssetData& Asset : Assets)
-	{
-		if (Asset.IsRedirector())
-		{
-			FSoftObjectPath RedirectedPath;
-			FString RedirectedPathString;
-			if (Asset.GetTagValue("DestinationObject", RedirectedPathString))
-			{
-				ConstructorHelpers::StripObjectClass(RedirectedPathString);
-				RedirectedPath = FSoftObjectPath(RedirectedPathString);
-				FAssetData DestinationData = AssetRegistry->GetAssetByObjectPath(RedirectedPath, true);
-				TSet<FSoftObjectPath> SeenPaths;
-
-				SeenPaths.Add(RedirectedPath);
-
-				// Need to follow chain of redirectors
-				while (DestinationData.IsRedirector())
-				{
-					if (DestinationData.GetTagValue("DestinationObject", RedirectedPathString))
-					{
-						ConstructorHelpers::StripObjectClass(RedirectedPathString);
-						RedirectedPath = FSoftObjectPath(RedirectedPathString);
-
-						if (SeenPaths.Contains(RedirectedPath))
-						{
-							// Recursive, bail
-							DestinationData = FAssetData();
-						}
-						else
-						{
-							SeenPaths.Add(RedirectedPath);
-							DestinationData = AssetRegistry->GetAssetByObjectPath(RedirectedPath, true);
-						}
-					}
-					else
-					{
-						// Can't extract
-						DestinationData = FAssetData();						
-					}
-				}
-
-				// DestinationData may be invalid if this is a subobject, check package as well
-				bool bDestinationValid = DestinationData.IsValid();
-
-				if (!bDestinationValid)
-				{
-					if (RedirectedPath.IsValid())
-					{
-						FName StandardPackageName = PackageDatas->GetFileNameByPackageName(FName(*FPackageName::ObjectPathToPackageName(RedirectedPathString)));
-						if (!StandardPackageName.IsNone())
-						{
-							bDestinationValid = true;
-						}
-					}
-				}
-
-				if (bDestinationValid)
-				{
-					RedirectedPaths.Add(Asset.GetSoftObjectPath(), RedirectedPath);
-				}
-				else
-				{
-					RedirectedPaths.Add(Asset.GetSoftObjectPath(), FSoftObjectPath{});
-					UE_LOGF(LogCook, Log, "Found redirector in package %ls pointing to deleted object %ls", *PackageName.ToString(), *RedirectedPathString);
-				}
-
-				bFoundRedirector = true;
-			}
-		}
-	}
-	return bFoundRedirector;
 }
 
 bool UCookOnTheFlyServer::IsCookingInEditor() const
@@ -12464,6 +12384,7 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance	
 	BeginCookCookImportsChecker(BeginContext);
 	BeginCookPackageWriters(BeginContext);
+	GRedirectCollector.OnStartupPackageLoadComplete();
 	InitializePollables();
 	if (IsDirectorCookByTheBook())
 	{
@@ -12927,16 +12848,6 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 	{
 		for (TPair<FName,FName> SoftObjectReferencerPair : StartupSoftObjectPackageReferencers)
 		{
-			TMap<FSoftObjectPath, FSoftObjectPath> RedirectedPaths;
-
-			// If this is a redirector, extract destination from asset registry
-			if (ContainsRedirector(SoftObjectReferencerPair.Key, RedirectedPaths))
-			{
-				for (TPair<FSoftObjectPath, FSoftObjectPath>& RedirectedPath : RedirectedPaths)
-				{
-					GRedirectCollector.AddAssetPathRedirection(RedirectedPath.Key, RedirectedPath.Value);
-				}
-			}
 			AddFileToCook(FilesInPath, FilesInPathInstigators, SoftObjectReferencerPair.Key.ToString(),
 				UE::Cook::FInstigator(UE::Cook::EInstigator::StartupSoftObjectPath, SoftObjectReferencerPair.Value));
 		}

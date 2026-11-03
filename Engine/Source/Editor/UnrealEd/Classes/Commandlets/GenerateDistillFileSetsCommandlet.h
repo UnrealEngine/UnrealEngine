@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/**
- *	Find AnimNotify instances that do not have the AnimSeqeunce that 'owns' them as their outer.
- */
-
 #pragma once
 
 #include "CoreMinimal.h"
@@ -11,6 +7,10 @@
 #include "Commandlets/Commandlet.h"
 #include "GenerateDistillFileSetsCommandlet.generated.h"
 
+/**
+ * Automatically fills out %INSTALLEDCONTENTFILESETS% in DistillExampleGameInstalled.xml with the files necessary
+ * to load the maps specified on the command line.
+ */
 UCLASS()
 class UGenerateDistillFileSetsCommandlet : public UCommandlet
 {

@@ -7,6 +7,7 @@
 #include "Commandlets/Commandlet.h"
 #include "WrangleContentCommandlet.generated.h"
 
+/** Saves out referenced content, fixes some RF_Public issues, can dump out unreferenced content to a .csv file. */
 UCLASS()
 class UWrangleContentCommandlet : public UCommandlet
 {

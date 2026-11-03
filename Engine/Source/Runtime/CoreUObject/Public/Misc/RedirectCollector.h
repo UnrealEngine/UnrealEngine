@@ -88,14 +88,6 @@ public:
 	COREUOBJECT_API void OnSoftObjectPathLoaded(const struct FSoftObjectPath& InPath, FArchive* InArchive);
 
 	/**
-	 * Called at the end of Package Save to record soft package references that might have been created by save transformations
-	 * @param ReferencingPackage The package on which we are recording the references
-	 * @param PackageNames List of of soft package references needed by the referencing package
-	 * @param bEditorOnlyReferences if the PackageNames list are references made by editor only properties
-	 */
-	COREUOBJECT_API void CollectSavedSoftPackageReferences(FName ReferencingPackage, const TSet<FName>& PackageNames, bool bEditorOnlyReferences);
-
-	/**
 	 * Load all soft object paths to resolve them, add that to the remap table, and empty the array
 	 * @param FilterPackage If set, only load references that were created by FilterPackage. If empty, resolve  all of them
 	 */
@@ -120,15 +112,6 @@ public:
 	COREUOBJECT_API FSoftObjectPath GetAssetPathRedirection(const FSoftObjectPath& OriginalPath) const;
 
 	/**
-	 * Do we have any references to resolve.
-	 * @return true if we have references to resolve
-	 */
-	bool HasAnySoftObjectPathsToResolve() const
-	{
-		return SoftObjectPathMap.Num() > 0;
-	}
-
-	/**
 	 * Removes and copies the value of the list of package dependencies of the given package that were
 	 * marked as excluded by FSoftObjectPathSerializationScopes during the load of the package.
 	 * This is only used on startup packages during the cook commandlet; for all other packages and
@@ -138,7 +121,7 @@ public:
 	 */
 	COREUOBJECT_API bool RemoveAndCopySoftObjectPathExclusions(FName PackageName, TSet<FName>& OutExcludedReferences);
 
-	/** Called from the cooker to stop the tracking of exclusions. */
+	/** Called from the cooker to stop the tracking of SoftObjectPaths. */
 	COREUOBJECT_API void OnStartupPackageLoadComplete();
 
 	/**
@@ -188,10 +171,16 @@ private:
 	typedef TSet<FSoftObjectPathProperty> FSoftObjectPathPropertySet;
 	typedef TMap<FName, FSoftObjectPathPropertySet> FSoftObjectPathMap;
 
+	/**
+	 * Return whether SoftObjectPath data - existence or PackageReferenceTypes - should be tracked by this collector.
+	 * Can be turned off by advanced commandlets.
+	 */
+	bool ShouldTrackSoftObjectPaths() const;
+
 	/** Return whether SoftObjectPathExclusions are currently being tracked, based on commandline and cook phase. */
 	bool ShouldTrackPackageReferenceTypes();
 
-	/** The discovered references that should be followed during cook */
+	/** SoftObjectPaths discovered when loading packages that count as referenced paths when cooking. */
 	FSoftObjectPathMap SoftObjectPathMap;
 	/** The discovered references to packages and the collect type for whether they should be followed during cook. */
 	TMap<FName, TMap<FName, ESoftObjectPathCollectType>> PackageReferenceTypes;
@@ -239,7 +228,8 @@ private:
 		Disabled,
 		Enabled,
 	};
-	ETrackingReferenceTypesState TrackingReferenceTypesState;
+	ETrackingReferenceTypesState TrackingReferenceTypesState = ETrackingReferenceTypesState::Uninitialized;
+	bool bTrackingSoftObjectPaths = true;
 
 	friend class FRedirectCollectorReverseLookupTest;
 };
