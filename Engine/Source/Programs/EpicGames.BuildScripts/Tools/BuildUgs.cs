@@ -431,6 +431,9 @@ public class BuildUgs : BgGraphBuilder
 		
 		DotNetCommand.Run(CommandLineArguments.Join(arguments), workingDirectory: Unreal.RootDirectory);
 
+		FileReference manifestFile = FileReference.Combine(outputDir, "Toolbox.json");
+		FileReference.WriteAllText(manifestFile, GetToolboxManifestForRuntime(FileReference.ReadAllText(manifestFile), runtime));
+
 		bool isMac = runtime.StartsWith("osx-", StringComparison.Ordinal);
 		if (isMac)
 		{
@@ -455,6 +458,18 @@ public class BuildUgs : BgGraphBuilder
 		CommandUtils.ZipFiles(zipFile, outputDir, files, executableFiles);
 
 		return Task.FromResult(FileSet.FromFile(Unreal.RootDirectory, zipFile));
+	}
+
+	/// <summary>
+	/// Points the shared Toolbox.json at the extensionless ugs apphost that non-Windows publishes produce.
+	/// </summary>
+	internal static string GetToolboxManifestForRuntime(string manifest, string runtime)
+	{
+		if (runtime.StartsWith("win-", StringComparison.Ordinal))
+		{
+			return manifest;
+		}
+		return manifest.Replace("\"ugs.exe\"", "\"ugs\"", StringComparison.Ordinal);
 	}
 
 	private static Task SubmitClientAsync(

@@ -120,6 +120,26 @@ public class BuildUgsTests
 	}
 
 	[TestMethod]
+	[DataRow("osx-x64", "ugs")]
+	[DataRow("osx-arm64", "ugs")]
+	[DataRow("linux-x64", "ugs")]
+	[DataRow("win-x64", "ugs.exe")]
+	public void ToolboxManifestUsesRuntimeExecutableName(string runtime, string expectedFileName)
+	{
+		const string SharedManifest = """
+			{
+				"installCommand": { "fileName": "ugs.exe", "arguments": [ "install" ] },
+				"uninstallCommand": { "fileName": "ugs.exe", "arguments": [ "uninstall" ] }
+			}
+			""";
+
+		string manifest = BuildUgs.GetToolboxManifestForRuntime(SharedManifest, runtime);
+
+		StringAssert.Contains(manifest, $"\"installCommand\": {{ \"fileName\": \"{expectedFileName}\", \"arguments\": [ \"install\" ] }}");
+		StringAssert.Contains(manifest, $"\"uninstallCommand\": {{ \"fileName\": \"{expectedFileName}\", \"arguments\": [ \"uninstall\" ] }}");
+	}
+
+	[TestMethod]
 	[DoNotParallelize]
 	[DataRow(null, null, "Unknown-CL-123")]
 	[DataRow("//UE6/Main", null, "++UE6+Main-CL-123")]
