@@ -2,6 +2,7 @@
 
 #include "CompositePlatePassListOwner.h"
 
+#include "CompositeEditorUtils.h"
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorUtils.h"
 #include "Layers/CompositeLayerBase.h"
@@ -169,33 +170,15 @@ int32 FCompositePlatePassListOwner::AddPass(const UClass* InPassClass, int32 InG
 
 TArray<int32> FCompositePlatePassListOwner::CopyPasses(const TArray<UCompositePassBase*>& InPassesToCopy, int32 InGroupIndex, int32 InPassIndex)
 {
-	TArray<int32> OutNewPassIndices;
 	TStrongObjectPtr<UCompositeLayerPlate> PinnedPlate = Plate.Pin();
 	if (!PinnedPlate.IsValid())
 	{
-		return OutNewPassIndices;
+		return {};
 	}
-	
+
 	const EPassType PassTypeToCopyTo = (EPassType)InGroupIndex;
-	TArray<TObjectPtr<UCompositePassBase>>& PassList = GetPassList(PassTypeToCopyTo);
-	
-	FProperty* PassListProperty = GetPassListProperty(PassTypeToCopyTo);
-	PinnedPlate->PreEditChange(PassListProperty);
-
-	int32 IndexToCopyTo = InPassIndex;
-	for (UCompositePassBase* PassToPaste : InPassesToCopy)
-	{
-		UCompositePassBase* NewPass = DuplicateObject(PassToPaste, PinnedPlate.Get());
-			
-		const int32 NewPassIndex = PassList.Insert(NewPass, IndexToCopyTo);
-		OutNewPassIndices.Add(NewPassIndex);
-		++IndexToCopyTo;
-	}
-
-	FPropertyChangedEvent PropertyChangedEvent(PassListProperty, EPropertyChangeType::ArrayAdd);
-	PinnedPlate->PostEditChangeProperty(PropertyChangedEvent);
-
-	return OutNewPassIndices;
+	return UE::CompositeEditor::Private::CopyPasses(
+		*PinnedPlate, GetPassListProperty(PassTypeToCopyTo), GetPassList(PassTypeToCopyTo), InPassesToCopy, InPassIndex);
 }
 
 void FCompositePlatePassListOwner::MovePass(int32 InSourceGroupIndex, int32 InSourcePassIndex, int32 InDestGroupIndex, int32 InDestPassIndex)

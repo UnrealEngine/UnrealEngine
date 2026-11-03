@@ -5,6 +5,7 @@
 
 #include "CompositeEditorCommands.h"
 #include "CompositeEditorStyle.h"
+#include "CompositeEditorUtils.h"
 #include "Factories.h"
 #include "SActionButton.h"
 #include "ScopedTransaction.h"
@@ -15,7 +16,6 @@
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "CompositeAnalytics.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Misc/StringOutputDevice.h"
 #include "Passes/CompositePassDistortion.h"
@@ -1776,18 +1776,7 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 	}
 	
 	FScopedTransaction AddPassTransaction(LOCTEXT("AddPassTransaction", "Add Pass"));
-	const int32 NewPassIndex = PassListOwner->AddPass(InPassClass, GroupIndex, PassIndex);
-
-	// Auto-increment display name if a sibling of the same type already exists
-	if (UCompositePassBase* NewPass = PassListOwner->GetPass(GroupIndex, NewPassIndex))
-	{
-		TArray<TObjectPtr<UCompositePassBase>>& Passes = PassListOwner->GetPassesForGroup(GroupIndex);
-		const FString UniqueName = UCompositePassBase::MakeUniqueDisplayName(NewPass->GetDisplayName(), MakeArrayView(Passes), NewPass);
-
-		NewPass->SetDisplayName(UniqueName);
-
-		Composite::Analytics::RecordPassAdded(*NewPass);
-	}
+	const int32 NewPassIndex = UE::CompositeEditor::Private::AddUniquelyNamedPass(*PassListOwner, InPassClass, GroupIndex, PassIndex);
 
 	// Clear filters so the new pass is visible — but only when no group filter is active.
 	// If a group filter pill is active, the pass was just added to that group and is already visible.

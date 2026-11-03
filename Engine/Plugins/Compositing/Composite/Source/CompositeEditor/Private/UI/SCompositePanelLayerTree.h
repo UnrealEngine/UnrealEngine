@@ -133,9 +133,6 @@ private:
 	/** Updates the editor settings with the new visualization mode and refreshes the MPC scalar immediately. */
 	void SetMeshVisualizationMode(ECompositeMeshVisualizationMode InMode);
 
-	/** Computes the effective visualization scalar (0 or 1) for the given mode and piloting state. */
-	static float ResolveMeshVisualizationValue(ECompositeMeshVisualizationMode InMode, bool bIsPilotingCompositeCamera);
-
 	/** Writes the effective visualization scalar to MPC_Composite if it differs from the last-written value. */
 	void UpdateMeshVisualizationMPC();
 
