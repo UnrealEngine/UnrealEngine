@@ -4,6 +4,7 @@
 #include "EditorUtils.h"
 #include "K2Node_CallFunction.h"
 #include "Variables/SVariablePickerCombo.h"
+#include "Variables/VariablePickerArgs.h"
 #include "ScopedTransaction.h"
 #include "UncookedOnlyUtils.h"
 #include "Component/AnimNextComponent.h"
@@ -141,16 +142,8 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 			return EFilterVariableResult::Include;
 		}
 
-		if (FilterAsset != nullptr)
-		{
-			FSoftObjectPath FilterAssetPath(FilterAsset);
-			if (InVariableReference.GetSoftObjectPath() == FilterAssetPath)
-			{
-				return EFilterVariableResult::Include;
-			}
-		}
-
-		return EFilterVariableResult::Exclude;
+		const TWeakObjectPtr<const UUAFRigVMAsset> FilterAssets[] = { FilterAsset };
+		return IsVariableOwnedByAssets(InVariableReference, FilterAssets) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
 	});
 
 	if (FilterType.IsValid())

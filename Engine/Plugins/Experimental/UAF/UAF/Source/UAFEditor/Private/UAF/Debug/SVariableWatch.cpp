@@ -35,7 +35,9 @@
 #include "Variables/IAnimNextRigVMVariableInterface.h"
 #include "Variables/Outliner/VariablesOutlinerEntryItem.h"
 #include "Variables/SVariablePicker.h"
+#include "Variables/StructDataCache.h"
 #include "Variables/UAFVariableOverridesDefs.h"
+#include "Variables/VariablePickerArgs.h"
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -144,8 +146,8 @@ static bool GetDraggedVariable(const FVariablesOutlinerEntryItem& InItem, FAnimN
 	return false;
 }
 
-// Looks up a picked variable's declared scope on its owning asset. The picker works from asset
-// registry exports, which carry no scope, so the asset is consulted directly.
+// Looks up a picked variable's declared scope on its owning asset or native shared variables struct.
+// The picker works from asset registry exports, which carry no scope, so the owner is consulted directly.
 static EUAFVariableScope FindDeclaredScope(const FAnimNextVariableReference& InVariable)
 {
 	if (UUAFRigVMAsset* Asset = const_cast<UUAFRigVMAsset*>(Cast<UUAFRigVMAsset>(InVariable.GetObject().Get())))
@@ -154,6 +156,10 @@ static EUAFVariableScope FindDeclaredScope(const FAnimNextVariableReference& InV
 		{
 			return Variable->GetVariableScope();
 		}
+	}
+	else if (const UScriptStruct* Struct = Cast<UScriptStruct>(InVariable.GetObject().Get()))
+	{
+		return FStructDataCache::GetStructInfo(Struct)->GetVariableScope(InVariable.GetName());
 	}
 
 	return EUAFVariableScope::Internal;
@@ -714,13 +720,7 @@ EFilterVariableResult SVariableWatch::FilterPickedVariable(const FAnimNextSoftVa
 	TArray<FAssetData> WorkspaceAssets;
 	WorkspaceEditorPtr->GetAssets(WorkspaceAssets, /*bIncludeAssetReferences*/true);
 
-	const FSoftObjectPath& VariablePath = InSoftVariableReference.GetSoftObjectPath();
-	const bool bInWorkspace = WorkspaceAssets.ContainsByPredicate([&VariablePath](const FAssetData& InAsset)
-	{
-		return InAsset.ToSoftObjectPath() == VariablePath;
-	});
-
-	return bInWorkspace ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
+	return IsVariableOwnedByAssets(InSoftVariableReference, WorkspaceAssets) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
 }
 
 void SVariableWatch::HandleVariablePicked(const FAnimNextSoftVariableReference& InSoftVariableReference, const FAnimNextParamType& InType)

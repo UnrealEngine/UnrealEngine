@@ -15,6 +15,7 @@
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "Modules/ModuleManager.h"
+#include "NativeInputVariableTestTypes.h"
 #include "ObjectTools.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
@@ -145,6 +146,11 @@ TEST_CLASS(FUAFOutputCustomizationTests, "Animation.UAF.Editor")
 	FAnimNextSoftVariableReference Ref(FName InName) const
 	{
 		return FAnimNextSoftVariableReference::FromName(InName, FSoftObjectPath(Provider));
+	}
+
+	static FAnimNextSoftVariableReference StructRef(FName InName, const UScriptStruct* InStruct)
+	{
+		return FAnimNextSoftVariableReference::FromName(InName, FSoftObjectPath(InStruct));
 	}
 
 	TEST_METHOD(Picker_FiltersContextScopeAndWholeVariableType)
@@ -290,6 +296,61 @@ TEST_CLASS(FUAFOutputCustomizationTests, "Animation.UAF.Editor")
 			ASSERT_THAT(AreEqual(UncookedOnly::EBindingValidationResult::VariableNotWritable, FOutputCustomizationTestAccess::GetValidation(*Customization)));
 			Variable->SetVariableScope(EUAFVariableScope::Output);
 			ASSERT_THAT(AreEqual(UncookedOnly::EBindingValidationResult::Valid, FOutputCustomizationTestAccess::GetValidation(*Customization)));
+		});
+	}
+
+	TEST_METHOD(Picker_NativeStructMember_AddsStructEntryAndUndoesTogether)
+	{
+		TestCommandBuilder.Do([this]()
+		{
+			UUAFOutputCustomizationTestObject* Object = AddObject();
+			GenerateRows();
+			ASSERT_THAT(IsNotNull(Customization.Get()));
+			Editor::FVariablePickerArgs Args = FOutputCustomizationTestAccess::MakePicker(*Customization);
+			const UScriptStruct* Struct = FUAFTestNativeInternalSharedVariables::StaticStruct();
+			Args.OnVariablePicked.Execute(StructRef("NativeInternal", Struct), FAnimNextParamType::GetType<float>());
+			ASSERT_THAT(IsTrue(Object->Output.HasBinding()));
+			ASSERT_THAT(IsTrue(UncookedOnly::FUtils::HasSharedVariableDependency(System, Struct)));
+			ASSERT_THAT(AreEqual(UncookedOnly::EBindingValidationResult::Valid, FOutputCustomizationTestAccess::GetValidation(*Customization)));
+			GEditor->UndoTransaction();
+			ASSERT_THAT(IsFalse(Object->Output.HasBinding()));
+			ASSERT_THAT(IsFalse(UncookedOnly::FUtils::HasSharedVariableDependency(System, Struct)));
+			GEditor->RedoTransaction();
+			ASSERT_THAT(IsTrue(Object->Output.HasBinding()));
+			ASSERT_THAT(IsTrue(UncookedOnly::FUtils::HasSharedVariableDependency(System, Struct)));
+		});
+	}
+
+	TEST_METHOD(Picker_NativeInputStructMember_IsRejected)
+	{
+		TestCommandBuilder.Do([this]()
+		{
+			UUAFOutputCustomizationTestObject* Object = AddObject();
+			GenerateRows();
+			ASSERT_THAT(IsNotNull(Customization.Get()));
+			Editor::FVariablePickerArgs Args = FOutputCustomizationTestAccess::MakePicker(*Customization);
+			const UScriptStruct* Struct = FUAFTestNativeInputSharedVariables::StaticStruct();
+			Args.OnVariablePicked.Execute(StructRef("NativeInput", Struct), FAnimNextParamType::GetType<float>());
+			ASSERT_THAT(IsFalse(Object->Output.HasBinding()));
+			ASSERT_THAT(IsFalse(UncookedOnly::FUtils::HasSharedVariableDependency(System, Struct)));
+		});
+	}
+
+	TEST_METHOD(Picker_ContextFilter_IncludesMembersOfUsedNativeStructs)
+	{
+		TestCommandBuilder.Do([this]()
+		{
+			AddObject();
+			GenerateRows();
+			ASSERT_THAT(IsNotNull(Customization.Get()));
+			Editor::FVariablePickerArgs Args = FOutputCustomizationTestAccess::MakePicker(*Customization);
+			const UScriptStruct* Struct = FUAFTestNativeInternalSharedVariables::StaticStruct();
+			const FAnimNextSoftVariableReference Reference = StructRef("NativeInternal", Struct);
+			ASSERT_THAT(IsTrue(Args.OnFilterVariable.Execute(Reference) == Editor::EFilterVariableResult::Exclude));
+			ASSERT_THAT(IsNotNull(UncookedOnly::FUtils::GetEditorData(System)->AddSharedVariablesStruct(Struct, false, false)));
+			ASSERT_THAT(IsTrue(Args.OnFilterVariable.Execute(Reference) == Editor::EFilterVariableResult::Include));
+			Args.OnContextSensitivityChanged.ExecuteIfBound(false);
+			ASSERT_THAT(IsTrue(Args.OnFilterVariable.Execute(StructRef("NativeInput", FUAFTestNativeInputSharedVariables::StaticStruct())) == Editor::EFilterVariableResult::Include));
 		});
 	}
 
