@@ -17,6 +17,8 @@
 #include "ToolMenus.h"
 #include "WebBrowserModule.h"
 
+#include "Containers/Ticker.h"
+
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 
@@ -1092,7 +1094,9 @@ void FFabBrowser::LogEvent(const FFabAnalyticsPayload& Payload)
 
 void FFabBrowser::ShowSettings()
 {
-	AsyncTask(ENamedThreads::Type::GameThread, []()
+	// The core ticker rather than a game thread task. The game thread runs its tasks inside any wait, such as the
+	// one in the Mass editor tick, and the details view in the window adds a TEDS row - which Mass forbids then.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
 	{
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("FabSettingsLabel", "Fab Settings"))
@@ -1109,7 +1113,8 @@ void FFabBrowser::ShowSettings()
 		}
 
 		FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
-	});
+		return false;
+	}));
 }
 
 void FFabBrowser::OpenURL(const FString& InURL)
