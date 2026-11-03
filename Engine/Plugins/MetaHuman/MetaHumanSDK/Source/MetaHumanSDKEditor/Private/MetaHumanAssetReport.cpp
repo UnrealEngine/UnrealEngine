@@ -4,6 +4,7 @@
 
 #include "MetaHumanSDKEditor.h"
 
+#include "Internationalization/TextChar.h"
 #include "Misc/UObjectToken.h"
 #include "JsonObjectConverter.h"
 #include "Logging/StructuredLog.h"
@@ -59,23 +60,53 @@ void UMetaHumanAssetReport::AddError(const FMetaHumanAssetReportItem& Message)
 	}
 }
 
+namespace
+{
+FString EscapeHtml(FString Text)
+{
+	// Escape ampersands first so literal entity text remains literal after HTML parsing.
+	Text.ReplaceInline(TEXT("&"), TEXT("&amp;"));
+	Text.ReplaceInline(TEXT("<"), TEXT("&lt;"));
+	Text.ReplaceInline(TEXT(">"), TEXT("&gt;"));
+	Text.ReplaceInline(TEXT("\""), TEXT("&quot;"));
+	Text.ReplaceInline(TEXT("'"), TEXT("&#39;"));
+	return Text;
+}
+
+FString SanitizeHtmlName(const FString& Name)
+{
+	const int32 PrefixLength = Name.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase) ? 8
+		: Name.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) ? 7 : 0;
+	FString SanitizedName;
+	SanitizedName.Reserve(Name.Len() - PrefixLength);
+	// Report names are not URLs or markup. Keep letters, digits, spaces, underscores, hyphens and periods.
+	for (int32 Index = PrefixLength; Index < Name.Len();)
+	{
+		int32 CodepointLength = 1;
+		const UTF32CHAR Codepoint = FTextChar::GetCodepoint(*Name + Index, &CodepointLength);
+		if (FTextChar::IsAlnum(Codepoint) || Codepoint == TEXT(' ') || Codepoint == TEXT('_')
+			|| Codepoint == TEXT('-') || Codepoint == TEXT('.'))
+		{
+			SanitizedName.AppendChars(*Name + Index, CodepointLength);
+		}
+		Index += CodepointLength;
+	}
+	return SanitizedName;
+}
+
 FString FormatAsHTML(const FMetaHumanAssetReportItem& Item)
 {
 	TStringBuilder<1024> ItemString;
-	bool bHasFileLink = !Item.SourceItem.IsEmpty();
-	if (bHasFileLink)
-	{
-		ItemString << TEXT("<a href=\"") << Item.SourceItem << TEXT("\">");
-	}
+	ItemString << EscapeHtml(Item.Message.ToString());
 
-	ItemString << Item.Message.ToString();
-
-	if (bHasFileLink)
+	const FString SourceName = SanitizeHtmlName(Item.SourceItem);
+	if (!SourceName.IsEmpty())
 	{
-		ItemString << TEXT("</a>");
+		ItemString << TEXT(" (") << SourceName << TEXT(")");
 	}
 
 	return ItemString.ToString();
+}
 }
 
 FText FormatAsRichText(const FMetaHumanAssetReportItem& Item)
@@ -111,10 +142,12 @@ FText FormatAsRichText(const FMetaHumanAssetReportItem& Item)
 
 FString UMetaHumanAssetReport::GenerateHtmlReport() const
 {
+	const FString SanitizedSubject = SanitizeHtmlName(Subject);
 	TStringBuilder<1024> HtmlReport;
 	HtmlReport << TEXT("<html>\n")
 		<< TEXT("<head>\n")
-		<< TEXT("<title>Report for ") << Subject << TEXT("</title>\n")
+		<< TEXT("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">\n")
+		<< TEXT("<title>Report for ") << SanitizedSubject << TEXT("</title>\n")
 		<< TEXT("<style>\n")
 		<< TEXT("li.info::marker { color: #0070E0FF; }\n")
 		<< TEXT("li.warning::marker { color: #FFB800FF; }\n")
@@ -125,7 +158,7 @@ FString UMetaHumanAssetReport::GenerateHtmlReport() const
 		<< TEXT("</style>\n")
 		<< TEXT("</head>\n")
 		<< TEXT("<body>\n")
-		<< TEXT("<h1>Report for ") << Subject << TEXT("</h1>\n")
+		<< TEXT("<h1>Report for ") << SanitizedSubject << TEXT("</h1>\n")
 		<< TEXT("<div>\n");
 	if (Errors.Num())
 	{
