@@ -21,7 +21,7 @@ class UMarqueeSelectInteraction : public UDragToolInteraction
 	GENERATED_BODY()
 
 public:
-	UMarqueeSelectInteraction();
+	UE_API UMarqueeSelectInteraction();
 
 	UE_API virtual void Draw(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) override;
 	
