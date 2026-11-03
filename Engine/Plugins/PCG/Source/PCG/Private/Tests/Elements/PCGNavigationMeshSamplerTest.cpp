@@ -2,7 +2,7 @@
 
 #include "Tests/PCGTestsCommon.h"
 
-#if WITH_EDITOR && WITH_RECAST
+#if WITH_EDITOR && WITH_RECAST && WITH_AUTOMATION_TESTS
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
@@ -916,4 +916,4 @@ bool FPCGNavigationMeshSamplerTest_MainThreadOnlyForGather::RunTest(const FStrin
 	return true;
 }
 
-#endif // WITH_EDITOR && WITH_RECAST
+#endif // WITH_EDITOR && WITH_RECAST && WITH_AUTOMATION_TESTS
