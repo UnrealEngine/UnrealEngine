@@ -15,6 +15,8 @@
 #include "Engine/Blueprint.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
+#include "Internationalization/StringTableCore.h"
+#include "Internationalization/Text.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_MakeArray.h"
 #include "K2Node_MakeStruct.h"
@@ -201,6 +203,14 @@ void UK2Node_FormatText::PinDefaultValueChanged(UEdGraphPin* Pin)
 	const UEdGraphPin* FormatPin = GetFormatPin();
 	if(Pin == FormatPin && FormatPin->LinkedTo.Num() == 0)
 	{
+		// When the Format text references a String Table, make sure that table is fully loaded before we parse the pattern.
+		FName StringTableId;
+		FString StringTableKey;
+		if (FTextInspector::GetTableIdAndKey(FormatPin->DefaultTextValue, StringTableId, StringTableKey) && IStringTableEngineBridge::CanFindOrLoadStringTableAsset())
+		{
+			IStringTableEngineBridge::FullyLoadStringTableAsset(StringTableId);
+		}
+
 		TArray< FString > ArgumentParams;
 		FText::GetFormatPatternParameters(FormatPin->DefaultTextValue, ArgumentParams);
 
