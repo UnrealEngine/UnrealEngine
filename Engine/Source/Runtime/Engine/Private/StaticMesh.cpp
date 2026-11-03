@@ -3759,7 +3759,8 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	TArray<uint8> TempBytes;
 	TempBytes.Reserve(64);
 
-	const bool bHasHiResSource = !Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->IsEmpty();
+	const FMeshDescriptionBulkData* HiResMeshDescriptionBulkData = Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData();
+	const bool bHasHiResSource = HiResMeshDescriptionBulkData && !HiResMeshDescriptionBulkData->IsEmpty();
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
 
 	// Include the Nanite version and settings only when the cached payload depends on it, meaning the target uses the Nanite
@@ -3879,10 +3880,11 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 		}
 		
 		check(SrcModel.RawMeshBulkData->IsEmpty());
-		const bool bMeshDescriptionValid = !SrcModel.GetMeshDescriptionBulkData()->IsEmpty();
+		const FMeshDescriptionBulkData* MeshDescriptionBulkData = SrcModel.GetMeshDescriptionBulkData();
+		const bool bMeshDescriptionValid = MeshDescriptionBulkData && !MeshDescriptionBulkData->IsEmpty();
 		if (bMeshDescriptionValid)
 		{
-			KeySuffix += SrcModel.GetMeshDescriptionBulkData()->GetUnversionedIdString();
+			KeySuffix += MeshDescriptionBulkData->GetUnversionedIdString();
 		}
 		else
 		{
@@ -3929,7 +3931,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	// Add hi-res mesh description into DDC key (only on platforms that build from it)
 	if (bTargetSupportsNanite && bHasHiResSource)
 	{
-		KeySuffix += Mesh->GetHiResSourceModel().GetMeshDescriptionBulkData()->GetUnversionedIdString();
+		KeySuffix += HiResMeshDescriptionBulkData->GetUnversionedIdString();
 	}
 	else
 	{
