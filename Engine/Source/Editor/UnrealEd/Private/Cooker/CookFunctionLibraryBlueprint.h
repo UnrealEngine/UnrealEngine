@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-#include "CookFunctionLibrary.generated.h"
+#include "CookFunctionLibraryBlueprint.generated.h"
 
 UCLASS(transient)
 class UCookFunctionLibrary : public UObject

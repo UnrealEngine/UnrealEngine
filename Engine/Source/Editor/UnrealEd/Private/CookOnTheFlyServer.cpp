@@ -13010,7 +13010,8 @@ void UCookOnTheFlyServer::CalculateGlobalDependenciesHashes()
 	const TArray<const ITargetPlatform*>& Platforms = PlatformManager->GetSessionPlatforms();
 	for (const ITargetPlatform* Platform : Platforms)
 	{
-		UE::Cook::CalculateGlobalDependenciesHash(Platform, *this);
+		UE::Cook::CalculateGlobalDependenciesHash(Platform, RequiredReachability,
+			IsCookFlagSet(ECookInitializationFlags::Unversioned), true /* bEnableLogging */);
 	}
 }
 

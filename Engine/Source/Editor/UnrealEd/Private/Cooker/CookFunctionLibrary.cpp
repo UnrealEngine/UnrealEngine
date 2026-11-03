@@ -5,15 +5,20 @@
 #include "Commandlets/Commandlet.h"
 #include "Cooker/AsyncIODelete.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookFunctionLibraryBlueprint.h"
+#include "Cooker/CookGlobalDependencies.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookSandbox.h"
 #include "Cooker/LooseCookedPackageWriter.h"
 #include "CookOnTheSide/CookLog.h"
+#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Editor/EditorEngine.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "LooseFilesCookArtifactView.h"
+#include "Misc/Paths.h"
+#include "Misc/PathViews.h"
 #include "Serialization/BasePackageWriter.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -23,7 +28,7 @@
 #include "UObject/SavePackage.h"
 #include "UObject/UnrealTypePrivate.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CookFunctionLibrary)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CookFunctionLibraryBlueprint)
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -54,17 +59,23 @@ namespace UE::Private
 		return LoadFromCompactBinary(TestSnapshot.AsObject(), Artifacts);
 	}
 
-	FString GetDepsFilename(const UObject* Object, const FString& DestinationSubfolder)
+	FString GetDepsFilename(const UObject* Object, const FString& TempRoot, const FString& DestinationSubfolder)
 	{
 		return FPaths::ConvertRelativePathToFull(
-			FPaths::ProjectSavedDir() +
-			FString(TEXT("Temp/")) + DestinationSubfolder + Object->GetPackage()->GetName() + TEXT(".cookdeps"));
+			FPaths::Combine(TempRoot, DestinationSubfolder, Object->GetPackage()->GetName() + TEXT(".cookdeps")));
 	}
 }
 
 void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform, const FString& DestinationSubfolder, const FString& CookCommandlineArgs)
 {
-	using namespace UE::Cook;
+	UE::Cook::Internal::CookAsset(Object, ForPlatform, DestinationSubfolder, CookCommandlineArgs);
+}
+
+namespace UE::Cook::Internal
+{
+
+void CookAsset(UObject* Object, const FString& ForPlatform, const FString& DestinationSubfolder, const FString& CookCommandlineArgs)
+{
 	if (Object == nullptr)
 	{
 		UE_LOGF(LogCook, Warning, "CookAsset expected an object to cook, but received nullptr");
@@ -83,10 +94,29 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		Package = Object->GetPackage();
 	}
 
-	if(Package == GetTransientPackage())
+	if (Package == GetTransientPackage())
 	{
 		UE_LOGF(LogCook, Warning, 
 			"CookAsset cannot cook the transient package: %ls", *Object->GetPathName());
+		return;
+	}
+
+	const FString TempRoot = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Temp/")));
+	const FString OutputName = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(TempRoot, DestinationSubfolder, Package->GetName() + TEXT(".uasset")));
+	const FString DepsFilename = UE::Private::GetDepsFilename(Object, TempRoot, DestinationSubfolder + "_" + ForPlatform);
+	if (!FPathViews::IsParentPathOf(TempRoot, OutputName))
+	{
+		UE_LOGF(LogCook, Warning,
+			"Invalid DestinationSubfolder %ls passed to CookAsset. DestinationSubfolder must be a relative path that stays under Saved/Temp.",
+			*DestinationSubfolder);
+		return;
+	}
+	if (!FPathViews::IsParentPathOf(TempRoot, DepsFilename))
+	{
+		UE_LOGF(LogCook, Warning,
+			"Invalid ForPlatform %ls passed to CookAsset. ForPlatform is used in the filepath name and must not have '/..' or '\\..' substrings.",
+			*ForPlatform);
 		return;
 	}
 
@@ -113,32 +143,33 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 	Dependency::Private::CookInitialize();
 
 	bool bUnversioned = false;
-	if(!CookCommandlineArgs.IsEmpty())
+	if (!CookCommandlineArgs.IsEmpty())
 	{
 		TArray<FString> Tokens;
 		TArray<FString> Switches;
 		UCommandlet::ParseCommandLine(*CookCommandlineArgs, Tokens, Switches);
-		if(Tokens.Num() > 0)
+		if (Tokens.Num() > 0)
 		{
 			UE_LOGF(LogCook, Warning, 
-				"CookAsset does not expect tokens - they have been discarded: %ls", 
+				"CookAsset does not expect tokens - they have been discarded: %ls",
 				*FString::Join(Tokens, TEXT(" ")));
 		}
-		if(Switches.Num() > 0)
+		if (Switches.Num() > 0)
 		{
-			bUnversioned = (Switches.RemoveSingle(TEXT("UNVERSIONED")) == 1); 
-			if(Switches.Num() > 0)
+			bUnversioned = (Switches.RemoveSingle(TEXT("UNVERSIONED")) == 1);
+			if (Switches.Num() > 0)
 			{
 				UE_LOGF(LogCook, Warning, 
-					"CookAsset found switches it does not yet support - they have been discarded: %ls", 
+					"CookAsset found switches it does not yet support - they have been discarded: %ls",
 					*FString::Join(Switches, TEXT(" ")));
 			}
 		}
 	}
 
-	const FString OutputName = FPaths::ConvertRelativePathToFull(
-		FPaths::ProjectSavedDir() +
-		FString(TEXT("Temp/")) + DestinationSubfolder + Package->GetName() + TEXT(".uasset"));
+	// FPackageArtifacts::Collect below includes the global dependencies hash in the package's key. Without a
+	// UCookOnTheFlyServer session nothing else calculates it; use the cooker's default RequiredReachability.
+	CalculateGlobalDependenciesHash(TargetPlatform, ERequiredReachability::UsedInGame, bUnversioned,
+		false /* bEnableLogging */);
 
 	// TODO: Create an ICookInfo provider that does not require UCookOnTheFlyServer and pass it in so we can collect
 	// manual BuildDependencies.
@@ -283,7 +314,6 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		}
 
 		// persist cook dependencies along side the loose files we wrote above..
-		const FString DepsFilename = UE::Private::GetDepsFilename(Object, DestinationSubfolder + "_" + ForPlatform);
 		UE::Private::SaveDepsToFile(Deps, DepsFilename);
 
 		UPackage::WaitForAsyncFileWrites();
@@ -298,4 +328,6 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		Package->ClearPackageFlags(PKG_FilterEditorOnly);
 	}
 }
+
+} // namespace UE::Cook::Internal
 

@@ -43,7 +43,6 @@ class ITargetPlatform;
 enum class EPackageWriterResult : uint8;
 enum class ODSCRecompileCommand;
 namespace UE::Cook { class ICookArtifactView; }
-namespace UE::Cook { void CalculateGlobalDependenciesHash(const ITargetPlatform* Platform, const UCookOnTheFlyServer& COTFS); }
 namespace UE::LinkerLoad { enum class EImportBehavior : uint8; }
 namespace UE::PackageStoreWriter { struct FCommitEventArgs; }
 struct FBeginCookContext;
@@ -1866,8 +1865,6 @@ private:
 	friend UE::Cook::FSoftGCHistory;
 	friend UE::Cook::FWorkerRequestsLocal;
 	friend UE::Cook::FWorkerRequestsRemote;
-
-	friend void UE::Cook::CalculateGlobalDependenciesHash(const ITargetPlatform* Platform, const UCookOnTheFlyServer& COTFS);
 };
 
 namespace UE::Cook
