@@ -89,6 +89,8 @@ namespace UE::WebGPU
 	 */
 	void VolatileArenaAllocate(uint64 Size, WGPUBuffer& OutBuffer, uint64& OutOffset);
 	void VolatileArenaWrite(uint64 Offset, const void* Data, uint64 Size);
+	/** Executor: copies one arena range to another in the CPU copy (a rewritten buffer's new range keeps what the lock did not cover) */
+	void VolatileArenaCopy(uint64 SrcOffset, uint64 DstOffset, uint64 Size);
 
 	/** Any thread: whether a buffer of this usage and size is a range of the volatile arena */
 	bool UsesVolatileArena(EBufferUsageFlags Usage, uint32 Size);

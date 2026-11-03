@@ -298,7 +298,10 @@ public:
 	uint64 StatsSize = 0;
 	/** w169: this buffer created Buffer and destroys it when done; false after RHIReplaceResources gave it to another */
 	bool bOwnsHandle = true;
-	/** w167 (vbarena): a range of the volatile arena (Buffer is the arena's, from ArenaOffset); set at creation, render thread */
+	/**
+	 * w167 (vbarena): a range of the volatile arena (Buffer is the arena's, from ArenaOffset). Set at creation and moved by
+	 * RHIReplaceResources (render thread); every write-lock moves ArenaOffset to a fresh range (executor).
+	 */
 	bool bArena = false;
 	uint64 ArenaOffset = 0;   // executor
 	/** Write-locked memory, uploaded on unlock */
