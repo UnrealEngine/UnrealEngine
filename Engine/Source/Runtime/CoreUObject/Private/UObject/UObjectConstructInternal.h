@@ -10,6 +10,8 @@
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectPartials.h"
+#include "UObject/UObjectPrivate.h"
 #include "Modules/ModuleManager.h"
 
 namespace UECodeGen_Private
@@ -134,6 +136,16 @@ void ConstructUClassNoInitHelper(
 	{
 		RegisterNativeFunc();
 	}
+
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	// While delaying compiled-in types, a class can be first reached long after the object system started, by code that
+	// then uses it right away (as a property's class, say). Make every class allocated from then on a registered object
+	// now instead of on the next processing pass.
+	if (UE::CoreUObject::Private::IsDelayingCompiledInTypes() && UObjectInitialized())
+	{
+		UObjectForceRegistration(NewClass);
+	}
+#endif
 }
 
 template<typename UEnumClass, typename EnumParams, typename PostNewFn>
