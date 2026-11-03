@@ -304,7 +304,7 @@ void UE::WebGPU::OnTimestampsSubmitted()
 }
 
 // ----------------------------------------------------------------------------------------------------------------------
-// The large-game web port R2: occlusion queries (WebGPUQueries.h)
+// Occlusion queries (WebGPUQueries.h)
 
 namespace
 {
@@ -320,6 +320,7 @@ namespace
 		TArray<FSlot> Slots;            // by query index
 		bool bBusy = false;             // recording, or its map is pending
 		std::atomic<bool> bMapped{false};
+		double SubmitSeconds = 0.0;     // when its readback was asked for (the stats line)
 	};
 
 	struct FOcclusion
@@ -341,7 +342,18 @@ namespace
 	/** UE59 R5 (review R2 gpu-3 #8): the generation check and the result store happen together, and a re-begin on the
 	 *  render thread cannot fall between them (native Dawn calls the map callback on its own thread) */
 	FCriticalSection GOcclusionResultLock;
-	std::atomic<uint64> GOcclusionNotReady{0}, GOcclusionRead{0};
+
+	/** The WEBGPU_OCCLUSION line's counters (-WebGPUStats=N); atomic, since native Dawn maps on its own thread */
+	enum class EOcclusionStat : uint8
+	{
+		Begun, Measured, NoPass, NoSet, Nested, Full,   // the executor's begins, and why a begin was not measured
+		Resolved, ResolvedZero, Stale, MapFailed,       // readbacks: results stored, of which zero samples; superseded; failed
+		Read, ReadZero, NotReady,                       // the renderer's reads
+		Maps, MapMicros,                                // readbacks and their submit-to-callback time
+		Num
+	};
+	std::atomic<uint64> GOcclusionStats[uint8(EOcclusionStat::Num)];
+	void AddOcclusionStat(EOcclusionStat Stat, uint64 Value = 1) { GOcclusionStats[uint8(Stat)].fetch_add(Value, std::memory_order_relaxed); }
 
 	/** Executor: a set whose readback finished drops its query references here, not in the map callback */
 	void RecycleOcclusionSet(FOcclusionSet& Set)
@@ -353,19 +365,11 @@ namespace
 	}
 }
 
-bool UE::WebGPU::OcclusionQueriesEnabled()
-{
-	// Opt-in (-WebGPUOcclusion) until the D3D12 device removal seen with it on one desktop GPU is understood;
-	// Wasm also sets r.AllowOcclusionQueries=False, and a large game's mobile profiles use occlusion feedback instead
-	static const bool bEnabled = FParse::Param(FCommandLine::Get(), TEXT("WebGPUOcclusion"));
-	return bEnabled;
-}
-
 WGPUQuerySet UE::WebGPU::NextPassOcclusionSet()
 {
 	FOcclusion& O = OcclusionState();
 	O.bPassHasSet = false;
-	if (!OcclusionQueriesEnabled() || !GOcclusionUsed.load(std::memory_order_relaxed))
+	if (!GOcclusionUsed.load(std::memory_order_relaxed))
 	{
 		return nullptr;
 	}
@@ -453,10 +457,12 @@ void UE::WebGPU::BeginOcclusionQuery(FWebGPURenderQuery* Query, uint32 Generatio
 	FOcclusion& O = OcclusionState();
 	FExecState& S = Exec();
 	++O.Queries;
+	AddOcclusionStat(EOcclusionStat::Begun);
 	FOcclusionSet* Set = O.bPassHasSet && O.Current >= 0 ? &O.Sets[O.Current] : nullptr;
 	if (!S.Pass || !Set || O.Open || uint32(Set->Slots.Num()) >= MaxOcclusionQueries)
 	{
 		++O.Unslotted;
+		AddOcclusionStat(!S.Pass ? EOcclusionStat::NoPass : !Set ? EOcclusionStat::NoSet : O.Open ? EOcclusionStat::Nested : EOcclusionStat::Full);
 		FScopeLock Scope(&GOcclusionResultLock);
 		if (Query->Generation.load() == Generation)
 		{
@@ -468,6 +474,7 @@ void UE::WebGPU::BeginOcclusionQuery(FWebGPURenderQuery* Query, uint32 Generatio
 	const uint32 Index = uint32(Set->Slots.Num());
 	Set->Slots.Add({ Query, Generation });
 	O.Open = Query;
+	AddOcclusionStat(EOcclusionStat::Measured);
 	wgpuRenderPassEncoderBeginOcclusionQuery(S.Pass, Index);
 }
 
@@ -524,6 +531,12 @@ void UE::WebGPU::OnOcclusionSubmitted()
 		const int32 Count = Set.Slots.Num();
 		const uint64* Samples = Status == WGPUMapAsyncStatus_Success
 			? static_cast<const uint64*>(wgpuBufferGetConstMappedRange(Set.Read, 0, size_t(Count) * sizeof(uint64))) : nullptr;
+		AddOcclusionStat(EOcclusionStat::Maps);
+		AddOcclusionStat(EOcclusionStat::MapMicros, uint64(FMath::Max(0.0, FPlatformTime::Seconds() - Set.SubmitSeconds) * 1.0e6));
+		if (!Samples)
+		{
+			AddOcclusionStat(EOcclusionStat::MapFailed);
+		}
 		FScopeLock Scope(&GOcclusionResultLock);
 		for (int32 Slot = 0; Slot < Count; ++Slot)
 		{
@@ -532,6 +545,12 @@ void UE::WebGPU::OnOcclusionSubmitted()
 			{
 				Query->Result.store(Samples ? Samples[Slot] : 1);
 				Query->bReady.store(true);
+				AddOcclusionStat(EOcclusionStat::Resolved);
+				AddOcclusionStat(EOcclusionStat::ResolvedZero, Samples && Samples[Slot] == 0 ? 1 : 0);
+			}
+			else
+			{
+				AddOcclusionStat(EOcclusionStat::Stale);
 			}
 		}
 		if (Status == WGPUMapAsyncStatus_Success)
@@ -541,13 +560,14 @@ void UE::WebGPU::OnOcclusionSubmitted()
 		Set.bMapped.store(true);   // the executor recycles it (its references are released there)
 		GWebGPUExecutor.EndAsync();
 	};
+	Set.SubmitSeconds = FPlatformTime::Seconds();
 	wgpuBufferMapAsync(Set.Read, WGPUMapMode_Read, 0, size_t(Set.Slots.Num()) * sizeof(uint64), Callback);
 }
 
 void FWebGPUCommandContext::RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery)
 {
 	FWebGPURenderQuery* Query = static_cast<FWebGPURenderQuery*>(RenderQuery);
-	if (Query->Type != RQT_Occlusion || !OcclusionQueriesEnabled())
+	if (Query->Type != RQT_Occlusion)
 	{
 		return;
 	}
@@ -568,7 +588,7 @@ void FWebGPUCommandContext::RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery)
 void FWebGPUCommandContext::RHIEndRenderQuery(FRHIRenderQuery* RenderQuery)
 {
 	FWebGPURenderQuery* Query = static_cast<FWebGPURenderQuery*>(RenderQuery);
-	if (Query->Type != RQT_Occlusion || !OcclusionQueriesEnabled())
+	if (Query->Type != RQT_Occlusion)
 	{
 		return;
 	}
@@ -599,15 +619,38 @@ bool FWebGPUDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* RenderQueryRHI,
 		OutResult = uint64(FPlatformTime::Cycles64());
 		return true;
 	}
-	// The large-game web port R2: never blocks, even with bWait (the browser main thread is the executor; the renderer asks for results a
-	// buffered frame or more after their begin, so most are back): not back yet is "no result", read as visible
+	// Never blocks, even with bWait (the browser main thread is the executor; the renderer asks for results its buffered frames
+	// after their begin, 8 on this platform, so most are back): not back yet is "no result", read as visible
 	if (!Query->bReady.load())
 	{
-		GOcclusionNotReady.fetch_add(1, std::memory_order_relaxed);
+		AddOcclusionStat(EOcclusionStat::NotReady);
 		OutResult = 1;
 		return false;
 	}
-	GOcclusionRead.fetch_add(1, std::memory_order_relaxed);
 	OutResult = Query->Result.load();
+	AddOcclusionStat(EOcclusionStat::Read);
+	AddOcclusionStat(EOcclusionStat::ReadZero, OutResult == 0 ? 1 : 0);
 	return true;
+}
+
+void UE::WebGPU::ReportOcclusion(uint32 Frame, uint32 Frames)
+{
+	uint64 V[uint8(EOcclusionStat::Num)];
+	for (int32 Index = 0; Index < int32(EOcclusionStat::Num); ++Index)
+	{
+		V[Index] = GOcclusionStats[Index].exchange(0, std::memory_order_relaxed);
+	}
+	if (Frames == 0 || !GOcclusionUsed.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+	auto PerFrame = [&](EOcclusionStat Stat) { return double(V[uint8(Stat)]) / Frames; };
+	const uint64 Maps = V[uint8(EOcclusionStat::Maps)];
+	UE_LOGF(LogWebGPU, Display,
+		"WEBGPU_OCCLUSION frame=%u frames=%u begun=%.1f measured=%.1f no_pass=%.1f no_set=%.1f nested=%.1f full=%.1f"
+		" resolved=%.1f resolved_zero=%.1f stale=%.1f map_failed=%.1f read=%.1f read_zero=%.1f not_ready=%.1f maps=%.1f map_mean_ms=%.2f",
+		Frame, Frames, PerFrame(EOcclusionStat::Begun), PerFrame(EOcclusionStat::Measured), PerFrame(EOcclusionStat::NoPass), PerFrame(EOcclusionStat::NoSet),
+		PerFrame(EOcclusionStat::Nested), PerFrame(EOcclusionStat::Full), PerFrame(EOcclusionStat::Resolved), PerFrame(EOcclusionStat::ResolvedZero),
+		PerFrame(EOcclusionStat::Stale), PerFrame(EOcclusionStat::MapFailed), PerFrame(EOcclusionStat::Read), PerFrame(EOcclusionStat::ReadZero),
+		PerFrame(EOcclusionStat::NotReady), PerFrame(EOcclusionStat::Maps), Maps ? double(V[uint8(EOcclusionStat::MapMicros)]) / 1000.0 / Maps : 0.0);
 }

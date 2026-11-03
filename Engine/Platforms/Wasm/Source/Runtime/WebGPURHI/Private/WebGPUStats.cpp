@@ -2,6 +2,7 @@
 // w167 (Docs/Plans/browser-lanes.md A2): draw submission counters (WebGPUStats.h).
 
 #include "WebGPUStats.h"
+#include "WebGPUQueries.h"
 #include "Misc/CommandLine.h"
 
 namespace UE::WebGPU
@@ -219,6 +220,7 @@ namespace UE::WebGPU
 		}
 		LastReportFrame = Frame;
 		ReportUploads(Frame, Frames);
+		ReportOcclusion(Frame, Frames);
 		uint64 V[uint8(EStat::Num)];
 		for (int32 Index = 0; Index < int32(EStat::Num); ++Index)
 		{
