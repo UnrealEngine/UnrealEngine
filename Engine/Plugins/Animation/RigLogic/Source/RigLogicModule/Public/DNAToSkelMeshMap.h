@@ -62,7 +62,7 @@ public:
 	UE_API void InitVertexMap(IDNAReader* InDNAReader);
 
 
-	int32 GetUEBoneIndex(int32 InRLJointIndex)
+	int32 GetUEBoneIndex(int32 InRLJointIndex) const
 	{
 		return RLJointToUEBoneIndices[InRLJointIndex];
 	}
