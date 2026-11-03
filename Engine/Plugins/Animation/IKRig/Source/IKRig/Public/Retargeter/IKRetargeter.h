@@ -535,11 +535,8 @@ private:
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Toggled 'phases' is now done by enable/disabling ops. Warping now in Stride Warp Op."))
 	TObjectPtr<UIKRetargetGlobalSettings> GlobalSettings_DEPRECATED;
 	// the stack of UObject-based ops
-
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The pre 5.6 stack of UObject based solvers. Use RetargetOps instead."))
 	TObjectPtr<URetargetOpStack> OpStack_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	//
 	// END deprecated data from 5.6 refactor
