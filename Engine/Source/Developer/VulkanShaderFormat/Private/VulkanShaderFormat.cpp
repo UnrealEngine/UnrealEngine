@@ -22,8 +22,8 @@ extern void CompileVulkanShader(
 	const FShaderPreprocessOutput& InPreprocessOutput,
 	FShaderCompilerOutput& Output);
 
-static const FGuid UE_SHADER_VULKAN_ES3_1_VER = FGuid("B84F72C8-3ECD-411E-993C-D7C7CEE26F28");
-static const FGuid UE_SHADER_VULKAN_SM5_VER = FGuid("0715D8EE-9907-4A25-93AD-A3902C8E069A");
+static const FGuid UE_SHADER_VULKAN_ES3_1_VER = FGuid("00CA23E5-FD5D-489C-BD16-8C1BCCC2F740");
+static const FGuid UE_SHADER_VULKAN_SM5_VER = FGuid("11B201DB-96EC-45F1-A149-5B9F8694F381");
 static const FGuid UE_SHADER_VULKAN_SM6_VER = FGuid("506C4300-261F-4B9B-97AE-3921B3CFFF34");
 
 class FShaderFormatVulkan : public UE::ShaderCompilerCommon::FBaseShaderFormat

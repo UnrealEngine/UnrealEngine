@@ -1000,7 +1000,10 @@ static bool BuildShaderOutputFromSpirv(
 			// hence we need to get rid of them.
 			"--adv-interface-variable-scalar-replacement=skip-matrices",
 			// Make sure all declared PS outputs are written, otherwise Adreno hangs the GPU on that shader
-			"--patch-missing-fragment-outputs"
+			"--patch-missing-fragment-outputs",
+			// UE-390097 - fix for SPIRV crash on Mali-G68 (Samsung A54)
+			"--simplify-instructions",
+			"--eliminate-dead-code-aggressive"
 		};
 		if (!CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
