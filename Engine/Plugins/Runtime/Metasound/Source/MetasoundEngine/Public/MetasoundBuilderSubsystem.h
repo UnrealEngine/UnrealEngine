@@ -77,6 +77,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (WorldContext = "Parent", AdvancedDisplay = "2"))
 	UE_API void Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate OnCreateGenerator, bool bLiveUpdatesEnabled = false);
 
+	// Auditions from StartTime seconds in, as UAudioComponent::Play takes it.
+	UE_API void Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate OnCreateGenerator, bool bLiveUpdatesEnabled, float StartTime);
+
 	// Returns whether or not live updates are both globally enabled (via cvar) and are enabled on this builder's last built sound, which may or may not still be playing.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
 	UE_API bool GetLiveUpdatesEnabled() const;

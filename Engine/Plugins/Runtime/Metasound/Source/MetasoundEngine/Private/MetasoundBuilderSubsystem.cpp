@@ -143,6 +143,11 @@ void UMetaSoundPatchBuilder::OnRemovingAssetReference(TScriptInterface<IMetaSoun
 
 void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate CreateGenerator, bool bLiveUpdatesEnabled)
 {
+	Audition(Parent, AudioComponent, CreateGenerator, bLiveUpdatesEnabled, 0.0f);
+}
+
+void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioComponent, FOnCreateAuditionGeneratorHandleDelegate CreateGenerator, bool bLiveUpdatesEnabled, float StartTime)
+{
 	using namespace Metasound;
 	using namespace Metasound::DynamicGraph;
 	using namespace Metasound::Engine;
@@ -178,7 +183,7 @@ void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioCo
 		LiveComponentHandle = AudioComponent->OnAudioFinishedNative.AddUObject(this, &UMetaSoundSourceBuilder::OnLiveComponentFinished);
 	}
 
-	AudioComponent->Play();
+	AudioComponent->Play(StartTime);
 }
 
 void UMetaSoundSourceBuilder::OnLiveComponentFinished(UAudioComponent* AudioComponent)

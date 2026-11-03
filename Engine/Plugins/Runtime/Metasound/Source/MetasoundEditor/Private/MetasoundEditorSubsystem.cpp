@@ -12,9 +12,11 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundAssetKey.h"
+#include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditor.h"
 #include "MetasoundEditorGraph.h"
 #include "MetasoundEditorBuilderListener.h"
 #include "MetasoundEditorGraphBuilder.h"
@@ -342,6 +344,50 @@ UMetasoundGeneratorHandle* UMetaSoundEditorSubsystem::GetPreviewMetaSoundGenerat
 		Handle->EnableRuntimeRenderTiming(true);
 	}
 	return Handle;
+}
+
+void UMetaSoundEditorSubsystem::PreviewMetaSoundInEditor(UMetaSoundSource* MetaSound, double StartTime)
+{
+	using namespace Metasound::Editor;
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("PreviewMetaSoundInEditor");
+	if (!MetaSound)
+	{
+		RaiseError(FunctionName, TEXT("MetaSound must not be None"));
+		return;
+	}
+
+	if (!FMath::IsFinite(StartTime) || StartTime < 0.0 || StartTime > TNumericLimits<float>::Max())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("StartTime must be zero or more, got %g"), StartTime));
+		return;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, MetaSound))
+	{
+		return;
+	}
+
+	// Without the interface the generator ignores StartTime and plays from the start.
+	if (StartTime > 0.0 && !MetaSound->IsInterfaceDeclared(Metasound::Frontend::SourceStartTimeInterface::GetVersion()))
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' doesn't implement the Start Time interface, so it can only play from the start"), *ToDisplayPath(MetaSound)));
+		return;
+	}
+
+	const TSharedPtr<FEditor> Editor = FGraphBuilder::GetEditorForMetasound(*MetaSound);
+	if (!Editor.IsValid())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' has no open MetaSound editor; open one with AssetEditorSubsystem first"), *ToDisplayPath(MetaSound)));
+		return;
+	}
+
+	if (!Editor->Play(static_cast<float>(StartTime)))
+	{
+		const TCHAR* Reason = Editor->HasGraphErrors() ? TEXT("has graph errors; fix them in its editor first") : TEXT("couldn't start playing in its editor");
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' %s"), *ToDisplayPath(MetaSound), Reason));
+	}
 }
 
 UMetaSoundEditorSubsystem& UMetaSoundEditorSubsystem::GetChecked()
