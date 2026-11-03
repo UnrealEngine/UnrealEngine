@@ -149,12 +149,10 @@ class UAbilitySystemGlobals : public UObject
 	virtual void GameplayEffectPostEditChangeProperty(class UGameplayEffect* GE, FPropertyChangedEvent& PropertyChangedEvent) { }
 #endif
 
-#if WITH_EDITORONLY_DATA
 	/** The class to instantiate as the globals object. Defaults to this class but can be overridden */
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->AbilitySystemGlobalsClassName to access this variable in code")
 	UPROPERTY(config)
 	FSoftClassPath AbilitySystemGlobalsClassName;
-#endif // WITH_EDITORONLY_DATA
 
 	void AutomationTestOnly_SetGlobalAttributeDataTable(UDataTable *InTable)
 	{
@@ -235,12 +233,10 @@ class UAbilitySystemGlobals : public UObject
 	UPROPERTY(config)
 	FName ActivateFailNetworkingName;
 
-#if WITH_EDITORONLY_DATA
 	/** How many bits to use for "number of tags" in FMinimalReplicationTagCountMap::NetSerialize.  */
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->MinimalReplicationTagCountBits to access this variable in code")
 	UPROPERTY(config)
 	int32	MinimalReplicationTagCountBits;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Initialize global tags by reading from config using the names and creating tags for use at runtime */
 	UE_API virtual void InitGlobalTags();
@@ -304,7 +300,6 @@ protected:
 	UE_API virtual void ReloadAttributeDefaults();
 	UE_API virtual void AllocAttributeSetInitter();
 
-#if WITH_EDITORONLY_DATA
 	/** Whether the game should allow the usage of gameplay mod evaluation channels or not */
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->bAllowGameplayModEvaluationChannels to access this variable in code")
 	UPROPERTY(config)
@@ -324,17 +319,14 @@ protected:
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->GlobalCurveTableName to access this variable in code")
 	UPROPERTY(config)
 	FSoftObjectPath GlobalCurveTableName;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	TObjectPtr<UCurveTable> GlobalCurveTable;
 
-#if WITH_EDITORONLY_DATA
 	/** Holds information about the valid attributes' min and max values and stacking rules */
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->GlobalAttributeMetaDataTableName to access this variable in code")
 	UPROPERTY(config)
 	FSoftObjectPath GlobalAttributeMetaDataTableName;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	TObjectPtr<UDataTable> GlobalAttributeMetaDataTable;
@@ -344,18 +336,15 @@ protected:
 	UPROPERTY(config)
 	FSoftObjectPath GlobalAttributeSetDefaultsTableName;
 
-#if WITH_EDITORONLY_DATA
 	/** Array of curve table names to use for default values for attribute sets, keyed off of Name/Levels */
 	UE_DEPRECATED(5.5, "Set this variable through the Project Settings and use GetGlobalAttributeSetDefaultsTablePaths() to access this variable in code")
 	UPROPERTY()
 	TArray<FSoftObjectPath> GlobalAttributeSetDefaultsTableNames;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Curve tables containing default values for attribute sets, keyed off of Name/Levels */
 	UPROPERTY()
 	TArray<TObjectPtr<UCurveTable>> GlobalAttributeDefaultsTables;
 
-#if WITH_EDITORONLY_DATA
 	/** Class reference to gameplay cue manager. Use this if you want to just instantiate a class for your gameplay cue manager without having to create an asset. */
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->GlobalGameplayCueManagerClass to access this variable in code")
 	UPROPERTY(config)
@@ -365,26 +354,22 @@ protected:
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->GlobalGameplayCueManagerName to access this variable in code")
 	UPROPERTY(config)
 	FSoftObjectPath GlobalGameplayCueManagerName;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Look in these paths for GameplayCueNotifies. These are your "always loaded" set. */
 	UE_DEPRECATED(5.5, "This will be moved to private. Use GetGameplayCueNotifyPaths, AddGameplayCueNotifyPath, or RemoveGameplayCueNotifyPath")
 	UPROPERTY(config)
 	TArray<FString>	GameplayCueNotifyPaths;
 
-#if WITH_EDITORONLY_DATA
 	/** The class to instantiate as the GameplayTagResponseTable. */
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->GameplayTagResponseTableName to access this variable in code")
 	UPROPERTY(config)
 	FSoftObjectPath GameplayTagResponseTableName;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	TObjectPtr<UGameplayTagReponseTable> GameplayTagResponseTable;
 
 	bool bInitialized = false;
 
-#if WITH_EDITORONLY_DATA
 	/** Set to true if you want clients to try to predict gameplay effects done to targets. If false it will only predict self effects */
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->PredictTargetGameplayEffects to access this variable in code")
 	UPROPERTY(config)
@@ -397,7 +382,6 @@ protected:
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->ReplicateActivationOwnedTags to access this variable in code")
 	UPROPERTY(config)
 	bool ReplicateActivationOwnedTags;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Manager for all gameplay cues */
 	UPROPERTY()

@@ -242,7 +242,6 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Node)
 	TObjectPtr<UPCGSettingsInterface> SettingsInterface;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (PCGNoHash))
 	TArray<TObjectPtr<UPCGNode>> OutboundNodes_DEPRECATED;
 
@@ -251,7 +250,6 @@ protected:
 
 	UPROPERTY(TextExportTransient, meta = (PCGNoHash))
 	TArray<TObjectPtr<UPCGEdge>> OutboundEdges_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Node)
 	TArray<TObjectPtr<UPCGPin>> InputPins;

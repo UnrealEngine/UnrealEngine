@@ -107,7 +107,6 @@ public:
 	UPROPERTY()
 	TArray<FNeuralMorphCurveGroup> CurveGroups;
 
-#if WITH_EDITORONLY_DATA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "This property has been deprecated, please use BoneMaskInfoMap instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated, please use BoneMaskInfoMap instead."))
@@ -117,7 +116,6 @@ public:
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated, please use BoneGroupMaskInfoMap instead."))
 	TMap<FName, FNeuralMorphMaskInfo> BoneGroupMaskInfos_DEPRECATED;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * Information needed to generate a mask for each bone.

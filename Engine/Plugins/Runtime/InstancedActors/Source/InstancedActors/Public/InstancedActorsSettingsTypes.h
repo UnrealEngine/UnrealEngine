@@ -80,10 +80,8 @@ struct FInstancedActorsSettings : public FTableRowBase
 	uint8 bOverride_bDisableAutoDistanceCulling : 1 = false;
 
 	//UE_DEPRECATED(5.4, "Layers Object no longer available.")
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty), Transient)
 	uint8 bOverride_MaxInstanceDistance_DEPRECATED : 1 = false;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta=(InlineEditConditionToggle), Category=InstancedActors)
 	uint8 bOverride_MaxInstanceDistances : 1 = false;
@@ -157,10 +155,8 @@ struct FInstancedActorsSettings : public FTableRowBase
 	static constexpr double DefaultMaxInstanceDistance = 100000.0;
 
 	/** Final draw distance for ISMC instances */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty), Transient)
 	double MaxInstanceDistance_DEPRECATED = 100000.0;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Scale applied on MaxDrawDistance for low quality level, see IA.ViewDistanceQuality */
 	UPROPERTY(EditAnywhere, EditFixedSize, Meta = (EditFixedOrder, EditCondition = "bOverride_MaxInstanceDistances"), Category=InstancedActors)

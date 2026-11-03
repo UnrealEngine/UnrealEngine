@@ -1334,9 +1334,7 @@ void UMaterial::SetInitialValues()
 
 	FloatPrecisionMode = EMaterialFloatPrecisionMode::MFPM_Default;
 
-#if WITH_EDITORONLY_DATA
 	bRootNodeOverridesDefaultDistortion_DEPRECATED = false;
-#endif // WITH_EDITORONLY_DATA
 }
 
 void UMaterial::PreSave(FObjectPreSaveContext ObjectSaveContext)

@@ -676,9 +676,6 @@ protected:
 	UPROPERTY(Transient)
 	float ServerLastClientAdjustmentTime;
 
-	/** Used for throttling "stuck in geometry" logging. */
-	float LastStuckWarningTime;
-
 	/** Accumulated impulse to be added next tick. */
 	UPROPERTY()
 	FVector PendingImpulseToApply;
@@ -695,6 +692,9 @@ protected:
 
 	/** Computes the analog input modifier based on current input vector and/or acceleration. */
 	ENGINE_API virtual float ComputeAnalogInputModifier() const;
+
+	/** Used for throttling "stuck in geometry" logging. */
+	float LastStuckWarningTime;
 
 	/** Used when throttling "stuck in geometry" logging, to output the number of events we skipped if throttling. */
 	uint32 StuckWarningCountSinceNotify;

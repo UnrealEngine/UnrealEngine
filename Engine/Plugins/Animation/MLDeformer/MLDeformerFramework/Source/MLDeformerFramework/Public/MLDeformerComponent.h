@@ -216,6 +216,9 @@ protected:
 	/** The delegate handle used to bind to the reinit model instance delegate handle. */
 	FDelegateHandle ReinitModelInstanceDelegateHandle;
 
+	/** Suppress mesh deformer logging warnings? This is used by the ML Deformer editor, as we don't want to show some warnings when using that. */
+	bool bSuppressMeshDeformerLogWarnings = false;
+
 	/** The deformer asset to use. */
 	UPROPERTY(EditAnywhere, DisplayName = "ML Deformer Asset", Category = "ML Deformer")
 	TObjectPtr<UMLDeformerAsset> DeformerAsset;
@@ -224,9 +227,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "ML Deformer", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float Weight = 1.0f;
 
-	/** Suppress mesh deformer logging warnings? This is used by the ML Deformer editor, as we don't want to show some warnings when using that. */
-	bool bSuppressMeshDeformerLogWarnings = false;
-
 	/**
 	 * The quality level of the deformer. A value of 0 is the highest quality, 1 is a step lower, etc.
 	 * It is up to the models to configure what each quality level means visually.
@@ -234,10 +234,8 @@ protected:
 	 * level 3 will be used in this case, which represents the lowest available quality.
 	 * In morph based models each quality level defines how many morph targets are active at most.
 	 */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	int32 QualityLevel_DEPRECATED = 0;
-#endif // WITH_EDITORONLY_DATA
 
 	/** The deformation model instance. This is used to perform the runtime updates and run the inference. */
 	UPROPERTY(Transient)

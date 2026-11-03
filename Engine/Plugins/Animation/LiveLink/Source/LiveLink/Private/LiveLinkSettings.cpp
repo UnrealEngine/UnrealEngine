@@ -21,10 +21,8 @@ ULiveLinkSettings::ULiveLinkSettings()
 	, MessageBusHeartbeatTimeout(2.0)
 	, MessageBusTimeBeforeRemovingInactiveSource(5.0)
 	, TimeWithoutFrameToBeConsiderAsInvalid(0.5)
-#if WITH_EDITORONLY_DATA
 	, ValidColor(FColor(31, 228, 75))
 	, InvalidColor(FColor(255, 184, 0))
-#endif
 	, TextSizeSource(16)
 	, TextSizeSubject(12)
 {

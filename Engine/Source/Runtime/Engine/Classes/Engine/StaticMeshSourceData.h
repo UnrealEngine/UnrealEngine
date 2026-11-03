@@ -179,10 +179,8 @@ public:
 	UPROPERTY()
 	uint32 CacheMeshDescriptionVerticesCount = MAX_uint32;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float LODDistance_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** 
 	 * ScreenSize to display this LOD.

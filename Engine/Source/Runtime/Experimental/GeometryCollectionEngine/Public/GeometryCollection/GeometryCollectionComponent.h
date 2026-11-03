@@ -964,10 +964,8 @@ public:
 	UPROPERTY(EditAnywhere, NoClear, BlueprintReadOnly, Category = "ChaosPhysics")
 	TArray<TObjectPtr<const AFieldSystemActor>> InitializationFields;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "GeometryCollection now abides the bSimulatePhysics flag from the base class."))
 	bool Simulating_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	ESimulationInitializationState InitializationState;
 
@@ -1084,16 +1082,12 @@ public:
 	float CollisionSampleFraction;
 
 	/** Uniform linear ether drag. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use PhysicalMaterial instead."))
 	float LinearEtherDrag_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Physical Properties */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Physical material now derived from render materials, for instance overrides use PhysicalMaterialOverride."))
 	TObjectPtr<const UChaosPhysicalMaterial> PhysicalMaterial_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChaosPhysics|Initial Velocity")
@@ -1557,8 +1551,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter= SetAbandonedParticleCollisionProfileName, Category = Network)
 	FName AbandonedCollisionProfileName;
 
-	int32 DynamicRepDataVersionProcessed = INDEX_NONE;
-
 	/** Deprecated for CustomRendererType. */
 	UPROPERTY()
 	TObjectPtr<AISMPoolActor> ISMPool_DEPRECATED;
@@ -1588,12 +1580,8 @@ protected:
 	 * gameplay relevant to cut down on required bandwidth to update a collection.
 	 * @see bEnableAbandonAfterLevel
 	 */ 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "GeometryCollection now uses ReplicationAbandonAfterLevel instead of ReplicationAbandonClusterLevel."))
 	int32 ReplicationAbandonClusterLevel_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
-
-	int32 VersionProcessed = INDEX_NONE;
 
 	/** A custom renderer object created from CustomRenderType. */
 	UPROPERTY(SkipSerialization)
@@ -1697,6 +1685,9 @@ protected:
 
 	GEOMETRYCOLLECTIONENGINE_API virtual bool ProcessRepData(float DeltaTime, float SimTime);
 
+	int32 VersionProcessed = INDEX_NONE;
+	int32 DynamicRepDataVersionProcessed = INDEX_NONE;
+
 	// The last time (in milliseconds) the async physics component tick fired.
 	// We track this on the client to be able to turn off the tick for perf reasons
 	// if we spend a lot of ticks sequentially doing nothing.
@@ -1741,6 +1732,7 @@ private:
 
 	Chaos::Filter::FShapeFilterData InitialShapeFilterData;
 	Chaos::Filter::FInstanceData InitialFilterInstanceData;
+	float CurrentCacheTime;
 	FChaosUserData PhysicsUserData;
 
 #if WITH_EDITORONLY_DATA
@@ -1915,10 +1907,8 @@ private:
 
 public:
 	/** Uniform angular ether drag. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use PhysicalMaterial instead."))
 	float AngularEtherDrag_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 private:
 	struct FBrokenAndDecayedStates
@@ -1950,8 +1940,6 @@ private:
 		TBitArray<> HasDecayed;
 		int32 NumDecaying = 0;
 	};
-
-	float CurrentCacheTime;
 
 	FBrokenAndDecayedStates BrokenAndDecayedStates;
 

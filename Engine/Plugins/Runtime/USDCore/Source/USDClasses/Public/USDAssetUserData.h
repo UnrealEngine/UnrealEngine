@@ -57,12 +57,9 @@ public:
 	UPROPERTY()
 	float StageScaleSeconds = 1.0f;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "Use StageStartOffsetSeconds instead.")
 	UPROPERTY()
 	float LayerStartOffsetSeconds = 0.0f;
-#endif // WITH_EDITORONLY_DATA
-
 };
 
 /** Simple wrapper because we're not allowed to have TMap properties with TArray<FString> as values */
@@ -134,12 +131,9 @@ public:
 	UPROPERTY()
 	float StageStartOffsetSeconds = 0.0f;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "Use StageStartOffsetSeconds instead.")
 	UPROPERTY()
 	float LayerStartOffsetSeconds = 0.0f;
-#endif // WITH_EDITORONLY_DATA
-
 };
 
 UCLASS(MinimalAPI, BlueprintType)

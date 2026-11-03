@@ -74,10 +74,8 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MatchAndSet)
 	EPCGMetadataTypes CategoryType = EPCGMetadataTypes::Double;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	EPCGMetadataTypesConstantStructStringMode CategoryStringMode_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Lookup entries (key -> weighted list) */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MatchAndSet)

@@ -140,8 +140,6 @@ private:
 	int32 PushOutIterations_DEPRECATED;
 
 	// No longer used
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bGenerateContactGraph_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 };

@@ -20,10 +20,8 @@ class UParticleModuleVectorFieldScaleOverLife : public UParticleModuleVectorFiel
 	GENERATED_UCLASS_BODY()
 
 	/** Per-particle vector field scale. Evaluated using particle relative time. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<class UDistributionFloat> VectorFieldScaleOverLife_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Per-particle vector field scale. Evaluated using particle relative time. */
 	UPROPERTY(EditAnywhere, Category=VectorField)

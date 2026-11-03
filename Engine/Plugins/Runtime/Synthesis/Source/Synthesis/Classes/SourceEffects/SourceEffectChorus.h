@@ -44,7 +44,6 @@ USTRUCT(BlueprintType)
 struct FSourceEffectChorusSettings
 {
 	GENERATED_USTRUCT_BODY()
-#if WITH_EDITORONLY_DATA
 
 	UPROPERTY(meta = (DeprecatedProperty))
 	float Depth = 0.2f;
@@ -63,7 +62,6 @@ struct FSourceEffectChorusSettings
 
 	UPROPERTY(meta = (DeprecatedProperty))
 	float Spread = 0.0f;
-#endif
 
 	// The depth of the chorus effect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chorus, meta = (DisplayName = "Depth", AudioParamClass = "SoundModulationParameter", ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))

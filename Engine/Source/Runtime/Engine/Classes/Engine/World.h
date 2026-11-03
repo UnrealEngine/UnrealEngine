@@ -888,25 +888,19 @@ class UWorld final : public UObject, public FNetworkNotify
 	TObjectPtr<class UNetDriver>							NetDriver;
 
 	/** Line Batchers. All lines to be drawn in the world. */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Please use GetLineBatcher(UWorld::ELineBatcherType::World")
 	UPROPERTY(Transient)
 	TObjectPtr<class ULineBatchComponent>					LineBatcher_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Persistent Line Batchers. They don't get flushed every frame.  */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Please use GetLineBatcher(UWorld::ELineBatcherType::WorldPersistent")
 	UPROPERTY(Transient)
 	TObjectPtr<class ULineBatchComponent>					PersistentLineBatcher_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Foreground Line Batchers. This can't be Persistent.  */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Please use GetLineBatcher(UWorld::ELineBatcherType::Foreground")
 	UPROPERTY(Transient)
 	TObjectPtr<class ULineBatchComponent>					ForegroundLineBatcher_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Instance of this world's game-specific networking management */
 	UPROPERTY(Transient)

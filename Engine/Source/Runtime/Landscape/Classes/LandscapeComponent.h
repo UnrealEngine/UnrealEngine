@@ -483,11 +483,9 @@ class ULandscapeComponent : public UPrimitiveComponent
 	UPROPERTY(TextExportTransient)
 	TArray<int8> LODIndexToMaterialIndex;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "RetopologizeTool/XYOffset deprecated with the removal of non-edit layer landscapes")
 	UPROPERTY()
 	TObjectPtr<UTexture2D> XYOffsetmapTexture_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** UV offset to component's weightmap data from component local coordinates*/
 	UPROPERTY()

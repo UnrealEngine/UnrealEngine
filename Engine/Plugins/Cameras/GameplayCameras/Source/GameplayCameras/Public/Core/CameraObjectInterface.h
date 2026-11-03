@@ -61,13 +61,11 @@ public:
 
 	// Deprecated
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(ObjectTreeGraphHidden=true))
 	TObjectPtr<UCameraNode> Target_DEPRECATED;
 
 	UPROPERTY()
 	FName TargetPropertyName_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITORONLY_DATA
 

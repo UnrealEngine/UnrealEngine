@@ -58,9 +58,7 @@ UAvoidanceManager::UAvoidanceManager(const FObjectInitializer& ObjectInitializer
 	LockTimeAfterClean = 0.001f;
 	DeltaTimeToPredict = 0.5f;
 	ArtificialRadiusExpansion = 1.5f;
-#if WITH_EDITORONLY_DATA
 	TestHeightDifference_DEPRECATED = 500.0f;
-#endif // WITH_EDITORONLY_DATA
 	bRequestedUpdateTimer = false;
 	bAutoPurgeOutdatedObjects = true;
 	HeightCheckMargin = 10.0f;

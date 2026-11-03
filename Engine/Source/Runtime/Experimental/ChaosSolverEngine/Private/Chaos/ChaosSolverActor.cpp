@@ -192,22 +192,16 @@ void FDataflowRigidSolverProxy::AdvanceSolverDatas(const float DeltaTime)
 
 AChaosSolverActor::AChaosSolverActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-#if WITH_EDITORONLY_DATA
 	, TimeStepMultiplier_DEPRECATED(1.f)
-#endif // WITH_EDITORONLY_DATA
 	, CollisionIterations_DEPRECATED(1)
 	, PushOutIterations_DEPRECATED(3)
-#if WITH_EDITORONLY_DATA
 	, PushOutPairIterations_DEPRECATED(2)
-#endif // WITH_EDITORONLY_DATA
 	, ClusterConnectionFactor_DEPRECATED(1.0)
 	, ClusterUnionConnectionType_DEPRECATED(EClusterConnectionTypeEnum::Chaos_DelaunayTriangulation)
 	, DoGenerateCollisionData_DEPRECATED(true)
 	, DoGenerateBreakingData_DEPRECATED(true)
 	, DoGenerateTrailingData_DEPRECATED(true)
-#if WITH_EDITORONLY_DATA
 	, MassScale_DEPRECATED(1.f)
-#endif // WITH_EDITORONLY_DATA
 	, bHasFloor(true)
 	, FloorHeight(0.f)
 	, ChaosDebugSubstepControl()

@@ -177,7 +177,6 @@ struct FLandscapeLayer
 	//~ End UE::Landscape::EditLayers::IEditLayerRendererProvider implementation
 #endif // WITH_EDITOR
 public:
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
 	FGuid Guid_DEPRECATED = FGuid::NewGuid();
 
@@ -195,20 +194,15 @@ public:
 
 	UPROPERTY()
 	float WeightmapAlpha_DEPRECATED = 1.0f;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TEnumAsByte<enum ELandscapeBlendMode> BlendMode_DEPRECATED = ELandscapeBlendMode::LSBM_AdditiveBlend;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	TArray<FLandscapeLayerBrush> Brushes;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TMap<TObjectPtr<ULandscapeLayerInfoObject>, bool> WeightmapLayerAllocationBlend_DEPRECATED; // True -> Substractive, False -> Additive
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(Instanced)
 	TObjectPtr<ULandscapeEditLayerBase> EditLayer;
@@ -665,10 +659,8 @@ private:
 	void MarkAllLandscapeRenderStateDirty();
 	bool RenderMergedTextureInternal(const FTransform& InRenderAreaWorldTransform, const FBox2D& InRenderAreaExtents, const TArray<FName>& InWeightmapLayerNames, UTextureRenderTarget* OutRenderTarget);
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bGrassEnabled_DEPRECATED = true;
-#endif // WITH_EDITORONLY_DATA
 
 public:
 

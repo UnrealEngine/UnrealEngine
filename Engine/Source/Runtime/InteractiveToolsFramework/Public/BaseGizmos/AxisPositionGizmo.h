@@ -100,9 +100,6 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void OnEndHover() override;
 
 
-protected:
-	FVector LastHitPosition;
-
 public:
 
 	// The below properties can be manipulated for more fine-grained control, but typically it is sufficient
@@ -116,11 +113,9 @@ public:
 	UPROPERTY()
 	TScriptInterface<IGizmoFloatParameterSource> ParameterSource;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "UAxisPositionGizmo does not use GizmoViewContext itself (it is used in gizmo components for hit testing).")
 	UPROPERTY()
 	TObjectPtr<UGizmoViewContext> GizmoViewContext;
-#endif // WITH_EDITORONLY_DATA
 
 	/** The HitTarget provides a hit-test against some 3D element (presumably a visual widget) that controls when interaction can start */
 	UPROPERTY()
@@ -208,6 +203,7 @@ public:
 	float ParameterSign = 1.0f;
 
 protected:
+	FVector LastHitPosition;
 	float InitialTargetParameter;
 
 	float InteractionStartAxisOriginParameterOffset = 0;

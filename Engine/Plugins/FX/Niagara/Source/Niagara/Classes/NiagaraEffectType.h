@@ -186,11 +186,9 @@ class UNiagaraEffectType : public UObject
 	UPROPERTY(EditAnywhere, Instanced, Category = "Scalability", meta=(DisplayInSystemScalability, DisplayClassDisplayName, ScalabilityBarDisplayName="Significance"))
 	TObjectPtr<UNiagaraSignificanceHandler> SignificanceHandler;
 
-#if WITH_EDITORONLY_DATA
 	/** Cull settings to use at each detail level. */
 	UPROPERTY()
 	TArray<FNiagaraSystemScalabilitySettings> DetailLevelScalabilitySettings_DEPRECATED;
-#endif
 
 	UPROPERTY(EditAnywhere, Category = "Scalability")
 	FNiagaraSystemScalabilitySettingsArray SystemScalabilitySettings;

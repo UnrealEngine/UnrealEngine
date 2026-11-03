@@ -428,13 +428,8 @@ private:
 
 public:
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.0 - Property is deprecated. Streaming priority has no effect with stream caching enabled."))
 	int32 StreamingPriority;
-#endif // WITH_EDITORONLY_DATA
-
-	/** Resource index to cross reference with buffers */
-	int32 ResourceID;
 
 	/** Determines the max sample rate to use if the platform enables "Resampling For Device" in project settings. 
 	*	For example, if the platform enables Resampling For Device and specifies 32000 for High, then setting High here will
@@ -460,13 +455,11 @@ public:
 private:
 
 	// Deprecated compression type properties
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.0 - Property is deprecated. bSeekableStreaming now means ADPCM codec in SoundAssetCompressionType."))
 	uint8 bSeekableStreaming : 1;
 
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.0 - Property is deprecated. bUseBinkAudio now means Bink codec in SoundAssetCompressionType."))
 	uint8 bUseBinkAudio : 1;
-#endif // WITH_EDITORONLY_DATA
 
 	/** The compression type to use for the sound wave asset. */
 	UPROPERTY(Config, EditAnywhere, Category = "Info|Format", AssetRegistrySearchable)
@@ -847,6 +840,9 @@ public:
 
 	// Returns the compression quality of the sound asset.
 	ENGINE_API int32 GetCompressionQuality() const;
+
+	/** Resource index to cross reference with buffers */
+	int32 ResourceID;
 
 	ENGINE_API int32 GetResourceSize() const;
 

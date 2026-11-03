@@ -824,10 +824,8 @@ public:
 	/** 
 	 * Indicates that the material do not use the material physically based refraction (e.g. IOR from reflectivity F0), but overrides it for artistic purposes.
 	 */
-#if WITH_EDITORONLY_DATA
 	 UPROPERTY()
 	uint8 bRootNodeOverridesDefaultDistortion_DEPRECATED : 1;
-#endif // WITH_EDITORONLY_DATA
 
 	/** 
 	 * Indicates that the material and its instances can be used with clothing
@@ -1101,11 +1099,9 @@ public:
 	UPROPERTY(EditAnywhere, Category=Material)
 	uint8 bUseMaterialAttributes : 1;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Experimental bEnableExecWire is no longer supported.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Experimental bEnableExecWire is no longer supported."))
 	uint8 bEnableExecWire : 1;
-#endif // WITH_EDITORONLY_DATA
 	
 	/** when true, the new material translator is used to translate this material, only used when bEnableNewHLSLGeneratorOverridden is set */
 	UPROPERTY(EditAnywhere, Category = Material, meta=(DisplayName="Enable new material translator", EditCondition = "bEnableNewHLSLGeneratorOverridden"))
@@ -1230,10 +1226,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = PostProcessMaterial, AdvancedDisplay, meta = (EditCondition = "false"))
 	int8 NeuralProfileId = INDEX_NONE;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TEnumAsByte<ERefractionMode> RefractionMode_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Controls how the Refraction input is interpreted and how the refraction offset into scene color is computed for this material. */
 	UPROPERTY(EditAnywhere, Category=Refraction)

@@ -948,17 +948,13 @@ public:
 	double GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGridCleanupRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
 	UE_DEPRECATED(5.8, "Use GetGridSizeMultiplier instead")
 	uint32 GetGridExponential() const { return FMath::RoundToInt(FMath::Log2(FMath::Max(HiGenGridSizeMultiplier, UE_KINDA_SMALL_NUMBER))); }
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use ShouldCook instead")
 	UPROPERTY()
 	bool bIsEditorOnly = false;
-#endif // WITH_EDITORONLY_DATA
 protected:
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use HiGenGridSizeMultiplier instead")
 	UPROPERTY()
 	uint32 HiGenExponential = 0;
-#endif // WITH_EDITORONLY_DATA
 
 };
 

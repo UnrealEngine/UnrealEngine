@@ -147,11 +147,9 @@ class UVertexBrushSculptProperties : public UInteractiveToolPropertySet
 
 public:
 	
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Vertex sculpt now uses an integer for a brush ID to allow custom brush registration")
 	UPROPERTY()
 	EMeshVertexSculptBrushType PrimaryBrushType = EMeshVertexSculptBrushType::Offset;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Primary Brush Mode */
 	UPROPERTY(EditAnywhere, Category = Sculpting, meta = (DisplayName = "Brush"))

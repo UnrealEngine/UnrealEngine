@@ -20,10 +20,8 @@ class UParticleModuleVectorFieldScale : public UParticleModuleVectorFieldBase
 	GENERATED_UCLASS_BODY()
 
 	/** Per-particle vector field scale. Evaluated using emitter time. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<class UDistributionFloat> VectorFieldScale_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Per-particle vector field scale. Evaluated using emitter time. */
 	UPROPERTY(EditAnywhere, Category=VectorField)

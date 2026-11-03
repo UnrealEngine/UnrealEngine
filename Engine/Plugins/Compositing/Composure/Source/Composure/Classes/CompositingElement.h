@@ -107,10 +107,8 @@ public:
 	ESceneCameraLinkType CameraSource = ESceneCameraLinkType::Unused;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TLazyObjectPtr<ACameraActor> TargetCameraActor_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(EditInstanceOnly, Category = "Composure|Input", DisplayName = "Target Camera Actor")
@@ -491,7 +489,7 @@ private:
 	float OutputOpacity = 1.f;
 
 	/** 
-	 * Lists containing passes added programmatically (or through Blueprints) via the AddNewPass() functions. 
+	 * Lists containing passes added programatically (or through Blueprints) via the AddNewPass() functions. 
 	 * These need their own separate lists to: 1) hide from the details panel, and 2) clear on 
 	 * re-construction, so we don't perpetually grow the lists.
 	 */

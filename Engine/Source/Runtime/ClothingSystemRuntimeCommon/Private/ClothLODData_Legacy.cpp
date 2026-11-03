@@ -9,10 +9,8 @@
 FClothParameterMask_Legacy::FClothParameterMask_Legacy()
 	: MaskName(NAME_None)
 	, CurrentTarget(EWeightMapTargetCommon::None)
-#if WITH_EDITORONLY_DATA
 	, MaxValue_DEPRECATED(0.0)
 	, MinValue_DEPRECATED(100.0)
-#endif // WITH_EDITORONLY_DATA
 	, bEnabled(false)
 {}
 

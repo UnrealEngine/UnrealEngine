@@ -242,18 +242,12 @@ struct
 	GENERATED_BODY()
 
 	FLiveLinkInterpolationSettings() 
-#if WITH_EDITORONLY_DATA
 		: bUseInterpolation_DEPRECATED(false)
 		, InterpolationOffset(0.5f) 
-#else
-		: InterpolationOffset(0.5f) 
-#endif // WITH_EDITORONLY_DATA
 	{}
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bUseInterpolation_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** When interpolating: how far back from current time should we read the buffer (in seconds) */
 	UPROPERTY(EditAnywhere, Category = Settings)

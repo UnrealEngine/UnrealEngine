@@ -21,10 +21,8 @@ class UParticleModuleAccelerationDragScaleOverLife : public UParticleModuleAccel
 	GENERATED_UCLASS_BODY()
 
 	/** Per-particle drag scale. Evaluted using particle relative time. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<class UDistributionFloat> DragScale_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Per-particle drag scale. Evaluted using particle relative time. */
 	UPROPERTY(EditAnywhere, Category = Drag)

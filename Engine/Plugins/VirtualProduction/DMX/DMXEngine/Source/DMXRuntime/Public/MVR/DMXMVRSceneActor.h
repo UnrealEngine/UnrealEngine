@@ -156,10 +156,8 @@ private:
 	
 	/** DEPRECATED 5.5, instead use FixtureTypeToActorClasses */
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FDMXMVRSceneGDTFToActorClassPair> GDTFToDefaultActorClasses_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The actor class that is spawned for a specific Fixture Type by default (can be overriden per MVR UUID, see below) */

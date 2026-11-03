@@ -768,11 +768,9 @@ class UMaterialInstance : public UMaterialInterface
 	UPROPERTY()
 	TObjectPtr<class USpecularProfile> SpecularProfileOverride;
 
-#if WITH_EDITORONLY_DATA
 	/** Defines ToonProfile override used by this instance. If not set, it uses the parent ones. */
 	UPROPERTY()
 	TObjectPtr<class UToonProfile> ToonProfileOverride_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * Indicates whether the instance has static permutation resources (which are required when static parameters are present) 
@@ -790,11 +788,9 @@ class UMaterialInstance : public UMaterialInterface
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance)
 	uint8 bOverrideSpecularProfile:1;
 
-#if WITH_EDITORONLY_DATA
 	/** Defines if ToonProfile from this instance is used or it uses the parent one. */
 	UPROPERTY()
 	uint8 bOverrideToonProfile_DEPRECATED:1;
-#endif // WITH_EDITORONLY_DATA
 
 	/** For post process materials, use BlendableLocationOverride. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialInstance)

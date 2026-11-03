@@ -115,10 +115,8 @@ public:
 
 private:
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FInterpCurveVector WaterVelocity_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 };
 
 #undef UE_API

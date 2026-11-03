@@ -278,11 +278,9 @@ public:
 	TObjectPtr<UPCGSchedulingPolicyBase> SchedulingPolicy;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(6.0, "Now stored in the SourceDataContainer")
 	UPROPERTY()
 	FPCGInteractiveToolDataContainer ToolDataContainer;
-#endif // WITH_EDITORONLY_DATA
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 #if WITH_EDITORONLY_DATA
@@ -322,11 +320,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(BlueprintAssignable, meta = (DisplayName = "On PCG Link Cleared"))
 	FOnPCGLinkClearedExternal OnPCGLinkClearedExternal;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "No longer used.")
 	UPROPERTY(NonPIEDuplicateTransient)
 	bool bRuntimeGenerated = false;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Can specify a list of functions from the owner of this component to be called when generation is done, in order.
 	*   Need to take (and only take) a PCGDataCollection as parameter and with "CallInEditor" flag enabled.
@@ -493,11 +489,9 @@ private:
 
 	// NOTE: This should not be made visible or editable because it will change the way the BP actors are
 	// duplicated/setup and might trigger an ensure in the resources.
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Moved to ManagedResourceContainer")
 	UPROPERTY()
 	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResources_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Manual override for the enabling actor componentless generation. */
 	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Advanced", meta = (EditCondition = "GenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime", EditConditionHides))

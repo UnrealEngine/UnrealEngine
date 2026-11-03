@@ -214,7 +214,6 @@ public:
 	// Deprecated properties from before FTargetChainSettings / profile refactor  (July 2022)
 	//
 	
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty))
 	bool CopyPoseUsingFK_DEPRECATED = true;
 	UPROPERTY(meta=(DeprecatedProperty))
@@ -249,7 +248,6 @@ public:
 	float UnplantStiffness_DEPRECATED = 250.0f;
 	UPROPERTY(meta=(DeprecatedProperty))
 	float UnplantCriticalDamping_DEPRECATED = 1.0f;
-#endif // WITH_EDITORONLY_DATA
 	// END deprecated properties 
 };
 
@@ -267,7 +265,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings, meta=(DeprecatedProperty))
 	FTargetRootSettings Settings;
 	// Deprecated properties from before FTargetRootSettings / profile refactor 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty))
 	bool RetargetRootTranslation_DEPRECATED = true;
 	UPROPERTY(meta=(DeprecatedProperty))
@@ -280,7 +277,6 @@ public:
 	FVector StaticOffset_DEPRECATED = FVector::ZeroVector;
 	UPROPERTY(meta=(DeprecatedProperty))
 	FRotator StaticRotationOffset_DEPRECATED = FRotator::ZeroRotator;
-#endif // WITH_EDITORONLY_DATA
 	// END deprecated properties 
 };
 

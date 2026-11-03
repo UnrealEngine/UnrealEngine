@@ -64,10 +64,8 @@ struct UE_DEPRECATED(5.7, "Use of the FNameColumn has been deprecated, please cr
 {
 	GENERATED_BODY()
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (Searchable, DeprecatedProperty))
 	FName Name;
-#endif // WITH_EDITORONLY_DATA
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FNameColumn() = default;

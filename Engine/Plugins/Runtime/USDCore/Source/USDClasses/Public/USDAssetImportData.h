@@ -14,11 +14,9 @@ class UUsdAssetImportData : public UAssetImportData
 	GENERATED_BODY()
 
 public:
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(all, "Use USD AssetUserData instead of AssetImportData for USD-specific info")
 	UPROPERTY()
 	FString PrimPath_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	// Likely a UUSDStageImportOptions, but we don't declare it here
 	// to prevent an unnecessary module dependency on USDStageImporter

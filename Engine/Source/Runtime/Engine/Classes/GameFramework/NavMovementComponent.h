@@ -29,33 +29,29 @@ class UNavMovementComponent : public UMovementComponent, public INavMovementInte
 
 protected:
 	/** Braking distance override used with acceleration driven path following (bUseAccelerationForPaths) */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "FixedPathBrakingDistance is deprecated, please use NavMovementProperties.FixedPathBrakingDistance instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "FixedPathBrakingDistance is deprecated, please use NavMovementProperties.FixedPathBrakingDistance instead."))
 	float FixedPathBrakingDistance_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** If set to true NavAgentProps' radius and height will be updated with Owner's collision capsule size */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "bUpdateNavAgentWithOwnersCollision is deprecated, please use NavMovementProperties.bUpdateNavAgentWithOwnersCollision instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bUpdateNavAgentWithOwnersCollision is deprecated, please use NavMovementProperties.bUpdateNavAgentWithOwnersCollision instead."))
 	uint8 bUpdateNavAgentWithOwnersCollision_DEPRECATED:1;
-#endif // WITH_EDITORONLY_DATA
 
 	/** If set, pathfollowing will control character movement via acceleration values. If false, it will set velocities directly. */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "bUseAccelerationForPaths is deprecated, please use NavMovementProperties.bUseAccelerationForPaths instead.")
 	UPROPERTY(GlobalConfig, meta = (DeprecatedProperty, DeprecationMessage = "bUseAccelerationForPaths is deprecated, please use NavMovementProperties.bUseAccelerationForPaths instead."))
 	uint8 bUseAccelerationForPaths_DEPRECATED : 1;
-#endif // WITH_EDITORONLY_DATA
 
 	/** If set, FixedPathBrakingDistance will be used for path following deceleration */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "bUseFixedBrakingDistanceForPaths is deprecated, please use NavMovementProperties.bUseFixedBrakingDistanceForPaths instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bUseFixedBrakingDistanceForPaths is deprecated, please use NavMovementProperties.bUseFixedBrakingDistanceForPaths instead."))
 	uint8 bUseFixedBrakingDistanceForPaths_DEPRECATED : 1;
-#endif // WITH_EDITORONLY_DATA
 
+	/** If set, StopActiveMovement call will abort current path following request */
+	UE_DEPRECATED(5.5, "bStopMovementAbortPaths is deprecated, please use NavMovementProperties.bStopMovementAbortPaths instead.")
+	uint8 bStopMovementAbortPaths_DEPRECATED:1;
+	
 	UPROPERTY(EditAnywhere, Category = NavMovement)
 	FNavMovementProperties NavMovementProperties;
 
@@ -67,11 +63,6 @@ public:
 	/** Expresses runtime state of character's movement. Put all temporal changes to movement properties here */
 	UPROPERTY()
 	FMovementProperties MovementState;
-
-protected:
-	/** If set, StopActiveMovement call will abort current path following request */
-	UE_DEPRECATED(5.5, "bStopMovementAbortPaths is deprecated, please use NavMovementProperties.bStopMovementAbortPaths instead.")
-	uint8 bStopMovementAbortPaths_DEPRECATED:1;
 
 private:
 	/** object implementing IPathFollowingAgentInterface. Is private to control access to it.

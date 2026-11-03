@@ -57,11 +57,9 @@ struct FImportanceTexture
 	UPROPERTY()
 	TArray<float> ConditionalCDF;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "FColor TextureData has been deprecated, use LinearTextureData")
 	UPROPERTY(Transient, meta = (DeprecatedProperty, DeprecationMessage = "Please use LinearTextureData instead."))
 	TArray<FColor> TextureData_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 	
 	// packed copy of MIP level data for filtered sampling (capped to 1024x1024)
 	// local copy seems better than allocating and copying the same data temporarily for each sample

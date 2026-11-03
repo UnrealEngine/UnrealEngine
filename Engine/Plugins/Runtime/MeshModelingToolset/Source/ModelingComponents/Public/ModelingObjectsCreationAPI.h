@@ -178,10 +178,8 @@ struct FCreateMeshObjectParams
 	bool bEnableNanite = false;
 
 	/** Specify the Nanite proxy triangle percentage for this new mesh object */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Replaced NaniteProxyTrianglePercent with usage of Engine FMeshNaniteSettings"))
 	float NaniteProxyTrianglePercent_DEPRECATED = 100.0f;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Specify the Nanite Settings for this new mesh object, only used if bEnableNanite=true */
 	UPROPERTY(Category = "CreateMeshObjectParams", EditAnywhere)
@@ -422,10 +420,8 @@ struct FCreateActorParams
 	// input data
 	//
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "TemplateActor is being deprecated. Please use TemplateAsset instead."))
 	TObjectPtr<AActor> TemplateActor_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** A template Asset used to determine the type of Actor to spawn. */
 	UPROPERTY(Category = "CreateActorParams", EditAnywhere)

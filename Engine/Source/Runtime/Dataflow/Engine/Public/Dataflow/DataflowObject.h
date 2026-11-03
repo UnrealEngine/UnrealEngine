@@ -146,7 +146,6 @@ public:
 	//~ End IDataflowGraphInterface interface
 
 public:
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "bActive property is deprecated as it is no longer used")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bActive property is deprecated as it is no longer used"))
 	bool bActive = true;
@@ -154,7 +153,6 @@ public:
 	UE_DEPRECATED(5.8, "Targets property is deprecated as it is no longer used")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Targets property is deprecated as it is no longer used"))
 	TArray<TObjectPtr<UObject>> Targets;
-#endif
 
 	UPROPERTY(EditAnywhere, Category = "Render")
 	TObjectPtr<UMaterial> Material = nullptr;

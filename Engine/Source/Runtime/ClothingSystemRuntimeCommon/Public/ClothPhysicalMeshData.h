@@ -136,12 +136,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, Category = SimMesh)
 	int32 NumFixedVerts;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.4, "Use SelfCollisionVertexSet instead.")
 	UPROPERTY()
 	TArray<uint32> SelfCollisionIndices;
-#endif // WITH_EDITORONLY_DATA
-
 #if WITH_EDITORONLY_DATA
 	// Deprecated. Use WeightMaps instead.
 	UPROPERTY()

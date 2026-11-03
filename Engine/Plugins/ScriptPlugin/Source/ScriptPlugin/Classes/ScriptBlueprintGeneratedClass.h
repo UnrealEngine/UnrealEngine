@@ -147,10 +147,8 @@ public:
 	FString SourceCode;
 
 	/** Script-generated properties */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<TObjectPtr<UProperty>> ScriptProperties_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 	TArray<TFieldPath<FProperty>> ScriptProperties;
 
 	virtual void PurgeClass(bool bRecompilingOnLoad) override;

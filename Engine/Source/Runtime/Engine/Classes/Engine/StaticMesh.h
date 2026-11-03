@@ -1315,10 +1315,8 @@ public:
 
 	/** If true, strips unwanted complex collision data aka kDOP tree when cooking for consoles.
 		On the Playstation 3 data of this mesh will be stored in video memory. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint8 bStripComplexCollisionForConsole_DEPRECATED:1;
-#endif // WITH_EDITORONLY_DATA
 
 	/** If true, mesh will have NavCollision property with additional data for navmesh generation and usage.
 	    Set to false for distant meshes (always outside navigation bounds) to save memory on collision data. */
@@ -1416,10 +1414,8 @@ public:
 
 private:
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint8 bIsBuiltAtRuntime_DEPRECATED : 1;
-#endif // WITH_EDITORONLY_DATA
 
 public:
 

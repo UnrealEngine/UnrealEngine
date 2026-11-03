@@ -158,11 +158,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|PartitionActor", meta = (DeprecatedFunction, DeprecationMessage = "Use Get Original Component Base instead."))
 	UE_API UPCGComponent* GetOriginalComponent(const UPCGComponent* LocalComponent) const;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "PCGGuid is deprecated")
 	UPROPERTY()
 	FGuid PCGGuid;
-#endif // WITH_EDITORONLY_DATA
 
 private:
 	/**

@@ -347,11 +347,9 @@ public:
 	 *      MyProject/Plugins/MyCustomTools/Content/<SubFolders>/MyToolIcon.png,
 	 * and the relative path to use here would be <SubFolders>/MyToolIcon.png
 	 */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "Use ToolIconTexture instead.")
 	UPROPERTY(meta = (DisplayName = "Custom Icon Path", DeprecatedProperty, DeprecationMessage="Use ToolIconTexture instead."))
 	FString CustomIconPath;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditDefaultsOnly, Category = "Scriptable Tool Settings", meta = (DisplayName = "Tool Icon"))
 	TObjectPtr<UTexture2D> ToolIconTexture;

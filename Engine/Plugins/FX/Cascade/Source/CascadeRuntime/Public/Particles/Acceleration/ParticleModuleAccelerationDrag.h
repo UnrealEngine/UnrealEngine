@@ -21,10 +21,8 @@ class UParticleModuleAccelerationDrag : public UParticleModuleAccelerationBase
 	GENERATED_UCLASS_BODY()
 
 	/** Per-particle drag coefficient. Evaluted using emitter time. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<class UDistributionFloat> DragCoefficient_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Per-particle drag coefficient. Evaluted using emitter time. */
 	UPROPERTY(EditAnywhere, Category = Drag)

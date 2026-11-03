@@ -31,10 +31,8 @@ public:
 	UGeometryCollectionComponent* GetGeometryCollectionComponent() const { return GeometryCollectionComponent; }
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<UGeometryCollectionDebugDrawComponent> GeometryCollectionDebugDrawComponent_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	UE_DEPRECATED(5.8, "RaycastSingle is now deprecated, use regular Unreal trace system to query geometry collections")

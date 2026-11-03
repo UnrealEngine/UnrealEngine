@@ -46,7 +46,6 @@ protected:
 public:
 	virtual void PostLoad() override;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "FoliageInfos can now be updated without Override foliage")
 	UPROPERTY(EditAnywhere, Category="Meshes", meta=(PinHiddenByDefault, InlineEditConditionToggle, DeprecatedProperty, DeprecationMessage = "FoliageInfos can now be updated without Override foliage", Tooltip="(Deprecated) Override flag for foliage assignments.\n\nDeprecated. FoliageInfos can now be updated without an override toggle. Will be removed in a future release."))
 	bool bOverrideFoliage = true;
@@ -54,7 +53,6 @@ public:
 	UE_DEPRECATED(5.8, "Use FoliageInfos instead")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use FoliageInfos instead"))
 	TArray<TSoftObjectPtr<UObject>> FoliageMeshes;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Category = "Meshes",
 		Meta = (AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh", ShowOnlyInnerProperties, FullyExpand="true", Tooltip=

@@ -42,10 +42,8 @@ class UVirtualTexture2D : public UTexture2D
 	UPROPERTY()
 	FVirtualTextureBuildSettings Settings;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bContinuousUpdate_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	bool bSinglePhysicalSpace;

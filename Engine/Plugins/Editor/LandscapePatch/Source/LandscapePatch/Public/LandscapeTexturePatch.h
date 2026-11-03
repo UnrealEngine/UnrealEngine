@@ -345,11 +345,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = WeightPatch, Instanced, AdvancedDisplay, meta = (DisplayName = "Debug Data"))
 	TObjectPtr<ULandscapeWeightTextureBackedRenderTarget> InternalData = nullptr;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "bUseAlphaChannel is deprecated, use the WeightPatchAlphaSettings.SetAlphaSourceMode() with ELandscapeTexturePatchAlphaSourceMode (use alpha mode None or SourceTextureChannel for legacy behavior).")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WeightPatchAlphaSettings.SetAlphaSourceMode() with ELandscapeTexturePatchAlphaSourceMode (use alpha mode None or SourceTextureChannel for legacy behavior)."))
 	bool bUseAlphaChannel_DEPRECATED = false;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (InlineEditConditionToggle))
 	bool bOverrideWeightAlphaSettings = false;
@@ -902,11 +900,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (DisplayName = "Texture Transform"), meta = (EditConditionHides, EditCondition = "HeightSourceMode != ELandscapeTexturePatchSourceMode::None"))
 	FLandscapeTexturePatchTextureTransform HeightTextureUVTransform;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "bUseAlphaChannel is deprecated, HeightAlphaSettings.SetAlphaSourceMode() with ELandscapeTexturePatchAlphaSourceMode (use None or SourceTextureChannel for legacy behavior).")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use HeightAlphaSettings.SetAlphaSourceMode() with ELandscapeTexturePatchAlphaSourceMode instead (use None or SourceTextureChannel for legacy behavior)"))
 	bool bUseTextureAlphaForHeight_DEPRECATED = false;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (EditConditionHides, EditCondition = "HeightSourceMode != ELandscapeTexturePatchSourceMode::None"))
 	FLandscapeTexturePatchAlphaSettings HeightAlphaSettings;

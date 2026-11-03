@@ -55,10 +55,8 @@ public:
 public:
 
 	/** If true, then relative Sequence Paths are relative to the project root directory. If false, then relative to the Content directory. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool IsPathRelativeToProjectRoot_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Overrides the default frame rate stored in the image files (0/0 = do not override). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Sequence, AdvancedDisplay)

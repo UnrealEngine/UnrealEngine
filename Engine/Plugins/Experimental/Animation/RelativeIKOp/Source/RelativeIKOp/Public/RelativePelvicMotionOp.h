@@ -223,10 +223,8 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	double SmoothMinK = 5.0;
 
 	// Deprecated: now use GetPelvisBone from FIKRetargetProcessor directly
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "TargetPelvicBone was removed and now always uses GetPelvisBone() internally"))
 	FName TargetPelvicBone_DEPRECATED = NAME_None;
-#endif // WITH_EDITORONLY_DATA
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative Pelvis Motion"))

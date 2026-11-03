@@ -33,60 +33,44 @@ public:
 	TArray<FRivermaxAncStream> AncStreams;
 
 	/** If false, use the default source buffer size. If true, a specific resolution will be used. */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Override Resolution is deprecated. Use (Video Stream)->(Override Resolution) instead.")
 	UPROPERTY()
 	bool bOverrideResolution = false;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Incoming stream video resolution */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Resolution is deprecated. Use (Video Stream)->(Resolution) instead.")
 	UPROPERTY()
 	FIntPoint Resolution = {1920, 1080};
-#endif // WITH_EDITORONLY_DATA
 
 	/** Incoming stream video frame rate */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Frame Rate is deprecated. Use (Video Stream)->(Frame Rate) instead.")
 	UPROPERTY()
 	FFrameRate FrameRate = {24,1};
-#endif // WITH_EDITORONLY_DATA
 
 	/** Incoming stream pixel format */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Pixel Format is deprecated. Use (Video Stream)->(Pixel Format) instead.")
 	UPROPERTY()
 	ERivermaxPixelFormat PixelFormat = ERivermaxPixelFormat::RGB_10bit;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Network card interface to use to receive data */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Interface Address is deprecated. Use (Video Stream)->(Interface Address) instead.")
 	UPROPERTY()
 	FString InterfaceAddress = TEXT("*.*.*.*");
-#endif // WITH_EDITORONLY_DATA
 
 	/** IP address where incoming stream is coming from */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Stream Address is deprecated. Use (Video Stream)->(Stream Address) instead.")
 	UPROPERTY()
 	FString StreamAddress = UE::RivermaxCore::DefaultStreamAddress;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Port used by the sender to send its stream */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Port is deprecated. Use (Video Stream)->(Port) instead.")
 	UPROPERTY()
 	int32 Port = 50000;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Whether to use GPUDirect if available */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Use GPU Direct is deprecated. Use (Video Stream)->(GPU Direct) instead.")
 	UPROPERTY()
 	bool bUseGPUDirect = true;
-#endif // WITH_EDITORONLY_DATA
 
 public:
 	//~ Begin IMediaOptions interface

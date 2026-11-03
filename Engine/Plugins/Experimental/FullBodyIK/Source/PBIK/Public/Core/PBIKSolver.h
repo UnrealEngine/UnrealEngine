@@ -191,10 +191,8 @@ struct FPBIKSolverSettings
 	/** DEPRECATED: When true, the solver is reset each tick to start from the current input pose. Default is true.
 	 * If false, incoming animated poses are ignored and the solver starts from the results of the previous solve.
 	 * In very limited circumstances, it can be beneficial to use the pose from the previous frame.*/
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bStartSolveFromInputPose_DEPRECATED = true;
-#endif // WITH_EDITORONLY_DATA
 };
 
 USTRUCT()

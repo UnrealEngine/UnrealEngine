@@ -85,12 +85,9 @@ struct FMapPlayerKeyArgs final
 	FName HardwareDeviceId;
 
 	/** The Key Mapping Profile identifier that this mapping should be set on. If this is empty, then the currently equipped profile will be used. */
-
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Use ProfileIdString instead.")	
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ProfileIdString instead."))
 	FGameplayTag ProfileId;
-#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * The Key Mapping Profile identifier that this mapping should be set on.

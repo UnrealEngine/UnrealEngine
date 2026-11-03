@@ -25,10 +25,8 @@ private:
 	 * FGloballyUniqueHandleBase (uint64 HandleValue). Never read at runtime; the runtime
 	 * value lives on the inherited HandleValue.
 	 */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty))
 	int32 Handle_DEPRECATED = INDEX_NONE;
-#endif // WITH_EDITORONLY_DATA
 };
 
 #undef UE_API

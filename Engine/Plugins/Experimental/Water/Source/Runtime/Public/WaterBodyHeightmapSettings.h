@@ -37,13 +37,9 @@ struct FWaterBodyHeightmapSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TerrainCarvingSettings)
 	FWaterBrushEffects Effects;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	bool bInvertShape_DEPRECATED = false;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	int32 Priority_DEPRECATED = 0;
-#endif // WITH_EDITORONLY_DATA
 };

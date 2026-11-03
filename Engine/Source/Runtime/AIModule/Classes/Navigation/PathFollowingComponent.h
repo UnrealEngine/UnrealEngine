@@ -444,12 +444,9 @@ protected:
 	AIMODULE_API void SetStatus(EPathFollowingStatus::Type InStatus);
 
 	/** deprecated associated movement component */
-
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "MovementComp is deprecated, please use NavMovementComp and the INavMoveInterface instead.")
 	UPROPERTY(transient, meta = (DeprecatedProperty, DeprecationMessage = "MovementComp is deprecated, please use NavMovementInterface and the INavMoveInterface instead."))
 	TObjectPtr<UNavMovementComponent> MovementComp;
-#endif // WITH_EDITORONLY_DATA
 	
 	/** associated movement interface */
 	TWeakInterfacePtr<INavMovementInterface> NavMovementInterface;

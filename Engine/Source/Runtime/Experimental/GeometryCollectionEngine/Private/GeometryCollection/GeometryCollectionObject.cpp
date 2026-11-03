@@ -141,9 +141,7 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 	, RemovalDuration(2.5, 5.0)
 	, bSlowMovingAsSleeping(true)
 	, SlowMovingVelocityThreshold(1)
-#if WITH_EDITORONLY_DATA
 	, EnableRemovePiecesOnFracture_DEPRECATED(false)
-#endif // WITH_EDITORONLY_DATA
 	, DataflowInstance(this)
 	, GeometryCollection(new FGeometryCollection())
 {

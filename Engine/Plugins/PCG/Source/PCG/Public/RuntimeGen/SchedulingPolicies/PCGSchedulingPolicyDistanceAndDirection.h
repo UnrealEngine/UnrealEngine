@@ -66,12 +66,9 @@ public:
 	EPCGSchedulingPolicyNetworkMode NetworkMode = EPCGSchedulingPolicyNetworkMode::All;
 
 public:
-
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "Distance weight no longer in use, use DirectionWeight instead.")
 	UPROPERTY(BlueprintReadWrite, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (DeprecatedProperty), BlueprintGetter = "GetDistanceWeight_DEPRECATED", BlueprintSetter = "SetDistanceWeight_DEPRECATED")
 	float DistanceWeight = 1.0f;
-#endif // WITH_EDITORONLY_DATA
 
 private:
 	UFUNCTION(BlueprintPure, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (DeprecatedFunction, DeprecationMessage = "Use Direction Weight instead."))

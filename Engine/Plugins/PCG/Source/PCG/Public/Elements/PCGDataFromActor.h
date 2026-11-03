@@ -156,11 +156,9 @@ public:
 	bool bTrackActorsOnlyWithinBounds = true;
 #endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "No longer in use, override DisplayModeSettings() instead.")
 	UPROPERTY(Transient, meta = (EditCondition = false, EditConditionHides))
 	bool bDisplayModeSettings = true;
-#endif // WITH_EDITORONLY_DATA
 };
 
 struct FPCGDataFromActorContext : public FPCGLoadObjectsFromPathContext

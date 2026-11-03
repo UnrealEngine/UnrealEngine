@@ -54,10 +54,8 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovi
 	}
 
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FName InjectionSiteName_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	// How the mixer's result reaches the system. Automatic picks the best route the system supports.
 	UPROPERTY(EditAnywhere, Category="Animation")

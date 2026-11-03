@@ -44,10 +44,8 @@ struct FAudioVolumeSubmixSendSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AudioVolumeSubmixSends)
 	EAudioVolumeLocationState ListenerLocationState = EAudioVolumeLocationState::InsideTheVolume;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	EAudioVolumeLocationState SourceLocationState_DEPRECATED = EAudioVolumeLocationState::InsideTheVolume;
-#endif // WITH_EDITORONLY_DATA
 
 	// Submix send array for sounds that are in the ListenerLocationState at the same time as the listener
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AudioVolumeSubmixSends)

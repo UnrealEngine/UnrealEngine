@@ -490,11 +490,7 @@ FGameplayCueNotify_SoundParameterInterfaceInfo::FGameplayCueNotify_SoundParamete
 FGameplayCueNotify_SoundInfo::FGameplayCueNotify_SoundInfo()
 {
 	Sound = nullptr;
-
-#if WITH_EDITORONLY_DATA
 	SoundCue = nullptr;
-#endif // WITH_EDITORONLY_DATA
-
 	LoopingFadeOutDuration = 0.5f;
 	LoopingFadeVolumeLevel = 0.0f;
 	bOverrideSpawnCondition = false;

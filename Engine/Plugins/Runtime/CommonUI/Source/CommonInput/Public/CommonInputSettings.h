@@ -84,10 +84,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Input")
 	FPerPlatformSettings PlatformInput;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(config)
 	TMap<FName, FCommonInputPlatformBaseData> CommonInputPlatformData_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(config, EditAnywhere, Category = "Thrashing Settings")
 	bool bEnableInputMethodThrashingProtection = true;

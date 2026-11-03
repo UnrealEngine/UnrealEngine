@@ -27,7 +27,6 @@ public:
 	static FName GetDrawMorphTargetsPropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerMorphModelVizSettings, bDrawMorphTargets); }
 
 protected:
-#if WITH_EDITORONLY_DATA
 	/**
 	 * The morph target delta threshold. This is a preview of what deltas would be included in the selected morph target
 	 * when using a delta threshold during training that is equal to this value.
@@ -35,7 +34,6 @@ protected:
 	 */
 	UPROPERTY()
 	float MorphTargetDeltaThreshold_DEPRECATED = 0.01f;
-#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * The morph target to visualize. The first one always being the means, so not a sparse target.

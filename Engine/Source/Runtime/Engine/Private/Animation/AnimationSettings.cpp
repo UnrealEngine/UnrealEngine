@@ -14,11 +14,7 @@ UAnimationSettings::UAnimationSettings(const FObjectInitializer& ObjectInitializ
 	, ForceRecompression(false)
 	, bForceBelowThreshold(false)
 	, bFirstRecompressUsingCurrentOrDefault(true)
-
-#if WITH_EDITORONLY_DATA
 	, bRaiseMaxErrorToExisting(false)
-#endif // WITH_EDITORONLY_DATA
-
 	, bEnablePerformanceLog(false)
 	, bTickAnimationOnSkeletalMeshInit(true)
 	, DefaultAttributeBlendMode(ECustomAttributeBlendType::Blend)

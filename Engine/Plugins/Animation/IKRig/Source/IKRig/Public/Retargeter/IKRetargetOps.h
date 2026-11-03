@@ -614,10 +614,8 @@ class URetargetOpStack : public UObject
 	
 public:
 	
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<TObjectPtr<URetargetOpBase>> RetargetOps_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 };
 
 //

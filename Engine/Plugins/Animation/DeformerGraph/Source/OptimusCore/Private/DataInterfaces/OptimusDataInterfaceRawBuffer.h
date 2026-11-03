@@ -77,10 +77,8 @@ public:
 	UPROPERTY()
 	TWeakObjectPtr<UOptimusComponentSourceBinding> ComponentSourceBinding;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FOptimusConstantIdentifier DomainConstantIdentifier_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 	
 protected:
 	virtual bool UseSplitBuffers() const { return true; }

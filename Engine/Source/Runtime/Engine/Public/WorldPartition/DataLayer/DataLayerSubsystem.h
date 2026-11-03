@@ -241,11 +241,9 @@ public:
 	ENGINE_API void SetDataLayerRuntimeStateByLabel(const FName& InDataLayerLabel, EDataLayerRuntimeState InState, bool bInIsRecursive = false);
 
 private:
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.3, "Use UDataLayerManager::DataLayerLoadingPolicyClass instead.")
 	UPROPERTY(Config)
 	TSoftClassPtr<UDataLayerLoadingPolicy> DataLayerLoadingPolicyClass;
-#endif // WITH_EDITORONLY_DATA
 
 	friend class UDataLayerManager;
 };

@@ -94,10 +94,8 @@ public:
 
 	UPROPERTY()
 	FName SubjectName_DEPRECATED;
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FLiveLinkFrameData TemplateToPush_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FLiveLinkRefSkeleton RefSkeleton_DEPRECATED;
 	UPROPERTY()

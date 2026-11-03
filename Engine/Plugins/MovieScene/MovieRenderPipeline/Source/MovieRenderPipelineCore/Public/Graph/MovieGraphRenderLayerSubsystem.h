@@ -229,11 +229,9 @@ private:
 
 public:
 	/** The query must match one of the actors in order to be a match. If these are editor actors, they will be converted to PIE actors automatically. */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "This property is deprecated. Please use ActorsAndComponentsToMatch instead.")
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="This property is deprecated. Please use ActorsAndComponentsToMatch instead."))
 	TArray<TSoftObjectPtr<AActor>> ActorsToMatch;
-#endif // WITH_EDITORONLY_DATA
 
 	/** The query must match one of the actors (or components on an actor) to be a match. If these are editor actors, they will be converted to PIE actors automatically. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="General")

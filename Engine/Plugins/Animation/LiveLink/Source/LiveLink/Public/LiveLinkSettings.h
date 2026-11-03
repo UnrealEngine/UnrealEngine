@@ -150,7 +150,6 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI", DisplayName="Time Without Frame to be Considered as Invalid", meta=(ForceUnits=s))
 	double TimeWithoutFrameToBeConsiderAsInvalid;
 
-#if WITH_EDITORONLY_DATA
 	/** Color for active Subjects receiving data from their Source. */
 	UE_DEPRECATED(5.6, "Not used anymore in favor of using icons.")
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI")
@@ -160,7 +159,6 @@ public:
 	UE_DEPRECATED(5.6, "Not used anymore in favor of using icons.")
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI")
 	FLinearColor InvalidColor;
-#endif
 
 	/** Font size of Source names shown in LiveLink Debug View. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI|Debug")

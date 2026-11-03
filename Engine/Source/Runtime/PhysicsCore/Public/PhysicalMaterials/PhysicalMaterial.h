@@ -167,11 +167,9 @@ class UPhysicalMaterial : public UObject
 	float RaiseMassToPower;
 
 	/** How much to scale the damage threshold by on any destructible we are applied to */
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.3, "This property is not used anywhere, use Geometry Collection damage threshold related features instead")
 	UPROPERTY()
 	float DestructibleDamageThresholdScale_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	TObjectPtr<class UDEPRECATED_PhysicalMaterialPropertyBase> PhysicalMaterialProperty_DEPRECATED;

@@ -13,12 +13,10 @@
 UNavMovementComponent::UNavMovementComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-#if WITH_EDITORONLY_DATA
 	, FixedPathBrakingDistance_DEPRECATED(0.0f)
 	, bUpdateNavAgentWithOwnersCollision_DEPRECATED(true)
 	, bUseAccelerationForPaths_DEPRECATED(false)
 	, bUseFixedBrakingDistanceForPaths_DEPRECATED(false)
-#endif // WITH_EDITORONLY_DATA
 	, bStopMovementAbortPaths_DEPRECATED(true)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {

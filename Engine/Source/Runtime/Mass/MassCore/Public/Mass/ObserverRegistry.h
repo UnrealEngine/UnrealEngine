@@ -93,7 +93,6 @@ protected:
 	friend FMassObserverManager;
 	FObserverClassesMap ElementObserverMaps[static_cast<uint8>(EMassObservedOperation::MAX)];
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.7, "Use ElementObserverMaps instead")
 	UPROPERTY()
 	FMassEntityObserverClassesMap FragmentObservers[static_cast<uint8>(EMassObservedOperation::MAX)];
@@ -101,7 +100,6 @@ protected:
 	UE_DEPRECATED(5.7, "Use ElementObserverMaps instead")
 	UPROPERTY()
 	FMassEntityObserverClassesMap TagObservers[static_cast<uint8>(EMassObservedOperation::MAX)];
-#endif // WITH_EDITORONLY_DATA
 };
 
 #undef UE_API

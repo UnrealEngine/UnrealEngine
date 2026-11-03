@@ -31,10 +31,8 @@ class UGeometryCollectionDebugDrawComponent : public UActorComponent
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Singleton actor, containing the debug draw properties. Automatically populated at play time unless explicitly set. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<AGeometryCollectionDebugDrawActor> GeometryCollectionDebugDrawActor_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	/** Level Set singleton actor, containing the Render properties. Automatically populated at play time unless explicitly set. */

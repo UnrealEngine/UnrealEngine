@@ -75,10 +75,8 @@ protected:
 	UPROPERTY()
 	EPCGMetadataTypes Type = EPCGMetadataTypes::Double;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	EPCGMetadataTypesConstantStructStringMode StringMode_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 };
 
 #undef UE_API

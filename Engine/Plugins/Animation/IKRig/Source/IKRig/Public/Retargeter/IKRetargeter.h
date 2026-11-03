@@ -503,7 +503,6 @@ private:
 	// BEGIN DEPRECATED DATA
 	//
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty))
 	bool bRetargetRoot_DEPRECATED = true;
 	UPROPERTY(meta = (DeprecatedProperty))
@@ -519,7 +518,6 @@ private:
 	TMap<FName, FIKRetargetPose> RetargetPoses;
 	UPROPERTY(meta = (DeprecatedProperty))
 	FName CurrentRetargetPose;
-#endif // WITH_EDITORONLY_DATA
 	//
 	// BEGIN deprecated data from 5.6 refactor
 	//
@@ -537,7 +535,6 @@ private:
 	// the stack of UObject-based ops
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The pre 5.6 stack of UObject based solvers. Use RetargetOps instead."))
 	TObjectPtr<URetargetOpStack> OpStack_DEPRECATED;
-
 	//
 	// END deprecated data from 5.6 refactor
 	//

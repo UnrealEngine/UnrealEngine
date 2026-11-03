@@ -89,16 +89,12 @@ class AGeometryCollectionDebugDrawActor : public AActor
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Warning message to explain that the debug draw properties have no effect until starting playing/simulating. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FGeometryCollectionDebugDrawWarningMessage WarningMessage_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Picking tool used to select a rigid body id. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FGeometryCollectionDebugDrawActorSelectedRigidBody SelectedRigidBody_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	/** Show debug visualization for the rest of the geometry collection related to the current rigid body id selection. */

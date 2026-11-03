@@ -29,10 +29,8 @@ class UParticleModuleAttractorPointGravity : public UParticleModuleAttractorBase
 	float Radius;
 
 	/** The strength of the point source. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<class UDistributionFloat> Strength_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** The strength of the point source. */
 	UPROPERTY(EditAnywhere, noclear, Category=PointGravitySource)

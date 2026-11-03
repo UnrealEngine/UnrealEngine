@@ -87,11 +87,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Transport, AdvancedDisplay)
 	uint32 AutoRepairAttemptLimit = 10;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "UDP Messaging work queues are no longer fixed size.")
 	UPROPERTY(meta=(DeprecatedProperty))
 	uint16 WorkQueueSize = 1024;
-#endif // WITH_EDITORONLY_DATA
 
 	/**
 	 * The maximum packet size to use for message segments (including presumed 20 byte IPv4 + 8 byte UDP headers).

@@ -829,18 +829,14 @@ public:
 	/**
 	* Enable remove pieces on fracture
 	*/
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use remove on break feature instead ( Fracture editor tools )."))
 	bool EnableRemovePiecesOnFracture_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/**
 	* Materials relating to remove on fracture
 	*/
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use remove on break feature instead ( Fracture editor tools )."))
 	TArray<TObjectPtr<UMaterialInterface>> RemoveOnFractureMaterials_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	UE_DEPRECATED(5.5, "Bone Selected Material does not have a material index anymore.")
 	FORCEINLINE const int32 GetBoneSelectedMaterialIndex() const { return BoneSelectedMaterialIndex; }

@@ -888,10 +888,8 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_BloomConvolutionCenterUV : 1;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint8 bOverride_BloomConvolutionPreFilter_DEPRECATED : 1;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_BloomConvolutionPreFilterMin : 1;
@@ -935,10 +933,8 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_AutoExposureMaxBrightness:1;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint8 bOverride_AutoExposureCalibrationConstant_DEPRECATED:1;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_AutoExposureSpeedUp:1;
@@ -1048,13 +1044,11 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_Sharpen:1;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint8 bOverride_GrainIntensity_DEPRECATED:1;
 
 	UPROPERTY()
 	uint8 bOverride_GrainJitter_DEPRECATED:1;
-#endif // WITH_EDITORONLY_DATA
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_FilmGrainIntensity:1;
@@ -1292,16 +1286,12 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_MotionBlurTargetFPS : 1;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(6.0, "MotionBlurPerObjectSize is deprecated and no longer has any effect. There is no replacement.")
 	UPROPERTY()
 	uint8 bOverride_MotionBlurPerObjectSize:1;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint8 bOverride_ScreenPercentage_DEPRECATED:1;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_ReflectionMethod:1;
@@ -1318,11 +1308,9 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_ScreenSpaceReflectionMaxRoughness:1;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Field will be removed")
 	UPROPERTY()
 	uint8 bOverride_ScreenSpaceReflectionRoughnessScale:1;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_UserFlags:1;
@@ -1331,40 +1319,28 @@ struct FPostProcessSettings
 
 	// Ray Tracing
 	
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	uint32 bOverride_ReflectionsType_DEPRECATED : 1;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Field will be removed")
 	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsMaxRoughness : 1;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Field will be removed")
 	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsMaxBounces : 1;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Field will be removed")
 	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsSamplesPerPixel : 1;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Field will be removed")
 	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsShadows : 1;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Field will be removed")
 	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsTranslucency : 1;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint32 bOverride_TranslucencyType : 1;
@@ -1456,23 +1432,17 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_LumenSurfaceCacheResolution : 1;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Field will be removed")
 	UPROPERTY()
 	uint32 bOverride_RayTracingGI : 1;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Field will be removed")
 	UPROPERTY()
 	uint32 bOverride_RayTracingGIMaxBounces : 1;
-#endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Field will be removed")
 	UPROPERTY()
 	uint32 bOverride_RayTracingGISamplesPerPixel : 1;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint32 bOverride_PathTracingMaxBounces : 1;
@@ -1878,10 +1848,8 @@ struct FPostProcessSettings
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Reflections", meta = (editcondition = "bOverride_ReflectionMethod", DisplayName = "Method"))
 	TEnumAsByte<EReflectionMethod::Type> ReflectionMethod;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	EReflectionsType ReflectionsType_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Scales the Reflection quality.  Larger scales reduce noise in reflections, but increase GPU cost. */
 	UPROPERTY(interp, EditAnywhere, BlueprintReadWrite, Category = "Reflections|Lumen Reflections", meta = (ClampMin = ".25", UIMax = "2", editcondition = "bOverride_LumenReflectionQuality", DisplayName = "Quality"))
@@ -2060,10 +2028,8 @@ struct FPostProcessSettings
 	float HistogramLogMax;
 
 	/** Calibration constant for 18% albedo, deprecating this value. */
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float AutoExposureCalibrationConstant_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Local Exposure algorithm */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lens|Local Exposure", meta = (editcondition = "bOverride_LocalExposureMethod", DisplayName = "Method"))
@@ -2214,13 +2180,11 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Lens|Image Effects", meta = (ClampMin = "0.0", ClampMax = "10.0", UIMin = "0.0", UIMax = "2.0", editcondition = "bOverride_Sharpen"))
 	float Sharpen;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float GrainJitter_DEPRECATED;
 
 	UPROPERTY()
 	float GrainIntensity_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** 0..1 Film grain intensity to apply. LinearSceneColor *= lerp(1.0, DecodedFilmGrainTexture, FilmGrainIntensity) */
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Film Grain", meta = (UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_FilmGrainIntensity"))
@@ -2470,11 +2434,9 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering Features|Motion Blur", meta=(ClampMin = "0", ClampMax = "120", editcondition = "bOverride_MotionBlurTargetFPS", DisplayName = "Target FPS"))
 	int32 MotionBlurTargetFPS;
 
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(6.0, "MotionBlurPerObjectSize is deprecated and no longer has any effect. There is no replacement.")
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="MotionBlurPerObjectSize is deprecated and no longer has any effect. There is no replacement."))
 	float MotionBlurPerObjectSize;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	float LPVIntensity_DEPRECATED;
@@ -2614,10 +2576,8 @@ struct FPostProcessSettings
 	UPROPERTY()
 	float LPVDirectionalOcclusionFadeRange_DEPRECATED;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	float ScreenPercentage_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	/** Per-view user flags accessible in materials via TestPostVolumeUserFlag node, allowing per-view overrides of material behavior. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering Features", meta = (editcondition = "bOverride_UserFlags", DisplayName = "User Flags"))
