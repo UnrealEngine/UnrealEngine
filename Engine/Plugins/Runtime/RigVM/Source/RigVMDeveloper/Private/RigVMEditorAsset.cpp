@@ -2715,8 +2715,11 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 						*QuotedLibraryFunctionName,
 						*RigVMPythonUtils::StringToPythonString(LibraryNode->GetNodeDescription())));
 
-					// Skip a color taken from metadata, so the rebuilt node keeps its color type
-					if (LibraryNode->GetNodeColorType() == ERigVMNodeColorType::UserDefined)
+					// Write a user defined color, and a color that differs from the class default a new function starts with, so the rebuilt function shows the stored color.
+					// A node saved before NodeColorType existed loads as FromMetadata whatever its color.
+					const bool bIsUserDefinedColor = LibraryNode->GetNodeColorType() == ERigVMNodeColorType::UserDefined;
+					const bool bDiffersFromNewFunctionColor = LibraryNode->GetNodeColor() != LibraryNode->GetClass()->GetDefaultObject<URigVMLibraryNode>()->GetNodeColor();
+					if (bIsUserDefinedColor || bDiffersFromNewFunctionColor)
 					{
 						InternalCommands.Add(FString::Printf(TEXT("%s.%s(%s, %s)"),
 							RigVMPythonUtils::ScriptVariableNames::LibraryController,
@@ -2751,6 +2754,9 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 							return LibraryPin ? LibraryPin->GetDefaultValue() : InInterfacePin->GetDefaultValue();
 						};
 
+						// Collect the pin order these commands build. AddFunctionToLibrary adds the execute pin of a mutable function first, and AddExposedPin appends each pin.
+						TArray<FString> BuiltPinNames;
+
 						bool bHitFirstExecute = false;
 						bool bRenamedExecute = false;
 						for (auto Pin : EntryNode->GetPins())
@@ -2765,6 +2771,7 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 								if(!bHitFirstExecute)
 								{
 									bHitFirstExecute = true;
+									BuiltPinNames.Insert(Pin->GetName(), 0);
 									if (Pin->GetName() != FRigVMStruct::ExecuteContextName.ToString())
 									{
 										bRenamedExecute = true;
@@ -2787,6 +2794,7 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 									*Pin->GetCPPType(),
 									Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT(""),
 									*RigVMPythonUtils::StringToPythonString(GetArgumentDefaultValue(Pin))));
+							BuiltPinNames.Add(Pin->GetName());
 						}
 
 						bHitFirstExecute = false;
@@ -2802,6 +2810,11 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 								if(!bHitFirstExecute)
 								{
 									bHitFirstExecute = true;
+									const bool bIsExecutePinBuilt = BuiltPinNames.Contains(Pin->GetName());
+									if (!bIsExecutePinBuilt)
+									{
+										BuiltPinNames.Insert(Pin->GetName(), 0);
+									}
 									if (!bRenamedExecute && Pin->GetName() != FRigVMStruct::ExecuteContextName.ToString())
 									{
 										bRenamedExecute = true;
@@ -2824,6 +2837,7 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 									*Pin->GetCPPType(),
 									Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT(""),
 									*RigVMPythonUtils::StringToPythonString(GetArgumentDefaultValue(Pin))));
+							BuiltPinNames.Add(Pin->GetName());
 
 							// When the Return pin is unlinked, its default is the output value, so write it when it differs from the library node's
 							const FString ReturnDefaultValue = Pin->GetDefaultValue();
@@ -2835,6 +2849,31 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 									*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetPinDefaultValue),
 									*Controller->GetSchema()->GetSanitizedPinPath(Pin->GetPinPath()),
 									*RigVMPythonUtils::StringToPythonString(ReturnDefaultValue)));
+							}
+						}
+
+						// Move each pin the built order holds at another index to its stored index, so the rebuilt function keeps the stored pin order.
+						// When a stored pin isn't in the built order, the indices after it can't be known, so stop.
+						const TArray<URigVMPin*>& StoredPins = LibraryNode->GetPins();
+						for (int32 StoredPinIndex = 0; StoredPinIndex < StoredPins.Num(); StoredPinIndex++)
+						{
+							const FString StoredPinName = StoredPins[StoredPinIndex]->GetName();
+							const int32 BuiltPinIndex = BuiltPinNames.IndexOfByKey(StoredPinName);
+							if (BuiltPinIndex == INDEX_NONE)
+							{
+								break;
+							}
+
+							if (BuiltPinIndex != StoredPinIndex)
+							{
+								InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s', %d)"),
+									*ControllerExpression,
+									*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetExposedPinIndex),
+									*StoredPinName,
+									StoredPinIndex));
+
+								BuiltPinNames.RemoveAt(BuiltPinIndex);
+								BuiltPinNames.Insert(StoredPinName, StoredPinIndex);
 							}
 						}
 					}
