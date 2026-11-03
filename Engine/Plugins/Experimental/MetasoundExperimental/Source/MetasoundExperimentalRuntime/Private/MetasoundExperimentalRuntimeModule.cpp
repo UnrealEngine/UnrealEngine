@@ -35,6 +35,7 @@ void FMetasoundExperimentalRuntimeModule::StartupModule()
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableTriggerAccumulatorNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableTriggerAnyNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableTriggerCompareNode::GetNodeUpdateSpecs()));
+	NodeUpdateRegistrations.Append(NodeUpdate::RegisterNodeUpdates(ConfigurableTriggerOnThresholdNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableTriggerOnValueChangeNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableTriggerRouteNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableTriggerSelectNode::GetNodeUpdateSpecs()));

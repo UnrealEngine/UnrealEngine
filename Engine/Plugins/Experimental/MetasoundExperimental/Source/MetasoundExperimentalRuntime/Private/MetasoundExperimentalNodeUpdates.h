@@ -16,6 +16,7 @@ namespace Metasound::Experimental::ConfigurableTriggerNodes
 #include "Containers/Array.h"
 
 namespace Metasound::Experimental::DynamicInterface { struct FNodeUpdateSpec; }
+namespace Metasound::Experimental::NodeUpdate { struct FNodeUpdateSpec; }
 
 // Gathers the node update specs authored beside each replacement node, so StartupModule can register them once
 // the nodes themselves are registered. One entry per node that replaces an older registered class.
@@ -84,6 +85,11 @@ namespace Metasound::Experimental
 	namespace ConfigurableTriggerCompareNode
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
+	namespace ConfigurableTriggerOnThresholdNode
+	{
+		const TArray<NodeUpdate::FNodeUpdateSpec>& GetNodeUpdateSpecs();
 	}
 
 	namespace ConfigurableTriggerOnValueChangeNode

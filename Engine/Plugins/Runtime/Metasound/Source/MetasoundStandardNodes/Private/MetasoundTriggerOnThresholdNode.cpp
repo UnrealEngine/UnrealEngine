@@ -11,6 +11,7 @@
 #include "MetasoundPrimitives.h"
 #include "MetasoundStandardNodesNames.h"
 #include "MetasoundTrigger.h"
+#include "MetasoundTriggerOnThresholdTypes.h"
 #include "MetasoundVertex.h"
 #include "MetasoundStandardNodesCategories.h"
 #include "Templates/Greater.h"
@@ -19,22 +20,6 @@
 
 namespace Metasound
 {
-	enum class EBufferTriggerType
-	{
-		RisingEdge,
-		FallingEdge,
-		AbsThreshold,
-	};
-
-	DECLARE_METASOUND_ENUM(EBufferTriggerType, EBufferTriggerType::RisingEdge, METASOUNDSTANDARDNODES_API,
-	FEnumBufferTriggerType, FEnumBufferTriggerTypeInfo, FBufferTriggerTypeReadRef, FEnumBufferTriggerTypeWriteRef);
-
-	DEFINE_METASOUND_ENUM_BEGIN(EBufferTriggerType, FEnumBufferTriggerType, "BufferTriggerType")
-		DEFINE_METASOUND_ENUM_ENTRY_NOTOOLTIP(EBufferTriggerType::RisingEdge, "RisingEdgeDescription", "Rising Edge"),
-		DEFINE_METASOUND_ENUM_ENTRY_NOTOOLTIP(EBufferTriggerType::FallingEdge, "FallingEdgeDescription", "Falling Edge"),
-		DEFINE_METASOUND_ENUM_ENTRY_NOTOOLTIP(EBufferTriggerType::AbsThreshold, "AbsThresholdDescription", "Abs Threshold")
-	DEFINE_METASOUND_ENUM_END()
-
 	namespace TriggerOnThresholdVertexNames
 	{
 		METASOUND_PARAM(OutPin, "Out", "Output");

@@ -35,6 +35,7 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
+#include "UObject/UnrealType.h"
 
 // Setup the node DSP tests share: the settings every operator is built at, node creation straight from the registry, input
 // binding, and the block calibration the perf tests time against. Split out so the node-agnostic sweep and the per-node
@@ -80,7 +81,11 @@ namespace MetasoundNodeTestsPrivate
 		TMap<FName, FName> VariantSelections;
 		TMap<FName, uint32> SubInterfaceCounts;
 
-		bool IsConfigured() const { return !VariantSelections.IsEmpty() || !SubInterfaceCounts.IsEmpty(); }
+		// Property name to import text, for a custom configuration type.
+		TMap<FName, FString> ConfigurationProperties;
+
+		bool IsDynamicallyConfigured() const { return !VariantSelections.IsEmpty() || !SubInterfaceCounts.IsEmpty(); }
+		bool IsConfigured() const { return IsDynamicallyConfigured() || !ConfigurationProperties.IsEmpty(); }
 	};
 
 	// Set a specific node version so a version bump cannot silently change what is being compared.
@@ -100,6 +105,14 @@ namespace MetasoundNodeTestsPrivate
 	inline FNodeUnderTest WithVariant(FNodeUnderTest InNode, const FName& InVariantName, const FName& InDataTypeName)
 	{
 		InNode.VariantSelections.Add(InVariantName, InDataTypeName);
+
+		return InNode;
+	}
+
+	// Sets one property on a custom configuration type.
+	inline FNodeUnderTest WithConfigurationProperty(FNodeUnderTest InNode, const FName& InPropertyName, const FString& InValue)
+	{
+		InNode.ConfigurationProperties.Add(InPropertyName, InValue);
 
 		return InNode;
 	}
@@ -433,6 +446,39 @@ namespace MetasoundNodeTestsPrivate
 				}
 			}
 
+			// One row per data type and trigger type, since the fuzzer can't drive the Type enum. Audio rows pin Threshold
+			// inside the sine's amplitude.
+			struct FTriggerTypeRow { const TCHAR* Name; int32 Value; };
+			constexpr FTriggerTypeRow TriggerTypeRows[] =
+			{
+				{ TEXT("RisingEdge"), 0 },   // EBufferTriggerType::RisingEdge
+				{ TEXT("FallingEdge"), 1 },  // EBufferTriggerType::FallingEdge
+				{ TEXT("AbsThreshold"), 2 }, // EBufferTriggerType::AbsThreshold
+			};
+
+			constexpr float TriggerOnThresholdAudioThreshold = AudioTest::SignalDefaults::Amplitude / 2.f;
+
+			for (const TCHAR* DataType : { TEXT("Float"), TEXT("Int32"), TEXT("Audio") })
+			{
+				const bool bIsAudio = FCString::Strcmp(DataType, TEXT("Audio")) == 0;
+
+				for (const FTriggerTypeRow& Row : TriggerTypeRows)
+				{
+					FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+					Case.Description = FString::Printf(TEXT("TriggerOnThreshold%s%s"), DataType, Row.Name);
+					Case.OldNode = AtVersion({ "UE", "TriggerOnThreshold", DataType }, 1, 0);
+					Case.NewNode = WithConfigurationProperty(AtHighestVersion({ "UE", "Trigger On Threshold", "" }), TEXT("DataType"), DataType);
+					Case.PinnedInputs.Add({ TEXT("Type"), Metasound::FLiteral{ Row.Value } });
+
+					if (bIsAudio)
+					{
+						Case.Input = EEquivalenceInput::GeneratedSine;
+						Case.AudioInputVertex = TEXT("In");
+						Case.PinnedInputs.Add({ TEXT("Threshold"), Metasound::FLiteral{ TriggerOnThresholdAudioThreshold } });
+					}
+				}
+			}
+
 			return Result;
 		}();
 
@@ -505,7 +551,7 @@ namespace MetasoundNodeTestsPrivate
 		{
 			if (InNode.IsConfigured())
 			{
-				InTest.AddError(FString::Printf(TEXT("%s registers no node configuration, so the variants and sub-interface counts this case names cannot be applied"), *InKey.ToString()));
+				InTest.AddError(FString::Printf(TEXT("%s registers no node configuration, so the configuration this case names cannot be applied"), *InKey.ToString()));
 
 				return ENodeConfigurationResult::Failed;
 			}
@@ -513,9 +559,8 @@ namespace MetasoundNodeTestsPrivate
 			return ENodeConfigurationResult::Unconfigured;
 		}
 
-		// Only a dynamic interface configuration carries selections. A class with a configuration type of its own reshapes
-		// itself and leaves a case nothing to select, so it is configured without anything being written here.
-		if (InNode.IsConfigured())
+		// Only a dynamic interface configuration carries selections.
+		if (InNode.IsDynamicallyConfigured())
 		{
 			FMetaSoundDynamicInterfaceNodeConfiguration* DynamicConfiguration = OutConfiguration.GetMutablePtr<FMetaSoundDynamicInterfaceNodeConfiguration>();
 			if (!DynamicConfiguration)
@@ -527,6 +572,20 @@ namespace MetasoundNodeTestsPrivate
 
 			DynamicConfiguration->VariantSelections = InNode.VariantSelections;
 			DynamicConfiguration->SubInterfaceCounts = InNode.SubInterfaceCounts;
+		}
+
+		const UScriptStruct* ConfigurationStruct = OutConfiguration.GetScriptStruct();
+		for (const TPair<FName, FString>& Property : InNode.ConfigurationProperties)
+		{
+			const FProperty* ConfigurationProperty = ConfigurationStruct->FindPropertyByName(Property.Key);
+			if (!ConfigurationProperty
+				|| !ConfigurationProperty->ImportText_InContainer(*Property.Value, OutConfiguration.GetMutableMemory(), nullptr, PPF_None))
+			{
+				InTest.AddError(FString::Printf(TEXT("%s's configuration %s cannot set property '%s' to '%s'"),
+					*InKey.ToString(), *ConfigurationStruct->GetName(), *Property.Key.ToString(), *Property.Value));
+
+				return ENodeConfigurationResult::Failed;
+			}
 		}
 
 		return ENodeConfigurationResult::Configured;
