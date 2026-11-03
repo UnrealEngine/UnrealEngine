@@ -12,6 +12,10 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
   14.50.35739 from AutoSDK, every path a parameter) with the Tint patches `Build/ThirdPartySource/dawn-tint-000{1,2,3}-*.patch`
   (1-2 are rev b, 3 adds `--allow-non-uniform-subgroups`). Dawn's sources, its fetched dependencies, CMake and Ninja are
   downloads the recipe fetches.
+- Mac Tint recipe: `Source/ThirdParty/Tint/chromium-8059/BuildForUE/Mac/BuildForMac.sh` builds the same Tint (Dawn
+  chromium/8059, Tint targets only, the same patches: `tint` with 1-2, `tint-sm5` with 1-3) for Mac arm64 through UAT's
+  BuildCMakeLib, with clang and `-ffile-prefix-map` in place of `/d1trimfile`, so the binaries hold no machine paths. Set
+  `DEVELOPER_DIR` to the Xcode that builds the engine's Mac libraries; its SDK is passed as the sysroot.
 - UE 5.9 kit rebuild: no machine paths in what the kit puts into a wasm.
   `BuildThirdParty.py` gives every library prefix maps (engine folder to `Engine`, emsdk to `/emsdk`); BLAKE3 is rebuilt with
   NDEBUG (the old archives held an absolute build-machine path to `blake3.c`). `BuildThirdParty.py emdawnwebgpu`
@@ -23,7 +27,7 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
   machines' absolute source paths until that recipe runs.
   Every other tracked archive was checked: no machine paths.
 
-## Files (36: the 27 of the first kit commit, 18,981,350 bytes, plus the two Oodle Network stub archives, the two Oodle Data archives, the two libOpus archives, tint-sm5.exe and the two emdawnwebgpu archives; BLAKE3 and the emdawnwebgpu port file changed in the UE 5.9 kit rebuild)
+## Files (38: the 27 of the first kit commit, 18,981,350 bytes, plus the two Oodle Network stub archives, the two Oodle Data archives, the two libOpus archives, tint-sm5.exe, the two emdawnwebgpu archives and the two Mac Tint executables; BLAKE3 and the emdawnwebgpu port file changed in the UE 5.9 kit rebuild)
 
 | Path (under `Engine/Platforms/Wasm`) | Bytes | sha1 | What | Licence |
 |---|---|---|---|---|
@@ -31,6 +35,8 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
 | `Source/ThirdParty/WebGPU/lib/Win64/webgpu_dawn.lib` | 118,034 | `0033300d26df83fd9f93389c6fc3ae82efd036d2` | import library of webgpu_dawn.dll | BSD-3-Clause (Dawn) |
 | `Source/ThirdParty/WebGPU/lib/Win64/tint.exe` | 7,180,800 | `78c9fedb7b904dc7bc93b2877cc6a505490b26e4` | Tint "rev b" (Dawn chromium/8059 + Tint patches 1-2): SPIR-V to WGSL for ShaderFormatWGSL | BSD-3-Clause (Dawn/Tint) |
 | `Source/ThirdParty/WebGPU/lib/Win64/tint-sm5.exe` | 6,001,152 | `824e3fd125d0b60ac3a19da9e6e410300d625f37` | Tint for the desktop tier (SM5): a build with patch 3 (`--allow-non-uniform-subgroups`) | BSD-3-Clause (Dawn) |
+| `Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint` | 8,829,416 | `26f0d08383bc604222d0c44c9968df4d54c36bc5` | Tint for Mac arm64 (Dawn chromium/8059 + Tint patches 1-2, BuildForMac.sh): SPIR-V to WGSL for ShaderFormatWGSL | BSD-3-Clause (Dawn/Tint) |
+| `Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint-sm5` | 8,829,560 | `40111f719eec5a54d134ceb650b531a1d87df9d2` | Tint for Mac arm64, desktop tier (SM5): the same build with patch 3 (`--allow-non-uniform-subgroups`) | BSD-3-Clause (Dawn/Tint) |
 | `Build/ThirdParty/BLAKE3/wasm32/libBLAKE3.a` | 16,986 | `1366aa6d8e7b586e77e40764f7d03b0cbaa5b910` | BLAKE3 1.3.1 (engine source), BuildThirdParty.py, emscripten 6.0.10 (frozen cache), NDEBUG and prefix maps (no machine paths), wasm32 | CC0-1.0 / Apache-2.0 (engine TPS) |
 | `Build/ThirdParty/BLAKE3/wasm64/libBLAKE3.a` | 17,290 | `863a09c1f3aec85df234276bf0eae3f129b9ab05` | BLAKE3 1.3.1, wasm64 (as above) | CC0-1.0 / Apache-2.0 (engine TPS) |
 | `Build/ThirdParty/emdawnwebgpu/wasm32/libemdawnwebgpu.a` | 75,120 | `96fbe3e7cf3142896dc53a42ef5e5f5c604f27a9` | emdawnwebgpu's webgpu.cpp (Dawn chromium/8059 package) as a kit archive: `BuildThirdParty.py emdawnwebgpu`, the port's -O2 with NDEBUG, shared memory, prefix maps (no machine paths), emscripten 6.0.10 (frozen cache), wasm32; `emdawnwebgpu.port.py` links it instead of compiling the port into the emsdk cache | BSD-3-Clause (Dawn) |

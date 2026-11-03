@@ -163,15 +163,19 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			// The Win64 editor and tools load the Wasm target platform, the shader format and the RHI (native runs on Dawn
-			// through -PlatformRHI=Wasm). P4.4 of the plan; the modules exist once P4/P5 add them.
-			if (Target.Platform == UnrealTargetPlatform.Win64 && !Target.bBuildRequiresCookedData)
+			// Editors and tools on a web host load the Wasm target platform and the shader format; Win64 also loads the RHI
+			// (native runs on Dawn through -PlatformRHI=Wasm), which has no build for the other hosts. P4.4 of the plan.
+			if (WasmEditorModules.IsWebHost(Target.Platform) && !Target.bBuildRequiresCookedData)
 			{
 				if (ModuleName == "Engine" && Target.bBuildDeveloperTools)
 				{
 					foreach (string Name in WasmEditorModules.TargetPlatformModules)
 					{
 						Rules.DynamicallyLoadedModuleNames.Add(Name);
+					}
+					if (Target.Platform == UnrealTargetPlatform.Win64)
+					{
+						Rules.DynamicallyLoadedModuleNames.Add(WasmEditorModules.NativeRHIModule);
 					}
 				}
 				// UE59 W62: the shader format only where TargetPlatform.Build.cs builds the other platforms' formats
@@ -218,13 +222,18 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
-	/// Editor-side modules of the Wasm platform, loaded by Win64 tools (the list grows as P4 and P5 add them)
+	/// Editor-side modules of the Wasm platform, loaded by the tools of every web host (the list grows as P4 and P5 add them)
 	/// </summary>
 	static class WasmEditorModules
 	{
-		// The RHI loads natively on Dawn with -PlatformRHI=Wasm (P4.3); the target platform (P5.7) hints ShaderFormatWGSL
-		public static readonly string[] TargetPlatformModules = { "WebGPURHI", "WasmTargetPlatform", "WasmTargetPlatformSettings", "WasmTargetPlatformControls" };
+		/// The hosts whose editors and tools cook and launch for the web; keep in step with DataDrivenPlatformInfo.ini
+		public static bool IsWebHost(UnrealTargetPlatform Platform) => Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Mac;
+
+		// The target platform (P5.7) hints ShaderFormatWGSL
+		public static readonly string[] TargetPlatformModules = { "WasmTargetPlatform", "WasmTargetPlatformSettings", "WasmTargetPlatformControls" };
 		public static readonly string[] ShaderFormatModules = { "ShaderFormatWGSL" };
+		// The RHI loads natively on Dawn with -PlatformRHI=Wasm (P4.3); Dawn is built for Win64 only
+		public const string NativeRHIModule = "WebGPURHI";
 	}
 
 	class WasmPlatformFactory : UEBuildPlatformFactory
