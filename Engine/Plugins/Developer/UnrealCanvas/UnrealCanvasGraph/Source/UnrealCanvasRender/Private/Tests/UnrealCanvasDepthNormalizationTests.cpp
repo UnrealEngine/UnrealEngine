@@ -187,7 +187,7 @@ bool FUnrealCanvasRenderDepthNormalizationGraphsTest::RunTest(const FString& Par
 	const UMovieGraphDeferredRenderPassNode* WorkingSubgraphRenderer = WorkingSubgraph
 		? FindObject<UMovieGraphDeferredRenderPassNode>(WorkingSubgraph->Get(), *SubgraphRenderer->GetName())
 		: nullptr;
-	if (TestNotNull(TEXT("the subgraph is duplicated with its renderer"), WorkingSubgraphRenderer))
+	if (TestNotNull(TEXT("the subgraph is duplicated with its renderer"), WorkingSubgraphRenderer) && WorkingSubgraphRenderer != nullptr)
 	{
 		TestTrue(TEXT("a depth pass in a subgraph gets the normalization"), IsDepthNormalization(WorkingSubgraphRenderer->AdditionalPostProcessMaterials[0].Operators));
 	}

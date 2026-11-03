@@ -394,7 +394,7 @@ bool FUnrealCanvasNodeMintDuplicateTest::RunTest(const FString& Parameters)
 			break;
 		}
 	}
-	if (!TestNotNull(TEXT("the manifest describes a kind with both fixed and minted pin ids"), Subject))
+	if (!TestNotNull(TEXT("the manifest describes a kind with both fixed and minted pin ids"), Subject) || Subject == nullptr)
 	{
 		return false;
 	}
@@ -521,7 +521,7 @@ bool FUnrealCanvasNodeMintDuplicateTest::RunTest(const FString& Parameters)
 			break;
 		}
 	}
-	if (TestNotNull(TEXT("the manifest describes a canvas port kind"), PortKind))
+	if (TestNotNull(TEXT("the manifest describes a canvas port kind"), PortKind) && PortKind != nullptr)
 	{
 		const UnrealCanvasNodeMint::FMintedNode Port = UnrealCanvasNodeMint::MakeNode(*PortKind, 0, 0);
 		const TSharedRef<FJsonObject> PortPin = MakeShared<FJsonObject>();
@@ -561,7 +561,7 @@ bool FUnrealCanvasNodeMintDuplicateTest::RunTest(const FString& Parameters)
 			break;
 		}
 	}
-	if (TestNotNull(TEXT("the manifest describes a container kind"), Container))
+	if (TestNotNull(TEXT("the manifest describes a container kind"), Container) && Container != nullptr)
 	{
 		const UnrealCanvasNodeMint::FMintedNode Made = UnrealCanvasNodeMint::MakeNode(*Container, 0, 0);
 		TMap<FString, FString> ContainerRemap;
