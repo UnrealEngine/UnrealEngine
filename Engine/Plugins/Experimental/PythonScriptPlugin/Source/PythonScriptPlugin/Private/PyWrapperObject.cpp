@@ -1012,6 +1012,16 @@ PyTypeObject InitializePyWrapperObjectType()
 				return nullptr;
 			}
 
+#if UE59_COMPAT
+			// UE59 (5.9-first, PY-9 / UE-406799): renaming onto an existing object is a fatal error in UObject::Rename;
+			// test first (REN_Test) and raise instead of taking the editor down.
+			if (!NewName.IsNone() && !InSelf->ObjectInstance->Rename(*NewName.ToString(), NewOuter, REN_Test))
+			{
+				PyUtil::SetPythonError(PyExc_ValueError, InSelf, *FString::Printf(TEXT("Cannot rename '%s' to '%s': an object with that name already exists in the outer (or the rename is not allowed)"),
+					*InSelf->ObjectInstance->GetPathName(), *NewName.ToString()));
+				return nullptr;
+			}
+#endif
 			const bool bResult = InSelf->ObjectInstance->Rename(NewName.IsNone() ? nullptr : *NewName.ToString(), NewOuter);
 
 			return PyConversion::Pythonize(bResult);

@@ -911,6 +911,12 @@ private:
 
 	UPROPERTY()
 	bool bSavedCachedData_DEPRECATED;
+
+	/**
+	 * Parent as it was before a property-system edit of Parent (details panel, set_editor_property), captured in PreEditChange.
+	 * Such an edit writes Parent directly, so PostEditChangeProperty restores this and applies the new parent through SetParentInternal.
+	 */
+	TOptional<TObjectPtr<UMaterialInterface>> ParentBeforeEdit;
 #endif // WITH_EDITORONLY_DATA
 
 protected:
@@ -1101,6 +1107,7 @@ public:
 	virtual ENGINE_API void FinishDestroy() override;
 	ENGINE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #if WITH_EDITOR
+	virtual ENGINE_API void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual ENGINE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual ENGINE_API void PostEditUndo() override;
 

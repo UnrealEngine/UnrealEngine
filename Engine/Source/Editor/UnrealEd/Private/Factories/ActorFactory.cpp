@@ -1804,6 +1804,10 @@ void UActorFactory::CreateBrushForVolumeActor( AVolume* NewActor, UBrushBuilder*
 			NewActor->BrushBuilder = DuplicateObject<UBrushBuilder>(BrushBuilder, NewActor);
 		}
 
+		// Newly placed volumes must be available to editor tools that skip hidden actors.
+		NewActor->SetHidden(false);
+		NewActor->bHiddenEdLayer = false;
+
 		BrushBuilder->Build( NewActor->GetWorld(), NewActor );
 
 		FBSPOps::csgPrepMovingBrush( NewActor );

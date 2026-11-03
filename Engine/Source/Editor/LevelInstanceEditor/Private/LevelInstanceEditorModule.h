@@ -53,6 +53,7 @@ public:
 	virtual FString GetReferencerName() const override { return TEXT("LevelInstanceEditorModule"); }
 
 	virtual void UpdateAllPackedLevelActorsForWorldAsset(const TSoftObjectPtr<UWorld>& InWorldAsset, bool bInLoadedOnly = false) override;
+	virtual void ApplyEditorCreationSettings(FNewLevelInstanceParams& InOutCreationParams) const override;
 
 private:
 	virtual void UpdateEditorMode(bool bActivated) override;

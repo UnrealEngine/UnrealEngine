@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
+using EpicGames.Core;
+using UnrealBuildBase;
 using UnrealBuildTool;
 using UnrealBuildTool.Rules;
 
@@ -15,8 +18,8 @@ public class UnrealConsoleTarget : TargetRules
 		// The standalone boot registers a module's reflected types only when the module, or one linking against it, loads
 		// (SetDelayCompiledInTypesOfUnloadedModules). It gets which modules link against which from the lists compiled into
 		// each module (FCompiledInModuleDependencies), and the Python resolver finds the module behind a type in <exe>.uclasses.
-		// UE59_COMPAT: bSupportDelayedCompiledInTypes is FN 59808541's UBT field (gaps' UBT queue) and needs FN 59890145
-		// (CON-10); until both land the standalone target registers every linked module's types at boot, as 5.8 does.
+		// UE59_COMPAT (CON-10): FN 59890145 (CoreUObject delayed types) is not ported, and 5.9's UBT only accepts the field
+		// (CON-2); until CON-10 lands the standalone target registers every linked module's types at boot, as 5.8 does.
 		//bSupportDelayedCompiledInTypes = true;
 
 		if (bBuildAsEditorTarget)
@@ -43,12 +46,9 @@ public class UnrealConsoleTarget : TargetRules
 		// exe lands in Engine/Binaries as usual.
 		if (bBuildAsEditorTarget && Target.ProjectFile != null)
 		{
-			// UE59_COMPAT (CON-4): UEBuildTargetExtensions.MakeExecutableFileName is UE6-only; 5.8's naming rule:
-			// <Name>.exe for the undecorated configuration, else <Name>-<Platform>-<Configuration>.exe
-			string ExeName = (Target.Configuration == UndecoratedConfiguration)
-				? LaunchModuleName
-				: string.Join(DecoratedSeparator, LaunchModuleName, Target.Platform.ToString(), Target.Configuration.ToString());
-			ExeName += (Target.Platform == UnrealTargetPlatform.Win64) ? ".exe" : "";
+			string ExeName = UEBuildTargetExtensions.MakeExecutableFileName(
+				LaunchModuleName, DecoratedSeparator, Target.Platform, Target.Configuration,
+				Target.Architectures, UndecoratedConfiguration);
 			OutputFile = System.IO.Path.Combine(
 				Target.ProjectFile.Directory.FullName, "Binaries", Target.Platform.ToString(), ExeName);
 		}
@@ -66,11 +66,11 @@ public class UnrealConsoleTarget : TargetRules
 		    bBuildAdditionalConsoleApp = false;
 		}	
 
-		DebugInfo = DebugInfoMode.Engine; //!
-		// UE59_COMPAT (CON-4): EnableDebugInfoPlugins and DisablePluginModules are UE6 TargetRules fields; CON-2 (gaps'
-		// UBT queue) adds DisablePluginModules to 5.9, then the lines below return. EnableDebugInfoPlugins: dropped.
-		//EnableDebugInfoPlugins.Add("PerforceSourceControl");
-		//EnableDebugInfoPlugins.Add("PythonScriptPlugin");
+		// UE59_COMPAT (AGENTS.md rule 19, no debug symbols by default): UE6 sets DebugInfoMode.Engine here, which overrides
+		// -NoDebugInfo and the tree's BuildConfiguration.xml; pass -DebugInfo=Engine to UBT for UE6's behaviour.
+		//DebugInfo = DebugInfoMode.Engine; //!
+		EnableDebugInfoPlugins.Add("PerforceSourceControl");
+		EnableDebugInfoPlugins.Add("PythonScriptPlugin");
 
 		bCompileAgainstCoreUObject = true;
 		bCompileAgainstEngine = true; //!
@@ -104,25 +104,16 @@ public class UnrealConsoleTarget : TargetRules
 
 		if (bBuildAsEditorTarget)
 		{
-		    // Project plugins that don't compile in this headless editor build and aren't needed for asset
-		    // inspection. CheatExplorer needs the ImGui plugin (not enabled here).
-		    DisablePlugins.Add("CheatExplorer");
-    
-		    // Per-module disables: Verse automation-test modules that live in plugins whose runtime modules are
-		    // essential, so the whole plugin can't be DisablePlugins'd. QuestFramework and ProgressionCore ship
-		    // the real quest/progression runtime. QuestTests and ProgressionCoreTests implement Verse TEST_Bridge_*
-		    // native-interop functions whose Verse-side glue is only generated when the Verse compiler processes
-		    // their .native.verse files — which doesn't happen in this build — so they link-fail with unresolved
-		    // externals. (EntityFrameworkTests/ComponentTestSuite used to be disabled here too; it now builds
-		    // after guarding its automation tests on WITH_AUTOMATION_TESTS in LandscapeMeshComponentTest.cpp.)
-		    //DisablePluginModules.Add("QuestFramework", new HashSet<string> { "QuestTests" });
-		    //DisablePluginModules.Add("ProgressionCore", new HashSet<string> { "ProgressionCoreTests" });
-
-			// ModelContextProtocolEditorTests is a test-only module (like QuestTests / ProgressionCoreTests
-			// above) not needed for headless asset work. ModelContextProtocolEditor itself is REQUIRED — it owns
+			// ModelContextProtocolEditorTests is a test-only module not needed for headless asset work. ModelContextProtocolEditor itself is REQUIRED — it owns
 			// the ToolsetRegistry->MCP bridge that UnrealConsoleRuntime depends on and loads at -mcp startup —
 			// so it must stay enabled (do NOT add it back here).
-		    //DisablePluginModules.Add("ModelContextProtocol", new HashSet<string> { "ModelContextProtocolEditorTests" });
+		    DisablePluginModules.Add("ModelContextProtocol", new HashSet<string> { "ModelContextProtocolEditorTests" });
+
+			// UE59_COMPAT (CON-9): these GoogleTest suites link gmock_main.lib, whose main() then wins over UnrealConsole's
+			// wmain in the monolithic link: UnrealConsole.exe -help ran 1,372 RigLogic/DNACalib/GeneSplicer tests.
+			DisablePluginModules.Add("RigLogic", new HashSet<string> { "RigLogicLibTest" });
+			DisablePluginModules.Add("DNACalib", new HashSet<string> { "DNACalibLibTest" });
+			DisablePluginModules.Add("GeneSplicer", new HashSet<string> { "GeneSplicerLibTest" });
 		}
 
 		bCompileAgainstApplicationCore = true; //!
@@ -170,5 +161,157 @@ public class UnrealConsoleTarget : TargetRules
 		// needed anyway in UnrealConsole
 		GlobalDefinitions.Add("WITH_EOS_P2P=0");
 
+		// Last, so it can see every plugin disabled above
+		if (bBuildAsEditorTarget && Target.ProjectFile != null)
+		{
+			ApplyProjectSettings(Target);
+		}
+	}
+
+	// A project tunes how this target builds against it in its Engine config:
+	//   [UnrealConsole.Build]
+	//   bEnableGameFeaturePlugins=true                 compile in the plugins under <Project>/Plugins/GameFeatures
+	//   +EnablePlugins=<Plugin>
+	//   +DisablePlugins=<Plugin>                       plugins that don't build headless
+	//   +DisablePluginModules=<Plugin>:<Module>        modules to leave out of a plugin that's otherwise needed
+	//   +IgnorePluginDependency=<Plugin>:<Referenced>  plugin references not to follow
+	private const string ProjectSettingsSection = "UnrealConsole.Build";
+
+	// "<Plugin>:<Referenced>" pairs ShouldIgnorePluginDependency drops
+	private readonly HashSet<string> IgnoredPluginDependencies = new(StringComparer.OrdinalIgnoreCase);
+
+	private void ApplyProjectSettings(TargetInfo Target)
+	{
+		ConfigHierarchy Config = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, Target.ProjectFile.Directory, Target.Platform);
+		if (Config.GetArray(ProjectSettingsSection, "EnablePlugins", out List<string> PluginsToEnable))
+		{
+			EnablePlugins.AddRange(PluginsToEnable);
+		}
+		if (Config.GetArray(ProjectSettingsSection, "DisablePlugins", out List<string> PluginsToDisable))
+		{
+			DisablePlugins.AddRange(PluginsToDisable);
+		}
+		if (Config.GetArray(ProjectSettingsSection, "DisablePluginModules", out List<string> ModulesToDisable))
+		{
+			foreach (string Entry in ModulesToDisable)
+			{
+				string[] Parts = Entry.Split(':', 2, StringSplitOptions.TrimEntries);
+				if (Parts.Length == 2)
+				{
+					if (!DisablePluginModules.TryGetValue(Parts[0], out HashSet<string> Modules))
+					{
+						Modules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+						DisablePluginModules.Add(Parts[0], Modules);
+					}
+					Modules.Add(Parts[1]);
+				}
+			}
+		}
+		if (Config.GetArray(ProjectSettingsSection, "IgnorePluginDependency", out List<string> DependenciesToIgnore))
+		{
+			IgnoredPluginDependencies.UnionWith(DependenciesToIgnore);
+		}
+		if (Config.GetBool(ProjectSettingsSection, "bEnableGameFeaturePlugins", out bool bEnableGameFeaturePlugins) && bEnableGameFeaturePlugins)
+		{
+			EnableProjectGameFeaturePlugins(Target);
+		}
+	}
+
+	public override bool ShouldIgnorePluginDependency(PluginInfo ParentInfo, PluginReferenceDescriptor Descriptor)
+	{
+		return IgnoredPluginDependencies.Contains(ParentInfo.Name + ":" + Descriptor.Name) || base.ShouldIgnorePluginDependency(ParentInfo, Descriptor);
+	}
+
+	// Game Feature plugins are EnabledByDefault false and listed nowhere, so a project's editor target enables them
+	// itself; the editor builds them all, as DLLs it loads when a feature activates. Do the same here, so assets that
+	// use their classes load. Plugins an editor build would leave out are skipped, by the descriptor keys projects
+	// mark them with (NeverBuild, TestPlugin, RestrictToBranch). So is one that would bring in a plugin this target
+	// disables: UBT enables any plugin an enabled plugin references, DisablePlugins notwithstanding.
+	// An optional reference that would bring in a plugin its referencer disallows (DisallowedPlugins) isn't followed:
+	// with every feature enabled at once such references exist, and UBT would otherwise fail the build on them.
+	private void EnableProjectGameFeaturePlugins(TargetInfo Target)
+	{
+		DirectoryReference GameFeaturePluginsDir = DirectoryReference.Combine(Target.ProjectFile.Directory, "Plugins", "GameFeatures");
+		if (!DirectoryReference.Exists(GameFeaturePluginsDir))
+		{
+			return;
+		}
+
+		// Project plugins replace engine plugins of the same name, as they do in the build
+		Dictionary<string, PluginInfo> PluginsByName = new(StringComparer.OrdinalIgnoreCase);
+		foreach (PluginInfo Plugin in Plugins.ReadAvailablePlugins(Unreal.EngineDirectory, Target.ProjectFile.Directory, null))
+		{
+			if (Plugin.Type == PluginType.Project || !PluginsByName.ContainsKey(Plugin.Name))
+			{
+				PluginsByName[Plugin.Name] = Plugin;
+			}
+		}
+		HashSet<string> Disabled = new(DisablePlugins, StringComparer.OrdinalIgnoreCase);
+
+		foreach (FileReference PluginFile in PluginsBase.EnumeratePlugins(GameFeaturePluginsDir))
+		{
+			string PluginName = PluginFile.GetFileNameWithoutExtension();
+			if (!JsonObject.TryRead(PluginFile, out JsonObject Descriptor))
+			{
+				continue;
+			}
+
+			// UBT's parsed descriptor, which reads both forms DisallowedPlugins comes in (objects, or plain names)
+			if (PluginsByName.TryGetValue(PluginName, out PluginInfo Info) && Info.Descriptor.DisallowedPlugins != null)
+			{
+				HashSet<string> Disallowed = new(Info.Descriptor.DisallowedPlugins, StringComparer.OrdinalIgnoreCase);
+				foreach (PluginReferenceDescriptor Reference in Info.Descriptor.Plugins ?? new List<PluginReferenceDescriptor>())
+				{
+					if (Reference.Enabled && Reference.Optional && Reaches(Reference.Name, Disallowed, PluginsByName))
+					{
+						IgnoredPluginDependencies.Add(PluginName + ":" + Reference.Name);
+					}
+				}
+			}
+
+			if ((Descriptor.TryGetBoolField("NeverBuild", out bool bNeverBuild) && bNeverBuild)
+				|| (Descriptor.TryGetBoolField("TestPlugin", out bool bTestPlugin) && bTestPlugin))
+			{
+				continue;
+			}
+			if (Descriptor.TryGetStringField("RestrictToBranch", out string RestrictToBranch)
+				&& !Target.Version.BranchName.Equals(RestrictToBranch, StringComparison.OrdinalIgnoreCase))
+			{
+				continue;
+			}
+			if (Reaches(PluginName, Disabled, PluginsByName))
+			{
+				continue;
+			}
+			EnablePlugins.Add(PluginName);
+		}
+	}
+
+	// Whether following the enabled references from Start reaches one of Targets, skipping references this target ignores
+	private bool Reaches(string Start, HashSet<string> Targets, Dictionary<string, PluginInfo> PluginsByName)
+	{
+		HashSet<string> Visited = new(StringComparer.OrdinalIgnoreCase);
+		Stack<string> Pending = new();
+		Pending.Push(Start);
+		while (Pending.Count > 0)
+		{
+			string Plugin = Pending.Pop();
+			if (Targets.Contains(Plugin))
+			{
+				return true;
+			}
+			if (!Visited.Add(Plugin) || !PluginsByName.TryGetValue(Plugin, out PluginInfo Info) || Info.Descriptor.Plugins == null)
+			{
+				continue;
+			}
+			foreach (PluginReferenceDescriptor Reference in Info.Descriptor.Plugins)
+			{
+				if (Reference.Enabled && !IgnoredPluginDependencies.Contains(Plugin + ":" + Reference.Name))
+				{
+					Pending.Push(Reference.Name);
+				}
+			}
+		}
+		return false;
 	}
 }

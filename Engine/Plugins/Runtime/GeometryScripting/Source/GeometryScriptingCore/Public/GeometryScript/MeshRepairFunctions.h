@@ -63,7 +63,46 @@ enum class EGeometryScriptFillHolesMethod : uint8
 	MinimalFill = 1,
 	PolygonTriangulation = 2,
 	TriangleFan = 3,
-	PlanarProjection = 4
+	PlanarProjection = 4,
+	/** Fill with a simple triangulation, then alternate between smoothing and remeshing (see FGeometryScriptSmoothFillOptions) */
+	SmoothFill = 5
+};
+
+USTRUCT(BlueprintType)
+struct FGeometryScriptSmoothFillOptions
+{
+	GENERATED_BODY()
+public:
+	/** If true, only modify triangles inside the hole (often results in a lower-quality fill) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bConstrainToHoleInterior = true;
+
+	/**
+	 * Controls the trade off between smoothness in the fill region vs faithfulness to the original fill surface,
+	 * for vertices in the fill interior far away from the boundary
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0.0", ClampMax = "100.0"))
+	double InteriorSmoothness = 0.2;
+
+	/** If not constraining remeshing to the fill interior, how many one-rings outside of the fill to include in remeshing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0", EditCondition = "!bConstrainToHoleInterior"))
+	int RemeshingExteriorRegionWidth = 2;
+
+	/** Number of one-rings outside of the fill to include when smoothing the fill region, to control smoothness across the boundary */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0"))
+	int SmoothingExteriorRegionWidth = 2;
+
+	/** Smoothing constraint falloff region width, in one-rings, from the fill border into the interior */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0"))
+	int SmoothingInteriorRegionWidth = 2;
+
+	/** Controls the target edge length during remeshing: the average length of the input loop edges divided by this value */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = "0.001", ClampMax = "10.0"))
+	double FillDensityScalar = 1.0;
+
+	/** Whether to project onto the input fill surface during the post-smooth remeshing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bProjectDuringRemesh = false;
 };
 
 USTRUCT(BlueprintType)
@@ -77,6 +116,10 @@ public:
 	/** Delete floating, disconnected triangles, as they produce a "hole" that cannot be filled */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bDeleteIsolatedTriangles = true;
+
+	/** Options used when FillMethod is SmoothFill, ignored otherwise */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (EditCondition = "FillMethod == EGeometryScriptFillHolesMethod::SmoothFill"))
+	FGeometryScriptSmoothFillOptions SmoothFillOptions;
 };
 
 
