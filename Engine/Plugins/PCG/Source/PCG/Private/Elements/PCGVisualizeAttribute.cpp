@@ -2,11 +2,15 @@
 
 #include "Elements/PCGVisualizeAttribute.h"
 
-#include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGDebugDrawComponent.h"
+#include "PCGGraphExecutionStateInterface.h"
+#include "PCGManagedResourceContainer.h"
 #include "Data/PCGBasePointData.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+
+#include "GameFramework/Actor.h"
+#include "Templates/Casts.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGVisualizeAttribute)
 
@@ -33,8 +37,14 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!ensure(SourceComponent))
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ensure(ExecutionSource))
+	{
+		return true;
+	}
+
+	FPCGManagedResourceContainerHelper ContainerHelper(ExecutionSource);
+	if (!ContainerHelper.IsValid())
 	{
 		return true;
 	}
@@ -113,9 +123,9 @@ bool FPCGVisualizeAttribute::ExecuteInternal(FPCGContext* Context) const
 			TargetActor->Modify(/*bAlwaysMarkDirty=*/false);
 			DebugDrawComponent->RegisterComponent();
 			TargetActor->AddInstanceComponent(DebugDrawComponent);
-			UPCGManagedDebugDrawComponent* ManagedComponent = NewObject<UPCGManagedDebugDrawComponent>(SourceComponent);
+			UPCGManagedDebugDrawComponent* ManagedComponent = NewObject<UPCGManagedDebugDrawComponent>(CastChecked<UObject>(ExecutionSource));
 			ManagedComponent->GeneratedComponent = DebugDrawComponent;
-			SourceComponent->AddToManagedResources(ManagedComponent);
+			ContainerHelper.AddManagedResource(ManagedComponent);
 		}
 
 		const TConstPCGValueRange<FTransform> TransformRanges = PointData->GetConstTransformValueRange();

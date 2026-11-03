@@ -82,6 +82,7 @@
 #include "Algo/TopologicalSort.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
+#include "Components/ActorComponent.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -3007,17 +3008,22 @@ void FPCGEditor::OnEditInViewport()
 	}
 
 	// Re-select the owning actor and frame the viewport on it
-	if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(GetPCGSourceBeingInspected()))
+	if (IPCGGraphExecutionSource* ExecutionSource = GetPCGSourceBeingInspected())
 	{
 		// Taken largely from SPCGEditorGraphDebugObjectTree::FocusOnDebugObject_OnClicked
 		// @todo_pcg: In follow up CL, abstract this into PCGEditorUtils. There are multiple iterations in PCG.
-		AActor* Actor = PCGComponent->GetOwner();
+		AActor* Actor = ExecutionSource->GetExecutionState().GetTypedTarget<AActor>();
 		if (Actor && GEditor && GUnrealEd && GEditor->CanSelectActor(Actor, /*bInSelected=*/true))
 		{
 			GEditor->SelectNone(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true, /*WarnAboutManyActors=*/false);
 			GEditor->SelectActor(Actor, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
 			GUnrealEd->Exec(Actor->GetWorld(), TEXT("CAMERA ALIGN ACTIVEVIEWPORTONLY"));
-			GEditor->SelectComponent(PCGComponent, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
+
+			// If we have an actor component select it directly.
+			if (UActorComponent* ActorComponent = Cast<UActorComponent>(ExecutionSource))
+			{
+				GEditor->SelectComponent(ActorComponent, /*bInSelected=*/true, /*bNotify=*/true, /*bSelectEvenIfHidden=*/true);
+			}
 		}
 	}
 }
@@ -4246,8 +4252,8 @@ void FPCGEditor::OpenDataOverridesAndInspect(UPCGEditorGraphNodeBase* InNode)
 
 void FPCGEditor::FocusOwningActorInLevelViewport() const
 {
-	const UPCGComponent* PCGComponent = Cast<UPCGComponent>(GetPCGSourceBeingInspected());
-	AActor* Actor = PCGComponent ? PCGComponent->GetOwner() : nullptr;
+	const IPCGGraphExecutionSource* ExecutionSource = GetPCGSourceBeingInspected();
+	AActor* Actor = ExecutionSource ? ExecutionSource->GetExecutionState().GetTypedTarget<AActor>() : nullptr;
 	if (!Actor || !GEditor || !GEditor->CanSelectActor(Actor, /*bInSelected=*/true))
 	{
 		return;
