@@ -15,6 +15,7 @@
 #include "ProfilingDebugging/ResourceSize.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "UObject/Package.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCacheInterface.h"
@@ -22,7 +23,7 @@
 #endif
 
 // Key for the gaussian derived data
-#define GAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("B98262A3D15547BB966E29BB43F164FC")
+#define GAUSSIANSPLAT_DERIVED_DATA_VERSION TEXT("990C7264D4584354B847B42CA3BB4ACA")
 
 namespace GaussianSplatPrivate
 {
@@ -80,7 +81,7 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 		}
 
 		FGaussianSplatFormatFloat& EditorData = GetEditorData();
-		EditorData.Serialize(Ar, NumSplats, GetSHDimension());
+		EditorData.Serialize(Ar, NumSplats, SHDegree);
 
 		// Upgrade in-memory representation to MortonOrder version
 		if (Ar.IsLoading() && Ar.IsPersistent() && Ar.CustomVer(FGaussianSplatCustomVersion::GUID) < FGaussianSplatCustomVersion::MortonOrder)
@@ -129,20 +130,30 @@ void UGaussianSplat::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 		if (Ar.IsSaving() && Ar.IsCooking() && Ar.CookingTarget() != nullptr && RuntimeDataStruct.IsValid())
 		{
+			// Remove splat data for platforms that don't render (eg: servers)
+			if (!Ar.CookingTarget()->AllowAudioVisualData())
+			{
+				FSharedStruct EmptyData = FSharedStruct::Make(RuntimeStructType, nullptr);
+				EmptyData.Get<FGaussianSplatFormat>().Serialize(Ar, 0, 0);
+				return;
+			}
+
 			const int32 PlatformMinLOD = FMath::Max(MinLOD.GetValueForPlatform(FName(*Ar.CookingTarget()->IniPlatformName())), 0);
-			if (PlatformMinLOD > 0)
+			const int32 PlatformSHDegree = FMath::Clamp(MaxSHDegree.GetValueForPlatform(FName(*Ar.CookingTarget()->IniPlatformName())), 0, SHDegree);
+			if (PlatformMinLOD > 0 || PlatformSHDegree < SHDegree)
 			{
 				FSharedStruct CookedData = FSharedStruct::Make(RuntimeStructType, RuntimeDataStruct.GetMemory());
 
 				FGaussianSplatFormat& CookedFormat = CookedData.Get<FGaussianSplatFormat>();
-				CookedFormat.Truncate(GetSHDimension(), PlatformMinLOD);
-				CookedFormat.Serialize(Ar, NumSplats, GetSHDimension());
+				CookedFormat.Truncate(PlatformMinLOD, PlatformSHDegree);
+				// NumSplats is an editor value (not a cook-time value) and is unused at this call-site
+				CookedFormat.Serialize(Ar, NumSplats, PlatformSHDegree);
 				return;
 			}
 		}
 #endif
 
-		RuntimeDataStruct.Get<FGaussianSplatFormat>().Serialize(Ar, NumSplats, GetSHDimension());
+		RuntimeDataStruct.Get<FGaussianSplatFormat>().Serialize(Ar, NumSplats, SHDegree);
 	}
 }
 
@@ -273,8 +284,8 @@ TSharedPtr<FGaussianSplatRenderResource> UGaussianSplat::GetResource() const
 
 	if (Resource == nullptr && RuntimeDataStruct.IsValid())
 	{
-		const int32 RuntimeNumSplats = RuntimeDataStruct.Get<FGaussianSplatFormat>().GetNumSplats();
-		Resource = MakeShareable(new FGaussianSplatRenderResource(Bounds, RuntimeNumSplats, NumSplats, SHDegree, SHCoordinateSpace, RuntimeDataStruct, GetFName()), GaussianSplatResourceDeletor());
+		const FGaussianSplatFormat& RuntimeFormat = RuntimeDataStruct.Get<FGaussianSplatFormat>();
+		Resource = MakeShareable(new FGaussianSplatRenderResource(Bounds, RuntimeFormat.GetNumSplats(), NumSplats, RuntimeFormat.GetSHDegree(), SHCoordinateSpace, RuntimeDataStruct, GetFName()), GaussianSplatResourceDeletor());
 		BeginInitResource(Resource.Get());
 	}
 	return Resource;
@@ -312,6 +323,7 @@ void UGaussianSplat::SetData(FGaussianSplatBuilder& InBuilder)
 		EditorData.BaseData	= MoveTemp(InBuilder.BaseData);
 		EditorData.SHData	= MoveTemp(InBuilder.SHData);
 		EditorData.NumSplats = InBuilder.GetNumSplats();
+		EditorData.SHDegree = InBuilder.SHDegree;
 	}
 	else
 	{
@@ -322,6 +334,7 @@ void UGaussianSplat::SetData(FGaussianSplatBuilder& InBuilder)
 		EditorData.BaseData.Empty();
 		EditorData.SHData.Empty();
 		EditorData.NumSplats = 0;
+		EditorData.SHDegree = 0;
 	}
 
 	CacheDerivedData();
@@ -347,6 +360,33 @@ UGaussianSplat::FOnDataChanged& UGaussianSplat::GetOnDataChanged()
 {
 	static FOnDataChanged OnDataChanged;
 	return OnDataChanged;
+}
+
+int32 UGaussianSplat::GetNumLODLevels() const
+{
+	// Clusters are sorted by level, finest first
+	const FGaussianSplatFormat* RuntimeFormat = RuntimeDataStruct.GetPtr<FGaussianSplatFormat>();
+	return (RuntimeFormat && !RuntimeFormat->Clusters.IsEmpty()) ? int32(RuntimeFormat->Clusters.Last().Level) + 1 : 0;
+}
+
+UGaussianSplat* UGaussianSplat::CreatePreview(int32 InMinLOD, int32 InSHDegree) const
+{
+	UGaussianSplat* Preview = NewObject<UGaussianSplat>(GetTransientPackage(), NAME_None, RF_Transient);
+	Preview->Bounds = Bounds;
+	Preview->NumSplats = NumSplats;
+	Preview->SHDegree = SHDegree;
+	Preview->SHCoordinateSpace = SHCoordinateSpace;
+
+	if (RuntimeDataStruct.IsValid())
+	{
+		// Matches the cook-time truncation in Serialize
+		FSharedStruct Truncated = FSharedStruct::Make(RuntimeDataStruct.GetScriptStruct(), RuntimeDataStruct.GetMemory());
+		Truncated.Get<FGaussianSplatFormat>().Truncate(InMinLOD, InSHDegree);
+
+		// A second copy resizes so the reported runtime memory matches the target platform
+		Preview->RuntimeDataStruct = FSharedStruct::Make(Truncated.GetScriptStruct(), Truncated.GetMemory());
+	}
+	return Preview;
 }
 
 UScriptStruct* UGaussianSplat::GetRuntimeFormatStruct() const
@@ -418,6 +458,7 @@ void UGaussianSplat::BuildDerivedData()
 
 		Quantized.Build(RuntimeData, RuntimeData.GetNumSplats(), SHDimension);
 		Quantized.Clusters = MoveTemp(RuntimeData.Clusters);
+		Quantized.SHDegree = SHDegree;
 	}
 	else
 	{
@@ -428,6 +469,7 @@ void UGaussianSplat::BuildDerivedData()
 		Runtime.SHData		= MoveTemp(RuntimeData.SHData);
 		Runtime.Clusters	= MoveTemp(RuntimeData.Clusters);
 		Runtime.NumSplats	= RuntimeData.NumSplats;
+		Runtime.SHDegree = SHDegree;
 	}
 }
 

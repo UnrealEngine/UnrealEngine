@@ -12,6 +12,7 @@ struct FGaussianSplatCustomVersion
 	{
 		BeforeCustomVersionWasAdded = 0,
 		MortonOrder,
+		RuntimeSHDegree,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

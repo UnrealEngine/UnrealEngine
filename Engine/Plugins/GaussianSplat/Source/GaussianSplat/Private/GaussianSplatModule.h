@@ -14,4 +14,8 @@ public:
 
 private:
 	FDelegateHandle ModulesChangedHandle;
+
+#if WITH_EDITORONLY_DATA
+	FDelegateHandle OnSplatDataChangedHandle;
+#endif
 };

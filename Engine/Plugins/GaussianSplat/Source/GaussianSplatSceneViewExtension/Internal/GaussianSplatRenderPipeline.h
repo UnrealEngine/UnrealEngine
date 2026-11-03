@@ -46,6 +46,8 @@ public:
 	FMatrix44f LocalToWorld = FMatrix44f::Identity;
 	FMatrix44f WorldToLocal = FMatrix44f::Identity;
 
+	FBox3f LocalBounds = FBox3f(EForceInit::ForceInit);
+
 	float PointScaleFactor = 1.0f;
 	float OpacityScale = 1.0f;
 
@@ -65,6 +67,8 @@ struct FGaussianSplatRenderItem
 
 namespace GaussianSplat
 {
+	class FRenderStats;
+
 	bool IsHardwareRasterization();
 	bool IsHardwareRasterization(EShaderPlatform ShaderPlatform);
 	bool IsGPUDrivenPipeline();
@@ -73,6 +77,7 @@ namespace GaussianSplat
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& View,
 		TConstArrayView<FGaussianSplatRenderItem> RenderItems,
+		FRenderStats& RenderStats,
 		const FScreenPassRenderTarget& Output,
 		FRDGTextureRef SceneDepthTexture,
 		FRDGTextureRef SceneVelocityTexture

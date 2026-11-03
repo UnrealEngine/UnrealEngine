@@ -6,6 +6,7 @@
 #include "GaussianSplatRenderer.h"
 
 #include "Engine/World.h"
+#include "Misc/App.h"
 #include "SceneInterface.h"
 
 #define LOCTEXT_NAMESPACE "GaussianSplatsActor"
@@ -29,7 +30,7 @@ void UGaussianSplatComponent::OnRegister()
 {
 	Super::OnRegister();
 
-	if (IsTemplate())
+	if (IsTemplate() || !FApp::CanEverRender())
 	{
 		return;
 	}
@@ -56,38 +57,6 @@ void UGaussianSplatComponent::OnUnregister()
 	{
 		ActiveRenderer->OnComponentUnregistered(this);
 		ActiveRenderer = nullptr;
-	}
-}
-
-void UGaussianSplatComponent::RebindRenderer()
-{
-	if (!IsRegistered())
-	{
-		return;
-	}
-
-	const UWorld* World = GetWorld();
-	if (!World || !World->Scene)
-	{
-		return;
-	}
-
-	const EShaderPlatform Platform = World->Scene->GetShaderPlatform();
-	IGaussianSplatRenderer* NewRenderer = FGaussianSplatRendererRegistry::Get().SelectRenderer(Platform);
-
-	if (NewRenderer == ActiveRenderer)
-	{
-		return;
-	}
-
-	if (ActiveRenderer)
-	{
-		ActiveRenderer->OnComponentUnregistered(this);
-	}
-	ActiveRenderer = NewRenderer;
-	if (ActiveRenderer)
-	{
-		ActiveRenderer->OnComponentRegistered(this);
 	}
 }
 
