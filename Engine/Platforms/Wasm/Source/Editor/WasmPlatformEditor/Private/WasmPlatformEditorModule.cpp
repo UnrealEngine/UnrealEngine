@@ -154,8 +154,11 @@ namespace UE::WasmPlatformEditor
 				{
 					UE_LOGF(LogWasmLaunch, Warning, "Wasm LAUNCH: no device proxy for %ls after 30 s; UAT gets no -device= and opens the default browser", *PendingDeviceId);
 				}
-				GEditor->CancelPlayingViaLauncher();
-				GEditor->RequestPlaySession(PendingRequest.GetValue());
+				if (GEditor)
+				{
+					GEditor->CancelPlayingViaLauncher();
+					GEditor->RequestPlaySession(PendingRequest.GetValue());
+				}
 				PendingRequest.Reset();
 				Start = FPlatformTime::Seconds();
 				return true;
