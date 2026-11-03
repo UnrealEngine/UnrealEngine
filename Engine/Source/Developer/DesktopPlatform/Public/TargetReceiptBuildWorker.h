@@ -17,11 +17,11 @@ namespace UE::DerivedData { class IBuildWorkerRegistry; }
 
 struct FTargetReceiptBuildWorkerParams
 {
-	/** When provided, override the default saved builder worker package path with this path. */
+	/** When provided, override the default build worker package path and skip marking the target receipt as packaged. */
 	FStringView WorkerPackagePath;
 	/** When provided, called periodically to check if build worker creation should abort early. */
 	UE::TFunctionWithContext<bool ()> ShouldAbort = nullptr;
-	/** When true, skip timestamp checks and unconditionally create the build worker package. */
+	/** When true, create the build worker package even if the existing package matches the target receipt. */
 	bool bAlwaysBuild = false;
 	/** When true, include symbol files in the build worker package. */
 	bool bIncludeSymbols = false;

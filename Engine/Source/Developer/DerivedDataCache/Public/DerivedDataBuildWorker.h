@@ -10,7 +10,7 @@
 #include "Features/IModularFeature.h"
 #include "IO/IoHash.h"
 #include "Misc/NotNull.h"
-#include "Misc/OptionalFwd.h"
+#include "Misc/Optional.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -52,7 +52,7 @@ public:
 	virtual void AddFile(FUtf8StringView Path, const FCompressedBuffer& Data) = 0;
 	virtual void AddExecutable(FUtf8StringView Path, const FCompressedBuffer& Data) = 0;
 	virtual void SetEnvironment(FUtf8StringView Name, FUtf8StringView Value) = 0;
-	virtual FBuildWorker Build(FStringView PackagePath) = 0;
+	virtual TOptional<FBuildWorker> Build(FStringView PackagePath) = 0;
 };
 
 } // UE::DerivedData::Private
@@ -210,7 +210,12 @@ public:
 		Builder->SetEnvironment(Name, Value);
 	}
 
-	[[nodiscard]] inline FBuildWorker Build(FStringView PackagePath)
+	/**
+	 * Builds the worker and saves its package to the path, replacing any existing package there.
+	 * The package is written to a temporary file beside the path and moved into place, so a concurrent load never reads a partial package.
+	 * Returns the worker, which resolves its files from the saved package, or nothing if the package could not be saved.
+	 */
+	[[nodiscard]] inline TOptional<FBuildWorker> Build(FStringView PackagePath)
 	{
 		return Builder->Build(PackagePath);
 	}
