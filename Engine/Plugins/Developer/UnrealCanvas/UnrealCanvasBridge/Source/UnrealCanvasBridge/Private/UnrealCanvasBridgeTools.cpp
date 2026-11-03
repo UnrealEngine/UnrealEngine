@@ -98,6 +98,7 @@
 #include "InterchangeGenericAssetsPipeline.h"
 #include "InterchangeGenericAssetsPipelineSharedSettings.h"
 #include "InterchangeGenericTexturePipeline.h"
+#include "UnrealCanvasAssetProvenance.h"
 #include "UnrealCanvasAsyncImports.h"
 #include "Exporters/GLTFExporter.h"
 #include "UnrealCanvasGltfExport.h"
@@ -2908,6 +2909,7 @@ TSharedPtr<FJsonObject> FUnrealCanvasImportAssetTool::GetInputJsonSchema() const
 	CenterProp.Set(TEXT("type"), TEXT("boolean"));
 	CenterProp.Set(TEXT("description"), TEXT("Center-mesh-at-ground: translate the imported static meshes' geometry by one offset so their combined bounds' bottom-center sits at the origin (level-placement pivot fix; the parts of a multi-object file keep their places), whether it promotes from the conversion cache or imports. Not applied to a processed copy (ArtifactPath set), which arrives centered. Ignored for skeletal meshes and splats."));
 	Properties.Set(TEXT("CenterAtGround"), CenterProp);
+	Properties.Set(TEXT("ProvenancePath"), UE::UnrealCanvasBridge::Provenance::MakeProvenancePathProperty(TEXT("FilePath")));
 	Schema.Set(TEXT("properties"), Properties);
 
 	FJsonDomBuilder::FArray Required;
@@ -2997,12 +2999,14 @@ void FUnrealCanvasImportAssetTool::RunAsync(
 	FString Hash;
 	FString ArtifactPath;
 	bool bCenterAtGround = false;
+	FString ProvenancePath;
 	if (Params.IsValid())
 	{
 		Params->TryGetStringField(TEXT("Hash"), Hash);
 		Hash.ToLowerInline(); // cache keys are lowercase hex; accept either casing
 		Params->TryGetStringField(TEXT("ArtifactPath"), ArtifactPath);
 		Params->TryGetBoolField(TEXT("CenterAtGround"), bCenterAtGround);
+		Params->TryGetStringField(TEXT("ProvenancePath"), ProvenancePath);
 	}
 
 	// Normalize path separators to the platform convention
@@ -3023,7 +3027,7 @@ void FUnrealCanvasImportAssetTool::RunAsync(
 	// Defer to the game thread tick (same pattern as FUnrealCanvasRenderTool) since
 	// the save dialog and ImportAssets must run on the game thread.
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-		[FilePath, DestinationPath, AssetName, FileExtension, bSkipDialog, bAllowOverwrite, bSkeletal, Hash, ArtifactPath, bCenterAtGround, bProcessedCopy, OnComplete](float) -> bool
+		[FilePath, DestinationPath, AssetName, FileExtension, bSkipDialog, bAllowOverwrite, bSkeletal, Hash, ArtifactPath, bCenterAtGround, bProcessedCopy, ProvenancePath, OnComplete](float) -> bool
 	{
 		FString ChosenFolder;
 		FString ChosenName;
@@ -3231,7 +3235,7 @@ void FUnrealCanvasImportAssetTool::RunAsync(
 		// Step 6 on: rename, save and reply, once the assets exist. A regular
 		// import gets there when its import has run, which can be after this
 		// tick (RunImportTasks).
-		auto Finish = [ChosenName, bPromotedFromCache, bCenterAtGround, bSkeletal, bProcessedCopy, OnComplete](const TArray<UObject*>& ImportedAssets)
+		auto Finish = [ChosenName, bPromotedFromCache, bCenterAtGround, bSkeletal, bProcessedCopy, FilePath, ProvenancePath, OnComplete](const TArray<UObject*>& ImportedAssets)
 		{
 			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
@@ -3351,6 +3355,10 @@ void FUnrealCanvasImportAssetTool::RunAsync(
 			{
 				AssetTools.RenameAssets(RenameOps);
 			}
+
+			// A promotion copies cached assets and a GLB embeds no manifest, so the import listener gives them none.
+			// Attached before the save below, which writes it with the rest.
+			UE::UnrealCanvasBridge::Provenance::AttachFromManifest(ProvenancePath, FilePath, ImportedAssets);
 
 			// Save all imported packages with their final, post-rename references.
 			TArray<UPackage*> PackagesToSave;
@@ -3725,6 +3733,7 @@ TSharedPtr<FJsonObject> FUnrealCanvasSpawnMeshAtTool::GetInputJsonSchema() const
 	FJsonDomBuilder::FObject Properties;
 	Properties.Set(TEXT("ActorTag"),      ActorTagProp);
 	Properties.Set(TEXT("MeshPath"),      MeshPathProp);
+	Properties.Set(TEXT("ProvenancePath"), UE::UnrealCanvasBridge::Provenance::MakeProvenancePathProperty(TEXT("MeshPath")));
 	Properties.Set(TEXT("LocationX"),     FloatProp(TEXT("World X location in centimeters (default 0)")));
 	Properties.Set(TEXT("LocationY"),     FloatProp(TEXT("World Y location in centimeters (default 0)")));
 	Properties.Set(TEXT("LocationZ"),     FloatProp(TEXT("World Z location in centimeters (default 0)")));
@@ -3749,11 +3758,13 @@ void FUnrealCanvasSpawnMeshAtTool::RunAsync(
 	double ScaleX = 1.0, ScaleY = 1.0, ScaleZ = 1.0;
 	FString MeshPath;
 	FString ActorTag;
+	FString ProvenancePath;
 
 	if (Params.IsValid())
 	{
 		Params->TryGetStringField(TEXT("ActorTag"),      ActorTag);
 		Params->TryGetStringField(TEXT("MeshPath"),      MeshPath);
+		Params->TryGetStringField(TEXT("ProvenancePath"), ProvenancePath);
 		Params->TryGetNumberField(TEXT("LocationX"),     LocX);
 		Params->TryGetNumberField(TEXT("LocationY"),     LocY);
 		Params->TryGetNumberField(TEXT("LocationZ"),     LocZ);
@@ -3766,7 +3777,7 @@ void FUnrealCanvasSpawnMeshAtTool::RunAsync(
 	}
 
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-		[LocX, LocY, LocZ, Pitch, Yaw, Roll, ScaleX, ScaleY, ScaleZ, MeshPath, ActorTag, OnComplete](float) -> bool
+		[LocX, LocY, LocZ, Pitch, Yaw, Roll, ScaleX, ScaleY, ScaleZ, MeshPath, ActorTag, ProvenancePath, OnComplete](float) -> bool
 	{
 		if (!GEditor || !GEditor->GetEditorWorldContext().World())
 		{
@@ -3905,9 +3916,12 @@ void FUnrealCanvasSpawnMeshAtTool::RunAsync(
 
 				// The continuation holds the task and the temp file until the
 				// import has run.
-				UE::UnrealCanvasBridge::Import::RunImportTasks({ ImportTask }, [ImportTask, TempDir, MeshPath, PlaceMesh, OnComplete]()
+				UE::UnrealCanvasBridge::Import::RunImportTasks({ ImportTask }, [ImportTask, TempDir, MeshPath, ProvenancePath, PlaceMesh, OnComplete]()
 				{
 					IFileManager::Get().DeleteDirectory(*TempDir, /*RequireExists*/ false, /*Tree*/ true);
+					// The task saved its assets already, so the provenance saves them again.
+					UE::UnrealCanvasBridge::Provenance::AttachFromManifest(
+						ProvenancePath, MeshPath, ImportTask->GetObjects(), UE::AssetProvenance::EProvenanceSaveFlags::SavePackage);
 					UStaticMesh* ImportedMesh = nullptr;
 					for (UObject* Asset : ImportTask->GetObjects())
 					{
@@ -4501,6 +4515,7 @@ TSharedPtr<FJsonObject> FUnrealCanvasSetSkyboxTool::GetInputJsonSchema() const
 
 	FJsonDomBuilder::FObject Properties;
 	Properties.Set(TEXT("TexturePath"),       TexturePathProp);
+	Properties.Set(TEXT("ProvenancePath"),    UE::UnrealCanvasBridge::Provenance::MakeProvenancePathProperty(TEXT("TexturePath")));
 	Properties.Set(TEXT("ActorTag"),          ActorTagProp);
 	Properties.Set(TEXT("Radius"),            RadiusProp);
 	Properties.Set(TEXT("RotationYaw"),       RotationYawProp);
@@ -4528,10 +4543,12 @@ void FUnrealCanvasSetSkyboxTool::RunAsync(
 	bool    SetupSkylight    = true;
 	double  SkylightIntensity = 1.0;
 	FString SkylightActorTag = TEXT("UnrealCanvasSkylight");
+	FString ProvenancePath;
 
 	if (Params.IsValid())
 	{
 		Params->TryGetStringField(TEXT("TexturePath"),       TexturePath);
+		Params->TryGetStringField(TEXT("ProvenancePath"),    ProvenancePath);
 		Params->TryGetStringField(TEXT("ActorTag"),          ActorTag);
 		Params->TryGetNumberField(TEXT("Radius"),            Radius);
 		Params->TryGetNumberField(TEXT("RotationYaw"),       RotationYaw);
@@ -4549,7 +4566,7 @@ void FUnrealCanvasSetSkyboxTool::RunAsync(
 	// Defer to the game-thread ticker so all UObject / UWorld access happens
 	// on the right thread, same pattern as the other tools in this file.
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-		[TexturePath, ActorTag, Radius, RotationYaw, SetupSkylight, SkylightIntensity, SkylightActorTag, OnComplete](float) -> bool
+		[TexturePath, ActorTag, Radius, RotationYaw, SetupSkylight, SkylightIntensity, SkylightActorTag, ProvenancePath, OnComplete](float) -> bool
 	{
 		if (!GEditor || !GEditor->GetEditorWorldContext().World())
 		{
@@ -4580,7 +4597,7 @@ void FUnrealCanvasSetSkyboxTool::RunAsync(
 		// The rest runs once the texture imports have run, which can be after
 		// this tick (RunImportTasks).
 		UE::UnrealCanvasBridge::Skybox::ImportEquirectTextures(TempFiles, AssetName, SetupSkylight,
-			[TempFiles, AssetName, TexturePath, ActorTag, Radius, RotationYaw, SetupSkylight, SkylightIntensity, SkylightActorTag, OnComplete](UTexture2D* Tex, UTextureCube* Cube)
+			[TempFiles, AssetName, TexturePath, ActorTag, Radius, RotationYaw, SetupSkylight, SkylightIntensity, SkylightActorTag, ProvenancePath, OnComplete](UTexture2D* Tex, UTextureCube* Cube)
 		{
 			ON_SCOPE_EXIT
 			{
@@ -4606,6 +4623,10 @@ void FUnrealCanvasSetSkyboxTool::RunAsync(
 					TEXT("Failed to create or load skybox material.")));
 				return;
 			}
+
+			// The textures came from re-encoded copies, so only the original's manifest describes them. Left dirty with
+			// the rest of what the tool made.
+			UE::UnrealCanvasBridge::Provenance::AttachFromManifest(ProvenancePath, TexturePath, { Tex, Cube, Material });
 
 			TSoftObjectPtr<UStaticMesh> SphereSoft{FSoftObjectPath(UE::UnrealCanvasBridge::Skybox::SphereMeshPath)};
 			UStaticMesh* Sphere = SphereSoft.LoadSynchronous();
