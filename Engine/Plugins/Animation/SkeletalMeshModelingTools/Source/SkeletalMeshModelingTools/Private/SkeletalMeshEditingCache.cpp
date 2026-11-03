@@ -6,7 +6,7 @@
 #include "CanvasTypes.h"
 #include "PreviewMesh.h"
 #include "SkeletalDebugRendering.h"
-#include "SkeletalMeshEditorUtils.h"
+#include "SkeletalMeshEditorContextObject.h"
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "Preferences/PersonaOptions.h"
 #include "SkeletalMesh/RefSkeletonPoser.h"
@@ -138,7 +138,6 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 				}
 				else if (Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.IsBound())
 				{
-					using namespace UE::SkeletalMeshEditorUtils;
 					TSharedPtr<ISkeletalMeshNotifier> SkeletalMeshSkeletonNotifier = Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.Execute();
 					SkeletalMeshSkeletonNotifierBindScope.Reset(
 						new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
@@ -828,6 +827,11 @@ void USkeletalMeshEditingCache::GenerateFlippedMorphTargets(const TArray<TPair<F
 const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditingCache::GetBaseMeshSymmetry()
 {
 	return EditingMeshComponent ? EditingMeshComponent->GetBaseMeshSymmetry() : nullptr;
+}
+
+bool USkeletalMeshEditingCache::IsBoneWeighted(const FName BoneName)
+{
+	return EditingMeshComponent ? EditingMeshComponent->IsBoneWeighted(BoneName) : true;
 }
 
 void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName, const TArray<int32>* InTransformedEditingMeshVertices)
