@@ -1899,25 +1899,23 @@ const FIntPoint FMobileAverageLuminanceCS::TexelsPerThreadGroup(ThreadGroupSizeX
 IMPLEMENT_GLOBAL_SHADER(FMobileAverageLuminanceCS, "/Engine/Private/PostProcessMobile.usf", "AverageLuminance_MainCS", SF_Compute);
 
 /** Encapsulates the post processing histogram compute shader. */
-class FMobileHistogram : public FGlobalShader
+class FMobileHistogramCS : public FGlobalShader
 {
 public:
+	DECLARE_GLOBAL_SHADER(FMobileHistogramCS);
+	SHADER_USE_PARAMETER_STRUCT(FMobileHistogramCS, FGlobalShader);
+
 	// Changing these numbers requires PostProcessMobile.usf to be recompiled.
-	// the maximum total threadgroup memory allocation on A7 and A8 GPU is 16KB-32B, so it has to limit the thread group size on IOS/TVOS platform.
-	// this is also needed by some Android devices
-	static const uint32 LowThreadGroupSizeX = 8;
-	static const uint32 LowThreadGroupSizeY = 4; 
-
-	static const uint32 LowLoopCountX = 2;
-	static const uint32 LowLoopCountY = 4;
-
 	static const uint32 ThreadGroupSizeX = 16;
 	static const uint32 ThreadGroupSizeY = 8;
 
 	static const uint32 LoopCountX = 2;
 	static const uint32 LoopCountY = 2;
 
-	static const uint32 HistogramSize = 64; // HistogramSize must be 64 and ThreadGroupSizeX * ThreadGroupSizeY must be larger than 32
+	static const uint32 HistogramSize = 64; // HistogramSize must be 64
+
+	// The number of texels on each axis processed by a single thread group.
+	static const FIntPoint TexelsPerThreadGroup;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
@@ -1934,59 +1932,26 @@ public:
 		return IsMobilePlatform(Parameters.Platform);
 	}
 
-	FMobileHistogram()
-	{}
-
-	FMobileHistogram(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
-	{
-		Bindings.BindForLegacyShaderParameters(this, Initializer.PermutationId, Initializer.ParameterMap, *FParameters::FTypeInfo::GetStructMetadata());
-	}
-};
-
-
-
-template< bool LowSharedComputeMemory >
-class TMobileHistogramCS : public FMobileHistogram
-{
-public:
-	typedef TMobileHistogramCS< LowSharedComputeMemory > ClassName; // typedef is only so that we can use in DECLARE_SHADER_TYPE macro
-	DECLARE_GLOBAL_SHADER(ClassName);
-
-	// The number of texels on each axis processed by a single thread group.
-	static const FIntPoint TexelsPerThreadGroup;
-
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), LowSharedComputeMemory ? LowThreadGroupSizeX : ThreadGroupSizeX);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), LowSharedComputeMemory ? LowThreadGroupSizeY : ThreadGroupSizeY);
-		OutEnvironment.SetDefine(TEXT("LOOP_SIZEX"), LowSharedComputeMemory ? LowLoopCountX : LoopCountX);
-		OutEnvironment.SetDefine(TEXT("LOOP_SIZEY"), LowSharedComputeMemory ? LowLoopCountY : LoopCountY);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSizeX);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), ThreadGroupSizeY);
+		OutEnvironment.SetDefine(TEXT("LOOP_SIZEX"), LoopCountX);
+		OutEnvironment.SetDefine(TEXT("LOOP_SIZEY"), LoopCountY);
 		OutEnvironment.SetDefine(TEXT("HISTOGRAM_COMPUTE_SHADER"), 1u);
-		OutEnvironment.SetDefine(TEXT("LOW_SHARED_COMPUTE_MEMORY"), LowSharedComputeMemory);
 		OutEnvironment.CompilerFlags.Add(CFLAG_StandardOptimization);
 	}
-
-	TMobileHistogramCS()
-	{}
-
-	TMobileHistogramCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FMobileHistogram(Initializer)
-	{}
 };
 
-template<> const FIntPoint TMobileHistogramCS<true>::TexelsPerThreadGroup(LowThreadGroupSizeX* LowLoopCountX * 2, LowThreadGroupSizeY* LowLoopCountY * 2); // Multiply 2 because we use bilinear filter, to reduce the sample count
-template<> const FIntPoint TMobileHistogramCS<false>::TexelsPerThreadGroup(ThreadGroupSizeX* LoopCountX * 2, ThreadGroupSizeY* LoopCountY * 2); // Multiply 2 because we use bilinear filter, to reduce the sample count
+const FIntPoint FMobileHistogramCS::TexelsPerThreadGroup(ThreadGroupSizeX * LoopCountX * 2, ThreadGroupSizeY * LoopCountY * 2); // Multiply 2 because we use bilinear filter, to reduce the sample count
 
-IMPLEMENT_SHADER_TYPE(template<>, TMobileHistogramCS< true >, TEXT("/Engine/Private/PostProcessMobile.usf"), TEXT("Histogram_MainCS"), SF_Compute);
-IMPLEMENT_SHADER_TYPE(template<>, TMobileHistogramCS< false >, TEXT("/Engine/Private/PostProcessMobile.usf"), TEXT("Histogram_MainCS"), SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FMobileHistogramCS, "/Engine/Private/PostProcessMobile.usf", "Histogram_MainCS", SF_Compute);
 
 FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FEyeAdaptationParameters& EyeAdaptationParameters, const FMobileEyeAdaptationSetupInputs& Inputs)
 {
 	// clear EyeAdaptationSetupBuffer History
-	FRDGBufferRef EyeAdaptationSetupBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Inputs.bUseBasicEyeAdaptation ? 2 : FMobileHistogram::HistogramSize), TEXT("EyeAdaptationSetupBuffer"));
+	FRDGBufferRef EyeAdaptationSetupBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Inputs.bUseBasicEyeAdaptation ? 2 : FMobileHistogramCS::HistogramSize), TEXT("EyeAdaptationSetupBuffer"));
 	FRDGBufferSRVRef EyeAdaptationSetupBufferSRV = GraphBuilder.CreateSRV(EyeAdaptationSetupBuffer, PF_R32_UINT);
 	FRDGBufferUAVRef EyeAdaptationSetupBufferUAV = GraphBuilder.CreateUAV(EyeAdaptationSetupBuffer, PF_R32_UINT);
 	AddClearUAVPass(GraphBuilder, EyeAdaptationSetupBufferUAV, 0);
@@ -1997,7 +1962,7 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 
 	auto DispatchHistogramCS = [&](FRDGBufferUAVRef HistogramUAV, const TCHAR* PassName)
 	{
-		FMobileHistogram::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileHistogram::FParameters>();
+		FMobileHistogramCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileHistogramCS::FParameters>();
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->SourceSizeAndInvSize = FVector4f(ViewSize.X, ViewSize.Y, 1.0f / ViewSize.X, 1.0f / ViewSize.Y);
 		PassParameters->InputTexture = Inputs.BloomSetup_EyeAdaptation.Texture;
@@ -2010,28 +1975,13 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 		// workgroup memory, which Firefox's shader translation compiles in 26.7 s (Chrome 0.57 s); the 32-thread one's 8 KB in
 		// 2.0 s (0.17 s). Firefox compiles pipelines one at a time, so the big one held the start's cover for about 30 s.
 		// UE 5.9 REN-7: the shared helper (the mobile path only ever sees the ES3_1 tier)
-		const bool bWebGPU = IsWebGPUShaderPlatform(View.GetShaderPlatform());
-		const bool bLowSharedComputeMemory = bWebGPU || (GetMaxComputeSharedMemory() < (1 << 15));
-		if (bLowSharedComputeMemory)
-		{
-			TShaderMapRef<TMobileHistogramCS<true>> ComputeShader(View.ShaderMap);
-			FComputeShaderUtils::AddPass(
-				GraphBuilder, 
-				RDG_EVENT_NAME("%s", PassName), 
-				ComputeShader, 
-				PassParameters,
-				FComputeShaderUtils::GetGroupCount(ViewSize, TMobileHistogramCS<true>::TexelsPerThreadGroup));
-		}
-		else
-		{
-			TShaderMapRef<TMobileHistogramCS<false>> ComputeShader(View.ShaderMap);
-			FComputeShaderUtils::AddPass(
-				GraphBuilder, 
-				RDG_EVENT_NAME("%s", PassName), 
-				ComputeShader, 
-				PassParameters,
-				FComputeShaderUtils::GetGroupCount(ViewSize, TMobileHistogramCS<false>::TexelsPerThreadGroup));
-		}
+		TShaderMapRef<FMobileHistogramCS> ComputeShader(View.ShaderMap);
+		FComputeShaderUtils::AddPass(
+			GraphBuilder, 
+			RDG_EVENT_NAME("%s", PassName), 
+			ComputeShader, 
+			PassParameters,
+			FComputeShaderUtils::GetGroupCount(ViewSize, FMobileHistogramCS::TexelsPerThreadGroup));
 	};
 
 	FRDGBufferSRVRef VisualizeHDRHistogramSRV = nullptr;
@@ -2059,7 +2009,7 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 		if (Inputs.bGenerateHistogramForVisualize)
 		{
 			FRDGBufferRef VisualizeHistogramBuffer = GraphBuilder.CreateBuffer(
-				FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), FMobileHistogram::HistogramSize),
+				FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), FMobileHistogramCS::HistogramSize),
 				TEXT("VisualizeHDRHistogramBuffer"));
 			FRDGBufferUAVRef VisualizeHistogramUAV = GraphBuilder.CreateUAV(VisualizeHistogramBuffer, PF_R32_UINT);
 			AddClearUAVPass(GraphBuilder, VisualizeHistogramUAV, 0);
