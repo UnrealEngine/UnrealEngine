@@ -6,7 +6,7 @@
 #include "Dom/JsonValue.h"
 #include "Misc/AutomationTest.h"
 #include "PCGAttributePropertySelectorConverter.h"
-#include "Tests/PCGToolsetTestFixture.h"
+#include "Tests/PCGEditorScriptingTestFixture.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -26,10 +26,10 @@ namespace SelectorTestHelpers
 }
 
 BEGIN_DEFINE_SPEC(FPCGAttributePropertySelectorConverterSpec,
-	"AIAssistant.Toolsets.PCGToolset.Converters.AttributeSelector",
-	PCGToolsetTest::Flags)
+	"Plugins.PCG.Editor.Scripting.Converters.AttributeSelector",
+	PCGEditorScriptingTest::Flags)
 
-	UE::PCGToolset::FPCGAttributePropertySelectorConverter Converter;
+	UE::PCGEditorScripting::FPCGAttributePropertySelectorConverter Converter;
 
 END_DEFINE_SPEC(FPCGAttributePropertySelectorConverterSpec)
 
@@ -47,7 +47,8 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 			};
 
 			FStructProperty* SelectorProp = SelectorTestHelpers::GetSelectorProperty();
-			if (!TestNotNull(TEXT("Selector property reflected"), SelectorProp))
+			TestNotNull(TEXT("Selector property reflected"), SelectorProp);
+			if (SelectorProp == nullptr)
 			{
 				return;
 			}
@@ -72,10 +73,9 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 
 				FPCGAttributeSelectorTestHolder Sink;
 				const UE::ToolsetRegistry::FToolsetJsonImportContext Context;
-				const bool bParsed = Converter.JsonDataToProperty(
-					Json, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), Context).Outcome
-					== UE::ToolsetRegistry::EToolsetJsonImportOutcome::Imported;
-				TestTrue(*FString::Printf(TEXT("JsonDataToProperty parsed '%s'"), *Input), bParsed);
+				const UE::ToolsetRegistry::FToolsetJsonImportResult Parsed = Converter.JsonDataToProperty(
+					Json, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), Context);
+				TestTrue(*FString::Printf(TEXT("JsonDataToProperty parsed '%s'"), *Input), Parsed.Outcome == UE::ToolsetRegistry::EToolsetJsonImportOutcome::Imported);
 				TestEqual(*FString::Printf(TEXT("Round-tripped '%s'"), *Input),
 					Sink.Selector.ToString(), SourceCanonical);
 			}
@@ -87,7 +87,8 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 		It(TEXT("emits a string schema with DSL examples"), [this]()
 		{
 			FStructProperty* SelectorProp = SelectorTestHelpers::GetSelectorProperty();
-			if (!TestNotNull(TEXT("Selector property reflected"), SelectorProp))
+			TestNotNull(TEXT("Selector property reflected"), SelectorProp);
+			if (SelectorProp == nullptr)
 			{
 				return;
 			}
@@ -111,8 +112,20 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 		{
 			FStructProperty* SelectorProp = SelectorTestHelpers::GetSelectorProperty();
 			FProperty* StringProp = SelectorTestHelpers::GetPlainStringProperty();
-			if (!TestNotNull(TEXT("Selector property reflected"), SelectorProp) ||
-				!TestNotNull(TEXT("String property reflected"), StringProp))
+			TestNotNull(TEXT("Selector property reflected"), SelectorProp);
+			if (SelectorProp == nullptr)
+			{
+				return;
+			}
+
+			TestNotNull(TEXT("String property reflected"), StringProp);
+			if (StringProp == nullptr)
+			{
+				return;
+			}
+
+			if (SelectorProp == nullptr ||
+				StringProp == nullptr)
 			{
 				return;
 			}
@@ -127,7 +140,8 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 		It(TEXT("returns false on non-string JSON values"), [this]()
 		{
 			FStructProperty* SelectorProp = SelectorTestHelpers::GetSelectorProperty();
-			if (!TestNotNull(TEXT("Selector property reflected"), SelectorProp))
+			TestNotNull(TEXT("Selector property reflected"), SelectorProp);
+			if (SelectorProp == nullptr)
 			{
 				return;
 			}
@@ -143,10 +157,9 @@ void FPCGAttributePropertySelectorConverterSpec::Define()
 			{
 				FPCGAttributeSelectorTestHolder Sink;
 				const UE::ToolsetRegistry::FToolsetJsonImportContext Context;
-				const bool bParsed = Converter.JsonDataToProperty(
-					Case.Value, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), Context).Outcome
-					== UE::ToolsetRegistry::EToolsetJsonImportOutcome::Imported;
-				TestFalse(*FString::Printf(TEXT("Rejects %s value"), Case.Label), bParsed);
+				const UE::ToolsetRegistry::FToolsetJsonImportResult Parsed = Converter.JsonDataToProperty(
+					Case.Value, SelectorProp, SelectorProp->ContainerPtrToValuePtr<void>(&Sink), Context);
+				TestEqual(*FString::Printf(TEXT("Rejects %s value"), Case.Label), Parsed.Outcome, UE::ToolsetRegistry::EToolsetJsonImportOutcome::Rejected);
 			}
 		});
 	});
