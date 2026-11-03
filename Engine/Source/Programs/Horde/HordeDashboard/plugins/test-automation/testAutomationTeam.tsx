@@ -148,8 +148,6 @@ enum TeamUserType {
 
 const userTagStyle = { backgroundColor: booleanColors.get(false), padding: '2px 9px', borderRadius: 11, height: 23 };
 
-type TestPost = { team: string, state: 'queued' | 'posting' | 'failed', reason?: string };
-
 const byTestName = (a: TestNameRef, b: TestNameRef) => a.name.localeCompare(b.name);
 
 // live: ran in the selected period, meta: what sets same-name tests apart
@@ -170,9 +168,9 @@ const testDisplayInfo = (handler: TestDataHandler): (ref: TestNameRef) => TestIn
 const keySuffix = (ref: TestNameRef) => /\(([^()]+)\)\s*$/.exec(ref.key)?.[1];
 
 // same as the Summary and Health lists
-const renderTestName = (ref: TestNameRef, info: TestInfo, dim?: boolean) => {
+const renderTestName = (ref: TestNameRef, info: TestInfo, dim?: boolean, struck?: boolean) => {
     const suffix = info.meta ?? keySuffix(ref);
-    return <Text style={{ ...ellipsis, maxWidth: 260, opacity: dim ? 0.6 : 1, color: info.live ? undefined : getHordeTheme().palette.neutralTertiary }} title={`${ref.key}${info.live ? "" : ", no run in the selected period"}`}>
+    return <Text style={{ ...ellipsis, maxWidth: 260, opacity: dim ? 0.6 : 1, textDecoration: struck ? 'line-through' : undefined, color: info.live ? undefined : getHordeTheme().palette.neutralTertiary }} title={`${ref.key}${info.live ? "" : ", no run in the selected period"}`}>
         {ref.name}{!!suffix && <span style={{ fontSize: 11 }}> - {suffix}</span>}
     </Text>;
 };
@@ -208,89 +206,44 @@ const TestSearchCallout: React.FC<{ handler: TestDataHandler, exclude: Set<strin
         onDismiss={() => { setSearch(""); onDismiss(); }} />;
 });
 
-// assignments post at once, outside the dialog's Save and Discard
-const TeamTests: React.FC<{ handler: TestDataHandler, item: TestTeamItem, canEdit: boolean }> = observer(({ handler, item, canEdit }) => {
-    handler.subscribeToFilter();
+// staged in the item's transaction, the dialog's commit posts them
+const TeamTests: React.FC<{ item: TestTeamItem, canEdit: boolean, committing: boolean }> = observer(({ item, canEdit, committing }) => {
+    const handler = item.handler;
+    handler?.subscribeToFilter();
     testTeamHandler.subscribeToIndexUpdate();
+    item.subscribeUpdate();
 
     const [searchOpen, setSearchOpen] = useState(false);
-    const [, setTick] = useState(0);
-    // outlives the popup
-    const posts = useRef(new Map<TestNameRef, TestPost>()).current;
-    const running = useRef(false);
     const addRef = useRef<HTMLDivElement | null>(null);
-    const theme = getHordeTheme();
     const failureColor = getStatusColors().get(StatusColor.Failure);
-    const team = item.proxy;
     // rebuilt when the stream data settles, a mid-query build is redone
-    const infoKey = `${handler.filterUpdated}`;
-    const loading = handler.queryLoading;
+    const infoKey = `${handler?.filterUpdated}`;
+    const loading = handler?.queryLoading ?? false;
     const infoCache = useRef<{ key: string, partial: boolean, info: (ref: TestNameRef) => TestInfo }>();
     const cached = infoCache.current;
-    if (!cached || (!loading && (cached.key !== infoKey || cached.partial))) infoCache.current = { key: infoKey, partial: loading, info: testDisplayInfo(handler) };
-    const displayInfo = infoCache.current!.info;
+    if (handler && (!cached || (!loading && (cached.key !== infoKey || cached.partial)))) infoCache.current = { key: infoKey, partial: loading, info: testDisplayInfo(handler) };
+    const displayInfo = infoCache.current?.info;
 
-    if (!handler.stream) return null;
+    if (!handler || !handler.stream || !displayInfo) return null;
 
-    const touch = () => setTick(t => t + 1);
+    const staged = item.stagedTests;
+    // staged edits are dimmed, leaves also struck through
+    const members = handler.currentStreamTests.filter(ref => item.isMember(ref) || staged.has(ref)).sort(byTestName);
+    const exclude = new Set(members.map(ref => ref.id));
 
-    // queued posts go out in batches, one stream refetch per batch
-    const drain = async () => {
-        if (running.current) return;
-        running.current = true;
-        try {
-            for (;;) {
-                const batch = Array.from(posts.entries()).filter(([, post]) => post.state === 'queued');
-                if (!batch.length) break;
-                batch.forEach(([, post]) => post.state = 'posting');
-                touch();
-                const values = new Map(batch);
-                try {
-                    await handler.postAudits(batch.map(([ref]) => ref), (audit, ref) => { audit.team = values.get(ref)!.team; },
-                        (ref, ok, reason) => {
-                            const post = values.get(ref)!;
-                            // a newer request for the ref is left alone
-                            if (posts.get(ref) !== post) return;
-                            if (ok) {
-                                posts.delete(ref);
-                                handler.ensureTeamInFilter(post.team);
-                            } else {
-                                post.state = 'failed';
-                                post.reason = reason;
-                            }
-                            touch();
-                        });
-                } catch (reason) {
-                    // defensive, keeps the batch retryable and the loop going
-                    batch.forEach(([, post]) => { if (post.state === 'posting') { post.state = 'failed'; post.reason = String(reason); } });
-                    touch();
-                }
-            }
-        } finally {
-            running.current = false;
-        }
+    const renderTag = (ref: TestNameRef) => {
+        // true joins, false leaves, undefined is an untouched member
+        const edit = staged.get(ref);
+        const leaving = edit === false;
+        const error = item.testErrors.get(ref);
+        return <Stack key={`test-${ref.id}`} style={userTagStyle} horizontal verticalAlign="center">
+            {renderTestName(ref, displayInfo(ref), edit !== undefined, leaving)}
+            {!!error && !committing && <FontIcon iconName="ErrorBadge" title={`${error} Commit again to retry.`} style={{ fontSize: 13, paddingLeft: 6, color: failureColor }} />}
+            {committing && edit !== undefined
+                ? <Spinner size={SpinnerSize.xSmall} style={{ paddingLeft: 6 }} />
+                : canEdit && <FontIcon iconName={leaving ? "Undo" : "Cancel"} title={edit === undefined ? "remove" : "undo"} style={{ cursor: 'pointer', fontSize: 11, paddingLeft: 6 }} onClick={() => item.stageTest(ref, leaving)} />}
+        </Stack>;
     };
-
-    const enqueue = (ref: TestNameRef, value: string) => {
-        posts.set(ref, { team: value, state: 'queued' });
-        touch();
-        drain();
-    };
-    const retry = (ref: TestNameRef) => { const post = posts.get(ref); if (post) enqueue(ref, post.team); };
-    const forget = (ref: TestNameRef) => { posts.delete(ref); touch(); };
-
-    const tests = handler.currentStreamTests;
-    const memberIds = new Set(team ? tests.filter(ref => testTeamHandler.resolve(ref.team)?.id === team.id).map(ref => ref.id) : []);
-    // pending posts stay in the list until they settle
-    const members = tests.filter(ref => memberIds.has(ref.id) || posts.has(ref)).sort(byTestName);
-    const exclude = new Set([...memberIds, ...Array.from(posts.keys(), ref => ref.id)]);
-
-    const renderState = (ref: TestNameRef, post: TestPost) => post.state === 'failed'
-        ? <>
-            <FontIcon iconName="ErrorBadge" title={`${post.reason ?? "Request failed."} Click to retry.`} style={{ cursor: 'pointer', fontSize: 13, paddingLeft: 6, color: failureColor }} onClick={() => retry(ref)} />
-            <FontIcon iconName="Cancel" title="dismiss" style={{ cursor: 'pointer', fontSize: 11, paddingLeft: 6 }} onClick={() => forget(ref)} />
-        </>
-        : <Spinner size={SpinnerSize.xSmall} style={{ paddingLeft: 6 }} />;
 
     // five rows of tags before it scrolls
     const tagsMaxHeight = 5 * 23 + 4 * 6;
@@ -299,16 +252,8 @@ const TeamTests: React.FC<{ handler: TestDataHandler, item: TestTeamItem, canEdi
         <Label>Tests</Label>
         <div>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, maxHeight: tagsMaxHeight, overflowX: 'hidden', overflowY: 'auto' }}>
-                {members.map(ref => {
-                    const post = posts.get(ref);
-                    return <Stack key={`test-${ref.id}`} style={userTagStyle} horizontal verticalAlign="center">
-                        {renderTestName(ref, displayInfo(ref), !!post)}
-                        {post ? renderState(ref, post) : canEdit &&
-                            <FontIcon iconName="Cancel" title="remove" style={{ cursor: 'pointer', fontSize: 11, paddingLeft: 6 }} onClick={() => enqueue(ref, "")} />}
-                    </Stack>;
-                })}
-                {item.isDraft && <Text variant="small" style={{ color: theme.palette.neutralTertiary }}>Register the team first</Text>}
-                {canEdit && !!team &&
+                {members.map(renderTag)}
+                {canEdit &&
                     <div ref={addRef}>
                         <Stack style={{ ...userTagStyle, width: 46 }} horizontal verticalAlign="center" horizontalAlign="center">
                             <FontIcon iconName="AddTo" style={{ cursor: 'pointer', fontSize: 15, padding: 2 }} title="add a test" onClick={() => setSearchOpen(v => !v)} />
@@ -317,8 +262,8 @@ const TeamTests: React.FC<{ handler: TestDataHandler, item: TestTeamItem, canEdi
                 }
             </div>
             {/* outside the scroll box, the layer placeholder span must not land in it */}
-            {searchOpen && !!team &&
-                <TestSearchCallout handler={handler} exclude={exclude} displayInfo={displayInfo} target={addRef} onPick={ref => enqueue(ref, team.name)} onDismiss={() => setSearchOpen(false)} />
+            {searchOpen && canEdit &&
+                <TestSearchCallout handler={handler} exclude={exclude} displayInfo={displayInfo} target={addRef} onPick={ref => item.stageTest(ref, true)} onDismiss={() => setSearchOpen(false)} />
             }
         </div>
     </Stack>;
@@ -338,7 +283,7 @@ const onRenderAliasItem = (props: IPickerItemProps<ITag>) => {
 };
 
 // onRegistered fires when a draft registers, the dialog stays open
-export const TestTeamDetailsModal: React.FC<{ item: TestTeamItem, handler?: TestDataHandler, onDismiss: () => void, onRegistered?: (team: TestTeamProxy) => void }> = observer(({ item, handler, onDismiss, onRegistered }) => {
+export const TestTeamDetailsModal: React.FC<{ item: TestTeamItem, onDismiss: () => void, onRegistered?: (team: TestTeamProxy) => void }> = observer(({ item, onDismiss, onRegistered }) => {
     const [isCalloutVisible, setCalloutVisible] = useState(false);
     const [isCommitting, setCommitting] = useState(false);
     const [confirmUnregister, setConfirmUnregister] = useState(false);
@@ -355,7 +300,7 @@ export const TestTeamDetailsModal: React.FC<{ item: TestTeamItem, handler?: Test
     const theme = getHordeTheme();
 
     const readOnly = !item.isDraft && !testTeamHandler.canManage(item.proxy);
-    const canEdit = !readOnly;
+    const canEdit = !readOnly && !isCommitting;
 
     const userKey = [...(item.owners ?? []), ...(item.members ?? [])].join(",");
     useEffect(() => {
@@ -375,12 +320,13 @@ export const TestTeamDetailsModal: React.FC<{ item: TestTeamItem, handler?: Test
         setCommitting(true);
         const result = await item.commitTransaction();
         setCommitting(false);
-        if (result && wasDraft && item.proxy) {
+        // the team registers even when a test post fails
+        if (wasDraft && item.proxy) {
             onRegistered?.(item.proxy);
         }
-        if (result && thenClose) {
+        if (thenClose) {
             setCalloutVisible(false);
-            onDismiss();
+            if (result && !item.isTransient) onDismiss();
         }
     };
 
@@ -582,17 +528,17 @@ export const TestTeamDetailsModal: React.FC<{ item: TestTeamItem, handler?: Test
                     {!!item.lastError && <MessageBar messageBarType={MessageBarType.error} isMultiline={false}>{item.lastError}</MessageBar>}
                     {readOnly && <MessageBar messageBarType={MessageBarType.info} isMultiline={false}>View only, owners can edit.</MessageBar>}
                     <Stack horizontal tokens={{ childrenGap: 16 }} verticalAlign="start">
-                        <TextField label="Name" required disabled={readOnly} value={item.name} placeholder="team name" styles={{ root: { width: 320 } }}
+                        <TextField label="Name" required disabled={!canEdit} value={item.name} placeholder="team name" styles={{ root: { width: 320 } }}
                             onChange={(_, value) => item.name = value ?? ""}
                             onBlur={() => { const trimmed = item.name.trim(); if (trimmed !== item.name) item.name = trimmed; }} />
-                        <ComboBox key={`category-${item.category ?? ""}`} label="Category" disabled={readOnly} allowFreeform autoComplete="on" placeholder="none"
+                        <ComboBox key={`category-${item.category ?? ""}`} label="Category" disabled={!canEdit} allowFreeform autoComplete="on" placeholder="none"
                             options={categoryOptions} text={item.category ?? ""} styles={{ root: { width: 200 } }}
                             onChange={(_1, option, _3, value) => { const text = option?.text ?? value; item.category = categoryOptions.find(o => o.key === text?.toLowerCase())?.text ?? text; }} />
                         <Stack>
                             <Label>Color</Label>
                             <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 8 }}>
                                 <div ref={colorRef}>
-                                    <DefaultButton disabled={readOnly} title={item.color ?? "no color"} onClick={() => { if (!item.color) item.color = randomTeamColor(); setColorPickerOpen(v => !v); }}
+                                    <DefaultButton disabled={!canEdit} title={item.color ?? "no color"} onClick={() => { if (!item.color) item.color = randomTeamColor(); setColorPickerOpen(v => !v); }}
                                         onRenderText={() => item.color ? null : <FontIcon iconName="Color" style={{ fontSize: 16 }} />} text=" "
                                         styles={{ root: { minWidth: 0, width: 32, height: 32, padding: 0, borderRadius: 8, backgroundColor: item.color, border: item.color ? 'none' : undefined } }} />
                                     {colorPickerOpen &&
@@ -612,7 +558,7 @@ export const TestTeamDetailsModal: React.FC<{ item: TestTeamItem, handler?: Test
                     {item.isRenamed && <MessageBar messageBarType={MessageBarType.info} isMultiline={false}>The previous name is kept as an alias so the tests keep resolving.</MessageBar>}
                     <Stack tokens={{ childrenGap: 5 }}>
                         <Label>Aliases</Label>
-                        <TagPicker disabled={readOnly} selectedItems={aliasTags}
+                        <TagPicker disabled={!canEdit} selectedItems={aliasTags}
                             styles={{ input: { height: 28 }, itemsWrapper: { marginRight: 3, marginBottom: 2 } }}
                             inputProps={{ placeholder: aliasTags.length ? undefined : "other names resolving to the team" }}
                             pickerSuggestionsProps={{ noResultsFoundText: "type an alias" }}
@@ -627,7 +573,7 @@ export const TestTeamDetailsModal: React.FC<{ item: TestTeamItem, handler?: Test
                         {renderUsers("Owners", TeamUserType.Owner, item.owners)}
                         {renderUsers("Members", TeamUserType.Member, item.members)}
                     </Stack>
-                    {!!handler && <TeamTests handler={handler} item={item} canEdit={canEdit} />}
+                    <TeamTests item={item} canEdit={canEdit} committing={isCommitting} />
                     <Stack horizontal verticalAlign="center" style={{ paddingTop: 4 }}>
                         {!item.isDraft && canEdit &&
                             <DefaultButton text="Unregister" disabled={isCommitting} onClick={() => setConfirmUnregister(true)}

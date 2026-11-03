@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { action, makeObservable, observable } from "mobx";
-import { TestDataVersionRegistrar } from "./testData";
+import { TestDataHandler, TestDataVersionRegistrar, TestNameRef } from "./testData";
 import { GetAccountEntitlementsResponse } from "horde/backend/Api";
 import backend from "horde/backend";
 import dashboard from "horde/backend/Dashboard";
@@ -134,16 +134,23 @@ export abstract class TestTeamProxy {
 
 // transaction wrapper, same shape as TestHealthItem
 export class TestTeamItem {
-    constructor(proxy?: TestTeamProxy) {
+    constructor(proxy?: TestTeamProxy, handler?: TestDataHandler) {
         this.proxy = proxy;
+        this.handler = handler;
         this.draftColor = proxy ? undefined : randomTeamColor();
         makeObservable(this);
     }
 
     // set once a draft registers
     proxy?: TestTeamProxy;
+    // posts the staged test assignments
+    readonly handler?: TestDataHandler;
     private transientCopy?: TestTeam;
     private readonly draftColor?: string;
+    // staged assignments, true joins the team, false leaves it
+    private readonly testEdits: Map<TestNameRef, boolean> = new Map();
+    // failures of the last commit, the edits stay staged
+    readonly testErrors: Map<TestNameRef, string> = new Map();
 
     // cleared by the next edit
     lastError?: string;
@@ -176,39 +183,104 @@ export class TestTeamItem {
     }
 
     get isTransient(): boolean {
-        return this.transientCopy !== undefined;
+        return this.transientCopy !== undefined || this.testEdits.size > 0;
     }
 
     get canCommit(): boolean {
-        return this.isTransient && this.transientCopy!.name.trim().length > 0;
+        return this.isTransient && this.name.trim().length > 0;
     }
 
     // the server keeps the old name as alias
     get isRenamed(): boolean {
-        return !!this.proxy && this.isTransient && teamKey(this.transientCopy!.name) !== teamKey(this.proxy.name);
+        return !!this.proxy && !!this.transientCopy && teamKey(this.transientCopy.name) !== teamKey(this.proxy.name);
     }
 
+    // server-side membership, by resolved team
+    isMember(test: TestNameRef): boolean {
+        return !!this.proxy && testTeamHandler.resolve(test.team)?.id === this.proxy.id;
+    }
+
+    // staged assignments by test, true joins the team, false leaves it
+    get stagedTests(): ReadonlyMap<TestNameRef, boolean> {
+        return this.testEdits;
+    }
+
+    // stages a join or a leave, back to the server state drops the edit
+    stageTest(test: TestNameRef, join: boolean) {
+        if (this.isMember(test) === join) {
+            this.testEdits.delete(test);
+        } else {
+            this.testEdits.set(test, join);
+        }
+        this.testErrors.delete(test);
+        this.lastError = undefined;
+        this.setUpdated();
+    }
+
+    // the team first, then the test assignments with its name
     async commitTransaction(): Promise<boolean> {
         if (!this.isTransient) return true;
 
-        const copy = this.transientCopy!;
-        copy.name = copy.name.trim();
+        if (this.transientCopy) {
+            const copy = this.transientCopy;
+            copy.name = copy.name.trim();
 
-        // keep the edits on failure so the user can retry
-        if (!await testTeamHandler.post(this, copy)) {
+            // keep the edits on failure so the user can retry
+            if (!await testTeamHandler.post(this, copy)) {
+                this.setUpdated();
+                return false;
+            }
+            this.transientCopy = undefined;
+        }
+
+        this.lastError = undefined;
+        this.setUpdated();
+        return await this.commitTests();
+    }
+
+    // failed posts stay staged with their reason, the next commit retries them
+    private async commitTests(): Promise<boolean> {
+        if (!this.testEdits.size) return true;
+        if (!this.handler || !this.proxy) {
+            this.lastError = "The test assignments cannot be posted.";
             this.setUpdated();
             return false;
         }
 
-        this.transientCopy = undefined;
-        this.lastError = undefined;
+        const handler = this.handler;
+        const team = this.proxy.name;
+        const edits = new Map(this.testEdits);
+        this.testErrors.clear();
+        const fail = (test: TestNameRef, reason?: string) => this.testErrors.set(test, reason ?? "Request failed.");
+        try {
+            await handler.postAudits(Array.from(edits.keys()), (audit, test) => { audit.team = edits.get(test) ? team : ""; },
+                (test, ok, reason) => {
+                    if (ok) {
+                        this.testEdits.delete(test);
+                        handler.ensureTeamInFilter(edits.get(test) ? team : undefined);
+                    } else {
+                        fail(test, reason);
+                    }
+                });
+        } catch (reason) {
+            // defensive, the unsettled edits stay retryable
+            edits.forEach((_, test) => { if (this.testEdits.has(test) && !this.testErrors.has(test)) fail(test, String(reason)); });
+        }
+
+        const failures = this.testErrors.size;
+        if (failures) {
+            const [first] = this.testErrors.values();
+            this.lastError = failures === 1 ? first : `${failures} test assignments failed.`;
+        }
         this.setUpdated();
-        return true;
+        return !failures;
     }
 
     discardTransaction() {
         if (this.isTransient) {
             this.transientCopy = undefined;
+            this.testEdits.clear();
+            this.testErrors.clear();
             this.lastError = undefined;
             this.setUpdated();
         }
@@ -267,7 +339,7 @@ export class TestTeamItem {
     }
 
     get color() {
-        return this.team?.color ?? (this.isTransient ? undefined : this.draftColor);
+        return this.team?.color ?? (this.transientCopy ? undefined : this.draftColor);
     }
 
     set color(value: string | undefined) {

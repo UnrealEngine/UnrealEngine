@@ -460,7 +460,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
 
     const openTeam = (e: TeamEntry) => {
         if (e.team) {
-            setTeamDialog({ item: new TestTeamItem(e.team) });
+            setTeamDialog({ item: new TestTeamItem(e.team, handler) });
         } else {
             setTeamDialog({ registerText: e.variants[0] });
         }
@@ -477,7 +477,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
     // same commit path as the +
     const registerLoose = async (text: string) => {
         setTeamDialog({});
-        const item = new TestTeamItem();
+        const item = new TestTeamItem(undefined, handler);
         item.name = text;
         if (await item.commitTransaction()) {
             selectTeamText(item.proxy?.name ?? text);
@@ -549,7 +549,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
                     confirmText="Register" cancelText="Cancel"
                     onConfirm={() => { registerLoose(teamDialog.registerText!); }} onCancel={() => setTeamDialog({})} />
             }
-            {!!teamDialog.item && <TestTeamDetailsModal item={teamDialog.item} handler={handler} onDismiss={() => setTeamDialog({})} onRegistered={(team) => selectTeamText(team.name)} />}
+            {!!teamDialog.item && <TestTeamDetailsModal item={teamDialog.item} onDismiss={() => setTeamDialog({})} onRegistered={(team) => selectTeamText(team.name)} />}
             <Pivot styles={{ root: { height: 32 }, link: { height: 32, lineHeight: 32 }, linkIsSelected: { height: 32, lineHeight: 32 } }} selectedKey={view} onLinkClick={(item) => {handler.setSearchParam("view", item?.props?.itemKey ?? TestViewType.Summary)}}>
                 <PivotItem headerText="Latest Status" itemKey={TestViewType.Summary} itemIcon={testViewIcons.get(TestViewType.Summary)} />
                 <PivotItem headerText="Health" itemKey={TestViewType.Health} itemIcon={testViewIcons.get(TestViewType.Health)} />
@@ -560,7 +560,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
                     <Stack horizontal verticalAlign="center">
                         <IconButton title="Register a team" ariaLabel="Register a team" iconProps={{ iconName: "AddTo" }}
                             styles={teamHeaderButtonStyles}
-                            onClick={() => setTeamDialog({ item: new TestTeamItem() })} />
+                            onClick={() => setTeamDialog({ item: new TestTeamItem(undefined, handler) })} />
                         <IconButton title="Team list options" ariaLabel="Team list options" iconProps={{ iconName: "MoreVertical" }} menuIconProps={{ style: { display: "none" } }}
                             styles={{ ...teamHeaderButtonStyles, root: { ...teamHeaderButtonStyles.root, opacity: 0.75 }, rootHovered: { ...activeStyle, opacity: 1 }, rootExpanded: { ...activeStyle, opacity: 1 } }}
                             menuProps={{
