@@ -151,9 +151,11 @@ uint2 CompressBlock_ETC1S(in float3 Block[16], bool bCoCg)
 	uint ColorBits = 0u;
 	if (bCoCg)
 	{
+		// Scale a copy: EtcGetBlockWeights below compares the unscaled average against the unscaled block pixels.
+		float3 PackedBaseColor = BaseColorAvg;
 		float CoCgScale = EtcGetYCoCgScale(BaseColorMin.xy, BaseColorMax.xy);
-		EtcApplyYCoCgScale(BaseColorAvg.xy, CoCgScale);
-		ColorBits = EtcPackColorBits(BaseColorAvg);
+		EtcApplyYCoCgScale(PackedBaseColor.xy, CoCgScale);
+		ColorBits = EtcPackColorBits(PackedBaseColor);
 		ColorBits |= (((uint)CoCgScale - 1) << 19u);
 	}
 	else
