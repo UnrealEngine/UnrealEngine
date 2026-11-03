@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "StateTreeExecutionTypes.h"
 #include "StateTreeSchema.h"
 #include "StateTreeTypes.h"
 #include "StateTreeEditorData.h"
@@ -43,6 +44,88 @@ UCLASS(HideDropdown)
 class UStateTreeTestSchema2 : public UStateTreeSchema
 {
 	GENERATED_BODY()
+};
+
+/** Allows only the listed node structs and Blueprint classes, and can forbid kinds of node, to test that schema rules are enforced. */
+UCLASS(HideDropdown)
+class UStateTreeTestRestrictiveSchema : public UStateTreeSchema
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override
+	{
+		return AllowedStructs.Contains(InScriptStruct);
+	}
+	virtual bool IsClassAllowed(const UClass* InClass) const override
+	{
+		return AllowedClasses.Contains(InClass);
+	}
+	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override
+	{
+		return InStruct.IsA<UClass>();
+	}
+	virtual bool IsScheduledTickAllowed() const override
+	{
+		return bAllowScheduledTick;
+	}
+	virtual bool IsStateTypeAllowed(EStateTreeStateType InStateType) const override
+	{
+		return InStateType != EStateTreeStateType::Linked;
+	}
+	virtual bool IsStateSelectionAllowed(EStateTreeStateSelectionBehavior InBehavior) const override
+	{
+		return InBehavior != EStateTreeStateSelectionBehavior::TrySelectChildrenAtRandom;
+	}
+	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const override
+	{
+		return ContextDataDescs;
+	}
+#if WITH_EDITOR
+	virtual bool AllowEnterConditions() const override
+	{
+		return bAllowOptionalFeatures;
+	}
+	virtual bool AllowUtilityConsiderations() const override
+	{
+		return bAllowOptionalFeatures;
+	}
+	virtual bool AllowEvaluators() const override
+	{
+		return bAllowOptionalFeatures;
+	}
+	virtual bool AllowMultipleTasks() const override
+	{
+		return bAllowMultipleTasks;
+	}
+	virtual bool AllowGlobalParameters() const override
+	{
+		return bAllowOptionalFeatures;
+	}
+	virtual bool AllowTasksCompletion() const override
+	{
+		return bAllowOptionalFeatures;
+	}
+#endif // WITH_EDITOR
+
+	UPROPERTY()
+	TArray<TObjectPtr<const UScriptStruct>> AllowedStructs;
+
+	UPROPERTY()
+	TArray<TObjectPtr<const UClass>> AllowedClasses;
+
+	UPROPERTY()
+	TArray<FStateTreeExternalDataDesc> ContextDataDescs;
+
+	/** Enter conditions, utility considerations, evaluators, global parameters and task completion. */
+	UPROPERTY()
+	bool bAllowOptionalFeatures = true;
+
+	UPROPERTY()
+	bool bAllowScheduledTick = false;
+
+	UPROPERTY()
+	bool bAllowMultipleTasks = true;
 };
 
 // Custom editor data class for testing ValidateStateTree with custom types

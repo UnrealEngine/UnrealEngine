@@ -65,6 +65,12 @@ EVisibility IsConsiderationVisible(const TSharedPtr<IPropertyHandle>& StructProp
  */
 EStateTreeConditionEvaluationMode GetConditionEvaluationMode(const TSharedPtr<IPropertyHandle>& StructProperty);
 
+/** @return condition evaluation method of the specified node, or Evaluated if the node is not a valid condition. */
+EStateTreeConditionEvaluationMode GetConditionEvaluationMode(const FStateTreeEditorNode& EditorNode);
+
+/** Set the condition evaluation method on the specified node. Does nothing if the node is not a valid condition. */
+void SetConditionEvaluationMode(FStateTreeEditorNode& EditorNode, EStateTreeConditionEvaluationMode EvaluationMode);
+
 /**
  * @param StructProperty Property handle pointing to a FStateTreeEditorNode. 
  * @return Whether specified task node is marked as disable. Will return false if node is not a valid task.
@@ -77,6 +83,9 @@ bool IsTaskDisabled(const TSharedPtr<IPropertyHandle>& StructProperty);
  */
 bool IsTaskEnabled(const FStateTreeEditorNode& EditorNode);
 
+/** Set the TaskEnabled flag on the specified task. Does nothing if the node is not a valid task. */
+void SetTaskEnabled(FStateTreeEditorNode& EditorNode, bool bEnabled);
+
 /** @return Whether the specified task is marked as ConsideredForCompletion.  Will return false if node is not a valid task. */
 bool IsTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode);
 
@@ -85,6 +94,12 @@ void SetTaskConsideredForCompletion(FStateTreeEditorNode& EditorNode, bool bIsCo
 
 /** @return Whether the ConsideredForCompletion flag can be edited on the specified task. */
 bool CanEditTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode);
+
+/**
+ * @return Whether the ConsideredForCompletion flag can be changed on the specified task right now: it must be editable and the task enabled.
+ * The editor hides the completion toggle on a disabled task, and the compiler ignores the flag there.
+ */
+bool CanSetTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode);
 
 /**
  * Execute the provided function within a Transaction 

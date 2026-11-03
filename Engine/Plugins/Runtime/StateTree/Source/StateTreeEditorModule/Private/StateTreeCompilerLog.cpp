@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeCompilerLog.h"
+#include "StateTreeCompilerLogMessage.h"
 #include "IMessageLogListing.h"
 #include "Misc/UObjectToken.h"
 #include "StateTree.h"
@@ -15,7 +16,7 @@ TArray<TSharedRef<FTokenizedMessage>> FStateTreeCompilerLog::ToTokenizedMessages
 	TArray<TSharedRef<FTokenizedMessage>> TokenisedMessages;
 	for (const FStateTreeCompilerLogMessage& StateTreeMessage : Messages)
 	{
-		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create((EMessageSeverity::Type)StateTreeMessage.Severity);
+		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(StateTreeMessage.Severity);
 
 		if (StateTreeMessage.State != nullptr)
 		{
@@ -36,7 +37,7 @@ TArray<TSharedRef<FTokenizedMessage>> FStateTreeCompilerLog::ToTokenizedMessages
 
 		if (!StateTreeMessage.Message.IsEmpty())
 		{
-			Message->AddToken(FTextToken::Create(FText::FromString(StateTreeMessage.Message)));
+			Message->AddToken(FTextToken::Create(StateTreeMessage.Message));
 		}
 
 		TokenisedMessages.Add(Message);
@@ -64,19 +65,7 @@ void FStateTreeCompilerLog::DumpToLog(const UStateTree* Asset, const FLogCategor
 
 	for (const FStateTreeCompilerLogMessage& StateTreeMessage : Messages)
 	{
-		FString Message;
-		
-		if (StateTreeMessage.State != nullptr)
-		{
-			Message += FString::Printf(TEXT("State '%s': "), *StateTreeMessage.State->Name.ToString());
-		}
-
-		if (StateTreeMessage.Item.ID.IsValid())
-		{
-			Message += FString::Printf(TEXT("%s '%s': "), *UEnum::GetDisplayValueAsText(StateTreeMessage.Item.DataSource).ToString(), *StateTreeMessage.Item.Name.ToString());
-		}
-
-		Message += StateTreeMessage.Message;
+		const FString Message = LexToString(StateTreeMessage);
 
 		switch (StateTreeMessage.Severity)
 		{

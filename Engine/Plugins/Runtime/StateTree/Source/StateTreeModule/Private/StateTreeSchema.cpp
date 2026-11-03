@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeSchema.h"
+#include "StateTreeExecutionTypes.h"
 #include "StateTreeTypes.h"
 #include "Blueprint/StateTreeNodeBlueprintBase.h"
+#if WITH_EDITOR
+#include "Kismet/KismetSystemLibrary.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeSchema)
 
@@ -21,6 +25,18 @@ namespace UE::StateTree::Private
 		bCompletedStateBeforeTransitionSourceFailsTransition,
 		TEXT("Activate the EStateTreeStateSelectionRules::CompletedStateBeforeTransitionSourceFailsTransition rule.")
 	);
+
+#if WITH_EDITOR
+	static bool RaiseScriptErrorIfNull(const UStruct* InType, const UStateTreeSchema& InSchema)
+	{
+		if (InType == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Schema '%s' was asked about None."), *InSchema.GetClass()->GetName()));
+			return true;
+		}
+		return false;
+	}
+#endif // WITH_EDITOR
 }
 
 
@@ -49,3 +65,25 @@ EStateTreeStateSelectionRules UStateTreeSchema::GetStateSelectionRules() const
 
 	return Result;
 }
+
+#if WITH_EDITOR
+bool UStateTreeSchema::IsNodeStructAllowed(const UScriptStruct* NodeStruct) const
+{
+	return !UE::StateTree::Private::RaiseScriptErrorIfNull(NodeStruct, *this) && IsStructAllowed(NodeStruct);
+}
+
+bool UStateTreeSchema::IsNodeClassAllowed(const UClass* NodeClass) const
+{
+	return !UE::StateTree::Private::RaiseScriptErrorIfNull(NodeClass, *this) && IsClassAllowed(NodeClass);
+}
+
+bool UStateTreeSchema::IsExternalDataTypeAllowed(const UStruct* DataType) const
+{
+	return !UE::StateTree::Private::RaiseScriptErrorIfNull(DataType, *this) && IsExternalItemAllowed(*DataType);
+}
+
+TArray<FStateTreeExternalDataDesc> UStateTreeSchema::GetContextDataDescriptors() const
+{
+	return TArray<FStateTreeExternalDataDesc>(GetContextDataDescs());
+}
+#endif // WITH_EDITOR

@@ -1688,7 +1688,7 @@ FReply FStateTreeEditorNodeDetails::HandleToggleCompletionTaskClicked()
 		{
 			if (FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetMutableCommonNode(StructProperty))
 			{
-				if (UE::StateTreeEditor::EditorNodeUtils::IsTaskEnabled(*Node))
+				if (UE::StateTreeEditor::EditorNodeUtils::CanSetTaskConsideredForCompletion(*Node))
 				{
 					const bool bCurrentValue = UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(*Node);
 					UE::StateTreeEditor::EditorNodeUtils::SetTaskConsideredForCompletion(*Node, !bCurrentValue);

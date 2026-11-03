@@ -97,7 +97,7 @@ enum class EStateTreeStateChangeType : uint8
 
 
 /** Defines how to assign the result of a condition to evaluate.  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class EStateTreeConditionEvaluationMode : uint8
 {
 	/** Condition is evaluated to set the result. This is the normal behavior. */
@@ -173,7 +173,7 @@ struct TStateTreeExternalDataHandle : FStateTreeExternalDataHandle
  * Describes an external data. The data can point to a struct or object.
  * The code that handles StateTree ticking is responsible for passing in the actually data, see FStateTreeExecutionContext.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FStateTreeExternalDataDesc
 {
 	GENERATED_BODY()
@@ -214,15 +214,15 @@ struct FStateTreeExternalDataDesc
 	}
 	
 	/** Class or struct of the external data. */
-	UPROPERTY();
+	UPROPERTY(BlueprintReadOnly, Category = "StateTree")
 	TObjectPtr<const UStruct> Struct = nullptr;
 
 	/**
 	 * Name of the external data. Used only for bindable external data (enforced by the schema).
 	 * External data linked explicitly by the nodes (i.e. LinkExternalData) are identified only
-	 * by their type since they are used for unique instance of a given type.  
+	 * by their type since they are used for unique instance of a given type.
 	 */
-	UPROPERTY(VisibleAnywhere, Category = Common)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Common)
 	FName Name;
 	
 	/** Handle/Index to the StateTreeExecutionContext data views array */
@@ -230,7 +230,7 @@ struct FStateTreeExternalDataDesc
 	FStateTreeExternalDataHandle Handle;
 
 	/** Describes if the data is required or not. */
-	UPROPERTY();
+	UPROPERTY(BlueprintReadOnly, Category = "StateTree")
 	EStateTreeExternalDataRequirement Requirement = EStateTreeExternalDataRequirement::Required;
 
 #if WITH_EDITORONLY_DATA

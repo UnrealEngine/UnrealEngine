@@ -33,6 +33,8 @@
 #include "UObject/PropertyAccessUtil.h"
 #include "Serialization/TestUndeclaredScriptStructObjectReferences.h"
 
+#include "Logging/TokenizedMessage.h"
+
 #include "Math/InterpCurvePoint.h"
 #include "Math/UnitConversion.h"
 #include "Math/Vector.h"
@@ -95,6 +97,23 @@ namespace ESearchDir
 	{
 		FromStart,
 		FromEnd,
+	};
+}
+
+/**
+ * Severity of a tokenized message, ordered from most to least severe.
+ * @note Mirrored from Engine\Source\Runtime\Core\Public\Logging\TokenizedMessage.h
+ */
+UENUM(BlueprintType)
+namespace EMessageSeverity
+{
+	enum Type : int
+	{
+		CriticalError UMETA(Hidden),
+		Error,
+		PerformanceWarning,
+		Warning,
+		Info,
 	};
 }
 

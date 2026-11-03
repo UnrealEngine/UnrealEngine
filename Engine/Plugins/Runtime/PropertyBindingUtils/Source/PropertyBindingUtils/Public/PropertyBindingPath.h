@@ -137,7 +137,7 @@ private:
 };
 
 /** Struct describing a path segment in FPropertyBindingPath. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPropertyBindingPathSegment
 {
 	GENERATED_BODY()
@@ -228,18 +228,18 @@ struct FPropertyBindingPathSegment
 	
 private:
 	/** Name of the property */
-	UPROPERTY(VisibleAnywhere, Category = "Bindings")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bindings", meta=(AllowPrivateAccess="true"))
 	FName Name;
 
 	/** Array index if the property is dynamic or static array. */
-	UPROPERTY(VisibleAnywhere, Category = "Bindings")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bindings", meta=(AllowPrivateAccess="true"))
 	int32 ArrayIndex = INDEX_NONE;
 
 	/** Type of the instanced struct or object reference by the property at the segment. This allows the path to be resolved when it points to a specific instance. */
-	UPROPERTY(VisibleAnywhere, Category = "Bindings")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bindings", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<const UStruct> InstanceStruct = nullptr;
 
-	UPROPERTY(VisibleAnywhere, Category = "Bindings")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bindings", meta=(AllowPrivateAccess="true"))
 	EPropertyBindingPropertyAccessType InstancedStructAccessType = EPropertyBindingPropertyAccessType::Unset;
 
 #if WITH_EDITORONLY_DATA
@@ -262,7 +262,7 @@ private:
  *
  * You may also take a look at: FCachedPropertyPath, TFieldPath<>, FPropertyPath.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPropertyBindingPath
 {
 	GENERATED_BODY()
@@ -475,7 +475,7 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 	/** Path segments pointing to a specific property on the path. */
-	UPROPERTY(VisibleAnywhere, Category = "Bindings")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bindings", meta=(AllowPrivateAccess="true"))
 	TArray<FPropertyBindingPathSegment> Segments;
 
 	template<typename Allocator>

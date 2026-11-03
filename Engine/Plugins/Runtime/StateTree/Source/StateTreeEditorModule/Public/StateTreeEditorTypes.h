@@ -5,10 +5,71 @@
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "PropertyBindingPath.h"
+#include "PropertyBindingTypes.h"
 #include "StateTreeDelegate.h"
+#include "StateTreePropertyBindings.h"
 #include "UObject/Class.h"
 #include "StateTreeEditorTypes.generated.h"
+
+/** A binding address and its owner. Plain identity fields expose the path's editor-only identity to script. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeBindingEndpoint
+{
+	GENERATED_BODY()
+
+	FStateTreeBindingEndpoint() = default;
+	FStateTreeBindingEndpoint(const FGuid InOwnerID, const FString& InPath, const FStateTreeBindableStructDesc& InOwner)
+		: OwnerID(InOwnerID), Path(InPath), Owner(InOwner)
+	{
+	}
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FGuid OwnerID;
+
+	/** Typed address to pass directly to binding queries and edits. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FPropertyBindingPath BindingPath;
+
+	/** Internal property names, with an empty path addressing the whole owner. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Path;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FStateTreeBindableStructDesc Owner;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	EStateTreePropertyUsage Usage = EStateTreePropertyUsage::Invalid;
+
+	/** Evaluated only for an option or stored pairing; a standalone endpoint has no compatible pairing. */
+	UPROPERTY(meta = (PythonReadOnly))
+	EPropertyCompatibility Compatibility = EPropertyCompatibility::Incompatible;
+};
+
+/** A stored binding with addresses that Python can read and reuse. */
+USTRUCT(meta = (PythonType))
+struct FStateTreeBindingInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FStateTreePropertyPathBinding Binding;
+
+	/** For output bindings, the source address is the destination of the copy. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FStateTreeBindingEndpoint Source;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FStateTreeBindingEndpoint Target;
+
+	/** Set only for a whole-task source bound to a delegate listener. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Description;
+};
 
 /**
  * Id Struct to uniquely identify an FStateTreeEditorColor instance.
@@ -77,7 +138,7 @@ struct FStateTreeEditorColor
 	}
 
 	/** ID unique per State Tree Color Entry. Marked as struct export transient so that copy-pasting this entry does not result in the same repeating ID */
-	UPROPERTY(meta=(StructExportTransient))
+	UPROPERTY(VisibleAnywhere, Category = "Theme", meta=(StructExportTransient))
 	FStateTreeEditorColorRef ColorRef;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Theme")
