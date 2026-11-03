@@ -8,6 +8,8 @@ public class AnimGraph : ModuleRules
 {
 	public AnimGraph(ReadOnlyTargetRules Target) : base(Target)
 	{		
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		OverridePackageType = PackageOverrideType.EngineDeveloper;
 
         PublicDependencyModuleNames.AddRange(
