@@ -69,5 +69,12 @@ namespace UE::RunResult
 	{
 		/** Called by FCommandLine::Set: sets up the result (once) when agent mode, -UERunHarness or -ResultFile= asks for it. */
 		CORE_API void Initialize(const TCHAR* CommandLine);
+
+		/**
+		 * Called once the project's log folder is final (FEngineLoop, after the output devices are set up): arms the
+		 * no-allocation crash record on the default result path, so a crash before engine init still leaves a record.
+		 * FPaths caches the saved folder on first use, so nothing may ask for it before this point.
+		 */
+		CORE_API void NoteLogDirectoryReady();
 	}
 }
