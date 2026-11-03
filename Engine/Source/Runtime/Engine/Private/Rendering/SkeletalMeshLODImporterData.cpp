@@ -108,6 +108,7 @@ void FSkeletalMeshImportData::CopyLODImportData(
 		Face.iWedge[1] = Faces[f].WedgeIndex[1];
 		Face.iWedge[2] = Faces[f].WedgeIndex[2];
 		Face.MeshMaterialIndex = Faces[f].MatIndex;
+		Face.PolygonId = Faces[f].PolygonId;
 
 		Face.TangentX[0] = Faces[f].TangentX[0];
 		Face.TangentX[1] = Faces[f].TangentX[1];
@@ -162,6 +163,7 @@ bool FSkeletalMeshImportData::ReplaceSkeletalMeshGeometryImportData(const USkele
 	ImportData->bHasNormals = OriginalSkeletalMeshImportData.bHasNormals;
 	ImportData->bHasTangents = OriginalSkeletalMeshImportData.bHasTangents;
 	ImportData->bHasVertexColors = OriginalSkeletalMeshImportData.bHasVertexColors;
+	ImportData->bHasPolygons = OriginalSkeletalMeshImportData.bHasPolygons;
 	ImportData->NumTexCoords = OriginalSkeletalMeshImportData.NumTexCoords;
 
 	ImportData->Materials.Reset();
@@ -664,6 +666,7 @@ enum
 	RAW_SKELETAL_MESH_BULKDATA_VER_CompressMorphTargetData = 3,
 	RAW_SKELETAL_MESH_BULKDATA_VER_VertexAttributes = 4,
 	RAW_SKELETAL_MESH_BULKDATA_VER_Keep_Sections_Separate = 5,
+	RAW_SKELETAL_MESH_BULKDATA_VER_PolygonInformation = 6,
 	// Add new raw mesh versions here.
 
 	RAW_SKELETAL_MESH_BULKDATA_VER_PLUS_ONE,
@@ -693,6 +696,10 @@ FArchive& operator<<(FArchive& Ar, FSkeletalMeshImportData& RawMesh)
 	Ar << bDummyFlag1;
 	Ar << RawMesh.bHasNormals;
 	Ar << RawMesh.bHasTangents;
+	if (Version >= RAW_SKELETAL_MESH_BULKDATA_VER_PolygonInformation)
+	{
+		Ar << RawMesh.bHasPolygons;
+	}
 	Ar << RawMesh.bHasVertexColors;
 	Ar << bDummyFlag2;
 	Ar << RawMesh.MaxMaterialIndex;
@@ -2126,19 +2133,45 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 			ValidAttributes.Add(VertexAttributeName);
 		}
 	}
+
+	// Do we have polygonized mesh?
+	bool bIsPolygonized = bHasPolygons;
+	TSet<int32> UniquePolygonIds;
+	if (bIsPolygonized)
+	{
+		for (const SkeletalMeshImportData::FTriangle& Triangle: Faces)
+		{
+			// If even one polygon id is invalid, we just store the triangulation. We don't try to fill in the gaps.
+			if (Triangle.PolygonId == INDEX_NONE)
+			{
+				bIsPolygonized = false;
+				break;
+			}
+			else
+			{
+				UniquePolygonIds.Add(Triangle.PolygonId);
+			}
+		}
+	}
+	
+	TTriangleAttributesRef<int32> PolygonAssociation;
+	if (bIsPolygonized)
+	{
+		MeshAttributes.RegisterTrianglePolygonAssociationAttribute();
+		PolygonAssociation = MeshAttributes.GetPolygonAssociation();
+	}
 	
 	VertexInstanceUVs.SetNumChannels(NumTexCoords);
 	OutMeshDescription.SetNumUVChannels(NumTexCoords);
 	
 	// Avoid repeated allocations and reserve the target buffers right off the bat.
 	OutMeshDescription.ReserveNewPolygonGroups(Materials.Num());
-	OutMeshDescription.ReserveNewPolygons(Faces.Num());
+	OutMeshDescription.ReserveNewPolygons(bIsPolygonized ? UniquePolygonIds.Num() : Faces.Num());
 	OutMeshDescription.ReserveNewTriangles(Faces.Num());
 	OutMeshDescription.ReserveNewVertexInstances(Wedges.Num());
 	OutMeshDescription.ReserveNewVertices(Points.Num());
 	MeshAttributes.ReserveNewBones(RefBonesBinary.Num());
 	
-
 	// Copy the vertex positions first and maintain a map so that we can go from the import data's raw vertex index
 	// to the mesh description's VertexID.
 	TArray<FVertexID> VertexIDMap;
@@ -2315,6 +2348,11 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 			FaceSmoothingMasks.SetNum(PolygonID.GetValue() + 1);
 		}
 		FaceSmoothingMasks[PolygonID.GetValue()] = Triangle.SmoothingGroups;
+		
+		if (PolygonAssociation.IsValid())
+		{
+			PolygonAssociation[TriangleID] = Triangle.PolygonId;
+		}
 	}
 
 	// Convert morph targets
@@ -2467,6 +2505,12 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 		}
 	}
 
+	if (PolygonAssociation.IsValid())
+	{
+		OutMeshDescription.PolygonizeMesh(MeshAttribute::Triangle::PolygonAssociation);
+		MeshAttributes.UnregisterTrianglePolygonAssociationAttribute();
+	}
+	
 	OutMeshDescription.BuildIndexers();
 	
 	return true;
@@ -2815,46 +2859,17 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 	SkelMeshImportData.NumTexCoords = FMath::Min<int32>(VertexInstanceUVs.GetNumChannels(), (int32)MAX_TEXCOORDS);
 	SkelMeshImportData.bHasNormals = bHaveValidNormals;
 	SkelMeshImportData.bHasTangents = bHaveValidTangents;
+	SkelMeshImportData.bHasPolygons = InMeshDescription.Polygons().Num() != InMeshDescription.Triangles().Num();
 	
-	SkelMeshImportData.Wedges.SetNumZeroed(InMeshDescription.VertexInstances().GetArraySize());
-	
-	auto FillWedge = [&MeshDescription=InMeshDescription, &SkelMeshImportData, &VertexInstanceColors, &VertexInstanceUVs](const FVertexInstanceID InVertexInstanceID, SkeletalMeshImportData::FVertex& OutWedge)
-	{
-		OutWedge.VertexIndex = static_cast<uint32>(MeshDescription.GetVertexInstanceVertex(InVertexInstanceID).GetValue());
-		OutWedge.MatIndex = 0;			// We set this later -- not that this is actually used by any internal process.
-		
-		constexpr bool bSRGB = false; //avoid linear to srgb conversion
-		const FLinearColor VertexColor = VertexInstanceColors[InVertexInstanceID];
-		if (VertexColor != FLinearColor::Black)
-		{
-			SkelMeshImportData.bHasVertexColors = true;
-		}
-		OutWedge.Color = VertexColor.ToFColor(bSRGB);
-		
-		for (int32 UVChannelIndex = 0; UVChannelIndex < static_cast<int32>(SkelMeshImportData.NumTexCoords); ++UVChannelIndex)
-		{
-			OutWedge.UVs[UVChannelIndex] = VertexInstanceUVs.Get(InVertexInstanceID, UVChannelIndex);
-		}
-	};
-	
-	for (FVertexInstanceID VertexInstanceID: InMeshDescription.VertexInstances().GetElementIDs())
-	{
-		SkeletalMeshImportData::FVertex& Wedge = SkelMeshImportData.Wedges[VertexInstanceID.GetValue()];
-
-		FillWedge(VertexInstanceID, Wedge);
-	}
-	
-	// Keep track of which vertex instance ID has been used already. If it gets used again, make a duplicate, so that
-	// we don't end up with two wedges being used by the same face. Downstream algorithms do not like it.
-	// We have to do ensure that the vertex instances are kept in the same order that they got defined originally, because
-	// there are some models that add externally defined morph targets, and they require that the point order is kept
-	// consistent.
-	TBitArray UsedWedges;
-	UsedWedges.SetNum(InMeshDescription.VertexInstances().GetArraySize(), false);
+	// All wedges are sequential and non-shared, since downstream algorithms seem to rely on this attribute.
+	SkelMeshImportData.Wedges.SetNumZeroed(InMeshDescription.Triangles().Num() * 3);
 	
 	//////////////////////////////////////////////////////////////////////////
 	// Copy the triangles
+	
 	SkelMeshImportData.Faces.SetNumZeroed(InMeshDescription.Triangles().GetArraySize());
+	int32 WedgeIndex = 0;
+	
 	for (FTriangleID TriangleID : InMeshDescription.Triangles().GetElementIDs())
 	{
 		FPolygonGroupID PolygonGroupID = InMeshDescription.GetTrianglePolygonGroup(TriangleID);
@@ -2864,6 +2879,8 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 		SkeletalMeshImportData::FTriangle& Face = SkelMeshImportData.Faces[TriangleIndex];
 		Face.MatIndex = PolygonGroupToMaterialIndex.FindChecked(PolygonGroupID);
 		Face.SmoothingGroups = 0;
+		Face.PolygonId = SkelMeshImportData.bHasPolygons ? InMeshDescription.GetTrianglePolygon(TriangleID).GetValue() : INDEX_NONE;
+
 		if (FaceSmoothingMasks.IsValidIndex(TriangleIndex))
 		{
 			Face.SmoothingGroups = FaceSmoothingMasks[TriangleIndex];
@@ -2894,22 +2911,28 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 				Face.TangentY[Corner] = FVector3f::ZeroVector;
 			}
 
-			int32 WedgeIndex = VertexInstanceID.GetValue();
-			if (!UsedWedges[WedgeIndex])
+			Face.WedgeIndex[Corner] = WedgeIndex;
+			
+			SkeletalMeshImportData::FVertex& Wedge = SkelMeshImportData.Wedges[WedgeIndex];
+			Wedge.VertexIndex = static_cast<uint32>(InMeshDescription.GetVertexInstanceVertex(VertexInstanceID).GetValue());
+		
+			// Avoid linear to sRGB conversion
+			constexpr bool bSRGB = false;
+			const FLinearColor VertexColor = VertexInstanceColors[VertexInstanceID];
+			if (VertexColor != FLinearColor::Black)
 			{
-				// This wedge has not been used before, mark it for first use, so that any subsequent use can be
-				// used to form a duplicate.
-				UsedWedges[WedgeIndex] = true;
+				SkelMeshImportData.bHasVertexColors = true;
 			}
-			else
+			Wedge.Color = VertexColor.ToFColor(bSRGB);
+		
+			for (int32 UVChannelIndex = 0; UVChannelIndex < static_cast<int32>(SkelMeshImportData.NumTexCoords); ++UVChannelIndex)
 			{
-				// Create a new, duplicate wedge.
-				WedgeIndex = SkelMeshImportData.Wedges.Num();
-				FillWedge(VertexInstanceID, SkelMeshImportData.Wedges.AddZeroed_GetRef());
+				Wedge.UVs[UVChannelIndex] = VertexInstanceUVs.Get(VertexInstanceID, UVChannelIndex);
 			}
 			
-			Face.WedgeIndex[Corner] = WedgeIndex;
-			SkelMeshImportData.Wedges[WedgeIndex].MatIndex = Face.MatIndex;
+			Wedge.MatIndex = Face.MatIndex;
+			
+			WedgeIndex++;
 		}
 	}
 

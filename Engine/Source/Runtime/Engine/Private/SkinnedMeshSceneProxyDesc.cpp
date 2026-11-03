@@ -47,7 +47,8 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 #if UE_ENABLE_DEBUG_DRAWING
 	DebugDrawColor = InComponent->GetDebugDrawColor();
 #endif
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
+	bPreferTrianglesForWireframe = InComponent->bPreferTrianglesForWireframe;
 	bClothPainting = InComponent->IsA<UDebugSkelMeshComponent>();
 #endif
 	if (GetScene())

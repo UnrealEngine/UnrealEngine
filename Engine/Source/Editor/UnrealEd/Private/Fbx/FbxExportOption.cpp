@@ -27,6 +27,7 @@ UFbxExportOption::UFbxExportOption(const FObjectInitializer& ObjectInitializer)
 	Collision = true;
 	bExportSourceMesh = false;
 	bExportMorphTargets = true;
+	bExportClothGeometry = true;
 	VertexColor = true;
 	MapSkeletalMotionToRoot = false;
 	bExportLocalTime = true;

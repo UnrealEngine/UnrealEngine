@@ -238,6 +238,18 @@ FArchive& operator<<(FArchive& Ar, FClothingAssetData_Legacy& A)
 }
 
 
+FSkeletalMeshBuildVersionDDCSerializationScope::FSkeletalMeshBuildVersionDDCSerializationScope(ESkeletalMeshBuildVersion InBuildVersion)
+{
+	checkf(BuildVersion == ESkeletalMeshBuildVersion::Invalid, TEXT("Another FSkeletalMeshBuildVersionDDCSerializationScope is active. Only one can be active on a given thread."));
+	
+	BuildVersion = InBuildVersion;
+}
+
+thread_local ESkeletalMeshBuildVersion FSkeletalMeshBuildVersionDDCSerializationScope::BuildVersion = ESkeletalMeshBuildVersion::Invalid;
+
+
+
+
 FSkeletalMeshClothBuildParams::FSkeletalMeshClothBuildParams()
 	: TargetAsset(nullptr)
 	, TargetLod(INDEX_NONE)
@@ -3155,7 +3167,14 @@ bool USkeletalMesh::CommitMeshDescription(
 		LODModel.bIsBuildDataAvailable = !BulkData->IsEmpty();
 		LODModel.bIsRawSkeletalMeshBulkDataEmpty = BulkData->IsEmpty();
 	}
-	
+
+	if (InParams.bUpdateBuildVersion || InParams.bForceUpdate)
+	{
+		// Set the render mesh build version to the latest to ensure we regenerate with all appropriate 
+		// render mesh fixes, in case the mesh didn't change. If bForceUpdate is true, then we force a
+		// GUID change regardless, which will amount to the same.
+		BuildVersion = ESkeletalMeshBuildVersion::Latest;
+	}
 
 	if (IsInGameThread() && InParams.bMarkPackageDirty)
 	{
@@ -3274,57 +3293,6 @@ void USkeletalMesh::SaveLODImportedData(const int32 LODIndex, const FSkeletalMes
 	{
 		CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
 		CommitMeshDescription(LODIndex);
-	}
-}
-
-bool USkeletalMesh::IsLODImportedDataBuildAvailable(const int32 LODIndex) const
-{
-	return HasMeshDescription(LODIndex);
-}
-
-bool USkeletalMesh::IsLODImportedDataEmpty(const int32 LODIndex) const
-{
-	return !HasMeshDescription(LODIndex);
-}
-
-void USkeletalMesh::GetLODImportedDataVersions(const int32 LODIndex, ESkeletalMeshGeoImportVersions& OutGeoImportVersion, ESkeletalMeshSkinningImportVersions& OutSkinningImportVersion) const
-{
-	OutGeoImportVersion = ESkeletalMeshGeoImportVersions::SkeletalMeshBuildRefactor;
-	OutSkinningImportVersion = ESkeletalMeshSkinningImportVersions::SkeletalMeshBuildRefactor;
-}
-
-void USkeletalMesh::SetLODImportedDataVersions(const int32 LODIndex, const ESkeletalMeshGeoImportVersions& InGeoImportVersion, const ESkeletalMeshSkinningImportVersions& InSkinningImportVersion)
-{
-}
-
-void USkeletalMesh::CopyImportedData(int32 SrcLODIndex, USkeletalMesh* SrcSkeletalMesh, int32 DestLODIndex, USkeletalMesh* DestSkeletalMesh)
-{
-	FMeshDescription MeshDescription;
-	if (SrcSkeletalMesh->CloneMeshDescription(SrcLODIndex, MeshDescription))
-	{
-		DestSkeletalMesh->CreateMeshDescription(DestLODIndex, MoveTemp(MeshDescription));
-		DestSkeletalMesh->CommitMeshDescription(DestLODIndex);
-	}
-}
-
-void USkeletalMesh::ReserveLODImportData(int32 MaxLODIndex)
-{
-}
-
-void USkeletalMesh::ForceBulkDataResident(const int32 LODIndex)
-{	
-}
-
-void USkeletalMesh::EmptyLODImportData(const int32 LODIndex)
-{
-	ClearMeshDescriptionAndBulkData(LODIndex);
-}
-
-void USkeletalMesh::EmptyAllImportData()
-{
-	for(int32 LODIndex = 0, LODCount = GetLODNum(); LODIndex < LODCount; ++LODIndex)
-	{
-		ClearMeshDescriptionAndBulkData(LODIndex);
 	}
 }
 
@@ -6149,6 +6117,12 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	
 	const bool bStoreDuplicatedVertices = GPUSkinCacheStoreDuplicatedVertices();
 	KeySuffix += bStoreDuplicatedVertices ? TEXT("_SDV_1") : TEXT("_SDV_0");
+	
+	// Include the render mesh build version, if set to non-default.
+	if (BuildVersion != ESkeletalMeshBuildVersion::Initial)
+	{
+		KeySuffix += FString::Printf(TEXT("_SKBV%d"), static_cast<int32>(BuildVersion));
+	}
 
 	// Invalidate the DDC for meshes that use the "Optimize For Instancing" (unified bone map)
 	// path so they rebuild with the unified-bone-map-aware RequiredBones/reparent-target fixes.

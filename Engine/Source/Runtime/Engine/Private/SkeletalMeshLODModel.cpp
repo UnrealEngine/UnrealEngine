@@ -316,6 +316,7 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
 	Ar.UsingCustomVersion(FRecomputeTangentCustomVersion::GUID);
 	Ar.UsingCustomVersion(FOverlappingVerticesCustomVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	// When data is cooked for server platform some of the
 	// variables are not serialized so that they're always
@@ -334,6 +335,28 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
 	{
 		Ar << S.BaseIndex;
 		Ar << S.NumTriangles;
+
+		if (Ar.IsLoading())
+		{
+			S.WireframeBaseIndex = 0;
+			S.NumWireLines = 0;
+		}
+		
+		// If we're inside a DDC read/write scope, then the skelmesh build version takes precedence over the global serialization version for reading
+		// the wireframe base index.
+		if (FSkeletalMeshBuildVersionDDCSerializationScope::IsActive())
+		{
+			if (FSkeletalMeshBuildVersionDDCSerializationScope::GetBuildVersion() >= ESkeletalMeshBuildVersion::PolygonWireframe)
+			{
+				Ar << S.WireframeBaseIndex;
+				Ar << S.NumWireLines;
+			}
+		}
+		else if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SkeletalMeshPolygonWireframe)
+		{
+			Ar << S.WireframeBaseIndex;
+			Ar << S.NumWireLines;
+		}
 	}
 
 	if (Ar.CustomVer(FSkeletalMeshCustomVersion::GUID) < FSkeletalMeshCustomVersion::RemoveTriangleSorting)
@@ -749,6 +772,12 @@ void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, int32 Idx)
 		{
 			TArray<int32> DummyIndexBuffer;
 			Ar << DummyIndexBuffer;
+			
+			if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SkeletalMeshPolygonWireframe)
+			{
+				TArray<int32> DummyIndexBuffer2;
+				Ar << DummyIndexBuffer2;
+			}
 		}
 
 		TArray<FBoneIndexType> TempActiveBoneIndices;
@@ -786,6 +815,11 @@ void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, int32 Idx)
 		else if(!StripFlags.IsEditorDataStripped())
 		{
 			Ar << IndexBuffer;
+			
+			if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SkeletalMeshPolygonWireframe)
+			{
+				Ar << WireframeIndexBuffer;
+			}
 		}
 
 		Ar << ActiveBoneIndices;
@@ -1087,6 +1121,7 @@ void FSkeletalMeshLODModel::GetResourceSizeEx(FResourceSizeEx& CumulativeResourc
 	CumulativeResourceSize.AddUnknownMemoryBytes(ActiveBoneIndices.GetAllocatedSize());
 	CumulativeResourceSize.AddUnknownMemoryBytes(RequiredBones.GetAllocatedSize());
 	CumulativeResourceSize.AddUnknownMemoryBytes(IndexBuffer.GetAllocatedSize());
+	CumulativeResourceSize.AddUnknownMemoryBytes(WireframeIndexBuffer.GetAllocatedSize());
 
 	CumulativeResourceSize.AddUnknownMemoryBytes(RawPointIndices2.GetAllocatedSize());
 	CumulativeResourceSize.AddUnknownMemoryBytes(MeshToImportVertexMap.GetAllocatedSize());

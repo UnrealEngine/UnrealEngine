@@ -214,6 +214,7 @@ public:
 		, bUseMikkTSpace(false)
 		, bComputeWeightedNormals(false)
 		, bCacheOptimize(true)
+		, bKeepPolygons(false)
 		, TargetPlatform(nullptr)
 		{
 		}
@@ -225,6 +226,7 @@ public:
 		bool bUseMikkTSpace;
 		bool bComputeWeightedNormals;
 		bool bCacheOptimize;
+		bool bKeepPolygons;
 		FOverlappingThresholds OverlappingThresholds;
 		const class ITargetPlatform* TargetPlatform;
 

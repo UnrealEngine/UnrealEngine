@@ -622,6 +622,9 @@ private:
 		// Force the normals or tangent in case the data is missing
 		Options.bComputeNormals |= !ImportData.bHasNormals;
 		Options.bComputeTangents |= !ImportData.bHasTangents;
+		
+		// Retain polygon wireframe outlines, if any, when building the mesh
+		Options.bKeepPolygons = ImportData.bHasPolygons && SkeletalMesh->GetBuildVersion() >= ESkeletalMeshBuildVersion::PolygonWireframe;
 
 		if (IsNaniteBuildEnabled())
 		{
@@ -838,24 +841,24 @@ FSkeletalMeshBuilder::FSkeletalMeshBuilder()
 static bool FinalizeContext(FScopedSlowTask& SlowTask, SkeletalMeshBuilderPrivate::FContext& Context)
 {
 	// Re-apply the morph target
-	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "RebuildMorphTarget", "Rebuilding morph targets..."));
+	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeletalMeshBuilder", "RebuildMorphTarget", "Rebuilding morph targets..."));
 	Context.BuildMorphTargets();
 
 	// Re-apply the alternate skinning it must be after the inline reduction
-	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "RebuildAlternateSkinning", "Rebuilding alternate skinning..."));
+	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeletalMeshBuilder", "RebuildAlternateSkinning", "Rebuilding alternate skinning..."));
 	Context.UpdateAlternateSkinWeights();
 
 	// Copy vertex attribute definitions and their values from the import model.
 	Context.UpdateLODInfoVertexAttributes();
 
-	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "RegenerateLOD", "Regenerate LOD..."));
+	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeletalMeshBuilder", "RegenerateLOD", "Regenerate LOD..."));
 	Context.PerformReductions();
 
 	// Re-apply the clothing using the UserSectionsData, this will ensure we remap correctly the cloth if the reduction has change the number of sections
-	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "RebuildClothing", "Rebuilding clothing..."));
+	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeletalMeshBuilder", "RebuildClothing", "Rebuilding clothing..."));
 	Context.RestoreClothingFromBackup();
 
-	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "RegenerateDependentLODs", "Regenerate Dependent LODs..."));
+	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeletalMeshBuilder", "RegenerateDependentLODs", "Regenerate Dependent LODs..."));
 	Context.RegenerateDependentLODs();
 
 	return true;
@@ -871,14 +874,14 @@ static bool BuildNanite(FScopedSlowTask& SlowTask, SkeletalMeshBuilderPrivate::F
 
 	if (Context.IsNaniteAssemblyBuild())
 	{
-		SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "BuildingNaniteAssembly", "Building Nanite assembly parts..."));
+		SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeletalMeshBuilder", "BuildingNaniteAssembly", "Building Nanite assembly parts..."));
 		if (!Context.BuildNaniteAssemblyData())
 		{
 			return false;
 		}
 	}
 
-	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeltalMeshBuilder", "BuildingNaniteData", "Building Nanite data..."));
+	SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("SkeletalMeshBuilder", "BuildingNaniteData", "Building Nanite data..."));
 
 	bool bBuildSuccess = Context.BuildNanite(OutRenderData);
 	if (!bBuildSuccess)
