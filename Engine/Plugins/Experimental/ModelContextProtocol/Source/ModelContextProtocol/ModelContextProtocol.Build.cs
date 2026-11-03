@@ -30,8 +30,8 @@ public class ModelContextProtocol : ModuleRules
 				"ToolsetRegistry"
 			});
 
-		// UE59 (MCP-14): BCryptGenRandom for the bearer token.
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
+		// UE59 (MCP-14): BCryptGenRandom for the bearer token, on every Microsoft platform.
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 		{
 			PublicSystemLibraries.Add("bcrypt.lib");
 		}
