@@ -236,6 +236,11 @@ IMPLEMENT_GLOBAL_SHADER(
 	"TriangleVisibilityPS", SF_Pixel);
 
 IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableFrontFacingCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionTriangleVisibility.usf",
+	"SelectableFrontFacingCS", SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(
 	FDynamicMeshSelectableVertexRegionTestCS,
 	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
 	"SelectableVertexRegionTestCS", SF_Compute);
@@ -275,6 +280,20 @@ bool FDynamicMeshSelectionTriangleVisibilityPS::ShouldCompilePermutation(
 	const FGlobalShaderPermutationParameters& InParameters)
 {
 	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectableFrontFacingCS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectableFrontFacingCS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
 }
 
 bool FDynamicMeshSelectableVertexRegionTestCS::ShouldCompilePermutation(

@@ -78,6 +78,14 @@ void UDynamicMeshSelectionVisualizer::SetStyle(const FGeometrySelectionVisualize
 	}
 }
 
+void UDynamicMeshSelectionVisualizer::SetShowBackFaces(bool bInShowBackFaces)
+{
+	if (ViewExtension.IsValid())
+	{
+		ViewExtension->SetShowBackFaces(bInShowBackFaces);
+	}
+}
+
 void UDynamicMeshSelectionVisualizer::HandleSelectablesChanged(
 	const FDynamicMeshChangeInfo& InChangeInfo, FDynamicMeshSelectables& InOutSelectables)
 {

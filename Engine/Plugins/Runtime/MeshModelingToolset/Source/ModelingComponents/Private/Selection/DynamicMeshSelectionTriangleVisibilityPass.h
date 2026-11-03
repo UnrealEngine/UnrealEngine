@@ -19,6 +19,7 @@ struct FDynamicMeshSelectionTriangleVisibilityInputs
 	FVector3f LocalViewOrigin = FVector3f::ZeroVector;
 	FVector3f LocalViewDirection = FVector3f::ForwardVector;
 	bool bPerspective = true;
+	bool bShowBackFaces = true;
 
 	FDynamicMeshSelectionPixelSpace PixelSpace;
 };
@@ -41,11 +42,16 @@ struct FDynamicMeshSelectionVisibilityBuffer
 	FRDGBufferRef VertexPositionPerPoint = nullptr;
 	FRDGBufferRef VertexPositionPairPerLine = nullptr;
 
+	FRDGBufferRef FrontFacingPointMask = nullptr;
+	FRDGBufferRef FrontFacingLineMask = nullptr;
+	FRDGBufferRef FrontFacingFaceMask = nullptr;
+
 	FMatrix44f LocalToClip = FMatrix44f::Identity;
 
 	FVector3f LocalViewOrigin = FVector3f::ZeroVector;
 	FVector3f LocalViewDirection = FVector3f::ForwardVector;
 	bool bPerspective = true;
+	bool bShowBackFaces = true;
 
 	FDynamicMeshSelectionPixelSpace PixelSpace;
 
@@ -55,11 +61,21 @@ struct FDynamicMeshSelectionVisibilityBuffer
 	}
 };
 
+float GetDynamicMeshSelectionFrontFaceSign(const FMatrix& InLocalToWorld);
+
 FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityPass(
 	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& InVisibilityInputs, FRDGBufferRef InVertexPositionsPerTriangleCorner,
 	FDynamicMeshSelectionSurfaceDepth& OutSurfaceDepth);
 
 FDynamicMeshSelectableOcclusionParameters GetDynamicMeshSelectableOcclusionParameters(
 	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer);
+
+FRDGBufferRef AddDynamicMeshSelectableFrontFacingPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
+	FRDGBufferRef InElementPerTriangleSlot,
+	uint32 InNumSlotsPerTriangle,
+	uint32 InNumElements,
+	const TCHAR* InName);
 
 }

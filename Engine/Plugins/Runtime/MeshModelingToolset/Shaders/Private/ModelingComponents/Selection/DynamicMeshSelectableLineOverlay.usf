@@ -49,7 +49,8 @@ void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolant
 	Out = (FLineOverlayInterpolants)0;
 	Out.LineSelectionFlags = In.LineSelectionFlags;
 
-	if ((Out.LineSelectionFlags != 0u) != (bDrawSelected != 0u))
+	const bool bLineSelectedOrHovered = (Out.LineSelectionFlags & (LineSelectedFlag | LineHoveredFlag)) != 0u;
+	if ((Out.LineSelectionFlags & LineBackFacingFlag) != 0u || bLineSelectedOrHovered != (bDrawSelected != 0u))
 	{
 		Out.Position = CulledClipPosition;
 		return;

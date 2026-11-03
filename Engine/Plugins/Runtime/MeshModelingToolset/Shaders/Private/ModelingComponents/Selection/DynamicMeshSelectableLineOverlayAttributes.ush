@@ -4,3 +4,4 @@
 
 static const uint LineSelectedFlag = 1u;
 static const uint LineHoveredFlag = 2u;
+static const uint LineBackFacingFlag = 4u;

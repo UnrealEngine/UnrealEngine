@@ -18,6 +18,16 @@ bool IsTriangleBackFacing(uint InPacked)
 	return (InPacked & BackFaceFlag) != 0u;
 }
 
+bool IsFrontFacing(uint bInUseFrontFacingMask, StructuredBuffer<uint> InFrontFacingMask, uint InElementIndex)
+{
+	if (bInUseFrontFacingMask == 0u)
+	{
+		return true;
+	}
+
+	return (InFrontFacingMask[InElementIndex >> 5u] & (1u << (InElementIndex & 31u))) != 0u;
+}
+
 float2 ClipToViewPixelPosition(float4 InClipPosition, float2 InViewSize)
 {
 	return (InClipPosition.xy / InClipPosition.w * float2(0.5f, -0.5f) + 0.5f) * InViewSize;

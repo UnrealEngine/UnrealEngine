@@ -542,7 +542,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionFromSelection(
 	FGeometrySelection PreviewFromSelection = RemapSelectionToPreviewMesh(FromSelection, ActiveSubmeshMapping, PreviewTopology, ERemapSelectionMode::SelectionOnly);
 	FGeometrySelection PreviewCurrentSelection = RemapSelectionToPreviewMesh(SelectionEditor.GetSelection(), ActiveSubmeshMapping, PreviewTopology, ERemapSelectionMode::SelectionOnly);
 	FGeometrySelectionEditor TempEditor;
-	TempEditor.Initialize(&PreviewCurrentSelection, SelectionEditor.GetTopologyType() == EGeometryTopologyType::Polygroup);
+	TempEditor.Initialize(&PreviewCurrentSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
 
 	FGeometrySelectionDelta TempDelta;
 	FBaseDynamicMeshSelector::UpdateSelectionFromSelection(PreviewFromSelection, bAllowConversion, TempEditor, UpdateConfig, &TempDelta);
@@ -606,7 +606,9 @@ void FSkeletalMeshEditingCacheSelector::UpdateSoftSelection(
 		int32 EditingVID = RemapVertexToEditingMesh(PreviewVID);
 		if (EditingVID != FDynamicMesh3::InvalidID)
 		{
-			Selection.SoftSelectedVertices.Add(FGeoSelectionID::MeshVertex(EditingVID).Encoded(), Pair.Value);
+			FGeoSelectionID EditingSoftID = RemapPreviewIDToEditingMesh(FGeoSelectionID(Pair.Key), Selection.TopologyType, EGeometryElementType::Vertex,
+				ActiveSubmeshMapping, TargetMesh.Get(), EditingMesh.Get(), GetEditingMeshGroupTopology());
+			Selection.SoftSelectedVertices.Add(EditingSoftID.Encoded(), Pair.Value);
 		}
 	}
 }
@@ -765,7 +767,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast(
 		FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
 			SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 		FGeometrySelectionEditor TempEditor;
-		TempEditor.Initialize(&TempSelection, true);
+		TempEditor.Initialize(&TempSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
 
 		FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.DeviceRay.WorldRay);
 		FGeometrySelectionUpdateResult TempResult;
@@ -806,7 +808,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_MeshTopology(
 	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
 		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 	FGeometrySelectionEditor TempEditor;
-	TempEditor.Initialize(&TempSelection, false);
+	TempEditor.Initialize(&TempSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
 
 	FRay3d LocalRay = GetWorldTransformFunc().InverseTransformRay(RayInfo.DeviceRay.WorldRay);
 	FGeometrySelectionUpdateResult TempResult;
@@ -876,7 +878,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRaycast_GroupEdges(
 	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
 		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 	FGeometrySelectionEditor TempEditor;
-	TempEditor.Initialize(&TempSelection, true);
+	TempEditor.Initialize(&TempSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
 
 	FGeometrySelectionUpdateResult TempResult;
 	FBaseDynamicMeshSelector::UpdateSelectionViaRaycast_GroupEdges(RayInfo, TempEditor, UpdateConfig, TempResult);
@@ -926,7 +928,7 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaShape(
 	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
 		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
 	FGeometrySelectionEditor TempEditor;
-	TempEditor.Initialize(&TempSelection, SelectionEditor.GetTopologyType() == EGeometryTopologyType::Polygroup);
+	TempEditor.Initialize(&TempSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
 
 	FGeometrySelectionUpdateResult TempResult;
 	FBaseDynamicMeshSelector::UpdateSelectionViaShape(ShapeInfo, TempEditor, UpdateConfig, TempResult);
@@ -934,6 +936,76 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaShape(
 	ResultOut.bSelectionModified = TempResult.bSelectionModified;
 	ResultOut.bSelectionMissed = TempResult.bSelectionMissed;
 	if (!TempResult.bSelectionMissed)
+	{
+		TArray<uint64> EditingSpaceIDs = TempSelection.Selection.Array();
+		RemapPreviewIDsToEditingMesh(EditingSpaceIDs,
+			SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType(),
+			ActiveSubmeshMapping, TargetMesh.Get(), EditingMesh.Get(), GetEditingMeshGroupTopology());
+
+		UpdateSelectionWithNewElements(
+			&SelectionEditor, EGeometrySelectionChangeType::Replace,
+			EditingSpaceIDs, &ResultOut.SelectionDelta);
+	}
+}
+
+void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaRectangleMarquee(
+	const FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+	FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	if (!ActiveSubmeshMapping)
+	{
+		FBaseDynamicMeshSelector::UpdateSelectionViaRectangleMarquee(RectangleMarqueeInfo, SelectionEditor, UpdateConfig, ResultOut);
+		return;
+	}
+
+	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
+		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
+	FGeometrySelectionEditor TempEditor;
+	TempEditor.Initialize(&TempSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
+
+	FGeometrySelectionUpdateResult TempResult;
+	FBaseDynamicMeshSelector::UpdateSelectionViaRectangleMarquee(RectangleMarqueeInfo, TempEditor, UpdateConfig, TempResult);
+
+	ResultOut.bSelectionModified = TempResult.bSelectionModified;
+	ResultOut.bSelectionMissed = TempResult.bSelectionMissed;
+	if (TempResult.bSelectionModified)
+	{
+		TArray<uint64> EditingSpaceIDs = TempSelection.Selection.Array();
+		RemapPreviewIDsToEditingMesh(EditingSpaceIDs,
+			SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType(),
+			ActiveSubmeshMapping, TargetMesh.Get(), EditingMesh.Get(), GetEditingMeshGroupTopology());
+
+		UpdateSelectionWithNewElements(
+			&SelectionEditor, EGeometrySelectionChangeType::Replace,
+			EditingSpaceIDs, &ResultOut.SelectionDelta);
+	}
+}
+
+void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaPolyLassoMarquee(
+	const FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+	FGeometrySelectionEditor& SelectionEditor,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	if (!ActiveSubmeshMapping)
+	{
+		FBaseDynamicMeshSelector::UpdateSelectionViaPolyLassoMarquee(PolyLassoMarqueeInfo, SelectionEditor, UpdateConfig, ResultOut);
+		return;
+	}
+
+	FGeometrySelection TempSelection = RemapSelectionToPreviewMesh(
+		SelectionEditor.GetSelection(), ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
+	FGeometrySelectionEditor TempEditor;
+	TempEditor.Initialize(&TempSelection, SelectionEditor.GetQueryConfig(), SelectionEditor.GetIsTopologyIDFilteringEnabled());
+
+	FGeometrySelectionUpdateResult TempResult;
+	FBaseDynamicMeshSelector::UpdateSelectionViaPolyLassoMarquee(PolyLassoMarqueeInfo, TempEditor, UpdateConfig, TempResult);
+
+	ResultOut.bSelectionModified = TempResult.bSelectionModified;
+	ResultOut.bSelectionMissed = TempResult.bSelectionMissed;
+	if (TempResult.bSelectionModified)
 	{
 		TArray<uint64> EditingSpaceIDs = TempSelection.Selection.Array();
 		RemapPreviewIDsToEditingMesh(EditingSpaceIDs,
