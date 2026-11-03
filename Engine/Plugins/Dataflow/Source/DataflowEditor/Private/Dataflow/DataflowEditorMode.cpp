@@ -7,7 +7,6 @@
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorInteractiveGizmoSubsystem.h"
-#include "SkeletalMeshEditorContextObject.h"
 #include "SkeletalMeshGizmoUtils.h"
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
@@ -148,7 +147,6 @@ void UDataflowEditorMode::Enter()
 		}
 	}
 	UE::SkeletalMeshGizmoUtils::RegisterTransformGizmoContextObject(GetInteractiveToolsContext());
-	UE::SkeletalMeshEditorUtils::RegisterEditorContextObject(GetInteractiveToolsContext());
 
 	// Initialize view mode to a default
 	ConstructionViewMode = UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewMode(UE::Dataflow::FDataflowConstruction3DViewMode::Name);
@@ -1510,4 +1508,3 @@ const FName* UDataflowEditorMode::FindRecentlyUsedViewMode(const TArray<FName>& 
 }
 
 #undef LOCTEXT_NAMESPACE
-
