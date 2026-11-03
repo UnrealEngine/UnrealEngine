@@ -4,6 +4,7 @@
 
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTypeTraits.h"
+#include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 namespace verse
@@ -23,6 +24,9 @@ public:
 	virtual void UnBind() {}
 
 	TWeakObjectPtr<const UObject> Owner;
+
+	/** Name of the entity component class this bridge maps to. Used as the profiling scope name for Bind. */
+	FName BridgeName;
 
 protected:
 

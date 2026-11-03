@@ -9,6 +9,7 @@
 #include "LevelEntity.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ReplicationEntityComponent.h"
 #include "TransformEntityComponent.h"
 #include "UObject/CoreNet.h"
@@ -186,6 +187,7 @@ void UActorEntityComponent::OnComponentCreated()
 
 	for (const TSharedRef<FActorEntityBridge>& Bridge : ActorEntityBridges)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(Bridge->BridgeName);
 		Bridge->Bind();
 	}
 	
@@ -279,6 +281,7 @@ void UActorEntityComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 
 	for (TSharedRef<FActorEntityBridge>& Bridge : ActorEntityBridges)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(Bridge->BridgeName);
 		Bridge->UnBind();
 	}
 
@@ -403,6 +406,7 @@ TArray<TSharedRef<FActorEntityBridge>> UActorEntityComponent::CreateBridgesForEn
 				{
 					TSharedRef<FActorEntityBridge> NewBridge = BridgeInfo.FactoryFunction(Object, Entity);
 					NewBridge->Owner = BridgeInfo.Owner;
+					NewBridge->BridgeName = BridgeInfo.EntityComponentClass.ToSoftObjectPath().GetAssetFName();
 					NewBridges.Add(MoveTemp(NewBridge));
 				}
 				else
@@ -539,6 +543,7 @@ void UActorEntityComponent::OnEntityReplicatedAdd(TNotNull<verse::entity*> Entit
 	{
 		for (TSharedRef<FActorEntityBridge>& NewBridge : NewBridges)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(NewBridge->BridgeName);
 			NewBridge->Bind();
 		}
 
