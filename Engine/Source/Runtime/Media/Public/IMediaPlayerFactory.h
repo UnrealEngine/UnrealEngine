@@ -6,52 +6,12 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
+#include "MediaFeatures.h"
 #include "Templates/SharedPointer.h"
 
-class FString;
 class IMediaEventSink;
 class IMediaOptions;
 class IMediaPlayer;
-
-
-/**
- * Enumerates available media player features.
- */
-enum class EMediaFeature
-{
-	/** Audio output via Engine. */
-	AudioSamples,
-
-	/** Audio tracks. */
-	AudioTracks,
-
-	/** Caption tracks. */
-	CaptionTracks,
-
-	/** Metadata tracks (implies output via Engine). */
-	MetadataTracks,
-
-	/** Captions, subtitle and text output via Engine. */
-	OverlaySamples,
-
-	/** Subtitle tracks. */
-	SubtitleTracks,
-
-	/** Generic text tracks. */
-	TextTracks,
-
-	/** 360 degree video controls. */
-	Video360,
-
-	/** Video output via Engine. */
-	VideoSamples,
-
-	/** Stereoscopic video controls. */
-	VideoStereo,
-
-	/** Video tracks. */
-	VideoTracks
-};
 
 
 /**
@@ -118,7 +78,7 @@ public:
 	 * FPlatformProperties::IniPlatformName, i.e. "Windows", "Android", etc.
 	 *
 	 * @return Platform name collection.
-	 * @see GetOptionalParameters, GetRequiredParameters, GetSupportedFileExtensions, GetSupportedUriSchemes
+	 * @see GetSupportedFileExtensions, GetSupportedUriSchemes
 	 */
 	virtual const TArray<FString>& GetSupportedPlatforms() const = 0;
 
@@ -159,10 +119,21 @@ public:
 	}
 
 	/**
+	 * Get the file extensions the player accepts, without the leading dot.
+	 *
+	 * @return Extension collection, empty if the player does not report them.
+	 * @see GetSupportedPlatforms, GetSupportedUriSchemes
+	 */
+	virtual TArray<FString> GetSupportedFileExtensions() const
+	{
+		return {};
+	}
+
+	/**
 	 * Get the URI schemes the player accepts, i.e. "file" or "https".
 	 *
 	 * @return Scheme collection, empty if the player does not report them.
-	 * @see GetSupportedPlatforms
+	 * @see GetSupportedFileExtensions, GetSupportedPlatforms
 	 */
 	virtual TArray<FString> GetSupportedUriSchemes() const
 	{

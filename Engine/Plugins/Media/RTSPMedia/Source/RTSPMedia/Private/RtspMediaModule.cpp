@@ -29,6 +29,7 @@ public:
 	virtual FName GetPlayerName() const override;
 	virtual FGuid GetPlayerPluginGUID() const override;
 	virtual const TArray<FString>& GetSupportedPlatforms() const override;
+	virtual TArray<FString> GetSupportedUriSchemes() const override;
 	virtual bool SupportsFeature(EMediaFeature Feature) const override;
 	//~ End IMediaPlayerFactory
 
@@ -124,6 +125,11 @@ FGuid FRtspMediaModule::GetPlayerPluginGUID() const
 const TArray<FString>& FRtspMediaModule::GetSupportedPlatforms() const
 {
 	return SupportedPlatforms;
+}
+
+TArray<FString> FRtspMediaModule::GetSupportedUriSchemes() const
+{
+	return { TEXT("rtsp") };
 }
 
 bool FRtspMediaModule::SupportsFeature(EMediaFeature Feature) const
