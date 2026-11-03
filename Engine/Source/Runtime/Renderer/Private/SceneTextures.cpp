@@ -1077,6 +1077,7 @@ void FSceneTextureExtracts::QueueExtractions(FRDGBuilder& GraphBuilder, const FS
 void FSceneTextureExtracts::Release()
 {
 	Depth = {};
+	PartialDepth = {};
 	CustomDepth = {};
 	UniformBuffer = {};
 	MobileUniformBuffer = {};

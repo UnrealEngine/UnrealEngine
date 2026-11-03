@@ -1227,7 +1227,6 @@ FArchive& operator << (FArchive& Ar, FGfxPipelineDesc::FRenderTargets& RTs)
 FArchive& operator << (FArchive& Ar, FGfxPipelineDesc& Entry)
 {
 	// Modify VERSION if serialization changes
-	Ar << Entry.VertexInputKey;
 	Ar << Entry.RasterizationSamples;
 	Ar << Entry.Topology;
 
@@ -1237,6 +1236,7 @@ FArchive& operator << (FArchive& Ar, FGfxPipelineDesc& Entry)
 
 	Ar << Entry.VertexBindings;
 	Ar << Entry.VertexAttributes;
+	Ar << Entry.VertexStreamMask;
 	Ar << Entry.Rasterizer;
 
 	Ar << Entry.DepthStencil;
@@ -2561,6 +2561,8 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 		{
 			OutGfxEntry->VertexAttributes[Index].ReadFrom(VBInfo.pVertexAttributeDescriptions[Index]);
 		}
+
+		OutGfxEntry->VertexStreamMask = VertexInputState.GetBindingsMask();
 	}
 
 	const TArray<FVulkanDescriptorSetsLayout::FSetLayout>& Layouts = DescriptorSetLayoutInfo.GetLayouts();
