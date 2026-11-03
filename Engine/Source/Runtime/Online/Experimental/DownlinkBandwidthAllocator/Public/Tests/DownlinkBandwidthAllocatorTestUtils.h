@@ -9,7 +9,6 @@
 #include "DownlinkBandwidthAllocatorSubsystem.h"
 #include "DownlinkBandwidthManager.h"
 #include "Engine/Engine.h"
-#include "Engine/GameInstance.h"
 #include "HAL/IConsoleManager.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
@@ -26,8 +25,7 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 	/**
 	 * Builds one allocator subsystem with no world and no map.
 	 *
-	 * Creates a GameInstance and AllocatorSubsystem with appropriate Outers
-	 * Init() is never called, because it would build every other game-instance subsystem.
+	 * Creates an AllocatorSubsystem with appropriate Outers
 	 */
 	struct FBandwidthAllocatorSubsystemHarness
 	{
@@ -36,24 +34,21 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		{
 			if (GEngine == nullptr)
 			{
-				Test.AddError(TEXT("No engine available to own the harness game instance."));
+				Test.AddError(TEXT("No engine available to own the harness subsystem."));
 				return;
 			}
 
-			GameInstance.Reset(NewObject<UGameInstance>(GEngine));
-			Subsystem.Reset(NewObject<UDownlinkBandwidthAllocatorSubsystem>(GameInstance.Get()));
+			Subsystem.Reset(NewObject<UDownlinkBandwidthAllocatorSubsystem>(GEngine));
 		}
 
 		FBandwidthAllocatorSubsystemHarness(const FBandwidthAllocatorSubsystemHarness&) = delete;
 		FBandwidthAllocatorSubsystemHarness& operator=(const FBandwidthAllocatorSubsystemHarness&) = delete;
 
 		UDownlinkBandwidthAllocatorSubsystem* GetSubsystem() const { return Subsystem.Get(); }
-		UGameInstance* GetGameInstance() const { return GameInstance.Get(); }
 
 	private:
 		FAutomationTestBase& Test;
 
-		TStrongObjectPtr<UGameInstance> GameInstance;
 		TStrongObjectPtr<UDownlinkBandwidthAllocatorSubsystem> Subsystem;
 	};
 

@@ -707,7 +707,17 @@ void FDownlinkBandwidthManager::Initialize()
 
 	UpdateDefinedConfigFromCVars();
 
-	ResetReactiveState();
+	{
+		UE::TScopeLock Lock(Mutex);
+		ResetGameplayProtectionState();
+	}
+
+	// The reactive limit is cleared, so the next Tick must recalculate the available bandwidth
+	// This block can not go inside ResetGameplayProtectionState due to lock conflicts
+	{
+		UE::TScopeLock BandwidthLock(BandwidthChangedMutex);
+		bAvailableBandwidthChanged = true;
+	}
 
 	std::random_device Device;
 	std::mt19937 Generator(Device());
@@ -794,14 +804,7 @@ void FDownlinkBandwidthManager::ResetInternalState()
 		ReservedGameplayBandwidthKbps = UE::BandwidthManager::DefaultReservedGameplayBandwidthKbps;
 		MinReservedGameplayBandwidthKbps = UE::BandwidthManager::DefaultMinReservedGameplayBandwidthKbps;
 
-		GameplayBandwidthQualityPaddingKbps = 0;
-		GameplayPaddingReductionStartTime = 0.0f;
-		CurrentGameplayNetworkingScore = UE::BandwidthManager::FGameplayBandwidthProtectionScoring{};
-		PreviousGameplayPerformanceProportion = 0.0f;
-		CurrentGameplayPerformanceProportion = 0.0f;
-		CurrentGameplayScoringDelta = 0.0f;
-
-		ResetReactiveState();
+		ResetGameplayProtectionState();
 		CurrentBandwidthUsageKbps = 0.0;
 
 		CurrentGameplayPriorityState = UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay;
@@ -840,28 +843,18 @@ void FDownlinkBandwidthManager::ResetInternalState()
 	UpdateDefinedConfigFromCVars();
 }
 
-void FDownlinkBandwidthManager::ResetForNewServerConnection()
+void FDownlinkBandwidthManager::ResetGameplayProtectionState()
 {
-	{
-		UE::TScopeLock Lock(Mutex);
+	GameplayBandwidthQualityPaddingKbps = 0;
+	GameplayPaddingReductionStartTime = 0.0f;
+	CurrentGameplayNetworkingScore = UE::BandwidthManager::FGameplayBandwidthProtectionScoring{};
+	PreviousGameplayPerformanceProportion = 0.0f;
+	CurrentGameplayPerformanceProportion = 0.0f;
+	CurrentGameplayScoringDelta = 0.0f;
 
-		GameplayBandwidthQualityPaddingKbps = 0;
-		GameplayPaddingReductionStartTime = 0.0f;
-		CurrentGameplayNetworkingScore = UE::BandwidthManager::FGameplayBandwidthProtectionScoring{};
-		PreviousGameplayPerformanceProportion = 0.0f;
-		CurrentGameplayPerformanceProportion = 0.0f;
-		CurrentGameplayScoringDelta = 0.0f;
+	ResetReactiveState();
 
-		ResetReactiveState();
-	}
-
-	// The reactive limit is cleared, so the next Tick must recalculate the available bandwidth
-	{
-		UE::TScopeLock BandwidthLock(BandwidthChangedMutex);
-		bAvailableBandwidthChanged = true;
-	}
-
-	UE_LOGF(LogDownlinkBandwidthManager, Log, "Reset gameplay protection state for a new server connection");
+	UE_LOGF(LogDownlinkBandwidthManager, Verbose, "Reset gameplay protection state");
 }
 
 IBandwidthMeasurementToolFeature* FDownlinkBandwidthManager::GetMeasurementToolFeature() const

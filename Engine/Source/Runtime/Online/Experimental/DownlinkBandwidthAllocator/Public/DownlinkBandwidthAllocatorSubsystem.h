@@ -4,7 +4,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Logging/LogMacros.h"
-#include "Subsystems/GameInstanceSubsystem.h"
+#include "Subsystems/EngineSubsystem.h"
 #include "Templates/Function.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "DownlinkBandwidthManager.h"
@@ -14,23 +14,33 @@
 
 #define UE_API DOWNLINKBANDWIDTHALLOCATOR_API
 
-class UPendingNetGame;
-
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogDownlinkBandwidthAllocator, Log, All);
+
+class UGameInstance;
 
 /**
  * UDownlinkBandwidthAllocatorSubsystem
- * TODO: Replace wrapping behaviour with full implementation from DownlinkBandwidthManager.cpp
  *
  * Downlink Bandwidth Allocator subsystem for interacting 
- * and communicating the state of bandwdith allocation
+ * and communicating the state of bandwidth allocation, 
+ * that exists for the length of application runtime.
  */
 UCLASS(MinimalAPI)
-class UDownlinkBandwidthAllocatorSubsystem : public UGameInstanceSubsystem 
+class UDownlinkBandwidthAllocatorSubsystem : public UEngineSubsystem 
 {
 	GENERATED_BODY()
 
 public:
+	// Returns the allocator for a client world, or nullptr for a dedicated server world, matching the old per-game-instance lookup
+	UE_API static UDownlinkBandwidthAllocatorSubsystem* Get(const UWorld* World);
+
+	template <typename DerivedClass>
+	static DerivedClass* Get(const UWorld* World)
+	{
+		static_assert(TIsDerivedFrom<DerivedClass, UDownlinkBandwidthAllocatorSubsystem>::Value, "DerivedClass must derive from UDownlinkBandwidthAllocatorSubsystem");
+		return Cast<DerivedClass>(Get(World));
+	}
+
 	//~ Begin USubsystem interface
 	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override final;
@@ -40,7 +50,7 @@ public:
 	// Helper Function to allow subclasses the ability to manage Dynamic Config data
 	UE_API void UpdateDynamicConfig(const FBandwidthAllocatorDynamicConfig& DynamicConfig, bool bAlsoUpdateDefinedConfig = false);
 
-	// Check for whether orn ot client bandwidth is being measured
+	// Check for whether or not client bandwidth is being measured
 	UE_API bool IsBandwidthMeasurementInProgress() const;
 
 	// Retrieve the timestamp for the last available measurement, or 0 if none are available
@@ -77,58 +87,65 @@ protected:
 	// Queries for the local player controller and sets the reserved gameplay bandwidth for BA
 	void SetReservedGameplayBandwidthCap();
 
-	// Resets the per-server state on the manager when the owning game instance starts to connect to a server
-	void HandlePendingNetGameConnectionCreated(UPendingNetGame* PendingNetGame);
-
-	// Called when this instance becomes the owner, after process-level allocator initialization has completed
+	// Runs once for each activation, after process-level allocator initialization has completed.
+	// In the editor that is once per PIE session, in a client it is once per process.
 	virtual void OnAllocatorInitialized() {}
 
-	// Called when this instance releases ownership (handoff or final shutdown), if it had completed owner initialization.
-	// Lets subclasses undo work done in OnAllocatorInitialized
+	// Runs once for each activation. In the editor that is once per PIE session, in a client it is once per process.
 	virtual void OnAllocatorDeinitialized() {}
 
+	// Response on game instance start for child classes 
+	virtual void OnClientGameInstanceStarted(UGameInstance* GameInstance) {}
+
 private:
-	// Lets this instance of the subsystem become the owner for the BA Interface and manager interactions
-	void AcquireOwnership();
-
-	// Releases this instance's ownership of the BA Interface and manager interactions
-	void ReleaseOwnership();
-
 	// Subsystem Initialization that needs to only occur once at the process level
 	void InitializeProcessState(FDownlinkBandwidthAllocatorInterface* BAInterface);
 
 	// Handles all the delegate bindings needed for the bandwidth interface and manager
 	void BindManagerFunctionalityForInitialization();
 
-	// Look up functionality for the subsystem that should take ownership during a handoff
-	static UDownlinkBandwidthAllocatorSubsystem* FindSuccessor(const UDownlinkBandwidthAllocatorSubsystem* Excluding);
-
 	// Removes the delayed-initialization listener, if any. Must not be called from inside the listener's own broadcast.
-	static void UnbindInterfaceListener();
+	void UnbindInterfaceListener();
+
+	// Handles the activation logic for the subsystem once PIE has initiated or a client has initialized
+	void ActivateAllocator();
+
+	// Handles the teardown logic meant to mirror the cases present for activation
+	void DeactivateAllocator();
+
+	// Subsystem responses to BA Interface Registration
+	void HandleInterfaceRegistered();
+
+	// Handles the second half of activation for the subsystem when the BA Interface is ready
+	void CompleteActivation(FDownlinkBandwidthAllocatorInterface* BAInterface);
+
+	// Wrapper to call OnClientGameInstanceStarted when the game instance is not a dedicated server
+	void HandleGameInstanceStarted(UGameInstance* GameInstance);
 
 	// Delegate handle for tracking this instance's pre-tick handle
 	FDelegateHandle PreTickHandle;
 
-	// Delegate handle for this instance's FNetDelegates::OnPendingNetGameConnectionCreated binding
-	FDelegateHandle PendingNetGameConnectionCreatedHandle;
-
-	// Since PIE can potentially have multiple instances of the subsystem, this value denotes if this subsystem is the owner of the interface and manager interactions
-	bool bIsOwner = false;
-
-	// Tracks all instances made of the subsystem
-	static TArray<TWeakObjectPtr<UDownlinkBandwidthAllocatorSubsystem>> RegisteredInstances;
-
-	// The allocator drives process-wide singletons (manager + interface), so only one subsystem may own them.
-	// With multiple GameInstances in a process (e.g. multi-client PIE) the first eligible GameInstance wins,
-	// and ownership moves to a registered standby when the owner deinitializes.
-	static TWeakObjectPtr<UDownlinkBandwidthAllocatorSubsystem> ActiveInstance;
-
 	// Handle to track delayed initialization if the subsystem is waiting for the Allocator interface
 	// owned by the process, not by an instance
-	static FDelegateHandle InterfaceRegistrationHandle;
+	FDelegateHandle InterfaceRegistrationHandle;
+
+	// Handle to track GameInstance start binding for OnClientGameInstanceStarted
+	FDelegateHandle GameInstanceStartHandle;
 
 	// Denotes whether the process level initialization is complete
-	static bool bProcessStateInitialized;
+	bool bProcessStateInitialized = false;
+
+	// Manages whether the subsystem has been activated to prevent duplicate activation and tear down
+	bool bAllocatorActive = false;
+
+	// members used to handle PIE edge cases
+#if WITH_EDITOR
+	void HandlePIEStarted(UGameInstance* GameInstance);
+	void HandleEndPlayMap();
+
+	FDelegateHandle PIEStartedHandle;
+	FDelegateHandle EndPlayMapHandle;
+#endif //WITH_EDITOR
 };
 
 #undef UE_API
