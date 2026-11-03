@@ -3990,6 +3990,13 @@ bool UEditorEngine::IsPropertyColorationModeActive()
 
 bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice& Ar, bool bCheckDeprecatedOnly, EMapCheckNotification::Type Notification/*= EMapCheckNotification::DisplayResults*/, bool bClearLog/*= true*/)
 {
+	// Can be null when invoked via a console command with no world context (eg, ExecuteConsoleCommand from script)
+	if (!InWorld)
+	{
+		UE_SUPPRESS(LogExec, Warning, Ar.Log(TEXT("Missing world")));
+		return true;
+	}
+
 #define LOCTEXT_NAMESPACE "EditorEngine"
 	const FText CheckMapLocText = NSLOCTEXT("UnrealEd", "CheckingMap", "Checking map");
 	GWarn->BeginSlowTask( CheckMapLocText, false );
