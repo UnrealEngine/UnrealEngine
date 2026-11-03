@@ -350,8 +350,8 @@ enum class EWarpPointAnimProvider : uint8
 	/** Warp point defined by a 'hard-coded' transform  user can enter through the warping notify */
 	Static,
 
-	/** Warp point defined by a bone */
-	Bone
+	/** Warp point defined by a bone or socket on the mesh. A socket takes precedence over a bone of the same name. */
+	Bone UMETA(DisplayName = "Bone/Socket")
 };
 
 UCLASS(MinimalAPI, Abstract)
@@ -376,7 +376,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "WarpPointAnimProvider == EWarpPointAnimProvider::Static"))
 	FTransform WarpPointAnimTransform = FTransform::Identity;
 
-	//@TODO: Hide from the UI when Target != Bone
+	/** Bone or socket whose animated transform is the warp point. Sockets are looked up on the mesh first, then on the skeleton. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "WarpPointAnimProvider == EWarpPointAnimProvider::Bone"))
 	FName WarpPointAnimBoneName = NAME_None;
 
