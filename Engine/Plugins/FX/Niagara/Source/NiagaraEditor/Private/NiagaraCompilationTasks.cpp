@@ -189,7 +189,7 @@ namespace NiagaraCompilationTasksImpl
 		Format.ToString(KeyString);
 		KeyString.Appendf(TEXT("_%d_"), GetTargetPlatformManagerRef().ShaderFormatVersion(Format));
 		ShaderMapAppendKeyString(ShaderPlatform, KeyString);
-		ShaderMapId.AppendKeyString(KeyString);
+		ShaderMapId.AppendKeyString(ShaderPlatform, KeyString);
 		KeyString.AppendChar(TCHAR('_'));
 		KeyString.Append(ScriptPath);
 		KeyString.AppendChar(TCHAR('_'));

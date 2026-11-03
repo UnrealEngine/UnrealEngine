@@ -9,9 +9,10 @@
 
 #include "RayTracingPayloadType.h"
 
-uint32 GetRaytracingMaterialPayloadSizeFullySimplified()
+uint32 GetRaytracingMaterialPayloadSizeFullySimplified(EShaderPlatform ShaderPlatform)
 {
-	if (Substrate::IsSubstrateEnabled())
+	const bool bSubstrateAdaptive = Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform);
+	if (bSubstrateAdaptive)
 	{
 		// All the data from FPackedMaterialClosestHitPayload except FSubstrateRaytracingPayload (see RayTracingCommon.ush)
 		uint32 PayloadSizeBytes = 7 * sizeof(uint32);
@@ -23,7 +24,8 @@ uint32 GetRaytracingMaterialPayloadSizeFullySimplified()
 		return PayloadSizeBytes;
 	}
 
-	return 64u;
+	// FPackedMaterialClosestHitPayload for SUBSTRATE_GBUFFER_FORMAT==0
+	return 32u;
 }
 
 IMPLEMENT_RT_PAYLOAD_TYPE(ERayTracingPayloadType::Default, 24);

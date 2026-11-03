@@ -65,6 +65,7 @@ float3 ComputeIndirectLighting(
 	in uint2 PixelCoord,
 	in FPackedMaterialClosestHitPayload Payload,
 	in bool bRayTraceSkyLightContribution,
+	in bool bEnableSkyLightContribution,
 	in bool bDecoupleSampleGeneration)
 #if SUBSTRATE_GBUFFER_FORMAT==1
 {
@@ -75,14 +76,21 @@ float3 ComputeIndirectLighting(
 {
 	float3 IndirectLighting = float3(0.0f, 0.0f, 0.0f);
 
-	// Payload indirect irradiance contribution
 	float3 DiffuseColor = Payload.GetDiffuseColor();
-	if (Payload.GetShadingModelID() ==  SHADINGMODELID_CLOTH)
+	if (Payload.GetShadingModelID() == SHADINGMODELID_CLOTH)
 	{
 		float4 CustomData = Payload.GetCustomData();
-		DiffuseColor += CustomData.rgb * CustomData.a;
+		DiffuseColor += DecodeSubsurfaceColor(CustomData.rgb) * CustomData.a;
 	}
+
+#if ALLOW_STATIC_LIGHTING
 	IndirectLighting += DiffuseColor * Payload.GetIndirectIrradiance();
+#else
+	if (bEnableSkyLightContribution)
+	{
+		IndirectLighting += DiffuseColor * GetSkySHDiffuse(Payload.GetWorldNormal()) * View.SkyLightColor.rgb;
+	}
+#endif
 
 	// Ray traced sky light contribution
 	if (bRayTraceSkyLightContribution)
@@ -331,6 +339,7 @@ void AccumulateResults(
 	in uint ShouldDoDirectLighting,
 	in uint ShouldDoEmissiveAndIndirectLighting,
 	in bool bRayTraceSkyLightContribution,
+	in bool bEnableSkyLightContribution,
 	in bool bDecoupleSampleGeneration,
 	inout FRayCone RayCone,
 	inout float3 Radiance)
@@ -382,6 +391,7 @@ void AccumulateResults(
 			PixelCoord,
 			Payload,
 			bRayTraceSkyLightContribution,
+			bEnableSkyLightContribution,
 			bDecoupleSampleGeneration);
 
 		Radiance += IndirectLighting;
@@ -411,7 +421,7 @@ FMaterialClosestHitPayload TraceRayAndAccumulateResults(
 {
 	if (bRayTraceSkyLightContribution)
 	{
-		// Disable precomputed sky light contribution from hit shaders when ray tracing sky light contribution
+		// Disable precomputed indirect lighting in hit shaders when ray tracing the sky light contribution, so the sky light is not counted twice
 		bEnableSkyLightContribution = false;
 	}
 
@@ -444,6 +454,7 @@ FMaterialClosestHitPayload TraceRayAndAccumulateResults(
 		ShouldDoDirectLighting,
 		ShouldDoEmissiveAndIndirectLighting,
 		bRayTraceSkyLightContribution,
+		bEnableSkyLightContribution,
 		bDecoupleSampleGeneration,
 		RayCone,
 		Radiance);

@@ -176,7 +176,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			Payload.SetLumenPayload();
 			Payload.SetIgnoreTranslucentMaterials();
 			Payload.SetMinimalPayloadMode();
-			Payload.SetRandom(0.5f); // Is an actual random number needed?
+			Payload.SetRandom(0.5f);
 
 			// Transmission requires valid hit distance
 			uint RayFlags = LightSampleRay.IsTransmission() ? 0 : RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
@@ -202,7 +202,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 				FarFieldPayload.SetLumenPayload();
 				FarFieldPayload.SetIgnoreTranslucentMaterials();
 				FarFieldPayload.SetMinimalPayloadMode();
-				FarFieldPayload.SetRandom(0.5f); // Is an actual random number needed?
+				FarFieldPayload.SetRandom(0.5f);
 
 				TraceLumenShadingRay(FarFieldTLAS, RayFlags, LightingContext.InstanceMask, RAY_TRACING_SHADER_SLOT_SHADOW, RAY_TRACING_NUM_SHADER_SLOTS, 0, FarFieldRay.GetNativeDesc(), FarFieldPayload);
 
