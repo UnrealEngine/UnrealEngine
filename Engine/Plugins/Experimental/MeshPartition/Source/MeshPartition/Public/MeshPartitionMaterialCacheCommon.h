@@ -2,18 +2,24 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MaterialCache/MaterialCacheVirtualTexture.h"
+#include "UObject/ObjectPtr.h"
+
+class UMaterialCacheField;
+class UMaterialCacheVirtualTexture;
+class UMaterialInterface;
+class USceneComponent;
+class UWorld;
 
 namespace UE::MeshPartition
 {
 	MESHPARTITION_API bool IsMaterialCacheEnabled(UWorld* World);
-	
+
 	MESHPARTITION_API void UpdateMaterialCacheTextures(
-		class USceneComponent* Owner,
-		class UMaterialInterface* Material,
+		USceneComponent* Owner,
+		UMaterialInterface* Material,
 		const FIntPoint& TileCount,
 		float WorldUnitsPerUV,
 		TArray<TObjectPtr<UMaterialCacheVirtualTexture>>& Textures,
-		class UMaterialCacheField* Field = nullptr
+		UMaterialCacheField* Field = nullptr
 	);
 }
