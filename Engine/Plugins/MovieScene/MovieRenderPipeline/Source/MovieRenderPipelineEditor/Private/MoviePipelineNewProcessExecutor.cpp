@@ -47,6 +47,7 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 	if (!bHasValidMap)
 	{
 		UMoviePipelineEditorBlueprintLibrary::WarnUserOfUnsavedMap();
+		OnExecutorErroredImpl(nullptr, true, LOCTEXT("UnsavedMapFailure", "One or more jobs in the queue have an unsaved map as their target map, which can't be loaded by a new process."));
 		OnExecutorFinishedImpl();
 		return;
 	}
@@ -80,6 +81,7 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 	if (!DuplicatedQueue)
 	{
 		UE_LOGF(LogMovieRenderPipeline, Error, "Could not save manifest package to disk. Path: %ls", *ManifestFilePath);
+		OnExecutorErroredImpl(nullptr, true, LOCTEXT("ManifestSaveFailure", "Could not save the queue manifest to disk. See log for the path used."));
 		OnExecutorFinishedImpl();
 		return;
 	}
@@ -123,6 +125,9 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 			UMovieGraphEvaluatedConfig* EvaluatedGraph = GraphConfig->CreateFlattenedGraph(TraversalContext, OutTraversalError);
 			if (!OutTraversalError.IsEmpty())
 			{
+				UE_LOGF(LogMovieRenderPipeline, Error, "Failed to evaluate the graph for job '%ls'. Traversal error: %ls", *Job->JobName, *OutTraversalError);
+				OnExecutorErroredImpl(nullptr, true, FText::Format(LOCTEXT("GraphTraversalFailure", "Failed to evaluate the graph for job '{0}': {1}"), FText::FromString(Job->JobName), FText::FromString(OutTraversalError)));
+				OnExecutorFinishedImpl();
 				return;
 			}
 
@@ -238,8 +243,8 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 	if (!ProcessHandle.IsValid())
 	{
 		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to launch executable for new process render. Executable Path: \"%ls\" Command Line: \"%ls\"", FPlatformProcess::ExecutablePath(), *FinalCommandLine);
-		// OnPipelineErrored(nullptr, true, LOCTEXT("ProcessFailedToLaunch", "New Process failed to launch. See log for command line argument used."));
-		// OnIndividualPipelineFinished(nullptr);
+		OnExecutorErroredImpl(nullptr, true, LOCTEXT("ProcessFailedToLaunch", "New Process failed to launch. See log for command line argument used."));
+		OnExecutorFinishedImpl();
 	}
 	else
 	{
@@ -268,11 +273,10 @@ void UMoviePipelineNewProcessExecutor::CheckForProcessFinished()
 		ProcessHandle.Reset();
 		FCoreDelegates::OnBeginFrame.RemoveAll(this);
 
-		// Log an error for now
 		if (ReturnCode != 0)
 		{
 			UE_LOGF(LogMovieRenderPipeline, Warning, "Process exited with non-success return code. Return Code; %d", ReturnCode);
-			// OnPipelineErrored(nullptr, true, LOCTEXT("ProcessNonZeroReturn", "Non-success return code returned. See log for Return Code."));
+			OnExecutorErroredImpl(nullptr, true, FText::Format(LOCTEXT("ProcessNonZeroReturn", "The render process exited with non-success return code {0}."), FText::AsNumber(ReturnCode, &FNumberFormattingOptions::DefaultNoGrouping())));
 		}
 
 		OnExecutorFinishedImpl();

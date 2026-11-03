@@ -20,6 +20,7 @@
 #include "KeyParams.h"
 #include "KeyPropertyParams.h"
 #include "Math/Range.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Guid.h"
 #include "Misc/QualifiedFrameTime.h"
@@ -490,6 +491,17 @@ public:
 
 	/** Set the global time directly, without performing any auto-scroll, snapping or other adjustments to the supplied time  */
 	virtual void SetGlobalTime(FFrameTime Time, bool bEvaluate = true) = 0;
+
+	/**
+	 * Move the global time to NewTime and evaluate immediately using InStatus, without changing Sequencer's playback status.
+	 * Evaluates the range swept from the previous time, or only NewTime when bHasJumped is true. Lets callers drive
+	 * time-dependent tracks (e.g. audio) as though playing, without the viewport and frame-rate side effects of starting playback.
+	 * A playback status change made during the evaluation (e.g. by an event) is kept; otherwise the previous status is restored.
+	 * GetPlaybackStatus returns InStatus for the duration of the evaluation, including to OnGlobalTimeChanged listeners.
+	 * Intended for a Sequencer that is not itself playing. While Playing, the time controller reclaims the position on the
+	 * next tick, as with SetGlobalTime.
+	 */
+	virtual void EvaluateGlobalTime(FFrameTime NewTime, EMovieScenePlayerStatus::Type InStatus, bool bHasJumped) = 0;
 
 	/** Get the last evaluated time, which may be different form the current local time*/
 	virtual FFrameTime GetLastEvaluatedLocalTime() const = 0;
@@ -1038,6 +1050,37 @@ public:
 	/** Calls InCallback for each key the simplified view moves: an active move-keys drag's keys, otherwise its key selection plus the Sequencer key selection */
 	virtual void ForEachSimpleViewMovingKey(TFunctionRef<void(UMovieSceneSection*, FMovieSceneChannel*, FKeyHandle)> InCallback) const {}
 
+	/**
+	 * Prevents ticking and evaluation without releasing bindings or pre-animated state. Game-thread calls must be paired.
+	 * The sequence is re-evaluated at its current time on the first tick after resuming, and playback continues from where it was held.
+	 *
+	 * Only ticking and evaluation are held. Ticking stops apart from editor-wide housekeeping, so edits and UI refreshes are also deferred until resuming.
+	 * Pre-animated state is still restored immediately by anything that restores it directly, such as closing the Sequencer,
+	 * changing its root sequence, saving the world, or starting PIE. Callers that need the world held must block those themselves.
+	 */
+	SEQUENCER_API void SuspendEvaluation();
+
+	/** Balances one SuspendEvaluation call without changing playback state or position. */
+	SEQUENCER_API void ResumeEvaluation();
+
+	/** Whether this Sequencer's own suspensions, or a global one it is not exempt from, currently block evaluation. */
+	SEQUENCER_API bool IsEvaluationSuspended() const;
+
+	/** Exempts this Sequencer from SuspendAllEvaluation. */
+	SEQUENCER_API void SetExemptFromGlobalEvaluationSuspension(bool bInExempt);
+
+	/**
+	 * Suspends every Sequencer, including ones created later, except those exempted, with the same limits as SuspendEvaluation.
+	 * Game-thread calls must be paired with ResumeAllEvaluation. Prefer UE::Sequencer::FScopedGlobalEvaluationSuspension.
+	 */
+	SEQUENCER_API static void SuspendAllEvaluation();
+
+	/** Balances one SuspendAllEvaluation call. */
+	SEQUENCER_API static void ResumeAllEvaluation();
+
+	/** Whether any SuspendAllEvaluation call is outstanding. */
+	SEQUENCER_API static bool IsGlobalEvaluationSuspended();
+
 protected:
 	FOnInitializeDetailsPanel InitializeDetailsPanelEvent;
 	FOnCameraAddedToSequencer CameraAddedToSequencer;
@@ -1046,5 +1089,37 @@ protected:
 	FOnGetPlaybackSpeeds GetPlaybackSpeeds;
 	FOnGetIsRecording GetIsRecording;
 	FOnGetCanRecord GetCanRecord;
+
+	/** Set while evaluation is suspended, so the implementation's first tick after resuming can re-anchor and re-evaluate */
+	bool bWasEvaluationSuspended = false;
+
+private:
+	/** Number of outstanding SuspendEvaluation calls on this Sequencer */
+	int32 EvaluationSuspendCount = 0;
+
+	/** Whether SuspendAllEvaluation leaves this Sequencer evaluating */
+	bool bExemptFromGlobalEvaluationSuspension = false;
 };
+
+namespace UE::Sequencer
+{
+
+/** Calls ISequencer::SuspendAllEvaluation on construction and ISequencer::ResumeAllEvaluation on destruction. */
+class [[nodiscard]] FScopedGlobalEvaluationSuspension
+{
+public:
+	FScopedGlobalEvaluationSuspension()
+	{
+		ISequencer::SuspendAllEvaluation();
+	}
+
+	~FScopedGlobalEvaluationSuspension()
+	{
+		ISequencer::ResumeAllEvaluation();
+	}
+
+	UE_NONCOPYABLE(FScopedGlobalEvaluationSuspension);
+};
+
+} // namespace UE::Sequencer
 

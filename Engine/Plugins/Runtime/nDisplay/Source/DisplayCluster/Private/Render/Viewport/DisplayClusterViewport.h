@@ -126,6 +126,9 @@ public:
 		return ClusterNodeId;
 	}
 
+	virtual bool IsValidForCurrentFrame() const override;
+	virtual bool IsReadyToRender() const override;
+
 	virtual const FDisplayClusterViewport_RenderSettings& GetRenderSettings() const override
 	{
 		check(IsInGameThread());
@@ -149,6 +152,8 @@ public:
 
 	/** Provides current OCIO settings */
 	virtual bool GetOCIOConversionSettings(FOpenColorIOColorConversionSettings& OutOCIOConversionSettings) const override;
+
+	virtual bool HasValidOpenColorIO() const override;
 
 	virtual void CalculateProjectionMatrix(const uint32 InContextNum, float Left, float Right, float Top, float Bottom, float ZNear, float ZFar, bool bIsAnglesInput) override;
 
@@ -227,6 +232,11 @@ public:
 	//////////////////////////////////////////////////////
 	/// ~IDisplayClusterViewport
 	//////////////////////////////////////////////////////
+
+private:
+	void SetupSceneViewImpl(uint32 ContextNum, class UWorld* World, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView) const;
+
+public:
 
 	void Initialize();
 

@@ -20,6 +20,11 @@
 #include "RHICommandList.h"
 #include "RHIResources.h"
 
+class FRDGBuilder;
+class FSceneView;
+struct FPostProcessMaterialInputs;
+struct FScreenPassTexture;
+
 /**
  * nDisplay: ViewportProxy (interface for RenderThread)
  */
@@ -126,6 +131,35 @@ public:
 	 * @see SetResourcesOverride_RenderThread
 	 */
 	virtual bool GetResourcesOverride_RenderThread(const EDisplayClusterViewportResourceType InResourceType, TArray<FRHITexture*>& OutResources, TArray<FIntRect>* OutOptRects = nullptr) const = 0;
+
+	/** Perform the deferred resource update for this viewport, turning the internal RTT into the resources used downstream.
+	 * Resolves 'InternalRenderTargetResource' to 'InputShaderResource' (with OCIO and linear gamma, when configured),
+	 * then applies the optional blur postprocess and generates 'MipsShaderResource' when mips are enabled.
+	 *
+	 * Note: This function is expected to be called only when the nDisplay rendering pipeline is not used,
+	 * and the caller drives the viewport rendering itself (currently only nDisplay MRG).
+	 *
+	 * @param RHICmdList   - RHI interface
+	 * @param InContextNum - [optional] the context to be updated (by default, all contexts are updated).
+	 */
+	virtual void UpdateDeferredResources_RenderThread(FRHICommandListImmediate& RHICmdList, const int32 InContextNum = INDEX_NONE) const = 0;
+
+	/** Returns true if the viewport OCIO must be applied after the tonemapper (the viewport is rendered with post-processing). */
+	virtual bool ShouldApplyOpenColorIOAfterTonemap_RenderThread() const = 0;
+
+	/** Adds the viewport OCIO pass after the tonemapper.
+	 *
+	 * Note: This function is expected to be called only when the nDisplay rendering pipeline is not used,
+	 * and the caller drives the viewport rendering itself (currently only nDisplay MRG).
+	 * The nDisplay rendering pipeline applies it through its own view extension.
+	 *
+	 * @param GraphBuilder - RDG interface
+	 * @param View         - Scene View
+	 * @param Inputs       - PP Input resources
+	 *
+	 * @return - Screen pass texture with OCIO applied, or the untouched scene color if OCIO is not used.
+	 */
+	virtual FScreenPassTexture AddOpenColorIOPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs) const = 0;
 
 	/** Copy resource contexts by type
 	 *

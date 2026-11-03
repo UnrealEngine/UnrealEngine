@@ -196,8 +196,8 @@ bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRend
 		NewRenderFrameSettings.ClusterICVFXInnerFrustumBufferRatioMult = InRenderFrameConfiguration.ClusterICVFXInnerFrustumBufferRatioMult;
 		NewRenderFrameSettings.ClusterICVFXOuterViewportBufferRatioMult = InRenderFrameConfiguration.ClusterICVFXOuterViewportBufferRatioMult;
 
-		// Allow warpblend render
-		NewRenderFrameSettings.bAllowWarpBlend = InRenderFrameConfiguration.bAllowWarpBlend;
+		// Enable warpblend render from configuration
+		NewRenderFrameSettings.bConfigurationEnableWarpBlend = InRenderFrameConfiguration.bAllowWarpBlend;
 
 		// Performance: nDisplay has its own implementation of cross-GPU transfer.
 		NewRenderFrameSettings.CrossGPUTransfer.bEnable = GDisplayClusterCrossGPUTransferEnable != 0;

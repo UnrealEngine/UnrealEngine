@@ -144,6 +144,7 @@
 #endif
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/EditorActorSubsystem.h"
+#include "Subsystems/EditorSubsystemBlueprintLibrary.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LevelEditorActions, Log, All);
 
@@ -906,6 +907,12 @@ bool FLevelEditorActionCallbacks::CanExecutePreviewPlatform(FPreviewPlatformInfo
 	// Disable shader format SF_VULKAN_SM5 when the preferred shader code format for preview platforms is DXBC (D3D11).
 	// Many features supported in Vulkan SM5 are not supported by D3D11, such as UAV limits.
 	if (NewPreviewPlatform.PreviewShaderFormatName == TEXT("SF_VULKAN_SM5") && GRHIGlobals.PreferredPreviewShaderCodeFormat == TEXT("DXBC"))
+	{
+		return false;
+	}
+
+	// A platform enabled for this host may still not have its target platform settings built for this editor.
+	if (NewPreviewPlatform.PreviewShaderFormatName != NAME_None && !UEditorEngine::HasTargetPlatformSettingsForShaderFormat(NewPreviewPlatform.PreviewShaderFormatName))
 	{
 		return false;
 	}
@@ -4698,20 +4705,7 @@ void FLevelEditorCommands::RegisterCommands()
 			}
 			else
 			{
-				EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.PreviewShaderPlatformName);
-				if (ShaderPlatform == SP_NumPlatforms)
-				{
-					// if the shader platform isn't compiled in, we don't have a friendly name available, so use ugly name
-					FriendlyNameBuilder.AppendLine(FText::FromName(Item.PreviewShaderPlatformName));
-				}
-				else if (!Item.OptionalFriendlyNameOverride.IsEmpty())
-				{
-					FriendlyNameBuilder.AppendLine(Item.OptionalFriendlyNameOverride);
-				}
-				else
-				{
-					FriendlyNameBuilder.AppendLine(FDataDrivenShaderPlatformInfo::GetFriendlyName(ShaderPlatform, Item.DeviceProfileName));
-				}
+				FriendlyNameBuilder.AppendLine(UEditorSubsystemBlueprintLibrary::GetPreviewPlatformFriendlyName(Item));
 			}
 		}
 

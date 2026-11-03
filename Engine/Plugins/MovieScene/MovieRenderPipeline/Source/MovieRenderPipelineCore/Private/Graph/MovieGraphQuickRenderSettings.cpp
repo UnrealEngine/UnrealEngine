@@ -181,7 +181,8 @@ UMovieJobVariableAssignmentContainer* UMovieGraphQuickRenderModeSettings::GetVar
 
 UMoviePipelineBasicConfig* UMovieGraphQuickRenderModeSettings::GetBasicConfig()
 {
-	return ConfigurationType == EMovieGraphQuickRenderConfigurationType::Basic ? BasicConfig.Get() : nullptr;
+	// Settings constructed directly (eg, from scripting) default to Basic but have not created their Basic config yet
+	return ConfigurationType == EMovieGraphQuickRenderConfigurationType::Basic ? SetupBasicConfiguration(/*bShouldModify=*/false) : nullptr;
 }
 
 const UMoviePipelineBasicConfig* UMovieGraphQuickRenderModeSettings::GetBasicConfig() const
@@ -198,6 +199,12 @@ void UMovieGraphQuickRenderModeSettings::SetConfigurationType(const EMovieGraphQ
 {
 	if (ConfigurationType == InConfigurationType)
 	{
+		// The type defaults to Basic, so newly constructed settings may still need their Basic config created
+		if (ConfigurationType == EMovieGraphQuickRenderConfigurationType::Basic)
+		{
+			SetupBasicConfiguration();
+		}
+
 		return;
 	}
 

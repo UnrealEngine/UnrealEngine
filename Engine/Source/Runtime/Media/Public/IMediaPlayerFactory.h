@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
@@ -155,6 +156,17 @@ public:
 	virtual int32 GetPlayabilityConfidenceScore(const FString& Url, const IMediaOptions* Options, TArray<FText>* OutWarnings, TArray<FText>* OutErrors) const
 	{
 		return CanPlayUrl(Url, Options, OutWarnings, OutErrors) ? 100 : 0;
+	}
+
+	/**
+	 * Get the URI schemes the player accepts, i.e. "file" or "https".
+	 *
+	 * @return Scheme collection, empty if the player does not report them.
+	 * @see GetSupportedPlatforms
+	 */
+	virtual TArray<FString> GetSupportedUriSchemes() const
+	{
+		return {};
 	}
 
 	/**

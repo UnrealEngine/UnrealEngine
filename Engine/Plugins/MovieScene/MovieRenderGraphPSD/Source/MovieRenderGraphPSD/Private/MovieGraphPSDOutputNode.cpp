@@ -6,6 +6,7 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphFilenameResolveParams.h"
+#include "Graph/MovieGraphImageOperators.h"
 #include "Graph/MovieGraphOCIOHelper.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphBurnInNode.h"
@@ -845,6 +846,7 @@ void UMovieGraphImageSequenceOutputNode_PSD::OnReceiveImageDataImpl(
 			? RenderData.Value->CopyImageData()
 			: RenderData.Value->MoveImageDataToNew();
 		const bool bWillCrop = ConfigureDeferredCrop(Layer, *Payload, bShouldCropOverscan);
+		ImageTask->BitDepth = ResolveBitDepth(ParentNode->BitDepth, ImageTask->Layers);
 
 		bool bAppliedOCIO = false;
 #if WITH_OCIO
@@ -859,6 +861,8 @@ void UMovieGraphImageSequenceOutputNode_PSD::OnReceiveImageDataImpl(
 #endif
 		// OCIO owns the color transform when present; applying the implicit sRGB path as well would transform the pixels twice.
 		Layer.bApplyImplicitSRGB = !bAppliedOCIO;
+
+		UE::MovieGraph::AddImageOperations(*Payload, ImageTask->BitDepth == 32, Layer.PixelPreprocessors);
 
 		// Compositing is deferred to the write task, so overlays must be copied and restricted to the same branch and camera.
 		for (FMovieGraphPassData& CompositedPass : CompositedPasses)
@@ -890,8 +894,6 @@ void UMovieGraphImageSequenceOutputNode_PSD::OnReceiveImageDataImpl(
 				break;
 			}
 		}
-
-		ImageTask->BitDepth = ResolveBitDepth(ParentNode->BitDepth, ImageTask->Layers);
 
 		FMovieGraphOutputFutureData OutputFutureData;
 		OutputFutureData.Shot = InPipeline->GetActiveShotList()[Payload->TraversalContext.ShotIndex];
@@ -1114,6 +1116,15 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerPSD::OnReceiveImageDataImpl(
 
 		ImageTask->PreviewLayerIndex = FirstBeautyLayer != INDEX_NONE ? FirstBeautyLayer : 0;
 		ImageTask->BitDepth = ResolveBitDepth(ParentNode->BitDepth, ImageTask->Layers);
+
+		// Whether image operations apply depends on the document's bit depth, which is known once every layer is in.
+		for (FPSDLayer& Layer : ImageTask->Layers)
+		{
+			if (const FMovieGraphSampleState* LayerPayload = Layer.PixelData->GetPayload<FMovieGraphSampleState>())
+			{
+				UE::MovieGraph::AddImageOperations(*LayerPayload, ImageTask->BitDepth == 32, Layer.PixelPreprocessors);
+			}
+		}
 
 		FMovieGraphOutputFutureData OutputFutureData;
 		OutputFutureData.Shot = InPipeline->GetActiveShotList()[ShotIndex];

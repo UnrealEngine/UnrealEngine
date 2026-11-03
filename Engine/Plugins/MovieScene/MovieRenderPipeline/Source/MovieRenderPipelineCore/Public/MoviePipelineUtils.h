@@ -212,7 +212,8 @@ namespace UE
 	{
 		/** Get the value of the MovieRenderPipeline.AlphaOutputOverride console variable. */
 		MOVIERENDERPIPELINECORE_API bool GetAlphaOutputOverride();
-		MOVIERENDERPIPELINECORE_API void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName);
+		/** Injects InToken into the format string (before the frame number, if any) when it is missing. Logs a warning on injection if bLogWarning is set. */
+		MOVIERENDERPIPELINECORE_API void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName, const bool bLogWarning = true);
 		MOVIERENDERPIPELINECORE_API void ValidateOutputFormatString(FString& InOutFilenameFormatString, const bool bTestRenderPass, const bool bTestFrameNumber, const bool bIncludeCameraName = false);
 		MOVIERENDERPIPELINECORE_API void RemoveFrameNumberFormatStrings(FString& InOutFilenameFormatString, const bool bIncludeShots);
 		/** De-duplicates the provided array of strings by appending (1), (2), etc to the end of duplicates. */
@@ -238,6 +239,9 @@ namespace UE
 
 		/** When using spatial/temporal samples without anti-aliasing, get the sub-pixel jitter for the given frame index. FrameIndex is modded by InSamplesPerFrame so that the aa jitter pattern repeats every output frame. */
 		MOVIERENDERPIPELINECORE_API FVector2f GetSubPixelJitter(int32 InFrameIndex, int32 InSamplesPerFrame);
+
+		/** Converts a sub-pixel jitter in pixel units to the projection matrix jitter amount (NDC offset, Y flipped) for the given resolution. */
+		MOVIERENDERPIPELINECORE_API FVector2D SubPixelJitterToProjectionMatrixJitter(const FVector2f& InSubPixelJitter, const FIntPoint& InResolution);
 
 		/**
 		 * Scales the specified resolution by the specified overscan amount, performing appropriate clamping and rounding.

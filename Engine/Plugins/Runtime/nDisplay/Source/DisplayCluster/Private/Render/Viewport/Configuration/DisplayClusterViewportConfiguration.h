@@ -50,6 +50,16 @@ public:
 		return RenderFrameSettings.PreviewSettings;
 	}
 
+	virtual void SetRenderFeatures(const FDisplayClusterViewport_RenderFeatures& InRenderFeatures) override
+	{
+		RenderFrameSettings.RenderFeatures = InRenderFeatures;
+	}
+
+	virtual const FDisplayClusterViewport_RenderFeatures& GetRenderFeatures() const override
+	{
+		return RenderFrameSettings.RenderFeatures;
+	}
+
 	virtual void SetExternalOverscan(bool bInEnable, const float* InOverscanOverride = nullptr) override
 	{
 		RenderFrameSettings.bUseExternalOverscan = bInEnable;
@@ -95,11 +105,6 @@ public:
 		return bCurrentSceneActive && GetCurrentWorld();
 	}
 
-	virtual bool IsICVFXEnabled() const override
-	{
-		return RenderFrameSettings.IsICVFXEnabled();
-	}
-
 	virtual bool IsClusterNodeRenderingOffscreen() const override;
 	virtual bool IsMediaAvailable() const override;
 
@@ -120,19 +125,7 @@ public:
 
 	virtual bool IsMoviePipelineRendering() const override
 	{
-		switch (RenderFrameSettings.RenderMode)
-		{
-		case EDisplayClusterRenderFrameMode::MRQ_Mono:
-		case EDisplayClusterRenderFrameMode::MRG_Mono:
-		case EDisplayClusterRenderFrameMode::MRQ_Stereo:
-		case EDisplayClusterRenderFrameMode::MRG_Stereo:
-			return true;
-
-		default:
-			break;
-		}
-
-		return false;
+		return RenderFrameSettings.IsMoviePipelineRendering();
 	}
 
 	virtual bool IsTechvisEnabled() const override

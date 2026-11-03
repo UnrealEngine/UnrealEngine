@@ -80,6 +80,11 @@ FIntPoint FDisplayClusterViewportLightCardManager::GetUVLightCardResourceSize(co
 
 EDisplayClusterUVLightCardRenderMode FDisplayClusterViewportLightCardManager::GetUVLightCardRenderMode() const
 {
+	if (!Configuration->GetRenderFeatures().bEnableICVFXUVLightCards)
+	{
+		return EDisplayClusterUVLightCardRenderMode::Disabled;
+	}
+
 	// Value should be updated.
 	if (const FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
 	{

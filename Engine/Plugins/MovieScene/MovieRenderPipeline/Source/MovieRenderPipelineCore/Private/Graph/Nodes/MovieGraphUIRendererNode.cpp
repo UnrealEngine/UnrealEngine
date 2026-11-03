@@ -50,6 +50,12 @@ void UMovieGraphUIRendererNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetr
 	InTelemetry->bUsesUIRenderer = true;
 }
 
+bool UMovieGraphUIRendererNode::SupportsEditorWorldRendering() const
+{
+	// Captures the game viewport's widget layer through the first local player; the editor world has neither.
+	return false;
+}
+
 void UMovieGraphUIRendererNode::FMovieGraphUIPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> InRenderer, const FMovieGraphRenderPassLayerData& InLayer)
 {
 	FMovieGraphWidgetPass::Setup(InRenderer, InLayer);

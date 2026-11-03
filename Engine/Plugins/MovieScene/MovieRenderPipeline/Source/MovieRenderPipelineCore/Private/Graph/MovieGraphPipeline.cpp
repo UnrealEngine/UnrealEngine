@@ -41,6 +41,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphPipeline)
 
+namespace UE::MovieGraph
+{
+	FOnPreOutputImageData& OnPreOutputImageData()
+	{
+		static FOnPreOutputImageData Delegate;
+		return Delegate;
+	}
+}
+
+
 namespace UE::MovieGraph::Private
 {
 	/** Formats a byte count as a human-readable size (e.g. "1.50 GiB") for the memory report log lines. */
@@ -131,21 +141,45 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	InitializationTimeOffset = FDateTime::Now() - FDateTime::UtcNow();
 	CVarManager = MakeShared<UE::MovieGraph::Private::FMovieGraphCVarManager>();
 
+	GraphDataSourceInstance = InitConfig.DataSourceInstance
+		? InitConfig.DataSourceInstance.Get()
+		: NewObject<UMovieGraphDataSourceBase>(this, InitConfig.DataSourceClass);
+	check(GraphDataSourceInstance->GetOuter() == this);
+
 	DuplicateJobAndConfiguration();
+	if (bShutdownRequested)
+	{
+		Shutdown(true);
+		return;
+	}
+
 	ExecutePreJobScripts();
+	if (bShutdownRequested)
+	{
+		Shutdown(true);
+		return;
+	}
 
 	// Create instances of our different classes from the InitConfig
 	GraphRendererInstance = NewObject<UMovieGraphRendererBase>(this, InitConfig.RendererClass);
-	GraphDataSourceInstance = NewObject<UMovieGraphDataSourceBase>(this, InitConfig.DataSourceClass);
 	GraphAudioRendererInstance = NewObject<UMovieGraphAudioRendererBase>(this, InitConfig.AudioRendererClass);
 
 	// Now that we've created our various systems, we will start using them. First thing we do is cache data about
 	// the world, job, player viewport, etc, before we make any modifications. These will be restored at the end
 	// of the render.
 	GraphDataSourceInstance->CacheDataPreJob(InitConfig);
+	bDataSourceCachedPreJob = true;
+	if (bShutdownRequested)
+	{
+		Shutdown(true);
+		return;
+	}
 
 	// Construct the viewport preview UI and bind it to this instance.
-	LoadPreviewWidget();
+	if (!InitConfig.bRenderEditorWorld)
+	{
+		LoadPreviewWidget();
+	}
 
 	GraphAudioRendererInstance->SetupAudioRendering();
 
@@ -153,6 +187,11 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	// create our list of active shots, so we don't try to render
 	// a shot the user has deactivated.
 	BuildShotListFromDataSource();
+	if (bShutdownRequested)
+	{
+		Shutdown(true);
+		return;
+	}
 
 	const FMovieGraphTraversalContext Context = GetCurrentTraversalContext(false);
 	FString OutError;
@@ -304,6 +343,10 @@ void UMovieGraphPipeline::DuplicateJobAndConfiguration()
 
 	if (UMovieGraphEvaluatedConfig* FlattenedConfig = DuplicatePrimaryConfig->CreateFlattenedGraph(Context, OutError))
 	{
+		if (!ValidateDataSourceConfig(FlattenedConfig))
+		{
+			return;
+		}
 		constexpr bool bIncludeCDOs = false;
 		TArray<UMovieGraphExecuteScriptNode*> ScriptNodes = FlattenedConfig->GetSettingsForBranch<UMovieGraphExecuteScriptNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs);
 
@@ -323,6 +366,26 @@ void UMovieGraphPipeline::DuplicateJobAndConfiguration()
 			}
 		}
 	}
+}
+
+bool UMovieGraphPipeline::ValidateDataSourceConfig(const UMovieGraphEvaluatedConfig* InConfig)
+{
+	if (!InConfig)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Error, "Render configuration could not be evaluated.");
+		RequestShutdown(true);
+		return false;
+	}
+
+	FText Error;
+	if (!GraphDataSourceInstance->ValidateEvaluatedConfig(InConfig, Error))
+	{
+		UE_LOGF(LogMovieRenderPipeline, Error, "Render configuration is incompatible with the data source: %ls", *Error.ToString());
+		RequestShutdown(true);
+		return false;
+	}
+
+	return true;
 }
 
 template <typename JobType>
@@ -562,10 +625,9 @@ void UMovieGraphPipeline::BuildShotListFromDataSource()
 		TObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig = CurrentContext.RootGraph->CreateFlattenedGraph(CurrentContext, OutError);
 
 		// Shut down if there was an error when generating the evaluated graph
-		if (!OutError.IsEmpty())
+		if (!OutError.IsEmpty() || !ValidateDataSourceConfig(EvaluatedConfig))
 		{
-			constexpr bool bIsError = true;
-			Shutdown(bIsError);
+			RequestShutdown(true);
 			return;
 		}
 		
@@ -787,6 +849,12 @@ void UMovieGraphPipeline::TickFinalizeOutputContainers(const bool bInForceFinish
 
 void UMovieGraphPipeline::TickPostFinalizeExport(const bool bInForceFinish)
 {
+	if (!PostRenderEvaluatedGraph || bPostRenderNodesRejected)
+	{
+		TransitionToState(EMovieRenderPipelineState::Finished);
+		return;
+	}
+
 	// This step assumes you have produced data and filled the data structures.
 	check(PipelineState == EMovieRenderPipelineState::Export);
 	
@@ -844,9 +912,9 @@ void UMovieGraphPipeline::BeginFinalize()
 
 void UMovieGraphPipeline::BeginExport()
 {
-	if (!PostRenderEvaluatedGraph)
+	if (!PostRenderEvaluatedGraph || bPostRenderNodesRejected)
 	{
-		// The generation of the evaluated graph would have emitted a warning if it failed; no need to generate another warning here 
+		// The generation or validation of the evaluated graph would have emitted a warning if it failed; no need to generate another warning here
 		return;
 	}
 
@@ -1225,6 +1293,10 @@ UMovieGraphTimeStepBase* UMovieGraphPipeline::GetTimeStepInstance() const
 void UMovieGraphPipeline::OnEngineTickEndFrame()
 {
 	LLM_SCOPE_BYNAME(TEXT("MovieGraphEndFrame"));
+	if (bShutdownRequested)
+	{
+		return;
+	}
 
 	// Don't try to submit anything to the renderer if the shot isn't initialized yet, or has
 	// finished. We tick the engine when transitioning between shot states.
@@ -1268,8 +1340,6 @@ void UMovieGraphPipeline::RenderFrame()
 
 int32 UMovieGraphPipeline::ResolveVersionForShot(const TObjectPtr<UMoviePipelineExecutorShot>& Shot, const TObjectPtr<UMovieGraphEvaluatedConfig>& EvaluatedConfig)
 {	
-	int32 HighestVersionFound = 1;
-	
 	FMovieGraphFilenameResolveParams ResolveParams;
 	ResolveParams.EvaluatedConfig = EvaluatedConfig;
 	ResolveParams.Shot = Shot;
@@ -1303,18 +1373,8 @@ int32 UMovieGraphPipeline::ResolveVersionForShot(const TObjectPtr<UMoviePipeline
 	// ResolveParams.ShotFrameNumberRel = ?
 	ResolveParams.ZeroPadFrameNumberCount = BranchOutputSettingNode->ZeroPadFrameNumbers;
 
-	for (const FName& BranchName : EvaluatedConfig->GetBranchNames())
-	{
-		ResolveParams.RenderDataIdentifier.RootBranchName = BranchName;
-
-		const int32 BranchVersion = UMovieGraphBlueprintLibrary::ResolveVersionNumber(ResolveParams);
-		if (BranchVersion > HighestVersionFound)
-		{
-			HighestVersionFound = BranchVersion;
-		}
-	}
-	
-	return HighestVersionFound;
+	const int32 HighestVersion = UMovieGraphBlueprintLibrary::ResolveVersionNumberForAllBranches(ResolveParams);
+	return FMath::Max(1, HighestVersion);
 }
 
 void UMovieGraphPipeline::RequestShutdownImpl(bool bIsError)
@@ -1362,6 +1422,17 @@ void UMovieGraphPipeline::ShutdownImpl(bool bIsError)
 	// the existing work already processed.
 	if (PipelineState == EMovieRenderPipelineState::Uninitialized)
 	{
+		FCoreDelegates::OnBeginFrame.RemoveAll(this);
+		FCoreDelegates::OnEndFrame.RemoveAll(this);
+		if (GraphDataSourceInstance)
+		{
+			GraphDataSourceInstance->OnCaptureFinished();
+			if (bDataSourceCachedPreJob)
+			{
+				GraphDataSourceInstance->RestoreCachedDataPostJob();
+			}
+		}
+
 		// Initialize() may have aborted before any frame-driven state exists to transition through
 		// (eg. no renderer available, invalid job). Still notify listeners that the job is done -
 		// otherwise a command-line render waits forever on OnMoviePipelineWorkFinished() to exit.
@@ -1474,12 +1545,24 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 			GraphTimeStepInstance = nullptr;
 
 			// Shut down our custom timestep which reqstores some world settings we modified.
-			GEngine->SetCustomTimeStep(PrevCustomEngineTimeStep);
+			if (GEngine->GetCustomTimeStep() == CustomEngineTimeStep)
+			{
+				GEngine->SetCustomTimeStep(PrevCustomEngineTimeStep);
+			}
 
 			// Generate a job-level (sequence) graph that post-render tasks can use. Shot graphs should not be used at this point.
 			constexpr bool bForShot = false;
 			FString FlattenError;
 			PostRenderEvaluatedGraph = GetCurrentJob()->GetGraphPreset()->CreateFlattenedGraph(GetCurrentTraversalContext(bForShot), FlattenError);
+			FText DataSourceError;
+			if (PostRenderEvaluatedGraph && !GraphDataSourceInstance->ValidateEvaluatedConfig(PostRenderEvaluatedGraph, DataSourceError))
+			{
+				// Every frame already passed validation, so this is not an error for the job. Output containers still need the
+				// evaluated config to drain, but rejected export nodes must not run.
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Post-render graph for job '%ls' is incompatible with the data source; post-render exports will not run: %ls", *GetCurrentJob()->JobName, *DataSourceError.ToString());
+				bPostRenderNodesRejected = true;
+			}
+
 			if (!PostRenderEvaluatedGraph)
 			{
 				UE_LOGF(LogMovieRenderPipeline, Warning, "Generating a post-render evaluated graph failed for job '%ls'. Post-render exports will not run. Evaluation error: %ls", *GetCurrentJob()->JobName, *FlattenError);
@@ -1491,6 +1574,10 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 
 			// This is called once notifying output containers that all frames that will be submitted have been submitted.
 			PipelineState = EMovieRenderPipelineState::Finalize;
+
+			// Capture is complete. The data source may release what it held (the editor, for an editor-world render) before
+			// the potentially lengthy finalize and export.
+			GraphDataSourceInstance->OnCaptureFinished();
 			BeginFinalize();
 		}
 		break;
@@ -1734,6 +1821,13 @@ void UMovieGraphPipeline::ProcessOutstandingFinishedFrames()
 				UMovieGraphFileOutputNode* CDO = LayerOutputNode->GetClass()->GetDefaultObject<UMovieGraphFileOutputNode>();
 				MaskData.FindOrAdd(CDO).Add(LayerIdentifier);
 			}
+		}
+
+		// Let listeners transform the frame once before it is passed to the output nodes below.
+		// See FOnPreOutputImageData.
+		if (UE::MovieGraph::OnPreOutputImageData().IsBound())
+		{
+			UE::MovieGraph::OnPreOutputImageData().Broadcast(this, OutputFrame.ImageOutputData);
 		}
 
 		// Now that we've looped through the above, we have the total list of which output formats are being used by the graph for

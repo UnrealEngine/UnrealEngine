@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoviePipelineQueue.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "MoviePipelineOutputSetting.h"
 #include "MoviePipelineSetting.h"
 #include "LevelSequence.h"
@@ -135,18 +136,31 @@ UMoviePipelineQueue* UMoviePipelineQueue::CopyFrom(UMoviePipelineQueue* InQueue)
 
 void UMoviePipelineQueue::SetJobIndex(UMoviePipelineExecutorJob* InJob, int32 Index)
 {
+	if (!InJob)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: The job is null."), __FUNCTION__));
+		return;
+	}
+
+	const int32 CurrentIndex = Jobs.Find(InJob);
+	if (CurrentIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Job '%s' is not in queue '%s'."), __FUNCTION__, *InJob->JobName, *GetName()));
+		return;
+	}
+
+	// Index is an insertion point in the current job list, so Jobs.Num() (the end of the queue) is valid
+	if (Index < 0 || Index > Jobs.Num())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Index %d is out of range; it must be between 0 and %d."), __FUNCTION__, Index, Jobs.Num()));
+		return;
+	}
+
 #if WITH_EDITOR
 	Modify();
 #endif
-
-	int32 CurrentIndex = INDEX_NONE;
-	Jobs.Find(InJob, CurrentIndex);
-
-	if (CurrentIndex == INDEX_NONE)
-	{
-		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Cannot find Job %s in queue"), *InJob->JobName), ELogVerbosity::Error);
-		return;
-	}
 
 	if (Index > CurrentIndex)
 	{
@@ -159,6 +173,24 @@ void UMoviePipelineQueue::SetJobIndex(UMoviePipelineExecutorJob* InJob, int32 In
 	// Ensure the serial number gets bumped at least once so the UI refreshes in case
 	// the queue we are copying from was empty.
 	QueueSerialNumber++;
+}
+
+int32 UMoviePipelineQueue::GetJobIndex(const UMoviePipelineExecutorJob* InJob) const
+{
+	if (!InJob)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: The job is null."), __FUNCTION__));
+		return INDEX_NONE;
+	}
+
+	const int32 Index = Jobs.IndexOfByKey(InJob);
+	if (Index == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Job '%s' is not in queue '%s'."), __FUNCTION__, *InJob->JobName, *GetName()));
+	}
+
+	return Index;
 }
 
 void UMoviePipelineQueue::PreSave(FObjectPreSaveContext ObjectSaveContext)

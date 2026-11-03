@@ -36,6 +36,13 @@ public:
 		return RenderFrameSettings.IsICVFXEnabled();
 	}
 
+	virtual bool IsICVFXCompositingEnabled_RenderThread() const override
+	{
+		check(IsInRenderingThread());
+
+		return RenderFrameSettings.IsICVFXCompositingEnabled();
+	}
+
 	virtual EDisplayClusterRenderFrameMode GetRenderMode_RenderThread() const override
 	{
 		check(IsInRenderingThread());
