@@ -1475,7 +1475,31 @@ public:
 	CORE_API SIZE_T GetMaxMemoryUsage();
 
 	/**
+	 * Visits every entry of a section, repeated keys included, in the order they appear in the combined file.
+	 *
+	 * The entries are snapshotted before Visitor runs, so Visitor may read or write GConfig freely - including
+	 * re-entering this function - and the values it is handed are unaffected by anything it does.
+	 *
+	 * Prefer GetArray when only one key of the section is of interest; it avoids visiting the rest.
+	 *
+	 * @param Section	the section to visit
+	 * @param Filename	the config file to read the section from
+	 * @param Visitor	receives the full key name, including any FName number, and the value (expanded by default, use bUseExpandedValues=false to get the %GAMEDIR% style unexpanded value)
+	 * @param bUseExpandedValues if false, the saved/unexpanded value, like "%GAMEDIR%/Config" will be returned
+	 *
+	 * @return false if the file or the section was not found, in which case Visitor is never called
+	 */
+	CORE_API bool ForEachValueInSection(
+		const TCHAR* Section,
+		const FString& Filename,
+		TFunctionRef<void (FName Key, const FString& Value)> Visitor,
+		bool bUseExpandedValues=true);
+
+	/**
 	 * allows to iterate through all key value pairs
+	 *
+	 * Prefer ForEachValueInSection, which reports the whole key rather than only its plain name.
+	 *
 	 * @return false:error e.g. Section or Filename not found
 	 */
 	CORE_API bool ForEachEntry(const FKeyValueSink& Visitor, const TCHAR* Section, const FString& Filename);

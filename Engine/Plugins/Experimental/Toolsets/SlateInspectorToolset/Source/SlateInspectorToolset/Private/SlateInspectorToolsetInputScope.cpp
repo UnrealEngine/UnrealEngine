@@ -8,28 +8,6 @@
 #include "Layout/WidgetPath.h"
 #include "Widgets/SWidget.h"
 
-#if UE59_COMPAT // FSlateApplication::IsUsingPlatformCursorForCursorUser is UE6-only (58573557): its body
-namespace UE59Compat
-{
-	// FSlateUser::GetCursor is protected in 5.8 (FSlateApplication reads it as a friend): read it through a derived name.
-	struct FUserCursorAccess : public FSlateUser
-	{
-		static TSharedPtr<ICursor> Get(const FSlateUser& User) { return (User.*(&FUserCursorAccess::GetCursor))(); }
-	};
-
-	static bool IsUsingPlatformCursorForCursorUser()
-	{
-		FSlateApplication& App = FSlateApplication::Get();
-		const TSharedPtr<FSlateUser> User = App.GetCursorUser();
-		const TSharedPtr<GenericApplication> Platform = App.GetPlatformApplication();
-		return User.IsValid() && Platform.IsValid() && Platform->Cursor.IsValid() && FUserCursorAccess::Get(*User) == Platform->Cursor;
-	}
-}
-#define UE59_IS_USING_PLATFORM_CURSOR() UE59Compat::IsUsingPlatformCursorForCursorUser()
-#else
-#define UE59_IS_USING_PLATFORM_CURSOR() FSlateApplication::Get().IsUsingPlatformCursorForCursorUser()
-#endif
-
 #if PLATFORM_MAC
 #include "Mac/CocoaThread.h"
 #include "Mac/MacApplication.h"
@@ -182,7 +160,7 @@ FScopedSlateDetachedCursor::FScopedSlateDetachedCursor()
 
 	// Leave a cursor user that is already on a faux cursor alone (e.g. CommonInput in PIE), so the
 	// destructor does not force the platform cursor back and desync whoever swapped it.
-	if (!UE59_IS_USING_PLATFORM_CURSOR())
+	if (!FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
 	{
 		return;
 	}
@@ -199,7 +177,7 @@ FScopedSlateDetachedCursor::~FScopedSlateDetachedCursor()
 {
 	// Synthetic input inside the scope may have reattached the platform cursor already; restoring
 	// the position then would move the OS cursor.
-	if (!bDetached || !FSlateApplication::IsInitialized() || UE59_IS_USING_PLATFORM_CURSOR())
+	if (!bDetached || !FSlateApplication::IsInitialized() || FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
 	{
 		return;
 	}
@@ -220,7 +198,7 @@ void FScopedSlateDetachedCursor::SetCursorPos(const FVector2D& Position) const
 #if PLATFORM_MAC
 	UE::SlateInspectorToolset::Private::MoveMacCursorAndRefreshWindowUnderCursor(Position);
 #else
-	if (!UE59_IS_USING_PLATFORM_CURSOR())
+	if (!FSlateApplication::Get().IsUsingPlatformCursorForCursorUser())
 	{
 		FSlateApplication::Get().SetCursorPos(Position);
 	}

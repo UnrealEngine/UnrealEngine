@@ -128,12 +128,11 @@ namespace UE::ToolsetRegistry::Private
 	{
 		static const TCHAR* StaleSection = TEXT("/Script/ToolsetRegistry.ToolsetRegistrySettings");
 		bool bHasEntries = false;
-		// UE59 compat: 5.8 has no FConfigCacheIni::ForEachValueInSection (UE6 58021954); ForEachEntry visits the same values.
-		GConfig->ForEachEntry(FKeyValueSink::CreateLambda(
-			[&bHasEntries](const TCHAR* /*Key*/, const TCHAR* /*Value*/)
+		GConfig->ForEachValueInSection(StaleSection, GEditorPerProjectIni,
+			[&bHasEntries](FName /*Key*/, const FString& /*Value*/)
 			{
 				bHasEntries = true;
-			}), StaleSection, GEditorPerProjectIni);
+			});
 
 		if (bHasEntries)
 		{
