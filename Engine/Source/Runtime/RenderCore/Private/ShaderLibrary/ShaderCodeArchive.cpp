@@ -3078,8 +3078,11 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	// w190 (w186 S5.1): whether this group's read was already in flight (a preload) or is started by this call
 	bool bPreloadInFlightBefore = false;
 	{
+		// a plain lookup: a shader nobody preloaded (first created at run time, e.g. after a renderer feature is turned on) has
+		// no entry yet, and FindExistingPreloadEntry asserts on that; PreloadShaderGroup below creates it
 		FReadScopeLock Lock(PreloadedShaderGroupsLock);
-		const FShaderGroupPreloadEntry* Existing = FindExistingPreloadEntry(GroupIndex);
+		FShaderGroupPreloadEntry* const* ExistingPtr = PreloadedShaderGroups.Find(GroupIndex);
+		const FShaderGroupPreloadEntry* Existing = ExistingPtr ? *ExistingPtr : nullptr;
 		bPreloadInFlightBefore = Existing && Existing->PreloadEvent.IsValid() && !Existing->PreloadEvent->IsComplete();
 	}
 #endif
