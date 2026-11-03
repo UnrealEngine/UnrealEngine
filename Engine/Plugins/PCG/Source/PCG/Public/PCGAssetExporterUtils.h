@@ -24,6 +24,8 @@ private:
 
 /**
 * Asset export utils - will work only in editor builds. 
+* CreateAsset returns null if export or a requested disk save fails, is declined or is cancelled.
+* A failed disk save can leave the exported asset in memory; the save operation reports its diagnostics separately.
 */
 UCLASS(MinimalAPI)
 class UPCGAssetExporterUtils : public UBlueprintFunctionLibrary
