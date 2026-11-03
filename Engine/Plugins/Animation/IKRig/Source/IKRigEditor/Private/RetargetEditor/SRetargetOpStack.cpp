@@ -314,7 +314,7 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
 			.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
 			[
 				SNew(SPositiveActionButton)
-				.Visibility(Element.Pin()->GetCanHaveChildren() ? EVisibility::Visible : EVisibility::Collapsed)
+				.Visibility(Element.Pin()->GetCanHaveChildren() && ListView.Pin()->HasOpTypesToAdd() ? EVisibility::Visible : EVisibility::Collapsed)
 				.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
 				.ToolTipText(LOCTEXT("AddChildToolTip", "Add a child op to run before this op."))
 				.OnGetMenuContent_Lambda([this]()

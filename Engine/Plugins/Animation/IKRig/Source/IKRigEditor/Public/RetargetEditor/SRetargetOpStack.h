@@ -133,6 +133,8 @@ public:
 
 	// add new op menu
 	TSharedRef<SWidget> CreateAddNewOpMenu();
+	// true if any op type can be added to this list (child op types may come from plugins that are not loaded)
+	bool HasOpTypesToAdd() const { return !AllOpsMetaData.IsEmpty(); };
 	// menu command callback for adding a new op
 	void AddNewRetargetOp(const UScriptStruct* ScriptStruct);
 	// END op stack menu
