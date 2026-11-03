@@ -97,6 +97,7 @@ const FName FTextBlockStyle::TypeName( TEXT("FTextBlockStyle") );
 void FTextBlockStyle::GetResources(TArray< const FSlateBrush* >& OutBrushes) const
 {
 	OutBrushes.Add(&HighlightShape);
+	OutBrushes.Add(&StrikeBrush);
 	OutBrushes.Add(&UnderlineBrush);
 }
 
@@ -271,6 +272,7 @@ FEditableTextStyle::~FEditableTextStyle() = default;
 void FEditableTextStyle::GetResources( TArray< const FSlateBrush* >& OutBrushes ) const
 {
 	OutBrushes.Add( &BackgroundImageSelected );
+	OutBrushes.Add( &BackgroundImageComposing );
 	OutBrushes.Add( &CaretImage );
 }
 
@@ -320,6 +322,7 @@ void FEditableTextBoxStyle::GetResources( TArray< const FSlateBrush* >& OutBrush
 	OutBrushes.Add( &BackgroundImageFocused );
 	OutBrushes.Add( &BackgroundImageReadOnly );
 
+	TextStyle.GetResources(OutBrushes);
 	ScrollBarStyle.GetResources(OutBrushes);
 }
 
@@ -645,8 +648,10 @@ void FTableRowStyle::GetResources( TArray< const FSlateBrush* >& OutBrushes ) co
 	OutBrushes.Add( &SelectorFocusedBrush );
 	OutBrushes.Add( &ActiveHoveredBrush );
 	OutBrushes.Add( &ActiveBrush );
+	OutBrushes.Add( &ActiveHighlightedBrush );
 	OutBrushes.Add( &InactiveHoveredBrush );
 	OutBrushes.Add( &InactiveBrush );
+	OutBrushes.Add( &InactiveHighlightedBrush );
 	OutBrushes.Add( &ParentRowBackgroundHoveredBrush );
 	OutBrushes.Add( &ParentRowBackgroundBrush );
 	OutBrushes.Add( &EvenRowBackgroundHoveredBrush );
@@ -739,6 +744,7 @@ FDockTabStyle::~FDockTabStyle() = default;
 void FDockTabStyle::GetResources( TArray< const FSlateBrush* >& OutBrushes ) const
 {
 	CloseButtonStyle.GetResources(OutBrushes);
+	TabTextStyle.GetResources(OutBrushes);
 	OutBrushes.Add( &NormalBrush );
 	OutBrushes.Add( &ColorOverlayTabBrush );
 	OutBrushes.Add( &ColorOverlayIconBrush );
@@ -819,6 +825,8 @@ void FWindowStyle::GetResources(TArray< const FSlateBrush* >& OutBrushes) const
 	MinimizeButtonStyle.GetResources(OutBrushes);
 	MaximizeButtonStyle.GetResources(OutBrushes);
 	RestoreButtonStyle.GetResources(OutBrushes);
+	EnterFullscreenButtonStyle.GetResources(OutBrushes);
+	ExitFullscreenButtonStyle.GetResources(OutBrushes);
 	CloseButtonStyle.GetResources(OutBrushes);
 
 	TitleTextStyle.GetResources(OutBrushes);

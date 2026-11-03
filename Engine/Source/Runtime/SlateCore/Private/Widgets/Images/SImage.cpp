@@ -97,6 +97,15 @@ void SImage::SetImage(TAttribute<const FSlateBrush*> InImage)
 	ImageAttribute.Assign(*this, MoveTemp(InImage));
 }
 
+const FSlateBrush* SImage::GetImage() const
+{
+	return GetImageAttribute().Get();
+}
+
+const FSlateColor& SImage::GetColorAndOpacity() const
+{
+	return GetColorAndOpacityAttribute().Get();
+}
 
 void SImage::InvalidateImage()
 {
