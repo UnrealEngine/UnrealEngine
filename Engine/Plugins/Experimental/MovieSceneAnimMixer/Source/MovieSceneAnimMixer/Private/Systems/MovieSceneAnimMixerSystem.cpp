@@ -799,7 +799,8 @@ struct FDescTreeEmitter
 		ModifyCurrentPose(MoveTemp(ResetDesc));
 	}
 
-	void EmitConvertRootMotionToWorldSpace(FAnimNextConvertRootMotionToWorldSpaceTask&& SpaceTask)
+	/** The tree's description of the same conversion a program runs as SpaceTask. */
+	static FMovieSceneConvertRootMotionToWorldSpaceOpDesc MakeConvertRootMotionToWorldSpaceDesc(const FAnimNextConvertRootMotionToWorldSpaceTask& SpaceTask)
 	{
 		FMovieSceneConvertRootMotionToWorldSpaceOpDesc ConvertDesc;
 		ConvertDesc.Settings.WeakRootMotionData = SpaceTask.WeakRootMotionData;
@@ -813,7 +814,12 @@ struct FDescTreeEmitter
 		ConvertDesc.Settings.CaptureAnimSpaceRoot = SpaceTask.CaptureAnimSpaceRoot;
 		ConvertDesc.Settings.CaptureAnimSpaceAccumulated = SpaceTask.CaptureAnimSpaceAccumulated;
 		ConvertDesc.Settings.CaptureRootMotion = SpaceTask.CaptureRootMotion;
-		ModifyCurrentPose(MoveTemp(ConvertDesc));
+		return ConvertDesc;
+	}
+
+	void EmitConvertRootMotionToWorldSpace(FAnimNextConvertRootMotionToWorldSpaceTask&& SpaceTask)
+	{
+		ModifyCurrentPose(MakeConvertRootMotionToWorldSpaceDesc(SpaceTask));
 	}
 
 	void EmitBakeRootAttributeToBone(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& RootMotion)
@@ -1918,6 +1924,27 @@ namespace UE::MovieScene
 			return FInstanceHandle();
 		}
 
+		/** Whether the offset a gap holds was left by a section that places its root in world space. */
+		bool IsGapHeldInWorldSpace(const FMovieSceneMixerRootMotionComponentData& RootMotion, const FMovieSceneAnimMixer& Mixer) const
+		{
+			const UMovieSceneRootMotionSection* Section = RootMotion.WeakRootMotionSection.Get();
+			const FInstanceHandle EntryInstanceHandle = GetInstanceHandleFromMixer(Mixer);
+			if (!Section || !EntryInstanceHandle.IsValid())
+			{
+				return false;
+			}
+
+			const FFrameTime Time = Linker->GetInstanceRegistry()->GetContext(EntryInstanceHandle).GetTime();
+			const FRootMotionAccumulatedOffset* Held = Section->FindAccumulatedOffsetEntryAt(Time);
+			UMovieSceneSection* HeldOwner = Held ? Held->OwnerSection.Get() : nullptr;
+
+			const UMovieSceneRootMotionSettingsDecoration* Settings = HeldOwner
+				? HeldOwner->FindDecoration<UMovieSceneRootMotionSettingsDecoration>()
+				: nullptr;
+			return Settings
+				&& Settings->RootMotionSpace.GetDefault().Get((uint8)EMovieSceneRootMotionSpace::AnimationSpace) == (uint8)EMovieSceneRootMotionSpace::WorldSpace;
+		}
+
 		void ForEachEntity(
 			FObjectComponent MeshComponent,
 			const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target,
@@ -2034,8 +2061,16 @@ namespace UE::MovieScene
 			// built on a frame where nothing is driving the root any more.
 			TOptional<FTransform> PendingGapTransform;
 
+			// How that transform is carried to where the root renders, when it is held in animation space.
+			TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> GapConversion;
+
 			if (RootMotion)
 			{
+				AActor* Owner = Component ? Component->GetOwner() : nullptr;
+				USceneComponent* Root = Owner ? Owner->GetRootComponent() : nullptr;
+				const bool bComponentHasKeyedTransform = (Component && RootMotionSystem && RootMotionSystem->IsTransformKeyed(Component));
+				const bool bRootComponentHasKeyedTransform = (Root && RootMotionSystem && RootMotionSystem->IsTransformKeyed(Root));
+
 				// Check if any entry produces root motion. If none do, this is a
 				// gap (either full - no real entries at all, or soft - only non-root-motion
 				// sections like facial are active). In either case, apply the persisted
@@ -2063,8 +2098,52 @@ namespace UE::MovieScene
 					}
 				}
 
-				if (!bAnyEntryHasRootMotion
-					&& RootMotion->GapBehavior == EMovieSceneRootMotionGapBehavior::PersistPreviousTransform)
+				const bool bPersistGap = RootMotion->GapBehavior == EMovieSceneRootMotionGapBehavior::PersistPreviousTransform;
+				const bool bActorTransformKeyed = bRootComponentHasKeyedTransform
+					&& RootMotion->RootDestination == EMovieSceneRootMotionDestination::Actor;
+
+				// A world space section places the root without the actor's transform, so the transform it leaves
+				// held is not anchored to the actor's transform track either.
+				const bool bHeldInWorldSpace = !bAnyEntryHasRootMotion && bActorTransformKeyed && bPersistGap
+					&& IsGapHeldInWorldSpace(*RootMotion, *Mixer);
+
+				if (!bAnyEntryHasRootMotion && bActorTransformKeyed && !bHeldInWorldSpace)
+				{
+					// The actor's transform comes from its transform track, which reaches the actor only through the root
+					// written here, so the root is written whether or not an offset is held. A held offset is anchored to
+					// the track's value as it is evaluated; otherwise the root is the track's value.
+					FTransform AnimSpaceGapTransform = FTransform::Identity;
+					if (bPersistGap)
+					{
+						UMovieSceneRootMotionSection* Section = RootMotion->WeakRootMotionSection.Get();
+						const FInstanceHandle EntryInstanceHandle = GetInstanceHandleFromMixer(*Mixer);
+						if (Section && EntryInstanceHandle.IsValid())
+						{
+							const FMovieSceneContext& Context = Linker->GetInstanceRegistry()->GetContext(EntryInstanceHandle);
+							AnimSpaceGapTransform = Section->GetAnimSpaceAccumulatedOffsetAt(Context.GetTime());
+						}
+					}
+
+					if (!Mixer->EvaluationProgram)
+					{
+						Mixer->EvaluationProgram = MakeShared<UE::UAF::FEvaluationProgram>();
+					}
+					Mixer->EvaluationProgram->AppendTask(
+						FAnimNextSetRootTransformAttributeTask::Make(AnimSpaceGapTransform));
+					PendingGapTransform = AnimSpaceGapTransform;
+
+					if (!BuildFilter.bSkipRootMotionConversion)
+					{
+						GapConversion = FAnimNextConvertRootMotionToWorldSpaceTask::Make(RootMotion, FTransform::Identity, FTransform::Identity, FVector::ZeroVector,
+							FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions::ComponentToActorRotation
+							| FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions::AnimationToWorld);
+						GapConversion->CaptureAnimSpaceRoot = BuildFilter.CaptureAnimSpaceRoot;
+						GapConversion->CaptureAnimSpaceAccumulated = BuildFilter.CaptureAnimSpaceAccumulated;
+						GapConversion->CaptureRootMotion = BuildFilter.CaptureRootMotion;
+						Mixer->EvaluationProgram->AppendTask(CopyTemp(GapConversion.GetValue()));
+					}
+				}
+				else if (!bAnyEntryHasRootMotion && bPersistGap)
 				{
 					UMovieSceneRootMotionSection* Section = RootMotion->WeakRootMotionSection.Get();
 					FInstanceHandle EntryInstanceHandle = GetInstanceHandleFromMixer(*Mixer);
@@ -2072,7 +2151,10 @@ namespace UE::MovieScene
 					{
 						const FMovieSceneContext& Context = Linker->GetInstanceRegistry()->GetContext(EntryInstanceHandle);
 						FTransform GapTransform = Section->GetAccumulatedOffsetAt(Context.GetTime());
-						if (!GapTransform.Equals(FTransform::Identity))
+
+						// The actor's transform reaches it only through the root written here, so a held world space
+						// transform is written even at the origin.
+						if (bHeldInWorldSpace || !GapTransform.Equals(FTransform::Identity))
 						{
 							if (!Mixer->EvaluationProgram)
 							{
@@ -2098,10 +2180,6 @@ namespace UE::MovieScene
 					// motion attribute directly from the result keyframe.
 					if (!Target.GetPtr<FMovieSceneMixerBakeTarget>())
 					{
-						AActor* Owner = Component ? Component->GetOwner() : nullptr;
-						USceneComponent* Root = Owner ? Owner->GetRootComponent() : nullptr;
-						const bool bComponentHasKeyedTransform = (Component && RootMotionSystem && RootMotionSystem->IsTransformKeyed(Component));
-						const bool bRootComponentHasKeyedTransform = (Root && RootMotionSystem && RootMotionSystem->IsTransformKeyed(Root));
 						const bool bForceRootBone = UMovieSceneAnimMixerSystem::IsForceRootBoneDestinationScopeActive();
 
 						if (Mixer->EvaluationProgram)
@@ -2196,6 +2274,16 @@ namespace UE::MovieScene
 
 						NewTree = MakeShared<TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>>();
 						NewTree->InitializeAs<FMovieSceneSetRootTransformAttributeOpDesc>(MoveTemp(GapDesc));
+
+						if (GapConversion.IsSet())
+						{
+							FMovieSceneConvertRootMotionToWorldSpaceOpDesc ConvertDesc =
+								FDescTreeEmitter::MakeConvertRootMotionToWorldSpaceDesc(GapConversion.GetValue());
+							ConvertDesc.Input = MoveTemp(*NewTree);
+
+							NewTree = MakeShared<TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>>();
+							NewTree->InitializeAs<FMovieSceneConvertRootMotionToWorldSpaceOpDesc>(MoveTemp(ConvertDesc));
+						}
 					}
 				}
 
@@ -2537,7 +2625,7 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 	RelevantComponent = AnimMixerComponents->Task;
-	Phase = ESystemPhase::Instantiation | ESystemPhase::Scheduling;
+	Phase = ESystemPhase::Instantiation | ESystemPhase::Scheduling | ESystemPhase::Finalization;
 	SystemCategories = EEntitySystemCategory::BlenderSystems;
 
 	if (HasAnyFlags(RF_ClassDefaultObject))
@@ -2788,35 +2876,51 @@ void UMovieSceneAnimMixerSystem::OnLink()
 	// upstream of us after we're already running, tripping the in-flight ensure.
 	UMovieSceneCachePreAnimatedStateSystem* CacheSystem = Linker->LinkSystem<UMovieSceneCachePreAnimatedStateSystem>();
 	Linker->SystemGraph.AddReference(this, CacheSystem);
-
-	PreFlushHandle = Linker->Events.PreFlush.AddUObject(this, &UMovieSceneAnimMixerSystem::HandlePreFlush);
 }
 
 void UMovieSceneAnimMixerSystem::OnUnlink()
 {
-	if (PreFlushHandle.IsValid() && Linker)
-	{
-		Linker->Events.PreFlush.Remove(PreFlushHandle);
-		PreFlushHandle.Reset();
-	}
+	TracksAwaitingRebuild->Reset();
 }
 
-void UMovieSceneAnimMixerSystem::HandlePreFlush(UMovieSceneEntitySystemLinker* InLinker)
+namespace UE::MovieScene
+{
+
+/** The accumulated offset cache rebuilds an evaluated update leaves to run once it has finished. */
+struct FPendingAccumulatedOffsetRebuilds
+{
+	struct FRebuild
+	{
+		TWeakObjectPtr<UMovieSceneAnimationMixerTrack> Track;
+		AnimMixerBakeEvaluation::FBakeSequenceRef SequenceRef;
+	};
+
+	TWeakPtr<TSet<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>>> WeakTracksAwaitingRebuild;
+	TArray<FRebuild> Rebuilds;
+
+	/** Hands the tracks back whether the rebuilds ran or the runner dropped the update before it did, so a dropped
+	 *  update leaves them to be queued again. */
+	~FPendingAccumulatedOffsetRebuilds()
+	{
+		if (TSharedPtr<TSet<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>>> TracksAwaitingRebuild = WeakTracksAwaitingRebuild.Pin())
+		{
+			for (const FRebuild& Rebuild : Rebuilds)
+			{
+				TracksAwaitingRebuild->Remove(Rebuild.Track);
+			}
+		}
+	}
+};
+
+} // namespace UE::MovieScene
+
+void UMovieSceneAnimMixerSystem::QueueAccumulatedOffsetCacheRebuilds()
 {
 	using namespace UE::MovieScene;
 
-	if (bInsidePreFlush)
-	{
-		return;
-	}
-	TGuardValue<bool> ReentrancyGuard(bInsidePreFlush, true);
-
-	// Don't rebuild the offset cache while a bake scope is active (e.g.
-	// from GetOrEvaluateSectionPose during Render). The rebuild creates
-	// nested FBakeEvaluationScopes that save/restore the outer scope's
-	// bake target instead of the real original target, corrupting results.
-	// The cache will be rebuilt on the next non-bake flush instead.
-	if (UMovieSceneMixerBakeTargetSystem* BakeSystem = InLinker->FindSystem<UMovieSceneMixerBakeTargetSystem>())
+	// A bake's own evaluations swap the mixer's target for a bake target, so a rebuild started from one would
+	// restore that bake target rather than the real one. The cache is rebuilt after the next evaluation instead.
+	if (UMovieSceneMixerBakeTargetSystem* BakeSystem = Linker->FindSystem<UMovieSceneMixerBakeTargetSystem>())
 	{
 		if (BakeSystem->bBakeActive)
 		{
@@ -2824,49 +2928,68 @@ void UMovieSceneAnimMixerSystem::HandlePreFlush(UMovieSceneEntitySystemLinker* I
 		}
 	}
 
-	// Collect dirty tracks before rebuilding. The rebuild triggers re-entrant
-	// flushes (via bake evaluation) which can add/remove Mixers map entries,
-	// so we must not iterate the map during the rebuild.
-	TArray<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>> DirtyTracks;
-	TArray<AnimMixerBakeEvaluation::FBakeSequenceRef> DirtySequences;
+	using FRebuild = FPendingAccumulatedOffsetRebuilds::FRebuild;
+	TMap<FRootInstanceHandle, TArray<FRebuild>> RebuildsByRootInstance;
 
-	for (TPair<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>& Pair : Mixers)
+	const FInstanceRegistry* InstanceRegistry = Linker->GetInstanceRegistry();
+	TSharedRef<FMovieSceneEntitySystemRunner> Runner = Linker->GetRunner();
+
+	for (const TPair<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>& Pair : Mixers)
 	{
-		if (!Pair.Value)
-		{
-			continue;
-		}
-		UMovieSceneAnimationMixerTrack* Track = Pair.Value->OwnerTrack.Get();
-		if (!Track || !Track->HasDirtyAccumulatedOffsetCache())
+		UMovieSceneAnimationMixerTrack* Track = Pair.Value ? Pair.Value->OwnerTrack.Get() : nullptr;
+		if (!Track || !Track->HasDirtyAccumulatedOffsetCache() || TracksAwaitingRebuild->Contains(Track))
 		{
 			continue;
 		}
 
 		for (const TWeakPtr<FMovieSceneAnimMixerEntry>& WeakEntry : Pair.Value->WeakEntries)
 		{
-			if (TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin())
+			TSharedPtr<FMovieSceneAnimMixerEntry> Entry = WeakEntry.Pin();
+			if (Entry && Entry->InstanceHandle.IsValid() && InstanceRegistry->IsHandleValid(Entry->InstanceHandle))
 			{
-				if (Entry->InstanceHandle.IsValid())
+				// The rebuild keys its cache in this sequence's time space and maps to root space itself when it bakes.
+				const FSequenceInstance& Instance = InstanceRegistry->GetInstance(Entry->InstanceHandle);
+
+				// The runner takes an update off its queue before evaluating it, so anything still queued for this root
+				// runs after this one. The rebuild waits for the last of them, since it evaluates at the time it is queued.
+				if (Runner->HasQueuedUpdates(Instance.GetRootInstanceHandle()))
 				{
-					// The rebuild keys its cache in this sequence's time space and maps to root space
-					// itself when it bakes.
-					DirtyTracks.Add(Track);
-					const FSequenceInstance& Instance =
-						InLinker->GetInstanceRegistry()->GetInstance(Entry->InstanceHandle);
-					DirtySequences.Add(AnimMixerBakeEvaluation::FBakeSequenceRef{
-						Instance.GetRootInstanceHandle(), Instance.GetSequenceID() });
 					break;
 				}
+
+				RebuildsByRootInstance.FindOrAdd(Instance.GetRootInstanceHandle()).Add(
+					FRebuild{ Track, AnimMixerBakeEvaluation::FBakeSequenceRef{ Instance.GetRootInstanceHandle(), Instance.GetSequenceID() } });
+				TracksAwaitingRebuild->Add(Track);
+				break;
 			}
 		}
 	}
 
-	for (int32 Index = 0; Index < DirtyTracks.Num(); ++Index)
+	// The rebuild runs once its update has finished, where the runner lets it evaluate. Its bake ends by evaluating
+	// the time it found the sequence at, which is the time of this update, now with the rebuilt cache. The update
+	// only revisits the time just evaluated, so it is silent and covers no range, and nothing that fires on playing
+	// through a range fires again.
+	for (TPair<FRootInstanceHandle, TArray<FRebuild>>& Pair : RebuildsByRootInstance)
 	{
-		if (UMovieSceneAnimationMixerTrack* Track = DirtyTracks[Index].Get())
+		const FMovieSceneContext& Evaluated = InstanceRegistry->GetContext(Pair.Key);
+		FMovieSceneContext Context(FMovieSceneEvaluationRange(Evaluated.GetTime(), Evaluated.GetFrameRate()), Evaluated.GetStatus());
+		Context.SetIsSilent(true);
+
+		TSharedRef<FPendingAccumulatedOffsetRebuilds> Pending = MakeShared<FPendingAccumulatedOffsetRebuilds>();
+		Pending->WeakTracksAwaitingRebuild = TracksAwaitingRebuild;
+		Pending->Rebuilds = MoveTemp(Pair.Value);
+
+		Runner->QueueUpdate(Context, Pair.Key, FSimpleDelegate::CreateWeakLambda(this, [this, Pending]()
 		{
-			Track->RebuildDirtyAccumulatedOffsetCache(InLinker, DirtySequences[Index]);
-		}
+			for (const FRebuild& Rebuild : Pending->Rebuilds)
+			{
+				TracksAwaitingRebuild->Remove(Rebuild.Track);
+				if (UMovieSceneAnimationMixerTrack* Track = Rebuild.Track.Get())
+				{
+					Track->RebuildDirtyAccumulatedOffsetCache(Linker, Rebuild.SequenceRef);
+				}
+			}
+		}));
 	}
 }
 
@@ -2875,6 +2998,12 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 	using namespace UE::MovieScene;
 
 	TSharedRef<FMovieSceneEntitySystemRunner> Runner = Linker->GetRunner();
+
+	if (Runner->GetCurrentPhase() == ESystemPhase::Finalization)
+	{
+		QueueAccumulatedOffsetCacheRebuilds();
+		return;
+	}
 
 	if (Runner->GetCurrentPhase() == ESystemPhase::Instantiation)
 	{
@@ -3128,20 +3257,43 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 
 		// ----------------------------------------------------------------------------------------------------------------------------------------
 		// Step 5. Mutate transforms as necessary to include their root motion
+
+		// A transform is handed to the root motion data only while a mixer for the same object is left to write it
+		// back. Where none is, as in a gap that resets to the origin, the transform applies directly.
+		TSet<FObjectKey> ObjectsWithMixers;
+		for (const TPair<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>& Pair : Mixers)
+		{
+			// Bus mixers feed another mixer rather than writing the root themselves.
+			if (!Pair.Key.Target.GetPtr<FMovieSceneAnimBusTarget>())
+			{
+				ObjectsWithMixers.Add(Pair.Key.BoundObjectKey);
+			}
+		}
+
 		struct FMutateTransforms : IMovieSceneConditionalEntityMutation
 		{
 			const TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* RootMotionByObject;
 			const TMultiMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* ActorToRootMotion;
+			const TSet<FObjectKey>* ObjectsWithMixers;
 
 			FComponentTypeID AnimMixerPoseProducer;
 
 			FMutateTransforms(
 				const TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InRootMotionByObject,
-				const TMultiMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InActorToRootMotion)
+				const TMultiMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InActorToRootMotion,
+				const TSet<FObjectKey>* InObjectsWithMixers)
 				: RootMotionByObject(InRootMotionByObject)
 				, ActorToRootMotion(InActorToRootMotion)
+				, ObjectsWithMixers(InObjectsWithMixers)
 				, AnimMixerPoseProducer(FMovieSceneTracksComponentTypes::Get()->Tags.AnimMixerPoseProducer)
 			{
+			}
+
+			/** Whether root motion data for this object will be written back by a mixer this frame. */
+			bool IsWrittenByMixer(const TWeakPtr<FMovieSceneMixerRootMotionComponentData>& WeakRootMotion) const
+			{
+				TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = WeakRootMotion.Pin();
+				return RootMotion && ObjectsWithMixers->Contains(FObjectKey(RootMotion->OriginalBoundObject.Get()));
 			}
 
 			virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const override
@@ -3170,12 +3322,21 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 						continue;
 					}
 
-					bool bNeedsTracking = RootMotionByObject->Contains(SceneComponent);
+					bool bNeedsTracking = false;
+					if (const TWeakPtr<FMovieSceneMixerRootMotionComponentData>* RootMotion = RootMotionByObject->Find(SceneComponent))
+					{
+						bNeedsTracking = IsWrittenByMixer(*RootMotion);
+					}
 					if (!bNeedsTracking)
 					{
-						if (AActor* Owner = SceneComponent->GetOwner())
+						AActor* Owner = SceneComponent->GetOwner();
+						if (Owner && Owner->GetRootComponent() == SceneComponent)
 						{
-							bNeedsTracking = Owner->GetRootComponent() == SceneComponent && ActorToRootMotion->Contains(Owner);
+							const FObjectKey OwnerKey(Owner);
+							for (auto It = ActorToRootMotion->CreateConstKeyIterator(OwnerKey); It && !bNeedsTracking; ++It)
+							{
+								bNeedsTracking = IsWrittenByMixer(It.Value());
+							}
 						}
 					}
 
@@ -3188,7 +3349,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 			}
 		};
 
-		FMutateTransforms Mutation(&RootMotionByObject, &ActorToRootMotion);
+		FMutateTransforms Mutation(&RootMotionByObject, &ActorToRootMotion, &ObjectsWithMixers);
 		FEntityComponentFilter Filter;
 		Filter.All({ BuiltInComponents->BoundObject, TrackComponents->ComponentTransform.PropertyTag, BuiltInComponents->CustomPropertyIndex });
 		Linker->EntityManager.MutateConditional(Filter, Mutation);

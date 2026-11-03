@@ -520,10 +520,10 @@ void FMovieSceneEntitySystemRunner::FlushOutstanding(double BudgetMs, UE::MovieS
 		return;
 	}
 
-	// Fire PreFlush before any phases run, allowing systems to perform
-	// work that must happen outside the ECS pipeline (e.g. rebuilding
-	// caches that require re-entrant evaluation).
+	// Kept for listeners bound before PreFlush was deprecated.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Linker->Events.PreFlush.Broadcast(Linker);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	SCOPE_CYCLE_COUNTER(MovieSceneEval_RunnerFlush);
 

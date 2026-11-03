@@ -37,6 +37,7 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneRootMotionSection.h"
 #include "MovieSceneRootMotionTargetDecoration.h"
+#include "MovieSceneSignedObject.h"
 #include "PreviewScene.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
@@ -420,8 +421,8 @@ struct FRootMotionSubSequenceFixture
 	}
 
 	/**
-	 * Marks the cache dirty and evaluates, which is what an edit does. The rebuild runs from the
-	 * mixer system's pre-flush hook, so it needs a flush rather than a direct call.
+	 * Marks the cache dirty and evaluates, which is what an edit does. The mixer system rebuilds the
+	 * cache once an evaluation has run, so it needs a flush rather than a direct call.
 	 */
 	void RebuildCache()
 	{
@@ -430,13 +431,13 @@ struct FRootMotionSubSequenceFixture
 
 	/**
 	 * Rebuilds with the playhead at a chosen root tick. The rebuild harvests its breadcrumb trail
-	 * from the previous flush's context, so which tick that is decides which loop iteration the
-	 * trail describes - the thing these cases vary.
+	 * from the context of the evaluation it follows, so which tick that is decides which loop
+	 * iteration the trail describes - the thing these cases vary.
 	 */
 	void RebuildCacheAt(int32 RootTick)
 	{
 		// Get the inner sequence playing before marking the cache dirty, so the mixer has entries
-		// for the track by the time the pre-flush hook looks for dirty ones.
+		// for the track by the time it looks for dirty ones.
 		EvaluateAt(RootTick);
 		MixerTrack->InvalidateAccumulatedOffsetCache();
 		EvaluateAt(RootTick);
@@ -1090,9 +1091,9 @@ bool FRootMotionSubSequenceRebuildPlayheadTest::RunTest(const FString&)
 {
 	using namespace UE::MovieScene::Tests;
 
-	// The breadcrumb trail comes from the previous flush's context, one frame stale at worst. These
-	// place the playhead where staleness would matter most: exactly on a loop boundary, and right
-	// after a jump. The cache describes the whole timeline either way, so it must not move.
+	// The breadcrumb trail comes from the context of the evaluation the rebuild follows. These place
+	// the playhead where that context would matter most: exactly on a loop boundary, and right after
+	// a jump. The cache describes the whole timeline either way, so it must not move.
 	FSubSequenceLayout Layout;
 	Layout.StartTick = 24000 * 2;
 
@@ -2058,6 +2059,397 @@ bool FRootMotionSubSequencePlayheadOutsideTest::RunTest(const FString&)
 			TEXT("PlayheadOutsideSection: same pose as with the playhead inside (%s vs %s)"),
 			*Outside.RootMotionTransform.GetTranslation().ToString(), *Inside.GetTranslation().ToString()),
 		Outside.RootMotionTransform.GetTranslation().Equals(Inside.GetTranslation(), 0.05));
+
+	Fixture.Teardown();
+	return true;
+}
+
+/**
+ * Root motion goes to the actor while a transform track also animates it, and the playhead jumps into a gap
+ * between two animation sections. The actor must keep following the transform track there: on its own with
+ * Reset To Origin, and anchored through the held root motion offset with Persist Previous Transform. A world
+ * space section places its root without the actor's transform, so what it leaves held is the actor's location
+ * where it ended.
+ *
+ * The track moves the actor along Y while the animation only moves its root along X, so Y is the transform
+ * track's value wherever an animation space root is right, and X is the root motion offset that is held.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRootMotionGapFollowsTransformTrackTest,
+	"MovieScene.AnimMixer.RootMotionSubSequence.GapFollowsTransformTrack",
+	UE::MovieScene::Tests::GRootMotionSubSequenceTestFlags)
+
+bool FRootMotionGapFollowsTransformTrackTest::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+
+	enum class EHeld
+	{
+		// Nothing held in the gap: the actor is the transform track's value.
+		Nothing,
+		// The animation space offset the first section ended on, on top of the transform track's value.
+		AnimationSpaceOffset,
+		// The actor's location where the first section ended.
+		EndLocation,
+	};
+	struct FCase
+	{
+		const TCHAR* Name;
+		EMovieSceneRootMotionGapBehavior GapBehavior;
+		bool bKeepState;
+		EMovieSceneRootMotionSpace Space;
+		EHeld Held;
+	};
+	const FCase Cases[] =
+	{
+		{ TEXT("ResetToOrigin"), EMovieSceneRootMotionGapBehavior::ResetToOrigin, false, EMovieSceneRootMotionSpace::AnimationSpace, EHeld::Nothing },
+		{ TEXT("PersistPreviousTransform"), EMovieSceneRootMotionGapBehavior::PersistPreviousTransform, false, EMovieSceneRootMotionSpace::AnimationSpace, EHeld::Nothing },
+		{ TEXT("ResetToOrigin, keep state"), EMovieSceneRootMotionGapBehavior::ResetToOrigin, true, EMovieSceneRootMotionSpace::AnimationSpace, EHeld::Nothing },
+		{ TEXT("PersistPreviousTransform, keep state"), EMovieSceneRootMotionGapBehavior::PersistPreviousTransform, true, EMovieSceneRootMotionSpace::AnimationSpace, EHeld::AnimationSpaceOffset },
+		{ TEXT("ResetToOrigin, keep state, world space"), EMovieSceneRootMotionGapBehavior::ResetToOrigin, true, EMovieSceneRootMotionSpace::WorldSpace, EHeld::Nothing },
+		{ TEXT("PersistPreviousTransform, keep state, world space"), EMovieSceneRootMotionGapBehavior::PersistPreviousTransform, true, EMovieSceneRootMotionSpace::WorldSpace, EHeld::EndLocation },
+	};
+
+	constexpr double TrackTravelY = 300.0;
+
+	// How far the root moves in one frame, which is how far the last evaluated frame of a section can be from where it ends.
+	constexpr double OneFrameTolerance = FRootMotionSubSequenceFixture::TravelDistance / FRootMotionSubSequenceFixture::DisplayRate + 0.5;
+
+	for (const FCase& Case : Cases)
+	{
+		FRootMotionSubSequenceFixture Fixture;
+		if (!Fixture.SetupInner())
+		{
+			AddError(FString::Printf(TEXT("%s: setup failed: %s"), Case.Name, *Fixture.FailureReason));
+			continue;
+		}
+
+		const int32 Loop = Fixture.TicksPerLoop;
+		const int32 End = Loop * FRootMotionSubSequenceFixture::NumLoops;
+		const int32 TicksPerFrame = Loop / FRootMotionSubSequenceFixture::DisplayRate;
+
+		// One loop of animation, a one loop gap, then one more loop of animation.
+		Fixture.AnimSection->SetRange(TRange<FFrameNumber>(FFrameNumber(0), FFrameNumber(Loop)));
+		UMovieSceneSkeletalAnimationSection* SecondSection = Cast<UMovieSceneSkeletalAnimationSection>(
+			Fixture.MixerTrack->AddNewAnimationOnRow(FFrameNumber(Loop * 2), Fixture.AnimSection->Params.Animation, 0));
+		if (!SecondSection)
+		{
+			AddError(FString::Printf(TEXT("%s: the second animation section could not be added."), Case.Name));
+			Fixture.Teardown();
+			continue;
+		}
+		SecondSection->SetRange(TRange<FFrameNumber>(FFrameNumber(Loop * 2), FFrameNumber(End)));
+		SecondSection->GetOrCreateDecoration<UMovieSceneRootMotionSettingsDecoration>();
+
+		for (UMovieSceneSkeletalAnimationSection* Section : { Fixture.AnimSection, SecondSection })
+		{
+			UMovieSceneRootMotionSettingsDecoration* Settings = Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+			Settings->RootMotionSpace.SetDefault(static_cast<uint8>(Case.Space));
+		}
+		if (Case.bKeepState)
+		{
+			Fixture.GetAnimSectionSettings()->KeepStateChannel.SetDefault(static_cast<uint8>(EMovieSceneRootMotionKeepState::KeepState));
+		}
+
+		Fixture.RootMotionSection->GapBehavior = Case.GapBehavior;
+
+		UMovieScene3DTransformTrack* TransformTrack =
+			Fixture.InnerMovieScene->AddTrack<UMovieScene3DTransformTrack>(Fixture.MixerTrack->FindObjectBindingGuid());
+		UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
+		TransformSection->SetRange(TRange<FFrameNumber>::All());
+		TransformTrack->AddSection(*TransformSection);
+		FMovieSceneDoubleChannel* LocationY = TransformSection->GetChannelProxy().GetChannel<FMovieSceneDoubleChannel>(1);
+		LocationY->AddLinearKey(FFrameNumber(0), 0.0);
+		LocationY->AddLinearKey(FFrameNumber(End), TrackTravelY);
+
+		if (!Fixture.StartPlayer())
+		{
+			AddError(FString::Printf(TEXT("%s: %s"), Case.Name, *Fixture.FailureReason));
+			Fixture.Teardown();
+			continue;
+		}
+
+		auto TrackY = [End](int32 Tick)
+		{
+			return TrackTravelY * static_cast<double>(Tick) / static_cast<double>(End);
+		};
+		auto TestNear = [this, &Case](const TCHAR* What, int32 Tick, double Actual, double Expected, double Tolerance)
+		{
+			TestTrue(
+				FString::Printf(TEXT("%s: at tick %d %s (%.2f, expected %.2f)"), Case.Name, Tick, What, Actual, Expected),
+				FMath::IsNearlyEqual(Actual, Expected, Tolerance));
+		};
+
+		// Inside the first section, then its last frame, which is where it leaves the actor.
+		const bool bAnimationSpace = Case.Space == EMovieSceneRootMotionSpace::AnimationSpace;
+		for (int32 Tick : { Loop / 2, Loop - TicksPerFrame })
+		{
+			Fixture.EvaluateAt(Tick);
+			if (bAnimationSpace)
+			{
+				TestNear(TEXT("the actor follows the transform track in Y"), Tick, Fixture.Actor->GetActorLocation().Y, TrackY(Tick), 0.5);
+			}
+		}
+		const FVector EndOfFirstSection = Fixture.Actor->GetActorLocation();
+		TestTrue(FString::Printf(TEXT("%s: the first section moved the root (X %.2f)"), Case.Name, EndOfFirstSection.X), EndOfFirstSection.X > 10.0);
+
+		// Jumping into the gap, then moving within it.
+		for (int32 Tick : { Loop + Loop / 4, Loop + Loop * 3 / 4 })
+		{
+			Fixture.EvaluateAt(Tick);
+			const FVector Location = Fixture.Actor->GetActorLocation();
+			switch (Case.Held)
+			{
+			case EHeld::Nothing:
+				TestNear(TEXT("the actor is the transform track's value in X"), Tick, Location.X, 0.0, 0.5);
+				TestNear(TEXT("the actor is the transform track's value in Y"), Tick, Location.Y, TrackY(Tick), 0.5);
+				break;
+			case EHeld::AnimationSpaceOffset:
+				TestNear(TEXT("the actor holds the offset the section ended on in X"), Tick, Location.X, EndOfFirstSection.X, OneFrameTolerance);
+				TestNear(TEXT("the actor follows the transform track in Y"), Tick, Location.Y, TrackY(Tick), 0.5);
+				break;
+			case EHeld::EndLocation:
+				TestNear(TEXT("the actor holds where the section ended in X"), Tick, Location.X, EndOfFirstSection.X, OneFrameTolerance);
+				TestNear(TEXT("the actor holds where the section ended in Y"), Tick, Location.Y, EndOfFirstSection.Y, OneFrameTolerance);
+				break;
+			}
+		}
+
+		// Jumping into the second section.
+		const int32 InSecondSection = Loop * 2 + Loop / 2;
+		Fixture.EvaluateAt(InSecondSection);
+		if (bAnimationSpace)
+		{
+			TestNear(TEXT("the actor follows the transform track in Y"), InSecondSection, Fixture.Actor->GetActorLocation().Y, TrackY(InSecondSection), 0.5);
+		}
+
+		Fixture.Teardown();
+	}
+
+	return true;
+}
+
+/**
+ * An edit marks the accumulated offset cache out of date, and the next evaluation must already show it: the cache is
+ * rebuilt within that evaluation, not on a later one. A section chained on the first one's end through Accumulated
+ * Offset reads where the first ended from the cache, so moving the first section's offset moves it only once the
+ * cache is rebuilt. Evaluated through the player's runner and through a Sequencer, which are the two ways an edited
+ * sequence is shown.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRootMotionSubSequenceEditAppliesTest,
+	"MovieScene.AnimMixer.RootMotionSubSequence.EditAppliesInSameEvaluation",
+	UE::MovieScene::Tests::GRootMotionSubSequenceTestFlags)
+
+bool FRootMotionSubSequenceEditAppliesTest::RunTest(const FString&)
+{
+	using namespace UE::MovieScene::Tests;
+
+	constexpr double OffsetChange = 50.0;
+
+	for (const bool bThroughSequencer : { false, true })
+	{
+		const TCHAR* CaseName = bThroughSequencer ? TEXT("Sequencer") : TEXT("Player");
+
+		FRootMotionSubSequenceFixture Fixture;
+		if (!Fixture.SetupInner())
+		{
+			AddError(FString::Printf(TEXT("%s: setup failed: %s"), CaseName, *Fixture.FailureReason));
+			continue;
+		}
+		UMovieSceneRootMotionSettingsDecoration* FirstSettings = Fixture.GetAnimSectionSettings();
+		FirstSettings->TransformMode.SetDefault(static_cast<uint8>(EMovieSceneRootMotionTransformMode::Offset));
+		FirstSettings->KeepStateChannel.SetDefault(static_cast<uint8>(EMovieSceneRootMotionKeepState::KeepState));
+		if (!Fixture.AddFollowingSection(EMovieSceneRootMotionTransformMode::AccumulatedOffset) || !Fixture.StartPlayer())
+		{
+			AddError(FString::Printf(TEXT("%s: setup failed: %s"), CaseName, *Fixture.FailureReason));
+			Fixture.Teardown();
+			continue;
+		}
+
+		const int32 FollowingSectionStart = Fixture.TicksPerLoop * FRootMotionSubSequenceFixture::NumLoops;
+		const int32 InFollowingSection = FollowingSectionStart + Fixture.TicksPerLoop / 2;
+
+		// Sequencer keeps its time inside the playback range, so the range has to cover the chained section.
+		Fixture.InnerMovieScene->SetPlaybackRange(FFrameNumber(0), FollowingSectionStart + Fixture.TicksPerLoop);
+
+		TSharedPtr<ISequencer> Sequencer;
+		if (bThroughSequencer)
+		{
+			Sequencer = Fixture.CreateSequencer(false);
+			if (!TestTrue(FString::Printf(TEXT("%s: a Sequencer opens on the fixture"), CaseName), Sequencer.IsValid()))
+			{
+				Fixture.Teardown();
+				continue;
+			}
+		}
+		auto Evaluate = [&Fixture, &Sequencer, InFollowingSection]()
+		{
+			if (Sequencer)
+			{
+				Sequencer->SetGlobalTime(FFrameTime(FFrameNumber(InFollowingSection)));
+				Sequencer->ForceEvaluate();
+
+				// Root motion reaches the actor when the mesh updates its animation, as EvaluateAt does for the player.
+				USkeletalMeshComponent* Component = Fixture.Actor->GetSkeletalMeshComponent();
+				Component->TickAnimation(1.0f / FRootMotionSubSequenceFixture::DisplayRate, false);
+				Component->RefreshBoneTransforms();
+			}
+			else
+			{
+				Fixture.EvaluateAt(InFollowingSection);
+			}
+			return Fixture.Actor->GetActorLocation();
+		};
+
+		// Settle on the built cache first.
+		Evaluate();
+		const FVector Before = Evaluate();
+		TestFalse(FString::Printf(TEXT("%s: the cache is current before the edit"), CaseName), Fixture.MixerTrack->HasDirtyAccumulatedOffsetCache());
+
+		// The chained section's anchor as the cache holds it, read without evaluating.
+		auto ChainAnchor = [&Fixture, InFollowingSection]()
+		{
+			return Fixture.RootMotionSection->GetAnimSpaceAccumulatedOffsetAt(FFrameTime(FFrameNumber(InFollowingSection))).GetTranslation();
+		};
+		const FVector AnchorBefore = ChainAnchor();
+
+		// Edit the first section the way the details panel does, which is what marks the cache out of date. An open
+		// Sequencer holds signature changes back until its next tick, which releases them before it evaluates.
+		FirstSettings->Modify();
+		FirstSettings->Location[0].SetDefault(OffsetChange);
+		UMovieSceneSignedObject::ResetImplicitScopedModifyDefer();
+		if (!TestTrue(FString::Printf(TEXT("%s: the edit marks the cache out of date"), CaseName), Fixture.MixerTrack->HasDirtyAccumulatedOffsetCache()))
+		{
+			if (Sequencer)
+			{
+				Sequencer->Close();
+			}
+			Fixture.Teardown();
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("%s: the cache still holds the anchor from before the edit"), CaseName), ChainAnchor().Equals(AnchorBefore, 0.01));
+
+		const FVector AfterOneEvaluation = Evaluate();
+		const FVector AfterTwoEvaluations = Evaluate();
+
+		TestFalse(FString::Printf(TEXT("%s: the evaluation rebuilt the cache"), CaseName), Fixture.MixerTrack->HasDirtyAccumulatedOffsetCache());
+		TestTrue(
+			FString::Printf(TEXT("%s: the first evaluation after the edit moves the chained section by the offset change (moved %s)"),
+				CaseName, *(AfterOneEvaluation - Before).ToString()),
+			FMath::IsNearlyEqual((AfterOneEvaluation - Before).Size(), OffsetChange, 0.5));
+		TestTrue(
+			FString::Printf(TEXT("%s: evaluating again changes nothing (%s, then %s)"), CaseName, *AfterOneEvaluation.ToString(), *AfterTwoEvaluations.ToString()),
+			AfterTwoEvaluations.Equals(AfterOneEvaluation, 0.01));
+
+		if (Sequencer)
+		{
+			Sequencer->Close();
+		}
+		Fixture.Teardown();
+	}
+
+	return true;
+}
+
+/**
+ * The rebuild runs from an update queued after the one that found the cache out of date. The runner can drop that
+ * update before it runs, as stopping a sequence does, and the rebuild must then be queued again by the next
+ * evaluation rather than left waiting for an update that will never come.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRootMotionSubSequenceDroppedRebuildTest,
+	"MovieScene.AnimMixer.RootMotionSubSequence.DroppedRebuildIsQueuedAgain",
+	UE::MovieScene::Tests::GRootMotionSubSequenceTestFlags)
+
+bool FRootMotionSubSequenceDroppedRebuildTest::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+
+	FRootMotionSubSequenceFixture Fixture;
+	if (!Fixture.SetupInner() || !Fixture.StartPlayer())
+	{
+		AddError(FString::Printf(TEXT("Setup failed: %s"), *Fixture.FailureReason));
+		Fixture.Teardown();
+		return true;
+	}
+	Fixture.RebuildCache();
+
+	FMovieSceneRootEvaluationTemplateInstance& Template = Fixture.Player->GetEvaluationTemplate();
+	TSharedPtr<FMovieSceneEntitySystemRunner> Runner = Template.GetRunner();
+	const FRootInstanceHandle Root = Template.GetRootInstanceHandle();
+
+	// Evaluate with the cache out of date, stopping once finalization has queued the rebuild's update and before
+	// anything runs it.
+	Fixture.MixerTrack->InvalidateAccumulatedOffsetCache();
+	const FFrameRate Rate = Fixture.TopLevelSequence->GetMovieScene()->GetTickResolution();
+	Runner->QueueUpdate(FMovieSceneContext(FMovieSceneEvaluationRange(FFrameTime(FFrameNumber(Fixture.RootTickInsideInner)), Rate), EMovieScenePlayerStatus::Playing), Root);
+	constexpr ERunnerFlushState ThroughFinalization = ERunnerFlushState::Start | ERunnerFlushState::ConditionalRecompile | ERunnerFlushState::Import
+		| ERunnerFlushState::ReimportAfterCompile | ERunnerFlushState::Spawn | ERunnerFlushState::Instantiation | ERunnerFlushState::Evaluation
+		| ERunnerFlushState::Finalization;
+	Runner->Flush(0.0, ThroughFinalization);
+	if (!TestTrue(TEXT("The rebuild's update is still queued"), Runner->HasQueuedUpdates(Root)))
+	{
+		Runner->Flush();
+		Fixture.Teardown();
+		return true;
+	}
+
+	// Drop it before it runs.
+	Runner->DiscardQueuedUpdates(Root);
+	Runner->Flush();
+	TestTrue(TEXT("The dropped update left the cache out of date"), Fixture.MixerTrack->HasDirtyAccumulatedOffsetCache());
+
+	Fixture.EvaluateAt(Fixture.RootTickInsideInner);
+	TestFalse(TEXT("The next evaluation queued the rebuild again and ran it"), Fixture.MixerTrack->HasDirtyAccumulatedOffsetCache());
+
+	Fixture.Teardown();
+	return true;
+}
+
+/**
+ * The rebuild evaluates at the time of the update that queued it. A root can have later updates queued in the same
+ * flush, and the runner runs those first, so the rebuild has to wait for the last of them or the flush ends at an
+ * earlier time than the caller asked for.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FRootMotionSubSequenceRebuildKeepsLatestTimeTest,
+	"MovieScene.AnimMixer.RootMotionSubSequence.RebuildKeepsLatestQueuedTime",
+	UE::MovieScene::Tests::GRootMotionSubSequenceTestFlags)
+
+bool FRootMotionSubSequenceRebuildKeepsLatestTimeTest::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+
+	FRootMotionSubSequenceFixture Fixture;
+	if (!Fixture.SetupInner() || !Fixture.StartPlayer())
+	{
+		AddError(FString::Printf(TEXT("Setup failed: %s"), *Fixture.FailureReason));
+		Fixture.Teardown();
+		return true;
+	}
+	Fixture.RebuildCache();
+
+	FMovieSceneRootEvaluationTemplateInstance& Template = Fixture.Player->GetEvaluationTemplate();
+	TSharedPtr<FMovieSceneEntitySystemRunner> Runner = Template.GetRunner();
+	const FRootInstanceHandle Root = Template.GetRootInstanceHandle();
+	const FFrameRate Rate = Fixture.TopLevelSequence->GetMovieScene()->GetTickResolution();
+
+	// Two updates queued before one flush, with the cache out of date for the first of them.
+	const FFrameTime EarlierTime(FFrameNumber(Fixture.RootTickInsideInner - 1));
+	const FFrameTime LaterTime(FFrameNumber(Fixture.RootTickInsideInner));
+	Fixture.MixerTrack->InvalidateAccumulatedOffsetCache();
+	Runner->QueueUpdate(FMovieSceneContext(FMovieSceneEvaluationRange(EarlierTime, Rate), EMovieScenePlayerStatus::Playing), Root);
+	Runner->QueueUpdate(FMovieSceneContext(FMovieSceneEvaluationRange(LaterTime, Rate), EMovieScenePlayerStatus::Playing), Root);
+	Runner->Flush();
+
+	TestFalse(TEXT("The flush rebuilt the cache"), Fixture.MixerTrack->HasDirtyAccumulatedOffsetCache());
+
+	const FFrameTime EndTime = Template.GetEntitySystemLinker()->GetInstanceRegistry()->GetContext(Root).GetTime();
+	TestEqual(TEXT("The flush ends at the time of the last update queued"), EndTime.GetFrame().Value, LaterTime.GetFrame().Value);
 
 	Fixture.Teardown();
 	return true;
