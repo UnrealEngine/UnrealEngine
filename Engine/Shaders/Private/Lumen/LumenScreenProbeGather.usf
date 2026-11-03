@@ -1819,6 +1819,14 @@ Texture2D<uint> AdaptiveProbePlacementMask;
 groupshared uint SharedNumProbesToAllocate;
 groupshared uint SharedAdaptiveProbeBaseIndex;
 
+#if COMPILER_WGSL
+// WGSL has no texture atomics. Every adaptive sample lies inside the screen tile of its uniform probe (GetAdaptiveSampleCoord
+// offsets it by less than one tile), and one group handles all samples of a uniform probe, so the group counts each tile's
+// probes in group shared memory and writes the tile headers (cleared to 0 before this pass) once.
+#define NUM_UNIFORM_PROBES_PER_GROUP_X (THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_X)
+groupshared uint SharedTileNumAdaptiveProbes[NUM_UNIFORM_PROBES_PER_GROUP_X * (THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_Y)];
+#endif
+
 /**
  * Loop over all valid adaptive probe locations (based on AdaptiveProbePlacementMask) and spawn probes.
  * In order to minimize number of probes we also check whether probe is already covered by previous spawned probes (samples with a lower index)
@@ -1833,6 +1841,14 @@ void ScreenProbeAdaptivePlacementSpawnCS(
 	{
 		SharedNumProbesToAllocate = 0;
 	}
+#if COMPILER_WGSL
+	const uint2 LocalTileCoord = GroupThreadId.xy / uint2(NUM_SAMPLES_PER_UNIFORM_PROBE_X, NUM_SAMPLES_PER_UNIFORM_PROBE_Y);
+	const uint LocalTileIndex = LocalTileCoord.x + LocalTileCoord.y * NUM_UNIFORM_PROBES_PER_GROUP_X;
+	if (all(GroupThreadId.xy % uint2(NUM_SAMPLES_PER_UNIFORM_PROBE_X, NUM_SAMPLES_PER_UNIFORM_PROBE_Y) == 0))
+	{
+		SharedTileNumAdaptiveProbes[LocalTileIndex] = 0;
+	}
+#endif
 	
 	GroupMemoryBarrierWithGroupSync();
 
@@ -1935,7 +1951,12 @@ void ScreenProbeAdaptivePlacementSpawnCS(
 		uint2 ScreenTileCoord = GetScreenTileCoord(AdaptiveSampleScreenCoord);
 
 		uint TileProbeIndex;
+#if COMPILER_WGSL
+		// ScreenTileCoord is UniformScreenProbeCoord, the tile of this thread's uniform probe
+		InterlockedAdd(SharedTileNumAdaptiveProbes[LocalTileIndex], 1, TileProbeIndex);
+#else
 		InterlockedAdd(RWScreenTileAdaptiveProbeHeader[ScreenTileCoord], 1, TileProbeIndex);
+#endif
 		uint2 AdaptiveProbeCoord = GetAdaptiveProbeCoord(ScreenTileCoord, TileProbeIndex);
 		RWScreenTileAdaptiveProbeIndices[AdaptiveProbeCoord] = AdaptiveProbeIndex;
 		
@@ -1944,6 +1965,15 @@ void ScreenProbeAdaptivePlacementSpawnCS(
 		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 		WriteDownsampledProbeMaterial(ScreenUV, ScreenProbeAtlasCoord, ScreenProbeMaterial);
 	}
+
+#if COMPILER_WGSL
+	GroupMemoryBarrierWithGroupSync();
+
+	if (SampleIndex == 0 && all(UniformScreenProbeCoord < ScreenProbeViewSize))
+	{
+		RWScreenTileAdaptiveProbeHeader[UniformScreenProbeCoord] = SharedTileNumAdaptiveProbes[LocalTileIndex];
+	}
+#endif
 }
 
 #endif
