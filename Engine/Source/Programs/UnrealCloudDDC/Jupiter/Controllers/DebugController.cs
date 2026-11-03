@@ -48,34 +48,7 @@ namespace Jupiter.Controllers
 				Interlocked.Decrement(ref _currentConcurrentCalls);
 			}	
 		}
-
-		/// <summary>
-		/// Return bytes of specified length without auth, used for testing only
-		/// </summary>
-		/// <returns></returns>
-		[HttpGet("getBytesWithoutAuth")]
-		public IActionResult GetBytesWithoutAuth([FromQuery] int length = 1)
-		{
-			if (!_settings.CurrentValue.EnableDebugEndpoints)
-			{
-				return NotFound();
-			}
-
-			try
-			{
-				int concurrentCalls = Interlocked.Increment(ref _currentConcurrentCalls);
-				if (concurrentCalls > _settings.CurrentValue.MaxConcurrentCalls)
-				{
-					return StatusCode((int)HttpStatusCode.TooManyRequests);
-				}
-				return GenerateByteResponse(length);
-			}
-			finally
-			{
-				Interlocked.Decrement(ref _currentConcurrentCalls);
-			}
-		}
-
+		
 		private FileContentResult GenerateByteResponse(int length)
 		{
 			byte[] generatedData = new byte[length];
