@@ -5,6 +5,7 @@
 #include "TestHarness.h"
 #include "TestCommon/Expectations.h"
 
+#include "Async/TaskGraphInterfaces.h"
 #include "HAL/FileManager.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/FileHelper.h"
@@ -17,16 +18,26 @@
 #include "Parameters/SubmitToolParameters.h"
 #include "Models/SCFile.h"
 
-class FJsonValidatorTestHelper : public FJsonValidator
+// A base so these are constructed before, and destroyed after, the validator that keeps references to them
+struct FJsonValidatorTestDependencies
+{
+	FSubmitToolParameters Parameters;
+	TSharedRef<FSubmitToolServiceProvider> Provider = MakeShared<FSubmitToolServiceProvider>();
+};
+
+class FJsonValidatorTestHelper : private FJsonValidatorTestDependencies, public FJsonValidator
 {
 public:
 	FJsonValidatorTestHelper()
-		: FJsonValidator(
-			FName(TEXT("TestJsonValidator")),
-			FSubmitToolParameters{},
-			MakeShared<FSubmitToolServiceProvider>(),
-			FString{})
+		: FJsonValidatorTestDependencies()
+		, FJsonValidator(FName(TEXT("TestJsonValidator")), Parameters, Provider, FString{})
 	{}
+
+	virtual ~FJsonValidatorTestHelper() override
+	{
+		// LogFailure queues telemetry that captures the validator; drain before destroying it.
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	}
 
 	bool TestValidateJson(const TArray<FSCFileRef>& InFiles, const UE::Tasks::FCancellationToken& InToken) const
 	{

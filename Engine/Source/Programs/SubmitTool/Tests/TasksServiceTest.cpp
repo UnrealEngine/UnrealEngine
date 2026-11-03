@@ -6,6 +6,8 @@
 #include "TestCommon/Expectations.h"
 
 #include "Async/TaskGraphInterfaces.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "Logging/SubmitToolLog.h"
 #include "Logic/TasksService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logic/Validators/ValidatorBase.h"
@@ -52,6 +54,10 @@ namespace
 
 	struct FFixture
 	{
+		// Expected failures log at Error, which Horde counts as step errors. Declared first so they outlast everything below.
+		FLogScopedVerbosityOverride SilenceValidators{ &LogValidators, ELogVerbosity::Fatal };
+		FLogScopedVerbosityOverride SilenceValidatorsResult{ &LogValidatorsResult, ELogVerbosity::Fatal };
+
 		// Owned here so it outlives the task, which keeps a reference to it.
 		FSubmitToolParameters Parameters;
 		TSharedRef<FSubmitToolServiceProvider> Provider = MakeShared<FSubmitToolServiceProvider>();
@@ -104,6 +110,8 @@ GROUP_TEST_CASE("TasksServiceTest", "SubmitTool::Logic::FTasksService::Tick::Hea
 GROUP_TEST_CASE("TasksServiceTest", "SubmitTool::Logic::FTasksService::Tick::HeadlessHonoursWaitsForBeforeFailing", "[SubmitTool][Logic][FTasksService]")
 {
 	// Upstream work (e.g. the Tag validator) can still change what the blocked task is waiting on.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogValidators, ELogVerbosity::Fatal);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogValidatorsResult, ELogVerbosity::Fatal);
 	FSubmitToolParameters Parameters;
 	TSharedRef<FSubmitToolServiceProvider> Provider = MakeShared<FSubmitToolServiceProvider>();
 	TSharedRef<FBlockedTask> Upstream = MakeShared<FBlockedTask>(Parameters, Provider, FName(TEXT("Upstream")));

@@ -487,6 +487,20 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 
 
 USTRUCT()
+struct FUBTProgramTargetOverride
+{
+	GENERATED_BODY()
+
+	/// Program source folder, supports $(root)
+	UPROPERTY()
+	FString Directory;
+
+	/// Program target that compiles the files in Directory
+	UPROPERTY()
+	FString Target;
+};
+
+USTRUCT()
 struct FUBTValidatorDefinition : public FValidatorRunExecutableDefinition
 {
 	GENERATED_BODY()
@@ -499,6 +513,35 @@ struct FUBTValidatorDefinition : public FValidatorRunExecutableDefinition
 
 	UPROPERTY()
 	FString Target;
+
+	/// Replaces Target/Targets with Editor, Client and Server on the host platform (no Editor for configurations editor
+	/// targets do not support) and PlatformTargetType on another selected platform. Project lines use the target names in
+	/// the project's Intermediate/TargetInfo.json.
+	UPROPERTY()
+	bool bBuildAllTargetTypes = false;
+
+	/// Files under Platforms/<Name>/ are also built with PlatformTargetType for each platform whose DataDrivenPlatformInfo.ini is
+	/// in that folder or names it as an IniParent, unless the selected platform is one of them
+	UPROPERTY()
+	bool bDiscoverPlatforms = false;
+
+	/// UBT platform names that discovery skips
+	UPROPERTY()
+	TArray<FString> ExcludedPlatforms;
+
+	/// Discovered platforms are checked with UBT -Mode=ValidatePlatforms. Their files are not built when the SDK is not
+	/// reported valid, which is a warning, or a failure when this is set.
+	UPROPERTY()
+	bool bFailOnMissingPlatformSDK = false;
+
+	UPROPERTY()
+	FString PlatformTargetType = TEXT("Client");
+
+	///
+	/// Program modules with no .Target.cs above them, e.g. a restricted module compiled into another program
+	///
+	UPROPERTY()
+	TArray<FUBTProgramTargetOverride> ProgramTargetOverrides;
 
 	UPROPERTY()
 	FString ProjectArgument;
