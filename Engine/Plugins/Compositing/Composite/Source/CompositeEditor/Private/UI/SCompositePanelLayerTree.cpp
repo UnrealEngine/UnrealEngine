@@ -57,7 +57,12 @@ namespace CompositePanelLayerTree
 		for (const TWeakObjectPtr<UCompositeLayerPlate>& WeakPlate : Plates)
 		{
 			const UCompositeLayerPlate* Plate = WeakPlate.Get();
-			const ACompositeActor* CompositeActor = Plate ? Plate->GetTypedOuter<ACompositeActor>() : nullptr;
+			if (!Plate)
+			{
+				continue;
+			}
+
+			const ACompositeActor* CompositeActor = Plate->GetTypedOuter<ACompositeActor>();
 			if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(Plate))
 			{
 				return true;
