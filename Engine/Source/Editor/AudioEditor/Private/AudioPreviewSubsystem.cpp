@@ -80,6 +80,19 @@ namespace UE::Audio::AudioPreviewSubsystem::Private
 		}
 		return true;
 	}
+
+	UAudioComponent* GetPlayingPreviewComponent(const TCHAR* FunctionName)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		UAudioComponent* PreviewComponent = GetPreviewComponent();
+		if (!PreviewComponent || !PreviewComponent->IsPlaying())
+		{
+			RaiseError(FunctionName, TEXT("nothing is previewing; call PreviewSound first"));
+			return nullptr;
+		}
+		return PreviewComponent;
+	}
 }
 
 void UAudioPreviewSubsystem::Deinitialize()
@@ -253,6 +266,58 @@ void UAudioPreviewSubsystem::SetPreviewTriggerParameter(FName ParameterName)
 	{
 		PreviewComponent->SetTriggerParameter(ParameterName);
 	}
+}
+
+void UAudioPreviewSubsystem::SetPreviewVolumeMultiplier(float VolumeMultiplier)
+{
+	using namespace UE::Audio::AudioPreviewSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	if (!FMath::IsFinite(VolumeMultiplier) || VolumeMultiplier < 0.0f)
+	{
+		RaiseError(TEXT("SetPreviewVolumeMultiplier"), FString::Printf(TEXT("VolumeMultiplier must be zero or more, got %g"), VolumeMultiplier));
+		return;
+	}
+
+	if (UAudioComponent* PreviewComponent = GetPlayingPreviewComponent(TEXT("SetPreviewVolumeMultiplier")))
+	{
+		PreviewComponent->SetVolumeMultiplier(VolumeMultiplier);
+	}
+}
+
+void UAudioPreviewSubsystem::SetPreviewPitchMultiplier(float PitchMultiplier)
+{
+	using namespace UE::Audio::AudioPreviewSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	if (!FMath::IsFinite(PitchMultiplier) || PitchMultiplier <= 0.0f)
+	{
+		RaiseError(TEXT("SetPreviewPitchMultiplier"), FString::Printf(TEXT("PitchMultiplier must be positive, got %g"), PitchMultiplier));
+		return;
+	}
+
+	if (UAudioComponent* PreviewComponent = GetPlayingPreviewComponent(TEXT("SetPreviewPitchMultiplier")))
+	{
+		PreviewComponent->SetPitchMultiplier(PitchMultiplier);
+	}
+}
+
+void UAudioPreviewSubsystem::SetPreviewPaused(bool bPaused)
+{
+	using namespace UE::Audio::AudioPreviewSubsystem::Private;
+
+	if (UAudioComponent* PreviewComponent = GetPlayingPreviewComponent(TEXT("SetPreviewPaused")))
+	{
+		PreviewComponent->SetPaused(bPaused);
+	}
+}
+
+bool UAudioPreviewSubsystem::IsPreviewPaused() const
+{
+	using namespace UE::Audio::AudioPreviewSubsystem::Private;
+
+	const UAudioComponent* PreviewComponent = GetPreviewComponent();
+	return PreviewComponent && PreviewComponent->GetPlayState() == EAudioComponentPlayState::Paused;
 }
 
 void UAudioPreviewSubsystem::StartPreview(const TCHAR* FunctionName, USoundBase* Sound, USoundNode* Node, float StartTime, const FString& PreviewDescription)

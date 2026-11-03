@@ -28,7 +28,7 @@ struct FAudioPreviewWait
 	double Deadline = 0.0;
 };
 
-/** Scriptable editor audio preview. Shares the editor's single preview voice, so scripted and Content Browser previews replace each other. Parameter names are checked against the playing sound, except for Sound Cues, which do not declare them. */
+/** Scriptable editor audio preview, the route for auditioning sounds from a script. Sounds played into the editor world follow the application volume, which is zero while the editor is unfocused unless Allow Background Audio is on; the preview voice ignores it. Shares the editor's single preview voice, so scripted and Content Browser previews replace each other. Parameter names are checked against the playing sound, except for Sound Cues, which do not declare them. */
 UCLASS(MinimalAPI)
 class UAudioPreviewSubsystem : public UEditorSubsystem
 {
@@ -84,6 +84,22 @@ public:
 	/** Fires a trigger parameter on the playing preview. Raises if the playing sound has no such trigger parameter. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
 	UE_API void SetPreviewTriggerParameter(FName ParameterName);
+
+	/** Scales the playing preview's volume, where 1 is the sound's own volume and 0 mutes it. The next preview starts at 1 again. Raises if nothing is previewing or VolumeMultiplier is negative. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void SetPreviewVolumeMultiplier(float VolumeMultiplier);
+
+	/** Scales the playing preview's pitch, where 1 is the sound's own pitch. The audio engine clamps the result to the project's pitch range, 0.4 to 2 by default. The next preview starts at 1 again. Raises if nothing is previewing or PitchMultiplier is not positive. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void SetPreviewPitchMultiplier(float PitchMultiplier);
+
+	/** Pauses or resumes the playing preview. A paused preview still counts as previewing, so WaitForPreviewToFinishAsync keeps waiting, and its timeout keeps running. Raises if nothing is previewing. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void SetPreviewPaused(bool bPaused);
+
+	/** Returns true while the preview is paused. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API bool IsPreviewPaused() const;
 
 private:
 	void StartPreview(const TCHAR* FunctionName, USoundBase* Sound, USoundNode* Node, float StartTime, const FString& PreviewDescription);

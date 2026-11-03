@@ -456,6 +456,78 @@ void FAudioPreviewSubsystemSpec::Define()
 		});
 	});
 
+	Describe(TEXT("Volume, pitch and pause"), [this]()
+	{
+		It(TEXT("set the playing preview's volume and pitch"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			Subsystem->PreviewSound(NewSoundCue(true /* bLooping */));
+			ExpectNoRaise(TEXT("SetPreviewVolumeMultiplier"), [this]() { Subsystem->SetPreviewVolumeMultiplier(0.5f); });
+			ExpectNoRaise(TEXT("SetPreviewPitchMultiplier"), [this]() { Subsystem->SetPreviewPitchMultiplier(1.5f); });
+			TestEqual(TEXT("Volume"), GEditor->GetPreviewAudioComponent()->VolumeMultiplier, 0.5f);
+			TestEqual(TEXT("Pitch"), GEditor->GetPreviewAudioComponent()->PitchMultiplier, 1.5f);
+		});
+
+		It(TEXT("start the next preview unpaused, at the sound's own volume and pitch"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			USoundCue* SoundCue = NewSoundCue(true /* bLooping */);
+			Subsystem->PreviewSound(SoundCue);
+			Subsystem->SetPreviewVolumeMultiplier(0.5f);
+			Subsystem->SetPreviewPitchMultiplier(1.5f);
+			Subsystem->SetPreviewPaused(true);
+			Subsystem->PreviewSound(SoundCue);
+			TestEqual(TEXT("Volume"), GEditor->GetPreviewAudioComponent()->VolumeMultiplier, 1.0f);
+			TestEqual(TEXT("Pitch"), GEditor->GetPreviewAudioComponent()->PitchMultiplier, 1.0f);
+			TestFalse(TEXT("IsPreviewPaused"), Subsystem->IsPreviewPaused());
+		});
+
+		It(TEXT("reject a negative or non-finite volume and a pitch that is not positive"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			Subsystem->PreviewSound(NewSoundCue(true /* bLooping */));
+			ExpectRaise(TEXT("SetPreviewVolumeMultiplier: VolumeMultiplier must be zero or more, got -1"), [this]() { Subsystem->SetPreviewVolumeMultiplier(-1.0f); });
+			ExpectRaise(TEXT("SetPreviewVolumeMultiplier: VolumeMultiplier must be zero or more"), [this]() { Subsystem->SetPreviewVolumeMultiplier(std::numeric_limits<float>::infinity()); });
+			ExpectRaise(TEXT("SetPreviewPitchMultiplier: PitchMultiplier must be positive, got 0"), [this]() { Subsystem->SetPreviewPitchMultiplier(0.0f); });
+			ExpectRaise(TEXT("SetPreviewPitchMultiplier: PitchMultiplier must be positive"), [this]() { Subsystem->SetPreviewPitchMultiplier(std::numeric_limits<float>::quiet_NaN()); });
+			TestEqual(TEXT("Volume"), GEditor->GetPreviewAudioComponent()->VolumeMultiplier, 1.0f);
+			TestEqual(TEXT("Pitch"), GEditor->GetPreviewAudioComponent()->PitchMultiplier, 1.0f);
+		});
+
+		It(TEXT("pause and resume the preview, which still counts as previewing while paused"), [this]()
+		{
+			if (!HasAudio())
+			{
+				return;
+			}
+			Subsystem->PreviewSound(NewSoundCue(true /* bLooping */));
+			TestFalse(TEXT("IsPreviewPaused before pausing"), Subsystem->IsPreviewPaused());
+			ExpectNoRaise(TEXT("SetPreviewPaused(true)"), [this]() { Subsystem->SetPreviewPaused(true); });
+			TestTrue(TEXT("IsPreviewPaused"), Subsystem->IsPreviewPaused());
+			TestTrue(TEXT("IsPreviewing while paused"), Subsystem->IsPreviewing());
+			ExpectNoRaise(TEXT("SetPreviewPaused(false)"), [this]() { Subsystem->SetPreviewPaused(false); });
+			TestFalse(TEXT("IsPreviewPaused after resuming"), Subsystem->IsPreviewPaused());
+			TestTrue(TEXT("IsPreviewing after resuming"), Subsystem->IsPreviewing());
+		});
+
+		It(TEXT("reject every control when nothing is previewing"), [this]()
+		{
+			ExpectRaise(TEXT("SetPreviewVolumeMultiplier: nothing is previewing"), [this]() { Subsystem->SetPreviewVolumeMultiplier(0.5f); });
+			ExpectRaise(TEXT("SetPreviewPitchMultiplier: nothing is previewing"), [this]() { Subsystem->SetPreviewPitchMultiplier(1.5f); });
+			ExpectRaise(TEXT("SetPreviewPaused: nothing is previewing"), [this]() { Subsystem->SetPreviewPaused(true); });
+			TestFalse(TEXT("IsPreviewPaused"), Subsystem->IsPreviewPaused());
+		});
+	});
+
 	Describe(TEXT("Read-back"), [this]()
 	{
 		It(TEXT("reports nothing when nothing is previewing"), [this]()
