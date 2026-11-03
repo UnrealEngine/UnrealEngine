@@ -1,6 +1,6 @@
 # EpicClang Toolchain
 
-Last updated: 2026-09-21
+Last updated: 2026-10-27
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
@@ -94,6 +94,9 @@ their upstream names and with the host's executable suffix:
 - `llvm-symbolizer` — the symbolizer that turns addresses into function names
   and source locations. The compiler-rt sanitizer runtimes invoke it to
   symbolize their reports.
+- `llvm-cxxfilt`, `llvm-undname` — the Itanium and MSVC demanglers, which
+  AutoRTFM coverage indexing invokes to name the functions behind coverage
+  flags.
 
 `llvm-strip` and `llvm-readelf` are the upstream tool aliases, so they are
 byte-identical copies of `llvm-objcopy` and `llvm-readobj` that dispatch on the
@@ -118,7 +121,7 @@ The changes to upstream LLVM/Clang are minimal hooks delivered as a series of
 git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM20/`.
 Each file carries the hooks for one feature rather than the hooks from one
 change, so a feature's patch grows as the feature does. The series currently
-holds ten files.
+holds eleven files.
 
 | Patch | Purpose |
 |-------|---------|
@@ -464,6 +467,11 @@ where you invoke it. The tools share code under `Scripts/utils/`.
 |------|---------|----------|---------|
 | build | `Scripts/cmd/build` | `build.bat`, `build.sh` | Build, test, and deploy the toolchain (see [Building the Compiler](#building-the-compiler)) |
 | symbolize | `Scripts/cmd/symbolize` | `symbolize.bat`, `symbolize.sh` | Turn a crash backtrace into functions and source locations |
+
+`rtfmcov`, which turns AutoRTFM coverage into the functions that ran in closed
+context and which UnrealBuildTool runs to index a coverage-enabled link, is not
+part of this toolchain. Its binaries are deployed to
+`Engine/Restricted/NotForLicensees/Binaries`.
 
 ### Symbolizing Crashes
 

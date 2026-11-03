@@ -179,6 +179,7 @@ var (
 		"lld-link",
 		"llvm-ar",
 		"llvm-cov",
+		"llvm-cxxfilt",
 		"llvm-dwp",
 		"llvm-objcopy",
 		"llvm-objdump",
@@ -188,6 +189,7 @@ var (
 		"llvm-readobj",
 		"llvm-strip",
 		"llvm-symbolizer",
+		"llvm-undname",
 	}
 
 	// The set of host toolchains to build and deploy. A host is the platform

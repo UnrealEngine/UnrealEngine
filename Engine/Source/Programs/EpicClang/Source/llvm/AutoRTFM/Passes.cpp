@@ -96,6 +96,8 @@ static cl::opt<bool> EnableRedirectionInstrumentation("autortfm-enable-redirecti
 // the clang driver's -fsanitize=autortfm wiring.
 static cl::opt<bool> ForceSanitizerEnabledOpt("autortfm-force-sanitizer-enabled", cl::desc("Force SanitizerEnabled=true (test-only; ignored when the pass already runs with sanitizer enabled)"), cl::init(false));
 
+static cl::opt<bool> CoverageOpt("autortfm-coverage", cl::desc("Record which functions execute in closed context, one byte per function"), cl::init(false));
+
 #define Check(Condition) if (LLVM_UNLIKELY(VerifyOpt) && LLVM_UNLIKELY(!(Condition))) { llvm::errs() << __FILE__ << ":" << __LINE__ << ": Check '" << #Condition << "' failed!\n"; llvm::errs().flush(); abort(); }
 
 namespace llvm::AutoRTFM {
@@ -377,16 +379,14 @@ namespace
 // dominator tree construction.
 using OpenOnlyBlocksCacheType = DenseMap<Function*, DenseSet<BasicBlock*>>;
 
-DenseSet<Function*> GatherNonTransactionalFunctions(
-    Module& M,
-    OpenOnlyBlocksCacheType& OpenOnlyBlocksCache,
-    const InstrumentedFunctionMap& IFM)
+// Returns the compiler-generated wrappers named by llvm.global_ctors and
+// llvm.global_dtors (e.g. _GLOBAL__sub_I_foo.cpp). They are only called by the
+// runtime before and after main, never from user code, so they are never
+// reached from a closed transaction.
+DenseSet<Function*> GatherGlobalCtorDtorRoots(Module& M)
 {
-    DenseSet<Function*> Exclude;
+    DenseSet<Function*> Roots;
 
-    // 1) Global ctor/dtor roots. These are compiler-generated wrappers
-    // (e.g. _GLOBAL__sub_I_foo.cpp) that are only called by the runtime
-    // before/after main - never from user code.
     for (const char* Name : {"llvm.global_ctors", "llvm.global_dtors"})
     {
         if (GlobalVariable* GV = M.getGlobalVariable(Name))
@@ -399,13 +399,24 @@ DenseSet<Function*> GatherNonTransactionalFunctions(
                     {
                         if (Function* F = dyn_cast<Function>(CS->getOperand(1)))
                         {
-                            Exclude.insert(F);
+                            Roots.insert(F);
                         }
                     }
                 }
             }
         }
     }
+
+    return Roots;
+}
+
+DenseSet<Function*> GatherNonTransactionalFunctions(
+    Module& M,
+    OpenOnlyBlocksCacheType& OpenOnlyBlocksCache,
+    const InstrumentedFunctionMap& IFM)
+{
+    // 1) Global ctor/dtor roots.
+    DenseSet<Function*> Exclude = GatherGlobalCtorDtorRoots(M);
 
     // 2) Non-enable-mode functions, and both sides of a pairing that
     // ResolveExternalMappings has already recorded.
@@ -715,6 +726,450 @@ static void EmitModeTrampolinesForAddressTakes(Module& M, ImportedFunctions& Imp
         // direct-call marker wrapping continues to apply.
         F->replaceUsesWithIf(Trampoline, ShouldRewriteUse);
     }
+}
+
+// The section the linker gathers every coverage flag byte into. The runtime
+// finds each image's run of flags from this section's bounds, and the offline
+// tooling turns a byte's offset within it back into the function it belongs to.
+//
+// The ELF name is a C identifier, which is what makes the linker synthesize the
+// __start___autortfm_coverage and __stop___autortfm_coverage bounds symbols, and
+// MachO synthesizes section$start$ and section$end$ symbols for any section. COFF
+// has neither, so GetCoverageBounds places a bracketing byte either side of these
+// contributions instead.
+static std::string CoverageSectionName(const Module& M)
+{
+    const Triple::ObjectFormatType Format = Triple(M.getTargetTriple()).getObjectFormat();
+
+    if (Format == Triple::COFF)
+    {
+        return ".artfmc$M";
+    }
+    if (Format == Triple::MachO)
+    {
+        return "__DATA,__autortfm_cov";
+    }
+    return "__autortfm_coverage";
+}
+
+// The objects every coverage-instrumented image carries exactly one of.
+//
+// Each translation unit that emits a flag emits a copy of each, and the linker
+// keeps one per linked image. That is what makes an image a unit of coverage on
+// its own. A modular build loads many images, each with its own run of flags,
+// its own bias and its own record, and a monolithic build is the case with only
+// one. Nothing here is ever shared between images, which is why each is hidden.
+static constexpr char CoverageBiasName[] = "__RTFM.$coverage_bias";
+static constexpr char CoverageImageName[] = "__RTFM.$coverage_image";
+static constexpr char CoverageBeginName[] = "__RTFM.$coverage_begin";
+static constexpr char CoverageEndName[] = "__RTFM.$coverage_end";
+static constexpr char CoverageRegisterName[] = "__RTFM.$coverage_register";
+static constexpr char CoverageUnregisterName[] = "__RTFM.$coverage_unregister";
+
+// The layout version of autortfm_coverage_image, which the runtime declares in
+// Public/AutoRTFM/CAPI.h and checks before it reads anything else in a record.
+static constexpr uint32_t CoverageImageVersion = 1;
+
+// Gives GO the linkage that leaves exactly one copy in each linked image.
+//
+// linkonce_odr folds the copies within a link, and hidden visibility stops the
+// dynamic linker binding one image's references to another image's copy. An
+// exported definition would let it do exactly that on ELF, where the first image
+// loaded would then own every later image's bias and record.
+static void MakeOnePerImage(Module& M, GlobalObject& GO)
+{
+    GO.setLinkage(GlobalValue::LinkOnceODRLinkage);
+    GO.setVisibility(GlobalValue::HiddenVisibility);
+    GO.setDSOLocal(true);
+
+    // MachO has no comdats, and its linker coalesces weak definitions by name
+    // without one.
+    if (!Triple(M.getTargetTriple()).isMacOSX())
+    {
+        Comdat* const Own = M.getOrInsertComdat(GO.getName());
+        Own->setSelectionKind(Comdat::Any);
+        GO.setComdat(Own);
+    }
+}
+
+// The displacement the runtime publishes so that this image's flags can be
+// marked somewhere other than where the linker put them.
+//
+// It is zero until the runtime has mapped the image's coverage file, so a mark
+// made before that lands on the flag itself and the runtime folds it in. Every
+// image has its own, because every image's flags are mapped separately and no
+// one displacement could reach them all.
+static GlobalVariable* GetCoverageBias(Module& M, BasicTypes& Ty)
+{
+    if (GlobalVariable* const Existing = M.getGlobalVariable(CoverageBiasName))
+    {
+        return Existing;
+    }
+
+    GlobalVariable* const Bias = new GlobalVariable(
+        M, Ty.Int64, /* isConstant */ false, GlobalValue::LinkOnceODRLinkage,
+        ConstantInt::get(Ty.Int64, 0), CoverageBiasName);
+    Bias->setAlignment(Align(8));
+    MakeOnePerImage(M, *Bias);
+    return Bias;
+}
+
+// Returns the address a probe should mark, which is its flag displaced by the
+// bias the runtime published.
+//
+// The displacement is what lets the runtime record coverage in a mapping of the
+// coverage file rather than in the image, without needing the file to land on
+// the array's own pages. compiler-rt reaches for the same thing on every
+// platform but Darwin, through __llvm_profile_counter_bias.
+//
+// The load is not volatile, so the several probes an inlined body accumulates
+// share one load of the bias, and it is hoisted out of any loop the inliner
+// dropped them into. Only the store has to stay exactly where it was placed.
+static Value* RelocateCoverageFlag(IRBuilder<>& Builder, Value* Flag, GlobalVariable* Bias)
+{
+    LoadInst* const Offset = Builder.CreateAlignedLoad(
+        Bias->getValueType(), Bias, Align(8), "autortfm.covbias");
+
+    // Deliberately not inbounds. The result leaves the one byte object the flag
+    // is, which is the whole point of the displacement.
+    return Builder.CreateGEP(Builder.getInt8Ty(), Flag, Offset);
+}
+
+// Returns the first flag byte of this image and one past its last.
+//
+// ELF and MachO name the bounds of a section with symbols the linker
+// synthesizes, and declaring them hidden binds each image's references to its
+// own section. COFF synthesizes nothing, so a bracketing byte goes either side
+// of the flags. The linker sorts grouped sections by the text after the `$`, so
+// `$A` lands before the flags' `$M` and `$Z` after it, which is the arrangement
+// compiler-rt uses for the profiling counters in InstrProfilingPlatformWindows.c.
+// The opening bracket is itself a byte of the section, so the flags start one
+// past it.
+static std::pair<Constant*, Constant*> GetCoverageBounds(Module& M, BasicTypes& Ty, SmallVectorImpl<GlobalValue*>& Used)
+{
+    const Triple::ObjectFormatType Format = Triple(M.getTargetTriple()).getObjectFormat();
+
+    if (Format == Triple::COFF)
+    {
+        auto Bracket = [&](const char* Name, const char* Section) -> GlobalVariable*
+        {
+            GlobalVariable* const GV = new GlobalVariable(
+                M, Ty.Int8, /* isConstant */ false, GlobalValue::LinkOnceODRLinkage,
+                ConstantInt::get(Ty.Int8, 0xFF), Name);
+            GV->setAlignment(Align(1));
+            GV->setSection(Section);
+            MakeOnePerImage(M, *GV);
+            Used.push_back(GV);
+            return GV;
+        };
+
+        GlobalVariable* const Begin = Bracket(CoverageBeginName, ".artfmc$A");
+        GlobalVariable* const End = Bracket(CoverageEndName, ".artfmc$Z");
+
+        Constant* const First = ConstantExpr::getGetElementPtr(Ty.Int8, Begin, ConstantInt::get(Ty.Int64, 1));
+        return { First, End };
+    }
+
+    auto Bound = [&](const char* Name) -> GlobalVariable*
+    {
+        GlobalVariable* const GV = new GlobalVariable(
+            M, Ty.Int8, /* isConstant */ false, GlobalValue::ExternalLinkage,
+            /* Initializer */ nullptr, Name);
+        GV->setVisibility(GlobalValue::HiddenVisibility);
+        GV->setDSOLocal(true);
+        return GV;
+    };
+
+    if (Format == Triple::MachO)
+    {
+        return { Bound("section$start$__DATA$__autortfm_cov"), Bound("section$end$__DATA$__autortfm_cov") };
+    }
+
+    return { Bound("__start___autortfm_coverage"), Bound("__stop___autortfm_coverage") };
+}
+
+// Emits the record that tells the runtime where this image's flags are, and the
+// constructor that hands it over.
+//
+// The record is laid out as autortfm_coverage_image in Public/AutoRTFM/CAPI.h.
+// The compiler fills in where the flags are and where the bias is, and the
+// runtime owns the rest, so registering an image needs no allocation and can
+// happen before the runtime is initialized.
+//
+// The constructor is keyed to its own comdat, so it runs once per image rather
+// than once per translation unit, and it registers the matching unregistration
+// with atexit. That is the mechanism a C++ static destructor uses, so it runs
+// when a shared library is unloaded as well as when the process exits. The
+// constructor is also in llvm.used, because nothing else references it. On COFF
+// the constructor table entry is associative to the constructor's comdat, and
+// /OPT:REF would otherwise discard both.
+static void EmitCoverageImage(Module& M, ImportedFunctions& Import, SmallVectorImpl<GlobalValue*>& Used)
+{
+    if (M.getGlobalVariable(CoverageImageName))
+    {
+        return;
+    }
+
+    BasicTypes& Ty = Import.Ty;
+    LLVMContext& C = M.getContext();
+
+    const auto [Start, Stop] = GetCoverageBounds(M, Ty, Used);
+    GlobalVariable* const Bias = GetCoverageBias(M, Ty);
+
+    // { Version, State, Start, Stop, Bias, Next, View }
+    StructType* const RecordTy = StructType::get(C, { Ty.Int32, Ty.Int32, Ty.Ptr, Ty.Ptr, Ty.Ptr, Ty.Ptr, Ty.Ptr });
+    Constant* const Null = ConstantPointerNull::get(Ty.Ptr);
+
+    GlobalVariable* const Record = new GlobalVariable(
+        M, RecordTy, /* isConstant */ false, GlobalValue::LinkOnceODRLinkage,
+        ConstantStruct::get(RecordTy, {
+            ConstantInt::get(Ty.Int32, CoverageImageVersion),
+            ConstantInt::get(Ty.Int32, 0),
+            Start,
+            Stop,
+            Bias,
+            Null,
+            Null,
+        }),
+        CoverageImageName);
+    Record->setAlignment(Align(8));
+    MakeOnePerImage(M, *Record);
+
+    auto MakeFunction = [&](const char* Name) -> Function*
+    {
+        Function* const F = Function::Create(
+            FunctionType::get(Ty.Void, /* isVarArg */ false),
+            GlobalValue::LinkOnceODRLinkage,
+            M.getDataLayout().getProgramAddressSpace(),
+            Name, &M);
+        MakeOnePerImage(M, *F);
+
+        // Start-up plumbing that only ever runs in open context, so it gets no
+        // closed variant and no probe of its own.
+        SetMode(*F, autortfm_mode_disable);
+        F->setUWTableKind(UWTableKind::Default);
+        F->addFnAttr(Attribute::MinSize);
+        F->addFnAttr(Attribute::NoUnwind);
+#if LLVM_VERSION_MAJOR >= 19
+        F->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
+#endif
+        return F;
+    };
+
+    Function* const Unregister = MakeFunction(CoverageUnregisterName);
+    {
+        IRBuilder<> Builder(BasicBlock::Create(C, "", Unregister));
+        ForceFixupCall(Builder.CreateCall(Import.CoverageUnregisterImage(), { Record }));
+        Builder.CreateRetVoid();
+    }
+
+    Function* const Register = MakeFunction(CoverageRegisterName);
+    {
+        IRBuilder<> Builder(BasicBlock::Create(C, "", Register));
+        ForceFixupCall(Builder.CreateCall(Import.CoverageRegisterImage(), { Record }));
+        Builder.CreateCall(Import.AtExit(), { Unregister });
+        Builder.CreateRetVoid();
+    }
+
+    appendToGlobalCtors(M, Register, /* Priority */ 0, /* Data */ Register);
+    appendToUsed(M, { Register });
+}
+
+// Places a coverage probe at the top of every enable-mode function, and creates
+// the flag byte that probe marks.
+//
+// This runs before optimization so that inlining carries a copy of the probe
+// into every caller. A function that survives only as inlined copies still has
+// its flag set when one of those copies executes, which a probe emitted after
+// optimization could not achieve because there would be no body left to place it
+// in. LowerCoverageProbes (InstrumentationPass) keeps the copies that ended up
+// inside a closed clone and erases every other copy.
+//
+// The probe is a call rather than a store because a call is what survives
+// inlining unchanged, the same reason the mode markers are calls.
+static void EmitCoverageProbes(Module& M, ImportedFunctions& Import)
+{
+    const DenseSet<Function*> CtorDtorRoots = GatherGlobalCtorDtorRoots(M);
+    const std::string SectionName = CoverageSectionName(M);
+    const bool bSupportsComdat = !Triple(M.getTargetTriple()).isMacOSX();
+
+    BasicTypes& Ty = Import.Ty;
+
+    // 0xFF means "never executed", and a covered function is marked by storing
+    // zero. The inverted sense lets AArch64 mark with the zero register, which
+    // is `adrp` plus `strb wzr` at 8 bytes rather than the 12 an immediate 1
+    // would need.
+    Constant* const NotCovered = ConstantInt::get(Ty.Int8, 0xFF);
+
+    // One DIBuilder per compile unit, finalized once at the end. Constructing
+    // one per function would be quadratic in the size of the debug info.
+    DenseMap<DICompileUnit*, std::unique_ptr<DIBuilder>> Builders;
+    DenseMap<DICompileUnit*, DIType*> ByteTypes;
+
+    // Where a flag goes when its function has no subprogram to name a unit. A
+    // translation unit has one, and a module built without debug info has none,
+    // which is the only case that can still leave a flag unnamed.
+    DICompileUnit* DefaultUnit = nullptr;
+    if (NamedMDNode* const Units = M.getNamedMetadata("llvm.dbg.cu"))
+    {
+        if (Units->getNumOperands() > 0)
+        {
+            DefaultUnit = dyn_cast<DICompileUnit>(Units->getOperand(0));
+        }
+    }
+
+    SmallVector<GlobalValue*, 32> Used;
+
+    for (Function& F : M)
+    {
+        if (F.isDeclaration())
+        {
+            continue;
+        }
+
+        // Skip anything this pass synthesized (e.g. trampolines), which are
+        // stamped enable and so would slip past the mode check below.
+        if (F.getName().starts_with(AutoRTFMPrefix))
+        {
+            continue;
+        }
+
+        // We only want coverage information for enabled functions.
+        if (GetStampedMode(F) != autortfm_mode_enable)
+        {
+            continue;
+        }
+
+        // Ignore global ctors and dtors as they're not transactional.
+        if (CtorDtorRoots.contains(&F))
+        {
+            continue;
+        }
+
+        GlobalVariable* const Flag = new GlobalVariable(
+            M,
+            Ty.Int8,
+            /* isConstant */ false,
+            GlobalValue::ExternalLinkage,  // Replaced below.
+            NotCovered,
+            (Twine(AutoRTFMPrefix) + "$covered." + F.getName()).str());
+
+        Flag->setAlignment(Align(1));
+        Flag->setSection(SectionName);
+
+        // The flag's linkage mirrors the function's so that the byte is unique
+        // per function and shared by every copy of it within the image. A
+        // linkonce_odr function's probe can be inlined into a different
+        // translation unit, and both copies have to resolve to the same byte.
+        if (F.hasLocalLinkage())
+        {
+            Flag->setLinkage(GlobalValue::InternalLinkage);
+        }
+        else if (F.hasExternalLinkage())
+        {
+            Flag->setLinkage(GlobalValue::ExternalLinkage);
+        }
+        else
+        {
+            // linkonce, weak, and available_externally all collapse to one weak
+            // definition that the linker folds across translation units.
+            Flag->setLinkage(GlobalValue::LinkOnceODRLinkage);
+        }
+
+        // A flag is hidden whatever its function's visibility, so that every
+        // reference binds to the copy in its own image. A probe marks its flag
+        // displaced by its own image's bias, so a reference the dynamic linker
+        // bound to another image's copy of an exported inline function's flag
+        // would store to an address that is in neither image's coverage file.
+        if (!Flag->hasLocalLinkage())
+        {
+            Flag->setVisibility(GlobalValue::HiddenVisibility);
+            Flag->setDSOLocal(true);
+        }
+
+        // A flag that more than one translation unit can define is keyed by its
+        // own name, so the copies fold onto one byte.
+        //
+        // It deliberately does not join the function's comdat. On COFF that
+        // makes the flag an external symbol inside an associative comdat, and
+        // the prefix-data preference in handleComdatSelection
+        // (lld/COFF/InputFiles.cpp) can select a second copy of the function's
+        // comdat after the first has already been kept. The associative
+        // children of both copies then stay live and the flag is defined twice.
+        if (bSupportsComdat && Flag->hasLinkOnceODRLinkage())
+        {
+            Comdat* const Own = M.getOrInsertComdat(Flag->getName());
+            Own->setSelectionKind(Comdat::Any);
+            Flag->setComdat(Own);
+        }
+
+        // Describe the flag as a global variable sitting at the function's own
+        // source location. The offline tooling reads a flag's address and its
+        // function's file and line straight from it, including for functions
+        // that survive only as inlined copies and so have no code address of
+        // their own to look up.
+        //
+        // Every flag gets this, whether or not its function has a subprogram to
+        // take the location from, because on COFF the debug info is what carries
+        // the name. A PE image has no symbol table, so an internal-linkage flag
+        // reaches the PDB only as the S_LDATA32 record CodeView emits from the
+        // compile unit's global list. Without one it has no name anywhere and
+        // the tooling cannot say which function its byte belongs to, which for a
+        // byte recording that the function ran is the one failure that matters.
+        // Clang emits no subprogram for a function marked nodebug, which covers
+        // every intrinsic header, so the compile unit stands in and the flag
+        // gives up its line number rather than its identity.
+        DISubprogram* const SP = F.getSubprogram();
+        DICompileUnit* const Unit = SP && SP->getUnit() ? SP->getUnit() : DefaultUnit;
+
+        if (Unit)
+        {
+            std::unique_ptr<DIBuilder>& DB = Builders[Unit];
+            if (!DB)
+            {
+                DB = std::make_unique<DIBuilder>(M, /* AllowUnresolved */ true, Unit);
+            }
+
+            DIType*& ByteType = ByteTypes[Unit];
+            if (!ByteType)
+            {
+                ByteType = DB->createBasicType("unsigned char", 8, dwarf::DW_ATE_unsigned_char);
+            }
+
+            Flag->addDebugInfo(DB->createGlobalVariableExpression(
+                Unit,
+                Flag->getName(),
+                Flag->getName(),
+                SP ? SP->getFile() : Unit->getFile(),
+                SP ? SP->getLine() : 0,
+                ByteType,
+                /* IsLocalToUnit */ Flag->hasLocalLinkage()));
+        }
+
+        // Keep the flag alive even once the function's own body has been deleted
+        // because every caller inlined it. The inlined probe copies still refer
+        // to this byte.
+        Used.push_back(Flag);
+
+        IRBuilder<> Builder(&*F.getEntryBlock().getFirstInsertionPt());
+        Builder.CreateCall(Import.CoverageProbe(), { Flag });
+    }
+
+    for (auto& Entry : Builders)
+    {
+        Entry.second->finalize();
+    }
+
+    // A module with no flags has nothing to register, and emitting a record
+    // anyway would give an image an empty coverage file.
+    if (Used.empty())
+    {
+        return;
+    }
+
+    EmitCoverageImage(M, Import, Used);
+
+    appendToCompilerUsed(M, Used);
 }
 
 struct AutoRTFMEarlyPassImpl final
@@ -1027,6 +1482,12 @@ struct AutoRTFMEarlyPassImpl final
         {
             ValidateExternalMappings();
             EmitModeTrampolinesForAddressTakes(M, Import);
+
+            if (CoverageOpt)
+            {
+                EmitCoverageProbes(M, Import);
+            }
+
             EmitSanitizerCalls();
 
             Verify("Early", M);
@@ -1254,7 +1715,21 @@ struct AutoRTFMInstrumentationPassImpl final
                 RunOpenSanitizer();
             }
 
+            // Before FinalizeModeMarkers, which strips the markers that tell
+            // a clone's open regions apart from its closed code.
+            EraseCoverageProbesInOpenRegions();
+
             FinalizeModeMarkers();
+
+            // Last, so that the store the probe becomes is invisible to every
+            // other phase. ClosedInstrumentationVisitor has already run, so the
+            // store is never turned into an autortfm_record_write_1 and the mark
+            // is therefore never rolled back by an abort, which is what we want:
+            // entering a closed function proves the closed variant was needed
+            // whether or not the transaction went on to commit. RunOpenSanitizer
+            // has already run too, so the sanitizer never sees an open write it
+            // would have to be taught to ignore.
+            LowerCoverageProbes();
         }
 
         RemoveUnusedFunctionAndVarPrototypes();
@@ -1385,6 +1860,108 @@ struct AutoRTFMInstrumentationPassImpl final
         SimplifyCFGForFunctions(MarkerFunctions);
     }
 
+    // Erases the coverage probes that sit in an open, internal or disabled region
+    // of an instrumented clone, such as a static-local initializer or the inlined
+    // body of an open function. The body such a probe came from runs with the
+    // transaction suspended, so it must not be recorded as having run closed.
+    // The regions are found with the same mode markers, and the same walk, that
+    // ClosedInstrumentationVisitor uses to leave them uninstrumented, so this has
+    // to run before FinalizeModeMarkers strips the markers.
+    void EraseCoverageProbesInOpenRegions()
+    {
+        Function* const Probe = M.getFunction(ImportedFunctions::Names::CoverageProbe);
+        if (!Probe)
+        {
+            return;
+        }
+
+        DenseMap<Function*, InstructionModeSet> OpenRegions;
+
+        for (CallBase* const Call : GetDirectCallers(*Probe))
+        {
+            Function* const Parent = Call->getFunction();
+
+            // LowerCoverageProbes erases every probe outside an instrumented
+            // clone.
+            if (!IFM.IsInstrumentedClone(Parent))
+            {
+                continue;
+            }
+
+            auto [It, Inserted] = OpenRegions.try_emplace(Parent);
+            if (Inserted)
+            {
+                It->second = ComputeInstructionModes(
+                    *Parent, M, autortfm_mode_enable,
+                    {autortfm_mode_open, autortfm_mode_internal,
+                     autortfm_mode_disable});
+            }
+
+            if (It->second.Contains(Call))
+            {
+                Call->eraseFromParent();
+            }
+        }
+    }
+
+    // Turns the coverage probes the EarlyPass placed into the stores that
+    // actually record execution, and removes every probe that does not describe
+    // closed execution.
+    //
+    // By this point optimization has run, so a probe's position tells us where
+    // its function's body ended up. A probe sitting in an instrumented clone
+    // marks a body that runs transactionally, whether the clone is the function's
+    // own or a caller that inlined it. EraseCoverageProbesInOpenRegions has
+    // already removed the probes in the parts of a clone that run open. A probe
+    // anywhere else describes an open, disabled, internal or trampoline body,
+    // none of which answer the question, so it is discarded along with the open
+    // half of every cloned pair.
+    void LowerCoverageProbes()
+    {
+        Function* const Probe = M.getFunction(ImportedFunctions::Names::CoverageProbe);
+        if (!Probe)
+        {
+            return;
+        }
+
+        GlobalVariable* const Bias = GetCoverageBias(M, Ty);
+
+        for (CallBase* const Call : GetDirectCallers(*Probe))
+        {
+            Function* const Parent = Call->getFunction();
+
+            if (IFM.IsInstrumentedClone(Parent))
+            {
+                IRBuilder<> Builder(Call);
+                Value* const Flag = RelocateCoverageFlag(Builder, Call->getArgOperand(0), Bias);
+
+                // Volatile so that no later pass, MachineSink in particular, can
+                // move the store off the path its probe was on. A store that
+                // sank past an early return would leave a function that really
+                // did execute looking as though it never had, and under-reporting
+                // is the one error that could make us drop instrumentation from
+                // something that needs it.
+                StoreInst* const Store = Builder.CreateStore(
+                    ConstantInt::get(Ty.Int8, 0), Flag, /* isVolatile */ true);
+                Store->setAlignment(Align(1));
+            }
+
+            Call->eraseFromParent();
+        }
+
+        // The loop above erased every direct call, and nothing else can
+        // reference a marker this pass synthesized. Erasing a function that is
+        // still used would malform the module, so report it instead.
+        if (!Probe->use_empty())
+        {
+            Error{C} << ImportedFunctions::Names::CoverageProbe << " has "
+                     << Probe->getNumUses() << " remaining use(s) after lowering";
+            return;
+        }
+
+        Probe->eraseFromParent();
+    }
+
     // Verifies that no autortfm_is_closed, autortfm_begin_mode, or
     // autortfm_end_mode calls or definitions remain after the InstrumentationPass.
     void VerifyNoRemainingSyntheticFunctions()
@@ -1393,6 +1970,7 @@ struct AutoRTFMInstrumentationPassImpl final
             ImportedFunctions::Names::IsClosed,
             ImportedFunctions::Names::BeginMode,
             ImportedFunctions::Names::EndMode,
+            ImportedFunctions::Names::CoverageProbe,
         };
 
         for (const char* Name : Names)

@@ -1,0 +1,89 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// RUN: clang++ -fno-exceptions -fautortfm -Xclang -mllvm -Xclang -autortfm-coverage %linux_x64_options -O2 -c -o %t.a.o %s
+// RUN: clang++ -fno-exceptions -fautortfm -Xclang -mllvm -Xclang -autortfm-coverage %linux_x64_options -O2 -c -DOTHER -o %t.b.o %s
+// RUN: clang++ %linux_x64_options -fuse-ld=lld -nostdlib -Wl,-e,A -Wl,--unresolved-symbols=ignore-all -o %t.elf %t.a.o %t.b.o
+// RUN: llvm-nm %t.elf | FileCheck %s %filecheck_options -check-prefix=ELF-NM
+// RUN: llvm-readelf -S %t.elf | FileCheck %s %filecheck_options -check-prefix=ELF-SECTIONS
+
+// RUN: clang-cl %windows_options -fautortfm -Xclang -mllvm -Xclang -autortfm-coverage /O2 /c /Fo%t.a.obj %s
+// RUN: clang-cl %windows_options -fautortfm -Xclang -mllvm -Xclang -autortfm-coverage /O2 /c /DOTHER /Fo%t.b.obj %s
+// RUN: lld-link /nodefaultlib /entry:A /subsystem:console /force:unresolved /map:%t.map /out:%t.exe %t.a.obj %t.b.obj
+// RUN: FileCheck %s %filecheck_options -check-prefix=COFF-MAP --input-file=%t.map
+// RUN: FileCheck %s %filecheck_options -check-prefix=ONCE -DSYM=__RTFM.$coverage_bias --input-file=%t.map
+// RUN: FileCheck %s %filecheck_options -check-prefix=ONCE -DSYM=__RTFM.$coverage_image --input-file=%t.map
+// RUN: FileCheck %s %filecheck_options -check-prefix=ONCE -DSYM=__RTFM.$coverage_register --input-file=%t.map
+// RUN: llvm-readobj --sections %t.exe | FileCheck %s %filecheck_options -check-prefix=COFF-SECTIONS
+
+// Every translation unit linked into one image shares one coverage
+// registration. The image holds exactly one bias, one record and one registering
+// constructor however many translation units contributed flags, and the bounds
+// the record names span the flags of all of them. Flags of functions that more
+// than one translation unit defines fold onto one byte, and flags of functions
+// local to a translation unit stay apart.
+//
+// The two translation units here contribute five flags between them, for A, B,
+// the shared inline function, and each one's own local function.
+
+// Flags of functions with external linkage are local to the image.
+// ELF-NM:     {{ }}__RTFM.$coverage_bias{{$}}
+// ELF-NM-NOT: {{ }}__RTFM.$coverage_bias{{$}}
+// ELF-NM:     {{ }}__RTFM.$coverage_image{{$}}
+// ELF-NM-NOT: {{ }}__RTFM.$coverage_image{{$}}
+// ELF-NM:     {{ }}__RTFM.$coverage_register{{$}}
+// ELF-NM-NOT: {{ }}__RTFM.$coverage_register{{$}}
+// ELF-NM:     {{[0-9a-f]+}} d __RTFM.$covered.A{{$}}
+// ELF-NM:     {{[0-9a-f]+}} d __RTFM.$covered.B{{$}}
+// ELF-NM:     {{[0-9a-f]+}} d __RTFM.$covered._Z6SharedPi{{$}}
+// ELF-NM-NOT: {{ }}__RTFM.$covered._Z6SharedPi{{$}}
+// ELF-NM:      [[#%x,START:]] d __start___autortfm_coverage
+// ELF-NM-NEXT: [[#%.16x,START+5]] d __stop___autortfm_coverage
+
+// The flags occupy their own section, and the constructor table holds one entry
+// per translation unit for its own constructor plus the image's one registering
+// constructor.
+// ELF-SECTIONS: .init_array INIT_ARRAY {{[0-9a-f]+}} {{[0-9a-f]+}} 000018
+// ELF-SECTIONS: __autortfm_coverage PROGBITS {{[0-9a-f]+}} {{[0-9a-f]+}} 000005
+
+// COFF brackets the flags with one byte either side. The opening bracket sorts
+// first and the closing one last, with every flag between.
+// COFF-MAP:      [[SEC:[0-9a-f]+]]:00000000 00000001H .artfmc$A
+// COFF-MAP-NEXT: [[SEC]]:00000001 00000005H .artfmc$M
+// COFF-MAP-NEXT: [[SEC]]:00000006 00000001H .artfmc$Z
+// COFF-MAP:      [[SEC]]:00000000 __RTFM.$coverage_begin
+// COFF-MAP:      [[SEC]]:00000006 __RTFM.$coverage_end
+// COFF-SECTIONS:      Name: .artfmc
+// COFF-SECTIONS-NEXT: VirtualSize: 0x7
+
+// The image holds one bias, one record and one registering constructor.
+// ONCE:     {{ }}[[SYM]]{{ }}
+// ONCE-NOT: {{ }}[[SYM]]{{ }}
+
+inline void Shared(int* P)
+{
+	*P += 1;
+}
+
+#ifndef OTHER
+static void LocalA(int* P)
+{
+	*P += 2;
+}
+
+extern "C" void A(int* P)
+{
+	Shared(P);
+	LocalA(P);
+}
+#else
+static void LocalB(int* P)
+{
+	*P += 3;
+}
+
+extern "C" void B(int* P)
+{
+	Shared(P);
+	LocalB(P);
+}
+#endif

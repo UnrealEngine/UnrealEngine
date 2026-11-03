@@ -66,6 +66,9 @@ public:
 		static constexpr char PreStaticLocalInitializer[] = "autortfm_pre_static_local_initializer";
 		static constexpr char PostStaticLocalInitializer[] = "autortfm_post_static_local_initializer";
 		static constexpr char SanitizerOpenWrite[] = "autortfm_sanitizer_open_write";
+		static constexpr char CoverageProbe[] = "autortfm_coverage_probe";
+		static constexpr char CoverageRegisterImage[] = "autortfm_coverage_register_image";
+		static constexpr char CoverageUnregisterImage[] = "autortfm_coverage_unregister_image";
 		static constexpr char DebugDumpIR[] = "autortfm_debug_dump_ir";
 		static constexpr char AtExit[] = "atexit";
 		static constexpr char CxaAtExit[] = "__cxa_atexit";
@@ -113,6 +116,9 @@ public:
 	FunctionCallee PreStaticLocalInitializer();
 	FunctionCallee PostStaticLocalInitializer();
 	FunctionCallee SanitizerOpenWrite();
+	FunctionCallee CoverageProbe();
+	FunctionCallee CoverageRegisterImage();
+	FunctionCallee CoverageUnregisterImage();
 	FunctionCallee AtExit();
 
 	void Clear()
@@ -143,6 +149,12 @@ private:
 		ReadWrite      = 0x40,
 		// Apply the Attribute::NoReturn function attribute
 		NoReturn       = 0x80,
+		// Apply MemoryEffects::inaccessibleMemOnly(). The call cannot be
+		// eliminated, but it touches nothing the IR can name, so it does not
+		// obstruct alias analysis. Mutually exclusive with ReadWrite.
+		InaccessibleMem = 0x100,
+		// Apply the Attribute::NoCallback function attribute
+		NoCallback     = 0x200,
 	};
 
 	// Looks up or creates a function with the given name, type and templated attributes.
@@ -191,6 +203,9 @@ private:
 		FunctionCallee PreStaticLocalInitializer;
 		FunctionCallee PostStaticLocalInitializer;
 		FunctionCallee SanitizerOpenWrite;
+		FunctionCallee CoverageProbe;
+		FunctionCallee CoverageRegisterImage;
+		FunctionCallee CoverageUnregisterImage;
 		FunctionCallee AtExit;
 	} Functions;
 };

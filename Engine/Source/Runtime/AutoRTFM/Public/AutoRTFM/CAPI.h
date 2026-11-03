@@ -416,6 +416,47 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_unregister_open_to_closed_functions(au
 }
 #endif
 
+	// autortfm_coverage_image describes the closed-function coverage flags of one
+	// linked image. The AutoRTFM compiler emits exactly one in every executable or
+	// shared library that has a translation unit built with -autortfm-coverage,
+	// and a constructor in that image passes it to
+	// autortfm_coverage_register_image(). A modular build therefore registers one
+	// per module, and a monolithic build registers one for the whole program.
+	//
+	// The compiler writes Version, Start, Stop and Bias, and zero-initializes the
+	// rest, which the runtime owns. Keeping the runtime's state in the record is
+	// what lets an image register before the runtime is initialized, without an
+	// allocation. The layout is shared with EmitCoverageImage in the EpicClang
+	// AutoRTFM pass, so the two change together and Version is bumped.
+	struct autortfm_coverage_image
+	{
+		// Layout version, which the runtime checks before reading anything else.
+		uint32_t Version;
+		// Runtime-owned registration state.
+		uint32_t State;
+		// The first flag byte of this image, and one past the last.
+		uint8_t* Start;
+		uint8_t* Stop;
+		// This image's displacement from a flag to the byte that records it, which
+		// the runtime publishes once it has mapped the image's coverage file.
+		int64_t* Bias;
+		// Runtime-owned intrusive list pointer.
+		struct autortfm_coverage_image* Next;
+		// Runtime-owned. The mapping of the coverage file that backs the flags.
+		uint8_t* View;
+	};
+
+#if UE_AUTORTFM_ENABLED
+	// Registers and unregisters an image's coverage flags. Only compiler-emitted
+	// code calls these, and they are defined only when the runtime is built with
+	// coverage, so a target whose compiler flag and runtime disagree fails to
+	// link rather than recording nothing.
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_coverage_register_image(
+		struct autortfm_coverage_image* Image) AUTORTFM_NOEXCEPT;
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_coverage_unregister_image(
+		struct autortfm_coverage_image* Image) AUTORTFM_NOEXCEPT;
+#endif
+
 #if UE_AUTORTFM_ENABLED
 	AUTORTFM_OPEN UE_AUTORTFM_API bool autortfm_is_on_current_transaction_stack(void* Ptr) AUTORTFM_NOEXCEPT;
 #else

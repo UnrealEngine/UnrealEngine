@@ -1,6 +1,6 @@
 # AutoRTFM Compiler Design
 
-Last updated: 2026-10-06
+Last updated: 2026-11-02
 
 AutoRTFM's compiler instrumentation is implemented across Clang and LLVM. This
 document covers the compilation pipeline, where the code lives, and the
@@ -16,33 +16,40 @@ architecture of each stage.
   the `.aem` external mapping file format and its UnrealBuildTool integration.
 - [EpicClang.md](EpicClang.md) describes the toolchain that hosts this feature,
   including how `build.go` builds, patches, tests and deploys it.
+- `Engine/Source/Runtime/AutoRTFM/Documentation/Coverage.md` describes the
+  closed-function coverage runtime and the coverage file it writes.
 - [EpicTSAN.md](EpicTSAN.md) describes EpicTSAN, a separate instrumentation
   feature hosted by the same toolchain.
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Compilation Model](#compilation-model)
-- [Code Locations](#code-locations)
-- [Clang Frontend](#clang-frontend)
-  - [Flags, Macros and the Sanitizer](#flags-macros-and-the-sanitizer)
-  - [Attributes and Modes](#attributes-and-modes)
-  - [Module Default Modes](#module-default-modes)
-  - [Mode Resolution](#mode-resolution)
-  - [Skipped Function Bodies](#skipped-function-bodies)
-  - [Validators](#validators)
-  - [Compile-Time Intrinsics](#compile-time-intrinsics)
-  - [Mode Region Markers](#mode-region-markers)
-  - [CodeGen Stamping](#codegen-stamping)
-  - [Clangd Integration](#clangd-integration)
-- [LLVM IR Changes](#llvm-ir-changes)
-- [LLVM Passes](#llvm-passes)
-  - [EarlyPass](#earlypass)
-  - [InstrumentationPass](#instrumentationpass)
-- [Naming Conventions](#naming-conventions)
-- [Platform Differences](#platform-differences)
-- [Command-Line Options](#command-line-options)
-- [Testing and Debugging](#testing-and-debugging)
+- [AutoRTFM Compiler Design](#autortfm-compiler-design)
+  - [Table of Contents](#table-of-contents)
+  - [Overview](#overview)
+  - [Compilation Model](#compilation-model)
+  - [Code Locations](#code-locations)
+  - [Clang Frontend](#clang-frontend)
+    - [Flags, Macros and the Sanitizer](#flags-macros-and-the-sanitizer)
+    - [Attributes and Modes](#attributes-and-modes)
+    - [Module Default Modes](#module-default-modes)
+    - [Mode Resolution](#mode-resolution)
+    - [Skipped Function Bodies](#skipped-function-bodies)
+    - [Validators](#validators)
+    - [Compile-Time Intrinsics](#compile-time-intrinsics)
+    - [Mode Region Markers](#mode-region-markers)
+    - [TLS initialization](#tls-initialization)
+    - [CodeGen Stamping](#codegen-stamping)
+    - [Clangd Integration](#clangd-integration)
+  - [LLVM IR Changes](#llvm-ir-changes)
+  - [LLVM Passes](#llvm-passes)
+    - [EarlyPass](#earlypass)
+    - [InstrumentationPass](#instrumentationpass)
+  - [Closed-Function Coverage](#closed-function-coverage)
+    - [Coverage Images](#coverage-images)
+  - [Naming Conventions](#naming-conventions)
+  - [Platform Differences](#platform-differences)
+  - [Command-Line Options](#command-line-options)
+  - [Testing and Debugging](#testing-and-debugging)
 
 ---
 
@@ -670,6 +677,12 @@ then holds something a closed-context lookup can resolve. See
 `Lit/AutoRTFM/VirtualOverride/DevirtualizedOpenOverride.cpp` and
 `OpenFunctionPointer.cpp` for the regression tests.
 
+`EmitCoverageProbes`, under `-autortfm-coverage`, gives every enable-mode
+function a flag byte and places a call to the `autortfm_coverage_probe` marker at
+the top of its body. It runs here, before optimization, so that inlining
+duplicates the marker into every caller. See
+[Closed-Function Coverage](#closed-function-coverage).
+
 `EmitSanitizerCalls` brackets the body of every `AutoRTFMNoSanitize` function
 with `autortfm_disable_sanitizer()` at entry and `autortfm_enable_sanitizer()`
 before every exit terminator, including `resume`, `unreachable` and
@@ -849,6 +862,11 @@ anything worth suspending for, and `EraseUnusedBrackets` afterwards drops the
 pairs that were never used, so the runtime only pays for brackets doing real
 work.
 
+**`EraseCoverageProbesInOpenRegions`**, under `-autortfm-coverage`, erases the
+coverage markers that ended up in an open, internal or disabled region of a
+closed clone. It reads the regions from the mode markers, so it runs before
+they are stripped. See [Closed-Function Coverage](#closed-function-coverage).
+
 **`FinalizeModeMarkers`** runs last of the AutoRTFM phases, after both
 visitors, because they depend on the markers to compute per-instruction modes.
 `ConvertModeMarkers` strips every `begin_mode`, converts the `end_mode` at the
@@ -859,6 +877,185 @@ context, where there is a transaction to propagate to. The now-dead marker slots
 up, and `VerifyNoRemainingSyntheticFunctions` asserts that no
 `autortfm_is_closed`, `autortfm_begin_mode` or `autortfm_end_mode` call or
 definition survives the pass.
+
+**`LowerCoverageProbes`** runs after everything else, turning each surviving
+coverage marker into the store that records execution. See
+[Closed-Function Coverage](#closed-function-coverage) for why it has to be last.
+
+---
+
+## Closed-Function Coverage
+
+`-autortfm-coverage` records which AutoRTFM-enabled functions actually execute
+transactionally, so that a decision about which functions still need
+instrumentation can rest on what production reaches rather than on what the call
+graph permits. It is off by default and a normal build is unaffected.
+
+Coverage is not currently supported together with ASan, TSan or EpicTSAN. Each of them
+instruments the coverage flag stores like any other memory access, so the race
+detectors would report concurrent marks of one flag as data races.
+
+Each enable-mode function gets one byte, named `__RTFM.$covered.<name>`,
+initialized to `0xFF` and gathered by the linker into a dedicated section. The
+closed variant stores zero to that byte on entry, so a byte still holding `0xFF`
+names a function that never ran in closed context. The inverted sense is what
+lets AArch64 mark a function with the zero register, which is `adrp` plus
+`strb wzr` rather than the three instructions an immediate one would need.
+`InstrProfiling.cpp`'s `lowerCover` picks the same polarity for the same reason.
+
+| Object format | Section |
+|---|---|
+| ELF | `__autortfm_coverage`, a C identifier, so the linker synthesizes `__start___autortfm_coverage` and `__stop___autortfm_coverage` |
+| COFF | `.artfmc$M`, bracketed by `__RTFM.$coverage_begin` in `.artfmc$A` and `__RTFM.$coverage_end` in `.artfmc$Z` |
+| MachO | `__DATA,__autortfm_cov`, bracketed by `section$start$` and `section$end$` |
+
+The probe is emitted before optimization and lowered after it, which is the same
+split `PGOInstrumentationGen` and `SampleProfileProbePass` use upstream. A
+function that every caller inlines has no body left by the time the
+InstrumentationPass runs, so a probe placed then could not record it. Placed
+early, the inliner duplicates it, and the caller's closed clone marks the flag of
+every function whose body it absorbed. The marker is an ordinary call for the
+same reason the mode markers are: a call is what survives inlining unchanged. Its
+`inaccessiblememonly` attribute, borrowed from `llvm.pseudoprobe`, keeps the
+optimizer from deleting it.
+
+Only a marker in the closed code of an instrumented clone is kept. A marker
+that the inliner carried into a region of a clone that runs open, such as a
+static-local initializer or the inlined body of an open or internal function,
+describes a body that ran with the transaction suspended, so it is erased.
+`EraseCoverageProbesInOpenRegions` finds those regions with the same
+`ComputeInstructionModes` walk over the mode markers that
+`ClosedInstrumentationVisitor` uses to leave them uninstrumented, which is why
+it runs before `FinalizeModeMarkers` strips the markers.
+`LowerCoverageProbes` then replaces each marker left in an instrumented clone
+with a volatile store, and erases every other copy along with the open half of
+each cloned pair. `Lit/AutoRTFM/Coverage/OpenRegions.cpp` checks each kind of
+region. The store goes through the image's
+`__RTFM.$coverage_bias`, a displacement the runtime publishes and the probe adds
+to its flag's address, which is what lets the runtime record coverage in a
+mapping of the coverage file without that mapping having to land on the array's
+own pages. compiler-rt reaches for the same thing on every platform but Darwin,
+through `__llvm_profile_counter_bias` and `-runtime-counter-relocation`. The
+bias load is not volatile, so the probes an inlined body accumulates share one
+load of it. It runs last so that the store is invisible to every other phase.
+`ClosedInstrumentationVisitor` has already run, so the store never becomes an
+`autortfm_record_write_1` and is therefore never rolled back by an abort, which
+is what we want: entering a closed function proves the closed variant was needed
+whether or not the transaction committed.
+`RunOpenSanitizer` has already run too, so the sanitizer never sees an open write
+it would have to be taught to ignore. The marker is in
+`ClosedInstrumentationVisitor`'s known-safe list so that it stays a direct call
+until then, rather than being rewired through `autortfm_lookup_function`. The
+store is volatile so that `MachineSink` cannot move it off the path its probe was
+on, which would under-report, and under-reporting is the one error that could
+lead to dropping instrumentation from something that needs it.
+
+Under link time optimization both passes stay in the pre-link half, which is
+where the extension points they register with run, so the whole link-time
+pipeline sees a module whose probes have already become stores. That is not as
+early as it sounds. The pre-link half has inlined within the translation unit by
+the time `LowerCoverageProbes` decides which copies of a probe sit inside a
+closed clone, so it gives the answer it would have given without LTO. All the
+link-time half adds is cross-module inlining, which carries a mark into a caller
+that is itself closed, and it cannot lose one, because the store is volatile and
+the flag is in `llvm.compiler.used`. `Lit/AutoRTFM/Coverage/LTO.cpp` runs both
+pre-link compiles and both link-time pipelines over what they produced.
+
+Each flag's linkage mirrors its function's, and a flag that more than one
+translation unit can define is placed in a comdat keyed by its own name, so the
+copies fold onto one byte. A `linkonce_odr` function's probe can be inlined into
+another translation unit, and both copies must reach one byte, so private linkage
+of the kind SanitizerCoverage uses would not do.
+
+Every flag that is not local is hidden, whatever its function's visibility, so
+the copies fold within one linked image and never across images. A probe adds its
+own image's bias to its flag's address, so a reference the dynamic linker bound to
+another image's copy of an exported inline function's flag would store to an
+address in neither image's coverage file. `Lit/AutoRTFM/Coverage/Modular.cpp`
+links two shared libraries and two DLLs and checks that no flag is exported or
+imported.
+
+### Coverage Images
+
+Coverage is recorded per linked image, which in a modular build means per
+module. Every translation unit that emits a flag also emits one copy of each of
+the objects below, each a hidden `linkonce_odr` definition in a comdat of its
+own, so a link keeps exactly one of each per image whichever translation units
+contributed.
+
+| Object | Purpose |
+|---|---|
+| `__RTFM.$coverage_bias` | The image's displacement from a flag to the byte that records it. Zero until the runtime maps the image's coverage file. |
+| `__RTFM.$coverage_begin`, `__RTFM.$coverage_end` | COFF only. Bracketing bytes either side of the image's flags, since COFF synthesizes no section bounds. ELF and MachO use the linker's own bounds symbols, declared hidden so that each image reaches its own section. |
+| `__RTFM.$coverage_image` | The `autortfm_coverage_image` record from `Public/AutoRTFM/CAPI.h`, holding the bounds of the image's flags and the address of its bias. |
+| `__RTFM.$coverage_register` | A constructor that passes the record to `autortfm_coverage_register_image` and registers `__RTFM.$coverage_unregister` with `atexit`. |
+
+The constructor table entry is associated with the constructor's comdat, so it
+runs once per image rather than once per translation unit, and the constructor is
+in `llvm.used` because nothing references it. On COFF the table entry is
+associative to the constructor's section, and `/OPT:REF` would otherwise discard
+both. Where no comdat keys the entry, as under MachO or once full LTO has merged
+every translation unit's constructor table, the constructor runs more than once,
+and the runtime treats a repeat registration as a no-op.
+
+`atexit` is what a C++ static destructor uses, so the unregistration runs when a
+shared library is unloaded as well as when the process exits. Both functions are
+stamped `disable`, so neither gets a closed variant or a flag of its own. A
+translation unit with no flag emits none of this. `Lit/AutoRTFM/Coverage/Image.cpp`
+checks the objects, `Monolithic.cpp` links several translation units into one
+executable and checks that the image holds one of each, with bounds spanning
+every translation unit's flags, and `Modular.cpp` checks that two images each
+hold their own.
+
+The flag deliberately does not join the function's own comdat, which would
+otherwise prune the array as the function is pruned. On COFF that makes the flag
+an external symbol inside an associative comdat, and the prefix-data preference
+in `handleComdatSelection` (`lld/COFF/InputFiles.cpp`) can select a second copy
+of the function's comdat after the first has already been kept, which is what
+happens whenever one translation unit gave the function prefix data and another
+did not. The associative children of both copies then stay live, the flag is
+defined twice, and the link fails.
+
+Each flag carries debug info that places it at its function's declaration.
+
+On Linux, `rtfmcov` names each flag from the ELF symbol table, which lists local
+symbols as well as global ones, and takes the file and line from the flag's debug
+info.
+
+On Windows, a PE image has no symbol table, and CodeView records no declaration
+line for a data symbol, so `rtfmcov` reads names and locations from the PDB
+instead. This also works for functions that exist only as inlined copies, which
+have no code address of their own.
+
+An external-linkage flag always reaches the PDB, as an `S_PUB32` record from the
+object's symbol table. An internal-linkage flag reaches the PDB only through the
+`S_LDATA32` record that CodeView emits from the compile unit's list of globals,
+so it needs debug info to be named at all. Clang attaches no debug info to a
+function marked `nodebug`, which includes every function in the intrinsic
+headers. If such a function's flag had no debug info either, its coverage would
+show that some function ran without saying which, and that function would then
+look as if it never ran. So when a function has no debug info, its flag's debug
+info points at the compile unit instead. The flag loses its line number but keeps
+its name. `Lit/AutoRTFM/Coverage/DebugInfo.cpp` tests this.
+
+A translation unit built with no debug info at all has no compile unit to point
+at. `rtfmcov` refuses to report against an image in which any flag has no name,
+rather than listing only the named ones. It checks every flag, not only the
+covered ones, so the result does not depend on what a particular run reached.
+
+The runtime side lives in `Engine/Source/Runtime/AutoRTFM/Private/Coverage.cpp`,
+and `rtfmcov` turns a coverage file back into a list of symbols and source
+locations. Working out what a coverage flag means depends only on the link, so
+UnrealBuildTool has `rtfmcov` do it once for each image when a coverage-enabled
+target is linked, writes the answer to a coverage index per image, and packs a
+target's coverage indexes into one index archive beside its main executable.
+
+The cost is significant and worth stating plainly. The per-function reference
+makes closed bodies textually distinct, so ICF stops folding them. On
+`FortniteServerVM-Linux-Shipping`, where 1,313,357 closed variants fold onto
+754,276 distinct bodies, that is a measured 58.1 MB of additional `.text` on top
+of the probes themselves. The feature is meant for a time-boxed coverage build
+rather than for shipping indefinitely.
 
 ---
 
@@ -874,6 +1071,11 @@ definition survives the pass.
 | `__RTFM.$cached_var.<name>` | Global cache for a looked-up closed pointer |
 | `__RTFM.$ctor` | Per-translation-unit global constructor |
 | `__RTFM.$abi` | ABI version check function |
+| `__RTFM.$covered.<name>` | Coverage flag byte for `<name>`, under `-autortfm-coverage` |
+| `__RTFM.$coverage_bias` | Displacement a coverage probe adds to its flag's address, one per image, published by the runtime |
+| `__RTFM.$coverage_image` | Coverage registration record, one per image |
+| `__RTFM.$coverage_register`, `__RTFM.$coverage_unregister` | Constructor and `atexit` handler that register and unregister an image's coverage record |
+| `__RTFM.$coverage_begin`, `__RTFM.$coverage_end` | COFF bracketing bytes either side of an image's coverage flags |
 | `autortfm_*` | Runtime API function, implemented in the runtime |
 | `autortfm_debug_dump_ir` | Debug utility that dumps the containing function's IR at each pipeline stage |
 
@@ -910,6 +1112,7 @@ These are LLVM `cl::opt` flags, so a compiler driver invocation spells them
 | `-autortfm-no-validate-override-modes` | Suppresses the virtual-override mode validator |
 | `-autortfm-no-validate-caller-must-be-enabled` | Suppresses the caller-must-be-enabled validator |
 | `-autortfm-force-sanitizer-enabled` | Test-only. Forces the sanitizer paths on, and is ignored when the pass already runs with the sanitizer enabled |
+| `-autortfm-coverage` | Records which AutoRTFM-enabled functions execute in closed context, one byte per function. See [Closed-Function Coverage](#closed-function-coverage). UnrealBuildTool spells it `bAutoRTFMCoverage` |
 
 ---
 

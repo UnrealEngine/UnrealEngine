@@ -4,6 +4,7 @@
 #include "AutoRTFM/CAPI.h"
 #include "AutoRTFM/Defines.h"
 #include "Context.h"
+#include "Coverage.h"
 #include "ExternAPI.h"
 #include "Toggles.h"
 #include "Transaction.h"
@@ -482,6 +483,10 @@ extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexce
 	FContext::Initialize();
 	ProcessAllPendingOpenToClosedRegistrations();
 	AUTORTFM_SANITIZER_ONLY(Sanitizer::Initialize());
+
+#if AUTORTFM_COVERAGE
+	Coverage::Initialize();
+#endif
 }
 
 extern "C" void autortfm_shutdown() noexcept
@@ -526,6 +531,12 @@ extern "C" autortfm_transaction_status autortfm_transact(
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
+#if AUTORTFM_COVERAGE
+		// A module loaded since the last transaction is exported here, on the way
+		// into the first code that could mark its flags.
+		Coverage::ProcessPendingImages();
+#endif
+
 		if (FContext* const Context = FContext::GetOrCreate())
 		{
 			return static_cast<autortfm_transaction_status>(Context->Transact(UninstrumentedWork, InstrumentedWork, Arg));

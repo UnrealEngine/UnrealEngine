@@ -50,6 +50,10 @@ public class AutoRTFMTests : ModuleRules
 				Path.Combine(GetModuleDirectory("CoreUObject"), "Internal"),
 			});
 
+		// Loaded only by name, so that tests can unload it and load it again.
+		DynamicallyLoadedModuleNames.Add("AutoRTFMTestsReloadable");
+		PrivateIncludePathModuleNames.Add("AutoRTFMTestsReloadable");
+
 		PCHUsage = PCHUsageMode.NoPCHs;
 		FPSemantics = FPSemanticsMode.Precise;
 	}
