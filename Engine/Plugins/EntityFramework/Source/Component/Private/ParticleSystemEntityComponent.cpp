@@ -602,8 +602,10 @@ void particle_system_component::Play()
 		return;
 	}
 
-	bPlaying = true;
-	OnPlayStop();
+	if (bPlaying.Set(true))
+	{
+		OnPlayStop();
+	}
 }
 
 void particle_system_component::Stop()
@@ -614,8 +616,10 @@ void particle_system_component::Stop()
 		return;
 	}
 
-	bPlaying = false;
-	OnPlayStop();
+	if (bPlaying.Set(false))
+	{
+		OnPlayStop();
+	}
 }
 
 void particle_system_component::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)

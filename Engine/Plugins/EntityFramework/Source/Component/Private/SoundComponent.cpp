@@ -318,8 +318,10 @@ namespace verse
 			return;
 		}
 
-		bPlaying = true;
-		OnPlayStop();
+		if (bPlaying.Set(true))
+		{
+			OnPlayStop();
+		}
 	}
 
 	void sound_component::Stop()
@@ -330,8 +332,10 @@ namespace verse
 			return;
 		}
 
-		bPlaying = false;
-		OnPlayStop();
+		if (bPlaying.Set(false))
+		{
+			OnPlayStop();
+		}
 	}
 
 	void sound_component::Enable()

@@ -3,9 +3,27 @@
 #include "VersePredictsUtils.h"
 #include "IVersePredictsModule.h"
 
+#if WITH_ENGINE
+#include "WorldTickDriver.h"
+#endif
+
 bool FPredictedBool::IsClient()
 {
 	return VersePredicts().IsClientObject(MaybeOwner.Get());
+}
+
+bool FPredictedBool::Set(bool bValue)
+{
+#if WITH_ENGINE
+	UObject* Owner = MaybeOwner.Get();
+	if (Owner && UE::WorldTickDriver::IsResimulatingFrame(Owner->GetWorld()))
+	{
+		return false;
+	}
+#endif
+
+	*this = bValue;
+	return true;
 }
 
 FPredictedBool& FPredictedBool::operator=(bool Rhs)

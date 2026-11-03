@@ -90,8 +90,8 @@ class predicted_bool_test_class : public UObject
 public:
     predicted_bool_test_class() : bValue{MakeWeakObjectPtr(this), [this] { ++RollbackCount; }} {}
 
-    void ServerSet(bool Value) { bValue = Value; }
-    void ClientSet(bool Value) { bValue = Value; }
+    void ServerSet(bool Value) { bValue.Set(Value); }
+    void ClientSet(bool Value) { bValue.Set(Value); }
     void OnServerValueChanged(int64 NewServerEpoch) { bValue.OnServerValueChanged(NewServerEpoch); }
 
     bool GetValue() const { return bool{bValue}; }

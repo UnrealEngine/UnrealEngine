@@ -25,6 +25,8 @@ public:
 	 * Ahead  - we hold writes the server has not acknowledged yet
 	 */
 	enum class EPredictionState { Behind, InSync, Ahead };
+	// Returns whether to apply the request; resimulation suppresses it, and repeated values still apply.
+	UE_API bool Set(bool bValue);
 	UE_API FPredictedBool& operator=(bool Rhs);
 	UE_API EPredictionState OnServerValueChanged(int64 NewServerEpoch);
 
