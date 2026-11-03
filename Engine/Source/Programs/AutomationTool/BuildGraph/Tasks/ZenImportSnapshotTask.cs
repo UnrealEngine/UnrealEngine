@@ -475,24 +475,26 @@ namespace AutomationTool.Tasks
 			return String.Concat(_parameters.Project.GetFileNameWithoutAnyExtensions(), ".", hexString.AsSpan(0, 8));
 		}
 
+		// Matches FZenProjectStoreWriter: one forward lookup for the canonical name, keeping the short name if it fails.
 		private static string GetHostNameFQDN()
 		{
 			string hostName = Dns.GetHostName();
-
-			// take first hostname that contains '.'
-			if (!hostName.Contains('.', StringComparison.InvariantCulture))
+			if (hostName.Contains('.', StringComparison.InvariantCulture))
 			{
-				IPAddress[] ipAddresses = Dns.GetHostAddresses("");
+				return hostName;
+			}
 
-				foreach (IPAddress ipAddress in ipAddresses)
+			try
+			{
+				string canonicalName = Dns.GetHostEntry(hostName).HostName;
+				if (canonicalName.Contains('.', StringComparison.InvariantCulture))
 				{
-					string hostNameTemp = Dns.GetHostEntry(ipAddress).HostName;
-					if (hostNameTemp.Contains('.', StringComparison.InvariantCulture))
-					{
-						hostName = hostNameTemp;
-						break;
-					}
+					return canonicalName;
 				}
+			}
+			catch (System.Net.Sockets.SocketException ex)
+			{
+				Logger.LogInformation("Could not resolve the FQDN of {HostName} ({Error}); using the short host name", hostName, ex.SocketErrorCode);
 			}
 
 			return hostName;
@@ -500,10 +502,18 @@ namespace AutomationTool.Tasks
 
 		private static string[] GetHostAddresses()
 		{
-			return Dns.GetHostAddresses("", System.Net.Sockets.AddressFamily.InterNetwork)
-				.Select(addr => addr.ToString())
-				.Append($"hostname://{GetHostNameFQDN()}")
-				.ToArray();
+			IEnumerable<string> addresses;
+			try
+			{
+				addresses = Dns.GetHostAddresses("", System.Net.Sockets.AddressFamily.InterNetwork).Select(addr => addr.ToString());
+			}
+			catch (System.Net.Sockets.SocketException ex)
+			{
+				Logger.LogInformation("Could not list the IPv4 addresses of this machine ({Error}); the projectstore names the host only", ex.SocketErrorCode);
+				addresses = [];
+			}
+
+			return addresses.Append($"hostname://{GetHostNameFQDN()}").ToArray();
 		}
 
 		/// <summary>
