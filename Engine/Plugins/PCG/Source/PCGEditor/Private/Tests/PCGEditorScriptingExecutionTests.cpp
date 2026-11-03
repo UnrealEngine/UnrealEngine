@@ -6,6 +6,7 @@
 #include "PCGComponent.h"
 #include "PCGData.h"
 #include "PCGDataAsset.h"
+#include "PCGDefaultExecutionSource.h"
 #include "PCGEditorScriptingTypes.h"
 #include "PCGEditorSubsystem.h"
 #include "PCGGraph.h"
@@ -16,6 +17,8 @@
 #include "PCGSettings.h"
 #include "PCGVolume.h"
 #include "PCGWorldActor.h"
+#include "Tickable.h"
+#include "Components/BoxComponent.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Ticker.h"
@@ -24,12 +27,15 @@
 #include "Elements/PCGAttributeNoise.h"
 #include "Elements/PCGCreatePointsGrid.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Graph/PCGStackContext.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 #include "RuntimeGen/PCGRuntimeGenScheduler.h"
+#include "Subsystems/PCGEngineSubsystem.h"
 #include "Subsystems/PCGSubsystem.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/PCGEditorScriptingTestFixture.h"
@@ -206,7 +212,7 @@ void FPCGEditorScriptingExecutionSpec::Define()
 
 	Describe(TEXT("ExecuteGraphInstance"), [this]()
 	{
-		It(TEXT("runs the volume's graph to completion"), [this]()
+		It(TEXT("runs a component on an ordinary actor to completion"), [this]()
 		{
 			TestNotNull(TEXT("World"), World.Get());
 			if (World.Get() == nullptr)
@@ -214,16 +220,28 @@ void FPCGEditorScriptingExecutionSpec::Define()
 				return;
 			}
 
-			TestNotNull(TEXT("Volume"), Volume.Get());
-			if (World.Get() == nullptr || Volume.Get() == nullptr)
+			AActor* Actor = World->SpawnActor<AActor>();
+			TestNotNull(TEXT("Actor"), Actor);
+			if (Actor == nullptr)
 			{
 				return;
 			}
 
+			UBoxComponent* Bounds = NewObject<UBoxComponent>(Actor);
+			Bounds->SetBoxExtent(FVector(100.0));
+			Actor->AddInstanceComponent(Bounds);
+			Actor->SetRootComponent(Bounds);
+			Bounds->RegisterComponent();
+
+			UPCGComponent* Component = NewObject<UPCGComponent>(Actor);
+			Actor->AddInstanceComponent(Component);
+			Component->RegisterComponent();
+			Component->SetGraphLocal(Graph.Get());
+
 			UPCGExecuteGraphInstanceAsyncResult* Result = nullptr;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get());
+				Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Component);
 			});
 			TestNotNull(TEXT("AsyncResult"), Result);
 			if (Result == nullptr)
@@ -234,6 +252,61 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			TestTrue(TEXT("Async completed within timeout"), ExecutionTestHelpers::WaitForAsyncResult(Result, World.Get()));
 			TestTrue(TEXT("Result marked complete"), Result->bIsComplete);
 			TestEqual(TEXT("Result error empty"), Result->Error, FString());
+		});
+
+		It(TEXT("rejects an object that is not an execution source"), [this]()
+		{
+			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Graph.Get());
+			TestNotNull(TEXT("Result"), Result);
+			if (Result == nullptr)
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Invalid input completes immediately"), Result->bIsComplete);
+			TestTrue(TEXT("Reports required interface"), Result->Error.Contains(TEXT("PCGGraphExecutionSource")));
+		});
+
+		It(TEXT("rejects a repeat call without disturbing the active generation"), [this]()
+		{
+			if (World.Get() == nullptr || Volume.Get() == nullptr)
+			{
+				AddError(TEXT("Missing test world or volume."));
+				return;
+			}
+
+			UPCGComponent* Component = Volume->PCGComponent;
+			TestNotNull(TEXT("Component"), Component);
+			if (Component == nullptr)
+			{
+				return;
+			}
+
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> FirstResult(PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Component));
+			TestNotNull(TEXT("First result"), FirstResult.Get());
+			if (FirstResult.Get() == nullptr)
+			{
+				return;
+			}
+
+			IPCGGraphExecutionState& ExecutionState = Component->GetExecutionState();
+			const FPCGTaskId OriginalTaskId = ExecutionState.GetGenerationTaskId();
+			TestTrue(TEXT("Generation is active"), ExecutionState.IsGenerating());
+			TestTrue(TEXT("Generation has a valid task"), OriginalTaskId != InvalidPCGTaskId);
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> RepeatResult(PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Component));
+			TestNotNull(TEXT("Repeat result"), RepeatResult.Get());
+			if (RepeatResult.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Repeat call completes immediately"), RepeatResult->bIsComplete);
+			TestTrue(TEXT("Repeat call reports busy source"), RepeatResult->Error.Contains(TEXT("already generating")));
+			TestEqual(TEXT("Active generation task is unchanged"), ExecutionState.GetGenerationTaskId(), OriginalTaskId);
+			TestFalse(TEXT("Original result remains pending"), FirstResult->bIsComplete);
+			TestTrue(TEXT("Original generation completes"), ExecutionTestHelpers::WaitForAsyncResult(FirstResult.Get(), World.Get()));
+			TestTrue(TEXT("Original generation has no error"), FirstResult->Error.IsEmpty());
+			TestTrue(TEXT("Component post-processing finished"), Component->bGenerated);
 		});
 
 		It(TEXT("populates Value with captured node-level warnings"), [this]()
@@ -284,7 +357,7 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			AddExpectedErrorPlain(TEXT("CellSize must not be less than 0"), EAutomationExpectedErrorFlags::Contains, -1);
 			FFeedbackContext* SavedGWarn = GWarn;
 			GWarn = nullptr;
-			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get());
+			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume->PCGComponent);
 			const bool bCompleted = (Result != nullptr) && ExecutionTestHelpers::WaitForAsyncResult(Result, World.Get());
 			GWarn = SavedGWarn;
 
@@ -311,7 +384,7 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			TestTrue(TEXT("Captured the cell size warning from the grid node"), bHasWarning);
 		});
 
-		It(TEXT("returns a failed AsyncResult when called with a null volume"), [this]()
+		It(TEXT("returns a failed AsyncResult when called with a null execution source"), [this]()
 		{
 			// BeforeEach's spawned volume is unused here — we deliberately probe the null path.
 			UPCGExecuteGraphInstanceAsyncResult* Result = nullptr;
@@ -330,8 +403,8 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			 */
 			TestTrue(TEXT("Result marked complete"), Result->bIsComplete);
 			TestFalse(TEXT("Result error populated"), Result->Error.IsEmpty());
-			TestTrue(TEXT("Error message mentions PCGVolume"),
-				Result->Error.Contains(TEXT("PCGVolume")));
+			TestTrue(TEXT("Error message identifies the required interface"),
+				Result->Error.Contains(TEXT("PCGGraphExecutionSource")));
 		});
 
 		It(TEXT("retains a pending token through GC and completes after component post-processing"), [this]()
@@ -349,7 +422,7 @@ void FPCGEditorScriptingExecutionSpec::Define()
 				return;
 			}
 
-			const TWeakObjectPtr<UPCGExecuteGraphInstanceAsyncResult> PendingResult = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get());
+			const TWeakObjectPtr<UPCGExecuteGraphInstanceAsyncResult> PendingResult = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume->PCGComponent);
 			CollectGarbage(RF_NoFlags);
 
 			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PendingResult.Get());
@@ -385,7 +458,7 @@ void FPCGEditorScriptingExecutionSpec::Define()
 				return;
 			}
 
-			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get()));
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume->PCGComponent));
 			TestNotNull(TEXT("Result"), Result.Get());
 			if (Result.Get() == nullptr)
 			{
@@ -393,14 +466,29 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			}
 
 			TestFalse(TEXT("Initially pending"), Result->bIsComplete);
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> WaitResult(PCGEditorScriptingTest::GetSubsystem().WaitForGraphInstance(Component));
+			TestNotNull(TEXT("Wait result"), WaitResult.Get());
+			if (WaitResult.Get() == nullptr)
+			{
+				return;
+			}
+
 			Component->CancelGeneration();
 			TestTrue(TEXT("Cancellation completes the result"), Result->bIsComplete);
 			TestTrue(TEXT("Reports cancellation"), Result->Error.Contains(TEXT("cancelled")));
+			TestTrue(TEXT("Cancellation completes the wait result"), WaitResult->bIsComplete);
+			TestTrue(TEXT("Wait reports cancellation"), WaitResult->Error.Contains(TEXT("cancelled")));
 		});
 
 		It(TEXT("completes pending results when their world is destroyed"), [this]()
 		{
-			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get()));
+			if (Volume.Get() == nullptr)
+			{
+				AddError(TEXT("Missing test volume."));
+				return;
+			}
+
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume->PCGComponent));
 			TestNotNull(TEXT("Result"), Result.Get());
 			if (Result.Get() == nullptr)
 			{
@@ -414,6 +502,127 @@ void FPCGEditorScriptingExecutionSpec::Define()
 
 			TestTrue(TEXT("World destruction completes the result"), Result->bIsComplete);
 			TestFalse(TEXT("Reports failure"), Result->Error.IsEmpty());
+		});
+	});
+
+	Describe(TEXT("WaitForGraphInstance"), [this]()
+	{
+		It(TEXT("waits for a default source through its post-processing task"), [this]()
+		{
+			UPCGEngineSubsystem* Subsystem = UPCGEngineSubsystem::Get();
+			TestNotNull(TEXT("Engine subsystem"), Subsystem);
+			if (Subsystem == nullptr)
+			{
+				return;
+			}
+
+			const TStrongObjectPtr<UPCGDefaultExecutionSource> Source(NewObject<UPCGDefaultExecutionSource>());
+			FPCGDefaultExecutionSourceParams Params;
+			Params.GraphInterface = Graph.Get();
+			Source->Initialize(Params);
+			IPCGGraphExecutionState& ExecutionState = Source->GetExecutionState();
+			ON_SCOPE_EXIT
+			{
+				ExecutionState.Cancel();
+			};
+
+			Source->Generate();
+			const FPCGTaskId TaskId = Source->GetCurrentGenerationTask();
+			TestTrue(TEXT("Default source is generating"), ExecutionState.IsGenerating());
+			TestTrue(TEXT("Default source has a valid task"), TaskId != InvalidPCGTaskId);
+			if (TaskId == InvalidPCGTaskId)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Execution state exposes the post-processing task"), ExecutionState.GetGenerationTaskId(), TaskId);
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PCGEditorScriptingTest::GetSubsystem().WaitForGraphInstance(Source.Get()));
+			TestNotNull(TEXT("Wait result"), Result.Get());
+			if (Result.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Wait returns a pending result"), Result->bIsComplete);
+			TestEqual(TEXT("Wait preserves the generation task"), Source->GetCurrentGenerationTask(), TaskId);
+
+			FTickableGameObject* TickableSubsystem = Subsystem;
+			const double StartTime = FPlatformTime::Seconds();
+			while (!Result->bIsComplete && FPlatformTime::Seconds() - StartTime < 30.0)
+			{
+				TickableSubsystem->Tick(1.0f / 30.0f);
+			}
+
+			TestTrue(TEXT("Wait completes"), Result->bIsComplete);
+			TestTrue(TEXT("Wait has no error"), Result->Error.IsEmpty());
+			TestFalse(TEXT("Default source post-processing finished"), ExecutionState.IsGenerating());
+			TestEqual(TEXT("Completed source exposes no task"), ExecutionState.GetGenerationTaskId(), InvalidPCGTaskId);
+		});
+
+		It(TEXT("rejects null and non-source objects"), [this]()
+		{
+			for (UObject* Source : { static_cast<UObject*>(nullptr), static_cast<UObject*>(Graph.Get()) })
+			{
+				const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PCGEditorScriptingTest::GetSubsystem().WaitForGraphInstance(Source));
+				TestNotNull(TEXT("Result"), Result.Get());
+				if (Result.Get() == nullptr)
+				{
+					continue;
+				}
+
+				TestTrue(TEXT("Invalid source completes immediately"), Result->bIsComplete);
+				TestTrue(TEXT("Reports required interface"), Result->Error.Contains(TEXT("PCGGraphExecutionSource")));
+			}
+		});
+
+		It(TEXT("attaches to externally started generation and rejects an idle source"), [this]()
+		{
+			if (World.Get() == nullptr || Volume.Get() == nullptr)
+			{
+				AddError(TEXT("Missing test world or volume."));
+				return;
+			}
+
+			UPCGComponent* Component = Volume->PCGComponent;
+			TestNotNull(TEXT("Component"), Component);
+			if (Component == nullptr)
+			{
+				return;
+			}
+
+			IPCGGraphExecutionState& ExecutionState = Component->GetExecutionState();
+			const FPCGTaskId TaskId = ExecutionState.Generate();
+			TestTrue(TEXT("External generation scheduled"), TaskId != InvalidPCGTaskId);
+			if (TaskId == InvalidPCGTaskId)
+			{
+				return;
+			}
+
+			const TWeakObjectPtr<UPCGExecuteGraphInstanceAsyncResult> PendingResult = PCGEditorScriptingTest::GetSubsystem().WaitForGraphInstance(Component);
+			CollectGarbage(RF_NoFlags);
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(PendingResult.Get());
+			TestNotNull(TEXT("Wait result survives GC"), Result.Get());
+			if (Result.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Wait returns a pending result"), Result->bIsComplete);
+			TestEqual(TEXT("Wait preserves the existing generation task"), ExecutionState.GetGenerationTaskId(), TaskId);
+			TestTrue(TEXT("Wait completes"), ExecutionTestHelpers::WaitForAsyncResult(Result.Get(), World.Get()));
+			TestTrue(TEXT("Wait has no error"), Result->Error.IsEmpty());
+			TestTrue(TEXT("Component post-processing finished"), Component->bGenerated);
+
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> IdleResult(PCGEditorScriptingTest::GetSubsystem().WaitForGraphInstance(Component));
+			TestNotNull(TEXT("Idle result"), IdleResult.Get());
+			if (IdleResult.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Idle source completes immediately"), IdleResult->bIsComplete);
+			TestTrue(TEXT("Reports no active generation"), IdleResult->Error.Contains(TEXT("not currently generating")));
+			TestFalse(TEXT("Wait does not start another generation"), ExecutionState.IsGenerating());
 		});
 	});
 
@@ -601,10 +810,15 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			Subsystem->ResumeRuntimeGeneration();
 			TestTrue(TEXT("First inspection leaves a refresh queued for resume"), Scheduler->IsGenerationPending(RuntimeSource));
 
-			IPCGGraphExecutionState::FGenerateParams GenerateParams;
-			GenerateParams.bEvenIfAlreadyGenerated = true;
-			GenerateParams.bGenerateLocalSources = false;
-			const FPCGTaskId Task = RuntimeState.Generate(GenerateParams);
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> ExecutionResult(
+				PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(RuntimeSource));
+			TestNotNull(TEXT("Runtime execution result"), ExecutionResult.Get());
+			if (ExecutionResult.Get() == nullptr)
+			{
+				return;
+			}
+
+			const FPCGTaskId Task = RuntimeState.GetGenerationTaskId();
 			TestTrue(TEXT("Runtime generation scheduled"), Task != InvalidPCGTaskId);
 			if (Task == InvalidPCGTaskId)
 			{
@@ -629,6 +843,8 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			}
 
 			TestTrue(TEXT("Runtime generation completed"), RuntimeState.IsGenerated());
+			TestTrue(TEXT("Runtime execution result completes"), ExecutionTestHelpers::WaitForAsyncResult(ExecutionResult.Get(), World.Get()));
+			TestTrue(TEXT("Runtime execution has no scheduling error"), ExecutionResult->Error.IsEmpty());
 			TestEqual(TEXT("Original component returns runtime capture"), ExecutionTestHelpers::CountElementKeys(DataView), 4);
 			if (!RuntimeState.IsGenerated() || ExecutionTestHelpers::CountElementKeys(DataView) != 4)
 			{
@@ -735,7 +951,7 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			 */
 			Component->GetExecutionState().GetInspection().EnableInspection();
 
-			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume.Get());
+			UPCGExecuteGraphInstanceAsyncResult* Result = PCGEditorScriptingTest::GetSubsystem().ExecuteGraphInstance(Volume->PCGComponent);
 			TestNotNull(TEXT("AsyncResult"), Result);
 			if (Result == nullptr)
 			{

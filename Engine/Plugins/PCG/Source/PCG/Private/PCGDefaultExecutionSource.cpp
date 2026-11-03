@@ -83,6 +83,12 @@ bool FPCGDefaultExecutionState::IsGenerating() const
 	return Source->CurrentGenerationTask != InvalidPCGTaskId;
 }
 
+FPCGTaskId FPCGDefaultExecutionState::GetGenerationTaskId() const
+{
+	check(Source);
+	return Source->GetCurrentGenerationTask();
+}
+
 IPCGGraphExecutionSource* FPCGDefaultExecutionState::GetOriginalSource() const
 {
 	// Partitioned generation not supported.

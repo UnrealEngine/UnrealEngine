@@ -34,6 +34,7 @@ public:
 	PCG_API virtual void OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources) override;
 	PCG_API virtual void Cancel() override;
 	PCG_API virtual bool IsGenerating() const override;
+	PCG_API virtual FPCGTaskId GetGenerationTaskId() const override;
 	PCG_API virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
 
 	void SetPostProcessCallback(FPCGGenerationPostProcessCallback InCallback) { PostProcessCallback = MoveTemp(InCallback); }
