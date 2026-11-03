@@ -34,6 +34,7 @@ const FName FToolkitWidgetStyle::TypeName(TEXT("FToolkitWidgetStyle"));
 void FToolkitWidgetStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 {
 	OutBrushes.Add(&TitleBackgroundBrush);
+	OutBrushes.Add(&ToolDetailsBackgroundBrush);
 }
 
 FToolkitWidgetStyle& FToolkitWidgetStyle::SetTitleForegroundColor(const FSlateColor& InTitleForegroundColor)
