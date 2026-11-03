@@ -111,7 +111,16 @@ public:
 
 	void RetireOldTasks(FRHICommandListBase& RHICmdList, FVirtualTextureUploadCache& InUploadCache);
 
+	/** Returns true when SubmitTask() has no task slot left. Callers must not submit until tasks are acquired or retired. */
+	bool IsFull() const
+	{
+		return Tasks[LIST_FREE].NextIndex == LIST_FREE && Tasks.Num() > MaxTaskIndex;
+	}
+
 private:
+	/** Task links are stored as uint16. */
+	static constexpr int32 MaxTaskIndex = 0xffff;
+
 	enum ListType
 	{
 		LIST_FREE,
@@ -151,7 +160,7 @@ private:
 		FTaskEntry& Head = Tasks[HeadIndex];
 		FTaskEntry& Entry = Tasks[Index];
 		check(Index >= LIST_COUNT); // if we're trying to add a list head, something is corrupt
-		check(Index <= 0xffff);
+		check(Index <= MaxTaskIndex);
 
 		// make sure we're not currently in any list
 		check(Entry.NextIndex == Index);

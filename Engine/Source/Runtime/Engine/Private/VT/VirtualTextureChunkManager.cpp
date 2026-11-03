@@ -144,7 +144,14 @@ FVTRequestPageResult FVirtualTextureChunkStreamingManager::RequestTile(FRHIComma
 		return FVTRequestPageResult(Status, TranscodeTaskResult.Handle.PackedData);
 	}
 
-	// we limit the number of pending upload tiles in order to limit the memory required to store all the staging buffers
+	// In extreme scenarios with no other throttling, the transcode cache can be completely saturated.
+	if (TranscodeCache.IsFull())
+	{
+		INC_DWORD_STAT(STAT_VTP_NumTranscodeDropped);
+		return EVTRequestPageStatus::Saturated;
+	}
+
+	// We limit the number of pending upload tiles in order to limit the memory required to store all the staging buffers
 	// Never throttle high priority requests
 	if (!UploadCache.IsInMemoryBudget() && Priority != EVTRequestPagePriority::High)
 	{
