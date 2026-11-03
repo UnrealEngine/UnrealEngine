@@ -500,7 +500,7 @@ bool FControlRigEditorSequencerConstraintRoundTripsTest::RunTest(const FString& 
 		}
 		FBoundSkeletalCube ParentCube(Fixture, FTransform(FRotator(0.0, -20.0, 0.0), FVector(-80.0, 40.0, 10.0)));
 		UControlRig* ParentRig = ParentCube.IsValid() ? AddFKControlRigTrack(Fixture, ParentCube.Binding) : nullptr;
-		if (!TestNotNull(TEXT("The parent actor is bound with an FK Control Rig track"), ParentRig) || !ParentRig->FindControl(Fixture.ControlName))
+		if (!TestNotNull(TEXT("The parent actor is bound with an FK Control Rig track"), ParentRig) || !ParentRig || !ParentRig->FindControl(Fixture.ControlName))
 		{
 			return false;
 		}
