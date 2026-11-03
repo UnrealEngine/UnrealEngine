@@ -19,6 +19,8 @@ namespace MediaTextureSampleFormat
 			case EMediaTextureSampleFormat::CharYVYU: return TEXT("CharYVYU");
 			case EMediaTextureSampleFormat::FloatRGB: return TEXT("FloatRGB");
 			case EMediaTextureSampleFormat::FloatRGBA: return TEXT("FloatRGBA");
+			case EMediaTextureSampleFormat::FloatR16: return TEXT("FloatR16");
+			case EMediaTextureSampleFormat::FloatR32: return TEXT("FloatR32");
 			case EMediaTextureSampleFormat::Y416: return TEXT("Y416");
 			case EMediaTextureSampleFormat::P010: return TEXT("P010");
 			case EMediaTextureSampleFormat::DXT1: return TEXT("DXT1");

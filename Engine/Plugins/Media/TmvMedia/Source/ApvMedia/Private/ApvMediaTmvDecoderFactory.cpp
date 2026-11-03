@@ -9,7 +9,7 @@
 
 const FString& FApvMediaTmvDecoderFactory::GetName() const
 {
-	static const FString DecoderName = TEXT("APV");
+	static const FString DecoderName = TEXT("OpenApv");
 	return DecoderName;
 }
 

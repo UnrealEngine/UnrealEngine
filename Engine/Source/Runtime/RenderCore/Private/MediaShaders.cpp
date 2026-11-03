@@ -553,6 +553,30 @@ void FRGBConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters
 }
 
 
+/* FScalarConvertPS shader
+ *****************************************************************************/
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FScalarConvertUB, )
+SHADER_PARAMETER(FVector2f, UVScale)
+SHADER_PARAMETER_TEXTURE(Texture2D, Texture)
+SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FScalarConvertUB, "ScalarConvertUB");
+IMPLEMENT_SHADER_TYPE(, FScalarConvertPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("ScalarConvertPS"), SF_Pixel);
+
+void FScalarConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> ScalarTexture, const FIntPoint& OutputDimensions)
+{
+	FScalarConvertUB UB;
+	UB.Texture = ScalarTexture;
+	UB.Sampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp>::GetRHI();
+	UB.UVScale = FVector2f(float(OutputDimensions.X) / float(ScalarTexture->GetSizeX()),
+		float(OutputDimensions.Y) / float(ScalarTexture->GetSizeY()));
+
+	TUniformBufferRef<FScalarConvertUB> Data = TUniformBufferRef<FScalarConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
+	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FScalarConvertUB>(), Data);
+}
+
 /* FYCoCgConvertPS shader
  *****************************************************************************/
 

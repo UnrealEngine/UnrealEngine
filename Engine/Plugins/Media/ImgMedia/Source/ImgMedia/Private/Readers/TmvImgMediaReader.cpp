@@ -348,17 +348,23 @@ namespace UE::ImgMedia
 		return TotalSize;
 	}
 	
+	/** Display name of a TMV codec, given as a FOURCC or a file extension. Ex: "apv1" -> "APV (TMV)". */
+	FString GetTmvFormatName(const FString& InCodecFormat)
+	{
+		const FString CodecName = InCodecFormat.Equals(TEXT("apv1"), ESearchCase::IgnoreCase) ? FString(TEXT("APV")) : InCodecFormat.ToUpper();
+		return FString::Printf(TEXT("%s (TMV)"), *CodecName);
+	}
+
 	void FillFrameInfo(
-		const ITmvMediaDecoderFactory& InDecoderFactory, 
+		const FString& InFormatName,
 		const TArray<FTmvMediaFrameMipInfo>& InMipInfos, 
 		const FTmvMediaDemuxerTrackInfo* InVideoTrackInfo,
 		FImgMediaFrameInfo& OutInfo)
 	{
-		OutInfo.CompressionName = InDecoderFactory.GetName();	// todo: codec: APV, or one of the exr compressions.
 		OutInfo.Dim = FIntPoint(InMipInfos[0].Width, InMipInfos[0].Height);
 		OutInfo.NumMipLevels = InMipInfos.Num();
 		OutInfo.UncompressedSize = CalculateMemorySizeInBytes(InMipInfos);
-		OutInfo.FormatName = "TMV";	// todo: Could be EXR or APV.
+		OutInfo.FormatName = InFormatName;
 		if (InVideoTrackInfo)
 		{
 			if (InVideoTrackInfo->ConstantSampleDuration > 0 && InVideoTrackInfo->Timescale > 0)
@@ -714,7 +720,7 @@ namespace UE::ImgMedia
 			Demuxer->Close();
 			return nullptr;
 		}
-		return MakeShared<FTmvContainerImgMediaReader>(InLoader, DecoderFactory.ToSharedRef(), Demuxer, VideoTrackIndex, InMediaFilePath);
+		return MakeShared<FTmvContainerImgMediaReader>(InLoader, DecoderFactory.ToSharedRef(), CodecFormat, Demuxer, VideoTrackIndex, InMediaFilePath);
 	}
 }
 
@@ -722,9 +728,10 @@ namespace UE::ImgMedia
 // FTmvImgMediaReader (abstract base)
 // -------------------------------------------------------------------------------------------------
 
-FTmvImgMediaReader::FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory)
+FTmvImgMediaReader::FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat)
 	: LoaderWeak(InLoader)
 	, DecoderFactory(InDecoderFactory)
+	, FormatName(UE::ImgMedia::GetTmvFormatName(InCodecFormat))
 {
 	using namespace UE::ImgMedia;
 	DecoderPool = MakeShared<FTmvDecoderPool>();
@@ -792,6 +799,11 @@ bool FTmvImgMediaReader::IsContainerFileExtensionSupported(const FString& InExte
 	return ITmvMediaModule::GetOrLoad().FindDemuxerFactoryForExtension(InExtension).IsValid();
 }
 
+FString FTmvImgMediaReader::GetDecoderName() const
+{
+	return DecoderFactory->GetName();
+}
+
 TSharedPtr<FImgMediaTextureSample, ESPMode::ThreadSafe> FTmvImgMediaReader::CreateSample()
 {
 	return MakeShared<FTmvImgMediaTextureSample, ESPMode::ThreadSafe>();
@@ -813,7 +825,7 @@ TSharedPtr<FTmvImgMediaReader> FTmvImgMediaReader::CreateReader(const TSharedRef
 	TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> Factory = TmvModule.GetBestDecoderFactoryForFormat(Extension, {});
 	if (Factory.IsValid())
 	{
-		return MakeShared<FTmvFileSequenceImgMediaReader>(InLoader, Factory.ToSharedRef());
+		return MakeShared<FTmvFileSequenceImgMediaReader>(InLoader, Factory.ToSharedRef(), Extension);
 	}
 	return nullptr;
 }
@@ -844,7 +856,7 @@ bool FTmvImgMediaReader::GetFrameInfo(const FString& InImagePath, FImgMediaFrame
 		}
 	}
 
-	FillFrameInfo(*DecoderFactory, MipInfos, GetVideoTrackInfo(), OutInfo);
+	FillFrameInfo(FormatName, MipInfos, GetVideoTrackInfo(), OutInfo);
 	
 	return true;
 }
@@ -988,7 +1000,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 	}
 
 	FImgMediaFrameInfo FrameInfo;
-	FillFrameInfo(*DecoderFactory, MipInfos, GetVideoTrackInfo(), FrameInfo);
+	FillFrameInfo(FormatName, MipInfos, GetVideoTrackInfo(), FrameInfo);
 	OutFrame->SetInfo(FrameInfo);
 
 	TSharedPtr<FTmvMediaTextureSampleConverter> SampleConverter = OutFrame->GetOrCreateSampleConverter<FTmvMediaTextureSampleConverter>();
@@ -1337,8 +1349,8 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FMediaTile
 // FTmvFileSequenceImgMediaReader
 // -------------------------------------------------------------------------------------------------
 
-FTmvFileSequenceImgMediaReader::FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory)
-	: FTmvImgMediaReader(InLoader, InDecoderFactory)
+FTmvFileSequenceImgMediaReader::FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat)
+	: FTmvImgMediaReader(InLoader, InDecoderFactory, InCodecFormat)
 {
 }
 
@@ -1367,10 +1379,11 @@ TUniquePtr<ITmvMediaDecoderAccessUnit> FTmvFileSequenceImgMediaReader::CreateAcc
 FTmvContainerImgMediaReader::FTmvContainerImgMediaReader(
 	const TSharedRef<FImgMediaLoader>& InLoader,
 	const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory,
+	const FString& InCodecFormat,
 	const TSharedPtr<ITmvMediaDemuxer, ESPMode::ThreadSafe>& InDemuxer,
 	int32 InTrackIndex,
 	const FString& InContainerFilePath)
-	: FTmvImgMediaReader(InLoader, InDecoderFactory)
+	: FTmvImgMediaReader(InLoader, InDecoderFactory, InCodecFormat)
 	, Demuxer(InDemuxer)
 	, DemuxerTrackIndex(InTrackIndex)
 	, ContainerFilePath(InContainerFilePath)

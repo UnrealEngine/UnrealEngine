@@ -21,6 +21,7 @@
 #include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
+#include "Templates/UnrealTemplate.h"
 #include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "STmvMediaTranscoderJobDetails"
@@ -331,6 +332,7 @@ void STmvMediaTranscoderJobDetails::RefreshEncoderOptionsCombo()
 	{
 		if (const UScriptStruct* SelectedItem = GetEncoderOptionsItem())
 		{
+			TGuardValue<bool> MirroringGuard(bIsMirroringEncoderOptions, true);
 			EncoderOptionsComboBox->SetSelectedItem(SelectedItem);
 		}
 	}
@@ -384,8 +386,9 @@ TSharedRef<SWidget> STmvMediaTranscoderJobDetails::MakeEncoderOptionsItemWidget(
 
 void STmvMediaTranscoderJobDetails::OnEncoderOptionsSelectionChanged(const UScriptStruct* InNewSelection, ESelectInfo::Type InSelectInfo)
 {
-	// Ignore if already transacting.
-	if (!InNewSelection || GIsTransacting)
+	// Ignore if already transacting, and when the combo only mirrors the selected job: its transaction, cancelled for
+	// changing nothing, would cancel the transaction that changed the job (Add Job).
+	if (!InNewSelection || GIsTransacting || bIsMirroringEncoderOptions)
 	{
 		return;
 	}

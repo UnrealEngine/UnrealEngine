@@ -949,6 +949,7 @@ public:
 		FMatrix44f ElementsMatrix;
 		FVector2f ElementsOffset;
 		EDisplayColorGamut HDRDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
+		float DisplayGamma = 2.2f;
 		ESlatePostRT UsedSlatePostBuffers = ESlatePostRT::None;
 		bool bOutputIsHDRDisplay = false;
 		bool bWireFrame = false;

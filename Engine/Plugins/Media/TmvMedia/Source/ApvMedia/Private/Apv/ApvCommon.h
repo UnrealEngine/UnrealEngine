@@ -42,3 +42,14 @@ PRAGMA_DEFAULT_VISIBILITY_END
 #ifndef OAPV_HAS_CPU_TRACE_API
 #define OAPV_HAS_CPU_TRACE_API 0
 #endif
+
+namespace UE::ApvMedia
+{
+	/**
+	 * Installs OpenAPV's process-wide callbacks: memory, logging and CPU trace.
+	 * OpenAPV applies them to every codec instance, and an allocator changed while
+	 * an encoder or decoder is alive frees that instance's memory with the wrong
+	 * allocator. Called once at module startup, before any codec instance exists.
+	 */
+	void InstallApvGlobalCallbacks();
+}

@@ -58,6 +58,13 @@ public:
 	void ProcessPendingReadbackRequests(FRHICommandListImmediate& InRHICmdList, const FTmvMediaTranscodeJobTime& InTime);
 
 	/**
+	 * Captures what the media texture currently shows as the frame at InSampleTime, for a sample the player delivered
+	 * but the media texture did not render (a sample without pixels, which leaves the previous frame in place).
+	 * Does nothing if a frame at or after InSampleTime was rendered, or if none was rendered yet.
+	 */
+	void CaptureHeldFrame_RenderThread(const FTimespan& InSampleTime, const FTimespan& InSampleDuration);
+
+	/**
 	 * Returns the last sample time that was rendered by the media texture.
 	 */
 	FTimespan GetLastRenderedSampleTime() const
@@ -82,11 +89,12 @@ public:
 	}
 
 	/**
-	 * Set the media frame rate to use to compute the frame indices.
+	 * Set the media frame rate to use to compute the frame indices, and the frame rate the frames are output at.
 	 */
-	void SetMediaFrameRate_RenderThread(const FFrameRate& InFrameRate)
+	void SetMediaFrameRate_RenderThread(const FFrameRate& InFrameRate, const FFrameRate& InOutputFrameRate)
 	{
 		MediaFrameRate_RenderThread = InFrameRate;
+		OutputFrameRate_RenderThread = InOutputFrameRate;
 	}
 
 	/**
@@ -131,6 +139,9 @@ private:
 	/** Callback for the media texture rendering delegate. */
 	void OnMediaTextureRendered_RenderThread(const FTextureResource* InMediaTextureResource, TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> InMediaTextureSample);
 
+	/** Converts and reads back the media texture's current content as the frame at InSampleTime. */
+	void CaptureMediaTexture_RenderThread(const FTextureResource* InMediaTextureResource, const FTimespan& InSampleTime, const FTimespan& InSampleDuration);
+
 	/** Process the given readback request and dispatch the mips to the next transcoding stage. */
 	void ProcessAndDispatch(TSharedPtr<UE::TmvMedia::FFrameReadbackRequest>&& InReadbackRequest);
 
@@ -152,6 +163,9 @@ private:
 	
 	/** Media Frame rate from the player. Used to compute frame index. */
 	FFrameRate MediaFrameRate_RenderThread;
+
+	/** Frame rate the frames are output at (the job's override, else the media frame rate). */
+	FFrameRate OutputFrameRate_RenderThread;
 
 	/** Keep track of the first rendered sample time to compute the frame index. */
 	FTimespan FirstRenderedSampleTime;

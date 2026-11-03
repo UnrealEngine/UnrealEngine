@@ -216,6 +216,41 @@ public:
 	 */
 	UE_API int32 GetTotalVisibleTileCount() const;
 
+	/** Which list a slot is in, as reported by CopyDebugSnapshot. */
+	enum class EDebugSlotList : uint8
+	{
+		Free,
+		/** Pinned by its owner's visible set. */
+		Visible,
+		Evictable,
+	};
+
+	struct FDebugSlot
+	{
+		int32 OwnerId = INDEX_NONE;
+		FIntPoint Tile = FIntPoint(INT32_MIN, INT32_MIN);
+		/** Next slot of the same LRU list, toward the least recently used end. INDEX_NONE at the end. */
+		int32 NextInList = INDEX_NONE;
+		EDebugSlotList List = EDebugSlotList::Free;
+	};
+
+	/** A copy of the slot bookkeeping, for debug tools. */
+	struct FDebugSnapshot
+	{
+		/** The pool's address. Only for telling pools apart; never dereference it. */
+		uint64 PoolId = 0;
+		int32 SlotBytes = 0;
+		int32 NumOwners = 0;
+		/** Most recently used slot of each LRU list, INDEX_NONE when the list is empty. */
+		int32 VisibleListHead = INDEX_NONE;
+		int32 EvictableListHead = INDEX_NONE;
+		/** In slot index order, which is byte order in the GPU buffer. */
+		TArray<FDebugSlot> Slots;
+	};
+
+	/** Copies the slot bookkeeping. Holds the lock slot allocation uses for the duration of the copy only. */
+	UE_API void CopyDebugSnapshot(FDebugSnapshot& OutSnapshot) const;
+
 private:
 	/**
 	 * Which intrusive doubly-linked list a slot is currently a member of.
@@ -371,6 +406,9 @@ public:
 	UE_API void ReleaseOwner(const TSharedPtr<FTmvSharedTilePool, ESPMode::ThreadSafe>& InPool, FTmvSharedTilePool::FOwnerHandle InOwner);
 
 	UE_API void ReleaseAll(); // for shutdown
+
+	/** FTmvSharedTilePool::CopyDebugSnapshot of every live pool. */
+	UE_API void CopyDebugSnapshots(TArray<FTmvSharedTilePool::FDebugSnapshot>& OutSnapshots);
 
 private:
 	TMap<FTmvSharedTilePool::FKey, TSharedPtr<FTmvSharedTilePool, ESPMode::ThreadSafe>> Pools;

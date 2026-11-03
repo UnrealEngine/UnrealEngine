@@ -67,6 +67,12 @@ namespace UE::TmvMedia::PathUtils
 	 * @return cleaned up path to an existing file or folder, or empty string if not supported by the media source.
 	 */
 	UE_API FString GetMediaSourceMediaFullPath(const UMediaSource* InMediaSource);
+
+	/**
+	 * Returns true if the file is one of the image formats the image media player plays as sequence frames (exr, jpg, jpeg,
+	 * png, bmp, dds). TMV frame files, which it also plays, are not included: they can only be read through a media player.
+	 */
+	UE_API bool IsImageSequenceFrameFile(const FString& InFilename);
 }
 
 #undef UE_API

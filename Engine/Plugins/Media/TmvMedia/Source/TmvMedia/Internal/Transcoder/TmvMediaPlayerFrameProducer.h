@@ -3,11 +3,13 @@
 #pragma once
 
 #include "Math/Range.h"
+#include "Misc/Optional.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
 
 #include "TmvMediaPlayerFrameProducer.generated.h"
 
 class FTmvMediaPlayerFrameProducerResource;
+namespace UE::TmvMedia::Private { class FSamplesWithoutPixelsSink; }
 class IMediaTextureSample;
 class UMediaPlayer;
 class UMediaSource;
@@ -53,6 +55,13 @@ protected:
 	 * ceiling down. See the comment on the definition.
 	 */
 	void TryApplyMemoryAwareConcurrencyLimit();
+
+	/**
+	 * When the player delivered a sample without pixels newer than the last rendered one (an image sequence's filled
+	 * gap), which the media texture does not render, captures the frame the media texture still shows, as the player
+	 * shows it. Without this, the producer would wait for that frame until it times out.
+	 */
+	void TryCaptureHeldFrame(const FTimespan& InRenderedSampleTime);
 
 	/**
 	 * Fails the job if the render thread refused a frame readback for lack of memory. Polled every
@@ -145,6 +154,9 @@ protected:
 	/** Media Frame Rate */
 	FFrameRate MediaFrameRate;
 
+	/** The job's frame rate override, which the frames are output at instead of MediaFrameRate. */
+	TOptional<FFrameRate> FrameRateOverride;
+
 	/** Playback range of the media. */
 	TRange<FTimespan> MediaPlaybackRange;
 
@@ -156,6 +168,12 @@ protected:
 	
 	/** Keep track of the previous tick's rendered sample time to detect when new frames are rendered. */
 	FTimespan PreviousRenderedSampleTime;
+
+	/** Records the delivered samples without pixels (see TryCaptureHeldFrame). */
+	TSharedPtr<UE::TmvMedia::Private::FSamplesWithoutPixelsSink, ESPMode::ThreadSafe> SamplesWithoutPixelsSink;
+
+	/** Time of the last sample without pixels a held frame was captured for. */
+	FTimespan HeldFrameSampleTime = FTimespan::MinValue();
 
 	/** Maximum number of concurrently processing frames. */
 	int32 MaxProcessingFrames = 1;
