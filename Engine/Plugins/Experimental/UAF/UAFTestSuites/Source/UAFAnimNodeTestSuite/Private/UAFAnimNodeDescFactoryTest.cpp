@@ -4,12 +4,16 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Animation/AnimSequence.h"
+#include "Animation/BlendSpace.h"
 #include "AssetRegistry/AssetData.h"
 #include "Curves/CurveFloat.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveVector.h"
 #include "Misc/ScopeExit.h"
+#include "UAF/AnimNodes/UAFBlendSpacePlayerNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "UAF/AnimNodes/UAFSequenceSamplerNode.h"
 #include "UAFAnimNodeDescFactory.h"
 #include "UAFAnimTreeValidationTestTypes.h"
 #include "UObject/Package.h"
@@ -300,6 +304,70 @@ namespace UE::UAF::AnimNode::Tests::DescFactory
 
 		TestFalse(TEXT("The registry filter refuses the asset without a filter for a loaded asset"), FUAFAnimNodeDataFactory::IsAssetAllowed(RegistryOnlyAsset, SlotWithoutModifiers));
 		TestTrue(TEXT("Without a filter for a loaded asset, a refusal gives the reason of the registry filter"), FUAFAnimNodeDataFactory::GetAssetRefusedReason(RegistryOnlyAsset, SlotWithoutModifiers).EqualTo(RegistryReason));
+		return true;
+	}
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimNodeDescFactory_KeepsTheTypeThatTakesTheAsset, "Animation.UAF.AnimNode.DescFactory.KeepsTheTypeThatTakesTheAsset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A sequence makes a Sequence Player, but a Sequence Sampler takes a sequence too. Picking a sequence for a sampler
+	// must leave it a sampler with its settings, and only change its sequence. A node that does not take the asset
+	// still becomes the type the asset makes.
+	bool FAnimNodeDescFactory_KeepsTheTypeThatTakesTheAsset::RunTest(const FString& InParameters)
+	{
+		if (!TestTrue(TEXT("The editor module registers sequences and blend spaces"),
+			FUAFAnimNodeDataFactory::IsAssetRegistered(UAnimSequence::StaticClass()) && FUAFAnimNodeDataFactory::IsAssetRegistered(UBlendSpace::StaticClass())))
+		{
+			return false;
+		}
+
+		TestTrue(TEXT("A sequence makes a Sequence Player"),
+			FUAFAnimNodeDataFactory::GetRegisteredDescType(UAnimSequence::StaticClass()) == FUAFSequencePlayerNodeDesc::StaticStruct());
+		TestTrue(TEXT("A Sequence Sampler is not a type that a sequence makes"),
+			!FUAFSequenceSamplerNodeDesc::StaticStruct()->IsChildOf(FUAFAnimNodeDataFactory::GetRegisteredDescType(UAnimSequence::StaticClass())));
+		TestNull(TEXT("An unregistered class makes no type"), FUAFAnimNodeDataFactory::GetRegisteredDescType(UCurveFloat::StaticClass()));
+		TestNull(TEXT("No class makes no type"), FUAFAnimNodeDataFactory::GetRegisteredDescType(nullptr));
+
+		UAnimSequence* FirstSequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None, RF_Transient);
+		UAnimSequence* SecondSequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None, RF_Transient);
+		UBlendSpace* BlendSpace = NewObject<UBlendSpace>(GetTransientPackage(), NAME_None, RF_Transient);
+
+		FUAFSequenceSamplerNodeDesc Sampler;
+		Sampler.Sequence.SetConstantValue(FirstSequence);
+		Sampler.SampleMode = EUAFSequenceSampleMode::Keyframe;
+		Sampler.KeyframeIndex = 12;
+		const TInstancedStruct<FUAFAnimNodeDesc> SamplerDesc = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequenceSamplerNodeDesc>(Sampler);
+
+		const auto TestKeptSampler = [this, SecondSequence](const TCHAR* What, const TInstancedStruct<FUAFAnimNodeDesc>& Result)
+		{
+			// An explicit null check rather than TestTrue, which static analysis cannot see through
+			const FUAFSequenceSamplerNodeDesc* Kept = Result.GetPtr<FUAFSequenceSamplerNodeDesc>();
+			if (Kept == nullptr || Result.GetScriptStruct() != FUAFSequenceSamplerNodeDesc::StaticStruct())
+			{
+				AddError(FString::Printf(TEXT("%ls: the node stays a Sequence Sampler"), What));
+				return;
+			}
+			TestTrue(*FString::Printf(TEXT("%ls: the sampler takes the new sequence"), What), Kept->Sequence.GetConstantValue() == SecondSequence);
+			TestTrue(*FString::Printf(TEXT("%ls: the sampler keeps its settings"), What),
+				Kept->SampleMode == EUAFSequenceSampleMode::Keyframe && Kept->KeyframeIndex.GetValue(nullptr) == 12);
+		};
+
+		TestKeptSampler(TEXT("A slot that allows modifiers"), FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(SecondSequence, SamplerDesc, /*bAllowModifiers*/ true));
+		TestKeptSampler(TEXT("A slot that allows no modifiers"), FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(SecondSequence, SamplerDesc, /*bAllowModifiers*/ false));
+		TestKeptSampler(TEXT("The settings variant"), FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings(SecondSequence, SamplerDesc));
+
+		const TInstancedStruct<FUAFAnimNodeDesc> FromBlendSpace = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings(BlendSpace, SamplerDesc);
+		TestTrue(TEXT("A sampler given an asset it does not take becomes the type the asset makes"),
+			FromBlendSpace.GetScriptStruct() == FUAFBlendSpacePlayerNodeDesc::StaticStruct());
+
+		FUAFSequencePlayerNodeDesc Player;
+		Player.Sequence = FirstSequence;
+		const TInstancedStruct<FUAFAnimNodeDesc> FromPlayer = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings(SecondSequence,
+			TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(Player));
+		const FUAFSequencePlayerNodeDesc* NewPlayer = FromPlayer.GetPtr<FUAFSequencePlayerNodeDesc>();
+		TestTrue(TEXT("A player given a sequence stays a player with the new sequence"), NewPlayer != nullptr && NewPlayer->Sequence == SecondSequence);
+
+		const TInstancedStruct<FUAFAnimNodeDesc> NoDesc;
+		TestTrue(TEXT("An empty slot given a sequence gets a Sequence Player"),
+			FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings(SecondSequence, NoDesc).GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
 		return true;
 	}
 }

@@ -45,7 +45,10 @@ public:
 	static UAFANIMNODEEDITOR_API TInstancedStruct<FUAFAnimNodeDesc> CreateUAFAnimNodeDescFromObjectWithSettings(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc);
 
 	// CreateUAFAnimNodeDescFromObjectWithSettings for a slot that may allow no modifier. Returns an invalid struct
-	// when the Asset does not suit the slot
+	// when the Asset does not suit the slot.
+	// When CurrentDesc takes the Asset in its own asset property (IUAFAnimNodeDescHasAsset), it keeps its type and
+	// only its asset changes, even where the Asset's registration makes another type. A Sequence Sampler given a
+	// sequence stays a Sequence Sampler rather than becoming the Sequence Player that sequences make.
 	static UAFANIMNODEEDITOR_API TInstancedStruct<FUAFAnimNodeDesc> CreateUAFAnimNodeDescFromObjectForSlot(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc, bool bAllowModifiers);
 
 	template<typename TAnimNodeDataType, typename TObjectType>
@@ -117,6 +120,12 @@ public:
 
 	// Checks if an asset type is registered with the factory
 	static UAFANIMNODEEDITOR_API bool IsAssetRegistered(const UClass* AssetClass);
+
+	// The descriptor type that an asset of AssetClass makes, or null when the class is not registered. For a class
+	// registered with RegisterAssetWithChosenDesc, this is the declared base of the types it can make.
+	// A node type that takes an asset but derives from none of these is one that no asset makes, so a selector has to
+	// offer it some other way.
+	static UAFANIMNODEEDITOR_API const UScriptStruct* GetRegisteredDescType(const UClass* AssetClass);
 
 	/**
 	 * Whether a picker may offer AssetData for the slot that Context describes.

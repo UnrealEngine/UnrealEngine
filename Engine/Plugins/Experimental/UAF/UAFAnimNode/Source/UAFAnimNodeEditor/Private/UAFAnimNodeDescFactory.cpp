@@ -3,10 +3,12 @@
 #include "UAFAnimNodeDescFactory.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "Templates/SubclassOf.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -14,6 +16,53 @@
 
 namespace UE::UAF
 {
+namespace Private
+{
+	// Gives Desc the Asset, when the node type holds its asset in a property that accepts it. False when Desc takes no
+	// asset, or holds its asset in a property that does not accept this one or does not say what class it accepts.
+	static bool TrySetDescAsset(TInstancedStruct<FUAFAnimNodeDesc>& Desc, UObject* Asset)
+	{
+		FUAFAnimNodeDesc* DescPtr = Desc.GetMutablePtr();
+		const IUAFAnimNodeDescHasAsset* HasAsset = DescPtr != nullptr ? Cast<IUAFAnimNodeDescHasAsset>(DescPtr) : nullptr;
+		if (HasAsset == nullptr || Asset == nullptr)
+		{
+			return false;
+		}
+
+		const FProperty* AssetProperty = FindFProperty<FProperty>(Desc.GetScriptStruct(), HasAsset->GetAssetPropertyName());
+		uint8* DescMemory = Desc.GetMutableMemory();
+
+		if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(AssetProperty))
+		{
+			if (!Asset->IsA(ObjectProperty->PropertyClass))
+			{
+				return false;
+			}
+
+			ObjectProperty->SetObjectPropertyValue_InContainer(DescMemory, Asset);
+			return true;
+		}
+
+		if (const FStructProperty* StructProperty = CastField<const FStructProperty>(AssetProperty);
+			StructProperty != nullptr && StructProperty->Struct == FBindableObject::StaticStruct())
+		{
+			// A bindable without a class filter takes any object, which says nothing about whether the node is meant
+			// for this asset
+			FBindableObject* BindableObject = StructProperty->ContainerPtrToValuePtr<FBindableObject>(DescMemory);
+			const UClass* ObjectClass = BindableObject->GetObjectClass();
+			if (ObjectClass == nullptr || !Asset->IsA(ObjectClass))
+			{
+				return false;
+			}
+
+			BindableObject->SetConstantValue(Asset);
+			return true;
+		}
+
+		return false;
+	}
+}
+
 TMap<FTopLevelAssetPath, FUAFAnimNodeDataFactory::FInitializerInfo> FUAFAnimNodeDataFactory::AssetInitializers;
 TArray<FTopLevelAssetPath> FUAFAnimNodeDataFactory::AllSupportedObjectClassPaths;
 
@@ -237,6 +286,21 @@ TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDataFactory::CreateUAFAnimNodeDes
 
 	const UScriptStruct* NewStruct = FromAsset.GetScriptStruct();
 
+	// The asset makes another type than the current one, but the current one takes the asset too, as a sequence
+	// makes a Sequence Player and a Sequence Sampler takes a sequence. The author chose the current type, so it keeps
+	// its type and settings and only its asset changes. Only when the asset made a node: a slot that refuses the asset
+	// still refuses it.
+	if (NewStruct != nullptr && CurrentDesc.IsValid() && CurrentDesc.GetScriptStruct() != NewStruct
+		&& IsDescTypeAllowed(CurrentDesc.GetScriptStruct(), Context))
+	{
+		TInstancedStruct<FUAFAnimNodeDesc> KeptDesc = CurrentDesc;
+		if (Private::TrySetDescAsset(KeptDesc, Asset))
+		{
+			KeptDesc.GetMutable().PostAssetReplaced();
+			return KeptDesc;
+		}
+	}
+
 	// If the asset produces a different type (or there's no prior value), there's nothing to retain
 	if (NewStruct == nullptr || !CurrentDesc.IsValid() || CurrentDesc.GetScriptStruct() != NewStruct)
 	{
@@ -281,6 +345,17 @@ void FUAFAnimNodeDataFactory::UnregisterAsset(const FTopLevelAssetPath& InObject
 UAFANIMNODEEDITOR_API bool FUAFAnimNodeDataFactory::IsAssetRegistered(const UClass* AssetClass)
 {
 	return FindAssetInitializer(AssetClass) != nullptr;
+}
+
+const UScriptStruct* FUAFAnimNodeDataFactory::GetRegisteredDescType(const UClass* AssetClass)
+{
+	if (AssetClass == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FInitializerInfo* InitializerInfo = FindAssetInitializer(AssetClass);
+	return InitializerInfo != nullptr ? InitializerInfo->AnimNodeDataType.Get() : nullptr;
 }
 
 TArray<UClass*> FUAFAnimNodeDataFactory::GetRegisteredObjectClasses()

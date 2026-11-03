@@ -144,6 +144,26 @@ namespace UE::UAF::AnimNodeEditor
 			return RegisteredClasses.Num() == 1 ? RegisteredClasses[0] : nullptr;
 		}
 
+		// Whether picking an asset can make this node type, so the asset picker offers it. A Sequence Sampler takes a
+		// sequence, but a sequence makes a Sequence Player, so the sampler is offered with the node types that take no
+		// asset. A type whose asset class can't be read off it is left to the asset picker.
+		static bool IsMadeFromAsset(const UScriptStruct* StructType)
+		{
+			if (!IsAssetBackedNodeType(StructType))
+			{
+				return false;
+			}
+
+			const UClass* AssetClass = GetNodeTypeAssetClass(StructType);
+			if (AssetClass == nullptr)
+			{
+				return true;
+			}
+
+			const UScriptStruct* MadeType = FUAFAnimNodeDataFactory::GetRegisteredDescType(AssetClass);
+			return MadeType != nullptr && StructType->IsChildOf(MadeType);
+		}
+
 		// A quick-filter button shown above the asset picker
 		struct FAssetFilterButtonInfo
 		{
@@ -746,14 +766,14 @@ namespace UE::UAF::AnimNodeEditor
 		const bool bCloseAfterSelection = true;
 		FMenuBuilder MenuBuilder(bCloseAfterSelection, /*CommandList*/ nullptr);
 
-		// Node types that aren't backed by an asset are chosen from a submenu, keeping them out of the asset list below.
+		// Node types that picking an asset doesn't make are chosen from a submenu, keeping them out of the asset list below.
 		if (bShowOtherNodesMenu && OnSetStructDelegate.IsBound())
 		{
 			MenuBuilder.BeginSection(NAME_None, LOCTEXT("AnimNodesSection", "Anim Nodes"));
 			{
 				MenuBuilder.AddSubMenu(
 					LOCTEXT("OtherNodes", "Other Nodes"),
-					LOCTEXT("OtherNodesTooltip", "Select a node type that is not backed by an asset"),
+					LOCTEXT("OtherNodesTooltip", "Select a node type that picking an asset does not make"),
 					FNewMenuDelegate::CreateSP(this, &SUAFAnimNodeDescSelector::BuildOtherNodesSubMenu));
 			}
 			MenuBuilder.EndSection();
@@ -805,9 +825,9 @@ namespace UE::UAF::AnimNodeEditor
 
 		for (const UScriptStruct* StructType : NodeTypes)
 		{
-			if (StructType == nullptr || Private::IsAssetBackedNodeType(StructType))
+			if (StructType == nullptr || Private::IsMadeFromAsset(StructType))
 			{
-				continue; // asset-backed types are selected via the asset picker
+				continue; // selected via the asset picker
 			}
 
 			if (StructType->HasMetaData(TEXT("Hidden")))
