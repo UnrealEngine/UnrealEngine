@@ -18,6 +18,7 @@
 #include "Debugging/SlateCrashReporterHandler.h"
 #include "Debugging/WidgetList.h"
 #include "Widgets/SWindow.h"
+#include "SlateCoreDelegatesPrivate.h"
 #include "Trace/SlateTrace.h"
 #include "Types/SlateAttributeMetaData.h"
 #include "Types/SlateActiveTimersMetaData.h"
@@ -229,6 +230,7 @@ SWidget::SWidget()
 	, bHasActiveTimers(false)
 	, bDesiredSizeSet(false)
 	, bPrepassLayoutScaleMultiplierSet(false)
+	, bHasEverPainted(false)
 	, bIsProjectContent(false)
 	, bIsProjectContentParent(false)
 	, bHasCustomPrepass(false)
@@ -1363,6 +1365,7 @@ void SWidget::Invalidate(EInvalidateWidgetReason InvalidateReason)
 #if WITH_SLATE_DEBUGGING
 		FSlateDebugging::BroadcastWidgetInvalidate(this, nullptr, InvalidateReason);
 #endif
+		UE::SlateCore::Private::BroadcastWidgetInvalidated({ this, nullptr, InvalidateReason });
 		UE_TRACE_SLATE_WIDGET_INVALIDATED(this, nullptr, InvalidateReason);
 	}
 }
@@ -1547,6 +1550,11 @@ int32 SWidget::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, 
 	PersistentState.WidgetStyle = InWidgetStyle;
 	PersistentState.CullingBounds = MyCullingRect;
 	PersistentState.InitialPixelSnappingMethod = OutDrawElements.GetPixelSnappingMethod();
+	// Written once, sparing later paints a store into the bitfield byte other flags share.
+	if (!bHasEverPainted)
+	{
+		MutableThis->bHasEverPainted = true;
+	}
 
 	const int32 IncomingUserIndex = Args.GetHittestGrid().GetUserIndex();
 	ensure(IncomingUserIndex <= std::numeric_limits<int8>::max()); // shorten to save memory
@@ -1596,6 +1604,7 @@ int32 SWidget::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, 
 #if WITH_SLATE_DEBUGGING
 	FSlateDebugging::BeginWidgetPaint.Broadcast(this, UpdatedArgs, AllottedGeometry, CullingBounds, OutDrawElements, LayerId);
 #endif
+	UE::SlateCore::Private::BroadcastBeginWidgetPaint({ *this, AllottedGeometry });
 
 	// Establish the flow direction if we're changing from inherit.
 	// FOR RB mode, this should first set GSlateFlowDirection to the incoming state that was cached for the widget, then paint

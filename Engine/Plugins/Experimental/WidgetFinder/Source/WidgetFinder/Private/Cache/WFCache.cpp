@@ -2,6 +2,7 @@
 
 #include "Cache/WFCache.h"
 #include "Cache/WFIdentity.h"
+#include "CoreGlobals.h"
 #include "Debugging/SlateDebugging.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
@@ -11,6 +12,7 @@
 #include "Layout/Geometry.h"
 #include "Math/UnrealMathUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "SlateCoreDelegates.h"
 #include "Traits/WFTraitRegistry.h"
 #include "Types/ISlateMetaData.h"
 #include "Types/NavigationMetaData.h"
@@ -69,7 +71,7 @@ namespace UE::WidgetFinder::Private
 		 */
 		static bool HasBeenArranged(const SWidget& Widget)
 		{
-			return Widget.Debug_GetLastPaintFrame() != 0;
+			return Widget.HasEverPainted();
 		}
 
 		static FString GetReflectionName(const SWidget& Widget)
@@ -131,11 +133,12 @@ namespace UE::WidgetFinder::Private
 		}
 		bStarted = true;
 
-#if WITH_SLATE_DEBUGGING
-		InvalidateHandle = FSlateDebugging::WidgetInvalidateEvent.AddRaw(this, &FCache::HandleWidgetInvalidated);
-		PaintHandle = FSlateDebugging::BeginWidgetPaint.AddRaw(this, &FCache::HandleBeginWidgetPaint);
-		FocusHandle = FSlateDebugging::FocusEvent.AddRaw(this, &FCache::HandleFocusChanged);
-#endif
+		InvalidateHandle = FSlateCoreDelegates::OnWidgetInvalidated().AddRaw(this, &FCache::HandleWidgetInvalidated);
+		PaintHandle = FSlateCoreDelegates::OnBeginWidgetPaint().AddRaw(this, &FCache::HandleBeginWidgetPaint);
+		if (FSlateApplication::IsInitialized())
+		{
+			FocusHandle = FSlateApplication::Get().OnFocusChanging().AddRaw(this, &FCache::HandleFocusChanging);
+		}
 
 		LastFlushSeconds = 0.0;
 		bDrainingBacklog = false;
@@ -151,23 +154,25 @@ namespace UE::WidgetFinder::Private
 		}
 		bStarted = false;
 
-#if WITH_SLATE_DEBUGGING
 		if (InvalidateHandle.IsValid())
 		{
-			FSlateDebugging::WidgetInvalidateEvent.Remove(InvalidateHandle);
+			FSlateCoreDelegates::OnWidgetInvalidated().Remove(InvalidateHandle);
 			InvalidateHandle.Reset();
 		}
 		if (PaintHandle.IsValid())
 		{
-			FSlateDebugging::BeginWidgetPaint.Remove(PaintHandle);
+			FSlateCoreDelegates::OnBeginWidgetPaint().Remove(PaintHandle);
 			PaintHandle.Reset();
 		}
 		if (FocusHandle.IsValid())
 		{
-			FSlateDebugging::FocusEvent.Remove(FocusHandle);
+			// The delegate dies with the application, so there is nothing to remove from after its shutdown.
+			if (FSlateApplication::IsInitialized())
+			{
+				FSlateApplication::Get().OnFocusChanging().Remove(FocusHandle);
+			}
 			FocusHandle.Reset();
 		}
-#endif
 
 		PendingDirty.Reset();
 		KnownIds.Reset();
@@ -991,21 +996,25 @@ namespace UE::WidgetFinder::Private
 		return nullptr;
 	}
 
-#if WITH_SLATE_DEBUGGING
-	void FCache::HandleWidgetInvalidated(const FSlateDebuggingInvalidateArgs& Args)
+	void FCache::HandleWidgetInvalidated(const FSlateWidgetInvalidatedArgs& Args)
 	{
+		// The MoviePlayer loading screen paints and invalidates on its own thread, and the cache is game thread only.
+		if (!IsInGameThread())
+		{
+			return;
+		}
+
 		// Any invalidation may have moved this widget's metadata or geometry.
-		EnqueueDirty(Args.WidgetInvalidated);
+		EnqueueDirty(Args.Widget);
 
 		// A child-order change may mean a child was *reparented* in, docking a tab into a tab well say. Such
 		// a child keeps its pointer, so paint will not rediscover it and it does not self-invalidate, leaving
 		// its selector and ParentId stale until a manual refresh. Enqueueing the children re-extracts the
 		// arrival under its new parent, and ProcessDirty cascades the subtree on the resulting id change. The
 		// flush throttle and PendingDirty dedup keep it cheap.
-		if (Args.WidgetInvalidated
-			&& EnumHasAnyFlags(Args.InvalidateWidgetReason, EInvalidateWidgetReason::ChildOrder))
+		if (Args.Widget && EnumHasAnyFlags(Args.WidgetReason, EInvalidateWidgetReason::ChildOrder))
 		{
-			if (FChildren* Children = const_cast<SWidget*>(Args.WidgetInvalidated)->Debug_GetChildrenForReflector())
+			if (FChildren* Children = const_cast<SWidget*>(Args.Widget)->Debug_GetChildrenForReflector())
 			{
 				const int32 Num = Children->Num();
 				for (int32 Index = 0; Index < Num; ++Index)
@@ -1016,30 +1025,34 @@ namespace UE::WidgetFinder::Private
 		}
 	}
 
-	void FCache::HandleBeginWidgetPaint(
-		const SWidget* Widget,
-		const FPaintArgs& /*Args*/,
-		const FGeometry& /*AllottedGeometry*/,
-		const FSlateRect& /*MyCullingRect*/,
-		const FSlateWindowElementList& /*OutDrawElements*/,
-		int32 /*LayerId*/)
+	void FCache::HandleBeginWidgetPaint(const FSlateBeginWidgetPaintArgs& Args)
 	{
+		// Same as HandleWidgetInvalidated, loading screen paints run off the game thread.
+		if (!IsInGameThread())
+		{
+			return;
+		}
+
 		// Paint fires for every visible widget every frame, so only newly seen ones are enqueued: enough to
 		// discover what appeared since the last prime, without re-extracting the visible tree each frame.
 		// Invalidation aside, this is the only discovery most widgets get, so a widget wrongly read as known
 		// here never reaches the store at all. Hence FindKnown, never a bare Contains.
-		if (Widget && FindKnown(Widget) == nullptr)
+		if (FindKnown(&Args.Widget) == nullptr)
 		{
-			EnqueueDirty(Widget);
+			EnqueueDirty(&Args.Widget);
 		}
 	}
 
-	void FCache::HandleFocusChanged(const FSlateDebuggingFocusEventArgs& Args)
+	void FCache::HandleFocusChanging(
+		const FFocusEvent& /*FocusEvent*/,
+		const FWeakWidgetPath& /*OldFocusedWidgetPath*/,
+		const TSharedPtr<SWidget>& OldFocusedWidget,
+		const FWidgetPath& /*NewFocusedWidgetPath*/,
+		const TSharedPtr<SWidget>& NewFocusedWidget)
 	{
 		// Both endpoints, so the old widget drops `focused` and the new gains it. Either may be null, focus
 		// arriving from or leaving to nothing, which EnqueueDirty tolerates.
-		EnqueueDirty(Args.OldFocusedWidget.Get());
-		EnqueueDirty(Args.NewFocusedWidget.Get());
+		EnqueueDirty(OldFocusedWidget.Get());
+		EnqueueDirty(NewFocusedWidget.Get());
 	}
-#endif
 }
