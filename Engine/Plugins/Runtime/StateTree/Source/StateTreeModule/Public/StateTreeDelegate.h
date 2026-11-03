@@ -92,7 +92,7 @@ namespace UE::StateTree
  * Task completion event condition.
  * Used to control when a task completion dispatcher is broadcast.
  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ETaskCompletionCondition : uint8
 {
 	Succeeds,    // Broadcast only when task Succeeded

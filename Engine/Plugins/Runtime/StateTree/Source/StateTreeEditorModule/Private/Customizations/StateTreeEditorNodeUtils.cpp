@@ -33,13 +33,27 @@ EStateTreeConditionEvaluationMode GetConditionEvaluationMode(const TSharedPtr<IP
 {
 	if (const FStateTreeEditorNode* Node = GetCommonNode(StructProperty))
 	{
-		if (const FStateTreeConditionBase* ConditionBase = Node->GetNode().GetPtr<FStateTreeConditionBase>())
-		{
-			return ConditionBase->EvaluationMode;
-		}
+		return GetConditionEvaluationMode(*Node);
 	}
 	// Evaluate as default value
 	return EStateTreeConditionEvaluationMode::Evaluated;
+}
+
+EStateTreeConditionEvaluationMode GetConditionEvaluationMode(const FStateTreeEditorNode& EditorNode)
+{
+	if (const FStateTreeConditionBase* ConditionBase = EditorNode.GetNode().GetPtr<FStateTreeConditionBase>())
+	{
+		return ConditionBase->EvaluationMode;
+	}
+	return EStateTreeConditionEvaluationMode::Evaluated;
+}
+
+void SetConditionEvaluationMode(FStateTreeEditorNode& EditorNode, const EStateTreeConditionEvaluationMode EvaluationMode)
+{
+	if (FStateTreeConditionBase* ConditionBase = EditorNode.GetNode().GetPtr<FStateTreeConditionBase>())
+	{
+		ConditionBase->EvaluationMode = EvaluationMode;
+	}
 }
 
 bool IsTaskDisabled(const TSharedPtr<IPropertyHandle>& StructProperty)
@@ -59,6 +73,14 @@ bool IsTaskEnabled(const FStateTreeEditorNode& EditorNode)
 		return TaskBase->bTaskEnabled;
 	}
 	return false;
+}
+
+void SetTaskEnabled(FStateTreeEditorNode& EditorNode, const bool bEnabled)
+{
+	if (FStateTreeTaskBase* TaskBase = EditorNode.GetNode().GetPtr<FStateTreeTaskBase>())
+	{
+		TaskBase->bTaskEnabled = bEnabled;
+	}
 }
 
 bool IsTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
@@ -107,6 +129,11 @@ bool CanEditTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
 		return TaskBase->bCanEditConsideredForCompletion;
 	}
 	return false;
+}
+
+bool CanSetTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
+{
+	return IsTaskEnabled(EditorNode) && CanEditTaskConsideredForCompletion(EditorNode);
 }
 
 void ModifyNodeInTransaction(const FText& Description, const TSharedPtr<IPropertyHandle>& StructProperty, TFunctionRef<void(const TSharedPtr<IPropertyHandle>&)> Func)

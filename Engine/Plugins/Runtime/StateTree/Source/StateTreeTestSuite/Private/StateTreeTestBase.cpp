@@ -3,8 +3,8 @@
 #include "StateTreeTestBase.h"
 #include "StateTreeTest.h"
 #include "StateTreeEditorData.h"
-#include "Engine/World.h"
 #include "GameplayTagsManager.h"
+#include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "AITestSuite_StateTreeTest"
 
@@ -13,7 +13,8 @@ namespace UE::StateTree::Tests
 
 UStateTree& FStateTreeTestBase::NewStateTree() const
 {
-	UStateTree* StateTree = NewObject<UStateTree>(&GetWorld());
+	// Not in the test world: in the editor that is the open level, which edits to the tree would mark as modified.
+	UStateTree* StateTree = NewObject<UStateTree>(GetTransientPackage());
 	check(StateTree);
 	UStateTreeEditorData* EditorData = NewObject<UStateTreeEditorData>(StateTree);
 	check(EditorData);

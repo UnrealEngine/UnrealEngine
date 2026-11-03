@@ -154,7 +154,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition", meta=(DisplayName="Transition To"))
 	FStateTreeStateLink State;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Transition")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition")
 	FGuid ID;
 
 	/** Listener to the selected delegate dispatcher. */
@@ -261,11 +261,14 @@ public:
 	UE_API void UpdateParametersFromLinkedSubtree();
 	UE_API void OnTreeCompiled(const UStateTree& StateTree);
 
+	/** @return The top state of this state's subtree: this state, if it has no parent. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable))
 	UE_API const UStateTreeState* GetRootState() const;
 	UE_API UStateTreeState* GetNextSiblingState() const;
 	UE_API UStateTreeState* GetNextSelectableSiblingState() const;
 
-	/** @return the path of the state as string. */
+	/** @return The names of the states from the root state down to this one, separated by '/', e.g. "Root/Combat/Attack". For display: names are not escaped and need not be unique. */
+	UFUNCTION(Category = "StateTree", meta = (PythonCallable))
 	UE_API FString GetPath() const;
 	
 	/** @return true if the property of specified ID is overridden. */
@@ -296,13 +299,14 @@ public:
 
 	/**
 	 * Moves an existing child state to a specific location in the children list.
+	 * @return true if moved; false when the child is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Child State", ScriptName = "MoveChildState"))
 	UE_API bool K2_MoveChildState(UStateTreeState* ChildState, int32 Index);
 
 	/**
-	 * Removes a child state.
+	 * Removes a child state. The removed state no longer has a parent.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Remove Child State", ScriptName = "RemoveChildState"))
@@ -336,6 +340,7 @@ public:
 
 	/**
 	 * Moves an existing enter condition to a specific location in the enter condition list.
+	 * @return true if moved; false when the enter condition is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Enter Condition", ScriptName = "MoveEnterCondition"))
@@ -376,6 +381,7 @@ public:
 
 	/**
 	 * Moves an existing consideration to a specific location in the consideration list.
+	 * @return true if moved; false when the consideration is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Consideration", ScriptName = "MoveConsideration"))
@@ -416,6 +422,7 @@ public:
 
 	/**
 	 * Moves an existing task to a specific location in the task list.
+	 * @return true if moved; false when the task is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Task", ScriptName = "MoveTask"))
@@ -588,11 +595,11 @@ public:
 	TArray<FStateTreeEditorNode> Tasks;
 
 	/** Expression used to calculate a selection utility score for state weighing. */
-	UPROPERTY(EditDefaultsOnly, Category = "Utility", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConsiderationBase", BaseClass = "/Script/StateTreeModule.StateTreeConsiderationBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Utility", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConsiderationBase", BaseClass = "/Script/StateTreeModule.StateTreeConsiderationBlueprintBase"))
 	TArray<FStateTreeEditorNode> Considerations;
 
 	// Single item used when schema calls for single task per state.
-	UPROPERTY(EditDefaultsOnly, Category = "Task", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Task", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
 	FStateTreeEditorNode SingleTask;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transitions")
@@ -601,7 +608,7 @@ public:
 	UPROPERTY(Instanced, BlueprintReadOnly, Category = "State")
 	TArray<TObjectPtr<UStateTreeState>> Children;
 
-	UPROPERTY(EditDefaultsOnly, Category = "State", meta = (IgnoreForMemberInitializationTest))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State", meta = (IgnoreForMemberInitializationTest))
 	FGuid ID;
 
 	UPROPERTY(meta = (ExcludeFromHash))
@@ -610,7 +617,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "State")
 	bool bEnabled = true;
 
-	UPROPERTY(meta = (ExcludeFromHash))
+	/** The state this state is a child of. None for a subtree's root state. */
+	UPROPERTY(meta = (ExcludeFromHash, PythonReadOnly))
 	TObjectPtr<UStateTreeState> Parent = nullptr;
 
 private:

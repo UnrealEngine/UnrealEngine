@@ -8,7 +8,7 @@
  * Descriptor for a struct or class that can be a binding source or target.
  * Each struct has unique identifier, which is used to distinguish them, and name that is mostly for debugging and UI.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPropertyBindingBindableStructDescriptor
 {
 	GENERATED_BODY()
@@ -44,11 +44,11 @@ struct FPropertyBindingBindableStructDescriptor
 	PROPERTYBINDINGUTILS_API virtual FString ToString() const;
 	
 	/** The type of the struct or class. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
 	TObjectPtr<const UStruct> Struct = nullptr;
 
 	/** Display name of the struct (used for debugging, logging, cosmetic), different from Struct->GetName(). */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
 	FName Name;
 
 #if WITH_EDITORONLY_DATA
