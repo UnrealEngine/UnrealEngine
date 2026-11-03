@@ -8,6 +8,7 @@
 #include "Serialization/Formatters/JsonArchiveOutputFormatter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Serialization/StructuredArchiveAdapters.h"
 #include "TestHelpers.h"
 #include "UObject/Class.h"
 #include "UObject/GCObject.h"
@@ -74,6 +75,7 @@ public:
 	{
 	}
 
+	DECLARE_FARCHIVE_SERIALIZER(USerializationTestUObject, NO_API)
 	virtual void Serialize(FStructuredArchive::FRecord Record) override
 	{
 		UObject::Serialize(Record);
@@ -85,6 +87,8 @@ public:
 
 	Verse::VRestValue RestValue{Verse::VRestValue::UnreachableIfClosed, 0};
 };
+
+IMPLEMENT_FARCHIVE_SERIALIZER(USerializationTestUObject)
 
 IMPLEMENT_INTRINSIC_CLASS(USerializationTestUObject, NO_API, UObject, COREUOBJECT_API, TEXT("/Script/CoreUObject"),
 	{
