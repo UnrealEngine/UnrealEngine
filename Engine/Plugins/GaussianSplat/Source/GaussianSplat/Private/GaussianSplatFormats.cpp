@@ -2,6 +2,7 @@
 
 #include "GaussianSplatFormats.h"
 #include "GaussianSplatCluster.h"
+#include "GaussianSplatCustomVersion.h"
 #include "GaussianSplatShared.h"
 
 #include "Serialization/MemoryReader.h"
@@ -9,17 +10,28 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GaussianSplatFormats)
 
-void FGaussianSplatFormat::Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension)
+void FGaussianSplatFormat::Serialize(FArchive& Ar, int32 InNumSplats, int32 InSHDegree)
 {
 	// Editor data serialization
 	if (!Ar.IsFilterEditorOnly())
 	{
 		NumSplats = InNumSplats;
+		SHDegree = InSHDegree;
 		return;
 	}
 
 	// Runtime data serialization
 	Ar << NumSplats;
+
+	// Older runtime data does not support SH degree truncation
+	if (Ar.CustomVer(FGaussianSplatCustomVersion::GUID) >= FGaussianSplatCustomVersion::RuntimeSHDegree)
+	{
+		Ar << SHDegree;
+	}
+	else
+	{
+		SHDegree = InSHDegree;
+	}
 
 	int32 NumClusters = Clusters.Num();
 	Ar << NumClusters;
@@ -40,31 +52,75 @@ uint64 FGaussianSplatFormat::CalculateMemoryUsage() const
 	return Clusters.GetAllocatedSize();
 }
 
-void FGaussianSplatFormat::TruncateSplats(int32 Count, int32 SHDimension)
+void FGaussianSplatFormat::TruncateSplats(int32 Count)
 {
 	NumSplats = FMath::Max(NumSplats - FMath::Max(Count, 0), 0);
 }
 
-void FGaussianSplatFormatFloat::TruncateSplats(int32 Count, int32 SHDimension)
+void FGaussianSplatFormatFloat::TruncateSplats(int32 Count)
 {
 	const int32 SplatCount = FMath::Clamp(Count, 0, BaseData.Num());
 	if (SplatCount > 0)
 	{
+		const int32 SHDimension = GaussianSplatCommon::GetSHDimension(SHDegree);
 		BaseData.RemoveAt(0, SplatCount, EAllowShrinking::No);
 		SHData.RemoveAt(0, FMath::Min(SplatCount * SHDimension, SHData.Num()), EAllowShrinking::No);
 	}
-	Super::TruncateSplats(SplatCount, SHDimension);
+	Super::TruncateSplats(SplatCount);
 }
 
-void FGaussianSplatFormatQuantized::TruncateSplats(int32 Count, int32 SHDimension)
+void FGaussianSplatFormatQuantized::TruncateSplats(int32 Count)
 {
-	const int32 ElementsPerSplat = int32(CalculateDataElements(1, SHDimension));
+	const int32 ElementsPerSplat = int32(CalculateDataElements(1, GaussianSplatCommon::GetSHDimension(SHDegree)));
 	const int32 SplatCount = ElementsPerSplat > 0 ? FMath::Clamp(Count, 0, Data.Num() / ElementsPerSplat) : 0;
 	if (SplatCount > 0)
 	{
 		Data.RemoveAt(0, SplatCount * ElementsPerSplat, EAllowShrinking::No);
 	}
-	Super::TruncateSplats(SplatCount, SHDimension);
+	Super::TruncateSplats(SplatCount);
+}
+
+void FGaussianSplatFormat::TruncateSH(int32 InSHDegree)
+{
+	SHDegree = FMath::Clamp(InSHDegree, 0, SHDegree);
+}
+
+void FGaussianSplatFormatFloat::TruncateSH(int32 InSHDegree)
+{
+	if (InSHDegree < SHDegree)
+	{
+		const int32 OldSHDegree = GaussianSplatCommon::GetSHDimension(SHDegree);
+		const int32 NewSHDegree = GaussianSplatCommon::GetSHDimension(InSHDegree);
+		const int32 SplatCount = SHData.Num() / OldSHDegree;
+		for (int32 iSplat = 0; iSplat < SplatCount; ++iSplat)
+		{
+			for (int32 iCoef = 0; iCoef < NewSHDegree; ++iCoef)
+			{
+				SHData[iSplat * NewSHDegree + iCoef] = SHData[iSplat * OldSHDegree + iCoef];
+			}
+		}
+		SHData.SetNum(SplatCount * NewSHDegree, EAllowShrinking::No);
+	}
+	Super::TruncateSH(InSHDegree);
+}
+
+void FGaussianSplatFormatQuantized::TruncateSH(int32 InSHDegree)
+{
+	if (InSHDegree < SHDegree)
+	{
+		const int32 OldElementsPerSplat = int32(CalculateDataElements(1, GaussianSplatCommon::GetSHDimension(SHDegree)));
+		const int32 NewElementsPerSplat = int32(CalculateDataElements(1, GaussianSplatCommon::GetSHDimension(InSHDegree)));
+		const int32 SplatCount = Data.Num() / OldElementsPerSplat;
+		for (int32 iSplat = 0; iSplat < SplatCount; ++iSplat)
+		{
+			for (int32 iElement = 0; iElement < NewElementsPerSplat; ++iElement)
+			{
+				Data[iSplat * NewElementsPerSplat + iElement] = Data[iSplat * OldElementsPerSplat + iElement];
+			}
+		}
+		Data.SetNum(SplatCount * NewElementsPerSplat, EAllowShrinking::No);
+	}
+	Super::TruncateSH(InSHDegree);
 }
 
 void FGaussianSplatFormat::TruncateClusters(TArray<FGaussianSplatCluster>& Clusters, uint32 ClusterIndex, uint32 SplatIndex, uint32 Level)
@@ -89,7 +145,7 @@ void FGaussianSplatFormat::TruncateClusters(uint32 ClusterIndex, uint32 SplatInd
 	TruncateClusters(Clusters, ClusterIndex, SplatIndex, Level);
 }
 
-void FGaussianSplatFormat::Truncate(int32 SHDimension, int32 Level)
+void FGaussianSplatFormat::Truncate(int32 Level, int32 NewSHDegree)
 {
 	TArray<FGaussianSplatFormat::FLevelData> LevelTable;
 	BuildLevelTable(LevelTable);
@@ -98,9 +154,11 @@ void FGaussianSplatFormat::Truncate(int32 SHDimension, int32 Level)
 		Level = FMath::Clamp(Level, 0, LevelTable.Num() - 1);
 
 		const FGaussianSplatFormat::FLevelData& LevelData = LevelTable[Level];
-		TruncateSplats(int32(LevelData.SplatOffset), SHDimension);
+		TruncateSplats(int32(LevelData.SplatOffset));
 		TruncateClusters(LevelData.ClusterOffset, LevelData.SplatOffset, uint32(Level));
 	}
+
+	TruncateSH(NewSHDegree);
 }
 
 bool FGaussianSplatFormat::BuildLevelTable(TArray<FLevelData>& LevelTable) const
@@ -151,6 +209,7 @@ bool FGaussianSplatFormat::BuildLevelTable(TArray<FLevelData>& LevelTable) const
 void FGaussianSplatFormat::DerivedDataWrite(FMemoryWriter& Writer)
 {
 	Writer << NumSplats;
+	Writer << SHDegree;
 
 	int32 NumClusters = Clusters.Num();
 	Writer << NumClusters;
@@ -164,6 +223,7 @@ void FGaussianSplatFormat::DerivedDataWrite(FMemoryWriter& Writer)
 void FGaussianSplatFormat::DerivedDataRead(FMemoryReader& Reader)
 {
 	Reader << NumSplats;
+	Reader << SHDegree;
 
 	int32 NumClusters = 0;
 	Reader << NumClusters;
@@ -176,14 +236,14 @@ void FGaussianSplatFormat::DerivedDataRead(FMemoryReader& Reader)
 }
 #endif
 
-void FGaussianSplatFormatFloat::Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension)
+void FGaussianSplatFormatFloat::Serialize(FArchive& Ar, int32 InNumSplats, int32 InSHDegree)
 {
-	Super::Serialize(Ar, InNumSplats, SHDimension);
+	Super::Serialize(Ar, InNumSplats, InSHDegree);
 
 	if (Ar.IsLoading())
 	{
 		BaseData.SetNumUninitialized(NumSplats);
-		SHData.SetNumUninitialized(NumSplats * SHDimension);
+		SHData.SetNumUninitialized(NumSplats * GaussianSplatCommon::GetSHDimension(SHDegree));
 	}
 
 	if (NumSplats > 0)
@@ -231,13 +291,13 @@ void FGaussianSplatFormatFloat::DerivedDataRead(FMemoryReader& Reader)
 }
 #endif
 
-void FGaussianSplatFormatQuantized::Serialize(FArchive& Ar, int32 InNumSplats, int32 SHDimension)
+void FGaussianSplatFormatQuantized::Serialize(FArchive& Ar, int32 InNumSplats, int32 InSHDegree)
 {
-	Super::Serialize(Ar, InNumSplats, SHDimension);
+	Super::Serialize(Ar, InNumSplats, InSHDegree);
 
 	if (Ar.IsLoading())
 	{
-		Data.SetNumUninitialized(CalculateDataElements(NumSplats, SHDimension));
+		Data.SetNumUninitialized(CalculateDataElements(NumSplats, GaussianSplatCommon::GetSHDimension(SHDegree)));
 	}
 
 	if (NumSplats > 0)

@@ -4,6 +4,7 @@
 
 #include "GaussianSplatCluster.h"
 #include "GaussianSplatInverseToneCurveLUT.h"
+#include "GaussianSplatRenderStats.h"
 
 #include "SceneView.h"
 #include "ScreenPass.h"
@@ -868,6 +869,7 @@ class FGaussianSplatDrawIndirectArgsCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SplatCountBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDrawIndirectArgs)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGaussianSplatStatsParameters, Stats)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -1250,6 +1252,9 @@ void RasterizeHardware(
 	FRDGBufferRef SplatCountBuffer,
 	FRDGBufferRef SortKeyBuffer,
 	FRDGBufferRef SplatIndexBuffer,
+	uint32 NumClusters,
+	FRDGBufferRef ClusterCountBuffer,
+	GaussianSplat::FRenderStats& RenderStats,
 	ERenderTargetLoadAction ColorLoadAction = ERenderTargetLoadAction::ELoad
 )
 {
@@ -1271,6 +1276,7 @@ void RasterizeHardware(
 		FGaussianSplatDrawIndirectArgsCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGaussianSplatDrawIndirectArgsCS::FParameters>();
 		Parameters->SplatCountBuffer = GraphBuilder.CreateSRV(SplatCountBuffer, PF_R32_UINT);
 		Parameters->RWDrawIndirectArgs = GraphBuilder.CreateUAV(DrawIndirectArgs, PF_R32_UINT);
+		RenderStats.SetShaderParameters(GraphBuilder, NumClusters, NumSplats, ClusterCountBuffer, Parameters->Stats);
 
 		TShaderMapRef<FGaussianSplatDrawIndirectArgsCS> SetupCS(ShaderMap);
 		FComputeShaderUtils::AddPass(
@@ -1877,6 +1883,7 @@ static void RenderProxyInternal(
 	int32 DownsampleFactor,
 	const FGaussianSplatRenderProxy& RenderProxy,
 	FRHITexture* ProxyLUTRHI,
+	GaussianSplat::FRenderStats& RenderStats,
 	const FScreenPassRenderTarget& Output,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef SceneVelocityTexture)
@@ -2125,8 +2132,9 @@ static void RenderProxyInternal(
 	if (bHWRaster)
 	{
 		const ERenderTargetLoadAction ColorLoadAction = bUsesScratch ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
+		const uint32 NumClusters = bClusterDispatch ? RenderProxy.NumClusters : 0u;
 		RasterizeHardware(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, SceneDepthTexture, SceneVelocityTexture, NumSplats, ShadedGaussianSplatBuffer, RasterTarget, SplatCountBuffer,
-			SortKeyBuffer, SplatIndexBuffer, ColorLoadAction);
+			SortKeyBuffer, SplatIndexBuffer, NumClusters, ClusterCountBuffer, RenderStats, ColorLoadAction);
 	}
 	else
 	{
@@ -2176,6 +2184,7 @@ void GaussianSplat::Render(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& View,
 	TConstArrayView<FGaussianSplatRenderItem> RenderItems,
+	GaussianSplat::FRenderStats& RenderStats,
 	const FScreenPassRenderTarget& Output,
 	FRDGTextureRef SceneDepthTexture,
 	FRDGTextureRef SceneVelocityTexture)
@@ -2237,7 +2246,7 @@ void GaussianSplat::Render(
 
 	for (const FGaussianSplatRenderItem& Item : RenderItems)
 	{
-		RenderProxyInternal(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, *Item.Proxy, Item.InverseToneCurveLUTRHI, Output, DepthTexture, VelocityTexture);
+		RenderProxyInternal(GraphBuilder, View, ViewUniformBuffer, DownsampleFactor, *Item.Proxy, Item.InverseToneCurveLUTRHI, RenderStats, Output, DepthTexture, VelocityTexture);
 	}
 
 	if (DownsampledSceneDepthTexture != nullptr)
