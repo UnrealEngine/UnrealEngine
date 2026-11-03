@@ -17,6 +17,11 @@ FName UPCGToolsetSettings::GetCategoryName() const
 	return TEXT("Plugins");
 }
 
+FName UPCGToolsetSettings::GetSectionName() const
+{
+	return TEXT("PCGToolsetSettings");
+}
+
 #if WITH_EDITOR
 FText UPCGToolsetSettings::GetSectionText() const
 {
