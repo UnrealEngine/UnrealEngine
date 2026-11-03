@@ -197,6 +197,14 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category = "Utilities")
 	static ENGINE_API bool ObjectHasEditorOnlyData(const UObject* Object);
 
+	/** Returns true if the object's package was created for Play In Editor (has PKG_PlayInEditor) */
+	UFUNCTION(BlueprintPure, Category = "Utilities")
+	static ENGINE_API bool IsObjectInPlayInEditorPackage(const UObject* Object);
+
+	/** Returns the PIE instance ID of the object's package, or INDEX_NONE (-1) if the package has none */
+	UFUNCTION(BlueprintPure, Category = "Utilities")
+	static ENGINE_API int32 GetObjectPackagePIEInstanceID(const UObject* Object);
+
 	/**
 	 * Duplicate an object to a new instance
 	 *

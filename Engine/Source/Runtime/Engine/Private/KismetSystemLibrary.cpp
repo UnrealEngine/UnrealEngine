@@ -260,6 +260,16 @@ bool UKismetSystemLibrary::ObjectHasEditorOnlyData(const UObject* Object)
 	return Object && !Object->GetPackage()->HasAnyPackageFlags(PKG_FilterEditorOnly);
 }
 
+bool UKismetSystemLibrary::IsObjectInPlayInEditorPackage(const UObject* Object)
+{
+	return Object && Object->GetPackage()->HasAnyPackageFlags(PKG_PlayInEditor);
+}
+
+int32 UKismetSystemLibrary::GetObjectPackagePIEInstanceID(const UObject* Object)
+{
+	return Object ? Object->GetPackage()->GetPIEInstanceID() : INDEX_NONE;
+}
+
 UObject* UKismetSystemLibrary::DuplicateObject(const UObject* SourceObject, UObject* Outer, const FName Name)
 {
 	return SourceObject ? ::DuplicateObject(SourceObject, Outer, Name) : nullptr;
