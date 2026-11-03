@@ -67,6 +67,15 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 	check(InView);
 	check(InUserWidget);
 
+	// UE59 GAP-39: a viewmodel class that was cut from the build or not cooked leaves the source's class null;
+	// the source stays empty instead of crashing later in a cast or IsA
+	if (GetSourceClass() == nullptr && !IsUserWidget())
+	{
+		UE_LOGF(LogMVVM, Warning, "View class %ls: source '%ls' has no class (cut or not cooked); it stays empty",
+			*GetPathNameSafe(InViewClass), *GetName().ToString());
+		return nullptr;
+	}
+
 	UObject* Result = nullptr;
 	const bool bOptional = IsOptional();
 
@@ -255,7 +264,8 @@ FMVVMViewClass_Source::FContextSourceInfo FMVVMViewClass_Source::GetContextSourc
 			{
 				const int32 FoundIndex = View->GetViewClass()->GetSources().IndexOfByPredicate([this](const FMVVMViewClass_Source& Other)
 					{
-						return Other.IsViewModel() && Other.GetSourceClass()->IsChildOf(ExpectedSourceType) &&
+						// UE59 GAP-39: a parent's source whose class was cut has no class to match
+						return Other.IsViewModel() && Other.GetSourceClass() && Other.GetSourceClass()->IsChildOf(ExpectedSourceType) &&
 							(GetName().IsNone() ? Other.GetName().IsNone() : GetName() == Other.GetName());
 					});
 
@@ -827,6 +837,14 @@ void UMVVMViewClass::Construct(UUserWidget* UserWidget)
 			const TArrayView<const FMVVMViewClass_FieldId> SourceFieldIds = Source.GetFieldIds();
 			if (SourceFieldIds.Num() > 0)
 			{
+				// UE59 GAP-39: skip a source whose class was cut from the build or not cooked instead of a fatal cast
+				// (a trimmed build); its bindings stay unresolved and the source is left empty by GetOrCreateInstance
+				if (Source.GetSourceClass() == nullptr)
+				{
+					UE_LOGF(LogMVVM, Warning, "View class %ls: source '%ls' has no class (cut or not cooked); its %d field bindings are skipped",
+						*GetPathName(), *Source.GetName().ToString(), SourceFieldIds.Num());
+					continue;
+				}
 				const UClass* SourceClass = CastChecked<UClass>(Source.GetSourceClass());
 				check(SourceClass->ImplementsInterface(UNotifyFieldValueChanged::StaticClass()));
 				TScriptInterface<INotifyFieldValueChanged> Interface = SourceClass->GetDefaultObject();

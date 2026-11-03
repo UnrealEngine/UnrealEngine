@@ -11,6 +11,12 @@
 
 #define USER_ATTR_NULL_LOGINCOUNT TEXT("null:logincount")
 
+// UE59 GAP-37: an offline game target (GlobalDefinitions "UE59_OFFLINE_GAME=1") makes Null user ids without asking the
+// socket subsystem for a host name (an offline game opens no sockets; HTML5 has no socket subsystem). Default 0.
+#ifndef UE59_OFFLINE_GAME
+#define UE59_OFFLINE_GAME 0
+#endif
+
 bool FUserOnlineAccountNull::GetAuthAttribute(const FString& AttrName, FString& OutAttrValue) const
 {
 	const FString* FoundAttr = AdditionalAuthData.Find(AttrName);
@@ -47,6 +53,9 @@ bool FUserOnlineAccountNull::SetUserAttribute(const FString& AttrName, const FSt
 FString FOnlineIdentityNull::GenerateRandomUserId(int32 LocalUserNum)
 {
 	FString HostName;
+#if UE59_OFFLINE_GAME && !WITH_EDITOR
+	HostName = TEXT("Offline"); // UE59 GAP-37
+#else
 	if (!ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetHostName(HostName))
 	{
 		// could not get hostname, use address
@@ -54,6 +63,7 @@ FString FOnlineIdentityNull::GenerateRandomUserId(int32 LocalUserNum)
 		TSharedPtr<class FInternetAddr> Addr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalHostAddr(*GLog, bCanBindAll);
 		HostName = Addr->ToString(false);
 	}
+#endif
 
 	bool bUseStableNullId = FOnlineSubsystemNull::bForceStableNullId;
 	FString UserSuffix;
