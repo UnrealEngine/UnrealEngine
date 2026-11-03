@@ -2393,7 +2393,7 @@ protected:
 				UE_LOGF(LogListScroll, Verbose, "RevealConsume: list=%p widget=%ls@%p deltaPx=%.2f cur=%.3f des=%.3f exactWalk=%d",
 					this, *ClippedWidget->GetTypeAsString(), ClippedWidget.Get(), ScrollDelta, CurrentScrollOffset, DesiredScrollOffset, bExactWalk ? 1 : 0);
 				// The list cannot move past either end; ScrollBy refuses those deltas and so must the walk.
-				const bool bAtBoundary = (ScrollDelta > 0.f && bWasAtEndOfList) || (ScrollDelta < 0.f && CurrentScrollOffset < UE_KINDA_SMALL_NUMBER);
+				const bool bAtBoundary = IsPixelScrollAtListBoundary(ScrollDelta);
 				// Sub-pixel residue from layout rounding is not worth a scroll; applying it reads as a
 				// one-pixel nudge on every press. Legacy paths keep the exact-zero test.
 				const bool bWorthScrolling = bEnableScrolling && (bExactWalk ? (!bAtBoundary && FMath::Abs(ScrollDelta) > 1.0f) : ScrollDelta != 0.f);
@@ -2490,10 +2490,7 @@ protected:
 							UE_LOGF(LogListScroll, Verbose, "ItemAlignPixel: list=%p idx=%d deltaPx=%.2f widgetStartPx=%.0f cur=%.3f des=%.3f navigate=%d",
 								this, IndexOfItem, ScrollDelta, WidgetOriginPx.ScrollAxis - ListOriginPx.ScrollAxis, CurrentScrollOffset, DesiredScrollOffset, bNavigateOnScrollIntoView ? 1 : 0);
 						}
-						if (ScrollDelta != 0.f)
-						{
-							this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
-						}
+						ScrollByPaintedPixelDelta(ListViewGeometry, ScrollDelta);
 						bHandledByPixelAlignment = true;
 					}
 				}
@@ -3360,6 +3357,73 @@ double ComputeOffsetAfterPixelDelta(double DeltaPx, EPixelWalkResult& OutResult)
 		OutResult = EPixelWalkResult::OutranGeneratedRows;
 	}
 	return FMath::Clamp((double)Line + Frac + DeltaPx * (double)GetScrollRateInItems(), 0.0, (double)Items.Num());
+}
+
+/** True when ScrollDelta would move the list past either end, a delta ScrollBy refuses. Shared by the
+ * pixel-walk paths in ScrollIntoView and ScrollByPaintedPixelDelta so they agree with ScrollBy's own refusal. */
+bool IsPixelScrollAtListBoundary(float ScrollDelta) const
+{
+	return (ScrollDelta > 0.f && bWasAtEndOfList) || (ScrollDelta < 0.f && CurrentScrollOffset < UE_KINDA_SMALL_NUMBER);
+}
+
+/** Scrolls by a pixel delta measured on screen (see ComputeScrollDeltaForAlignment), starting from the painted offset.
+ * ScrollBy starts from the desired offset, so mid-glide it would count the glide twice and overshoot. */
+void ScrollByPaintedPixelDelta(const FGeometry& ListViewGeometry, float ScrollDelta)
+{
+	if (ScrollDelta == 0.f)
+	{
+		return;
+	}
+
+	if (FixedLineScrollOffset.IsSet())
+	{
+		// A fixed-line list's resting DesiredScrollOffset is the line-accurate coordinate that
+		// GetTargetScrollOffset's snap-to-line bias is computed from; CurrentScrollOffset is already that
+		// bias applied to a (possibly still-gliding) line. Syncing DesiredScrollOffset to it here would
+		// let the next snap subtract the bias a second time and settle a whole line short.
+		if (this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No) != 0.f)
+		{
+			EndInertialScrolling();
+		}
+		return;
+	}
+
+	// The list cannot move past either end; ScrollBy refuses those deltas, so leave them to it.
+	const bool bAtBoundary = IsPixelScrollAtListBoundary(ScrollDelta);
+	if (bEnableScrolling && !bAtBoundary && STableViewBase::ShouldUseNestedRevealCorrectness())
+	{
+		EPixelWalkResult WalkResult = EPixelWalkResult::Exact;
+		const double NewOffset = ComputeOffsetAfterPixelDelta(ScrollDelta, WalkResult);
+		UE_LOGF(LogListScroll, Verbose, "PaintedDeltaApply: list=%p from=%.3f des=%.3f deltaPx=%.2f newOffset=%.3f walk=%d",
+			this, CurrentScrollOffset, DesiredScrollOffset, ScrollDelta, NewOffset, (int32)WalkResult);
+		if (WalkResult == EPixelWalkResult::Exact || WalkResult == EPixelWalkResult::OutranGeneratedRows)
+		{
+			// OutranGeneratedRows already extrapolated the untraveled remainder from the painted offset at
+			// the walk's own rate; applying it directly still generates the missing rows (SetScrollOffset
+			// requests a layout refresh) without re-deriving the same estimate through ScrollBy's own
+			// DesiredScrollOffset-relative math, which can diverge further when the row it lands on turns
+			// out to differ a lot in size from the rows the rate was averaged over.
+			EndInertialScrolling();
+			SetScrollOffset((float)NewOffset);
+			return;
+		}
+	}
+
+	// The row the walk stopped on was only just generated, so its painted size may not be trustworthy
+	// (UnsettledRow) yet, or scrolling is disabled/at a boundary. Let ScrollBy generate the missing rows.
+	// Make the desired offset match the painted one first, so ScrollBy's traversal and accumulation start
+	// from the same place. If ScrollBy refuses the delta (list boundary, whole list visible), restore the
+	// offset so the glide in flight is not cut short.
+	const double PrevDesiredScrollOffset = DesiredScrollOffset;
+	DesiredScrollOffset = CurrentScrollOffset;
+	if (this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No) != 0.f)
+	{
+		EndInertialScrolling();
+	}
+	else
+	{
+		DesiredScrollOffset = PrevDesiredScrollOffset;
+	}
 }
 
 /** Pixel scroll delta in list-local space required to honor ScrollIntoViewAlignment.

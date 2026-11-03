@@ -364,10 +364,8 @@ public:
 
 								UE_LOGF(LogListScroll, Verbose, "XEntryClipped: list=%p child=%ls@%p deltaPx=%.2f cur=%.3f des=%.3f",
 									this, *ProximateChild->GetTypeAsString(), ProximateChild.Get(), ScrollDelta, this->CurrentScrollOffset, this->DesiredScrollOffset);
-								if (ScrollDelta != 0.f)
-								{
-									this->ScrollBy(ListGeo, ScrollDelta, EAllowOverscroll::No);
-								}
+								// The delta comes from painted geometry, so it must land from the painted offset even mid-glide
+								this->ScrollByPaintedPixelDelta(ListGeo, ScrollDelta);
 
 								// Focus before clearing the navigate flag so the OnFocusChanging clip-scroll early-returns.
 								FSlateApplication::Get().SetUserFocus(
