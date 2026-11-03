@@ -13,6 +13,7 @@ import { booleanColors, usersInfoCache } from "./testHealthData";
 import { TestDataHandler, TestNameRef } from "./testData";
 import { TestNameHoverCard } from "./testNameHoverCard";
 import { teamColorBorder, withAlpha } from "./testMetaBadges";
+import { matchedTags, parseSearch, rankSearch } from "./testSearch";
 
 export const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const;
 
@@ -177,26 +178,24 @@ const TestSearchCallout: React.FC<{ handler: TestDataHandler, exclude: Set<strin
     const [search, setSearch] = useState("");
     const theme = getHordeTheme();
 
-    const lower = search.trim().toLowerCase();
-    const text = lower.startsWith('@') ? lower.substring(1) : lower;
-    // exact, prefix, contains, then name
-    const rank = (ref: TestNameRef) => {
-        const name = ref.name.toLowerCase(), key = ref.key.toLowerCase();
-        return name === text || key === text ? 0 : name.startsWith(text) || key.startsWith(text) ? 1 : 2;
-    };
-    const candidates = lower ? handler.currentStreamTests.filter(ref => !exclude.has(ref.id) && ref.isMatch(lower)).sort((a, b) => rank(a) - rank(b) || byTestName(a, b)).slice(0, 20) : [];
+    const query = parseSearch(search);
+    const scored = query ? handler.currentStreamTests.flatMap(ref => {
+        const rank = exclude.has(ref.id) ? undefined : rankSearch(ref, query);
+        return rank === undefined ? [] : [{ ref, rank, tags: matchedTags(ref, query).map(t => `#${t}`) }];
+    }).sort((a, b) => a.rank - b.rank || byTestName(a.ref, b.ref)).slice(0, 20) : [];
     const teamText = (ref: TestNameRef) => ref.team ? (testTeamHandler.resolve(ref.team)?.name ?? ref.team) : undefined;
-    const rows: NavRow[] = candidates.map(ref => {
+    const rows: NavRow[] = scored.map(({ ref, tags }) => {
         const current = teamText(ref);
         return { key: `add_${ref.id}`, title: ref.key, onPick: () => onPick(ref), content: <>
             <FontIcon iconName="Add" style={{ fontSize: 11 }} />
             {renderTestName(ref, displayInfo(ref))}
+            {!!tags.length && <Text variant="small" style={{ ...ellipsis, maxWidth: 140, color: theme.palette.neutralTertiary }} title={tags.join(" ")}>{tags.join(" ")}</Text>}
             <Stack grow />
             {!!current && <Text variant="small" style={{ ...ellipsis, maxWidth: 120, color: theme.palette.neutralTertiary }} title={`moves from ${current}`}>{current}</Text>}
         </> };
     });
 
-    return <NavListCallout target={target} width={360} placeholder="Search tests..." search={search} onSearchChange={setSearch} rows={rows} emptyText={lower ? "No match" : undefined}
+    return <NavListCallout target={target} width={360} placeholder="Search tests, #tag..." search={search} onSearchChange={setSearch} rows={rows} emptyText={query ? "No match" : undefined}
         onDismiss={() => { setSearch(""); onDismiss(); }} />;
 });
 
