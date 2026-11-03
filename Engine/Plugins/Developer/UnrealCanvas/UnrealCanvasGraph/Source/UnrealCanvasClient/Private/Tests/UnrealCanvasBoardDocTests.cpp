@@ -439,7 +439,7 @@ bool FUnrealCanvasBoardDocLossyLoadTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	if (TestNotNull(TEXT("the outputs object is where the fixture puts it"), Outputs))
+	if (TestNotNull(TEXT("the outputs object is where the fixture puts it"), Outputs) && Outputs != nullptr)
 	{
 		TestEqual(TEXT("two of the five fields were lost to the reader"), (*Outputs)->Values.Num(), 3);
 	}

@@ -243,7 +243,7 @@ bool FUnrealCanvasPendingExecutionsWebShapeTest::RunTest(const FString&)
 
 	// ── Reading a marker the WEB wrote ──
 	const TSharedPtr<FJsonObject> N3 = Doc->FindNodeById(TEXT("n3"));
-	const TArray<FEntry> WebEntries = Read(N3);
+	const TArray<FEntry> WebEntries = UnrealCanvasPendingExecutions::Read(N3);
 	if (TestEqual(TEXT("the web's marker reads as one entry"), WebEntries.Num(), 1))
 	{
 		TestEqual(TEXT("its execution id"), WebEntries[0].ExecutionId, FString(TEXT("web-exec-1")));
@@ -285,13 +285,13 @@ bool FUnrealCanvasPendingExecutionsWebShapeTest::RunTest(const FString&)
 		return false;
 	}
 
-	TestEqual(TEXT("a non-array marker reads as nothing"), Read(Damaged->FindNodeById(TEXT("d1"))).Num(), 0);
-	TestEqual(TEXT("non-object entries are skipped"), Read(Damaged->FindNodeById(TEXT("d2"))).Num(), 0);
+	TestEqual(TEXT("a non-array marker reads as nothing"), UnrealCanvasPendingExecutions::Read(Damaged->FindNodeById(TEXT("d1"))).Num(), 0);
+	TestEqual(TEXT("non-object entries are skipped"), UnrealCanvasPendingExecutions::Read(Damaged->FindNodeById(TEXT("d2"))).Num(), 0);
 	TestEqual(TEXT("an entry with no execution id names nothing and is skipped"),
-		Read(Damaged->FindNodeById(TEXT("d3"))).Num(), 0);
-	TestEqual(TEXT("an empty array reads as nothing"), Read(Damaged->FindNodeById(TEXT("d4"))).Num(), 0);
-	TestEqual(TEXT("a node with no params reads as nothing"), Read(Damaged->FindNodeById(TEXT("d5"))).Num(), 0);
-	TestEqual(TEXT("a null node reads as nothing"), Read(nullptr).Num(), 0);
+		UnrealCanvasPendingExecutions::Read(Damaged->FindNodeById(TEXT("d3"))).Num(), 0);
+	TestEqual(TEXT("an empty array reads as nothing"), UnrealCanvasPendingExecutions::Read(Damaged->FindNodeById(TEXT("d4"))).Num(), 0);
+	TestEqual(TEXT("a node with no params reads as nothing"), UnrealCanvasPendingExecutions::Read(Damaged->FindNodeById(TEXT("d5"))).Num(), 0);
+	TestEqual(TEXT("a null node reads as nothing"), UnrealCanvasPendingExecutions::Read(nullptr).Num(), 0);
 
 	// ── Refusals that must change nothing ──
 	TestFalse(TEXT("recording onto a node that is not there"),

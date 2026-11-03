@@ -2037,7 +2037,7 @@ namespace UE::UnrealCanvasBridge::Private::SceneReview
 				}
 				TargetPaths.AddUnique(Path);
 				AActor* Actor = World ? FindObject<AActor>(nullptr, *Path) : nullptr;
-				Request.Actors.Add(IsValid(Actor) && Actor->GetWorld() == World ? Actor : nullptr);
+				Request.Actors.Add(Actor != nullptr && IsValid(Actor) && Actor->GetWorld() == World ? Actor : nullptr);
 			}
 			Request.TargetKey = MakeTargetKey(MoveTemp(TargetPaths));
 			return true;
