@@ -211,7 +211,8 @@ FOpResult VTask::Cancel(FRunningContext Context, VTask* CurrentTask)
 {
 	if (Phase < EPhase::Canceled && !Result)
 	{
-		if (!RequestCancel(Context))
+		FOpResult::EKind CancelResult = RequestCancel(Context);
+		if (CancelResult == FOpResult::Yield)
 		{
 			if (CurrentTask)
 			{
@@ -223,15 +224,23 @@ FOpResult VTask::Cancel(FRunningContext Context, VTask* CurrentTask)
 
 			V_YIELD();
 		}
+		if (CancelResult == FOpResult::Error)
+		{
+			return {FOpResult::Error};
+		}
 
-		Unwind(Context);
+		FOpResult::EKind UnwindResult = Unwind(Context);
+		if (UnwindResult == FOpResult::Error)
+		{
+			return {UnwindResult};
+		}
 	}
 
 	V_RETURN(GlobalFalse());
 }
 
 // Call when initiating task cancellation. Returns true if the task is ready to unwind.
-bool VTask::RequestCancel(FRunningContext Context)
+FOpResult::EKind VTask::RequestCancel(FRunningContext Context)
 {
 	V_DIE_UNLESS(Phase < EPhase::Canceled && !Result);
 
@@ -243,37 +252,55 @@ bool VTask::RequestCancel(FRunningContext Context)
 	// The task is not yet at a suspension point, or is already unwinding.
 	if (bRunning)
 	{
-		return false;
+		return FOpResult::Yield;
 	}
 
 	// The task is already waiting on a child's cancellation.
 	if (Phase == EPhase::CancelStarted)
 	{
-		return false;
+		return FOpResult::Yield;
 	}
 
 	SetPhaseTransactionally(EPhase::CancelStarted);
 	return CancelChildren(Context);
 }
 
-// Returns true if all children were canceled.
-bool VTask::CancelChildren(FRunningContext Context)
+// Cancel children in LIFO order.
+// Returns FOpResult::Return if all children were canceled.
+// Returns FOpResult::Yield if cancellation will continue later.
+// Returns FOpResult::Error if the transaction has aborted.
+FOpResult::EKind VTask::CancelChildren(FRunningContext Context)
 {
 	// Let unwinding children know not to resume this task.
-	AutoRTFM::TScopedAssign GuardRunning(bRunning, true);
+	//
+	// Avoid using a scope guard destructor to restore bWasRunning,
+	// because it should *not* be restored on transaction abort.
+	bool bWasRunning = bRunning;
+	AutoRTFM::Assign(bRunning, true);
 
 	while (VTask* Child = LastChild.Get())
 	{
-		if (!Child->RequestCancel(Context))
+		FOpResult::EKind ChildResult = Child->RequestCancel(Context);
+		if (ChildResult == FOpResult::Yield)
 		{
-			return false;
+			AutoRTFM::Assign(bRunning, bWasRunning);
+			return FOpResult::Yield;
+		}
+		if (ChildResult == FOpResult::Error)
+		{
+			return FOpResult::Error;
 		}
 
 		V_DIE_UNLESS(Child == LastChild.Get());
-		Child->Unwind(Context);
+		FOpResult UnwindResult = Child->Unwind(Context);
+		if (UnwindResult.IsError())
+		{
+			return FOpResult::Error;
+		}
 	}
 
-	return true;
+	AutoRTFM::Assign(bRunning, bWasRunning);
+	return FOpResult::Return;
 }
 
 void VTask::Terminate(FAllocationContext Context)

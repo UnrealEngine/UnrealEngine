@@ -1370,9 +1370,10 @@ class AUTORTFM_DISABLE FInterpreter
 		SuspendingTask.ResumeSlot.SetTransactionally(Context, ResumeSlot);
 	}
 
-	// Returns true if yielding succeeded. False if we are trying to yield past
-	// the outermost frame of this Interpreter instance.
-	bool YieldIfNeeded(FOp* NextPC)
+	// Returns FOpResult::Return if yielding succeeded, or FOpResult::Yield if we
+	// are trying to yield past the outermost frame of this Interpreter instance.
+	// Returns FOpResult::Error if the transaction has aborted.
+	FOpResult::EKind YieldIfNeeded(FOp* NextPC)
 	{
 		while (true)
 		{
@@ -1381,13 +1382,18 @@ class AUTORTFM_DISABLE FInterpreter
 				// The task is still active or already unwinding.
 				if (Task->Phase != VTask::EPhase::CancelStarted)
 				{
-					return true;
+					return FOpResult::Return;
 				}
 
-				if (Task->CancelChildren(Context))
+				FOpResult::EKind CancelResult = Task->CancelChildren(Context);
+				if (CancelResult == FOpResult::Return)
 				{
 					BeginUnwind(NextPC);
-					return true;
+					return FOpResult::Return;
+				}
+				if (CancelResult == FOpResult::Error)
+				{
+					return FOpResult::Error;
 				}
 
 				Task->Suspend(Context);
@@ -1397,11 +1403,16 @@ class AUTORTFM_DISABLE FInterpreter
 				if (Task->Phase == VTask::EPhase::CancelRequested)
 				{
 					Task->SetPhaseTransactionally(VTask::EPhase::CancelStarted);
-					if (Task->CancelChildren(Context))
+					FOpResult::EKind CancelResult = Task->CancelChildren(Context);
+					if (CancelResult == FOpResult::Return)
 					{
 						Task->Resume(Context);
 						BeginUnwind(NextPC);
-						return true;
+						return FOpResult::Return;
+					}
+					if (CancelResult == FOpResult::Error)
+					{
+						return FOpResult::Error;
 					}
 				}
 			}
@@ -1423,7 +1434,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 			if (SuspendedTask == OutermostTask)
 			{
-				return false;
+				return FOpResult::Yield;
 			}
 
 			NextPC = State.PC;
@@ -5266,9 +5277,14 @@ class AUTORTFM_DISABLE FInterpreter
 #define YIELD()                         \
 	AssertMayYield(Op);                 \
 	Suspend(*Task, MakeReturnSlot(Op)); \
-	if (!YieldIfNeeded(NextPC))         \
+	switch (YieldIfNeeded(NextPC))      \
 	{                                   \
-		return FOpResult::Yield;        \
+		case FOpResult::Return:         \
+			break;                      \
+		case FOpResult::Yield:          \
+			return FOpResult::Yield;    \
+		case FOpResult::Error:          \
+			return FOpResult::Error;    \
 	}                                   \
 	NextPC = State.PC;                  \
 	NEXT_OP(false, false)
@@ -5389,9 +5405,14 @@ class AUTORTFM_DISABLE FInterpreter
 
 		AssertMayYield(Op);
 		Suspend(*Task, Class.NativeType.Follow());
-		if (!YieldIfNeeded(NextPC))
+		switch (YieldIfNeeded(NextPC))
 		{
-			return FOpResult::Yield;
+			case FOpResult::Return:
+				break;
+			case FOpResult::Yield:
+				return FOpResult::Yield;
+			case FOpResult::Error:
+				return FOpResult::Error;
 		}
 		NextPC = State.PC;
 	}
@@ -5781,7 +5802,8 @@ class AUTORTFM_DISABLE FInterpreter
 		VTask* SignaledTask = nullptr;
 		if (Task->Phase == VTask::EPhase::Active)
 		{
-			if (!Task->CancelChildren(Context))
+			FOpResult::EKind CancelResult = Task->CancelChildren(Context);
+			if (CancelResult == FOpResult::Yield)
 			{
 				VTask* Child = Task->LastChild.Get();
 				Task->Park(Context, Child->LastCancel);
@@ -5791,6 +5813,10 @@ class AUTORTFM_DISABLE FInterpreter
 
 				NextPC = &Op;
 				YIELD();
+			}
+			if (CancelResult == FOpResult::Error)
+			{
+				return FOpResult::Error;
 			}
 
 			Result = GetOperand(Op.Value);
@@ -5829,12 +5855,17 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			V_DIE_UNLESS(VTask::EPhase::CancelStarted <= Task->Phase && Task->Phase < VTask::EPhase::Canceled);
 
-			if (!Task->CancelChildren(Context))
+			FOpResult::EKind CancelResult = Task->CancelChildren(Context);
+			if (CancelResult == FOpResult::Yield)
 			{
 				V_DIE_UNLESS(Task->Phase == VTask::EPhase::CancelStarted);
 
 				NextPC = &Op;
 				YIELD();
+			}
+			if (CancelResult == FOpResult::Error)
+			{
+				return FOpResult::Error;
 			}
 
 			Task->SetPhaseTransactionally(VTask::EPhase::Canceled);
@@ -5912,9 +5943,18 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 
 		// A resumed task may already have been re-suspended or canceled.
-		if (Task == nullptr || !YieldIfNeeded(NextPC))
+		if (Task == nullptr)
 		{
 			return FOpResult::Yield;
+		}
+		switch (YieldIfNeeded(NextPC))
+		{
+			case FOpResult::Return:
+				break;
+			case FOpResult::Yield:
+				return FOpResult::Yield;
+			case FOpResult::Error:
+				return FOpResult::Error;
 		}
 		NextPC = State.PC;
 	}
@@ -6491,9 +6531,14 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			return FOpResult::Fail;
 		}
-		if (!YieldIfNeeded(State.PC))
+		switch (YieldIfNeeded(State.PC))
 		{
-			return FOpResult::Yield;
+			case FOpResult::Return:
+				break;
+			case FOpResult::Yield:
+				return FOpResult::Yield;
+			case FOpResult::Error:
+				return FOpResult::Error;
 		}
 
 		[[clang::musttail]] return Dispatch<bPrintTrace>(HasOutermostPCBounds);

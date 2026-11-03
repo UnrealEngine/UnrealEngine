@@ -1509,6 +1509,109 @@ assert:
     if (IsAutoRTFMEnabled[]):
         spawn{TestSignalLoopRetry()}
 
+# Cascading aborts and retries during task cancellation should end cancellation early.
+TestCancelChildrenRetryTask(Go:event())<suspends>:void =
+    E := event(){}
+    branch:
+        # Cancelled second: Await's native defer must not run after the abort.
+        E.Await()
+    branch:
+        defer:
+            # Cancelled first: cascading abort during task cancellation.
+            TestUtils.CauseAutoRTFMRetryTransaction[] or Err()
+        E.Await()
+    Go.Await()
+
+TestCancelChildrenRetry()<suspends>:void =
+    # Set up a task with two children.
+    Go := event(){}
+    Task := spawn{TestCancelChildrenRetryTask(Go)}
+
+    # Commit the `Await`s' native defers.
+    NextTick()
+
+    # Complete the parent task, which cancels its children, triggering the cascading abort.
+    Go.Signal()
+
+    # On retry, everything must be restored and the task must complete after cancelling its children.
+    Task.Completed[] or Err("TestCancelChildrenRetryTask did not complete")
+
+assert:
+    if (IsAutoRTFMEnabled[]):
+        spawn{TestCancelChildrenRetry()}
+
+verse_vm_todo{
+# Cascading aborts and retries from native defers during task cancellation should end cancellation early.
+TestCancelChildrenNativeDeferRetryTask(Go:event())<suspends>:void =
+    E := event(){}
+    branch:
+        # Cancelled second: Await's native defer must not run after the abort.
+        E.Await()
+    branch:
+        # Cancelled first: cascading abort during task cancellation.
+        TestUtils.SuspendThenRetryOnCancel()
+    Go.Await()
+
+TestCancelChildrenNativeDeferRetry()<suspends>:void =
+    # Set up a task with two children.
+    Go := event(){}
+    Task := spawn{TestCancelChildrenNativeDeferRetryTask(Go)}
+
+    # Commit the `Await`s' native defers.
+    NextTick()
+
+    # Complete the parent task, which cancels its children, triggering the cascading abort.
+    Go.Signal()
+
+    # On retry, everything must be restored and the task must complete after cancelling its children.
+    Task.Completed[] or Err("TestCancelChildrenNativeDeferRetryTask did not complete")
+
+assert:
+    if (IsAutoRTFMEnabled[]):
+        spawn{TestCancelChildrenNativeDeferRetry()}
+} #verse_vm_todo
+
+# Cascading aborts and retries during task cancellation should end Cancel early.
+
+TestCancelRetryOther()<suspends>:void =
+    E := event(){}
+    # Cancelled second: Await's native defer must not run after the abort.
+    E.Await()
+
+TestCancelRetryVictim()<suspends>:void =
+    E := event(){}
+    defer:
+        # Cancelled first: cascading abort during task cancellation.
+        TestUtils.CauseAutoRTFMRetryTransaction[] or Err()
+    E.Await()
+
+TestCancelRetryCanceller(Go:event(), Victim:task(void), Other:task(void))<suspends>:void =
+    Go.Await()
+    Victim.Cancel()
+    Other.Cancel()
+
+TestCancelRetry()<suspends>:void =
+    # Set up three unrelated tasks.
+    Go := event(){}
+    Other := spawn{TestCancelRetryOther()}
+    Victim := spawn{TestCancelRetryVictim()}
+    Canceller := spawn{TestCancelRetryCanceller(Go, Victim, Other)}
+
+    # Commit the `Await`s' native defers.
+    NextTick()
+
+    # Resume the canceller task, which cancels the other two manually, triggering the cascading abort.
+    Go.Signal()
+
+    # On retry, everything must be restored and the tasks must complete or be canceled.
+    Canceller.Completed[] or Err("TestCancelRetryCanceller did not complete")
+    Victim.Canceled[] or Err("TestCancelRetryVictim was not canceled")
+    Other.Canceled[] or Err("TestCancelRetryOther was not canceled")
+
+assert:
+    if (IsAutoRTFMEnabled[]):
+        spawn{TestCancelRetry()}
+
 MoveAfterResume := module:
     F<public>(E:event(int))<suspends>:void =
         Result := E.Await()

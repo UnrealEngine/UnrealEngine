@@ -148,8 +148,8 @@ struct AUTORTFM_DISABLE VTask : VValueObject
 		AutoRTFM::Assign(YieldPC, NewYieldPC);
 	}
 
-	bool RequestCancel(FRunningContext Context);
-	bool CancelChildren(FRunningContext Context);
+	FOpResult::EKind RequestCancel(FRunningContext Context);
+	FOpResult::EKind CancelChildren(FRunningContext Context);
 
 	void Suspend(FAccessContext Context)
 	{

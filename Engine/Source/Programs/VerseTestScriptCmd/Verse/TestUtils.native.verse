@@ -29,6 +29,10 @@ TestUtils<public> := module:
     # This behaves as a Verse runtime error, with a retry of the top-most transaction.
     CauseAutoRTFMRetryTransaction<native><public>()<transacts><decides>:void
 
+    # Suspend forever, with a native defer that behaves like `CauseAutoRTFMRetryTransaction` when
+    # the calling task is canceled.
+    SuspendThenRetryOnCancel<native><public>()<suspends>:void
+
     # Invoke a <decides> script function passed into a native function and returns true if it succeeds
     InvokeDecides<native><public>(Decide(Arg:int)<computes><decides>:void, Arg:int):logic
 

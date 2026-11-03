@@ -47,7 +47,8 @@ void TestUtils::CauseAutoRTFMCascadingAbort()
     }
 }
 
-TOptional<EVerseTrue> TestUtils::CauseAutoRTFMRetryTransaction()
+namespace {
+void CauseAutoRTFMRetryTransactionOnce(bool& bDoRetry)
 {
     if (AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
     {
@@ -58,24 +59,38 @@ TOptional<EVerseTrue> TestUtils::CauseAutoRTFMRetryTransaction()
             // be flipped by both AutoRTFM::CascadingRetryTransaction() and by
             // RetryNestedToo, and the transaction will be retried forever with no
             // forward progress.
-            return {EVerseTrue::Value};
+            return;
         }
-
-        static bool bDoRetry = true;
 
         if (bDoRetry)
         {
-            AutoRTFM::OnRetry([] { bDoRetry = false; });
+            AutoRTFM::OnRetry([&bDoRetry] { bDoRetry = false; });
             AutoRTFM::CascadingRetryTransaction();
         }
         else
         {
-            AutoRTFM::OnAbort([] { bDoRetry = true; });
-            AutoRTFM::OnCommit([] { bDoRetry = true; });
+            AutoRTFM::OnAbort([&bDoRetry] { bDoRetry = true; });
+            AutoRTFM::OnCommit([&bDoRetry] { bDoRetry = true; });
         }
     }
+}
+} // namespace
 
+TOptional<EVerseTrue> TestUtils::CauseAutoRTFMRetryTransaction()
+{
+    static bool bDoRetry = true;
+    CauseAutoRTFMRetryTransactionOnce(bDoRetry);
     return {EVerseTrue::Value};
+}
+
+FVerseResult TestUtils::SuspendThenRetryOnCancel(TVerseCall<void> Call)
+{
+    FExecutionContext ExecContext = FExecutionContext::GetActiveContext();
+    Call.Defer(ExecContext, [] {
+        static bool bDoRetry = true;
+        CauseAutoRTFMRetryTransactionOnce(bDoRetry);
+    });
+    return Call.Suspend(ExecContext);
 }
 
 TNonNullPtr<verse::autortfm_some_class> TestUtils::MakeAutoRTFMObject() { return NewObject<autortfm_some_class>(); }
