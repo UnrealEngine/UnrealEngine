@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MediaSourceRendererInterface.h"
+#include "RHIResources.h"
 #include "TickableEditorObject.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
@@ -12,6 +13,7 @@
 class UMediaPlayer;
 class UMediaSource;
 class UMediaTexture;
+class UTextureRenderTarget2D;
 struct FMediaTextureTrackerObject;
 
 namespace UE::MediaPlayerEditor { class FThumbnailTileVisibilityProvider; }
@@ -38,9 +40,16 @@ public:
 private:
 	/**
 	 * Cleans everything up.
-	 * The media textue will remain so it can be used/reused.
+	 * The media texture object remains so it can be reused.
 	 */
 	void Close();
+
+	/**
+	 * Copies the frame MediaTexture currently shows into ThumbnailTarget, a thumbnail-sized
+	 * texture the media source can keep instead of MediaTexture, whose output matches the
+	 * source's full resolution. Returns false if there is nothing to copy.
+	 */
+	bool CaptureThumbnail();
 
 	/**
 	 * Publishes a capture-sized tile-visibility request for MediaTexture via FMediaTextureTracker.
@@ -64,11 +73,22 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMediaTexture> MediaTexture = nullptr;
 
+	/** Thumbnail-sized copy of the rendered frame, handed to the media source as its thumbnail. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> ThumbnailTarget = nullptr;
+
 	/** Tile-visibility provider handed to tiled/mipped readers. Null while unregistered. */
 	TSharedPtr<UE::MediaPlayerEditor::FThumbnailTileVisibilityProvider, ESPMode::ThreadSafe> TileVisibilityProvider;
 
 	/** Tracker entry binding TileVisibilityProvider to MediaTexture. Null while unregistered. */
 	TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> TextureTrackerObject;
+
+	/**
+	 * Written after the thumbnail copy. MediaTexture's resource is released once it signals: the
+	 * copy reads that resource's samples and output on the GPU, and releasing the resource can free
+	 * them before the GPU is done. Null when no release is pending.
+	 */
+	FGPUFenceRHIRef ThumbnailCopyFence;
 
 	enum class EState
 	{

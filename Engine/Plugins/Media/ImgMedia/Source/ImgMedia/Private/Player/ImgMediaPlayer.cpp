@@ -248,6 +248,31 @@ FString FImgMediaPlayer::GetStats() const
 }
 
 
+IMediaTiledSequence* FImgMediaPlayer::GetTiledSequence()
+{
+	return this;
+}
+
+
+bool FImgMediaPlayer::GetSequenceInfo(int32 InTrackIndex, FMediaSequenceInfo& OutSequenceInfo) const
+{
+	if (!Loader.IsValid() || !IsInitialized() || (InTrackIndex != 0))
+	{
+		return false;
+	}
+
+	const TSharedPtr<FImgMediaTileVisibilityResolver, ESPMode::ThreadSafe>& Resolver = Loader->GetTileVisibilityResolver();
+	if (!Resolver.IsValid())
+	{
+		return false;
+	}
+
+	OutSequenceInfo = Resolver->GetSequenceInfo();
+
+	return true;
+}
+
+
 IMediaTracks& FImgMediaPlayer::GetTracks()
 {
 	return *this;
