@@ -452,7 +452,7 @@ public:
 
 	inline bool IsImmediate() const;
 	inline FRHICommandListImmediate& GetAsImmediate();
-	const int32 GetUsedMemory() const;
+	RHI_API const int32 GetUsedMemory() const;
 
 	bool AllowParallelTranslate() const
 	{
@@ -3161,6 +3161,25 @@ public:
 	}
 #endif // WITH_RHI_BREADCRUMBS
 
+	inline void CopyBufferRegion(FRHIBuffer* DestBuffer, uint64 DstOffset, FRHIBuffer* SourceBuffer, uint64 SrcOffset, uint64 NumBytes)
+	{
+		// No copy/DMA operation inside render passes
+		check(IsOutsideRenderPass());
+
+		RHI_BREADCRUMB_CHECK_SHIPPING(*this, SourceBuffer != DestBuffer);
+		RHI_BREADCRUMB_CHECK_SHIPPING(*this, DstOffset + NumBytes <= DestBuffer->GetSize());
+		RHI_BREADCRUMB_CHECK_SHIPPING(*this, SrcOffset + NumBytes <= SourceBuffer->GetSize());
+
+		if (Bypass())
+		{
+			GetComputeContext().RHICopyBufferRegion(DestBuffer, DstOffset, SourceBuffer, SrcOffset, NumBytes);
+		}
+		else
+		{
+			ALLOC_COMMAND(FRHICommandCopyBufferRegion)(DestBuffer, DstOffset, SourceBuffer, SrcOffset, NumBytes);
+		}
+	}
+
 	inline void CopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes)
 	{
 		if (Bypass())
@@ -4158,25 +4177,6 @@ public:
 			ALLOC_COMMAND(FRHICommandNextSubpass)();
 		}
 		IncrementSubpass();
-	}
-
-	inline void CopyBufferRegion(FRHIBuffer* DestBuffer, uint64 DstOffset, FRHIBuffer* SourceBuffer, uint64 SrcOffset, uint64 NumBytes)
-	{
-		// No copy/DMA operation inside render passes
-		check(IsOutsideRenderPass());
-
-		RHI_BREADCRUMB_CHECK_SHIPPING(*this, SourceBuffer != DestBuffer);
-		RHI_BREADCRUMB_CHECK_SHIPPING(*this, DstOffset + NumBytes <= DestBuffer->GetSize());
-		RHI_BREADCRUMB_CHECK_SHIPPING(*this, SrcOffset + NumBytes <= SourceBuffer->GetSize());
-
-		if (Bypass())
-		{
-			GetContext().RHICopyBufferRegion(DestBuffer, DstOffset, SourceBuffer, SrcOffset, NumBytes);
-		}
-		else
-		{
-			ALLOC_COMMAND(FRHICommandCopyBufferRegion)(DestBuffer, DstOffset, SourceBuffer, SrcOffset, NumBytes);
-		}
 	}
 
 	// Ray tracing API

@@ -64,7 +64,7 @@ public:
 	 * @param SourceBuffer The buffer holding the source data.
 	 * @param NumBytes The number of bytes to copy. If 0, this will copy the entire buffer.
 	 */
-	virtual void EnqueueCopy(FRHICommandList& RHICmdList, FRHIBuffer* SourceBuffer, uint32 NumBytes = 0)
+	virtual void EnqueueCopy(FRHIComputeCommandList& RHICmdList, FRHIBuffer* SourceBuffer, uint32 NumBytes = 0)
 	{
 		unimplemented();
 	}
@@ -116,7 +116,7 @@ public:
 
 	RHI_API FRHIGPUBufferReadback(FName RequestName);
 	 
-	RHI_API void EnqueueCopy(FRHICommandList& RHICmdList, FRHIBuffer* SourceBuffer, uint32 NumBytes = 0) override;
+	RHI_API void EnqueueCopy(FRHIComputeCommandList& RHICmdList, FRHIBuffer* SourceBuffer, uint32 NumBytes = 0) override;
 	// Reads the data copied from the first GPU of the last copy (see GetLastCopyGPUMask)
 	RHI_API void* Lock(uint32 NumBytes);
 

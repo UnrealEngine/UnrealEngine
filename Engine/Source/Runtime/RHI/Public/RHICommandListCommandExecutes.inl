@@ -485,7 +485,7 @@ void FRHICommandPostExternalCommandsReset::Execute(FRHICommandListBase& CmdList)
 
 void FRHICommandCopyBufferRegion::Execute(FRHICommandListBase& CmdList)
 {
-	INTERNAL_DECORATOR(RHICopyBufferRegion)(DestBuffer, DstOffset, SourceBuffer, SrcOffset, NumBytes);
+	INTERNAL_DECORATOR_COMPUTE(RHICopyBufferRegion)(DestBuffer, DstOffset, SourceBuffer, SrcOffset, NumBytes);
 }
 
 void FRHICommandBindAccelerationStructureMemory::Execute(FRHICommandListBase& CmdList)

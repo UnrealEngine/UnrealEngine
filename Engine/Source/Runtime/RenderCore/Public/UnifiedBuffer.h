@@ -403,7 +403,7 @@ class FRDGScatterUploadBuilder
 {
 public:
 	using FPassFunction = TFunction<void(FRDGScatterUploader&)>;
-	using FCommandListFunction = TFunction<void(FRHICommandList&)>;
+	using FCommandListFunction = TFunction<void(FRHIComputeCommandList&)>;
 
 	static UE::Tasks::FTask Process(
 		FRDGBuilder& GraphBuilder,

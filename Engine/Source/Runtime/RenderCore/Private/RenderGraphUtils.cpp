@@ -410,7 +410,7 @@ void AddCopyBufferPass(FRDGBuilder& GraphBuilder, FRDGBufferRef DstBuffer, uint6
 		RDG_EVENT_NAME("CopyBuffer(%s Size=%ubytes)", SrcBuffer->Name, SrcBuffer->Desc.GetSize()),
 		Parameters,
 		ERDGPassFlags::Copy,
-		[&Parameters, SrcBuffer, DstBuffer, SrcOffset, DstOffset, NumBytes](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[&Parameters, SrcBuffer, DstBuffer, SrcOffset, DstOffset, NumBytes](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			RHICmdList.CopyBufferRegion(DstBuffer->GetRHI(), DstOffset, SrcBuffer->GetRHI(), SrcOffset, NumBytes);
 		});
@@ -873,7 +873,7 @@ void AddEnqueueCopyPass(FRDGBuilder& GraphBuilder, FRHIGPUBufferReadback* Readba
 		RDG_EVENT_NAME("EnqueueCopy(%s)", SourceBuffer->Name),
 		PassParameters,
 		ERDGPassFlags::Readback,
-		[Readback, SourceBuffer, NumBytes](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[Readback, SourceBuffer, NumBytes](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 	{
 		Readback->EnqueueCopy(RHICmdList, SourceBuffer->GetRHI(), NumBytes);
 	});

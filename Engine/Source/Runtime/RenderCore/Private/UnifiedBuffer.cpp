@@ -1154,7 +1154,7 @@ UE::Tasks::FTask FRDGScatterUploadBuilder::Execute(FRDGBuilder& GraphBuilder)
 	{
 		const bool bUseAsyncTask = MaxBytes > 32 * 1024 || !CommandListFunctions.IsEmpty();
 
-		Task = GraphBuilder.AddCommandListSetupTask([Passes = Passes, CommandListFunctions = MoveTemp(CommandListFunctions)] (FRHICommandList& RHICmdList)
+		Task = GraphBuilder.AddCommandListSetupTask([Passes = Passes, CommandListFunctions = MoveTemp(CommandListFunctions)] (FRHIComputeCommandList& RHICmdList)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FRDGScatterUploadBuilder);
 			for (auto& Pass : Passes)

@@ -35,7 +35,7 @@ FRHIGPUBufferReadback::FRHIGPUBufferReadback(FName RequestName) : FRHIGPUMemoryR
 {
 }
 
-void FRHIGPUBufferReadback::EnqueueCopy(FRHICommandList& RHICmdList, FRHIBuffer* SourceBuffer, uint32 NumBytes)
+void FRHIGPUBufferReadback::EnqueueCopy(FRHIComputeCommandList& RHICmdList, FRHIBuffer* SourceBuffer, uint32 NumBytes)
 {
 	Fence->Clear();
 	LastCopyGPUMask = RHICmdList.GetGPUMask();
