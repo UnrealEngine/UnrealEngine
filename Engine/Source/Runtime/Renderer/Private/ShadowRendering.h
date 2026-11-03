@@ -498,6 +498,12 @@ public:
 	/** For split cascades, stores the densely-packed index into CSMDepthReuseData for interval calculations. */
 	int32 CSMShadowDepthReuseIndex;
 
+	/**
+	 * UE59 web: index of the cube face for a whole-scene point or rect light shadow rendered as one perspective shadow per face
+	 * (the WebGPU SM5 fallback for one-pass cube shadows); INDEX_NONE for every other shadow.
+	 */
+	int32 CubeFaceShadowIndex;
+
 	EShadowMeshSelection MeshSelectionMask = EShadowMeshSelection::All;
 
 	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> VirtualShadowMapPerLightCacheEntry;
@@ -915,6 +921,15 @@ public:
 			return CSMShadowDepthReuseIndex;
 		}
 		return CascadeSettings.ShadowSplitIndex;
+	}
+
+	/**
+	 * Index of this shadow's entry in the light's cached shadow maps (FCSMSceneExtension): the cascade for a directional light,
+	 * the face for a per-face cube shadow (UE59 web), 0 otherwise.
+	 */
+	FORCEINLINE int32 GetCachedShadowMapIndex() const
+	{
+		return CubeFaceShadowIndex >= 0 ? CubeFaceShadowIndex : FMath::Max(CascadeSettings.ShadowSplitIndex, 0);
 	}
 
 	/** Determine if a CSM cascade should call RenderDepth this frame based on heuristic. */
