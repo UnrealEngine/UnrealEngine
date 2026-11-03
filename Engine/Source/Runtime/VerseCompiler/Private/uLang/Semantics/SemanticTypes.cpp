@@ -171,6 +171,15 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
         PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable, Flag).AsCString());
 }
 
+bool CTypeType::CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const
+{
+    ETypeConstraintFlags TypeConstraints = ETypeConstraintFlags::None;
+    const CNormalType& NormalType =
+        SemanticTypeUtils::StripCastableAndConcrete(*_PositiveType, TypeConstraints).GetNormalType();
+    const CClass* Class = NormalType.AsNullable<CClass>();
+    return DataDefinition._EnclosingScope.CanAccessEpicInternal() && Class && !Class->IsStruct();
+}
+
 
 //=======================================================================================
 // CTupleType

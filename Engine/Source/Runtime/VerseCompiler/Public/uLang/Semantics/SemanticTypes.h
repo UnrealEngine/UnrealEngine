@@ -468,6 +468,7 @@ public:
     }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
+    virtual bool CanBePredictsVarDataType(const CDataDefinition& DataDefinition) const override;
 
 private:
     const CTypeBase* _NegativeType;

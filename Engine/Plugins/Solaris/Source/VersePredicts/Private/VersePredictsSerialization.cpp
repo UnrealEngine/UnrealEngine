@@ -268,7 +268,7 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 
 			FString ClassPath = StringCast<TCHAR>(*StringCellValue(*RepContext.Cells, PathStringID)).Get();
 			// TODO: schedule an async load and use FindObject instead
-			UClass* LoadedClass = LoadObject<UVerseClass>(nullptr, *ClassPath);
+			UClass* LoadedClass = LoadObject<UClass>(nullptr, *ClassPath);
 			if (!LoadedClass)
 			{
 				PREDICTS_LOG(Log, RepContext.CallerNode, "%ls: not available, waiting (%ls)",
@@ -602,6 +602,11 @@ static void PredictsSerializeObjectRefSave(UObject* Obj, FRepContext& RepContext
 	FVersePredictsID ObjectCellID = RepContext.ServerFindObjectID(Obj);
 	PredictsSerialize(ObjectCellID, RepContext);
 
+	if (ObjectCellID.Kind() == EPredictsKind::Class)
+	{
+		return;
+	}
+
 	FPredictsCell* HeaderCell = RepContext.Cells->Find(HeaderCellIDFrom(ObjectCellID));
 	check(HeaderCell);
 	if (HeaderCell->ObjectHeader.ManagedContext != 0)
@@ -662,6 +667,10 @@ static void PredictsSerializeVRestValue(FValueRef& Value, FRepContext& RepContex
 		if (Verse::VRef* AsRef = ActualValue.DynamicCast<Verse::VRef>())
 		{
 			ActualValue = AsRef->Get(Context);
+		}
+		if (Verse::VClass* Class = ActualValue.DynamicCast<Verse::VClass>())
+		{
+			ActualValue = Verse::VValue{Class->GetUETypeChecked<UClass>()};
 		}
 		return ActualValue;
 	});

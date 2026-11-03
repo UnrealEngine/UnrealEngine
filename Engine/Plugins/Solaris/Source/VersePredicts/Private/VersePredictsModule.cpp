@@ -293,8 +293,17 @@ struct FNodeState
 	UObject* FindObjectWithID(FVersePredictsID SelfID)
 	{
 		FPredictsCell* Cell = Cells.Find(SelfID);
-		UObject* MaybeObj = (Cell && SelfID.Kind() == EPredictsKind::Object) ? Cell->Object.Obj.Get() : nullptr;
-		return MaybeObj;
+		if (!Cell)
+		{
+			return nullptr;
+		}
+
+		if (SelfID.Kind() == EPredictsKind::Class)
+		{
+			return Cell->Class.Ptr.Get();
+		}
+
+		return SelfID.Kind() == EPredictsKind::Object ? Cell->Object.Obj.Get() : nullptr;
 	}
 
 	void CancelTimer(FVersePredictsTimer& Timer)
@@ -644,6 +653,21 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 	}
 	virtual FString GetReferencerName() const override { return TEXT("VersePredictsModule::Server"); }
 
+	FVersePredictsID RegisterClass(UClass* Class, bool bMarkDirty)
+	{
+		const FNodeState::FInternedClass InternedClass{Node.InternClass(Class)};
+		if (bMarkDirty && InternedClass.bNewClass)
+		{
+			MarkCellDirtyFor(FVersePredictsNode::Server(), InternedClass.ClassID);
+			if (InternedClass.bNewClassPath)
+			{
+				MarkCellDirtyFor(FVersePredictsNode::Server(), InternedClass.PathStringID);
+			}
+		}
+
+		return InternedClass.ClassID;
+	}
+
 	FVersePredictsID RegisterObject(UObject* Obj, bool bMarkDirty = true)
 	{
 		if (const FVersePredictsID* ExistingID = Node.IDFromObject.Find(Obj))
@@ -666,18 +690,10 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		const FVersePredictsID HeaderCellID = Node.AllocateID(EPredictsKind::ObjectHeader);
 		const FVersePredictsID ObjectCellID = ObjectCellIDFrom(HeaderCellID);
 
-		UClass* Class = Obj->GetClass();
-		const bool bNeedsClass = !!Cast<UVerseClass>(Class);
-		FNodeState::FInternedClass InternedClass;
-		if (bNeedsClass)
-		{
-			InternedClass = Node.InternClass(Class);
-		}
-
 		FPredictsCell HeaderCell{FPredictsCell::FObjectHeader{ObjHandlerContext}};
-		if (bNeedsClass)
+		if (UVerseClass* Class = Cast<UVerseClass>(Obj->GetClass()))
 		{
-			HeaderCell.ObjectHeader.ClassCellID = InternedClass.ClassID;
+			HeaderCell.ObjectHeader.ClassCellID = RegisterClass(Class, bMarkDirty);
 		}
 		Node.Cells.Add(HeaderCellID, HeaderCell);
 
@@ -685,14 +701,6 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 
 		if (bMarkDirty)
 		{
-			if (bNeedsClass && InternedClass.bNewClass)
-			{
-				MarkCellDirtyFor(FVersePredictsNode::Server(), InternedClass.ClassID);
-				if (InternedClass.bNewClassPath)
-				{
-					MarkCellDirtyFor(FVersePredictsNode::Server(), InternedClass.PathStringID);
-				}
-			}
 			MarkCellDirtyFor(FVersePredictsNode::Server(), HeaderCellID);
 			MarkCellDirtyFor(FVersePredictsNode::Server(), ObjectCellID);
 			ScheduleReplicationToClients();
@@ -1426,6 +1434,12 @@ void FPredictsReachabilityCollector::ComputeReachability()
 
 void FPredictsReachabilityCollector::Visit(UObject* Object, FNodeSet IncomingClients)
 {
+	if (UClass* Class = Cast<UClass>(Object))
+	{
+		Server.RegisterClass(Class, /* bMarkDirty = */ true);
+		return;
+	}
+
 	const FVersePredictsID CellID = Server.RegisterObject(Object, /* bMarkDirty = */ true);
 
 	FNodeSet RelevantClients = Server.GetRelevantClients(CellID, AllClients);
@@ -1524,6 +1538,10 @@ void FPredictsReachabilityCollector::HandleField(FProperty* Prop, void* ValuePtr
 			if (Verse::VRef* AsRef = ActualValue.DynamicCast<Verse::VRef>())
 			{
 				ActualValue = AsRef->Get(Context);
+			}
+			if (Verse::VClass* Class = ActualValue.DynamicCast<Verse::VClass>())
+			{
+				ActualValue = Verse::VValue{Class->GetUETypeChecked<UClass>()};
 			}
 			return ActualValue;
 		});
@@ -2017,7 +2035,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			return Class;
 		}
 		const FAnsiString& ClassPath = StringCellValue(Node.Cells, ClassCell->Class.PathStringID);
-		UClass* LoadedClass = LoadObject<UVerseClass>(nullptr, StringCast<TCHAR>(*ClassPath).Get());
+		UClass* LoadedClass = LoadObject<UClass>(nullptr, StringCast<TCHAR>(*ClassPath).Get());
 		ClassCell->Class.Ptr = LoadedClass;
 		return LoadedClass;
 	}
