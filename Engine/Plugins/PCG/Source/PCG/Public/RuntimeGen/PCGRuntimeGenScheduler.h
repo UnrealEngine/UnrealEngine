@@ -100,7 +100,7 @@ public:
 	void ResumeGeneration();
 
 	/** Whether any generation pause requests remain outstanding. */
-	bool IsGenerationPaused() const;
+	PCG_API bool IsGenerationPaused() const;
 
 	/** Whether this source has queued generation or a deferred refresh. Returns false when runtime generation is paused or disabled.
 	 * Call on the game thread. Does not predict future eligibility. */
