@@ -224,7 +224,7 @@ namespace
 		}
 	};
 
-#if WITH_PROFILEGPU && !UE59_COMPAT // UE6 RHI UE::RHI::GPUProfiler::SetProfileCaptureCallback/ProfileNextFrame (52974165) are not in 5.8: the GPU profile tool is left out
+#if WITH_PROFILEGPU
 	// Number of rendered frames to wait before arming the next-frame capture.
 	// An agent driving this tool can stall the game thread around the call
 	// (LLM response, blocking IO in the assistant UI, etc.); deferring past
@@ -319,7 +319,7 @@ namespace
 
 UGpuProfileResult* UGpuProfilerToolset::TriggerGPUProfile(float MinInclusiveMs)
 {
-#if WITH_PROFILEGPU && !UE59_COMPAT // UE6 RHI UE::RHI::GPUProfiler::SetProfileCaptureCallback/ProfileNextFrame (52974165) are not in 5.8: the GPU profile tool is left out
+#if WITH_PROFILEGPU
 	UGpuProfileResult* Result = NewObject<UGpuProfileResult>();
 	TStrongObjectPtr<UGpuProfileResult> StrongResult(Result);
 

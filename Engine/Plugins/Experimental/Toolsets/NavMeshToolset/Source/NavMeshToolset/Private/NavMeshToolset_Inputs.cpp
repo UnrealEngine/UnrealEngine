@@ -321,7 +321,6 @@ FNavMeshToolsetInvokersReport UNavMeshToolset::ListNavInvokers(UWorld* const Wor
 	Report.bInvokerOnlyGeneration = NavSys->IsActiveTilesGenerationEnabled();
 	Report.SeedBounds = NavSys->GetInvokersSeedBounds();
 
-#if !UE59_COMPAT // UNavigationSystemV1::ForEachNavigationInvoker is UE6-only: no invoker list in 5.9
 	NavSys->ForEachNavigationInvoker([&Report, NavSys](const FNavigationInvoker& Invoker)
 	{
 		if (Report.Invokers.Num() >= NavMeshToolsetBudgets::MaxResultsCeiling)
@@ -345,7 +344,6 @@ FNavMeshToolsetInvokersReport UNavMeshToolset::ListNavInvokers(UWorld* const Wor
 			Entry.Location = InvokerLocation;
 		}
 	});
-#endif
 
 	for (const TObjectPtr<ANavigationData>& NavData : NavSys->NavDataSet)
 	{

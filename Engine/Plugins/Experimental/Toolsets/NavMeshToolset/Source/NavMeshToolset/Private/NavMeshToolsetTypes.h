@@ -863,15 +863,15 @@ struct FNavMeshToolsetInvokerInfo
 	UPROPERTY()
 	TObjectPtr<AActor> Actor;
 
-	/** Readable invoker name (covers interface-based invokers and raw records, which have no actor). */
+	/** Readable invoker name (covers interface-based invokers with no actor). */
 	UPROPERTY()
 	FString InvokerName;
 
-	/** Invoker location: the actor's or object's now, or the location a raw record's owner last supplied. */
+	/** Current invoker location. */
 	UPROPERTY()
 	FVector Location = FVector::ZeroVector;
 
-	/** True when Location could be resolved. */
+	/** True when Location is valid this frame. */
 	UPROPERTY()
 	bool bLocationValid = false;
 
@@ -925,7 +925,7 @@ struct FNavMeshToolsetInvokersReport
 	UPROPERTY()
 	bool bInvokerOnlyGeneration = false;
 
-	/** Every registered invoker, then every raw record (UNavigationSystemV1::SetRawInvokers): no actor, named "<Owner>[<Index>]". */
+	/** Every registered invoker. */
 	UPROPERTY()
 	TArray<FNavMeshToolsetInvokerInfo> Invokers;
 

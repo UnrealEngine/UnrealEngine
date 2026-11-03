@@ -17,7 +17,7 @@ class FPerfToolsetModule : public IModuleInterface
 #if STATS
 		UToolsetRegistry::RegisterToolsetClass(UStatsToolset::StaticClass());
 #endif
-#if WITH_PROFILEGPU && !UE59_COMPAT // UE6 RHI UE::RHI::GPUProfiler::SetProfileCaptureCallback/ProfileNextFrame (52974165) are not in 5.8: the GPU profile tool is left out
+#if WITH_PROFILEGPU
 		UToolsetRegistry::RegisterToolsetClass(UGpuProfilerToolset::StaticClass());
 #endif
 		UToolsetRegistry::EnableCookedRuntimeSupport(TEXT("PerfToolset"));
@@ -25,7 +25,7 @@ class FPerfToolsetModule : public IModuleInterface
 
 	void ShutdownModule()
 	{
-#if WITH_PROFILEGPU && !UE59_COMPAT // UE6 RHI UE::RHI::GPUProfiler::SetProfileCaptureCallback/ProfileNextFrame (52974165) are not in 5.8: the GPU profile tool is left out
+#if WITH_PROFILEGPU
 		UToolsetRegistry::UnregisterToolsetClass(UGpuProfilerToolset::StaticClass());
 #endif
 #if STATS

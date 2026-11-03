@@ -323,7 +323,6 @@ TArray<FClothSimulationLiveStats> UChaosClothAssetToolset::GetLiveClothSimulatio
 			Stats.NumIterations = Simulation->GetNumIterations();
 			Stats.NumSubsteps = Simulation->GetNumSubsteps();
 
-#if !UE59_COMPAT // GetColliderCounts / FClothCollisionCounts are UE6-only: bCollidersSupported stays false in 5.9
 			const FClothCollisionCounts ColliderCounts = Simulation->GetColliderCounts();
 			Stats.bCollidersSupported = ColliderCounts.bIsSupported;
 			Stats.NumColliderSpheres = ColliderCounts.NumSpheres;
@@ -331,7 +330,6 @@ TArray<FClothSimulationLiveStats> UChaosClothAssetToolset::GetLiveClothSimulatio
 			Stats.NumColliderConvexes = ColliderCounts.NumConvexes;
 			Stats.NumColliderBoxes = ColliderCounts.NumBoxes;
 			Stats.NumColliderExtrudedTaperedCapsules = ColliderCounts.NumExtrudedTaperedCapsules;
-#endif
 		}
 	}
 
