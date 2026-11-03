@@ -272,8 +272,6 @@ private:
 		TByteAddressBufferScatterUploader<float> BoneObjectSpaceUploader;
 		FCompressedBoneTransformBufferScatterUploader TransformDataUploader;
 	};
-	
-	bool IsEnabled() const { return Buffers.IsValid(); }
 
 	void FinishSkinningBufferUpload(
 		FRDGBuilder& GraphBuilder,

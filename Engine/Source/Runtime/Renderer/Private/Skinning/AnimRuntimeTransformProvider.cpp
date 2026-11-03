@@ -13,14 +13,13 @@ FAnimRuntimeTransformProvider::FAnimRuntimeTransformProvider(FScene& InScene)
 
 void FAnimRuntimeTransformProvider::InitExtension(FScene& InScene)
 {
-	if (auto TransformProvider = InScene.GetExtensionPtr<FSkinningTransformProvider>())
-	{
-		TransformProvider->RegisterProvider(
-			AnimRuntimeProviderId,
-			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimRuntimeTransformProvider::ProvideAnimRuntimeTransforms),
-			false /* Use skeleton batching */
-		);
-	}
+	FSkinningTransformProvider& TransformProvider = InScene.GetExtension<FSkinningTransformProvider>();
+
+	TransformProvider.RegisterProvider(
+		AnimRuntimeProviderId,
+		FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimRuntimeTransformProvider::ProvideAnimRuntimeTransforms),
+		false /* Use skeleton batching */
+	);
 }
 
 void FAnimRuntimeTransformProvider::RegisterProxy(FAnimRuntimeTransformProviderProxy* Proxy)

@@ -139,10 +139,7 @@ void FSkinningCacheScheduler::LaunchPlan(
 		return;
 	}
 
-	const FSkinningTransformProvider* TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>();
-	check(TransformProvider);
-
-	const uint32 ProviderSerial = TransformProvider->GetRegistrationSerial();
+	const uint32 ProviderSerial = Scene.GetExtension<FSkinningTransformProvider>().GetRegistrationSerial();
 
 	if (ProviderSerial != LastProviderSerial)
 	{

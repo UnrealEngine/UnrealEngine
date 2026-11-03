@@ -173,11 +173,7 @@ FScreenPassTexture FAnimSequenceTransformProviderDebugView::PostProcessPass_Rend
 	}
 
 	const FScene* Scene = static_cast<const FScene*>(View.Family->Scene);
-	const FAnimSequenceTransformProvider* Provider = Scene->GetExtensionPtr<FAnimSequenceTransformProvider>();
-	if (!Provider)
-	{
-		return MoveTemp(Output);
-	}
+	const FAnimSequenceTransformProvider* Provider = &Scene->GetExtension<FAnimSequenceTransformProvider>();
 
 	CaptureHistory(*Provider);
 	AddDrawCanvasPass(GraphBuilder, {}, View, Output,

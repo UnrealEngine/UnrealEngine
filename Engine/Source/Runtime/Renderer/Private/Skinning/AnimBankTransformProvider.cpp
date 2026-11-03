@@ -101,22 +101,21 @@ FAnimBankTransformProvider::FAnimBankTransformProvider(FScene& InScene)
 
 void FAnimBankTransformProvider::InitExtension(FScene& InScene)
 {
-	if (auto TransformProvider = InScene.GetExtensionPtr<FSkinningTransformProvider>())
-	{
-		// Register GPU animation bank transform provider
-		TransformProvider->RegisterProvider(
-			AnimBankGPUProviderId,
-			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimBankTransformProvider::ProvideGPUBankTransforms),
-			false /* Use skeleton batching */
-		);
+	FSkinningTransformProvider& TransformProvider = InScene.GetExtension<FSkinningTransformProvider>();
 
-		// Register CPU animation bank transform provider
-		TransformProvider->RegisterProvider(
-			AnimBankCPUProviderId,
-			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimBankTransformProvider::ProvideCPUBankTransforms),
-			false /* Use skeleton batching */
-		);
-	}
+	// Register GPU animation bank transform provider
+	TransformProvider.RegisterProvider(
+		AnimBankGPUProviderId,
+		FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimBankTransformProvider::ProvideGPUBankTransforms),
+		false /* Use skeleton batching */
+	);
+
+	// Register CPU animation bank transform provider
+	TransformProvider.RegisterProvider(
+		AnimBankCPUProviderId,
+		FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimBankTransformProvider::ProvideCPUBankTransforms),
+		false /* Use skeleton batching */
+	);
 }
 
 void FAnimBankTransformProvider::RegisterAnimBank(FAnimBankTransformProviderProxy* Proxy)

@@ -140,14 +140,8 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 		return;
 	}
 
-	const FSkinningSceneExtension* SkinningExtension = Scene->GetExtensionPtr<FSkinningSceneExtension>();
-	if (SkinningExtension == nullptr)
-	{
-		return;
-	}
-
 	TArray<FPrimitiveSceneInfo*> SkinnedPrimitives;
-	SkinningExtension->GetSkinnedPrimitives(SkinnedPrimitives);
+	Scene->GetExtension<FSkinningSceneExtension>().GetSkinnedPrimitives(SkinnedPrimitives);
 
 	TArray<FSkinnedMeshPrimitive> Primitives;
 	Primitives.Reserve(SkinnedPrimitives.Num());

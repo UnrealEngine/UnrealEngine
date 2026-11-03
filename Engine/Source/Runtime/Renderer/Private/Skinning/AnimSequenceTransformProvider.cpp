@@ -482,16 +482,15 @@ void FAnimSequenceTransformProvider::WriteBoneTransform(TArrayView<FVector4f>& D
 
 void FAnimSequenceTransformProvider::InitExtension(FScene& InScene)
 {
-	if (auto TransformProvider = InScene.GetExtensionPtr<FSkinningTransformProvider>())
-	{
-		TransformProvider->RegisterProvider(
-			AnimSequenceProviderId,
-			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimSequenceTransformProvider::ProvideTransforms),
-			false /* Use skeleton batching */,
-			ESkinningProviderPhase::SceneUpdate,
-			FSkinningTransformProvider::FOnQueryActiveSlots::CreateRaw(this, &FAnimSequenceTransformProvider::QueryActiveSlots)
-		);
-	}
+	FSkinningTransformProvider& TransformProvider = InScene.GetExtension<FSkinningTransformProvider>();
+
+	TransformProvider.RegisterProvider(
+		AnimSequenceProviderId,
+		FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FAnimSequenceTransformProvider::ProvideTransforms),
+		false /* Use skeleton batching */,
+		ESkinningProviderPhase::SceneUpdate,
+		FSkinningTransformProvider::FOnQueryActiveSlots::CreateRaw(this, &FAnimSequenceTransformProvider::QueryActiveSlots)
+	);
 }
 
 void FAnimSequenceTransformProvider::BuildBoneTables(
