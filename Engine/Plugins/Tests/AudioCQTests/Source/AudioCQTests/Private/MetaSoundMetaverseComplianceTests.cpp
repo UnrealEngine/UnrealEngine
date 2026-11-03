@@ -49,6 +49,8 @@
 #include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Metasound.h"
+#include "MetasoundAssetBase.h"
+#include "MetasoundAssetManager.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDataReference.h"
@@ -62,6 +64,7 @@
 #include "MetasoundOperatorBuilder.h"
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundTrigger.h"
+#include "MetasoundUObjectRegistry.h"
 #include "MetasoundWave.h"
 #include "Sound/SoundWave.h"
 #include "UObject/StrongObjectPtr.h"
@@ -76,6 +79,23 @@ namespace MetaSoundMetaverseComplianceTestsPrivate
 		FMetasoundFrontendLiteral Literal;
 		Literal.Set(InValue);
 		return Literal;
+	}
+
+	// The parent is rehomed into a /Temp package with RF_Standalone so IsAsset() accepts it, which
+	// also means dropping the strong pointer never lets GC collect it. Left alive, it stays in the
+	// node class and asset registries and is rebuilt by unrelated later tests (e.g. at PIE start).
+	void ReleaseRehomedParent(TStrongObjectPtr<UObject>& InParent)
+	{
+		if (UObject* Parent = InParent.Get())
+		{
+			if (FMetasoundAssetBase* ParentAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(Parent))
+			{
+				ParentAsset->UnregisterGraphWithFrontend();
+			}
+			Metasound::Frontend::IMetaSoundAssetManager::GetChecked().RemoveAsset(*Parent);
+			Parent->ClearFlags(RF_Standalone);
+		}
+		InParent.Reset();
 	}
 }
 
@@ -164,6 +184,9 @@ TEST_CLASS_WITH_TAGS(MetaSoundMetaverseComplianceTests, "Audio.MetaverseComplian
 		NewInput.NodeID = FGuid::NewGuid();
 		NewInput.VertexID = FGuid::NewGuid();
 		NewInput.AccessType = EMetasoundFrontendVertexAccessType::Reference;
+		// Without a default the parent's document is invalid: building its graph ensures in
+		// FindInputLiteralForInputNode (InputDefault) whenever the asset is next registered.
+		NewInput.AddDefault(Metasound::Frontend::DefaultPageID) = MakeFloatLiteral(2.0f);
 
 		const FMetasoundFrontendNode* NewNode = GetLiveParentBuilder().AddGraphInput(MoveTemp(NewInput));
 		ASSERT_THAT(IsNotNull(NewNode));
@@ -184,7 +207,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundMetaverseComplianceTests, "Audio.MetaverseComplian
 	void ResyncPresetFromParent()
 	{
 		PresetBuilder->SetTemplateProperties<FMetaSoundFrontendPresetTemplate>(
-			[](FMetaSoundFrontendPresetTemplate&) { });
+			[](FMetaSoundFrontendPresetTemplate&) {});
 	}
 
 	bool PresetHasInput(FName InputName)
@@ -248,7 +271,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundMetaverseComplianceTests, "Audio.MetaverseComplian
 	AFTER_EACH()
 	{
 		PresetBuilder.Reset();
-		ParentPatch.Reset();
+		MetaSoundMetaverseComplianceTestsPrivate::ReleaseRehomedParent(ParentPatch);
 		ParentBuilder.Reset();
 	}
 
@@ -515,7 +538,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundPresetGraphRewireComplianceTests, "Audio.Metaverse
 	void ResyncPresetFromParent()
 	{
 		PresetBuilder->SetTemplateProperties<FMetaSoundFrontendPresetTemplate>(
-			[](FMetaSoundFrontendPresetTemplate&) { });
+			[](FMetaSoundFrontendPresetTemplate&) {});
 	}
 
 	// The preset's own Marker output class member: name, type, and presence, exactly as exposed
@@ -543,7 +566,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundPresetGraphRewireComplianceTests, "Audio.Metaverse
 	AFTER_EACH()
 	{
 		PresetBuilder.Reset();
-		ParentPatch.Reset();
+		MetaSoundMetaverseComplianceTestsPrivate::ReleaseRehomedParent(ParentPatch);
 		ParentBuilder.Reset();
 	}
 
@@ -670,7 +693,7 @@ namespace MetaSoundPresetWavePropagationCompliancePrivate
 		BuilderSettings.bValidateOperatorOutputsAreBound = true;
 		BuilderSettings.bValidateVerticesExist = true;
 
-		const FOperatorSettings OperatorSettings{SampleRate, static_cast<float>(SampleRate) / SamplesPerBlock};
+		const FOperatorSettings OperatorSettings{ SampleRate, static_cast<float>(SampleRate) / SamplesPerBlock };
 
 		FMetasoundEnvironment Environment;
 		Environment.SetValue<uint64>(CoreInterface::Environment::InstanceID, 123);
@@ -724,7 +747,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundPresetWavePropagationComplianceTests, "Audio.Metav
 	FGuid WaveOutputNodeID;
 	FGuid WaveOutputInputVertexID;
 
-	void AddDummyAudioOutput(FMetaSoundFrontendDocumentBuilder& Builder)
+	void AddDummyAudioOutput(FMetaSoundFrontendDocumentBuilder & Builder)
 	{
 		using namespace MetaSoundPresetWavePropagationCompliancePrivate;
 
@@ -830,7 +853,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundPresetWavePropagationComplianceTests, "Audio.Metav
 	void ResyncPresetFromParent()
 	{
 		PresetBuilder->SetTemplateProperties<FMetaSoundFrontendPresetTemplate>(
-			[](FMetaSoundFrontendPresetTemplate&) { });
+			[](FMetaSoundFrontendPresetTemplate&) {});
 	}
 
 	// The workaround this class exists to demonstrate: OnPlay added directly to the preset's own
@@ -877,7 +900,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundPresetWavePropagationComplianceTests, "Audio.Metav
 	AFTER_EACH()
 	{
 		PresetBuilder.Reset();
-		ParentPatch.Reset();
+		MetaSoundMetaverseComplianceTestsPrivate::ReleaseRehomedParent(ParentPatch);
 		ParentBuilder.Reset();
 		WaveB.Reset();
 		WaveA.Reset();
@@ -1012,7 +1035,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundSourcePresetSmokeTests, "Audio.MetaverseCompliance
 	void ResyncPresetFromParent()
 	{
 		PresetBuilder->SetTemplateProperties<FMetaSoundFrontendPresetTemplate>(
-			[](FMetaSoundFrontendPresetTemplate&) { });
+			[](FMetaSoundFrontendPresetTemplate&) {});
 	}
 
 	bool PresetHasInput(FName InputName)
@@ -1032,7 +1055,7 @@ TEST_CLASS_WITH_TAGS(MetaSoundSourcePresetSmokeTests, "Audio.MetaverseCompliance
 	AFTER_EACH()
 	{
 		PresetBuilder.Reset();
-		ParentPatch.Reset();
+		MetaSoundMetaverseComplianceTestsPrivate::ReleaseRehomedParent(ParentPatch);
 		ParentBuilder.Reset();
 	}
 
