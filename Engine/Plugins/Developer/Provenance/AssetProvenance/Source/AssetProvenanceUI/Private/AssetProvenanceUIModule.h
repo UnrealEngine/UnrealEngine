@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "App/UnrealAssetProvenanceApp.h"
+#include "ContextMenu/ProvenanceTestContextMenuManager.h"
+#include "IAssetProvenanceUIModule.h"
+#include "Templates/UniquePtr.h"
+
+namespace UE::AssetProvenanceUI
+{
+class FAssetProvenanceUIModule : public IAssetProvenanceUIModule
+{
+public:
+
+	//~ Begin IModuleInterface Interface
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+	//~ End IModuleInterface Interface
+
+private:
+
+	TUniquePtr<FUnrealAssetProvenanceApp> App;
+
+	/** Adds the "Provenance Test" entries to the content browser's asset context menu. */
+	TUniquePtr<FProvenanceTestContextMenuManager> ProvenanceTestContextMenu;
+};
+}
