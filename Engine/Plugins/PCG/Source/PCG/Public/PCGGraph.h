@@ -568,6 +568,7 @@ public:
 	
 	UE_API void DisableNotificationsForEditor();
 	UE_API void EnableNotificationsForEditor();
+	bool AreNotificationsForEditorDisabled() const { return GraphChangeNotificationsDisableCounter > 0; }
 	UE_API void ToggleUserPausedNotificationsForEditor();
 	bool NotificationsForEditorArePausedByUser() const { return bUserPausedNotificationsInGraphEditor; }
 
@@ -855,9 +856,10 @@ private:
 	mutable FComputeGraphInstancePool AllComputeGraphInstances;
 
 #if WITH_EDITOR
-	/** Sends a change notification. Demotes change if the compiled tasks are not significantly changed. */
+	UE_DEPRECATED(5.9, "Use NotifyGraphChanged instead. The change demotion logic now runs inside NotifyGraphChanged, and the bForce argument is obsolete.")
 	UE_API void NotifyGraphStructureChanged(EPCGChangeType ChangeType, bool bForce = false);
 
+	/** Sends a change notification. Demotes change if the compiled tasks are not significantly changed. */
 	UE_API void NotifyGraphChanged(EPCGChangeType ChangeType);
 
 	UE_API void OnNodeChanged(UPCGNode* InNode, EPCGChangeType ChangeType);

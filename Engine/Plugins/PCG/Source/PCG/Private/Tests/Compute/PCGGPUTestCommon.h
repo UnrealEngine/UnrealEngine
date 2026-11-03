@@ -26,6 +26,9 @@ struct FPCGGPUGraphTestRunnerConfig
 
 	/** Extent of the box component attached to the test actor. Controls the PCG component's grid bounds. */
 	FVector BoundsExtent = FVector(2500.f);
+
+	/** Disable change notifications on graph, which will avoid recompiling on edits. Notifications automatically re-enabled when test is executed. */
+	bool bDisableGraphChangeNotifications = true;
 };
 
 namespace PCGGPUTestCommon
