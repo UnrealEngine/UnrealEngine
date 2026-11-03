@@ -283,7 +283,12 @@ bool FMovieGraphEditorWorldDirectorPinBindingTest::RunTest(const FString& Parame
 	Sequence->Initialize();
 	FMovieSceneSequenceEditor* SequenceEditor = FMovieSceneSequenceEditor::Find(Sequence);
 	UBlueprint* DirectorBlueprint = SequenceEditor ? SequenceEditor->GetOrCreateDirectorBlueprint(Sequence) : nullptr;
-	if (!TestNotNull(TEXT("Sequence has a Director Blueprint"), DirectorBlueprint) || !TestFalse(TEXT("Director Blueprint has an event graph"), DirectorBlueprint->UbergraphPages.IsEmpty()))
+	if (!DirectorBlueprint)
+	{
+		AddError(TEXT("Sequence has no Director Blueprint"));
+		return false;
+	}
+	if (!TestFalse(TEXT("Director Blueprint has an event graph"), DirectorBlueprint->UbergraphPages.IsEmpty()))
 	{
 		return false;
 	}
