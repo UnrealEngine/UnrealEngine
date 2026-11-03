@@ -11,6 +11,7 @@
 #include "GPUSortManager.h"
 #include "SceneInterface.h"
 #include "RenderingThread.h"
+#include "RHIGlobals.h"
 
 namespace FXConsoleVariables
 {
@@ -50,6 +51,14 @@ TSharedRef<FFXSystemInterface> FFXSystemInterface::Create(ERHIFeatureLevel::Type
 	Scene->SetFXSystem(&Set.Get());
 	Set->SetSceneInterface(Scene);
 	Set->SetScene((FScene*)Scene);
+
+	// FX systems are built against the RHI's capabilities (Niagara's GPU dispatch asks whether ray tracing is allowed,
+	// which checks the RHI is initialized), so a host without one gets the set alone. UWorld::RecreateScene creates a
+	// set again when the world has one, so the members are built if an RHI is initialized later.
+	if (!GIsRHIInitialized)
+	{
+		return Set;
+	}
 
 	if (DefaultFXSystemDelegate.IsBound())
 	{
