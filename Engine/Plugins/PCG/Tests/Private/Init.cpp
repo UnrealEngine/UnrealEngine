@@ -41,6 +41,8 @@ static void PreventLoadingOfEditorOnlyData()
 		TEXT("/Engine/EngineFonts/Roboto"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent_OneSided"),
+		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent_OutputDepthAndVelocity"),
+		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent_OutputDepthAndVelocity_OneSided"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque_OneSided"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Masked"),
