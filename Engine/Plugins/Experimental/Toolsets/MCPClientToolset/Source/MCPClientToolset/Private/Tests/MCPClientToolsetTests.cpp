@@ -23,8 +23,6 @@
 
 namespace
 {
-// Unreal vendor extension wire names, written out here so a change to the client's constants fails these tests.
-static constexpr const TCHAR* ExecutionStateGetMethod = TEXT("com.epicgames.unrealengine/executionState/get");
 static constexpr const TCHAR* ToolCallRefusalMetadata = TEXT("com.epicgames.unrealengine/toolCallRefusal");
 
 struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
@@ -49,8 +47,6 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 	FString InitializeMetadata;
 	// Number of tools/call requests refused before one runs.
 	int32 RefusalsRemaining = 0;
-	// Number of executionState/get replies that report blocked before one reports clear.
-	int32 BlockedReportsRemaining = 0;
 	// Refusals leave out the toolCallRefusal proof.
 	bool bOmitRefusalProof = false;
 	FHttpResultCallback HeldCatalogCallback;
@@ -183,15 +179,6 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 				{
 					++Server->PrematureRequestCount;
 					Respond(Callback, EHttpServerResponseCodes::BadRequest, TEXT("{}"));
-				}
-				else if (Method == ExecutionStateGetMethod)
-				{
-					const bool bBlocked = Server->BlockedReportsRemaining > 0;
-					if (bBlocked)
-					{
-						--Server->BlockedReportsRemaining;
-					}
-					Respond(Callback, EHttpServerResponseCodes::Ok, FString::Printf(TEXT(R"({"jsonrpc":"2.0","id":%d,"result":{"version":1,"executionBlocked":%s}})"), Id, bBlocked ? TEXT("true") : TEXT("false")));
 				}
 				else if (Method == TEXT("tools/call") && Server->RefusalsRemaining > 0)
 				{
@@ -685,19 +672,18 @@ void FMCPClientToolsetSpec::Define()
 		}
 	});
 
-	// A refusal with proof waits for the editor to report execution unblocked; one without the proof is the call's outcome.
-	Describe(TEXT("ModalRecoveryHTTP"), [this]()
+	// A modal refusal is terminal, even when it proves that execution never started.
+	Describe(TEXT("ModalRefusalHTTP"), [this]()
 	{
 		for (int32 Scenario = 0; Scenario < 2; ++Scenario)
 		{
-			const FString Description = Scenario == 0 ? TEXT("resends a refusal with proof once the execution state reports unblocked") : TEXT("returns an isError result without the proof and never resends it");
+			const FString Description = Scenario == 0 ? TEXT("returns a refusal with proof without waiting or resending") : TEXT("returns an isError result without the proof and never resends it");
 			LatentIt(Description, FTimespan::FromSeconds(15), [this, Scenario](const FDoneDelegate& Done)
 			{
 				const TSharedRef<FMCPRecoveryTestServer> Server = MakeShared<FMCPRecoveryTestServer>();
 				Server->SessionId = TEXT("session-b");
 				Server->bInitialized = true;
 				Server->RefusalsRemaining = 1;
-				Server->BlockedReportsRemaining = 1;
 				Server->bOmitRefusalProof = Scenario == 1;
 				if (!TestTrue(TEXT("mock server starts"), Server->Start()))
 				{
@@ -706,7 +692,7 @@ void FMCPClientToolsetSpec::Define()
 					return;
 				}
 				FMCP::FConfig Config;
-				Config.Name = TEXT("ModalRecoveryTest");
+				Config.Name = TEXT("ModalRefusalTest");
 				Config.ServerUrl = FString::Printf(TEXT("http://127.0.0.1:%u%s"), Server->Port, *Server->Path);
 				Config.Transport = FMCP::FConfig::ETransport::StreamableHTTP;
 				const TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
@@ -714,26 +700,48 @@ void FMCPClientToolsetSpec::Define()
 				const TSharedRef<TFuture<TValueOrError<FString, FString>>> Result = MakeShared<TFuture<TValueOrError<FString, FString>>>(
 					Toolset->ExecuteToolInternal(TEXT("effect"), TEXT("{}"), UE::ToolsetRegistry::FToolCallContext()));
 				const double Deadline = FPlatformTime::Seconds() + 10.0;
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Scenario, Server, Toolset, Result, Deadline, Done](float)
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Server, Toolset, Result, Deadline, Done,
+					ObservationEndsAt = 0.0, FreshResult = TSharedPtr<TFuture<TValueOrError<FString, FString>>>()](float) mutable
 				{
 					Server->Tick();
-					if (!Result->IsReady() && FPlatformTime::Seconds() < Deadline)
+					if (ObservationEndsAt == 0.0 && !Result->IsReady() && FPlatformTime::Seconds() < Deadline)
 					{
 						return true;
 					}
-					if (TestTrue(TEXT("the call completes before timeout"), Result->IsReady()))
+					if (ObservationEndsAt == 0.0 && TestTrue(TEXT("the call completes before timeout"), Result->IsReady()))
 					{
-						const FString ExpectedMethods = Scenario == 0 ? FString::Printf(TEXT("tools/call,%s,%s,tools/call"), ExecutionStateGetMethod, ExecutionStateGetMethod) : FString(TEXT("tools/call"));
-						TestEqual(TEXT("method log"), FString::Join(Server->Methods, TEXT(",")), ExpectedMethods);
-						TestEqual(TEXT("executed calls"), Server->ReplayedCallCount, Scenario == 0 ? 1 : 0);
-						if (Scenario == 0)
-						{
-							TestTrue(TEXT("the resent call succeeds"), Result->Get().HasValue());
-						}
-						else if (TestTrue(TEXT("the call fails"), Result->Get().HasError()))
+						TestEqual(TEXT("method log"), FString::Join(Server->Methods, TEXT(",")), FString(TEXT("tools/call")));
+						TestEqual(TEXT("executed calls"), Server->ReplayedCallCount, 0);
+						if (TestTrue(TEXT("the call fails"), Result->Get().HasError()))
 						{
 							TestTrue(TEXT("the caller receives the server's text"), Result->Get().GetError().Contains(TEXT("Not run: a modal dialog is open.")));
 						}
+						// Keep servicing both ends beyond the former polling interval to catch delayed sends.
+						ObservationEndsAt = FPlatformTime::Seconds() + 0.6;
+						return true;
+					}
+					if (ObservationEndsAt > 0.0)
+					{
+						if (FPlatformTime::Seconds() < ObservationEndsAt)
+						{
+							return true;
+						}
+						if (!FreshResult.IsValid())
+						{
+							TestEqual(TEXT("no later request is sent after refusal"), FString::Join(Server->Methods, TEXT(",")), FString(TEXT("tools/call")));
+							TestEqual(TEXT("no call executes after refusal"), Server->ReplayedCallCount, 0);
+							FreshResult = MakeShared<TFuture<TValueOrError<FString, FString>>>(Toolset->ExecuteToolInternal(TEXT("effect"), TEXT("{}"), UE::ToolsetRegistry::FToolCallContext()));
+						}
+						if (!FreshResult->IsReady() && FPlatformTime::Seconds() < Deadline)
+						{
+							return true;
+						}
+						if (TestTrue(TEXT("the fresh call completes before timeout"), FreshResult->IsReady()))
+						{
+							TestTrue(TEXT("the fresh call succeeds"), FreshResult->Get().HasValue());
+						}
+						TestEqual(TEXT("only the fresh call executes"), Server->ReplayedCallCount, 1);
+						TestEqual(TEXT("only two caller requests are sent"), FString::Join(Server->Methods, TEXT(",")), FString(TEXT("tools/call,tools/call")));
 					}
 					Server->Stop();
 					Done.Execute();

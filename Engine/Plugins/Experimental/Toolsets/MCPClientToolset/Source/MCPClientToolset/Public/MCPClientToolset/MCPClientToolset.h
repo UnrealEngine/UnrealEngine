@@ -349,26 +349,6 @@ private:
 	// (failure). Other-kind retries stay queued for their own recovery.
 	void DrainRecoveryRetries(ERetryKind Kind, bool bRecoverySucceeded);
 
-	// ---- Modal recovery (Streamable HTTP tools/call refused by an Unreal Editor modal dialog or slow task) ----
-	struct FModalRecovery;
-	// Sends tools/call; after a verified refusal, waits for the editor to report execution unblocked and resends the same call.
-	TFuture<TSharedPtr<FJsonObject>> SendToolCallWithModalRecovery(TSharedPtr<FJsonObject> Params, FToolCancellationToken CancellationToken);
-	// Sends one tools/call attempt with the original arguments; a retry is not replayed into a new session after a 404, since a lost response may mean it ran.
-	void SendModalRecoveryAttempt(const TSharedRef<FModalRecovery>& Recovery);
-	// Attempt completion: waits after a verified refusal; any other response is the call's outcome.
-	void OnModalRecoveryToolCallComplete(const TSharedRef<FModalRecovery>& Recovery, TSharedPtr<FJsonObject> Response);
-	// State query completion: keeps waiting while execution is blocked, otherwise sends the retry.
-	void OnModalRecoveryStateQueryComplete(const TSharedRef<FModalRecovery>& Recovery, TSharedPtr<FJsonObject> Response);
-	// Ends the wait on deadline, cancellation or session loss, and sends the next state query when due.
-	bool OnModalRecoveryTick(const TSharedRef<FModalRecovery>& Recovery);
-	// Terminal text when cancellation or session loss ends the wait; empty while it may continue.
-	FString GetModalRecoveryStopReason(const FModalRecovery& Recovery) const;
-	// Ends recovery on a stop reason, or with the server's last refusal once the budget expires; true when it ended.
-	bool EndModalRecoveryIfStopped(const TSharedRef<FModalRecovery>& Recovery);
-	void CompleteModalRecovery(const TSharedRef<FModalRecovery>& Recovery, TSharedPtr<FJsonObject> Response);
-	// Ends recovery with Reason as the caller's error text.
-	void FailModalRecovery(const TSharedRef<FModalRecovery>& Recovery, const FString& Reason);
-
 	// ---- OAuth 2.0 Authorization Code + PKCE ----
 	void StartOAuthFlow();
 	void OnOAuthDiscoveryComplete(FHttpRequestPtr Req, FHttpResponsePtr Resp, bool bSuccess);
@@ -461,10 +441,6 @@ private:
 	bool                          bSessionRecoveryFailed = false;
 	uint64                        SessionRecoveryGeneration = 0;
 	TArray<FPendingRecoveryRetry> PendingRecoveryRetries;
-
-	// ---- Modal recovery ----
-	// Calls waiting for the editor to unblock, or retried after it did; resolved on destruction.
-	TArray<TSharedRef<FModalRecovery>> ModalRecoveries;
 
 	// ---- Cached schema ----
 	UE::ToolsetRegistry::FToolsetJsonSchema CachedSchema;
