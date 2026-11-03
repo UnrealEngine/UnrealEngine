@@ -1,16 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Highlight/WFHighlighter.h"
-#include "Debugging/SlateDebugging.h"
-#include "Widgets/SWidget.h"
-#if WITH_SLATE_DEBUGGING
+#include "CoreGlobals.h"
 #include "Layout/Geometry.h"
 #include "Math/UnrealMathUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Rendering/DrawElements.h"
+#include "SlateCoreDelegates.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/SWidget.h"
 #include "Widgets/SWindow.h"
-#endif
 
 namespace UE::WidgetFinder::Private
 {
@@ -23,23 +22,19 @@ namespace UE::WidgetFinder::Private
 
 	void FHighlighter::Enable()
 	{
-#if WITH_SLATE_DEBUGGING
 		if (!PaintHandle.IsValid())
 		{
-			PaintHandle = FSlateDebugging::PaintDebugElements.AddRaw(this, &FHighlighter::HandlePaintDebugElements);
+			PaintHandle = FSlateCoreDelegates::OnEndWindowPaint().AddRaw(this, &FHighlighter::HandleEndWindowPaint);
 		}
-#endif
 	}
 
 	void FHighlighter::Disable()
 	{
-#if WITH_SLATE_DEBUGGING
 		if (PaintHandle.IsValid())
 		{
-			FSlateDebugging::PaintDebugElements.Remove(PaintHandle);
+			FSlateCoreDelegates::OnEndWindowPaint().Remove(PaintHandle);
 			PaintHandle.Reset();
 		}
-#endif
 		SelectedWidgetsWeak.Reset();
 	}
 
@@ -53,25 +48,24 @@ namespace UE::WidgetFinder::Private
 		SelectedWidgetsWeak.Reset();
 	}
 
-#if WITH_SLATE_DEBUGGING
-	void FHighlighter::HandlePaintDebugElements(
-		const FPaintArgs& /*Args*/,
-		const FGeometry& /*AllottedGeometry*/,
-		FSlateWindowElementList& OutDrawElements,
-		int32& LayerId)
+	void FHighlighter::HandleEndWindowPaint(const FSlateEndWindowPaintArgs& Args)
 	{
+		// The MoviePlayer loading screen paints on its own thread, and the selection is game thread state.
+		if (!IsInGameThread())
+		{
+			return;
+		}
+
 		if (SelectedWidgetsWeak.IsEmpty())
 		{
 			return;
 		}
 
-		const SWindow* PaintWindow = OutDrawElements.GetPaintWindow();
-		if (!PaintWindow)
-		{
-			return;
-		}
+		const SWindow* PaintWindow = &Args.Window;
+		FSlateWindowElementList& OutDrawElements = Args.OutDrawElements;
+		int32& LayerId = Args.InOutLayerId;
 
-		TRACE_CPUPROFILER_EVENT_SCOPE(WidgetFinder::FHighlighter::HandlePaintDebugElements);
+		TRACE_CPUPROFILER_EVENT_SCOPE(WidgetFinder::FHighlighter::HandleEndWindowPaint);
 
 		static const FLinearColor HighlightColor(0.0f, 1.0f, 0.2f, 1.0f);
 
@@ -128,5 +122,4 @@ namespace UE::WidgetFinder::Private
 				HighlightColor);
 		}
 	}
-#endif
 }
