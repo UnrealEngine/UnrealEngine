@@ -3,27 +3,13 @@
 
 
 #include "EnhancedInputSubsystemInterface.h"
-#include "EnhancedPlayerInput.h"
 #include "GameFramework/PlayerController.h"
-#include "HAL/IConsoleManager.h"
-#include "Misc/AutomationTest.h"
 #include "InputMappingContext.h"
 #include "PlayerMappableKeySettings.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "InputTestFramework.generated.h"
 
 enum class EMappingContextRegistrationTrackingMode : uint8;
-enum class ETriggerEvent : uint8;
-
-// Known-bug tests assert the correct behaviour and fail on the current code. They are registered as disabled so that
-// the suite stays green. Set this to 1 to run them, for example to verify a fix, then flip the fixed test to the
-// normal flags.
-#ifndef UE_ENHANCED_INPUT_ENABLE_KNOWN_BUG_TESTS
-#define UE_ENHANCED_INPUT_ENABLE_KNOWN_BUG_TESTS 0
-#endif
-
-constexpr EAutomationTestFlags InputKnownBugTestFlags = UE_ENHANCED_INPUT_ENABLE_KNOWN_BUG_TESTS ? EAutomationTestFlags::None : EAutomationTestFlags::Disabled;
-
 struct FEnhancedActionKeyMapping;
 class UEnhancedPlayerInput;
 
@@ -329,51 +315,6 @@ struct FInputTestHelper
 	static void ApplyForcedInput(UControllablePlayer& Data, FKey Key, FInputActionValue Value);
 	static void RemoveForcedInput(UControllablePlayer& Data, FKey Key);
 	static void TickForcedInput(UControllablePlayer& Data, float Delta = 1.f / 60.f);
-
-	// Forced input by action (the private UInputAction overloads of the forced input API).
-	static void ApplyForcedActionInput(UControllablePlayer& Data, FName ActionName, FInputActionValue Value);
-	static void RemoveForcedActionInput(UControllablePlayer& Data, FName ActionName);
-
-	static bool IsKeyHandledByAction(UControllablePlayer& Data, FKey Key);
-
-	// Elapsed and triggered time that the given event's delegate last reported for the action.
-	static float GetEventElapsedTime(UControllablePlayer& Data, FName ActionName, ETriggerEvent Event);
-	static float GetEventTriggeredTime(UControllablePlayer& Data, FName ActionName, ETriggerEvent Event);
-};
-
-// Sets a console variable for the lifetime of the scope and restores the previous value afterwards,
-// so a test that returns early cannot leak the override into the rest of the session. The value is set and
-// restored at the variable's existing SetBy priority, so later config or device profile sets still apply.
-struct FScopedInputConsoleVariable
-{
-	UE_NONCOPYABLE(FScopedInputConsoleVariable);
-
-	FScopedInputConsoleVariable(const TCHAR* Name, int32 Value);
-	~FScopedInputConsoleVariable();
-
-	bool IsValid() const { return Variable != nullptr; }
-
-private:
-	IConsoleVariable* Variable = nullptr;
-	FString PreviousValue;
-	EConsoleVariableFlags PreviousSetBy = ECVF_SetByConstructor;
-};
-
-// Snapshots the UEnhancedInputDeveloperSettings flags that tests change and restores them on destruction.
-// The flags are bitfields, so they are set through the members here rather than by reference.
-struct FScopedEnhancedInputDeveloperSettings
-{
-	UE_NONCOPYABLE(FScopedEnhancedInputDeveloperSettings);
-
-	FScopedEnhancedInputDeveloperSettings();
-	~FScopedEnhancedInputDeveloperSettings();
-
-	void SetEnableUserSettings(bool bValue);
-	void SetEnableInputModeFiltering(bool bValue);
-
-private:
-	bool bPreviousEnableUserSettings = false;
-	bool bPreviousEnableInputModeFiltering = false;
 };
 
 // TODO: Switch to something like Catch2?
@@ -403,15 +344,6 @@ void AKeyIsActuated(UControllablePlayer& PlayerData, FKey Key, float Delta = 1.f
 void AKeyIsReleased(UControllablePlayer& PlayerData, FKey Key);
 void AnInputIsInjected(UControllablePlayer& PlayerData, FName ActionName, FInputActionValue Value);
 void InputIsTicked(UControllablePlayer& PlayerData, float Delta = 1.f / 60.f);
-void InputIsTickedRepeatedly(UControllablePlayer& PlayerData, int32 NumTicks, float Delta);
-
-// Forced rebuild that first empties the player's action instance data, so every action starts from a clean
-// trigger state. The A*IsAppliedTo* steps above use it. Production rebuilds never do this.
-void ControlMappingsAreRebuilt(UControllablePlayer& PlayerData);
-
-// Forced rebuild that keeps action instance data, the same as a production rebuild (for example from
-// AddMappingContext with bForceImmediately). Use it whenever an action is in progress across the rebuild.
-void ControlMappingsAreRebuiltPreservingState(UControllablePlayer& PlayerData, EInputMappingRebuildType RebuildType = EInputMappingRebuildType::Rebuild);
 
 // THEN step wrappers to give human readable test failure output.
 
