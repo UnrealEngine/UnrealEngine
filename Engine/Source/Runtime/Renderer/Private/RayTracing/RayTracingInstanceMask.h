@@ -36,6 +36,6 @@ FRayTracingInstanceMaskAndFlags ComputeRayTracingInstanceMaskAndFlags(
 	ERayTracingType RayTracingType);
 
 /** Returns true if the instance mask doesn't contain any opaque bits */
-bool IsInstanceMaskTranslucent(uint8 InstanceMask, ERayTracingType RayTracingType);
+bool IsInstanceMaskTranslucent(uint8 InstanceMask, bool bIsHairStrands, ERayTracingType RayTracingType);
 
 #endif

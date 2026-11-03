@@ -354,6 +354,7 @@ namespace RayTracing
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
 		uint8 LightingChannelMask : 3 = GetDefaultLightingChannelMask();
+		uint8 bIsHairStrands : 1 = false;
 		FRayTracingInstanceMaskAndFlags MaskAndFlags;
 
 		uint64 InstancingKey() const
@@ -370,6 +371,7 @@ namespace RayTracing
 			Key ^= CachedMeshCommandFlags.bIsSky ? 0x1ull << 54 : 0x0;
 			Key ^= CachedMeshCommandFlags.bAllSegmentsTranslucent ? 0x1ull << 55 : 0x0;
 			Key ^= uint64(LightingChannelMask) << 56;
+			Key ^= uint64(bIsHairStrands) << 59;
 			return Key ^ reinterpret_cast<uint64>(RayTracingGeometry->GetRHI());
 		}
 	};
@@ -436,7 +438,7 @@ namespace RayTracing
 		FRayTracingSBTAllocation* SBTAllocation = nullptr;
 		TConstArrayView<FMeshBatch> MeshBatches;
 		int32 ViewIndex = INDEX_NONE;
-		bool bThinGeometry : 1 = false;
+		bool bIsHairStrands : 1 = false;
 		bool bDynamicRayTracingGeometry : 1 = false;
 
 		// Instances that fail validation build no commands and are never added to the ray tracing scene.
@@ -815,7 +817,7 @@ namespace RayTracing
 			WorkItem.MaskAndFlags = ComputeRayTracingInstanceMaskAndFlags(
 				WorkItem.CommandFlags,
 				bNaniteRayTracing,
-				WorkItem.bThinGeometry,
+				WorkItem.bIsHairStrands,
 				*WorkItem.SceneProxy,
 				Scene.CachedRayTracingMeshCommandsType);
 		}
@@ -1095,7 +1097,7 @@ namespace RayTracing
 				WorkItem.RayTracingGeometry = Geometry->GetRHI();
 				WorkItem.MeshBatches = InstanceMaterials;
 				WorkItem.ViewIndex = InstanceAndViewIndex.ViewIndex;
-				WorkItem.bThinGeometry = Instance.bThinGeometry;
+				WorkItem.bIsHairStrands = Instance.bIsHairStrands;
 				WorkItem.bDynamicRayTracingGeometry = GeometryInitializer.bAllowUpdate;
 				WorkItem.bValid = true;
 			}
@@ -1193,7 +1195,7 @@ namespace RayTracing
 
 					const TConstArrayView<FMeshBatch> InstanceMaterials = Instance.GetMaterials();
 
-					if (!ViewSceneOptions[InstanceAndViewIndex.ViewIndex]->bTranslucentGeometry && IsInstanceMaskTranslucent(WorkItem.MaskAndFlags.Mask, Scene.CachedRayTracingMeshCommandsType))
+					if (!ViewSceneOptions[InstanceAndViewIndex.ViewIndex]->bTranslucentGeometry && IsInstanceMaskTranslucent(WorkItem.MaskAndFlags.Mask, WorkItem.bIsHairStrands, Scene.CachedRayTracingMeshCommandsType))
 					{
 						continue;
 					}
@@ -1775,6 +1777,7 @@ namespace RayTracing
 						RelevantPrimitive->CachedShaderBindingDataBase = RTInstanceData.CachedShaderBindingDataBase;
 						RelevantPrimitive->CachedShaderBindingDataDecal = RTInstanceData.CachedShaderBindingDataDecal;
 						RelevantPrimitive->LightingChannelMask = PrimitiveRayTracingData.LightingChannelMask;
+						RelevantPrimitive->bIsHairStrands = RTInstanceData.bIsHairStrands;
 					}
 				}
 			}, GRayTracingParallelPrimitiveGather ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
@@ -1911,7 +1914,7 @@ namespace RayTracing
 				continue;
 			}
 
-			if (!SceneOptions.bTranslucentGeometry && IsInstanceMaskTranslucent(RelevantPrimitive.MaskAndFlags.Mask, Scene.CachedRayTracingMeshCommandsType))
+			if (!SceneOptions.bTranslucentGeometry && IsInstanceMaskTranslucent(RelevantPrimitive.MaskAndFlags.Mask, RelevantPrimitive.bIsHairStrands, Scene.CachedRayTracingMeshCommandsType))
 			{
 				continue;
 			}
