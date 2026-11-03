@@ -157,9 +157,7 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	}
 	else
 	{
-		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
-		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
-		SplineMeshVFPrimitiveShaderParametersUB = CreateUniformBufferImmediate(SplineMeshVFPrimitiveShaderParameters, EUniformBufferUsage::UniformBuffer_MultiFrame);
+		bCreateSplineMeshVFPrimitiveShaderParametersUB = true;
 	}
 
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); LODIndex++)
@@ -458,6 +456,18 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 }
 #endif // RHI_RAYTRACING
 
+
+void FSplineMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
+{
+	FStaticMeshSceneProxy::CreateRenderThreadResources(RHICmdList);
+
+	if (bCreateSplineMeshVFPrimitiveShaderParametersUB)
+	{
+		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
+		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
+		SplineMeshVFPrimitiveShaderParametersUB = CreateUniformBufferImmediate(SplineMeshVFPrimitiveShaderParameters, EUniformBufferUsage::UniformBuffer_MultiFrame);
+	}
+}
 
 void FSplineMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmdList)
 {
