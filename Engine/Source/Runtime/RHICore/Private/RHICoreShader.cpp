@@ -169,7 +169,8 @@ void UE::RHICore::DispatchShaderBundleEmulation(
 		checkf(ShaderState.GetPixelShader()->HasShaderBundleUsage(), TEXT("All shaders in a bundle must specify CFLAG_ShaderBundle"));
 		checkf(MSVSShader->HasShaderBundleUsage(), TEXT("All shaders in a bundle must specify CFLAG_ShaderBundle"));
 
-		SetGraphicsPipelineState(InRHICmdList, Dispatch.PipelineInitializer, BundleState.StencilRef);
+		// RHIs emulate on a recursive command list without the render pass's cached render targets, the PSOs were validated against them when recorded.
+		SetGraphicsPipelineState(InRHICmdList, Dispatch.PipelineInitializer, BundleState.StencilRef, EApplyRendertargetOption::DoNothing);
 
 		if (SharedBindlessParameters.Num())
 		{
