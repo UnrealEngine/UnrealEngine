@@ -114,11 +114,12 @@ bool FMeshRegionGraph::AreRegionsConnected(int32 RegionAIndex, int32 RegionBInde
 
 
 bool FMeshRegionGraph::MergeSmallRegions(int32 SmallThreshold,
-										 TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc)
+										 TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc,
+										 TFunctionRef<bool(int32 SmallRgnIdx, int32 NbrRgnIdx)> CanMergeFunc)
 {
 	bool bMergedAny = false;
 	int32 UseSmallThreshold = 1;
-	while (UseSmallThreshold < SmallThreshold || MergeSmallRegionsPass(UseSmallThreshold, RegionSimilarityFunc))
+	while (UseSmallThreshold < SmallThreshold || MergeSmallRegionsPass(UseSmallThreshold, RegionSimilarityFunc, CanMergeFunc))
 	{
 		bMergedAny = true;
 		UseSmallThreshold = FMath::Min(UseSmallThreshold + 1, SmallThreshold);
@@ -129,7 +130,8 @@ bool FMeshRegionGraph::MergeSmallRegions(int32 SmallThreshold,
 
 
 bool FMeshRegionGraph::MergeSmallRegionsPass(int32 SmallThreshold,
-										 TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc)
+										 TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc,
+										 TFunctionRef<bool(int32 SmallRgnIdx, int32 NbrRgnIdx)> CanMergeFunc)
 {
 	bool bMergedAny = false;
 
@@ -167,6 +169,10 @@ bool FMeshRegionGraph::MergeSmallRegionsPass(int32 SmallThreshold,
 		TArray<FMatch> Matches;
 		for (const FNeighbour& Nbr : SmallRegion.Neighbours)
 		{
+			if (!CanMergeFunc(SmallRegionIdx, Nbr.RegionIndex))
+			{
+				continue;
+			}
 			float Score = RegionSimilarityFunc(SmallRegionIdx, Nbr.RegionIndex);
 			Matches.Add(FMatch{ Score, Nbr.RegionIndex });
 		}
@@ -319,9 +325,9 @@ bool FMeshRegionGraph::MergeRegionUnsafe(int32 RemoveRgnIdx, int32 MergeToRgnIdx
 
 
 
-bool FMeshRegionGraph::OptimizeBorders(int32 MaxRounds)
+bool FMeshRegionGraph::OptimizeBorders(int32 MaxRounds, TFunctionRef<bool(int32 TriangleID, int32 ToRgnIdx)> CanSwapFunc)
 {
-	auto GetSwapNbrRegionIndex = [this](int32 tid) -> int32
+	auto GetSwapNbrRegionIndex = [this, &CanSwapFunc](int32 tid) -> int32
 	{
 		int32 Index = TriangleToRegionMap[tid];
 		FIndex3i NbrTris = TriangleNbrTris[tid];
@@ -338,7 +344,7 @@ bool FMeshRegionGraph::OptimizeBorders(int32 MaxRounds)
 				}
 			}
 		}
-		if ((NbrCount == 2 && Nbrs[0] == Nbrs[1]) || (NbrCount == 3 && Nbrs[0] == Nbrs[1] && Nbrs[0] == Nbrs[2]))
+		if (((NbrCount == 2 && Nbrs[0] == Nbrs[1]) || (NbrCount == 3 && Nbrs[0] == Nbrs[1] && Nbrs[0] == Nbrs[2])) && CanSwapFunc(tid, Nbrs[0]))
 		{
 			return Nbrs[0];
 		}

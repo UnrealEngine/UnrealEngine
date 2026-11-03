@@ -1164,6 +1164,20 @@ void FDynamicMeshUVEditor::SetTriangleUVsFromBoxProjection(
 	int32 MinIslandTriCount,
 	FUVEditResult* Result)
 {
+	FBoxProjectionMergeSettings MergeSettings;
+	MergeSettings.MinIslandTriCount = MinIslandTriCount;
+	SetTriangleUVsFromBoxProjection(Triangles, PointTransform, BoxFrame, BoxDimensions, MergeSettings, Result);
+}
+
+void FDynamicMeshUVEditor::SetTriangleUVsFromBoxProjection(
+	const TArray<int32>& Triangles,
+	TFunctionRef<FVector3d(const FVector3d&)> PointTransform,
+	const FFrame3d& BoxFrame,
+	const FVector3d& BoxDimensions,
+	const FBoxProjectionMergeSettings& MergeSettings,
+	FUVEditResult* Result)
+{
+	const int32 MinIslandTriCount = MergeSettings.MinIslandTriCount;
 	if (ensure(UVOverlay) == false) return;
 	int32 NumTriangles = Triangles.Num();
 	if (!NumTriangles) return;
@@ -1209,17 +1223,59 @@ void FDynamicMeshUVEditor::SetTriangleUVsFromBoxProjection(
 	});
 
 
+	const bool bLimitMergeAngle = MergeSettings.MaxMergeAngleDeg.IsSet();
+	// Sign of the frame-space normal component for triangles projected onto a bucket's box face
+	auto GetBucketNormalSign = [&Scale](int32 Bucket) -> int32
+	{
+		const int32 ScaleSign = Scale[Bucket % 3] < 0.0 ? -1 : 1;
+		return Bucket >= 3 ? ScaleSign : -ScaleSign;
+	};
+
 	// Optimize face assignments. Small regions are grouped with larger neighbour regions.
 	if (MinIslandTriCount > 1)
 	{
 		FMeshConnectedComponents Components(Mesh);
 		Components.FindConnectedTriangles(Triangles, [&](int32 t1, int32 t2) { return TriangleBoxPlaneAssignments[IndexMap[t1]] == TriangleBoxPlaneAssignments[IndexMap[t2]]; });
+		// With a merge angle limit, regions are keyed by box face (axis and sign), otherwise by axis
 		FMeshRegionGraph RegionGraph;
-		RegionGraph.BuildFromComponents(*Mesh, Components, [&](int32 ComponentIdx) { int32 tid = Components[ComponentIdx].Indices[0]; return TriangleBoxPlaneAssignments[IndexMap[tid]].A; });
+		RegionGraph.BuildFromComponents(*Mesh, Components, [&Components, &TriangleBoxPlaneAssignments, &IndexMap, bLimitMergeAngle](int32 ComponentIdx) { int32 tid = Components[ComponentIdx].Indices[0]; return bLimitMergeAngle ? TriangleBoxPlaneAssignments[IndexMap[tid]].B : TriangleBoxPlaneAssignments[IndexMap[tid]].A; });
+
+		const double MinMergeDot = bLimitMergeAngle ? FMath::Max(FMath::Cos(FMath::DegreesToRadians(MergeSettings.MaxMergeAngleDeg.GetValue())), FMathd::ZeroTolerance) : -1.0;
+		auto IsWithinMergeAngle = [&BoxFrame, &TriNormals, &IndexMap, &GetBucketNormalSign, MinMergeDot](int32 tid, int32 Bucket) -> bool
+		{
+			const FVector3d& Normal = TriNormals[IndexMap[tid]];
+			// Degenerate triangles have no normal, and project to zero area on any face
+			if (Normal.IsZero())
+			{
+				return true;
+			}
+			return BoxFrame.ToFrameVector(Normal)[Bucket % 3] * GetBucketNormalSign(Bucket) >= MinMergeDot;
+		};
+		auto CanMerge = [&RegionGraph, &IsWithinMergeAngle, bLimitMergeAngle](int32 SmallRgnIdx, int32 NbrRgnIdx) -> bool
+		{
+			if (!bLimitMergeAngle)
+			{
+				return true;
+			}
+			const int32 NbrBucket = RegionGraph.GetExternalID(NbrRgnIdx);
+			for (int32 tid : RegionGraph.GetRegionTris(SmallRgnIdx))
+			{
+				if (!IsWithinMergeAngle(tid, NbrBucket))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+		auto CanSwap = [&RegionGraph, &IsWithinMergeAngle, bLimitMergeAngle](int32 tid, int32 ToRgnIdx) -> bool
+		{
+			return !bLimitMergeAngle || IsWithinMergeAngle(tid, RegionGraph.GetExternalID(ToRgnIdx));
+		};
+
 		// todo: similarity measure should probably take normals into account
 		bool bMerged = RegionGraph.MergeSmallRegions(MinIslandTriCount-1, 
-			[&](int32 A, int32 B) { return RegionGraph.GetRegionTriCount(A) > RegionGraph.GetRegionTriCount(B); });
-		bool bSwapped = RegionGraph.OptimizeBorders();
+			[&RegionGraph](int32 A, int32 B) { return RegionGraph.GetRegionTriCount(A) > RegionGraph.GetRegionTriCount(B); }, CanMerge);
+		bool bSwapped = RegionGraph.OptimizeBorders(25, CanSwap);
 		if (bMerged || bSwapped)
 		{
 			int32 N = RegionGraph.MaxRegionIndex();
@@ -1227,8 +1283,17 @@ void FDynamicMeshUVEditor::SetTriangleUVsFromBoxProjection(
 			{
 				if (RegionGraph.IsRegion(k))
 				{
-					int32 MajorAxis = RegionGraph.GetExternalID(k);
 					const TArray<int32>& Tris = RegionGraph.GetRegionTris(k);
+					if (bLimitMergeAngle)
+					{
+						const int32 Bucket = RegionGraph.GetExternalID(k);
+						for (int32 tid : Tris)
+						{
+							TriangleBoxPlaneAssignments[IndexMap[tid]] = FIndex2i(Bucket % 3, Bucket);
+						}
+						continue;
+					}
+					int32 MajorAxis = RegionGraph.GetExternalID(k);
 					for (int32 tid : Tris)
 					{
 						int32 i = IndexMap[tid];
@@ -1261,6 +1326,11 @@ void FDynamicMeshUVEditor::SetTriangleUVsFromBoxProjection(
 		int MajorAxis = TriBoxInfo.A;
 		int Bucket = TriBoxInfo.B;
 		int MajorAxisSign =  (N[MajorAxis] > 0.0) ? 1 : ( (N[MajorAxis] < 0.0) ? -1 : 0 );
+		if (bLimitMergeAngle)
+		{
+			// Matches every non-degenerate triangle in the bucket, and keeps degenerate ones from collapsing shared elements
+			MajorAxisSign = GetBucketNormalSign(Bucket);
+		}
 		
 		FMathd::Sign(N[MajorAxis]);
 		int Minor1 = Minor1s[MajorAxis];

@@ -5,6 +5,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
+#include "Misc/Optional.h"
 
 #define UE_API DYNAMICMESH_API
 
@@ -244,12 +245,31 @@ public:
 	UE_API bool MakeIsland(const TSet<int32>& TidsToMakeIntoIsland, FUVEditResult* Result = nullptr, TSet<int32>* ChangedTrianglesOut = nullptr);
 
 	/**
+	 * Set UVs by box projection.
+	 * Same as the FBoxProjectionMergeSettings overload below, but without the full FBoxProjectionMergeSettings.
+	 */
+	UE_API void SetTriangleUVsFromBoxProjection(const TArray<int32>& Triangles, TFunctionRef<FVector3d(const FVector3d&)> PointTransform, const FFrame3d& BoxFrame, const FVector3d& BoxDimensions, int32 MinIslandTriCount = 2, FUVEditResult* Result = nullptr);
+
+	/** Island merge settings for SetTriangleUVsFromBoxProjection */
+	struct FBoxProjectionMergeSettings
+	{
+		/** UV islands with fewer triangles than this count merge into a neighboring island */
+		int32 MinIslandTriCount = 2;
+
+		/**
+		 * If set, only allow island merges and border triangle moves for tris with normal within this threshold of the box face normal.
+		 * Clamped below 90 degrees to prevent triangle flips in UV space.
+		 */
+		TOptional<double> MaxMergeAngleDeg;
+	};
+
+	/**
 	 * Set UVs by box projection. Triangles will be grouped to "best" box face
 	 * PointTransform is applied to points before projectiong onto ProjectionFrame X/Y axes
 	 * Projected U/V coordinates are divided by Dimensions.X/Y
-	 * @param MinIslandTriCount Any UV island with fewer triangles than this count will be merged into a neighbouring island
+	 * @param MergeSettings Controls how UV islands merge into neighboring islands
 	 */
-	UE_API void SetTriangleUVsFromBoxProjection(const TArray<int32>& Triangles, TFunctionRef<FVector3d(const FVector3d&)> PointTransform, const FFrame3d& BoxFrame, const FVector3d& BoxDimensions, int32 MinIslandTriCount = 2, FUVEditResult* Result = nullptr);
+	UE_API void SetTriangleUVsFromBoxProjection(const TArray<int32>& Triangles, TFunctionRef<FVector3d(const FVector3d&)> PointTransform, const FFrame3d& BoxFrame, const FVector3d& BoxDimensions, const FBoxProjectionMergeSettings& MergeSettings, FUVEditResult* Result = nullptr);
 
 
 	/**

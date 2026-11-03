@@ -92,9 +92,11 @@ public:
 	 * Incrementally merge regions with a triangle count below the given SmallThreshold.
 	 * A Small region is merged to it's most-similar neighbour, as defined by RegionSimilarityFunc.
 	 * The merge order is sorted by largest Similarity, ie most-similar regions are merged first.
+	 * @param CanMergeFunc Function to optionally restrict which regions can merge
 	 */
 	UE_API bool MergeSmallRegions(int32 SmallThreshold,
-						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc );
+						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc,
+						   TFunctionRef<bool(int32 SmallRgnIdx, int32 NbrRgnIdx)> CanMergeFunc = [](int32, int32) { return true; });
 
 	/**
 	 * Merge one existing Region into another
@@ -107,9 +109,10 @@ public:
 	 * Optimize region borders by swapping triangles. The swap criteria is, if 2/3 of the
 	 * neighbours of a given Triangle in region A are both in region B, swap it to region B.
 	 * This swapping process is repeated in rounds, MaxRounds times.
+	 * @param CanSwapFunc Function of (Tri Idx, Region Idx) to optionally restrict which regions triangle can be swapped into
 	 * @return true if any swaps were applied
 	 */
-	UE_API bool OptimizeBorders(int32 MaxRounds = 25);
+	UE_API bool OptimizeBorders(int32 MaxRounds = 25, TFunctionRef<bool(int32 TriangleID, int32 ToRgnIdx)> CanSwapFunc = [](int32, int32) { return true; });
 
 
 	/**
@@ -151,7 +154,8 @@ protected:
 	UE_API void BuildNeigbours(int32 RegionIdx);
 	
 	UE_API bool MergeSmallRegionsPass(int32 SmallThreshold,
-						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc);
+						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc,
+						   TFunctionRef<bool(int32 SmallRgnIdx, int32 NbrRgnIdx)> CanMergeFunc);
 
 private:
 	// MergeRegion without validation, for internal use where we know the inputs are valid neighbors
