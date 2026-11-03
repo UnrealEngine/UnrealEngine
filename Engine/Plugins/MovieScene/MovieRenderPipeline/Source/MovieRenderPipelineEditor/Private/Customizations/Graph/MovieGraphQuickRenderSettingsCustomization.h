@@ -10,6 +10,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieRenderGraphEditorSettings.h"
+#include "Graph/MovieGraphQuickRenderEditorWorld.h"
 #include "Graph/MovieGraphQuickRenderSettings.h"
 #include "IDetailCustomization.h"
 #include "IDetailGroup.h"
@@ -494,7 +495,15 @@ protected:
 	void AddApplyViewportLookProperties(IDetailLayoutBuilder& InDetailBuilder) const
 	{
 		IDetailCategoryBuilder& QuickRenderCategory = InDetailBuilder.EditCategory("Quick Render", LOCTEXT("QuickRenderCategory", "Quick Render"));
-		QuickRenderCategory.AddProperty(InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, ExecutionMode)));
+		const TSharedRef<IPropertyHandle> ExecutionModeProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, ExecutionMode));
+		if (UE::MovieRenderPipeline::Private::IsQuickRenderEditorWorldModeEnabled())
+		{
+			QuickRenderCategory.AddProperty(ExecutionModeProperty);
+		}
+		else
+		{
+			InDetailBuilder.HideProperty(ExecutionModeProperty);
+		}
 
 		const TSharedRef<IPropertyHandle> FlagsProperty =
 			InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, ViewportLookFlags), UMovieGraphQuickRenderModeSettings::StaticClass());

@@ -10,6 +10,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Graph/MovieRenderGraphEditorSettings.h"
 #include "Graph/MovieGraphQuickRender.h"
+#include "Graph/MovieGraphQuickRenderEditorWorld.h"
 #include "IDetailsView.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
@@ -38,6 +39,18 @@ class UMovieGraphVariable;
 class UMovieGraphConfig;
 
 #define LOCTEXT_NAMESPACE "FMoviePipelineQuickRenderMenu"
+
+namespace UE::MovieRenderPipeline::Private
+{
+	/** Render Mode is hidden while Editor World is disabled, so a value saved while it was enabled must not keep applying to UI renders. */
+	void UseQuickRenderExecutionModeShownInUI(UMovieGraphQuickRenderModeSettings* InSettings)
+	{
+		if (InSettings && InSettings->ExecutionMode == EMovieGraphQuickRenderExecutionMode::EditorWorld && !IsQuickRenderEditorWorldModeEnabled())
+		{
+			InSettings->ExecutionMode = EMovieGraphQuickRenderExecutionMode::PlayInEditor;
+		}
+	}
+}
 
 void FMoviePipelineQuickRenderMenu::AddQuickRenderButtonToToolMenu(UToolMenu* InMenu)
 {
@@ -124,6 +137,8 @@ void FMoviePipelineQuickRenderMenu::QuickRenderButtonPressed()
 		}
 		else
 		{
+			UE::MovieRenderPipeline::Private::UseQuickRenderExecutionModeShownInUI(QuickRenderModeSettings.Get());
+
 			UMovieGraphQuickRenderSubsystem* QuickRenderSubsystem = GEditor->GetEditorSubsystem<UMovieGraphQuickRenderSubsystem>();
 			QuickRenderSubsystem->BeginQuickRender(FMoviePipelineQuickRenderUIState::GetQuickRenderMode(), QuickRenderModeSettings.Get());
 		}
@@ -392,7 +407,8 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderSettingsWi
 		{
 			// Sync the Setting window's mode to the toolbar mode. This is only done when a render is performed, not when the window is closed.
 			FMoviePipelineQuickRenderUIState::SetQuickRenderMode(FMoviePipelineQuickRenderUIState::GetWindowQuickRenderMode());
-			
+			UE::MovieRenderPipeline::Private::UseQuickRenderExecutionModeShownInUI(QuickRenderModeSettings.Get());
+
 			UMovieGraphQuickRenderSubsystem* QuickRenderSubsystem = GEditor->GetEditorSubsystem<UMovieGraphQuickRenderSubsystem>();
 			QuickRenderSubsystem->BeginQuickRender(FMoviePipelineQuickRenderUIState::GetQuickRenderMode(), QuickRenderModeSettings.Get());
 			
