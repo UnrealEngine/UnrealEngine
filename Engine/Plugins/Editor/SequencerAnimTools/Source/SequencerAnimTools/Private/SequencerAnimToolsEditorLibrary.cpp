@@ -445,7 +445,7 @@ FGuid USequencerAnimToolsEditorLibrary::PinActorMotionTrail(ULevelSequence* Leve
 
 	TSharedPtr<ISequencer> Sequencer;
 	FSequencerTrailHierarchy* Hierarchy = RequireTrailHierarchy(LevelSequence, FunctionName, Sequencer);
-	if (!Hierarchy || !UE::SequencerScripting::CheckObjectAccessForScripting(Actor, false, TEXT("The actor is null")))
+	if (!Hierarchy || !UE::SequencerScripting::CheckObjectAccessForScripting(Actor, false, TEXT("The actor is null")) || !Actor || !LevelSequence)
 	{
 		return FGuid();
 	}
@@ -718,7 +718,8 @@ FSequencerTimePosingRange USequencerAnimToolsEditorLibrary::GetTimePosingRange(U
 
 	FSequencerTimePosingRange Range;
 	TSharedPtr<ISequencer> Sequencer;
-	if (const UE::AIE::TimePosing::FTimePosingSequencerExtension* Extension = RequireTimePosing(LevelSequence, true, TEXT("GetTimePosingRange"), Sequencer))
+	const UE::AIE::TimePosing::FTimePosingSequencerExtension* Extension = RequireTimePosing(LevelSequence, true, TEXT("GetTimePosingRange"), Sequencer);
+	if (Extension && LevelSequence)
 	{
 		const UTimePosingData* Data = Extension->GetTool()->GetData();
 		const UMovieScene& MovieScene = *LevelSequence->GetMovieScene();
@@ -885,7 +886,7 @@ void USequencerAnimToolsEditorLibrary::TransformActorsAboutPivot(ULevelSequence*
 	static const TCHAR* FunctionName = TEXT("TransformActorsAboutPivot");
 
 	const TSharedPtr<ISequencer> Sequencer = RequireFocusedSequencer(LevelSequence, FunctionName);
-	if (!Sequencer.IsValid() || !UE::SequencerScripting::CheckObjectAccessForScripting(LevelSequence, true, TEXT("The level sequence is null")))
+	if (!Sequencer.IsValid() || !UE::SequencerScripting::CheckObjectAccessForScripting(LevelSequence, true, TEXT("The level sequence is null")) || !LevelSequence)
 	{
 		return;
 	}
@@ -970,7 +971,10 @@ void USequencerAnimToolsEditorLibrary::SetEditPivotToolActive(bool bActive)
 	}
 	if (!bActive)
 	{
-		ToolManager->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
+		if (ToolManager)
+		{
+			ToolManager->DeactivateTool(EToolSide::Left, EToolShutdownType::Completed);
+		}
 		return;
 	}
 
