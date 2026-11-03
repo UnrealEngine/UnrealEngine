@@ -15,6 +15,7 @@
 #include "AnimNextExports.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "UAFAssetRegistryDataVersion.h"
+#include "Templates/NonNullPointer.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
 
@@ -124,6 +125,10 @@ struct FUtils
 
 	// Adds a shared-asset dependency from the using asset to the source asset if one does not exist yet.
 	static UE_API void EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommands = false);
+
+	// Adds a native shared variables struct to the using asset if it does not reach the struct yet.
+	// A struct reached through a shared variables asset counts, so no direct entry is added for it.
+	static UE_API void EnsureSharedVariableStructDependency(TNonNullPtr<UUAFRigVMAssetEditorData> InEditorData, TNonNullPtr<const UScriptStruct> InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommands = false);
 
 	// Does not infer dependencies from bindings or modify editor data.
 	static UE_API bool HasSharedVariableDependency(const UUAFRigVMAsset* InAsset, const UObject* InProvider);
@@ -239,6 +244,9 @@ struct FUtils
 	}
 
 	static void GetAssetVariableExports(const UUAFRigVMAssetEditorData* EditorData, FAnimNextAssetRegistryExports& OutExports, FAssetRegistryTagsContext Context);
+
+	// Adds a variable declaration export for each member of a native shared variables struct, in member order.
+	static UE_API void GetStructVariableExports(const UScriptStruct* Struct, TSet<FAnimNextExport>& OutExports);
 
 	// Gets all the functions that are exported to the asset registry for the specified Tag
 	static UE_API bool GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, FRigVMGraphFunctionHeaderArray>& OutExports);
@@ -375,7 +383,6 @@ private:
 	// Gets the exported variables that are used by a RigVM asset	
 	static void GetAssetVariableExports(const UUAFRigVMAssetEditorData* EditorData, TSet<FAnimNextExport>& OutExports, FAssetRegistryTagsContext Context, EAnimNextExportedVariableFlags InFlags = EAnimNextExportedVariableFlags::NoFlags);
 
-	static void GetStructVariableExports(const UScriptStruct* Struct, TSet<FAnimNextExport>& OutExports);
 	static void ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex);
 	static void RetrieveReferencedSharedVariableSources(const UUAFRigVMAsset* InAsset, TSet<const UUAFRigVMAsset*>& ReferencedVariableAssets, TSet<const UScriptStruct*>& ReferencedVariableStructs, TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>>& ReferencedVariableRigVMAssets);
 };

@@ -27,6 +27,9 @@ struct FUAFAssetRegistryDataVersion
 		// Reference exports include write-binding references.
 		VariableReferenceExportsIncludeOutputBindings,
 
+		// Declarations from native shared variables structs name their struct.
+		VariableDeclarationExportsIncludeOwnerStruct,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

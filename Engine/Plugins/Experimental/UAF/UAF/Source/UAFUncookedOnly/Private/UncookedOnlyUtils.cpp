@@ -2000,7 +2000,7 @@ void FUtils::GetStructVariableExports(const UScriptStruct* Struct, TSet<FAnimNex
 			{
 				Flags |= EAnimNextExportedVariableFlags::Input;
 			}
-			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(PropertyName, FAnimNextParamType::FromProperty(Property), GenerateScriptStructPropertyGUID(Property), Flags);
+			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(PropertyName, FAnimNextParamType::FromProperty(Property), GenerateScriptStructPropertyGUID(Property), Flags, FSoftObjectPath(Struct));
 			AddParamToSet(ParameterExport, OutExports);
 		}
 	}
@@ -2692,6 +2692,14 @@ void FUtils::EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorDa
 			FSlateNotificationManager::Get().AddNotification(Notification);
 			UE_LOGFMT(LogAnimation, Error, "{Error}", ErrorMessage);
 		}
+	}
+}
+
+void FUtils::EnsureSharedVariableStructDependency(TNonNullPtr<UUAFRigVMAssetEditorData> InEditorData, TNonNullPtr<const UScriptStruct> InStruct, bool bSetupUndoRedo, bool bPrintPythonCommands)
+{
+	if (!HasSharedVariableDependency(GetAsset(InEditorData), InStruct))
+	{
+		InEditorData->AddSharedVariablesStruct(InStruct, bSetupUndoRedo, bPrintPythonCommands);
 	}
 }
 

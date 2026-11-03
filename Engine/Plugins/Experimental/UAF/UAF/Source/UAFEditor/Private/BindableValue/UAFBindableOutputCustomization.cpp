@@ -198,10 +198,10 @@ bool FBindableOutputCustomization::CanBind(const FUAFOutputPropertyBinding& InBi
 	{
 		return false;
 	}
-	// Accept a missing entry only if the pick can add it: a Shared Variables provider that isn't circular.
+	// Accept a missing entry only if the pick can add it: a native struct, or a Shared Variables provider that isn't circular.
 	UUAFRigVMAsset* Asset = UsingAsset.Get();
 	const UObject* Provider = InBinding.TargetVariable.GetObject();
-	if (Asset == nullptr || UncookedOnly::FUtils::HasSharedVariableDependency(Asset, Provider))
+	if (Asset == nullptr || Cast<UScriptStruct>(Provider) != nullptr || UncookedOnly::FUtils::HasSharedVariableDependency(Asset, Provider))
 	{
 		return true;
 	}
@@ -251,6 +251,10 @@ void FBindableOutputCustomization::Pick(const FUAFOutputPropertyBinding& InBindi
 				{
 					UncookedOnly::FUtils::EnsureSharedVariableDependency(UncookedOnly::FUtils::GetEditorData(UsingAsset.Get()), Provider, true);
 				}
+			}
+			else if (const UScriptStruct* ProviderStruct = Cast<UScriptStruct>(InBinding.TargetVariable.GetObject()))
+			{
+				UncookedOnly::FUtils::EnsureSharedVariableStructDependency(UncookedOnly::FUtils::GetEditorData(UsingAsset.Get()), ProviderStruct);
 			}
 		}
 	});

@@ -6,6 +6,7 @@
 #include "UAFTestsUtilities.h"
 #include "UAFTestBlueprintLibrary.h"
 #include "AnimNextTest.h"
+#include "Algo/Count.h"
 #include "CQTest.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "BindingPropertyUtils.h"
@@ -21,6 +22,7 @@
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UncookedOnlyUtils.h"
+#include "UObject/UObjectHash.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/AnimNextSharedVariablesFactory.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
@@ -227,6 +229,54 @@ TEST_CLASS(FUAFBindingDependencyTests, "Animation.UAF.System")
 			ASSERT_THAT(IsNotNull(UncookedOnly::FUtils::GetEditorData(System)->AddSharedVariablesStruct(Struct)));
 			ASSERT_THAT(AreEqual(EDependencyValidation::Valid, FDependencyValidation::ValidatePropertyBinding(Read, FAnimNextParamType::GetType<double>(), System)));
 			ASSERT_THAT(AreEqual(EDependencyValidation::Valid, FDependencyValidation::ValidateOutputPropertyBinding(Write, FAnimNextParamType::GetType<double>(), System)));
+		});
+	}
+
+	static int32 CountSharedVariablesEntries(const UUAFRigVMAssetEditorData* InEditorData)
+	{
+		TArray<UObject*> Subobjects;
+		GetObjectsWithOuter(InEditorData, Subobjects, EGetObjectsFlags::None);
+		return Algo::CountIf(Subobjects, [](const UObject* InObject)
+		{
+			return InObject->IsA<UUAFSharedVariablesEntry>();
+		});
+	}
+
+	TEST_METHOD(EnsureStructDependency_AddsAMissingEntryOnce)
+	{
+		TestCommandBuilder.Do([this]()
+		{
+			UScriptStruct* Struct = TBaseStructure<FVector>::Get();
+			FUAFPropertyBinding Read;
+			Read.SourceVariable = FAnimNextVariableReference::FromProperty(Struct->FindPropertyByName(TEXT("X")), Struct);
+			UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(System);
+			ASSERT_THAT(AreEqual(EDependencyValidation::MissingSharedVariableDependency,
+				FDependencyValidation::ValidatePropertyBinding(Read, FAnimNextParamType::GetType<double>(), System)));
+
+			ASSERT_THAT(AreEqual(0, CountSharedVariablesEntries(EditorData)));
+
+			UncookedOnly::FUtils::EnsureSharedVariableStructDependency(EditorData, Struct, false);
+			ASSERT_THAT(AreEqual(1, CountSharedVariablesEntries(EditorData)));
+			ASSERT_THAT(AreEqual(EDependencyValidation::Valid, FDependencyValidation::ValidatePropertyBinding(Read, FAnimNextParamType::GetType<double>(), System)));
+
+			UncookedOnly::FUtils::EnsureSharedVariableStructDependency(EditorData, Struct, false);
+			ASSERT_THAT(AreEqual(1, CountSharedVariablesEntries(EditorData)));
+		});
+	}
+
+	TEST_METHOD(EnsureStructDependency_AddsNoEntryForAStructReachedThroughSharedVariables)
+	{
+		TestCommandBuilder.Do([this]()
+		{
+			UScriptStruct* Struct = TBaseStructure<FVector>::Get();
+			ASSERT_THAT(IsNotNull(UncookedOnly::FUtils::GetEditorData(Provider)->AddSharedVariablesStruct(Struct, false, false)));
+			ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(System, Provider)));
+			UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(System);
+			ASSERT_THAT(AreEqual(1, CountSharedVariablesEntries(EditorData)));
+
+			UncookedOnly::FUtils::EnsureSharedVariableStructDependency(EditorData, Struct, false);
+			ASSERT_THAT(AreEqual(1, CountSharedVariablesEntries(EditorData)));
+			ASSERT_THAT(IsTrue(UncookedOnly::FUtils::HasSharedVariableDependency(System, Struct)));
 		});
 	}
 

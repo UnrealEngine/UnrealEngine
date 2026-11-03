@@ -5,6 +5,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Param/ParamType.h"
 #include "RigVMModel/RigVMGraph.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "AnimNextExports.generated.h"
 
@@ -98,7 +99,8 @@ struct FAnimNextVariableDeclarationData : public FAnimNextExportData
 	GENERATED_BODY()
 
 	FAnimNextVariableDeclarationData() = default;
-	FAnimNextVariableDeclarationData(const FAnimNextParamType& InType, const FGuid& InGuid, const EAnimNextExportedVariableFlags& InFlags) : Type(InType), Guid(InGuid), Flags(static_cast<uint32>(InFlags)) {}
+	FAnimNextVariableDeclarationData(const FAnimNextParamType& InType, const FGuid& InGuid, const EAnimNextExportedVariableFlags& InFlags, const FSoftObjectPath& InOwnerStruct = FSoftObjectPath())
+		: Type(InType), Guid(InGuid), Flags(static_cast<uint32>(InFlags)), OwnerStruct(InOwnerStruct) {}
 	
 	UPROPERTY()
 	FAnimNextParamType Type;
@@ -108,6 +110,10 @@ struct FAnimNextVariableDeclarationData : public FAnimNextExportData
 
 	UPROPERTY()
 	uint32 Flags = static_cast<uint32>(EAnimNextExportedVariableFlags::NoFlags);
+
+	/** Native shared variables struct that declares the variable, or empty when the exporting asset declares it. */
+	UPROPERTY()
+	FSoftObjectPath OwnerStruct;
 };
 
 USTRUCT()

@@ -2,8 +2,12 @@
 
 #include "Variables/VariablePickerArgs.h"
 
+#include "AnimNextRigVMAsset.h"
+#include "AssetRegistry/AssetData.h"
+#include "EditorUtils.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 
 namespace UE::UAF::Editor
 {
@@ -87,6 +91,64 @@ bool FVariablePickerArgs::IsTypeCompatible(const FAnimNextParamType& InType) con
 		}
 	}
 	return false;
+}
+
+bool FVariablePickerArgs::IsPickableType(const FAnimNextParamType& InType) const
+{
+	return IsTypeCompatible(InType)
+		&& (!OnFilterVariableType.IsBound() || OnFilterVariableType.Execute(InType) == EFilterVariableResult::Include);
+}
+
+bool FVariablePickerArgs::HasPickableStructMember(const UScriptStruct* InStruct) const
+{
+	return FUtils::FindCompatibleStructProperty(InStruct, [this](const FAnimNextParamType& InLeafType)
+	{
+		return IsPickableType(InLeafType);
+	});
+}
+
+bool IsVariableOwnedByAssets(const FAnimNextSoftVariableReference& InReference, TConstArrayView<TWeakObjectPtr<const UUAFRigVMAsset>> InAssets)
+{
+	const FSoftObjectPath& OwnerPath = InReference.GetSoftObjectPath();
+	for (const TWeakObjectPtr<const UUAFRigVMAsset>& WeakAsset : InAssets)
+	{
+		const UUAFRigVMAsset* Asset = WeakAsset.Get();
+		if (Asset == nullptr)
+		{
+			continue;
+		}
+
+		if (OwnerPath == FSoftObjectPath(Asset))
+		{
+			return true;
+		}
+
+		for (const UScriptStruct* Struct : Asset->GetReferencedVariableStructs())
+		{
+			if (OwnerPath == FSoftObjectPath(Struct))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool IsVariableOwnedByAssets(const FAnimNextSoftVariableReference& InReference, TConstArrayView<FAssetData> InAssets)
+{
+	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> LoadedAssets;
+	for (const FAssetData& AssetData : InAssets)
+	{
+		if (AssetData.GetSoftObjectPath() == InReference.GetSoftObjectPath())
+		{
+			return true;
+		}
+		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(AssetData.FastGetAsset(false)))
+		{
+			LoadedAssets.Add(Asset);
+		}
+	}
+	return IsVariableOwnedByAssets(InReference, LoadedAssets);
 }
 
 }

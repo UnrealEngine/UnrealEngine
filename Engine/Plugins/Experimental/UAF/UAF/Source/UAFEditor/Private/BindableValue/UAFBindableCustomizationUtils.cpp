@@ -16,6 +16,7 @@
 #include "Settings/UAFEditorProjectSettings.h"
 #include "UncookedOnlyUtils.h"
 #include "Variables/AnimNextSoftVariableReference.h"
+#include "Variables/VariablePickerArgs.h"
 #include "Workspace/AnimNextWorkspaceFactory.h"
 
 namespace UE::UAF::Editor
@@ -169,17 +170,7 @@ void FBindableCustomizationUtils::ConfigureContextFilter(
 		{
 			return EFilterVariableResult::Include;
 		}
-		for (const TWeakObjectPtr<const UUAFRigVMAsset>& WeakAsset : InAssets)
-		{
-			if (const UUAFRigVMAsset* Asset = WeakAsset.Get())
-			{
-				if (InReference.GetSoftObjectPath() == FSoftObjectPath(Asset))
-				{
-					return EFilterVariableResult::Include;
-				}
-			}
-		}
-		return EFilterVariableResult::Exclude;
+		return IsVariableOwnedByAssets(InReference, InAssets) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
 	});
 }
 
