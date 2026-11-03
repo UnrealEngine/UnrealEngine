@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "GPUSkinVertexFactory.h"
 #include "Misc/AutomationTest.h"
 #include "Rendering/SkinWeightProfile.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
@@ -109,15 +110,23 @@ bool FSkinWeightProfileApplyOverridesTest::RunTest(const FString& Parameters)
 		{ TEXT("Fixed, default profile"), 4, false, true, true },
 	};
 
+	// Without unlimited bone influences a 12 influence buffer logs an error and truncates, so those cases can't run.
+	const bool bHasUnlimitedBoneInfluences = FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(MAX_TOTAL_INFLUENCES);
+
 	for (const FCase& Case : Cases)
 	{
+		const bool bExpectsVariable = (Case.MaxBoneInfluences == MAX_TOTAL_INFLUENCES);
+		if (bExpectsVariable && !bHasUnlimitedBoneInfluences)
+		{
+			AddInfo(FString::Printf(TEXT("%s: skipped, unlimited bone influences are disabled in this project."), Case.Name));
+			continue;
+		}
+
 		FSkinWeightVertexBuffer Base;
 		InitBuffer(Base, Case.MaxBoneInfluences, Case.bUse16BitBoneIndex, Case.bUse16BitBoneWeight, BaseWeights);
 
-		const bool bExpectsVariable = (Case.MaxBoneInfluences > 4);
-		if (Base.GetVariableBonesPerVertex() != bExpectsVariable)
+		if (!TestEqual(FString::Printf(TEXT("%s: variable bones per vertex"), Case.Name), Base.GetVariableBonesPerVertex(), bExpectsVariable))
 		{
-			AddWarning(FString::Printf(TEXT("%s: skipped, the project's unlimited bone influence setting gives a different layout."), Case.Name));
 			continue;
 		}
 
