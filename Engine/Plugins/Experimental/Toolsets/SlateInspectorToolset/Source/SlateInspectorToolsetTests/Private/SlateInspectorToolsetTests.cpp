@@ -16,8 +16,13 @@
 #include "UObject/StrongObjectPtr.h"
 #include "WHRefCache.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/SCanvas.h"
+#include "Widgets/SInvalidationPanel.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 
 TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolset")
 {
@@ -106,6 +111,107 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		const FString Snapshot = SnapshotTestWindow();
 		// SSpinBox<> maps to "slider" role via template prefix matching.
 		ASSERT_THAT(IsTrue(Snapshot.Contains(TEXT("slider"))));
+	}
+
+	TEST_METHOD(Snapshot_ListsChildrenOfCachingInvalidationPanel)
+	{
+		TSharedPtr<SInvalidationPanel> InvalidationPanel;
+		const TSharedRef<SWindow> Window = AddContentWindow(
+			SAssignNew(InvalidationPanel, SInvalidationPanel)
+			[
+				SNew(SButton).Text(FText::FromString(TEXT("Cached Button")))
+			]);
+		ON_SCOPE_EXIT { Window->RequestDestroyWindow(); };
+
+		// Graph editors wrap their nodes like this. A caching panel reports no children through GetChildren.
+		InvalidationPanel->SetCanCache(true);
+		if (!InvalidationPanel->GetCanCache())
+		{
+			TestRunner->AddWarning(TEXT("Skipped: invalidation panels cannot cache (Slate.EnableInvalidationPanels or global invalidation)."));
+			return;
+		}
+		ASSERT_THAT(IsTrue(InvalidationPanel->GetChildren()->Num() == 0));
+
+		const FString WindowRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(Window, TEXT("w")).ToString();
+		ASSERT_THAT(IsTrue(USlateInspectorToolset::Snapshot(WindowRef, 30).Contains(TEXT("Cached Button"))));
+	}
+
+	TEST_METHOD(Snapshot_SkipsListRowsWaitingForRefresh)
+	{
+		TArray<TSharedPtr<FString>> Items = { MakeShared<FString>(TEXT("Stale Row")) };
+		TSharedPtr<SListView<TSharedPtr<FString>>> ListView;
+		const TSharedRef<SWindow> Window = AddContentWindow(
+			SAssignNew(ListView, SListView<TSharedPtr<FString>>)
+			.ListItemsSource(&Items)
+			.OnGenerateRow_Lambda([](TSharedPtr<FString> Item, const TSharedRef<STableViewBase>& OwnerTable)
+			{
+				return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
+				[
+					SNew(STextBlock).Text(FText::FromString(*Item))
+				];
+			}));
+		ON_SCOPE_EXIT { Window->RequestDestroyWindow(); };
+
+		const FString WindowRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(Window, TEXT("w")).ToString();
+		ASSERT_THAT(IsTrue(USlateInspectorToolset::Snapshot(WindowRef, 30).Contains(TEXT("Stale Row"))));
+
+		// Until the list's next tick, its rows may point at data the source no longer holds, which is unsafe to read.
+		Items.Reset();
+		ListView->RequestListRefresh();
+		ASSERT_THAT(IsTrue(!USlateInspectorToolset::Snapshot(WindowRef, 30).Contains(TEXT("Stale Row"))));
+	}
+
+	TEST_METHOD(Snapshot_SizeIsInDesktopPixelsUnderDPIScale)
+	{
+		TSharedPtr<SButton> ScaledButton;
+		const TSharedRef<SWindow> Window = AddContentWindow(
+			SNew(SDPIScaler)
+			.DPIScale(2.0f)
+			[
+				SNew(SCanvas)
+				+ SCanvas::Slot()
+				.Size(FVector2D(50.0, 20.0))
+				[
+					SAssignNew(ScaledButton, SButton).Text(FText::FromString(TEXT("Scaled Button")))
+				]
+			]);
+		ON_SCOPE_EXIT { Window->RequestDestroyWindow(); };
+
+		// The scaler doubles the 50x20 local size on screen, on top of the monitor's own DPI scale.
+		const FVector2D PixelSize = ScaledButton->GetCachedGeometry().GetAbsoluteSize();
+		ASSERT_THAT(IsTrue(PixelSize.X >= 99.0));
+
+		const FString WindowRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(Window, TEXT("w")).ToString();
+		const FString Snapshot = USlateInspectorToolset::Snapshot(WindowRef, 30);
+		ASSERT_THAT(IsTrue(Snapshot.Contains(FString::Printf(TEXT("size=%.0f,%.0f]"), PixelSize.X, PixelSize.Y))));
+		ASSERT_THAT(IsTrue(!Snapshot.Contains(TEXT("size=50,20]"))));
+	}
+
+	TEST_METHOD(Snapshot_RectIsBoundsOfRotatedWidget)
+	{
+		TSharedPtr<SButton> RotatedButton;
+		const TSharedRef<SWindow> Window = AddContentWindow(
+			SNew(SCanvas)
+			+ SCanvas::Slot()
+			.Position(FVector2D(60.0, 60.0))
+			.Size(FVector2D(50.0, 20.0))
+			[
+				SAssignNew(RotatedButton, SButton)
+				.Text(FText::FromString(TEXT("Rotated Button")))
+				.RenderTransform(FSlateRenderTransform(FQuat2D(UE_HALF_PI)))
+				.RenderTransformPivot(FVector2D(0.5, 0.5))
+			]);
+		ON_SCOPE_EXIT { Window->RequestDestroyWindow(); };
+
+		// A quarter turn stands the 50x20 button 20 wide and 50 tall. Its transformed size would be negative on X.
+		const FGeometry& Geometry = RotatedButton->GetCachedGeometry();
+		ASSERT_THAT(IsTrue(Geometry.GetAbsoluteSize().X < 0.0));
+		const FSlateRect Bounds = Geometry.GetRenderBoundingRect();
+		ASSERT_THAT(IsTrue(Bounds.GetSize().Y > Bounds.GetSize().X));
+
+		const FString WindowRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(Window, TEXT("w")).ToString();
+		const FString Expected = FString::Printf(TEXT("[pos=%.0f,%.0f size=%.0f,%.0f]"), Bounds.Left, Bounds.Top, Bounds.GetSize().X, Bounds.GetSize().Y);
+		ASSERT_THAT(IsTrue(USlateInspectorToolset::Snapshot(WindowRef, 30).Contains(Expected)));
 	}
 
 	// -- Observer tests ----------------------------------------------
@@ -1095,6 +1201,23 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			}
 		}
 		return Refs;
+	}
+
+	/** Show a 200x200 window holding Content, laid out and painted once. */
+	TSharedRef<SWindow> AddContentWindow(const TSharedRef<SWidget>& Content)
+	{
+		const TSharedRef<SWindow> Window = SNew(SWindow)
+			.Title(FText::FromString(TEXT("SlateInspectorToolset Snapshot Window")))
+			.ClientSize(FVector2D(200.0, 200.0))
+			.SupportsMaximize(false)
+			.SupportsMinimize(false)
+			[
+				Content
+			];
+		FSlateApplication::Get().AddWindow(Window);
+		Window->MoveWindowTo(FVector2D(150.0, 150.0));
+		FSlateApplication::Get().Tick();
+		return Window;
 	}
 
 	/** Show a 100x100 window holding one button placed on a canvas at Position with Size, laid out and painted once. */
