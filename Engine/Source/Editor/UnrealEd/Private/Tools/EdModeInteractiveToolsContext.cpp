@@ -102,16 +102,19 @@ public:
 	void CacheCurrentViewState(FEditorViewportClient* ViewportClient)
 	{
 		CachedViewportClient = ViewportClient;
+
+		if (ViewportClient == nullptr)
+		{
+			return;
+		}
+
 		FViewportCameraTransform ViewTransform = ViewportClient->GetViewTransform();
 		CachedViewState.bIsOrthographic = ViewportClient->IsOrtho();
 		CachedViewState.Position = ViewTransform.GetLocation();
 		CachedViewState.HorizontalFOVDegrees = ViewportClient->ViewFOV;
 		CachedViewState.AspectRatio = ViewportClient->AspectRatio;
+		CachedViewState.DPIScale = ViewportClient->GetDPIScale();
 		CachedViewState.NearClipPlane = ViewportClient->GetNearClipPlane();
-		if (ViewportClient->Viewport != nullptr)
-		{
-			CachedViewState.ViewportSize = ViewportClient->Viewport->GetSizeXY();
-		}
 
 		// ViewTransform rotation is only initialized for perspective!
 		if (CachedViewState.bIsOrthographic == false)
@@ -150,7 +153,10 @@ public:
 				CachedViewState.Orientation = FQuat::Identity;
 			}
 
-			CachedViewState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * static_cast<float>(ViewportClient->Viewport->GetSizeXY().X);
+			if (const FViewport* const Viewport = ViewportClient->Viewport)
+			{
+				CachedViewState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(Viewport) * static_cast<float>(Viewport->GetSizeXY().X);
+			}
 		}
 
 		CachedViewState.bIsVR = false;
@@ -612,10 +618,6 @@ public:
 		ViewCameraState.AspectRatio = ViewportClient->AspectRatio;
 		ViewCameraState.DPIScale = ViewportClient->GetDPIScale();
 		ViewCameraState.NearClipPlane = ViewportClient->GetNearClipPlane();
-		if (Viewport != nullptr)
-		{
-			ViewCameraState.ViewportSize = Viewport->GetSizeXY();
-		}
 
 		// ViewTransform rotation is only initialized for perspective!
 		if (ViewCameraState.bIsOrthographic == false)
@@ -654,7 +656,10 @@ public:
 				ViewCameraState.Orientation = FQuat::Identity;
 			}
 
-			ViewCameraState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport) * static_cast<float>(ViewportClient->Viewport->GetSizeXY().X);
+			if (Viewport != nullptr)
+			{
+				ViewCameraState.OrthoWorldCoordinateWidth = ViewportClient->GetOrthoUnitsPerPixel(Viewport) * static_cast<float>(Viewport->GetSizeXY().X);
+			}
 		}
 
 		ViewCameraState.bIsVR = false;
