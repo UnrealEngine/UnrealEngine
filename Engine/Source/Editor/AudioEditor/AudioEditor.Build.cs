@@ -12,6 +12,7 @@ public class AudioEditor : ModuleRules
 		(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"AudioExtensions",
 				"AudioLinkEngine",
 				"ContentBrowserData",
@@ -20,6 +21,7 @@ public class AudioEditor : ModuleRules
 				"GameProjectGeneration",
 				"MovieScene",
 				"MovieSceneTracks",
+				"SharedSettingsWidgets",
 				"ToolMenus",
 				"ToolWidgets",
 				"UMG",

@@ -36,9 +36,6 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bIsAsync)
 	
 	FString AssetPath = FPaths::GetPath(PackageName);
 
-	//The wave writer will already be putting 'Game' in front of the provided asset path
-	AssetPath = AssetPath.Replace(TEXT("/Game"), TEXT(""), ESearchCase::CaseSensitive); 
-
 	Audio::TSampleBuffer<> BufferToWrite = GenerateSampleBuffer();
 
 	TFunction<void(const USoundWave*)> OnSoundWaveWritten = [AssetName, AssetPath](const USoundWave* ResultingWave) {

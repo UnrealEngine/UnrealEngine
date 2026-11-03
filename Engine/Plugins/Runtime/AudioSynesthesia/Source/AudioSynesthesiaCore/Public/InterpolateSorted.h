@@ -46,5 +46,15 @@ namespace Audio
 		OutAlpha = (InTimestamp - LowerDatum.Timestamp) / TimeDelta;
 		OutAlpha = FMath::Clamp(OutAlpha, 0.0f, 1.0f);
 	}
+
+	/** InterpolateDecibels
+	 *
+	 *  Linearly interpolates between two decibel values, after raising each to InFloorDb.
+	 *  Digital silence is -inf dB, and interpolating -inf directly gives NaN, so silent analysis frames must go through this.
+	 */
+	inline float InterpolateDecibels(float InLowerDb, float InUpperDb, float InAlpha, float InFloorDb)
+	{
+		return FMath::Lerp(FMath::Max(InLowerDb, InFloorDb), FMath::Max(InUpperDb, InFloorDb), InAlpha);
+	}
 }
 

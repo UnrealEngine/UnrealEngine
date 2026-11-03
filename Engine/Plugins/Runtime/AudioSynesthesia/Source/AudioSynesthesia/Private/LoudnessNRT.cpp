@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LoudnessNRT.h"
+#include "AudioDefines.h"
 #include "LoudnessNRTFactory.h"
 #include "InterpolateSorted.h"
 #include "AudioSynesthesiaLog.h"
@@ -19,7 +20,7 @@ namespace LoudnessNRTPrivate
 
 		if ((INDEX_NONE != LowerIndex) && (INDEX_NONE != UpperIndex))
 		{
-			return FMath::Lerp(InLoudnessArray[LowerIndex].Loudness, InLoudnessArray[UpperIndex].Loudness, Alpha);
+			return Audio::InterpolateDecibels(InLoudnessArray[LowerIndex].Loudness, InLoudnessArray[UpperIndex].Loudness, Alpha, MIN_VOLUME_DECIBELS);
 		}
 
 		return 0.f;

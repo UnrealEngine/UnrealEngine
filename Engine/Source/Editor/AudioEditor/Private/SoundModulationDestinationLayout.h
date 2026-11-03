@@ -8,6 +8,16 @@ class FDetailWidgetRow;
 class IDetailChildrenBuilder;
 class IPropertyHandle;
 
+namespace ModDestinationLayoutUtils
+{
+	// Whether any edited FSoundModulationDestinationSettings is modulated. Modulators apply whether or not bEnableModulation is set, and
+	// scripts can assign them without it, so either one counts.
+	bool IsDestinationModulated(const TSharedRef<IPropertyHandle>& EnablementHandle, const TSharedRef<IPropertyHandle>& ModulatorsHandle);
+
+	// Turns modulation off: clears bEnableModulation and the modulators in one transaction.
+	void DisableDestinationModulation(const TSharedRef<IPropertyHandle>& EnablementHandle, const TSharedRef<IPropertyHandle>& ModulatorsHandle);
+}
+
 class FSoundModulationDestinationLayoutCustomization : public IPropertyTypeCustomization
 {
 public:

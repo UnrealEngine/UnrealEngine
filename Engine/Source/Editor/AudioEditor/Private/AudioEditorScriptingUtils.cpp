@@ -5,9 +5,15 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetToolsModule.h"
 #include "ContentBrowserDataSubsystem.h"
+#include "Framework/Docking/TabManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "IContentBrowserDataModule.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "SSettingsEditorCheckoutNotice.h"
+#include "UObject/NameTypes.h"
 #include "UObject/Package.h"
 
 namespace UE::Audio::EditorScripting
@@ -78,15 +84,20 @@ namespace UE::Audio::EditorScripting
 		return Path;
 	}
 
-	bool CheckCanReadAsset(const TCHAR* FunctionName, const UObject* Asset)
+	bool CanReadAsset(const UObject* Asset)
 	{
 		const UObject* PermissionAsset = Private::GetAssetForPermissions(Asset);
-		if (Private::IsTransient(PermissionAsset) || Private::GetAssetTools().IsAssetVisible(FAssetData(PermissionAsset)))
+		return Private::IsTransient(PermissionAsset) || Private::GetAssetTools().IsAssetVisible(FAssetData(PermissionAsset));
+	}
+
+	bool CheckCanReadAsset(const TCHAR* FunctionName, const UObject* Asset)
+	{
+		if (CanReadAsset(Asset))
 		{
 			return true;
 		}
 
-		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not accessible"), *ToDisplayPath(PermissionAsset)));
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not accessible"), *ToDisplayPath(Private::GetAssetForPermissions(Asset))));
 		return false;
 	}
 
@@ -130,6 +141,13 @@ namespace UE::Audio::EditorScripting
 			return false;
 		}
 
+		// FName asserts on anything this long, so reject it before building one.
+		if (AssetName.Len() >= NAME_SIZE)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("AssetName is %d characters; the limit is %d"), AssetName.Len(), NAME_SIZE - 1));
+			return false;
+		}
+
 		OutInternalPackagePath = ToInternalPath(PackagePath);
 		const FString PackageName = OutInternalPackagePath / AssetName;
 		FText Reason;
@@ -139,15 +157,75 @@ namespace UE::Audio::EditorScripting
 			return false;
 		}
 
+		// Stricter than the package check; AssetTools opens a modal dialog if this fails.
+		if (!FName(*AssetName).IsValidObjectName(Reason))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not a valid asset name: %s"), *AssetName, *Reason.ToString()));
+			return false;
+		}
+
 		if (!CheckCanWriteFolder(FunctionName, OutInternalPackagePath))
 		{
 			return false;
 		}
 
-		if (FPackageName::DoesPackageExist(PackageName) || FindPackage(nullptr, *PackageName))
+		// A failed import leaves an empty package in memory, which shouldn't block a retry under the same name.
+		const UPackage* LoadedPackage = FindPackage(nullptr, *PackageName);
+		if (FPackageName::DoesPackageExist(PackageName) || (LoadedPackage && LoadedPackage->FindAssetInPackage()))
 		{
 			RaiseError(FunctionName, FString::Printf(TEXT("an asset already exists at '%s'"), *ToDisplayPath(PackageName)));
 			return false;
+		}
+		return true;
+	}
+
+	bool CheckCanCreateAssetClass(const TCHAR* FunctionName, const UClass* AssetClass)
+	{
+		if (!AssetClass)
+		{
+			RaiseError(FunctionName, TEXT("asset class must not be null"));
+			return false;
+		}
+
+		const TSharedRef<FPathPermissionList>& CreatePermissions = Private::GetAssetTools().GetAssetClassPathPermissionList(EAssetClassAction::CreateAsset);
+		if (CreatePermissions->HasFiltering() && !CreatePermissions->PassesFilter(AssetClass->GetClassPathName().ToString()))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("this project does not allow creating %s assets"), *AssetClass->GetName()));
+			return false;
+		}
+		return true;
+	}
+
+	bool SaveDefaultConfig(const TCHAR* FunctionName, UObject& Settings, const FString& ConfigFile)
+	{
+		// Saving is something the Project Settings tab does, so a script can't save where that tab is hidden (UEFN).
+		if (!FGlobalTabmanager::Get()->GetTabPermissionList()->PassesFilter(FName(TEXT("ProjectSettings"))))
+		{
+			RaiseError(FunctionName, TEXT("Project Settings aren't available in this editor"));
+			return false;
+		}
+
+		const FString FullPath = FPaths::ConvertRelativePathToFull(ConfigFile);
+		const bool bIsNewFile = !FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullPath);
+
+		FText Error;
+		if (!SettingsHelpers::CheckOutOrAddFile(FullPath, false /* bForceSourceControlUpdate */, false /* ShowErrorInNotification */)
+			&& !SettingsHelpers::MakeWritable(FullPath, false /* ShowErrorInNotification */, &Error))
+		{
+			RaiseError(FunctionName, Error.ToString());
+			return false;
+		}
+
+		if (!Settings.TryUpdateDefaultConfigFile(FullPath, false /* bWarnIfFail */))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is read-only"), *FullPath));
+			return false;
+		}
+
+		// Only a file that exists can be marked for add.
+		if (bIsNewFile)
+		{
+			SettingsHelpers::CheckOutOrAddFile(FullPath, false /* bForceSourceControlUpdate */, false /* ShowErrorInNotification */);
 		}
 		return true;
 	}

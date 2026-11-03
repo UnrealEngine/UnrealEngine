@@ -4,6 +4,7 @@
 
 #include "AudioInsightsTraceProviderBase.h"
 #include "Messages/SignalFlowTraceMessages.h"
+#include "Queries/AudioInsightsQueryTypes.h"
 
 namespace UE::Audio::Insights
 {
@@ -21,6 +22,9 @@ namespace UE::Audio::Insights
 		void BindDelegates();
 
 		void SetConnectionWiresAreAnimated(const bool bInAnimated) { bAnimateWires = bInAnimated; }
+
+		// Nodes InFilter matches on the device it selects, the nodes directly connected to them, and the connections that touch a matched node.
+		FAudioInsightsSignalFlowGraph FindSignalFlow(const FAudioInsightsSignalFlowFilter& InFilter) const;
 
 		DECLARE_MULTICAST_DELEGATE(FOnRequestGraphRefresh);
 		FOnRequestGraphRefresh OnRequestGraphRefresh;

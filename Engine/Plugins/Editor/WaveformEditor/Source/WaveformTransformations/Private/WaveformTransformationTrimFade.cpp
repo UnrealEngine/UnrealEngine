@@ -195,14 +195,17 @@ void UWaveformTransformationTrimFade::PostEditChangeProperty(FPropertyChangedEve
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	// Transformations are updated in Super::PostEditChangeProperty(PropertyChangedEvent);
-	// When Transformations are updated, UpdateDurationProperties() validates these asserts are correct
-	ensure(EndTime > StartTime);
-	const float MaxDuration = EndTime - StartTime;
-
 	if (FadeTransformation)
 	{
 		FadeTransformation->LimitFadeRegionsToOne();
+
+		// The owning wave clamps the trim range in UpdateConfiguration, but only an open Waveform Editor forwards edits to it.
+		// A script can edit before that (EndTime is still -1, meaning the end of the file) or set EndTime below StartTime.
+		if (EndTime <= StartTime)
+		{
+			return;
+		}
+		const float MaxDuration = EndTime - StartTime;
 
 		if (GetFadeRegion().FadeIn)
 		{

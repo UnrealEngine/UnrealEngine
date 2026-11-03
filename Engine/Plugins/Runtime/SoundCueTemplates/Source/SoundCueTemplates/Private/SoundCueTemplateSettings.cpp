@@ -94,6 +94,12 @@ void USoundCueTemplateSettings::PostInitProperties()
 	check(AudioSettings);
 
 	AudioSettings->OnAudioSettingsChanged().AddRaw(&SettingsNotifier, &FSoundCueTemplateQualitySettingsNotifier::OnAudioSettingsChanged);
+
+	// Config only has the levels someone saved, so without this a project that never saved them can't build any template.
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		RebuildQualityLevels();
+	}
 }
 
 void USoundCueTemplateSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -103,11 +109,8 @@ void USoundCueTemplateSettings::PostEditChangeChainProperty(FPropertyChangedChai
 		return;
 	}
 
-	if (!RebuildQualityLevels())
-	{
-		return;
-	}
-
+	// Levels now match from startup, so a property edit has to rebuild templates whether or not the levels changed.
+	RebuildQualityLevels();
 	MarkPackageDirty();
 
 	bool bUpdateTemplates = false;

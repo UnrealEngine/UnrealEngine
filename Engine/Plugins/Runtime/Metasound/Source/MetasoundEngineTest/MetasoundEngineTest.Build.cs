@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"AudioExtensions",
 					"AudioChannelAgnosticCore",
 					"AudioMixer",
+					"NonRealtimeAudioRenderer",
 					"SignalProcessing",
 					"Projects",
 					"AutomationDriver",

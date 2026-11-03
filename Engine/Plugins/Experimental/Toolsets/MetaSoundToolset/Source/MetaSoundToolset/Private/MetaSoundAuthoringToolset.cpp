@@ -23,6 +23,7 @@
 #include "MetasoundAssetManager.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditorLiteralValue.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
@@ -991,7 +992,7 @@ namespace UE::MetaSoundToolset::Private
 
 			FMetasoundFrontendLiteral Literal;
 			FString Error;
-			if (!ToLiteral(Spec.Default, Spec.DataType, Literal, Error))
+			if (!Metasound::Editor::TryParseLiteralValue(Spec.Default, Spec.DataType, Literal, Error))
 			{
 				Errors.Add(FString::Printf(TEXT("%s: %s"), *Spec.Name.ToString(), *Error));
 				continue;
@@ -1164,9 +1165,7 @@ UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::A
 	TArray<FString> Errors;
 	for (const FMetaSoundToolsetNodeSpec& Spec : Nodes)
 	{
-		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
-		Library::GetNodeClassInterface(Spec.ClassName, Result);
-		if (Result != EMetaSoundBuilderResult::Succeeded)
+		if (!UMetaSoundEditorSubsystem::GetConstChecked().FindOrRegisterHighestClass(Spec.ClassName).IsSet())
 		{
 			Errors.Add(FString::Printf(
 				TEXT("%s: no class registered under that name. Call FindNodeClasses to get the exact ")
@@ -1426,7 +1425,7 @@ UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::S
 			}
 
 			const FName DataType = PinTypeOnNode(Builder, NodeId, PinName, /*bIsOutput*/ false);
-			if (!ToLiteral(Entry.Value, DataType, Item.Literal, Error))
+			if (!Metasound::Editor::TryParseLiteralValue(Entry.Value, DataType, Item.Literal, Error))
 			{
 				Errors.Add(FString::Printf(TEXT("%s: %s"), *Label, *Error));
 				continue;
@@ -1455,7 +1454,7 @@ UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::S
 				Errors.Add(FString::Printf(TEXT("%s: %s"), *Label, *Error));
 				continue;
 			}
-			if (!ToLiteral(Entry.Value, DataType, Item.Literal, Error))
+			if (!Metasound::Editor::TryParseLiteralValue(Entry.Value, DataType, Item.Literal, Error))
 			{
 				Errors.Add(FString::Printf(TEXT("%s: %s"), *Label, *Error));
 				continue;
@@ -1529,7 +1528,7 @@ UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::A
 	{
 		FMetasoundFrontendLiteral Literal;
 		FString Error;
-		if (!ToLiteral(Spec.Default, Spec.DataType, Literal, Error))
+		if (!Metasound::Editor::TryParseLiteralValue(Spec.Default, Spec.DataType, Literal, Error))
 		{
 			Errors.Add(FString::Printf(TEXT("%s: %s"), *Spec.Name.ToString(), *Error));
 			continue;

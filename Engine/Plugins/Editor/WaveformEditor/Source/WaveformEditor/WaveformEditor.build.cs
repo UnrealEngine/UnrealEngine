@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"EditorScriptingUtilities",
 					"EditorStyle",
+					"EditorSubsystem",
 					"Engine",
 					"InputCore",
 					"SignalProcessing",

@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"ContentBrowserAssetDataSource",
 					"ContentBrowserData",
 					"EditorWidgets",
+					"Json",
 					"Kismet",
 					"KismetWidgets",
 					"MetasoundEngine",
@@ -43,6 +44,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"ApplicationCore",
+					"AsyncFunctionResult",
 					"AudioAnalyzer",
 					"AudioEditor",
 					"AudioMixer",

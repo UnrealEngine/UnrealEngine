@@ -9,10 +9,7 @@
 #include "MetasoundBuilderBase.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundEditorModule.h"
-#include "MetasoundFrontendDataTypeRegistry.h"
 #include "Modules/ModuleManager.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
 
 namespace UE::MetaSoundToolset
 {
@@ -96,7 +93,7 @@ namespace UE::MetaSoundToolset
 		 * class does not resolve still lists its pins, just without the prose.
 		 */
 		static FString SummarizePins(const TArray<FMetaSoundToolsetInstancePin>& Pins,
-			const TArray<FMetaSoundToolsetClassPin>& Declared)
+			const TArray<FMetaSoundNodeClassPin>& Declared)
 		{
 			if (Pins.IsEmpty())
 			{
@@ -109,8 +106,8 @@ namespace UE::MetaSoundToolset
 			{
 				FString Summary = FString::Printf(TEXT("'%s' (%s)"), *Pin.Name.ToString(), *Pin.TypeName.ToString());
 
-				const FMetaSoundToolsetClassPin* ClassPin = Declared.FindByPredicate(
-					[&Pin](const FMetaSoundToolsetClassPin& Candidate)
+				const FMetaSoundNodeClassPin* ClassPin = Declared.FindByPredicate(
+					[&Pin](const FMetaSoundNodeClassPin& Candidate)
 					{
 						return Candidate.Name == Pin.Name;
 					});
@@ -264,191 +261,6 @@ namespace UE::MetaSoundToolset
 			TEXT("No node '%s' on this graph. Known refs: %s. An id or a graph input/output name works too."),
 			*Token, Shown.IsEmpty() ? TEXT("(none)") : *Shown);
 		return false;
-	}
-
-	namespace Private
-	{
-		/** Parses a JSON array value, or explains why it is not one. */
-		static bool ParseJsonArray(const FString& Value, FName DataType, TArray<TSharedPtr<FJsonValue>>& OutArray,
-			FString& OutError)
-		{
-			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Value);
-			if (!FJsonSerializer::Deserialize(Reader, OutArray))
-			{
-				OutError = FString::Printf(
-					TEXT("'%s' is an array type, so its value must be a JSON array like '[1, 2, 3]'. Got '%s'."),
-					*DataType.ToString(), *Value);
-				return false;
-			}
-			return true;
-		}
-
-		static bool LoadObjectValue(const FString& Path, FName DataType, UObject*& OutObject, FString& OutError)
-		{
-			OutObject = StaticLoadObject(UObject::StaticClass(), nullptr, *Path);
-			if (!OutObject)
-			{
-				OutError = FString::Printf(
-					TEXT("No asset at '%s' for '%s'. Object values are content-browser object paths, ")
-					TEXT("e.g. '/Game/Audio/Kick'."),
-					*Path, *DataType.ToString());
-				return false;
-			}
-			return true;
-		}
-	}
-
-	bool ToLiteral(const FString& Value, FName DataType, FMetasoundFrontendLiteral& OutLiteral, FString& OutError)
-	{
-		OutLiteral = FMetasoundFrontendLiteral();
-		if (Value.IsEmpty())
-		{
-			return true;
-		}
-
-		using namespace Metasound::Frontend;
-		const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
-		if (!Registry.FindDataTypeRegistryEntry(DataType))
-		{
-			OutError = FString::Printf(
-				TEXT("'%s' is not a registered MetaSound data type. Call FindDataTypes with part of the ")
-				TEXT("name to find what it is spelled as, or with an empty pattern for the whole set."),
-				*DataType.ToString());
-			return false;
-		}
-
-		const FString Trimmed = Value.TrimStartAndEnd();
-		const EMetasoundFrontendLiteralType Hint =
-			GetMetasoundFrontendLiteralType(Registry.GetDesiredLiteralType(DataType));
-
-		TArray<TSharedPtr<FJsonValue>> Items;
-		switch (Hint)
-		{
-			case EMetasoundFrontendLiteralType::Boolean:
-			{
-				const FString Lowered = Trimmed.ToLower();
-				if (Lowered != TEXT("true") && Lowered != TEXT("false"))
-				{
-					OutError = FString::Printf(TEXT("expected 'true' or 'false', got '%s'."), *Value);
-					return false;
-				}
-				OutLiteral.Set(Lowered == TEXT("true"));
-				return true;
-			}
-			case EMetasoundFrontendLiteralType::Integer:
-			{
-				if (!Trimmed.IsNumeric())
-				{
-					OutError = FString::Printf(TEXT("expected an integer, got '%s'."), *Value);
-					return false;
-				}
-				OutLiteral.Set(FCString::Atoi(*Trimmed));
-				return true;
-			}
-			case EMetasoundFrontendLiteralType::Float:
-			{
-				if (!Trimmed.IsNumeric())
-				{
-					OutError = FString::Printf(TEXT("expected a number, got '%s'."), *Value);
-					return false;
-				}
-				OutLiteral.Set(FCString::Atof(*Trimmed));
-				return true;
-			}
-			case EMetasoundFrontendLiteralType::String:
-			{
-				OutLiteral.Set(Value);
-				return true;
-			}
-			case EMetasoundFrontendLiteralType::UObject:
-			{
-				UObject* Object = nullptr;
-				if (!Private::LoadObjectValue(Trimmed, DataType, Object, OutError))
-				{
-					return false;
-				}
-				OutLiteral.Set(Object);
-				return true;
-			}
-			case EMetasoundFrontendLiteralType::BooleanArray:
-			{
-				if (!Private::ParseJsonArray(Value, DataType, Items, OutError))
-				{
-					return false;
-				}
-				TArray<bool> Values;
-				for (const TSharedPtr<FJsonValue>& Item : Items)
-				{
-					Values.Add(Item->AsBool());
-				}
-				OutLiteral.Set(Values);
-				return true;
-			}
-			case EMetasoundFrontendLiteralType::IntegerArray:
-			{
-				if (!Private::ParseJsonArray(Value, DataType, Items, OutError))
-				{
-					return false;
-				}
-				TArray<int32> Values;
-				for (const TSharedPtr<FJsonValue>& Item : Items)
-				{
-					Values.Add(static_cast<int32>(Item->AsNumber()));
-				}
-				OutLiteral.Set(Values);
-				return true;
-			}
-			case EMetasoundFrontendLiteralType::FloatArray:
-			{
-				if (!Private::ParseJsonArray(Value, DataType, Items, OutError))
-				{
-					return false;
-				}
-				TArray<float> Values;
-				for (const TSharedPtr<FJsonValue>& Item : Items)
-				{
-					Values.Add(static_cast<float>(Item->AsNumber()));
-				}
-				OutLiteral.Set(Values);
-				return true;
-			}
-			case EMetasoundFrontendLiteralType::StringArray:
-			{
-				if (!Private::ParseJsonArray(Value, DataType, Items, OutError))
-				{
-					return false;
-				}
-				TArray<FString> Values;
-				for (const TSharedPtr<FJsonValue>& Item : Items)
-				{
-					Values.Add(Item->AsString());
-				}
-				OutLiteral.Set(Values);
-				return true;
-			}
-			case EMetasoundFrontendLiteralType::UObjectArray:
-			{
-				if (!Private::ParseJsonArray(Value, DataType, Items, OutError))
-				{
-					return false;
-				}
-				TArray<UObject*> Values;
-				for (const TSharedPtr<FJsonValue>& Item : Items)
-				{
-					UObject* Object = nullptr;
-					if (!Private::LoadObjectValue(Item->AsString(), DataType, Object, OutError))
-					{
-						return false;
-					}
-					Values.Add(Object);
-				}
-				OutLiteral.Set(Values);
-				return true;
-			}
-			default:
-				// None, its array form, and Invalid: nothing to parse, leave the literal empty.
-				return true;
-		}
 	}
 
 	bool ResolveInputPin(UMetaSoundBuilderBase* Builder, const FGuid& NodeId, FName PinName,
