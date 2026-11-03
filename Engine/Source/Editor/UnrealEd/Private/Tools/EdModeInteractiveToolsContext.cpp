@@ -116,6 +116,11 @@ public:
 		CachedViewState.DPIScale = ViewportClient->GetDPIScale();
 		CachedViewState.NearClipPlane = ViewportClient->GetNearClipPlane();
 
+		if (const FSceneViewStateInterface* const ViewState = ViewportClient->ViewState.GetReference())
+		{
+			CachedViewState.ViewKey = ViewState->GetViewKey();
+		}
+
 		// ViewTransform rotation is only initialized for perspective!
 		if (CachedViewState.bIsOrthographic == false)
 		{
@@ -618,6 +623,11 @@ public:
 		ViewCameraState.AspectRatio = ViewportClient->AspectRatio;
 		ViewCameraState.DPIScale = ViewportClient->GetDPIScale();
 		ViewCameraState.NearClipPlane = ViewportClient->GetNearClipPlane();
+
+		if (const FSceneViewStateInterface* const ViewState = ViewportClient->ViewState.GetReference())
+		{
+			ViewCameraState.ViewKey = ViewState->GetViewKey();
+		}
 
 		// ViewTransform rotation is only initialized for perspective!
 		if (ViewCameraState.bIsOrthographic == false)

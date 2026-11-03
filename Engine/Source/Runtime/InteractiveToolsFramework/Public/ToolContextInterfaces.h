@@ -100,6 +100,8 @@ struct FViewCameraState
 	double DPIScale = 1.0;
 	/** Near clip plane distance of the view, if the context provided it. Only relevant if bIsOrthographic is false. */
 	TOptional<float> NearClipPlane;
+	/** Stable ID for the scene view this state was captured from, if the context has one. */
+	TOptional<uint32> ViewKey;
 
 	/** @return "right"/horizontal direction in camera plane */
 	FVector Right() const { return Orientation.GetAxisY(); }
