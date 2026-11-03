@@ -51,6 +51,13 @@ public:
 
 	virtual FVector GetPerObjectProjectedShadowProjectionPoint(const FBoxSphereBounds& SubjectBounds) const;
 
+	/**
+	 * UE59 web: on a WebGPU SM5 shader platform, which cannot render one-pass cube shadows (no vertex-shader layer output),
+	 * adds one spot-like perspective shadow per cube face instead (6 for a point light, 5 for a rect light's front
+	 * hemisphere). Returns false and adds nothing on every other platform, and when r.Shadow.WebGPU.CubeFaceShadows is 0.
+	 */
+	ENGINE_API bool GetCubeFaceShadowInitializers(const FSceneViewFamily& ViewFamily, bool bFrontHemisphereOnly, TArray<FWholeSceneProjectedShadowInitializer, TInlineAllocator<6> >& OutInitializers) const;
+
 protected:
 
 	float MaxDrawDistance;
