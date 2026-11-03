@@ -5,6 +5,7 @@
 #include "RigVMEditorAsset.h"
 #include "RigVMPythonUtils.h"
 #include "RigVMPythonUtilsInternal.h"
+#include "RigVMModel/RigVMController.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/UObjectIterator.h"
@@ -408,7 +409,48 @@ TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UO
 		AssetVariableName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, GetAutoVMRecompile)));
 	Commands.Add(FString::Printf(TEXT("%s.%s(False)"), AssetVariableName, *SetAutoVMRecompilePythonName));
-	Commands.Append(EditorAsset->GeneratePythonCommands());
+
+	// Create a single transaction for the entire script
+	const FString SystemLibraryPythonName = RigVMPythonUtils::ClassToPythonName(UKismetSystemLibrary::StaticClass());
+	Commands.Add(FString::Printf(TEXT("%s.%s('', '%s', %s)"),
+		*SystemLibraryPythonName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, BeginTransaction),
+		*InNewPackagePath,
+		AssetVariableName));
+
+	const TCHAR* LibraryControllerVariableName = RigVMPythonUtils::ScriptVariableNames::LibraryController;
+	Commands.Add(FString::Printf(TEXT("%s.%s('%s')"),
+		LibraryControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, OpenUndoBracket),
+		*InNewPackagePath));
+
+	// Run the asset's commands in a try block and close the undo bracket and the transaction in its finally block, so an exception in a command leaves neither open
+	static constexpr TCHAR PythonIndent[] = TEXT("    ");
+	const FString IndentedLineBreak = FString(TEXT("\n")) + PythonIndent;
+	Commands.Add(TEXT("try:"));
+
+	const TArray<FString> AssetCommands = EditorAsset->GeneratePythonCommands();
+	for (const FString& AssetCommand : AssetCommands)
+	{
+		Commands.Add(PythonIndent + AssetCommand.Replace(TEXT("\n"), *IndentedLineBreak));
+	}
+
+	// When the asset has no commands, add a pass statement, so the try block is valid Python
+	if (AssetCommands.IsEmpty())
+	{
+		Commands.Add(FString(PythonIndent) + TEXT("pass"));
+	}
+
+	Commands.Add(TEXT("finally:"));
+	Commands.Add(FString::Printf(TEXT("%s%s.%s()"),
+		PythonIndent,
+		LibraryControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, CloseUndoBracket)));
+	Commands.Add(FString::Printf(TEXT("%s%s.%s()"),
+		PythonIndent,
+		*SystemLibraryPythonName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, EndTransaction)));
+
 	Commands.Add(FString::Printf(TEXT("%s.%s()"),
 		AssetVariableName,
 		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, RecompileVMIfRequired)));
