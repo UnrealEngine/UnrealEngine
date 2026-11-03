@@ -24,8 +24,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMVVMEventArgumentTest, "System.Plugins.MVVM.Ev
 
 bool FMVVMEventArgumentTest::RunTest(const FString& Parameters)
 {
-	UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr;
-	if (!TestNotNull(TEXT("MVVM editor subsystem"), Subsystem))
+	if (!TestNotNull(TEXT("GEditor"), GEditor) || !GEditor)
+	{
+		return false;
+	}
+	UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!TestNotNull(TEXT("MVVM editor subsystem"), Subsystem) || !Subsystem)
 	{
 		return false;
 	}
