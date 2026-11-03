@@ -1,0 +1,73 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Modes/DoodleEditorMode.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Widgets/SNullWidget.h"
+
+namespace UE::Doodle
+{
+
+FMode::FMode()
+	: CommandList(MakeShared<FUICommandList>())
+{
+}
+
+void FMode::Initialize(FName InModeName, TSharedRef<IEditorContext> InContext)
+{
+	ModeName = InModeName;
+	OnInitialize(InContext);
+}
+
+FName FMode::GetModeName() const
+{
+	return ModeName;
+}
+
+TSharedRef<FUICommandList> FMode::GetCommandList() const
+{
+	return CommandList;
+}
+
+void FMode::Enter()
+{
+	OnEnter();
+}
+
+void FMode::Exit()
+{
+	OnExit();
+}
+
+TSharedRef<SWidget> FMode::GetWidget() const
+{
+	if (TSharedPtr<SWidget> Widget = OnGetWidget())
+	{
+		return Widget.ToSharedRef();
+	}
+	return SNullWidget::NullWidget;
+}
+
+void FMode::PopulateToolbox(UToolMenu* InToolMenu) const
+{
+	if (InToolMenu)
+	{
+		OnPopulateToolbox(InToolMenu);
+	}
+}
+
+FReply FMode::GetDefaultReply() const
+{
+	return OnGetDefaultReply().Get(FReply::Unhandled());
+}
+
+void FMode::BeginCapture()
+{
+	OnBeginCapture();
+}
+
+void FMode::EndCapture()
+{
+	OnEndCapture();
+}
+
+} // UE::Doodle
