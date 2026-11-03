@@ -248,11 +248,7 @@ namespace PythonContentModuleLifecycleTests
 	static TArray<FString> FindObjectsUnderPackageRoots(TConstArrayView<FString> InPackageRoots)
 	{
 		TArray<FString> Paths;
-#if UE59_COMPAT // 5.8's TObjectIterator has (flags, bIncludeDerivedClasses, internal flags)
-		for (TObjectIterator<UPackage> It(RF_NoFlags, /*bIncludeDerivedClasses*/ true, EInternalObjectFlags::Garbage); It; ++It)
-#else
-		for (TObjectIterator<UPackage> It(RF_NoFlags, EInternalObjectFlags::Garbage); It; ++It)
-#endif
+		for (TObjectIterator<UPackage> It(RF_NoFlags, EInternalObjectFlags::Garbage); It; ++It) // UE 5.9 has UE6's constructor
 		{
 			FString PackagePath = It->GetPathName();
 			for (const FString& Root : InPackageRoots)
