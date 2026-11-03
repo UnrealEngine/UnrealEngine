@@ -435,6 +435,14 @@ public:
 	virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description) = 0;
 
 	/**
+	 * Same as GenerateDynamicColumn, with the signature future versions use, so code written against them builds unchanged.
+	 */
+	const UScriptStruct* GenerateDynamicColumnType(const UScriptStruct& TemplateType, const FName& Identifier)
+	{
+		return GenerateDynamicColumn(FDynamicColumnDescription{ .TemplateType = &TemplateType, .Identifier = Identifier });
+	}
+
+	/**
 	 * Executes the given callback for each known dynamic column that derives from the base template provided
 	 */
 	virtual void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const = 0;
