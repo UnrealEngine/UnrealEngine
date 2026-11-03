@@ -232,6 +232,7 @@ public:
 
 	// component interface
 	COMPONENT_API virtual void OnInitializedInternal() override;
+	COMPONENT_API virtual void OnBeginSimulationInternal() override;
 	COMPONENT_API virtual void OnEndSimulationInternal() override;
 	// End Verse API
 

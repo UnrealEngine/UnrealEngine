@@ -47,6 +47,13 @@ namespace KeyframedMovementComponent
 		TEXT("If true, a HaltAt command received with a client instance's initial replicated state does not overwrite the replicated LocalTransform."),
 		ECVF_Default);
 
+	static bool bResumeAnimationTickOnBeginSimulation = true;
+	static FAutoConsoleVariableRef CVarResumeAnimationTickOnBeginSimulation(
+		TEXT("SceneGraph.KeyframedMovement.ResumeAnimationTickOnBeginSimulation"),
+		bResumeAnimationTickOnBeginSimulation,
+		TEXT("If true, a component that is playing or holds queued client commands re-registers its animation tick when its entity begins simulation again."),
+		ECVF_Default);
+
 	/**
 	 * Interpolate transforms by individual field.
 	 * This preserves the behavior from FortKeyframedMovementComponent.
@@ -247,6 +254,17 @@ void keyframed_movement_component::OnInitializedInternal()
 
 	Target = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 	checkf(Target.IsValid(), TEXT("This camera component is expecting a transform component"));
+}
+
+void keyframed_movement_component::OnBeginSimulationInternal()
+{
+	Super::OnBeginSimulationInternal();
+
+	if (KeyframedMovementComponent::bResumeAnimationTickOnBeginSimulation)
+	{
+		// The animation tick is released at EndSimulation; resume it from the state that survived if readded to the simulation.
+		SetAnimationTickEnabled(bPlaying || !ClientData.CommandQueue.IsEmpty());
+	}
 }
 
 void keyframed_movement_component::OnEndSimulationInternal()

@@ -78,19 +78,31 @@ BEGIN_DEFINE_SPEC(FEntityReplication_KeyframedMovementComponent, "SceneGraph.Rep
 		return Result;
 	}
 
-	FTransform PlayThenStop(const FTestEntity& ServerEntity)
+	TArray<TNonNullPtr<verse::keyframed_movement_delta>> MakeForwardKeyframes(verse::entity* Owner) const
 	{
-		verse::keyframed_movement_delta* Delta = NewObject<verse::keyframed_movement_delta>(ServerEntity.Entity);
+		verse::keyframed_movement_delta* Delta = NewObject<verse::keyframed_movement_delta>(Owner);
 		Delta->Transform.Init(VerseSpatialMath::CreateFromFTransform(FTransform(FQuat::Identity, FVector(1000.0, 0.0, 0.0), FVector::ZeroVector)), Delta);
 		Delta->Duration.Init(KeyframeDurationSeconds, Delta);
 		Delta->Easing.Init(NewObject<verse::linear_easing_function>(Delta), Delta);
 
 		TArray<TNonNullPtr<verse::keyframed_movement_delta>> Keyframes;
 		Keyframes.Emplace(Delta);
+		return Keyframes;
+	}
 
+	void PlayLooping(const FTestEntity& ServerEntity)
+	{
+		verse::loop_keyframed_movement_playback_mode* PlaybackMode = NewObject<verse::loop_keyframed_movement_playback_mode>(ServerEntity.Entity);
+
+		ServerEntity.KeyframedMovementComponent->SetKeyframes(MakeForwardKeyframes(ServerEntity.Entity), TNonNullPtr<verse::keyframed_movement_playback_mode>(PlaybackMode));
+		ServerEntity.KeyframedMovementComponent->Play();
+	}
+
+	FTransform PlayThenStop(const FTestEntity& ServerEntity)
+	{
 		verse::oneshot_keyframed_movement_playback_mode* PlaybackMode = NewObject<verse::oneshot_keyframed_movement_playback_mode>(ServerEntity.Entity);
 
-		ServerEntity.KeyframedMovementComponent->SetKeyframes(Keyframes, TNonNullPtr<verse::keyframed_movement_playback_mode>(PlaybackMode));
+		ServerEntity.KeyframedMovementComponent->SetKeyframes(MakeForwardKeyframes(ServerEntity.Entity), TNonNullPtr<verse::keyframed_movement_playback_mode>(PlaybackMode));
 		ServerEntity.KeyframedMovementComponent->Play();
 
 		TestWorld->TickAll(TicksWhilePlaying);
@@ -301,6 +313,44 @@ void FEntityReplication_KeyframedMovementComponent::Define()
 			ENTITY_TEST_TRUE(TEXT("Client entity is under the new parent"), ClientEntity.Entity->GetParentNative() == TestWorld->FindReplicatedObjectOnClient<verse::entity>(ServerParentB, ClientId));
 			ENTITY_TEST_FALSE(TEXT("Client did not apply the stale halt transform"), ClientEntity.GetLocalTransform().Equals(HaltTransform));
 			ENTITY_TEST_TRUE(TEXT("Client is at the replicated transform"), ClientEntity.GetLocalTransform().Equals(MovedTransform));
+		});
+	});
+
+	Describe("Animation tick", [this]()
+	{
+		It("Keeps playing on a client whose entity ends and begins simulation again", [this]()
+		{
+			FTestEntity ServerEntity = CreateServerEntity(ServerSimulation, StartTransform);
+
+			TestWorld->TickAll();
+
+			FTestEntity ClientEntity = FindClientEntity(ServerEntity, ClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("Client entity exists"), ClientEntity.Entity);
+			ENTITY_TEST_NOT_NULL(TEXT("Client transform component exists"), ClientEntity.TransformComponent);
+			ENTITY_TEST_NOT_NULL(TEXT("Client keyframed movement component exists"), ClientEntity.KeyframedMovementComponent);
+
+			// From here on only the client's own animation tick can move the client entity.
+			ServerEntity.TransformComponent->DisableTransformReplication();
+
+			PlayLooping(ServerEntity);
+
+			TestWorld->TickAll(TicksWhilePlaying);
+
+			const FTransform BeforeCycle = ClientEntity.GetLocalTransform();
+			ENTITY_TEST_FALSE(TEXT("Client animates after receiving the play command"), BeforeCycle.Equals(StartTransform));
+
+			// The lifecycle an entity goes through when it changes simulation scope; the server sends no new command.
+			FEntityAutomationAccess::NotifyEndSimulation(ClientEntity.Entity);
+			FEntityAutomationAccess::NotifyBeginSimulation(ClientEntity.Entity);
+
+			TestWorld->TickAll(TicksWhilePlaying);
+
+			const FTransform AfterCycle = ClientEntity.GetLocalTransform();
+			ENTITY_TEST_FALSE(TEXT("Client keeps animating after its entity begins simulation again"), AfterCycle.Equals(BeforeCycle));
+
+			TestWorld->TickAll(TicksWhilePlaying);
+
+			ENTITY_TEST_FALSE(TEXT("Client is still animating"), ClientEntity.GetLocalTransform().Equals(AfterCycle));
 		});
 	});
 }
